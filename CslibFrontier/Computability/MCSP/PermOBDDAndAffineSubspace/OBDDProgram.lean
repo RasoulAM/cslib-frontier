@@ -12,8 +12,8 @@ public import CslibFrontier.Computability.MCSP.PermOBDDAndAffineSubspace.Basic
 public import CslibFrontier.Computability.MCSP.PermOBDDAndAffineSubspace.Bitmask
 public import CslibFrontier.Computability.WordRAM.Compile
 import CslibFrontier.Computability.WordRAM.CountingLoop
-import CslibFrontier.Computability.WordRAM.Heap
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.BitString.Prefix
 import CslibFrontier.Tactic.UpdateSimp
 
@@ -545,20 +545,8 @@ structure BaseRegs (x : MCSP.Instance) (d : Data 28) : Prop where
   valB : d.regs rValBase = valBase x.arity
 
 theorem BaseRegs.of_regs_eq {x : MCSP.Instance} {d y : Data 28} (hb : BaseRegs x d)
-    (h : ∀ i : Fin 28, 1 ≤ i.val → i.val ≤ 13 → y.regs i = d.regs i) : BaseRegs x y where
-  zero := (h rZero (by decide) (by decide)).trans hb.zero
-  one := (h rOne (by decide) (by decide)).trans hb.one
-  three := (h rThree (by decide) (by decide)).trans hb.three
-  n := (h rN (by decide) (by decide)).trans hb.n
-  thr := (h rThr (by decide) (by decide)).trans hb.thr
-  twoN := (h rTwoN (by decide) (by decide)).trans hb.twoN
-  all := (h rAll (by decide) (by decide)).trans hb.all
-  fourN := (h rFourN (by decide) (by decide)).trans hb.fourN
-  cntB := (h rCntBase (by decide) (by decide)).trans hb.cntB
-  dpB := (h rDpBase (by decide) (by decide)).trans hb.dpB
-  idB := (h rIdBase (by decide) (by decide)).trans hb.idB
-  stampB := (h rStampBase (by decide) (by decide)).trans hb.stampB
-  valB := (h rValBase (by decide) (by decide)).trans hb.valB
+    (h : ∀ i : Fin 28, 1 ≤ i.val → i.val ≤ 13 → y.regs i = d.regs i) : BaseRegs x y := by
+  struct_frame hb
 
 theorem BaseRegs.st {x : MCSP.Instance} {d : Data 28} (hb : BaseRegs x d)
     {r : Fin 28} (hr : r.val = 0 ∨ 13 < r.val) (v : ℕ) : BaseRegs x (d.set r v) :=

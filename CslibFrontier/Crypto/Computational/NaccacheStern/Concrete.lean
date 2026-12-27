@@ -12,9 +12,11 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -265,17 +267,12 @@ theorem one_sub_inv_le_advantage_nsSigmaRes_cofactor (p q : ℕ → ℕ) {len : 
     (1 : ℝ≥0) - (msgModulus (s κ) : ℝ≥0)⁻¹ ≤
       Game.advantage (nsSigmaResRealGame p q s (cofactorDistinguisher p q s) κ)
         (nsSigmaResRandomGame p q (cofactorDistinguisher p q s) κ) := by
-  have hreal_const : (fun r : (ZMod (p κ * q κ))ˣ =>
-      ProbComp.eval (cofactorDistinguisher p q s κ (r ^ msgModulus (s κ)))) =
-      fun _ => PMF.pure true := by
-    funext r
-    have hpow : (r ^ msgModulus (s κ)) ^ (totientVal (p κ) (q κ) / msgModulus (s κ)) = 1 :=
-      (isSigmaResidue_iff_pow_cofactor_eq_one hkey.p_prime hkey.q_prime hkey.p_ne_q
-        hkey.sigma_dvd_totient hkey.coprime_sigma_cofactor (r ^ msgModulus (s κ))).mp ⟨r, rfl⟩
-    simp only [cofactorDistinguisher, ProbComp.eval_pure, hpow, decide_true]
-  have hreal : nsSigmaResRealGame p q s (cofactorDistinguisher p q s) κ = PMF.pure true := by
-    simp only [nsSigmaResRealGame, ProbComp.eval_bind, ProbComp.eval_uniform, hreal_const,
-      PMF.bind_const]
+  have hreal : nsSigmaResRealGame p q s (cofactorDistinguisher p q s) κ = PMF.pure true :=
+    Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun b hb => by
+      supp_cases hb [nsSigmaResRealGame, cofactorDistinguisher] with ⟨r, rfl⟩
+      exact decide_eq_true <|
+        (isSigmaResidue_iff_pow_cofactor_eq_one hkey.p_prime hkey.q_prime hkey.p_ne_q
+          hkey.sigma_dvd_totient hkey.coprime_sigma_cofactor (r ^ msgModulus (s κ))).mp ⟨r, rfl⟩
   rw [hreal, Game.advantage_pure_true_left, Game.failProbability_eq]
   refine tsub_le_tsub_left ?_ 1
   have hmsg_pos : 0 < msgModulus (s κ) := msgModulus_pos fun i => (hkey.s_prime i).pos
@@ -363,53 +360,6 @@ private theorem two_le_msgModulus_of_fin {p q k : ℕ} {s : Fin k → ℕ} {g : 
   (hkey.s_prime i).two_le.trans
     (Nat.le_of_dvd (msgModulus_pos fun j => (hkey.s_prime j).pos) (dvd_msgModulus s i))
 
-private theorem nsCcaGame_malleability_bit (p q : ℕ → ℕ) {len : ℕ → ℕ}
-    (s : (κ : ℕ) → Fin (len κ) → ℕ) (g : (κ : ℕ) → (ZMod (p κ * q κ))ˣ)
-    [∀ κ, NeZero (p κ * q κ)] {κ : ℕ}
-    (hkey : ValidKey (p κ) (q κ) (len κ) (s κ) (g κ)) (i : Fin (len κ)) (b : Bool) :
-    nsCcaGame p q s g b (nsMalleabilityAdversary p q s g) κ = PMF.pure b := by
-  have hmsg2 : 2 ≤ msgModulus (s κ) := two_le_msgModulus_of_fin hkey i
-  have hv : (0 < msgModulus (s κ) && 1 < msgModulus (s κ)) = true := by
-    simp only [Bool.and_eq_true, decide_eq_true_eq]
-    omega
-  have hg_ne_one : g κ ≠ 1 := fun hg1 =>
-    hkey.gen_nontrivial i (by simp only [hg1, one_pow])
-  have hdec :
-      decide (((bif b then 1 else 0) + 1) % msgModulus (s κ) = 2 % msgModulus (s κ)) = b := by
-    cases b
-    · simp only [Bool.cond_false, zero_add, decide_eq_false_iff_not]
-      intro h
-      rcases Nat.eq_or_lt_of_le hmsg2 with h2 | hgt
-      · simp only [← h2] at h
-        omega
-      · rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hgt] at h
-        omega
-    · simp only [Bool.cond_true, decide_true]
-  have hconst : ∀ r : (ZMod (p κ * q κ))ˣ,
-      (ProbOracleComp.runWith (nsDecOracle (p κ) (q κ) (s κ) (g κ)
-        (some (g κ ^ (bif b then 1 else 0) * r ^ msgModulus (s κ))))
-        ((nsMalleabilityAdversary p q s g).guess κ ()
-          (g κ ^ (bif b then 1 else 0) * r ^ msgModulus (s κ))) ()).map Prod.fst =
-        PMF.pure b := by
-    intro r
-    let m : ℕ := bif b then 1 else 0
-    have henc_mul :
-        enc (p κ) (q κ) (s κ) (g κ) m r * g κ = enc (p κ) (q κ) (s κ) (g κ) (m + 1) r := by
-      simpa [enc] using enc_mul_enc (p κ) (q κ) (s κ) (g κ) m 1 r 1
-    have hc_ne :
-        (enc (p κ) (q κ) (s κ) (g κ) m r = enc (p κ) (q κ) (s κ) (g κ) (m + 1) r) = False :=
-      eq_false fun h => hg_ne_one (mul_eq_left.mp (h.trans henc_mul.symm).symm)
-    have hshow : g κ ^ m * r ^ msgModulus (s κ) = enc (p κ) (q κ) (s κ) (g κ) m r := rfl
-    rw [hshow]
-    simp only [nsMalleabilityAdversary, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      ProbOracleComp.runWith_pure, nsDecOracle, henc_mul, Option.some.injEq, hc_ne,
-      ↓reduceIte, dec_enc_mod hkey, PMF.pure_bind, _root_.PMF.pure_map, m, hdec]
-  have hchoose : (nsMalleabilityAdversary p q s g).choose κ = pure ⟨0, 1, ()⟩ := rfl
-  rw [nsCcaGame, hchoose]
-  simp only [hv, ↓reduceIte, encProb, rerand, ProbOracleComp.runWith_pure, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure, PMF.pure_bind, PMF.bind_bind, hconst,
-    PMF.bind_const]
-
 /-- `nsMalleabilityAdversary` achieves exact IND-CCA2 advantage `1` against Naccache–Stern for
 every valid key with at least one message prime `s κ i`. -/
 theorem advantage_nsCca_malleability_eq_one (p q : ℕ → ℕ) {len : ℕ → ℕ}
@@ -418,8 +368,30 @@ theorem advantage_nsCca_malleability_eq_one (p q : ℕ → ℕ) {len : ℕ → �
     (hkey : ValidKey (p κ) (q κ) (len κ) (s κ) (g κ)) (i : Fin (len κ)) :
     Game.advantage (nsCcaGame p q s g false (nsMalleabilityAdversary p q s g) κ)
       (nsCcaGame p q s g true (nsMalleabilityAdversary p q s g) κ) = 1 := by
-  rw [nsCcaGame_malleability_bit p q s g hkey i false,
-    nsCcaGame_malleability_bit p q s g hkey i true,
-    Game.advantage_pure_of_ne Bool.false_ne_true]
+  have hmsg2 : 2 ≤ msgModulus (s κ) := two_le_msgModulus_of_fin hkey i
+  have hv : (0 < msgModulus (s κ) && 1 < msgModulus (s κ)) = true := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    omega
+  have hg_ne_one : g κ ≠ 1 := fun hg1 => hkey.gen_nontrivial i (by simp only [hg1, one_pow])
+  suffices h : ∀ b : Bool,
+      ∀ out ∈ (nsCcaGame p q s g b (nsMalleabilityAdversary p q s g) κ).support, out = b from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro b out hout
+  supp_cases hout [nsCcaGame, nsMalleabilityAdversary, hv, encProb, rerand,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
+    nsDecOracle, Option.some.injEq, left_eq_mul, hg_ne_one] with ⟨_, ⟨r, rfl⟩, rfl, rfl⟩
+  have henc_mul : g κ ^ (bif b then 1 else 0) * r ^ msgModulus (s κ) * g κ =
+      enc (p κ) (q κ) (s κ) (g κ) ((bif b then 1 else 0) + 1) r := by
+    simpa [enc] using enc_mul_enc (p κ) (q κ) (s κ) (g κ) (bif b then 1 else 0) 1 r 1
+  simp only [henc_mul, dec_enc_mod hkey, Option.some.injEq]
+  cases b
+  · refine decide_eq_false fun h => ?_
+    rcases Nat.eq_or_lt_of_le hmsg2 with h2 | hgt
+    · simp only [← h2, Bool.cond_false, zero_add] at h
+      omega
+    · simp only [Bool.cond_false, zero_add, Nat.mod_eq_of_lt (by omega : 1 < msgModulus (s κ)),
+        Nat.mod_eq_of_lt hgt] at h
+      omega
+  · simp
 
 end Cslib.Crypto.NaccacheStern

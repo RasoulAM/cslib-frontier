@@ -10,10 +10,10 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Negligible
 public import CslibFrontier.Crypto.Protocols.MPC.ICPAuthenticatedShamir
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
@@ -596,11 +596,9 @@ theorem succProbability_icAuthReconstructGame_shiftForgeAdv_above_threshold
     (hC : (params κ₀).threshold + 1 ≤ (C κ₀).card) (hi₀ : i₀ κ₀ ∈ C κ₀) :
     Game.succProbability
         (icAuthReconstructGame params s (icAuthActiveShiftForgeAdv C i₀) κ₀) = 1 := by
-  dsimp only [icAuthReconstructGame, icAuthActiveShiftForgeAdv]
-  rw [icAuthProbRun_toProbAdversary, Game.succProbability_eq_one_iff,
-    Probability.PMF.map_eq_pure_iff]
-  intro s' hs'
-  supp_cases hs' [icAuthRun, icAuthShare, icAuthVectors] with ⟨_, ⟨r, ⟨y, b⟩, rfl⟩, rfl⟩
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  supp_cases hout [icAuthReconstructGame, icAuthActiveShiftForgeAdv, icAuthProbRun_toProbAdversary,
+    icAuthRun, icAuthShare, icAuthVectors] with ⟨_, ⟨_, ⟨r, ⟨y, b⟩, rfl⟩, rfl⟩, rfl⟩
   let st := icAuthStateOf (Shamir.share (params κ₀) r (s κ₀)) y b
   let votes := icAuthVotes (C κ₀) (icAuthShiftForgeAdv (C κ₀) (i₀ κ₀)) st
   have hacc : ∀ i : Fin (n κ₀), i ∈ icAuthAcceptedSet (params κ₀) votes := fun i => by
@@ -627,11 +625,9 @@ theorem succProbability_icAuthReconstructGame_abstainAdv
     (C : ∀ κ, Finset (Fin (n κ))) (s : ∀ κ, F κ) (κ₀ : ℕ)
     (hnohm : n κ₀ ≤ (C κ₀).card + (params κ₀).threshold) (hs : s κ₀ ≠ 0) :
     Game.succProbability (icAuthReconstructGame params s (icAuthAbstainAdv C) κ₀) = 1 := by
-  dsimp only [icAuthReconstructGame, icAuthAbstainAdv]
-  rw [icAuthProbRun_toProbAdversary, Game.succProbability_eq_one_iff,
-    Probability.PMF.map_eq_pure_iff]
-  intro s' hs'
-  supp_cases hs' [icAuthRun, icAuthShare, icAuthVectors] with ⟨_, ⟨r, ⟨y, b⟩, rfl⟩, rfl⟩
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  supp_cases hout [icAuthReconstructGame, icAuthAbstainAdv, icAuthProbRun_toProbAdversary,
+    icAuthRun, icAuthShare, icAuthVectors] with ⟨_, ⟨_, ⟨r, ⟨y, b⟩, rfl⟩, rfl⟩, rfl⟩
   let st := icAuthStateOf (Shamir.share (params κ₀) r (s κ₀)) y b
   let votes := icAuthVotes (C κ₀) (icAuthAbstainDetAdv (C κ₀)) st
   have hempty : icAuthAcceptedSet (params κ₀) votes = ∅ := by
@@ -666,17 +662,11 @@ theorem advantage_icAuthPrivacyGame_reconstructAdv
     Game.advantage
         (icAuthPrivacyGame params s₀ (icAuthPrivacyReconstructAdv params C s₀) κ₀)
         (icAuthPrivacyGame params s₁ (icAuthPrivacyReconstructAdv params C s₀) κ₀) = 1 := by
-  have heval (s : ∀ κ, F κ) :
-      icAuthPrivacyGame params s (icAuthPrivacyReconstructAdv params C s₀) κ₀ =
-        PMF.pure (decide (s κ₀ = s₀ κ₀)) := by
-    rw [icAuthPrivacyGame, icAuthShare, PMF.bind_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => ?_
-    rw [icAuthVectors, PMF.bind_map]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨y, b⟩ _ => ?_
-    dsimp only [Function.comp_def, icAuthPrivacyReconstructAdv, icAuthViewOf, icAuthStateOf]
-    rw [ProbComp.eval_pure, Shamir.reconstruct_share_eq_secret (params κ₀) r (s κ₀) hC]
-  rw [heval s₀, heval s₁, decide_eq_true rfl, decide_eq_false hne]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [icAuthPrivacyGame, icAuthShare, icAuthVectors, icAuthPrivacyReconstructAdv]
+    simp [icAuthViewOf, icAuthStateOf, Shamir.reconstruct_share_eq_secret (params κ₀) _ _ hC]
+  · supp_cases hb [icAuthPrivacyGame, icAuthShare, icAuthVectors, icAuthPrivacyReconstructAdv]
+    simp [icAuthViewOf, icAuthStateOf, Shamir.reconstruct_share_eq_secret (params κ₀) _ _ hC, hne]
 
 end SharpnessAndBreaks
 

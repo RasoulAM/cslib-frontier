@@ -124,6 +124,10 @@ intermediate steps toward #1212 (which remains open), and prove neither
   `Cslib.Crypto.Protocols.UC.multiHComSimWordOfBitOT_isPPT`,
   `Cslib.Crypto.Protocols.UC.isPPT_compSim_multiHComSimWordOfBitOT`: uniform strict-PPT
   certificates.
+* `Cslib.Crypto.Protocols.UC.advantage_multiHComWordOfBitOT_pairs_le`,
+  `Cslib.Crypto.Protocols.UC.card_mul_sub_le_pairCount`: advantage bound for replacing the pairwise
+  `fHCom2Word` sessions of `multiHComWordProtocol`, and the bound `pairCount n` on the number
+  `C.card * (n - C.card)` of crossing pairs.
 * `Cslib.Crypto.Protocols.UC.advantage_multiHComWordOfBitOT_dummy_le`,
   `Cslib.Crypto.Protocols.UC.advantage_multiHComWordOfBitOT_compSim_le`: sharp unconditional
   pointwise advantage bounds in terms of `multiHComErr` and the `C.card * (n - C.card)` crossing
@@ -366,7 +370,8 @@ private theorem card_filter_cross_eq {n : ℕ} (C : Finset (Fin n)) :
     · simp only [pair0, pair1, pairAt_findPair, orderedPair]
       split_ifs <;> simp_all
 
-private theorem card_mul_sub_le_pairCount {n : ℕ} (C : Finset (Fin n)) :
+/-- At most `pairCount n` unordered pairs have one corrupted and one honest endpoint. -/
+theorem card_mul_sub_le_pairCount {n : ℕ} (C : Finset (Fin n)) :
     C.card * (n - C.card) ≤ pairCount n := by
   rw [← card_filter_cross_eq C]
   exact (Finset.card_filter_le _ _).trans_eq (by simp)
@@ -380,7 +385,7 @@ private theorem pointwiseErr_le_global (n : ℕ) (cap : ℕ → ℕ) (C : Finset
 
 /-- Pairwise hybrid step replacing `multiHComPairSubsOfBitOT` with `multiHComPairSubsWord` inside
 `multiHComHybridWord`: only the `C.card * (n - C.card)` crossing pairs contribute error. -/
-private theorem advantage_multiHComWordOfBitOT_pairs_le {n : ℕ} (cap : ℕ → ℕ)
+theorem advantage_multiHComWordOfBitOT_pairs_le {n : ℕ} (cap : ℕ → ℕ)
     (C : Finset (Fin n))
     (Z : Environment n (MultiHComInput n) (MultiHComOutput n)
       (MultiHComOfBitOTRealQ n) (MultiHComOfBitOTRealR n))

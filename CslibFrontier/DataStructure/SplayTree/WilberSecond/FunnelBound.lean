@@ -421,13 +421,8 @@ private theorem funnelScan_head_step_lt {xs : List α} {j : Fin xs.length} {k : 
         hi_min := fun b hb => hw.step_hi_min_of_lt hlt hb }
     have hprev := ih lo hi hw_next h
     refine
-      { he_lt := Nat.lt_succ_of_lt hprev.he_lt
-        he_val := hprev.he_val
-        hsideF_lt := hprev.hsideF_lt
-        hsideF_lo := hprev.hsideF_lo
-        hsideT_gt := hprev.hsideT_gt
-        hsideT_hi := hprev.hsideT_hi
-        hno := hprev.hno
+      { hprev with
+        he_lt := Nat.lt_succ_of_lt hprev.he_lt
         hskL := fun t ht1 ht2 htx => by
           rcases eq_or_lt_of_le (Nat.le_of_lt_succ ht2) with rfl | h
           · exact ⟨ta, hta1, hta2, hta_eq.symm ▸ hka, hta_eq.symm ▸ ha_lt⟩
@@ -436,8 +431,6 @@ private theorem funnelScan_head_step_lt {xs : List α} {j : Fin xs.length} {k : 
           rcases eq_or_lt_of_le (Nat.le_of_lt_succ ht2) with rfl | h
           · exact (lt_asymm hlt htx).elim
           · exact hprev.hskR t ht1 h htx
-        hstrict_false := hprev.hstrict_false
-        hstrict_true := hprev.hstrict_true
         hskip_lo := fun t ht1 ht2 htx a' ha' => by
           rcases eq_or_lt_of_le (Nat.le_of_lt_succ ht2) with rfl | h
           · rw [ha_eq] at ha'
@@ -447,11 +440,7 @@ private theorem funnelScan_head_step_lt {xs : List α} {j : Fin xs.length} {k : 
         hskip_hi := fun t ht1 ht2 hgt b hb => by
           rcases eq_or_lt_of_le (Nat.le_of_lt_succ ht2) with rfl | h
           · exact (lt_asymm hlt hgt).elim
-          · exact hprev.hskip_hi t ht1 h hgt b hb
-        hwF_win := hprev.hwF_win
-        hwF_rest := hprev.hwF_rest
-        hwT_win := hprev.hwT_win
-        hwT_rest := hprev.hwT_rest }
+          · exact hprev.hskip_hi t ht1 h hgt b hb }
 
 /-- Specification of the first entry emitted by `funnelScan` from a valid `FunnelWindow`. -/
 private theorem funnelScan_head_spec :
@@ -594,18 +583,13 @@ private theorem funnelScan_adj_altPairSpec (xs : List α) (j : Fin xs.length) :
             have hd := funnelScan_cons₂_false_altPairSpec (α := αᵒᵈ) hw.toDual hL'
               (by simp [FunnelEntry.flip, hb1]) (by simpa [FunnelEntry.flip] using hne)
             exact
-              { hs₂_lt_s₁ := hd.hs₂_lt_s₁
-                hs₁_lt_j := hd.hs₁_lt_j
-                hy₁ := hd.hy₁
-                hy₂ := hd.hy₂
+              { hd with
                 hside_ne := hne
                 hside₁_false := fun hf => Bool.noConfusion (hb1.symm.trans hf)
                 hside₁_true := fun ht => hd.hside₁_false (by simp [FunnelEntry.flip, ht])
                 hside₂_false := fun hf => hd.hside₂_true (by simp [FunnelEntry.flip, hf])
                 hside₂_true := fun ht => (hne (hb1.trans ht.symm)).elim
-                hno_eq := hd.hno_eq
                 hno_mid := fun t ht1 ht2 ⟨hlo_t, hhi_t⟩ => hd.hno_mid t ht1 ht2 ⟨hhi_t, hlo_t⟩
-                hno_y₂ := hd.hno_y₂
                 hskip_left := fun t ht1 ht2 htx =>
                   let ⟨t', h1, h2, a, b⟩ := hd.hskip_right t ht1 ht2 htx
                   ⟨t', h1, h2, b, a⟩

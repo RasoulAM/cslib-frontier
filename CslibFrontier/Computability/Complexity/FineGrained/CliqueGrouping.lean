@@ -7,7 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Complexity.FineGrained.SatisfiabilityHypothesis
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.FineGrained.Sparsification
 public import CslibFrontier.Computability.Complexity.Problems.Clique
 public import CslibFrontier.Computability.Complexity.Parameterized
@@ -60,8 +60,10 @@ when the prefactor is exponential in a fixed power of the target clique size.
 * `Cslib.Complexity.SAT.exists_computableInO_groupClique`: uniform runtime/size bound in
   `(r, φ)` via `ComputableInPolyTime.exists_computableInO_pad`.
 
-* `Cslib.Complexity.SH.not_clique_powerEnc`, `Cslib.Complexity.SH.not_clique_powerVertex`:
-  fixed-power lower bounds under SH in the encoded-length and vertex-count formulations.
+* `Cslib.Complexity.SH.not_clique_powerEnc`, `Cslib.Complexity.SH.not_clique_powerVertex`,
+  `Cslib.Complexity.rSH.not_clique_powerEnc`, and `Cslib.Complexity.rSH.not_clique_powerVertex`:
+  fixed-power lower bounds under SH and randomized SH, in the encoded-length and vertex-count
+  formulations.
 
 ## References
 
@@ -71,9 +73,9 @@ when the prefactor is exponential in a fixed power of the target clique size.
 
 public section
 
-open Cslib.Logic.PL Turing.MultiTapeTM
-
 namespace Cslib.Complexity
+
+open Cslib.Logic.PL PromiseProblem Turing.MultiTapeTM
 
 namespace SAT
 
@@ -749,17 +751,44 @@ private theorem powerGrouping_resources {d : ℕ} (hd : 2 ≤ d) :
 
 end SAT
 
+private noncomputable def cliquePowerBudget (a p : ℝ) (x : CliqueInstance) : ℝ :=
+  (x.m + 1 : ℝ) ^ a +
+    (x.m + 1 : ℝ) ^ p * Real.logb 2 ((encCliqueInstance x).length + 1 : ℝ)
+
+private theorem clique_powerEnc_le_budget (a p : ℝ) (C D : ℕ) (x : CliqueInstance) :
+    (2 : ℝ) ^ (C * (x.m + 1 : ℝ) ^ a) *
+      ((encCliqueInstance x).length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p) ≤
+      2 ^ ((C + D : ℕ) * (⌈cliquePowerBudget a p x⌉₊ + 1 : ℝ)) + 1 := by
+  have hlog : 0 ≤ Real.logb 2 ((encCliqueInstance x).length + 1 : ℝ) :=
+    Real.logb_nonneg one_lt_two (le_add_of_nonneg_left (Nat.cast_nonneg _))
+  let k : ℝ := x.m + 1
+  let L : ℝ := (encCliqueInstance x).length + 1
+  have hceil : cliquePowerBudget a p x ≤ (⌈cliquePowerBudget a p x⌉₊ : ℝ) + 1 :=
+    (Nat.le_ceil (cliquePowerBudget a p x)).trans (le_add_of_nonneg_right zero_le_one)
+  have hK : k ^ a ≤ (⌈cliquePowerBudget a p x⌉₊ : ℝ) + 1 :=
+    (le_add_of_nonneg_right (mul_nonneg (by positivity) hlog)).trans hceil
+  have hP : k ^ p * Real.logb 2 L ≤ (⌈cliquePowerBudget a p x⌉₊ : ℝ) + 1 :=
+    (le_add_of_nonneg_left (by positivity : 0 ≤ k ^ a)).trans hceil
+  have hEq : L ^ (D * k ^ p) = (2 : ℝ) ^ ((D * k ^ p) * Real.logb 2 L) := by
+    rw [mul_comm (D * k ^ p), Real.rpow_mul two_pos.le,
+      Real.rpow_logb two_pos one_lt_two.ne' (by positivity)]
+  change (2 : ℝ) ^ (C * k ^ a) * L ^ (D * k ^ p) ≤ 2 ^ _ + 1
+  rw [hEq, ← Real.rpow_add two_pos]
+  refine (Real.rpow_le_rpow_of_exponent_le one_le_two ?_).trans
+    (le_add_of_nonneg_right zero_le_one)
+  push_cast
+  rw [mul_assoc (D : ℝ)]
+  nlinarith [Nat.cast_nonneg (α := ℝ) C, Nat.cast_nonneg (α := ℝ) D]
+
 open SAT in
-/-- Under SH, parameterized Clique admits no deterministic multitape algorithm in time
-`2 ^ O((k + 1) ^ a) * (L + 1) ^ O((k + 1) ^ p)` for fixed `a > 0` and `0 < p < 1`,
-where `L` is the length of the binary graph and target-size encoding. The clause grouping
-chooses `k` within a constant factor of a small fixed power of the clause count. -/
-theorem SH.not_clique_powerEnc (hSH : SH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) (hp1 : p < 1)
-    (C D : ℕ) :
-    ¬DecidableInTimeO Clique encCliqueInstance (fun x =>
+private theorem clique_powerEnc_lower_bounds {a p : ℝ} (ha : 0 < a) (hp : 0 < p)
+    (hp1 : p < 1) (C D : ℕ) :
+    (SH → ¬DecidableInTimeO Clique encCliqueInstance (fun x =>
       (2 : ℝ) ^ (C * (x.m + 1 : ℝ) ^ a) *
-        ((encCliqueInstance x).length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p)) := by
-  intro h
+        ((encCliqueInstance x).length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p))) ∧
+    (rSH → ¬SolvesWithErrorInTimeO (ofSet Clique) encCliqueInstance ErrorModel.bounded (fun x =>
+      (2 : ℝ) ^ (C * (x.m + 1 : ℝ) ^ a) *
+        ((encCliqueInstance x).length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p))) := by
   obtain ⟨d, hd⟩ := exists_nat_gt (max a 2)
   have hd₂ : 2 ≤ d := by exact_mod_cast ((le_max_right a 2).trans hd.le : (2 : ℝ) ≤ d)
   have hdpos : (0 : ℝ) < d := by cast_linarith
@@ -774,37 +803,13 @@ theorem SH.not_clique_powerEnc (hSH : SH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) 
     (by
       dsimp only [q]
       nlinarith)
-  let budget (x : CliqueInstance) : ℝ :=
-    (x.m + 1 : ℝ) ^ a + (x.m + 1 : ℝ) ^ p * Real.logb 2 ((encCliqueInstance x).length + 1 : ℝ)
-  let μ (x : CliqueInstance) : ℕ := ⌈budget x⌉₊
+  let μ (x : CliqueInstance) : ℕ := ⌈cliquePowerBudget a p x⌉₊
   have hlog0 (x : CliqueInstance) : 0 ≤ Real.logb 2 ((encCliqueInstance x).length + 1 : ℝ) :=
     Real.logb_nonneg one_lt_two (le_add_of_nonneg_left (Nat.cast_nonneg _))
-  have hfast : DecidableInPowerExpTime Clique encCliqueInstance μ 1 := by
-    refine ⟨C + D, 0, h.mono 1 (fun x => ?_) (fun _ => by positivity)⟩
-    simp only [Real.rpow_one, pow_zero, mul_one, Nat.cast_one, one_mul]
-    let k : ℝ := x.m + 1
-    let L : ℝ := (encCliqueInstance x).length + 1
-    have hceil : budget x ≤ (μ x : ℝ) + 1 :=
-      (Nat.le_ceil (budget x)).trans (le_add_of_nonneg_right zero_le_one)
-    have hK : k ^ a ≤ (μ x : ℝ) + 1 :=
-      (le_add_of_nonneg_right (mul_nonneg (by positivity) (hlog0 x))).trans hceil
-    have hP : k ^ p * Real.logb 2 L ≤ (μ x : ℝ) + 1 :=
-      (le_add_of_nonneg_left (by positivity : 0 ≤ k ^ a)).trans hceil
-    have hEq : L ^ (D * k ^ p) = (2 : ℝ) ^ ((D * k ^ p) * Real.logb 2 L) := by
-      rw [mul_comm (D * k ^ p), Real.rpow_mul two_pos.le,
-        Real.rpow_logb two_pos one_lt_two.ne' (by positivity)]
-    change (2 : ℝ) ^ (C * k ^ a) * L ^ (D * k ^ p) ≤ 2 ^ _ + 1
-    rw [hEq, ← Real.rpow_add two_pos]
-    refine (Real.rpow_le_rpow_of_exponent_le one_le_two ?_).trans
-      (le_add_of_nonneg_right zero_le_one)
-    push_cast
-    rw [mul_assoc (D : ℝ)]
-    nlinarith [Nat.cast_nonneg (α := ℝ) C, Nat.cast_nonneg (α := ℝ) D]
   obtain ⟨A, e, B, hB, hred, hlen⟩ := powerGrouping_resources hd₂
-  apply hSH.not_decidableInPowerExpTime_of_reduction (q := q) (b := b) (p := 1)
-    (sub_lt_self _ hδ) ((mul_pos hδ ha).trans_le (le_max_left _ _)) zero_lt_one (by simpa using hb₁)
-    _ (powerGrouping_mem_iff d) _ hfast
-  · refine ⟨A, e, hred.mono 1 (fun φ => ?_) (fun _ => by positivity)⟩
+  have htime : ComputableInPowerExpTime (powerGrouping d) encCNF encCliqueInstance
+      (fun φ => φ.numVars + φ.length) q := by
+    refine ⟨A, e, hred.mono 1 (fun φ => ?_) (fun _ => by positivity)⟩
     have hbase : (φ.length + 1 : ℝ) ≤ ((φ.numVars + φ.length : ℕ) + 1 : ℝ) := by
       exact_mod_cast Nat.add_le_add_right (Nat.le_add_left φ.length φ.numVars) 1
     have hq₀ : 0 ≤ q := sub_nonneg.mpr (div_le_one_of_le₀ (by cast_linarith) hdpos.le)
@@ -812,7 +817,10 @@ theorem SH.not_clique_powerEnc (hSH : SH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) 
     exact (two_rpow_mul_pow_le_two_rpow_mul_pow
       (mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity) hbase hq₀)
         (Nat.cast_nonneg A)) le_rfl).trans (le_add_of_nonneg_right zero_le_one)
-  · intro η hη
+  have hsize : ∀ η : ℝ, 0 < η → ∃ K : ℕ, ∀ φ,
+      (μ (powerGrouping d φ) + 1 : ℝ) ≤ (K + 1 : ℝ) *
+        ((φ.numVars + φ.length : ℕ) + 1 : ℝ) ^ (b + η) := by
+    intro η hη
     let W : ℝ := (3 : ℝ) ^ a + (3 : ℝ) ^ p * B + 2
     refine ⟨⌈W⌉₊, fun φ => ?_⟩
     let x : ℝ := φ.length + 1
@@ -843,12 +851,13 @@ theorem SH.not_clique_powerEnc (hSH : SH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) 
           ring
       _ ≤ _ := mul_le_mul_of_nonneg_left
           (Real.rpow_le_rpow_of_exponent_le hx (le_max_right _ _)) (by positivity)
-    have hceil := Nat.ceil_lt_add_one
-      (show 0 ≤ budget y from add_nonneg (by positivity) (mul_nonneg (by positivity) (hlog0 y)))
+    have hbudget : 0 ≤ cliquePowerBudget a p y :=
+      add_nonneg (by positivity) (mul_nonneg (by positivity) (hlog0 y))
+    have hceil := Nat.ceil_lt_add_one hbudget
     have hb0 : 0 ≤ b := (mul_pos hδ ha).le.trans (le_max_left _ _)
     have hsmall : (μ y + 1 : ℝ) ≤ W * x ^ b := by
-      have hsum : budget y ≤ ((3 : ℝ) ^ a + (3 : ℝ) ^ p * B) * x ^ b := by
-        dsimp only [budget]
+      have hsum : cliquePowerBudget a p y ≤ ((3 : ℝ) ^ a + (3 : ℝ) ^ p * B) * x ^ b := by
+        dsimp only [cliquePowerBudget]
         rw [add_mul]
         exact add_le_add hA hP
       dsimp only [μ, W]
@@ -858,6 +867,72 @@ theorem SH.not_clique_powerEnc (hSH : SH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) 
         (Real.rpow_le_rpow_of_exponent_le (hx.trans hxz) (le_add_of_nonneg_right hη.le))
     exact hsmall.trans (mul_le_mul ((Nat.le_ceil W).trans (le_add_of_nonneg_right zero_le_one))
       hpow (by positivity) (by positivity))
+  have hb : 0 < b := (mul_pos hδ ha).trans_le (le_max_left _ _)
+  refine ⟨?_, ?_⟩
+  · intro hSH h
+    apply hSH.not_decidableInPowerExpTime_of_reduction (q := q) (b := b) (p := 1)
+      (sub_lt_self _ hδ) hb zero_lt_one (by simpa only [mul_one] using hb₁)
+      htime (powerGrouping_mem_iff d) hsize
+    refine ⟨C + D, 0, h.mono 1 (fun x => ?_) (fun _ => by positivity)⟩
+    simpa only [Real.rpow_one, pow_zero, mul_one, Nat.cast_one, one_mul, μ] using
+      clique_powerEnc_le_budget a p C D x
+  · intro hSH h
+    apply hSH.not_solvesWithErrorInPowerExpTime_of_reduction (B := ofSet Clique)
+      (q := q) (b := b) (p := 1)
+      (sub_lt_self _ hδ) hb zero_lt_one (by simpa only [mul_one] using hb₁) htime
+      (fun φ hφ => (powerGrouping_mem_iff d φ).mp hφ)
+      (fun φ hφ => mt (powerGrouping_mem_iff d φ).mpr hφ) hsize
+    refine ⟨C + D, 0, h.mono 1 (fun x => ?_) (fun _ => by positivity)⟩
+    simpa only [Real.rpow_one, pow_zero, mul_one, Nat.cast_one, one_mul, μ] using
+      clique_powerEnc_le_budget a p C D x
+
+/-- Under SH, parameterized Clique admits no deterministic multitape algorithm in time
+`2 ^ O((k + 1) ^ a) * (L + 1) ^ O((k + 1) ^ p)` for fixed `a > 0` and `0 < p < 1`,
+where `L` is the length of the binary graph and target-size encoding. The clause grouping
+chooses `k` within a constant factor of a small fixed power of the clause count. -/
+theorem SH.not_clique_powerEnc (hSH : SH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) (hp1 : p < 1)
+    (C D : ℕ) :
+    ¬DecidableInTimeO Clique encCliqueInstance (fun x =>
+      (2 : ℝ) ^ (C * (x.m + 1 : ℝ) ^ a) *
+        ((encCliqueInstance x).length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p)) :=
+  (clique_powerEnc_lower_bounds ha hp hp1 C D).1 hSH
+
+/-- Under randomized SH, parameterized Clique admits no bounded-error multitape algorithm in time
+`2 ^ O((k + 1) ^ a) * (L + 1) ^ O((k + 1) ^ p)` for fixed `a > 0` and `0 < p < 1`.
+The time bound holds on every seed and charges seed preparation. -/
+theorem rSH.not_clique_powerEnc (hSH : rSH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) (hp1 : p < 1)
+    (C D : ℕ) :
+    ¬SolvesWithErrorInTimeO (ofSet Clique) encCliqueInstance ErrorModel.bounded (fun x =>
+      (2 : ℝ) ^ (C * (x.m + 1 : ℝ) ^ a) *
+        ((encCliqueInstance x).length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p)) :=
+  (clique_powerEnc_lower_bounds ha hp hp1 C D).2 hSH
+
+private theorem clique_powerVertex_le_powerEnc {a p : ℝ} (hp : 0 ≤ p) (C D e : ℕ)
+    (x : CliqueInstance) :
+    (2 : ℝ) ^ (C * (x.m + 1 : ℝ) ^ a) *
+      (x.graph.vertices.length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p) *
+      ((encCliqueInstance x).length + 1) ^ e ≤
+      2 ^ (C * (x.m + 1 : ℝ) ^ a) *
+        ((encCliqueInstance x).length + 1 : ℝ) ^ ((D + e : ℕ) * (x.m + 1 : ℝ) ^ p) + 1 := by
+  let L : ℝ := (encCliqueInstance x).length + 1
+  let k : ℝ := x.m + 1
+  have hVL : (x.graph.vertices.length + 1 : ℝ) ≤ L := by
+    dsimp only [L]
+    exact_mod_cast Nat.add_le_add_right (length_vertices_le_encCliqueInstance x) 1
+  have he : D * k ^ p + e ≤ (D + e : ℕ) * k ^ p := by
+    push_cast
+    rw [add_mul]
+    exact add_le_add le_rfl (le_mul_of_one_le_right (Nat.cast_nonneg e)
+      (Real.one_le_rpow (le_add_of_nonneg_left (Nat.cast_nonneg _)) hp))
+  change (2 : ℝ) ^ (C * k ^ a) * (x.graph.vertices.length + 1 : ℝ) ^ (D * k ^ p) * L ^ e ≤
+    2 ^ (C * k ^ a) * L ^ ((D + e : ℕ) * k ^ p) + 1
+  calc _ ≤ (2 : ℝ) ^ (C * k ^ a) * L ^ (D * k ^ p) * L ^ e := by
+        gcongr
+     _ = (2 : ℝ) ^ (C * k ^ a) * L ^ (D * k ^ p + e) := by
+        rw [Real.rpow_add (by positivity), Real.rpow_natCast, mul_assoc]
+     _ ≤ _ := (mul_le_mul_of_nonneg_left
+        (Real.rpow_le_rpow_of_exponent_le (le_add_of_nonneg_left (Nat.cast_nonneg _)) he)
+        (by positivity)).trans (le_add_of_nonneg_right zero_le_one)
 
 /-- Under SH, parameterized Clique admits no deterministic multitape algorithm in time
 `2 ^ O((k + 1) ^ a) * (|V| + 1) ^ O((k + 1) ^ p) * (L + 1) ^ O(1)` for fixed
@@ -872,23 +947,21 @@ theorem SH.not_clique_powerVertex (hSH : SH) {a p : ℝ} (ha : 0 < a) (hp : 0 < 
   intro h
   apply hSH.not_clique_powerEnc ha hp hp1 C (D + e)
   refine h.mono 1 (fun x => ?_) (fun _ => by positivity)
-  let L : ℝ := (encCliqueInstance x).length + 1
-  let k : ℝ := x.m + 1
-  have hVL : (x.graph.vertices.length + 1 : ℝ) ≤ L := by
-    dsimp only [L]; exact_mod_cast Nat.add_le_add_right (length_vertices_le_encCliqueInstance x) 1
-  have he : D * k ^ p + e ≤ (D + e : ℕ) * k ^ p := by
-    push_cast; rw [add_mul]
-    exact add_le_add le_rfl (le_mul_of_one_le_right (Nat.cast_nonneg e)
-      (Real.one_le_rpow (le_add_of_nonneg_left (Nat.cast_nonneg _)) hp.le))
-  simp only [Nat.cast_one, one_mul]
-  change (2 : ℝ) ^ (C * k ^ a) * (x.graph.vertices.length + 1 : ℝ) ^ (D * k ^ p) * L ^ e ≤
-    2 ^ (C * k ^ a) * L ^ ((D + e : ℕ) * k ^ p) + 1
-  calc _ ≤ (2 : ℝ) ^ (C * k ^ a) * L ^ (D * k ^ p) * L ^ e := by
-        gcongr
-     _ = (2 : ℝ) ^ (C * k ^ a) * L ^ (D * k ^ p + e) := by
-        rw [Real.rpow_add (by positivity), Real.rpow_natCast, mul_assoc]
-     _ ≤ _ := (mul_le_mul_of_nonneg_left
-        (Real.rpow_le_rpow_of_exponent_le (le_add_of_nonneg_left (Nat.cast_nonneg _)) he)
-        (by positivity)).trans (le_add_of_nonneg_right zero_le_one)
+  simpa only [Nat.cast_one, one_mul] using clique_powerVertex_le_powerEnc (a := a) hp.le C D e x
+
+/-- Under randomized SH, parameterized Clique admits no bounded-error multitape algorithm in time
+`2 ^ O((k + 1) ^ a) * (|V| + 1) ^ O((k + 1) ^ p) * (L + 1) ^ O(1)` for fixed
+`a > 0` and `0 < p < 1`. The vertex factor counts declared vertices and `L` is the encoded
+instance length. -/
+theorem rSH.not_clique_powerVertex (hSH : rSH) {a p : ℝ} (ha : 0 < a) (hp : 0 < p) (hp1 : p < 1)
+    (C D e : ℕ) :
+    ¬SolvesWithErrorInTimeO (ofSet Clique) encCliqueInstance ErrorModel.bounded (fun x =>
+      (2 : ℝ) ^ (C * (x.m + 1 : ℝ) ^ a) *
+        (x.graph.vertices.length + 1 : ℝ) ^ (D * (x.m + 1 : ℝ) ^ p) *
+        ((encCliqueInstance x).length + 1) ^ e) := by
+  intro h
+  apply hSH.not_clique_powerEnc ha hp hp1 C (D + e)
+  refine h.mono 1 (fun x => ?_) (fun _ => by positivity)
+  simpa only [Nat.cast_one, one_mul] using clique_powerVertex_le_powerEnc (a := a) hp.le C D e x
 
 end Cslib.Complexity

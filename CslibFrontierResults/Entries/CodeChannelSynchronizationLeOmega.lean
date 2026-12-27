@@ -36,7 +36,10 @@ register_result "channel-synchronization-le-omega" where
     Cslib.Language.Channel.isCorrectingLeOmega_iff_isOmegaCorrecting,
     Cslib.Language.Channel.IsAdmissibleForTail.three_at,
     Cslib.Language.Channel.IsAdmissibleForTail.mem_outputs_three,
-    Cslib.Language.Channel.isAdmissibleForTail_three_of
+    Cslib.Language.Channel.isAdmissibleForTail_three_of,
+    Cslib.Language.Channel.isAdmissibleForTail_fin_iff,
+    Cslib.Language.Channel.IsUniformlySynchronousLeOmega.isUniformlySynchronous,
+    Cslib.Language.Channel.isUniformlySynchronous_of_isUniformlySynchronousLeOmega_noiseless
   ]
   review := .agentReviewed
   reviewNote := "Separate-context agent primary-source check by claude-source-23173 at commit \
@@ -68,6 +71,8 @@ register_result "channel-synchronization-le-omega" where
     analogue of the first statement of Proposition 4.1 (which the source states only for \
     η ∈ {ω, −ω}): (γ, ≤ω)-correcting implies (γ, *)-correcting, without |K| > 1 or a P-channel; \
     (γ, ≤ω)-correcting implies (γ, ω)-correcting; under 𝒫₀ it is equivalent to (γ, *)- and \
-    (γ, ω)-correcting, and under 𝒫₀ and (unguarded) 𝒫₂ with |K| > 1 to (γ, ω)-correcting. Not \
-    formalized: η ∈ {≤-ω, ≤ζ} in Theorem 4.3, Definition 4.1(a) for η = ≤ω, and Theorem 12.1 \
-    for η = ≤ω."
+    (γ, ω)-correcting, and under 𝒫₀ and (unguarded) 𝒫₂ with |K| > 1 to (γ, ω)-correcting. Also \
+    original: under 𝒫₀, uniform (γ, ≤ω)-synchronization with delay n implies uniform \
+    (γ, *)-synchronization with delay n. Theorem 12.1 for η = ≤ω is \
+    four-block-codes-deletion-decodable-le-omega. Not formalized: η ∈ {≤-ω, ≤ζ} in Theorem 4.3 \
+    and Definition 4.1(a) for η = ≤ω."

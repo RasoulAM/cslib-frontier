@@ -67,8 +67,11 @@ which is a degeneration of `unit 2`, the border-rank form gives `mmRate (wState 
 `mmRate (wState K) ≤ 4 / 9` under the hypothesis `9 / 4 ≤ ω`. This is the upper half of
 [Singh][Singh2026WRate], Corollary 4.1, which assumes `ω = 9 / 4`; here only `9 / 4 ≤ ω` is
 assumed, which the library proves only conditionally. The lower half, `4 / 9 · h(1 / 3) ≤
-mmRate (wState K)`, needs Strassen's value `Q̃(W) = 2 ^ h(1 / 3)` for tight tensors, which is not
-formalized.
+mmRate (wState K)`, is
+`Cslib.Circuits.Arithmetic.MatrixMultiplication.four_ninths_mul_binEntropy_le_mmRate_wState`. The
+paper derives it from Strassen's value `Q̃(W) = 2 ^ h(1 / 3)`, which is not formalized; the
+library gets it from the stronger laser bound `0.427104 ≤ mmRate (wState K)`
+(`Cslib.Circuits.Arithmetic.MatrixMultiplication.le_mmRate_wState_sixteen`).
 
 ## Main definitions
 

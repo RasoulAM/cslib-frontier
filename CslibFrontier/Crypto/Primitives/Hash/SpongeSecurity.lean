@@ -19,6 +19,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -899,26 +900,6 @@ equal `out (absorb π ·)`. -/
       fun (ms₁, ms₂) =>
         decide (ms₁ ≠ [] ∧ ms₂ ≠ [] ∧ ms₁ ≠ ms₂ ∧ out (absorb π ms₁) = out (absorb π ms₂))
 
-private lemma spongeBlockCollisionExp_eq_coinLaw_bind (out : R × C → O)
-    (A : ProbOracleComp (PermOracleSpec (R × C)) (List R × List R)) :
-    spongeBlockCollisionExp out A =
-      (ProbOracleComp.coinLaw (withAbsorbEval A)).bind fun ω =>
-        (PMF.uniformOfFintype (Equiv.Perm (R × C))).bind fun π =>
-          (OracleComp.interpret (fun q => PMF.pure (evalPerm π q))
-            (ProbOracleComp.fixCoins (withAbsorbEval A) ω)).map fun (ms₁, ms₂) =>
-              decide (ms₁ ≠ [] ∧ ms₂ ≠ [] ∧ ms₁ ≠ ms₂ ∧
-                out (absorb π ms₁) = out (absorb π ms₂)) := by
-  unfold spongeBlockCollisionExp
-  have hinner (π : Equiv.Perm (R × C)) :
-      OracleComp.interpret
-          (OracleComp.sumHandler ProbComp.unifOracle (fun q => PMF.pure (evalPerm π q))) A =
-        (ProbOracleComp.coinLaw (withAbsorbEval A)).bind fun ω =>
-          OracleComp.interpret (fun q => PMF.pure (evalPerm π q))
-            (ProbOracleComp.fixCoins (withAbsorbEval A) ω) := by
-    rw [← interpret_evalPerm_withAbsorbEval π A, ProbOracleComp.bind_interpret_fixCoins]
-  simp_rw [hinner, PMF.map_bind]
-  exact PMF.bind_comm _ _ _
-
 private lemma spongeBlockCollisionExp_fixCoins_true_le_not_isGoodHist
     [Nonempty R] [Nonempty C] (out : R × C → O)
     (A : ProbOracleComp (PermOracleSpec (R × C)) (List R × List R))
@@ -990,7 +971,10 @@ theorem succProbability_spongeBlockCollisionExp_le_exact (out : R × C → O)
         ((Fintype.card R * Fintype.card C - Q : ℕ) : ℝ≥0) := by
   have : Nonempty R := ⟨0⟩
   have : Nonempty C := ⟨0⟩
-  rw [Game.succProbability, spongeBlockCollisionExp_eq_coinLaw_bind]
+  simp only [spongeBlockCollisionExp, ← fun π => interpret_evalPerm_withAbsorbEval π A]
+  simp only [← ProbOracleComp.bind_interpret_fixCoins, PMF.map, rhl_inline]
+  rhl_swap left ω to_front
+  rw [Game.succProbability]
   -- Pick a worst-case coin tape `ω` attaining at least the expected winning probability.
   obtain ⟨ω, -, hω⟩ := Probability.PMF.exists_bind_apply_le
     (ProbOracleComp.coinLaw (withAbsorbEval A))

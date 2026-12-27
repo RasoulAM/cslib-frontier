@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.PairwiseIndependentHash.Universal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete Game-Based Security for Unconditional Authentication Codes
@@ -75,12 +76,9 @@ private theorem impersonationGame_apply_true {S M K : ℕ → Type*}
     [∀ n, Fintype (K n)] [∀ n, Nonempty (K n)]
     (c : ∀ n, AuthCode (S n) (M n) (K n)) (adv : ∀ n, PMF (M n)) (n : ℕ) :
     (impersonationGame c adv n) true = ∑' m : M n, (adv n) m * impProb (c n) m := by
-  have hcomm : impersonationGame c adv n =
-      (adv n).bind fun m => (PMF.uniformOfFintype (K n)).bind fun k =>
-        PMF.pure (@decide ((c n).valid k m) (Classical.propDecidable _)) := by
-    unfold impersonationGame
-    exact PMF.bind_comm (PMF.uniformOfFintype (K n)) (adv n) _
-  rw [hcomm, PMF.bind_apply]
+  unfold impersonationGame
+  rhl_swap left m to_front
+  rw [PMF.bind_apply]
   refine tsum_congr fun m => ?_
   congr 1
   exact @Cslib.Probability.PMF.bind_pure_decide_apply_true _ (PMF.uniformOfFintype (K n))

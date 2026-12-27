@@ -99,21 +99,13 @@ private theorem RoundState.height_le (h : RoundState I B mem r t O st nxt stk) :
 private theorem RoundState.congr (h : RoundState I B mem r t O st nxt stk) {mem' : ℕ → ℕ}
     (he : ∀ a, a < aDist I.n I.m ∨ aStat I.n I.m ≤ a → mem' a = mem a) :
     RoundState I B mem' r t O st nxt stk where
+  __ := h
   net := h.net.congr fun a _ ha => he a (ha.imp id fun h => by
     simp only [aLink, aStack, aNext] at h; omega)
   req := h.req.congr fun a ha => he a (.inl (by simp only [aDist]; omega))
-  bound := h.bound
   stat v := by rw [he _ (.inr (by omega))]; exact h.stat v
   next v := by rw [he _ (.inr (by simp only [aNext]; omega))]; exact h.next v
   stack i hi := by rw [he _ (.inr (by simp only [aStack, aNext]; omega))]; exact h.stack i hi
-  inj := h.inj
-  way := h.way
-  stat_le := h.stat_le
-  next_le := h.next_le
-  chain := h.chain
-  root_le := h.root_le
-  root := h.root
-  prog := h.prog
 
 /-- The outer loop may pass a finished time-point. -/
 private theorem RoundState.advance (h : RoundState I B mem r t O st nxt stk)

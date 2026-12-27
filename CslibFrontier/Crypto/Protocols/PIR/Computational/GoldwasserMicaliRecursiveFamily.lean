@@ -11,11 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.DP
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.Family
 public import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicali.Asymptotics
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sigma
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Nat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
@@ -38,9 +34,9 @@ through the little-endian digit equivalence `finFunctionFinEquiv`.
   flat indices `Fin (s n ^ d)`.
 * `Cslib.Crypto.Protocols.PIR.Computational.gmRecursiveEncodeWord`: the polynomial-time plaintext
   encoder (concatenated one-hot vectors of the base-`s n` digits of a binary index).
-* `Cslib.Crypto.Protocols.PIR.Computational.gmRecAnswerWord`,
-  `Cslib.Crypto.Protocols.PIR.Computational.gmRecReconstructWord`: word-level server answer and
-  client reconstruction.
+* `Cslib.Crypto.Protocols.PIR.Computational.gmRecReconstructWord`: word-level client
+  reconstruction (paired with `gmRecAnswerWord` from
+  `CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicali`).
 
 ## Main results
 
@@ -190,17 +186,16 @@ theorem isStatCorrect_gmRecursiveFamily_textbook (gen : ℕ → ProbComp Modulus
 
 /-- Growing-family adaptive chosen-index privacy step toward #12909 for `gmRecursiveFamily` under
 `blumKeyGen` (after [KushilevitzOstrovsky1997], Section 3.2; parameterized by a modulus generator
-`gen` under `QuadraticResiduosityHard` without any prime-size upper bound, #5293 §3 / #5578;
+`gen` under `QuadraticResiduosityHard` without any prime-size bounds, #5293 §3 / #5578;
 uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmRecursiveFamily_blum
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) (d : ℕ) {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     (gmRecursiveFamily (GoldwasserMicali.blumKeyGen gen) d s).IsChosenIndexPrivate
       (fun n => encFinNat (s n ^ d)) :=
   SingleServerCPIRFamily.indcpaOn_chosenIndexPrivate_family
-    (GoldwasserMicali.indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hsize hQR
+    (GoldwasserMicali.indcpaOn_validBoundedWords_blumGoldwasserMicali hblum hQR
       (maxLen := fun n => d * s n) (by realize_ppt))
     (computableInPolyTime_gmRecursiveEncodeWord d hs)
     (fun _ _ _ _ => by simp [Encryption.validBoundedWords, length_gmRecursiveEncodeWord])
@@ -208,16 +203,15 @@ theorem isChosenIndexPrivate_gmRecursiveFamily_blum
 
 /-- Growing-family adaptive chosen-index privacy step toward #12909 for `gmRecursiveFamily` under
 `textbookKeyGen` (after [KushilevitzOstrovsky1997], Section 3.2; parameterized by a modulus
-generator `gen` under `QuadraticResiduosityHard` with no Blum restriction or prime-size upper
-bound, #5293 §3 / #5578; uniform strict-PPT privacy model). -/
+generator `gen` under `QuadraticResiduosityHard` with no Blum restriction or prime-size bounds,
+#5293 §3 / #5578; uniform strict-PPT privacy model). -/
 theorem isChosenIndexPrivate_gmRecursiveFamily_textbook
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) (d : ℕ) {s : ℕ → ℕ}
     (hs : ComputableInPolyTime s encUnary encUnary) :
     (gmRecursiveFamily (GoldwasserMicali.textbookKeyGen gen) d s).IsChosenIndexPrivate
       (fun n => encFinNat (s n ^ d)) :=
   SingleServerCPIRFamily.indcpaOn_chosenIndexPrivate_family
-    (GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali hsize hQR
+    (GoldwasserMicali.indcpaOn_validBoundedWords_textbookGoldwasserMicali hQR
       (maxLen := fun n => d * s n) (by realize_ppt))
     (computableInPolyTime_gmRecursiveEncodeWord d hs)
     (fun _ _ _ _ => by simp [Encryption.validBoundedWords, length_gmRecursiveEncodeWord])
@@ -369,18 +363,6 @@ theorem computableInPolyTime_reconstruct_gmRecursiveFamily
       SingleServerCPIR.reconstruct_comap, gmRecursiveCPIR, id_eq]
     exact gmRecReconstruct_unflattenAnswer _ _ _ d _)
 
-/-- Word-level recursive server answer on modulus `N`, ciphertext width `L`, side `s`, depth
-`d`, little-endian flat database `db` of length `s ^ d`, and flat ciphertext list `cts`: fold the
-first coordinate homomorphically into `s ^ d` ciphertexts, then recurse on each of their `L` bit
-planes. -/
-@[expose] def gmRecAnswerWord (N L s : ℕ) : ℕ → List Bool → List ℕ → List Bool
-  | 0, db, _ => [db.headD false]
-  | d + 1, db, cts => (List.range L).flatMap fun ℓ =>
-      gmRecAnswerWord N L s d
-        ((List.range (s ^ d)).map fun t =>
-          (gmHomDotNat N ((db.drop (t * s)).take s) (cts.take s)).testBit ℓ)
-        (cts.drop s)
-
 private theorem val_finFunctionFinEquiv_cons {d s : ℕ} (j : Fin s) (tail : Fin d → Fin s) :
     (finFunctionFinEquiv (Fin.cons j tail : Fin (d + 1) → Fin s)).val =
       j.val + s * (finFunctionFinEquiv tail).val := by
@@ -399,10 +381,10 @@ theorem flattenAnswer_gmRecAnswer (N L s : ℕ) :
       flattenAnswer L d (gmRecAnswer N L s d x q) = gmRecAnswerWord N L s d db cts
   | 0, x, db, cts, q, _, hx, _ => by
     have h0 : (finFunctionFinEquiv (Fin.elim0 : Fin 0 → Fin s)).val = 0 := by simp
-    simp only [flattenAnswer, gmRecAnswer, gmRecAnswerWord, hx, h0]
+    simp only [flattenAnswer, gmRecAnswer, gmRecAnswerWord_zero, hx, h0]
     cases db <;> rfl
   | d + 1, x, db, cts, q, hlen, hx, hq => by
-    simp only [flattenAnswer, gmRecAnswerWord, listRange_eq_map_finRange L, List.flatMap_map]
+    simp only [flattenAnswer, gmRecAnswerWord_succ, listRange_eq_map_finRange L, List.flatMap_map]
     congr 1
     funext ℓ
     have hrec : (fun g => gmRecAnswer N L s (d + 1) x q (Fin.cons ℓ g)) =
@@ -410,7 +392,7 @@ theorem flattenAnswer_gmRecAnswer (N L s : ℕ) :
           (gmHomDotNat N (List.ofFn fun j => x (Fin.cons j tail)) (q 0)).testBit ℓ.val)
           (Fin.tail q) := by
       funext g
-      simp [gmRecAnswer]
+      simp only [gmRecAnswer, Fin.cons_zero, Fin.tail_cons]
     rw [hrec]
     refine flattenAnswer_gmRecAnswer N L s d _ _ _ _ (by simp) (fun tail => ?_) (fun m => ?_)
     · have ht := (finFunctionFinEquiv tail).isLt
@@ -443,7 +425,7 @@ theorem answer_gmRecursiveFamily (keyGen : ℕ → ProbComp (List Bool × List B
       gmRecAnswerWord (ofBits (undelimit (undelimit q))) (ofBits (undelimit (undelimit q))).size
         (s n) d (List.ofFn x) ((frames (dropDelimited q)).map ofBits) := by
   simp only [gmRecursiveFamily, SingleServerCPIRFamily.answer_ofSeq, SingleServerCPIR.answer_comap,
-    gmRecursiveCPIR]
+    gmRecursiveCPIR_answer_eq]
   refine flattenAnswer_gmRecAnswer _ _ _ d _ _ _ _ (by simp) (fun idx => ?_) (fun _ => rfl)
   rw [List.getD_eq_getElem _ _
     (by simp only [List.length_ofFn]; exact (finFunctionFinEquiv idx).isLt), List.getElem_ofFn]
@@ -465,10 +447,10 @@ private theorem computableInPolyTime_gmRecAnswerWord (d : ℕ) :
       encGMRecAnswerInput (encList encBool) := by
   induction d with
   | zero =>
-    simp only [gmRecAnswerWord]
+    simp only [gmRecAnswerWord_zero]
     realize_ppt
   | succ d ih =>
-    simp only [gmRecAnswerWord]
+    simp only [gmRecAnswerWord_succ]
     let step (x : GMRecAnswerInput) (ℓ t : ℕ) : Bool :=
       (gmHomDotNat x.N ((x.db.drop (t * x.s)).take x.s) (x.cts.take x.s)).testBit ℓ
     have hbit : ComputableInPolyTime (fun p : (GMRecAnswerInput × ℕ) × ℕ => step p.1.1 p.1.2 p.2)
@@ -556,7 +538,6 @@ adaptively chosen-index private, has communication `O(N ^ (1 / m))` (sublinear e
 theorem gmRecursiveFamily_blum_sublinear {gen : ℕ → ProbComp ModulusDesc} {m a C : ℕ}
     (hm : 1 ≤ m)
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupperC : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ C * (n + 1) ^ a ∧ d.q.size ≤ C * (n + 1) ^ a)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
@@ -578,7 +559,7 @@ theorem gmRecursiveFamily_blum_sublinear {gen : ℕ → ProbComp ModulusDesc} {m
         (recursiveSide m a)).IsEfficient (fun n => encFinNat (recursiveSide m a n ^ (2 * m)))
           (fun n => encFinFn (recursiveSide m a n ^ (2 * m)) encBool) (fun _ => encBool) :=
   ⟨isCorrect_gmRecursiveFamily_blum hblum _ _,
-    isChosenIndexPrivate_gmRecursiveFamily_blum hblum hsize hQR _
+    isChosenIndexPrivate_gmRecursiveFamily_blum hblum hQR _
       (computableInPolyTime_recursiveSide m a),
     hasCommBound_gmRecursiveFamily_blum hupperC _ _,
     gmRecursiveWireBound_isBigO hm fun _ => le_rfl,
@@ -593,7 +574,6 @@ no Blum restriction, #5293 §3 / #5578; uniform strict-PPT privacy model): as
 `gmRecursiveFamily_blum_sublinear`, with `1 / 2 ^ n`-statistical correctness. -/
 theorem gmRecursiveFamily_textbook_sublinear {gen : ℕ → ProbComp ModulusDesc} {m a C : ℕ}
     (hm : 1 ≤ m)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupperC : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ C * (n + 1) ^ a ∧ d.q.size ≤ C * (n + 1) ^ a)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
@@ -616,7 +596,7 @@ theorem gmRecursiveFamily_textbook_sublinear {gen : ℕ → ProbComp ModulusDesc
         (recursiveSide m a)).IsEfficient (fun n => encFinNat (recursiveSide m a n ^ (2 * m)))
           (fun n => encFinFn (recursiveSide m a n ^ (2 * m)) encBool) (fun _ => encBool) :=
   ⟨isStatCorrect_gmRecursiveFamily_textbook gen _ _,
-    isChosenIndexPrivate_gmRecursiveFamily_textbook hsize hQR _
+    isChosenIndexPrivate_gmRecursiveFamily_textbook hQR _
       (computableInPolyTime_recursiveSide m a),
     hasCommBound_gmRecursiveFamily_textbook hupperC _ _,
     gmRecursiveWireBound_isBigO hm fun _ => le_rfl,

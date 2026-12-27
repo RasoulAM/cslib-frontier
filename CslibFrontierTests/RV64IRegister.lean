@@ -11,6 +11,8 @@ import CslibFrontier.Computability.Machines.RISCV.RV64I.Select
 
 /-! # Imported boundary checks for fetched RV64I execution -/
 
+set_option linter.privateModule false
+
 open Cslib.RISCV.RV64I
 
 -- Missing even the last instruction byte prevents retirement.
@@ -61,3 +63,21 @@ example (bit₁ bit₂ : Bool) (left₁ right₁ left₂ right₂ ra : BitVec 64
     observations₁ = observations₂ := by
   rw [Select.trace_eq bit₁ left₁ right₁ ra initial₁ first length₁,
     Select.trace_eq bit₂ left₂ right₂ ra initial₂ second length₂]
+
+private def runSelect : ℕ → State → Option (List Retirement × State)
+  | 0, state => some ([], state)
+  | n + 1, state => do
+    let retired ← registerStep Select.memory state
+    let (rest, finish) ← runSelect n retired.state
+    return (retired.observation :: rest, finish)
+
+-- Non-boolean truthy C input (a0 = 2) retires the exact public trace `Select.trace 0x20000`,
+-- yet `sub t0, zero, a0` produces mask `-2 = 0xfffffffffffffffe` and corrupts the output to
+-- `0xfe` (neither `left = 0xff` nor `right = 0x00`), motivating `Select.start`'s boolean guard.
+example : (runSelect 5 ⟨0x10000, fun r =>
+      if r = 1 then 0x20000 else if r = 10 then 2
+      else if r = 11 then 0xff else if r = 12 then 0x00 else 0⟩).map
+      (fun (events, finish) => (events, finish.pc, finish.read 10)) =
+      some (Select.trace 0x20000, 0x20000, 0xfe) ∧
+    (0xfe : BitVec 64) ≠ 0xff ∧ (0xfe : BitVec 64) ≠ 0x00 :=
+  ⟨rfl, by decide, by decide⟩

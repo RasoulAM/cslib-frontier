@@ -134,25 +134,64 @@ example : ∃ q₁ ∈ trCollide.map Prod.fst, ∃ q₂ ∈ trCollide.map Prod.f
 
 private def constTree (_ : List Bool) : List Bool := [false, true]
 
+private abbrev honestRawProof : MicaliProof :=
+  micaliProvePure constTree fixedFS toyVerifier x [true, true]
+
+private abbrev honestRawTailMal : List Bool :=
+  (delimit (encList encKilianOpening (honestRawProof.response.getD 1 []))).dropLast ++ [true]
+
+private abbrev honestRawWireMal : List Bool :=
+  delimit honestRawProof.root ++
+    (delimit (encList encKilianOpening (honestRawProof.response.getD 0 [])) ++ honestRawTailMal)
+
+private theorem honestRawWireMal_spec :
+    honestRawWireMal ≠ encMicaliProof honestRawProof ∧
+    honestRawWireMal.length = (encMicaliProof honestRawProof).length ∧
+    micaliHasRootPrefix 2 honestRawWireMal = true ∧
+    micaliProofDecoder.decode honestRawWireMal = honestRawProof := by
+  have hresp : honestRawProof.response =
+      [honestRawProof.response.getD 0 [], honestRawProof.response.getD 1 []] := rfl
+  have hframesTail : frames honestRawTailMal =
+      [encList encKilianOpening (honestRawProof.response.getD 1 [])] := by
+    rw [frames_of_ne_nil (by decide), show undelimit honestRawTailMal =
+        encList encKilianOpening (honestRawProof.response.getD 1 []) from by decide,
+      show dropDelimited honestRawTailMal = [] from by decide, frames_nil]
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  rw [honestRawWireMal]
+  refine MicaliProof.ext ?_ ?_
+  · simp only [micaliProofDecoder, Decoder.map, Decoder.pair, Decoder.bits, id_eq,
+      undelimit_delimit_append]
+  · have hdecL (ans : List (MerkleOpening Bool)) :
+        (frames (encList encKilianOpening ans)).map kilianOpeningDecoder.decode = ans :=
+      (Decoder.list kilianOpeningDecoder).decode_enc ans
+    simp only [micaliProofDecoder, kilianResponseDecoder, Decoder.map, Decoder.pair, Decoder.list,
+      dropDelimited_delimit_append, frames_delimit_append, hframesTail, List.map_cons,
+      List.map_nil, hdecL]
+    exact hresp.symm
+
 example :
-    let prf := micaliProvePure constTree fixedFS toyVerifier x [true, true]
-    let wire := encMicaliProof prf
+    let wire := encMicaliProof honestRawProof
     micaliHasRootPrefix 2 wire = true ∧
     micaliVerifyRawBoundedPure constTree fixedFS toyVerifier 2 2 x wire = true ∧
+    honestRawWireMal ≠ wire ∧ honestRawWireMal.length = wire.length ∧
+    micaliHasRootPrefix 2 honestRawWireMal = true ∧
+    micaliProofDecoder.decode honestRawWireMal = honestRawProof ∧
+    micaliVerifyRawBoundedPure constTree fixedFS toyVerifier 2 2 x honestRawWireMal = false ∧
     micaliVerifyRawBoundedPure constTree fixedFS toyVerifier 2 2 x
       (wire ++ List.replicate 500 true) = false ∧
     micaliVerifyRawBoundedPure constTree fixedFS toyVerifier 2 2 x
       (List.replicate 500 false) = false := by
   dsimp only
-  refine ⟨by decide, ?_, ?_, ?_⟩
-  · have hroot :
-        (micaliProvePure constTree fixedFS toyVerifier x [true, true]).root.length ≤ 2 := by
-      decide
+  have hspec := honestRawWireMal_spec
+  refine ⟨by decide, ?_, hspec.1, hspec.2.1, hspec.2.2.1, hspec.2.2.2, ?_, ?_, ?_⟩
+  · have hroot : honestRawProof.root.length ≤ 2 := by decide
     rw [micaliVerifyRawBoundedPure_enc_eq_of_root_le constTree fixedFS toyVerifier (m := 2) _
       hroot rfl (fun ρ hρ => by
         simp only [fixedFS, List.mem_cons, List.not_mem_nil, or_false] at hρ
         rcases hρ with rfl | rfl <;> decide)]
     decide
+  · exact micaliVerifyRawBoundedPure_eq_false_of_ne_enc constTree fixedFS toyVerifier
+      (hspec.2.2.2 ▸ hspec.1.symm)
   · refine micaliVerifyRawBoundedPure_eq_false_of_maxCap_lt constTree fixedFS toyVerifier
       (σ := 2) (m := 2) (d := 1) (fun _ _ _ => by simp [toyVerifier]) ?_
     rw [List.length_append, List.length_replicate]
@@ -162,6 +201,38 @@ example :
       (σ := 2) (m := 2) (d := 1) (fun _ _ _ => by simp [toyVerifier]) ?_
     rw [List.length_replicate]
     decide
+
+-- Negative/boundary witness for `micaliVerifyRawBounded`, `micaliVerifyRawWordCore`, and
+-- `micaliVerifyRawWord`: the same-length trailing-frame malleation `honestRawWireMal` decodes to
+-- `honestRawProof` and passes `micaliHasRootPrefix`, yet all three oracle verifiers reject it with
+-- output distribution `PMF.pure false` under any stateful handler.
+example {State : Type}
+    (oracle : (q : List Bool ⊕ (List Bool × List Bool)) →
+      StateT State PMF (MicaliSpec (List Bool) q))
+    (woracle : MicaliWordOp × List Bool → StateT State PMF (List Bool)) (s : State) :
+    OracleComp.evalPure (micaliOracle constTree fixedFS)
+      (micaliVerifyRawBounded toyVerifier 2 2 x (encMicaliProof honestRawProof)) = true ∧
+    (OracleComp.runWith oracle (micaliVerifyRawBounded toyVerifier 2 2 x honestRawWireMal) s).map
+      Prod.fst = PMF.pure false ∧
+    (ProbOracleComp.runWith woracle
+      (micaliVerifyRawWordCore toyVerifier encBits 1 (⟨2, 2, x⟩, honestRawWireMal)) s).map
+      Prod.fst = PMF.pure false ∧
+    (ProbOracleComp.runWith woracle
+      (micaliVerifyRawWord toyVerifier encBits 1 1 (⟨2, 2, x⟩, honestRawWireMal)) s).map
+      Prod.fst = PMF.pure false := by
+  have hne : encMicaliProof (micaliProofDecoder.decode honestRawWireMal) ≠ honestRawWireMal :=
+    honestRawWireMal_spec.2.2.2 ▸ honestRawWireMal_spec.1.symm
+  refine ⟨?_,
+    map_fst_runWith_micaliVerifyRawBounded_of_ne_enc oracle toyVerifier 2 2 x hne s,
+    map_fst_runWith_micaliVerifyRawWordCore_of_ne_enc woracle toyVerifier encBits 1 ⟨2, 2, x⟩ hne s,
+    map_fst_runWith_micaliVerifyRawWord_of_ne_enc woracle encBits
+      (fun _ _ _ => by simp [toyVerifier]) ⟨2, 2, x⟩ hne s⟩
+  rw [evalPure_micaliVerifyRawBounded,
+    micaliVerifyRawBoundedPure_enc_eq_of_root_le constTree fixedFS toyVerifier (m := 2) _
+      (by decide) rfl (fun ρ hρ => by
+        simp only [fixedFS, List.mem_cons, List.not_mem_nil, or_false] at hρ
+        rcases hρ with rfl | rfl <;> decide)]
+  decide
 
 /-! ### 4. Stateful ROM bisimulation invariant and oversized-digest boundary -/
 
@@ -218,8 +289,8 @@ private theorem runWith_oversized_word :
       ¬ oversizedRawProof.length > kilianRawProverCap zeroCoinVerifier [false] false [[]] ∧
       kilianStructValid zeroCoinVerifier false [true] [[]] [[⟨true, []⟩]] = true := by
     decide
-  have hresp : (micaliProofDecoder.decode oversizedRawProof).response = [[⟨true, []⟩]] :=
-    congrArg MicaliProof.response (micaliProofDecoder.decode_enc _)
+  have hdec : micaliProofDecoder.decode oversizedRawProof = ⟨[true], [[⟨true, []⟩]]⟩ :=
+    micaliProofDecoder.decode_enc _
   have hfs_q : ((micaliWordCodec encBool).functionOracle oversizedOracle)
       (.fs, encProd encBool encBits (false, [true])) () = PMF.pure (encList encBits [[]], ()) := by
     simpa [micaliWordCodec, oversizedOracle, Functor.map, StateT.map, PMF.pure_bind] using
@@ -238,7 +309,7 @@ private theorem runWith_oversized_word :
     PMF.pure_map, PMF.pure_bind, Prod.map_apply, id_eq, hfacts.2.2.2.2.1, hfacts.2.2.2.1,
     (Decoder.list Decoder.bits).decode_enc, show zeroCoinVerifier.coins false = 0 from rfl,
     List.length_cons, List.length_nil, beq_self_eq_true, List.all_cons, List.all_nil,
-    Bool.and_self, List.replicate_one, hfacts.2.2.2.2.2.1, hresp, hfacts.2.2.2.2.2.2,
+    Bool.and_self, List.replicate_one, hfacts.2.2.2.2.2.1, hdec, hfacts.2.2.2.2.2.2,
     kilianVerifyWord, kilianCheckWord, show kilianDepth zeroCoinVerifier false = 0 from by decide,
     show kilianPosition zeroCoinVerifier false 0 = 0 from by decide,
     show zeroCoinVerifier.queries (false, []) = [0] from rfl, merkleVerifyWord,
@@ -257,8 +328,8 @@ private theorem runWith_oversized_bounded :
       ¬ oversizedRawProof.length > kilianRawProverCap zeroCoinVerifier [false] false [[]] ∧
       kilianStructValid zeroCoinVerifier false [true] [[]] [[⟨true, []⟩]] = true := by
     decide
-  have hresp : (micaliProofDecoder.decode oversizedRawProof).response = [[⟨true, []⟩]] :=
-    congrArg MicaliProof.response (micaliProofDecoder.decode_enc _)
+  have hdec : micaliProofDecoder.decode oversizedRawProof = ⟨[true], [[⟨true, []⟩]]⟩ :=
+    micaliProofDecoder.decode_enc _
   rw [micaliVerifyRawBounded]
   dsimp only
   rw [hfacts.1]
@@ -266,7 +337,7 @@ private theorem runWith_oversized_bounded :
     OracleComp.liftRight_query, OracleComp.runWith_query, oversizedOracle, PMF.pure_bind,
     show zeroCoinVerifier.coins false = 0 from rfl, List.length_cons, List.length_nil,
     beq_self_eq_true, List.all_cons, List.all_nil, Bool.and_self, List.replicate_one, hfacts.2.2.1,
-    hresp, hfacts.2.2.2, OracleComp.liftLeft_bind, kilianVerifyProg, kilianCheckProg,
+    hdec, hfacts.2.2.2, OracleComp.liftLeft_bind, kilianVerifyProg, kilianCheckProg,
     show kilianDepth zeroCoinVerifier false = 0 from by decide,
     show kilianPosition zeroCoinVerifier false 0 = 0 from by decide,
     show zeroCoinVerifier.queries (false, []) = [0] from rfl, merkleVerifyProg,

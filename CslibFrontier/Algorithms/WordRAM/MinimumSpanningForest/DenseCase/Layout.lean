@@ -639,37 +639,15 @@ theorem FTStatic.of_step {w n K mRef selLen0 : ℕ} {ctx : FTCtx}
       (ctx.adjBase ≤ a ∧ a < ctx.adjBase + 4 * es.length) →
       s'.mem a = s.mem a) :
     FTStatic w n K mRef selLen0 ctx es s' :=
-  { fit16 := hs.fit16
-    cn := hs.cn
-    cm := hs.cm
-    hn := hs.hn
-    hK := hs.hK
-    fitFh := hs.fitFh
-    fitAux := hs.fitAux
-    fitOff := hs.fitOff
-    fitAdj := hs.fitAdj
-    fitEdge := hs.fitEdge
-    fit2m := hs.fit2m
-    fitSel := hs.fitSel
+  { hs with
     offFr := hs.offFr.trans hfr
     adjFr := hs.adjFr.trans hfr
     edgeFr := hs.edgeFr.trans hfr
     auxFr := hs.auxFr.trans hfr
     selFr := hs.selFr.trans hfr
-    fhLtAux := hs.fhLtAux
-    edgeLtFh := hs.edgeLtFh
-    offLtFh := hs.offLtFh
-    adjLtFh := hs.adjLtFh
-    selDisjFh := hs.selDisjFh
-    selDisjAux := hs.selDisjAux
-    selDisjEdge := hs.selDisjEdge
-    selDisjOff := hs.selDisjOff
-    selDisjAdj := hs.selDisjAdj
     hin := hs.hin.congr fun a h1 h2 => hmem_ro a (.inl ⟨h1, h2⟩)
     hcsr := hs.hcsr.congr (fun a h1 h2 => hmem_ro a (.inr (.inl ⟨h1, h2⟩)))
-      (fun a h1 h2 => hmem_ro a (.inr (.inr ⟨h1, h2⟩)))
-    hKes := hs.hKes
-    threshLe := hs.threshLe }
+      (fun a h1 h2 => hmem_ro a (.inr (.inr ⟨h1, h2⟩))) }
 
 /-- Transports `FTStatic` across a step modifying only `footprint n ctx.fhBase`,
 `[ctx.auxBase, ctx.auxBase + 5 * n)`, and `[ctx.selBufBase + selLen0, ... + n)`. -/

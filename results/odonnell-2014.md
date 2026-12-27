@@ -12,11 +12,11 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Definition | 150 | 14 | 9.3% | 136 | 91 | 0 | 25 | 0 | 20 | **66.9%** | 60.7% |
+| Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
 | Theorem | 309 | 9 | 2.9% | 300 | 161 | 5 | 53 | 0 | 81 | **55.3%** | 53.7% |
-| Lemma | 142 | 76 | 53.5% | 66 | 38 | 0 | 12 | 0 | 16 | **57.6%** | 26.8% |
-| Exercise | 440 | 115 | 26.1% | 325 | 109 | 3 | 30 | 0 | 183 | **34.5%** | 25.5% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **399** | **8** | **120** | **0** | **300** | **49.2%** | **39.1%** |
+| Lemma | 142 | 76 | 53.5% | 66 | 39 | 0 | 11 | 0 | 16 | **59.1%** | 27.5% |
+| Exercise | 440 | 115 | 26.1% | 325 | 111 | 3 | 28 | 0 | 183 | **35.1%** | 25.9% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **404** | **8** | **115** | **0** | **300** | **49.8%** | **39.6%** |
 
 ### Rationale for non-reusable items
 
@@ -34,7 +34,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 35 | 1 | 6 | 4 | **78.3%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 40 | 1 | 1 | 4 | **89.1%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
@@ -340,7 +340,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **75 covered** (100.0% of f
 
 ## Chapter 4: DNF formulas and small-depth circuits
 
-Audited 57 items (46 formalizable, 11 not reusable): **36 covered** (78.3% of formalizable; 35 direct, 1 source corrected), 6 partial, 4 not located.
+Audited 57 items (46 formalizable, 11 not reusable): **41 covered** (89.1% of formalizable; 40 direct, 1 source corrected), 1 partial, 4 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -373,9 +373,9 @@ Audited 57 items (46 formalizable, 11 not reusable): **36 covered** (78.3% of fo
 | 4.23, Lemma 4.23 (Spectral weight bound from expected 2^{DT(f_{J ∣ z})}) | Lemma | 102 | **Covered.** `sum_pow_mul_abs_fourierCoeff_le` in [DecisionTree/RestrictionSpectrum.lean](../CslibFrontier/Computability/DecisionTree/RestrictionSpectrum.lean) bounds the sum of absolute Fourier coefficients weighted by δ to their degree by the expected exponential of the restricted decision tree complexity, with base two. |
 | 4.24, Theorem 4.24 (Width-w DNF low-degree spectral 1-norm bound) | Theorem | 102 | **Covered (source corrected).** `DNF.sum_abs_fourierCoeff_le_of_width` in [Unbounded/DNFSpectralBound.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/DNFSpectralBound.lean) improves the printed factor `2` to `3/2`, giving `(3/2) (20 w)^k` for every positive width bound. The proof on p. 102 uses `1/(20w)`. At width zero the function is constant and the sum is one for all `k`, while the printed bound vanishes for positive `k`. The theorem `empty_dnf_low_degree_sum_gt` supplies a degree-one witness. |
 | 4.25, Theorem 4.25 (Width-w DNF concentration on w^{O(w log(1/ε))} sets) | Theorem | 102 | **Covered.** `DNF.exists_card_le_sum_fourierCoeff_sq_le_of_width` in [Unbounded/DNFSpectralBound.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/DNFSpectralBound.lean) gives an explicit bound of `(9/2) (20 w)^(2k) / ε` sets with `k = 68 w max(4,⌈log₂(4/ε)⌉) − 1`, of the required order for `w ≥ 2` and `0 < ε ≤ 1/2`. |
-| 4.26, Definition 4.26 (Layered depth-d Boolean circuit) | Definition | 103 | **Partial.** `Cslib.Circuits.Boolean.Unbounded.Op` and `Cslib.Circuits.Boolean.Unbounded.interpretation` in [Circuit/Boolean/Unbounded.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded.lean) formalize unbounded fan-in Boolean circuits (general DAGs with depth measure rather than strictly layered graphs). |
-| 4.27, Definition 4.27 (Circuit size and bottom-layer width) | Definition | 104 | **Partial.** Gate count and fan-in bounds exist in [Circuit/Boolean/Unbounded.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded.lean) and [Circuit/Boolean/Hastad.lean](../CslibFrontier/Computability/Circuit/Boolean/Hastad.lean); bottom-layer width is not defined separately. |
-| 4.28, Lemma 4.28 (Depth-d circuit collapses to shallow decision tree under restriction) | Lemma | 104 | **Partial.** `Cslib.Circuits.Boolean.Unbounded.two_pow_mul_card_filter_exists_not_shallow_le` in [Circuit/Boolean/Hastad.lean](../CslibFrontier/Computability/Circuit/Boolean/Hastad.lean) proves the multi-round fixed-size restriction collapse rather than the `δ`-random version. |
+| 4.26, Definition 4.26 (Layered depth-d Boolean circuit) | Definition | 103 | **Covered.** `Cslib.Circuits.Boolean.Unbounded.Alternating` and `Layers` in [Unbounded/Alternating.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/Alternating.lean) give strictly consecutive alternating layers over the literals with a single output. `Alternating.exists_circuit` preserves evaluation on compilation to the general model at AND/OR depth at most `d`. |
+| 4.27, Definition 4.27 (Circuit size and bottom-layer width) | Definition | 104 | **Covered.** `Alternating.size` and `Alternating.width` in [Unbounded/Alternating.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/Alternating.lean) count the interior nodes and maximum bottom fan-in. Compilation adds one charged output gate and exactly `n` free negations. `size_ofNormalForm` and `width_ofNormalForm` preserve both measures for DNFs and CNFs with distinct variables in each term or clause. |
+| 4.28, Lemma 4.28 (Depth-d circuit collapses to shallow decision tree under restriction) | Lemma | 104 | **Covered.** `Alternating.rpProb_complexity_ge_le` in [Unbounded/DepthReduction.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/DepthReduction.lean) proves the independent restriction bound with the printed free probability `(1/(10w)) (1/(10 log₂(2s/ε)))^(d−2)` and threshold `log₂(2/ε)`. The earlier fixed-size collapse remains in [Circuit/Boolean/Hastad.lean](../CslibFrontier/Computability/Circuit/Boolean/Hastad.lean). |
 | 4 §4.5 (LMN), LMN Theorem | Theorem | 106 | **Covered.** `sum_fourierCoeff_sq_le_of_andOrCost` in [Unbounded/MultiSwitchingHastadTal.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/MultiSwitchingHastadTal.lean) applies Tal's bound with AND/OR count M = s + 1. For fixed d, s > 1 and 0 < ε ≤ 1/2, degree `O_d((log s)^(d−1) log(1/ε))` suffices. |
 | 4.29, Remark 4.29 (Håstad's sharper LMN degree bound) | Lemma | 106 | **Not reusable.** Bibliographic remark quoting Håstad's refined exponent `O(log(s/ε))^{d-2} log(s) log(1/ε)` without proof in the book. |
 | 4.30, Theorem 4.30 (Depth-d size-s circuit has total influence O(log s)^{d-1}) | Theorem | 106 | **Covered.** `totalInfluence_le_of_computes_of_depthWith_le` in [Unbounded/AverageSensitivity.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/AverageSensitivity.lean) (registered as `boppana-ac0-average-sensitivity`) bounds influence by an explicit `O_d((log(s + 5))^(d−1))` with AND/OR gate count s + 1 including the output and free negations. |
@@ -392,8 +392,8 @@ Audited 57 items (46 formalizable, 11 not reusable): **36 covered** (78.3% of fo
 | Ex. 4.9, Fourier-free proof of Corollary 4.18 | Exercise | 108 | **Not reusable.** Alternative-proof exercise for Corollary 4.18 yielding no new theorem. |
 | Ex. 4.10, Tighten the constant factor on log s in Theorem 4.20 | Exercise | 108 | **Not reusable.** Open-ended constant-optimization exercise without a single pinned target theorem statement. |
 | Ex. 4.11, Prove Lemma 4.23 | Exercise | 108 | **Not reusable.** Proof-completion exercise duplicating Lemma 4.23 with no separate reusable statement. |
-| Ex. 4.12, Exact DNF/CNF size 2^{n-1} for parity and depth-d upper bound | Exercise | 108 | **Partial.** Part (b) lower bound `2^{n-1}` is covered by `Cslib.Logic.PL.DNF.two_pow_le_length_of_eval_eq_parity` and `Cslib.Logic.PL.CNF.two_pow_le_length_of_eval_eq_parity` in [Logics/Propositional/Parity.lean](../CslibFrontier/Logics/Propositional/Parity.lean); part (a) upper bound and parts (c)–(d) circuit bounds are not all packaged here. |
-| Ex. 4.13, Standard fan-in-2 De Morgan circuits and parity size O(n) | Exercise | 108 | **Partial.** Part (b) linear-size fan-in-2 circuit for parity is covered by `Cslib.Circuits.Boolean.exists_computes_parity` and `Cslib.Circuits.Boolean.complexity_parity_le` in [Circuit/Boolean/Parity.lean](../CslibFrontier/Computability/Circuit/Boolean/Parity.lean); remaining circuit-conversion subparts are not packaged. |
+| Ex. 4.12, Exact DNF/CNF size 2^{n-1} for parity and depth-d upper bound | Exercise | 108 | **Covered.** `isLeast_parity_normal_forms` in [Unbounded/ParityLayers.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/ParityLayers.lean) attains the [DNF and CNF lower bounds](../CslibFrontier/Logics/Propositional/Parity.lean) for `n ≥ 1`. In the same file `Alternating.exists_parity` gives depth `d ≥ 2` with at most `(d−1) 2^(d−1) n^(1−1/(d−1)) 2^(n^(1/(d−1)))` interior gates, including `8 √n 2^√n` for `d = 3`. |
+| Ex. 4.13, Standard fan-in-2 De Morgan circuits and parity size O(n) | Exercise | 108 | **Covered.** `Cslib.Circuits.Boolean.exists_computes_and_parity_completeQuadratic` in [Circuit/Boolean/CompleteQuadratic.lean](../CslibFrontier/Computability/Circuit/Boolean/CompleteQuadratic.lean) gives (a) AND, (b) parity and (c) the complete quadratic function on `n > 0` bits using at most `10n − 7` nodes including inputs and no constant gates. |
 | Ex. 4.14, CNF size lower bound w^s for Tribes_{w,s} | Exercise | 109 | **Covered.** `CNF.isLeast_length_of_eval_eq_tribes` in [Propositional/Tribes.lean](../CslibFrontier/Logics/Propositional/Tribes.lean) gives the exact minimum of `w^s` clauses, using one false input per choice of a variable in each tribe and a matching positive CNF. |
 | Ex. 4.15, Tribes_n is Ω(1)-far from every (3/4)n-junta | Exercise | 109 | **Covered.** `Cslib.BitString.one_div_256_le_hammingDist_tribes_div` in [TribesJunta.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesJunta.lean) proves distance at least `1/256` from every `(3/4)n`-junta. |
 | Ex. 4.16, Transitive-symmetric function with Var ≥ Ω(1) has I[f] ≥ Ω(log n) | Exercise | 109 | **Covered.** `expect_sub_expect_sq_mul_log_card_div_le_totalInfluence` in [BalancedInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/BalancedInfluence.lean) combines KKL and equality of the coordinate influences to give `I[f] ≥ Var[f] ln(n)/4`. |

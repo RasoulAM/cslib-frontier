@@ -363,4 +363,18 @@ theorem toDrawnPlanarThreeSAT_costs (φ : CNF ℕ) :
   exact ⟨by nlinarith [hc.1], by nlinarith [hc.2.1], by nlinarith [hc.2.2.1],
     by nlinarith [hc.2.2.2.1], by nlinarith [hc.2.2.2.2]⟩
 
+/-- The planar 3SAT compiler uses quadratically many occurring variables in the source clause
+count on width-three inputs. -/
+theorem numVars_toPlanarThreeSAT_le {φ : CNF ℕ} (hw : ∀ c ∈ φ, c.length ≤ 3) :
+    (toPlanarThreeSAT φ).numVars ≤ 7840000 * (φ.length + 1) ^ 2 := by
+  have hs : φ.length + φ.vars.length + 1 ≤ 4 * (φ.length + 1) := by
+    have := CNF.length_vars_le_mul_length hw
+    omega
+  calc _ ≤ _ := CNF.numVars_le_length_vars _
+    _ ≤ 490000 * (φ.length + φ.vars.length + 1) ^ 2 := (toDrawnPlanarThreeSAT_costs φ).2.1
+    _ ≤ 490000 * (4 * (φ.length + 1)) ^ 2 := Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hs 2)
+    _ = _ := by
+      rw [mul_pow, ← Nat.mul_assoc]
+      rfl
+
 end Cslib.Complexity

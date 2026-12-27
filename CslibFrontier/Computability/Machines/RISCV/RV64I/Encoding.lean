@@ -19,6 +19,17 @@ little-endian order, four bytes per instruction.
 
 `decode_encodeData` proves roundtrip through the existing decoder. This is an original
 property of the local instruction semantics, not a correspondence with generated Sail.
+
+## Main definitions
+
+* `RegisterInstruction.encodeData`: encode register-register arithmetic/logic and ADDI words.
+* `instructionBytes`: lay out 32-bit instruction words as consecutive little-endian bytes.
+
+## Main results
+
+* `decode_encodeData`: decoding an encoded data instruction recovers the original instruction.
+* `length_instructionBytes`: `instructionBytes` produces `4 * words.length` bytes.
+* `fetch_instructionBytes`: fetching at four-byte stride recovers each encoded word.
 -/
 
 public section
@@ -65,6 +76,11 @@ theorem decode_encodeData {instruction : RegisterInstruction} {word : BitVec 32}
   Program.compileBlocks (fun _ word =>
     [word.extractLsb' 0 8, word.extractLsb' 8 8,
       word.extractLsb' 16 8, word.extractLsb' 24 8]) 0 words
+
+/-- Each 32-bit instruction word expands to four little-endian bytes. -/
+@[simp, scoped grind =] theorem length_instructionBytes (words : List (BitVec 32)) :
+    (instructionBytes words).length = 4 * words.length :=
+  Program.length_compileBlocks (k := 4) (fun _ _ _ => rfl) 0
 
 /-- Fetch an instruction from its loaded little-endian bytes. Addresses are modular, so
 the image may cross the end of the address space when the stated byte equalities hold. -/

@@ -49,9 +49,31 @@ variance bound on finite weighted pure simplicial complexes.
   `‖D_{m→a} f‖² ≤ (a²/m + aλ) ‖f‖²` for `f ⊥ 1`.
 * `Cslib.HighDimExpander.WeightedPureComplex.downOp_variance_indicator_le`: inclusion-sampling
   variance bound `Var_{u ∼ μ_a}(D_{m→a} 1_A) ≤ (a²/m + aλ) * p * (1 - p) ≤ (a²/m + aλ) * p`.
+* `Cslib.HighDimExpander.WeightedPureComplex.complete_isTwoSidedHDX`: the uniform complete
+  `d`-uniform complex `K_s^(d)` is a two-sided `1 / (|s| - d + 1)`-HDX.
+
+## Conventions and scope
+
+`IsTwoSidedHDX W lam` formalizes two-sided `λ`-local spectral expansion using the **non-lazy**
+weighted `1`-skeleton random walk on every codimension-`≥ 2` link (matching
+[DiksteinDinur2024], Def. 2.4-2.5). For swap walks, `swapWalk_normSq_le_sharp` and
+`swapWalk_normSq_le` establish the sharper `√(ab) λ` operator-norm bound rather than the
+`ab λ` scaling of [DiksteinDinur2019], Claim 4.9. Oppenheim's trickling-down theorem and
+Garland-style high-order up-down walk spectral gaps (`1 / (k + 1) + O(k λ)`) are outside the
+scope of this module.
+
+## References
+
+* [AlevJeronimoTulsiani2019]: V. L. Alev, F. G. Jeronimo, and M. Tulsiani, *Approximating
+  Constraint Satisfaction Problems on High-Dimensional Expanders* (arXiv:1907.07833v1),
+  Def. 4.3 and Thm. 4.5.
+* [DiksteinDinur2019]: Y. Dikstein and I. Dinur, *Agreement testing theorems on layered set
+  systems* (arXiv:1909.00638v1), Def. 4.8 and Claim 4.9.
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), Def. 2.4-2.5.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.HighDimExpander
 
@@ -64,7 +86,7 @@ variable {α : Type*} [DecidableEq α] {d : ℕ}
 
 /-- The disjoint swap-walk operator `S_{a,b}` sending `f : Finset α → ℝ` on `X(b)` to
 `(S_{a,b} f)(s) = ∑_{t ∈ X_s(b)} μ_{s, b}(t) * f(t)` on `X(a)`. -/
-noncomputable def swapWalk (W : WeightedPureComplex α d) (a b : ℕ)
+@[expose] noncomputable def swapWalk (W : WeightedPureComplex α d) (a b : ℕ)
     (f : Finset α → ℝ) (s : Finset α) : ℝ :=
   ∑ t ∈ W.complex.linkLevel s b, W.condWeight a s b t * f t
 
@@ -162,17 +184,17 @@ theorem swapWalk_normSq_dual (W : WeightedPureComplex α d) {a b : ℕ} (hab : a
     (hbound _ ((W.swapWalk_mean (by omega) h).trans hh))
 
 /-- Compatibility of `swapWalk` on a link `W.link r τ hτ` with `W.swapWalk` at `τ ∪ η`. -/
-theorem link_swapWalk_eq (W : WeightedPureComplex α d) {r t u : ℕ} (hrtu : r + t + u ≤ d)
+theorem link_swapWalk_eq (W : WeightedPureComplex α d) {r t u : ℕ}
     {τ η : Finset α} (hτ : τ ∈ W.complex.level r) (hη : η ∈ W.complex.linkLevel τ t)
     (f : Finset α → ℝ) :
     (W.link r τ hτ).swapWalk t u f η = W.swapWalk (r + t) u f (τ ∪ η) := by
   unfold swapWalk
   rw [show (W.link r τ hτ).complex.linkLevel η u = W.complex.linkLevel (τ ∪ η) u from
     W.complex.link_linkLevel_eq hτ (mem_filter.mp hη).1 u]
-  exact sum_congr rfl fun _ _ => by rw [W.link_condWeight_eq hτ hη hrtu]
+  exact sum_congr rfl fun _ _ => by rw [W.link_condWeight_eq hτ hη]
 
 /-- The link `1`-skeleton swap walk at `∅` equals `W.swapWalk 1 1`. -/
-theorem link_empty_swapWalk (W : WeightedPureComplex α d) (hd : 2 ≤ d)
+theorem link_empty_swapWalk (W : WeightedPureComplex α d)
     (f : Finset α → ℝ) (v : Finset α) :
     let h0 : (∅ : Finset α) ∈ W.complex.level 0 :=
       PureComplex.mem_level.mpr ⟨W.complex.empty_mem, card_empty⟩
@@ -180,17 +202,19 @@ theorem link_empty_swapWalk (W : WeightedPureComplex α d) (hd : 2 ≤ d)
   intro h0
   by_cases hv : v ∈ W.complex.level 1
   · simpa only [zero_add, empty_union] using
-      W.link_swapWalk_eq (r := 0) (t := 1) (u := 1) (by omega) h0
+      W.link_swapWalk_eq (r := 0) (t := 1) (u := 1) h0
         (W.complex.linkLevel_empty 1 ▸ hv) f
   · have hv' : v ∉ (W.link 0 ∅ h0).complex.level 1 := by
       change v ∉ W.complex.linkLevel ∅ 1
       rwa [W.complex.linkLevel_empty]
-    simp only [swapWalk, condWeight, hv, hv', false_and, ↓reduceIte, zero_mul, sum_const_zero]
+    unfold swapWalk
+    rw [sum_eq_zero fun _ _ => by rw [condWeight_of_not_mem_left _ hv', zero_mul],
+      sum_eq_zero fun _ _ => by rw [condWeight_of_not_mem_left _ hv, zero_mul]]
 
 /-- Two-sided `λ`-local spectral expansion: `0 ≤ λ` and for every face `τ ∈ X.level r` with
 `r + 2 ≤ d`, the non-lazy `1`-skeleton walk operator `A_τ = S_{1,1}^{(X_τ)}` satisfies
 `‖A_τ f‖² ≤ λ² ‖f‖²` for every mean-zero function `f : Finset α → ℝ` on `X_τ(1)`. -/
-def IsTwoSidedHDX (W : WeightedPureComplex α d) (lam : ℝ) : Prop :=
+@[expose] def IsTwoSidedHDX (W : WeightedPureComplex α d) (lam : ℝ) : Prop :=
   0 ≤ lam ∧ ∀ (r : ℕ) (τ : Finset α) (hτ : τ ∈ W.complex.level r), r + 2 ≤ d →
     ∀ f : Finset α → ℝ,
       wmean (W.complex.linkLevel τ 1) (W.condWeight r τ 1) f = 0 →
@@ -209,7 +233,7 @@ theorem isTwoSidedHDX_iff (W : WeightedPureComplex α d) (lam : ℝ) :
             lam ^ 2 *
               wnormSq ((W.link r τ hτ).complex.level 1) ((W.link r τ hτ).weight 1) f := by
   refine and_congr_right fun _ => forall₄_congr fun r τ hτ hle => forall_congr' fun f => ?_
-  simp only [wmean, wnormSq, W.link_weight_eq hτ (by omega : r + 1 ≤ d)]
+  simp only [wmean, wnormSq, W.link_weight_eq hτ]
   rfl
 
 /-- On `r = 0` (`τ = ∅`), `IsTwoSidedHDX` gives `‖S_{1,1} f‖² ≤ λ² ‖f‖²` for `f ⊥ 1`. -/
@@ -223,7 +247,7 @@ theorem swapWalk_one_one_normSq_le {W : WeightedPureComplex α d} {lam : ℝ}
   have hb := hW.2 0 ∅ h0 hd f (by
     simpa only [W.complex.linkLevel_empty, wmean, W.condWeight_empty] using hf)
   simp only [W.complex.linkLevel_empty, wnormSq, W.condWeight_empty] at hb
-  exact (sum_congr rfl fun v _ => by rw [W.link_empty_swapWalk hd f v]).trans_le hb
+  exact (sum_congr rfl fun v _ => by rw [W.link_empty_swapWalk f v]).trans_le hb
 
 /-- Link heredity: every link `W.link r τ hτ` of a two-sided `λ`-HDX is a two-sided `λ`-HDX. -/
 theorem IsTwoSidedHDX.link {W : WeightedPureComplex α d} {lam : ℝ}
@@ -235,16 +259,16 @@ theorem IsTwoSidedHDX.link {W : WeightedPureComplex α d} {lam : ℝ}
   have hτυ := W.complex.union_mem_level_of_mem_linkLevel hτ hη
   have hL : (W.link r τ hτ).complex.linkLevel η 1 = W.complex.linkLevel (τ ∪ η) 1 :=
     W.complex.link_linkLevel_eq hτ (mem_filter.mp hη).1 1
-  have hwt (σ : Finset α) := W.link_condWeight_eq hτ hη (u := 1) (σ := σ) (by omega)
+  have hwt (σ : Finset α) := W.link_condWeight_eq hτ hη (u := 1) (σ := σ)
   have hb := hW.2 (r + t) (τ ∪ η) hτυ (by omega) f (by simpa only [← hL, wmean, hwt] using hf)
   have hwalk : ∀ v ∈ W.complex.linkLevel (τ ∪ η) 1,
       ((W.link r τ hτ).link t η hη).swapWalk 1 1 f v =
         (W.link (r + t) (τ ∪ η) hτυ).swapWalk 1 1 f v := fun v hv => by
     have hv' : v ∈ (W.link r τ hτ).complex.linkLevel η 1 := hL ▸ hv
     have hηv := (W.link r τ hτ).complex.union_mem_level_of_mem_linkLevel hη hv'
-    rw [(W.link r τ hτ).link_swapWalk_eq (by omega) hη hv' f,
-      W.link_swapWalk_eq (by omega) hτυ hv f,
-      W.link_swapWalk_eq (r := r) (t := t + 1) (u := 1) (by omega) hτ hηv f,
+    rw [(W.link r τ hτ).link_swapWalk_eq hη hv' f,
+      W.link_swapWalk_eq hτυ hv f,
+      W.link_swapWalk_eq (r := r) (t := t + 1) (u := 1) hτ hηv f,
       union_assoc, add_assoc]
   rw [hL]
   simpa only [wnormSq, hwt] using (sum_congr rfl fun v hv => by rw [hwalk v hv]).trans_le hb
@@ -271,8 +295,7 @@ private theorem swapWalk_step_pointwise (W : WeightedPureComplex α d) {a b : �
   have hsgp_mean : wmean (W.complex.linkLevel s' 1) (W.condWeight a s' 1)
       ((W.link a s' hs').swapWalk 1 b gperp) = 0 := by
     have hm := (W.link a s' hs').swapWalk_mean (a := 1) (b := b) (by omega) gperp
-    simp only [wmean, W.link_weight_eq hs' (by omega : a + 1 ≤ d),
-      W.link_weight_eq hs' (by omega : a + b ≤ d)] at hm
+    simp only [wmean, W.link_weight_eq hs'] at hm
     exact hm.trans hgp_mean
   have hlhs : ∑ x ∈ W.complex.linkLevel s' 1,
         W.condWeight a s' 1 x * W.swapWalk (a + 1) b g (s' ∪ x) ^ 2 =
@@ -280,7 +303,7 @@ private theorem swapWalk_step_pointwise (W : WeightedPureComplex α d) {a b : �
         ((W.link a s' hs').swapWalk 1 b gperp) := by
     rw [← wnormSq_add_const hm1 hsgp_mean c]
     refine sum_congr rfl fun x hx => ?_
-    rw [← W.link_swapWalk_eq (by omega) hs' hx g]
+    rw [← W.link_swapWalk_eq hs' hx g]
     have hlin := (W.link a s' hs').swapWalk_sub 1 b g (fun _ => c) x
     have hcst := (W.link a s' hs').swapWalk_const (a := 1) (b := b) (by omega) c hx
     have : (W.link a s' hs').swapWalk 1 b g x = c + (W.link a s' hs').swapWalk 1 b gperp x := by
@@ -378,9 +401,8 @@ theorem swapWalk_normSq_le_sharp (W : WeightedPureComplex α d) {a b : ℕ}
           have hLb : (W.link k s' hs').complex.level b = W.complex.linkLevel s' b := rfl
           have hres := swapWalk_normSq_one_left_sharp (W.link k s' hs') hb (by omega)
             (hW.link hs') hlam (by
-              simpa only [wmean, hLb, W.link_weight_eq hs' (by omega : k + b ≤ d)] using hh)
-          simpa only [wnormSq, hL1, hLb, W.link_weight_eq hs' (by omega : k + 1 ≤ d),
-            W.link_weight_eq hs' (by omega : k + b ≤ d)] using hres) f
+              simpa only [wmean, hLb, W.link_weight_eq hs'] using hh)
+          simpa only [wnormSq, hL1, hLb, W.link_weight_eq hs'] using hres) f
       have hih := ih (Nat.pos_of_ne_zero hk) (by omega)
       have h1β : 0 ≤ 1 - β := by
         simpa only [β, sub_sub_cancel] using pow_nonneg (show 0 ≤ 1 - lam ^ 2 by nlinarith [hW.1]) b
@@ -521,7 +543,7 @@ section UpDownOperators
 
 /-- The inclusion averaging (up) operator `U_{a → m}` sending `g` on `X(a)` to
 `(U_{a→m} g)(s) = C(m, a)⁻¹ ∑_{u ∈ s.powersetCard a} g(u)` on `X(m)`. -/
-noncomputable def upOp (W : WeightedPureComplex α d) (a m : ℕ)
+@[expose] noncomputable def upOp (W : WeightedPureComplex α d) (a m : ℕ)
     (g : Finset α → ℝ) (s : Finset α) : ℝ :=
   if _ : s ∈ W.complex.level m then
     (m.choose a : ℝ)⁻¹ * ∑ u ∈ s.powersetCard a, g u
@@ -529,7 +551,7 @@ noncomputable def upOp (W : WeightedPureComplex α d) (a m : ℕ)
 
 /-- The conditional expectation (down) operator `D_{m → a}` sending `f` on `X(m)` to
 `(D_{m→a} f)(u) = (C(m, a) * μ_a(u))⁻¹ ∑_{s ∈ X(m), u ⊆ s} μ_m(s) * f(s)` on `X(a)`. -/
-noncomputable def downOp (W : WeightedPureComplex α d) (m a : ℕ)
+@[expose] noncomputable def downOp (W : WeightedPureComplex α d) (m a : ℕ)
     (f : Finset α → ℝ) (u : Finset α) : ℝ :=
   if _ : u ∈ W.complex.level a then
     ((m.choose a : ℝ) * W.weight a u)⁻¹ *
@@ -795,10 +817,10 @@ private theorem upOp_normSq_split (W : WeightedPureComplex α d) {a m : ℕ} (ψ
   sum_ring
 
 /-- **Up-operator spectral norm bound:**
-for `1 ≤ a ≤ m ≤ d` with `2 * a ≤ d`, every mean-zero `ψ` on `X(a)` satisfies
+for `1 ≤ a ≤ m ≤ d`, every mean-zero `ψ` on `X(a)` satisfies
 `‖U_{a→m} ψ‖² ≤ (a² / m + a * λ) * ‖ψ‖²`. -/
 theorem upOp_normSq_le (W : WeightedPureComplex α d) {a m : ℕ}
-    (ha : 1 ≤ a) (ham : a ≤ m) (hmd : m ≤ d) (h2a : 2 * a ≤ d)
+    (ha : 1 ≤ a) (ham : a ≤ m) (hmd : m ≤ d)
     {lam : ℝ} (hW : W.IsTwoSidedHDX lam)
     {ψ : Finset α → ℝ} (hψ : wmean (W.complex.level a) (W.weight a) ψ = 0) :
     wnormSq (W.complex.level m) (W.weight m) (W.upOp a m ψ) ≤
@@ -836,23 +858,23 @@ theorem upOp_normSq_le (W : WeightedPureComplex α d) {a m : ℕ}
   linarith [W.upOp_normSq_split (a := a) (m := m) ψ, hdisj, W.upOp_overlap_sum_le ha ham hmd ψ]
 
 /-- **Down-operator spectral norm bound:** by adjoint duality
-`D_{m→a} = U_{a→m}*`, every mean-zero `f` on `X(m)` satisfies
+`D_{m→a} = U_{a→m}*`, for `1 ≤ a ≤ m ≤ d`, every mean-zero `f` on `X(m)` satisfies
 `‖D_{m→a} f‖² ≤ (a² / m + a * λ) * ‖f‖²`. -/
 theorem downOp_normSq_le (W : WeightedPureComplex α d) {a m : ℕ}
-    (ha : 1 ≤ a) (ham : a ≤ m) (hmd : m ≤ d) (h2a : 2 * a ≤ d)
+    (ha : 1 ≤ a) (ham : a ≤ m) (hmd : m ≤ d)
     {lam : ℝ} (hW : W.IsTwoSidedHDX lam)
     {f : Finset α → ℝ} (hf : wmean (W.complex.level m) (W.weight m) f = 0) :
     wnormSq (W.complex.level a) (W.weight a) (W.downOp m a f) ≤
       ((a : ℝ) ^ 2 / m + a * lam) * wnormSq (W.complex.level m) (W.weight m) f :=
   W.normSq_le_of_adjoint_bound (add_nonneg (by positivity) (mul_nonneg (Nat.cast_nonneg a) hW.1))
     (by rw [← wdot_self, wdot_comm (f := f), ← W.upOp_adjoint_downOp])
-    (W.upOp_normSq_le ha ham hmd h2a hW ((W.downOp_mean ham f).trans hf))
+    (W.upOp_normSq_le ha ham hmd hW ((W.downOp_mean ham f).trans hf))
 
 /-- **Inclusion-sampling variance bound:**
-for any subset `A ⊆ X(m)` with measure `p = μ_m(A)`,
+for `1 ≤ a ≤ m ≤ d` and any subset `A ⊆ X(m)` with measure `p = μ_m(A)`,
 `Var_{u ∼ μ_a}((D_{m→a} 1_A)(u)) ≤ (a² / m + a * λ) * p * (1 - p) ≤ (a² / m + a * λ) * p`. -/
 theorem downOp_variance_indicator_le (W : WeightedPureComplex α d) {a m : ℕ}
-    (ha : 1 ≤ a) (ham : a ≤ m) (hmd : m ≤ d) (h2a : 2 * a ≤ d)
+    (ha : 1 ≤ a) (ham : a ≤ m) (hmd : m ≤ d)
     {lam : ℝ} (hW : W.IsTwoSidedHDX lam)
     {A : Finset (Finset α)} (hA : A ⊆ W.complex.level m) :
     let p := ∑ s ∈ A, W.weight m s
@@ -872,9 +894,87 @@ theorem downOp_variance_indicator_le (W : WeightedPureComplex α d) {a m : ℕ}
       dsimp only
       rw [W.downOp_sub m a fA (fun _ => p) u, W.downOp_const ham hmd p hu]
   rw [hL, ← wnormSq_indicator_sub_mean hA hsum_m]
-  exact W.downOp_normSq_le ha ham hmd h2a hW hf0_mean
+  exact W.downOp_normSq_le ha ham hmd hW hf0_mean
 
 end UpDownOperators
+
+section CompleteComplexHDX
+
+/-- On a uniform complete complex, the non-lazy `1`-skeleton walk inside a codimension-`≥ 2` link
+on `m = |s \ τ|` vertices acts on mean-zero functions by scalar multiplication by `-(m - 1)⁻¹`. -/
+private theorem complete_link_swapWalk_one_one (s : Finset α) {d r : ℕ} (hd : d ≤ s.card)
+    {τ : Finset α} (hτ : τ ∈ (PureComplex.complete s d hd).level r) (hle : r + 2 ≤ d)
+    {f : Finset α → ℝ} (hsum_f : ∑ u ∈ (s \ τ).powersetCard 1, f u = 0)
+    {u : Finset α} (hu : u ∈ (s \ τ).powersetCard 1) :
+    ((WeightedPureComplex.uniform (PureComplex.complete s d hd)).link r τ hτ).swapWalk 1 1 f u =
+      -((((s \ τ).card - 1 : ℕ) : ℝ)⁻¹ * f u) := by
+  let X := PureComplex.complete s d hd
+  let W := WeightedPureComplex.uniform X
+  have hτs : τ ⊆ s := ((PureComplex.mem_complete_faces s hd).mp (PureComplex.mem_level.mp hτ).1).1
+  have hτc : τ.card = r := (PureComplex.mem_level.mp hτ).2
+  have htc : (s \ τ).card = s.card - r := by rw [card_sdiff_of_subset hτs, hτc]
+  have huL : u ∈ X.linkLevel τ 1 :=
+    (PureComplex.complete_linkLevel s hd hτ (by omega : r + 1 ≤ d)).symm ▸ hu
+  have hτu : τ ∪ u ∈ s.powersetCard (r + 1) := mem_powersetCard.mpr
+    ⟨union_subset hτs ((mem_powersetCard.mp hu).1.trans sdiff_subset), by
+      rw [card_union_of_disjoint (subset_sdiff.mp (mem_powersetCard.mp hu).1).2.symm,
+        hτc, (mem_powersetCard.mp hu).2]⟩
+  have hτuL : τ ∪ u ∈ X.level (r + 1) :=
+    (PureComplex.complete_level s hd (by omega : r + 1 ≤ d)).symm ▸ hτu
+  have hL2 : (X.link r τ hτ).linkLevel u 1 = ((s \ τ).powersetCard 1).erase u := by
+    obtain ⟨x, rfl⟩ := card_eq_one.mp (mem_powersetCard.mp hu).2
+    rw [X.link_linkLevel_eq hτ (mem_filter.mp huL).1 1,
+      PureComplex.complete_linkLevel s hd hτuL (by omega : r + 1 + 1 ≤ d)]
+    ext w
+    simp only [mem_powersetCard, mem_erase, subset_sdiff, disjoint_union_right,
+      disjoint_singleton_right]
+    refine ⟨fun ⟨⟨hs, hd1, hx⟩, hc⟩ => ⟨fun h => hx (h ▸ mem_singleton_self x), ⟨hs, hd1⟩, hc⟩,
+      fun ⟨hne, ⟨hs, hd1⟩, hc⟩ => ⟨⟨hs, hd1, fun hx => ?_⟩, hc⟩⟩
+    obtain ⟨y, rfl⟩ := card_eq_one.mp hc
+    exact hne (congrArg singleton (mem_singleton.mp hx).symm)
+  change ∑ w ∈ (X.link r τ hτ).linkLevel u 1, (W.link r τ hτ).condWeight 1 u 1 w * f w = _
+  rw [hL2, sum_congr rfl fun w hw => by
+    have hwL : w ∈ (s \ (τ ∪ u)).powersetCard 1 := by
+      rw [← PureComplex.complete_linkLevel s hd hτuL (by omega : r + 1 + 1 ≤ d),
+        ← X.link_linkLevel_eq hτ (mem_filter.mp huL).1 1, hL2]
+      exact hw
+    rw [W.link_condWeight_eq hτ huL,
+      uniform_complete_condWeight s hd (by omega : r + 1 + 1 ≤ d) hτu hwL,
+      Nat.choose_one_right, show s.card - (r + 1) = (s \ τ).card - 1 by omega],
+    ← mul_sum, sum_erase_eq_sub hu, hsum_f, zero_sub, mul_neg]
+
+/-- **Complete complexes are two-sided local spectral expanders:**
+the uniform `d`-uniform complete complex on a finite set `s` (`d ≤ |s|`) is a two-sided
+`1 / (|s| - d + 1)`-HDX. Every codimension-`≥ 2` link is a complete graph on `m ≥ |s| - d + 2`
+vertices whose non-lazy walk has non-trivial eigenvalue `-(m - 1)⁻¹`. -/
+theorem complete_isTwoSidedHDX (s : Finset α) {d : ℕ} (hd : d ≤ s.card) :
+    (WeightedPureComplex.uniform (PureComplex.complete s d hd)).IsTwoSidedHDX
+      (1 / ((s.card - d + 1 : ℕ) : ℝ)) := by
+  let X := PureComplex.complete s d hd
+  let W := WeightedPureComplex.uniform X
+  refine ⟨by positivity, fun r τ hτ hle f hf => ?_⟩
+  have hτs : τ ⊆ s := ((PureComplex.mem_complete_faces s hd).mp (PureComplex.mem_level.mp hτ).1).1
+  have hτc : τ.card = r := (PureComplex.mem_level.mp hτ).2
+  have htc : (s \ τ).card = s.card - r := by rw [card_sdiff_of_subset hτs, hτc]
+  have hlink1 := PureComplex.complete_linkLevel s hd hτ (by omega : r + 1 ≤ d)
+  have hsum_f : ∑ u ∈ (s \ τ).powersetCard 1, f u = 0 := by
+    have h0 : ((s \ τ).card : ℝ)⁻¹ * ∑ u ∈ (s \ τ).powersetCard 1, f u = 0 := by
+      rw [mul_sum, ← hf, wmean, uniform_complex, hlink1]
+      exact sum_congr rfl fun u hu => by
+        rw [uniform_complete_condWeight s hd (by omega : r + 1 ≤ d)
+          (mem_powersetCard.mpr ⟨hτs, hτc⟩) hu, Nat.choose_one_right, htc]
+    exact (mul_eq_zero.mp h0).resolve_left (inv_ne_zero (Nat.cast_ne_zero.mpr (by omega)))
+  have heq : wnormSq (X.linkLevel τ 1) (W.condWeight r τ 1) ((W.link r τ hτ).swapWalk 1 1 f) =
+      ((((s \ τ).card - 1 : ℕ) : ℝ)⁻¹) ^ 2 * wnormSq (X.linkLevel τ 1) (W.condWeight r τ 1) f := by
+    rw [wnormSq, wnormSq, mul_sum]
+    exact sum_congr rfl fun u hu => by
+      rw [complete_link_swapWalk_one_one s hd hτ hle hsum_f (hlink1 ▸ hu)]; ring
+  rw [uniform_complex, heq, one_div]
+  exact mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by positivity)
+    (inv_anti₀ (Nat.cast_pos.mpr (by omega)) (Nat.cast_le.mpr (by omega))) 2)
+    (wnormSq_nonneg (fun u _ => W.condWeight_nonneg r τ 1 u) f)
+
+end CompleteComplexHDX
 
 end WeightedPureComplex
 

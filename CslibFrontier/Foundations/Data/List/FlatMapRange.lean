@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Data.List.Chain
+import CslibFrontier.Foundations.Data.List.Flatten
 import Mathlib.Data.List.Range
 
 /-!
@@ -25,6 +26,8 @@ blocks `f 0, …, f (n - 1)`, in increasing or decreasing order.
 * `List.head?_flatMap_range`, `List.getLast?_flatMap_range`,
   `List.head?_flatMap_reverse_range`, `List.getLast?_flatMap_reverse_range`: the first and last
   entries come from the first and last nonempty end blocks.
+* `Cslib.ForMathlib.List.getElem_flatMap_range_const`: entry `k` of
+  `(List.range n).flatMap fun _ => l`.
 * `Cslib.ForMathlib.List.foldl_snoc_ite`, `Cslib.ForMathlib.List.foldl_range_mul_eq`: filtering
   append-folds over a list or flattened `n * k` div/mod range.
 -/
@@ -95,6 +98,21 @@ theorem length_flatMap_range {T : ℕ → List α} {K : ℕ} (hT : ∀ i, (T i).
 end List
 
 namespace Cslib.ForMathlib.List
+
+/-- Entry `k` of `(List.range n).flatMap fun _ => l` is entry `k % l.length` of `l`. -/
+theorem getElem_flatMap_range_const {α : Type*} (l : List α) {n k : ℕ}
+    (hk : k < ((List.range n).flatMap fun _ => l).length) :
+    ((List.range n).flatMap fun _ => l)[k] =
+      l[k % l.length]'(Nat.mod_lt k (Nat.pos_of_ne_zero fun h0 => by
+        simp [List.flatMap_def, h0] at hk)) := by
+  have heq : (List.range n).flatMap (fun _ => l) = (List.replicate n l).flatten := by
+    simp [List.flatMap_def]
+  have hk' : k < n * l.length := by simpa [heq] using hk
+  have hd : 0 < l.length := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hk'
+  have hq := List.getElem?_flatten_replicate l n k
+  rw [← heq, List.getElem?_eq_getElem hk, List.getElem?_eq_getElem (Nat.mod_lt k hd),
+    ite_eq_left hk'] at hq
+  exact Option.some.inj hq
 
 /-- Filtering append-fold over a list equals `init ++ (l.filter p).map f`. -/
 theorem foldl_snoc_ite {α β : Type*} (l : List α) (p : α → Bool) (f : α → β) (init : List β) :

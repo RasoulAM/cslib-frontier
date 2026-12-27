@@ -13,10 +13,11 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Encoding
 
 import CslibFrontier.Computability.Probabilistic.PPT.PairCapture
 import CslibFrontier.Crypto.Computational.LWE.Module.ControlUpTo
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Finite-Control Security, Circular Security, and Breaks for TFHE
@@ -1392,25 +1393,13 @@ theorem advantage_zeroDimWordDistinguisher_eq_one {q : ℕ → ℕ} [∀ κ, NeZ
         (lweCtEnsemble (fun _ => 0) q sLaw (fun _ => PMF.pure 0)
           (fun κ => ((q κ / 2 : ℕ) : ZMod (q κ))) κ)
         (zeroDimWordDistinguisher κ)) = 1 := by
-  have heval (m : (κ' : ℕ) → ZMod (q κ')) :
-      distinguishingGame
-          (lweCtEnsemble (fun _ => 0) q sLaw (fun _ => PMF.pure 0) m κ)
-          (zeroDimWordDistinguisher κ) = PMF.pure (decide ((m κ).val = 0)) := by
-    unfold distinguishingGame Game.withSetup lweCtEnsemble lweCtLaw
-    simp only [pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => ?_
-    have hbody : (shiftLWECt (m κ) (lweEncrypt s a 0)).body = m κ := by
-      simp [shiftLWECt, lweEncrypt, dotProduct]
-    change ProbComp.eval (zeroDimWordDistinguisher κ (encodeLWECt _)) = _
-    rw [zeroDimWordDistinguisher_encodeLWECt, hbody]
-    rfl
-  rw [heval (fun _ => 0), heval (fun κ => ((q κ / 2 : ℕ) : ZMod (q κ))), ZMod.val_zero,
-    ZMod.val_natCast_of_lt (by omega), Game.advantage]
-  simp only [Game.succProbability, PMF.pure_apply, decide_true,
-    decide_eq_false (show q κ / 2 ≠ 0 by omega)]
-  rw [NNReal.nnDist_eq]
-  norm_num
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  all_goals
+    supp_cases hb [distinguishingGame, Game.withSetup, lweCtEnsemble, lweCtLaw, pmf_norm,
+      zeroDimWordDistinguisher_encodeLWECt]
+  · simp [shiftLWECt, lweEncrypt, dotProduct]
+  · simp [shiftLWECt, lweEncrypt, dotProduct, ZMod.val_natCast_of_lt (by omega : q κ / 2 < q κ),
+      show q κ / 2 ≠ 0 by omega]
 
 /-- At dimension `n = 0` with zero ciphertext noise and `2 ≤ q κ`, scalar TFHE LWE cannot satisfy
 asymptotic `ComputationallyIndistinguishable`. -/
@@ -1512,18 +1501,14 @@ theorem advantage_zeroMaskZeroNoiseWordDistinguisher_eq_half (κ : ℕ) :
           (fun _ => PMF.pure 0) (fun _ => 1) κ)
         (zeroMaskZeroNoiseWordDistinguisher κ)) = 1 / 2 := by
   let D := zeroMaskZeroNoiseWordDistinguisher κ
-  have h0_eq :
-      distinguishingGame
+  have h0_succ :
+      (distinguishingGame
           (lweCtEnsemble (fun _ => 1) (fun _ => 2) (fun _ => uniformBinarySecretLaw 1 2)
-            (fun _ => PMF.pure 0) (fun _ => 0) κ) D = PMF.pure false := by
-    unfold distinguishingGame Game.withSetup lweCtEnsemble lweCtLaw
-    simp only [pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => ?_
-    change ProbComp.eval (zeroMaskZeroNoiseWordDistinguisher κ (encodeLWECt _)) = PMF.pure false
-    rw [zeroMaskZeroNoiseWordDistinguisher_encodeLWECt]
-    simp only [shiftLWECt, lweEncrypt, add_zero]
-    by_cases hm : a 0 = 0 <;> simp [dotProduct, hm]
+            (fun _ => PMF.pure 0) (fun _ => 0) κ) D).succProbability = 0 := by
+    refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+    supp_cases hb [D, distinguishingGame, Game.withSetup, lweCtEnsemble, lweCtLaw, pmf_norm,
+      zeroMaskZeroNoiseWordDistinguisher_encodeLWECt] with ⟨_, _, a, rfl⟩
+    by_cases hm : a 0 = 0 <;> simp [shiftLWECt, lweEncrypt, dotProduct, hm]
   have h1_succ :
       (distinguishingGame
           (lweCtEnsemble (fun _ => 1) (fun _ => 2) (fun _ => uniformBinarySecretLaw 1 2)
@@ -1549,11 +1534,6 @@ theorem advantage_zeroMaskZeroNoiseWordDistinguisher_eq_half (κ : ℕ) :
       norm_num
     simp_rw [hinner, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
     rw [show (1 / 2 : ENNReal) = ((1 / 2 : ℝ≥0) : ENNReal) by norm_num, ENNReal.toNNReal_coe]
-  have h0_succ :
-      (distinguishingGame
-          (lweCtEnsemble (fun _ => 1) (fun _ => 2) (fun _ => uniformBinarySecretLaw 1 2)
-            (fun _ => PMF.pure 0) (fun _ => 0) κ) D).succProbability = 0 := by
-    rw [h0_eq]; simp [Game.succProbability]
   rw [Game.advantage, h0_succ, h1_succ, NNReal.nnDist_eq]
   norm_num
 

@@ -53,9 +53,48 @@ register_result "regular-density-operations" where
     O(n^(k+l)) is false since the regular languages a* and b* have density 1 while a*b* has n+1 \
     words of length n (exists_isRegular_density_eq_one_add_one_le_density_mul). (d)–(f) hold for \
     arbitrary languages over a finite alphabet. (g): the morphism is a Language.Hom α β and the \
-    image is Language.image. (h): only the upper bound is formalized: if ρ_L(n) ≤ C·(n+1)^k then \
-    the fractional part (1/m)(L) = {x₁ | x₁⋯x_m ∈ L, |x₁| = ⋯ = |x_m|} (fractionalPart 1 m L) \
-    has density at most C·m^k·(n+1)^k for m ≥ 1, for any L over a finite alphabet. Proofs: (a) \
-    follows the chapter's sketch via Theorem 3.6 (the prefixes of x y₁* z₁ ⋯ y_m* z_m lie in \
-    finitely many such languages with at most m stars); (c) is the symmetric argument, (b) \
-    composes them, and (g) maps each such language to one with the same number of stars."
+    image is Language.image. (h): the upper bound: if ρ_L(n) ≤ C·(n+1)^k then the fractional \
+    part (1/m)(L) = {x₁ | x₁⋯x_m ∈ L, |x₁| = ⋯ = |x_m|} (fractionalPart 1 m L) has density at \
+    most C·m^k·(n+1)^k for m ≥ 1, for any L over a finite alphabet; the lower bound is the entry \
+    regular-density-fractional-part-lower-bound. Proofs: (a) follows the chapter's sketch via \
+    Theorem 3.6 (the prefixes of x y₁* z₁ ⋯ y_m* z_m lie in finitely many such languages with at \
+    most m stars); (c) is the symmetric argument, (b) composes them, and (g) maps each such \
+    language to one with the same number of stars."
+
+register_result "regular-density-fractional-part-lower-bound" where
+  title := "The lower bound for fractional parts of regular languages of polynomial density: \
+    false as printed under the infinitely-often reading, true for constant density under the \
+    strict reading"
+  topic := "automata theory"
+  sources := [
+    { paper := Yu1997,
+      theorem := "Theorem 3.8 (h)",
+      locator := "Vol. 1, Ch. 2, §3.5, p. 81" }
+  ]
+  theorems := [
+    Cslib.ForMathlib.Language.exists_isRegular_density_odd_eq_one_fractionalPart_eq_zero,
+    Cslib.ForMathlib.Language.one_le_density_fractionalPart
+  ]
+  corollaries := [
+    Cslib.ForMathlib.Language.density_mul_le_density_fractionalPart_mul
+  ]
+  review := .recorded
+  scope := "Theorem 3.8 (h), lower half: for regular L₁ with ρ_{L₁}(n) = Θ(n^k), the language \
+    (1/m)(L₁) = {x₁ | x₁⋯x_m ∈ L₁, |x₁| = ⋯ = |x_m|} (fractionalPart 1 m L₁) has density Ω(n^k). \
+    The chapter does not define Θ for densities. Source corrected for the reading in which the \
+    lower bound of Θ holds infinitely often, the reading Theorem 3.10 requires, and the only one \
+    under which the closing sentence of p. 82 holds (for each regular R, either ρ_R(n) = Θ(f(n)) \
+    for a polynomial f or ρ_R(n) is of the order 2^Θ(n); under the strict reading this already \
+    fails for (aa)*, whose density is 0 at every odd n): L = a(aa)* over a one-letter alphabet \
+    is regular with ρ_L(n) ≤ 1 for all n and ρ_L(n) = 1 at every odd n, but (1/2)(L) is empty, \
+    since its words come from words of L of even length \
+    (exists_isRegular_density_odd_eq_one_fractionalPart_eq_zero). Under the strict reading \
+    (c·n^k ≤ ρ_{L₁}(n) at every large n) the example does not apply. For k = 0 the bound is \
+    proved: if L has a word of every length n ≥ N then so has (1/m)(L) for m ≥ 1 \
+    (one_le_density_fractionalPart), from ρ_L(m·n) ≤ ρ_{(1/m)(L)}(n)·ρ_{suffixes L}((m-1)·n) \
+    (density_mul_le_density_fractionalPart_mul). For k ≥ 1 under the strict reading the lower \
+    bound is not formalized and stays open here: the expected argument takes a member x y₁* z₁ ⋯ \
+    of a Theorem 3.6 decomposition with k+1 stars that has words at length m·n, and counts the \
+    length-n prefixes whose cut falls in its last star block. Counting these as Θ(n^k) distinct \
+    words needs a decomposition whose members read their words unambiguously, which the public \
+    form of Theorem 3.6 does not provide. Proofs: original; the chapter proves only part (a)."

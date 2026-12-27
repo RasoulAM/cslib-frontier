@@ -9,7 +9,9 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.FROST
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Game-Level Perfect Nonce Uniformity, SHVZK, and Attack Boundaries for FROST
@@ -233,26 +235,17 @@ theorem not_frostShareSHVZK_indistinguishableWithin_badVk
       PMF.pure (decide (verifyShare (g n₀) tr.commit (ρ n₀) (lam n₀) (c n₀) (vk n₀) tr.z))) :
     ¬ Game.IndistinguishableWithin (frostShareRealGame g ρ lam share c eval)
         (frostShareSimGame g vk ρ lam c eval) Within ε := by
-  have hrealFail : ∀ np : NoncePair (q n₀),
-      ¬ verifyShare (g n₀) (commitNonces (g n₀) np) (ρ n₀) (lam n₀) (c n₀) (vk n₀)
-          (partialSign np (ρ n₀) (lam n₀) (share n₀) (c n₀)) := by
-    intro np hver
-    have h0 := (verifyShare_partialSign (g n₀) np (ρ n₀) (lam n₀) (share n₀) (c n₀)).symm.trans
-      hver
-    have hsmul : (c n₀ * lam n₀) • (share n₀ • g n₀) = (c n₀ * lam n₀) • vk n₀ :=
-      add_left_cancel h0
+  refine Game.IndistinguishableWithin.not_of_lt n₀ r adv hw (hε.trans_eq ?_)
+  refine (Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_)
+    fun b hb => ?_).symm
+  · supp_cases hb [frostShareRealGame, heval] with ⟨np, rfl⟩
+    refine decide_eq_false fun hver => hne ?_
+    have hsmul := add_left_cancel
+      ((verifyShare_partialSign (g n₀) np (ρ n₀) (lam n₀) (share n₀) (c n₀)).symm.trans hver)
     have hinv := congrArg ((c n₀ * lam n₀)⁻¹ • ·) hsmul
-    rw [inv_smul_smul₀ hcl, inv_smul_smul₀ hcl] at hinv
-    exact hne hinv.symm
-  have hreal : frostShareRealGame g ρ lam share c eval adv n₀ = PMF.pure false := by
-    simp only [frostShareRealGame, heval, hrealFail, decide_false]
-    exact (PMF.uniformOfFintype (NoncePair (q n₀))).bind_const _
-  have hsim : frostShareSimGame g vk ρ lam c eval adv n₀ = PMF.pure true := by
-    simp only [frostShareSimGame, heval,
-      verifyShare_simShareTranscript (g n₀) (vk n₀) (ρ n₀) (lam n₀) (c n₀), decide_true]
-    exact (PMF.uniformOfFintype (ZMod (q n₀) × ZMod (q n₀))).bind_const _
-  exact Game.IndistinguishableWithin.not_of_lt n₀ r adv hw
-    (by simpa only [hreal, hsim, Game.advantage_pure_of_ne Bool.false_ne_true] using hε)
+    simpa only [inv_smul_smul₀ hcl] using hinv.symm
+  · supp_cases hb [frostShareSimGame, heval] with ⟨⟨z, e⟩, rfl⟩
+    exact decide_eq_true (verifyShare_simShareTranscript _ _ _ _ _ z e)
 
 end ShareSHVZK
 
@@ -284,15 +277,11 @@ theorem not_frostShareUnrecoverable_of_effectiveNonce_eq
     (hrecover : ∀ z₁ z₂, recover adv n₀ z₁ z₂ =
       PMF.pure ((z₁ - z₂) * (lam n₀ * (c₁ n₀ - c₂ n₀))⁻¹)) :
     ¬ Game.SuccWithin (frostShareRecoveryGame e₁ e₂ ρ₁ ρ₂ lam share c₁ c₂ recover) Within ε := by
-  have heff (d : ZMod (q n₀)) :
-      effectiveNonce ⟨d, e₁ n₀⟩ (ρ₁ n₀) = effectiveNonce ⟨d, e₂ n₀⟩ (ρ₂ n₀) := by
-    simp [effectiveNonce, hbind]
-  refine Game.SuccWithin.not_of_lt n₀ r adv hw (lt_of_lt_of_eq hε ?_)
-  dsimp only [frostShareRecoveryGame]
-  refine (Game.succProbability_bind_eq_of_support _ fun d _ =>
-    Game.succProbability_eq_one_iff.mpr ?_).symm
-  rw [hrecover, PMF.pure_map, recoverShare_of_effectiveNonce_eq (heff d) hlam hc]
-  simp
+  refine Game.SuccWithin.not_of_lt n₀ r adv hw (hε.trans_eq ?_)
+  refine (Game.succProbability_eq_one_of_support fun b hb => ?_).symm
+  supp_cases hb [frostShareRecoveryGame, hrecover] with ⟨_, rfl⟩
+  exact decide_eq_true
+    (recoverShare_of_effectiveNonce_eq (by simp [effectiveNonce, hbind]) hlam hc)
 
 end NonceReuseRecovery
 

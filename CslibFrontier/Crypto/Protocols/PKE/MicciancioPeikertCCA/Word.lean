@@ -47,6 +47,16 @@ Turing machines, discharges leftover-hash and dyadic smudging error terms, and p
   `q / η = 2 ^ O(√n)`) because `n κ = O(κ)` is vulnerable to polynomial-time lattice reduction
   (LLL/BKZ).
 
+* As library-hardening guards on serialized bit words beyond the typed presentation in
+  `MicciancioPeikertCCA.lean`: `wordKeyGen` applies a deterministic nonzero fallback to each
+  uniform draw (`Abar`, `R`, `uvec`) so degenerate all-zero keys are excluded from honest support
+  (incurring at most `3 / 2 ^ (n κ * w κ)` statistical distance in `word_selTagAdvantage_le`,
+  absorbed by `hSmudge` in `selTagCCA_of_decisionLWE`); `wordEncrypt` validates positive width,
+  canonical `pkWord` length, nonzero `uvec`, and (when `0 < mbar κ`) nonzero `Abar` in addition
+  to `isValidTagWord`, returning `pure []` otherwise; and `wordDecrypt` validates positive width,
+  canonical `rWord`/`pkWord`/`ctWord` lengths, nonzero `rWord` (when `0 < mbar κ * (n κ * w κ)`),
+  nonzero `uvec`, and (when `0 < mbar κ`) nonzero `Abar`, returning `none` otherwise.
+
 ## Organization
 
 * `MicciancioPeikertCCA.Word.Basic`: `polyOfBits` and `isValidTagWord` (re-exported here).
@@ -99,13 +109,100 @@ open scoped BigOperators NNReal ENNReal _root_.Matrix WordInternal
 /-! ### Word-level key generation, encryption, and decryption -/
 
 /-- Word-level MP12 key generation: samples uniform `Abar`, uniform binary trapdoor `R`, and
-uniform `uvec`, and outputs `(serializePublicKey ⟨[Abar | -Abar R], uvec⟩, rWord)`. -/
+uniform `uvec`, applies a deterministic nonzero fallback (`ensureNonzeroBits`) to each draw as a
+library-hardening guard excluding all-zero components and `(zeroPK, zeroR)` from honest support,
+and outputs `(serializePublicKey ⟨[Abar | -Abar R], uvec⟩, rWord)`. -/
 noncomputable def wordKeyGen (n mbar w : ℕ → ℕ) (κ : ℕ) :
     ProbComp (List Bool × List Bool) := do
-  let aBarWord ← BitString.sampleList (n κ * mbar κ * w κ)
-  let rWord ← BitString.sampleList (mbar κ * (n κ * w κ))
-  let uvecWord ← BitString.sampleList (n κ * w κ)
+  let aBarRaw ← BitString.sampleList (n κ * mbar κ * w κ)
+  let rRaw ← BitString.sampleList (mbar κ * (n κ * w κ))
+  let uvecRaw ← BitString.sampleList (n κ * w κ)
+  let aBarWord := ensureNonzeroBits aBarRaw
+  let rWord := ensureNonzeroBits rRaw
+  let uvecWord := ensureNonzeroBits uvecRaw
   return (pkBuildWord (n κ) (mbar κ) (w κ) [] uvecWord aBarWord rWord, rWord)
+
+private theorem mem_support_wordKeyGen_decompose {n mbar w : ℕ → ℕ} {κ : ℕ}
+    (hn : 1 ≤ n κ) (hw : 1 ≤ w κ) {keys : List Bool × List Bool}
+    (hkeys : keys ∈ (ProbComp.eval (wordKeyGen n mbar w κ)).support) :
+    ∃ (Abar : _root_.Matrix (Fin (n κ)) (Fin (mbar κ)) (ZMod (2 ^ w κ)))
+      (M : _root_.Matrix (Fin (mbar κ)) (Fin (n κ) × Fin (w κ)) Bool)
+      (uvec : Fin (n κ) → ZMod (2 ^ w κ)),
+      keys.1 = serializePublicKey ⟨taggedMatrix (w κ) Abar
+        (decodeTrapdoor (mbar κ) (n κ) (w κ) (serializeTrapdoorBool M)) 0, uvec⟩ ∧
+      keys.2 = serializeTrapdoorBool M ∧
+      isValidPublicKeyWord (n κ) (mbar κ) (w κ) keys.1 = true ∧
+      isValidTrapdoorWord (mbar κ) (n κ) (w κ) keys.2 = true ∧
+      (1 ≤ mbar κ → true ∈ keys.2) := by
+  rw [wordKeyGen] at hkeys
+  supp_cases hkeys with ⟨aBarRaw, haBar, rRaw, hrRaw, uvecRaw, huvec, rfl⟩
+  rw [BitString.eval_sampleList, BitString.mem_support_uniformList_iff] at haBar hrRaw huvec
+  have haLen : (ensureNonzeroBits aBarRaw).length = n κ * mbar κ * w κ :=
+    (length_ensureNonzeroBits _).trans haBar
+  have hrLen : (ensureNonzeroBits rRaw).length = mbar κ * (n κ * w κ) :=
+    (length_ensureNonzeroBits _).trans hrRaw
+  have huLen : (ensureNonzeroBits uvecRaw).length = n κ * w κ :=
+    (length_ensureNonzeroBits _).trans huvec
+  obtain ⟨M, hM⟩ := exists_serializeTrapdoorBool_of_length hrLen
+  obtain ⟨Abar, hAbarEq⟩ :
+      ∃ Abar : _root_.Matrix (Fin (n κ)) (Fin (mbar κ)) (ZMod (2 ^ w κ)),
+        Cslib.Matrix.toBinary Abar = ensureNonzeroBits aBarRaw :=
+    ⟨Cslib.Matrix.ofBinary _ _ _ _, Cslib.Matrix.toBinary_ofBinary haLen⟩
+  obtain ⟨uvec, huvecEq⟩ :
+      ∃ uvec : Fin (n κ) → ZMod (2 ^ w κ),
+        Cslib.Matrix.toBinary (_root_.Matrix.of fun _ : Fin 1 => uvec) =
+          ensureNonzeroBits uvecRaw := by
+    refine ⟨fun i => Cslib.Matrix.ofBinary 1 (n κ) (w κ) (ensureNonzeroBits uvecRaw) 0 i, ?_⟩
+    have hmat : (_root_.Matrix.of fun (_ : Fin 1) (i : Fin (n κ)) =>
+        Cslib.Matrix.ofBinary 1 (n κ) (w κ) (ensureNonzeroBits uvecRaw) 0 i) =
+        Cslib.Matrix.ofBinary 1 (n κ) (w κ) (ensureNonzeroBits uvecRaw) := by
+      ext i j
+      rw [Fin.eq_zero i]
+      rfl
+    rw [hmat]
+    exact Cslib.Matrix.toBinary_ofBinary (by simpa only [Nat.one_mul] using huLen)
+  have huvecNe : uvec ≠ 0 := fun h0 =>
+    ne_zero_of_mem_toBinary (_root_.Matrix.of fun _ : Fin 1 => uvec)
+      (huvecEq ▸ mem_ensureNonzeroBits_of_pos (by rw [huvec]; exact Nat.mul_pos hn hw))
+      (by ext i j; simp [h0])
+  have hAbarNe : mbar κ = 0 ∨ Abar ≠ 0 := by
+    rcases Nat.eq_zero_or_pos (mbar κ) with hm0 | hmpos
+    · exact Or.inl hm0
+    · exact Or.inr (ne_zero_of_mem_toBinary Abar (hAbarEq ▸ mem_ensureNonzeroBits_of_pos
+        (by rw [haBar]; exact Nat.mul_pos (Nat.mul_pos hn hmpos) hw)))
+  have hrMem : 1 ≤ mbar κ → true ∈ ensureNonzeroBits rRaw := fun hm =>
+    mem_ensureNonzeroBits_of_pos (by rw [hrRaw]; exact Nat.mul_pos hm (Nat.mul_pos hn hw))
+  have hrValid : isValidTrapdoorWord (mbar κ) (n κ) (w κ) (ensureNonzeroBits rRaw) = true := by
+    rcases Nat.eq_zero_or_pos (mbar κ) with hm0 | hmpos
+    · simp [isValidTrapdoorWord, hrLen, hm0]
+    · simp [isValidTrapdoorWord, hrLen, hrMem hmpos]
+  have hpkEq : pkBuildWord (n κ) (mbar κ) (w κ) [] (ensureNonzeroBits uvecRaw)
+      (ensureNonzeroBits aBarRaw) (ensureNonzeroBits rRaw) =
+      serializePublicKey ⟨taggedMatrix (w κ) Abar
+        (decodeTrapdoor (mbar κ) (n κ) (w κ) (serializeTrapdoorBool M)) 0, uvec⟩ := by
+    rw [← huvecEq, ← hAbarEq, ← hM, pkBuildWord_eq, frdMatrixOfCols_nil]
+  have hpkValid : isValidPublicKeyWord (n κ) (mbar κ) (w κ)
+      (pkBuildWord (n κ) (mbar κ) (w κ) [] (ensureNonzeroBits uvecRaw)
+        (ensureNonzeroBits aBarRaw) (ensureNonzeroBits rRaw)) = true := by
+    rw [hpkEq]
+    refine isValidPublicKeyWord_serializePublicKey hw _ huvecNe ?_
+    simpa only [taggedMatrix, _root_.Matrix.toCols₁_fromCols] using hAbarNe
+  exact ⟨Abar, M, uvec, hpkEq, hM.symm, hpkValid, hrValid, hrMem⟩
+
+/-- Every key pair in the honest support of `wordKeyGen` at `1 ≤ n κ` and `1 ≤ w κ` has canonical
+bit lengths and non-zero public key (and non-zero trapdoor when `1 ≤ mbar κ`), excluding the
+all-zero pair `(zeroPK, zeroR)`. -/
+theorem wordKeyGen_support_valid {n mbar w : ℕ → ℕ} {κ : ℕ}
+    (hn : 1 ≤ n κ) (hw : 1 ≤ w κ) {keys : List Bool × List Bool}
+    (hkeys : keys ∈ (ProbComp.eval (wordKeyGen n mbar w κ)).support) :
+    keys.1.length = n κ * (1 + mbar κ + n κ * w κ) * w κ ∧
+      keys.2.length = mbar κ * (n κ * w κ) ∧
+      true ∈ keys.1 ∧
+      (1 ≤ mbar κ → true ∈ keys.2) := by
+  obtain ⟨_, M, _, hpkEq, hrEq, hpkValid, -, hrMem⟩ := mem_support_wordKeyGen_decompose hn hw hkeys
+  exact ⟨by rw [hpkEq, length_serializePublicKey]; rfl,
+    by rw [hrEq, length_serializeTrapdoorBool],
+    mem_true_of_isValidPublicKeyWord hpkValid, hrMem⟩
 
 private structure EncCoins where
   sWord : List Bool
@@ -140,11 +237,12 @@ private def encryptWithCoinsWord (n mbar w b1 : ℕ) (fBits pkWord tagWord : Lis
         Cslib.Matrix.binaryEntry n w coins.sWord 0 i * frdEntry huCols i (off / w)).sum
       modSub w (dotPk k + 2 ^ (off % w) * sHu + coins.e1Raw.getD off 0) (2 ^ b1)
 
-/-- Word-level MP12 encryption: encrypts `μ` under `pkWord` and valid tag `tagWord`, returning the
-empty word `[]` (independent of `μ`) on malformed or zero tags. -/
+/-- Word-level MP12 encryption: validates `pkWord` (`0 < w κ`, canonical length, nonzero `uvec`,
+and nonzero `Abar` when `0 < mbar κ`) and valid tag `tagWord`, returning the empty word `[]`
+(independent of `μ`) on malformed, degenerate, or zero-tag inputs. -/
 noncomputable def wordEncrypt (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
     (κ : ℕ) (pkWord tagWord : List Bool) (μ : Bool) : ProbComp (List Bool) :=
-  if isValidTagWord (n κ) tagWord then
+  if isValidPublicKeyWord (n κ) (mbar κ) (w κ) pkWord && isValidTagWord (n κ) tagWord then
     encryptWithCoinsWord (n κ) (mbar κ) (w κ) (b1 κ) (fCoeffs κ) pkWord tagWord μ <$>
       sampleEncCoins (n κ) (mbar κ) (w κ) (η κ) (b1 κ)
   else pure []
@@ -156,27 +254,92 @@ theorem wordEncrypt_of_isValidTagWord_eq_false (n mbar w η b1 : ℕ → ℕ) (f
     wordEncrypt n mbar w η b1 fCoeffs κ pkWord tagWord μ = pure [] := by
   simp [wordEncrypt, htag]
 
-/-- Word-level MP12 decryption with the real trapdoor (`H₀ = 0`). -/
+/-- Public-key words whose length differs from `n κ * (1 + mbar κ + n κ * w κ) * w κ` cause
+`wordEncrypt` to output the empty word independently of `μ`. -/
+theorem wordEncrypt_of_pkWord_length_ne (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
+    (κ : ℕ) (pkWord tagWord : List Bool) (μ : Bool)
+    (hpk : pkWord.length ≠ n κ * (1 + mbar κ + n κ * w κ) * w κ) :
+    wordEncrypt n mbar w η b1 fCoeffs κ pkWord tagWord μ = pure [] := by
+  simp [wordEncrypt, isValidPublicKeyWord, pkCols, hpk]
+
+/-- All-`false` public-key words (including `[]` and `zeroPK`) cause `wordEncrypt` to output the
+empty word independently of `μ`. -/
+theorem wordEncrypt_of_allFalse_pkWord (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
+    (κ : ℕ) (pkWord tagWord : List Bool) (μ : Bool) (hall : ∀ b ∈ pkWord, b = false) :
+    wordEncrypt n mbar w η b1 fCoeffs κ pkWord tagWord μ = pure [] := by
+  simp [wordEncrypt, isValidPublicKeyWord_eq_false_of_allFalse _ _ _ hall]
+
+/-- Word-level MP12 decryption with the real trapdoor (`H₀ = 0`): validates positive width,
+canonical lengths and non-degeneracy of `rWord` and `pkWord`, valid tag `tagWord`, and canonical
+ciphertext length before invoking `wordDecryptWithCore`. -/
 def wordDecrypt (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
     (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool) : Option Bool :=
-  let fl := flLift (w κ) (fCoeffs κ)
-  wordDecryptWithCore (n κ) (mbar κ) (w κ) (η κ) (2 ^ b1 κ) fl (GaloisRingArith.zero fl)
-    rWord pkWord tagWord ctWord
+  if isValidTrapdoorWord (mbar κ) (n κ) (w κ) rWord &&
+      isValidPublicKeyWord (n κ) (mbar κ) (w κ) pkWord then
+    let fl := flLift (w κ) (fCoeffs κ)
+    wordDecryptWithCore (n κ) (mbar κ) (w κ) (η κ) (2 ^ b1 κ) fl (GaloisRingArith.zero fl)
+      rWord pkWord tagWord ctWord
+  else none
 
 /-- Malformed or zero tags are rejected by `wordDecrypt`. -/
 theorem wordDecrypt_of_isValidTagWord_eq_false (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
     (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool)
     (htag : isValidTagWord (n κ) tagWord = false) :
-    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none :=
-  wordDecryptWithCore_of_invalid _ _ _ _ _ _ _ _ _ _ _ (Or.inl htag)
+    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none := by
+  unfold wordDecrypt
+  split_ifs
+  · exact wordDecryptWithCore_of_invalid _ _ _ _ _ _ _ _ _ _ _ (Or.inr (Or.inl htag))
+  · rfl
 
 /-- Ciphertext words whose length differs from `(1 + mbar κ + n κ * w κ) * w κ` are rejected by
 `wordDecrypt`. -/
 theorem wordDecrypt_of_length_ne (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
     (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool)
     (hct : ctWord.length ≠ (1 + mbar κ + n κ * w κ) * w κ) :
-    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none :=
-  wordDecryptWithCore_of_invalid _ _ _ _ _ _ _ _ _ _ _ (Or.inr hct)
+    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none := by
+  unfold wordDecrypt
+  split_ifs
+  · exact wordDecryptWithCore_of_invalid _ _ _ _ _ _ _ _ _ _ _
+      (Or.inr (Or.inr (Or.inr (Or.inr hct))))
+  · rfl
+
+/-- Zero modulus width is rejected by `wordDecrypt`. -/
+theorem wordDecrypt_of_width_zero (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
+    (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool) (hw : w κ = 0) :
+    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none := by
+  simp [wordDecrypt, isValidPublicKeyWord, hw]
+
+/-- Trapdoor words whose length differs from `mbar κ * (n κ * w κ)` are rejected by
+`wordDecrypt`. -/
+theorem wordDecrypt_of_rWord_length_ne (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
+    (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool)
+    (hr : rWord.length ≠ mbar κ * (n κ * w κ)) :
+    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none := by
+  simp [wordDecrypt, isValidTrapdoorWord, hr]
+
+/-- Public-key words whose length differs from `n κ * (1 + mbar κ + n κ * w κ) * w κ` are rejected
+by `wordDecrypt`. -/
+theorem wordDecrypt_of_pkWord_length_ne (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
+    (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool)
+    (hpk : pkWord.length ≠ n κ * (1 + mbar κ + n κ * w κ) * w κ) :
+    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none := by
+  simp [wordDecrypt, isValidPublicKeyWord, pkCols, hpk]
+
+/-- All-`false` public-key words (including `[]` and `zeroPK`) are rejected by `wordDecrypt`. -/
+theorem wordDecrypt_of_allFalse_pkWord (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
+    (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool) (hall : ∀ b ∈ pkWord, b = false) :
+    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none := by
+  simp [wordDecrypt, isValidPublicKeyWord_eq_false_of_allFalse _ _ _ hall]
+
+/-- All-`false` trapdoor words (including `[]` and `zeroR`) are rejected by `wordDecrypt` whenever
+`1 ≤ mbar κ`, `1 ≤ n κ`, and `1 ≤ w κ`. -/
+theorem wordDecrypt_of_allFalse_rWord (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
+    (κ : ℕ) (rWord pkWord tagWord ctWord : List Bool)
+    (hmbar : 1 ≤ mbar κ) (hn : 1 ≤ n κ) (hw : 1 ≤ w κ) (hall : ∀ b ∈ rWord, b = false) :
+    wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none := by
+  have hpos : mbar κ * (n κ * w κ) ≠ 0 := (Nat.mul_pos hmbar (Nat.mul_pos hn hw)).ne'
+  have hnot : true ∉ rWord := fun h => Bool.false_ne_true (hall true h).symm
+  simp [wordDecrypt, isValidTrapdoorWord, hpos, hnot]
 
 /-- The word-level MP12 tag-based public-key bit encryption family (`WordTagPKE`). -/
 @[expose] noncomputable def wordTagPKE (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool) :
@@ -226,7 +389,8 @@ private theorem encryptWithCoinsWord_eq {n mbar w b1 : ℕ} (hw : 1 ≤ w) {fBit
     ring
 
 private theorem eval_wordEncrypt_valid {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ → List Bool} {κ : ℕ}
-    (hw : 1 ≤ w κ) (hdeg : (fCoeffs κ).length = n κ) (pkWord : List Bool) {tagWord : List Bool}
+    (hw : 1 ≤ w κ) (hdeg : (fCoeffs κ).length = n κ) {pkWord : List Bool}
+    (hpk : isValidPublicKeyWord (n κ) (mbar κ) (w κ) pkWord = true) {tagWord : List Bool}
     (htag : isValidTagWord (n κ) tagWord = true) (μ : Bool) :
     ProbComp.eval (wordEncrypt n mbar w η b1 fCoeffs κ pkWord tagWord μ) =
       (ProbComp.eval (mp12Encrypt (wordParams n mbar w η b1 fCoeffs κ)
@@ -234,8 +398,8 @@ private theorem eval_wordEncrypt_valid {n mbar w η b1 : ℕ → ℕ} {fCoeffs :
           serializeCtBody := by
   have hebar := ProbComp.eval_replicateFin_map
     (PMF.map_id (ProbComp.eval (ProbComp.sampleCenteredBinomial (η κ)))).symm (mbar κ)
-  simp only [wordEncrypt, htag, ↓reduceIte, sampleEncCoins, mp12Encrypt, wordParams,
-    ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
+  simp only [wordEncrypt, hpk, htag, Bool.and_self, ↓reduceIte, sampleEncCoins, mp12Encrypt,
+    wordParams, ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
     eval_sampleList_vec, hebar, PMF.map_bind, PMF.bind_map, PMF.pure_map, Function.comp_def, id_eq]
   peel_binds s ebar
   rw [← eval_decodeDyadicBox (n κ) (w κ) (b1 κ), PMF.bind_map]
@@ -260,16 +424,10 @@ theorem wordTagPKE_correct_valid {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ �
       (ProbComp.eval (wordEncrypt n mbar w η b1 fCoeffs κ keys.1 tagWord μ)).support) :
     wordDecrypt n mbar w η b1 fCoeffs κ keys.2 keys.1 tagWord ctWord = some μ := by
   have hw := one_le_of_margin hmargin
-  rw [wordKeyGen] at hkeys
-  supp_cases hkeys with ⟨aBarWord, haBar, rWord, hrWord, uvecWord, huvec, rfl⟩
-  rw [eval_sampleList_matrix, PMF.mem_support_map_iff] at haBar
-  rw [eval_sampleList_trapdoor, PMF.mem_support_map_iff] at hrWord
-  rw [eval_sampleList_vec, PMF.mem_support_map_iff] at huvec
-  obtain ⟨Abar, -, rfl⟩ := haBar
-  obtain ⟨M, -, rfl⟩ := hrWord
-  obtain ⟨uvec, -, rfl⟩ := huvec
-  rw [pkBuildWord_eq, frdMatrixOfCols_nil] at hct ⊢
-  rw [eval_wordEncrypt_valid hw hdeg _ htag μ, decodePublicKey_serializePublicKey,
+  have hn_pos : 1 ≤ n κ := hdeg ▸ pos_length_of_irreducible_polyOfBits hirr
+  obtain ⟨Abar, M, uvec, hpkEq, hrEq, hpkValid, hrValid, -⟩ :=
+    mem_support_wordKeyGen_decompose hn_pos hw hkeys
+  rw [eval_wordEncrypt_valid hw hdeg hpkValid htag μ, hpkEq, decodePublicKey_serializePublicKey,
     PMF.mem_support_map_iff] at hct
   obtain ⟨ct, hct_supp, rfl⟩ := hct
   set R := decodeTrapdoor (mbar κ) (n κ) (w κ) (serializeTrapdoorBool M)
@@ -281,11 +439,14 @@ theorem wordTagPKE_correct_valid {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ �
   have hdec := wordDecryptWithCore_eq (wordParams n mbar w η b1 fCoeffs κ) hw hdeg rfl hirr
     (GaloisRingArith.zero (flLift (w κ) (fCoeffs κ))) (serializeTrapdoorBool M)
     (serializePublicKey ⟨taggedMatrix (w κ) Abar R 0, uvec⟩)
-    tagWord (serializeCtBody ct) htag (length_serializeCtBody ct)
+    tagWord (serializeCtBody ct) htag (length_serializeTrapdoorBool M) (length_serializePublicKey _)
+    (length_serializeCtBody ct)
     (by
       simpa only [hzero, zero_add] using frdMatrix_isUnit hirr
         ((polyOfBits_natDegree _).trans hdeg) (decodeTag_ne_zero_of_isValidTagWord htag))
   simp only [hzero, decodePublicKey_serializePublicKey, decodeCtBody_serializeCtBody] at hdec
+  rw [wordDecrypt, hrValid, hpkValid]
+  simp only [Bool.and_self, ↓reduceIte, hrEq, hpkEq]
   refine hdec.trans ((PMF.mem_support_pure_iff _ _).mp ?_)
   rw [← mp12_correct (wordParams n mbar w η b1 fCoeffs κ)
     (wordParams_valid hdeg hirr hmargin hmargin_e) Abar hR_mem uvec
@@ -347,13 +508,14 @@ theorem isEfficient_wordTagPKE {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ →
         (encProd TagPKE.encTagEncryptInput encEncCoins) encBits := by
       realize_ppt [encryptWithCoinsWord, flLift, tagBitsToNat, pkCols]
     realize_ppt [wordTagPKE, wordEncrypt]
-  decrypt :=
-    computableInPolyTime_wordDecryptWithCore
-      (hn.comp (by fun_prop)) (hmbar.comp (by fun_prop)) (hw.comp (by fun_prop))
-      (ComputableInPolyTime.unary_to_binary.comp (hη.comp (by fun_prop)))
-      (ComputableInPolyTime.binary_two_pow.comp (hb1.comp (by fun_prop)))
-      (by realize_ppt [flLift]) (by realize_ppt [GaloisRingArith.zero, flLift])
-      (by fun_prop) (by fun_prop) (by fun_prop) (by fun_prop)
+  decrypt := by
+    have _ : ComputableInPolyTime (fun p : ℕ × List Bool × List Bool × List Bool × List Bool =>
+        η p.1) TagPKE.encTagDecryptInput encNat :=
+      ComputableInPolyTime.unary_to_binary.comp (hη.comp (by fun_prop))
+    have _ : ComputableInPolyTime (fun p : ℕ × List Bool × List Bool × List Bool × List Bool =>
+        2 ^ b1 p.1) TagPKE.encTagDecryptInput encNat :=
+      ComputableInPolyTime.binary_two_pow.comp (hb1.comp (by fun_prop))
+    realize_ppt [wordTagPKE, wordDecrypt, flLift, GaloisRingArith.zero]
 
 /-! ### Certified word-level Decision-LWE reduction (`wordReduction`) -/
 
@@ -429,81 +591,50 @@ private theorem eval_wordReduction_toBinary (n mbar w η b1 : ℕ → ℕ) (fCoe
         frdMatrix_sub_isUnit hirr ((polyOfBits_natDegree _).trans hdeg) hneq
     rw [lweExtractUvec_toBinary, lweExtractAbar_toBinary, pkBuildWord_eq, hneg,
       decodeTrapdoor_serializeTrapdoorBool]
-    simp only [show (wordParams n mbar w η b1 fCoeffs κ).f = polyOfBits (fCoeffs κ) from rfl]
-    set pk : PublicKey (n κ) (mbar κ) (w κ) :=
-      ⟨taggedMatrix (w κ) (_root_.Matrix.of fun i j => M j.succ i)
-        (Rbool.map fun b => (b.toNat : ℤ))
-        (-frdMatrix (w κ) (polyOfBits (fCoeffs κ)) (decodeTag (n κ) commitOut.1)), M 0⟩
-    rw [ProbOracleComp.run_map, ProbComp.eval_map, PMF.bind_map,
-      eval_liftFunctionOracleComp_word hw hdeg hirr htag _ _ hneg hunit_ne Rbool pk _,
-      PMF.bind_map]
-    dsimp only [runRedPhase, Function.comp_def]
-    peel_binds st1 μ
-    rw [show (wordParams n mbar w η b1 fCoeffs κ).e1S =
-        sampleDyadicBox (Fin (n κ) × Fin (w κ)) (b1 κ) from rfl,
-      ← eval_decodeDyadicBox (n κ) (w κ) (b1 κ), PMF.bind_map]
-    dsimp only [Function.comp_def]
-    peel_binds e1Raw
-    rw [smudgedCtWord_toBinary, decodeTrapdoor_serializeTrapdoorBool]
-    change _ = ((liftFunctionOracleComp (n := n κ) (mbar := mbar κ) (w := w κ)
-        (A.phase2 κ st1.1 (serializeCtBody _))).run _).eval.bind _
-    rw [eval_liftFunctionOracleComp_word hw hdeg hirr htag _ _ hneg hunit_ne Rbool pk _,
-      PMF.bind_map]
-    rfl
+    simp only [runRedPhase, ProbComp.eval_uniform,
+      show (wordParams n mbar w η b1 fCoeffs κ).f = polyOfBits (fCoeffs κ) from rfl]
+    simpa only [PMF.bind_map, Function.comp_def] using
+      eval_twoPhaseWordGame_eq hw hdeg hirr htag _ _ hneg hunit_ne Rbool _
+        (fun μ => (ProbComp.eval (OracleComp.replicate (n κ * w κ)
+          (ProbComp.sampleBinaryNat (b1 κ + 1)))).map fun e1Raw =>
+            smudgedCtWord (n κ) (mbar κ) (w κ) (b1 κ)
+              (Cslib.Matrix.toBinary (LWE.augmentedMatrix M b)) (serializeTrapdoorBool Rbool) μ
+              e1Raw)
+        (fun μ => (ProbComp.eval (wordParams n mbar w η b1 fCoeffs κ).e1S).map fun e1 =>
+          ⟨Sum.elim (fun j => b j.succ)
+            (-((fun j => b j.succ) ᵥ* (Rbool.map fun x => (x.toNat : ℤ)).map Int.cast) +
+              fun x => (e1 x : ZMod (2 ^ w κ))), b 0 + LWE.encodeBit (w κ) μ⟩)
+        fun μ => by
+          rw [show (wordParams n mbar w η b1 fCoeffs κ).e1S =
+              sampleDyadicBox (Fin (n κ) × Fin (w κ)) (b1 κ) from rfl,
+            ← eval_decodeDyadicBox (n κ) (w κ) (b1 κ), PMF.map_comp, PMF.map_comp]
+          exact congrArg (PMF.map · _) (_root_.funext fun e1Raw => by
+            simp only [Function.comp_def, smudgedCtWord_toBinary,
+              decodeTrapdoor_serializeTrapdoorBool])
   · simp only [htag, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, ProbOracleComp.run_pure,
       ProbOracleComp.run_sample, pmf_norm, ProbComp.eval_uniform,
       uniform_bool_bind_beq _ (fun x => x), PMF.bind_const]
 
-private theorem eval_wordSelTagGame_eq (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
-    (A : WordSelTagAdversary) (κ : ℕ) (hw : 1 ≤ w κ) (hdeg : (fCoeffs κ).length = n κ)
-    (hirr : Irreducible (polyOfBits (fCoeffs κ))) :
-    ProbComp.eval ((wordTagPKE n mbar w η b1 fCoeffs).selTagGame A κ) =
-      ProbComp.eval ((mp12Scheme (wordParams n mbar w η b1 fCoeffs κ)).selTagGame
-        (typedSelTagAdv n mbar w fCoeffs A κ hdeg hirr)) := by
-  simp only [WordTagPKE.selTagGame, TagPKE.selTagGame, wordTagPKE, mp12Scheme, typedSelTagAdv,
-    wordKeyGen, mp12KeyGen, ProbComp.eval_bind, eval_sampleList_matrix, eval_sampleList_trapdoor]
-  simp only [eval_sampleList_vec, pmf_norm, ProbComp.eval_uniform, Function.comp_def]
-  peel_binds commitOut
-  by_cases htag : isValidTagWord (n κ) commitOut.1 = true
-  · simp only [htag, ↓reduceDIte, eval_trapS_wordParams, pmf_norm, Function.comp_def]
-    peel_binds Abar Rbool uvec
-    have hzero := frdMatrixOfCols_zero hw ((length_flLift (w κ) (fCoeffs κ)).trans hdeg)
-    have hunit_ne : ∀ u : Fin (n κ) → ZMod 2, u ≠ 0 → u ≠ decodeTag (n κ) commitOut.1 →
-        IsUnit (0 + frdMatrix (w κ) (polyOfBits (fCoeffs κ)) u) := fun u hu0 _ => by
-      simpa only [zero_add] using frdMatrix_isUnit hirr ((polyOfBits_natDegree _).trans hdeg) hu0
-    rw [pkBuildWord_eq, frdMatrixOfCols_nil, decodeTrapdoor_serializeTrapdoorBool]
-    set pk : PublicKey (n κ) (mbar κ) (w κ) :=
-      ⟨taggedMatrix (w κ) Abar (Rbool.map fun b => (b.toNat : ℤ)) 0, uvec⟩
-    have hso : (wordTagPKE n mbar w η b1 fCoeffs).selTagOracle κ (serializeTrapdoorBool Rbool)
-        (serializePublicKey pk) commitOut.1 =
-        wordDecOracle n mbar w η b1 fCoeffs κ (GaloisRingArith.zero (flLift (w κ) (fCoeffs κ)))
-          commitOut.1 (serializeTrapdoorBool Rbool) (serializePublicKey pk) := rfl
-    rw [ProbOracleComp.run_map, ProbComp.eval_map, PMF.bind_map]
-    dsimp only [TagPKE.restrictedDec, mp12Decrypt, Function.comp_def]
-    rw [eval_liftFunctionOracleComp_word hw hdeg hirr htag _ 0 hzero hunit_ne Rbool pk _,
-      PMF.bind_map, ← wordTagPKE, hso]
-    dsimp only [Function.comp_def]
-    peel_binds st1 μ
-    rw [eval_wordEncrypt_valid hw hdeg (serializePublicKey pk) htag μ,
-      decodePublicKey_serializePublicKey, PMF.bind_map]
-    dsimp only [Function.comp_def]
-    peel_binds ct
-    rw [eval_liftFunctionOracleComp_word hw hdeg hirr htag _ 0 hzero hunit_ne Rbool pk _,
-      PMF.bind_map]
-    rfl
-  · simp only [htag, ↓reduceDIte, wordEncrypt, Bool.false_eq_true, ↓reduceIte,
-      ProbOracleComp.run_pure, ProbOracleComp.run_sample, pmf_norm, ProbComp.eval_uniform,
-      uniform_bool_bind_beq _ Prod.fst, uniform_bool_bind_beq _ (fun x => x), PMF.bind_const]
+private theorem selTagOracle_eq_wordDecOracle {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ → List Bool}
+    {κ : ℕ} {rWord pkWord tagWord : List Bool}
+    (hr : isValidTrapdoorWord (mbar κ) (n κ) (w κ) rWord = true)
+    (hpk : isValidPublicKeyWord (n κ) (mbar κ) (w κ) pkWord = true) :
+    (wordTagPKE n mbar w η b1 fCoeffs).selTagOracle κ rWord pkWord tagWord =
+      wordDecOracle n mbar w η b1 fCoeffs κ (GaloisRingArith.zero (flLift (w κ) (fCoeffs κ)))
+        tagWord rWord pkWord :=
+  funext fun _ => funext fun _ => by
+    simp [WordTagPKE.selTagOracle, wordTagPKE, wordDecrypt, wordDecOracle, hr, hpk]
 
 /-- Concrete per-parameter selective-tag weak CCA advantage bound for `wordTagPKE` in terms of
-leftover-hash regularity (`lhlBound`), dyadic smudging, and the Decision-LWE distinguishing
-advantage of `wordReduction`. -/
+the nonzero key-generation guard (`3 / 2 ^ (n κ * w κ)`), leftover-hash regularity (`lhlBound`),
+dyadic smudging, and the Decision-LWE distinguishing advantage of `wordReduction`. -/
 theorem word_selTagAdvantage_le (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool)
     (A : WordSelTagAdversary) (κ : ℕ)
     (hdeg : (fCoeffs κ).length = n κ)
     (hirr : Irreducible (polyOfBits (fCoeffs κ)))
     (hmargin : 4 * (2 ^ b1 κ + mbar κ * η κ) < 2 ^ w κ) :
     Game.guessingAdvantage (ProbComp.eval ((wordTagPKE n mbar w η b1 fCoeffs).selTagGame A κ)) ≤
+      (3 : ℝ≥0) / (2 ^ (n κ * w κ) : ℕ) +
       2 * lhlBound (n κ) (mbar κ) (w κ) +
         (((n κ * w κ * (mbar κ * η κ) : ℕ) : ℝ≥0) / (2 ^ (b1 κ + 1) : ℕ)) +
         Game.advantage
@@ -520,28 +651,56 @@ theorem word_selTagAdvantage_le (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ �
       simpa only [one_mul, NNReal.sqrt_one] using mul_le_mul'
         (by exact_mod_cast Nat.mul_pos hn_pos hw : (1 : ℝ≥0) ≤ ((n κ * w κ : ℕ) : ℝ≥0))
         (NNReal.sqrt_le_sqrt.mpr (one_le_pow₀ (by norm_num : (1 : ℝ≥0) ≤ 2)))
-    exact ((Game.advantage_le_one _ _).trans hlhl1).trans (le_add_of_le_left le_self_add)
+    exact ((Game.advantage_le_one _ _).trans (le_add_of_le_right hlhl1)).trans
+      (le_add_of_le_left le_self_add)
   have hmargin_e : 4 * η κ < 2 ^ w κ :=
-    calc 4 * η κ ≤ 4 * (mbar κ * η κ) :=
-          Nat.mul_le_mul_left 4 (Nat.le_mul_of_pos_left _ hmbar_pos)
-      _ ≤ 4 * (2 ^ b1 κ + mbar κ * η κ) := Nat.mul_le_mul_left 4 (Nat.le_add_left _ _)
-      _ < 2 ^ w κ := hmargin
-  let smudge : ℝ≥0 := ((n κ * w κ * (mbar κ * η κ) : ℕ) : ℝ≥0) / (2 ^ (b1 κ + 1) : ℕ)
-  have hsmudge : ∀ t : Fin (n κ) × Fin (w κ) → ℤ,
-      (∀ p, (t p).natAbs ≤ mbar κ * 1 * (wordParams n mbar w η b1 fCoeffs κ).Be) →
-      CloseTo ((ProbComp.eval (wordParams n mbar w η b1 fCoeffs κ).e1S).map (· + t))
-        (ProbComp.eval (wordParams n mbar w η b1 fCoeffs κ).e1S) (smudge : ℝ≥0∞) := fun t ht => by
-    simpa only [wordParams, smudge, Fintype.card_prod, Fintype.card_fin, mul_one] using
-      dyadicSmudging_closeTo (ι := Fin (n κ) × Fin (w κ)) (b1 κ) t (T := mbar κ * η κ)
-        (by simpa [wordParams] using ht)
+    (Nat.mul_le_mul_left 4 ((Nat.le_mul_of_pos_left _ hmbar_pos).trans
+      (Nat.le_add_left _ _))).trans_lt hmargin
   have hbound := mp12_selTagAdvantage_le (wordParams n mbar w η b1 fCoeffs κ)
     (wordParams_valid hdeg hirr hmargin hmargin_e) (typedSelTagAdv n mbar w fCoeffs A κ hdeg hirr)
-    (closeTo_lhlReal_of_binaryTrapdoor (wordParams n mbar w η b1 fCoeffs κ) rfl) hsmudge
-  simpa only [TagPKE.selTagAdvantage, LWE.advantage, LWE.distinguishingGame_realEnsemble,
-    LWE.distinguishingGame_uniformEnsemble, ← eval_mp12ErrS_wordParams n mbar w η b1 fCoeffs κ,
-    LWE.realGame, LWE.eval_realExperiment, LWE.randomGame, LWE.eval_randomExperiment,
-    LWE.Distinguisher.ofWords, ← eval_wordSelTagGame_eq n mbar w η b1 fCoeffs A κ hw hdeg hirr,
-    eval_wordReduction_toBinary n mbar w η b1 fCoeffs A κ hw hdeg hirr] using hbound
+    (closeTo_lhlReal_of_binaryTrapdoor (wordParams n mbar w η b1 fCoeffs κ) rfl)
+    (smudge := ((n κ * w κ * (mbar κ * η κ) : ℕ) : ℝ≥0) / (2 ^ (b1 κ + 1) : ℕ)) fun t ht => by
+      simpa only [wordParams, Fintype.card_prod, Fintype.card_fin, mul_one] using
+        dyadicSmudging_closeTo (ι := Fin (n κ) × Fin (w κ)) (b1 κ) t (T := mbar κ * η κ)
+          (by simpa [wordParams] using ht)
+  have hclose : CloseTo (ProbComp.eval ((wordTagPKE n mbar w η b1 fCoeffs).selTagGame A κ))
+      (ProbComp.eval ((mp12Scheme (wordParams n mbar w η b1 fCoeffs κ)).selTagGame
+        (typedSelTagAdv n mbar w fCoeffs A κ hdeg hirr)))
+      (((3 : ℝ≥0) / (2 ^ (n κ * w κ) : ℕ) : ℝ≥0) : ℝ≥0∞) := by
+    simp only [WordTagPKE.selTagGame, TagPKE.selTagGame, wordTagPKE, mp12Scheme, typedSelTagAdv,
+      wordKeyGen, mp12KeyGen, ProbComp.eval_bind, eval_sampleList_matrix, eval_sampleList_trapdoor]
+    simp only [eval_sampleList_vec, pmf_norm, ProbComp.eval_uniform, Function.comp_def]
+    refine CloseTo.bind_right _ fun commitOut _ => ?_
+    by_cases htag : isValidTagWord (n κ) commitOut.1 = true
+    · simp only [htag, ↓reduceDIte, eval_trapS_wordParams, pmf_norm, Function.comp_def]
+      refine closeTo_nonzeroKeyTriple hmbar_pos _ _ fun Abar Rbool uvec hAne hRne huvec => ?_
+      rw [ensureNonzeroBits_toBinary_of_ne_zero hAne, ensureNonzeroBits_serializeTrapdoorBool_of_ne
+        hRne, ensureNonzeroBits_toBinary_vec_of_ne_zero huvec, pkBuildWord_eq, frdMatrixOfCols_nil,
+        decodeTrapdoor_serializeTrapdoorBool]
+      have hpkV := isValidPublicKeyWord_serializePublicKey hw
+        ⟨taggedMatrix (w κ) Abar (Rbool.map fun b => (b.toNat : ℤ)) 0, uvec⟩ huvec
+        (by simpa only [taggedMatrix, _root_.Matrix.toCols₁_fromCols] using Or.inr hAne)
+      rw [← wordTagPKE, selTagOracle_eq_wordDecOracle
+        (isValidTrapdoorWord_serializeTrapdoorBool_of_ne hRne) hpkV]
+      dsimp only [TagPKE.restrictedDec, mp12Decrypt]
+      refine eval_twoPhaseWordGame_eq hw hdeg hirr htag _ 0
+        (frdMatrixOfCols_zero hw ((length_flLift (w κ) (fCoeffs κ)).trans hdeg))
+        (fun u hu0 _ => by
+          simpa only [zero_add] using frdMatrix_isUnit hirr
+            ((polyOfBits_natDegree _).trans hdeg) hu0)
+        Rbool _ _ _ fun μ => by
+        rw [eval_wordEncrypt_valid hw hdeg hpkV htag μ, decodePublicKey_serializePublicKey]
+    · simp only [htag, ↓reduceDIte, wordEncrypt, Bool.false_eq_true, Bool.and_false, ↓reduceIte,
+        ProbOracleComp.run_pure, ProbOracleComp.run_sample, pmf_norm, ProbComp.eval_uniform,
+        uniform_bool_bind_beq _ Prod.fst, uniform_bool_bind_beq _ (fun x => x), PMF.bind_const]
+      exact (CloseTo.refl _).mono zero_le
+  exact (Game.advantage_triangle _ _ _).trans <| by
+    simpa only [add_assoc, TagPKE.selTagAdvantage, LWE.advantage,
+      LWE.distinguishingGame_realEnsemble, LWE.distinguishingGame_uniformEnsemble,
+      ← eval_mp12ErrS_wordParams n mbar w η b1 fCoeffs κ, LWE.realGame, LWE.eval_realExperiment,
+      LWE.randomGame, LWE.eval_randomExperiment, LWE.Distinguisher.ofWords,
+      eval_wordReduction_toBinary n mbar w η b1 fCoeffs A κ hw hdeg hirr] using
+      add_le_add (ENNReal.coe_le_coe.mp (Game.closeTo_iff_coe_advantage_le.mp hclose)) hbound
 
 /-- Intermediate step toward a selective-tag weak CCA ([Kiltz2006], Section 3.2) variant of
 [MicciancioPeikert2012], Section 6.3, Theorem 6.3 (p. 36, proof pp. 36–37 in IACR ePrint 2011/501),
@@ -582,8 +741,11 @@ theorem selTagCCA_of_decisionLWE {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ �
   have hsmudgeNeg :=
     hSmudge.polynomiallyBounded_mul
       (hnw.mul (hmbar.polynomiallyBounded.mul hη.polynomiallyBounded))
+  have hnzNeg : Negligible (fun κ => (3 : ℝ≥0) * ((1 : ℝ≥0) / 2 ^ b1 κ)) :=
+    hSmudge.const_mul 3
   have hle : ∀ᶠ κ in atTop,
       Game.guessingAdvantage (ProbComp.eval ((wordTagPKE n mbar w η b1 fCoeffs).selTagGame A κ)) ≤
+        (3 : ℝ≥0) * ((1 : ℝ≥0) / 2 ^ b1 κ) +
         2 * lhlBound (n κ) (mbar κ) (w κ) +
           ((n κ * w κ * (mbar κ * η κ) : ℕ) : ℝ≥0) * ((1 : ℝ≥0) / 2 ^ b1 κ) +
           Game.advantage
@@ -594,9 +756,16 @@ theorem selTagCCA_of_decisionLWE {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ �
               (wordReduction n mbar w η b1 fCoeffs A κ)) := by
     filter_upwards [hdeg, hirr, hmargin] with κ hd hi hm
     refine (word_selTagAdvantage_le n mbar w η b1 fCoeffs A κ hd hi hm).trans ?_
+    have hn_pos : 1 ≤ n κ := hd ▸ pos_length_of_irreducible_polyOfBits hi
+    have hb1_lt : 2 ^ b1 κ < 2 ^ w κ := by omega
+    have hb1_le_nw : b1 κ ≤ n κ * w κ :=
+      ((Nat.pow_lt_pow_iff_right (by norm_num : 1 < 2)).mp hb1_lt).le.trans
+        (Nat.le_mul_of_pos_left _ hn_pos)
+    have hpow_nw : (2 : ℝ≥0) ^ b1 κ ≤ (2 ^ (n κ * w κ) : ℕ) := by
+      exact_mod_cast Nat.pow_le_pow_right (by norm_num) hb1_le_nw
     have hpow : (2 : ℝ≥0) ^ b1 κ ≤ (2 ^ (b1 κ + 1) : ℕ) := by
       exact_mod_cast Nat.pow_le_pow_right (by norm_num) (Nat.le_succ (b1 κ))
-    rw [div_eq_mul_inv, one_div]
+    rw [div_eq_mul_inv (3 : ℝ≥0), div_eq_mul_inv, one_div]
     gcongr
   negligible eventually hle
 

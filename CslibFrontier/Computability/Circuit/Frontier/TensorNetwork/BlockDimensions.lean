@@ -71,26 +71,43 @@ theorem inputLanes_add (r rest prefixLen : ℕ) :
   | zero => rfl
   | succ i ih => rw [← Nat.add_assoc, inputLanes, ih, inputLanes]
 
+/-- The level degree `2 ^ B.degrees.headD B.port`, the number of slots of `B.slots`, is at least
+two: they number the external slot and the expander slot `B.slot₀`. -/
+theorem two_le_degree : 2 ≤ 2 ^ B.degrees.headD B.port := by
+  have card := Fintype.card_congr B.slots
+  have slot : 0 < Fintype.card D := Fintype.card_pos_iff.mpr ⟨B.slot₀⟩
+  simp only [PortRefresh.Slot, Fintype.card_sum, Fintype.card_unit, Fintype.card_fin] at card
+  omega
+
 /-- Every block consumes at least one lane bit, so on a nonempty input
 the number of visits is strictly smaller than the initial position count. -/
 theorem depth_lt_volume (r depth : ℕ) {n : ℕ} (hn : 0 < n) :
     depth < n * 2 ^ B.inputLanes r depth := by
   have bits : 0 < laneBits B.port 0 B.degrees := by
+    have size := B.two_le_degree
     cases h : B.degrees with
     | cons j js => rw [laneBits]; omega
     | nil =>
+      rw [h, List.headD_nil] at size
       rw [laneBits, Nat.add_zero]
-      by_contra! zero
-      have size : 2 ^ B.degrees.headD B.port = 1 := by
-        simp [h, Nat.eq_zero_of_le_zero zero]
-      have same : B.slots (.inl ()) = B.slots (.inr (.inl B.slot₀)) := by
-        apply Fin.ext
-        omega
-      cases B.slots.injective same
+      exact Nat.pos_of_ne_zero (Nat.one_lt_two_pow_iff.mp size)
   have lanes : depth ≤ B.inputLanes r depth := by
     rw [B.inputLanes_eq]
     exact (Nat.le_mul_of_pos_right _ bits).trans (Nat.le_add_right ..)
   exact (lanes.trans_lt Nat.lt_two_pow_self).trans_le (Nat.le_mul_of_pos_left _ hn)
+
+/-- A block that shrinks at least once consumes at least three lane bits, so a positive number of
+visits needs at least two lane bits whatever the suffix. -/
+theorem inputLanes_two_le (shrinks : B.degrees ≠ []) (r depth : ℕ) (positive : 0 < depth) :
+    2 ≤ B.inputLanes r depth := by
+  obtain ⟨j, js, h⟩ := List.exists_cons_of_ne_nil shrinks
+  have bits : 3 ≤ laneBits B.port 0 B.degrees := by
+    rw [h, laneBits]
+    have := Nat.one_le_two_pow (n := j)
+    omega
+  have := Nat.le_mul_of_pos_left (laneBits B.port 0 B.degrees) positive
+  rw [B.inputLanes_eq]
+  omega
 
 /-- Base count after a specified number of complete blocks. -/
 def outputBases : ℕ → ℕ → ℕ

@@ -13,12 +13,9 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundan
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.RadixRun
-import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.MinimapInit.BaseSubtablesBuild
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
-import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.HarvestCommon
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Pass1Levels
-import CslibFrontier.Tactic.StrideOmega
 
 /-!
 # End-to-End Pass-1 Subtree-Rebuild Slot Assignment
@@ -1351,58 +1348,6 @@ theorem sortAndPass1Assign_spec {U V n R p_min q_min p_max q_max w base lvl0 len
 
 /-! ## Section 3: Closed Non-Vacuity Witnesses -/
 
-private def packModMem (sb off₀ wd w m : ℕ) (mem : ℕ → ℕ) : ℕ → ℕ → ℕ
-  | 0 => mem
-  | t + 1 => writeBitsAt sb (off₀ + t * wd) wd w (packModMem sb off₀ wd w m mem t) (t % m)
-
-private theorem packModMem_spec {sb off₀ wd w m : ℕ} (hw : 0 < w) (hwd : wd ≤ w)
-    (hm0 : 0 < m) (hm_le : m ≤ 2 ^ wd) (s : Memory.State) (hwf : Memory.WellFormed w s) (t : ℕ) :
-    Memory.WellFormed w { s with mem := packModMem sb off₀ wd w m s.mem t } ∧
-      ∀ idx < t, readBitsAt sb (off₀ + idx * wd) wd w
-        (packModMem sb off₀ wd w m s.mem t) = idx % m := by
-  induction t with
-  | zero => exact ⟨hwf, fun _ hi => absurd hi (Nat.not_lt_zero _)⟩
-  | succ t ih =>
-    obtain ⟨hwft, hrd⟩ := ih
-    refine ⟨hwft.writeBitsAt hwd (t % m), fun idx hi => ?_⟩
-    rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hi) with rfl | hlt
-    · exact readBitsAt_writeBitsAt_self _ _ _ _ _ ((Nat.mod_lt idx hm0).trans_le hm_le)
-    · exact (readBitsAt_writeBitsAt_of_disjoint hw (Or.inr (by stride_omega)) _ _).trans
-        (hrd idx hlt)
-
-private theorem write_desc_rows {U V n R p_min q_min p_max q_max w base : ℕ}
-    {h : ValidRegime U V n R p_min q_min p_max q_max} (hctx : CanonicalPreForestCtx h w)
-    (s₀ : Memory.State) (hwf₀ : Memory.WellFormed w s₀)
-    (hfr₀ : (canonicalTreeLayout h w base).mm.streamBase +
-      packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier)
-    (m : ℕ) (hm : m ≤ (canonicalSchedule h).depth + 1) :
-    let P := canonicalSchedule h
-    let sb := (canonicalTreeLayout h w base).mm.streamBase
-    ∃ s : Memory.State, s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
-      (∀ ℓ < m, readLevelDescPure ⟨sb, descBaseOffOf P, descFieldBits P, w, ℓ⟩ s.mem =
-        mkCanonicalLevelDesc P (canonicalLayoutOffsets P) P.cap ℓ) ∧
-      (∀ off wd, off + wd ≤ descBaseOffOf P →
-        readBitsAt sb off wd w s.mem = readBitsAt sb off wd w s₀.mem) := by
-  induction m with
-  | zero => exact ⟨s₀, rfl, hwf₀, fun _ hℓ => absurd hℓ (Nat.not_lt_zero _), fun _ _ _ => rfl⟩
-  | succ m ih =>
-    obtain ⟨s, hfr, hwf, hprev, hlow⟩ := ih (Nat.le_of_succ_le hm)
-    have hbd := (Nat.add_le_add_left (Nat.mul_le_mul_right _ hm) _).trans hctx.desc_le_fbo
-    obtain ⟨hfr', hwf', hrd, hkeep⟩ := (writeLevelDesc_framedTriple
-      (loc := ⟨(canonicalTreeLayout h w base).mm.streamBase, descBaseOffOf (canonicalSchedule h),
-        descFieldBits (canonicalSchedule h), w, m⟩)
-      rfl hctx.fb_pos hctx.fb_le_w (canonical_levelDescFieldsLt h (Nat.lt_succ_iff.mp hm))
-      hbd hwf (hfr₀.trans_eq hfr.symm)).post
-    refine ⟨_, hfr'.trans hfr, hwf', fun ℓ hℓ => ?_,
-      fun _ _ hh => (hkeep _ _ (Or.inl (hh.trans (Nat.le_add_right _ _)))).trans (hlow _ _ hh)⟩
-    rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hℓ) with rfl | hlt
-    · exact hrd
-    · refine readLevelDescPure_eq_of_enc fun k => ?_
-      have := k.isLt
-      rw [← hprev ℓ hlt, encLevelDesc_readLevelDescPure]
-      dsimp only at hkeep ⊢
-      exact hkeep _ _ (Or.inl (by stride_omega))
-
 private theorem exists_pass1_ready_witness :
     ∃ (L : ℕ) (h : ValidRegime (2 ^ (2 * L)) (2 ^ (2 * L)) (2 ^ L) (2 ^ L) 1 1 1 1)
       (s : Memory.State) (g : (canonicalSchedule h).SeedAssignment),
@@ -1418,33 +1363,11 @@ private theorem exists_pass1_ready_witness :
   let P := canonicalSchedule h
   let tl := canonicalTreeLayout h w 0
   let sb := tl.mm.streamBase
-  have hctx := canonical_preForest_ctx (w := w) h le_rfl
-  have h1d : 1 ≤ P.depth := le_trans (by decide) hd4
-  have h2u : 2 * 2 ^ P.idBits P.depth < 2 ^ w := (canonical_idBits_le_descFieldBits h h1d le_rfl).1
-  have hid1 : P.idBits P.depth + 1 ≤ w :=
-    ((Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp (lt_of_eq_of_lt (Nat.pow_succ' ..) h2u)).le
-  have hnu : leafN P ≤ leafU P := (P.nLow_le h1d le_rfl).2
-  let m := leafU P + leafN P
-  have hm_le : m ≤ 2 ^ (P.idBits P.depth + 1) := by
-    rw [Nat.pow_succ']
-    dsimp only [m, leafU] at hnu ⊢
-    omega
-  obtain ⟨hwf₁, hsch⟩ := packModMem_spec (sb := sb) (off₀ := schemeBitOffOf P) (m := m)
-    hctx.w_pos hid1 (Nat.add_pos_left (Nat.two_pow_pos _) _) hm_le s₀ hwf₀ (leafU P * m)
   have hfr_f := canonical_forest_frontier hfr₀
-  have hfr_d := (Nat.add_le_add_left (packedWords_mono
-    ((Nat.le_add_right _ _).trans hctx.desc_le_fbo) le_rfl) _).trans hfr_f
-  let mem₁ := packModMem sb (schemeBitOffOf P) (P.idBits P.depth + 1) w m s₀.mem (leafU P * m)
-  obtain ⟨_, s₂, -, -, -, -, hwf₂, hfr₂, htab₂, hch₂, -, -⟩ := (initBaseSubtablesGenProg_ft
-    (scheme := fun _ => Equiv.refl _) (s := { mem := mem₁, frontier := s₀.frontier })
-    (canonicalMinimapBaseSubEnv_valid h le_rfl hfr_d) hwf₁ fun i k => by
-      have hi : i.val < leafU P := i.isLt
-      have hk : k.val < m := k.isLt
-      have hr := hsch (i.val * m + k.val) (by stride_omega)
-      rwa [Nat.add_mul, Nat.mul_assoc, ← Nat.add_assoc, Nat.mul_add_mod_self_right,
-        Nat.mod_eq_of_lt hk] at hr).exists_eq
-  obtain ⟨s₃, hfr₃, hwf₃, hdesc₃, hlow₃⟩ :=
-    write_desc_rows hctx s₂ hwf₂ (hfr_f.trans_eq hfr₂.symm) (P.depth + 1) le_rfl
+  obtain ⟨s₂, hfr₂, hwf₂, htab₂, hch₂⟩ :=
+    exists_canonical_minimap_tables (w := w) h le_rfl hwf₀ hfr_f
+  obtain ⟨s₃, hfr₃, hwf₃, hdesc_rep, hlow₃⟩ :=
+    exists_canonical_desc_table (w := w) h le_rfl hwf₂ (hfr_f.trans_eq hfr₂.symm)
   obtain ⟨htab₃, hch₃⟩ := pass1_tables_congr (base := 0) htab₂ hch₂ hlow₃
   have hfr₃_t := hfr₀.trans_eq (hfr₃.trans hfr₂).symm
   have hinit := initClmulTabGenProg_framedTriple (w := w) (clmulBase := tl.dfs.sc.clmulBase)
@@ -1454,45 +1377,10 @@ private theorem exists_pass1_ready_witness :
   have hst (o d : ℕ) := readBitsAt_congr_ge (sb := sb) (off := o) (width := d) (w := w)
     fun a ha => hinit.mem_eq_of_frontier_eq hfr₄ a fun hS => Nat.not_lt_of_ge ha hS.2
   obtain ⟨htab₄, hch₄⟩ := pass1_tables_congr (base := 0) htab₃ hch₃ fun o d _ => hst o d
-  have hdesc_rep : LevelDescTableRep P (canonicalLayoutOffsets P) sb tl.dfs.descBaseOff
-      tl.dfs.descFieldBits w P.cap s₃.mem := fun ℓ hℓ => hdesc₃ ℓ (Nat.lt_succ_of_le hℓ)
   let s₄ := (Memory.spec w).clientState s₃ (initClmulTabGenProg (clmulChunkBits P.cap,
     clmulLayout tl.dfs.sc.clmulBase (clmulChunkBits P.cap) w))
   exact ⟨L, h, s₄, extractAllSeeds P 0 sb P.cap w s₄.mem, hd4, hfr₃_t.trans_eq hfr₄.symm, hwf₄,
     ⟨hcl₄, hdesc_rep.congr fun _ _ _ => hst _ _, rfl⟩, htab₄, hch₄⟩
-
-private theorem stamp_item_prefix {U V n R p_min q_min p_max q_max w : ℕ}
-    {h : ValidRegime U V n R p_min q_min p_max q_max} (hctx : CanonicalPreForestCtx h w)
-    (s₀ : Memory.State) (hwf₀ : Memory.WellFormed w s₀)
-    (hfr₀ : (canonicalTreeLayout h w 0).mm.streamBase +
-      packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier)
-    (tup : ℕ → ItemTuple) (m : ℕ) (hm : m ≤ workMaxSubtreeItems (canonicalSchedule h))
-    (hlt : ∀ i < m, (tup i).ltPow (descFieldBits (canonicalSchedule h))) :
-    let sb := (canonicalTreeLayout h w 0).mm.streamBase
-    ∃ s : Memory.State, s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
-      Memory.Modifies (Set.Ico sb (sb + packedWords (forestBitOffOf (canonicalSchedule h)) 1 w))
-        s₀ s ∧
-      (∀ i < m, readItemTuple (canonicalItemBuf h w 0) s.mem i = tup i) ∧
-      (∀ off wd, off + wd ≤ workSubtreeItemsOffOf (canonicalSchedule h) →
-        readBitsAt sb off wd w s.mem = readBitsAt sb off wd w s₀.mem) := by
-  induction m with
-  | zero =>
-    exact ⟨s₀, rfl, hwf₀, Memory.Modifies.refl _ _,
-      fun _ hi => absurd hi (Nat.not_lt_zero _), fun _ _ _ => rfl⟩
-  | succ m ih =>
-    obtain ⟨s, hfr, hwf, hmod, hrd, hlow⟩ :=
-      ih (Nat.le_of_succ_le hm) fun i hi => hlt i (Nat.lt_succ_of_lt hi)
-    obtain ⟨-, -, hfb_w, -, hbd, -, hfr_s⟩ := hctx.itemBuf_valid (hfr₀.trans_eq hfr.symm) hm
-    obtain ⟨⟨⟩, s', -, -, -, hmod', -, hfr', hwf', hself, hout⟩ :=
-      (writeItemTupleGenProg_framedTriple (w := w) (e := canonicalItemBuf h w 0) (idx := m)
-        (t := tup m) rfl hfb_w rfl hbd hwf hfr_s (hlt m (Nat.lt_succ_self m))).exists_eq
-    refine ⟨s', hfr'.trans hfr, hwf', hmod.trans hmod', fun i hi => ?_,
-      fun _ _ hh => (hout _ _ (Or.inl (hh.trans (Nat.le_add_right _ _)))).trans (hlow _ _ hh)⟩
-    rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hi) with hilt | rfl
-    · refine (readItemTuple_congr fun _ _ hlo hhi => hout _ _ ?_).trans (hrd i hilt)
-      exact (itemSlot_disjoint_of_ne (e := canonicalItemBuf h w 0) rfl hilt.ne).imp
-        (fun h1 => hhi.trans (Nat.le_of_succ_le h1)) (fun h2 => (Nat.le_of_succ_le h2).trans hlo)
-    · exact hself
 
 private theorem leaf_witness_keys {P : TreeSchedule} (g : P.SeedAssignment)
     (h1d : 1 ≤ P.depth) (hlen_hi : leafN P + 1 ≤ P.nHigh P.depth)
@@ -1573,9 +1461,11 @@ private example :
   have hlen_fb := hlen_id.trans
     (Nat.pow_le_pow_right Nat.two_pos (canonical_idBits_le_descFieldBits h h1d le_rfl).2)
   have hfr_f := canonical_forest_frontier hfr₀
-  obtain ⟨s, hfr_s, hwf, hmod, hrd, hlow⟩ := stamp_item_prefix hctx s₀ hwf₀ hfr_f
-    (fun i => ⟨nL - i, 0, 0, 0, i, 0⟩) (nL + 1) hlen_wm fun i hi => by
-      dsimp only [ItemTuple.ltPow]
+  obtain ⟨-, -, hfb_w, -, hbd, -, hfr_b⟩ := hctx.itemBuf_valid hfr_f hlen_wm
+  obtain ⟨s, hfr_s, hwf, hmod, hrd, hlow⟩ := exists_filled_item_prefix (w := w)
+    (e := canonicalItemBuf h w 0) rfl hfb_w rfl hwf₀ hfr_b
+    (fun i => ⟨nL - i, 0, 0, 0, i, 0⟩) (nL + 1) hbd fun i hi => by
+      dsimp only [ItemTuple.ltPow, canonicalItemBuf]
       exact ⟨by omega, by omega, by omega, by omega, by omega, by omega⟩
   obtain ⟨hds, hsa, haw, hwa⟩ := seedRegion_le_waitRegion P
   have halt_it := haw.trans (hwa.trans hctx.arr_le_items)

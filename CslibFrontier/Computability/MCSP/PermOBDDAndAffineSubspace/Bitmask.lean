@@ -11,8 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.MCSP.PermOBDDAndAffineSubspace.Basic
 public import CslibFrontier.Computability.WordRAM.Compile
 public import CslibFrontier.Computability.WordRAM.GhostLoop
-import CslibFrontier.Computability.WordRAM.Notation
-import CslibFrontier.Computability.WordRAM.SymbolicExec
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Foundations.Data.Nat.BigOperators
 import CslibFrontier.Tactic.FinsetCard
@@ -165,15 +164,8 @@ structure MCSPBase {r : ℕ} (hr : 8 < r) (x : MCSP.Instance) (d : Data r) : Pro
 /-- Transport `MCSPBase` across any state agreeing on base registers `1..8`. -/
 theorem MCSPBase.of_regs_eq {r : ℕ} {hr : 8 < r} {x : MCSP.Instance} {d y : Data r}
     (hb : MCSPBase hr x d)
-    (h : ∀ i : Fin r, 1 ≤ i.val → i.val ≤ 8 → y.regs i = d.regs i) : MCSPBase hr x y where
-  zero := (h ⟨1, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.zero
-  one := (h ⟨2, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.one
-  three := (h ⟨3, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.three
-  n := (h ⟨4, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.n
-  thr := (h ⟨5, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.thr
-  twoN := (h ⟨6, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.twoN
-  base1 := (h ⟨7, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.base1
-  base2 := (h ⟨8, by omega⟩ (by dsimp; omega) (by dsimp; omega)).trans hb.base2
+    (h : ∀ i : Fin r, 1 ≤ i.val → i.val ≤ 8 → y.regs i = d.regs i) : MCSPBase hr x y := by
+  struct_frame hb
 
 /-- Updating any register outside `1..8` preserves `MCSPBase`. -/
 theorem MCSPBase.st {r : ℕ} {hr : 8 < r} {x : MCSP.Instance} {d : Data r}

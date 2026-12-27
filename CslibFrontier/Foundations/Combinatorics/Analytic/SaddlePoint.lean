@@ -670,6 +670,63 @@ private example : ¬ HaymanAdmissible (fun z : ℂ => Complex.exp (z ^ 2)) ⊤ :
       Real.exp (r ^ 2) := div_lt_self (Real.exp_pos _) hb
   linarith [Real.exp_pos (r ^ 2)]
 
+-- Finite-radius non-admissibility boundary check (`[FlajoletSedgewick2009, Section VIII.5.1,
+-- Note VIII.11, p. 568]`): `(1 - z)⁻¹` is not Hayman admissible on `Metric.eball 0 1`, since
+-- at `θ = π` it violates the decay condition `H3` (exercising the finite-radius
+-- `tendstoRadiusFilter_ofReal` branch and illustrating complementarity with singularity analysis).
+private example : ¬ HaymanAdmissible (fun z : ℂ => (1 - z)⁻¹) 1 := by
+  rintro ⟨R₀, θ₀, hW⟩
+  have hdec : ∀ᶠ r : ℝ in 𝓝[<] (1 : ℝ), ∀ θ : ℝ, θ₀ r ≤ |θ| → |θ| ≤ Real.pi →
+      ‖(1 - (r : ℂ) * Complex.exp ((θ : ℂ) * I))⁻¹‖ ≤
+        (1 / 4) * ((((1 - (r : ℂ))⁻¹).re) /
+          Real.sqrt (haymanB (fun z : ℂ => (1 - z)⁻¹) r)) := by
+    simpa only [← ENNReal.ofReal_one, tendstoRadiusFilter_ofReal zero_le_one] using
+      hW.decay (1 / 4) (by positivity)
+  have hR₀_lt : R₀ < 1 := (ENNReal.ofReal_lt_ofReal_iff zero_lt_one).mp
+    (by simpa only [ENNReal.ofReal_one] using hW.R₀_lt)
+  have hm : max R₀ (1 / 4) < 1 := max_lt hR₀_lt (by norm_num)
+  obtain ⟨r, hdec', hrm, hr1⟩ := (hdec.and (Ioo_mem_nhdsLT hm)).exists
+  have hR₀r : R₀ < r := (le_max_left _ _).trans_lt hrm
+  have hr4 : (1 / 4 : ℝ) < r := (le_max_right _ _).trans_lt hrm
+  have hr_lt : ENNReal.ofReal r < 1 :=
+    ENNReal.ofReal_one ▸ (ENNReal.ofReal_lt_ofReal_iff zero_lt_one).mpr hr1
+  have hineq := hdec' Real.pi
+    (by rw [abs_of_pos Real.pi_pos]; exact (hW.θ₀_mem r hR₀r hr_lt).2.le)
+    (by rw [abs_of_pos Real.pi_pos])
+  have hre : ∀ x : ℝ, (((1 - (x : ℂ))⁻¹).re) = (1 - x)⁻¹ := fun x => by
+    rw [show (1 : ℂ) - (x : ℂ) = ((1 - x : ℝ) : ℂ) by push_cast; rfl, ← Complex.ofReal_inv,
+      Complex.ofReal_re]
+  have hlhs : ‖(1 - (r : ℂ) * Complex.exp ((Real.pi : ℂ) * I))⁻¹‖ = (1 + r)⁻¹ := by
+    rw [Complex.exp_pi_mul_I, mul_neg_one, sub_neg_eq_add,
+      show (1 : ℂ) + (r : ℂ) = ((1 + r : ℝ) : ℂ) by push_cast; rfl, ← Complex.ofReal_inv,
+      Complex.norm_real, Real.norm_of_nonneg (inv_nonneg.mpr (by linarith))]
+  have hA : ∀ x : ℝ, x < 1 → haymanA (fun z : ℂ => (1 - z)⁻¹) x = x / (1 - x) := fun x hx => by
+    have hd : HasDerivAt (fun t : ℝ => (((1 - (t : ℂ))⁻¹).re)) ((1 - x) ^ 2)⁻¹ x := by
+      simpa only [hre, zero_sub, neg_neg, one_div] using
+        ((hasDerivAt_const x (1 : ℝ)).fun_sub (hasDerivAt_id' x)).fun_inv (by linarith)
+    rw [haymanA, hd.deriv, hre x]
+    field_simp [(by linarith : 1 - x ≠ 0)]
+  have hB : haymanB (fun z : ℂ => (1 - z)⁻¹) r = r / (1 - r) ^ 2 := by
+    have h1 : HasDerivAt (fun x : ℝ => x / (1 - x))
+        ((1 * (1 - r) - r * (0 - 1)) / (1 - r) ^ 2) r :=
+      (hasDerivAt_id' r).fun_div
+        ((hasDerivAt_const r (1 : ℝ)).fun_sub (hasDerivAt_id' r)) (by linarith)
+    have hd : HasDerivAt (haymanA (fun z : ℂ => (1 - z)⁻¹)) ((1 - r) ^ 2)⁻¹ r :=
+      (h1.congr_of_eventuallyEq
+        (eventually_of_mem (Iio_mem_nhds hr1) fun x hx => hA x hx)).congr_deriv (by ring)
+    rw [haymanB, hd.deriv, div_eq_mul_inv]
+  have h1r : 0 < 1 - r := by linarith
+  have hsqrtB : Real.sqrt (haymanB (fun z : ℂ => (1 - z)⁻¹) r) = Real.sqrt r / (1 - r) := by
+    rw [hB, Real.sqrt_div (by linarith), Real.sqrt_sq h1r.le]
+  rw [hlhs, hre r, hsqrtB, div_div_eq_mul_div, inv_mul_cancel₀ h1r.ne',
+    one_div (Real.sqrt r)] at hineq
+  have hlow : (1 / 2 : ℝ) < (1 + r)⁻¹ := by
+    rw [one_div, inv_lt_inv₀ (by norm_num) (by linarith)]
+    linarith
+  have hsq : (1 / 2 : ℝ) < Real.sqrt r := (Real.lt_sqrt (by norm_num)).mpr (by linarith)
+  have hhi : (Real.sqrt r)⁻¹ < 2 := (inv_lt_iff_one_lt_mul₀ (by linarith)).mpr (by linarith)
+  linarith
+
 end HaymanTheorem
 
 end Cslib.Combinatorics.Analytic

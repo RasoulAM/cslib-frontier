@@ -111,17 +111,29 @@ theorem VertexIteration.emitDepartureArcs_cons (d : Fin (2 ^ T.degrees.headD T.p
   exact List.foldl_hom (fun a : List CompactReg × List ℕ => (a.1, head.1 :: a.2))
     (init := (head.2, [])) (fun _ _ => rfl)
 
+/-- `emitDepartureArcs` returns one register per port. -/
+theorem VertexIteration.length_emitDepartureArcs_snd :
+    ∀ (ds : List (Fin (2 ^ T.degrees.headD T.port))) (prog : List CompactReg),
+      (history.emitDepartureArcs e N x qMap ds prog).2.length = ds.length
+  | [], _ => rfl
+  | d :: ds, prog => by
+    rw [emitDepartureArcs_cons, List.length_cons]
+    exact congrArg Nat.succ (length_emitDepartureArcs_snd ds _)
+
 private theorem VertexIteration.emitDepartureArcs_spec
     (ds : List (Fin (2 ^ T.degrees.headD T.port))) (prog : List CompactReg) :
     let out := history.emitDepartureArcs e N x qMap ds prog
     prog <+: out.1 ∧ out.1.length ≤ prog.length + 5 * ds.length ∧ out.2.length = ds.length := by
+  suffices h : prog <+: (history.emitDepartureArcs e N x qMap ds prog).1 ∧
+      (history.emitDepartureArcs e N x qMap ds prog).1.length ≤ prog.length + 5 * ds.length from
+    ⟨h.1, h.2, history.length_emitDepartureArcs_snd e N x qMap ds prog⟩
   induction ds generalizing prog with
-  | nil => exact ⟨List.prefix_refl _, le_rfl, rfl⟩
+  | nil => exact ⟨List.prefix_refl _, le_rfl⟩
   | cons d ds ih =>
     rw [emitDepartureArcs_cons]
     obtain ⟨head, _, added⟩ := history.emitDepartureArc_spec e N x qMap d prog
-    obtain ⟨tail, size, count⟩ := ih (history.emitDepartureArc e N x qMap d prog).2
-    refine ⟨head.trans tail, size.trans ?_, congrArg Nat.succ count⟩
+    obtain ⟨tail, size⟩ := ih (history.emitDepartureArc e N x qMap d prog).2
+    refine ⟨head.trans tail, size.trans ?_⟩
     rw [List.length_cons]
     omega
 
@@ -158,7 +170,7 @@ end Departures
 
 /-- The dependencies of the width of a departure arc of `x` at the last stage are halo
 quantities of `x`. -/
-private theorem VertexIteration.deps_departure_mem_quantities :
+theorem VertexIteration.deps_departure_mem_quantities :
     ∀ {k n : ℕ} {L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r (k + 1))}
       {F : Level (T.outputBases (k + 1) n) (2 ^ T.degrees.headD T.port) r}
       (history : VertexIteration T r (k + 1) L F)

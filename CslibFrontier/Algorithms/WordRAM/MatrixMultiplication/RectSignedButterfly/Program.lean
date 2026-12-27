@@ -15,8 +15,8 @@ public import CslibFrontier.Computability.WordRAM.Signed.Arithmetic
 public import CslibFrontier.Computability.WordRAM.Structured
 public import CslibFrontier.Tactic.WramOmega.Init
 import CslibFrontier.Computability.GenericRAM.Signed.Fits
-import CslibFrontier.Computability.WordRAM.MemoryView
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.Nat.Div
 import CslibFrontier.Tactic.StrideOmega
 import CslibFrontier.Tactic.WramOmega
@@ -849,28 +849,13 @@ structure HoldsSession (f : RectCallFrame) (x : Data 48) : Prop extends HoldsPow
 
 theorem holdsRectArgs_of_eq {f : RectCallFrame} {x y : Data 48}
     (hx : HoldsRectArgs f x) (heq : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 15 → y.regs r = x.regs r) :
-    HoldsRectArgs f y :=
-  ⟨(heq rN (by decide) (by decide)).trans hx.rN_eq,
-   (heq rD (by decide) (by decide)).trans hx.rD_eq,
-   (heq rLevel (by decide) (by decide)).trans hx.rLevel_eq,
-   (heq rLeftPtr (by decide) (by decide)).trans hx.rLeftPtr_eq,
-   (heq rRightPtr (by decide) (by decide)).trans hx.rRightPtr_eq,
-   (heq rOutPtr (by decide) (by decide)).trans hx.rOutPtr_eq,
-   (heq rScratchPtr (by decide) (by decide)).trans hx.rScratchPtr_eq⟩
+    HoldsRectArgs f y := by
+  struct_frame hx
 
 private theorem holdsPows_of_eq {f : RectCallFrame} {x y : Data 48}
     (hx : HoldsPows f x) (heq : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 24 → y.regs r = x.regs r) :
-    HoldsPows f y :=
-  ⟨holdsRectArgs_of_eq hx.args fun r hr1 hr2 => heq r hr1 (by omega),
-   (heq rL (by decide) (by decide)).trans hx.rL_eq,
-   (heq rPow2 (by decide) (by decide)).trans hx.rPow2_eq,
-   (heq rPow7 (by decide) (by decide)).trans hx.rPow7_eq,
-   (heq rPow10 (by decide) (by decide)).trans hx.rPow10_eq,
-   (heq rPow3 (by decide) (by decide)).trans hx.rPow3_eq,
-   (heq rBuf0 (by decide) (by decide)).trans hx.rBuf0_eq,
-   (heq rBuf1 (by decide) (by decide)).trans hx.rBuf1_eq,
-   (heq rBuf2 (by decide) (by decide)).trans hx.rBuf2_eq,
-   (heq rMaskTbl (by decide) (by decide)).trans hx.rMaskTbl_eq⟩
+    HoldsPows f y := by
+  struct_frame hx
 
 theorem holdsSession_of_eq {f : RectCallFrame} {x y : Data 48}
     (hx : HoldsSession f x) (heq : ∀ r : Fin 48, 9 ≤ r.val → r.val ≤ 26 → y.regs r = x.regs r) :

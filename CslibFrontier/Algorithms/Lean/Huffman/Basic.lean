@@ -31,8 +31,9 @@ model to Mathlib's `InformationTheory.IsPrefixFree` and `InformationTheory.IsUni
 * `CodeTree.weight`, `CodeTree.weightedPathLength`: total leaf weight and weighted external path
   length (defined recursively via subtree weight sums).
 * `CodeTree.codewords`, `CodeTree.codewordSet`: canonical `false`/`true` prefix-free codebook.
-* `CodeTree.encodeSym`, `CodeTree.encode`, `CodeTree.decodeOne`, `CodeTree.decode`: bit-stream
-  encoder and tree-walk decoder.
+* `CodeTree.encodeSym`, `CodeTree.encode`, `CodeTree.encodeImpl`, `CodeTree.decodeOne`,
+  `CodeTree.decode`, `CodeTree.decodeImpl`: bit-stream encoder and tree-walk decoder, with
+  precomputed-codebook and tail-recursive `@[csimp]` compiler implementations.
 
 ## Main results
 
@@ -406,6 +407,160 @@ theorem decodeOne_branch_length_lt {l r : CodeTree α} {bits rem : List Bool} {a
       have : rem.length < (b :: bs).length := decodeOne_branch_length_lt h
       (decode (.branch l r) rem).map (a :: ·)
 termination_by _ bits => bits.length
+
+private def treeNodes : CodeTree α → ℕ
+  | .leaf _ => 1
+  | .branch l r => l.treeNodes + r.treeNodes + 1
+
+private def revToArray (rev : List Bool) : Array Bool :=
+  rev.reverse.toArray
+
+private def buildBookWork :
+    List (CodeTree α × List Bool) → Array (α × Array Bool) → Array (α × Array Bool)
+  | [], acc => acc
+  | (.leaf a, rev) :: rest, acc =>
+    buildBookWork rest (acc.push (a, revToArray rev))
+  | (.branch l r, rev) :: rest, acc =>
+    buildBookWork ((l, false :: rev) :: (r, true :: rev) :: rest) acc
+termination_by work => (work.map fun p => p.1.treeNodes).sum
+decreasing_by
+  all_goals simp only [List.map_cons, List.sum_cons, treeNodes]; omega
+
+private theorem toList_buildBookWork (work : List (CodeTree α × List Bool))
+    (acc : Array (α × Array Bool)) :
+    ((buildBookWork work acc).toList.map fun p => (p.1, p.2.toList)) =
+      (acc.toList.map fun p => (p.1, p.2.toList)) ++
+        work.flatMap fun q => q.1.codewords.map fun p => (p.1, q.2.reverse ++ p.2) := by
+  fun_induction buildBookWork work acc with
+  | case1 acc => simp
+  | case2 a rev rest acc ih => simpa [revToArray, codewords] using ih
+  | case3 l r rev rest acc ih =>
+    simp [ih, codewords, List.map_append, List.map_map, Function.comp_def, List.append_assoc]
+
+private theorem find?_codewords_eq_encodeSym [DecidableEq α] (T : CodeTree α) (a : α) :
+    ((T.codewords.find? fun p => p.1 == a).map Prod.snd) = T.encodeSym a := by
+  induction T with
+  | leaf b =>
+    rcases eq_or_ne b a with rfl | h
+    · simp [codewords, encodeSym]
+    · simp [codewords, encodeSym, h, h.symm]
+  | branch l r ihl ihr =>
+    simp only [codewords, encodeSym, List.find?_append, List.find?_map]
+    have hpred (bit : Bool) :
+        ((fun p : α × List Bool => p.1 == a) ∘ fun p : α × List Bool => (p.1, bit :: p.2)) =
+          fun p => p.1 == a := rfl
+    rw [hpred false, hpred true, ← ihl]
+    rcases hl : l.codewords.find? (fun p => p.1 == a) with _ | ⟨k, cl⟩ <;>
+      simp [hl, ← ihr, Function.comp_def]
+
+private theorem find?_buildBookWork_eq_encodeSym [DecidableEq α] (T : CodeTree α) (a : α) :
+    (((buildBookWork [(T, [])] #[]).find? fun p => p.1 == a).map fun p => p.2.toList) =
+      T.encodeSym a := by
+  have hbook : ((buildBookWork [(T, [])] #[]).toList.map fun p => (p.1, p.2.toList)) =
+      T.codewords := by simpa using toList_buildBookWork [(T, [])] #[]
+  have hfind := congrArg (Option.map Prod.snd ∘ List.find? fun q : α × List Bool => q.1 == a) hbook
+  simpa [List.find?_map, Function.comp_def, find?_codewords_eq_encodeSym] using hfind
+
+private def encodeLoop [DecidableEq α] (book : Array (α × Array Bool))
+    (cache : List (α × Array Bool)) : List α → Array Bool → Option (List Bool)
+  | [], out => some out.toList
+  | a :: msg, out =>
+    match cache.find? fun p => p.1 == a with
+    | some (_, bits) => encodeLoop book cache msg (out ++ bits)
+    | none =>
+      match book.find? fun p => p.1 == a with
+      | none => none
+      | some (_, bits) => encodeLoop book ((a, bits) :: cache.take 255) msg (out ++ bits)
+
+private theorem encodeLoop_eq [DecidableEq α] (T : CodeTree α)
+    (book : Array (α × Array Bool))
+    (hbook : ∀ x, ((book.find? fun p => p.1 == x).map fun p => p.2.toList) = T.encodeSym x) :
+    ∀ (msg : List α) (cache : List (α × Array Bool))
+      (_ : ∀ p ∈ cache, T.encodeSym p.1 = some p.2.toList) (out : Array Bool),
+      encodeLoop book cache msg out = (T.encode msg).map (out.toList ++ ·)
+  | [], _, _, out => by simp [encodeLoop, encode]
+  | a :: msg, cache, hcache, out => by
+    simp only [encodeLoop, encode]
+    rcases hc : cache.find? (fun p => p.1 == a) with _ | ⟨k, bits⟩
+    · rcases hb : book.find? (fun p => p.1 == a) with _ | ⟨k, bits⟩
+      · have hnone : T.encodeSym a = none := by simpa [hb] using (hbook a).symm
+        simp [hc, hb, hnone]
+      · have hsym : T.encodeSym a = some bits.toList := by simpa [hb] using (hbook a).symm
+        have hcache' : ∀ p ∈ (a, bits) :: cache.take 255, T.encodeSym p.1 = some p.2.toList := by
+          rintro p hp
+          rcases List.mem_cons.mp hp with rfl | htail
+          · exact hsym
+          · exact hcache p (List.mem_of_mem_take htail)
+        simp only [hc, hb]
+        rw [encodeLoop_eq T book hbook msg _ hcache' (out ++ bits), hsym]
+        cases T.encode msg <;> simp [List.append_assoc]
+    · have hk : k = a := by simpa using List.find?_some hc
+      have hsym : T.encodeSym a = some bits.toList :=
+        hk ▸ hcache (k, bits) (List.mem_of_find?_eq_some hc)
+      simp only [hc]
+      rw [encodeLoop_eq T book hbook msg cache hcache (out ++ bits), hsym]
+      cases T.encode msg <;> simp [List.append_assoc]
+
+/-- Precomputed-codebook, tail-recursive compiler implementation of `CodeTree.encode`. -/
+def encodeImpl [DecidableEq α] (T : CodeTree α) : List α → Option (List Bool)
+  | [] => some []
+  | a :: msg => encodeLoop (buildBookWork [(T, [])] #[]) [] (a :: msg) #[]
+
+/-- Proved compiler replacement of `CodeTree.encode` by `CodeTree.encodeImpl`. -/
+@[csimp] theorem encode_eq_encodeImpl : @encode = @encodeImpl := by
+  funext α _ T msg
+  cases msg with
+  | nil => rfl
+  | cons a msg =>
+    simpa [encodeImpl] using
+      (encodeLoop_eq T _ (find?_buildBookWork_eq_encodeSym T) (a :: msg) [] (by simp) #[]).symm
+
+private def decodeStep (l r : CodeTree α) :
+    CodeTree α → List Bool → Array α → Option (List α)
+  | .leaf a, [], acc => some (acc.push a).toList
+  | .leaf a, false :: bs, acc => decodeStep l r l bs (acc.push a)
+  | .leaf a, true :: bs, acc => decodeStep l r r bs (acc.push a)
+  | .branch l' _, false :: bs, acc => decodeStep l r l' bs acc
+  | .branch _ r', true :: bs, acc => decodeStep l r r' bs acc
+  | .branch _ _, [], _ => none
+
+private theorem decodeStep_eq (l r : CodeTree α) :
+    ∀ (bs : List Bool) (cur : CodeTree α) (acc : Array α),
+      decodeStep l r cur bs acc =
+        match decodeOne cur bs with
+        | none => none
+        | some (a, rem) => ((branch l r).decode rem).map (acc.toList ++ a :: ·)
+  | [], .leaf a, acc => by simp [decodeStep, decodeOne, decode]
+  | [], .branch _ _, _ => rfl
+  | b :: bs, .leaf a, acc => by
+    conv_rhs => dsimp only [decodeOne]; rw [decode]
+    cases b <;>
+      · rw [decodeStep, decodeStep_eq l r bs _ (acc.push a)]
+        simp only [decodeOne]
+        rcases decodeOne _ bs with _ | ⟨a', rem⟩ <;> simp [List.append_assoc, Function.comp_def]
+  | b :: bs, .branch l' r', acc => by
+    cases b <;> simpa [decodeStep, decodeOne] using decodeStep_eq l r bs _ acc
+
+/-- Tail-recursive compiler implementation of `CodeTree.decode` accumulating decoded symbols in an
+`Array`. -/
+def decodeImpl : CodeTree α → List Bool → Option (List α)
+  | .leaf _, _ => none
+  | .branch _ _, [] => some []
+  | .branch l r, false :: bs => decodeStep l r l bs #[]
+  | .branch l r, true :: bs => decodeStep l r r bs #[]
+
+/-- Proved compiler replacement of `CodeTree.decode` by `CodeTree.decodeImpl`. -/
+@[csimp] theorem decode_eq_decodeImpl : @decode = @decodeImpl := by
+  funext α T bits
+  rcases T with a | ⟨l, r⟩
+  · simp [decode, decodeImpl]
+  · rcases bits with _ | ⟨b, bs⟩
+    · simp [decode, decodeImpl]
+    · rw [decode]
+      cases b <;>
+        · rw [decodeImpl, decodeStep_eq l r bs _ #[]]
+          simp only [decodeOne]
+          rcases decodeOne _ bs with _ | ⟨a, rem⟩ <;> simp
 
 theorem encodeSym_eq_none_of_notMem [DecidableEq α] {T : CodeTree α} {a : α}
     (ha : a ∉ T.leaves) : T.encodeSym a = none := by

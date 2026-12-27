@@ -16,6 +16,7 @@ public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Computational.Encryption.PolyTime
 import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Reduction.Game
 import CslibFrontier.Crypto.Computational.Homomorphic.KeyChain.Reduction.PolyTime
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Foundations.Control.Monad.MapM
 import CslibFrontier.Foundations.Data.List.Forall2
 import CslibFrontier.Probability.PMF.Bind
@@ -488,35 +489,21 @@ theorem advantage_publicKeyChainHybrid_plaintext_eq_one (n D : ℕ) (hD : 1 ≤ 
     rw [show (List.replicate (d + 2) (([], [true]) : List Bool × List Bool)).tail =
         List.replicate (d + 1) ([], [true]) from rfl,
       List.zip_replicate, Nat.min_eq_right (Nat.le_succ _)]
-  have hreal : ProbComp.eval
-      (plaintextChainScheme.publicKeyChainHybrid n (d + 1) (d + 1) >>= anyTrueLinkTest n) =
-      PMF.pure true := by
-    rw [ProbComp.eval_bind, eval_publicKeyChainHybrid_depth]
-    have hl : (List.replicate (d + 1) (([], [true]), ([], [true]))).mapM
-        (fun x : (List Bool × List Bool) × (List Bool × List Bool) =>
-          plaintextChainScheme.encryptBits n x.2.1 x.1.2) =
-        pure (List.replicate (d + 1) [[true]]) := by
-      rw [List.mapM_congr_left (g := fun _ => pure [[true]])
-          (fun _ hx => by obtain rfl := List.eq_of_mem_replicate hx; rfl),
-        List.mapM_pure, List.map_const', List.length_replicate]
-    simp only [generateKeyChain, ProbComp.eval_bind, hkg, PMF.pure_bind, PMF.map_bind,
-      encryptKeyLinks, hzip, hl]
-    simp [anyTrueLinkTest, List.replicate_succ]
-  have hzero : ProbComp.eval
-      (plaintextChainScheme.publicKeyChainHybrid n (d + 1) 0 >>= anyTrueLinkTest n) =
-      PMF.pure false := by
-    have hl : (List.replicate (d + 1) (([], [true]), ([], [true]))).mapM
-        (fun x : (List Bool × List Bool) × (List Bool × List Bool) =>
-          plaintextChainScheme.encryptBits n x.2.1 (List.replicate x.1.2.length false)) =
-        pure (List.replicate (d + 1) [[false]]) := by
-      rw [List.mapM_congr_left (g := fun _ => pure [[false]])
-          (fun _ hx => by obtain rfl := List.eq_of_mem_replicate hx; rfl),
-        List.mapM_pure, List.map_const', List.length_replicate]
-    simp only [publicKeyChainHybrid_zero, ProbComp.eval_bind, hkg, PMF.pure_bind,
-      encryptZeroKeyLinks, hzip, hl]
-    simp [anyTrueLinkTest]
-  rw [hreal, hzero]
-  simp [Game.advantage, Game.succProbability]
+  have hmapM (f : (List Bool × List Bool) × (List Bool × List Bool) → ProbComp (List (List Bool)))
+      (c : Bool) (hf : f (([], [true]), ([], [true])) = pure [[c]]) :
+      (List.replicate (d + 1) (([], [true]), ([], [true]))).mapM f =
+        pure (List.replicate (d + 1) [[c]]) := by
+    rw [List.mapM_congr_left (g := fun _ => pure [[c]])
+        (fun _ hx => List.eq_of_mem_replicate hx ▸ hf),
+      List.mapM_pure, List.map_const', List.length_replicate]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [eval_publicKeyChainHybrid_depth, generateKeyChain, hkg, encryptKeyLinks, hzip,
+      hmapM (fun x => plaintextChainScheme.encryptBits n x.2.1 x.1.2) true rfl, anyTrueLinkTest]
+    simp [List.replicate_succ]
+  · supp_cases hb [publicKeyChainHybrid_zero, hkg, encryptZeroKeyLinks, hzip,
+      hmapM (fun x => plaintextChainScheme.encryptBits n x.2.1
+        (List.replicate x.1.2.length false)) false rfl, anyTrueLinkTest]
+    simp
 
 /-- A single fixed polynomially bounded `ControlProfile` (`anyTrueLinkTest`) refutes every
 concrete `WithinKeyChainTestControl` bound with `ε n B < 1` on `plaintextChainScheme` whenever
@@ -572,25 +559,6 @@ theorem leakyChainScheme_indcpa_indistinguishableWithin (k : ℕ) :
     simp only [Encryption.eval_game, leakyChainScheme, Encryption.leakyKeyGen,
       ProbComp.eval_pure, PMF.pure_map]
   simpa only [hcongr false, hcongr true] using hbase
-
-private theorem eval_leakyChainLinks_zero (k n D : ℕ) :
-    ((ProbComp.eval ((leakyChainScheme k).encryptZeroKeyLinks n
-      (List.replicate (D + 1) ([], [true])))).map
-        (fun links => links.any fun link => link.contains [true])) true = 0 := by
-  rw [PMF.apply_eq_zero_iff, PMF.mem_support_map_iff]
-  rintro ⟨links, hlinks, htrue⟩
-  rw [encryptZeroKeyLinks,
-    show (List.replicate (D + 1) (([], [true]) : List Bool × List Bool)).tail =
-      List.replicate D ([], [true]) from rfl,
-    List.zip_replicate, Nat.min_eq_right (Nat.le_succ _), ProbComp.mem_support_mapM_iff] at hlinks
-  obtain ⟨link, hl, hct⟩ := List.any_eq_true.mp htrue
-  obtain ⟨_, hmem, hlink⟩ := hlinks.flip.exists_mem_of_mem hl
-  simp only [List.eq_of_mem_replicate hmem, List.length_singleton, List.replicate_one,
-    mem_support_encryptBits_iff, FreshInputs] at hlink
-  rcases hlink with _ | ⟨hc, ⟨⟩⟩
-  simp only [leakyChainScheme, Encryption.leakyBitEncrypt] at hc
-  supp_cases hc
-  split_ifs at hct <;> simp at hct
 
 private theorem leakyBitEncrypt_true_false_mass (k n : ℕ) :
     ((ProbComp.eval (Encryption.leakyBitEncrypt k n [] true)).map
@@ -664,13 +632,23 @@ theorem advantage_publicKeyChainHybrid_leaky_eq (k n D : ℕ) :
     have hp0_fail : p0.failProbability = (1 - ((2 : ℝ≥0) ^ k)⁻¹) ^ D := by
       rw [Game.failProbability, hp0_false, ENNReal.toNNReal_coe]
     exact hp0_fail ▸ eq_tsub_of_add_eq (Game.succProbability_add_failProbability p0)
-  have hp1_succ : p1.succProbability = 0 := by
-    have hp1_true : p1 true = 0 := by
-      dsimp only [p1]
-      simp only [publicKeyChainHybrid_zero, ProbComp.eval_bind, hkg, PMF.pure_bind,
-        anyTrueLinkTest]
-      simpa [PMF.map_comp, Function.comp_def] using eval_leakyChainLinks_zero k n D
-    simp [Game.succProbability, hp1_true]
+  have hp1_succ : p1.succProbability = 0 :=
+    Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [p1, publicKeyChainHybrid_zero, hkg, anyTrueLinkTest] with
+        ⟨_, ⟨links, hlinks, rfl⟩, rfl⟩
+      rw [encryptZeroKeyLinks,
+        show (List.replicate (D + 1) (([], [true]) : List Bool × List Bool)).tail =
+          List.replicate D ([], [true]) from rfl,
+        List.zip_replicate, Nat.min_eq_right (Nat.le_succ _),
+        ProbComp.mem_support_mapM_iff] at hlinks
+      refine Bool.eq_false_iff.mpr fun htrue => ?_
+      obtain ⟨link, hl, hct⟩ := List.any_eq_true.mp htrue
+      obtain ⟨_, hmem, hlink⟩ := hlinks.flip.exists_mem_of_mem hl
+      simp only [List.eq_of_mem_replicate hmem, List.length_singleton, List.replicate_one,
+        mem_support_encryptBits_iff, FreshInputs] at hlink
+      rcases hlink with _ | ⟨hc, ⟨⟩⟩
+      supp_cases hc [leakyChainScheme, Encryption.leakyBitEncrypt]
+      split_ifs at hct <;> simp at hct
   change Game.advantage p0 p1 = _
   rw [← NNReal.coe_inj, Game.coe_advantage, hp0_succ, hp1_succ, NNReal.coe_zero, sub_zero,
     abs_of_nonneg (NNReal.coe_nonneg _)]

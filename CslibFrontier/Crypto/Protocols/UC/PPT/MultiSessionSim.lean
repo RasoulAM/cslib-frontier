@@ -20,8 +20,8 @@ import CslibFrontier.Tactic.SuppCases
 /-!
 # Strict-PPT composition and simulator transport for homogeneous `MultiNetQ`
 
-Proves strict-PPT and request-cost closure for `composeFamily` and `multiHybridSim` over the
-canonical computable untagged word port `WordPort.multiNet` (publicly imported from
+Proves strict-PPT, request-cost, and steadiness closure for `composeFamily` and `multiHybridSim`
+over the canonical computable untagged word port `WordPort.multiNet` (publicly imported from
 `MultiSessionPorts.lean`) for homogeneous `m`-session composed networks `MultiNetQ m NetQ SubQ`
 and untagged `NetR ⊕ SubR` replies, for every fixed `m : ℕ` (including `m = 0`).
 
@@ -36,6 +36,8 @@ and untagged `NetR ⊕ SubR` replies, for every fixed `m : ℕ` (including `m = 
   `liftPkgMultiSubNet` under a per-query multiplicative encoding bound.
 * `Cslib.Crypto.Protocols.UC.AdversaryRequestCostBounded.multiHybridSim`: `multiHybridSim` preserves
   `AdversaryRequestCostBounded` over `WordPort.multiNet` for every fixed `m : ℕ`.
+* `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.multiHybridSim`: `multiHybridSim` preserves
+  `SteadyAdversaryAdmissible` over `WordPort.multiNet` for every fixed `m : ℕ`.
 
 These are original library constructions for strict PPT in this library's static-corruption,
 pull-based word-port UC model; both `m` and `n` are fixed constants, not functions of the security
@@ -413,6 +415,38 @@ private theorem multiHybridSim_preserve
     obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
     simpa only [WordCodec.decode_enc] using Nat.le_add_right _ _
 
+private noncomputable def multiHybridSimCert
+    (party : WordPort (Fin n × In) (Option Out)) (raw : WordPort NetQ NetR)
+    (sub : WordPort (Fin n × SubIn) (Option SubOut))
+    (subNet₁ : WordPort NQ₁ NR₁) (subNet₂ : WordPort NQ₂ NR₂)
+    {S : (j : Fin m) → Adversary n (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)
+      (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂)}
+    (d : ∀ j : Fin m, PPTCertificate (S j) (WordInterface.net (WordPort.sum sub subNet₂))
+      (WordInterface.net (WordPort.sum sub subNet₁))) :
+    PPTCertificate (UC.multiHybridSim (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) S)
+      (WordInterface.net (WordPort.sum party (WordPort.multiNet m raw (WordPort.sum sub subNet₂))))
+      (WordInterface.net
+        (WordPort.sum party (WordPort.multiNet m raw (WordPort.sum sub subNet₁)))) where
+  codec κ C := finPiCodec fun k => (d k).codec κ C
+  init := isPPTOn_finPiCodec_init (fun k (p : PPTParam n) => (S k p.secParam p.corrupted).init)
+    (fun k (p : PPTParam n) => (d k).codec p.secParam p.corrupted) fun k => (d k).init
+  handle := multiHybridSim_handle_ppt party raw sub subNet₁ subNet₂ d
+  normalize := computable_finPiCodec_normalize
+    (fun k (p : PPTParam n) => (d k).codec p.secParam p.corrupted) fun k => (d k).normalize
+  growth p w := 2 * ∑ j : Fin m,
+    (d j).growth (p.withCap (p.replyBound + ((WordPort.sum sub subNet₂).reply (.inl none)).length))
+      (dropDelimited w.tail.tail)
+  growth_poly := by
+    have hprep : ComputableInPolyTime
+        (fun x : PPTParam n × List Bool =>
+          (x.1.withCap (x.1.replyBound + ((WordPort.sum sub subNet₂).reply (.inl none)).length),
+            dropDelimited x.2.tail.tail))
+        (encProd (encPPTParam n) encBits) (encProd (encPPTParam n) encBits) := by
+      realize_ppt [PPTParam.withCap]
+    exact (PolyBounded.const 2).mul
+      (PolyBounded.sum Finset.univ fun j _ => (d j).growth_poly.comp hprep.polyBounded_length)
+  preserve := fun p ⟨⟨⟩, w⟩ => multiHybridSim_preserve party raw sub subNet₁ subNet₂ d p w
+
 /-- `multiHybridSim` preserves uniform strict-PPT simulators over `WordPort.multiNet` for every
 fixed session count `m : ℕ` (including `m = 0`) and party count `n : ℕ`. -/
 theorem Adversary.IsPPT.multiHybridSim
@@ -424,30 +458,12 @@ theorem Adversary.IsPPT.multiHybridSim
     (hS : ∀ j : Fin m, (S j).IsPPT (WordPort.sum sub subNet₂) (WordPort.sum sub subNet₁)) :
     (UC.multiHybridSim (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) S).IsPPT
       (WordPort.sum party (WordPort.multiNet m raw (WordPort.sum sub subNet₂)))
-      (WordPort.sum party (WordPort.multiNet m raw (WordPort.sum sub subNet₁))) := by
-  let d := fun j => Classical.choice (hS j)
-  let c₀ := ((WordPort.sum sub subNet₂).reply (.inl none)).length
-  have hprep : ComputableInPolyTime
-      (fun x : PPTParam n × List Bool =>
-        (x.1.withCap (x.1.replyBound + c₀), dropDelimited x.2.tail.tail))
-      (encProd (encPPTParam n) encBits) (encProd (encPPTParam n) encBits) := by
-    realize_ppt [PPTParam.withCap]
-  exact ⟨{
-    codec := fun κ C => finPiCodec fun k => (d k).codec κ C
-    init := isPPTOn_finPiCodec_init (fun k (p : PPTParam n) => (S k p.secParam p.corrupted).init)
-      (fun k (p : PPTParam n) => (d k).codec p.secParam p.corrupted) fun k => (d k).init
-    handle := multiHybridSim_handle_ppt party raw sub subNet₁ subNet₂ d
-    normalize := computable_finPiCodec_normalize
-      (fun k (p : PPTParam n) => (d k).codec p.secParam p.corrupted) fun k => (d k).normalize
-    growth := fun p w =>
-      2 * ∑ j : Fin m, (d j).growth (p.withCap (p.replyBound + c₀)) (dropDelimited w.tail.tail)
-    growth_poly := (PolyBounded.const 2).mul
-      (PolyBounded.sum Finset.univ fun j _ => (d j).growth_poly.comp hprep.polyBounded_length)
-    preserve := fun p ⟨⟨⟩, w⟩ => multiHybridSim_preserve party raw sub subNet₁ subNet₂ d p w }⟩
+      (WordPort.sum party (WordPort.multiNet m raw (WordPort.sum sub subNet₁))) :=
+  ⟨multiHybridSimCert party raw sub subNet₁ subNet₂ fun j => Classical.choice (hS j)⟩
 
 end MultiHybridSim
 
-/-! ### 3. Request-cost closure for `liftPkgMultiSubNet` and `multiHybridSim` -/
+/-! ### 3. Request-cost and steadiness closure for `liftPkgMultiSubNet` and `multiHybridSim` -/
 
 /-- Lifting a session-`j` subroutine-network program through `liftPkgMultiSubNet` scales its
 `WordInterface.requestCost` by at most `k` whenever embedding any session-`j` query scales its
@@ -560,6 +576,30 @@ theorem AdversaryRequestCostBounded.multiHybridSim
       rw [hdec]
       exact (OracleComp.isCostBounded_run_lift_map s).mpr
         ((OracleComp.IsCostBounded.query _).mono (Nat.le_add_left _ _))
+
+/-- `multiHybridSim` preserves `SteadyAdversaryAdmissible` over `WordPort.multiNet` for every fixed
+session count `m : ℕ` (including `m = 0`) and party count `n : ℕ`. -/
+theorem SteadyAdversaryAdmissible.multiHybridSim
+    {m n : ℕ} {In Out NetQ NetR SubIn SubOut NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (raw : WordPort NetQ NetR)
+    {sub : WordPort (Fin n × SubIn) (Option SubOut)}
+    {subNet₁ : WordPort NQ₁ NR₁} {subNet₂ : WordPort NQ₂ NR₂}
+    {S : (j : Fin m) → Adversary n (RoutedNetQ n SubIn NQ₁) (RoutedNetR SubOut NR₁)
+      (RoutedNetQ n SubIn NQ₂) (RoutedNetR SubOut NR₂)}
+    (hS : ∀ j : Fin m,
+      SteadyAdversaryAdmissible (WordPort.sum sub subNet₂) (WordPort.sum sub subNet₁) (S j)) :
+    SteadyAdversaryAdmissible
+      (WordPort.sum party (WordPort.multiNet m raw (WordPort.sum sub subNet₂)))
+      (WordPort.sum party (WordPort.multiNet m raw (WordPort.sum sub subNet₁)))
+      (UC.multiHybridSim (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) S) := by
+  choose d hd using fun j => (hS j).steady
+  obtain ⟨b, hb, hs⟩ :=
+    AdversaryRequestCostBounded.multiHybridSim party raw fun j => (hS j).requestCostBounded
+  obtain ⟨c, e, hce⟩ := hb.exists_le
+  exact ⟨⟨multiHybridSimCert party raw sub subNet₁ subNet₂ d, fun p r _ =>
+      Nat.mul_le_mul_left 2 (Finset.sum_le_sum fun j _ =>
+        hd j (p.withCap (p.replyBound + _)) (r + _) _)⟩,
+    _, by realize_ppt, fun p w s => (hs p w s).mono (hce (p, w))⟩
 
 end Cslib.Crypto.Protocols.UC
 

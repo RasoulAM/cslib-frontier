@@ -48,16 +48,17 @@ modulus `N = p * q` and public nonresidue `z ∈ QNR_N^{+1}`:
 * **IND-CPA security from quadratic residuosity** (Blum-modulus variant of the security theorem
   in [KatzLindell2020], Section 15.4.4; locator not verified): `indcpa_blumGoldwasserMicali`
   proves single-bit `Encryption.INDCPA` for `(blumKeyGen gen, encrypt)` assuming only
-  `QuadraticResiduosityHard` relative to `gen`, Blum moduli and `n`-bit primes. Its reduction
+  `QuadraticResiduosityHard` relative to `gen` and Blum moduli (with no separate prime bit-length
+  lower bound, using `QuadraticResiduosityHard.negligible_expectedNonUnitFraction`). Its reduction
   `blumQRDistinguisher` encrypts `m₀` and multiplies the ciphertext by the challenge when
   `m₀ ≠ m₁`; it is certified strict PPT (`isPPTOn_blumQRDistinguisher`) and loses only
   `4 / 2 ^ n + 4 * expectedNonUnitFraction (...)` (`advantage_blumGame_le_qr_nonUnits`),
   specializing to a `20 / 2 ^ n` sampling tail (`advantage_blumGame_le_qr`). Without any prime-size
-  upper bound,
+  upper or lower bound,
   `indcpaOn_validBoundedWords_blumGoldwasserMicali` lifts this to length-bounded bitwise
   `Encryption.INDCPAOn (Encryption.validBoundedWords maxLen)` for any unary polynomial-time cap
   `maxLen`. When the prime bit-lengths are also
-  polynomially bounded in `n` (as for `sizeBound = (· + c)` or any strict-PPT `gen`),
+  polynomially bounded above in `n` (as for `sizeBound = (· + c)` or any strict-PPT `gen`),
   `wordINDCPA_blumGoldwasserMicali` provides the Blum-modulus multi-bit step toward #5293 (after
   [KatzLindell2020], Section 15.4.4 and Exercise 15.12, locator not verified; not the textbook
   `QNR_N^{+1}` key-generator endpoint), lifting `indcpa_blumGoldwasserMicali` through
@@ -70,9 +71,10 @@ modulus `N = p * q` and public nonresidue `z ∈ QNR_N^{+1}`:
   single-bit chosen-plaintext advantage by twice its QR advantage plus
   `2 / 2 ^ n + 2 * expectedNonUnitFraction (...)` (`advantage_idealPublicKeyGame_le_qr_nonUnits`,
   specializing to `10 / 2 ^ n` in `advantage_idealPublicKeyGame_le_qr`), and `qrWordDistinguisher`
-  extends the lossy-public-key
-  step to bounded equal-length bit words (`encryptWord`) with factor-`2` QR loss independent of
-  message length (`advantage_idealPublicKeyWordGame_le_qr`).
+  extends the lossy-public-key step to bounded equal-length bit words (`encryptWord`) with
+  factor-`2` QR loss independent of message length
+  (`advantage_idealPublicKeyWordGame_le_qr_nonUnits`, specializing to
+  `advantage_idealPublicKeyWordGame_le_qr`).
   `CslibFrontier.Crypto.Computational.GoldwasserMicali.TextbookKeyGen` constructs the strict-PPT
   textbook key generator `textbookKeyGen` within `1 / 2 ^ n` statistical distance of
   `qrIdealEnsemble` and proves single-bit and multi-bit IND-CPA steps
@@ -790,12 +792,13 @@ theorem advantage_blumGame_le_qr {gen : ℕ → ProbComp ModulusDesc} {n : ℕ}
       (expectedNonUnitFraction_modulusDesc_le_of_size hsize) zero_le)).trans_eq (by ring))
 
 /-- **IND-CPA security of Blum-modulus Goldwasser–Micali from quadratic residuosity.** Let `gen`
-draw Blum moduli `N = p * q` (`p ≡ q ≡ 3 (mod 4)`) with `n`-bit primes. If quadratic residuosity
-is hard relative to `gen`, then Goldwasser–Micali with public nonresidue `-1`
-(`blumKeyGen gen`, `encrypt`) is single-bit `Encryption.INDCPA` against uniform strict-PPT
-adversaries. These are the only premises; nothing is assumed about the key generator beyond its
-modulus law. The reduction `blumQRDistinguisher` is certified strict PPT
-(`isPPTOn_blumQRDistinguisher`), and the concrete bound is `advantage_blumGame_le_qr`.
+draw Blum moduli `N = p * q` (`p ≡ q ≡ 3 (mod 4)`). If quadratic residuosity is hard relative to
+`gen`, then Goldwasser–Micali with public nonresidue `-1` (`blumKeyGen gen`, `encrypt`) is
+single-bit `Encryption.INDCPA` against uniform strict-PPT adversaries, with no separate prime
+bit-length lower bound (`QuadraticResiduosityHard.negligible_expectedNonUnitFraction` discharges
+the non-unit sampling tail). These are the only premises; nothing is assumed about the key
+generator beyond its modulus law. The reduction `blumQRDistinguisher` is certified strict PPT
+(`isPPTOn_blumQRDistinguisher`), and the concrete bound is `advantage_blumGame_le_qr_nonUnits`.
 
 This is the Blum-modulus variant of the Goldwasser–Micali security theorem of [KatzLindell2020],
 Section 15.4.4 (locator not verified against the source). The textbook samples the public
@@ -805,12 +808,12 @@ program: the theorem does not use its efficiency, which `isPPTOn_blumKeyGen` tra
 generation. -/
 theorem indcpa_blumGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     Encryption.INDCPA (blumKeyGen gen) encrypt := by
   intro adversary hA
   have hD := hQR (blumQRDistinguisher adversary) (isPPTOn_blumQRDistinguisher hA)
-  negligible using fun n => advantage_blumGame_le_qr (hblum n) (hsize n) adversary
+  have htail := hQR.negligible_expectedNonUnitFraction
+  negligible using fun n => advantage_blumGame_le_qr_nonUnits (hblum n) adversary
 
 /-! ### Multi-bit bitwise Goldwasser–Micali encryption and IND-CPA -/
 
@@ -942,15 +945,14 @@ theorem length_blumPublicKey_le {p q B : ℕ} (hp : p.size ≤ B) (hq : q.size �
 
 /-- Length-bounded bitwise `Encryption.INDCPAOn` for `(blumKeyGen gen, encryptWord)` for any unary
 polynomial-time length cap `maxLen`, from `QuadraticResiduosityHard` on Blum moduli without any
-prime-size upper bound. -/
+prime-size bounds. -/
 theorem indcpaOn_validBoundedWords_blumGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
     {maxLen : ℕ → ℕ} (hmax : ComputableInPolyTime maxLen encUnary encUnary) :
     Encryption.INDCPAOn (Encryption.validBoundedWords maxLen) encBits
       (blumKeyGen gen) encryptWord :=
-  (indcpa_blumGoldwasserMicali hblum hsize hQR).indcpaOn_bitwiseEncrypt
+  (indcpa_blumGoldwasserMicali hblum hQR).indcpaOn_bitwiseEncrypt
     (Encryption.computableInPolyTime_validBoundedWords hmax)
     isPPTOn_encrypt hmax fun _ _ _ _ _ hv => by
       simpa only [Encryption.validBoundedWords, Bool.and_eq_true, beq_iff_eq,
@@ -959,10 +961,10 @@ theorem indcpaOn_validBoundedWords_blumGoldwasserMicali {gen : ℕ → ProbComp 
 /-- Blum-modulus multi-bit IND-CPA step toward #5293 (after [KatzLindell2020], Section 15.4.4 and
 Exercise 15.12, locator not verified; not the textbook `QNR_N^{+1}` key-generator endpoint). Let
 `gen` draw Blum moduli `N = p * q` (`p ≡ q ≡ 3 (mod 4)`) whose prime factors have bit-length at
-least `n` and at most `sizeBound n` for a polynomially bounded function `sizeBound` (for example
-`fun n => n + c`, `max · 5` for exact `n`-bit Blum primes at `n ≥ 5`, or the length cap of any
-uniform strict-PPT modulus sampler `gen`). If quadratic residuosity is hard relative to `gen`, then
-bitwise Goldwasser–Micali encryption with public nonresidue `-1` (`blumKeyGen gen`, `encryptWord`)
+most `sizeBound n` for a polynomially bounded function `sizeBound` (for example `fun n => n + c`,
+or the length cap of any uniform strict-PPT modulus sampler `gen`, with no separate prime
+bit-length lower bound). If quadratic residuosity is hard relative to `gen`, then bitwise
+Goldwasser–Micali encryption with public nonresidue `-1` (`blumKeyGen gen`, `encryptWord`)
 satisfies `Encryption.WordINDCPA` against all uniform strict-PPT word adversaries.
 
 This combines `indcpa_blumGoldwasserMicali` with the certified single-bit-to-multi-bit hybrid
@@ -973,12 +975,11 @@ strict-PPT adversary's challenge words; `sizeBound` and `gen` need not be comput
 theorem wordINDCPA_blumGoldwasserMicali {gen : ℕ → ProbComp ModulusDesc}
     {sizeBound : ℕ → ℕ} (hbound : PolynomiallyBounded sizeBound)
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     Encryption.WordINDCPA (blumKeyGen gen) encryptWord := by
-  refine (indcpa_blumGoldwasserMicali hblum hsize
+  refine (indcpa_blumGoldwasserMicali hblum
     hQR).wordINDCPA_bitwiseEncrypt_of_publicKey_length_le
     (by fun_prop : PolynomiallyBounded (fun n => 6 * sizeBound n + 1)) (fun n keys hkeys => ?_)
     isPPTOn_encrypt
@@ -1004,6 +1005,26 @@ theorem idealEncryptBits_eq_of_isSquare_of_length_eq (N : ℕ) [NeZero N] {y : (
         show bs₀.mapM (idealEncrypt N y) = bs₁.mapM (idealEncrypt N y) from ih (Nat.succ.inj hlen)]
 
 /-- Statistical distance between `encryptBits` and `idealEncryptBits` is at most
+`bits.length * (1 / 2 ^ n + nonUnitFraction (d.p * d.q))` without a prime bit-length lower bound. -/
+private theorem advantage_encryptBits_idealEncryptBits_le_nonUnits (d : ModulusDesc) (n : ℕ)
+    (y : (ZMod (d.p * d.q))ˣ) (bits : List Bool) (k : List (List Bool) → Game) :
+    Game.advantage
+      ((ProbComp.eval (encryptBits n
+        (encProd encNat encNat (d.p * d.q, y.val.val)) bits)).bind k)
+      ((idealEncryptBits (d.p * d.q) y bits).bind k) ≤
+      (bits.length : ℝ≥0) * (1 / 2 ^ n + nonUnitFraction (d.p * d.q)) := by
+  induction bits generalizing k with
+  | nil => simp [encryptBits, idealEncryptBits, pmf_norm]
+  | cons b bs ih =>
+    simp only [encryptBits, idealEncryptBits, List.mapM_cons, List.length_cons, Nat.cast_add,
+      Nat.cast_one, add_mul, one_mul, pmf_norm]
+    refine (Game.advantage_triangle _ _ _).trans
+      ((add_le_add (advantage_encrypt_idealEncrypt_le_nonUnits d n y b _) ?_).trans_eq
+        (add_comm ..))
+    peel_binds ct
+    exact ih fun cts => k (ct :: cts)
+
+/-- Statistical distance between `encryptBits` and `idealEncryptBits` is at most
 `bits.length * (5 / 2 ^ n)` for a modulus with `n`-bit primes. -/
 theorem advantage_encryptBits_idealEncryptBits_le (d : ModulusDesc) (n : ℕ)
     (hsize : n ≤ d.p.size ∧ n ≤ d.q.size) (y : (ZMod (d.p * d.q))ˣ) (bits : List Bool)
@@ -1012,16 +1033,12 @@ theorem advantage_encryptBits_idealEncryptBits_le (d : ModulusDesc) (n : ℕ)
       ((ProbComp.eval (encryptBits n
         (encProd encNat encNat (d.p * d.q, y.val.val)) bits)).bind k)
       ((idealEncryptBits (d.p * d.q) y bits).bind k) ≤
-      (bits.length : ℝ≥0) * (5 / 2 ^ n) := by
-  induction bits generalizing k with
-  | nil => simp [encryptBits, idealEncryptBits, pmf_norm]
-  | cons b bs ih =>
-    simp only [encryptBits, idealEncryptBits, List.mapM_cons, List.length_cons, Nat.cast_add,
-      Nat.cast_one, add_mul, one_mul, pmf_norm]
-    refine (Game.advantage_triangle _ _ _).trans
-      ((add_le_add (advantage_encrypt_idealEncrypt_le d n hsize y b _) ?_).trans_eq (add_comm ..))
-    peel_binds ct
-    exact ih fun cts => k (ct :: cts)
+      (bits.length : ℝ≥0) * (5 / 2 ^ n) :=
+  (advantage_encryptBits_idealEncryptBits_le_nonUnits d n y bits k).trans
+    (mul_le_mul_of_nonneg_left
+      ((add_le_add le_rfl
+        (sub_totient_div_lt d.prime_p d.prime_q d.ne_pq hsize.1 hsize.2).le).trans_eq (by ring))
+      zero_le)
 
 /-- Chosen-message experiment for `encryptWord` under a given public-key `PMF` law and
 `Encryption.validBoundedWords maxLen`. -/
@@ -1047,6 +1064,55 @@ theorem isPPTOn_qrWordDistinguisher {maxLen : ℕ → ℕ}
     isPPTOn_encryptWord hA).on
   realize_ppt [qrWordDistinguisher]
 
+/-- Ideal-key-law multi-bit QR reduction step without a prime bit-length hypothesis: when public
+keys are drawn from `qrIdealEnsemble setup n`, chosen-plaintext advantage against `encryptWord`
+on equal-length words of length at most `maxLen n` is at most twice
+`qrWordDistinguisher maxLen adversary`'s QR advantage (independent of `maxLen n`) plus
+`(2 * maxLen n) / 2 ^ n + 2 * maxLen n * expectedNonUnitFraction (...)`. -/
+theorem advantage_idealPublicKeyWordGame_le_qr_nonUnits (maxLen : ℕ → ℕ)
+    {setup : ℕ → PMF ModulusDesc} {n : ℕ} (adversary : Encryption.WordAdversary) :
+    Game.advantage
+      (publicKeyWordGame maxLen (qrIdealEnsemble setup n) adversary false n)
+      (publicKeyWordGame maxLen (qrIdealEnsemble setup n) adversary true n) ≤
+      2 * Game.advantage (qrRealGame setup (qrWordDistinguisher maxLen adversary) n)
+        (qrIdealGame setup (qrWordDistinguisher maxLen adversary) n) +
+      (2 * maxLen n : ℝ≥0) / 2 ^ n +
+      2 * (maxLen n : ℝ≥0) * expectedNonUnitFraction ((setup n).map ModulusDesc.modulus) := by
+  have hrep := Encryption.advantage_publicKeyGameOn_le (validBoundedWords maxLen)
+    (qrIdealEnsemble setup n) (qrRealEnsemble setup n) encryptWord adversary n
+  rw [distinguishingGame_qrIdealEnsemble, distinguishingGame_qrRealEnsemble,
+    Game.advantage_comm (qrIdealGame _ _ n)] at hrep
+  have hreal :
+      Game.advantage
+        (Encryption.publicKeyGameOn (validBoundedWords maxLen)
+          (qrRealEnsemble setup n) encryptWord adversary false n)
+        (Encryption.publicKeyGameOn (validBoundedWords maxLen)
+          (qrRealEnsemble setup n) encryptWord adversary true n) ≤
+        (2 * maxLen n : ℝ≥0) / 2 ^ n +
+        2 * (maxLen n : ℝ≥0) * expectedNonUnitFraction ((setup n).map ModulusDesc.modulus) := by
+    refine (advantage_publicKeyGameOn_qrRealEnsemble_le
+      (validBoundedWords maxLen) setup encryptWord
+      (fun d y m => (idealEncryptBits (d.p * d.q) y m).map (encList encBits)) adversary n
+      ((maxLen n : ℝ≥0) / 2 ^ n +
+        (maxLen n : ℝ≥0) * expectedNonUnitFraction ((setup n).map ModulusDesc.modulus))
+      (fun d y _ m₀ m₁ hv => by
+        simp only [validBoundedWords, Bool.and_eq_true, beq_iff_eq] at hv
+        simp only [idealEncryptBits_eq_of_isSquare_of_length_eq (d.p * d.q)
+          (Finset.mem_filter.mp y.property).2 hv.1]) fun bit => ?_).trans_eq (by ring)
+    simp only [Encryption.publicKeyGameOn, qrRealEnsemble, encryptWord, pmf_norm]
+    refine advantage_bind_le_add_mul_expectedNonUnitFraction (setup n) ModulusDesc.modulus _
+      (maxLen n : ℝ≥0) _ _ fun d _ => ?_
+    peel_binds y choice
+    split
+    · rename_i hv
+      simp only [validBoundedWords, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hv
+      have hlen : ((if bit then choice.msg₁ else choice.msg₀).length : ℝ≥0) ≤ maxLen n :=
+        Nat.cast_le.mpr (by grind)
+      exact (advantage_encryptBits_idealEncryptBits_le_nonUnits d n y.val _ _).trans
+        ((mul_le_mul_of_nonneg_right hlen zero_le).trans_eq (by ring))
+    · simp only [Game.advantage_self, zero_le]
+  exact (hrep.trans (add_le_add le_rfl hreal)).trans_eq (add_assoc ..).symm
+
 /-- Ideal-key-law step toward `wordINDCPA_textbookGoldwasserMicali` and #5293 (after
 [KatzLindell2020], Section 15.4.4, Theorem 15.29, locator not verified; not the cited result):
 when public keys are drawn from the exact uniform `QNR_N^{+1}` distribution
@@ -1063,26 +1129,10 @@ theorem advantage_idealPublicKeyWordGame_le_qr (maxLen : ℕ → ℕ) {setup : �
       (publicKeyWordGame maxLen (qrIdealEnsemble setup n) adversary true n) ≤
       2 * Game.advantage (qrRealGame setup (qrWordDistinguisher maxLen adversary) n)
         (qrIdealGame setup (qrWordDistinguisher maxLen adversary) n) +
-      (10 * maxLen n : ℝ≥0) / 2 ^ n := by
-  have hrep := Encryption.advantage_publicKeyGameOn_le (validBoundedWords maxLen)
-    (qrIdealEnsemble setup n) (qrRealEnsemble setup n) encryptWord adversary n
-  rw [distinguishingGame_qrIdealEnsemble, distinguishingGame_qrRealEnsemble,
-    Game.advantage_comm (qrIdealGame _ _ n)] at hrep
-  refine hrep.trans (add_le_add le_rfl ((advantage_publicKeyGameOn_qrRealEnsemble_le
-    (validBoundedWords maxLen) setup encryptWord
-    (fun d y m => (idealEncryptBits (d.p * d.q) y m).map (encList encBits)) adversary n
-    ((maxLen n : ℝ≥0) * (5 / 2 ^ n)) (fun d y _ m₀ m₁ hv => by
-      simp only [validBoundedWords, Bool.and_eq_true, beq_iff_eq] at hv
-      simp only [idealEncryptBits_eq_of_isSquare_of_length_eq (d.p * d.q)
-        (Finset.mem_filter.mp y.property).2 hv.1]) fun bit => ?_).trans_eq (by ring)))
-  simp only [Encryption.publicKeyGameOn, qrRealEnsemble, encryptWord, pmf_norm]
-  peel_binds d y choice
-  split
-  · rename_i hv
-    simp only [validBoundedWords, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hv
-    exact (advantage_encryptBits_idealEncryptBits_le d n (hsize d d_mem) y.val _ _).trans
-      (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr (by grind)) zero_le)
-  · simp
+      (10 * maxLen n : ℝ≥0) / 2 ^ n :=
+  (advantage_idealPublicKeyWordGame_le_qr_nonUnits maxLen adversary).trans
+    ((add_le_add le_rfl (mul_le_mul_of_nonneg_left
+      (expectedNonUnitFraction_modulusDesc_le_of_size hsize) zero_le)).trans_eq (by ring))
 
 /-! ### Necessity of `J_N(z) = +1`: polynomial-time Jacobi-symbol attack on `jacobiNegSet` -/
 

@@ -284,21 +284,23 @@ private lemma sum_eventuallyEq_of_hasFPowerSeriesAt {f : ℂ → ℂ} {p : Forma
 `0` and `R > 0` is the supremum radius of open disks `Metric.eball 0 r` on which `f` admits an
 analytic continuation `g =ᶠ[𝓝 0] f`, then `limsup_{n → ∞} ‖p.coeff n‖ ^ (1 / n) = R⁻¹`. -/
 theorem exponential_growth_formula {f : ℂ → ℂ} {p : FormalMultilinearSeries ℂ ℂ ℂ} {R : ℝ}
-    (hR : 0 < R) (hp : HasFPowerSeriesAt f p 0)
+    (hp : HasFPowerSeriesAt f p 0)
     (hRad : sSup {r : ℝ≥0∞ | ∃ g : ℂ → ℂ, AnalyticOnNhd ℂ g (eball 0 r) ∧ g =ᶠ[𝓝 0] f} =
       ENNReal.ofReal R) :
     limsup (fun n : ℕ => ‖p.coeff n‖ ^ (1 / (n : ℝ))) atTop = R⁻¹ := by
-  refine limsup_norm_coeff_rpow_eq_inv_radius hR (hRad ▸ le_antisymm
+  have hp_rad : p.radius = ENNReal.ofReal R := hRad ▸ le_antisymm
     (le_sSup ⟨p.sum, (p.hasFPowerSeriesOnBall hp.radius_pos).analyticOnNhd,
       sum_eventuallyEq_of_hasFPowerSeriesAt hp⟩)
-    (sSup_le fun r ⟨g, hg, heq⟩ => ENNReal.le_of_forall_nnreal_lt fun r' hr' => ?_))
-  rcases eq_or_ne r' 0 with rfl | hr'_ne
-  · exact zero_le
-  · have hsub : closedBall (0 : ℂ) (r' : ℝ) ⊆ eball (0 : ℂ) r := fun z hz =>
-      mem_eball_zero_iff.mpr ((eNorm_le_coe.mpr (mem_closedBall_zero_iff.mp hz)).trans_lt hr')
-    have hg_ps := (hg.differentiableOn.mono hsub).hasFPowerSeriesOnBall
-      (pos_iff_ne_zero.mpr hr'_ne)
-    exact hg_ps.hasFPowerSeriesAt.eq_formalMultilinearSeries_of_eventually hp heq ▸ hg_ps.r_le
+    (sSup_le fun r ⟨g, hg, heq⟩ => ENNReal.le_of_forall_nnreal_lt fun r' hr' => by
+      rcases eq_or_ne r' 0 with rfl | hr'_ne
+      · exact zero_le
+      · have hsub : closedBall (0 : ℂ) (r' : ℝ) ⊆ eball (0 : ℂ) r := fun z hz =>
+          mem_eball_zero_iff.mpr ((eNorm_le_coe.mpr (mem_closedBall_zero_iff.mp hz)).trans_lt hr')
+        have hg_ps := (hg.differentiableOn.mono hsub).hasFPowerSeriesOnBall
+          (pos_iff_ne_zero.mpr hr'_ne)
+        exact hg_ps.hasFPowerSeriesAt.eq_formalMultilinearSeries_of_eventually hp heq ▸ hg_ps.r_le)
+  exact limsup_norm_coeff_rpow_eq_inv_radius
+    (ENNReal.ofReal_pos.mp (hp_rad ▸ hp.radius_pos)) hp_rad
 
 /-- **Exponential Growth Formula (nonnegative-series positive-real form)**
 (`[FlajoletSedgewick2009, Section IV.3, Theorem IV.7 & Theorem IV.6, pp. 240, 244]`): if `f` has
@@ -306,7 +308,7 @@ nonnegative real Taylor coefficients `a n ≥ 0` at `0` and `R > 0` is the supre
 such that `f` admits a continuation `g =ᶠ[𝓝 0] f` analytic at every nonnegative real `0 ≤ x < r`,
 then `limsup_{n → ∞} a n ^ (1 / n) = R⁻¹`. -/
 theorem exponential_growth_formula_of_nonneg {a : ℕ → ℝ} (ha : ∀ n, 0 ≤ a n)
-    {f : ℂ → ℂ} {R : ℝ} (hR : 0 < R)
+    {f : ℂ → ℂ} {R : ℝ}
     (hp : HasFPowerSeriesAt f (FormalMultilinearSeries.ofScalars ℂ fun n => (a n : ℂ)) 0)
     (hRad : sSup {r : ℝ≥0∞ | ∃ g : ℂ → ℂ,
         (∀ x : ℝ, 0 ≤ x → ENNReal.ofReal x < r → AnalyticAt ℂ g (x : ℂ)) ∧ g =ᶠ[𝓝 0] f} =
@@ -356,7 +358,8 @@ theorem exponential_growth_formula_of_nonneg {a : ℕ → ℝ} (ha : ∀ n, 0 �
     exact pringsheim_no_analytic_continuation ha hRad₀ (hRad₀ ▸ hp_sum) hδ hg_ball
       (heq_on.mono subset_union_right)
   simpa only [p, FormalMultilinearSeries.coeff_ofScalars, fun n => Complex.norm_of_nonneg (ha n)]
-    using limsup_norm_coeff_rpow_eq_inv_radius hR hp_rad
+    using limsup_norm_coeff_rpow_eq_inv_radius
+      (ENNReal.ofReal_pos.mp (hp_rad ▸ hp.radius_pos)) hp_rad
 
 end ExponentialGrowth
 
@@ -427,7 +430,7 @@ private example :
     exact pringsheim_no_analytic_continuation (a := fun _ => (1 : ℝ)) (fun _ => zero_le_one) hrad
       (by simpa [ENNReal.ofReal_one, Pi.one_def] using hp) hδ hg_ball
       (heq_on.mono inter_subset_left)
-  exact exponential_growth_formula one_pos (by simpa [Pi.one_def] using hp.hasFPowerSeriesAt) hsSup
+  exact exponential_growth_formula (by simpa [Pi.one_def] using hp.hasFPowerSeriesAt) hsSup
 
 private example :
     limsup (fun n : ℕ => (1 : ℝ) ^ (1 / (n : ℝ))) atTop = (1 : ℝ)⁻¹ := by
@@ -468,6 +471,49 @@ private example :
       simpa using hcont.tendsto.mono_left nhdsWithin_le_nhds
     exact one_ne_zero (tendsto_nhds_unique h1 h0)
   exact exponential_growth_formula_of_nonneg (a := fun _ => (1 : ℝ)) (fun _ => zero_le_one)
-    one_pos (by simpa [Pi.one_def] using hp.hasFPowerSeriesAt) hsSup
+    (by simpa [Pi.one_def] using hp.hasFPowerSeriesAt) hsSup
+
+-- Alternating-sign failing counterexample showing why nonnegativity cannot be dropped from
+-- `pringsheim_not_analyticAt` or `exponential_growth_formula_of_nonneg`: `1 / (1 + z)` has
+-- coefficients `(-1)^n` and radius `1` (singularity at `-1`), yet is analytic at `1` and `[0, ∞)`.
+private example :
+    (FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => (((-1 : ℝ) ^ n : ℝ) : ℂ)).radius =
+      ENNReal.ofReal 1 ∧
+    HasFPowerSeriesOnBall (fun z : ℂ => 1 / (1 + z))
+      (FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => (((-1 : ℝ) ^ n : ℝ) : ℂ)) 0
+      (ENNReal.ofReal 1) ∧
+    AnalyticAt ℂ (fun z : ℂ => 1 / (1 + z)) (1 : ℂ) ∧
+    (∀ x : ℝ, 0 ≤ x → AnalyticAt ℂ (fun z : ℂ => 1 / (1 + z)) (x : ℂ)) ∧
+    sSup {r : ℝ≥0∞ | ∃ g : ℂ → ℂ,
+      (∀ x : ℝ, 0 ≤ x → ENNReal.ofReal x < r → AnalyticAt ℂ g (x : ℂ)) ∧
+      g =ᶠ[𝓝 0] fun z : ℂ => 1 / (1 + z)} = ⊤ := by
+  have hrad : (FormalMultilinearSeries.ofScalars ℂ
+        fun n : ℕ => (((-1 : ℝ) ^ n : ℝ) : ℂ)).radius = ENNReal.ofReal 1 := by
+    simpa [ENNReal.ofReal_one] using
+      FormalMultilinearSeries.ofScalars_radius_eq_of_tendsto ℂ
+        (fun n : ℕ => (((-1 : ℝ) ^ n : ℝ) : ℂ)) (r := (1 : ℝ≥0)) one_ne_zero (by simp)
+  have hps : HasFPowerSeriesOnBall (fun z : ℂ => 1 / (1 + z))
+      (FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => (((-1 : ℝ) ^ n : ℝ) : ℂ)) 0
+      (ENNReal.ofReal 1) := by
+    let u : ℂ →L[ℂ] ℂ := -(1 : ℂ →L[ℂ] ℂ)
+    have hbase := Complex.one_div_one_sub_hasFPowerSeriesOnBall_zero
+    rw [← map_zero u] at hbase
+    have hcomp := hbase.compContinuousLinearMap (u := u) (x := (0 : ℂ))
+    have hnorm : ‖u‖ₑ = 1 := by simp [u]
+    rw [hnorm, div_one, ← ENNReal.ofReal_one] at hcomp
+    convert hcomp.congr (g := fun z : ℂ => 1 / (1 + z))
+      (fun z _ => by simp [u, sub_neg_eq_add]) using 1
+    ext n
+    have harg : (⇑u ∘ fun _ : Fin n => (1 : ℂ)) = fun _ => (-1 : ℂ) := by ext; simp [u]
+    rw [FormalMultilinearSeries.compContinuousLinearMap_apply, harg,
+      FormalMultilinearSeries.ofScalars_apply_eq, FormalMultilinearSeries.ofScalars_apply_eq]
+    simp
+  have hpos : ∀ x : ℝ, 0 ≤ x → AnalyticAt ℂ (fun z : ℂ => 1 / (1 + z)) (x : ℂ) :=
+    fun x hx => analyticAt_const.div (analyticAt_const.add analyticAt_id) fun h => by
+      have := congrArg Complex.re h
+      simp only [add_re, one_re, ofReal_re, zero_re] at this
+      linarith
+  exact ⟨hrad, hps, hpos 1 zero_le_one, hpos,
+    top_unique (le_sSup ⟨fun z : ℂ => 1 / (1 + z), fun x hx _ => hpos x hx, EventuallyEq.rfl⟩)⟩
 
 end Cslib.Combinatorics.Analytic

@@ -561,22 +561,72 @@ noncomputable def headTrueRel : NPRelation encBits where
 theorem headTrueRel_witness : headTrueRel.IsWitness [true] [true] := by
   simp [headTrueRel, NPRelation.IsWitness]
 
--- Concrete bounded-prefix raw verification: honest wire bytes pass, oversized bytes reject.
+/-- Same-length trailing-frame malleation of `delimit w`: replaces the final `false` terminator
+with `true`, yielding a distinct word of identical length with identical `undelimit` and
+`dropDelimited`. -/
+private def delimitMal : List Bool → List Bool
+  | [] => [true]
+  | b :: bs => true :: b :: delimitMal bs
+
+private theorem delimitMal_spec (w : List Bool) :
+    delimitMal w ≠ delimit w ∧ (delimitMal w).length = (delimit w).length ∧
+      undelimit (delimitMal w) = w ∧ dropDelimited (delimitMal w) = [] := by
+  induction w with
+  | nil => exact ⟨by decide, rfl, rfl, rfl⟩
+  | cons b bs ih =>
+    refine ⟨fun h => ih.1 (by simpa [delimitMal, delimit] using h), ?_, ?_, ?_⟩ <;>
+      simp [delimitMal, delimit, ih.2]
+
+private theorem frames_delimitMal (w : List Bool) : frames (delimitMal w) = [w] := by
+  have hne : delimitMal w ≠ [] := by cases w <;> simp [delimitMal]
+  rw [frames_of_ne_nil hne, (delimitMal_spec w).2.2.1, (delimitMal_spec w).2.2.2, frames_nil]
+
+-- Concrete bounded-prefix raw verification: honest wire bytes pass, while same-length
+-- non-canonical trailing-frame malleations and oversized bytes are rejected.
 example :
     let key : List Bool := [false, true]
     let x : List Bool := [true, false]
     let ch : KilianChallengeInput (List Bool) := ⟨key, x, [[false], [true]]⟩
     let root := kilianCommit constHash toyVerifier key x [true, true]
-    let resp := kilianRespond constHash toyVerifier key x [true, true] [[false], [true]]
+    let r₀ := kilianOpen constHash toyVerifier key x [true, true] [false]
+    let r₁ := kilianOpen constHash toyVerifier key x [true, true] [true]
+    let resp : KilianResponse := [r₀, r₁]
     let wire := encProd encBits encKilianResponse (root, resp)
+    let wireMal := delimit root ++ delimit (encList encKilianOpening r₀) ++
+      delimitMal (encList encKilianOpening r₁)
     kilianVerifyRawBounded constHash toyVerifier ch wire = true ∧
+    wireMal ≠ wire ∧ wireMal.length = wire.length ∧
+    kilianProverMsgDecoder.decode wireMal = (root, resp) ∧
+    kilianVerifyRawBounded constHash toyVerifier ch wireMal = false ∧
     kilianVerifyRawBounded constHash toyVerifier ch (wire ++ List.replicate 500 true) = false ∧
     kilianVerifyRawBounded constHash toyVerifier ch (List.replicate 500 false) = false := by
   dsimp only
-  refine ⟨?_, ?_, ?_⟩
-  · rw [kilianVerifyRawBounded_enc_eq_of_root_le constHash toyVerifier
-      ⟨[false, true], [true, false], [[false], [true]]⟩ _ _
-      (by simp [kilianCommit, length_merkleRoot, length_constHash])]
+  set root := kilianCommit constHash toyVerifier [false, true] [true, false] [true, true]
+  set r₀ := kilianOpen constHash toyVerifier [false, true] [true, false] [true, true] [false]
+  set r₁ := kilianOpen constHash toyVerifier [false, true] [true, false] [true, true] [true]
+  have hwireEq : encProd encBits encKilianResponse (root, [r₀, r₁]) =
+      delimit root ++ (delimit (encList encKilianOpening r₀) ++
+        delimit (encList encKilianOpening r₁)) := by
+    simp [encProd_apply, encBits_apply, encKilianResponse]
+  have hne : delimit root ++ delimit (encList encKilianOpening r₀) ++
+      delimitMal (encList encKilianOpening r₁) ≠
+      encProd encBits encKilianResponse (root, [r₀, r₁]) := by
+    rw [hwireEq, List.append_assoc]
+    exact fun h => (delimitMal_spec _).1 (List.append_cancel_left (List.append_cancel_left h))
+  have hdec : kilianProverMsgDecoder.decode
+      (delimit root ++ delimit (encList encKilianOpening r₀) ++
+        delimitMal (encList encKilianOpening r₁)) = (root, [r₀, r₁]) := by
+    have hdecL (ans : List (MerkleOpening Bool)) :
+        (frames (encList encKilianOpening ans)).map kilianOpeningDecoder.decode = ans :=
+      (Decoder.list kilianOpeningDecoder).decode_enc ans
+    rw [List.append_assoc]
+    simp only [kilianProverMsgDecoder, kilianResponseDecoder, Decoder.pair, Decoder.bits,
+      Decoder.list, id_eq, undelimit_delimit_append, dropDelimited_delimit_append,
+      frames_delimit_append, frames_delimitMal, List.map_cons, List.map_nil, hdecL]
+  refine ⟨?_, hne, by rw [hwireEq]; simp [(delimitMal_spec _).2.1, Nat.add_assoc], hdec,
+    kilianVerifyRawBounded_eq_false_of_ne_enc constHash toyVerifier (hdec ▸ hne.symm), ?_, ?_⟩
+  · rw [kilianVerifyRawBounded_enc_eq_of_root_le constHash toyVerifier _ _ _
+      (by simp [root, kilianCommit, length_merkleRoot, length_constHash])]
     decide
   · refine kilianVerifyRawBounded_eq_false_of_cap_lt constHash toyVerifier ?_
     rw [List.length_append, List.length_replicate]
@@ -588,6 +638,35 @@ example :
   · refine kilianVerifyRawBounded_eq_false_of_cap_lt constHash toyVerifier ?_
     rw [List.length_replicate]
     decide
+
+-- Empty-response boundary witness: `encProd encBits encKilianResponse (root, []) = delimit root`
+-- passes when `challenges = []`, while same-length `delimitMal root` decodes to `(root, [])` yet
+-- is rejected by `kilianVerifyRawBounded`.
+example :
+    let key : List Bool := [false, true]
+    let x : List Bool := [true, false]
+    let root := kilianCommit constHash toyVerifier key x [true, true]
+    let chEmpty : KilianChallengeInput (List Bool) := ⟨key, x, []⟩
+    let emptyWire := encProd encBits encKilianResponse (root, [])
+    let emptyMal := delimitMal root
+    kilianVerifyRawBounded constHash toyVerifier chEmpty emptyWire = true ∧
+    emptyMal ≠ emptyWire ∧ emptyMal.length = emptyWire.length ∧
+    kilianProverMsgDecoder.decode emptyMal = (root, []) ∧
+    kilianVerifyRawBounded constHash toyVerifier chEmpty emptyMal = false := by
+  dsimp only
+  set root := kilianCommit constHash toyVerifier [false, true] [true, false] [true, true]
+  have hemptyEq : encProd encBits encKilianResponse (root, []) = delimit root := by
+    simp [encProd_apply, encBits_apply, encKilianResponse]
+  have hdecEmpty : kilianProverMsgDecoder.decode (delimitMal root) = (root, []) := by
+    simp only [kilianProverMsgDecoder, kilianResponseDecoder, Decoder.pair, Decoder.bits,
+      Decoder.list, id_eq, (delimitMal_spec root).2.2.1, (delimitMal_spec root).2.2.2, frames_nil,
+      List.map_nil]
+  refine ⟨?_, hemptyEq ▸ (delimitMal_spec root).1, hemptyEq ▸ (delimitMal_spec root).2.1, hdecEmpty,
+    kilianVerifyRawBounded_eq_false_of_ne_enc constHash toyVerifier
+      (hdecEmpty ▸ hemptyEq.symm ▸ (delimitMal_spec root).1.symm)⟩
+  rw [kilianVerifyRawBounded_enc_eq_of_root_le constHash toyVerifier _ _ _
+    (by simp [root, kilianCommit, length_merkleRoot, length_constHash])]
+  decide
 
 -- Concrete compact-table coin-fraction check (`kilianTablePassesFrac`).
 example :

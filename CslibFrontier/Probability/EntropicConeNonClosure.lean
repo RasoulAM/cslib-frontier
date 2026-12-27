@@ -9,7 +9,7 @@ module
 public import CslibFrontier.Probability.AlmostEntropicCone
 public import CslibFrontier.Probability.SubspaceRankEntropy
 import CslibFrontier.Probability.Divergence
-import CslibFrontier.Probability.MethodOfTypes
+import CslibFrontier.Probability.MethodOfTypes.Fibres
 import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Tactic.RealLog
 import CslibFrontier.Tactic.SuppCases
@@ -470,53 +470,35 @@ private def permCoordStab {n N : ℕ} {α : Fin n → Type} (x₀ : Fin N → �
   one_mem' _ := rfl
   inv_mem' {π} h t := by simpa using (h (π⁻¹ t)).symm
 
-private def margCount {n : ℕ} {α : Fin n → Type} [∀ i, Fintype (α i)] [∀ i, DecidableEq (α i)]
-    (count : (∀ i, α i) → ℕ) (S : Finset (Fin n)) (v : ∀ i : ↥S, α i) : ℕ :=
-  ∑ x ∈ Finset.univ.filter (fun x : ∀ i, α i => S.restrict x = v), count x
-
-private lemma margCount_sum {n : ℕ} {α : Fin n → Type} [∀ i, Fintype (α i)]
-    [∀ i, DecidableEq (α i)] {N : ℕ} (count : (∀ i, α i) → ℕ) (hsum : ∑ x, count x = N)
-    (S : Finset (Fin n)) : ∑ v : ∀ i : ↥S, α i, margCount count S v = N :=
-  (Finset.sum_fiberwise_of_maps_to (g := S.restrict) (fun _ _ => Finset.mem_univ _) count).trans
-    hsum
-
-private lemma fiber_card_restrict_eq_margCount {n N : ℕ} {α : Fin n → Type}
+private lemma fiber_card_restrict_eq_pushCount {n N : ℕ} {α : Fin n → Type}
     [∀ i, Fintype (α i)] [∀ i, DecidableEq (α i)]
     {count : (∀ i, α i) → ℕ} {x₀ : Fin N → ∀ i, α i} (hx₀ : x₀ ∈ typeClass N count)
     (S : Finset (Fin n)) (v : ∀ i : ↥S, α i) :
-    (Finset.univ.filter fun t : Fin N => S.restrict (x₀ t) = v).card = margCount count S v := by
-  rw [Finset.card_eq_sum_card_fiberwise (f := x₀)
-    (t := Finset.univ.filter fun x : ∀ i, α i => S.restrict x = v)
-    (fun _ ht => Finset.mem_filter.mpr ⟨Finset.mem_univ _, (Finset.mem_filter.mp ht).2⟩)]
-  refine Finset.sum_congr rfl fun x hx => ?_
-  rw [← mem_typeClass_iff.mp hx₀ x]
-  congr 1
-  ext t
-  simp only [Finset.mem_filter, Finset.mem_univ, true_and, and_iff_right_iff_imp]
-  rintro rfl
-  exact (Finset.mem_filter.mp hx).2
+    (Finset.univ.filter fun t : Fin N => S.restrict (x₀ t) = v).card =
+      pushCount S.restrict count v :=
+  mem_typeClass_iff.mp (comp_mem_typeClass_pushCount hx₀ S.restrict) v
 
 private lemma card_quotient_permCoordStab_eq_typeClass {n N : ℕ} {α : Fin n → Type}
     [∀ i, Fintype (α i)] [∀ i, DecidableEq (α i)]
     {count : (∀ i, α i) → ℕ} {x₀ : Fin N → ∀ i, α i} (hx₀ : x₀ ∈ typeClass N count)
     (S : Finset (Fin n)) :
     let K : Subgroup (Equiv.Perm (Fin N)) := ⨅ i ∈ S, permCoordStab x₀ i
-    Nat.card (Equiv.Perm (Fin N) ⧸ K) = (typeClass N (margCount count S)).card := by
+    Nat.card (Equiv.Perm (Fin N) ⧸ K) = (typeClass N (pushCount S.restrict count)).card := by
   classical
   intro K
   have hmemK : ∀ π : Equiv.Perm (Fin N),
       π ∈ K ↔ ∀ t, S.restrict (x₀ (π t)) = S.restrict (x₀ t) := fun π => by
     simp only [K, Subgroup.mem_iInf, permCoordStab, Subgroup.mem_mk, funext_iff, Finset.restrict]
     exact ⟨fun h t i => h i.val i.property t, fun h i hi t => h t ⟨i, hi⟩⟩
-  let Φ : Equiv.Perm (Fin N) → ↥(typeClass N (margCount count S)) := fun π =>
+  let Φ : Equiv.Perm (Fin N) → ↥(typeClass N (pushCount S.restrict count)) := fun π =>
     ⟨fun t => S.restrict (x₀ (π⁻¹ t)), mem_typeClass_iff.mpr fun v =>
       (Finset.card_bij (fun t _ => π⁻¹ t)
         (fun _ ht => Finset.mem_filter.mpr ⟨Finset.mem_univ _, (Finset.mem_filter.mp ht).2⟩)
         (fun _ _ _ _ h => π⁻¹.injective h)
         (fun t ht => ⟨π t, Finset.mem_filter.mpr ⟨Finset.mem_univ _, by
           simpa using (Finset.mem_filter.mp ht).2⟩, π.symm_apply_apply t⟩)).trans
-        (fiber_card_restrict_eq_margCount hx₀ S v)⟩
-  let f : Equiv.Perm (Fin N) ⧸ K → ↥(typeClass N (margCount count S)) :=
+        (fiber_card_restrict_eq_pushCount hx₀ S v)⟩
+  let f : Equiv.Perm (Fin N) ⧸ K → ↥(typeClass N (pushCount S.restrict count)) :=
     Quotient.lift Φ fun _ π₂ hrel => Subtype.ext <| funext fun t => by
       simpa [Φ, Equiv.Perm.mul_apply] using
         (hmemK _).mp (QuotientGroup.leftRel_apply.mp hrel) (π₂⁻¹ t)
@@ -528,7 +510,7 @@ private lemma card_quotient_permCoordStab_eq_typeClass {n N : ℕ} {α : Fin n �
     let e : ∀ v, {t : Fin N // y t = v} ≃ {t : Fin N // S.restrict (x₀ t) = v} := fun v =>
       Classical.choice <| Fintype.card_eq.mp <| by
         rw [Fintype.card_subtype, Fintype.card_subtype, mem_typeClass_iff.mp hy v,
-          fiber_card_restrict_eq_margCount hx₀ S v]
+          fiber_card_restrict_eq_pushCount hx₀ S v]
     let σ : Equiv.Perm (Fin N) :=
       (Equiv.sigmaFiberEquiv y).symm.trans
         ((Equiv.sigmaCongrRight e).trans (Equiv.sigmaFiberEquiv fun t => S.restrict (x₀ t)))
@@ -544,19 +526,8 @@ private lemma groupEntVec_permCoordStab_eq_logb_typeClass {n N : ℕ} {α : Fin 
     {count : (∀ i, α i) → ℕ} {x₀ : Fin N → ∀ i, α i} (hx₀ : x₀ ∈ typeClass N count)
     (S : Finset (Fin n)) :
     groupEntVec (Equiv.Perm (Fin N)) (permCoordStab x₀) S =
-      Real.logb 2 ((typeClass N (margCount count S)).card : ℝ) := by
+      Real.logb 2 ((typeClass N (pushCount S.restrict count)).card : ℝ) := by
   simp only [groupEntVec, Subgroup.index_eq_card, card_quotient_permCoordStab_eq_typeClass hx₀ S]
-
-private lemma empiricalPMF_map_restrict {n N : ℕ} {α : Fin n → Type}
-    [∀ i, Fintype (α i)] [∀ i, DecidableEq (α i)] (hN : 0 < N)
-    (count : (∀ i, α i) → ℕ) (hsum : ∑ x, count x = N) (S : Finset (Fin n)) :
-    (empiricalPMF N hN count hsum).map S.restrict =
-      empiricalPMF N hN (margCount count S) (margCount_sum count hsum S) := by
-  ext v
-  simp only [PMF.map_apply, tsum_fintype, empiricalPMF_apply, margCount, eq_comm (a := v)]
-  rw [← Finset.sum_filter, ← ENNReal.ofReal_sum_of_nonneg (fun _ _ => by positivity),
-    ← Finset.sum_div]
-  simp
 
 private lemma abs_groupEntVec_div_sub_entVec_le {n N : ℕ} {α : Fin n → Type}
     [∀ i, Fintype (α i)] [∀ i, DecidableEq (α i)] (hN : 0 < N)
@@ -565,20 +536,22 @@ private lemma abs_groupEntVec_div_sub_entVec_le {n N : ℕ} {α : Fin n → Type
     |(N : ℝ)⁻¹ * groupEntVec (Equiv.Perm (Fin N)) (permCoordStab x₀) S -
         entVec (empiricalPMF N hN count hsum) S| ≤
       (Fintype.card (∀ i : ↥S, α i) : ℝ) * Real.logb 2 (N + 1 : ℝ) / (N : ℝ) := by
-  let P := empiricalPMF N hN (margCount count S) (margCount_sum count hsum S)
+  let P := empiricalPMF N hN (pushCount S.restrict count) ((sum_pushCount _ count).trans hsum)
   let d : ℝ := Fintype.card (∀ i : ↥S, α i)
   rw [groupEntVec_permCoordStab_eq_logb_typeClass hx₀ S,
     show entVec (empiricalPMF N hN count hsum) S = entropy P by
-      simp only [entVec, empiricalPMF_map_restrict, P]]
-  have hsand := typeClass_entropy_sandwich N hN (margCount count S) (margCount_sum count hsum S)
+      simp only [entVec, empiricalPMF_map, P]]
+  have hsand := typeClass_entropy_sandwich N hN (pushCount S.restrict count)
+    ((sum_pushCount _ count).trans hsum)
   dsimp only at hsand
   have hNpos : (0 : ℝ) < N := Nat.cast_pos.mpr hN
-  have hcard_pos : (0 : ℝ) < ((typeClass N (margCount count S)).card : ℝ) :=
+  have hcard_pos : (0 : ℝ) < ((typeClass N (pushCount S.restrict count)).card : ℝ) :=
     lt_of_lt_of_le (by positivity) hsand.1
-  have hlog_u : Real.logb 2 ((typeClass N (margCount count S)).card : ℝ) ≤ (N : ℝ) * entropy P := by
+  have hlog_u :
+      Real.logb 2 ((typeClass N (pushCount S.restrict count)).card : ℝ) ≤ (N : ℝ) * entropy P := by
     real_log [Real.logb, hsand.2]
   have hlog_l : -(d * Real.logb 2 (N + 1 : ℝ)) + (N : ℝ) * entropy P ≤
-      Real.logb 2 ((typeClass N (margCount count S)).card : ℝ) := by
+      Real.logb 2 ((typeClass N (pushCount S.restrict count)).card : ℝ) := by
     real_log [Real.logb, hsand.1]
   have hlogN_nn : 0 ≤ Real.logb 2 (N + 1 : ℝ) := Real.logb_nonneg (by norm_num) (by linarith)
   refine abs_le.mpr ⟨le_of_mul_le_mul_left ?_ hNpos, le_of_mul_le_mul_left ?_ hNpos⟩ <;>

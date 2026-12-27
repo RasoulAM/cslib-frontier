@@ -24,6 +24,16 @@ successful stores to physical memory. Its observations carry virtual addresses, 
 write provenance. Failed instructions commit no state. This is a local ISA fragment, with
 no privileged trap-state transitions and no asserted correspondence to generated Sail.
 
+## Main definitions
+
+* `PageMapping`, `StaticPageMap`: 4 KiB user/writable page entries indexed by 52-bit virtual page
+  numbers.
+* `StaticPageMap.translate`, `StaticPageMap.view`, `StaticPageMap.writable`,
+  `StaticPageMap.Injective`: user byte-address translation, virtual byte view, store permissions,
+  and user-page injectivity.
+* `StaticPageMap.step`, `StaticPageMap.lts`: single-instruction execution through static user
+  translation and its labelled transition system (with `.Tr` unfolding `StaticPageMap.lts_tr`).
+
 ## Main results
 
 * `StaticPageMap.view_write64`: aligned stores commute with injective user translation.
@@ -33,7 +43,8 @@ no privileged trap-state transitions and no asserted correspondence to generated
 
 Injectivity is necessary for equality with the flat virtual-memory post-state: two user
 aliases would otherwise disagree after a store.
-The abstract process-switch client and the remaining kernel refinement are tracked in #11889.
+`TimerSwitch` builds the two-process context-switch client on top of this translation layer;
+privileged Sv39 page-table walks and kernel trap refinement are outside this module's scope.
 -/
 
 public section
@@ -280,8 +291,16 @@ theorem StaticPageMap.step_error_iff (map : StaticPageMap) (state : MemoryState)
 
 /-- Successful translated execution; labels contain virtual addresses and full data values.
 Faults are represented separately by `step`, not as successful retirements. -/
-@[expose] def StaticPageMap.lts (map : StaticPageMap) : LTS MemoryState MemoryRetirement :=
+def StaticPageMap.lts (map : StaticPageMap) : LTS MemoryState MemoryRetirement :=
   ⟨fun start observation finish => map.step start = .ok ⟨finish, observation⟩⟩
+
+/-- A transition in `StaticPageMap.lts` is a successful `StaticPageMap.step`. -/
+@[simp] theorem StaticPageMap.lts_tr (map : StaticPageMap)
+    (start : MemoryState) (observation : MemoryRetirement) (finish : MemoryState) :
+    map.lts.Tr start observation finish ↔ map.step start = .ok ⟨finish, observation⟩ :=
+  Iff.rfl
+
+attribute [scoped grind =] StaticPageMap.lts_tr
 
 /-- Projecting physical states to their user views is a simulation map to the shared RV64I LTS.
 Its `sim_trace` method transfers every finite successful execution with the same observations. -/
@@ -289,6 +308,8 @@ theorem StaticPageMap.isSimulationMap (map : StaticPageMap) (injective : map.Inj
     LTS.IsSimulationMap map.lts (memoryLTS map.writable)
       (fun state => ⟨state.registers, map.view state.memory⟩) := by
   intro start observation finish step
+  rw [StaticPageMap.lts_tr] at step
+  rw [memoryLTS_tr]
   exact map.step_view injective step
 
 end Cslib.RISCV.RV64I

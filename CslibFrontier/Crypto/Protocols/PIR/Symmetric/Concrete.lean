@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.PIR.Symmetric.Toy
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Languages.Probabilistic.Norm
 
 /-!
@@ -183,20 +183,6 @@ whenever `2 ≤ k κ`. -/
         τu ⟨1, Nat.lt_of_lt_of_le (by omega) hk⟩))
     else pure false
 
-private theorem privacyGame_toyEqualityAttack_eq_pure
-    {n k : ℕ → ℕ} [∀ κ, NeZero (n κ)] {κ : ℕ} (hk : 2 ≤ k κ)
-    (Q : Fin (k κ) → Fin (n κ)) (b : Bool)
-    (hb : ∀ π : Equiv.Perm (Fin (n κ)),
-      decide (π (Q ⟨0, Nat.lt_of_lt_of_le (by omega) hk⟩) =
-        π (Q ⟨1, Nat.lt_of_lt_of_le (by omega) hk⟩)) = b) :
-    (toyScheme (n κ) (k κ)).privacyGame
-        ((toyEqualityAttack n k).db κ) Q ((toyEqualityAttack n k).distinguish κ) =
-      PMF.pure b := by
-  rw [← Scheme.eval_privacyExperiment_eq_privacyGame,
-    Scheme.privacyExperiment_eq_serverView_bind]
-  simp only [Scheme.serverView, Scheme.serverViewAt, toyScheme, toyEqualityAttack, hk,
-    ↓reduceDIte, pmf_norm, hb, PMF.bind_const]
-
 /-- Exact distinguishing advantage `1` for `toyEqualityAttack` against `toyScheme (n κ) (k κ)`
 whenever `2 ≤ n κ` and `2 ≤ k κ`. Combine with `Game.IndistinguishableWithin.not_of_lt` to refute
 concrete privacy below `1`. -/
@@ -206,11 +192,12 @@ theorem advantage_privacyGame_toyEqualityAttack_eq_one
           ((toyEqualityAttack n k).q₀ κ) ((toyEqualityAttack n k).distinguish κ),
         (toyScheme (n κ) (k κ)).privacyGame ((toyEqualityAttack n k).db κ)
           ((toyEqualityAttack n k).q₁ κ) ((toyEqualityAttack n k).distinguish κ)] = 1 := by
-  rw [privacyGame_toyEqualityAttack_eq_pure hk _ true fun _ => by simp [toyEqualityAttack],
-    privacyGame_toyEqualityAttack_eq_pure hk _ false fun π => by
-      simp [toyEqualityAttack, π.injective.eq_iff, Fin.ext_iff,
-        Nat.mod_eq_of_lt (by omega : 1 < n κ)],
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  simp only [← Scheme.eval_privacyExperiment_eq_privacyGame,
+    Scheme.privacyExperiment_eq_serverView_bind, Scheme.serverView, Scheme.serverViewAt,
+    toyScheme, toyEqualityAttack, hk, ↓reduceDIte, pmf_norm]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by simpa using hb)
+    (fun _ hb => by simpa [Fin.ext_iff, Nat.mod_eq_of_lt (by omega : 1 < n κ)] using hb)
 
 end EqualityAttack
 

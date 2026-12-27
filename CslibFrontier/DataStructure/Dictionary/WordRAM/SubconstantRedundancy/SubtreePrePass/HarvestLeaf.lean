@@ -28,6 +28,9 @@ spillover slot with word frame `SubtreeSample.subtreeStepModSet`).
 
 ## Main definitions
 
+* `SubtreePrePass.harvestLowMaskProg`, `SubtreePrePass.readLeafHdrProg`,
+  `SubtreePrePass.ReadLeafHdrPre`: overflow-free `2 ^ lv - 1` mask program and register-only
+  leaf-header reader (`6` memory calls) with its non-exposed safety domain.
 * `SubtreePrePass.LeafHarvestFrame`: bitstream-slice agreement outside the emitted item-buffer
   window and (when `stageVals ≠ 0`) the subtree's contiguous leaf spillover-slot range.
 * `SubtreePrePass.HarvestLeafArgs`, `SubtreePrePass.encHarvestLeafArgs`,
@@ -37,9 +40,14 @@ spillover slot with word frame `SubtreeSample.subtreeStepModSet`).
 
 ## Main results
 
-* `LeafHarvestFrame.to_coreModifies`, `leafHarvest_valBits_disjoint`: `CoreRegion` lifting of
-  `LeafHarvestFrame` and disjointness of its `.valStore` slice from `rootPoolValSpan h` and
-  untouched level-1 root subtrees.
+* `harvestLowMaskProg_eq_pure`, `realizesBounded_harvestLowMask`, `realizesBounded_readLeafHdr`,
+  `readLeafHdr_canonical_spec`, `rootSubtree_leaf_rep`, `leaf_read_unpack_spec`: mask equation,
+  register-only leaf-header specs, `SplitLeafRep` extraction from `RootSubtreeRep`, and canonical
+  single-ID leaf lookup/read/unpack specification.
+* `LeafHarvestFrame.to_coreModifies`, `LeafHarvestFrame.below_items`,
+  `leafHarvest_valBits_disjoint`: `CoreRegion` lifting and below-items slice preservation of
+  `LeafHarvestFrame`, and disjointness of its `.valStore` slice from `rootPoolValSpan h`, every
+  inner-node `.payload` span, and every leaf `.payload` span outside `P.InSubtree ℓ₀ u₀`.
 * `realizesBounded_harvestLeaves`, `harvestLeaves_spec`: `RealizesBounded .exact` (`work = 0`) and
   canonical `Memory.FramedTriple` for `harvestLeavesGenProg`.
 
@@ -61,7 +69,8 @@ spillover slot with word frame `SubtreeSample.subtreeStepModSet`).
 * **Mask, header, and staging**: `2 ^ lv - 1` is computed as `hp + (hp - 1)` via
   `Nat.two_pow_pred_add_sub_one` (overflow-free at `lv = 0` and `lv = w`). `readLeafHdrProg`
   reconstructs `(subIdx, header)` in registers (`6` memory calls, no `workTmpHdrOffOf` write) and
-  stays private here. `unpackLeafSpillover_framedTriple` requires strict `V < 2 ^ w`. Because
+  is exported with `harvestLowMaskProg` and `leaf_read_unpack_spec` for read-only pre-pass leaf
+  probing. `unpackLeafSpillover_framedTriple` requires strict `V < 2 ^ w`. Because
   `DynamicMatching.matching` is not monotone in sorted rank, the inner loop tracks unvisited
   matched slots against `s₀.mem` (using `readLeafSlot_congr` for `mSp > w`) and proves slot
   disjointness from injectivity of `DynamicMatching.matching` and `Finset.orderEmbOfFin`.
@@ -305,12 +314,14 @@ private theorem unrankChoose_spec {w totalBits k : ℕ} {a : UnrankChooseArgs} {
 
 /-! ## Section 2: Low-Bit Mask, Register-Only Leaf Header, and Optional Staging -/
 
-private def harvestLowMaskProg (lv : ℕ) : Memory.Prog ℕ :=
+/-- Compute the `lv`-bit mask `2 ^ lv - 1` without overflow at `lv = 0` or `lv = w`. -/
+def harvestLowMaskProg (lv : ℕ) : Memory.Prog ℕ :=
   if lv = 0 then pure 0 else do
     let hp := 1 <<< (lv - 1)
     pure (hp + (hp - 1))
 
-private theorem harvestLowMaskProg_eq_pure (lv : ℕ) :
+/-- `harvestLowMaskProg lv` reduces to `pure (2 ^ lv - 1)` for every `lv`. -/
+theorem harvestLowMaskProg_eq_pure (lv : ℕ) :
     harvestLowMaskProg lv = pure (2 ^ lv - 1) := by
   dsimp only [harvestLowMaskProg]
   by_cases h0 : lv = 0
@@ -318,7 +329,8 @@ private theorem harvestLowMaskProg_eq_pure (lv : ℕ) :
     rfl
   · rw [ite_eq_right h0, Nat.two_pow_pred_add_sub_one (Nat.pos_of_ne_zero h0)]
 
-private theorem realizesBounded_harvestLowMask :
+/-- Uniform `RealizesBounded .exact` certificate (`work = 0`) for `harvestLowMaskProg`. -/
+theorem realizesBounded_harvestLowMask :
     RealizesBounded .exact harvestLowMaskProg encode encode
       (fun w lv _ => 0 < w ∧ lv ≤ w) (fun _ _ => 0) := by
   realize
@@ -329,7 +341,8 @@ private theorem realizesBounded_harvestLowMask :
        exact Nat.one_le_two_pow)
     | fits
 
-private def readLeafHdrProg : LeafStageEnv × ℕ → Memory.Prog (ℕ × ℕ)
+/-- Reconstruct `(subIdx, header)` for leaf `u` in registers (`6` memory calls, no writes). -/
+def readLeafHdrProg : LeafStageEnv × ℕ → Memory.Prog (ℕ × ℕ)
   | (ls, u) => do
     let subOff ← leafSubBitOffGenProg (ls, u)
     let subIdx ← readBitsAtGenProg ⟨ls.mm.streamBase, subOff, ls.subBits, ls.mm.w⟩
@@ -339,7 +352,8 @@ private def readLeafHdrProg : LeafStageEnv × ℕ → Memory.Prog (ℕ × ℕ)
       ls.mm.mmTabBitOff + ls.mm.nLeaf * ls.mm.hdrBits, ls.mm.hdrBits, ls.mm.w⟩
     pure (subIdx, spillIdx + kPowN * subIdx)
 
-private def ReadLeafHdrPre (w : ℕ) : LeafStageEnv × ℕ → Memory.State → Prop
+/-- Non-exposed safety domain for `readLeafHdrProg`, discharged by `readLeafHdr_canonical_spec`. -/
+def ReadLeafHdrPre (w : ℕ) : LeafStageEnv × ℕ → Memory.State → Prop
   | (ls, u), s =>
     let pO := leafSubBitOffGenProg (ls, u)
     let pS := readBitsAtGenProg ⟨ls.mm.streamBase, lfRes s pO, ls.subBits, ls.mm.w⟩
@@ -354,7 +368,8 @@ private def ReadLeafHdrPre (w : ℕ) : LeafStageEnv × ℕ → Memory.State → 
     Fits w pkOff ∧ BitAccessPre w ⟨ls.mm.streamBase, pkOff, ls.mm.hdrBits, ls.mm.w⟩ (lfSt s₂ pP) ∧
     Fits w (lfRes s₂ pP + lfRes (lfSt s₂ pP) pK * lfRes (lfSt s pO) pS)
 
-private theorem realizesBounded_readLeafHdr :
+/-- Uniform `RealizesBounded .exact` certificate (`work = 0`) for `readLeafHdrProg`. -/
+theorem realizesBounded_readLeafHdr :
     RealizesBounded .exact readLeafHdrProg encode encode ReadLeafHdrPre (fun _ _ => 0) := by
   realize [realizesBounded_leafSubBitOffGen, realizesBounded_readBitsAtGen]
   all_goals
@@ -384,7 +399,8 @@ private abbrev leafSlotPos (h : ValidRegime U V n R p_min q_min p_max q_max) (u 
   let P := canonicalSchedule h
   leafSlotsBaseOffOf h + (u * leafN P + b) * Spillover.memBits (leafX P) (leafN P)
 
-private theorem readLeafHdr_canonical_spec {w base : ℕ} {s : Memory.State}
+/-- Canonical read-only specification (`cost ≤ 6`, frame `∅`) for `readLeafHdrProg`. -/
+theorem readLeafHdr_canonical_spec {w base : ℕ} {s : Memory.State}
     {scheme : DynamicMatching.Scheme (2 ^ (canonicalSchedule h).idBits (canonicalSchedule h).depth)
       ((canonicalSchedule h).nLow (canonicalSchedule h).depth)}
     (hU : U ≤ 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s.frontier)
@@ -537,10 +553,10 @@ theorem LeafHarvestFrame.to_coreModifies {w fr base ℓ₀ u₀ stageVals e₀ e
     exact ⟨by omega, by omega⟩
 
 /-- The `.valStore` slice of `LeafHarvestFrame.to_coreModifies` is disjoint from `rootPoolValSpan h`
-and from every descendant `.payload` span of `u₁'` when `stageVals = 0` or
-`u₁' ≠ P.ancestorAt h1₀ u₀`. -/
+and from every node `(j, v)`'s `.payload` span (`2 ≤ j ≤ depth`) when `stageVals = 0`,
+`j < P.depth`, or `¬ P.InSubtree ℓ₀ u₀ j v`. -/
 theorem leafHarvest_valBits_disjoint (h : ValidRegime U V n R p_min q_min p_max q_max)
-    {w base ℓ₀ : ℕ} (h1₀ : 1 ≤ ℓ₀) (hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth)
+    {w base ℓ₀ : ℕ} (hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth)
     (u₀ : Fin ((canonicalSchedule h).numNodes ℓ₀)) (stageVals : ℕ) :
     let P := canonicalSchedule h
     let stride := leafN P * Spillover.memBits (leafX P) (leafN P)
@@ -549,35 +565,32 @@ theorem leafHarvest_valBits_disjoint (h : ValidRegime U V n R p_min q_min p_max 
     let vp := (rootPoolEnv (canonicalTreeLayout h w base).fe).valPoolBitOff
     let valBits : Set ℕ := if stageVals = 0 then ∅ else Set.Ico (loL - vp) (hiL - vp)
     Disjoint (rootPoolValSpan h).bits valBits ∧
-      ∀ {seedPort : CoreRegion} (u₁' : Fin (P.numNodes 1)),
-        (stageVals = 0 ∨ u₁' ≠ P.ancestorAt h1₀ u₀) →
-        ∀ (j : ℕ), 2 ≤ j → j ≤ P.depth → ∀ (v : Fin (P.numNodes j)), P.InSubtree 1 u₁' j v →
+      ∀ {seedPort : CoreRegion} (j : ℕ), 2 ≤ j → j ≤ P.depth → ∀ (v : Fin (P.numNodes j)),
+        (stageVals = 0 ∨ j < P.depth ∨ ¬ P.InSubtree ℓ₀ u₀ j v) →
           Disjoint (nodeSpanWith h seedPort j v.val .payload).bits valBits := by
   intro P stride loL hiL vp valBits
   dsimp only [valBits]
   by_cases hsv : stageVals = 0
   · rw [ite_eq_left hsv]
-    exact ⟨Set.disjoint_empty _, fun _ _ _ _ _ _ _ => Set.disjoint_empty _⟩
+    exact ⟨Set.disjoint_empty _, fun _ _ _ _ _ => Set.disjoint_empty _⟩
   · rw [ite_eq_right hsv]
     have hvp : vp + P.rootValPoolCap * Nat.clog 2 P.valBound = payloadBaseOffOf h :=
       rootPoolVal_add_eq h
     have hp_sl := (canonical_region_order h).pay_sl
     refine ⟨Set.disjoint_left.mpr fun x hx1 hx2 => ?_,
-      fun u₁' hok j h2j hjd v hin => Set.disjoint_left.mpr fun x hx1 hx2 => ?_⟩
+      fun j h2j hjd v hok => Set.disjoint_left.mpr fun x hx1 hx2 => ?_⟩
     · simp only [BitSpan.bits, rootPoolValSpan, Set.mem_Ico] at hx1 hx2
       dsimp only [loL, P] at hx2 hvp
       omega
-    · have hne := hok.elim (fun h0 => absurd h0 hsv) id
-      simp only [BitSpan.bits, nodeSpanWith, Set.mem_Ico] at hx1 hx2
+    · simp only [BitSpan.bits, nodeSpanWith, Set.mem_Ico] at hx1 hx2
       by_cases hlt : j < P.depth
       · have hhi := (innerPayload_bounds_canonical h 0 0 j h2j hlt v).2
         rw [ite_eq_left hlt] at hx1
         dsimp only [nodeInnerTableEnv, innerPayloadBits, innerSlotBits, P, loL] at hhi hvp hx1 hx2
         omega
       · obtain rfl : j = P.depth := Nat.le_antisymm hjd (Nat.le_of_not_lt hlt)
-        obtain ⟨_, ha'⟩ := hin
-        have hnot : ¬ P.InSubtree ℓ₀ u₀ P.depth v := fun ⟨_, ha⟩ =>
-          hne (by rw [← ha', ← P.ancestorAt_trans h1₀ hℓ₀ v, ha])
+        have hnot : ¬ P.InSubtree ℓ₀ u₀ P.depth v :=
+          hok.elim (fun h0 => absurd h0 hsv) fun h' => h'.elim (fun h1 => absurd h1 hlt) id
         rw [inSubtree_iff_range] at hnot
         have hℓP : ℓ₀ ≤ P.depth := hℓ₀
         have hsep : v.val * stride + stride ≤ subtreeBase P ℓ₀ u₀.val P.depth * stride ∨
@@ -954,6 +967,15 @@ private theorem lRangeF_below_items {w base ℓ₀ u₀ sv cnt e₀ e₁ o wd : 
     ((Nat.le_add_right _ _).trans ((hib.slot_le_bucket (Nat.zero_le _)).trans
       (hib.bucket_le_forest.trans (r.fbo_pay.trans (r.pay_sl.trans (Nat.le_add_right _ _)))))))))
 
+/-- `LeafHarvestFrame` preserves every slice ending at or before `workSubtreeItemsOffOf P`. -/
+theorem LeafHarvestFrame.below_items {w base ℓ₀ u₀ sv e₀ e₁ o wd : ℕ} {m₀ m : ℕ → ℕ}
+    (hf : LeafHarvestFrame h w base ℓ₀ u₀ sv e₀ e₁ m₀ m)
+    (hhi : o + wd ≤ workSubtreeItemsOffOf (canonicalSchedule h)) :
+    readBitsAt (canonicalTreeLayout h w base).mm.streamBase o wd w m =
+      readBitsAt (canonicalTreeLayout h w base).mm.streamBase o wd w m₀ :=
+  lRangeF_below_items (cnt := subtreeCount (canonicalSchedule h) ℓ₀ (canonicalSchedule h).depth)
+    hf hhi
+
 variable {w base ℓ₀ rootU1 tc opMode delLeaf delId stageVals : ℕ}
   {h1₀ : 1 ≤ ℓ₀} {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth}
   {scheme : DynamicMatching.Scheme (2 ^ (canonicalSchedule h).idBits (canonicalSchedule h).depth)
@@ -1062,7 +1084,8 @@ private theorem leaf_slot_bounds_fit {u b : ℕ} {t : Memory.State}
       fun hw => ((Nat.add_le_add_left hw.le _).trans_lt hs_end).trans hfit_tb, hfr_st⟩,
     readLeafSlotGenProg_framedTriple (w := w) rfl (by omega) hs_end.le hfr_st⟩
 
-private theorem rootSubtree_leaf_rep (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w)
+/-- Extract `SplitLeafRep` for a descendant leaf `v` from its enclosing `RootSubtreeRep`. -/
+theorem rootSubtree_leaf_rep (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w)
     (v : Fin ((canonicalSchedule h).numNodes (canonicalSchedule h).depth))
     (hin : (canonicalSchedule h).InSubtree ℓ₀ u₀ (canonicalSchedule h).depth v) {mem : ℕ → ℕ}
     (hsub : RootSubtreeRep (canonicalSchedule h) w scheme st
@@ -1078,6 +1101,106 @@ private theorem rootSubtree_leaf_rep (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w)
     v (P.inSubtree_refl v)
   (splitLeafRep_core_iff h hU hV le_rfl v scheme (st.leaves v).toFixedEncoded mem).mpr
     ⟨hlf.wf, hlf.sub_eq, hlf.spill_eq, hlf.slots_eq⟩
+
+/-- Canonical leaf minimap lookup, two-word spillover-slot read, and unpack for an active leaf ID
+`idK` whose matched spillover slot agrees with `mem_base`. -/
+theorem leaf_read_unpack_spec {u : ℕ} {t : Memory.State} (hU : U ≤ 2 ^ w) (hV : V < 2 ^ w)
+    (hv : u < (canonicalSchedule h).numNodes (canonicalSchedule h).depth)
+    (hrep : SplitLeafRep (canonicalTreeLayout h w base).leafStageEnv
+      (canonicalTreeLayout h w base).sp.memBits
+      ((canonicalSchedule h).quotUniv (canonicalSchedule h).depth)
+      (canonicalSchedule h).valBound scheme u (st.leaves ⟨u, hv⟩).toFixedEncoded mem_base)
+    (hfr_t : base + totalSpaceWords h w ≤ t.frontier)
+    (hmm_t : MinimapTablesRep (canonicalTreeLayout h w base).mm
+      (leafX (canonicalSchedule h)) scheme t.mem)
+    (idK : Fin (2 ^ (canonicalSchedule h).idBits (canonicalSchedule h).depth))
+    (hdom : idK ∈ (st.leaves ⟨u, hv⟩).dom)
+    {q : Fin ((canonicalSchedule h).quotUniv (canonicalSchedule h).depth)}
+    {val : Fin (canonicalSchedule h).valBound}
+    (hqx : (st.leaves ⟨u, hv⟩).query scheme idK = some (q, val)) :
+    let P := canonicalSchedule h
+    let tl := canonicalTreeLayout h w base
+    let ln := st.leaves ⟨u, hv⟩
+    let dec := (Minimap.headerEquiv (2 ^ P.idBits P.depth) (P.nLow P.depth)
+      (Spillover.spillUniv (P.quotUniv P.depth * P.valBound) (P.nLow P.depth))).symm
+      ln.toFixedEncoded.header
+    let bU := DynamicMatching.matching scheme dec.1.val (dec.1.property.le.trans le_rfl)
+      ⟨idK, Eq.mp (congrArg (idK ∈ ·)
+        (Minimap.activeSet_eq_headerEquiv_symm ln.toFixedEncoded)) hdom⟩
+    let mSp := Spillover.memBits (leafX P) (leafN P)
+    let bOff := leafSlotsBaseOffOf h + (u * leafN P + bU.val) * mSp
+    (bOff + mSp < layoutTotalBits h → ∀ o wd, bOff ≤ o → o + wd ≤ bOff + mSp →
+      readBitsAt tl.mm.streamBase o wd w t.mem = readBitsAt tl.mm.streamBase o wd w mem_base) →
+    ∃ lkp : MinimapLookupResult,
+      let sOff := leafSlotsBaseOffOf h + (u * leafN P + lkp.slot) * mSp
+      let ml := readLeafSlot tl.mm.streamBase sOff tl.sp.memBits w t.mem
+      lkp.slot = bU.val ∧
+      MinimapLookupHeaderPre w (tl.mm, (ln.toFixedEncoded.header.val, idK.val)) t ∧
+      Memory.FramedTriple w t
+        (minimapLookupHeaderGenProg (tl.mm, (ln.toFixedEncoded.header.val, idK.val))) 6 ∅
+        (fun r s' => r = lkp ∧ s' = t) ∧
+      Fits w (u * leafN P + lkp.slot) ∧ Fits w sOff ∧
+      LeafSlotPre w ⟨tl.mm.streamBase, sOff, tl.sp.memBits, tl.mm.w⟩ t ∧
+      Memory.FramedTriple w t (readLeafSlotGenProg ⟨tl.mm.streamBase, sOff, tl.sp.memBits, tl.mm.w⟩)
+        4 ∅ (fun r s' => r = ml ∧ s' = t) ∧
+      UnpackLeafSpilloverPre w (tl.sp, ⟨lkp.spill, ml.1, ml.2⟩) t ∧
+      Memory.FramedTriple w t (unpackLeafSpilloverGenProg (tl.sp, ⟨lkp.spill, ml.1, ml.2⟩)) 0 ∅
+        (fun r s' => r = (q.val, val.val) ∧ s' = t) := by
+  intro P tl ln dec bU mSp bOff hslot_eq
+  let enc := ln.toFixedEncoded
+  let ml := readLeafSlot tl.mm.streamBase bOff tl.sp.memBits w t.mem
+  have pf := canonical_preForest_ctx h hU
+  have hfr_f := canonical_forest_frontier hfr_t
+  have hlkp_fbo : mmLookupEndOff tl.mm ≤ forestBitOffOf P :=
+    (canonical_region_order h).lkp_alt.trans (pf.alt_le_l2.trans pf.l2_lt_fbo.le)
+  have hmem : idK ∈ dec.1.val :=
+    (congrArg (idK ∈ ·) (Minimap.activeSet_eq_headerEquiv_symm enc)).mp hdom
+  let kU := dec.2 ((dec.1.val.orderIsoOfFin dec.1.property).symm ⟨idK, hmem⟩)
+  have hopt : Minimap.lookupHeader scheme enc.header idK = some (kU, bU) :=
+    Minimap.lookupHeader_of_mem le_rfl scheme enc.header hmem
+  let lkp : MinimapLookupResult :=
+    ⟨1, ((dec.1.val.orderIsoOfFin dec.1.property).symm ⟨idK, hmem⟩).val, kU.val, bU.val⟩
+  have hpk_n : readBitsAt tl.mm.streamBase (tl.mm.mmTabBitOff + tl.mm.nLeaf * tl.mm.hdrBits)
+      tl.mm.hdrBits w t.mem = Spillover.spillUniv (leafX P) tl.mm.nLeaf ^ tl.mm.nLeaf :=
+    (hmm_t.powK_eq _ le_rfl).trans (congrArg (· ^ _) hmm_t.spillRadix_eq)
+  obtain ⟨hfl, hfs, hs_end, hQw, hVw, hsl_p, hsl_ft⟩ :=
+    leaf_slot_bounds_fit hU hV hfr_t hv bU.isLt
+  have hval : ml.1 + ml.2 * 2 ^ w = (enc.slots bU).val := by
+    have hml : ml = readLeafSlot tl.mm.streamBase bOff tl.sp.memBits w mem_base :=
+      readLeafSlot_congr fun o wd ⟨h1, h2⟩ => hslot_eq hs_end o wd h1 h2
+    rw [hml, show bOff = leafSlotsBitOff tl.leafStageEnv tl.sp.memBits u + bU.val * tl.sp.memBits by
+      rw [leafSlotsBitOff, Nat.add_assoc, ← Nat.mul_assoc, ← Nat.add_mul]
+      rfl]
+    exact hrep.slots_eq bU
+  have hwf_u : Spillover.decodeVal (kU, enc.slots bU) < P.quotUniv P.depth * P.valBound :=
+    by_contra fun hdv => by
+      have his := (Minimap.wellFormed_iff_queryFin_isSome le_rfl scheme enc).mp hrep.wf idK hdom
+      simp only [Minimap.queryFin, hopt, Spillover.decode?] at his
+      exact Bool.false_ne_true (by rwa [dite_eq_right hdv, Option.isSome_none] at his)
+  obtain ⟨hun_p, hun_ft⟩ := unpackLeafSpillover_framedTriple (w := w) (Q := P.quotUniv P.depth)
+    (V := P.valBound) (n' := P.nLow P.depth) (sp := tl.sp) (sw := ⟨lkp.spill, ml.1, ml.2⟩) rfl
+    (harvest_eleven_le_w h hU) rfl hVw rfl rfl rfl hQw rfl hval
+    ((readLeafSlot_bounds tl.mm.streamBase bOff tl.sp.memBits w t.mem).1.trans_le
+      (Nat.pow_le_pow_right Nat.two_pos (Nat.min_le_right _ _))) hwf_u
+  refine ⟨lkp, rfl, ⟨forestBitOffOf P, rfl, hmm_t.nLeaf_pos, hmm_t.spillRadix_pos,
+      hmm_t.hdrBits_le_w, Nat.le_max_left 1 _, hmm_t.subEntryBits_le_w, idK.isLt,
+      enc.header.isLt.trans_eq (congrArg (tl.mm.uLeaf.choose tl.mm.nLeaf * ·) hpk_n.symm),
+      fun r hr => (Nat.pow_pos hmm_t.spillRadix_pos).trans_eq (hmm_t.powK_eq r hr).symm,
+      hmm_t.subTabOff_eq, hlkp_fbo, pf.fit_fbo, hfr_f⟩,
+    (minimapLookupHeader_framedTriple (w := w) rfl hlkp_fbo hfr_f hmm_t enc.header idK).mono le_rfl
+      fun _ _ ⟨hs', hm⟩ => by
+        dsimp only [tl, canonicalTreeLayout, canonicalMinimapEnv, leafU, leafN, leafX] at hm
+        rw [hopt] at hm
+        exact hm.elim fun _ he => ⟨he, hs'⟩,
+    hfl, hfs, hsl_p, hsl_ft, hun_p,
+    hun_ft.mono le_rfl fun qv _ ⟨hs', _, _, hq_lt, hv_lt, hmul⟩ => ⟨?_, hs'⟩⟩
+  change (Minimap.queryFin scheme enc idK).map finProdFinEquiv.symm = _ at hqx
+  simp only [Minimap.queryFin, hopt, Spillover.decode?] at hqx
+  rw [dite_eq_left hwf_u, Option.map_some,
+    (finProdFinEquiv.symm_apply_eq (y := (⟨qv.1, hq_lt⟩, ⟨qv.2, hv_lt⟩))).mpr (Fin.ext (by
+      simpa only [finProdFinEquiv_apply_val, Nat.mul_comm, Nat.add_comm] using hmul.symm))] at hqx
+  obtain ⟨hqe, hve⟩ := Prod.mk.inj (Option.some.inj hqx)
+  exact Prod.ext (congrArg Fin.val hqe) (congrArg Fin.val hve)
 
 section LeafAbbrev
 variable (ctx : HarvestLeavesCtx h w base ℓ₀ tc opMode delLeaf delId h1₀ hℓ₀ scheme st row mem_base
@@ -1157,100 +1280,6 @@ private theorem lElemK_succ {rel k : ℕ}
     (atSlot := fun i idK => ∃ hi : i < (canonicalSchedule h).nLow (canonicalSchedule h).depth,
       (st.leaves v).dom.orderEmbOfFin (st.leaves v).card_dom ⟨i, hi⟩ = idK) (k := k) hxa hxs
     (fun _ => ⟨fun ⟨_, he⟩ => he.symm.trans hxid.symm, fun he => ⟨hk, hxid.symm.trans he.symm⟩⟩) y
-
-private theorem leaf_read_unpack_spec {u k : ℕ} {t : Memory.State}
-    (hv : u < (canonicalSchedule h).numNodes (canonicalSchedule h).depth)
-    (hin : (canonicalSchedule h).InSubtree ℓ₀ u₀ (canonicalSchedule h).depth ⟨u, hv⟩)
-    (hrep : ctx.lRep ⟨u, hv⟩) (hfr_t : base + totalSpaceWords h w ≤ t.frontier)
-    (hmm_t : MinimapTablesRep (canonicalTreeLayout h w base).mm
-      (leafX (canonicalSchedule h)) scheme t.mem)
-    (hk : k < (canonicalSchedule h).nLow (canonicalSchedule h).depth)
-    (hunv : ctx.lUnvis ⟨u, hv⟩ k t.mem) {x : Fin (canonicalSchedule h).paddedUniv}
-    (hxa : x ∈ seeds.activeAt S_dom (canonicalSchedule h).depth le_rfl ⟨u, hv⟩)
-    (hxs : sl x = (canonicalSchedule h).depth)
-    (hxid : seeds.idAt (canonicalSchedule h).depth
-      (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth) le_rfl x =
-      (st.leaves ⟨u, hv⟩).dom.orderEmbOfFin (st.leaves ⟨u, hv⟩).card_dom ⟨k, hk⟩) :
-    let P := canonicalSchedule h
-    let tl := canonicalTreeLayout h w base
-    let ln := st.leaves ⟨u, hv⟩
-    let idK := ln.dom.orderEmbOfFin ln.card_dom ⟨k, hk⟩
-    let bU := leafMatchSlot scheme ln ⟨k, hk⟩
-    let sOff := leafSlotPos h u bU.val
-    let ml := readLeafSlot tl.mm.streamBase sOff tl.sp.memBits w t.mem
-    ∃ lkp : MinimapLookupResult, lkp.slot = bU.val ∧
-      MinimapLookupHeaderPre w (tl.mm, (ln.toFixedEncoded.header.val, idK.val)) t ∧
-      Memory.FramedTriple w t
-        (minimapLookupHeaderGenProg (tl.mm, (ln.toFixedEncoded.header.val, idK.val))) 6 ∅
-        (fun r s' => r = lkp ∧ s' = t) ∧
-      Fits w (u * leafN P + bU.val) ∧ Fits w sOff ∧
-      LeafSlotPre w ⟨tl.mm.streamBase, sOff, tl.sp.memBits, tl.mm.w⟩ t ∧
-      Memory.FramedTriple w t (readLeafSlotGenProg ⟨tl.mm.streamBase, sOff, tl.sp.memBits, tl.mm.w⟩)
-        4 ∅ (fun r s' => r = ml ∧ s' = t) ∧
-      UnpackLeafSpilloverPre w (tl.sp, ⟨lkp.spill, ml.1, ml.2⟩) t ∧
-      Memory.FramedTriple w t (unpackLeafSpilloverGenProg (tl.sp, ⟨lkp.spill, ml.1, ml.2⟩)) 0 ∅
-        (fun r s' => r = ((seeds.quotAt P.depth (Nat.one_le_of_lt P.two_le_depth) le_rfl x).val,
-          (valOf x).val) ∧ s' = t) := by
-  intro P tl ln idK bU sOff ml
-  let enc := ln.toFixedEncoded
-  have pf := canonical_preForest_ctx h ctx.u_le
-  have hfr_f := canonical_forest_frontier hfr_t
-  have hlkp_fbo : mmLookupEndOff tl.mm ≤ forestBitOffOf P :=
-    (canonical_region_order h).lkp_alt.trans (pf.alt_le_l2.trans pf.l2_lt_fbo.le)
-  let dec := (Minimap.headerEquiv (2 ^ P.idBits P.depth) (P.nLow P.depth)
-    (Spillover.spillUniv (P.quotUniv P.depth * P.valBound) (P.nLow P.depth))).symm enc.header
-  have hmem : idK ∈ dec.1.val := (congrArg (idK ∈ ·) (Minimap.activeSet_eq_headerEquiv_symm enc)).mp
-    (Finset.orderEmbOfFin_mem ln.dom ln.card_dom ⟨k, hk⟩)
-  let kU := dec.2 ((dec.1.val.orderIsoOfFin dec.1.property).symm ⟨idK, hmem⟩)
-  have hopt : Minimap.lookupHeader scheme enc.header idK = some (kU, bU) :=
-    Minimap.lookupHeader_of_mem le_rfl scheme enc.header hmem
-  let lkp : MinimapLookupResult :=
-    ⟨1, ((dec.1.val.orderIsoOfFin dec.1.property).symm ⟨idK, hmem⟩).val, kU.val, bU.val⟩
-  have hpk_n : readBitsAt tl.mm.streamBase (tl.mm.mmTabBitOff + tl.mm.nLeaf * tl.mm.hdrBits)
-      tl.mm.hdrBits w t.mem = Spillover.spillUniv (leafX P) tl.mm.nLeaf ^ tl.mm.nLeaf :=
-    (hmm_t.powK_eq _ le_rfl).trans (congrArg (· ^ _) hmm_t.spillRadix_eq)
-  obtain ⟨hfl, hfs, hs_end, hQw, hVw, hsl_p, hsl_ft⟩ :=
-    leaf_slot_bounds_fit ctx.u_le ctx.v_lt hfr_t hv bU.isLt
-  have hval : ml.1 + ml.2 * 2 ^ w = (enc.slots bU).val := by
-    have hml : ml = readLeafSlot tl.mm.streamBase sOff tl.sp.memBits w mem_base :=
-      readLeafSlot_congr fun o wd ⟨h1, h2⟩ => (hunv ⟨k, hk⟩ le_rfl o wd h1 h2).trans
-        (ctx.leaf_eq o wd ((Nat.le_add_right _ _).trans h1) (h2.trans hs_end.le))
-    rw [hml, show sOff = leafSlotsBitOff tl.leafStageEnv tl.sp.memBits u + bU.val * tl.sp.memBits by
-      rw [leafSlotsBitOff, Nat.add_assoc, ← Nat.mul_assoc, ← Nat.add_mul]
-      rfl]
-    exact hrep.slots_eq bU
-  have hwf_u : Spillover.decodeVal (kU, enc.slots bU) < P.quotUniv P.depth * P.valBound :=
-    by_contra fun hdv => by
-      have his := (Minimap.wellFormed_iff_queryFin_isSome le_rfl scheme enc).mp hrep.wf idK
-        (Finset.orderEmbOfFin_mem ln.dom ln.card_dom ⟨k, hk⟩)
-      simp only [Minimap.queryFin, hopt, Spillover.decode?] at his
-      exact Bool.false_ne_true (by rwa [dite_eq_right hdv, Option.isSome_none] at his)
-  obtain ⟨hun_p, hun_ft⟩ := unpackLeafSpillover_framedTriple (w := w) (Q := P.quotUniv P.depth)
-    (V := P.valBound) (n' := P.nLow P.depth) (sp := tl.sp) (sw := ⟨lkp.spill, ml.1, ml.2⟩) rfl
-    (harvest_eleven_le_w h ctx.u_le) rfl hVw rfl rfl rfl hQw rfl hval
-    ((readLeafSlot_bounds tl.mm.streamBase sOff tl.sp.memBits w t.mem).1.trans_le
-      (Nat.pow_le_pow_right Nat.two_pos (Nat.min_le_right _ _))) hwf_u
-  refine ⟨lkp, rfl, ⟨forestBitOffOf P, rfl, hmm_t.nLeaf_pos, hmm_t.spillRadix_pos,
-      hmm_t.hdrBits_le_w, Nat.le_max_left 1 _, hmm_t.subEntryBits_le_w, idK.isLt,
-      enc.header.isLt.trans_eq (congrArg (tl.mm.uLeaf.choose tl.mm.nLeaf * ·) hpk_n.symm),
-      fun r hr => (Nat.pow_pos hmm_t.spillRadix_pos).trans_eq (hmm_t.powK_eq r hr).symm,
-      hmm_t.subTabOff_eq, hlkp_fbo, pf.fit_fbo, hfr_f⟩,
-    (minimapLookupHeader_framedTriple (w := w) rfl hlkp_fbo hfr_f hmm_t enc.header idK).mono le_rfl
-      fun _ _ ⟨hs', hm⟩ => by
-        dsimp only [tl, canonicalTreeLayout, canonicalMinimapEnv, leafU, leafN, leafX] at hm
-        rw [hopt] at hm
-        exact hm.elim fun _ he => ⟨he, hs'⟩,
-    hfl, hfs, hsl_p, hsl_ft, hun_p,
-    hun_ft.mono le_rfl fun qv _ ⟨hs', _, _, hq_lt, hv_lt, hmul⟩ => ⟨?_, hs'⟩⟩
-  have hqx := (ctx.store_sem ⟨u, hv⟩ hin).query_eq x hxa hxs
-  rw [hxid] at hqx
-  change (Minimap.queryFin scheme enc idK).map finProdFinEquiv.symm = _ at hqx
-  simp only [Minimap.queryFin, hopt, Spillover.decode?] at hqx
-  rw [dite_eq_left hwf_u, Option.map_some,
-    (finProdFinEquiv.symm_apply_eq (y := (⟨qv.1, hq_lt⟩, ⟨qv.2, hv_lt⟩))).mpr (Fin.ext (by
-      simpa only [finProdFinEquiv_apply_val, Nat.mul_comm, Nat.add_comm] using hmul.symm))] at hqx
-  obtain ⟨hqe, hve⟩ := Prod.mk.inj (Option.some.inj hqx)
-  exact Prod.ext (congrArg Fin.val hqe) (congrArg Fin.val hve)
 
 private theorem leafAcc_snoc_stage {rel k e e' : ℕ} {t t₁ t₂ : Memory.State}
     (hv : subtreeBase (canonicalSchedule h) ℓ₀ u₀.val (canonicalSchedule h).depth + rel <
@@ -1378,8 +1407,13 @@ private theorem harvestLeaf_elem_emit {rel k emitIdx rem' : ℕ} {t : Memory.Sta
   let bU := leafMatchSlot scheme ln ⟨k, hk⟩
   have hfr_t := ctx.frontier_le.trans_eq hI.1.frontier_eq.symm
   obtain ⟨lkp, hlkp_s, hlk_p, hlk_ft, hfl, hfs, hsl_p, hsl_ft, hun_p, hun_ft⟩ :=
-    leaf_read_unpack_spec ctx hv hin hrep hfr_t (lRangeF_mm hI.2 ctx.mm_rep) hk hunv hxa hxs hxid
-  obtain ⟨_, _, hr_lk, hs_lk, hlk_eq, _, rfl, rfl⟩ := hlk_ft.exists_eq
+    leaf_read_unpack_spec ctx.u_le ctx.v_lt hv hrep hfr_t (lRangeF_mm hI.2 ctx.mm_rep)
+      (ln.dom.orderEmbOfFin ln.card_dom ⟨k, hk⟩) (Finset.orderEmbOfFin_mem ln.dom ln.card_dom _)
+      (hxid ▸ (ctx.store_sem ⟨u, hv⟩ hin).query_eq x hxa hxs)
+      fun hs_end o wd h1 h2 => (hunv ⟨k, hk⟩ le_rfl o wd h1 h2).trans
+        (ctx.leaf_eq o wd ((Nat.le_add_right _ _).trans h1) (h2.trans hs_end.le))
+  obtain ⟨_, _, hr_lk, hs_lk, hlk_eq, _, hrlk, rfl⟩ := hlk_ft.exists_eq
+  rw [hrlk] at hr_lk hlk_eq
   obtain ⟨_, _, hr_sl, hs_sl, hsl_eq, _, rfl, rfl⟩ := hsl_ft.exists_eq
   obtain ⟨_, _, hr_un, hs_un, hun_eq, _, rfl, rfl⟩ := hun_ft.exists_eq
   obtain ⟨hst_p, hst_ft⟩ := maybeStageLowVal_canonical_spec (stageVals := stageVals)
@@ -1399,8 +1433,7 @@ private theorem harvestLeaf_elem_emit {rel k emitIdx rem' : ℕ} {t : Memory.Sta
         ⟨hS, harvest_nodeAt_of_inSubtree hℓ₀ le_rfl hin hn⟩, hs.ge, Nat.lt_succ_of_le hs.le, hd⟩
   have he_lt := hI.1.res_lt_cap hsub
     (Finset.mem_filter.mpr ⟨mem_activeAt_iff.mpr ⟨hxS, hnx0⟩, hxs.ge,
-      Nat.lt_succ_of_le hxs.le, hndel⟩)
-    hfk ctx.emit_cap
+      Nat.lt_succ_of_le hxs.le, hndel⟩) hfk ctx.emit_cap
   have hps := canonical_slotCode_parts_lt_shiftBits h h1₀ hℓ₀
   obtain ⟨hem_p, hem_ft⟩ := stepUpAndEmit_canonical_spec ctx.u_le (hfr_t.trans_eq hfr₁.symm)
     hwf₁ hsd₁ h1₀ hℓ₀ le_rfl hnx0 (valOf x) (hrel.trans (hps.subtreeCount_lt P.depth hℓ₀ le_rfl))
@@ -1416,18 +1449,19 @@ private theorem harvestLeaf_elem_emit {rel k emitIdx rem' : ℕ} {t : Memory.Sta
   refine ⟨⟨hlk_p, ?_⟩, ?_⟩
   · dsimp only [e, HarvestLeavesCtx.lArgs, TreeLayout.leafStageEnv, canonicalEmitCoordEnv,
       lfRes, lfSt]
-    rw [hr_lk, hs_lk, hlkp_s,
-      show tl.dl.leafSlotsBaseOff + (u * tl.mm.nLeaf + bU.val) * tl.sp.memBits =
-        leafSlotPos h u bU.val from rfl, hr_sl, hs_sl, hr_un, hs_un,
-      show tl.mm.w = w from rfl, hs_st]
-    exact ⟨hfl, hfs, hsl_p, hun_p, hst_p, hem_p⟩
+    rw [hr_lk, hs_lk,
+      show tl.dl.leafSlotsBaseOff + (u * tl.mm.nLeaf + lkp.slot) * tl.sp.memBits =
+        leafSlotPos h u lkp.slot from rfl, hr_sl, hs_sl, hr_un, hs_un, show tl.mm.w = w from rfl]
+    refine ⟨hfl, hfs, hsl_p, hun_p, ?_⟩
+    rw [show lkp.slot = bU.val from hlkp_s, hs_st]
+    exact ⟨hst_p, hem_p⟩
   · dsimp only [e, HarvestLeavesCtx.lArgs, TreeLayout.leafStageEnv, canonicalEmitCoordEnv]
-    refine hlk_eq.call_eq (Set.empty_subset _) ?_
-    rw [hlkp_s]
-    exact hsl_eq.call_eq (Set.empty_subset _) (hun_eq.call_eq (Set.empty_subset _)
-      (hst_eq.call_eq subset_rfl (hem_ft.call (c₂ := 0) hq_sub fun _ _ hp₂ _ =>
-        .pure ⟨rfl, leafAcc_snoc_stage ctx hv hin hrel hk (hI.1.res_le_cap hsub ctx.emit_cap).1
-          he_lt hxa hxs hndel hxid hfk hI hunv hfr₁ hrd₁ hout₁ hp₂⟩)))
+    refine hlk_eq.call_eq (Set.empty_subset _) (hsl_eq.call_eq (Set.empty_subset _)
+      (hun_eq.call_eq (Set.empty_subset _) ?_))
+    rw [show lkp.slot = bU.val from hlkp_s]
+    exact hst_eq.call_eq subset_rfl (hem_ft.call (c₂ := 0) hq_sub fun _ _ hp₂ _ =>
+      .pure ⟨rfl, leafAcc_snoc_stage ctx hv hin hrel hk (hI.1.res_le_cap hsub ctx.emit_cap).1
+        he_lt hxa hxs hndel hxid hfk hI hunv hfr₁ hrd₁ hout₁ hp₂⟩)
 
 private theorem harvestLeaf_elem_step {rel k remRank emitIdx : ℕ} {t : Memory.State}
     (hrel : rel < subtreeCount (canonicalSchedule h) ℓ₀ (canonicalSchedule h).depth)
@@ -1500,7 +1534,7 @@ private theorem harvestLeaf_node_step {rel emitIdx : ℕ} {t : Memory.State}
       (ctx.lNodeInv rootU1 stageVals (rel + 1)) := by
   intro P env
   let tl := canonicalTreeLayout h w base
-  obtain ⟨hv, hin⟩ := harvest_inSubtree_of_rel hℓ₀ u₀ hrel
+  obtain ⟨hv, hin⟩ := inSubtree_of_rel hℓ₀ u₀ hrel
   let u := subtreeBase P ℓ₀ u₀.val P.depth + rel
   let v : Fin (P.numNodes P.depth) := ⟨u, hv⟩
   let ln := st.leaves v
@@ -1760,10 +1794,11 @@ private example :
       (hl.trans_le ((Nat.add_le_add_left hc.le _).trans ctx.emit_cap)) (fun _ => ⟨h1d, u₁.isLt⟩)⟩
   obtain ⟨r₀, s₀', hp0, hm0⟩ := hgo 0
   obtain ⟨r₁, s₁', hp1, hm1⟩ := hgo 1
-  obtain ⟨hdp0, hds0⟩ := leafHarvest_valBits_disjoint h (w := w) (base := 0) le_rfl h1d u₁ 0
-  obtain ⟨hdp1, _⟩ := leafHarvest_valBits_disjoint h (w := w) (base := 0) le_rfl h1d u₁ 1
+  obtain ⟨hdp0, hds0⟩ := leafHarvest_valBits_disjoint h (w := w) (base := 0) h1d u₁ 0
+  obtain ⟨hdp1, _⟩ := leafHarvest_valBits_disjoint h (w := w) (base := 0) h1d u₁ 1
   exact ⟨⟨r₀, s₀', hp0, harvestFootprint_preserves_rootSubtree (Or.inl rfl) hm0
-      (hds0 u₁ (Or.inl rfl)) (by simpa only [TreeSchedule.ancestorAt_refl] using ctx.subtree_rep),
+      (fun j h2 hjd v _ => hds0 j h2 hjd v (Or.inl rfl))
+      (by simpa only [TreeSchedule.ancestorAt_refl] using ctx.subtree_rep),
     harvestFootprint_preserves_pool hm0 hdp0 hpool,
     harvestFootprint_preserves_pot le_rfl le_rfl hm0⟩,
     ⟨r₁, s₁', hp1, harvestFootprint_preserves_pool hm1 hdp1 hpool,

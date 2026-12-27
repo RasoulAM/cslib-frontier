@@ -8,7 +8,9 @@ module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
+import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
 import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.FineGrained.SATVariantsSH
 import CslibFrontier.Computability.Complexity.FineGrained.SatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.Schaefer
 import CslibFrontier.Computability.Complexity.FineGrained.SharpSatisfiabilityHypothesis
@@ -218,6 +220,49 @@ register_result "sh-iff-schaefer-cspsat" where
     uses binary variable labels and the time bound allows polynomial overhead in encoded input \
     length. The exact-arity language permits repeated variables and constraints and rejects \
     malformed scopes."
+
+register_result "rsh-sat-three-occurrences" where
+  title := "Randomized SH gives clause-count and variable-count bounds for 3SAT-3"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Theorem 7.1(b) (randomized transfer framework)",
+      locator := "arXiv:2611.02650v2, §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.rSH.not_solvesWithErrorInPowerExpTime_threeSATThree_numVars,
+    Cslib.Complexity.rSH.not_solvesWithErrorInPowerExpTime_threeSATThree_length
+  ]
+  scope := "Under randomized SH, width-three 3SAT with at most three literal occurrences \
+    per variable admits no bounded-error multitape solver at a fixed positive exponent \
+    power below one in the occurring-variable count or the clause count. The binary CNF \
+    encoding and the width and occurrence guards are part of the language. The solver may err \
+    with probability at most one third on either answer. The time bound applies on every seed \
+    and includes seed preparation and polynomial overhead in the input length."
+
+register_result "rsh-planar-sat-three-occurrences" where
+  title := "Randomized SH gives variable-count lower bounds for planar SAT"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Theorem 7.1(b) (randomized transfer framework)",
+      locator := "arXiv:2611.02650v2, §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.rSH.not_solvesWithErrorInPowerExpTime_planarThreeSATThree,
+    Cslib.Complexity.rSH.not_solvesWithErrorInPowerExpTime_planarPositiveOneInExactThreeSATThree,
+    Cslib.Complexity.rSH.not_solvesWithErrorInPowerExpTime_planarPositiveOneInThreeSATThree
+  ]
+  scope := "A native application of the randomized exponent-transfer framework to quadratic \
+    planarization. Under randomized SH, every fixed power 0 < p < 1/2 is excluded in time \
+    2^O((n+1)^p) times a polynomial in encoded input length, where n counts occurring variables. \
+    The seeded multitape solver has error at most one third and a worst-case time bound over \
+    seeds. The formula-only languages require existence of an orthogonal incidence drawing \
+    and at most three literal occurrences per variable. The range includes ordinary width-three \
+    SAT and positive exact-one SAT with either exactly three distinct variables per clause or \
+    width at most three."
 
 register_result "sh-max-three-sat-search-approximation" where
   title := "Max-3SAT search approximation lower bounds under SH and randomized SH"

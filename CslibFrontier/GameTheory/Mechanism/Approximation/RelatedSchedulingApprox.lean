@@ -25,16 +25,19 @@ Archer–Tardos characterization and related-machine model in
   `jobLB`, `makespanLB`, `makespanLBOf` (**Lemma 12.3**, p. 306), plus shared monotonicity and
   large-cost helpers.
 * `RelatedSchedulingApprox.FractionalRounding`: sequential fractional allocation (`fracJobWork`,
-  `fracLoadSorted`, `fracWork`, **Definition 12.4, Lemmas 12.5–12.6**, pp. 306–307, correcting the
+  `fracLoadSorted`, `fracWork`, **Definition 12.4, Lemmas 12.5-12.6**, pp. 306-307, correcting the
   printed speed-direction typo on p. 307), coupled uniform-threshold randomized rounding
-  (`coupledRoundSorted`, `coupledRoundAlloc`, `coupledRoundMechanism`, **Definition 12.7,
-  Theorem 12.8**, pp. 307–308), and natural deterministic greedy rounding (`greedyRoundAlloc`,
-  **Exercise 12.3**, p. 328: `2`-approximation and non-monotonicity refutation).
-* `RelatedSchedulingApprox.AAS`: Andelman–Azar–Sorani virtual-speed rounding (`aasExponent`,
+  (`coupledRoundSorted`, `coupledRoundAlloc`, `coupledRoundMechanism`,
+  `coupledRoundExPostPayment`, **Definition 12.7, Theorem 12.8**, pp. 307-308, with Archer-Tardos
+  mechanisms requiring `[Nontrivial M]` and nonnegative job weights), and natural deterministic
+  greedy rounding (`greedyRoundAlloc`, **Exercise 12.3**, p. 328: `2`-approximation and
+  non-monotonicity refutation).
+* `RelatedSchedulingApprox.AAS`: Andelman-Azar-Sorani virtual-speed rounding (`aasExponent`,
   `aasVirtualSpeedFrom`), greedy prefix assignment (`prefixSumNat`, `aasNextEnd`, `aasEndIdx`,
   `aasAssignSorted`), Observation 1, deterministic `5`-approximation (`aasAlloc`, `aasWork`),
-  unit-cost antitonicity (**Lemma 12.10**), integrable tails, and deterministic DSIC / IR mechanism
-  (`aasMechanism`, **Definition 12.9, Theorem 12.11**, pp. 308–309).
+  unit-cost antitonicity (**Lemma 12.10**), and (for `[Nontrivial M]` and nonnegative job weights)
+  integrable tails and deterministic DSIC / IR mechanism (`aasMechanism`, **Definition 12.9,
+  Theorem 12.11**, pp. 308-309).
 
 No machine-model running-time claim is made (the polynomial-time clauses of Theorems 12.8 and 12.11
 remain tracked under `#7789`).

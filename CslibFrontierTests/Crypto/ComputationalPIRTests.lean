@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
+import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.PIR.Computational.EpochPIR
 import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicaliFamily
 import CslibFrontier.Crypto.Protocols.PIR.Computational.GoldwasserMicaliRecursiveFamily
@@ -16,13 +17,9 @@ import CslibFrontier.Crypto.Protocols.PIR.Computational.LWEFamily
 import CslibFrontier.Crypto.Protocols.PIR.Computational.PaillierFamily
 import CslibFrontier.Crypto.Protocols.PIR.Computational.PartitionedSecurity
 import CslibFrontier.Crypto.Protocols.PIR.Preprocessing.Concrete
-import CslibFrontier.Init
 import CslibFrontier.Probability.PMF.Uniform
-import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum.Prime
-import Mathlib.Tactic.Ring
 
 /-!
 # Computational PIR scheme and preprocessing tests
@@ -299,6 +296,106 @@ example :
     simpa only [gmMatrixReconstructWord, sk, hans, frames_encList, List.map_cons, List.map_nil,
       encBits_apply, show 3 / 2 = 1 from rfl, List.getD_cons_succ, List.getD_cons_zero,
       GoldwasserMicali.decrypt_encProd] using hdec
+
+/-- Positive and boundary witness for removing the zero-error `hsize` premise: constant/fallback
+`blumModulus77` (`7.size = 3 < 4`) jointly satisfies every non-hardness premise (`hblum`,
+`hupper`, `hgen`, `hs`) of `gmMatrixFamily_blum_secure_sublinear_efficient`,
+`gmRecursiveFamily_blum_sublinear`, and `gmRecursiveFamily_textbook_sublinear`, while failing
+`QuadraticResiduosityHard` (since `77 = 7 * 11` factors in constant time). -/
+example :
+    let gen : ℕ → ProbComp ModulusDesc := fun _ => pure blumModulus77
+    blumModulus77.p.size < 4 ∧
+      (∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q) ∧
+      (∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
+        d.p.size ≤ 4 * (n + 1) ^ 1 ∧ d.q.size ≤ 4 * (n + 1) ^ 1) ∧
+      IsPPTOn encUnary encModulusDesc gen ∧
+      ComputableInPolyTime (fun n : ℕ => n + 1) encUnary encUnary ∧
+      ¬ QuadraticResiduosityHard (fun n => ProbComp.eval (gen n)) := by
+  intro gen
+  have hsupp : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, d = blumModulus77 := by
+    intro n d hd
+    simpa [gen] using hd
+  refine ⟨by decide,
+    fun n d hd => hsupp n d hd ▸ isBlumModulus_77,
+    fun n d hd => by
+      rw [hsupp n d hd]
+      have h4 : 4 ≤ 4 * (n + 1) ^ 1 := by simp
+      exact ⟨(Nat.size_le.mpr (by decide)).trans h4, (Nat.size_le.mpr (by decide)).trans h4⟩,
+    by simp only [gen]; realize_ppt,
+    by realize_ppt,
+    fun hQR => ?_⟩
+  have hfac := hQR.modulusFactoringHard
+  have hneg := hfac (fun _ _ => pure (7, 11)) (by realize_ppt)
+  have heval : ∀ n, modulusFactoringGame (fun k => (ProbComp.eval (gen k)).map ModulusDesc.modulus)
+      (fun _ _ => pure (7, 11)) n = PMF.pure true := fun n => by
+    simp [modulusFactoringGame, gen, ModulusDesc.modulus, blumModulus77]
+  simp only [heval] at hneg
+  exact not_negligible_const (by simp [Game.succProbability]) hneg
+
+/-- Conditional instantiation of all three bundled Goldwasser-Micali PIR theorems
+(`gmMatrixFamily_blum_secure_sublinear_efficient`, `gmRecursiveFamily_blum_sublinear`,
+`gmRecursiveFamily_textbook_sublinear`) without any prime bit-length lower bound `hsize`. -/
+example {gen : ℕ → ProbComp ModulusDesc}
+    (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
+    (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
+      d.p.size ≤ 4 * (n + 1) ^ 1 ∧ d.q.size ≤ 4 * (n + 1) ^ 1)
+    (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n))
+    (hgen : IsPPTOn encUnary encModulusDesc gen) :
+    (gmMatrixFamily (GoldwasserMicali.blumKeyGen gen) (fun n => n + 1)).IsChosenIndexPrivate
+        (fun n => encFinNat ((n + 1) ^ 2)) ∧
+      (gmRecursiveFamily (GoldwasserMicali.blumKeyGen gen) (2 * 2)
+        (recursiveSide 2 1)).IsChosenIndexPrivate
+          (fun n => encFinNat (recursiveSide 2 1 n ^ (2 * 2))) ∧
+      (gmRecursiveFamily (GoldwasserMicali.textbookKeyGen gen) (2 * 2)
+        (recursiveSide 2 1)).IsChosenIndexPrivate
+          (fun n => encFinNat (recursiveSide 2 1 n ^ (2 * 2))) :=
+  ⟨(gmMatrixFamily_blum_secure_sublinear_efficient hblum hupper hQR hgen (by realize_ppt)).2.1,
+    (gmRecursiveFamily_blum_sublinear (m := 2) (a := 1) (C := 4)
+      (by decide) hblum hupper hQR hgen).2.1,
+    (gmRecursiveFamily_textbook_sublinear (m := 2) (a := 1) (C := 4)
+      (by decide) hupper hQR hgen).2.1⟩
+
+/-- Concrete recursive answer and reconstruction check on `N = 77 = 7 * 11` (`L = 7`, `d = 2`,
+`s = 2`) over database `[false, true, true, false]`: hoisted `gmRecAnswerWord` agrees with
+`flattenAnswer ... (gmRecAnswer ...)` and `gmRecReconstructWord` recovers both `true` (flat index
+`1`) and `false` (flat index `3`). -/
+example :
+    let db : List Bool := [false, true, true, false]
+    let x : (Fin 2 → Fin 2) → Bool := fun idx => db.getD (finFunctionFinEquiv idx).val false
+    let cts₁ : List ℕ := [1, 76, 76, 1]
+    let cts₂ : List ℕ := [1, 76, 1, 76]
+    flattenAnswer 7 2 (gmRecAnswer 77 7 2 2 x fun m => (cts₁.drop (m.val * 2)).take 2) =
+        gmRecAnswerWord 77 7 2 2 db cts₁ ∧
+      gmRecReconstructWord 7 11 7 2 (gmRecAnswerWord 77 7 2 2 db cts₁) = true ∧
+      gmRecReconstructWord 7 11 7 2 (gmRecAnswerWord 77 7 2 2 db cts₂) = false := by
+  intro db x cts₁ cts₂
+  have hflat (cts : List ℕ) :
+      flattenAnswer 7 2 (gmRecAnswer 77 7 2 2 x fun m => (cts.drop (m.val * 2)).take 2) =
+        gmRecAnswerWord 77 7 2 2 db cts :=
+    flattenAnswer_gmRecAnswer 77 7 2 2 x db cts _ rfl (fun _ => rfl) (fun _ => rfl)
+  let k := GoldwasserMicali.KeyDesc.ofBlum blumModulus77 isBlumModulus_77
+  have h1 : GoldwasserMicali.ciphertext k.modulus k.z false 1 = 1 := by
+    simp [GoldwasserMicali.ciphertext, k, GoldwasserMicali.KeyDesc.ofBlum,
+      GoldwasserMicali.KeyDesc.modulus, blumModulus77, powMod_of_ne_zero]
+  have h76 : GoldwasserMicali.ciphertext k.modulus k.z true 1 = 76 := by
+    simp [GoldwasserMicali.ciphertext, k, GoldwasserMicali.KeyDesc.ofBlum,
+      GoldwasserMicali.KeyDesc.modulus, blumModulus77, powMod_of_ne_zero]
+  have hdec (cts : List ℕ) (hcts : cts.length = 4) (idx : Fin 2 → Fin 2)
+      (henc : ∀ (m : Fin 2) (j : ℕ) (hj : j < 2),
+        ((cts.drop (m.val * 2)).take 2)[j]'(by
+          simp only [List.length_take, List.length_drop, hcts]; omega) =
+          GoldwasserMicali.ciphertext k.modulus k.z
+            ((oneHotBits 2 (idx m))[j]'(by simp [hj])) 1) :
+      gmRecReconstructWord 7 11 7 2 (gmRecAnswerWord 77 7 2 2 db cts) = x idx := by
+    rw [← hflat cts, ← gmRecReconstruct_unflattenAnswer, unflattenAnswer_flattenAnswer]
+    exact gmRecReconstruct_gmRecAnswer k (L := 7) (by decide) 2 x _ idx
+      (fun m => by simp only [List.length_take, List.length_drop, hcts]; omega)
+      (fun m j hj => ⟨1, by decide, henc m j hj⟩)
+  refine ⟨hflat cts₁, ?_, ?_⟩
+  · exact (hdec cts₁ rfl ![1, 0] fun m j hj => by
+      fin_cases m <;> interval_cases j <;> simp [cts₁, oneHotBits, h1, h76]).trans (by decide)
+  · exact (hdec cts₂ rfl ![1, 1] fun m j hj => by
+      fin_cases m <;> interval_cases j <;> simp [cts₂, oneHotBits, h1, h76]).trans (by decide)
 
 end CslibFrontierTests.Crypto.ComputationalPIRGoldwasserMicaliFamily
 

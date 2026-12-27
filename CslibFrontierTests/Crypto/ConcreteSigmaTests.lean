@@ -1483,6 +1483,41 @@ private theorem lyub_simulation_indistinguishable_one :
   push_cast
   linarith [hsqrt]
 
+private abbrev goodGuessParams : LyubashevskyParams :=
+  { n := 1, m := 2, k := 1, width := 4, q := 7, γ := 2, β := 1 }
+
+/-- Concrete `1 < p.q` boundary check on `wordAcceptanceGame`: at `q = 7 > 1` (`β = 1 ≤ 2 = γ`),
+`lyubashevskyGuessingProver` achieves success probability at least `1 / 2` and refutes `< 1 / 2`
+bounds, whereas at `q = 1` every prover achieves success probability `0`. -/
+example (A : MaliciousProver LyubashevskyParams) :
+    ((2 : ℝ≥0)⁻¹ ≤ Game.succProbability
+      (wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding goodGuessParams (0, 0)
+        lyubashevskyGuessingProver 0)) ∧
+    ¬ Game.SuccWithin
+      (wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding goodGuessParams (0, 0))
+      (fun _ (_ : Unit) B => B = lyubashevskyGuessingProver)
+      (fun _ _ => (4 : ℝ≥0)⁻¹) ∧
+    Game.succProbability
+      (wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding
+        { goodGuessParams with q := 1 } (0, 0) A 0) =
+      0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · simpa using inv_two_pow_le_succProbability_lyubashevskyAcceptance_guessing
+      goodGuessParams (0, 0) (by decide) (by decide) 0
+  · exact not_succWithin_lyubashevskyAcceptance_of_guessing goodGuessParams (0, 0)
+      (by decide) (by decide) (n₀ := 0) (r := ()) rfl (by norm_num)
+  · have hno (ww : List Bool) (c : BitString ({ goodGuessParams with q := 1 }.k))
+        (zw : List Bool) :
+        ¬ AcceptsWord lyubashevskyFamily lyubashevskyEncoding
+          { goodGuessParams with q := 1 } (0, 0) ww c zw := by
+      rintro ⟨_, _, _, _, hacc⟩
+      simp [Accepts, lyubashevskyFamily, goodGuessParams] at hacc
+    have hfalse : wordAcceptanceGame lyubashevskyFamily lyubashevskyEncoding
+        { goodGuessParams with q := 1 } (0, 0) A 0 = PMF.pure false := by
+      simp only [wordAcceptanceGame, acceptanceGame, PMF.monad_bind_eq_bind,
+        PMF.monad_pure_eq_pure, hno, decide_false, PMF.bind_const]
+    simp [hfalse, Game.succProbability]
+
 end CslibFrontierTests.Crypto.ConcreteLyubashevsky
 
 end ConcreteLyubashevskySection

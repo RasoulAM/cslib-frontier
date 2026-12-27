@@ -11,7 +11,6 @@ import CslibFrontier.Crypto.Computational.CocksIBE.Security
 import Mathlib.Tactic.NormNum.Prime
 import CslibFrontier.Crypto.Computational.Encryption.PublicKeyCPA
 import CslibFrontier.Crypto.Computational.GoldwasserMicali.Concrete
-import CslibFrontier.Crypto.Computational.GoldwasserMicali.TextbookKeyGen
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Event
@@ -223,15 +222,14 @@ example : IsPPTOn encQRInput encBool
     (fun input => blumQRDistinguisher constBitAdversary input.1 input.2) :=
   isPPTOn_blumQRDistinguisher constBitAdversary_isPPT
 
-/-- The headline theorem: quadratic residuosity relative to a Blum-modulus generator with `n`-bit
-primes is the only assumption. -/
+/-- The headline theorem: quadratic residuosity relative to a Blum-modulus generator is the only
+assumption (with no separate prime bit-length lower bound). -/
 example {gen : ℕ → ProbComp ModulusDesc}
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     Negligible fun n =>
       Encryption.advantage (Encryption.game (blumKeyGen gen) encrypt constBitAdversary) n :=
-  indcpa_blumGoldwasserMicali hblum hsize hQR constBitAdversary constBitAdversary_isPPT
+  indcpa_blumGoldwasserMicali hblum hQR constBitAdversary constBitAdversary_isPPT
 
 noncomputable def constWordAdversary : Encryption.WordAdversary where
   choose _ _ := pure { msg₀ := [false, false], msg₁ := [true, false], state := [] }
@@ -296,7 +294,7 @@ theorem size_blumWitnessGen (n : ℕ) :
 /-- At `blumWitnessGen`, quadratic residuosity is the headline's only premise. -/
 example (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (blumWitnessGen n)) :
     Encryption.INDCPA (blumKeyGen blumWitnessGen) encrypt :=
-  indcpa_blumGoldwasserMicali isBlum_blumWitnessGen size_blumWitnessGen hQR
+  indcpa_blumGoldwasserMicali isBlum_blumWitnessGen hQR
 
 /-- At `blumWitnessGen`, quadratic residuosity is also the only remaining premise for
 single-identity public-key Cocks IND-CPA security (`CocksIBE.indcpa_cocksPKE`). -/
@@ -427,31 +425,29 @@ theorem ofNonresidues_and_bound_checks_65 (n : ℕ) (z_p z_q : ℕ) {r : ℕ} (h
 
 /-- `indcpa_textbookGoldwasserMicali` and `wordINDCPA_textbookGoldwasserMicali` yield single-bit
 `INDCPA`, multi-bit `WordINDCPA`, and oracle-CPA security `WordINDCPAOracle` without any
-Blum-modulus or ideal-key hypothesis. -/
+Blum-modulus, prime-size lower bound, or ideal-key hypothesis. -/
 theorem textbookINDCPA_and_wordINDCPA_and_oracle {gen : ℕ → ProbComp ModulusDesc}
     {sizeBound : ℕ → ℕ} (hbound : PolynomiallyBounded sizeBound)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     INDCPA (textbookKeyGen gen) encrypt ∧
       WordINDCPA (textbookKeyGen gen) encryptWord ∧
       WordINDCPAOracle (textbookKeyGen gen) encryptWord := by
-  have h1 := indcpa_textbookGoldwasserMicali hsize hQR
-  have hw := wordINDCPA_textbookGoldwasserMicali hbound hsize hupper hQR
+  have h1 := indcpa_textbookGoldwasserMicali hQR
+  have hw := wordINDCPA_textbookGoldwasserMicali hbound hupper hQR
   exact ⟨h1, hw, hw.wordINDCPAOracle isPPTOn_encryptWord⟩
 
 /-- Direct client of `isPPTOn_textbookKeyGen` and `INDCPA.wordINDCPA_bitwiseEncrypt`: when `gen` is
-uniform strict PPT, `textbookKeyGen gen` is uniform strict PPT and `WordINDCPA` follows without an
+uniform strict PPT, `textbookKeyGen gen` is uniform strict PPT and `WordINDCPA` follows without a
 separate `sizeBound` / `hupper` hypothesis. -/
 theorem textbookWordINDCPA_of_isPPTOn {gen : ℕ → ProbComp ModulusDesc}
     (hgen : IsPPTOn encUnary encModulusDesc gen)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     IsPPTOn encUnary (encProd encBits encBits) (textbookKeyGen gen) ∧
       WordINDCPA (textbookKeyGen gen) encryptWord :=
   ⟨isPPTOn_textbookKeyGen hgen,
-   (indcpa_textbookGoldwasserMicali hsize hQR).wordINDCPA_bitwiseEncrypt
+   (indcpa_textbookGoldwasserMicali hQR).wordINDCPA_bitwiseEncrypt
      (isPPTOn_textbookKeyGen hgen) isPPTOn_encrypt⟩
 
 /- ### Unconditional joint satisfiability of `hbound`, `hsize`, and `hupper` via Bertrand -/
@@ -490,7 +486,7 @@ private theorem exists_bounded_modulusDesc (n : ℕ) :
 private noncomputable def textbookBoundedWitnessGen (n : ℕ) : ProbComp ModulusDesc :=
   pure (exists_bounded_modulusDesc n).choose
 
-/-- All modulus hypotheses (`hbound`, `hsize`, `hupper` with `sizeBound n = n + 4`) of
+/-- All modulus hypotheses (`hbound`, `hupper` with `sizeBound n = n + 4`) of
 `indcpa_textbookGoldwasserMicali` and `wordINDCPA_textbookGoldwasserMicali` hold simultaneously on
 `textbookBoundedWitnessGen`, leaving `QuadraticResiduosityHard` as the sole hypothesis. -/
 theorem indcpa_and_wordINDCPA_textbookBoundedWitnessGen
@@ -498,20 +494,14 @@ theorem indcpa_and_wordINDCPA_textbookBoundedWitnessGen
     INDCPA (textbookKeyGen textbookBoundedWitnessGen) encrypt ∧
       WordINDCPA (textbookKeyGen textbookBoundedWitnessGen) encryptWord := by
   have hbound : PolynomiallyBounded (fun n => n + 4) := by fun_prop
-  have hsize : ∀ n, ∀ d ∈ (ProbComp.eval (textbookBoundedWitnessGen n)).support,
-      n ≤ d.p.size ∧ n ≤ d.q.size := by
-    intro n d hd
-    simp only [textbookBoundedWitnessGen, ProbComp.eval_pure, PMF.support_pure,
-      Set.mem_singleton_iff] at hd
-    exact hd ▸ (exists_bounded_modulusDesc n).choose_spec.1
   have hupper : ∀ n, ∀ d ∈ (ProbComp.eval (textbookBoundedWitnessGen n)).support,
       d.p.size ≤ n + 4 ∧ d.q.size ≤ n + 4 := by
     intro n d hd
     simp only [textbookBoundedWitnessGen, ProbComp.eval_pure, PMF.support_pure,
       Set.mem_singleton_iff] at hd
     exact hd ▸ (exists_bounded_modulusDesc n).choose_spec.2
-  exact ⟨indcpa_textbookGoldwasserMicali hsize hQR,
-    wordINDCPA_textbookGoldwasserMicali hbound hsize hupper hQR⟩
+  exact ⟨indcpa_textbookGoldwasserMicali hQR,
+    wordINDCPA_textbookGoldwasserMicali hbound hupper hQR⟩
 
 end CslibFrontierTests.Crypto.GoldwasserMicaliTextbook
 
@@ -928,13 +918,12 @@ theorem indcpa_and_not_wordINDCPA_expKeyGen :
 theorem blumWordINDCPA_and_oracle {gen : ℕ → ProbComp ModulusDesc}
     {sizeBound : ℕ → ℕ} (hbound : PolynomiallyBounded sizeBound)
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     WordINDCPA (blumKeyGen gen) encryptWord ∧
       WordINDCPAOracle (blumKeyGen gen) encryptWord := by
-  have hcpa := wordINDCPA_blumGoldwasserMicali hbound hblum hsize hupper hQR
+  have hcpa := wordINDCPA_blumGoldwasserMicali hbound hblum hupper hQR
   exact ⟨hcpa, hcpa.wordINDCPAOracle isPPTOn_encryptWord⟩
 
 /-- Direct client of `INDCPA.wordINDCPA_bitwiseEncrypt` when `gen` is uniform strict PPT:
@@ -942,10 +931,9 @@ theorem blumWordINDCPA_and_oracle {gen : ℕ → ProbComp ModulusDesc}
 theorem blumWordINDCPA_of_isPPTOn {gen : ℕ → ProbComp ModulusDesc}
     (hgen : IsPPTOn encUnary encModulusDesc gen)
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     WordINDCPA (blumKeyGen gen) encryptWord :=
-  (indcpa_blumGoldwasserMicali hblum hsize hQR).wordINDCPA_bitwiseEncrypt
+  (indcpa_blumGoldwasserMicali hblum hQR).wordINDCPA_bitwiseEncrypt
     (isPPTOn_blumKeyGen hgen) isPPTOn_encrypt
 
 /- ### Joint satisfiability of `hblum`, `hsize`, `hbound`, and `hupper` via `WeakPNT` -/
@@ -1054,7 +1042,7 @@ private theorem blumBoundedWitnessGen_spec (n : ℕ) :
     Set.mem_singleton_iff] at hd
   exact hd ▸ (exists_bounded_blumModulusDesc n).choose_spec
 
-/-- All modulus hypotheses (`hbound`, `hblum`, `hsize`, `hupper`) of
+/-- All modulus hypotheses (`hbound`, `hblum`, `hupper`) of
 `wordINDCPA_blumGoldwasserMicali` hold simultaneously on `blumBoundedWitnessGen`, leaving
 `QuadraticResiduosityHard` as the sole hypothesis. -/
 theorem wordINDCPA_blumBoundedWitnessGen
@@ -1062,7 +1050,6 @@ theorem wordINDCPA_blumBoundedWitnessGen
     WordINDCPA (blumKeyGen blumBoundedWitnessGen) encryptWord :=
   wordINDCPA_blumGoldwasserMicali (by fun_prop : PolynomiallyBounded (fun n => n + (M₀ + 3)))
     (fun n d hd => (blumBoundedWitnessGen_spec n d hd).1)
-    (fun n d hd => (blumBoundedWitnessGen_spec n d hd).2.1)
     (fun n d hd => (blumBoundedWitnessGen_spec n d hd).2.2) hQR
 
 /-- All modulus hypotheses (`hbound`, `hblum`, `hsize`, `hupper`) of

@@ -14,7 +14,7 @@ import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.HiddenBit
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.GroupTheory.GroupAction.MultipleTransitivity
 
 /-!
@@ -172,23 +172,6 @@ theorem isQueryBounded_reduction (ℓ : ℕ) {σ : Type}
         (ProbOracleComp.IsQueryBounded.sample (A.guess p.2 c))
   · exact .pure _ ℓ
 
-/-- Against a fixed function `f`, the reduction draws the hidden bit, runs `A` on the challenge
-`m_b.map f`, and returns whether `A` guessed the bit. -/
-private theorem run_reduction (f : D → D) (ℓ : ℕ) {σ : Type}
-    (A : TwoStage Unit (MessagePair (List D)) (List D) Bool σ) :
-    (reduction ℓ A).run (fun x => pure (f x)) = do
-      let b ← ProbComp.uniform Bool
-      let p ← A.choose ()
-      if distinctAdmissible ℓ p.1.msg₀ p.1.msg₁ then
-        (· == b) <$> A.guess p.2 ((p.1.select b).map f)
-      else
-        return false == b := by
-  simp only [reduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample]
-  refine bind_congr fun b => bind_congr fun p => ?_
-  split_ifs
-  · simp [ProbOracleComp.run_mapM_query]
-  · rfl
-
 /-- The real block-cipher experiment of `ECB.reduction ℓ A` against a keyed permutation `E` is the
 bit-guessing form of the one-time experiment against `Cipher.ecb E`: when the reduction's oracle is
 `E k`, it plays the challenger of Attack Game 2.1 under the key `k` ([BonehShoup2023], p. 106, "it
@@ -199,10 +182,11 @@ private theorem eval_realExperiment_reduction {K : Type} [Fintype K] [Nonempty K
     ProbComp.eval (PRP.realExperiment E (reduction ℓ A)) =
       ProbComp.eval (Experiment.guessBit fun b =>
         (Cipher.ecb E).oneTimeExperiment (ProbComp.uniform K) (distinctAdmissible ℓ) A b) := by
-  simp only [PRP.realExperiment, PRF.realExperiment, run_reduction, Experiment.eval_guessBit,
-    Cipher.oneTimeExperiment, ProbComp.eval_uniform, eval_lrExperiment, pmf_norm]
-  pmf_swap with b k p
-  split_ifs <;> simp [Cipher.ecb]
+  simp only [PRP.realExperiment, PRF.realExperiment, reduction, Experiment.eval_guessBit,
+    Cipher.oneTimeExperiment, ProbComp.eval_uniform, eval_lrExperiment, rhl_inline]
+  rhl_swap left b to_front
+  refine congrArg _ (funext fun b => congrArg _ (funext fun k => congrArg _ (funext fun p => ?_)))
+  split_ifs <;> simp [Cipher.ecb, ProbOracleComp.run_mapM_query, rhl_inline]
 
 /-- Distinct blocks are sent by a uniform permutation to a list whose law depends only on its
 length: for two lists of the same length, each without repeated blocks, the images under a

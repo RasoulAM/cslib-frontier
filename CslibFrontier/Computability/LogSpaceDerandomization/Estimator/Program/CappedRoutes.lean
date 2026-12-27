@@ -121,12 +121,14 @@ theorem routeBackValue_eq {root r : DescentRow P} {rs : List Record}
 
 variable (Q : WithCalls) (w : List Bool) (W G s : ℕ) (S : Spec) (A : RowArgIdx) (Y : RowCallIdx)
 
-/-- **The contract of the retention test** `kp`: on registers that hold the frame of a row, with a
-group code `a` and a candidate `b` that fit the registers, it keeps the registers and answers the
-retention bit of the candidate for every row whose frame they hold, within the budget `m`. -/
-def KeepCall (kp m : ℕ) : Prop :=
-  ∀ g₁ a b, (∃ r : DescentRow P, FrameAt A Y r g₁) → width g₁ ≤ G → a < 2 ^ s → b < 2 ^ s →
-    S.Call Q w W G kp g₁ [a, b] m fun g' v => g' = g₁ ∧ v < 2 ∧ ∀ r : DescentRow P,
+/-- **The contract of the retention test** `kp`: on registers that hold the frame of a row and
+have the origin `Org`, with a group code `a` and a candidate `b` that fit the registers, it keeps
+the registers and answers the retention bit of the candidate for every row whose frame they hold,
+within the budget `m`. -/
+def KeepCall (Org : List ℕ → Prop) (kp m : ℕ) : Prop :=
+  ∀ g₁ a b, (∃ r : DescentRow P, FrameAt A Y r g₁) → Org g₁ → width g₁ ≤ G → a < 2 ^ s →
+    b < 2 ^ s →
+    S.Call Q w W G kp g₁ [a, b] m fun g' v => g' = g₁ ∧ ∀ r : DescentRow P,
       FrameAt A Y r g₁ → v = ((descentCandidates read p N ζBits ηBits c margin r
         (Y.curAt g₁ : ZMod P)).keep (r.group a) b).toNat
 
@@ -168,10 +170,10 @@ variable {read p N ζBits ηBits c margin base low M₀ tokens admits K}
 
 /-- One step of the count adds the retention bit of the candidate `j` to the count over the
 candidates from `j + 1` below `u`. -/
-private theorem countStep_triple {kp m : ℕ}
-    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y kp m)
+private theorem countStep_triple {Org : List ℕ → Prop} {kp m : ℕ}
+    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y Org kp m)
     (hW : 8 * (2 * s + 1) ≤ W) (hn : 8 * (2 * s + 1) + 1 + m ≤ n) {g₁ : List ℕ}
-    (hfa : ∃ r : DescentRow P, FrameAt A Y r g₁) (hg : width g₁ ≤ G) {rr : List ℕ}
+    (hfa : ∃ r : DescentRow P, FrameAt A Y r g₁) (hog : Org g₁) (hg : width g₁ ≤ G) {rr : List ℕ}
     (hr : Small 8 s rr) {ℓ u j : ℕ} (h0 : rr.getD 0 0 = ℓ) (h2 : rr.getD 2 0 = j + 1)
     (hju : j + 1 ≤ u) (hu : u < 2 ^ s) (hacc : rr.getD 4 0 ≤ u - (j + 1))
     (hc : ∀ r : DescentRow P, FrameAt A Y r g₁ → rr.getD 4 0 = #{c' ∈ Ico (j + 1) u |
@@ -195,8 +197,10 @@ private theorem countStep_triple {kp m : ℕ}
   refine Triple.seq (mid := fun y => ∃ v, y = (g₁, write (write rr 2 j) 6 v) ∧ v < 2 ∧
       Small 8 s y.2 ∧ ∀ r : DescentRow P, FrameAt A Y r g₁ → v = ((descentCandidates read p N
         ζBits ηBits c margin r (Y.curAt g₁ : ZMod P)).keep (r.group ℓ) j).toNat)
-    (Triple.call_of_small_of_call (i := 6) hW hn hargs (hk g₁ ℓ j hfa hg hℓ hj) hg hr₁ (by omega)
-      fun g' v ⟨hg', hv, hkv⟩ => ⟨hg' ▸ hg, by omega, fun hs => ⟨v, by rw [hg'], hv, hs, hkv⟩⟩)
+    (Triple.call_of_small_of_call (i := 6) hW hn hargs (hk g₁ ℓ j hfa hog hg hℓ hj) hg hr₁
+      (by omega) fun g' v ⟨hg', hkv⟩ =>
+        have hv : v < 2 := hfa.elim fun r hr => (hkv r hr).trans_lt (Bool.toNat_lt _)
+        ⟨hg' ▸ hg, by omega, fun hs => ⟨v, by rw [hg'], hv, hs, hkv⟩⟩)
     fun y ⟨v, hy, hv, hs, hkv⟩ => ?_
   subst hy
   have h4 : (write (write rr 2 j) 6 v).getD 4 0 = rr.getD 4 0 := by
@@ -215,13 +219,14 @@ private theorem countStep_triple {kp m : ℕ}
   · rw [getD_write_self, hc r hr', hkv r hr', card_filter_Ico_succ _ (show j < u by omega)]
     omega
 
-/-- **The count of the kept candidates** below `u`: on registers that hold the frame of a row, the
-count loop keeps them and the local registers other than `2`, `4` and `6`, and leaves the number
-of kept candidates below `u` in the local register `4`, for every row whose frame they hold. -/
-theorem countBody_triple {kp m : ℕ}
-    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y kp m)
+/-- **The count of the kept candidates** below `u`: on registers that hold the frame of a row and
+have the origin `Org`, the count loop keeps them and the local registers other than `2`, `4` and
+`6`, and leaves the number of kept candidates below `u` in the local register `4`, for every row
+whose frame they hold. -/
+theorem countBody_triple {Org : List ℕ → Prop} {kp m : ℕ}
+    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y Org kp m)
     (hW : 8 * (2 * s + 1) ≤ W) (hn : 8 * (2 * s + 1) + 1 + m ≤ n) {g₁ : List ℕ}
-    (hfa : ∃ r : DescentRow P, FrameAt A Y r g₁)
+    (hfa : ∃ r : DescentRow P, FrameAt A Y r g₁) (hog : Org g₁)
     (hg : width g₁ ≤ G) {r₀ : List ℕ} (hr : Small 8 s r₀) {ℓ u : ℕ} (h0 : r₀.getD 0 0 = ℓ)
     (h2 : r₀.getD 2 0 = u) (h4 : r₀.getD 4 0 = 0) :
     Q.Triple w W G n (· = (g₁, r₀)) (countBody kp) fun y => y.1 = g₁ ∧ Small 8 s y.2 ∧
@@ -245,7 +250,7 @@ theorem countBody_triple {kp m : ℕ}
     obtain ⟨j, hj'⟩ : ∃ j, rr.getD 2 0 = j + 1 := ⟨_, (Nat.succ_pred_eq_of_pos hlt).symm⟩
     rw [hj'] at hj hacc hc ⊢
     have h0' := (hi 0 (by omega) (by omega) (by omega)).trans h0
-    exact (countStep_triple hk hW hn hfa hg hx h0' hj' hj hu hacc hc).conseq (fun _ h => h)
+    exact (countStep_triple hk hW hn hfa hog hg hx h0' hj' hj hu hacc hc).conseq (fun _ h => h)
       (fun y ⟨h1, hy, hi', h2', h4', hc'⟩ => ⟨⟨h1, hy, fun i a b d => (hi' i a b d).trans
         (hi i a b d), by omega, by omega, h2' ▸ hc'⟩, by omega⟩) _ rfl
   · subst hx
@@ -338,7 +343,7 @@ theorem routeBackBody_triple {Org : List ℕ → Prop} {ol cp kp rv mk mr : ℕ}
       CandidateRow.oldLen (compatibleCapacity concreteParams.K (groups M)) (groups M - 1 - ℓ))
     (hcp : PrimComputes Q cp fun M ℓ =>
       compatibleCapacity concreteParams.K (groups M) (groups M - 1 - ℓ))
-    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y kp mk)
+    (hk : KeepCall (P := P) read p N ζBits ηBits c margin Q w W G s S A Y Org kp mk)
     (hrv : RouteCall (P := P) read p N ζBits ηBits c margin base low M₀ tokens admits K Q w W G s S
       A Y Org rv mr) (hW : 8 * (2 * s + 1) ≤ W) (hn : 8 * (2 * s + 1) + 1 + max mk mr ≤ n)
     {g₁ : List ℕ} {r₀ : DescentRow P} (hfa : FrameAt A Y r₀ g₁) (hog : Org g₁)
@@ -392,7 +397,7 @@ theorem routeBackBody_triple {Org : List ℕ → Prop} {ol cp kp rv mk mr : ℕ}
   rw [eU] at hr₄ ⊢
   have hnk : 8 * (2 * s + 1) + 1 + mk ≤ n := (Nat.add_le_add_left (le_max_left _ _) _).trans hn
   have hnr : 8 * (2 * s + 1) + 1 + mr ≤ n := (Nat.add_le_add_left (le_max_right _ _) _).trans hn
-  refine Triple.seq (countBody_triple hk hW hnk ⟨r₀, hfa⟩ hg hr₄
+  refine Triple.seq (countBody_triple hk hW hnk ⟨r₀, hfa⟩ hog hg hr₄
     ((getD_write_ne (by omega)).trans g₀) (getD_write_self _ _ _)
     ((getD_write_ne (by omega)).trans g₄)) fun y ⟨h1y, hy, hiy, hcy⟩ => ?_
   obtain ⟨g, rr⟩ := y

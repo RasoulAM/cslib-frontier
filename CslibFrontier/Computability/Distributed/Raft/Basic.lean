@@ -13,9 +13,9 @@ public import CslibFrontier.Computability.Distributed.Raft.Figure8Counterexample
 public import CslibFrontier.Computability.Distributed.Raft.Liveness
 
 /-!
-# Ongaro–Ousterhout Raft Consensus Algorithm
+# Ongaro-Ousterhout Raft Consensus Algorithm
 
-Barrel module re-exporting the fixed-cluster, non-recovery Raft formalization toward
+Barrel module re-exporting the fixed-cluster, non-recovery intermediate formalization steps toward
 [OngaroOusterhout2014]: the ghost-free operational Raft state machine
 (`CslibFrontier.Computability.Distributed.Raft.Defs`), all five safety properties
 (`CslibFrontier.Computability.Distributed.Raft.Safety`), the paired Figure-8 counterexample
@@ -25,17 +25,20 @@ sole-candidate election-and-commit finite reachability witness
 simulation and stratified inductive invariant (`LogLemmas`, `Shadow`, `TermInvariant`,
 `LogReplInvariant`, `CoreInvariant`) internal.
 
-**Model scope and conventions (`#18797`):** Fixed-cluster, non-recovery intermediate formalization
-steps toward [OngaroOusterhout2014] (Figure 2, p. 308; Figure 3, p. 309; Figure 8, p. 312;
-§§5.2-5.4.3, pp. 309-313) over
-a fixed finite cluster `P` reusing strict-majority quorum intersection directly from
-`CslibFrontier.Computability.Distributed.Paxos.Quorums` (`Paxos.majorityQuorums`). The asynchronous
-`Cslib.LTS` allows arbitrary message reordering, duplication, packet loss (`.drop`), and stuttering
-(`.stutter`), enables `.startElection` in all roles including `.leader`, and includes an explicit
-`matchIdx` field in `RaftMsg.appendEntriesReply`. Universal fair-execution / timed post-GST
-liveness, dynamic cluster membership changes (§6, pp. 314-315), log compaction /
-snapshotting (§7, p. 315), and volatile-memory crash-recovery restarts remain open
-under `#18797`.
+**Model scope and conventions (`#23389`):** Fixed-cluster, non-recovery intermediate formalization
+steps toward [OngaroOusterhout2014] (Figure 2, p. 308; Figure 3 and Figure 4, p. 309; Figure 8,
+p. 312; §§5.2-5.4.3, pp. 309-313) over a fixed finite cluster `P` reusing strict-majority quorum
+intersection directly from `CslibFrontier.Computability.Distributed.Paxos.Quorums`
+(`Paxos.majorityQuorums`). The asynchronous `Cslib.LTS` allows arbitrary message reordering,
+duplication, packet loss (`.drop`), and stuttering (`.stutter`), restricts `.startElection` to
+followers and candidates (`role ≠ .leader`, matching Figure 2 and Figure 4), and includes an
+explicit `matchIdx` field in `RaftMsg.appendEntriesReply`. `AppliedAt` models local commitment at
+`1 ≤ i ≤ commitIndex` without an explicit `lastApplied` counter or client state-machine execution
+transition. Volatile-memory crash-recovery restarts, client state-machine execution
+(`lastApplied`), universal fair-execution / timed post-GST liveness (§5.6, pp. 313-314), dynamic
+cluster membership changes (§6, pp. 314-315), and log compaction / snapshotting (extended technical
+report [29] §7; USENIX ATC 2014 §7 on p. 315 is a 6-line omission stub pointing to [29]) remain
+open under `#23389`.
 
 ## Main definitions
 
@@ -45,7 +48,8 @@ under `#18797`.
 * `Cslib.Distributed.Raft.LogUpToDate`, `Cslib.Distributed.Raft.LogMatchAt`,
   `Cslib.Distributed.Raft.CanAdvanceCommit`, `Cslib.Distributed.Raft.raftLts`,
   `Cslib.Distributed.Raft.RaftReachable`, `Cslib.Distributed.Raft.CommittedAt`,
-  `Cslib.Distributed.Raft.AppliedAt`: Raft guards, LTS transitions, and commitment predicates.
+  `Cslib.Distributed.Raft.CommittedInTrace`, `Cslib.Distributed.Raft.AppliedAt`: Raft guards, LTS
+  transitions, and commitment predicates.
 * `Cslib.Distributed.Raft.RaftNoCurrentTermCommit`: paired counterexample variant omitting the
   current-term guard from leader commit advancement.
 
@@ -60,17 +64,21 @@ under `#18797`.
   §5.4.3, p. 313).
 * `Cslib.Distributed.Raft.raft_stateMachineSafety`: **State Machine Safety** (Figure 3, p. 309;
   §5.4.3, p. 313).
+* `Cslib.Distributed.Raft.raft_appliedAt_mono`: **Local Commit / Application Persistence**
+  (persistence of a single committed/applied log entry once `i ≤ commitIndex` along continuations,
+  yielding `commitIndex` monotonicity at `i = commitIndex`).
 * `Cslib.Distributed.Raft.exists_raft_figure8_safety_violation`: explicit `Fin 5` Figure-8
   counterexample showing State Machine Safety fails without the current-term commit guard (§5.4.2,
   Figure 8, p. 312).
 * `Cslib.Distributed.Raft.raft_sole_candidate_elects_and_commits`: constructive sole-candidate
   election-and-commit finite reachability witness across a majority quorum (§§5.2-5.3, pp. 309-311;
-  intermediate progress witness, not universal fair-execution or timed post-GST
-  liveness, which remains open under `#18797`).
+  intermediate progress witness, not universal fair-execution or timed post-GST liveness, §5.6,
+  pp. 313-314, which remains open under `#23389`).
 
 ## References
 
 * [D. Ongaro and J. Ousterhout, *In Search of an Understandable Consensus Algorithm*,
-  USENIX ATC 2014][OngaroOusterhout2014], pp. 305-319 (Figure 2, p. 308; Figure 3, p. 309;
-  §§5.2-5.4.3, pp. 309-313; Figure 8, p. 312; §6, pp. 314-315; §7, p. 315)
+  USENIX ATC 2014][OngaroOusterhout2014], pp. 305-319 (Figure 2, p. 308; Figure 3 and Figure 4,
+  p. 309; §§5.2-5.4.3, pp. 309-313; Figure 8, p. 312; §5.6, pp. 313-314; §6, pp. 314-315; §7
+  omission stub, p. 315)
 -/

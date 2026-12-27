@@ -49,11 +49,18 @@ non-abelian `1`-cosystolic expansion on two-sided local spectral expanders.
 
 `IsLocallyMinimal` is modeled as a `Prop`-valued `structure` with named fields `edgeVoteWeight_le`
 and `star_decoding_gt` rather than a raw conjunction, so Move 1 and Move 2 optimality conditions are
-accessed by name without tuple projections. The singleton-level summation identity
-`PureComplex.sum_verts_eq_sum_level_one` is exposed `protected` for reuse in link-counting proofs.
+accessed by name without tuple projections. The explicit constants and descent/Bianchi steps here
+belong to a self-contained two-sided `k = 1` local-to-global proof (see
+`CslibFrontier.Foundations.Combinatorics.HighDimExpander.LocalToGlobal.CosystolicExpansion` for
+comparison with the one-sided bounds of [DiksteinDinur2024]).
+
+## References
+
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), Section 2.1, Thm. 1.2, and Thm. 3.1.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.HighDimExpander
 
@@ -63,16 +70,16 @@ open scoped BigOperators
 section Constants
 
 /-- Heavy-vertex threshold `α = 1 / (4 × 10⁷)` for non-abelian local-to-global decoding. -/
-noncomputable def cosysAlpha : ℝ := 1 / 40000000
+@[expose] noncomputable def cosysAlpha : ℝ := 1 / 40000000
 
 /-- Explicit distance-to-cocycle constant `C₀ = 4 / (3 α) = 16 × 10⁷ / 3`. -/
-noncomputable def cosysDistFactor : ℝ := 4 / (3 * cosysAlpha)
+@[expose] noncomputable def cosysDistFactor : ℝ := 4 / (3 * cosysAlpha)
 
 /-- Defect-weight threshold `δ₀(β₀) = β₀ * α / 80`. -/
-noncomputable def cosysThreshold (β₀ : ℝ) : ℝ := β₀ * cosysAlpha / 80
+@[expose] noncomputable def cosysThreshold (β₀ : ℝ) : ℝ := β₀ * cosysAlpha / 80
 
 /-- Local spectral expansion threshold `λ_cosys(β₀) = min(10⁻¹¹, β₀ √α / (80 √3))`. -/
-noncomputable def cosysSpectralBound (β₀ : ℝ) : ℝ :=
+@[expose] noncomputable def cosysSpectralBound (β₀ : ℝ) : ℝ :=
   min (1 / 100000000000) (β₀ * Real.sqrt cosysAlpha / (80 * Real.sqrt 3))
 
 /-- Positivity of `cosysAlpha`. -/
@@ -92,25 +99,13 @@ theorem ten_div_three_le_cosysDistFactor : (10 : ℝ) / 3 ≤ cosysDistFactor :=
 
 end Constants
 
-/-- Summing over `X.verts` via singletons equals summing over `X.level 1`. -/
-protected theorem PureComplex.sum_verts_eq_sum_level_one {α : Type*} [DecidableEq α] {d : ℕ}
-    {M : Type*} [AddCommMonoid M] (X : PureComplex α d) (f : Finset α → M) :
-    ∑ z ∈ X.verts, f {z} = ∑ s ∈ X.level 1, f s := by
-  refine sum_bij (fun z _ => {z})
-    (fun z hz => PureComplex.mem_level.mpr ⟨X.mem_verts_iff.mp hz, card_singleton z⟩)
-    (fun _ _ _ _ h => singleton_injective h) ?_ (fun _ _ => rfl)
-  intro s hs
-  obtain ⟨hsf, hsc⟩ := PureComplex.mem_level.mp hs
-  obtain ⟨z, rfl⟩ := card_eq_one.mp hsc
-  exact ⟨z, X.mem_verts_iff.mpr hsf, rfl⟩
-
 namespace WeightedPureComplex
 
 variable {α : Type*} [DecidableEq α] {d : ℕ} {Γ : Type*} [Group Γ]
 
 open Classical in
 /-- Local vote weight `Pr_{z ∼ μ_{e, 1}}[φ(u, z) * φ(z, w) = γ]` for oriented edge `(u, w)`. -/
-noncomputable def edgeVoteWeight (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ)
+@[expose] noncomputable def edgeVoteWeight (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ)
     (u w : α) (γ : Γ) : ℝ :=
   ∑ s ∈ W.complex.linkLevel {u, w} 1,
     W.condWeight 2 {u, w} 1 s * (if ∃ z, s = {z} ∧ φ.val u z * φ.val z w = γ then 1 else 0)
@@ -268,14 +263,14 @@ private theorem cochainDist_flipEdge_le (W : WeightedPureComplex α d) (φ : Coc
     (sum_singleton _ _)
 
 /-- Updating the star at `v` matches `dist_{X_v}(φ_v, δ g')`. -/
-private theorem updateStar_starDefect_eq (W : WeightedPureComplex α d) (hd : 3 ≤ d)
+private theorem updateStar_starDefect_eq (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
     (g' : α → Γ) :
     W.vertexStarDefect (φ.updateStar v g') v =
       (W.link 1 {v} hv).cochainDist (φ.restrictLink hv)
         (Cochain1.coboundary (W.complex.link 1 {v} hv) g') := by
   set φ' := φ.updateStar v g'
-  rw [W.vertexStarDefect_eq_link_cochainDist hd φ' hv]
+  rw [W.vertexStarDefect_eq_link_cochainDist φ' hv]
   refine sum_congr ?_ fun _ _ => rfl
   ext e
   by_cases he : e ∈ W.complex.linkLevel {v} 2
@@ -429,7 +424,7 @@ theorem exists_locallyMinimal (W : WeightedPureComplex α d) (hd : 3 ≤ d)
         · -- Move 2: heavy-vertex star decoding decreases defect by at least `(3α/2) * w({v}) ≥ m₀`.
           have hdrop := W.defectWeight_sub_updateStar φ hv g'
           have hdist := W.cochainDist_updateStar_le hd φ hv g'
-          have hstar := W.updateStar_starDefect_eq hd φ hv g'
+          have hstar := W.updateStar_starDefect_eq φ hv g'
           set φ' := φ.updateStar v g'
           have hdec : (3 * cosysAlpha / 2) * W.weight 1 {v} ≤
               W.defectWeight φ - W.defectWeight φ' := by
@@ -660,7 +655,7 @@ theorem bianchi_edge_link_bound (W : WeightedPureComplex α d) (hd : 4 ≤ d)
     unfold edgeVoteWeight
     rw [sum_filter]
     refine (sum_congr rfl fun z _ => ?_).trans (L.complex.sum_verts_eq_sum_level_one _)
-    rw [W.link_weight_eq he (by omega)]
+    rw [W.link_weight_eq he]
     simp only [singleton_inj, exists_eq_left']
     split_ifs <;> simp
   -- Lower bound `1 - ∑ p(γ)^2` using Move 1 local minimality.
@@ -677,7 +672,7 @@ theorem bianchi_edge_link_bound (W : WeightedPureComplex α d) (hd : 4 ≤ d)
     conv_lhs => rw [← L.sum_weight_eq_one (r := 2) (by omega), sum_filter, ← sum_sub_distrib]
     rw [← sum_add_distrib]
     refine sum_le_sum fun f hf => ?_
-    rw [W.link_weight_eq he (by omega)]
+    rw [W.link_weight_eq he]
     have hnnf := W.condWeight_nonneg 2 {v, u} 2 f
     by_cases hgood : ∃ γ ∈ gammas, f ⊆ fiber γ
     · simp only [hgood, ↓reduceIte, sub_self]

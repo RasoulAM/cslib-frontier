@@ -9,13 +9,14 @@ module
 
 public import CslibFrontier.Crypto.Computational.Encryption.IdentityBased
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunLog
 import CslibFrontier.Languages.Probabilistic.Oracle.Support
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete decryption-error games, query preservation, and certified attacks for IBE
@@ -98,12 +99,9 @@ private theorem succProbability_decryptionErrorGame_zero_of_correct {MPK MSK ID 
     [DecidableEq M] {E : IBE MPK MSK ID SK M C} (hcorr : E.Correct)
     (A : MPK → ProbComp (ID × M)) :
     Game.succProbability (E.decryptionErrorGame A) = 0 := by
-  simp only [decryptionErrorGame, ProbComp.eval_bind, ProbComp.eval_pure]
-  exact Game.succProbability_bind_eq_of_support _ fun keys hkeys =>
-    Game.succProbability_bind_eq_of_support _ fun p _ =>
-      Game.succProbability_bind_eq_of_support _ fun sk hsk =>
-        Game.succProbability_bind_eq_of_support _ fun ct hct =>
-          Game.succProbability_eq_zero_iff.mpr (by simp [hcorr keys hkeys p.1 p.2 sk hsk ct hct])
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [decryptionErrorGame] with ⟨keys, hkeys, p, _, sk, hsk, ct, hct, rfl⟩
+  simp [hcorr keys hkeys p.1 p.2 sk hsk ct hct]
 
 /-- Exact game characterization of `IBE.Correct`: a typed `IBE` scheme is correct iff every
 `mpk`-aware selector achieves `0` success probability in `decryptionErrorGame`. -/
@@ -200,20 +198,15 @@ theorem advantage_idRevealPrivateAdv {Msg : Type}
       (ProbComp.eval (privateIBEGameOn valid E (idRevealPrivateAdv id₀ id₁ m₀ m₁ pred) false n))
       (ProbComp.eval (privateIBEGameOn valid E (idRevealPrivateAdv id₀ id₁ m₀ m₁ pred) true n)) =
       1 := by
-  have heq : ∀ bit : Bool,
-      ProbComp.eval (privateIBEGameOn valid E (idRevealPrivateAdv id₀ id₁ m₀ m₁ pred) bit n) =
-        PMF.pure bit := by
-    intro bit
-    unfold privateIBEGameOn idRevealPrivateAdv
-    rw [ProbComp.eval_bind]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-    simp only [OracleComp.interpret_pure, StateT.run_pure, pmf_norm, hvalid keys hkeys, ↓reduceIte,
-      List.contains_nil, Bool.not_false, Bool.and_true]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun ct hct => ?_
-    cases bit
-    · simp [h0 keys hkeys ct hct]
-    · simp [h1 keys hkeys ct hct]
-  rw [heq false, heq true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [privateIBEGameOn, idRevealPrivateAdv, OracleComp.interpret_pure,
+      StateT.run_pure] with ⟨keys, hkeys, hrest⟩
+    supp_cases hrest [hvalid keys hkeys] with ⟨ct, hct, rfl⟩
+    simp [h0 keys hkeys ct hct]
+  · supp_cases hb [privateIBEGameOn, idRevealPrivateAdv, OracleComp.interpret_pure,
+      StateT.run_pure] with ⟨keys, hkeys, hrest⟩
+    supp_cases hrest [hvalid keys hkeys] with ⟨ct, hct, rfl⟩
+    simp [h1 keys hkeys ct hct]
 
 /-- Asymptotic refutation of `IBEPrivateOn` whenever `pred` separates `(id₀ n, m₀ n)` from
 `(id₁ n, m₁ n)` at infinitely many security parameters `n`. -/
@@ -396,33 +389,6 @@ private theorem eval_keyQuery_choose_run {Msg : Type} (E : WordIBE Msg) (n : ℕ
     OracleComp.interpret_pure, run_ibeKeyOracle, StateT.run_map, StateT.run_bind, StateT.run_pure,
     pmf_norm]
 
-/-- Shared single-query evaluation helper for `keyQuerySemanticAdv` inside `privateIBEGameOn`. -/
-private theorem eval_privateIBEGameOn_keyQuery_eq_pure {Msg : Type}
-    (valid : ℕ → List Bool → List Bool × Msg → List Bool × Msg → Bool)
-    (E : WordIBE Msg) (targetId queryId : ℕ → List Bool) (m₀ m₁ : ℕ → Msg)
-    (keyLen : ℕ → ℕ) (pred : ℕ → List Bool → List Bool → Bool) (bit out : Bool) (n : ℕ)
-    (hstep : ∀ keys ∈ (ProbComp.eval (E n).setup).support,
-      ∀ sk ∈ (ProbComp.eval ((E n).keyGen keys.2 (queryId n))).support,
-      (if valid n keys.1 (targetId n, m₀ n) (targetId n, m₁ n) = true then
-        ProbComp.eval do
-          let ct ← (E n).encrypt keys.1 (targetId n) (if bit then m₁ n else m₀ n)
-          return pred n (List.take (keyLen n) sk) ct && !decide (targetId n = queryId n)
-      else PMF.pure false) = PMF.pure out) :
-    ProbComp.eval (privateIBEGameOn valid E
-      (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate bit n) =
-      PMF.pure out := by
-  unfold privateIBEGameOn
-  rw [ProbComp.eval_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  rw [ProbComp.eval_bind, eval_keyQuery_choose_run, PMF.bind_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun sk hsk => ?_
-  rw [PMF.pure_bind]
-  have hs := hstep keys hkeys sk hsk
-  by_cases hv : valid n keys.1 (targetId n, m₀ n) (targetId n, m₁ n) = true
-  · simpa [hv, IBEAdversaryOf.toPrivate, keyQuerySemanticAdv, OracleComp.interpret_pure,
-      StateT.run_pure, pmf_norm, beq_iff_eq] using hs
-  · simpa [hv] using hs
-
 /-- In `privateIBEGameOn`, querying `queryId n = targetId n` is voided by the key-oracle log guard
 and yields exact `0` advantage. -/
 theorem advantage_privateIBEGameOn_challengeKeyQuery_zero {Msg : Type}
@@ -435,19 +401,16 @@ theorem advantage_privateIBEGameOn_challengeKeyQuery_zero {Msg : Type}
         (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate false n))
       (ProbComp.eval (privateIBEGameOn valid E
         (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate true n)) = 0 := by
-  have hfalse : ∀ bit : Bool,
-      ProbComp.eval (privateIBEGameOn valid E
-        (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate bit n) =
-        PMF.pure false := fun bit =>
-    eval_privateIBEGameOn_keyQuery_eq_pure valid E targetId queryId m₀ m₁ keyLen pred bit false n
-      fun keys _ sk _ => by
-        by_cases hv : valid n keys.1 (targetId n, m₀ n) (targetId n, m₁ n) = true
-        · simp only [hv, ↓reduceIte, ProbComp.eval_bind]
-          refine PMF.bind_eq_pure_of_forall_mem_support fun ct _ => ?_
-          simp [heqId]
-        · simp [hv]
-  rw [hfalse false, hfalse true]
-  simp [Game.advantage]
+  have hzero (bit : Bool) : Game.succProbability (ProbComp.eval (privateIBEGameOn valid E
+      (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate bit n)) = 0 := by
+    refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+    supp_cases hb [privateIBEGameOn, eval_keyQuery_choose_run] with
+      ⟨_, _, _, ⟨_, _, rfl⟩, hrest⟩
+    supp_cases hrest [apply_ite ProbComp.eval, IBEAdversaryOf.toPrivate, keyQuerySemanticAdv,
+      OracleComp.interpret_pure, StateT.run_pure] with ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩
+    · simp [heqId]
+    · rfl
+  simp [Game.advantage, hzero false, hzero true]
 
 /-- In `privateIBEGameOn`, if a distinct word `queryId n ≠ targetId n` returns a key enabling
 `pred n (List.take (keyLen n) sk) ct` to distinguish `m₀ n` from `m₁ n` under `targetId n` (for
@@ -472,18 +435,18 @@ theorem advantage_privateIBEGameOn_aliasKeyQuery_eq_one {Msg : Type}
         (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate false n))
       (ProbComp.eval (privateIBEGameOn valid E
         (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate true n)) = 1 := by
-  have heq : ∀ bit : Bool,
-      ProbComp.eval (privateIBEGameOn valid E
-        (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate bit n) =
-        PMF.pure bit := fun bit =>
-    eval_privateIBEGameOn_keyQuery_eq_pure valid E targetId queryId m₀ m₁ keyLen pred bit bit n
-      fun keys hkeys sk hsk => by
-        simp only [hvalid keys hkeys, ↓reduceIte, ProbComp.eval_bind]
-        refine PMF.bind_eq_pure_of_forall_mem_support fun ct hct => ?_
-        cases bit
-        · simp [hne.symm, h0 keys hkeys sk hsk ct hct]
-        · simp [hne.symm, h1 keys hkeys sk hsk ct hct]
-  rw [heq false, heq true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  suffices h : ∀ bit : Bool, ∀ b ∈ (ProbComp.eval (privateIBEGameOn valid E
+      (keyQuerySemanticAdv targetId queryId m₀ m₁ keyLen pred).toPrivate bit n)).support,
+      b = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro bit b hb
+  supp_cases hb [privateIBEGameOn, eval_keyQuery_choose_run] with
+    ⟨keys, hkeys, _, ⟨sk, hsk, rfl⟩, hrest⟩
+  supp_cases hrest [hvalid keys hkeys, IBEAdversaryOf.toPrivate, keyQuerySemanticAdv,
+    OracleComp.interpret_pure, StateT.run_pure] with ⟨ct, hct, rfl⟩
+  cases bit
+  · simp [hne.symm, h0 keys hkeys sk hsk ct hct]
+  · simp [hne.symm, h1 keys hkeys sk hsk ct hct]
 
 /-- Asymptotic refutation of `IBESemanticOn` (and hence `IBEPrivateOn`) whenever an alias word
 `queryId n ≠ targetId n` yields a key distinguishing `m₀ n` from `m₁ n` at infinitely many `n`. -/

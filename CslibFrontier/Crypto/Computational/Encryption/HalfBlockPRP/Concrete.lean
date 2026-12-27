@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.Encryption.HalfBlockPRP.CCA
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
@@ -293,26 +294,6 @@ private theorem runWith_repeatNonce_ccaTrue_false (F : BlockCipher)
     simp only [hbeq, Bool.or_false] at hp'
     exact ih _ _ hp'
 
-private theorem eval_ccaGame_halfBlockCipher_repeatNonceAdv_true
-    (F : BlockCipher) (hblock : ∀ n, F.blockLen n = 2 * n) (q : ℕ → ℕ)
-    {n : ℕ} (hn : 1 ≤ n) (hq : 1 ≤ q n) :
-    ProbComp.eval ((F.halfBlockCipher hblock).ccaGame (halfBlockRepeatNonceAdv q) true n) =
-      PMF.pure false := by
-  cases hqm : q n with
-  | zero => omega
-  | succ m =>
-    rw [SymmetricCipher.ccaGame, halfBlockRepeatNonceAdv, hqm,
-      show (F.halfBlockCipher hblock).keyGen n = BitString.sampleList (F.keyLen n) from rfl]
-    simp only [BitString.eval_sampleList, BitString.uniformList,
-      ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_bind, pmf_norm]
-    refine (PMF.bind_congr_on_support _ _ _ fun k _ => ?_).trans (PMF.bind_const _ _)
-    rw [runWith_repeatNonce_query F hblock List.length_ofFn true false]
-    simp only [Bool.and_false, pmf_norm]
-    refine (PMF.bind_congr_on_support _ _ _ fun f0 _ =>
-      (PMF.bind_congr_on_support _ _ _ fun p hp =>
-        congrArg PMF.pure (runWith_repeatNonce_ccaTrue_false F hblock hn List.length_ofFn
-          List.length_ofFn m _ p hp)).trans (PMF.bind_const _ _)).trans (PMF.bind_const _ _)
-
 private theorem runWith_repeatNonce_ccaFalse_true (F : BlockCipher)
     (hblock : ∀ n, F.blockLen n = 2 * n) {n : ℕ} {k : List Bool} (hk : k.length = F.keyLen n)
     (c0 : List Bool) (m : ℕ) (qs : List (List Bool)) :
@@ -420,10 +401,19 @@ theorem advantage_ccaGame_halfBlockCipher_repeatNonceAdv
         (ProbComp.eval ((F.halfBlockCipher hblock).ccaGame (halfBlockRepeatNonceAdv q) false n))
         (ProbComp.eval ((F.halfBlockCipher hblock).ccaGame (halfBlockRepeatNonceAdv q) true n)) =
       1 - (1 - ((2 : ℝ≥0) ^ n)⁻¹) ^ (q n - 1) := by
-  rw [eval_ccaGame_halfBlockCipher_repeatNonceAdv_true F hblock q hn hq,
-    Game.advantage_pure_false, eq_tsub_of_add_eq (Game.succProbability_add_failProbability _),
-    Game.failProbability, eval_ccaGame_halfBlockCipher_repeatNonceAdv_false F hblock q hq,
-    ENNReal.toNNReal_coe]
+  refine (congrArg (nnDist _) (Game.succProbability_eq_zero_of_support fun b hb => ?_)).trans ?_
+  · obtain ⟨m, hqm⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : q n ≠ 0)
+    supp_cases hb [SymmetricCipher.ccaGame, halfBlockRepeatNonceAdv, hqm,
+      show (F.halfBlockCipher hblock).keyGen n = BitString.sampleList (F.keyLen n) from rfl,
+      BitString.eval_sampleList, BitString.uniformList,
+      ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_bind] with
+      ⟨_, ⟨_, rfl⟩, p, ⟨⟨_, _⟩, hq1, hp⟩, rfl⟩
+    supp_cases hq1 [runWith_repeatNonce_query F hblock List.length_ofFn true false,
+      Bool.and_false] with ⟨_, rfl, rfl⟩
+    exact runWith_repeatNonce_ccaTrue_false F hblock hn List.length_ofFn List.length_ofFn m _ p hp
+  · rw [NNReal.nnDist_eq, tsub_zero, zero_tsub, max_eq_left zero_le,
+      eq_tsub_of_add_eq (Game.succProbability_add_failProbability _), Game.failProbability,
+      eval_ccaGame_halfBlockCipher_repeatNonceAdv_false F hblock q hq, ENNReal.toNNReal_coe]
 
 /-- At `q n = 2` (`1 ≤ n`), `halfBlockRepeatNonceAdv q` attains exact advantage `2⁻ⁿ`, proving
 tightness of the leading `(Q.choose 2) * 2⁻ⁿ` term in

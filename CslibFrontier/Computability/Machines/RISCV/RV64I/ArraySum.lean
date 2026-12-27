@@ -16,26 +16,35 @@ import Mathlib.Tactic.FinCases
 # A callable RV64I array sum
 
 The linked routine loads each doubleword and calls a two-instruction addition helper.
-Its 32-byte stack frame saves `ra` and `s0`–`s2`. Words and the accumulator use arithmetic
+Its 32-byte stack frame saves `ra` and `s0` through `s2`. Words and the accumulator use arithmetic
 modulo `2^64`. The code is the 100 bytes of
 `tools/systems/rv64-array-sum/sum_u64.S`, placed at `0x10000`.
 
-## Main definitions and results
+## Main definitions
 
-* `CallPrecondition` names the code, argument, alignment, mapping and separation obligations.
-* `CallPostcondition` states the modular sum, return address, register and memory guarantees.
-* `execution` proves the entire call, including the actual helper call, in exactly
-  `16 + 10 * values.length` architectural retirements. The proof composes the stack prologue,
-  the array loop and helper, and the restoring epilogue, retaining the projected `trace`.
-* `execution_prefix` characterizes every actual proper prefix and proves it can take another
-  successful step. `complete_execution` identifies every actual call ending at its first
-  final-JALR retirement, recovering the retirement count and functional postcondition.
-* `architectural_trace_independent` proves equal retirement counts and value-erased control,
-  instruction, access-kind and address traces for any two complete admitted calls sharing
-  their input address, word count, stack pointer and return address.
+* `bytes`, `Loaded`: the 100-byte linked routine and helper image at `[0x10000, 0x10064)`.
+* `CallPrecondition`: code, argument, alignment, mapping, and stack-separation obligations.
+* `CallPostcondition`: modular sum, return address, callee-saved register, and memory-frame
+  guarantees.
+* `trace`: value-erased architectural control and memory-address trace of a complete call.
 
-The input range cannot wrap. Stack-frame addresses use modular subtraction; the precondition
-allows any mapped 32-byte frame disjoint from code and input. An empty input has no alignment
+## Main results
+
+* `length_trace`, `trace_return_boundary`: exact retirement count `16 + 10 * count` and unique
+  final-JALR boundary at `0x10058`.
+* `execution`: proves the entire call, including the helper call, in `16 + 10 * values.length`
+  architectural retirements with the projected `trace`.
+* `execution_prefix`: characterizes every proper prefix and proves it can retire another
+  instruction without faulting.
+* `complete_execution`: identifies every execution ending at its first final-JALR retirement,
+  recovering the retirement count and functional postcondition.
+* `architectural_trace_independent`: proves equal retirement counts and value-erased control,
+  instruction, access-kind, and address traces for any two complete admitted calls sharing
+  their input address, word count, stack pointer, and return address.
+
+Input array words and stack-frame addresses use modular 64-bit arithmetic: an aligned input array
+may wrap across the end of the address space provided every byte remains disjoint from the
+32-byte stack frame. An empty input has no alignment
 or dereference requirement, so a null input pointer is admitted. Read-only code/input overlap
 is allowed: both calls must be admitted, so code overlap can constrain their array words.
 Completion is the final JALR at `0x10058`, even if the return address equals the entry point.
@@ -44,8 +53,8 @@ invalid calls or execution in caller memory after the final JALR.
 
 The execution model is the shared single-hart, aligned-access RV64I byte-memory slice.
 The Linux probe is a separate conformance check; neither the loader nor Linux is verified
-by these statements. The reusable typed compiler and generated Sail correspondence remain
-in #11892 and #11884.
+by these statements. Typed source compilation and mechanized correspondence with generated
+Sail output are outside this module's scope.
 
 ## References
 
@@ -87,8 +96,6 @@ structure CallPrecondition (writable : BitVec 64 → Bool) (initial : MemoryStat
   count : initial.registers.read 11 = BitVec.ofNat 64 values.length
   /-- Register `a0` points to the supplied aligned little-endian words. -/
   input : WordsAt initial.memory (initial.registers.read 10) values
-  /-- The input byte range does not wrap around the address space. -/
-  inputRange : (initial.registers.read 10).toNat + 8 * values.length ≤ 2 ^ 64
   /-- The caller's return address is instruction aligned. -/
   returnAligned : (initial.registers.read 1).toNat % 4 = 0
   /-- The caller's stack pointer satisfies the 16-byte ABI alignment. -/
@@ -194,7 +201,7 @@ private theorem length_loopObservations (cursor : BitVec 64) (count : ℕ) :
   | succ n ih => simp [loopObservations, iterationTrace, ih, Nat.mul_succ, Nat.add_assoc]
 
 /-- One retirement per observation: eight entry events, ten per input word and eight exit events. -/
-@[simp] theorem length_trace (input stack returnAddress : BitVec 64) (count : ℕ) :
+@[simp, scoped grind =] theorem length_trace (input stack returnAddress : BitVec 64) (count : ℕ) :
     (trace input stack returnAddress count).length = 16 + 10 * count := by
   simp only [trace, List.length_append, entryObservations, exitObservations,
     List.length_cons, List.length_nil, length_loopObservations]
@@ -262,20 +269,11 @@ private theorem helper_call (memory : ByteMemory) (writable : BitVec 64 → Bool
     fetch_instruction loaded 24
   iterate 3
     eapply LTS.MTr.stepL
-    · simp only [memoryLTS, memoryStep, BitVec.ofNat_eq_ofNat]
-      simp only [f11, f23, f24, decode_11, decode_23, decode_24]
-      simp only [bind, Except.bind, executeMemory, executeRegister, Option.bind, guard,
-        BitVec.ofNat_eq_ofNat, BitVec.reduceSignExtend, BitVec.reduceAdd, BitVec.toNat_ofNat,
-        Nat.reducePow, Nat.reduceMod, ↓reduceIte, pure, State.write, Bool.and_eq_true,
-        decide_eq_true_eq, bne_iff_ne, ne_eq, Except.pure, Except.ok.injEq,
-        MemoryRetired.mk.injEq, and_true, State.read, BitVec.reduceEq, not_false_eq_true,
-        BitVec.one_eq_zero_iff, reduceCtorEq, and_self, BitVec.add_zero, BitVec.reduceNot,
-        BitVec.reduceAnd, and_not_self]
+    · simp [memoryStep, executeMemory, executeRegister, bind, Except.bind, pure, Except.pure,
+        Option.bind, guard, f11, f23, f24, decode_11, decode_23, decode_24]
       rfl
   apply (LTS.MTr.nil_iff _ _ _).mpr
-  congr 2
-  funext r
-  by_cases h10 : r = 10#5 <;> by_cases h1 : r = 1#5 <;> simp [h10, h1]
+  simp [State.write_of_ne_zero]
 
 private theorem advance (memory : ByteMemory) (writable : BitVec 64 → Bool)
     (initial : BitVec 5 → BitVec 64) (loaded : Loaded memory) :
@@ -291,20 +289,21 @@ private theorem advance (memory : ByteMemory) (writable : BitVec 64 → Bool)
   have f15 : fetch32 memory 0x1003c#64 = some 0xfe5ff06f#32 := fetch_instruction loaded 15
   iterate 4
     eapply LTS.MTr.stepL
-    · simp only [memoryLTS, memoryStep, BitVec.ofNat_eq_ofNat]
-      simp only [f12, f13, f14, f15, decode_12, decode_13, decode_14, decode_15]
-      simp only [executeMemory, executeRegister]
-      simp only [bind, Except.bind, pure, Except.pure, State.write, BitVec.ofNat_eq_ofNat,
-        BitVec.reduceAdd, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, State.read,
-        BitVec.reduceEq, ↓reduceIte, BitVec.reduceSignExtend, BitVec.add_zero, Except.ok.injEq,
-        MemoryRetired.mk.injEq, and_true, not_false_eq_true, Option.bind, guard,
-        BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, and_not_self]
-      rfl
+    · rw [memoryLTS_tr]
+      dsimp only [memoryStep, executeMemory, executeRegister, State.write_pc]
+      simp only [bind, Except.bind, pure, Except.pure, Option.bind, guard, BitVec.ofNat_eq_ofNat,
+        f12, f13, f14, f15, decode_12, decode_13, decode_14, decode_15,
+        State.read_mk_of_ne_zero, State.read_write_ne, State.write_zero,
+        ne_eq, BitVec.reduceEq, not_false_eq_true, ↓reduceIte, BitVec.reduceSignExtend,
+        BitVec.reduceAdd, BitVec.add_zero, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
+        Except.ok.injEq, MemoryRetired.mk.injEq]
+      refine ⟨rfl, ?_⟩
+      trivial
   apply (LTS.MTr.nil_iff _ _ _).mpr
-  congr 2
-  funext r
+  simp only [loopState, BitVec.sub_eq_add_neg, BitVec.ofNat_eq_ofNat, BitVec.reduceNeg]
+  refine congrArg (MemoryState.mk · memory) (State.ext rfl (funext fun r => ?_))
   by_cases h8 : r = 8#5 <;> by_cases h9 : r = 9#5 <;> by_cases h18 : r = 18#5 <;>
-    simp [BitVec.sub_eq_add_neg, h8, h9, h18]
+    simp [h8, h9, h18]
 
 /-- A nonempty loop iteration loads one word and makes the actual helper call. -/
 private theorem iteration (memory : ByteMemory) (writable : BitVec 64 → Bool)
@@ -328,20 +327,11 @@ private theorem iteration (memory : ByteMemory) (writable : BitVec 64 → Bool)
       ⟨⟨0x1002c, args⟩, memory⟩ := by
     iterate 3
       eapply LTS.MTr.stepL
-      · simp only [memoryLTS, memoryStep, loopState, BitVec.ofNat_eq_ofNat]
-        simp only [f8, f9, f10, decode_8, decode_9, decode_10]
-        simp only [bind, Except.bind, executeMemory, executeRegister, State.read,
-          BitVec.ofNat_eq_ofNat, BitVec.reduceEq, ↓reduceIte, nonempty, pure, BitVec.reduceAdd,
-          Except.pure, Except.ok.injEq, MemoryRetired.mk.injEq, and_true,
-          BitVec.reduceSignExtend, BitVec.add_zero, aligned, bne_self_eq_false,
-          Bool.false_eq_true, word, State.write, Bool.and_eq_true, decide_eq_true_eq,
-          bne_iff_ne, ne_eq, not_false_eq_true]
+      · simp [memoryStep, loopState, executeMemory, executeRegister, bind, Except.bind, pure,
+          Except.pure, f8, f9, f10, decode_8, decode_9, decode_10, nonempty, aligned, word]
         rfl
     apply (LTS.MTr.nil_iff _ _ _).mpr
-    congr 2
-    funext r
-    by_cases h10 : r = 10#5 <;> by_cases h11 : r = 11#5 <;>
-      simp [args, loopState, h10, h11]
+    simp [args, loopState, State.write_of_ne_zero]
   let next := fun r => if r = 10 then sum + value else if r = 1 then 0x10030 else args r
   have call : (memoryLTS writable).MTr ⟨⟨0x1002c, args⟩, memory⟩
       [⟨⟨0x1002c, 0x030000ef, 0x1005c⟩, none⟩,
@@ -499,16 +489,13 @@ private theorem save_stores (memory : ByteMemory) (writable : BitVec 64 → Bool
   simp only [m1, m2, m3, BitVec.ofNat_eq_ofNat] at f2 f3 f4 a16 a8 a0
   iterate 4
     eapply LTS.MTr.stepL
-    · simp only [memoryLTS, memoryStep, BitVec.ofNat_eq_ofNat]
-      simp only [f1, f2, f3, f4, d1, d2, d3, d4]
-      simp only [executeMemory]
-      simp only [bind, Except.bind, State.read, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
-        ↓reduceIte, sp, BitVec.reduceSignExtend, BitVec.toNat_add, BitVec.toNat_ofNat,
+    · simp only [memoryLTS_tr, memoryStep, BitVec.ofNat_eq_ofNat, f1, f2, f3, f4, d1, d2, d3, d4,
+        executeMemory, bind, Except.bind, State.read_mk_of_ne_zero, ne_eq, BitVec.reduceEq,
+        not_false_eq_true, sp, BitVec.reduceSignExtend, BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.reducePow, Nat.reduceMod, Nat.add_mod, Nat.dvd_refl, Nat.mod_mod_of_dvd,
         Nat.reduceDvd, aligned, Nat.add_zero, Nat.zero_mod, bne_self_eq_false,
-        Bool.false_eq_true, a24, Bool.not_true, pure, Except.pure, BitVec.reduceAdd,
-        BitVec.one_eq_zero_iff, reduceCtorEq, Except.ok.injEq, MemoryRetired.mk.injEq, and_true,
-        a16, a8, BitVec.add_zero, a0]
+        Bool.false_eq_true, ↓reduceIte, a24, Bool.not_true, pure, Except.pure, BitVec.reduceAdd,
+        Except.ok.injEq, MemoryRetired.mk.injEq, and_true, a16, a8, BitVec.add_zero, a0]
       rfl
   exact .refl
 
@@ -521,15 +508,8 @@ private theorem allocate (memory : ByteMemory) (writable : BitVec 64 → Bool)
   have fetched : fetch32 memory 0x10000#64 = some 0xfe010113#32 := fetch_instruction loaded 0
   have decoded : decodeMemory 0xfe010113#32 = some (.register (.addi 2 2 0xfe0)) := rfl
   simp only [BitVec.ofNat_eq_ofNat] at sp
-  simp only [memoryLTS, memoryStep, BitVec.ofNat_eq_ofNat, fetched, decoded]
-  simp only [executeMemory, executeRegister]
-  simp only [bind, Except.bind, pure, Except.pure, State.write, BitVec.ofNat_eq_ofNat,
-    BitVec.reduceAdd, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, State.read,
-    BitVec.reduceEq, ↓reduceIte, sp, BitVec.reduceSignExtend, BitVec.add_assoc, BitVec.add_zero,
-    Except.ok.injEq, MemoryRetired.mk.injEq, MemoryState.mk.injEq, State.mk.injEq, true_and,
-    and_true]
-  funext r
-  by_cases h : r = 2#5 <;> simp [h]
+  simp [memoryStep, fetched, decoded, executeMemory, executeRegister, bind, Except.bind, pure,
+    Except.pure, sp, BitVec.add_assoc, State.write_of_ne_zero]
 
 private theorem initialize_loop (memory : ByteMemory) (writable : BitVec 64 → Bool)
     (initial : BitVec 5 → BitVec 64) (loaded : Loaded memory) :
@@ -546,18 +526,17 @@ private theorem initialize_loop (memory : ByteMemory) (writable : BitVec 64 → 
   have d7 : decodeMemory 0x00000913#32 = some (.register (.addi 18 0 0)) := rfl
   iterate 3
     eapply LTS.MTr.stepL
-    · simp only [memoryLTS, memoryStep, BitVec.ofNat_eq_ofNat, f5, f6, f7, d5, d6, d7]
-      simp only [executeMemory, executeRegister]
-      simp only [bind, Except.bind, pure, Except.pure, State.write, BitVec.ofNat_eq_ofNat,
-        BitVec.reduceAdd, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, State.read,
-        BitVec.reduceEq, ↓reduceIte, BitVec.reduceSignExtend, BitVec.add_zero, Except.ok.injEq,
-        MemoryRetired.mk.injEq, and_true, not_false_eq_true]
+    · simp [memoryStep, executeMemory, executeRegister, bind, Except.bind, pure, Except.pure,
+        f5, f6, f7, d5, d6, d7]
       rfl
   apply (LTS.MTr.nil_iff _ _ _).mpr
-  congr 2
-  funext r
-  by_cases h8 : r = 8#5 <;> by_cases h9 : r = 9#5 <;> by_cases h18 : r = 18#5 <;>
-    simp [h8, h9, h18]
+  simp only [loopState]
+  refine congrArg (MemoryState.mk · memory) (State.ext rfl (funext fun r => ?_))
+  by_cases h8 : r = 8#5
+  · simp [h8]
+  by_cases h9 : r = 9#5
+  · simp [h9]
+  by_cases h18 : r = 18#5 <;> simp [h8, h9, h18]
 
 private theorem prologue (memory : ByteMemory) (writable : BitVec 64 → Bool)
     (base : BitVec 64) (initial : BitVec 5 → BitVec 64)
@@ -614,24 +593,25 @@ private theorem restore_loads (memory : ByteMemory) (writable : BitVec 64 → Bo
   simp only [BitVec.ofNat_eq_ofNat] at sp r0 r8 r16 r24
   iterate 4
     eapply LTS.MTr.stepL
-    · simp only [memoryLTS, memoryStep, BitVec.ofNat_eq_ofNat, f17, f18, f19, f20,
-        d17, d18, d19, d20]
-      simp only [executeMemory]
-      simp only [bind, Except.bind, State.read, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
-        ↓reduceIte, sp, BitVec.reduceSignExtend, BitVec.add_zero, aligned, bne_self_eq_false,
-        Bool.false_eq_true, r0, pure, Except.pure, State.write, BitVec.reduceAdd,
-        Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, Except.ok.injEq,
-        MemoryRetired.mk.injEq, and_true, not_false_eq_true, BitVec.toNat_add,
-        BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.add_mod, Nat.dvd_refl,
-        Nat.mod_mod_of_dvd, Nat.reduceDvd, r8, Nat.add_zero, Nat.zero_mod,
-        r16, r24]
+    · simp only [memoryLTS_tr, memoryStep, BitVec.ofNat_eq_ofNat, f17, f18, f19, f20,
+        d17, d18, d19, d20, executeMemory, bind, Except.bind, State.read_write_ne,
+        State.read_mk_of_ne_zero, ne_eq, BitVec.reduceEq, not_false_eq_true, sp,
+        BitVec.reduceSignExtend, BitVec.add_zero, aligned, bne_self_eq_false, Bool.false_eq_true,
+        ↓reduceIte, r0, pure, Except.pure, State.write_pc, BitVec.reduceAdd, Except.ok.injEq,
+        MemoryRetired.mk.injEq, and_true, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.reducePow,
+        Nat.reduceMod, Nat.add_mod, Nat.dvd_refl, Nat.mod_mod_of_dvd, Nat.reduceDvd, r8,
+        Nat.add_zero, Nat.zero_mod, r16, r24]
       rfl
   apply (LTS.MTr.nil_iff _ _ _).mpr
-  apply congrArg (fun regs => (⟨⟨0x10054, regs⟩, saveFrame memory base saved⟩ : MemoryState))
-  funext r
-  by_cases h1 : r = 1#5 <;> by_cases h8 : r = 8#5 <;>
-    by_cases h9 : r = 9#5 <;> by_cases h18 : r = 18#5 <;>
-    simp [restoreRegs, h1, h8, h9, h18]
+  refine congrArg (MemoryState.mk · (saveFrame memory base saved))
+    (State.ext rfl (funext fun r => ?_))
+  by_cases h1 : r = 1#5
+  · simp [restoreRegs, h1]
+  by_cases h8 : r = 8#5
+  · simp [restoreRegs, h8]
+  by_cases h9 : r = 9#5
+  · simp [restoreRegs, h9]
+  by_cases h18 : r = 18#5 <;> simp [restoreRegs, h1, h8, h9, h18]
 
 private theorem return_to_caller (memory : ByteMemory) (writable : BitVec 64 → Bool)
     (current : BitVec 5 → BitVec 64) (loaded : Loaded memory)
@@ -649,19 +629,11 @@ private theorem return_to_caller (memory : ByteMemory) (writable : BitVec 64 →
   change ((current 1#5).toNat &&& 0xfffffffffffffffe) % 4 = 0 at aligned
   iterate 2
     eapply LTS.MTr.stepL
-    · simp only [memoryLTS, memoryStep, BitVec.ofNat_eq_ofNat, f21, f22, d21, d22]
-      simp only [executeMemory, executeRegister]
-      simp only [bind, Except.bind, pure, Except.pure, State.write, BitVec.ofNat_eq_ofNat,
-        BitVec.reduceAdd, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq, State.read,
-        BitVec.reduceEq, ↓reduceIte, BitVec.reduceSignExtend, Except.ok.injEq,
-        MemoryRetired.mk.injEq, and_true, Option.bind, guard, BitVec.one_eq_zero_iff,
-        reduceCtorEq, not_false_eq_true, BitVec.add_zero, BitVec.reduceNot, BitVec.toNat_and,
-        BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, aligned, and_not_self]
+    · simp [memoryStep, executeMemory, executeRegister, bind, Except.bind, pure, Except.pure,
+        Option.bind, guard, f21, f22, d21, d22, aligned]
       rfl
   apply (LTS.MTr.nil_iff _ _ _).mpr
-  congr 2
-  funext r
-  by_cases h2 : r = 2#5 <;> simp [h2]
+  simp [State.write_of_ne_zero]
 
 private theorem leave_loop (memory : ByteMemory) (writable : BitVec 64 → Bool)
     (cursor sum : BitVec 64) (current : BitVec 5 → BitVec 64) (loaded : Loaded memory) :
@@ -674,19 +646,11 @@ private theorem leave_loop (memory : ByteMemory) (writable : BitVec 64 → Bool)
   have f16 : fetch32 memory 0x10040#64 = some 0x00090513#32 := fetch_instruction loaded 16
   iterate 2
     eapply LTS.MTr.stepL
-    · simp only [memoryLTS, memoryStep, loopState, BitVec.ofNat_eq_ofNat,
-        f8, f16, decode_8, decode_10]
-      simp only [executeMemory, executeRegister]
-      simp only [bind, Except.bind, State.read, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
-        ↓reduceIte, Option.bind, guard, BitVec.reduceSignExtend, BitVec.reduceAdd,
-        BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, pure, Except.pure, Except.ok.injEq,
-        MemoryRetired.mk.injEq, and_true, State.write, Bool.and_eq_true, decide_eq_true_eq,
-        bne_iff_ne, ne_eq, BitVec.add_zero]
+    · simp [memoryStep, loopState, executeMemory, executeRegister, bind, Except.bind, pure,
+        Except.pure, Option.bind, guard, f8, f16, decode_8, decode_10]
       rfl
   apply (LTS.MTr.nil_iff _ _ _).mpr
-  congr 2
-  funext r
-  by_cases h10 : r = 10#5 <;> simp [loopState, h10]
+  simp [loopState, State.write_of_ne_zero]
 
 private theorem return_address_clear (address : BitVec 64) (aligned : address.toNat % 4 = 0) :
     address &&& ~~~(1 : BitVec 64) = address := by
@@ -717,26 +681,32 @@ theorem execution (writable : BitVec 64 → Bool) (initial : MemoryState)
   let framed := saveFrame memory base regs
   have sp : regs 2#5 = base + 32#64 := by simp only [base, BitVec.sub_add_cancel]
   have aligned16 : (regs 2#5).toNat % 16 = 0 := by
-    simpa [State.read] using admitted.stackAligned
+    simpa using admitted.stackAligned
   have aligned8 : (regs 2#5).toNat % 8 = 0 := by
     rw [← Nat.mod_mod_of_dvd (regs 2#5).toNat (by decide : 8 ∣ 16), aligned16]
   have aligned : base.toNat % 8 = 0 := by
     simp [base, BitVec.toNat_sub, Nat.add_mod, aligned8]
   have mapped : ∀ i < 32, (memory (base + BitVec.ofNat 64 i)).isSome = true := by
-    simpa [State.read, base] using admitted.stackMapped
+    simpa [base] using admitted.stackMapped
   have allowed : ∀ i < 32, writable (base + BitVec.ofNat 64 i) = true := by
-    simpa [State.read, base] using admitted.stackWritable
+    simpa [base] using admitted.stackWritable
   have separate : ∀ position, 0x10000 ≤ position.toNat → position.toNat < 0x10064 →
-      32 ≤ (position - base).toNat := by simpa [State.read, base] using admitted.codeSeparate
+      32 ≤ (position - base).toNat := by simpa [base] using admitted.codeSeparate
   have inputSeparate : ∀ i < 8 * values.length,
       32 ≤ (regs 10#5 + BitVec.ofNat 64 i - base).toNat := by
-    simpa [State.read, base] using admitted.inputSeparate
-  have input : WordsAt memory (regs 10#5) values := by simpa [State.read] using admitted.input
+    simpa [base] using admitted.inputSeparate
+  have input : WordsAt memory (regs 10#5) values := by simpa using admitted.input
   have count : regs 11 = BitVec.ofNat 64 values.length := by
-    simpa [State.read] using admitted.count
+    simpa using admitted.count
   have fits : values.length < 2 ^ 64 := by
-    have range := admitted.inputRange
-    lia
+    by_contra overflow
+    have within : (base - regs 10#5).toNat < 8 * values.length := by
+      have := (base - regs 10#5).isLt
+      lia
+    have sep := inputSeparate (base - regs 10#5).toNat within
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm (regs 10#5),
+      BitVec.sub_add_cancel, BitVec.sub_self] at sep
+    simp at sep
   have loaded : Loaded framed := by
     intro position lower upper
     exact (saveFrame_frame memory base regs position (separate position lower upper)).trans
@@ -758,7 +728,7 @@ theorem execution (writable : BitVec 64 → Bool) (initial : MemoryState)
       (by decide) (by decide) (by decide)
   have afterSP : after 2 = base := by simp [after, loopState, nextSP]
   have returnAligned : (regs 1#5).toNat % 4 = 0 := by
-    simpa [State.read] using admitted.returnAligned
+    simpa using admitted.returnAligned
   have clear := return_address_clear (regs 1#5) returnAligned
   change regs 1#5 &&& 0xfffffffffffffffe#64 = regs 1#5 at clear
   have returnReady : ((restoreRegs regs after) 1 &&& ~~~(1 : BitVec 64)).toNat % 4 = 0 := by
@@ -778,11 +748,13 @@ theorem execution (writable : BitVec 64 → Bool) (initial : MemoryState)
   · simp only [List.length_append, List.length_cons, List.length_nil, entryLength, loopLength]
     lia
   · constructor
-    · simp [finish, State.read, restoreRegs, after, result]
+    · simp [finish, restoreRegs, after, result]
     · rfl
     · intro r h10 h11
       simp only [BitVec.ofNat_eq_ofNat] at h10 h11
-      have raw : finish.registers.regs r = regs r := by
+      by_cases h0 : r = 0#5
+      · simp [h0]
+      · rw [State.read_of_ne_zero _ h0, State.read_of_ne_zero _ h0]
         by_cases h2 : r = 2#5
         · simp [finish, h2, sp]
         by_cases saved : r = 1#5 ∨ r = 8#5 ∨ r = 9#5 ∨ r = 18#5
@@ -792,18 +764,16 @@ theorem execution (writable : BitVec 64 → Bool) (initial : MemoryState)
         have same : next r = regs r := by
           simpa [lowered, h2] using loopFrame r h1 h8 h9 h10 h11 h18
         simp [finish, h2, restoreRegs, after, loopState, h1, h8, h9, h10, h18, same]
-      simp only [State.read, raw]
     · intro position outside
       exact saveFrame_frame memory base regs position outside
   · simp only [List.map_append, entryObserved, loopObserved]
-    simp [trace, exitObservations, MemoryRetirement.observe, State.read, base, List.append_assoc]
+    simp [trace, exitObservations, MemoryRetirement.observe, base, List.append_assoc]
 
 private theorem unique_step (writable : BitVec 64 → Bool) :
     ∀ {s a b t u}, (memoryLTS writable).Tr s a t →
       (memoryLTS writable).Tr s b u → a = b ∧ t = u := by
   intro s a b t u first second
-  change memoryStep writable s = .ok ⟨t, a⟩ at first
-  change memoryStep writable s = .ok ⟨u, b⟩ at second
+  rw [memoryLTS_tr] at first second
   have equal := Except.ok.inj (first.symm.trans second)
   cases equal
   exact ⟨rfl, rfl⟩
@@ -843,7 +813,7 @@ theorem execution_prefix {writable : BitVec 64 → Bool} {initial current : Memo
     | cons event events =>
       rw [tail] at rest
       obtain ⟨next, step, _⟩ := Cslib.LTS.MTr.cons_iff.mp rest
-      exact ⟨⟨next, event⟩, step⟩
+      exact ⟨⟨next, event⟩, (memoryLTS_tr writable current event next).mp step⟩
 
 /-- An actual call ending at its first retirement of the final JALR has exactly the proved
 retirement count, functional/ABI postcondition and architectural trace. No bound or equal-time

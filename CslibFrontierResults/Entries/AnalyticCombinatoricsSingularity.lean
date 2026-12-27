@@ -13,10 +13,10 @@ import CslibFrontier.Foundations.Combinatorics.Analytic.SingularityApplications
 /-! # Singularity analysis and Flajolet–Odlyzko transfer theorems -/
 
 register_result "flajolet-sedgewick-standard-scale" where
-  title := "Standard algebraic singularity scale asymptotics"
+  title := "Standard algebraic singularity scale asymptotics: Theorem VI.1 (leading term)"
   topic := "combinatorics"
   sources := [
-    { paper := FlajoletSedgewick2009, theorem := "Theorem VI.1",
+    { paper := FlajoletSedgewick2009, theorem := "Theorem VI.1 (leading term)",
       locator := "Chapter VI, Section VI.2, Theorem VI.1, p. 381" }
   ]
   theorems := [
@@ -42,10 +42,12 @@ register_result "flajolet-sedgewick-standard-scale" where
     open in #18163."
 
 register_result "flajolet-odlyzko-transfer" where
-  title := "Flajolet–Odlyzko Big-O and little-o transfer theorems"
+  title := "Flajolet-Odlyzko Big-O and little-o transfer theorems: \
+    Theorem VI.3 (i)-(ii) (algebraic scale, β = 0)"
   topic := "combinatorics"
   sources := [
-    { paper := FlajoletSedgewick2009, theorem := "Theorem VI.3 (i)-(ii)",
+    { paper := FlajoletSedgewick2009,
+      theorem := "Theorem VI.3 (i)-(ii) (algebraic scale, β = 0)",
       locator := "Chapter VI, Section VI.3, Theorem VI.3, p. 390" }
   ]
   theorems := [
@@ -59,9 +61,9 @@ register_result "flajolet-odlyzko-transfer" where
     (https://github.com/cslib-community/cslib-frontier/pull/18188#pullrequestreview-6420014614), \
     alongside non-author review by schoppmp-rev-18188-r2 on 2026-12-18 \
     (https://github.com/cslib-community/cslib-frontier/pull/18188#pullrequestreview-6419932949); \
-    not human review. Verified against the authors' CUP 2009 PDF (page header \
-    `book — 2008/10/3 — 16:05`, https://ac.cs.princeton.edu/home/AC.pdf#page=395, printed \
-    pp. 389–390): checked `deltaDomain`, `singularity_transfer_isBigO`, and \
+    not human review. Verified against the authors' CUP 2009 PDF (typeset 2008/10/3 16:05, \
+    https://ac.cs.princeton.edu/home/AC.pdf#page=403, printed \
+    pp. 389-390): checked `deltaDomain`, `singularity_transfer_isBigO`, and \
     `singularity_transfer_isLittleO` against Definition VI.1 (p. 389) and the `β = 0` algebraic \
     restriction of Theorem VI.3 (i)–(ii) (p. 390), including the real-power norm bound for real \
     `α` and passing to a narrower positive-angle Δ-domain."
@@ -96,9 +98,9 @@ register_result "flajolet-odlyzko-dominant-singularity-transfer" where
     (https://github.com/cslib-community/cslib-frontier/pull/18188#pullrequestreview-6420014614), \
     alongside non-author review by schoppmp-rev-18188-r2 on 2026-12-18 \
     (https://github.com/cslib-community/cslib-frontier/pull/18188#pullrequestreview-6419932949); \
-    not human review. Verified against the authors' CUP 2009 PDF (page header \
-    `book — 2008/10/3 — 16:05`, https://ac.cs.princeton.edu/home/AC.pdf#page=395, printed \
-    pp. 67, 377, 384, 388, 392–393): confirmed `singularity_transfer_isEquivalent` matches \
+    not human review. Verified against the authors' CUP 2009 PDF (typeset 2008/10/3 16:05, \
+    https://ac.cs.princeton.edu/home/AC.pdf#page=406, printed \
+    pp. 67, 377, 384, 388, 392-393): confirmed `singularity_transfer_isEquivalent` matches \
     Corollary VI.1 (p. 392) scaled to `ρ ≠ 0` and multiplied by `c` (handling `c = 0` via \
     eventual vanishing and analytic continuation), and verified the central binomial \
     (`ρ = 1/4`, `α = 1/2`; p. 377 Eq. (1), p. 388 Fig. VI.5) and Catalan \

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SuccinctWhpFastBaseProg.Frame
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.Nat.Div
 
 /-!
@@ -147,17 +148,8 @@ theorem bktMeta_congr_of_readPacked {base c U V w n_max b : ℕ} {fs : FastState
     readPacked (base + bm) g w mem₂ (16 * b + 6) = fs.overmarsCursor b ∧
     readPacked (base + bm) g w mem₂ (16 * b + 7) = fs.overmarsInsCount b ∧
     readPacked (base + bm) g w mem₂ (16 * b + 8) = fs.rebDoneFlag b ∧
-    readPacked (base + bm) g w mem₂ (16 * b + 9) = fs.rebQueued b :=
-  ⟨(h9 0 (by decide)).trans hm.bktCount,
-    (h9 1 (by decide)).trans hm.bktSalt,
-    (h9 2 (by decide)).trans hm.liveRole,
-    (h9 3 (by decide)).trans hm.liveInsCount,
-    (h9 4 (by decide)).trans hm.overmarsRole,
-    (h9 5 (by decide)).trans hm.overmarsActive,
-    (h9 6 (by decide)).trans hm.overmarsCursor,
-    (h9 7 (by decide)).trans hm.overmarsInsCount,
-    (h9 8 (by decide)).trans hm.rebDoneFlag,
-    (h9 9 (by decide)).trans hm.rebQueued⟩
+    readPacked (base + bm) g w mem₂ (16 * b + 9) = fs.rebQueued b := by
+  struct_frame hm
 
 /-- `BufTrieMemRep` invariance when headers `12..15` and `[offTrieChild0, largeSpaceWhp)` are
 unchanged (or `offTrieItems0` is only modified at indices `≥ 3 * qEpochWhp`). -/

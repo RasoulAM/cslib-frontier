@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game
 public import Mathlib.Algebra.MvPolynomial.Basic
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.PolynomialIOP.Subgroup
 import CslibFrontier.Foundations.Data.MvPolynomial.SchwartzZippel
@@ -532,13 +533,9 @@ theorem permArg_forged_collidingShifts_advantage_eq_one [CommRing F] [Nontrivial
   have hacc : ∀ β γ : F, PermArgAccCheck k ω σ w β γ (fun _ => 1) := fun β γ => by
     refine ⟨rfl, fun i => ?_⟩
     simp only [permArgStepDen, permArgStepNum, one_mul, htag_eq]
-  refine ⟨hncopy, ?_⟩
-  rw [Game.advantage_pure_false, Game.succProbability_eq_one_iff, permArgGame]
-  have hpred : (fun bg : F × F =>
-      decide (PermArgAccCheck k ω σ w bg.1 bg.2 (fun _ => 1))) = Function.const (F × F) true := by
-    funext ⟨β, γ⟩
-    exact decide_eq_true (hacc β γ)
-  rw [hpred, PMF.map_const]
+  exact ⟨hncopy, Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by simpa [permArgGame, hacc] using hb)
+    fun _ hb => (PMF.mem_support_pure_iff _ _).mp hb⟩
 
 /-- Weakened permutation-argument `Game` that checks only the cyclic step recurrence
 `PermArgStepRecurrence` and omits the initial boundary condition `Z 0 = 1`. -/
@@ -556,13 +553,9 @@ when `DisjointCosetShifts k ω` holds and `¬ PermArgCopySat σ w`), giving exac
 theorem permArg_forged_zeroAcc_advantage_eq_one [CommRing F] [Fintype F] [DecidableEq F] {m n : ℕ}
     [NeZero n] (k : Fin m → F) (ω : F) (σ : Equiv.Perm (Fin m × Fin n)) (w : Fin m × Fin n → F) :
     Game.advantage (permArgStepOnlyGame k ω σ w (fun _ _ _ => 0)) (PMF.pure false) = 1 := by
-  rw [Game.advantage_pure_false, Game.succProbability_eq_one_iff, permArgStepOnlyGame]
-  have hpred : (fun bg : F × F =>
-      decide (PermArgStepRecurrence k ω σ w bg.1 bg.2 (fun _ => 0))) =
-      Function.const (F × F) true := by
-    funext ⟨β, γ⟩
-    exact decide_eq_true (fun i => by simp)
-  rw [hpred, PMF.map_const]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by simpa [permArgStepOnlyGame, PermArgStepRecurrence] using hb)
+    fun _ hb => (PMF.mem_support_pure_iff _ _).mp hb
 
 end SoundnessFailureWitnesses
 

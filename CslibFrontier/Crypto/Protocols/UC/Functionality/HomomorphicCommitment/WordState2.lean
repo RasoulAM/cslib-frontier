@@ -39,7 +39,9 @@ encoded-state growth lemmas consumed by `HomomorphicCommitment.AndWordState`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.HCom2WordState.toHCom2State_init`,
+* `Cslib.Crypto.Protocols.UC.HCom2WordState.setBank_self`,
+  `Cslib.Crypto.Protocols.UC.HCom2WordState.bank_setBank`,
+  `Cslib.Crypto.Protocols.UC.HCom2WordState.toHCom2State_init`,
   `Cslib.Crypto.Protocols.UC.toHCom2State_setBank`,
   `Cslib.Crypto.Protocols.UC.toHCom2State_setBankBit`,
   `Cslib.Crypto.Protocols.UC.toHCom2State_setBankOpened`,
@@ -113,6 +115,16 @@ dec_structure encHCom2WordState hcom2WordStateDecoder : HCom2WordState where
 @[expose] def HCom2WordState.setBank (s : HCom2WordState) (i : Fin 2)
     (b : HComWordState) : HCom2WordState :=
   if i = 0 then { s with bank0 := b } else { s with bank1 := b }
+
+/-- Setting directional bank `i` to its current value leaves `s` unchanged. -/
+theorem HCom2WordState.setBank_self (s : HCom2WordState) (i : Fin 2) :
+    s.setBank i (s.bank i) = s := by
+  fin_cases i <;> rfl
+
+/-- Reading directional bank `j` after replacing bank `i` with `bk`. -/
+theorem HCom2WordState.bank_setBank (s : HCom2WordState) (i j : Fin 2) (bk : HComWordState) :
+    (s.setBank i bk).bank j = if j = i then bk else s.bank j := by
+  fin_cases i <;> fin_cases j <;> rfl
 
 /-- Prepend `(id, b)` to directional commitment bank `i` of `HCom2WordState`. -/
 @[expose] def HCom2WordState.setBankBit (s : HCom2WordState) (i : Fin 2) (id : ℕ)

@@ -16,7 +16,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 
 /-!
@@ -88,12 +88,10 @@ private theorem eval_replicate_pair {α β γ : Type} (p : ProbComp α) (q : Pro
         (ProbComp.eval (OracleComp.replicate m q)).map fun ys =>
           List.zipWith combine xs ys := by
   induction m with
-  | zero =>
-    simp [OracleComp.replicate_zero, pmf_norm]
+  | zero => simp only [rhl_inline, OracleComp.replicate_zero, List.zipWith_nil_left]
   | succ m ih =>
-    simp only [OracleComp.replicate_succ, ih, pmf_norm, Function.comp_def]
-    pmf_swap with a xs
-    simp only [List.zipWith_cons_cons]
+    simp only [rhl_inline, OracleComp.replicate_succ, ih, List.zipWith_cons_cons, PMF.map]
+    rhl_swap left xs before b
 
 private theorem list_getD_zipWith {α β γ : Type*} (f : α → β → γ) (xs : List α) (ys : List β)
     (da : α) (db : β) (dc : γ) (hxy : xs.length = ys.length) {u : ℕ} (hu : u < xs.length) :
@@ -235,12 +233,9 @@ theorem eval_cpaMUGame_encryptThenMAC (E : SymmetricCipher) (M : MACScheme)
     (adversary : OracleDistinguisher) (bit : Bool) (n : ℕ) :
     ProbComp.eval ((encryptThenMAC E M hctLen).cpaMUGame users adversary bit n) =
       ProbComp.eval (E.cpaMUGame users (etmMUToCPAMUAdversary M users adversary) bit n) := by
-  simp only [SymmetricCipher.cpaMUGame, muOracleGame, etmMUToCPAMUAdversary, encryptThenMAC,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind,
-    ProbOracleComp.eval_run, ProbOracleComp.interpret_simulate]
-  rw [eval_replicate_pair (E.keyGen n) (M.keyGen n)
-    (fun ke km => encProd encBits encBits (ke, km))]
-  simp only [pmf_norm, Function.comp_def]
+  simp only [rhl_inline, SymmetricCipher.cpaMUGame, muOracleGame, etmMUToCPAMUAdversary,
+    encryptThenMAC, ProbOracleComp.eval_run,
+    eval_replicate_pair (E.keyGen n) (M.keyGen n) (fun ke km => encProd encBits encBits (ke, km))]
   refine PMF.bind_congr_on_support _ _ _ fun encKeys henc => ?_
   have ⟨hencLen, hencMem⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp henc
   refine PMF.bind_congr_on_support _ _ _ fun macKeys hmac => ?_
@@ -256,12 +251,10 @@ theorem eval_cpaMUGame_encryptThenMAC (E : SymmetricCipher) (M : MACScheme)
         (hencLen.symm ▸ hu)
     by_cases hv : SymmetricCipher.cpaPairValid n (undelimit (decodeMultiKeyRequest req.2).2)
         (dropDelimited (decodeMultiKeyRequest req.2).2) = true
-    · simp only [hu, decide_true, hv, Bool.and_self, ↓reduceIte, hzip, undelimit_encProd_encBits,
-        dropDelimited_encProd_encBits, ProbComp.eval_bind, ProbComp.eval_pure,
-        OracleComp.interpret_bind, OracleComp.interpret_map, OracleComp.interpret_pure,
-        ProbOracleComp.interpret_query, ProbOracleComp.interpret_sample,
-        decodeMultiKeyRequest_encode, PMF.monad_bind_eq_bind, PMF.monad_map_eq_map,
-        PMF.monad_pure_eq_pure, PMF.bind_map, Function.comp_def]
+    · simp only [rhl_inline, hu, decide_true, hv, Bool.and_self, ↓reduceIte, hzip,
+        undelimit_encProd_encBits, dropDelimited_encProd_encBits, OracleComp.interpret_bind,
+        OracleComp.interpret_map, OracleComp.interpret_pure, ProbOracleComp.interpret_query,
+        ProbOracleComp.interpret_sample, decodeMultiKeyRequest_encode]
       have hkeMem := hencMem _ (List.getD_mem [] (hencLen.symm ▸ hu))
       simp only [SymmetricCipher.cpaPairValid, Bool.and_eq_true, beq_iff_eq] at hv
       refine PMF.bind_congr_on_support _ _ _ fun c hc => ?_
@@ -492,8 +485,7 @@ theorem succProbability_ciMUGame_encryptThenMAC_le (E : SymmetricCipher) (M : MA
         let ke ← E.keyGen n
         let km ← M.keyGen n
         return (([] : List Bool), encProd encBits encBits (ke, km)) := by
-      simp [SymmetricCipher.ciForgeSpec, encryptThenMAC, map_eq_bind_pure_comp, bind_assoc,
-        pure_bind]
+      simp only [rhl_inline, SymmetricCipher.ciForgeSpec, encryptThenMAC, map_eq_bind_pure_comp]
     rw [hkey]
     exact eval_replicate_pair (E.keyGen n) (M.keyGen n)
       (fun ke km => (([] : List Bool), encProd encBits encBits (ke, km))) (users n)
@@ -501,17 +493,16 @@ theorem succProbability_ciMUGame_encryptThenMAC_le (E : SymmetricCipher) (M : MA
     (source := M.keyGen n) (encoded := M.sufForgeSpec.keyGen n)
     (encode := fun km => (([] : List Bool), km)) (by simp [MACScheme.sufForgeSpec]) (users n)
   have hEx1 : (encryptThenMAC E M hctLen).ciForgeSpec.exposePK = false := rfl
-  simp only [SymmetricCipher.ciMUGame, MACScheme.sufCmaMUGame, MUForgeSpec.muForgeGame,
-    ProbOracleComp.eval_runState, hrepEtM, hrepMAC, hEx1, Bool.false_eq_true, ↓reduceIte,
-    etmMUToMACMUForger, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-    ProbOracleComp.runWith_pure, pmf_norm, Function.comp_def]
-  conv_rhs => rw [PMF.bind_comm]
+  simp only [rhl_inline, SymmetricCipher.ciMUGame, MACScheme.sufCmaMUGame, MUForgeSpec.muForgeGame,
+    hrepEtM, hrepMAC, hEx1, Bool.false_eq_true, ↓reduceIte, etmMUToMACMUForger]
+  rhl_swap right encKeys to_front
   refine Game.succProbability_bind_mono_on_support _ fun encKeys henc => ?_
   have ⟨hencLen, hencMem⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp henc
   refine Game.succProbability_bind_mono_on_support _ fun macKeys hmac => ?_
   have ⟨hmacLen, hmacMem⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hmac
-  rw [← runWith_etmMUToMACMUHandler E M hctLen users tagBound encKeys macKeys hencLen hmacLen
-    hencMem hmacMem htagBound (adversary n [])]
+  rw [ProbOracleComp.eval_runState, ProbOracleComp.eval_runState,
+    ← runWith_etmMUToMACMUHandler E M hctLen users tagBound encKeys macKeys hencLen hmacLen
+      hencMem hmacMem htagBound (adversary n [])]
   simp only [SymmetricCipher.ciForgeSpec, MACScheme.sufForgeSpec, pmf_norm, Function.comp_def]
   refine Game.succProbability_bind_mono_on_support _ fun ⟨⟨target, ct⟩, logs⟩ _ => ?_
   by_cases ht : target < users n

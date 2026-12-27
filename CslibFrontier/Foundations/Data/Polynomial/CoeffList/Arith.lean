@@ -8,11 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Foundations.Data.Polynomial.CoeffList
+public import CslibFrontier.Foundations.Data.Polynomial.CoeffList.Jet
 public import Mathlib.Algebra.Polynomial.Derivative
-import CslibFrontier.Foundations.Algebra.Polynomial.MonomialSums
-import CslibFrontier.Foundations.Data.List.Blocks
-import Mathlib.Algebra.BigOperators.NatAntidiagonal
 import Mathlib.Algebra.Polynomial.Degree.Lemmas
 import Mathlib.Data.List.GetD
 
@@ -358,8 +355,7 @@ theorem length_shift_le (k : ℕ) (p : List R) : (shift k p).length ≤ k + p.le
 @[expose] def mul (p q : List R) : List R :=
   if p.isEmpty || q.isEmpty then []
   else
-    trim ((List.range (p.length + q.length - 1)).map fun k =>
-      ((List.range (k + 1)).map fun i => p.getD i 0 * q.getD (k - i) 0).sum)
+    trim (Cslib.ForMathlib.Polynomial.CoeffList.mulJet (p.length + q.length - 1) p q)
 
 /-- `mul p q` is trimmed. -/
 theorem isTrimmed_mul (p q : List R) : IsTrimmed (mul p q) := by
@@ -387,16 +383,11 @@ theorem length_mul_le (p q : List R) : (mul p q).length ≤ p.length + q.length 
     have := List.length_pos_of_ne_nil h.1
     have := List.length_pos_of_ne_nil h.2
     rw [ofCoeffList_trim]
-    ext k
-    rw [coeff_ofCoeffList, Cslib.ForMathlib.Polynomial.coeff_mul_eq_sum_range]
-    by_cases hk : k < p.length + q.length - 1
-    · simp [List.getD_eq_getElem?_getD, hk, List.sum_map_range_eq_sum_range, coeff_ofCoeffList]
-    · rw [List.getD_eq_default _ _ (by simp; omega)]
-      refine (Finset.sum_eq_zero fun i hi => ?_).symm
-      rw [coeff_ofCoeffList, coeff_ofCoeffList]
-      by_cases hip : i < p.length
-      · rw [List.getD_eq_default q _ (by rw [Finset.mem_range] at hi; omega), mul_zero]
-      · rw [List.getD_eq_default p _ (by omega), zero_mul]
+    refine Cslib.ForMathlib.Polynomial.CoeffList.ofCoeffList_mulJet rfl rfl
+      (natDegree_mul_le.trans_lt ?_)
+    have := natDegree_ofCoeffList_le p
+    have := natDegree_ofCoeffList_le q
+    omega
 
 /-- Formal derivative of a coefficient list, returning a trimmed list. -/
 @[expose] def deriv (p : List R) : List R :=

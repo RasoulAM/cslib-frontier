@@ -17,7 +17,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -567,6 +567,22 @@ private theorem bind_le_of_forall {α : Type} [Finite α] (μ : PMF α) {f : α 
   obtain ⟨a, -, ha⟩ := Cslib.Probability.PMF.exists_bind_apply_le μ f true
   exact (ENNReal.toReal_mono (PMF.apply_ne_top _ _) ha).trans (h a)
 
+omit [AddCommGroup B] in
+/-- An ideal-cipher game with an oracle-computable check equals the average, over the adversary's
+coins, of running the coin-fixed adversary followed by `check`. -/
+private theorem icRun_map_eq_bind_fixCoins {α : Type} (A : ProbOracleComp (Spec B B) α)
+    (pred : (B → Equiv.Perm B) → α → Bool) (check : α → OracleComp (Spec B B) Bool)
+    (hcheck : ∀ E M, interpret (fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2))
+      (check M) = PMF.pure (pred E M)) :
+    ((complete fun _ => []).bind fun E => (icRun E A).map (pred E)) =
+      (ProbOracleComp.coinLaw A).bind fun ω =>
+        (PMF.pi fun _ : B => PMF.uniformOfFintype (Equiv.Perm B)).bind fun E =>
+          interpret (fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2))
+            (ProbOracleComp.fixCoins A ω >>= check) := by
+  simp only [icRun, IdealCipher.complete_nil, ← ProbOracleComp.bind_interpret_fixCoins,
+    interpret_bind, hcheck, PMF.map, rhl_inline]
+  rhl_swap left ω to_front
+
 end Reduction
 
 /-! ### Collision resistance of the iterated hash -/
@@ -644,23 +660,6 @@ private theorem mdCollisionCheck_false (hs : s.IsDecodable) (h₀ : B) (L : ℕ)
   · supp_cases hx [interp_norm]
     rfl
 
-/-- The collision game as an average, over the finder's coins, of the ideal-cipher execution of
-the coin-fixed finder followed by `mdCollisionCheck`. -/
-private theorem pgvMDCollisionGame_eq (h₀ : B) (L : ℕ)
-    (A : ProbOracleComp (Spec B B) (List B × List B)) :
-    pgvMDCollisionGame v₀ s h₀ L A = (ProbOracleComp.coinLaw A).bind fun ω =>
-      (PMF.pi fun _ : B => PMF.uniformOfFintype (Equiv.Perm B)).bind fun E =>
-        interpret (fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2))
-          (ProbOracleComp.fixCoins A ω >>= mdCollisionCheck v₀ s h₀ L) := by
-  unfold pgvMDCollisionGame icRun
-  rw [IdealCipher.complete_nil]
-  simp_rw [← fun E : B → Equiv.Perm B =>
-    ProbOracleComp.bind_interpret_fixCoins A fun (q : Query B B) => evalPerm (E q.1) q.2,
-    PMF.map_bind]
-  pmf_swap with ω E
-  rw [interpret_bind, Probability.PMF.monad_bind_eq_bind, ← PMF.bind_pure_comp]
-  exact congrArg _ (funext fun M => (interpret_mdCollisionCheck E h₀ L M).symm)
-
 /-- **Fixed-IV collision resistance of the iterated hash** ([BlackRogawayShrimpton2002], Section 4,
 Theorem 4.1, p. 10, generalized to arbitrary finite additive commutative groups and every scheme
 whose key is `m` or `w` and whose key and input arguments are distinct elements of `{h, m, w}`):
@@ -673,7 +672,7 @@ theorem pgvMD_collision_le_of_keyArg (hkey : s.keyArg ≠ .h) (hs : s.IsDecodabl
     Pr[pgvMDCollisionGame v₀ s h₀ L A] ≤
       (((Q + 2 * L).choose 2 : ℕ) + 2 * (Q + 2 * L : ℕ) * ((Q + 2 * L : ℕ) + 1) : ℝ) *
         (Fintype.card B : ℝ)⁻¹ := by
-  rw [pgvMDCollisionGame_eq]
+  rw [pgvMDCollisionGame, icRun_map_eq_bind_fixCoins _ _ _ (interpret_mdCollisionCheck · h₀ L)]
   refine bind_le_of_forall _ fun ω => ?_
   have hP : IsQueryBounded (ProbOracleComp.fixCoins A ω >>= mdCollisionCheck v₀ s h₀ L)
       (Q + 2 * L) := by
@@ -765,21 +764,6 @@ private theorem mdPreimageCheck_false (hs : s.IsDecodable) (h₀ : B) (L : ℕ) 
   · supp_cases hx [interp_norm]
     rfl
 
-private theorem pgvMDPreimageGame_eq (h₀ : B) (L : ℕ) (σ : B)
-    (A : ProbOracleComp (Spec B B) (List B)) :
-    pgvMDPreimageGame v₀ s h₀ L σ A = (ProbOracleComp.coinLaw A).bind fun ω =>
-      (PMF.pi fun _ : B => PMF.uniformOfFintype (Equiv.Perm B)).bind fun E =>
-        interpret (fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2))
-          (ProbOracleComp.fixCoins A ω >>= mdPreimageCheck v₀ s h₀ L σ) := by
-  unfold pgvMDPreimageGame icRun
-  rw [IdealCipher.complete_nil]
-  simp_rw [← fun E : B → Equiv.Perm B =>
-    ProbOracleComp.bind_interpret_fixCoins A fun (q : Query B B) => evalPerm (E q.1) q.2,
-    PMF.map_bind]
-  pmf_swap with ω E
-  rw [interpret_bind, Probability.PMF.monad_bind_eq_bind, ← PMF.bind_pure_comp]
-  exact congrArg _ (funext fun M => (interpret_mdPreimageCheck E h₀ L σ M).symm)
-
 /-- **Fixed-IV preimage resistance of the iterated hash** (birthday bound for nonempty messages
 `M ≠ []`, for every scheme whose key is `m` or `w` and whose key and input arguments are distinct
 elements of `{h, m, w}`): for every fixed target `σ`, an adversary making at most `Q` ideal-cipher
@@ -790,7 +774,7 @@ theorem pgvMD_preimage_le_of_keyArg (hkey : s.keyArg ≠ .h) (hs : s.IsDecodable
     Pr[pgvMDPreimageGame v₀ s h₀ L σ A] ≤
       (((Q + L).choose 2 : ℕ) + (Q + L : ℕ) * (2 * (Q + L : ℕ) + 3) : ℝ) *
         (Fintype.card B : ℝ)⁻¹ := by
-  rw [pgvMDPreimageGame_eq]
+  rw [pgvMDPreimageGame, icRun_map_eq_bind_fixCoins _ _ _ (interpret_mdPreimageCheck · h₀ L σ)]
   refine bind_le_of_forall _ fun ω => ?_
   have hP : IsQueryBounded (ProbOracleComp.fixCoins A ω >>= mdPreimageCheck v₀ s h₀ L σ)
       (Q + L) :=

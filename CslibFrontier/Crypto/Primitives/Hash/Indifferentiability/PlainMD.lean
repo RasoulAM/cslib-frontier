@@ -18,6 +18,7 @@ import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -303,40 +304,24 @@ private theorem lenExt_inner_ideal_le {H B : Type} [Fintype H] [Nonempty H] [Dec
       RandomOracle.answer_decide_eq_true _ _ [m₁, m₂] a'.1 hupd, PMF.uniformOfFintype_apply]
   · rw [hiub.bad_eq, Probability.PMF.map_apply_eq_toOuterMeasure]
 
-private theorem lenExt_ideal_eq {H B : Type} [Fintype H] [Nonempty H] [DecidableEq H]
-    [Fintype B] [Nonempty B] [DecidableEq B]
-    (S : IndiffSimulator (List B) H (H × B) H) (m₂ : B) :
-    indiffIdealGame (indiffLazyUniformRO (List B) H) S (mdIndiffLenExtDistinguisher m₂) =
-      (PMF.uniformOfFintype B).bind fun m₁ =>
-        (PMF.uniformOfFintype H).bind fun h₁ =>
-          (ProbOracleComp.runWith (RandomOracle.answer (fun _ => PMF.uniformOfFintype H))
-              (S.sim (h₁, m₂) S.init) (Function.update (fun _ => none) [m₁] (some h₁))).bind
-            fun x =>
-              (RandomOracle.answer (fun _ => PMF.uniformOfFintype H) [m₁, m₂] x.2).map
-                fun y => decide (x.1.1 = y.1) := by
-  unfold indiffIdealGame indiffIdealHandler mdIndiffLenExtDistinguisher
-  simp_rw [← ProbOracleComp.runWith_eq_run_interpret]
-  simp only [indiffLazyUniformRO, indiffQueryH, indiffQueryP, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
-    ProbComp.eval_uniform, sumHandler, pmf_norm]
-  congr 1 with m₁ : 1
-  rw [RandomOracle.answer_of_none (fun _ : List B => PMF.uniformOfFintype H)
-    (fun _ => none) [m₁] rfl]
-  simp only [pmf_norm]
-  rfl
-
 private theorem lenExt_ideal_true_le {H B : Type} [Fintype H] [Nonempty H] [DecidableEq H]
     [Fintype B] [Nonempty B] [DecidableEq B] (m₂ : B)
     (S : IndiffSimulator (List B) H (H × B) H) (qS : ℕ)
     (hS : ∀ h₁ : H, ProbOracleComp.IsQueryBounded (S.sim (h₁, m₂) S.init) qS) :
     indiffIdealGame (indiffLazyUniformRO (List B) H) S (mdIndiffLenExtDistinguisher m₂) true ≤
       (qS : ℝ≥0∞) * (Fintype.card B : ℝ≥0∞)⁻¹ + (Fintype.card H : ℝ≥0∞)⁻¹ := by
-  rw [lenExt_ideal_eq]
+  unfold indiffIdealGame indiffIdealHandler mdIndiffLenExtDistinguisher
+  simp_rw [← ProbOracleComp.runWith_eq_run_interpret]
+  simp only [indiffLazyUniformRO, indiffQueryH, indiffQueryP, ProbOracleComp.runWith_bind,
+    ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
+    ProbComp.eval_uniform, sumHandler,
+    RandomOracle.answer_of_none (fun _ : List B => PMF.uniformOfFintype H) (fun _ => none) _ rfl,
+    rhl_inline]
   refine le_trans (Probability.PMF.bind_apply_le_add_const_on_support _ true fun m₁ _ =>
     Probability.PMF.bind_apply_le_add_const_on_support _ true fun h₁ _ =>
       lenExt_inner_ideal_le S m₁ m₂ h₁) ?_
   refine add_le_add ?_ le_rfl
-  rw [PMF.bind_comm]
+  rhl_swap left h₁ to_front
   exact Probability.PMF.bind_apply_le_on_support _ fun h₁ _ =>
     lenExt_avg_bad_le m₂ qS _ (hS h₁)
 

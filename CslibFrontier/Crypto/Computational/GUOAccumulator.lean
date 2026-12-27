@@ -16,8 +16,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ListProd
 import CslibFrontier.Foundations.Data.List.EraseDupsBy
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Data.Nat.GCD.BigOperators
-import Mathlib.Data.Nat.Prime.Basic
 
 /-!
 # The accumulator from a group of unknown order: correctness and aggregation
@@ -43,8 +41,8 @@ The source's claims map to Lean as follows.
   membership proofs by Theorem 10.6 (pp. 422–423): `guoVerifySubset_commonRoot`.
 * Non-membership proofs (pp. 421–422): `guoNonMemCoeff` and `guoNonMemWitness` compute Alice's
   `(b, γ)` and `guoVerifyNonMem` is Bob's check. `guoVerifyNonMem_witness` shows that Alice's proof
-  verifies whenever `g` is a unit, `0 < H(x)`, and `gcd(H(x), E) = 1`, and `guoNonMemCoeff_lt` is
-  the book's bound on `|γ|` for `0 < H(x)`.
+  verifies whenever `1 < N`, `g` is a unit, `1 < H(x)`, and `gcd(H(x), E) = 1`, and
+  `guoNonMemCoeff_lt` is the book's bound on `|γ|` for `0 < H(x)`.
 * Correctness (p. 422): for a prime `H x` distinct from the hashes of the elements of `S`, the
   exponents are coprime (`coprime_guoExponent`) and Alice's non-membership proof verifies
   (`guoVerifyNonMem_guoCommit`); if they are not coprime and `x ∉ S`, some `y ∈ S` collides with
@@ -60,18 +58,21 @@ The source's claims map to Lean as follows.
 * `Cslib.Crypto.guoExponent`: the exponent `E = ∏ x ∈ S, H x` of (10.5).
 * `Cslib.Crypto.guoCommit`: the commitment `g ^ E mod N`.
 * `Cslib.Crypto.guoSubsetWitness`: Alice's proof `π_T` that `T ⊆ S`, `g ^ (∏ x ∈ S \ T, H x)`.
-* `Cslib.Crypto.guoVerifySubset`: Bob's check `b ^ e = c` for one hash `e` or a product of
-  hashes.
+* `Cslib.Crypto.guoVerifySubset`: Bob's check that `1 < N`, `1 < e`, `c` is a unit modulo `N`,
+  `b < N`, and `b ^ e = c` for one hash `e` or a product of hashes.
 * `Cslib.Crypto.guoNonMemCoeff`, `Cslib.Crypto.guoNonMemWitness`: Alice's non-membership proof,
   the negated coefficient `-γ` and the group element `b = g ^ β`.
-* `Cslib.Crypto.guoVerifyNonMem`: Bob's non-membership check, including the check that `c` is a
-  unit.
+* `Cslib.Crypto.guoVerifyNonMem`: Bob's non-membership check, verifying `1 < N`, `1 < h`, that `g`
+  and `c` are units modulo `N`, canonical representatives `c < N` and `b < N`, and
+  `b ^ h * c ^ γ = g`.
 * `Cslib.Crypto.guoForgeryRoot`: the root `b * a ^ γ` computed from a membership proof `a` and a
   non-membership proof `(b, γ)` for one element.
 
 ## Main results
 
 * `Cslib.Crypto.guoCommit_insert`: the commitment to `insert x S` is `c ^ H x` for `x ∉ S`.
+* `Cslib.Crypto.guoVerifySubset_eq_true_iff`, `Cslib.Crypto.guoVerifyNonMem_eq_true_iff`:
+  propositional characterizations of Bob's membership and non-membership checks.
 * `Cslib.Crypto.guoVerifySubset_subsetWitness`, `Cslib.Crypto.guoVerifySubset_singleton`,
   `Cslib.Crypto.guoVerifySubset_pair`: Alice's proofs for a subset, an element and a pair verify.
 * `Cslib.Crypto.guoVerifySubset_split`, `Cslib.Crypto.guoVerifySubset_commonRoot`: an aggregate
@@ -110,8 +111,12 @@ The statements differ from the book's as follows.
   `b ^ H x` with `g * c ^ |γ|`. For `0 < H x`, Alice's `γ` is `-guoNonMemCoeff (H x) E`, so
   `γ ≤ 0`, `|γ| < H x` where the book has `|γ| ≤ H(x)`, and `β = (|γ| * E + 1) / H x` is a natural
   number (at `H x = 0`, these formulas fall back to `ℕ` `% 0`/`0 - _`/`/ 0` defaults).
-* Bob checks that `c` is a unit, the book's `c ∈ G`. Without this check `(c, a, b, γ) =
-  (0, 0, 0, -1)` would pass both checks for every modulus `N ≥ 1`, base and hash `H x ≥ 1`.
+* Bob's checks enforce `1 < N`, nontrivial exponents `1 < e` (or `1 < h`), unit membership
+  (`Nat.Coprime c N`, and `Nat.Coprime g N` in `guoVerifyNonMem`), and canonical representatives
+  below `N` (`b < N`, and `c < N`, which `guoVerifySubset` enforces via `powMod N b e == c`).
+  Without these guards, degenerate moduli `N ∈ {0, 1}`, exponents `e ∈ {0, 1}`, non-unit
+  commitments `c = 0`, non-unit bases `g`, or shifted proofs `b + k * N` would forge or malleate
+  proofs.
 * "Correctness relies on the collision resistance of `H`" (p. 422) is stated by the explicit
   collision of `exists_collision_of_not_coprime_guoExponent`, not as a game against a hash family.
 
@@ -154,10 +159,20 @@ for the set `S = {x₁, …, xₙ}` and the hash `H`. -/
 @[expose] def guoCommit (N g : ℕ) (H : X → ℕ) (S : Finset X) : ℕ :=
   powMod N g (guoExponent H S)
 
-/-- Bob's check `b ^ e = c` modulo `N` of a proof `b` against the commitment `c`
-([BonehShoup2023], §10.9, pp. 421–423). For a membership proof of `x`, `e = H x`; for an
-aggregate proof of a set `T`, `e` is the product of the hashes of its elements. -/
-@[expose] def guoVerifySubset (N c e b : ℕ) : Bool := powMod N b e == c
+/-- Bob's check of a proof `b` against the commitment `c` modulo `N` ([BonehShoup2023], §10.9,
+pp. 421–423): `1 < N`, `1 < e`, `c` is a unit modulo `N`, `b < N`, and `b ^ e ≡ c [MOD N]` (with
+canonical `c < N` enforced by `powMod N b e == c`). For a membership proof of `x`, `e = H x`; for
+an aggregate proof of a set `T`, `e` is the product of the hashes of its elements. -/
+@[expose] def guoVerifySubset (N c e b : ℕ) : Bool :=
+  decide (1 < N) && decide (1 < e) && decide (Nat.Coprime c N) && decide (b < N) &&
+    (powMod N b e == c)
+
+/-- Characterization of `guoVerifySubset`: `1 < N`, `1 < e`, `c` is a unit modulo `N`, `b < N`,
+and `powMod N b e = c`. -/
+theorem guoVerifySubset_eq_true_iff {N c e b : ℕ} :
+    guoVerifySubset N c e b = true ↔
+      1 < N ∧ 1 < e ∧ Nat.Coprime c N ∧ b < N ∧ powMod N b e = c := by
+  simp [guoVerifySubset, Bool.and_eq_true, and_assoc]
 
 /-- Alice's proof `π_T` that `T ⊆ S`: `g` to the product of the hashes of the elements of `S \ T`.
 For `T ⊆ S` and nonzero hashes this is the book's `g ^ (E / ∏ x ∈ T, H x)` ([BonehShoup2023],
@@ -174,63 +189,89 @@ theorem guoCommit_insert [DecidableEq X] (N g : ℕ) (H : X → ℕ) {S : Finset
     mul_comm]
 
 /-- Alice's proof that `T ⊆ S` verifies against the commitment to `S`, with the product of the
-hashes of the elements of `T` as exponent ([BonehShoup2023], §10.9, p. 423). -/
+hashes of the elements of `T` as exponent ([BonehShoup2023], §10.9, p. 423), whenever `1 < N`,
+`g` is a unit modulo `N`, and `1 < guoExponent H T`. -/
 theorem guoVerifySubset_subsetWitness [DecidableEq X] (N g : ℕ) (H : X → ℕ) {S T : Finset X}
-    (hT : T ⊆ S) :
+    (hN : 1 < N) (hg : Nat.Coprime g N) (he : 1 < guoExponent H T) (hT : T ⊆ S) :
     guoVerifySubset N (guoCommit N g H S) (guoExponent H T) (guoSubsetWitness N g H S T) =
       true := by
-  rw [guoVerifySubset, guoSubsetWitness, powMod_powMod, guoCommit, guoExponent, guoExponent,
-    guoExponent, Finset.prod_sdiff hT, beq_self_eq_true]
+  rw [guoVerifySubset_eq_true_iff]
+  refine ⟨hN, he, coprime_powMod hg _, ?_, ?_⟩
+  · rw [guoSubsetWitness, powMod_of_ne_zero (by omega)]
+    exact Nat.mod_lt _ (by omega)
+  · rw [guoSubsetWitness, powMod_powMod, guoCommit, guoExponent, guoExponent, guoExponent,
+      Finset.prod_sdiff hT]
 
-/-- Correctness of membership proofs ([BonehShoup2023], §10.9, pp. 421–422): for `x ∈ S`, Alice's
-proof `π_x` verifies against the commitment to `S`. -/
+/-- Correctness of membership proofs ([BonehShoup2023], §10.9, pp. 421–422): for `x ∈ S` with
+`1 < H x`, `1 < N`, and unit base `g`, Alice's proof `π_x` verifies against the commitment to
+`S`. -/
 theorem guoVerifySubset_singleton [DecidableEq X] (N g : ℕ) (H : X → ℕ) {S : Finset X} {x : X}
-    (hx : x ∈ S) :
+    (hN : 1 < N) (hg : Nat.Coprime g N) (hx1 : 1 < H x) (hx : x ∈ S) :
     guoVerifySubset N (guoCommit N g H S) (H x) (guoSubsetWitness N g H S {x}) = true := by
   simpa only [guoExponent, Finset.prod_singleton] using
-    guoVerifySubset_subsetWitness N g H (Finset.singleton_subset_iff.mpr hx)
+    guoVerifySubset_subsetWitness N g H hN hg (by simpa only [guoExponent, Finset.prod_singleton])
+      (Finset.singleton_subset_iff.mpr hx)
 
 /-- Alice's aggregate proof `π_xy` for distinct `x, y ∈ S` verifies against the commitment to `S`
-with the exponent `H x * H y` ([BonehShoup2023], §10.9, p. 422). -/
+with the exponent `H x * H y` ([BonehShoup2023], §10.9, p. 422), whenever `1 < N`, `g` is a unit
+modulo `N`, and `1 < H x * H y`. -/
 theorem guoVerifySubset_pair [DecidableEq X] (N g : ℕ) (H : X → ℕ) {S : Finset X} {x y : X}
+    (hN : 1 < N) (hg : Nat.Coprime g N) (hxy1 : 1 < H x * H y)
     (hx : x ∈ S) (hy : y ∈ S) (hxy : x ≠ y) :
     guoVerifySubset N (guoCommit N g H S) (H x * H y) (guoSubsetWitness N g H S {x, y}) =
       true := by
-  simpa only [guoExponent, Finset.prod_pair hxy] using guoVerifySubset_subsetWitness N g H
-    (Finset.insert_subset hx (Finset.singleton_subset_iff.mpr hy))
+  simpa only [guoExponent, Finset.prod_pair hxy] using
+    guoVerifySubset_subsetWitness N g H hN hg
+      (by simpa only [guoExponent, Finset.prod_pair hxy])
+      (Finset.insert_subset hx (Finset.singleton_subset_iff.mpr hy))
 
 /-- An aggregate proof splits ([BonehShoup2023], §10.9, p. 422): if `b` passes Bob's check with
-the exponent `e * f`, then `b ^ f mod N` passes it with the exponent `e`. -/
-theorem guoVerifySubset_split {N c e f b : ℕ} (h : guoVerifySubset N c (e * f) b = true) :
+the exponent `e * f` and `1 < e`, then `b ^ f mod N` passes it with the exponent `e`. -/
+theorem guoVerifySubset_split {N c e f b : ℕ} (he : 1 < e)
+    (h : guoVerifySubset N c (e * f) b = true) :
     guoVerifySubset N c e (powMod N b f) = true := by
-  rwa [guoVerifySubset, powMod_powMod, mul_comm]
+  rw [guoVerifySubset_eq_true_iff] at h ⊢
+  obtain ⟨hN, _, hc, _, hpow⟩ := h
+  refine ⟨hN, he, hc, ?_, ?_⟩
+  · rw [powMod_of_ne_zero (by omega)]
+    exact Nat.mod_lt _ (by omega)
+  · rwa [powMod_powMod, mul_comm]
 
 /-- Anyone can aggregate two membership proofs ([BonehShoup2023], §10.9, pp. 422–423): if `b₁`
-and `b₂` pass Bob's check against a unit `c` with coprime exponents `e` and `f`, then Shamir's
-trick `commonRoot` (Theorem 10.6) yields a proof that passes it with the exponent `e * f`. -/
+and `b₂` pass Bob's check against `c` with coprime exponents `e` and `f`, then Shamir's trick
+`commonRoot` (Theorem 10.6) yields a proof that passes it with the exponent `e * f`. -/
 theorem guoVerifySubset_commonRoot {N c e f b₁ b₂ : ℕ} (hef : Nat.Coprime e f)
-    (hc : Nat.Coprime c N) (h₁ : guoVerifySubset N c e b₁ = true)
-    (h₂ : guoVerifySubset N c f b₂ = true) :
+    (h₁ : guoVerifySubset N c e b₁ = true) (h₂ : guoVerifySubset N c f b₂ = true) :
     guoVerifySubset N c (e * f) (commonRoot N e f b₁ b₂) = true := by
-  rcases Nat.eq_zero_or_pos N with rfl | hN
-  · simpa [guoVerifySubset, powMod] using h₁
-  rcases Nat.eq_zero_or_pos e with rfl | he
-  · obtain rfl : f = 1 := (Nat.coprime_zero_left f).mp hef
-    simpa [guoVerifySubset, powMod_of_ne_zero hN.ne'] using h₁
-  simp only [guoVerifySubset, beq_iff_eq] at h₁ h₂ ⊢
-  have hb : Nat.Coprime b₁ N := coprime_of_coprime_powMod hN he (h₁ ▸ hc)
-  rw [powMod_of_ne_zero hN.ne'] at h₁ h₂ ⊢
-  rw [pow_mul, ← h₂]
-  exact (commonRoot_pow_modEq_right hN hef hb (h₁.trans h₂.symm)).pow f
+  rw [guoVerifySubset_eq_true_iff] at h₁ h₂ ⊢
+  obtain ⟨hN, he, hc, _, hp₁⟩ := h₁
+  obtain ⟨_, hf, _, _, hp₂⟩ := h₂
+  have hN0 : 0 < N := by omega
+  have hb : Nat.Coprime b₁ N := coprime_of_coprime_powMod hN0 (by omega) (hp₁ ▸ hc)
+  refine ⟨hN, by nlinarith, hc, commonRoot_lt hN0 _ _ _ _, ?_⟩
+  rw [powMod_of_ne_zero hN0.ne'] at hp₁ hp₂ ⊢
+  rw [pow_mul, ← hp₂]
+  exact (commonRoot_pow_modEq_right hN0 hef hb (hp₁.trans hp₂.symm)).pow f
 
 /-- Bob's check of a non-membership proof `(b, γ)` for an element with hash `h` against the
-commitment `c` ([BonehShoup2023], §10.9, pp. 421–422): `c` is a unit modulo `N`, the book's
-`c ∈ G`, and `b ^ h * c ^ γ = g`. For `γ < 0` the check compares `b ^ h` with `g * c ^ |γ|`, so
-no inverse is computed. -/
+commitment `c` ([BonehShoup2023], §10.9, pp. 421–422): `1 < N`, `1 < h`, `g` and `c` are units
+modulo `N`, `c < N`, `b < N`, and `b ^ h * c ^ γ ≡ g [MOD N]`. For `γ < 0` the check compares
+`b ^ h` with `g * c ^ |γ|`, so no inverse is computed. -/
 @[expose] def guoVerifyNonMem (N g c h b : ℕ) (γ : ℤ) : Bool :=
-  decide (Nat.Coprime c N) &&
+  decide (1 < N) && decide (1 < h) && decide (Nat.Coprime g N) &&
+    decide (Nat.Coprime c N) && decide (c < N) && decide (b < N) &&
     if γ < 0 then powMod N b h == g * powMod N c γ.natAbs % N
     else powMod N b h * powMod N c γ.natAbs % N == g % N
+
+/-- Characterization of `guoVerifyNonMem`: `1 < N`, `1 < h`, `g` and `c` are units modulo `N`,
+`c < N`, `b < N`, and the signed verification congruence holds. -/
+theorem guoVerifyNonMem_eq_true_iff {N g c h b : ℕ} {γ : ℤ} :
+    guoVerifyNonMem N g c h b γ = true ↔
+      1 < N ∧ 1 < h ∧ Nat.Coprime g N ∧ Nat.Coprime c N ∧ c < N ∧ b < N ∧
+        (if γ < 0 then powMod N b h = g * powMod N c γ.natAbs % N
+         else powMod N b h * powMod N c γ.natAbs % N = g % N) := by
+  simp only [guoVerifyNonMem, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+  split_ifs <;> simp
 
 /-- The coefficient `k = -γ` of Alice's non-membership proof for an element with hash `h`
 against the exponent `E` ([BonehShoup2023], §10.9, p. 421): the inverse of `-E` modulo `h`,
@@ -242,9 +283,9 @@ computed by the extended Euclidean algorithm `BinaryGcd.modInv`. When `0 < h` an
 
 /-- The group element `b = g ^ β` of Alice's non-membership proof for an element with hash `h`
 against the exponent `E` ([BonehShoup2023], §10.9, p. 421), with
-`β = (guoNonMemCoeff h E * E + 1) / h`. Requires `0 < h`: at `h = 0`, natural-number division
-`_ / 0 = 0` returns the junk default `powMod N g 0` even when `Nat.Coprime 0 E` (`E = 1`),
-whereas `guoVerifyNonMem` still accepts valid witnesses such as `(b, γ) = (1, 1)`. -/
+`β = (guoNonMemCoeff h E * E + 1) / h`. Requires `1 < h` for verification (`guoVerifyNonMem`
+rejects `h ≤ 1`, and at `h = 0` natural-number division `_ / 0 = 0` returns the default
+`powMod N g 0`). -/
 @[expose] def guoNonMemWitness (N g h E : ℕ) : ℕ :=
   powMod N g ((guoNonMemCoeff h E * E + 1) / h)
 
@@ -265,26 +306,28 @@ private theorem dvd_guoNonMemCoeff_mul_add_one {h E : ℕ} (hh : 0 < h) (hcop : 
   rw [mul_comm (guoNonMemCoeff h E) (E % h), ← add_mul, Nat.add_sub_cancel' hr.le] at h2
   exact Nat.modEq_zero_iff_dvd.mp (h2.trans (Nat.mul_mod_right h _))
 
-/-- Correctness of non-membership proofs ([BonehShoup2023], §10.9, pp. 421–422): if `g` is a unit
-modulo `N`, `0 < h` and `gcd(h, E) = 1`, then Alice's proof
+/-- Correctness of non-membership proofs ([BonehShoup2023], §10.9, pp. 421–422): if `1 < N`,
+`g` is a unit modulo `N`, `1 < h`, and `gcd(h, E) = 1`, then Alice's proof
 `(guoNonMemWitness N g h E, -guoNonMemCoeff h E)` passes Bob's check against `c = g ^ E`. -/
-theorem guoVerifyNonMem_witness {N g h E : ℕ} (hg : Nat.Coprime g N) (hh : 0 < h)
+theorem guoVerifyNonMem_witness {N g h E : ℕ} (hN : 1 < N) (hg : Nat.Coprime g N) (hh : 1 < h)
     (hcop : Nat.Coprime h E) :
     guoVerifyNonMem N g (powMod N g E) h (guoNonMemWitness N g h E)
       (-(guoNonMemCoeff h E : ℤ)) = true := by
-  obtain ⟨β, hβ⟩ := dvd_guoNonMemCoeff_mul_add_one hh hcop
-  rw [guoVerifyNonMem, guoNonMemWitness, hβ, Nat.mul_div_cancel_left _ hh]
-  simp only [powMod_powMod, Int.natAbs_neg, Int.natAbs_natCast, Bool.and_eq_true,
-    decide_eq_true_eq]
-  refine ⟨coprime_powMod hg E, ?_⟩
-  rcases Nat.eq_zero_or_pos N with rfl | hN
-  · obtain rfl : g = 1 := (Nat.coprime_zero_right g).mp hg
-    split_ifs <;> simp [powMod]
-  · generalize guoNonMemCoeff h E = k at hβ ⊢
+  have hh0 : 0 < h := by omega
+  have hN0 : 0 < N := by omega
+  obtain ⟨β, hβ⟩ := dvd_guoNonMemCoeff_mul_add_one hh0 hcop
+  rw [guoVerifyNonMem_eq_true_iff, guoNonMemWitness, hβ, Nat.mul_div_cancel_left _ hh0]
+  refine ⟨hN, hh, hg, coprime_powMod hg E, ?_, ?_, ?_⟩
+  · rw [powMod_of_ne_zero hN0.ne']
+    exact Nat.mod_lt _ hN0
+  · rw [powMod_of_ne_zero hN0.ne']
+    exact Nat.mod_lt _ hN0
+  · simp only [powMod_powMod, Int.natAbs_neg, Int.natAbs_natCast]
+    generalize guoNonMemCoeff h E = k at hβ ⊢
     rcases Nat.eq_zero_or_pos k with rfl | hk
-    · simp [show β * h = 1 by rw [mul_comm]; omega, powMod_of_ne_zero hN.ne']
-    · rw [ite_eq_left (by omega : -(k : ℤ) < 0), beq_iff_eq, powMod_of_ne_zero hN.ne',
-        powMod_of_ne_zero hN.ne', Nat.mul_mod_mod, ← pow_succ', mul_comm β h, ← hβ, mul_comm E k]
+    · simp [show β * h = 1 by rw [mul_comm]; omega, powMod_of_ne_zero hN0.ne']
+    · rw [ite_eq_left (by omega : -(k : ℤ) < 0), powMod_of_ne_zero hN0.ne',
+        powMod_of_ne_zero hN0.ne', Nat.mul_mod_mod, ← pow_succ', mul_comm β h, ← hβ, mul_comm E k]
 
 /-- For a prime `H x` distinct from the hashes of the elements of `S`, which are prime too, `H x`
 is coprime to the exponent `E` of `S` ([BonehShoup2023], §10.9, p. 422). -/
@@ -303,16 +346,16 @@ theorem exists_collision_of_not_coprime_guoExponent {H : X → ℕ} {S : Finset 
   exact h (coprime_guoExponent hx hS fun y hy => hno y hy (ne_of_mem_of_not_mem hy hxS))
 
 /-- Correctness of non-membership proofs for a committed set ([BonehShoup2023], §10.9,
-pp. 421–422): if `g` is a unit modulo `N`, `H x` is prime and distinct from the hashes of the
-elements of `S`, which are prime too, then Alice's non-membership proof for `x` passes Bob's check
-against the commitment to `S`. -/
+pp. 421–422): if `1 < N`, `g` is a unit modulo `N`, `H x` is prime and distinct from the hashes of
+the elements of `S`, which are prime too, then Alice's non-membership proof for `x` passes Bob's
+check against the commitment to `S`. -/
 theorem guoVerifyNonMem_guoCommit (N g : ℕ) {H : X → ℕ} {S : Finset X} {x : X}
-    (hg : Nat.Coprime g N) (hx : (H x).Prime) (hS : ∀ y ∈ S, (H y).Prime)
+    (hN : 1 < N) (hg : Nat.Coprime g N) (hx : (H x).Prime) (hS : ∀ y ∈ S, (H y).Prime)
     (hne : ∀ y ∈ S, H y ≠ H x) :
     guoVerifyNonMem N g (guoCommit N g H S) (H x)
       (guoNonMemWitness N g (H x) (guoExponent H S))
       (-(guoNonMemCoeff (H x) (guoExponent H S) : ℤ)) = true :=
-  guoVerifyNonMem_witness hg hx.pos (coprime_guoExponent hx hS hne)
+  guoVerifyNonMem_witness hN hg hx.one_lt (coprime_guoExponent hx hS hne)
 
 end Accumulator
 
@@ -324,34 +367,30 @@ end Accumulator
 
 /-- The algebra of the book's security argument ([BonehShoup2023], §10.9, p. 422): if `a` passes
 Bob's membership check and `(b, γ)` his non-membership check for the same hash `h` and commitment
-`c`, then `guoForgeryRoot N a b γ` is an `h`-th root of `g` modulo `N`. There is no hypothesis on
-`N`, `g` or `h`. -/
+`c`, then `guoForgeryRoot N a b γ` is an `h`-th root of `g` modulo `N`. No extra hypothesis on
+`N`, `g`, or `h` is needed because Bob's checks enforce `1 < N`, `1 < h`, and unit membership. -/
 theorem powMod_guoForgeryRoot {N g c h a b : ℕ} {γ : ℤ}
     (hmem : guoVerifySubset N c h a = true) (hnon : guoVerifyNonMem N g c h b γ = true) :
     powMod N (guoForgeryRoot N a b γ) h = g % N := by
-  simp only [guoVerifySubset, beq_iff_eq] at hmem
-  obtain ⟨hcN, hbranch⟩ : Nat.Coprime c N ∧ _ := by
-    simpa only [guoVerifyNonMem, Bool.and_eq_true, decide_eq_true_eq] using hnon
-  rcases Nat.eq_zero_or_pos N with rfl | hN
-  · obtain rfl : c = 1 := (Nat.coprime_zero_right c).mp hcN
-    split_ifs at hbranch <;> simp_all [powMod]
-  have hc : (c : ZMod N) = (a : ZMod N) ^ h := by rw [← hmem, natCast_powMod hN.ne']
-  rw [powMod_of_ne_zero hN.ne', ← ZMod.natCast_eq_natCast_iff', Nat.cast_pow, guoForgeryRoot,
-    ZMod.natCast_mod, Nat.cast_mul, natCast_powMod hN.ne', mul_pow, ← pow_mul, mul_comm _ h]
+  obtain ⟨hN, hh, hcN, _, hp⟩ := guoVerifySubset_eq_true_iff.mp hmem
+  obtain ⟨_, _, _, _, _, _, hbranch⟩ := guoVerifyNonMem_eq_true_iff.mp hnon
+  have hN0 : 0 < N := by omega
+  have hc : (c : ZMod N) = (a : ZMod N) ^ h := by rw [← hp, natCast_powMod hN0.ne']
+  rw [powMod_of_ne_zero hN0.ne', ← ZMod.natCast_eq_natCast_iff', Nat.cast_pow, guoForgeryRoot,
+    ZMod.natCast_mod, Nat.cast_mul, natCast_powMod hN0.ne', mul_pow, ← pow_mul, mul_comm _ h]
   by_cases hγ : γ < 0
-  · rw [ite_eq_left hγ, beq_iff_eq] at hbranch
+  · rw [ite_eq_left hγ] at hbranch
     have hb : (b : ZMod N) ^ h = g * (c : ZMod N) ^ γ.natAbs := by
-      simpa [natCast_powMod hN.ne', ZMod.natCast_mod] using
+      simpa [natCast_powMod hN0.ne', ZMod.natCast_mod] using
         congrArg (Nat.cast : ℕ → ZMod N) hbranch
-    rcases Nat.eq_zero_or_pos h with rfl | hh
-    · simpa [hγ, hc] using hb
     have hinv : (a : ZMod N) * (BinaryGcd.modInv a N : ZMod N) = 1 := by
       simpa using (ZMod.natCast_eq_natCast_iff _ _ _).mpr
-        (BinaryGcd.mul_modInv_modEq_one hN (coprime_of_coprime_powMod hN hh (hmem ▸ hcN)))
+        (BinaryGcd.mul_modInv_modEq_one hN0
+          (coprime_of_coprime_powMod hN0 (by omega) (hp ▸ hcN)))
     rw [ite_eq_left hγ, hb, hc, ← pow_mul, mul_assoc, ← mul_pow, hinv, one_pow, mul_one]
-  · rw [ite_eq_right hγ, beq_iff_eq] at hbranch
+  · rw [ite_eq_right hγ] at hbranch
     have hb : (b : ZMod N) ^ h * (c : ZMod N) ^ γ.natAbs = g := by
-      simpa [natCast_powMod hN.ne', ZMod.natCast_mod] using
+      simpa [natCast_powMod hN0.ne', ZMod.natCast_mod] using
         congrArg (Nat.cast : ℕ → ZMod N) hbranch
     rw [ite_eq_right hγ, ← hb, hc, ← pow_mul]
 
@@ -367,7 +406,7 @@ theorem computableInPolyTime_guoVerifySubset {N c e b : α → ℕ}
     (hN : ComputableInPolyTime N enc encNat) (hc : ComputableInPolyTime c enc encNat)
     (he : ComputableInPolyTime e enc encNat) (hb : ComputableInPolyTime b enc encNat) :
     ComputableInPolyTime (fun a => guoVerifySubset (N a) (c a) (e a) (b a)) enc encBool := by
-  realize_ppt [guoVerifySubset]
+  realize_ppt [guoVerifySubset, Nat.Coprime]
 
 /-- Bob's non-membership check is computable in polynomial time whenever `N`, `g`, `c`, `h` and
 `b` are, as natural numbers on `encNat`, and `γ` is, as an integer on `encIntBin`. -/

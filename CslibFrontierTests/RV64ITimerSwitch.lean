@@ -10,6 +10,8 @@ module
 import CslibFrontier.Computability.Machines.RISCV.RV64I.TimerSwitch
 import Mathlib.Logic.Function.DependsOn
 
+/-! # Boundary witnesses for the two-process RV64I timer switch and write ownership -/
+
 set_option linter.privateModule false
 
 open Cslib Cslib.RISCV.RV64I Cslib.RISCV.RV64I.TimerSwitch
@@ -79,13 +81,14 @@ private def afterSecond : TimerSwitch.State :=
 
 private theorem prefixRun : config.lts.MTr initial
     [.user .first (observation 0x1122334455667788), .timer .first] switched :=
-  .stepL (s2 := afterFirst) rfl (.stepL rfl .refl)
+  .stepL (s2 := afterFirst) ((config.lts_tr _ _ _).mpr rfl)
+    (.stepL ((config.lts_tr _ _ _).mpr rfl) .refl)
 
 -- An actual fetched SD, reachable timer, and second fetched SD, at the same VA.
 example : config.lts.MTr initial
     [.user .first (observation 0x1122334455667788), .timer .first,
       .user .second (observation 0x8877665544332211)] afterSecond :=
-  prefixRun.stepR config.lts rfl
+  prefixRun.stepR config.lts ((config.lts_tr _ _ _).mpr rfl)
 
 example : read64 afterSecond.memory 0x5ff8 = some 0x1122334455667788 ∧
     read64 afterSecond.memory 0x6ff8 = some 0x8877665544332211 ∧

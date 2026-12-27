@@ -27,8 +27,9 @@ are in three consecutive symbols, the decoder still finds `L` and all the bits o
 those in the last vector `u 7`, which has no protection. The standard says that the decoder reverses
 the steps of the encoder, without a proof. It does not state the result on bursts.
 
-The results are for the 208 pitch codes of the standard. The estimate of the number of errors, the
-repetition of frames and the encryption are not included.
+The results are for the 208 pitch codes of the standard. The estimate of the number of errors and
+the repetition of frames are in `CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.FrameRepeat`. The
+encryption is not included.
 
 ## Main definitions
 
@@ -42,6 +43,8 @@ repetition of frames and the encryption are not included.
   three symbols.
 * `Cslib.IMBE.testBit_decodeFrame_of_burst`: after such a burst, the decoder finds each bit of the
   values that is not in `u 7`.
+* `Cslib.IMBE.toNat_ofList_packBits`: the six most significant bits of `u 0` are those of the
+  pitch code, for any number of harmonics.
 
 ## References
 
@@ -87,16 +90,20 @@ private theorem toList_ofList_packBits {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56)
     rw [packBits, List.length_map, length_bitOrder h9 h56]
     decide +kernel)
 
-private theorem toNat_ofList_packBits {L : ℕ} {b : ℕ → ℕ} (hb : b 0 < 256) :
+/-- The bits 6 to 11 of `u 0` are the places 5 down to 0 of the uncoded payload. -/
+theorem idxOf_payloadOrder_zero {j : ℕ} (hj : j < 6) : payloadOrder.idxOf (0, 6 + j) = 5 - j := by
+  interval_cases j <;> decide +kernel
+
+/-- The six most significant bits of `u 0` are those of the pitch code `b 0`, for any `L`. -/
+theorem toNat_ofList_packBits {L : ℕ} {b : ℕ → ℕ} (hb : b 0 < 256) :
     ((.ofList payloadOrder (packBits L b) : Payload).golay 0).toNat / 64 = b 0 / 4 := by
-  have hi : ∀ j < 6, payloadOrder.idxOf (0, 6 + j) = 5 - j := by decide +kernel
   refine Nat.eq_of_testBit_eq fun j => ?_
   change (_ / 2 ^ 6).testBit j = (b 0 / 2 ^ 2).testBit j
   rw [Nat.testBit_div_two_pow, Nat.testBit_div_two_pow]
   rcases lt_or_ge j 6 with hj | hj
   · have hm : (0, 6 + j) ∈ payloadOrder := FrameVectors.mem_bitList.2 (by omega)
     have h := FrameVectors.bit_ofList (l := payloadOrder) (r := packBits L b) hm
-    rw [hi j hj] at h
+    rw [idxOf_payloadOrder_zero hj] at h
     have h' : (packBits L b).getD (5 - j) false = (b 0).testBit (2 + j) := by
       interval_cases j <;> simp [packBits, bitOrder]
     rw [h'] at h

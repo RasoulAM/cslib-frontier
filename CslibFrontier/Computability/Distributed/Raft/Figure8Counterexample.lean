@@ -12,18 +12,23 @@ public import CslibFrontier.Computability.Distributed.Raft.Defs
 /-!
 # Raft Figure-8 Counterexample (Omitting the Current-Term Commit Rule)
 
-Reproduces the counterexample of [OngaroOusterhout2014] (§5.4.2, Figure 8 (a)→(b)→(c)→(d),
-p. 312) on `Fin 5` servers (`0..4` corresponding to `S1..S5`) within the
-fixed-cluster, non-recovery Raft model toward `#18797`, demonstrating that Raft's current-term
-commit guard (`logTerm st.log k = st.currentTerm`) is **necessary** for both Leader Completeness
-and State Machine Safety.
+Adapts the counterexample of [OngaroOusterhout2014] (§5.4.2, Figure 8 (a)→(b)→(c)→(d),
+p. 312) on `Fin 5` servers (`0..4` corresponding to `S1..S5`) within the fixed-cluster,
+non-recovery Figure-2 intermediate Raft formalization (volatile-memory crash-recovery restarts,
+client state-machine execution, fair post-GST liveness, §6 membership changes, and §7 log
+compaction remain open under `#23389`), demonstrating that Raft's current-term commit guard
+(`logTerm st.log k = st.currentTerm`) is **necessary** for both Leader Completeness and State
+Machine Safety.
 
-**Model convention note:** As documented in `CslibFrontier.Computability.Distributed.Raft.Defs`,
-`.startElection p` is enabled in every `ServerRole`, including `.leader`. The explicit witness
-below fires `.startElection 0` while server `0` (`S1`) holds role `.leader` (at the start of
-phases (a) and (c)) and `.startElection 4` while server `4` (`S5`) holds role `.leader` (at the
-start of phase (d)), modeling a leader stepping into a fresh election term without volatile-memory
-crash-recovery restarts.
+**Figure-2 transition fidelity:** Every step in the execution witness below uses strictly
+Figure-2 / Figure-4 transitions (`raftEnabledCore`, where `.startElection p` is enabled only for
+`.follower` and `.candidate`). Because volatile crash-recovery restarts are not modeled (`#23389`),
+the paper's crashes and restarts are replaced by higher-term `RequestVote` step-downs (with
+`LogUpToDate` vote denial): term-1 setup elects `S4` (`3`) so `S1` (`0`) starts phase (a) as a
+follower; higher-term `RequestVote` RPCs step `S1` (`0`) down in phase (b) and `S5` (`4`) down in
+phase (c) before they start terms 4 and 5 as followers; and in phase (d) `S5` (`4`) wins term 5
+with votes from `S2` (`1`), `S3` (`2`), and itself (`{S2, S3, S5}`). Only the single buggy commit
+step `.advanceCommitIndex 0 2` relies on omitting the current-term check.
 
 ## Main definitions
 
@@ -135,36 +140,37 @@ private lemma mTr_of_validBuggyTrace (s : RaftState (Fin 5) ℕ) (xl : List (Raf
 /-! ### Explicit Figure-8 execution witness on `Fin 5` (`0 = S1 .. 4 = S5`) -/
 
 private def fig8SetupActions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Term 1: S1 (`0`) elected with `{0, 1, 2}`, appends `⟨1, 10⟩` at index 1, replicates to all 5
-    .startElection 0
-  , .recvRequestVote 1 1 0 0 0
-  , .recvRequestVote 2 1 0 0 0
-  , .drop (.requestVote 1 0 0 0)
-  , .recvRequestVoteReply 0 1 1 true
-  , .recvRequestVoteReply 0 1 2 true
-  , .drop (.requestVoteReply 1 1 0 true)
-  , .drop (.requestVoteReply 1 2 0 true)
-  , .becomeLeader 0
-  , .clientRequest 0 10
-  , .sendAppendEntries 0 1 1
-  , .recvAppendEntries 1 1 0 0 0 [⟨1, 10⟩] 0
-  , .drop (.appendEntries 1 0 1 0 0 [⟨1, 10⟩] 0)
-  , .drop (.appendEntriesReply 1 1 0 true 1)
-  , .sendAppendEntries 0 2 1
-  , .recvAppendEntries 2 1 0 0 0 [⟨1, 10⟩] 0
-  , .drop (.appendEntries 1 0 2 0 0 [⟨1, 10⟩] 0)
-  , .drop (.appendEntriesReply 1 2 0 true 1)
-  , .sendAppendEntries 0 3 1
-  , .recvAppendEntries 3 1 0 0 0 [⟨1, 10⟩] 0
-  , .drop (.appendEntries 1 0 3 0 0 [⟨1, 10⟩] 0)
-  , .drop (.appendEntriesReply 1 3 0 true 1)
-  , .sendAppendEntries 0 4 1
-  , .recvAppendEntries 4 1 0 0 0 [⟨1, 10⟩] 0
-  , .drop (.appendEntries 1 0 4 0 0 [⟨1, 10⟩] 0)
-  , .drop (.appendEntriesReply 1 4 0 true 1) ]
+  [ -- Term 1: S4 (`3`) elected with `{0, 1, 3}`, appends `⟨1, 10⟩` at index 1, replicates to all 5
+    .startElection 3
+  , .recvRequestVote 0 1 3 0 0
+  , .recvRequestVote 1 1 3 0 0
+  , .drop (.requestVote 1 3 0 0)
+  , .recvRequestVoteReply 3 1 0 true
+  , .recvRequestVoteReply 3 1 1 true
+  , .drop (.requestVoteReply 1 0 3 true)
+  , .drop (.requestVoteReply 1 1 3 true)
+  , .becomeLeader 3
+  , .clientRequest 3 10
+  , .sendAppendEntries 3 0 1
+  , .recvAppendEntries 0 1 3 0 0 [⟨1, 10⟩] 0
+  , .drop (.appendEntries 1 3 0 0 0 [⟨1, 10⟩] 0)
+  , .drop (.appendEntriesReply 1 0 3 true 1)
+  , .sendAppendEntries 3 1 1
+  , .recvAppendEntries 1 1 3 0 0 [⟨1, 10⟩] 0
+  , .drop (.appendEntries 1 3 1 0 0 [⟨1, 10⟩] 0)
+  , .drop (.appendEntriesReply 1 1 3 true 1)
+  , .sendAppendEntries 3 2 1
+  , .recvAppendEntries 2 1 3 0 0 [⟨1, 10⟩] 0
+  , .drop (.appendEntries 1 3 2 0 0 [⟨1, 10⟩] 0)
+  , .drop (.appendEntriesReply 1 2 3 true 1)
+  , .sendAppendEntries 3 4 1
+  , .recvAppendEntries 4 1 3 0 0 [⟨1, 10⟩] 0
+  , .drop (.appendEntries 1 3 4 0 0 [⟨1, 10⟩] 0)
+  , .drop (.appendEntriesReply 1 4 3 true 1) ]
 
 private def fig8PhaseAActions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Figure 8(a): Term 2, S1 (`0`) elected, appends `⟨2, 20⟩`, replicates only to S2 (`1`)
+  [ -- Figure 8(a): Term 2, follower S1 (`0`) elected with `{0, 1, 2}`, appends `⟨2, 20⟩`,
+    -- replicates only to S2 (`1`)
     .startElection 0
   , .recvRequestVote 1 2 0 1 1
   , .recvRequestVote 2 2 0 1 1
@@ -181,13 +187,16 @@ private def fig8PhaseAActions : List (RaftAction (Fin 5) ℕ) :=
   , .drop (.appendEntriesReply 2 1 0 true 2) ]
 
 private def fig8PhaseBActions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Figure 8(b): Term 3, S5 (`4`) elected with `{2, 3, 4}`, appends `⟨3, 30⟩` at index 2
+  [ -- Figure 8(b): Term 3, follower S5 (`4`) elected with `{2, 3, 4}`, steps S1 (`0`) down to
+    -- term-3 follower (vote denied), appends `⟨3, 30⟩` at index 2
     .startElection 4
   , .drop (.requestVote 2 4 1 1)
   , .startElection 4
   , .recvRequestVote 2 3 4 1 1
   , .recvRequestVote 3 3 4 1 1
+  , .recvRequestVote 0 3 4 1 1
   , .drop (.requestVote 3 4 1 1)
+  , .drop (.requestVoteReply 3 0 4 false)
   , .recvRequestVoteReply 4 3 2 true
   , .recvRequestVoteReply 4 3 3 true
   , .drop (.requestVoteReply 3 2 4 true)
@@ -196,13 +205,14 @@ private def fig8PhaseBActions : List (RaftAction (Fin 5) ℕ) :=
   , .clientRequest 4 30 ]
 
 private def fig8PhaseCActions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Figure 8(c): Term 4, S1 (`0`) elected with `{0, 1, 2}`, replicates `⟨2, 20⟩` to S3 (`2`)
+  [ -- Figure 8(c): Term 4, follower S1 (`0`) elected with `{0, 1, 2}`, steps S5 (`4`) down to
+    -- term-4 follower (vote denied), replicates `⟨2, 20⟩` to S3 (`2`)
     .startElection 0
-  , .drop (.requestVote 3 0 2 2)
-  , .startElection 0
   , .recvRequestVote 1 4 0 2 2
   , .recvRequestVote 2 4 0 2 2
+  , .recvRequestVote 4 4 0 2 2
   , .drop (.requestVote 4 0 2 2)
+  , .drop (.requestVoteReply 4 4 0 false)
   , .recvRequestVoteReply 0 4 1 true
   , .recvRequestVoteReply 0 4 2 true
   , .drop (.requestVoteReply 4 1 0 true)
@@ -225,10 +235,8 @@ private def fig8PhaseCActions : List (RaftAction (Fin 5) ℕ) :=
   , .drop (.appendEntriesReply 4 2 0 true 2) ]
 
 private def fig8PhaseD1Actions : List (RaftAction (Fin 5) ℕ) :=
-  [ -- Figure 8(d): Term 5, S5 (`4`) elected with `{1, 2, 4}`, overwrites index 2 on S2 and S3
+  [ -- Figure 8(d): Term 5, follower S5 (`4`) elected with `{1, 2, 4}`, overwrites index 2 on S2/S3
     .startElection 4
-  , .drop (.requestVote 4 4 2 3)
-  , .startElection 4
   , .recvRequestVote 1 5 4 2 3
   , .recvRequestVote 2 5 4 2 3
   , .drop (.requestVote 5 4 2 3)
@@ -275,9 +283,47 @@ private def fig8PhaseD2Actions : List (RaftAction (Fin 5) ℕ) :=
 
 private def fig8State0 : RaftState (Fin 5) ℕ := normState raftInitState
 private def fig8State1 : RaftState (Fin 5) ℕ := runBuggyTrace fig8State0 fig8SetupActions
-private def fig8StateA : RaftState (Fin 5) ℕ := runBuggyTrace fig8State1 fig8PhaseAActions
+private def fig8State1Val : RaftState (Fin 5) ℕ where
+  msgs := ∅
+  servers
+    | 0 => { currentTerm := 1, votedFor := some 3, log := [⟨1, 10⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
+    | 1 => { currentTerm := 1, votedFor := some 3, log := [⟨1, 10⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
+    | 2 => { currentTerm := 1, votedFor := none, log := [⟨1, 10⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
+    | 3 => { currentTerm := 1, votedFor := some 3, log := [⟨1, 10⟩], role := .leader,
+             votesGranted := {0, 1, 3}, commitIndex := 0,
+             matchIndex := fun | 3 => 1 | _ => 0, nextIndex := fun _ => 1 }
+    | 4 => { currentTerm := 1, votedFor := none, log := [⟨1, 10⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
+
+private def fig8StateA : RaftState (Fin 5) ℕ := runBuggyTrace fig8State1Val fig8PhaseAActions
 private def fig8StateB : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateA fig8PhaseBActions
-private def fig8PreC : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateB fig8PhaseCActions
+private def fig8StateBVal : RaftState (Fin 5) ℕ where
+  msgs := ∅
+  servers
+    | 0 => { currentTerm := 3, votedFor := none, log := [⟨1, 10⟩, ⟨2, 20⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun | 0 => 2 | _ => 0, nextIndex := fun _ => 2 }
+    | 1 => { currentTerm := 2, votedFor := some 0, log := [⟨1, 10⟩, ⟨2, 20⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
+    | 2 => { currentTerm := 3, votedFor := some 4, log := [⟨1, 10⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
+    | 3 => { currentTerm := 3, votedFor := some 4, log := [⟨1, 10⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
+             matchIndex := fun | 3 => 1 | _ => 0, nextIndex := fun _ => 1 }
+    | 4 => { currentTerm := 3, votedFor := some 4, log := [⟨1, 10⟩, ⟨3, 30⟩], role := .leader,
+             votesGranted := {2, 3, 4}, commitIndex := 0,
+             matchIndex := fun | 4 => 2 | _ => 0, nextIndex := fun _ => 2 }
+
+private def fig8PreC : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateBVal fig8PhaseCActions
 private def fig8StateC : RaftState (Fin 5) ℕ := raftStepNorm fig8PreC (.advanceCommitIndex 0 2)
 private def fig8StateCVal : RaftState (Fin 5) ℕ where
   msgs := ∅
@@ -294,26 +340,28 @@ private def fig8StateCVal : RaftState (Fin 5) ℕ where
              matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
     | 3 => { currentTerm := 3, votedFor := some 4, log := [⟨1, 10⟩], role := .follower,
              votesGranted := ∅, commitIndex := 0,
-             matchIndex := fun _ => 0, nextIndex := fun _ => 1 }
-    | 4 => { currentTerm := 3, votedFor := some 4, log := [⟨1, 10⟩, ⟨3, 30⟩], role := .leader,
-             votesGranted := {2, 3, 4}, commitIndex := 0,
+             matchIndex := fun | 3 => 1 | _ => 0, nextIndex := fun _ => 1 }
+    | 4 => { currentTerm := 4, votedFor := none, log := [⟨1, 10⟩, ⟨3, 30⟩], role := .follower,
+             votesGranted := ∅, commitIndex := 0,
              matchIndex := fun | 4 => 2 | _ => 0,
              nextIndex := fun _ => 2 }
 
-private lemma fig8StateC_eq : fig8StateC = fig8StateCVal := by
-  refine RaftState.ext (by decide) (fin5_funext ?_ ?_ ?_ ?_ ?_) <;>
-    refine ServerState.ext ?_ ?_ ?_ ?_ ?_ ?_
-      (fin5_funext ?_ ?_ ?_ ?_ ?_) (fin5_funext ?_ ?_ ?_ ?_ ?_) <;>
-    decide
+private lemma fig8State1_eq : fig8State1 = fig8State1Val :=
+  RaftState.eq_of_fields (by decide) (by decide)
+
+private lemma fig8StateB_eq : fig8StateB = fig8StateBVal :=
+  RaftState.eq_of_fields (by decide) (by decide)
+
+private lemma fig8StateC_eq : fig8StateC = fig8StateCVal :=
+  RaftState.eq_of_fields (by decide) (by decide)
 
 private def fig8StateD1 : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateCVal fig8PhaseD1Actions
 private def fig8StateD : RaftState (Fin 5) ℕ := runBuggyTrace fig8StateD1 fig8PhaseD2Actions
 
 /-- **Figure-8 Counterexample** ([OngaroOusterhout2014], §5.4.2, Figure 8, p. 312):
-in the fixed-cluster, non-recovery model, omitting the current-term commit check
-(`RaftNoCurrentTermCommit`) admits a reachable execution on `Fin 5` servers
-(`raftInitState ⟶* sPre ⟶ s₁ ⟶* s₂`, using `.startElection` on `.leader` to model leader
-re-election without volatile crash-recovery) in which:
+in the fixed-cluster, non-recovery Figure-2 Raft model (where `.startElection` is restricted to
+followers and candidates), omitting the current-term commit check (`RaftNoCurrentTermCommit`)
+admits a reachable execution on `Fin 5` servers (`raftInitState ⟶* sPre ⟶ s₁ ⟶* s₂`) in which:
 * at `sPre`, `S1` (`0`) leads in term `4` and has replicated term-2 entry `⟨2, 20⟩` at index `2`
   to majority `{S1, S2, S3}`, so `RaftNoCurrentTermCommit` permits `.advanceCommitIndex 0 2`
   (`sPre ⟶ s₁`, giving `AppliedAt s₁ 0 2 ⟨2, 20⟩`), whereas exact `raftLts` rejects that
@@ -335,15 +383,17 @@ theorem exists_raft_figure8_safety_violation :
       AppliedAt s₂ q i e₂ ∧
       e₁ ≠ e₂ ∧
       e₁.cmd ≠ e₂.cmd := by
-  have hm1 : RaftNoCurrentTermCommit.MTr raftInitState fig8SetupActions fig8State1 := by
-    rw [← normState_eq raftInitState]
+  have hm1 : RaftNoCurrentTermCommit.MTr raftInitState fig8SetupActions fig8State1Val := by
+    rw [← normState_eq raftInitState, ← fig8State1_eq]
     exact mTr_of_validBuggyTrace fig8State0 fig8SetupActions (by decide)
+  have hmB : RaftNoCurrentTermCommit.MTr fig8StateA fig8PhaseBActions fig8StateBVal := by
+    rw [← fig8StateB_eq]
+    exact mTr_of_validBuggyTrace fig8StateA fig8PhaseBActions (by decide)
   have hmPre := LTS.MTr.comp RaftNoCurrentTermCommit hm1
     (LTS.MTr.comp RaftNoCurrentTermCommit
-      (mTr_of_validBuggyTrace fig8State1 fig8PhaseAActions (by decide))
-      (LTS.MTr.comp RaftNoCurrentTermCommit
-        (mTr_of_validBuggyTrace fig8StateA fig8PhaseBActions (by decide))
-        (mTr_of_validBuggyTrace fig8StateB fig8PhaseCActions (by decide))))
+      (mTr_of_validBuggyTrace fig8State1Val fig8PhaseAActions (by decide))
+      (LTS.MTr.comp RaftNoCurrentTermCommit hmB
+        (mTr_of_validBuggyTrace fig8StateBVal fig8PhaseCActions (by decide))))
   have hmD := LTS.MTr.comp RaftNoCurrentTermCommit
     (mTr_of_validBuggyTrace fig8StateCVal fig8PhaseD1Actions (by decide))
     (mTr_of_validBuggyTrace fig8StateD1 fig8PhaseD2Actions (by decide))

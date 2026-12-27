@@ -75,14 +75,20 @@ multi-query smudging simulation for `n`-party CRS-based multi-key BGV over
 * All decoding-error games draw ciphertext masks and CRS vectors uniformly from
   `Negacyclic (ZMod q) d` (requiring `[NeZero q]`), independent per-party smudging polynomials from
   `PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n`, and arbitrary caller-supplied secret,
-  randomness, ciphertext-error, and relinearization-key-error `PMF`s. `NeZero t` and `0 < q` are
-  derived internally from `0 < t` and `[NeZero q]`, and `[NeZero q']` is not required. The shift
-  sharpness theorems for modulus switching and addition also derive `0 < t` internally from the
-  decryption budget (at `t = 0`, `q % 0 = q` yields `2 * q < q`), whereas the multiplication shift
-  theorem retains `0 < t` because `t = 0` zeroes the second factor `t / 2 + t * B₂` in the budget.
-  The four multi-query simulation theorems drop `0 < t` entirely (at `t = 0`, the quotient budget
-  forces `v = 0`, `m = 0`, and `e_v = 0`). On all four modulus-switching theorems, secret-bound
-  hypotheses are guarded by `q' ≠ q →` because `mkBGVModSwitch t q q` is the identity.
+  randomness, ciphertext-error, and relinearization-key-error `PMF`s. Every decoding-error game
+  fails closed (`PMF.pure true`, failure probability `1`) unless `Nat.Coprime t q` holds (and, for
+  `mkBGVModSwitchDecodeErrorGame`, unless `q' ≠ 0` and `Nat.Coprime t q'` also hold), ruling out
+  degenerate zero-modulus switching (`ZMod 0 = ℤ`) and nontrivial common factors `p ∣ gcd(t, q)`
+  that annihilate `t`-scaled BGV smudging and `IsMKRelinKey t` noise modulo `p`. `NeZero t` and
+  `0 < q` are derived internally from `0 < t` (or `1 < t`) and `[NeZero q]`. The shift sharpness
+  theorems for modulus switching and addition take `1 < t` and `Nat.Coprime t q` (deriving
+  `¬ t ∣ q` and `0 < t`), whereas the multiplication shift theorem retains `0 < t`,
+  `Nat.Coprime t q`, and `(q : ZMod t) • m₂ ≠ 0`. The four multi-query simulation theorems require
+  `[NeZero q']` (for modulus switching) or `[NeZero q]` (for addition and multiplication) together
+  with `Nat.Coprime t q`, certifying both the statistical `CloseTo` bound and uniform-preservation
+  of `t`-scaling on the finite ciphertext modulus ring. On all four modulus-switching theorems,
+  secret-bound hypotheses are guarded by `q' ≠ q →` because `mkBGVModSwitch t q q` is the
+  identity.
 * Sub-Gaussian corollaries require only `[Finite Ω]` and
   `HasSubgaussianMGF (fun x => (val x : ℝ)) (σ ^ 2)` on each coordinate law, with no positivity
   premise on `σ : ℝ≥0` (at `σ = 0`, `-((B + 1) : ℝ) ^ 2 / 0 = 0`, giving the trivial bound
@@ -157,66 +163,75 @@ open scoped ENNReal NNReal
 /-! ### 1. Multi-Key BGV Decoding-Error Games -/
 
 /-- Probabilistic 1-round smudged decoding-error game for a lifted fresh multi-key BGV ciphertext
-followed by `mkBGVModSwitch t q q'`: draws integer secrets `s ← secretLaw`, a uniform mask `a`,
-ciphertext error `e ← errLaw`, and `n` independent smudging polynomials, switches from `q` to `q'`,
-and tests whether `bgvDecrypt` fails to recover `m`. -/
+followed by `mkBGVModSwitch t q q'`: fails closed (`PMF.pure true`) unless `q' ≠ 0`,
+`Nat.Coprime t q`, and `Nat.Coprime t q'`; otherwise draws integer secrets `s ← secretLaw`, a
+uniform mask `a`, ciphertext error `e ← errLaw`, and `n` independent smudging polynomials,
+switches from `q` to `q'`, and tests whether `bgvDecrypt` fails to recover `m`. -/
 @[expose] noncomputable def mkBGVModSwitchDecodeErrorGame {n d t : ℕ} (q q' : ℕ) [NeZero q]
     (B_sm : ℕ) (p₀ : Fin n) (secretLaw : PMF (Fin n → Negacyclic ℤ d))
     (errLaw : PMF (Negacyclic ℤ d)) (m : Negacyclic (ZMod t) d) : Game :=
-  secretLaw.bind fun s =>
-    (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
-      errLaw.bind fun e =>
-        (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
-          let ct := mkBGVModSwitch t q q'
-            (MKCiphertext.ofSingle p₀ (BGV.encrypt t (castPoly (s p₀)) a e m))
-          _root_.PMF.pure
-            (decide (bgvDecrypt t ct (fun i => mkPartial t ct i (castPoly (s i)) (e_sm i)) ≠ m))
+  if q' ≠ 0 ∧ Nat.Coprime t q ∧ Nat.Coprime t q' then
+    secretLaw.bind fun s =>
+      (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
+        errLaw.bind fun e =>
+          (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
+            let ct := mkBGVModSwitch t q q'
+              (MKCiphertext.ofSingle p₀ (BGV.encrypt t (castPoly (s p₀)) a e m))
+            _root_.PMF.pure
+              (decide (bgvDecrypt t ct (fun i => mkPartial t ct i (castPoly (s i)) (e_sm i)) ≠ m))
+  else _root_.PMF.pure true
 
-/-- Probabilistic 1-round smudged decoding-error game for multi-key BGV addition: draws party
-secrets `s ← secretLaw`, uniform masks `a₁, a₂`, input errors `e₁ ← errLaw₁`, `e₂ ← errLaw₂`, and
-`n` independent smudging polynomials, adds the lifted ciphertexts of `m₁` (party `p₁`) and `m₂`
-(party `p₂`), and tests whether `bgvDecrypt` fails to recover `m₁ + m₂`. -/
+/-- Probabilistic 1-round smudged decoding-error game for multi-key BGV addition: fails closed
+(`PMF.pure true`) unless `Nat.Coprime t q`; otherwise draws party secrets `s ← secretLaw`, uniform
+masks `a₁, a₂`, input errors `e₁ ← errLaw₁`, `e₂ ← errLaw₂`, and `n` independent smudging
+polynomials, adds the lifted ciphertexts of `m₁` (party `p₁`) and `m₂` (party `p₂`), and tests
+whether `bgvDecrypt` fails to recover `m₁ + m₂`. -/
 @[expose] noncomputable def mkBGVAddDecodeErrorGame {n d t q : ℕ} [NeZero q] (B_sm : ℕ)
     (p₁ p₂ : Fin n) (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d)) (m₁ m₂ : Negacyclic (ZMod t) d) : Game :=
-  secretLaw.bind fun s =>
-    (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₁ =>
-      (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₂ =>
-        errLaw₁.bind fun e₁ =>
-          errLaw₂.bind fun e₂ =>
-            (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
-              let ct := (MKCiphertext.ofSingle p₁ (BGV.encrypt t (s p₁) a₁ e₁ m₁)).add
-                (MKCiphertext.ofSingle p₂ (BGV.encrypt t (s p₂) a₂ e₂ m₂))
-              _root_.PMF.pure
-                (decide (bgvDecrypt t ct (fun i => mkPartial t ct i (s i) (e_sm i)) ≠ m₁ + m₂))
+  if Nat.Coprime t q then
+    secretLaw.bind fun s =>
+      (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₁ =>
+        (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₂ =>
+          errLaw₁.bind fun e₁ =>
+            errLaw₂.bind fun e₂ =>
+              (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
+                let ct := (MKCiphertext.ofSingle p₁ (BGV.encrypt t (s p₁) a₁ e₁ m₁)).add
+                  (MKCiphertext.ofSingle p₂ (BGV.encrypt t (s p₂) a₂ e₂ m₂))
+                _root_.PMF.pure
+                  (decide (bgvDecrypt t ct (fun i => mkPartial t ct i (s i) (e_sm i)) ≠ m₁ + m₂))
+  else _root_.PMF.pure true
 
-/-- Probabilistic 1-round smudged decoding-error game for multi-key BGV multiplication: draws
-integer secrets `s ← secretLaw`, auxiliary randomness `r ← randLaw`, uniform CRS vectors `(a, a')`,
-`η = t` relinearization keys `rks ← mkRelinKeysLaw t b a a' s r ebLaw edLaw efLaw`, fresh uniform
-masks `(a₁, a₂)`, ciphertext errors `(e₁, e₂)`, and `n` independent smudging polynomials, runs
-`bgvMul`, and tests whether `bgvDecrypt` fails to recover `m₁ * m₂`. -/
+/-- Probabilistic 1-round smudged decoding-error game for multi-key BGV multiplication: fails closed
+(`PMF.pure true`) unless `Nat.Coprime t q`; otherwise draws integer secrets `s ← secretLaw`,
+auxiliary randomness `r ← randLaw`, uniform CRS vectors `(a, a')`, `η = t` relinearization keys
+`rks ← mkRelinKeysLaw t b a a' s r ebLaw edLaw efLaw`, fresh uniform masks `(a₁, a₂)`, ciphertext
+errors `(e₁, e₂)`, and `n` independent smudging polynomials, runs `bgvMul`, and tests whether
+`bgvDecrypt` fails to recover `m₁ * m₂`. -/
 @[expose] noncomputable def mkBGVMulDecodeErrorGame {n d t ℓ : ℕ} (q : ℕ) [NeZero q] (b B_sm : ℕ)
     (p₁ p₂ : Fin n) (secretLaw randLaw : PMF (Fin n → Negacyclic ℤ d))
     (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d))
     (ebLaw edLaw efLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d))
     (m₁ m₂ : Negacyclic (ZMod t) d) : Game :=
-  secretLaw.bind fun s =>
-    randLaw.bind fun r =>
-      (Probability.PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)).bind fun a =>
-        (Probability.PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)).bind fun a' =>
-          (mkRelinKeysLaw t b a a' s r ebLaw edLaw efLaw).bind fun rks =>
-            (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₁ =>
-              (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₂ =>
-                errLaw₁.bind fun e₁ =>
-                  errLaw₂.bind fun e₂ =>
-                    (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
-                      let ct₁ := MKCiphertext.ofSingle p₁
-                        (BGV.encrypt t (castPoly (s p₁)) a₁ e₁ m₁)
-                      let ct₂ := MKCiphertext.ofSingle p₂
-                        (BGV.encrypt t (castPoly (s p₂)) a₂ e₂ m₂)
-                      let ct := bgvMul b a' rks ct₁ ct₂
-                      _root_.PMF.pure (decide (bgvDecrypt t ct
-                        (fun i => mkPartial t ct i (castPoly (s i)) (e_sm i)) ≠ m₁ * m₂))
+  if Nat.Coprime t q then
+    secretLaw.bind fun s =>
+      randLaw.bind fun r =>
+        (Probability.PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)).bind fun a =>
+          (Probability.PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)).bind fun a' =>
+            (mkRelinKeysLaw t b a a' s r ebLaw edLaw efLaw).bind fun rks =>
+              (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₁ =>
+                (Probability.PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a₂ =>
+                  errLaw₁.bind fun e₁ =>
+                    errLaw₂.bind fun e₂ =>
+                      (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
+                        let ct₁ := MKCiphertext.ofSingle p₁
+                          (BGV.encrypt t (castPoly (s p₁)) a₁ e₁ m₁)
+                        let ct₂ := MKCiphertext.ofSingle p₂
+                          (BGV.encrypt t (castPoly (s p₂)) a₂ e₂ m₂)
+                        let ct := bgvMul b a' rks ct₁ ct₂
+                        _root_.PMF.pure (decide (bgvDecrypt t ct
+                          (fun i => mkPartial t ct i (castPoly (s i)) (e_sm i)) ≠ m₁ * m₂))
+  else _root_.PMF.pure true
 
 /-! ### 2. Shared Private Helpers -/
 
@@ -297,14 +312,35 @@ private theorem toOuterMeasure_mkBGVModSwitch_bind_le {n d q q' B_s B_e B_sm : �
     exact (Probability.PMF.toOuterMeasure_bind_le_add secretLaw _ _ ev (δ_e : ℝ≥0∞)
       fun s _ hs => hinner s fun _ => not_not.mp hs).trans (add_le_add (hδs hqq') le_rfl)
 
+private theorem coprime_of_modEq {t q q' : ℕ} (hmod : q' ≡ q [MOD t]) (hcop : Nat.Coprime t q) :
+    Nat.Coprime t q' := by
+  rw [Nat.Coprime, Nat.gcd_comm, hmod.gcd_eq, Nat.gcd_comm]
+  exact hcop
+
+private theorem not_dvd_of_one_lt_of_coprime {t q : ℕ} (ht : 1 < t) (hcop : Nat.Coprime t q) :
+    ¬ t ∣ q := fun hdvd => by
+  have hg : Nat.gcd t q = 1 := hcop.gcd_eq_one
+  rw [Nat.gcd_eq_left hdvd] at hg
+  omega
+
+private theorem ne_zero_of_modSwitch_budget {n d t q q' B_s B_sm : ℕ} {B_v : ℝ}
+    (hbudget : 2 * ((((q' : ℝ) / (q : ℝ)) * B_v +
+      ((t : ℝ) / 2) * (1 + (n : ℝ) * (d : ℝ) * (B_s : ℝ))) +
+      (t : ℝ) * (n : ℝ) * (B_sm : ℝ)) < (q' : ℝ)) : q' ≠ 0 := by
+  rintro rfl
+  simp only [Nat.cast_zero, zero_div, zero_mul, zero_add] at hbudget
+  have hnn : (0 : ℝ) ≤ 2 * (((t : ℝ) / 2) * (1 + (n : ℝ) * (d : ℝ) * (B_s : ℝ)) +
+    (t : ℝ) * (n : ℝ) * (B_sm : ℝ)) := by positivity
+  linarith
+
 /-! ### 3. Modulus-Switched Decryption Error Bounds and Sharpness -/
 
 /-- Two-tail decoding-failure upper bound for `mkBGVModSwitchDecodeErrorGame`: under `0 < t`,
-`q' ≡ q [MOD t]`, and the switched decryption budget, failure probability is at most
-`(if q' = q then 0 else δ_s) + δ_e` (when `q' = q`, `mkBGVModSwitch t q q` is the identity and the
-secret tail hypothesis is not needed). -/
+`q' ≡ q [MOD t]`, `Nat.Coprime t q`, and the switched decryption budget (which forces `q' ≠ 0`),
+failure probability is at most `(if q' = q then 0 else δ_s) + δ_e` (when `q' = q`,
+`mkBGVModSwitch t q q` is the identity and the secret tail hypothesis is not needed). -/
 theorem succProbability_mkBGVModSwitchDecodeErrorGame_le {n d t q q' B_s B_e B_sm : ℕ} [NeZero q]
-    (ht : 0 < t) (hmod : q' ≡ q [MOD t]) (p₀ : Fin n)
+    (ht : 0 < t) (hmod : q' ≡ q [MOD t]) (hcop : Nat.Coprime t q) (p₀ : Fin n)
     (secretLaw : PMF (Fin n → Negacyclic ℤ d)) (errLaw : PMF (Negacyclic ℤ d))
     (m : Negacyclic (ZMod t) d)
     (hbudget : 2 * ((((q' : ℝ) / (q : ℝ)) * ((t / 2 + t * B_e : ℕ) : ℝ) +
@@ -317,7 +353,8 @@ theorem succProbability_mkBGVModSwitchDecodeErrorGame_le {n d t q q' B_s B_e B_s
       (if q' = q then 0 else δ_s) + δ_e := by
   have : NeZero t := ⟨ht.ne'⟩
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  unfold mkBGVModSwitchDecodeErrorGame
+  rw [mkBGVModSwitchDecodeErrorGame,
+    ite_eq_left ⟨ne_zero_of_modSwitch_budget hbudget, hcop, coprime_of_modEq hmod hcop⟩]
   refine toOuterMeasure_mkBGVModSwitch_bind_le (q' := q') (B_s := B_s) (B_e := B_e) (B_sm := B_sm)
     secretLaw errLaw {true} δ_s δ_e hδs hδe _ fun s a e e_sm hs he hsm => ?_
   have hdec := mkBGVDecrypt_modSwitch_of_guard ht (NeZero.pos q) hmod s hs
@@ -335,7 +372,7 @@ theorem succProbability_mkBGVModSwitchDecodeErrorGame_le_of_subgaussian
     {n d t q q' B_s B_e B_sm : ℕ} [NeZero q] {Ω_s Ω_e : Type*}
     [Finite Ω_s] [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
     [Finite Ω_e] [MeasurableSpace Ω_e] [MeasurableSingletonClass Ω_e]
-    (ht : 0 < t) (hmod : q' ≡ q [MOD t]) (p₀ : Fin n)
+    (ht : 0 < t) (hmod : q' ≡ q [MOD t]) (hcop : Nat.Coprime t q) (p₀ : Fin n)
     (val_s : Ω_s → ℤ) (μ_s : Fin n × Fin d → PMF Ω_s) (σ_s : ℝ≥0)
     (hsub_s : q' ≠ q → ∀ il,
       HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s il).toMeasure)
@@ -352,17 +389,18 @@ theorem succProbability_mkBGVModSwitchDecodeErrorGame_le_of_subgaussian
         (2 * Real.exp (-((B_s + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_s : ℝ) ^ 2))))) +
       Real.toNNReal ((d : ℝ) *
         (2 * Real.exp (-((B_e + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_e : ℝ) ^ 2)))) :=
-  succProbability_mkBGVModSwitchDecodeErrorGame_le ht hmod p₀ _ _ m hbudget
+  succProbability_mkBGVModSwitchDecodeErrorGame_le ht hmod hcop p₀ _ _ m hbudget
     (fun hne => by simpa only [Fintype.card_fin, Nat.cast_mul] using
       RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_le (ι := Fin n) μ_s val_s σ_s B_s (hsub_s hne))
     (RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e)
 
 /-- Exact `= 1` overflow-shift sharpness for `mkBGVModSwitchDecodeErrorGame`: shifting `errLaw` by
-`((q / t : ℕ) : ℤ) • 1` when `¬ t ∣ q` and `0 < d` forces every supported sample to decrypt to
-`m - (q : ZMod t) • 1 ≠ m` (the secret bound `hδs` is required only when `q' ≠ q`). -/
+`((q / t : ℕ) : ℤ) • 1` when `0 < d`, `1 < t`, `q' ≡ q [MOD t]`, and `Nat.Coprime t q` forces
+every supported sample to decrypt to `m - (q : ZMod t) • 1 ≠ m` (the secret bound `hδs` is
+required only when `q' ≠ q`). -/
 theorem succProbability_mkBGVModSwitchDecodeErrorGame_shift_eq_one
     {n d t q q' B_s B_e B_sm : ℕ} [NeZero q]
-    (hd : 0 < d) (hmod : q' ≡ q [MOD t]) (hdvd : ¬ t ∣ q) (p₀ : Fin n)
+    (hd : 0 < d) (ht : 1 < t) (hmod : q' ≡ q [MOD t]) (hcop : Nat.Coprime t q) (p₀ : Fin n)
     (secretLaw : PMF (Fin n → Negacyclic ℤ d)) (errLaw : PMF (Negacyclic ℤ d))
     (m : Negacyclic (ZMod t) d)
     (hbudget : 2 * ((((q' : ℝ) / (q : ℝ)) * ((t / 2 + t * B_e + q % t : ℕ) : ℝ) +
@@ -373,37 +411,32 @@ theorem succProbability_mkBGVModSwitchDecodeErrorGame_shift_eq_one
     let e_shift : Negacyclic ℤ d := ((q / t : ℕ) : ℤ) • (1 : Negacyclic ℤ d)
     (mkBGVModSwitchDecodeErrorGame q q' B_sm p₀ secretLaw
       (errLaw.map (· + e_shift)) m).succProbability = 1 := by
-  have ht : 0 < t := Nat.pos_of_ne_zero fun ht0 => by
-    subst ht0
-    have hq' : q' = q := Nat.modEq_zero_iff.mp hmod
-    have hqpos : (0 : ℝ) < q := Nat.cast_pos.mpr (NeZero.pos q)
-    subst hq'
-    simp only [Nat.zero_div, zero_mul, Nat.zero_add, Nat.mod_zero, div_self hqpos.ne', one_mul,
-      Nat.cast_zero, zero_div] at hbudget
-    linarith
-  have : NeZero t := ⟨ht.ne'⟩
+  have ht0 : 0 < t := Nat.zero_lt_of_lt ht
+  have : NeZero t := ⟨ht0.ne'⟩
   intro e_shift
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  unfold mkBGVModSwitchDecodeErrorGame
+  rw [mkBGVModSwitchDecodeErrorGame,
+    ite_eq_left ⟨ne_zero_of_modSwitch_budget hbudget, hcop, coprime_of_modEq hmod hcop⟩]
   simp only [_root_.PMF.bind_map, Function.comp_def]
   refine (toOuterMeasure_mkBGVModSwitch_bind_le (q' := q') (B_s := B_s) (B_e := B_e) (B_sm := B_sm)
     secretLaw errLaw {false} 0 0 hδs hδe _ fun s a e e_sm hs he hsm => ?_).trans (by simp)
   obtain ⟨hph, hmv, hvb⟩ :=
     BGV.phase_encrypt_add_shift (castPoly (s p₀)) a e 1 he Negacyclic.abs_one_coeffs_le m
-  have hdec := mkBGVDecrypt_modSwitch_of_guard ht (NeZero.pos q) hmod s hs
+  have hdec := mkBGVDecrypt_modSwitch_of_guard ht0 (NeZero.pos q) hmod s hs
     (MKCiphertext.ofSingle p₀ (BGV.encrypt t (castPoly (s p₀)) a (e + e_shift) m)) _ _ e_sm
     (by rwa [MKCiphertext.phase_ofSingle]) hmv hvb hsm hbudget
   have hne := BGV.sub_natSmul_ne_self_of_not_dvd (q := q) m (castPoly (1 : Negacyclic ℤ d))
-    ⟨0, hd⟩ (by simp [map_one, Negacyclic.coeffs_one]) hdvd
+    ⟨0, hd⟩ (by simp [map_one, Negacyclic.coeffs_one]) (not_dvd_of_one_lt_of_coprime ht hcop)
   simpa only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not, hdec] using hne
 
 /-! ### 4. Addition Error Bounds and Sharpness -/
 
-/-- Two-tail decoding-failure upper bound for `mkBGVAddDecodeErrorGame`: under `0 < t` and
-`2 * ((t / 2 + t * B₁) + (t / 2 + t * B₂) + t * n * B_sm) < q`, failure probability is at most
-`δ₁ + δ₂` for arbitrary party secrets `s`. -/
+/-- Two-tail decoding-failure upper bound for `mkBGVAddDecodeErrorGame`: under `0 < t`,
+`Nat.Coprime t q`, and `2 * ((t / 2 + t * B₁) + (t / 2 + t * B₂) + t * n * B_sm) < q`, failure
+probability is at most `δ₁ + δ₂` for arbitrary party secrets `s`. -/
 theorem succProbability_mkBGVAddDecodeErrorGame_le {n d t q B₁ B₂ B_sm : ℕ} [NeZero q]
-    (ht : 0 < t) (p₁ p₂ : Fin n) (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
+    (ht : 0 < t) (hcop : Nat.Coprime t q) (p₁ p₂ : Fin n)
+    (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d)) (m₁ m₂ : Negacyclic (ZMod t) d)
     (hbudget : 2 * ((t / 2 + t * B₁) + (t / 2 + t * B₂) + t * n * B_sm) < q)
     {δ₁ δ₂ : ℝ≥0}
@@ -413,7 +446,7 @@ theorem succProbability_mkBGVAddDecodeErrorGame_le {n d t q B₁ B₂ B_sm : ℕ
       δ₁ + δ₂ := by
   have : NeZero t := ⟨ht.ne'⟩
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  unfold mkBGVAddDecodeErrorGame
+  rw [mkBGVAddDecodeErrorGame, ite_eq_left hcop]
   refine toOuterMeasure_mkAdd_bind_le (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw errLaw₁
     errLaw₂ {true} δ₁ δ₂ hδ₁ hδ₂ _ fun s a₁ a₂ e₁ e₂ e_sm he₁ he₂ hsm => ?_
   have hdec := bgvDecrypt_correct s
@@ -436,7 +469,8 @@ theorem succProbability_mkBGVAddDecodeErrorGame_le_of_subgaussian {n d t q B₁ 
     [NeZero q] {Ω₁ Ω₂ : Type*} [Finite Ω₁] [Finite Ω₂]
     [MeasurableSpace Ω₁] [MeasurableSingletonClass Ω₁]
     [MeasurableSpace Ω₂] [MeasurableSingletonClass Ω₂]
-    (ht : 0 < t) (p₁ p₂ : Fin n) (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
+    (ht : 0 < t) (hcop : Nat.Coprime t q) (p₁ p₂ : Fin n)
+    (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (val₁ : Ω₁ → ℤ) (μ₁ : Fin d → PMF Ω₁) (σ₁ : ℝ≥0)
     (hsub₁ : ∀ l, HasSubgaussianMGF (fun x => (val₁ x : ℝ)) (σ₁ ^ 2) (μ₁ l).toMeasure)
     (val₂ : Ω₂ → ℤ) (μ₂ : Fin d → PMF Ω₂) (σ₂ : ℝ≥0)
@@ -448,15 +482,15 @@ theorem succProbability_mkBGVAddDecodeErrorGame_le_of_subgaussian {n d t q B₁ 
       ((Probability.PMF.pi μ₂).map fun ω => Negacyclic.ofCoeffs fun l => val₂ (ω l)) m₁ m₂) ≤
       Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B₁ + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ₁ : ℝ) ^ 2)))) +
       Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B₂ + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ₂ : ℝ) ^ 2)))) :=
-  succProbability_mkBGVAddDecodeErrorGame_le ht p₁ p₂ secretLaw _ _ m₁ m₂ hbudget
+  succProbability_mkBGVAddDecodeErrorGame_le ht hcop p₁ p₂ secretLaw _ _ m₁ m₂ hbudget
     (RLWE.toOuterMeasure_polyOfCoeffLaw_le μ₁ val₁ σ₁ B₁ hsub₁)
     (RLWE.toOuterMeasure_polyOfCoeffLaw_le μ₂ val₂ σ₂ B₂ hsub₂)
 
 /-- Exact `= 1` overflow-shift sharpness for `mkBGVAddDecodeErrorGame`: shifting `errLaw₁` by
-`((q / t : ℕ) : ℤ) • 1` when `¬ t ∣ q` and `0 < d` forces every supported sample to decrypt to
-`(m₁ + m₂) - (q : ZMod t) • 1 ≠ m₁ + m₂`. -/
+`((q / t : ℕ) : ℤ) • 1` when `0 < d`, `1 < t`, and `Nat.Coprime t q` forces every supported sample
+to decrypt to `(m₁ + m₂) - (q : ZMod t) • 1 ≠ m₁ + m₂`. -/
 theorem succProbability_mkBGVAddDecodeErrorGame_shift_eq_one {n d t q B₁ B₂ B_sm : ℕ} [NeZero q]
-    (hd : 0 < d) (hdvd : ¬ t ∣ q) (p₁ p₂ : Fin n)
+    (hd : 0 < d) (ht : 1 < t) (hcop : Nat.Coprime t q) (p₁ p₂ : Fin n)
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d)) (m₁ m₂ : Negacyclic (ZMod t) d)
     (hbudget : 2 * ((t / 2 + t * B₁ + q % t) + (t / 2 + t * B₂) + t * n * B_sm) < q)
@@ -465,14 +499,10 @@ theorem succProbability_mkBGVAddDecodeErrorGame_shift_eq_one {n d t q B₁ B₂ 
     let e_shift : Negacyclic ℤ d := ((q / t : ℕ) : ℤ) • (1 : Negacyclic ℤ d)
     Game.succProbability (mkBGVAddDecodeErrorGame B_sm p₁ p₂ secretLaw (errLaw₁.map (· + e_shift))
       errLaw₂ m₁ m₂) = 1 := by
-  have ht : 0 < t := Nat.pos_of_ne_zero fun ht0 => by
-    subst ht0
-    simp only [Nat.zero_div, zero_mul, Nat.zero_add, Nat.mod_zero] at hbudget
-    omega
-  have : NeZero t := ⟨ht.ne'⟩
+  have : NeZero t := ⟨(Nat.zero_lt_of_lt ht).ne'⟩
   intro e_shift
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  unfold mkBGVAddDecodeErrorGame
+  rw [mkBGVAddDecodeErrorGame, ite_eq_left hcop]
   simp only [_root_.PMF.bind_map, Function.comp_def]
   refine (toOuterMeasure_mkAdd_bind_le (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw errLaw₁
     errLaw₂ {false} 0 0 hδ₁ hδ₂ _ fun s a₁ a₂ e₁ e₂ e_sm he₁ he₂ hsm => ?_).trans (by simp)
@@ -497,17 +527,17 @@ theorem succProbability_mkBGVAddDecodeErrorGame_shift_eq_one {n d t q B₁ B₂ 
         (abs_add_le _ _).trans (add_le_add (hv₁ l) h2))
     hsm hbudget
   have hne := BGV.sub_natSmul_ne_self_of_not_dvd (q := q) (m₁ + m₂) 1 ⟨0, hd⟩
-    (by simp [Negacyclic.coeffs_one]) hdvd
+    (by simp [Negacyclic.coeffs_one]) (not_dvd_of_one_lt_of_coprime ht hcop)
   simpa only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not, hdec] using hne
 
 /-! ### 5. Multiplication Error Bounds and Sharpness -/
 
 /-- Seven-tail decoding-failure upper bound for `mkBGVMulDecodeErrorGame`: under `0 < t`,
-`q ≤ 2 ^ (ℓ * b)`, and the multiplicative decryption budget, failure probability is at most
-`δ_s + δ_r + δ₁ + δ₂ + δ_b + δ_d + δ_f`. -/
+`Nat.Coprime t q`, `q ≤ 2 ^ (ℓ * b)`, and the multiplicative decryption budget, failure
+probability is at most `δ_s + δ_r + δ₁ + δ₂ + δ_b + δ_d + δ_f`. -/
 theorem succProbability_mkBGVMulDecodeErrorGame_le
     {n d t q ℓ b B_s B_r B_b B_d B_f B₁ B₂ B_sm : ℕ} [NeZero q]
-    (ht : 0 < t) (hq : q ≤ 2 ^ (ℓ * b)) (p₁ p₂ : Fin n)
+    (ht : 0 < t) (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b)) (p₁ p₂ : Fin n)
     (secretLaw randLaw : PMF (Fin n → Negacyclic ℤ d))
     (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d))
     (ebLaw edLaw efLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d))
@@ -526,7 +556,8 @@ theorem succProbability_mkBGVMulDecodeErrorGame_le
       ebLaw edLaw efLaw m₁ m₂) ≤ δ_s + δ_r + δ₁ + δ₂ + δ_b + δ_d + δ_f := by
   have : NeZero t := ⟨ht.ne'⟩
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  unfold mkBGVMulDecodeErrorGame mkRelinKeysLaw
+  rw [mkBGVMulDecodeErrorGame, ite_eq_left hcop]
+  unfold mkRelinKeysLaw
   simp only [_root_.PMF.bind_bind, _root_.PMF.pure_bind]
   refine toOuterMeasure_mkMul_bind_le (B_s := B_s) (B_r := B_r) (B_b := B_b) (B_d := B_d)
     (B_f := B_f) (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw randLaw errLaw₁ errLaw₂ ebLaw
@@ -559,7 +590,7 @@ theorem succProbability_mkBGVMulDecodeErrorGame_le_of_subgaussian
     [Finite Ω_b] [MeasurableSpace Ω_b] [MeasurableSingletonClass Ω_b]
     [Finite Ω_d] [MeasurableSpace Ω_d] [MeasurableSingletonClass Ω_d]
     [Finite Ω_f] [MeasurableSpace Ω_f] [MeasurableSingletonClass Ω_f]
-    (ht : 0 < t) (hq : q ≤ 2 ^ (ℓ * b)) (p₁ p₂ : Fin n)
+    (ht : 0 < t) (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b)) (p₁ p₂ : Fin n)
     (val_s : Ω_s → ℤ) (μ_s : Fin n × Fin d → PMF Ω_s) (σ_s : ℝ≥0)
     (hsub_s : ∀ il, HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s il).toMeasure)
     (val_r : Ω_r → ℤ) (μ_r : Fin n × Fin d → PMF Ω_r) (σ_r : ℝ≥0)
@@ -600,7 +631,7 @@ theorem succProbability_mkBGVMulDecodeErrorGame_le_of_subgaussian
         (2 * Real.exp (-((B_d + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_d : ℝ) ^ 2))))
       + Real.toNNReal ((n * ℓ * d : ℝ) *
         (2 * Real.exp (-((B_f + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_f : ℝ) ^ 2)))) :=
-  succProbability_mkBGVMulDecodeErrorGame_le ht hq p₁ p₂ _ _ _ _ _ _ _ m₁ m₂ hbudget
+  succProbability_mkBGVMulDecodeErrorGame_le ht hcop hq p₁ p₂ _ _ _ _ _ _ _ m₁ m₂ hbudget
     ((RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_le (ι := Fin n) μ_s val_s σ_s B_s hsub_s).trans_eq
       (by simp only [Fintype.card_fin, Nat.cast_mul]))
     ((RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_le (ι := Fin n) μ_r val_r σ_r B_r hsub_r).trans_eq
@@ -615,11 +646,11 @@ theorem succProbability_mkBGVMulDecodeErrorGame_le_of_subgaussian
       μ_f val_f σ_f B_f hsub_f).trans_eq (by simp only [Fintype.card_fin, Nat.cast_mul]))
 
 /-- Exact `= 1` overflow-shift sharpness for `mkBGVMulDecodeErrorGame`: shifting `errLaw₁` by
-`((q / t : ℕ) : ℤ) • 1` when `(q : ZMod t) • m₂ ≠ 0` forces every supported sample to decrypt to
-`(m₁ - (q : ZMod t) • 1) * m₂ ≠ m₁ * m₂`. -/
+`((q / t : ℕ) : ℤ) • 1` when `0 < t`, `Nat.Coprime t q`, and `(q : ZMod t) • m₂ ≠ 0` forces every
+supported sample to decrypt to `(m₁ - (q : ZMod t) • 1) * m₂ ≠ m₁ * m₂`. -/
 theorem succProbability_mkBGVMulDecodeErrorGame_shift_eq_one
     {n d t q ℓ b B_s B_r B_b B_d B_f B₁ B₂ B_sm : ℕ} [NeZero q]
-    (ht : 0 < t) (hq : q ≤ 2 ^ (ℓ * b)) (p₁ p₂ : Fin n)
+    (ht : 0 < t) (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b)) (p₁ p₂ : Fin n)
     (secretLaw randLaw : PMF (Fin n → Negacyclic ℤ d))
     (errLaw₁ errLaw₂ : PMF (Negacyclic ℤ d))
     (ebLaw edLaw efLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d))
@@ -639,7 +670,8 @@ theorem succProbability_mkBGVMulDecodeErrorGame_shift_eq_one
   have : NeZero t := ⟨ht.ne'⟩
   intro e_shift
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  unfold mkBGVMulDecodeErrorGame mkRelinKeysLaw
+  rw [mkBGVMulDecodeErrorGame, ite_eq_left hcop]
+  unfold mkRelinKeysLaw
   simp only [_root_.PMF.bind_bind, _root_.PMF.pure_bind, _root_.PMF.bind_map, Function.comp_def]
   refine (toOuterMeasure_mkMul_bind_le (B_s := B_s) (B_r := B_r) (B_b := B_b) (B_d := B_d)
     (B_f := B_f) (B₁ := B₁) (B₂ := B₂) (B_sm := B_sm) secretLaw randLaw errLaw₁ errLaw₂ ebLaw
@@ -666,11 +698,12 @@ theorem succProbability_mkBGVMulDecodeErrorGame_shift_eq_one
 /-! ### 6. Multi-Query Smudging Simulation for Multi-Key BGV Outputs -/
 
 /-- Multi-query proper-coalition combined simulation after `mkBGVModSwitch`: for `C ≠ Finset.univ`,
-`0 < q`, `q' ≡ q [MOD t]`, and `Q` multi-key BGV ciphertexts, `mkMultiCombineReal` at `η = t` is
-`CloseTo` `mkMultiCombineSim` (with target phase `castPoly (BFV.plainLift (m k))`) within
-`∑ k, (d * B_e k) / (2 * B_sm + 1)` (the secret bound `hs` is required only when `q' ≠ q`). -/
-theorem mkBGVModSwitch_multiCombine_closeTo_of_ne_univ {n d t q q' Q B_s B_sm : ℕ}
-    (hq : 0 < q) (hmod : q' ≡ q [MOD t])
+`[NeZero q']`, `0 < q`, `q' ≡ q [MOD t]`, `Nat.Coprime t q`, and `Q` multi-key BGV ciphertexts,
+`mkMultiCombineReal` at `η = t` is `CloseTo` `mkMultiCombineSim` (with target phase
+`castPoly (BFV.plainLift (m k))`) within `∑ k, (d * B_e k) / (2 * B_sm + 1)` and `t`-scaling
+preserves uniformity on `ZMod q'` (the secret bound `hs` is required only when `q' ≠ q`). -/
+theorem mkBGVModSwitch_multiCombine_closeTo_of_ne_univ {n d t q q' Q B_s B_sm : ℕ} [NeZero q']
+    (hq : 0 < q) (hmod : q' ≡ q [MOD t]) (hcop : Nat.Coprime t q)
     (s : Fin n → Negacyclic ℤ d) (hs : q' ≠ q → ∀ i l, |(s i).coeffs l| ≤ (B_s : ℤ))
     (cts : Fin Q → MKCiphertext n d q) (m : Fin Q → Negacyclic (ZMod t) d)
     (v : Fin Q → Negacyclic ℤ d) (B_v : Fin Q → ℝ) (B_e : Fin Q → ℕ)
@@ -685,7 +718,9 @@ theorem mkBGVModSwitch_multiCombine_closeTo_of_ne_univ {n d t q q' Q B_s B_sm : 
       (mkMultiCombineReal t B_sm (fun k => mkBGVModSwitch t q q' (cts k))
         (fun i => castPoly (s i)) C)
       (mkMultiCombineSim t B_sm (fun k => castPoly (q := q') (BFV.plainLift (m k))) C)
-      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
+      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) ∧
+      (Probability.PMF.uniformOfFintype (ZMod q')).map ((t : ZMod q') * ·) =
+        Probability.PMF.uniformOfFintype (ZMod q') := by
   have hstep : ∀ k, ∃ e_v : Negacyclic ℤ d,
       (mkBGVModSwitch t q q' (cts k)).phase (fun i => castPoly (s i)) =
         castPoly (BFV.plainLift (m k)) + castPoly ((t : ℤ) • e_v) ∧
@@ -711,10 +746,14 @@ theorem mkBGVModSwitch_multiCombine_closeTo_of_ne_univ {n d t q q' Q B_s B_sm : 
         (hBe k)
       exact ⟨e_v, by rw [hp', heq, map_add], heb⟩
   choose e_v he_ph he_bd using hstep
-  exact mkMultiCombine_closeTo_of_ne_univ (B_sm := B_sm) t _ _ _ e_v B_e he_ph he_bd C hC
+  exact ⟨mkMultiCombine_closeTo_of_ne_univ (B_sm := B_sm) t _ _ _ e_v B_e he_ph he_bd C hC,
+    uniformOfFintype_map_mul_coprime (coprime_of_modEq hmod hcop)⟩
 
-/-- Multi-query proper-coalition combined simulation for `MKCiphertext.add` in BGV. -/
-theorem mkBGVAdd_multiCombine_closeTo_of_ne_univ {n d t q Q B_sm : ℕ}
+/-- Multi-query proper-coalition combined simulation for `MKCiphertext.add` in BGV under
+`[NeZero q]` and `Nat.Coprime t q`, also certifying uniform-preservation of `t`-scaling on
+`ZMod q`. -/
+theorem mkBGVAdd_multiCombine_closeTo_of_ne_univ {n d t q Q B_sm : ℕ} [NeZero q]
+    (hcop : Nat.Coprime t q)
     (s : Fin n → Negacyclic (ZMod q) d) (cts₁ cts₂ : Fin Q → MKCiphertext n d q)
     (m₁ m₂ : Fin Q → Negacyclic (ZMod t) d) (v₁ v₂ : Fin Q → Negacyclic ℤ d)
     (B₁ B₂ B_e : Fin Q → ℕ)
@@ -729,7 +768,9 @@ theorem mkBGVAdd_multiCombine_closeTo_of_ne_univ {n d t q Q B_sm : ℕ}
     CloseTo
       (mkMultiCombineReal t B_sm (fun k => (cts₁ k).add (cts₂ k)) s C)
       (mkMultiCombineSim t B_sm (fun k => castPoly (BFV.plainLift (m₁ k + m₂ k))) C)
-      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
+      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) ∧
+      (Probability.PMF.uniformOfFintype (ZMod q)).map ((t : ZMod q) * ·) =
+        Probability.PMF.uniformOfFintype (ZMod q) := by
   have hstep : ∀ k, ∃ e_v : Negacyclic ℤ d,
       ((cts₁ k).add (cts₂ k)).phase s =
         castPoly (BFV.plainLift (m₁ k + m₂ k)) + castPoly ((t : ℤ) • e_v) ∧
@@ -745,7 +786,8 @@ theorem mkBGVAdd_multiCombine_closeTo_of_ne_univ {n d t q Q B_sm : ℕ}
       (by exact_mod_cast hBe k)
     exact ⟨e_v, by rw [MKCiphertext.phase_add, hph₁ k, hph₂ k, ← map_add, heq, map_add], heb⟩
   choose e_v he_ph he_bd using hstep
-  exact mkMultiCombine_closeTo_of_ne_univ (B_sm := B_sm) t _ _ _ e_v B_e he_ph he_bd C hC
+  exact ⟨mkMultiCombine_closeTo_of_ne_univ (B_sm := B_sm) t _ _ _ e_v B_e he_ph he_bd C hC,
+    uniformOfFintype_map_mul_coprime hcop⟩
 
 private theorem exists_bgvMul_quot {n d t q ℓ b B_s B_r B_b B_d B_f B₁ B₂ B_e : ℕ} [NeZero q]
     (hq : q ≤ 2 ^ (ℓ * b)) (a a' : Fin ℓ → Negacyclic (ZMod q) d)
@@ -775,10 +817,11 @@ private theorem exists_bgvMul_quot {n d t q ℓ b B_s B_r B_b B_d B_f B₁ B₂ 
     (fun l => by exact_mod_cast hb l) (by exact_mod_cast hBe)
   exact ⟨e_v, by rw [hp, heq, map_add], heb'⟩
 
-/-- Multi-query proper-coalition combined simulation for `bgvMul`. -/
+/-- Multi-query proper-coalition combined simulation for `bgvMul` under `[NeZero q]` and
+`Nat.Coprime t q`, also certifying uniform-preservation of `t`-scaling on `ZMod q`. -/
 theorem mkBGVMul_multiCombine_closeTo_of_ne_univ
     {n d t q ℓ Q b B_s B_r B_b B_d B_f B_sm : ℕ} [NeZero q]
-    (hq : q ≤ 2 ^ (ℓ * b)) (a a' : Fin ℓ → Negacyclic (ZMod q) d)
+    (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b)) (a a' : Fin ℓ → Negacyclic (ZMod q) d)
     (s r : Fin n → Negacyclic ℤ d) (rks : Fin n → MKRelinKey d q ℓ)
     (eb ed ef : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hrk : ∀ i, IsMKRelinKey t b a a' (castPoly (s i)) (castPoly (r i)) (rks i)
@@ -802,17 +845,21 @@ theorem mkBGVMul_multiCombine_closeTo_of_ne_univ
       (mkMultiCombineReal t B_sm (fun k => bgvMul b a' rks (cts₁ k) (cts₂ k))
         (fun i => castPoly (s i)) C)
       (mkMultiCombineSim t B_sm (fun k => castPoly (BFV.plainLift (m₁ k * m₂ k))) C)
-      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
+      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) ∧
+      (Probability.PMF.uniformOfFintype (ZMod q)).map ((t : ZMod q) * ·) =
+        Probability.PMF.uniformOfFintype (ZMod q) := by
   choose e_v he_ph he_bd using fun k =>
     exists_bgvMul_quot hq a a' s r rks eb ed ef hrk hs hr heb hed hef
       (cts₁ k) (cts₂ k) (m₁ k) (m₂ k) (v₁ k) (v₂ k) (hph₁ k) (hph₂ k) (hm₁ k) (hm₂ k)
       (hv₁ k) (hv₂ k) (hBe k)
-  exact mkMultiCombine_closeTo_of_ne_univ (B_sm := B_sm) t _ _ _ e_v B_e he_ph he_bd C hC
+  exact ⟨mkMultiCombine_closeTo_of_ne_univ (B_sm := B_sm) t _ _ _ e_v B_e he_ph he_bd C hC,
+    uniformOfFintype_map_mul_coprime hcop⟩
 
-/-- Multi-query single-honest-party partial-decryption simulation for `bgvMul`. -/
+/-- Multi-query single-honest-party partial-decryption simulation for `bgvMul` under `[NeZero q]`
+and `Nat.Coprime t q`, also certifying uniform-preservation of `t`-scaling on `ZMod q`. -/
 theorem mkBGVMul_multiPartial_closeTo_singleHonest
     {n d t q ℓ Q b B_s B_r B_b B_d B_f B_sm : ℕ} [NeZero q]
-    (hq : q ≤ 2 ^ (ℓ * b)) (a a' : Fin ℓ → Negacyclic (ZMod q) d)
+    (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b)) (a a' : Fin ℓ → Negacyclic (ZMod q) d)
     (s r : Fin n → Negacyclic ℤ d) (rks : Fin n → MKRelinKey d q ℓ)
     (eb ed ef : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hrk : ∀ i, IsMKRelinKey t b a a' (castPoly (s i)) (castPoly (r i)) (rks i)
@@ -836,12 +883,15 @@ theorem mkBGVMul_multiPartial_closeTo_singleHonest
         (fun i => castPoly (s i)))
       (mkMultiPartialSim t B_sm (fun k => bgvMul b a' rks (cts₁ k) (cts₂ k))
         (fun k => castPoly (BFV.plainLift (m₁ k * m₂ k))) h fun i _ => castPoly (s i))
-      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) := by
+      ((∑ k : Fin Q, (((d * B_e k : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0) : ℝ≥0)) ∧
+      (Probability.PMF.uniformOfFintype (ZMod q)).map ((t : ZMod q) * ·) =
+        Probability.PMF.uniformOfFintype (ZMod q) := by
   choose e_v he_ph he_bd using fun k =>
     exists_bgvMul_quot hq a a' s r rks eb ed ef hrk hs hr heb hed hef
       (cts₁ k) (cts₂ k) (m₁ k) (m₂ k) (v₁ k) (v₂ k) (hph₁ k) (hph₂ k) (hm₁ k) (hm₂ k)
       (hv₁ k) (hv₂ k) (hBe k)
-  exact mkMultiPartial_closeTo_singleHonest (B_sm := B_sm) t _ _ _ e_v B_e h he_ph he_bd
+  exact ⟨mkMultiPartial_closeTo_singleHonest (B_sm := B_sm) t _ _ _ e_v B_e h he_ph he_bd,
+    uniformOfFintype_map_mul_coprime hcop⟩
 
 /-! ### 7. Concrete Non-Degenerate Witnesses -/
 
@@ -890,8 +940,8 @@ private example :
         secLaw (errLaw.map (· + e_shift)) m) = 1 := by
   intro secLaw errLaw m e_shift
   have hle := succProbability_mkBGVModSwitchDecodeErrorGame_le_of_subgaussian
-    (q := 2000) (q' := 500) (B_s := 6) (B_e := 6) (B_sm := 1) (by decide) (by decide) (0 : Fin 2)
-    bgvCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
+    (q := 2000) (q' := 500) (B_s := 6) (B_e := 6) (B_sm := 1) (by decide) (by decide) (by decide)
+    (0 : Fin 2) bgvCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     bgvCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin) m (by norm_num)
@@ -901,7 +951,7 @@ private example :
         Real.coe_toNNReal]
       linarith [bgvExpBound]),
     succProbability_mkBGVModSwitchDecodeErrorGame_shift_eq_one (q := 2000) (q' := 500)
-      (B_s := 1) (B_e := 1) (B_sm := 1) (by decide) (by decide) (by decide) (0 : Fin 2)
+      (B_s := 1) (B_e := 1) (B_sm := 1) (by decide) (by decide) (by decide) (by decide) (0 : Fin 2)
       secLaw errLaw m (by norm_num)
       (fun _ => bgvCoin_toOuterMeasure_zero _ _ fun ω i l => abs_bgvCoin (ω (i, l)))
       (bgvCoin_toOuterMeasure_zero _ _ fun ω l => abs_bgvCoin (ω l))⟩
@@ -922,7 +972,7 @@ private example :
         (errLaw.map (· + e_shift)) errLaw m₁ m₂) = 1 := by
   intro secLaw errLaw m₁ m₂ e_shift
   have hle := succProbability_mkBGVAddDecodeErrorGame_le_of_subgaussian
-    (B₁ := 6) (B₂ := 6) (B_sm := 1) (by decide) (0 : Fin 2) 1 secLaw
+    (B₁ := 6) (B₂ := 6) (B_sm := 1) (by decide) (by decide) (0 : Fin 2) 1 secLaw
     bgvCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     bgvCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
@@ -933,7 +983,7 @@ private example :
         Real.coe_toNNReal]
       linarith [bgvExpBound]),
     succProbability_mkBGVAddDecodeErrorGame_shift_eq_one (B₁ := 1) (B₂ := 1) (B_sm := 1)
-      (by decide) (by decide) (0 : Fin 2) 1 secLaw errLaw errLaw m₁ m₂ (by decide)
+      (by decide) (by decide) (by decide) (0 : Fin 2) 1 secLaw errLaw errLaw m₁ m₂ (by decide)
       (bgvCoin_toOuterMeasure_zero _ _ fun ω l => abs_bgvCoin (ω l))
       (bgvCoin_toOuterMeasure_zero _ _ fun ω l => abs_bgvCoin (ω l))⟩
 
@@ -962,7 +1012,7 @@ private example :
   intro q famLaw errLaw rkLaw m₁ m₂ e_shift
   have hle := succProbability_mkBGVMulDecodeErrorGame_le_of_subgaussian
     (q := q) (ℓ := 6) (b := 4) (B_s := 6) (B_r := 6) (B_b := 6) (B_d := 6) (B_f := 6)
-    (B₁ := 6) (B₂ := 6) (B_sm := 1) (by decide) (by decide) (0 : Fin 2) 1
+    (B₁ := 6) (B₂ := 6) (B_sm := 1) (by decide) (by decide) (by decide) (0 : Fin 2) 1
     bgvCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     bgvCoin (fun _ => Probability.PMF.uniformOfFintype Bool) 1
@@ -985,8 +1035,8 @@ private example :
       linarith [bgvExpBound]),
     succProbability_mkBGVMulDecodeErrorGame_shift_eq_one
       (q := q) (ℓ := 6) (b := 4) (B_s := 1) (B_r := 1) (B_b := 1) (B_d := 1) (B_f := 1)
-      (B₁ := 1) (B₂ := 1) (B_sm := 1) (by decide) (by decide) (0 : Fin 2) 1 famLaw famLaw errLaw
-      errLaw rkLaw rkLaw rkLaw m₁ m₂ (by decide)
+      (B₁ := 1) (B₂ := 1) (B_sm := 1) (by decide) (by decide) (by decide) (0 : Fin 2) 1 famLaw
+      famLaw errLaw errLaw rkLaw rkLaw rkLaw m₁ m₂ (by decide)
       (by norm_num [mkRelinNoiseBound, q])
       (bgvCoin_toOuterMeasure_zero _ _ fun ω i l => abs_bgvCoin (ω (i, l)))
       (bgvCoin_toOuterMeasure_zero _ _ fun ω i l => abs_bgvCoin (ω (i, l)))
@@ -1073,18 +1123,44 @@ private example :
   have hm₂ : ∀ k, castPoly (q := 3) (centerLiftPoly (m₂ k) + ((3 : ℕ) : ℤ) • e₂) = m₂ k :=
     fun _ => by simp only [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero]
   refine ⟨by norm_num [epsMul],
-    mkBGVModSwitch_multiCombine_closeTo_of_ne_univ (by decide) (by decide) s (fun _ => hs) cts₁
-      m₁ _ (fun _ => (4 : ℝ)) (fun _ => 4) hph₁ hm₁ (fun k l => by exact_mod_cast hv₁ k l)
-      (fun _ => by norm_num [q, q']) C (by decide),
-    mkBGVAdd_multiCombine_closeTo_of_ne_univ (fun i => castPoly (s i)) cts₁ cts₂ m₁ m₂
-      _ _ (fun _ => 4) (fun _ => 4) (fun _ => 4) hph₁ hph₂ hm₁ hm₂ hv₁ hv₂ (fun _ => by decide)
-      C (by decide),
-    mkBGVMul_multiCombine_closeTo_of_ne_univ (by decide) a a' s r rks _ _ _ hrk hs hr
+    (mkBGVModSwitch_multiCombine_closeTo_of_ne_univ (by decide) (by decide) (by decide) s
+      (fun _ => hs) cts₁ m₁ _ (fun _ => (4 : ℝ)) (fun _ => 4) hph₁ hm₁
+      (fun k l => by exact_mod_cast hv₁ k l) (fun _ => by norm_num [q, q']) C (by decide)).1,
+    (mkBGVAdd_multiCombine_closeTo_of_ne_univ (by decide) (fun i => castPoly (s i)) cts₁ cts₂
+      m₁ m₂ _ _ (fun _ => 4) (fun _ => 4) (fun _ => 4) hph₁ hph₂ hm₁ hm₂ hv₁ hv₂
+      (fun _ => by decide) C (by decide)).1,
+    (mkBGVMul_multiCombine_closeTo_of_ne_univ (by decide) (by decide) a a' s r rks _ _ _ hrk hs hr
       (fun _ _ => her) (fun _ _ => her) (fun _ _ => her) cts₁ cts₂ m₁ m₂ _ _ (fun _ => 4)
       (fun _ => 4) (fun _ => 2412) hph₁ hph₂ hm₁ hm₂ hv₁ hv₂
-      (fun _ => by decide) C (by decide),
-    mkBGVMul_multiPartial_closeTo_singleHonest (by decide) a a' s r rks _ _ _ hrk hs
+      (fun _ => by decide) C (by decide)).1,
+    (mkBGVMul_multiPartial_closeTo_singleHonest (by decide) (by decide) a a' s r rks _ _ _ hrk hs
       hr (fun _ _ => her) (fun _ _ => her) (fun _ _ => her) cts₁ cts₂ m₁ m₂ _ _ (fun _ => 4)
-      (fun _ => 4) (fun _ => 2412) 1 hph₁ hph₂ hm₁ hm₂ hv₁ hv₂ (fun _ => by decide)⟩
+      (fun _ => 4) (fun _ => 2412) 1 hph₁ hph₂ hm₁ hm₂ hv₁ hv₂ (fun _ => by decide)).1⟩
+
+-- Witness 5 (Negative boundary checks): `mkBGVModSwitchDecodeErrorGame` fails closed with
+-- probability `1` at `t = 3, q = 30, q' = 0` (`q' = 0` and `¬ Nat.Coprime 3 30`), and both
+-- `mkBGVAddDecodeErrorGame` and `mkBGVMulDecodeErrorGame` fail closed with probability `1` at
+-- `t = 2, q = 2 ^ 20` (`¬ Nat.Coprime 2 (2 ^ 20)`).
+private example :
+    let zSec : PMF (Fin 2 → Negacyclic ℤ 1) := _root_.PMF.pure 0
+    let zSecQ : PMF (Fin 2 → Negacyclic (ZMod (2 ^ 20)) 1) := _root_.PMF.pure 0
+    let zErr : PMF (Negacyclic ℤ 1) := _root_.PMF.pure 0
+    let zRk : PMF (Fin 2 → Fin 5 → Negacyclic ℤ 1) := _root_.PMF.pure 0
+    let m3 : Negacyclic (ZMod 3) 1 := 0
+    let m2 : Negacyclic (ZMod 2) 1 := 0
+    ¬ Nat.Coprime 3 30 ∧ ¬ Nat.Coprime 2 (2 ^ 20) ∧
+      (mkBGVModSwitchDecodeErrorGame (t := 3) 30 0 5000 (0 : Fin 2) zSec zErr m3).succProbability =
+        1 ∧
+      (mkBGVAddDecodeErrorGame (t := 2) (q := 2 ^ 20) 1 (0 : Fin 2) 1 zSecQ zErr zErr m2
+        m2).succProbability = 1 ∧
+      (mkBGVMulDecodeErrorGame (t := 2) (2 ^ 20) 4 1 (0 : Fin 2) 1 zSec zSec zErr zErr zRk zRk zRk
+        m2 m2).succProbability = 1 := by
+  intro zSec zSecQ zErr zRk m3 m2
+  refine ⟨by decide, by decide, ?_, ?_, ?_⟩
+  · simp [mkBGVModSwitchDecodeErrorGame, Game.succProbability]
+  · rw [mkBGVAddDecodeErrorGame, ite_eq_right (by decide : ¬ Nat.Coprime 2 (2 ^ 20))]
+    simp [Game.succProbability]
+  · rw [mkBGVMulDecodeErrorGame, ite_eq_right (by decide : ¬ Nat.Coprime 2 (2 ^ 20))]
+    simp [Game.succProbability]
 
 end Cslib.Crypto.RLWE.MultiKey

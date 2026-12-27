@@ -82,12 +82,14 @@ register_result "tardos-goldberg-tarjan-arc-fixing" where
   topic := "combinatorial optimization"
   sources := [
     { paper := GoldbergTarjan1990,
-      theorem := "Section 4.2 Theorem 4.2 (ε' = 0 case sharpened to > (n - 1)ε, generalizing \
-        Tardos 1985) and Corollary 4.3 (2nε arc-fixing)",
+      theorem := "Section 4.2 Theorem 4.2 (n(ε + ε') arc-fixing for ε > 0, ε' ≥ 0, with the \
+        ε' = 0 case sharpened to > (n - 1)ε for |V| ≥ 2, generalizing Tardos 1985) and \
+        Corollary 4.3 (2nε arc-fixing)",
       locator := "MIT/LCS/TM-333 (July 1987, SHA-256 2430f200), §4.2 printed p. 16 (PDF p. 18)" }
   ]
   theorems := [
     Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.priceFixed_of_abs_reducedCost_gt,
+    Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.epsOptimal_agree_of_abs_reducedCost_ge_add,
     Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.epsOptimal_agree_of_abs_reducedCost_ge,
     Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.sharpCycle_boundary_witness
   ]
@@ -98,21 +100,29 @@ register_result "tardos-goldberg-tarjan-arc-fixing" where
     SHA-256 2430f200: §4.2 Theorem 4.2 and Corollary 4.3, printed p. 16 / PDF p. 18, which \
     explicitly credits Tardos [50] for the ε' = 0 lemma). Opened PriceFixed, IsEpsOptimal, \
     reducedCost, sharpCycleNetwork, priceFixed_of_abs_reducedCost_gt, \
-    epsOptimal_agree_of_abs_reducedCost_ge, and sharpCycle_boundary_witness. Paywalled \
+    epsOptimal_agree_of_abs_reducedCost_ge, and sharpCycle_boundary_witness. Delta non-author \
+    agent source check (0 human reviews) on 2026-12-27 at 77074bb028 by chris-ai1-rev-23432 \
+    re-fetched MIT-LCS-TM-333.pdf \
+    (SHA-256 2430f2004473efbebf0f5dc8e284fb7559ff05b8e1b2c54b25cc73cb440cda4d) and verified \
+    epsOptimal_agree_of_abs_reducedCost_ge_add (Theorem 4.2 with the |V| = 1, ε' = 0 self-loop \
+    guard) and singletonSelfLoop_not_priceFixed in \
+    CslibFrontierTests/Algorithms/WordRAM/CostScalingMinCostFlow.lean. Paywalled \
     historical original Tardos1985 (Combinatorica 5(3):247–255, 1985) and published \
     GoldbergTarjan1990 journal pagination (Math. Oper. Res. 15(3):430–466, 1990) were not \
     inspected directly; Tardos1985 moved out of sources into scope as historical credit."
   scope := "Pure combinatorial optimality theory on arbitrary finite CostNetwork V ℤ networks \
-    (with reducedCost M π u v = M.cost u v + π u - π v). Proves that any arc with \
-    |c_π(u, v)| > (n - 1) * ε (for 2 ≤ |V|, 0 ≤ ε) is price-fixed to 0 or cap(u, v) in every \
-    minimum-cost flow (priceFixed_of_abs_reducedCost_gt, sharpening the ε' = 0 case of \
-    MIT/LCS/TM-333 §4.2 Theorem 4.2 from ≥ n * ε to > (n - 1) * ε), proves that any arc with \
-    |c_π(u, v)| ≥ 2 * n * ε agrees across all ε'-optimal flows with ε' ≤ ε \
-    (epsOptimal_agree_of_abs_reducedCost_ge, matching §4.2 Theorem 4.2 and Corollary 4.3), and \
-    constructs a library-original directed n-cycle witness for every n ≥ 2 and ε > 0 showing \
-    that |c_π| = (n - 1) * ε fails to fix the arc (sharpCycle_boundary_witness). Historical \
-    credit: Tardos1985 (paywalled, not inspected directly; credited by MIT/LCS/TM-333 §4.2 p. 16 \
-    for the ε' = 0 arc-fixing lemma). Deliberately scoped to the pure combinatorial arc-fixing \
-    criteria; the separate strongly polynomial outer elimination loop (MIT/LCS/TM-333 §4.2 \
-    Lemma 4.4 and Theorem 4.5, and Tardos1985's strongly polynomial circulation algorithm) is \
-    outside this entry."
+    (with reducedCost M π u v = M.cost u v + π u - π v, admitting antiparallel arcs and \
+    self-loops). Proves full two-parameter MIT/LCS/TM-333 §4.2 Theorem 4.2: for 0 < ε, 0 ≤ ε', \
+    and 2 ≤ |V| ∨ 0 < ε', any arc with |c_π(u, v)| ≥ n * (ε + ε') agrees across every \
+    ε'-optimal flow (epsOptimal_agree_of_abs_reducedCost_ge_add; the side condition excludes \
+    the degenerate |V| = 1, ε' = 0 negative self-loop counterexample where n * (ε + ε') = ε), \
+    derives single-scale Corollary 4.3 at |c_π(u, v)| ≥ 2 * n * ε for all ε' ≤ ε \
+    (epsOptimal_agree_of_abs_reducedCost_ge), proves the sharpened ε' = 0 criterion \
+    |c_π(u, v)| > (n - 1) * ε (for 2 ≤ |V|, 0 ≤ ε) fixing (u, v) to 0 or cap(u, v) in every \
+    minimum-cost flow (priceFixed_of_abs_reducedCost_gt), and constructs a library-original \
+    directed n-cycle witness for every n ≥ 2 and ε > 0 showing that |c_π| = (n - 1) * ε fails \
+    to fix the arc (sharpCycle_boundary_witness). Historical credit: Tardos1985 (paywalled, not \
+    inspected directly; credited by MIT/LCS/TM-333 §4.2 p. 16 for the ε' = 0 arc-fixing lemma). \
+    Deliberately scoped to the pure combinatorial arc-fixing criteria; the separate strongly \
+    polynomial outer elimination loop (MIT/LCS/TM-333 §4.2 Lemma 4.4 and Theorem 4.5, and \
+    Tardos1985's strongly polynomial circulation algorithm) is outside this entry."

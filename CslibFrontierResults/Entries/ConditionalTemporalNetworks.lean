@@ -10,6 +10,7 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Checker
 import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Horizon
 import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Propagation
+import CslibFrontier.Algorithms.TemporalNetworks.Conditional.ReactionTime
 import CslibFrontier.Algorithms.TemporalNetworks.Conditional.StrictHorizon
 import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.Hardness
 import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork.Membership
@@ -187,6 +188,93 @@ register_result "hunsberger-posenato-cstn-checker" where
     from one with another q-label, as the source does. That it stops is proved. There is \
     no claim about the running time, which the source bounds by O(M * n^4 * 3^k) for k \
     propositions. The corollaries for check are for a given horizon."
+
+register_result "hunsberger-posenato-cstn-reaction-time" where
+  title := "A conditional simple temporal network has a strategy with a given reaction time if and \
+    only if the network with later observations is dynamically consistent (Hunsberger and Posenato \
+    2018)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := HunsbergerPosenato2018Epsilon,
+      theorem := "Theorem 24; Theorem 14 (corollary)",
+      locator := "Definition 7, p. 15:4; Definitions 8-13 and Theorem 14, pp. 15:6-15:7; \
+        Definitions 15-23 and Theorem 24, pp. 15:8-15:9" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.CSTN.delay_iff
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.CSTN.delay_onlyUsesPast_iff,
+    Cslib.Algorithms.TemporalNetworks.CSTN.exists_isDelayedConsistent_iff,
+    Cslib.Algorithms.TemporalNetworks.CSTN.isConsistentWithDelay_iff_scale
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-27, at commit 0458e3a6ed2209c4de8322b9823f628a80c14504, \
+    recorded on #23375 \
+    (https://github.com/cslib-community/cslib-frontier/pull/23375#issuecomment-8126290236). \
+    It read Definitions 1-24 and Theorems 14, 24 and 27 of the source. \
+    A follow-up check of the later changes to the assumptions, at commit \
+    938561873914fa32ecda572fd8672eb3daa464bb, is at \
+    https://github.com/cslib-community/cslib-frontier/pull/23375#issuecomment-8128139531. \
+    Neither check built the code."
+  scope := "Theorem 24 of the source: a decision can use what was observed at least a time e > 0 \
+    earlier, and in the new network an observation can be used at once. The source omits the \
+    proof. Finitely many propositions, and labels on constraints only, as in the source, where the \
+    time-points are finitely many too. Propositions can share an observation. For two time-points \
+    and a label there is one bound, instead of a set of constraints. No time is before 0, and a \
+    strategy ends within some horizon; the source asks for neither. Times lie in any linearly \
+    ordered commutative group, such as the real numbers of the source. The first corollary is \
+    Theorem 14, for observations that can be used after more than e, and only later in the new \
+    network. It asks that scenarios agree on what the first one has observed, instead of equal \
+    histories, which is equivalent for finitely many time-points. The other two are not stated in \
+    the source: the propagation rules, and a program for bounds and a reaction time that are \
+    integer multiples of one positive element, decide whether there is a strategy. The corollary \
+    on the rules needs finitely many time-points, an Archimedean group and a long enough horizon. \
+    In the new network, observations made at one time are ordered, as in the entry \
+    hunsberger-posenato-cstn-dynamic-consistency. Theorem 27, which compares rules for the two \
+    networks, is not covered. There is no claim about the running time."
+
+register_result "cairo-comin-rizzi-cstn-short-reaction-time" where
+  title := "With integer bounds, a conditional simple temporal network is dynamically consistent \
+    if and only if it has a strategy with the reaction time 1 / (2^k * n) (after Comin and Rizzi \
+    2015)"
+  topic := "graph algorithms"
+  sources := [
+    { paper := CairoCominRizzi2016,
+      theorem := "Theorem 2, quoted there from Comin and Rizzi (2015)",
+      locator := "Section 2.3 of the arXiv version, 1608.04132v4, p. 9; Definitions 7-9, p. 7, \
+        and 13, p. 9" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.CSTN.exists_onlyUsesPast_iff
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.CSTN.IsDelayedConsistent.mono
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-27, at commit 0458e3a6ed2209c4de8322b9823f628a80c14504, \
+    recorded on #23375 \
+    (https://github.com/cslib-community/cslib-frontier/pull/23375#issuecomment-8126290236). \
+    It read Definitions 1-10 and 13 and Theorem 2 of the arXiv version, not the paper of \
+    Comin and Rizzi (2015). \
+    A follow-up check of the later changes to the assumptions, at commit \
+    938561873914fa32ecda572fd8672eb3daa464bb, is at \
+    https://github.com/cslib-community/cslib-frontier/pull/23375#issuecomment-8128139531. \
+    Neither check built the code."
+  scope := "Networks with n time-points and k propositions, with integers as bounds, as in the \
+    source, which has labels on time-points too. Here only constraints have labels. On one side an \
+    observation can only be used later, on the other after at least 1 / (2^k * n). The source \
+    defines the reaction time by an inequality for every two scenarios (Definition 13); here a \
+    strategy depends only on what was observed at least that much earlier, as in Hunsberger and \
+    Posenato (2018), which is equivalent for such finite networks. One of the n time-points is \
+    fixed at 0 and none comes before it. The source has no such time-point; a network without one \
+    needs an extra time-point here, which counts in n. A strategy ends within some horizon, which \
+    the source does not ask for. Times lie in any linearly ordered field, such as the real \
+    numbers. The corollary is the second half of Theorem 2: a shorter reaction time does no harm. \
+    The source does not prove the theorem; the proof here shortens long gaps and then rounds all \
+    times to multiples of the reaction time."
 
 register_result "cairo-rizzi-cstn-pspace-hard" where
   title := "Dynamic consistency of conditional simple temporal networks is PSPACE-hard (Cairo and \

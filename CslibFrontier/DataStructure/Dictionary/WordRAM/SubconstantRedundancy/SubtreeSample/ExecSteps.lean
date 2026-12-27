@@ -57,8 +57,9 @@ environment records produced by `SubtreeSample.LoopCanonical` with
 ## Main results
 
 * `primXL_lt`, `primXR_lt`: positive-level (`1 ≤ j`) range bounds for `primXL` and `primXR`.
-* `extractAllSeeds_congr_nonseed`, `extractAllSeeds_step_node`: active-region preservation and
-  single-node update lemmas for `extractAllSeeds` across `0 ≤ j ≤ depth` under `U ≤ 2 ^ w`.
+* `extractNodeSeed_canonical_congr`, `extractAllSeeds_congr_nonseed`, `extractAllSeeds_step_node`:
+  single-node seed congruence, active-region preservation, and single-node update lemmas for
+  `extractNodeSeed` and `extractAllSeeds` across `0 ≤ j ≤ depth` under `U ≤ 2 ^ w`.
 * `canonical_sampleNodeSeed_step`: existence of a width-free (`¬ReadsWidth`), frontier-bounded
   `Code .exact` emitter satisfying `EmitNodeSeedSpec`, drawing each node seed according to
   `OracleComp.evalWith (P.goodSeedLaw _) (P.queryGoodOrArb j _ _)` whenever `P.nLow j ≤ lenR`.
@@ -126,7 +127,10 @@ theorem primXR_lt {P : TreeSchedule} {j : ℕ} (h1 : 1 ≤ j) (p : P.PrimId j) :
 
 /-! ## Section 2: Seed-Extraction Framing -/
 
-private theorem extractNodeSeed_canonical_congr
+/-- `extractNodeSeed` at a canonical schedule level `ℓ` is unchanged whenever `mem'` and `mem`
+agree on every bit in `[nodeBitOff, nodeBitOff + (canonicalSchedule h).nodeHashSeedBits ℓ)` under
+`U ≤ 2 ^ w`. -/
+theorem extractNodeSeed_canonical_congr
     {U V n R p_min q_min p_max q_max w streamBase ℓ nodeBitOff : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     {mem mem' : ℕ → ℕ}

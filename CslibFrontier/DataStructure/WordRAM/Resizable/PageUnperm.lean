@@ -380,23 +380,14 @@ abbrev Valid (u : PageUnpermState) : Prop := u.InvWithSlack 0
 theorem InvWithSlack.mono {u : PageUnpermState} {slack₁ slack₂ : ℕ}
     (hi : u.InvWithSlack slack₁) (hslack : slack₁ ≤ slack₂) (hs₂ : slack₂ ≤ 24) :
     u.InvWithSlack slack₂ :=
-  { valid := hi.valid
-    pageSize_ge := hi.pageSize_ge
-    phase_le := hi.phase_le
+  { hi with
     slack_le := hs₂
-    cleanOff_zero := hi.cleanOff_zero
-    wb_boundary := hi.wb_boundary
-    src_empty := hi.src_empty
-    job_idle := hi.job_idle
-    prefix_fixed := hi.prefix_fixed
-    phase12_vp := hi.phase12_vp
     phase2_pos := fun h2 ho =>
       match hi.phase2_pos h2 ho with
       | ⟨h1, h2', h3, h4⟩ => ⟨h1, h2', h3, Nat.le_trans h4 (Nat.add_le_add_left hslack _)⟩
     phase3_tail := fun h3 =>
       match hi.phase3_tail h3 with
-      | ⟨h1, h2', h4⟩ => ⟨h1, h2', Nat.le_trans h4 (Nat.add_le_add_left hslack _)⟩
-    phase4_id := hi.phase4_id }
+      | ⟨h1, h2', h4⟩ => ⟨h1, h2', Nat.le_trans h4 (Nat.add_le_add_left hslack _)⟩ }
 
 /-- Embedding a `WellBalanced` `PagePairState` yields a resting `Valid` `PageUnpermState`. -/
 theorem valid_ofPagePair {st : PagePairState} (hw : st.WellBalanced) :

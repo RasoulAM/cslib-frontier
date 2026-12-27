@@ -30,7 +30,8 @@ This module isolates the verifier's own inputs from the prover's untrusted raw t
   The verifier's machine reads `(ch, rawProver)` under `encProd (encKilianChallengeInput enc)
   encBits`, where `ch = { key, stmt, challenges }` holds only the verifier-generated hash key,
   statement, and PCP challenge strings, while `rawProver : List Bool` holds the untrusted bytes
-  supplied by the prover (`root` and `response` via `encProd encBits encKilianResponse`).
+  supplied by the prover (`root` and `response` via `encProd encBits encKilianResponse`), rejected
+  unless `rawProver` equals the canonical re-encoding of its decoded pair.
 * **Deterministic length cap (`kilianRawProverCap`):**
   Any accepting transcript `(root, resp)` with `root.length ≤ ch.key.length` (in particular every
   honest transcript when `∀ k y, (H k y).length = k.length`) satisfies
@@ -63,6 +64,8 @@ This module isolates the verifier's own inputs from the prover's untrusted raw t
 ## Main results
 
 * `Cslib.Crypto.length_encKilianProverMsg_le_cap_of_kilianVerify`,
+  `Cslib.Crypto.enc_decode_eq_of_kilianVerifyRawBounded`,
+  `Cslib.Crypto.kilianVerifyRawBounded_eq_false_of_ne_enc`,
   `Cslib.Crypto.kilianVerifyRawBounded_enc_eq_of_root_le`,
   `Cslib.Crypto.eval_kilianHonestRawBoundedGame`.
 * `Cslib.Crypto.computableInPolyTime_kilianVerifyRawBounded`,
@@ -182,12 +185,14 @@ def kilianRawProverCap {α : Type} (V : PCPVerifier α) (k : List Bool) (x : α)
 
 /-- The verifier decision operating directly on verifier inputs `ch` and an arbitrary unframed or
 oversized raw prover bitstring `rawProver`. Rejects immediately if `rawProver.length > cap`, and
-otherwise decodes `(root, resp)` via `kilianProverMsgDecoder` and runs `kilianVerify`. -/
+otherwise decodes `(root, resp)` via `kilianProverMsgDecoder`, enforces canonical re-encoding
+`encProd encBits encKilianResponse (root, resp) == rawProver`, and runs `kilianVerify`. -/
 def kilianVerifyRawBounded {α : Type} (H : List Bool → List Bool → List Bool) (V : PCPVerifier α)
     (ch : KilianChallengeInput α) (rawProver : List Bool) : Bool :=
   decide (rawProver.length ≤ kilianRawProverCap V ch.key ch.stmt ch.challenges) &&
     let p := kilianProverMsgDecoder.decode rawProver
-    kilianVerify H V ch.key ch.stmt p.1 ch.challenges p.2
+    (encProd encBits encKilianResponse p == rawProver) &&
+      kilianVerify H V ch.key ch.stmt p.1 ch.challenges p.2
 
 section CapBounds
 
@@ -295,6 +300,24 @@ theorem kilianVerifyRawBounded_eq_false_of_cap_lt (H : List Bool → List Bool �
     kilianVerifyRawBounded H V ch rawProver = false := by
   simp [kilianVerifyRawBounded, Nat.not_le_of_gt hlt]
 
+/-- Any raw prover message accepted by `kilianVerifyRawBounded` is canonically encoded as
+`encProd encBits encKilianResponse (kilianProverMsgDecoder.decode rawProver)`. -/
+theorem enc_decode_eq_of_kilianVerifyRawBounded {H : List Bool → List Bool → List Bool}
+    {V : PCPVerifier α} {ch : KilianChallengeInput α} {rawProver : List Bool}
+    (h : kilianVerifyRawBounded H V ch rawProver = true) :
+    encProd encBits encKilianResponse (kilianProverMsgDecoder.decode rawProver) = rawProver := by
+  simp only [kilianVerifyRawBounded, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2.1
+
+/-- Non-canonical raw prover bitstrings distinct from the re-encoding of their decoded pair are
+always rejected by `kilianVerifyRawBounded`. -/
+theorem kilianVerifyRawBounded_eq_false_of_ne_enc (H : List Bool → List Bool → List Bool)
+    (V : PCPVerifier α) {ch : KilianChallengeInput α} {rawProver : List Bool}
+    (hne : encProd encBits encKilianResponse (kilianProverMsgDecoder.decode rawProver) ≠
+      rawProver) :
+    kilianVerifyRawBounded H V ch rawProver = false :=
+  Bool.eq_false_iff.mpr fun h => hne (enc_decode_eq_of_kilianVerifyRawBounded h)
+
 /-- On any encoded pair within `kilianRawProverCap`, `kilianVerifyRawBounded` agrees with
 `kilianVerify`. -/
 theorem kilianVerifyRawBounded_enc_eq (H : List Bool → List Bool → List Bool) (V : PCPVerifier α)
@@ -304,7 +327,7 @@ theorem kilianVerifyRawBounded_enc_eq (H : List Bool → List Bool → List Bool
     kilianVerifyRawBounded H V ch (encProd encBits encKilianResponse (root, resp)) =
       kilianVerify H V ch.key ch.stmt root ch.challenges resp := by
   rw [kilianVerifyRawBounded, kilianProverMsgDecoder.decode_enc]
-  simp only [hle, decide_true, Bool.true_and]
+  simp only [hle, decide_true, beq_self_eq_true, Bool.true_and]
 
 /-- On any encoded pair `(root, resp)` with `root.length ≤ ch.key.length`, `kilianVerifyRawBounded`
 agrees unconditionally with `kilianVerify`. -/
@@ -382,6 +405,10 @@ theorem computableInPolyTime_kilianVerifyRawBounded
       (encProd (encKilianChallengeInput enc) encBits) encBool := by
   have _ := computableInPolyTime_kilianRawProverCap hV hcoins
   have _ := kilianProverMsgDecoder.computableInPolyTime
+  have _ : ComputableInPolyTime
+      (fun p : List Bool × KilianResponse => encProd encBits encKilianResponse p)
+      (encProd encBits encKilianResponse) encBits :=
+    (ComputableInPolyTime.id' (encIn := encProd encBits encKilianResponse)).of_enc_eq fun _ => rfl
   have hview : ComputableInPolyTime
       (fun p : KilianChallengeInput α × List Bool =>
         ({ key := p.1.key, stmt := p.1.stmt,
@@ -574,7 +601,7 @@ theorem succProbability_kilianRawSoundnessGame_le
         kilianVerify H V k cm.stmt cm.rawRoot ρs (kilianResponseDecoder.decode rawResp)) =
         true := by
     simp only [Bool.and_eq_true, kilianVerifyRawBounded, kilianProverMsgDecoder_encProd_bits]
-    exact fun h => ⟨h.1, h.2.2⟩
+    exact fun h => ⟨h.1, h.2.2.2⟩
   rcases hb1 : decide (cm.stmt ∉ L) && kilianVerifyRawBounded H V ⟨k, cm.stmt, ρs⟩
       (encProd encBits encBits (cm.rawRoot, rawResp)) with _ | _
   · simp [Game.succProbability, ProbComp.eval_pure]

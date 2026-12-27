@@ -13,6 +13,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundan
 import CslibFrontier.Computability.WordRAM.Realization.ForRange
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.MinimapInit.BaseSubtablesBuild
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeHarvest.SlotDecode
@@ -117,6 +118,10 @@ require only the weak word-width bound `U ≤ 2 ^ w` (no `V ≤ 2 ^ w` bound and
   `clearWaitRangeLoopProg`.
 * `SubtreeRebuild.realizesBounded_pass1InitLeafWait`, `SubtreeRebuild.pass1InitLeafWait_raw_spec`:
   realization and raw canonical `Memory.FramedTriple` specification for `pass1InitLeafWaitProg`.
+* `SubtreeRebuild.exists_filled_strided`, `SubtreeRebuild.exists_canonical_minimap_tables`,
+  `SubtreeRebuild.exists_canonical_desc_table`: shared state-population helpers for strided
+  bitstream slices, canonical identity-scheme `MinimapTablesRep` / `ChooseTabRep`, and canonical
+  `LevelDescTableRep` preserving slices below `descBaseOffOf`.
 
 ## References
 
@@ -393,9 +398,9 @@ structure ExtEntry where
   jExt : ℕ
   /-- Logical slot index `sExt` inside that ancestor's storage table. -/
   sExt : ℕ
-  /-- Flag recording whether the external slot previously held a level-1 key ID. -/
+  /-- Occupancy flag (`1` for every previously occupied external slot, `0` for a fresh slot). -/
   hasOld : ℕ
-  /-- Previous level-1 key ID stored when `hasOld = 1`. -/
+  /-- Previous level-1 key ID, read only when `jExt = 1` and `hasOld = 1`. -/
   oldId1 : ℕ
   deriving DecidableEq
 
@@ -1025,10 +1030,13 @@ private theorem mirrorSub3Seed_exec_ge3 {w totalBits : ℕ} {a : MirrorSub3Args}
 
 /-- Raw canonical specification for `mirrorSub3SeedGenProg` on any node `(ℓ, u)` (`ℓ ≤ depth`,
 covering both inner and leaf levels, with `ℓ < 3` a no-op), without `TreeMemRep` or
-`ClmulTabRep`. -/
+`ClmulTabRep`. Parameterized by an arbitrary `sp : LeafSpillover.LeafSpillParams` because
+`mirrorSub3SeedGenProg` never reads `env.sp`, allowing callers at `V = 2 ^ w` to pass a
+zero-filled placeholder. -/
 theorem mirrorSub3Seed_raw_spec
     {U V n R p_min q_min p_max q_max w base ℓ : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max} {s : Memory.State}
+    (sp : LeafSpillover.LeafSpillParams)
     (hU : U ≤ 2 ^ w)
     (hfr : (canonicalTreeLayout h w base).mm.streamBase +
       packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s.frontier)
@@ -1044,7 +1052,7 @@ theorem mirrorSub3Seed_raw_spec
           (canonicalLayoutOffsets (canonicalSchedule h)) (canonicalSchedule h).cap ℓ) :
     let P := canonicalSchedule h
     let tl := canonicalTreeLayout h w base
-    let arg : MirrorSub3Args := ⟨nodeSubEnvOf tl, ℓ, u.val⟩
+    let arg : MirrorSub3Args := ⟨⟨tl.leafStageEnv, sp, innerParamsOf tl⟩, ℓ, u.val⟩
     MirrorSub3SeedPre w arg s ∧
     Memory.FramedTriple w s (mirrorSub3SeedGenProg arg) 54
       (Set.Ico tl.mm.streamBase (tl.mm.streamBase + packedWords (forestBitOffOf P) 1 w))
@@ -1564,7 +1572,118 @@ theorem pass1InitLeafWait_raw_spec
         hcw.cleared, fun o wd hdw hdi =>
           (hcw.outside_eq o wd hdw).trans (hz_post.outside_eq o wd hdi)⟩
 
-/-! ## Section 6: Closed Non-Vacuity Witnesses -/
+/-! ## Section 6: Shared State-Population Helpers and Closed Non-Vacuity Witnesses -/
+
+/-- Populate `n` strided `k`-bit fields at `off₀ + i * stride` (`k ≤ stride`, `k ≤ w`) with values
+`f i < 2 ^ k`, preserving the frontier, `Memory.WellFormed`, and every bitstream slice disjoint
+from all `n` written fields. -/
+theorem exists_filled_strided {w sb off₀ k stride : ℕ} (hw : 0 < w)
+    (hkw : k ≤ w) (hks : k ≤ stride) (s : Memory.State) (hwf : Memory.WellFormed w s)
+    (f : ℕ → ℕ) (n : ℕ) (hf : ∀ i < n, f i < 2 ^ k) :
+    ∃ t : Memory.State, t.frontier = s.frontier ∧ Memory.WellFormed w t ∧
+      (∀ i < n, readBitsAt sb (off₀ + i * stride) k w t.mem = f i) ∧
+      (∀ off wd, (∀ i < n, off₀ + i * stride + k ≤ off ∨ off + wd ≤ off₀ + i * stride) →
+        readBitsAt sb off wd w t.mem = readBitsAt sb off wd w s.mem) := by
+  induction n with
+  | zero => exact ⟨s, rfl, hwf, fun _ hi => absurd hi (Nat.not_lt_zero _), fun _ _ _ => rfl⟩
+  | succ m ih =>
+    obtain ⟨t, hfr, hwft, hrd, hout⟩ := ih fun i hi => hf i (Nat.lt_succ_of_lt hi)
+    refine ⟨{ t with mem := writeBitsAt sb (off₀ + m * stride) k w t.mem (f m) },
+      hfr, hwft.writeBitsAt hkw (f m), fun i hi => ?_, fun off wd hd => ?_⟩
+    · rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hi) with hlt | rfl
+      · exact (readBitsAt_writeBitsAt_of_disjoint hw (Or.inr (by stride_omega)) _ _).trans
+          (hrd i hlt)
+      · exact readBitsAt_writeBitsAt_self _ _ _ _ _ (hf i (Nat.lt_succ_self i))
+    · exact (readBitsAt_writeBitsAt_of_disjoint hw (hd m (Nat.lt_succ_self m)) _ _).trans
+        (hout off wd fun i hi => hd i (Nat.lt_succ_of_lt hi))
+
+/-- Populate the canonical `MinimapTablesRep` (for the identity scheme `fun _ => Equiv.refl _`) and
+`ChooseTabRep` at bitstream base `sb` under `U ≤ 2 ^ w`, preserving the frontier and
+`Memory.WellFormed`. -/
+theorem exists_canonical_minimap_tables {U V n R p_min q_min p_max q_max w sb : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w) {s₀ : Memory.State}
+    (hwf₀ : Memory.WellFormed w s₀)
+    (hfr : sb + packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier) :
+    let P := canonicalSchedule h
+    let mm := canonicalMinimapEnv P w sb
+    ∃ s : Memory.State, s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
+      LeafMinimap.MinimapTablesRep mm (leafX P) (fun _ => Equiv.refl _) s.mem ∧
+      ChooseTabRep mm (canonicalMinimapReplaceLayout P) (chooseTabOffOf P) s.mem := by
+  intro P _
+  have hctx := canonical_preForest_ctx h hU
+  have h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
+  have hn_u : leafN P ≤ leafU P := (P.nLow_le h1d le_rfl).2
+  have h2id := (canonical_idBits_le_descFieldBits h h1d le_rfl).1.trans_le hU
+  have hid1_w : P.idBits P.depth + 1 ≤ w :=
+    ((Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp ((Nat.pow_succ' ..).symm ▸ h2id)).le
+  let m := leafU P + leafN P
+  have hm_pos : 0 < m := Nat.add_pos_left (Nat.two_pow_pos _) _
+  have hm_le : m ≤ 2 ^ (P.idBits P.depth + 1) := by
+    dsimp only [m, leafU] at hn_u ⊢
+    rw [Nat.pow_succ']
+    omega
+  obtain ⟨s₁, hfr₁, hwf₁, hsch_rd, -⟩ := exists_filled_strided (sb := sb)
+    (off₀ := schemeBitOffOf P) hctx.w_pos hid1_w le_rfl
+    s₀ hwf₀ (fun idx => idx % m) (leafU P * m) (fun idx _ => (Nat.mod_lt idx hm_pos).trans_le hm_le)
+  have hfr_d := (Nat.add_le_add_left (packedWords_mono
+    ((Nat.le_add_right _ _).trans hctx.desc_le_fbo) le_rfl) _).trans (hfr.trans_eq hfr₁.symm)
+  obtain ⟨_, s₂, -, -, -, -, hwf₂, hfr₂, htab₂, hch₂, -, -⟩ :=
+    (initBaseSubtablesGenProg_ft (scheme := fun _ => Equiv.refl _)
+      (canonicalMinimapBaseSubEnv_valid h hU hfr_d) hwf₁ fun i k => by
+        have hi : i.val < leafU P := i.isLt
+        have hk : k.val < m := k.isLt
+        have heq := hsch_rd (i.val * m + k.val) (by stride_omega)
+        rw [Nat.add_mul, Nat.mul_assoc, ← Nat.add_assoc, Nat.mul_add_mod_self_right,
+          Nat.mod_eq_of_lt hk] at heq
+        exact heq).exists_eq
+  exact ⟨s₂, hfr₂.trans hfr₁, hwf₂, htab₂, hch₂⟩
+
+/-- Populate all `depth + 1` rows of the canonical `LevelDescTableRep` at bitstream base `sb` for
+any `ValidRegime` under `U ≤ 2 ^ w` (with no bound on `V`), preserving the frontier,
+`Memory.WellFormed`, and every bitstream slice below `descBaseOffOf P`. -/
+theorem exists_canonical_desc_table {U V n R p_min q_min p_max q_max w sb : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w) {s₀ : Memory.State}
+    (hwf₀ : Memory.WellFormed w s₀)
+    (hfr₀ : sb + packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier) :
+    let P := canonicalSchedule h
+    ∃ s : Memory.State, s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
+      LevelDescTableRep P (canonicalLayoutOffsets P) sb (descBaseOffOf P) (descFieldBits P)
+        w P.cap s.mem ∧
+      (∀ off wd, off + wd ≤ descBaseOffOf P →
+        readBitsAt sb off wd w s.mem = readBitsAt sb off wd w s₀.mem) := by
+  have hctx := canonical_preForest_ctx h hU
+  have go : ∀ m ≤ (canonicalSchedule h).depth + 1,
+      ∃ s : Memory.State, s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
+        (∀ ℓ < m, readLevelDescPure ⟨sb, descBaseOffOf (canonicalSchedule h),
+            descFieldBits (canonicalSchedule h), w, ℓ⟩ s.mem =
+          mkCanonicalLevelDesc (canonicalSchedule h)
+            (canonicalLayoutOffsets (canonicalSchedule h)) (canonicalSchedule h).cap ℓ) ∧
+        (∀ off wd, off + wd ≤ descBaseOffOf (canonicalSchedule h) →
+          readBitsAt sb off wd w s.mem = readBitsAt sb off wd w s₀.mem) := by
+    intro m
+    induction m with
+    | zero => exact fun _ => ⟨s₀, rfl, hwf₀, fun _ hℓ => absurd hℓ (Nat.not_lt_zero _),
+        fun _ _ _ => rfl⟩
+    | succ m ih =>
+      intro hm
+      obtain ⟨s, hfr, hwf, hprev, hlow⟩ := ih (Nat.le_of_succ_le hm)
+      have hbd := (Nat.add_le_add_left (Nat.mul_le_mul_right _ hm) _).trans hctx.desc_le_fbo
+      obtain ⟨hfr', hwf', hrd, hkeep⟩ := (writeLevelDesc_framedTriple
+        (loc := ⟨sb, descBaseOffOf (canonicalSchedule h), descFieldBits (canonicalSchedule h),
+          w, m⟩)
+        rfl hctx.fb_pos hctx.fb_le_w (canonical_levelDescFieldsLt h (Nat.lt_succ_iff.mp hm))
+        hbd hwf (hfr₀.trans_eq hfr.symm)).post
+      refine ⟨_, hfr'.trans hfr, hwf', fun ℓ hℓ => ?_, fun _ _ hh =>
+        (hkeep _ _ (Or.inl (hh.trans (Nat.le_add_right _ _)))).trans (hlow _ _ hh)⟩
+      rcases Nat.eq_or_lt_of_le (Nat.lt_succ_iff.mp hℓ) with rfl | hlt
+      · exact hrd
+      · refine readLevelDescPure_eq_of_enc fun k => ?_
+        have := k.isLt
+        rw [← hprev ℓ hlt, encLevelDesc_readLevelDescPure]
+        dsimp only at hkeep ⊢
+        exact hkeep _ _ (Or.inl (by stride_omega))
+  obtain ⟨s, hfr, hwf, hrd, hlow⟩ := go _ le_rfl
+  exact ⟨s, hfr, hwf, fun ℓ hℓ => hrd ℓ (Nat.lt_succ_of_le hℓ), hlow⟩
 
 /-- Unconditional concrete non-vacuity check at `w = 16` exercising `packSlotCodeGenProg`,
 `unpackSlotCodeGenProg` (with round-trip decoding of `(2, 3, 5)` at `qB = 4`),
@@ -1661,10 +1780,10 @@ private example :
       (a := ⟨tl.mm.streamBase, tl.dfs.descBaseOff, tl.dfs.descFieldBits, 2 * L, 2, 0, 3⟩)
       rfl hctx.fb_le_w hdesc hctx.desc_le_fbo hctx.fit_fbo hfr (Nat.le_succ 2) h3d
       (P.numNodes_pos 2),
-    mirrorSub3Seed_raw_spec hU hfr hwf P.two_le_depth ⟨0, P.numNodes_pos 2⟩
+    mirrorSub3Seed_raw_spec tl.sp hU hfr hwf P.two_le_depth ⟨0, P.numNodes_pos 2⟩
       (fun h3 => absurd h3 (by decide)),
-    mirrorSub3Seed_raw_spec hU hfr hwf h3d ⟨0, P.numNodes_pos 3⟩ (fun _ => hdesc 3 h3d),
-    mirrorSub3Seed_raw_spec hU hfr hwf le_rfl ⟨0, P.numNodes_pos P.depth⟩
+    mirrorSub3Seed_raw_spec tl.sp hU hfr hwf h3d ⟨0, P.numNodes_pos 3⟩ (fun _ => hdesc 3 h3d),
+    mirrorSub3Seed_raw_spec tl.sp hU hfr hwf le_rfl ⟨0, P.numNodes_pos P.depth⟩
       (fun _ => hdesc P.depth le_rfl),
     clearWaitRange_raw_spec hU hfr hwf hdesc le_rfl P.two_le_depth (P.numNodes_pos 2),
     pass1InitLeafWait_raw_spec hU hfr hwf hdesc P.two_le_depth (P.numNodes_pos 2) hctx.wm_pos⟩

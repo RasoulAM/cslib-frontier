@@ -18,7 +18,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop.HybridStep
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 
 /-!
@@ -425,10 +425,9 @@ private theorem eval_singleUserOracleGame_real_atSlot {Op : Type} (users : ℕ �
       ProbComp.eval
         (muOracleHybridGame users genReal genIdeal realOracle idealOracle A n (slot + 1)) := by
   have hsub : users n - 1 - slot = users n - (slot + 1) := by omega
-  simp only [singleUserOracleGame, muToSingleUserAtSlotWith, muOracleHybridGame, hsub,
-    OracleComp.replicate_snoc, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_simulate, pmf_norm]
-  rw [PMF.bind_comm]
+  simp only [rhl_inline, singleUserOracleGame, muToSingleUserAtSlotWith, muOracleHybridGame, hsub,
+    OracleComp.replicate_snoc]
+  rhl_swap left realKeys to_front
   refine PMF.bind_congr_on_support _ _ _ fun pre hpre => ?_
   have hpreLen : pre.length = slot := ((ProbComp.mem_support_replicate_iff _ _ _).mp hpre).1
   refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
@@ -468,10 +467,9 @@ private theorem eval_singleUserOracleGame_ideal_atSlot {Op : Type} (users : ℕ 
       ProbComp.eval
         (muOracleHybridGame users genReal genIdeal realOracle idealOracle A n slot) := by
   have hsucc : users n - slot = (users n - 1 - slot) + 1 := by omega
-  simp only [singleUserOracleGame, muToSingleUserAtSlotWith, muOracleHybridGame, hsucc,
-    OracleComp.replicate_succ, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_simulate, pmf_norm]
-  rw [PMF.bind_comm]
+  simp only [rhl_inline, singleUserOracleGame, muToSingleUserAtSlotWith, muOracleHybridGame, hsucc,
+    OracleComp.replicate_succ]
+  rhl_swap left realKeys to_front
   refine PMF.bind_congr_on_support _ _ _ fun pre _ => ?_
   refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
   refine PMF.bind_congr_on_support _ _ _ fun post _ => ?_
@@ -586,21 +584,20 @@ theorem advantage_muOracleGame_eq_mul_hybrid {Op : Type} (users : ℕ → ℕ)
     rw [havg]
     congr 1
     rw [Game.advantage_comm]
+    simp only [singleUserOracleGame, muToSingleUserHybrid, hpos, ↓reduceIte,
+      ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind, hlaw hpos,
+      PMF.bind_map, Function.comp_def]
     congr 1
-    · simp only [singleUserOracleGame, muToSingleUserHybrid, hpos, ↓reduceIte,
-        ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind, hlaw hpos,
-        PMF.bind_map, Function.comp_def]
-      pmf_swap with i
+    · rhl_swap right x to_front
+      refine congrArg (PMF.bind _) (funext fun i => ?_)
       by_cases hi : i.val < users n
       · simp only [hi, ↓reduceIte, ← ProbComp.eval_bind]
         exact (eval_singleUserOracleGame_real_atSlot users genReal genIdeal realOracle idealOracle
           (fun n w => List.take (replyBound n w)) A hi
           (fun k hk req r hr => List.take_of_length_le (hboundR k hk req r hr))).symm
       · simp [hi]
-    · simp only [singleUserOracleGame, muToSingleUserHybrid, hpos, ↓reduceIte,
-        ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind, hlaw hpos,
-        PMF.bind_map, Function.comp_def]
-      pmf_swap with i
+    · rhl_swap right x to_front
+      refine congrArg (PMF.bind _) (funext fun i => ?_)
       by_cases hi : i.val < users n
       · simp only [hi, ↓reduceIte, ← ProbComp.eval_bind]
         exact (eval_singleUserOracleGame_ideal_atSlot users genReal genIdeal realOracle idealOracle

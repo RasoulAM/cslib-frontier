@@ -12,11 +12,12 @@ public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Basic
 public import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.Privacy
 public import CslibFrontier.Languages.Probabilistic.Basic
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete View Indistinguishability for Access-Structure Secret Sharing
@@ -164,17 +165,13 @@ theorem advantage_accessSchemeViewGame_reconstruct
     (hrec₁ : ∀ key ∈ (P κ).support, rec ((S κ).view (I κ) key (m₁ κ)) = m₁ κ) :
     Game.advantage (accessSchemeViewGame S P I m₀ m₁ false D κ)
       (accessSchemeViewGame S P I m₀ m₁ true D κ) = 1 := by
-  have heval (b : Bool) (hrec : ∀ key ∈ (P κ).support,
-      rec ((S κ).view (I κ) key (if b then m₁ κ else m₀ κ)) = if b then m₁ κ else m₀ κ) :
-      accessSchemeViewGame S P I m₀ m₁ b D κ =
-        PMF.pure (decide ((if b then m₁ κ else m₀ κ) = m₁ κ)) := by
-    simp only [accessSchemeViewGame, shareViewGame, AccessStructure.viewDistOf,
-      PMF.bind_map]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun key hkey => ?_
-    change D κ ((S κ).view (I κ) key (if b then m₁ κ else m₀ κ)) = _
-    rw [hD, accessSchemeReconstructDistinguisher, ProbComp.eval_pure, hrec key hkey]
-  simpa [heval false (by simpa using hrec₀), heval true (by simpa using hrec₁), hm] using
-    Game.advantage_pure_of_ne Bool.false_ne_true
+  apply Game.advantage_eq_one_of_support Bool.false_ne_true
+  all_goals
+    intro b hb
+    supp_cases hb [accessSchemeViewGame, shareViewGame, AccessStructure.viewDistOf, hD,
+      accessSchemeReconstructDistinguisher] with ⟨_, ⟨key, hkey, rfl⟩, rfl⟩
+  · exact decide_eq_false fun h => hm ((hrec₀ key hkey).symm.trans h)
+  · exact decide_eq_true (hrec₁ key hkey)
 
 /-- Authorized-coalition specialization of `advantage_accessSchemeViewGame_reconstruct` using
 `(S κ).reconstruct (I κ)` and `AccessScheme.reconstruct_view_eq_secret`. -/
@@ -279,15 +276,10 @@ theorem succProbability_accessSchemePredictGame_authorized
     (hA : ∀ v, ProbComp.eval (A κ v) = PMF.pure ((S κ).reconstruct (I κ) v))
     (hauth : (S κ).access.authorized (I κ)) :
     Game.succProbability (accessSchemePredictGame S P I A κ) = 1 := by
-  have hpure : accessSchemePredictGame S P I A κ = PMF.pure true := by
-    simp only [accessSchemePredictGame, AccessScheme.viewDist, AccessStructure.viewDistOf,
-      PMF.bind_map, Function.comp_def, hA, PMF.pure_map]
-    have hrec : ∀ (s : Secret κ) (k : Key κ),
-        (S κ).reconstruct (I κ) (fun i => (S κ).share k s i.val) = s :=
-      fun s k => (S κ).reconstruct_view_eq_secret k s hauth
-    simp only [hrec, PMF.bind_const]
-    rfl
-  simp [Game.succProbability, hpure]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [accessSchemePredictGame, AccessScheme.viewDist, AccessStructure.viewDistOf, hA]
+    with ⟨s, _, ⟨key, _, rfl⟩, rfl⟩
+  exact decide_eq_true ((S κ).reconstruct_view_eq_secret key s hauth)
 
 end ConcretePredictGame
 

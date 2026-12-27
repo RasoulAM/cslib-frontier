@@ -44,9 +44,16 @@ The recurring vertex-link subsets (`linkBadEdges`, `heavyLinkVerts`, `linkBadEdg
 inline `let` bindings and `DecidablePred` instance mismatches. Double-counting identities reuse
 `sum_linkLevel_eq_superset` and `PureComplex.level_filter_subset_eq_powersetCard` from
 `HighDimExpander.Basic`.
+
+## References
+
+* [DiksteinDinur2019]: Y. Dikstein and I. Dinur, *Agreement testing theorems on layered set
+  systems* (arXiv:1909.00638v1), swap-walk mixing in links.
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), local-to-global link counting.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.HighDimExpander
 
@@ -130,15 +137,24 @@ protected theorem heavyLinkVerts_mem_level_one (W : WeightedPureComplex α d)
     ⟨(W.link 1 {v} hv).complex.mem_verts_iff.mp ((W.mem_heavyLinkVerts φ hv).mp hu).1,
       card_singleton u⟩
 
+/-- Unfolding lemma for `linkBadEdgesOfCard` as a filtered subset of `linkBadEdges`. -/
+protected theorem linkBadEdgesOfCard_eq (W : WeightedPureComplex α d)
+    (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
+    (θ : ℝ) (c : ℕ) :
+    W.linkBadEdgesOfCard φ hv θ c =
+      (W.linkBadEdges φ v).filter (fun e => (e ∩ W.heavyLinkVerts φ hv θ).card = c) := by
+  unfold WeightedPureComplex.linkBadEdgesOfCard
+  rfl
+
 /-- The total `L.weight 2`-mass of `linkBadEdges` equals `vertexStarDefect φ v`. -/
-protected theorem sum_weight_linkBadEdges_eq (W : WeightedPureComplex α d) (hd : 3 ≤ d)
+protected theorem sum_weight_linkBadEdges_eq (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1) :
     ∑ e ∈ W.linkBadEdges φ v, (W.link 1 {v} hv).weight 2 e = W.vertexStarDefect φ v := by
   classical
   unfold WeightedPureComplex.linkBadEdges vertexStarDefect
   rw [sum_filter]
   refine sum_congr rfl fun e _ => ?_
-  rw [W.link_weight_eq hv (by omega)]
+  rw [W.link_weight_eq hv]
   split_ifs <;> simp
 
 end LinkSets
@@ -269,14 +285,14 @@ omit [Group Γ] in
 /-- Conditional link weights inside `W.link 1 {v} hv` at `{u}` match `W.condWeight 2 {v, u}`. -/
 protected theorem link_singleton_condWeight_eq (W : WeightedPureComplex α d) {v u : α}
     (hv : ({v} : Finset α) ∈ W.complex.level 1)
-    (hu : ({u} : Finset α) ∈ (W.link 1 {v} hv).complex.level 1) {k : ℕ} (hk : 2 + k ≤ d)
+    (hu : ({u} : Finset α) ∈ (W.link 1 {v} hv).complex.level 1) {k : ℕ}
     (σ : Finset α) :
     (W.link 1 {v} hv).condWeight 1 {u} k σ = W.condWeight 2 {v, u} k σ := by
   simpa only [singleton_union] using
-    W.link_condWeight_eq (r := 1) (t := 1) (u := k) (σ := σ) hv hu (by omega)
+    W.link_condWeight_eq (r := 1) (t := 1) (u := k) (σ := σ) hv hu
 
 /-- Link degree at `u ∈ X_v(1)` equals `W.edgeDefect φ {v, u}`. -/
-protected theorem link_deg_eq_edgeDefect (W : WeightedPureComplex α d) (hd : 3 ≤ d)
+protected theorem link_deg_eq_edgeDefect (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
     {u : α} (hu : ({u} : Finset α) ∈ (W.link 1 {v} hv).complex.level 1) :
     ∑ w ∈ (W.link 1 {v} hv).complex.linkLevel {u} 1,
@@ -289,7 +305,7 @@ protected theorem link_deg_eq_edgeDefect (W : WeightedPureComplex α d) (hd : 3 
   rw [hL]
   unfold edgeDefect
   refine sum_congr rfl fun w hw => ?_
-  rw [W.link_singleton_condWeight_eq hv hu (by omega) w]
+  rw [W.link_singleton_condWeight_eq hv hu w]
   congr 1
   have hwL : w ∈ L.complex.linkLevel {u} 1 := hL ▸ hw
   obtain ⟨_, hdisj, hunion, hcard⟩ := PureComplex.mem_linkLevel.mp hwL
@@ -307,7 +323,7 @@ protected theorem link_deg_eq_edgeDefect (W : WeightedPureComplex α d) (hd : 3 
 
 /-- Averaging `W.edgeDefect φ {v, u}` over link vertices `u ∈ X_v(1)` recovers `μ_v`. -/
 private theorem sum_weight_mul_edgeDefect_eq_vertexStarDefect (W : WeightedPureComplex α d)
-    (hd : 3 ≤ d) (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1) :
+    (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1) :
     ∑ u ∈ (W.link 1 {v} hv).complex.verts,
         (W.link 1 {v} hv).weight 1 {u} * W.edgeDefect φ {v, u} =
       W.vertexStarDefect φ v := by
@@ -319,23 +335,23 @@ private theorem sum_weight_mul_edgeDefect_eq_vertexStarDefect (W : WeightedPureC
     refine sum_congr rfl fun u hu => ?_
     have huL : ({u} : Finset α) ∈ L.complex.level 1 :=
       PureComplex.mem_level.mpr ⟨L.complex.mem_verts_iff.mp hu, card_singleton u⟩
-    rw [W.link_deg_eq_edgeDefect hd φ hv huL]
+    rw [W.link_deg_eq_edgeDefect φ hv huL]
   rw [hbij, L.sum_chain_rule_union (r := 1) (t := 1)
     (fun e => if e ∈ W.linkBadEdges φ v then (1 : ℝ) else 0)]
   unfold vertexStarDefect
   refine sum_congr rfl fun e he => ?_
-  rw [W.link_weight_eq hv (by omega)]
+  rw [W.link_weight_eq hv]
   simp only [W.mem_linkBadEdges φ, he, true_and]
 
 /-- Markov bound on the high-edge-defect subset `S_v = {u ∈ X_v(1) : ρ({v, u}) ≥ θ}`. -/
-protected theorem markov_heavy_link_verts (W : WeightedPureComplex α d) (hd : 3 ≤ d)
+protected theorem markov_heavy_link_verts (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
     {θ : ℝ} (hθ : 0 < θ) :
     ∑ u ∈ W.heavyLinkVerts φ hv θ, (W.link 1 {v} hv).weight 1 {u} ≤
       W.vertexStarDefect φ v / θ := by
   set L := W.link 1 {v} hv
   set S := W.heavyLinkVerts φ hv θ
-  have htot := W.sum_weight_mul_edgeDefect_eq_vertexStarDefect hd φ hv
+  have htot := W.sum_weight_mul_edgeDefect_eq_vertexStarDefect φ hv
   have hmark : θ * ∑ u ∈ S, L.weight 1 {u} ≤
       ∑ u ∈ L.complex.verts, L.weight 1 {u} * W.edgeDefect φ {v, u} := by
     rw [mul_sum]
@@ -352,14 +368,14 @@ protected theorem markov_heavy_link_verts (W : WeightedPureComplex α d) (hd : 3
   exact (le_div_iff₀' hθ).mpr (htot ▸ hmark)
 
 /-- Markov bound on the singleton-image of `heavyLinkVerts` in `W.link 1 {v} hv`. -/
-protected theorem sum_weight_image_heavyLinkVerts_le (W : WeightedPureComplex α d) (hd : 3 ≤ d)
+protected theorem sum_weight_image_heavyLinkVerts_le (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
     {θ : ℝ} (hθ : 0 < θ) :
     ∑ s ∈ (W.heavyLinkVerts φ hv θ).image (fun u => ({u} : Finset α)),
         (W.link 1 {v} hv).weight 1 s ≤
       W.vertexStarDefect φ v / θ := by
   rw [sum_image fun _ _ _ _ h => singleton_injective h]
-  exact W.markov_heavy_link_verts hd φ hv hθ
+  exact W.markov_heavy_link_verts φ hv hθ
 
 end SharedSpectralAndCounting
 
@@ -783,7 +799,7 @@ private theorem light_vertex_wedge_point_le (W : WeightedPureComplex α d) (hd :
   obtain ⟨x, rfl⟩ := card_eq_one.mp (PureComplex.mem_level.mp hs).2
   by_cases hxS : ({x} : Finset α) ⊆ S
   · simp only [hxS, ↓reduceIte]
-    rw [W.link_deg_eq_edgeDefect (by omega) φ hv hs]
+    rw [W.link_deg_eq_edgeDefect φ hv hs]
     exact mul_nonneg (add_nonneg hθ hW.1) (W.edgeDefect_nonneg φ _)
   · simp only [hxS, ↓reduceIte]
     have hx_lt : W.edgeDefect φ {v, x} < θ := by
@@ -793,12 +809,12 @@ private theorem light_vertex_wedge_point_le (W : WeightedPureComplex α d) (hd :
     set Ls := L.link 1 {x} hs
     set N : Finset α := Ls.complex.verts.filter (fun u => {x, u} ∈ B)
     have hLs1 : ∀ w, Ls.weight 1 w = L.condWeight 1 {x} 1 w :=
-      fun _ => L.link_weight_eq hs (by omega)
+      fun _ => L.link_weight_eq hs
     have hLs2 : ∀ e, Ls.weight 2 e = L.condWeight 1 {x} 2 e :=
-      fun _ => L.link_weight_eq hs (by omega)
+      fun _ => L.link_weight_eq hs
     -- Identify the vertex mass of `N` in `Ls` with `W.edgeDefect φ {v, x}`.
     have hN_mass : ∑ u ∈ N, Ls.weight 1 {u} = W.edgeDefect φ {v, x} := by
-      rw [← W.link_deg_eq_edgeDefect (by omega) φ hv hs, sum_filter]
+      rw [← W.link_deg_eq_edgeDefect φ hv hs, sum_filter]
       refine (sum_congr rfl fun u _ => ?_).trans (Ls.complex.sum_verts_eq_sum_level_one
         (fun w => L.condWeight 1 {x} 1 w * (if {x} ∪ w ∈ B then (1 : ℝ) else 0)))
       rw [hLs1 {u}, singleton_union]
@@ -818,7 +834,7 @@ private theorem light_vertex_wedge_point_le (W : WeightedPureComplex α d) (hd :
     have hsum_eq : ∑ e ∈ (Ls.complex.level 2).filter (fun e => e ⊆ N), L.condWeight 1 {x} 2 e =
         ∑ e ∈ (Ls.complex.level 2).filter (fun e => e ⊆ N), Ls.weight 2 e :=
       sum_congr rfl fun _ _ => (hLs2 _).symm
-    rw [hsub_eq, hsum_eq, W.link_deg_eq_edgeDefect (by omega) φ hv hs]
+    rw [hsub_eq, hsum_eq, W.link_deg_eq_edgeDefect φ hv hs]
     rw [hN_mass] at he_le
     set ρ := W.edgeDefect φ {v, x}
     have hρ0 : 0 ≤ ρ := W.edgeDefect_nonneg φ {v, x}
@@ -840,7 +856,7 @@ private theorem light_vertex_wedge_sum_le (W : WeightedPureComplex α d) (hd : 4
   set L := W.link 1 {v} hv
   set B := W.linkBadEdges φ v
   set S := W.heavyLinkVerts φ hv θ
-  have hwt2 : ∀ e, L.weight 2 e = W.condWeight 1 {v} 2 e := fun _ => W.link_weight_eq hv (by omega)
+  have hwt2 : ∀ e, L.weight 2 e = W.condWeight 1 {v} 2 e := fun _ => W.link_weight_eq hv
   rw [light_vertex_wedge_sum_eq L S B]
   have hsum := sum_le_sum fun s (hs : s ∈ L.complex.level 1) =>
     mul_le_mul_of_nonneg_left (W.light_vertex_wedge_point_le hd hW φ hv hθ hs)
@@ -911,10 +927,10 @@ protected theorem light_vertex_T0_lower (W : WeightedPureComplex α d) (hd : 4 �
     W.linkBadEdges_subset φ v ((W.mem_linkBadEdgesOfCard φ hv).mp he).1
   -- Phase 1: mass bounds for `SA` and `B0`, and swap-walk bound on cross-term `(B0, SA)`.
   have hS_mass : ∑ s ∈ SA, L.weight 1 s ≤ μ / θ :=
-    W.sum_weight_image_heavyLinkVerts_le (by omega) φ hv hθ
+    W.sum_weight_image_heavyLinkVerts_le φ hv hθ
   have hB0_le : ∑ e ∈ B0, L.weight 2 e ≤ μ :=
     (sum_le_sum_of_subset_of_nonneg (filter_subset _ _) fun e _ _ => L.weight_nonneg 2 e).trans_eq
-      (W.sum_weight_linkBadEdges_eq (by omega) φ hv)
+      (W.sum_weight_linkBadEdges_eq φ hv)
   have hLHS : ∑ t ∈ L.complex.level 3, L.weight 3 t *
         ∑ e ∈ t.powersetCard 2, (if e ∈ B0 then (1 : ℝ) else 0) =
       3 * ∑ e ∈ B0, L.weight 2 e :=

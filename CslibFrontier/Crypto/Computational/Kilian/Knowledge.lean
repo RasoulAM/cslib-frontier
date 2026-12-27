@@ -428,7 +428,7 @@ private theorem succProbability_pure_kilianVerifyRawBounded_and_le
       kilianVerifyRawBounded H V ⟨k, x, ρs⟩ (encProd encBits encBits (root, rawResp)) = true →
       kilianVerify H V k x root ρs (kilianResponseDecoder.decode rawResp) = true := by
     simp only [kilianVerifyRawBounded, Bool.and_eq_true, kilianProverMsgDecoder_encProd_bits]
-    exact fun h => h.2
+    exact fun h => h.2.2
   rcases hb : kilianVerifyRawBounded H V ⟨k, x, ρs⟩
       (encProd encBits encBits (root, rawResp)) with _ | _
   · simp [Game.succProbability, ProbComp.eval_pure]

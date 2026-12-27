@@ -466,16 +466,15 @@ theorem goldwasserMicali_lorINDCPA_of_qr {gen : ℕ → ProbComp ModulusDesc}
     {sizeBound Q : ℕ → ℕ}
     (hbound : PolynomiallyBounded sizeBound)
     (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
-    (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     (hupper : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       d.p.size ≤ sizeBound n ∧ d.q.size ≤ sizeBound n)
     (hQ : ComputableInPolyTime Q encUnary encUnary)
     (hQR : QuadraticResiduosityHard fun n => ProbComp.eval (gen n)) :
     LoRINDCPA (GoldwasserMicali.blumKeyGen gen) GoldwasserMicali.encrypt Q ∧
       WordLoRINDCPA (GoldwasserMicali.blumKeyGen gen) GoldwasserMicali.encryptWord Q :=
-  ⟨(GoldwasserMicali.indcpa_blumGoldwasserMicali hblum hsize hQR).lorINDCPA
+  ⟨(GoldwasserMicali.indcpa_blumGoldwasserMicali hblum hQR).lorINDCPA
       GoldwasserMicali.isPPTOn_encrypt hQ,
-   (GoldwasserMicali.wordINDCPA_blumGoldwasserMicali hbound hblum hsize hupper hQR).wordLoRINDCPA
+   (GoldwasserMicali.wordINDCPA_blumGoldwasserMicali hbound hblum hupper hQR).wordLoRINDCPA
       GoldwasserMicali.isPPTOn_encryptWord hQ⟩
 
 /-- Real-scheme client on Paillier (whose ciphertext length also depends on `pk.length`, previously

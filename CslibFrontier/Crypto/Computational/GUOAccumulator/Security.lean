@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.StrongRSA
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Crypto.Negligible.Basic
 
 /-!
 # The accumulator from a group of unknown order: security under strong RSA
@@ -37,11 +36,10 @@ is secure if the strong RSA assumption holds for `GGen`.
 ## Main results
 
 * `Cslib.Crypto.StrongRSA.negligible_guoAccumulatorGame`: **the security of the accumulator**
-  (p. 422). If `StrongRSA setup` holds and `H` is computable in polynomial time with no value
-  `1`, every PPT adversary wins `guoAccumulatorGame setup H` with negligible probability.
-* `Cslib.Crypto.succProbability_guoAccumulatorGame_le`: if `H` never takes the value `1`, the
-  success probability of every adversary `A` is at most that of `guoToStrongRSA H A` in the strong
-  RSA game.
+  (p. 422). If `StrongRSA setup` holds and `H` is computable in polynomial time, every PPT
+  adversary wins `guoAccumulatorGame setup H` with negligible probability.
+* `Cslib.Crypto.succProbability_guoAccumulatorGame_le`: the success probability of every adversary
+  `A` is at most that of `guoToStrongRSA H A` in the strong RSA game.
 * `Cslib.Crypto.isPPT_guoToStrongRSA`: the reduction is PPT when `A` is and `H` is computable in
   polynomial time.
 
@@ -53,11 +51,13 @@ The statements differ from the book's as follows.
   `StrongRSA`; `rsaGUOSetup` is the book's `GGen` from RSA keys (p. 421). Class groups (p. 423)
   are not covered.
 * The elements are words (`List Bool`) and `H` is any function to `ℕ` that is computable in
-  polynomial time and never takes the value `1`. The book's `H` takes values in the first `L`
-  primes (p. 421); the reduction needs only `H x ≠ 1`, because the strong RSA game rejects the
-  exponent `1`. The book's `H` is collision resistant; the security proof does not use this.
-* The group elements `c`, `a` and `b` are natural numbers. Bob's non-membership check includes the
-  check that `c` is a unit, the book's `c ∈ G` (see `GUOAccumulator.lean`).
+  polynomial time. The book's `H` takes values in the first `L` primes (p. 421); because Bob's
+  verifiers enforce `1 < H x`, any element hashing to `0` or `1` is rejected directly, so the
+  reduction needs no external `H x ≠ 1` assumption. The book's `H` is collision resistant; the
+  security proof does not use this.
+* The group elements `c`, `a` and `b` are natural numbers. Bob's checks enforce `1 < N`,
+  `1 < H x`, unit membership for `g` and `c`, and canonical representatives below `N` (see
+  `GUOAccumulator.lean`).
 * The book calls a *correct* accumulator secure when no efficient adversary breaks it. The
   statement here is the negligibility of the forgery game alone; correctness is in
   `GUOAccumulator.lean`, where Alice's proofs verify (`guoVerifyNonMem_guoCommit` and the
@@ -105,9 +105,9 @@ security parameter followed by `encGUOParams`, and writes its forgery on `encGUO
   IsPPTOn (encProd encUnary encGUOParams) encGUOForgery fun p => A p.1 p.2
 
 /-- A forgery is valid for the hash `H` and the public parameters `(N, g)` when its membership
-proof `a` passes Bob's membership check `a ^ H x = c` and its non-membership proof `(b, γ)` passes
-his non-membership check, including the check that `c` is a unit ([BonehShoup2023], §10.9,
-pp. 421–422). -/
+proof `a` passes Bob's membership check and its non-membership proof `(b, γ)` passes his
+non-membership check, including validation of `1 < N`, `1 < H x`, unit membership for `g` and `c`,
+and canonical representatives below `N` ([BonehShoup2023], §10.9, pp. 421–422). -/
 @[expose] def GUOForgery.isValid (H : List Bool → ℕ) (p : GUOParams) (f : GUOForgery) : Bool :=
   guoVerifySubset p.modulus f.commitment (H f.element) f.member &&
     guoVerifyNonMem p.modulus p.base f.commitment (H f.element) f.nonMember f.coeff
@@ -140,11 +140,11 @@ theorem isPPT_guoToStrongRSA {H : List Bool → ℕ} (hH : ComputableInPolyTime 
     (f := fun p f => (guoForgeryRoot p.2.modulus f.member f.nonMember f.coeff, H f.element)) hA hout
 
 /-- **The reduction of the accumulator's security to strong RSA** ([BonehShoup2023], §10.9,
-p. 422), as a bound for every adversary: if `H` never takes the value `1`, the probability that
-`A` wins `guoAccumulatorGame setup H` is at most the probability that `guoToStrongRSA H A` wins the
-strong RSA game. A valid forgery gives an `H x`-th root of `g` (`powMod_guoForgeryRoot`). -/
-theorem succProbability_guoAccumulatorGame_le (setup : ℕ → PMF GUOParams) {H : List Bool → ℕ}
-    (hH : ∀ x, H x ≠ 1) (A : GUOForger) (n : ℕ) :
+p. 422), as a bound for every adversary: the probability that `A` wins `guoAccumulatorGame setup H`
+is at most the probability that `guoToStrongRSA H A` wins the strong RSA game. A valid forgery
+enforces `1 < H x` and gives an `H x`-th root of `g` (`powMod_guoForgeryRoot`). -/
+theorem succProbability_guoAccumulatorGame_le (setup : ℕ → PMF GUOParams) (H : List Bool → ℕ)
+    (A : GUOForger) (n : ℕ) :
     Game.succProbability (guoAccumulatorGame setup H A n) ≤
       Game.succProbability (strongRSAGame setup (guoToStrongRSA H A) n) := by
   dsimp only [guoAccumulatorGame, strongRSAGame, Game.withSetup, guoToStrongRSA]
@@ -154,19 +154,20 @@ theorem succProbability_guoAccumulatorGame_le (setup : ℕ → PMF GUOParams) {H
   by_cases hvalid : f.isValid H p = true
   · have hv := hvalid
     simp only [GUOForgery.isValid, Bool.and_eq_true] at hv
-    simp [Game.succProbability, hvalid, isStrongRSASolution, powMod_guoForgeryRoot hv.1 hv.2, hH]
+    have hH1 : H f.element ≠ 1 := Nat.ne_of_gt (guoVerifySubset_eq_true_iff.mp hv.1).2.1
+    simp [Game.succProbability, hvalid, isStrongRSASolution, powMod_guoForgeryRoot hv.1 hv.2, hH1]
   · simp [Game.succProbability, Bool.eq_false_iff.mpr hvalid]
 
 /-- **The accumulator is secure under strong RSA** ([BonehShoup2023], §10.9, p. 422). If the
-strong RSA assumption holds for `setup` and the hash `H` on words is computable in polynomial time
-and never takes the value `1`, then every PPT adversary wins `guoAccumulatorGame setup H` with
-negligible probability. The book's `H` takes prime values, and its group comes from an efficient
-`GGen`; here `setup` is any law on `GUOParams`, as in `StrongRSA`. -/
+strong RSA assumption holds for `setup` and the hash `H` on words is computable in polynomial time,
+then every PPT adversary wins `guoAccumulatorGame setup H` with negligible probability. The book's
+`H` takes prime values, and its group comes from an efficient `GGen`; here `setup` is any law on
+`GUOParams`, as in `StrongRSA`. -/
 theorem StrongRSA.negligible_guoAccumulatorGame {setup : ℕ → PMF GUOParams}
-    (h : StrongRSA setup) {H : List Bool → ℕ} (hH : ∀ x, H x ≠ 1)
+    (h : StrongRSA setup) {H : List Bool → ℕ}
     (hHc : ComputableInPolyTime H encBits encNat) {A : GUOForger} (hA : A.IsPPT) :
     Negligible fun n => Game.succProbability (guoAccumulatorGame setup H A n) :=
   negligible_of_le (h _ (isPPT_guoToStrongRSA hHc hA))
-    fun n => succProbability_guoAccumulatorGame_le setup hH A n
+    fun n => succProbability_guoAccumulatorGame_le setup H A n
 
 end Cslib.Crypto

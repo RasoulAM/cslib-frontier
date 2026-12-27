@@ -3269,16 +3269,24 @@ register_result "pac-bayes-mcallester" where
     { paper := McAllester1999, theorem := unverified, locator := unverified }
   ]
   theorems := [
+    Cslib.MachineLearning.PACBayes.measure_pi_exists_integral_risk_gt_of_measurable,
     Cslib.MachineLearning.PACBayes.measure_pi_exists_integral_risk_gt,
     Cslib.MachineLearning.PACBayes.measure_pi_exists_integral_risk_gt_log_div,
     Cslib.MachineLearning.PACBayes.measure_pi_exists_risk_gt
   ]
-  scope := "Countable hypothesis index with measurable singletons, a prior fixed before the \
-    sample, measurable losses in [0, 1], m ≥ 2 i.i.d. examples and δ > 0. With probability at \
-    least 1 - δ every posterior Q with KL(Q ‖ P) < ∞, possibly depending on the sample, has \
-    E_Q L_D ≤ E_Q L_S + √((KL(Q ‖ P) + log (m / δ)) / (2 (m - 1))); the proved form has \
-    log (√m / δ). Point masses give the Occam bound with log (1 / P {i}). Measurable \
-    hypothesis spaces, the kl form and Catoni's bound are not covered."
+  scope := "Proves McAllester's log (√m / δ) bound on arbitrary measurable hypothesis spaces \
+    under joint measurability of [0, 1]-valued losses \
+    (measure_pi_exists_integral_risk_gt_of_measurable), for a prior P fixed before the sample, \
+    m ≥ 2 i.i.d. examples, and δ > 0: with probability at least 1 - δ every posterior Q with \
+    KL(Q ‖ P) < ∞, possibly depending on the sample, satisfies \
+    E_Q L_D ≤ E_Q L_S + √((KL(Q ‖ P) + log (√m / δ)) / (2 (m - 1))). On a countable hypothesis \
+    index with measurable singletons and per-hypothesis measurable losses, \
+    measure_pi_exists_integral_risk_gt gives the log (√m / δ) bound, \
+    measure_pi_exists_integral_risk_gt_log_div derives the source's log (m / δ) form, and \
+    point-mass posteriors give the Occam bound with log (1 / P {i}). The PAC-Bayes-kl bound and \
+    its Pinsker and fast-rate inversions live in PACBayes.KL (pac-bayes-kl) and \
+    PACBayes.Inversion, and Catoni, linear PAC-Bayes-Hoeffding, and Gibbs oracle bounds on \
+    general measurable spaces live in PACBayes.Catoni."
 
 register_result "pac-bayes-kl" where
   title := "The PAC-Bayes-kl bound of Seeger and Maurer and its Occam form"
@@ -3297,9 +3305,11 @@ register_result "pac-bayes-kl" where
     least 1 - δ every posterior Q with KL(Q ‖ P) < ∞, possibly depending on the sample, has \
     kl(E_Q L_S ‖ E_Q L_D) ≤ (KL(Q ‖ P) + log ((m + 1) / δ)) / m, the binary relative entropy \
     in nats; Seeger states it for the 0-1 loss and Maurer's Lemma 3 extends it to [0, 1]. \
-    Point masses give the Occam form with log (1 / P {i}). Maurer's log (2√m / δ) for m ≥ 8, \
-    the square-root form through binary Pinsker, measurable hypothesis spaces and Catoni's \
-    bound are not covered."
+    Point masses give the Occam form with log (1 / P {i}). Analytical Pinsker, quadratic \
+    fast-rate, Tolstikhin-Seldin, and zero-empirical-risk inversions are formalized in \
+    PACBayes.Inversion, and Catoni's bound on general measurable hypothesis spaces is in \
+    PACBayes.Catoni; lifting PAC-Bayes-kl itself to uncountable measurable spaces and Maurer's \
+    log (2√m / δ) refinement for m ≥ 8 are not covered."
 
 register_result "agnostic-vc-sharp-rate" where
   title := "Sharp agnostic sample-complexity upper bounds for finite-VC classes on \

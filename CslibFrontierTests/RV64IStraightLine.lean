@@ -32,7 +32,8 @@ private def wrapMemory : ByteMemory := fun address =>
 private theorem wrapLoaded (i : Nat) (byte : BitVec 8)
     (atIndex : (instructionBytes wrapWords)[i]? = some byte) :
     wrapMemory (wrapStart.pc + BitVec.ofNat 64 i) = some byte := by
-  have bound : i < 8 := List.getElem?_eq_some_iff.mp atIndex |>.1
+  have bound : i < 8 := by
+    simpa [wrapWords] using (List.getElem?_eq_some_iff.mp atIndex).1
   interval_cases i <;>
     simpa [wrapMemory, wrapStart, wrapWords, instructionBytes, Cslib.Program.compileBlocks]
       using atIndex
@@ -48,18 +49,19 @@ example : (registerLTS wrapMemory).MTr wrapStart
   apply execute_encodedData (instructions := [.addi 1 0 0xfff]) (by rfl)
   · intro i byte atIndex
     apply wrapLoaded
-    have bound : i < 4 := List.getElem?_eq_some_iff.mp atIndex |>.1
+    have bound : i < 4 := by
+      simpa using (List.getElem?_eq_some_iff.mp atIndex).1
     interval_cases i <;> simpa [wrapWords, instructionBytes, Cslib.Program.compileBlocks]
       using atIndex
   · decide
-  · simp [List.foldlM_cons, executeRegister, wrapStart, State.read]
+  · simp [List.foldlM_cons, executeRegister, wrapStart]
 
 -- The block crosses the boundary: -1 is sign-extended, then adding one wraps the value to zero.
 example : (registerLTS wrapMemory).MTr wrapStart (straightLineTrace wrapStart.pc wrapWords)
     ((wrapStart.write 1 0xffffffffffffffff 0).write 2 0 4) := by
   apply execute_encodedData (instructions := [.addi 1 0 0xfff, .addi 2 1 1]) (by rfl)
     wrapLoaded (by decide)
-  simp [List.foldlM_cons, executeRegister, wrapStart, State.read, State.write]
+  simp [List.foldlM_cons, executeRegister, wrapStart]
 
 example : RegisterInstruction.encodeData (.jalr 0 1 0) = none ∧
     RegisterInstruction.encodeData (.jal 1 4) = none ∧

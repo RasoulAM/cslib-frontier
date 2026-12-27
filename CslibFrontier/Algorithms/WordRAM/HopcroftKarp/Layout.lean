@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.Lean.MaxFlow.HopcroftKarp
 public import CslibFrontier.Computability.WordRAM.Function
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Algebra.BigOperators.Fin
@@ -546,25 +547,7 @@ structure BaseRegs (inst : SparseInstance) (bOff : ℕ) (x : Data 34) : Prop whe
 /-- Transport `BaseRegs` across states that agree on registers `0 .. 18`. -/
 theorem BaseRegs.of_eq {inst : SparseInstance} {bOff : ℕ} {x y : Data 34}
     (hb : BaseRegs inst bOff x) (heq : ∀ i : Fin 34, i.val < 19 → y.regs i = x.regs i) :
-    BaseRegs inst bOff y where
-  hzero := (heq zero (by decide)).trans hb.hzero
-  hone := (heq one (by decide)).trans hb.hone
-  htwo := (heq two (by decide)).trans hb.htwo
-  hrm := (heq rm (by decide)).trans hb.hrm
-  hrr := (heq rr (by decide)).trans hb.hrr
-  hrE := (heq rE (by decide)).trans hb.hrE
-  hbOff := (heq bOffReg (by decide)).trans hb.hbOff
-  hbEdges := (heq bEdgesReg (by decide)).trans hb.hbEdges
-  hbColMate := (heq bColMateReg (by decide)).trans hb.hbColMate
-  hbML := (heq bMLReg (by decide)).trans hb.hbML
-  hbDist := (heq bDistReg (by decide)).trans hb.hbDist
-  hbQueue := (heq bQueueReg (by decide)).trans hb.hbQueue
-  hbVis := (heq bVisReg (by decide)).trans hb.hbVis
-  hbStackU := (heq bStackUReg (by decide)).trans hb.hbStackU
-  hbStackV := (heq bStackVReg (by decide)).trans hb.hbStackV
-  hbStackPos := (heq bStackPosReg (by decide)).trans hb.hbStackPos
-  hbAugU := (heq bAugUReg (by decide)).trans hb.hbAugU
-  hbAugV := (heq bAugVReg (by decide)).trans hb.hbAugV
-  houtBase := (heq outBase (by decide)).trans hb.houtBase
+    BaseRegs inst bOff y := by
+  struct_frame hb
 
 end Cslib.Algorithms.WordRAM.HopcroftKarp

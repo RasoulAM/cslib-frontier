@@ -710,46 +710,6 @@ theorem pass1InnerScan_spec {U V n R p_min q_min p_max q_max w base lvl0 subRoot
 
 /-! ## Section 2: Closed Non-Vacuity Witnesses -/
 
-/-- Populate the first `m ≤ workMaxSubtreeItems P` records of `canonicalItemBuf` with any given
-`descFieldBits P`-bounded tuples while modifying only pre-forest stream words and preserving all
-bitstream slices below `workSubtreeItemsOffOf P`. -/
-private theorem exists_filled_item_prefix {U V n R p_min q_min p_max q_max w base : ℕ}
-    {h : ValidRegime U V n R p_min q_min p_max q_max} (hU : U ≤ 2 ^ w)
-    (s₀ : Memory.State) (hwf₀ : Memory.WellFormed w s₀)
-    (hfr₀ : (canonicalTreeLayout h w base).mm.streamBase +
-      packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier)
-    (tup : ℕ → ItemTuple) (m : ℕ) (hm : m ≤ workMaxSubtreeItems (canonicalSchedule h))
-    (hlt : ∀ i < m, (tup i).ltPow (descFieldBits (canonicalSchedule h))) :
-    ∃ s : Memory.State,
-      s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
-      Memory.Modifies (Set.Ico (canonicalTreeLayout h w base).mm.streamBase
-        ((canonicalTreeLayout h w base).mm.streamBase +
-          packedWords (forestBitOffOf (canonicalSchedule h)) 1 w)) s₀ s ∧
-      (∀ i < m, readItemTuple (canonicalItemBuf h w base) s.mem i = tup i) ∧
-      (∀ off wd, off + wd ≤ workSubtreeItemsOffOf (canonicalSchedule h) →
-        readBitsAt (canonicalTreeLayout h w base).mm.streamBase off wd w s.mem =
-          readBitsAt (canonicalTreeLayout h w base).mm.streamBase off wd w s₀.mem) := by
-  have hctx := canonical_preForest_ctx h hU
-  induction m with
-  | zero =>
-    exact ⟨s₀, rfl, hwf₀, Memory.Modifies.refl _ _,
-      fun _ hi => absurd hi (Nat.not_lt_zero _), fun _ _ _ => rfl⟩
-  | succ m ih =>
-    obtain ⟨s, hfr, hwf, hmod, hrd, hlow⟩ :=
-      ih (Nat.le_of_succ_le hm) fun i hi => hlt i (Nat.lt_succ_of_lt hi)
-    obtain ⟨-, -, hfb_w, -, hbd, -, hfr_s⟩ :=
-      hctx.itemBuf_valid (hfr₀.trans_eq hfr.symm) hm
-    obtain ⟨⟨⟩, s', -, -, -, hmod', -, hfr', hwf', hself, hout⟩ :=
-      (writeItemTupleGenProg_framedTriple (w := w) (e := canonicalItemBuf h w base) (idx := m)
-        (t := tup m) rfl hfb_w rfl hbd hwf hfr_s (hlt m (Nat.lt_succ_self m))).exists_eq
-    refine ⟨s', hfr'.trans hfr, hwf', hmod.trans hmod', fun i hi => ?_,
-      fun _ _ hh => (hout _ _ (Or.inl (hh.trans (Nat.le_add_right _ _)))).trans (hlow _ _ hh)⟩
-    rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hi) with hilt | rfl
-    · refine (readItemTuple_congr fun _ _ hlo hhi => hout _ _ ?_).trans (hrd i hilt)
-      exact (itemSlot_disjoint_of_ne (e := canonicalItemBuf h w base) rfl hilt.ne).imp
-        (fun h1 => hhi.trans (Nat.le_of_succ_le h1)) (fun h2 => (Nat.le_of_succ_le h2).trans hlo)
-    · exact hself
-
 private theorem pos_tail_orderedRank {len : ℕ} (k : Fin len) :
     (Finset.univ.filter fun i : Fin len => 1 ≤ i.val).orderedRank k = k.val - 1 := by
   let S := (Finset.univ.filter fun i : Fin len => 1 ≤ i.val).filter (· < k)
@@ -817,10 +777,12 @@ private theorem inner_witness_setup (lvl0 : ℕ) (h2 : lvl0 ≤ 2) :
     (baseU := subtreeBase P lvl0 0 2) (cnt := subtreeCount P lvl0 2) le_rfl
     (canonical_forest_frontier (hfr₀.trans_eq hfr₁.symm)) hwf₁ hsd₁.descRep le_rfl h2d.le
     hbc).2.exists_eq
-  obtain ⟨s₃, hfr₃, hwf₃, hmod₃, hrd₃, hlow₃⟩ := exists_filled_item_prefix le_rfl s₂ hp₂.wf
-    (canonical_forest_frontier ((hfr₀.trans_eq hfr₁.symm).trans_eq hp₂.frontier_eq.symm))
-    (fun i => ⟨i, if i = 0 then 1 else 0, 0, 0, i, 0⟩) (P.tableCap 2 + 2) hlen_wm fun i hi => by
-      dsimp only [ItemTuple.ltPow]
+  obtain ⟨-, -, hfb_w, -, hbd, -, hfr_s⟩ := hctx.itemBuf_valid
+    (canonical_forest_frontier ((hfr₀.trans_eq hfr₁.symm).trans_eq hp₂.frontier_eq.symm)) hlen_wm
+  obtain ⟨s₃, hfr₃, hwf₃, hmod₃, hrd₃, hlow₃⟩ := exists_filled_item_prefix (w := w)
+    (e := canonicalItemBuf h w 0) rfl hfb_w rfl hp₂.wf hfr_s
+    (fun i => ⟨i, if i = 0 then 1 else 0, 0, 0, i, 0⟩) (P.tableCap 2 + 2) hbd fun i hi => by
+      dsimp only [ItemTuple.ltPow, canonicalItemBuf]
       exact ⟨by omega, by split_ifs <;> omega, by omega, by omega, by omega, by omega⟩
   have hsd₃ := ready_of_scratch_stream_mod hsd₁ (hsb₀.trans_eq hfr₁.symm)
     ((hmod₂.trans hmod₃).mono Set.subset_union_right) fun _ _ hh =>

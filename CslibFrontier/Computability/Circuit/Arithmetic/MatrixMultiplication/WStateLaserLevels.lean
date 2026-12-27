@@ -32,7 +32,9 @@ decidable conditions make the table correct, given a correct table for `n / 2`:
   and the table entry is below the certified value.
 
 Rotations and leg exchanges extend the bounds from sorted triples to all triples.
-All of this is conditional on `LaserMethodZeroPenalty K` and is stated at `ρ = 9 / 4`.
+The laser method used is the zero-penalty one,
+`Cslib.Circuits.Arithmetic.MatrixMultiplication.laserMethodZeroPenalty`. All of this is stated at
+`ρ = 9 / 4`.
 
 ## Main definitions
 
@@ -43,7 +45,7 @@ All of this is conditional on `LaserMethodZeroPenalty K` and is stated at `ρ = 
 
 * `Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_level_of_edges`: a level whose
   sorted triples are all edges.
-* `Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_level_of_laserMethodZeroPenalty`:
+* `Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_level_of_nodeOK`:
   one step of the recursion.
 
 ## References
@@ -234,14 +236,12 @@ end Edges
 
 variable {K : Type*} [CommRing K]
 
-/-- **One step of Le Gall's recursion, assuming** the zero-penalty laser method
-`LaserMethodZeroPenalty K`, which the library does not prove: the bounds of the table `E` at
+/-- **One step of Le Gall's recursion**: the bounds of the table `E` at
 level `m` and the checks of the table `D` at level `m + m` give the bounds of `D`. -/
-theorem leLogValue_level_of_laserMethodZeroPenalty (hlaser : LaserMethodZeroPenalty K)
-    {m : ℕ} {E D : LevelData} (hE : LevelBound K m E) (hedge : D.EdgeOK (m + m))
-    (hnode : D.NodeOK E m) : LevelBound K (m + m) D := by
-  rcases subsingleton_or_nontrivial K with _ | _
-  · exact fun i j k _ => LeLogValue.of_subsingleton _ _ _
+theorem leLogValue_level_of_nodeOK {m : ℕ} {E D : LevelData} (hE : LevelBound K m E)
+    (hedge : D.EdgeOK (m + m)) (hnode : D.NodeOK E m) : LevelBound K (m + m) D := by
+  rcases subsingleton_or_nontrivial K with hK | hK
+  · exact fun _ _ _ _ => .of_subsingleton _ _ _
   refine levelBound_of_sorted fun a b c hab hbc hsum => ?_
   by_cases h0 : (a : ℕ) = 0
   · exact leLogValue_edge_of_edgeOK hedge h0 hbc hsum
@@ -250,9 +250,8 @@ theorem leLogValue_level_of_laserMethodZeroPenalty (hlaser : LaserMethodZeroPena
   have hc : (c : ℕ) = m + m - a - b := by omega
   obtain ⟨hvalid, hle⟩ := hnode a a.isLt b b.isLt (by omega) hab' (by omega)
   rw [← hc] at hvalid hle
-  refine (leLogValue_of_nodeCert_of_laserMethodZeroPenalty hlaser (by norm_num) (by norm_num) _
-    (firstLevel m) (firstLevel m) (firstLevel m) _ _ _ ?_ ?_ hvalid).mono
-    (coeffValue_le_of_le3 hle)
+  refine (leLogValue_of_nodeCert _ (firstLevel m) (firstLevel m) (firstLevel m) _ _ _ ?_ ?_
+    hvalid).mono (coeffValue_le_of_le3 hle)
   · intro i j k h
     simpa [LevelData.inSt] using (levelBlock_firstLevel_ne_zero_iff m hsum i j k).mp h
   · intro i j k hs hin

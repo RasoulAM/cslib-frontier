@@ -95,16 +95,6 @@ def blocksMaxL : ℕ :=
 
 end Caps
 
-/-- A valid block has a positive refresh resolution: with resolution `0`, the refresh of a
-bundle of old width `1` would have no copy. -/
-private theorem BlockTables.Valid.resolution_pos {K D : Type} [CommSemiring K] [Fintype D]
-    [DecidableEq D] {B : BlockTables K D} (v : B.Valid) : 0 < B.resolution := by
-  by_contra h0
-  obtain ⟨z, -, hw, -⟩ := v.refresh Unit ⟨Equiv.refl _, fun _ => Equiv.refl _, fun _ _ => 1⟩
-  have h := hw () (0, ⟨0, Nat.two_pow_pos _⟩, ⟨0, Nat.two_pow_pos _⟩)
-  have hz (a) : (z () a).val = 0 := by have := (z () a).isLt; omega
-  simp [PortRefresh.BundlePlan.blockWidth, hz] at h
-
 /-- A record transfer embeds the records of a position into the records of its owner. -/
 private theorem RecordTransfer.card_le {V W : Type} {R : RecordFamily V} {S : RecordFamily W}
     {place : V → W} (tr : RecordTransfer R S place) (u : V) : R.card u ≤ S.card (place u) := by
@@ -451,7 +441,8 @@ theorem compileLeafAt_bounded {M L B_bits : ℕ} (hp : ∀ g ∈ prog, g.Bounded
         have hrcv := emitRefreshRecvRegs_bounded block.middle B.graph valid.portOrder
           valid.loopless B.slots B.resolution B.power x _ _ prog hp widths
           (fun k d _ => words k d) hL_tie (hd.trans (Nat.le_succ _)) hM_cop
-          ((Nat.le_mul_of_pos_left _ valid.resolution_pos).trans hM_cop)
+          ((Nat.le_mul_of_pos_left _
+            (Nat.pos_of_mul_pos_right valid.resolution_mul_power_pos)).trans hM_cop)
           ((emitRefreshRecvRegs_length ..).symm.trans_le
             ((Nat.le_succ _).trans (hlen.trans (Nat.le_succ _))))
         exact compileIdentityLeaf_bounded _ _ _ hrcv.1 hrcv.2.2.2.1
@@ -470,7 +461,7 @@ theorem compileLeafAt_bounded {M L B_bits : ℕ} (hp : ∀ g ∈ prog, g.Bounded
             (show _ ∈ ({x} : Set _) from w.property) h))
           ((((VertexIteration.recordTransfer _ _).card_le w.val).trans_eq
             (congrArg _ w.property)).trans hcnt)
-          hL hM_prog hM_pr hM_p hM_cop valid.resolution_pos
+          hL hM_prog hM_pr hM_p hM_cop (Nat.pos_of_mul_pos_right valid.resolution_mul_power_pos)
 
 end Leaf
 

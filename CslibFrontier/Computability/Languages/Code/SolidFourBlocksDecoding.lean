@@ -7,8 +7,9 @@ Authors: Christian Reitwiessner
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Languages.Code.ChannelSynchronization
+public import CslibFrontier.Computability.Languages.Code.ChannelSynchronizationLeOmega
 public import CslibFrontier.Computability.Languages.Code.SolidFourBlocks
+import CslibFrontier.Computability.Languages.Code.ChannelsDeletionPChannel
 import CslibFrontier.Foundations.Data.List.Append
 
 /-!
@@ -20,8 +21,9 @@ and that every finite subset `K'` of `K` is right `δ(1, l)`-decodable, where `l
 length of a word in `K'`. Here `𝕄 = (ℕ \ {1}) × (ℕ \ {1})` with `ℕ` the positive integers,
 `f(r₁, r₂) = x r₁ + y r₂` with `x, y ∈ ℕ \ {1}`, `x ≠ y`, and `g : 𝕄 → ℕ \ {1}` (p. 597).
 The solid-code half is in the module SolidFourBlocks. This file proves the decodability half for
-finite messages (`η = *`): right `(γ, *)`-decodability (Definition 4.4, p. 538) presupposes that
-the code is `(γ, *)`-correcting, and both are proved. The source attributes the theorem to its
+finite messages (`η = *`) and for finite or right-infinite messages (`η = ≤ω`); the theorem does
+not name `η`, and Definition 4.4 (p. 538) allows both. Right `(γ, η)`-decodability presupposes
+that the code is `(γ, η)`-correcting, and both are proved. The source attributes the theorem to its
 reference [57], which was not consulted; the proof here is original.
 
 The decodability half does not need the solidity hypothesis on `g` (whose printed form has the
@@ -54,10 +56,17 @@ apart from a deletion).
 * `Channel.isCorrecting_and_isRightDecodable_deletion_example`: the same for Example 12.1.
 * `Channel.not_isRightDecodable_deletion_zero`: no code with a nonempty word is right
   `(δ(1, l), *)`-decodable with delay `0`.
+* `Channel.isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_fourBlockCode`,
+  `Channel.isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_linear`,
+  `Channel.isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_example`: the same for finite
+  or right-infinite messages (`η = ≤ω`, Definition 4.4 with Definition 4.1(b)). On an ω-message,
+  `δ(1, l)` deletes from the first codeword and, with shifted positions, from the rest; the image
+  of the first codeword is a four-run word followed by a letter `a`, so the received ω-word
+  determines the codewords one by one. The proof is original.
 
 ## Not covered
 
-Right-infinite messages (`η = ≤ω`), the left decodability notions, and the decoding algorithm.
+The left decodability notions, and the decoding algorithm.
 
 ## References
 
@@ -70,27 +79,11 @@ public section
 namespace Cslib.Language
 
 open List
+open scoped Cslib.ωSequence
 
 variable {α : Type*}
 
 /-! ### Deletion sets -/
-
-/-- Deleting from a word placed at position `j + k` is deleting with the set shifted by `k`. -/
-private theorem eraseFrom_add (D : Set ℕ) (k : ℕ) :
-    ∀ (j : ℕ) (w : List α), eraseFrom D (j + k) w = eraseFrom {i | i + k ∈ D} j w
-  | _, [] => rfl
-  | j, c :: w => by
-    by_cases h : j + k ∈ D
-    · rw [eraseFrom_cons_of_mem c w h, eraseFrom_cons_of_mem (D := {i | i + k ∈ D}) c w h,
-        Nat.add_right_comm, eraseFrom_add D k (j + 1) w]
-    · rw [eraseFrom_cons_of_notMem c w h, eraseFrom_cons_of_notMem (D := {i | i + k ∈ D}) c w h,
-        Nat.add_right_comm, eraseFrom_add D k (j + 1) w]
-
-private theorem IsWindowed.preimage_add {l : ℕ} {D : Set ℕ} (h : IsWindowed 1 l D) (k : ℕ) :
-    IsWindowed 1 l {i | i + k ∈ D} :=
-  isWindowed_one_iff.mpr fun i hi j hj hij => by
-    have := isWindowed_one_iff.mp h _ hi _ hj (by omega)
-    omega
 
 private theorem isWindowed_singleton (l n : ℕ) : IsWindowed 1 l {n} :=
   isWindowed_one_iff.mpr fun i hi j hj hij => by
@@ -139,6 +132,50 @@ private theorem fourRuns_append_inj {a b : α} (hab : a ≠ b) {p q s t p' q' s'
   obtain ⟨rfl, h₃⟩ := replicate_append_cons_inj hab h₂
   obtain ⟨rfl, -⟩ := replicate_append_cons_inj hab.symm h₃
   exact ⟨rfl, rfl, rfl, rfl, List.append_cancel_left h⟩
+
+/-- A four-run word followed by an ω-word starting with `a` determines the four runs and the
+rest. -/
+private theorem fourRuns_appendω_inj {a b : α} (hab : a ≠ b) {p q s t p' q' s' t' : ℕ}
+    {T T' : ωSequence α} (hT : T 0 = a) (hT' : T' 0 = a)
+    (h : fourRuns a b p q s t ++ω T = fourRuns a b p' q' s' t' ++ω T') :
+    p = p' ∧ q = q' ∧ s = s' ∧ t = t' ∧ T = T' := by
+  have hX : ∀ {T : ωSequence α}, T 0 = a → ∀ n,
+      T.take (n + 1) ++ [a] = a :: (T.tail.take n ++ [a]) := fun hT n => by
+    rw [ωSequence.take_succ, ωSequence.head, hT, cons_append]
+  have key : fourRuns a b p q s t ++ T.take ((fourRuns a b p' q' s' t').length + 1) =
+      fourRuns a b p' q' s' t' ++ T'.take ((fourRuns a b p q s t).length + 1) := by
+    rw [ωSequence.append_take, ωSequence.append_take, h, Nat.add_left_comm]
+  obtain ⟨rfl, rfl, rfl, rfl, -⟩ := fourRuns_append_inj hab (hX hT _) (hX hT' _) key
+  exact ⟨rfl, rfl, rfl, rfl, by simpa using h⟩
+
+/-- Deleting from an ω-word `c v` deletes from `c` and, with the shifted positions, from `v`. -/
+private theorem isDeletion_inf_append {D : Set ℕ} {c : List α} {S s' : ωSequence α}
+    (h : IsDeletion D (.inf (c ++ω S)) (.inf s')) :
+    ∃ t', s' = eraseFrom D 0 c ++ω t' ∧ IsDeletion ((· + c.length) ⁻¹' D) (.inf S) (.inf t') := by
+  classical
+  have h' := h
+  obtain ⟨g, hg, hr, -⟩ := h'
+  have hinf : ((· + c.length) ⁻¹' D)ᶜ.Infinite := by
+    refine (((hr ▸ Set.infinite_range_of_injective hg.injective : Dᶜ.Infinite).sdiff
+      (Set.finite_Iio c.length)).mono ?_).of_image (· + c.length)
+    rintro i ⟨hi, hlt⟩
+    simp only [Set.mem_Iio, not_lt] at hlt
+    exact ⟨i - c.length, by simpa [Nat.sub_add_cancel hlt] using hi, Nat.sub_add_cancel hlt⟩
+  have hinf' : (Set.ofPred (· ∉ (· + c.length) ⁻¹' D)).Infinite := hinf
+  have hdel : IsDeletion ((· + c.length) ⁻¹' D) (.inf S)
+      (.inf ⟨fun k => S (Nat.nth (· ∉ (· + c.length) ⁻¹' D) k)⟩) :=
+    ⟨_, Nat.nth_strictMono hinf', Nat.range_nth_of_infinite hinf', fun _ => rfl⟩
+  have hset : D ∩ Set.Iio c.length ∪ (· + c.length) '' ((· + c.length) ⁻¹' D) = D := by
+    ext i
+    refine ⟨by rintro (⟨hi, -⟩ | ⟨j, hj, rfl⟩) <;> assumption, fun hi => ?_⟩
+    rcases lt_or_ge i c.length with hlt | hge
+    · exact .inl ⟨hi, hlt⟩
+    · exact .inr ⟨i - c.length, by simpa [Nat.sub_add_cancel hge] using hi,
+        Nat.sub_add_cancel hge⟩
+  have happ := IsDeletion.fin_append (D₁ := D) (x := c) hdel
+  rw [hset] at happ
+  refine ⟨_, ?_, hdel⟩
+  simpa using IsDeletion.unique h happ
 
 /-- A word obtained from a four-block word by at most one deletion is a four-run word. -/
 private theorem eraseFrom_fourBlockWord {a b : α} {f g : ℕ → ℕ → ℕ} {l r₁ r₂ : ℕ} {D : Set ℕ}
@@ -248,6 +285,87 @@ private theorem eq_of_eraseFrom_flatten_eq
     obtain ⟨rfl, rfl⟩ := eq_of_isImage hf₁ hf₂ hf₁₂ h₁ h₂ h₁' h₂' hI hI'
     rw [eq_of_eraseFrom_flatten_eq hf₁ hf₂ hf₁₂ L₁ L₂ hL₁' hL₂' hD₁ hD₂ hrest]
 
+include hf hg hK hl in
+/-- The image of an ω-message under `δ(1, l)`: the image of its first codeword is a four-run
+word, followed by the image of the rest under the shifted deletion set. -/
+private theorem isDeletion_flatten_head [Inhabited α] {D : Set ℕ} (hD : IsWindowed 1 l D)
+    {ls : ωSequence (List α)} (hls : ∀ k, ls k ∈ K) {s' : ωSequence α}
+    (h : IsDeletion D (.inf ls.flatten) (.inf s')) :
+    ∃ r₁ r₂ p q s t, 2 ≤ r₁ ∧ 2 ≤ r₂ ∧ ls 0 = fourBlockWord a b f g r₁ r₂ ∧
+      IsImage f g r₁ r₂ p q s t ∧ ∃ t', s' = fourRuns a b p q s t ++ω t' ∧
+        IsDeletion ((· + (ls 0).length) ⁻¹' D) (.inf ls.tail.flatten) (.inf t') := by
+  have hpos : ∀ k, 0 < (ls k).length := fun k => by
+    obtain ⟨r₁, r₂, h₁, h₂, he⟩ := hK (hls k)
+    rw [← he]
+    simp [fourBlockWord]
+    omega
+  rw [← ωSequence.cons_flatten hpos] at h
+  obtain ⟨t', rfl, ht'⟩ := isDeletion_inf_append h
+  obtain ⟨r₁, r₂, p, q, s, t, h₁, h₂, hc, hI, he⟩ :=
+    eraseFrom_cons_flatten hf hg hK hl hD (hls 0) [] 0
+  simp only [flatten_cons, flatten_nil, append_nil, eraseFrom_nil] at he
+  exact ⟨r₁, r₂, p, q, s, t, h₁, h₂, hc, hI, t', by rw [ωSequence.head, he], ht'⟩
+
+include hf hg hK hl in
+/-- The image of an ω-message under `δ(1, l)` starts with `a`. -/
+private theorem head_of_isDeletion_flatten [Inhabited α] {D : Set ℕ} (hD : IsWindowed 1 l D)
+    {ls : ωSequence (List α)} (hls : ∀ k, ls k ∈ K) {s' : ωSequence α}
+    (h : IsDeletion D (.inf ls.flatten) (.inf s')) : s' 0 = a := by
+  obtain ⟨-, -, p, q, s, t, -, -, -, -, t', rfl, -⟩ := isDeletion_flatten_head hf hg hK hl hD hls h
+  simp [fourRuns, replicate_succ, ωSequence.cons_append_ωSequence]
+
+include hab hf hg hK hl in
+/-- Two ω-messages with a common image under `δ(1, l)` start with the same codeword, and their
+tails have a common image under the shifted deletion sets. -/
+private theorem isDeletion_flatten_step [Inhabited α]
+    (hf₁ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f (r₁ + 1) r₂ ∨ f (r₁ + 1) r₂ + 1 < f r₁ r₂)
+    (hf₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f r₁ (r₂ + 1) ∨ f r₁ (r₂ + 1) + 1 < f r₁ r₂)
+    (hf₁₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f (r₁ + 1) r₂ ≠ f r₁ (r₂ + 1))
+    {ls₁ ls₂ : ωSequence (List α)} (h₁ : ∀ k, ls₁ k ∈ K) (h₂ : ∀ k, ls₂ k ∈ K)
+    {D₁ D₂ : Set ℕ} (hD₁ : IsWindowed 1 l D₁) (hD₂ : IsWindowed 1 l D₂) {s' : ωSequence α}
+    (hs₁ : IsDeletion D₁ (.inf ls₁.flatten) (.inf s'))
+    (hs₂ : IsDeletion D₂ (.inf ls₂.flatten) (.inf s')) :
+    ls₁ 0 = ls₂ 0 ∧ ∃ t' : ωSequence α,
+      IsDeletion ((· + (ls₁ 0).length) ⁻¹' D₁) (.inf ls₁.tail.flatten) (.inf t') ∧
+        IsDeletion ((· + (ls₂ 0).length) ⁻¹' D₂) (.inf ls₂.tail.flatten) (.inf t') := by
+  obtain ⟨r₁, r₂, p, q, s, t, hr₁, hr₂, hc, hI, t₁, rfl, ht₁⟩ :=
+    isDeletion_flatten_head hf hg hK hl hD₁ h₁ hs₁
+  obtain ⟨r₁', r₂', p', q', s'', t'', hr₁', hr₂', hc', hI', t₂, he, ht₂⟩ :=
+    isDeletion_flatten_head hf hg hK hl hD₂ h₂ hs₂
+  have hT₁ := head_of_isDeletion_flatten hf hg hK hl (hD₁.preimage_add _) (fun k => h₁ (k + 1))
+    ht₁
+  have hT₂ := head_of_isDeletion_flatten hf hg hK hl (hD₂.preimage_add _) (fun k => h₂ (k + 1))
+    ht₂
+  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := fourRuns_appendω_inj hab hT₁ hT₂ he
+  obtain ⟨rfl, rfl⟩ := eq_of_isImage hf₁ hf₂ hf₁₂ hr₁ hr₂ hr₁' hr₂' hI hI'
+  exact ⟨hc.trans hc'.symm, t₁, ht₁, ht₂⟩
+
+include hab hf hg hK hl in
+/-- Two ω-messages with a common image under `δ(1, l)` coincide. -/
+private theorem eq_of_isDeletion_flatten [Inhabited α]
+    (hf₁ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f (r₁ + 1) r₂ ∨ f (r₁ + 1) r₂ + 1 < f r₁ r₂)
+    (hf₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f r₁ (r₂ + 1) ∨ f r₁ (r₂ + 1) + 1 < f r₁ r₂)
+    (hf₁₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f (r₁ + 1) r₂ ≠ f r₁ (r₂ + 1))
+    {ls₁ ls₂ : ωSequence (List α)} (h₁ : ∀ k, ls₁ k ∈ K) (h₂ : ∀ k, ls₂ k ∈ K)
+    {D₁ D₂ : Set ℕ} (hD₁ : IsWindowed 1 l D₁) (hD₂ : IsWindowed 1 l D₂) {s' : ωSequence α}
+    (hs₁ : IsDeletion D₁ (.inf ls₁.flatten) (.inf s'))
+    (hs₂ : IsDeletion D₂ (.inf ls₂.flatten) (.inf s')) : ls₁ = ls₂ := by
+  suffices ∀ n (ls₁ ls₂ : ωSequence (List α)), (∀ k, ls₁ k ∈ K) → (∀ k, ls₂ k ∈ K) →
+      ∀ {D₁ D₂ : Set ℕ} {s' : ωSequence α}, IsWindowed 1 l D₁ → IsWindowed 1 l D₂ →
+        IsDeletion D₁ (.inf ls₁.flatten) (.inf s') →
+          IsDeletion D₂ (.inf ls₂.flatten) (.inf s') → ls₁ n = ls₂ n from
+    ωSequence.ext fun n => this n ls₁ ls₂ h₁ h₂ hD₁ hD₂ hs₁ hs₂
+  intro n
+  induction n with
+  | zero => exact fun ls₁ ls₂ h₁ h₂ _ _ _ hD₁ hD₂ hs₁ hs₂ =>
+      (isDeletion_flatten_step hab hf hg hK hl hf₁ hf₂ hf₁₂ h₁ h₂ hD₁ hD₂ hs₁ hs₂).1
+  | succ n ih =>
+    intro ls₁ ls₂ h₁ h₂ _ _ _ hD₁ hD₂ hs₁ hs₂
+    obtain ⟨-, t', ht₁, ht₂⟩ :=
+      isDeletion_flatten_step hab hf hg hK hl hf₁ hf₂ hf₁₂ h₁ h₂ hD₁ hD₂ hs₁ hs₂
+    exact ih ls₁.tail ls₂.tail (fun k => h₁ (k + 1)) (fun k => h₂ (k + 1))
+      (hD₁.preimage_add _) (hD₂.preimage_add _) ht₁ ht₂
+
 end Messages
 
 namespace Channel
@@ -310,7 +428,7 @@ private theorem isRightDecodable_deletion_of_subset_fourBlockCode [Inhabited α]
   refine ⟨rfl, mem_outputs_deletion.mpr
     ⟨_, hD.preimage_add (fourBlockWord a b f g r₁ r₂).length, ?_⟩⟩
   simp only [IsDeletion]
-  rw [hw, ← eraseFrom_add]
+  rw [hw, eraseFrom_preimage_add]
 
 /-- **[JurgensenKonstantinidis1997, Theorem 12.1, p. 598]**, decodability part, `η = *`: a set
 `K` of four-block words `a^{f(r)} b^{r₂} a^{r₁} b^{g(r)}` (`r₁, r₂ ≥ 2`) of length at most `l` is
@@ -333,6 +451,19 @@ theorem isCorrecting_and_isRightDecodable_deletion_of_subset_fourBlockCode [Inha
   ⟨isCorrecting_deletion_of_subset_fourBlockCode hab hf hf₁ hf₂ hf₁₂ hg hK hl,
     fun _ hd => isRightDecodable_deletion_of_subset_fourBlockCode hab hf hf₁ hf₂ hf₁₂ hg hK hl hd⟩
 
+/-- The linear `f(r₁, r₂) = x r₁ + y r₂` with `x, y > 0`, `x ≠ y` satisfies the conditions of
+`isCorrecting_and_isRightDecodable_deletion_of_subset_fourBlockCode`. -/
+private theorem linear_conditions {x y : ℕ} (hx : 0 < x) (hy : 0 < y) (hxy : x ≠ y) :
+    (∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ x * r₁ + y * r₂) ∧
+      (∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → x * r₁ + y * r₂ < x * (r₁ + 1) + y * r₂ ∨
+        x * (r₁ + 1) + y * r₂ + 1 < x * r₁ + y * r₂) ∧
+      (∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → x * r₁ + y * r₂ < x * r₁ + y * (r₂ + 1) ∨
+        x * r₁ + y * (r₂ + 1) + 1 < x * r₁ + y * r₂) ∧
+      ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → x * (r₁ + 1) + y * r₂ ≠ x * r₁ + y * (r₂ + 1) :=
+  ⟨fun r₁ r₂ h₁ _ => le_add_right (h₁.trans (Nat.le_mul_of_pos_left r₁ hx)),
+    fun _ _ _ _ => by rw [Nat.mul_succ]; omega, fun _ _ _ _ => by rw [Nat.mul_succ]; omega,
+    fun _ _ _ _ => by rw [Nat.mul_succ, Nat.mul_succ]; omega⟩
+
 /-- **[JurgensenKonstantinidis1997, Theorem 12.1, p. 598]**, decodability part, `η = *`, for
 the linear `f(r₁, r₂) = x r₁ + y r₂` of the source: if `l` bounds the lengths of the words of
 `K ⊆ {a^{f(r)} b^{r₂} a^{r₁} b^{g(r)} | r ∈ 𝕄}`, then `K` is `(δ(1, l), *)`-correcting and right
@@ -346,14 +477,7 @@ theorem isCorrecting_and_isRightDecodable_deletion_linear [Inhabited α] (hab : 
     (hl : ∀ w ∈ K, w.length ≤ l) :
     (deletion 1 l : Channel α).IsCorrecting K ∧
       ∀ d, 0 < d → (deletion 1 l : Channel α).IsRightDecodable K d := by
-  have hf : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ x * r₁ + y * r₂ := fun r₁ r₂ h₁ _ =>
-    le_add_right (h₁.trans (Nat.le_mul_of_pos_left r₁ hx))
-  have hf₁ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → x * r₁ + y * r₂ < x * (r₁ + 1) + y * r₂ ∨
-      x * (r₁ + 1) + y * r₂ + 1 < x * r₁ + y * r₂ := fun _ _ _ _ => by rw [Nat.mul_succ]; omega
-  have hf₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → x * r₁ + y * r₂ < x * r₁ + y * (r₂ + 1) ∨
-      x * r₁ + y * (r₂ + 1) + 1 < x * r₁ + y * r₂ := fun _ _ _ _ => by rw [Nat.mul_succ]; omega
-  have hf₁₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → x * (r₁ + 1) + y * r₂ ≠ x * r₁ + y * (r₂ + 1) :=
-    fun _ _ _ _ => by rw [Nat.mul_succ, Nat.mul_succ]; omega
+  obtain ⟨hf, hf₁, hf₂, hf₁₂⟩ := linear_conditions hx hy hxy
   exact isCorrecting_and_isRightDecodable_deletion_of_subset_fourBlockCode hab hf hf₁ hf₂ hf₁₂ hg
     hK hl
 
@@ -396,6 +520,172 @@ theorem not_isRightDecodable_deletion_zero [Inhabited α] {w : List α} (hw : w 
     (by simpa using mem_outputs_deletion_self 1 l (WordSchema.fin (z ++ [c]))) nil_prefix hA).2
   obtain ⟨D, -, hD⟩ := mem_outputs_deletion.mp this
   simp [IsDeletion] at hD
+
+/-! ### Right-infinite messages (`η = ≤ω`) -/
+
+private theorem length_pos_of_mem_subset_fourBlockCode
+    (hf : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ f r₁ r₂) (hK : K ⊆ fourBlockCode a b f g)
+    {c : List α} (hc : c ∈ K) : 0 < c.length := by
+  obtain ⟨r₁, r₂, h₁, h₂, rfl⟩ := hK hc
+  have := hf r₁ r₂ h₁ h₂
+  simp only [fourBlockWord, length_append, length_replicate]
+  omega
+
+private theorem one_lt_of_mem_subset_fourBlockCode (hf : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ f r₁ r₂)
+    (hK : K ⊆ fourBlockCode a b f g) (hl : ∀ w ∈ K, w.length ≤ l) {c : List α} (hc : c ∈ K) :
+    1 < l := by
+  obtain ⟨r₁, r₂, h₁, h₂, rfl⟩ := hK hc
+  have hlen := hl _ hc
+  have := hf r₁ r₂ h₁ h₂
+  simp only [fourBlockWord, length_append, length_replicate] at hlen
+  omega
+
+private theorem isCorrectingLeOmega_deletion_of_subset_fourBlockCode [Inhabited α] (hab : a ≠ b)
+    (hf : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ f r₁ r₂)
+    (hf₁ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f (r₁ + 1) r₂ ∨ f (r₁ + 1) r₂ + 1 < f r₁ r₂)
+    (hf₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f r₁ (r₂ + 1) ∨ f r₁ (r₂ + 1) + 1 < f r₁ r₂)
+    (hf₁₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f (r₁ + 1) r₂ ≠ f r₁ (r₂ + 1))
+    (hg : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ g r₁ r₂) (hK : K ⊆ fourBlockCode a b f g)
+    (hl : ∀ w ∈ K, w.length ≤ l) : (deletion 1 l : Channel α).IsCorrectingLeOmega K := by
+  have hE : IsWindowed 1 l (∅ : Set ℕ) := fun _ => by simp
+  have hω : IsOmegaCode K :=
+    ⟨fun h0 => (length_pos_of_mem_subset_fourBlockCode hf hK h0).ne' rfl,
+      fun ls₁ ls₂ h₁ h₂ he => eq_of_isDeletion_flatten hab hf hg hK hl hf₁ hf₂ hf₁₂ h₁ h₂ hE hE
+        (isDeletion_empty _) (by rw [← he]; exact isDeletion_empty _)⟩
+  -- Outputs on ω-messages are infinite, outputs on finite messages are finite.
+  have hinf : ∀ {ls : ωSequence (List α)} {o : WordSchema α}, (∀ k, ls k ∈ K) →
+      o ∈ (deletion 1 l : Channel α).outputs (.inf ls.flatten) → ¬o.IsFin := fun hls ho => by
+    simpa [WordSchema.IsFin] using preservesFiniteness_deletion (α := α)
+      (one_lt_of_mem_subset_fourBlockCode hf hK hl (hls 0)) _ _ ho
+  have hmix : ∀ {L : List α} {ls : ωSequence (List α)}, (∀ k, ls k ∈ K) →
+      Disjoint ((deletion 1 l : Channel α).outputs (.fin L))
+        ((deletion 1 l).outputs (.inf ls.flatten)) := fun hls =>
+    Set.disjoint_left.mpr fun o ho₁ ho₂ => hinf hls ho₂ (by
+      obtain ⟨D, -, hD⟩ := mem_outputs_deletion.mp ho₁
+      cases o with
+      | fin z => trivial
+      | inf z => exact hD.elim)
+  refine ⟨hω, ?_⟩
+  rintro u (hu | ⟨ls₁, h₁, rfl⟩) w (hw | ⟨ls₂, h₂, rfl⟩) hne
+  · exact (isCorrecting_deletion_of_subset_fourBlockCode hab hf hf₁ hf₂ hf₁₂ hg hK hl).2 u hu
+      w hw hne
+  · obtain ⟨L, -, rfl⟩ := hu
+    exact hmix h₂
+  · obtain ⟨L, -, rfl⟩ := hw
+    exact (hmix h₁).symm
+  refine Set.disjoint_left.mpr fun o ho₁ ho₂ => hne ?_
+  obtain ⟨D₁, hD₁, he₁⟩ := mem_outputs_deletion.mp ho₁
+  obtain ⟨D₂, hD₂, he₂⟩ := mem_outputs_deletion.mp ho₂
+  cases o with
+  | fin z => exact (hinf h₁ ho₁ trivial).elim
+  | inf s' => rw [eq_of_isDeletion_flatten hab hf hg hK hl hf₁ hf₂ hf₁₂ h₁ h₂ hD₁ hD₂ he₁ he₂]
+
+private theorem isRightDecodableLeOmega_deletion_of_subset_fourBlockCode [Inhabited α]
+    (hab : a ≠ b) (hf : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ f r₁ r₂)
+    (hf₁ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f (r₁ + 1) r₂ ∨ f (r₁ + 1) r₂ + 1 < f r₁ r₂)
+    (hf₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f r₁ (r₂ + 1) ∨ f r₁ (r₂ + 1) + 1 < f r₁ r₂)
+    (hf₁₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f (r₁ + 1) r₂ ≠ f r₁ (r₂ + 1))
+    (hg : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ g r₁ r₂) (hK : K ⊆ fourBlockCode a b f g)
+    (hl : ∀ w ∈ K, w.length ≤ l) {d : ℕ} (hd : 0 < d) :
+    (deletion 1 l : Channel α).IsRightDecodableLeOmega K d := by
+  rintro w hw w' x y u hu u' hu' v hv hvK hxw ⟨t₀, rfl⟩ hA
+  have h₀ := preservesFiniteness_deletion (α := α) (one_lt_of_mem_subset_fourBlockCode hf hK hl hu)
+  rcases hw with ⟨W, hWK, rfl⟩ | ⟨ls, hls, rfl⟩
+  · cases t₀ with
+    | fin T =>
+      simpa using isRightDecodable_deletion_of_subset_fourBlockCode hab hf hf₁ hf₂ hf₁₂ hg hK hl
+        hd W.flatten ⟨W, hWK, rfl⟩ (y ++ T) x y u hu u' hu' v hv hvK (by simpa using hxw)
+        (List.prefix_append _ _) hA
+    | inf T => simpa [WordSchema.IsFin] using h₀ _ _ hxw
+  cases t₀ with
+  | fin T => simpa [WordSchema.IsFin] using h₀ _ _ hxw
+  | inf T =>
+    obtain ⟨c, v, rfl⟩ := List.exists_cons_of_length_pos (show 0 < v.length by omega)
+    have hx := hA.mem_outputs_segment (s := 0) (p := 1) Nat.one_pos (by simp)
+    have hy := hA.mem_outputs_segment (s := 1) (p := 1) Nat.one_pos (by simp)
+    simp only [drop_zero, take_succ_cons, take_zero, flatten_cons, flatten_nil, append_nil,
+      drop_succ_cons] at hx hy
+    obtain ⟨Dx, hDx, hx⟩ := mem_outputs_deletion.mp hx
+    obtain ⟨Dy, hDy, hy⟩ := mem_outputs_deletion.mp hy
+    obtain ⟨D, hD, hxw⟩ := mem_outputs_deletion.mp hxw
+    simp only [IsDeletion] at hx hy
+    obtain ⟨r₁, r₂, p, q, s, t, h₁, h₂, rfl, hI, hex⟩ :=
+      eraseFrom_cons_flatten hf hg hK hl hDx hu [] 0
+    obtain ⟨_, _, _, _, _, _, -, -, -, -, hey⟩ :=
+      eraseFrom_cons_flatten hf hg hK hl hDy (hvK c mem_cons_self) v 0
+    simp only [flatten_cons, flatten_nil, append_nil, eraseFrom_nil] at hex hey
+    have hls₀ : ∀ k, (u' ::ω ls) k ∈ K := fun k => by cases k <;> simp [hu', hls]
+    have hflat : (u' ::ω ls).flatten = u' ++ω ls.flatten := by
+      rw [← ωSequence.cons_flatten fun k => length_pos_of_mem_subset_fourBlockCode hf hK (hls₀ k)]
+      simp
+    have h' : IsDeletion D (.inf (u' ::ω ls).flatten) (.inf (x ++ω (y ++ω T))) := by
+      rw [hflat]
+      exact hxw
+    obtain ⟨r₁', r₂', p', q', s', t', h₁', h₂', hc', hI', t₁, he, ht₁⟩ :=
+      isDeletion_flatten_head hf hg hK hl hD hls₀ h'
+    have hT : (y ++ω T) 0 = a := by
+      rw [hy, hey]
+      simp [fourRuns, replicate_succ, ωSequence.cons_append_ωSequence]
+    have hT₁ := head_of_isDeletion_flatten hf hg hK hl (hD.preimage_add _) (fun k => hls₀ (k + 1))
+      ht₁
+    rw [hx, hex] at he
+    obtain ⟨rfl, rfl, rfl, rfl, hyT⟩ := fourRuns_appendω_inj hab hT hT₁ he
+    obtain ⟨rfl, rfl⟩ := eq_of_isImage hf₁ hf₂ hf₁₂ h₁ h₂ h₁' h₂' hI hI'
+    have hu'eq : u' = fourBlockWord a b f g r₁ r₂ := by simpa using hc'
+    subst hu'eq
+    refine ⟨rfl, mem_outputs_deletion.mpr
+      ⟨_, hD.preimage_add (fourBlockWord a b f g r₁ r₂).length, ?_⟩⟩
+    simpa [hyT] using ht₁
+
+/-- **[JurgensenKonstantinidis1997, Theorem 12.1, p. 598]**, decodability part, `η = ≤ω`: a set
+`K` of four-block words `a^{f(r)} b^{r₂} a^{r₁} b^{g(r)}` (`r₁, r₂ ≥ 2`) of length at most `l` is
+`(δ(1, l), ≤ω)`-correcting (Definition 4.1(b), p. 531), as Definition 4.4 presupposes, and right
+`(δ(1, l), ≤ω)`-decodable (Definition 4.4, p. 538) with every positive delay, under the same
+sufficient conditions on `f` and `g` as the `η = *` version
+`isCorrecting_and_isRightDecodable_deletion_of_subset_fourBlockCode`. The source cites its
+reference [57]; the proof is original: the image of an ω-message under `δ(1, l)` is, codeword by
+codeword, a four-run word followed by a word starting with `a`, and the four runs determine the
+codeword. -/
+theorem isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_fourBlockCode
+    [Inhabited α] (hab : a ≠ b) (hf : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ f r₁ r₂)
+    (hf₁ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f (r₁ + 1) r₂ ∨ f (r₁ + 1) r₂ + 1 < f r₁ r₂)
+    (hf₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f r₁ r₂ < f r₁ (r₂ + 1) ∨ f r₁ (r₂ + 1) + 1 < f r₁ r₂)
+    (hf₁₂ : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → f (r₁ + 1) r₂ ≠ f r₁ (r₂ + 1))
+    (hg : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ g r₁ r₂) (hK : K ⊆ fourBlockCode a b f g)
+    (hl : ∀ w ∈ K, w.length ≤ l) :
+    (deletion 1 l : Channel α).IsCorrectingLeOmega K ∧
+      ∀ d, 0 < d → (deletion 1 l : Channel α).IsRightDecodableLeOmega K d :=
+  ⟨isCorrectingLeOmega_deletion_of_subset_fourBlockCode hab hf hf₁ hf₂ hf₁₂ hg hK hl,
+    fun _ hd => isRightDecodableLeOmega_deletion_of_subset_fourBlockCode hab hf hf₁ hf₂ hf₁₂ hg hK
+      hl hd⟩
+
+/-- **[JurgensenKonstantinidis1997, Theorem 12.1, p. 598]**, decodability part, `η = ≤ω`, for
+the linear `f(r₁, r₂) = x r₁ + y r₂` of the source (here `x, y ≥ 1`, `x ≠ y`; the source takes
+`x, y ≥ 2`): if `l` bounds the lengths of the words of
+`K ⊆ {a^{f(r)} b^{r₂} a^{r₁} b^{g(r)} | r ∈ 𝕄}`, then `K` is `(δ(1, l), ≤ω)`-correcting and right
+`(δ(1, l), ≤ω)`-decodable with every positive delay. The proof is original. -/
+theorem isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_linear [Inhabited α]
+    (hab : a ≠ b) {x y : ℕ} (hx : 0 < x) (hy : 0 < y) (hxy : x ≠ y)
+    (hg : ∀ r₁ r₂, 2 ≤ r₁ → 2 ≤ r₂ → 2 ≤ g r₁ r₂)
+    (hK : K ⊆ fourBlockCode a b (fun r₁ r₂ => x * r₁ + y * r₂) g)
+    (hl : ∀ w ∈ K, w.length ≤ l) :
+    (deletion 1 l : Channel α).IsCorrectingLeOmega K ∧
+      ∀ d, 0 < d → (deletion 1 l : Channel α).IsRightDecodableLeOmega K d := by
+  obtain ⟨hf, hf₁, hf₂, hf₁₂⟩ := linear_conditions hx hy hxy
+  exact isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_fourBlockCode hab hf
+    hf₁ hf₂ hf₁₂ hg hK hl
+
+/-- **[JurgensenKonstantinidis1997, Example 12.1, p. 598]**, decodability part, `η = ≤ω`: every
+set `K` of words `a^{2r₁+3r₂} b^{r₂} a^{r₁} b^{⌊r₁/2⌋+1}` (`r₁, r₂ ≥ 2`) of length at most `l` is
+`(δ(1, l), ≤ω)`-correcting and right `(δ(1, l), ≤ω)`-decodable with every positive delay. -/
+theorem isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_example [Inhabited α]
+    (hab : a ≠ b)
+    (hK : K ⊆ fourBlockCode a b (fun r₁ r₂ => 2 * r₁ + 3 * r₂) (fun r₁ _ => r₁ / 2 + 1))
+    (hl : ∀ w ∈ K, w.length ≤ l) :
+    (deletion 1 l : Channel α).IsCorrectingLeOmega K ∧
+      ∀ d, 0 < d → (deletion 1 l : Channel α).IsRightDecodableLeOmega K d :=
+  isCorrectingLeOmega_and_isRightDecodableLeOmega_deletion_linear hab (by decide) (by decide)
+    (by decide) (fun r₁ _ h₁ _ => by omega) hK hl
 
 end Channel
 

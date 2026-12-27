@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.MultiDDH.ControlC
 public import CslibFrontier.Crypto.Computational.ElGamal.MultiUser.Batch
 public import CslibFrontier.Crypto.Computational.Encryption.StageControl
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.IID.Event
@@ -18,6 +19,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Finite-control concrete security and sharpness witnesses for batch multi-user ElGamal
@@ -387,41 +389,6 @@ theorem isPPT_batchZeroExpAdversary (F : PrimeOrderGroupFamily) :
       polytime
     exact hg.isPPTOn.congr fun _ => rfl
 
-private theorem prob_multiUserBatchProbGame_zeroExp_false (F : DecodablePrimeOrderGroupFamily)
-    (d : ℕ → F.Desc) (users challenges : ℕ → ℕ) (n : ℕ) :
-    ProbComp.eval
-        (F.multiUserBatchProbGame d users challenges
-          (batchZeroExpAdversary F.toPrimeOrderGroupFamily) false n) =
-      PMF.pure false := by
-  simp only [multiUserBatchProbGame, batchZeroExpAdversary, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.pure_bind, Bool.false_eq_true, ↓reduceIte, undelimit_encProd,
-    encBool.injective.eq_iff, decide_eq_true_eq]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun a _ => ?_).trans
-    (PMF.bind_const _ _)
-  by_cases hval : F.batchQueriesValid (users n) (challenges n) (d n)
-      [⟨0, F.encode (d n) 0, F.encode (d n) (F.generator (d n))⟩] = true
-  · simp only [hval, ↓reduceIte, List.mapM_cons, List.mapM_nil, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind, PMF.bind_bind]
-    have hget : ∀ xs : List (F.Carrier (d n)), xs.getD 0 0 = xs.headD 0 := fun xs => by
-      cases xs <;> rfl
-    rw [hget]
-    simp only [F.eval_elGamalEncryptProb_encode, elGamalExplicitCoinPKEWith,
-      Protocols.ExplicitCoinPKE.encrypt, add_zero, pmf_norm, Function.comp_def, List.headD_cons]
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun k _ => ?_).trans
-      (PMF.bind_const _ _)
-    refine congrArg PMF.pure (Bool.eq_false_iff.mpr fun h => ?_)
-    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
-      dropDelimited_encProd, undelimit_encProd_encBits] at h
-    have hgen' := F.encode_injective (d n) h.2
-    rcases h.1 with h0 | h0
-    · rw [h0, smul_zero] at hgen'
-      exact F.generator_ne_zero (d n) hgen'.symm
-    · have hk0 : (k : ZMod (F.order (d n))) = 0 :=
-        (smul_eq_zero_iff_left (F.generator_ne_zero (d n))).mp (F.encode_injective (d n) h0)
-      rw [hk0, zero_smul] at hgen'
-      exact F.generator_ne_zero (d n) hgen'.symm
-  · simp [Bool.eq_false_iff.mpr hval]
-
 private theorem prob_multiUserBatchProbGame_zeroExp_true (F : DecodablePrimeOrderGroupFamily)
     (d : ℕ → F.Desc) {users challenges : ℕ → ℕ} {n : ℕ}
     (hu : 1 ≤ users n) (hc : 1 ≤ challenges n) :
@@ -489,8 +456,27 @@ theorem inv_order_sub_le_advantage_multiUserBatchProbGame_zeroExp
         (ProbComp.eval
           (F.multiUserBatchProbGame d users challenges
             (batchZeroExpAdversary F.toPrimeOrderGroupFamily) true n)) := by
-  rw [F.prob_multiUserBatchProbGame_zeroExp_false d users challenges n, Game.advantage_comm,
-    Game.advantage_pure_false]
+  have hfalse : Game.succProbability (ProbComp.eval
+      (F.multiUserBatchProbGame d users challenges
+        (batchZeroExpAdversary F.toPrimeOrderGroupFamily) false n)) = 0 := by
+    refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+    have hget (xs : List (F.Carrier (d n))) : xs.getD 0 0 = xs.headD 0 := by cases xs <;> rfl
+    supp_cases hb [multiUserBatchProbGame, batchZeroExpAdversary, Bool.false_eq_true,
+      apply_ite ProbComp.eval, List.mapM_cons, List.mapM_nil, hget,
+      F.eval_elGamalEncryptProb_encode, elGamalExplicitCoinPKEWith,
+      Protocols.ExplicitCoinPKE.encrypt, add_zero, undelimit_encProd,
+      encBool.injective.eq_iff, decide_eq_true_eq]
+    · refine Bool.eq_false_iff.mpr fun h => ?_
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, List.headD_cons,
+        dropDelimited_encProd, undelimit_encProd_encBits, encBits_apply] at h
+      have hgen' := F.encode_injective (d n) h.2
+      rcases h.1 with h0 | h0
+      · exact F.generator_ne_zero (d n) (by simpa only [h0, smul_zero] using hgen'.symm)
+      · have hk0 :=
+          (smul_eq_zero_iff_left (F.generator_ne_zero (d n))).mp (F.encode_injective (d n) h0)
+        exact F.generator_ne_zero (d n) (by simpa [hk0] using hgen'.symm)
+    · rfl
+  rw [Game.advantage, hfalse, NNReal.nnDist_eq, zero_tsub, tsub_zero, max_eq_right zero_le]
   let idealTrue : Game := (PMF.uniformOfFintype (ZMod (F.order (d n)))).bind fun α =>
     (PMF.uniformOfFintype (ZMod (F.order (d n)))).bind fun β => PMF.pure (decide (α = 0 ∨ β = 0))
   have hid_ge : (F.order (d n) : ℝ≥0)⁻¹ ≤ Game.succProbability idealTrue := by

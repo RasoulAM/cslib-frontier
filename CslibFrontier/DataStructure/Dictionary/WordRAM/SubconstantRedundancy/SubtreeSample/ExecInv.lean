@@ -1624,35 +1624,6 @@ private example :
   rw [hcnt1]
   exact hstep.inv
 
-private theorem exists_state_with_item_tuples {totalBits : ℕ} (buf : ItemBufEnv)
-    (hfbw : buf.fieldBits ≤ buf.w) (hst : buf.stride = 6 * buf.fieldBits + 1)
-    (ts : ℕ → ItemTuple) (s₀ : Memory.State) (hwf₀ : Memory.WellFormed buf.w s₀)
-    (hfr₀ : buf.streamBase + packedWords totalBits 1 buf.w ≤ s₀.frontier) :
-    ∀ m : ℕ, buf.itemsBitOff + m * buf.stride ≤ totalBits →
-      (∀ i < m, (ts i).ltPow buf.fieldBits) →
-      ∃ s : Memory.State, s.frontier = s₀.frontier ∧ Memory.WellFormed buf.w s ∧
-        (∀ off width, off + width ≤ buf.itemsBitOff →
-          readBitsAt buf.streamBase off width buf.w s.mem =
-            readBitsAt buf.streamBase off width buf.w s₀.mem) ∧
-        ∀ i < m, readItemTuple buf s.mem i = ts i := by
-  intro m
-  induction m with
-  | zero => exact fun _ _ => ⟨s₀, rfl, hwf₀, fun _ _ _ => rfl, fun _ _ => by omega⟩
-  | succ m ih =>
-    intro hbd hlt
-    obtain ⟨s, hfr, hwf, hpre, hprev⟩ :=
-      ih (by stride_omega [Nat.le_succ m]) fun i hi => hlt i (Nat.lt_succ_of_lt hi)
-    obtain ⟨-, hfr', hwf', hrd, hbits⟩ := (writeItemTupleGenProg_framedTriple (w := buf.w)
-      (e := buf) (idx := m) rfl hfbw hst hbd hwf (hfr₀.trans_eq hfr.symm)
-      (hlt m (Nat.lt_succ_self m))).post
-    refine ⟨_, hfr'.trans hfr, hwf', fun off k hk => (hbits off k (Or.inl (hk.trans
-      (Nat.le_add_right _ _)))).trans (hpre off k hk), fun i hi => ?_⟩
-    rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hi) with him | rfl
-    · refine (readItemTuple_congr fun off k _ h2 => hbits off k (Or.inl ?_)).trans (hprev i him)
-      dsimp only [itemSlotBitOff, itemDoneBitOff] at h2 ⊢
-      stride_omega
-    · exact hrd
-
 private theorem witness_good_root_state :
     let L := thresholdLogN 1 1
     let w := 2 * L
@@ -1732,8 +1703,9 @@ private example :
     ⟨primXL (gs₀.primCoordAt 1 h1d (ok ⟨i, hi⟩)).2,
       primXR (gs₀.primCoordAt 1 h1d (ok ⟨i, hi⟩)).2, 0, 0, 0, 0⟩ else ⟨0, 0, 0, 0, 0, 0⟩
   obtain ⟨-, -, haw, hwa, hat, hti, -, hcp, hpt⟩ := workspace_chain h
-  obtain ⟨s₁, -, hs₁_wf, hpre, hrd⟩ := exists_state_with_item_tuples (canonicalItemBuf h w 0)
-    (canonical_descFieldBits_bounds h (le_refl (2 ^ w))).2 rfl ts s₀ hs₀_wf hs₀_fr A.card
+  obtain ⟨s₁, -, hs₁_wf, -, hrd, hpre⟩ := exists_filled_item_prefix (w := w)
+    (e := canonicalItemBuf h w 0) rfl (canonical_descFieldBits_bounds h (le_refl (2 ^ w))).2 rfl
+    hs₀_wf hs₀_fr ts A.card
     ((workSubtreeItemsOffOf_add_mul_le_workBucketCntOffOf P hA_max).trans (hcp.trans hpt.le))
     fun i hi => by
       dsimp only [ts, canonicalItemBuf]

@@ -30,8 +30,27 @@ the flat user-instruction projection requires the active process's map to be inj
 The timer and context switch are abstract state updates, not privileged instructions or kernel
 code. This original fragment makes no fairness or wall-clock claim. Ownership and mappings are
 static; there are no shared writable pages, kernel/trapframe writes, page-table A/D effects,
-TLBs, dynamic mapping updates, or enforced execute permission. The kernel/Sv39 projection
-remains open in #11889. User-instruction projection reuses `StaticPageMap.step_view`.
+TLBs, dynamic mapping updates, or enforced execute permission. Privileged kernel code and Sv39
+page-table refinement are outside this module's scope. User-instruction projection reuses
+`StaticPageMap.step_view`.
+
+## Main definitions
+
+* `Process`, `Process.other`: the two scheduled process identities and their alternation (with
+  involution and non-fixed-point lemmas `Process.other_other` and `Process.other_ne`).
+* `Config`, `State`, `Event`, `Retired`: per-process page maps and quantum, saved contexts
+  and shared physical memory, and user/timer transition observations.
+* `Config.step`, `Config.lts`, `Config.OwnsWrites`: executable quantum scheduler, its labelled
+  transition system (with `.Tr` unfolding `Config.lts_tr`), and static write-ownership predicate.
+
+## Main results
+
+* `Config.user_step_view`: user transitions project to flat byte-memory steps under an
+  injective active page map.
+* `Config.changed_byte_has_owner_store`: every modified physical byte witnesses an owner's
+  store in the trace.
+* `Config.memory_eqOn_of_no_store`: write-owned physical bytes of a non-storing process are
+  preserved across arbitrary turns and timer switches.
 -/
 
 public section
@@ -48,6 +67,19 @@ inductive Process
 @[expose] def Process.other : Process → Process
   | .first => .second
   | .second => .first
+
+/-- Selecting the other process twice returns the original process. -/
+@[simp] theorem Process.other_other (process : Process) :
+    process.other.other = process := by
+  cases process <;> rfl
+
+/-- The other process is always distinct from the current process. -/
+@[simp] theorem Process.other_ne (process : Process) :
+    process.other ≠ process := by
+  cases process <;> decide
+
+attribute [scoped grind =] Process.other_other
+attribute [scoped grind .] Process.other_ne
 
 /-- Static address spaces and the positive number of retirements per timer turn. -/
 structure Config where
@@ -94,8 +126,16 @@ The timer touches neither saved contexts nor memory. A fault returns no resultin
       remaining := start.remaining - 1 }, .user start.active retired.observation⟩
 
 /-- Successful scheduler transitions. Failed executable steps are not transitions. -/
-@[expose] def Config.lts (config : Config) : LTS State Event :=
+def Config.lts (config : Config) : LTS State Event :=
   ⟨fun start event finish => config.step start = .ok ⟨finish, event⟩⟩
+
+/-- A transition in `Config.lts` is a successful `Config.step`. -/
+@[simp] theorem Config.lts_tr (config : Config) (start : State)
+    (event : Event) (finish : State) :
+    config.lts.Tr start event finish ↔ config.step start = .ok ⟨finish, event⟩ :=
+  Iff.rfl
+
+attribute [scoped grind =] Config.lts_tr
 
 /-- Every writable user byte is owned by that process. Read-only sharing is unrestricted.
 This is a static property of mappings and permissions, independent of execution. -/
@@ -113,7 +153,7 @@ theorem Config.user_step_view {config : Config} {start finish : State}
       memoryStep (config.maps process).writable
         ⟨start.contexts process, (config.maps process).view start.memory⟩ =
       .ok ⟨⟨finish.contexts process, (config.maps process).view finish.memory⟩, observation⟩ := by
-  change config.step start = .ok ⟨finish, .user process observation⟩ at step
+  rw [Config.lts_tr] at step
   unfold Config.step at step
   split at step
   · simp [Except.ok.injEq, Retired.mk.injEq] at step
@@ -137,7 +177,7 @@ private theorem step_changed {config : Config} {start finish : State} {event : E
       (position - physical).toNat < 8 ∧
       (config.maps start.active).translate (address + (position - physical)) = some position ∧
       (config.maps start.active).writable (address + (position - physical)) = true := by
-  change config.step start = .ok ⟨finish, event⟩ at step
+  rw [Config.lts_tr] at step
   unfold Config.step at step
   split at step
   · cases step

@@ -50,7 +50,7 @@ current in this way. A rejected certificate says nothing.
 
 ## Main definitions
 
-* `Cslib.Electrical.Netlist.DropsToFloor`: the failure.
+* `Cslib.Electrical.Netlist.IsDrop`, `Cslib.Electrical.Netlist.DropsToFloor`: the failure.
 * `Cslib.Electrical.SupplyFailureCert`, `Cslib.Electrical.SupplyFailureCert.check`: the certificate.
 
 ## Main results
@@ -72,20 +72,24 @@ namespace Netlist
 variable {c : Netlist} {p q : ℕ} {L : SupplyLoad} {u : Fin c.inputs → ℝ}
 
 variable (c p q L u) in
-/-- **Some load within its limits brings the supply down to the floor**: from a start at rest, there
-is a trajectory on finitely many intervals `[τ k, τ (k + 1)]`, `k ≤ n`, with a load that may jump
+/-- **A load within its limits that brings the supply down to the floor**: from a start at rest, a
+trajectory on finitely many intervals `[τ k, τ (k + 1)]`, `k ≤ n`, with a load `w k` that may jump
 between them, whose voltage from `p` to `q` is at most the floor at a time `t < τ (n + 1)`. The
 arguments are those of `HoldsUp`. -/
-@[expose] def DropsToFloor : Prop :=
-  ∃ (n : ℕ) (τ : ℕ → ℝ) (w : ℕ → ℝ → ℝ) (φ : ℕ → ℝ → Fin c.nodes → ℝ)
-    (i : ℕ → ℝ → Fin (c.withClamp p q).branches.length → ℝ),
-    (∀ k ≤ n, τ k < τ (k + 1)) ∧ c.IsRestStart p q L u (φ 0 (τ 0)) (i 0 (τ 0)) ∧
+@[expose] def IsDrop (n : ℕ) (τ : ℕ → ℝ) (w : ℕ → ℝ → ℝ) (φ : ℕ → ℝ → Fin c.nodes → ℝ)
+    (i : ℕ → ℝ → Fin (c.withClamp p q).branches.length → ℝ) : Prop :=
+  (∀ k ≤ n, τ k < τ (k + 1)) ∧ c.IsRestStart p q L u (φ 0 (τ 0)) (i 0 (τ 0)) ∧
     (∀ k ≤ n, c.IsLoadedTrajectoryOn p q u (w k) (φ k) (i k) (Icc (τ k) (τ (k + 1)))) ∧
     (∀ k < n, (c.withClamp p q).stored (φ (k + 1) (τ (k + 1))) (i (k + 1) (τ (k + 1))) =
       (c.withClamp p q).stored (φ k (τ (k + 1))) (i k (τ (k + 1)))) ∧
     (∀ k ≤ n, ∀ t ∈ Icc (τ k) (τ (k + 1)),
       L.Admits (potential (φ k t) p - potential (φ k t) q) (w k t)) ∧
     ∃ t ∈ Ico (τ n) (τ (n + 1)), potential (φ n t) p - potential (φ n t) q ≤ L.floor
+
+variable (c p q L u) in
+/-- **Some load within its limits brings the supply down to the floor**, from a start at rest and in
+a finite time (`Netlist.IsDrop`). -/
+@[expose] def DropsToFloor : Prop := ∃ n τ w φ i, c.IsDrop p q L u n τ w φ i
 
 /-- Finitely many increasing times and a time `t` in the last interval extend to an infinite
 sequence whose later intervals divide what is left of the last one after `t`. -/
@@ -114,28 +118,41 @@ private theorem exists_strictMono_extend {n : ℕ} {τ : ℕ → ℝ} (hτ : ∀
     · exact_mod_cast (by omega : 0 < k - n)
     · exact_mod_cast (by omega : k - n < k + 1 - n)
 
-/-- **A supply that a load brings down to the floor does not hold up.** -/
-theorem DropsToFloor.not_holdsUp (h : c.DropsToFloor p q L u) : ¬c.HoldsUp p q L u := fun H => by
-  obtain ⟨n, τ, w, φ, i, hτ, h₀, hφ, hs, hw, t, ht, hv⟩ := h
+/-- **A trajectory down to the floor, continued to infinitely many intervals**, as `HoldsUp` asks
+for. The intervals after the one with the number `n` are parts of it. -/
+theorem IsDrop.exists_extension {n : ℕ} {τ : ℕ → ℝ} {w : ℕ → ℝ → ℝ} {φ : ℕ → ℝ → Fin c.nodes → ℝ}
+    {i : ℕ → ℝ → Fin (c.withClamp p q).branches.length → ℝ} (h : c.IsDrop p q L u n τ w φ i) :
+    ∃ σ : ℕ → ℝ, StrictMono σ ∧ (∀ k ≤ n, σ k = τ k) ∧
+      (∀ k, Icc (σ k) (σ (k + 1)) ⊆ Icc (τ (min k n)) (τ (min k n + 1))) ∧
+      (∀ k, (c.withClamp p q).stored (φ (min (k + 1) n) (σ (k + 1)))
+          (i (min (k + 1) n) (σ (k + 1))) =
+        (c.withClamp p q).stored (φ (min k n) (σ (k + 1))) (i (min k n) (σ (k + 1)))) ∧
+      ∃ t ∈ Icc (σ n) (σ (n + 1)), potential (φ n t) p - potential (φ n t) q ≤ L.floor := by
+  obtain ⟨hτ, -, -, hs, -, t, ht, hv⟩ := h
   obtain ⟨σ, hσ, hστ, htσ, hσn⟩ := exists_strictMono_extend hτ ht
-  have hsub (k : ℕ) : Icc (σ k) (σ (k + 1)) ⊆ Icc (τ (min k n)) (τ (min k n + 1)) := by
-    rcases lt_trichotomy k n with hk | rfl | hk
+  refine ⟨σ, hσ, hστ, fun k => ?_, fun k => ?_, t, ⟨(hστ n le_rfl).trans_le ht.1, htσ⟩, hv⟩
+  · rcases lt_trichotomy k n with hk | rfl | hk
     · rw [min_eq_left hk.le, hστ k hk.le, hστ (k + 1) hk]
     · rw [min_self, hστ k le_rfl]
       exact Icc_subset_Icc_right (hσn _ k.lt_succ_self).2
     · rw [min_eq_right hk.le]
       exact Icc_subset_Icc (hσn k hk).1 (hσn _ (hk.trans k.lt_succ_self)).2
-  have hfl := H σ (fun k => w (min k n)) (fun k => φ (min k n)) (fun k => i (min k n)) hσ
-    (by simpa only [Nat.zero_min, hστ 0 n.zero_le] using h₀)
-    (fun k => Netlist.IsTrajectoryOn.mono (hφ _ (min_le_right k n)) (hsub k))
-    (fun k => ?_) (fun k s hs => hw _ (min_le_right k n) s (hsub k hs)) n t
-    ⟨(hστ n le_rfl).trans_le ht.1, htσ⟩
-  · simp only [min_self] at hfl
-    exact hfl.not_ge hv
   · rcases lt_or_ge k n with hk | hk
     · simpa only [min_eq_left hk.le, min_eq_left (Nat.succ_le_iff.2 hk), hστ (k + 1) hk]
         using hs k hk
     · rw [min_eq_right hk, min_eq_right (hk.trans k.le_succ)]
+
+/-- **A supply that a load brings down to the floor does not hold up.** -/
+theorem DropsToFloor.not_holdsUp (h : c.DropsToFloor p q L u) : ¬c.HoldsUp p q L u := fun H => by
+  obtain ⟨n, τ, w, φ, i, h⟩ := h
+  obtain ⟨σ, hσ, hστ, hsub, hs, t, ht, hv⟩ := h.exists_extension
+  obtain ⟨-, h₀, hφ, -, hw, -⟩ := h
+  have hfl := H σ (fun k => w (min k n)) (fun k => φ (min k n)) (fun k => i (min k n)) hσ
+    (by simpa only [Nat.zero_min, hστ 0 n.zero_le] using h₀)
+    (fun k => Netlist.IsTrajectoryOn.mono (hφ _ (min_le_right k n)) (hsub k)) hs
+    (fun k s hs => hw _ (min_le_right k n) s (hsub k hs)) n t ht
+  simp only [min_self] at hfl
+  exact hfl.not_ge hv
 
 end Netlist
 
@@ -353,15 +370,21 @@ namespace SupplyFailureCert
 
 variable {cert : SupplyFailureCert} {c : Netlist} {p q : ℕ} {L : SupplyLoad} {u : List ℚ}
 
-/-- The pieces of an accepted certificate, up to the last one, have been checked. -/
-private theorem check_piece (h : cert.check c p q L u = true) {k : ℕ}
-    (hk : k ≤ cert.pieces.length - 1) : (cert.piece k).check c p q L u = true := by
-  simp only [check, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff_exists_mem,
-    List.all_eq_true] at h
+/-- An accepted certificate has at least one piece, so the indices up to the last one are valid. -/
+private theorem piece_mem (h : cert.check c p q L u = true) {k : ℕ}
+    (hk : k ≤ cert.pieces.length - 1) : cert.piece k ∈ cert.pieces := by
+  simp only [check, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff_exists_mem] at h
   have hn := List.length_pos_iff_exists_mem.2 h.1.2
   have hk' : k < cert.pieces.length := by omega
   rw [piece, List.getD_eq_getElem _ _ hk']
-  exact h.2 _ (List.getElem_mem hk')
+  exact List.getElem_mem hk'
+
+/-- The pieces of an accepted certificate, up to the last one, have been checked. -/
+private theorem check_piece (h : cert.check c p q L u = true) {k : ℕ}
+    (hk : k ≤ cert.pieces.length - 1) : (cert.piece k).check c p q L u = true := by
+  have hm := piece_mem h hk
+  simp only [check, Bool.and_eq_true, List.all_eq_true] at h
+  exact h.2 _ hm
 
 /-- The duration of a checked piece is positive, and it has no unknowns beyond those of the
 circuit. -/
@@ -393,10 +416,15 @@ private theorem isRestStart (h : cert.check c p q L u = true) :
   rw [hv]
   rfl
 
-/-- **An accepted certificate proves that a load brings the supply down to the floor.** -/
-theorem dropsToFloor_of_check (h : cert.check c p q L u = true) :
-    c.DropsToFloor p q L fun j => (u.getD j 0 : ℝ) := by
+/-- **The trajectory of an accepted certificate.** The voltage is continuous on each interval, and
+the load current at its start is the constant coefficient of the polynomial of one of the pieces. -/
+theorem exists_isDrop_of_check (h : cert.check c p q L u = true) :
+    ∃ τ w φ i, c.IsDrop p q L (fun j => (u.getD j 0 : ℝ)) (cert.pieces.length - 1) τ w φ i ∧
+      ∀ k ≤ cert.pieces.length - 1,
+        Continuous (fun t => potential (φ k t) p - potential (φ k t) q) ∧
+          ∃ P ∈ cert.pieces, w k (τ k) = (evalAt (P.load c) 0 : ℚ) := by
   have h₀ := isRestStart h
+  have hm {k} (hk) := piece_mem (k := k) h hk
   have hP {k} (hk) := check_piece (k := k) h hk
   have hf {k} (hk) := piece_facts (k := k) h hk
   simp only [check, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at h
@@ -409,9 +437,10 @@ theorem dropsToFloor_of_check (h : cert.check c p q L u = true) :
     rw [add_sub_cancel_left, mul_div_cancel_right₀ _ (hf hk).1.ne']
   have hstart {k} : (τ k - τ k) / ((cert.piece k).duration : ℝ) = 0 := by
     rw [sub_self, zero_div]
-  refine ⟨n, τ, _, _, _, fun k hk => ?_, ?_,
+  refine ⟨τ, _, _, _, ⟨fun k hk => ?_, ?_,
     fun k hk => hτ k ▸ (cert.piece k).isLoadedTrajectoryOn hc (hP hk) (τ k), fun k hk => ?_,
-    fun k hk t ht => ?_, τ n + cert.time * (cert.piece n).duration, ⟨?_, ?_⟩, ?_⟩
+    fun k hk t ht => ?_, τ n + cert.time * (cert.piece n).duration, ⟨?_, ?_⟩, ?_⟩,
+    fun k hk => ⟨?_, _, hm hk, ?_⟩⟩
   · exact hτ k ▸ lt_add_of_pos_right _ (hf hk).1
   · simpa only [hstart] using h₀
   · have hend := hsub hk.le 1
@@ -428,6 +457,15 @@ theorem dropsToFloor_of_check (h : cert.check c p q L u = true) :
     linarith
   · rw [SupplyPiece.potential_values (hf le_rfl).2, hsub le_rfl, aeval_ratCast]
     exact Rat.cast_le.2 hv
+  · simp only [SupplyPiece.potential_values (hf hk).2]
+    exact (Polynomial.continuous_aeval _).comp (by fun_prop)
+  · simpa only [hstart, Rat.cast_zero] using aeval_ratCast ((cert.piece k).load c) 0
+
+/-- **An accepted certificate proves that a load brings the supply down to the floor.** -/
+theorem dropsToFloor_of_check (h : cert.check c p q L u = true) :
+    c.DropsToFloor p q L fun j => (u.getD j 0 : ℝ) :=
+  let ⟨τ, w, φ, i, h, _⟩ := exists_isDrop_of_check h
+  ⟨_, τ, w, φ, i, h⟩
 
 /-- **A supply cannot both fail and hold up**: if a failure is accepted, no `SupplyFloorCert` is. -/
 theorem check_eq_false (h : cert.check c p q L u = true) (cert' : SupplyFloorCert) :

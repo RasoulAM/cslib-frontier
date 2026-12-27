@@ -104,6 +104,18 @@ theorem Valid.degrees_ne_nil {B : BlockTables K D} (v : B.Valid) : B.degrees ≠
   have h := v.positions
   simp [empty, divisor] at h
 
+/-- A valid block has a positive refresh resolution and power: the refresh of a bundle of old
+width `1` has positive width `power * z` for a direction `z` at most the resolution. -/
+theorem Valid.resolution_mul_power_pos {B : BlockTables K D} (v : B.Valid) :
+    0 < B.resolution * B.power := by
+  obtain ⟨z, -, hw, -⟩ := v.refresh Unit ⟨Equiv.refl _, fun _ => Equiv.refl _, fun _ _ => 1⟩
+  have h := hw () (0, ⟨0, Nat.two_pow_pos _⟩, ⟨0, Nat.two_pow_pos _⟩)
+  refine Nat.pos_of_ne_zero fun h0 => ?_
+  rcases Nat.mul_eq_zero.mp h0 with hr | hp
+  · have hz (a) : (z () a).val = 0 := by have := (z () a).isLt; omega
+    simp [PortRefresh.BundlePlan.blockWidth, hz] at h
+  · simp [PortRefresh.BundlePlan.blockWidth, hp] at h
+
 /-- Positive divisors and selector capacities of the chosen physical tables. -/
 structure Encoding : Prop where
   /-- Positive shrinking demand resolution. -/

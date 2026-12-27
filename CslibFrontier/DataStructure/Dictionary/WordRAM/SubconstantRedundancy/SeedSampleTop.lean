@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.DfsCoordSpec
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SeedSampleBase
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.RouteZeroProg
 import CslibFrontier.Tactic.StrideOmega
 import CslibFrontier.Tactic.ValidProg.Cost
 
@@ -20,7 +21,9 @@ import CslibFrontier.Tactic.ValidProg.Cost
 Realizes the top-level (`ℓ = 0`) node-seed rejection sampler on the Word RAM
 ([LiLiangYuZhou2024], Section 5.5, Algorithm 4, `arXiv:2310.20536v1`, PDF p. 34 / printed p. 33).
 Builds atop `SeedSampleBase`, `DfsCoordSpec`, `BitstreamSample`, and `RejectionLoop` for any
-contiguous sentinel-padded key interval `{keyStart, ..., keyStart + len - 1}`:
+contiguous sentinel-padded key interval `{keyStart, ..., keyStart + len - 1}` without forming
+`keyStart + i` in a register (splitting via `Ops.paddedSplitZeroGenProg` under `Fits w keyStart`
+and `len < 2 ^ cntBits ≤ 2 ^ w`):
 
 1. **Deterministic top-level router check (`checkTopRouterRangeGenProg`)**: zeroes the `2 ^ s₀`
    bitstream bucket counters via `zeroBucketLoopProg`, evaluates `P.routerRound 0 θ` across
@@ -36,12 +39,12 @@ contiguous sentinel-padded key interval `{keyStart, ..., keyStart + len - 1}`:
 ## Main definitions
 
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SeedSampleTop.TopRouterRangeEnv`,
-  `encTopRouterRangeEnv`, `checkTopRouterRangeGenProg`, `CheckTopRouterRangePre`: `29`-word
+  `encTopRouterRangeEnv`, `checkTopRouterRangeGenProg`, `CheckTopRouterRangePre`: `28`-word
   environment, deterministic checker program, and safety domain for `[keyStart, keyStart + len)`.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SeedSampleTop.topRouterTrialBudget`:
   pure arithmetic cost bound for a single top-level trial.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SeedSampleTop.TopRouterTrialInput`,
-  `encTopRouterTrialInput`, `trialTopRouterRangeGenProg`, `TrialTopRouterRangePre`: `34`-word
+  `encTopRouterTrialInput`, `trialTopRouterRangeGenProg`, `TrialTopRouterRangePre`: `33`-word
   trial input structure, randomized trial program, and safety domain.
 
 ## Main results
@@ -93,8 +96,6 @@ structure TopRouterRangeEnv where
   cnt : BucketCntEnv
   /-- Top-level branching bit width `P.branchBits 0`. -/
   branchBits : ℕ
-  /-- Bitmask `2 ^ branchBits - 1`. -/
-  maskBranch : ℕ
   /-- First key in `[0, P.paddedUniv)`. -/
   keyStart : ℕ
   /-- Number of contiguous keys `[keyStart, keyStart + len)`. -/
@@ -105,18 +106,17 @@ structure TopRouterRangeEnv where
   nHigh1 : ℕ
   deriving DecidableEq
 
-/-- Faithful `29`-word register encoding of `TopRouterRangeEnv`. -/
+/-- Faithful `28`-word register encoding of `TopRouterRangeEnv`. -/
 word_enc_structure encTopRouterRangeEnv : TopRouterRangeEnv where
   rp : encRouterEvalParams,
   cnt : encBucketCntEnv,
   branchBits : wordWords,
-  maskBranch : wordWords,
   keyStart : wordWords,
   len : wordWords,
   nLow1 : wordWords,
   nHigh1 : wordWords
 
-instance : WordEncoding TopRouterRangeEnv := ⟨29, encTopRouterRangeEnv⟩
+instance : WordEncoding TopRouterRangeEnv := ⟨28, encTopRouterRangeEnv⟩
 
 private noncomputable def topBktAt (P : TreeSchedule) (θ : P.RouterSeed 0)
     (keyStart len : ℕ) (hkl : keyStart + len ≤ P.paddedUniv) (i : ℕ) : ℕ :=
@@ -175,11 +175,9 @@ private theorem card_filter_range_eq_bucketLoad (P : TreeSchedule) (θ : P.Route
 
 private def topRangeCntStepProg : TopRouterRangeEnv × ℕ → Memory.Prog ℕ
   | (e, i) => do
-    let key := e.keyStart + i
-    let lo := key &&& e.maskBranch
-    let hi := key >>> e.branchBits
-    let r ← routerRoundGenProg (e.rp, hi)
-    let b := lo ^^^ r
+    let sp ← Ops.paddedSplitZeroGenProg ((e.keyStart, e.branchBits), (1, i))
+    let r ← routerRoundGenProg (e.rp, sp.2)
+    let b := sp.1 ^^^ r
     let cur ← readBitsAtGenProg
       ⟨e.cnt.streamBase, e.cnt.cntBitOff + b * e.cnt.cntBits, e.cnt.cntBits, e.cnt.w⟩
     writeBitsAtGenProg
@@ -190,45 +188,63 @@ private def topRangeCntStepProg : TopRouterRangeEnv × ℕ → Memory.Prog ℕ
 private def TopRangeCntStepPre (w : ℕ) : TopRouterRangeEnv × ℕ → Memory.State → Prop
   | (e, i), s =>
     ∃ totalBits,
-      i < e.len ∧ Fits w (e.keyStart + e.len) ∧
-      e.maskBranch = 2 ^ e.branchBits - 1 ∧
+      i < e.len ∧ Fits w e.keyStart ∧ Fits w e.len ∧
+      1 ≤ e.branchBits ∧
       e.cnt.numBuckets = 2 ^ e.branchBits ∧
       BucketCntValid w totalBits e.cnt s ∧
-      RouterRoundPre w (e.rp, (e.keyStart + i) >>> e.branchBits) s ∧
+      RouterRoundPre w (e.rp, (e.keyStart + i) / 2 ^ e.branchBits) s ∧
       (let r := (Memory.spec 0).clientResult s
-          (routerRoundGenProg (e.rp, (e.keyStart + i) >>> e.branchBits))
+          (routerRoundGenProg (e.rp, (e.keyStart + i) / 2 ^ e.branchBits))
        let s₁ := (Memory.spec 0).clientState s
-          (routerRoundGenProg (e.rp, (e.keyStart + i) >>> e.branchBits))
-       let b := ((e.keyStart + i) &&& e.maskBranch) ^^^ r
+          (routerRoundGenProg (e.rp, (e.keyStart + i) / 2 ^ e.branchBits))
+       let b := ((e.keyStart + i) % 2 ^ e.branchBits) ^^^ r
        r < 2 ^ e.branchBits ∧ s₁.frontier = s.frontier ∧
        readBitsAt e.cnt.streamBase (e.cnt.cntBitOff + b * e.cnt.cntBits)
          e.cnt.cntBits w s₁.mem + 1 < 2 ^ e.cnt.cntBits)
+
+private theorem topRange_split_fits {w totalBits cntBitOff cntBits s₀ keyStart len i : ℕ}
+    (hi : i < len) (hks : Fits w keyStart) (hlen : Fits w len) (hs₁ : 1 ≤ s₀)
+    (hcb1 : 1 ≤ cntBits) (hcnt_bd : cntBitOff + 2 ^ s₀ * cntBits ≤ totalBits)
+    (hfit_tb : Fits w totalBits) :
+    s₀ < w ∧ 2 * 2 ^ s₀ ≤ 2 ^ w ∧ (keyStart + i) / 2 ^ s₀ < 2 ^ w := by
+  have hnb_le : 2 ^ s₀ ≤ totalBits := (Nat.le_mul_of_pos_right _ hcb1).trans (by omega)
+  have hs_lt : s₀ < w :=
+    (Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp (hnb_le.trans_lt hfit_tb)
+  have h2B : 2 * 2 ^ s₀ ≤ 2 ^ w := by
+    have hp := Nat.pow_le_pow_right Nat.two_pos (Nat.succ_le_of_lt hs_lt)
+    rw [Nat.pow_succ] at hp
+    omega
+  have hks' : keyStart < 2 ^ w := hks
+  have hlen' : len < 2 ^ w := hlen
+  have h2_le : 2 ≤ 2 ^ s₀ := by
+    have hp := Nat.pow_le_pow_right Nat.two_pos hs₁
+    rwa [pow_one] at hp
+  exact ⟨hs_lt, h2B,
+    Nat.div_lt_of_lt_mul (lt_of_lt_of_le (by omega) (Nat.mul_le_mul_right (2 ^ w) h2_le))⟩
 
 private theorem realizesBounded_topRangeCntStep :
     RealizesBounded .exact topRangeCntStepProg
       (WordEncoding.encode (α := TopRouterRangeEnv × ℕ))
       (WordEncoding.encode (α := ℕ))
       TopRangeCntStepPre (fun _ _ => 0) := by
+  have hps := Ops.realizesBounded_paddedSplitZeroGen
   have hrr := realizesBounded_routerRoundGen
   have hr := realizesBounded_readBitsAtGen
   have hw0 := realizesBounded_writeBitsAtGen
   realize
   all_goals (
     rcases d with ⟨e, i⟩
-    obtain ⟨totalBits, hi_lt, hfit_kl, hmb_eq, hnb_eq,
+    obtain ⟨totalBits, hi_lt, hfit_ks, hfit_len, hbb1, hnb_eq,
       ⟨rfl, hcb1, hcbw, hfit_tb, hbd, hfr⟩, hrr_pre, hr_lt, hfr1, hcur_lt⟩ := h
-    set key := e.keyStart + i
-    set lo := key &&& e.maskBranch
-    set r := (Memory.spec 0).clientResult s (routerRoundGenProg (e.rp, key >>> e.branchBits))
-    set s₁ := (Memory.spec 0).clientState s (routerRoundGenProg (e.rp, key >>> e.branchBits))
-    have hnb_le_tb : e.cnt.numBuckets ≤ totalBits :=
-      (Nat.le_mul_of_pos_right _ hcb1).trans (by omega)
-    have hbb_w : e.branchBits < e.cnt.w :=
-      (Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp ((hnb_eq ▸ hnb_le_tb).trans_lt hfit_tb)
-    have hlo_lt : lo < 2 ^ e.branchBits := by
-      dsimp only [lo]
-      rw [hmb_eq, Nat.and_two_pow_sub_one_eq_mod]
-      exact Nat.mod_lt _ (Nat.two_pow_pos _)
+    obtain ⟨hbb_w, h2B, hq_lt⟩ := topRange_split_fits hi_lt hfit_ks hfit_len hbb1 hcb1
+      (hnb_eq ▸ hbd) hfit_tb
+    obtain ⟨hsp_res, hsp_st⟩ :=
+      (Ops.paddedSplitZero_framedTriple 0 e.keyStart e.branchBits 1 i s).post
+    rw [Ops.paddedSplitZero_sentinel_eq] at hsp_res
+    set lo := (e.keyStart + i) % 2 ^ e.branchBits
+    set r := (Memory.spec 0).clientResult s
+      (routerRoundGenProg (e.rp, (e.keyStart + i) / 2 ^ e.branchBits))
+    have hlo_lt : lo < 2 ^ e.branchBits := Nat.mod_lt _ (Nat.two_pow_pos _)
     have hpos_lt : e.cnt.cntBitOff + (lo ^^^ r) * e.cnt.cntBits < totalBits := by
       have hm' : (lo ^^^ r) * e.cnt.cntBits + e.cnt.cntBits ≤ e.cnt.numBuckets * e.cnt.cntBits := by
         have hb_lt : lo ^^^ r < e.cnt.numBuckets := hnb_eq.symm ▸ Nat.xor_lt_two_pow hlo_lt hr_lt
@@ -236,17 +252,19 @@ private theorem realizesBounded_topRangeCntStep :
       omega
     have hpow_le : 2 ^ e.cnt.cntBits ≤ 2 ^ e.cnt.w := Nat.pow_le_pow_right Nat.two_pos hcbw
     have hpow_bb : 2 ^ e.branchBits < 2 ^ e.cnt.w := Nat.pow_lt_pow_right Nat.one_lt_two hbb_w
-    have hkey_lt : key < 2 ^ e.cnt.w := lt_of_lt_of_le (by omega) hfit_kl.le
+    try rw [hsp_st]
+    try rw [hsp_res]
     try rw [clientState_readBitsAtGenProg]
     try rw [clientResult_readBitsAtGenProg]
     first
+      | exact Nat.one_lt_two_pow_iff.mpr (by omega)
+      | exact ⟨hfit_ks, hi_lt.trans hfit_len, h2B, fun _ => hq_lt⟩
       | exact hrr_pre
-      | exact hkey_lt
       | exact (Nat.xor_lt_two_pow hlo_lt hr_lt).trans hpow_bb
       | exact ⟨totalBits, rfl, by omega, hcbw, hpos_lt, hfr1.symm ▸ hfr⟩
       | exact hcur_lt.trans_le hpow_le
       | exact hpos_lt.trans hfit_tb
-      | exact lt_of_le_of_lt (by omega : i + 1 ≤ e.keyStart + e.len) hfit_kl)
+      | exact lt_of_le_of_lt (by omega : i + 1 ≤ e.len) hfit_len)
 
 private def topRangeCntLoopProg : (TopRouterRangeEnv × ℕ) × ℕ → Memory.Prog ℕ
   | ((e, b), fuel) => iterate topRangeCntStepProg e fuel b
@@ -366,7 +384,7 @@ private theorem topRangeCntStep_framed {P : TreeSchedule}
     (hcb1 : 1 ≤ cntBits) (hcbw : cntBits ≤ w)
     (hcnt_bd : cntBitOff + 2 ^ P.branchBits 0 * cntBits ≤ totalBits)
     (hk : k < len) (hlen_lt : len < 2 ^ cntBits) (hkl_le : keyStart + len ≤ P.paddedUniv)
-    (hfit_kl : Fits w (keyStart + len))
+    (hfit_ks : Fits w keyStart)
     {θ : P.RouterSeed 0}
     (hθ : extractRouterSeed P 0 streamBase seedBitOff n_clmul w s.mem = θ)
     (hcnt : ∀ b < 2 ^ P.branchBits 0,
@@ -375,7 +393,7 @@ private theorem topRangeCntStep_framed {P : TreeSchedule}
     let e : TopRouterRangeEnv :=
       { rp := mkRouterEvalParams P 0 w streamBase seedBitOff clmulBase scratchBase n_clmul
         cnt := ⟨w, streamBase, cntBitOff, cntBits, 2 ^ P.branchBits 0⟩
-        branchBits := P.branchBits 0, maskBranch := 2 ^ P.branchBits 0 - 1
+        branchBits := P.branchBits 0
         keyStart := keyStart, len := len, nLow1 := P.nLow 1, nHigh1 := P.nHigh 1 }
     let S := routerScratchSet w e.rp ∪ Set.Ico streamBase (streamBase + packedWords totalBits 1 w)
     TopRangeCntStepPre w (e, k) s ∧
@@ -393,16 +411,15 @@ private theorem topRangeCntStep_framed {P : TreeSchedule}
   classical
   intro e S
   have hw_pos : 0 < w := Nat.lt_of_lt_of_le hcb1 hcbw
+  have h0d : 0 < P.depth := lt_of_lt_of_le (by decide) P.two_le_depth
+  have hbb1 : 1 ≤ P.branchBits 0 := P.branchBits_pos 0 h0d
+  have hfit_len : Fits w len := hlen_lt.trans_le (Nat.pow_le_pow_right Nat.two_pos hcbw)
+  obtain ⟨_, _, hq_lt⟩ := topRange_split_fits hk hfit_ks hfit_len hbb1 hcb1 hcnt_bd hr₀.hfit_tb
   let z : Fin (P.routerRightUniv 0) := ⟨(keyStart + k) / 2 ^ P.branchBits 0,
     Nat.div_lt_of_lt_mul (P.two_pow_branchBits_mul_routerRightUniv_zero.symm ▸ (by omega))⟩
-  obtain ⟨hrp_pre, hrp_ft⟩ := routerRoundProg_spec hr₀ hwf₀
-    (lt_of_lt_of_le (by decide) P.two_le_depth) hseed_bd z
-    (lt_of_le_of_lt (Nat.div_le_self _ _) (lt_of_lt_of_le (by omega) hfit_kl.le))
+  obtain ⟨hrp_pre, hrp_ft⟩ := routerRoundProg_spec hr₀ hwf₀ h0d hseed_bd z hq_lt
   obtain ⟨r_val, s_r, hrp_res, hs_r, hrp_ft_eq, -, hrp_res_eq,
       hrp_fr, hrp_wf, hrp_rdy, hrp_st, hrp_low⟩ := hrp_ft.exists_eq
-  have hshr_eq : (keyStart + k) >>> P.branchBits 0 = z.val := Nat.shiftRight_eq_div_pow _ _
-  have hlo_eq : (keyStart + k) &&& (2 ^ P.branchBits 0 - 1) = (keyStart + k) % 2 ^ P.branchBits 0 :=
-    Nat.and_two_pow_sub_one_eq_mod _ _
   set b := ((keyStart + k) % 2 ^ P.branchBits 0) ^^^ (P.routerRound 0 θ z).val
   have hb_lt : b < 2 ^ P.branchBits 0 :=
     Nat.xor_lt_two_pow (Nat.mod_lt _ (Nat.two_pow_pos _)) (P.routerRound 0 θ z).isLt
@@ -413,41 +430,42 @@ private theorem topRangeCntStep_framed {P : TreeSchedule}
       topCntPrefix P θ keyStart len hkl_le k b :=
     (readBitsAt_congr hw_pos hpos_lt hrp_st).trans (hcnt b hb_lt)
   have hcur_lt : topCntPrefix P θ keyStart len hkl_le k b + 1 < 2 ^ cntBits :=
-    (Nat.succ_le_succ ((Finset.card_filter_le (Finset.range k)
-      (fun i => topBktAt P θ keyStart len hkl_le i = b)).trans (Finset.card_range k).le)).trans_lt
-      (Nat.lt_of_le_of_lt hk hlen_lt)
+    (Nat.succ_le_succ ((Finset.card_filter_le (Finset.range k) _).trans
+      (Finset.card_range k).le)).trans_lt (Nat.lt_of_le_of_lt hk hlen_lt)
   have hr_val : r_val = (P.routerRound 0 θ z).val := hrp_res_eq.trans (by rw [hθ])
-  have hrp_ft' : Memory.FramedTriple w s
-      (routerRoundGenProg (e.rp, (keyStart + k) >>> P.branchBits 0))
-      (routerRoundCostBound P 0 n_clmul) (routerScratchSet w e.rp)
-      fun r' t' => r' = (P.routerRound 0 θ z).val ∧ t' = s_r :=
-    (hshr_eq.symm ▸ hrp_ft_eq).mono le_rfl fun _ _ ⟨h1, h2⟩ => ⟨h1.trans hr_val, h2⟩
-  have hfr_r := hrp_fr.symm ▸ hr₀.hfr_st
-  have hrd_ft := readBitsAtGenProg_framedTriple
-    (a := ⟨streamBase, cntBitOff + b * cntBits, cntBits, w⟩)
-    (totalBits := totalBits) rfl hw_pos hpos_lt hfr_r
-  have hwr_ft := writeBitsAtGenProg_framedTriple_unit (w := w) (base := streamBase)
-    (endBit := totalBits) (bitPos := cntBitOff + b * cntBits) (width := cntBits)
-    (val := topCntPrefix P θ keyStart len hkl_le k b + 1) hcbw hpos_lt hrp_wf hfr_r
-  refine ⟨⟨totalBits, hk, hfit_kl, rfl, rfl, ⟨rfl, hcb1, hcbw, hr₀.hfit_tb, hcnt_bd, hr₀.hfr_st⟩,
-      hshr_eq ▸ hrp_pre, hshr_eq ▸ hrp_res ▸ hr_val ▸ (P.routerRound 0 θ z).isLt,
-      hshr_eq ▸ hs_r.symm ▸ hrp_fr, by
-        rw [hlo_eq, hshr_eq, hrp_res, hr_val, hs_r]
-        exact hcur_eq.symm ▸ hcur_lt⟩, ?_⟩
+  have hz_eq : (keyStart + k) / 2 ^ P.branchBits 0 = z.val := rfl
+  refine ⟨⟨totalBits, hk, hfit_ks, hfit_len, hbb1, rfl,
+      ⟨rfl, hcb1, hcbw, hr₀.hfit_tb, hcnt_bd, hr₀.hfr_st⟩, hrp_pre,
+      (hrp_res.trans hr_val).le.trans_lt (P.routerRound 0 θ z).isLt,
+      (congrArg Memory.State.frontier hs_r).trans hrp_fr, by
+        rw [hz_eq, hrp_res, hr_val, hs_r]
+        exact (congrArg (· + 1) hcur_eq).le.trans_lt hcur_lt⟩, ?_⟩
   unfold topRangeCntStepProg
   dsimp only [e]
-  framed_triple [hlo_eq, hcur_eq]
-  · exact Set.subset_union_left
-  · have hbkt : topBktAt P θ keyStart len hkl_le k = b := by
-      dsimp only [topBktAt]
-      exact dite_eq_left hk
-    obtain ⟨hwf', hcnt', hlow'⟩ := topCntPrefix_writeBitsAt hw_pos hcbw hcb1 hdisj_sc
-      hcnt_bd hpos_lt hb_lt hbkt hcur_lt rfl hrp_wf hrp_st hrp_low hcnt
-    exact ⟨rfl, hrp_fr, hwf', hrp_rdy.congr_outside le_rfl (fun a _ _ =>
-        writeBitsAt_outside hw_pos hpos_lt _ _ (fun ⟨h1, _⟩ => by omega)), hcnt', hlow',
-      fun off width hlt hob => (readBitsAt_writeBitsAt_of_disjoint hw_pos
-        (by rcases hob with h1 | h2 <;> [right; left] <;> omega) _ _).trans
-        (readBitsAt_congr hw_pos hlt hrp_st)⟩
+  refine (Memory.FramedTriple.bind_same (c₂ := routerRoundCostBound P 0 n_clmul + 6)
+    (((Ops.paddedSplitZero_framedTriple w keyStart (P.branchBits 0) 1 k s).frame_mono
+      (Set.empty_subset S)).mono le_rfl fun sp t ⟨hsp, ht⟩ => ?_)).mono
+    (Nat.zero_add _).le fun _ _ h => h
+  rw [hsp, Ops.paddedSplitZero_sentinel_eq, ht]
+  refine Memory.FramedTriple.bind_same (c₂ := 6)
+    ((hrp_ft_eq.frame_mono Set.subset_union_left).mono le_rfl fun r' t₁ ⟨hr', ht₁⟩ => ?_)
+  rw [hr', hr_val, ht₁]
+  refine readBitsAtGenProg_framedTriple_bind (c₂ := 4) hw_pos streamBase
+    (cntBitOff + b * cntBits) cntBits hpos_lt (hrp_fr.symm ▸ hr₀.hfr_st) ?_
+  rw [hcur_eq]
+  refine Memory.FramedTriple.bind_same (c₂ := 0)
+    (((writeBitsAtGenProg_framedTriple_unit (endBit := totalBits)
+      (val := topCntPrefix P θ keyStart len hkl_le k b + 1) hcbw hpos_lt hrp_wf
+      (hrp_fr.symm ▸ hr₀.hfr_st)).frame_mono Set.subset_union_right).mono le_rfl
+      fun _ t₂ ⟨_, ht₂⟩ => ?_)
+  rw [ht₂]
+  obtain ⟨hwf', hcnt', hlow'⟩ := topCntPrefix_writeBitsAt hw_pos hcbw hcb1 hdisj_sc
+    hcnt_bd hpos_lt hb_lt (dite_eq_left hk) hcur_lt rfl hrp_wf hrp_st hrp_low hcnt
+  exact Memory.FramedTriple.pure ⟨rfl, hrp_fr, hwf', hrp_rdy.congr_outside le_rfl (fun a _ _ =>
+      writeBitsAt_outside hw_pos hpos_lt _ _ (fun ⟨h1, _⟩ => by omega)), hcnt', hlow',
+    fun off width hlt hob => (readBitsAt_writeBitsAt_of_disjoint hw_pos
+      (hob.symm.imp (fun _ => by omega) (fun _ => by omega)) _ _).trans
+      (readBitsAt_congr hw_pos hlt hrp_st)⟩
 
 private theorem topRangeCntLoop_iter_spec {P : TreeSchedule}
     {w totalBits streamBase seedBitOff clmulBase scratchBase n_clmul cntBitOff cntBits
@@ -464,14 +482,13 @@ private theorem topRangeCntLoop_iter_spec {P : TreeSchedule}
       cntBitOff + 2 ^ P.branchBits 0 * cntBits ≤ seedBitOff)
     (hlen_lt : len < 2 ^ cntBits)
     (hkl_le : keyStart + len ≤ P.paddedUniv)
-    (hfit_kl : Fits w (keyStart + len))
+    (hfit_ks : Fits w keyStart)
     (hzero : ∀ b < 2 ^ P.branchBits 0,
       readBitsAt streamBase (cntBitOff + b * cntBits) cntBits w s₀.mem = 0) :
     let e : TopRouterRangeEnv :=
       { rp := mkRouterEvalParams P 0 w streamBase seedBitOff clmulBase scratchBase n_clmul
         cnt := ⟨w, streamBase, cntBitOff, cntBits, 2 ^ P.branchBits 0⟩
         branchBits := P.branchBits 0
-        maskBranch := 2 ^ P.branchBits 0 - 1
         keyStart := keyStart
         len := len
         nLow1 := P.nLow 1
@@ -536,7 +553,7 @@ private theorem topRangeCntLoop_iter_spec {P : TreeSchedule}
             hbits pos 1 (by omega)
               (by rcases hdisj_seed_cnt with h1' | h2' <;> [left; right] <;> omega)
         obtain ⟨hpre, hft⟩ := topRangeCntStep_framed hsr hswf hdisj_cl hdisj_sc hseed_bd
-          hcb1 hcbw hcnt_bd hk hlen_lt hkl_le hfit_kl hseed_eq hcnt
+          hcb1 hcbw hcnt_bd hk hlen_lt hkl_le hfit_ks hseed_eq hcnt
         refine ⟨hpre, hft.mono le_rfl fun st' s' ⟨hst', hfr', hwf', hrdy', hcnt', hlow', hbits'⟩ =>
           ⟨hst', hfr'.trans hsfr, hwf', hrdy', hcnt', fun a ha => (hlow' a ha).trans (hlow a ha),
             fun off width hlt hob => (hbits' off width hlt hob).trans (hbits off width hlt hob)⟩⟩)
@@ -544,7 +561,8 @@ private theorem topRangeCntLoop_iter_spec {P : TreeSchedule}
   dsimp only [topRangeCntLoopProg]
   refine ⟨hL.1, hL.2.mono (Nat.mul_comm _ _).le fun _ _ h => h⟩
 
-/-- Framed specification of `checkTopRouterRangeGenProg` on `[keyStart, keyStart + len)`. -/
+/-- Framed specification of `checkTopRouterRangeGenProg` on `[keyStart, keyStart + len)`, requiring
+only `Fits w keyStart` (not `Fits w (keyStart + len)`). -/
 theorem checkTopRouterRange_spec {P : TreeSchedule}
     {w totalBits streamBase seedBitOff clmulBase scratchBase n_clmul cntBitOff cntBits
       keyStart len : ℕ} {s₀ : Memory.State}
@@ -560,12 +578,11 @@ theorem checkTopRouterRange_spec {P : TreeSchedule}
       cntBitOff + 2 ^ P.branchBits 0 * cntBits ≤ seedBitOff)
     (hlen_lt : len < 2 ^ cntBits)
     (hkl_le : keyStart + len ≤ P.paddedUniv)
-    (hfit_kl : Fits w (keyStart + len)) :
+    (hfit_ks : Fits w keyStart) :
     let e : TopRouterRangeEnv :=
       { rp := mkRouterEvalParams P 0 w streamBase seedBitOff clmulBase scratchBase n_clmul
         cnt := ⟨w, streamBase, cntBitOff, cntBits, 2 ^ P.branchBits 0⟩
         branchBits := P.branchBits 0
-        maskBranch := 2 ^ P.branchBits 0 - 1
         keyStart := keyStart
         len := len
         nLow1 := P.nLow 1
@@ -610,7 +627,7 @@ theorem checkTopRouterRange_spec {P : TreeSchedule}
         dsimp only [e] at h1
         omega
   obtain ⟨hc_safe, hc_ft⟩ := topRangeCntLoop_iter_spec hr1 hz_wf hdisj_cl hdisj_sc hseed_bd
-    hcb1 hcbw hcnt_bd hdisj_seed_cnt hlen_lt hkl_le hfit_kl hz_zero
+    hcb1 hcbw hcnt_bd hdisj_seed_cnt hlen_lt hkl_le hfit_ks hz_zero
   obtain ⟨_, s₂, _, hs₂_eq, hc_ft_eq, _, hc_fr, hc_wf, hc_rdy, hc_cnt, hc_low, hc_bits⟩ :=
     hc_ft.exists_eq
   have hθ_eq : extractRouterSeed P 0 streamBase seedBitOff n_clmul w s₁.mem = θ :=
@@ -651,7 +668,7 @@ theorem checkTopRouterRange_spec {P : TreeSchedule}
 @[expose] def topRouterTrialBudget (env : TopRouterRangeEnv) : ℕ :=
   6 * env.cnt.numBuckets + env.len * (routerRoundCost env.rp + 6)
 
-/-- `34`-word input record for a single randomized top-level router trial. -/
+/-- `33`-word input record for a single randomized top-level router trial. -/
 structure TopRouterTrialInput where
   /-- Deterministic top-level bucket-range checker environment. -/
   env : TopRouterRangeEnv
@@ -663,14 +680,14 @@ structure TopRouterTrialInput where
   seedBits : ℕ
   deriving DecidableEq
 
-/-- Faithful `34`-word register encoding of `TopRouterTrialInput`. -/
+/-- Faithful `33`-word register encoding of `TopRouterTrialInput`. -/
 word_enc_structure encTopRouterTrialInput : TopRouterTrialInput where
   env : encTopRouterRangeEnv,
   sb : encSampleBitEnv,
   seedBitOff : wordWords,
   seedBits : wordWords
 
-instance : WordEncoding TopRouterTrialInput := ⟨34, encTopRouterTrialInput⟩
+instance : WordEncoding TopRouterTrialInput := ⟨33, encTopRouterTrialInput⟩
 
 /-- Single randomized trial sampling `seedBits` uniform coins into `[seedBitOff, seedBitOff +
 seedBits)` and checking `checkTopRouterRangeGenProg env`. -/
@@ -696,7 +713,7 @@ theorem realizesRandBounded_trialTopRouterRange :
       TrialTopRouterRangePre
       (fun d _ => d.seedBits * 7 + topRouterTrialBudget d.env + 1)
       (fun d _ => d.seedBits) :=
-  realizesRandBounded_sampleBits_then_check (k := 29) encTopRouterTrialInput encTopRouterRangeEnv
+  realizesRandBounded_sampleBits_then_check (k := 28) encTopRouterTrialInput encTopRouterRangeEnv
     (·.env) (·.sb) (·.seedBitOff) (·.seedBits) (fun _ => rfl) topRouterTrialBudget
     realizesBounded_checkTopRouterRange
 
@@ -713,7 +730,7 @@ private theorem trialTopRouter_step_support {P : TreeSchedule} {r : ℕ}
       cntBitOff + 2 ^ P.branchBits 0 * cntBits ≤ seedBitOff)
     (hlen_lt : len < 2 ^ cntBits)
     (hkl_le : keyStart + len ≤ P.paddedUniv)
-    (hfit_kl : Fits w (keyStart + len))
+    (hfit_ks : Fits w keyStart)
     (hsrz : SeedEvalReady P w totalBits streamBase clmulBase scratchBase n_clmul sz)
     (hwfz : Memory.WellFormed w sz)
     (hlowz : ∀ a, a < scratchBase → sz.mem a = x.mem a)
@@ -724,7 +741,7 @@ private theorem trialTopRouter_step_support {P : TreeSchedule} {r : ℕ}
     let env : TopRouterRangeEnv :=
       { rp := mkRouterEvalParams P 0 w streamBase seedBitOff clmulBase scratchBase n_clmul
         cnt := ⟨w, streamBase, cntBitOff, cntBits, 2 ^ P.branchBits 0⟩
-        branchBits := P.branchBits 0, maskBranch := 2 ^ P.branchBits 0 - 1
+        branchBits := P.branchBits 0
         keyStart := keyStart, len := len, nLow1 := P.nLow 1, nHigh1 := P.nHigh 1 }
     let sb : SampleBitEnv := { w := w, streamBase := streamBase, oneConst := 1 }
     let S_prim : Finset (P.PrimId 0) := Finset.univ.image fun i : Fin len =>
@@ -764,7 +781,7 @@ private theorem trialTopRouter_step_support {P : TreeSchedule} {r : ℕ}
         dsimp only [sb] at h1
         omega
   obtain ⟨hc_pre, hc_ft⟩ := checkTopRouterRange_spec hs1_rdy hs1_wf hdisj_cl hdisj_sc
-    hseed_bd hcb1 hcbw hcnt_bd hdisj_seed_cnt hlen_lt hkl_le hfit_kl
+    hseed_bd hcb1 hcbw hcnt_bd hdisj_seed_cnt hlen_lt hkl_le hfit_ks
   have hc_mc : memoryCost (checkTopRouterRangeGenProg env) s₁ ≤ topRouterTrialBudget env := by
     have h1 := memoryCost_eq_totalCost w (checkTopRouterRangeGenProg env) s₁ ▸ hc_ft.cost_le
     dsimp only [topRouterTrialBudget, env]
@@ -808,7 +825,8 @@ private theorem trialTopRouter_step_support {P : TreeSchedule} {r : ℕ}
 /-- Unconditional parameter-free (`¬ReadsWidth`), frontier-bounded randomized `Code .exact`
 rejection sampler at level `0`: draws a good top-level node seed `g : P.NodeSeed 0` uniformly from
 `goodNodeSeeds P 0 S_prim` in expected time
-`O(routerSeedBits 0 + len * routerRoundCostBound P 0 n_clmul + 2 ^ branchBits 0)`. -/
+`O(routerSeedBits 0 + len * routerRoundCostBound P 0 n_clmul + 2 ^ branchBits 0)`, deriving
+`Fits w keyStart` from the bounded input registers without requiring `Fits w (keyStart + len)`. -/
 theorem exists_sampleTopRouterRange_code :
     ∃ n C : ℕ,
       ∃ emit : ∀ {r : ℕ}, (frontier oneReg : Fin r) →
@@ -838,7 +856,6 @@ theorem exists_sampleTopRouterRange_code :
               cntBitOff + 2 ^ P.branchBits 0 * cntBits ≤ seedBitOff)
             (hlen_lt : len < 2 ^ cntBits)
             (hkl_le : keyStart + len ≤ P.paddedUniv)
-            (hfit_kl : Fits w (keyStart + len))
             (hlo : P.nLow 0 ≤ len) (hhi : len ≤ P.nHigh 0)
             (x : Data r) (hx_b : x.Bounded w),
             let s₀ := memoryState frontier x
@@ -846,7 +863,7 @@ theorem exists_sampleTopRouterRange_code :
               { rp := mkRouterEvalParams P 0 w streamBase seedBitOff
                   clmulBase scratchBase n_clmul
                 cnt := ⟨w, streamBase, cntBitOff, cntBits, 2 ^ P.branchBits 0⟩
-                branchBits := P.branchBits 0, maskBranch := 2 ^ P.branchBits 0 - 1
+                branchBits := P.branchBits 0
                 keyStart := keyStart, len := len
                 nLow1 := P.nLow 1, nHigh1 := P.nHigh 1 }
             let sb : SampleBitEnv := { w := w, streamBase := streamBase, oneConst := 1 }
@@ -891,8 +908,10 @@ theorem exists_sampleTopRouterRange_code :
   refine ⟨rejectionLoopCode_not_readsWidth hnw, ?_⟩
   intro P hcr w totalBits streamBase seedBitOff clmulBase scratchBase n_clmul
     cntBitOff cntBits keyStart len
-    hdisj_cl hdisj_sc hseed_bd hcbw hcnt_bd hdisj_seed_cnt hlen_lt hkl_le hfit_kl
+    hdisj_cl hdisj_sc hseed_bd hcbw hcnt_bd hdisj_seed_cnt hlen_lt hkl_le
     hlo hhi x hx_b s₀ env sb budget d S_prim hin hsr₀
+  have hfit_ks : Fits w keyStart := ((congrFun hin ⟨24, by decide⟩).trans
+    (encTopRouterTrialInput_coord_24 d)).symm.le.trans_lt (hx_b.1 (src ⟨24, by decide⟩))
   have hcb1 : 1 ≤ cntBits := Nat.pos_of_ne_zero
     (Nat.one_lt_two_pow_iff.mp (lt_of_le_of_lt (le_trans (P.nLow_pos (Nat.zero_le _)) hlo) hlen_lt))
   have hcard_S : #S_prim = len := by
@@ -929,7 +948,7 @@ theorem exists_sampleTopRouterRange_code :
     (fun _ hwfz ⟨hsrz, hlowz, hbitsz⟩ hfrz a s₁ hs₁ => by
       obtain ⟨hp, hv, hm, hs2_fr, hs2_rdy, hs2_01, hs2_iff, hs2_same, hs2_low, hs2_bits⟩ :=
         trialTopRouter_step_support hdisj_cl hdisj_sc hseed_bd hcb1 hcbw hcnt_bd hdisj_seed_cnt
-          hlen_lt hkl_le hfit_kl hsrz hwfz hlowz hbitsz a s₁ hs₁
+          hlen_lt hkl_le hfit_ks hsrz hwfz hlowz hbitsz a s₁ hs₁
       dsimp only [topRouterTrialBudget, env] at hm
       rw [routerRoundCost_eq_bound] at hm
       exact ⟨hp, hv, hm, hs2_fr.trans hfrz, ⟨hs2_rdy, hs2_low, hs2_bits⟩, hs2_01, hs2_iff,
@@ -1042,7 +1061,7 @@ private example : ∃ (e : TopRouterRangeEnv) (d : TopRouterTrialInput) (s₀ s�
   let e : TopRouterRangeEnv :=
     { rp := mkRouterEvalParams topTestSched 0 64 64 0 0 32 1
       cnt := ⟨64, 64, 3072, 2, 2 ^ topTestSched.branchBits 0⟩
-      branchBits := topTestSched.branchBits 0, maskBranch := 2 ^ topTestSched.branchBits 0 - 1
+      branchBits := topTestSched.branchBits 0
       keyStart := 0, len := 1, nLow1 := topTestSched.nLow 1, nHigh1 := topTestSched.nHigh 1 }
   let d : TopRouterTrialInput := { env := e, sb := ⟨64, 64, 1⟩, seedBitOff := 0, seedBits := 16 }
   have htr_pre : TrialTopRouterRangePre 64 d s₀ := by

@@ -11,11 +11,12 @@ public import CslibFrontier.Computability.Probabilistic.ControlTime.Composition
 public import CslibFrontier.Crypto.Computational.CollisionResistant.Concrete
 public import CslibFrontier.Crypto.Computational.RSAHash
 public import CslibFrontier.Crypto.Computational.RSAUnitInversion.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete finite-control security bounds and refutations for the RSA hash
@@ -456,12 +457,10 @@ theorem succProbability_collisionGameFor_rsaHash_smallMod_eq_one (gen : RSAGen) 
     Game.succProbability
         (collisionGameFor (Param := RSAHashKey) (Digest := fun _ => Option ℕ)
           (rsaHashSetup gen) rsaHash validRSAHashInput (rsaHashSmallModFinder M) n) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [collisionGameFor, Game.withSetup, collisionExperiment, rsaHashSetup,
-    rsaHashSmallModFinder]
-  simp only [pmf_norm]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun desc hdesc =>
-    PMF.bind_eq_pure_of_forall_mem_support fun y _ => congrArg PMF.pure ?_
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [collisionGameFor, Game.withSetup, collisionExperiment, rsaHashSetup] with
+    ⟨_, ⟨desc, hdesc, y, rfl⟩, pair, hpair, rfl⟩
+  supp_cases hpair [rsaHashSmallModFinder] with rfl
   obtain ⟨hM, he2⟩ := hbound desc hdesc
   exact isCollisionFor_rsaHashSmallModFinder desc hM he2 (ZMod.val_lt _)
     (ZMod.val_coe_unit_coprime y)
@@ -474,12 +473,10 @@ theorem succProbability_collisionGameFor_rsaHashProb_smallMod_eq_one (gen : RSAG
     Game.succProbability
         (collisionGameFor (Param := RSAHashKey) (Digest := fun _ => Option ℕ)
           (rsaHashSetupProb gen) rsaHash validRSAHashInput (rsaHashSmallModFinder M) n) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [collisionGameFor, Game.withSetup, collisionExperiment, rsaHashSetupProb,
-    rsaHashKeyGenProb, rsaHashSmallModFinder]
-  simp only [pmf_norm]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun desc hdesc =>
-    PMF.bind_eq_pure_of_forall_mem_support fun y hy => congrArg PMF.pure ?_
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [collisionGameFor, Game.withSetup, collisionExperiment, rsaHashSetupProb,
+    rsaHashKeyGenProb] with ⟨_, ⟨desc, hdesc, y, hy, rfl⟩, pair, hpair, rfl⟩
+  supp_cases hpair [rsaHashSmallModFinder] with rfl
   obtain ⟨hM, he2⟩ := hbound desc hdesc
   exact isCollisionFor_rsaHashSmallModFinder desc hM he2
     (lt_of_mem_support_rsaHashSampleBase desc.modulus_gt_one hy)
@@ -544,12 +541,9 @@ theorem succProbability_collisionGameFor_rsaHash_e_eq_one (gen : RSAGen)
     Game.succProbability
         (collisionGameFor (Param := RSAHashKey) (Digest := fun _ => Option ℕ)
           (rsaHashSetup gen) rsaHash validRSAHashInput A n) = 0 := by
-  rw [Game.succProbability_eq_zero_iff]
-  dsimp only [collisionGameFor, Game.withSetup, collisionExperiment, rsaHashSetup]
-  simp only [pmf_norm]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun desc hdesc =>
-    PMF.bind_eq_pure_of_forall_mem_support fun y _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun pair _ => congrArg PMF.pure ?_
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [collisionGameFor, Game.withSetup, collisionExperiment, rsaHashSetup] with
+    ⟨_, ⟨desc, hdesc, y, rfl⟩, pair, _, rfl⟩
   by_contra htrue
   have hcoll := Bool.eq_true_of_not_eq_false htrue
   obtain ⟨hv₁, hv₂, hne, hH⟩ := isCollisionFor_eq_true_iff.mp hcoll

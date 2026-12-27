@@ -10,8 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.PropertyTesting.Distribution.Basic
 import CslibFrontier.Probability.IID.Fintype
-import CslibFrontier.Probability.IID.Occurrence
-import CslibFrontier.Probability.MethodOfTypes
+import CslibFrontier.Probability.MethodOfTypes.Fibres
 import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Tactic.ENNRealToReal
@@ -181,18 +180,6 @@ noncomputable def poissonHist {α : Type*} [Fintype α] (w : α → ℝ)
     (hw : ∀ a, 0 ≤ w a) (k : ℝ) (hk : 0 ≤ k) : PMF (α → ℕ) :=
   piFintype fun a => poissonPMF (k * w a) (mul_nonneg hk (hw a))
 
-private theorem card_filter_eq_occurrenceCount {α : Type*} [DecidableEq α] {N : ℕ}
-    (x : Fin N → α) (a : α) :
-    (Finset.univ.filter fun i : Fin N => x i = a).card = occurrenceCount x a := by
-  have hR : ((Finset.univ.filter fun i : Fin N => x i = a).card : ℝ) = occurrenceCount x a := by
-    rw [occurrenceCount_eq_sum, Finset.sum_boole]
-  exact_mod_cast hR
-
-private theorem mem_typeClass_iff_occurrenceCount {α : Type*} [Fintype α] [DecidableEq α]
-    {N : ℕ} {c : α → ℕ} {x : Fin N → α} :
-    x ∈ typeClass N c ↔ occurrenceCount x = c := by
-  simp [mem_typeClass_iff, card_filter_eq_occurrenceCount, funext_iff]
-
 private theorem iid_apply_eq_prod_pow {α : Type*} [Fintype α] [DecidableEq α]
     (p : PMF α) {N : ℕ} (x : Fin N → α) :
     iid p N x = ∏ a : α, (p a) ^ occurrenceCount x a := by
@@ -203,7 +190,7 @@ private theorem iid_apply_eq_prod_pow {α : Type*} [Fintype α] [DecidableEq α]
       = ∏ _i ∈ Finset.univ.filter (fun i : Fin N => x i = a), p a :=
         Finset.prod_congr rfl fun i hi => by rw [(Finset.mem_filter.1 hi).2]
     _ = (p a) ^ occurrenceCount x a := by
-        rw [Finset.prod_const, card_filter_eq_occurrenceCount]
+        rw [Finset.prod_const, ← occurrenceCount_eq_card]
 
 private theorem poissonHist_apply_toReal_eq {α : Type*} [Fintype α]
     (w : α → ℝ) (hw : ∀ a, 0 ≤ w a) (k : ℝ) (hk : 0 ≤ k) (c : α → ℕ) :

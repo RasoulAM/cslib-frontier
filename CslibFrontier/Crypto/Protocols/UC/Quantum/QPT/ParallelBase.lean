@@ -126,15 +126,9 @@ theorem QMachine.IsDepQPTFamily.place {n : ℕ} {O O' : ℕ → Type} {ιE : ℕ
     intro p request state
     simp only [qWordHandleDep, qWordHandle, StateT.run, QMachine.place, qpt_simps, hframe]
     rfl
-  exact ⟨{
-    codec := cert.codec
+  exact ⟨{ cert with
     own := own'
-    init := cert.init
     handle := cert.handle.of_eq fun x => (hwh x.1 x.2.1 x.2.2).symm
-    normalize := cert.normalize
-    lendCard := cert.lendCard
-    growth := cert.growth
-    growth_poly := cert.growth_poly
     preserve := fun p request s result hresult =>
       cert.preserve p request s result ((congrArg
         (fun prog => result ∈ OracleComp.support prog)

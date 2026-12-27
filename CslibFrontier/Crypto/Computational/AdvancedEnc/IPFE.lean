@@ -18,6 +18,7 @@ public import CslibFrontier.Crypto.Computational.DiscreteLog.WordArithmetic
 public import CslibFrontier.Crypto.Computational.DiscreteLog.WordSub
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.GameHop
@@ -1327,30 +1328,18 @@ theorem leakyIPFE_selective_advantage_eq_one (F : PrimeOrderGroupFamily) (d : F.
     intro h
     have h12' : (1 : ZMod (F.order d)) = 2 := F.smul_generator_injective d (by simpa using h)
     exact one_ne_zero (by linear_combination -h12' : (1 : ZMod (F.order d)) = 0)
-  have heval : ∀ bit : Bool,
-      leakyIPFESelectiveGame F (fun _ => PMF.pure d) (fun _ => 2)
-        (leakyIPFEAdversary F d) bit n = PMF.pure bit := by
-    intro bit
-    simp only [leakyIPFESelectiveGame, leakyIPFEAdversary, ipfeValidPair, ipfeSetup, ipfeEncrypt,
-      PMF.monad_bind_eq_bind, PMF.pure_bind, ProbComp.eval_bind, ProbComp.eval_pure,
-      List.length_cons, List.length_nil, decide_true, Bool.and_self, ↓reduceIte,
-      ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbOracleComp.run_pure, bind_assoc,
-      pure_bind]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure bit)
-      fun s hs => ?_).trans (PMF.bind_const _ _)
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure bit)
-      fun _ _ => ?_).trans (PMF.bind_const _ _)
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure bit)
-      fun r _ => ?_).trans (PMF.bind_const _ _)
-    rcases List.length_eq_two.mp (length_of_mem_support_replicate hs) with ⟨s₀, s₁, rfl⟩
-    simp only [decodeIPFELeakedMskExps_enc, decodeIPFECt_enc, List.headD_cons]
-    cases bit
-    · simp only [MessagePair.select_false, wordSub_ipfeEncryptWith_headD, Nat.cast_one, one_smul,
-        (F.encode_injective d).eq_iff, h12, decide_false]
-    · simp only [MessagePair.select_true, wordSub_ipfeEncryptWith_headD, Nat.cast_ofNat,
-        decide_true]
-  rw [heval false, heval true]
-  simp [Game.succProbability]
+  suffices h : ∀ bit : Bool, ∀ b ∈ (leakyIPFESelectiveGame F (fun _ => PMF.pure d) (fun _ => 2)
+      (leakyIPFEAdversary F d) bit n).support, b = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro bit b hb
+  supp_cases hb [leakyIPFESelectiveGame, leakyIPFEAdversary, ipfeValidPair, ipfeSetup, ipfeEncrypt,
+    List.length_cons, List.length_nil, decide_true, Bool.and_self, ProbOracleComp.run_bind,
+    ProbOracleComp.run_query, ProbOracleComp.run_pure, bind_assoc, pure_bind] with
+    ⟨s, hs, _, _, r, _, rfl⟩
+  rcases List.length_eq_two.mp (length_of_mem_support_replicate hs) with ⟨s₀, s₁, rfl⟩
+  simp only [decodeIPFELeakedMskExps_enc, decodeIPFECt_enc, List.headD_cons]
+  cases bit <;> simp only [MessagePair.select_false, MessagePair.select_true,
+    wordSub_ipfeEncryptWith_headD] <;> simp [(F.encode_injective d).eq_iff, h12]
 
 private noncomputable def ipfeConstGroupTable (F : PrimeOrderGroupFamily) (d : F.Desc) :
     List (ℕ × List Bool) :=
@@ -1437,39 +1426,28 @@ theorem ipfeConstGroup_advantage_eq_one (F : PrimeOrderGroupFamily) (d : F.Desc)
         (ipfeConstGroupAdversary F d) false n)
       (ipfeSelectiveGame F (fun _ => PMF.pure d) (fun _ => 1)
         (ipfeConstGroupAdversary F d) true n) = 1 := by
-  have heval : ∀ bit : Bool,
-      ipfeSelectiveGame F (fun _ => PMF.pure d) (fun _ => 1)
-        (ipfeConstGroupAdversary F d) bit n = PMF.pure bit := by
-    intro bit
-    simp only [ipfeSelectiveGame, ipfeConstGroupAdversary, ipfeValidPair, ipfeSetup, ipfeEncrypt,
-      PMF.monad_bind_eq_bind, PMF.pure_bind, ProbComp.eval_bind, ProbComp.eval_pure,
-      List.length_cons, List.length_nil, decide_true, Bool.and_self, ↓reduceIte,
-      ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbOracleComp.run_pure, bind_assoc,
-      pure_bind]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure bit)
-      fun s hs => ?_).trans (PMF.bind_const _ _)
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure bit)
-      fun _ _ => ?_).trans (PMF.bind_const _ _)
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure bit)
-      fun r _ => ?_).trans (PMF.bind_const _ _)
-    rcases List.length_eq_one_iff.mp (length_of_mem_support_replicate hs) with ⟨s₀, rfl⟩
-    rcases find_ipfeConstGroupTable_smul F d s₀ with ⟨s₀', w, hfind, hmpk_eq⟩
-    simp only [decodeIPFEPkHead_enc, decodeIPFECt_enc, ipfeMpkOf, List.map_cons, List.headD_cons]
-    change PMF.pure (decide (
-      let ct := ipfeEncryptWith F (ipfeMpkOf F d 1 [s₀])
-        ((⟨[0], [1]⟩ : MessagePair _).select bit) r
-      F.wordSub d (ct.cWords.headD [])
-        (F.smul (d, ((ipfeConstGroupTable F d).find? fun entry =>
-          entry.2 == F.smul (d, s₀, F.encode d (F.generator d))).elim 0 Prod.fst, ct.c0Word)) =
-      F.encode d (F.generator d))) = PMF.pure bit
-    rw [hfind, Option.elim_some, hmpk_eq]
-    cases bit
-    · simp only [MessagePair.select_false, wordSub_ipfeEncryptWith_headD, Nat.cast_zero, zero_smul,
-        (F.encode_injective d).eq_iff, (F.generator_ne_zero d).symm, decide_false]
-    · simp only [MessagePair.select_true, wordSub_ipfeEncryptWith_headD, Nat.cast_one, one_smul,
-        decide_true]
-  rw [heval false, heval true]
-  simp [Game.succProbability]
+  suffices h : ∀ bit : Bool, ∀ b ∈ (ipfeSelectiveGame F (fun _ => PMF.pure d) (fun _ => 1)
+      (ipfeConstGroupAdversary F d) bit n).support, b = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro bit b hb
+  supp_cases hb [ipfeSelectiveGame, ipfeConstGroupAdversary, ipfeValidPair, ipfeSetup, ipfeEncrypt,
+    List.length_cons, List.length_nil, decide_true, Bool.and_self, ProbOracleComp.run_bind,
+    ProbOracleComp.run_query, ProbOracleComp.run_pure, bind_assoc, pure_bind] with
+    ⟨s, hs, _, _, r, _, rfl⟩
+  rcases List.length_eq_one_iff.mp (length_of_mem_support_replicate hs) with ⟨s₀, rfl⟩
+  rcases find_ipfeConstGroupTable_smul F d s₀ with ⟨s₀', w, hfind, hmpk_eq⟩
+  simp only [decodeIPFEPkHead_enc, decodeIPFECt_enc, ipfeMpkOf, List.map_cons, List.headD_cons]
+  change decide (
+    let ct := ipfeEncryptWith F (ipfeMpkOf F d 1 [s₀])
+      ((⟨[0], [1]⟩ : MessagePair _).select bit) r
+    F.wordSub d (ct.cWords.headD [])
+      (F.smul (d, ((ipfeConstGroupTable F d).find? fun entry =>
+        entry.2 == F.smul (d, s₀, F.encode d (F.generator d))).elim 0 Prod.fst, ct.c0Word)) =
+    F.encode d (F.generator d)) = bit
+  rw [hfind, Option.elim_some, hmpk_eq]
+  cases bit <;> simp only [MessagePair.select_false, MessagePair.select_true,
+    wordSub_ipfeEncryptWith_headD] <;>
+    simp [(F.encode_injective d).eq_iff, (F.generator_ne_zero d).symm]
 
 /-- **Direct refutation of `IPFESelectiveINDCPA` on a constant group**: `IPFESelectiveINDCPA`
 fails for any constant prime-order group setup `fun _ => PMF.pure d` at `ℓ = 1`. -/

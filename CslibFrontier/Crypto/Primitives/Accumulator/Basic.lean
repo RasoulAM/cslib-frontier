@@ -450,26 +450,40 @@ theorem powMod_guoCommit_erase {Elem : Type} [DecidableEq Elem] (p : GUOParams) 
 theorem guoVerifySubset_updateMemOnAdd {Elem : Type} (p : GUOParams) (H : Elem → ℕ)
     {acc w : ℕ} {x y : Elem} (hver : guoVerifySubset p.modulus acc (H x) w = true) :
     guoVerifySubset p.modulus (guoAdd p H acc y) (H x) (guoUpdateMemOnAdd p H w y) = true := by
-  simp only [guoVerifySubset, beq_iff_eq] at hver ⊢
-  rw [guoUpdateMemOnAdd, guoAdd, powMod_powMod, mul_comm, ← powMod_powMod, hver]
+  rw [guoVerifySubset_eq_true_iff] at hver ⊢
+  obtain ⟨hN, hx, hacc, _, hpow⟩ := hver
+  refine ⟨hN, hx, coprime_powMod hacc (H y), ?_, ?_⟩
+  · rw [guoUpdateMemOnAdd, powMod_of_ne_zero (by omega)]
+    exact Nat.mod_lt _ (by omega)
+  · rw [guoUpdateMemOnAdd, guoAdd, powMod_powMod, mul_comm, ← powMod_powMod, hpow]
 
 /-- **Set-oblivious GUO membership witness update on deletion** ([CamenischLysyanskaya2002]):
-if `acc' < N`, `w` verifies for `x` against `acc`, `acc' ^ H(y) ≡ acc [MOD N]`,
-`w` is a unit modulo `N`, and `Nat.Coprime (H x) (H y)`, then `guoUpdateMemOnDelete p H acc' w x y`
-verifies for `x` against `acc'`. -/
+if `acc' < N`, `w` verifies for `x` against `acc`, `acc' ^ H(y) ≡ acc [MOD N]`, and
+`Nat.Coprime (H x) (H y)`, then `guoUpdateMemOnDelete p H acc' w x y` verifies for `x` against
+`acc'`. -/
 theorem guoVerifySubset_updateMemOnDelete {Elem : Type} {p : GUOParams} {H : Elem → ℕ}
     {acc acc' w : ℕ} {x y : Elem} (hacc' : acc' < p.modulus)
-    (hw : Nat.Coprime w p.modulus) (hcop : Nat.Coprime (H x) (H y))
+    (hcop : Nat.Coprime (H x) (H y))
     (hver : guoVerifySubset p.modulus acc (H x) w = true)
     (hdel : powMod p.modulus acc' (H y) = acc) :
     guoVerifySubset p.modulus acc' (H x) (guoUpdateMemOnDelete p H acc' w x y) = true := by
-  have hN : 0 < p.modulus := Nat.zero_lt_of_lt hacc'
-  simp only [guoVerifySubset, beq_iff_eq] at hver ⊢
+  rw [guoVerifySubset_eq_true_iff] at hver ⊢
+  obtain ⟨hN, hx, hacc, _, hpow⟩ := hver
+  have hN0 : 0 < p.modulus := by omega
+  have hy0 : 0 < H y := Nat.pos_of_ne_zero fun h0 => by
+    have : H x = 1 := (Nat.coprime_zero_right (H x)).mp (h0 ▸ hcop)
+    omega
+  have hcop_pow : ∀ {a e : ℕ}, 0 < e → powMod p.modulus a e = acc → Nat.Coprime a p.modulus :=
+    fun {a e} he hpe => (Nat.coprime_pow_left_iff he a p.modulus).mp <| by
+      rw [Nat.Coprime, ← (Nat.mod_modEq (a ^ e) p.modulus).gcd_eq,
+        ← powMod_of_ne_zero hN0.ne', hpe]
+      exact hacc
+  have hw : Nat.Coprime w p.modulus := hcop_pow (by omega) hpow
   have hmod : w ^ H x ≡ acc' ^ H y [MOD p.modulus] := by
-    rw [Nat.ModEq, ← powMod_of_ne_zero hN.ne', ← powMod_of_ne_zero hN.ne', hver, hdel]
-  have hcr := commonRoot_pow_modEq_right hN hcop hw hmod
-  rw [guoUpdateMemOnDelete, powMod_of_ne_zero hN.ne']
-  exact Eq.trans hcr (Nat.mod_eq_of_lt hacc')
+    rw [Nat.ModEq, ← powMod_of_ne_zero hN0.ne', ← powMod_of_ne_zero hN0.ne', hpow, hdel]
+  refine ⟨hN, hx, hcop_pow hy0 hdel, commonRoot_lt hN0 _ _ _ _, ?_⟩
+  rw [guoUpdateMemOnDelete, powMod_of_ne_zero hN0.ne']
+  exact Eq.trans (commonRoot_pow_modEq_right hN0 hcop hw hmod) (Nat.mod_eq_of_lt hacc')
 
 /-- Signed unit-power reduction to natural-number powers. -/
 private theorem zpow_unit_of_lt_zero {G : Type*} [Group G] (u : G) {γ : ℤ} (hγ : γ < 0) :
@@ -484,56 +498,50 @@ private theorem zpow_unit_of_not_lt_zero {G : Type*} [Group G] (u : G) {γ : ℤ
   conv_lhs => rw [hpos]
   rw [zpow_natCast]
 
-/-- Characterization of `guoVerifyNonMem` in `ZMod N` for `0 < N`. -/
-private theorem guoVerifyNonMem_eq_true_iff_zmod {N g c h b : ℕ} {γ : ℤ} (hN : 0 < N) :
+/-- Characterization of `guoVerifyNonMem` in `ZMod N`. -/
+private theorem guoVerifyNonMem_eq_true_iff_zmod {N g c h b : ℕ} {γ : ℤ} :
     guoVerifyNonMem N g c h b γ = true ↔
-      ∃ hc : Nat.Coprime c N,
-        (b : ZMod N) ^ h * ((ZMod.unitOfCoprime c hc ^ γ : (ZMod N)ˣ) : ZMod N) = (g : ZMod N) := by
-  by_cases hγ : γ < 0
-  · simp only [guoVerifyNonMem, ite_eq_left hγ, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-    constructor
-    · rintro ⟨hc, hbr⟩
-      refine ⟨hc, ?_⟩
-      set u := ZMod.unitOfCoprime c hc
+      1 < N ∧ 1 < h ∧ Nat.Coprime g N ∧ c < N ∧ b < N ∧
+        ∃ hc : Nat.Coprime c N,
+          (b : ZMod N) ^ h * ((ZMod.unitOfCoprime c hc ^ γ : (ZMod N)ˣ) : ZMod N) =
+            (g : ZMod N) := by
+  rw [guoVerifyNonMem_eq_true_iff]
+  constructor
+  · rintro ⟨hN, hh, hg, hc, hcN, hbN, hbr⟩
+    have hN0 : N ≠ 0 := by omega
+    refine ⟨hN, hh, hg, hcN, hbN, hc, ?_⟩
+    set u := ZMod.unitOfCoprime c hc
+    by_cases hγ : γ < 0
+    · rw [ite_eq_left hγ] at hbr
       have hcast : (b : ZMod N) ^ h = (g : ZMod N) * (u : ZMod N) ^ γ.natAbs := by
-        simpa [natCast_powMod hN.ne', ZMod.natCast_mod, u, ZMod.coe_unitOfCoprime] using
+        simpa [natCast_powMod hN0, ZMod.natCast_mod, u, ZMod.coe_unitOfCoprime] using
           congrArg (Nat.cast : ℕ → ZMod N) hbr
       rw [hcast, zpow_unit_of_lt_zero u hγ, mul_assoc, ← Units.val_pow_eq_pow_val,
         ← Units.val_mul, mul_inv_cancel, Units.val_one, mul_one]
-    · rintro ⟨hc, heq⟩
-      refine ⟨hc, ?_⟩
-      set u := ZMod.unitOfCoprime c hc
+    · rw [ite_eq_right hγ] at hbr
+      have hcast : (b : ZMod N) ^ h * (u : ZMod N) ^ γ.natAbs = (g : ZMod N) := by
+        simpa [natCast_powMod hN0, ZMod.natCast_mod, u, ZMod.coe_unitOfCoprime] using
+          congrArg (Nat.cast : ℕ → ZMod N) hbr
+      rwa [zpow_unit_of_not_lt_zero u hγ, Units.val_pow_eq_pow_val]
+  · rintro ⟨hN, hh, hg, hcN, hbN, hc, heq⟩
+    have hN0 : N ≠ 0 := by omega
+    refine ⟨hN, hh, hg, hc, hcN, hbN, ?_⟩
+    set u := ZMod.unitOfCoprime c hc
+    by_cases hγ : γ < 0
+    · rw [ite_eq_left hγ]
       have hcast : (b : ZMod N) ^ h = (g : ZMod N) * (u : ZMod N) ^ γ.natAbs := by
         have h1 := congrArg (· * ((u ^ γ.natAbs : (ZMod N)ˣ) : ZMod N)) heq
         rw [zpow_unit_of_lt_zero u hγ, mul_assoc, ← Units.val_mul, inv_mul_cancel,
           Units.val_one, mul_one, Units.val_pow_eq_pow_val] at h1
         exact h1
-      rw [powMod_of_ne_zero hN.ne', ← Nat.ModEq, ← ZMod.natCast_eq_natCast_iff, Nat.cast_pow,
-        Nat.cast_mul, natCast_powMod hN.ne']
+      rw [powMod_of_ne_zero hN0, ← Nat.ModEq, ← ZMod.natCast_eq_natCast_iff, Nat.cast_pow,
+        Nat.cast_mul, natCast_powMod hN0]
       simpa [u, ZMod.coe_unitOfCoprime] using hcast
-  · simp only [guoVerifyNonMem, ite_eq_right hγ, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-    constructor
-    · rintro ⟨hc, hbr⟩
-      refine ⟨hc, ?_⟩
-      set u := ZMod.unitOfCoprime c hc
-      have hcast : (b : ZMod N) ^ h * (u : ZMod N) ^ γ.natAbs = (g : ZMod N) := by
-        simpa [natCast_powMod hN.ne', ZMod.natCast_mod, u, ZMod.coe_unitOfCoprime] using
-          congrArg (Nat.cast : ℕ → ZMod N) hbr
-      rwa [zpow_unit_of_not_lt_zero u hγ, Units.val_pow_eq_pow_val]
-    · rintro ⟨hc, heq⟩
-      refine ⟨hc, ?_⟩
-      set u := ZMod.unitOfCoprime c hc
+    · rw [ite_eq_right hγ]
       rw [zpow_unit_of_not_lt_zero u hγ, Units.val_pow_eq_pow_val] at heq
-      rw [← Nat.ModEq, ← ZMod.natCast_eq_natCast_iff, Nat.cast_mul, natCast_powMod hN.ne',
-        natCast_powMod hN.ne']
+      rw [← Nat.ModEq, ← ZMod.natCast_eq_natCast_iff, Nat.cast_mul, natCast_powMod hN0,
+        natCast_powMod hN0]
       simpa [u, ZMod.coe_unitOfCoprime] using heq
-
-private theorem guoVerifyNonMem_zero_iff {g c h b : ℕ} {γ : ℤ} :
-    guoVerifyNonMem 0 g c h b γ = true ↔ c = 1 ∧ g = 1 := by
-  simp only [guoVerifyNonMem, powMod, Bool.and_eq_true, decide_eq_true_eq, Nat.coprime_zero_right]
-  split_ifs
-  · simp [eq_comm (a := (1 : ℕ))]
-  · simp [eq_comm (a := (1 : ℕ))]
 
 /-- **Set-oblivious GUO non-membership witness update on addition** ([LiLiXue2007]):
 if `w` verifies non-membership of `x` against `acc`, and `Nat.Coprime (H x) (H y)`, then
@@ -545,22 +553,23 @@ theorem guoVerifyNonMem_updateNonMemOnAdd {Elem : Type} {p : GUOParams} {H : Ele
     guoVerifyNonMem p.modulus p.base (guoAdd p H acc y) (H x)
       (guoUpdateNonMemOnAdd p H acc w x y).witness
       (guoUpdateNonMemOnAdd p H acc w x y).coeff = true := by
-  rcases Nat.eq_zero_or_pos p.modulus with hN0 | hN
-  · rw [hN0, guoVerifyNonMem_zero_iff] at hver ⊢
-    exact ⟨by simp [guoAdd, hN0, powMod], hver.2⟩
-  obtain ⟨hc, heq⟩ := (guoVerifyNonMem_eq_true_iff_zmod hN).mp hver
-  rw [guoVerifyNonMem_eq_true_iff_zmod hN]
+  obtain ⟨hN, hx, hg, _, _, hc, heq⟩ := guoVerifyNonMem_eq_true_iff_zmod.mp hver
+  have hN0 : 0 < p.modulus := by omega
+  rw [guoVerifyNonMem_eq_true_iff_zmod]
   have hc' : Nat.Coprime (guoAdd p H acc y) p.modulus := coprime_powMod hc (H y)
-  refine ⟨hc', ?_⟩
+  have hadd_lt : guoAdd p H acc y < p.modulus := by
+    rw [guoAdd, powMod_of_ne_zero hN0.ne']
+    exact Nat.mod_lt _ hN0
+  refine ⟨hN, hx, hg, hadd_lt, Nat.mod_lt _ hN0, hc', ?_⟩
   set u := ZMod.unitOfCoprime acc hc
   have hu' : ZMod.unitOfCoprime (guoAdd p H acc y) hc' = u ^ H y := Units.ext <| by
-    rw [ZMod.coe_unitOfCoprime, guoAdd, natCast_powMod hN.ne', Units.val_pow_eq_pow_val,
+    rw [ZMod.coe_unitOfCoprime, guoAdd, natCast_powMod hN0.ne', Units.val_pow_eq_pow_val,
       ZMod.coe_unitOfCoprime]
   have hbez : (H x : ℤ) * Int.gcdA (H x) (H y) + (H y : ℤ) * Int.gcdB (H x) (H y) = 1 := by
-    have hg := Int.gcd_eq_gcd_ab (H x : ℤ) (H y : ℤ)
+    have hg' := Int.gcd_eq_gcd_ab (H x : ℤ) (H y : ℤ)
     have h1 : (H x : ℤ).gcd (H y : ℤ) = 1 := hcop
-    rw [h1, Nat.cast_one] at hg
-    exact hg.symm
+    rw [h1, Nat.cast_one] at hg'
+    exact hg'.symm
   have hexp : u ^ ((w.coeff * Int.gcdA (H x) (H y)) * (H x : ℤ)) *
       (u ^ H y) ^ (w.coeff * Int.gcdB (H x) (H y)) = u ^ w.coeff := by
     rw [← zpow_natCast u (H y), ← zpow_mul, ← zpow_add]
@@ -576,25 +585,23 @@ theorem guoVerifyNonMem_updateNonMemOnAdd {Elem : Type} {p : GUOParams} {H : Ele
   exact heq
 
 /-- **Set-oblivious GUO non-membership witness update on deletion** ([LiLiXue2007]):
-if `w` verifies non-membership of `x` against `acc`, `acc'` is a unit modulo `N`, and
+if `acc' < N`, `acc'` is a unit modulo `N`, `w` verifies non-membership of `x` against `acc`, and
 `acc' ^ H(y) ≡ acc [MOD N]`, then `guoUpdateNonMemOnDelete H w y` verifies non-membership of `x`
 against `acc'`. -/
 theorem guoVerifyNonMem_updateNonMemOnDelete {Elem : Type} {p : GUOParams} {H : Elem → ℕ}
     {acc acc' : ℕ} {w : GUONonMemProof} {x y : Elem}
-    (hc' : Nat.Coprime acc' p.modulus)
+    (hacc' : acc' < p.modulus) (hc' : Nat.Coprime acc' p.modulus)
     (hver : guoVerifyNonMem p.modulus p.base acc (H x) w.witness w.coeff = true)
     (hdel : powMod p.modulus acc' (H y) = acc) :
     guoVerifyNonMem p.modulus p.base acc' (H x)
       (guoUpdateNonMemOnDelete H w y).witness
       (guoUpdateNonMemOnDelete H w y).coeff = true := by
-  rcases Nat.eq_zero_or_pos p.modulus with hN0 | hN
-  · rw [hN0, guoVerifyNonMem_zero_iff] at hver ⊢
-    exact ⟨(Nat.coprime_zero_right _).mp (hN0 ▸ hc'), hver.2⟩
-  obtain ⟨hc, heq⟩ := (guoVerifyNonMem_eq_true_iff_zmod hN).mp hver
-  rw [guoVerifyNonMem_eq_true_iff_zmod hN]
-  refine ⟨hc', ?_⟩
+  obtain ⟨hN, hx, hg, _, hbw, hc, heq⟩ := guoVerifyNonMem_eq_true_iff_zmod.mp hver
+  have hN0 : p.modulus ≠ 0 := by omega
+  rw [guoVerifyNonMem_eq_true_iff_zmod]
+  refine ⟨hN, hx, hg, hacc', hbw, hc', ?_⟩
   have hu : ZMod.unitOfCoprime acc hc = ZMod.unitOfCoprime acc' hc' ^ H y := Units.ext <| by
-    rw [ZMod.coe_unitOfCoprime, ← hdel, natCast_powMod hN.ne', Units.val_pow_eq_pow_val,
+    rw [ZMod.coe_unitOfCoprime, ← hdel, natCast_powMod hN0, Units.val_pow_eq_pow_val,
       ZMod.coe_unitOfCoprime]
   dsimp only [guoUpdateNonMemOnDelete]
   rw [mul_comm w.coeff (H y : ℤ), zpow_mul, zpow_natCast, ← hu]
@@ -630,11 +637,12 @@ theorem guoUniversalAccumulator_setup {Elem : Type} [DecidableEq Elem]
     (guoUniversalAccumulator setup H).setup = setup := rfl
 
 /-- **Dynamic universal correctness of `guoUniversalAccumulator`**: under prime-valued injective
-`H` and unit base `Nat.Coprime p.base p.modulus`, membership/non-membership proving, dynamic
-add/delete evaluation, and all four set-oblivious witness updates satisfy their invariants. -/
+`H`, nontrivial modulus `1 < p.modulus`, and unit base `Nat.Coprime p.base p.modulus`,
+membership/non-membership proving, dynamic add/delete evaluation, and all four set-oblivious
+witness updates satisfy their invariants. -/
 theorem guoUniversalAccumulator_dynamicCorrect {Elem : Type} [DecidableEq Elem]
     (setup : PMF GUOParams) {H : Elem → ℕ} (hHinj : Function.Injective H) :
-    let validP := fun p : GUOParams => Nat.Coprime p.base p.modulus
+    let validP := fun p : GUOParams => 1 < p.modulus ∧ Nat.Coprime p.base p.modulus
     let validE := fun x : Elem => (H x).Prime
     (guoUniversalAccumulator setup H).toDynamicAccumulator.MemCorrectOn validP validE ∧
       (guoUniversalAccumulator setup H).toDynamicAccumulator.AddEvalCorrectOn validP validE ∧
@@ -646,34 +654,31 @@ theorem guoUniversalAccumulator_dynamicCorrect {Elem : Type} [DecidableEq Elem]
       (guoUniversalAccumulator setup H).NonMemCorrectOn validP validE ∧
       (guoUniversalAccumulator setup H).UpdateNonMemOnAddCorrectOn validP validE ∧
       (guoUniversalAccumulator setup H).UpdateNonMemOnDeleteCorrectOn validP validE := by
-  refine ⟨fun p _ _ _ _ hx => guoVerifySubset_singleton p.modulus p.base H hx,
+  refine ⟨fun p hp _ hS x hx =>
+      guoVerifySubset_singleton p.modulus p.base H hp.1 hp.2 (hS x hx).one_lt hx,
     fun p _ _ _ _ _ hy => guoAdd_guoCommit p H hy,
     fun _ _ _ _ _ _ => rfl,
     fun p _ _ _ _ _ _ _ _ _ hver => guoVerifySubset_updateMemOnAdd p H hver,
     ?_,
-    fun p hg _ hS _ hx hxS =>
-      guoVerifyNonMem_guoCommit p.modulus p.base hg hx hS fun _ hz h => hxS (hHinj h ▸ hz),
+    fun p hp _ hS _ hx hxS =>
+      guoVerifyNonMem_guoCommit p.modulus p.base hp.1 hp.2 hx hS fun _ hz h => hxS (hHinj h ▸ hz),
     ?_,
-    fun p hg _ _ _ hy _ _ _ _ hver =>
-      guoVerifyNonMem_updateNonMemOnDelete (coprime_powMod hg _) hver
-        (powMod_guoCommit_erase p H hy)⟩
-  · intro p hg S hS y hy x hx w hver
-    rcases Nat.eq_zero_or_pos p.modulus with hN0 | hN
-    · simp [guoUniversalAccumulator, guoVerifySubset, guoCommit, hN0, powMod]
+    fun p hp _ _ _ hy _ _ _ _ hver =>
+      guoVerifyNonMem_updateNonMemOnDelete
+        (by
+          dsimp only [guoUniversalAccumulator]
+          rw [guoCommit, powMod_of_ne_zero (Nat.zero_lt_of_lt hp.1).ne']
+          exact Nat.mod_lt _ (Nat.zero_lt_of_lt hp.1))
+        (coprime_powMod hp.2 _) hver (powMod_guoCommit_erase p H hy)⟩
+  · intro p hp S hS y hy x hx w hver
     have hxy : x ≠ y := (Finset.mem_erase.mp hx).1
     have hxS : x ∈ S := (Finset.mem_erase.mp hx).2
     have hcop : Nat.Coprime (H x) (H y) :=
       (Nat.coprime_primes (hS x hxS) (hS y hy)).mpr fun h => hxy (hHinj h)
     have hacc' : guoCommit p.modulus p.base H (S.erase y) < p.modulus := by
-      rw [guoCommit, powMod_of_ne_zero hN.ne']
-      exact Nat.mod_lt _ hN
-    have hunitAcc : Nat.Coprime (guoCommit p.modulus p.base H S) p.modulus := coprime_powMod hg _
-    have hw : Nat.Coprime w p.modulus := by
-      simp only [guoUniversalAccumulator, guoVerifySubset, beq_iff_eq] at hver
-      rw [← hver, powMod_of_ne_zero hN.ne', Nat.Coprime,
-        (Nat.mod_modEq (w ^ H x) p.modulus).gcd_eq] at hunitAcc
-      exact (Nat.coprime_pow_left_iff (hS x hxS).pos w p.modulus).mp hunitAcc
-    exact guoVerifySubset_updateMemOnDelete hacc' hw hcop hver (powMod_guoCommit_erase p H hy)
+      rw [guoCommit, powMod_of_ne_zero (Nat.zero_lt_of_lt hp.1).ne']
+      exact Nat.mod_lt _ (Nat.zero_lt_of_lt hp.1)
+    exact guoVerifySubset_updateMemOnDelete hacc' hcop hver (powMod_guoCommit_erase p H hy)
   · intro p _ S _ y hy _ x hx hxIns w hver
     have hxy : x ≠ y := fun h => hxIns (h ▸ Finset.mem_insert_self y S)
     have hcop : Nat.Coprime (H x) (H y) :=
@@ -697,12 +702,11 @@ theorem powMod_guoExtractRoot {Elem : Type} [DecidableEq Elem]
       p.base % p.modulus :=
   powMod_guoForgeryRoot hf.1 hf.2
 
-/-- **Concrete Strong-RSA root-extraction bound for `guoUniversalAccumulator`**: when `H` never
-outputs `1`, any adversary's success probability in `universalSoundnessGame` is at most the
-probability that `guoExtractRoot` extracts a nontrivial `e`-th root (`e ≠ 1`) of `p.base` modulo
-`p.modulus`. -/
+/-- **Concrete Strong-RSA root-extraction bound for `guoUniversalAccumulator`**: any adversary's
+success probability in `universalSoundnessGame` is at most the probability that `guoExtractRoot`
+extracts a nontrivial `e`-th root (`e ≠ 1`) of `p.base` modulo `p.modulus`. -/
 theorem succProbability_guoUniversalAccumulator_universalSoundnessGame_le {Elem : Type}
-    [DecidableEq Elem] (setup : PMF GUOParams) {H : Elem → ℕ} (hH : ∀ x, H x ≠ 1)
+    [DecidableEq Elem] (setup : PMF GUOParams) (H : Elem → ℕ)
     (adversary : GUOParams → ProbComp (UniversalForgery Elem ℕ ℕ GUONonMemProof)) :
     Game.succProbability ((guoUniversalAccumulator setup H).universalSoundnessGame adversary) ≤
       Game.succProbability
@@ -713,14 +717,15 @@ theorem succProbability_guoUniversalAccumulator_universalSoundnessGame_le {Elem 
     (fun p w => isStrongRSASolution p (w.root, w.exponent)) (fun p f => guoExtractRoot p H f)
     (fun p _ f hf => by
       simp only [isStrongRSASolution, Bool.and_eq_true, bne_iff_ne, beq_iff_eq]
-      exact ⟨powMod_guoExtractRoot setup H p f hf, hH f.element⟩)
+      have hH1 : H f.element ≠ 1 := Nat.ne_of_gt (guoVerifySubset_eq_true_iff.mp hf.1).2.1
+      exact ⟨powMod_guoExtractRoot setup H p f hf, hH1⟩)
     adversary
   rwa [guoUniversalAccumulator_setup] at h
 
 /-- Direct concrete bound linking `guoUniversalAccumulator.universalSoundnessGame` at security
 parameter `n` to `Cslib.Crypto.strongRSAGame`. -/
 theorem succProbability_guoUniversalAccumulator_le_strongRSAGame {Elem : Type} [DecidableEq Elem]
-    (setup : ℕ → PMF GUOParams) {H : Elem → ℕ} (hH : ∀ x, H x ≠ 1)
+    (setup : ℕ → PMF GUOParams) (H : Elem → ℕ)
     (adversary : ℕ → GUOParams → ProbComp (UniversalForgery Elem ℕ ℕ GUONonMemProof)) (n : ℕ) :
     Game.succProbability
         ((guoUniversalAccumulator (setup n) H).universalSoundnessGame (adversary n)) ≤
@@ -729,7 +734,7 @@ theorem succProbability_guoUniversalAccumulator_le_strongRSAGame {Elem : Type} [
           (fun m p => (fun f =>
             let r := guoExtractRoot p H f
             (r.root, r.exponent)) <$> adversary m p) n) := by
-  have hle := succProbability_guoUniversalAccumulator_universalSoundnessGame_le (setup n) hH
+  have hle := succProbability_guoUniversalAccumulator_universalSoundnessGame_le (setup n) H
     (adversary n)
   refine hle.trans (le_of_eq ?_)
   congr 1

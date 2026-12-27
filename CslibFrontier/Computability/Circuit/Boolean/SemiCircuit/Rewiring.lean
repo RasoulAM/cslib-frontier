@@ -226,9 +226,7 @@ theorem rewire_gate_self {J : ℕ} {g : Gate} : (C.rewire J g).gate J = g :=
 /-- Rewiring a gate to read only parameters preserves well-formedness. -/
 theorem WellFormed.rewire (hC : C.WellFormed) {J : ℕ} {g : Gate} (h : C.RewireOK J g) :
     (C.rewire J g).WellFormed where
-  disjoint_params_aux := hC.disjoint_params_aux
-  disjoint_params_gates := hC.disjoint_params_gates
-  disjoint_aux_gates := hC.disjoint_aux_gates
+  __ := hC
   reads_lt K hK i hi hr := by
     obtain rfl | hKJ := eq_or_ne K J
     · rw [rewire_gate_self] at hr
@@ -239,11 +237,6 @@ theorem WellFormed.rewire (hC : C.WellFormed) {J : ℕ} {g : Gate} (h : C.Rewire
     · rw [rewire_gate_self] at hr
       exact Finset.mem_union_left _ (Finset.mem_union_left _ (h.reads i hr))
     · rw [rewire_gate_of_ne hKJ] at hr; exact hC.reads_live K hK i hr
-  terms_subset := hC.terms_subset
-  card_terms_le := hC.card_terms_le
-  out_live := hC.out_live
-  solvable := hC.solvable
-  unique := hC.unique
 
 /-- A consistent assignment of a rewired semi-circuit is consistent for the original one. -/
 theorem RewireOK.liftsTo {J : ℕ} {g : Gate} (h : C.RewireOK J g) : (C.rewire J g).LiftsTo C :=

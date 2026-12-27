@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Computability.WordRAM.Heap
 public import CslibFrontier.DataStructure.BTree.WordRAM.Arena
-import CslibFrontier.Computability.WordRAM.SymbolicExec
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Tactic.NatFarkas
 
 /-!
@@ -113,14 +113,8 @@ theorem Rep.allocCount_le_cap {base capNodes t w : ℕ} {tr : BTree ℕ ℕ} {x 
 theorem Rep.of_frame {base capNodes t w : ℕ} {tr : BTree ℕ ℕ} {x y : Data 20}
     (hr : Rep base capNodes t w tr x) (hb : y.Bounded w) (hmem : y.mem = x.mem)
     (hbase : y.regs rBase = x.regs rBase) (hdeg : y.regs rDeg = x.regs rDeg) :
-    Rep base capNodes t w tr y where
-  bounded := hb
-  two_le := hr.two_le
-  base_eq := hbase.trans hr.base_eq
-  deg_eq := hdeg.trans hr.deg_eq
-  fits_arena := hr.fits_arena
-  cnt_le_cap := by rw [hmem]; exact hr.cnt_le_cap
-  tree_spec := by rw [hmem]; exact hr.tree_spec
+    Rep base capNodes t w tr y := by
+  struct_frame hr
 
 /-- Setting any register other than `rBase` and `rDeg` to a `w`-bit word preserves `Rep`. -/
 theorem Rep.set_of_ne {base capNodes t w : ℕ} {tr : BTree ℕ ℕ} {x : Data 20}

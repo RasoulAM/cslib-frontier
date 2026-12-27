@@ -47,9 +47,14 @@ Two distinct layers are proved honestly and kept separate:
    `DecodablePrimeOrderGroupFamily.GapCDH` via `OneMoreGapDH.gapCDH`), proves negligible sampled
    distinguishing advantage across all four static corruption sets `C : Finset (Fin 2)` for every
    strict-PPT absorbed environment `(absorbAdversary C A Z).IsPPT` satisfying `OPRFElemBoundedAt`
-   with a polynomial-time computable off-group element-length cap `elemCap`. Because simulator and
-   protocol `IsPPT` are unproved (exact `ZMod q` / `(ZMod q)ˣ` sampling is non-dyadic), this is an
-   intermediate step and does not establish `Computational.EmulatesOn` or `BoundedEmulation`.
+   with a polynomial-time computable off-group element-length cap `elemCap` on supported
+   descriptors `d ∈ (gen κ).eval.support` and auxiliary inputs `z ∈ (draw κ).eval.support`
+   (the reply-windowed reductions `oprfGapCDHRedCut` and `oprfOMGapDHRedCut` are certified
+   `IsOraclePPTOn` unconditionally). Assuming `(absorbAdversary C A Z).IsPPT` does not imply
+   `A.IsPPT` or `(compSim (oprfSim F outBits) A).IsPPT`; because simulator and protocol `IsPPT` are
+   unproved (exact `ZMod q` / `(ZMod q)ˣ` sampling is non-dyadic, making `oprfSim` provably not
+   `Adversary.IsPPT` as written), this is an intermediate step and does not establish
+   `Computational.EmulatesOn` or `BoundedEmulation`.
 
 ## Main results
 
@@ -159,11 +164,19 @@ theorem advantage_oprf_dummy_all_corruptions (F : DecodablePrimeOrderGroupFamily
 /-- Sampled distinguishing-advantage step (toward `#8377` / `#11047`): proves only the
 `Close`-like indistinguishability half between `oprfReal` and
 `(foprf, compSim (oprfSim F outBits) A)` for the call-bounded exact-sampling simulator `oprfSim`
-under `DecodablePrimeOrderGroupFamily.OneMoreGapDH` and a directly assumed
-`(absorbAdversary C A Z).IsPPT` across every static corruption set `C : Finset (Fin 2)`. Does not
-prove `oprfSim.IsPPT`, `oprfReal.IsPPT`, or `Computational.Witness` / `EmulatesOn` (which require
-replacing exact `ProbComp.uniform` sampling over `ZMod (F.order d)` and `(ZMod (F.order d))ˣ` with
-dyadic sampling). -/
+across every static corruption set `C : Finset (Fin 2)` under:
+* `DecodablePrimeOrderGroupFamily.OneMoreGapDH` on `gen` (`hOM`), with strict-PPT `gen` (`hgen`)
+  and auxiliary sampler `draw` (`hdraw`) and polynomial-time `outBits` (`houtBits`);
+* a directly assumed strict-PPT absorbed environment `hZ' : (absorbAdversary C A Z).IsPPT ...`
+  (which does not imply `A.IsPPT` or `(compSim (oprfSim F outBits) A).IsPPT`);
+* a polynomial-time computable off-group element-length cap `elemCap` (`helemCap`) satisfying
+  `OPRFElemBoundedAt` (`helem`) on supported descriptors `d ∈ (gen κ).eval.support` and auxiliary
+  inputs `z ∈ (draw κ).eval.support`.
+
+Only the reply-windowed reductions `oprfGapCDHRedCut` and `oprfOMGapDHRedCut` are certified
+`IsOraclePPTOn`. `oprfSim.IsPPT` (provably false as written because exact `ProbComp.uniform`
+sampling over `ZMod (F.order d)` and `(ZMod (F.order d))ˣ` is non-dyadic), `oprfReal.IsPPT`, and
+`Computational.Witness` / `EmulatesOn` are not proved here. -/
 theorem negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH
     (F : DecodablePrimeOrderGroupFamily) (descDecoder : Decoder F.encDesc)
     (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ) (elemCap : ℕ → F.Desc → ℕ) {AdvQ AdvR : Type}
@@ -176,10 +189,9 @@ theorem negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH
     (houtBits : ComputableInPolyTime outBits encUnary encUnary)
     (helemCap : ComputableInPolyTime (fun p : ℕ × F.Desc => elemCap p.1 p.2)
       (encProd encUnary F.encDesc) encUnary)
-    (hboundCap : ∀ κ d, F.elemLenBound d ≤ elemCap κ d)
     (hZ' : (absorbAdversary C A Z).IsPPT (oprfPartyPort F descDecoder)
       (oprfRealNetPort F descDecoder))
-    (helem : ∀ κ (d : F.Desc) z, z ∈ (draw κ).eval.support →
+    (helem : ∀ κ, ∀ d ∈ (gen κ).eval.support, ∀ z ∈ (draw κ).eval.support,
       OPRFElemBoundedAt F d (elemCap κ d) (outBits κ) (absorbAdversary C A Z κ z)) :
     Negligible fun κ =>
       Game.advantage
@@ -188,9 +200,9 @@ theorem negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH
           (exec (foprf gen outBits).toProtocol (compSim (oprfSim F outBits) A) C Z) draw κ) := by
   rcases fin2_corruption_cases C with rfl | rfl | h0
   · exact negligible_sampled_advantage_oprf_empty_of_gapCDH F descDecoder gen outBits elemCap
-      A Z draw hOM.gapCDH hgen hdraw houtBits helemCap hboundCap hZ' helem
+      A Z draw hOM.gapCDH hgen hdraw houtBits helemCap hZ' helem
   · exact negligible_sampled_advantage_oprf_corruptClient_of_oneMoreGapDH F descDecoder gen outBits
-      elemCap A Z draw hOM hgen hdraw houtBits helemCap hboundCap hZ' helem
+      elemCap A Z draw hOM hgen hdraw houtBits helemCap hZ' helem
   · refine negligible_zero.congr fun κ => ?_
     have heq : Computational.sampled (exec (oprfReal F gen outBits) A C Z) draw κ =
         Computational.sampled

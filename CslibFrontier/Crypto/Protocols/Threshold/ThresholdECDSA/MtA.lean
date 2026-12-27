@@ -12,11 +12,12 @@ public import CslibFrontier.Crypto.Computational.Paillier.Algebra
 public import CslibFrontier.Crypto.Computational.Paillier.Finite
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Linear
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.StatisticalDistance.ClosedForm
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Probability.Uniform
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -606,13 +607,10 @@ theorem advantage_mtaUnmaskedRecovery_eq_one [Fact q.Prime] {a : ZMod q} (ha : a
     Game.advantage
       (mtaUnmaskedRecoveryGame a (fun a α => PMF.pure (mtaUnmaskedRecover a α)))
       (PMF.pure false) = 1 := by
-  have hgame :
-      mtaUnmaskedRecoveryGame a (fun a α => PMF.pure (mtaUnmaskedRecover a α)) =
-        PMF.pure true := by
-    simp only [mtaUnmaskedRecoveryGame, PMF.pure_map, mtaUnmaskedRecover_eq ha, decide_true,
-      PMF.bind_const]
-  simp only [hgame, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_)
+    fun b hb => (PMF.mem_support_pure_iff _ _).mp hb
+  supp_cases hb [mtaUnmaskedRecoveryGame]
+  exact decide_eq_true (mtaUnmaskedRecover_eq ha _)
 
 /-- Responder-share recovery game for unmasked Paillier `MtA` (`maskNat = 0`): for fixed initiator
 share `a` and supported encryption `c_a` of `a.val`, samples uniform responder share
@@ -638,26 +636,18 @@ theorem advantage_mtaPaillierUnmaskedRecovery_eq_one [Fact q.Prime] {N : ℕ} [N
       (mtaPaillierUnmaskedRecoveryGame N a c_a fun a c_b =>
         PMF.pure (mtaUnmaskedRecover a (mtaPaillierDecrypt N q N.totient c_b)))
       (PMF.pure false) = 1 := by
-  have hgame :
-      mtaPaillierUnmaskedRecoveryGame N a c_a
-          (fun a c_b => PMF.pure (mtaUnmaskedRecover a (mtaPaillierDecrypt N q N.totient c_b))) =
-        PMF.pure true := by
-    unfold mtaPaillierUnmaskedRecoveryGame
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure true) fun b _ => ?_).trans
-      (PMF.bind_const _ _)
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure true) fun r_b _ => ?_).trans
-      (PMF.bind_const _ _)
-    have hnowrap : a.val * b.val + 0 < N := by
-      have hmul : a.val * b.val < q ^ 2 := by
-        rw [sq]
-        exact Nat.mul_lt_mul'' (ZMod.val_lt a) (ZMod.val_lt b)
-      omega
-    have hcorr := mtaPaillier_correct hcop hc_a b 0 hnowrap r_b
-    simp only [mtaPaillierShares_alpha, mtaPaillierShares_beta, Nat.cast_zero, neg_zero,
-      add_zero] at hcorr
-    simp only [PMF.pure_map, mtaUnmaskedRecover, hcorr, inv_mul_cancel_left₀ ha, decide_true]
-  simp only [hgame, Game.advantage_pure_false, Game.succProbability, PMF.pure_apply_self,
-    ENNReal.toNNReal_one]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun out hout => ?_)
+    fun out hout => (PMF.mem_support_pure_iff _ _).mp hout
+  supp_cases hout [mtaPaillierUnmaskedRecoveryGame] with ⟨b, r_b, rfl⟩
+  have hnowrap : a.val * b.val + 0 < N := by
+    have hmul : a.val * b.val < q ^ 2 := by
+      rw [sq]
+      exact Nat.mul_lt_mul'' (ZMod.val_lt a) (ZMod.val_lt b)
+    omega
+  have hcorr := mtaPaillier_correct hcop hc_a b 0 hnowrap r_b
+  simp only [mtaPaillierShares_alpha, mtaPaillierShares_beta, Nat.cast_zero, neg_zero,
+    add_zero] at hcorr
+  simp [mtaUnmaskedRecover, hcorr, inv_mul_cancel_left₀ ha]
 
 end MtAPrivacy
 

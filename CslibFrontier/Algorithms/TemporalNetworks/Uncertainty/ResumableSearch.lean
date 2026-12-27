@@ -263,15 +263,8 @@ theorem SearchProgress.finish [Fintype V] [DecidableEq V] (h : N.SearchProgress 
     (hx : ¬ done x) (hf : ∀ s, (∀ k, s = some k → N.act k = x) → fin x s) :
     N.SearchProgress O (fun y => done y ∨ y = x) fin D
       (Function.update rank x (Finset.univ.sup rank + 1)) where
-  req_le := h.req_le
-  sound := h.sound
-  act_eq := h.act_eq
-  ordinary := h.ordinary
-  upper := h.upper
+  __ := h
   done_of_neg ht hu := .inl (h.done_of_neg ht hu)
-  extend := h.extend
-  lower := h.lower
-  save := h.save
   fin_of_done {y s} hy hs := hy.elim (h.fin_of_done · hs) fun h' => h' ▸ hf _ (h' ▸ hs)
   rank_lt {y s u} hy hs hu := by
     have hux : u ≠ x := fun h' => hx (h' ▸ h.done_of_neg hs hu)

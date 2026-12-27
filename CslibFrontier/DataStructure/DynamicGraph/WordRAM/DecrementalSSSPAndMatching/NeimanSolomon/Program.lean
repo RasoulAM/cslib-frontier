@@ -13,7 +13,7 @@ public import CslibFrontier.DataStructure.WordRAM.StateTransition
 public import CslibFrontier.DataStructure.DynamicGraph.WordRAM.DecrementalSSSPAndMatching.LinkedLists
 public import CslibFrontier.DataStructure.DynamicGraph.WordRAM.DecrementalSSSPAndMatching.NeimanSolomon.Spec
 import CslibFrontier.Computability.WordRAM.ExactNotation
-import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 
 /-!
 # Neiman–Solomon Dynamic `(3/2)`-Approximate Matching: Program, Memory Views, and Invariants
@@ -509,26 +509,8 @@ structure NSBaseRegs (n mCap base : ℕ) (x : Data rNS) : Prop where
   regs_freeNextBase : x.regs nsFreeNextBase = base + 5 * n + 10 * mCap
 
 theorem nsBaseRegs_of_eq {n mCap base : ℕ} {x y : Data rNS} (h : NSBaseRegs n mCap base x)
-    (hreg : ∀ i : Fin rNS, i.val ≤ 18 → y.regs i = x.regs i) : NSBaseRegs n mCap base y where
-  regs_n := (hreg nsN (by decide)).trans h.regs_n
-  regs_mCap := (hreg nsMCap (by decide)).trans h.regs_mCap
-  regs_base := (hreg nsBase (by decide)).trans h.regs_base
-  regs_frontier := (hreg nsFrontier (by decide)).trans h.regs_frontier
-  regs_zeroP := (hreg nsZeroP (by decide)).trans h.regs_zeroP
-  regs_oneP := (hreg nsOneP (by decide)).trans h.regs_oneP
-  regs_twoP := (hreg nsTwoP (by decide)).trans h.regs_twoP
-  regs_mateBase := (hreg nsMateBase (by decide)).trans h.regs_mateBase
-  regs_degBase := (hreg nsDegBase (by decide)).trans h.regs_degBase
-  regs_adjHeadBase := (hreg nsAdjHeadBase (by decide)).trans h.regs_adjHeadBase
-  regs_freeHeadBase := (hreg nsFreeHeadBase (by decide)).trans h.regs_freeHeadBase
-  regs_vFreeBase := (hreg nsVFreeBase (by decide)).trans h.regs_vFreeBase
-  regs_actBase := (hreg nsActBase (by decide)).trans h.regs_actBase
-  regs_posBase := (hreg nsPosBase (by decide)).trans h.regs_posBase
-  regs_heToBase := (hreg nsHeToBase (by decide)).trans h.regs_heToBase
-  regs_adjPrevBase := (hreg nsAdjPrevBase (by decide)).trans h.regs_adjPrevBase
-  regs_adjNextBase := (hreg nsAdjNextBase (by decide)).trans h.regs_adjNextBase
-  regs_freePrevBase := (hreg nsFreePrevBase (by decide)).trans h.regs_freePrevBase
-  regs_freeNextBase := (hreg nsFreeNextBase (by decide)).trans h.regs_freeNextBase
+    (hreg : ∀ i : Fin rNS, i.val ≤ 18 → y.regs i = x.regs i) : NSBaseRegs n mCap base y := by
+  struct_frame h
 
 /-- Owning vertex of half-edge `h` in the adjacency DLLs (`e.lo` for even `h`, `e.hi` for odd
 `h`). -/

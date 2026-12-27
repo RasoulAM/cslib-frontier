@@ -17,10 +17,12 @@ import Mathlib.Tactic.Positivity
 # Andelman–Azar–Sorani Deterministic `5`-Approximation (NRTV Ch. 12, Def. 12.9–Thm. 12.11)
 
 Formalizes Definition 12.9, Observation 1, Lemma 12.10, and Theorem 12.11 of [Lavi2007]
-(pp. 308–309): virtual-speed rounding (`aasExponent`, `aasVirtualSpeedFrom`), greedy prefix
+(pp. 308-309): virtual-speed rounding (`aasExponent`, `aasVirtualSpeedFrom`), greedy prefix
 assignment (`prefixSumNat`, `aasNextEnd`, `aasEndIdx`, `aasAssignSorted`), the deterministic
 `5`-approximation (`aasAlloc`, `aasWork`), unit-cost antitonicity (`aasWork_isAntitoneWork`),
-compactly supported integrable work tails, and the DSIC / IR mechanism `aasMechanism`.
+and (for `m ≥ 2` machines `[Nontrivial M]` and nonnegative job weights `∀ j, 0 ≤ w j`) compactly
+supported integrable work tails (`aasWork_hasIntegrableTail`) and the DSIC / IR mechanism
+`aasMechanism`.
 
 ## Main definitions
 
@@ -837,11 +839,6 @@ theorem aasWork_isAntitoneWork {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
     rw [hib_eq]
     exact aasWorkFrom_mono_nonfastest hw hia hsa hx hlt_s.le
 
-/-- The **Andelman–Azar–Sorani deterministic mechanism** ([Lavi2007], Definition 12.9 &
-Theorem 12.11, pp. 308–309): pairs `aasWork w` with Archer–Tardos payments. -/
-@[expose] noncomputable def aasMechanism (w : J → ℝ) : CostMechanism M :=
-  archerTardosMechanism (aasWork w)
-
 end NonemptyAAS
 
 section NontrivialAAS
@@ -895,16 +892,22 @@ theorem aasWork_hasIntegrableTail {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
   hasIntegrableTail_of_antitone_of_eventually_zero (aasWork_isAntitoneWork hw)
     fun _ hc i => aasWork_eq_zero_of_large_cost hw hc i
 
+/-- The **Andelman-Azar-Sorani deterministic mechanism** for `m ≥ 2` machines (`[Nontrivial M]`)
+and nonnegative job weights ([Lavi2007], Definition 12.9 & Theorem 12.11, pp. 308-309): pairs
+`aasWork w` with Archer-Tardos payments. -/
+@[expose] noncomputable def aasMechanism {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) : CostMechanism M :=
+  archerTardosMechanism (aasWork_hasIntegrableTail hw)
+
 /-- **Theorem 12.11 (deterministic truthfulness)** ([Lavi2007], §12.2.1, p. 309): for `m ≥ 2`
-related machines and nonnegative job weights, `aasMechanism w` is DSIC. -/
+related machines and nonnegative job weights, `aasMechanism hw` is DSIC. -/
 theorem aasMechanism_isDSIC {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
-    (aasMechanism (M := M) (J := J) w).IsDSIC :=
+    (aasMechanism (M := M) (J := J) hw).IsDSIC :=
   archerTardosMechanism_isDSIC (aasWork_isAntitoneWork hw) (aasWork_hasIntegrableTail hw)
 
 /-- **Theorem 12.11 (individual rationality)** ([Lavi2007], §12.2.1, p. 309): for `m ≥ 2`
-related machines and nonnegative job weights, `aasMechanism w` is individually rational. -/
+related machines and nonnegative job weights, `aasMechanism hw` is individually rational. -/
 theorem aasMechanism_isIR {w : J → ℝ} (hw : ∀ j, 0 ≤ w j) :
-    (aasMechanism (M := M) (J := J) w).IsIR :=
+    (aasMechanism (M := M) (J := J) hw).IsIR :=
   archerTardosMechanism_isIR (fun c _ i => work_nonneg hw (aasAlloc w c) i)
     (aasWork_hasIntegrableTail hw)
 

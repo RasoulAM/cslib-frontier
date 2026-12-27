@@ -38,10 +38,12 @@ irreducibility criterion in both intertwiner-vanishing and disjoint-subrepresent
 ## Main results
 
 * `Cslib.RepresentationTheory.CharactersAndMackey.coind_finrank_and_character`: dimension
-  `H.index * finrank K W` and induced character formula for `Representation.coind H.subtype ρW`.
+  `H.index * finrank K W` (in arbitrary characteristic) and induced character formula (when
+  `(Fintype.card H : K) ≠ 0`) for `Representation.coind H.subtype ρW`.
 * `Cslib.RepresentationTheory.CharactersAndMackey.frobenius_reciprocity_spec_and_charInner`:
-  explicit evaluation laws for left/right Frobenius reciprocity and character inner-product
-  adjunction `⟨Ind_H^G χ_W, χ_V⟩_G = ⟨χ_W, Res_H^G χ_V⟩_H`.
+  explicit evaluation laws for left/right Frobenius reciprocity (in arbitrary characteristic) and
+  character inner-product adjunction `⟨Ind_H^G χ_W, χ_V⟩_G = ⟨χ_W, Res_H^G χ_V⟩_H` (when
+  `(Fintype.card G : K) ≠ 0`).
 * `Cslib.RepresentationTheory.CharactersAndMackey.mackey_double_coset_decomposition`: Mackey's
   (1951) double-coset decomposition in arbitrary characteristic.
 * `Cslib.RepresentationTheory.CharactersAndMackey.mackey_irreducibility_iff`: Mackey's (1951)
@@ -51,8 +53,12 @@ irreducibility criterion in both intertwiner-vanishing and disjoint-subrepresent
 
 * Right-coset representatives `rightCosetRep H q := (Quotient.out q)⁻¹` identify
   `Representation.coindV H.subtype ρW ≃ₗ[K] ((G ⧸ H) → W)` without requiring `(|G| : K) ≠ 0`,
-  keeping `coind_finrank_and_character`, both Frobenius reciprocity equivalences, and
-  `mackey_double_coset_decomposition` fully characteristic-free.
+  keeping the dimension conjunct of `coind_finrank_and_character`, both Frobenius reciprocity
+  equivalences (and their evaluation laws in `frobenius_reciprocity_spec_and_charInner`), and
+  `mackey_double_coset_decomposition` fully characteristic-free; the induced-character conjunct of
+  `coind_finrank_and_character` requires `(Fintype.card H : K) ≠ 0`, and the `charInner`
+  adjunction conjunct of `frobenius_reciprocity_spec_and_charInner` requires
+  `(Fintype.card G : K) ≠ 0`.
 * `conjSubgroupOf` is a reducible `abbrev` so `mackey_double_coset_decomposition` and
   `mackey_irreducibility_iff` avoid inline `let` bindings in their statements while remaining
   definitionally identical to `(H.map (MulAut.conj s)).subgroupOf L`.

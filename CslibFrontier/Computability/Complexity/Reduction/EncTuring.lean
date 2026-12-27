@@ -16,17 +16,26 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 
 /-!
-# Polynomial-time Turing reductions between general encoded functions
+# Polynomial-time binary-indexed bit-graph Turing reductions between encoded functions
 
-`Cslib.Complexity.CountingTuringReducible` formalizes polynomial-time Turing reductions between
-natural-number functions `α → ℕ` against the bit-graph oracle predicate `AnswersBits`. This module
-extends polynomial-time functional Turing (Cook) reductions to arbitrary encoded functions
-`f : α → Y` and `g : β → Z` (`Cslib.Complexity.EncTuringReducible`) by encoding each oracle value
-`g b : Z` as the injective length-delimited natural number
-`delimCode encZ (g b) = ofBits (encZ (g b) ++ [true])`, which preserves trailing `false` bits and
-has exact binary size `|encZ (g b)| + 1` [Ladner, Lynch and Selman][LadnerLynchSelman1975],
-[Valiant][Valiant1979], [Arora and Barak, Section 17.3][AroraBarak09],
-[Goldreich, Sections 1.2.3 and 6.2][Goldreich2008].
+`Cslib.Complexity.CountingTuringReducible` formalizes polynomial-time binary-indexed random-access
+bit-graph Turing reductions between natural-number functions `α → ℕ` against `AnswersBits`
+(`encProd encB encNat (b, i)`). This module extends binary-indexed random-access bit-graph Turing
+reductions to arbitrary encoded functions `f : α → Y` and `g : β → Z`
+(`Cslib.Complexity.EncTuringReducible`) by encoding each oracle value `g b : Z` as the injective
+length-delimited natural number `delimCode encZ (g b) = ofBits (encZ (g b) ++ [true])`, which
+preserves trailing `false` bits and has exact binary size `|encZ (g b)| + 1`.
+
+When `(encZ (g b)).length` is polynomially bounded (`PolyBounded`) in `(encB b).length`, this
+binary-indexed bit-graph model coincides with sequential-tape functional Turing (Cook) reductions
+[Ladner, Lynch and Selman][LadnerLynchSelman1975], [Valiant][Valiant1979],
+[Arora and Barak, Section 17.3][AroraBarak09], [Goldreich, Sections 1.2.3 and 6.2][Goldreich2008].
+On super-polynomially long outputs `g`, binary-indexed bit-graph reductions strictly generalize
+reply-length-charged (full-answer-reading) sequential-tape Cook reductions because an `O(n)`-bit
+binary index `i` can probe bit `2 ^ n` of `delimCode encZ (g b)` in one query without scanning
+earlier bits, while being incomparable with uncharged sequential-tape prefix-scan function
+oracles (`Cslib.Complexity.PWithFunctionOracle`), which expose end-of-reply blank markers at
+small indices while requiring linear scanning to reach bit `2 ^ n`.
 
 Uniform polynomial-time composition of adaptive oracle programs for arbitrary decoded output types
 is factored through `Cslib.Complexity.PolyTimeOracleProgram.substOracle` and its bit-graph
@@ -39,10 +48,10 @@ collapse into polynomial-time computability when the target is in `FP`.
 ## Main definitions
 
 * `Cslib.Complexity.delimCode`: injective length-delimited natural-number code of an encoded value.
-* `Cslib.Complexity.EncTuringReducible`: polynomial-time Turing reduction `f ≤_T^P g` between
-  general encoded functions `f : α → Y` and `g : β → Z`.
+* `Cslib.Complexity.EncTuringReducible`: polynomial-time binary-indexed random-access bit-graph
+  Turing reduction `f ≤_T^P g` between general encoded functions `f : α → Y` and `g : β → Z`.
 * `Cslib.Complexity.EncCountingHard`: `#P`-hardness of a general encoded function under
-  `EncTuringReducible`.
+  binary-indexed random-access bit-graph Turing reductions (`EncTuringReducible`).
 
 ## Main results
 
@@ -375,19 +384,28 @@ section EncTuring
 
 variable {α α' β γ Y Y' Z W : Type}
 
-/-- **Polynomial-time functional Turing reduction** `f ≤_T^P g` between general encoded functions
-`f : α → Y` and `g : β → Z`, realized by a single deterministic polynomial-time oracle program with
-access to any bit-graph oracle for the length-delimited encoding `delimCode encZ ∘ g`
-[Valiant][Valiant1979], [Goldreich, Sections 1.2.3 and 6.2][Goldreich2008]. -/
+/-- **Polynomial-time binary-indexed random-access bit-graph Turing reduction** `f ≤_T^P g`
+between general encoded functions `f : α → Y` and `g : β → Z`, realized by a single deterministic
+polynomial-time oracle program querying `encProd encB encNat (b, i)` against any bit-graph oracle
+satisfying `AnswersBits encB (fun b => delimCode encZ (g b))`. Coincides with sequential-tape
+functional Turing (Cook) reductions [Valiant][Valiant1979],
+[Goldreich, Sections 1.2.3 and 6.2][Goldreich2008] when `(encZ (g b)).length` is polynomially
+bounded (`PolyBounded`) in `(encB b).length`. On super-polynomially long outputs, it strictly
+generalizes reply-length-charged (full-answer-reading) sequential-tape Cook reductions via binary
+random access to bit indices, while being incomparable with uncharged sequential-tape prefix-scan
+function oracles (`Cslib.Complexity.PWithFunctionOracle`), which expose end-of-reply blank
+markers at small indices while requiring linear scanning to reach bit `2 ^ n`. -/
 @[expose] def EncTuringReducible
     (encA : α ↪ List Bool) (encB : β ↪ List Bool)
     (encY : Y ↪ List Bool) (encZ : Z ↪ List Bool)
     (f : α → Y) (g : β → Z) : Prop :=
   PolyTimeOracleProgram encA encY (AnswersBits encB (fun b => delimCode encZ (g b))) (· = f)
 
-/-- A general encoded function `g : β → Z` is `#P`-hard under polynomial-time Turing reductions if
-every `f ∈ #P` satisfies `EncTuringReducible encA encB encNat encZ f g` [Valiant][Valiant1979],
-[Arora and Barak, Section 17.3][AroraBarak09]. -/
+/-- `#P`-hardness of a general encoded function `g : β → Z` under polynomial-time binary-indexed
+random-access bit-graph Turing reductions (`EncTuringReducible`): every `f ∈ #P` satisfies
+`EncTuringReducible encA encB encNat encZ f g`. Coincides with sequential-tape Cook `#P`-hardness
+[Valiant][Valiant1979], [Arora and Barak, Section 17.3][AroraBarak09] when `(encZ (g b)).length` is
+polynomially bounded in `(encB b).length`. -/
 @[expose] def EncCountingHard (encB : β ↪ List Bool) (encZ : Z ↪ List Bool) (g : β → Z) : Prop :=
   ∀ ⦃α : Type⦄ (encA : α ↪ List Bool) (f : α → ℕ),
     f ∈ SharpP encA → EncTuringReducible encA encB encNat encZ f g

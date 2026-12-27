@@ -49,6 +49,7 @@ time-points. It differs as follows.
 * `CSTN`: a conditional network.
 * `CSTN.Strategy`, `CSTN.IsViable`, `CSTN.IsDynamic`: execution strategies.
 * `CSTN.IsDynamicallyConsistent`: there is a viable dynamic strategy.
+* `CSTN.relabel`: the same network with other names.
 
 ## Main results
 
@@ -174,6 +175,23 @@ theorem isDynamicallyConsistent_congr (e : V ≃ V') (f : P ≃ P')
   refine ⟨.of_equiv e f hz ho fun s t => (hm s t).mp, .of_equiv e.symm f.symm (by simp [hz])
     (fun p => by rw [e.eq_symm_apply, ← ho, f.apply_symm_apply]) fun s t H => ?_⟩
   simpa [Function.comp_def] using (hm (s ∘ f.symm) (t ∘ e.symm)).mpr (by simpa using H)
+
+/-- The same network with other names for the time-points and the propositions. -/
+@[expose] def relabel (M : CSTN V P G) (e : V ≃ V') (f : P ≃ P') : CSTN V' P' G where
+  zero := e M.zero
+  obs p := e (M.obs (f.symm p))
+  con x y l := M.con (e.symm x) (e.symm y) (l ∘ f)
+
+/-- Other names make no difference. -/
+theorem isDynamicallyConsistent_relabel_iff {N : CSTN V P G} {e : V ≃ V'} {f : P ≃ P'} :
+    (N.relabel e f).IsDynamicallyConsistent h ↔ N.IsDynamicallyConsistent h := by
+  refine (isDynamicallyConsistent_congr e f rfl (by simp [relabel]) fun s t => ?_).symm
+  constructor
+  · intro H x y l hl
+    simpa [relabel] using H (e.symm x) (e.symm y) (l ∘ f) fun p b hb => hl (f p) b hb
+  · intro H x y l hl
+    simpa [relabel, Function.comp_def] using H (e x) (e y) (l ∘ f.symm) fun p b hb => by
+      simpa using hl (f.symm p) b hb
 
 end Equiv
 

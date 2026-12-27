@@ -76,6 +76,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.exactAttention`: exact and approximate row-wise softmax and scaled
   dot-product self-attention specifications.
 * `Cslib.Crypto.RLWE.CKKS.ckksMatTransposeErr`, `Cslib.Crypto.RLWE.CKKS.ckksMatTranspose`,
+  `Cslib.Crypto.RLWE.CKKS.ckksRowSumScaled`,
   `Cslib.Crypto.RLWE.CKKS.ckksRowSoftmaxErr`, `Cslib.Crypto.RLWE.CKKS.ckksRowSoftmax`,
   `Cslib.Crypto.RLWE.CKKS.ckksSelfAttentionErr`, `Cslib.Crypto.RLWE.CKKS.ckksSelfAttention`:
   leveled CKKS operators and `@[expose]` worst-case error bounds.
@@ -85,7 +86,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.card_transposeDiags`: exact cardinality `2 * r - 1` of
   `transposeDiags r`.
 * `Cslib.Crypto.RLWE.CKKS.ckksMatTranspose_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.ckksRowSumScaled_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksRowSoftmax_phase_and_error_le`,
+  `Cslib.Crypto.RLWE.CKKS.abs_rowSoftmaxApprox_le`,
   `Cslib.Crypto.RLWE.CKKS.abs_exactAttention_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksSelfAttention_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.decrypt_ckksSelfAttention_error_le`: phase, canonical-embedding,
@@ -619,10 +622,21 @@ private theorem rowSumMat_diag_eq_zero {R : Type*} [Zero R] [One R] {r : ℕ} (i
     (Real.exp B) E_e (((2 ^ m : ℕ) : ℝ) / 2)
   ckksDivErr P (Real.exp B) M_y r_inv ℓ E_a E_b
 
+/-- One-level homomorphic scaled row-wise sum `α • rowSum(X)` over `sigmaDiags r`, skipping
+key-switching at offset `0` (requiring at most `2 * r - 2` nonzero rotation keys). -/
+noncomputable def ckksRowSumScaled {m r : ℕ} (P : LeveledParams m) (hr : r * r = 2 ^ m / 2)
+    (ℓ : ℕ) (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) (P.q (ℓ + 1)) (P.ksLen (ℓ + 1)))
+    (α : ℝ) (ct_e : Ciphertext (2 ^ m) (P.q (ℓ + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
+  if hm : 1 ≤ m then
+    sparseDiagLinearNoZeroRescale (P.q (ℓ + 1)) (P.q ℓ) P.b (castDiags hr (sigmaDiags r)) rotPow
+      (fun δ => encode hm (P.Δ (ℓ + 1)) fun j =>
+        (α : ℂ) * castMat hr (rowSumMat (R := ℂ) r) j (j + δ)) ct_e
+  else ⟨0, 0⟩
+
 /-- Leveled homomorphic row-wise softmax from level `ℓ + 1 + r_inv + 1 + r_exp + 1` to level `ℓ`:
 1. Subtracts public shift `c` via `ckksScalar`.
 2. Evaluates `ckksExp` (`r_exp + 1` levels → `ℓ_exp := ℓ + 1 + r_inv + 1`).
-3. Aggregates row sums via `rowSumMat r` across `sigmaDiags r` (`1` level →
+3. Aggregates row sums via `ckksRowSumScaled` with `α = 1` (`1` level →
    `ℓ_sum := ℓ + 1 + r_inv`), skipping key-switching at offset `0`.
 4. Drops `ct_e` by `r_inv + 1` levels (`ℓ + 1`) and runs `ckksDiv` (`r_inv + 1` levels → `ℓ`). -/
 noncomputable def ckksRowSoftmax {m r : ℕ} (P : LeveledParams m) (hr : r * r = 2 ^ m / 2)
@@ -636,17 +650,16 @@ noncomputable def ckksRowSoftmax {m r : ℕ} (P : LeveledParams m) (hr : r * r =
   let ℓ_exp := ℓ_sum + 1
   let ct_shifted := ct_S - ckksScalar P (ℓ_exp + r_exp + 1) c
   let ct_e := ckksExp P rlk r_exp ℓ_exp ct_shifted
-  let ct_s := if hm : 1 ≤ m then
-    let diagPt (δ : Fin (2 ^ m / 2)) := encode hm (P.Δ ℓ_exp) fun j =>
-      castMat hr (rowSumMat (R := ℂ) r) j (j + δ)
-    sparseDiagLinearNoZeroRescale (P.q ℓ_exp) (P.q ℓ_sum) P.b
-      (castDiags hr (sigmaDiags r)) rotPow diagPt ct_e
-  else ⟨0, 0⟩
+  let ct_s := ckksRowSumScaled P hr ℓ_sum rotPow 1 ct_e
   ckksDiv P rlk r_inv ℓ (ckksDropLevels P (r_inv + 1) (ℓ + 1) ct_e) ct_s
 
-private theorem ckksRowSum_phase_and_error_le {m r : ℕ} (P : LeveledParams m)
-    (hr : r * r = 2 ^ m / 2) (hr_pos : 0 < r) (ℓ : ℕ) (s : Negacyclic ℤ (2 ^ m))
-    (hs : ∀ i : Fin (2 ^ m), |s.coeffs i| ≤ P.secretBound)
+/-- Phase identity and canonical-embedding error bound for `ckksRowSumScaled` against row-wise
+sum scaled by `α : ℝ`. Secret-bound and input-phase premises are guarded by `0 < r →`, and
+rotation-key premises are restricted to nonzero active offsets
+`δ ∈ castDiags hr (sigmaDiags r) ∧ δ.val ≠ 0`. -/
+theorem ckksRowSumScaled_phase_and_error_le {m r : ℕ} (P : LeveledParams m)
+    (hr : r * r = 2 ^ m / 2) (ℓ : ℕ) (s : Negacyclic ℤ (2 ^ m))
+    (hs : 0 < r → ∀ i : Fin (2 ^ m), |s.coeffs i| ≤ P.secretBound)
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) (P.q (ℓ + 1)) (P.ksLen (ℓ + 1)))
     (hrk : ∀ δ ∈ castDiags hr (sigmaDiags r), δ.val ≠ 0 →
       ∃ e : Fin (P.ksLen (ℓ + 1)) → Negacyclic ℤ (2 ^ m),
@@ -654,51 +667,57 @@ private theorem ckksRowSum_phase_and_error_le {m r : ℕ} (P : LeveledParams m)
           (galoisAutomorph (5 ^ δ.val) (Odd.pow odd_five) (castPoly (q := P.q (ℓ + 1)) s))
           (rotPow δ) e ∧
         ∀ j i, |(e j).coeffs i| ≤ P.kskBound)
-    (ct_e : Ciphertext (2 ^ m) (P.q (ℓ + 1))) (v_e : Negacyclic ℤ (2 ^ m))
+    (α : ℝ) (ct_e : Ciphertext (2 ^ m) (P.q (ℓ + 1))) (v_e : Negacyclic ℤ (2 ^ m))
     (X : Matrix (Fin r) (Fin r) ℝ) {M_x E_e : ℝ}
-    (hph_e : ct_e.phase (castPoly (q := P.q (ℓ + 1)) s) = castPoly (q := P.q (ℓ + 1)) v_e)
+    (hph_e : 0 < r → ct_e.phase (castPoly (q := P.q (ℓ + 1)) s) = castPoly (q := P.q (ℓ + 1)) v_e)
     (hM_x : ∀ i j : Fin r, |X i j| ≤ M_x)
     (hE_e : ∀ j : Fin (2 ^ m / 2),
       ‖embedInt (pow_ne_zero m two_ne_zero) v_e j -
         (P.Δ (ℓ + 1) : ℂ) * ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)‖ ≤ E_e) :
     ∃ v_s : Negacyclic ℤ (2 ^ m),
-      (if hm : 1 ≤ m then
-        sparseDiagLinearNoZeroRescale (P.q (ℓ + 1)) (P.q ℓ) P.b
-          (castDiags hr (sigmaDiags r)) rotPow
-          (fun δ => encode hm (P.Δ (ℓ + 1)) fun j => castMat hr (rowSumMat (R := ℂ) r) j (j + δ))
-          ct_e
-      else ⟨0, 0⟩).phase (castPoly (q := P.q ℓ) s) = castPoly (q := P.q ℓ) v_s ∧
+      (ckksRowSumScaled P hr ℓ rotPow α ct_e).phase (castPoly (q := P.q ℓ) s) =
+        castPoly (q := P.q ℓ) v_s ∧
       ∀ j : Fin (2 ^ m / 2),
         ‖embedInt (pow_ne_zero m two_ne_zero) v_s j -
-          (P.Δ ℓ : ℂ) *
-            ((∑ k : Fin r, X (finProdFinEquiv.symm ((finCongr hr).symm j)).1 k : ℝ) : ℂ)‖ ≤
+          (P.Δ ℓ : ℂ) * ((α * (∑ k : Fin r,
+            X (finProdFinEquiv.symm ((finCongr hr).symm j)).1 k) : ℝ) : ℂ)‖ ≤
           sparseDiagLinearRescaleErr m (P.q (ℓ + 1)) (P.q ℓ) P.b (P.ksLen (ℓ + 1))
-            (if 1 < r then P.kskBound else 0) P.secretBound (2 * r - 1) (P.Δ (ℓ + 1)) (r : ℝ)
-            M_x E_e (((2 ^ m : ℕ) : ℝ) / 2) := by
+            (if 1 < r then P.kskBound else 0) P.secretBound (2 * r - 1) (P.Δ (ℓ + 1))
+            (|α| * (r : ℝ)) M_x E_e (((2 ^ m : ℕ) : ℝ) / 2) := by
+  rcases Nat.eq_zero_or_pos r with rfl | hr_pos
+  · have hm0 : m = 0 := by
+      by_contra h
+      have := halfDim_pos (Nat.pos_of_ne_zero h)
+      omega
+    exact ⟨0, by simp [ckksRowSumScaled, hm0, Ciphertext.phase],
+      fun j => ((finCongr hr).symm j).elim0⟩
   have hm : 1 ≤ m := one_le_of_fin_half (finCongr hr ⟨0, Nat.mul_pos hr_pos hr_pos⟩)
-  obtain ⟨v_s, hph_s, hE_s⟩ := sparseCastMat_phase_and_error_le P ℓ hr hm s hs (sigmaDiags r)
+  obtain ⟨v_s, hph_s, hE_s⟩ := sparseCastMat_phase_and_error_le P ℓ hr hm s (hs hr_pos)
+    (sigmaDiags r)
     (card_sigmaDiags r)
     (fun hr2 => ⟨⟨1, lt_of_lt_of_le (by omega) (Nat.mul_le_mul hr2 hr2)⟩,
       Finset.mem_union_left _ (Finset.mem_image.mpr ⟨⟨1, hr2⟩, Finset.mem_univ _, rfl⟩),
       one_ne_zero⟩)
-    rotPow hrk 1 (rowSumMat (R := ℂ) r) rowSumMat_diag_eq_zero
-    (fun idx => by simpa only [Complex.ofReal_one, one_mul] using rowSumMat_row_l1_norm idx)
-    ct_e v_e (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) hph_e
+    rotPow hrk α (rowSumMat (R := ℂ) r) rowSumMat_diag_eq_zero
+    (fun idx => by
+      simp_rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, ← Finset.mul_sum,
+        rowSumMat_row_l1_norm]
+      rfl)
+    ct_e v_e (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) (hph_e hr_pos)
     (fun j => by
       obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
       simpa only [Complex.norm_real, Real.norm_eq_abs, ← heq, matToVec_finProdFinEquiv] using
         hM_x i₀ k₀) hE_e
-  refine ⟨v_s,
-    by simpa only [hm, ↓reduceDIte, Complex.ofReal_one, one_mul] using hph_s, fun j => ?_⟩
+  refine ⟨v_s, by simpa only [ckksRowSumScaled, hm, ↓reduceDIte] using hph_s, fun j => ?_⟩
   have hmap : (fun j' => ((matToVec X ((finCongr hr).symm j') : ℝ) : ℂ)) ∘ (finCongr hr) =
       matToVec (X.map Complex.ofRealHom) := funext fun idx => by
     obtain ⟨⟨a, b⟩, rfl⟩ := finProdFinEquiv.surjective idx
     simp [matToVec_finProdFinEquiv]
   obtain ⟨⟨i₀, j₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-  simpa only [Complex.ofReal_one, one_smul, castMat, Matrix.reindex_apply,
+  simpa only [Matrix.smul_mulVec, Pi.smul_apply, smul_eq_mul, castMat, Matrix.reindex_apply,
     Matrix.submatrix_mulVec_equiv, Equiv.symm_symm, Function.comp_apply, hmap, ← heq,
     rowSumMat_mulVec_matToVec, Equiv.symm_apply_apply, Matrix.map_apply,
-    Complex.ofRealHom_eq_coe, Complex.ofReal_sum] using hE_s j
+    Complex.ofRealHom_eq_coe, Complex.ofReal_sum, Complex.ofReal_mul] using hE_s j
 
 /-- Phase identity and canonical-embedding error bound for `ckksRowSoftmax` against
 `rowSoftmaxApprox r_exp r_inv (Matrix.of fun i j => S i j - c)`. Relin-key and input-phase
@@ -767,8 +786,8 @@ theorem ckksRowSoftmax_phase_and_error_le {m r r_exp r_inv ℓ : ℕ} (P : Level
     (fun _ => (hrlk hr_pos).secret_le) _ v_e _ (fun _ => hM_slot) hph_e hE_e'
   let rowSumSlot (j : Fin (2 ^ m / 2)) : ℝ :=
     ∑ k : Fin r, X (finProdFinEquiv.symm ((finCongr hr).symm j)).1 k
-  have hsum_opt (hri : r_inv ≠ 0) := ckksRowSum_phase_and_error_le P hr hr_pos ℓ_sum s
-    (hrlk hr_pos).secret_le rotPow (hrk hri) _ v_e X hph_e hM_x hE_e'
+  have hsum_opt (hri : r_inv ≠ 0) := ckksRowSumScaled_phase_and_error_le P hr ℓ_sum s
+    (fun _ => (hrlk hr_pos).secret_le) rotPow (hrk hri) 1 _ v_e X (fun _ => hph_e) hM_x hE_e'
   let v_s : Negacyclic ℤ (2 ^ m) := if hri : r_inv ≠ 0 then (hsum_opt hri).choose else 0
   obtain ⟨v', hph', hE'⟩ := ckksDiv_phase_and_error_le P (hrlk hr_pos) _ _ v_a v_s
     (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) (fun j => (rowSumSlot j : ℂ))
@@ -780,7 +799,8 @@ theorem ckksRowSoftmax_phase_and_error_le {m r r_exp r_inv ℓ : ℕ} (P : Level
       simpa only [← Complex.ofReal_one, ← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs,
         rowSumSlot, X, Matrix.of_apply] using hM_y hri _)
     hph_a (fun hri => by simpa only [v_s, dite_eq_left hri] using (hsum_opt hri).choose_spec.1)
-    hE_a (fun hri => by simpa only [v_s, dite_eq_left hri] using (hsum_opt hri).choose_spec.2)
+    hE_a (fun hri => by
+      simpa only [v_s, dite_eq_left hri, abs_one, one_mul] using (hsum_opt hri).choose_spec.2)
   refine ⟨v', hph', fun j => ?_⟩
   obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
   simpa only [rowSoftmaxApprox, softmaxApprox, invApprox, ckksRowSoftmaxErr, Complex.ofReal_mul,
@@ -857,16 +877,17 @@ noncomputable def ckksSelfAttention {m r : ℕ} (P : LeveledParams m) (hr : r * 
     (congrArg P.q (by omega : ℓ_Q + 1 = ℓ_W + (r_inv + r_exp + 7)) ▸ ct_V)
   ckksMatMul P ℓ hr keysO diagsO ct_W ct_Vd
 
-private theorem abs_rowSoftmaxApprox_le {r r_exp r_inv : ℕ} (S : Matrix (Fin r) (Fin r) ℝ)
-    (c : ℝ) {B M_y : ℝ} (hB : ∀ i j : Fin r, |S i j - c| ≤ B)
-    (hM_y : r_inv ≠ 0 → ∀ i : Fin r, |1 - ∑ k : Fin r, expApprox r_exp (S i k - c)| ≤ M_y)
-    (i j : Fin r) :
+/-- Entrywise magnitude bound on `rowSoftmaxApprox r_exp r_inv` for shifted scores bounded by `B`
+with row-sum approximation residual bounded by `M_y`. -/
+theorem abs_rowSoftmaxApprox_le {r r_exp r_inv : ℕ} (S : Matrix (Fin r) (Fin r) ℝ)
+    (c : ℝ) {B M_y : ℝ} (i j : Fin r) (hB : |S i j - c| ≤ B)
+    (hM_y : r_inv ≠ 0 → |1 - ∑ k : Fin r, expApprox r_exp (S i k - c)| ≤ M_y) :
     |rowSoftmaxApprox r_exp r_inv (Matrix.of fun a b => S a b - c) i j| ≤
       Real.exp B * ∏ k : Fin r_inv, (1 + M_y ^ (2 ^ k.val)) := by
   simp only [rowSoftmaxApprox, Matrix.of_apply, softmaxApprox, abs_mul]
-  exact mul_le_mul (abs_expApprox_le_exp_of_abs_le (hB i j))
+  exact mul_le_mul (abs_expApprox_le_exp_of_abs_le hB)
     (by simpa only [Real.norm_eq_abs] using norm_invApprox_le_of_le (K := ℝ) (r := r_inv)
-          (fun hr' => by simpa only [Real.norm_eq_abs] using hM_y hr' i))
+          (fun hr' => by simpa only [Real.norm_eq_abs] using hM_y hr'))
     (abs_nonneg _) (Real.exp_pos B).le
 
 /-- Phase identity and canonical-embedding error bound for `ckksSelfAttention` against
@@ -976,7 +997,7 @@ theorem ckksSelfAttention_phase_and_error_le {m r r_exp r_inv ℓ : ℕ} (P : Le
   have hM_W i j : ‖(W_app.map Complex.ofRealHom) i j‖ ≤
       Real.exp B * ∏ k : Fin r_inv, (1 + M_y ^ (2 ^ k.val)) := by
     simpa only [Matrix.map_apply, Complex.ofRealHom_eq_coe, Complex.norm_real, Real.norm_eq_abs]
-      using abs_rowSoftmaxApprox_le S_raw c hB hM_y i j
+      using abs_rowSoftmaxApprox_le S_raw c i j (hB i j) (fun hr' => hM_y hr' i)
   obtain ⟨v', hph', hE'⟩ := ckksMatMul_phase_and_error_le P ℓ hr s keysO diagsO hkeysO hdiagsO
     _ _ v_W v_Vd (W_app.map Complex.ofRealHom) V_C (fun _ => hph_W) (fun _ => hph_Vd) hM_W
     (fun i j => by simpa [V_C] using hM_V i j)
@@ -1112,8 +1133,8 @@ theorem decrypt_ckksSelfAttention_error_le {m r r_exp r_inv ℓ : ℕ} (P : Leve
         ≤ ∑ _k : Fin r, (Real.exp B * ∏ t : Fin r_inv, (1 + M_y ^ (2 ^ t.val))) * M_V :=
           Finset.sum_le_sum fun k _ => by
             rw [abs_mul]
-            have h1 := abs_rowSoftmaxApprox_le ((1 / Real.sqrt r) • (Q * K.transpose)) c hB hM_y
-              a k
+            have h1 := abs_rowSoftmaxApprox_le ((1 / Real.sqrt r) • (Q * K.transpose)) c a k
+              (hB a k) (fun hr' => hM_y hr' a)
             exact mul_le_mul h1 (hM_V k b) (abs_nonneg _) ((abs_nonneg _).trans h1)
       _ = (r : ℝ) * (Real.exp B * (∏ k : Fin r_inv, (1 + M_y ^ (2 ^ k.val))) * M_V) := by
           rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]

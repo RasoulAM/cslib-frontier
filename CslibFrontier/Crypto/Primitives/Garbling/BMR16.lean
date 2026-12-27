@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Crypto.Primitives.Garbling.MixedModulus
 import CslibFrontier.Probability.Product.Split
 import CslibFrontier.Probability.Uniform
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # The BMR16 garbling scheme for mixed-modulus circuits
@@ -737,11 +737,11 @@ theorem bind_reduceWith_uniformOfFintype [Fintype T] [DecidableEq T] {β : Type}
           exact (ih (k + 1) _ _ hnext fun N => κ (((G s).1, N.1), N.2)).trans
             (by simp only [Φ, hG2 s])
       _ = (PMF.uniformOfFintype ({c : ZMod (μ i) // c ≠ 0} → Label μ ℓ j)).bind Φ := by
-          simp only [← hmap, pmf_norm]
+          simp only [← hmap, rhl_inline]
       _ = (PMF.uniformOfFintype (({c : ZMod (μ i) // c ≠ 0} → Label μ ℓ j) × Tables ℓ next)).bind
             fun RR => κ (RR, evaluate H tw (k + 1) next RR.2
               (Env.cons (row RR.1 W.2 - H t i W j) A)) := by
-          simp only [← Cslib.Probability.PMF.uniformOfFintype_prod, Φ, pmf_norm]
+          simp only [← Cslib.Probability.PMF.uniformOfFintype_prod, Φ, rhl_inline]
       _ = _ := rfl
 
 /-! ### Privacy -/
@@ -756,9 +756,7 @@ theorem realGame_eq_ccrRealGame (H : MixedModulusHash T μ ℓ) (tw : ℕ → T)
     bind_assoc, ProbComp.eval_bind, ProbComp.eval_uniform]
   refine congrArg (PMF.bind _) (funext fun δ => ?_)
   conv_rhs => rw [← map_encode_uniformOfFintype δ x]
-  rw [PMF.bind_map]
-  refine congrArg (PMF.bind _) (funext fun E => ?_)
-  simp only [Function.comp_apply, reduceWith_ccrOracle, decode_encode]
+  simp only [PMF.bind_map, Function.comp_def, reduceWith_ccrOracle, decode_encode]
   rfl
 
 /-- Against a random function, the reduction plays the simulated privacy experiment, provided
@@ -768,13 +766,12 @@ theorem simGame_eq_ccrIdealGame [Fintype T] [DecidableEq T] (H : MixedModulusHas
     (D : View ℓ C → ProbComp Bool) (htw : Set.InjOn tw (Set.Iio C.size)) :
     simGame H tw C x D = ccrIdealGame (reduction H tw C x D) := by
   simp only [simGame, ccrIdealGame, simulate, reduction, OracleComp.interpret_bind,
-    ProbOracleComp.interpret_sample, ProbComp.interpret_unifFin, interpret_reduceM, pure_bind,
-    bind_assoc, ProbComp.eval_uniform, pmf_norm]
-  pmf_swap with A
-  rw [bind_reduceWith_uniformOfFintype H tw 0 C A x (htw.mono fun n hn => by
-    simp only [Set.mem_Ico, Set.mem_Iio] at hn ⊢; omega)
-    fun N => ProbComp.eval (D ⟨N.1, A, decode (C.eval x) N.2⟩)]
-  rfl
+    ProbOracleComp.interpret_sample, ProbComp.interpret_unifFin, interpret_reduceM,
+    ProbComp.eval_uniform, rhl_inline]
+  rhl_swap right a to_front
+  exact congrArg (PMF.bind _) (funext fun A =>
+    (bind_reduceWith_uniformOfFintype H tw 0 C A x (htw.mono fun _ hn => zero_add C.size ▸ hn.2)
+      fun N => ProbComp.eval (D ⟨N.1, A, decode (C.eval x) N.2⟩)).symm)
 
 /-- The fixed-instance reduction identity behind the privacy of BMR16 (for one hash `H`,
 mixed-modulus circuit `C`, input `x` and distinguisher `D`): if the gates have distinct tweaks, the

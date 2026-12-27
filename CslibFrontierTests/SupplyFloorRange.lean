@@ -7,7 +7,7 @@ Authors: Matthew Doty
 module
 -- upstream: local-only (tests of supplies with varying sources and component tolerances)
 
-import CslibFrontier.Languages.Electrical.SupplyFloorRange
+import CslibFrontier.Languages.Electrical.SupplyFloorRangeExistence
 import CslibFrontier.Tactic.DecideParse
 
 /-! # Tests for supplies with real capacitors, varying sources and component tolerances
@@ -19,7 +19,7 @@ is checked by the kernel (`decide +kernel`).
   series resistance. The source varies between 11 V and 13 V, and all components are within 10 %.
   The bus stays above 9 V, while its voltage is continuous.
 * **A varying source** (`cable`): the same with an ideal capacitor and exact components. The
-  load may jump.
+  load may jump, and there is a trajectory with the converter at full power.
 * **Rejections**: jumps with a series resistance, a greater power, a wider range of the source, a
   greater tolerance, empty ranges, and altered certificates.
 -/
@@ -241,6 +241,19 @@ private theorem cable_variesTo : cable.netlist.VariesTo [] 0 cable.netlist :=
 /-- **The bus stays above 9 V**, also for a load that jumps. -/
 theorem cable_holdsUp : cable.netlist.HoldsUpWithin 3 0 load [⟨11, 13⟩] true :=
   SupplyRangeCert.holdsUpWithin_of_check cable_check cable_variesTo (by simp)
+
+/-- **The claim is not vacuous**: with the source at 12 V there is a rest state without a load, and
+from it a trajectory with the converter at 10 W. -/
+example : ∃ w φ i, cable.netlist.IsLoadedTrajectoryOn 3 0 (fun _ => 12) w φ i (Ici 0) ∧
+    ∀ t ≥ 0, w t = (0 : ℚ) + (10 : ℚ) / (potential (φ t) 3 - potential (φ t) 0) := by
+  have hu : cable.netlist.InputsWithin [⟨11, 13⟩] fun _ => 12 := fun j => by
+    obtain rfl : j = (0 : Fin 1) := Subsingleton.elim (α := Fin 1) j 0
+    constructor <;> norm_num
+  obtain ⟨φ₁, i₁, h₁⟩ := SupplyRangeCert.exists_rest cable_check cable_variesTo (by simp)
+    (fun _ => 12) 0
+  obtain ⟨w, φ, i, hφ, -, hw⟩ := SupplyRangeCert.exists_constantPower cable_check cable_variesTo
+    (by simp) rfl hu ⟨0, by constructor <;> norm_num [load, SupplyLoad.peak], φ₁, i₁, h₁, rfl⟩
+  exact ⟨w, φ, i, hφ, hw⟩
 
 /-- For inputs at zero and exact components this is `Netlist.HoldsUp`. -/
 example {c : Netlist} {p q : ℕ} {L : SupplyLoad} (h : c.HoldsUp p q L 0) :

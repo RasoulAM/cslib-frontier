@@ -16,10 +16,10 @@ public import CslibFrontier.Algorithms.WordRAM.CostScalingMinCostFlow.MaxFlow
 # Deterministic Integer Cost-Scaling Minimum-Cost Flow on the Word RAM
 
 Formalizes the [GoldbergTarjan1990] deterministic integer cost-scaling algorithm for minimum-cost
-integral network flows on the canonical standard-basis word RAM (`Cslib.WordRAM.Basis.standard`),
-proving an unconditional `O(n³ log(n(C + 1) + 2))` instruction bound (`Program.ComputesListInTime`),
-polynomial-time multi-tape Turing-machine computability (`Turing.MultiTapeTM.ComputableInPolyTime`),
-and an `O(n³ log(n + 2))` maximum-flow specialization.
+integral network flows on the canonical standard-basis word RAM (`Cslib.WordRAM.Basis.standard`,
+cf. [CookReckhow1973]), proving an unconditional `O(n³ log(n(C + 1) + 2))` instruction bound
+(`Program.ComputesListInTime`), polynomial-time multi-tape Turing-machine computability
+(`Turing.MultiTapeTM.ComputableInPolyTime`), and an `O(n³ log(n + 2))` maximum-flow specialization.
 
 ## Model and algorithm
 
@@ -35,16 +35,18 @@ and an `O(n³ log(n + 2))` maximum-flow specialization.
 * **Relabel-to-front `refine(ε)` phase:** saturates all negative-reduced-cost residual arcs to form
   a `0`-optimal pseudoflow, then discharges active vertices (`excess u > 0`) along admissible arcs
   (`-ε ≤ c̃_π < 0`) and relabels `π u ↦ π u - ε` with move-to-front updates on a topological order
-  of the admissible DAG. Path telescoping against the previous `(2ε)`-optimal flow yields the sharp
-  bound of at most `3 * (n - 1)` relabels per vertex per phase (`relabel_count_le_three_mul_n`), at
-  most `3 * n * (n - 1)` relabels and `3 * n ^ 3` nonsaturating pushes per phase.
+  of the admissible DAG (adapting the push-relabel framework of [GoldbergTarjan1988]). Path
+  telescoping against the previous `(2ε)`-optimal flow yields the sharp bound of at most
+  `3 * (n - 1)` relabels per vertex per phase (`relabel_count_le_three_mul_n`), at most
+  `3 * n * (n - 1)` relabels and `3 * n ^ 3` nonsaturating pushes per phase.
 * **Geometric-series word bound:** summing potential drops over halving power-of-two scales yields
   `|π v| ≤ 12 * n * (n + 1) * C` and `|c̃_π a| ≤ (24 * n + 1) * (n + 1) * C`. Every address,
   flow, excess, scaled potential, and `Signed.add`/`subtract` two-bit headroom fits below
   `CostFlowInstance.wordBound`.
 * **Strongly polynomial arc fixing:** proves exact price-fixing above `(n - 1) * ε` (with a sharp
-  `n`-cycle equality boundary witness) and cross-phase persistence at `≥ 2 * n * ε` ([Tardos1985];
-  [GoldbergTarjan1990]).
+  `n`-cycle equality boundary witness), the full two-parameter `n * (ε + ε')` persistence theorem
+  under `2 ≤ |V| ∨ 0 < ε'` (MIT/LCS/TM-333 Section 4.2, Theorem 4.2), and cross-phase persistence
+  at `≥ 2 * n * ε` (Corollary 4.3; [Tardos1985]; [GoldbergTarjan1990]).
 * **Phase-I feasibility and max-flow specialization:** Phase I uses the same integer cost-scaling
   engine on an `(n + 1)`-vertex unit-cost auxiliary circulation network (`C = 1`) to find a
   feasible initial flow or certify infeasibility in `O(n³ log(n + 2))` instructions. Specializing
@@ -73,8 +75,9 @@ and an `O(n³ log(n + 2))` maximum-flow specialization.
   `exists_compSlackness_of_scaled_one_optimal`: exact optimality and complementary slackness at
   `ε = 1` via Klein's negative-cycle criterion (`Solver`).
 * `Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.priceFixed_of_abs_reducedCost_gt`,
-  `epsOptimal_agree_of_abs_reducedCost_ge`, `sharpCycle_boundary_witness`: exact strongly
-  polynomial arc-fixing theorems and sharp `n`-cycle boundary witness (`Optimality`).
+  `epsOptimal_agree_of_abs_reducedCost_ge_add`, `epsOptimal_agree_of_abs_reducedCost_ge`,
+  `sharpCycle_boundary_witness`: exact strongly polynomial arc-fixing theorems and sharp `n`-cycle
+  boundary witness (`Optimality`).
 * `Cslib.Algorithms.WordRAM.CostScalingMinCostFlow.relabel_count_le_three_mul_n`,
   `refinePhase_spec`, `costScale_spec`, `CostFlowInstance.solve_eq_none_iff`,
   `CostFlowInstance.solve_some_isMinCost`: per-phase and whole-algorithm correctness, relabeling,

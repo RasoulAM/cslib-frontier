@@ -106,25 +106,102 @@ that operation, and a variable followed by `w` the variable of a weakening. -/
           (witness N ts).map fun (ω, rest) => ((v, w) :: ω, rest)
   | ts => some ([], ts)
 
-/-- The end `qed [label] : id;` of a subproof, with the number of its contradiction. -/
-@[expose] def qedId (c : Numbering) : List String → Option (ℕ × List String)
-  | "qed" :: ":" :: n :: ";" :: ts => (c.ref? n).map (·, ts)
-  | "qed" :: _ :: ":" :: n :: ";" :: ts => (c.ref? n).map (·, ts)
-  | _ => none
-
-/-- The end `qed [label] [: id];` of a `red` subproof. -/
-@[expose] def qedOpt (c : Numbering) : List String → Option (Option ℕ × List String)
-  | "qed" :: ";" :: ts => some (none, ts)
-  | "qed" :: ":" :: n :: ";" :: ts => (c.ref? n).map (some ·, ts)
-  | "qed" :: _ :: ";" :: ts => some (none, ts)
-  | "qed" :: _ :: ":" :: n :: ";" :: ts => (c.ref? n).map (some ·, ts)
-  | _ => none
-
 /-- A proof goal label: `#k` or a constraint reference. -/
 @[expose] def goalId (c : Numbering) (t : String) : Option GoalId :=
   match dropChar? '#' t with
   | some k => (id? k).map .hash
   | none => (c.ref? t).map .db
+
+/-- The expected closing label after `qed` for an enclosing rule subproof or `proofgoal` block. -/
+inductive Closer where
+  /-- A rule or order-proof subproof (`pbc`, `red`, `dom`, `delc`, `proof`), closed by `qed` or
+  `qed kw`. -/
+  | rule (kw : String)
+  /-- A `proofgoal g` block, closed by `qed` or `qed tok` where `tok` resolves to `g`. -/
+  | goal (g : GoalId)
+  deriving @[expose] DecidableEq, Repr
+
+/-- Whether `tok` is an accepted explicit closer label after `qed` for `expected` under `c`.
+Punctuation delimiters `:` and `;` are never accepted as closer labels. -/
+@[expose] def Closer.matchesTok (c : Numbering) (expected : Closer) (tok : String) : Bool :=
+  tok != ":" && tok != ";" &&
+    match expected with
+    | .rule kw => tok == kw
+    | .goal g => goalId c tok == some g
+
+/-- An explicit `qed` closer token `tok` matches `expected` under `c` if and only if `tok` is
+neither `:` nor `;` and either equals `kw` (for `Closer.rule kw`) or resolves under `goalId c`
+to `some g` (for `Closer.goal g`). -/
+theorem Closer.matchesTok_eq_true_iff (c : Numbering) (expected : Closer) (tok : String) :
+    expected.matchesTok c tok = true ↔
+      tok ≠ ":" ∧ tok ≠ ";" ∧
+        match expected with
+        | .rule kw => tok = kw
+        | .goal g => goalId c tok = some g := by
+  cases expected <;>
+    simp [Closer.matchesTok, Bool.and_assoc]
+
+/-- The end `qed [label] : id;` of a `pbc` or `proofgoal` subproof, validating any explicit closer
+`label` against `expected` and returning the number of its contradiction. -/
+@[expose] def qedId (expected : Closer) (c : Numbering) :
+    List String → Option (ℕ × List String)
+  | "qed" :: ":" :: n :: ";" :: ts => (c.ref? n).map (·, ts)
+  | "qed" :: tok :: ":" :: n :: ";" :: ts =>
+    if expected.matchesTok c tok then (c.ref? n).map (·, ts) else none
+  | _ => none
+
+/-- An explicit named `qed tok : n;` closer reduces to `c.ref? n` when
+`expected.matchesTok c tok` holds and returns `none` otherwise (including when `tok` is `:` or
+`;`). -/
+theorem qedId_named (expected : Closer) (c : Numbering) (tok n : String) (ts : List String) :
+    qedId expected c ("qed" :: tok :: ":" :: n :: ";" :: ts) =
+      if expected.matchesTok c tok then (c.ref? n).map (·, ts) else none := by
+  by_cases hcol : tok = ":"
+  · subst hcol
+    by_cases hsemi : n = ";"
+    · subst hsemi; rfl
+    · simp [qedId, Closer.matchesTok, hsemi]
+  · simp [qedId, hcol]
+
+/-- The end `qed [label] [: id];` of a `red`, `dom`, `delc` or `proof` subproof, validating any
+explicit closer against `label`. -/
+@[expose] def qedOpt (label : String) (c : Numbering) :
+    List String → Option (Option ℕ × List String)
+  | "qed" :: ";" :: ts => some (none, ts)
+  | "qed" :: ":" :: n :: ";" :: ts => (c.ref? n).map (some ·, ts)
+  | "qed" :: tok :: ";" :: ts =>
+    if (Closer.rule label).matchesTok c tok then some (none, ts) else none
+  | "qed" :: tok :: ":" :: n :: ";" :: ts =>
+    if (Closer.rule label).matchesTok c tok then (c.ref? n).map (some ·, ts) else none
+  | _ => none
+
+/-- An explicit named `qed tok;` closer (`tok ≠ ";"`) succeeds with `(none, ts)` when
+`(Closer.rule label).matchesTok c tok` holds and returns `none` otherwise. -/
+theorem qedOpt_named (label : String) (c : Numbering) {tok : String} (hsemi : tok ≠ ";")
+    (ts : List String) :
+    qedOpt label c ("qed" :: tok :: ";" :: ts) =
+      if (Closer.rule label).matchesTok c tok then some (none, ts) else none := by
+  by_cases hcol : tok = ":"
+  · subst hcol
+    rcases ts with _ | ⟨t, ts⟩
+    · rfl
+    · by_cases ht : t = ";"
+      · subst ht; rfl
+      · simp [qedOpt, Closer.matchesTok, ht]
+  · simp [qedOpt, hcol]
+
+/-- An explicit named `qed tok : n;` closer (`tok ≠ ";"`) reduces to `c.ref? n` when
+`(Closer.rule label).matchesTok c tok` holds and returns `none` otherwise. -/
+theorem qedOpt_named_id (label : String) (c : Numbering) {tok : String} (hsemi : tok ≠ ";")
+    (n : String) (ts : List String) :
+    qedOpt label c ("qed" :: tok :: ":" :: n :: ";" :: ts) =
+      if (Closer.rule label).matchesTok c tok then (c.ref? n).map (some ·, ts) else none := by
+  by_cases hcol : tok = ":"
+  · subst hcol
+    by_cases hn : n = ";"
+    · subst hn; rfl
+    · simp [qedOpt, Closer.matchesTok, hn]
+  · simp [qedOpt, hcol]
 
 /-- The literals of a logged solution, up to `;`. -/
 @[expose] def lits (N : Names) : List String → Option (List (Literal ℕ) × List String)
@@ -176,7 +253,7 @@ number, and `¬C` of `pbc` takes the first number of its subproof. -/
     | some (d, ":" :: "subproof" :: rest) =>
       match steps N fuel (c.skip 1) rest with
       | some (sub, c', rest) =>
-        (qedId c' rest).map fun (q, rest) => (.pbc d sub q, c'.skip 1, rest)
+        (qedId (.rule "pbc") c' rest).map fun (q, rest) => (.pbc d sub q, c'.skip 1, rest)
       | none => none
     | _ => none
   | _, _, _ => none
@@ -229,7 +306,7 @@ premises of the goal `g` take `goal g` numbers, and those of a scope `scope` num
     (goalId c g).bind fun g =>
       match steps N fuel (c.skip (goal g)) ts with
       | some (sub, c', rest) =>
-        (qedId c' rest).bind fun (q, rest) =>
+        (qedId (.goal g) c' rest).bind fun (q, rest) =>
           (redItems N goal scope fuel c' rest).map fun (items, c'', rest) =>
             (.goal g sub q :: items, c'', rest)
       | none => none
@@ -278,21 +355,21 @@ number after it. -/
     List String → Option ((OrderProof × ℕ) × List String)
   | "proof" :: ts =>
     (redItems N (fun _ => 1) 0 fuel ⟨[], next, [], (0, 0)⟩ ts).bind fun (items, c, rest) =>
-      (qedOpt c rest).map fun (q, rest) => ((⟨items, q⟩, c.next), rest)
+      (qedOpt "proof" c rest).map fun (q, rest) => ((⟨items, q⟩, c.next), rest)
   | _ => none
 
 /-- The witness and optional subproof after the first `:` of `red`, `dom` and a checked `delc`:
 `ω;`, or `ω : subproof … qed [label] [: n];`, with the subproof's items and closing
 contradiction, numbered from `c` after `¬C`, and the numbering after it. The premises of the
 goal `g` take `goal g` numbers, and those of a scope `scope` numbers. -/
-@[expose] def witnessTail (N : Names) (goal : GoalId → ℕ) (scope fuel : ℕ) (c : Numbering)
-    (ts : List String) :
+@[expose] def witnessTail (label : String) (N : Names) (goal : GoalId → ℕ) (scope fuel : ℕ)
+    (c : Numbering) (ts : List String) :
     Option ((Witness × Option (List RedItem) × Option ℕ) × Numbering × List String) :=
   match witness N ts with
   | some (ω, ";" :: rest) => some ((ω, none, none), c, rest)
   | some (ω, ":" :: "subproof" :: rest) =>
     (redItems N goal scope fuel (c.skip 1) rest).bind fun (items, c', rest) =>
-      (qedOpt c' rest).map fun (q, rest) => ((ω, some items, q), c', rest)
+      (qedOpt label c' rest).map fun (q, rest) => ((ω, some items, q), c', rest)
   | _ => none
 
 /-- The optional subproof after the constraint or objective of `obju`, `preserved_add` and
@@ -335,7 +412,7 @@ parser, each line needs its subproof, possibly empty; `red C : ω;` is rejected.
     | (l, "red" :: ts) =>
       match geq N ts with
       | some (d, ":" :: rest) =>
-        (witnessTail N (fun _ => 1) 0 fuel c rest).bind fun ((ω, sub, q), c', rest) =>
+        (witnessTail "red" N (fun _ => 1) 0 fuel c rest).bind fun ((ω, sub, q), c', rest) =>
           if sub.isSome then
             (c'.labelAs l (some c'.next)).bind fun c'' =>
               (specLines N fuel (c''.skip 1) rest).map fun (ls, rest) =>
@@ -425,7 +502,7 @@ the constraint the step adds, or the constraint `j` of `e C : j`, as in VeriPB 3
     match geq N ts with
     | some (d, ";" :: rest) => some ([mk d [] none none], some c.next, c.skip 1, rest)
     | some (d, ":" :: rest) =>
-      (witnessTail N goal c.loaded.1 fuel c rest).map fun ((ω, sub, q), c', rest) =>
+      (witnessTail k N goal c.loaded.1 fuel c rest).map fun ((ω, sub, q), c', rest) =>
         ([mk d ω sub q], some c'.next, c'.skip 1, rest)
     | _ => none
   | "def_order" :: name :: ts =>
@@ -451,7 +528,7 @@ the constraint the step adds, or the constraint `j` of `e C : j`, as in VeriPB 3
     | _ => none
   | "delc" :: n :: ":" :: ts =>
     (c.ref? n).bind fun i =>
-      (witnessTail N (fun _ => 1) c.loaded.1 fuel c ts).map fun ((ω, sub, q), c', rest) =>
+      (witnessTail "delc" N (fun _ => 1) c.loaded.1 fuel c ts).map fun ((ω, sub, q), c', rest) =>
         ([.delcChecked i ω sub q], none, c', rest)
   | "delc" :: ts =>
     match ids c ts with
@@ -616,6 +693,33 @@ private example :
       ("pseudo-Boolean proof version 3.0\nrup +1 x1 = 0;\n" ++
         "output NONE;\nconclusion NONE;\nend pseudo-Boolean proof;\n") = none := by
   decide +kernel
+
+/-- Kernel-checked regression tests verifying `ProofParser.qedId` and `ProofParser.qedOpt` accept
+unnamed or matching subproof closers and reject mismatched rule/goal closers, undefined `@label`s,
+and malformed punctuation `:` / `;`. -/
+private example :
+    let c : ProofParser.Numbering := ⟨[("@c2", 2)], 6, [], (0, 0)⟩
+    ProofParser.qedId (.rule "pbc") c ["qed", ":", "5", ";"] = some (5, []) ∧
+    ProofParser.qedId (.rule "pbc") c ["qed", "pbc", ":", "5", ";"] = some (5, []) ∧
+    ProofParser.qedId (.rule "pbc") c ["qed", "red", ":", "5", ";"] = none ∧
+    ProofParser.qedId (.rule "pbc") c ["qed", "@u", ":", "5", ";"] = none ∧
+    ProofParser.qedId (.rule "pbc") c ["qed", ":", ":", "5", ";"] = none ∧
+    ProofParser.qedId (.rule "pbc") c ["qed", ";", ":", "5", ";"] = none ∧
+    ProofParser.qedId (.goal (.hash 1)) c ["qed", "#1", ":", "5", ";"] = some (5, []) ∧
+    ProofParser.qedId (.goal (.db 2)) c ["qed", "2", ":", "5", ";"] = some (5, []) ∧
+    ProofParser.qedId (.goal (.db 2)) c ["qed", "@c2", ":", "5", ";"] = some (5, []) ∧
+    ProofParser.qedId (.goal (.db 2)) c ["qed", "#9", ":", "5", ";"] = none ∧
+    ProofParser.qedId (.goal (.db 2)) c ["qed", "1", ":", "5", ";"] = none ∧
+    ProofParser.qedId (.goal (.db 2)) c ["qed", "@u", ":", "5", ";"] = none ∧
+    ProofParser.qedId (.goal (.db 2)) c ["qed", ":", ":", "5", ";"] = none ∧
+    ProofParser.qedOpt "red" c ["qed", ";"] = some (none, []) ∧
+    ProofParser.qedOpt "red" c ["qed", "red", ";"] = some (none, []) ∧
+    ProofParser.qedOpt "red" c ["qed", "red", ":", "5", ";"] = some (some 5, []) ∧
+    ProofParser.qedOpt "red" c ["qed", "dom", ";"] = none ∧
+    ProofParser.qedOpt "red" c ["qed", "@u", ";"] = none ∧
+    ProofParser.qedOpt "red" c ["qed", ":", ";"] = none ∧
+    ProofParser.qedOpt "red" c ["qed", ":", ":", "5", ";"] = none := by
+  decide
 
 end Cslib.Logic.PL.VeriPB.Text
 

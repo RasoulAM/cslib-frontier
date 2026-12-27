@@ -743,13 +743,7 @@ theorem IdealWF.of_updParty (h : IdealWF c C s sF) {i : Fin n} {p' : AuthGMWPart
     (hwn : i ∉ C → ∀ w, p'.started w = false → p'.wireCmd w = none)
     (hos : i ∉ C → p'.openStarted = (s.st.party i).openStarted) :
     IdealWF c C s' sF where
-  capF := h.capF
-  canAbortEq := h.canAbortEq
-  cmdInBounds := h.cmdInBounds
-  cmdInputVal := h.cmdInputVal
-  cmdNoneInputNone := h.cmdNoneInputNone
-  openedWire := h.openedWire
-  corruptCmdNone := h.corruptCmdNone
+  __ := h
   readyEq j hj w := by
     rcases eq_or_ne j i with rfl | hji
     · rw [hst, updParty_self, hrd hj]

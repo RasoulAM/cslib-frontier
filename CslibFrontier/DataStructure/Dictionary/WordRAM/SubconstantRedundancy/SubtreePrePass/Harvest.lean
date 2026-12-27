@@ -1085,7 +1085,7 @@ private theorem harvestInner_node_step {j rel emitIdx : ℕ} {t : Memory.State}
       (48 + (6 + stepUpEmitCost P ℓ₀ j) * P.tableCap j) (queryModSet h w base)
       (ctx.iNodeInv rootU1 hlt.le (rel + 1)) := by
   intro P env
-  obtain ⟨hv, hin⟩ := harvest_inSubtree_of_rel h0j u₀ hrel
+  obtain ⟨hv, hin⟩ := inSubtree_of_rel h0j u₀ hrel
   let v : Fin (P.numNodes j) := ⟨subtreeBase P ℓ₀ u₀.val j + rel, hv⟩
   let sb := (canonicalTreeLayout h w base).mm.streamBase
   obtain ⟨hie_p, hie_ft, hmbd, hpbd⟩ := buildNodeInnerEnv_raw_spec ctx.u_le ctx.v_le

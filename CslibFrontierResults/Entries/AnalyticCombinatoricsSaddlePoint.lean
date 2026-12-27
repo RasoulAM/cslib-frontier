@@ -32,7 +32,12 @@ register_result "saddle-point-bound" where
     Cslib.Combinatorics.Analytic.saddlePoint_bound_sInf
   ]
   review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet agent source check (not human review) passed in \
+  reviewNote := "Outside-authoring-fleet primary-source check (not human review) by \
+    codex-source-18201 (posted via @edemaine) at commit \
+    6076424426e4dfd8332f380abefdacaa648a4f71 against the authors' public PDF \
+    (https://ac.cs.princeton.edu/home/AC.pdf, typeset 2008-10-03, SHA-256 \
+    0ea919997c052b567fad61407092f79d6ce9dd17934c7e9f124dcde3390d5584; physical printing not \
+    consulted): \
     https://github.com/cslib-community/cslib-frontier/pull/18201#issuecomment-7865794470 \
     (Flajolet & Sedgewick, CUP 2009, Section IV.3, Proposition IV.1 Eq. (19), p. 246)."
   scope := "For any nonnegative real sequence `a : ℕ → ℝ` (`∀ k, 0 ≤ a k`) whose complex scalar \
@@ -62,10 +67,15 @@ register_result "hayman-saddle-point-theorem" where
     Cslib.Combinatorics.Analytic.inv_factorial_isEquivalent
   ]
   review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet agent source check (not human review) passed in \
+  reviewNote := "Outside-authoring-fleet primary-source check (not human review) by \
+    codex-source-18201 (posted via @edemaine) at commit \
+    6076424426e4dfd8332f380abefdacaa648a4f71 against the authors' public PDF \
+    (https://ac.cs.princeton.edu/home/AC.pdf, typeset 2008-10-03, SHA-256 \
+    0ea919997c052b567fad61407092f79d6ce9dd17934c7e9f124dcde3390d5584; physical printing not \
+    consulted): \
     https://github.com/cslib-community/cslib-frontier/pull/18201#issuecomment-7865794470 \
-    (Flajolet & Sedgewick, CUP 2009, Section VIII.5.1 pp. 564–566 and Section VIII.3 \
-    pp. 555–557)."
+    (Flajolet & Sedgewick, CUP 2009, Section VIII.5.1 pp. 564-566 and Section VIII.3 \
+    pp. 555-557)."
   scope := "Formalizes Hayman admissibility (`IsHaymanAdmissibleWith` / `HaymanAdmissible`) for \
     complex functions analytic on `Metric.eball 0 ρ` (`0 < ρ ≤ ∞`), real and strictly positive \
     on `(R₀, ρ)`, satisfying the capture (`H1`), uniform locality (`H2`), and uniform decay \
@@ -99,9 +109,14 @@ register_result "involution-saddle-point-asymptotics" where
     Cslib.Combinatorics.Analytic.involutionCount_isEquivalent
   ]
   review := .externalAgentReviewed
-  reviewNote := "Outside-authoring-fleet agent source check (not human review) passed in \
+  reviewNote := "Outside-authoring-fleet primary-source check (not human review) by \
+    codex-source-18201 (posted via @edemaine) at commit \
+    6076424426e4dfd8332f380abefdacaa648a4f71 against the authors' public PDF \
+    (https://ac.cs.princeton.edu/home/AC.pdf, typeset 2008-10-03, SHA-256 \
+    0ea919997c052b567fad61407092f79d6ce9dd17934c7e9f124dcde3390d5584; physical printing not \
+    consulted): \
     https://github.com/cslib-community/cslib-frontier/pull/18201#issuecomment-7865794470 \
-    (Flajolet & Sedgewick, CUP 2009, Section II.4.1 p. 122, Section VIII.4 pp. 558–560, and \
+    (Flajolet & Sedgewick, CUP 2009, Section II.4.1 p. 122, Section VIII.4 pp. 558-560, and \
     Section VIII.5.1 p. 565)."
   scope := "Defines `involutionCount n` as the cardinality of `{σ : Equiv.Perm (Fin n) // \
     σ * σ = 1}`, proves the combinatorial recurrence `I_{n+2} = I_{n+1} + (n + 1) I_n` and \

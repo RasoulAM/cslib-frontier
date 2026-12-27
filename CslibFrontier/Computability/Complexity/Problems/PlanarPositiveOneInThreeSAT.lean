@@ -179,6 +179,23 @@ theorem size_toPlanarPositiveOneInExactThreeSATThree (φ : CNF ℕ) :
   dsimp only [toPlanarPositiveOneInExactThreeSATThree, toPlanarThreeSAT] at hc hl ⊢
   constructor <;> nlinarith
 
+/-- The planar positive exact-one compiler uses quadratically many occurring variables in the
+source clause count on width-three inputs. -/
+theorem numVars_toPlanarPositiveOneInExactThreeSATThree_le {φ : CNF ℕ}
+    (hw : ∀ c ∈ φ, c.length ≤ 3) :
+    (toPlanarPositiveOneInExactThreeSATThree φ).numVars ≤ 1987440000 * (φ.length + 1) ^ 2 := by
+  have hs : φ.length + φ.vars.length + 1 ≤ 4 * (φ.length + 1) := by
+    have := CNF.length_vars_le_mul_length hw
+    omega
+  calc _ ≤ _ := CNF.numVars_le_length_vars _
+    _ ≤ 124215000 * (φ.length + φ.vars.length + 1) ^ 2 :=
+        (size_toPlanarPositiveOneInExactThreeSATThree φ).2
+    _ ≤ 124215000 * (4 * (φ.length + 1)) ^ 2 :=
+        Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hs 2)
+    _ = _ := by
+      rw [mul_pow, ← Nat.mul_assoc]
+      rfl
+
 /-- Every total output has its actual positive exact-one incidence drawing. -/
 theorem isPlanarOrthogonalDrawing_toDrawnPlanarPositiveOneInExactThreeSATThree (φ : CNF ℕ) :
     Graph.IsPlanarOrthogonalDrawing

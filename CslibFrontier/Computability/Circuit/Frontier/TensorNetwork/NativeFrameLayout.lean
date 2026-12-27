@@ -31,6 +31,7 @@ frame described here.
   the refresh workspace after it, and the first word after the refreshed routes.
 * `FrameLayout.nextCursor`: the cursor of the next visit.
 * `Visit.layout`: the frame of a register state at a given remaining depth.
+* `publicLayouts`: the frames of successive visits, from the public numbers alone.
 
 ## Main results
 
@@ -41,6 +42,14 @@ frame described here.
   and refresh indices are the sizes of one block of the two flat selection tapes.
 * `Visit.advance_eq`: on tables with at least one shrinking degree, `Visit.advance`
   moves a register state to the next frame of its layout.
+* `width_step_le`: the width bound of one growth step, and the bound from `n` later steps, are
+  both at most `(F + 1) ^ (n + 1) * (w + 1)`.
+* `exists_of_mem_publicLayouts`: the base count and the lanes left of every frame of
+  `publicLayouts`.
+* `widthBound_le_of_mem_publicLayouts`: over `depth` successive visits, the width bound plus
+  one grows by at most a factor `T.fieldGrowth + 1` per visit.
+* `allocated_of_mem_publicLayouts`: every frame's cursor satisfies `CursorAllocated` when the
+  first cursor does.
 -/
 
 public section
@@ -158,5 +167,71 @@ theorem advance_eq {T : BlockTables K D} (ne : T.degrees ≠ []) (s : State)
   rfl
 
 end Visit
+
+/-- The frames of `k` successive visits from `n` bases, the cursor `c`, the refresh index `raw`
+and the shape table `shapes`, with `suffix` lanes left after the last visit. Each visit starts
+at the next cursor and the next refresh index of the previous frame. -/
+@[expose] def publicLayouts (T : BlockTables K D) (suffix shapes : ℕ) :
+    (k n : ℕ) → (c : Cursor) → (raw : ℕ) → List FrameLayout
+  | 0, _, _, _ => []
+  | k + 1, n, c, raw =>
+    let x : FrameLayout := ⟨n, T.inputLanes suffix k, c, raw, shapes⟩
+    x :: publicLayouts T suffix shapes k (T.nextBases n) (x.nextCursor T) (raw + x.indexWords T)
+
+variable (T : BlockTables K D) {suffix shapes depth n raw : ℕ} {c : Cursor} {x : FrameLayout}
+
+/-- A frame of `depth` successive visits from `n` bases comes after `i` visits and before `rest`
+more: it has `T.outputBases i n` bases and `T.inputLanes suffix rest` lanes left after it. -/
+theorem exists_of_mem_publicLayouts (hx : x ∈ publicLayouts T suffix shapes depth n c raw) :
+    ∃ i rest, i + rest + 1 = depth ∧ x.n = T.outputBases i n ∧
+      x.suffix = T.inputLanes suffix rest := by
+  induction depth generalizing n c raw with
+  | zero => simp [publicLayouts] at hx
+  | succ k ih =>
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨0, k, by omega, rfl, rfl⟩
+    obtain ⟨i, rest, depth, bases, lanes⟩ := ih hx
+    exact ⟨i + 1, rest, by omega, bases, lanes⟩
+
+/-- One growth step: a width bound `F * (w + 1)` at this step, and a bound
+`(F + 1) ^ n * (w' + 1)` from `n` later steps started at `w' ≤ F * (w + 1)`, are both at most
+`(F + 1) ^ (n + 1) * (w + 1)`. -/
+theorem width_step_le {F n w w' : ℕ} (hw : w' ≤ F * (w + 1)) :
+    F * (w + 1) ≤ (F + 1) ^ (n + 1) * (w + 1) ∧
+      (F + 1) ^ n * (w' + 1) ≤ (F + 1) ^ (n + 1) * (w + 1) := by
+  refine ⟨Nat.mul_le_mul_right _ ((Nat.le_succ F).trans ?_), ?_⟩
+  · simpa using Nat.pow_le_pow_right (Nat.succ_pos F) (Nat.succ_pos n)
+  · calc (F + 1) ^ n * (w' + 1)
+        ≤ (F + 1) ^ n * ((F + 1) * (w + 1)) := Nat.mul_le_mul_left _ (by nlinarith)
+      _ = (F + 1) ^ (n + 1) * (w + 1) := by rw [pow_succ]; ring
+
+/-- Each visit multiplies the width bound plus one by at most `T.fieldGrowth + 1`. So for every
+frame `x` of `depth` successive visits from the cursor `c`,
+`(T.fieldGrowth + 1) * (x.cursor.widthBound + 1)`, which also bounds the next width bound plus
+one, is at most `(T.fieldGrowth + 1) ^ depth * (c.widthBound + 1)`. -/
+theorem widthBound_le_of_mem_publicLayouts
+    (hx : x ∈ publicLayouts T suffix shapes depth n c raw) :
+    (T.fieldGrowth + 1) * (x.cursor.widthBound + 1) ≤
+      (T.fieldGrowth + 1) ^ depth * (c.widthBound + 1) := by
+  induction depth generalizing n c raw with
+  | zero => simp [publicLayouts] at hx
+  | succ k ih =>
+    rcases List.mem_cons.mp hx with rfl | hx
+    · rw [pow_succ', Nat.mul_assoc]
+      exact Nat.mul_le_mul_left _ (Nat.le_mul_of_pos_left _ (pow_pos (Nat.succ_pos _) k))
+    exact (ih hx).trans (width_step_le (n := k) le_rfl).2
+
+/-- If the cursor `c` satisfies `CursorAllocated`, so does the cursor of every frame of the
+successive visits from `c`. -/
+theorem allocated_of_mem_publicLayouts (hc : CursorAllocated c)
+    (hx : x ∈ publicLayouts T suffix shapes depth n c raw) : CursorAllocated x.cursor := by
+  induction depth generalizing n c raw with
+  | zero => simp [publicLayouts] at hx
+  | succ k ih =>
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact hc
+    refine ih (entryCursor_allocated _ _ _ _ _ _ ?_) hx
+    dsimp only [FrameLayout.frontier, FrameLayout.work, workspace]
+    omega
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.PlacementTable.NativeBlock

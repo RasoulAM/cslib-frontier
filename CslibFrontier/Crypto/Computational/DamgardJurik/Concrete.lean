@@ -13,10 +13,12 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.Nat.Totient
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -316,18 +318,6 @@ private theorem card_pow_eq_one_mul_le {n s d : ℕ} [NeZero n] (hdn : d.Coprime
     _ = (n ^ (s + 1)).totient := (Cslib.ForMathlib.Nat.totient_pow_succ n s).symm
     _ = Fintype.card (ZMod (n ^ (s + 1)))ˣ := (ZMod.card_units_eq_totient _).symm
 
-private theorem sDcrRealGame_totient_eq_pure_true (n s d : ℕ → ℕ) [∀ k, NeZero (n k)] {k : ℕ}
-    (hd : (n k).totient ∣ d k) :
-    sDcrRealGame n s (totientSDcrDistinguisher n s d) k = PMF.pure true := by
-  have : NeZero (n k ^ (s k + 1)) := ⟨pow_ne_zero _ (NeZero.ne (n k))⟩
-  have hconst : (fun r : (ZMod (n k ^ (s k + 1)))ˣ =>
-      ProbComp.eval (totientSDcrDistinguisher n s d k (r ^ (n k ^ s k)))) =
-      fun _ => PMF.pure true := by
-    funext r
-    simp only [totientSDcrDistinguisher, ProbComp.eval_pure, totient_pow_resid_eq_one hd,
-      decide_true]
-  simp only [sDcrRealGame, ProbComp.eval_bind, ProbComp.eval_uniform, hconst, PMF.bind_const]
-
 /-- **Unconditional totient-trapdoor `s`-DCR attack:** if `d k` is a multiple of `(n k).totient`
 coprime to `n k`, then `totientSDcrDistinguisher` achieves `s`-DCR distinguishing advantage at
 least `(1 : ℝ≥0) - (n k ^ s k : ℝ≥0)⁻¹`. -/
@@ -337,8 +327,11 @@ theorem one_sub_inv_le_advantage_sDcr_totient (n s d : ℕ → ℕ) [∀ k, NeZe
       Game.advantage (sDcrRealGame n s (totientSDcrDistinguisher n s d) k)
         (sDcrRandomGame n s (totientSDcrDistinguisher n s d) k) := by
   have : NeZero (n k ^ (s k + 1)) := ⟨pow_ne_zero _ (NeZero.ne (n k))⟩
-  rw [sDcrRealGame_totient_eq_pure_true n s d hd, Game.advantage_pure_true_left,
-    Game.failProbability_eq]
+  have hreal : sDcrRealGame n s (totientSDcrDistinguisher n s d) k = PMF.pure true :=
+    Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun b hb => by
+      supp_cases hb [sDcrRealGame, totientSDcrDistinguisher] with ⟨r, rfl⟩
+      exact decide_eq_true (totient_pow_resid_eq_one hd r)
+  rw [hreal, Game.advantage_pure_true_left, Game.failProbability_eq]
   refine tsub_le_tsub_left ?_ 1
   have hns_pos : 0 < n k ^ s k := Nat.pos_of_ne_zero (pow_ne_zero (s k) (NeZero.ne (n k)))
   have hle :
@@ -411,48 +404,6 @@ theorem djMalleabilityAdversary_isQueryBounded (n s : ℕ → ℕ) {k q : ℕ} (
   ⟨(OracleComp.IsCostBounded.pure _ 0).mono (Nat.zero_le q), fun _ _ =>
     ((ProbOracleComp.IsQueryBounded.query _).bind fun _ => .pure _ 0).mono hq⟩
 
-private theorem djCcaGame_malleability_bit (n s d : ℕ → ℕ) [∀ k, NeZero (n k)] {k : ℕ}
-    (hn : 1 < n k) (hsPos : 0 < s k) (hs : s k < (n k).minFac) (hd : (n k).totient ∣ d k)
-    (hdn : (d k).Coprime (n k)) (b : Bool) :
-    djCcaGame n s d b (djMalleabilityAdversary n s) k = PMF.pure b := by
-  have : NeZero (n k ^ (s k + 1)) := ⟨pow_ne_zero _ (NeZero.ne (n k))⟩
-  have hns : 1 < n k ^ s k := one_lt_pow₀ hn (Nat.ne_of_gt hsPos)
-  have : Fact (1 < n k ^ s k) := ⟨hns⟩
-  have h12 : ((1 : ZMod (n k ^ s k)) = 2) = False := by
-    refine eq_false fun h => ?_
-    have hz := congrArg (· - 1) h
-    rw [sub_self, show (2 : ZMod (n k ^ s k)) - 1 = 1 by ring] at hz
-    exact one_ne_zero hz.symm
-  have hconst : ∀ m : ZMod (n k ^ s k), ∀ r : (ZMod (n k ^ (s k + 1)))ˣ,
-      (ProbOracleComp.runWith (djDecOracle (d k) (some (enc m r)))
-        ((djMalleabilityAdversary n s).guess k () (enc m r)) ()).map Prod.fst =
-        PMF.pure (decide (m + 1 = (2 : ZMod (n k ^ s k)))) := by
-    intro m r
-    have hne : (some (enc m r) = some (enc m r * enc (n := n k) (s := s k) 1 1)) = False :=
-      eq_false fun h => by
-        have hm := congrArg (dec (n := n k) (s := s k) (d k)) (Option.some.inj h)
-        rw [dec_enc hn hs hd hdn, dec_mul hn hs hd hdn] at hm
-        have hzero : (0 : ZMod (n k ^ s k)) = 1 := by simpa using congrArg (· - m) hm
-        exact one_ne_zero hzero.symm
-    simp only [djMalleabilityAdversary, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      ProbOracleComp.runWith_pure, djDecOracle, hne, ↓reduceIte, PMF.pure_bind,
-      _root_.PMF.pure_map, dec_mul hn hs hd hdn, Option.some.injEq]
-  have hchoose : (djMalleabilityAdversary n s).choose k = pure ⟨0, 1, ()⟩ := rfl
-  rw [djCcaGame, hchoose]
-  simp only [djEncProb, ProbOracleComp.runWith_pure, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure, PMF.pure_bind, PMF.bind_bind]
-  cases b
-  · have hfalse : ∀ r, (ProbOracleComp.runWith (djDecOracle (d k) (some (enc 0 r)))
-        ((djMalleabilityAdversary n s).guess k () (enc 0 r)) ()).map Prod.fst =
-        PMF.pure false := fun r => by
-      simpa only [zero_add, h12, decide_false] using hconst 0 r
-    simp only [Bool.cond_false, hfalse, PMF.bind_const]
-  · have htrue : ∀ r, (ProbOracleComp.runWith (djDecOracle (d k) (some (enc 1 r)))
-        ((djMalleabilityAdversary n s).guess k () (enc 1 r)) ()).map Prod.fst =
-        PMF.pure true := fun r => by
-      simpa only [one_add_one_eq_two, decide_true] using hconst 1 r
-    simp only [Bool.cond_true, htrue, PMF.bind_const]
-
 /-- `djMalleabilityAdversary` achieves exact IND-CCA2 advantage `1` against Damgård–Jurik whenever
 `1 < n k`, `0 < s k`, `s k < (n k).minFac`, `(n k).totient ∣ d k`, and `(d k).Coprime (n k)`. -/
 theorem advantage_djCca_malleability_eq_one (n s d : ℕ → ℕ) [∀ k, NeZero (n k)] {k : ℕ}
@@ -460,8 +411,25 @@ theorem advantage_djCca_malleability_eq_one (n s d : ℕ → ℕ) [∀ k, NeZero
     (hdn : (d k).Coprime (n k)) :
     Game.advantage (djCcaGame n s d false (djMalleabilityAdversary n s) k)
       (djCcaGame n s d true (djMalleabilityAdversary n s) k) = 1 := by
-  rw [djCcaGame_malleability_bit n s d hn hsPos hs hd hdn false,
-    djCcaGame_malleability_bit n s d hn hsPos hs hd hdn true,
-    Game.advantage_pure_of_ne Bool.false_ne_true]
+  have : NeZero (n k ^ (s k + 1)) := ⟨pow_ne_zero _ (NeZero.ne (n k))⟩
+  have : Fact (1 < n k ^ s k) := ⟨one_lt_pow₀ hn (Nat.ne_of_gt hsPos)⟩
+  suffices hbit : ∀ b : Bool, ∀ out ∈ (djCcaGame n s d b (djMalleabilityAdversary n s) k).support,
+      out = b from Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
+  intro b out hout
+  supp_cases hout [djCcaGame, djMalleabilityAdversary, djEncProb, djDecOracle,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure] with
+    ⟨_, ⟨r, rfl⟩, rfl⟩
+  set m : ZMod (n k ^ s k) := bif b then 1 else 0
+  have hne : some (enc m r) ≠ some (enc m r * enc (n := n k) (s := s k) 1 1) := fun h => by
+    have hm := congrArg (dec (n := n k) (s := s k) (d k)) (Option.some.inj h)
+    rw [dec_enc hn hs hd hdn, dec_mul hn hs hd hdn] at hm
+    exact one_ne_zero (α := ZMod (n k ^ s k)) (by simpa using (congrArg (· - m) hm).symm)
+  rw [ite_eq_right hne, dec_mul hn hs hd hdn]
+  cases b
+  · refine decide_eq_false fun h => one_ne_zero (α := ZMod (n k ^ s k)) ?_
+    have hz := congrArg (· - 1) (Option.some.inj h)
+    simpa only [m, Bool.cond_false, zero_add, sub_self,
+      show (2 : ZMod (n k ^ s k)) - 1 = 1 by ring] using hz.symm
+  · exact decide_eq_true (by simp [m, one_add_one_eq_two])
 
 end Cslib.Crypto.DamgardJurik

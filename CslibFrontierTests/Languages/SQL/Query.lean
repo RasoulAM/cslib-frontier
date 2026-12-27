@@ -247,4 +247,17 @@ example :
         if i.val = 31 then binary (.arith .div) (col 1) (int 0) else col 1) emp).eval D =
       .error .divisionByZero := rfl
 
+/-! ### Deep stacked projection typing -/
+
+/-- Stack `d` single-column `SELECT col 0 + col 0` projections on top of a 1-column query. -/
+@[expose] def stackDoubleProj : ℕ → Query S 1 → Query S 1
+  | 0, q => q
+  | d + 1, q =>
+    project (fun _ : Fin 1 => binary (.arith .add) (col 0) (col 0)) (stackDoubleProj d q)
+
+-- A 30-deep stack of `SELECT col 0 + col 0` over an empty table types and passes `IsSafe` in
+-- linear time (whereas unmaterialized `Query.typeOf` closures took `O(2^d)` steps).
+example : (stackDoubleProj 30 (project ![col 0] empty)).typeOf = some ![.int] := by decide
+example : (stackDoubleProj 30 (project ![col 0] empty)).IsSafe := by decide
+
 end CslibFrontierTests.SQL.Query

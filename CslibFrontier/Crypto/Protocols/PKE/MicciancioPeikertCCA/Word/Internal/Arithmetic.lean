@@ -199,6 +199,11 @@ theorem decodePublicKey_serializePublicKey {n mbar w : ℕ} (pk : PublicKey n mb
   rw [Cslib.Matrix.ofBinary_toBinary]
   exact congrArg (PublicKey.mk · uvec) (funext fun i => unpackRowVec_packRow (uvec i) (A i))
 
+/-- Bit length of a serialized public key. -/
+theorem length_serializePublicKey {n mbar w : ℕ} (pk : PublicKey n mbar w) :
+    (serializePublicKey pk).length = n * pkCols n mbar w * w :=
+  Cslib.Matrix.length_toBinary _
+
 /-- Canonical binary serialization of a `CtBody`. -/
 @[expose] def serializeCtBody {n mbar w : ℕ} (ct : CtBody n mbar w) : List Bool :=
   Cslib.Matrix.toBinary (_root_.Matrix.of fun _ : Fin 1 => packRow ct.payload ct.vec)
@@ -242,6 +247,21 @@ private def trapdoorBoolEquiv (mbar n w : ℕ) :
 def serializeTrapdoorBool {mbar n w : ℕ}
     (M : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool) : List Bool :=
   List.ofFn (trapdoorBoolEquiv mbar n w M)
+
+/-- Bit length of a serialized Boolean trapdoor matrix. -/
+theorem length_serializeTrapdoorBool {mbar n w : ℕ}
+    (M : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool) :
+    (serializeTrapdoorBool M).length = mbar * (n * w) :=
+  List.length_ofFn
+
+/-- Every bit string of length `mbar * (n * w)` is the serialization of a Boolean trapdoor. -/
+theorem exists_serializeTrapdoorBool_of_length {mbar n w : ℕ} {rWord : List Bool}
+    (hlen : rWord.length = mbar * (n * w)) :
+    ∃ M : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool, serializeTrapdoorBool M = rWord := by
+  refine ⟨(trapdoorBoolEquiv mbar n w).symm (fun i => rWord.getD i.val false), ?_⟩
+  rw [serializeTrapdoorBool, Equiv.apply_symm_apply]
+  exact List.ext_getElem (by simp [hlen]) fun i _ hi => by
+    rw [List.getElem_ofFn, List.getD_eq_getElem _ _ hi]
 
 /-- Decoding a serialized Boolean trapdoor recovers its `ℤ`-valued entries. -/
 theorem decodeTrapdoor_serializeTrapdoorBool {mbar n w : ℕ}
@@ -643,10 +663,212 @@ private def decryptPayload (n mbar w : ℕ) (s : List ℕ) (pkWord ctWord : List
     s.getD i 0 * Cslib.Matrix.binaryEntry (pkCols n mbar w) w pkWord i 0).sum
   LWE.decodeResidue w (modSub w (Cslib.Matrix.binaryEntry (pkCols n mbar w) w ctWord 0 0) sUvec)
 
+/-- Force a nonempty bit string to contain at least one `true` bit by setting its head bit to
+`true` when all bits are `false`, preserving length. -/
+@[expose] def ensureNonzeroBits (bits : List Bool) : List Bool :=
+  if decide (true ∈ bits) then bits
+  else if bits.length == 0 then [] else true :: bits.drop 1
+
+/-- `ensureNonzeroBits` preserves bit-string length. -/
+theorem length_ensureNonzeroBits (bits : List Bool) :
+    (ensureNonzeroBits bits).length = bits.length := by
+  cases bits with
+  | nil => rfl
+  | cons b tl =>
+    by_cases hmem : true ∈ b :: tl <;> simp [ensureNonzeroBits, hmem]
+
+/-- `ensureNonzeroBits` produces a word containing `true` whenever the input is nonempty. -/
+theorem mem_ensureNonzeroBits_of_pos {bits : List Bool} (h : 0 < bits.length) :
+    true ∈ ensureNonzeroBits bits := by
+  cases bits with
+  | nil => simp at h
+  | cons b tl =>
+    unfold ensureNonzeroBits
+    split_ifs with hmem <;> simp_all
+
+/-- `ensureNonzeroBits` is the identity on every word other than the all-`false` word of the same
+length. -/
+theorem ensureNonzeroBits_eq_self {bits : List Bool}
+    (h : bits ≠ List.replicate bits.length false) :
+    ensureNonzeroBits bits = bits := by
+  have hmem : true ∈ bits := by
+    by_contra hnot
+    exact h (List.eq_replicate_iff.mpr ⟨rfl, fun b hb => by
+      cases b
+      · rfl
+      · exact (hnot hb).elim⟩)
+  simp [ensureNonzeroBits, hmem]
+
+/-- The binary word of the zero matrix is the all-`false` bit string of length `r * c * w`. -/
+theorem toBinary_zero (r c w : ℕ) :
+    Cslib.Matrix.toBinary (0 : _root_.Matrix (Fin r) (Fin c) (ZMod (2 ^ w))) =
+      List.replicate (r * c * w) false := by
+  refine List.eq_replicate_iff.mpr ⟨Cslib.Matrix.length_toBinary _, fun b hb => ?_⟩
+  rw [Cslib.Matrix.toBinary_eq] at hb
+  simp only [List.mem_flatten, List.mem_ofFn, _root_.Matrix.zero_apply, ZMod.val_zero,
+    Nat.zero_testBit, exists_exists_eq_and] at hb
+  obtain ⟨_, _, _, rfl⟩ := hb
+  rfl
+
+/-- Any matrix over `ZMod (2 ^ w)` whose binary word contains `true` is nonzero. -/
+theorem ne_zero_of_mem_toBinary {r c w : ℕ}
+    (M : _root_.Matrix (Fin r) (Fin c) (ZMod (2 ^ w)))
+    (hmem : true ∈ Cslib.Matrix.toBinary M) : M ≠ 0 := by
+  rintro rfl
+  rw [toBinary_zero] at hmem
+  simp at hmem
+
+/-- `ensureNonzeroBits` fixes the binary word of every nonzero matrix over `ZMod (2 ^ w)`. -/
+theorem ensureNonzeroBits_toBinary_of_ne_zero {r c w : ℕ}
+    {M : _root_.Matrix (Fin r) (Fin c) (ZMod (2 ^ w))} (hM : M ≠ 0) :
+    ensureNonzeroBits (Cslib.Matrix.toBinary M) = Cslib.Matrix.toBinary M := by
+  refine ensureNonzeroBits_eq_self fun hrep => hM ?_
+  rw [Cslib.Matrix.length_toBinary, ← toBinary_zero] at hrep
+  exact (Cslib.Matrix.encBinary r c w).injective hrep
+
+/-- `ensureNonzeroBits` fixes the binary word of every nonzero row vector over `ZMod (2 ^ w)`. -/
+theorem ensureNonzeroBits_toBinary_vec_of_ne_zero {n w : ℕ} {v : Fin n → ZMod (2 ^ w)}
+    (hv : v ≠ 0) :
+    ensureNonzeroBits (Cslib.Matrix.toBinary (_root_.Matrix.of fun _ : Fin 1 => v)) =
+      Cslib.Matrix.toBinary (_root_.Matrix.of fun _ : Fin 1 => v) :=
+  ensureNonzeroBits_toBinary_of_ne_zero fun h0 => hv (funext fun i => by
+    simpa using congrFun (congrFun h0 0) i)
+
+/-- Serializing the all-`false` Boolean trapdoor yields the all-`false` word. -/
+theorem serializeTrapdoorBool_allFalse (mbar n w : ℕ) :
+    serializeTrapdoorBool (fun _ _ => false : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool) =
+      List.replicate (mbar * (n * w)) false := by
+  refine List.eq_replicate_iff.mpr ⟨length_serializeTrapdoorBool _, fun b hb => ?_⟩
+  unfold serializeTrapdoorBool at hb
+  rw [List.mem_ofFn] at hb
+  obtain ⟨i, rfl⟩ := hb
+  rfl
+
+/-- `serializeTrapdoorBool` is injective. -/
+theorem serializeTrapdoorBool_injective (mbar n w : ℕ) :
+    Function.Injective (serializeTrapdoorBool (mbar := mbar) (n := n) (w := w)) :=
+  fun _ _ h => (trapdoorBoolEquiv mbar n w).injective (List.ofFn_injective h)
+
+/-- `ensureNonzeroBits` fixes the serialization of every non-all-`false` Boolean trapdoor and
+certifies `true ∈ serializeTrapdoorBool M`. -/
+theorem mem_true_serializeTrapdoorBool_of_ne {mbar n w : ℕ}
+    {M : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool} (hM : M ≠ fun _ _ => false) :
+    true ∈ serializeTrapdoorBool M := by
+  by_contra hnot
+  apply hM
+  apply serializeTrapdoorBool_injective mbar n w
+  rw [serializeTrapdoorBool_allFalse]
+  refine List.eq_replicate_iff.mpr ⟨length_serializeTrapdoorBool M, fun b hb => ?_⟩
+  cases b
+  · rfl
+  · exact (hnot hb).elim
+
+/-- `ensureNonzeroBits` fixes the serialization of every non-all-`false` Boolean trapdoor. -/
+theorem ensureNonzeroBits_serializeTrapdoorBool_of_ne {mbar n w : ℕ}
+    {M : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool} (hM : M ≠ fun _ _ => false) :
+    ensureNonzeroBits (serializeTrapdoorBool M) = serializeTrapdoorBool M := by
+  simp [ensureNonzeroBits, mem_true_serializeTrapdoorBool_of_ne hM]
+
+/-- Whether a packed public-key word has positive modulus width, exact canonical bit length
+`n * pkCols n mbar w * w`, a nonzero `uvec` column (column `0`), and when `0 < mbar`, a nonzero
+`Abar` block (columns `1..mbar`). -/
+@[expose] def isValidPublicKeyWord (n mbar w : ℕ) (pkWord : List Bool) : Bool :=
+  !(w == 0) && (pkWord.length == n * pkCols n mbar w * w) &&
+    ((List.range n).any fun i => Cslib.Matrix.binaryEntry (pkCols n mbar w) w pkWord i 0 != 0) &&
+    (mbar == 0 || (List.range n).any fun i =>
+      (List.range mbar).any fun j =>
+        Cslib.Matrix.binaryEntry (pkCols n mbar w) w pkWord i (1 + j) != 0)
+
+/-- Whether a trapdoor bit-string has exact canonical bit length `mbar * (n * w)` and, when
+`0 < mbar * (n * w)`, at least one `true` bit. -/
+@[expose] def isValidTrapdoorWord (mbar n w : ℕ) (rWord : List Bool) : Bool :=
+  rWord.length == mbar * (n * w) && (mbar * (n * w) == 0 || decide (true ∈ rWord))
+
+/-- Every non-all-`false` serialized Boolean trapdoor satisfies `isValidTrapdoorWord`. -/
+theorem isValidTrapdoorWord_serializeTrapdoorBool_of_ne {mbar n w : ℕ}
+    {M : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool} (hM : M ≠ fun _ _ => false) :
+    isValidTrapdoorWord mbar n w (serializeTrapdoorBool M) = true := by
+  simp [isValidTrapdoorWord, length_serializeTrapdoorBool, mem_true_serializeTrapdoorBool_of_ne hM]
+
+/-- A serialized `PublicKey` with positive width, nonzero `uvec`, and (when `0 < mbar`) nonzero
+`Abar` satisfies `isValidPublicKeyWord`. -/
+theorem isValidPublicKeyWord_serializePublicKey {n mbar w : ℕ} (hw : 1 ≤ w)
+    (pk : PublicKey n mbar w) (huvec : pk.uvec ≠ 0) (hAbar : mbar = 0 ∨ pk.A.toCols₁ ≠ 0) :
+    isValidPublicKeyWord n mbar w (serializePublicKey pk) = true := by
+  have hw0 : w ≠ 0 := by omega
+  have hu : ∃ i : Fin n, pk.uvec i ≠ 0 := Function.ne_iff.mp huvec
+  obtain ⟨i₀, hi₀⟩ := hu
+  have hu_any : ((List.range n).any fun i =>
+      Cslib.Matrix.binaryEntry (pkCols n mbar w) w (serializePublicKey pk) i 0 != 0) = true := by
+    rw [List.any_eq_true]
+    refine ⟨i₀.val, List.mem_range.mpr i₀.isLt, bne_iff_ne.mpr fun h0 => hi₀ ?_⟩
+    have hbin := Cslib.Matrix.binaryEntry_toBinary
+      (_root_.Matrix.of fun i => packRow (pk.uvec i) (pk.A i)) i₀ ⟨0, by dsimp [pkCols]; omega⟩
+    rw [serializePublicKey] at h0
+    simp only [h0, Nat.cast_zero, _root_.Matrix.of_apply, packRow, ↓reduceDIte] at hbin
+    exact hbin.symm
+  have hA_any : (mbar == 0 || (List.range n).any fun i => (List.range mbar).any fun j =>
+      Cslib.Matrix.binaryEntry (pkCols n mbar w) w (serializePublicKey pk) i (1 + j) != 0) =
+      true := by
+    rcases hAbar with rfl | hAne
+    · simp
+    · rw [Bool.or_eq_true]
+      right
+      obtain ⟨i₁, hi₁⟩ := Function.ne_iff.mp hAne
+      obtain ⟨j₁, hj₁⟩ := Function.ne_iff.mp hi₁
+      rw [List.any_eq_true]
+      refine ⟨i₁.val, List.mem_range.mpr i₁.isLt, List.any_eq_true.mpr
+        ⟨j₁.val, List.mem_range.mpr j₁.isLt, bne_iff_ne.mpr fun h0 => hj₁ ?_⟩⟩
+      have hbin := Cslib.Matrix.binaryEntry_toBinary
+        (_root_.Matrix.of fun i => packRow (pk.uvec i) (pk.A i)) i₁
+        ⟨1 + j₁.val, by dsimp [pkCols]; omega⟩
+      rw [serializePublicKey] at h0
+      simp only [h0, Nat.cast_zero, _root_.Matrix.of_apply, packRow,
+        Nat.add_eq_zero_iff, one_ne_zero, false_and, ↓reduceDIte, Nat.add_sub_cancel_left,
+        j₁.isLt] at hbin
+      simpa only [_root_.Matrix.toCols₁, _root_.Matrix.of_apply, _root_.Matrix.zero_apply,
+        Fin.eta] using hbin.symm
+  simp [isValidPublicKeyWord, hw0, length_serializePublicKey, hu_any, hA_any]
+
+/-- Any all-`false` public-key word (including `[]` and `zeroPK`) fails `isValidPublicKeyWord`. -/
+theorem isValidPublicKeyWord_eq_false_of_allFalse (n mbar w : ℕ) {pkWord : List Bool}
+    (hall : ∀ b ∈ pkWord, b = false) :
+    isValidPublicKeyWord n mbar w pkWord = false := by
+  have hzero (i : ℕ) : Cslib.Matrix.binaryEntry (pkCols n mbar w) w pkWord i 0 = 0 := by
+    have hrep : pkWord = List.replicate pkWord.length false :=
+      List.eq_replicate_iff.mpr ⟨rfl, hall⟩
+    have hrow : ∀ b ∈ BitString.listRow w (i * pkCols n mbar w + 0) pkWord, b = false := by
+      intro b hb
+      rw [hrep, BitString.listRow] at hb
+      simp only [List.mem_take_iff_getElem] at hb
+      obtain ⟨k, _, hget⟩ := hb
+      have hmem : b ∈ (List.replicate pkWord.length false).drop ((i * pkCols n mbar w + 0) * w) ++
+          List.replicate w false := hget ▸ List.getElem_mem _
+      rw [List.mem_append] at hmem
+      rcases hmem with hmem | hmem
+      · exact (List.mem_replicate.mp (List.mem_of_mem_drop hmem)).2
+      · exact (List.mem_replicate.mp hmem).2
+    rw [Cslib.Matrix.binaryEntry,
+      List.eq_replicate_iff.mpr ⟨BitString.length_listRow _ _ _, hrow⟩,
+      Nat.foldr_bit_replicate_false]
+  simp [isValidPublicKeyWord, hzero]
+
+/-- `isValidPublicKeyWord` forces `true ∈ pkWord`. -/
+theorem mem_true_of_isValidPublicKeyWord {n mbar w : ℕ} {pkWord : List Bool}
+    (h : isValidPublicKeyWord n mbar w pkWord = true) : true ∈ pkWord := by
+  by_contra hnot
+  have hall : ∀ b ∈ pkWord, b = false := fun b hb => by
+    cases b
+    · rfl
+    · exact (hnot hb).elim
+  rw [isValidPublicKeyWord_eq_false_of_allFalse n mbar w hall] at h
+  exact Bool.false_ne_true h
+
 /-- Word-level MP12 trapdoor decryption with an arbitrary Galois-ring tag shift `h0Coeffs`. -/
 def wordDecryptWithCore (n mbar w Be B1 : ℕ) (fl h0Coeffs : List ℕ)
     (rWord pkWord tagWord ctWord : List Bool) : Option Bool :=
-  if !isValidTagWord n tagWord || ctWord.length != pkCols n mbar w * w then none
+  if w == 0 || !isValidTagWord n tagWord || rWord.length != mbar * (n * w) ||
+      pkWord.length != n * pkCols n mbar w * w || ctWord.length != pkCols n mbar w * w then none
   else
     let cU := tagBitsToNat n tagWord
     let cH := GaloisRingArith.add w fl h0Coeffs cU
@@ -660,13 +882,18 @@ def wordDecryptWithCore (n mbar w Be B1 : ℕ) (fl h0Coeffs : List ℕ)
       some (decryptPayload n mbar w s pkWord ctWord)
     else none
 
-/-- Invalid tags or wrong-length ciphertexts are rejected by `wordDecryptWithCore`. -/
+/-- Zero width, invalid tags, or wrong-length trapdoor/public-key/ciphertext words are rejected by
+`wordDecryptWithCore`. -/
 theorem wordDecryptWithCore_of_invalid (n mbar w Be B1 : ℕ) (fl h0Coeffs : List ℕ)
     (rWord pkWord tagWord ctWord : List Bool)
-    (hbad : isValidTagWord n tagWord = false ∨ ctWord.length ≠ pkCols n mbar w * w) :
+    (hbad : w = 0 ∨ isValidTagWord n tagWord = false ∨ rWord.length ≠ mbar * (n * w) ∨
+      pkWord.length ≠ n * pkCols n mbar w * w ∨ ctWord.length ≠ pkCols n mbar w * w) :
     wordDecryptWithCore n mbar w Be B1 fl h0Coeffs rWord pkWord tagWord ctWord = none := by
-  rcases hbad with htag | hct
+  rcases hbad with rfl | htag | hr | hpk | hct
+  · simp [wordDecryptWithCore]
   · simp [wordDecryptWithCore, htag]
+  · simp [wordDecryptWithCore, hr]
+  · simp [wordDecryptWithCore, hpk]
   · simp [wordDecryptWithCore, hct]
 
 private theorem recoverSecretWord_eq {n mbar w : ℕ} (hInvCols : List (List ℕ))
@@ -757,13 +984,14 @@ private theorem decryptCheckRight_eq_true_iff {n mbar w B1 : ℕ}
     (ZMod.val_injective (2 ^ w)).eq_iff, ← isShortResidue_iff, modSub_eq_val, ZMod.natCast_zmod_val,
     decodeCtBody, unpackRowVec, Cslib.Matrix.ofBinary_apply, Fin.val_zero]
 
-/-- On valid tags and canonical-length ciphertexts with invertible tag sum `H₀ + H_u`,
-`wordDecryptWithCore` agrees identically with typed `mp12DecryptWith`. -/
+/-- On valid tags and canonical-length trapdoor, public-key, and ciphertext words with invertible
+tag sum `H₀ + H_u`, `wordDecryptWithCore` agrees identically with typed `mp12DecryptWith`. -/
 theorem wordDecryptWithCore_eq {n mbar w : ℕ} (P : MP12Params n mbar w)
     (hw : 1 ≤ w) {fBits : List Bool} (hdeg : fBits.length = n)
     (hf : P.f = polyOfBits fBits) (hirr : Irreducible (polyOfBits fBits))
     (h0Coeffs : List ℕ) (rWord pkWord tagWord ctWord : List Bool)
-    (htag : isValidTagWord n tagWord = true) (hct : ctWord.length = pkCols n mbar w * w)
+    (htag : isValidTagWord n tagWord = true) (hr : rWord.length = mbar * (n * w))
+    (hpk : pkWord.length = n * pkCols n mbar w * w) (hct : ctWord.length = pkCols n mbar w * w)
     (hunit : IsUnit (frdMatrixOfCols w n (frdCols w (flLift w fBits) h0Coeffs) +
       frdMatrix w (polyOfBits fBits) (decodeTag n tagWord))) :
     wordDecryptWithCore n mbar w P.Be P.B1 (flLift w fBits) h0Coeffs rWord pkWord tagWord ctWord =
@@ -773,8 +1001,9 @@ theorem wordDecryptWithCore_eq {n mbar w : ℕ} (P : MP12Params n mbar w)
   unfold wordDecryptWithCore mp12DecryptWith
   dsimp only
   rw [hf]
-  simp only [htag, hct, Bool.not_true, bne_self_eq_false, Bool.or_self, Bool.false_eq_true,
-    ↓reduceIte, decodeTag_ne_zero_of_isValidTagWord htag]
+  have hw0 : (w == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
+  simp only [hw0, htag, hr, hpk, hct, Bool.not_true, bne_self_eq_false, Bool.or_self,
+    Bool.false_eq_true, ↓reduceIte, decodeTag_ne_zero_of_isValidTagWord htag]
   set fl := flLift w fBits
   set cH := GaloisRingArith.add w fl h0Coeffs (tagBitsToNat n tagWord)
   set pk := decodePublicKey n mbar w pkWord
@@ -885,6 +1114,39 @@ theorem computableInPolyTime_pkBuildWord {n mbar w : α → ℕ} {h0Cols : α �
       encIn encBits := by
   realize_ppt [pkBuildWord, trapdoorMaskSum, pkCols]
 
+/-- `ensureNonzeroBits` is computable in polynomial time. -/
+@[scoped fun_prop]
+theorem computableInPolyTime_ensureNonzeroBits {bits : α → List Bool}
+    (hbits : ComputableInPolyTime bits encIn encBits) :
+    ComputableInPolyTime (fun a => ensureNonzeroBits (bits a)) encIn encBits := by
+  have hlen : ComputableInPolyTime (fun a => (bits a).length) encIn encUnary :=
+    ComputableInPolyTime.length_bits.comp hbits
+  realize_ppt [ensureNonzeroBits]
+
+/-- `isValidPublicKeyWord` is computable in polynomial time. -/
+@[scoped fun_prop]
+theorem computableInPolyTime_isValidPublicKeyWord {n mbar w : α → ℕ} {pkWord : α → List Bool}
+    (hn : ComputableInPolyTime n encIn encUnary) (hmbar : ComputableInPolyTime mbar encIn encUnary)
+    (hw : ComputableInPolyTime w encIn encUnary)
+    (hpk : ComputableInPolyTime pkWord encIn encBits) :
+    ComputableInPolyTime (fun a => isValidPublicKeyWord (n a) (mbar a) (w a) (pkWord a))
+      encIn encBool := by
+  have hlenPk : ComputableInPolyTime (fun a => (pkWord a).length) encIn encUnary :=
+    ComputableInPolyTime.length_bits.comp hpk
+  realize_ppt [isValidPublicKeyWord, pkCols]
+
+/-- `isValidTrapdoorWord` is computable in polynomial time. -/
+@[scoped fun_prop]
+theorem computableInPolyTime_isValidTrapdoorWord {mbar n w : α → ℕ} {rWord : α → List Bool}
+    (hmbar : ComputableInPolyTime mbar encIn encUnary) (hn : ComputableInPolyTime n encIn encUnary)
+    (hw : ComputableInPolyTime w encIn encUnary)
+    (hr : ComputableInPolyTime rWord encIn encBits) :
+    ComputableInPolyTime (fun a => isValidTrapdoorWord (mbar a) (n a) (w a) (rWord a))
+      encIn encBool := by
+  have hlenR : ComputableInPolyTime (fun a => (rWord a).length) encIn encUnary :=
+    ComputableInPolyTime.length_bits.comp hr
+  realize_ppt [isValidTrapdoorWord]
+
 /-- `wordDecryptWithCore` is computable in deterministic polynomial time. -/
 @[scoped fun_prop]
 theorem computableInPolyTime_wordDecryptWithCore {n mbar w Be B1 : α → ℕ}
@@ -906,6 +1168,10 @@ theorem computableInPolyTime_wordDecryptWithCore {n mbar w Be B1 : α → ℕ}
       (fun p : α × ℕ => bhatBlock (n p.1) (mbar p.1) (w p.1) (rWord p.1) (ctWord p.1) p.2)
       (encProd encIn encUnary) (encList encNat) := by
     realize_ppt [bhatBlock, trapdoorMaskSum, pkCols]
+  have hlenR : ComputableInPolyTime (fun a => (rWord a).length) encIn encUnary :=
+    ComputableInPolyTime.length_bits.comp hr
+  have hlenPk : ComputableInPolyTime (fun a => (pkWord a).length) encIn encUnary :=
+    ComputableInPolyTime.length_bits.comp hpk
   have hlenCt : ComputableInPolyTime (fun a => (ctWord a).length) encIn encUnary :=
     ComputableInPolyTime.length_bits.comp hct
   realize_ppt [wordDecryptWithCore, tagBitsToNat, recoverSecretWord, listVecMat,

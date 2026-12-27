@@ -99,9 +99,12 @@ so its state is directly word-encodable for word-encodable `W`).
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.SyncNetState.registerKey_pks_mono`,
+  `Cslib.Crypto.Protocols.UC.SyncNetState.registerKey_pks_of_pos`,
+  `Cslib.Crypto.Protocols.UC.SyncNetState.registerKey_pks_ne`,
+  `Cslib.Crypto.Protocols.UC.SyncNetState.registerKey_pks_self_of_or`,
   `Cslib.Crypto.Protocols.UC.SyncNetState.onInput_pks_of_pos`,
-  `Cslib.Crypto.Protocols.UC.SyncNetState.onBackdoor_pks`: first-write-wins monotonicity and
-  post-round-`0` immutability of the public-key directory.
+  `Cslib.Crypto.Protocols.UC.SyncNetState.onBackdoor_pks`: first-write-wins monotonicity,
+  slot stability, and post-round-`0` immutability of the public-key directory.
 * `Cslib.Crypto.Protocols.UC.SyncNetState.onBackdoor_inject_empty`: `inject` rejects when `C = ∅`.
 * `Cslib.Crypto.Protocols.UC.fSyncNet_polyBounded`: `fSyncNet` has polynomial call budget `0`.
 
@@ -266,6 +269,60 @@ theorem mem_honestOutboxPkts_iff {n : ℕ} {W : Type} [DecidableEq W] {C : Finse
     (s.registerKey i pk).ready = s.ready := by
   dsimp only [SyncNetState.registerKey]
   split_ifs <;> rfl
+
+/-- `registerKey` leaves `outbox` unchanged. -/
+@[simp] theorem SyncNetState.registerKey_outbox {n : ℕ} {W : Type}
+    (s : SyncNetState n W) (i : Fin n) (pk : List Bool) :
+    (s.registerKey i pk).outbox = s.outbox := by
+  dsimp only [SyncNetState.registerKey]
+  split_ifs <;> rfl
+
+/-- `registerKey` leaves `injected` unchanged. -/
+@[simp] theorem SyncNetState.registerKey_injected {n : ℕ} {W : Type}
+    (s : SyncNetState n W) (i : Fin n) (pk : List Bool) :
+    (s.registerKey i pk).injected = s.injected := by
+  dsimp only [SyncNetState.registerKey]
+  split_ifs <;> rfl
+
+/-- `registerKey` leaves `prevHonest` unchanged. -/
+@[simp] theorem SyncNetState.registerKey_prevHonest {n : ℕ} {W : Type}
+    (s : SyncNetState n W) (i : Fin n) (pk : List Bool) :
+    (s.registerKey i pk).prevHonest = s.prevHonest := by
+  dsimp only [SyncNetState.registerKey]
+  split_ifs <;> rfl
+
+/-- `registerKey` leaves `prevInjected` unchanged. -/
+@[simp] theorem SyncNetState.registerKey_prevInjected {n : ℕ} {W : Type}
+    (s : SyncNetState n W) (i : Fin n) (pk : List Bool) :
+    (s.registerKey i pk).prevInjected = s.prevInjected := by
+  dsimp only [SyncNetState.registerKey]
+  split_ifs <;> rfl
+
+/-- `registerKey` leaves `pks` unchanged after round `0`. -/
+theorem SyncNetState.registerKey_pks_of_pos {n : ℕ} {W : Type} {s : SyncNetState n W}
+    (hr : 0 < s.currentRound) (i : Fin n) (pk : List Bool) :
+    (s.registerKey i pk).pks = s.pks := by
+  simp [SyncNetState.registerKey, Nat.ne_of_gt hr]
+
+/-- `registerKey` leaves every other party's public-key entry unchanged. -/
+theorem SyncNetState.registerKey_pks_ne {n : ℕ} {W : Type} (s : SyncNetState n W)
+    {i j : Fin n} (hne : j ≠ i) (pk : List Bool) :
+    (s.registerKey i pk).pks j = s.pks j := by
+  dsimp only [SyncNetState.registerKey]
+  split_ifs
+  · exact Function.update_of_ne hne _ _
+  · rfl
+
+/-- Registering `pk` at `i` fixes `pks i = some pk` whenever `pks i` was unset or `pk`. -/
+theorem SyncNetState.registerKey_pks_self_of_or {n : ℕ} {W : Type} {s : SyncNetState n W}
+    {i : Fin n} {pk : List Bool} (hor : s.pks i = none ∨ s.pks i = some pk)
+    (hpos : 0 < s.currentRound → s.pks i = some pk) : (s.registerKey i pk).pks i = some pk := by
+  by_cases hr : s.currentRound = 0
+  · rcases hor with h0 | h1
+    · simp [SyncNetState.registerKey, hr, h0]
+    · simp [SyncNetState.registerKey, hr, h1]
+  · simpa [SyncNetState.registerKey_pks_of_pos (Nat.pos_of_ne_zero hr)] using
+      hpos (Nat.pos_of_ne_zero hr)
 
 /-- First-write-wins monotonicity: `registerKey` never overwrites an already-registered key. -/
 theorem SyncNetState.registerKey_pks_mono {n : ℕ} {W : Type} (s : SyncNetState n W)

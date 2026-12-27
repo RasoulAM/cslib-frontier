@@ -56,11 +56,13 @@ packed 6-field item record buffer (`ItemTuple`, `ItemBufEnv`, `readItemTupleGenP
 
 ## Main results
 
-* `realizesBounded_readItemTupleGen`, `readItemTupleGenProg_framedTriple`:
-  `RealizesBounded .exact` and `Memory.FramedTriple` (`∅` frame, `cost ≤ 12`) for
-  `readItemTupleGenProg`.
+* `realizesBounded_readItemTupleGen`, `readItemTupleGenProg_framedTriple`,
+  `memoryCost_readItemTupleGenProg`: `RealizesBounded .exact`, `Memory.FramedTriple` (`∅` frame,
+  `cost ≤ 12`), and exact `memoryCost = 12` for `readItemTupleGenProg`.
 * `realizesBounded_writeItemTupleGen`, `writeItemTupleGenProg_framedTriple`:
   `RealizesBounded .exact` and `Memory.FramedTriple` (`cost ≤ 24`) for `writeItemTupleGenProg`.
+* `exists_filled_item_prefix`: populates the first `m` records of a packed `ItemBufEnv` while
+  preserving frontier, `Memory.WellFormed`, and slices below `e.itemsBitOff`.
 * `realizesBounded_cyclePermItemsGen`, `cyclePermItemsGenProg_framedTriple`:
   `RealizesBounded .exact` and `Memory.FramedTriple` (`cost ≤ 130 * e.len`) for
   `cyclePermItemsGenProg` under any `π : Equiv.Perm (Fin e.len)`.
@@ -313,6 +315,13 @@ private theorem clientState_readItemTupleGenProg (e : ItemBufEnv) (idx : ℕ) (s
   iterate 6 rw [StateTransitionSpec.clientState_bind, clientState_readBitsAtGenProg]
   exact StateTransitionSpec.clientState_pure _ _
 
+/-- Exact memory-operation cost (`12`) of `readItemTupleGenProg`. -/
+theorem memoryCost_readItemTupleGenProg (d : ItemBufEnv × ℕ) (s : Memory.State) :
+    memoryCost (readItemTupleGenProg d) s = 12 := by
+  rcases d with ⟨e, idx⟩
+  unfold readItemTupleGenProg
+  simp only [memoryCost_bind', memoryCost_readBitsAtGenProg, memoryCost_pure]
+
 /-- Parameter-free program writing an `ItemTuple` into item record `idx`. -/
 def writeItemTupleGenProg : (ItemBufEnv × ℕ) × ItemTuple → Memory.Prog Unit
   | ((e, idx), t) => do
@@ -495,6 +504,43 @@ theorem itemSlot_disjoint_of_ne {e : ItemBufEnv} {idx target : ℕ}
   rcases lt_or_gt_of_ne hne with hlt | hgt
   · exact Or.inl (by stride_omega)
   · exact Or.inr (by stride_omega)
+
+/-- Populate the first `m` records of a packed `ItemBufEnv` with `e.fieldBits`-bounded tuples,
+preserving the frontier, word-well-formedness, and every bitstream slice below `e.itemsBitOff`,
+while modifying only `[e.streamBase, e.streamBase + packedWords totalBits 1 w)`. -/
+theorem exists_filled_item_prefix {w totalBits : ℕ} {e : ItemBufEnv} {s₀ : Memory.State}
+    (hew : e.w = w) (hfbw : e.fieldBits ≤ w) (hst : e.stride = 6 * e.fieldBits + 1)
+    (hwf₀ : Memory.WellFormed w s₀)
+    (hfr₀ : e.streamBase + packedWords totalBits 1 w ≤ s₀.frontier)
+    (tup : ℕ → ItemTuple) (m : ℕ) (hbd : e.itemsBitOff + m * e.stride ≤ totalBits)
+    (hlt : ∀ i < m, (tup i).ltPow e.fieldBits) :
+    ∃ s : Memory.State,
+      s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
+      Memory.Modifies (Set.Ico e.streamBase (e.streamBase + packedWords totalBits 1 w)) s₀ s ∧
+      (∀ i < m, readItemTuple e s.mem i = tup i) ∧
+      (∀ off width, off + width ≤ e.itemsBitOff →
+        readBitsAt e.streamBase off width w s.mem =
+          readBitsAt e.streamBase off width w s₀.mem) := by
+  induction m with
+  | zero =>
+    exact ⟨s₀, rfl, hwf₀, Memory.Modifies.refl _ _,
+      fun _ hi => absurd hi (Nat.not_lt_zero _), fun _ _ _ => rfl⟩
+  | succ m ih =>
+    obtain ⟨s, hfr, hwf, hmod, hrd, hlow⟩ := ih
+      ((Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.le_succ m)) _).trans hbd)
+      (fun i hi => hlt i (Nat.lt_succ_of_lt hi))
+    obtain ⟨⟨⟩, s', -, -, -, hmod', -, hfr', hwf', hself, hout⟩ :=
+      (writeItemTupleGenProg_framedTriple (w := w) (e := e) (idx := m) (t := tup m)
+        hew hfbw hst hbd hwf (hfr₀.trans_eq hfr.symm) (hlt m (Nat.lt_succ_self m))).exists_eq
+    refine ⟨s', hfr'.trans hfr, hwf', hmod.trans hmod', fun i hi => ?_,
+      fun _ _ hh => (hout _ _ (Or.inl (hh.trans (Nat.le_add_right _ _)))).trans (hlow _ _ hh)⟩
+    rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hi) with hilt | rfl
+    · refine (readItemTuple_congr fun _ _ hlo hhi => ?_).trans (hrd i hilt)
+      rw [hew]
+      exact hout _ _ ((itemSlot_disjoint_of_ne hst hilt.ne).imp
+        (fun h1 => hhi.trans (Nat.le_of_succ_le h1))
+        (fun h2 => (Nat.le_of_succ_le h2).trans hlo))
+    · exact hself
 
 private theorem readItemTuple_writeDone {e : ItemBufEnv} {mem : ℕ → ℕ} {i j v : ℕ}
     (hw : 0 < e.w) (hst : e.stride = 6 * e.fieldBits + 1) :

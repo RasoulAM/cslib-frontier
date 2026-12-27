@@ -20,7 +20,7 @@ import Mathlib.Data.Nat.Prime.Factorial
 # Suborbit Composition-Factor Constraint for Preprimitive Permutation Groups
 
 This module is an **intermediate prerequisite step** toward Babai's quasipolynomial graph
-isomorphism algorithm (`https://github.com/cslib-community/cslib-frontier/issues/11385`;
+isomorphism algorithm (`https://github.com/cslib-community/cslib-frontier/issues/23324`;
 [Babai2017GraphIsomorphism]); it formalizes pure finite permutation-group suborbit
 composition-factor and prime-divisor bounds without making any standalone graph-isomorphism
 algorithmic or complexity claim (and without adding a registered result entry under
@@ -47,37 +47,35 @@ decidability assumptions, and the finite results assume only `[Finite α]`.
 
 ## Main definitions
 
-* `Cslib.Algorithms.GraphIsomorphism.Babai.suborbit`, `pairedSuborbit`: the `G_x`-orbit `Δ(x)` of
-  `y` and its paired suborbit `Δ'(x)`.
-* `Cslib.Algorithms.GraphIsomorphism.Babai.suborbitKernel`, `pairedSuborbitKernel`: pointwise
-  stabilizers in `G_x` of `Δ(x)` and `Δ'(x)`.
-* `Cslib.Algorithms.GraphIsomorphism.Babai.suborbitActionHom`, `pairedSuborbitActionHom`,
+* `Cslib.GroupTheory.Perm.suborbit`, `pairedSuborbit`: the `G_x`-orbit `Δ(x)` of `y` and its paired
+  suborbit `Δ'(x)`.
+* `Cslib.GroupTheory.Perm.suborbitKernel`, `pairedSuborbitKernel`: pointwise stabilizers in `G_x` of
+  `Δ(x)` and `Δ'(x)`.
+* `Cslib.GroupTheory.Perm.suborbitActionHom`, `pairedSuborbitActionHom`,
   `twoPointSuborbitActionHom`, `twoPointPairedSuborbitActionHom`: induced permutation actions on
   `Δ(x)` and `Δ'(x)`.
 
 ## Main results
 
-* `Cslib.Algorithms.GraphIsomorphism.Babai.pairedSuborbit_eq_orbit`,
-  `card_pairedSuborbit_eq_card_suborbit`: orbit characterization and equal cardinality of paired
-  suborbits.
-* `Cslib.Algorithms.GraphIsomorphism.Babai.wielandt_suborbit_compFactors`: every composition
-  factor of `suborbitKernel G x y` is a composition factor of
-  `(twoPointSuborbitActionHom G x y).range` or
+* `Cslib.GroupTheory.Perm.pairedSuborbit_eq_orbit`, `card_pairedSuborbit_eq_card_suborbit`: orbit
+  characterization and equal cardinality of paired suborbits.
+* `Cslib.GroupTheory.Perm.wielandt_suborbit_compFactors`: every composition factor of
+  `suborbitKernel G x y` is a composition factor of `(twoPointSuborbitActionHom G x y).range` or
   `(twoPointPairedSuborbitActionHom G x y y').range`.
-* `Cslib.Algorithms.GraphIsomorphism.Babai.wielandt_suborbit_compFactors_stabilizer`,
+* `Cslib.GroupTheory.Perm.wielandt_suborbit_compFactors_stabilizer`,
   `wielandt_suborbit_compFactors_perm`, `wielandt_suborbit_compFactors_perm_fin`: every
   composition factor of `MulAction.stabilizer G x` arises inside a subgroup of
   `Equiv.Perm (suborbit G x y)` (and of `Equiv.Perm (Fin (Nat.card (suborbit G x y)))`).
-* `Cslib.Algorithms.GraphIsomorphism.Babai.wielandt_suborbit_prime_dvd_card`,
-  `wielandt_suborbit_prime_le_card`: every prime `p` dividing `Nat.card (MulAction.stabilizer G x)`
-  divides `Nat.card (suborbitActionHom G x y).range` and satisfies `p ≤ Nat.card (suborbit G x y)`.
+* `Cslib.GroupTheory.Perm.wielandt_suborbit_prime_dvd_card`, `wielandt_suborbit_prime_le_card`:
+  every prime `p` dividing `Nat.card (MulAction.stabilizer G x)` divides
+  `Nat.card (suborbitActionHom G x y).range` and satisfies `p ≤ Nat.card (suborbit G x y)`.
 
 ## References
 
 * [DixonMortimer1996]: general permutation-group background on suborbits and point stabilizers of
   primitive groups (bibliographic reference only; full text not inspected locally).
 * [Babai2017GraphIsomorphism]: graph isomorphism context (tracking issue
-  `https://github.com/cslib-community/cslib-frontier/issues/11385`).
+  `https://github.com/cslib-community/cslib-frontier/issues/23324`).
 -/
 
 public section
@@ -85,7 +83,7 @@ public section
 assert_not_exists Real
 assert_not_exists Complex
 
-namespace Cslib.Algorithms.GraphIsomorphism.Babai
+namespace Cslib.GroupTheory.Perm
 
 open Cslib.GroupTheory
 open Cslib.GroupTheory.JordanHolderAndSchurZassenhaus
@@ -753,4 +751,4 @@ theorem wielandt_suborbit_prime_le_card {α : Type u} [Finite α]
     rw [Nat.card_eq_fintype_card, Fintype.card_perm, Nat.card_eq_fintype_card]
   exact hp.dvd_factorial.mp (h3 ▸ h1.trans h2)
 
-end Cslib.Algorithms.GraphIsomorphism.Babai
+end Cslib.GroupTheory.Perm

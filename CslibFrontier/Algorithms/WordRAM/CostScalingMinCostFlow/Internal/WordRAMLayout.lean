@@ -13,7 +13,7 @@ public import CslibFrontier.Computability.WordRAM.ListOutput
 public import CslibFrontier.Tactic.WramOmega.Init
 import CslibFrontier.Computability.GenericRAM.Signed.Fits
 import CslibFrontier.Computability.WordRAM.CountingLoop
-import CslibFrontier.Computability.WordRAM.SymbolicExec
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.List.RowMajor
 import CslibFrontier.Foundations.Data.List.RowMajorFinRange
 
@@ -423,17 +423,8 @@ structure CtxInv (inst : CostFlowInstance) (x : Data 38) : Prop where
 
 private theorem CtxInv.of_regs_mem {inst : CostFlowInstance} {x y : Data 38} (hx : CtxInv inst x)
     (hr : ∀ i : Fin 38, 9 ≤ i.val → i.val ≤ 22 → y.regs i = x.regs i)
-    (hm : ∀ a < capAddr inst.n, y.mem a = x.mem a) : CtxInv inst y :=
-  let h (r : Fin 38) (h1 : Nat.ble 9 r.val = true) (h2 : Nat.ble r.val 22 = true) :=
-    hr r (Nat.le_of_ble_eq_true h1) (Nat.le_of_ble_eq_true h2)
-  ⟨(h cZero rfl rfl).trans hx.hcZero, (h cOne rfl rfl).trans hx.hcOne,
-    (h cTwo rfl rfl).trans hx.hcTwo, (h rNOrig rfl rfl).trans hx.hrNOrig,
-    (h rInCost rfl rfl).trans hx.hrInCost, (h rInBal rfl rfl).trans hx.hrInBal,
-    (h baseCap rfl rfl).trans hx.hbaseCap, (h baseScCost rfl rfl).trans hx.hbaseScCost,
-    (h baseFlow rfl rfl).trans hx.hbaseFlow, (h baseEx rfl rfl).trans hx.hbaseEx,
-    (h basePi rfl rfl).trans hx.hbasePi, (h baseCur rfl rfl).trans hx.hbaseCur,
-    (h baseOrd rfl rfl).trans hx.hbaseOrd, (h outBase rfl rfl).trans hx.houtBase,
-    fun a ha => (hm a ha).trans (hx.mem_input a ha)⟩
+    (hm : ∀ a < capAddr inst.n, y.mem a = x.mem a) : CtxInv inst y := by
+  struct_frame hx
 
 theorem CtxInv.set {inst : CostFlowInstance} {x : Data 38} (hx : CtxInv inst x)
     {r : Fin 38} (hr : r.val < 9 ∨ 23 ≤ r.val) (v : ℕ) : CtxInv inst (x.set r v) :=

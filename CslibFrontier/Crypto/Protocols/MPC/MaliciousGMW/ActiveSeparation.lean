@@ -10,11 +10,12 @@ module
 public import CslibFrontier.Crypto.Protocols.MPC.MaliciousGMW
 public import CslibFrontier.Crypto.Protocols.MPC.SharedMul
 
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -279,44 +280,6 @@ noncomputable def otFlipAdversary :
     ExecutionOutcome (Fin 2) (fun _ => Bool) ({0} : Finset (Fin 2)) Unit → Game :=
   fun o => PMF.pure (decide (o.honestOut 1 (by decide) = some true))
 
-private theorem uncompiled_otFlip_eval :
-    (uncompiledRealExec twoPartyAndProtocol ot14World ({0} : Finset (Fin 2))
-        otFlipAdversary andAttackInput).bind andAttackDistinguisher = PMF.pure true := by
-  rw [uncompiledRealExec_eq, show ProbComp.eval (OracleComp.pi twoPartyAndProtocol.sampleCoins) =
-    (PMF.uniformOfFintype Bool).map twoPartyMulCoins from eval_pi_twoPartyMulCoins,
-    PMF.bind_map, PMF.bind_bind]
-  refine (PMF.bind_congr_on_support _ _ _ fun c₀ _ => ?_).trans (PMF.bind_const _ _)
-  dsimp only [Function.comp_def]
-  rw [show otFlipAdversary.init (({0} : Finset (Fin 2)).restrict andAttackInput)
-      (({0} : Finset (Fin 2)).restrict (twoPartyMulCoins c₀)) = PMF.pure c₀ from rfl]
-  dsimp only [otFlipAdversary, twoPartyAndProtocol]
-  rw [PMF.pure_bind, execSteps_oracle, PMF.pure_bind]
-  dsimp only
-  simp only [verifyUncompiled_eq]
-  split_ifs with hall
-  · have hq : (fun s => (resolveGuard (Function.Embedding.refl (Fin 2) s ∈ ({0} : Finset (Fin 2)))
-        (twoPartyAndQuery s (andAttackInput (Function.Embedding.refl (Fin 2) s),
-          twoPartyMulCoins c₀ (Function.Embedding.refl (Fin 2) s)))
-        (fun hs => (otFlipQuery c₀ s hs).map (·, ()))
-        (fun _ _ => true)).get (hall.2 s)) =
-        Fin.cases (fun idx => !(twoPartyAndQuery 0 (false, c₀) idx))
-          (fun _ => twoPartyAndQuery 1 (false, ())) := by
-      funext s; fin_cases s <;> rfl
-    rw [hq]
-    have h01 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) ∧ (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by
-      decide
-    simp only [ot14World, ProbComp.eval_pure, PMF.pure_bind, execSteps_message, execSteps_done,
-      PMF.pure_map, verifyUncompiled_eq, allCorruptTrue_eq_true_iff, resolveGuard,
-      twoPartyAndSend1, h01, false_and, not_false_eq_true, implies_true, and_true,
-      Option.isSome_some, Option.get_some, ↓reduceDIte, ↓reduceIte]
-    refine (congrArg (PMF.bind · andAttackDistinguisher) (dite_eq_left ?_)).trans ?_
-    · exact ⟨trivial, rfl⟩
-    · simp only [PMF.pure_bind, andAttackDistinguisher, twoPartyAndOutput]
-      cases c₀ <;> rfl
-  · exfalso
-    refine hall ⟨by simp, fun s => ?_⟩
-    fin_cases s <;> rfl
-
 /-- Under `twoPartyAndOptFunctionality` on `andAttackInput` with coalition `{0}`, every
 `AbortSimulator` triggers `andAttackDistinguisher` with probability `0`. -/
 theorem ideal_twoPartyAnd_andAttackDistinguisher_eq_pure_false
@@ -343,8 +306,36 @@ theorem uncompiled_twoPartyAnd_advantage_eq_one
         otFlipAdversary andAttackInput).bind andAttackDistinguisher)
       ((idealWithAbort twoPartyAndOptFunctionality ({0} : Finset (Fin 2)) S andAttackInput).bind
         andAttackDistinguisher) = 1 := by
-  rw [uncompiled_otFlip_eval, ideal_twoPartyAnd_andAttackDistinguisher_eq_pure_false S]
-  exact Game.advantage_pure_of_ne (by decide)
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun _ hb => by
+    simpa [ideal_twoPartyAnd_andAttackDistinguisher_eq_pure_false S] using hb
+  rw [uncompiledRealExec_eq, show ProbComp.eval (OracleComp.pi twoPartyAndProtocol.sampleCoins) =
+    (PMF.uniformOfFintype Bool).map twoPartyMulCoins from eval_pi_twoPartyMulCoins] at hb
+  simp only [otFlipAdversary, twoPartyAndProtocol, PMF.pure_bind, execSteps_oracle,
+    verifyUncompiled_eq] at hb
+  supp_cases hb [andAttackDistinguisher, ot14World] with ⟨o, ⟨_, ⟨c₀, rfl⟩, a, ha, ho⟩, rfl⟩
+  rw [(PMF.mem_support_pure_iff c₀ a).mp ha] at ho
+  rcases ho with ⟨hall, ho⟩ | ⟨hall, _⟩
+  · have hq : (fun s => (resolveGuard (Function.Embedding.refl (Fin 2) s ∈ ({0} : Finset (Fin 2)))
+        (twoPartyAndQuery s (andAttackInput (Function.Embedding.refl (Fin 2) s),
+          twoPartyMulCoins c₀ (Function.Embedding.refl (Fin 2) s)))
+        (fun hs => (otFlipQuery c₀ s hs).map (·, ()))
+        (fun _ _ => true)).get (hall.2 s)) =
+        Fin.cases (fun idx => !(twoPartyAndQuery 0 (false, c₀) idx))
+          (fun _ => twoPartyAndQuery 1 (false, ())) := by
+      funext s
+      fin_cases s <;> rfl
+    rw [hq] at ho
+    have h01 : (0 : Fin 2) ∈ ({0} : Finset (Fin 2)) ∧ (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by
+      decide
+    simp only [PMF.pure_bind, execSteps_message, execSteps_done, PMF.pure_map, verifyUncompiled_eq,
+      allCorruptTrue_eq_true_iff, resolveGuard, twoPartyAndSend1, h01, false_and,
+      not_false_eq_true, implies_true, and_true, Option.isSome_some, Option.get_some, ↓reduceDIte,
+      ↓reduceIte] at ho
+    rw [dite_eq_left ⟨trivial, rfl⟩, PMF.mem_support_pure_iff] at ho
+    subst ho
+    cases c₀ <;> rfl
+  · refine absurd ⟨by simp, fun s => ?_⟩ hall
+    fin_cases s <;> rfl
 
 /-! ### Mandatory `F_CT` Counterexample: Omitting Coin-Tossing Breaks `twoPartyMulProtocol` -/
 

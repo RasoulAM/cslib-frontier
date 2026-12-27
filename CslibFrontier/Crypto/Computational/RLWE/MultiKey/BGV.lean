@@ -48,14 +48,20 @@ and `CslibFrontier.Crypto.Computational.RLWE.BGV` (`roundCongruentPoly`,
 
 ## Scope
 
-All bounds are deterministic worst-case `ℓ_∞` bounds on integer secrets `s : Fin n → Negacyclic ℤ d`
-for an already level-indexed circuit `c : BGV.Circuit d t L ℓ` under caller-supplied parameter,
-relinearization-key, input, fan-in, and chain-invariant hypotheses. Single-honest-party statistical
-simulation (`mkBGVModSwitch_partial_closeTo_singleHonest`, `mkBGVEval_partial_closeTo_singleHonest`)
-covers `n - 1` corrupt parties via `mkPartial_closeTo_singleHonest` at `η = t` using the canonical
-unsigned lift `BFV.plainLift` of the plaintext modulo `t`. RNS/NTT execution, parameter or
-key-generation families, multi-honest-party simulation, bootstrapping, and computational RLWE or
-circular security are outside scope. Contrast with
+* All bounds are deterministic worst-case `ℓ_∞` bounds on integer secrets
+  `s : Fin n → Negacyclic ℤ d` for an already level-indexed circuit `c : BGV.Circuit d t L ℓ`
+  under caller-supplied parameter, relinearization-key, input, fan-in, and chain-invariant
+  hypotheses. Single-honest-party statistical simulation
+  (`mkBGVModSwitch_partial_closeTo_singleHonest`, `mkBGVEval_partial_closeTo_singleHonest`)
+  covers `n - 1` corrupt parties via `mkPartial_closeTo_singleHonest` at `η = t` using the
+  canonical unsigned lift `BFV.plainLift` of the plaintext modulo `t`, and requires a finite
+  nonzero target modulus (`[NeZero q']` or `P.q j > 0`) coprime to `t` (`Nat.Coprime t q`),
+  simultaneously certifying that `t`-scaling preserves the uniform distribution on the ciphertext
+  ring (ruling out `q' = 0` and nontrivial divisors `p ∣ gcd(t, q')` that annihilate `t`-scaled
+  BGV smudging and `IsMKRelinKey t` noise). `ValidMKRelinKeys` likewise enforces
+  `∀ j ≤ L, Nat.Coprime t (P.q j)`. RNS/NTT execution, parameter or key-generation families,
+  multi-honest-party simulation, bootstrapping, and computational RLWE or circular security are
+  outside scope. Contrast with
 `CslibFrontier/Crypto/Computational/RLWE/BGV.lean` (single-key BGV modulus switching, leveled
 evaluation, and fixed-message confidentiality),
 `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Basic.lean` (single-level multi-key `bgvMul`,
@@ -87,8 +93,11 @@ No `CslibFrontierResults/` entry is claimed.
   1-round smudged decryption correctness after `mkBGVModSwitch`.
 * `Cslib.Crypto.RLWE.MultiKey.exists_bgv_quot_real`: extracts a bounded `t`-scaled integer error
   quotient from an integer phase lifting `m` modulo `t` (including `t = 0`).
+* `Cslib.Crypto.RLWE.MultiKey.uniformOfFintype_map_mul_coprime`: uniform-preservation of
+  `t`-scaling on `ZMod q` under `[NeZero q]` and `Nat.Coprime t q`.
 * `Cslib.Crypto.RLWE.MultiKey.mkBGVModSwitch_partial_closeTo_singleHonest`: unconditional
-  single-honest-party smudging simulation after `mkBGVModSwitch`.
+  single-honest-party smudging simulation and finite-ring `t`-scaling uniformity after
+  `mkBGVModSwitch` under `[NeZero q']` and `Nat.Coprime t q`.
 * `Cslib.Crypto.RLWE.MultiKey.mkBGVEval_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.MultiKey.mkBGVNoiseBound_le_of_chain`,
   `Cslib.Crypto.RLWE.MultiKey.mkBGVLeveledEval_correct_of_chain`: inductive multi-key leveled
@@ -270,12 +279,25 @@ theorem mkBGVDecrypt_modSwitch {n d t q q' B_s B_sm : ℕ}
   have h2 := mul_le_mul_of_nonneg_left (hv p) (show (0 : ℝ) ≤ (q' : ℝ) / (q : ℝ) by positivity)
   linarith
 
+/-- Multiplying a uniform residue in `ZMod q` (`[NeZero q]`) by `t` preserves uniformity whenever
+`Nat.Coprime t q`. -/
+theorem uniformOfFintype_map_mul_coprime {t q : ℕ} [NeZero q] (hcop : Nat.Coprime t q) :
+    (Probability.PMF.uniformOfFintype (ZMod q)).map ((t : ZMod q) * ·) =
+      Probability.PMF.uniformOfFintype (ZMod q) := by
+  have hfun : ((t : ZMod q) * ·) = ⇑(MulAction.toPerm (ZMod.unitOfCoprime t hcop)) :=
+    funext fun x => by
+      simp only [MulAction.toPerm_apply, Units.smul_def, smul_eq_mul, ZMod.coe_unitOfCoprime]
+  rw [hfun]
+  exact Probability.PMF.uniformOfFintype_map_equiv (MulAction.toPerm (ZMod.unitOfCoprime t hcop))
+
 /-- Unconditional single-honest-party smudging simulation after `mkBGVModSwitch`: against `n - 1`
-corrupt parties, when `((q' / q) * B_v + (t / 2) * (1 + n * d * B_s)) + (t - 1) ≤ t * B_e`, the
-real and simulated partial-decryption distributions of honest party `h` (with target phase
-`castPoly (BFV.plainLift m)`) are within `CloseTo` distance `(d * B_e : ℝ≥0) / (2 * B_sm + 1)`. -/
-theorem mkBGVModSwitch_partial_closeTo_singleHonest {n d t q q' B_s B_sm B_e : ℕ}
-    (ht : 0 < t) (hq : 0 < q) (hmod : q' ≡ q [MOD t])
+corrupt parties, under `[NeZero q']`, `0 < t`, `0 < q`, `q' ≡ q [MOD t]`, `Nat.Coprime t q`, and
+`((q' / q) * B_v + (t / 2) * (1 + n * d * B_s)) + (t - 1) ≤ t * B_e`, the real and simulated
+partial-decryption distributions of honest party `h` (with target phase
+`castPoly (BFV.plainLift m)`) are within `CloseTo` distance `(d * B_e : ℝ≥0) / (2 * B_sm + 1)`,
+and `t`-scaling preserves the uniform distribution on the finite ring `ZMod q'`. -/
+theorem mkBGVModSwitch_partial_closeTo_singleHonest {n d t q q' B_s B_sm B_e : ℕ} [NeZero q']
+    (ht : 0 < t) (hq : 0 < q) (hmod : q' ≡ q [MOD t]) (hcop : Nat.Coprime t q)
     (s : Fin n → Negacyclic ℤ d) (hs : ∀ j p, |(s j).coeffs p| ≤ B_s)
     (ct : MKCiphertext n d q) (v : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d) (h : Fin n)
     (hphase : ct.phase (fun j => castPoly (q := q) (s j)) = castPoly (q := q) v)
@@ -287,10 +309,16 @@ theorem mkBGVModSwitch_partial_closeTo_singleHonest {n d t q q' B_s B_sm B_e : �
     CloseTo (mkPartialReal t B_sm ct' h (castPoly (q := q') (s h)))
       (mkPartialSim t B_sm ct' (castPoly (q := q') (BFV.plainLift m)) h
         fun i _ => castPoly (q := q') (s i))
-      ((((d * B_e : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) := by
+      ((((d * B_e : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) ∧
+      (Probability.PMF.uniformOfFintype (ZMod q')).map ((t : ZMod q') * ·) =
+        Probability.PMF.uniformOfFintype (ZMod q') := by
   obtain ⟨v', hph', hcast', hbd'⟩ := mkBGVModSwitch_phase_and_noise_le ht hq hmod s hs ct v hphase
-  refine mkBGV_partial_closeTo_of_phase (mkBGVModSwitch t q q' ct)
-    (fun i => castPoly (q := q') (s i)) v' m h hph' (hcast'.trans hm) (fun p => ?_) hBe
+  have hcop' : Nat.Coprime t q' := by
+    rw [Nat.Coprime, Nat.gcd_comm, hmod.gcd_eq, Nat.gcd_comm]
+    exact hcop
+  refine ⟨mkBGV_partial_closeTo_of_phase (mkBGVModSwitch t q q' ct)
+      (fun i => castPoly (q := q') (s i)) v' m h hph' (hcast'.trans hm) (fun p => ?_) hBe,
+    uniformOfFintype_map_mul_coprime hcop'⟩
   have h1 := hbd' p
   have h2 := mul_le_mul_of_nonneg_left (hv p) (show (0 : ℝ) ≤ (q' : ℝ) / (q : ℝ) by positivity)
   linarith
@@ -302,8 +330,8 @@ theorem mkBGVModSwitch_partial_closeTo_singleHonest {n d t q q' B_s B_sm B_e : �
     (B_r B_b B_d B_f ℓ : ℕ) : ℕ :=
   t * mkRelinNoiseBound n d (P.b ℓ) (P.ksLen ℓ) P.secretBd B_r B_b B_d B_f
 
-/-- Valid per-level `n`-party BGV relinearization keys (`η = t`) and error/randomness bounds for
-all levels `j ≤ L`. -/
+/-- Valid per-level `n`-party BGV relinearization keys (`η = t`), error/randomness bounds, and
+modulus coprimality `Nat.Coprime t (P.q j)` for all levels `j ≤ L`. -/
 @[expose] def ValidMKRelinKeys {n d t L : ℕ} (P : BGV.LeveledParams d t L)
     (B_r B_b B_d B_f : ℕ)
     (a a' : ∀ j, Fin (P.ksLen j) → Negacyclic (ZMod (P.q j)) d)
@@ -316,7 +344,8 @@ all levels `j ≤ L`. -/
     (rks j i) (eb j i) (ed j i) (ef j i)) ∧
   (∀ j ≤ L, ∀ i k p, |(eb j i k).coeffs p| ≤ B_b) ∧
   (∀ j ≤ L, ∀ i k p, |(ed j i k).coeffs p| ≤ B_d) ∧
-  (∀ j ≤ L, ∀ i k p, |(ef j i k).coeffs p| ≤ B_f)
+  (∀ j ≤ L, ∀ i k p, |(ef j i k).coeffs p| ≤ B_f) ∧
+  (∀ j ≤ L, Nat.Coprime t (P.q j))
 
 /-- Valid fresh level-`L` multi-key BGV ciphertexts encrypting `inputs` under `s` with `ℓ_∞` phase
 noise at most `P.freshBd`. -/
@@ -400,7 +429,7 @@ theorem mkBGVEval_phase_and_noise_le {n d t L ℓ B_r B_b B_d B_f : ℕ}
     obtain ⟨e_ks, hks_ph, hks_bd⟩ := mkRelin_phase_and_noise_le (P.hq_decomp (j + 1) hj1)
       (a (j + 1)) (a' (j + 1)) s r (rks (j + 1)) (eb (j + 1)) (ed (j + 1)) (ef (j + 1))
       (hrk.2.1 (j + 1) hj1) hs hrk.1 (hrk.2.2.1 (j + 1) hj1) (hrk.2.2.2.1 (j + 1) hj1)
-      (hrk.2.2.2.2 (j + 1) hj1)
+      (hrk.2.2.2.2.1 (j + 1) hj1)
       (tensorMul (mkBGVEvalCt P a' rks cts c₁) (mkBGVEvalCt P a' rks cts c₂))
     have hmul_ph : (bgvMul (P.b (j + 1)) (a' (j + 1)) (rks (j + 1))
         (mkBGVEvalCt P a' rks cts c₁) (mkBGVEvalCt P a' rks cts c₂)).phase
@@ -474,7 +503,8 @@ theorem mkBGVLeveledEval_correct_of_chain {n d t L B_r B_b B_d B_f A B_sm : ℕ}
 level `ℓ`: against `n - 1` corrupt parties, whenever
 `mkBGVNoiseBound n P B_r B_b B_d B_f c + (t - 1) ≤ t * B_e`, the real and simulated
 partial-decryption distributions of honest party `h` are within `CloseTo` distance
-`(d * B_e : ℝ≥0) / (2 * B_sm + 1)`. -/
+`(d * B_e : ℝ≥0) / (2 * B_sm + 1)`, and `t`-scaling preserves uniformity on every level ring
+`ZMod (P.q j)` (`j ≤ L`). -/
 theorem mkBGVEval_partial_closeTo_singleHonest {n d t L ℓ B_r B_b B_d B_f B_sm B_e : ℕ}
     (P : BGV.LeveledParams d t L)
     (a a' : ∀ j, Fin (P.ksLen j) → Negacyclic (ZMod (P.q j)) d)
@@ -489,12 +519,18 @@ theorem mkBGVEval_partial_closeTo_singleHonest {n d t L ℓ B_r B_b B_d B_f B_sm
     CloseTo (mkPartialReal t B_sm ct_out h (castPoly (q := P.q ℓ) (s h)))
       (mkPartialSim t B_sm ct_out (castPoly (q := P.q ℓ) (BFV.plainLift (c.evalPlain inputs))) h
         fun i _ => castPoly (q := P.q ℓ) (s i))
-      ((((d * B_e : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) := by
-  have ht_pos : 0 < t := Nat.lt_of_lt_of_le (by decide) P.ht
+      ((((d * B_e : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) ∧
+      ∀ j (hj : j ≤ L),
+        letI : NeZero (P.q j) := ⟨P.q_ne_zero hj⟩
+        (Probability.PMF.uniformOfFintype (ZMod (P.q j))).map ((t : ZMod (P.q j)) * ·) =
+          Probability.PMF.uniformOfFintype (ZMod (P.q j)) := by
   obtain ⟨v, hph, hmod, hv⟩ := mkBGVEval_phase_and_noise_le P a a' s r hs rks eb ed ef hrk
     inputs cts hfresh c
-  exact mkBGV_partial_closeTo_of_phase (mkBGVEvalCt P a' rks cts c)
-    (fun i => castPoly (q := P.q ℓ) (s i)) v (c.evalPlain inputs) h hph hmod hv hBe
+  exact ⟨mkBGV_partial_closeTo_of_phase (mkBGVEvalCt P a' rks cts c)
+      (fun i => castPoly (q := P.q ℓ) (s i)) v (c.evalPlain inputs) h hph hmod hv hBe,
+    fun j hj => by
+      let : NeZero (P.q j) := ⟨P.q_ne_zero hj⟩
+      exact uniformOfFintype_map_mul_coprime (hrk.2.2.2.2.2 j hj)⟩
 
 /-! ### 3. Concrete Non-Vacuity Witnesses -/
 
@@ -603,7 +639,10 @@ private example :
          simp only [rks, Ciphertext.phase, add_assoc, add_sub_cancel_left, Nat.cast_ofNat]⟩,
      fun _ _ _ _ _ => by simp [e],
      fun _ _ _ _ _ => by simp [e],
-     fun _ _ _ _ _ => by simp [e]⟩
+     fun _ _ _ _ _ => by simp [e],
+     fun j _ => by
+       dsimp only [P]
+       split_ifs <;> decide⟩
   have hfresh : ValidMKFreshInputs P s inputs cts := fun idx => by
     by_cases hidx : idx = 0
     · refine ⟨Negacyclic.ofCoeffs ![5], ?_, by decide, fun p => by
@@ -623,7 +662,7 @@ private example :
 
 -- Witness 3: Closed `mkBGVModSwitch_partial_closeTo_singleHonest` instantiation at
 -- `n = 2, d = 2, t = 3, q₁ = 259, q₀ = 103`, `B_v = 5, B_s = 2, B_e = 6, B_sm = 10`
--- verifying the direct `ℝ≥0` statistical distance bound `12 / 21 < 1`.
+-- verifying the direct `ℝ≥0` statistical distance bound `12 / 21 < 1` and `t`-scaling uniformity.
 private example :
     let s : Fin 2 → Negacyclic ℤ 2 := ![Negacyclic.ofCoeffs ![1, 0], Negacyclic.ofCoeffs ![0, 2]]
     let a : Fin 2 → Negacyclic (ZMod 259) 2 :=
@@ -637,13 +676,84 @@ private example :
       CloseTo (mkPartialReal 3 10 ct' 0 (castPoly (q := 103) (s 0)))
         (mkPartialSim 3 10 ct' (castPoly (q := 103) (BFV.plainLift m)) 0
           fun i _ => castPoly (q := 103) (s i))
-        ((((2 * 6 : ℕ) : ℝ≥0) / (2 * 10 + 1 : ℝ≥0) : ℝ≥0)) := by
+        ((((2 * 6 : ℕ) : ℝ≥0) / (2 * 10 + 1 : ℝ≥0) : ℝ≥0)) ∧
+      (Probability.PMF.uniformOfFintype (ZMod 103)).map ((3 : ZMod 103) * ·) =
+        Probability.PMF.uniformOfFintype (ZMod 103) := by
   intro s a m v ct ct'
-  refine ⟨by norm_num,
-    mkBGVModSwitch_partial_closeTo_singleHonest (B_s := 2) (B_sm := 10) (B_e := 6) (B_v := 5)
-      (by decide) (by decide) (by decide : 103 ≡ 259 [MOD 3]) s
-      (fun j p => by fin_cases j <;> fin_cases p <;> decide) ct v m 0
-      (by simp [ct, MKCiphertext.phase]) (by decide)
-      (fun p => by fin_cases p <;> norm_num [v]) (by norm_num)⟩
+  have hsim := mkBGVModSwitch_partial_closeTo_singleHonest (B_s := 2) (B_sm := 10) (B_e := 6)
+    (B_v := 5) (by decide) (by decide) (by decide : 103 ≡ 259 [MOD 3])
+    (by decide : Nat.Coprime 3 259) s (fun j p => by fin_cases j <;> fin_cases p <;> decide) ct v
+    m 0 (by simp [ct, MKCiphertext.phase]) (by decide)
+    (fun p => by fin_cases p <;> norm_num [v]) (by norm_num)
+  exact ⟨by norm_num, hsim.1, hsim.2⟩
+
+-- Witness 4 (Negative boundary checks for `[NeZero q']` and `Nat.Coprime t q`):
+-- (a) at `t = 3, q = 30, q' = 0`, `0 ≡ 30 [MOD 3]` holds yet `mkPartial 3` mod `3` annihilates
+-- smudging for every `e_sm`; (b) at finite `t = 2, q = 2 ^ 20, d = 1`, `t`-scaling breaks
+-- uniformity on `ZMod (2 ^ 20)` and `IsMKRelinKey 2` leaks binary secret `s` mod `2` across
+-- every CRS vector `a` (from `bVec 0` when `a 0` is odd and from `dVec 0` when `a 0` is even).
+private example :
+    (0 ≡ 30 [MOD 3]) ∧
+      (∀ (ct' : MKCiphertext 2 1 0) (s0 e_sm : Negacyclic ℤ 1),
+        castPoly (q := 3) (mkPartial 3 ct' 0 s0 e_sm) =
+          castPoly (q := 3) (ct'.masks 0) * castPoly (q := 3) s0) ∧
+      (Probability.PMF.uniformOfFintype (ZMod (2 ^ 20))).map ((2 : ZMod (2 ^ 20)) * ·) ≠
+        Probability.PMF.uniformOfFintype (ZMod (2 ^ 20)) ∧
+      (∀ (a a' : Fin 1 → Negacyclic (ZMod (2 ^ 20)) 1) (s r : Negacyclic (ZMod (2 ^ 20)) 1)
+        (rk : MKRelinKey 1 (2 ^ 20) 1) (eb ed ef : Fin 1 → Negacyclic ℤ 1),
+        IsMKRelinKey 2 4 a a' s r rk eb ed ef →
+        let π := ZMod.castHom (by decide : 2 ∣ 2 ^ 20) (ZMod 2)
+        (if π ((a 0).coeffs 0) = 1 then π ((rk.bVec 0).coeffs 0) else π ((rk.dVec 0).coeffs 0)) =
+          π (s.coeffs 0)) := by
+  refine ⟨by decide, fun ct' s0 e_sm => ?_, ?_, fun a a' s r rk eb ed ef hrk => ?_⟩
+  · let m0 : Negacyclic ℤ 1 := ct'.masks 0
+    have heq : (mkPartial 3 ct' 0 s0 e_sm : Negacyclic ℤ 1) = m0 * s0 + ((3 : ℕ) : ℤ) • e_sm := by
+      ext r
+      change (m0 * s0).coeffs r + Int.cast ((((3 : ℕ) : ℤ) • e_sm).coeffs r) =
+        (m0 * s0).coeffs r + (((3 : ℕ) : ℤ) • e_sm).coeffs r
+      rw [Int.cast_id]
+    change castPoly (q := 3) (mkPartial 3 ct' 0 s0 e_sm : Negacyclic ℤ 1) =
+      castPoly (q := 3) m0 * castPoly (q := 3) s0
+    rw [heq, map_add, map_mul, castPoly_smul_self, add_zero]
+  · intro heq
+    have hmem : (1 : ZMod (2 ^ 20)) ∈
+        ((Probability.PMF.uniformOfFintype (ZMod (2 ^ 20))).map
+          ((2 : ZMod (2 ^ 20)) * ·)).support := by
+      rw [heq, _root_.PMF.mem_support_iff, Probability.PMF.uniformOfFintype_apply]
+      exact ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)
+    obtain ⟨x, -, hx⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp hmem
+    have h2 := congrArg (ZMod.castHom (by decide : 2 ∣ 2 ^ 20) (ZMod 2)) hx
+    simp only [map_mul, map_ofNat, map_one] at h2
+    have h20 : (2 : ZMod 2) = 0 := by decide
+    rw [h20, zero_mul] at h2
+    exact absurd h2 (by decide)
+  · dsimp only
+    let π := ZMod.castHom (by decide : 2 ∣ 2 ^ 20) (ZMod 2)
+    have hmul0 : ∀ p q : Negacyclic (ZMod 2) 1,
+        (p * q).coeffs 0 = p.coeffs 0 * q.coeffs 0 := fun p q => by
+      simp [Negacyclic.coeffs_mul, negacyclicMul, rotMatrix, Matrix.mulVec, dotProduct]
+    have hπ2 : (2 : ZMod 2) = 0 := by decide
+    have hzero2 : ∀ p : Negacyclic ℤ 1,
+        mapPoly π (castPoly (q := 2 ^ 20) (((2 : ℕ) : ℤ) • p)) = 0 := fun p => by
+      ext r
+      simp only [coeffs_mapPoly, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
+        Int.coe_castRingHom, map_mul, map_intCast, map_ofNat, Nat.cast_ofNat,
+        hπ2, zero_mul, Negacyclic.coeffs_zero, Pi.zero_apply]
+    have hb := congrArg (fun p => (mapPoly π p).coeffs 0) (hrk.1 0)
+    have hd := congrArg (fun p => (mapPoly π p).coeffs 0) (hrk.2.1 0)
+    simp only [Ciphertext.phase, Fin.val_zero, Nat.zero_mul, pow_zero, one_smul, smul_zero,
+      zero_add, map_sub, map_add, map_mul, hzero2, add_zero, Negacyclic.coeffs_sub, Pi.sub_apply,
+      hmul0, coeffs_mapPoly, Negacyclic.coeffs_zero, Pi.zero_apply] at hb hd
+    generalize hc : π ((a 0).coeffs 0) = c
+    rw [hc] at hb hd
+    fin_cases c
+    · change π ((rk.dVec 0).coeffs 0) - 0 * π (r.coeffs 0) = π (s.coeffs 0) at hd
+      simp only [zero_mul, sub_zero] at hd
+      change (if (0 : ZMod 2) = 1 then _ else π ((rk.dVec 0).coeffs 0)) = π (s.coeffs 0)
+      simpa only [show ¬ ((0 : ZMod 2) = 1) by decide, ↓reduceIte] using hd
+    · change π ((rk.bVec 0).coeffs 0) - 1 * π (s.coeffs 0) = 0 at hb
+      simp only [one_mul, sub_eq_zero] at hb
+      change (if (1 : ZMod 2) = 1 then π ((rk.bVec 0).coeffs 0) else _) = π (s.coeffs 0)
+      simpa only [↓reduceIte] using hb
 
 end Cslib.Crypto.RLWE.MultiKey

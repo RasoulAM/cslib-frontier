@@ -28,7 +28,8 @@ reduced to one linear system with bounded inputs (`SupplyRangeCert.loop`), a
 `SupplyRangeCert.exists_coordinates` is the exact correspondence between the solutions of the
 circuit and those of the loop, for all component values in the ranges. `SupplyRangeCert.check`
 checks the reduction and an ellipsoid for the loop. What an accepted certificate proves about the
-circuit is in `CslibFrontier.Languages.Electrical.SupplyFloorRange`.
+circuit is in `CslibFrontier.Languages.Electrical.SupplyFloorRange` and
+`CslibFrontier.Languages.Electrical.SupplyFloorRangeExistence`.
 
 ## Main definitions
 
@@ -40,6 +41,8 @@ circuit is in `CslibFrontier.Languages.Electrical.SupplyFloorRange`.
 
 * `Cslib.Electrical.SupplyRangeCert.exists_coordinates`: the solutions of the circuit are those of
   the loop.
+* `Cslib.Electrical.SupplyRangeCert.exists_loopInput`: the inputs of the loop are an affine function
+  of the state and the ports, and there is a rest state.
 * `Cslib.Electrical.SupplyRangeCert.transport_of_check`: the same for each circuit `c₁` that differs
   from `c` in the varying values.
 -/
@@ -336,6 +339,27 @@ private theorem hi_getD_natAdd (k : Fin rs.length) :
         ((c.withClamp p q).value (rs.getD k default).branch) (rs.getD k default).lo := by
   simp [loop, List.getD_eq_getElem?_getD]
 
+/-- The gains of values in their ranges are in the limits of the loop, if the ranges of the ports
+are not empty. -/
+private theorem gains_mem {v : ℕ → ℝ} (hrs : ∀ r ∈ rs, 0 < r.lo ∧
+      0 ≤ (c.withClamp p q).value r.branch ∧ (r.lo : ℝ) ≤ v r.branch ∧ v r.branch ≤ r.hi)
+    (hU : ∀ j : Fin (c.withClamp p q).inputs, (portRange c L U j).lo ≤ (portRange c L U j).hi)
+    (k : Fin ((c.withClamp p q).inputs + rs.length)) :
+    ((cert.loop c rs p q L U).lo.getD k 0 : ℚ) ≤ gains c rs p q v k ∧
+      gains c rs p q v k ≤ ((cert.loop c rs p q L U).hi.getD k 0 : ℚ) := by
+  refine Fin.addCases (fun j => ?_) (fun k => ?_) k
+  · have := hU j
+    simp only [gains, Fin.append_left, Pi.zero_apply]
+    rw [lo_getD_castAdd, hi_getD_castAdd, portMiddle]
+    constructor
+    · exact_mod_cast (by linarith : _ ≤ (0 : ℚ))
+    · exact_mod_cast (by linarith : (0 : ℚ) ≤ _)
+  · obtain ⟨h₁, h₂, h₃, h₄⟩ := hrs (rs.getD k default) (by simp [List.getD_eq_getElem?_getD])
+    simp only [gains, Fin.append_right]
+    rw [lo_getD_natAdd, hi_getD_natAdd, cast_valueGain, cast_valueGain]
+    exact ⟨valueGain_antitone _ (Rat.cast_nonneg.2 h₂) ((Rat.cast_pos.2 h₁).trans_le h₃) h₄,
+      valueGain_antitone _ (Rat.cast_nonneg.2 h₂) (Rat.cast_pos.2 h₁) h₃⟩
+
 /-- **The inputs of the loop are in their sectors**, if the ports and the values are in their
 ranges. -/
 private theorem isAdmissible {v : ℕ → ℝ} (hrs : ∀ r ∈ rs, 0 < r.lo ∧
@@ -473,6 +497,36 @@ theorem isAdmissible_of_check {jumps : Bool} (h : cert.check c rs p q L U jumps 
     (hw : IsLoopInput cert c rs p q L U v ω x w) : (cert.loop c rs p q L U).IsAdmissible x w :=
   isAdmissible (fun r hr => ⟨(values_of_check h r hr).1, (values_of_check h r hr).2.2.le, hv r hr⟩)
     hω hw
+
+/-- The ranges of the ports of an accepted certificate are not empty. -/
+private theorem portRange_le {jumps : Bool} (h : cert.check c rs p q L U jumps = true)
+    (j : Fin (c.withClamp p q).inputs) : (portRange c L U j).lo ≤ (portRange c L U j).hi := by
+  simp only [check, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hL⟩, hU⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  rw [portRange]
+  split_ifs with hj
+  · rw [List.getD_eq_getElem?_getD]
+    cases hu : U[(j : ℕ)]? with
+    | none => exact le_rfl
+    | some u => exact hU u (List.mem_of_getElem? hu)
+  · simp only [SupplyLoad.check, Bool.and_eq_true, decide_eq_true_eq] at hL
+    exact hL.2.trans (le_add_of_nonneg_right (div_nonneg hL.1.2 hL.1.1.le))
+
+/-- **The inputs of the loop are an affine function of the state and the ports**, for the values `v`
+in their ranges. -/
+theorem exists_loopInput {jumps : Bool} (h : cert.check c rs p q L U jumps = true)
+    {v : ℕ → ℝ} (hv : ∀ r ∈ rs, (r.lo : ℝ) ≤ v r.branch ∧ v r.branch ≤ r.hi) :
+    (∃ (w₀ : _) (K : ((Fin cert.dec.k → ℝ) × (Fin ((c.withClamp p q).inputs + rs.length) → ℝ)) →L[ℝ]
+        (Fin ((c.withClamp p q).inputs + rs.length) → ℝ)),
+      ∀ ω x w, IsLoopInput cert c rs p q L U v ω x w ↔
+        w = w₀ + K (x, portInputs c rs p q L U ω)) ∧
+    ∀ ω, ∃ x w, IsLoopInput cert c rs p q L U v ω x w ∧
+      ∀ i : Fin cert.dec.k, affine ((cert.loop c rs p q L U).state.getD i []) x w = 0 := by
+  have hg := gains_mem (cert := cert) (fun r hr =>
+    ⟨(values_of_check h r hr).1, (values_of_check h r hr).2.2.le, hv r hr⟩) (portRange_le h)
+  simp only [check, Bool.and_eq_true] at h
+  obtain ⟨w₀, K, hK⟩ := InvariantEllipsoidCert.exists_input h.1.2 hg
+  exact ⟨⟨w₀, K, fun ω x w => hK x _ w⟩, fun ω => InvariantEllipsoidCert.exists_rest h.1.2 hg _⟩
 
 /-! ### The circuits with values in the ranges -/
 

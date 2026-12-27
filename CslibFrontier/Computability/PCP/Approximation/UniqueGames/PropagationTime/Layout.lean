@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.PCP.Approximation.UniqueGames.PropagationTime.Model
 public import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
 import CslibFrontier.Computability.WordRAM.SymbolicExec.ListLoop
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Data.List.GetD
@@ -322,16 +323,8 @@ structure ConstRegs {L : ℕ} (g : Graph (Fin L → Fin L)) (x : Data 34) : Prop
 
 /-- `ConstRegs` reads only the registers below `17`. -/
 theorem ConstRegs.of_regs_eq {L : ℕ} {g : Graph (Fin L → Fin L)} {x y : Data 34}
-    (h : ConstRegs g x) (hr : ∀ i : Fin 34, i.val < 17 → y.regs i = x.regs i) : ConstRegs g y :=
-  ⟨(hr 0 (by decide)).trans h.zero, (hr 1 (by decide)).trans h.one,
-    (hr 2 (by decide)).trans h.two, (hr 3 (by decide)).trans h.regL,
-    (hr 4 (by decide)).trans h.stride, (hr 5 (by decide)).trans h.regN,
-    (hr 6 (by decide)).trans h.regE, (hr 7 (by decide)).trans h.edgeB,
-    (hr 8 (by decide)).trans h.headB, (hr 9 (by decide)).trans h.nodeB,
-    (hr 10 (by decide)).trans h.visB, (hr 11 (by decide)).trans h.tabB,
-    (hr 12 (by decide)).trans h.candB, (hr 13 (by decide)).trans h.invB,
-    (hr 14 (by decide)).trans h.stackB, (hr 15 (by decide)).trans h.compB,
-    (hr 16 (by decide)).trans h.outB⟩
+    (h : ConstRegs g x) (hr : ∀ i : Fin 34, i.val < 17 → y.regs i = x.regs i) : ConstRegs g y := by
+  struct_frame h
 
 /-- Memory writes preserve `ConstRegs`. -/
 @[wram_simps] theorem ConstRegs.write_iff {L : ℕ} {g : Graph (Fin L → Fin L)}

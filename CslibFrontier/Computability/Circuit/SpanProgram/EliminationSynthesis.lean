@@ -29,15 +29,24 @@ For each shape of program (number of parties `N`, `tailDim + 1` columns, row dim
 `rowDim`), there is one circuit. Its available wires are the matrix entries `M i row c` and, for
 each party, a membership value `χ i`, nonzero for the members; at an input `x` the program is
 `⟨tailDim, rowDim, fun i row c => M i row c x⟩` and the coalition is `{i | χ i x ≠ 0}`. The gates
-are those of `fullInterpretation (k := 2)` over the field: one gate computes any function of at
-most two field elements, so a zero test with selection, a product and a quotient `a⁻¹ * b` each
-count as one gate. The bounds therefore count field operations and zero tests, not bit
-operations. With `r = ∑ i, rowDim i` rows, `d = tailDim + 1` columns and
-`kernelVecCost r n = 8 * (r + 1) * (n + 1) ^ 2`, the bounds are of order
-`(r + 1) * d ^ 2 + d * (r + 1) ^ 2`.
+are those of `fullInterpretation (k := 2)` over `F`: one gate computes any arbitrary function of at
+most two elements of `F` (`F → F` or `F → F → F`), not merely field arithmetic and zero tests.
+Consequently, these theorems bound **per-shape fan-in-2 arbitrary-gate circuits**, not restricted
+field-operation circuits and not bit operations: over any infinite field (such as `ℚ`), pairing
+`F × F ≃ F` collapses arbitrary functions of `m` input wires to linear size `m + 1 + t`, strictly
+below the cubic `kernelVecCost` bounds below; over large finite fields `ZMod p` (`p ~ 2 ^ λ`), a
+single binary gate admits any `p ^ 2`-entry lookup table. These bounds are therefore nontrivial
+only over small/bounded finite fields (such as `ZMod 5`). With `r = ∑ i, rowDim i` rows,
+`d = tailDim + 1` columns and `kernelVecCost r n = 8 * (r + 1) * (n + 1) ^ 2`, the bounds are of
+order `(r + 1) * d ^ 2 + d * (r + 1) ^ 2`.
 
-Open: a bound in bit operations over an encoded field, and uniformity of the circuits in the
-shape `(N, tailDim, rowDim)` (#5293).
+Uniform multi-tape Turing-machine bit-operation polynomial-time certificates for word-level `Lin`,
+`nullVector`, and `P_L` (over arbitrary `FieldOps.IsPolyTime` and binary `ZMod q`) supersede these
+per-shape arbitrary-gate bounds in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`
+(`computableInPolyTime_recombinationWord`, `computableInPolyTime_nullVectorWord`,
+`computableInPolyTime_normalFormWord`, and their `*_zmodBin` specializations). Only end-to-end
+strict-PPT integration of Theorem 22.14 remains open (#5293).
 
 ## Main results
 
@@ -81,13 +90,18 @@ private theorem full_stack (tailDim : ℕ) (rowDim : Fin N → ℕ)
   simp only [MonotoneSpanProgram.stack, mem_filter, mem_univ, true_and, e]
   split_ifs <;> rfl
 
-/-- A field-gate circuit for `Lin` for each shape of program, a step toward the efficiency claim
-of [BonehShoup2023], Theorem 22.14(a) (p. 981), not that claim. For a program with
+/-- A per-shape fan-in-2 arbitrary-gate circuit (`fullInterpretation (k := 2)`) for `Lin`, not the
+efficiency claim of [BonehShoup2023], Theorem 22.14(a) (p. 981). For a program with
 `r = ∑ i, rowDim i` rows and `tailDim + 1` columns whose entries, together with the membership
 values of a coalition, are available wires, the entries of the recombination vectors of that
-coalition cost at most `kernelVecCost (tailDim + 1) (r + 1) + r * (tailDim + 2) + 2` gates, one
-gate being any function of at most two field elements. A bound in bit operations and uniformity
-in the shape are open (#5293). -/
+coalition cost at most `kernelVecCost (tailDim + 1) (r + 1) + r * (tailDim + 2) + 2` gates, where
+each gate computes any arbitrary function of at most two elements of `F`. Because
+`fullInterpretation (k := 2)` collapses via pairing `F × F ≃ F` on infinite fields (and admits
+arbitrary `|F| ^ 2`-entry gates on large finite fields), this bound is nontrivial only for bounded
+finite fields; for uniform multi-tape TM bit-operation polynomial-time certificates, see
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`
+(`computableInPolyTime_recombinationWord` / `computableInPolyTime_recombinationWord_zmodBin`, with
+only end-to-end strict-PPT integration of Theorem 22.14 open in #5293). -/
 theorem full_recombination (tailDim : ℕ) (rowDim : Fin N → ℕ)
     (M : (i : Fin N) → Fin (rowDim i) → Fin (tailDim + 1) → (Fin N' → F) → F)
     (χ : Fin N → (Fin N' → F) → F)
@@ -123,11 +137,15 @@ theorem full_recombination (tailDim : ℕ) (rowDim : Fin N → ℕ)
     dsimp +zetaDelta [Builder.add, Builder.start]
     omega
 
-/-- **A circuit for the kernel vector.** For a program with `r = ∑ i, rowDim i` rows and
-`tailDim + 1` columns whose entries, together with the membership values of a coalition, are
-available wires, the entries of `nullVector` of that coalition cost at most
-`kernelVecCost r (tailDim + 1) + r * (tailDim + 1)` gates, one gate being any function of at most
-two field elements. -/
+/-- **A per-shape fan-in-2 arbitrary-gate circuit for the kernel vector.** For a program with
+`r = ∑ i, rowDim i` rows and `tailDim + 1` columns whose entries, together with the membership
+values of a coalition, are available wires, the entries of `nullVector` of that coalition cost at
+most `kernelVecCost r (tailDim + 1) + r * (tailDim + 1)` gates of `fullInterpretation (k := 2)`,
+where each gate computes any arbitrary function of at most two elements of `F` (collapsing via
+pairing on infinite fields and nontrivial only for bounded finite fields; for uniform bit-operation
+polynomial-time certificates, see `computableInPolyTime_nullVectorWord` /
+`computableInPolyTime_nullVectorWord_zmodBin` in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`). -/
 theorem full_nullVector (tailDim : ℕ) (rowDim : Fin N → ℕ)
     (M : (i : Fin N) → Fin (rowDim i) → Fin (tailDim + 1) → (Fin N' → F) → F)
     (χ : Fin N → (Fin N' → F) → F)
@@ -147,13 +165,18 @@ theorem full_nullVector (tailDim : ℕ) (rowDim : Fin N → ℕ)
   dsimp +zetaDelta [Builder.add, Builder.start]
   omega
 
-/-- A field-gate circuit for `P_L` for each shape of program, a step toward the efficiency claim
-of [BonehShoup2023], Theorem 22.14(b) (p. 981), not that claim. For a program with
+/-- A per-shape fan-in-2 arbitrary-gate circuit (`fullInterpretation (k := 2)`) for `P_L`, not the
+efficiency claim of [BonehShoup2023], Theorem 22.14(b) (p. 981). For a program with
 `r = ∑ i, rowDim i` rows and `tailDim + 1` columns whose entries, together with the membership
-values of a coalition, are available wires, all entries of `normalForm` of that coalition cost
-at most `kernelVecCost r (tailDim + 1) + r * (3 * tailDim + 4)` gates, one gate being any
-function of at most two field elements. A bound in bit operations and uniformity in the shape
-are open (#5293). -/
+values of a coalition, are available wires, all entries of `normalForm` of that coalition cost at
+most `kernelVecCost r (tailDim + 1) + r * (3 * tailDim + 4)` gates, where each gate computes any
+arbitrary function of at most two elements of `F`. Because `fullInterpretation (k := 2)` collapses
+via pairing `F × F ≃ F` on infinite fields (and admits arbitrary `|F| ^ 2`-entry gates on large
+finite fields), this bound is nontrivial only for bounded finite fields; for uniform multi-tape TM
+bit-operation polynomial-time certificates, see
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`
+(`computableInPolyTime_normalFormWord` / `computableInPolyTime_normalFormWord_zmodBin`, with only
+end-to-end strict-PPT integration of Theorem 22.14 open in #5293). -/
 theorem full_normalForm (tailDim : ℕ) (rowDim : Fin N → ℕ)
     (M : (i : Fin N) → Fin (rowDim i) → Fin (tailDim + 1) → (Fin N' → F) → F)
     (χ : Fin N → (Fin N' → F) → F)

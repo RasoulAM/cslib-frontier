@@ -80,7 +80,8 @@ evaluated at `κ` plus the adversary's budget.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_inr_inl_mem`,
+* `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_inl`,
+  `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_inr_inl_mem`,
   `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_inr_inl_notMem`,
   `Cslib.Crypto.Protocols.UC.closeEval_corruptRouter_inr_inr`: closed evaluation of an
   adversary-routed query through `corruptRouter` (to a corrupted party, to an honest party,
@@ -353,6 +354,21 @@ to `P`'s network port and wraps the reply in `Sum.inr`. -/
     (P : Machine OracleSpec.empty (protocolSpec n In Out NetQ NetR))
     (q : NetQ) :
     (corruptRouter C P).handle (.inr (.inr q)) = Sum.inr <$> P.handle (.inr q) := rfl
+
+/-- Library infrastructure (no cited result): closed evaluation of an environment party input
+through `corruptRouter`: returns `none` without changing `s` when `i ∈ C`, and runs `P`'s party
+port when `i ∉ C`. -/
+theorem closeEval_corruptRouter_inl (C : Finset (Fin n))
+    (P : Machine OracleSpec.empty (protocolSpec n In Out NetQ NetR)) (i : Fin n) (x : In)
+    (s : P.State) :
+    Machine.closeEval (((corruptRouter C P).handle (.inl (i, x))).run s) =
+      if i ∈ C then PMF.pure (none, s)
+      else Machine.closeEval ((P.handle (.inl (i, x))).run s) := by
+  split_ifs with hi
+  · rw [corruptRouter_handle_inl_of_mem C P hi]
+    exact Machine.closeEval_pure _
+  · rw [corruptRouter_handle_inl_of_notMem C P hi]
+    rfl
 
 /-- Library infrastructure (no cited result): closed evaluation of an adversary-routed query to a
 corrupted party (`i ∈ C`): `corruptRouter` runs `P`'s party port and wraps the reply in

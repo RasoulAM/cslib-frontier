@@ -47,10 +47,19 @@ exponents):
 
 * `commitMod`, `openAtMod`, `verifyMod`, `updateCommitMod`, `updateOpenMod`: executable
   natural-number implementations of commitment, opening, verification, and incremental updates.
-  `commitMod` and `openAtMod` return `Option ℕ`, validating `1 < N`, matching
-  `generators`/`exponents` lengths, exact vector length `ms.length = pp.exponents.length`, and
-  (for `openAtMod`) `i < pp.exponents.length` (`commitMod_eq_none_iff`, `openAtMod_eq_none_iff`),
-  so over-length or under-length vectors are rejected rather than truncated by `List.zip`.
+  `commitMod` and `openAtMod` return `Option ℕ`, validating `1 < N`, unit base coprimality
+  `Nat.Coprime pp.base pp.modulus`, matching `generators`/`exponents` lengths, exact vector length
+  `ms.length = pp.exponents.length`, per-coordinate message range `0 ≤ ms[k] < pp.exponents[k]`
+  for every `k < ms.length`, and (for `openAtMod`) `i < pp.exponents.length`
+  (`commitMod_eq_none_iff`, `openAtMod_eq_none_iff`), so non-unit bases, out-of-range plaintexts,
+  and over-length or under-length vectors are rejected. `updateCommitMod` and `updateOpenMod`
+  likewise return `Option ℕ`, validating `1 < N`, unit base coprimality
+  `Nat.Coprime pp.base pp.modulus`, matching `generators`/`exponents` lengths,
+  `j < pp.exponents.length`, (for `updateOpenMod`) `i < pp.exponents.length`, and canonical unit
+  input residues (`C < N ∧ Nat.Coprime C N`, respectively `Λ < N ∧ Nat.Coprime Λ N`)
+  (`updateCommitMod_eq_none_iff`, `updateOpenMod_eq_none_iff`), preventing non-unit bases,
+  non-unit or unreduced inputs, and out-of-bounds updates from desynchronizing or corrupting
+  commitments and openings.
   Every operation matches its counterpart in `Cslib.Crypto.Protocols.CatalanoFioreVC` over
   `(ZMod N)ˣ` (`natCast_commitMod`, `natCast_openAtMod`, `verifyMod_eq_true_iff_verify`), lifting
   completeness (`verifyMod_openAtMod`) and incremental update preservation
@@ -75,10 +84,11 @@ reductions carry uniform strict PPT certificates (`isPPT_positionBindingToRSA` a
 
 In `positionBindingGame`, an adversary receives `(1ⁿ, pp)` drawn from `setup n` and outputs an
 `Equivocation` `(C, i, m₁, m₂, Λ₁, Λ₂)`; it wins (`Equivocation.isValid`) when `m₁ ≠ m₂` and both
-openings pass `verifyMod` (which itself enforces `1 < N`, `pp.generators.length = q`, `i < q`,
-canonical residues `C < N` and `Λ₁, Λ₂ < N`, `0 ≤ m₁, m₂ < e_i`, and unit membership of `C` and
-`Λ₁, Λ₂` modulo `N`, preventing modulus-one collapse, unreduced residue malleability, and trivial
-range-shift and zero-factor collisions).
+openings pass `verifyMod` (which itself enforces `1 < N`, `Nat.Coprime pp.base N`,
+`pp.generators.length = q`, `i < q`, canonical residues `C < N` and `Λ₁, Λ₂ < N`,
+`0 ≤ m₁, m₂ < e_i`, and unit membership of `C` and `Λ₁, Λ₂` modulo `N`, preventing modulus-one
+collapse, non-unit bases, unreduced residue malleability, and trivial range-shift and zero-factor
+collisions).
 
 * **Standard RSA (`RSAOneWay` / `RSAUnitOneWay`)**: for a key generator `gen : RSAGen` and a
   polynomial-time schedule `primes : ℕ → List ℕ` of distinct primes coprime to `φ(N)`,
@@ -130,9 +140,10 @@ range-shift and zero-factor collisions).
 ## Main results
 
 * `Cslib.Crypto.Protocols.CatalanoFioreVC.commitMod_eq_none_iff`,
-  `openAtMod_eq_none_iff`, `verifyMod_openAtMod`, `updateCommitMod_commitMod`,
-  `updateOpenMod_openAtMod`, `verifyMod_update`: input-validation rejection, completeness, and
-  incremental update correctness in `(ZMod N)ˣ`.
+  `openAtMod_eq_none_iff`, `updateCommitMod_eq_none_iff`, `updateOpenMod_eq_none_iff`,
+  `verifyMod_openAtMod`, `updateCommitMod_commitMod`, `updateOpenMod_openAtMod`,
+  `verifyMod_update`: input-validation rejection, completeness, and incremental update correctness
+  in `(ZMod N)ˣ`.
 * `Cslib.Crypto.Protocols.CatalanoFioreVC.extractRootMod_pow_modEq_of_prime`,
   `extractRootMod_eq_extractRoot_zmod`: root extraction correctness and bridge to
   `CatalanoFioreVC.extractRoot`.
@@ -234,21 +245,26 @@ theorem natCast_genMod {N a : ℕ} (ha : Nat.Coprime a N) (es : List ℕ) (i : F
     prodExceptList_eq, gen, zpow_natCast] using natCast_zpowMod ha (prodExceptList es i.val : ℤ)
 
 /-- Modular commitment `∏_j S_j ^ m_j mod N` from precomputed generators `pp.generators`.
-Returns `none` unless `1 < pp.modulus`, `pp.generators.length = pp.exponents.length`, and
-`ms.length = pp.generators.length`. -/
+Returns `none` unless `1 < pp.modulus`, `Nat.Coprime pp.base pp.modulus`,
+`pp.generators.length = pp.exponents.length`, `ms.length = pp.exponents.length`, and
+`0 ≤ ms[k] < pp.exponents[k]` for every `k < ms.length`. -/
 @[expose] def commitMod (pp : PublicParams) (ms : List ℤ) : Option ℕ :=
-  if 1 < pp.modulus ∧ pp.generators.length = pp.exponents.length ∧
-      ms.length = pp.generators.length then
+  if 1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+      pp.generators.length = pp.exponents.length ∧ ms.length = pp.exponents.length ∧
+      ((pp.exponents.zip ms).all fun p => decide (0 ≤ p.2 ∧ p.2 < (p.1 : ℤ))) = true then
     some <| (pp.generators.zip ms).foldl
       (fun acc p => acc * zpowMod pp.modulus p.1 p.2 % pp.modulus) (1 % pp.modulus)
   else none
 
 /-- Modular opening `∏_{j ≠ i} (a ^ ∏_{k ≠ i, j} e_k) ^ m_j mod N` at position `i`.
-Returns `none` unless `1 < pp.modulus`, `pp.generators.length = pp.exponents.length`,
-`ms.length = pp.exponents.length`, and `i < pp.exponents.length`. -/
+Returns `none` unless `1 < pp.modulus`, `Nat.Coprime pp.base pp.modulus`,
+`pp.generators.length = pp.exponents.length`, `ms.length = pp.exponents.length`,
+`0 ≤ ms[k] < pp.exponents[k]` for every `k < ms.length`, and `i < pp.exponents.length`. -/
 @[expose] def openAtMod (pp : PublicParams) (ms : List ℤ) (i : ℕ) : Option ℕ :=
-  if 1 < pp.modulus ∧ pp.generators.length = pp.exponents.length ∧
-      ms.length = pp.exponents.length ∧ i < pp.exponents.length then
+  if 1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+      pp.generators.length = pp.exponents.length ∧ ms.length = pp.exponents.length ∧
+      ((pp.exponents.zip ms).all fun p => decide (0 ≤ p.2 ∧ p.2 < (p.1 : ℤ))) = true ∧
+      i < pp.exponents.length then
     some <| (pp.exponents.zip ms).zipIdx.foldl (fun acc ((_, m), j) =>
       acc * (if j = i then 1
         else zpowMod pp.modulus
@@ -256,12 +272,13 @@ Returns `none` unless `1 < pp.modulus`, `pp.generators.length = pp.exponents.len
         pp.modulus) (1 % pp.modulus)
   else none
 
-/-- Executable verifier for RSA-group Catalano-Fiore commitments: checks `1 < N`,
-`pp.generators.length = pp.exponents.length`, `i < pp.exponents.length`, canonical residues
-`C < N` and `Λ < N`, message range `0 ≤ mi < e_i`, unit membership of `C` and `Λ` modulo `N`,
-and `Λ ^ e_i * S_i ^ mi % N = C`. -/
+/-- Executable verifier for RSA-group Catalano-Fiore commitments: checks `1 < N`, unit base
+coprimality `Nat.Coprime pp.base N`, `pp.generators.length = pp.exponents.length`,
+`i < pp.exponents.length`, canonical residues `C < N` and `Λ < N`, message range `0 ≤ mi < e_i`,
+unit membership of `C` and `Λ` modulo `N`, and `Λ ^ e_i * S_i ^ mi % N = C`. -/
 @[expose] def verifyMod (pp : PublicParams) (C Λ i : ℕ) (mi : ℤ) : Bool :=
-  decide (1 < pp.modulus) && decide (pp.generators.length = pp.exponents.length) &&
+  decide (1 < pp.modulus) && decide (Nat.Coprime pp.base pp.modulus) &&
+    decide (pp.generators.length = pp.exponents.length) &&
     decide (i < pp.exponents.length) &&
     decide (C < pp.modulus) && decide (Λ < pp.modulus) &&
     decide (0 ≤ mi) && decide (mi < (pp.exponents.getD i 0 : ℤ)) &&
@@ -269,17 +286,30 @@ and `Λ ^ e_i * S_i ^ mi % N = C`. -/
     (powMod pp.modulus Λ (pp.exponents.getD i 0) *
       zpowMod pp.modulus (pp.generators.getD i 0) mi % pp.modulus == C)
 
-/-- Incremental commitment update `C * S_j ^ δ mod N` when position `j` changes by `δ`. -/
-@[expose] def updateCommitMod (pp : PublicParams) (C j : ℕ) (δ : ℤ) : ℕ :=
-  if pp.modulus = 0 then 1
-  else C * zpowMod pp.modulus (pp.generators.getD j 1) δ % pp.modulus
+/-- Incremental commitment update `C * S_j ^ δ mod N` when position `j` changes by `δ` (where
+callers maintain the updated coordinate `m_j + δ ∈ [0, e_j)`). Returns `none` unless
+`1 < pp.modulus`, `Nat.Coprime pp.base pp.modulus`, `pp.generators.length = pp.exponents.length`,
+`j < pp.exponents.length`, `C < pp.modulus`, and `Nat.Coprime C pp.modulus`. -/
+@[expose] def updateCommitMod (pp : PublicParams) (C j : ℕ) (δ : ℤ) : Option ℕ :=
+  if 1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+      pp.generators.length = pp.exponents.length ∧ j < pp.exponents.length ∧
+      C < pp.modulus ∧ Nat.Coprime C pp.modulus then
+    some <| C * zpowMod pp.modulus (pp.generators.getD j 1) δ % pp.modulus
+  else none
 
-/-- Incremental opening update at position `i` when position `j` changes by `δ`. -/
-@[expose] def updateOpenMod (pp : PublicParams) (Λ i j : ℕ) (δ : ℤ) : ℕ :=
-  if pp.modulus = 0 then 1
-  else if i = j then Λ % pp.modulus
-  else Λ * zpowMod pp.modulus
-    (powMod pp.modulus pp.base (prodExceptTwoList pp.exponents i j)) δ % pp.modulus
+/-- Incremental opening update at position `i` when position `j` changes by `δ` (where callers
+maintain the updated coordinate `m_j + δ ∈ [0, e_j)`). Returns `none` unless `1 < pp.modulus`,
+`Nat.Coprime pp.base pp.modulus`, `pp.generators.length = pp.exponents.length`,
+`i < pp.exponents.length`, `j < pp.exponents.length`, `Λ < pp.modulus`, and
+`Nat.Coprime Λ pp.modulus`. -/
+@[expose] def updateOpenMod (pp : PublicParams) (Λ i j : ℕ) (δ : ℤ) : Option ℕ :=
+  if 1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+      pp.generators.length = pp.exponents.length ∧ i < pp.exponents.length ∧
+      j < pp.exponents.length ∧ Λ < pp.modulus ∧ Nat.Coprime Λ pp.modulus then
+    some <| if i = j then Λ % pp.modulus
+      else Λ * zpowMod pp.modulus
+        (powMod pp.modulus pp.base (prodExceptTwoList pp.exponents i j)) δ % pp.modulus
+  else none
 
 /-- Polynomial-time `e_i`-th root extraction from two openings `Λ₁`, `Λ₂` at position `i` to
 messages `m₁`, `m₂`, via Shamir's trick (`Cslib.Crypto.commonRoot`). -/
@@ -313,23 +343,90 @@ private theorem one_lt_modulus_of_verifyMod {pp : PublicParams} {C Λ i : ℕ} {
   simp only [verifyMod, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
   exact h.1
 
-/-- `commitMod pp ms` returns `none` iff `pp.modulus ≤ 1`,
-`pp.generators.length ≠ pp.exponents.length`, or `ms.length ≠ pp.generators.length`. -/
+private theorem coprime_base_of_verifyMod {pp : PublicParams} {C Λ i : ℕ} {mi : ℤ}
+    (h : verifyMod pp C Λ i mi = true) : Nat.Coprime pp.base pp.modulus := by
+  simp only [verifyMod, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
+  exact h.2.1
+
+private theorem length_eq_and_zip_all_range_iff (es : List ℕ) (ms : List ℤ) :
+    (ms.length = es.length ∧
+      ((es.zip ms).all fun p => decide (0 ≤ p.2 ∧ p.2 < (p.1 : ℤ))) = true) ↔
+    ∃ hms : ms.length = es.length,
+      ∀ (k : ℕ) (hk : k < ms.length), 0 ≤ ms[k] ∧ ms[k] < (es[k]'(hms ▸ hk) : ℤ) := by
+  constructor
+  · rintro ⟨hms, hall⟩
+    refine ⟨hms, fun k hk => ?_⟩
+    have hmem : (es[k]'(hms ▸ hk), ms[k]) ∈ es.zip ms := by
+      rw [← List.getElem_zip (l := es) (l' := ms)
+        (h := by simp only [List.length_zip, hms, min_self]; exact hms ▸ hk)]
+      exact List.getElem_mem _
+    exact of_decide_eq_true (List.all_eq_true.mp hall _ hmem)
+  · rintro ⟨hms, hrange⟩
+    refine ⟨hms, List.all_eq_true.mpr fun p hp => decide_eq_true ?_⟩
+    obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hp
+    have hkm : k < ms.length := by
+      simp only [List.length_zip, hms, min_self] at hk
+      exact hms ▸ hk
+    simpa only [List.getElem_zip] using hrange k hkm
+
+/-- `commitMod pp ms` returns `none` iff `pp.modulus ≤ 1`, `pp.base` is not coprime to
+`pp.modulus`, `pp.generators.length ≠ pp.exponents.length`, `ms.length ≠ pp.exponents.length`, or
+some coordinate `ms[k]` lies outside `[0, pp.exponents[k])`. -/
 theorem commitMod_eq_none_iff (pp : PublicParams) (ms : List ℤ) :
     commitMod pp ms = none ↔
-      ¬ (1 < pp.modulus ∧ pp.generators.length = pp.exponents.length ∧
-        ms.length = pp.generators.length) := by
+      ¬ (1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+        pp.generators.length = pp.exponents.length ∧
+        ∃ hms : ms.length = pp.exponents.length,
+          ∀ (k : ℕ) (hk : k < ms.length),
+            0 ≤ ms[k] ∧ ms[k] < (pp.exponents[k]'(hms ▸ hk) : ℤ)) := by
   unfold commitMod
-  split_ifs with h <;> simp [h]
+  split_ifs with h
+  · simp only [false_iff, not_not]
+    exact ⟨h.1, h.2.1, h.2.2.1, (length_eq_and_zip_all_range_iff ..).mp h.2.2.2⟩
+  · simp only [true_iff]
+    exact fun ⟨h1, h2, h3, h4⟩ => h ⟨h1, h2, h3, (length_eq_and_zip_all_range_iff ..).mpr h4⟩
 
-/-- `openAtMod pp ms i` returns `none` iff `pp.modulus ≤ 1`,
-`pp.generators.length ≠ pp.exponents.length`, `ms.length ≠ pp.exponents.length`, or
-`pp.exponents.length ≤ i`. -/
+/-- `openAtMod pp ms i` returns `none` iff `pp.modulus ≤ 1`, `pp.base` is not coprime to
+`pp.modulus`, `pp.generators.length ≠ pp.exponents.length`, `ms.length ≠ pp.exponents.length`,
+some coordinate `ms[k]` lies outside `[0, pp.exponents[k])`, or `pp.exponents.length ≤ i`. -/
 theorem openAtMod_eq_none_iff (pp : PublicParams) (ms : List ℤ) (i : ℕ) :
     openAtMod pp ms i = none ↔
-      ¬ (1 < pp.modulus ∧ pp.generators.length = pp.exponents.length ∧
-        ms.length = pp.exponents.length ∧ i < pp.exponents.length) := by
+      ¬ (1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+        pp.generators.length = pp.exponents.length ∧
+        (∃ hms : ms.length = pp.exponents.length,
+          ∀ (k : ℕ) (hk : k < ms.length),
+            0 ≤ ms[k] ∧ ms[k] < (pp.exponents[k]'(hms ▸ hk) : ℤ)) ∧
+        i < pp.exponents.length) := by
   unfold openAtMod
+  split_ifs with h
+  · simp only [false_iff, not_not]
+    exact ⟨h.1, h.2.1, h.2.2.1,
+      (length_eq_and_zip_all_range_iff ..).mp ⟨h.2.2.2.1, h.2.2.2.2.1⟩, h.2.2.2.2.2⟩
+  · simp only [true_iff]
+    exact fun ⟨h1, h2, h3, h4, h5⟩ => by
+      obtain ⟨hms, hall⟩ := (length_eq_and_zip_all_range_iff ..).mpr h4
+      exact h ⟨h1, h2, h3, hms, hall, h5⟩
+
+/-- `updateCommitMod pp C j δ` returns `none` iff `pp.modulus ≤ 1`, `pp.base` is not coprime to
+`pp.modulus`, `pp.generators.length ≠ pp.exponents.length`, `pp.exponents.length ≤ j`,
+`pp.modulus ≤ C`, or `C` is not coprime to `pp.modulus`. -/
+theorem updateCommitMod_eq_none_iff (pp : PublicParams) (C j : ℕ) (δ : ℤ) :
+    updateCommitMod pp C j δ = none ↔
+      ¬ (1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+        pp.generators.length = pp.exponents.length ∧ j < pp.exponents.length ∧
+        C < pp.modulus ∧ Nat.Coprime C pp.modulus) := by
+  unfold updateCommitMod
+  split_ifs with h <;> simp [h]
+
+/-- `updateOpenMod pp Λ i j δ` returns `none` iff `pp.modulus ≤ 1`, `pp.base` is not coprime to
+`pp.modulus`, `pp.generators.length ≠ pp.exponents.length`, `pp.exponents.length ≤ i`,
+`pp.exponents.length ≤ j`, `pp.modulus ≤ Λ`, or `Λ` is not coprime to `pp.modulus`. -/
+theorem updateOpenMod_eq_none_iff (pp : PublicParams) (Λ i j : ℕ) (δ : ℤ) :
+    updateOpenMod pp Λ i j δ = none ↔
+      ¬ (1 < pp.modulus ∧ Nat.Coprime pp.base pp.modulus ∧
+        pp.generators.length = pp.exponents.length ∧ i < pp.exponents.length ∧
+        j < pp.exponents.length ∧ Λ < pp.modulus ∧ Nat.Coprime Λ pp.modulus) := by
+  unfold updateOpenMod
   split_ifs with h <;> simp [h]
 
 /-- Any commitment produced by `commitMod` is strictly less than `pp.modulus`. -/
@@ -350,17 +447,19 @@ theorem openAtMod_lt {pp : PublicParams} {ms : List ℤ} {i Λ : ℕ}
   rw [Nat.foldl_mul_mod]
   exact Nat.mod_lt _ (zero_lt_one.trans h.1)
 
-/-- For `0 < N`, `updateCommitMod pp C j δ < N`. -/
-theorem updateCommitMod_lt {pp : PublicParams} (hN : 0 < pp.modulus) (C j : ℕ) (δ : ℤ) :
-    updateCommitMod pp C j δ < pp.modulus := by
-  rw [updateCommitMod, ite_eq_right hN.ne']
-  exact Nat.mod_lt _ hN
+/-- Any updated commitment produced by `updateCommitMod` is strictly less than `pp.modulus`. -/
+theorem updateCommitMod_lt {pp : PublicParams} {C j C' : ℕ} {δ : ℤ}
+    (hC' : updateCommitMod pp C j δ = some C') : C' < pp.modulus := by
+  unfold updateCommitMod at hC'
+  split_ifs at hC' with h
+  cases hC'
+  exact Nat.mod_lt _ (zero_lt_one.trans h.1)
 
-/-- For `0 < N`, `updateOpenMod pp Λ i j δ < N`. -/
-theorem updateOpenMod_lt {pp : PublicParams} (hN : 0 < pp.modulus) (Λ i j : ℕ) (δ : ℤ) :
-    updateOpenMod pp Λ i j δ < pp.modulus := by
-  rw [updateOpenMod, ite_eq_right hN.ne']
-  split_ifs <;> exact Nat.mod_lt _ hN
+/-- Any updated opening produced by `updateOpenMod` is strictly less than `pp.modulus`. -/
+theorem updateOpenMod_lt {pp : PublicParams} {Λ i j Λ' : ℕ} {δ : ℤ}
+    (hΛ' : updateOpenMod pp Λ i j δ = some Λ') : Λ' < pp.modulus := by
+  unfold updateOpenMod at hΛ'
+  split_ifs at hΛ' with h <;> cases hΛ' <;> exact Nat.mod_lt _ (zero_lt_one.trans h.1)
 
 /-- For `0 < N`, `extractRootMod N a es i m₁ m₂ Λ₁ Λ₂ < N`. -/
 theorem extractRootMod_lt {N : ℕ} (hN : 0 < N) (a : ℕ) (es : List ℕ) (i : ℕ) (m₁ m₂ : ℤ)
@@ -368,13 +467,13 @@ theorem extractRootMod_lt {N : ℕ} (hN : 0 < N) (a : ℕ) (es : List ℕ) (i : 
   unfold extractRootMod
   split_ifs <;> exact commonRoot_lt hN _ _ _ _
 
-/-- Any commitment produced by `commitMod` on derived parameters with a unit base is a unit
-modulo `N`. -/
-theorem coprime_commitMod {N a : ℕ} (ha : Nat.Coprime a N) {es : List ℕ} {ms : List ℤ} {C : ℕ}
+/-- Any commitment produced by `commitMod` on derived parameters is a unit modulo `N`. -/
+theorem coprime_commitMod {N a : ℕ} {es : List ℕ} {ms : List ℤ} {C : ℕ}
     (hC : commitMod (derivePublicParams N a es) ms = some C) : Nat.Coprime C N := by
   unfold commitMod at hC
   split_ifs at hC with h
   cases hC
+  have ha : Nat.Coprime a N := h.2.1
   dsimp only [derivePublicParams]
   rw [Nat.foldl_mul_mod, one_mul, ZMod.coprime_mod_iff_coprime, Nat.coprime_list_prod_left_iff]
   rintro _ hy
@@ -382,13 +481,13 @@ theorem coprime_commitMod {N a : ℕ} (ha : Nat.Coprime a N) {es : List ℕ} {ms
   obtain ⟨k, -, hk⟩ := List.mem_map.mp (List.of_mem_zip hp).1
   exact hk ▸ coprime_zpowMod (coprime_powMod ha _) _
 
-/-- Any opening produced by `openAtMod` on derived parameters with a unit base is a unit
-modulo `N`. -/
-theorem coprime_openAtMod {N a : ℕ} (ha : Nat.Coprime a N) {es : List ℕ} {ms : List ℤ}
+/-- Any opening produced by `openAtMod` on derived parameters is a unit modulo `N`. -/
+theorem coprime_openAtMod {N a : ℕ} {es : List ℕ} {ms : List ℤ}
     {i Λ : ℕ} (hΛ : openAtMod (derivePublicParams N a es) ms i = some Λ) : Nat.Coprime Λ N := by
   unfold openAtMod at hΛ
   split_ifs at hΛ with h
   cases hΛ
+  have ha : Nat.Coprime a N := h.2.1
   dsimp only [derivePublicParams]
   rw [Nat.foldl_mul_mod, one_mul, ZMod.coprime_mod_iff_coprime, Nat.coprime_list_prod_left_iff]
   rintro _ hy
@@ -472,156 +571,210 @@ theorem verifyMod_eq_true_iff_verify {N a : ℕ} (hN : 1 < N) (ha : Nat.Coprime 
       unitOfCoprime_genMod ha es ⟨i, hi⟩, VerifyEq, Units.ext_iff]
     simp only [Units.val_mul, Units.val_pow_eq_pow_val, ZMod.coe_unitOfCoprime]
   constructor
-  · rintro ⟨hi, hClt, hΛlt, hm₀, hm₁, hC, hΛ, heq⟩
+  · rintro ⟨-, hi, hClt, hΛlt, hm₀, hm₁, hC, hΛ, heq⟩
     rw [List.getD_eq_getElem es 0 hi] at hm₁
     exact ⟨hClt, hΛlt, hi, hC, hΛ, hm₀, hm₁, (hcast hi hClt hC hΛ).mp heq⟩
   · rintro ⟨hClt, hΛlt, hi, hC, hΛ, hm₀, hm₁, heq⟩
-    refine ⟨hi, hClt, hΛlt, hm₀, ?_, hC, hΛ, (hcast hi hClt hC hΛ).mpr heq⟩
+    refine ⟨ha, hi, hClt, hΛlt, hm₀, ?_, hC, hΛ, (hcast hi hClt hC hΛ).mpr heq⟩
     rwa [List.getD_eq_getElem es 0 hi]
 
-/-- **Completeness in `(ZMod N)ˣ`**: for `1 < N`, unit base `a`, `ms.length = es.length`, and
-`ms[i] ∈ [0, es[i])`, `commitMod` and `openAtMod` succeed and produce canonical residues passing
-`verifyMod`. -/
+/-- **Completeness in `(ZMod N)ˣ`**: for `1 < N`, unit base `a`, `ms.length = es.length`,
+`i < es.length`, and `ms[k] ∈ [0, es[k])` for every `k < ms.length`, `commitMod` and `openAtMod`
+succeed and produce canonical residues passing `verifyMod`. -/
 theorem verifyMod_openAtMod {N a : ℕ} (hN : 1 < N) (ha : Nat.Coprime a N) (es : List ℕ)
     {ms : List ℤ} (hms : ms.length = es.length) {i : ℕ} (hi : i < es.length)
-    (hm₀ : 0 ≤ ms[i]'(hms.symm ▸ hi)) (hm₁ : ms[i]'(hms.symm ▸ hi) < (es[i]'hi : ℤ)) :
+    (hm : ∀ (k : ℕ) (hk : k < ms.length), 0 ≤ ms[k] ∧ ms[k] < (es[k]'(hms ▸ hk) : ℤ)) :
     ∃ C Λ,
       commitMod (derivePublicParams N a es) ms = some C ∧
       openAtMod (derivePublicParams N a es) ms i = some Λ ∧
       verifyMod (derivePublicParams N a es) C Λ i (ms[i]'(hms.symm ▸ hi)) = true := by
   have hCne : commitMod (derivePublicParams N a es) ms ≠ none :=
-    (commitMod_eq_none_iff ..).not.mpr (not_not.mpr ⟨hN, by simp [derivePublicParams], by
-      simp [derivePublicParams, hms]⟩)
+    (commitMod_eq_none_iff ..).not.mpr
+      (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], hms, hm⟩)
   have hΛne : openAtMod (derivePublicParams N a es) ms i ≠ none :=
-    (openAtMod_eq_none_iff ..).not.mpr (not_not.mpr ⟨hN, by simp [derivePublicParams], hms, hi⟩)
+    (openAtMod_eq_none_iff ..).not.mpr
+      (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], ⟨hms, hm⟩, hi⟩)
   obtain ⟨C, hC⟩ := Option.ne_none_iff_exists'.mp hCne
   obtain ⟨Λ, hΛ⟩ := Option.ne_none_iff_exists'.mp hΛne
+  have hmi := hm i (hms.symm ▸ hi)
   refine ⟨C, Λ, hC, hΛ, ?_⟩
   rw [verifyMod_eq_true_iff_verify hN ha]
-  refine ⟨commitMod_lt hC, openAtMod_lt hΛ, hi, coprime_commitMod ha hC,
-    coprime_openAtMod ha hΛ, ?_⟩
+  refine ⟨commitMod_lt hC, openAtMod_lt hΛ, hi, coprime_commitMod hC,
+    coprime_openAtMod hΛ, ?_⟩
   have hv := verify_openAt (ZMod.unitOfCoprime a ha) (fun k : Fin es.length => es[k.val])
-    (fun k : Fin es.length => ms[k.val]'(hms.symm ▸ k.isLt)) ⟨i, hi⟩ hm₀ hm₁
+    (fun k : Fin es.length => ms[k.val]'(hms.symm ▸ k.isLt)) ⟨i, hi⟩ hmi.1 hmi.2
   convert hv using 1
   · exact Units.ext (by simpa only [ZMod.coe_unitOfCoprime] using natCast_commitMod ha es hms hC)
   · exact Units.ext
       (by simpa only [ZMod.coe_unitOfCoprime] using natCast_openAtMod ha es hms ⟨i, hi⟩ hΛ)
 
-private theorem natCast_updateCommitMod {N a : ℕ} (hN : 0 < N) (ha : Nat.Coprime a N)
-    (es : List ℕ) (C : ℕ) {j : ℕ} (hj : j < es.length) (δ : ℤ) :
-    ((updateCommitMod (derivePublicParams N a es) C j δ : ℕ) : ZMod N) =
+private theorem natCast_updateCommitMod {N a : ℕ} (ha : Nat.Coprime a N)
+    (es : List ℕ) {C j C' : ℕ} (hj : j < es.length) {δ : ℤ}
+    (hC' : updateCommitMod (derivePublicParams N a es) C j δ = some C') :
+    ((C' : ℕ) : ZMod N) =
       (C : ZMod N) * ((gen (ZMod.unitOfCoprime a ha) (fun k : Fin es.length => es[k.val])
         ⟨j, hj⟩ ^ δ : (ZMod N)ˣ) : ZMod N) := by
-  dsimp only [updateCommitMod, derivePublicParams]
-  rw [ite_eq_right hN.ne', List.getD_eq_getElem _ _ (by simp [hj]), List.getElem_map,
-    List.getElem_range, ZMod.natCast_mod, Nat.cast_mul,
+  unfold updateCommitMod at hC'
+  split_ifs at hC' with h
+  cases hC'
+  dsimp only [derivePublicParams]
+  rw [List.getD_eq_getElem _ _ (by simp [hj]), List.getElem_map, List.getElem_range,
+    ZMod.natCast_mod, Nat.cast_mul,
     natCast_zpowMod (x := genMod N a es j) (coprime_powMod ha _),
     unitOfCoprime_genMod ha es ⟨j, hj⟩]
 
-private theorem natCast_updateOpenMod {N a : ℕ} (hN : 0 < N) (ha : Nat.Coprime a N)
-    (es : List ℕ) (Λ : ℕ) {i j : ℕ} (hi : i < es.length) (hj : j < es.length) (δ : ℤ) :
-    ((updateOpenMod (derivePublicParams N a es) Λ i j δ : ℕ) : ZMod N) =
+private theorem natCast_updateOpenMod {N a : ℕ} (ha : Nat.Coprime a N)
+    (es : List ℕ) {Λ i j Λ' : ℕ} (hi : i < es.length) (hj : j < es.length) {δ : ℤ}
+    (hΛ' : updateOpenMod (derivePublicParams N a es) Λ i j δ = some Λ') :
+    ((Λ' : ℕ) : ZMod N) =
       if i = j then (Λ : ZMod N)
       else (Λ : ZMod N) * (((ZMod.unitOfCoprime a ha ^
         prodExceptTwo (fun k : Fin es.length => es[k.val]) ⟨i, hi⟩ ⟨j, hj⟩) ^ δ :
           (ZMod N)ˣ) : ZMod N) := by
-  rw [updateOpenMod, derivePublicParams, ite_eq_right hN.ne']
-  split_ifs with hij
-  · simp
-  · rw [ZMod.natCast_mod, Nat.cast_mul, natCast_zpowMod (coprime_powMod ha _),
+  unfold updateOpenMod at hΛ'
+  split_ifs at hΛ' with h hij <;> cases hΛ'
+  · simp only [derivePublicParams, hij, ↓reduceIte, ZMod.natCast_mod]
+  · dsimp only [derivePublicParams]
+    rw [ite_eq_right hij, ZMod.natCast_mod, Nat.cast_mul, natCast_zpowMod (coprime_powMod ha _),
       unitOfCoprime_powMod_prodExceptTwoList ha es ⟨i, hi⟩ ⟨j, hj⟩]
 
-/-- **Modular commitment update**: updating position `j` from `ms[j]` to `m'` agrees with
-committing to `ms.set j m'`. -/
-theorem updateCommitMod_commitMod {N a : ℕ} (ha : Nat.Coprime a N) (es : List ℕ)
-    {ms : List ℤ} (hms : ms.length = es.length) {j : ℕ} (hj : j < es.length) (m' : ℤ) :
-    (commitMod (derivePublicParams N a es) ms).map
+private theorem forall_range_set_iff {es : List ℕ} {ms : List ℤ} (hms : ms.length = es.length)
+    {j : ℕ} (hj : j < es.length) {m' : ℤ}
+    (hmj₀ : 0 ≤ ms[j]'(hms.symm ▸ hj)) (hmj₁ : ms[j]'(hms.symm ▸ hj) < (es[j]'hj : ℤ))
+    (hm'₀ : 0 ≤ m') (hm'₁ : m' < (es[j]'hj : ℤ)) :
+    (∀ (k : ℕ) (hk : k < (ms.set j m').length),
+      0 ≤ (ms.set j m')[k] ∧
+        (ms.set j m')[k] < (es[k]'((List.length_set ..).trans hms ▸ hk) : ℤ)) ↔
+    (∀ (k : ℕ) (hk : k < ms.length),
+      0 ≤ ms[k] ∧ ms[k] < (es[k]'(hms ▸ hk) : ℤ)) := by
+  simp only [List.length_set]
+  constructor <;> intro h k hk
+  · by_cases hkj : j = k
+    · subst hkj
+      exact ⟨hmj₀, hmj₁⟩
+    · simpa only [List.getElem_set_ne hkj] using h k hk
+  · by_cases hkj : j = k
+    · subst hkj
+      simpa only [List.getElem_set_self] using ⟨hm'₀, hm'₁⟩
+    · simpa only [List.getElem_set_ne hkj] using h k hk
+
+private theorem getElem_set_eq_update {es : List ℕ} {ms : List ℤ} (hms : ms.length = es.length)
+    {j : ℕ} (hj : j < es.length) (m' : ℤ) :
+    (fun k : Fin es.length =>
+        (ms.set j m')[k.val]'((List.length_set ..).symm ▸ hms.symm ▸ k.isLt)) =
+      Function.update (fun k : Fin es.length => ms[k.val]'(hms.symm ▸ k.isLt)) ⟨j, hj⟩ m' :=
+  funext fun k => by
+    by_cases hkj : j = k.val <;> simp [hkj, Function.update, Fin.ext_iff, eq_comm]
+
+/-- **Modular commitment update**: when `ms[j]` and `m'` both lie in `[0, es[j])`, updating
+position `j` from `ms[j]` to `m'` agrees with committing to `ms.set j m'`. -/
+theorem updateCommitMod_commitMod {N a : ℕ} (es : List ℕ)
+    {ms : List ℤ} (hms : ms.length = es.length) {j : ℕ} (hj : j < es.length) {m' : ℤ}
+    (hmj₀ : 0 ≤ ms[j]'(hms.symm ▸ hj)) (hmj₁ : ms[j]'(hms.symm ▸ hj) < (es[j]'hj : ℤ))
+    (hm'₀ : 0 ≤ m') (hm'₁ : m' < (es[j]'hj : ℤ)) :
+    (commitMod (derivePublicParams N a es) ms).bind
         (fun C => updateCommitMod (derivePublicParams N a es) C j
           (m' - ms[j]'(hms.symm ▸ hj))) =
       commitMod (derivePublicParams N a es) (ms.set j m') := by
-  by_cases hN : 1 < N
-  · have hN0 : 0 < N := zero_lt_one.trans hN
-    have : NeZero N := ⟨hN0.ne'⟩
+  have hiff := forall_range_set_iff hms hj hmj₀ hmj₁ hm'₀ hm'₁
+  by_cases hvalid : 1 < N ∧ Nat.Coprime a N ∧
+      ∀ (k : ℕ) (hk : k < ms.length), 0 ≤ ms[k] ∧ ms[k] < (es[k]'(hms ▸ hk) : ℤ)
+  · rcases hvalid with ⟨hN, ha, hm⟩
+    have : NeZero N := ⟨(zero_lt_one.trans hN).ne'⟩
     obtain ⟨C₁, hC₁⟩ := Option.ne_none_iff_exists'.mp
       ((commitMod_eq_none_iff (derivePublicParams N a es) ms).not.mpr
-        (not_not.mpr ⟨hN, by simp [derivePublicParams], by simp [derivePublicParams, hms]⟩))
+        (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], hms, hm⟩))
     obtain ⟨C₂, hC₂⟩ := Option.ne_none_iff_exists'.mp
       ((commitMod_eq_none_iff (derivePublicParams N a es) (ms.set j m')).not.mpr
-        (not_not.mpr ⟨hN, by simp [derivePublicParams], by simp [derivePublicParams, hms]⟩))
-    rw [hC₁, hC₂, Option.map_some]
+        (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], (List.length_set ..).trans hms,
+          hiff.mpr hm⟩))
+    obtain ⟨C', hC'⟩ := Option.ne_none_iff_exists'.mp
+      ((updateCommitMod_eq_none_iff (derivePublicParams N a es) C₁ j _).not.mpr
+        (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], hj,
+          commitMod_lt hC₁, coprime_commitMod hC₁⟩))
+    rw [hC₁, hC₂, Option.bind_some, hC']
     refine congrArg some ?_
-    rw [← ZMod.val_natCast_of_lt (n := N)
-      (updateCommitMod_lt (pp := derivePublicParams N a es) hN0 _ _ _),
+    rw [← ZMod.val_natCast_of_lt (n := N) (updateCommitMod_lt hC'),
       ← ZMod.val_natCast_of_lt (n := N) (commitMod_lt hC₂)]
     refine congrArg ZMod.val ?_
-    rw [natCast_updateCommitMod hN0 ha es _ hj, natCast_commitMod ha es hms hC₁,
-      natCast_commitMod ha es (by simp [hms]) hC₂,
-      show (fun k : Fin es.length => (ms.set j m')[k.val]'(by simp [hms])) =
-        Function.update (fun k : Fin es.length => ms[k.val]'(hms.symm ▸ k.isLt)) ⟨j, hj⟩ m' from
-        funext fun k => by by_cases hkj : j = k.val <;>
-          simp [hkj, Function.update, Fin.ext_iff, eq_comm]]
+    rw [natCast_updateCommitMod ha es hj hC', natCast_commitMod ha es hms hC₁,
+      natCast_commitMod ha es ((List.length_set ..).trans hms) hC₂,
+      getElem_set_eq_update hms hj m']
     simpa only [updateCommit, Units.val_mul] using congrArg Units.val
       (updateCommit_commit (ZMod.unitOfCoprime a ha) (fun k : Fin es.length => es[k.val])
         (fun k : Fin es.length => ms[k.val]'(hms.symm ▸ k.isLt)) ⟨j, hj⟩ m')
-  · rw [(commitMod_eq_none_iff ..).mpr (fun h => hN h.1),
-      (commitMod_eq_none_iff ..).mpr (fun h => hN h.1), Option.map_none]
+  · rw [(commitMod_eq_none_iff ..).mpr (fun ⟨hN, ha, _, _, hm⟩ => hvalid ⟨hN, ha, hm⟩),
+      (commitMod_eq_none_iff ..).mpr (fun ⟨hN, ha, _, _, hm'⟩ => hvalid ⟨hN, ha, hiff.mp hm'⟩),
+      Option.bind_none]
 
-/-- **Modular opening update**: updating position `j` from `ms[j]` to `m'` turns the opening at `i`
-into the opening of `ms.set j m'` at `i`. -/
-theorem updateOpenMod_openAtMod {N a : ℕ} (ha : Nat.Coprime a N) (es : List ℕ)
+/-- **Modular opening update**: when `ms[j]` and `m'` both lie in `[0, es[j])`, updating position
+`j` from `ms[j]` to `m'` turns the opening at `i` into the opening of `ms.set j m'` at `i`. -/
+theorem updateOpenMod_openAtMod {N a : ℕ} (es : List ℕ)
     {ms : List ℤ} (hms : ms.length = es.length) (i : ℕ) {j : ℕ}
-    (hj : j < es.length) (m' : ℤ) :
-    (openAtMod (derivePublicParams N a es) ms i).map
+    (hj : j < es.length) {m' : ℤ}
+    (hmj₀ : 0 ≤ ms[j]'(hms.symm ▸ hj)) (hmj₁ : ms[j]'(hms.symm ▸ hj) < (es[j]'hj : ℤ))
+    (hm'₀ : 0 ≤ m') (hm'₁ : m' < (es[j]'hj : ℤ)) :
+    (openAtMod (derivePublicParams N a es) ms i).bind
         (fun Λ => updateOpenMod (derivePublicParams N a es) Λ i j
           (m' - ms[j]'(hms.symm ▸ hj))) =
       openAtMod (derivePublicParams N a es) (ms.set j m') i := by
-  by_cases hvalid : 1 < N ∧ i < es.length
-  · rcases hvalid with ⟨hN, hi⟩
-    have hN0 : 0 < N := zero_lt_one.trans hN
-    have : NeZero N := ⟨hN0.ne'⟩
+  have hiff := forall_range_set_iff hms hj hmj₀ hmj₁ hm'₀ hm'₁
+  by_cases hvalid : 1 < N ∧ Nat.Coprime a N ∧
+      (∀ (k : ℕ) (hk : k < ms.length), 0 ≤ ms[k] ∧ ms[k] < (es[k]'(hms ▸ hk) : ℤ)) ∧
+      i < es.length
+  · rcases hvalid with ⟨hN, ha, hm, hi⟩
+    have : NeZero N := ⟨(zero_lt_one.trans hN).ne'⟩
     obtain ⟨Λ₁, hΛ₁⟩ := Option.ne_none_iff_exists'.mp
       ((openAtMod_eq_none_iff (derivePublicParams N a es) ms i).not.mpr
-        (not_not.mpr ⟨hN, by simp [derivePublicParams], hms, hi⟩))
+        (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], ⟨hms, hm⟩, hi⟩))
     obtain ⟨Λ₂, hΛ₂⟩ := Option.ne_none_iff_exists'.mp
       ((openAtMod_eq_none_iff (derivePublicParams N a es) (ms.set j m') i).not.mpr
-        (not_not.mpr ⟨hN, by simp [derivePublicParams], by simp [derivePublicParams, hms], hi⟩))
-    rw [hΛ₁, hΛ₂, Option.map_some]
+        (not_not.mpr ⟨hN, ha, by simp [derivePublicParams],
+          ⟨(List.length_set ..).trans hms, hiff.mpr hm⟩, hi⟩))
+    obtain ⟨Λ', hΛ'⟩ := Option.ne_none_iff_exists'.mp
+      ((updateOpenMod_eq_none_iff (derivePublicParams N a es) Λ₁ i j _).not.mpr
+        (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], hi, hj,
+          openAtMod_lt hΛ₁, coprime_openAtMod hΛ₁⟩))
+    rw [hΛ₁, hΛ₂, Option.bind_some, hΛ']
     refine congrArg some ?_
-    rw [← ZMod.val_natCast_of_lt (n := N)
-      (updateOpenMod_lt (pp := derivePublicParams N a es) hN0 _ _ _ _),
+    rw [← ZMod.val_natCast_of_lt (n := N) (updateOpenMod_lt hΛ'),
       ← ZMod.val_natCast_of_lt (n := N) (openAtMod_lt hΛ₂)]
     refine congrArg ZMod.val ?_
-    rw [natCast_updateOpenMod hN0 ha es _ hi hj, natCast_openAtMod ha es hms ⟨i, hi⟩ hΛ₁,
-      natCast_openAtMod ha es (by simp [hms]) ⟨i, hi⟩ hΛ₂,
-      show (fun k : Fin es.length => (ms.set j m')[k.val]'(by simp [hms])) =
-        Function.update (fun k : Fin es.length => ms[k.val]'(hms.symm ▸ k.isLt)) ⟨j, hj⟩ m' from
-        funext fun k => by by_cases hkj : j = k.val <;>
-          simp [hkj, Function.update, Fin.ext_iff, eq_comm],
-      ← updateOpen_openAt]
+    rw [natCast_updateOpenMod ha es hi hj hΛ', natCast_openAtMod ha es hms ⟨i, hi⟩ hΛ₁,
+      natCast_openAtMod ha es ((List.length_set ..).trans hms) ⟨i, hi⟩ hΛ₂,
+      getElem_set_eq_update hms hj m', ← updateOpen_openAt]
     by_cases hij : i = j <;> simp [hij, updateOpen, Fin.ext_iff]
-  · rw [(openAtMod_eq_none_iff ..).mpr (fun h => hvalid ⟨h.1, h.2.2.2⟩),
-      (openAtMod_eq_none_iff ..).mpr (fun h => hvalid ⟨h.1, h.2.2.2⟩), Option.map_none]
+  · rw [(openAtMod_eq_none_iff ..).mpr (fun ⟨hN, ha, _, ⟨_, hm⟩, hi⟩ => hvalid ⟨hN, ha, hm, hi⟩),
+      (openAtMod_eq_none_iff ..).mpr
+        (fun ⟨hN, ha, _, ⟨_, hm'⟩, hi⟩ => hvalid ⟨hN, ha, hiff.mp hm', hi⟩),
+      Option.bind_none]
 
 /-- **Modular updates preserve verification** without knowledge of the rest of the vector, whenever
-an update at position `i = j` keeps the message in `[0, es[j])`. -/
-theorem verifyMod_update {N a : ℕ} (ha : Nat.Coprime a N) (es : List ℕ)
+`j < es.length` and an update at position `i = j` keeps the message in `[0, es[j])`. -/
+theorem verifyMod_update {N a : ℕ} (es : List ℕ)
     {C Λ i j : ℕ} {mi : ℤ} (h : verifyMod (derivePublicParams N a es) C Λ i mi = true)
     (hj : j < es.length) (δ : ℤ)
     (h₀ : i = j → 0 ≤ mi + δ) (h₁ : i = j → mi + δ < (es[j]'hj : ℤ)) :
-    verifyMod (derivePublicParams N a es) (updateCommitMod (derivePublicParams N a es) C j δ)
-      (updateOpenMod (derivePublicParams N a es) Λ i j δ) i (if i = j then mi + δ else mi) =
-      true := by
+    ∃ C' Λ',
+      updateCommitMod (derivePublicParams N a es) C j δ = some C' ∧
+      updateOpenMod (derivePublicParams N a es) Λ i j δ = some Λ' ∧
+      verifyMod (derivePublicParams N a es) C' Λ' i (if i = j then mi + δ else mi) = true := by
   have hN : 1 < N := one_lt_modulus_of_verifyMod h
-  have hN0 : 0 < N := zero_lt_one.trans hN
-  obtain ⟨-, -, hi, hC, hΛ, hv⟩ := (verifyMod_eq_true_iff_verify hN ha es C Λ i mi).mp h
-  rw [verifyMod_eq_true_iff_verify hN ha]
-  refine ⟨updateCommitMod_lt (pp := derivePublicParams N a es) hN0 _ _ _,
-    updateOpenMod_lt (pp := derivePublicParams N a es) hN0 _ _ _ _,
+  have ha : Nat.Coprime a N := coprime_base_of_verifyMod h
+  obtain ⟨hClt, hΛlt, hi, hC, hΛ, hv⟩ := (verifyMod_eq_true_iff_verify hN ha es C Λ i mi).mp h
+  obtain ⟨C', hC'⟩ := Option.ne_none_iff_exists'.mp
+    ((updateCommitMod_eq_none_iff (derivePublicParams N a es) C j δ).not.mpr
+      (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], hj, hClt, hC⟩))
+  obtain ⟨Λ', hΛ'⟩ := Option.ne_none_iff_exists'.mp
+    ((updateOpenMod_eq_none_iff (derivePublicParams N a es) Λ i j δ).not.mpr
+      (not_not.mpr ⟨hN, ha, by simp [derivePublicParams], hi, hj, hΛlt, hΛ⟩))
+  refine ⟨C', Λ', hC', hΛ', (verifyMod_eq_true_iff_verify hN ha ..).mpr ?_⟩
+  refine ⟨updateCommitMod_lt hC', updateOpenMod_lt hΛ',
     hi, (ZMod.isUnit_iff_coprime _ _).mp (by
-      rw [natCast_updateCommitMod hN0 ha es C hj δ, ← ZMod.coe_unitOfCoprime C hC, ← Units.val_mul]
+      rw [natCast_updateCommitMod ha es hj hC', ← ZMod.coe_unitOfCoprime C hC, ← Units.val_mul]
       exact Units.isUnit _),
     (ZMod.isUnit_iff_coprime _ _).mp (by
-      rw [natCast_updateOpenMod hN0 ha es Λ hi hj δ, ← ZMod.coe_unitOfCoprime Λ hΛ]
+      rw [natCast_updateOpenMod ha es hi hj hΛ', ← ZMod.coe_unitOfCoprime Λ hΛ]
       split_ifs
       · exact Units.isUnit _
       · rw [← Units.val_mul]
@@ -631,9 +784,9 @@ theorem verifyMod_update {N a : ℕ} (ha : Nat.Coprime a N) (es : List ℕ)
       cases congrArg Fin.val hij
       exact h₁ rfl) using 1
   · exact Units.ext (by simpa only [ZMod.coe_unitOfCoprime, updateCommit, Units.val_mul] using
-      natCast_updateCommitMod hN0 ha es C hj δ)
+      natCast_updateCommitMod ha es hj hC')
   · exact Units.ext (by
-      rw [ZMod.coe_unitOfCoprime, natCast_updateOpenMod hN0 ha es Λ hi hj δ]
+      rw [ZMod.coe_unitOfCoprime, natCast_updateOpenMod ha es hi hj hΛ']
       by_cases hij : i = j <;> simp [hij, updateOpen, Fin.ext_iff])
   · by_cases hij : i = j <;> simp [hij, Fin.ext_iff]
 
@@ -746,29 +899,7 @@ theorem extractRootMod_pow_modEq_of_prime {N a : ℕ}
     (hne : m₁ ≠ m₂) :
     extractRootMod N a es i m₁ m₂ Λ₁ Λ₂ ^ (es[i]'hi) ≡ a [MOD N] := by
   have hN : 1 < N := one_lt_modulus_of_verifyMod h₁
-  have hN0 : 0 < N := zero_lt_one.trans hN
-  have hm_nonneg {Λ : ℕ} {m : ℤ} (hv : verifyMod (derivePublicParams N a es) C Λ i m = true) :
-      0 ≤ m := by
-    simp only [verifyMod, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at hv
-    exact hv.2.2.2.2.2.1
-  have hm₁ : 0 ≤ m₁ := hm_nonneg h₁
-  have hm₂ : 0 ≤ m₂ := hm_nonneg h₂
-  have ha_of_pos {Λ : ℕ} {m : ℤ} (hm : 0 < m)
-      (hv : verifyMod (derivePublicParams N a es) C Λ i m = true) : Nat.Coprime a N := by
-    simp only [verifyMod, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, and_assoc] at hv
-    rcases hv with ⟨-, -, -, -, -, -, -, hC, -, heq⟩
-    simp only [derivePublicParams,
-      List.getD_eq_getElem _ _ (by simp [hi] : i < ((List.range es.length).map _).length),
-      List.getElem_map, List.getElem_range, zpowMod, ite_eq_right (by omega : ¬ m < 0),
-      genMod, powMod_powMod] at heq
-    have h := (Nat.coprime_mul_iff_left.mp ((ZMod.coprime_mod_iff_coprime _ _).mp
-      (heq.symm ▸ hC))).2
-    rw [powMod_of_ne_zero hN0.ne', ZMod.coprime_mod_iff_coprime] at h
-    exact (Nat.coprime_pow_left_iff (Nat.mul_pos (prodExceptList_eq es ⟨i, hi⟩ ▸
-      Finset.prod_pos fun (j : Fin es.length) _ => (hprimes _ (List.getElem_mem j.isLt)).pos)
-      (by omega)) a N).mp h
-  have ha : Nat.Coprime a N :=
-    (lt_or_gt_of_ne hne).elim (fun _ => ha_of_pos (by omega) h₂) (fun _ => ha_of_pos (by omega) h₁)
+  have ha : Nat.Coprime a N := coprime_base_of_verifyMod h₁
   obtain ⟨-, -, _, _, _, hv₁⟩ := (verifyMod_eq_true_iff_verify hN ha es C Λ₁ i m₁).mp h₁
   obtain ⟨-, -, _, _, _, hv₂⟩ := (verifyMod_eq_true_iff_verify hN ha es C Λ₂ i m₂).mp h₂
   obtain ⟨_, _, heq⟩ := extractRootMod_eq_extractRoot_zmod ha hnd hprimes hi h₁ h₂ hne
@@ -854,9 +985,12 @@ theorem computableInPolyTime_commitMod {pp : α → PublicParams} {ms : α → L
       (fun x => (Nat.mod_lt _ (Nat.add_pos_right _ zero_lt_one)).le)
       (fun x _ _ _ _ => (Nat.mod_lt _ (Nat.add_pos_right _ zero_lt_one)).le)
   have hcond : ComputableInPolyTime
-      (fun x => decide (1 < (pp x).modulus ∧ (pp x).generators.length = (pp x).exponents.length ∧
-        (ms x).length = (pp x).generators.length)) enc encBool := by
-    realize_ppt
+      (fun x => decide (1 < (pp x).modulus ∧ Nat.Coprime (pp x).base (pp x).modulus ∧
+        (pp x).generators.length = (pp x).exponents.length ∧
+        (ms x).length = (pp x).exponents.length ∧
+        (((pp x).exponents.zip (ms x)).all fun p =>
+          decide (0 ≤ p.2 ∧ p.2 < (p.1 : ℤ))) = true)) enc encBool := by
+    realize_ppt [Nat.Coprime]
   refine (ComputableInPolyTime.ite_decide hcond
     (by realize_ppt : ComputableInPolyTime (fun x => some (f x)) enc (encOption encNat))
     (.const none)).of_enc_eq fun x => congrArg (encOption encNat) ?_
@@ -897,10 +1031,14 @@ theorem computableInPolyTime_openAtMod {pp : α → PublicParams} {ms : α → L
       (fun x => (Nat.mod_lt _ (Nat.add_pos_right _ zero_lt_one)).le)
       (fun x _ _ _ _ => (Nat.mod_lt _ (Nat.add_pos_right _ zero_lt_one)).le)
   have hcond : ComputableInPolyTime
-      (fun x => decide (1 < (pp x).modulus ∧ (pp x).generators.length = (pp x).exponents.length ∧
-        (ms x).length = (pp x).exponents.length ∧ i x < (pp x).exponents.length))
+      (fun x => decide (1 < (pp x).modulus ∧ Nat.Coprime (pp x).base (pp x).modulus ∧
+        (pp x).generators.length = (pp x).exponents.length ∧
+        (ms x).length = (pp x).exponents.length ∧
+        (((pp x).exponents.zip (ms x)).all fun p =>
+          decide (0 ≤ p.2 ∧ p.2 < (p.1 : ℤ))) = true ∧
+        i x < (pp x).exponents.length))
       enc encBool := by
-    realize_ppt
+    realize_ppt [Nat.Coprime]
   refine (ComputableInPolyTime.ite_decide hcond
     (by realize_ppt : ComputableInPolyTime (fun x => some (f x)) enc (encOption encNat))
     (.const none)).of_enc_eq fun x => congrArg (encOption encNat) ?_
@@ -927,18 +1065,20 @@ theorem computableInPolyTime_updateCommitMod {pp : α → PublicParams} {C j : �
     (hpp : ComputableInPolyTime pp enc encPublicParams)
     (hC : ComputableInPolyTime C enc encNat) (hj : ComputableInPolyTime j enc encNat)
     (hδ : ComputableInPolyTime δ enc encIntBin) :
-    ComputableInPolyTime (fun x => updateCommitMod (pp x) (C x) (j x) (δ x)) enc encNat := by
+    ComputableInPolyTime (fun x => updateCommitMod (pp x) (C x) (j x) (δ x))
+      enc (encOption encNat) := by
   have _ := ComputableInPolyTime.listGetD_binary (encA := encNat) 1
     (encPublicParams_generators_polyTime hpp) hj
-  realize_ppt [updateCommitMod]
+  realize_ppt [updateCommitMod, Nat.Coprime]
 
 /-- **Incremental opening-update efficiency**: `updateOpenMod` is computable in polynomial time. -/
 theorem computableInPolyTime_updateOpenMod {pp : α → PublicParams} {Λ i j : α → ℕ} {δ : α → ℤ}
     (hpp : ComputableInPolyTime pp enc encPublicParams)
     (hΛ : ComputableInPolyTime Λ enc encNat) (hi : ComputableInPolyTime i enc encNat)
     (hj : ComputableInPolyTime j enc encNat) (hδ : ComputableInPolyTime δ enc encIntBin) :
-    ComputableInPolyTime (fun x => updateOpenMod (pp x) (Λ x) (i x) (j x) (δ x)) enc encNat := by
-  realize_ppt [updateOpenMod]
+    ComputableInPolyTime (fun x => updateOpenMod (pp x) (Λ x) (i x) (j x) (δ x))
+      enc (encOption encNat) := by
+  realize_ppt [updateOpenMod, Nat.Coprime]
 
 /-- **Root-extraction efficiency**: `extractRootMod` is computable in polynomial time. -/
 theorem computableInPolyTime_extractRootMod {N a : α → ℕ} {es : α → List ℕ} {i : α → ℕ}
@@ -984,9 +1124,10 @@ enc_structure encEquivocation : Equivocation where
   open₁ : encNat, open₂ : encNat
 
 /-- An equivocation is valid for `pp` when `msg₁ ≠ msg₂` and both openings pass `verifyMod`
-against `commitment` (which enforces `1 < pp.modulus`, `pp.generators.length = pp.exponents.length`,
-`pos < pp.exponents.length`, `commitment < pp.modulus`, `open₁, open₂ < pp.modulus`,
-`0 ≤ msg₁, msg₂ < e_pos`, and unit membership modulo `pp.modulus`). -/
+against `commitment` (which enforces `1 < pp.modulus`, `Nat.Coprime pp.base pp.modulus`,
+`pp.generators.length = pp.exponents.length`, `pos < pp.exponents.length`,
+`commitment < pp.modulus`, `open₁, open₂ < pp.modulus`, `0 ≤ msg₁, msg₂ < e_pos`, and unit
+membership modulo `pp.modulus`). -/
 @[expose] def Equivocation.isValid (pp : PublicParams) (eqv : Equivocation) : Bool :=
   decide (eqv.msg₁ ≠ eqv.msg₂) &&
     verifyMod pp eqv.commitment eqv.open₁ eqv.pos eqv.msg₁ &&
@@ -1099,11 +1240,10 @@ private theorem extractRootMod_pow_modEq_of_isValid {N a : ℕ}
         a [MOD N] := by
   simp only [Equivocation.isValid, Bool.and_eq_true, decide_eq_true_eq] at hvalid
   obtain ⟨⟨hne, h₁⟩, h₂⟩ := hvalid
-  have hi : eqv.pos < es.length := by
-    have h₁' := h₁
-    simp only [verifyMod, derivePublicParams, Bool.and_eq_true, and_assoc] at h₁'
-    exact decide_eq_true_eq.mp h₁'.2.2.1
-  exact ⟨hi, zero_lt_one.trans (one_lt_modulus_of_verifyMod h₁),
+  have hN : 1 < N := one_lt_modulus_of_verifyMod h₁
+  obtain ⟨-, -, hi, -⟩ :=
+    (verifyMod_eq_true_iff_verify hN (coprime_base_of_verifyMod h₁) ..).mp h₁
+  exact ⟨hi, zero_lt_one.trans hN,
     extractRootMod_pow_modEq_of_prime hnd hprimes hi h₁ h₂ hne⟩
 
 /-- **Per-parameter reduction bound to unit-preimage RSA**: at every security parameter `n` where
@@ -1385,16 +1525,51 @@ private example :
     ∃ C Λ, commitMod pp [1, 2] = some C ∧ openAtMod pp [1, 2] 0 = some Λ ∧
       verifyMod pp C Λ 0 1 = true :=
   verifyMod_openAtMod (N := 15) (a := 2) (by decide) (by decide) [3, 5] (ms := [1, 2]) rfl
-    (i := 0) (by decide) (by decide) (by decide)
+    (i := 0) (by decide) (by decide)
 
 -- Boundary witness: `N ≤ 1` (in particular `N = 1`, `(C, Λ) = (0, 0)`) is universally rejected
--- by `verifyMod`, `commitMod`, and `openAtMod`.
-private example {pp : PublicParams} (hN : pp.modulus ≤ 1) (ms : List ℤ) (C Λ i : ℕ) (mi : ℤ) :
-    verifyMod pp C Λ i mi = false ∧ commitMod pp ms = none ∧ openAtMod pp ms i = none := by
+-- by `verifyMod`, `commitMod`, `openAtMod`, `updateCommitMod`, and `updateOpenMod`.
+private example {pp : PublicParams} (hN : pp.modulus ≤ 1) (ms : List ℤ) (C Λ i j : ℕ)
+    (mi δ : ℤ) :
+    verifyMod pp C Λ i mi = false ∧ commitMod pp ms = none ∧ openAtMod pp ms i = none ∧
+      updateCommitMod pp C j δ = none ∧ updateOpenMod pp Λ i j δ = none := by
   have hnot : ¬ 1 < pp.modulus := by omega
   refine ⟨Bool.eq_false_iff.mpr fun hv => hnot (one_lt_modulus_of_verifyMod hv),
     (commitMod_eq_none_iff pp ms).mpr fun h => hnot h.1,
-    (openAtMod_eq_none_iff pp ms i).mpr fun h => hnot h.1⟩
+    (openAtMod_eq_none_iff pp ms i).mpr fun h => hnot h.1,
+    (updateCommitMod_eq_none_iff pp C j δ).mpr fun h => hnot h.1,
+    (updateOpenMod_eq_none_iff pp Λ i j δ).mpr fun h => hnot h.1⟩
+
+-- Boundary witness: out-of-bounds update index `pp.exponents.length ≤ j` is universally rejected
+-- by both `updateCommitMod` and `updateOpenMod`, preventing commit/opening desynchronization.
+private example {pp : PublicParams} {j : ℕ} (hj : pp.exponents.length ≤ j) (C Λ i : ℕ) (δ : ℤ) :
+    updateCommitMod pp C j δ = none ∧ updateOpenMod pp Λ i j δ = none :=
+  ⟨(updateCommitMod_eq_none_iff pp C j δ).mpr fun ⟨_, _, _, hj', _, _⟩ => Nat.not_lt.mpr hj hj',
+    (updateOpenMod_eq_none_iff pp Λ i j δ).mpr
+      fun ⟨_, _, _, _, hj', _, _⟩ => Nat.not_lt.mpr hj hj'⟩
+
+-- Negative witness: non-coprime base `¬ Nat.Coprime pp.base pp.modulus` is universally rejected
+-- by `verifyMod`, `commitMod`, `openAtMod`, `updateCommitMod`, and `updateOpenMod`.
+private example {pp : PublicParams} (ha : ¬ Nat.Coprime pp.base pp.modulus) (ms : List ℤ)
+    (C Λ i j : ℕ) (mi δ : ℤ) :
+    verifyMod pp C Λ i mi = false ∧ commitMod pp ms = none ∧ openAtMod pp ms i = none ∧
+      updateCommitMod pp C j δ = none ∧ updateOpenMod pp Λ i j δ = none :=
+  ⟨Bool.eq_false_iff.mpr fun hv => ha (coprime_base_of_verifyMod hv),
+    (commitMod_eq_none_iff pp ms).mpr fun h => ha h.2.1,
+    (openAtMod_eq_none_iff pp ms i).mpr fun h => ha h.2.1,
+    (updateCommitMod_eq_none_iff pp C j δ).mpr fun h => ha h.2.1,
+    (updateOpenMod_eq_none_iff pp Λ i j δ).mpr fun h => ha h.2.1⟩
+
+-- Negative witness: non-canonical or non-unit `C` / `Λ` (`pp.modulus ≤ x ∨ ¬ Nat.Coprime x N`)
+-- is universally rejected by `updateCommitMod` and `updateOpenMod`.
+private example {pp : PublicParams} {C Λ : ℕ}
+    (hC : pp.modulus ≤ C ∨ ¬ Nat.Coprime C pp.modulus)
+    (hΛ : pp.modulus ≤ Λ ∨ ¬ Nat.Coprime Λ pp.modulus) (i j : ℕ) (δ : ℤ) :
+    updateCommitMod pp C j δ = none ∧ updateOpenMod pp Λ i j δ = none :=
+  ⟨(updateCommitMod_eq_none_iff pp C j δ).mpr fun ⟨_, _, _, _, hlt, hcop⟩ =>
+      hC.elim (fun hle => Nat.not_lt.mpr hle hlt) (fun hnc => hnc hcop),
+    (updateOpenMod_eq_none_iff pp Λ i j δ).mpr fun ⟨_, _, _, _, _, hlt, hcop⟩ =>
+      hΛ.elim (fun hle => Nat.not_lt.mpr hle hlt) (fun hnc => hnc hcop)⟩
 
 -- Negative witness: unreduced shifts `C + k * N` or `Λ + l * N` (`k, l ≥ 1`) are universally
 -- rejected by `verifyMod`, eliminating commitment and opening malleability.
@@ -1416,13 +1591,13 @@ private example (pp : PublicParams) (C Λ i : ℕ) (mi : ℤ) {k l : ℕ} (hk : 
 -- Negative witness: over-length vectors `ms ++ [x]` are universally rejected by `commitMod` and
 -- `openAtMod`, blocking silent `List.zip` truncation collisions.
 private example (pp : PublicParams) (ms : List ℤ) (x : ℤ) (i : ℕ)
-    (hgen : ms.length = pp.generators.length) (hexp : ms.length = pp.exponents.length) :
+    (hexp : ms.length = pp.exponents.length) :
     commitMod pp (ms ++ [x]) = none ∧ openAtMod pp (ms ++ [x]) i = none := by
   refine ⟨(commitMod_eq_none_iff ..).mpr fun h => ?_, (openAtMod_eq_none_iff ..).mpr fun h => ?_⟩
-  · have hlen := h.2.2
+  · obtain ⟨hlen, -⟩ := h.2.2.2
     simp only [List.length_append, List.length_singleton] at hlen
     omega
-  · have hlen := h.2.2.1
+  · obtain ⟨⟨hlen, -⟩, -⟩ := h.2.2.2
     simp only [List.length_append, List.length_singleton] at hlen
     omega
 

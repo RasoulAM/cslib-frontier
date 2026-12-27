@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.FunctionalEncryption
 public import Mathlib.Algebra.Module.ZMod
-import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -752,42 +752,32 @@ theorem naiveSplitCPABE_collusionAttack_advantage [DecidableEq G] (hg : g ≠ 0)
         (naiveSplitCPABECollusionAdversary q g) false)
       ((naiveSplitCPABE (G := G) q g).indCpaExperiment AccessPolicy.eval
         (naiveSplitCPABECollusionAdversary q g) true) = 1 := by
-  have heval : ∀ b : Bool,
-      ProbComp.eval ((naiveSplitCPABE (G := G) q g).indCpaExperiment AccessPolicy.eval
-        (naiveSplitCPABECollusionAdversary q g) b) = PMF.pure b := by
-    intro b
-    simp only [CPABE.indCpaExperiment, naiveSplitCPABE, naiveSplitCPABECollusionAdversary,
-      ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
-    dsimp only [StateT.run]
-    simp only [map_pure, bind_assoc, pure_bind, ProbComp.eval_bind, ProbComp.eval_pure,
-      List.nil_append, List.append_nil, List.cons_append, List.map_cons, List.map_nil]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure b)
-      fun s₀ _ => ?_).trans (PMF.bind_const _ _)
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure b)
-      fun s₁ _ => ?_).trans (PMF.bind_const _ _)
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure b)
-      fun c hc => ?_).trans (PMF.bind_const _ _)
-    let combined : NaiveCPABESk q := ⟨[(false, s₀), (true, s₁)]⟩
-    have hdec : naiveSplitDecrypt q combined c = some ((⟨0, g⟩ : MessagePair G).select b) := by
-      refine naiveSplitDecrypt_of_entries q g ⟨s₀, s₁⟩ [false, true] combined ?_ ?_ conjPolicy _
-        (by decide) c hc
-      · intro p hp
-        simp only [combined, List.mem_cons, List.not_mem_nil, or_false] at hp
-        rcases hp with rfl | rfl <;> rfl
-      · intro a ha
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
-        rcases ha with rfl | rfl
-        · exact ⟨(false, s₀), by simp [combined], rfl⟩
-        · exact ⟨(true, s₁), by simp [combined], rfl⟩
-    have hadm : CPABE.admissible AccessPolicy.eval [[false], [true]] conjPolicy = true :=
-      naiveSplitCPABE_collusionAdversary_admissible
-    change PMF.pure (decide (naiveSplitDecrypt q combined c = some g) &&
-      CPABE.admissible AccessPolicy.eval [[false], [true]] conjPolicy) = PMF.pure b
-    rw [hdec, hadm, Bool.and_true]
-    cases b <;> simp [hg.symm]
-  simp only [Experiment.advantage, heval false, heval true, Game.advantage, Game.succProbability]
-  simp
+  suffices h : ∀ b : Bool, ∀ r ∈ (ProbComp.eval ((naiveSplitCPABE (G := G) q g).indCpaExperiment
+      AccessPolicy.eval (naiveSplitCPABECollusionAdversary q g) b)).support, r = b from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro b r hr
+  simp only [CPABE.indCpaExperiment, naiveSplitCPABE, naiveSplitCPABECollusionAdversary,
+    ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
+    ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure] at hr
+  dsimp only [StateT.run] at hr
+  supp_cases hr [map_pure, bind_assoc, pure_bind, List.nil_append, List.append_nil,
+    List.cons_append, List.map_cons, List.map_nil] with ⟨s₀, s₁, c, hc, rfl⟩
+  let combined : NaiveCPABESk q := ⟨[(false, s₀), (true, s₁)]⟩
+  have hdec : naiveSplitDecrypt q combined c = some ((⟨0, g⟩ : MessagePair G).select b) := by
+    refine naiveSplitDecrypt_of_entries q g ⟨s₀, s₁⟩ [false, true] combined ?_ ?_ conjPolicy _
+      (by decide) c hc
+    · intro p hp
+      simp only [combined, List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl <;> rfl
+    · intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl
+      · exact ⟨(false, s₀), by simp [combined], rfl⟩
+      · exact ⟨(true, s₁), by simp [combined], rfl⟩
+  change (decide (naiveSplitDecrypt q combined c = some g) &&
+    CPABE.admissible AccessPolicy.eval [[false], [true]] conjPolicy) = b
+  rw [hdec, naiveSplitCPABE_collusionAdversary_admissible, Bool.and_true]
+  cases b <;> simp [hg.symm]
 
 end CollusionAttack
 
@@ -826,19 +816,11 @@ theorem cleartextKPABE_advantage_eq_one :
     Experiment.advantage
       (cleartextKPABE.indCpaExperiment AccessPolicy.eval cleartextKPABEAdversary false)
       (cleartextKPABE.indCpaExperiment AccessPolicy.eval cleartextKPABEAdversary true) = 1 := by
-  have heval : ∀ b : Bool,
-      ProbComp.eval
-        (cleartextKPABE.indCpaExperiment AccessPolicy.eval cleartextKPABEAdversary b) =
-        PMF.pure b := by
-    intro b
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;> intro r hr <;>
     simp only [KPABE.indCpaExperiment, cleartextKPABE, cleartextKPABEAdversary,
       ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
-    dsimp only [StateT.run]
-    simp only [map_pure, pure_bind, ProbComp.eval_pure]
-    cases b <;> rfl
-  simp only [Experiment.advantage, heval false, heval true, Game.advantage, Game.succProbability]
-  simp
+      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure] at hr <;>
+    simpa [StateT.run, KPABE.admissible, AccessPolicy.eval] using hr
 
 /-- Trivial constant-ciphertext CP-ABE scheme (non-vacuity witness achieving exact advantage
 `0 < 1` for every adversary). -/
@@ -938,14 +920,11 @@ private theorem cleartextWordABE_advantage_eq_one (adm : List (List Bool) → Li
       return guess && adm log₂ ch.target
     Experiment.advantage (run false) (run true) = 1 := by
   intro run
-  have heval : ∀ b : Bool, ProbComp.eval (run b) = PMF.pure b := fun b => by
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;> intro r hr <;>
     simp only [run, wordABECleartextAdversary, ProbOracleComp.runState_bind,
-      ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
-    dsimp only [StateT.run]
-    simp only [loggingWordOracle, pure_bind, hadm, Bool.and_true]
-    cases b <;> rfl
-  simp only [Experiment.advantage, heval false, heval true, Game.advantage, Game.succProbability]
-  simp
+      ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
+      StateT.run_pure] at hr <;>
+    simpa [StateT.run, loggingWordOracle, hadm] using hr
 
 /-- **Refutation witness for `KPABEINDCPA`**: `cleartextWordKPABE` fails `KPABEINDCPA`. -/
 theorem not_kpabeINDCPA_cleartext :

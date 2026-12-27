@@ -233,12 +233,7 @@ private theorem isPPTFamily_extendRight {n : ℕ} {ιJ ιI ιE : Type}
             ProbOracleComp.simulate (iJ.lowerQuery p.replyBound) (ProbOracleComp.query q₁) := by
         rintro q₁ q₂ rfl; simp only [hrep]
       exact hprog _ _ (hdec cI w)
-  exact ⟨{
-    codec := cert.codec
-    init := cert.init
-    normalize := cert.normalize
-    growth := cert.growth
-    growth_poly := cert.growth_poly
+  exact ⟨{ cert with
     handle := hstep.ppt
     preserve := fun p req => hstep.preserve p req.1 req.2 }⟩
 
@@ -367,12 +362,7 @@ theorem GlobalAdversary.IsPPT.gLiftAdversary {n : ℕ} {In Out NetQ NetR AdvQ Ad
       simp only [wordHandle, UC.gLiftAdversary, iIn, iOut, StateT.run, ProbOracleComp.lowerWith,
         id_eq, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_apply]
       rfl
-  exact ⟨{
-    codec := cert.codec
-    init := cert.init
-    normalize := cert.normalize
-    growth := cert.growth
-    growth_poly := cert.growth_poly
+  exact ⟨{ cert with
     handle := hstep.ppt
     preserve := fun p req => hstep.preserve p req.1 req.2 }⟩
 

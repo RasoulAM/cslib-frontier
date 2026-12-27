@@ -7,11 +7,9 @@ Authors: Christian Reitwiessner, Samuel Schlesinger
 module
 -- upstream: local-only (test driver)
 
-import CslibFrontier.Algorithms.Lean.SetCover.Greedy
 import CslibFrontier.Computability.PCP.Approximation.SetCover.LundYannakakis
+meta import CslibFrontier.Computability.Complexity.Problems.SetCover
 import Mathlib.Analysis.Complex.ExponentialBounds
-import Mathlib.Analysis.SpecialFunctions.Log.Base
-import Mathlib.Tactic.NormNum
 
 /-!
 # Set Cover greedy algorithm and approximation hardness tests
@@ -19,7 +17,8 @@ import Mathlib.Tactic.NormNum
 Nonvacuous kernel-checked examples (using no `native_decide`) exercising:
 
 1. Concrete unweighted and weighted `SetSystem` instances (`encSetCover` / `encWeightedSetCover`
-   wire-layout preservation, `SetCover`, `WeightedSetCover`, `Coverable`, empty-ground boundaries).
+   wire-layout preservation, `SetCover`, `WeightedSetCover`, `Coverable`, `isCoverList` /
+   `isCoverListImpl` boundary and compiled runtime checks, empty-ground boundaries).
 2. Explicit Boolean-cube separation on `boolCubeGadget Bool` and `exists_small_partitionGadget`.
 3. Concrete `toWeightedSetCoverOf` and `toSetCoverOf` reductions on satisfiable and unsatisfiable
    two-edge `LabelCover` graphs, plus nonvacuous `t ^ 2 ≤ |γ|` soundness on `shiftGraph2048`.
@@ -28,6 +27,7 @@ Nonvacuous kernel-checked examples (using no `native_decide`) exercising:
 -/
 
 set_option linter.privateModule false
+set_option linter.hashCommand false
 
 namespace CslibFrontierTests.SetCoverHardness
 
@@ -68,6 +68,31 @@ def sysUncoverable : SetSystem :=
 example : sysSample.isCoverList [1, 2] = true := by decide
 
 example : sysSample.isCoverList [0, 1] = false := by decide
+
+example (S : SetSystem) (I : List ℕ) : S.isCoverList I = S.isCoverListImpl I :=
+  congrFun (congrFun SetSystem.isCoverList_eq_isCoverListImpl S) I
+
+-- Boundary cases for `isCoverList` / `isCoverListImpl`: empty ground, empty selection,
+-- duplicate indices and elements, and out-of-bounds index rejection even when ground is covered.
+example : (⟨[], []⟩ : SetSystem).isCoverList [] = true ∧
+    (⟨[], [[1]]⟩ : SetSystem).isCoverList [1] = false ∧
+    sysSample.isCoverList [] = false ∧
+    sysSample.isCoverList [1, 2, 1, 2] = true ∧
+    sysSample.isCoverList [1, 1, 1] = false ∧
+    (⟨[1, 2, 1, 3], [[1, 1], [2, 3, 2]]⟩ : SetSystem).isCoverList [0, 1, 0] = true ∧
+    sysSample.isCoverList [1, 2, 3] = false ∧
+    sysSample.isCoverList [99, 1, 2] = false := by
+  decide
+
+private def largeCoverSys (n : ℕ) : SetSystem :=
+  ⟨List.range n, (List.range (n - 1)).map (fun _ => List.replicate n n) ++ [List.range n]⟩
+
+-- Compiled `@[csimp]` regression checks (direct, deduplicated-index, out-of-bounds, higher-order).
+#guard (largeCoverSys 500).isCoverList (List.range 500) == true
+#guard (largeCoverSys 500).isCoverList (List.range 499) == false
+#guard (largeCoverSys 500).isCoverList (List.replicate 500 0 ++ [499]) == true
+#guard (largeCoverSys 500).isCoverList (List.range 501) == false
+#guard ([List.range 500, List.range 499].map (largeCoverSys 500).isCoverList) == [true, false]
 
 example : sysSample.Coverable :=
   (SetSystem.coverableBool_eq_true_iff _).1 (by decide)

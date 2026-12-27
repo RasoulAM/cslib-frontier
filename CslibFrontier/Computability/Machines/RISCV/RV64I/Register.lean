@@ -26,22 +26,32 @@ An architectural step carries no claim about clock cycles or physical latency.
 
 ## Main definitions
 
-* `State`, `ByteMemory`, `fetch32`: committed registers, PC, and byte-addressed fetch.
+* `State`, `State.read`, `State.write`, `ByteMemory`, `fetch32`: committed registers (with `x0`
+  read/write normal forms `State.read_zero` and `State.write_pc`), PC, and byte-addressed fetch.
 * `RegisterInstruction`, `decodeRegister`, `executeRegister`: the supported instruction slice.
-* `registerStep`, `registerLTS`: executable steps and their labelled transition system.
+* `registerStep`, `registerLTS`: executable steps and their labelled transition system (with
+  `.Tr` unfolding `registerLTS_tr`).
+
+## Main results
+
+* `State.read_mk_of_ne_zero`, `State.read_of_ne_zero`: nonzero-register read normal forms.
+* `State.write_zero`, `State.write_of_ne_zero`, `State.read_write_self`, `State.read_write_ne`,
+  `State.regs_write_self`, `State.regs_write_ne`: state and register-read algebra for
+  `State.write` (with `@[ext]` extensionality `State.ext`).
 
 ## References
 
 The field encodings and register expressions follow the pinned Sail RISC-V source
 [SailRISCV2026]. At revision `06ee55efcf91e21cd74b0ee48f22d85bb35f037b`,
-`model/extensions/I/base_insts.sail` lines 143–168 give ADDI; lines 225–252 give the
-register-register instructions; lines 70–81 give JAL, lines 101–128 give conditional
-branches, and lines 89–94 give JALR's fields. `jalr_seq.sail` lines 11–27
+`model/extensions/I/base_insts.sail` lines 143-168 give ADDI; lines 225-252 give the
+register-register instructions; lines 70-81 give JAL, lines 101-128 give conditional
+branches, and lines 89-94 give JALR's fields. `model/extensions/I/jalr_seq.sail` lines 11-27
 read the old source, clear target bit zero, and write the link only after a successful jump.
-`base_insts.sail` lines 49–67 impose four-byte alignment when compressed instructions are
-absent. The source's extension hooks, privilege, and trap state are outside this slice.
-Agreement with generated Sail semantics and a clocked implementation remains tracked in
-#11884 and #11905; the cited source is not imported as an axiom or a dependency.
+`model/extensions/I/base_insts.sail` lines 49-67 impose four-byte alignment when compressed
+instructions are absent. The source's extension hooks, privilege, and trap state are outside this
+slice. The cited Sail source is an external specification reference, not an imported Lean
+dependency; mechanized equivalence with generated Sail output and refinement to clocked RTL are
+outside this module's scope.
 -/
 
 public section
@@ -53,7 +63,7 @@ The register slice uses this map as immutable instruction memory. -/
 abbrev ByteMemory := BitVec 64 → Option (BitVec 8)
 
 /-- Architecturally committed PC and the backing integer register file. -/
-structure State where
+@[ext] structure State where
   /-- The byte address of the next instruction. -/
   pc : BitVec 64
   /-- Register contents; `read` and `write` enforce the distinguished zero register. -/
@@ -68,6 +78,73 @@ structure State where
   { pc
     regs := fun register =>
       if register = dst && register != 0 then value else state.regs register }
+
+/-- Register `x0` always reads as zero, regardless of backing storage. -/
+@[simp] theorem State.read_zero (state : State) :
+    state.read 0#5 = 0#64 :=
+  rfl
+
+/-- Reading a nonzero register from an explicit `State` record returns its backing entry. -/
+@[simp] theorem State.read_mk_of_ne_zero (pc : BitVec 64)
+    (regs : BitVec 5 → BitVec 64) {register : BitVec 5} (nonzero : register ≠ 0#5) :
+    (⟨pc, regs⟩ : State).read register = regs register := by
+  simp [State.read, nonzero]
+
+/-- Any nonzero register reads from the backing register file. -/
+theorem State.read_of_ne_zero (state : State) {register : BitVec 5}
+    (nonzero : register ≠ 0#5) :
+    state.read register = state.regs register := by
+  simp [State.read, nonzero]
+
+/-- `State.write` always commits the supplied next PC, even when writing to `x0`. -/
+@[simp] theorem State.write_pc (state : State) (dst : BitVec 5)
+    (value pc : BitVec 64) :
+    (state.write dst value pc).pc = pc :=
+  rfl
+
+/-- Writing to `x0` discards the destination value and updates only `pc`. -/
+@[simp] theorem State.write_zero (state : State) (value pc : BitVec 64) :
+    state.write 0#5 value pc = { state with pc := pc } := by
+  cases state
+  simp [State.write]
+
+/-- Writing to a nonzero destination updates `pc` and overrides that entry in `regs`. -/
+theorem State.write_of_ne_zero (state : State) {dst : BitVec 5} (nonzero : dst ≠ 0#5)
+    (value pc : BitVec 64) :
+    state.write dst value pc =
+      ⟨pc, fun register => if register = dst then value else state.regs register⟩ := by
+  ext register
+  · rfl
+  · by_cases same : register = dst <;> simp [State.write, same, nonzero]
+
+/-- Reading back a nonzero destination after `State.write` returns the written value. -/
+@[simp] theorem State.read_write_self (state : State) {dst : BitVec 5}
+    (nonzero : dst ≠ 0#5) (value pc : BitVec 64) :
+    (state.write dst value pc).read dst = value := by
+  simp [State.read, State.write, nonzero]
+
+/-- `State.write` preserves reads of every register distinct from the destination. -/
+@[simp] theorem State.read_write_ne (state : State) (dst : BitVec 5)
+    (value pc : BitVec 64) {register : BitVec 5} (ne : register ≠ dst) :
+    (state.write dst value pc).read register = state.read register := by
+  by_cases zero : register = 0#5 <;> simp [State.read, State.write, zero, ne]
+
+/-- `State.write` stores the written value in the backing array at a nonzero destination. -/
+@[simp] theorem State.regs_write_self (state : State) {dst : BitVec 5}
+    (nonzero : dst ≠ 0#5) (value pc : BitVec 64) :
+    (state.write dst value pc).regs dst = value := by
+  simp [State.write, nonzero]
+
+/-- `State.write` leaves the backing array unchanged at every register distinct from `dst`. -/
+@[simp] theorem State.regs_write_ne (state : State) (dst : BitVec 5)
+    (value pc : BitVec 64) {register : BitVec 5} (ne : register ≠ dst) :
+    (state.write dst value pc).regs register = state.regs register := by
+  simp [State.write, ne]
+
+attribute [scoped grind =]
+  State.read_zero State.read_mk_of_ne_zero State.read_of_ne_zero
+  State.write_pc State.write_zero State.read_write_self State.read_write_ne
+  State.regs_write_self State.regs_write_ne
 
 /-- Fetch four mapped bytes in little-endian order at a four-byte-aligned address. -/
 @[expose] def fetch32 (memory : ByteMemory) (pc : BitVec 64) : Option (BitVec 32) := do
@@ -90,7 +167,8 @@ inductive RegisterOp where
   | and
   deriving DecidableEq, Repr
 
-/-- Supported instructions, with operands at their encoded field widths. -/
+/-- Supported instructions, with register indices and I-type immediates at their encoded field
+widths and PC-relative JAL/BEQ signed byte offsets including bit zero (21 and 13 bits). -/
 inductive RegisterInstruction where
   /-- Register-register arithmetic or logic. -/
   | register (op : RegisterOp) (dst src1 src2 : BitVec 5)
@@ -184,7 +262,14 @@ structure Retired where
   return ⟨next, ⟨state.pc, word, next.pc⟩⟩
 
 /-- Successful register-slice execution, labelled by actual retirement observations. -/
-@[expose] def registerLTS (memory : ByteMemory) : LTS State Retirement :=
+def registerLTS (memory : ByteMemory) : LTS State Retirement :=
   ⟨fun start observation finish => registerStep memory start = some ⟨finish, observation⟩⟩
+
+/-- A transition in `registerLTS` is a successful `registerStep` with matching state and label. -/
+@[simp, scoped grind =] theorem registerLTS_tr (memory : ByteMemory) (start : State)
+    (observation : Retirement) (finish : State) :
+    (registerLTS memory).Tr start observation finish ↔
+      registerStep memory start = some ⟨finish, observation⟩ :=
+  Iff.rfl
 
 end Cslib.RISCV.RV64I

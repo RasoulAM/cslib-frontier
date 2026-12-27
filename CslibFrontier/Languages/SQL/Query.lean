@@ -367,26 +367,65 @@ theorem eval_join_eq_ok_of_forall {D : Database S} {θ : Expr (n + m)} {q₁ : Q
 
 /-- The typing context of the query's result rows, if the query is well-typed: `WHERE` and `ON`
 predicates are boolean over their input, the expressions of a `SELECT` list are well-typed, and
-the inputs of `UNION ALL` have the same types. -/
+the inputs of `UNION ALL` have the same types. Projected and joined contexts are materialized in
+flat vectors so nested typing stays linear rather than rebuilding closures on each lookup. -/
 def typeOf : {n : ℕ} → Query S n → Option (Fin n → SqlType)
   | _, table t => some (S.ctx t)
   | _, select p q => do
     let Γ ← q.typeOf
     if p.typeOf Γ = some .bool then some Γ else none
-  | _, project es q => do
+  | k, project es q => do
     let Γ ← q.typeOf
-    if h : ∀ i, ((es i).typeOf Γ).isSome then some fun i => ((es i).typeOf Γ).get (h i)
-    else none
+    let τs ← projectTypes (fun i => (es i).typeOf Γ) k (Array.emptyWithCapacity k)
+      (by simp only [Array.emptyWithCapacity_eq, List.size_toArray, List.length_nil, Nat.zero_add])
+    return fun i => τs[i]
   | _, join θ q₁ q₂ => do
     let Γ ← q₁.typeOf
     let Δ ← q₂.typeOf
-    if θ.typeOf (Fin.append Γ Δ) = some .bool then some (Fin.append Γ Δ) else none
+    let τs := Vector.ofFn (Fin.append Γ Δ)
+    let ctx : Fin (_ + _) → SqlType := fun i => τs[i]
+    if θ.typeOf ctx = some .bool then some ctx else none
   | _, unionAll q₁ q₂ => do
     let Γ ← q₁.typeOf
     if q₂.typeOf = some Γ then some Γ else none
   | _, distinct q => q.typeOf
+where
+  /-- Collect `f ⟨acc.size, _⟩, …, f ⟨k - 1, _⟩` into a flat vector, returning `none` if any
+  entry fails. Structurally recursive so kernel reduction (`decide`) evaluates it directly. -/
+  projectTypes {k : ℕ} (f : Fin k → Option SqlType) :
+      (rem : ℕ) → (acc : Array SqlType) → acc.size + rem = k → Option (Vector SqlType k)
+    | 0, acc, h => some ⟨acc, by omega⟩
+    | rem + 1, acc, h => do
+      let τ ← f ⟨acc.size, by omega⟩
+      projectTypes f rem (acc.push τ) (by simp only [Array.size_push]; omega)
 
 @[simp] theorem typeOf_table (t : S.Table) : (table t).typeOf = some (S.ctx t) := rfl
+
+private theorem typeOf_projectTypes_eq_some_iff {k : ℕ} {f : Fin k → Option SqlType}
+    {rem : ℕ} {acc : Array SqlType} {h : acc.size + rem = k} {v : Vector SqlType k} :
+    typeOf.projectTypes f rem acc h = some v ↔
+      (∀ j (hj : j < acc.size), v[j]'(by omega) = acc[j]) ∧
+      (∀ j, acc.size ≤ j → ∀ hj : j < k, f ⟨j, hj⟩ = some v[j]) := by
+  induction rem generalizing acc with
+  | zero =>
+    simp only [typeOf.projectTypes, Option.some.injEq, Vector.ext_iff, Vector.getElem_mk]
+    grind
+  | succ rem ih =>
+    simp only [typeOf.projectTypes, Option.bind_eq_bind, Option.bind_eq_some_iff, ih]
+    constructor
+    · rintro ⟨τ, hτ, hacc, hrest⟩
+      refine ⟨fun j hj => ?_, fun j hj₁ hj₂ => ?_⟩
+      · have := hacc j (by simp only [Array.size_push]; omega)
+        grind
+      · by_cases hEq : j = acc.size
+        · subst hEq
+          have := hacc acc.size (by simp only [Array.size_push]; omega)
+          grind
+        · exact hrest j (by simp only [Array.size_push]; omega) hj₂
+    · rintro ⟨hacc, hrest⟩
+      refine ⟨v[acc.size]'(by omega), hrest acc.size le_rfl (by omega), fun j hj => ?_,
+        fun j hj₁ hj₂ => hrest j (by simp only [Array.size_push] at hj₁; omega) hj₂⟩
+      grind
 
 theorem typeOf_select_eq_some {p : Expr n} {q : Query S n} {Γ : Fin n → SqlType} :
     (select p q).typeOf = some Γ ↔ q.typeOf = some Γ ∧ p.typeOf Γ = some .bool := by
@@ -395,11 +434,14 @@ theorem typeOf_select_eq_some {p : Expr n} {q : Query S n} {Γ : Fin n → SqlTy
 theorem typeOf_project_eq_some {es : Fin k → Expr n} {q : Query S n} {Δ : Fin k → SqlType} :
     (project es q).typeOf = some Δ ↔
       ∃ Γ, q.typeOf = some Γ ∧ ∀ i, (es i).typeOf Γ = some (Δ i) := by
-  simp only [typeOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.dite_none_right_eq_some,
-    Option.some.injEq, funext_iff]
+  simp only [typeOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    Option.some.injEq, typeOf_projectTypes_eq_some_iff, Array.emptyWithCapacity_eq,
+    List.size_toArray, List.length_nil, Nat.not_lt_zero, IsEmpty.forall_iff, forall_const,
+    true_and, Nat.zero_le]
   exact exists_congr fun _ => and_congr_right fun _ =>
-    ⟨fun ⟨_, hΔ⟩ i => hΔ i ▸ (Option.some_get _).symm,
-      fun h => ⟨fun i => by simp [h i], fun i => by simp [h i]⟩⟩
+    ⟨fun ⟨_, hτs, hEq⟩ i => hEq ▸ hτs i.val i.isLt, fun hΔ =>
+      ⟨Vector.ofFn Δ, fun j hj => by simpa only [Vector.getElem_ofFn] using hΔ ⟨j, hj⟩,
+        funext fun _ => by simp only [Fin.getElem_fin, Vector.getElem_ofFn]⟩⟩
 
 theorem typeOf_join_eq_some {θ : Expr (n + m)} {q₁ : Query S n} {q₂ : Query S m}
     {Γ' : Fin (n + m) → SqlType} :

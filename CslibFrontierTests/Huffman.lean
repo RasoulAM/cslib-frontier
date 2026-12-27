@@ -470,4 +470,62 @@ example :
   exact ⟨hmass false, hmass true, T, code, hT, hcode, hlen_eq_one false, hlen_eq_one true,
     hne_code, hent, hwpl_one, hlo, hhi⟩
 
+/-! ## 8. Precomputed-codebook `encodeImpl` and tail-recursive `decodeImpl` regression tests -/
+
+-- Kernel-checked equivalence and boundary checks for `encodeImpl` and `decodeImpl`:
+-- covers duplicate-leaf left-to-right tie-breaking (`7` appears at `[false, false]` and `[true]`,
+-- so `encode` picks `[false, false]` while `decode` accepts both), unmapped symbols (`none`),
+-- empty messages (`some []`), single-leaf trees, and truncated trailing bit streams (`none`).
+example :
+    let dup : CodeTree ℕ := .branch (.branch (.leaf 7) (.leaf 9)) (.leaf 7)
+    dup.encodeImpl [7, 9, 7] = some [false, false, false, true, false, false] ∧
+    dup.encodeImpl [7, 99, 7] = none ∧
+    dup.encodeImpl [] = some [] ∧
+    (CodeTree.leaf 5).encodeImpl [5, 5, 5] = some [] ∧
+    (CodeTree.leaf 5).encodeImpl [6] = none ∧
+    dup.decodeImpl [false, false, false, true, true] = some [7, 9, 7] ∧
+    dup.decodeImpl [false] = none ∧
+    dup.decodeImpl [] = some [] ∧
+    (CodeTree.leaf 5).decodeImpl [] = none := by
+  intro dup
+  dsimp only [dup]
+  simp only [← CodeTree.encode_eq_encodeImpl, ← CodeTree.decode_eq_decodeImpl]
+  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_, ?_⟩
+  · repeat (rw [CodeTree.decode.eq_def]; dsimp only [CodeTree.decodeOne, Option.map])
+    rw [CodeTree.decode.eq_def]
+  · rw [CodeTree.decode.eq_def]; dsimp only [CodeTree.decodeOne, Option.map]
+  · rw [CodeTree.decode.eq_def]
+  · rw [CodeTree.decode.eq_def]
+
+private meta def mkBalancedNatTree (lo : ℕ) : ℕ → CodeTree ℕ
+  | 0 => .leaf lo
+  | d + 1 =>
+    let half := 2 ^ d
+    .branch (mkBalancedNatTree lo d) (mkBalancedNatTree (lo + half) d)
+
+-- Compiled VM check on duplicate leaves, unmapped symbols, and truncated bit streams.
+#guard
+  let dup : CodeTree ℕ := .branch (.branch (.leaf 7) (.leaf 9)) (.leaf 7)
+  dup.encodeImpl [7, 9, 7] == some [false, false, false, true, false, false] &&
+    dup.encode [7, 9, 7] == some [false, false, false, true, false, false] &&
+    dup.encode [7, 99, 7] == none &&
+    dup.decodeImpl [false, false, false, true, true] == some [7, 9, 7] &&
+    dup.decode [false] == none
+
+-- Cache-eviction regression (`512` distinct symbols > `256`-entry MRU cache) and rightmost-leaf
+-- scaling regression (`4,096` leaves, `8,192` symbols).
+#guard
+  let T9 := mkBalancedNatTree 0 9
+  let msg9 := List.range 512 ++ (List.range 512).reverse
+  match T9.encode msg9 with
+  | some bits => bits.length == 9 * 1024 && T9.decode bits == some msg9
+  | none => false
+
+#guard
+  let T12 := mkBalancedNatTree 0 12
+  let msg12 := List.replicate 8192 4095
+  match T12.encode msg12 with
+  | some bits => bits.length == 12 * 8192 && T12.decode bits == some msg12
+  | none => false
+
 end CslibFrontierTests.Huffman

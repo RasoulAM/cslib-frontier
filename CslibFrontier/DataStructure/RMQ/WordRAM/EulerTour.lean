@@ -12,6 +12,7 @@ public import CslibFrontier.DataStructure.RMQ.WordRAM.PM1MicroTable
 
 import CslibFrontier.Computability.WordRAM.Notation -- shake: keep
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Tactic.NatFarkas
 
 /-!
@@ -170,13 +171,8 @@ private structure EulerDFSRegs (n offBase childBase etBase : ℕ) (regs : Fin 28
 private theorem EulerDFSRegs.of_eq_lt15 {n offBase childBase etBase : ℕ} {r1 r2 : Fin 28 → ℕ}
     (h : EulerDFSRegs n offBase childBase etBase r1)
     (heq : ∀ r : Fin 28, r.val < 15 → r2 r = r1 r) :
-    EulerDFSRegs n offBase childBase etBase r2 :=
-  ⟨(heq zero (by decide)).trans h.h0, (heq one (by decide)).trans h.h1,
-   (heq two (by decide)).trans h.h2, (heq nVerts (by decide)).trans h.hn,
-   (heq mLen (by decide)).trans h.hm, (heq padBase (by decide)).trans h.hoff,
-   (heq logBase (by decide)).trans h.hch, (heq blkSize (by decide)).trans h.hsn,
-   (heq blkSq (by decide)).trans h.hse, (heq tourBase (by decide)).trans h.htb,
-   (heq numBlk (by decide)).trans h.hdb, (heq firstBase (by decide)).trans h.hfb⟩
+    EulerDFSRegs n offBase childBase etBase r2 := by
+  struct_frame h
 
 /-- Well-formedness of a single DFS stack frame `(u, idx)` at depth `d` in memory. -/
 private structure EulerFrameWF {n : ℕ} (T : RootedTree n) (etBase d : ℕ) (f : Fin n × ℕ)

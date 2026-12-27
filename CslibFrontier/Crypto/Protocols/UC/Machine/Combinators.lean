@@ -20,9 +20,14 @@ evaluation, `liftRightProgram` transport, and sample-pulling corollaries of
 
 * `Cslib.Crypto.Protocols.UC.Machine.runFrom_sample_bind`,
   `Cslib.Crypto.Protocols.UC.Machine.runFrom_query_bind_of_pure`,
-  `Cslib.Crypto.Protocols.UC.Machine.runFrom_liftRightProgram_sample_bind`: `runFrom` stepping
-  across embedded samples, deterministic activations, and `liftRightProgram`.
-* `Cslib.Crypto.Protocols.UC.Machine.closeEval_runFrom_bind`,
+  `Cslib.Crypto.Protocols.UC.Machine.runFrom_liftRightProgram_sample_bind`,
+  `Cslib.Crypto.Protocols.UC.Machine.runFrom_coin_bind`,
+  `Cslib.Crypto.Protocols.UC.Machine.runFrom_call_bind`: `runFrom` stepping
+  across embedded samples, coin flips, external calls, deterministic activations, and
+  `liftRightProgram`.
+* `Cslib.Crypto.Protocols.UC.Machine.closeEval_runFrom_map`,
+  `Cslib.Crypto.Protocols.UC.Machine.closeEval_runFrom_sample`,
+  `Cslib.Crypto.Protocols.UC.Machine.closeEval_runFrom_bind`,
   `Cslib.Crypto.Protocols.UC.Machine.closeEval_runFrom_sample_bind`,
   `Cslib.Crypto.Protocols.UC.Machine.closeEval_runFrom_query_bind`,
   `Cslib.Crypto.Protocols.UC.Machine.closeEval_runFrom_liftRightProgram_bind`,
@@ -60,6 +65,34 @@ theorem runFrom_liftRightProgram_sample_bind (L : ιL → Type) {R : ιR → Typ
     M.runFrom (liftRightProgram L (ProbOracleComp.sample p >>= k)) s =
       ProbOracleComp.sample p >>= fun a => M.runFrom (liftRightProgram L (k a)) s := by
   rw [liftRightProgram_bind, liftRightProgram_sample, runFrom_sample_bind]
+
+/-- Sequencing a coin flip query inside `M.runFrom` samples uniformly without changing `s`. -/
+theorem runFrom_coin_bind (M : Machine I E) (k : ℕ)
+    (cont : Fin (k + 1) → ProbOracleComp E α) (s : M.State) :
+    M.runFrom (OracleComp.query (spec := probOracleSpec E) (.inl k) >>= cont) s =
+      ProbOracleComp.sample (ProbComp.unifFin k) >>= fun a => M.runFrom (cont a) s := by
+  rw [runFrom_bind, runFrom_query_inl, bind_map_left]
+
+/-- Sequencing an external call inside `M.runFrom` invokes `M.handle q` before continuing. -/
+theorem runFrom_call_bind (M : Machine I E) (q : ιE) (cont : E q → ProbOracleComp E α)
+    (s : M.State) :
+    M.runFrom (ProbOracleComp.query q >>= cont) s =
+      (M.handle q).run s >>= fun y => M.runFrom (cont y.1) y.2 := by
+  rw [runFrom_bind, runFrom_query]
+
+/-- Postprocessing a program inside `closeEval (M.runFrom _ s)` maps the outcome while preserving
+the final machine state. -/
+theorem closeEval_runFrom_map (M : Machine OracleSpec.empty E) (f : α → β)
+    (program : ProbOracleComp E α) (s : M.State) :
+    closeEval (M.runFrom (f <$> program) s) =
+      (closeEval (M.runFrom program s)).map fun y => (f y.1, y.2) := by
+  rw [runFrom_map, closeEval_map]
+  rfl
+
+/-- Closed evaluation of an embedded `ProbComp` sample inside `M.runFrom` leaves `s` unchanged. -/
+theorem closeEval_runFrom_sample (M : Machine OracleSpec.empty E) (p : ProbComp α) (s : M.State) :
+    closeEval (M.runFrom (ProbOracleComp.sample p) s) = p.eval.map fun a => (a, s) := by
+  rw [runFrom_sample, closeEval_map, closeEval_sample]
 
 /-- Sequencing a bind inside `closeEval (M.runFrom _ s)`. -/
 theorem closeEval_runFrom_bind (M : Machine OracleSpec.empty E) (p : ProbOracleComp E α)

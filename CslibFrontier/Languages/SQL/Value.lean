@@ -39,7 +39,7 @@ namespace Cslib.SQL
 inductive SqlType where
   /-- Unbounded integers. -/
   | int
-  /-- Character strings, compared by code points. -/
+  /-- Character strings, compared by Lean's UTF-8 byte-lexicographic `String` `compare`. -/
   | text
   /-- Booleans. -/
   | bool

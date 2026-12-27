@@ -46,28 +46,6 @@ namespace CSTNU
 
 variable {V P K G : Type*} [AddCommGroup G] [LinearOrder G] [IsOrderedAddMonoid G]
 
-section Relabel
-variable {V' P' : Type*}
-
-/-- The same network with other names for the time-points and the propositions. -/
-private def relabel (M : CSTN V P G) (e : V ≃ V') (f : P ≃ P') : CSTN V' P' G where
-  zero := e M.zero
-  obs p := e (M.obs (f.symm p))
-  con x y l := M.con (e.symm x) (e.symm y) (l ∘ f)
-
-omit [IsOrderedAddMonoid G] in
-private theorem relabel_iff {M : CSTN V P G} {e : V ≃ V'} {f : P ≃ P'} {h : G} :
-    (relabel M e f).IsDynamicallyConsistent h ↔ M.IsDynamicallyConsistent h := by
-  refine (CSTN.isDynamicallyConsistent_congr e f rfl (by simp [relabel]) fun s t => ?_).symm
-  constructor
-  · intro H x y l hl
-    simpa [relabel] using H (e.symm x) (e.symm y) (l ∘ f) fun p b hb => hl (f p) b hb
-  · intro H x y l hl
-    simpa [relabel, Function.comp_def] using H (e x) (e y) (l ∘ f.symm) fun p b hb => by
-      simpa using hl (f.symm p) b hb
-
-end Relabel
-
 /-- The network with the bounds of `N` as multiples of `g`. -/
 @[expose] def scale (N : CSTNU V P K ℤ) (g : G) : CSTNU V P K G where
   toCSTN := N.toCSTN.scale g
@@ -103,20 +81,20 @@ variable {n k m : ℕ}
 
 /-- Does a network with whole numbers as bounds have a viable dynamic strategy? -/
 def isControllable (N : CSTNU (Fin n) (Fin k) (Fin m) ℤ) : Bool :=
-  (relabel N.toConditional finSumFinEquiv finSumFinEquiv).isConsistent
+  (N.toConditional.relabel finSumFinEquiv finSumFinEquiv).isConsistent
 
 /-- **The program is correct** for times in any linearly ordered commutative group, and bounds that
 are multiples of one positive `g`: it answers `true` exactly when there is a viable dynamic
 strategy. -/
 theorem isControllable_iff_scale {N : CSTNU (Fin n) (Fin k) (Fin m) ℤ} {g : G} (hN : N.WellFormed)
     (hg : 0 < g) : N.isControllable = true ↔ ∃ h, (N.scale g).IsDynamicallyControllable h := by
-  have ho : Function.Injective (relabel N.toConditional finSumFinEquiv finSumFinEquiv).obs :=
+  have ho : Function.Injective (N.toConditional.relabel finSumFinEquiv finSumFinEquiv).obs :=
     finSumFinEquiv.injective.comp
       ((hN.obs_injective.sumMap Function.injective_id).comp finSumFinEquiv.symm.injective)
   rw [isControllable, CSTN.isConsistent_iff_scale ho hg]
   refine exists_congr fun h => ?_
   rw [← toConditional_iff (hN.scale hg), toConditional_scale hg]
-  exact relabel_iff (M := N.toConditional.scale g)
+  exact CSTN.isDynamicallyConsistent_relabel_iff (N := N.toConditional.scale g)
 
 /-- **The program is correct** for whole numbers. -/
 theorem isControllable_iff {N : CSTNU (Fin n) (Fin k) (Fin m) ℤ} (hN : N.WellFormed) :

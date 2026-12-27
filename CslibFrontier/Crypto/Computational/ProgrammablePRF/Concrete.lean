@@ -11,12 +11,13 @@ public import CslibFrontier.Crypto.Computational.ProgrammablePRF.BinPuncture
 public import CslibFrontier.Crypto.Computational.ProgrammablePRF.Parallel
 public import CslibFrontier.Crypto.Computational.ProgrammablePRF.Pseudorandom
 public import CslibFrontier.Crypto.Game.TwoStageControl
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.List.AllSome
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security for Programmable PRFs
@@ -217,33 +218,6 @@ theorem isPPT_progFailAdversary {ProgKey : Type} (encProgKey : ProgKey ↪ List 
   choose := by realize_ppt [progFailAdversary]
   guess := by realize_ppt [progFailAdversary]
 
-private theorem eval_progPriv_progFail {MasterKey ProgKey Index : Type}
-    (P : ProgrammablePRF MasterKey ProgKey) (F : FunctionFamily Index)
-    (sim : ℕ → ProbComp ProgKey) (x₀ : ℕ → List Bool) (i₀ : ℕ → Index) (n : ℕ)
-    (hvalid : P.valid n (x₀ n) = true)
-    (hnone : ∀ msk ∈ (ProbComp.eval (P.gen n)).support,
-      ∀ v ∈ (ProbComp.eval (F.apply n (i₀ n) (P.eval n msk (x₀ n)))).support,
-        ProbComp.eval (P.prog n msk (x₀ n) v) = PMF.pure none) :
-    ProbComp.eval (P.progPrivRealGame F
-        (fun k => ⟨fun _ => pure ((x₀ k, i₀ k), ()), fun _ sk => pure sk.isNone⟩) n) =
-      PMF.pure true ∧
-    ProbComp.eval (P.progPrivIdealGame sim
-        (fun k => ⟨fun _ => pure ((x₀ k, i₀ k), ()), fun _ sk => pure sk.isNone⟩) n) =
-      PMF.pure false := by
-  constructor
-  · simp only [progPrivRealGame, hvalid, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.pure_bind]
-    refine (Probability.PMF.bind_congr_on_support (ProbComp.eval (P.gen n)) _
-      (fun _ => PMF.pure true) fun msk hmsk => ?_).trans (PMF.bind_const _ _)
-    refine (Probability.PMF.bind_congr_on_support
-      (ProbComp.eval (F.apply n (i₀ n) (P.eval n msk (x₀ n)))) _ (fun _ => PMF.pure true)
-      fun v hv => ?_).trans (PMF.bind_const _ _)
-    rw [hnone msk hmsk v hv, PMF.pure_bind]
-    simp
-  · simp only [progPrivIdealGame, hvalid, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.pure_bind, Option.isNone_some]
-    exact PMF.bind_const _ _
-
 /-- **Exact `= 1` privacy break from `⊥` failure:** at any `(n, x₀ n, Δ₀ n)` where `P.prog`
 outputs `none` with probability `1` on `xorFamily P.outLen` challenges, `progFailAdversary`
 achieves advantage `1` against every simulator `sim`. -/
@@ -256,14 +230,13 @@ theorem advantage_progFailAdversary_eq_one {MasterKey ProgKey : Type}
     Game.advantage
       (ProbComp.eval (P.progPrivRealGame (xorFamily P.outLen) (progFailAdversary x₀ Δ₀) n))
       (ProbComp.eval (P.progPrivIdealGame sim (progFailAdversary x₀ Δ₀) n)) = 1 := by
-  have hev := eval_progPriv_progFail P (xorFamily P.outLen) sim x₀ Δ₀ n hvalid hnone
-  change Game.advantage
-    (ProbComp.eval (P.progPrivRealGame (xorFamily P.outLen)
-      (fun k => ⟨fun _ => pure ((x₀ k, Δ₀ k), ()), fun _ sk => pure sk.isNone⟩) n))
-    (ProbComp.eval (P.progPrivIdealGame sim
-      (fun k => ⟨fun _ => pure ((x₀ k, Δ₀ k), ()), fun _ sk => pure sk.isNone⟩) n)) = 1
-  rw [hev.1, hev.2, Game.advantage_pure_true_left]
-  exact NNReal.eq (by rw [Game.coe_failProbability, PMF.pure_apply]; simp)
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [progPrivRealGame, progFailAdversary, hvalid] with
+      ⟨msk, hmsk, v, hv, sk, hsk, rfl⟩
+    rw [hnone msk hmsk v hv, PMF.mem_support_pure_iff] at hsk
+    simp [hsk]
+  · supp_cases hb [progPrivIdealGame, progFailAdversary, hvalid] with ⟨_, _, rfl⟩
+    rfl
 
 /-- Uniform polynomial-schedule `TwoStageControlWithin` privacy refutation: for fixed poly-time
 `(x₀, Δ₀)` there is one polynomial `TwoStageControlBudget` schedule `budget` that breaks any
@@ -327,15 +300,12 @@ theorem advantage_constHeadRtrAdv_eq_half {Index : Type} {F : FunctionFamily Ind
       (ProbComp.eval (FunctionFamily.randomToRandomIdealGame outLen (constHeadRtrAdv i₀ b) n)) =
       2⁻¹ := by
   have hreal : ProbComp.eval (F.randomToRandomRealGame outLen (constHeadRtrAdv i₀ b) n) =
-      PMF.pure true := by
-    simp only [FunctionFamily.randomToRandomRealGame, constHeadRtrAdv, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind, BitString.eval_sampleList]
-    refine (Probability.PMF.bind_congr_on_support (BitString.uniformList (outLen n)) _
-      (fun _ => PMF.pure true) fun u hu => ?_).trans (PMF.bind_const _ _)
-    refine (Probability.PMF.bind_congr_on_support (ProbComp.eval (F.apply n (i₀ n) u)) _
-      (fun _ => PMF.pure true) fun w hw => ?_).trans (PMF.bind_const _ _)
-    rw [hhead u hu w hw]
-    simp
+      PMF.pure true :=
+    Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun r hr => by
+      supp_cases hr [FunctionFamily.randomToRandomRealGame, constHeadRtrAdv,
+        BitString.eval_sampleList] with ⟨u, hu, w, hw, rfl⟩
+      rw [hhead u hu w hw]
+      simp
   have hsplit : BitString.uniformList (outLen n) =
       (PMF.uniformOfFintype Bool).bind fun c =>
         (BitString.uniformList (outLen n - 1)).map fun rest => c :: rest := by
@@ -409,21 +379,20 @@ theorem advantage_firstBitConstQueryAdv_eq_half {MasterKey ProgKey : Type}
     have hh := hhead msk₀ hmsk₀
     rw [hnil, List.headD_nil] at hh
     cases b <;> simp at hh
-  have hreal : ProbComp.eval (P.prfRealGame (firstBitConstQueryAdv x₀ b) n) = PMF.pure true := by
-    simp only [prfRealGame, firstBitConstQueryAdv, ProbComp.eval_bind, ProbOracleComp.run_bind,
-      ProbOracleComp.run_map, ProbOracleComp.run_query, ProbOracleComp.run_pure, hvalid, ↓reduceIte]
-    refine (Probability.PMF.bind_congr_on_support (ProbComp.eval (P.gen n)) _
-      (fun _ => PMF.pure true) fun msk hmsk => ?_).trans (PMF.bind_const _ _)
-    obtain ⟨hb0, rest, hrest⟩ : ∃ a rest, P.eval n msk (x₀ n) = a :: rest := by
+  have hreal : ProbComp.eval (P.prfRealGame (firstBitConstQueryAdv x₀ b) n) = PMF.pure true :=
+    Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun r hr => by
+      supp_cases hr [prfRealGame, firstBitConstQueryAdv, ProbOracleComp.run_bind,
+        ProbOracleComp.run_map, ProbOracleComp.run_query, ProbOracleComp.run_pure, hvalid] with
+        ⟨msk, hmsk, _, rfl, rfl⟩
       have hlen := P.eval_length n msk hmsk (x₀ n) hvalid
-      cases h : P.eval n msk (x₀ n) with
-      | nil => simp [h] at hlen; omega
-      | cons a rest => exact ⟨a, rest, rfl⟩
-    have ha : hb0 = b := by
       have h' := hhead msk hmsk
-      rw [hrest, List.headD_cons] at h'
-      exact h'
-    simp [hrest, ha]
+      cases h : P.eval n msk (x₀ n) with
+      | nil =>
+        simp only [h, List.length_nil] at hlen
+        omega
+      | cons a rest =>
+        simp only [h, List.headD_cons] at h'
+        simp [h']
   have hideal : ProbComp.eval (prfIdealGameOn P.valid P.outLen (firstBitConstQueryAdv x₀ b) n) =
       PMF.uniformOfFintype Bool := by
     obtain ⟨m, hm⟩ : ∃ m, P.outLen n = m + 1 := ⟨P.outLen n - 1, by omega⟩
@@ -485,22 +454,6 @@ theorem isPPT_smallDomainEmptyBinAdv {binBits : ℕ → ℕ}
     have _ := hbinBits.polynomiallyBounded
     realize_ppt [smallDomainEmptyBinAdv]
   guess := by realize_ppt [smallDomainEmptyBinAdv]
-
-/-- Ideal privacy game against `smallDomainEmptyBinAdv` rejects deterministically
-(`= PMF.pure false`) for every simulator `sim`, because `progPrivIdealGame` always supplies
-`some sk`. -/
-private theorem eval_progPrivIdealGame_smallDomainEmptyBinAdv
-    (generator : List Bool → List Bool) (binBits ballBits : ℕ → ℕ)
-    (sim : ℕ → ProbComp SmallDomainProgKey) (n : ℕ) :
-    ProbComp.eval ((smallDomainPRF generator binBits ballBits).progPrivIdealGame sim
-      (smallDomainEmptyBinAdv binBits) n) = PMF.pure false := by
-  simp only [ProgrammablePRF.progPrivIdealGame, smallDomainEmptyBinAdv, ProbComp.eval_bind,
-    ProbComp.eval_pure, Option.isNone_some]
-  refine (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun x _ => ?_).trans
-    (PMF.bind_const _ _)
-  split_ifs
-  · exact (ProbComp.eval_bind _ _).trans (PMF.bind_const _ _)
-  · exact ProbComp.eval_pure _
 
 private theorem card_good_emptyBins_ge (binBits ballBits : ℕ) (occupied : Finset ℕ)
     (hocc : occupied.card ≤ 2 ^ ballBits) :
@@ -585,7 +538,12 @@ theorem advantage_smallDomainEmptyBinAdv_ge
         (ProbComp.eval ((smallDomainPRF generator binBits ballBits).progPrivIdealGame sim
           (smallDomainEmptyBinAdv binBits) n)) := by
   let P := smallDomainPRF generator binBits ballBits
-  rw [eval_progPrivIdealGame_smallDomainEmptyBinAdv, Game.advantage_pure_false,
+  have hideal : ProbComp.eval (P.progPrivIdealGame sim (smallDomainEmptyBinAdv binBits) n) =
+      PMF.pure false :=
+    Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [ProgrammablePRF.progPrivIdealGame, smallDomainEmptyBinAdv,
+        apply_ite ProbComp.eval] with ⟨_, _, ⟨_, _, _, rfl⟩ | ⟨_, rfl⟩⟩ <;> rfl
+  rw [hideal, Game.advantage_pure_false,
     ← NNReal.coe_le_coe, Game.coe_succProbability]
   simp only [ProgrammablePRF.progPrivRealGame, smallDomainEmptyBinAdv, xorFamily,
     ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList, PMF.bind_bind, PMF.pure_bind]

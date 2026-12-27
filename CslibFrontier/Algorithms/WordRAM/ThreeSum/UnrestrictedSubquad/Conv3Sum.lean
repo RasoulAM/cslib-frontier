@@ -23,6 +23,7 @@ import CslibFrontier.Computability.WordRAM.CountingLoop
 import CslibFrontier.Computability.WordRAM.NatSqrt
 import CslibFrontier.Computability.WordRAM.Subroutine
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Computability.WordRAM.Width
 import CslibFrontier.Foundations.Data.List.RowMajor
 import CslibFrontier.Tactic.Fits
@@ -688,13 +689,8 @@ private structure ConvBaseRegs (N t M : ℕ) (s : Data 52) : Prop where
 private theorem ConvBaseRegs.of_regs_ge44 {N t M : ℕ} {s u : Data 52}
     (hs : ConvBaseRegs N t M s)
     (heq : ∀ i : Fin 52, 44 ≤ i.val → i ≠ cS → i ≠ cAns → u.regs i = s.regs i) :
-    ConvBaseRegs N t M u :=
-  ⟨(heq cN (by decide) (by decide) (by decide)).trans hs.rN,
-   (heq cT (by decide) (by decide) (by decide)).trans hs.rT,
-   (heq cTwoT (by decide) (by decide) (by decide)).trans hs.rTwoT,
-   (heq cFillEnc (by decide) (by decide) (by decide)).trans hs.rFill,
-   (heq cM2 (by decide) (by decide) (by decide)).trans hs.rM2,
-   (heq cOne (by decide) (by decide) (by decide)).trans hs.rOne⟩
+    ConvBaseRegs N t M u := by
+  struct_frame hs
 
 private theorem exec_conv3SumIter {W N t M s : ℕ} {input : List ℤ} (st : Data 52)
     (hs_lt : s < 2 * t)

@@ -41,13 +41,8 @@ private theorem scaled_bounds (h : VolumeBounds K w r l m) {d : ℝ} (hd : 0 < d
       sublevelVolume K w r (d * ε) ≤ ENNReal.ofReal (A * ε ^ l * (-Real.log ε) ^ m) := by
   obtain ⟨c, C, hc, hcC, he⟩ := h
   have hC := hc.trans_le hcC
-  have ht : Tendsto (fun ε : ℝ => d * ε) (𝓝[>] 0) (𝓝[>] 0) := by
-    refine tendsto_nhdsWithin_iff.mpr ⟨?_, ?_⟩
-    · simpa using (tendsto_nhdsWithin_of_tendsto_nhds
-        (s := Ioi (0 : ℝ)) (tendsto_id (α := ℝ) (x := 𝓝 0) |>.const_mul d))
-    · exact eventually_mem_nhdsWithin.mono fun ε hε => mul_pos hd hε
   refine ⟨c * d ^ l * (1 / 2) ^ m, C * d ^ l * 2 ^ m, by positivity, by positivity, ?_⟩
-  filter_upwards [ht.eventually he, self_mem_nhdsWithin,
+  filter_upwards [eventually_nhdsGT_zero_mul_left hd he, self_mem_nhdsWithin,
     Real.tendsto_log_nhdsGT_zero.eventually (eventually_lt_atBot (-(2 * |Real.log d|)))]
     with ε hε hp hl
   have hp' : 0 < ε := hp
