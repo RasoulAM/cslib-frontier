@@ -12,14 +12,14 @@ public import CslibFrontier.Computability.Complexity.Problems.MaxTwoSAT
 public import CslibFrontier.Computability.Complexity.Problems.NAEThreeSAT
 public import CslibFrontier.Computability.Complexity.Problems.PlanarPositiveOneInThreeSAT
 import CslibFrontier.Computability.Complexity.FineGrained.SATWidthGuard
+import CslibFrontier.Computability.Complexity.FineGrained.ThreeOccurrenceReduction
 
 /-!
 # SH lower bounds for SAT variants
 
 Exponent transfer [MITHardnessGroup2026SH, Theorems 3.1 and 7.1] along the certified reductions
-in `Problems/` rules out fixed power savings for several classical satisfiability variants. Each
-reduction is precomposed with a width guard that replaces formulas wider than three by the
-unsatisfiable empty clause, so only width-three sources need size bounds.
+in `Problems/` rules out fixed power savings for several classical satisfiability variants.
+On formulas wider than three, a width guard returns a fixed unsatisfiable target instance.
 
 Linear reductions keep every power below one. The exact-three padding, the positive exact-one
 compiler followed by the not-all-equal clause encoding and occurrence splitting, and the
@@ -33,6 +33,8 @@ planar counting bounds rule out every power below one half.
   `SH.not_decidableInPowerExpTime_naeThreeSAT`, `SH.not_decidableInPowerExpTime_naeThreeSATThree`,
   `SH.not_decidableInPowerExpTime_maxTwoSAT`: deterministic decision bounds.
 * `rSH.not_solvesWithErrorInPowerExpTime_exactThreeSAT`,
+  `rSH.not_solvesWithErrorInPowerExpTime_threeSATThree_numVars`,
+  `rSH.not_solvesWithErrorInPowerExpTime_threeSATThree_length`,
   `rSH.not_solvesWithErrorInPowerExpTime_naeEUThreeSAT`,
   `rSH.not_solvesWithErrorInPowerExpTime_naeThreeSAT`,
   `rSH.not_solvesWithErrorInPowerExpTime_naeThreeSATThree`,
@@ -58,6 +60,40 @@ namespace Cslib.Complexity
 open Cslib.Logic.PL PromiseProblem Turing.MultiTapeTM
 
 variable {p : ℝ}
+
+/-! ### Width-three SAT with at most three occurrences -/
+
+private theorem rSH.not_solvesWithErrorInPowerExpTime_threeSATThree (h : rSH)
+    (hp : 0 < p) (hp₁ : p < 1) {μ : CNF ℕ → ℕ} {K : ℕ}
+    (hsize : ∀ φ, μ (toThreeSATThree φ) ≤ K * φ.length + K) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet ThreeSATThree) encCNF ErrorModel.bounded μ p := by
+  intro hsolver
+  apply (rSH_iff_KSAT (k := 3) le_rfl).mp h p hp hp₁
+  exact hsolver.of_polyTime_linear_reduction computableInPolyTime_toThreeSATThree
+    (fun φ => (mem_ThreeSATThree_toThreeSATThree_iff φ).symm) (K := K)
+    (fun φ => (hsize φ).trans
+      (Nat.add_le_add_right (Nat.mul_le_mul_left K (Nat.le_add_left φ.length φ.numVars)) K)) hp.le
+
+/-- Under randomized SH, width-three SAT with at most three literal occurrences per variable
+has no bounded-error solver at any fixed positive exponent power below one in the number
+of occurring variables. -/
+theorem rSH.not_solvesWithErrorInPowerExpTime_threeSATThree_numVars (h : rSH)
+    (hp : 0 < p) (hp₁ : p < 1) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet ThreeSATThree) encCNF ErrorModel.bounded CNF.numVars p :=
+  h.not_solvesWithErrorInPowerExpTime_threeSATThree hp hp₁ (K := 3) fun φ =>
+    (numVars_toThreeSATThree_le_mul_length φ).trans (Nat.le_add_right _ 3)
+
+/-- Under randomized SH, the same bounded-error lower bound holds in the number of clauses. -/
+theorem rSH.not_solvesWithErrorInPowerExpTime_threeSATThree_length (h : rSH)
+    (hp : 0 < p) (hp₁ : p < 1) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet ThreeSATThree) encCNF ErrorModel.bounded List.length p :=
+  h.not_solvesWithErrorInPowerExpTime_threeSATThree hp hp₁ (K := 4) fun φ =>
+    (length_toThreeSATThree_le_mul_length φ).trans (by omega)
+
+private example (h : rSH) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet ThreeSATThree) encCNF ErrorModel.bounded
+      List.length (3 / 4) :=
+  h.not_solvesWithErrorInPowerExpTime_threeSATThree_length (by norm_num) (by norm_num)
 
 /-! ### Exact-three SAT and MAX 2-SAT -/
 
