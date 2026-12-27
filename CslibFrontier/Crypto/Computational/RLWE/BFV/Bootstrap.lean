@@ -65,8 +65,9 @@ proves scalar digit extraction without modulus switching or homomorphic decrypti
 polynomial evaluation for approximate CKKS ciphertexts, and
 `CslibFrontier/Crypto/Computational/RLWE/SlotBatching/Linear.lean` provides prime-`t` SIMD
 `CoeffToSlot` and `SlotToCoeff` transforms. Packed-slot `CoeffToSlot` and `SlotToCoeff` over
-prime-power CRT slots, Chen–Han lowest-digit-removal polynomials, RNS/NTT execution, and
-circular-security reductions for encrypting `s_in` under `s_out` are out of scope.
+prime-power CRT slots, RNS/NTT execution, and circular-security reductions for encrypting `s_in`
+under `s_out` are out of scope; for Chen–Han lowest-digit-removal polynomials, see
+`CslibFrontier/Crypto/Computational/RLWE/BFV/BootstrapChenHan.lean`.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -81,13 +82,15 @@ No `CslibFrontierResults/` entry is claimed.
   `d * bfvDigitExtractNoiseWith degBd d Q p e r P (bfvHomCoeffPhaseNoise d p e r B_bk)` and its
   Beigel–Tarui specialization `bfvBootstrapNoise` (the formulas themselves do not depend on `q_in`
   or `B_in`).
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffWith`,
-  `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff`: unexposed single-coefficient BFV bootstrapping
-  (modulus switch, `bfvHomCoeffPhase`, and `bfvDigitExtractWith` / `bfvDigitExtract`).
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapWith`,
-  `Cslib.Crypto.RLWE.BFV.bfvBootstrap`: unexposed full-polynomial BFV bootstrapping defined by
-  applying `bfvBootstrapCoeffWith` / `bfvBootstrapCoeff` to each `i : Fin d` and repacking with
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffWith`: unexposed single-coefficient BFV bootstrapping
+  (modulus switch, `bfvHomCoeffPhase`, and `bfvDigitExtractWith`).
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeff`: `@[expose]` specialization of `bfvBootstrapCoeffWith`
+  to `digitLiftPoly p`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapWith`: unexposed full-polynomial BFV bootstrapping defined by
+  applying `bfvBootstrapCoeffWith` to each `i : Fin d` and repacking with
   `negacyclicMonomial i.val`.
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrap`: `@[expose]` specialization of `bfvBootstrapWith` to
+  `digitLiftPoly p`.
 
 ## Main results
 
@@ -309,7 +312,7 @@ noncomputable def bfvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d q
 /-- Single-coefficient BFV bootstrapping: switches `ct_in` to `p ^ (e + r)`, evaluates the shifted
 `i`-th decryption-phase coefficient homomorphically via `bfvHomCoeffPhase`, and strips the lowest
 `r` noise digits via `bfvDigitExtract`. -/
-noncomputable def bfvBootstrapCoeff {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
+@[expose] noncomputable def bfvBootstrapCoeff {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) (i : Fin d) : Ciphertext d Q :=
   bfvBootstrapCoeffWith (digitLiftPoly p) p e r P rlk bk ct_in i
@@ -330,7 +333,7 @@ noncomputable def bfvBootstrapWith (liftPoly : ℕ → Polynomial ℤ) {d q_in Q
 /-- Full-polynomial BFV bootstrapping: applies `bfvBootstrapCoeff` to each coefficient index
 `i : Fin d`, multiplies by `negacyclicMonomial i.val`, and sums the `mask` and `body`
 components. -/
-noncomputable def bfvBootstrap {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
+@[expose] noncomputable def bfvBootstrap {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
   bfvBootstrapWith (digitLiftPoly p) p e r P rlk bk ct_in

@@ -48,9 +48,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHanNoise`: computable worst-case `ℓ_∞` noise bound for
   `bfvBootstrapChenHan` at the optimal Chen–Han degree `(ℓ - 1) * (p - 1) + 1`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffChenHan`: unexposed single-coefficient BFV bootstrapping
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapCoeffChenHan`: `@[expose]` single-coefficient BFV bootstrapping
   instantiated with `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
-* `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHan`: unexposed full-polynomial BFV bootstrapping
+* `Cslib.Crypto.RLWE.BFV.bfvBootstrapChenHan`: `@[expose]` full-polynomial BFV bootstrapping
   instantiated with `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
 
 ## Main results
@@ -88,14 +88,15 @@ degree `(ℓ - 1) * (p - 1) + 1`. -/
 
 /-- Single-coefficient BFV bootstrapping instantiated with the optimal-degree Chen–Han lifting
 polynomials `chenHanLiftPoly p`. -/
-noncomputable def bfvBootstrapCoeffChenHan {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
+@[expose] noncomputable def bfvBootstrapCoeffChenHan {d q_in Q : ℕ} (p e r : ℕ)
+    (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) (i : Fin d) : Ciphertext d Q :=
   bfvBootstrapCoeffWith (chenHanLiftPoly p) p e r P rlk bk ct_in i
 
 /-- Full-polynomial BFV bootstrapping instantiated with the optimal-degree Chen–Han lifting
 polynomials `chenHanLiftPoly p`. -/
-noncomputable def bfvBootstrapChenHan {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
+@[expose] noncomputable def bfvBootstrapChenHan {d q_in Q : ℕ} (p e r : ℕ) (P : LeveledParams Q)
     (rlk : KeySwitchKey d Q P.ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
   bfvBootstrapWith (chenHanLiftPoly p) p e r P rlk bk ct_in
