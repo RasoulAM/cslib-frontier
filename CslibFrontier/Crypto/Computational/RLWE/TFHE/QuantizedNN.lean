@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE
+public import CslibFrontier.Crypto.Computational.RLWE.TFHE.AffineComb
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.HalfTorusLUT
 public import CslibFrontier.Init
 
@@ -56,8 +57,9 @@ vectors via programmable bootstrapping (`TFHE.pbs`) (background:
   asymmetric and signed intermediate activations (including clipped ReLU, threshold, and sign) are
   exact whenever every pre-activation stays in `[-negPad, posPad]`.
 * `tfheLinearLayer` and `tfheQuantLayer` buffer outputs in `Vector` via `Vector.ofFn` and
-  `materializeLWECt` (and `tfheLinearNeuron` materializes every fold step) to avoid stacked
-  closures across width and depth.
+  `materializeLWECt`, and `tfheLinearNeuron` delegates to `TFHE.lweAffineComb`
+  (`CslibFrontier/Crypto/Computational/RLWE/TFHE/AffineComb.lean`), materializing every fold step
+  to avoid stacked closures across width and depth.
 * `tfheMLP_phase_and_noise_le` guards all key, modulus, and margin hypotheses on
   `net.depth ≠ 0 →`; `tfheMLP_decode_correct` derives `0 < q` from `hdec` and requires the output
   at neuron `i` to lie in `[0, P_tot)`.
@@ -179,51 +181,15 @@ in `[-negPad, posPad]` and row `ℓ₁` weight sums at most `W_bd`. -/
 /-! ### 2. Homomorphic Quantized Linear Layer -/
 
 /-- Homomorphic quantized affine neuron computing `bias * ⌊q / P_tot⌋ + ∑ j, w j * cts[j]` via
-signed integer scalar multiplication, materializing every intermediate ciphertext. -/
+`TFHE.lweAffineComb`, materializing every intermediate ciphertext. -/
 @[expose] def tfheLinearNeuron {m_in n q : ℕ} (P_tot : ℕ) (w : Fin m_in → ℤ) (bias : ℤ)
     (cts : Vector (LWECiphertext n q) m_in) : LWECiphertext n q :=
-  let init : LWECiphertext n q := ⟨0, ((bias * (q / P_tot : ℕ) : ℤ) : ZMod q)⟩
-  materializeLWECt <| Fin.foldl m_in
-    (fun acc j =>
-      let cj := cts[j.val]
-      let wj : ZMod q := (w j : ZMod q)
-      materializeLWECt ⟨fun k => acc.mask k + wj * cj.mask k, acc.body + wj * cj.body⟩)
-    init
+  lweAffineComb P_tot w bias (fun j => cts[j.val])
 
 /-- Homomorphic quantized affine layer returning a `Vector` of materialized `LWECiphertext`s. -/
 @[expose] def tfheLinearLayer {m_in m_out n q : ℕ} (P_tot : ℕ) (layer : QuantLayer m_in m_out)
     (cts : Vector (LWECiphertext n q) m_in) : Vector (LWECiphertext n q) m_out :=
   Vector.ofFn fun i => tfheLinearNeuron P_tot (layer.weight i) (layer.bias i) cts
-
-private theorem phase_tfheLinearNeuron_foldl {m_in n q : ℕ} (P_tot : ℕ)
-    (s : Fin n → ZMod q) (w : Fin m_in → ℤ) (bias : ℤ)
-    (cts : Vector (LWECiphertext n q) m_in) (x : Fin m_in → ℤ) (e : Fin m_in → ℤ)
-    (hcts : ∀ j : Fin m_in,
-      cts[j.val].phase s = ((x j * (q / P_tot : ℕ) + e j : ℤ) : ZMod q))
-    (r : ℕ) (hr : r ≤ m_in) :
-    (Fin.foldl r
-        (fun acc (j : Fin r) =>
-          let cj := cts[j.val]'(j.isLt.trans_le hr)
-          let wj : ZMod q := (w ⟨j.val, j.isLt.trans_le hr⟩ : ZMod q)
-          materializeLWECt ⟨fun k => acc.mask k + wj * cj.mask k, acc.body + wj * cj.body⟩)
-        (⟨0, ((bias * (q / P_tot : ℕ) : ℤ) : ZMod q)⟩ : LWECiphertext n q)).phase s =
-      (((bias + ∑ j : Fin r, w ⟨j.val, j.isLt.trans_le hr⟩ * x ⟨j.val, j.isLt.trans_le hr⟩) *
-            (q / P_tot : ℕ) +
-          ∑ j : Fin r, w ⟨j.val, j.isLt.trans_le hr⟩ * e ⟨j.val, j.isLt.trans_le hr⟩ : ℤ) :
-        ZMod q) := by
-  induction r with
-  | zero => simp [LWECiphertext.phase]
-  | succ r ih =>
-    let j0 : Fin m_in := ⟨r, hr⟩
-    rw [Fin.foldl_succ_last, Fin.sum_univ_castSucc, Fin.sum_univ_castSucc]
-    simp only [Fin.val_castSucc, Fin.val_last, materializeLWECt_eq, LWECiphertext.phase,
-      dotProduct, add_mul, Finset.sum_add_distrib, mul_assoc, ← Finset.mul_sum]
-    have hprev := ih (Nat.le_of_succ_le hr)
-    have hcur := hcts j0
-    simp only [LWECiphertext.phase, dotProduct, materializeLWECt_eq] at hprev hcur
-    rw [eq_add_of_sub_eq hprev, eq_add_of_sub_eq hcur]
-    simp only [j0, Int.cast_add, Int.cast_mul, Int.cast_natCast]
-    ring
 
 /-- **Phase identity and additive `ℓ₁`-weighted noise bound for `tfheLinearLayer`**: each output
 neuron encrypts `quantLinearNeuron (layer.weight i) (layer.bias i) x` at scale `⌊q / P_tot⌋` with
@@ -240,9 +206,9 @@ theorem tfheLinearLayer_phase_and_noise_le {m_in m_out n q : ℕ} (P_tot B_in : 
           ZMod q) ∧
       |e_i| ≤ ((∑ j : Fin m_in, (layer.weight i j).natAbs) * B_in : ℕ) := by
   refine ⟨∑ j : Fin m_in, layer.weight i j * e j, ?_, ?_⟩
-  · simpa only [tfheLinearLayer, Vector.getElem_ofFn, tfheLinearNeuron, materializeLWECt_eq,
-      quantLinearNeuron] using
-      phase_tfheLinearNeuron_foldl P_tot s (layer.weight i) (layer.bias i) cts x e hcts m_in le_rfl
+  · simpa only [tfheLinearLayer, Vector.getElem_ofFn, tfheLinearNeuron, quantLinearNeuron] using
+      phase_lweAffineComb P_tot s (layer.weight i) (layer.bias i) (fun j => cts[j.val]) x e
+        (fun j _ => hcts j)
   · calc |∑ j : Fin m_in, layer.weight i j * e j|
         ≤ ∑ j : Fin m_in, |layer.weight i j * e j| := Finset.abs_sum_le_sum_abs _ _
       _ ≤ ∑ j : Fin m_in, ((layer.weight i j).natAbs : ℤ) * (B_in : ℤ) :=
