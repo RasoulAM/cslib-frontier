@@ -73,14 +73,20 @@ BFV, BGV, and CKKS (background: [AsharovJainLopezAltTromerVaikuntanathanWichs201
   from `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Noise.lean`, and
   `RLWE.toOuterMeasure_polyOfCoeffLaw_le` / `RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le` from
   `CslibFrontier/Crypto/Computational/RLWE/SubGaussian.lean`.
-* Coprimality, budget, `0 < t` (for both BFV and BGV), and error-tail/sub-Gaussian premises are
-  guarded by `d ≠ 0 → t ≠ 1 →` for BFV/BGV and `m ≠ 0 →` for CKKS (except `hM` and `hE`, which
-  quantify over `Fin (2 ^ m / 2)` and are vacuous at `m = 0`), with the upper bounds collapsing to
-  `0` on `d = 0 ∨ t = 1` and `m = 0`. Decomposition (`q ≤ 2 ^ (ℓ * b)`) and rotation-key
-  tail/sub-Gaussian premises are additionally guarded on `n ≠ 0 →`, with `δ_rot` omitted at
-  `n = 0`. Sub-Gaussian corollaries require no positivity premise on `σ_rot, σ_e : ℝ≥0`: at `σ = 0`,
-  Lean's real division yields `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`, giving a valid trivial
-  upper bound.
+* `mkAutBGVDecodeErrorGame` fails closed (`PMF.pure true`, failure probability `1`) unless
+  `Nat.Coprime t q`, ruling out common factors `p ∣ gcd(t, q)` under which forming
+  `2 ^ b • entry_0 - entry_1` modulo `p` on `mkAutKeysLaw t` cancels both `2 ^ b • τ_g(s_i)` and
+  all `t`-scaled errors. Accordingly, all `mkAutBGVDecodeErrorGame` bounds, shift-sharpness
+  theorems, and `[Fact t.Prime]` SIMD game equalities require `Nat.Coprime t q` (trivially
+  discharged at `t = 1`).
+* Galois coprimality (`Nat.Coprime g d`), budget, `0 < t` (for both BFV and BGV), and
+  error-tail/sub-Gaussian premises are guarded by `d ≠ 0 → t ≠ 1 →` for BFV/BGV and `m ≠ 0 →` for
+  CKKS (except `hM` and `hE`, which quantify over `Fin (2 ^ m / 2)` and are vacuous at `m = 0`),
+  with the upper bounds collapsing to `0` on `d = 0 ∨ t = 1` (under `Nat.Coprime t q` for BGV) and
+  `m = 0`. Decomposition (`q ≤ 2 ^ (ℓ * b)`) and rotation-key tail/sub-Gaussian premises are
+  additionally guarded on `n ≠ 0 →`, with `δ_rot` omitted at `n = 0`. Sub-Gaussian corollaries
+  require no positivity premise on `σ_rot, σ_e : ℝ≥0`: at `σ = 0`, Lean's real division yields
+  `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`, giving a valid trivial upper bound.
 * Computational RLWE key-hiding, adaptive `IND-CPA^D` queries, RNS decompositions, and multi-key
   bootstrapping are outside scope.
 
@@ -525,7 +531,8 @@ theorem mkAutBFVDecodeErrorGame_batchEquiv_swap_eq {n m t q ℓ : ℕ} [Fact t.P
 /-! ### 3. Multi-Key BGV Automorphism Decoding-Error Games -/
 
 /-- Probabilistic 1-round smudged decoding-error game for `mkAutomorphKeySwitch` on a joint fresh
-`n`-party multi-key BGV ciphertext: draws party secrets `s ← secretLaw`, `η = t` rotation keys
+`n`-party multi-key BGV ciphertext: fails closed (`PMF.pure true`) unless `Nat.Coprime t q`;
+otherwise draws party secrets `s ← secretLaw`, `η = t` rotation keys
 `rks ← mkAutKeysLaw t b g hg s rotErrLaw`, uniform per-party masks `a : Fin n → _`, input error
 `e ← errLaw`, and `n` independent smudging polynomials, and tests whether `bgvDecrypt` fails to
 recover `τ_g(m)`. -/
@@ -533,44 +540,48 @@ recover `τ_g(m)`. -/
     (hg : Odd g) (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) (errLaw : PMF (Negacyclic ℤ d))
     (m : Negacyclic (ZMod t) d) : Game :=
-  secretLaw.bind fun s =>
-    (mkAutKeysLaw t b g hg s rotErrLaw).bind fun rks =>
-      (Probability.PMF.uniformOfFintype (Fin n → Negacyclic (ZMod q) d)).bind fun a =>
-        errLaw.bind fun e =>
-          (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
-            let ct : MKCiphertext n d q :=
-              ⟨a, (∑ i, a i * s i) + castPoly (centerLiftPoly m + (t : ℤ) • e)⟩
-            let ct' := mkAutomorphKeySwitch b ℓ g hg rks ct
-            _root_.PMF.pure (decide
-              (bgvDecrypt t ct' (fun i => mkPartial t ct' i (s i) (e_sm i)) ≠
-                galoisAutomorph g hg m))
+  if Nat.Coprime t q then
+    secretLaw.bind fun s =>
+      (mkAutKeysLaw t b g hg s rotErrLaw).bind fun rks =>
+        (Probability.PMF.uniformOfFintype (Fin n → Negacyclic (ZMod q) d)).bind fun a =>
+          errLaw.bind fun e =>
+            (Probability.PMF.iid (ThresholdFHE.polyUniformPMF d B_sm) n).bind fun e_sm =>
+              let ct : MKCiphertext n d q :=
+                ⟨a, (∑ i, a i * s i) + castPoly (centerLiftPoly m + (t : ℤ) • e)⟩
+              let ct' := mkAutomorphKeySwitch b ℓ g hg rks ct
+              _root_.PMF.pure (decide
+                (bgvDecrypt t ct' (fun i => mkPartial t ct' i (s i) (e_sm i)) ≠
+                  galoisAutomorph g hg m))
+  else _root_.PMF.pure true
 
-/-- On subsingleton plaintexts (`d = 0 ∨ t = 1`), `mkAutBGVDecodeErrorGame` fails with probability
-`0`. -/
+/-- On subsingleton plaintexts (`d = 0 ∨ t = 1`) with `Nat.Coprime t q`,
+`mkAutBGVDecodeErrorGame` fails with probability `0`. -/
 theorem succProbability_mkAutBGVDecodeErrorGame_eq_zero_of_deg {n d t q ℓ : ℕ} [NeZero q]
-    (b B_sm g : ℕ) (hg : Odd g) (hdeg : d = 0 ∨ t = 1)
+    (b B_sm g : ℕ) (hg : Odd g) (hcop_tq : Nat.Coprime t q) (hdeg : d = 0 ∨ t = 1)
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) (errLaw : PMF (Negacyclic ℤ d))
     (m : Negacyclic (ZMod t) d) :
-    (mkAutBGVDecodeErrorGame b B_sm g hg secretLaw rotErrLaw errLaw m).succProbability = 0 :=
-  succProbability_mkAut_subsingleton_eq_zero t b B_sm g hg hdeg secretLaw rotErrLaw errLaw _ _
+    (mkAutBGVDecodeErrorGame b B_sm g hg secretLaw rotErrLaw errLaw m).succProbability = 0 := by
+  rw [mkAutBGVDecodeErrorGame, ite_eq_left hcop_tq]
+  exact succProbability_mkAut_subsingleton_eq_zero t b B_sm g hg hdeg secretLaw rotErrLaw errLaw
+    _ _
 
-/-- At `t = 1`, `Negacyclic (ZMod 1) d` is a subsingleton, so `mkAutBGVDecodeErrorGame` fails with
-probability `0`. -/
+/-- At `t = 1`, `Negacyclic (ZMod 1) d` is a subsingleton (and `Nat.Coprime 1 q` holds), so
+`mkAutBGVDecodeErrorGame` fails with probability `0`. -/
 theorem succProbability_mkAutBGVDecodeErrorGame_t_one {n d q ℓ : ℕ} [NeZero q] (b B_sm g : ℕ)
     (hg : Odd g) (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) (errLaw : PMF (Negacyclic ℤ d))
     (m : Negacyclic (ZMod 1) d) :
     (mkAutBGVDecodeErrorGame b B_sm g hg secretLaw rotErrLaw errLaw m).succProbability = 0 :=
-  succProbability_mkAutBGVDecodeErrorGame_eq_zero_of_deg b B_sm g hg (Or.inr rfl) secretLaw
-    rotErrLaw errLaw m
+  succProbability_mkAutBGVDecodeErrorGame_eq_zero_of_deg b B_sm g hg (Nat.coprime_one_left q)
+    (Or.inr rfl) secretLaw rotErrLaw errLaw m
 
-/-- Guarded two-tail union bound for `mkAutBGVDecodeErrorGame`: coprimality, budget, `0 < t`, and
-error-tail premises are guarded on `d ≠ 0 → t ≠ 1 →`, decomposition and `hδrot` are additionally
-guarded on `n ≠ 0 →`, and the bound collapses to `0` on `d = 0 ∨ t = 1` (omitting `δ_rot` at
-`n = 0`). -/
+/-- Guarded two-tail union bound for `mkAutBGVDecodeErrorGame`: requires `Nat.Coprime t q`;
+Galois coprimality, budget, `0 < t`, and error-tail premises are guarded on `d ≠ 0 → t ≠ 1 →`,
+decomposition and `hδrot` are additionally guarded on `n ≠ 0 →`, and the bound collapses to `0` on
+`d = 0 ∨ t = 1` (omitting `δ_rot` at `n = 0`). -/
 theorem succProbability_mkAutBGVDecodeErrorGame_le {n d t q ℓ b B_rot B_e B_sm g : ℕ}
-    [NeZero q] (ht : d ≠ 0 → t ≠ 1 → 0 < t) (hg : Odd g)
+    [NeZero q] (hcop_tq : Nat.Coprime t q) (ht : d ≠ 0 → t ≠ 1 → 0 < t) (hg : Odd g)
     (hcop : d ≠ 0 → t ≠ 1 → Nat.Coprime g d)
     (hq_decomp : d ≠ 0 → t ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
@@ -584,8 +595,9 @@ theorem succProbability_mkAutBGVDecodeErrorGame_le {n d t q ℓ b B_rot B_e B_sm
     (hδe : d ≠ 0 → t ≠ 1 →
       errLaw.toOuterMeasure {e | ¬ ∀ l, |e.coeffs l| ≤ (B_e : ℤ)} ≤ δ_e) :
     (mkAutBGVDecodeErrorGame b B_sm g hg secretLaw rotErrLaw errLaw m).succProbability ≤
-      if d = 0 ∨ t = 1 then 0 else (if n = 0 then 0 else δ_rot) + δ_e :=
-  succProbability_mkAut_le_of_deg_or_good (B_rot := B_rot) (B_e := B_e) (B_sm := B_sm)
+      if d = 0 ∨ t = 1 then 0 else (if n = 0 then 0 else δ_rot) + δ_e := by
+  rw [mkAutBGVDecodeErrorGame, ite_eq_left hcop_tq]
+  exact succProbability_mkAut_le_of_deg_or_good (B_rot := B_rot) (B_e := B_e) (B_sm := B_sm)
     t b g hg secretLaw rotErrLaw errLaw _ _ hδrot hδe
     fun hd0 ht1 s a_rot e_rot a e e_sm hrot he hsm => by
       have : NeZero t := ⟨(ht hd0 ht1).ne'⟩
@@ -601,15 +613,15 @@ theorem succProbability_mkAutBGVDecodeErrorGame_le {n d t q ℓ b B_rot B_e B_sm
         (by simp only [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
         (BGV.abs_encrypt_phase_le m he) hsm (hbudget hd0 ht1)
 
-/-- Sub-Gaussian decoding-failure upper bound for `mkAutBGVDecodeErrorGame` under independent
-sub-Gaussian coordinate laws for rotation keys (`σ_rot`, guarded on `n ≠ 0 →`) and input errors
-(`σ_e`). -/
+/-- Sub-Gaussian decoding-failure upper bound for `mkAutBGVDecodeErrorGame` under `Nat.Coprime t q`
+and independent sub-Gaussian coordinate laws for rotation keys (`σ_rot`, guarded on `n ≠ 0 →`) and
+input errors (`σ_e`). -/
 theorem succProbability_mkAutBGVDecodeErrorGame_le_of_subgaussian
     {n d t q ℓ b B_rot B_e B_sm g : ℕ} [NeZero q]
     {Ω_rot Ω_e : Type*} [Finite Ω_rot] [Finite Ω_e]
     [MeasurableSpace Ω_rot] [MeasurableSingletonClass Ω_rot]
     [MeasurableSpace Ω_e] [MeasurableSingletonClass Ω_e]
-    (ht : d ≠ 0 → t ≠ 1 → 0 < t) (hg : Odd g)
+    (hcop_tq : Nat.Coprime t q) (ht : d ≠ 0 → t ≠ 1 → 0 < t) (hg : Odd g)
     (hcop : d ≠ 0 → t ≠ 1 → Nat.Coprime g d)
     (hq_decomp : d ≠ 0 → t ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
@@ -631,7 +643,7 @@ theorem succProbability_mkAutBGVDecodeErrorGame_le_of_subgaussian
           (2 * Real.exp (-((B_rot + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rot : ℝ) ^ 2))))) +
         Real.toNNReal ((d : ℝ) *
           (2 * Real.exp (-((B_e + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_e : ℝ) ^ 2)))) :=
-  succProbability_mkAutBGVDecodeErrorGame_le ht hg hcop hq_decomp secretLaw _ _ m hbudget
+  succProbability_mkAutBGVDecodeErrorGame_le hcop_tq ht hg hcop hq_decomp secretLaw _ _ m hbudget
     (fun hd0 ht1 hn0 => by
       simpa only [Fintype.card_fin, mul_assoc] using
         RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le μ_rot val_rot σ_rot B_rot
@@ -639,11 +651,11 @@ theorem succProbability_mkAutBGVDecodeErrorGame_le_of_subgaussian
     (fun hd0 ht1 => RLWE.toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hd0 ht1))
 
 /-- Exact `= 1` overflow-shift sharpness for `mkAutBGVDecodeErrorGame`: shifting `errLaw` by
-`((q / t : ℕ) : ℤ) • 1` when `0 < d` and `¬ t ∣ q` (`0 < t` derived from `hbudget`) forces every
-supported sample to decrypt to `τ_g(m) - (q : ZMod t) • 1 ≠ τ_g(m)`. -/
+`((q / t : ℕ) : ℤ) • 1` when `0 < d`, `1 < t`, and `Nat.Coprime t q` forces every supported sample
+to decrypt to `τ_g(m) - (q : ZMod t) • 1 ≠ τ_g(m)`. -/
 theorem succProbability_mkAutBGVDecodeErrorGame_shift_eq_one
     {n d t q ℓ b B_rot B_e B_sm g : ℕ} [NeZero q]
-    (hd : 0 < d) (hdvd : ¬ t ∣ q) (hg : Odd g) (hcop : Nat.Coprime g d)
+    (hd : 0 < d) (ht : 1 < t) (hcop_tq : Nat.Coprime t q) (hg : Odd g) (hcop : Nat.Coprime g d)
     (hq_decomp : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) d))
     (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)) (errLaw : PMF (Negacyclic ℤ d))
@@ -656,14 +668,14 @@ theorem succProbability_mkAutBGVDecodeErrorGame_shift_eq_one
     let e_shift : Negacyclic ℤ d := ((q / t : ℕ) : ℤ) • (1 : Negacyclic ℤ d)
     (mkAutBGVDecodeErrorGame b B_sm g hg secretLaw rotErrLaw
       (errLaw.map (· + e_shift)) m).succProbability = 1 := by
-  have ht : 0 < t := Nat.pos_of_ne_zero fun ht0 => by
-    subst ht0
-    simp only [Nat.zero_div, zero_mul, Nat.zero_add, Nat.mod_zero] at hbudget
+  have : NeZero t := ⟨(Nat.zero_lt_of_lt ht).ne'⟩
+  have hdvd : ¬ t ∣ q := fun h => by
+    have hg1 : Nat.gcd t q = 1 := hcop_tq.gcd_eq_one
+    rw [Nat.gcd_eq_left h] at hg1
     omega
-  have : NeZero t := ⟨ht.ne'⟩
   intro e_shift
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  unfold mkAutBGVDecodeErrorGame
+  rw [mkAutBGVDecodeErrorGame, ite_eq_left hcop_tq]
   simp only [mkAutKeysLaw_bind, _root_.PMF.bind_map, Function.comp_def]
   refine (toOuterMeasure_mkAut_bind_le (B_rot := B_rot) (B_e := B_e) (B_sm := B_sm)
     secretLaw rotErrLaw errLaw {false} 0 0 hδrot hδe _
@@ -693,10 +705,10 @@ theorem succProbability_mkAutBGVDecodeErrorGame_shift_eq_one
     not_false_eq_true]
 
 /-- Exact game equality linking `mkAutBGVDecodeErrorGame` at `g = Nat.powMod 5 step (2 * 2 ^ m)` to
-the SIMD row-rotation failure event. -/
+the SIMD row-rotation failure event under `Nat.Coprime t q`. -/
 theorem mkAutBGVDecodeErrorGame_batchEquiv_rot_eq {n m t q ℓ : ℕ} [Fact t.Prime] [NeZero q]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
-    (b B_sm step : ℕ)
+    (hcop_tq : Nat.Coprime t q) (b B_sm step : ℕ)
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
     (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (errLaw : PMF (Negacyclic ℤ (2 ^ m))) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) :
@@ -721,13 +733,13 @@ theorem mkAutBGVDecodeErrorGame_batchEquiv_rot_eq {n m t q ℓ : ℕ} [Fact t.Pr
     (fun row col => u row (SlotBatching.rotCol step col)) fun row col => by
       rw [galoisAutomorph_powMod_five, SlotBatching.batchEquiv_galois_five_pow,
         RingEquiv.apply_symm_apply]
-  simp only [mkAutBGVDecodeErrorGame, mU, hiff]
+  simp only [mkAutBGVDecodeErrorGame, ite_eq_left hcop_tq, mU, hiff]
 
 /-- Exact game equality linking `mkAutBGVDecodeErrorGame` at `g = 2 * 2 ^ m - 1` to the SIMD
-row-swap failure event. -/
+row-swap failure event under `Nat.Coprime t q`. -/
 theorem mkAutBGVDecodeErrorGame_batchEquiv_swap_eq {n m t q ℓ : ℕ} [Fact t.Prime] [NeZero q]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
-    (b B_sm : ℕ)
+    (hcop_tq : Nat.Coprime t q) (b B_sm : ℕ)
     (secretLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
     (rotErrLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
     (errLaw : PMF (Negacyclic ℤ (2 ^ m))) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t) :
@@ -751,7 +763,7 @@ theorem mkAutBGVDecodeErrorGame_batchEquiv_swap_eq {n m t q ℓ : ℕ} [Fact t.P
   have hiff := mkAut_batchEquiv_ne_iff hm ζ hprim g hg u
     (fun row col => u row.rev col) fun row col => by
       rw [SlotBatching.batchEquiv_galois_swap, RingEquiv.apply_symm_apply]
-  simp only [mkAutBGVDecodeErrorGame, mU, hiff]
+  simp only [mkAutBGVDecodeErrorGame, ite_eq_left hcop_tq, mU, hiff]
 
 /-! ### 4. Multi-Key CKKS Slot-Rotation Decoding-Error Game -/
 
@@ -1099,7 +1111,7 @@ private example :
     (Nat.coprime_two_right.mpr (odd_two_mul_two_pow_sub_one 2)).pow_right 2
   have hle := succProbability_mkAutBGVDecodeErrorGame_le_of_subgaussian
     (n := 2) (d := 4) (t := 17) (q := q) (ℓ := 6) (b := 4) (B_rot := 5) (B_e := 5) (B_sm := 1)
-    (g := g) (fun _ _ => by decide) (odd_two_mul_two_pow_sub_one 2) (fun _ _ => hcop)
+    (g := g) (by decide) (fun _ _ => by decide) (odd_two_mul_two_pow_sub_one 2) (fun _ _ => hcop)
     (fun _ _ _ => by decide) sLaw
     witCoinVal (fun _ => Probability.PMF.uniformOfFintype Bool) 1
     (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
@@ -1113,7 +1125,7 @@ private example :
   exact ⟨by decide, hle.trans_lt hlt,
     succProbability_mkAutBGVDecodeErrorGame_shift_eq_one
       (n := 2) (d := 4) (t := 17) (q := q) (ℓ := 6) (b := 4) (B_rot := 1) (B_e := 1) (B_sm := 1)
-      (g := g) (by decide) (by decide) (odd_two_mul_two_pow_sub_one 2) hcop
+      (g := g) (by decide) (by decide) (by decide) (odd_two_mul_two_pow_sub_one 2) hcop
       (fun _ => by decide) sLaw rLaw eLaw mA (by decide)
       (fun _ => witCoinMat_tail_zero) witCoinPoly_tail_zero⟩
 
@@ -1215,8 +1227,8 @@ private example :
      succProbability_mkAutBGVDecodeErrorGame_t_one 0 0 5 (by decide) _ _ _ _,
      succProbability_mkAutBFVDecodeErrorGame_eq_zero_of_deg 0 0 5 (by decide) (Or.inl rfl)
        _ _ _ _,
-     succProbability_mkAutBGVDecodeErrorGame_eq_zero_of_deg 0 0 5 (by decide) (Or.inl rfl)
-       _ _ _ _,
+     succProbability_mkAutBGVDecodeErrorGame_eq_zero_of_deg 0 0 5 (by decide) (by decide)
+       (Or.inl rfl) _ _ _ _,
      succProbability_mkAutCKKSDecodeErrorGame_zero 0 0 0 _ _ _ _ 1 _ 0,
      by
        simpa only [show ¬ ((4 : ℕ) = 0 ∨ (17 : ℕ) = 1) by decide, ↓reduceIte, zero_add] using
@@ -1228,8 +1240,8 @@ private example :
      by
        simpa only [show ¬ ((4 : ℕ) = 0 ∨ (17 : ℕ) = 1) by decide, ↓reduceIte, zero_add] using
          succProbability_mkAutBGVDecodeErrorGame_le (B_rot := 0) (B_e := 0) (B_sm := 0)
-           (δ_rot := 0) (δ_e := 0) (fun _ _ => by decide) (by decide) (fun _ _ => by decide)
-           (fun _ _ h => absurd rfl h) _ rN0 _ mN0
+           (δ_rot := 0) (δ_e := 0) (by decide) (fun _ _ => by decide) (by decide)
+           (fun _ _ => by decide) (fun _ _ h => absurd rfl h) _ rN0 _ mN0
            (fun _ _ => by norm_num [mkAutomorphNoiseBound])
            (fun _ _ h => absurd rfl h) (fun _ _ => he0),
      by
@@ -1240,5 +1252,50 @@ private example :
            (fun _ => by norm_num [mkAutomorphNoiseBound])
            (fun _ => by norm_num [mkAutomorphNoiseBound])
            (fun _ h => absurd rfl h) (fun _ => he0)⟩
+
+-- W5 (Negative boundary check for `Nat.Coprime t q` in `mkAutBGVDecodeErrorGame`):
+-- At `n = 2, m = 2, d = 4, t = 17, q = 17 * 2 ^ 18, b = 4, ℓ = 6, B_sm = 1`, `¬ Nat.Coprime t q`:
+-- (a) `mkAutBGVDecodeErrorGame` fails closed with `succProbability = 1`; and
+-- (b) on any `kskEncrypt 4 s (τ_g s) a (fun j => (17 : ℤ) • e j)` key, projecting
+-- `2 ^ 4 • entry_0 - entry_1` modulo `17` cancels both `2 ^ 4 • τ_g s` and all `17`-scaled errors,
+-- leaving the noiseless linear equation `twoLimbMask * (s mod 17) = twoLimbBody`.
+private example :
+    let q : ℕ := 17 * 2 ^ 18
+    let g : ℕ := Nat.powMod 5 1 (2 * 2 ^ 2)
+    let hg : Odd g := odd_powMod_five 2 1
+    let sLaw := Probability.PMF.uniformOfFintype (Fin 2 → Negacyclic (ZMod q) 4)
+    let rLaw : PMF (Fin 2 → Fin 6 → Negacyclic ℤ 4) := _root_.PMF.pure 0
+    let eLaw : PMF (Negacyclic ℤ 4) := _root_.PMF.pure 0
+    let m0 : Negacyclic (ZMod 17) 4 := 0
+    let proj := mapPoly (ZMod.castHom (by decide : 17 ∣ q) (ZMod 17)) (d := 4)
+    ¬ Nat.Coprime 17 q ∧
+      (mkAutBGVDecodeErrorGame 4 1 g hg sLaw rLaw eLaw m0).succProbability = 1 ∧
+      ∀ (s : Negacyclic (ZMod q) 4) (a : Fin 6 → Negacyclic (ZMod q) 4)
+        (e : Fin 6 → Negacyclic ℤ 4),
+        let rk := kskEncrypt 4 s (galoisAutomorph g hg s) a fun j => (17 : ℤ) • e j
+        let mask2 := (2 ^ 4 : ZMod q) • (rk.entries 0).mask - (rk.entries 1).mask
+        let body2 := (2 ^ 4 : ZMod q) • (rk.entries 0).body - (rk.entries 1).body
+        proj mask2 * proj s = proj body2 := by
+  intro q g hg sLaw rLaw eLaw m0 proj
+  refine ⟨by decide, ?_, fun s a e => ?_⟩
+  · rw [mkAutBGVDecodeErrorGame, ite_eq_right (by decide : ¬ Nat.Coprime 17 q)]
+    simp [Game.succProbability]
+  · have hproj_zero : ∀ p : Negacyclic ℤ 4, proj (castPoly (q := q) ((17 : ℤ) • p)) = 0 := by
+      intro p
+      ext r
+      simp only [proj, coeffs_mapPoly, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
+        Int.coe_castRingHom, map_mul, map_intCast, map_ofNat,
+        Negacyclic.coeffs_zero, Pi.zero_apply]
+      have h17 : (17 : ZMod 17) = 0 := by decide
+      rw [h17, zero_mul]
+    have hsmul : ∀ (c : ZMod q) (p : Negacyclic (ZMod q) 4),
+        proj (c • p) = ZMod.castHom (by decide : 17 ∣ q) (ZMod 17) c • proj p :=
+      fun c p => mapPoly_smul _ c p
+    have h0 : (0 : Fin 6).val = 0 := rfl
+    have h1 : (1 : Fin 6).val = 1 := rfl
+    dsimp only
+    simp only [kskEncrypt, h0, h1, Nat.zero_mul, pow_zero, one_smul, one_mul, map_sub, map_add,
+      map_mul, hsmul, hproj_zero, add_zero, smul_add, sub_mul, smul_mul_assoc]
+    abel
 
 end Cslib.Crypto.RLWE.MultiKey
