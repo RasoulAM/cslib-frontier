@@ -19,10 +19,10 @@ public import CslibFrontier.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.
 
 Re-export facade for Part 1 of 3 in the Word-RAM formalization of Holm, de Lichtenberg, and
 Thorup's deterministic fully dynamic undirected graph connectivity algorithm
-[HolmDeLichtenbergThorup2001] (with amortized hierarchy accounting following [CLRS2009] and dynamic
-connectivity specification conventions following [PatrascuDemaine2006]). Parts 2–3 (#13865) build
-the Euler-tour forest, level promotion, and full Word-RAM realization atop the primitives proved
-here, organized into cohesive submodules:
+[HolmDeLichtenbergThorup2001] (with amortized hierarchy accounting following [CLRS2009], in the
+context of the `Ω(log n)` cell-probe lower bound for dynamic connectivity
+[PatrascuDemaine2006]). Parts 2-3 build the Euler-tour forest, level promotion, and full Word-RAM
+realization atop the primitives proved here, organized into cohesive submodules:
 
 1. **Abstract Dynamic Connectivity Specification (`EulerTourAVL.Spec`):** `ConnectivityState`,
    `ConnectivityOp`, `connectivityValid`, computable BFS reachability `reachBool` with

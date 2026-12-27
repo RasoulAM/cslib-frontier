@@ -652,6 +652,12 @@ theorem QuiescentInv.approx_bound (hq : QuiescentInv P base mem) :
 @[expose] def QuiescentInv.abstractState (hq : QuiescentInv P base mem) : AbstractState P where
   graph := memGraph P base mem
   handleEdge := memHandleEdge P base mem
+  handles_inj := fun h₁ h₂ ⟨u, v⟩ hh₁ hh₂ => by
+    obtain ⟨ha₁, hu₁, hv₁⟩ := (memHandleEdge_eq_some_iff h₁ u v).mp hh₁
+    obtain ⟨ha₂, hu₂, hv₂⟩ := (memHandleEdge_eq_some_iff h₂ u v).mp hh₂
+    exact hq.pool.simple h₁ h₂ ha₁ ha₂ (hu₁.trans hu₂.symm) (hv₁.trans hv₂.symm)
+  graph_iff_handle := fun e => by
+    simp only [memGraph, decide_eq_true_eq]
   matching := memMatching P base mem
   isMatching := by exact MatchInv.isMatching hq.matchInv
   approx_bound := hq.approx_bound

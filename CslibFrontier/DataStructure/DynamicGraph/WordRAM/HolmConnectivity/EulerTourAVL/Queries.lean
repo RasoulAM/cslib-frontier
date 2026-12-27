@@ -393,7 +393,7 @@ private theorem spineMatches_setF_mask {x v : ℕ} {M : LevelMem n}
 
 /-- One step of `updateAncStepP` refreshes `mask` at `x` and returns its parent `par`. -/
 private theorem updateAncStepP_spec {x par x0 : ℕ} {l r : NodeTree} {s : Memory.State}
-    (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier) (hwords : Fits w (4 * n + 32))
+    (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier) (hwords : Fits w 3)
     (hnil : (LevelMem.ofMem n base ℓ s.mem).NilZero)
     (hown : ∀ i, (LevelMem.ofMem n base ℓ s.mem).ownMask i ≤ 3)
     (hx1 : 1 ≤ x) (hx2 : x ≤ 3 * n) (hnl : x ∉ l.inorder) (hnr : x ∉ r.inorder)
@@ -417,8 +417,8 @@ private theorem updateAncStepP_spec {x par x0 : ℕ} {l r : NodeTree} {s : Memor
   have hnewM_eq : newM = (NodeTree.node x l r).aggMask own := by
     simp only [newM, NodeTree.aggMask]
     rw [Nat.or_assoc, Nat.or_comm (r.aggMask _), ← Nat.or_assoc]
-  have hfitM : Fits w newM := hwords.of_le
-    ((hnewM_eq ▸ NodeTree.aggMask_le_three hown (.node x l r)).trans (by omega))
+  have hfitM : Fits w newM :=
+    hwords.of_le (hnewM_eq ▸ NodeTree.aggMask_le_three hown (.node x l r))
   dsimp only [updateAncStepP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one]
   refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + (1 + (1 + 1)))))) (by decide)
@@ -448,7 +448,7 @@ private theorem updateAncStepP_spec {x par x0 : ℕ} {l r : NodeTree} {s : Memor
 
 /-- Loop specification of `updateAncestorsP`: refreshes `mask` along `x :: ctx` in
 `≤ 7 * (ctx.length + 1)` memory operations. -/
-private theorem updateAncestorsLoop_spec {x0 : ℕ} (hwords : Fits w (4 * n + 32)) :
+private theorem updateAncestorsLoop_spec {x0 : ℕ} (hwords : Fits w 3) :
     ∀ (ctx : List ZipperFrame) (fuel x : ℕ) (l r : NodeTree) (s : Memory.State),
       ctx.length + 1 ≤ fuel →
       levelBase base n ℓ + levelStride n ≤ s.frontier →
@@ -515,7 +515,7 @@ private theorem updateAncestorsLoop_spec {x0 : ℕ} (hwords : Fits w (4 * n + 32
 /-- Canonical `Memory.Triple` specification of `updateAncestorsP` after updating `ownMask[x]`:
 restores `t.Matches` in `≤ 7 * t.ht` memory operations. -/
 theorem updateAncestorsP_spec {x : ℕ} {t : NodeTree} {s : Memory.State}
-    (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier) (hwords : Fits w (4 * n + 32))
+    (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier) (hwords : Fits w 3)
     (hnil : (LevelMem.ofMem n base ℓ s.mem).NilZero)
     (hown : ∀ i, (LevelMem.ofMem n base ℓ s.mem).ownMask i ≤ 3)
     (hnd : t.inorder.Nodup) (hx : x ∈ t.inorder)
