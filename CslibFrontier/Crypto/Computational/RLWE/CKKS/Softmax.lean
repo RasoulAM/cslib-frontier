@@ -208,7 +208,8 @@ noncomputable def ckksSoftmax {m : ℕ} (P : LeveledParams m)
 theorem ckksSoftmax_exp_phase_and_error_le {m r_exp ℓ_out : ℕ} (P : LeveledParams m)
     {s_key : Negacyclic ℤ (2 ^ m)}
     {rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
-    (hrlk : P.ValidRelinKeys s_key rlk) (c : ℝ)
+    (hs : r_exp = 0 → ∀ i, |s_key.coeffs i| ≤ P.secretBound)
+    (hrlk : r_exp ≠ 0 → P.ValidRelinKeys s_key rlk) (c : ℝ)
     (ct_x : Ciphertext (2 ^ m) (P.q (ℓ_out + r_exp + 1)))
     (v_x : Negacyclic ℤ (2 ^ m)) (x : Fin (2 ^ m / 2) → ℝ) {B E_in : ℝ}
     (hx : ∀ i, |x i - c| ≤ B)
@@ -231,8 +232,8 @@ theorem ckksSoftmax_exp_phase_and_error_le {m r_exp ℓ_out : ℕ} (P : LeveledP
       (P.Δ (ℓ_out + r_exp + 1) : ℂ) * ((x j - c : ℝ) : ℂ)‖ ≤ E_in + 1 / 2 := by
     rw [map_sub, Pi.sub_apply, Complex.ofReal_sub, mul_sub, sub_sub_sub_comm]
     exact (norm_sub_le _ _).trans (add_le_add (hE_in j) (hE_c j))
-  exact ckksExp_phase_and_error_le P s_key rlk r_exp ℓ_out (fun _ => hrlk.secret_le)
-    (fun _ => hrlk) _ (v_x - v_c) (fun i => x i - c) hph_sh hx hE_sh
+  exact ckksExp_phase_and_error_le P s_key rlk r_exp ℓ_out hs hrlk _ (v_x - v_c)
+    (fun i => x i - c) hph_sh hx hE_sh
 
 /-- Phase identity and canonical-embedding `ℓ_∞` error bound for `ckksSoftmax` against
 `softmaxApprox r_exp r_inv (fun i => x i - c) j`. Holds for all `m : ℕ`; rotation-key hypotheses
@@ -265,8 +266,8 @@ theorem ckksSoftmax_phase_and_error_le {m r_exp r_inv ℓ : ℕ} (P : LeveledPar
         ckksSoftmaxErr P r_exp r_inv ℓ B M_y E_in := by
   let ℓ_sum := ℓ + 1 + r_inv
   let ct_e := ckksExp P rlk r_exp ℓ_sum (ct_x - ckksScalar P (ℓ_sum + r_exp + 1) c)
-  obtain ⟨v_e, hph_e, hE_e⟩ :=
-    ckksSoftmax_exp_phase_and_error_le (ℓ_out := ℓ_sum) P hrlk c ct_x v_x x hx hph hE_in
+  obtain ⟨v_e, hph_e, hE_e⟩ := ckksSoftmax_exp_phase_and_error_le (ℓ_out := ℓ_sum) P
+    (fun _ => hrlk.secret_le) (fun _ => hrlk) c ct_x v_x x hx hph hE_in
   have hM_e j : |expApprox r_exp (x j - c)| ≤ Real.exp B := abs_expApprox_le_exp_of_abs_le (hx j)
   obtain ⟨v_a, hph_a, hE_a⟩ := ckksDropLevels_phase_and_error_le P r_inv (ℓ + 1)
     (fun _ => hrlk.secret_le) ct_e v_e (fun j => expApprox r_exp (x j - c))

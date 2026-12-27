@@ -32,11 +32,11 @@ scaled dot-product self-attention `Softmax(Q · Kᵀ / √r) · V` over fully pa
 
 1. **Homomorphic scaled matrix transpose (`transposeDiags`, `ckksMatTranspose`,
    `ckksMatTransposeErr`)**: folds `α = 1 / √r` directly into the encoded diagonals of
-   `matTranspose r` (saving one multiplicative level) across at most `2 * r - 1` cyclic diagonals
+   matTranspose r (saving one multiplicative level) across at most `2 * r - 1` cyclic diagonals
    (`2 * r - 2` nonzero rotation keys; `0` at `r ≤ 1`).
 2. **Homomorphic row-wise sum & row-wise softmax (`rowSoftmaxApprox`, `exactRowSoftmax`,
    `ckksRowSoftmax`, `ckksRowSoftmaxErr`)**: computes all row sums simultaneously using
-   `rowSumMat r` (row `ℓ₁`-norm `r`, sharing the diagonal support-bound set `sigmaDiags r` of
+   rowSumMat r (row `ℓ₁`-norm `r`, sharing the diagonal support-bound set `sigmaDiags r` of
    cardinality `2 * r - 1` with `2 * r - 2` nonzero rotation keys), drops the numerator `r_inv + 1`
    levels, and divides via `ckksDiv` against `Cslib.ForMathlib.softmax`.
 3. **End-to-end scaled dot-product self-attention (`exactAttention`, `ckksSelfAttention`,
@@ -447,6 +447,61 @@ private theorem castDiags_nonzero_iff_of_mem {m r : ℕ} (hr : r * r = 2 ^ m / 2
     exact ⟨finCongr hr x, Finset.mem_map.mpr ⟨x, hx, rfl⟩,
       by simpa only [finCongr_apply, Fin.val_cast] using hne⟩
 
+private theorem sparseCastMat_phase_and_error_le {m r : ℕ} (P : LeveledParams m) (ℓ : ℕ)
+    (hr : r * r = 2 ^ m / 2) (hm : 1 ≤ m) (s : Negacyclic ℤ (2 ^ m))
+    (hs : ∀ i : Fin (2 ^ m), |s.coeffs i| ≤ P.secretBound)
+    (D : Finset (Fin (r * r)))
+    (hD_card : D.card = 2 * r - 1)
+    (hD_nz : 1 < r → ∃ δ ∈ D, δ.val ≠ 0)
+    (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) (P.q (ℓ + 1)) (P.ksLen (ℓ + 1)))
+    (hrk : ∀ δ ∈ castDiags hr D, δ.val ≠ 0 →
+      ∃ e : Fin (P.ksLen (ℓ + 1)) → Negacyclic ℤ (2 ^ m),
+        IsKSK P.b (castPoly (q := P.q (ℓ + 1)) s)
+          (galoisAutomorph (5 ^ δ.val) (Odd.pow odd_five) (castPoly (q := P.q (ℓ + 1)) s))
+          (rotPow δ) e ∧
+        ∀ j i, |(e j).coeffs i| ≤ P.kskBound)
+    (α : ℝ) (A : Matrix (Fin (r * r)) (Fin (r * r)) ℂ)
+    (hdiag : ∀ idx δ : Fin (r * r), δ ∉ D → A idx (idx + δ) = 0)
+    {M_row M_x E_in : ℝ} (hrow : ∀ idx : Fin (r * r), ∑ idx', ‖(α : ℂ) * A idx idx'‖ = M_row)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ + 1))) (v : Negacyclic ℤ (2 ^ m))
+    (x : Fin (2 ^ m / 2) → ℂ)
+    (hph : ct.phase (castPoly (q := P.q (ℓ + 1)) s) = castPoly (q := P.q (ℓ + 1)) v)
+    (hM_x : ∀ j : Fin (2 ^ m / 2), ‖x j‖ ≤ M_x)
+    (hE_in : ∀ j : Fin (2 ^ m / 2),
+      ‖embedInt (pow_ne_zero m two_ne_zero) v j - (P.Δ (ℓ + 1) : ℂ) * x j‖ ≤ E_in) :
+    let M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ := (α : ℂ) • castMat hr A
+    ∃ v' : Negacyclic ℤ (2 ^ m),
+      (sparseDiagLinearNoZeroRescale (P.q (ℓ + 1)) (P.q ℓ) P.b (castDiags hr D) rotPow
+        (fun δ => encode hm (P.Δ (ℓ + 1)) fun j => (α : ℂ) * castMat hr A j (j + δ))
+        ct).phase (castPoly (q := P.q ℓ) s) = castPoly (q := P.q ℓ) v' ∧
+      ∀ j : Fin (2 ^ m / 2),
+        ‖embedInt (pow_ne_zero m two_ne_zero) v' j - (P.Δ ℓ : ℂ) * M.mulVec x j‖ ≤
+          sparseDiagLinearRescaleErr m (P.q (ℓ + 1)) (P.q ℓ) P.b (P.ksLen (ℓ + 1))
+            (if 1 < r then P.kskBound else 0) P.secretBound (2 * r - 1) (P.Δ (ℓ + 1)) M_row
+            M_x E_in (((2 ^ m : ℕ) : ℝ) / 2) := by
+  let M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ := (α : ℂ) • castMat hr A
+  have hnz_iff := castDiags_nonzero_iff_of_mem hr D fun hr2 =>
+    let ⟨δ, hδ, hne⟩ := hD_nz hr2
+    ⟨δ, hδ, hne⟩
+  rw [castDiags] at hnz_iff
+  have hzero : ∀ j δ : Fin (2 ^ m / 2), δ ∉ castDiags hr D → M j (j + δ) = 0 := fun j δ hδ => by
+    simp only [M, Matrix.smul_apply, smul_eq_mul, castMat_diag_eq_zero hr D A hdiag j δ hδ,
+      mul_zero]
+  have hrow' (j : Fin (2 ^ m / 2)) : ∑ i : Fin (2 ^ m / 2), ‖M j i‖ = M_row := by
+    rw [← Equiv.sum_comp (finCongr hr)]
+    simpa only [M, Matrix.smul_apply, smul_eq_mul, castMat, Matrix.reindex_apply,
+      Matrix.submatrix_apply, Equiv.symm_apply_apply] using hrow ((finCongr hr).symm j)
+  obtain ⟨v', hph', hE'⟩ := sparseDiagLinearNoZero_phase_and_error_le P.b (P.ksLen (ℓ + 1))
+    P.kskBound P.secretBound (castDiags hr D) (P.q_pos (ℓ + 1)) (fun _ => P.q_le_gadget (ℓ + 1))
+    (P.Δ_pos (ℓ + 1)).le (P.scale_step ℓ) s hs rotPow hrk _ M hzero
+    (fun δ _ j => by
+      simpa only [M, Matrix.smul_apply, smul_eq_mul] using
+        norm_embedInt_encode_sub_le hm (P.Δ (ℓ + 1))
+          (fun j' => (α : ℂ) * castMat hr A j' (j' + δ)) j)
+    ct v x hph hM_x hE_in
+  exact ⟨v', hph', fun j => by
+    simpa only [M, hrow', castDiags, Finset.card_map, hD_card, hnz_iff] using hE' j⟩
+
 /-- Phase identity and canonical-embedding error bound for `ckksMatTranspose` against
 `matToVec (α • Aᵀ)`. Rotation-key premises are restricted strictly to nonzero active offsets
 `δ ∈ castDiags hr (transposeDiags r) ∧ δ.val ≠ 0`. -/
@@ -482,43 +537,27 @@ theorem ckksMatTranspose_phase_and_error_le {m r : ℕ} (P : LeveledParams m) (�
     exact ⟨0, by simp [ckksMatTranspose, hm0, Ciphertext.phase],
       fun j => ((finCongr hr).symm j).elim0⟩
   have hm : 1 ≤ m := one_le_of_fin_half (finCongr hr ⟨0, Nat.mul_pos hr_pos hr_pos⟩)
-  have hnz_iff := castDiags_nonzero_iff_of_mem hr (transposeDiags r) fun hr2 =>
-    ⟨⟨r - 1, by simpa using Nat.mul_lt_mul_of_lt_of_lt (by omega : r - 1 < r) hr2⟩, by
+  obtain ⟨v', hph', hE'⟩ := sparseCastMat_phase_and_error_le P ℓ hr hm s (hs hr_pos)
+    (transposeDiags r) (card_transposeDiags r)
+    (fun hr2 => ⟨⟨r - 1, by simpa using Nat.mul_lt_mul_of_lt_of_lt (by omega : r - 1 < r) hr2⟩, by
       simp only [transposeDiags, hr_pos.ne', ↓reduceDIte, Finset.mem_union, Finset.mem_image,
         Finset.mem_filter, Finset.mem_univ, true_and]
-      exact Or.inl (Or.inr ⟨⟨1, hr2⟩, by norm_num, by simp⟩), Nat.sub_ne_zero_of_lt hr2⟩
-  let M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ :=
-    (α : ℂ) • castMat hr (matTranspose (R := ℂ) r)
-  have hzero : ∀ j δ : Fin (2 ^ m / 2), δ ∉ castDiags hr (transposeDiags r) → M j (j + δ) = 0 :=
-    fun j δ hδ => by
-      simp only [M, Matrix.smul_apply, smul_eq_mul,
-        castMat_diag_eq_zero hr (transposeDiags r) (matTranspose (R := ℂ) r)
-          matTranspose_diag_eq_zero j δ hδ, mul_zero]
-  have hrow (j : Fin (2 ^ m / 2)) : ∑ i : Fin (2 ^ m / 2), ‖M j i‖ = |α| := by
-    simp only [M, Matrix.smul_apply, smul_eq_mul, norm_mul, Complex.norm_real, Real.norm_eq_abs,
-      ← Finset.mul_sum]
-    rw [← Equiv.sum_comp (finCongr hr)]
-    simp only [castMat, matTranspose, Matrix.reindex_apply, Matrix.submatrix_apply,
-      Equiv.symm_apply_apply, rowSelectMatrix_row_l1_norm, mul_one]
-  obtain ⟨v', hph', hE'⟩ := sparseDiagLinearNoZero_phase_and_error_le P.b (P.ksLen (ℓ + 1))
-    P.kskBound P.secretBound (castDiags hr (transposeDiags r)) (P.q_pos (ℓ + 1))
-    (fun _ => P.q_le_gadget (ℓ + 1)) (P.Δ_pos (ℓ + 1)).le (P.scale_step ℓ) s (hs hr_pos) rotPow
-    hrk _ M hzero (fun δ _ j => by
-      simpa only [M, Matrix.smul_apply, smul_eq_mul, mul_assoc] using
-        norm_embedInt_encode_sub_le hm (P.Δ (ℓ + 1))
-          (fun j' => (α : ℂ) * castMat hr (matTranspose (R := ℂ) r) j' (j' + δ)) j)
+      exact Or.inl (Or.inr ⟨⟨1, hr2⟩, by norm_num, by simp⟩), Nat.sub_ne_zero_of_lt hr2⟩)
+    rotPow hrk α (matTranspose (R := ℂ) r) matTranspose_diag_eq_zero (M_row := |α|)
+    (fun idx => by
+      simp only [norm_mul, Complex.norm_real, Real.norm_eq_abs, ← Finset.mul_sum,
+        matTranspose, rowSelectMatrix_row_l1_norm, mul_one])
     ct_A v_A (matToVec A ∘ (finCongr hr).symm) (hph_A hr_pos) (fun _ => hM_A _ _) hE_A
   refine ⟨v', by simpa only [ckksMatTranspose, hm, ↓reduceDIte] using hph', fun j => ?_⟩
-  have hmv : M.mulVec (matToVec A ∘ (finCongr hr).symm) j =
+  obtain ⟨⟨i₀, j₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
+  have hmv : ((α : ℂ) • castMat hr (matTranspose (R := ℂ) r)).mulVec
+      (matToVec A ∘ (finCongr hr).symm) j =
       matToVec ((α : ℂ) • A.transpose) ((finCongr hr).symm j) := by
-    obtain ⟨⟨i₀, j₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-    simp only [M, Matrix.smul_mulVec, Pi.smul_apply, smul_eq_mul, castMat, Matrix.reindex_apply,
+    simp only [Matrix.smul_mulVec, Pi.smul_apply, smul_eq_mul, castMat, Matrix.reindex_apply,
       Matrix.submatrix_mulVec_equiv, Equiv.symm_symm, Function.comp_apply, Function.comp_assoc,
       Equiv.symm_comp_self, Function.comp_id, ← heq, matTranspose_mulVec_matToVec,
       matToVec_finProdFinEquiv, Matrix.smul_apply]
-  have hcard : (castDiags hr (transposeDiags r)).card = 2 * r - 1 := by
-    rw [castDiags, Finset.card_map, card_transposeDiags]
-  simpa only [hmv, hrow, hcard, hnz_iff, ckksMatTransposeErr] using hE' j
+  simpa only [hmv, ckksMatTransposeErr] using hE' j
 
 /-! ### 3. Homomorphic Row-Wise Sum and Row-Wise Softmax -/
 
@@ -530,16 +569,11 @@ private def rowSumMat {R : Type*} [Zero R] [One R] (r : ℕ) :
 private theorem rowSumMat_mulVec_matToVec {R : Type*} [NonAssocSemiring R] {r : ℕ}
     (X : Matrix (Fin r) (Fin r) R) (i j : Fin r) :
     (rowSumMat r).mulVec (matToVec X) (finProdFinEquiv (i, j)) = ∑ j' : Fin r, X i j' := by
-  simp only [Matrix.mulVec, dotProduct, rowSumMat, Matrix.of_apply, Equiv.symm_apply_apply]
-  rw [← Equiv.sum_comp finProdFinEquiv]
-  simp only [Fintype.sum_prod_type, Equiv.symm_apply_apply, matToVec_finProdFinEquiv,
-    ite_mul, one_mul, zero_mul]
-  rw [Finset.sum_eq_single i]
-  · simp
-  · intro i' _ hne
-    simp [hne.symm]
-  · intro h
-    exact absurd (Finset.mem_univ i) h
+  rw [Matrix.mulVec, dotProduct, ← Equiv.sum_comp finProdFinEquiv]
+  simp only [Fintype.sum_prod_type, rowSumMat, Matrix.of_apply, Equiv.symm_apply_apply,
+    matToVec_finProdFinEquiv, ite_mul, one_mul, zero_mul]
+  rw [Finset.sum_eq_single i (fun _ _ hne => by simp [hne.symm]) (by simp)]
+  simp
 
 private theorem rowSumMat_row_l1_norm {r : ℕ} (idx : Fin (r * r)) :
     ∑ idx' : Fin (r * r), ‖(rowSumMat (R := ℂ) r) idx idx'‖ = (r : ℝ) := by
@@ -547,29 +581,20 @@ private theorem rowSumMat_row_l1_norm {r : ℕ} (idx : Fin (r * r)) :
   rw [← Equiv.sum_comp finProdFinEquiv]
   simp only [Fintype.sum_prod_type, rowSumMat, Matrix.of_apply, Equiv.symm_apply_apply,
     apply_ite norm, norm_one, norm_zero]
-  rw [Finset.sum_eq_single i]
-  · simp
-  · intro i' _ hne
-    simp [hne.symm]
-  · intro h
-    exact absurd (Finset.mem_univ i) h
+  rw [Finset.sum_eq_single i (fun _ _ hne => by simp [hne.symm]) (by simp)]
+  simp
 
 private theorem rowSumMat_diag_eq_zero {R : Type*} [Zero R] [One R] {r : ℕ} (idx δ : Fin (r * r))
     (hδ : δ ∉ sigmaDiags r) : rowSumMat (R := R) r idx (idx + δ) = 0 := by
   obtain ⟨⟨i, j⟩, rfl⟩ := finProdFinEquiv.surjective idx
   obtain ⟨⟨i', j'⟩, heq⟩ := finProdFinEquiv.surjective (finProdFinEquiv (i, j) + δ)
   simp only [rowSumMat, Matrix.of_apply, ← heq, Equiv.symm_apply_apply, ite_eq_right_iff]
-  intro hi
-  subst hi
-  have hphi : matPhi (R := ℤ) r (j' - j) (finProdFinEquiv (i, j))
-      (finProdFinEquiv (i, j) + δ) = 1 := by
-    have : NeZero r := ⟨Nat.ne_of_gt i.pos⟩
-    simp [matPhi, rowSelectMatrix, Matrix.one_apply, phiPerm, ← heq]
-  have hmem : δ ∈ phiDiags r (j' - j) := by
-    by_contra hnot
-    rw [matPhi_diag_eq_zero (j' - j) _ δ hnot] at hphi
-    exact zero_ne_one hphi
-  exact absurd (phiDiags_subset_sigmaDiags r (j' - j) hmem) hδ
+  rintro rfl
+  refine absurd (phiDiags_subset_sigmaDiags r (j' - j) ?_) hδ
+  by_contra hnot
+  have hphi := matPhi_diag_eq_zero (R := ℤ) (j' - j) (finProdFinEquiv (i, j)) δ hnot
+  have : NeZero r := ⟨Nat.ne_of_gt i.pos⟩
+  simp [matPhi, rowSelectMatrix, Matrix.one_apply, phiPerm, ← heq] at hphi
 
 /-- Exact row-wise real softmax on `r × r` matrices, reusing `Cslib.ForMathlib.softmax`. -/
 @[expose] noncomputable def exactRowSoftmax {r : ℕ} (S : Matrix (Fin r) (Fin r) ℝ) :
@@ -651,39 +676,29 @@ private theorem ckksRowSum_phase_and_error_le {m r : ℕ} (P : LeveledParams m)
             (if 1 < r then P.kskBound else 0) P.secretBound (2 * r - 1) (P.Δ (ℓ + 1)) (r : ℝ)
             M_x E_e (((2 ^ m : ℕ) : ℝ) / 2) := by
   have hm : 1 ≤ m := one_le_of_fin_half (finCongr hr ⟨0, Nat.mul_pos hr_pos hr_pos⟩)
-  have hnz_iff := castDiags_nonzero_iff_of_mem hr (sigmaDiags r) fun hr2 =>
-    ⟨⟨1, lt_of_lt_of_le (by omega) (Nat.mul_le_mul hr2 hr2)⟩,
+  obtain ⟨v_s, hph_s, hE_s⟩ := sparseCastMat_phase_and_error_le P ℓ hr hm s hs (sigmaDiags r)
+    (card_sigmaDiags r)
+    (fun hr2 => ⟨⟨1, lt_of_lt_of_le (by omega) (Nat.mul_le_mul hr2 hr2)⟩,
       Finset.mem_union_left _ (Finset.mem_image.mpr ⟨⟨1, hr2⟩, Finset.mem_univ _, rfl⟩),
-      one_ne_zero⟩
-  let M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ := castMat hr (rowSumMat (R := ℂ) r)
-  have hrow (j : Fin (2 ^ m / 2)) : ∑ i : Fin (2 ^ m / 2), ‖M j i‖ = (r : ℝ) := by
-    rw [← Equiv.sum_comp (finCongr hr)]
-    simpa only [M, castMat, Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_apply_apply]
-      using rowSumMat_row_l1_norm ((finCongr hr).symm j)
-  obtain ⟨v_s, hph_s, hE_s⟩ := sparseDiagLinearNoZero_phase_and_error_le P.b (P.ksLen (ℓ + 1))
-    P.kskBound P.secretBound (castDiags hr (sigmaDiags r)) (P.q_pos (ℓ + 1))
-    (fun _ => P.q_le_gadget (ℓ + 1)) (P.Δ_pos (ℓ + 1)).le (P.scale_step ℓ) s hs rotPow hrk _ M
-    (castMat_diag_eq_zero hr (sigmaDiags r) (rowSumMat (R := ℂ) r) rowSumMat_diag_eq_zero)
-    (fun _ _ j => norm_embedInt_encode_sub_le hm (P.Δ (ℓ + 1)) _ j) ct_e v_e
-    (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) hph_e (fun j => by
+      one_ne_zero⟩)
+    rotPow hrk 1 (rowSumMat (R := ℂ) r) rowSumMat_diag_eq_zero
+    (fun idx => by simpa only [Complex.ofReal_one, one_mul] using rowSumMat_row_l1_norm idx)
+    ct_e v_e (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) hph_e
+    (fun j => by
       obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
       simpa only [Complex.norm_real, Real.norm_eq_abs, ← heq, matToVec_finProdFinEquiv] using
         hM_x i₀ k₀) hE_e
-  refine ⟨v_s, by simpa only [hm, ↓reduceDIte] using hph_s, fun j => ?_⟩
+  refine ⟨v_s,
+    by simpa only [hm, ↓reduceDIte, Complex.ofReal_one, one_mul] using hph_s, fun j => ?_⟩
   have hmap : (fun j' => ((matToVec X ((finCongr hr).symm j') : ℝ) : ℂ)) ∘ (finCongr hr) =
-      matToVec (X.map Complex.ofRealHom) := by
-    ext idx
+      matToVec (X.map Complex.ofRealHom) := funext fun idx => by
     obtain ⟨⟨a, b⟩, rfl⟩ := finProdFinEquiv.surjective idx
     simp [matToVec_finProdFinEquiv]
   obtain ⟨⟨i₀, j₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-  have hmv : M.mulVec (fun j' => ((matToVec X ((finCongr hr).symm j') : ℝ) : ℂ)) j =
-      ((∑ k : Fin r, X (finProdFinEquiv.symm ((finCongr hr).symm j)).1 k : ℝ) : ℂ) := by
-    simp only [M, castMat, Matrix.reindex_apply, Matrix.submatrix_mulVec_equiv, Equiv.symm_symm,
-      Function.comp_apply, hmap, ← heq, rowSumMat_mulVec_matToVec, Equiv.symm_apply_apply,
-      Matrix.map_apply, Complex.ofRealHom_eq_coe, Complex.ofReal_sum]
-  have hcard : (castDiags hr (sigmaDiags r)).card = 2 * r - 1 := by
-    rw [castDiags, Finset.card_map, card_sigmaDiags]
-  simpa only [hmv, hrow, hcard, hnz_iff] using hE_s j
+  simpa only [Complex.ofReal_one, one_smul, castMat, Matrix.reindex_apply,
+    Matrix.submatrix_mulVec_equiv, Equiv.symm_symm, Function.comp_apply, hmap, ← heq,
+    rowSumMat_mulVec_matToVec, Equiv.symm_apply_apply, Matrix.map_apply,
+    Complex.ofRealHom_eq_coe, Complex.ofReal_sum] using hE_s j
 
 /-- Phase identity and canonical-embedding error bound for `ckksRowSoftmax` against
 `rowSoftmaxApprox r_exp r_inv (Matrix.of fun i j => S i j - c)`. Relin-key and input-phase
@@ -728,52 +743,50 @@ theorem ckksRowSoftmax_phase_and_error_le {m r r_exp r_inv ℓ : ℕ} (P : Level
   let ℓ_sum := ℓ + 1 + r_inv
   let ℓ_exp := ℓ_sum + 1
   let X : Matrix (Fin r) (Fin r) ℝ := Matrix.of fun i k => expApprox r_exp (S i k - c)
-  obtain ⟨v_e, hph_e, hE_e⟩ := ckksSoftmax_exp_phase_and_error_le (ℓ_out := ℓ_exp) P (hrlk hr_pos)
-    c ct_S v_S (fun j => matToVec S ((finCongr hr).symm j))
-    (fun j => by
-      obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-      simpa only [← heq, matToVec_finProdFinEquiv] using hS i₀ k₀) (hph hr_pos) hE_in
+  have hslot (j : Fin (2 ^ m / 2)) :
+      ∃ i₀ k₀, matToVec S ((finCongr hr).symm j) = S i₀ k₀ ∧
+        matToVec X ((finCongr hr).symm j) = expApprox r_exp (S i₀ k₀ - c) := by
+    obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
+    exact ⟨i₀, k₀, by rw [← heq, matToVec_finProdFinEquiv],
+      by
+        rw [← heq, matToVec_finProdFinEquiv]
+        rfl⟩
+  obtain ⟨v_e, hph_e, hE_e⟩ := ckksSoftmax_exp_phase_and_error_le (ℓ_out := ℓ_exp) P
+    (fun _ => (hrlk hr_pos).secret_le) (fun _ => hrlk hr_pos) c ct_S v_S _
+    (fun j => let ⟨i₀, k₀, h1, _⟩ := hslot j; h1 ▸ hS i₀ k₀) (hph hr_pos) hE_in
   have hE_e' j : ‖embedInt (pow_ne_zero m two_ne_zero) v_e j -
       (P.Δ ℓ_exp : ℂ) * ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)‖ ≤
-      ckksExpErr P r_exp ℓ_exp B (E_in + 1 / 2) := by
-    obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-    simpa only [X, ← heq, matToVec_finProdFinEquiv, Matrix.of_apply] using hE_e j
+      ckksExpErr P r_exp ℓ_exp B (E_in + 1 / 2) :=
+    let ⟨i₀, k₀, h1, h2⟩ := hslot j
+    by simpa only [h1, h2] using hE_e j
   have hM_x i k : |X i k| ≤ Real.exp B := abs_expApprox_le_exp_of_abs_le (hS i k)
-  have hM_slot j : |matToVec X ((finCongr hr).symm j)| ≤ Real.exp B := by
-    obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-    simpa only [← heq, matToVec_finProdFinEquiv] using hM_x i₀ k₀
+  have hM_slot j : |matToVec X ((finCongr hr).symm j)| ≤ Real.exp B :=
+    let ⟨i₀, k₀, _, h2⟩ := hslot j
+    h2 ▸ hM_x i₀ k₀
   obtain ⟨v_a, hph_a, hE_a⟩ := ckksDropLevels_phase_and_error_le P (r_inv + 1) (ℓ + 1)
-    (fun _ => (hrlk hr_pos).secret_le) _ v_e (fun j => matToVec X ((finCongr hr).symm j))
-    (fun _ => hM_slot) hph_e hE_e'
-  have hM_aC j : ‖((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)‖ ≤ Real.exp B := by
-    simpa only [Complex.norm_real, Real.norm_eq_abs] using hM_slot j
+    (fun _ => (hrlk hr_pos).secret_le) _ v_e _ (fun _ => hM_slot) hph_e hE_e'
   let rowSumSlot (j : Fin (2 ^ m / 2)) : ℝ :=
     ∑ k : Fin r, X (finProdFinEquiv.symm ((finCongr hr).symm j)).1 k
-  by_cases hri : r_inv = 0
-  · obtain ⟨v', hph', hE'⟩ := ckksDiv_phase_and_error_le P (hrlk hr_pos) _ _ v_a 0
-      (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) (fun j => (rowSumSlot j : ℂ))
-      (M_y := M_y) (E_b := sparseDiagLinearRescaleErr m (P.q ℓ_exp) (P.q ℓ_sum) P.b (P.ksLen ℓ_exp)
-        (if 1 < r then P.kskBound else 0) P.secretBound (2 * r - 1) (P.Δ ℓ_exp) (r : ℝ)
-        (Real.exp B) (ckksExpErr P r_exp ℓ_exp B (E_in + 1 / 2)) (((2 ^ m : ℕ) : ℝ) / 2))
-      hM_aC (fun h => absurd hri h) hph_a (fun h => absurd hri h) hE_a (fun h => absurd hri h)
-    exact ⟨v', hph', fun j => by
-      obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-      simpa only [rowSoftmaxApprox, softmaxApprox, ckksRowSoftmaxErr, hri, invApprox_zero,
-        Complex.ofReal_one, Complex.ofReal_mul, ← heq, matToVec_finProdFinEquiv, Matrix.of_apply,
-        X, ℓ_exp, ℓ_sum] using hE' j⟩
-  · obtain ⟨v_s, hph_s, hE_s⟩ := ckksRowSum_phase_and_error_le P hr hr_pos ℓ_sum s
-      (hrlk hr_pos).secret_le rotPow (hrk hri) _ v_e X hph_e hM_x hE_e'
-    obtain ⟨v', hph', hE'⟩ := ckksDiv_phase_and_error_le P (hrlk hr_pos) _ _ v_a v_s
-      (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) (fun j => (rowSumSlot j : ℂ))
-      hM_aC (fun _ _ => by simpa only [← Complex.ofReal_one, ← Complex.ofReal_sub,
-        Complex.norm_real, Real.norm_eq_abs, rowSumSlot, X, Matrix.of_apply] using hM_y hri _)
-      hph_a (fun _ => hph_s) hE_a (fun _ => hE_s)
-    exact ⟨v', hph', fun j => by
-      obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
-      simpa only [rowSoftmaxApprox, softmaxApprox, invApprox, ckksRowSoftmaxErr, Complex.ofReal_mul,
-        Complex.ofReal_prod, Complex.ofReal_add, Complex.ofReal_sub, Complex.ofReal_one,
-        Complex.ofReal_pow, ← heq, matToVec_finProdFinEquiv, Equiv.symm_apply_apply,
-        Matrix.of_apply, rowSumSlot, X] using hE' j⟩
+  have hsum_opt (hri : r_inv ≠ 0) := ckksRowSum_phase_and_error_le P hr hr_pos ℓ_sum s
+    (hrlk hr_pos).secret_le rotPow (hrk hri) _ v_e X hph_e hM_x hE_e'
+  let v_s : Negacyclic ℤ (2 ^ m) := if hri : r_inv ≠ 0 then (hsum_opt hri).choose else 0
+  obtain ⟨v', hph', hE'⟩ := ckksDiv_phase_and_error_le P (hrlk hr_pos) _ _ v_a v_s
+    (fun j => ((matToVec X ((finCongr hr).symm j) : ℝ) : ℂ)) (fun j => (rowSumSlot j : ℂ))
+    (M_y := M_y) (E_b := sparseDiagLinearRescaleErr m (P.q ℓ_exp) (P.q ℓ_sum) P.b (P.ksLen ℓ_exp)
+      (if 1 < r then P.kskBound else 0) P.secretBound (2 * r - 1) (P.Δ ℓ_exp) (r : ℝ)
+      (Real.exp B) (ckksExpErr P r_exp ℓ_exp B (E_in + 1 / 2)) (((2 ^ m : ℕ) : ℝ) / 2))
+    (fun j => by simpa only [Complex.norm_real, Real.norm_eq_abs] using hM_slot j)
+    (fun hri _ => by
+      simpa only [← Complex.ofReal_one, ← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs,
+        rowSumSlot, X, Matrix.of_apply] using hM_y hri _)
+    hph_a (fun hri => by simpa only [v_s, dite_eq_left hri] using (hsum_opt hri).choose_spec.1)
+    hE_a (fun hri => by simpa only [v_s, dite_eq_left hri] using (hsum_opt hri).choose_spec.2)
+  refine ⟨v', hph', fun j => ?_⟩
+  obtain ⟨⟨i₀, k₀⟩, heq⟩ := finProdFinEquiv.surjective ((finCongr hr).symm j)
+  simpa only [rowSoftmaxApprox, softmaxApprox, invApprox, ckksRowSoftmaxErr, Complex.ofReal_mul,
+    Complex.ofReal_prod, Complex.ofReal_add, Complex.ofReal_sub, Complex.ofReal_one,
+    Complex.ofReal_pow, ← heq, matToVec_finProdFinEquiv, Equiv.symm_apply_apply,
+    Matrix.of_apply, rowSumSlot, X] using hE' j
 
 /-! ### 4. End-to-End Scaled Dot-Product Self-Attention -/
 
@@ -786,7 +799,7 @@ theorem ckksRowSoftmax_phase_and_error_le {m r r_exp r_inv ℓ : ℕ} (P : Level
 /-- Every entry of `exactAttention Q K V` has magnitude at most `M_V` whenever `|V i j| ≤ M_V`
 (by row-stochasticity of `Cslib.ForMathlib.softmax`). -/
 theorem abs_exactAttention_le {r : ℕ} (Q K V : Matrix (Fin r) (Fin r) ℝ) {M_V : ℝ}
-    (hV : ∀ i j : Fin r, |V i j| ≤ M_V) (i j : Fin r) :
+    (i j : Fin r) (hV : ∀ k : Fin r, |V k j| ≤ M_V) :
     |exactAttention Q K V i j| ≤ M_V := by
   have : Nonempty (Fin r) := ⟨i⟩
   rw [exactAttention, Matrix.mul_apply]
@@ -795,7 +808,7 @@ theorem abs_exactAttention_le {r : ℕ} (Q K V : Matrix (Fin r) (Fin r) ℝ) {M_
       ≤ ∑ k : Fin r, exactRowSoftmax ((1 / Real.sqrt r) • (Q * K.transpose)) i k * M_V :=
         Finset.sum_le_sum fun k _ => by
           rw [abs_mul, exactRowSoftmax, Matrix.of_apply, abs_of_nonneg (softmax_nonneg _ _)]
-          exact mul_le_mul_of_nonneg_left (hV k j) (softmax_nonneg _ _)
+          exact mul_le_mul_of_nonneg_left (hV k) (softmax_nonneg _ _)
     _ = M_V := by
         simp only [exactRowSoftmax, Matrix.of_apply, ← Finset.sum_mul, sum_softmax_eq_one, one_mul]
 
@@ -979,16 +992,15 @@ theorem ckksSelfAttention_phase_and_error_le {m r r_exp r_inv ℓ : ℕ} (P : Le
 
 private theorem abs_rowSoftmaxApprox_mul_sub_exactAttention_le {r r_exp r_inv : ℕ}
     (Q K V : Matrix (Fin r) (Fin r) ℝ) (c : ℝ) {M_V E_W : ℝ}
-    (hM_V : ∀ i j : Fin r, |V i j| ≤ M_V)
-    (hlow : ∀ i j : Fin r, -(2 ^ r_exp : ℝ) ≤ ((1 / Real.sqrt r) • (Q * K.transpose)) i j - c)
-    (hEW : ∀ i k : Fin r,
+    (i j : Fin r) (hM_V : ∀ k : Fin r, |V k j| ≤ M_V)
+    (hlow : ∀ k : Fin r, -(2 ^ r_exp : ℝ) ≤ ((1 / Real.sqrt r) • (Q * K.transpose)) i k - c)
+    (hEW : ∀ k : Fin r,
       let row : Fin r → ℝ := fun t => ((1 / Real.sqrt r) • (Q * K.transpose)) i t - c
       expApprox r_exp (row k) *
           (|1 - ∑ t : Fin r, expApprox r_exp (row t)| ^ (2 ^ r_inv) /
             ∑ t : Fin r, expApprox r_exp (row t)) +
         (∑ t : Fin r, (row t ^ 2 / 2 ^ r_exp) * Real.exp (row t)) /
-          ∑ t : Fin r, Real.exp (row t) ≤ E_W)
-    (i j : Fin r) :
+          ∑ t : Fin r, Real.exp (row t) ≤ E_W) :
     let S_sh := Matrix.of fun a b => ((1 / Real.sqrt r) • (Q * K.transpose)) a b - c
     |(rowSoftmaxApprox r_exp r_inv S_sh * V) i j - exactAttention Q K V i j| ≤
       (r : ℝ) * E_W * M_V := by
@@ -997,16 +1009,16 @@ private theorem abs_rowSoftmaxApprox_mul_sub_exactAttention_le {r r_exp r_inv : 
   have hrow_err (k : Fin r) :
       |rowSoftmaxApprox r_exp r_inv S_sh i k - exactRowSoftmax S_raw i k| ≤ E_W := by
     have h := abs_softmaxApprox_sub_softmax_le (r_exp := r_exp) (r_inv := r_inv)
-      (fun t => S_raw i t - c) k (hlow i)
+      (fun t => S_raw i t - c) k hlow
     rw [softmax_sub_const (S_raw i) c k] at h
-    exact h.trans (hEW i k)
+    exact h.trans (hEW k)
   simp only [exactAttention, Matrix.mul_apply, ← Finset.sum_sub_distrib]
   refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
   calc ∑ k : Fin r, |(rowSoftmaxApprox r_exp r_inv S_sh i k * V k j) -
         (exactRowSoftmax S_raw i k * V k j)|
       ≤ ∑ _k : Fin r, E_W * M_V := Finset.sum_le_sum fun k _ => by
         rw [← sub_mul, abs_mul]
-        exact mul_le_mul (hrow_err k) (hM_V k j) (abs_nonneg _)
+        exact mul_le_mul (hrow_err k) (hM_V k) (abs_nonneg _)
           ((abs_nonneg _).trans (hrow_err k))
     _ = (r : ℝ) * E_W * M_V := by
         rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
@@ -1062,21 +1074,21 @@ theorem decrypt_ckksSelfAttention_error_le {m r r_exp r_inv ℓ : ℕ} (P : Leve
         (P.Δ (ℓ + 3 + 1 + r_inv + 1 + r_exp + 1 + 3 + 1) : ℂ) *
           ((matToVec V ((finCongr hr).symm j) : ℝ) : ℂ)‖ ≤ E_V)
     (hB : ∀ i j : Fin r, |((1 / Real.sqrt r) • (Q * K.transpose)) i j - c| ≤ B)
-    (hlow : ∀ i j : Fin r, -(2 ^ r_exp : ℝ) ≤ ((1 / Real.sqrt r) • (Q * K.transpose)) i j - c)
     (hM_y : r_inv ≠ 0 → ∀ i : Fin r,
       |1 - ∑ k : Fin r,
         expApprox r_exp (((1 / Real.sqrt r) • (Q * K.transpose)) i k - c)| ≤ M_y)
-    (hEW : ∀ i k : Fin r,
+    (hnowrap : P.Δ ℓ * ((r : ℝ) * (Real.exp B * (∏ i : Fin r_inv, (1 + M_y ^ (2 ^ i.val))) * M_V))
+      + ckksSelfAttentionErr P r r_exp r_inv ℓ M_Q M_K M_V E_Q E_K E_V B M_y ε_diag <
+      (P.q ℓ : ℝ) / 2)
+    (i j : Fin r)
+    (hlow : ∀ k : Fin r, -(2 ^ r_exp : ℝ) ≤ ((1 / Real.sqrt r) • (Q * K.transpose)) i k - c)
+    (hEW : ∀ k : Fin r,
       let row : Fin r → ℝ := fun t => ((1 / Real.sqrt r) • (Q * K.transpose)) i t - c
       expApprox r_exp (row k) *
           (|1 - ∑ t : Fin r, expApprox r_exp (row t)| ^ (2 ^ r_inv) /
             ∑ t : Fin r, expApprox r_exp (row t)) +
         (∑ t : Fin r, (row t ^ 2 / 2 ^ r_exp) * Real.exp (row t)) /
-          ∑ t : Fin r, Real.exp (row t) ≤ E_W)
-    (hnowrap : P.Δ ℓ * ((r : ℝ) * (Real.exp B * (∏ i : Fin r_inv, (1 + M_y ^ (2 ^ i.val))) * M_V))
-      + ckksSelfAttentionErr P r r_exp r_inv ℓ M_Q M_K M_V E_Q E_K E_V B M_y ε_diag <
-      (P.q ℓ : ℝ) / 2)
-    (i j : Fin r) :
+          ∑ t : Fin r, Real.exp (row t) ≤ E_W) :
     ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly s)
         (ckksSelfAttention P hr rlk r_exp r_inv ℓ rotK keysS diagsS rotRow keysO diagsO c
           ct_Q ct_K ct_V) (finCongr hr (finProdFinEquiv (i, j))) -
@@ -1112,7 +1124,8 @@ theorem decrypt_ckksSelfAttention_error_le {m r r_exp r_inv ℓ : ℕ} (P : Leve
   have hdec := decrypt_approx_error_le (pow_ne_zero m two_ne_zero) (P.Δ_pos ℓ) (castPoly s) _ v' _
     hph' hnw hE' (finCongr hr (finProdFinEquiv (i, j)))
   simp only [Equiv.symm_apply_apply, matToVec_finProdFinEquiv] at hdec
-  have hana := abs_rowSoftmaxApprox_mul_sub_exactAttention_le Q K V c hM_V hlow hEW i j
+  have hana := abs_rowSoftmaxApprox_mul_sub_exactAttention_le Q K V c i j (fun k => hM_V k j) hlow
+    hEW
   refine (norm_sub_le_norm_sub_add_norm_sub _ ((W_app * V) i j : ℂ) _).trans (add_le_add hdec ?_)
   rw [← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs]
   exact hana
@@ -1120,31 +1133,25 @@ theorem decrypt_ckksSelfAttention_error_le {m r r_exp r_inv ℓ : ℕ} (P : Leve
 /-! ### 5. Non-Degenerate and Boundary Witnesses -/
 
 private theorem witAttn_q_succ (ℓ : ℕ) :
-    ((2 ^ (80 + 40 * (ℓ + 1)) : ℕ) : ℝ) = ((2 ^ (80 + 40 * ℓ) : ℕ) : ℝ) * (2 : ℝ) ^ 40 := by
-  rw [show 80 + 40 * (ℓ + 1) = (80 + 40 * ℓ) + 40 by omega, pow_add]
+    ((2 ^ (240 + 120 * (ℓ + 1)) : ℕ) : ℝ) = ((2 ^ (240 + 120 * ℓ) : ℕ) : ℝ) * (2 : ℝ) ^ 120 := by
+  rw [show 240 + 120 * (ℓ + 1) = (240 + 120 * ℓ) + 120 by omega, pow_add]
   push_cast
   norm_num
 
 private def witAttnParams (m : ℕ) : LeveledParams m where
-  q k := 2 ^ (80 + 40 * k)
+  q k := 2 ^ (240 + 120 * k)
   q_pos _ := by positivity
-  Δ _ := (2 : ℝ) ^ 40
+  Δ _ := (2 : ℝ) ^ 120
   Δ_pos _ := by positivity
   scale_step ℓ := by
     rw [witAttn_q_succ]
-    field_simp [show ((2 ^ (80 + 40 * ℓ) : ℕ) : ℝ) ≠ 0 by positivity]
+    field_simp [show ((2 ^ (240 + 120 * ℓ) : ℕ) : ℝ) ≠ 0 by positivity]
   b := 1
-  ksLen k := 80 + 40 * k
+  ksLen k := 240 + 120 * k
   q_le_gadget _ := by simp
   kskBound := 1
   secretBound := 1
   freshBound := 12
-
-private theorem witAttn_q_div (m ℓ : ℕ) :
-    ((witAttnParams m).q ℓ : ℝ) / ((witAttnParams m).q (ℓ + 1) : ℝ) = 1 / (2 : ℝ) ^ 40 := by
-  change ((2 ^ (80 + 40 * ℓ) : ℕ) : ℝ) / ((2 ^ (80 + 40 * (ℓ + 1)) : ℕ) : ℝ) = _
-  rw [witAttn_q_succ]
-  field_simp [show ((2 ^ (80 + 40 * ℓ) : ℕ) : ℝ) ≠ 0 by positivity]
 
 private def witAttnRlk {m : ℕ} (P : LeveledParams m) (s aInt e : Negacyclic ℤ (2 ^ m)) (k : ℕ) :
     KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k) :=
@@ -1188,268 +1195,170 @@ private theorem witAttn_validMatMulKeys {m r : ℕ} (P : LeveledParams m) (hr : 
     rotMid_valid := fun _ _ => witAttn_rot_valid P he
     rlk_valid := fun _ => (witAttn_validRelinKeys P hs he).rlk_valid _ }
 
+private theorem witAttn_ratio (k : ℕ) :
+    ((witAttnParams 3).q k : ℝ) / ((witAttnParams 3).q (k + 1) : ℝ) = 1 / (2 : ℝ) ^ 120 := by
+  dsimp only [witAttnParams]
+  rw [witAttn_q_succ]
+  field_simp
+
 private theorem witAttn_sqrt2_bounds : (7 / 10 : ℝ) < 1 / Real.sqrt 2 ∧
     1 / Real.sqrt 2 < (71 / 100 : ℝ) := by
   have hs2 : 0 < Real.sqrt 2 := Real.sqrt_pos.mpr (by norm_num)
-  have hlo : Real.sqrt 2 < (10 / 7 : ℝ) := (Real.sqrt_lt' (by norm_num)).mpr (by norm_num)
-  have hhi : (100 / 71 : ℝ) < Real.sqrt 2 := (Real.lt_sqrt (by norm_num)).mpr (by norm_num)
+  have h1 : Real.sqrt 2 < 10 / 7 := (Real.sqrt_lt' (by norm_num)).mpr (by norm_num)
+  have h2 : 100 / 71 < Real.sqrt 2 := (Real.lt_sqrt (by norm_num)).mpr (by norm_num)
   exact ⟨(lt_div_iff₀ hs2).mpr (by linarith), (div_lt_iff₀ hs2).mpr (by linarith)⟩
 
 private theorem witAttn_scores_bounds :
-    let Q : Matrix (Fin 2) (Fin 2) ℝ := ![![1 / 2, 0], ![1 / 2, 1 / 2]]
-    let K : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 1], ![0, -1]]
+    let Q : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 0], ![1, 1]]
+    let K : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 0], ![1, -1]]
     let S : Matrix (Fin 2) (Fin 2) ℝ := (1 / Real.sqrt 2) • (Q * K.transpose)
-    (∀ i j : Fin 2, |S i j - 3 / 5| ≤ 1) ∧
-    (∀ i j : Fin 2, -(2 ^ 2 : ℝ) ≤ S i j - 3 / 5) ∧
-    (∀ i : Fin 2, 1 ≤ ∑ k : Fin 2, expApprox 2 (S i k - 3 / 5)) ∧
-    (∀ i : Fin 2, |1 - ∑ k : Fin 2, expApprox 2 (S i k - 3 / 5)| ≤ 1 / 2) := by
+    (∀ i j : Fin 2, S i j ≤ 1 ∧ |S i j - 1| ≤ 1) ∧
+    (∀ i : Fin 2, 1 ≤ ∑ k : Fin 2, expApprox 2 (S i k - 1) ∧
+      ∑ k : Fin 2, expApprox 2 (S i k - 1) ≤ 3 / 2) := by
   intro Q K S
   obtain ⟨hlo, hhi⟩ := witAttn_sqrt2_bounds
-  have hS_at (i j : Fin 2) :
-      S i j = (1 / Real.sqrt 2) * (Q i 0 * K j 0 + Q i 1 * K j 1) := by
+  have hS (i j : Fin 2) : S i j = if i = 1 ∧ j = 1 then 0 else 1 / Real.sqrt 2 := by
     change (1 / Real.sqrt 2) * ∑ k : Fin 2, Q i k * K j k = _
-    rw [Fin.sum_univ_two]
-  have hS00 : S 0 0 = (1 / 2) * (1 / Real.sqrt 2) := by rw [hS_at]; norm_num [Q, K]; ring
-  have hS01 : S 0 1 = 0 := by rw [hS_at]; norm_num [Q, K]
-  have hS10 : S 1 0 = 1 / Real.sqrt 2 := by rw [hS_at]; norm_num [Q, K]
-  have hS11 : S 1 1 = -(1 / 2) * (1 / Real.sqrt 2) := by rw [hS_at]; norm_num [Q, K]; ring
-  have hB : ∀ i j : Fin 2, |S i j - 3 / 5| ≤ 1 := fun i j => by
-    fin_cases i <;> fin_cases j <;> simp only [Fin.zero_eta, Fin.mk_one, hS00, hS01, hS10, hS11,
-      abs_le] <;> constructor <;> linarith
-  have hlow : ∀ i j : Fin 2, -(2 ^ 2 : ℝ) ≤ S i j - 3 / 5 := fun i j => by
-    linarith [(abs_le.mp (hB i j)).1]
-  have hpow4 {a b : ℝ} (ha : 0 ≤ a) (hab : a ≤ b) : a ^ 4 ≤ b ^ 4 := pow_le_pow_left₀ ha hab 4
-  have hSa0 : 1 ≤ ∑ k : Fin 2, expApprox 2 (S 0 k - 3 / 5) ∧
-      ∑ k : Fin 2, expApprox 2 (S 0 k - 3 / 5) ≤ 3 / 2 := by
-    rw [Fin.sum_univ_two, hS00, hS01]
-    simp only [expApprox]
-    have hp1 := hpow4 (by norm_num) (by linarith :
-      1 + ((1 / 2) * (7 / 10) - 3 / 5) / 4 ≤ 1 + ((1 / 2) * (1 / Real.sqrt 2) - 3 / 5) / 4)
-    have hp2 := hpow4 (by linarith) (by linarith :
-      1 + ((1 / 2) * (1 / Real.sqrt 2) - 3 / 5) / 4 ≤ 1 + ((1 / 2) * (71 / 100) - 3 / 5) / 4)
-    constructor <;> norm_num at hp1 hp2 ⊢ <;> linarith
-  have hSa1 : 1 ≤ ∑ k : Fin 2, expApprox 2 (S 1 k - 3 / 5) ∧
-      ∑ k : Fin 2, expApprox 2 (S 1 k - 3 / 5) ≤ 3 / 2 := by
-    rw [Fin.sum_univ_two, hS10, hS11]
-    simp only [expApprox]
-    have hp1l := hpow4 (by norm_num) (by linarith :
-      1 + (7 / 10 - 3 / 5) / 4 ≤ 1 + (1 / Real.sqrt 2 - 3 / 5) / 4)
-    have hp1u := hpow4 (by linarith) (by linarith :
-      1 + (1 / Real.sqrt 2 - 3 / 5) / 4 ≤ 1 + (71 / 100 - 3 / 5) / 4)
-    have hp2l := hpow4 (by norm_num) (by linarith :
-      1 + (-(1 / 2) * (71 / 100) - 3 / 5) / 4 ≤ 1 + (-(1 / 2) * (1 / Real.sqrt 2) - 3 / 5) / 4)
-    have hp2u := hpow4 (by linarith) (by linarith :
-      1 + (-(1 / 2) * (1 / Real.sqrt 2) - 3 / 5) / 4 ≤ 1 + (-(1 / 2) * (7 / 10) - 3 / 5) / 4)
-    constructor <;> norm_num at hp1l hp1u hp2l hp2u ⊢ <;> linarith
-  refine ⟨hB, hlow, fun i => match i with | ⟨0, _⟩ => hSa0.1 | ⟨1, _⟩ => hSa1.1, fun i => ?_⟩
-  fin_cases i
-  · change |1 - ∑ k : Fin 2, expApprox 2 (S 0 k - 3 / 5)| ≤ 1 / 2
-    exact abs_le.mpr (by constructor <;> linarith [hSa0.1, hSa0.2])
-  · change |1 - ∑ k : Fin 2, expApprox 2 (S 1 k - 3 / 5)| ≤ 1 / 2
-    exact abs_le.mpr (by constructor <;> linarith [hSa1.1, hSa1.2])
+    fin_cases i <;> fin_cases j <;> simp [Q, K, Fin.sum_univ_two]
+  have hB (i j : Fin 2) : S i j ≤ 1 ∧ |S i j - 1| ≤ 1 := by
+    rw [hS, abs_le]
+    split_ifs <;> refine ⟨by linarith, by linarith, by linarith⟩
+  have hu : (37 / 40 : ℝ) ≤ 1 + (1 / Real.sqrt 2 - 1) / 4 ∧
+      1 + (1 / Real.sqrt 2 - 1) / 4 ≤ 371 / 400 := ⟨by linarith, by linarith⟩
+  have h1 := pow_le_pow_left₀ (by norm_num) hu.1 4
+  have h2 := pow_le_pow_left₀ (by linarith [hu.1]) hu.2 4
+  refine ⟨hB, fun i => ?_⟩
+  fin_cases i <;> simp [Fin.sum_univ_two, hS, expApprox] <;>
+    constructor <;> norm_num at h1 h2 ⊢ <;> linarith
 
-private theorem witAttn_ks_le {k : ℕ} (hk : k ≤ 13) :
-    (8 : ℝ) * (80 + 40 * ((k : ℝ) + 1)) * 8 ≤ 40960 := by
-  have hks : (k : ℝ) ≤ 13 := by exact_mod_cast hk
-  linarith
-
-private theorem witAttn_sparse_bounds (k : ℕ) (hk : k ≤ 13) {card : ℕ}
-    {M_row M_z E_in ε_diag E_hi : ℝ}
-    (hMr : 0 ≤ M_row) (hMz : 0 ≤ M_z) (hE : 0 ≤ E_in) (hε_nn : 0 ≤ ε_diag) (hε_hi : ε_diag ≤ 4)
-    (hbd : M_row * (E_in + 40960) + (card : ℝ) * 4 * (M_z + (E_in + 40960) / 1099511627776) + 36 ≤
-      E_hi) :
-    0 ≤ sparseDiagLinearRescaleErr 3 ((witAttnParams 3).q (k + 1)) ((witAttnParams 3).q k)
-          (witAttnParams 3).b ((witAttnParams 3).ksLen (k + 1))
-          (witAttnParams 3).kskBound (witAttnParams 3).secretBound card
-          ((witAttnParams 3).Δ (k + 1)) M_row M_z E_in ε_diag ∧
-      sparseDiagLinearRescaleErr 3 ((witAttnParams 3).q (k + 1)) ((witAttnParams 3).q k)
-          (witAttnParams 3).b ((witAttnParams 3).ksLen (k + 1))
-          (witAttnParams 3).kskBound (witAttnParams 3).secretBound card
-          ((witAttnParams 3).Δ (k + 1)) M_row M_z E_in ε_diag ≤ E_hi := by
+private theorem witSp (k c : ℕ) {r z E B : ℝ} (hE : 0 ≤ E ∧ E ≤ B)
+    (hr : 0 ≤ r ∧ r ≤ 2 := by norm_num) (hz : 0 ≤ z ∧ z ≤ 6 := by norm_num)
+    (hk : k ≤ 13 := by omega) (hc : c ≤ 3 := by omega)
+    (hB : 10 ^ 6 ≤ B ∧ B ≤ 10 ^ 18 := by norm_num) :
+    let e := sparseDiagLinearRescaleErr 3 ((witAttnParams 3).q (k + 1)) ((witAttnParams 3).q k)
+      (witAttnParams 3).b ((witAttnParams 3).ksLen (k + 1)) (witAttnParams 3).kskBound
+      (witAttnParams 3).secretBound c ((witAttnParams 3).Δ (k + 1)) r z E 4
+    0 ≤ e ∧ e ≤ 3 * B := by
   dsimp only [sparseDiagLinearRescaleErr, sparseDiagLinearErr, rescaleNoiseOfBound]
-  rw [witAttn_q_div 3 k]
+  rw [witAttn_ratio]
   dsimp only [witAttnParams]
-  have hks_nn : (0 : ℝ) ≤ (2 ^ 1 - 1 : ℕ) := Nat.cast_nonneg _
-  refine ⟨by positivity, ?_⟩
-  have hks' := witAttn_ks_le hk
-  have hterm1 := mul_le_mul_of_nonneg_left (add_le_add_left hks' E_in) hMr
-  have hterm2 := mul_le_mul (mul_le_mul_of_nonneg_left hε_hi (Nat.cast_nonneg card))
-    (add_le_add_left (add_le_add_left hks' E_in) ((2 : ℝ) ^ 40 * M_z))
-    (by positivity) (by positivity)
-  norm_num at hbd hterm1 hterm2 ⊢
-  nlinarith
+  refine ⟨by nlinarith [hr.1, hz.1, hE.1], by
+    norm_num at hB ⊢
+    nlinarith [show (k : ℝ) ≤ 13 by exact_mod_cast hk, show (c : ℝ) ≤ 3 by exact_mod_cast hc]⟩
 
-private theorem witAttn_mul_bounds (k : ℕ) (hk : k ≤ 13) {M1 M2 E1 E2 E_hi : ℝ}
-    (hM1 : 0 ≤ M1) (hM2 : 0 ≤ M2) (hE1 : 0 ≤ E1) (hE2 : 0 ≤ E2)
-    (hbd : M1 * E2 + M2 * E1 + (E1 * E2 + 40960) / 1099511627776 + 36 ≤ E_hi) :
-    0 ≤ mulRescaleErr (witAttnParams 3) k M1 M2 E1 E2 ∧
-      mulRescaleErr (witAttnParams 3) k M1 M2 E1 E2 ≤ E_hi := by
-  dsimp only [mulRescaleErr, rescaleNoise]
-  rw [witAttn_q_div 3 k]
+private theorem witMul {k : ℕ} {x y E₁ E₂ B : ℝ} (h1 : 0 ≤ E₁ ∧ E₁ ≤ B) (h2 : 0 ≤ E₂ ∧ E₂ ≤ B)
+    (hx : 0 ≤ x ∧ x ≤ 6 := by norm_num) (hy : 0 ≤ y ∧ y ≤ 6 := by norm_num)
+    (hk : k ≤ 13 := by omega) (hB : 10 ^ 6 ≤ B ∧ B ≤ 10 ^ 18 := by norm_num) :
+    0 ≤ mulRescaleErr (witAttnParams 3) k x y E₁ E₂ ∧
+      mulRescaleErr (witAttnParams 3) k x y E₁ E₂ ≤ 13 * B := by
+  dsimp only [mulRescaleErr, rescaleNoise, rescaleNoiseOfBound]
+  rw [witAttn_ratio]
   dsimp only [witAttnParams]
-  have hks' := witAttn_ks_le hk
-  refine ⟨by positivity, ?_⟩
-  norm_num at hbd ⊢
-  linarith
+  norm_num at hB ⊢
+  exact ⟨by nlinarith [mul_nonneg h1.1 h2.1, mul_nonneg hx.1 h2.1, mul_nonneg hy.1 h1.1],
+    by nlinarith [show (k : ℝ) ≤ 13 by exact_mod_cast hk]⟩
 
-private theorem witAttn_drop_bounds (steps : ℕ) {M E : ℝ} (hM : 0 ≤ M) (hE : 0 ≤ E)
-    (hroom : E + (steps : ℝ) * (M + 100) ≤ 1099511627776) (k : ℕ) :
-    0 ≤ dropLevelsErr (witAttnParams 3) M steps k E ∧
-      dropLevelsErr (witAttnParams 3) M steps k E ≤ E + (steps : ℝ) * (M + 100) := by
-  induction steps generalizing E with
+private theorem witDrop (s : ℕ) {M E : ℝ} (hM : 0 ≤ M ∧ M ≤ 6) (hE : 0 ≤ E)
+    (hrm : E + (s : ℝ) * 100 ≤ 10 ^ 18) (k : ℕ) :
+    0 ≤ dropLevelsErr (witAttnParams 3) M s k E ∧
+      dropLevelsErr (witAttnParams 3) M s k E ≤ E + (s : ℝ) * 100 := by
+  induction s generalizing E with
   | zero => exact ⟨by simpa [dropLevelsErr] using hE, by simp [dropLevelsErr]⟩
-  | succ s ih =>
-    have hE_le : E ≤ 1099511627776 := by
-      have : 0 ≤ ((s + 1 : ℕ) : ℝ) * (M + 100) := by positivity
-      linarith
-    have hd_bd : 0 ≤ dropErr (witAttnParams 3) (k + s) M E ∧
-        dropErr (witAttnParams 3) (k + s) M E ≤ E + (M + 100) := by
-      dsimp only [dropErr, rescaleNoise]
-      rw [witAttn_q_div 3 (k + s)]
-      dsimp only [witAttnParams]
-      refine ⟨by positivity, ?_⟩
-      norm_num at hE_le ⊢
-      linarith
-    have hrec := ih hd_bd.1 (by push_cast at hroom ⊢; linarith)
-    exact ⟨hrec.1, hrec.2.trans (by push_cast; linarith)⟩
+  | succ t ih =>
+    have hd : 0 ≤ dropErr (witAttnParams 3) (k + t) M E ∧
+        dropErr (witAttnParams 3) (k + t) M E ≤ E + 100 := by
+      rw [dropErr, witAttn_ratio]
+      dsimp only [rescaleNoise, rescaleNoiseOfBound, witAttnParams]
+      norm_num at hM hrm ⊢
+      exact ⟨by nlinarith [hM.1], by nlinarith [hM.2]⟩
+    have hr := ih hd.1 (by linarith [hd.2, hrm, Nat.cast_succ (R := ℝ) t])
+    exact ⟨hr.1, hr.2.trans (by linarith [hd.2, Nat.cast_succ (R := ℝ) t])⟩
 
-private theorem witAttn_matmul_bounds (k : ℕ) (hk : k ≤ 11) {M1 M2 E1 E2 E_m0 E_m1 E_hi : ℝ}
-    (hM1 : 0 ≤ M1) (hM2 : 0 ≤ M2) (hE1 : 0 ≤ E1) (hE2 : 0 ≤ E2)
-    (h0a : E1 + 40960 + 12 * (M1 + (E1 + 40960) / 1099511627776) + 36 ≤ E_m0)
-    (h0b : E2 + 40960 + 12 * (M2 + (E2 + 40960) / 1099511627776) + 36 ≤ E_m0)
-    (h1a : E_m0 + 40960 + 12 * (M1 + (E_m0 + 40960) / 1099511627776) + 36 ≤ E_m1)
-    (h1b : E_m0 + 40960 + 12 * (M2 + (E_m0 + 40960) / 1099511627776) + 36 ≤ E_m1)
-    (hm : 2 * (M1 * E_m1 + M2 * E_m1 + (E_m1 * E_m1 + 40960) / 1099511627776 + 36) ≤ E_hi) :
-    0 ≤ ckksMatMulErr (witAttnParams 3) k 2 M1 M2 E1 E2 4 ∧
-      ckksMatMulErr (witAttnParams 3) k 2 M1 M2 E1 E2 4 ≤ E_hi := by
-  let P := witAttnParams 3
-  let stepErr (j card : ℕ) (M E : ℝ) := sparseDiagLinearRescaleErr 3 (P.q (j + 1)) (P.q j) P.b
-    (P.ksLen (j + 1)) P.kskBound P.secretBound card (P.Δ (j + 1)) 1 M E 4
-  have hstep (j card : ℕ) (hj : j ≤ 13) (hc : card ≤ 3) {M E E_hi' : ℝ}
-      (hM : 0 ≤ M) (hE : 0 ≤ E)
-      (hb : E + 40960 + 12 * (M + (E + 40960) / 1099511627776) + 36 ≤ E_hi') :
-      0 ≤ stepErr j card M E ∧ stepErr j card M E ≤ E_hi' :=
-    witAttn_sparse_bounds j hj (by norm_num) hM hE (by norm_num) (by norm_num) (by
-      have hc' : (card : ℝ) ≤ 3 := by exact_mod_cast hc
-      have : 0 ≤ M + (E + 40960) / 1099511627776 := by positivity
-      nlinarith)
-  have hbump {M a b c : ℝ} (hab : a ≤ b)
-      (hbc : b + 40960 + 12 * (M + (b + 40960) / 1099511627776) + 36 ≤ c) :
-      a + 40960 + 12 * (M + (a + 40960) / 1099511627776) + 36 ≤ c := by linarith
-  obtain ⟨hA0_nn, hA0⟩ := hstep (k + 2) 3 (by omega) (by decide) hM1 hE1 h0a
-  obtain ⟨hB0_nn, hB0⟩ := hstep (k + 2) 2 (by omega) (by decide) hM2 hE2 h0b
-  obtain ⟨hA1_nn, hA1⟩ := hstep (k + 1) 2 (by omega) (by decide) hM1 hA0_nn (hbump hA0 h1a)
-  obtain ⟨hB1_nn, hB1⟩ := hstep (k + 1) 1 (by omega) (by decide) hM2 hB0_nn (hbump hB0 h1b)
-  have hmul := witAttn_mul_bounds k (by omega) hM1 hM2 hA1_nn hB1_nn (E_hi := E_hi / 2) (by
-    nlinarith [mul_le_mul_of_nonneg_left hB1 hM1, mul_le_mul_of_nonneg_left hA1 hM2,
-      mul_le_mul hA1 hB1 hB1_nn (hA1_nn.trans hA1), hm])
-  dsimp only [ckksMatMulErr]
-  rw [min_self, show (2 * 2 - 1 : ℕ) = 3 by decide]
-  dsimp only [stepErr, P] at hmul
-  exact ⟨by exact_mod_cast (by linarith [hmul.1] : (0 : ℝ) ≤ 2 * _),
-    by exact_mod_cast (by linarith [hmul.2] : (2 : ℝ) * _ ≤ E_hi)⟩
+private theorem witMm (k : ℕ) {x y E₁ E₂ B : ℝ} (h1 : 0 ≤ E₁ ∧ E₁ ≤ B) (h2 : 0 ≤ E₂ ∧ E₂ ≤ B)
+    (hx : 0 ≤ x ∧ x ≤ 6 := by norm_num) (hy : 0 ≤ y ∧ y ≤ 6 := by norm_num)
+    (hk : k ≤ 11 := by omega) (hB : 10 ^ 6 ≤ B ∧ B ≤ 10 ^ 16 := by norm_num) :
+    0 ≤ ckksMatMulErr (witAttnParams 3) k 2 x y E₁ E₂ 4 ∧
+      ckksMatMulErr (witAttnParams 3) k 2 x y E₁ E₂ 4 ≤ 300 * B := by
+  have hA0 := witSp (k + 2) 3 h1 (r := 1) (hz := hx) (hB := ⟨hB.1, by linarith⟩)
+  have hB0 := witSp (k + 2) 2 h2 (r := 1) (hz := hy) (hB := ⟨hB.1, by linarith⟩)
+  have hA1 := witSp (k + 1) 2 hA0 (r := 1) (hz := hx) (hB := ⟨by linarith, by linarith⟩)
+  have hB1 := witSp (k + 1) 1 hB0 (r := 1) (hz := hy) (hB := ⟨by linarith, by linarith⟩)
+  have hm := witMul (k := k) hA1 hB1 (hx := hx) (hy := hy) (hB := ⟨by linarith, by linarith⟩)
+  rw [show k + 1 + 1 = k + 2 by omega, show k + 2 + 1 = k + 3 by omega] at hA0 hB0 hA1 hB1 hm
+  rw [ckksMatMulErr, min_self, show (2 * 2 - 1 : ℕ) = 3 by decide, Nat.cast_ofNat]
+  exact ⟨by linarith [hm.1], by linarith [hm.2]⟩
 
 private theorem witAttn_hom_err_lt :
-    ckksSelfAttentionErr (witAttnParams 3) 2 2 2 0 (1 / 2) 1 1 12 12 12 1 (1 / 2) 4 /
+    ckksSelfAttentionErr (witAttnParams 3) 2 2 2 0 1 1 1 12 12 12 1 (1 / 2) 4 /
       (witAttnParams 3).Δ 0 < 1 / 1000 := by
-  let P := witAttnParams 3
-  have hα_nn : 0 ≤ 1 / Real.sqrt 2 := by positivity
-  have he_nn : 0 ≤ Real.exp 1 := (Real.exp_pos 1).le
-  have hKT : 0 ≤ ckksMatTransposeErr P 13 2 (1 / Real.sqrt 2) 1 12 ∧
-      ckksMatTransposeErr P 13 2 (1 / Real.sqrt 2) 1 12 ≤ 50000 := by
-    rw [ckksMatTransposeErr, ite_eq_left (by decide : 1 < 2), abs_of_nonneg hα_nn]
-    exact witAttn_sparse_bounds 13 (by decide) hα_nn (by norm_num) (by norm_num) (by norm_num)
-      (by norm_num) (by nlinarith [witAttn_sqrt2_bounds.2])
-  have hS := witAttn_matmul_bounds 10 (by decide) (M1 := 1 / 2) (M2 := 1 / Real.sqrt 2 * 1)
-    (E1 := 12) (E_m0 := 100000) (E_m1 := 150000) (E_hi := 500000) (by norm_num) (by positivity)
-    (by norm_num) hKT.1 (by norm_num) (by nlinarith [hKT.2, witAttn_sqrt2_bounds.2])
-    (by norm_num) (by nlinarith [witAttn_sqrt2_bounds.2]) (by nlinarith [witAttn_sqrt2_bounds.2])
-  let E_S := ckksMatMulErr P 10 2 (1 / 2) (1 / Real.sqrt 2 * 1) 12
-    (ckksMatTransposeErr P 13 2 (1 / Real.sqrt 2) 1 12) 4
-  have hbase : 0 ≤ expBaseErr P 2 7 1 (E_S + 1 / 2) ∧
-      expBaseErr P 2 7 1 (E_S + 1 / 2) ≤ 130000 := by
-    dsimp only [expBaseErr, linCombErr, rescaleNoise]; rw [Fin.sum_univ_one, witAttn_q_div 3 9]
-    have : 0 ≤ E_S := hS.1; dsimp only [P, witAttnParams]
-    exact ⟨by positivity, by norm_num; linarith [hS.2]⟩
-  have hr1 := witAttn_mul_bounds 8 (by decide) (M1 := 1 + 1 / 2 ^ 2) (M2 := 1 + 1 / 2 ^ 2)
-    (by norm_num) (by norm_num) hbase.1 hbase.1 (E_hi := 330000) (by nlinarith [hbase.2])
-  have hEe : 0 ≤ ckksExpErr P 2 7 1 (E_S + 1 / 2) ∧ ckksExpErr P 2 7 1 (E_S + 1 / 2) ≤ 1050000 := by
-    dsimp only [ckksExpErr, repeatSquareErr]
-    exact witAttn_mul_bounds 7 (by decide) (M1 := (1 + 1 / 2 ^ 2) ^ 2) (M2 := (1 + 1 / 2 ^ 2) ^ 2)
-      (by norm_num) (by norm_num) hr1.1 hr1.1 (E_hi := 1050000) (by nlinarith [hr1.2])
-  have hEa := witAttn_drop_bounds 3 he_nn hEe.1 (by linarith [hEe.2, Real.exp_one_lt_d9]) 4
-  let E_b := sparseDiagLinearRescaleErr 3 (P.q (6 + 1)) (P.q 6) P.b (P.ksLen (6 + 1))
-    P.kskBound P.secretBound 3 (P.Δ (6 + 1)) 2 (Real.exp 1) (ckksExpErr P 2 7 1 (E_S + 1 / 2)) 4
-  have hEb : 0 ≤ E_b ∧ E_b ≤ 2250000 := witAttn_sparse_bounds 6 (by decide) (card := 3)
-    (by norm_num) he_nn hEe.1 (by norm_num) (by norm_num) (by linarith [hEe.2, Real.exp_one_lt_d9])
-  let P1 := mulRescaleErr P 5 1 (3 / 2) (1 / 2) (1 / 2 + (1 / 2 + E_b))
-  let Y1 := mulRescaleErr P 5 (1 / 2) (1 / 2) (1 / 2 + E_b) (1 / 2 + E_b)
-  have hP1 : 0 ≤ P1 ∧ P1 ≤ 2300000 := witAttn_mul_bounds 5 (by decide) (by norm_num) (by norm_num)
-    (by norm_num) (by linarith [hEb.1]) (by linarith [hEb.1, hEb.2])
-  have hY1 : 0 ≤ Y1 ∧ Y1 ≤ 2300000 := witAttn_mul_bounds 5 (by decide) (by norm_num) (by norm_num)
-    (by linarith [hEb.1]) (by linarith [hEb.1]) (by nlinarith [hEb.1, hEb.2])
-  have hInv := witAttn_mul_bounds 4 (by decide) (M1 := 3 / 2) (M2 := 5 / 4) (E1 := P1)
-    (E2 := 1 / 2 + Y1) (by norm_num) (by norm_num) hP1.1 (by linarith [hY1.1]) (E_hi := 6400000)
-    (by nlinarith [hP1.1, hY1.1, hP1.2, hY1.2])
-  have hW : 0 ≤ ckksRowSoftmaxErr P 2 2 2 3 1 (1 / 2) E_S ∧
-      ckksRowSoftmaxErr P 2 2 2 3 1 (1 / 2) E_S ≤ 22000000 := by
-    dsimp only [ckksRowSoftmaxErr, ckksDivErr, ckksInvErr, ckksInvLoopErr]
-    simp only [Fin.prod_univ_two, Fin.val_zero, Fin.val_one, pow_zero, pow_one,
-      ite_eq_left (by decide : 1 < 2)]; norm_num only
-    rw [show P.q 7 = P.q (6 + 1) by congr 1, show P.ksLen 7 = P.ksLen (6 + 1) by congr 1,
-      show P.Δ 7 = P.Δ (6 + 1) by congr 1]
-    exact witAttn_mul_bounds 3 (by decide) he_nn (by norm_num) hEa.1 hInv.1 (E_hi := 22000000)
-      (by nlinarith [he_nn, Real.exp_one_lt_d9, hEa.1, hEa.2, hEe.2, hInv.1, hInv.2])
-  have hVd := witAttn_drop_bounds 11 (M := 1) (E := 12) (by norm_num) (by norm_num) (by norm_num) 3
-  have hE_hi : ckksSelfAttentionErr P 2 2 2 0 (1 / 2) 1 1 12 12 12 1 (1 / 2) 4 ≤ 3 * 10 ^ 8 := by
-    dsimp only [ckksSelfAttentionErr]
-    simp only [Fin.prod_univ_two, Fin.val_zero, Fin.val_one, pow_zero, pow_one]
-    have hW' := hW.2; simp only [E_S, one_div (Real.sqrt 2), mul_one] at hW'
-    exact (witAttn_matmul_bounds 0 (by decide) (E_m0 := 22100000) (E_m1 := 22200000) (by positivity)
-      (by norm_num) hW.1 hVd.1 (by nlinarith [hW', Real.exp_one_lt_d9])
-      (by push_cast at hVd; linarith [hVd.2]) (by nlinarith [Real.exp_one_lt_d9]) (by norm_num)
-      (by nlinarith [Real.exp_one_lt_d9])).2
-  rw [div_lt_iff₀ (P.Δ_pos 0)]; change _ < (1 / 1000) * (2 : ℝ) ^ 40; norm_num at hE_hi ⊢; linarith
+  have hα : 0 ≤ 1 / Real.sqrt 2 ∧ 1 / Real.sqrt 2 ≤ 2 :=
+    ⟨by positivity, by linarith [witAttn_sqrt2_bounds.2]⟩
+  have he : 0 ≤ Real.exp 1 ∧ Real.exp 1 ≤ 3 :=
+    ⟨(Real.exp_pos 1).le, by linarith [Real.exp_one_lt_d9]⟩
+  have hKT := witSp 13 3 (E := 12) (B := 10 ^ 6) (z := 1) (by norm_num) (hr := hα)
+  have hS := witMm 10 (E₁ := 12) (x := 1) (by norm_num) hKT (hy := ⟨hα.1, by linarith⟩)
+  let f E := expBaseErr (witAttnParams 3) 2 7 1 (E + 1 / 2)
+  have hb {E : ℝ} (hE : 0 ≤ E ∧ E ≤ 300 * (3 * 10 ^ 6)) : 0 ≤ f E ∧ f E ≤ 10 ^ 9 := by
+    dsimp only [f, expBaseErr, linCombErr]
+    rw [Fin.sum_univ_one, witAttn_ratio]
+    dsimp only [rescaleNoise, rescaleNoiseOfBound, witAttnParams]
+    norm_num at hE ⊢
+    exact ⟨by linarith, by linarith⟩
+  have ah {e B : ℝ} (h : 0 ≤ e ∧ e ≤ B) : 0 ≤ 1 / 2 + e ∧ 1 / 2 + e ≤ B + 1 :=
+    ⟨by linarith [h.1], by linarith [h.2]⟩
+  have hr1 := witMul (k := 8) (hb hS) (hb hS) (x := 5 / 4) (y := 5 / 4)
+  have hEe := witMul (k := 7) hr1 hr1 (x := 25 / 16) (y := 25 / 16)
+  have hEa := witDrop 3 ⟨he.1, by linarith⟩ hEe.1 (by linarith [hEe.2]) 4
+  have hEb := witSp 6 3 hEe (r := 2) (hz := ⟨he.1, by linarith⟩)
+  have hP1 := witMul (k := 5) (by norm_num) (ah (ah hEb)) (x := 1) (y := 3 / 2) (E₁ := 1 / 2)
+  have hY1 := witMul (k := 5) (ah hEb) (ah hEb) (x := 1 / 2) (y := 1 / 2)
+  have hInv := witMul (k := 4) ⟨hP1.1, by linarith [hP1.2]⟩
+    ⟨(ah hY1).1, by linarith [(ah hY1).2]⟩ (x := 3 / 2) (y := 5 / 4) (B := 2 * 10 ^ 13)
+  have hW := witMul (k := 3) ⟨hEa.1, by linarith [hEa.2, hEe.2]⟩ ⟨hInv.1, by linarith [hInv.2]⟩
+    (hx := ⟨he.1, by linarith⟩) (y := 15 / 8) (B := 3 * 10 ^ 14)
+  have hVd := witDrop 11 (M := 1) (E := 12) (by norm_num) (by norm_num) (by norm_num) 3
+  have hOut := witMm 0 hW ⟨hVd.1, hVd.2.trans (by norm_num)⟩ (x := Real.exp 1 * (15 / 8)) (y := 1)
+    (hx := ⟨by nlinarith [he.1], by nlinarith [he.2]⟩)
+  norm_num only [Nat.reduceAdd] at hOut
+  rw [div_lt_iff₀ ((witAttnParams 3).Δ_pos 0)]
+  dsimp only [ckksSelfAttentionErr, ckksMatTransposeErr, ckksRowSoftmaxErr, ckksDivErr,
+    ckksInvErr, ckksInvLoopErr, ckksExpErr, repeatSquareErr]
+  simp only [Fin.prod_univ_two, Fin.val_zero, Fin.val_one, pow_zero, pow_one,
+    ite_eq_left (by decide : 1 < 2), Nat.cast_ofNat, mul_one, abs_of_nonneg hα.1]
+  norm_num only [Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reducePow, Nat.reduceDiv]
+  exact lt_of_le_of_lt hOut.2 (by norm_num [witAttnParams])
 
 private theorem witAttn_w1_ew :
-    let Q : Matrix (Fin 2) (Fin 2) ℝ := ![![1 / 2, 0], ![1 / 2, 1 / 2]]
-    let K : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 1], ![0, -1]]
+    let Q : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 0], ![1, 1]]
+    let K : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 0], ![1, -1]]
     ∀ i k : Fin 2,
-      let row : Fin 2 → ℝ := fun t => ((1 / Real.sqrt 2) • (Q * K.transpose)) i t - 3 / 5
+      let row : Fin 2 → ℝ := fun t => ((1 / Real.sqrt 2) • (Q * K.transpose)) i t - 1
       expApprox 2 (row k) *
           (|1 - ∑ t : Fin 2, expApprox 2 (row t)| ^ (2 ^ 2) /
             ∑ t : Fin 2, expApprox 2 (row t)) +
         (∑ t : Fin 2, (row t ^ 2 / 2 ^ 2) * Real.exp (row t)) /
-          ∑ t : Fin 2, Real.exp (row t) ≤ 7 / 16 := by
+          ∑ t : Fin 2, Real.exp (row t) ≤ 5 / 16 := by
   intro Q K i k row
-  obtain ⟨hB, _, hSa1, hMy⟩ := witAttn_scores_bounds
-  have h1 : expApprox 2 (row k) ≤ 3 :=
-    (le_abs_self _).trans ((abs_expApprox_le_exp_of_abs_le (hB i k)).trans
-      (by linarith [Real.exp_one_lt_d9]))
-  have hdiv : |1 - ∑ t : Fin 2, expApprox 2 (row t)| ^ (2 ^ 2) /
-      ∑ t : Fin 2, expApprox 2 (row t) ≤ 1 / 16 :=
-    ((div_le_self (by positivity) (hSa1 i)).trans (pow_le_pow_left₀ (abs_nonneg _) (hMy i) 4)).trans
-      (by norm_num)
-  have ht1 := (mul_le_mul h1 hdiv (div_nonneg (by positivity) (by linarith [hSa1 i]))
-    (by norm_num)).trans (by norm_num : (3 : ℝ) * (1 / 16) ≤ 3 / 16)
-  have hSpos : 0 < ∑ t : Fin 2, Real.exp (row t) :=
-    Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨k, Finset.mem_univ k⟩
-  have ht2 : (∑ t : Fin 2, (row t ^ 2 / 2 ^ 2) * Real.exp (row t)) /
-      ∑ t : Fin 2, Real.exp (row t) ≤ 1 / 4 := by
-    rw [div_le_iff₀ hSpos, Finset.mul_sum]
-    refine Finset.sum_le_sum fun t _ => mul_le_mul_of_nonneg_right ?_ (Real.exp_pos _).le
-    have ht := abs_le.mp (hB i t)
-    dsimp only [row]
-    nlinarith
-  linarith
+  obtain ⟨hB, hSa⟩ := witAttn_scores_bounds
+  refine (add_le_add ((mul_le_mul
+    (pow_le_one₀ (by linarith [(abs_le.mp (hB i k).2).1]) (by linarith [(hB i k).1]))
+    (((div_le_self (by positivity) (hSa i).1).trans (pow_le_pow_left₀ (abs_nonneg _)
+      (abs_le.mpr ⟨by linarith [(hSa i).2], by linarith [(hSa i).1]⟩) 4)).trans
+      (by norm_num : (1 / 2 : ℝ) ^ 4 ≤ 1 / 16))
+    (div_nonneg (by positivity) (by linarith [(hSa i).1]))
+    (by norm_num)).trans_eq (one_mul _)) ?_).trans (by norm_num : (1 : ℝ) / 16 + 1 / 4 ≤ 5 / 16)
+  rw [div_le_iff₀ (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨k, Finset.mem_univ k⟩),
+    Finset.mul_sum]
+  exact Finset.sum_le_sum fun t _ => mul_le_mul_of_nonneg_right
+    (by nlinarith [(abs_le.mp (hB i t).2).1, (abs_le.mp (hB i t).2).2]) (Real.exp_pos _).le
 
 -- W1: Closed non-vacuous `r = 2, m = 3` (`2 × 2` matrices, `4` slots, non-symmetric `Q, K, V`)
 -- instantiating `decrypt_ckksSelfAttention_error_le` with `err_total < 1` and `err_hom / Δ < 1e-3`.
 private example :
     let P := witAttnParams 3
     let hr : 2 * 2 = 2 ^ 3 / 2 := rfl
-    let Q : Matrix (Fin 2) (Fin 2) ℝ := ![![1 / 2, 0], ![1 / 2, 1 / 2]]
-    let K : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 1], ![0, -1]]
+    let Q : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 0], ![1, 1]]
+    let K : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 0], ![1, -1]]
     let V : Matrix (Fin 2) (Fin 2) ℝ := ![![1, 0], ![1, 1]]
     let s : Negacyclic ℤ (2 ^ 3) := Negacyclic.ofCoeffs ![1, 0, -1, 1, 0, 1, -1, 0]
     let aInt : Negacyclic ℤ (2 ^ 3) := Negacyclic.ofCoeffs ![3, 5, 7, 11, 13, 17, 19, 23]
@@ -1470,14 +1379,14 @@ private example :
     let ct_V := encrypt (castPoly (q := P.q (0 + 3 + 1 + 2 + 1 + 2 + 1 + 3 + 1)) s) (castPoly aInt)
       (encode (m := 3) (by decide) (P.Δ (0 + 3 + 1 + 2 + 1 + 2 + 1 + 3 + 1))
         (fun j => ((matToVec V ((finCongr hr).symm j) : ℝ) : ℂ))) e
-    let E := ckksSelfAttentionErr P 2 2 2 0 (1 / 2) 1 1 12 12 12 1 (1 / 2) 4
-    E / P.Δ 0 + 2 * (7 / 16) * 1 < 1 ∧
+    let E := ckksSelfAttentionErr P 2 2 2 0 1 1 1 12 12 12 1 (1 / 2) 4
+    E / P.Δ 0 + 2 * (5 / 16) * 1 < 1 ∧
       ∀ i j : Fin 2, ‖decrypt (pow_ne_zero 3 two_ne_zero) (P.Δ 0) (castPoly s)
-        (ckksSelfAttention P hr rlk 2 2 0 rotK keysS diagsS rotRow keysO diagsO (3 / 5)
+        (ckksSelfAttention P hr rlk 2 2 0 rotK keysS diagsS rotRow keysO diagsO 1
           ct_Q ct_K ct_V) (finCongr hr (finProdFinEquiv (i, j))) -
-        (exactAttention Q K V i j : ℂ)‖ ≤ E / P.Δ 0 + 2 * (7 / 16) * 1 := by
+        (exactAttention Q K V i j : ℂ)‖ ≤ E / P.Δ 0 + 2 * (5 / 16) * 1 := by
   intro P hr Q K V s aInt e rlk rotK rotRow keysS keysO diagsS diagsO ct_Q ct_K ct_V E
-  obtain ⟨hB, hlow, _, hMy⟩ := witAttn_scores_bounds
+  obtain ⟨hB, hSa⟩ := witAttn_scores_bounds
   have hs : ∀ i : Fin (2 ^ 3), |s.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
   have he : ∀ i : Fin (2 ^ 3), |e.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
   have hE_lt : E / P.Δ 0 < 1 / 1000 := witAttn_hom_err_lt
@@ -1488,25 +1397,31 @@ private example :
       (fun i => by exact_mod_cast he i) j).trans (by norm_num)
   have hnw : P.Δ 0 * ((2 : ℝ) * (Real.exp 1 * (∏ i : Fin 2, (1 + (1 / 2 : ℝ) ^ (2 ^ i.val))) * 1))
       + E < (P.q 0 : ℝ) / 2 := by
-    have hE_bd : E < P.Δ 0 := by nlinarith [(div_lt_iff₀ (P.Δ_pos 0)).mp hE_lt, P.Δ_pos 0]
+    have hE_bd : E < P.Δ 0 := (div_lt_one (P.Δ_pos 0)).mp (hE_lt.trans (by norm_num))
     have he1 : Real.exp 1 ≤ 3 := by linarith [Real.exp_one_lt_d9]
     simp only [Fin.prod_univ_two, Fin.val_zero, Fin.val_one, P, witAttnParams] at hE_bd ⊢
     norm_num at hE_bd ⊢
     nlinarith
   have hrlk : P.ValidRelinKeys s rlk := witAttn_validRelinKeys P (aInt := aInt) hs he
-  refine ⟨by linarith, decrypt_ckksSelfAttention_error_le (r_exp := 2) (r_inv := 2) (ℓ := 0)
-    (ε_diag := 4) P hr hrlk rotK (fun _ _ _ => witAttn_rot_valid P he)
+  refine ⟨by linarith, fun i j => decrypt_ckksSelfAttention_error_le (r_exp := 2) (r_inv := 2)
+    (ℓ := 0) (ε_diag := 4) P hr hrlk rotK (fun _ _ _ => witAttn_rot_valid P he)
     keysS diagsS rotRow (fun _ _ _ _ => witAttn_rot_valid P he)
     keysO diagsO (witAttn_validMatMulKeys P hr _ hs he)
-    (by convert validMatMulDiags_encodeMatMulDiags (m := 3) (by decide) P _ hr using 1; norm_num)
+    (by
+      convert validMatMulDiags_encodeMatMulDiags (m := 3) (by decide) P _ hr using 1
+      norm_num)
     (witAttn_validMatMulKeys P hr 0 hs he)
-    (by convert validMatMulDiags_encodeMatMulDiags (m := 3) (by decide) P 0 hr using 1; norm_num)
-    (3 / 5) ct_Q ct_K ct_V _ _ _ Q K V (phase_encrypt _ _ _ _) (phase_encrypt _ _ _ _)
+    (by
+      convert validMatMulDiags_encodeMatMulDiags (m := 3) (by decide) P 0 hr using 1
+      norm_num)
+    1 ct_Q ct_K ct_V _ _ _ Q K V (phase_encrypt _ _ _ _) (phase_encrypt _ _ _ _)
     (phase_encrypt _ _ _ _)
-    (fun i j => by fin_cases i <;> fin_cases j <;> norm_num [Q])
-    (fun i j => by fin_cases i <;> fin_cases j <;> norm_num [K])
-    (fun i j => by fin_cases i <;> fin_cases j <;> norm_num [V])
-    (hfr _) (hfr _) (hfr _) hB hlow (fun _ => hMy) witAttn_w1_ew hnw⟩
+    (fun a b => by fin_cases a <;> fin_cases b <;> norm_num [Q])
+    (fun a b => by fin_cases a <;> fin_cases b <;> norm_num [K])
+    (fun a b => by fin_cases a <;> fin_cases b <;> norm_num [V])
+    (hfr _) (hfr _) (hfr _) (fun i j => (hB i j).2)
+    (fun _ i => abs_le.mpr ⟨by linarith [(hSa i).2], by linarith [(hSa i).1]⟩) hnw i j
+    (fun k => by linarith [(abs_le.mp (hB i k).2).1]) (witAttn_w1_ew i)⟩
 
 -- W2a: Empty `m = 0, r = 0, r_inv = 1` boundary (`0` active diagonals, `exactAttention Q K V = 0`,
 -- confirming `ckksSelfAttention_phase_and_error_le` needs no `hrlk`, rotation keys, or input-phase
@@ -1607,19 +1522,23 @@ private example :
     (fun δ _ hne => absurd (Nat.lt_one_iff.mp δ.isLt) hne)
     keysS diagsS badRotRow (fun _ δ _ hne => absurd (Nat.lt_one_iff.mp δ.isLt) hne) keysO diagsO
     (witAttn_validMatMulKeys P hr _ hs he)
-    (by convert validMatMulDiags_encodeMatMulDiags (m := 1) (by decide) P _ hr using 1; norm_num)
+    (by
+      convert validMatMulDiags_encodeMatMulDiags (m := 1) (by decide) P _ hr using 1
+      norm_num)
     (witAttn_validMatMulKeys P hr 0 hs he)
-    (by convert validMatMulDiags_encodeMatMulDiags (m := 1) (by decide) P 0 hr using 1; norm_num)
+    (by
+      convert validMatMulDiags_encodeMatMulDiags (m := 1) (by decide) P 0 hr using 1
+      norm_num)
     1 ct_Q ct_K ct_V _ _ _ Q K V
     (phase_encrypt _ _ _ _) (phase_encrypt _ _ _ _) (phase_encrypt _ _ _ _)
     (fun _ _ => by simp [Q]) (fun _ _ => by simp [K]) (fun _ _ => by simp [V])
     (hfr _) (hfr _) (hfr _)
     (fun i j => by simp [Subsingleton.elim i 0, Subsingleton.elim j 0, Q, K, Matrix.mul_apply])
-    (fun i j => by simp [Subsingleton.elim i 0, Subsingleton.elim j 0, Q, K, Matrix.mul_apply])
     (fun _ i => by simp [Subsingleton.elim i 0, Q, K, Matrix.mul_apply, expApprox])
-    (fun i k => by
-      simp [Subsingleton.elim i 0, Subsingleton.elim k 0, Q, K, Matrix.mul_apply, expApprox])
-    (by rw [show ((1 : ℕ) : ℝ) = 1 from Nat.cast_one]; exact hnw) 0 0
+    (by simpa only [Nat.cast_one] using hnw)
+    0 0
+    (fun k => by simp [Subsingleton.elim k 0, Q, K, Matrix.mul_apply])
+    (fun k => by simp [Subsingleton.elim k 0, Q, K, Matrix.mul_apply, expApprox])
   have htgt : exactAttention Q K V 0 0 = 2 := by
     simp [exactAttention, exactRowSoftmax, softmax, Q, K, V, Matrix.mul_apply]
   exact ⟨by rw [card_transposeDiags], hE_lt, by
