@@ -109,8 +109,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.card_sigmaDiags_union_tauDiags_le`,
   `Cslib.Crypto.RLWE.CKKS.rowSelectMatrix_row_l1_norm`: diagonal support bounds, candidate-set
   cardinalities, and unit row `ℓ₁`-norm of row-selection matrices.
-* `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearRescale_phase_and_error_le`: phase identity and
-  slotwise error bound for `sparseDiagLinearRescale`.
+* `Cslib.Crypto.RLWE.CKKS.norm_embedInt_rescale_sub_le`,
+  `Cslib.Crypto.RLWE.CKKS.sparseDiagLinearRescale_phase_and_error_le`: pointwise rescale error
+  transport and phase identity / slotwise error bound for `sparseDiagLinearRescale`.
 * `Cslib.Crypto.RLWE.CKKS.validMatMulDiags_encodeMatMulDiags`,
   `Cslib.Crypto.RLWE.CKKS.ckksMatMul_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.decrypt_ckksMatMul_error_le`: end-to-end depth-3 homomorphic matrix
@@ -514,6 +515,33 @@ with scale step `Δ' = (q' / q) * Δ₁ ^ 2` and secret coefficient bound `B_s`.
   ((q' : ℝ) / (q : ℝ)) * sparseDiagLinearErr m b ℓ B_ksk S_card Δ₁ R_M M_z E_in ε_diag +
     rescaleNoiseOfBound m B_s
 
+/-- Pointwise canonical-embedding error transport across `CKKS.rescale q q'`: scales the input
+slotwise error `E_in` by `q' / q` and adds the rounding-error bound `B_rs` at output scale
+`((q' : ℝ) / (q : ℝ)) * Δ`. -/
+theorem norm_embedInt_rescale_sub_le {m q q' : ℕ} {Δ E_in B_rs : ℝ}
+    (v v' : Negacyclic ℤ (2 ^ m)) (e_rs : Negacyclic ℝ (2 ^ m))
+    (target : Fin (2 ^ m / 2) → ℂ)
+    (hv'_eq : mapPoly (Int.castRingHom ℝ) v' =
+      ((q' : ℝ) / (q : ℝ)) • mapPoly (Int.castRingHom ℝ) v + e_rs)
+    (j : Fin (2 ^ m / 2))
+    (hE : ‖embedInt (pow_ne_zero m two_ne_zero) v j - (Δ : ℂ) * target j‖ ≤ E_in)
+    (he_rs : ‖canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero)
+      (mapPoly Complex.ofRealHom e_rs) j‖ ≤ B_rs) :
+    ‖embedInt (pow_ne_zero m two_ne_zero) v' j -
+      ((((q' : ℝ) / (q : ℝ)) * Δ : ℝ) : ℂ) * target j‖ ≤
+      (q' : ℝ) / (q : ℝ) * E_in + B_rs := by
+  let r : ℝ := (q' : ℝ) / (q : ℝ)
+  rw [show embedInt (pow_ne_zero m two_ne_zero) v' j - ((r * Δ : ℝ) : ℂ) * target j =
+      (r : ℂ) * (embedInt (pow_ne_zero m two_ne_zero) v j - (Δ : ℂ) * target j) +
+        canonicalEmbed (2 ^ m) (pow_ne_zero m two_ne_zero) (mapPoly Complex.ofRealHom e_rs) j by
+    simp only [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, hv'_eq, map_add,
+      mapPoly_smul, Complex.ofRealHom_eq_coe, canonicalEmbed_smul, Pi.add_apply, Pi.smul_apply,
+      smul_eq_mul, Complex.ofReal_mul, r]
+    ring]
+  refine (norm_add_le _ _).trans (add_le_add ?_ he_rs)
+  simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
+    mul_le_mul_of_nonneg_left hE (by positivity : 0 ≤ r)
+
 /-- Phase identity and canonical-embedding error bound for `sparseDiagLinearRescale`: combines
 `CKKS.sparseDiagLinear_phase_and_error_le` with `CKKS.rescale_phase_error_le` under
 `Δ' = (q' / q) * Δ₁ ^ 2` to bound slotwise error against `Δ' * (M *ᵥ z)` by
@@ -574,22 +602,15 @@ theorem sparseDiagLinearRescale_phase_and_error_le {m q q' : ℕ}
     obtain ⟨v', e_rs, hrs_ph, hrs_eq, _, hrs_emb⟩ :=
       rescale_phase_error_le (q' := q') hd s (sparseDiagLinear b S rotPow diagPt ct) v_lin hph_lin
     refine ⟨v', hrs_ph, fun j => ?_⟩
-    let r : ℝ := (q' : ℝ) / (q : ℝ)
     have hsum : ∑ l : Fin (2 ^ m), |(s.coeffs l : ℝ)| ≤ ((2 ^ m : ℕ) : ℝ) * B_s :=
       (Finset.sum_le_sum fun l _ => (by exact_mod_cast hs hSne l : _ ≤ (B_s : ℝ))).trans_eq
         (by simp)
-    rw [show embedInt hd v' j - (Δ' : ℂ) * M.mulVec z j =
-        (r : ℂ) * (embedInt hd v_lin j - ((Δ₁ ^ 2 : ℝ) : ℂ) * M.mulVec z j) +
-          canonicalEmbed (2 ^ m) hd (mapPoly Complex.ofRealHom e_rs) j by
-      simp only [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, hrs_eq, map_add,
-        mapPoly_smul, Complex.ofRealHom_eq_coe, canonicalEmbed_smul, Pi.add_apply, Pi.smul_apply,
-        smul_eq_mul, (by exact_mod_cast hstep hSne : (Δ' : ℂ) = (r : ℂ) * ((Δ₁ ^ 2 : ℝ) : ℂ)), r]
-      ring]
-    refine (norm_add_le _ _).trans (add_le_add ?_ ((hrs_emb j).trans (by
-      simp only [rescaleNoiseOfBound]
-      nlinarith)))
-    simpa [r, abs_of_nonneg (by positivity : 0 ≤ r)] using
-      mul_le_mul_of_nonneg_left (hE_lin j) (by positivity : 0 ≤ r)
+    have htr := norm_embedInt_rescale_sub_le (q := q) (q' := q')
+      (B_rs := rescaleNoiseOfBound m B_s) v_lin v' e_rs (M.mulVec z) hrs_eq j (hE_lin j)
+      ((hrs_emb j).trans (by
+        simp only [rescaleNoiseOfBound]
+        nlinarith))
+    simpa only [← hstep hSne, sparseDiagLinearRescaleErr] using htr
 
 /-! ### 4. Depth-3 Homomorphic CKKS Matrix Multiplication -/
 
