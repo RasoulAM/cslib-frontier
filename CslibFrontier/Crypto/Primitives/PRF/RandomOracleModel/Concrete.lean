@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Primitives.PRF.RandomOracleModel
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Traverse.FindM
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Bind
@@ -18,6 +17,7 @@ import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete random-oracle PRF bounds and key-search attacks
@@ -213,7 +213,7 @@ private theorem interpret_anyM_keySearch
     rw [List.anyM_cons, OracleComp.interpret_bind, OracleComp.interpret_bind,
       ProbOracleComp.query, OracleComp.interpret_query]
     dsimp only [OracleComp.sumHandler]
-    simp only [pmf_norm, OracleComp.interpret_pure]
+    simp only [rhl_inline, OracleComp.interpret_pure]
     by_cases h : O (encode k x₀) = y
     · simp [h]
     · simpa [h] using ih
@@ -226,11 +226,9 @@ private theorem interpret_roKeySearchDistinguisher
         (OracleComp.sumHandler (fun x => PMF.pure (g x)) (fun m => PMF.pure (O m))))
       (roKeySearchDistinguisher encode x₀ keys) =
       PMF.pure (decide (∃ i : Fin keys.length, O (encode keys[i] x₀) = g x₀)) := by
-  unfold roKeySearchDistinguisher
-  rw [OracleComp.interpret_bind, ProbOracleComp.query, OracleComp.interpret_query]
-  dsimp only [OracleComp.sumHandler]
-  change PMF.bind (PMF.pure (g x₀)) _ = _
-  rw [PMF.pure_bind, interpret_anyM_keySearch]
+  rw [roKeySearchDistinguisher, OracleComp.interpret_bind, ProbOracleComp.query,
+    OracleComp.interpret_query]
+  simp only [OracleComp.sumHandler, rhl_inline, interpret_anyM_keySearch]
   exact congrArg PMF.pure (decide_eq_decide.mpr
     ⟨fun ⟨k, hk, heq⟩ =>
       let ⟨i, hi, hget⟩ := List.mem_iff_getElem.mp hk
@@ -276,21 +274,9 @@ private theorem uniform_embedding_miss_eq_prob
     rw [← PMF.uniformOfFintype_pi_map_comp_embedding e', PMF.bind_map]
     rfl
   rw [hpull, ← PMF.iid_uniformOfFintype, PMF.iid]
-  simp only [pmf_norm, Fin.cons_succ, Fin.cons_zero]
+  simp only [rhl_inline, Fin.cons_succ, Fin.cons_zero]
   exact PMF.bind_apply_of_forall _ fun y => by
     simpa [PMF.iid_uniformOfFintype] using iid_exists_eq_prob k y
-
-private theorem eval_roIdeal_roKeySearchDistinguisher
-    {Key X M T : Type} [Fintype M] [DecidableEq M] [Fintype T] [Nonempty T] [DecidableEq T]
-    [Fintype X] [DecidableEq X]
-    {encode : Key → X → M} {x₀ : X} {keys : List Key}
-    (e : Fin keys.length ↪ M) (he : ∀ i, e i = encode keys[i] x₀) :
-    ProbComp.eval (roIdealExperiment (roKeySearchDistinguisher (T := T) encode x₀ keys)) true =
-      1 - (1 - (Fintype.card T : ℝ≥0∞)⁻¹) ^ keys.length := by
-  rw [eval_roIdealExperiment]
-  simp_rw [interpret_roKeySearchDistinguisher, PMF.bind_comm (PMF.uniformOfFintype (M → T))]
-  exact PMF.bind_apply_of_forall _ fun f => by
-    simpa [he] using uniform_embedding_exists_eq_prob e (f x₀)
 
 private theorem advantage_uniform_bind_ite {Key : Type*} [Fintype Key] [Nonempty Key]
     [DecidableEq Key] (ideal : PMF Bool) (f : Key → PMF Bool) (S : Finset Key) (p : ℝ≥0∞)
@@ -371,9 +357,11 @@ theorem roAdvantage_roKeySearchDistinguisher
   rw [eval_roRealExperiment]
   simp_rw [interpret_roKeySearchDistinguisher, prependKey_apply,
     PMF.bind_comm (PMF.uniformOfFintype (M → T))]
-  rw [advantage_uniform_bind_ite _ _ keys.toFinset p_miss
-    (eval_roIdeal_roKeySearchDistinguisher e he) tsub_le_self hterm,
-    List.toFinset_card_of_nodup hnd, hp_toReal]
+  rw [advantage_uniform_bind_ite _ _ keys.toFinset p_miss (by
+      simp only [eval_roIdealExperiment, interpret_roKeySearchDistinguisher]
+      rhl_swap left f to_front
+      exact PMF.bind_apply_of_forall _ fun f => uniform_embedding_exists_eq_prob e (f x₀))
+    tsub_le_self hterm, List.toFinset_card_of_nodup hnd, hp_toReal]
 
 /-- Concrete refutation over arbitrary `{Within}` via `roKeySearchDistinguisher`: any error bound
 strictly below `(keys.length / |Key|) * (1 - |T|⁻¹)^keys.length` fails

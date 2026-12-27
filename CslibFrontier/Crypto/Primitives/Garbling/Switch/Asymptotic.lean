@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.PseudorandomFunction
 import CslibFrontier.Languages.Probabilistic.Oracle.CodecSimulate
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -328,48 +329,6 @@ theorem eval_run_switchReduction (ringBits labelDims : ℕ → ℕ)
         (switchLabelOfWord_codec_encodeReply (ringBits k) (labelDims k))]
   · simp only [OracleCodec.adapt_sample, ProbOracleComp.run_sample]
 
-private theorem switchRealExperiment_eq_realGame (ringBits labelDims : ℕ → ℕ)
-    (hash : List Bool → List Bool → List Bool) {σ : Type}
-    (B : ℕ → SwitchAdversary σ) (k : ℕ) :
-    CCR.Arithmetic.realGame (hashAt (ringBits k) (labelDims k) hash)
-        (colOf (ringBits k) (labelDims k))
-        ((codec (ringBits k) (labelDims k)).adapt
-          (switchReduction ringBits labelDims hash B k [])) =
-      switchRealExperiment ringBits labelDims hash B k := by
-  simp only [CCR.Arithmetic.realGame, PRF.realExperiment, eval_run_switchReduction,
-    ProbComp.eval_bind, ProbComp.eval_uniform]
-  rw [PMF.bind_comm]
-  simp only [switchRealExperiment, ProbComp.eval_bind]
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨ch, state⟩ _ => ?_
-  by_cases hadm : admissibleSwitch (ringBits k) ch = true
-  · obtain ⟨S, hsys, hwf, hsat, _⟩ := toSystem_of_admissible hadm
-    have hred := Switch.realGame_reduction hwf hsat (hashAt (ringBits k) (labelDims k) hash)
-      (colOf (ringBits k) (labelDims k))
-      (fun V => (B k).guess state (some (wordViewOf (ringBits k) (labelDims k) V)))
-    simp only [CCR.Arithmetic.realGame, PRF.realExperiment, ProbComp.eval_bind,
-      ProbComp.eval_uniform] at hred
-    simp only [hadm, ↓reduceIte, hsys, hred, Switch.realGame, ProbComp.eval_bind]
-  · simp [hadm, PMF.bind_const]
-
-private theorem switchSimExperiment_eq_idealGame (ringBits labelDims : ℕ → ℕ)
-    (hash : List Bool → List Bool → List Bool) {σ : Type}
-    (B : ℕ → SwitchAdversary σ) (k : ℕ) :
-    CCR.Arithmetic.idealGame ((codec (ringBits k) (labelDims k)).adapt
-        (switchReduction ringBits labelDims hash B k [])) =
-      switchSimExperiment ringBits (switchSimWord ringBits labelDims hash) B k := by
-  simp only [CCR.Arithmetic.idealGame, eval_run_switchReduction, ProbComp.eval_bind,
-    switchSimExperiment]
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨ch, state⟩ _ => ?_
-  by_cases hadm : admissibleSwitch (ringBits k) ch = true
-  · obtain ⟨S, hsys, _, _, hctrl⟩ := toSystem_of_admissible hadm
-    have hid := Switch.idealGame_reduction S (hashAt (ringBits k) (labelDims k) hash)
-      (colOf (ringBits k) (labelDims k)) (ch.toAssignment (ringBits k))
-      (fun V => (B k).guess state (some (wordViewOf (ringBits k) (labelDims k) V)))
-    simp only [CCR.Arithmetic.idealGame] at hid
-    simp only [hadm, ↓reduceIte, hsys, hid, Switch.simGame, ProbComp.eval_bind, hctrl,
-      eval_switchSimWord ringBits labelDims hash k hsys, PMF.bind_map, Function.comp_def]
-  · simp [hadm]
-
 /-- **Per-instance advantage equality for asymptotic control-bit simulation.** The distinguishing
 advantage of any two-stage adversary `B` between `switchRealExperiment` and `switchSimWord`
 at security parameter `k` equals `CCR.Arithmetic.advantage` of the `codec`-adapted word
@@ -383,8 +342,30 @@ theorem switchControlSimAdvantage_eq (ringBits labelDims : ℕ → ℕ)
         (colOf (ringBits k) (labelDims k))
         ((codec (ringBits k) (labelDims k)).adapt
           (switchReduction ringBits labelDims hash B k [])) := by
-  rw [switchControlSimAdvantage, CCR.Arithmetic.advantage,
-    switchRealExperiment_eq_realGame, switchSimExperiment_eq_idealGame]
+  refine congrArg₂ Game.advantage ?_ ?_
+  · simp only [CCR.Arithmetic.realGame, PRF.realExperiment, switchRealExperiment, rhl_inline]
+    simp only [eval_run_switchReduction, ProbComp.eval_bind]
+    rhl_swap right a to_front
+    refine congrArg _ (funext fun ⟨ch, state⟩ => ?_)
+    by_cases hadm : admissibleSwitch (ringBits k) ch = true
+    · obtain ⟨S, hsys, hwf, hsat, _⟩ := toSystem_of_admissible hadm
+      simpa only [hadm, ↓reduceIte, hsys, CCR.Arithmetic.realGame, PRF.realExperiment,
+        Switch.realGame, ProbComp.eval_bind] using
+        (Switch.realGame_reduction hwf hsat (hashAt (ringBits k) (labelDims k) hash)
+          (colOf (ringBits k) (labelDims k))
+          (fun V => (B k).guess state (some (wordViewOf (ringBits k) (labelDims k) V)))).symm
+    · simp only [hadm, Bool.false_eq_true, ↓reduceIte, PMF.bind_const]
+  · simp only [CCR.Arithmetic.idealGame, switchSimExperiment, eval_run_switchReduction,
+      ProbComp.eval_bind]
+    refine congrArg _ (funext fun ⟨ch, state⟩ => ?_)
+    by_cases hadm : admissibleSwitch (ringBits k) ch = true
+    · obtain ⟨S, hsys, _, _, hctrl⟩ := toSystem_of_admissible hadm
+      simpa only [hadm, ↓reduceIte, hsys, CCR.Arithmetic.idealGame, Switch.simGame, hctrl,
+        eval_switchSimWord ringBits labelDims hash k hsys, rhl_inline] using
+        (Switch.idealGame_reduction S (hashAt (ringBits k) (labelDims k) hash)
+          (colOf (ringBits k) (labelDims k)) (ch.toAssignment (ringBits k))
+          (fun V => (B k).guess state (some (wordViewOf (ringBits k) (labelDims k) V)))).symm
+    · simp only [hadm, Bool.false_eq_true, ↓reduceIte]
 
 /-- Step toward asymptotic oblivious switch-garbling privacy under ArithmeticCCR: for any
 two-stage PPT adversary `B`, the control-bit-conditioned distinguishing advantage against

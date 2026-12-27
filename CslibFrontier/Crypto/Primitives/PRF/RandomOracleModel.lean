@@ -14,12 +14,11 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Pseudorandom functions in the random-oracle model
@@ -332,9 +331,8 @@ theorem roAdvantage_const_simulate [Fintype Y] [Nonempty Y] (F : Key → X → Y
         (ProbComp.eval (roIdealExperiment (M := M) (T := T)
           (ProbOracleComp.simulate (fun x => ProbOracleComp.query (Sum.inl x)) A))) =
       advantage F A := by
-  rw [advantage]
-  congr 1 <;> simp only [roRealExperiment, realExperiment, roIdealExperiment, idealExperiment,
-    ProbComp.eval_uniform, runWith_norm, pmf_norm, PMF.bind_const]
+  simp only [advantage, roRealExperiment, realExperiment, roIdealExperiment, idealExperiment,
+    OracleComp.sumHandler, rhl_inline, PMF.bind_const]
 
 /-- **Theorem 8.9, concrete bound** ([BonehShoup2023], Section 8.10.2, p. 329). If `encode` is
 injective in the pair of its arguments, an adversary that makes at most `Q` random-oracle queries
@@ -348,15 +346,15 @@ theorem roAdvantage_prependKey_le {encode : Key → X → M} (hencode : Function
   rw [eval_roRealExperiment, eval_roIdealExperiment]
   set G : (X → T) → (M → T) → PMF Bool := fun f O =>
     OracleComp.interpret (OracleComp.sumHandler ProbComp.unifOracle (answers f O)) A
-  have hreal : ((uniformOfFintype (M → T)).bind fun O => (uniformOfFintype Key).bind fun key =>
-      G (prependKey encode O key) O) =
+  rw [show ((uniformOfFintype (M → T)).bind fun O => (uniformOfFintype Key).bind fun key =>
+        G (prependKey encode O key) O) =
       (uniformOfFintype (M → T)).bind fun O => (uniformOfFintype (X → T)).bind fun f =>
-        (uniformOfFintype Key).bind fun key => G f (Function.extend (encode key) f O) := by
-    pmf_hoist (uniformOfFintype Key)
-    congr 1 with key : 1
-    exact (Probability.PMF.uniformOfFintype_bind_bind_extend (encode key) fun O =>
-      G (O ∘ encode key) O).symm.trans (by simp only [Function.extend_comp (hencode.right key)])
-  rw [hreal]
+        (uniformOfFintype Key).bind fun key => G f (Function.extend (encode key) f O) by
+    rhl_swap left key to_front
+    rhl_swap right key to_front
+    exact congrArg _ (funext fun key =>
+      (Probability.PMF.uniformOfFintype_bind_bind_extend (encode key) fun O =>
+        G (O ∘ encode key) O).symm.trans (by simp only [Function.extend_comp (hencode.right key)]))]
   exact Game.advantage_bind_le _ _ _ fun O => Game.advantage_bind_le _ _ _ fun f =>
     advantage_bind_extend_le hencode f O hQ
 

@@ -13,6 +13,7 @@ import CslibFrontier.Foundations.Data.List.Append
 import CslibFrontier.Probability.PMF.Option.Bind
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop.HybridStep
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Hybrid hops at an index drawn by bounded rejection sampling
@@ -111,14 +112,11 @@ theorem eval_bind_sampleUniformInterval_elim {α : Type*} {d : ℕ} (n : ℕ)
         Game) =
     (ProbComp.eval (ProbComp.sampleUniformInterval d n)).bind fun j? =>
       j?.elim (PMF.pure false) g := by
-  simp only [ProbComp.eval_bind]
-  rw [PMF.bind_comm]
+  rhl_swap left j? to_front
   refine PMF.bind_congr_on_support _ _ _ fun j? hj? => ?_
   cases j? with
   | none => simp [hnone, PMF.bind_const]
-  | some j =>
-    have hj := ProbComp.lt_of_mem_support_sampleUniformInterval hj?
-    simpa only [Option.elim_some] using hsome ⟨j, hj⟩
+  | some j => exact hsome ⟨j, ProbComp.lt_of_mem_support_sampleUniformInterval hj?⟩
 
 /-- Summing success probabilities of `g` over any subset `s ⊆ Finset.range (dyadicSize bound)` is
 bounded by `dyadicSize bound` times the success probability at
@@ -185,9 +183,8 @@ theorem eval_bind_splice_middle {α β γ δ ε : Type}
       let m ← middle'
       let b ← back
       pure (combine f m b)) := by
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure]
-  rw [PMF.bind_comm]
-  exact congrArg (PMF.bind _) (funext fun _ => by rw [← PMF.bind_bind, ← ProbComp.eval_bind, hmid])
+  rhl_swap left f to_front
+  simp only [← hmid, rhl_inline]
 
 /-- Splitting an adjacent-pair monadic traversal at a middle element keeps the shared boundary
 element in both segments. -/

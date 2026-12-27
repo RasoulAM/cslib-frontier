@@ -17,7 +17,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 import Mathlib.Data.List.GetD
 
@@ -421,10 +421,7 @@ theorem succProbability_muForgeGame_le_mul_single (spec : MUForgeSpec Out LogEnt
         Game.succProbability (ProbComp.eval (spec.singleForgeGame
           (spec.muForgeToSingle users sampleSlot replyBound defaultOut A) n)) := by
   by_cases hpos : 0 < users n
-  · let slotGame (slot : ℕ) : Game :=
-      if slot < users n then spec.muForgeSlotWin users replyBound A n slot
-      else ProbComp.eval (do let kp ← spec.keyGen n; return spec.wins n kp.1 kp.2 [] defaultOut)
-    let μ := (ProbComp.eval (OracleComp.replicate (users n) (spec.keyGen n))).bind fun keys =>
+  · let μ := (ProbComp.eval (OracleComp.replicate (users n) (spec.keyGen n))).bind fun keys =>
       let aux := if spec.exposePK then encList encBits (keys.map Prod.fst) else []
       (ProbComp.eval (((A n aux).runState (spec.muForgeOracle users n keys)).run [])).map
         fun out => (keys, out)
@@ -438,22 +435,13 @@ theorem succProbability_muForgeGame_le_mul_single (spec : MUForgeSpec Out LogEnt
         μ.map fun p => if p.2.1.1 < users n then slotWin p.2.1.1 p else false := by
       simp only [muForgeGame, μ, slotWin, ↓reduceIte, PMF.map, pmf_norm, apply_ite ProbComp.eval,
         apply_ite PMF.pure]
-    have hsingleEq :
-        ProbComp.eval (spec.singleForgeGame
-          (spec.muForgeToSingle users sampleSlot replyBound defaultOut A) n) =
-        (PMF.uniformOfFintype (Fin capacity)).bind fun i => slotGame i.val := by
-      simp only [singleForgeGame, muForgeToSingle, hpos, ↓reduceIte,
-        ProbOracleComp.eval_runState, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
-        hlaw hpos, pmf_norm, Function.comp_def]
-      pmf_swap with i
-      by_cases hi : i.val < users n
-      · simp only [slotGame, muForgeSlotWin, hi, ↓reduceIte, ProbOracleComp.eval_runState,
-          ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
-          pmf_norm, Function.comp_def]
-        cases spec.exposePK <;> simp
-      · simp [slotGame, hi, ProbOracleComp.runWith_pure, pmf_norm, PMF.map]
-    rw [hmuEq, hsingleEq]
-    refine Game.succProbability_map_le_mul_uniform_of_exists hcap μ slotWin slotGame
+    simp only [singleForgeGame, muForgeToSingle, hpos, ↓reduceIte, rhl_inline]
+    rhl_swap right slot to_front
+    rw [hmuEq, hlaw hpos, PMF.bind_map]
+    have hguess (g : ℕ → Game) := Game.succProbability_map_le_mul_uniform_of_exists hcap μ
+      (win := fun p => if p.2.1.1 < users n then slotWin p.2.1.1 p else false) slotWin g
+    simp only [← Function.comp_def] at hguess
+    refine hguess _
       (fun p _ hw => by
         by_cases hu : p.2.1.1 < users n
         · exact ⟨p.2.1.1, hu, by simpa only [hu, ↓reduceIte] using hw⟩
@@ -462,8 +450,10 @@ theorem succProbability_muForgeGame_le_mul_single (spec : MUForgeSpec Out LogEnt
     have htw : μ.map (slotWin slot) = spec.muForgeTargetWin users A n slot := by
       simp only [muForgeTargetWin, μ, slotWin, PMF.map, pmf_norm, apply_ite ProbComp.eval,
         apply_ite PMF.pure]
-    simpa only [htw, slotGame, hlt, ↓reduceIte] using
-      spec.succProbability_target_le_single_atSlot users replyBound A hlt hbound
+    have hslot := spec.succProbability_target_le_single_atSlot users replyBound A hlt hbound
+    simp only [htw, hlt, ↓reduceIte, rhl_inline]
+    cases hpk : spec.exposePK <;>
+      simpa only [muForgeSlotWin, hpk, Bool.false_eq_true, ↓reduceIte, rhl_inline] using hslot
   · have hzero : users n = 0 := Nat.eq_zero_of_not_pos hpos
     simp [hzero, muForgeGame, Game.succProbability, pmf_norm]
 

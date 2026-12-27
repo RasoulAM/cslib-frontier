@@ -14,6 +14,7 @@ public import CslibFrontier.Probability.PMF.MultiplyHigh
 public import CslibFrontier.Probability.PMF.DensityBounds
 public import CslibFrontier.Foundations.Data.List.CollisionReplace
 import CslibFrontier.Tactic.FinIndex
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Order.Interval.Finset.Nat
 
@@ -191,9 +192,7 @@ theorem eval_sampleSupportFrom_succ (draw : ℕ → ProbComp ℕ) (offset count 
       (ProbComp.eval (draw offset)).bind fun r =>
         (ProbComp.eval (sampleSupportFrom draw (offset + 1) count)).map
           fun tail => collisionInsert tail offset r := by
-  simp only [sampleSupportFrom, ProbComp.eval_map, OracleComp.pi_succ,
-    ProbComp.eval_bind, Fin.val_zero, Nat.add_zero,
-    PMF.map_bind, PMF.map_comp, Function.comp_def]
+  simp only [sampleSupportFrom, OracleComp.pi_succ, Fin.val_zero, Nat.add_zero, rhl_inline]
   congr 1 with r : 1
   have hdraw : (fun j : Fin count => draw (offset + j.succ.val)) =
       fun j => draw (offset + 1 + j.val) :=
@@ -244,10 +243,7 @@ theorem eval_idealSupport {n offset count : ℕ} (h : offset + count ≤ n) :
       ext
       simp only [mem_insert, mem_Ico]; omega
     rw [eval_sampleSupportFrom_succ, ih (by omega), eval_idealCandidate (by omega)]
-    change ((PMF.uniformOfFinset (Ico offset n) _).bind fun r =>
-      (PMF.uniformOfFinset ((Ico (offset + 1) n).powersetCard count) _).bind
-        fun U => _root_.PMF.pure (collisionInsert U offset r)) = _
-    rw [_root_.PMF.bind_comm]
+    rhl_swap left tail to_front
     simpa only [hrange, PMF.map, Function.comp_def] using
       PMF.uniformOfFinset_collisionInsert (S := Ico (offset + 1) n) (p := offset) (k := count)
         (by simp) (by rw [Nat.card_Ico]; omega)
@@ -257,9 +253,7 @@ theorem eval_sampleCandidate (width n offset : ℕ) :
     ProbComp.eval (sampleCandidate width n offset) =
       (PMF.uniformOfFintype (Fin (2 ^ width))).map
         (fun u => offset + u.val * (n - offset) / 2 ^ width) := by
-  simp only [sampleCandidate, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbComp.eval_sampleBinaryNat, PMF.bind_map]
-  rfl
+  simp only [sampleCandidate, ProbComp.eval_sampleBinaryNat, PMF.map, rhl_inline]
 
 /-- Every actual candidate is in its shrinking interval. -/
 theorem sampleCandidate_mem_Ico {width n offset r : ℕ} (h : offset < n)

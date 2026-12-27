@@ -17,6 +17,7 @@ import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -461,22 +462,17 @@ theorem unaryProbe_indistinguishableWithin_of_sharingSim {F Wire : ℕ → Type*
   simpa only [one_mul, add_zero] using Game.IndistinguishableWithin.of_reduction hShare
     probeToSharingAdv mapRes (fun _ _ => 1) (fun _ _ => 0) hWithin
     fun n r adv hadv => by
-      have hreal : unaryProbeRealGame G adv n =
-          unarySharingRealGame G (probeToSharingAdv adv) n := by
-        simp only [unaryProbeRealGame, unarySharingRealGame, probeToSharingAdv, PMF.bind_bind]
+      rw [one_mul, add_zero]
+      refine le_of_eq (congrArg₂ Game.advantage ?_ ?_)
+      · simp only [unaryProbeRealGame, unarySharingRealGame, probeToSharingAdv, PMF.bind_bind]
         refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ =>
           Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a ha => ?_
         rw [decode_encodeSecret ha]
-      have hideal : unaryProbeIdealGame (fun n O_int O_out =>
-          (PMF.uniformOfFintype ((i : selI n O_int O_out) → F n)).bind (sim n O_int O_out)) adv n =
-          unarySharingIdealGame selI sim (probeToSharingAdv adv) n := by
-        simp only [unaryProbeIdealGame, unarySharingIdealGame, probeToSharingAdv, PMF.bind_bind]
+      · simp only [unaryProbeIdealGame, unarySharingIdealGame, probeToSharingAdv, PMF.bind_bind]
         refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ => ?_
-        rw [← encodeSecret_map_restrict (hSel n r adv hadv) s, PMF.bind_map]
-        dsimp only [Function.comp_def]
+        simp only [← encodeSecret_map_restrict (hSel n r adv hadv) s, rhl_inline]
         refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a ha => ?_
         rw [decode_encodeSecret ha]
-      rw [hreal, hideal, one_mul, add_zero]
 
 /-- **Concrete `t`-NI-to-probing reduction (binary)**: `ε`-sharing-simulation with both selector
 sets `≤ d n` transfers to `t`-probing `Game.IndistinguishableWithin` with the same error `ε`. -/
@@ -507,29 +503,20 @@ theorem binaryProbe_indistinguishableWithin_of_sharingSim {F Wire : ℕ → Type
   simpa only [one_mul, add_zero] using Game.IndistinguishableWithin.of_reduction hShare
     binProbeToSharingAdv mapRes (fun _ _ => 1) (fun _ _ => 0) hWithin
     fun n r adv hadv => by
-      have hreal : binaryProbeRealGame G adv n =
-          binarySharingRealGame G (binProbeToSharingAdv adv) n := by
-        simp only [binaryProbeRealGame, binarySharingRealGame, binProbeToSharingAdv, PMF.bind_bind]
+      rw [one_mul, add_zero]
+      refine le_of_eq (congrArg₂ Game.advantage ?_ ?_)
+      · simp only [binaryProbeRealGame, binarySharingRealGame, binProbeToSharingAdv, rhl_inline]
         refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ss _ =>
-          Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a ha => ?_
-        simp only [PMF.bind_map, Function.comp_def]
-        refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun b hb => ?_
+          Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a ha =>
+            Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun b hb => ?_
         rw [decode_encodeSecret ha, decode_encodeSecret hb]
-      have hideal : binaryProbeIdealGame (fun n O_int O_out =>
-          (PMF.uniformOfFintype ((i : selIa n O_int O_out) → F n)).bind fun aI =>
-            (PMF.uniformOfFintype ((i : selIb n O_int O_out) → F n)).bind (sim n O_int O_out aI))
-          adv n = binarySharingIdealGame selIa selIb sim (binProbeToSharingAdv adv) n := by
-        simp only [binaryProbeIdealGame, binarySharingIdealGame, binProbeToSharingAdv,
-          PMF.bind_bind]
+      · simp only [binaryProbeIdealGame, binarySharingIdealGame, binProbeToSharingAdv, rhl_inline]
         refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun ss _ => ?_
-        rw [← encodeSecret_map_restrict (hSelA n r adv hadv) ss.1, PMF.bind_map]
-        dsimp only [Function.comp_def]
-        refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a ha => ?_
-        rw [← encodeSecret_map_restrict (hSelB n r adv hadv) ss.2]
-        simp only [PMF.bind_map, Function.comp_def]
-        refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun b hb => ?_
+        simp only [← encodeSecret_map_restrict (hSelA n r adv hadv) ss.1,
+          ← encodeSecret_map_restrict (hSelB n r adv hadv) ss.2, rhl_inline]
+        refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun a ha =>
+          Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun b hb => ?_
         rw [decode_encodeSecret ha, decode_encodeSecret hb]
-      rw [hreal, hideal, one_mul, add_zero]
 
 /-- Package `G.diag` under an `ε`-sharing-simulator for `G` with the exact same error `ε`. -/
 theorem diag_unarySharing_of_sharingSim {F Wire : ℕ → Type*} {d : ℕ → ℕ}
@@ -1454,12 +1441,8 @@ private example :
   intro n _ adv hadv
   obtain ⟨sim, hsim⟩ := iswSquare_isTProbingSecure (ZMod 2) 1 (adv.intProbes n) (adv.outProbes n)
     hadv
-  rw [show unaryProbeGuessGame (fun _ => iswSquare (ZMod 2) 1) adv n = sim.bind fun view =>
-      (PMF.uniformOfFintype (ZMod 2)).bind fun s =>
-        (ProbComp.eval (adv.guess n view)).map fun g => decide (g = s) from by
-    rw [unaryProbeGuessGame]
-    simp_rw [hsim]
-    exact PMF.bind_comm (PMF.uniformOfFintype _) _ _]
+  simp only [unaryProbeGuessGame, hsim]
+  rhl_swap left view to_front
   rw [Game.succProbability_bind_uniformOfFintype_decide_eq]
   simp [ZMod.card]
 
@@ -1470,12 +1453,8 @@ private example :
   intro n _ adv hadv
   have hsec := (iswMul_isTSNI (ZMod 2) 1).toIsTNI.probingSecure_of_uniformSharing le_rfl
   obtain ⟨sim, hsim⟩ := hsec (adv.intProbes n) (adv.outProbes n) hadv
-  rw [show binaryProbeGuessGame (fun _ => iswMul (ZMod 2) 1) adv n = sim.bind fun view =>
-      (PMF.uniformOfFintype (ZMod 2)).bind fun s₁ =>
-        (ProbComp.eval (adv.guess n view)).map fun g => decide (g = s₁) from by
-    rw [binaryProbeGuessGame]
-    simp_rw [fun s₁ => hsim s₁ (adv.secondSecret n)]
-    exact PMF.bind_comm (PMF.uniformOfFintype _) _ _]
+  simp only [binaryProbeGuessGame, hsim]
+  rhl_swap left view to_front
   rw [Game.succProbability_bind_uniformOfFintype_decide_eq]
   simp [ZMod.card]
 

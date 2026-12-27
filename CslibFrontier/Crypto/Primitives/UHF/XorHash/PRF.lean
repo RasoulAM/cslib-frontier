@@ -15,6 +15,7 @@ import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Finite PRF reductions for XOR-hash collisions
@@ -71,7 +72,8 @@ variable {X Y K : Type} {ℓ : ℕ} [AddCommMonoid Y]
 /-- With a fixed table as oracle, the program computes the XOR-hash under that table. -/
 theorem run_xorHashQueries (f : X × Fin ℓ → Y) (m : {xs : List X // xs.length ≤ ℓ}) :
     (xorHashQueries m).run (fun x => pure (f x)) = pure (xorHash f m) := by
-  simp [xorHashQueries, ProbOracleComp.run_mapM_query, xorHash, List.map_ofFn, List.sum_ofFn]
+  simp only [xorHashQueries, ProbOracleComp.run_mapM_query, xorHash, List.map_ofFn, List.sum_ofFn,
+    rhl_inline]
 
 /-- Each block gives one query, so a message of length at most `ℓ` has budget `ℓ`. -/
 theorem isQueryBounded_xorHashQueries (m : {xs : List X // xs.length ≤ ℓ}) :
@@ -108,9 +110,8 @@ theorem eval_realExperiment_xorHashCollisionReduction [Fintype K] [Nonempty K]
     ProbComp.eval (PRF.realExperiment F (xorHashCollisionReduction A)) =
       ProbComp.eval (collisionExperiment (fun k => xorHash (F k)) A) := by
   simp only [PRF.realExperiment, xorHashCollisionReduction, collisionExperiment,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, run_xorHashQueries, ProbOracleComp.run_pure,
-    pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  rw [PMF.bind_comm]
+    run_xorHashQueries, rhl_inline]
+  rhl_swap left guess to_front
 
 /-- Run the list adversary and hash its first `Q` messages. A collision requires different
 messages with equal digests. Limiting the input list enforces the query budget on every run. -/
@@ -132,17 +133,6 @@ theorem isQueryBounded_xorHashMultiQueryReduction [DecidableEq X] [DecidableEq Y
       (isQueryBounded_xorHashQueries m)
   exact htraverse.bind_pure.mono (Nat.mul_le_mul_right ℓ (List.length_take_le Q ms))
 
-private theorem run_xorHashMultiQueryReduction [DecidableEq X] [DecidableEq Y]
-    (f : X × Fin ℓ → Y) (Q : ℕ) (A : ProbComp (List {xs : List X // xs.length ≤ ℓ})) :
-    (xorHashMultiQueryReduction Q A).run (fun x => pure (f x)) = do
-      let ms ← A
-      return decide (∃ m ∈ ms.take Q, ∃ m' ∈ ms.take Q, m ≠ m' ∧ xorHash f m = xorHash f m') := by
-  simp only [xorHashMultiQueryReduction, ProbOracleComp.run_bind, ProbOracleComp.run_sample]
-  refine bind_congr fun ms => ?_
-  simp only [ProbOracleComp.run_mapM, ProbOracleComp.run_map, run_xorHashQueries,
-    map_pure, List.mapM_pure, pure_bind, ProbOracleComp.run_pure, List.mem_map,
-    exists_exists_and_eq_and]
-
 /-- For a bounded list adversary, the real PRF experiment has the same law as the full
 multi-query game. Every supported message list is evaluated in full. -/
 theorem eval_realExperiment_xorHashMultiQueryReduction [Fintype K] [Nonempty K]
@@ -151,11 +141,12 @@ theorem eval_realExperiment_xorHashMultiQueryReduction [Fintype K] [Nonempty K]
     (hQ : ∀ ms ∈ (ProbComp.eval A).support, ms.length ≤ Q) :
     ProbComp.eval (PRF.realExperiment F (xorHashMultiQueryReduction Q A)) =
       ProbComp.eval (multiQueryExperiment (fun k => xorHash (F k)) A) := by
-  simp only [PRF.realExperiment, multiQueryExperiment, run_xorHashMultiQueryReduction,
-    ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  rw [PMF.bind_comm]
+  simp only [PRF.realExperiment, xorHashMultiQueryReduction, multiQueryExperiment, rhl_inline]
+  rhl_swap left ms to_front
   refine Probability.PMF.bind_congr_on_support _ _ _ fun ms hms => ?_
-  rw [List.take_of_length_le (hQ ms hms)]
+  simp only [List.take_of_length_le (hQ ms hms), ProbOracleComp.run_mapM, ProbOracleComp.run_map,
+    run_xorHashQueries, map_pure, List.mapM_pure, ProbComp.eval_pure, PMF.pure_bind, List.mem_map,
+    exists_exists_and_eq_and]
 
 end Queries
 

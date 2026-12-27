@@ -21,6 +21,7 @@ import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -983,35 +984,6 @@ private theorem simTablesSampleCount_le (ms ks : List ℕ)
           (Nat.add_le_add_right (sortKeyLenAt_le_length_encList ks j.val) 1)
       omega
 
-private theorem bind_eval_run_bmr16Reduction (ms ks : ℕ → List ℕ)
-    (hash : List Bool → List Bool → List Bool) {σ : Type}
-    (B : ℕ → BMRAdversary σ) (k : ℕ) {α : Type} (μ : PMF α)
-    (O : α → (q : BitString k × CCRInput (sortMod (ms k)) (sortKeyLen (ks k))) →
-      Label (sortMod (ms k)) (sortKeyLen (ks k)) q.2.target) :
-    μ.bind (fun a => ProbComp.eval (OracleComp.interpret
-        (OracleComp.sumHandler ProbComp.unifFin fun q => pure (O a q))
-        ((codec k (ms k) (ks k)).adapt (bmr16Reduction ms ks hash B k [])))) =
-      (ProbComp.eval ((B k).choose ())).bind fun ⟨ch, state⟩ =>
-        if hadm : admissibleBMR k (ms k) ch = true then
-          let T := toTypedChallenge k (ms k) ch hadm
-          μ.bind fun a => ProbComp.eval (OracleComp.interpret
-            (OracleComp.sumHandler ProbComp.unifFin fun q => pure (O a q))
-            (BMR16.reduction (hashAt hash k (ms k) (ks k)) (tweakAt k) T.circuit T.input
-              (fun V => (B k).guess state (some (viewToWord (ms k) (ks k) V)))
-              (sampleTypedInputLabels k (ms k) (ks k) T.inSorts)))
-        else ProbComp.eval ((B k).guess state none) := by
-  have hrun (a : α) : ProbComp.eval (OracleComp.interpret
-      (OracleComp.sumHandler ProbComp.unifFin fun q => pure (O a q))
-      ((codec k (ms k) (ks k)).adapt (bmr16Reduction ms ks hash B k []))) =
-      ProbComp.eval (((codec k (ms k) (ks k)).adapt (bmr16Reduction ms ks hash B k [])).run
-        (fun q => pure (O a q))) := rfl
-  simp_rw [hrun, eval_run_bmr16Reduction, ProbComp.eval_bind]
-  rw [PMF.bind_comm]
-  refine PMF.bind_congr_on_support _ _ _ fun ⟨ch, state⟩ _ => ?_
-  by_cases hadm : admissibleBMR k (ms k) ch = true
-  · simp only [hadm, ↓reduceDIte]; rfl
-  · simp [hadm, PMF.bind_const]
-
 private theorem closeTo_bmr16Real_ccrReal (ms ks : ℕ → List ℕ)
     (hash : List Bool → List Bool → List Bool) {σ : Type}
     (B : ℕ → BMRAdversary σ) (k M : ℕ)
@@ -1022,12 +994,9 @@ private theorem closeTo_bmr16Real_ccrReal (ms ks : ℕ → List ℕ)
         ((codec k (ms k) (ks k)).adapt (bmr16Reduction ms ks hash B k [])))
       ((((encList encUnary (ms k)).length * (encList encUnary (ks k)).length +
         2 * (M * ((encList encUnary (ks k)).length + 1)) : ℕ) : ℝ≥0∞) / 2 ^ k) := by
-  have hccr := bind_eval_run_bmr16Reduction ms ks hash B k
-    (PMF.uniformOfFintype (∀ i : Fin (ms k).length,
-      Fin (sortKeyLen (ks k) i) → ZMod (sortMod (ms k) i)))
-    (fun δ => ccrOracle (hashAt hash k (ms k) (ks k)) δ)
-  rw [ccrRealGame, ProbComp.eval_bind, ProbComp.eval_uniform, hccr, bmr16RealExperiment,
-    ProbComp.eval_bind]
+  simp only [ccrRealGame, bmr16RealExperiment, ProbComp.eval_uniform, rhl_inline]
+  simp only [← ProbOracleComp.run.eq_def, eval_run_bmr16Reduction, ProbComp.eval_bind]
+  rhl_swap right a to_front
   refine CloseTo.bind_right _ fun ⟨ch, state⟩ hmem => ?_
   by_cases hadm : admissibleBMR k (ms k) ch = true
   · simp only [hadm, ↓reduceIte, ↓reduceDIte, ProbComp.eval_bind]
@@ -1071,7 +1040,7 @@ private theorem closeTo_bmr16Real_ccrReal (ms ks : ℕ → List ℕ)
     have h1 := offsetSampleCount_le (ms k) (ks k)
     have h2 := (inputLabelSampleCount_le (ks k) T.inSorts).trans (Nat.mul_le_mul_right _ hlenT)
     omega
-  · simp only [hadm, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
+  · simp only [hadm, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, PMF.bind_const]
     exact (CloseTo.refl _).mono bot_le
 
 private theorem closeTo_bmr16Sim_ccrIdeal (ms ks : ℕ → List ℕ)
@@ -1084,11 +1053,9 @@ private theorem closeTo_bmr16Sim_ccrIdeal (ms ks : ℕ → List ℕ)
       (((2 * (M * ((encList encUnary (ks k)).length + 1)) +
         M * ((2 + (encList encUnary (ms k)).length) *
           ((encList encUnary (ks k)).length + 1)) : ℕ) : ℝ≥0∞) / 2 ^ k) := by
-  have hccr := bind_eval_run_bmr16Reduction ms ks hash B k
-    (PMF.uniformOfFintype (BitString k → CCRTable (sortMod (ms k)) (sortKeyLen (ks k))))
-    (fun f q => f q.1 q.2)
-  rw [ccrIdealGame, ProbComp.eval_bind, ProbComp.eval_uniform, hccr, bmr16SimExperiment,
-    ProbComp.eval_bind]
+  simp only [ccrIdealGame, bmr16SimExperiment, ProbComp.eval_uniform, rhl_inline]
+  simp only [← ProbOracleComp.run.eq_def, eval_run_bmr16Reduction, ProbComp.eval_bind]
+  rhl_swap right a to_front
   refine CloseTo.bind_right _ fun ⟨ch, state⟩ hmem => ?_
   by_cases hadm : admissibleBMR k (ms k) ch = true
   · simp only [hadm, ↓reduceIte, ↓reduceDIte, ProbComp.eval_bind]
@@ -1136,7 +1103,7 @@ private theorem closeTo_bmr16Sim_ccrIdeal (ms ks : ℕ → List ℕ)
     have h2 := (simTablesSampleCount_le (ms k) (ks k) T.circuit).trans
       (Nat.mul_le_mul_right _ hsizeT)
     omega
-  · simp only [hadm, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte]
+  · simp only [hadm, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, PMF.bind_const]
     exact (CloseTo.refl _).mono bot_le
 
 /-- Step toward asymptotic BMR16 mixed-modulus garbling privacy under `MixedModulusCCR`: for any
