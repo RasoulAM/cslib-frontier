@@ -64,8 +64,9 @@ This module complements three existing components of the library:
 `encrypt`, `decrypt`, `rescale`, `rotate`, and `diagLinear`) and its internal evaluation helpers
 are `private`, except the trivial scalar encryption `ckksScalar`, the linear-combination rescale
 `ckksLinCombRescale`, and the single-level drop `ckksDropLevel`, which are exported (unexposed) for
-reuse by downstream circuits (alongside the level-transport, single-input, and real-target helpers
-`phase_cast_level`, `ckksLinCombRescale_singleton_phase_and_error_le`, and
+reuse by downstream circuits (alongside the level-transport, addition, single-input, and real-target
+helpers `phase_cast_level`, `add_real_approx_phase_and_error_le`,
+`ckksLinCombRescale_singleton_phase_and_error_le`, and
 `decrypt_real_approx_le`); `ckksChebBSGSErr` and its error helpers
 (reusing `rescaleNoise` and
 `mulRescaleErr` from `CslibFrontier/Crypto/Computational/RLWE/CKKS.lean`) are marked `@[expose]`
@@ -509,6 +510,22 @@ theorem phase_cast_level {m ℓ₁ ℓ₂ : ℕ} (P : LeveledParams m) {s_key : 
       ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j - (P.Δ ℓ₂ : ℂ) * (t j : ℂ)‖ ≤ E := by
   subst h
   exact ⟨hph, hE⟩
+
+/-- Phase identity and canonical-embedding error bound for adding two leveled CKKS ciphertexts
+encoding real slot vectors at the same level `ℓ`. -/
+theorem add_real_approx_phase_and_error_le {m ℓ : ℕ} (P : LeveledParams m)
+    {s_key : Negacyclic ℤ (2 ^ m)} {ct₁ ct₂ : Ciphertext (2 ^ m) (P.q ℓ)}
+    {v₁ v₂ : Negacyclic ℤ (2 ^ m)} {t₁ t₂ : Fin (2 ^ m / 2) → ℝ} {E₁ E₂ : ℝ}
+    (hph₁ : ct₁.phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v₁)
+    (hph₂ : ct₂.phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v₂)
+    (hE₁ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ ℓ : ℂ) * (t₁ j : ℂ)‖ ≤ E₁)
+    (hE₂ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₂ j - (P.Δ ℓ : ℂ) * (t₂ j : ℂ)‖ ≤ E₂) :
+    (ct₁ + ct₂).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) (v₁ + v₂) ∧
+      ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) (v₁ + v₂) j -
+        (P.Δ ℓ : ℂ) * ((t₁ j + t₂ j : ℝ) : ℂ)‖ ≤ E₁ + E₂ := by
+  refine ⟨by rw [Ciphertext.phase_add, hph₁, hph₂, map_add], fun j => ?_⟩
+  rw [map_add, Pi.add_apply, Complex.ofReal_add, mul_add, add_sub_add_comm]
+  exact (norm_add_le _ _).trans (add_le_add (hE₁ j) (hE₂ j))
 
 /-- Single-input scaling and rescaling phase-error bound, specializing
 `ckksLinCombRescale_phase_and_error_le` to `N = 1`. -/

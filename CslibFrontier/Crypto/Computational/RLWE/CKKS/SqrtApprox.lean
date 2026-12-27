@@ -387,20 +387,6 @@ Wilkes--Goldschmidt loop from level `ℓ + 2 * (s + 1)` to level `ℓ`. -/
 
 /-! ### 3. Phase and Decryption Error-Propagation Proofs -/
 
-private theorem phase_add_err {m ℓ : ℕ} (P : LeveledParams m) {s_key : Negacyclic ℤ (2 ^ m)}
-    {ct₁ ct₂ : Ciphertext (2 ^ m) (P.q ℓ)} {v₁ v₂ : Negacyclic ℤ (2 ^ m)}
-    {t₁ t₂ : Fin (2 ^ m / 2) → ℝ} {E₁ E₂ : ℝ}
-    (hp₁ : ct₁.phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v₁)
-    (hp₂ : ct₂.phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v₂)
-    (he₁ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ ℓ : ℂ) * (t₁ j : ℂ)‖ ≤ E₁)
-    (he₂ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₂ j - (P.Δ ℓ : ℂ) * (t₂ j : ℂ)‖ ≤ E₂) :
-    (ct₁ + ct₂).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) (v₁ + v₂) ∧
-    ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) (v₁ + v₂) j -
-      (P.Δ ℓ : ℂ) * ((t₁ j + t₂ j : ℝ) : ℂ)‖ ≤ E₁ + E₂ := by
-  refine ⟨by rw [Ciphertext.phase_add, hp₁, hp₂, map_add], fun j => ?_⟩
-  rw [map_add, Pi.add_apply, Complex.ofReal_add, mul_add, add_sub_add_comm]
-  exact (norm_add_le _ _).trans (add_le_add (he₁ j) (he₂ j))
-
 private theorem phase_sub_err {m ℓ : ℕ} (P : LeveledParams m) {s_key : Negacyclic ℤ (2 ^ m)}
     {ct₁ ct₂ : Ciphertext (2 ^ m) (P.q ℓ)} {v₁ v₂ : Negacyclic ℤ (2 ^ m)}
     {t₁ t₂ : Fin (2 ^ m / 2) → ℝ} {E₁ E₂ : ℝ}
@@ -464,7 +450,7 @@ private theorem ckksWilkesStepA_phase_and_error_le {m next : ℕ} (P : LeveledPa
   obtain ⟨v_1, hp_1, he_1⟩ := ckksScalar_phase_and_error_le P (ℓ := next + 1) s_key 1
   obtain ⟨v_h, hp_h, he_h⟩ := ckksLinCombRescale_singleton_phase_and_error_le P hrlk.secret_le
     (-(1 / 2 : ℝ)) ct_b v_b t_b hM_b hph_b hE_b
-  obtain ⟨hp_f, he_f⟩ := phase_add_err P hp_1 hp_h he_1 he_h
+  obtain ⟨hp_f, he_f⟩ := add_real_approx_phase_and_error_le P hp_1 hp_h he_1 he_h
   rw [← RLWE.materializeCiphertext_eq (ckksDropLevel P (next + 1) ct_a)] at hp_d
   rw [← RLWE.materializeCiphertext_eq
     (ckksScalar P (next + 1) 1 + ckksLinCombRescale P (next + 1) ![-(1 / 2 : ℝ)] ![ct_b])] at hp_f

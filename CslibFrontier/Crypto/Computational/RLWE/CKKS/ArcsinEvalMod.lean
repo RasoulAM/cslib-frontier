@@ -30,7 +30,7 @@ globally on `ℝ` (background: [CheonHanKimKimSong2018], [CheonKimKimSong2017],
    `|arcsinPoly5 (Real.sin θ) - θ| ≤ (5 / 112) * |θ| ^ 7` for all `θ : ℝ` via exact factored
    derivatives and monotonicity on `[0, ∞)`, periodic modular-reduction corollaries
    `scaledArcsinSin3_mod_approx_le` and `scaledArcsinSin5_mod_approx_le`, strict comparisons against
-   `CKKS.scaledSin`'s cubic bound on `0 < |θ| ≤ 1` and `2 * π * B_v ≤ q₀`, and Lipschitz bounds.
+   `CKKS.scaledSin`'s cubic bound on `0 < B_v` and `2 * π * B_v ≤ q₀`, and Lipschitz bounds.
 2. **Depth-`2` and depth-`3` homomorphic evaluators:** defines `ckksArcsinPoly3` (depth `2`,
    computing `u + ((1 / 6) * u) * u ^ 2`) and `ckksArcsinPoly5` (depth `3`, computing
    `u + u ^ 2 * ((1 / 6) * u + ((3 / 40) * u) * u ^ 2)`) reusing `ckksLinCombRescale` and
@@ -436,26 +436,6 @@ slots from level `ℓ + 3` down to `ℓ`. -/
   let Eu2 := dropErr P (ℓ + 1) 1 Eu1
   let Erest := mulRescaleErr P ℓ 1 (29 / 120) E2_1 (Eu6 + E3_340)
   dropErr P ℓ 1 Eu2 + Erest
-
-private theorem add_real_approx_phase_and_error_le {m ℓ : ℕ} (P : LeveledParams m)
-    {s_key : Negacyclic ℤ (2 ^ m)} {ct₁ ct₂ : Ciphertext (2 ^ m) (P.q ℓ)}
-    {v₁ v₂ : Negacyclic ℤ (2 ^ m)} {t₁ t₂ : Fin (2 ^ m / 2) → ℝ} {E₁ E₂ : ℝ}
-    (hph₁ : ct₁.phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v₁)
-    (hph₂ : ct₂.phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) v₂)
-    (hE₁ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ ℓ : ℂ) * (t₁ j : ℂ)‖ ≤ E₁)
-    (hE₂ : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v₂ j - (P.Δ ℓ : ℂ) * (t₂ j : ℂ)‖ ≤ E₂) :
-    (ct₁ + ct₂).phase (castPoly (q := P.q ℓ) s_key) = castPoly (q := P.q ℓ) (v₁ + v₂) ∧
-      ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) (v₁ + v₂) j -
-        (P.Δ ℓ : ℂ) * ((t₁ j + t₂ j : ℝ) : ℂ)‖ ≤ E₁ + E₂ := by
-  refine ⟨by rw [Ciphertext.phase_add, hph₁, hph₂, map_add], fun j => ?_⟩
-  have hsp : embedInt (pow_ne_zero m two_ne_zero) (v₁ + v₂) j -
-        (P.Δ ℓ : ℂ) * ((t₁ j + t₂ j : ℝ) : ℂ) =
-      (embedInt (pow_ne_zero m two_ne_zero) v₁ j - (P.Δ ℓ : ℂ) * (t₁ j : ℂ)) +
-        (embedInt (pow_ne_zero m two_ne_zero) v₂ j - (P.Δ ℓ : ℂ) * (t₂ j : ℂ)) := by
-    simp only [map_add, Pi.add_apply, Complex.ofReal_add]
-    ring
-  rw [hsp]
-  exact (norm_add_le _ _).trans (add_le_add (hE₁ j) (hE₂ j))
 
 /-- Exact integer phase and slotwise error bound for `ckksArcsinPoly3` on `[-1, 1]`-bounded real
 slots (`1 ≤ m →` guards all active hypotheses; at `m = 0`, `Fin (2 ^ 0 / 2)` is empty). -/
