@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 import CslibFrontier.DataStructure.NearNeighbor.Angular
 import CslibFrontier.DataStructure.NearNeighbor.PStable
 import CslibFrontier.Foundations.Geometry.Euclidean.Angle.Unoriented.Basic
+import CslibFrontier.Foundations.Probability.Gaussian.Multivariate
 import CslibFrontier.Probability.LocalitySensitiveHash.BitSampling
 import CslibFrontier.Probability.LocalitySensitiveHash.Measure
 
@@ -221,8 +222,7 @@ private theorem measureReal_query_two_eq_none_pos
   have hsub : Set.pi Set.univ (fun _ : Fin L => Eᶜ) ⊆
       {s | query (andHash hash k) far s T [x₀, x₁] q = none} := by
     intro s hs
-    simp only [Set.mem_ofPred_eq, query, List.find?_eq_none, Bool.not_eq_eq_eq_not,
-      Bool.not_true, decide_eq_false_iff_not, not_not]
+    rw [Set.mem_ofPred_eq, query_eq_none_iff]
     intro x hx
     obtain ⟨hxP, j, hj⟩ := mem_candidates.1 (List.mem_of_mem_take hx)
     rcases List.mem_cons.1 hxP with rfl | hx1
@@ -284,6 +284,154 @@ example :
   · exact measureReal_query_simHash_eq_none_le (θ := π / 4) (c := 2)
       (by positivity) one_lt_two (by linarith [pi_pos]) (P := P) (q := ⟨u45, u45_ne_zero⟩)
       (x₀ := ⟨e0, e0_ne_zero⟩) List.mem_cons_self angle_e0_u45.le
+
+/-- Measurability, positive reporting (`≥ 1 - (e⁻¹ + 1 / 3)`), and `δ = 1 / 10` repetition
+amplification (`≥ 9 / 10`) for continuous-seed SimHash queries. -/
+example :
+    let _ : MeasurableSpace (Option {x : EuclideanSpace ℝ (Fin 2) // x ≠ 0}) := ⊤
+    let P : List {x : EuclideanSpace ℝ (Fin 2) // x ≠ 0} :=
+      [⟨e0, e0_ne_zero⟩, ⟨-e0, neg_ne_zero.2 e0_ne_zero⟩]
+    let p₁ : ℝ := 1 - (π / 4) / π
+    let p₂ : ℝ := 1 - 2 * (π / 4) / π
+    let k := numHashes P.length p₂
+    let L := numTables P.length p₁ p₂
+    let R := numRepeats (1 / 10)
+    let g := andHash (fun r (u : {x : EuclideanSpace ℝ (Fin 2) // x ≠ 0}) => simHash r u.val) k
+    let far : {x : EuclideanSpace ℝ (Fin 2) // x ≠ 0} →
+        {x : EuclideanSpace ℝ (Fin 2) // x ≠ 0} → Prop :=
+      fun x y => 2 * (π / 4) ≤ InnerProductGeometry.angle x.val y.val
+    let q : {x : EuclideanSpace ℝ (Fin 2) // x ≠ 0} := ⟨u45, u45_ne_zero⟩
+    let μ := Measure.pi fun _ : Fin L =>
+      Measure.pi fun _ : Fin k => stdGaussian (EuclideanSpace ℝ (Fin 2))
+    let μR := Measure.pi fun _ : Fin R => μ
+    MeasurableSet {s : Fin L → Fin k → EuclideanSpace ℝ (Fin 2) |
+        query g far s (3 * L) P q = none} ∧
+      MeasurableSet {s : Fin L → Fin k → EuclideanSpace ℝ (Fin 2) |
+        query g far s (3 * L) P q = some ⟨e0, e0_ne_zero⟩} ∧
+      Measurable (fun s : Fin L → Fin k → EuclideanSpace ℝ (Fin 2) =>
+        query g far s (3 * L) P q) ∧
+      MeasurableSet {s : Fin R → Fin L → Fin k → EuclideanSpace ℝ (Fin 2) |
+        queryRepeat g far s (3 * L) P q = none} ∧
+      MeasurableSet {s : Fin R → Fin L → Fin k → EuclideanSpace ℝ (Fin 2) |
+        queryRepeat g far s (3 * L) P q = some ⟨e0, e0_ne_zero⟩} ∧
+      Measurable (fun s : Fin R → Fin L → Fin k → EuclideanSpace ℝ (Fin 2) =>
+        queryRepeat g far s (3 * L) P q) ∧
+      1 - (Real.exp (-1) + 1 / 3) ≤
+        μ.real {s | ∃ x ∈ P, ¬ far x q ∧ query g far s (3 * L) P q = some x} ∧
+      9 / 10 ≤
+        μR.real {s | ∃ x ∈ P, ¬ far x q ∧ queryRepeat g far s (3 * L) P q = some x} := by
+  intro _ P p₁ p₂ k L R g far q μ μR
+  have hpi : π ≠ 0 := pi_ne_zero
+  have hp₁ : (1 : ℝ) - (π / 4) / π = 3 / 4 := by
+    field_simp
+    ring
+  have hp₂ : (1 : ℝ) - 2 * (π / 4) / π = 1 / 2 := by
+    field_simp
+    ring
+  have hp₂_pos : 0 < (1 : ℝ) - 2 * (π / 4) / π := by
+    rw [hp₂]
+    norm_num
+  have hp₂₁ : (1 : ℝ) - 2 * (π / 4) / π < 1 - (π / 4) / π := by
+    rw [hp₁, hp₂]
+    norm_num
+  have hp₁_le : (1 : ℝ) - (π / 4) / π ≤ 1 := by
+    rw [hp₁]
+    norm_num
+  have hmeas_base : ∀ x ∈ P,
+      MeasurableSet {r : EuclideanSpace ℝ (Fin 2) | simHash r x.val = simHash r q.val} :=
+    fun x _ => measurableSet_simHash_eq x.val q.val
+  have hmeas_g : ∀ x ∈ P,
+      MeasurableSet {t : Fin k → EuclideanSpace ℝ (Fin 2) | g t x = g t q} :=
+    fun x hx => measurableSet_andHash_eq _ k (hmeas_base x hx)
+  have hls := isLocalitySensitive_simHash_subtype
+    (E := EuclideanSpace ℝ (Fin 2)) (π / 4) (2 * (π / 4))
+  refine ⟨measurableSet_query_eq_none g L (3 * L) P q hmeas_g,
+    measurableSet_preimage_query (far := far) g L (3 * L) P q hmeas_g
+      (Set.singleton (some ⟨e0, e0_ne_zero⟩)),
+    measurable_query g L (3 * L) P q hmeas_g,
+    measurableSet_queryRepeat_eq_none g R L (3 * L) P q hmeas_g,
+    measurableSet_preimage_queryRepeat (far := far) g R L (3 * L) P q hmeas_g
+      (Set.singleton (some ⟨e0, e0_ne_zero⟩)),
+    measurable_queryRepeat g R L (3 * L) P q hmeas_g,
+    one_sub_le_measureReal_query_numTables_eq_some hls hp₂_pos hp₂₁ hp₁_le
+      List.mem_cons_self hmeas_base angle_e0_u45.le, ?_⟩
+  exact (by norm_num : (9 / 10 : ℝ) ≤ 1 - 1 / 10).trans
+    (one_sub_le_measureReal_queryRepeat_numRepeats_eq_some hls hp₂_pos hp₂₁ hp₁_le
+      (δ := 1 / 10) (by norm_num) List.mem_cons_self hmeas_base angle_e0_u45.le)
+
+/-- Failing zero-vector boundary witness for SimHash and `Angular.lean` (explaining the nonzero
+subtype `{x : E // x ≠ 0}`): `measureCollisionProb (stdGaussian E) simHash 0 0 = 1 ≠ 1 / 2 =
+1 - angle 0 0 / π`, and on unguarded `E` with `θ = π / 3, c = 2` (`c * θ = 2 π / 3 > π / 2 =
+angle 0 e0`), `query` on `P = [0, u45]` and `q = e0` spuriously returns `some 0` with probability
+at least `(1 / 2) ^ k > 0`. -/
+example (k : ℕ) :
+    measureCollisionProb (stdGaussian (EuclideanSpace ℝ (Fin 2))) simHash 0 0 = 1 ∧
+      1 - InnerProductGeometry.angle (0 : EuclideanSpace ℝ (Fin 2)) 0 / π = 1 / 2 ∧
+      (1 / 2 : ℝ) ^ k ≤
+        (Measure.pi fun _ : Fin 1 =>
+          Measure.pi fun _ : Fin k => stdGaussian (EuclideanSpace ℝ (Fin 2))).real
+          {s | query (andHash simHash k)
+            (fun x y => 2 * (π / 3) ≤ InnerProductGeometry.angle x y) s 3 [0, u45] e0 =
+              some 0} := by
+  have hpi : π ≠ 0 := pi_ne_zero
+  have hang0 : 1 - InnerProductGeometry.angle (0 : EuclideanSpace ℝ (Fin 2)) 0 / π = 1 / 2 := by
+    rw [InnerProductGeometry.angle_zero_left]
+    field_simp
+    ring
+  refine ⟨measureCollisionProb_self _ _ _, hang0, ?_⟩
+  set H : Set (EuclideanSpace ℝ (Fin 2)) := {r | 0 ≤ ⟪e0, r⟫}
+  have hmap : (stdGaussian (EuclideanSpace ℝ (Fin 2))).map (fun r => ⟪e0, r⟫) =
+      gaussianReal 0 1 := by
+    rw [stdGaussian_map_inner]
+    congr 1
+    apply NNReal.coe_injective
+    simp [e0_norm]
+  have hneg : (gaussianReal 0 1).map (fun x : ℝ => (-1 : ℝ) * x) = gaussianReal 0 1 := by
+    rw [gaussianReal_map_const_mul]
+    simp
+  have hsym : (gaussianReal 0 1).real (Set.Iic 0) = (gaussianReal 0 1).real (Set.Ici 0) := by
+    nth_rw 1 [← hneg]
+    rw [map_measureReal_apply (by fun_prop) measurableSet_Iic]
+    congr 1
+    ext x
+    simp
+  have hge_half : (1 / 2 : ℝ) ≤ (stdGaussian (EuclideanSpace ℝ (Fin 2))).real H := by
+    have hH_eq : (stdGaussian (EuclideanSpace ℝ (Fin 2))).real H =
+        (gaussianReal 0 1).real (Set.Ici 0) := by
+      rw [← hmap, map_measureReal_apply (by fun_prop) measurableSet_Ici]
+      rfl
+    have huniv : Set.univ ⊆ Set.Ici (0 : ℝ) ∪ Set.Iic 0 := fun x _ => le_total 0 x
+    have h1 : (1 : ℝ) ≤
+        (gaussianReal 0 1).real (Set.Ici 0) + (gaussianReal 0 1).real (Set.Iic 0) := by
+      calc (1 : ℝ) = (gaussianReal 0 1).real Set.univ := by simp
+        _ ≤ (gaussianReal 0 1).real (Set.Ici 0 ∪ Set.Iic 0) := measureReal_mono huniv
+        _ ≤ _ := measureReal_union_le _ _
+    linarith
+  set S : Set (Fin 1 → Fin k → EuclideanSpace ℝ (Fin 2)) :=
+    Set.pi Set.univ fun _ : Fin 1 => Set.pi Set.univ fun _ : Fin k => H
+  have hsub : S ⊆ {s | query (andHash simHash k)
+      (fun x y => 2 * (π / 3) ≤ InnerProductGeometry.angle x y) s 3 [0, u45] e0 = some 0} := by
+    intro s hs
+    have hcoll : andHash simHash k (s 0) 0 = andHash simHash k (s 0) e0 := by
+      funext i
+      have hi : 0 ≤ ⟪e0, s 0 i⟫ := hs 0 (Set.mem_univ 0) i (Set.mem_univ i)
+      simp [andHash, simHash, hi]
+    have hfin1 : List.finRange 1 = [0] := by decide
+    simp only [Set.mem_ofPred_eq, query, candidates, hfin1, List.flatMap_cons, List.flatMap_nil,
+      List.append_nil, List.filter_cons, hcoll, decide_true, ↓reduceIte, List.take_succ_cons,
+      List.find?_cons, InnerProductGeometry.angle_zero_left]
+    have hlt : ¬ (2 * (π / 3) ≤ π / 2) := by linarith [pi_pos]
+    simp [hlt]
+  have hS_prob : (Measure.pi fun _ : Fin 1 =>
+      Measure.pi fun _ : Fin k => stdGaussian (EuclideanSpace ℝ (Fin 2))).real S =
+      ((stdGaussian (EuclideanSpace ℝ (Fin 2))).real H) ^ k := by
+    simp only [S, measureReal_def, Measure.pi_pi, Finset.prod_const, Finset.card_univ,
+      Fintype.card_fin, pow_one, ENNReal.toReal_pow]
+  calc (1 / 2 : ℝ) ^ k ≤ ((stdGaussian (EuclideanSpace ℝ (Fin 2))).real H) ^ k :=
+        pow_le_pow_left₀ (by norm_num) hge_half k
+    _ = (Measure.pi fun _ : Fin 1 =>
+          Measure.pi fun _ : Fin k => stdGaussian (EuclideanSpace ℝ (Fin 2))).real S := hS_prob.symm
+    _ ≤ _ := measureReal_mono hsub
 
 /-! ### `uniformInterval`, Cauchy `1`-stability, and `p`-stable LSH -/
 
@@ -354,13 +502,19 @@ example :
     norm_num
   rw [measureCollisionProb_p1StableHash (by norm_num), hl1]
 
-/-- Sublinear `ρ < 1` and concrete `(2, 1)`-ANN query bounds for both `p = 2` (Euclidean) and
-`p = 1` (`\ell_1`). -/
+/-- Sublinear `ρ < 1`, `(w, d)` scale invariance, and concrete `(2, 1)`-ANN query bounds for both
+`p = 2` (Euclidean) and `p = 1` (`\ell_1`). -/
 example :
     rho (p2StableProb 2 1) (p2StableProb 2 (2 * 1)) < 1 ∧
-      rho (p1StableProb 2 1) (p1StableProb 2 (2 * 1)) < 1 :=
+      rho (p1StableProb 2 1) (p1StableProb 2 (2 * 1)) < 1 ∧
+      rho (p2StableProb (3 * 2) (3 * 1)) (p2StableProb (3 * 2) (2 * (3 * 1))) =
+        rho (p2StableProb 2 1) (p2StableProb 2 (2 * 1)) ∧
+      rho (p1StableProb (3 * 2) (3 * 1)) (p1StableProb (3 * 2) (2 * (3 * 1))) =
+        rho (p1StableProb 2 1) (p1StableProb 2 (2 * 1)) :=
   ⟨rho_p2Stable_lt_one (by norm_num) one_pos one_lt_two,
-    rho_p1Stable_lt_one (by norm_num) one_pos one_lt_two⟩
+    rho_p1Stable_lt_one (by norm_num) one_pos one_lt_two,
+    rho_p2Stable_mul_left (by norm_num),
+    rho_p1Stable_mul_left (by norm_num)⟩
 
 /-- Concrete non-vacuous Euclidean `(2, 1)`-near-neighbour query failure bound using
 `p2StableHash 2`: with `P = [e0, 5 • e0]` and `q = 0` (`‖e0 - 0‖ = 1` near,

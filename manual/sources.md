@@ -3454,8 +3454,9 @@ Cited in [SubspaceRankEntropy.lean](../CslibFrontier/Probability/SubspaceRankEnt
 
 Moses S. Charikar.
 “Similarity Estimation Techniques from Rounding Algorithms.”
-*Proceedings of the 34th Annual ACM Symposium on Theory of Computing* (STOC 2002), 380–388. https://doi.org/10.1145/509907.509965 . DOI and metadata as reported by search indexes; the DOI was not resolved in this pass.
-The locator Lemma 1 (for a similarity admitting a locality-sensitive hashing scheme, `1 − sim` satisfies the triangle inequality) was not checked against the full text in this pass.
+*Proceedings of the 34th Annual ACM Symposium on Theory of Computing* (STOC 2002), 380-388. https://doi.org/10.1145/509907.509965 . Inspected firsthand in the Princeton-hosted STOC 2002 copy (https://www.cs.princeton.edu/courses/archive/spr04/cos598B/bib/CharikarEstim.pdf, SHA-256 `dd3765476e0f14f515d4fd818ec44d38667798b8947c1d5c3a0f795313c8c8ad`).
+Section 2, Lemma 1 (p. 382) proves that `1 - Pr[h(u) = h(v)]` satisfies the triangle inequality.
+Section 3 (pp. 382-383) defines the random-hyperplane sign hash `h_r(u)` for standard Gaussian `r` with collision probability `1 - θ(u, v) / π`.
 
 <a id="charikar04"></a>
 ## charikar04
@@ -4183,7 +4184,8 @@ Cited as algorithmic background in [ApproxNash.lean](../CslibFrontier/GameTheory
 
 Mayur Datar, Nicole Immorlica, Piotr Indyk and Vahab S. Mirrokni.
 “Locality-sensitive hashing scheme based on p-stable distributions.”
-*Proceedings of the Twentieth Annual Symposium on Computational Geometry (SoCG 2004)*, ACM, 253–262, 2004. https://doi.org/10.1145/997817.997857 . Bibliographic metadata checked against DBLP search results; the full text was not inspected (attempted archive links returned HTTP 404), so section and theorem locators remain unverified.
+*Proceedings of the Twentieth Annual Symposium on Computational Geometry (SoCG 2004)*, ACM, 253-262, 2004. https://doi.org/10.1145/997817.997857 . Inspected firsthand in the Princeton-hosted SoCG 2004 copy (https://www.cs.princeton.edu/courses/archive/spring05/cos598E/bib/p253-datar.pdf, SHA-256 `5de97fbcf2b4168d6ed76dc5b34e60c2ef1e5c78f51cf36a9d70b25e4e1b69bc`).
+Section 3.2 (p. 255) defines `h_{a,b}(v) = floor((a . v + b) / r)` with `b` uniform in `[0, r]` and its collision integral, and Section 4.1 (p. 256) gives the `p = 1` Cauchy and `p = 2` Gaussian collision formulas.
 
 <a id="davenport2000"></a>
 ## davenport2000
@@ -6485,10 +6487,10 @@ Cited in [Dragonfly.lean](../CslibFrontier/Crypto/Protocols/PAKE/WPA3SAE/Dragonf
 
 Sariel Har-Peled, Piotr Indyk, Rajeev Motwani.
 “Approximate Nearest Neighbor: Towards Removing the Curse of Dimensionality.”
-*Theory of Computing* 8(14), 321–350, 2012. https://doi.org/10.4086/toc.2012.v008a014 . DOI and metadata as reported by search indexes; the open-access PDF could not be fetched in this pass (no connection).
-Cited for the `(r, cr, p₁, p₂)` form of locality-sensitive families, for the LSH `(c, r)`-near-neighbour structure with exponent `ρ = log (1/p₁) / log (1/p₂)` (locator Theorem 3.4, from secondary summaries; not checked against the text).
-According to those summaries, Theorem 3.4 is stated for a fully dynamic structure with `p₁, p₂ ∈ (0, 1)`, and the library formalizes only the static structure.
-Also cited for `ρ ≤ 1/c` for bit sampling in Hamming space (locator Section 3.2.1, from secondary summaries; not checked against the text).
+*Theory of Computing* 8(14), 321-350, 2012. https://doi.org/10.4086/toc.2012.v008a014 . Inspected firsthand in the open-access journal PDF (https://theoryofcomputing.org/articles/v008a014/v008a014.pdf, SHA-256 `8d2cb89a49a6a1bc69295e313be6335201c6734d0afaf1ab69bbb1a7c0549568`).
+Section 3.2, Definition 3.3 and Theorem 3.4 (pp. 337-338) analyze the `(c, r)`-approximate near-neighbour LSH scheme with `ρ = log (1/p₁) / log (1/p₂)`, `k = ceil(log_{1/p₂} n)`, `L = ceil(n^ρ / p₁)`, the `3L` candidate stopping rule, and failure bound `1/3 + 1/e < 1`.
+Theorem 3.4 is stated for a dynamic bucketed structure with `p₁, p₂ ∈ (0, 1)`, whereas `CslibFrontier/DataStructure/NearNeighbor/LSH.lean` formalizes only the static unbucketed candidate-collision and query-failure step (generalizing to `p₁ ≤ 1`).
+Section 3.2.1, Claim 3.11 (pp. 339-340) proves `ρ ≤ 1/c` for bit sampling in Hamming space.
 
 <a id="harris1992"></a>
 ## harris1992

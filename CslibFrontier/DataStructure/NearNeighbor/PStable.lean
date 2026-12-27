@@ -27,21 +27,23 @@ buckets, seed storage, and sublinear `O(n ^ ρ)` query running time remain open 
 
 ## Main results
 
-* `Cslib.DataStructure.NearNeighbor.rho_p2Stable_lt_one`,
-  `Cslib.DataStructure.NearNeighbor.measureReal_query_p2Stable_eq_none_le`: parameter-exponent step
-  `ρ < 1` and probabilistic query-failure step `≤ e⁻¹ + 1 / 3` on unbucketed `candidates` in
-  Euclidean space (`p = 2`).
-* `Cslib.DataStructure.NearNeighbor.rho_p1Stable_lt_one`,
-  `Cslib.DataStructure.NearNeighbor.measureReal_query_p1Stable_eq_none_le`: parameter-exponent step
-  `ρ < 1` and probabilistic query-failure step `≤ e⁻¹ + 1 / 3` on unbucketed `candidates` in
-  `\ell_1` (`p = 1`).
+* `Cslib.DataStructure.NearNeighbor.rho_p2Stable_mul_left`,
+  `Cslib.DataStructure.NearNeighbor.rho_p2Stable_lt_one`,
+  `Cslib.DataStructure.NearNeighbor.measureReal_query_p2Stable_eq_none_le`: scale invariance,
+  parameter-exponent step `ρ < 1`, and probabilistic query-failure step `≤ e⁻¹ + 1 / 3` on
+  unbucketed `candidates` in Euclidean space (`p = 2`).
+* `Cslib.DataStructure.NearNeighbor.rho_p1Stable_mul_left`,
+  `Cslib.DataStructure.NearNeighbor.rho_p1Stable_lt_one`,
+  `Cslib.DataStructure.NearNeighbor.measureReal_query_p1Stable_eq_none_le`: scale invariance,
+  parameter-exponent step `ρ < 1`, and probabilistic query-failure step `≤ e⁻¹ + 1 / 3` on
+  unbucketed `candidates` in `\ell_1` (`p = 1`).
 
 ## References
 
 * [M. Datar, N. Immorlica, P. Indyk, V. S. Mirrokni, *Locality-sensitive hashing scheme based on
-  p-stable distributions*][DatarImmorlicaIndykMirrokni2004]
+  p-stable distributions*][DatarImmorlicaIndykMirrokni2004], Sections 3.2 and 4.1.
 * [S. Har-Peled, P. Indyk, R. Motwani, *Approximate Nearest Neighbor: Towards Removing the Curse
-  of Dimensionality*][HarPeledIndykMotwani2012], Section 3.
+  of Dimensionality*][HarPeledIndykMotwani2012], Section 3.2, Theorem 3.4.
 -/
 
 public section
@@ -52,9 +54,19 @@ open Cslib.Probability MeasureTheory ProbabilityTheory Real
 
 /-! ### `p = 2`: Euclidean query-failure step -/
 
-/-- Parameter-exponent step for Gaussian `p = 2` hashing (after [DatarImmorlicaIndykMirrokni2004];
-#3361): `rho (p2StableProb w d) (p2StableProb w (c * d)) < 1` whenever `w > 0`, `d > 0`, and
-`c > 1`. -/
+/-- `(w, d)` scale invariance for the Gaussian `p = 2` LSH exponent: scaling both bucket width `w`
+and radius `d` by any `α ≠ 0` leaves `rho (p2StableProb w d) (p2StableProb w (c * d))` unchanged.
+-/
+theorem rho_p2Stable_mul_left {α w d c : ℝ} (hα : α ≠ 0) :
+    rho (p2StableProb (α * w) (α * d)) (p2StableProb (α * w) (c * (α * d))) =
+      rho (p2StableProb w d) (p2StableProb w (c * d)) := by
+  have h (x : ℝ) : p2StableProb (α * w) (α * x) = p2StableProb w x := by
+    simp only [p2StableProb, stableCollisionProb, mul_assoc, mul_div_mul_left _ _ hα]
+  rw [show c * (α * d) = α * (c * d) by ring, h d, h (c * d)]
+
+/-- Parameter-exponent step for Gaussian `p = 2` hashing (after [DatarImmorlicaIndykMirrokni2004],
+Section 4.1; #3361): `rho (p2StableProb w d) (p2StableProb w (c * d)) < 1` whenever `w > 0`,
+`d > 0`, and `c > 1`. -/
 theorem rho_p2Stable_lt_one {w d c : ℝ} (hw : 0 < w) (hd : 0 < d) (hc : 1 < c) :
     rho (p2StableProb w d) (p2StableProb w (c * d)) < 1 :=
   rho_lt_one (p2StableProb_pos hw (mul_nonneg (one_pos.trans hc).le hd.le))
@@ -72,7 +84,7 @@ filtering in Euclidean space (after [DatarImmorlicaIndykMirrokni2004] and
 #3361). Using `p2StableHash w` on `E` with `0 < w`, `0 < d`, `1 < c`, `p₁ = p2StableProb w d`,
 `p₂ = p2StableProb w (c d)`, `k = numHashes n p₂`, `L = numTables n p₁ p₂`, and `T = 3 L`, if some
 `x₀ ∈ P` is within distance `d` of `q`, `query` returns `none` with probability at most
-`e⁻¹ + 1 / 3`; any returned point is within distance `c d` (`query_eq_some`). -/
+`e⁻¹ + 1 / 3`; any returned point has distance strictly below `c d` (`query_eq_some`). -/
 theorem measureReal_query_p2Stable_eq_none_le {w d c : ℝ} (hw : 0 < w) (hd : 0 < d) (hc : 1 < c)
     {P : List E} {q x₀ : E} (hx₀ : x₀ ∈ P) (hnear : ‖x₀ - q‖ ≤ d) :
     (Measure.pi fun _ : Fin (numTables P.length (p2StableProb w d) (p2StableProb w (c * d))) =>
@@ -94,9 +106,19 @@ end Euclidean
 
 /-! ### `p = 1`: `\ell_1` query-failure step -/
 
-/-- Parameter-exponent step for Cauchy `p = 1` hashing (after [DatarImmorlicaIndykMirrokni2004];
-#3361): `rho (p1StableProb w d) (p1StableProb w (c * d)) < 1` whenever `w > 0`, `d > 0`, and
-`c > 1`. -/
+/-- `(w, d)` scale invariance for the Cauchy `p = 1` LSH exponent: scaling both bucket width `w`
+and radius `d` by any `α ≠ 0` leaves `rho (p1StableProb w d) (p1StableProb w (c * d))` unchanged.
+-/
+theorem rho_p1Stable_mul_left {α w d c : ℝ} (hα : α ≠ 0) :
+    rho (p1StableProb (α * w) (α * d)) (p1StableProb (α * w) (c * (α * d))) =
+      rho (p1StableProb w d) (p1StableProb w (c * d)) := by
+  have h (x : ℝ) : p1StableProb (α * w) (α * x) = p1StableProb w x := by
+    simp only [p1StableProb, stableCollisionProb, mul_assoc, mul_div_mul_left _ _ hα]
+  rw [show c * (α * d) = α * (c * d) by ring, h d, h (c * d)]
+
+/-- Parameter-exponent step for Cauchy `p = 1` hashing (after [DatarImmorlicaIndykMirrokni2004],
+Section 4.1; #3361): `rho (p1StableProb w d) (p1StableProb w (c * d)) < 1` whenever `w > 0`,
+`d > 0`, and `c > 1`. -/
 theorem rho_p1Stable_lt_one {w d c : ℝ} (hw : 0 < w) (hd : 0 < d) (hc : 1 < c) :
     rho (p1StableProb w d) (p1StableProb w (c * d)) < 1 :=
   rho_lt_one (p1StableProb_pos hw (mul_nonneg (one_pos.trans hc).le hd.le))

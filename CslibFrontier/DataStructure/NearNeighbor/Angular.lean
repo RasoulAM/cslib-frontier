@@ -37,7 +37,8 @@ storage, and sublinear `O(n ^ (1 / c))` query running time remain open in #3361.
 
 ## References
 
-* [M. S. Charikar, *Similarity estimation techniques from rounding algorithms*][Charikar2002]
+* [M. S. Charikar, *Similarity estimation techniques from rounding algorithms*][Charikar2002],
+  Section 3.
 * [P. Indyk, R. Motwani, *Approximate Nearest Neighbors: Towards Removing the Curse of
   Dimensionality*][IndykMotwani1998]
 -/
@@ -91,10 +92,12 @@ theorem measureReal_query_simHash_eq_none_le {θ c : ℝ} (hθ : 0 < θ) (hc : 1
 theorem numTables_simHash_lt {n : ℕ} (hn : 0 < n) {θ c : ℝ} (hθ : 0 < θ) (hc : 1 < c)
     (hcθ : c * θ < π) :
     (numTables n (1 - θ / π) (1 - c * θ / π) : ℝ) < (n : ℝ) ^ (1 / c) / (1 - θ / π) + 1 := by
-  have hp₁ : 0 < 1 - θ / π := by
-    have : θ < π := by nlinarith
-    linarith [div_lt_one pi_pos |>.mpr this]
-  refine (numTables_lt n hp₁).trans_le ?_
+  have hp₂ : 0 < 1 - c * θ / π := sub_pos.2 ((div_lt_one pi_pos).2 hcθ)
+  have hp₂₁ : 1 - c * θ / π < 1 - θ / π := by
+    linarith [div_lt_div_of_pos_right (by nlinarith : θ < c * θ) pi_pos]
+  have hp₁ : 1 - θ / π ≤ 1 := by linarith [div_pos hθ pi_pos]
+  have hp₁0 : 0 ≤ 1 - θ / π := (hp₂.trans hp₂₁).le
+  refine (numTables_lt hn hp₂ hp₂₁ hp₁).trans_le ?_
   have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
   gcongr
   exact rho_simHash_le hθ hc hcθ

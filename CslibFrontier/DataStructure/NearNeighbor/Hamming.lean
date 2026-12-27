@@ -40,7 +40,7 @@ and native `O(n ^ (1 / c))` query running time remain open in #3361.
 * [P. Indyk, R. Motwani, *Approximate Nearest Neighbors: Towards Removing the Curse of
   Dimensionality*][IndykMotwani1998]
 * [S. Har-Peled, P. Indyk, R. Motwani, *Approximate Nearest Neighbor: Towards Removing the Curse
-  of Dimensionality*][HarPeledIndykMotwani2012], Section 3.2.1.
+  of Dimensionality*][HarPeledIndykMotwani2012], Section 3.2.1, Claim 3.11.
 -/
 
 public section
@@ -76,7 +76,8 @@ space (after [IndykMotwani1998] and [HarPeledIndykMotwani2012], Section 3.2.1; n
 sublinear near-neighbour data structure, #3361). On words of length `d = |κ|` with `0 < r`, `1 < c`,
 `c r < d`, `p₁ = 1 - r / d`, `p₂ = 1 - c r / d`, `k = numHashes n p₂`, `L = numTables n p₁ p₂`, and
 `T = 3 L`, if some `x₀ ∈ P` is within Hamming distance `r` of `q`, `query` returns `none` with
-probability at most `e⁻¹ + 1 / 3`; any returned word is within distance `c r` (`query_eq_some`). -/
+probability at most `e⁻¹ + 1 / 3`; any returned word has Hamming distance strictly below `c r`
+(`query_eq_some`). -/
 theorem toOuterMeasure_query_bitSampling_eq_none_le {r c : ℝ} (hr : 0 < r) (hc : 1 < c)
     (hcr : c * r < Fintype.card κ) {P : List (κ → β)} {q x₀ : κ → β} (hx₀ : x₀ ∈ P)
     (hnear : (hammingDist x₀ q : ℝ) ≤ r) :
@@ -100,13 +101,17 @@ theorem numTables_bitSampling_lt {r c d : ℝ} (hr : 0 < r) (hc : 1 < c) (hcr : 
     (numTables n (1 - r / d) (1 - c * r / d) : ℝ) < (n : ℝ) ^ (1 / c) / (1 - r / d) + 1 := by
   have hc0 : 0 < c := one_pos.trans hc
   have hd : 0 < d := by nlinarith
-  have hp₁ : 0 < 1 - r / d := sub_pos.2 ((div_lt_one hd).2 (by nlinarith))
+  have hp₂ : 0 < 1 - c * r / d := sub_pos.2 ((div_lt_one hd).2 hcr)
+  have hp₂₁ : 1 - c * r / d < 1 - r / d := by
+    linarith [div_lt_div_of_pos_right (by nlinarith : r < c * r) hd]
+  have hp₁ : 1 - r / d ≤ 1 := by linarith [div_pos hr hd]
+  have hp₁0 : 0 < 1 - r / d := hp₂.trans hp₂₁
   have hρ : rho (1 - r / d) (1 - c * r / d) ≤ 1 / c := by
     simpa only [← mul_div_assoc] using
       rho_one_sub_le (div_pos hr hd) hc (mul_div_assoc c r d ▸ (div_lt_one hd).2 hcr)
   have hpow : (n : ℝ) ^ rho (1 - r / d) (1 - c * r / d) ≤ (n : ℝ) ^ (1 / c) :=
     Real.rpow_le_rpow_of_exponent_le (Nat.one_le_cast.2 hn) hρ
-  have := div_le_div_of_nonneg_right hpow hp₁.le
-  linarith [numTables_lt n (p₂ := 1 - c * r / d) hp₁]
+  have := div_le_div_of_nonneg_right hpow hp₁0.le
+  linarith [numTables_lt hn hp₂ hp₂₁ hp₁]
 
 end Cslib.DataStructure.NearNeighbor
