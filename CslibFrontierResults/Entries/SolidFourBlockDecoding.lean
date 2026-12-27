@@ -51,5 +51,6 @@ register_result "four-block-codes-deletion-decodable" where
     positive delay works. Delay 0, which `Channel.IsRightDecodable` admits, fails for every \
     code with a nonempty word (`not_isRightDecodable_deletion_zero`, not from the source). \
     The source attributes the theorem to its reference [57], which was not consulted; the \
-    proof is original. Not formalized: right-infinite messages (η = ≤ω), left decodability, \
-    and the redundancy estimate after Example 12.1."
+    proof is original. Right-infinite messages (η = ≤ω) are \
+    four-block-codes-deletion-decodable-le-omega. Not formalized: left decodability and the \
+    redundancy estimate after Example 12.1."

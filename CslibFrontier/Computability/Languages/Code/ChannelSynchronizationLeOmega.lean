@@ -49,6 +49,12 @@ requires the concatenations `u w' v` and `z₁ w` to be defined (p. 518). The ou
 * `Channel.IsUniformlySynchronousLeOmega.hasSynchronizingPairsLeOmega`,
   `Channel.HasSynchronizingPairsLeOmega.isUniformlySynchronousLeOmega`,
   `Channel.exists_isUniformlySynchronousLeOmega_iff`: Theorem 4.3, `η = ≤ω`.
+* `Channel.isAdmissibleForTail_fin_iff`: with a finite last factor, `IsAdmissibleForTail` is the
+  admissibility `IsAdmissibleFor` used for `η = *`.
+* `Channel.IsUniformlySynchronousLeOmega.isUniformlySynchronous` (original): under `𝒫₀`, uniform
+  `(γ, ≤ω)`-synchronization implies uniform `(γ, *)`-synchronization with the same delay; for
+  the noiseless channel it gives the usual notion
+  (`Channel.isUniformlySynchronous_of_isUniformlySynchronousLeOmega_noiseless`).
 
 ## References
 
@@ -271,6 +277,84 @@ theorem isAdmissibleForTail_three_of {a b p q : List α} {c r : WordSchema α}
     · simpa using hm'
     · simpa using hbc
     · simpa using hc
+
+/-! ### Finite last factors and the `η = *` notions -/
+
+private theorem take_drop_append_singleton_of_le {β : Type*} {L : List β} {a : β} {s p : ℕ}
+    (h : s + p ≤ L.length) : ((L ++ [a]).drop s).take p = (L.drop s).take p := by
+  rw [List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by simp; omega)]
+
+private theorem take_drop_append_singleton_eq {β : Type*} {L : List β} {a : β} {s p : ℕ}
+    (hp : 0 < p) (h : s + p = L.length + 1) :
+    ((L ++ [a]).drop s).take p = L.drop s ++ [a] := by
+  rw [List.drop_append_of_le_length (by omega), List.take_of_length_le (by simp; omega)]
+
+/-- With a finite last factor, `IsAdmissibleForTail` is the admissibility `IsAdmissibleFor` of
+finite factorizations used for `η = *`. -/
+theorem isAdmissibleForTail_fin_iff [Inhabited α] {xs ws : List (List α)} {v z : List α} :
+    γ.IsAdmissibleForTail xs (.fin v) ws (.fin z) ↔
+      γ.IsAdmissibleFor (xs ++ [v]) (ws ++ [z]) := by
+  simp only [IsAdmissibleForTail, IsAdmissibleFor, IsAdmissible, WordSchema.fin_append_fin,
+    List.flatten_append, List.flatten_singleton, WordSchema.SameIndex, List.length_append,
+    List.length_singleton]
+  constructor
+  · rintro ⟨hout, hlen, hb⟩
+    refine ⟨hout, by omega, fun n n' hn s p hp => ?_⟩
+    rcases p with _ | p
+    · exact hp.elim
+    obtain ⟨hp, hsp⟩ := hp
+    simp only [List.length_append, List.length_singleton] at hsp
+    obtain ⟨hin, hsuf⟩ := hb n n' hn
+    simp only [WordSchema.segment, WordSchema.flatten]
+    rcases Nat.lt_or_ge (s + p) (ws.length + 1) with h | h
+    · rw [take_drop_append_singleton_of_le (by omega), take_drop_append_singleton_of_le (by omega)]
+      exact hin s p hp (by omega)
+    · rw [take_drop_append_singleton_eq (by omega) (by omega),
+        take_drop_append_singleton_eq (by omega) (by omega)]
+      simpa using hsuf s (by omega)
+  · rintro ⟨hout, hlen, hb⟩
+    refine ⟨hout, by omega, fun n n' hn => ⟨fun s p hp hsp => ?_, fun s hs => ?_⟩⟩
+    · have := hb n n' hn s (some p) ⟨hp, by simp; omega⟩
+      simp only [WordSchema.segment, WordSchema.flatten] at this
+      rwa [take_drop_append_singleton_of_le (by omega),
+        take_drop_append_singleton_of_le (by omega)] at this
+    · have := hb n n' hn s (some (ws.length + 1 - s)) ⟨by omega, by simp; omega⟩
+      simp only [WordSchema.segment, WordSchema.flatten] at this
+      rw [take_drop_append_singleton_eq (by omega) (by omega),
+        take_drop_append_singleton_eq (by omega) (by omega)] at this
+      simpa using this
+
+private theorem fin_mem_finMessages_of_mem_union [Inhabited α] {K : Set (List α)} {x : List α}
+    (h : WordSchema.fin x ∈ finMessages K ∪ omegaMessages K) :
+    WordSchema.fin x ∈ finMessages K := by
+  rcases h with h | ⟨ls, -, h⟩
+  · exact h
+  · cases h
+
+/-- For a channel with property `𝒫₀`, uniform `(γ, ≤ω)`-synchronization with delay `n` implies
+uniform `(γ, *)`-synchronization with delay `n`: on finite outputs, `𝒫₀` makes `z₂` finite.
+Original; the source does not state it. -/
+theorem IsUniformlySynchronousLeOmega.isUniformlySynchronous [Inhabited α]
+    (h₀ : γ.PreservesFiniteness) {K : Set (List α)} {n : ℕ}
+    (h : γ.IsUniformlySynchronousLeOmega K n) : γ.IsUniformlySynchronous K n := by
+  intro L hL hLK w' u v hw' ⟨m, hm, hmo⟩
+  obtain ⟨z₁, z₂, h₁, h₂, h₃, hA⟩ := h L hL hLK w' u (.fin v) hw' ⟨m, .inl hm, by simpa using hmo⟩
+  cases z₂ with
+  | inf s =>
+    have := h₀ _ _ hA.1
+    simp [WordSchema.IsFin] at this
+  | fin z =>
+    exact ⟨z₁, z, h₁, fin_mem_finMessages_of_mem_union (by simpa using h₂),
+      fin_mem_finMessages_of_mem_union (by simpa using h₃), isAdmissibleForTail_fin_iff.mp hA⟩
+
+/-- Original: a sanity check of Definition 4.2 for `η = ≤ω`: for the noiseless channel, uniform
+`(γ, ≤ω)`-synchronization with delay `n` implies the usual uniform synchronization with delay `n`
+(`Language.IsUniformlySynchronous`). -/
+theorem isUniformlySynchronous_of_isUniformlySynchronousLeOmega_noiseless [Inhabited α]
+    {K : Set (List α)} {n : ℕ} (h : (noiseless α).IsUniformlySynchronousLeOmega K n) :
+    Language.IsUniformlySynchronous K n :=
+  isUniformlySynchronous_noiseless_iff.mp
+    (h.isUniformlySynchronous isPChannel_noiseless.preservesFiniteness)
 
 /-! ### Correcting codes for `η = ≤ω` and `η ∈ {*, ω}` -/
 
