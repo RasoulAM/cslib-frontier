@@ -11,6 +11,10 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.OneMoreGapDH
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCOPRF.HonestServerReduction
+import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
+import CslibFrontier.Tactic.RealizePPT
+import CslibFrontierTests.Crypto.Pairing
+import Mathlib.NumberTheory.Bertrand
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -36,16 +40,32 @@ Exercises `CslibFrontier.Crypto.Computational.DiffieHellman.OneMoreGapDH` and
    `zProbe`, together with explicit query-budget certificates `isQueryBounded_oprfGapCDHRed`,
    `isQueryBounded_oprfOMGapDHRed`, and `isCostBounded_omDHEval_oprfOMGapDHRed`, plus a concrete
    `OPRFElemBoundedAt` witness.
-4. Concrete negative non-dyadic boundary witness on `d23` (order `11`, unit group order `10`):
+4. Concrete negative non-dyadic boundary witnesses on `d23` (order `11`, unit group order `10`):
    a 1-query execution of exact-sampling `oprfReal` querying `.hashGroup d23 []` returns
-   `encode d23 (generator d23)` with exact probability `10⁻¹`, and `ProbComp.uniform (ZMod 11)`
-   (used by `simInitCore`) assigns `0` exact probability `11⁻¹`; neither equals any dyadic rational
-   `m / 2 ^ t`, witnessing why `oprfReal.IsPPT` / `oprfSim.IsPPT` require dyadic sampling.
+   `encode d23 (generator d23)` with exact probability `10⁻¹`, `ProbComp.uniform (ZMod 11)`
+   (used by `simInitCore`) assigns `0` exact probability `11⁻¹`, and exact-sampling `oprfSim` is
+   provably not `Adversary.IsPPT` for any word ports
+   (`¬ (oprfSim schnorrDecodableGroups out8).IsPPT`).
+5. Positive and negative `OPRFElemBoundedAt` and asymptotic instantiation witnesses:
+   * a positive 3-query reply-length-dependent environment on `primeDecodableFields` (with unbounded
+     Bertrand-prime target groups) satisfying `OPRFElemBoundedAt` for every cap `B' ≥ B` via
+     `OPRFElemBoundedAt.mono`, directly witnessing cap monotonicity (rejected for every cap `B`
+     before `OPRFReplyFits` became query-indexed);
+   * a negative self-echoing off-group loop on `primeDecodableFields` failing `OPRFElemBoundedAt`
+     for every cap `B`;
+   * an off-support branching environment on `primeDecodableFields` failing `OPRFElemBoundedAt` at
+     an unsupported descriptor `d₀` while satisfying `OPRFElemBoundedAt` on every `d ≠ d₀`;
+   * positive instantiations of `isOraclePPTOn_oprfGapCDHRedCut`,
+     `isOraclePPTOn_oprfOMGapDHRedCut`, and
+     `negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH` on a strict-PPT 2-query
+     environment, plus a `elemCap := fun _ _ => 0` instantiation on a 1-query `readBlinded`
+     environment making no `hashGroup` queries.
 -/
 
 namespace CslibFrontierTests.Crypto.UCOPRFHonestServer
 
 open Cslib Cslib.Probability Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Crypto.Protocols.UC.OPRF
+open Turing Turing.MultiTapeTM CslibFrontierTests.Crypto.Pairing
 open scoped NNReal ENNReal
 
 /-! ### 1. Non-vacuity of `OneMoreGapDH` -/
@@ -294,5 +314,651 @@ example (κ : ℕ) (m t : ℕ) :
     inv_ne_dyadic_of_odd_prime (by norm_num : Nat.Prime 11) (by omega) (by omega)
       (dvd_refl 11) m t⟩
   simp [ProbComp.eval_uniform, PMF.uniformOfFintype_apply, hord]
+
+private theorem runWith_detOracle_runFrom_dyadic {k : ℕ} {Control Op : Type} [DecidableEq Op]
+    (machine : MultiTapePTM k Bool Control Op) (f : Op × List Bool → List Bool)
+    (input y : List Bool) :
+    ∀ (T : ℕ) (cfg : MultiTapeMachine.Config k Bool Control Op input),
+      ∃ m : ℕ,
+        (ProbOracleComp.runWith (fun q _ => PMF.pure (f q, ()))
+          (machine.runFrom (ProbOracleComp.sample (ProbComp.uniform Bool))
+            (fun op word => ProbOracleComp.query (op, word)) T cfg) ()).map Prod.fst y =
+          (m : ℝ≥0∞) / 2 ^ T := by
+  intro T
+  induction T with
+  | zero =>
+    intro cfg
+    simp only [MultiTapePTM.runFrom_zero, ProbOracleComp.runWith_pure, PMF.pure_map, PMF.pure_apply,
+      pow_zero, div_one]
+    by_cases h : y = cfg.tapes.output
+    · exact ⟨1, by simp [h]⟩
+    · exact ⟨0, by simp [h]⟩
+  | succ T ih =>
+    intro cfg
+    rw [MultiTapePTM.runFrom_succ]
+    cases hs : cfg.tapes.state with
+    | none =>
+      simp only [ProbOracleComp.runWith_pure, PMF.pure_map, PMF.pure_apply]
+      by_cases h : y = cfg.tapes.output
+      · exact ⟨2 ^ (T + 1), by
+          simp only [h, ↓reduceIte, Nat.cast_pow, Nat.cast_ofNat]
+          exact (ENNReal.div_self (pow_ne_zero _ two_ne_zero) (by finiteness)).symm⟩
+      · exact ⟨0, by simp [h]⟩
+    | some st =>
+      simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbComp.eval_uniform,
+        PMF.map_bind, PMF.bind_map, PMF.bind_apply, Function.comp_def, tsum_bool,
+        PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat]
+      have combine {a b : ℝ≥0∞} (h₀ : ∃ m : ℕ, a = m / 2 ^ T) (h₁ : ∃ m : ℕ, b = m / 2 ^ T) :
+          ∃ m : ℕ, 2⁻¹ * a + 2⁻¹ * b = m / 2 ^ (T + 1) := by
+        obtain ⟨m₀, hm₀⟩ := h₀; obtain ⟨m₁, hm₁⟩ := h₁
+        refine ⟨m₀ + m₁, ?_⟩
+        rw [hm₀, hm₁, Nat.cast_add, ENNReal.add_div, pow_succ']
+        simp only [ENNReal.div_eq_inv_mul,
+          ENNReal.mul_inv (Or.inl two_ne_zero) (Or.inl (by finiteness))]
+        ring
+      cases machine.tr st cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols
+          cfg.answerSymbols false <;>
+        cases machine.tr st cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols
+          cfg.answerSymbols true <;>
+        simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.pure_bind] <;>
+        exact combine (ih _) (ih _)
+
+private theorem oprfSim_readBlinded_unique
+    (adv : WordPort (RoutedNetQ 2 OPRFInput (OPRFRealNetQ schnorrDecodableGroups))
+      (RoutedNetR (OPRFOutput schnorrDecodableGroups.Desc) (OPRFRealNetR schnorrDecodableGroups)))
+    (codec : StateCodec (oprfSim schnorrDecodableGroups out8))
+    (k : ZMod (schnorrDecodableGroups.order d23))
+    (u : (ZMod (schnorrDecodableGroups.order d23))ˣ) :
+    let w0 := schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23)
+    let u1 : (ZMod (schnorrDecodableGroups.order d23))ˣ := 1
+    let outTarget : List Bool := encProd encBits encBits
+      (adv.reply (.inr (.inl (.msg (some w0)))),
+        (codec 0 ∅).enc { secParam := 0, core := some {
+          desc := d23, key := 0, simBlinded := some (.ofUnit u1, w0) } })
+    (encProd encBits encBits
+      (adv.reply (.inr (.inl (.msg (some (schnorrDecodableGroups.encode d23
+          (u • schnorrDecodableGroups.generator d23)))))),
+        (codec 0 ∅).enc { secParam := 0, core := some {
+          desc := d23, key := k.val,
+          simBlinded := some (.ofUnit u, schnorrDecodableGroups.encode d23
+            (u • schnorrDecodableGroups.generator d23)) } }) = outTarget) ↔
+      (k = 0 ∧ u = u1) := by
+  intro w0 u1 outTarget
+  constructor
+  · intro h
+    have hpair := Prod.mk.inj ((encProd encBits encBits).injective h)
+    have hcore := Option.some.inj (congrArg OPRFSimState.core ((codec 0 ∅).enc.injective hpair.2))
+    have hk : k = 0 := by
+      have : NeZero (schnorrDecodableGroups.order d23) := ⟨by decide⟩
+      exact (ZMod.val_eq_zero k).mp (congrArg OPRFSimCore.key hcore)
+    have hw : schnorrDecodableGroups.encode d23 (u • schnorrDecodableGroups.generator d23) = w0 :=
+      Option.some.inj (congrArg (fun c => c.simBlinded.map Prod.snd) hcore)
+    have hu : u = u1 := Units.ext (schnorrDecodableGroups.smul_generator_injective d23
+      (by simpa [w0, u1, Units.smul_def] using schnorrDecodableGroups.encode_injective d23 hw))
+    exact ⟨hk, hu⟩
+  · rintro ⟨rfl, rfl⟩; simp [outTarget, w0, u1]
+
+private theorem oprfSim_readBlinded_mass_eq (netPort : WordPort OPRFIdealNetQ
+    (OPRFIdealNetR schnorrDecodableGroups))
+    (adv : WordPort (RoutedNetQ 2 OPRFInput (OPRFRealNetQ schnorrDecodableGroups))
+      (RoutedNetR (OPRFOutput schnorrDecodableGroups.Desc) (OPRFRealNetR schnorrDecodableGroups)))
+    (codec : StateCodec (oprfSim schnorrDecodableGroups out8)) :
+    let st0 : OPRFStatus schnorrDecodableGroups.Desc := ⟨d23, 0, true⟩
+    let p : PPTParam 2 := ⟨0, (netPort.reply (.inr (.status st0))).length, ∅⟩
+    let req : (WordInterface.net adv).Channel × List Bool :=
+      ((WordInterface.net adv).channel (.inr (.inl .readBlinded)),
+        (WordInterface.net adv).request (.inr (.inl .readBlinded)))
+    let w0 := schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23)
+    let u1 : (ZMod (schnorrDecodableGroups.order d23))ˣ := 1
+    let outTarget : List Bool := encProd encBits encBits
+      (adv.reply (.inr (.inl (.msg (some w0)))),
+        (codec 0 ∅).enc { secParam := 0, core := some {
+          desc := d23, key := 0, simBlinded := some (.ofUnit u1, w0) } })
+    let oracle : (WordInterface.net netPort).Channel × List Bool → StateT Unit PMF (List Bool) :=
+      fun _ _ => PMF.pure (netPort.reply (.inr (.status st0)), ())
+    ((ProbOracleComp.runWith oracle (wordHandle (oprfSim schnorrDecodableGroups out8)
+        (WordInterface.net netPort) (WordInterface.net adv) codec p req
+        ((codec 0 ∅).enc { secParam := 0, core := none })) ()).map
+      (Prod.map (encProd encBits encBits) id)) (outTarget, ()) = (110 : ℝ≥0∞)⁻¹ := by
+  intro st0 p req w0 u1 outTarget oracle
+  have hdecReq : (WordInterface.net adv).decodeQuery req.1 req.2 = .inr (.inl .readBlinded) :=
+    (WordInterface.net adv).decodeQuery_request _
+  have hdecRep : (WordInterface.net netPort).decodeReply (.inr .status)
+      ((netPort.reply (.inr (.status st0))).take p.replyBound) = .inr (.status st0) := by
+    rw [List.take_of_length_le le_rfl]
+    exact (WordInterface.net netPort).decodeReply_reply _ _
+  have hdecS : (codec 0 ∅).decode ((codec 0 ∅).enc { secParam := 0, core := none }) =
+      { secParam := 0, core := none } := (codec 0 ∅).decode_enc _
+  have hunique (k : ZMod (schnorrDecodableGroups.order d23))
+      (u : (ZMod (schnorrDecodableGroups.order d23))ˣ) :=
+    eq_comm.trans (oprfSim_readBlinded_unique adv codec k u)
+  have hlow : ProbOracleComp.runWith oracle
+      ((WordInterface.net netPort).lowerQuery p.replyBound (.inr .status)) () =
+      PMF.pure (.inr (.status st0), ()) := by
+    simp only [WordInterface.lowerQuery, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
+      oracle, PMF.pure_map, Prod.map_apply, id_eq, hdecRep]
+  have hrun : ProbOracleComp.runWith
+      (fun q => ProbOracleComp.runWith oracle
+        ((WordInterface.net netPort).lowerQuery p.replyBound q))
+      (StateT.run ((oprfSim schnorrDecodableGroups out8 0 ∅).handle (.inr (.inl .readBlinded)))
+        { secParam := 0, core := none }) () =
+      (PMF.uniformOfFintype (ZMod (schnorrDecodableGroups.order d23))).bind fun k =>
+        (PMF.uniformOfFintype (ZMod (schnorrDecodableGroups.order d23))ˣ).bind fun u =>
+          PMF.pure ⟨⟨.inr (.inl (.msg (some (schnorrDecodableGroups.encode d23
+              (u • schnorrDecodableGroups.generator d23))))),
+            ({ secParam := 0, core := some {
+              desc := d23, key := k.val,
+              simBlinded := some (.ofUnit u, schnorrDecodableGroups.encode d23
+                (u • schnorrDecodableGroups.generator d23)) } } :
+              OPRFSimState schnorrDecodableGroups)⟩, ()⟩ := by
+    dsimp only [oprfSim, oprfSimHandle, StateT.run]
+    rw [simWithCore_of_not_mem_client schnorrDecodableGroups (Finset.notMem_empty 1)]
+    simp only [simQueryStatus, simInitCore, simHandleNet, queryNet, sampleUnitElem,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_sample,
+      ProbOracleComp.runWith_pure, hlow, ProbComp.eval_bind, ProbComp.eval_uniform,
+      ProbComp.eval_pure, PMF.map_bind, PMF.bind_bind, PMF.bind_map, PMF.pure_bind,
+      PMF.pure_map, Function.comp_apply, Option.map_some, st0, ↓reduceIte]
+  dsimp only [wordHandle, p, ProbOracleComp.lowerWith]
+  rw [hdecReq, hdecS, ProbOracleComp.runWith_map, ProbOracleComp.runWith_simulate, hrun]
+  simp only [PMF.map_bind, PMF.pure_map, Prod.map_apply, id_eq]
+  dsimp only [outTarget, w0, u1]
+  rw [PMF.bind_apply, tsum_eq_single (0 : ZMod (schnorrDecodableGroups.order d23))]
+  · rw [PMF.bind_apply, tsum_eq_single (1 : (ZMod (schnorrDecodableGroups.order d23))ˣ)]
+    · have hord : schnorrDecodableGroups.order d23 = 11 := rfl
+      have htot : Nat.totient 11 = 10 := by decide
+      simp only [PMF.uniformOfFintype_apply, ZMod.card, ZMod.card_units_eq_totient, hord, htot,
+        WordInterface.net, PMF.pure_apply, Prod.mk.injEq, hunique, and_self, ↓reduceIte, mul_one]
+      rw [← ENNReal.mul_inv (Or.inl (by norm_num)) (Or.inl (by norm_num))]
+      norm_num
+    · intro u hu
+      simp only [WordInterface.net, PMF.pure_apply, Prod.mk.injEq, and_true, hunique, hu,
+        and_false, ↓reduceIte, mul_zero]
+  · intro k hk
+    simp only [PMF.bind_apply, WordInterface.net, PMF.pure_apply, Prod.mk.injEq, and_true,
+      hunique, hk, false_and, ↓reduceIte, mul_zero, tsum_zero]
+
+-- Concrete negative PPT refutation on `d23`: exact-sampling `oprfSim` is not `Adversary.IsPPT`
+-- for any network/adversary word ports because a single `.readBlinded` step assigns exact
+-- non-dyadic probability `110⁻¹` (`11 ∣ 110`).
+example (netPort : WordPort OPRFIdealNetQ (OPRFIdealNetR schnorrDecodableGroups))
+    (adv : WordPort (RoutedNetQ 2 OPRFInput (OPRFRealNetQ schnorrDecodableGroups))
+      (RoutedNetR (OPRFOutput schnorrDecodableGroups.Desc) (OPRFRealNetR schnorrDecodableGroups))) :
+    ¬ (oprfSim schnorrDecodableGroups out8).IsPPT netPort adv := by
+  rintro ⟨cert⟩
+  obtain ⟨k, Control, _, machine, c, d, hrun⟩ := cert.handle.exists_halting_polyClock
+  let st0 : OPRFStatus schnorrDecodableGroups.Desc := ⟨d23, 0, true⟩
+  let p : PPTParam 2 := ⟨0, (netPort.reply (.inr (.status st0))).length, ∅⟩
+  let req : (WordInterface.net adv).Channel × List Bool :=
+    ((WordInterface.net adv).channel (.inr (.inl .readBlinded)),
+      (WordInterface.net adv).request (.inr (.inl .readBlinded)))
+  let a := (p, req, (cert.codec 0 ∅).enc { secParam := 0, core := none })
+  let w0 := schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23)
+  let u1 : (ZMod (schnorrDecodableGroups.order d23))ˣ := 1
+  let outTarget : List Bool := encProd encBits encBits
+    (adv.reply (.inr (.inl (.msg (some w0)))),
+      (cert.codec 0 ∅).enc { secParam := 0, core := some {
+        desc := d23, key := 0, simBlinded := some (.ofUnit u1, w0) } })
+  let f : (WordInterface.net netPort).Channel × List Bool → List Bool :=
+    fun _ => netPort.reply (.inr (.status st0))
+  let encA := encHandlerCall (encPPTParam 2) (encFinite (WordInterface.net adv).Channel) encBits a
+  let T := c * (encA.length + 1) ^ d
+  have heq := congrArg (fun μ => μ (outTarget, ()))
+    (hrun a Unit (fun q _ => PMF.pure (f q, ())) ()).1
+  rw [oprfSim_readBlinded_mass_eq netPort adv cert.codec] at heq
+  obtain ⟨m, hm⟩ := runWith_detOracle_runFrom_dyadic machine f encA outTarget T
+    (machine.initialConfig encA)
+  have hmap : (ProbOracleComp.runWith (fun q _ => PMF.pure (f q, ()))
+      (machine.runOracle T encA) ()) (outTarget, ()) = (m : ℝ≥0∞) / 2 ^ T := by
+    rw [← hm, PMF.map_apply, tsum_eq_single (outTarget, ())]
+    · simp only [↓reduceIte]; rfl
+    · intro ⟨w, ⟨⟩⟩ hne
+      simp only [ite_eq_right_iff]
+      rintro rfl
+      exact (hne rfl).elim
+  exact inv_ne_dyadic_of_odd_prime (by norm_num : Nat.Prime 11) (by omega) (by omega)
+    (by omega : 11 ∣ 110) m T (heq.trans hmap)
+
+/-! ### 5. Positive and negative `OPRFElemBoundedAt` and asymptotic instantiation witnesses -/
+
+private noncomputable def bertrandPrime (n : ℕ) : primeDecodableFields.Desc :=
+  let h := Nat.exists_prime_lt_and_le_two_mul (2 ^ n) (pow_ne_zero n two_ne_zero)
+  ⟨h.choose, h.choose_spec.1⟩
+
+private theorem lt_elemLenBound_bertrandPrime (n : ℕ) :
+    n < primeDecodableFields.elemLenBound (bertrandPrime (n + 1)) := by
+  let p := bertrandPrime (n + 1)
+  have hlt : 2 ^ (n + 1) < p.val :=
+    (Nat.exists_prime_lt_and_le_two_mul (2 ^ (n + 1)) (pow_ne_zero _ two_ne_zero)).choose_spec.2.1
+  have hle := primeDecodableFields.length_encode_le_elemLenBound p ((2 ^ (n + 1) : ℕ) : ZMod p.val)
+  have hval : (((2 ^ (n + 1) : ℕ) : ZMod p.val)).val = 2 ^ (n + 1) := by
+    rw [ZMod.val_natCast, Nat.mod_eq_of_lt hlt]
+  have hbits : (2 ^ (n + 1)).bits.length = n + 2 := by
+    simpa [Nat.size_eq_bits_len] using Nat.size_pow (n := n + 1)
+  have henc : (primeDecodableFields.encode p ((2 ^ (n + 1) : ℕ) : ZMod p.val)).length = n + 2 := by
+    change ((((2 ^ (n + 1) : ℕ) : ZMod p.val)).val).bits.length = n + 2
+    rw [hval, hbits]
+  change n < primeDecodableFields.elemLenBound p
+  omega
+
+/-- 3-query reply-length-dependent environment on `primeDecodableFields`: reads session group `d'`,
+queries `H₁(d', []) → w`, then queries `H₁(bertrandPrime (w.length + 1), [])`. -/
+private noncomputable def zReplyDep :
+    Environment 2 OPRFInput (OPRFOutput primeDecodableFields.Desc)
+      (RoutedNetQ 2 OPRFInput (OPRFRealNetQ primeDecodableFields))
+      (RoutedNetR (OPRFOutput primeDecodableFields.Desc) (OPRFRealNetR primeDecodableFields)) :=
+  fun _ _ => do
+    let r0 ← ProbOracleComp.query (spec := OPRFExecSpec primeDecodableFields)
+      (.inr (.inr (.inl .readParams)))
+    match r0 with
+    | .inr (.inl (.params d')) =>
+      let r1 ← ProbOracleComp.query (spec := OPRFExecSpec primeDecodableFields)
+        (.inr (.inr (.inr (.inr (.hashGroup d' [])))))
+      match r1 with
+      | .inr (.inr (.inr (.groupElem w))) =>
+        let r2 ← ProbOracleComp.query (spec := OPRFExecSpec primeDecodableFields)
+          (.inr (.inr (.inr (.inr (.hashGroup (bertrandPrime (w.length + 1)) [])))))
+        match r2 with
+        | .inr (.inr (.inr (.groupElem w'))) => pure (!w'.isEmpty)
+        | _ => pure false
+      | _ => pure false
+    | _ => pure false
+
+private theorem le_foldr_max_of_mem {α : Type} (f : α → ℕ) (l : List α) {x : α} (hx : x ∈ l) :
+    f x ≤ l.foldr (fun a acc => max (f a) acc) 0 := by
+  induction l with
+  | nil => cases hx
+  | cons a tl ih =>
+    rcases List.mem_cons.mp hx with rfl | htl
+    · exact le_max_left _ _
+    · exact (ih htl).trans (le_max_right _ _)
+
+-- Positive witness: the 3-query reply-length-dependent environment `zReplyDep` satisfies
+-- `OPRFElemBoundedAt` on `primeDecodableFields` for every cap `B' ≥ B` via
+-- `OPRFElemBoundedAt.mono`, directly witnessing cap monotonicity (with unbounded Bertrand-prime
+-- targets satisfying `l < elemLenBound (bertrandPrime (l + 1))`, which failed for every `B` before
+-- `OPRFReplyFits` dropped `B`).
+example (d : primeDecodableFields.Desc) (κ m B' : ℕ) (z : List Bool)
+    (hB' : max (primeDecodableFields.elemLenBound d)
+      ((List.range (primeDecodableFields.elemLenBound d + 1)).foldr
+        (fun l acc => max (primeDecodableFields.elemLenBound (bertrandPrime (l + 1))) acc) 0) ≤
+      B') :
+    OPRFElemBoundedAt primeDecodableFields d B' m (zReplyDep κ z) := by
+  let B := max (primeDecodableFields.elemLenBound d)
+    ((List.range (primeDecodableFields.elemLenBound d + 1)).foldr
+      (fun l acc => max (primeDecodableFields.elemLenBound (bertrandPrime (l + 1))) acc) 0)
+  refine OPRFElemBoundedAt.mono hB' (B := B) ?_
+  refine .query (.inr (.inr (.inl .readParams))) _ trivial fun r0 hr0 => ?_
+  rcases r0 with _ | (netR | _)
+  · exact False.elim hr0
+  · rcases netR with d' | _ | _
+    · have hd' : d' = d := hr0
+      subst hd'
+      refine .query (.inr (.inr (.inr (.inr (.hashGroup d' []))))) _ (le_max_left _ _)
+        fun r1 hr1 => ?_
+      rcases r1 with _ | (_ | (_ | roV))
+      · exact False.elim hr1
+      · exact False.elim hr1
+      · exact False.elim hr1
+      · cases roV with
+        | digest _ => exact False.elim hr1
+        | groupElem w =>
+          have hmem : w.length ∈ List.range (primeDecodableFields.elemLenBound d' + 1) :=
+            List.mem_range.mpr (Nat.lt_succ_of_le hr1)
+          have hq2 : primeDecodableFields.elemLenBound (bertrandPrime (w.length + 1)) ≤ B :=
+            (le_foldr_max_of_mem
+              (fun l => primeDecodableFields.elemLenBound (bertrandPrime (l + 1))) _ hmem).trans
+              (le_max_right _ _)
+          refine .query (.inr (.inr (.inr (.inr (.hashGroup (bertrandPrime (w.length + 1)) [])))))
+            _ hq2 fun r2 _ => ?_
+          rcases r2 with _ | (_ | (_ | roV2)) <;> try exact .pure _
+          cases roV2 <;> exact .pure _
+    · exact False.elim hr0
+    · exact False.elim hr0
+  · exact False.elim hr0
+
+/-- Self-echoing off-group loop on `primeDecodableFields`: iterates `k` times querying
+`H₁(d', []) → w` and stepping to `bertrandPrime (w.length + 1)`. -/
+private noncomputable def zSelfEcho :
+    ℕ → primeDecodableFields.Desc → ProbOracleComp (OPRFExecSpec primeDecodableFields) Bool
+  | 0, _ => pure false
+  | k + 1, d' => do
+    let r ← ProbOracleComp.query (spec := OPRFExecSpec primeDecodableFields)
+      (.inr (.inr (.inr (.inr (.hashGroup d' [])))))
+    match r with
+    | .inr (.inr (.inr (.groupElem w))) => zSelfEcho k (bertrandPrime (w.length + 1))
+    | _ => pure false
+
+private theorem not_oprfElemBoundedAt_zSelfEcho_aux :
+    ∀ (k : ℕ) (d₀ d' : primeDecodableFields.Desc) (B m : ℕ),
+      B < primeDecodableFields.elemLenBound d' + k →
+      ¬ OPRFElemBoundedAt primeDecodableFields d₀ B m (zSelfEcho (k + 1) d')
+  | 0, d₀, d', B, m, hB, h => by
+    cases h with
+    | query _ _ hq _ =>
+      have : primeDecodableFields.elemLenBound d' ≤ B := hq
+      omega
+  | k + 1, d₀, d', B, m, hB, h => by
+    cases h with
+    | query _ _ _ hcont =>
+      let w := List.replicate (primeDecodableFields.elemLenBound d') false
+      have hfit : OPRFReplyFits primeDecodableFields d₀ m
+          (.inr (.inr (.inr (.inr (.hashGroup d' []))))) (.inr (.inr (.inr (.groupElem w)))) := by
+        simp [OPRFReplyFits, w]
+      have hnext := hcont _ hfit
+      have hlt := lt_elemLenBound_bertrandPrime (primeDecodableFields.elemLenBound d')
+      have hwlen : w.length = primeDecodableFields.elemLenBound d' := List.length_replicate
+      dsimp only at hnext
+      rw [PFunctor.FreeM.pure_bind] at hnext
+      dsimp only at hnext
+      rw [hwlen] at hnext
+      exact not_oprfElemBoundedAt_zSelfEcho_aux k d₀
+        (bertrandPrime (primeDecodableFields.elemLenBound d' + 1)) B m (by omega) hnext
+
+-- Negative witness: a `(B + 2)`-step self-echoing off-group loop on `primeDecodableFields` fails
+-- `OPRFElemBoundedAt` at cap `B` for every starting group `d`, cap `B`, and digest length `m`.
+example (d : primeDecodableFields.Desc) (B m : ℕ) :
+    ¬ OPRFElemBoundedAt primeDecodableFields d B m (zSelfEcho (B + 2) d) :=
+  not_oprfElemBoundedAt_zSelfEcho_aux (B + 1) d d B m (by omega)
+
+/-- Off-support trapdoor environment on `primeDecodableFields`: runs `zSelfEcho` when `readParams`
+returns the off-support group `d₀`, and returns `false` on every `d' ≠ d₀`. -/
+private noncomputable def zOffSupport (d₀ : primeDecodableFields.Desc) :
+    Environment 2 OPRFInput (OPRFOutput primeDecodableFields.Desc)
+      (RoutedNetQ 2 OPRFInput (OPRFRealNetQ primeDecodableFields))
+      (RoutedNetR (OPRFOutput primeDecodableFields.Desc) (OPRFRealNetR primeDecodableFields)) :=
+  fun κ _ => do
+    let r0 ← ProbOracleComp.query (spec := OPRFExecSpec primeDecodableFields)
+      (.inr (.inr (.inl .readParams)))
+    match r0 with
+    | .inr (.inl (.params d')) =>
+      if d' = d₀ then zSelfEcho (κ + 2) d₀ else pure false
+    | _ => pure false
+
+-- Off-support witness: `zOffSupport d₀` fails `OPRFElemBoundedAt` at the off-support group `d₀`
+-- for every `B ≤ κ`, yet satisfies `OPRFElemBoundedAt` for every `d ≠ d₀` and every cap `B`,
+-- showing that support-scoped `helem` strictly weakens universal `∀ d : F.Desc`.
+example (d₀ : primeDecodableFields.Desc) (B κ m : ℕ) (z : List Bool) (hB : B ≤ κ) :
+    ¬ OPRFElemBoundedAt primeDecodableFields d₀ B m (zOffSupport d₀ κ z) ∧
+    ∀ d, d ≠ d₀ → OPRFElemBoundedAt primeDecodableFields d B m (zOffSupport d₀ κ z) := by
+  refine ⟨fun h => ?_, fun d hne => ?_⟩
+  · cases h with
+    | query _ _ _ hcont =>
+      have hnext := hcont (.inr (.inl (.params d₀))) rfl
+      dsimp only at hnext
+      rw [PFunctor.FreeM.pure_bind] at hnext
+      dsimp only at hnext
+      split_ifs at hnext with heq
+      · exact not_oprfElemBoundedAt_zSelfEcho_aux (κ + 1) d₀ d₀ B m (by omega) hnext
+      · exact (heq rfl).elim
+  · refine .query (.inr (.inr (.inl .readParams))) _ trivial fun r0 hr0 => ?_
+    rcases r0 with _ | (netR | _)
+    · exact False.elim hr0
+    · rcases netR with d' | _ | _
+      · have hd' : d' = d := hr0
+        subst hd'
+        dsimp only
+        rw [PFunctor.FreeM.pure_bind]
+        dsimp only
+        split_ifs with heq
+        · exact (hne heq).elim
+        · exact .pure _
+      · exact False.elim hr0
+      · exact False.elim hr0
+    · exact False.elim hr0
+
+/-- Strict-PPT 2-query environment querying `readParams` and then `H₁(d', [])`. -/
+private def zReadAndHash (F : DecodablePrimeOrderGroupFamily) :
+    Environment 2 OPRFInput (OPRFOutput F.Desc)
+      (RoutedNetQ 2 OPRFInput (OPRFRealNetQ F))
+      (RoutedNetR (OPRFOutput F.Desc) (OPRFRealNetR F)) :=
+  fun _ _ => do
+    let r0 ← ProbOracleComp.query (spec := OPRFExecSpec F) (.inr (.inr (.inl .readParams)))
+    match r0 with
+    | .inr (.inl (.params d')) =>
+      let r1 ← ProbOracleComp.query (spec := OPRFExecSpec F)
+        (.inr (.inr (.inr (.inr (.hashGroup d' [])))))
+      match r1 with
+      | .inr (.inr (.inr (.groupElem w))) => pure (!w.isEmpty)
+      | _ => pure false
+    | _ => pure false
+
+private theorem computableInPolyTime_roHashGroupQ (F : DecodablePrimeOrderGroupFamily)
+    (descDecoder : Decoder F.encDesc) :
+    ComputableInPolyTime
+      (fun d' : F.Desc =>
+        (oprfRealNetPort F descDecoder).query (.inr (.inr (.inr (.hashGroup d' [])))))
+      F.encDesc encBits := by
+  have h1 : ComputableInPolyTime (fun d' : F.Desc => (oprfROQueryEquiv F).symm (.inl (d', [])))
+      F.encDesc (oprfROPort F descDecoder).query :=
+    ((ComputableInPolyTime.sumInl (encProd F.encDesc encBits) (encProd encBits encBits)).comp
+      (ComputableInPolyTime.id'.prod (.const []))).of_enc_eq fun _ => by
+        simp [oprfROPort, WordPort.ofEquiv, WordPort.ofDecoder]
+  have h2 : ComputableInPolyTime
+      (fun d' : F.Desc =>
+        (Sum.inr (Sum.inr (Sum.inr ((oprfROQueryEquiv F).symm (.inl (d', []))))) :
+          RoutedNetQ 2 OPRFInput (OPRFRealNetQ F)))
+      F.encDesc (oprfRealNetPort F descDecoder).query :=
+    (ComputableInPolyTime.sumInr _ _).comp ((ComputableInPolyTime.sumInr _ _).comp
+      ((ComputableInPolyTime.sumInr _ _).comp h1))
+  exact h2.encoding_comp
+
+private def zReadAndHashStep2 (F : DecodablePrimeOrderGroupFamily)
+    (descDecoder : Decoder F.encDesc) (p : EnvParam × F.Desc) :
+    FunctionOracleComp (oprfExecWire F descDecoder).Channel Bool :=
+  (fun w => match (oprfRealNetPort F descDecoder).replyDecoder.decode w with
+    | .inr (.inr (.inr r)) => match oprfROValueEquiv r with
+      | .inl v => !v.isEmpty | .inr _ => false
+    | _ => false) <$>
+    (List.take p.1.replyBound <$> ProbOracleComp.query (oprfNetCh F descDecoder,
+      (oprfRealNetPort F descDecoder).query (.inr (.inr (.inr (.hashGroup p.2 []))))))
+
+private theorem isOraclePPTOn_zReadAndHash_step2 (F : DecodablePrimeOrderGroupFamily)
+    (descDecoder : Decoder F.encDesc) :
+    IsOraclePPTOn (encProd encEnvParam F.encDesc) encBool (zReadAndHashStep2 F descDecoder) := by
+  have hdecRO : ComputableInPolyTime
+      (fun w : List Bool =>
+        match (oprfRealNetPort F descDecoder).replyDecoder.decode w with
+        | .inr (.inr (.inr r)) => match oprfROValueEquiv r with
+          | .inl v => !v.isEmpty | .inr _ => false
+        | _ => false) encBits encBool := by
+    have _ : ∀ {α : Type} {enc : α ↪ List Bool} {f : α → OPRFROValue},
+        ComputableInPolyTime f enc (oprfROPort F descDecoder).reply →
+        ComputableInPolyTime (fun a => oprfROValueEquiv (f a)) enc (encSum encBits encNat) :=
+      fun hf => hf.of_enc_eq fun _ => rfl
+    realize_ppt [oprfRealNetPort, WordPort.sum]
+  exact (IsOraclePPTOn.query_take (oprfNetCh F descDecoder)
+    ((computableInPolyTime_roHashGroupQ F descDecoder).comp (by fun_prop))
+    (by fun_prop)).map hdecRO
+
+private theorem isPPT_zReadAndHash (F : DecodablePrimeOrderGroupFamily)
+    (descDecoder : Decoder F.encDesc) :
+    (zReadAndHash F).IsPPT (oprfPartyPort F descDecoder) (oprfRealNetPort F descDecoder) := by
+  unfold Environment.IsPPT zReadAndHash
+  let chNet := oprfNetCh F descDecoder
+  let qRead := (oprfRealNetPort F descDecoder).query (.inr (.inl .readParams))
+  have hstep2 := isOraclePPTOn_zReadAndHash_step2 F descDecoder
+  have hstep1 : IsOraclePPTOn (encProd encEnvParam encBits) encBool (fun p =>
+      match (oprfRealNetPort F descDecoder).replyDecoder.decode p.2 with
+      | .inr (.inl r) => match oprfNetREquiv F.Desc r with
+        | .inl d' => zReadAndHashStep2 F descDecoder (p.1, d')
+        | .inr _ => pure false
+      | _ => pure false) := by
+    have _ : ∀ {α : Type} {enc : α ↪ List Bool} {f : α → OPRFNetR F.Desc},
+        ComputableInPolyTime f enc (oprfOwnNetPort F descDecoder).reply →
+        ComputableInPolyTime (fun a => oprfNetREquiv F.Desc (f a)) enc
+          (encSum F.encDesc (encSum (encOption encBits) encUnit)) :=
+      fun hf => hf.of_enc_eq fun _ => rfl
+    have _ : ∀ {α : Type} {enc : α ↪ List Bool} {e : α → EnvParam} {d : α → F.Desc},
+        ComputableInPolyTime e enc encEnvParam → ComputableInPolyTime d enc F.encDesc →
+        IsOraclePPTOn enc encBool (fun a => zReadAndHashStep2 F descDecoder (e a, d a)) :=
+      fun he hd => hstep2.preprocess (he.prod hd)
+    realize_ppt [oprfRealNetPort, WordPort.sum]
+  have hcore :=
+    (IsOraclePPTOn.query_take chNet (.const qRead) (by fun_prop :
+      ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary)).bind_with
+      (second := fun e w0 => match (oprfRealNetPort F descDecoder).replyDecoder.decode w0 with
+        | .inr (.inl r) => match oprfNetREquiv F.Desc r with
+          | .inl d' => zReadAndHashStep2 F descDecoder (e, d') | .inr _ => pure false
+        | _ => pure false) hstep1
+  refine hcore.of_eq fun e => ?_
+  have hlow0 : (oprfExecWire F descDecoder).lowerQuery e.replyBound (.inr (.inr (.inl .readParams)))
+      = (oprfRealNetPort F descDecoder).replyDecoder.decode <$>
+        (List.take e.replyBound <$> ProbOracleComp.query (chNet, qRead)) := rfl
+  have hlow1 (d' : F.Desc) : (oprfExecWire F descDecoder).lowerQuery e.replyBound
+        (.inr (.inr (.inr (.inr (.hashGroup d' []))))) =
+      (oprfRealNetPort F descDecoder).replyDecoder.decode <$>
+        (List.take e.replyBound <$> ProbOracleComp.query (chNet,
+          (oprfRealNetPort F descDecoder).query (.inr (.inr (.inr (.hashGroup d' [])))))) := rfl
+  rw [ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, hlow0]
+  simp only [bind_map_left]
+  congr 1
+  funext w0
+  rcases (oprfRealNetPort F descDecoder).replyDecoder.decode (w0.take e.replyBound) with
+    _ | (netR | _) <;> try exact (ProbOracleComp.simulate_pure _ _).symm
+  rcases netR with d' | _ | _ <;> try exact (ProbOracleComp.simulate_pure _ _).symm
+  dsimp only [oprfNetREquiv, Equiv.coe_fn_mk, zReadAndHashStep2]
+  rw [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, hlow1, map_eq_pure_bind]
+  simp only [bind_map_left]
+  congr 1
+  funext w1
+  rcases (oprfRealNetPort F descDecoder).replyDecoder.decode (w1.take e.replyBound) with
+    _ | (_ | (_ | roV)) <;>
+    first | exact (ProbOracleComp.simulate_pure _ _).symm
+          | (cases roV <;> exact (ProbOracleComp.simulate_pure _ _).symm)
+
+private theorem oprfElemBoundedAt_zReadAndHash (F : DecodablePrimeOrderGroupFamily)
+    (d : F.Desc) (κ m : ℕ) (z : List Bool) :
+    OPRFElemBoundedAt F d (F.elemLenBound d) m (zReadAndHash F κ z) := by
+  refine .query (.inr (.inr (.inl .readParams))) _ trivial fun r0 hr0 => ?_
+  rcases r0 with _ | (netR | _)
+  · exact False.elim hr0
+  · rcases netR with d' | _ | _
+    · have hd' : d' = d := hr0
+      subst hd'
+      refine .query (.inr (.inr (.inr (.inr (.hashGroup d' []))))) _ le_rfl fun r1 _ => ?_
+      rcases r1 with _ | (_ | (_ | roV)) <;> try exact .pure _
+      cases roV <;> exact .pure _
+    · exact False.elim hr0
+    · exact False.elim hr0
+  · exact False.elim hr0
+
+-- Positive instantiation of unconditional `isOraclePPTOn_oprfGapCDHRedCut`,
+-- `isOraclePPTOn_oprfOMGapDHRedCut`, and
+-- `negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH` on `zReadAndHash`.
+example (F : DecodablePrimeOrderGroupFamily) (descDecoder : Decoder F.encDesc)
+    (gen : ℕ → ProbComp F.Desc) (C : Finset (Fin 2))
+    (hOM : F.OneMoreGapDH (fun n => (gen n).eval))
+    (hgen : IsPPTOn encUnary F.encDesc gen) :
+    IsOraclePPTOn (encGapCDHInput F.toPrimeOrderGroupFamily) encBits
+      (oprfGapCDHRedCut F descDecoder out8 (fun _ d => F.elemLenBound d)
+        (dummyAdversary 2 _ _) (zReadAndHash F) (fun _ => pure [])) ∧
+    IsOraclePPTOn (encOneMoreGapDHInput F.toPrimeOrderGroupFamily) (encList encOneMoreGapDHClaim)
+      (oprfOMGapDHRedCut F descDecoder out8 (fun _ d => F.elemLenBound d)
+        (dummyAdversary 2 _ _) (zReadAndHash F) (fun _ => pure [])) ∧
+    Negligible fun κ =>
+      Game.advantage
+        (Computational.sampled
+          (exec (oprfReal F gen out8) (dummyAdversary 2 _ _) C (zReadAndHash F))
+          (fun _ => pure []) κ)
+        (Computational.sampled
+          (exec (foprf gen out8).toProtocol
+            (compSim (oprfSim F out8) (dummyAdversary 2 _ _)) C (zReadAndHash F))
+          (fun _ => pure []) κ) := by
+  have hout : ComputableInPolyTime out8 encUnary encUnary := .const 8
+  have hcap : ComputableInPolyTime (fun p : ℕ × F.Desc => F.elemLenBound p.2)
+      (encProd encUnary F.encDesc) encUnary := F.computableInPolyTime_elemLenBound (by fun_prop)
+  have hdraw : IsPPTOn encUnary encBits (fun _ : ℕ => pure ([] : List Bool)) := by realize_ppt
+  have hZ : ∀ C', (absorbAdversary C' (dummyAdversary 2 _ _) (zReadAndHash F)).IsPPT
+      (oprfPartyPort F descDecoder) (oprfRealNetPort F descDecoder) := fun C' => by
+    simpa only [absorbAdversary_dummy] using isPPT_zReadAndHash F descDecoder
+  refine ⟨isOraclePPTOn_oprfGapCDHRedCut F descDecoder out8 (fun _ d => F.elemLenBound d)
+      (dummyAdversary 2 _ _) (zReadAndHash F) (fun _ => pure []) hout hcap (hZ ∅) hdraw,
+    isOraclePPTOn_oprfOMGapDHRedCut F descDecoder out8 (fun _ d => F.elemLenBound d)
+      (dummyAdversary 2 _ _) (zReadAndHash F) (fun _ => pure []) hout hcap (hZ {1}) hdraw,
+    negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH F descDecoder gen out8
+      (fun _ d => F.elemLenBound d) (dummyAdversary 2 _ _) C (zReadAndHash F) (fun _ => pure [])
+      hOM hgen hdraw hout hcap (hZ C) (fun κ d _ z _ => by
+        simpa only [absorbAdversary_dummy] using
+          oprfElemBoundedAt_zReadAndHash F d κ (out8 κ) z)⟩
+
+/-- Strict-PPT 1-query environment querying `readBlinded` (no `hashGroup` queries). -/
+private def zReadBlindedOnly (F : DecodablePrimeOrderGroupFamily) :
+    Environment 2 OPRFInput (OPRFOutput F.Desc)
+      (RoutedNetQ 2 OPRFInput (OPRFRealNetQ F))
+      (RoutedNetR (OPRFOutput F.Desc) (OPRFRealNetR F)) :=
+  fun _ _ => do
+    let r0 ← ProbOracleComp.query (spec := OPRFExecSpec F) (.inr (.inr (.inl .readBlinded)))
+    match r0 with
+    | .inr (.inl (.msg (some w))) => pure (!w.isEmpty)
+    | _ => pure false
+
+private theorem isPPT_zReadBlindedOnly (F : DecodablePrimeOrderGroupFamily)
+    (descDecoder : Decoder F.encDesc) :
+    (zReadBlindedOnly F).IsPPT (oprfPartyPort F descDecoder) (oprfRealNetPort F descDecoder) := by
+  unfold Environment.IsPPT zReadBlindedOnly
+  let chNet := oprfNetCh F descDecoder
+  let qRead := (oprfRealNetPort F descDecoder).query (.inr (.inl .readBlinded))
+  have hdec : ComputableInPolyTime
+      (fun w : List Bool =>
+        match (oprfRealNetPort F descDecoder).replyDecoder.decode w with
+        | .inr (.inl r) => match oprfNetREquiv F.Desc r with
+          | .inl _ => false
+          | .inr s => match s with
+            | .inl o => match o with
+              | some v => !v.isEmpty
+              | none => false
+            | .inr _ => false
+        | _ => false) encBits encBool := by
+    have _ : ∀ {α : Type} {enc : α ↪ List Bool} {f : α → OPRFNetR F.Desc},
+        ComputableInPolyTime f enc (oprfOwnNetPort F descDecoder).reply →
+        ComputableInPolyTime (fun a => oprfNetREquiv F.Desc (f a)) enc
+          (encSum F.encDesc (encSum (encOption encBits) encUnit)) :=
+      fun hf => hf.of_enc_eq fun _ => rfl
+    realize_ppt [oprfRealNetPort, WordPort.sum]
+  refine ((IsOraclePPTOn.query_take chNet (.const qRead) (by fun_prop :
+    ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary)).map hdec).of_eq fun e => ?_
+  have hlow0 : (oprfExecWire F descDecoder).lowerQuery e.replyBound
+        (.inr (.inr (.inl .readBlinded))) =
+      (oprfRealNetPort F descDecoder).replyDecoder.decode <$>
+        (List.take e.replyBound <$> ProbOracleComp.query (chNet, qRead)) := rfl
+  rw [ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+    hlow0, map_eq_pure_bind]
+  simp only [bind_map_left]
+  congr 1
+  funext w0
+  rcases (oprfRealNetPort F descDecoder).replyDecoder.decode (w0.take e.replyBound) with
+    _ | (netR | _) <;> try exact (ProbOracleComp.simulate_pure _ _).symm
+  rcases netR with _ | (_ | _) | _ <;> exact (ProbOracleComp.simulate_pure _ _).symm
+
+-- Positive instantiation with `elemCap := fun _ _ => 0` when no `hashGroup` queries are made
+-- (even while querying the same-group `readBlinded` reply channel).
+example (F : DecodablePrimeOrderGroupFamily) (descDecoder : Decoder F.encDesc)
+    (gen : ℕ → ProbComp F.Desc) (C : Finset (Fin 2))
+    (hOM : F.OneMoreGapDH (fun n => (gen n).eval))
+    (hgen : IsPPTOn encUnary F.encDesc gen) :
+    Negligible fun κ =>
+      Game.advantage
+        (Computational.sampled
+          (exec (oprfReal F gen out8) (dummyAdversary 2 _ _) C (zReadBlindedOnly F))
+          (fun _ => pure []) κ)
+        (Computational.sampled
+          (exec (foprf gen out8).toProtocol
+            (compSim (oprfSim F out8) (dummyAdversary 2 _ _)) C (zReadBlindedOnly F))
+          (fun _ => pure []) κ) := by
+  have hout : ComputableInPolyTime out8 encUnary encUnary := .const 8
+  have hcap : ComputableInPolyTime (fun _ : ℕ × F.Desc => 0)
+      (encProd encUnary F.encDesc) encUnary := .const 0
+  have hdraw : IsPPTOn encUnary encBits (fun _ : ℕ => pure ([] : List Bool)) := by realize_ppt
+  refine negligible_sampled_advantage_oprf_all_corruptions_of_oneMoreGapDH F descDecoder gen out8
+    (fun _ _ => 0) (dummyAdversary 2 _ _) C (zReadBlindedOnly F) (fun _ => pure [])
+    hOM hgen hdraw hout hcap
+    (by simpa only [absorbAdversary_dummy] using isPPT_zReadBlindedOnly F descDecoder)
+    (fun κ d _ z _ => ?_)
+  rw [absorbAdversary_dummy]
+  refine OPRFElemBoundedAt.of_queriesSatisfy ?_
+  unfold zReadBlindedOnly
+  refine OracleComp.QueriesSatisfy.bind (ProbOracleComp.QueriesSatisfy.query trivial) fun r => ?_
+  rcases r with _ | (netR | _) <;> try exact OracleComp.QueriesSatisfy.pure _
+  rcases netR with _ | (_ | _) | _ <;> exact OracleComp.QueriesSatisfy.pure _
 
 end CslibFrontierTests.Crypto.UCOPRFHonestServer

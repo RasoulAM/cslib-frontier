@@ -33,16 +33,16 @@ The reduction answers each fresh same-group `H₁(d, x)` query via `queryOMChall
 distinct valid challenge-index pairs; `oprfOMStep` freezes immediately on `st.won = true` so
 `evalCount` never advances afterward.
 
-Uniform strict oracle-PPT certification of `oprfOMGapDHRed` and the asymptotic `OneMoreGapDH`
-theorem live in `OneMoreGapDHPPT.lean`.
+Uniform strict oracle-PPT certification of the reply-windowed reduction `oprfOMGapDHRedCut` and
+the asymptotic `OneMoreGapDH` step live in `OneMoreGapDHPPT.lean`.
 
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.UC.OPRF.OMRedState`, `Cslib.Crypto.Protocols.UC.OPRF.ensureOMH1`,
   `Cslib.Crypto.Protocols.UC.OPRF.oprfOMROStep`, `Cslib.Crypto.Protocols.UC.OPRF.oprfOMStep`,
-  `Cslib.Crypto.Protocols.UC.OPRF.oprfOMGapDHRed`: explicit `C = {1}` One-More Gap-DH reduction.
-* `Cslib.Crypto.Protocols.UC.OPRF.OMReplyInv`: reply-fit state invariant for `oprfOMStep` against
-  arbitrary external oracles.
+  `Cslib.Crypto.Protocols.UC.OPRF.oprfOMGapDHRed`,
+  `Cslib.Crypto.Protocols.UC.OPRF.oprfOMGapDHRedCut`: explicit `C = {1}` One-More Gap-DH reduction
+  and its reply-windowed wrapper (`oprfWindowProg`).
 
 ## Main results
 
@@ -52,8 +52,10 @@ theorem live in `OneMoreGapDHPPT.lean`.
   absorbed execution makes at most `q` `.dhEval` oracle calls.
 * `Cslib.Crypto.Protocols.UC.OPRF.succProbability_oprfBadGame_corruptClient_le_oneMoreGapDH`,
   `Cslib.Crypto.Protocols.UC.OPRF.advantage_oprf_corruptClient_le_oneMoreGapDH`,
-  `Cslib.Crypto.Protocols.UC.OPRF.advantage_oprf_sampled_corruptClient_le_oneMoreGapDH`: concrete
-  `C = {1}` One-More Gap-DH bounds on `oprfBadGame` and real-vs-ideal UC distinguishing advantage.
+  `Cslib.Crypto.Protocols.UC.OPRF.advantage_oprf_sampled_corruptClient_le_oneMoreGapDH`,
+  `Cslib.Crypto.Protocols.UC.OPRF.oneMoreGapDHGame_oprfOMGapDHRedCut_eq`: concrete `C = {1}`
+  One-More Gap-DH bounds on `oprfBadGame` and real-vs-ideal UC distinguishing advantage, plus exact
+  `oneMoreGapDHGame` agreement between `oprfOMGapDHRedCut` and `oprfOMGapDHRed` on supported groups.
 
 All definitions and theorems here are original formalizations for this library's pull-based
 programmable-RO UC word model (building on `RealUnified.lean`).
@@ -196,6 +198,24 @@ structure OMRedState : Type where
     (absorbAdversary {1} A Z inp.secParam z)).run {}
   return res.2.solved
 
+/-- Reply-windowed `C = {1}` One-More Gap-DH reduction running `oprfOMGapDHRed` through
+`oprfWindowProg` at `oprfReplyCap F outBits elemCap` (mirroring `UCSignature`'s `ucCutForger`). It
+is unconditionally strict oracle-PPT (`isOraclePPTOn_oprfOMGapDHRedCut`) without any
+`OPRFElemBoundedAt` premise, and matches `oprfOMGapDHRed` in `oneMoreGapDHGame` whenever
+`OPRFElemBoundedAt` holds on the supports of `gen κ` and `draw κ`
+(`oneMoreGapDHGame_oprfOMGapDHRedCut_eq`). -/
+@[expose] noncomputable def oprfOMGapDHRedCut (F : DecodablePrimeOrderGroupFamily)
+    (descDecoder : Decoder F.encDesc) (outBits : ℕ → ℕ) (elemCap : ℕ → F.Desc → ℕ)
+    {AdvQ AdvR : Type}
+    (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
+    (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
+    (draw : Computational.Sampler) : F.OneMoreGapDHAdversary := fun inp =>
+  oprfOMGapDHRed F outBits (dummyAdversary 2 _ _)
+    (fun κ z => oprfWindowProg F descDecoder
+      (oprfReplyCap F outBits elemCap κ inp.groupParameters)
+      (absorbAdversary {1} A Z κ z))
+    draw inp
+
 /-! ### Explicit query-budget bounds on `oprfOMGapDHRed` -/
 
 private theorem isQueryBoundedBy_ensureOMH1 (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
@@ -298,12 +318,12 @@ theorem isCostBounded_omDHEval_oprfOMGapDHRed (F : DecodablePrimeOrderGroupFamil
 
 /-- Reply-fit invariant on `OMRedState` ensuring every reply produced by `oprfOMStep` against any
 external oracle satisfies `OPRFReplyFits`. -/
-structure OMReplyInv (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ) (κ : ℕ)
-    (B : ℕ) (st : OMRedState) : Prop where
-  /-- Any stored outgoing server response fits in `B` bits. -/
-  resp : ∀ w, st.resp = some w → w.length ≤ B
-  /-- Any cached same-group `H₁(d, x)` image fits in `B` bits. -/
-  h1 : ∀ x idx w, (x, (idx, w)) ∈ st.h1 → w.length ≤ B
+private structure OMReplyInv (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ) (κ : ℕ)
+    (d : F.Desc) (st : OMRedState) : Prop where
+  /-- Any stored outgoing server response fits in `F.elemLenBound d` bits. -/
+  resp : ∀ w, st.resp = some w → w.length ≤ F.elemLenBound d
+  /-- Any cached same-group `H₁(d, x)` image fits in `F.elemLenBound d` bits. -/
+  h1 : ∀ x idx w, (x, (idx, w)) ∈ st.h1 → w.length ≤ F.elemLenBound d
   /-- Any cached off-group `H₁(d', x)` image fits in `F.elemLenBound d'`. -/
   h1Other : ∀ d' x w, ((F.encDesc d', x), w) ∈ st.h1Other → w.length ≤ F.elemLenBound d'
   /-- Any cached `H₂(x, u)` digest has binary length at most `outBits κ`. -/
@@ -312,21 +332,21 @@ structure OMReplyInv (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ
   table : ∀ x y, (x, y) ∈ st.table → (encNat y).length ≤ outBits κ
 
 /-- The empty `OMRedState` satisfies `OMReplyInv`. -/
-theorem omReplyInv_empty (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ) (κ B : ℕ) :
-    OMReplyInv F outBits κ B {} :=
+private theorem omReplyInv_empty (F : DecodablePrimeOrderGroupFamily) (outBits : ℕ → ℕ) (κ : ℕ)
+    (d : F.Desc) : OMReplyInv F outBits κ d {} :=
   ⟨nofun, (fun _ _ _ h => nomatch h), (fun _ _ _ h => nomatch h),
     (fun _ _ h => nomatch h), (fun _ _ h => nomatch h)⟩
 
 private theorem mem_support_ensureOMH1_fits {F : DecodablePrimeOrderGroupFamily} {d : F.Desc}
-    {B : ℕ} (hB : F.elemLenBound d ≤ B) {x : List Bool} {nextIdx : ℕ}
-    {h1 : List (List Bool × (ℕ × List Bool))}
-    (hh1 : ∀ x' idx' w', (x', (idx', w')) ∈ h1 → w'.length ≤ B)
+    {x : List Bool} {nextIdx : ℕ} {h1 : List (List Bool × (ℕ × List Bool))}
+    (hh1 : ∀ x' idx' w', (x', (idx', w')) ∈ h1 → w'.length ≤ F.elemLenBound d)
     {ExtState : Type} (oracle : OneMoreGapDHOp × List Bool → StateT ExtState PMF (List Bool))
     (ext : ExtState) {p : ℕ × List Bool} {nextIdx' : ℕ}
     {h1' : List (List Bool × (ℕ × List Bool))} {ext' : ExtState}
     (hm : ((p, nextIdx', h1'), ext') ∈
       (ProbOracleComp.runWith oracle (ensureOMH1 F d x nextIdx h1) ext).support) :
-    p.2.length ≤ B ∧ (∀ x' idx' w', (x', (idx', w')) ∈ h1' → w'.length ≤ B) := by
+    p.2.length ≤ F.elemLenBound d ∧
+      (∀ x' idx' w', (x', (idx', w')) ∈ h1' → w'.length ≤ F.elemLenBound d) := by
   simp only [ensureOMH1] at hm
   cases hlu : h1.lookup x with
   | some _ =>
@@ -335,34 +355,35 @@ private theorem mem_support_ensureOMH1_fits {F : DecodablePrimeOrderGroupFamily}
   | none =>
     supp_cases hm [hlu, queryOMChallenge, runWith_norm, pmf_norm, Prod.mk.injEq] with
       ⟨⟨w, _⟩, -, ⟨rfl, rfl, rfl⟩, rfl⟩
-    have hw : (List.take (F.elemLenBound d) w).length ≤ B := (List.length_take_le _ _).trans hB
+    have hw : (List.take (F.elemLenBound d) w).length ≤ F.elemLenBound d := List.length_take_le _ _
     exact ⟨hw, fun x' idx' w' hmem =>
       (List.mem_cons.mp hmem).elim (fun h => (Prod.mk.inj (Prod.mk.inj h).2).2 ▸ hw)
         (hh1 x' idx' w')⟩
 
 private theorem omROStep_support_replyFits {F : DecodablePrimeOrderGroupFamily} {outBits : ℕ → ℕ}
-    {inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily} {B : ℕ}
-    (hB : F.elemLenBound inp.groupParameters ≤ B)
-    (roQ : OPRFROQuery F) (st : OMRedState) (hst : OMReplyInv F outBits inp.secParam B st)
-    (hq : match roQ with | .hashGroup d' _ => F.elemLenBound d' ≤ B | _ => True)
+    {inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily}
+    (roQ : OPRFROQuery F) (st : OMRedState)
+    (hst : OMReplyInv F outBits inp.secParam inp.groupParameters st)
     {ExtState : Type} (oracle : OneMoreGapDHOp × List Bool → StateT ExtState PMF (List Bool))
     (ext : ExtState) {x : (OPRFROValue × OMRedState) × ExtState}
     (hx : x ∈ (ProbOracleComp.runWith oracle (oprfOMROStep F outBits inp roQ st) ext).support) :
-    OMReplyInv F outBits inp.secParam B x.1.2 ∧
-      (match x.1.1 with
-        | .groupElem w => w.length ≤ B
-        | .digest y => (encNat y).length ≤ outBits inp.secParam) := by
+    OMReplyInv F outBits inp.secParam inp.groupParameters x.1.2 ∧
+      (match roQ, x.1.1 with
+        | .hashGroup d' _, .groupElem w => w.length ≤ F.elemLenBound d'
+        | .hashOut _ _, .digest y => (encNat y).length ≤ outBits inp.secParam
+        | _, _ => False) := by
   cases roQ with
-  | hashGroup _ _ =>
+  | hashGroup d' _ =>
     simp only [oprfOMROStep] at hx
-    split_ifs at hx
-    · supp_cases hx [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure] with
+    split_ifs at hx with hdd
+    · have hdeq : d' = inp.groupParameters := F.encDesc.injective (beq_iff_eq.mp hdd)
+      supp_cases hx [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure] with
         ⟨⟨⟨_, _, _⟩, _⟩, hm, rfl⟩
-      obtain ⟨hw, hh1'⟩ := mem_support_ensureOMH1_fits hB hst.h1 oracle ext hm
-      exact ⟨{ hst with h1 := hh1' }, hw⟩
+      obtain ⟨hw, hh1'⟩ := mem_support_ensureOMH1_fits hst.h1 oracle ext hm
+      exact ⟨{ hst with h1 := hh1' }, hdeq ▸ hw⟩
     · supp_cases hx [runWith_norm, pmf_norm] with ⟨⟨_, _⟩, hm, rfl⟩
       obtain ⟨hw, hho'⟩ := mem_support_stepH1OtherList_fits hst.h1Other hm
-      exact ⟨{ hst with h1Other := hho' }, hw.trans hq⟩
+      exact ⟨{ hst with h1Other := hho' }, hw⟩
   | hashOut m u =>
     simp only [oprfOMROStep] at hx
     cases hlu : st.h2.lookup (m, u) with
@@ -372,7 +393,7 @@ private theorem omROStep_support_replyFits {F : DecodablePrimeOrderGroupFamily} 
     | none =>
       simp only [hlu, ProbOracleComp.runWith_bind, PMF.mem_support_bind_iff] at hx
       rcases hx with ⟨⟨⟨_, _, _⟩, _⟩, hm, ⟨_, _⟩, -, hrest⟩
-      obtain ⟨_, hh1'⟩ := mem_support_ensureOMH1_fits hB hst.h1 oracle ext hm
+      obtain ⟨_, hh1'⟩ := mem_support_ensureOMH1_fits hst.h1 oracle ext hm
       have hcons {y : ℕ} (hy : (encNat y).length ≤ outBits inp.secParam) :
           ∀ p' y', (p', y') ∈ (((m, u), y) :: st.h2) → (encNat y').length ≤ outBits inp.secParam :=
         fun p' y' hm => (List.mem_cons.mp hm).elim (fun h => (Prod.mk.inj h).2 ▸ hy) (hst.h2 p' y')
@@ -387,44 +408,42 @@ private theorem omROStep_support_replyFits {F : DecodablePrimeOrderGroupFamily} 
 
 /-- Every step of `oprfOMStep` against an arbitrary external oracle preserves `OMReplyInv` and
 produces a reply satisfying `OPRFReplyFits`. -/
-theorem omStep_support_replyFits {F : DecodablePrimeOrderGroupFamily} {outBits : ℕ → ℕ}
-    {inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily} {B : ℕ}
-    (hB : F.elemLenBound inp.groupParameters ≤ B)
+private theorem omStep_support_replyFits {F : DecodablePrimeOrderGroupFamily} {outBits : ℕ → ℕ}
+    {inp : OneMoreGapDHInput F.toPrimeOrderGroupFamily}
     (q : (Fin 2 × OPRFInput) ⊕ RoutedNetQ 2 OPRFInput (OPRFRealNetQ F))
-    (st : OMRedState) (hst : OMReplyInv F outBits inp.secParam B st)
-    (hq : OPRFQueryElemBound F B q)
+    (st : OMRedState) (hst : OMReplyInv F outBits inp.secParam inp.groupParameters st)
     {ExtState : Type} (oracle : OneMoreGapDHOp × List Bool → StateT ExtState PMF (List Bool))
     (ext : ExtState) {rep : OPRFExecSpec F q} {st' : OMRedState} {ext' : ExtState}
     (hx : ((rep, st'), ext') ∈ (ProbOracleComp.runWith oracle
       (oprfOMStep F outBits inp q st) ext).support) :
-    OMReplyInv F outBits inp.secParam B st' ∧
-      OPRFReplyFits F inp.groupParameters B (outBits inp.secParam) q rep := by
+    OMReplyInv F outBits inp.secParam inp.groupParameters st' ∧
+      OPRFReplyFits F inp.groupParameters (outBits inp.secParam) q rep := by
   have htriv {r : OPRFExecSpec F q}
       (h : ((rep, st'), ext') ∈ (ProbOracleComp.runWith oracle (pure (r, st)) ext).support)
-      (hr' : OPRFReplyFits F inp.groupParameters B (outBits inp.secParam) q r) :
-      OMReplyInv F outBits inp.secParam B st' ∧
-        OPRFReplyFits F inp.groupParameters B (outBits inp.secParam) q rep := by
+      (hr' : OPRFReplyFits F inp.groupParameters (outBits inp.secParam) q r) :
+      OMReplyInv F outBits inp.secParam inp.groupParameters st' ∧
+        OPRFReplyFits F inp.groupParameters (outBits inp.secParam) q rep := by
     supp_cases h [runWith_norm]
     exact ⟨hst, hr'⟩
   simp only [oprfOMStep] at hx
   split_ifs at hx
-  · exact htriv hx (oprfReplyFits_dummy F inp.groupParameters B (outBits inp.secParam) q)
-  · rcases q with ⟨_, qi⟩ | (_ | (nq | (⟨_, roQ⟩ | roQ)))
+  · exact htriv hx (oprfReplyFits_dummy F inp.groupParameters (outBits inp.secParam) q)
+  · rcases q with ⟨_, qi⟩ | (⟨_, qi⟩ | (nq | (⟨_, roQ⟩ | roQ)))
     · dsimp only at hx
       split_ifs at hx
-      · exact htriv hx trivial
+      · exact htriv hx (by cases qi <;> trivial)
       · cases qi with
         | serverEval _ =>
           supp_cases hx [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
             ProbOracleComp.runWith_pure, pmf_norm] with
             ⟨⟨⟨_, _, _⟩, _⟩, hm, ⟨_, _⟩, htab, ⟨rfl, rfl⟩, rfl⟩
-          obtain ⟨_, hh1'⟩ := mem_support_ensureOMH1_fits hB hst.h1 oracle ext hm
+          obtain ⟨_, hh1'⟩ := mem_support_ensureOMH1_fits hst.h1 oracle ext hm
           obtain ⟨hy, htab'⟩ := mem_support_stepTableList_fits hst.table htab
           exact ⟨{ hst with h1 := hh1', table := htab' }, hy⟩
         | _ =>
           supp_cases hx [runWith_norm]
           first | exact ⟨hst, rfl⟩ | exact ⟨{ hst with }, trivial⟩
-    · exact htriv hx trivial
+    · exact htriv hx (by cases qi <;> trivial)
     · cases nq with
       | readResponse =>
         exact htriv hx
@@ -433,7 +452,7 @@ theorem omStep_support_replyFits {F : DecodablePrimeOrderGroupFamily} {outBits :
         dsimp only at hx
         split_ifs at hx
         · supp_cases hx [queryOMDHEval, runWith_norm, pmf_norm] with ⟨⟨w, _⟩, -, ⟨rfl, rfl⟩, rfl⟩
-          have hw := (List.length_take_le (F.elemLenBound inp.groupParameters) w).trans hB
+          have hw := List.length_take_le (F.elemLenBound inp.groupParameters) w
           exact ⟨{ hst with resp := fun _ heq => Option.some.inj heq ▸ hw }, trivial⟩
         · exact htriv hx trivial
       | _ =>
@@ -443,15 +462,13 @@ theorem omStep_support_replyFits {F : DecodablePrimeOrderGroupFamily} {outBits :
       split_ifs at hx
       · supp_cases hx [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure] with
           ⟨⟨⟨v, _⟩, _⟩, hro, ⟨rfl, rfl⟩, rfl⟩
-        have ⟨hst', hv⟩ := omROStep_support_replyFits hB roQ st hst
-          (by cases roQ <;> exact hq) oracle ext hro
-        exact ⟨hst', by cases v <;> exact hv⟩
-      · exact htriv hx trivial
+        have ⟨hst', hv⟩ := omROStep_support_replyFits roQ st hst oracle ext hro
+        exact ⟨hst', by cases roQ <;> cases v <;> exact hv⟩
+      · exact htriv hx (by cases roQ <;> trivial)
     · supp_cases hx [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_pure] with
         ⟨⟨⟨v, _⟩, _⟩, hro, ⟨rfl, rfl⟩, rfl⟩
-      have ⟨hst', hv⟩ := omROStep_support_replyFits hB roQ st hst
-        (by cases roQ <;> exact hq) oracle ext hro
-      exact ⟨hst', by cases v <;> exact hv⟩
+      have ⟨hst', hv⟩ := omROStep_support_replyFits roQ st hst oracle ext hro
+      exact ⟨hst', by cases roQ <;> cases v <;> exact hv⟩
 
 /-! ### Exact coupling between `unifiedStep ... {1}` and `oprfOMStep` -/
 
@@ -1078,7 +1095,6 @@ theorem succProbability_oprfBadGame_corruptClient_le_oneMoreGapDH_of_lowered
     (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
     (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
     (κ : ℕ) (z : List Bool) (q : ℕ)
-    (hboundCap : ∀ d ∈ (gen κ).eval.support, F.elemLenBound d ≤ elemCap κ d)
     (helem : ∀ d ∈ (gen κ).eval.support,
       OPRFElemBoundedAt F d (elemCap κ d) (outBits κ) (absorbAdversary {1} A Z κ z))
     (hQ : ∀ d ∈ (gen κ).eval.support,
@@ -1093,24 +1109,22 @@ theorem succProbability_oprfBadGame_corruptClient_le_oneMoreGapDH_of_lowered
   have hbase := runWith_bad_le_win_of_lowered_closeTo descDecoder outBits elemCap κ d
     (OracleComp.withBadFlag (unifiedStep F outBits κ {1} d k false))
     (omStepEval F outBits κ d k) (omStateProj F d)
-    (fun s => UnifiedFits F outBits κ d (elemCap κ d) s.1)
-    (fun state => OMReplyInv F outBits κ (elemCap κ d) state.1) (OMInv F d k)
+    (fun s => UnifiedFits F outBits κ d s.1)
+    (fun state => OMReplyInv F outBits κ d state.1) (OMInv F d k)
     Prod.snd (fun s => s.1.won) ((1 / 2 ^ κ : ℝ≥0) : ℝ≥0∞)
-    (fun r s hs hq ⟨rep, s', b'⟩ hx =>
-      withBadFlag_unifiedStep_replyFits F outBits κ {1} d k false (elemCap κ d) (hboundCap d hd)
-        r s hs hq hx)
-    (fun r state hst hq _ hx => by
+    (fun r s hs ⟨rep, s', b'⟩ hx =>
+      withBadFlag_unifiedStep_replyFits F outBits κ {1} d k false r s hs hx)
+    (fun r state hst _ hx => by
       supp_cases hx [omStepEval] with ⟨⟨⟨rep, st'⟩, om'⟩, hy, rfl⟩
-      have hfit := omStep_support_replyFits (hboundCap d hd) r state.1 hst hq
-        (F.oneMoreGapDHOracle d k) state.2 hy
+      have hfit := omStep_support_replyFits r state.1 hst (F.oneMoreGapDHOracle d k) state.2 hy
       exact ⟨hfit.2, hfit.1⟩)
     (fun _ _ hbad => hbad)
     (fun r state _ hwon _ hx => omStepEval_won_stay F outBits κ d k r state hwon hx)
     (fun r state hinv _ hy => omStepEval_inv F outBits κ d k r state hinv hy)
     (fun r state hinv hbad => omStepEval_close F outBits κ d k r state hinv hbad)
     (helem d hd) (hQ d hd) (s₂ := ({}, {}))
-    (omStateProj_empty F d ▸ unifiedFits_empty F outBits κ d _)
-    (omReplyInv_empty F outBits κ _) (omInv_empty F d k)
+    (omStateProj_empty F d ▸ unifiedFits_empty F outBits κ d)
+    (omReplyInv_empty F outBits κ d) (omInv_empty F d k)
   simpa only [omStateProj_empty] using hbase
 
 /-- Concrete `C = {1}` One-More Gap-DH bound on sampled-auxiliary UC distinguishing advantage for
@@ -1121,7 +1135,6 @@ theorem advantage_oprf_sampled_corruptClient_le_oneMoreGapDH (F : DecodablePrime
     (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
     (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
     (draw : Computational.Sampler) (κ : ℕ) (q : ℕ)
-    (hboundCap : ∀ d ∈ (gen κ).eval.support, F.elemLenBound d ≤ elemCap κ d)
     (helem : ∀ d ∈ (gen κ).eval.support, ∀ z ∈ (draw κ).eval.support,
       OPRFElemBoundedAt F d (elemCap κ d) (outBits κ) (absorbAdversary {1} A Z κ z))
     (hQ : ∀ d ∈ (gen κ).eval.support, ∀ z ∈ (draw κ).eval.support,
@@ -1150,7 +1163,37 @@ theorem advantage_oprf_sampled_corruptClient_le_oneMoreGapDH (F : DecodablePrime
   refine advantage_bind_le_succProbability_bind_add (draw κ).eval _ _ _ δ fun z hz => ?_
   exact (advantage_oprf_le_bad F gen outBits A {1} Z κ z).trans
     (succProbability_oprfBadGame_corruptClient_le_oneMoreGapDH_of_lowered F descDecoder gen outBits
-      elemCap A Z κ z q hboundCap (fun d hd => helem d hd z hz) (fun d hd => hQ d hd z hz))
+      elemCap A Z κ z q (fun d hd => helem d hd z hz) (fun d hd => hQ d hd z hz))
+
+/-- In `oneMoreGapDHGame`, the reply-windowed reduction `oprfOMGapDHRedCut` has the exact same
+distribution as `oprfOMGapDHRed` whenever `OPRFElemBoundedAt` holds on the supports of `gen κ` and
+`draw κ`. -/
+theorem oneMoreGapDHGame_oprfOMGapDHRedCut_eq (F : DecodablePrimeOrderGroupFamily)
+    (descDecoder : Decoder F.encDesc) (gen : ℕ → ProbComp F.Desc) (outBits : ℕ → ℕ)
+    (elemCap : ℕ → F.Desc → ℕ) {AdvQ AdvR : Type}
+    (A : ExecAdversary 2 OPRFInput (OPRFOutput F.Desc) (OPRFRealNetQ F) (OPRFRealNetR F) AdvQ AdvR)
+    (Z : Environment 2 OPRFInput (OPRFOutput F.Desc) AdvQ AdvR)
+    (draw : Computational.Sampler) (κ : ℕ)
+    (helem : ∀ d ∈ (gen κ).eval.support, ∀ z ∈ (draw κ).eval.support,
+      OPRFElemBoundedAt F d (elemCap κ d) (outBits κ) (absorbAdversary {1} A Z κ z)) :
+    F.oneMoreGapDHGame (fun n => (gen n).eval)
+        (oprfOMGapDHRedCut F descDecoder outBits elemCap A Z draw) κ =
+      F.oneMoreGapDHGame (fun n => (gen n).eval)
+        (oprfOMGapDHRed F outBits A Z draw) κ := by
+  simp only [DecodablePrimeOrderGroupFamily.oneMoreGapDHGame,
+    DecodablePrimeOrderGroupFamily.oneMoreGapDHExperiment, oprfOMGapDHRedCut, oprfOMGapDHRed,
+    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
+    PMF.map_bind, PMF.bind_map, Function.comp_def, absorbAdversary_dummy]
+  refine PMF.bind_congr_on_support _ _ _ fun d hd =>
+    congrArg (PMF.bind _) (funext fun k =>
+      PMF.bind_congr_on_support _ _ _ fun z hz => congrArg (PMF.bind · _) ?_)
+  exact runWith_run_interpret_oprfWindowProg_eq_of_elemBounded descDecoder outBits elemCap κ d
+    (F.oneMoreGapDHOracle d k)
+    (oprfOMStep F outBits (F.oneMoreGapDHPublicInput κ d k))
+    (OMReplyInv F outBits κ d)
+    (fun q st hst _ _ _ _ hx =>
+      (omStep_support_replyFits q st hst (F.oneMoreGapDHOracle d k) _ hx).symm)
+    (helem d hd z hz) {} (omReplyInv_empty F outBits κ d) {}
 
 end Cslib.Crypto.Protocols.UC.OPRF
 
