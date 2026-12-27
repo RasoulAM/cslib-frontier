@@ -57,6 +57,8 @@ caller and the machine is placed in a finite register (`Wires`), the machine's w
   answers classical calls as the machine does.
 * `QMachine.run_wires_irrel`: the placement `Wires O` of a machine's register does not change what
   runs against it.
+* `relabelState_sumAssoc_zeroExtend` identifies two successive extensions by fresh wires
+  with one extension by their sum after reassociating the wire names.
 * `QMachine.host_link_comp`, `QMachine.run_comp`: linking against and running against a
   composition, as `Machine.link_comp` and `Machine.run_comp`.
 * `QMachine.run_comp_assoc`: composition is associative when run.
@@ -936,7 +938,7 @@ theorem embedMatrix_mul {X Y Y' : Type} [Fintype Y] [DecidableEq Y] [DecidableEq
 appending the fresh wires of `O₁ ⊕ O₂` at once, once the wires are moved along `Equiv.sumAssoc`.
 This is `zeroExtend (zeroExtend ρ a) b = zeroExtend ρ (a + b)` across `Nat.add_assoc`, in the form
 `runWith_closedHandler_wireMap_fst` consumes. -/
-private theorem relabelState_sumAssoc_zeroExtend {WZ O₁ O₂ : Type} [Wires WZ] [Wires O₁] [Wires O₂]
+theorem relabelState_sumAssoc_zeroExtend {WZ O₁ O₂ : Type} [Wires WZ] [Wires O₁] [Wires O₂]
     (ρ : DeviceState (Wires.card WZ) Ref Unit) :
     relabelState (Equiv.sumAssoc WZ O₁ O₂)
         (zeroExtend (zeroExtend ρ (Wires.card O₁)) (Wires.card O₂)) =
