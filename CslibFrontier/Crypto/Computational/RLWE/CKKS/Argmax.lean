@@ -390,11 +390,7 @@ private theorem ckksSlotMaxSteps_phase_and_error_le {m : ℕ} (P : LeveledParams
         (P.Δ (ℓ + (s - t) * (1 + 3 * (k + 1))) : ℂ) * (rotMaxApprox m (k + 1) t x j : ℂ)‖ ≤
           ckksSlotMaxStepsErr P k ℓ s E_x t := by
   induction t with
-  | zero =>
-    obtain ⟨hp0, he0⟩ := phase_cast_level P
-      (show ℓ + s * (1 + 3 * (k + 1)) = ℓ + (s - 0) * (1 + 3 * (k + 1)) by rw [Nat.sub_zero])
-      hph hE
-    exact ⟨v_x, hp0, he0⟩
+  | zero => exact ⟨v_x, phase_cast_level P (by rw [Nat.sub_zero]) hph hE⟩
   | succ t ih =>
     obtain ⟨v_p, hpp, hep⟩ := ih (Nat.le_of_succ_le ht) (fun _ => hm t.succ_ne_zero)
       (fun _ => hrlk t.succ_ne_zero) (fun r hr => hrotk r (Nat.lt_succ_of_lt hr))
@@ -412,8 +408,7 @@ private theorem ckksSlotMaxSteps_phase_and_error_le {m : ℕ} (P : LeveledParams
     let e_ks := polyDecomp P.b (P.ksLen lv)
       (galoisAutomorph g (odd_powMod_five m (2 ^ t)) ct_prev.mask) ⬝ᵥ e_rot
     have hpp' : ct_prev.phase (castPoly (q := P.q lv) s_key) = castPoly (q := P.q lv) v_p := by
-      dsimp only [ct_prev, lv, step]
-      rwa [materializeCiphertext_eq]
+      simpa only [ct_prev, lv, step, materializeCiphertext_eq] using hpp
     have hp_rot : (materializeCiphertext (automorphKeySwitch P.b (P.ksLen lv) g
         (odd_powMod_five m (2 ^ t)) (rotk ⟨t, ht⟩) ct_prev)).phase
         (castPoly (q := P.q lv) s_key) =
@@ -425,35 +420,27 @@ private theorem ckksSlotMaxSteps_phase_and_error_le {m : ℕ} (P : LeveledParams
         (P.Δ lv : ℂ) * (rotMaxApprox m (k + 1) t x (SlotBatching.rotCol (2 ^ t) j) : ℂ)‖ ≤
         ckksSlotMaxStepsErr P k ℓ s E_x t + ((2 ^ m : ℕ) : ℝ) * (P.ksLen lv : ℝ) *
           ((2 ^ m : ℕ) : ℝ) * ((2 ^ P.b - 1 : ℕ) : ℝ) * (P.kskBound : ℝ) := by
-      have hact : embedInt (pow_ne_zero m two_ne_zero)
-          (galoisAutomorph (5 ^ 2 ^ t) (Odd.pow odd_five) v_p) j =
-          embedInt (pow_ne_zero m two_ne_zero) v_p (SlotBatching.rotCol (2 ^ t) j) := by
-        simp only [embedInt_apply, mapPoly_galoisAutomorph,
-          canonicalEmbed_automorph_five_pow (hm t.succ_ne_zero)]
-        exact congrArg _ (Fin.ext (SlotBatching.rotCol_val (2 ^ t) j).symm)
-      rw [map_sub, Pi.sub_apply, hact, sub_right_comm]
+      rw [map_sub, Pi.sub_apply, embedInt_apply, mapPoly_galoisAutomorph,
+        canonicalEmbed_automorph_five_pow (hm t.succ_ne_zero), ← embedInt_apply,
+        show (⟨(j.val + 2 ^ t) % (2 ^ m / 2), _⟩ : Fin (2 ^ m / 2)) =
+            SlotBatching.rotCol (2 ^ t) j from Fin.ext (SlotBatching.rotCol_val (2 ^ t) j).symm,
+        sub_right_comm]
       exact (norm_sub_le _ _).trans (add_le_add (hep _) (norm_embedInt_ks_le _ _ hks_bd j))
     have hlv : lv = (ℓ + (s - (t + 1)) * step) + step := by
       dsimp only [lv]
       rw [show s - t = s - (t + 1) + 1 by omega, Nat.add_mul, Nat.one_mul, Nat.add_assoc]
     obtain ⟨hpa', hea'⟩ := phase_cast_level P hlv hpp' hep
     obtain ⟨hpb', heb'⟩ := phase_cast_level P hlv hp_rot he_rot
-    have hab (j : Fin (2 ^ m / 2)) :
-        |rotMaxApprox m (k + 1) t x j -
-          rotMaxApprox m (k + 1) t x (SlotBatching.rotCol (2 ^ t) j)| ≤ 1 := by
-      have ha' := abs_le.mp (abs_rotMaxApprox_le_half (k + 1) t (hx t.succ_ne_zero) j)
-      have hb' := abs_le.mp (abs_rotMaxApprox_le_half (k + 1) t (hx t.succ_ne_zero)
-        (SlotBatching.rotCol (2 ^ t) j))
-      rw [abs_le]
-      constructor <;> linarith
+    have hab (j : Fin (2 ^ m / 2)) : |rotMaxApprox m (k + 1) t x j -
+        rotMaxApprox m (k + 1) t x (SlotBatching.rotCol (2 ^ t) j)| ≤ 1 :=
+      (abs_sub _ _).trans (by
+        linarith [abs_rotMaxApprox_le_half (k + 1) t (hx t.succ_ne_zero) j,
+          abs_rotMaxApprox_le_half (k + 1) t (hx t.succ_ne_zero) (SlotBatching.rotCol (2 ^ t) j)])
     obtain ⟨v_out, hp_out, he_out⟩ := ckksMax_phase_and_error_le P s_key rlk k
       (ℓ + (s - (t + 1)) * step) (hrlk t.succ_ne_zero) _ _ _ _
       (rotMaxApprox m (k + 1) t x)
-      (fun j => rotMaxApprox m (k + 1) t x (SlotBatching.rotCol (2 ^ t) j))
-      hpa' hpb' hab
-      (fun j => abs_rotMaxApprox_le_half (k + 1) t (hx t.succ_ne_zero)
-        (SlotBatching.rotCol (2 ^ t) j))
-      hea' heb'
+      (fun j => rotMaxApprox m (k + 1) t x (SlotBatching.rotCol (2 ^ t) j)) hpa' hpb' hab
+      (fun j => abs_rotMaxApprox_le_half (k + 1) t (hx t.succ_ne_zero) _) hea' heb'
     exact ⟨v_out, by rwa [ckksSlotMaxSteps, materializeCiphertext_eq], he_out⟩
 
 /-- Full homomorphic packed-slot global maximum using `m - 1` doubling rounds and `m - 1` rotation
