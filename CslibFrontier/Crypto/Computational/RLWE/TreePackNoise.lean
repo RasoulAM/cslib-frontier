@@ -23,9 +23,7 @@ import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
-import CslibFrontier.Tactic.PMFSwap
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -168,7 +166,7 @@ private theorem toOuterMeasure_treePackGame_le {m q ℓ t B_ksk : ℕ} (b : ℕ)
         ≤ ∑ _j : Fin (2 ^ m), (δ_in : ℝ≥0∞) := Finset.sum_le_sum fun j _ => hin j
       _ = (((2 ^ m : ℝ≥0) * δ_in : ℝ≥0) : ℝ≥0∞) := by
           simp [Finset.sum_const, nsmul_eq_mul]
-  simp only [treePackBFVDecodeErrorGame, pmf_norm]
+  simp only [treePackBFVDecodeErrorGame, Bind.bind, Pure.pure]
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun z => ?_
   simp only [expandKSKLaw, PMF.bind_map]
   have hsum : (∑ _r : Fin m, (ℓ : ℝ≥0) * δ_ksk) = (m * ℓ : ℝ≥0) * δ_ksk := by
@@ -208,7 +206,7 @@ theorem succProbability_treePackBFVDecodeErrorGame_le {m q ℓ t B_ksk B_in : �
   · subst ht1
     simp only [↓reduceIte]
     refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-    simp only [treePackBFVDecodeErrorGame, pmf_norm, ENNReal.coe_zero]
+    simp only [treePackBFVDecodeErrorGame, Bind.bind, Pure.pure, ENNReal.coe_zero]
     refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun z =>
       Probability.PMF.toOuterMeasure_bind_le _ _ _ fun ksk =>
         Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
@@ -383,8 +381,9 @@ private example :
       (fun _ => ThresholdFHE.toOuterMeasure_shift_le_zero witTreeCoinLaw δ hcoin)
 
 -- Witness W2: `t = 1` collapse, `m = 0` with even `q = 2 ^ 16, b = ℓ = 0` (proving `Odd q`,
--- `hq_decomp`, and `hsub_ksk` are inactive at `m = 0`), and active `σ_ksk = σ_in = 0` via
--- `HasSubgaussianMGF.fun_zero`.
+-- `hq_decomp`, and `hsub_ksk` are inactive at `m = 0`), and `σ_in = 0` via
+-- `HasSubgaussianMGF.fun_zero` (exercising hypothesis dischargeability; the bound evaluates to `2`,
+-- while `σ_ksk = 0` is multiplied by `0 * 0`).
 private example (secretLaw₁ : PMF (Negacyclic (ZMod 1) 4))
     (kskErr₁ : PMF (Negacyclic ℤ 4)) (inErr₁ : PMF ℤ) (msg₁ : Negacyclic (ZMod 1) 4)
     (secretLaw₀ : PMF (Negacyclic (ZMod (2 ^ 16)) 1))
