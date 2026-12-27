@@ -21,6 +21,8 @@ import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
+import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Positivity
@@ -213,11 +215,8 @@ theorem fftActiveRotSet_card_eq {m : ℕ} :
     have hva : 2 ^ (m - 2 - a.val) = k.val := congrArg Fin.val ha
     have hvb : 2 ^ m / 2 - 2 ^ (m - 2 - b.val) = k.val := congrArg Fin.val hb
     exact show k.val = 2 ^ (m - 2) by omega
-  have hiu := Finset.card_union_add_card_inter (Finset.univ.image fLo) (Finset.univ.image fHi)
-  rw [Finset.card_image_of_injective _ hfLo, Finset.card_image_of_injective _ hfHi,
-    Finset.card_univ, Fintype.card_fin, hinter, Finset.card_singleton] at hiu
-  rw [h0_eq, Finset.card_insert_of_notMem hnot0]
-  omega
+  rw [h0_eq]
+  finset_card [hinter]
 
 /-- Sparse rotation-key sampling distribution: draws independent keys via `Probability.PMF.pi`
 and `RLWE.kskLaw` only for offsets `k ∈ fftActiveRotSet m`, and fills inactive offsets with the
@@ -374,21 +373,30 @@ private theorem toOuterMeasure_slotToCoeffFFTGame_bind_le {β : Type} {m q : ℕ
       let vHi ← inPhaseLawHi
       cont s rotPow aLo vLo aHi vHi).toOuterMeasure ev).toNNReal ≤
       (if 1 < m then ∑ k, (ks.ℓ : ℝ≥0) * δ_rot k else 0) + δ_lo + δ_hi := by
-  refine (ENNReal.toNNReal_mono ENNReal.coe_ne_top ?_).trans_eq (ENNReal.toNNReal_coe _)
-  refine PMF.toOuterMeasure_bind_le sLaw _ _ fun s => ?_
-  refine (toOuterMeasure_fftRotKeysLaw_bind_le ks s rotErrLaw δ_rot hrot ev _
-    (errRest := δ_lo + δ_hi) fun rotPow hrk =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun aLo =>
-        (PMF.toOuterMeasure_bind_le_add inPhaseLawLo _ badLo ev (δ_hi : ℝ≥0∞)
-          fun vLo _ hvLo =>
-            PMF.toOuterMeasure_bind_le _ _ _ fun aHi =>
-              (PMF.toOuterMeasure_bind_le_add inPhaseLawHi _ badHi ev 0
-                fun vHi _ hvHi => hgood s rotPow aLo vLo aHi vHi hrk hvLo hvHi).trans
-                (by simpa only [add_zero] using hhi)).trans
-          (by
-            simp only [ENNReal.coe_add]
-            exact add_le_add hlo le_rfl)).trans_eq (by
-    simp only [ENNReal.coe_add, add_assoc])
+  have hle : (do
+      let s ← sLaw
+      let rotPow ← fftRotKeysLaw ks.b s rotErrLaw
+      let aLo ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
+      let vLo ← inPhaseLawLo
+      let aHi ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
+      let vHi ← inPhaseLawHi
+      cont s rotPow aLo vLo aHi vHi).toOuterMeasure ev ≤
+      (((if 1 < m then ∑ k, (ks.ℓ : ℝ≥0) * δ_rot k else 0) + δ_lo + δ_hi : ℝ≥0) : ℝ≥0∞) := by
+    refine PMF.toOuterMeasure_bind_le sLaw _ _ fun s => ?_
+    refine (toOuterMeasure_fftRotKeysLaw_bind_le ks s rotErrLaw δ_rot hrot ev _
+      (errRest := δ_lo + δ_hi) fun rotPow hrk =>
+        PMF.toOuterMeasure_bind_le _ _ _ fun aLo =>
+          (PMF.toOuterMeasure_bind_le_add inPhaseLawLo _ badLo ev (δ_hi : ℝ≥0∞)
+            fun vLo _ hvLo =>
+              PMF.toOuterMeasure_bind_le _ _ _ fun aHi =>
+                (PMF.toOuterMeasure_bind_le_add inPhaseLawHi _ badHi ev 0
+                  fun vHi _ hvHi => hgood s rotPow aLo vLo aHi vHi hrk hvLo hvHi).trans
+                  (by simpa only [add_zero] using hhi)).trans
+            (by
+              simp only [ENNReal.coe_add]
+              exact add_le_add hlo le_rfl)).trans_eq (by
+      simp only [ENNReal.coe_add, add_assoc])
+  ennreal_to_nnreal using hle
 
 private theorem toOuterMeasure_coeffToSlotFFTGame_bind_le {β : Type} {m q : ℕ} [NeZero q]
     (ks : KeySwitchSpec) (sLaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
@@ -423,16 +431,26 @@ private theorem toOuterMeasure_coeffToSlotFFTGame_bind_le {β : Type} {m q : ℕ
       let v ← inPhaseLaw
       cont s rotPow ck a v).toOuterMeasure ev).toNNReal ≤
       (if 1 < m then ∑ k, (ks.ℓ : ℝ≥0) * δ_rot k else 0) + (ks.ℓ : ℝ≥0) * δ_ck + δ_in := by
-  refine (ENNReal.toNNReal_mono ENNReal.coe_ne_top ?_).trans_eq (ENNReal.toNNReal_coe _)
-  refine PMF.toOuterMeasure_bind_le sLaw _ _ fun s => ?_
-  refine (toOuterMeasure_fftRotKeysLaw_bind_le ks s rotErrLaw δ_rot hrot ev _
-    (errRest := (ks.ℓ : ℝ≥0) * δ_ck + δ_in) fun rotPow hrk =>
-      toOuterMeasure_kskLaw_bind_le ckErrLaw s _ hck ev _ (errRest := δ_in) fun ck hck_ok =>
-        PMF.toOuterMeasure_bind_le _ _ _ fun a =>
-          (PMF.toOuterMeasure_bind_le_add inPhaseLaw _ badIn ev 0
-            fun v _ hv => hgood s rotPow ck a v hrk hck_ok hv).trans
-            (by simpa only [add_zero] using hin)).trans_eq (by
-    simp only [ENNReal.coe_add, add_assoc])
+  have hle : (do
+      let s ← sLaw
+      let rotPow ← fftRotKeysLaw ks.b s rotErrLaw
+      let ck ← kskLaw ks.ℓ ks.b (ckErrLaw.map (castPoly (q := q))) s
+        (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_sub_one (pow_ne_zero m two_ne_zero)) s)
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
+      let v ← inPhaseLaw
+      cont s rotPow ck a v).toOuterMeasure ev ≤
+      (((if 1 < m then ∑ k, (ks.ℓ : ℝ≥0) * δ_rot k else 0) + (ks.ℓ : ℝ≥0) * δ_ck + δ_in : ℝ≥0) :
+        ℝ≥0∞) := by
+    refine PMF.toOuterMeasure_bind_le sLaw _ _ fun s => ?_
+    refine (toOuterMeasure_fftRotKeysLaw_bind_le ks s rotErrLaw δ_rot hrot ev _
+      (errRest := (ks.ℓ : ℝ≥0) * δ_ck + δ_in) fun rotPow hrk =>
+        toOuterMeasure_kskLaw_bind_le ckErrLaw s _ hck ev _ (errRest := δ_in) fun ck hck_ok =>
+          PMF.toOuterMeasure_bind_le _ _ _ fun a =>
+            (PMF.toOuterMeasure_bind_le_add inPhaseLaw _ badIn ev 0
+              fun v _ hv => hgood s rotPow ck a v hrk hck_ok hv).trans
+              (by simpa only [add_zero] using hin)).trans_eq (by
+      simp only [ENNReal.coe_add, add_assoc])
+  ennreal_to_nnreal using hle
 
 /-! ### 2. `SlotToCoeff` FFT Decoding-Error Game and Bounds -/
 
