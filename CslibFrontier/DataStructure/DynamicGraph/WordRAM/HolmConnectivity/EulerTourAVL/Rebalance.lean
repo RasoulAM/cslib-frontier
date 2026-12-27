@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.DataStructure.DynamicGraph.WordRAM.HolmConnectivity.EulerTourAVL.Core
 
-import CslibFrontier.Tactic.Fits
-
 /-!
 # Local AVL Rebalancing and Metadata Recomputation
 
@@ -152,16 +150,11 @@ section LocalHelpers
 private theorem mkPair_vertCount (dir : Side) (n x : ℕ) (a b : NodeTree) :
     (mkPair dir x a b).vertCount n =
       a.vertCount n + b.vertCount n + (if 1 ≤ x ∧ x ≤ n then 1 else 0) := by
-  cases dir <;> (simp only [mkPair, NodeTree.vertCount]
-                 omega)
+  cases dir <;> simp only [mkPair, NodeTree.vertCount] <;> omega
 
 private theorem mkPair_balanced_iff (dir : Side) (x : ℕ) (a b : NodeTree) :
     (mkPair dir x a b).Balanced ↔ a.Balanced ∧ b.Balanced ∧ a.ht ≤ b.ht + 1 ∧ b.ht ≤ a.ht + 1 := by
-  cases dir with
-  | left => rfl
-  | right =>
-    simp only [mkPair, NodeTree.Balanced]
-    tauto
+  cases dir <;> simp [mkPair, NodeTree.Balanced, and_left_comm, and_comm]
 
 private theorem mkPair_rot_inorder (dir : Side) (id yid : ℕ) (a b c : NodeTree) :
     (mkPair dir yid (mkPair dir id a b) c).inorder =
@@ -175,14 +168,11 @@ private theorem mkPair_rot_nodup {dir : Side} {id yid : ℕ} {a b c : NodeTree}
     b.inorder.Nodup ∧ (∀ x ∈ a.inorder, x ∉ b.inorder) ∧ (∀ x ∈ b.inorder, x ∉ c.inorder) := by
   obtain ⟨hni_a, hni_r, _, hnd_r, ha_r⟩ := (mkPair_nodup_iff dir id a _).mp hnd
   obtain ⟨hny_b, hny_c, hnd_b, _, hb_c⟩ := (mkPair_nodup_iff dir yid b c).mp hnd_r
-  refine ⟨fun h => hni_r ((mkPair_mem_inorder_iff dir yid _ b c).mpr (Or.inr (Or.inl h))),
-    hni_a,
-    fun h => hni_r ((mkPair_mem_inorder_iff dir yid _ b c).mpr (Or.inl h)),
-    fun h => hni_r ((mkPair_mem_inorder_iff dir yid _ b c).mpr (Or.inr (Or.inr h))),
-    fun h => ha_r yid h ((mkPair_mem_inorder_iff dir yid _ b c).mpr (Or.inr (Or.inl rfl))),
+  simp only [mkPair_mem_inorder_iff, not_or] at hni_r
+  exact ⟨hni_r.2.1, hni_a, hni_r.1, hni_r.2.2,
+    fun h => ha_r yid h ((mkPair_mem_inorder_iff ..).mpr (Or.inr (Or.inl rfl))),
     hny_b, hny_c, hnd_b,
-    fun x hx hb => ha_r x hx ((mkPair_mem_inorder_iff dir yid _ b c).mpr (Or.inl hb)),
-    hb_c⟩
+    fun x hx hb => ha_r x hx ((mkPair_mem_inorder_iff ..).mpr (Or.inl hb)), hb_c⟩
 
 private def LevelMem.rotPreMemCore {n : ℕ} (M₀ : LevelMem n)
     (aF bF id yid bid par : ℕ) : LevelMem n :=
@@ -208,9 +198,7 @@ private theorem LevelMem.apply_ite_par {n par yid : ℕ} {isLeft : Bool} {M : Le
     (f : LevelMem n → ℕ) (h0 : f (M.setF 0 par yid) = f M) (h1 : f (M.setF 1 par yid) = f M) :
     f (if par = 0 then M else if isLeft then M.setF 0 par yid else M.setF 1 par yid) = f M := by
   split_ifs
-  · rfl
-  · exact h0
-  · exact h1
+  exacts [rfl, h0, h1]
 
 private theorem LevelMem.rotM1_id_fields {n id yid broot par : ℕ} {dir : Side} {isLeft : Bool}
     {M₀ : LevelMem n} (hne : id ≠ yid) (hpi : par ≠ id) :
@@ -256,30 +244,26 @@ private theorem LevelMem.rotM1_yid_fields {n id yid broot par : ℕ} {dir : Side
 private theorem mem_child_of_ofMem {base n ℓ i v : ℕ} {m : ℕ → ℕ} (dir : Side)
     (hi : i < nodeCount n) (h : (LevelMem.ofMem n base ℓ m).child dir i = v) :
     m (levelBase base n ℓ + dir.field * nodeCount n + i) = v := by
-  cases dir with
-  | left => simpa only [Side.field, Nat.zero_mul, Nat.add_zero] using mem_left_of_ofMem hi h
-  | right => simpa only [Side.field, Nat.one_mul] using mem_right_of_ofMem hi h
+  cases dir
+  · simpa only [Side.field, Nat.zero_mul, Nat.add_zero] using mem_left_of_ofMem hi h
+  · simpa only [Side.field, Nat.one_mul] using mem_right_of_ofMem hi h
 
 private theorem mem_sz_of_matches {base n ℓ par : ℕ} {m : ℕ → ℕ} {t : NodeTree}
     (hnil : (LevelMem.ofMem n base ℓ m).NilZero)
     (hm : t.Matches n (LevelMem.ofMem n base ℓ m) par) :
     m (levelBase base n ℓ + 4 * nodeCount n + t.root) = t.vertCount n := by
-  have hN := hm.root_lt_nodeCount
-  simpa only [LevelMem.ofMem, hN, ↓reduceIte] using hm.root_sz hnil
+  simpa only [LevelMem.ofMem, hm.root_lt_nodeCount, ↓reduceIte] using hm.root_sz hnil
 
 private theorem ParentLink.not_mem_of_pos {n par : ℕ} {M : LevelMem n} {t : NodeTree}
     {isLeft : Bool} (hpl : ParentLink n M par t isLeft) (hpos : ∀ i ∈ t.inorder, 1 ≤ i) :
     par ∉ t.inorder := by
   by_cases hp0 : par = 0
-  · subst hp0
-    exact fun h => Nat.not_succ_le_zero 0 (hpos 0 h)
+  · exact hp0 ▸ fun h => Nat.not_succ_le_zero 0 (hpos 0 h)
   · exact hpl.not_mem hp0
 
 private theorem ParentLink.le_bound_all {n par : ℕ} {M : LevelMem n} {t : NodeTree}
-    {isLeft : Bool} (hpl : ParentLink n M par t isLeft) : par ≤ 3 * n := by
-  by_cases hp0 : par = 0
-  · omega
-  · exact hpl.le_bound hp0
+    {isLeft : Bool} (hpl : ParentLink n M par t isLeft) : par ≤ 3 * n :=
+  if hp0 : par = 0 then hp0 ▸ Nat.zero_le _ else hpl.le_bound hp0
 
 private theorem ParPreserved.trans_eq {n par : ℕ} {M₀ M₁ M₂ : LevelMem n} {isLeft : Bool}
     (heq : M₁.StructEqAt M₀ par) (hfin : ParPreserved M₁ M₂ par isLeft) :
@@ -290,7 +274,7 @@ private theorem ParPreserved.trans_eq {n par : ℕ} {M₀ M₁ M₂ : LevelMem n
   mask_eq hp0 := (hfin.mask_eq hp0).trans heq.mask_eq
   otherChild_eq hp0 := by
     have h := hfin.otherChild_eq hp0
-    cases isLeft <;> simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
+    cases isLeft
     · exact h.trans heq.left_eq
     · exact h.trans heq.right_eq
 
@@ -305,12 +289,10 @@ private theorem parentLink_of_mem_eq_inorder {n par : ℕ} {M₁ M₂ : LevelMem
   not_mem hp0 := hin ▸ hpl.not_mem hp0
   child_eq hp0 := by
     have hc := hpl.child_eq hp0
-    cases isLeft <;> simp only [Bool.false_eq_true, ↓reduceIte] at hc ⊢
+    cases isLeft
     · exact hR.trans (hc.trans hrt.symm)
     · exact hL.trans (hc.trans hrt.symm)
-  left_not_mem hp0 hf := by
-    rw [hL, hin]
-    exact hpl.left_not_mem hp0 hf
+  left_not_mem hp0 hf := hL ▸ hin ▸ hpl.left_not_mem hp0 hf
 
 end LocalHelpers
 
@@ -319,6 +301,32 @@ end LocalHelpers
 section RecomputeAndRotate
 
 variable {w base n ℓ : ℕ}
+
+private theorem rebalance_read_child_hts {β : Type} {cid C : ℕ} {l r : NodeTree}
+    {s : Memory.State} {Post : β → Memory.State → Prop}
+    {k : ℕ → ℕ → ℕ → ℕ → Memory.Prog β}
+    (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier)
+    (hnil : (LevelMem.ofMem n base ℓ s.mem).NilZero) (hcN : cid < nodeCount n)
+    (hL : (LevelMem.ofMem n base ℓ s.mem).left cid = l.root)
+    (hR : (LevelMem.ofMem n base ℓ s.mem).right cid = r.root)
+    (hml : l.Matches n (LevelMem.ofMem n base ℓ s.mem) cid)
+    (hmr : r.Matches n (LevelMem.ofMem n base ℓ s.mem) cid)
+    (hcont : ProgSpec w (k l.root r.root l.ht r.ht) s C Post) :
+    ProgSpec w (do
+      let cL ← Memory.read (levelBase base n ℓ + cid)
+      let cR ← Memory.read (levelBase base n ℓ + nodeCount n + cid)
+      let hcL ← Memory.read (levelBase base n ℓ + 3 * nodeCount n + cL)
+      let hcR ← Memory.read (levelBase base n ℓ + 3 * nodeCount n + cR)
+      k cL cR hcL hcR) s (4 + C) Post := by
+  refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + C)))) (by omega) (fun _ _ h => h) ?_
+  refine ProgSpec.read_children_bind hfr hcN hL hR ?_
+  refine ProgSpec.read_bind
+    (field_addr_lt_frontier hfr 3 (by decide) l.root hml.root_lt_nodeCount) ?_
+  rw [mem_height_of_matches hnil hml]
+  refine ProgSpec.read_bind
+    (field_addr_lt_frontier hfr 3 (by decide) r.root hmr.root_lt_nodeCount) ?_
+  rw [mem_height_of_matches hnil hmr]
+  exact hcont
 
 /-- Pure `Memory.State` specification of `recomputeNodeP` (`memoryCost ≤ 12`). -/
 theorem recomputeNodeP_spec {par id : ℕ} {l r : NodeTree} {s : Memory.State}
@@ -341,93 +349,50 @@ theorem recomputeNodeP_spec {par id : ℕ} {l r : NodeTree} {s : Memory.State}
       (NodeTree.node id l r).Matches n (LevelMem.ofMem n base ℓ s'.mem) par := by
   have hidN : id < nodeCount n := Nat.lt_succ_of_le hid2
   have hlt := field_addr_lt_frontier hfr
-  have hHl := mem_height_of_matches hnil hml
-  have hHr := mem_height_of_matches hnil hmr
-  have hSl := mem_sz_of_matches hnil hml
-  have hSr := mem_sz_of_matches hnil hmr
-  have hMl := mem_mask_of_matches hnil hml
-  have hMr := mem_mask_of_matches hnil hmr
-  have hOw := mem_ownMask_ofMem (base := base) (ℓ := ℓ) (m := s.mem) hidN
-  have hmask_eq : (l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask |||
-      r.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask) |||
-      (LevelMem.ofMem n base ℓ s.mem).ownMask id =
-      (NodeTree.node id l r).aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask := by
-    simp only [NodeTree.aggMask]
-    rw [Nat.or_assoc, Nat.or_comm (r.aggMask _), ← Nat.or_assoc]
-  have hmask_le : (l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask |||
-      r.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask) |||
-      (LevelMem.ofMem n base ℓ s.mem).ownMask id ≤ 3 :=
-    hmask_eq ▸ NodeTree.aggMask_le_three hown (.node id l r)
-  let lb := levelBase base n ℓ
-  let N := nodeCount n
-  let d4 : Fin 4 → ℕ := ![lb, N, n, id]
-  have hd0 : d4 0 = lb := rfl
-  have hd1 : d4 1 = N := rfl
-  have hd2 : d4 2 = n := rfl
-  have hd3 : d4 3 = id := rfl
-  change ProgSpec w (recomputeNodeP d4) s 12 _
+  let own := (LevelMem.ofMem n base ℓ s.mem).ownMask
   dsimp only [recomputeNodeP]
-  rw [hd0, hd1, hd2, hd3]
-  refine ProgSpec.weaken
-    (C₁ := 1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + 1)))))))))))
-    (by decide) (fun _ _ h => h) ?_
-  -- Step 1: read children and their cached `height`, `sz`, `mask`, plus `ownMask[id]`.
-  refine ProgSpec.read_children_bind hfr hidN hL hR ?_
-  refine ProgSpec.read_bind (hlt 3 (by decide) l.root hml.root_lt_nodeCount) ?_
-  rw [hHl]
-  refine ProgSpec.read_bind (hlt 3 (by decide) r.root hmr.root_lt_nodeCount) ?_
-  rw [hHr]
-  refine ProgSpec.read_bind (hlt 4 (by decide) l.root hml.root_lt_nodeCount) ?_
-  rw [hSl]
-  refine ProgSpec.read_bind (hlt 4 (by decide) r.root hmr.root_lt_nodeCount) ?_
-  rw [hSr]
-  refine ProgSpec.read_bind (hlt 5 (by decide) l.root hml.root_lt_nodeCount) ?_
-  rw [hMl]
-  refine ProgSpec.read_bind (hlt 5 (by decide) r.root hmr.root_lt_nodeCount) ?_
-  rw [hMr]
-  refine ProgSpec.read_bind (hlt 6 (by decide) id hidN) ?_
-  rw [hOw]
-  -- Step 2: write refreshed `height`, `sz`, and `mask` to slot `id`.
-  have hfit_h : Fits w ((if l.ht < r.ht then r.ht else l.ht) + 1) := by split_ifs <;> fits
-  have hfit_s : Fits w
-      (if n < id then l.vertCount n + r.vertCount n else l.vertCount n + r.vertCount n + 1) := by
-    split_ifs <;> fits
-  refine ProgSpec.write_bind (hlt 3 (by decide) id hidN) hfit_h ?_
-  refine ProgSpec.write_bind (hlt 4 (by decide) id hidN) hfit_s ?_
+  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
+  refine ProgSpec.weaken (C₁ := 4 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + 1)))))))) (by decide)
+    (fun _ _ h => h) (rebalance_read_child_hts hfr hnil hidN hL hR hml hmr ?_)
+  refine ProgSpec.read_bind (hlt 4 (by decide) l.root hml.root_lt_nodeCount)
+    (ProgSpec.read_bind (hlt 4 (by decide) r.root hmr.root_lt_nodeCount)
+      (ProgSpec.read_bind (hlt 5 (by decide) l.root hml.root_lt_nodeCount)
+        (ProgSpec.read_bind (hlt 5 (by decide) r.root hmr.root_lt_nodeCount)
+          (ProgSpec.read_bind (hlt 6 (by decide) id hidN) ?_))))
+  rw [mem_sz_of_matches hnil hml, mem_sz_of_matches hnil hmr, mem_mask_of_matches hnil hml,
+    mem_mask_of_matches hnil hmr, mem_ownMask_ofMem (base := base) (ℓ := ℓ) (m := s.mem) hidN]
+  set newM := (l.aggMask own ||| r.aggMask own) ||| own id
+  have hmask_eq : newM = (NodeTree.node id l r).aggMask own := by
+    simp only [newM, NodeTree.aggMask]
+    rw [Nat.or_assoc, Nat.or_comm (r.aggMask _), ← Nat.or_assoc]
+  have hmask_le : newM ≤ 3 := hmask_eq ▸ NodeTree.aggMask_le_three hown (.node id l r)
+  refine ProgSpec.write_bind (hlt 3 (by decide) id hidN) (by split_ifs <;> fits) ?_
+  refine ProgSpec.write_bind (hlt 4 (by decide) id hidN)
+    (by by_cases h : n < id <;> simp only [h, ↓reduceIte] <;> fits [hsz]) ?_
   refine ProgSpec.write (hlt 5 (by decide) id hidN) (by fits [hmask_le]) ?_
   dsimp only
-  set m' := Function.update (Function.update (Function.update s.mem
-    (lb + 3 * N + id) ((if l.ht < r.ht then r.ht else l.ht) + 1))
-    (lb + 4 * N + id)
-      (if n < id then l.vertCount n + r.vertCount n else l.vertCount n + r.vertCount n + 1))
-    (lb + 5 * N + id) ((l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask |||
-      r.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask) |||
-      (LevelMem.ofMem n base ℓ s.mem).ownMask id)
-  have hmod : OnlyModNodes base n ℓ [id] s.mem m' :=
-    (((OnlyModNodes.of_update (by decide) (List.mem_singleton_self id)).trans
-      (OnlyModNodes.of_update (by decide) (List.mem_singleton_self id))).trans
-      (OnlyModNodes.of_update (by decide) (List.mem_singleton_self id))).mono (by simp)
-  have hM' : LevelMem.ofMem n base ℓ m' =
-      (((LevelMem.ofMem n base ℓ s.mem).setF 3 id ((if l.ht < r.ht then r.ht else l.ht) + 1)).setF 4
-        id (if n < id then l.vertCount n + r.vertCount n else l.vertCount n + r.vertCount n + 1)
-      ).setF 5 id ((l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask |||
-        r.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask) |||
-        (LevelMem.ofMem n base ℓ s.mem).ownMask id) := by
+  have hmod {v3 v4 v5 : ℕ} : OnlyModNodes base n ℓ [id] s.mem
+      (Function.update (Function.update (Function.update s.mem
+        (levelBase base n ℓ + 3 * nodeCount n + id) v3)
+        (levelBase base n ℓ + 4 * nodeCount n + id) v4)
+        (levelBase base n ℓ + 5 * nodeCount n + id) v5) :=
+    (((OnlyModNodes.of_update (k := 3) (by decide) (List.mem_singleton_self id)).trans
+      (OnlyModNodes.of_update (k := 4) (by decide) (List.mem_singleton_self id))).trans
+      (OnlyModNodes.of_update (k := 5) (by decide) (List.mem_singleton_self id))).mono (by simp)
+  refine ⟨rfl, hmod, hid1, hid2, ?_, ?_, ?_, ?_, ?_, ?_,
+    hmod.preserves_tree_single hidN hnotl hml, hmod.preserves_tree_single hidN hnotr hmr⟩
+  all_goals
     rw [LevelMem.ofMem_update_field (by decide) hidN,
       LevelMem.ofMem_update_field (by decide) hidN,
       LevelMem.ofMem_update_field (by decide) hidN]
-  refine ⟨rfl, hmod, hid1, hid2, ?_, ?_, ?_, ?_, ?_, ?_,
-    hmod.preserves_tree_single hidN hnotl hml, hmod.preserves_tree_single hidN hnotr hmr⟩
-  all_goals rw [hM']
   · simp [LevelMem.setF, hL]
   · simp [LevelMem.setF, hR]
   · simp [LevelMem.setF, hP]
   · simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.ht]
     split_ifs <;> omega
   · simp only [LevelMem.setF, and_self, ↓reduceIte, NodeTree.vertCount]
-    split_ifs <;> omega
-  · simp only [LevelMem.setF, and_self, ↓reduceIte, Nat.reduceEqDiff, false_and]
-    exact hmask_eq
+    by_cases h : n < id <;> simp [h, hid1, show id ≤ n ↔ ¬n < id by omega, Nat.add_right_comm]
+  · simp [LevelMem.setF, own, hmask_eq]
 
 private theorem recomputeNodeP_spec_mkPair {par id : ℕ} {dir : Side} {a b : NodeTree}
     {s : Memory.State} (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier)
@@ -447,12 +412,10 @@ private theorem recomputeNodeP_spec_mkPair {par id : ℕ} {dir : Side} {a b : No
       s'.frontier = s.frontier ∧
       OnlyModNodes base n ℓ [id] s.mem s'.mem ∧
       (mkPair dir id a b).Matches n (LevelMem.ofMem n base ℓ s'.mem) par := by
-  cases dir with
-  | left =>
-    exact recomputeNodeP_spec hfr hwords hnil hown hid1 hid2 hA hB hP hma hmb hnota hnotb hha hhb
+  cases dir
+  · exact recomputeNodeP_spec hfr hwords hnil hown hid1 hid2 hA hB hP hma hmb hnota hnotb hha hhb
       hsz
-  | right =>
-    exact recomputeNodeP_spec hfr hwords hnil hown hid1 hid2 hB hA hP hmb hma hnotb hnota hhb hha
+  · exact recomputeNodeP_spec hfr hwords hnil hown hid1 hid2 hB hA hP hmb hma hnotb hnota hhb hha
       (by omega)
 
 /-! ## Verification of Single Rotations (`rotLeftP`, `rotRightP`) -/
@@ -482,34 +445,28 @@ private theorem rotPre_linkPar_spec {id yid par : ℕ} {isLeft : Bool} {S : List
   by_cases hpp : 0 < par
   · have hp0 : par ≠ 0 := by omega
     simp only [hpp, ↓reduceIte]
-    refine ProgSpec.weaken (C₁ := 1 + (1 + 0)) (by decide) (fun _ _ h => h) ?_
-    refine ProgSpec.read_bind
-      (by simpa only [Nat.zero_mul, Nat.add_zero] using hlt 0 (by decide) par hparN) ?_
+    refine ProgSpec.weaken (C₁ := 1 + (1 + 0)) (by decide) (fun _ _ h => h)
+      (ProgSpec.read_bind
+        (by simpa only [Nat.zero_mul, Nat.add_zero] using hlt 0 (by decide) par hparN) ?_)
     dsimp only
     rw [hm2_left]
     rcases hpl with rfl | hpl_eq
     · omega
-    · have hwrite : ∀ k < 2,
+    · have hwrite (k : ℕ) (hk : k < 2) :
           ProgSpec w (Memory.write (levelBase base n ℓ + k * nodeCount n + par) yid >>= fun _ =>
             pure yid) ⟨m₂, fr⟩ (1 + 0) fun res s' =>
             res = yid ∧ s'.frontier = fr ∧ OnlyModNodes base n ℓ S m₂ s'.mem ∧
-            LevelMem.ofMem n base ℓ s'.mem = M₂.setF k par yid := fun k hk =>
+            LevelMem.ofMem n base ℓ s'.mem = M₂.setF k par yid :=
         ProgSpec.write_bind (hlt k (by omega) par hparN) hfit_y
           (ProgSpec.pure ⟨rfl, rfl, OnlyModNodes.of_update (by omega) (hpS hpp),
-            (LevelMem.ofMem_update_field (by omega) hparN).trans (by rw [hM2])⟩)
-      cases isLeft with
-      | true =>
-        simp only [↓reduceIte] at hpl_eq ⊢
+            hM2 ▸ LevelMem.ofMem_update_field (by omega) hparN⟩)
+      cases isLeft <;> simp only [Bool.false_eq_true, ↓reduceIte] at hpl_eq ⊢ <;>
         simp only [hpl_eq, hp0, ↓reduceIte]
-        simpa only [Nat.zero_mul, Nat.add_zero] using hwrite 0 (by decide)
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte] at hpl_eq ⊢
-        simp only [hpl_eq, hp0, ↓reduceIte]
-        simpa only [Nat.one_mul] using hwrite 1 (by decide)
-  · have hp0 : par = 0 := by omega
-    simp only [hpp, ↓reduceIte]
-    exact ProgSpec.weaken (C₁ := 0) (by decide) (fun _ _ h => h)
-      (ProgSpec.pure ⟨rfl, rfl, OnlyModNodes.refl m₂, by simp only [hp0, ↓reduceIte, hM2]⟩)
+      · simpa only [Nat.one_mul] using hwrite 1 (by decide)
+      · simpa only [Nat.zero_mul, Nat.add_zero] using hwrite 0 (by decide)
+  · simp only [show par = 0 by omega, Nat.lt_irrefl, ↓reduceIte]
+    exact ProgSpec.weaken (by decide) (fun _ _ h => h)
+      (ProgSpec.pure ⟨rfl, rfl, OnlyModNodes.refl m₂, hM2⟩)
 
 /-- Shared write-and-relink suffix of `rotPreP` after updating `b`'s parent pointer. -/
 private theorem rotPreP_writeTail_spec {aF bF id yid bid par : ℕ} {isLeft : Bool}
@@ -543,23 +500,24 @@ private theorem rotPreP_writeTail_spec {aF bF id yid bid par : ℕ} {isLeft : Bo
   have hparN : par < nodeCount n := Nat.lt_succ_of_le hpar
   have hlt := field_addr_lt_frontier (s := ⟨m₁, fr⟩) hfr
   set S := [id, yid, bid, par].filter (· ≠ 0)
-  have hidS : id ∈ S := List.mem_filter.mpr ⟨by simp, decide_eq_true (by omega)⟩
-  have hyS : yid ∈ S := List.mem_filter.mpr ⟨by simp, decide_eq_true (by omega)⟩
-  let lb := levelBase base n ℓ
-  let N := nodeCount n
-  refine ProgSpec.write_bind (hlt aF (by omega) yid hyN) (by fits) ?_
-  refine ProgSpec.write_bind (hlt 2 (by decide) id hidN) (by fits) ?_
-  refine ProgSpec.write_bind (hlt 2 (by decide) yid hyN) (by fits) ?_
+  have hidS : id ∈ S := by simp [S, Nat.ne_of_gt hid1]
+  have hyS : yid ∈ S := by simp [S, Nat.ne_of_gt hy1]
+  refine ProgSpec.write_bind (hlt aF (by omega) yid hyN) (by fits)
+    (ProgSpec.write_bind (hlt 2 (by decide) id hidN) (by fits)
+      (ProgSpec.write_bind (hlt 2 (by decide) yid hyN) (by fits) ?_))
   dsimp only
-  set m2 := Function.update (Function.update (Function.update m₁ (lb + aF * N + yid) id)
-    (lb + 2 * N + id) yid) (lb + 2 * N + yid) par
-  have hM2 : LevelMem.ofMem n base ℓ m2 =
+  let m₂ := Function.update (Function.update (Function.update m₁
+    (levelBase base n ℓ + aF * nodeCount n + yid) id)
+    (levelBase base n ℓ + 2 * nodeCount n + id) yid)
+    (levelBase base n ℓ + 2 * nodeCount n + yid) par
+  have hM2 : LevelMem.ofMem n base ℓ m₂ =
       (LevelMem.ofMem n base ℓ m₀).rotPreMemCore aF bF id yid bid par := by
+    dsimp only [m₂]
     rw [LevelMem.ofMem_update_field (by decide) hyN,
       LevelMem.ofMem_update_field (by decide) hidN,
       LevelMem.ofMem_update_field (by omega) hyN, hM1]
     rfl
-  have hmod2 : OnlyModNodes base n ℓ S m₀ m2 :=
+  have hmod2 : OnlyModNodes base n ℓ S m₀ m₂ :=
     (((hmod1.trans (OnlyModNodes.of_update (by omega) hyS)).trans
       (OnlyModNodes.of_update (by decide) hidS)).trans
       (OnlyModNodes.of_update (by decide) hyS)).mono (by simp)
@@ -570,19 +528,14 @@ private theorem rotPreP_writeTail_spec {aF bF id yid bid par : ℕ} {isLeft : Bo
     dsimp only [LevelMem.rotPreMemCore]
     rw [LevelMem.setF_child_ne_node hpar_ne_y, LevelMem.setF_child_ne_node hpar_ne_id,
       LevelMem.setF_child_ne_node hpar_ne_y,
-      LevelMem.apply_ite_setF (fun M => M.child .left par)
-        (LevelMem.setF_child_ne_field (by decide)),
+      LevelMem.apply_ite_setF (·.child .left par) (LevelMem.setF_child_ne_field (by decide)),
       LevelMem.setF_child_ne_node hpar_ne_id]
-  have hm2_left : m2 (lb + par) =
-      ((LevelMem.ofMem n base ℓ m₀).rotPreMemCore aF bF id yid bid par).left par := by
-    have hpar_eq := congrFun (congrArg LevelMem.left hM2) par
-    simpa only [LevelMem.ofMem, hparN, ↓reduceIte] using hpar_eq
-  refine (rotPre_linkPar_spec (id := id) (yid := yid) (par := par) (S := S) hfr
-    (hwords.of_le (by omega)) hparN
-    (fun h => List.mem_filter.mpr ⟨by simp, decide_eq_true (by omega)⟩) hM2 hm2_left
-    (hM2_left ▸ hpl)).weaken le_rfl ?_
-  rintro res s₂ ⟨hres, hfr2, hmodp, hM_fin⟩
-  exact ⟨hres, hfr2, (hmod2.trans hmodp).mono (by simp), hM_fin⟩
+  refine (rotPre_linkPar_spec (id := id) (yid := yid) (par := par) (S := S) hfr (by fits) hparN
+    (fun h => by simp [S, Nat.ne_of_gt h]) hM2
+    (by simpa only [LevelMem.ofMem, hparN, ↓reduceIte] using
+      congrFun (congrArg LevelMem.left hM2) par)
+    (hM2_left ▸ hpl)).weaken le_rfl fun _ _ ⟨hres, hfr2, hmodp, hM_fin⟩ =>
+      ⟨hres, hfr2, (hmod2.trans hmodp).mono (by simp), hM_fin⟩
 
 /-- Shared pointer-rewiring specification for `rotPreP aF bF` (`aF, bF < 2`),
 used by `rotP_spec` for both left and right rotations. -/
@@ -609,16 +562,10 @@ private theorem rotPreP_spec {aF bF id yid bid par : ℕ} {isLeft : Bool}
   have hbN : bid < nodeCount n := Nat.lt_succ_of_le hbid
   have hlt := field_addr_lt_frontier hfr
   set S := [id, yid, bid, par].filter (· ≠ 0)
-  have hidS : id ∈ S := List.mem_filter.mpr ⟨by simp, decide_eq_true (by omega)⟩
-  let lb := levelBase base n ℓ
-  let N := nodeCount n
-  let d4 : Fin 4 → ℕ := ![lb, N, n, id]
-  change ProgSpec w (rotPreP aF bF d4) s 12 _
-  dsimp only [rotPreP, d4]
+  dsimp only [rotPreP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
-  refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (2 + 0)))))))))
+  refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + 2))))))))
     (by decide) (fun _ _ h => h) ?_
-  -- Read `y`, `b`, and `p`, then detach `y` and reattach `b` under `id`.
   refine ProgSpec.read_bind (hlt bF (by omega) id hidN) ?_
   rw [hy_eq]
   refine ProgSpec.read_bind (hlt aF (by omega) yid hyN) ?_
@@ -626,24 +573,26 @@ private theorem rotPreP_spec {aF bF id yid bid par : ℕ} {isLeft : Bool}
   refine ProgSpec.read_bind (hlt 2 (by decide) id hidN) ?_
   rw [hp_eq]
   refine ProgSpec.write_bind (hlt bF (by omega) id hidN) (by fits) ?_
-  set m0 := Function.update s.mem (lb + bF * N + id) bid
-  have hM0 : LevelMem.ofMem n base ℓ m0 = (LevelMem.ofMem n base ℓ s.mem).setF bF id bid :=
+  set m₀' := Function.update s.mem (levelBase base n ℓ + bF * nodeCount n + id) bid
+  have hM0 : LevelMem.ofMem n base ℓ m₀' = (LevelMem.ofMem n base ℓ s.mem).setF bF id bid :=
     LevelMem.ofMem_update_field (by omega) hidN
-  have hmod0 : OnlyModNodes base n ℓ S s.mem m0 := OnlyModNodes.of_update (by omega) hidS
+  have hmod0 : OnlyModNodes base n ℓ S s.mem m₀' :=
+    OnlyModNodes.of_update (by omega) (by simp [S, Nat.ne_of_gt hid1])
   by_cases hbp : 0 < bid
   · have hb0 : bid ≠ 0 := by omega
     simp only [hbp, ↓reduceIte]
-    refine ProgSpec.write_bind (hlt 2 (by decide) bid hbN) (hwords.of_le (by omega)) ?_
+    refine ProgSpec.write_bind (hlt 2 (by decide) bid hbN) (by fits) ?_
     refine rotPreP_writeTail_spec hfr hwords haF hid1 hid2 hy1 hy2 hpar hpar_ne_id hpar_ne_y hpl
       ((hmod0.trans (OnlyModNodes.of_update (S := S) (by decide) (by simp [S, hb0]))).mono
         (by simp [S])) ?_
     rw [LevelMem.ofMem_update_field (by decide) hbN, hM0]
     simp only [hb0, ↓reduceIte]
-  · have hb0 : bid = 0 := by omega
-    simp only [hbp, ↓reduceIte]
-    refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + 2))) (by decide) (fun _ _ h => h) ?_
-    exact rotPreP_writeTail_spec hfr hwords haF hid1 hid2 hy1 hy2 hpar hpar_ne_id hpar_ne_y hpl
-      hmod0 (by simp only [hb0, ↓reduceIte, hM0])
+  · simp only [hbp, ↓reduceIte]
+    refine ProgSpec.weaken (by decide) (fun _ _ h => h)
+      (rotPreP_writeTail_spec hfr hwords haF hid1 hid2 hy1 hy2 hpar hpar_ne_id hpar_ne_y hpl
+        hmod0 ?_)
+    rw [hM0]
+    simp only [show bid = 0 by omega, ↓reduceIte]
 
 /-- Matches-preservation helper after `rotPreP`, parameterized by rotation direction `dir`. -/
 private theorem rotP_pre_matches {id yid par : ℕ} {dir : Side} {isLeft : Bool}
@@ -679,94 +628,58 @@ private theorem rotP_pre_matches {id yid par : ℕ} {dir : Side} {isLeft : Bool}
     ha_b _ h (root_mem_inorder_of_ne_zero (Nat.ne_of_gt (hma.mem_bounds h).1))
   have hb_nc : b.root ∉ c.inorder := fun h =>
     hb_c _ (root_mem_inorder_of_ne_zero (Nat.ne_of_gt (hmc.mem_bounds h).1)) h
-  have hin_mem : ∀ x, x ∈ (mkPair dir id a (mkPair dir yid b c)).inorder ↔
-      x ∈ a.inorder ∨ x = id ∨ x ∈ b.inorder ∨ x = yid ∨ x ∈ c.inorder := fun x => by
-    rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
   have hidN : id < nodeCount n := Nat.lt_succ_of_le hid2
   have hyN : yid < nodeCount n := Nat.lt_succ_of_le hy2
   have hbN := hmb.root_lt_nodeCount
-  have hb3 : b.root ≤ 3 * n := Nat.le_of_lt_succ hbN
-  have hpar3 : par ≤ 3 * n := hpl.le_bound_all
+  have hpar3 := hpl.le_bound_all
   have hparN : par < nodeCount n := Nat.lt_succ_of_le hpar3
   have hpar_not : par ∉ (mkPair dir id a (mkPair dir yid b c)).inorder :=
     hpl.not_mem_of_pos fun x hx => by
-      rcases (hin_mem x).mp hx with ha | rfl | hb | rfl | hc
-      · exact (hma.mem_bounds ha).1
-      · exact hid1
-      · exact (hmb.mem_bounds hb).1
-      · exact hy1
-      · exact (hmc.mem_bounds hc).1
-  have hpar_ne_id : par ≠ id := fun h => hpar_not ((hin_mem par).mpr (Or.inr (Or.inl h)))
-  have hpar_ne_y : par ≠ yid := fun h =>
-    hpar_not ((hin_mem par).mpr (Or.inr (Or.inr (Or.inr (Or.inl h)))))
-  have hpar_na : par ∉ a.inorder := fun h => hpar_not ((hin_mem par).mpr (Or.inl h))
-  have hpar_nb : par ∉ b.inorder := fun h =>
-    hpar_not ((hin_mem par).mpr (Or.inr (Or.inr (Or.inl h))))
-  have hpar_nc : par ∉ c.inorder := fun h =>
-    hpar_not ((hin_mem par).mpr (Or.inr (Or.inr (Or.inr (Or.inr h)))))
-  have hS_sub : ∀ i ∈ [id, yid, b.root, par].filter (· ≠ 0), i < nodeCount n := fun i hi => by
-    have hi' := (List.mem_filter.mp hi).1
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hi'
-    rcases hi' with rfl | rfl | rfl | rfl <;> assumption
-  -- Invoke `rotPreP_spec` and lift `Matches` for `a`, `b`, `c` into the post-rewire state.
+      simp only [mkPair_mem_inorder_iff] at hx
+      rcases hx with ha | rfl | hb | rfl | hc
+      exacts [(hma.mem_bounds ha).1, hid1, (hmb.mem_bounds hb).1, hy1, (hmc.mem_bounds hc).1]
+  simp only [mkPair_mem_inorder_iff, not_or] at hpar_not
+  obtain ⟨hpar_na, hpar_ne_id, hpar_nb, hpar_ne_y, hpar_nc⟩ := hpar_not
+  have hS_sub : ∀ i ∈ [id, yid, b.root, par].filter (· ≠ 0), i < nodeCount n := by
+    simp [hidN, hyN, hbN, hparN]
   have hpre := rotPreP_spec (w := w) (aF := dir.field) (bF := dir.flip.field) (id := id)
     (yid := yid) (bid := b.root) (par := par) (isLeft := isLeft) hfr hwords
-    dir.field_lt_two dir.flip.field_lt_two hid1 hid2 hy1 hy2 hb3 hpar3
+    dir.field_lt_two dir.flip.field_lt_two hid1 hid2 hy1 hy2 (Nat.le_of_lt_succ hbN) hpar3
     hpar_ne_id hpar_ne_y (mem_child_of_ofMem dir.flip hidN hBx) (mem_child_of_ofMem dir hyN hAy)
     (mem_parent_of_ofMem hidN hPx)
-    (by
-      by_cases hp0 : par = 0
-      · exact Or.inl hp0
-      · right
-        cases isLeft with
-        | true =>
-          have hceq := hpl.child_eq hp0
-          rw [mkPair_root] at hceq
-          simpa only [↓reduceIte] using hceq
-        | false =>
-          have hln := hpl.left_not_mem hp0 rfl
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          exact fun h => hln ((hin_mem _).mpr (Or.inr (Or.inl h))))
+    (or_iff_not_imp_left.mpr fun hp0 => by
+      cases isLeft
+      · exact fun h => hpl.left_not_mem hp0 rfl
+          ((mkPair_mem_inorder_iff ..).mpr (Or.inr (Or.inl h)))
+      · simpa only [↓reduceIte, mkPair_root] using hpl.child_eq hp0)
   refine ⟨hpar_ne_id, hpar_ne_y, hpar_nb, hpre.weaken le_rfl ?_⟩
   rintro res s₁ ⟨hres, hfr1, hmod1, hM1_eq⟩
   obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask hS_sub (by simp) hnil hown
   have hmb1 : b.Matches n (LevelMem.ofMem n base ℓ s₁.mem) id := by
-    rw [hM1_eq]
-    dsimp only [LevelMem.rotPreMem, LevelMem.rotPreMemCore]
-    have hm1 : b.Matches n (if b.root = 0 then
-        (LevelMem.ofMem n base ℓ s.mem).setF dir.flip.field id b.root
-      else ((LevelMem.ofMem n base ℓ s.mem).setF dir.flip.field id b.root).setF 2 b.root id)
-      id := by
-      cases b with
-      | nil => trivial
-      | node bid bl br =>
-        have hb0 : bid ≠ 0 := Nat.ne_of_gt hmb.pos
-        simp only [NodeTree.root, hb0, ↓reduceIte]
-        exact LevelMem.matches_setF_parent_root (by simp) hnd_b
-          (LevelMem.matches_setF_of_notMem (by cases dir <;> decide) hni_b hmb)
-    have hm2 := LevelMem.matches_setF_of_notMem (k := 2) (v := par) (by decide) hny_b
-      (LevelMem.matches_setF_of_notMem (k := 2) (v := yid) (by decide) hni_b
-        (LevelMem.matches_setF_of_notMem (k := dir.field) (v := id)
-          (by cases dir <;> decide) hny_b hm1))
-    by_cases hp0 : par = 0
-    · simp only [hp0, ↓reduceIte]
-      simpa only [hp0] using hm2
-    · cases isLeft <;> simp only [hp0, Bool.false_eq_true, ↓reduceIte] <;>
-        exact LevelMem.matches_setF_of_notMem (by decide) hpar_nb hm2
-  have hpres_disj : ∀ {t : NodeTree} {p : ℕ}, id ∉ t.inorder → yid ∉ t.inorder →
-      b.root ∉ t.inorder → par ∉ t.inorder →
-      t.Matches n (LevelMem.ofMem n base ℓ s.mem) p →
+    cases b with
+    | nil => trivial
+    | node bid bl br =>
+      rw [hM1_eq]
+      dsimp only [LevelMem.rotPreMem, LevelMem.rotPreMemCore, NodeTree.root]
+      simp only [Nat.ne_of_gt hmb.pos, ↓reduceIte]
+      have hm2 : (NodeTree.node bid bl br).Matches n
+          ((((((LevelMem.ofMem n base ℓ s.mem).setF dir.flip.field id bid).setF 2 bid id).setF
+            dir.field yid id).setF 2 id yid).setF 2 yid par) id :=
+        LevelMem.matches_setF_of_notMem (by decide) hny_b
+          (LevelMem.matches_setF_of_notMem (by decide) hni_b
+            (LevelMem.matches_setF_of_notMem (Nat.lt_trans dir.field_lt_two (by decide)) hny_b
+              (LevelMem.matches_setF_parent_root (by simp) hnd_b
+                (LevelMem.matches_setF_of_notMem (Nat.lt_trans dir.flip.field_lt_two (by decide))
+                  hni_b hmb))))
+      split_ifs <;>
+        first | exact hm2 | exact LevelMem.matches_setF_of_notMem (by decide) hpar_nb hm2
+  have hpres {t : NodeTree} {p : ℕ} (h : ∀ x ∈ [id, yid, b.root, par], x ∉ t.inorder)
+      (ht : t.Matches n (LevelMem.ofMem n base ℓ s.mem) p) :
       t.Matches n (LevelMem.ofMem n base ℓ s₁.mem) p :=
-    fun h1 h2 h3 h4 ht => hmod1.preserves_tree hS_sub (fun i hi hmem => by
-      simp only [List.mem_filter, List.mem_cons, List.not_mem_nil, or_false] at hmem
-      rcases hmem.1 with rfl | rfl | rfl | rfl
-      · exact h1 hi
-      · exact h2 hi
-      · exact h3 hi
-      · exact h4 hi) ht
+    hmod1.preserves_tree hS_sub (fun i hi hm => h i (List.mem_filter.mp hm).1 hi) ht
   exact ⟨hres, hfr1, hmod1, hM1_eq, hnil1, hown1,
-    hpres_disj hni_a hny_a hb_na hpar_na hma, hmb1,
-    hpres_disj hni_c hny_c hb_nc hpar_nc hmc⟩
+    hpres (by simp [hni_a, hny_a, hb_na, hpar_na]) hma, hmb1,
+    hpres (by simp [hni_c, hny_c, hb_nc, hpar_nc]) hmc⟩
 
 /-- Parent-link and parent-preservation check after a rotation in direction `dir`. -/
 private theorem rotP_post_parentLink {id yid par : ℕ} {dir : Side} {isLeft : Bool}
@@ -782,13 +695,13 @@ private theorem rotP_post_parentLink {id yid par : ℕ} {dir : Side} {isLeft : B
     dsimp only [M_2, LevelMem.rotPreMemCore]
     rw [LevelMem.setF_child_ne_node hpar_ne_y, LevelMem.setF_child_ne_node hpar_ne_id,
       LevelMem.setF_child_ne_node hpar_ne_y,
-      LevelMem.apply_ite_setF (fun M => M.child d par)
+      LevelMem.apply_ite_setF (·.child d par)
         (LevelMem.setF_child_ne_field (Nat.ne_of_gt d.field_lt_two)),
       LevelMem.setF_child_ne_node hpar_ne_id]
   have h2L : M_2.left par = M₀.left par := h2child .left
   have h2R : M_2.right par = M₀.right par := h2child .right
-  have h2aux : ∀ f : LevelMem n → ℕ,
-      (∀ (M : LevelMem n) k i v, k < 3 → f (M.setF k i v) = f M) → f M_2 = f M₀ := fun f hf => by
+  have h2aux (f : LevelMem n → ℕ)
+      (hf : ∀ (M : LevelMem n) k i v, k < 3 → f (M.setF k i v) = f M) : f M_2 = f M₀ := by
     dsimp only [M_2, LevelMem.rotPreMemCore]
     rw [hf _ _ _ _ (by decide), hf _ _ _ _ (by decide),
       hf _ _ _ _ (Nat.lt_succ_of_lt dir.field_lt_two),
@@ -797,37 +710,25 @@ private theorem rotP_post_parentLink {id yid par : ℕ} {dir : Side} {isLeft : B
   have h2H := h2aux (·.height par) fun _ _ _ _ hk => (LevelMem.setF_aux_of_lt_three hk).1
   have h2S := h2aux (·.sz par) fun _ _ _ _ hk => (LevelMem.setF_aux_of_lt_three hk).2.1
   have h2M := h2aux (·.mask par) fun _ _ _ _ hk => (LevelMem.setF_aux_of_lt_three hk).2.2
-  have h2P : par ≠ 0 → M_2.parent par = M₀.parent par := fun hp0 => by
+  have h2P (hp0 : par ≠ 0) : M_2.parent par = M₀.parent par := by
     have hne_b : par ≠ b.root := fun h => hpar_nb (h ▸ root_mem_inorder_of_ne_zero (h ▸ hp0))
     dsimp only [M_2, LevelMem.rotPreMemCore]
     rw [LevelMem.setF_parent_ne_node hpar_ne_y, LevelMem.setF_parent_ne_node hpar_ne_id,
       LevelMem.setF_parent_ne_node hpar_ne_y,
       LevelMem.apply_ite_setF (·.parent par) (LevelMem.setF_parent_ne_node hne_b),
       LevelMem.setF_parent_ne_node hpar_ne_id]
-  -- Assemble both `ParentLink` and `ParPreserved` for `M_fin`.
-  constructor
-  · refine ⟨hpl.pos, hpl.le_bound, fun hp0 => hin_eq ▸ hpl.not_mem hp0, fun hp0 => ?_,
-      fun hp0 hf => ?_⟩
-    · cases isLeft <;>
+  refine ⟨⟨hpl.pos, hpl.le_bound, fun hp0 => hin_eq ▸ hpl.not_mem hp0,
+    fun hp0 => by
+      cases isLeft <;>
         simp [hrt_new, hp_eq.left_eq, hp_eq.right_eq, hM1_eq, LevelMem.rotPreMem, hp0,
-          LevelMem.setF]
-    · rw [hin_eq, hp_eq.left_eq, hM1_eq]
-      dsimp only [LevelMem.rotPreMem]
-      simp only [hp0, hf, Bool.false_eq_true, ↓reduceIte, LevelMem.setF, Nat.one_ne_zero,
-        false_and]
-      exact h2L.symm ▸ hpl.left_not_mem hp0 hf
-  · refine ⟨fun hp0 => ?_, fun hp0 => ?_, fun hp0 => ?_, fun hp0 => ?_, fun hp0 => ?_⟩
-    · rw [hp_eq.parent_eq, hM1_eq]
-      cases isLeft <;> simp [LevelMem.rotPreMem, hp0, LevelMem.setF, M_2, h2P hp0]
-    · rw [hp_eq.height_eq, hM1_eq]
-      cases isLeft <;> simp [LevelMem.rotPreMem, hp0, LevelMem.setF, M_2, h2H]
-    · rw [hp_eq.sz_eq, hM1_eq]
-      cases isLeft <;> simp [LevelMem.rotPreMem, hp0, LevelMem.setF, M_2, h2S]
-    · rw [hp_eq.mask_eq, hM1_eq]
-      cases isLeft <;> simp [LevelMem.rotPreMem, hp0, LevelMem.setF, M_2, h2M]
-    · cases isLeft
-      · simp [hp_eq.left_eq, hM1_eq, LevelMem.rotPreMem, hp0, LevelMem.setF, M_2, h2L]
-      · simp [hp_eq.right_eq, hM1_eq, LevelMem.rotPreMem, hp0, LevelMem.setF, M_2, h2R]
+          LevelMem.setF],
+    fun hp0 hf => by
+      simpa [hin_eq, hp_eq.left_eq, hM1_eq, LevelMem.rotPreMem, hp0, hf, LevelMem.setF,
+        M_2, h2L] using hpl.left_not_mem hp0 hf⟩, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> intro hp0 <;> cases isLeft <;>
+    simp [hp_eq.parent_eq, hp_eq.height_eq, hp_eq.sz_eq, hp_eq.mask_eq, hp_eq.left_eq,
+      hp_eq.right_eq, hM1_eq, LevelMem.rotPreMem, hp0, LevelMem.setF, M_2, h2P hp0, h2H, h2S, h2M,
+      h2L, h2R]
 
 /-- Unified specification of `rotLeftP` (`dir = .left`) and `rotRightP` (`dir = .right`),
 with `memoryCost ≤ 36`. -/
@@ -872,66 +773,48 @@ private theorem rotP_spec {id yid par : ℕ} {dir : Side} {isLeft : Bool}
       pure y) := by
     cases dir <;> simp [Side.rotProg, Side.field, Side.flip, rotLeftP, rotRightP]
   rw [hprog]
-  refine ProgSpec.weaken (C₁ := 12 + (12 + (12 + 0))) (by decide) (fun _ _ h => h) ?_
-  -- Step 1: rewire pointers via `rotPreP`.
-  refine ProgSpec.bind hpre ?_
-  rintro yres s₁ ⟨hyres, hfr1, hmod1, hM1_eq, hnil1, hown1, hma1, hmb1, hmc1⟩
-  rw [hyres]
+  refine ProgSpec.weaken (C₁ := 12 + (12 + (12 + 0))) (by decide) (fun _ _ h => h)
+    (ProgSpec.bind hpre ?_)
+  rintro y s₁ ⟨hy_res, hfr1, hmod1, hM1_eq, hnil1, hown1, hma1, hmb1, hmc1⟩
+  rw [hy_res]
   obtain ⟨hidA1, hidB1, hidP1⟩ :=
     LevelMem.rotM1_id_fields (broot := b.root) (dir := dir) (isLeft := isLeft)
       (M₀ := LevelMem.ofMem n base ℓ s.mem) hid_ne_y hpar_ne_id
-  rw [← hM1_eq, hAx] at hidA1
-  rw [← hM1_eq] at hidB1 hidP1
-  -- Step 2: recompute the lowered node `id`.
   refine ProgSpec.bind (recomputeNodeP_spec_mkPair (dir := dir) (hfr1 ▸ hfr) hwords hnil1 hown1
-    hid1 hid2 hidA1 hidB1 hidP1 hma1 hmb1 hni_a hni_b hht_a hht_b (by omega)) ?_
+    hid1 hid2 (hM1_eq.symm ▸ hAx ▸ hidA1) (hM1_eq.symm ▸ hidB1) (hM1_eq.symm ▸ hidP1) hma1 hmb1
+    hni_a hni_b hht_a hht_b (by omega)) ?_
   rintro _ s₂ ⟨hfr2, hmod2, hm_id⟩
-  have hS_id : ∀ i ∈ [id], i < nodeCount n := fun _ hi => (List.mem_singleton.mp hi) ▸ hidN
-  have h0_nid : 0 ∉ ([id] : List ℕ) := fun h => Nat.ne_of_lt hid1 (List.mem_singleton.mp h)
-  obtain ⟨hnil2, hown2⟩ := hmod2.preserves_nilZero_ownMask hS_id h0_nid hnil1 hown1
-  have hmc2 := hmod2.preserves_tree_single hidN hni_c hmc1
+  have hS_id : ∀ i ∈ [id], i < nodeCount n := List.forall_mem_singleton.mpr hidN
+  obtain ⟨hnil2, hown2⟩ := hmod2.preserves_nilZero_ownMask hS_id
+    (by simp [(Nat.ne_of_gt hid1).symm]) hnil1 hown1
   have hy_eq2 := hmod2.ofMem_eq_of_notMem hS_id (j := yid) (by simp [hid_ne_y.symm])
   obtain ⟨hyA1, hyB1, hyP1⟩ :=
     LevelMem.rotM1_yid_fields (broot := b.root) (dir := dir) (isLeft := isLeft)
       (M₀ := LevelMem.ofMem n base ℓ s.mem) hid_ne_y hpar_ne_y
   rw [← hM1_eq] at hyA1 hyB1 hyP1
-  have hyA2 : (LevelMem.ofMem n base ℓ s₂.mem).child dir yid = (mkPair dir id a b).root := by
-    cases dir with
-    | left => exact hy_eq2.left_eq.trans (hyA1.trans (mkPair_root ..).symm)
-    | right => exact hy_eq2.right_eq.trans (hyA1.trans (mkPair_root ..).symm)
-  have hyB2 : (LevelMem.ofMem n base ℓ s₂.mem).child dir.flip yid = c.root := by
-    cases dir with
-    | left => exact hy_eq2.right_eq.trans (hyB1.trans hBy)
-    | right => exact hy_eq2.left_eq.trans (hyB1.trans hBy)
-  have hyP2' : (LevelMem.ofMem n base ℓ s₂.mem).parent yid = par := hy_eq2.parent_eq.trans hyP1
-  have hny_ab : yid ∉ (mkPair dir id a b).inorder := fun h => by
-    rcases (mkPair_mem_inorder_iff dir id yid a b).mp h with h1 | h2 | h3
-    · exact hny_a h1
-    · exact hid_ne_y h2.symm
-    · exact hny_b h3
-  -- Step 3: recompute the promoted root `yid` and finalize framing and parent preservation.
+  have hsz_y : (mkPair dir id a b).vertCount n + c.vertCount n + 1 ≤ 4 * n + 32 := by
+    rw [mkPair_vertCount]
+    split_ifs <;> omega
+  have hch (d : Side) : (LevelMem.ofMem n base ℓ s₂.mem).child d yid =
+      (LevelMem.ofMem n base ℓ s₁.mem).child d yid := by
+    cases d
+    exacts [hy_eq2.left_eq, hy_eq2.right_eq]
   refine ProgSpec.bind (recomputeNodeP_spec_mkPair (dir := dir) (hfr2 ▸ hfr1 ▸ hfr) hwords
-    hnil2 hown2 hy1 hy2 hyA2 hyB2 hyP2' hm_id hmc2 hny_ab hny_c
-    (mkPair_ht dir id a b ▸ hht_ab) hht_c
-    (by rw [mkPair_vertCount]; split_ifs <;> omega)) ?_
+    hnil2 hown2 hy1 hy2 ((hch dir).trans (hyA1.trans (mkPair_root dir id a b).symm))
+    ((hch dir.flip).trans (hyB1.trans hBy))
+    (hy_eq2.parent_eq.trans hyP1) hm_id (hmod2.preserves_tree_single hidN hni_c hmc1)
+    (by simp [mkPair_mem_inorder_iff, hny_a, hid_ne_y.symm, hny_b]) hny_c
+    (mkPair_ht dir id a b ▸ hht_ab) hht_c hsz_y) ?_
   rintro _ s₃ ⟨hfr3, hmod3, hm_y⟩
-  have hmod_all : OnlyModNodes base n ℓ ([id, yid, b.root, par].filter (· ≠ 0)) s.mem s₃.mem :=
-    ((hmod1.trans hmod2).trans hmod3).mono fun i hi => by
-      simp only [List.mem_append, List.mem_singleton] at hi
-      rcases hi with (h | rfl) | rfl
-      · exact h
-      · simp
-        omega
-      · simp
-        omega
-  have hp_eq := ((hmod2.trans hmod3).mono (S₂ := [id, yid]) (by simp)).ofMem_eq_of_notMem
-    (fun _ hi => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
-      rcases hi with rfl | rfl <;> assumption)
-    (j := par) (by simp [hpar_ne_id, hpar_ne_y])
+  have hp_eq := (hmod2.trans hmod3).ofMem_eq_of_notMem (by simp [hidN, hyN]) (j := par)
+    (by simp [hpar_ne_id, hpar_ne_y])
   obtain ⟨hpl', hpres'⟩ := rotP_post_parentLink hpar_ne_id hpar_ne_y hpar_nb hpl
     (mkPair_rot_inorder dir id yid a b c) (mkPair_root dir yid _ c) hM1_eq hp_eq.toStructEqAt
-  exact ProgSpec.pure ⟨rfl, hfr3.trans (hfr2.trans hfr1), hmod_all, hm_y, hpl', hpres'⟩
+  refine ProgSpec.pure ⟨rfl, hfr3.trans (hfr2.trans hfr1),
+    ((hmod1.trans hmod2).trans hmod3).mono fun i hi => ?_, hm_y, hpl', hpres'⟩
+  simp only [List.mem_append, List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
+    decide_eq_true_eq] at hi ⊢
+  omega
 
 end RecomputeAndRotate
 
@@ -957,38 +840,6 @@ section RebalanceVerification
 
 variable {w base n ℓ : ℕ}
 
-private theorem rebalance_read_child_hts {cid C : ℕ} {l r : NodeTree}
-    {s : Memory.State} {Post : ℕ → Memory.State → Prop}
-    {k : ℕ → ℕ → ℕ → ℕ → Memory.Prog ℕ}
-    (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier)
-    (hnil : (LevelMem.ofMem n base ℓ s.mem).NilZero) (hcN : cid < nodeCount n)
-    (hL : (LevelMem.ofMem n base ℓ s.mem).left cid = l.root)
-    (hR : (LevelMem.ofMem n base ℓ s.mem).right cid = r.root)
-    (hml : l.Matches n (LevelMem.ofMem n base ℓ s.mem) cid)
-    (hmr : r.Matches n (LevelMem.ofMem n base ℓ s.mem) cid)
-    (hcont : ProgSpec w (k l.root r.root l.ht r.ht) s C Post) :
-    ProgSpec w (do
-      let cL ← Memory.read (levelBase base n ℓ + cid)
-      let cR ← Memory.read (levelBase base n ℓ + nodeCount n + cid)
-      let hcL ← Memory.read (levelBase base n ℓ + 3 * nodeCount n + cL)
-      let hcR ← Memory.read (levelBase base n ℓ + 3 * nodeCount n + cR)
-      k cL cR hcL hcR) s (4 + C) Post := by
-  refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + C)))) (by omega) (fun _ _ h => h) ?_
-  refine ProgSpec.read_bind
-    (by simpa only [Nat.zero_mul, Nat.add_zero] using
-      field_addr_lt_frontier hfr 0 (by decide) cid hcN) ?_
-  rw [mem_left_of_ofMem hcN hL]
-  refine ProgSpec.read_bind
-    (by simpa only [Nat.one_mul] using field_addr_lt_frontier hfr 1 (by decide) cid hcN) ?_
-  rw [mem_right_of_ofMem hcN hR]
-  refine ProgSpec.read_bind
-    (field_addr_lt_frontier hfr 3 (by decide) l.root hml.root_lt_nodeCount) ?_
-  rw [mem_height_of_matches hnil hml]
-  refine ProgSpec.read_bind
-    (field_addr_lt_frontier hfr 3 (by decide) r.root hmr.root_lt_nodeCount) ?_
-  rw [mem_height_of_matches hnil hmr]
-  exact hcont
-
 private theorem rebalance_onlyMod_single {id cid par : ℕ} {t mid : NodeTree}
     {m₀ m₁ m₂ : ℕ → ℕ}
     (hmod1 : OnlyModNodes base n ℓ [id] m₀ m₁)
@@ -999,13 +850,9 @@ private theorem rebalance_onlyMod_single {id cid par : ℕ} {t mid : NodeTree}
   (hmod1.trans hmod2).mono fun i hi => by
     simp only [List.mem_append, List.mem_filter, List.mem_cons,
       List.not_mem_nil, or_false, decide_eq_true_eq] at hi ⊢
-    rcases hi with rfl | ⟨h1, hne⟩
-    · exact Or.inl hid
-    · rcases h1 with rfl | rfl | rfl | rfl
-      · exact Or.inl hid
-      · exact Or.inl hcid
-      · exact Or.inl (hmid _ (root_mem_inorder_of_ne_zero hne))
-      · exact Or.inr ⟨rfl, hne⟩
+    rcases hi with rfl | ⟨rfl | rfl | rfl | rfl, hne⟩
+    exacts [Or.inl hid, Or.inl hid, Or.inl hcid,
+      Or.inl (hmid _ (root_mem_inorder_of_ne_zero hne)), Or.inr ⟨rfl, hne⟩]
 
 private theorem rebalance_onlyMod_double {id cid zid par : ℕ} {t m1 m2 : NodeTree}
     {s₀ s₁ s₂ s₃ : ℕ → ℕ}
@@ -1018,48 +865,24 @@ private theorem rebalance_onlyMod_double {id cid zid par : ℕ} {t m1 m2 : NodeT
   ((hmod1.trans hmod2).trans hmod3).mono fun i hi => by
     simp only [List.mem_append, List.mem_filter, List.mem_cons,
       List.not_mem_nil, or_false, decide_eq_true_eq] at hi ⊢
-    rcases hi with (rfl | ⟨h1, hne⟩) | ⟨h2, hne⟩
-    · exact Or.inl hid
-    · rcases h1 with rfl | rfl | rfl | rfl
-      · exact Or.inl hcid
-      · exact Or.inl hzid
-      · exact Or.inl (hm1 _ (root_mem_inorder_of_ne_zero hne))
-      · exact Or.inl hid
-    · rcases h2 with rfl | rfl | rfl | rfl
-      · exact Or.inl hid
-      · exact Or.inl hzid
-      · exact Or.inl (hm2 _ (root_mem_inorder_of_ne_zero hne))
-      · exact Or.inr ⟨rfl, hne⟩
+    rcases hi with (rfl | ⟨rfl | rfl | rfl | rfl, hne⟩) | ⟨rfl | rfl | rfl | rfl, hne⟩
+    exacts [Or.inl hid, Or.inl hcid, Or.inl hzid,
+      Or.inl (hm1 _ (root_mem_inorder_of_ne_zero hne)), Or.inl hid, Or.inl hid, Or.inl hzid,
+      Or.inl (hm2 _ (root_mem_inorder_of_ne_zero hne)), Or.inr ⟨rfl, hne⟩]
 
 private theorem parPreserved_child_outer {id : ℕ} {dir : Side} {M₁ M₂ : LevelMem n}
     (hid1 : 1 ≤ id) (hpres : ParPreserved M₁ M₂ id (dir == .right)) :
     M₂.parent id = M₁.parent id ∧ M₂.child dir id = M₁.child dir id := by
-  have hne : id ≠ 0 := by omega
+  have hne : id ≠ 0 := Nat.ne_of_gt hid1
   refine ⟨hpres.parent_eq hne, ?_⟩
   have hOut := hpres.otherChild_eq hne
-  cases dir with
-  | left =>
-    have hbeq : (Side.left == Side.right) = false := by decide
-    simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hOut
-    exact hOut
-  | right =>
-    have hbeq : (Side.right == Side.right) = true := by decide
-    simp only [hbeq, ↓reduceIte] at hOut
-    exact hOut
+  cases dir <;> simpa [LevelMem.child] using hOut
 
 private theorem parentLink_child_inner {id : ℕ} {dir : Side} {t : NodeTree} {M : LevelMem n}
     (hid1 : 1 ≤ id) (hpl : ParentLink n M id t (dir == .right)) :
     M.child dir.flip id = t.root := by
-  have hpe := hpl.child_eq (by omega)
-  cases dir with
-  | left =>
-    have hbeq : (Side.left == Side.right) = false := by decide
-    simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hpe
-    exact hpe
-  | right =>
-    have hbeq : (Side.right == Side.right) = true := by decide
-    simp only [hbeq, ↓reduceIte] at hpe
-    exact hpe
+  have hpe := hpl.child_eq (Nat.ne_of_gt hid1)
+  cases dir <;> simpa [LevelMem.child, Side.flip] using hpe
 
 private theorem rot_double_mid_preserve {id cid zid par : ℕ} {dir : Side}
     {outer m1 m2 far : NodeTree} {m₁ m₂ : ℕ → ℕ} {isLeft : Bool}
@@ -1077,44 +900,42 @@ private theorem rot_double_mid_preserve {id cid zid par : ℕ} {dir : Side}
     outer.Matches n (LevelMem.ofMem n base ℓ m₂) id ∧
     (LevelMem.ofMem n base ℓ m₂).StructEqAt (LevelMem.ofMem n base ℓ m₁) par := by
   obtain ⟨hni_o, _, _, _, ho_c⟩ := (mkPair_nodup_iff dir id outer _).mp hnd
-  have hS_sub : ∀ i ∈ [cid, zid, m2.root, id].filter (· ≠ 0), i < nodeCount n := fun i hi => by
-    have hi' := (List.mem_filter.mp hi).1
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hi'
-    rcases hi' with rfl | rfl | rfl | rfl <;> assumption
+  have hS_sub : ∀ i ∈ [cid, zid, m2.root, id].filter (· ≠ 0), i < nodeCount n := by
+    simp [hcidN, hzidN, hm2N, hidN]
   have hmem_hv : ∀ i ∈ [cid, zid, m2.root].filter (· ≠ 0),
-      i ∈ (mkPair dir cid (mkPair dir zid m1 m2) far).inorder := fun i hi => by
-    simp only [List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
-      decide_eq_true_eq] at hi
-    rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
-    rcases hi.1 with rfl | rfl | rfl
-    · exact Or.inr (Or.inl rfl)
-    · exact Or.inl (Or.inr (Or.inl rfl))
-    · exact Or.inl (Or.inr (Or.inr (root_mem_inorder_of_ne_zero hi.2)))
+      i ∈ (mkPair dir cid (mkPair dir zid m1 m2) far).inorder := by
+    intro i hi
+    obtain ⟨h1, hne⟩ := List.mem_filter.mp hi
+    rcases List.mem_cons.mp h1 with rfl | h2
+    · simp [mkPair_mem_inorder_iff]
+    · rcases List.mem_cons.mp h2 with rfl | h3
+      · simp [mkPair_mem_inorder_iff]
+      · simp [mkPair_mem_inorder_iff, List.mem_singleton.mp h3,
+          root_mem_inorder_of_ne_zero (List.mem_singleton.mp h3 ▸ of_decide_eq_true hne)]
   have hpar_nS : par ∉ [cid, zid, m2.root, id].filter (· ≠ 0) := fun hmem => by
-    by_cases hp0 : par = 0
-    · subst hp0
-      simp at hmem
-    · simp only [List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
-        decide_eq_true_eq] at hmem
-      apply hpl.not_mem hp0
-      rw [mkPair_mem_inorder_iff]
-      rcases hmem.1 with rfl | rfl | rfl | rfl
-      · exact Or.inr (Or.inr (hmem_hv _ (by simp [hmem.2])))
-      · exact Or.inr (Or.inr (hmem_hv _ (by simp [hmem.2])))
-      · exact Or.inr (Or.inr (hmem_hv _ (by simp [hmem.2])))
-      · exact Or.inr (Or.inl rfl)
-  have hp_eq := hmod2.ofMem_eq_of_notMem hS_sub hpar_nS
+    obtain ⟨h1, hp0⟩ := List.mem_filter.mp hmem
+    have hp0' : par ≠ 0 := of_decide_eq_true hp0
+    apply hpl.not_mem hp0'
+    rw [mkPair_mem_inorder_iff]
+    rcases List.mem_cons.mp h1 with rfl | h2
+    · exact Or.inr (Or.inr (hmem_hv _ (by simp [hp0'])))
+    · rcases List.mem_cons.mp h2 with rfl | h3
+      · exact Or.inr (Or.inr (hmem_hv _ (by simp [hp0'])))
+      · rcases List.mem_cons.mp h3 with rfl | h4
+        · exact Or.inr (Or.inr (hmem_hv _ (by simp [hp0'])))
+        · exact Or.inr (Or.inl (List.mem_singleton.mp h4))
   obtain ⟨hnil2, hown2⟩ := hmod2.preserves_nilZero_ownMask hS_sub (by simp) hnil1 hown1
-  refine ⟨hnil2, hown2,
-    hmod2.preserves_tree hS_sub (fun i hi hmem => by
-      simp only [List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
-        decide_eq_true_eq] at hmem
-      rcases hmem.1 with rfl | rfl | rfl | rfl
-      · exact ho_c _ hi (hmem_hv _ (by simp [hmem.2]))
-      · exact ho_c _ hi (hmem_hv _ (by simp [hmem.2]))
-      · exact ho_c _ hi (hmem_hv _ (by simp [hmem.2]))
-      · exact hni_o hi) hother,
-    hp_eq.toStructEqAt⟩
+  refine ⟨hnil2, hown2, hmod2.preserves_tree hS_sub (fun i hi hmem => ?_) hother,
+    (hmod2.ofMem_eq_of_notMem hS_sub hpar_nS).toStructEqAt⟩
+  obtain ⟨h1, hne⟩ := List.mem_filter.mp hmem
+  have hne' : i ≠ 0 := of_decide_eq_true hne
+  rcases List.mem_cons.mp h1 with rfl | h2
+  · exact ho_c _ hi (hmem_hv _ (by simp [hne']))
+  · rcases List.mem_cons.mp h2 with rfl | h3
+    · exact ho_c _ hi (hmem_hv _ (by simp [hne']))
+    · rcases List.mem_cons.mp h3 with rfl | h4
+      · exact ho_c _ hi (hmem_hv _ (by simp [hne']))
+      · exact hni_o (List.mem_singleton.mp h4 ▸ hi)
 
 private theorem mkPair_child_parentLink {id : ℕ} {M : LevelMem n} {dir : Side}
     {outer heavy : NodeTree}
@@ -1124,27 +945,21 @@ private theorem mkPair_child_parentLink {id : ℕ} {M : LevelMem n} {dir : Side}
     (hmHv : heavy.Matches n M id) :
     ParentLink n M id heavy (dir == .right) := by
   obtain ⟨_, hni_h, _, _, ho_h⟩ := (mkPair_nodup_iff dir id outer heavy).mp hnd
-  refine ⟨fun _ => hid1, fun _ => hid2, fun _ => hni_h, fun _ => ?_, fun _ hf => ?_⟩
-  · cases dir with
-    | left =>
-      have hbeq : (Side.left == Side.right) = false := by decide
-      simpa only [hbeq, Bool.false_eq_true, ↓reduceIte, LevelMem.child, Side.flip] using hHv
-    | right =>
-      have hbeq : (Side.right == Side.right) = true := by decide
-      simpa only [hbeq, ↓reduceIte, LevelMem.child, Side.flip] using hHv
-  · cases dir with
-    | right => simp at hf
-    | left =>
-      intro hmem
-      cases outer with
-      | nil =>
-        have h1 := (hmHv.mem_bounds hmem).1
-        simp only [LevelMem.child, NodeTree.root] at hOut
-        omega
-      | node oid _ _ =>
-        simp only [LevelMem.child, NodeTree.root] at hOut
-        rw [hOut] at hmem
-        exact ho_h oid (by simp [NodeTree.inorder]) hmem
+  refine ⟨fun _ => hid1, fun _ => hid2, fun _ => hni_h,
+    fun _ => by cases dir <;> simpa [LevelMem.child, Side.flip] using hHv,
+    fun _ hf => ?_⟩
+  cases dir with
+  | right => simp at hf
+  | left =>
+    intro hmem
+    cases outer with
+    | nil =>
+      have := (hmHv.mem_bounds hmem).1
+      simp only [LevelMem.child, NodeTree.root] at hOut
+      omega
+    | node oid _ _ =>
+      simp only [LevelMem.child, NodeTree.root] at hOut
+      exact ho_h oid (by simp [NodeTree.inorder]) (hOut ▸ hmem)
 
 /-- Common post-`recomputeNodeP` state invariants shared across the rebalance branch specs. -/
 private structure RebalancePre (w base n ℓ id par : ℕ) (s s₁ : Memory.State) : Prop where
@@ -1194,89 +1009,55 @@ private theorem rebalanceDouble_spec {id par cid zid : ℕ} {dir : Side} {isLeft
   obtain ⟨_, _, _, hnd_c, _⟩ := (mkPair_nodup_iff dir id outer _).mp hnd
   obtain ⟨hc1, hc2, hAc, hBc, hPc, _, _, _, hmMid, hmFar⟩ := mkPair_matches_iff.mp hmHv1
   obtain ⟨hz1, hz2, hAz, hBz, _, _, _, _, hm1, hm2⟩ := mkPair_matches_iff.mp hmMid
-  have hidN : id < nodeCount n := Nat.lt_succ_of_le hid2
-  have hcidN : cid < nodeCount n := Nat.lt_succ_of_le hc2
-  have hzidN : zid < nodeCount n := Nat.lt_succ_of_le hz2
   have hpl_c := mkPair_child_parentLink hnd hid1 hid2 hOut1
     (hHv1.trans (mkPair_root dir cid _ _).symm) hmHv1
   have hht_hv' : max (max m1.ht m2.ht + 1) far.ht + 1 ≤ 3 * n + 7 :=
     mkPair_ht dir zid m1 m2 ▸ mkPair_ht dir cid (mkPair dir zid m1 m2) far ▸ hht_hv
-  have hsz_c : far.vertCount n + m2.vertCount n + m1.vertCount n + 2 ≤ 4 * n + 32 := by
-    rw [mkPair_vertCount, mkPair_vertCount] at hsz
-    omega
-  -- Step 1: inner rotation at `cid` in direction `dir.flip`.
+  rw [mkPair_vertCount, mkPair_vertCount] at hsz
   have hrot1 := rotP_spec (w := w) (dir := dir.flip) (a := far) (b := m2) (c := m1)
     hpre.fr_s1 hpre.words hpre.nil1 hpre.own1 (hflip_in ▸ hnd_c) (hflip_in ▸ hpl_c) hc1 hc2 hz1 hz2
     (by cases dir <;> simpa only [Side.flip, LevelMem.child] using hBc)
     (by cases dir <;> simpa only [Side.flip, LevelMem.child, mkPair_root] using hAc) hPc
     (by cases dir <;> simpa only [Side.flip, LevelMem.child] using hBz)
     (by cases dir <;> simpa only [Side.flip, LevelMem.child] using hAz)
-    hmFar hm2 hm1 (by omega) (by omega) (by omega) (by omega) hsz_c
-  refine ProgSpec.weaken (C₁ := 36 + 36) (by decide) (fun _ _ h => h) ?_
-  refine ProgSpec.bind hrot1 ?_
+    hmFar hm2 hm1 (by omega) (by omega) (by omega) (by omega) (by omega)
+  refine (ProgSpec.bind hrot1 ?_).weaken (C₁ := 36 + 36) (by decide) fun _ _ h => h
   rintro _ s₂ ⟨_, hfr2, hmod2, hm_z, hpl2, hid_pres⟩
   obtain ⟨hnil2, hown2, hmOut2, hp_eq2⟩ :=
-    rot_double_mid_preserve hmod2 hpre.nil1 hpre.own1 hcidN hzidN hm2.root_lt_nodeCount hidN hnd
-      hmOut1 hpl1
-  have hm_z' : (mkPair dir zid m1 (mkPair dir cid m2 far)).Matches n
-      (LevelMem.ofMem n base ℓ s₂.mem) id := hflip_out ▸ hm_z
+    rot_double_mid_preserve hmod2 hpre.nil1 hpre.own1 (Nat.lt_succ_of_le hc2)
+      (Nat.lt_succ_of_le hz2) hm2.root_lt_nodeCount (Nat.lt_succ_of_le hid2) hnd hmOut1 hpl1
   have hin_mid : (mkPair dir id outer (mkPair dir zid m1 (mkPair dir cid m2 far))).inorder =
       (mkPair dir id outer (mkPair dir cid (mkPair dir zid m1 m2) far)).inorder := by
     cases dir <;> simp [mkPair, NodeTree.inorder, List.append_assoc]
-  have hpl_mid := parentLink_of_mem_eq_inorder hpl1 hin_mid (by simp [mkPair_root])
-    hp_eq2.left_eq hp_eq2.right_eq
   obtain ⟨hidP2, hidOut2⟩ := parPreserved_child_outer hid1 hid_pres
-  have hHv2 : (LevelMem.ofMem n base ℓ s₂.mem).child dir.flip id = zid := by
-    simpa only [mkPair_root] using parentLink_child_inner hid1 hpl2
-  obtain ⟨_, _, hAz2, hBz2, _, _, _, _, hm1_2, hmc_2⟩ := mkPair_matches_iff.mp hm_z'
+  obtain ⟨_, _, hAz2, hBz2, _, _, _, _, hm1_2, hmc_2⟩ :=
+    mkPair_matches_iff.mp (hflip_out ▸ hm_z)
   have hsz_o : outer.vertCount n + m1.vertCount n + (mkPair dir cid m2 far).vertCount n + 2 ≤
       4 * n + 32 := by
-    rw [mkPair_vertCount, mkPair_vertCount] at hsz
     rw [mkPair_vertCount]
     omega
-  have hht_c2 : (mkPair dir cid m2 far).ht ≤ 3 * n + 8 :=
-    (mkPair_ht dir cid m2 far).symm ▸ by omega
-  -- Step 2: outer rotation at `id` in direction `dir`.
   refine (rotP_spec (w := w) (dir := dir) (a := outer) (b := m1) (c := mkPair dir cid m2 far)
-    (hfr2 ▸ hpre.fr_s1) hpre.words hnil2 hown2 (hin_mid ▸ hnd) hpl_mid hid1 hid2 hz1 hz2
-    (hidOut2.trans hOut1) hHv2 (hidP2.trans hP1) hAz2 hBz2 hmOut2 hm1_2 hmc_2
-    (by omega) (by omega) hht_c2 (by omega) hsz_o).weaken le_rfl ?_
+    (hfr2 ▸ hpre.fr_s1) hpre.words hnil2 hown2 (hin_mid ▸ hnd)
+    (parentLink_of_mem_eq_inorder hpl1 hin_mid (by simp [mkPair_root]) hp_eq2.left_eq
+      hp_eq2.right_eq)
+    hid1 hid2 hz1 hz2 (hidOut2.trans hOut1)
+    (by simpa only [mkPair_root] using parentLink_child_inner hid1 hpl2)
+    (hidP2.trans hP1) hAz2 hBz2 hmOut2 hm1_2 hmc_2 (by omega) (by omega)
+    ((mkPair_ht dir cid m2 far).symm ▸ by omega) (by omega) hsz_o).weaken le_rfl ?_
   rintro res s₃ ⟨hres, hfr3, hmod3, hm_fin, hpl_fin, hpar_fin⟩
-  have hmem_m : ∀ (u : NodeTree), u ∈ [m2, m1] → ∀ i ∈ u.inorder,
-      i ∈ (mkPair dir id outer (mkPair dir cid (mkPair dir zid m1 m2) far)).inorder := by
-    intro u hu i hi
-    rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
-    rcases List.mem_cons.mp hu with rfl | h1
-    · exact Or.inr (Or.inr (Or.inl (Or.inr (Or.inr hi))))
-    · rw [List.mem_singleton.mp h1] at hi
-      exact Or.inr (Or.inr (Or.inl (Or.inl hi)))
   refine ⟨hfr3.trans (hfr2.trans hpre.fr1),
-    rebalance_onlyMod_double hpre.mod1 hmod2 hmod3
-      ((mkPair_mem_inorder_iff dir id id _ _).mpr (Or.inr (Or.inl rfl)))
-      (by
-        rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
-        exact Or.inr (Or.inr (Or.inr (Or.inl rfl))))
-      (by
-        rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
-        exact Or.inr (Or.inr (Or.inl (Or.inr (Or.inl rfl)))))
-      (hmem_m m2 (by simp)) (hmem_m m1 (by simp)),
-    mkPair dir zid (mkPair dir id outer m1) (mkPair dir cid m2 far), ?_,
+    rebalance_onlyMod_double hpre.mod1 hmod2 hmod3 (by simp [mkPair_mem_inorder_iff])
+      (by simp [mkPair_mem_inorder_iff]) (by simp [mkPair_mem_inorder_iff])
+      (fun _ h => by simp [mkPair_mem_inorder_iff, h])
+      (fun _ h => by simp [mkPair_mem_inorder_iff, h]),
+    mkPair dir zid (mkPair dir id outer m1) (mkPair dir cid m2 far), ?_⟩
+  simp only [hbig, true_or, ↓reduceIte]
+  simp only [mkPair_balanced_iff, mkPair_ht] at hcb1 hcb2 hdiff hbig hmid_big ⊢
+  exact ⟨⟨⟨hout_b, hm1_b, by omega, by omega⟩, ⟨hm2_b, hfar_b, by omega, by omega⟩,
+      by omega, by omega⟩,
     (mkPair_rot_inorder dir id zid outer m1 _).trans hin_mid,
-    (mkPair_root dir zid _ _).trans hres.symm, ?_, ?_,
-    hm_fin, hpl_fin,
-    ParPreserved.trans_eq
-      ⟨hp_eq2.left_eq.trans hpre.par_eq.left_eq, hp_eq2.right_eq.trans hpre.par_eq.right_eq,
-        hp_eq2.parent_eq.trans hpre.par_eq.parent_eq, hp_eq2.height_eq.trans hpre.par_eq.height_eq,
-        hp_eq2.sz_eq.trans hpre.par_eq.sz_eq, hp_eq2.mask_eq.trans hpre.par_eq.mask_eq⟩
-      hpar_fin⟩
-  · simp only [mkPair_balanced_iff, mkPair_ht] at hcb1 hcb2 hdiff hbig hmid_big ⊢
-    exact ⟨⟨hout_b, hm1_b, by omega, by omega⟩, ⟨hm2_b, hfar_b, by omega, by omega⟩,
-      by omega, by omega⟩
-  · simp only [hbig, true_or, ↓reduceIte]
-    simp only [mkPair_ht] at hcb1 hcb2 hdiff hbig hmid_big ⊢
-    omega
-  · simp only [mkPair_ht] at hcb1 hcb2 hdiff hbig hmid_big ⊢
-    omega
+    (mkPair_root dir zid _ _).trans hres.symm, by omega, by omega,
+    hm_fin, hpl_fin, ParPreserved.trans_eq hpre.par_eq (ParPreserved.trans_eq hp_eq2 hpar_fin)⟩
 
 /-- Single-rotation case of `rebalanceP`, unified across right-heavy (`dir = .left`) and
 left-heavy (`dir = .right`) imbalances. -/
@@ -1305,33 +1086,21 @@ private theorem rebalanceSingle_spec {id par cid : ℕ} {dir : Side} {isLeft : B
         outer.ht (mkPair dir cid mid far).ht s) := by
   obtain ⟨hc1, hc2, hAc, hBc, _, _, _, _, hmMid, hmFar⟩ := mkPair_matches_iff.mp hmHv1
   have hht_hv' : max mid.ht far.ht + 1 ≤ 3 * n + 7 := by simpa only [mkPair_ht] using hht_hv
-  have hsz_o : outer.vertCount n + mid.vertCount n + far.vertCount n + 2 ≤ 4 * n + 32 := by
-    rw [mkPair_vertCount] at hsz
-    omega
+  rw [mkPair_vertCount] at hsz
   refine (rotP_spec (w := w) (dir := dir) (a := outer) (b := mid) (c := far)
     hpre.fr_s1 hpre.words hpre.nil1 hpre.own1 hnd hpl1 hid1 hid2 hc1 hc2 hOut1 hHv1 hP1 hAc hBc
-    hmOut1 hmMid hmFar (by omega) (by omega) (by omega) (by omega) hsz_o).weaken (by decide) ?_
+    hmOut1 hmMid hmFar (by omega) (by omega) (by omega) (by omega) (by omega)).weaken (by decide) ?_
   rintro res s₂ ⟨hres, hfr2, hmod2, hm_fin, hpl_fin, hpar_fin⟩
   refine ⟨hfr2.trans hpre.fr1,
-    rebalance_onlyMod_single hpre.mod1 hmod2
-      ((mkPair_mem_inorder_iff dir id id _ _).mpr (Or.inr (Or.inl rfl)))
-      (by
-        rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
-        exact Or.inr (Or.inr (Or.inr (Or.inl rfl))))
-      (fun _ h => by
-        rw [mkPair_mem_inorder_iff, mkPair_mem_inorder_iff]
-        exact Or.inr (Or.inr (Or.inl h))),
-    mkPair dir cid (mkPair dir id outer mid) far, ?_,
+    rebalance_onlyMod_single hpre.mod1 hmod2 (by simp [mkPair_mem_inorder_iff])
+      (by simp [mkPair_mem_inorder_iff]) (fun _ h => by simp [mkPair_mem_inorder_iff, h]),
+    mkPair dir cid (mkPair dir id outer mid) far, ?_⟩
+  simp only [hbig, true_or, ↓reduceIte]
+  simp only [mkPair_balanced_iff, mkPair_ht] at hcb1 hcb2 hdiff hbig hnot_mid ⊢
+  exact ⟨⟨⟨hout_b, hmid_b, by omega, by omega⟩, hfar_b, by omega, by omega⟩,
     mkPair_rot_inorder dir id cid outer mid far,
-    (mkPair_root dir cid _ far).trans hres.symm, ?_, ?_,
+    (mkPair_root dir cid _ far).trans hres.symm, by omega, by omega,
     hm_fin, hpl_fin, ParPreserved.trans_eq hpre.par_eq hpar_fin⟩
-  · simp only [mkPair_balanced_iff, mkPair_ht] at hcb1 hcb2 hdiff hbig hnot_mid ⊢
-    exact ⟨⟨hout_b, hmid_b, by omega, by omega⟩, hfar_b, by omega, by omega⟩
-  · simp only [hbig, true_or, ↓reduceIte]
-    simp only [mkPair_ht] at hcb1 hcb2 hdiff hbig hnot_mid ⊢
-    omega
-  · simp only [mkPair_ht] at hcb1 hcb2 hdiff hbig hnot_mid ⊢
-    omega
 
 /-- Heavy-branch dispatcher of `rebalanceP`, unified across right-heavy (`dir = .left`) and
 left-heavy (`dir = .right`) imbalances. -/
@@ -1360,9 +1129,9 @@ private theorem rebalanceHeavy_spec {id par : ℕ} {dir : Side} {isLeft : Bool}
   cases hv with
   | nil => simp [NodeTree.ht] at hbig
   | node cid cA cB =>
-    have hcidN : cid < nodeCount n := Nat.lt_succ_of_le hmHv1.le_bound
-    refine rebalance_read_child_hts (C := 72) hpre.fr_s1 hpre.nil1 hcidN hmHv1.left_eq
-      hmHv1.right_eq hmHv1.left_matches hmHv1.right_matches ?_
+    refine rebalance_read_child_hts (C := 72) hpre.fr_s1 hpre.nil1
+      (Nat.lt_succ_of_le hmHv1.le_bound) hmHv1.left_eq hmHv1.right_eq hmHv1.left_matches
+      hmHv1.right_matches ?_
     let mid : NodeTree := dir.pick cB cA
     let far : NodeTree := dir.pick cA cB
     have hhv_eq : NodeTree.node cid cA cB = mkPair dir cid mid far := by cases dir <;> rfl
@@ -1376,21 +1145,19 @@ private theorem rebalanceHeavy_spec {id par : ℕ} {dir : Side} {isLeft : Bool}
     rw [hprog]
     rw [hhv_eq] at hhv_b hdiff hbig hnd hpl1 hmHv1 hht_hv hsz ⊢
     obtain ⟨hmid_b, hfar_b, hcb_d1, hcb_d2⟩ := (mkPair_balanced_iff dir cid mid far).mp hhv_b
-    by_cases hmid_big : far.ht < mid.ht
-    · simp only [hmid_big, ↓reduceIte]
-      rcases hmid_def : mid with _ | ⟨zid, mA, mB⟩
+    split_ifs with hmid_big
+    · rcases hmid_def : mid with _ | ⟨zid, mA, mB⟩
       · simp [hmid_def, NodeTree.ht] at hmid_big
-      · let m1 : NodeTree := dir.pick mB mA
-        let m2 : NodeTree := dir.pick mA mB
-        have hmid_eq : NodeTree.node zid mA mB = mkPair dir zid m1 m2 := by cases dir <;> rfl
-        rw [hmid_def] at hmid_b hcb_d1 hcb_d2 hdiff hbig hmid_big hnd hpl1 hmHv1 hht_hv hsz
-        rw [hmid_eq] at hmid_b hcb_d1 hcb_d2 hdiff hbig hmid_big hnd hpl1 hmHv1 hht_hv hsz ⊢
-        obtain ⟨hm1_b, hm2_b, hmb_d1, hmb_d2⟩ := (mkPair_balanced_iff dir zid m1 m2).mp hmid_b
+      · have hmid_eq : NodeTree.node zid mA mB =
+            mkPair dir zid (dir.pick mB mA) (dir.pick mA mB) := by cases dir <;> rfl
+        rw [hmid_def, hmid_eq] at hmid_b hcb_d1 hcb_d2 hdiff hbig hmid_big hnd hpl1
+        rw [hmid_def, hmid_eq] at hmHv1 hht_hv hsz
+        rw [hmid_eq]
+        obtain ⟨hm1_b, hm2_b, hmb_d1, hmb_d2⟩ := (mkPair_balanced_iff ..).mp hmid_b
         exact rebalanceDouble_spec hpre hout_b hm1_b hm2_b hfar_b hmb_d1 hmb_d2
           hcb_d1 hcb_d2 hdiff hbig hmid_big hnd hpl1 hid1 hid2 hOut1 hHv1 hP1 hmOut1
           hmHv1 hht_hv hsz
-    · simp only [hmid_big, ↓reduceIte]
-      exact rebalanceSingle_spec hpre hout_b hmid_b hfar_b hcb_d1 hcb_d2 hdiff hbig hmid_big
+    · exact rebalanceSingle_spec hpre hout_b hmid_b hfar_b hcb_d1 hcb_d2 hdiff hbig hmid_big
         hnd hpl1 hid1 hid2 hOut1 hHv1 hP1 hmOut1 hmHv1 hht_hv hsz
 
 /-- Pure `Memory.State` specification of `rebalanceP` (`memoryCost ≤ 96`). -/
@@ -1415,57 +1182,42 @@ theorem rebalanceP_spec {id par : ℕ} {isLeft : Bool} {l r : NodeTree}
       (RebalancePost base n ℓ par isLeft (.node id l r) l.ht r.ht s) := by
   obtain ⟨hni_l, hni_r, _, _, _⟩ := NodeTree.nodup_node_iff.mp hnd
   have hidN : id < nodeCount n := Nat.lt_succ_of_le hid2
-  have hpar_ne_id : par ≠ id := fun h =>
-    hpl.not_mem_of_pos (fun i hi => by
-      simp only [NodeTree.inorder, List.mem_append, List.mem_singleton] at hi
-      rcases hi with (hl | rfl) | hr
-      · exact (hml.mem_bounds hl).1
-      · exact hid1
-      · exact (hmr.mem_bounds hr).1) (h ▸ by simp [NodeTree.inorder])
-  have hS_id : ∀ i ∈ [id], i < nodeCount n := fun _ hi => (List.mem_singleton.mp hi) ▸ hidN
-  let d4 : Fin 4 → ℕ := ![levelBase base n ℓ, nodeCount n, n, id]
-  change ProgSpec w (rebalanceP d4) s 96 _
-  dsimp only [rebalanceP, d4]
+  have hpar_ne_id : par ≠ id := fun h => by
+    subst h
+    exact hpl.not_mem (Nat.ne_of_gt hid1) (by simp [NodeTree.inorder])
+  have hS_id : ∀ i ∈ [id], i < nodeCount n := List.forall_mem_singleton.mpr hidN
+  dsimp only [rebalanceP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
-  refine ProgSpec.weaken (C₁ := 12 + (4 + 76)) (by decide) (fun _ _ h => h) ?_
-  -- Step 1: recompute `id`'s metadata, then read child heights.
-  refine ProgSpec.bind (recomputeNodeP_spec hfr hwords hnil hown hid1 hid2 hL hR hP hml hmr
-    hni_l hni_r (by omega) (by omega) (by omega)) ?_
+  refine ProgSpec.weaken (C₁ := 12 + (4 + 76)) (by decide) (fun _ _ h => h)
+    (ProgSpec.bind (recomputeNodeP_spec hfr hwords hnil hown hid1 hid2 hL hR hP hml hmr
+      hni_l hni_r (by omega) (by omega) (by omega)) ?_)
   rintro _ s₁ ⟨hfr1, hmod1, hm1⟩
-  have hfr_s1 : levelBase base n ℓ + levelStride n ≤ s₁.frontier := hfr1 ▸ hfr
-  have h0_nid : 0 ∉ ([id] : List ℕ) := fun h => Nat.ne_of_lt hid1 (List.mem_singleton.mp h)
-  obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask hS_id h0_nid hnil hown
+  obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask hS_id
+    (by simp [(Nat.ne_of_gt hid1).symm]) hnil hown
   have hp_eq1 := hmod1.ofMem_eq_of_notMem hS_id (j := par) (by simp [hpar_ne_id])
   have hpl1 := parentLink_of_mem_eq_inorder hpl rfl rfl hp_eq1.left_eq hp_eq1.right_eq
   have hpre : RebalancePre w base n ℓ id par s s₁ :=
-    ⟨hfr_s1, hfr1, hwords, hnil1, hown1, hmod1, hp_eq1.toStructEqAt⟩
-  refine rebalance_read_child_hts (C := 76) hfr_s1 hnil1 hidN hm1.left_eq hm1.right_eq
+    ⟨hfr1 ▸ hfr, hfr1, hwords, hnil1, hown1, hmod1, hp_eq1.toStructEqAt⟩
+  refine rebalance_read_child_hts (hfr1 ▸ hfr) hnil1 hidN hm1.left_eq hm1.right_eq
     hm1.left_matches hm1.right_matches ?_
-  -- Step 2: dispatch to right-heavy, left-heavy, or already-balanced branch.
-  by_cases hRbig : l.ht + 1 < r.ht
-  · simp only [hRbig, ↓reduceIte]
-    exact rebalanceHeavy_spec (dir := .left) hpre hlb hrb hdiff_rl hRbig hnd hpl1 hid1 hid2
+  split_ifs with hRbig hLbig
+  · exact rebalanceHeavy_spec (dir := .left) hpre hlb hrb hdiff_rl hRbig hnd hpl1 hid1 hid2
       hm1.left_eq hm1.right_eq hm1.parent_eq hm1.left_matches hm1.right_matches hht_r hsz
-  · simp only [hRbig, ↓reduceIte]
-    by_cases hLbig : r.ht + 1 < l.ht
-    · simp only [hLbig, ↓reduceIte]
-      refine (rebalanceHeavy_spec (dir := .right) (outer := r) (hv := l) hpre
-        hrb hlb hdiff_lr hLbig hnd hpl1 hid1 hid2 hm1.right_eq hm1.left_eq hm1.parent_eq
-        hm1.right_matches hm1.left_matches hht_l (by omega)).weaken le_rfl ?_
-      rintro res s' hpost
-      obtain ⟨t', hb', hin', hrt', hlo', hhi', hm', hpl', hpr'⟩ := hpost.exists_tree
-      refine ⟨hpost.frontier_eq, hpost.onlyMod, t', hb', hin', hrt', ?_, ?_, hm', hpl', hpr'⟩
-      · simp only [hLbig, or_true, true_or, ↓reduceIte] at hlo' ⊢
-        omega
-      · omega
-    · simp only [hLbig, ↓reduceIte]
-      refine ProgSpec.weaken (C₁ := 0) (by decide) (fun _ _ h => h) (ProgSpec.pure ?_)
-      refine ⟨hfr1, hmod1.mono (by simp [NodeTree.inorder]), .node id l r,
-        ⟨hlb, hrb, by omega⟩, rfl, rfl, by simp [NodeTree.ht], by simp [NodeTree.ht],
-        hm1, hpl1,
-        ⟨fun _ => hp_eq1.parent_eq, fun _ => hp_eq1.height_eq, fun _ => hp_eq1.sz_eq,
-          fun _ => hp_eq1.mask_eq,
-          fun _ => by cases isLeft <;> simp [hp_eq1.left_eq, hp_eq1.right_eq]⟩⟩
+  · refine (rebalanceHeavy_spec (dir := .right) (outer := r) (hv := l) hpre
+      hrb hlb hdiff_lr hLbig hnd hpl1 hid1 hid2 hm1.right_eq hm1.left_eq hm1.parent_eq
+      hm1.right_matches hm1.left_matches hht_l (by omega)).weaken le_rfl fun _ _ hpost => ?_
+    obtain ⟨t', hb', hin', hrt', hlo', hhi', hm', hpl', hpr'⟩ := hpost.exists_tree
+    simp only [hLbig, true_or, ↓reduceIte] at hlo'
+    rw [Nat.max_comm] at hlo' hhi'
+    exact ⟨hpost.frontier_eq, hpost.onlyMod, t', hb', hin', hrt',
+      by simpa only [hLbig, or_true, ↓reduceIte] using hlo', hhi', hm', hpl', hpr'⟩
+  · refine ProgSpec.weaken (by decide) (fun _ _ h => h) (ProgSpec.pure ?_)
+    exact ⟨hfr1, hmod1.mono (by simp [NodeTree.inorder]), .node id l r,
+      ⟨hlb, hrb, by omega⟩, rfl, rfl, by simp [NodeTree.ht], by simp [NodeTree.ht],
+      hm1, hpl1,
+      ⟨fun _ => hp_eq1.parent_eq, fun _ => hp_eq1.height_eq, fun _ => hp_eq1.sz_eq,
+        fun _ => hp_eq1.mask_eq,
+        fun _ => by cases isLeft <;> simp [hp_eq1.left_eq, hp_eq1.right_eq]⟩⟩
 
 end RebalanceVerification
 

@@ -57,24 +57,14 @@ theorem NodeTree.nodup_node_iff {id : ℕ} {l r : NodeTree} :
       id ∉ l.inorder ∧ id ∉ r.inorder ∧ l.inorder.Nodup ∧ r.inorder.Nodup ∧
         ∀ a ∈ l.inorder, a ∉ r.inorder := by
   rw [NodeTree.inorder, List.nodup_append, List.nodup_append]
-  constructor
-  · rintro ⟨⟨hl, _, h1⟩, hr, h2⟩
-    refine ⟨fun h => h1 id h id (List.mem_singleton_self id) rfl,
+  refine ⟨fun ⟨⟨hl, _, h1⟩, hr, h2⟩ =>
+    ⟨fun h => h1 id h id (List.mem_singleton_self id) rfl,
       fun h => h2 id (List.mem_append_right _ (List.mem_singleton_self id)) id h rfl, hl, hr,
-      fun a ha har => h2 a (List.mem_append_left _ ha) a har rfl⟩
-  · rintro ⟨hnl, hnr, hl, hr, hlr⟩
-    refine ⟨⟨hl, List.nodup_singleton id, fun a ha b hb h => ?_⟩, hr, fun a ha b hb h => ?_⟩
-    · simp only [List.mem_singleton] at hb
-      subst hb
-      subst h
-      exact hnl ha
-    · subst h
-      rw [List.mem_append] at ha
-      rcases ha with hal | har
-      · exact hlr a hal hb
-      · simp only [List.mem_singleton] at har
-        subst har
-        exact hnr hb
+      fun a ha har => h2 a (List.mem_append_left _ ha) a har rfl⟩,
+    fun ⟨hnl, hnr, hl, hr, hlr⟩ => ⟨⟨hl, List.nodup_singleton id,
+      fun _ ha _ hb h => hnl ((List.mem_singleton.mp hb).symm ▸ h ▸ ha)⟩, hr,
+      fun a ha _ hb h => (List.mem_append.mp ha).elim (fun hal => hlr a hal (h ▸ hb))
+        fun har => hnr ((List.mem_singleton.mp har).symm ▸ h ▸ hb)⟩⟩
 
 /-- Aggregate mask of a `NodeTree` is bounded by `3` whenever every per-node mask is. -/
 theorem NodeTree.aggMask_le_three {own : ℕ → ℕ} (hown : ∀ i, own i ≤ 3) (t : NodeTree) :
@@ -82,64 +72,44 @@ theorem NodeTree.aggMask_le_three {own : ℕ → ℕ} (hown : ∀ i, own i ≤ 3
   induction t with
   | nil => simp [NodeTree.aggMask]
   | node x l r ihl ihr =>
-    have h1 : l.aggMask own ||| own x < 2 ^ 2 :=
-      Nat.or_lt_two_pow (Nat.lt_succ_of_le ihl) (Nat.lt_succ_of_le (hown x))
-    have h2 : (l.aggMask own ||| own x) ||| r.aggMask own < 2 ^ 2 :=
-      Nat.or_lt_two_pow h1 (Nat.lt_succ_of_le ihr)
-    simpa only [NodeTree.aggMask] using Nat.le_of_lt_succ h2
+    have h1 := Nat.or_lt_two_pow (n := 2) (Nat.lt_succ_of_le ihl) (Nat.lt_succ_of_le (hown x))
+    simpa only [NodeTree.aggMask] using
+      Nat.le_of_lt_succ (Nat.or_lt_two_pow h1 (Nat.lt_succ_of_le ihr))
 
 /-- Every matching tree admits a duplicate-free height path of length `t.ht` inside `[1, 3 * n]`. -/
 private theorem NodeTree.Matches.exists_height_path {n : ℕ} {M : LevelMem n} :
     ∀ {par : ℕ} (u : NodeTree), u.Matches n M par →
       ∃ p : List ℕ, p.length = u.ht ∧ p.Nodup ∧
-        (∀ x ∈ p, 1 ≤ x) ∧ (∀ x ∈ p, x ≤ 3 * n) ∧ (∀ x ∈ p, M.height x ≤ u.ht)
-  | _, .nil, _ =>
-      ⟨[], rfl, List.nodup_nil, (fun _ h => nomatch h), (fun _ h => nomatch h),
-        (fun _ h => nomatch h)⟩
+        ∀ x ∈ p, x ∈ Finset.Icc 1 (3 * n) ∧ M.height x ≤ u.ht
+  | _, .nil, _ => ⟨[], rfl, List.nodup_nil, fun _ h => nomatch h⟩
   | _, .node x l r, hm => by
-    have hchild : ∃ p : List ℕ, p.length = max l.ht r.ht ∧ p.Nodup ∧
-        (∀ y ∈ p, 1 ≤ y) ∧ (∀ y ∈ p, y ≤ 3 * n) ∧ (∀ y ∈ p, M.height y ≤ max l.ht r.ht) := by
-      by_cases hlr : r.ht ≤ l.ht
+    obtain ⟨p, hlen, hnd, hp⟩ : ∃ p : List ℕ, p.length = max l.ht r.ht ∧ p.Nodup ∧
+        ∀ y ∈ p, y ∈ Finset.Icc 1 (3 * n) ∧ M.height y ≤ max l.ht r.ht := by
+      rcases le_total r.ht l.ht with hlr | hrl
       · simpa only [Nat.max_eq_left hlr] using exists_height_path l hm.left_matches
-      · simpa only [Nat.max_eq_right (show l.ht ≤ r.ht by omega)] using
-          exists_height_path r hm.right_matches
-    obtain ⟨p, hlen, hnd, hlo, hhi, hht⟩ := hchild
+      · simpa only [Nat.max_eq_right hrl] using exists_height_path r hm.right_matches
     refine ⟨x :: p, by simp [NodeTree.ht, hlen], List.nodup_cons.mpr ⟨fun hx => ?_, hnd⟩,
-      ?_, ?_, ?_⟩
-    · have hxH := hht x hx
-      have hH := hm.height_eq
-      simp only [NodeTree.ht] at hH
-      omega
-    · intro y hy
-      rcases List.mem_cons.mp hy with rfl | hy'
-      · exact hm.pos
-      · exact hlo y hy'
-    · intro y hy
-      rcases List.mem_cons.mp hy with rfl | hy'
-      · exact hm.le_bound
-      · exact hhi y hy'
-    · intro y hy
-      rcases List.mem_cons.mp hy with rfl | hy'
-      · exact hm.height_eq.le
-      · have hyH := hht y hy'
-        simp only [NodeTree.ht]
-        omega
+      List.forall_mem_cons.mpr ⟨⟨Finset.mem_Icc.mpr ⟨hm.pos, hm.le_bound⟩, hm.height_eq.le⟩,
+        fun y hy => ⟨(hp y hy).1, (hp y hy).2.trans (Nat.le_succ _)⟩⟩⟩
+    have := (hp x hx).2
+    have hH := hm.height_eq
+    simp only [NodeTree.ht] at hH
+    omega
 
 /-- Every matching `NodeTree` has height at most `3 * n`. -/
 theorem NodeTree.Matches.ht_le {n par : ℕ} {M : LevelMem n} {t : NodeTree}
     (hm : t.Matches n M par) : t.ht ≤ 3 * n := by
-  obtain ⟨p, hlen, hnd, hlo, hhi, _⟩ := hm.exists_height_path
-  calc t.ht = p.toFinset.card := by rw [← hlen, List.toFinset_card_of_nodup hnd]
-    _ ≤ (Finset.Icc 1 (3 * n)).card := Finset.card_le_card fun x hx =>
-        Finset.mem_Icc.mpr ⟨hlo x (List.mem_toFinset.mp hx), hhi x (List.mem_toFinset.mp hx)⟩
-    _ = 3 * n := by simp
+  obtain ⟨p, hlen, hnd, hp⟩ := hm.exists_height_path
+  simpa [← hlen, List.toFinset_card_of_nodup hnd] using
+    Finset.card_le_card (s := p.toFinset) (t := Finset.Icc 1 (3 * n))
+      fun x hx => (hp x (List.mem_toFinset.mp hx)).1
 
 /-- A non-zero root ID belongs to the tree's inorder traversal. -/
 theorem root_mem_inorder_of_ne_zero {t : NodeTree} (h : t.root ≠ 0) :
     t.root ∈ t.inorder := by
   cases t with
   | nil => exact absurd rfl h
-  | node _ _ _ => simp [NodeTree.root, NodeTree.inorder]
+  | node => simp [NodeTree.root, NodeTree.inorder]
 
 /-! ## Directional Helpers and Binary Tree Zippers -/
 
@@ -204,33 +174,57 @@ theorem Side.flip_field_ne (dir : Side) : dir.flip.field ≠ dir.field := by
   | [] => []
   | f :: ctx => f.node :: f.sibling.inorder ++ zipperNodes ctx
 
+section MkPairLemmas
+
+/-- Root of `mkPair dir x a b` is always `x`. -/
+theorem mkPair_root (dir : Side) (x : ℕ) (a b : NodeTree) :
+    (mkPair dir x a b).root = x := by
+  cases dir <;> rfl
+
+/-- Height of `mkPair dir x a b` is `max a.ht b.ht + 1`. -/
+theorem mkPair_ht (dir : Side) (x : ℕ) (a b : NodeTree) :
+    (mkPair dir x a b).ht = max a.ht b.ht + 1 := by
+  cases dir <;> simp [mkPair, NodeTree.ht, Nat.max_comm]
+
+/-- Duplicate-freeness characterization of `mkPair dir x a b`. -/
+theorem mkPair_nodup_iff (dir : Side) (x : ℕ) (a b : NodeTree) :
+    (mkPair dir x a b).inorder.Nodup ↔
+      x ∉ a.inorder ∧ x ∉ b.inorder ∧ a.inorder.Nodup ∧ b.inorder.Nodup ∧
+        ∀ u ∈ a.inorder, u ∉ b.inorder := by
+  cases dir with
+  | left => exact NodeTree.nodup_node_iff
+  | right =>
+    rw [mkPair, NodeTree.nodup_node_iff]
+    exact ⟨fun ⟨h1, h2, h3, h4, h5⟩ => ⟨h2, h1, h4, h3, fun u ha hb => h5 u hb ha⟩,
+      fun ⟨h1, h2, h3, h4, h5⟩ => ⟨h2, h1, h4, h3, fun u hb ha => h5 u ha hb⟩⟩
+
+/-- Inorder membership characterization of `mkPair dir x a b`. -/
+theorem mkPair_mem_inorder_iff (dir : Side) (x i : ℕ) (a b : NodeTree) :
+    i ∈ (mkPair dir x a b).inorder ↔ i ∈ a.inorder ∨ i = x ∨ i ∈ b.inorder := by
+  cases dir <;> simp [mkPair, NodeTree.inorder, or_assoc, or_left_comm, or_comm]
+
+end MkPairLemmas
+
 section ZipperLemmas
 
-private theorem plug_inorder (ctx : List ZipperFrame) (t : NodeTree) :
-    ∃ pre suf : List ℕ, (plug ctx t).inorder = pre ++ t.inorder ++ suf := by
-  induction ctx generalizing t with
-  | nil => exact ⟨[], [], by simp [plug]⟩
-  | cons f ctx ih =>
-    cases f with
-    | mk side x sib =>
-      cases side with
-      | left =>
-        obtain ⟨pre, suf, h⟩ := ih (.node x t sib)
-        refine ⟨pre, [x] ++ sib.inorder ++ suf, ?_⟩
-        simpa only [plug, NodeTree.inorder, List.append_assoc] using h
-      | right =>
-        obtain ⟨pre, suf, h⟩ := ih (.node x sib t)
-        refine ⟨pre ++ sib.inorder ++ [x], suf, ?_⟩
-        simpa only [plug, NodeTree.inorder, List.append_assoc] using h
+private theorem plug_inorder : ∀ (ctx : List ZipperFrame) (t : NodeTree),
+    ∃ pre suf : List ℕ, (plug ctx t).inorder = pre ++ t.inorder ++ suf
+  | [], _ => ⟨[], [], by simp [plug]⟩
+  | ⟨.left, x, sib⟩ :: ctx, t =>
+    let ⟨pre, suf, h⟩ := plug_inorder ctx (.node x t sib)
+    ⟨pre, [x] ++ sib.inorder ++ suf,
+      by simpa only [plug, NodeTree.inorder, List.append_assoc] using h⟩
+  | ⟨.right, x, sib⟩ :: ctx, t =>
+    let ⟨pre, suf, h⟩ := plug_inorder ctx (.node x sib t)
+    ⟨pre ++ sib.inorder ++ [x], suf,
+      by simpa only [plug, NodeTree.inorder, List.append_assoc] using h⟩
 
 /-- Plugging through a concatenated zipper composes the two plugs. -/
-private theorem plug_append (c₁ c₂ : List ZipperFrame) (t : NodeTree) :
-    plug (c₁ ++ c₂) t = plug c₂ (plug c₁ t) := by
-  induction c₁ generalizing t with
-  | nil => rfl
-  | cons f fs ih =>
-    cases f with
-    | mk s z sib => cases s <;> simpa only [List.cons_append, plug] using ih _
+private theorem plug_append : ∀ (c₁ c₂ : List ZipperFrame) (t : NodeTree),
+    plug (c₁ ++ c₂) t = plug c₂ (plug c₁ t)
+  | [], _, _ => rfl
+  | ⟨.left, _, _⟩ :: fs, c₂, _ => plug_append fs c₂ _
+  | ⟨.right, _, _⟩ :: fs, c₂, _ => plug_append fs c₂ _
 
 /-- Every node occurring in `t.inorder` admits a zipper decomposition focusing on that node. -/
 theorem exists_zipper_of_mem_inorder {t : NodeTree} {x : ℕ} (hx : x ∈ t.inorder) :
@@ -238,17 +232,20 @@ theorem exists_zipper_of_mem_inorder {t : NodeTree} {x : ℕ} (hx : x ∈ t.inor
   induction t with
   | nil => simp [NodeTree.inorder] at hx
   | node y l r ihl ihr =>
-    simp only [NodeTree.inorder, List.mem_append, List.mem_singleton] at hx
-    rcases hx with (hl | rfl) | hr
-    · obtain ⟨ctx, lx, rx, h⟩ := ihl hl
-      refine ⟨ctx ++ [⟨.left, y, r⟩], lx, rx, ?_⟩
-      rw [plug_append, h]
-      rfl
-    · exact ⟨[], l, r, rfl⟩
+    rcases List.mem_append.mp hx with h | hr
+    · rcases List.mem_append.mp h with hl | hx'
+      · obtain ⟨ctx, lx, rx, h⟩ := ihl hl
+        exact ⟨ctx ++ [⟨.left, y, r⟩], lx, rx,
+          (plug_append ctx [⟨.left, y, r⟩] _).trans (congrArg (NodeTree.node y · r) h)⟩
+      · exact ⟨[], l, r, List.mem_singleton.mp hx' ▸ rfl⟩
     · obtain ⟨ctx, lx, rx, h⟩ := ihr hr
-      refine ⟨ctx ++ [⟨.right, y, l⟩], lx, rx, ?_⟩
-      rw [plug_append, h]
-      rfl
+      exact ⟨ctx ++ [⟨.right, y, l⟩], lx, rx,
+        (plug_append ctx [⟨.right, y, l⟩] _).trans (congrArg (NodeTree.node y l) h)⟩
+
+/-- Stepping `plug` over one zipper frame builds `mkPair` at that frame's side and parent node. -/
+theorem plug_cons (f : ZipperFrame) (ctx : List ZipperFrame) (t : NodeTree) :
+    plug (f :: ctx) t = plug ctx (mkPair f.side f.node t f.sibling) := by
+  rcases f with ⟨_ | _, _, _⟩ <;> rfl
 
 /-- Zipper depth plus focus height never exceeds the plugged tree height. -/
 theorem length_add_ht_le_plug_ht (ctx : List ZipperFrame) (t : NodeTree) :
@@ -256,23 +253,11 @@ theorem length_add_ht_le_plug_ht (ctx : List ZipperFrame) (t : NodeTree) :
   induction ctx generalizing t with
   | nil => simp [plug]
   | cons f ctx ih =>
-    cases f with
-    | mk s x sib =>
-      cases s with
-      | left =>
-        have h := ih (.node x t sib)
-        simp only [List.length_cons, plug, NodeTree.ht] at h ⊢
-        omega
-      | right =>
-        have h := ih (.node x sib t)
-        simp only [List.length_cons, plug, NodeTree.ht] at h ⊢
-        omega
-
-/-- Stepping `plug` over one zipper frame builds `mkPair` at that frame's side and parent node. -/
-theorem plug_cons (f : ZipperFrame) (ctx : List ZipperFrame) (t : NodeTree) :
-    plug (f :: ctx) t = plug ctx (mkPair f.side f.node t f.sibling) := by
-  cases f with
-  | mk side x sib => cases side <;> rfl
+    have h := ih (mkPair f.side f.node t f.sibling)
+    rw [plug_cons]
+    rw [mkPair_ht] at h
+    simp only [List.length_cons]
+    omega
 
 /-- Focus subtree height never exceeds the plugged tree height. -/
 theorem ht_le_plug_ht (ctx : List ZipperFrame) (t : NodeTree) : t.ht ≤ (plug ctx t).ht :=
@@ -291,79 +276,25 @@ theorem mem_plug_inorder_iff (ctx : List ZipperFrame) (sub : NodeTree) (i : ℕ)
   induction ctx generalizing sub with
   | nil => simp [plug, zipperNodes]
   | cons f ctx ih =>
-    cases f with
-    | mk side id sib =>
-      cases side <;> simp only [plug, zipperNodes, ih, NodeTree.inorder, List.mem_append,
-        List.mem_cons] <;> tauto
+    rcases f with ⟨_ | _, _, _⟩ <;>
+      simp only [plug, zipperNodes, ih, NodeTree.inorder, List.mem_append, List.mem_cons] <;> tauto
 
 /-- In a duplicate-free plugged tree, the focus subtree is disjoint from `zipperNodes ctx`. -/
 theorem disjoint_sub_zipperNodes {ctx : List ZipperFrame} {sub : NodeTree}
     (hnd : (plug ctx sub).inorder.Nodup) :
     ∀ i ∈ sub.inorder, i ∉ zipperNodes ctx := by
   induction ctx generalizing sub with
-  | nil =>
-    intro _ _ h
-    simp [zipperNodes] at h
+  | nil => simp [zipperNodes]
   | cons f ctx ih =>
-    cases f with
-    | mk side id sib =>
-      let t' : NodeTree := mkPair side id sub sib
-      have hnd' : (plug ctx t').inorder.Nodup := by cases side <;> exact hnd
-      have hnd_mid : t'.inorder.Nodup := nodup_of_plug hnd'
-      intro i hi hiz
-      simp only [zipperNodes, List.mem_append, List.mem_cons] at hiz
-      rcases hiz with (h_eq | h_sib) | h_rest
-      · cases side with
-        | left => exact (NodeTree.nodup_node_iff.mp hnd_mid).1 (h_eq ▸ hi)
-        | right => exact (NodeTree.nodup_node_iff.mp hnd_mid).2.1 (h_eq ▸ hi)
-      · cases side with
-        | left => exact (NodeTree.nodup_node_iff.mp hnd_mid).2.2.2.2 i hi h_sib
-        | right => exact (NodeTree.nodup_node_iff.mp hnd_mid).2.2.2.2 i h_sib hi
-      · exact ih hnd' i (by cases side <;> simp [t', mkPair, NodeTree.inorder, hi]) h_rest
+    rw [plug_cons] at hnd
+    obtain ⟨hnid, _, _, _, hdisj⟩ := (mkPair_nodup_iff f.side f.node sub f.sibling).mp
+      (nodup_of_plug hnd)
+    intro i hi hiz
+    rcases List.mem_append.mp hiz with hhead | hrest
+    · exact (List.mem_cons.mp hhead).elim (fun h => hnid (h ▸ hi)) (hdisj i hi)
+    · exact ih hnd i ((mkPair_mem_inorder_iff ..).mpr (Or.inl hi)) hrest
 
 end ZipperLemmas
-
-section MkPairLemmas
-
-/-- Root of `mkPair dir x a b` is always `x`. -/
-theorem mkPair_root (dir : Side) (x : ℕ) (a b : NodeTree) :
-    (mkPair dir x a b).root = x := by
-  cases dir <;> rfl
-
-/-- Height of `mkPair dir x a b` is `max a.ht b.ht + 1`. -/
-theorem mkPair_ht (dir : Side) (x : ℕ) (a b : NodeTree) :
-    (mkPair dir x a b).ht = max a.ht b.ht + 1 := by
-  cases dir with
-  | left => rfl
-  | right => simp [mkPair, NodeTree.ht, Nat.max_comm]
-
-/-- Duplicate-freeness characterization of `mkPair dir x a b`. -/
-theorem mkPair_nodup_iff (dir : Side) (x : ℕ) (a b : NodeTree) :
-    (mkPair dir x a b).inorder.Nodup ↔
-      x ∉ a.inorder ∧ x ∉ b.inorder ∧ a.inorder.Nodup ∧ b.inorder.Nodup ∧
-        ∀ u ∈ a.inorder, u ∉ b.inorder := by
-  cases dir with
-  | left => exact NodeTree.nodup_node_iff
-  | right =>
-    rw [mkPair, NodeTree.nodup_node_iff]
-    constructor
-    · rintro ⟨h1, h2, h3, h4, h5⟩
-      exact ⟨h2, h1, h4, h3, fun u ha hb => h5 u hb ha⟩
-    · rintro ⟨h1, h2, h3, h4, h5⟩
-      exact ⟨h2, h1, h4, h3, fun u hb ha => h5 u ha hb⟩
-
-/-- Inorder membership characterization of `mkPair dir x a b`. -/
-theorem mkPair_mem_inorder_iff (dir : Side) (x i : ℕ) (a b : NodeTree) :
-    i ∈ (mkPair dir x a b).inorder ↔ i ∈ a.inorder ∨ i = x ∨ i ∈ b.inorder := by
-  cases dir with
-  | left =>
-    simp only [mkPair, NodeTree.inorder, List.mem_append, List.mem_singleton]
-    tauto
-  | right =>
-    simp only [mkPair, NodeTree.inorder, List.mem_append, List.mem_singleton]
-    tauto
-
-end MkPairLemmas
 
 /-! ## `LevelMem` Field Accessors, Updates, and Memory Read Helpers -/
 
@@ -412,11 +343,10 @@ theorem LevelMem.apply_ite_setF {k i v : ℕ} {P : Prop} [Decidable P] {M : Leve
 /-- Updating a structural field (`k < 6`) of a node outside `t.inorder` preserves `t.Matches`. -/
 theorem LevelMem.matches_setF_of_notMem {k i v par : ℕ} {M : LevelMem n} {t : NodeTree}
     (hk : k < 6) (hi : i ∉ t.inorder) (hm : t.Matches n M par) :
-    t.Matches n (M.setF k i v) par := by
-  apply NodeTree.Matches.congr _ hm
-  intro y hy
-  have hne : y ≠ i := fun h => hi (h ▸ hy)
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> simp [LevelMem.setF, hne, show k ≠ 6 by omega]
+    t.Matches n (M.setF k i v) par :=
+  NodeTree.Matches.congr (fun y hy => by
+    have hne : y ≠ i := fun h => hi (h ▸ hy)
+    refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> simp [LevelMem.setF, hne, show k ≠ 6 by omega]) hm
 
 /-- Updating the parent field of a non-empty tree's root updates its `Matches` parent parameter. -/
 theorem LevelMem.matches_setF_parent_root {par par' : ℕ} {M : LevelMem n} {t : NodeTree}
@@ -426,18 +356,15 @@ theorem LevelMem.matches_setF_parent_root {par par' : ℕ} {M : LevelMem n} {t :
   | nil => exact absurd rfl ht
   | node id l r =>
     obtain ⟨hnl, hnr, _, _, _⟩ := NodeTree.nodup_node_iff.mp hnd
-    have hown : (M.setF 2 id par').ownMask = M.ownMask := rfl
-    refine ⟨hm.pos, hm.le_bound,
+    exact ⟨hm.pos, hm.le_bound,
       by simp [NodeTree.root, LevelMem.setF, hm.left_eq],
       by simp [NodeTree.root, LevelMem.setF, hm.right_eq],
       by simp [NodeTree.root, LevelMem.setF],
       by simp [NodeTree.root, LevelMem.setF, hm.height_eq],
-      by simp [NodeTree.root, LevelMem.setF, hm.sz_eq], ?_,
+      by simp [NodeTree.root, LevelMem.setF, hm.sz_eq],
+      by simp [NodeTree.root, LevelMem.setF, hm.mask_eq],
       LevelMem.matches_setF_of_notMem (by decide) hnl hm.left_matches,
       LevelMem.matches_setF_of_notMem (by decide) hnr hm.right_matches⟩
-    simp only [NodeTree.root]
-    rw [hown]
-    simp [LevelMem.setF, hm.mask_eq]
 
 /-- Directional characterization of `(mkPair dir x a b).Matches n M par`. -/
 theorem mkPair_matches_iff {par x : ℕ} {M : LevelMem n} {dir : Side} {a b : NodeTree} :
@@ -448,21 +375,13 @@ theorem mkPair_matches_iff {par x : ℕ} {M : LevelMem n} {dir : Side} {a b : No
       M.sz x = (mkPair dir x a b).vertCount n ∧
       M.mask x = (mkPair dir x a b).aggMask M.ownMask ∧
       a.Matches n M x ∧ b.Matches n M x := by
-  cases dir with
-  | left =>
-    constructor
-    · intro h
-      exact ⟨h.pos, h.le_bound, h.left_eq, h.right_eq, h.parent_eq, h.height_eq, h.sz_eq,
-        h.mask_eq, h.left_matches, h.right_matches⟩
-    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
-      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
-  | right =>
-    constructor
-    · intro h
-      exact ⟨h.pos, h.le_bound, h.right_eq, h.left_eq, h.parent_eq, h.height_eq, h.sz_eq,
-        h.mask_eq, h.right_matches, h.left_matches⟩
-    · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
-      exact ⟨h1, h2, h4, h3, h5, h6, h7, h8, h10, h9⟩
+  cases dir
+  · exact ⟨fun h => ⟨h.pos, h.le_bound, h.left_eq, h.right_eq, h.parent_eq, h.height_eq, h.sz_eq,
+        h.mask_eq, h.left_matches, h.right_matches⟩,
+      fun ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ => ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩⟩
+  · exact ⟨fun h => ⟨h.pos, h.le_bound, h.right_eq, h.left_eq, h.parent_eq, h.height_eq, h.sz_eq,
+        h.mask_eq, h.right_matches, h.left_matches⟩,
+      fun ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ => ⟨h1, h2, h4, h3, h5, h6, h7, h8, h10, h9⟩⟩
 
 end LevelMemUpdates
 
@@ -478,16 +397,14 @@ theorem OnlyModNodes.preserves_nilZero_ownMask {S : List ℕ} {m₁ m₂ : ℕ �
     (hown : ∀ i, (LevelMem.ofMem n base ℓ m₁).ownMask i ≤ 3) :
     (LevelMem.ofMem n base ℓ m₂).NilZero ∧
       ∀ i, (LevelMem.ofMem n base ℓ m₂).ownMask i ≤ 3 :=
-  ⟨hmod.preserves_nilZero hS h0 hnil, fun i => by
-    rw [hmod.preserves_ownMask hS]
-    exact hown i⟩
+  ⟨hmod.preserves_nilZero hS h0 hnil, fun i => hmod.preserves_ownMask hS ▸ hown i⟩
 
 /-- Single-node specialization of `OnlyModNodes.preserves_tree`. -/
 theorem OnlyModNodes.preserves_tree_single {x : ℕ} {m₁ m₂ : ℕ → ℕ}
     {t : NodeTree} {par : ℕ} (hxN : x < nodeCount n) (hnot : x ∉ t.inorder)
     (hmod : OnlyModNodes base n ℓ [x] m₁ m₂) (hm : t.Matches n (LevelMem.ofMem n base ℓ m₁) par) :
     t.Matches n (LevelMem.ofMem n base ℓ m₂) par :=
-  hmod.preserves_tree (fun _ hi => (List.mem_singleton.mp hi) ▸ hxN)
+  hmod.preserves_tree (List.forall_mem_singleton.mpr hxN)
     (fun _ hi h => hnot (List.mem_singleton.mp h ▸ hi)) hm
 
 /-- Writing all three pointer fields (`0, 1, 2`) of node `x` modifies only `[x]`. -/
@@ -499,16 +416,14 @@ theorem onlyModNodes_write3 {x v0 v1 v2 : ℕ} {m : ℕ → ℕ} :
         (levelBase base n ℓ + 2 * nodeCount n + x) v2) := by
   have h0 : OnlyModNodes base n ℓ [x] m (Function.update m (levelBase base n ℓ + x) v0) := by
     simpa only [Nat.zero_mul, Nat.add_zero] using
-      OnlyModNodes.of_update (base := base) (n := n) (ℓ := ℓ) (k := 0) (v := v0) (m := m)
-        (by decide) (List.mem_singleton.mpr rfl)
+      OnlyModNodes.of_update (k := 0) (by decide) (List.mem_singleton_self x)
   have h1 : OnlyModNodes base n ℓ [x] (Function.update m (levelBase base n ℓ + x) v0)
       (Function.update (Function.update m (levelBase base n ℓ + x) v0)
         (levelBase base n ℓ + nodeCount n + x) v1) := by
     simpa only [Nat.one_mul] using
-      OnlyModNodes.of_update (base := base) (n := n) (ℓ := ℓ) (k := 1) (v := v1) (by decide)
-        (List.mem_singleton.mpr rfl)
+      OnlyModNodes.of_update (k := 1) (by decide) (List.mem_singleton_self x)
   exact ((h0.trans h1).trans
-    (OnlyModNodes.of_update (by decide) (List.mem_singleton.mpr rfl))).mono (by simp)
+    (OnlyModNodes.of_update (by decide) (List.mem_singleton_self x))).mono (by simp)
 
 /-- Every node field address `(k, i)` (`k < 7`, `i < nodeCount n`) lies strictly below `s.frontier`
 when the level block fits below `s.frontier`. -/
@@ -516,7 +431,7 @@ theorem field_addr_lt_frontier {s : Memory.State}
     (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier)
     (k : ℕ) (hk : k < 7) (i : ℕ) (hi : i < nodeCount n) :
     levelBase base n ℓ + k * nodeCount n + i < s.frontier := by
-  have hlt := field_addr_lt_levelStride (n := n) hk hi
+  have := field_addr_lt_levelStride hk hi
   omega
 
 /-- Raw RAM read of `left i` from `LevelMem.ofMem`. -/
@@ -542,8 +457,7 @@ theorem mem_height_of_matches {par : ℕ} {m : ℕ → ℕ} {t : NodeTree}
     (hnil : (LevelMem.ofMem n base ℓ m).NilZero)
     (hm : t.Matches n (LevelMem.ofMem n base ℓ m) par) :
     m (levelBase base n ℓ + 3 * nodeCount n + t.root) = t.ht := by
-  have hN := hm.root_lt_nodeCount
-  simpa only [LevelMem.ofMem, hN, ↓reduceIte] using hm.root_height hnil
+  simpa only [LevelMem.ofMem, hm.root_lt_nodeCount, ↓reduceIte] using hm.root_height hnil
 
 /-- Raw RAM read of `mask t.root` from a matching tree. -/
 theorem mem_mask_of_matches {par : ℕ} {m : ℕ → ℕ} {t : NodeTree}
@@ -551,8 +465,7 @@ theorem mem_mask_of_matches {par : ℕ} {m : ℕ → ℕ} {t : NodeTree}
     (hm : t.Matches n (LevelMem.ofMem n base ℓ m) par) :
     m (levelBase base n ℓ + 5 * nodeCount n + t.root) =
       t.aggMask (LevelMem.ofMem n base ℓ m).ownMask := by
-  have hN := hm.root_lt_nodeCount
-  simpa only [LevelMem.ofMem, hN, ↓reduceIte] using hm.root_mask hnil
+  simpa only [LevelMem.ofMem, hm.root_lt_nodeCount, ↓reduceIte] using hm.root_mask hnil
 
 /-- Raw RAM read of `ownMask i` from `LevelMem.ofMem`. -/
 theorem mem_ownMask_ofMem {i : ℕ} {m : ℕ → ℕ} (hi : i < nodeCount n) :
@@ -594,9 +507,9 @@ theorem ProgSpec.to_triple {α : Type} {w C : ℕ} {p : Memory.Prog α} {s : Mem
 /-- Converts a public `Memory.Triple` into an internal `ProgSpec`. -/
 theorem ProgSpec.of_triple {α : Type} {w C : ℕ} {p : Memory.Prog α} {s : Memory.State}
     {Post : α → Memory.State → Prop} (h : Memory.Triple w s p C Post) :
-    ProgSpec w p s C Post := by
-  obtain ⟨hv, hc, hp⟩ := Realization.triple_iff_realization.mp h
-  exact ⟨hv, hc, hp⟩
+    ProgSpec w p s C Post :=
+  let ⟨hv, hc, hp⟩ := Realization.triple_iff_realization.mp h
+  ⟨hv, hc, hp⟩
 
 /-- `ProgSpec` rule for `pure`. -/
 theorem ProgSpec.pure {α : Type} {w : ℕ} {a : α} {s : Memory.State}
@@ -623,9 +536,7 @@ theorem ProgSpec.bind {α β : Type} {w C₁ C₂ : ℕ} {p : Memory.Prog α}
   have hq' := hq _ _ hp.post
   refine ⟨validHistory_bind_step hp.valid hq'.valid, ?_, ?_⟩
   · rw [memoryCost_bind']
-    have hc1 := hp.cost_le
-    have hc2 := hq'.cost_le
-    omega
+    exact Nat.add_le_add hp.cost_le hq'.cost_le
   · rw [StateTransitionSpec.clientResult_bind, StateTransitionSpec.clientState_bind]
     exact hq'.post
 
@@ -633,9 +544,8 @@ theorem ProgSpec.bind {α β : Type} {w C₁ C₂ : ℕ} {p : Memory.Prog α}
 theorem ProgSpec.read_bind {β : Type} {w a C : ℕ} {q : ℕ → Memory.Prog β}
     {s : Memory.State} {Post : β → Memory.State → Prop} (ha : a < s.frontier)
     (hq : ProgSpec w (q (s.mem a)) s C Post) : ProgSpec w (Memory.read a >>= q) s (1 + C) Post :=
-  (ProgSpec.read (Post := fun r s' => r = s.mem a ∧ s' = s) ha ⟨rfl, rfl⟩).bind fun _ _ h => by
-    rcases h with ⟨rfl, rfl⟩
-    exact hq
+  (ProgSpec.read (Post := fun r s' => r = s.mem a ∧ s' = s) ha ⟨rfl, rfl⟩).bind
+    fun _ _ ⟨hr, hs⟩ => hr ▸ hs ▸ hq
 
 /-- Combined `Memory.write` followed by continuation `q`. -/
 theorem ProgSpec.write_bind {β : Type} {w a v C : ℕ} {q : Unit → Memory.Prog β}
@@ -643,9 +553,7 @@ theorem ProgSpec.write_bind {β : Type} {w a v C : ℕ} {q : Unit → Memory.Pro
     (hq : ProgSpec w (q ()) ⟨Function.update s.mem a v, s.frontier⟩ C Post) :
     ProgSpec w (Memory.write a v >>= q) s (1 + C) Post :=
   (ProgSpec.write (Post := fun r s' => r = () ∧ s' = ⟨Function.update s.mem a v, s.frontier⟩)
-    ha hv ⟨rfl, rfl⟩).bind fun _ _ h => by
-    rcases h with ⟨rfl, rfl⟩
-    exact hq
+    ha hv ⟨rfl, rfl⟩).bind fun _ _ ⟨hr, hs⟩ => hr ▸ hs ▸ hq
 
 /-- Dependent-cost sequencing rule for `ProgSpec`. -/
 theorem ProgSpec.bind_dep {α β : Type} {w C₁ C : ℕ} {p : Memory.Prog α}
@@ -656,9 +564,7 @@ theorem ProgSpec.bind_dep {α β : Type} {w C₁ C : ℕ} {p : Memory.Prog α}
   obtain ⟨C₂, hle, hq'⟩ := hq _ _ hp.post
   refine ⟨validHistory_bind_step hp.valid hq'.valid, ?_, ?_⟩
   · rw [memoryCost_bind']
-    have hc1 := hp.cost_le
-    have hc2 := hq'.cost_le
-    omega
+    exact (Nat.add_le_add hp.cost_le hq'.cost_le).trans hle
   · rw [StateTransitionSpec.clientResult_bind, StateTransitionSpec.clientState_bind]
     exact hq'.post
 
@@ -678,12 +584,12 @@ theorem ProgSpec.read_children_bind {β : Type} {w base n ℓ x l r C : ℕ}
     ProgSpec w (Memory.read (levelBase base n ℓ + x) >>= fun lv =>
       Memory.read (levelBase base n ℓ + nodeCount n + x) >>= fun rv => q lv rv) s
       (1 + (1 + C)) Post := by
-  have hlt := field_addr_lt_frontier hfr
   refine ProgSpec.read_bind
-    (by simpa only [Nat.zero_mul, Nat.add_zero] using hlt 0 (by decide) x hxN) ?_
+    (by simpa only [Nat.zero_mul, Nat.add_zero] using
+      field_addr_lt_frontier hfr 0 (by decide) x hxN) ?_
   rw [mem_left_of_ofMem hxN hL]
   refine ProgSpec.read_bind
-    (by simpa only [Nat.one_mul] using hlt 1 (by decide) x hxN) ?_
+    (by simpa only [Nat.one_mul] using field_addr_lt_frontier hfr 1 (by decide) x hxN) ?_
   rw [mem_right_of_ofMem hxN hR]
   exact hq
 
@@ -700,30 +606,19 @@ theorem setRootParent_spec {w base n ℓ v par : ℕ} {t : NodeTree} {S : List �
         (if t.root = 0 then LevelMem.ofMem n base ℓ s.mem
          else (LevelMem.ofMem n base ℓ s.mem).setF 2 t.root v) ∧
       t.Matches n (LevelMem.ofMem n base ℓ s'.mem) v := by
-  have htN := hm.root_lt_nodeCount
-  by_cases hp : 0 < t.root
-  · simp only [hp, ↓reduceIte]
-    have hne : t.root ≠ 0 := by omega
-    refine ProgSpec.write (field_addr_lt_frontier hfr 2 (by decide) t.root htN) hfit
-      ⟨rfl, OnlyModNodes.of_update (by decide) (hS hne), ?_, ?_⟩
-    · simp only [hne, ↓reduceIte]
-      exact LevelMem.ofMem_update_field (by decide) htN
-    · rw [LevelMem.ofMem_update_field (by decide) htN]
-      cases t with
-      | nil => simp [NodeTree.root] at hp
-      | node _ _ _ => exact LevelMem.matches_setF_parent_root (by simp) hnd hm
-  · simp only [hp, ↓reduceIte]
-    have ht0 : t = .nil := by
-      cases t with
-      | nil => rfl
-      | node _ _ _ =>
-        have h1 := hm.pos
-        simp [NodeTree.root] at hp
-        omega
-    refine ProgSpec.weaken (C₁ := 0) (by decide) (fun _ _ h => h)
-      (ProgSpec.pure ⟨rfl, OnlyModNodes.refl s.mem, by simp [ht0, NodeTree.root], ?_⟩)
-    rw [ht0]
-    trivial
+  cases t with
+  | nil =>
+    exact (ProgSpec.pure ⟨rfl, OnlyModNodes.refl s.mem, rfl, trivial⟩).weaken
+      (Nat.zero_le 1) fun _ _ h => h
+  | node id l r =>
+    have hidN : id < nodeCount n := Nat.lt_succ_of_le hm.le_bound
+    have hne : id ≠ 0 := Nat.ne_of_gt hm.pos
+    simp only [NodeTree.root, show 0 < id from hm.pos, hne, ↓reduceIte]
+    refine ProgSpec.write (field_addr_lt_frontier hfr 2 (by decide) id hidN) hfit
+      ⟨rfl, OnlyModNodes.of_update (by decide) (hS hne),
+        LevelMem.ofMem_update_field (by decide) hidN, ?_⟩
+    rw [LevelMem.ofMem_update_field (by decide) hidN]
+    exact LevelMem.matches_setF_parent_root (by simp) hnd hm
 
 /-- Setting the root parent pointer of `t` preserves `Matches` for any disjoint tree `u`. -/
 theorem setRootParent_preserves_disj {n v par : ℕ} {M₁ M₂ : LevelMem n}
@@ -732,11 +627,9 @@ theorem setRootParent_preserves_disj {n v par : ℕ} {M₁ M₂ : LevelMem n}
     (hdisj : ∀ i ∈ t.inorder, i ∉ u.inorder)
     (hm : u.Matches n M₁ par) : u.Matches n M₂ par := by
   rw [hM]
-  by_cases h0 : t.root = 0
-  · simp only [h0, ↓reduceIte]
-    exact hm
-  · simp only [h0, ↓reduceIte]
-    exact LevelMem.matches_setF_of_notMem (by decide)
+  split_ifs with h0
+  · exact hm
+  · exact LevelMem.matches_setF_of_notMem (by decide)
       (hdisj t.root (root_mem_inorder_of_ne_zero h0)) hm
 
 end ProgSpecAPI
@@ -817,11 +710,9 @@ theorem joinAscInv_pres {base n ℓ : ℕ} {S : List ℕ} {m₁ m₂ : ℕ → �
       hinv.sib_le_orig_succ, ?_, ?_, heq.parent_eq.trans hinv.parent_eq,
       hmod.preserves_tree hS (fun i hi => hdisj i (by simp [zipperNodes, hi])) hinv.sib_matches,
       joinAscInv_pres hS hmod (fun i hi => hdisj i (by simp [zipperNodes, hi])) hinv.tail⟩
-    · cases side with
-      | left => exact heq.left_eq.trans hinv.child_eq
-      | right => exact heq.right_eq.trans hinv.child_eq
-    · cases side with
-      | left => exact heq.right_eq.trans hinv.sib_eq
-      | right => exact heq.left_eq.trans hinv.sib_eq
+    · cases side
+      exacts [heq.left_eq.trans hinv.child_eq, heq.right_eq.trans hinv.child_eq]
+    · cases side
+      exacts [heq.right_eq.trans hinv.sib_eq, heq.left_eq.trans hinv.sib_eq]
 
 end Cslib.DataStructure.DynamicGraph.HolmConnectivity

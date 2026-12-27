@@ -115,11 +115,6 @@ section SplitVerification
 
 variable {w base n ℓ : ℕ}
 
-/-- Every matching tree excludes the nil sentinel `0` from its inorder traversal. -/
-private theorem NodeTree.Matches.zero_not_mem {par : ℕ} {M : LevelMem n} {t : NodeTree}
-    (hm : t.Matches n M par) : 0 ∉ t.inorder := fun h =>
-  Nat.not_succ_le_zero 0 (hm.mem_bounds h).1
-
 /-- Extracts `JoinAscInv` from a balanced matching tree along any zipper decomposition. -/
 private theorem balanced_matches_to_joinAscInv {M : LevelMem n} :
     ∀ (ctx : List ZipperFrame) (sub : NodeTree),
@@ -127,18 +122,16 @@ private theorem balanced_matches_to_joinAscInv {M : LevelMem n} :
       sub.Balanced ∧ sub.Matches n M (ctxParent ctx) ∧ JoinAscInv n M ctx sub.root sub.ht
   | [], sub, hb, hm => ⟨hb, hm, trivial⟩
   | ⟨.left, id, sib⟩ :: ctx, sub, hb, hm => by
-    obtain ⟨hb', hm', hinv'⟩ := balanced_matches_to_joinAscInv ctx (.node id sub sib) hb hm
-    obtain ⟨hbl, hbr, hbd⟩ := hb'
-    exact ⟨hbl, hm'.left_matches,
-      ⟨hm'.pos, hm'.le_bound, hbr, by omega, by omega, hm'.left_eq, hm'.right_eq,
-        hm'.parent_eq, hm'.right_matches, by simpa only [NodeTree.root, NodeTree.ht] using hinv'⟩⟩
+    obtain ⟨⟨hbl, hbr, _⟩, hm', hinv'⟩ :=
+      balanced_matches_to_joinAscInv ctx (.node id sub sib) hb hm
+    exact ⟨hbl, hm'.left_matches, ⟨hm'.pos, hm'.le_bound, hbr, by omega, by omega, hm'.left_eq,
+      hm'.right_eq, hm'.parent_eq, hm'.right_matches, hinv'⟩⟩
   | ⟨.right, id, sib⟩ :: ctx, sub, hb, hm => by
-    obtain ⟨hb', hm', hinv'⟩ := balanced_matches_to_joinAscInv ctx (.node id sib sub) hb hm
-    obtain ⟨hbl, hbr, hbd⟩ := hb'
-    exact ⟨hbr, hm'.right_matches,
-      ⟨hm'.pos, hm'.le_bound, hbl, by omega, by omega, hm'.right_eq, hm'.left_eq,
-        hm'.parent_eq, hm'.left_matches,
-        by simpa only [NodeTree.root, NodeTree.ht, Nat.max_comm] using hinv'⟩⟩
+    obtain ⟨⟨hbl, hbr, _⟩, hm', hinv'⟩ :=
+      balanced_matches_to_joinAscInv ctx (.node id sib sub) hb hm
+    exact ⟨hbr, hm'.right_matches, ⟨hm'.pos, hm'.le_bound, hbl, by omega, by omega, hm'.right_eq,
+      hm'.left_eq, hm'.parent_eq, hm'.left_matches,
+      by simpa only [NodeTree.root, NodeTree.ht, Nat.max_comm] using hinv'⟩⟩
 
 /-- State obtained from `s` after zeroing node `p`'s three pointer fields (`left`, `right`,
 `parent`). -/
@@ -175,25 +168,20 @@ private theorem splitAtStep_clear_spec {p : ℕ} {sib tL tR orig : NodeTree}
         tL.Matches n (LevelMem.ofMem n base ℓ s₂.mem) 0 ∧
         tR.Matches n (LevelMem.ofMem n base ℓ s₂.mem) 0 := by
   have hpN : p < nodeCount n := Nat.lt_succ_of_le hp2
-  have hsibN := hmsib.root_lt_nodeCount
-  have hfit0 : Fits w 0 := hwords.of_le (Nat.zero_le _)
-  set s₁ := clearNodeState base n ℓ p s
-  have hmod1 : OnlyModNodes base n ℓ [p] s.mem s₁.mem := onlyModNodes_write3
-  have hSp : ∀ i ∈ [p], i < nodeCount n := fun _ hi => (List.mem_singleton.mp hi) ▸ hpN
-  have h0_np : 0 ∉ ([p] : List ℕ) := fun h => Nat.ne_of_lt hp1 (List.mem_singleton.mp h)
-  obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask hSp h0_np hnil hown
-  have hmL1 := hmod1.preserves_tree_single hpN (fun h => hp_norig (hsubL _ h)) hmL
-  have hmR1 := hmod1.preserves_tree_single hpN (fun h => hp_norig (hsubR _ h)) hmR
-  have hmsib1 := hmod1.preserves_tree_single hpN hp_nsib hmsib
-  refine (setRootParent_spec (s := s₁) (S := [sib.root].filter (· ≠ 0)) hfr hfit0 hnd_sib
-    hmsib1 (fun h => by simp [h])).weaken le_rfl ?_
-  rintro _ s₂ ⟨hfr2, hmodu, hM2, hmsib2⟩
-  have hS_sub : ∀ i ∈ [sib.root].filter (· ≠ 0), i < nodeCount n := fun _ hi =>
-    (List.mem_singleton.mp (List.mem_filter.mp hi).1) ▸ hsibN
-  obtain ⟨hnil2, hown2⟩ := hmodu.preserves_nilZero_ownMask hS_sub (by simp) hnil1 hown1
+  have hmod1 : OnlyModNodes base n ℓ [p] s.mem (clearNodeState base n ℓ p s).mem :=
+    onlyModNodes_write3
+  obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask (List.forall_mem_singleton.mpr hpN)
+    (by simp [(Nat.ne_of_gt hp1).symm]) hnil hown
+  refine (setRootParent_spec (s := clearNodeState base n ℓ p s) (S := [sib.root].filter (· ≠ 0))
+    hfr (hwords.of_le (Nat.zero_le _)) hnd_sib (hmod1.preserves_tree_single hpN hp_nsib hmsib)
+    (fun h => by simp [h])).weaken le_rfl fun _ s₂ ⟨hfr2, hmodu, hM2, hmsib2⟩ => ?_
+  obtain ⟨hnil2, hown2⟩ := hmodu.preserves_nilZero_ownMask
+    (by simp [hmsib.root_lt_nodeCount]) (by simp) hnil1 hown1
   exact ⟨hfr2, (hmod1.trans hmodu).mono (by simp), hnil2, hown2, hmsib2,
-    setRootParent_preserves_disj hM2 (fun i h1 h2 => hdisj_so i h1 (hsubL i h2)) hmL1,
-    setRootParent_preserves_disj hM2 (fun i h1 h2 => hdisj_so i h1 (hsubR i h2)) hmR1⟩
+    setRootParent_preserves_disj hM2 (fun i h1 h2 => hdisj_so i h1 (hsubL i h2))
+      (hmod1.preserves_tree_single hpN (fun h => hp_norig (hsubL _ h)) hmL),
+    setRootParent_preserves_disj hM2 (fun i h1 h2 => hdisj_so i h1 (hsubR i h2))
+      (hmod1.preserves_tree_single hpN (fun h => hp_norig (hsubR _ h)) hmR)⟩
 
 /-- Combinatorial disjointness and non-collision facts for one `splitAtStepP` join. -/
 private theorem splitAtStep_nodup_ne {p xMid : ℕ} {side : Side} {sib tL tR orig : NodeTree}
@@ -205,24 +193,17 @@ private theorem splitAtStep_nodup_ne {p xMid : ℕ} {side : Side} {sib tL tR ori
       (side = .left → orig.root ≠ sib.root) := by
   obtain ⟨hp_norig, hp_nsib, hnd_orig, hnd_sib, hdisj_os⟩ :=
     (mkPair_nodup_iff side p orig sib).mp hnd_p
-  have hdisj_so : ∀ i ∈ sib.inorder, i ∉ orig.inorder := fun i hs ho => hdisj_os i ho hs
-  have hsubL : ∀ i ∈ tL.inorder, i ∈ orig.inorder := fun _ h => by
-    rw [← hin]
-    simp [h]
-  have hsubR : ∀ i ∈ tR.inorder, i ∈ orig.inorder := fun _ h => by
-    rw [← hin]
-    simp [h]
-  refine ⟨?_, fun hside h => ?_⟩
-  · rw [NodeTree.nodup_node_iff]
-    rw [← hin] at hnd_orig
-    cases side with
-    | right =>
-      exact ⟨hp_nsib, fun h => hp_norig (hsubL _ h), hnd_sib,
+  have hsubL : ∀ i ∈ tL.inorder, i ∈ orig.inorder := fun _ h =>
+    hin ▸ List.mem_append_left _ (List.mem_append_left _ h)
+  have hsubR : ∀ i ∈ tR.inorder, i ∈ orig.inorder := fun _ h => hin ▸ List.mem_append_right _ h
+  refine ⟨NodeTree.nodup_node_iff.mpr ?_, fun hside h => ?_⟩
+  · rw [← hin] at hnd_orig
+    cases side
+    · exact ⟨fun h => hp_norig (hsubR _ h), hp_nsib, (List.nodup_append.mp hnd_orig).2.1, hnd_sib,
+        fun i hR => hdisj_os i (hsubR i hR)⟩
+    · exact ⟨hp_nsib, fun h => hp_norig (hsubL _ h), hnd_sib,
         (List.nodup_append.mp (List.nodup_append.mp hnd_orig).1).1,
-        fun i hs hL => hdisj_so i hs (hsubL i hL)⟩
-    | left =>
-      exact ⟨fun h => hp_norig (hsubR _ h), hp_nsib, (List.nodup_append.mp hnd_orig).2.1, hnd_sib,
-        fun i hR hs => hdisj_so i hs (hsubR i hR)⟩
+        fun i hs hL => hdisj_os i (hsubL i hL) hs⟩
   · subst hside
     cases orig with
     | nil => exact absurd rfl horig_ne
@@ -231,17 +212,13 @@ private theorem splitAtStep_nodup_ne {p xMid : ℕ} {side : Side} {sib tL tR ori
       cases sib with
       | nil =>
         rw [← hin] at hoid_in
-        have h1 : 1 ≤ oid := by
-          simp only [List.mem_append, List.mem_singleton] at hoid_in
-          rcases hoid_in with (hL | rfl) | hR
-          · exact (hmL.mem_bounds hL).1
-          · exact hxMid1
-          · exact (hmR.mem_bounds hR).1
-        simp only [NodeTree.root] at h
-        omega
+        rcases List.mem_append.mp hoid_in with h1 | hR
+        · rcases List.mem_append.mp h1 with hL | hx
+          · exact Nat.ne_of_gt (hmL.mem_bounds hL).1 h
+          · exact Nat.ne_of_gt (List.mem_singleton.mp hx ▸ hxMid1) h
+        · exact Nat.ne_of_gt (hmR.mem_bounds hR).1 h
       | node sid _ _ =>
-        simp only [NodeTree.root] at h
-        exact hdisj_so oid (by simp [NodeTree.inorder, h]) hoid_in
+        exact hdisj_os oid hoid_in ((show oid = sid from h) ▸ by simp [NodeTree.inorder])
 
 /-- Single ascent step of `splitAtStepP` on frame `⟨side, p, sib⟩`, unified across left and right
 zipper sides (`memoryCost ≤ 7 + 105 * (1 + |(side.pick sib tR).ht - (side.pick tL sib).ht|)`). -/
@@ -273,92 +250,63 @@ private theorem splitAtStepP_spec {p xMid : ℕ} {side : Side}
           max (side.pick sib tR).ht (side.pick tL sib).ht ≤ J'.ht ∧
           J'.ht ≤ max (side.pick sib tR).ht (side.pick tL sib).ht + 1 ∧
           J'.Matches n (LevelMem.ofMem n base ℓ s₃.mem) 0 := by
-  let aT := side.pick sib tR
-  let bT := side.pick tL sib
-  have hp1 := hinv.pos
-  have hp2 := hinv.le_bound
-  have hsb_sib := hinv.sib_balanced
-  have hpN : p < nodeCount n := Nat.lt_succ_of_le hp2
+  set aT := side.pick sib tR
+  set bT := side.pick tL sib
+  have hpN : p < nodeCount n := Nat.lt_succ_of_le hinv.le_bound
   have hlt := field_addr_lt_frontier hfr
   have hfit0 : Fits w 0 := hwords.of_le (Nat.zero_le _)
   have hnd_p : (mkPair side p orig sib).inorder.Nodup := nodup_of_plug (by cases side <;> exact hnd)
   obtain ⟨hp_norig, hp_nsib, _, hnd_sib, hdisj_os⟩ := (mkPair_nodup_iff side p orig sib).mp hnd_p
   obtain ⟨hnd_J, hne_left⟩ := splitAtStep_nodup_ne hxMid1 horig_ne hnd_p hin hmL hmR
-  have ⟨hLp, hRp⟩ :
-      (LevelMem.ofMem n base ℓ s.mem).left p = (side.pick sib orig).root ∧
+  have ⟨hLp, hRp⟩ : (LevelMem.ofMem n base ℓ s.mem).left p = (side.pick sib orig).root ∧
       (LevelMem.ofMem n base ℓ s.mem).right p = (side.pick orig sib).root := by
     cases side
-    · exact ⟨hinv.child_eq, hinv.sib_eq⟩
-    · exact ⟨hinv.sib_eq, hinv.child_eq⟩
+    exacts [⟨hinv.child_eq, hinv.sib_eq⟩, ⟨hinv.sib_eq, hinv.child_eq⟩]
   dsimp only [splitAtStepP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
   refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + (1 + (1 +
     (1 + (105 * (1 + (aT.ht - bT.ht) + (bT.ht - aT.ht)) + 0))))))))
-    (by
-      dsimp only [aT, bT]
-      omega)
-    (fun _ _ h => h) ?_
-  -- Step 1: read `p`'s parent/children and clear `p`'s link pointers.
+    (by omega) (fun _ _ h => h) ?_
   refine ProgSpec.read_bind (hlt 2 (by decide) p hpN) ?_
   rw [mem_parent_of_ofMem hpN hinv.parent_eq]
-  refine ProgSpec.read_children_bind hfr hpN hLp hRp ?_
-  refine ProgSpec.write_bind
-    (by simpa only [Nat.zero_mul, Nat.add_zero] using hlt 0 (by decide) p hpN) hfit0 ?_
-  refine ProgSpec.write_bind (by simpa only [Nat.one_mul] using hlt 1 (by decide) p hpN) hfit0 ?_
-  refine ProgSpec.write_bind (hlt 2 (by decide) p hpN) hfit0 ?_
+  refine ProgSpec.read_children_bind hfr hpN hLp hRp
+    (ProgSpec.write_bind (by simpa only [Nat.zero_mul, Nat.add_zero] using hlt 0 (by decide) p hpN)
+      hfit0 (ProgSpec.write_bind (by simpa only [Nat.one_mul] using hlt 1 (by decide) p hpN) hfit0
+        (ProgSpec.write_bind (hlt 2 (by decide) p hpN) hfit0 ?_)))
   dsimp only
-  -- Step 2: unify the left/right branch and join `(aT, bT)` around `p`.
-  have hbranch :
-      (if orig.root = (side.pick orig sib).root then do
-        let _ ← (if 0 < (side.pick sib orig).root then
-          Memory.write (levelBase base n ℓ + 2 * nodeCount n + (side.pick sib orig).root) 0
-          else pure ())
-        let l' ← joinP ![levelBase base n ℓ, nodeCount n, n, (side.pick sib orig).root, p, tL.root]
-        pure (l', tR.root, p, ctxParent ctx')
-      else do
-        let _ ← (if 0 < (side.pick orig sib).root then
-          Memory.write (levelBase base n ℓ + 2 * nodeCount n + (side.pick orig sib).root) 0
-          else pure ())
-        let r' ← joinP ![levelBase base n ℓ, nodeCount n, n, tR.root, p, (side.pick orig sib).root]
-        pure (tL.root, r', p, ctxParent ctx')) =
+  refine Eq.ndrec (motive := fun prog => ProgSpec w prog (clearNodeState base n ℓ p s) _ _) ?_
+    (by cases side
+        · dsimp only [aT, bT, Side.pick]
+          simp only [hne_left rfl, reduceCtorEq, ↓reduceIte]
+          rfl
+        · dsimp only [aT, bT, Side.pick]
+          simp only [↓reduceIte]
+          rfl :
       (do
         let _ ← (if 0 < sib.root then
           Memory.write (levelBase base n ℓ + 2 * nodeCount n + sib.root) 0 else pure ())
         let j' ← joinP ![levelBase base n ℓ, nodeCount n, n, aT.root, p, bT.root]
-        pure ((if side = .right then j' else tL.root),
-          (if side = .right then tR.root else j'), p, ctxParent ctx')) := by
-    cases side with
-    | right =>
-      dsimp only [aT, bT, Side.pick]
-      simp only [↓reduceIte]
-      rfl
-    | left =>
-      dsimp only [aT, bT, Side.pick]
-      simp only [hne_left rfl, reduceCtorEq, ↓reduceIte]
-      rfl
-  rw [hbranch]
-  have hsubL : ∀ i ∈ tL.inorder, i ∈ orig.inorder := fun _ h =>
-    hin ▸ List.mem_append_left _ (List.mem_append_left _ h)
-  have hsubR : ∀ i ∈ tR.inorder, i ∈ orig.inorder := fun _ h =>
-    hin ▸ List.mem_append_right _ h
-  refine ProgSpec.bind (splitAtStep_clear_spec hfr hwords hnil hown hp1 hp2 hnd_sib hp_nsib
-    hp_norig (fun i hs ho => hdisj_os i ho hs) hsubL hsubR hinv.sib_matches hmL hmR) ?_
+        pure (if side = .right then j' else tL.root,
+          if side = .right then tR.root else j', p, ctxParent ctx')) = _)
+  refine ProgSpec.bind (splitAtStep_clear_spec hfr hwords hnil hown hinv.pos hinv.le_bound hnd_sib
+    hp_nsib hp_norig (fun i hs ho => hdisj_os i ho hs)
+    (fun _ h => hin ▸ List.mem_append_left _ (List.mem_append_left _ h))
+    (fun _ h => hin ▸ List.mem_append_right _ h) hinv.sib_matches hmL hmR) ?_
   rintro _ s₂ ⟨hfr2, hmod2, hnil2, hown2, hmsib2, hmL2, hmR2⟩
-  refine ProgSpec.bind (ProgSpec.of_triple (joinP_spec (w := w) (hfr2 ▸ hfr) hwords hnil2 hown2
-    hp1 hp2 (by cases side <;> assumption) (by cases side <;> assumption) hnd_J
-    (by cases side <;> assumption) (by cases side <;> assumption))) ?_
-  rintro j' s₃ ⟨hfr3, hmod3, J', hbJ', hinJ', hrtJ', hloJ', hhiJ', hmJ'⟩
-  refine ProgSpec.pure ⟨hfr3.trans hfr2, ?_, J', hbJ', hinJ', by rw [hrtJ'], hloJ', hhiJ', hmJ'⟩
-  refine (hmod2.trans hmod3).mono fun i hi => ?_
+  have hsb_sib := hinv.sib_balanced
+  refine (ProgSpec.of_triple (joinP_spec (w := w) (hfr2 ▸ hfr) hwords hnil2 hown2
+    hinv.pos hinv.le_bound (by cases side <;> dsimp only [aT, Side.pick] <;> assumption)
+    (by cases side <;> dsimp only [bT, Side.pick] <;> assumption) hnd_J
+    (by cases side <;> dsimp only [aT, Side.pick] <;> assumption)
+    (by cases side <;> dsimp only [bT, Side.pick] <;> assumption))).bind ?_
+  rintro _ _ ⟨hfr3, hmod3, J', hbJ', hinJ', hrtJ', hloJ', hhiJ', hmJ'⟩
+  refine ProgSpec.pure ⟨hfr3.trans hfr2, (hmod2.trans hmod3).mono fun i hi => ?_,
+    J', hbJ', hinJ', by rw [hrtJ'], hloJ', hhiJ', hmJ'⟩
   simp only [List.mem_append, List.mem_cons, List.mem_filter, List.not_mem_nil, or_false,
     decide_eq_true_eq] at hi
   rcases hi with (rfl | ⟨rfl, hne⟩) | h3
   · simp [NodeTree.inorder]
-  · cases side with
-    | right =>
-      exact List.mem_append_left _ (List.mem_append_left _ (root_mem_inorder_of_ne_zero hne))
-    | left =>
-      exact List.mem_append_right _ (root_mem_inorder_of_ne_zero hne)
+  · cases side <;> simp [aT, bT, Side.pick, NodeTree.inorder, root_mem_inorder_of_ne_zero hne]
   · exact h3
 
 /-- Frame preservation across one `splitAtStepP` join: lifts `NilZero`, `ownMask`, the untouched
@@ -388,45 +336,27 @@ private theorem splitAtLoop_step_frame {p xMid : ℕ} {side : Side}
     (mkPair_nodup_iff side p orig sib).mp (nodup_of_plug hnd)
   have hS3_sub : ∀ i ∈ (NodeTree.node p aT bT).inorder, i < nodeCount n := fun i hi =>
     Nat.lt_succ_of_le (hmJ'.mem_bounds (hinJ'.symm ▸ hi)).2
-  have h0_nS3 : 0 ∉ (NodeTree.node p aT bT).inorder := fun h => by
-    have h1 := (hmJ'.mem_bounds (hinJ'.symm ▸ h)).1
-    omega
-  obtain ⟨hnil3, hown3⟩ := hmod3.preserves_nilZero_ownMask hS3_sub h0_nS3 hnil hown
+  obtain ⟨hnil3, hown3⟩ := hmod3.preserves_nilZero_ownMask hS3_sub
+    (fun h => Nat.not_succ_le_zero 0 (hmJ'.mem_bounds (hinJ'.symm ▸ h)).1) hnil hown
   have hsubL : ∀ i ∈ tL.inorder, i ∈ orig.inorder := fun _ h =>
     hin ▸ List.mem_append_left _ (List.mem_append_left _ h)
-  have hsubR : ∀ i ∈ tR.inorder, i ∈ orig.inorder := fun _ h =>
-    hin ▸ List.mem_append_right _ h
-  have hjoin_in_p : ∀ i ∈ (NodeTree.node p aT bT).inorder, i ∈ (mkPair side p orig sib).inorder :=
-    fun i hi => by
-      rw [mkPair_mem_inorder_iff]
-      simp only [NodeTree.inorder, List.mem_append, List.mem_singleton] at hi
-      cases side <;> simp only [aT, bT, Side.pick] at hi <;>
-        rcases hi with (h1 | rfl) | h2
-      · exact Or.inl (hsubR i h1)
-      · exact Or.inr (Or.inl rfl)
-      · exact Or.inr (Or.inr h2)
-      · exact Or.inr (Or.inr h1)
-      · exact Or.inr (Or.inl rfl)
-      · exact Or.inl (hsubL i h2)
-  have hdisj_other : ∀ i ∈ (if side = .right then tR else tL).inorder,
-      i ∉ (NodeTree.node p aT bT).inorder := fun i hi h3 => by
+  have hsubR : ∀ i ∈ tR.inorder, i ∈ orig.inorder := fun _ h => hin ▸ List.mem_append_right _ h
+  have hjoin_in_p (i : ℕ) (hi : i ∈ (NodeTree.node p aT bT).inorder) :
+      i ∈ (mkPair side p orig sib).inorder := by
+    rw [mkPair_mem_inorder_iff]
+    simp only [NodeTree.inorder, List.mem_append, List.mem_singleton] at hi
+    cases side <;> simp only [aT, bT, Side.pick] at hi <;> rcases hi with (h1 | rfl) | h2
+    exacts [Or.inl (hsubR i h1), Or.inr (Or.inl rfl), Or.inr (Or.inr h2),
+      Or.inr (Or.inr h1), Or.inr (Or.inl rfl), Or.inl (hsubL i h2)]
+  have hdisj_other (i : ℕ) (hi : i ∈ (if side = .right then tR else tL).inorder)
+      (h3 : i ∈ (NodeTree.node p aT bT).inorder) : False := by
     rw [← hin] at hnd_orig
     simp only [NodeTree.inorder, List.mem_append, List.mem_singleton] at h3
-    cases side with
-    | right =>
-      simp only [↓reduceIte] at hi
-      simp only [aT, bT, Side.pick] at h3
+    cases side <;> simp only [reduceCtorEq, ↓reduceIte, aT, bT, Side.pick] at hi h3 <;>
       rcases h3 with (h1 | rfl) | h2
-      · exact hdisj_os i (hsubR i hi) h1
-      · exact hp_norig (hsubR i hi)
-      · exact (List.nodup_append.mp hnd_orig).2.2 i (by simp [h2]) i hi rfl
-    | left =>
-      simp only [reduceCtorEq, ↓reduceIte] at hi
-      simp only [aT, bT, Side.pick] at h3
-      rcases h3 with (h1 | rfl) | h2
-      · exact (List.nodup_append.mp hnd_orig).2.2 i (by simp [hi]) i h1 rfl
-      · exact hp_norig (hsubL i hi)
-      · exact hdisj_os i (hsubL i hi) h2
+    exacts [(List.nodup_append.mp hnd_orig).2.2 i (by simp [hi]) i h1 rfl, hp_norig (hsubL i hi),
+      hdisj_os i (hsubL i hi) h2, hdisj_os i (hsubR i hi) h1, hp_norig (hsubR i hi),
+      (List.nodup_append.mp hnd_orig).2.2 i (by simp [h2]) i hi rfl]
   exact ⟨hjoin_in_p, hnil3, hown3,
     hmod3.preserves_tree hS3_sub hdisj_other
       (by cases side <;> simp only [reduceCtorEq, ↓reduceIte] <;> assumption),
@@ -465,10 +395,10 @@ private theorem splitAtLoop_spec (hwords : Fits w (4 * n + 32)) :
   intro ctx
   induction ctx with
   | nil =>
-    intro fuel tL tR orig xMid s _ _ _ _ _ _ hbL hbR hLle hRle _ hin hmL hmR _
+    intro _ tL tR _ _ s _ _ _ _ _ _ hbL hbR hLle hRle _ hin hmL hmR _
     dsimp only [ctxParent]
     rw [boundedWhile_of_not (fun _ (st : ℕ × ℕ × ℕ × ℕ) => 0 < st.2.2.2) _ _ _ _ (by simp)]
-    exact ProgSpec.weaken (C₁ := 0) (Nat.zero_le _) (fun _ _ h => h)
+    exact ProgSpec.weaken (Nat.zero_le _) (fun _ _ h => h)
       (ProgSpec.pure ⟨rfl, OnlyModNodes.refl s.mem, tL, tR, hbL, hbR, rfl, rfl,
         hLle, hRle, hin, hmL, hmR⟩)
   | cons f ctx' ih =>
@@ -477,74 +407,48 @@ private theorem splitAtLoop_spec (hwords : Fits w (4 * n + 32)) :
     cases fuel with
     | zero => simp at hle
     | succ fuel' =>
-      cases f with
-      | mk side p sib =>
-        set pTree := mkPair side p orig sib
-        have hp1 := hinv.pos
-        have hpd1 := hinv.orig_le_sib_succ
-        have hpd2 := hinv.sib_le_orig_succ
-        have hplug_eq : plug (⟨side, p, sib⟩ :: ctx') orig = plug ctx' pTree := by
-          cases side <;> rfl
-        have hinv' : JoinAscInv n (LevelMem.ofMem n base ℓ s.mem) ctx' p pTree.ht := by
-          cases side with
-          | left => exact hinv.tail
-          | right => simpa only [pTree, mkPair, NodeTree.ht, Nat.max_comm] using hinv.tail
-        have hH_ge : pTree.ht ≤ (plug ctx' pTree).ht := ht_le_plug_ht ctx' pTree
-        have hp_pos : 0 < p := by omega
-        have hle' : ctx'.length ≤ fuel' := Nat.le_of_succ_le_succ hle
-        dsimp only [ctxParent]
-        refine ProgSpec.boundedWhile_pos hp_pos ?_
-        -- Execute one bottom-up `splitAtStepP` join and charge the telescoping potential bound.
-        refine ProgSpec.bind_dep (splitAtStepP_spec hfr hwords hnil hown hxMid1 horig_ne
-          hbL hbR hnd hin hmL hmR hinv) ?_
-        rintro q s₃ ⟨hfr3, hmod3, J', hbJ', hinJ', hq, hloJ', hhiJ', hmJ'⟩
-        rw [hq]
-        obtain ⟨hjoin_in_p, hnil3, hown3, hmOther3, hinv3⟩ := splitAtLoop_step_frame hnil hown
-          (hplug_eq ▸ hnd) hin hmL hmR hinv' hmod3 hinJ' hmJ'
-        let L' : NodeTree := if side = .right then J' else tL
-        let R' : NodeTree := if side = .right then tR else J'
-        have hih := ih fuel' L' R' pTree xMid s₃ hle' (hfr3 ▸ hfr) hnil3 hown3
-          hxMid1 (by cases side <;> simp [pTree, mkPair])
-          (by cases side <;> simp only [L', reduceCtorEq, ↓reduceIte] <;> assumption)
-          (by cases side <;> simp only [R', reduceCtorEq, ↓reduceIte] <;> assumption)
-          (by cases side <;>
-                (simp only [L', Side.pick, pTree, mkPair_ht, reduceCtorEq, ↓reduceIte] at hhiJ' ⊢
-                 omega))
-          (by cases side <;>
-                (simp only [R', Side.pick, pTree, mkPair_ht, reduceCtorEq, ↓reduceIte] at hhiJ' ⊢
-                 omega))
-          (hplug_eq ▸ hnd)
-          (by cases side <;> simp [L', R', Side.pick, pTree, mkPair, hinJ',
-                NodeTree.inorder, List.append_assoc, ← hin])
-          (by cases side <;> simp only [L', reduceCtorEq, ↓reduceIte] at hmOther3 ⊢ <;> assumption)
-          (by cases side <;> simp only [R', reduceCtorEq, ↓reduceIte] at hmOther3 ⊢ <;> assumption)
-          (by simpa only [pTree, mkPair_root] using hinv3)
-        refine ⟨220 * ctx'.length + 105 * ((plug ctx' pTree).ht - L'.ht) +
-            105 * ((plug ctx' pTree).ht - R'.ht), ?_, ?_⟩
-        · rw [hplug_eq]
-          simp only [List.length_cons]
-          cases side <;>
-            (simp only [L', R', Side.pick, pTree, mkPair_ht, reduceCtorEq,
-              ↓reduceIte] at hloJ' hhiJ' hH_ge ⊢
-             omega)
-        · have hL'_rt : (if side = .right then J'.root else tL.root) = L'.root := by
-            cases side <;> rfl
-          have hR'_rt : (if side = .right then tR.root else J'.root) = R'.root := by
-            cases side <;> rfl
-          have hpTree_rt : pTree.root = p := mkPair_root ..
-          rw [hL'_rt, hR'_rt, ← hpTree_rt]
-          refine (show ProgSpec w (boundedWhile (fun _ st => 0 < st.2.2.2) splitAtStepP
-              ![levelBase base n ℓ, nodeCount n, n] fuel'
-              (L'.root, R'.root, pTree.root, ctxParent ctx')) s₃ _ _ from hih).weaken le_rfl ?_
-          rintro res s₄ ⟨hfr4, hmod4, Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf, hin4,
-            hmLf, hmRf⟩
-          rw [hpTree_rt, hplug_eq]
-          refine ⟨hfr4.trans hfr3, ?_, Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf, hin4,
-            hmLf, hmRf⟩
-          exact (hmod3.trans hmod4).mono fun i hi => by
-            rcases List.mem_append.mp hi with h3 | h4
-            · exact (mem_plug_inorder_iff ctx' pTree i).mpr (Or.inl (hjoin_in_p i h3))
-            · exact h4
+      rcases f with ⟨side, p, sib⟩
+      set pTree := mkPair side p orig sib
+      have ⟨hp1, _, _, hpd1, hpd2, _, _, _, _, htail⟩ := hinv
+      have hplug_eq := plug_cons ⟨side, p, sib⟩ ctx' orig
+      have hH_ge := ht_le_plug_ht ctx' pTree
+      dsimp only [ctxParent]
+      refine ProgSpec.boundedWhile_pos (show 0 < p from hp1)
+        (ProgSpec.bind_dep (splitAtStepP_spec hfr hwords hnil hown hxMid1 horig_ne
+          hbL hbR hnd hin hmL hmR hinv) ?_)
+      rintro q s₃ ⟨hfr3, hmod3, J', hbJ', hinJ', hq, hloJ', hhiJ', hmJ'⟩
+      subst hq
+      obtain ⟨hjoin_in_p, hnil3, hown3, hmOther3, hinv3⟩ := splitAtLoop_step_frame hnil hown
+        (hplug_eq ▸ hnd) hin hmL hmR
+        (by cases side <;> simpa only [pTree, mkPair, NodeTree.ht, Nat.max_comm] using htail)
+        hmod3 hinJ' hmJ'
+      let L' := side.pick J' tL
+      let R' := side.pick tR J'
+      have hih := ih fuel' L' R' pTree xMid s₃ (Nat.le_of_succ_le_succ hle) (hfr3 ▸ hfr) hnil3
+        hown3 hxMid1 (by cases side <;> simp [pTree, mkPair])
+        (by cases side <;> assumption) (by cases side <;> assumption)
+        (by cases side <;> simp only [L', Side.pick, pTree, mkPair_ht] at hhiJ' ⊢ <;> omega)
+        (by cases side <;> simp only [R', Side.pick, pTree, mkPair_ht] at hhiJ' ⊢ <;> omega)
+        (hplug_eq ▸ hnd)
+        (by cases side <;> simp [L', R', Side.pick, pTree, mkPair, hinJ',
+              NodeTree.inorder, List.append_assoc, ← hin])
+        (by cases side <;> simp only [reduceCtorEq, ↓reduceIte] at hmOther3 <;> assumption)
+        (by cases side <;> simp only [reduceCtorEq, ↓reduceIte] at hmOther3 <;> assumption)
+        (by simpa only [pTree, mkPair_root] using hinv3)
+      have hst : ((if side = .right then J'.root else tL.root),
+          (if side = .right then tR.root else J'.root), p, ctxParent ctx') =
+          (L'.root, R'.root, pTree.root, ctxParent ctx') := by cases side <;> rfl
+      rw [hplug_eq, hst]
+      refine ⟨220 * ctx'.length + 105 * ((plug ctx' pTree).ht - L'.ht) +
+        105 * ((plug ctx' pTree).ht - R'.ht), ?_,
+        hih.weaken le_rfl fun _ _ ⟨hfr4, hmod4, Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf,
+          hin4, hmLf, hmRf⟩ => ⟨hfr4.trans hfr3,
+            (hmod3.trans hmod4).mono fun i hi => (List.mem_append.mp hi).elim
+              (fun h3 => (mem_plug_inorder_iff ctx' pTree i).mpr (Or.inl (hjoin_in_p i h3))) id,
+            Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf, hin4, hmLf, hmRf⟩⟩
+      cases side <;>
+        simp only [List.length_cons, L', R', Side.pick, pTree, mkPair_ht]
+          at hloJ' hhiJ' hH_ge ⊢ <;> omega
 
 /-- Canonical `Memory.Triple` specification of `splitAtP`: isolates `x` and splits `t` into
 balanced `(L, R)` with `L.inorder ++ [x] ++ R.inorder = t.inorder` in `≤ 440 * t.ht + 10`
@@ -567,94 +471,64 @@ theorem splitAtP_spec {x : ℕ} {t : NodeTree} {s : Memory.State}
           Lf.Matches n (LevelMem.ofMem n base ℓ s'.mem) 0 ∧
           Rf.Matches n (LevelMem.ofMem n base ℓ s'.mem) 0 := by
   refine ProgSpec.to_triple ?_
-  have hht : t.ht ≤ 3 * n := hm.ht_le
-  obtain ⟨ctx, l, r, hplug⟩ := exists_zipper_of_mem_inorder hx
-  subst hplug
-  obtain ⟨hb_x, hm_x, hinv_x⟩ := balanced_matches_to_joinAscInv ctx (.node x l r) hbt hm
-  obtain ⟨hbl, hbr, _⟩ := hb_x
+  have hht := hm.ht_le
+  obtain ⟨ctx, l, r, rfl⟩ := exists_zipper_of_mem_inorder hx
+  obtain ⟨⟨hbl, hbr, _⟩, hm_x, hinv_x⟩ := balanced_matches_to_joinAscInv ctx (.node x l r) hbt hm
   have hxN : x < nodeCount n := Nat.lt_succ_of_le hm_x.le_bound
-  have hlN := hm_x.left_matches.root_lt_nodeCount
-  have hrN := hm_x.right_matches.root_lt_nodeCount
   have hlt := field_addr_lt_frontier hfr
   have hfit0 : Fits w 0 := hwords.of_le (Nat.zero_le _)
   obtain ⟨hx_nl, hx_nr, hnd_l, hnd_r, hl_r⟩ := NodeTree.nodup_node_iff.mp (nodup_of_plug hnd)
   have hlen := length_add_ht_le_plug_ht ctx (.node x l r)
-  let lb := levelBase base n ℓ
-  let N := nodeCount n
-  let d4 : Fin 4 → ℕ := ![lb, N, n, x]
-  change ProgSpec w (splitAtP d4) s _ _
-  dsimp only [splitAtP, d4]
+  dsimp only [splitAtP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
   refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 +
     ((220 * ctx.length + 105 * ((plug ctx (.node x l r)).ht - l.ht) +
       105 * ((plug ctx (.node x l r)).ht - r.ht)) + 0))))))))) (by omega) (fun _ _ h => h) ?_
-  -- Step 1: read `x`'s links, detach `l` and `r`, and zero `x`'s pointer fields.
-  refine ProgSpec.read_children_bind hfr hxN hm_x.left_eq hm_x.right_eq ?_
-  refine ProgSpec.read_bind (hlt 2 (by decide) x hxN) ?_
+  refine ProgSpec.read_children_bind hfr hxN hm_x.left_eq hm_x.right_eq
+    (ProgSpec.read_bind (hlt 2 (by decide) x hxN) ?_)
   rw [mem_parent_of_ofMem hxN hm_x.parent_eq]
   set S0 := [l.root, r.root, x].filter (· ≠ 0)
-  have hS0_sub : ∀ i ∈ S0, i < nodeCount n := fun i hi => by
-    have hi' := (List.mem_filter.mp hi).1
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hi'
-    rcases hi' with rfl | rfl | rfl <;> assumption
+  have hS0_sub : ∀ i ∈ S0, i < nodeCount n := by
+    simp [S0, hm_x.left_matches.root_lt_nodeCount, hm_x.right_matches.root_lt_nodeCount, hxN]
+  have hS0_in (i : ℕ) (hi : i ∈ S0) : i ∈ (NodeTree.node x l r).inorder := by
+    obtain ⟨h1, hne⟩ := List.mem_filter.mp hi
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h1
+    rcases h1 with rfl | rfl | rfl <;>
+      simp [NodeTree.inorder, root_mem_inorder_of_ne_zero, of_decide_eq_true hne]
   refine ProgSpec.bind (setRootParent_spec (S := S0) hfr hfit0 hnd_l hm_x.left_matches
     (fun h => by simp [S0, h])) ?_
   rintro _ s₁ ⟨hfr1, hmod1, hM1, hmL1⟩
-  have hmR1 := setRootParent_preserves_disj hM1 hl_r hm_x.right_matches
-  refine ProgSpec.bind (setRootParent_spec (S := S0) (hfr1 ▸ hfr) hfit0 hnd_r hmR1
-    (fun h => by simp [S0, h])) ?_
+  refine ProgSpec.bind (setRootParent_spec (S := S0) (hfr1 ▸ hfr) hfit0 hnd_r
+    (setRootParent_preserves_disj hM1 hl_r hm_x.right_matches) (fun h => by simp [S0, h])) ?_
   rintro _ s₂ ⟨hfr2, hmodR, hM2, hmR2⟩
-  have hfr2 : s₂.frontier = s.frontier := hfr2.trans hfr1
-  have hmod2 : OnlyModNodes base n ℓ S0 s.mem s₂.mem := (hmod1.trans hmodR).mono (by simp)
-  have hmL2 := setRootParent_preserves_disj hM2 (fun i h1 h2 => hl_r i h2 h1) hmL1
+  have hfr2' : s₂.frontier = s.frontier := hfr2.trans hfr1
+  have hlt2 := field_addr_lt_frontier (hfr2' ▸ hfr)
   refine ProgSpec.write_bind
-    (hfr2.symm ▸ by simpa only [Nat.zero_mul, Nat.add_zero] using hlt 0 (by decide) x hxN) hfit0 ?_
-  refine ProgSpec.write_bind
-    (hfr2.symm ▸ by simpa only [Nat.one_mul] using hlt 1 (by decide) x hxN) hfit0 ?_
-  refine ProgSpec.write_bind (hfr2.symm ▸ hlt 2 (by decide) x hxN) hfit0 ?_
+    (by simpa only [Nat.zero_mul, Nat.add_zero] using hlt2 0 (by decide) x hxN) hfit0
+    (ProgSpec.write_bind (by simpa only [Nat.one_mul] using hlt2 1 (by decide) x hxN) hfit0
+      (ProgSpec.write_bind (hlt2 2 (by decide) x hxN) hfit0 ?_))
   dsimp only
   set s₃ := clearNodeState base n ℓ x s₂
   have hmod23 : OnlyModNodes base n ℓ [x] s₂.mem s₃.mem := onlyModNodes_write3
+  have hxS : x ∈ S0 := by simp [S0, Nat.ne_of_gt hm_x.pos]
   have hmod03 : OnlyModNodes base n ℓ S0 s.mem s₃.mem :=
-    (hmod2.trans hmod23).mono fun i hi => by
-      rcases List.mem_append.mp hi with h | h
-      · exact h
-      · have hx1 := hm_x.pos
-        simp [S0, List.mem_singleton.mp h]
-        omega
+    ((hmod1.trans hmodR).trans hmod23).mono fun _ hi =>
+      (List.mem_append.mp hi).elim (fun h => (List.mem_append.mp h).elim id id)
+        fun h => List.mem_singleton.mp h ▸ hxS
   obtain ⟨hnil3, hown3⟩ := hmod03.preserves_nilZero_ownMask hS0_sub (by simp [S0]) hnil hown
-  have hmL3 := hmod23.preserves_tree_single hxN hx_nl hmL2
-  have hmR3 := hmod23.preserves_tree_single hxN hx_nr hmR2
-  have hS0_nz : ∀ i ∈ zipperNodes ctx, i ∉ S0 := fun i hi hiS => by
-    simp only [S0, List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
-      decide_eq_true_eq] at hiS
-    have hdisj := disjoint_sub_zipperNodes hnd
-    rcases hiS.1 with rfl | rfl | rfl
-    · exact hdisj _ (by simp [NodeTree.inorder, root_mem_inorder_of_ne_zero hiS.2]) hi
-    · exact hdisj _ (by simp [NodeTree.inorder, root_mem_inorder_of_ne_zero hiS.2]) hi
-    · exact hdisj _ (by simp [NodeTree.inorder]) hi
-  have hinv3 := joinAscInv_pres hS0_sub hmod03 hS0_nz hinv_x
-  have hl_le : l.ht ≤ (NodeTree.node x l r).ht :=
-    Nat.le_trans (Nat.le_max_left _ _) (Nat.le_succ _)
-  have hr_le : r.ht ≤ (NodeTree.node x l r).ht :=
-    Nat.le_trans (Nat.le_max_right _ _) (Nat.le_succ _)
-  -- Step 2: run `splitAtLoop_spec` upward along `ctx`.
-  refine ProgSpec.bind (splitAtLoop_spec (w := w) hwords ctx (3 * n + 1) l r (.node x l r) x s₃
-    (by omega) (hfr2 ▸ hfr) hnil3 hown3 hm_x.pos (by simp) hbl hbr hl_le hr_le hnd rfl hmL3 hmR3
-    hinv3) ?_
-  rintro res s₄ ⟨hfr4, hmod4, Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf, hin4, hmLf, hmRf⟩
-  refine ProgSpec.pure ⟨hfr4.trans hfr2, ?_, Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf,
-    hin4, hmLf, hmRf⟩
-  refine (hmod03.trans hmod4).mono fun i hi => ?_
-  simp only [List.mem_append, S0, List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
-    decide_eq_true_eq] at hi
-  rcases hi with ⟨h1, hne⟩ | h4
-  · refine (mem_plug_inorder_iff ctx (.node x l r) i).mpr (Or.inl ?_)
-    rcases h1 with rfl | rfl | rfl
-    · simp [NodeTree.inorder, root_mem_inorder_of_ne_zero hne]
-    · simp [NodeTree.inorder, root_mem_inorder_of_ne_zero hne]
-    · simp [NodeTree.inorder]
-  · exact h4
+  refine (splitAtLoop_spec (w := w) hwords ctx (3 * n + 1) l r (.node x l r) x s₃ (by omega)
+    (hfr2' ▸ hfr) hnil3 hown3 hm_x.pos (by simp) hbl hbr
+    (Nat.le_succ_of_le (Nat.le_max_left ..)) (Nat.le_succ_of_le (Nat.le_max_right ..)) hnd rfl
+    (hmod23.preserves_tree_single hxN hx_nl
+      (setRootParent_preserves_disj hM2 (fun i h1 h2 => hl_r i h2 h1) hmL1))
+    (hmod23.preserves_tree_single hxN hx_nr hmR2)
+    (joinAscInv_pres hS0_sub hmod03
+      (fun i hi hiS => disjoint_sub_zipperNodes hnd i (hS0_in i hiS) hi) hinv_x)).bind ?_
+  rintro _ _ ⟨hfr4, hmod4, Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf, hin4, hmLf, hmRf⟩
+  exact ProgSpec.pure ⟨hfr4.trans hfr2',
+    (hmod03.trans hmod4).mono fun i hi => (List.mem_append.mp hi).elim
+      (fun h => (mem_plug_inorder_iff ..).mpr (Or.inl (hS0_in i h))) id,
+    Lf, Rf, hbLf, hbRf, hrtLf, hrtRf, hleLf, hleRf, hin4, hmLf, hmRf⟩
 
 /-! ## Verification of `join2P` -/
 
@@ -670,51 +544,37 @@ private theorem rightmostLoop_spec {s : Memory.State}
           res.2 = 0 ∧ s' = s ∧ res.1 ∈ t.inorder ∧ ∃ pre, t.inorder = pre ++ [res.1] := by
   intro t
   induction t with
-  | nil =>
-    intro _ _ h
-    exact absurd rfl h
+  | nil => exact fun _ _ h => absurd rfl h
   | node x l r _ ihr =>
-    intro fuel par _ hle hm
-    have hxN : x < nodeCount n := Nat.lt_succ_of_le hm.le_bound
-    have hRx' := mem_right_of_ofMem hxN hm.right_eq
+    intro fuel _ _ hle hm
+    have hRx' := mem_right_of_ofMem (Nat.lt_succ_of_le hm.le_bound) hm.right_eq
     cases r with
     | nil =>
-      dsimp only [NodeTree.root]
-      rw [hRx']
-      dsimp only [NodeTree.root]
-      rw [boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
-      exact ProgSpec.weaken (C₁ := 0) (Nat.zero_le _) (fun _ _ h => h)
+      dsimp only [NodeTree.root] at hRx' ⊢
+      rw [hRx', boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
+      exact ProgSpec.weaken (Nat.zero_le _) (fun _ _ h => h)
         (ProgSpec.pure ⟨rfl, rfl, by simp [NodeTree.inorder], l.inorder,
           by simp [NodeTree.inorder]⟩)
     | node rx rl rr =>
       cases fuel with
       | zero => simp [NodeTree.ht] at hle
       | succ fuel' =>
-        have hrx1 : 1 ≤ rx := hm.right_matches.pos
-        have hrxN : rx < nodeCount n := Nat.lt_succ_of_le hm.right_matches.le_bound
-        let d3 : Fin 3 → ℕ := ![levelBase base n ℓ, nodeCount n, n]
-        dsimp only [NodeTree.root]
+        dsimp only [NodeTree.root] at hRx' ⊢
         rw [hRx']
-        dsimp only [NodeTree.root]
-        refine ProgSpec.boundedWhile_pos (by omega) ?_
-        have hht_eq : (NodeTree.node x l (NodeTree.node rx rl rr)).ht =
+        have hht_eq : (NodeTree.node x l (.node rx rl rr)).ht =
             max l.ht (NodeTree.node rx rl rr).ht + 1 := rfl
-        have hle' : (NodeTree.node rx rl rr).ht ≤ fuel' := by omega
-        refine ProgSpec.weaken (C₁ := (1 + 0) + (NodeTree.node rx rl rr).ht)
-          (by omega) (fun _ _ h => h) ?_
-        refine ProgSpec.bind (Q := fun q s₁ =>
-            q = (rx, s.mem (levelBase base n ℓ + nodeCount n + rx)) ∧ s₁ = s) ?_ ?_
-        · dsimp only [rightmostStepP, d3]
-          simp only [Matrix.cons_val_zero, Matrix.cons_val_one]
-          exact ProgSpec.read_bind
-            (by simpa only [Nat.one_mul] using field_addr_lt_frontier hfr 1 (by decide) rx hrxN)
-            (ProgSpec.pure ⟨rfl, rfl⟩)
-        · rintro _ _ ⟨rfl, rfl⟩
-          refine (ihr fuel' x (by simp) hle' hm.right_matches).weaken le_rfl ?_
-          rintro res s' ⟨hz, rfl, hmem, pre, hpre⟩
-          refine ⟨hz, rfl, List.mem_append_right _ hmem, l.inorder ++ [x] ++ pre, ?_⟩
-          rw [NodeTree.inorder, hpre]
-          simp only [List.append_assoc]
+        refine ProgSpec.weaken (C₁ := 1 + (NodeTree.node rx rl rr).ht) (by omega)
+          (fun _ _ h => h) (ProgSpec.boundedWhile_pos (show 0 < rx from hm.right_matches.pos) ?_)
+        dsimp only [rightmostStepP]
+        simp only [Matrix.cons_val_zero, Matrix.cons_val_one, bind_assoc, pure_bind]
+        have hrxN : rx < nodeCount n := Nat.lt_succ_of_le hm.right_matches.le_bound
+        refine ProgSpec.read_bind
+          (by simpa only [Nat.one_mul] using field_addr_lt_frontier hfr 1 (by decide) rx hrxN) ?_
+        exact (ihr fuel' x (by simp) (by omega) hm.right_matches).weaken le_rfl
+          fun _ _ ⟨hz, hs, hmem, pre, hpre⟩ =>
+            ⟨hz, hs, List.mem_append_right _ hmem, l.inorder ++ [x] ++ pre,
+              show l.inorder ++ [x] ++ (NodeTree.node rx rl rr).inorder = _ by
+                rw [hpre, ← List.append_assoc]⟩
 
 private theorem nodup_split_at_last_nil {x : ℕ} {pre : List ℕ} {Lf Rf : NodeTree}
     (hnd : (Lf.inorder ++ [x] ++ Rf.inorder).Nodup)
@@ -722,20 +582,15 @@ private theorem nodup_split_at_last_nil {x : ℕ} {pre : List ℕ} {Lf Rf : Node
   cases Rf with
   | nil => rfl
   | node z zl zr =>
-    exfalso
     have hne : Lf.inorder ++ [x] ++ (NodeTree.node z zl zr).inorder ≠ [] := by
       simp [NodeTree.inorder]
-    have hlast_eq : (Lf.inorder ++ [x] ++ (NodeTree.node z zl zr).inorder).getLast hne = x := by
-      have h1 := congrArg List.getLast? heq
-      rw [List.getLast?_eq_some_getLast hne,
-        List.getLast?_append_of_ne_nil _ (List.cons_ne_nil _ _), List.getLast?_singleton] at h1
-      exact Option.some.inj h1
-    have hlast_in : (Lf.inorder ++ [x] ++ (NodeTree.node z zl zr).inorder).getLast hne ∈
-        (NodeTree.node z zl zr).inorder := by
-      rw [List.getLast_append_of_ne_nil _ (by simp [NodeTree.inorder])]
+    have h1 := congrArg List.getLast? heq
+    rw [List.getLast?_eq_some_getLast hne,
+      List.getLast?_append_of_ne_nil _ (List.cons_ne_nil _ _), List.getLast?_singleton] at h1
+    have hlast_in : x ∈ (NodeTree.node z zl zr).inorder := by
+      rw [← Option.some.inj h1, List.getLast_append_of_ne_nil _ (by simp [NodeTree.inorder])]
       exact List.getLast_mem _
-    rw [hlast_eq] at hlast_in
-    exact (List.nodup_append.mp hnd).2.2 x (by simp) x hlast_in rfl
+    exact absurd rfl ((List.nodup_append.mp hnd).2.2 x (by simp) x hlast_in)
 
 /-- Canonical `Memory.Triple` specification of `join2P`: joins balanced trees `tA` and `tB`
 without a middle node in `≤ 550 * (tA.ht + tB.ht + 1) + 20` memory operations. -/
@@ -757,70 +612,54 @@ theorem join2P_spec {tA tB : NodeTree} {s : Memory.State}
           t'.ht ≤ max tA.ht tB.ht + 1 ∧
           t'.Matches n (LevelMem.ofMem n base ℓ s'.mem) 0 := by
   refine ProgSpec.to_triple ?_
-  let lb := levelBase base n ℓ
-  let N := nodeCount n
-  let d5 : Fin 5 → ℕ := ![lb, N, n, tA.root, tB.root]
-  change ProgSpec w (join2P d5) s _ _
-  dsimp only [join2P, d5]
+  dsimp only [join2P]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
   cases tA with
   | nil =>
-    simp only [NodeTree.root, ↓reduceIte]
-    exact ProgSpec.weaken (C₁ := 0) (Nat.zero_le _) (fun _ _ h => h)
-      (ProgSpec.pure ⟨rfl, OnlyModNodes.refl s.mem, tB, hbB, rfl, rfl, by simp [NodeTree.ht], hmB⟩)
+    exact ProgSpec.weaken (Nat.zero_le _) (fun _ _ h => h)
+      (ProgSpec.pure ⟨rfl, OnlyModNodes.refl s.mem, tB, hbB, rfl, rfl,
+        by simp [NodeTree.ht], hmB⟩)
   | node aid al ar =>
-    have ha0 : aid ≠ 0 := Nat.ne_of_gt hmA.pos
-    simp only [NodeTree.root, ha0, ↓reduceIte]
+    simp only [NodeTree.root, Nat.ne_of_gt hmA.pos, ↓reduceIte]
     cases tB with
     | nil =>
-      simp only [↓reduceIte]
-      exact ProgSpec.weaken (C₁ := 0) (Nat.zero_le _) (fun _ _ h => h)
+      exact ProgSpec.weaken (Nat.zero_le _) (fun _ _ h => h)
         (ProgSpec.pure ⟨rfl, OnlyModNodes.refl s.mem, .node aid al ar, hbA,
           by simp [NodeTree.inorder], rfl, by simp [NodeTree.ht], hmA⟩)
     | node bid bl br =>
-      have hb0 : bid ≠ 0 := Nat.ne_of_gt hmB.pos
-      simp only [hb0, ↓reduceIte]
+      simp only [Nat.ne_of_gt hmB.pos, ↓reduceIte]
       set tA' := NodeTree.node aid al ar
       set tB' := NodeTree.node bid bl br
-      have haN : aid < nodeCount n := Nat.lt_succ_of_le hmA.le_bound
       have hnd_A : tA'.inorder.Nodup := (List.nodup_append.mp hnd).1
-      have hhtA : tA'.ht ≤ 3 * n := hmA.ht_le
-      have hAB_disj : ∀ i ∈ tA'.inorder, i ∉ tB'.inorder :=
-        fun i hA hB => (List.nodup_append.mp hnd).2.2 i hA i hB rfl
-      -- Locate the rightmost node of `tA'`, split it off, and join around it with `tB'`.
+      have hhtA := hmA.ht_le
       refine ProgSpec.weaken (C₁ := 1 + (tA'.ht + ((440 * tA'.ht + 10) +
         (105 * (1 + tA'.ht + tB'.ht))))) (by omega) (fun _ _ h => h) ?_
+      have haidN : aid < nodeCount n := Nat.lt_succ_of_le hmA.le_bound
       refine ProgSpec.read_bind
-        (by simpa only [Nat.one_mul] using field_addr_lt_frontier hfr 1 (by decide) aid haN) ?_
-      refine ProgSpec.bind (rightmostLoop_spec (w := w) hfr tA' (3 * n + 1) 0 (by simp [tA'])
-        (by omega) hmA) ?_
-      rintro rm _ ⟨_, rfl, hrm_mem, pre, hpre⟩
-      refine ProgSpec.bind (ProgSpec.of_triple
-        (splitAtP_spec (w := w) hfr hwords hnil hown hbA hnd_A hrm_mem hmA)) ?_
+        (by simpa only [Nat.one_mul] using field_addr_lt_frontier hfr 1 (by decide) aid haidN)
+        ((rightmostLoop_spec (w := w) hfr tA' (3 * n + 1) 0 (by simp [tA']) (by omega) hmA).bind ?_)
+      rintro rm s₀ ⟨_, hs0, hrm_mem, pre, hpre⟩
+      subst hs0
+      refine (ProgSpec.of_triple
+        (splitAtP_spec (w := w) hfr hwords hnil hown hbA hnd_A hrm_mem hmA)).bind ?_
       rintro sp s₁ ⟨hfr1, hmod1, Lf, Rf, hbLf, _, hrtLf, _, hleLf, _, hin_sp, hmLf, _⟩
       have hRf_nil := nodup_split_at_last_nil (hin_sp.symm ▸ hnd_A) (hin_sp.trans hpre)
       have hLf_in : Lf.inorder ++ [rm.1] = tA'.inorder := by
         simpa [hRf_nil, NodeTree.inorder] using hin_sp
       have hSA_sub : ∀ i ∈ tA'.inorder, i < nodeCount n := fun i hi =>
         Nat.lt_succ_of_le (hmA.mem_bounds hi).2
-      have h0_nSA : 0 ∉ tA'.inorder := hmA.zero_not_mem
-      obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask hSA_sub h0_nSA hnil hown
-      have hmB1 := hmod1.preserves_tree hSA_sub (fun i hi hA => hAB_disj i hA hi) hmB
+      obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask hSA_sub
+        (fun h => Nat.not_succ_le_zero 0 (hmA.mem_bounds h).1) hnil hown
+      have hmB1 := hmod1.preserves_tree hSA_sub
+        (fun i hi hA => (List.nodup_append.mp hnd).2.2 i hA i hi rfl) hmB
       have hrm_b := hmA.mem_bounds hrm_mem
-      have hnd_j : (NodeTree.node rm.1 Lf tB').inorder.Nodup := by
-        simpa [NodeTree.inorder, hLf_in] using hnd
       rw [← hrtLf]
       refine (ProgSpec.of_triple (joinP_spec (w := w) (hfr1 ▸ hfr) hwords hnil1 hown1
-        hrm_b.1 hrm_b.2 hbLf hbB hnd_j hmLf hmB1)).weaken (by omega) ?_
-      rintro res s₂ ⟨hfr2, hmod2, t', hb', hin', hrt', _, hhi', hm'⟩
-      refine ⟨hfr2.trans hfr1, ?_, t', hb', by simpa [NodeTree.inorder, hLf_in] using hin',
-        hrt', by omega, hm'⟩
-      exact (hmod1.trans hmod2).mono fun i hi => by
-        simp only [List.mem_append, NodeTree.inorder, hLf_in] at hi ⊢
-        rcases hi with h1 | (h2 | h3)
-        · exact Or.inl h1
-        · exact Or.inl h2
-        · exact Or.inr h3
+        hrm_b.1 hrm_b.2 hbLf hbB (by simpa [NodeTree.inorder, hLf_in] using hnd) hmLf
+        hmB1)).weaken (by omega) ?_
+      rintro res _ ⟨hfr2, hmod2, t', hb', hin', hrt', _, hhi', hm'⟩
+      exact ⟨hfr2.trans hfr1, (hmod1.trans hmod2).mono (by simp [NodeTree.inorder, hLf_in]),
+        t', hb', by simpa [NodeTree.inorder, hLf_in] using hin', hrt', by omega, hm'⟩
 
 end SplitVerification
 

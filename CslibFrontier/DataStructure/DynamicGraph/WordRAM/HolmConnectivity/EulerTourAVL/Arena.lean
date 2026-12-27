@@ -85,18 +85,15 @@ open Cslib.DataStructure
 theorem edgeBase_add_edges_le_space {n mCap base : ℕ} :
     edgeBase base n + 10 * mCap ≤ base + holmSpace n mCap := by
   unfold edgeBase slotBase levelStride holmSpace
-  set L := Nat.log 2 n
   rcases Nat.lt_or_ge n 2 with hlt | hge
-  · have hL : L = 0 := Nat.log_eq_zero_iff.mpr (Or.inl hlt)
-    rw [hL]
+  · rw [Nat.log_eq_zero_iff.mpr (Or.inl hlt)]
     omega
-  · have h2 : (L + 1) * (22 * n + 7) ≤ (L + 1) * (26 * n) :=
-      Nat.mul_le_mul_left (L + 1) (by omega)
-    have h3 : 2 * n ≤ (L + 1) * (2 * n) := Nat.le_mul_of_pos_left _ (Nat.succ_pos L)
-    have h4 : (L + 1) * (26 * n) + (L + 1) * (2 * n) = 28 * n * (L + 1) := by
-      rw [← Nat.mul_add, Nat.mul_comm]
-      have h28 : 26 * n + 2 * n = 28 * n := by omega
-      rw [h28]
+  · have h2 := Nat.mul_le_mul_left (Nat.log 2 n + 1) (show 22 * n + 7 ≤ 26 * n by omega)
+    have h3 : 2 * n ≤ (Nat.log 2 n + 1) * (2 * n) :=
+      Nat.le_mul_of_pos_left _ (Nat.succ_pos (Nat.log 2 n))
+    have h4 : (Nat.log 2 n + 1) * (26 * n) + (Nat.log 2 n + 1) * (2 * n) =
+        28 * n * (Nat.log 2 n + 1) := by
+      rw [← Nat.mul_add, show 26 * n + 2 * n = 28 * n by omega, Nat.mul_comm]
     omega
 
 /-- Every level `ℓ ≤ Nat.log 2 n` fits strictly before `slotBase base n`. -/
@@ -248,34 +245,27 @@ theorem LevelMem.ofMem_update_field {n base ℓ k i v : ℕ} {mem : ℕ → ℕ}
     (hk : k < 7) (hi : i < nodeCount n) :
     LevelMem.ofMem n base ℓ (Function.update mem (levelBase base n ℓ + k * nodeCount n + i) v) =
       (LevelMem.ofMem n base ℓ mem).setF k i v := by
-  have hcell : ∀ k' < 7, ∀ j,
+  have hcell (k' j : ℕ) :
       (if j < nodeCount n then
         Function.update mem (levelBase base n ℓ + k * nodeCount n + i) v
           (levelBase base n ℓ + k' * nodeCount n + j) else 0) =
       if k = k' ∧ j = i then v
-      else (if j < nodeCount n then mem (levelBase base n ℓ + k' * nodeCount n + j) else 0) := by
-    intro k' _ j
+      else if j < nodeCount n then mem (levelBase base n ℓ + k' * nodeCount n + j) else 0 := by
     by_cases hj : j < nodeCount n
-    · simp only [hj, ↓reduceIte]
-      by_cases heq : k = k' ∧ j = i
-      · obtain ⟨rfl, rfl⟩ := heq
-        simp only [and_self, ↓reduceIte, Function.update_self]
-      · simp only [heq, ↓reduceIte]
-        rw [Function.update_of_ne]
-        intro haddr
-        obtain ⟨h1, h2⟩ := field_addr_inj hj hi haddr
-        exact heq ⟨h1.symm, h2⟩
-    · simp only [hj, ↓reduceIte, show ¬(k = k' ∧ j = i) from fun ⟨_, h⟩ => hj (h ▸ hi)]
-  -- Compare each of the 8 `LevelMem` arrays pointwise.
+    · by_cases heq : k = k' ∧ j = i
+      · rcases heq with ⟨rfl, rfl⟩
+        simp [hj]
+      · simp only [hj, heq, ↓reduceIte]
+        exact Function.update_of_ne (fun h =>
+          heq ⟨(field_addr_inj hj hi h).1.symm, (field_addr_inj hj hi h).2⟩) ..
+    · simp [hj, show ¬(k = k' ∧ j = i) from fun h => hj (h.2 ▸ hi)]
   simp only [LevelMem.ofMem, LevelMem.setF, LevelMem.mk.injEq]
-  refine ⟨funext fun j => by simpa only [Nat.zero_mul, Nat.add_zero] using hcell 0 (by decide) j,
-    funext fun j => by simpa only [Nat.one_mul] using hcell 1 (by decide) j,
-    funext fun j => hcell 2 (by decide) j, funext fun j => hcell 3 (by decide) j,
-    funext fun j => hcell 4 (by decide) j, funext fun j => hcell 5 (by decide) j,
-    funext fun j => hcell 6 (by decide) j, funext fun u => ?_⟩
+  refine ⟨funext fun j => by simpa only [Nat.zero_mul, Nat.add_zero] using hcell 0 j,
+    funext fun j => by simpa only [Nat.one_mul] using hcell 1 j,
+    funext (hcell 2), funext (hcell 3), funext (hcell 4), funext (hcell 5), funext (hcell 6),
+    funext fun u => ?_⟩
   split_ifs with hu
-  · rw [Function.update_of_ne]
-    stride_omega
+  · exact Function.update_of_ne (by stride_omega) ..
   · rfl
 
 section MatchesAPI
@@ -284,47 +274,33 @@ variable {n : ℕ} {M M₁ M₂ : LevelMem n} {par : ℕ} {t : NodeTree}
 
 /-- The stored height at the root of a matching `NodeTree` equals `t.ht`. -/
 theorem NodeTree.Matches.root_height (hnil : M.NilZero) (hm : t.Matches n M par) :
-    M.height t.root = t.ht := by
-  cases t with
-  | nil => exact hnil.height0
-  | node _ _ _ => exact hm.height_eq
+    M.height t.root = t.ht :=
+  match t, hm with | .nil, _ => hnil.height0 | .node .., hm => hm.height_eq
 
 /-- The stored vertex count at the root of a matching `NodeTree` equals `t.vertCount n`. -/
 theorem NodeTree.Matches.root_sz (hnil : M.NilZero) (hm : t.Matches n M par) :
-    M.sz t.root = t.vertCount n := by
-  cases t with
-  | nil => exact hnil.sz0
-  | node _ _ _ => exact hm.sz_eq
+    M.sz t.root = t.vertCount n :=
+  match t, hm with | .nil, _ => hnil.sz0 | .node .., hm => hm.sz_eq
 
 /-- The stored aggregate mask at the root of a matching `NodeTree` equals `t.aggMask M.ownMask`. -/
 theorem NodeTree.Matches.root_mask (hnil : M.NilZero) (hm : t.Matches n M par) :
-    M.mask t.root = t.aggMask M.ownMask := by
-  cases t with
-  | nil => exact hnil.mask0
-  | node _ _ _ => exact hm.mask_eq
+    M.mask t.root = t.aggMask M.ownMask :=
+  match t, hm with | .nil, _ => hnil.mask0 | .node .., hm => hm.mask_eq
 
 /-- The root ID of a matching `NodeTree` is strictly less than `nodeCount n`. -/
 theorem NodeTree.Matches.root_lt_nodeCount (hm : t.Matches n M par) :
-    t.root < nodeCount n := by
-  cases t with
-  | nil =>
-    simp only [NodeTree.root, nodeCount]
-    omega
-  | node _ _ _ =>
-    have h2 := hm.le_bound
-    simp only [NodeTree.root, nodeCount]
-    omega
+    t.root < nodeCount n :=
+  match t, hm with | .nil, _ => Nat.succ_pos _ | .node .., hm => Nat.lt_succ_of_le hm.le_bound
 
 /-- Every node ID in a matching `NodeTree` lies in `[1, 3 * n]`. -/
 theorem NodeTree.Matches.mem_bounds (hm : t.Matches n M par) {y : ℕ} (hy : y ∈ t.inorder) :
     1 ≤ y ∧ y ≤ 3 * n := by
   induction t generalizing par with
   | nil => simp [NodeTree.inorder] at hy
-  | node z l r ihl ihr =>
-    simp only [NodeTree.inorder, List.mem_append, List.mem_singleton] at hy
-    rcases hy with (hl | rfl) | hr
-    · exact ihl hm.left_matches hl
-    · exact ⟨hm.pos, hm.le_bound⟩
+  | node _ _ _ ihl ihr =>
+    rcases List.mem_append.mp hy with h | hr
+    · exact (List.mem_append.mp h).elim (ihl hm.left_matches)
+        fun hx => List.mem_singleton.mp hx ▸ ⟨hm.pos, hm.le_bound⟩
     · exact ihr hm.right_matches hr
 
 /-- `NodeTree.Matches` depends only on the fields of nodes present in `t.inorder`. -/
@@ -334,12 +310,12 @@ theorem NodeTree.Matches.congr (h : ∀ x ∈ t.inorder, M₂.FieldsEqAt M₁ x)
   | nil => trivial
   | node x l r ihl ihr =>
     have hx := h x (by simp [NodeTree.inorder])
-    refine ⟨hm.pos, hm.le_bound, hx.left_eq.trans hm.left_eq, hx.right_eq.trans hm.right_eq,
+    exact ⟨hm.pos, hm.le_bound, hx.left_eq.trans hm.left_eq, hx.right_eq.trans hm.right_eq,
       hx.parent_eq.trans hm.parent_eq, hx.height_eq.trans hm.height_eq, hx.sz_eq.trans hm.sz_eq,
-      ?_, ihl (fun y hy => h y (by simp [NodeTree.inorder, hy])) hm.left_matches,
+      (hx.mask_eq.trans hm.mask_eq).trans
+        (NodeTree.aggMask_congr (.node x l r) fun y hy => (h y hy).ownMask_eq).symm,
+      ihl (fun y hy => h y (by simp [NodeTree.inorder, hy])) hm.left_matches,
       ihr (fun y hy => h y (by simp [NodeTree.inorder, hy])) hm.right_matches⟩
-    rw [hx.mask_eq, hm.mask_eq]
-    exact (NodeTree.aggMask_congr (.node x l r) fun y hy => (h y hy).ownMask_eq).symm
 
 end MatchesAPI
 
@@ -361,20 +337,18 @@ theorem OnlyModNodes.refl {S : List ℕ} (m : ℕ → ℕ) :
 /-- Single structural-field update satisfies `OnlyModNodes`. -/
 theorem OnlyModNodes.of_update {k i v : ℕ} {S : List ℕ} {m : ℕ → ℕ}
     (hk : k < 6) (hi : i ∈ S) :
-    OnlyModNodes base n ℓ S m (Function.update m (levelBase base n ℓ + k * nodeCount n + i) v) := by
-  intro a hne
-  by_cases ha : a = levelBase base n ℓ + k * nodeCount n + i
-  · exact ⟨k, hk, i, hi, ha⟩
-  · exact absurd (Function.update_of_ne ha ..) hne
+    OnlyModNodes base n ℓ S m (Function.update m (levelBase base n ℓ + k * nodeCount n + i) v) :=
+  fun a hne => by
+    by_cases ha : a = levelBase base n ℓ + k * nodeCount n + i
+    · exact ⟨k, hk, i, hi, ha⟩
+    · exact absurd (Function.update_of_ne ha ..) hne
 
 /-- Transitivity of `OnlyModNodes`, concatenating modified node lists. -/
 theorem OnlyModNodes.trans {S₁ S₂ : List ℕ} {m₁ m₂ m₃ : ℕ → ℕ}
     (h₁ : OnlyModNodes base n ℓ S₁ m₁ m₂) (h₂ : OnlyModNodes base n ℓ S₂ m₂ m₃) :
-    OnlyModNodes base n ℓ (S₁ ++ S₂) m₁ m₃ := by
-  intro a hne
+    OnlyModNodes base n ℓ (S₁ ++ S₂) m₁ m₃ := fun a hne => by
   by_cases h12 : m₂ a = m₁ a
-  · rw [← h12] at hne
-    obtain ⟨k, hk, i, hi, ha⟩ := h₂ a hne
+  · obtain ⟨k, hk, i, hi, ha⟩ := h₂ a (h12 ▸ hne)
     exact ⟨k, hk, i, List.mem_append_right S₁ hi, ha⟩
   · obtain ⟨k, hk, i, hi, ha⟩ := h₁ a h12
     exact ⟨k, hk, i, List.mem_append_left S₂ hi, ha⟩
@@ -382,10 +356,9 @@ theorem OnlyModNodes.trans {S₁ S₂ : List ℕ} {m₁ m₂ m₃ : ℕ → ℕ}
 /-- Monotonicity of `OnlyModNodes` under node-list inclusion. -/
 theorem OnlyModNodes.mono {S₁ S₂ : List ℕ} {m₁ m₂ : ℕ → ℕ}
     (hsub : ∀ i ∈ S₁, i ∈ S₂) (h : OnlyModNodes base n ℓ S₁ m₁ m₂) :
-    OnlyModNodes base n ℓ S₂ m₁ m₂ := by
-  intro a ha
-  obtain ⟨k, hk, i, hi, hEq⟩ := h a ha
-  exact ⟨k, hk, i, hsub i hi, hEq⟩
+    OnlyModNodes base n ℓ S₂ m₁ m₂ := fun a ha =>
+  let ⟨k, hk, i, hi, hEq⟩ := h a ha
+  ⟨k, hk, i, hsub i hi, hEq⟩
 
 /-- Any field cell `(k, j)` of a node `j ∉ S` is preserved by `OnlyModNodes`. -/
 private theorem OnlyModNodes.mem_cell_eq_of_notMem {S : List ℕ} {m₁ m₂ : ℕ → ℕ}
@@ -395,24 +368,17 @@ private theorem OnlyModNodes.mem_cell_eq_of_notMem {S : List ℕ} {m₁ m₂ : �
       m₁ (levelBase base n ℓ + k * nodeCount n + j) := by
   by_contra hne
   obtain ⟨_, _, i, hi, hEq⟩ := hmod _ hne
-  obtain ⟨_, rfl⟩ := field_addr_inj hjN (hS i hi) hEq
-  exact hj hi
+  exact hj ((field_addr_inj hjN (hS i hi) hEq).2 ▸ hi)
 
 /-- All seven node fields of any index `j ∉ S` agree across an `OnlyModNodes` update. -/
 theorem OnlyModNodes.ofMem_eq_of_notMem {S : List ℕ} {m₁ m₂ : ℕ → ℕ}
     (hS : ∀ i ∈ S, i < nodeCount n) (hmod : OnlyModNodes base n ℓ S m₁ m₂) {j : ℕ} (hj : j ∉ S) :
     (LevelMem.ofMem n base ℓ m₂).FieldsEqAt (LevelMem.ofMem n base ℓ m₁) j := by
   by_cases hjN : j < nodeCount n
-  · have hcell (k : ℕ) := hmod.mem_cell_eq_of_notMem hS (k := k) hjN hj
-    refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-    all_goals simp only [LevelMem.ofMem, hjN, ↓reduceIte]
-    · simpa only [Nat.zero_mul, Nat.add_zero] using hcell 0
-    · simpa only [Nat.one_mul] using hcell 1
-    · exact hcell 2
-    · exact hcell 3
-    · exact hcell 4
-    · exact hcell 5
-    · exact hcell 6
+  · have hc (k : ℕ) := hmod.mem_cell_eq_of_notMem hS (k := k) hjN hj
+    refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> simp only [LevelMem.ofMem, hjN, ↓reduceIte]
+    exacts [by simpa only [Nat.zero_mul, Nat.add_zero] using hc 0,
+      by simpa only [Nat.one_mul] using hc 1, hc 2, hc 3, hc 4, hc 5, hc 6]
   · refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> simp [LevelMem.ofMem, hjN]
 
 /-- `OnlyModNodes` preserves `Matches` for any tree disjoint from `S`. -/
@@ -426,9 +392,9 @@ theorem OnlyModNodes.preserves_tree {S : List ℕ} {m₁ m₂ : ℕ → ℕ}
 theorem OnlyModNodes.preserves_nilZero {S : List ℕ} {m₁ m₂ : ℕ → ℕ}
     (hS : ∀ i ∈ S, i < nodeCount n) (h0 : 0 ∉ S) (hmod : OnlyModNodes base n ℓ S m₁ m₂)
     (hnil : (LevelMem.ofMem n base ℓ m₁).NilZero) :
-    (LevelMem.ofMem n base ℓ m₂).NilZero := by
-  have h := hmod.ofMem_eq_of_notMem hS h0
-  exact ⟨h.left_eq.trans hnil.left0, h.right_eq.trans hnil.right0,
+    (LevelMem.ofMem n base ℓ m₂).NilZero :=
+  let h := hmod.ofMem_eq_of_notMem hS h0
+  ⟨h.left_eq.trans hnil.left0, h.right_eq.trans hnil.right0,
     h.parent_eq.trans hnil.parent0, h.height_eq.trans hnil.height0,
     h.sz_eq.trans hnil.sz0, h.mask_eq.trans hnil.mask0, h.ownMask_eq.trans hnil.ownMask0⟩
 
@@ -441,8 +407,7 @@ theorem OnlyModNodes.preserves_ownMask {S : List ℕ} {m₁ m₂ : ℕ → ℕ}
   split_ifs with hiN
   · by_contra hne
     obtain ⟨k, hk, j, hj, hEq⟩ := hmod _ hne
-    have h6 := (field_addr_inj hiN (hS j hj) hEq).1
-    omega
+    exact absurd (field_addr_inj hiN (hS j hj) hEq).1 (by omega)
   · rfl
 
 /-- `OnlyModNodes` leaves the non-tree adjacency-list head array unchanged. -/
@@ -453,8 +418,8 @@ theorem OnlyModNodes.preserves_ntHead {S : List ℕ} {m₁ m₂ : ℕ → ℕ}
   simp only [LevelMem.ofMem]
   split_ifs with hv
   · by_contra hne
-    obtain ⟨k, hk, j, hj, hEq⟩ := hmod _ hne
-    have hjN := hS j hj
+    obtain ⟨_, _, j, hj, hEq⟩ := hmod _ hne
+    have := hS j hj
     stride_omega
   · rfl
 
@@ -464,7 +429,7 @@ theorem OnlyModNodes.preserves_outside_level {S : List ℕ} {m₁ m₂ : ℕ →
     (ha : a < levelBase base n ℓ ∨ levelBase base n ℓ + levelStride n ≤ a) : m₂ a = m₁ a := by
   by_contra hne
   obtain ⟨k, hk, i, hi, rfl⟩ := hmod a hne
-  have hlt := field_addr_lt_levelStride (by omega : k < 7) (hS i hi)
+  have := field_addr_lt_levelStride (by omega : k < 7) (hS i hi)
   omega
 
 end OnlyModNodesAPI
@@ -474,8 +439,7 @@ arena footprint. -/
 theorem OnlyModNodes.to_modifies {base n mCap ℓ : ℕ} {S : List ℕ} {m₁ m₂ : ℕ → ℕ}
     (hℓ : ℓ ≤ Nat.log 2 n) (hS : ∀ i ∈ S, i < nodeCount n)
     (hmod : OnlyModNodes base n ℓ S m₁ m₂) :
-    Modifies (Block.mk base (holmSpace n mCap)).footprint m₁ m₂ := by
-  intro a ha
+    Modifies (Block.mk base (holmSpace n mCap)).footprint m₁ m₂ := fun a ha => by
   by_contra hne
   obtain ⟨k, hk, i, hi, rfl⟩ := hmod a hne
   have h1 := field_addr_lt_levelStride (by omega : k < 7) (hS i hi)

@@ -142,101 +142,60 @@ private theorem boundedWalk_head {s : ConnectivityState n mCap}
     {k : ℕ} {a w v : Fin n} (hadj : AdjRel s a w) (hwalk : BoundedWalk s k w v) :
     BoundedWalk s (k + 1) a v := by
   induction k generalizing v with
-  | zero =>
-    cases hwalk
-    exact Or.inr ⟨a, rfl, hadj⟩
-  | succ m ihm =>
-    rcases hwalk with h | ⟨x, hx, hxv⟩
-    · exact Or.inl (ihm h)
-    · exact Or.inr ⟨x, ihm hx, hxv⟩
+  | zero => exact Or.inr ⟨a, rfl, hwalk ▸ hadj⟩
+  | succ _ ihm => exact hwalk.elim (Or.inl ∘ ihm) fun ⟨x, hx, hxv⟩ => Or.inr ⟨x, ihm hx, hxv⟩
 
 private theorem boundedWalk_split_head {s : ConnectivityState n mCap}
     {m : ℕ} {x y : Fin n} (h : BoundedWalk s (m + 1) x y) :
     BoundedWalk s m x y ∨ ∃ z, AdjRel s x z ∧ BoundedWalk s m z y := by
   induction m generalizing y with
   | zero =>
-    rcases h with rfl | ⟨w, rfl, hadj⟩
+    rcases h with rfl | ⟨_, rfl, hadj⟩
     · exact Or.inl rfl
     · exact Or.inr ⟨y, hadj, rfl⟩
-  | succ m ihm =>
-    rcases h with h | ⟨w, hw, hwy⟩
-    · rcases ihm h with h1 | ⟨z, hxz, hzy⟩
-      · exact Or.inl (Or.inl h1)
-      · exact Or.inr ⟨z, hxz, Or.inl hzy⟩
-    · rcases ihm hw with h1 | ⟨z, hxz, hzw⟩
-      · exact Or.inl (Or.inr ⟨w, h1, hwy⟩)
-      · exact Or.inr ⟨z, hxz, Or.inr ⟨w, hzw, hwy⟩⟩
+  | succ _ ihm =>
+    refine h.elim (fun h => (ihm h).elim (Or.inl ∘ Or.inl) ?_) fun ⟨w, hw, hwy⟩ =>
+      (ihm hw).elim (fun h1 => Or.inl (Or.inr ⟨w, h1, hwy⟩)) ?_
+    · exact fun ⟨z, hxz, hzy⟩ => Or.inr ⟨z, hxz, Or.inl hzy⟩
+    · exact fun ⟨z, hxz, hzw⟩ => Or.inr ⟨z, hxz, Or.inr ⟨w, hzw, hwy⟩⟩
 
 private theorem reachIter_eq_true_iff (s : ConnectivityState n mCap)
     (k : ℕ) (vis : Fin n → Bool) (v : Fin n) :
     reachIter s k vis v = true ↔ ∃ w, vis w = true ∧ BoundedWalk s k w v := by
   induction k generalizing vis with
-  | zero =>
-    exact ⟨fun h => ⟨v, h, rfl⟩, fun ⟨_, hw, h⟩ => h ▸ hw⟩
+  | zero => exact ⟨fun h => ⟨v, h, rfl⟩, fun ⟨_, hw, h⟩ => h ▸ hw⟩
   | succ k ih =>
-    simp only [reachIter, ih]
-    constructor
-    · rintro ⟨w, hw, hwalk⟩
-      simp only [Bool.or_eq_true, List.any_eq_true, List.mem_finRange, true_and,
-        Bool.and_eq_true, adjBool_eq_true_iff] at hw
-      rcases hw with hw | ⟨a, ha, hadj⟩
+    simp only [reachIter, ih, Bool.or_eq_true, List.any_eq_true, List.mem_finRange, true_and,
+      Bool.and_eq_true, adjBool_eq_true_iff]
+    refine ⟨?_, ?_⟩
+    · rintro ⟨w, hw | ⟨a, ha, hadj⟩, hwalk⟩
       · exact ⟨w, hw, Or.inl hwalk⟩
       · exact ⟨a, ha, boundedWalk_head hadj hwalk⟩
     · rintro ⟨a, ha, hwalk⟩
-      rcases boundedWalk_split_head hwalk with h0 | ⟨z, haz, hzv⟩
-      · exact ⟨a, by simp only [Bool.or_eq_true, ha, true_or], h0⟩
-      · refine ⟨z, ?_, hzv⟩
-        simp only [Bool.or_eq_true, List.any_eq_true, List.mem_finRange, true_and,
-          Bool.and_eq_true, adjBool_eq_true_iff]
-        exact Or.inr ⟨a, ha, haz⟩
+      exact (boundedWalk_split_head hwalk).elim (fun h0 => ⟨a, Or.inl ha, h0⟩)
+        fun ⟨z, haz, hzv⟩ => ⟨z, Or.inr ⟨a, ha, haz⟩, hzv⟩
 
 private theorem boundedWalk_to_reach {s : ConnectivityState n mCap}
     {k : ℕ} {u v : Fin n} (h : BoundedWalk s k u v) : ReachRel s u v := by
   induction k generalizing v with
-  | zero =>
-    cases h
-    exact Relation.ReflTransGen.refl
-  | succ k ih =>
-    rcases h with h | ⟨w, hw, hwv⟩
-    · exact ih h
-    · exact Relation.ReflTransGen.tail (ih hw) hwv
+  | zero => exact h ▸ .refl
+  | succ _ ih => exact h.elim ih fun ⟨_, hw, hwv⟩ => (ih hw).tail hwv
 
 private theorem boundedWalk_mono {s : ConnectivityState n mCap}
     {k m : ℕ} {u v : Fin n} (hkm : k ≤ m) (h : BoundedWalk s k u v) :
     BoundedWalk s m u v := by
-  induction m with
-  | zero =>
-    have hk0 : k = 0 := by omega
-    subst hk0
-    exact h
-  | succ m ih =>
-    rcases Nat.eq_or_lt_of_le hkm with rfl | hlt
-    · exact h
-    · exact Or.inl (ih (by omega))
+  induction hkm with
+  | refl => exact h
+  | step _ ih => exact Or.inl ih
 
-private theorem boundedWalk_of_list {s : ConnectivityState n mCap}
-    {u v : Fin n} (l : List (Fin n)) (hchain : l.IsChain (AdjRel s))
-    (hhead : l.head? = some u) (hlast : l.getLast? = some v) :
-    BoundedWalk s (l.length - 1) u v := by
-  induction l generalizing u with
-  | nil => simp at hhead
-  | cons a t ih =>
-    simp only [List.head?_cons, Option.some.injEq] at hhead
-    subst hhead
-    cases t with
-    | nil =>
-      simp only [List.getLast?_singleton, Option.some.injEq] at hlast
-      subst hlast
-      exact rfl
-    | cons b r =>
-      rw [List.isChain_cons_cons] at hchain
-      have hlast' : (b :: r).getLast? = some v := by
-        simpa only [List.getLast?_cons_cons] using hlast
-      have hlen : (a :: b :: r).length - 1 = (b :: r).length - 1 + 1 := by
-        simp only [List.length_cons]
-        omega
-      rw [hlen]
-      exact boundedWalk_head hchain.1 (ih hchain.2 rfl hlast')
+private theorem boundedWalk_of_list {s : ConnectivityState n mCap} :
+    ∀ (l : List (Fin n)) {u v : Fin n}, l.IsChain (AdjRel s) →
+      l.head? = some u → l.getLast? = some v → BoundedWalk s (l.length - 1) u v
+  | [], _, _, _, hhead, _ => nomatch hhead
+  | [_], _, _, _, hhead, hlast => (Option.some.inj hhead).symm.trans (Option.some.inj hlast)
+  | _ :: b :: r, _, _, hchain, hhead, hlast =>
+    Option.some.inj hhead ▸ boundedWalk_head (List.isChain_cons_cons.mp hchain).1
+      (boundedWalk_of_list (b :: r) (List.isChain_cons_cons.mp hchain).2 rfl hlast)
 
 private theorem exists_nodup_chain_of_reach {s : ConnectivityState n mCap}
     {u v : Fin n} (h : ReachRel s u v) :
@@ -244,48 +203,33 @@ private theorem exists_nodup_chain_of_reach {s : ConnectivityState n mCap}
       l.head? = some u ∧ l.getLast? = some v := by
   induction h with
   | refl => exact ⟨[u], List.nodup_singleton u, List.isChain_singleton u, rfl, rfl⟩
-  | @tail b c _ hbc ih =>
+  | @tail _ c _ hbc ih =>
     obtain ⟨l, hnd, hch, hhd, hlt⟩ := ih
     -- Either shortcut a cycle at `c` or append `c` as a fresh endpoint.
     by_cases hc : c ∈ l
     · obtain ⟨l₁, l₂, rfl⟩ := List.append_of_mem hc
-      have hne : l₁ ++ [c] ≠ [] := by simp
-      have hsplit : l₁ ++ c :: l₂ = (l₁ ++ [c]) ++ l₂ := by simp
-      rw [hsplit] at hnd hch hhd
+      rw [show l₁ ++ c :: l₂ = (l₁ ++ [c]) ++ l₂ by simp] at hnd hch hhd
       refine ⟨l₁ ++ [c], (List.nodup_append.mp hnd).1, (List.isChain_append.mp hch).1, ?_, by simp⟩
-      rwa [List.head?_append_of_ne_nil (l₁ := l₁ ++ [c]) hne] at hhd
-    · have hne : l ≠ [] := fun hl => by
-        subst hl
-        simp at hhd
-      refine ⟨l ++ [c], ?_, ?_, ?_, by simp⟩
-      · rw [List.nodup_append]
-        refine ⟨hnd, List.nodup_singleton c, fun x hx y hy hxy => ?_⟩
-        simp only [List.mem_singleton] at hy
-        exact hc (hy ▸ hxy ▸ hx)
-      · rw [List.isChain_append]
-        refine ⟨hch, List.isChain_singleton c, fun y hy z hz => ?_⟩
-        rw [List.getLast?_eq_some_getLast hne] at hlt hy
-        simp only [Option.mem_def, Option.some.injEq] at hy
-        simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hz
-        rw [← hy, Option.some.inj hlt, ← hz]
-        exact hbc
-      · rwa [List.head?_append_of_ne_nil (l₁ := l) hne]
+      rwa [List.head?_append_of_ne_nil _ (by simp)] at hhd
+    · have hne : l ≠ [] := fun hl => by simp [hl] at hhd
+      refine ⟨l ++ [c], List.nodup_append.mpr ⟨hnd, List.nodup_singleton c,
+          fun x hx _ hy hxy => hc (List.mem_singleton.mp hy ▸ hxy ▸ hx)⟩,
+        List.isChain_append.mpr ⟨hch, List.isChain_singleton c, fun y hy z hz => ?_⟩,
+        by rwa [List.head?_append_of_ne_nil _ hne], by simp⟩
+      rw [List.getLast?_eq_some_getLast hne] at hlt hy
+      simp only [Option.mem_def, List.head?_cons, Option.some.injEq] at hy hz hlt
+      rw [← hy, hlt, ← hz]
+      exact hbc
 
 /-- Computable `reachBool s u v` holds iff `u` and `v` are connected by an undirected walk in `s`.
 -/
 theorem reachBool_eq_true_iff (s : ConnectivityState n mCap) (u v : Fin n) :
     reachBool s u v = true ↔ ReachRel s u v := by
   rw [reachBool, reachIter_eq_true_iff]
-  constructor
-  · rintro ⟨w, hw, hwalk⟩
-    simp only [beq_iff_eq] at hw
-    subst hw
-    exact boundedWalk_to_reach hwalk
-  · intro hreach
-    obtain ⟨l, hnd, hch, hhd, hlt⟩ := exists_nodup_chain_of_reach hreach
-    have hlen : l.length ≤ n := (List.Nodup.length_le_card hnd).trans_eq (Fintype.card_fin n)
-    refine ⟨u, by simp, ?_⟩
-    exact boundedWalk_mono (by omega) (boundedWalk_of_list l hch hhd hlt)
+  refine ⟨fun ⟨_, hw, hwalk⟩ => boundedWalk_to_reach (beq_iff_eq.mp hw ▸ hwalk), fun h => ?_⟩
+  obtain ⟨l, hnd, hch, hhd, hlt⟩ := exists_nodup_chain_of_reach h
+  have hlen : l.length ≤ n := hnd.length_le_card.trans_eq (Fintype.card_fin n)
+  exact ⟨u, beq_self_eq_true u, boundedWalk_mono (by omega) (boundedWalk_of_list l hch hhd hlt)⟩
 
 /-- Deterministic step function for `connectivitySpec`. -/
 @[expose] def connectivityStep (s : ConnectivityState n mCap) :

@@ -106,11 +106,11 @@ def updateAncestorsP (d : Fin 4 → ℕ) : Memory.Prog Unit := do
   let _ ← boundedWhile (fun _ cur => 0 < cur) updateAncStepP d (3 * d 2 + 1) (d 3)
   pure ()
 
-/-! ## Verification of `findRootP` -/
+/-! ## Shared Zipper Spine Helpers -/
 
-section FindRoot
+section SpineHelpers
 
-variable {w base n ℓ : ℕ}
+variable {n : ℕ}
 
 /-- Zipper depth plus `1` never exceeds the height of plugging a non-empty node. -/
 private theorem length_add_one_le_plug_node_ht (ctx : List ZipperFrame) (x : ℕ) (l r : NodeTree) :
@@ -118,41 +118,45 @@ private theorem length_add_one_le_plug_node_ht (ctx : List ZipperFrame) (x : ℕ
   (Nat.add_le_add_left (Nat.succ_le_succ (Nat.zero_le _)) ctx.length).trans
     (length_add_ht_le_plug_ht ctx (.node x l r))
 
-/-- Extracts subtree `Matches` at some parent from `(plug ctx t).Matches`. -/
-private theorem exists_parent_matches_of_plug {M : LevelMem n} :
-    ∀ (c : List ZipperFrame) (t : NodeTree) (p : ℕ),
-      (plug c t).Matches n M p → ∃ p', t.Matches n M p'
-  | [], _, p, ht => ⟨p, ht⟩
-  | ⟨.left, x, sib⟩ :: cs, t, p, ht => by
-    obtain ⟨_, hp'⟩ := exists_parent_matches_of_plug cs (.node x t sib) p ht
-    exact ⟨x, hp'.left_matches⟩
-  | ⟨.right, x, sib⟩ :: cs, t, p, ht => by
-    obtain ⟨_, hp'⟩ := exists_parent_matches_of_plug cs (.node x sib t) p ht
-    exact ⟨x, hp'.right_matches⟩
+/-- One frame of the unrefreshed-mask spine invariant for `updateAncestorsP`. -/
+private structure SpineFrame (n : ℕ) (M : LevelMem n) (side : Side) (id : ℕ) (sib child : NodeTree)
+    (ctx : List ZipperFrame) (rest : Prop) : Prop where
+  pos : 1 ≤ id
+  le_bound : id ≤ 3 * n
+  child_eq : M.child side id = child.root
+  sib_eq : M.child side.flip id = sib.root
+  parent_eq : M.parent id = ctxParent ctx
+  height_eq : M.height id = (mkPair side id child sib).ht
+  sz_eq : M.sz id = (mkPair side id child sib).vertCount n
+  sib_matches : sib.Matches n M id
+  tail : rest
 
-/-- Parent of `sub` inside `plug ctx sub` when `plug ctx sub` matches `M` at parent `0`. -/
-private theorem zipper_parent_root {M : LevelMem n} {ctx : List ZipperFrame}
-    {sub : NodeTree} (hm : (plug ctx sub).Matches n M 0) :
-    match ctx with
-    | [] => sub.Matches n M 0
-    | f :: ctx' =>
-      1 ≤ f.node ∧ f.node ≤ 3 * n ∧
-      sub.Matches n M f.node ∧
-      (match f.side with
-       | .left => (plug ctx' (.node f.node sub f.sibling)).Matches n M 0
-       | .right => (plug ctx' (.node f.node f.sibling sub)).Matches n M 0) := by
-  cases ctx with
-  | nil => exact hm
-  | cons f ctx' =>
-    cases f with
-    | mk side x sib =>
-      cases side with
-      | left =>
-        obtain ⟨_, hp'⟩ := exists_parent_matches_of_plug ctx' (.node x sub sib) 0 hm
-        exact ⟨hp'.pos, hp'.le_bound, hp'.left_matches, hm⟩
-      | right =>
-        obtain ⟨_, hp'⟩ := exists_parent_matches_of_plug ctx' (.node x sib sub) 0 hm
-        exact ⟨hp'.pos, hp'.le_bound, hp'.right_matches, hm⟩
+/-- Every frame on the zipper `ctx` matches `M` in `left`, `right`, `parent`, `height`, `sz`, and
+sibling subtrees (leaving only `mask` along the spine unverified). -/
+private def SpineMatches (n : ℕ) (M : LevelMem n) : List ZipperFrame → NodeTree → Prop
+  | [], _ => True
+  | ⟨side, id, sib⟩ :: ctx, child =>
+    SpineFrame n M side id sib child ctx (SpineMatches n M ctx (mkPair side id child sib))
+
+/-- Extract `SpineMatches` from a full `NodeTree.Matches` along any zipper decomposition. -/
+private theorem matches_to_spine {M : LevelMem n} :
+    ∀ (ctx : List ZipperFrame) (sub : NodeTree),
+      (plug ctx sub).Matches n M 0 →
+      sub.Matches n M (ctxParent ctx) ∧ SpineMatches n M ctx sub
+  | [], sub, hm => ⟨hm, trivial⟩
+  | ⟨side, id, sib⟩ :: ctx, sub, hm => by
+    obtain ⟨hm', hsp⟩ := matches_to_spine ctx (mkPair side id sub sib)
+      (plug_cons ⟨side, id, sib⟩ ctx sub ▸ hm)
+    obtain ⟨h1, h2, hC, hS, hP, hH, hSz, _, hmSub, hmSib⟩ := mkPair_matches_iff.mp hm'
+    exact ⟨hmSub, ⟨h1, h2, hC, hS, hP, hH, hSz, hmSib, hsp⟩⟩
+
+end SpineHelpers
+
+/-! ## Verification of `findRootP` -/
+
+section FindRoot
+
+variable {w base n ℓ : ℕ}
 
 /-- Walking up `ctx` with `findRootStepP` reaches `(plug ctx sub).root` in `≤ ctx.length` reads
 without modifying memory. -/
@@ -168,51 +172,39 @@ private theorem findRootLoop_spec {s : Memory.State}
   intro ctx
   induction ctx with
   | nil =>
-    intro fuel x0 sub _ hne hm
+    intro _ _ sub _ hne hm
     cases sub with
     | nil => exact absurd rfl hne
-    | node x l r =>
-      have hxN : x < nodeCount n := Nat.lt_succ_of_le hm.le_bound
-      have hp0 := mem_parent_of_ofMem hxN hm.parent_eq
+    | node x _ _ =>
       dsimp only [NodeTree.root]
-      rw [hp0, boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
+      rw [mem_parent_of_ofMem (Nat.lt_succ_of_le hm.le_bound) hm.parent_eq,
+        boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
       exact ProgSpec.pure ⟨rfl, rfl⟩
   | cons f ctx' ih =>
     intro fuel x0 sub hle hne hm
     cases fuel with
     | zero => simp at hle
     | succ fuel' =>
-      obtain ⟨hf1, hf2, hmsub, _⟩ := zipper_parent_root hm
       cases sub with
       | nil => exact absurd rfl hne
       | node x l r =>
-        -- Step one parent hop from `x` to `f.node` and invoke the inductive hypothesis.
-        have hxN : x < nodeCount n := Nat.lt_succ_of_le hmsub.le_bound
-        have hfN : f.node < nodeCount n := Nat.lt_succ_of_le hf2
-        have hpx := mem_parent_of_ofMem hxN hmsub.parent_eq
-        set nxt : NodeTree := mkPair f.side f.node (.node x l r) f.sibling
-        have hnxt_ne : nxt ≠ .nil := by cases hfs : f.side <;> simp [nxt, mkPair, hfs]
-        have hnxt_root : nxt.root = f.node := mkPair_root f.side f.node _ _
-        have hnxt_plug : plug ctx' nxt = plug (f :: ctx') (.node x l r) :=
-          (plug_cons f ctx' (.node x l r)).symm
-        have hle' : ctx'.length ≤ fuel' := Nat.le_of_succ_le_succ hle
-        have hih := ih fuel' x0 nxt hle' hnxt_ne (hnxt_plug.symm ▸ hm)
-        let d : Fin 4 → ℕ := ![levelBase base n ℓ, nodeCount n, n, x0]
-        dsimp only [NodeTree.root]
-        rw [hpx]
-        refine ProgSpec.boundedWhile_pos (by omega) ?_
-        refine ProgSpec.weaken (C₁ := (1 + 0) + ctx'.length) (by simp [Nat.add_comm])
-          (fun _ _ h => h) ?_
-        refine ProgSpec.bind (Q := fun q s₁ =>
-            q = (f.node, s.mem (levelBase base n ℓ + 2 * nodeCount n + f.node)) ∧ s₁ = s) ?_ ?_
-        · dsimp only [findRootStepP, d]
-          simp only [Matrix.cons_val_zero, Matrix.cons_val_one]
-          exact ProgSpec.read_bind (field_addr_lt_frontier hfr 2 (by decide) f.node hfN)
-            (ProgSpec.pure ⟨rfl, rfl⟩)
-        · rintro _ _ ⟨rfl, rfl⟩
-          rw [← hnxt_root]
-          exact hih.weaken le_rfl fun _ _ ⟨hs, hr⟩ =>
-            ⟨hs, hr.trans (congrArg NodeTree.root hnxt_plug)⟩
+        obtain ⟨hmsub, hsp⟩ := matches_to_spine (f :: ctx') (.node x l r) hm
+        rcases f with ⟨side, fid, sib⟩
+        have hfN : fid < nodeCount n := Nat.lt_succ_of_le hsp.le_bound
+        set nxt := mkPair side fid (.node x l r) sib
+        have hplug : plug (⟨side, fid, sib⟩ :: ctx') (.node x l r) = plug ctx' nxt :=
+          plug_cons ⟨side, fid, sib⟩ ctx' (.node x l r)
+        dsimp only [NodeTree.root, ctxParent] at hmsub ⊢
+        rw [mem_parent_of_ofMem (Nat.lt_succ_of_le hmsub.le_bound) hmsub.parent_eq]
+        refine ProgSpec.weaken (C₁ := 1 + ctx'.length) (by simp [Nat.add_comm]) (fun _ _ h => h)
+          (ProgSpec.boundedWhile_pos (show 0 < fid from hsp.pos) ?_)
+        dsimp only [findRootStepP]
+        simp only [Matrix.cons_val_zero, Matrix.cons_val_one, bind_assoc, pure_bind]
+        refine ProgSpec.read_bind (field_addr_lt_frontier hfr 2 (by decide) fid hfN) ?_
+        rw [hplug]
+        exact (mkPair_root side fid (.node x l r) sib).symm ▸
+          ih fuel' x0 nxt (Nat.le_of_succ_le_succ hle)
+            (by cases side <;> simp [nxt, mkPair]) (hplug ▸ hm)
 
 /-- Canonical `Memory.Triple` specification of `findRootP` (read-only, `cost ≤ t.ht + 1`). -/
 theorem findRootP_spec {x : ℕ} {t : NodeTree} {s : Memory.State}
@@ -224,19 +216,15 @@ theorem findRootP_spec {x : ℕ} {t : NodeTree} {s : Memory.State}
   refine ProgSpec.to_triple ?_
   have hht : t.ht ≤ 3 * n := hm.ht_le
   obtain ⟨ctx, l, r, hplug⟩ := exists_zipper_of_mem_inorder hx
-  have hxN : x < nodeCount n := Nat.lt_succ_of_le (hm.mem_bounds hx).2
   have hlen : ctx.length + 1 ≤ t.ht := hplug ▸ length_add_one_le_plug_node_ht ctx x l r
-  have hloop := findRootLoop_spec (w := w) hfr ctx (3 * n + 1) x (.node x l r) (by omega)
-    (by simp) (hplug ▸ hm)
-  let d : Fin 4 → ℕ := ![levelBase base n ℓ, nodeCount n, n, x]
-  change ProgSpec w (findRootP d) s _ _
-  dsimp only [findRootP, d]
+  dsimp only [findRootP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
-  refine ProgSpec.weaken (C₁ := 1 + (ctx.length + 0)) (by omega) (fun _ _ h => h) ?_
-  refine ProgSpec.read_bind (field_addr_lt_frontier hfr 2 (by decide) x hxN) ?_
-  refine ProgSpec.bind hloop ?_
-  rintro res _ ⟨rfl, hr⟩
-  exact ProgSpec.pure ⟨rfl, hr.trans (congrArg NodeTree.root hplug)⟩
+  refine ProgSpec.weaken (C₁ := 1 + (ctx.length + 0)) (by omega) (fun _ _ h => h)
+    (ProgSpec.read_bind
+      (field_addr_lt_frontier hfr 2 (by decide) x (Nat.lt_succ_of_le (hm.mem_bounds hx).2)) ?_)
+  exact (findRootLoop_spec hfr ctx (3 * n + 1) x (.node x l r) (by omega) (by simp)
+    (hplug ▸ hm)).bind fun _ _ ⟨hs, hr⟩ =>
+      ProgSpec.pure ⟨hs, hr.trans (congrArg NodeTree.root hplug)⟩
 
 end FindRoot
 
@@ -263,27 +251,23 @@ private theorem findFlaggedStepP_spec {x par r0 : ℕ} {l r : NodeTree} {s : Mem
   have hlt := field_addr_lt_frontier hfr
   dsimp only [findFlaggedStepP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
-  refine ProgSpec.weaken (C₁ := 1 + (1 + 2)) (by decide) (fun _ _ h => h) ?_
-  -- Check left child's aggregate mask first.
+  refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + 0)))) (by decide) (fun _ _ h => h) ?_
   refine ProgSpec.read_bind
     (by simpa only [Nat.zero_mul, Nat.add_zero] using hlt 0 (by decide) x hxN) ?_
   rw [mem_left_of_ofMem hxN hm.left_eq]
   refine ProgSpec.read_bind (hlt 5 (by decide) l.root hm.left_matches.root_lt_nodeCount) ?_
   rw [mem_mask_of_matches hnil hm.left_matches]
-  by_cases hLpos : 0 < (l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask &&& bit)
+  by_cases hLpos : 0 < l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask &&& bit
   · simp only [hLpos, ↓reduceIte]
-    exact (ProgSpec.pure ⟨rfl, rfl⟩).weaken (by decide) fun _ _ h => h
+    exact ProgSpec.weaken (by decide) (fun _ _ h => h) (ProgSpec.pure ⟨rfl, rfl⟩)
   · simp only [hLpos, ↓reduceIte]
-    refine ProgSpec.weaken (C₁ := 1 + 1) (by decide) (fun _ _ h => h) ?_
     refine ProgSpec.read_bind (hlt 6 (by decide) x hxN) ?_
     rw [mem_ownMask_ofMem (base := base) (ℓ := ℓ) (m := s.mem) hxN]
-    by_cases hOwpos : 0 < ((LevelMem.ofMem n base ℓ s.mem).ownMask x &&& bit)
+    by_cases hOwpos : 0 < (LevelMem.ofMem n base ℓ s.mem).ownMask x &&& bit
     · simp only [hOwpos, ↓reduceIte]
-      exact (ProgSpec.pure ⟨rfl, rfl⟩).weaken (by decide) fun _ _ h => h
+      exact ProgSpec.weaken (by decide) (fun _ _ h => h) (ProgSpec.pure ⟨rfl, rfl⟩)
     · simp only [hOwpos, ↓reduceIte]
-      refine ProgSpec.weaken (C₁ := 1 + 0) (by decide) (fun _ _ h => h) ?_
-      refine ProgSpec.read_bind
-        (by simpa only [Nat.one_mul] using hlt 1 (by decide) x hxN) ?_
+      refine ProgSpec.read_bind (by simpa only [Nat.one_mul] using hlt 1 (by decide) x hxN) ?_
       rw [mem_right_of_ofMem hxN hm.right_eq]
       exact ProgSpec.pure ⟨rfl, rfl⟩
 
@@ -293,22 +277,18 @@ private theorem aggMask_right_pos_of_node {own : ℕ → ℕ} {x bit : ℕ} {l r
     (hmask : 0 < ((NodeTree.node x l r).aggMask own &&& bit))
     (hL0 : ¬ 0 < (l.aggMask own &&& bit)) (hO0 : ¬ 0 < (own x &&& bit)) :
     0 < (r.aggMask own &&& bit) := by
-  have hL : l.aggMask own &&& bit = 0 := by omega
-  have hO : own x &&& bit = 0 := by omega
   simp only [NodeTree.aggMask] at hmask
-  rw [Nat.and_comm, Nat.and_or_distrib_left, Nat.and_or_distrib_left,
-    Nat.and_comm bit, Nat.and_comm bit, Nat.and_comm bit, hL, hO,
-    Nat.zero_or, Nat.zero_or] at hmask
-  exact hmask
+  rwa [Nat.and_comm, Nat.and_or_distrib_left, Nat.and_or_distrib_left,
+    Nat.and_comm bit, Nat.and_comm bit, Nat.and_comm bit,
+    Nat.eq_zero_of_not_pos hL0, Nat.eq_zero_of_not_pos hO0, Nat.zero_or, Nat.zero_or] at hmask
 
 /-- Descent loop of `findFlaggedP` finds a flagged node in `≤ 4 * t.ht` reads. -/
 private theorem findFlaggedLoop_spec {s : Memory.State}
     (hfr : levelBase base n ℓ + levelStride n ≤ s.frontier)
     (hnil : (LevelMem.ofMem n base ℓ s.mem).NilZero) :
-    ∀ (t : NodeTree) (fuel par : ℕ), t.ht ≤ fuel →
+    ∀ (t : NodeTree) (fuel par r0 : ℕ), t.ht ≤ fuel →
       t.Matches n (LevelMem.ofMem n base ℓ s.mem) par →
       0 < (t.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask &&& bit) →
-      ∀ (r0 : ℕ),
       ProgSpec w
         (boundedWhile (fun _ st => 0 < st.2) findFlaggedStepP
           ![levelBase base n ℓ, nodeCount n, n, r0, bit] fuel (t.root, 1)) s
@@ -320,39 +300,32 @@ private theorem findFlaggedLoop_spec {s : Memory.State}
   intro t
   induction t with
   | nil =>
-    intro _ _ _ _ hmask _
-    simp [NodeTree.aggMask] at hmask
+    intro _ _ _ _ _ hmask
+    exact absurd hmask (by simp [NodeTree.aggMask])
   | node x l r ihl ihr =>
-    intro fuel par hle hm hmask r0
+    intro fuel _ r0 hle hm hmask
     cases fuel with
     | zero => simp [NodeTree.ht] at hle
     | succ fuel' =>
       dsimp only [NodeTree.root]
-      refine ProgSpec.boundedWhile_pos Nat.zero_lt_one ?_
-      refine ProgSpec.bind_dep (findFlaggedStepP_spec hfr hnil hm) ?_
+      refine ProgSpec.boundedWhile_pos Nat.zero_lt_one
+        (ProgSpec.bind_dep (findFlaggedStepP_spec hfr hnil hm) ?_)
       rintro q s₁ ⟨hs1, hq⟩
-      rw [hs1]
-      -- Branch on whether the flag is found in `l`, at `x`, or in `r`.
+      subst hs1
       have hht_eq : (NodeTree.node x l r).ht = max l.ht r.ht + 1 := rfl
-      by_cases hLpos : 0 < (l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask &&& bit)
-      · simp only [hLpos, ↓reduceIte] at hq
-        rw [hq]
-        refine ⟨4 * l.ht, by omega,
-          (ihl fuel' x (by omega) hm.left_matches hLpos r0).weaken
-            le_rfl fun _ _ ⟨hs2, hm', hb', hz'⟩ =>
-              ⟨hs2, List.mem_append_left _ (List.mem_append_left _ hm'), hb', hz'⟩⟩
-      · simp only [hLpos, ↓reduceIte] at hq
-        by_cases hOwpos : 0 < ((LevelMem.ofMem n base ℓ s.mem).ownMask x &&& bit)
-        · simp only [hOwpos, ↓reduceIte] at hq
-          rw [hq, boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
-          exact ⟨0, by omega,
-            ProgSpec.pure ⟨rfl, by simp [NodeTree.inorder], hOwpos, rfl⟩⟩
-        · simp only [hOwpos, ↓reduceIte] at hq
-          rw [hq]
-          refine ⟨4 * r.ht, by omega,
-            (ihr fuel' x (by omega) hm.right_matches
-              (aggMask_right_pos_of_node hmask hLpos hOwpos) r0).weaken
-              le_rfl fun _ _ ⟨hs2, hm', hb', hz'⟩ => ⟨hs2, List.mem_append_right _ hm', hb', hz'⟩⟩
+      split_ifs at hq with hLpos hOwpos
+      · subst hq
+        exact ⟨4 * l.ht, by omega, (ihl fuel' x r0 (by omega) hm.left_matches hLpos).weaken le_rfl
+          fun _ _ ⟨hs2, hm', hb', hz'⟩ =>
+            ⟨hs2, List.mem_append_left _ (List.mem_append_left _ hm'), hb', hz'⟩⟩
+      · subst hq
+        rw [boundedWhile_of_not (fun _ (st : ℕ × ℕ) => 0 < st.2) _ _ _ _ (by simp)]
+        exact ⟨0, by omega, ProgSpec.pure ⟨rfl, by simp [NodeTree.inorder], hOwpos, rfl⟩⟩
+      · subst hq
+        exact ⟨4 * r.ht, by omega,
+          (ihr fuel' x r0 (by omega) hm.right_matches
+            (aggMask_right_pos_of_node hmask hLpos hOwpos)).weaken le_rfl
+            fun _ _ ⟨hs2, hm', hb', hz'⟩ => ⟨hs2, List.mem_append_right _ hm', hb', hz'⟩⟩
 
 /-- Canonical `Memory.Triple` specification of `findFlaggedP` (read-only, `cost ≤ 4 * t.ht`). -/
 theorem findFlaggedP_spec {par : ℕ} {t : NodeTree} {s : Memory.State}
@@ -366,14 +339,12 @@ theorem findFlaggedP_spec {par : ℕ} {t : NodeTree} {s : Memory.State}
         res ∈ t.inorder ∧
         0 < ((LevelMem.ofMem n base ℓ s.mem).ownMask res &&& bit) := by
   refine ProgSpec.to_triple ?_
-  have hht : t.ht ≤ 3 * n := hm.ht_le
+  have hht := hm.ht_le
   dsimp only [findFlaggedP]
   simp only [Matrix.cons_val]
-  refine ProgSpec.weaken (C₁ := 4 * t.ht + 0) (by omega) (fun _ _ h => h) ?_
-  refine ProgSpec.bind (findFlaggedLoop_spec hfr hnil t (3 * n + 1) par (by omega) hm hmask t.root)
-    ?_
-  rintro _ _ ⟨rfl, hmem, hbit, _⟩
-  exact ProgSpec.pure ⟨rfl, hmem, hbit⟩
+  exact ProgSpec.weaken (by omega) (fun _ _ h => h)
+    ((findFlaggedLoop_spec hfr hnil t (3 * n + 1) par t.root (by omega) hm hmask).bind
+      fun _ _ ⟨hs, hmem, hbit, _⟩ => ProgSpec.pure ⟨hs, hmem, hbit⟩)
 
 end FindFlagged
 
@@ -384,35 +355,11 @@ section UpdateAncestors
 variable {w base n ℓ : ℕ}
 
 /-- Every spine node ID belongs to `zipperNodes ctx`. -/
-private theorem mem_zipperNodes_of_mem_map_node {ctx : List ZipperFrame} {i : ℕ}
-    (hi : i ∈ ctx.map (·.node)) : i ∈ zipperNodes ctx := by
-  induction ctx with
-  | nil => simp at hi
-  | cons f cs ih =>
-    simp only [List.map_cons, List.mem_cons] at hi
-    rcases hi with rfl | h
-    · simp [zipperNodes]
-    · simp [zipperNodes, ih h]
-
-/-- One frame of the unrefreshed-mask spine invariant for `updateAncestorsP`. -/
-private structure SpineFrame (n : ℕ) (M : LevelMem n) (side : Side) (id : ℕ) (sib child : NodeTree)
-    (ctx : List ZipperFrame) (rest : Prop) : Prop where
-  pos : 1 ≤ id
-  le_bound : id ≤ 3 * n
-  child_eq : M.child side id = child.root
-  sib_eq : M.child side.flip id = sib.root
-  parent_eq : M.parent id = ctxParent ctx
-  height_eq : M.height id = (mkPair side id child sib).ht
-  sz_eq : M.sz id = (mkPair side id child sib).vertCount n
-  sib_matches : sib.Matches n M id
-  tail : rest
-
-/-- Every frame on the zipper `ctx` matches `M` in `left`, `right`, `parent`, `height`, `sz`, and
-sibling subtrees (leaving only `mask` along the spine unverified). -/
-private def SpineMatches (n : ℕ) (M : LevelMem n) : List ZipperFrame → NodeTree → Prop
-  | [], _ => True
-  | ⟨side, id, sib⟩ :: ctx, child =>
-    SpineFrame n M side id sib child ctx (SpineMatches n M ctx (mkPair side id child sib))
+private theorem mem_zipperNodes_of_mem_map_node : ∀ {ctx : List ZipperFrame} {i : ℕ},
+    i ∈ ctx.map (·.node) → i ∈ zipperNodes ctx
+  | [], _, hi => nomatch hi
+  | _ :: _, _, hi => (List.mem_cons.mp hi).elim (fun h => by simp [zipperNodes, h])
+      fun h => by simp [zipperNodes, mem_zipperNodes_of_mem_map_node h]
 
 private theorem SpineMatches.congr {x : ℕ} {M₁ M₂ : LevelMem n}
     (hnode : ∀ i, M₂.left i = M₁.left i ∧ M₂.right i = M₁.right i ∧ M₂.parent i = M₁.parent i ∧
@@ -425,19 +372,17 @@ private theorem SpineMatches.congr {x : ℕ} {M₁ M₂ : LevelMem n}
   | ⟨side, id, sib⟩ :: ctx, child, hnd, hx, hsp => by
     have hnd' : (plug ctx (mkPair side id child sib)).inorder.Nodup :=
       plug_cons ⟨side, id, sib⟩ ctx child ▸ hnd
-    have hmid := nodup_of_plug hnd'
-    have hnx : x ∉ sib.inorder := ((mkPair_nodup_iff side id child sib).mp hmid).2.2.2.2 x hx
+    have hnx : x ∉ sib.inorder :=
+      ((mkPair_nodup_iff side id child sib).mp (nodup_of_plug hnd')).2.2.2.2 x hx
     obtain ⟨d1, d2, d3, d4, d5⟩ := hnode id
     refine ⟨hsp.pos, hsp.le_bound, ?_, ?_, d3.trans hsp.parent_eq, d4.trans hsp.height_eq,
       d5.trans hsp.sz_eq, hsib sib id hnx hsp.sib_matches,
       SpineMatches.congr hnode hsib hnd'
         ((mkPair_mem_inorder_iff side id x child sib).mpr (Or.inl hx)) hsp.tail⟩
-    · cases side with
-      | left => exact d1.trans hsp.child_eq
-      | right => exact d2.trans hsp.child_eq
-    · cases side with
-      | left => exact d2.trans hsp.sib_eq
-      | right => exact d1.trans hsp.sib_eq
+    · cases side
+      exacts [d1.trans hsp.child_eq, d2.trans hsp.child_eq]
+    · cases side
+      exacts [d2.trans hsp.sib_eq, d1.trans hsp.sib_eq]
 
 private theorem spineMatches_setF_mask {x v : ℕ} {M : LevelMem n}
     {ctx : List ZipperFrame} {child : NodeTree}
@@ -445,19 +390,6 @@ private theorem spineMatches_setF_mask {x v : ℕ} {M : LevelMem n}
     (hsp : SpineMatches n M ctx child) : SpineMatches n (M.setF 5 x v) ctx child :=
   SpineMatches.congr (fun _ => by simp [LevelMem.setF])
     (fun _ _ hnx hu => LevelMem.matches_setF_of_notMem (by decide) hnx hu) hnd hx hsp
-
-/-- Extract `SpineMatches` from a full `NodeTree.Matches` along any zipper decomposition. -/
-private theorem matches_to_spine {M : LevelMem n} :
-    ∀ (ctx : List ZipperFrame) (sub : NodeTree),
-      (plug ctx sub).Matches n M 0 →
-      sub.Matches n M (ctxParent ctx) ∧ SpineMatches n M ctx sub
-  | [], sub, hm => ⟨hm, trivial⟩
-  | ⟨side, id, sib⟩ :: ctx, sub, hm => by
-    have hm_plug : (plug ctx (mkPair side id sub sib)).Matches n M 0 :=
-      plug_cons ⟨side, id, sib⟩ ctx sub ▸ hm
-    obtain ⟨hm', hsp⟩ := matches_to_spine ctx (mkPair side id sub sib) hm_plug
-    obtain ⟨h1, h2, hC, hS, hP, hH, hSz, _, hmSub, hmSib⟩ := mkPair_matches_iff.mp hm'
-    exact ⟨hmSub, ⟨h1, h2, hC, hS, hP, hH, hSz, hmSib, hsp⟩⟩
 
 /-- One step of `updateAncStepP` refreshes `mask` at `x` and returns its parent `par`. -/
 private theorem updateAncStepP_spec {x par x0 : ℕ} {l r : NodeTree} {s : Memory.State}
@@ -480,50 +412,39 @@ private theorem updateAncStepP_spec {x par x0 : ℕ} {l r : NodeTree} {s : Memor
       (NodeTree.node x l r).Matches n (LevelMem.ofMem n base ℓ s'.mem) par := by
   have hxN : x < nodeCount n := Nat.lt_succ_of_le hx2
   have hlt := field_addr_lt_frontier hfr
-  set newM := (l.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask |||
-    r.aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask) |||
-    (LevelMem.ofMem n base ℓ s.mem).ownMask x
-  have hnewM_eq : newM = (NodeTree.node x l r).aggMask (LevelMem.ofMem n base ℓ s.mem).ownMask := by
+  let own := (LevelMem.ofMem n base ℓ s.mem).ownMask
+  set newM := (l.aggMask own ||| r.aggMask own) ||| own x
+  have hnewM_eq : newM = (NodeTree.node x l r).aggMask own := by
     simp only [newM, NodeTree.aggMask]
     rw [Nat.or_assoc, Nat.or_comm (r.aggMask _), ← Nat.or_assoc]
   have hfitM : Fits w newM := hwords.of_le
     ((hnewM_eq ▸ NodeTree.aggMask_le_three hown (.node x l r)).trans (by omega))
-  let d : Fin 4 → ℕ := ![levelBase base n ℓ, nodeCount n, n, x0]
-  change ProgSpec w (updateAncStepP (d, x)) s 7 _
-  dsimp only [updateAncStepP, d]
+  dsimp only [updateAncStepP]
   simp only [Matrix.cons_val_zero, Matrix.cons_val_one]
   refine ProgSpec.weaken (C₁ := 1 + (1 + (1 + (1 + (1 + (1 + 1)))))) (by decide)
-    (fun _ _ h => h) ?_
-  -- Read children, child masks, ownMask; write new mask; return parent.
-  refine ProgSpec.read_children_bind hfr hxN hLx hRx ?_
+    (fun _ _ h => h) (ProgSpec.read_children_bind hfr hxN hLx hRx ?_)
   refine ProgSpec.read_bind (hlt 5 (by decide) l.root hml.root_lt_nodeCount) ?_
   rw [mem_mask_of_matches hnil hml]
   refine ProgSpec.read_bind (hlt 5 (by decide) r.root hmr.root_lt_nodeCount) ?_
   rw [mem_mask_of_matches hnil hmr]
   refine ProgSpec.read_bind (hlt 6 (by decide) x hxN) ?_
   rw [mem_ownMask_ofMem (base := base) (ℓ := ℓ) (m := s.mem) hxN]
-  refine ProgSpec.write_bind (hlt 5 (by decide) x hxN) hfitM ?_
-  refine ProgSpec.read (hlt 2 (by decide) x hxN) ?_
-  have hPx' : Function.update s.mem (levelBase base n ℓ + 5 * nodeCount n + x) newM
-      (levelBase base n ℓ + 2 * nodeCount n + x) = par := by
-    rw [Function.update_of_ne (fun h => by
-      unfold nodeCount at h
-      omega)]
-    exact mem_parent_of_ofMem hxN hPx
+  refine ProgSpec.write_bind (hlt 5 (by decide) x hxN) hfitM
+    (ProgSpec.read (hlt 2 (by decide) x hxN) ?_)
   have hof := LevelMem.ofMem_update_field (n := n) (base := base) (ℓ := ℓ) (k := 5) (i := x)
     (v := newM) (mem := s.mem) (by decide) hxN
-  refine ⟨hPx', rfl, OnlyModNodes.of_update (by decide) (List.mem_singleton_self x),
-    ⟨newM, hof⟩, ?_⟩
+  have hne_addr : levelBase base n ℓ + 2 * nodeCount n + x ≠
+      levelBase base n ℓ + 5 * nodeCount n + x := by
+    unfold nodeCount
+    omega
+  refine ⟨(Function.update_of_ne hne_addr ..).trans (mem_parent_of_ofMem hxN hPx), rfl,
+    OnlyModNodes.of_update (by decide) (List.mem_singleton_self x), ⟨newM, hof⟩, ?_⟩
   rw [hof]
-  refine ⟨hx1, hx2, by simp [LevelMem.setF, hLx], by simp [LevelMem.setF, hRx],
-    by simp [LevelMem.setF, hPx], by simp [LevelMem.setF, hHx],
-    by simp [LevelMem.setF, hSx], ?_,
+  exact ⟨hx1, hx2, by simp [LevelMem.setF, hLx], by simp [LevelMem.setF, hRx],
+    by simp [LevelMem.setF, hPx], by simp [LevelMem.setF, hHx], by simp [LevelMem.setF, hSx],
+    by simp [LevelMem.setF, own, hnewM_eq],
     LevelMem.matches_setF_of_notMem (by decide) hnl hml,
     LevelMem.matches_setF_of_notMem (by decide) hnr hmr⟩
-  have hown_eq : ((LevelMem.ofMem n base ℓ s.mem).setF 5 x newM).ownMask =
-      (LevelMem.ofMem n base ℓ s.mem).ownMask := rfl
-  rw [hown_eq]
-  simpa only [LevelMem.setF, and_self, ↓reduceIte] using hnewM_eq
 
 /-- Loop specification of `updateAncestorsP`: refreshes `mask` along `x :: ctx` in
 `≤ 7 * (ctx.length + 1)` memory operations. -/
@@ -556,12 +477,13 @@ private theorem updateAncestorsLoop_spec {x0 : ℕ} (hwords : Fits w (4 * n + 32
     | zero => omega
     | succ fuel' =>
       obtain ⟨hnl, hnr, _, _, _⟩ := NodeTree.nodup_node_iff.mp hnd
-      refine ProgSpec.boundedWhile_pos (by omega) ?_
-      refine ProgSpec.weaken (C₁ := 7 + 0) (by simp) (fun _ _ h => h) ?_
-      refine ProgSpec.bind (updateAncStepP_spec hfr hwords hnil hown hx1 hx2 hnl hnr
-        hLx hRx hPx hHx hSx hml hmr) ?_
-      rintro res s₁ ⟨hres, hfr1, hmod1, _, hm1⟩
-      rw [hres, boundedWhile_of_not (fun _ cur => 0 < cur) _ _ _ _ (by decide)]
+      refine ProgSpec.weaken (C₁ := 7 + 0) (by simp) (fun _ _ h => h)
+        (ProgSpec.boundedWhile_pos (show 0 < x from hx1) ?_)
+      refine (updateAncStepP_spec hfr hwords hnil hown hx1 hx2 hnl hnr hLx hRx hPx hHx hSx
+        hml hmr).bind fun res _ ⟨hres, hfr1, hmod1, _, hm1⟩ => ?_
+      subst hres
+      dsimp only [ctxParent] at hm1 ⊢
+      rw [boundedWhile_of_not (fun _ cur => 0 < cur) _ _ _ _ (by decide)]
       exact ProgSpec.pure ⟨hfr1, hmod1, hm1⟩
   | cons f ctx' ih =>
     intro fuel x l r s hle hfr hnil hown hnd hx1 hx2 hLx hRx hPx hHx hSx hml hmr hsp
@@ -569,43 +491,26 @@ private theorem updateAncestorsLoop_spec {x0 : ℕ} (hwords : Fits w (4 * n + 32
     | zero => omega
     | succ fuel' =>
       obtain ⟨hnl, hnr, _, _, _⟩ := NodeTree.nodup_node_iff.mp (nodup_of_plug hnd)
-      refine ProgSpec.boundedWhile_pos (by omega) ?_
       refine ProgSpec.weaken (C₁ := 7 + 7 * (ctx'.length + 1))
-        (by simp [Nat.mul_add, Nat.add_comm]) (fun _ _ h => h) ?_
-      -- Refresh `x`'s mask, then recurse on parent frame `f`.
-      refine ProgSpec.bind (updateAncStepP_spec hfr hwords hnil hown hx1 hx2 hnl hnr
-        hLx hRx hPx hHx hSx hml hmr) ?_
-      rintro res s₁ ⟨hres, hfr1, hmod1, ⟨v, hM1⟩, hm1⟩
-      rw [hres]
-      have hxN : x < nodeCount n := Nat.lt_succ_of_le hx2
-      have hS_x : ∀ i ∈ [x], i < nodeCount n := fun _ hi => (List.mem_singleton.mp hi) ▸ hxN
-      have h0_nx : 0 ∉ ([x] : List ℕ) := fun h => Nat.ne_of_lt hx1 (List.mem_singleton.mp h)
-      obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask hS_x h0_nx hnil hown
-      have hsp1 : SpineMatches n (LevelMem.ofMem n base ℓ s₁.mem) (f :: ctx') (.node x l r) :=
-        hM1.symm ▸ spineMatches_setF_mask hnd (by simp [NodeTree.inorder]) hsp
-      have hle' : ctx'.length + 1 ≤ fuel' := by
-        rw [List.length_cons] at hle
-        omega
-      cases f with
-      | mk side fid sib =>
-        have hrec : ProgSpec w (boundedWhile (fun _ cur => 0 < cur) updateAncStepP
-            ![levelBase base n ℓ, nodeCount n, n, x0] fuel' fid) s₁ (7 * (ctx'.length + 1))
-            fun _ s₂ =>
-              s₂.frontier = s₁.frontier ∧
-              OnlyModNodes base n ℓ (fid :: ctx'.map (·.node)) s₁.mem s₂.mem ∧
-              (plug (⟨side, fid, sib⟩ :: ctx') (.node x l r)).Matches n
-                (LevelMem.ofMem n base ℓ s₂.mem) 0 := by
-          cases side with
-          | left =>
-            exact ih fuel' fid (.node x l r) sib s₁ hle' (hfr1 ▸ hfr)
-              hnil1 hown1 hnd hsp1.pos hsp1.le_bound hsp1.child_eq hsp1.sib_eq hsp1.parent_eq
-              hsp1.height_eq hsp1.sz_eq hm1 hsp1.sib_matches hsp1.tail
-          | right =>
-            exact ih fuel' fid sib (.node x l r) s₁ hle' (hfr1 ▸ hfr)
-              hnil1 hown1 hnd hsp1.pos hsp1.le_bound hsp1.sib_eq hsp1.child_eq hsp1.parent_eq
-              hsp1.height_eq hsp1.sz_eq hsp1.sib_matches hm1 hsp1.tail
-        refine hrec.weaken le_rfl fun _ _ ⟨hfr2, hmod2, hm2⟩ =>
-          ⟨hfr2.trans hfr1, (hmod1.trans hmod2).mono (by simp), hm2⟩
+        (by simp [Nat.mul_add, Nat.add_comm]) (fun _ _ h => h)
+        (ProgSpec.boundedWhile_pos (show 0 < x from hx1) ?_)
+      refine (updateAncStepP_spec hfr hwords hnil hown hx1 hx2 hnl hnr hLx hRx hPx hHx hSx
+        hml hmr).bind fun res s₁ ⟨hres, hfr1, hmod1, ⟨v, hM1⟩, hm1⟩ => ?_
+      subst hres
+      obtain ⟨hnil1, hown1⟩ := hmod1.preserves_nilZero_ownMask
+        (List.forall_mem_singleton.mpr (Nat.lt_succ_of_le hx2))
+        (by simp [(Nat.ne_of_gt hx1).symm]) hnil hown
+      have hsp1 := hM1.symm ▸ spineMatches_setF_mask hnd (by simp [NodeTree.inorder]) hsp
+      have hle' : ctx'.length + 1 ≤ fuel' := Nat.le_of_succ_le_succ hle
+      rcases f with ⟨_ | _, fid, sib⟩
+      · exact (ih fuel' fid (.node x l r) sib s₁ hle' (hfr1 ▸ hfr) hnil1 hown1 hnd hsp1.pos
+          hsp1.le_bound hsp1.child_eq hsp1.sib_eq hsp1.parent_eq hsp1.height_eq hsp1.sz_eq hm1
+          hsp1.sib_matches hsp1.tail).weaken le_rfl fun _ _ ⟨hfr2, hmod2, hm2⟩ =>
+            ⟨hfr2.trans hfr1, (hmod1.trans hmod2).mono (by simp), hm2⟩
+      · exact (ih fuel' fid sib (.node x l r) s₁ hle' (hfr1 ▸ hfr) hnil1 hown1 hnd hsp1.pos
+          hsp1.le_bound hsp1.sib_eq hsp1.child_eq hsp1.parent_eq hsp1.height_eq hsp1.sz_eq
+          hsp1.sib_matches hm1 hsp1.tail).weaken le_rfl fun _ _ ⟨hfr2, hmod2, hm2⟩ =>
+            ⟨hfr2.trans hfr1, (hmod1.trans hmod2).mono (by simp), hm2⟩
 
 /-- Canonical `Memory.Triple` specification of `updateAncestorsP` after updating `ownMask[x]`:
 restores `t.Matches` in `≤ 7 * t.ht` memory operations. -/
@@ -626,40 +531,29 @@ theorem updateAncestorsP_spec {x : ℕ} {t : NodeTree} {s : Memory.State}
   have hht : t.ht ≤ 3 * n := hm_old.ht_le
   obtain ⟨ctx, l, r, hplug⟩ := exists_zipper_of_mem_inorder hx
   have hlen : ctx.length + 1 ≤ t.ht := hplug ▸ length_add_one_le_plug_node_ht ctx x l r
-  -- Transport `Matches` and `SpineMatches` from `M_old` to `s.mem` on all nodes except `x`.
-  have hm_congr_no_x : ∀ (u : NodeTree) (p : ℕ), x ∉ u.inorder →
-      u.Matches n M_old p → u.Matches n (LevelMem.ofMem n base ℓ s.mem) p :=
-    fun u p hnx hu => NodeTree.Matches.congr
-      (fun i hi => ⟨hM_diff i, hown_diff i fun h => hnx (h ▸ hi)⟩) hu
+  have hm_no_x (u : NodeTree) (p : ℕ) (hnx : x ∉ u.inorder) (hu : u.Matches n M_old p) :
+      u.Matches n (LevelMem.ofMem n base ℓ s.mem) p :=
+    NodeTree.Matches.congr (fun i hi => ⟨hM_diff i, hown_diff i fun h => hnx (h ▸ hi)⟩) hu
   obtain ⟨hmx_old, hsp_old⟩ := matches_to_spine ctx (.node x l r) (hplug ▸ hm_old)
   have dx := hM_diff x
   have hnd' : (plug ctx (.node x l r)).inorder.Nodup := hplug ▸ hnd
   obtain ⟨hnl, hnr, _, _, _⟩ := NodeTree.nodup_node_iff.mp (nodup_of_plug hnd')
-  have hsp_new : SpineMatches n (LevelMem.ofMem n base ℓ s.mem) ctx (.node x l r) :=
-    SpineMatches.congr
-      (fun i => ⟨(hM_diff i).left_eq, (hM_diff i).right_eq, (hM_diff i).parent_eq,
-        (hM_diff i).height_eq, (hM_diff i).sz_eq⟩)
-      hm_congr_no_x hnd' (by simp [NodeTree.inorder]) hsp_old
   have hloop := updateAncestorsLoop_spec (w := w) (x0 := x) hwords ctx (3 * n + 1) x l r s
     (by omega) hfr hnil hown hnd' hmx_old.pos hmx_old.le_bound
     (dx.left_eq.trans hmx_old.left_eq) (dx.right_eq.trans hmx_old.right_eq)
     (dx.parent_eq.trans hmx_old.parent_eq) (dx.height_eq.trans hmx_old.height_eq)
     (dx.sz_eq.trans hmx_old.sz_eq)
-    (hm_congr_no_x l x hnl hmx_old.left_matches) (hm_congr_no_x r x hnr hmx_old.right_matches)
-    hsp_new
-  let d : Fin 4 → ℕ := ![levelBase base n ℓ, nodeCount n, n, x]
-  change ProgSpec w (updateAncestorsP d) s _ _
-  dsimp only [updateAncestorsP, d]
+    (hm_no_x l x hnl hmx_old.left_matches) (hm_no_x r x hnr hmx_old.right_matches)
+    (SpineMatches.congr (fun i => ⟨(hM_diff i).left_eq, (hM_diff i).right_eq,
+      (hM_diff i).parent_eq, (hM_diff i).height_eq, (hM_diff i).sz_eq⟩)
+      hm_no_x hnd' (by simp [NodeTree.inorder]) hsp_old)
+  dsimp only [updateAncestorsP]
   simp only [Matrix.cons_val]
-  refine ProgSpec.weaken (C₁ := 7 * (ctx.length + 1) + 0) (by omega) (fun _ _ h => h) ?_
-  refine ProgSpec.bind hloop ?_
-  rintro _ s' ⟨hfr', hmod, hm'⟩
-  refine ProgSpec.pure ⟨hfr', hmod.mono fun i hi => ?_, hplug ▸ hm'⟩
+  refine (hloop.bind fun _ _ ⟨hfr', hmod, hm'⟩ => ProgSpec.pure ⟨hfr', hmod.mono fun i hi => ?_,
+    hplug ▸ hm'⟩).weaken (by omega) fun _ _ h => h
   rw [← hplug, mem_plug_inorder_iff]
-  simp only [List.mem_cons] at hi
-  rcases hi with rfl | hi'
-  · exact Or.inl (by simp [NodeTree.inorder])
-  · exact Or.inr (mem_zipperNodes_of_mem_map_node hi')
+  exact (List.mem_cons.mp hi).elim (fun h => Or.inl (by simp [NodeTree.inorder, h]))
+    (Or.inr ∘ mem_zipperNodes_of_mem_map_node)
 
 end UpdateAncestors
 
