@@ -10,13 +10,15 @@ module
 public import CslibFrontier.Crypto.Game.Experiment
 public import CslibFrontier.Crypto.Primitives.UHF.Finite
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Lists
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Computational universal hashing
@@ -135,14 +137,10 @@ theorem multiQueryGame_eq_pure_false_of_subsingleton_valid
     (H : ℕ → (d : D) → K d → M → Y d) (A : ℕ × D → ProbComp (List M)) (n : ℕ)
     (hEq : ∀ d ∈ (ProbComp.eval (setup n)).support, ∀ u v,
       valid n d u = true → valid n d v = true → u = v) :
-    multiQueryGame setup valid H A n = PMF.pure false := by
-  simp only [multiQueryGame, Game.withSetup, ProbComp.eval_bind, ProbComp.eval_pure]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun d hd => ?_
-  have hNoCollision (guesses : List M) (key : K d) :
-      ¬ ∃ u ∈ guesses, ∃ v ∈ guesses, u ≠ v ∧ valid n d u = true ∧ valid n d v = true ∧
-        H n d key u = H n d key v :=
-    fun ⟨u, _, v, _, hne, hu, hv, _⟩ => hne (hEq d hd u v hu hv)
-  simp only [hNoCollision, decide_false, PMF.bind_const]
+    multiQueryGame setup valid H A n = PMF.pure false :=
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun b hb => by
+    supp_cases hb [multiQueryGame, Game.withSetup] with ⟨d, hd, _, _, _, _, rfl⟩
+    exact decide_eq_false fun ⟨u, _, v, _, hne, hu, hv, _⟩ => hne (hEq d hd u v hu hv)
 
 /-- When public setup is the security parameter and valid words align at width zero,
 a batch cannot contain two distinct valid words. -/

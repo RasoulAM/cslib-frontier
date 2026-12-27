@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Crypto.Game.Inversion
 public import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Probability.Guessing.Leakage
 import CslibFrontier.Probability.PMF.Bind
@@ -88,14 +90,9 @@ probability `1`. -/
 theorem secondPreimageExperiment_eq_pure_false_of_injective [BEq α] [LawfulBEq α]
     [BEq β] [LawfulBEq β] (sample : PMF α) {f : α → β} (hf : Function.Injective f)
     (finder : α → PMF α) :
-    secondPreimageExperiment sample f finder = PMF.pure false := by
-  have heq (x' x : α) : (x' != x && f x' == f x) = false := by
-    by_cases h : x' = x
-    · simp [h]
-    · have hne : f x' ≠ f x := fun hfx => h (hf hfx)
-      simp [h, hne]
-  simp only [secondPreimageExperiment, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, heq,
-    PMF.bind_const]
+    secondPreimageExperiment sample f finder = PMF.pure false :=
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support <| by
+    simp [secondPreimageExperiment_eq_bind_map, hf.eq_iff]
 
 /-- If every collision under `g` is a collision under `f`, then every second-preimage finder
 succeeds at least as often against `f` as against `g`. -/

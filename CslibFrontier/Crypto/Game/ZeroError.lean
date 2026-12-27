@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 
 /-!
 # Zero-Error Concrete Security Helpers for `Game.SuccWithin` and `Game.IndistinguishableWithin`
@@ -35,11 +36,8 @@ variable {Adv Resource : Type*} {G G₁ G₂ : Adv → ℕ → Game} {Within : �
 /-- Concrete `0`-error `Game.SuccWithin` when every supported outcome is `false`. -/
 theorem succWithin_zero_of_support_false
     (h : ∀ κ r adv, Within κ r adv → ∀ b ∈ (G adv κ).support, b = false) :
-    SuccWithin G Within (fun _ _ => 0) := fun κ r adv hw => by
-  have hzero : (G adv κ) true = 0 :=
-    (PMF.apply_eq_zero_iff _ true).mpr fun hmem =>
-      Bool.false_ne_true (h κ r adv hw true hmem).symm
-  simp only [succProbability, hzero, ENNReal.toNNReal_zero, le_refl]
+    SuccWithin G Within (fun _ _ => 0) :=
+  fun κ r adv hw => (succProbability_eq_zero_of_support (h κ r adv hw)).le
 
 /-- Concrete `0`-error `Game.SuccWithin` when `G adv κ = PMF.pure false`. -/
 theorem succWithin_zero_of_eq_pure_false

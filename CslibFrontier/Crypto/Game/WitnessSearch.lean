@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Game.Experiment
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Witness-search security games
@@ -60,14 +62,9 @@ theorem succProbability_witnessSearch_eq_zero {Key PubKey Witness : Type}
     (hfalse : ∀ k ∈ setup.support, ∀ w, Hard k w = false)
     (solver : PubKey → ProbComp Witness) :
     Game.succProbability (witnessSearch setup pub Hard solver) = 0 := by
-  have hle : Game.succProbability (witnessSearch setup pub Hard solver) ≤
-      Game.succProbability (PMF.pure false) := by
-    rw [witnessSearch, Game.withSetup, ← PMF.bind_const setup (PMF.pure false)]
-    refine Game.succProbability_bind_mono_on_support setup fun k hk => ?_
-    simp only [ProbComp.eval_bind, ProbComp.eval_pure]
-    rw [← PMF.bind_const (ProbComp.eval (solver (pub k))) (PMF.pure false)]
-    refine Game.succProbability_bind_mono_on_support _ fun w _ => by simp [hfalse k hk w]
-  simpa [Game.succProbability] using hle
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [witnessSearch, Game.withSetup] with ⟨k, hk, w, _, rfl⟩
+  exact hfalse k hk w
 
 /-- If on every `k ∈ setup.support` the solver deterministically returns a witness `w k` accepted by
 `Hard k`, then `witnessSearch` equals `PMF.pure true` (succeeding with probability `1`). -/
@@ -76,10 +73,10 @@ theorem witnessSearch_eq_pure_true {Key PubKey Witness : Type}
     {solver : PubKey → ProbComp Witness} (w : Key → Witness)
     (hhard : ∀ k ∈ setup.support, Hard k (w k) = true)
     (hsolver : ∀ k ∈ setup.support, ProbComp.eval (solver (pub k)) = PMF.pure (w k)) :
-    witnessSearch setup pub Hard solver = PMF.pure true := by
-  simp only [witnessSearch, Game.withSetup]
-  exact Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun k hk => by
-    simp [hsolver k hk, hhard k hk]
+    witnessSearch setup pub Hard solver = PMF.pure true :=
+  Game.succProbability_eq_one_iff.mp <| Game.succProbability_eq_one_of_support fun b hb => by
+    supp_cases hb [witnessSearch, Game.withSetup] with ⟨k, hk, w', hw', rfl⟩
+    simp_all
 
 /-- Deterministic witness-extraction dominance on `witnessSearch`: if a public-key extractor
 `extract` maps every accepted `a` (for `k ∈ setup.support`) to a `Q`-witness, then the `P`-game

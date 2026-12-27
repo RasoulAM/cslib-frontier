@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Primitives.PRP.Finite
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Languages.Probabilistic.Oracle.CoinFixing
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -156,16 +157,11 @@ theorem advantage_strongAdaptiveInverseHitTest {D : Type} [Fintype D] [Decidable
           (strongAdaptiveInverseHitTest x₀ step) []).map Prod.fst) =
       (Fintype.card D : ℝ≥0)⁻¹ := by
   have hideal :
-      ProbComp.eval (strongIdealExperiment (strongAdaptiveInverseHitTest x₀ step)) =
-        PMF.pure false := by
-    have hπ : ∀ π : Equiv.Perm D,
-        ProbComp.eval ((strongAdaptiveInverseHitTest x₀ step).run
-          fun q => pure (evalPerm π q)) = PMF.pure false := by
-      intro π
-      have hne : π.symm (step (π x₀)) ≠ x₀ := fun h =>
-        hstep (π x₀) (by simpa using congrArg π h)
-      simp [strongAdaptiveInverseHitTest, evalPerm, hne]
-    simp only [strongIdealExperiment, ProbComp.eval_bind, hπ, PMF.bind_const]
+      Game.succProbability
+        (ProbComp.eval (strongIdealExperiment (strongAdaptiveInverseHitTest x₀ step))) = 0 :=
+    Game.succProbability_eq_zero_of_support <| by
+      simp [strongIdealExperiment, strongAdaptiveInverseHitTest, evalPerm, Equiv.symm_apply_eq,
+        hstep]
   have hforg :
       (ProbOracleComp.runWith forgetfulAnswer
         (strongAdaptiveInverseHitTest x₀ step) []).map Prod.fst =
@@ -187,7 +183,8 @@ theorem advantage_strongAdaptiveInverseHitTest {D : Type} [Fintype D] [Decidable
       rw [hi y]
       simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
     rw [hinner, PMF.bind_const]
-  rw [hideal, hforg, Game.advantage_pure_false_left, ← NNReal.coe_inj, NNReal.coe_inv,
+  rw [← NNReal.coe_inj, Game.coe_advantage, hideal, hforg, NNReal.coe_zero, zero_sub, abs_neg,
+    abs_of_nonneg (NNReal.coe_nonneg _), NNReal.coe_inv,
     NNReal.coe_natCast, Game.coe_succProbability, Probability.PMF.map_decide_eq_apply_true,
     PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast]
 
