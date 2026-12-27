@@ -15,8 +15,6 @@ public import Mathlib.Probability.Moments.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
-import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.Product.SubGaussian
 import Mathlib.Tactic.Linarith
@@ -24,25 +22,18 @@ import Mathlib.Tactic.Linarith
 /-!
 # Probabilistic Sub-Gaussian Bounds and Exact Noise-Shift Failure for Leveled BFV
 
-Extends `Cslib.Crypto.RLWE.BFV.circuitDecodeErrorGame` from
-`CslibFrontier/Crypto/Computational/RLWE/BFV/Leveled.lean` with empty-output exactness,
-guarded tail union bounds, independent sub-Gaussian coefficient bounds, and exact `= 1`
-noise-shift failure (background: [Brakerski2012], [FanVercauteren2012],
-[Hoeffding1963], [Vershynin2018]):
+Extends `Cslib.Crypto.RLWE.BFV.circuitDecodeErrorGame`,
+`Cslib.Crypto.RLWE.BFV.toOuterMeasure_circuitDecodeErrorGame_le`, and the guarded
+`Cslib.Crypto.RLWE.BFV.succProbability_circuitDecodeErrorGame_le` from
+`CslibFrontier/Crypto/Computational/RLWE/BFV/Leveled.lean` with independent sub-Gaussian
+coefficient bounds and exact `= 1` noise-shift failure (background: [Brakerski2012],
+[FanVercauteren2012], [Hoeffding1963], [Vershynin2018]):
 
-1. **Zero-output exactness** (`succProbability_circuitDecodeErrorGame_zero_outputs`): when
-   `o = 0`, `circuitDecodeErrorGame` fails with probability `0` unconditionally.
-2. **Guarded tail union bound** (`succProbability_circuitDecodeErrorGame_le_guarded`): refines
-   `BFV.succProbability_circuitDecodeErrorGame_le` by guarding `hdec`, `hs`, and `hrlk` on
-   `o ≠ 0 → d ≠ 0 → t ≠ 1 →`, `hin` on `o ≠ 0 → d ≠ 0 → t ≠ 1 → n ≠ 0 →`, and `haut` on
-   `o ≠ 0 → d ≠ 0 → t ≠ 1 → m ≠ 0 →`, collapsing to `0` on subsingleton regimes (`o = 0`,
-   `d = 0`, or `t = 1`) and dropping `δ_in` / `δ_aut` when `n = 0` / `m = 0` (`P.ksLen ≠ 0` is
-   forced by `hdec` and `P.hq_decomp` when `o ≠ 0 ∧ d ≠ 0 ∧ t ≠ 1`).
-3. **Sub-Gaussian specialization** (`succProbability_circuitDecodeErrorGame_le_of_subgaussian`):
+1. **Sub-Gaussian specialization** (`succProbability_circuitDecodeErrorGame_le_of_subgaussian`):
    bounds the secret, input-error, relinearization-key-error, and automorphism-key-error tails
    via `RLWE.toOuterMeasure_polyOfCoeffLaw_le`, `RLWE.toOuterMeasure_polyFamilyOfCoeffLaw_le`,
    and `RLWE.toOuterMeasure_polyMatrixOfCoeffLaw_le`.
-4. **Exact `= 1` noise-shift failure** (`succProbability_circuitDecodeErrorGame_noiseShift_eq_one`):
+2. **Exact `= 1` noise-shift failure** (`succProbability_circuitDecodeErrorGame_noiseShift_eq_one`):
    when `inputs'` disagrees with `inputs` at some output `j₀` satisfying the decryption guard and
    `δ_e : Fin n → Negacyclic ℤ d` shifts each input's phase modulo `q` by
    `delta q t • (plainLift (inputs' idx) - plainLift (inputs idx))`, every supported run with
@@ -53,8 +44,9 @@ noise-shift failure (background: [Brakerski2012], [FanVercauteren2012],
 ## Scope
 
 * All theorems apply directly to `Cslib.Crypto.RLWE.BFV.circuitDecodeErrorGame` from
-  `CslibFrontier/Crypto/Computational/RLWE/BFV/Leveled.lean`; no duplicate game definition is
-  introduced. Complements `CslibFrontier/Crypto/Computational/RLWE/BGV/LeveledNoise.lean` and
+  `CslibFrontier/Crypto/Computational/RLWE/BFV/Leveled.lean`; no duplicate game definition or
+  peeling helper is introduced. Complements
+  `CslibFrontier/Crypto/Computational/RLWE/BGV/LeveledNoise.lean` and
   `CslibFrontier/Crypto/Computational/RLWE/CKKS/LeveledNoise.lean`.
 * Sub-Gaussian bounds impose no positivity side condition on `σ_s, σ_in, σ_rlk, σ_aut : ℝ≥0`.
   At `σ = 0`, Lean's division-by-zero convention yields `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`,
@@ -65,12 +57,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BFV.succProbability_circuitDecodeErrorGame_zero_outputs`: exact `0` failure
-  probability when `o = 0`.
-* `Cslib.Crypto.RLWE.BFV.succProbability_circuitDecodeErrorGame_le_guarded`: guarded four-source
-  tail union bound dropping inactive tail terms.
 * `Cslib.Crypto.RLWE.BFV.succProbability_circuitDecodeErrorGame_le_of_subgaussian`: independent
-  sub-Gaussian tail specialization of `succProbability_circuitDecodeErrorGame_le_guarded`.
+  sub-Gaussian tail specialization of `BFV.succProbability_circuitDecodeErrorGame_le`.
 * `Cslib.Crypto.RLWE.BFV.succProbability_circuitDecodeErrorGame_noiseShift_eq_one`: exact `= 1`
   failure probability under a modularly congruent `delta q t`-scaled input-error shift.
 
@@ -95,185 +83,9 @@ namespace Cslib.Crypto.RLWE.BFV
 open Cslib Cslib.Circuits Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability ProbabilityTheory
 open scoped NNReal ENNReal
 
-/-! ### 1. Zero-Output Exactness and Shared Outer-Measure Helper -/
+/-! ### 1. Sub-Gaussian Specialization and Exact Noise-Shift Failure -/
 
-/-- When a BFV circuit has no outputs (`o = 0`), `circuitDecodeErrorGame` fails with
-probability `0` unconditionally. -/
-theorem succProbability_circuitDecodeErrorGame_zero_outputs {d t m q n : ℕ} [NeZero q]
-    (P : LeveledParams q) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
-    (secretLaw : PMF (Negacyclic ℤ d)) (inErrLaw : PMF (Fin n → Negacyclic ℤ d))
-    (rlkErrLaw : PMF (Fin P.ksLen → Negacyclic ℤ d))
-    (autErrLaw : PMF (Fin m → Fin P.ksLen → Negacyclic ℤ d))
-    (inputs : Fin n → Negacyclic (ZMod t) d) (c : Circuit (circuitSignature d t m) n 0) :
-    (circuitDecodeErrorGame P auts secretLaw inErrLaw rlkErrLaw autErrLaw inputs c).succProbability
-      = 0 := by
-  have hpure : circuitDecodeErrorGame P auts secretLaw inErrLaw rlkErrLaw autErrLaw inputs c =
-      PMF.pure false := by
-    unfold circuitDecodeErrorGame
-    simp
-  simp [Game.succProbability, hpure]
-
-private theorem succProbability_circuitDecodeErrorGame_eq_zero_of_subsingleton
-    {d t m q n o : ℕ} [NeZero q] [Subsingleton (Negacyclic (ZMod t) d)]
-    (P : LeveledParams q) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
-    (secretLaw : PMF (Negacyclic ℤ d)) (inErrLaw : PMF (Fin n → Negacyclic ℤ d))
-    (rlkErrLaw : PMF (Fin P.ksLen → Negacyclic ℤ d))
-    (autErrLaw : PMF (Fin m → Fin P.ksLen → Negacyclic ℤ d))
-    (inputs : Fin n → Negacyclic (ZMod t) d) (c : Circuit (circuitSignature d t m) n o) :
-    (circuitDecodeErrorGame P auts secretLaw inErrLaw rlkErrLaw autErrLaw inputs c).succProbability
-      = 0 := by
-  have hpure : circuitDecodeErrorGame P auts secretLaw inErrLaw rlkErrLaw autErrLaw inputs c =
-      PMF.pure false := by
-    unfold circuitDecodeErrorGame
-    have hfalse : ∀ (s : Negacyclic ℤ d) (a_in : Fin n → Negacyclic (ZMod q) d)
-        (v_in : Fin n → Negacyclic ℤ d) (a_rlk : Fin P.ksLen → Negacyclic (ZMod q) d)
-        (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
-        (a_aut : Fin m → Fin P.ksLen → Negacyclic (ZMod q) d)
-        (e_aut : Fin m → Fin P.ksLen → Negacyclic ℤ d),
-        decide (∃ j, decrypt t (castPoly s) (c.eval (ctInterpretation P auts
-          (kskEncrypt P.b (castPoly s) (castPoly s ^ 2) a_rlk e_rlk)
-          (fun j => kskEncrypt P.b (castPoly s)
-            (galoisAutomorph (auts j).val (auts j).property.1 (castPoly s))
-            (a_aut j) (e_aut j)))
-          (fun idx => encrypt t (castPoly s) (a_in idx) (v_in idx) (inputs idx)) j) ≠
-          c.eval (plainInterpretation auts) inputs j) = false := fun _ _ _ _ _ _ _ =>
-      decide_eq_false fun ⟨_, hj⟩ => hj (Subsingleton.elim _ _)
-    simp_rw [hfalse]
-    simp
-  simp [Game.succProbability, hpure]
-
-private theorem toOuterMeasure_circuitDecodeErrorGame_le {d t m q n o : ℕ} [NeZero q]
-    (P : LeveledParams q) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
-    (secretLaw : PMF (Negacyclic ℤ d)) (inErrLaw : PMF (Fin n → Negacyclic ℤ d))
-    (rlkErrLaw : PMF (Fin P.ksLen → Negacyclic ℤ d))
-    (autErrLaw : PMF (Fin m → Fin P.ksLen → Negacyclic ℤ d))
-    (inputs : Fin n → Negacyclic (ZMod t) d) (c : Circuit (circuitSignature d t m) n o)
-    (B : Fin n → ℕ) (δ_e : Fin n → Negacyclic ℤ d) (ev : Set Bool)
-    (δ_s δ_in δ_rlk δ_aut : ℝ≥0)
-    (hs : secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ)} ≤ δ_s)
-    (hin : n ≠ 0 → inErrLaw.toOuterMeasure
-      {v | ¬ ∀ idx i, |(v idx - δ_e idx).coeffs i| ≤ (B idx : ℤ)} ≤ δ_in)
-    (hrlk : rlkErrLaw.toOuterMeasure {e | ¬ ∀ r i, |(e r).coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk)
-    (haut : m ≠ 0 → autErrLaw.toOuterMeasure
-      {e | ¬ ∀ j r i, |(e j r).coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_aut)
-    (hgood : ∀ (s : Negacyclic ℤ d) (a_in : Fin n → Negacyclic (ZMod q) d)
-      (v_in : Fin n → Negacyclic ℤ d) (a_rlk : Fin P.ksLen → Negacyclic (ZMod q) d)
-      (e_rlk : Fin P.ksLen → Negacyclic ℤ d)
-      (a_aut : Fin m → Fin P.ksLen → Negacyclic (ZMod q) d)
-      (e_aut : Fin m → Fin P.ksLen → Negacyclic ℤ d),
-      let sq : Negacyclic (ZMod q) d := castPoly s
-      let rlk := kskEncrypt P.b sq (sq ^ 2) a_rlk e_rlk
-      let autk j := kskEncrypt P.b sq (galoisAutomorph (auts j).val (auts j).property.1 sq)
-        (a_aut j) (e_aut j)
-      let cts idx := encrypt t sq (a_in idx) (v_in idx) (inputs idx)
-      P.ValidKeys auts s rlk e_rlk autk e_aut →
-      (∀ idx i, |(v_in idx - δ_e idx).coeffs i| ≤ (B idx : ℤ)) →
-      decide (∃ j, decrypt t sq (c.eval (ctInterpretation P auts rlk autk) cts j) ≠
-        c.eval (plainInterpretation auts) inputs j) ∉ ev) :
-    (circuitDecodeErrorGame P auts secretLaw inErrLaw rlkErrLaw autErrLaw inputs c).toOuterMeasure
-        ev ≤
-      (δ_s : ℝ≥0∞) + ((if n ≠ 0 then δ_in else 0 : ℝ≥0) : ℝ≥0∞) + (δ_rlk : ℝ≥0∞) +
-        ((if m ≠ 0 then δ_aut else 0 : ℝ≥0) : ℝ≥0∞) := by
-  have hin' : inErrLaw.toOuterMeasure
-      {v | ¬ ∀ idx i, |(v idx - δ_e idx).coeffs i| ≤ (B idx : ℤ)} ≤
-      ((if n ≠ 0 then δ_in else 0 : ℝ≥0) : ℝ≥0∞) := by
-    by_cases hn : n ≠ 0
-    · simpa only [ite_eq_left hn] using hin hn
-    · have h0 : n = 0 := not_not.mp hn
-      subst h0
-      simp
-  have haut' : autErrLaw.toOuterMeasure
-      {e | ¬ ∀ j r i, |(e j r).coeffs i| ≤ (P.kskBd : ℤ)} ≤
-      ((if m ≠ 0 then δ_aut else 0 : ℝ≥0) : ℝ≥0∞) := by
-    by_cases hm : m ≠ 0
-    · rw [ite_eq_left hm]
-      exact haut hm
-    · have h0 : m = 0 := not_not.mp hm
-      subst h0
-      simp
-  unfold circuitDecodeErrorGame
-  simp only [Bind.bind, Pure.pure]
-  refine (PMF.toOuterMeasure_bind_le_add secretLaw _ _ ev _ fun s _ hs_ok => ?_).trans
-    (by
-      simp only [add_assoc]
-      exact add_le_add hs le_rfl)
-  refine PMF.toOuterMeasure_bind_le _ _ _ fun a_in => ?_
-  refine (PMF.toOuterMeasure_bind_le_add inErrLaw _ _ ev
-    ((δ_rlk : ℝ≥0∞) + ((if m ≠ 0 then δ_aut else 0 : ℝ≥0) : ℝ≥0∞))
-    fun v_in _ hv_ok => ?_).trans (add_le_add hin' le_rfl)
-  refine PMF.toOuterMeasure_bind_le _ _ _ fun a_rlk => ?_
-  refine (PMF.toOuterMeasure_bind_le_add rlkErrLaw _ _ ev
-    ((if m ≠ 0 then δ_aut else 0 : ℝ≥0) : ℝ≥0∞)
-    fun e_rlk _ he_ok => ?_).trans (add_le_add hrlk le_rfl)
-  refine PMF.toOuterMeasure_bind_le _ _ _ fun a_aut => ?_
-  refine (PMF.toOuterMeasure_bind_le_add autErrLaw _ _ ev 0 fun e_aut _ hea_ok => ?_).trans
-    (by simpa only [add_zero] using haut')
-  have hkeys : P.ValidKeys auts s _ e_rlk _ e_aut :=
-    ⟨not_not.mp hs_ok, isKSK_kskEncrypt P.b _ _ a_rlk e_rlk, not_not.mp he_ok,
-      fun j => isKSK_kskEncrypt P.b _ _ (a_aut j) (e_aut j), not_not.mp hea_ok⟩
-  rw [PMF.toOuterMeasure_pure_apply]
-  exact (ite_eq_right (hgood s a_in v_in a_rlk e_rlk a_aut e_aut hkeys (not_not.mp hv_ok))).le
-
-/-! ### 2. Guarded Tail Union Bound, Sub-Gaussian Specialization, and Exact Noise-Shift Failure -/
-
-/-- Guarded decryption-failure tail union bound for `circuitDecodeErrorGame`: refines
-`BFV.succProbability_circuitDecodeErrorGame_le` by guarding `hdec`, `hs`, and `hrlk` on
-`o ≠ 0 → d ≠ 0 → t ≠ 1 →`, `hin` on `o ≠ 0 → d ≠ 0 → t ≠ 1 → n ≠ 0 →`, and `haut` on
-`o ≠ 0 → d ≠ 0 → t ≠ 1 → m ≠ 0 →` (noting `hdec` and `P.hq_decomp` force `P.ksLen ≠ 0`),
-collapsing to `0` on subsingleton regimes and dropping `δ_in` / `δ_aut` when `n = 0` / `m = 0`. -/
-theorem succProbability_circuitDecodeErrorGame_le_guarded {d t m q n o : ℕ} [NeZero t] [NeZero q]
-    (P : LeveledParams q) (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d})
-    (secretLaw : PMF (Negacyclic ℤ d)) (inErrLaw : PMF (Fin n → Negacyclic ℤ d))
-    (rlkErrLaw : PMF (Fin P.ksLen → Negacyclic ℤ d))
-    (autErrLaw : PMF (Fin m → Fin P.ksLen → Negacyclic ℤ d))
-    (inputs : Fin n → Negacyclic (ZMod t) d) (c : Circuit (circuitSignature d t m) n o)
-    (B : Fin n → ℕ)
-    (hdec : o ≠ 0 → d ≠ 0 → t ≠ 1 →
-      ∀ j, 2 * (t * c.eval (noiseInterpretation P) B j + (q % t) * (t - 1)) < q)
-    (δ_s δ_in δ_rlk δ_aut : ℝ≥0)
-    (hs : o ≠ 0 → d ≠ 0 → t ≠ 1 →
-      secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (P.secretBd : ℤ)} ≤ δ_s)
-    (hin : o ≠ 0 → d ≠ 0 → t ≠ 1 → n ≠ 0 →
-      inErrLaw.toOuterMeasure {v | ¬ ∀ idx i, |(v idx).coeffs i| ≤ (B idx : ℤ)} ≤ δ_in)
-    (hrlk : o ≠ 0 → d ≠ 0 → t ≠ 1 →
-      rlkErrLaw.toOuterMeasure {e | ¬ ∀ r i, |(e r).coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_rlk)
-    (haut : o ≠ 0 → d ≠ 0 → t ≠ 1 → m ≠ 0 →
-      autErrLaw.toOuterMeasure {e | ¬ ∀ j r i, |(e j r).coeffs i| ≤ (P.kskBd : ℤ)} ≤ δ_aut) :
-    (circuitDecodeErrorGame P auts secretLaw inErrLaw rlkErrLaw autErrLaw inputs c).succProbability
-      ≤ if o ≠ 0 ∧ d ≠ 0 ∧ t ≠ 1 then
-          δ_s + (if n ≠ 0 then δ_in else 0) + δ_rlk + (if m ≠ 0 then δ_aut else 0)
-        else 0 := by
-  by_cases ho : o = 0
-  · subst ho
-    rw [succProbability_circuitDecodeErrorGame_zero_outputs]
-    exact bot_le
-  by_cases hd : d = 0
-  · subst hd
-    have : Subsingleton (Negacyclic (ZMod t) 0) :=
-      ⟨fun _ _ => Negacyclic.ext (funext fun i => i.elim0)⟩
-    rw [succProbability_circuitDecodeErrorGame_eq_zero_of_subsingleton]
-    exact bot_le
-  by_cases ht1 : t = 1
-  · subst ht1
-    have : Subsingleton (Negacyclic (ZMod 1) d) :=
-      ⟨fun _ _ => Negacyclic.ext (funext fun _ => Subsingleton.elim _ _)⟩
-    rw [succProbability_circuitDecodeErrorGame_eq_zero_of_subsingleton]
-    exact bot_le
-  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  have houter := toOuterMeasure_circuitDecodeErrorGame_le P auts secretLaw inErrLaw rlkErrLaw
-    autErrLaw inputs c B 0 {true} δ_s δ_in δ_rlk δ_aut (hs ho hd ht1)
-    (fun hn => by simpa only [Pi.zero_apply, sub_zero] using hin ho hd ht1 hn)
-    (hrlk ho hd ht1) (haut ho hd ht1)
-    fun s a_in v_in a_rlk e_rlk a_aut e_aut hkeys hv => by
-      simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_exists, not_not]
-      intro j
-      exact decrypt_circuit_eval P auts hkeys (inputs := inputs)
-        (fun idx => ⟨v_in idx, phase_encrypt t _ (a_in idx) (v_in idx) (inputs idx),
-          by simpa only [Pi.zero_apply, sub_zero] using hv idx⟩) c j (hdec ho hd ht1 j)
-  simpa only [ho, hd, ht1, ne_eq, not_false_eq_true, true_and, ↓reduceIte, ENNReal.coe_add] using
-    houter
-
-/-- Independent sub-Gaussian specialization of `succProbability_circuitDecodeErrorGame_le_guarded`:
+/-- Independent sub-Gaussian specialization of `BFV.succProbability_circuitDecodeErrorGame_le`:
 when the secret, input-error, relinearization-key-error, and automorphism-key-error laws are
 independent sub-Gaussian coefficient laws with variance proxies
 `σ_s ^ 2, σ_in ^ 2, σ_rlk ^ 2, σ_aut ^ 2`, failure probability is at most the sum of their
@@ -291,13 +103,13 @@ theorem succProbability_circuitDecodeErrorGame_le_of_subgaussian
     (μ_in : Fin n × Fin d → PMF Ω_in) (val_in : Ω_in → ℤ) (σ_in : ℝ≥0)
     (μ_rlk : Fin P.ksLen × Fin d → PMF Ω_rlk) (val_rlk : Ω_rlk → ℤ) (σ_rlk : ℝ≥0)
     (μ_aut : (Fin m × Fin P.ksLen) × Fin d → PMF Ω_aut) (val_aut : Ω_aut → ℤ) (σ_aut : ℝ≥0)
-    (hsub_s : o ≠ 0 → d ≠ 0 → t ≠ 1 → ∀ i : Fin d,
+    (hsub_s : o ≠ 0 → t ≠ 1 → ∀ i : Fin d,
       HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s i).toMeasure)
-    (hsub_in : o ≠ 0 → d ≠ 0 → t ≠ 1 → n ≠ 0 → ∀ p : Fin n × Fin d,
+    (hsub_in : o ≠ 0 → t ≠ 1 → ∀ p : Fin n × Fin d,
       HasSubgaussianMGF (fun x => (val_in x : ℝ)) (σ_in ^ 2) (μ_in p).toMeasure)
-    (hsub_rlk : o ≠ 0 → d ≠ 0 → t ≠ 1 → ∀ p : Fin P.ksLen × Fin d,
+    (hsub_rlk : o ≠ 0 → t ≠ 1 → ∀ p : Fin P.ksLen × Fin d,
       HasSubgaussianMGF (fun x => (val_rlk x : ℝ)) (σ_rlk ^ 2) (μ_rlk p).toMeasure)
-    (hsub_aut : o ≠ 0 → d ≠ 0 → t ≠ 1 → m ≠ 0 → ∀ p : (Fin m × Fin P.ksLen) × Fin d,
+    (hsub_aut : o ≠ 0 → t ≠ 1 → ∀ p : (Fin m × Fin P.ksLen) × Fin d,
       HasSubgaussianMGF (fun x => (val_aut x : ℝ)) (σ_aut ^ 2) (μ_aut p).toMeasure)
     (inputs : Fin n → Negacyclic (ZMod t) d) (c : Circuit (circuitSignature d t m) n o)
     (hdec : o ≠ 0 → d ≠ 0 → t ≠ 1 →
@@ -321,7 +133,7 @@ theorem succProbability_circuitDecodeErrorGame_le_of_subgaussian
         Real.toNNReal (((m * P.ksLen * d : ℕ) : ℝ) *
           (2 * Real.exp (-((P.kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_aut : ℝ) ^ 2))))
       else 0 := by
-  have hle := succProbability_circuitDecodeErrorGame_le_guarded P auts _ _ _ _ inputs c
+  have hle := succProbability_circuitDecodeErrorGame_le P auts _ _ _ _ inputs c
     (fun _ => B_in) hdec
     (Real.toNNReal ((d : ℝ) *
       (2 * Real.exp (-((P.secretBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_s : ℝ) ^ 2)))))
@@ -331,17 +143,16 @@ theorem succProbability_circuitDecodeErrorGame_le_of_subgaussian
       (2 * Real.exp (-((P.kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2)))))
     (Real.toNNReal (((m * P.ksLen * d : ℕ) : ℝ) *
       (2 * Real.exp (-((P.kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_aut : ℝ) ^ 2)))))
-    (fun ho hd ht1 => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBd (hsub_s ho hd ht1))
-    (fun ho hd ht1 hn => by
+    (fun ho _ ht1 => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s P.secretBd (hsub_s ho ht1))
+    (fun ho _ ht1 _ => by
       simpa only [Fintype.card_fin] using
-        toOuterMeasure_polyFamilyOfCoeffLaw_le μ_in val_in σ_in B_in (hsub_in ho hd ht1 hn))
-    (fun ho hd ht1 => by
+        toOuterMeasure_polyFamilyOfCoeffLaw_le μ_in val_in σ_in B_in (hsub_in ho ht1))
+    (fun ho _ ht1 => by
       simpa only [Fintype.card_fin] using
-        toOuterMeasure_polyFamilyOfCoeffLaw_le μ_rlk val_rlk σ_rlk P.kskBd (hsub_rlk ho hd ht1))
-    (fun ho hd ht1 hm => by
+        toOuterMeasure_polyFamilyOfCoeffLaw_le μ_rlk val_rlk σ_rlk P.kskBd (hsub_rlk ho ht1))
+    (fun ho _ ht1 _ => by
       simpa only [Fintype.card_fin] using
-        toOuterMeasure_polyMatrixOfCoeffLaw_le μ_aut val_aut σ_aut P.kskBd
-          (hsub_aut ho hd ht1 hm))
+        toOuterMeasure_polyMatrixOfCoeffLaw_le μ_aut val_aut σ_aut P.kskBd (hsub_aut ho ht1))
   by_cases ho : o = 0
   · subst ho
     simpa only [ne_eq, not_true_eq_false, false_and, ↓reduceIte] using hle
@@ -401,7 +212,7 @@ theorem succProbability_circuitDecodeErrorGame_noiseShift_eq_one {d t m q n o : 
   simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
   exact ⟨j₀, by rwa [hdec_eq]⟩
 
-/-! ### 3. Closed Multi-Gate and Boundary Witnesses -/
+/-! ### 2. Closed Multi-Gate and Boundary Witnesses -/
 
 private def lnWitParams : LeveledParams (2 ^ 20) where
   b := 5
@@ -509,7 +320,7 @@ private example :
     (fun _ => PMF.uniformOfFintype Bool) lnWitCoin 1
     (fun _ => PMF.uniformOfFintype Bool) lnWitCoin 1
     (fun _ => PMF.uniformOfFintype Bool) lnWitCoin 1
-    (fun _ _ _ _ => hsub) (fun _ _ _ _ _ => hsub) (fun _ _ _ _ => hsub) (fun _ _ _ _ _ => hsub)
+    (fun _ _ _ => hsub) (fun _ _ _ => hsub) (fun _ _ _ => hsub) (fun _ _ _ => hsub)
     lnWitInputs lnWitCircuit (fun _ _ _ => lnWit_dec_guard)
   have hexp : Real.exp (-6 ^ 2 / (2 * 1 ^ 2)) ≤ (1 / 2 : ℝ) ^ 18 :=
     Real.exp_le_half_pow 18 (by norm_num)
@@ -593,17 +404,21 @@ private example :
     (circuitDecodeErrorGame lnWitParams Fin.elim0 z2 e0 r4 m4 Fin.elim0 c1).succProbability ≤
       0 := by
   intro P0 c0 c1d0 c1t1 c1 z2 z0 e0 e00 m0 m00 r4 m4
-  have h0_d0 := succProbability_circuitDecodeErrorGame_le_guarded P0 Fin.elim0 z0
+  have h0_o0 := succProbability_circuitDecodeErrorGame_le P0 Fin.elim0 z2 e0 e0 m0 Fin.elim0 c0
+    Fin.elim0 (fun h => (h rfl).elim) 1 1 1 1
+    (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+    (fun h => (h rfl).elim) (fun h => (h rfl).elim)
+  have h0_d0 := succProbability_circuitDecodeErrorGame_le P0 Fin.elim0 z0
     e00 e00 m00 Fin.elim0 c1d0 Fin.elim0
     (fun _ hd => (hd rfl).elim) 1 1 1 1
     (fun _ hd => (hd rfl).elim) (fun _ hd => (hd rfl).elim)
     (fun _ hd => (hd rfl).elim) (fun _ hd => (hd rfl).elim)
-  have h0_t1 := succProbability_circuitDecodeErrorGame_le_guarded P0 Fin.elim0 z2
+  have h0_t1 := succProbability_circuitDecodeErrorGame_le P0 Fin.elim0 z2
     e0 e0 m0 Fin.elim0 c1t1 Fin.elim0
     (fun _ _ ht => (ht rfl).elim) 1 1 1 1
     (fun _ _ ht => (ht rfl).elim) (fun _ _ ht => (ht rfl).elim)
     (fun _ _ ht => (ht rfl).elim) (fun _ _ ht => (ht rfl).elim)
-  have h0_nm := succProbability_circuitDecodeErrorGame_le_guarded lnWitParams Fin.elim0 z2
+  have h0_nm := succProbability_circuitDecodeErrorGame_le lnWitParams Fin.elim0 z2
     e0 r4 m4 Fin.elim0 c1 Fin.elim0
     (fun _ _ _ j => by
       fin_cases j
@@ -622,7 +437,8 @@ private example :
       rw [PMF.toOuterMeasure_pure_apply]
       exact (ite_eq_right (not_not.mpr fun _ _ => by simp [lnWitParams])).le)
     (fun _ _ _ hm => (hm rfl).elim)
-  exact ⟨succProbability_circuitDecodeErrorGame_zero_outputs P0 Fin.elim0 z2 e0 e0 m0 _ c0,
+  exact ⟨le_antisymm (by simpa only [ne_eq, not_true_eq_false, false_and, ↓reduceIte] using h0_o0)
+      bot_le,
     by simpa only [show ¬ ((1 : ℕ) ≠ 0 ∧ (0 : ℕ) ≠ 0 ∧ (3 : ℕ) ≠ 1) by decide, ↓reduceIte]
       using h0_d0,
     by simpa only [show ¬ ((1 : ℕ) ≠ 0 ∧ (2 : ℕ) ≠ 0 ∧ (1 : ℕ) ≠ 1) by decide, ↓reduceIte]
