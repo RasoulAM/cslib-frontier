@@ -15,13 +15,13 @@ import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
-# Strict-PPT and request-cost transport for `embedDummySim`
+# Strict-PPT, request-cost, and steady-adversary transport for `embedDummySim`
 
-Lifts uniform strict-PPT certificates (`Adversary.IsPPT`) and per-activation request-cost bounds
-(`AdversaryRequestCostBounded`) for a two-party dummy-adversary simulator through
-`Cslib.Crypto.Protocols.UC.embedDummySim` onto any pair of distinct parties `p0 ≠ p1` in `Fin n`
-(`n ≥ 1`), including the two-party swap used in `SwapTransport.lean`, reusing `pairParam`,
-`remapPartyWord`, and `CertifiedStep.adapt`.
+Lifts uniform strict-PPT certificates (`Adversary.IsPPT`), per-activation request-cost bounds
+(`AdversaryRequestCostBounded`), and steady-adversary admissibility (`SteadyAdversaryAdmissible`)
+for a two-party dummy-adversary simulator through `Cslib.Crypto.Protocols.UC.embedDummySim` onto
+any pair of distinct parties `p0 ≠ p1` in `Fin n` (`n ≥ 1`), including the two-party swap used in
+`SwapTransport.lean`, reusing `pairParam`, `remapPartyWord`, and `CertifiedStep.adapt`.
 
 ## Main results
 
@@ -30,6 +30,9 @@ Lifts uniform strict-PPT certificates (`Adversary.IsPPT`) and per-activation req
 * `Cslib.Crypto.Protocols.UC.AdversaryRequestCostBounded.embedDummySim`: `embedDummySim p0 p1 hne`
   preserves `AdversaryRequestCostBounded` over `WordPort.party inPort` for every fixed `n ≥ 1` and
   distinct `p0, p1`.
+* `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.embedDummySim`: `embedDummySim p0 p1 hne`
+  preserves `SteadyAdversaryAdmissible` over `WordPort.party inPort` for every fixed `n ≥ 1` and
+  distinct `p0, p1`, scaling outgoing request cost by `2 * n + 1`.
 
 These are original library constructions for strict PPT in this library's static-corruption,
 pull-based word-port UC model; `n` is a fixed constant, not a function of the security parameter.
@@ -283,17 +286,16 @@ private theorem computable_pair_restrict (inPort : WordPort In Out) (p0 p1 : Fin
   have := computable_restrictRoutedWord inPort p0 p1 hne
   realize_ppt
 
-/-- `embedDummySim p0 p1 hne` preserves uniform strict-PPT simulators over `WordPort.party inPort`
-for every fixed party count `n ≥ 1` and distinct parties `p0, p1 : Fin n`. -/
-theorem Adversary.IsPPT.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Type}
-    (inPort : WordPort In Out) {netOut : WordPort NQ₂ NR₂} {netIn : WordPort NQ₁ NR₁}
+private noncomputable def embedDummySimCert {NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (inPort : WordPort In Out) (netOut : WordPort NQ₂ NR₂) (netIn : WordPort NQ₁ NR₁)
     (p0 p1 : Fin n) (hne : p0 ≠ p1)
     {S : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
       (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)}
-    (hS : S.IsPPT ((WordPort.party inPort).sum netOut) ((WordPort.party inPort).sum netIn)) :
-    (UC.embedDummySim p0 p1 hne S).IsPPT
-      ((WordPort.party inPort).sum netOut) ((WordPort.party inPort).sum netIn) := by
-  obtain ⟨cert⟩ := hS
+    (cert : PPTCertificate S (WordInterface.net ((WordPort.party inPort).sum netOut))
+      (WordInterface.net ((WordPort.party inPort).sum netIn))) :
+    PPTCertificate (UC.embedDummySim p0 p1 hne S)
+      (WordInterface.net ((WordPort.party inPort).sum netOut))
+      (WordInterface.net ((WordPort.party inPort).sum netIn)) :=
   have hpp := computable_pairParam p0 p1 hne
   have hres := computable_restrictRoutedWord inPort p0 p1 hne
   have had := CertifiedStep.adapt (chOut := Unit) cert (embedNetPortMap inPort netOut p0 p1 hne)
@@ -303,10 +305,8 @@ theorem Adversary.IsPPT.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Type}
       (cert.codec x.1.secParam (pairCorrupt p0 p1 hne x.1.corrupted)).enc
         ((cert.codec x.1.secParam (pairCorrupt p0 p1 hne x.1.corrupted)).decode x.2))
       (encProd (encPPTParam n) encBits) encBits :=
-    cert.normalize.comp (g := fun x : PPTParam n × List Bool => (pairParam p0 p1 hne x.1, x.2))
-      (by realize_ppt)
-  refine ⟨{
-    codec := fun κ C => cert.codec κ (pairCorrupt p0 p1 hne C)
+    cert.normalize.comp ((hpp.comp (.fst _ _)).prod (.snd _ _))
+  { codec := fun κ C => cert.codec κ (pairCorrupt p0 p1 hne C)
     init := cert.init.preprocess hpp
     handle := embedDummySim_handle_ppt inPort netOut netIn p0 p1 hne cert had hnorm
     normalize := hnorm
@@ -322,7 +322,20 @@ theorem Adversary.IsPPT.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Type}
         let c := cert.codec p.secParam (pairCorrupt p0 p1 hne p.corrupted)
         have hde : (c.enc (c.decode (c.enc s))).length = (c.enc s).length :=
           congrArg (fun t => (c.enc t).length) (c.decode_enc s)
-        exact hde.le.trans (Nat.le_add_right _ _) }⟩
+        exact hde.le.trans (Nat.le_add_right _ _) }
+
+/-- `embedDummySim p0 p1 hne` preserves uniform strict-PPT simulators over `WordPort.party inPort`
+for every fixed party count `n ≥ 1` and distinct parties `p0, p1 : Fin n`. -/
+theorem Adversary.IsPPT.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (inPort : WordPort In Out) {netOut : WordPort NQ₂ NR₂} {netIn : WordPort NQ₁ NR₁}
+    (p0 p1 : Fin n) (hne : p0 ≠ p1)
+    {S : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
+      (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)}
+    (hS : S.IsPPT ((WordPort.party inPort).sum netOut) ((WordPort.party inPort).sum netIn)) :
+    (UC.embedDummySim p0 p1 hne S).IsPPT
+      ((WordPort.party inPort).sum netOut) ((WordPort.party inPort).sum netIn) :=
+  let ⟨cert⟩ := hS
+  ⟨embedDummySimCert inPort netOut netIn p0 p1 hne cert⟩
 
 /-- Lifting a two-party routed network program onto `(p0, p1)` in `Fin n` multiplies its
 `requestCost` by at most `2 * n + 1`. -/
@@ -357,22 +370,25 @@ private theorem isCostBounded_liftRoutedProgram {NQ NR α : Type}
     · exact .query _
     · exact .query _
 
-/-- `embedDummySim p0 p1 hne` preserves `AdversaryRequestCostBounded` over `WordPort.party inPort`
-for every fixed party count `n ≥ 1` and distinct parties `p0, p1 : Fin n`. -/
-theorem AdversaryRequestCostBounded.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Type}
-    (inPort : WordPort In Out) {netOut : WordPort NQ₂ NR₂} {netIn : WordPort NQ₁ NR₁}
+private theorem embedDummySim_sends {NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (inPort : WordPort In Out) (netOut : WordPort NQ₂ NR₂) (netIn : WordPort NQ₁ NR₁)
     (p0 p1 : Fin n) (hne : p0 ≠ p1)
     {S : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
       (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)}
-    (hS : AdversaryRequestCostBounded ((WordPort.party inPort).sum netOut)
-      ((WordPort.party inPort).sum netIn) S) :
-    AdversaryRequestCostBounded ((WordPort.party inPort).sum netOut)
-      ((WordPort.party inPort).sum netIn) (UC.embedDummySim p0 p1 hne S) := by
-  obtain ⟨budget, hbudget, hsends⟩ := hS
-  refine ⟨fun p w =>
-      budget (pairParam p0 p1 hne p) (restrictRoutedWord inPort p0 p1 hne w) * (2 * n + 1),
-    (hbudget.comp (computable_pair_restrict inPort p0 p1 hne).polyBounded_length).mul (.const _),
-    fun p w s => ?_⟩
+    {budget : PPTParam 2 → List Bool → ℕ}
+    (hsends : ∀ (p : PPTParam 2) (req : List Bool) (s : (S p.secParam p.corrupted).State),
+      OracleComp.IsCostBounded
+        (WordInterface.net ((WordPort.party (n := 2) inPort).sum netOut)).requestCost
+        (((S p.secParam p.corrupted).handle
+          (((WordPort.party (n := 2) inPort).sum netIn).queryDecoder.decode req)).run s)
+        (budget p req))
+    (p : PPTParam n) (w : List Bool)
+    (s : (UC.embedDummySim p0 p1 hne S p.secParam p.corrupted).State) :
+    OracleComp.IsCostBounded
+      (WordInterface.net ((WordPort.party (n := n) inPort).sum netOut)).requestCost
+      (((UC.embedDummySim p0 p1 hne S p.secParam p.corrupted).handle
+        (((WordPort.party (n := n) inPort).sum netIn).queryDecoder.decode w)).run s)
+      (budget (pairParam p0 p1 hne p) (restrictRoutedWord inPort p0 p1 hne w) * (2 * n + 1)) := by
   cases hhead : w.headD false with
   | true =>
     rcases w with _ | ⟨_ | _, u⟩
@@ -399,6 +415,45 @@ theorem AdversaryRequestCostBounded.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Typ
       have hs := hsends (pairParam p0 p1 hne p) (restrictRoutedWord inPort p0 p1 hne w) s
       rw [decode_restrictRoutedWord_of_some inPort netIn hhead hr] at hs
       exact isCostBounded_liftRoutedProgram inPort netOut p0 p1 hne hs
+
+/-- `embedDummySim p0 p1 hne` preserves `AdversaryRequestCostBounded` over `WordPort.party inPort`
+for every fixed party count `n ≥ 1` and distinct parties `p0, p1 : Fin n`. -/
+theorem AdversaryRequestCostBounded.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (inPort : WordPort In Out) {netOut : WordPort NQ₂ NR₂} {netIn : WordPort NQ₁ NR₁}
+    (p0 p1 : Fin n) (hne : p0 ≠ p1)
+    {S : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
+      (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)}
+    (hS : AdversaryRequestCostBounded ((WordPort.party inPort).sum netOut)
+      ((WordPort.party inPort).sum netIn) S) :
+    AdversaryRequestCostBounded ((WordPort.party inPort).sum netOut)
+      ((WordPort.party inPort).sum netIn) (UC.embedDummySim p0 p1 hne S) := by
+  obtain ⟨budget, hbudget, hsends⟩ := hS
+  exact ⟨fun p w =>
+      budget (pairParam p0 p1 hne p) (restrictRoutedWord inPort p0 p1 hne w) * (2 * n + 1),
+    (hbudget.comp (computable_pair_restrict inPort p0 p1 hne).polyBounded_length).mul (.const _),
+    embedDummySim_sends inPort netOut netIn p0 p1 hne hsends⟩
+
+/-- `embedDummySim p0 p1 hne` preserves `SteadyAdversaryAdmissible` over `WordPort.party inPort`
+for every fixed party count `n ≥ 1` and distinct parties `p0, p1 : Fin n`, scaling outgoing
+request cost by `2 * n + 1`. -/
+theorem SteadyAdversaryAdmissible.embedDummySim {NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (inPort : WordPort In Out) {netOut : WordPort NQ₂ NR₂} {netIn : WordPort NQ₁ NR₁}
+    (p0 p1 : Fin n) (hne : p0 ≠ p1)
+    {S : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
+      (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)}
+    (hS : SteadyAdversaryAdmissible ((WordPort.party inPort).sum netOut)
+      ((WordPort.party inPort).sum netIn) S) :
+    SteadyAdversaryAdmissible ((WordPort.party inPort).sum netOut)
+      ((WordPort.party inPort).sum netIn) (UC.embedDummySim p0 p1 hne S) := by
+  obtain ⟨⟨cert, hsteady⟩, budget, hbudget, hsends⟩ := hS
+  have hb : ComputableInPolyTime (fun x : PPTParam n × List Bool =>
+      budget (pairParam p0 p1 hne x.1) (restrictRoutedWord inPort p0 p1 hne x.2))
+      (encProd (encPPTParam n) encBits) encUnary :=
+    hbudget.comp (computable_pair_restrict inPort p0 p1 hne)
+  exact ⟨⟨embedDummySimCert inPort netOut netIn p0 p1 hne cert,
+      fun p b w => hsteady (pairParam p0 p1 hne p) b (restrictRoutedWord inPort p0 p1 hne w)⟩,
+    fun p w => budget (pairParam p0 p1 hne p) (restrictRoutedWord inPort p0 p1 hne w) * (2 * n + 1),
+    by realize_ppt, embedDummySim_sends inPort netOut netIn p0 p1 hne hsends⟩
 
 end EmbedDummySim
 
