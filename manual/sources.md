@@ -10606,6 +10606,14 @@ In [DNF/Width](../CslibFrontier/Logics/Propositional/DNF/Width.lean) the CNF cas
 The library's terms may repeat a literal or contain both signs of a variable, so the theorems also state that the narrow formula has no repeated literal in any term or clause, that each term of the narrow DNF is consistent (`Term.consistent`) and that no clause of the narrow CNF is a tautology (`CNF.isTautClause`): Definition 4.1's restriction, carried to clauses by Definition 4.4.
 Its width, the length of its terms, is then the book's number of literals.
 The base 2 of `log` comes from the book's List of Notation (p. xvi), not from Proposition 4.9 itself.
+§4.6, pp. 108–109, Exercise 4.13(a–c), with §1.7, p. 34, Exercise 1.1(p).
+[Circuit/Boolean/CompleteQuadratic](../CslibFrontier/Computability/Circuit/Boolean/CompleteQuadratic.lean) gives AND, parity and the complete quadratic function on any positive number of inputs.
+The parity of the number of pairs of true bits changes exactly when the new bit and the previous parity are both true.
+One AND gate and two four-gate XOR circuits update the three wires per additional input.
+The parity XOR already computes the AND of the old parity and the new input, so the quadratic update reuses that wire.
+The first bit supplies both AND and parity, and its conjunction with its negation initializes the quadratic wire.
+Selecting any one output gives at most `10n - 7` nodes including the inputs.
+The gate count equals the nonconstant cost, so every gate is a binary AND or OR or a unary NOT.
 §9.5, p. 264, Corollary 9.25 (`Inf_i^{(ρ)}[f] ≤ Inf_i[f]^{2/(1+ρ)}` for `f : {−1, 1}ⁿ → {−1, 1}`, `0 ≤ ρ ≤ 1` and all `i`), introduced as the generalization of Corollary 9.12 obtained from the `(p, 2)`-Hypercontractivity Theorem; Corollary 9.12 (recorded on 2026-11-20) is its case `ρ = 1/3`.
 [StableInfluenceBound](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluenceBound.lean) proves Corollary 9.25 as `stableInfluence_signVal_le_influence_rpow`; [KahnKalaiLinial](../CslibFrontier/Foundations/BooleanAnalysis/KahnKalaiLinial.lean) uses the case `ρ = 1/3`, which is not stated separately.
 §9.7, p. 276, Exercise 9.33 (a nonconstant monotone `f` has some `S ≠ ∅` with `f̂(S)² ≥ exp(−O(I[f]/Var[f]))`, with the hint that `|S| ≤ 1` is possible by the KKL Edge-Isoperimetric Theorem of §9.6, p. 267, and Proposition 2.21 of §2.2, p. 48, `Infᵢ[f] = f̂(i)` for monotone `f`).

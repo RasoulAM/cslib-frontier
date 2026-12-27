@@ -15,8 +15,8 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Definition | 150 | 14 | 9.3% | 136 | 91 | 0 | 25 | 0 | 20 | **66.9%** | 60.7% |
 | Theorem | 309 | 9 | 2.9% | 300 | 161 | 5 | 53 | 0 | 81 | **55.3%** | 53.7% |
 | Lemma | 142 | 76 | 53.5% | 66 | 38 | 0 | 12 | 0 | 16 | **57.6%** | 26.8% |
-| Exercise | 440 | 115 | 26.1% | 325 | 109 | 3 | 30 | 0 | 183 | **34.5%** | 25.5% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **399** | **8** | **120** | **0** | **300** | **49.2%** | **39.1%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 110 | 3 | 29 | 0 | 183 | **34.8%** | 25.7% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **400** | **8** | **119** | **0** | **300** | **49.3%** | **39.2%** |
 
 ### Rationale for non-reusable items
 
@@ -34,7 +34,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 35 | 1 | 6 | 4 | **78.3%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 36 | 1 | 5 | 4 | **80.4%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
@@ -340,7 +340,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **75 covered** (100.0% of f
 
 ## Chapter 4: DNF formulas and small-depth circuits
 
-Audited 57 items (46 formalizable, 11 not reusable): **36 covered** (78.3% of formalizable; 35 direct, 1 source corrected), 6 partial, 4 not located.
+Audited 57 items (46 formalizable, 11 not reusable): **37 covered** (80.4% of formalizable; 36 direct, 1 source corrected), 5 partial, 4 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -393,7 +393,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **36 covered** (78.3% of fo
 | Ex. 4.10, Tighten the constant factor on log s in Theorem 4.20 | Exercise | 108 | **Not reusable.** Open-ended constant-optimization exercise without a single pinned target theorem statement. |
 | Ex. 4.11, Prove Lemma 4.23 | Exercise | 108 | **Not reusable.** Proof-completion exercise duplicating Lemma 4.23 with no separate reusable statement. |
 | Ex. 4.12, Exact DNF/CNF size 2^{n-1} for parity and depth-d upper bound | Exercise | 108 | **Partial.** Part (b) lower bound `2^{n-1}` is covered by `Cslib.Logic.PL.DNF.two_pow_le_length_of_eval_eq_parity` and `Cslib.Logic.PL.CNF.two_pow_le_length_of_eval_eq_parity` in [Logics/Propositional/Parity.lean](../CslibFrontier/Logics/Propositional/Parity.lean); part (a) upper bound and parts (c)–(d) circuit bounds are not all packaged here. |
-| Ex. 4.13, Standard fan-in-2 De Morgan circuits and parity size O(n) | Exercise | 108 | **Partial.** Part (b) linear-size fan-in-2 circuit for parity is covered by `Cslib.Circuits.Boolean.exists_computes_parity` and `Cslib.Circuits.Boolean.complexity_parity_le` in [Circuit/Boolean/Parity.lean](../CslibFrontier/Computability/Circuit/Boolean/Parity.lean); remaining circuit-conversion subparts are not packaged. |
+| Ex. 4.13, Standard fan-in-2 De Morgan circuits and parity size O(n) | Exercise | 108 | **Covered.** `Cslib.Circuits.Boolean.exists_computes_and_parity_completeQuadratic` in [Circuit/Boolean/CompleteQuadratic.lean](../CslibFrontier/Computability/Circuit/Boolean/CompleteQuadratic.lean) gives (a) AND, (b) parity and (c) the complete quadratic function on `n > 0` bits using at most `10n − 7` nodes including inputs and no constant gates. |
 | Ex. 4.14, CNF size lower bound w^s for Tribes_{w,s} | Exercise | 109 | **Covered.** `CNF.isLeast_length_of_eval_eq_tribes` in [Propositional/Tribes.lean](../CslibFrontier/Logics/Propositional/Tribes.lean) gives the exact minimum of `w^s` clauses, using one false input per choice of a variable in each tribe and a matching positive CNF. |
 | Ex. 4.15, Tribes_n is Ω(1)-far from every (3/4)n-junta | Exercise | 109 | **Covered.** `Cslib.BitString.one_div_256_le_hammingDist_tribes_div` in [TribesJunta.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesJunta.lean) proves distance at least `1/256` from every `(3/4)n`-junta. |
 | Ex. 4.16, Transitive-symmetric function with Var ≥ Ω(1) has I[f] ≥ Ω(log n) | Exercise | 109 | **Covered.** `expect_sub_expect_sq_mul_log_card_div_le_totalInfluence` in [BalancedInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/BalancedInfluence.lean) combines KKL and equality of the coordinate influences to give `I[f] ≥ Var[f] ln(n)/4`. |
