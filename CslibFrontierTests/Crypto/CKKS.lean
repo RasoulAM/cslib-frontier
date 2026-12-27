@@ -12,13 +12,16 @@ import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNorm
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNormNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSort
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSortNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SigmoidApprox
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Softmax
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.SoftmaxNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SqrtApprox
 import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.LiMicciancio
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.MatMul
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm -- shake: keep
@@ -64,6 +67,12 @@ Exercises the CKKS API on concrete parameters:
    failures, and `r = 0` boundaries for `ckksAbsDecodeErrorGame`,
    `ckksCompareSwapDecodeErrorGame`, `ckksTournamentMaxDecodeErrorGame`, and
    `ckksBitonicSortDecodeErrorGame` (reusing the shared `Pow2ErrCfg` error-bound helpers).
+9. Shared `m = 2` probabilistic softmax, RMSNorm, and LayerNorm decoding-error witnesses
+   (`section SoftmaxAndLayerNormNoiseWitnesses`): reuses `witCoin`, `witMaxSortCoinLaw`, and
+   `witCoin_subgaussian` together with one shared `snParams` / `snU` fixture to verify
+   sub-Gaussian `< 1` tails, exact `= 1` real-embedded shift failures, and `r = 0` / `m = 1`
+   rotation-free boundaries for `ckksSoftmaxDecodeErrorGame`, `ckksRmsNormDecodeErrorGame`, and
+   `ckksLayerNormDecodeErrorGame`.
 -/
 
 namespace CslibFrontierTests.Crypto.CKKS
@@ -3315,5 +3324,740 @@ private example (asc : Bool)
   exact ⟨htm, hbs⟩
 
 end MaxSortNoiseWitnesses
+
+/-! ### Softmax, RMSNorm, and LayerNorm Probabilistic Decoding-Error Witnesses -/
+
+section SoftmaxAndLayerNormNoiseWitnesses
+
+open Cslib.ForMathlib ProbabilityTheory
+open scoped NNReal
+
+private theorem snCoinPolyLaw_supp (p : Negacyclic ℤ (2 ^ 2))
+    (hp : p ∈ witMaxSortCoinLaw.support) (i : Fin (2 ^ 2)) : |p.coeffs i| ≤ (5 : ℤ) := by
+  obtain ⟨ω, -, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hp
+  simp only [witCoin]
+  cases ω i <;> decide
+
+private theorem snSubgaussian :
+    ∀ _ : Fin (2 ^ 2), HasSubgaussianMGF (fun y => (witCoin y : ℝ)) (1 ^ 2)
+      (Cslib.Probability.PMF.uniformOfFintype Bool).toMeasure := fun _ => witCoin_subgaussian
+
+private noncomputable def snParams (m : ℕ) : LeveledParams m where
+  q k := 2 ^ (44 + 34 * k)
+  q_pos _ := by positivity
+  Δ _ := (2 : ℝ) ^ 34
+  Δ_pos _ := by positivity
+  scale_step k := by
+    have hpow : (2 : ℝ) ^ (44 + 34 * (k + 1)) = (2 : ℝ) ^ (44 + 34 * k) * (2 : ℝ) ^ 34 := by
+      rw [← pow_add]
+      congr 1
+    push_cast
+    rw [hpow, div_mul_eq_div_div, div_self (by positivity), one_div]
+    ring
+  b := 10
+  ksLen k := 5 + 4 * k
+  q_le_gadget k := Nat.pow_le_pow_right (by decide) (by omega)
+  kskBound := 5
+  secretBound := 5
+  freshBound := 20
+
+private def snU : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![0, 1, 0, -1]
+
+private theorem snU_embed :
+    let hd := pow_ne_zero 2 two_ne_zero
+    let t : ℝ := (embedInt hd snU ⟨0, by decide⟩).re
+    t ^ 2 = 2 ∧
+      (∀ j, (embedInt hd snU j).im = 0) ∧
+      embedInt hd snU ⟨1, by decide⟩ = -embedInt hd snU ⟨0, by decide⟩ := by
+  have hd : (2 ^ 2 : ℕ) ≠ 0 := pow_ne_zero 2 two_ne_zero
+  have hu j : embedInt hd snU j = root 4 j - root 4 j ^ 3 := by
+    rw [embedInt_apply, canonicalEmbed_apply]
+    simp only [snU, Nat.reducePow, Fin.sum_univ_four]
+    norm_num
+    ring
+  have hreal j : (embedInt hd snU j).im = 0 := by
+    have hinv : root 4 j * starRingEnd ℂ (root 4 j) = 1 := by
+      simp [Complex.mul_conj', norm_root]
+    have hne : root 4 j ≠ 0 := left_ne_zero_of_mul (hinv.symm ▸ one_ne_zero)
+    have hc : -root 4 j ^ 3 = starRingEnd ℂ (root 4 j) :=
+      mul_left_cancel₀ hne (by linear_combination -hinv - root_pow_d (d := 4) (by decide) j)
+    simp [hu j, sub_eq_add_neg, hc]
+  have ht2 : (embedInt hd snU ⟨0, by decide⟩).re ^ 2 = 2 := by
+    have hsq : embedInt hd snU ⟨0, by decide⟩ ^ 2 = 2 := by
+      rw [hu]
+      linear_combination (root 4 ⟨0, by decide⟩ ^ 2 - 2) *
+        root_pow_d (d := 4) (by decide) ⟨0, by decide⟩
+    simpa [sq, Complex.mul_re, hreal] using congrArg Complex.re hsq
+  have h1 : embedInt hd snU ⟨1, by decide⟩ = -embedInt hd snU ⟨0, by decide⟩ := by
+    have hr1 : root 4 ⟨1, by decide⟩ = -root 4 ⟨0, by decide⟩ := by
+      have h5 := root_pow_five_pow (m := 2) (by decide) 1 ⟨0, by decide⟩
+      linear_combination h5.symm +
+        root 4 ⟨0, by decide⟩ * root_pow_d (d := 4) (by decide) ⟨0, by decide⟩
+    rw [hu, hu, hr1]
+    ring
+  exact ⟨ht2, hreal, h1⟩
+
+private theorem snTail_lt_one (c : ℕ) (hc : c ≤ 1000) :
+    (c : ℝ≥0) * Real.toNNReal (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2))) < 1
+    := by
+  have he := Real.exp_le_half_pow 18 (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2))
+    (by norm_num)
+  rw [← NNReal.coe_lt_coe, NNReal.coe_mul, NNReal.coe_natCast, NNReal.coe_one,
+    Real.coe_toNNReal _ (by positivity)]
+  nlinarith [show (c : ℝ) ≤ 1000 from by exact_mod_cast hc]
+
+private def snSmShiftPoly : Negacyclic ℤ (2 ^ 2) := (2 ^ 34 : ℤ) • (snU - 1)
+
+private theorem snSmShiftPoly_embed :
+    let t : ℝ := (embedInt (pow_ne_zero 2 two_ne_zero) snU ⟨0, by decide⟩).re
+    (∀ j, (embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly j).im = 0) ∧
+      (embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly ⟨0, by decide⟩).re =
+        (2 : ℝ) ^ 34 * (t - 1) ∧
+      (embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly ⟨1, by decide⟩).re =
+        (2 : ℝ) ^ 34 * (-t - 1) := by
+  obtain ⟨-, hreal, h1⟩ := snU_embed
+  have hsh j : embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly j =
+      ((2 ^ 34 : ℤ) : ℂ) * (embedInt (pow_ne_zero 2 two_ne_zero) snU j - 1) := by
+    change embedInt (pow_ne_zero 2 two_ne_zero) ((2 ^ 34 : ℤ) • (snU - 1)) j = _
+    rw [map_zsmul, map_sub, map_one, Pi.smul_apply, Pi.sub_apply, Pi.one_apply, zsmul_eq_mul]
+  refine ⟨fun j => by simp [hsh, hreal], ?_, ?_⟩
+  · simp [hsh, hreal]
+    norm_num
+  · rw [hsh ⟨1, by decide⟩, h1]
+    simp [hreal]
+    norm_num
+
+private def snLNShiftPoly : Negacyclic ℤ (2 ^ 2) := (2 ^ 34 : ℤ) • snU
+
+private theorem snLNShiftPoly_embed :
+    let t : ℝ := (embedInt (pow_ne_zero 2 two_ne_zero) snU ⟨0, by decide⟩).re
+    (∀ j, (embedInt (pow_ne_zero 2 two_ne_zero) snLNShiftPoly j).im = 0) ∧
+      (embedInt (pow_ne_zero 2 two_ne_zero) snLNShiftPoly ⟨0, by decide⟩).re = (2 : ℝ) ^ 34 * t ∧
+      (embedInt (pow_ne_zero 2 two_ne_zero) snLNShiftPoly ⟨1, by decide⟩).re =
+        (2 : ℝ) ^ 34 * (-t) := by
+  obtain ⟨-, hreal, h1⟩ := snU_embed
+  have hsh j : embedInt (pow_ne_zero 2 two_ne_zero) snLNShiftPoly j =
+      ((2 ^ 34 : ℤ) : ℂ) * embedInt (pow_ne_zero 2 two_ne_zero) snU j := by
+    change embedInt (pow_ne_zero 2 two_ne_zero) ((2 ^ 34 : ℤ) • snU) j = _
+    rw [map_zsmul, Pi.smul_apply, zsmul_eq_mul]
+  refine ⟨fun j => by simp [hsh, hreal], ?_, ?_⟩
+  · simp [hsh]
+    norm_num
+  · rw [hsh ⟨1, by decide⟩, h1]
+    simp
+    norm_num
+
+private theorem snExp_bounds : Real.exp (1 / 2) < 2 ∧ Real.exp 3 < 27 := by
+  have he1 : Real.exp 1 < 3 := by linarith [Real.exp_one_lt_d9]
+  have hhalf : Real.exp (1 / 2) ^ 2 = Real.exp 1 := by
+    rw [← Real.exp_natCast_mul]
+    norm_num
+  have h3 : Real.exp 3 = Real.exp 1 ^ 3 := by
+    rw [← Real.exp_natCast_mul]
+    norm_num
+  exact ⟨by nlinarith [Real.exp_pos (1 / 2)],
+    h3 ▸ (pow_lt_pow_left₀ he1 (Real.exp_pos 1).le (by decide)).trans_eq (by norm_num)⟩
+
+private theorem snSmAnalytic_unshifted (r_inv : ℕ) (j : Fin (2 ^ 2 / 2)) :
+    let x : Fin (2 ^ 2 / 2) → ℝ := fun _ => 0
+    |1 - ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1 / 2)| ≤ 1 / 2 ∧
+      expApprox 2 (x j - 1 / 2) *
+          (|1 - ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1 / 2)| ^ (2 ^ r_inv) /
+            ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x i - 1 / 2)) +
+        (∑ i : Fin (2 ^ 2 / 2), ((x i - 1 / 2) ^ 2 / 2 ^ 2) * Real.exp (x i - 1 / 2)) /
+          ∑ i : Fin (2 ^ 2 / 2), Real.exp (x i - 1 / 2) ≤ 3 / 20 := by
+  have hpow : (|1 - (7 / 8 : ℝ) ^ 4 * 2| ^ (2 ^ r_inv)) ≤ |1 - (7 / 8 : ℝ) ^ 4 * 2| :=
+    pow_le_of_le_one (abs_nonneg _) (by norm_num) (pow_ne_zero _ two_ne_zero)
+  simp only [Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, expApprox, zero_sub]
+  have hex : (0 : ℝ) < Real.exp (-(1 / 2)) := Real.exp_pos _
+  have hfrac : (((-(1 / 2) : ℝ) ^ 2 / 2 ^ 2) * Real.exp (-(1 / 2)) +
+      ((-(1 / 2) : ℝ) ^ 2 / 2 ^ 2) * Real.exp (-(1 / 2))) /
+      (Real.exp (-(1 / 2)) + Real.exp (-(1 / 2))) = 1 / 16 := by
+    field_simp [hex.ne']
+    norm_num
+  rw [hfrac]
+  norm_num at hpow ⊢
+  nlinarith
+
+private theorem snSmAnalytic_shifted_pos (u : ℝ) (hu1 : 7 / 5 < u) (hu2 : u < 3 / 2) :
+    (((u - 3 / 2) ^ 2 / 4) * Real.exp (u - 3 / 2) +
+      ((-u - 3 / 2) ^ 2 / 4) * Real.exp (-u - 3 / 2)) /
+      (Real.exp (u - 3 / 2) + Real.exp (-u - 3 / 2)) ≤ 17 / 100 ∧
+    (3 / 7 : ℝ) ≤ (Real.exp (u - 1) - Real.exp (-u - 1)) /
+      (2 * (Real.exp (u - 1) + Real.exp (-u - 1))) := by
+  have he : (13 : ℝ) ≤ Real.exp (2 * u) := by
+    have hs := Real.sum_le_exp_of_nonneg (x := 2 * u) (by linarith) 5
+    simp only [Finset.sum_range_succ, Finset.sum_range_zero, Nat.factorial] at hs
+    have h2 : (14 / 5 : ℝ) ≤ 2 * u := by linarith
+    have hp2 : (14 / 5 : ℝ) ^ 2 ≤ (2 * u) ^ 2 := by nlinarith
+    have hp3 : (14 / 5 : ℝ) ^ 3 ≤ (2 * u) ^ 3 := by nlinarith
+    have hp4 : (14 / 5 : ℝ) ^ 4 ≤ (2 * u) ^ 4 := by nlinarith
+    norm_num at hs hp2 hp3 hp4 ⊢
+    linarith
+  have hpos1 : 0 < Real.exp (-u - 3 / 2) := Real.exp_pos _
+  have hpos2 : 0 < Real.exp (-u - 1) := Real.exp_pos _
+  have hrat1 : Real.exp (u - 3 / 2) = Real.exp (2 * u) * Real.exp (-u - 3 / 2) := by
+    rw [← Real.exp_add]
+    ring_nf
+  have hrat2 : Real.exp (u - 1) = Real.exp (2 * u) * Real.exp (-u - 1) := by
+    rw [← Real.exp_add]
+    ring_nf
+  refine ⟨?_, ?_⟩
+  · rw [hrat1, div_le_iff₀ (by nlinarith)]
+    have hsq1 : (u - 3 / 2) ^ 2 ≤ 1 / 100 := by nlinarith
+    have hsq2 : (-u - 3 / 2) ^ 2 ≤ 9 := by nlinarith
+    nlinarith [mul_pos (by linarith : (0 : ℝ) < Real.exp (2 * u)) hpos1,
+      mul_le_mul_of_nonneg_right hsq1
+        (mul_pos (by linarith : (0 : ℝ) < Real.exp (2 * u)) hpos1).le]
+  · rw [hrat2, le_div_iff₀ (by nlinarith)]
+    nlinarith
+
+private theorem snSmAnalytic_shifted (r_inv : ℕ) (t : ℝ) (ht2 : t ^ 2 = 2) :
+    let x' : Fin (2 ^ 2 / 2) → ℝ := fun j => if j.val = 0 then t - 1 else -t - 1
+    let Sa := ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x' i - 1 / 2)
+    (∀ j, |x' j - 1 / 2| ≤ 3) ∧ (∀ j, -(2 ^ 2 : ℝ) ≤ x' j - 1 / 2) ∧ |1 - Sa| ≤ 1 / 2 ∧
+      expApprox 2 (x' ⟨0, by decide⟩ - 1 / 2) * (|1 - Sa| ^ (2 ^ r_inv) / Sa) +
+        (∑ i : Fin (2 ^ 2 / 2), ((x' i - 1 / 2) ^ 2 / 2 ^ 2) * Real.exp (x' i - 1 / 2)) /
+          ∑ i : Fin (2 ^ 2 / 2), Real.exp (x' i - 1 / 2) ≤ 1 / 4 ∧
+      (3 / 7 : ℝ) ≤ |softmax x' ⟨0, by decide⟩ - 1 / 2| := by
+  intro x' Sa
+  have ht_lo : (7 / 5 : ℝ) < |t| := by nlinarith [sq_abs t, abs_nonneg t]
+  have ht_hi : |t| < 3 / 2 := by nlinarith [sq_abs t, abs_nonneg t]
+  have hx'_bd : ∀ j, |x' j - 1 / 2| ≤ 3 := fun j => by
+    fin_cases j <;> simp only [x', Nat.one_ne_zero, ↓reduceIte] <;>
+      rw [abs_le] <;> constructor <;> linarith [abs_lt.mp ht_hi]
+  have hlow' : ∀ j, -(2 ^ 2 : ℝ) ≤ x' j - 1 / 2 := fun j => by linarith [(abs_le.mp (hx'_bd j)).1]
+  have hSa : Sa = 1889 / 2048 := by
+    simp only [Sa, Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, x', expApprox, Fin.val_zero,
+      ↓reduceIte, Fin.val_one, Nat.one_ne_zero]
+    linear_combination (2 * t ^ 2 + 79) / 256 * ht2
+  have h1Sa : |1 - Sa| = 159 / 2048 := by
+    rw [hSa]
+    norm_num
+  have hinv_le : expApprox 2 (x' ⟨0, by decide⟩ - 1 / 2) * (|1 - Sa| ^ (2 ^ r_inv) / Sa) ≤
+      159 / 2048 := by
+    have hp : |1 - Sa| ^ (2 ^ r_inv) ≤ 159 / 2048 := by
+      rw [h1Sa]
+      exact pow_le_of_le_one (by norm_num) (by norm_num) (pow_ne_zero _ two_ne_zero)
+    have hleSa : expApprox 2 (x' ⟨0, by decide⟩ - 1 / 2) ≤ Sa :=
+      Finset.single_le_sum (fun i _ => expApprox_nonneg (hlow' i)) (Finset.mem_univ _)
+    have he0 := expApprox_nonneg (hlow' ⟨0, by decide⟩)
+    rw [hSa] at hp hleSa ⊢
+    nlinarith [pow_nonneg (abs_nonneg (1 - (1889 / 2048 : ℝ))) (2 ^ r_inv)]
+  have hp : 0 < Real.exp (t - 1) + Real.exp (-t - 1) := by positivity
+  have hpair :
+      (∑ i : Fin (2 ^ 2 / 2), ((x' i - 1 / 2) ^ 2 / 2 ^ 2) * Real.exp (x' i - 1 / 2)) /
+        ∑ i : Fin (2 ^ 2 / 2), Real.exp (x' i - 1 / 2) ≤ 17 / 100 ∧
+      (3 / 7 : ℝ) ≤ |softmax x' ⟨0, by decide⟩ - 1 / 2| := by
+    rcases le_or_gt 0 t with ht | ht
+    · rw [abs_of_nonneg ht] at ht_lo ht_hi
+      have haux := snSmAnalytic_shifted_pos t ht_lo ht_hi
+      refine ⟨?_, haux.2.trans (le_trans (le_of_eq ?_) (le_abs_self _))⟩
+      · simpa only [Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, x', Fin.val_zero, Fin.val_one,
+          Nat.one_ne_zero, ↓reduceIte, sub_sub, show (1 : ℝ) + 1 / 2 = 3 / 2 by norm_num,
+          show (2 : ℝ) ^ 2 = 4 by norm_num] using haux.1
+      · simp only [softmax, Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, x', Fin.val_zero,
+          Fin.val_one, Nat.one_ne_zero, ↓reduceIte]
+        field_simp [hp.ne']
+        ring
+    · rw [abs_of_neg ht] at ht_lo ht_hi
+      have haux := snSmAnalytic_shifted_pos (-t) ht_lo ht_hi
+      refine ⟨?_, haux.2.trans (((le_of_eq ?_).trans (le_abs_self _)).trans_eq (abs_neg _))⟩
+      · simp only [Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, x', Fin.val_zero, Fin.val_one,
+          Nat.one_ne_zero, ↓reduceIte, sub_sub, show (1 : ℝ) + 1 / 2 = 3 / 2 by norm_num,
+          show (2 : ℝ) ^ 2 = 4 by norm_num]
+        simpa only [neg_neg, add_comm] using haux.1
+      · simp only [softmax, Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, x', Fin.val_zero,
+          Fin.val_one, Nat.one_ne_zero, ↓reduceIte, neg_neg]
+        field_simp [hp.ne']
+        ring
+  exact ⟨hx'_bd, hlow', by linarith, by linarith, hpair.2⟩
+
+private theorem snSoftmax_err_le (r_inv : ℕ) (hr : r_inv = 0 ∨ r_inv = 1) :
+    ckksSoftmaxErr (snParams 2) 2 r_inv 0 (1 / 2) (1 / 2)
+      (((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) < (2 : ℝ) ^ 22 ∧
+    ckksSoftmaxErr (snParams 2) 2 r_inv 0 3 (1 / 2)
+      (((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) < (2 : ℝ) ^ 25 := by
+  have ⟨he1, he3⟩ := snExp_bounds
+  have hp1 := Real.exp_pos (1 / 2 : ℝ)
+  have hp3 := Real.exp_pos (3 : ℝ)
+  rcases hr with rfl | rfl <;>
+    (simp only [ckksSoftmaxErr, ckksDivErr, ckksInvErr, ckksInvLoopErr, ckksTotalSumsErr,
+      dropLevelsErr, dropErr, ckksExpErr, repeatSquareErr, expBaseErr, linCombErr, mulRescaleErr,
+      rescaleNoise, snParams, Fin.sum_univ_one, Fin.prod_univ_zero, Fin.prod_univ_one]
+     constructor <;> norm_num <;> nlinarith)
+
+private theorem snSoftmax_shift_eq_one (r_inv : ℕ) (hr : r_inv = 0 ∨ r_inv = 1)
+    (rotErrLaw : PMF (Negacyclic ℤ (2 ^ 2)))
+    (hrot : r_inv ≠ 0 → ∀ e ∈ rotErrLaw.support, ∀ i, |e.coeffs i| ≤ (5 : ℤ))
+    (t : ℝ)
+    (hsh : (∀ j, (embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly j).im = 0) ∧
+      (embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly ⟨0, by decide⟩).re =
+        (2 : ℝ) ^ 34 * (t - 1) ∧
+      (embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly ⟨1, by decide⟩).re =
+        (2 : ℝ) ^ 34 * (-t - 1))
+    (hana :
+      let x' : Fin (2 ^ 2 / 2) → ℝ := fun j => if j.val = 0 then t - 1 else -t - 1
+      let Sa := ∑ i : Fin (2 ^ 2 / 2), expApprox 2 (x' i - 1 / 2)
+      (∀ j, |x' j - 1 / 2| ≤ 3) ∧ (∀ j, -(2 ^ 2 : ℝ) ≤ x' j - 1 / 2) ∧ |1 - Sa| ≤ 1 / 2 ∧
+        expApprox 2 (x' ⟨0, by decide⟩ - 1 / 2) * (|1 - Sa| ^ (2 ^ r_inv) / Sa) +
+          (∑ i : Fin (2 ^ 2 / 2), ((x' i - 1 / 2) ^ 2 / 2 ^ 2) * Real.exp (x' i - 1 / 2)) /
+            ∑ i : Fin (2 ^ 2 / 2), Real.exp (x' i - 1 / 2) ≤ 1 / 4 ∧
+        (3 / 7 : ℝ) ≤ |softmax x' ⟨0, by decide⟩ - 1 / 2|) :
+    (ckksSoftmaxDecodeErrorGame (snParams 2) 2 r_inv 0 witMaxSortCoinLaw
+      (witMaxSortCoinLaw.map (· + snSmShiftPoly)) (fun _ => witMaxSortCoinLaw) rotErrLaw
+      (1 / 2) (fun _ => 0) (1 / 6)).succProbability = 1 := by
+  have hE2 := (snSoftmax_err_le r_inv hr).2
+  have he3 := snExp_bounds.2
+  obtain ⟨hreal, hr0, hr1⟩ := hsh
+  obtain ⟨hx', hlow', hMy', hana', hgap⟩ := hana
+  have hxeq : ∀ j : Fin (2 ^ 2 / 2), (0 : ℝ) +
+      (embedInt (pow_ne_zero 2 two_ne_zero) snSmShiftPoly j).re /
+        (snParams 2).Δ (0 + 1 + r_inv + 2 + 1) = if j.val = 0 then t - 1 else -t - 1 := by
+    intro j
+    fin_cases j <;> simp only [zero_add, snParams, Nat.one_ne_zero, ↓reduceIte, hr0, hr1] <;>
+      field_simp
+  have hprod : ∏ i : Fin r_inv, (1 + (1 / 2 : ℝ) ^ (2 ^ i.val)) ≤ 3 / 2 := by
+    rcases hr with rfl | rfl <;> simp <;> norm_num
+  have hΔ0 : (snParams 2).Δ 0 = (2 : ℝ) ^ 34 := rfl
+  have hq0 : ((snParams 2).q 0 : ℝ) = (2 : ℝ) ^ 44 := by norm_num [snParams]
+  refine succProbability_ckksSoftmaxDecodeErrorGame_shift_eq_one (snParams 2) witMaxSortCoinLaw
+    witMaxSortCoinLaw (fun _ => witMaxSortCoinLaw) rotErrLaw (1 / 2) (fun _ => 0) snSmShiftPoly
+    ⟨0, by decide⟩ (M_y := 1 / 2) (E_in := ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) hreal
+    (fun j => by simpa only [hxeq j] using hx' j)
+    (fun j => by simpa only [hxeq j] using hlow' j)
+    (fun _ => by simpa only [hxeq] using hMy') (by
+      rw [hΔ0, hq0]
+      nlinarith [Real.exp_pos (3 : ℝ)]) ?_
+    snCoinPolyLaw_supp
+    (fun p hp => norm_embedInt_le (pow_ne_zero 2 two_ne_zero) p fun i => by
+      exact_mod_cast snCoinPolyLaw_supp p hp i)
+    (fun _ => snCoinPolyLaw_supp) (fun _ hne => hrot hne)
+  have hsx : softmax (fun _ : Fin (2 ^ 2 / 2) => (0 : ℝ)) ⟨0, by decide⟩ = 1 / 2 := by
+    simp only [softmax, Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, Real.exp_zero]
+    norm_num
+  dsimp only at hana' ⊢
+  simp only [hxeq, hsx, hΔ0, ↓reduceIte] at hana' ⊢
+  linarith
+
+-- Non-degenerate `m = 2, r_exp = 2, r_inv = 1` softmax witness: `< 1` and exact `= 1`.
+private example :
+    (ckksSoftmaxDecodeErrorGame (snParams 2) 2 1 0 witMaxSortCoinLaw witMaxSortCoinLaw
+      (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw (1 / 2) (fun _ => 0) (1 / 6)).succProbability
+        < 1 ∧
+    (ckksSoftmaxDecodeErrorGame (snParams 2) 2 1 0 witMaxSortCoinLaw
+      (witMaxSortCoinLaw.map (· + snSmShiftPoly)) (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw
+      (1 / 2) (fun _ => 0) (1 / 6)).succProbability = 1 := by
+  have hE1 := (snSoftmax_err_le 1 (Or.inr rfl)).1
+  have he1 := snExp_bounds.1
+  have hsum : ∑ k : Fin (1 + 2 + 1), (snParams 2).ksLen (0 + 1 + k.val) = 60 := by decide
+  refine ⟨lt_of_le_of_lt (succProbability_ckksSoftmaxDecodeErrorGame_le_of_subgaussian
+      (B_in := 5) (snParams 2) witCoin (fun _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1
+      witCoin (fun _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1
+      witCoin (fun _ _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1
+      witCoin (fun _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1
+      (1 / 2) (fun _ => 0) (B := 1 / 2) (M_y := 1 / 2) (ε_out := 1 / 6) (fun _ => by norm_num)
+      (fun _ => by norm_num) (fun _ _ => (snSmAnalytic_unshifted 1 ⟨0, by decide⟩).1)
+      (fun _ => by
+        rw [show (snParams 2).Δ 0 = (2 : ℝ) ^ 34 from rfl,
+          show ((snParams 2).q 0 : ℝ) = (2 : ℝ) ^ 44 by norm_num [snParams], Fin.prod_univ_one]
+        norm_num
+        linarith)
+      (fun j => by
+        have ha := (snSmAnalytic_unshifted 1 j).2
+        rw [show (snParams 2).Δ 0 = (2 : ℝ) ^ 34 from rfl]
+        linarith)
+      (fun _ => snSubgaussian) (fun _ => snSubgaussian) (fun _ _ => snSubgaussian)
+      (fun _ _ => snSubgaussian))
+      (by
+        rw [hsum]
+        simp only [snParams, Nat.reduceEqDiff, ↓reduceIte, ne_eq, not_false_eq_true, ← add_mul,
+          ← Nat.cast_add]
+        exact snTail_lt_one _ (by decide)),
+    snSoftmax_shift_eq_one 1 (Or.inr rfl) witMaxSortCoinLaw (fun _ => snCoinPolyLaw_supp) _
+      snSmShiftPoly_embed (snSmAnalytic_shifted 1 _ snU_embed.1)⟩
+
+-- Rotation-free `r_inv = 0` softmax boundary (`m = 2, r_exp = 2`, arbitrary `rotErrLaw`).
+private example (rotErrLaw : PMF (Negacyclic ℤ (2 ^ 2))) :
+    (ckksSoftmaxDecodeErrorGame (snParams 2) 2 0 0 witMaxSortCoinLaw witMaxSortCoinLaw
+      (fun _ => witMaxSortCoinLaw) rotErrLaw (1 / 2) (fun _ => 0) (1 / 6)).succProbability < 1 ∧
+    (ckksSoftmaxDecodeErrorGame (snParams 2) 2 0 0 witMaxSortCoinLaw
+      (witMaxSortCoinLaw.map (· + snSmShiftPoly)) (fun _ => witMaxSortCoinLaw) rotErrLaw
+      (1 / 2) (fun _ => 0) (1 / 6)).succProbability = 1 := by
+  have hE1 := (snSoftmax_err_le 0 (Or.inl rfl)).1
+  have he1 := snExp_bounds.1
+  refine ⟨lt_of_le_of_lt (succProbability_ckksSoftmaxDecodeErrorGame_le (snParams 2)
+      witMaxSortCoinLaw witMaxSortCoinLaw (fun _ => witMaxSortCoinLaw) rotErrLaw (1 / 2)
+      (fun _ => 0) (B := 1 / 2) (M_y := 1 / 2) (E_in := ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ))
+      (ε_out := 1 / 6) (fun _ => by norm_num) (fun _ => by norm_num) (fun _ h => absurd rfl h)
+      (fun _ => by
+        rw [show (snParams 2).Δ 0 = (2 : ℝ) ^ 34 from rfl,
+          show ((snParams 2).q 0 : ℝ) = (2 : ℝ) ^ 44 by norm_num [snParams], Fin.prod_univ_zero]
+        norm_num
+        linarith)
+      (fun j => by
+        have ha := (snSmAnalytic_unshifted 0 j).2
+        rw [show (snParams 2).Δ 0 = (2 : ℝ) ^ 34 from rfl]
+        linarith)
+      _ _ 100 _ (fun _ => toOuterMeasure_polyOfCoeffLaw_mul_le witCoin _ 1 5 snSubgaussian)
+      (fun _ => toOuterMeasure_embed_poly_le _ witCoin 1 snSubgaussian)
+      (fun _ _ => toOuterMeasure_polyOfCoeffLaw_mul_le witCoin _ 1 5 snSubgaussian)
+      (fun _ h => absurd rfl h))
+      (by
+        simp only [Nat.reduceEqDiff, ↓reduceIte, ne_eq, not_true_eq_false, add_zero, ← mul_assoc,
+          ← Finset.sum_mul, ← Nat.cast_sum, ← Nat.cast_mul, snParams, ← add_mul, ← Nat.cast_add]
+        exact snTail_lt_one _ (by decide)),
+    snSoftmax_shift_eq_one 0 (Or.inl rfl) rotErrLaw (fun h => absurd rfl h) _
+      snSmShiftPoly_embed (snSmAnalytic_shifted 0 _ snU_embed.1)⟩
+
+-- Single-slot `m = 1` rotation-free softmax boundary (`r_inv = 1`, arbitrary `rotLaw₁`).
+private example (rotLaw₁ : PMF (Negacyclic ℤ (2 ^ 1))) :
+    (ckksSoftmaxDecodeErrorGame (snParams 1) 0 1 0 (PMF.pure 0) (PMF.pure 0)
+      (fun _ => PMF.pure 0) rotLaw₁ 0 (fun _ => 0) 1).succProbability = 0 := by
+  have hz0 : ∀ e ∈ (PMF.pure (0 : Negacyclic ℤ (2 ^ 1))).support,
+      ∀ i, |e.coeffs i| ≤ ((snParams 1).kskBound : ℤ) := fun e he i => by
+    obtain rfl := (PMF.mem_support_pure_iff _ _).mp he
+    simp [snParams]
+  have hE : ckksSoftmaxErr (snParams 1) 0 1 0 0 0 (((2 ^ 1 : ℕ) : ℝ) / 2 + 0) < (2 : ℝ) ^ 20 := by
+    simp only [ckksSoftmaxErr, ckksDivErr, ckksInvErr, ckksInvLoopErr, ckksTotalSumsErr,
+      dropLevelsErr, dropErr, ckksExpErr, repeatSquareErr, expBaseErr, linCombErr, mulRescaleErr,
+      rescaleNoise, snParams, Fin.sum_univ_one, Fin.prod_univ_one, Real.exp_zero]
+    norm_num
+  refine le_antisymm ?_ zero_le
+  simpa only [Nat.one_ne_zero, ↓reduceIte, mul_zero, Finset.sum_const_zero, add_zero,
+    Nat.sub_self, Nat.cast_zero, zero_mul, ite_self] using
+    succProbability_ckksSoftmaxDecodeErrorGame_le (r_exp := 0) (r_inv := 1) (ℓ := 0) (snParams 1)
+      (PMF.pure 0) (PMF.pure 0) (fun _ => PMF.pure 0) rotLaw₁ 0 (fun _ => 0) (B := 0) (M_y := 0)
+      (E_in := 0) (ε_out := 1) (fun _ => by norm_num) (fun _ => by norm_num)
+      (fun _ _ => by simp [expApprox])
+      (fun _ => by
+        rw [show (snParams 1).Δ 0 = (2 : ℝ) ^ 34 from rfl,
+          show ((snParams 1).q 0 : ℝ) = (2 : ℝ) ^ 44 by norm_num [snParams], Fin.prod_univ_one,
+          Real.exp_zero]
+        norm_num
+        linarith)
+      (fun _ => by
+        simp only [Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_one, expApprox,
+          show (snParams 1).Δ 0 = (2 : ℝ) ^ 34 from rfl]
+        norm_num
+        linarith)
+      0 0 100 (fun _ => 0) (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hz0)
+      (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he _ => by
+        obtain rfl := (PMF.mem_support_pure_iff _ _).mp he
+        simp)
+      (fun _ _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hz0)
+      (fun h _ => absurd h (by decide))
+
+private theorem snLN_errs_lt :
+    let E_in := ((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)
+    ckksRmsNormErr (snParams 2) 1 0 (1 / 2) 2 (1 / 2) (1 / 2) E_in < (2 : ℝ) ^ 26 ∧
+    ckksLayerNormErr (snParams 2) 1 0 (1 / 2) 2 (1 / 2) (1 / 2) E_in < (2 : ℝ) ^ 26 ∧
+    ckksRmsNormErr (snParams 2) 0 0 (1 / 2) 2 (1 / 2) (1 / 2) E_in < (2 : ℝ) ^ 26 := by
+  have hsqrt2_nn : (0 : ℝ) ≤ Real.sqrt 2 := Real.sqrt_nonneg 2
+  have hsqrt2_lo : (1 : ℝ) ≤ Real.sqrt 2 := by nlinarith [Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+  have hsqrt2_hi : Real.sqrt 2 ≤ 2 := by nlinarith [Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+  have hinv_le : (Real.sqrt 2)⁻¹ ≤ 1 := inv_le_one_of_one_le₀ hsqrt2_lo
+  have hinv_nn : (0 : ℝ) ≤ (Real.sqrt 2)⁻¹ := inv_nonneg.mpr hsqrt2_nn
+  have hsqrt2_abs : |Real.sqrt 2| = Real.sqrt 2 := abs_of_nonneg hsqrt2_nn
+  refine ⟨?_, ?_, ?_⟩ <;>
+    (simp only [ckksLayerNormErr, ckksRmsNormErr, ckksInvSqrtErr, ckksWilkesLoopErr,
+      ckksTotalSumsErr, dropLevelsErr, dropErr, linCombErr, mulRescaleErr, rescaleNoise,
+      snParams, one_ne_zero, ↓reduceIte, Fin.sum_univ_one]
+     norm_num
+     simp only [hsqrt2_abs]
+     nlinarith)
+
+private theorem snLN_shift_gap (t : ℝ) (ht2 : t ^ 2 = 2) :
+    let x' : Fin (2 ^ 2 / 2) → ℝ := fun j => if j.val = 0 then t else -t
+    (∀ j, |x' j| ≤ 2) ∧
+      (∑ i : Fin (2 ^ 2 / 2), x' i) / (2 ^ 2 / 2 : ℕ) = 0 ∧
+      (∑ i : Fin (2 ^ 2 / 2), x' i ^ 2) / (2 ^ 2 / 2 : ℕ) + 1 = 3 ∧
+      (4 / 5 : ℝ) < |rmsNorm 1 x' ⟨0, by decide⟩ - 0| ∧
+      |rmsNorm 1 x' ⟨0, by decide⟩| * (1 / 2 : ℝ) ≤ 1 / 2 := by
+  intro x'
+  have ht_abs : |t| ≤ 2 := by nlinarith [sq_abs t, abs_nonneg t]
+  have hx_bd : ∀ j, |x' j| ≤ 2 := fun j => by
+    fin_cases j <;> simp only [x', Nat.one_ne_zero, ↓reduceIte, abs_neg] <;> exact ht_abs
+  have hmean : (∑ i : Fin (2 ^ 2 / 2), x' i) / (2 ^ 2 / 2 : ℕ) = 0 := by
+    simp only [Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, x', Fin.val_zero, Fin.val_one,
+      Nat.one_ne_zero, ↓reduceIte]
+    ring
+  have hms : (∑ i : Fin (2 ^ 2 / 2), x' i ^ 2) / (2 ^ 2 / 2 : ℕ) + 1 = 3 := by
+    simp only [Nat.reducePow, Nat.reduceDiv, Fin.sum_univ_two, x', Fin.val_zero, Fin.val_one,
+      Nat.one_ne_zero, ↓reduceIte, neg_sq, ht2]
+    norm_num
+  have hrms_sq : |rmsNorm 1 x' ⟨0, by decide⟩| ^ 2 = 2 / 3 := by
+    rw [rmsNorm, hms, sq_abs, div_pow, Real.sq_sqrt (by norm_num)]
+    simp only [x', ↓reduceIte, ht2]
+  have hgt : (4 / 5 : ℝ) < |rmsNorm 1 x' ⟨0, by decide⟩ - 0| := by
+    rw [sub_zero]
+    nlinarith [abs_nonneg (rmsNorm 1 x' ⟨0, by decide⟩)]
+  have hle1 : |rmsNorm 1 x' ⟨0, by decide⟩| ≤ 1 := by
+    nlinarith [abs_nonneg (rmsNorm 1 x' ⟨0, by decide⟩)]
+  exact ⟨hx_bd, hmean, hms, hgt, by linarith⟩
+
+private theorem snLN_ksLen_sum_r1 : ∑ k : Fin (2 * 1 + 1),
+    (snParams 2).ksLen (if k.val = 0 then 0 + 1
+      else if k.val = 1 then 0 + 2
+      else if k.val < 2 * 1 then 0 + 2 + k.val
+      else 0 + 2 * 1 + 3) = 47 := by decide
+
+private theorem snLN_r1_common :
+    let x' : Fin (2 ^ 2 / 2) → ℝ := fun j =>
+      if j.val = 0 then (embedInt (pow_ne_zero 2 two_ne_zero) snU ⟨0, by decide⟩).re
+      else -(embedInt (pow_ne_zero 2 two_ne_zero) snU ⟨0, by decide⟩).re
+    (∀ j, (embedInt (pow_ne_zero 2 two_ne_zero) snLNShiftPoly j).im = 0) ∧
+    (∀ k j, (0 : ℝ) +
+      (embedInt (pow_ne_zero 2 two_ne_zero) snLNShiftPoly j).re / (snParams 2).Δ k = x' j) ∧
+    (∀ j, |x' j| ≤ 2) ∧
+    (∑ i : Fin (2 ^ 2 / 2), x' i) / (2 ^ 2 / 2 : ℕ) = 0 ∧
+    (∑ i : Fin (2 ^ 2 / 2), x' i ^ 2) / (2 ^ 2 / 2 : ℕ) + 1 = 3 ∧
+    (4 / 5 : ℝ) < |rmsNorm 1 x' ⟨0, by decide⟩ - 0| ∧
+    |rmsNorm 1 x' ⟨0, by decide⟩| * (1 / 2 : ℝ) ≤ 1 / 2 ∧
+    Real.sqrt (1 / 2 : ℝ) * (Real.sqrt (1 / 2 : ℝ))⁻¹ = 1 ∧
+    (snParams 2).Δ 0 = (2 : ℝ) ^ 34 ∧
+    ((snParams 2).q 0 : ℝ) = (2 : ℝ) ^ 44 ∧
+    rmsNorm 1 (fun _ : Fin (2 ^ 2 / 2) => (0 : ℝ)) ⟨0, by decide⟩ = 0 ∧
+    (∀ p ∈ witMaxSortCoinLaw.support, ∀ j : Fin (2 ^ 2 / 2),
+      ‖embedInt (pow_ne_zero 2 two_ne_zero) p j‖ ≤ ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) := by
+  obtain ⟨hreal, hr0, hr1⟩ := snLNShiftPoly_embed
+  obtain ⟨hx', hmean, hms', hgt, hle⟩ := snLN_shift_gap _ snU_embed.1
+  refine ⟨hreal, fun k j => ?_, hx', hmean, hms', hgt, hle,
+    mul_inv_cancel₀ (Real.sqrt_pos.mpr (by norm_num)).ne', rfl, by norm_num [snParams],
+    by simp [rmsNorm], fun p hp => norm_embedInt_le (pow_ne_zero 2 two_ne_zero) p fun i => by
+      exact_mod_cast snCoinPolyLaw_supp p hp i⟩
+  fin_cases j <;> simp only [zero_add, snParams, Nat.one_ne_zero, ↓reduceIte, hr0, hr1] <;>
+    field_simp
+
+-- Non-degenerate `m = 2, r = 1, ℓ = 0, s = 1/2, ε = 1, x = 0, ε_out = 1/2` RMSNorm witness:
+-- `< 1` under fair `±1` coin laws (`σ = 1`, `B = 5`) and exact `= 1` under `snLNShiftPoly`.
+private example :
+    (ckksRmsNormDecodeErrorGame (snParams 2) 1 0 witMaxSortCoinLaw witMaxSortCoinLaw
+      (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw (1 / 2) 1 (fun _ => 0) (1 / 2)).succProbability
+        < 1 ∧
+    (ckksRmsNormDecodeErrorGame (snParams 2) 1 0 witMaxSortCoinLaw
+      (witMaxSortCoinLaw.map (· + snLNShiftPoly)) (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw
+      (1 / 2) 1 (fun _ => 0) (1 / 2)).succProbability = 1 := by
+  obtain ⟨hreal, hxeq, hx', -, hms', hgt, hle, hinv_eq, hΔ0, hq0, hrms0, hin_e⟩ := snLN_r1_common
+  have hER := snLN_errs_lt.1
+  have hnowrap : (snParams 2).Δ 0 * (2 * (Real.sqrt (1 / 2) *
+      (if (1 : ℕ) = 0 then 1 else (Real.sqrt (1 / 2))⁻¹))) +
+      ckksRmsNormErr (snParams 2) 1 0 (1 / 2) 2 (1 / 2) (1 / 2)
+        (((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) < ((snParams 2).q 0 : ℝ) / 2 := by
+    simp only [one_ne_zero, ↓reduceIte, hinv_eq, mul_one, hΔ0, hq0]
+    linarith
+  refine ⟨lt_of_le_of_lt (succProbability_ckksRmsNormDecodeErrorGame_le_of_subgaussian
+      (r := 1) (ℓ := 0) (B_in := 5) (snParams 2) witCoin
+      (fun _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1
+      witCoin (fun _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1
+      witCoin (fun _ _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1
+      witCoin (fun _ => Cslib.Probability.PMF.uniformOfFintype Bool) 1 (1 / 2) 1 (fun _ => 0)
+      (B := 2) (c_lo := 1 / 2) (M_b := 1 / 2) (ε_out := 1 / 2) (fun _ => by norm_num)
+      (fun _ => by norm_num) (fun _ h => absurd h one_ne_zero) (fun _ _ => by norm_num)
+      (fun _ _ => by norm_num) (fun _ _ => by norm_num) (fun _ _ => by norm_num)
+      (fun _ => hnowrap)
+      (fun _ => by
+        simp only [rmsNorm, zero_div, abs_zero, zero_mul, add_zero, hΔ0]
+        linarith)
+      (fun _ => snSubgaussian) (fun _ => snSubgaussian) (fun _ _ => snSubgaussian)
+      (fun _ _ => snSubgaussian))
+      (by
+        rw [snLN_ksLen_sum_r1]
+        simp only [snParams, Nat.reduceEqDiff, ↓reduceIte, ne_eq, not_false_eq_true, ← add_mul,
+          ← Nat.cast_add]
+        exact snTail_lt_one _ (by decide)),
+    succProbability_ckksRmsNormDecodeErrorGame_shift_eq_one (r := 1) (ℓ := 0) (snParams 2)
+      witMaxSortCoinLaw witMaxSortCoinLaw (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw (1 / 2) 1
+      (fun _ => 0) snLNShiftPoly ⟨0, by decide⟩ (B := 2) (c_lo := 1 / 2) (M_b := 1 / 2)
+      (E_in := ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) (by norm_num) hreal
+      (fun j => by simpa only [hxeq] using hx' j) (fun h => absurd h one_ne_zero)
+      (fun _ => by norm_num)
+      (fun _ => by
+        simp only [hxeq, hms']
+        norm_num)
+      (fun _ => by
+        simp only [hxeq, hms']
+        norm_num)
+      (fun _ => by
+        simp only [hxeq, hms']
+        norm_num)
+      hnowrap
+      (by
+        dsimp only
+        simp only [hxeq, hrms0, hΔ0]
+        rw [hms', show |(1 / 2 : ℝ) * 3 - 1| ^ 2 ^ 1 = 1 / 4 by norm_num, sub_zero,
+          show ((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ) = 22 by norm_num,
+          show (2 : ℝ) ^ 34 = 17179869184 by norm_num]
+        rw [sub_zero] at hgt
+        norm_num at hER
+        linarith [hgt, hle])
+      snCoinPolyLaw_supp hin_e (fun _ => snCoinPolyLaw_supp) (fun _ _ => snCoinPolyLaw_supp)⟩
+
+-- Non-degenerate `m = 2, r = 1, ℓ = 0, s = 1/2, ε = 1, x = 0, ε_out = 1/2` LayerNorm witness:
+-- `< 1` under fair `±1` coin laws (`σ = 1`, `B = 5`) and exact `= 1` under `snLNShiftPoly`.
+private example :
+    (ckksLayerNormDecodeErrorGame (snParams 2) 1 0 witMaxSortCoinLaw witMaxSortCoinLaw
+      (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw witMaxSortCoinLaw (1 / 2) 1 (fun _ => 0)
+      (1 / 2)).succProbability < 1 ∧
+    (ckksLayerNormDecodeErrorGame (snParams 2) 1 0 witMaxSortCoinLaw
+      (witMaxSortCoinLaw.map (· + snLNShiftPoly)) (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw
+      witMaxSortCoinLaw (1 / 2) 1 (fun _ => 0) (1 / 2)).succProbability = 1 := by
+  obtain ⟨hreal, hxeq, hx', hmean, hms', hgt, hle, hinv_eq, hΔ0, hq0, hrms0, hin_e⟩ :=
+    snLN_r1_common
+  have hEL := snLN_errs_lt.2.1
+  have hnowrap : (snParams 2).Δ 0 * ((2 * 2) * (Real.sqrt (1 / 2) *
+      (if (1 : ℕ) = 0 then 1 else (Real.sqrt (1 / 2))⁻¹))) +
+      ckksLayerNormErr (snParams 2) 1 0 (1 / 2) 2 (1 / 2) (1 / 2)
+        (((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) < ((snParams 2).q 0 : ℝ) / 2 := by
+    simp only [one_ne_zero, ↓reduceIte, hinv_eq, mul_one, hΔ0, hq0]
+    linarith
+  let uB : Fin (2 ^ 2) → PMF Bool := fun _ => Cslib.Probability.PMF.uniformOfFintype Bool
+  refine ⟨lt_of_le_of_lt (succProbability_ckksLayerNormDecodeErrorGame_le_of_subgaussian
+      (r := 1) (ℓ := 0) (B_in := 5) (snParams 2) witCoin uB 1 witCoin uB 1
+      witCoin (fun _ => uB) 1 witCoin uB 1 witCoin uB 1 (1 / 2) 1 (fun _ => 0)
+      (B := 2) (c_lo := 1 / 2) (M_b := 1 / 2) (ε_out := 1 / 2) (fun _ => by norm_num)
+      (fun _ => by norm_num) (fun _ h => absurd h one_ne_zero) (fun _ _ => by norm_num)
+      (fun _ _ => by norm_num) (fun _ _ => by norm_num) (fun _ _ => by norm_num)
+      (fun _ => hnowrap)
+      (fun _ => by
+        simp only [layerNorm, rmsNorm, sub_zero, Finset.sum_const_zero, zero_div, hΔ0]
+        linarith)
+      (fun _ => snSubgaussian) (fun _ => snSubgaussian) (fun _ _ => snSubgaussian)
+      (fun _ => snSubgaussian) (fun _ _ => snSubgaussian))
+      (by
+        rw [snLN_ksLen_sum_r1]
+        simp only [snParams, Nat.reduceEqDiff, ↓reduceIte, ne_eq, not_false_eq_true, ← add_mul,
+          ← Nat.cast_add]
+        exact snTail_lt_one _ (by decide)),
+    succProbability_ckksLayerNormDecodeErrorGame_shift_eq_one (r := 1) (ℓ := 0) (snParams 2)
+      witMaxSortCoinLaw witMaxSortCoinLaw (fun _ => witMaxSortCoinLaw) witMaxSortCoinLaw
+      witMaxSortCoinLaw (1 / 2) 1 (fun _ => 0) snLNShiftPoly ⟨0, by decide⟩ (B := 2)
+      (c_lo := 1 / 2) (M_b := 1 / 2) (E_in := ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) (by norm_num) hreal
+      (fun j => by simpa only [hxeq] using hx' j) (fun h => absurd h one_ne_zero)
+      (fun _ => by norm_num)
+      (fun _ => by
+        dsimp only
+        simp only [hxeq, hmean, sub_zero, hms']
+        norm_num)
+      (fun _ => by
+        dsimp only
+        simp only [hxeq, hmean, sub_zero, hms']
+        norm_num)
+      (fun _ => by
+        dsimp only
+        simp only [hxeq, hmean, sub_zero, hms']
+        norm_num)
+      hnowrap
+      (by
+        dsimp only
+        simp only [hxeq, layerNorm, hmean, sub_zero, Finset.sum_const_zero, zero_div, hΔ0, hms',
+          hrms0, show |(1 / 2 : ℝ) * 3 - 1| ^ 2 ^ 1 = 1 / 4 by norm_num,
+          show ((2 ^ 2 : ℕ) : ℝ) / 2 + ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ) = 22 by norm_num,
+          show (2 : ℝ) ^ 34 = 17179869184 by norm_num]
+        rw [sub_zero] at hgt
+        norm_num at hEL
+        linarith [hgt, hle])
+      snCoinPolyLaw_supp hin_e (fun _ => snCoinPolyLaw_supp) (fun _ => snCoinPolyLaw_supp)
+      (fun _ _ => snCoinPolyLaw_supp)⟩
+
+-- Rotation-free `r = 0, m = 2` RMSNorm boundary accepting any universal unbounded `rotAny`.
+private example (rotAny : PMF (Negacyclic ℤ (2 ^ 2))) :
+    (ckksRmsNormDecodeErrorGame (snParams 2) 0 0 witMaxSortCoinLaw witMaxSortCoinLaw
+      (fun _ => witMaxSortCoinLaw) rotAny (1 / 2) 1 (fun _ => 0) (1 / 2)).succProbability < 1 := by
+  have hER0 := snLN_errs_lt.2.2
+  have hsum0 : ∑ k : Fin (2 * 0 + 1),
+      (snParams 2).ksLen (if k.val = 0 then 0 + 1
+        else if k.val = 1 then 0 + 2
+        else if k.val < 2 * 0 then 0 + 2 + k.val
+        else 0 + 2 * 0 + 3) = 9 := by decide
+  refine lt_of_le_of_lt (succProbability_ckksRmsNormDecodeErrorGame_le (snParams 2)
+    witMaxSortCoinLaw witMaxSortCoinLaw (fun _ => witMaxSortCoinLaw) rotAny (1 / 2) 1 (fun _ => 0)
+    (B := 2) (c_lo := 1 / 2) (M_b := 1 / 2) (E_in := ((2 ^ 2 : ℕ) : ℝ) * (5 : ℕ)) (ε_out := 1 / 2)
+    (fun _ => by norm_num) (fun _ => by norm_num) (fun _ _ => by norm_num)
+    (fun _ h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+    (fun _ h => absurd rfl h)
+    (fun _ => by
+      simp only [↓reduceIte, mul_one, show (snParams 2).Δ 0 = (2 : ℝ) ^ 34 from rfl,
+        show ((snParams 2).q 0 : ℝ) = (2 : ℝ) ^ 44 by norm_num [snParams]]
+      nlinarith [Real.sqrt_le_one.mpr (by norm_num : (1 / 2 : ℝ) ≤ 1)])
+    (fun _ => by
+      simp only [rmsNorm, zero_div, abs_zero, zero_mul, add_zero,
+        show (snParams 2).Δ 0 = (2 : ℝ) ^ 34 from rfl]
+      linarith)
+    _ _ 100 _ (fun _ => toOuterMeasure_polyOfCoeffLaw_mul_le witCoin _ 1 5 snSubgaussian)
+    (fun _ => toOuterMeasure_embed_poly_le _ witCoin 1 snSubgaussian)
+    (fun _ _ => toOuterMeasure_polyOfCoeffLaw_mul_le witCoin _ 1 5 snSubgaussian)
+    (fun _ h => absurd rfl h)) ?_
+  have hrew : (if (2 : ℕ) = 0 then (0 : ℝ≥0)
+      else ((2 ^ 2 : ℕ) : ℝ≥0) *
+          Real.toNNReal (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2))) +
+        ((2 ^ 2 : ℕ) : ℝ≥0) *
+          Real.toNNReal (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2))) +
+        ∑ k : Fin (2 * 0 + 1),
+          ((snParams 2).ksLen (if k.val = 0 then 0 + 1
+            else if k.val = 1 then 0 + 2
+            else if k.val < 2 * 0 then 0 + 2 + k.val
+            else 0 + 2 * 0 + 3) : ℝ≥0) *
+            (((2 ^ 2 : ℕ) : ℝ≥0) *
+              Real.toNNReal (2 *
+                Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2)))) +
+        if (0 : ℕ) ≠ 0 then ((2 - 1 : ℕ) : ℝ≥0) *
+          ((snParams 2).ksLen (0 + 2 * 0 + 2) : ℝ≥0) * 100 else 0) =
+      ((44 : ℕ) : ℝ≥0) *
+        Real.toNNReal (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2))) := by
+    simp only [Nat.reduceEqDiff, ↓reduceIte, ne_eq, not_true_eq_false, add_zero,
+      ← mul_assoc, ← Finset.sum_mul, ← Nat.cast_sum]
+    rw [hsum0]
+    ring
+  rw [hrew]
+  exact snTail_lt_one 44 (by decide)
+
+-- Single-slot `m = 1` rotation-free LayerNorm boundary accepting arbitrary `rotM₁, rotR₁`.
+private example (rotM₁ rotR₁ : PMF (Negacyclic ℤ (2 ^ 1))) :
+    (ckksLayerNormDecodeErrorGame (snParams 1) 1 0 (PMF.pure 0) (PMF.pure 0)
+      (fun _ => PMF.pure 0) rotM₁ rotR₁ (1 / 2) 1 (fun _ => 0) 1).succProbability = 0 := by
+  have hz1 : ∀ e ∈ (PMF.pure (0 : Negacyclic ℤ (2 ^ 1))).support,
+      ∀ i, |e.coeffs i| ≤ ((snParams 1).kskBound : ℤ) := fun e he i => by
+    obtain rfl := (PMF.mem_support_pure_iff _ _).mp he
+    simp [snParams]
+  have hsqrt2_nn : (0 : ℝ) ≤ Real.sqrt 2 := Real.sqrt_nonneg 2
+  have hsqrt2_lo : (1 : ℝ) ≤ Real.sqrt 2 := by nlinarith [Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+  have hsqrt2_hi : Real.sqrt 2 ≤ 2 := by nlinarith [Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2)]
+  have hinv_le : (Real.sqrt 2)⁻¹ ≤ 1 := inv_le_one_of_one_le₀ hsqrt2_lo
+  have hinv_nn : (0 : ℝ) ≤ (Real.sqrt 2)⁻¹ := inv_nonneg.mpr hsqrt2_nn
+  have hE1 : ckksLayerNormErr (snParams 1) 1 0 (1 / 2) 0 (1 / 2) (1 / 2)
+      (((2 ^ 1 : ℕ) : ℝ) / 2 + 0) < (2 : ℝ) ^ 26 := by
+    simp only [ckksLayerNormErr, ckksRmsNormErr, ckksInvSqrtErr, ckksWilkesLoopErr,
+      ckksTotalSumsErr, dropLevelsErr, dropErr, linCombErr, mulRescaleErr, rescaleNoise,
+      snParams, one_ne_zero, ↓reduceIte, Fin.sum_univ_one]
+    norm_num
+    simp only [abs_of_nonneg hsqrt2_nn]
+    nlinarith
+  refine le_antisymm ?_ zero_le
+  simpa only [Nat.one_ne_zero, ↓reduceIte, mul_zero, Finset.sum_const_zero, add_zero,
+    Nat.sub_self, Nat.cast_zero, zero_mul, ite_self] using
+    succProbability_ckksLayerNormDecodeErrorGame_le (r := 1) (ℓ := 0) (snParams 1)
+      (PMF.pure 0) (PMF.pure 0) (fun _ => PMF.pure 0) rotM₁ rotR₁ (1 / 2) 1 (fun _ => 0)
+      (B := 0) (c_lo := 1 / 2) (M_b := 1 / 2) (E_in := 0) (ε_out := 1)
+      (fun _ => by norm_num) (fun _ => by norm_num) (fun _ h => absurd h one_ne_zero)
+      (fun _ _ => by norm_num) (fun _ _ => by norm_num) (fun _ _ => by norm_num)
+      (fun _ _ => by norm_num)
+      (fun _ => by
+        simp only [mul_zero, zero_mul, zero_add,
+          show ((snParams 1).q 0 : ℝ) = (2 : ℝ) ^ 44 by norm_num [snParams]]
+        linarith)
+      (fun _ => by
+        simp only [layerNorm, rmsNorm, sub_zero, Finset.sum_const_zero, zero_div,
+          show (snParams 1).Δ 0 = (2 : ℝ) ^ 34 from rfl]
+        norm_num
+        linarith)
+      0 0 100 100 (fun _ => 0) (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hz1)
+      (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he _ => by
+        obtain rfl := (PMF.mem_support_pure_iff _ _).mp he
+        simp)
+      (fun _ _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hz1)
+      (fun h => absurd h (by decide)) (fun h _ => absurd h (by decide))
+
+end SoftmaxAndLayerNormNoiseWitnesses
 
 end CslibFrontierTests.Crypto.CKKS

@@ -16,7 +16,9 @@ import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Probability.PMF.BindFailure
+import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Tactic.PMFSwap
+import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
@@ -66,6 +68,13 @@ No `CslibFrontierResults/` entry is claimed.
   and contiguous relinearization-key window to expose `P.ValidRelinKeys`.
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_sparseRelin_bind_le`: sparse-window specialization
   dropping unread `PMF.pure 0` gap levels outside the range of a map `toWin : Fin n → Fin (w + 1)`.
+* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_powFiveRot_bind_le`: peels conditional power-of-5
+  rotation keys on `Fin (m - 1)` at level `lvl` when `active = true` (or the all-zero key family
+  when `active = false`).
+* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_enc_no_err_le`,
+  `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_enc_shift_zero`: peel uniform fresh masks and (shifted or
+  unshifted) input error laws on top of `embedInt_encode_shift_sub_le` and
+  `toOuterMeasure_shift_embed_bind_le`.
 * `Cslib.Crypto.RLWE.CKKS.embedInt_encode_shift_sub_le`,
   `Cslib.Crypto.RLWE.CKKS.embedInt_encode_add_real_le`: canonical-embedding error bounds for an
   encoded message plus error `e` (with optional shift `shift`).
@@ -344,5 +353,124 @@ theorem toOuterMeasure_real_shift_bind_le {m lvl : ℕ} (hm : 1 ≤ m) (P : Leve
       (fun e he => not_not.mp (Set.disjoint_left.mp
         ((PMF.toOuterMeasure_apply_eq_zero_iff _ _).mp (nonpos_iff_eq_zero.mp herr)) he))
       cont fun e_in hE => hgood e_in fun j => by simpa only [real_shift_slot_eq] using hE j
+
+/-- Outer-measure union bound peeling conditional power-of-5 rotation keys on `Fin (m - 1)` at
+level `lvl` when `active = true` (or binding the deterministic all-zero key family when
+`active = false`), guarding `hrot` on `1 < m → active = true →`. -/
+theorem toOuterMeasure_powFiveRot_bind_le {m lvl : ℕ} (P : LeveledParams m) [NeZero (P.q lvl)]
+    (active : Bool) (s_key : Negacyclic ℤ (2 ^ m)) (rotErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (ev : Set Bool) (δ_rot err : ℝ≥0)
+    (hrot : 1 < m → active = true →
+      rotErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤ δ_rot)
+    (cont : (Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q lvl) (P.ksLen lvl)) → PMF Bool)
+    (hgood : ∀ rotKeys (e_rot : Fin (m - 1) → Fin (P.ksLen lvl) → Negacyclic ℤ (2 ^ m)),
+      (active = true → ∀ r : Fin (m - 1),
+        IsKSK P.b (castPoly (q := P.q lvl) s_key)
+          (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
+            (odd_powMod_five m (2 ^ r.val)) (castPoly (q := P.q lvl) s_key))
+          (rotKeys r) (e_rot r)) →
+      (active = true → ∀ r j i, |(e_rot r j).coeffs i| ≤ (P.kskBound : ℤ)) →
+      (cont rotKeys).toOuterMeasure ev ≤ err) :
+    (if active then
+        (Probability.PMF.pi fun r : Fin (m - 1) =>
+          let sk : Negacyclic (ZMod (P.q lvl)) (2 ^ m) := castPoly s_key
+          kskLaw (P.ksLen lvl) P.b (rotErrLaw.map (castPoly (q := P.q lvl))) sk
+            (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m))
+              (odd_powMod_five m (2 ^ r.val)) sk)).bind cont
+      else (PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩).bind cont).toOuterMeasure ev ≤
+      ((if active then ((m - 1 : ℕ) : ℝ≥0) * (P.ksLen lvl : ℝ≥0) * δ_rot else 0) + err : ℝ≥0) := by
+  cases active with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, zero_add, PMF.pure_bind]
+    exact hgood _ (fun _ _ => 0) (fun h => absurd h Bool.false_ne_true)
+      (fun h => absurd h Bool.false_ne_true)
+  | true =>
+    simp only [↓reduceIte]
+    refine (toOuterMeasure_pi_kskLaw_bind_le P.b P.kskBound (fun _ => rotErrLaw) _ _
+      (fun _ => δ_rot) (fun r => hrot (Nat.lt_of_sub_pos (Nat.zero_lt_of_lt r.isLt)) rfl) ev
+      cont (errRest := err) fun rotKeys hks => ?_).trans_eq (by
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_assoc])
+    choose e_rot hrot_ok he_rot_ok using hks
+    exact hgood rotKeys e_rot (fun _ => hrot_ok) (fun _ => he_rot_ok)
+
+/-- Peels a uniform fresh mask and an input error law `inErrLaw` on `{true}` for an unshifted
+real-slot CKKS evaluation `f`, bounding the error by `δ_in` via `embedInt_encode_shift_sub_le`. -/
+theorem toOuterMeasure_enc_no_err_le {m ℓ ℓ_top : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
+    [NeZero (P.q ℓ_top)] (s_key : Negacyclic ℤ (2 ^ m)) (inErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (f : Ciphertext (2 ^ m) (P.q ℓ_top) → Ciphertext (2 ^ m) (P.q ℓ))
+    (x target : Fin (2 ^ m / 2) → ℝ) {E_in ε_out : ℝ} {δ_in : ℝ≥0}
+    (hin : inErrLaw.toOuterMeasure
+      {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in} ≤ δ_in)
+    (hok : ∀ (a : Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m)) (e_in : Negacyclic ℤ (2 ^ m))
+      (j : Fin (2 ^ m / 2)),
+      (∀ i, ‖embedInt (pow_ne_zero m two_ne_zero)
+        (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ)) + e_in) i -
+        (P.Δ ℓ_top : ℂ) * (x i : ℂ)‖ ≤ ((2 ^ m : ℕ) : ℝ) / 2 + E_in) →
+      ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
+        (f (encrypt (castPoly (q := P.q ℓ_top) s_key) a
+          (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ))) e_in)) j - (target j : ℂ)‖ ≤ ε_out) :
+    ((PMF.uniformOfFintype (Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m))).bind fun a =>
+      inErrLaw.bind fun e_in =>
+        PMF.pure (@decide (∃ j : Fin (2 ^ m / 2),
+          ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
+            (f (encrypt (castPoly (q := P.q ℓ_top) s_key) a
+              (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ))) e_in)) j - (target j : ℂ)‖)
+          (Classical.propDecidable _))).toOuterMeasure {true} ≤ δ_in := by
+  refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
+    (ThresholdFHE.toOuterMeasure_bind_tail_le inErrLaw _ _ {true} (err := 0) hin
+      fun e_in he_ok => ?_).trans_eq (by rw [add_zero])
+  have hE := embedInt_encode_shift_sub_le hm (P.Δ_pos ℓ_top).ne' (fun k => (x k : ℂ)) e_in 0 he_ok
+  simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at hE
+  have hno : ¬ ∃ j, ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
+      (castPoly (q := P.q ℓ) s_key)
+      (f (encrypt (castPoly (q := P.q ℓ_top) s_key) a
+        (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ))) e_in)) j - (target j : ℂ)‖ :=
+    fun ⟨j, hj⟩ => (hok a e_in j hE).not_gt hj
+  simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq, hno,
+    ↓reduceIte, zero_le]
+
+/-- Peels a uniform fresh mask and a real-embedded shifted input error law
+`inErrLaw.map (· + shift)` on `{false}`, forcing zero non-failure probability whenever `target' j₀`
+separates from `target j₀` beyond `ε_out + δ`. -/
+theorem toOuterMeasure_enc_shift_zero {m ℓ ℓ_top : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
+    [NeZero (P.q ℓ_top)] (s_key : Negacyclic ℤ (2 ^ m)) (inErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (shift : Negacyclic ℤ (2 ^ m)) (f : Ciphertext (2 ^ m) (P.q ℓ_top) → Ciphertext (2 ^ m) (P.q ℓ))
+    (x target target' : Fin (2 ^ m / 2) → ℝ) (j₀ : Fin (2 ^ m / 2)) {E_in ε_out δ : ℝ}
+    (hreal : ∀ j, (embedInt (pow_ne_zero m two_ne_zero) shift j).im = 0)
+    (hin : ∀ e ∈ inErrLaw.support,
+      ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in)
+    (hdec : ∀ (a : Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m)) (e_in : Negacyclic ℤ (2 ^ m)),
+      (∀ j, ‖embedInt (pow_ne_zero m two_ne_zero)
+        (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ)) + e_in) j -
+        (P.Δ ℓ_top : ℂ) * ((x j + (embedInt (pow_ne_zero m two_ne_zero) shift j).re /
+          P.Δ ℓ_top : ℝ) : ℂ)‖ ≤ ((2 ^ m : ℕ) : ℝ) / 2 + E_in) →
+      ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
+        (f (encrypt (castPoly (q := P.q ℓ_top) s_key) a
+          (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ))) e_in)) j₀ - (target' j₀ : ℂ)‖ ≤ δ)
+    (hdev : ε_out + δ < |target' j₀ - target j₀|) :
+    ((PMF.uniformOfFintype (Negacyclic (ZMod (P.q ℓ_top)) (2 ^ m))).bind fun a =>
+      (inErrLaw.map (· + shift)).bind fun e_in =>
+        PMF.pure (@decide (∃ j : Fin (2 ^ m / 2),
+          ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
+            (f (encrypt (castPoly (q := P.q ℓ_top) s_key) a
+              (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ))) e_in)) j - (target j : ℂ)‖)
+          (Classical.propDecidable _))).toOuterMeasure {false} ≤ 0 := by
+  refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
+    toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos ℓ_top).ne' inErrLaw shift
+      (fun j => (x j : ℂ)) hin _ fun e_in hE => ?_
+  have hE' j : ‖embedInt (pow_ne_zero m two_ne_zero)
+      (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ)) + e_in) j -
+      (P.Δ ℓ_top : ℂ) * ((x j + (embedInt (pow_ne_zero m two_ne_zero) shift j).re /
+        P.Δ ℓ_top : ℝ) : ℂ)‖ ≤ ((2 ^ m : ℕ) : ℝ) / 2 + E_in := by
+    simpa only [real_embed_shift_slot_eq (hreal j)] using hE j
+  have hgap : |target' j₀ - target j₀| = ‖(target' j₀ : ℂ) - (target j₀ : ℂ)‖ := by
+    rw [← Complex.ofReal_sub, Complex.norm_real, Real.norm_eq_abs]
+  have hex : ∃ j, ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
+      (castPoly (q := P.q ℓ) s_key)
+      (f (encrypt (castPoly (q := P.q ℓ_top) s_key) a
+        (encode hm (P.Δ ℓ_top) (fun k => (x k : ℂ))) e_in)) j - (target j : ℂ)‖ :=
+    ⟨j₀, norm_sub_triangle_of_lt (hdec a e_in hE') (by linarith)⟩
+  simp only [PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_false_iff_not,
+    not_not.mpr hex, ↓reduceIte, zero_le]
 
 end Cslib.Crypto.RLWE.CKKS
