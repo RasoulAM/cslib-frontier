@@ -48,7 +48,8 @@ of bits, distributions, independent samples and averages. The other chapters fol
   Cook–Levin, reductions, Schaefer's dichotomy and a full `Clique` proof), *Complexity Beyond NP*
   (space classes, Savitch, Immerman–Szelepcsényi, Reingold, randomized classes, Shamir's
   `IP = PSPACE` and Dinur's PCP theorem), *Quantum Computing* (qubits, circuits, interference,
-  entanglement and the Deutsch–Jozsa algorithm), *Probabilistic Programs and Cryptography*
+  entanglement, the Deutsch–Jozsa algorithm, `BQP` and Shor's algorithm), *Probabilistic Programs
+  and Cryptography*
   (`ProbComp`, `ppt`, security games, explicit reductions and the assumptions inventory),
   *Universal Composability* (interactive machines, ideal functionalities, dummy adversary and
   composition, strict-PPT emulation, global setup and auditing UC theorems), and *Differential
