@@ -201,7 +201,7 @@ theorem entropyInfinitePast_def :
 
 /-- `H∞` is the conditional entropy of `X₀` given the letters before `0`, in the form (16.195).
 The no-gap lemma uses the same `condEntropy`, with the past σ-algebra written as a supremum of
-coordinate σ-algebras; their equality with `pastSigma 0` is not stated here. -/
+coordinate σ-algebras; `pastSigma_zero_eq_iSup` equates it with `pastSigma 0`. -/
 theorem entropyInfinitePast_eq_condEntropy :
     S.entropyInfinitePast = condEntropy S.twoSided (fun x => x 0) (pastSigma 0) := by
   rw [entropyInfinitePast_def, condProbPast_def]

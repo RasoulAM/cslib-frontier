@@ -172,6 +172,13 @@ theorem entropyRate_le_logb_card [Fintype α] :
 noncomputable def nextLetterEntropy (n : ℕ) : ℝ :=
   conditionalEntropy ((S.block (n + 1)).map fun x => (Fin.init x, x (Fin.last n)))
 
+/-- `H(Xₙ₊₁ | X₁ … Xₙ)` is the conditional entropy of the joint law of the first `n` letters and
+the next one. -/
+theorem nextLetterEntropy_def (n : ℕ) :
+    S.nextLetterEntropy n =
+      conditionalEntropy ((S.block (n + 1)).map fun x => (Fin.init x, x (Fin.last n))) := by
+  rw [nextLetterEntropy]
+
 /-- **Chain rule**: `H(Xₙ₊₁ | X₁ … Xₙ) = H(X₁ … Xₙ₊₁) - H(X₁ … Xₙ)`, one step of
 [CoverThomas2006], (4.22), p. 76. -/
 theorem nextLetterEntropy_eq (n : ℕ) :

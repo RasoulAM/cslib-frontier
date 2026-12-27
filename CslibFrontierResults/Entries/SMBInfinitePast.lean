@@ -45,14 +45,14 @@ register_result "smb-infinite-past" where
     entropyInfinitePast, E[−log₂ p(X₀ | X₋₁, X₋₂, …)], the form (16.178); \
     entropyInfinitePast_eq_condEntropy rewrites it as condEntropy of X₀ given pastSigma 0, \
     the form (16.195) used by smb-no-gap-lemma; that lemma writes the past σ-algebra as a \
-    supremum of coordinate σ-algebras, and the equality of the two σ-algebras is not \
-    stated here. H∞'s equality with the entropy rate (Lemma 16.8.2, second half) is not \
-    proved here. The logarithm is log₂, the book's convention from §2.1, and Real.logb \
-    gives 0 at 0; almost surely every factor is positive (ae_condProbObs_pos), so this \
-    never occurs on the event of the theorem. The proof is the source's: shifting carries \
-    p(Xᵢ | Xᵢ₋₁, …) to p(X₀ | X₋₁, …) almost surely (the source cites that functions of \
-    ergodic processes are ergodic; here this is condExp_comp_ae_eq, which the source does \
-    not state), so the logarithm of the product is a Birkhoff sum, and Birkhoff's ergodic \
-    theorem ((16.172), p. 644; Einsiedler and Ward, Theorem 2.30, \
-    birkhoff-pointwise-ergodic-theorem) applies. E[−log₂ p(X₀ | …)] is finite by \
-    integrable_neg_logb_condProbObs, which the source does not state."
+    supremum of coordinate σ-algebras, and pastSigma_zero_eq_iSup (smb-no-gap-rate) \
+    equates the two. H∞'s equality with the entropy rate (Lemma 16.8.2, second half) is \
+    entropyRate_eq_entropyInfinitePast (smb-no-gap-rate). The logarithm is log₂, the \
+    book's convention from §2.1, and Real.logb gives 0 at 0; almost surely every factor is \
+    positive (ae_condProbObs_pos), so this never occurs on the event of the theorem. The \
+    proof is the source's: shifting carries p(Xᵢ | Xᵢ₋₁, …) to p(X₀ | X₋₁, …) almost \
+    surely (the source cites that functions of ergodic processes are ergodic; here this is \
+    condExp_comp_ae_eq, which the source does not state), so the logarithm of the product \
+    is a Birkhoff sum, and Birkhoff's ergodic theorem ((16.172), p. 644; Einsiedler and \
+    Ward, Theorem 2.30, birkhoff-pointwise-ergodic-theorem) applies. E[−log₂ p(X₀ | …)] is \
+    finite by integrable_neg_logb_condProbObs, which the source does not state."
