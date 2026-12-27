@@ -140,9 +140,6 @@ materializing every diagonal polynomial and intermediate accumulator and skippin
   S.card * 2 ^ m * B_d * B_in +
     (S.filter fun δ => δ.val ≠ 0).card * 2 ^ m * B_d * η * (ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk)
 
-private theorem coprime_five_pow (k m : ℕ) : Nat.Coprime (5 ^ k) (2 ^ m) :=
-  (Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m
-
 private theorem abs_slotSparseDiagPt_le {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
     (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t)) (δ : Fin (2 ^ m / 2))
@@ -228,7 +225,8 @@ private theorem phase_foldl_sparseDiag {m q ℓ B_ksk B_d η B_in : ℕ} (b : �
           rw [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
             smul_eq_mul, Nat.cast_add, Nat.cast_mul]
           refine (abs_add_le _ _).trans (add_le_add
-            (abs_galoisAutomorph_le (Odd.pow odd_five) (coprime_five_pow k m) (hv ⟨δ, hδ⟩) r) ?_)
+            (abs_galoisAutomorph_le (Odd.pow odd_five)
+              (Nat.Coprime.pow k m (by decide)) (hv ⟨δ, hδ⟩) r) ?_)
           rw [abs_mul, Nat.abs_cast]
           exact mul_le_mul_of_nonneg_left (hrot_bd r) (Nat.cast_nonneg η)
         have ht := abs_negacyclicMul_le (hdiag δ hδ) hbd_e i
@@ -544,7 +542,8 @@ private theorem abs_slotSparseDiagSum_le {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ 
   (Negacyclic.abs_sum_coeffs_le S _ i fun δ _ => by
     simpa only [← Negacyclic.coeffs_mul, Nat.cast_mul] using
       abs_negacyclicMul_le (abs_slotSparseDiagPt_le hm ζ hprim M δ)
-        (abs_galoisAutomorph_le (Odd.pow odd_five) (coprime_five_pow δ.val m) hP) i).trans_eq
+        (abs_galoisAutomorph_le (Odd.pow odd_five)
+          (Nat.Coprime.pow δ.val m (by decide)) hP) i).trans_eq
     (by simp [Nat.cast_mul, mul_assoc])
 
 private theorem slotSparseDiag_sub {m t q ℓ B_ksk η B_in : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
