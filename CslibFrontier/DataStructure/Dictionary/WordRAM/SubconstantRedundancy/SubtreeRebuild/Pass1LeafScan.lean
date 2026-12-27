@@ -29,8 +29,10 @@ leaf-level Pass-1 scan loop (without `TreeMemRep` or any `V ≤ 2 ^ w` bound on 
 
 1. **Pure overflow cardinalities and shared helpers (`§1`)**: `SubtreeLoadReady`, `pass1EdgeCost`,
    `pass1CoordTuple`, `pass1LeafPlaced`, `Pass1LeafDone`, `canonUnplacedDown` congruence and
-   unfolding, per-fiber placement and overflow counts (`canonUnplacedDown_fiber_card`), and shared
-   framing and item-read helpers (`pass1_waitRow_in_region`, `pass1_readItem_step`).
+   unfolding, per-fiber placement and overflow counts (`canonUnplacedDown_fiber_card`), the
+   level-`1` root overflow count (`canonUnplacedDown_root_card`), and shared framing and item-read
+   helpers (`pass1_waitLevel_end_le`, `pass1_waitRow_in_region`, `pass1_tables_congr`,
+   `pass1_readItem_step`).
 2. **Leaf-scan loop (`§2`)**: `pass1LeafScanLoopProg` sweeps a leaf-node-monotone item buffer once,
    collecting the first `leafN P` items of each leaf via `pass1LeafCollectProg` (finalizing its
    `leafSubBitOff` subset rank and `DynamicMatching.matching` slot codes on the `leafN P`-th item)
@@ -58,14 +60,15 @@ leaf-level Pass-1 scan loop (without `TreeMemRep` or any `V ≤ 2 ^ w` bound on 
 
 * `SubtreeRebuild.Pass1LeafDone.congr`: congruence of `Pass1LeafDone` under agreement on the leaf's
   `leafSubBitOff` slice and placed item records.
-* `SubtreeRebuild.pass1_tables_congr`, `SubtreeRebuild.pass1_waitRow_in_region`,
-  `SubtreeRebuild.pass1_readItem_step`: minimap/choose-table congruence below `descBaseOffOf`,
-  waiting-list row bounds, and bundled `readItemTupleGenProg` safety, `f1`-offset, result, state,
-  and framed-triple facts.
-* `SubtreeRebuild.SubtreeLoadReady.fiber_id_inj`, `SubtreeRebuild.SubtreeLoadReady.len_le_nHigh`:
-  per-node ID-injectivity and subtree length-bound lemmas.
-* `SubtreeRebuild.canonUnplacedDown_fiber_card`: exact placed-fiber and overflow-fiber
-  cardinalities.
+* `SubtreeRebuild.pass1_waitLevel_end_le`, `SubtreeRebuild.pass1_waitRow_in_region`,
+  `SubtreeRebuild.pass1_tables_congr`, `SubtreeRebuild.pass1_readItem_step`: waiting-list level and
+  row bounds, minimap/choose-table congruence below `descBaseOffOf`, and bundled
+  `readItemTupleGenProg` safety, `f1`-offset, result, state, and framed-triple facts.
+* `SubtreeRebuild.xk_nodeAt_inSubtree`, `SubtreeRebuild.SubtreeLoadReady.fiber_id_inj`,
+  `SubtreeRebuild.SubtreeLoadReady.len_le_nHigh`: subtree-membership, per-node ID-injectivity, and
+  subtree length-bound lemmas.
+* `SubtreeRebuild.canonUnplacedDown_fiber_card`, `SubtreeRebuild.canonUnplacedDown_root_card`:
+  exact placed-fiber, overflow-fiber, and level-`1` root overflow cardinalities.
 * `SubtreeRebuild.realizesBounded_pass1LeafScanLoop`, `SubtreeRebuild.pass1LeafScan_spec`: exact
   realization (`work = 0`) and amortized pre-forest `Memory.FramedTriple` for
   `pass1LeafScanLoopProg`.
@@ -74,11 +77,11 @@ leaf-level Pass-1 scan loop (without `TreeMemRep` or any `V ≤ 2 ^ w` bound on 
 
 `pass1LeafScan_spec` requires only `U ≤ 2 ^ w` (no `V ≤ 2 ^ w`) on its `Memory.FramedTriple`;
 instantiating `RealizesBounded` on a word-bounded `Pass1LeafScanEnv` still needs `V ≤ 2 ^ w` solely
-for `lg.ls.leafSlotsBaseOff`. At `lvl0 = 1`, `SubtreeLoadReady` requires no separate `P.nLow 1`
-lower bound beyond the level-`2` child lower bounds, so relaxed root-rebuild sizes below
-`P.nLow 1` work unchanged. The dependent-index rewriters `SubtreeRebuild.canonUnplacedDown_congr`
-and `SubtreeRebuild.canonUnplacedDown_succ_eq` are small `subst`/`rfl` interface lemmas kept outside
-`## Main results`. The sibling `Pass1Scan.lean` module
+for `lg.ls.leafSlotsBaseOff`. At `lvl0 = 1`, `canonUnplacedDown_root_card` derives
+`P.branchFactor 1 * P.nLow 2 ≤ len` directly by summing the level-`2` child lower bounds, so
+relaxed root-rebuild sizes below `P.nLow 1` work unchanged. The dependent-index rewriters
+`SubtreeRebuild.canonUnplacedDown_congr` and `SubtreeRebuild.canonUnplacedDown_succ_eq` are small
+`subst`/`rfl` interface lemmas kept outside `## Main results`. The sibling `Pass1Scan.lean` module
 publicly re-exports this module and checks `realizesBounded_pass1LeafScanLoop` alongside the
 single-level inner-scan witnesses.
 
@@ -212,7 +215,7 @@ theorem Pass1LeafDone.congr {U V n R p_min q_min p_max q_max len w base lvl0 sub
 
 /-- The entire level-`j` waiting-list array (`2 ≤ j ≤ P.depth`) ends at or before
 `waitBaseOffOf P N` for every `N > j` (in particular `metaRegionOffOf P` at `N = P.depth + 1`). -/
-private theorem pass1_waitLevel_end_le (P : TreeSchedule) {j N : ℕ} (h2 : 2 ≤ j) (hj : j ≤ P.depth)
+theorem pass1_waitLevel_end_le (P : TreeSchedule) {j N : ℕ} (h2 : 2 ≤ j) (hj : j ≤ P.depth)
     (hjN : j < N) :
     waitBaseOffOf P j + P.numNodes j * nodeWaitSliceBits P j ≤ waitBaseOffOf P N := by
   have hnn := P.numNodes_pos j
@@ -272,7 +275,7 @@ theorem canonUnplacedDown_succ_eq {P : TreeSchedule} (g : P.SeedAssignment) {len
 
 /-- Every element of a listing of `g.activeAt S lvl0 hlvl0_d u₀` lies in `S`, routes to `u₀` at
 `lvl0`, and routes inside `P.InSubtree lvl0 u₀` at every descendant level `lvl0 ≤ j ≤ P.depth`. -/
-private theorem xk_nodeAt_inSubtree {P : TreeSchedule} {g : P.SeedAssignment}
+theorem xk_nodeAt_inSubtree {P : TreeSchedule} {g : P.SeedAssignment}
     {S : Finset (Fin P.paddedUniv)} {lvl0 j len : ℕ} {hlvl0_d : lvl0 ≤ P.depth}
     {u₀ : Fin (P.numNodes lvl0)} {xk : Fin len → Fin P.paddedUniv}
     (hxk_img : Finset.univ.image xk = g.activeAt S lvl0 hlvl0_d u₀)
@@ -453,6 +456,36 @@ theorem canonUnplacedDown_fiber_card {P : TreeSchedule} {g : P.SeedAssignment}
     have htc := P.tableCap_add_branchFactor_mul_nLow_succ h2m hlt
     refine split_unplaced_fiber hrem h2m hm heq u hlo hhi ?_
     omega
+
+/-- At `lvl0 = 1`, the level-`1` unplaced set `canonUnplacedDown P g xk (P.depth - 1)` satisfies
+`card + P.branchFactor 1 * P.nLow 2 = len` and `card ≤ P.tableCap 1`. -/
+theorem canonUnplacedDown_root_card {P : TreeSchedule} {g : P.SeedAssignment}
+    {S : Finset (Fin P.paddedUniv)} {len : ℕ} {hlvl0_d : 1 ≤ P.depth}
+    {u₀ : Fin (P.numNodes 1)} {xk : Fin len → Fin P.paddedUniv}
+    (hload : SubtreeLoadReady P g S 1 hlvl0_d u₀)
+    (hxk_inj : Function.Injective xk)
+    (hxk_img : Finset.univ.image xk = g.activeAt S 1 hlvl0_d u₀) :
+    let U := canonUnplacedDown P g xk (P.depth - 1) (Nat.sub_le _ _)
+    U.card + P.branchFactor 1 * P.nLow 2 = len ∧ U.card ≤ P.tableCap 1 := by
+  intro U
+  have h1_lt : 1 < P.depth := P.two_le_depth
+  have hsum := sum_children_overflow (S := S) U h1_lt u₀ fun b => by
+    have hch_in : P.InSubtree 1 u₀ 2 (P.childNodeEquiv 1 (u₀, b)) :=
+      ⟨Nat.le_succ 1, by rw [P.ancestorAt_le_succ, P.parentNode_childNodeEquiv]⟩
+    obtain ⟨-, hov, -⟩ := canonUnplacedDown_fiber_card hload hxk_inj hxk_img le_rfl h1_lt _ hch_in
+    rwa [canonUnplacedDown_congr g xk (by omega : P.depth - 2 + 1 = P.depth - 1) _
+      (Nat.sub_le _ _)] at hov
+  have hfilt : (U.filter fun i => g.nodeAt 1 h1_lt.le (xk i) = u₀) = U :=
+    Finset.filter_true_of_mem fun i _ => by
+      obtain ⟨-, hn, -⟩ := xk_nodeAt_inSubtree hxk_img le_rfl h1_lt.le i
+      exact hn
+  have hlen : (g.activeAt S 1 h1_lt.le u₀).card = len := by
+    rw [← hxk_img, Finset.card_image_of_injective _ hxk_inj, Finset.card_fin]
+  have hhi := hload.lvl1_le_high rfl
+  have htc : P.tableCap 1 = P.nHigh 1 - P.branchFactor 1 * P.nLow 2 := rfl
+  rw [hfilt, hlen] at hsum
+  change U.card + P.branchFactor 1 * P.nLow 2 = len at hsum
+  omega
 
 /-- Any contiguous level-`j` waiting-list row `[b, b + c)` with `b + c ≤ P.numNodes j`
 (`2 ≤ j ≤ P.depth`) lies inside `[waitRegionOffOf P, metaRegionOffOf P)`. -/

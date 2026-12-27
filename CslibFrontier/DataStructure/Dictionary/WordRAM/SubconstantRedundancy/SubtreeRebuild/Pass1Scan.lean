@@ -21,8 +21,8 @@ import CslibFrontier.Tactic.StrideOmega
 Original formalization infrastructure toward `#5349` ([LiLiangYuZhou2024], `arXiv:2310.20536v1`,
 Algorithm 4 (`Rehash`) in Section 5.5). Publicly re-exports `Pass1LeafScan.lean` (pure
 `canonUnplacedDown` cardinalities and the leaf-scan loop) and provides the single inner-level
-Pass-1 scan loop and closed non-vacuity witnesses (without `TreeMemRep` or any `V ≤ 2 ^ w` bound on
-`Memory.FramedTriple`):
+Pass-1 scan loop, shared item-prefix scan helpers, and closed non-vacuity witnesses (without
+`TreeMemRep` or any `V ≤ 2 ^ w` bound on `Memory.FramedTriple`):
 
 1. **Single inner-level scan loop (`§1`)**: `pass1InnerScanLoopProg` probes each item's `f1` field,
    skips already-assigned items (`f1 ≠ 0`), places the first `P.tableCap j` unassigned items of each
@@ -43,6 +43,9 @@ Pass-1 scan loop and closed non-vacuity witnesses (without `TreeMemRep` or any `
 
 ## Main results
 
+* `SubtreeRebuild.pass1_items_step`, `SubtreeRebuild.pass1_items_skip`,
+  `SubtreeRebuild.pass1_f1_slot_bounds`: shared active/skip prefix-update lemmas and `f1`-field
+  interval containment inside the `len`-record `canonicalItemBuf` prefix.
 * `SubtreeRebuild.realizesBounded_pass1InnerScanLoop`, `SubtreeRebuild.pass1InnerScan_spec`: exact
   realization (`work = 0`) and pre-forest `Memory.FramedTriple` for `pass1InnerScanLoopProg`.
 
@@ -325,7 +328,7 @@ private structure Pass1InnerInvBody {U V n R p_min q_min p_max q_max len : ℕ}
 
 /-- Advance an active-prefix `readItemTuple` invariant past an updated index `k ∈ act` when record
 `k` now equals `tgt ⟨k, hk⟩` and all other records are unchanged. -/
-private theorem pass1_items_step {len k : ℕ} {buf : ItemBufEnv} {act : Finset (Fin len)}
+theorem pass1_items_step {len k : ℕ} {buf : ItemBufEnv} {act : Finset (Fin len)}
     {tgt : Fin len → ItemTuple} {mem₀ mem mem' : ℕ → ℕ} (hk : k < len)
     (hk_act : (⟨k, hk⟩ : Fin len) ∈ act)
     (hprev : ∀ i : Fin len, readItemTuple buf mem i.val =
@@ -342,7 +345,7 @@ private theorem pass1_items_step {len k : ℕ} {buf : ItemBufEnv} {act : Finset 
 
 /-- Advance an active-prefix `readItemTuple` invariant past a skipped index `k ∉ act` without
 modifying memory. -/
-private theorem pass1_items_skip {len k : ℕ} {buf : ItemBufEnv} {act : Finset (Fin len)}
+theorem pass1_items_skip {len k : ℕ} {buf : ItemBufEnv} {act : Finset (Fin len)}
     {tgt : Fin len → ItemTuple} {mem₀ mem : ℕ → ℕ} (hk : k < len)
     (hk_act : (⟨k, hk⟩ : Fin len) ∉ act)
     (hprev : ∀ i : Fin len, readItemTuple buf mem i.val =
@@ -355,7 +358,7 @@ private theorem pass1_items_skip {len k : ℕ} {buf : ItemBufEnv} {act : Finset 
 
 /-- The `f1` field slice of record `k < len` in `canonicalItemBuf` lies inside the `len`-record
 prefix starting at `workSubtreeItemsOffOf P`. -/
-private theorem pass1_f1_slot_bounds {U V n R p_min q_min p_max q_max w base k len : ℕ}
+theorem pass1_f1_slot_bounds {U V n R p_min q_min p_max q_max w base k len : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hk : k < len) :
     let P := canonicalSchedule h
     let buf := canonicalItemBuf h w base
