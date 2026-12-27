@@ -34,7 +34,7 @@ reconstruction modulo `B.Q * B_aux.Q` in the runtime `ModUp` path (background:
    `rnsBlockDigitLimb_eq_rnsPolyEquiv`, `rnsModDownFromAux`, `rnsModDownFromAux_eq_modDownPoly`):**
    computes each residue of the `j`-th centered block digit directly from its own limb via local
    modular multiplication by `B_j.cofactorNat l * B.invZMod i` (zero `rnsRingEquiv.symm` calls),
-   and connects `bgvRNSModDownPoly` onto `B` with `Hybrid.modDownPoly` via `modDownPoly_eq_mul_inv`.
+   and connects `bgvRNSModDownPoly` onto `B` with `modDownPoly` via `rnsPolyEquiv_modDownPoly`.
 2. **Exact Shenoy–Kumaresan pure-RNS `ModUp` (`rnsBlockModUpExact`, `rnsBlockModUpExact_eq`,
    `rnsBlockHybridModUpExactKeySwitch`, `rnsBlockHybridModUpExactKeySwitch_eq`,
    `phase_rnsBlockHybridModUpExactKeySwitch_noise_le`):** shifts each centered digit
@@ -57,21 +57,25 @@ reconstruction modulo `B.Q * B_aux.Q` in the runtime `ModUp` path (background:
 
 * All definitions are `100%` computable (`0` `noncomputable` definitions) and `@[expose]`d so
   ordinary `module` clients can evaluate concrete parameters.
-* All polynomials and ciphertexts in `rnsBlockDigitLimb`, `rnsModDownFromAux`,
-  `rnsBlockModUpExact`, `rnsBlockModUpFast`, `rnsBlockHybridModUpKeySwitchWith`,
-  `rnsBlockHybridModUpFastRelin`, and `rnsBlockHybridModUpFastAutomorphKeySwitch` are materialized
-  into flat `Vector` buffers via `materializePoly` / `materializeCiphertext` to avoid closure
-  stacking. Because limb-indexed outputs use bare dependent `∀ i : Fin k, ...` function types
-  (matching `bgvRNSModDownCt`), Lean 4 LCNF arity-lifts the limb index `i`, recomputing
-  auxiliary-basis `ModDown` / `ext` per limb and separately for `.mask` and `.body`; no
-  asymptotic runtime certificate is claimed.
+* Outer negated `Finset.sum` outputs in `rnsBlockHybridModUpKeySwitchWith` and the final
+  component/output polynomials of `rnsBlockDigitLimb`, `rnsModDownFromAux`, `rnsBlockModUpExact`,
+  `rnsBlockModUpFast`, `rnsBlockHybridModUpFastRelin`, and
+  `rnsBlockHybridModUpFastAutomorphKeySwitch` are materialized into flat `Vector` buffers via
+  `materializePoly` / `materializeCiphertext`. Intermediate products/sums inside
+  `rnsBlockHybridModUpKeySwitchWith`, `castPoly shP`, and `⟨-(qct_B i).c1, 0⟩` remain
+  unmaterialized, and `behzExactBconvSKPoly` / `Negacyclic.ofCoeffs` invoke limb-indexed closures
+  inside per-coefficient loops (re-materializing a length-`d` `Vector` per `r : Fin d`). Because
+  limb-indexed outputs use bare dependent `∀ i : Fin k, ...` function types (matching
+  `bgvRNSModDownCt`), Lean 4 LCNF arity-lifts the limb index `i`, recomputing auxiliary-basis
+  `ModDown` / `ext` per limb and separately for `.mask` and `.body`; no asymptotic runtime
+  certificate is claimed.
 * `rnsBlockModUpExact` takes the caller-supplied redundant digit residue `u_sk j : Negacyclic
   (ZMod m_sk) d` because `u_j` is reduced modulo `Q_j` (so `a mod m_sk` alone does not determine
   `u_j mod m_sk`). Using the shift `(Q_j - 1) / 2` avoids restricting block moduli to be odd.
 * `rnsModDownFromAux` computes the `B`-limbs via `bgvRNSModDownPoly` and uses
   `(rnsPolyEquiv B_aux d).symm` solely over the auxiliary basis `B_aux` (never over
-  `B.Q * B_aux.Q`) to match `Hybrid.modDownPoly t B_aux.Q B.Q` identically. Iterated
-  prime-by-prime `ModDown` across `B_aux`, probabilistic noise bounds, and computational security
+  `B.Q * B_aux.Q`) to match `modDownPoly t B_aux.Q B.Q` identically. Iterated
+  limb-by-limb `ModDown` across `B_aux`, probabilistic noise bounds, and computational security
   reductions are out of scope.
 * Setting `t = 1` specializes all phase/noise theorems to unscaled BFV/CKKS keys via
   `Nat.coprime_one_left B_aux.Q`. For `rnsBlockHybridModUpFastAutomorphKeySwitch`, `Odd g` suffices
@@ -89,10 +93,11 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rnsBlockHybridModUpKeySwitchWith`: shared pure-RNS `dnum`-entry accumulator
   and `rnsModDownFromAux` driver.
 * `Cslib.Crypto.RLWE.rnsBlockHybridModUpExactKeySwitch`,
-  `Cslib.Crypto.RLWE.rnsBlockHybridModUpFastKeySwitch`: exact and fast pure-RNS `dnum`-entry
-  hybrid key-switching.
+  `Cslib.Crypto.RLWE.rnsBlockHybridModUpFastKeySwitch`: `dnum`-entry hybrid key-switching using
+  pure-RNS `ModUp` and limbwise accumulation lowered via `rnsModDownFromAux` (reconstructing mod
+  `B_aux.Q`).
 * `Cslib.Crypto.RLWE.rnsBlockFastModUpKSNoiseBound`: floor-divided worst-case `ℓ_∞` noise bound
-  including the `fastBconvCentered` overflow term `ℓ_j / 2 * Q_j`.
+  including the `fastBconvCentered` overflow bound `ℓ_j / 2 * Q_j`.
 * `Cslib.Crypto.RLWE.rnsBlockHybridModUpFastRelin`,
   `Cslib.Crypto.RLWE.rnsBlockHybridModUpFastAutomorphKeySwitch`: fast-`ModUp` relinearization and
   odd Galois substitution key-switching.
@@ -102,6 +107,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rnsBlockDigitLimb_eq_rnsPolyEquiv`: exact agreement of limb-local digit
   extraction with `rnsDigitDecomp (π.toBlockBasis B)`.
 * `Cslib.Crypto.RLWE.rnsModDownFromAux_eq_modDownPoly`: exact agreement with `modDownPoly`.
+* `Cslib.Crypto.RLWE.rnsBlockHybridModUpKeySwitchWith_eq`: exact limbwise equality between
+  `rnsBlockHybridModUpKeySwitchWith` and `hybridKeySwitchWith`.
 * `Cslib.Crypto.RLWE.rnsBlockModUpExact_eq`,
   `Cslib.Crypto.RLWE.rnsBlockHybridModUpExactKeySwitch_eq`,
   `Cslib.Crypto.RLWE.phase_rnsBlockHybridModUpExactKeySwitch_noise_le`: zero-error SK `ModUp`
@@ -271,7 +278,7 @@ over the auxiliary basis `B_aux` (never over `B.Q * B_aux.Q`). -/
   let p_aux_big := materializePoly ((rnsPolyEquiv B_aux d).symm p_aux)
   fun i => materializePoly (bgvRNSModDownPoly B t B_aux.Q p_B p_aux_big i)
 
-/-- Exact agreement between `rnsModDownFromAux` and `Hybrid.modDownPoly t B_aux.Q B.Q` whenever
+/-- Exact agreement between `rnsModDownFromAux` and `modDownPoly t B_aux.Q B.Q` whenever
 `Nat.Coprime B.Q B_aux.Q` and `Nat.Coprime t B_aux.Q`. -/
 theorem rnsModDownFromAux_eq_modDownPoly {k k_aux d : ℕ} (B : RNSBasis k) (B_aux : RNSBasis k_aux)
     (t : ℕ) (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
@@ -281,30 +288,30 @@ theorem rnsModDownFromAux_eq_modDownPoly {k k_aux d : ℕ} (B : RNSBasis k) (B_a
       (rnsPolyEquiv B_aux d
         (mapPoly (ZMod.castHom (dvd_mul_left B_aux.Q B.Q) (ZMod B_aux.Q)) p)) =
       rnsPolyEquiv B d (modDownPoly t B_aux.Q B.Q p) := by
-  funext i
-  ext r
-  have hinv : ZMod.castHom (B.q_dvd_Q i) (ZMod (B.q i)) (B_aux.Q : ZMod B.Q)⁻¹ =
-      (B_aux.Q : ZMod (B.q i))⁻¹ := by
-    have h1 : (B_aux.Q : ZMod (B.q i)) *
-        ZMod.castHom (B.q_dvd_Q i) (ZMod (B.q i)) (B_aux.Q : ZMod B.Q)⁻¹ = 1 := by
-      have hm := congrArg (ZMod.castHom (B.q_dvd_Q i) (ZMod (B.q i)))
-        (ZMod.coe_mul_inv_eq_one B_aux.Q hcop_BP.symm)
-      simpa only [map_mul, map_natCast, map_one] using hm
-    have h2 : (B_aux.Q : ZMod (B.q i)) * (B_aux.Q : ZMod (B.q i))⁻¹ = 1 :=
-      ZMod.coe_mul_inv_eq_one B_aux.Q (hcop_BP.coprime_dvd_left (B.q_dvd_Q i)).symm
-    linear_combination (B_aux.Q : ZMod (B.q i))⁻¹ * h1 -
-      ZMod.castHom (B.q_dvd_Q i) (ZMod (B.q i)) (B_aux.Q : ZMod B.Q)⁻¹ * h2
-  simp only [rnsModDownFromAux, materializePoly_eq, RingEquiv.symm_apply_apply, bgvRNSModDownPoly,
-    Negacyclic.coeffs_ofCoeffs, bgvRNSModDown, rnsPolyEquiv_coeffs,
-    modDownPoly_eq_mul_inv t B_aux.Q B.Q hcop_BP hcop_tP, rnsRingEquiv_apply, coeffs_mapPoly,
-    map_mul, map_add, map_natCast, map_intCast, hinv, ← RingHom.comp_apply,
-    ZMod.castHom_comp (B.q_dvd_Q i) (dvd_mul_right B.Q B_aux.Q)]
+  have hcast (q : ℕ) (hd : q ∣ B.Q * B_aux.Q) :
+      mapPoly (ZMod.castHom hd (ZMod q)) p = castPoly (q := q) (centerLiftPoly p) := by
+    ext r
+    simp only [coeffs_mapPoly, castPoly, Int.coe_castRingHom]
+    rw [← map_intCast (ZMod.castHom hd (ZMod q))]
+    exact congrArg (ZMod.castHom hd (ZMod q)) (ZMod.coe_valMinAbs (p.coeffs r)).symm
+  have hB :
+      rnsPolyEquiv B d (mapPoly (ZMod.castHom (dvd_mul_right B.Q B_aux.Q) (ZMod B.Q)) p) =
+        fun i => castPoly (q := B.q i) (centerLiftPoly p) := by
+    funext i
+    rw [← hcast (B.q i) ((B.q_dvd_Q i).trans (dvd_mul_right B.Q B_aux.Q))]
+    ext r
+    simp only [rnsPolyEquiv_coeffs, rnsRingEquiv_apply, coeffs_mapPoly, ← RingHom.comp_apply,
+      ZMod.castHom_comp (B.q_dvd_Q i) _]
+  rw [rnsPolyEquiv_modDownPoly B t B_aux.Q hcop_BP hcop_tP p]
+  simp only [rnsModDownFromAux, materializePoly_eq, RingEquiv.symm_apply_apply]
+  rw [hB, hcast B_aux.Q (dvd_mul_left B_aux.Q B.Q)]
 
 /-! ### 2. Exact Shenoy–Kumaresan Pure-RNS `ModUp` and Key-Switching -/
 
 /-- Exact Shenoy–Kumaresan pure-RNS `ModUp` of block digit `j` onto limbs over `B` and `B_aux`,
 shifting by `(π.blockMod B j - 1) / 2` into `[0, π.blockMod B j)` so unsigned
-`behzExactBconvSKPoly` applies uniformly to both even and odd block moduli. -/
+`behzExactBconvSKPoly` applies uniformly to both even and odd block moduli. `u_sk` is a
+caller-supplied residue of each centered digit `u_j` modulo `m_sk` (not derived from `limbs`). -/
 @[expose] def rnsBlockModUpExact {k k_aux dnum d : ℕ} (π : RNSBlockPartition k dnum)
     (B : RNSBasis k) (B_aux : RNSBasis k_aux) (m_sk : ℕ)
     (limbs : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
@@ -378,9 +385,9 @@ theorem rnsBlockModUpExact_eq {k k_aux dnum d : ℕ} (π : RNSBlockPartition k d
   · simpa only [rnsBlockModUpExact, materializePoly_eq, rnsPolyEquiv_castPoly] using
       hext (B_aux.q r)
 
-/-- Shared pure-RNS `dnum`-entry hybrid key-switching driver parameterized by a digit base-extension
-map `ext`: accumulates `-∑ j, ext j * ksk_j` in `B` and `B_aux` limbs, lowers via
-`rnsModDownFromAux`, and adds `ct_B.body`. -/
+/-- Shared `dnum`-entry hybrid key-switching driver parameterized by a digit base-extension map
+`ext`: accumulates `-∑ j, ext j * ksk_j` limbwise in `B` and `B_aux`, lowers via
+`rnsModDownFromAux` (which CRT-reconstructs mod `B_aux.Q`), and adds `ct_B.body`. -/
 @[expose] def rnsBlockHybridModUpKeySwitchWith {k k_aux dnum d : ℕ}
     (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (ext : Fin dnum → (∀ i : Fin k, Negacyclic (ZMod (B.q i)) d) ×
@@ -396,7 +403,10 @@ map `ext`: accumulates `-∑ j, ext j * ksk_j` in `B` and `B_aux` limbs, lowers 
     (fun r => materializePoly (-∑ j : Fin dnum, (ext j).2 r * (ksk_aux j r).body))
   fun i => materializeCiphertext ⟨m_B i, (ct_B i).body + b_B i⟩
 
-private theorem rnsBlockHybridModUpKeySwitchWith_eq {k k_aux dnum d : ℕ}
+/-- Exact limbwise equality between `rnsBlockHybridModUpKeySwitchWith` and
+`hybridKeySwitchWith t B_aux.Q u ksk ct` whenever `Nat.Coprime B.Q B_aux.Q`,
+`Nat.Coprime t B_aux.Q`, and `ext j` represents `castPoly (u j)` over `B` and `B_aux`. -/
+theorem rnsBlockHybridModUpKeySwitchWith_eq {k k_aux dnum d : ℕ}
     (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
     (u : Fin dnum → Negacyclic ℤ d)
@@ -462,7 +472,9 @@ private theorem rnsBlockHybridModUpKeySwitchWith_eq {k k_aux dnum d : ℕ}
   exact (congrFun (map_add (rnsPolyEquiv B d) ct.body
     (modDownPoly t B_aux.Q B.Q acc.body)) i).symm
 
-/-- Exact pure-RNS `dnum`-entry hybrid key-switching using `rnsBlockModUpExact`. -/
+/-- Exact `dnum`-entry hybrid key-switching using pure-RNS `rnsBlockModUpExact` and limbwise
+accumulation lowered via `rnsModDownFromAux` (reconstructing mod `B_aux.Q`). `u_sk` is a
+caller-supplied residue of each centered digit `u_j` modulo `m_sk` (not derived from `ct_B`). -/
 @[expose] def rnsBlockHybridModUpExactKeySwitch {k k_aux dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (m_sk t : ℕ)
     (ksk_B : Fin dnum → ∀ i : Fin k, Ciphertext d (B.q i))
@@ -473,7 +485,8 @@ private theorem rnsBlockHybridModUpKeySwitchWith_eq {k k_aux dnum d : ℕ}
     (rnsBlockModUpExact π B B_aux m_sk (fun i => (ct_B i).mask) u_sk) ksk_B ksk_aux ct_B
 
 /-- Exact limbwise equality between `rnsBlockHybridModUpExactKeySwitch` and
-`rnsBlockHybridKeySwitch` (`P = B_aux.Q`). -/
+`rnsBlockHybridKeySwitch` (`P = B_aux.Q`), given caller-supplied redundant digit residues `u_sk`
+matching each centered digit modulo `m_sk`. -/
 theorem rnsBlockHybridModUpExactKeySwitch_eq {k k_aux dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (m_sk t : ℕ)
     (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
@@ -509,7 +522,8 @@ private theorem rnsPolyEquiv_sub_smul_cast {k d : ℕ} (B : RNSBasis k) (t : ℕ
     Int.coe_castRingHom, map_sub, map_mul, map_natCast, map_intCast]
 
 /-- Phase identity and `rnsHybridKSNoiseBound (π.toBlockBasis B)` bound for
-`rnsBlockHybridModUpExactKeySwitch` (`t = 1` specializes to unscaled BFV/CKKS via
+`rnsBlockHybridModUpExactKeySwitch`, given caller-supplied redundant digit residues `u_sk` matching
+each centered digit modulo `m_sk` (`t = 1` specializes to unscaled BFV/CKKS via
 `Nat.coprime_one_left B_aux.Q`). -/
 theorem phase_rnsBlockHybridModUpExactKeySwitch_noise_le {k k_aux dnum d B_ksk : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (m_sk t : ℕ)
@@ -637,7 +651,7 @@ theorem rnsBlockModUpFast_eq_digit_of_assign {k k_aux dnum d : ℕ} (π : RNSBlo
     rw [hc, Nat.cast_mul, mul_smul], castPoly_smul_self, add_zero]
 
 /-- Worst-case per-coefficient `ℓ_∞` noise bound on `q_err` for
-`rnsBlockHybridModUpFastKeySwitch`, adding the exact `fastBconvCentered` overflow term
+`rnsBlockHybridModUpFastKeySwitch`, adding the `fastBconvCentered` overflow bound
 `((π.blockList j).length / 2) * π.blockMod B j` to each block digit bound `π.blockMod B j / 2`. -/
 @[expose] def rnsBlockFastModUpKSNoiseBound {k dnum : ℕ} (π : RNSBlockPartition k dnum)
     (B : RNSBasis k) (d P B_ksk sNorm : ℕ) : ℕ :=
@@ -663,8 +677,9 @@ private theorem blockList_length_fine {k : ℕ} (j : Fin k) :
     RNSBlockPartition.blockMod_fine]
   norm_num
 
-/-- Fast centered pure-RNS `dnum`-entry hybrid key-switching using `rnsBlockModUpFast` (no `m_sk`
-modulus, no redundant digit residue `u_sk`). -/
+/-- Fast centered `dnum`-entry hybrid key-switching using pure-RNS `rnsBlockModUpFast` (no `m_sk`
+modulus, no redundant digit residue `u_sk`) and limbwise accumulation lowered via
+`rnsModDownFromAux` (reconstructing mod `B_aux.Q`). -/
 @[expose] def rnsBlockHybridModUpFastKeySwitch {k k_aux dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (ksk_B : Fin dnum → ∀ i : Fin k, Ciphertext d (B.q i))
@@ -822,7 +837,9 @@ theorem phase_rnsBlockHybridModUpFastKeySwitch_noise_le {k k_aux dnum d B_ksk : 
         mul_comm] using hbd r
     exact_mod_cast hr
 
-/-- Fast centered pure-RNS `dnum`-entry hybrid relinearization of a limbwise `QuadCiphertext`. -/
+/-- Fast centered `dnum`-entry hybrid relinearization of a limbwise `QuadCiphertext`, using
+pure-RNS `ModUp` and limbwise accumulation lowered via `rnsModDownFromAux` (reconstructing mod
+`B_aux.Q`). -/
 @[expose] def rnsBlockHybridModUpFastRelin {k k_aux dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (rlk_B : Fin dnum → ∀ i : Fin k, Ciphertext d (B.q i))
@@ -876,8 +893,9 @@ theorem phase_rnsBlockHybridModUpFastRelin_noise_le {k k_aux dnum d B_ksk : ℕ}
     rnsPolyEquiv_castPoly B s i]
   ring
 
-/-- Fast centered pure-RNS `dnum`-entry hybrid Galois substitution key-switching (`τ_g` followed by
-switching `τ_g(s) → s`; an automorphism / rotation when `Nat.Coprime g d`). -/
+/-- Fast centered `dnum`-entry hybrid Galois substitution key-switching (`τ_g` followed by switching
+`τ_g(s) → s`; an automorphism / rotation when `Nat.Coprime g d`), using pure-RNS `ModUp` and
+limbwise accumulation lowered via `rnsModDownFromAux` (reconstructing mod `B_aux.Q`). -/
 @[expose] def rnsBlockHybridModUpFastAutomorphKeySwitch {k k_aux dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t g : ℕ) (hg : Odd g)
     (autk_B : Fin dnum → ∀ i : Fin k, Ciphertext d (B.q i))
@@ -973,13 +991,11 @@ private example :
           (mapPoly (ZMod.castHom (π.toBlockBasis_Q B).dvd (ZMod B'.Q)) a_ov) j)) 0).2 0).coeffs 0 =
         (7 : ZMod 11) := by
   intro B B_aux π B' a_ov
-  have hinv {M a b : ℕ} (hc : Nat.Coprime a M) (hm : (a : ZMod M) * (b : ZMod M) = 1) :
-      (a : ZMod M)⁻¹ = (b : ZMod M) := by
-    linear_combination (b : ZMod M) * ZMod.coe_mul_inv_eq_one a hc - (a : ZMod M)⁻¹ * hm
   have hu0 : (blockDigitInt π B a_ov 0).coeffs 0 = 7 := by
     change (ZMod.castHom (by decide : 15 ∣ 105) (ZMod 15) (4 : ZMod 105) *
       (B'.cofactorNat 0 : ZMod 15)⁻¹).valMinAbs = 7
-    rw [map_ofNat, show B'.cofactorNat 0 = 7 by decide, hinv (b := 13) (by decide) (by decide)]
+    rw [map_ofNat, show B'.cofactorNat 0 = 7 by decide,
+      ZMod.inv_eq_of_mul_eq_one 15 _ (13 : ZMod 15) (by decide)]
     decide
   have hL : π.blockList 0 = [0, 1] := by decide
   have hlen : (π.blockList 0).length = 2 := congrArg List.length hL
@@ -1001,7 +1017,7 @@ private example :
     rw [RNSBasis.cofactorNat, show univ.erase l1 = {l0} by
       rw [huniv, pair_comm, erase_insert (by simp [hne01.symm])], prod_singleton, hq0]
   have hterm (l : Fin (π.blockList 0).length) (qm cm im : ℕ) (hq : (π.blockSubBasis B 0).q l = qm)
-      (hc : (π.blockSubBasis B 0).cofactorNat l = cm) (hcop : Nat.Coprime cm qm)
+      (hc : (π.blockSubBasis B 0).cofactorNat l = cm)
       (hmul : (cm : ZMod qm) * (im : ZMod qm) = 1) :
       (rnsCoeffCentered (π.blockSubBasis B 0)
         (fun l' => (rnsBlockDigitLimb π B (rnsPolyEquiv B 2 a_ov) 0 l').coeffs 0) l : ZMod 11) *
@@ -1012,16 +1028,15 @@ private example :
       show (((7 : ℤ) : ZMod ((π.blockSubBasis B 0).q l)) *
           ((cm : ℕ) : ZMod ((π.blockSubBasis B 0).q l))⁻¹).valMinAbs =
         ((7 : ZMod qm) * (im : ZMod qm)).valMinAbs by
-        rw [← hinv hcop hmul]
-        subst hq
+        rw [hq, ZMod.inv_eq_of_mul_eq_one qm _ (im : ZMod qm) hmul]
         simp only [Int.cast_ofNat]]
   exact ⟨by decide, by decide, by
     change (materializePoly (Negacyclic.ofCoeffs _ : Negacyclic (ZMod 11) 2)).coeffs 0 = 3
     rw [materializePoly_eq, Negacyclic.coeffs_ofCoeffs]
     change fastBconvCentered _ _ 11 = (3 : ZMod 11)
     rw [fastBconvCentered, huniv, sum_pair hne01,
-      hterm l0 3 5 2 hq0 hc0 (by decide) (by decide),
-      hterm l1 5 3 2 hq1 hc1 (by decide) (by decide)]
+      hterm l0 3 5 2 hq0 hc0 (by decide),
+      hterm l1 5 3 2 hq1 hc1 (by decide)]
     decide, by
     rw [congrFun (congrArg Prod.snd (rnsBlockModUpExact_eq π B B_aux 2 a_ov
       (fun j => castPoly (rnsDigitDecomp B'
