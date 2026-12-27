@@ -14,7 +14,7 @@ import CslibFrontier.Computability.Circuit.Complexity
 import CslibFrontier.Computability.Circuit.Synthesis
 import CslibFrontier.Crypto.Primitives.PRG.Game
 import CslibFrontier.Tactic.GameHop.HybridStep
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Data.Fin.VecNotation
 
@@ -463,7 +463,7 @@ private theorem pprfHybridWith_self {κ n : ℕ}
         simp [uniformOfFintype_apply, PMF.pure_apply]
       rw [huniq, PMF.pure_bind]
   | succ n ih =>
-    simp only [pprfHybridWith, ih (Fin.tail xStar), pprfSimDist, pmf_norm]
+    simp only [pprfHybridWith, ih (Fin.tail xStar), pprfSimDist, rhl_inline]
     relabel_uniform (Fin.consEquiv _)
 
 private def splitChildrenEquiv (κ : ℕ) (b : Bool) :
@@ -493,7 +493,7 @@ private theorem bind_pprfHybridWith_eq_experiments {κ n : ℕ}
       refine ⟨?_, ?_⟩
       · cases idealLeaf <;>
         · simp only [PRG.Generator.realExperiment, PRG.Generator.outputDist, pprfHybridWith,
-            pprfHopAdversaryWith, pmf_norm, Bool.false_eq_true, ↓reduceIte]
+            pprfHopAdversaryWith, rhl_inline, Bool.false_eq_true, ↓reduceIte]
           rfl
       · rw [Generator.idealExperiment,
           ← Cslib.Probability.PMF.uniformOfFintype_bind_bind_equiv
@@ -504,19 +504,14 @@ private theorem bind_pprfHybridWith_eq_experiments {κ n : ℕ}
           (block_splitChildrenEquiv_symm κ (xStar 0) sib next).right
         cases idealLeaf <;>
           simp only [pprfHybridWith, pprfHybridWith_false_zero, pprfHybridWith_true_zero,
-            pprfRealDist, pprfIdealDist, pprfHopAdversaryWith, pmf_norm, Bool.false_eq_true,
+            pprfRealDist, pprfIdealDist, pprfHopAdversaryWith, rhl_inline, Bool.false_eq_true,
             ↓reduceIte, hsib, hnext]
     | succ j =>
-      let distTail (sib : BitString κ) : PuncturedKey κ n × BitString κ → PMF Bool :=
+      have hsub := fun sib => ih (Fin.tail xStar) (Nat.lt_of_succ_lt_succ hj)
         fun p => dist (⟨xStar, Fin.cons sib p.fst.copath⟩, p.snd)
-      have hsub := fun sib => ih (Fin.tail xStar) (Nat.lt_of_succ_lt_succ hj) (distTail sib)
-      refine ⟨?_, ?_⟩
-      · simp only [PRG.Generator.realExperiment, pprfHybridWith, pprfHopAdversaryWith, pmf_norm]
-        pmf_swap with sib
-        exact (hsub sib).left
-      · simp only [Generator.idealExperiment, pprfHybridWith, pprfHopAdversaryWith, pmf_norm]
-        pmf_swap with sib
-        exact (hsub sib).right
+      simp only [pprfHybridWith, pprfHopAdversaryWith, rhl_inline, fun sib => (hsub sib).left,
+        fun sib => (hsub sib).right, PRG.Generator.realExperiment, Generator.idealExperiment]
+      constructor <;> rhl_swap right sib to_front
 
 /-- Exact single-hop identity: the distinguishing advantage between adjacent hybrids `j` and
 `j + 1` equals `G.advantage` on the hop-`j` test `pprfHopAdversaryWith`. -/

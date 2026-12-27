@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Crypto.Primitives.IdealCipher.PGV64.Basic
 
 import CslibFrontier.Crypto.Game.FailureEvent
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
@@ -20,7 +19,7 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.LinarithCast
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -155,7 +154,7 @@ private theorem interpret_pgvTwistHandler [AddCommGroup B] (s : PGVScheme) (E : 
       PMF.pure (evalPerm (pgvTwistCipher s E q.1) q.2)) (pgvTwistHandler s q) =
       PMF.pure (evalPerm (E q.1) q.2) := by
   obtain ⟨k, x | y⟩ := q <;>
-    simp [pgvTwistHandler, pgvTwistCipher, interp_norm, pmf_norm]
+    simp [pgvTwistHandler, pgvTwistCipher, interp_norm, rhl_inline]
 
 variable [Fintype B] [DecidableEq B]
 
@@ -168,9 +167,8 @@ private theorem collisionGame_pgvCompress_eq [AddCommGroup B] (hB : ∀ x : B, x
   unfold collisionGame
   rw [IdealCipher.complete_nil, PMF.pi_uniformOfFintype]
   relabel_uniform (pgvTwistCipher s) with E
-  rw [pgvToDMFinder, interpret_map, ProbOracleComp.interpret_simulate]
-  simp_rw [interpret_pgvTwistHandler]
-  rw [PMF.monad_map_eq_map, PMF.map_comp]
+  simp only [pgvToDMFinder, interpret_map, ProbOracleComp.interpret_simulate,
+    interpret_pgvTwistHandler, rhl_inline]
   refine congrArg (fun f => PMF.map f _) (funext fun x => ?_)
   have hinj := pgvKeyInput_injective v₀ (isDecodable_of_mem_pgvGroup1 hs)
   simp [collides, pgvCompress_eq_daviesMeyer hB v₀ hs, hinj.eq_iff]
@@ -191,15 +189,6 @@ theorem pgvGroup1_collision_le [AddCommGroup B] (hB : ∀ x : B, x + x = 0) (v�
   exact daviesMeyer_collisionGame_le (isQueryBounded_pgvToDMFinder v₀ s hQ)
 
 /-! ### Transferring preimage finders -/
-
-omit [Fintype B] [DecidableEq B] in
-/-- Running the substituted adversary against the twisted cipher is running it against `E`. -/
-private theorem icRun_simulate_pgvTwistHandler [AddCommGroup B] (s : PGVScheme)
-    (E : B → Equiv.Perm B) {α : Type} (A : ProbOracleComp (Spec B B) α) :
-    icRun (pgvTwistCipher s E) (ProbOracleComp.simulate (pgvTwistHandler s) A) = icRun E A := by
-  rw [icRun, ProbOracleComp.interpret_simulate]
-  simp_rw [interpret_pgvTwistHandler]
-  rfl
 
 omit [Fintype B] [DecidableEq B] in
 /-- The Davies–Meyer preimage finder obtained from a group-1 preimage finder `A`. -/
@@ -224,11 +213,8 @@ private theorem pgvPreimageGame_pgvCompress_eq [AddCommGroup B] (hB : ∀ x : B,
   unfold pgvPreimageGame
   rw [IdealCipher.complete_nil, PMF.pi_uniformOfFintype]
   relabel_uniform (pgvTwistCipher s) with E
-  have hmap : icRun (pgvTwistCipher s E) (pgvKeyInput v₀ s <$>
-      ProbOracleComp.simulate (pgvTwistHandler s) A) = (icRun E A).map (pgvKeyInput v₀ s) := by
-    rw [icRun, interpret_map, ← icRun, icRun_simulate_pgvTwistHandler]
-    rfl
-  rw [pgvToDMInverter, hmap, PMF.map_comp]
+  simp only [pgvToDMInverter, icRun, interpret_map, ProbOracleComp.interpret_simulate,
+    interpret_pgvTwistHandler, rhl_inline]
   refine congrArg (fun f => PMF.map f _) (funext fun p => ?_)
   simp [pgvCompress_eq_daviesMeyer hB v₀ hs]
 
@@ -259,13 +245,10 @@ private theorem pgvPreimageGame_daviesMeyer_eq [Add B] (σ : B)
         (PMF.pi (fun _ : B => PMF.uniformOfFintype (Equiv.Perm B))).bind fun E =>
           interpret (fun (q : Query B B) => PMF.pure (evalPerm (E q.1) q.2))
             (dmPreimageProgram σ (ProbOracleComp.fixCoins A ω)) := by
-  unfold pgvPreimageGame icRun dmPreimageProgram
-  rw [IdealCipher.complete_nil]
-  simp_rw [← fun E : B → Equiv.Perm B =>
-    ProbOracleComp.bind_interpret_fixCoins A fun (q : Query B B) => evalPerm (E q.1) q.2,
-    PMF.map_bind]
-  pmf_swap with ω E
-  simp only [evalPerm_forward, interp_norm, pmf_norm, daviesMeyer]
+  simp only [pgvPreimageGame, icRun, dmPreimageProgram, IdealCipher.complete_nil,
+    ← ProbOracleComp.bind_interpret_fixCoins, evalPerm_forward, interp_norm, rhl_inline,
+    daviesMeyer, PMF.map]
+  rhl_swap left ω to_front
   rfl
 
 /-- Some cache entry `(x, y)`, under some key, has Davies–Meyer digest `y + x = σ`. -/

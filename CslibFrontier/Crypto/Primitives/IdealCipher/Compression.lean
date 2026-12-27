@@ -17,7 +17,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Data.Finset.Card
 import Mathlib.Data.Nat.Choose.Cast
@@ -157,7 +157,7 @@ omit [Nonempty Block] in
 theorem cipherOutputAdversary_wins {k1 k2 : Key} (hk : k1 ≠ k2) (y : Block) :
     collisionGame (cipherOutput (B := Block)) (cipherOutputAdversary k1 k2 y) = PMF.pure true := by
   unfold collisionGame cipherOutputAdversary
-  simp only [complete_nil, interp_norm, pmf_norm]
+  simp only [complete_nil, interp_norm, rhl_inline]
   simp [Cslib.RandomPermutation.evalPerm, collides, cipherOutput_symm, hk]
 
 omit [DecidableEq Key] [DecidableEq Block] [Nonempty Block] in
@@ -172,15 +172,10 @@ theorem collisionGame_daviesMeyer_eq [DecidableEq Key] [DecidableEq Block] [Add 
           interpret (fun (q : Query Key Block) =>
             PMF.pure (Cslib.RandomPermutation.evalPerm (E q.1) q.2))
             (daviesMeyerCollisionProgram (ProbOracleComp.fixCoins A ω)) := by
-  unfold collisionGame daviesMeyerCollisionProgram
-  rw [complete_nil]
-  simp_rw [← fun E : Key → Equiv.Perm Block =>
-    ProbOracleComp.bind_interpret_fixCoins A fun (q : Query Key Block) =>
-      Cslib.RandomPermutation.evalPerm (E q.1) q.2,
-    PMF.map_bind]
-  pmf_swap with ω E
-  simp only [Cslib.RandomPermutation.evalPerm_forward, interp_norm, pmf_norm, daviesMeyer,
-    PMF.map]
+  simp only [collisionGame, daviesMeyerCollisionProgram, complete_nil,
+    ← ProbOracleComp.bind_interpret_fixCoins, Cslib.RandomPermutation.evalPerm_forward,
+    interp_norm, rhl_inline, daviesMeyer, PMF.map]
+  rhl_swap left ω to_front
 
 /-- Switching bound between the real ideal cipher and the forgetful sampler on
 `daviesMeyerCollisionProgram A` for a coin-fixed finder `A`. -/

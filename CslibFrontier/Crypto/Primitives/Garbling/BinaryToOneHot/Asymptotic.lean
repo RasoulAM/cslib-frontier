@@ -21,12 +21,12 @@ import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Foundations.Data.BitString.ZModTwo
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.CodecSimulate
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -820,7 +820,7 @@ private theorem runWith_iterate_wordStep {State β : Type}
     rw [ofList_init, hinitA]
     refine ih _ _ fun prev st s' hrel => ?_
     simp only [wordStep, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map,
-      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, pmf_norm]
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, rhl_inline]
     have hreq := (stepCont_rel hash k c x A [] st prev hrel).1
     have hlastX : BitString.ofList (c + 2) x (Fin.last (c + 1)) = x.getD (c + 1) false := by
       simp [BitString.ofList]
@@ -884,12 +884,12 @@ private theorem eval_run_oneHotReduction {σ : Type} (hash : List Bool → List 
     (O : CCR.Query (BitString (k + 1) × Bool) (BitString k) → BitString (k + 1) × Bool) :
     ProbComp.eval (((CCR.codec k).adapt (oneHotReduction hash width B k [])).run
         fun q => pure (O q)) =
-      (ProbComp.eval ((B k).choose ())).bind fun (x, st) =>
-        if x.length = width k + 1 ∧ width k ≤ 2 ^ k then
+      (ProbComp.eval ((B k).choose ())).bind fun p =>
+        if p.1.length = width k + 1 ∧ width k ≤ 2 ^ k then
           ProbComp.eval ((BinaryToOneHot.reduction (CCR.atLevel hash k) (stepTweak k) (width k)
-            (BitString.ofList (width k + 1) x)
-            (fun view => (B k).guess st (some (oneHotViewWord view)))).run fun q => pure (O q))
-        else ProbComp.eval ((B k).guess st none) := by
+            (BitString.ofList (width k + 1) p.1)
+            (fun view => (B k).guess p.2 (some (oneHotViewWord view)))).run fun q => pure (O q))
+        else ProbComp.eval ((B k).guess p.2 none) := by
   simp only [oneHotReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample,
     ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind]
   refine congrArg _ (funext fun ⟨x, st⟩ => ?_)
@@ -911,12 +911,9 @@ private theorem eval_oneHotSimWord (k n : ℕ) :
         oneHotViewWord := by
   have hmul : (2 * n + 1) * (k + 2) = (n + 1) * (k + 2) + n * (k + 2) := by ring
   rw [oneHotSimWord, BitString.eval_sampleList, hmul, BitString.uniformList_add]
-  simp only [BinaryToOneHot.simulate, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  rw [PMF.map_bind, ← uniformList_map_labelOfWord k (n + 1), PMF.bind_map]
+  simp only [BinaryToOneHot.simulate, ProbComp.eval_uniform, ← uniformList_map_labelOfWord,
+    rhl_inline, PMF.map]
   refine Probability.PMF.bind_congr_on_support _ _ _ fun wA hwA => ?_
-  dsimp only [Function.comp_def]
-  rw [PMF.map_bind, ← uniformList_map_labelOfWord k n, PMF.bind_map, ← PMF.bind_pure_comp]
-  simp only [Function.comp_def, PMF.map, PMF.pure_bind]
   refine Probability.PMF.bind_congr_on_support _ _ _ fun wCt hwCt => ?_
   have hwA' : wA.length = (n + 1) * (k + 2) := BitString.length_of_mem_support_uniformList hwA
   have hwCt' : wCt.length = n * (k + 2) := BitString.length_of_mem_support_uniformList hwCt
@@ -931,26 +928,16 @@ theorem oneHotObvAdvantage_eq {σ : Type} (hash : List Bool → List Bool → Li
       CCR.advantage (CCR.atLevel hash k) CCR.offset CCR.offset
         ((CCR.codec k).adapt (oneHotReduction hash width B k [])) := by
   let _ : Module (ZMod 2) Bool := Module.compHom Bool BitString.bitEquiv.toRingHom
-  have hreal : ProbComp.eval (PRF.realExperiment
-      (CCR.keyed (CCR.atLevel hash k) CCR.offset CCR.offset)
-      ((CCR.codec k).adapt (oneHotReduction hash width B k []))) =
-      oneHotRealExperiment hash width B k := by
-    simp only [PRF.realExperiment, ProbComp.eval_bind, ProbComp.eval_uniform,
-      eval_run_oneHotReduction, hw, and_true]
-    rw [PMF.bind_comm]
+  simp only [oneHotObvAdvantage, CCR.advantage, PRF.advantage, PRF.realExperiment,
+    PRF.idealExperiment, ProbComp.eval_uniform, eval_run_oneHotReduction, hw, and_true, rhl_inline]
+  congr 1
+  · rhl_swap right p to_front
     refine congrArg _ (funext fun ⟨x, st⟩ => ?_)
     dsimp only
     split_ifs
-    · rw [← realGame_reduction (CCR.atLevel hash k) (stepTweak k) CCR.offset (width k)
-        (BitString.ofList (width k + 1) x)]
-      simp only [PRF.realExperiment, ProbComp.eval_bind, ProbComp.eval_uniform]
-    · rw [PMF.bind_const]
-  have hideal : ProbComp.eval (PRF.idealExperiment
-      ((CCR.codec k).adapt (oneHotReduction hash width B k []))) =
-      oneHotSimExperiment width B k := by
-    simp only [PRF.idealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform,
-      eval_run_oneHotReduction, hw, and_true]
-    rw [PMF.bind_comm]
+    · simp only [← realGame_reduction, PRF.realExperiment, ProbComp.eval_uniform, rhl_inline]
+    · exact (PMF.bind_const _ _).symm
+  · rhl_swap right p to_front
     refine congrArg _ (funext fun ⟨x, st⟩ => ?_)
     dsimp only
     split_ifs
@@ -958,12 +945,9 @@ theorem oneHotObvAdvantage_eq {σ : Type} (hash : List Bool → List Bool → Li
         (fun _ _ _ _ ht ht' => stepTweak_injective hw ht ht')
         (BitString.ofList (width k + 1) x)
         (fun view => (B k).guess st (some (oneHotViewWord view)))
-      simp only [PRF.idealExperiment, ProbComp.eval_bind, ProbComp.eval_uniform] at hid
-      rw [hid]
-      simp only [simGame, eval_oneHotSimWord, ProbComp.eval_bind, PMF.bind_map]
-      rfl
-    · rw [PMF.bind_const]
-  rw [oneHotObvAdvantage, CCR.advantage, PRF.advantage, hreal, hideal]
+      simp only [PRF.idealExperiment, ProbComp.eval_uniform, simGame, rhl_inline] at hid
+      simp only [hid, eval_oneHotSimWord, rhl_inline]
+    · exact (PMF.bind_const _ _).symm
 
 /-- This is this library's own asymptotic gadget-obliviousness theorem—in the standard model,
 single-challenge, against uniform strict PPT two-stage adversaries and the fixed uniform word
