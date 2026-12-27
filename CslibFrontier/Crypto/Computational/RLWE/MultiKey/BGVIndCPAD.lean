@@ -185,7 +185,8 @@ structure MKBGVFloodParams (n d t L : ℕ) where
   moduli_pos : ∀ ℓ : Fin (L + 1), 0 < moduli ℓ
   /-- Residue preservation `moduli ℓ ≡ moduli (ℓ + 1) [MOD t]` for modulus switching. -/
   moduli_mod : ∀ ℓ : Fin L, moduli ℓ.castSucc ≡ moduli ℓ.succ [MOD t]
-  /-- Coprimality `Nat.Coprime t (moduli ℓ)` at every level, matching `MultiKey/BGV.lean`. -/
+  /-- Coprimality `Nat.Coprime t (moduli ℓ)` at every level, matching
+  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BGV.lean`. -/
   moduli_coprime : ∀ ℓ : Fin (L + 1), Nat.Coprime t (moduli ℓ)
   /-- Base exponent `b` of the `2 ^ b` key-switching gadget. -/
   b : ℕ

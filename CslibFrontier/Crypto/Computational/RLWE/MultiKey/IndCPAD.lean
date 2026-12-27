@@ -28,7 +28,9 @@ multi-key FHE decryption with noise smudging
 
 1. **Shared public key and ciphertext materialization** (`MKLeveledPublicKey`,
    `materializeMKCiphertext`, `materializeMKCiphertext_eq`): leveled multi-key public/corrupt key
-   view shared across `MultiKey/CKKSIndCPAD.lean` and `MultiKey/BGVIndCPAD.lean`, plus
+   view shared across
+   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/CKKSIndCPAD.lean` and
+   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BGVIndCPAD.lean`, plus
    `Vector.ofFn`-backed eager materialization of all mask polynomials and the body of an
    `MKCiphertext`.
 2. **Support extraction and mapped combined-decryption simulation**
@@ -58,7 +60,8 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.MultiKey.MKLeveledPublicKey`: leveled multi-key public/corrupt key view
-  shared by `MultiKey/CKKSIndCPAD.lean` and `MultiKey/BGVIndCPAD.lean`.
+  shared by `CslibFrontier/Crypto/Computational/RLWE/MultiKey/CKKSIndCPAD.lean` and
+  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BGVIndCPAD.lean`.
 * `Cslib.Crypto.RLWE.MultiKey.materializeMKCiphertext`: `Vector`-backed eager materialization of
   an `MKCiphertext`.
 * `Cslib.Crypto.RLWE.MultiKey.mkDoubleCt`: `j`-fold self-addition of an `MKCiphertext`.
