@@ -41,12 +41,14 @@ Formalizes the algebraic TFHE programmable bootstrapping (PBS) pipeline over
    ciphertext under `S_in` to a dimension-`n` LWE ciphertext under `s_out` using
    `Cslib.Radix.digit`, with sharp additive noise `|e_ks| ≤ d * ℓ_ks * (2 ^ b_ks - 1) * B_lweks`.
 5. **Modulus switching and end-to-end PBS** (`binarySecret`, `lweModSwitch`,
-   `phase_lweModSwitch_error_le`, `pbs`, `pbsNoiseBound`, `phase_pbs`, `pbs_correct`,
-   `pbs_correct_of_scaled`, `pbs_decode_correct`): reduces scalar LWE modulus switching directly to
-   `Cslib.Crypto.exists_moduleLWEModulusSwitch_phase_of_intCast` (`(1 + BitString.weight s_in) / 2`
-   rounding error), composes mod-switch `q → 2 * d`, blind rotation, sample extraction, and LWE
-   key-switching into an output LWE ciphertext of `f m` with input-independent worst-case noise
-   `pbsNoiseBound`, and proves exact `ZMod.modulusSwitch p` decoding under the output noise margin.
+   `phase_lweModSwitch_int_error_le`, `phase_lweModSwitch_error_le`, `pbs`, `pbsNoiseBound`,
+   `phase_pbs`, `pbs_correct`, `pbs_correct_of_scaled`, `pbs_decode_correct`): reduces scalar LWE
+   modulus switching directly to `Cslib.Crypto.exists_moduleLWEModulusSwitch_phase_of_intCast`
+   (`(1 + ∑ i, (s i).natAbs) / 2` for arbitrary `s : Fin n → ℤ`, specializing to
+   `(1 + BitString.weight s_in) / 2` for binary `s_in`), composes mod-switch `q → 2 * d`, blind
+   rotation, sample extraction, and LWE key-switching into an output LWE ciphertext of `f m` with
+   input-independent worst-case noise `pbsNoiseBound`, and proves exact `ZMod.modulusSwitch p`
+   decoding under the output noise margin.
 
 ## Scope
 
@@ -100,7 +102,9 @@ primary-source internal PDF section/theorem locators, or `register_result` entri
 * `Cslib.Crypto.RLWE.TFHE.radix_recompose_zmod`, `Cslib.Crypto.RLWE.TFHE.phase_lweKeySwitch`,
   `Cslib.Crypto.RLWE.TFHE.abs_lweKSNoise_le`: base-`2^b` `ZMod q` radix recomposition, exact
   LWE key-switching phase identity, and sharp noise bound `≤ d * ℓ_ks * (2 ^ b_ks - 1) * B_lweks`.
-* `Cslib.Crypto.RLWE.TFHE.phase_lweModSwitch_error_le`: scalar LWE modulus-switching rounding bound
+* `Cslib.Crypto.RLWE.TFHE.phase_lweModSwitch_int_error_le`,
+  `Cslib.Crypto.RLWE.TFHE.phase_lweModSwitch_error_le`: scalar LWE modulus-switching rounding bound
+  `≤ (1 + ∑ i, (s i).natAbs) / 2` for arbitrary integer secrets and its binary specialization
   `≤ (1 + BitString.weight s_in) / 2`.
 * `Cslib.Crypto.RLWE.TFHE.exists_offset_mod_eq`,
   `Cslib.Crypto.RLWE.TFHE.exists_abs_scaled_div_sub_le_of_dvd`,
@@ -651,22 +655,23 @@ theorem lweModSwitch_body {n q : ℕ} (q' : ℕ) (ct : LWECiphertext n q) :
     (lweModSwitch q' ct).body = ZMod.modulusSwitch q' ct.body := by
   rfl
 
-/-- **Scalar LWE modulus-switching phase rounding bound (`phase_lweModSwitch_error_le`)**:
-for `0 < q` and any `q'` (including `q' = 0`), if `ct` has phase `(μ_q : ZMod q)` under binary
-secret `s_in`, then `lweModSwitch q' ct` has an integer phase representative `μ_ms` satisfying
-`|μ_ms - (q' / q) * μ_q| ≤ (1 + BitString.weight s_in) / 2`. Obtained directly from
+/-- **Scalar LWE modulus-switching phase rounding bound for integer secrets
+(`phase_lweModSwitch_int_error_le`)**: for `0 < q` and any `q'` (including `q' = 0`), if `ct` has
+phase `(μ_q : ZMod q)` under integer secret `s : Fin n → ℤ`, then `lweModSwitch q' ct` has an
+integer phase representative `μ_ms` satisfying
+`|μ_ms - (q' / q) * μ_q| ≤ (1 + ∑ i, (s i).natAbs) / 2`. Obtained directly from
 `Cslib.Crypto.exists_moduleLWEModulusSwitch_phase_of_intCast` at polynomial degree `1`. -/
-theorem phase_lweModSwitch_error_le {n q q' : ℕ} (hq : 0 < q)
-    (s_in : Fin n → Bool) (ct : LWECiphertext n q) (μ_q : ℤ)
-    (hct : ct.phase (binarySecret q s_in) = (μ_q : ZMod q)) :
+theorem phase_lweModSwitch_int_error_le {n q q' : ℕ} (hq : 0 < q)
+    (s : Fin n → ℤ) (ct : LWECiphertext n q) (μ_q : ℤ)
+    (hct : ct.phase (fun i => (s i : ZMod q)) = (μ_q : ZMod q)) :
     ∃ μ_ms : ℤ,
-      (lweModSwitch q' ct).phase (binarySecret q' s_in) = (μ_ms : ZMod q') ∧
-      |(μ_ms : ℚ) - (q' : ℚ) / q * μ_q| ≤ (1 + (BitString.weight s_in : ℚ)) / 2 := by
-  let s_int : Fin n → Fin 1 → ℤ := fun j _ => ((s_in j).toNat : ℤ)
+      (lweModSwitch q' ct).phase (fun i => (s i : ZMod q')) = (μ_ms : ZMod q') ∧
+      |(μ_ms : ℚ) - (q' : ℚ) / q * μ_q| ≤ (1 + ((∑ i : Fin n, (s i).natAbs : ℕ) : ℚ)) / 2 := by
+  let s_int : Fin n → Fin 1 → ℤ := fun j _ => s j
   have hinner {m : ℕ} (a : Fin n → ZMod m) :
       innerPoly (fun j (_ : Fin 1) => a j) (fun j l => (s_int j l : ZMod m)) 0 =
-        a ⬝ᵥ binarySecret m s_in := by
-    simp [innerPoly, negacyclicMul, rotMatrix, Matrix.mulVec, dotProduct, s_int, binarySecret]
+        a ⬝ᵥ fun i => (s i : ZMod m) := by
+    simp [innerPoly, negacyclicMul, rotMatrix, Matrix.mulVec, dotProduct, s_int]
   have he : (fun _ : Fin 1 => (μ_q : ZMod q)) =
       (fun _ => ct.body) - innerPoly (fun j _ => ct.mask j) (fun j l => (s_int j l : ZMod q)) :=
     funext fun i => by
@@ -676,7 +681,25 @@ theorem phase_lweModSwitch_error_le {n q q' : ℕ} (hq : 0 < q)
   exact ⟨e' 0,
     (by simpa only [LWECiphertext.phase, lweModSwitch, moduleLWEModulusSwitch, Pi.sub_apply, hinner]
       using congrFun hph 0),
-    (by simpa [BitString.weight_eq_sum_toNat, s_int] using hbd 0)⟩
+    (by simpa [s_int, Nat.cast_sum, Int.natCast_natAbs, Int.cast_abs] using hbd 0)⟩
+
+/-- **Scalar LWE modulus-switching phase rounding bound (`phase_lweModSwitch_error_le`)**:
+for `0 < q` and any `q'` (including `q' = 0`), if `ct` has phase `(μ_q : ZMod q)` under binary
+secret `s_in`, then `lweModSwitch q' ct` has an integer phase representative `μ_ms` satisfying
+`|μ_ms - (q' / q) * μ_q| ≤ (1 + BitString.weight s_in) / 2`. Obtained directly from
+`phase_lweModSwitch_int_error_le` via `BitString.weight_eq_sum_toNat`. -/
+theorem phase_lweModSwitch_error_le {n q q' : ℕ} (hq : 0 < q)
+    (s_in : Fin n → Bool) (ct : LWECiphertext n q) (μ_q : ℤ)
+    (hct : ct.phase (binarySecret q s_in) = (μ_q : ZMod q)) :
+    ∃ μ_ms : ℤ,
+      (lweModSwitch q' ct).phase (binarySecret q' s_in) = (μ_ms : ZMod q') ∧
+      |(μ_ms : ℚ) - (q' : ℚ) / q * μ_q| ≤ (1 + (BitString.weight s_in : ℚ)) / 2 := by
+  have hsec (m : ℕ) : (fun i => (((s_in i).toNat : ℤ) : ZMod m)) = binarySecret m s_in := by
+    funext i
+    cases h : s_in i <;> simp [binarySecret, h]
+  obtain ⟨μ_ms, hph, hbd⟩ := phase_lweModSwitch_int_error_le hq
+    (fun i => ((s_in i).toNat : ℤ)) ct μ_q (by rwa [hsec q])
+  exact ⟨μ_ms, by rwa [hsec q'] at hph, by simpa [BitString.weight_eq_sum_toNat] using hbd⟩
 
 /-- **TFHE Programmable Bootstrapping (`pbs`)**: mod-switches `ct_in` from `q` to `2 * d`,
 blind-rotates `testPoly f`, sample-extracts coefficient `0`, and key-switches from `S.coeffs` back
