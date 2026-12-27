@@ -20,6 +20,13 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMul
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState.NetPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWWordOfHCom2
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWWordRealize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.AgreedBit
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.PolyTime
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.ProtocolPPT
+import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast.MultiWordSteps
+import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiNetCases
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyAdversary
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Tactic.RealizePPT
 
@@ -93,6 +100,10 @@ Exercises the public surface of `AuthGMWMultiParty/` from an external `module` c
   routed port round-trips, and concrete/asymptotic emulation across `n = 1, 2, 3`; explicit
   polynomial `RuntimeBudget` non-vacuity at `n = 2, Cset = {0}` and `n = 3, Cset = {0, 1}` for
   both direct dummy and general witnesses; and zero-state `RuntimeBudget` rejection.
+* Explicit-broadcast commitment protocol (`MultiHComWordOfBC`) at `n = 1, 2, 3`, `cap κ = κ + 1`,
+  dishonest majority `C = {0, 1}`: delivery of all four broadcast phases through slot `0`, distinct
+  in-range session indices, rejection of spoofed and out-of-range broadcasts, agreed bits, handler
+  sends and reads, strict-PPT certificates, and the steady-composition and composed-network lemmas.
 -/
 
 set_option linter.privateModule false
@@ -1703,5 +1714,284 @@ private example {Q R : Type} (control : WordPort Q R)
     Computational.not_withinSamplerControlTime_zero_states⟩
 
 end MaliciousGMWWordOfHCom2
+
+section MultiHComWordOfBC
+
+/-! ### Explicit-broadcast commitment protocol (`multiHComWordProtocolOfBC`)
+
+Three parties, dishonest majority `C = {0, 1}`, `cap κ = κ + 1`: all four broadcast phases are sent
+and read through slot `0`; sessions of different messages never collide; spoofed and out-of-range
+broadcasts are rejected; and the strict-PPT certificates instantiate. -/
+
+open Turing.MultiTapeTM MultiHComBroadcast
+
+private abbrev bcCap : ℕ → ℕ := fun κ => κ + 1
+
+private theorem bcCap_polyTime : ComputableInPolyTime bcCap encUnary encNat := by
+  realize_ppt [bcCap]
+
+/-- Round `(sender 0, commitment 1, challenger 2, round 1)`; party `2` is honest in `C = {0, 1}`. -/
+private def bcRound : CheckKey 3 := ⟨0, 1, 2, 1⟩
+
+/-- The four broadcast messages of `bcRound` whose broadcaster is `2` or the committer `0`. -/
+private def bcKeys : List (MultiHComBCKey 3) :=
+  [.ackMask ⟨2, bcRound⟩, .challenge bcRound, .response bcRound, .pubVer ⟨2, bcRound⟩]
+
+/-- Poll the session of `key` as party `i`. -/
+private def bcPoll (s : MultiBCState 3) (key : MultiHComBCKey 3) (i : Fin 3) : Option Bool :=
+  multiHComBCReadBit (s.onInput i (key.bcSid 1, .poll)).1
+
+/-- Party `p` submits bit `b` in the session of `key`; the adversary then issues the latching query
+`q` and delivers the session to party `i`. -/
+private def bcSend (C : Finset (Fin 3)) (p : Fin 3) (key : MultiHComBCKey 3) (b : Bool)
+    (q : BroadcastBackQ 3 (List Bool)) (i : Fin 3) : MultiBCState 3 :=
+  let s := (MultiBCState.init (multiHComBCCap 3 bcCap 1) (multiHComBCMsgCap 1) C).onInput p
+    (key.bcSid 1, .broadcast [b])
+  let s := s.2.onBackdoor (key.bcSid 1, q)
+  (s.2.onBackdoor (key.bcSid 1, .deliver i)).2
+
+/-- The latching query for a genuine broadcast of `b`: `finalize` for the honest broadcaster `2`,
+and `corruptBroadcast` for the corrupted broadcaster `0`. -/
+private def bcLatch (key : MultiHComBCKey 3) (b : Bool) : BroadcastBackQ 3 (List Bool) :=
+  if key.sender = 2 then .finalize else .corruptBroadcast (some [b])
+
+/-- Session indices of the four phases are pairwise distinct and in range, at `n = 3`, `κ = 1`. -/
+example : (bcKeys.map fun key => (key.index 1, key.sender)) =
+    [(156, 2), (157, 2), (158, 0), (159, 2)] ∧
+    bcKeys.all (fun key => key.valid 1 (bcCap 1) && decide (key.index 1 < multiHComBCCap 3 bcCap 1))
+      = true := by
+  decide
+
+/-- No collision between any two keys with rounds `< κ + 1`, in any phases, for every `n`
+and `κ`. -/
+example {n κ : ℕ} {k₁ k₂ : MultiHComBCKey n} (hr₁ : k₁.check.round < κ + 1)
+    (hr₂ : k₂.check.round < κ + 1) (hne : k₁ ≠ k₂) : k₁.bcSid κ ≠ k₂.bcSid κ :=
+  fun h => hne (MultiHComBCKey.bcSid_injOn hr₁ hr₂ h)
+
+/-- Delivery in all four phases: party `1` reads exactly the bit sent by the key's broadcaster, no
+other phase's session carries it, and nothing is read by a party it was not delivered to. -/
+example : bcKeys.all (fun key => [false, true].all fun b =>
+    let s := bcSend {0, 1} key.sender key b (bcLatch key b) 1
+    decide (bcPoll s key 1 = some b) && decide (bcPoll s key 2 = none) &&
+      bcKeys.all fun key' => decide (key'.phase = key.phase ∨ bcPoll s key' 1 = none)) = true := by
+  decide
+
+/-- Spoofing is rejected: a party other than the key's broadcaster cannot send in its session, even
+when it is corrupted, and the adversary cannot choose the broadcast of the honest party `2`. -/
+example : bcKeys.all (fun key => [0, 1, 2].all fun p => decide (p = key.sender ∨
+      bcPoll (bcSend {0, 1} p key true .finalize 1) key 1 = none ∧
+        (key.sender = 2 → bcPoll (bcSend {0, 1} p key true (.corruptBroadcast (some [true])) 1)
+          key 1 = none))) = true := by
+  decide
+
+/-- Out-of-range broadcasts are rejected twice: the key of commitment index `cap κ = 2` is invalid,
+and its session index exceeds the cap of the broadcast slot. -/
+example :
+    let key : MultiHComBCKey 3 := .challenge ⟨0, 2, 2, 1⟩
+    key.valid 1 (bcCap 1) = false ∧ ¬ key.index 1 < multiHComBCCap 3 bcCap 1 ∧
+      bcPoll (bcSend {0, 1} key.sender key true .finalize 1) key 1 = none := by
+  decide
+
+/-- Two-party case `n = 2`, `κ = 0`: the four messages of a round use distinct in-range
+sessions. -/
+example :
+    let ck : CheckKey 2 := ⟨0, 0, 1, 0⟩
+    let keys : List (MultiHComBCKey 2) :=
+      [.ackMask ⟨1, ck⟩, .challenge ck, .response ck, .pubVer ⟨1, ck⟩]
+    (keys.map fun key => (key.index 0, key.sender)).Nodup ∧
+      keys.all (fun key => key.valid 0 (bcCap 0) &&
+        decide (key.index 0 < multiHComBCCap 2 bcCap 0)) = true := by
+  decide
+
+/-- Views are updated in order only: a challenge is not recorded before all acknowledgements of its
+round, and a recorded message is never overwritten. -/
+example :
+    let acks : MultiHComPubWordState 3 := { pubAckMask := [⟨1, bcRound⟩, ⟨2, bcRound⟩] }
+    let v := acks.record 1 (bcCap 1) (.challenge bcRound) true
+    (({} : MultiHComPubWordState 3).record 1 (bcCap 1) (.challenge bcRound) true).get
+        (.challenge bcRound) = none ∧
+      v.get (.challenge bcRound) = some true ∧
+      (v.record 1 (bcCap 1) (.challenge bcRound) false).get (.challenge bcRound) = some true := by
+  decide
+
+/-- The agreed bit of a session is the bit sent, in all four phases, and every party that can read
+the session reads it. -/
+example : bcKeys.all (fun key => [false, true].all fun b => [0, 1, 2].all fun i =>
+    let s := bcSend {0, 1} key.sender key b (bcLatch key b) i
+    decide (agreedBit {0, 1} 1 s key = some b ∧ bcPoll s key i = some b)) = true := by
+  decide
+
+/-- After an honest send, no adversarial query changes the agreed bit, and no other key with an
+in-range round acquires one. -/
+example {κ : ℕ} {key key' : MultiHComBCKey 3} (hs : key.sender ∉ ({0, 1} : Finset (Fin 3)))
+    (hr : key.check.round < κ + 1) (hcap : key.index κ < multiHComBCCap 3 bcCap κ)
+    (hr' : key'.check.round < κ + 1) (hne : key' ≠ key) (b : Bool) (q : MultiBCBackQ 3) :
+    let s := ((MultiBCState.init (multiHComBCCap 3 bcCap κ) 1 {0, 1}).onInput key.sender
+      (key.bcSid κ, .broadcast [b])).2
+    agreedBit {0, 1} κ (s.onBackdoor q).2 key = some b ∧ agreedBit {0, 1} κ s key' = none := by
+  have hsend := fun (k : MultiHComBCKey 3) (hk : k.check.round < κ + 1) =>
+    agreedBit_send (BroadcastInv.init {0, 1} (multiHComBCCap 3 bcCap κ)) hs hr hcap b hk
+  refine ⟨?_, ?_⟩
+  · rw [agreedBit_onBackdoor_of_honest _ q hs, hsend key hr, agreedBit_init]
+    simp
+  · rw [hsend key' hr', ite_eq_right hne, agreedBit_init]
+
+/-- Agreed bits persist under backdoor queries without needing `BroadcastInv`, and inputs of any
+party other than an honest sender (corrupt or non-sender honest) leave its agreed bit unchanged. -/
+example (s : MultiBCState 3) {κ : ℕ} (q : MultiBCBackQ 3) (qi : MultiBCInput 3)
+    {key : MultiHComBCKey 3} {b : Bool} (h : agreedBit {0, 1} κ s key = some b)
+    (hk : key.sender = 2) :
+    agreedBit {0, 1} κ (s.onBackdoor q).2 key = some b ∧
+      (∀ (i : Fin 3), i ≠ 2 →
+        agreedBit {0, 1} κ (s.onInput i qi).2 key = agreedBit {0, 1} κ s key) :=
+  ⟨agreedBit_onBackdoor_of_some q h, fun i hi =>
+    agreedBit_onInput_of_ne_sender s (fun _ => by rw [hk]; exact hi) qi⟩
+
+/-- When `C = {0}`, inputs from both a non-sender honest party (`1 ≠ 2`) and a corrupted party
+(`0 ≠ 2`) leave an honest sender's (`key.sender = 2`) agreed bit unchanged, and for a corrupted
+sender (`key'.sender = 0 ∈ C`) even the sender's own input (`i = 0`) leaves it unchanged. -/
+example (s : MultiBCState 3) {κ : ℕ} (qi : MultiBCInput 3) {key key' : MultiHComBCKey 3}
+    (hk : key.sender = 2) (hk' : key'.sender = 0) :
+    agreedBit {0} κ (s.onInput 1 qi).2 key = agreedBit {0} κ s key ∧
+      agreedBit {0} κ (s.onInput 0 qi).2 key = agreedBit {0} κ s key ∧
+      agreedBit {0} κ (s.onInput 0 qi).2 key' = agreedBit {0} κ s key' :=
+  ⟨agreedBit_onInput_of_ne_sender s (fun _ => by rw [hk]; decide) qi,
+    agreedBit_onInput_of_ne_sender s (fun _ => by rw [hk]; decide) qi,
+    agreedBit_onInput_of_ne_sender s (fun h => absurd (by rw [hk']; decide) h) qi⟩
+
+/-- An honest party with a valid key polls slot `0` and records a delivered bit in its own view. -/
+example {n κ : ℕ} {C : Finset (Fin n)} {i : Fin n} (hi : i ∉ C) {key : MultiHComBCKey n}
+    (hv : key.valid κ (bcCap κ) = true) (st : MultiHComBCWordState n) :
+    multiHComBCNetHandle κ (bcCap κ) C (.recv i key) st =
+      qMultiHComBC i (key.bcSid κ) .poll >>= fun r => match multiHComBCReadBit r with
+        | some b => pure (.ack, st.recordAt κ (bcCap κ) i key b)
+        | none => pure (.ack, st) :=
+  ite_eq_left ⟨hi, hv⟩
+
+/-- Reads by corrupted parties, reads of invalid keys, and sends for a corrupted broadcaster call no
+slot and change nothing: corrupted parties use the ports of slot `0` themselves. -/
+example (st : MultiHComBCWordState 3) (key : MultiHComBCKey 3) :
+    multiHComBCNetHandle 1 (bcCap 1) {0, 1} (.recv 1 key) st = pure (.ack, st) ∧
+      multiHComBCNetHandle 1 (bcCap 1) {0, 1} (.recv 2 (.challenge ⟨0, 2, 2, 1⟩)) st =
+        pure (.ack, st) ∧
+      multiHComBCNetHandle 1 (bcCap 1) {0, 1} (.step (.respondCheck bcRound true)) st =
+        pure (.ack, st) :=
+  ⟨ite_eq_right fun h => absurd (by decide) h.1, ite_eq_right fun h => absurd h.2 (by decide), rfl⟩
+
+/-- After all acknowledgements are in the challenger `2`'s view, a fresh challenge query
+(starting from `get = none`) samples a bit, broadcasts it in the session of its own key, and
+records it in `st.view 2`. -/
+example (st : MultiHComBCWordState 3)
+    (hst : st.view 2 = { pubAckMask := [⟨1, bcRound⟩, ⟨2, bcRound⟩] }) :
+    (st.view 2).get (.challenge bcRound) = none ∧
+      (∀ ch, ((st.recordAt 1 (bcCap 1) 2 (.challenge bcRound) ch).view 2).get
+        (.challenge bcRound) = some ch) ∧
+      multiHComBCNetHandle 1 (bcCap 1) {0, 1} (.step (.sampleChallenge bcRound false)) st =
+        ProbOracleComp.sample unifBool >>= fun ch =>
+          qMultiHComBC 2 (MultiHComBCKey.bcSid 1 (.challenge bcRound)) (.broadcast [ch]) >>=
+            fun _ => pure (.ack, st.recordAt 1 (bcCap 1) 2 (.challenge bcRound) ch) := by
+  have h : st.localState 2 = ⟨st.party, { pubAckMask := [⟨1, bcRound⟩, ⟨2, bcRound⟩] }⟩ :=
+    congrArg (MultiHComHybridWordState.mk st.party) hst
+  refine ⟨by rw [hst]; rfl, fun ch => ?_, ?_⟩
+  · dsimp only [MultiHComBCWordState.recordAt]
+    rw [Function.update_self, hst]
+    cases ch <;> rfl
+  · change (liftMultiHComPairs (MultiHComProtocolWord.netHandleWord 1 2 {0, 1}
+      (.sampleChallenge bcRound false) (st.localState 2)) >>= _) = _
+    rw [h]
+    rfl
+
+/-- A challenge requested before all acknowledgements are in the challenger's own view is not
+broadcast. -/
+example (st : MultiHComBCWordState 3) (hst : st.view 2 = { pubAckMask := [⟨2, bcRound⟩] }) :
+    multiHComBCNetHandle 1 (bcCap 1) {0, 1} (.step (.sampleChallenge bcRound false)) st =
+      pure (.ack, st) := by
+  have h : st.localState 2 = ⟨st.party, { pubAckMask := [⟨2, bcRound⟩] }⟩ :=
+    congrArg (MultiHComHybridWordState.mk st.party) hst
+  change (liftMultiHComPairs (MultiHComProtocolWord.netHandleWord 1 2 {0, 1}
+    (.sampleChallenge bcRound false) (st.localState 2)) >>= _) = _
+  rw [h]
+  rfl
+
+/-- Strict-PPT certificates at `n = 1, 2, 3`: the composed protocol, the hybrid protocol, and its
+broadcast slot. -/
+example :
+    (multiHComWordProtocolOfBC 1 bcCap).IsPPT (multiHComPartyPort 1) (multiHComBCCompNetPort 1) ∧
+      (multiHComWordProtocolOfBC 2 bcCap).IsPPT (multiHComPartyPort 2)
+        (multiHComBCCompNetPort 2) ∧
+      (multiHComWordProtocolOfBC 3 bcCap).IsPPT (multiHComPartyPort 3)
+        (multiHComBCCompNetPort 3) ∧
+      HetMultiHybridProtocol.IsPPT (multiHComHybridWordOfBC 3 bcCap) (multiHComPartyPort 3)
+        (multiHComBCNetPort 3) (multiHComBCSubPartyPort 3) ∧
+      (multiHComBCSubFamily 3 bcCap 0).IsPPT (multiBCPartyPort 3) (multiBCBackPort 3) :=
+  ⟨multiHComWordProtocolOfBC_isPPT 1 bcCap_polyTime,
+    multiHComWordProtocolOfBC_isPPT 2 bcCap_polyTime,
+    multiHComWordProtocolOfBC_isPPT 3 bcCap_polyTime,
+    multiHComHybridWordOfBC_isPPT 3 bcCap_polyTime, multiHComBCSubFamily_isPPT 3 bcCap_polyTime 0⟩
+
+/-- The hypotheses on the caller for replacing slot `0`: growth independent of the reply bound, and
+a polynomial-time request budget that holds in every state. -/
+example (p : PPTParam 3) (b : ℕ) (w : List Bool) (s : MultiHComBCWordState 3) :
+    (multiHComHybridWordOfBCCert 3 bcCap_polyTime).growth ⟨p.secParam, b, p.corrupted⟩ w ≤
+        (multiHComHybridWordOfBCCert 3 bcCap_polyTime).growth p w ∧
+      ComputableInPolyTime
+        (fun x : PPTParam 3 × List Bool => multiHComHybridWordOfBCBudget 3 x.1 x.2)
+        (encProd (encPPTParam 3) encBits) encUnary ∧
+      OracleComp.IsCostBounded (hetMultiPartyInterface (multiHComBCSubPartyPort 3)).requestCost
+        (((multiHComHybridWordOfBC 3 bcCap p.secParam p.corrupted).handle
+          (.inr ((multiHComBCNetPort 3).queryDecoder.decode w))).run s)
+        (multiHComHybridWordOfBCBudget 3 p w) :=
+  ⟨multiHComHybridWordOfBCCert_growth_replyBound 3 bcCap_polyTime p b w,
+    computable_multiHComHybridWordOfBCBudget 3,
+    isCostBounded_multiHComHybridWordOfBC bcCap p (.inr (), w) s⟩
+
+/-- The broadcast slot has a typed state encoding with polynomial-time transitions. -/
+example : ∃ (enc : MultiBCState 3 ↪ List Bool) (_ : Decoder enc),
+    ComputableInPolyTime (fun x : MultiBCBackQ 3 × MultiBCState 3 => x.2.onBackdoor x.1)
+      (encProd (multiBCBackPort 3).query enc) (encProd (multiBCBackPort 3).reply enc) :=
+  let ⟨enc, dec, _, _, _, h, _⟩ := fMultiBCWord_exists_computable_steps 3
+    (computable_multiHComBCCap 3 bcCap_polyTime) (msgCap := multiHComBCMsgCap) (.const 1)
+  ⟨enc, dec, h⟩
+
+/-- A simulator answering every scheduling query with `.ack` without contacting its backdoor. -/
+private def ackSim : Adversary 3 (MultiHComBCNetQ 3) MultiHComNetR (MultiBCBackQ 3)
+    (BroadcastBackR 3 (List Bool)) :=
+  fun _ _ => ⟨Unit, pure (), fun _ s => pure (.ack, s)⟩
+
+/-- `ackSim` is steady by `SteadyAdversaryAdmissible.of_decoder`, and so is its composition with the
+dummy adversary by `SteadyAdversaryAdmissible.compSim`. -/
+example : SteadyAdversaryAdmissible (multiBCBackPort 3) (multiHComBCNetPort 3)
+    (compSim ackSim (dummyAdversary 3 _ _)) := by
+  have hsim : SteadyAdversaryAdmissible (multiBCBackPort 3) (multiHComBCNetPort 3) ackSim :=
+    .of_decoder (Decoder.finite Unit) (.const ()) (((ComputableInPolyTime.const
+      (MultiHComNetR.ack, ())).isPPTOn.isOraclePPTOn).of_eq fun _ => by
+        rw [ProbOracleComp.sample_pure]
+        exact (ProbOracleComp.lowerWith_pure _ _ _).symm) 0 0
+      (fun _ _ _ _ _ _ => by simp) fun _ _ _ _ => .pure _ _
+  exact (steadyAdversaryAdmissible_dummy 3 (multiHComBCNetPort 3)).compSim hsim
+
+/-- `MultiHComNetQ.deliverTarget?` extracts the `(committer, index)` pair only on `deliverCommit`
+queries. -/
+example : MultiHComNetQ.deliverTarget? (.deliverCommit (0 : Fin 3) 1 2) = some (1, 2) ∧
+    MultiHComNetQ.deliverTarget? (.abort (0 : Fin 3)) = none :=
+  ⟨rfl, rfl⟩
+
+/-- An adversary against the composed protocol may treat scheduling queries and slot queries
+separately. -/
+example : Cslib.Probability.IsOraclePPTOn (Operation := Unit)
+    (encProd encNat (multiHComBCCompNetPort 3).query) encBool
+    fun p => match p.2 with
+      | .outer _ => pure false
+      | .sub _ _ => pure true :=
+  isOraclePPTOn_of_hetMultiNet_snd (net := multiHComBCNetPort 3)
+    (subNet := multiHComBCSubNetPort 3) (f := fun p => match p.2 with
+      | .outer _ => pure false
+      | .sub _ _ => pure true)
+    ((ComputableInPolyTime.const false).isPPTOn.isOraclePPTOn.of_eq fun _ =>
+      ProbOracleComp.sample_pure _)
+    fun _ => (ComputableInPolyTime.const true).isPPTOn.isOraclePPTOn.of_eq fun _ =>
+      ProbOracleComp.sample_pure _
+
+end MultiHComWordOfBC
 
 end CslibFrontierTests.Crypto.UCAuthGMWMultiParty
