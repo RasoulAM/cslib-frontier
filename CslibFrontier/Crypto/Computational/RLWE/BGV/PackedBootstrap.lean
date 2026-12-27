@@ -52,8 +52,8 @@ Chen–Han lifting polynomials (background: [BrakerskiGentryVaikuntanathan2014],
    `bgvPackedBootstrapChenHanNoise_le_beigelTarui`): uses a single bootstrapping ciphertext `bk_s`
    encrypting `s_in` mod `p ^ (e + r)` under `s_out` and a single shared
    `(rlk, babyKeys, giantKeys, swapKey)` tuple scaled by `p ^ (e + r)` across `CoeffToSlot`, digit
-   extraction, and `SlotToCoeff` (with `S2C` reusing the `C2S` rotation keys via `p ^ e ∣
-   `S2C` reusing the `C2S` rotation keys via `p ^ e ∣ p ^ (e + r)`), recovering `msg` and its exact
+   extraction, and `SlotToCoeff` (with `S2C` reusing the `C2S` rotation keys via
+   `p ^ e ∣ p ^ (e + r)`), recovering `msg` and its exact
    `primePowerBatchEquiv` slot vector.
 
 ## Scope
