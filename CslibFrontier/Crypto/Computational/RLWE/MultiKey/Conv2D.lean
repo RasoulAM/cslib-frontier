@@ -45,11 +45,12 @@ BFV, and CKKS, reusing `SlotBatching.pack2D`, `SlotBatching.conv2DZeroPad`,
    offset `(0, 0)`) and `MKCiphertext.mulConst`, and tabulates the output masks and body via
    `Vector` and `RLWE.materializePoly`. All active modulus, key, and mask hypotheses are guarded
    sharply on active nonzero offsets.
-2. **Scheme endpoints (`batchEquiv_mkSlotConv2D_bgvDecrypt`, `batchEquiv_mkSlotConv2D_bfvDecrypt`,
-   `mkSlotConv2DCkksErr`, `mkSlotConv2D_ckksDecrypt_error_le`)**: 1-round smudged partial
-   decryption for packed BGV (`η = t`), BFV (`η = 1` via `MultiKey.bfvDecrypt_correct_int`, with
-   no spurious `t * (q % t)` cross term), and CKKS (`η = 1` reusing
-   `CKKS.embedInt_conv2DPlainPoly_approx_le`, `CKKS.norm_conv2DZeroPad_le`, and
+2. **Scheme endpoints (`mkSlotConv2D_bgvDecrypt_eq`, `batchEquiv_mkSlotConv2D_bgvDecrypt`,
+   `mkSlotConv2D_bfvDecrypt_eq`, `batchEquiv_mkSlotConv2D_bfvDecrypt`, `mkSlotConv2DCkksErr`,
+   `mkSlotConv2D_ckksDecrypt_error_le`)**: 1-round smudged partial decryption for packed BGV
+   (`η = t`, raw-message for all `t : ℕ` plus packed CRT endpoint), BFV (`η = 1` via
+   `MultiKey.bfvDecrypt_correct_int`, with no spurious `t * (q % t)` cross term), and CKKS (`η = 1`
+   reusing `CKKS.embedInt_conv2DPlainPoly_approx_le`, `CKKS.norm_conv2DZeroPad_le`, and
    `CKKS.ckksConv2DApproxErrBound`).
 3. **Multi-query proper-coalition smudging simulation
    (`mkSlotConv2D_multiCombine_closeTo_of_ne_univ`)**: composes `mkSlotConv2D_phase_and_noise_le`
@@ -85,6 +86,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.MultiKey.mkSlotConv2D_phase_and_noise_le`: unified `η`-scaled phase and
   `ℓ_∞` key-switching noise bound for `mkSlotConv2D`.
+* `Cslib.Crypto.RLWE.MultiKey.mkSlotConv2D_bgvDecrypt_eq`,
+  `Cslib.Crypto.RLWE.MultiKey.mkSlotConv2D_bfvDecrypt_eq`: raw-message 1-round smudged multi-key
+  BGV and BFV 2D convolution decryption.
 * `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkSlotConv2D_bgvDecrypt`,
   `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkSlotConv2D_bfvDecrypt`: exact 1-round smudged packed
   multi-key BGV and BFV 2D convolution decryption.
@@ -233,8 +237,8 @@ private theorem phase_mkSlotConv2D_sum {n m q kH kW : ℕ} (b ℓ H W : ℕ)
       ((mkRotStep b ℓ (dr.val * W + dc.val) (rotKeys dr dc) ct).mulConst
         (castPoly (mask dr dc))).phase s)
 
-private theorem conv2DPlainPoly_eq_zero_of_active_zero {m H W kH kW : ℕ}
-    (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m)) (v : Negacyclic ℤ (2 ^ m))
+private theorem conv2DPlainPoly_eq_zero_of_active_zero {R : Type*} [CommRing R] {m H W kH kW : ℕ}
+    (mask : Fin kH → Fin kW → Negacyclic R (2 ^ m)) (v : Negacyclic R (2 ^ m))
     (h0 : slotConv2DActiveCount H W kH kW = 0) : conv2DPlainPoly H W mask v = 0 :=
   Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ =>
     ite_eq_right fun ⟨h1, h2⟩ => Nat.mul_ne_zero (by omega) (by omega) h0
@@ -316,6 +320,50 @@ theorem mkSlotConv2D_phase_and_noise_le {n m q b ℓ η B_ksk B_mask H W kH kW :
       by simpa only [Nat.cast_sum] using
         Negacyclic.abs_sum_coeffs_le Finset.univ (fun dc => e dr dc) l fun dc _ => he_bd dr dc l
 
+/-- Raw-message 1-round smudged multi-key BGV decryption after `mkSlotConv2D` for arbitrary `mask`
+bounded by `B_mask` and all `m, t : ℕ`, deriving `0 < q` from `hdec`. -/
+theorem mkSlotConv2D_bgvDecrypt_eq {n m t q b ℓ B_ksk B_mask B_v B_sm H W kH kW : ℕ}
+    (hq_decomp : n ≠ 0 → 1 < slotConv2DActiveCount H W kH kW → q ≤ 2 ^ (ℓ * b))
+    (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
+    (rotKeys : Fin kH → Fin kW → Fin n → KeySwitchKey (2 ^ m) q ℓ)
+    (e_ksk : Fin kH → Fin kW → Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))
+    (hksk : ∀ dr dc, dr.val < H ∧ dc.val < W → dr.val * W + dc.val ≠ 0 → ∀ p : Fin n,
+      IsKSK b (s p) (galoisAutomorph (5 ^ (dr.val * W + dc.val)) (Odd.pow odd_five) (s p))
+        (rotKeys dr dc p) fun k => (t : ℤ) • e_ksk dr dc p k)
+    (he_ksk : ∀ dr dc, dr.val < H ∧ dc.val < W → dr.val * W + dc.val ≠ 0 →
+      ∀ p k l, |(e_ksk dr dc p k).coeffs l| ≤ B_ksk)
+    (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m))
+    (hmask : ∀ dr dc, dr.val < H ∧ dc.val < W → ∀ l, |(mask dr dc).coeffs l| ≤ B_mask)
+    (ct : MKCiphertext n (2 ^ m) q) (v_in : Negacyclic ℤ (2 ^ m))
+    (m_in : Negacyclic (ZMod t) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m))
+    (hph : slotConv2DActiveCount H W kH kW ≠ 0 → ct.phase s = castPoly v_in)
+    (hm_in : slotConv2DActiveCount H W kH kW ≠ 0 → castPoly (q := t) v_in = m_in)
+    (hv : slotConv2DActiveCount H W kH kW ≠ 0 → ∀ l : Fin (2 ^ m), |v_in.coeffs l| ≤ B_v)
+    (hsm : ∀ p l, |(e_sm p).coeffs l| ≤ B_sm)
+    (hdec : 2 * (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * B_v) +
+      t * mkSlotConv2DNoise n (2 ^ m) b ℓ B_ksk B_mask H W kH kW + t * n * B_sm) < q) :
+    let ct' := mkSlotConv2D b ℓ H W rotKeys mask ct
+    bgvDecrypt t ct' (fun p => mkPartial t ct' p (s p) (e_sm p)) =
+      conv2DPlainPoly H W (fun dr dc => castPoly (q := t) (mask dr dc)) m_in := by
+  obtain ⟨e_ks, hph_out, he_ks⟩ := mkSlotConv2D_phase_and_noise_le (η := t)
+    (fun _ _ => by omega) hq_decomp s rotKeys e_ksk hksk he_ksk mask
+    (fun _ dr dc h1 _ => hmask dr dc h1) ct v_in hph
+  let ct' := mkSlotConv2D b ℓ H W rotKeys mask ct
+  have hbgv := bgvDecrypt_correct s ct'
+    (conv2DPlainPoly H W mask v_in + (t : ℤ) • e_ks)
+    (castPoly (q := t) (conv2DPlainPoly H W mask v_in)) e_sm hph_out
+    (by rw [map_add, castPoly_smul_self, add_zero])
+    (Negacyclic.abs_add_coeffs_le (abs_conv2DPlainPoly_le H W mask hmask v_in hv)
+      (BGV.abs_natSmul_coeffs_le he_ks))
+    hsm hdec
+  dsimp only
+  rw [hbgv]
+  by_cases h0 : slotConv2DActiveCount H W kH kW = 0
+  · rw [conv2DPlainPoly_eq_zero_of_active_zero _ _ h0, map_zero,
+      conv2DPlainPoly_eq_zero_of_active_zero _ _ h0]
+  · simpa only [Int.coe_castRingHom, hm_in h0] using
+      conv2DPlainPoly_map (Int.castRingHom (ZMod t)) H W mask v_in
+
 /-- Exact 1-round smudged multi-key BGV decryption after `mkSlotConv2D` across both CRT rows:
 evaluates `conv2DZeroPad K img` with `η = t` rotation keys, deriving `0 < q` from `hdec`. -/
 theorem batchEquiv_mkSlotConv2D_bgvDecrypt {n m t q b ℓ B_ksk B_v B_sm H W kH kW : ℕ}
@@ -346,33 +394,68 @@ theorem batchEquiv_mkSlotConv2D_bgvDecrypt {n m t q b ℓ B_ksk B_v B_sm H W kH 
       (bgvDecrypt t ct' fun p => mkPartial t ct' p (s p) (e_sm p))
       row (Fin.cast hHW (finProdFinEquiv (r, c))) =
       conv2DZeroPad K img row r c := by
-  have hmask : ∀ dr dc, dr.val < H ∧ dc.val < W →
-      ∀ l, |(conv2DMask hm ζ hprim hHW K dr dc).coeffs l| ≤ t / 2 :=
-    fun _ _ _ l => abs_centerLiftPoly_le _ l
-  obtain ⟨e_ks, hph_out, he_ks⟩ := mkSlotConv2D_phase_and_noise_le (η := t)
-    (fun _ _ => by omega) hq_decomp s rotKeys e_ksk hksk he_ksk
-    (conv2DMask hm ζ hprim hHW K) (fun _ dr dc h1 _ => hmask dr dc h1) ct v_in hph
-  let ct' := mkSlotConv2D b ℓ H W rotKeys (conv2DMask hm ζ hprim hHW K) ct
-  have hbgv := bgvDecrypt_correct s ct'
-    (conv2DPlainPoly H W (conv2DMask hm ζ hprim hHW K) v_in + (t : ℤ) • e_ks)
-    (castPoly (q := t) (conv2DPlainPoly H W (conv2DMask hm ζ hprim hHW K) v_in)) e_sm hph_out
-    (by rw [map_add, castPoly_smul_self, add_zero])
-    (Negacyclic.abs_add_coeffs_le (abs_conv2DPlainPoly_le H W _ hmask v_in hv)
-      (BGV.abs_natSmul_coeffs_le he_ks))
+  dsimp only
+  rw [mkSlotConv2D_bgvDecrypt_eq hq_decomp s rotKeys e_ksk hksk he_ksk
+    (conv2DMask hm ζ hprim hHW K) (fun _ _ _ l => abs_centerLiftPoly_le _ l) ct v_in
+    ((batchEquiv hm ζ hprim).symm (pack2D hHW img)) e_sm hph hm_in hv hsm hdec]
+  exact batchEquiv_conv2DPlainPoly hm ζ hprim hHW K img row r c
+
+/-- Raw-message 1-round smudged multi-key BFV decryption after `mkSlotConv2D` for arbitrary `mask`
+bounded by `B_mask` and all `m : ℕ` (via `MultiKey.bfvDecrypt_correct_int`, deriving `0 < q` from
+`hdec` and requiring `0 < t` only when `slotConv2DActiveCount H W kH kW ≠ 0`). -/
+theorem mkSlotConv2D_bfvDecrypt_eq {n m t q b ℓ B_ksk B_mask B_v B_sm H W kH kW : ℕ}
+    (ht : slotConv2DActiveCount H W kH kW ≠ 0 → 0 < t)
+    (hq_decomp : n ≠ 0 → 1 < slotConv2DActiveCount H W kH kW → q ≤ 2 ^ (ℓ * b))
+    (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
+    (rotKeys : Fin kH → Fin kW → Fin n → KeySwitchKey (2 ^ m) q ℓ)
+    (e_ksk : Fin kH → Fin kW → Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))
+    (hksk : ∀ dr dc, dr.val < H ∧ dc.val < W → dr.val * W + dc.val ≠ 0 → ∀ p : Fin n,
+      IsKSK b (s p) (galoisAutomorph (5 ^ (dr.val * W + dc.val)) (Odd.pow odd_five) (s p))
+        (rotKeys dr dc p) (e_ksk dr dc p))
+    (he_ksk : ∀ dr dc, dr.val < H ∧ dc.val < W → dr.val * W + dc.val ≠ 0 →
+      ∀ p k l, |(e_ksk dr dc p k).coeffs l| ≤ B_ksk)
+    (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m))
+    (hmask : ∀ dr dc, dr.val < H ∧ dc.val < W → ∀ l, |(mask dr dc).coeffs l| ≤ B_mask)
+    (ct : MKCiphertext n (2 ^ m) q) (m_in : Negacyclic (ZMod t) (2 ^ m))
+    (v_in : Negacyclic ℤ (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m))
+    (hph : slotConv2DActiveCount H W kH kW ≠ 0 →
+      ct.phase s = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m_in + v_in))
+    (hv : slotConv2DActiveCount H W kH kW ≠ 0 → ∀ l : Fin (2 ^ m), |v_in.coeffs l| ≤ B_v)
+    (hsm : ∀ p l, |(e_sm p).coeffs l| ≤ B_sm)
+    (hdec : 2 * (t * (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * B_v) +
+        mkSlotConv2DNoise n (2 ^ m) b ℓ B_ksk B_mask H W kH kW + n * B_sm) +
+      (q % t) * (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * (t - 1)))) < q) :
+    let ct' := mkSlotConv2D b ℓ H W rotKeys mask ct
+    bfvDecrypt t ct' (fun p => mkPartial 1 ct' p (s p) (e_sm p)) =
+      conv2DPlainPoly H W (fun dr dc => castPoly (q := t) (mask dr dc)) m_in := by
+  obtain ⟨e_ks, hph_out, he_ks⟩ := mkSlotConv2D_phase_and_noise_le (η := 1)
+    (fun _ _ => by omega) hq_decomp s rotKeys e_ksk
+    (fun dr dc h1 h2 p => by simpa only [Nat.cast_one, one_zsmul] using hksk dr dc h1 h2 p)
+    he_ksk mask (fun _ dr dc h1 _ => hmask dr dc h1) ct _ hph
+  by_cases h0 : slotConv2DActiveCount H W kH kW = 0
+  · have hdec' := bfvDecrypt_correct_int (t := t) (B_m := 0) s
+      (mkSlotConv2D b ℓ H W rotKeys mask ct) 0 e_ks e_sm
+      (by
+        rw [hph_out, conv2DPlainPoly_eq_zero_of_active_zero _ _ h0, zero_add,
+          Nat.cast_one, one_zsmul, smul_zero, zero_add])
+      (by simp) (by simpa [h0] using he_ks) hsm (by simpa [h0] using hdec)
+    dsimp only
+    rw [hdec', map_zero, conv2DPlainPoly_eq_zero_of_active_zero _ _ h0]
+  have : NeZero t := ⟨(ht h0).ne'⟩
+  let mOut := conv2DPlainPoly H W mask (BFV.plainLift m_in)
+  let vOut := conv2DPlainPoly H W mask v_in
+  have hm_bd : ∀ l, |mOut.coeffs l| ≤
+      (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * (t - 1)) : ℕ) :=
+    abs_conv2DPlainPoly_le H W mask hmask _ (fun _ => BFV.abs_plainLift_le m_in)
+  have hdec' := bfvDecrypt_correct_int s (mkSlotConv2D b ℓ H W rotKeys mask ct) mOut (vOut + e_ks)
+    e_sm
+    (by
+      rw [hph_out, conv2DPlainPoly_add, conv2DPlainPoly_zsmul, Nat.cast_one, one_zsmul, add_assoc])
+    hm_bd (Negacyclic.abs_add_coeffs_le (abs_conv2DPlainPoly_le H W mask hmask v_in hv) he_ks)
     hsm hdec
   dsimp only
-  rw [hbgv]
-  by_cases h0 : slotConv2DActiveCount H W kH kW = 0
-  · rw [conv2DPlainPoly_eq_zero_of_active_zero _ _ h0,
-      map_zero, map_zero, Pi.zero_apply, Pi.zero_apply,
-      conv2DZeroPad_eq_zero_of_active_zero K img h0]
-  · rw [show castPoly (q := t) (conv2DPlainPoly H W (conv2DMask hm ζ hprim hHW K) v_in) =
-        conv2DPlainPoly H W (fun dr dc => castPoly (q := t) (conv2DMask hm ζ hprim hHW K dr dc))
-          ((batchEquiv hm ζ hprim).symm (pack2D hHW img)) by
-      simpa only [Int.coe_castRingHom, hm_in h0] using
-        conv2DPlainPoly_map (Int.castRingHom (ZMod t)) H W
-          (conv2DMask hm ζ hprim hHW K) v_in]
-    exact batchEquiv_conv2DPlainPoly hm ζ hprim hHW K img row r c
+  exact hdec'.trans ((conv2DPlainPoly_map (Int.castRingHom (ZMod t)) H W mask _).trans
+    (congrArg (conv2DPlainPoly H W _) (BFV.castPoly_plainLift m_in)))
 
 /-- Exact 1-round smudged multi-key BFV decryption after `mkSlotConv2D` across both CRT rows:
 evaluates `conv2DZeroPad K img` with `η = 1` rotation keys via `MultiKey.bfvDecrypt_correct_int`
@@ -406,34 +489,10 @@ theorem batchEquiv_mkSlotConv2D_bfvDecrypt {n m t q b ℓ B_ksk B_v B_sm H W kH 
       (bfvDecrypt t ct' fun p => mkPartial 1 ct' p (s p) (e_sm p))
       row (Fin.cast hHW (finProdFinEquiv (r, c))) =
       conv2DZeroPad K img row r c := by
-  have hmask : ∀ dr dc, dr.val < H ∧ dc.val < W →
-      ∀ l, |(conv2DMask hm ζ hprim hHW K dr dc).coeffs l| ≤ t / 2 :=
-    fun _ _ _ l => abs_centerLiftPoly_le _ l
-  obtain ⟨e_ks, hph_out, he_ks⟩ := mkSlotConv2D_phase_and_noise_le (η := 1)
-    (fun _ _ => by omega) hq_decomp s rotKeys e_ksk
-    (fun dr dc h1 h2 p => by simpa only [Nat.cast_one, one_zsmul] using hksk dr dc h1 h2 p)
-    he_ksk (conv2DMask hm ζ hprim hHW K) (fun _ dr dc h1 _ => hmask dr dc h1) ct _ hph
-  let mOut := conv2DPlainPoly H W (conv2DMask hm ζ hprim hHW K)
-    (BFV.plainLift ((batchEquiv hm ζ hprim).symm (pack2D hHW img)))
-  let vOut := conv2DPlainPoly H W (conv2DMask hm ζ hprim hHW K) v_in
-  have hm_bd : ∀ l, |mOut.coeffs l| ≤
-      (slotConv2DActiveCount H W kH kW * (2 ^ m * (t / 2) * (t - 1)) : ℕ) :=
-    abs_conv2DPlainPoly_le H W _ hmask _
-      (fun _ => BFV.abs_plainLift_le ((batchEquiv hm ζ hprim).symm (pack2D hHW img)))
-  have hdec' := bfvDecrypt_correct_int s
-    (mkSlotConv2D b ℓ H W rotKeys (conv2DMask hm ζ hprim hHW K) ct) mOut (vOut + e_ks) e_sm
-    (by
-      rw [hph_out, conv2DPlainPoly_add, conv2DPlainPoly_zsmul, Nat.cast_one, one_zsmul, add_assoc])
-    hm_bd (Negacyclic.abs_add_coeffs_le (abs_conv2DPlainPoly_le H W _ hmask v_in hv) he_ks)
-    hsm hdec
   dsimp only
-  rw [hdec', show castPoly (q := t) mOut =
-      conv2DPlainPoly H W (fun dr dc => castPoly (q := t) (conv2DMask hm ζ hprim hHW K dr dc))
-        ((batchEquiv hm ζ hprim).symm (pack2D hHW img)) by
-    dsimp only [mOut]
-    exact (conv2DPlainPoly_map (Int.castRingHom (ZMod t)) H W
-      (conv2DMask hm ζ hprim hHW K) _).trans
-      (congrArg (conv2DPlainPoly H W _) (BFV.castPoly_plainLift _))]
+  rw [mkSlotConv2D_bfvDecrypt_eq (fun _ => (Fact.out : t.Prime).pos) hq_decomp s rotKeys e_ksk hksk
+    he_ksk (conv2DMask hm ζ hprim hHW K) (fun _ _ _ l => abs_centerLiftPoly_le _ l) ct
+    ((batchEquiv hm ζ hprim).symm (pack2D hHW img)) v_in e_sm hph hv hsm hdec]
   exact batchEquiv_conv2DPlainPoly hm ζ hprim hHW K img row r c
 
 /-- Closed-form canonical-embedding error bound for 1-round smudged multi-key CKKS 2D convolution
