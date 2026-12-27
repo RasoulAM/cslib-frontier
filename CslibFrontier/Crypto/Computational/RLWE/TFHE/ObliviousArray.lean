@@ -402,19 +402,12 @@ private theorem rgswCondStep_phase_le {d q ℓOut : ℕ} [NeZero q]
         else rgswCMux bOut ℓOut sel cur ctOld)).phase s =
         (if bJ = bI then cur else ctOld).phase s + castPoly eExt ∧
       ∀ t : Fin d, |eExt.coeffs t| ≤ cmuxStepNoise d bOut ℓOut bCb := by
-  cases bJ <;> cases bI
-  · exact ⟨_, by simpa [materializeCiphertext_eq] using
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s false sel e₀ e₁ hsel he₀ he₁ cur ctOld).1,
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s false sel e₀ e₁ hsel he₀ he₁ cur ctOld).2⟩
-  · exact ⟨_, by simpa [materializeCiphertext_eq] using
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s true sel e₀ e₁ hsel he₀ he₁ cur ctOld).1,
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s true sel e₀ e₁ hsel he₀ he₁ cur ctOld).2⟩
-  · exact ⟨_, by simpa [materializeCiphertext_eq] using
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s false sel e₀ e₁ hsel he₀ he₁ ctOld cur).1,
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s false sel e₀ e₁ hsel he₀ he₁ ctOld cur).2⟩
-  · exact ⟨_, by simpa [materializeCiphertext_eq] using
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s true sel e₀ e₁ hsel he₀ he₁ ctOld cur).1,
-      (phase_rgswCMux_bool bOut ℓOut bCb hqOut s true sel e₀ e₁ hsel he₀ he₁ ctOld cur).2⟩
+  have hstep := phase_rgswCMux_bool bOut ℓOut bCb hqOut s bI sel e₀ e₁ hsel he₀ he₁
+  cases bJ
+  · exact ⟨_, by cases bI <;> simpa [materializeCiphertext_eq] using (hstep cur ctOld).1,
+      (hstep cur ctOld).2⟩
+  · exact ⟨_, by cases bI <;> simpa [materializeCiphertext_eq] using (hstep ctOld cur).1,
+      (hstep ctOld cur).2⟩
 
 private theorem tfheSlotCondUpdate_eq_phase_le {d q ℓOut k : ℕ} [NeZero q]
     (bOut bCb bVal : ℕ) (hqOut : q ≤ 2 ^ (ℓOut * bOut))
@@ -432,29 +425,25 @@ private theorem tfheSlotCondUpdate_eq_phase_le {d q ℓOut k : ℕ} [NeZero q]
   let step (cur : Ciphertext d q) (r : Fin k) : Ciphertext d q :=
     materializeCiphertext (if idx.val.testBit r.val then rgswCMux bOut ℓOut sels[r.val] ctOld cur
       else rgswCMux bOut ℓOut sels[r.val] cur ctOld)
-  have hinv : ∀ m (hm : m ≤ k),
-      ∃ eCur : Negacyclic ℤ d,
-        (Fin.foldl m (fun cur (r : Fin m) => step cur ⟨r.val, Nat.lt_of_lt_of_le r.isLt hm⟩)
-          ctVal).phase s = msgVal + castPoly eCur ∧
-        ∀ t : Fin d, |eCur.coeffs t| ≤ (bVal + m * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
-    intro m hm
-    induction m with
-    | zero => exact ⟨eVal, by simp [Fin.foldl_zero, hVal], fun t => by
-        simpa only [zero_mul, add_zero] using heVal t⟩
-    | succ m ih =>
-      obtain ⟨eCur, hCurPh, hCurBd⟩ := ih (Nat.le_of_succ_le hm)
-      rw [Fin.foldl_succ_last]
-      obtain ⟨e₀, e₁, hrgsw, he₀, he₁⟩ := hsels ⟨m, hm⟩
-      obtain ⟨eExt, hstPh, hstBd⟩ := rgswCondStep_phase_le bOut bCb hqOut s
-        (idx.val.testBit m) (idx.val.testBit m) sels[m] e₀ e₁ hrgsw he₀ he₁ ctOld _
-      refine ⟨eCur + eExt, ?_, fun t => ?_⟩
-      · dsimp only [step, Fin.val_last, Fin.val_castSucc]
-        rw [hstPh, ite_eq_left rfl, hCurPh, map_add, add_assoc]
-      · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.succ_mul, Nat.cast_add, Nat.cast_add]
-        have hC := hCurBd t
-        rw [Nat.cast_add] at hC
-        linarith [abs_add_le (eCur.coeffs t) (eExt.coeffs t), hC, hstBd t]
-  exact hinv k le_rfl
+  suffices ∀ m (hm : m ≤ k), ∃ eCur : Negacyclic ℤ d,
+      (Fin.foldl m (fun cur (r : Fin m) => step cur ⟨r.val, r.isLt.trans_le hm⟩)
+        ctVal).phase s = msgVal + castPoly eCur ∧
+      ∀ t : Fin d, |eCur.coeffs t| ≤ (bVal : ℤ) + m * cmuxStepNoise d bOut ℓOut bCb by
+    simpa only [tfheSlotCondUpdate, Nat.cast_add, Nat.cast_mul] using this k le_rfl
+  intro m hm
+  induction m with
+  | zero => exact ⟨eVal, by simp [Fin.foldl_zero, hVal], by simpa using heVal⟩
+  | succ m ih =>
+    obtain ⟨eCur, hCurPh, hCurBd⟩ := ih (Nat.le_of_succ_le hm)
+    rw [Fin.foldl_succ_last]
+    obtain ⟨e₀, e₁, hrgsw, he₀, he₁⟩ := hsels ⟨m, hm⟩
+    obtain ⟨eExt, hstPh, hstBd⟩ := rgswCondStep_phase_le bOut bCb hqOut s
+      (idx.val.testBit m) (idx.val.testBit m) sels[m] e₀ e₁ hrgsw he₀ he₁ ctOld _
+    refine ⟨eCur + eExt, ?_, fun t => ?_⟩
+    · dsimp only [step, Fin.val_last, Fin.val_castSucc]
+      rw [hstPh, ite_eq_left rfl, hCurPh, map_add, add_assoc]
+    · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_one]
+      linarith [abs_add_le (eCur.coeffs t) (eExt.coeffs t), hCurBd t, hstBd t]
 
 private theorem tfheSlotCondUpdate_ne_phase_le {d q ℓOut k : ℕ} [NeZero q]
     (bOut bCb bArr : ℕ) (hqOut : q ≤ 2 ^ (ℓOut * bOut))
@@ -472,16 +461,14 @@ private theorem tfheSlotCondUpdate_ne_phase_le {d q ℓOut k : ℕ} [NeZero q]
   let step (cur : Ciphertext d q) (r : Fin k) : Ciphertext d q :=
     materializeCiphertext (if j.val.testBit r.val then rgswCMux bOut ℓOut sels[r.val] ctOld cur
       else rgswCMux bOut ℓOut sels[r.val] cur ctOld)
-  have hinv : ∀ m (hm : m ≤ k), (∃ r : ℕ, r < m ∧ j.val.testBit r ≠ idx.val.testBit r) →
+  have hinv : ∀ m (hm : m ≤ k), (∃ r < m, j.val.testBit r ≠ idx.val.testBit r) →
       ∃ eCur : Negacyclic ℤ d,
-        (Fin.foldl m (fun cur (r : Fin m) => step cur ⟨r.val, Nat.lt_of_lt_of_le r.isLt hm⟩)
+        (Fin.foldl m (fun cur (r : Fin m) => step cur ⟨r.val, r.isLt.trans_le hm⟩)
           ctVal).phase s = msgOld + castPoly eCur ∧
-        ∀ t : Fin d, |eCur.coeffs t| ≤ (bArr + m * cmuxStepNoise d bOut ℓOut bCb : ℕ) := by
+        ∀ t : Fin d, |eCur.coeffs t| ≤ (bArr : ℤ) + m * cmuxStepNoise d bOut ℓOut bCb := by
     intro m hm hmis
     induction m with
-    | zero =>
-      obtain ⟨r, hr, _⟩ := hmis
-      omega
+    | zero => exact (Nat.not_lt_zero _ hmis.choose_spec.1).elim
     | succ m ih =>
       rw [Fin.foldl_succ_last]
       obtain ⟨e₀, e₁, hrgsw, he₀, he₁⟩ := hsels ⟨m, hm⟩
@@ -489,33 +476,29 @@ private theorem tfheSlotCondUpdate_ne_phase_le {d q ℓOut k : ℕ} [NeZero q]
         (j.val.testBit m) (idx.val.testBit m) sels[m] e₀ e₁ hrgsw he₀ he₁ ctOld _
       by_cases hbit : j.val.testBit m = idx.val.testBit m
       · obtain ⟨r, hr, hrmis⟩ := hmis
-        have hmis' : ∃ r : ℕ, r < m ∧ j.val.testBit r ≠ idx.val.testBit r :=
-          ⟨r, (Nat.lt_succ_iff_lt_or_eq.mp hr).resolve_right (fun heq => hrmis (heq ▸ hbit)), hrmis⟩
-        obtain ⟨eCur, hCurPh, hCurBd⟩ := ih (Nat.le_of_succ_le hm) hmis'
+        obtain ⟨eCur, hCurPh, hCurBd⟩ := ih (Nat.le_of_succ_le hm)
+          ⟨r, (Nat.lt_succ_iff_lt_or_eq.mp hr).resolve_right (fun h => hrmis (h ▸ hbit)), hrmis⟩
         refine ⟨eCur + eExt, ?_, fun t => ?_⟩
         · dsimp only [step, Fin.val_last, Fin.val_castSucc]
           rw [hstPh, ite_eq_left hbit, hCurPh, map_add, add_assoc]
-        · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.succ_mul, Nat.cast_add, Nat.cast_add]
-          have hC := hCurBd t
-          rw [Nat.cast_add] at hC
-          linarith [abs_add_le (eCur.coeffs t) (eExt.coeffs t), hC, hstBd t]
+        · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_one]
+          linarith [abs_add_le (eCur.coeffs t) (eExt.coeffs t), hCurBd t, hstBd t]
       · refine ⟨eOld + eExt, ?_, fun t => ?_⟩
         · dsimp only [step, Fin.val_last, Fin.val_castSucc]
           rw [hstPh, ite_eq_right hbit, hOld, map_add, add_assoc]
-        · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.succ_mul, Nat.cast_add, Nat.cast_add]
+        · rw [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_one]
           linarith [abs_add_le (eOld.coeffs t) (eExt.coeffs t), hstBd t, heOld t,
-            Int.natCast_nonneg (m * cmuxStepNoise d bOut ℓOut bCb)]
-  have hmisK : ∃ r : ℕ, r < k ∧ j.val.testBit r ≠ idx.val.testBit r := by
+            Int.mul_nonneg (Int.natCast_nonneg m)
+              (Int.natCast_nonneg (cmuxStepNoise d bOut ℓOut bCb))]
+  have hmisK : ∃ r < k, j.val.testBit r ≠ idx.val.testBit r := by
     by_contra hno
-    apply hne
-    apply Fin.ext
-    apply Nat.eq_of_testBit_eq
-    intro r
-    by_cases hr : r < k
-    · exact not_not.mp fun h => hno ⟨r, hr, h⟩
-    · rw [Nat.testBit_lt_two_pow (j.isLt.trans_le (Nat.pow_le_pow_right (by decide) (by omega))),
-        Nat.testBit_lt_two_pow (idx.isLt.trans_le (Nat.pow_le_pow_right (by decide) (by omega)))]
-  exact hinv k le_rfl hmisK
+    exact hne (Fin.ext (Nat.eq_of_testBit_eq fun r =>
+      if hr : r < k then not_not.mp fun h => hno ⟨r, hr, h⟩
+      else by
+        have hpow := Nat.pow_le_pow_right (n := 2) (by decide) (Nat.le_of_not_lt hr)
+        rw [Nat.testBit_lt_two_pow (j.isLt.trans_le hpow),
+          Nat.testBit_lt_two_pow (idx.isLt.trans_le hpow)]))
+  simpa only [tfheSlotCondUpdate, Nat.cast_add, Nat.cast_mul] using hinv k le_rfl hmisK
 
 /-- Phase correctness and noise bound for a fixed slot `j` of `tfheArrayWriteWith`; requires
 `harr` only when `j ≠ idx` and `hVal` only when `j = idx`, giving noise at most
@@ -978,11 +961,8 @@ private example :
       (fun _ => by norm_num [q]) (fun _ => hkeys) arr 1 j (vals[j.val]) (fun _ => harr j) (mkIdx 1)
       1 (fun _ => hidx 1) (fun _ => by norm_num) ctVal 6 (fun _ => ⟨e, hval, he⟩)
       (by
-        by_cases hj : j = 1
-        · simp only [hj, ↓reduceIte]
-          norm_num [bCb, circuitBootNoiseBound, cmuxStepNoise, q]
-        · simp only [hj, ↓reduceIte]
-          norm_num [bCb, circuitBootNoiseBound, cmuxStepNoise, q]),
+        simp only [ite_self]
+        norm_num [bCb, circuitBootNoiseBound, cmuxStepNoise, q]),
     fun j => ?_⟩
   have hops : List.Forall₂ (ArrayOpEncodes 1 1 sIn S) ops pops :=
     .cons (.write ⟨1, hidx 1, by norm_num⟩ ⟨e, hval, he⟩)
