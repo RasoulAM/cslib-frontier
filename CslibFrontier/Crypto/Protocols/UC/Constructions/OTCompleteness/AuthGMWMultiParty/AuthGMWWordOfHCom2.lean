@@ -60,8 +60,10 @@ word-port UC composition step:
 
 ## Main theorems
 
+* `Cslib.Crypto.Protocols.UC.authGMWHybridWord_isPPT_compose`: `authGMWHybridWord` composed with
+  any strict-PPT subroutine family is strict PPT, via `composeHetFamily_isPPT_of_steady`.
 * `Cslib.Crypto.Protocols.UC.authGMWWordProtocolOfHCom2_isPPT`: uniform strict-PPT certificate
-  for `authGMWWordProtocolOfHCom2` via `composeHetFamily_isPPT_of_steady`.
+  for `authGMWWordProtocolOfHCom2`.
 * `Cslib.Crypto.Protocols.UC.authGMWWordSimOfHCom2_isPPT`: uniform strict-PPT simulator
   certificate via `Adversary.IsPPT.singleSlotSim`.
 * `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_authGMWWordSimOfHCom2`:
@@ -209,18 +211,19 @@ theorem authGMWOfHCom2DummySource_eligible (n : ℕ) [NeZero n] :
 
 /-! ### Strict-PPT certification of `authGMWWordProtocolOfHCom2` and `authGMWWordSimOfHCom2` -/
 
-/-- Uniform strict-PPT certificate for `authGMWWordProtocolOfHCom2 n cap` over
-`(authGMWPartyPort n, authGMWOfHCom2CompNetPort n)` under `ComputableInPolyTime cap`. -/
-theorem authGMWWordProtocolOfHCom2_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encNat) :
-    (authGMWWordProtocolOfHCom2 n cap).IsPPT
-      (authGMWPartyPort n) (authGMWOfHCom2CompNetPort n) :=
+/-- Composing `authGMWHybridWord n cap` with any strict-PPT protocol family for its subroutine
+sessions is uniform strict PPT. -/
+theorem authGMWHybridWord_isPPT_compose (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) {NQ NR : Fin (pairCount n + 1) → Type}
+    {σ : (j : Fin (pairCount n + 1)) →
+      Protocol n (AuthGMWSubIn n j) (AuthGMWSubOut n j) (NQ j) (NR j)}
+    {back : (j : Fin (pairCount n + 1)) → WordPort (NQ j) (NR j)}
+    (hσ : ∀ j, (σ j).IsPPT (authGMWSubPartyPort n j) (back j)) :
+    (composeHetFamily (authGMWHybridWord n cap) σ).IsPPT (authGMWPartyPort n)
+      ((authGMWNetPort n).hetMultiNet fun j => (authGMWSubPartyPort n j).sum (back j)) :=
   composeHetFamily_isPPT_of_steady (subParty := authGMWSubPartyPort n)
-    (back := singleSlotPort (multiHComCompNetPort n) fun _ => hcomMulBackPort)
-    (fun j => by
-      cases j using Fin.cases with
-      | zero => exact WordPort.computable_partyIndex (multiHComIn n)
-      | succ _ => exact WordPort.computable_partyIndex hcomMulIn)
+    (Fin.cases (WordPort.computable_partyIndex (multiHComIn n)) fun _ =>
+      WordPort.computable_partyIndex hcomMulIn)
     (authGMWHybridWordCert n hcap) (authGMWHybridWordCert_growth_replyBound n hcap)
     (fun p _ => netCostBound n p.secParam (cap p.secParam))
     ((computable_netCostBound n hcap).comp (by realize_ppt))
@@ -232,10 +235,18 @@ theorem authGMWWordProtocolOfHCom2_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ
       | inr _ =>
         exact isCostBounded_netHandleWord p.secParam (cap p.secParam) p.corrupted
           ((authGMWNetPort n).queryDecoder.decode w) s)
-    (fun j => by
-      cases j using Fin.cases with
-      | zero => exact multiHComWordProtocol_isPPT n (computable_authGMWMultiCap n hcap)
-      | succ e => exact authGMWSubFamilyWord_isPPT n hcap e.succ)
+    hσ
+
+/-- Uniform strict-PPT certificate for `authGMWWordProtocolOfHCom2 n cap` over
+`(authGMWPartyPort n, authGMWOfHCom2CompNetPort n)` under `ComputableInPolyTime cap`. -/
+theorem authGMWWordProtocolOfHCom2_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) :
+    (authGMWWordProtocolOfHCom2 n cap).IsPPT
+      (authGMWPartyPort n) (authGMWOfHCom2CompNetPort n) :=
+  authGMWHybridWord_isPPT_compose n hcap
+    (back := singleSlotPort (multiHComCompNetPort n) fun _ => hcomMulBackPort)
+    (Fin.cases (multiHComWordProtocol_isPPT n (computable_authGMWMultiCap n hcap)) fun e =>
+      authGMWSubFamilyWord_isPPT n hcap e.succ)
 
 /-- Uniform strict-PPT certificate for `authGMWWordSimOfHCom2 n cap`. -/
 theorem authGMWWordSimOfHCom2_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}

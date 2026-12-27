@@ -98,6 +98,10 @@ intermediate steps toward `#1212`, not unrestricted `Computational.Realizes`:
   `Cslib.Crypto.Protocols.UC.hComMulWordSimOfBitOT_isPPT`,
   `Cslib.Crypto.Protocols.UC.isPPT_compSim_hComMulWordSimOfBitOT`: strict-PPT and steadiness
   certificates.
+* `Cslib.Crypto.Protocols.UC.hComMulWordSlotSimOfBitOT_isBounded`: call budget of the
+  session-`0` simulator.
+* `Cslib.Crypto.Protocols.UC.advantage_hComMulWordProtocolOfBitOT_slotSim_le`: replacing
+  `fHCom2Word` inside session `0`, for every corruption set and environment.
 * `Cslib.Crypto.Protocols.UC.advantage_hComMulWordProtocolOfBitOT_compSim_le`,
   `Cslib.Crypto.Protocols.UC.advantage_hComMulWordProtocolOfBitOT_compSim_le_of_exact`,
   `Cslib.Crypto.Protocols.UC.advantage_hComMulWordProtocolOfBitOT_compSim_le_of_iff`,
@@ -300,7 +304,9 @@ theorem isPPT_compSim_hComMulWordSimOfBitOT {cap : ℕ → ℕ}
 
 /-! ### Call budget of the session-`0` simulator -/
 
-private theorem hComMulWordSlotSimOfBitOT_isBounded (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :
+/-- `hComMulWordSlotSimOfBitOT cap` makes at most `hComMulBitOTSlotSimBudget κ` calls per
+activation. -/
+theorem hComMulWordSlotSimOfBitOT_isBounded (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :
     (hComMulWordSlotSimOfBitOT cap κ C).IsBounded (hComMulBitOTSlotSimBudget κ) := by
   have h2 := hCom2BitOTSimWord_polyBounded (extCap (mulExtCap cap))
   have hhyb := hybridSim_polyBounded (In := HComAndInput) (Out := HComAndOutput)
@@ -362,7 +368,7 @@ private theorem advantage_slot0_eq_hCom2 (cap : ℕ → ℕ) (C : Finset (Fin 2)
 
 /-- Replacing `fHCom2Word` by `hCom2BitOTWordProtocol` inside session `0` costs at most
 `2 * max (κ + 1) (2 * κ) * 2⁻¹ ^ κ`, unconditionally for every capacity and environment. -/
-private theorem advantage_hComMulWordProtocolOfBitOT_slotSim_le (cap : ℕ → ℕ) (C : Finset (Fin 2))
+theorem advantage_hComMulWordProtocolOfBitOT_slotSim_le (cap : ℕ → ℕ) (C : Finset (Fin 2))
     (Z : Environment 2 HComMulInput HComMulOutput HComMulOfBitOTRealQ HComMulOfBitOTRealR)
     (κ : ℕ) (z : List Bool) :
     advantage (hComMulWordProtocolOfBitOT cap) (hComMulWordProtocolOfHCom2OT cap)

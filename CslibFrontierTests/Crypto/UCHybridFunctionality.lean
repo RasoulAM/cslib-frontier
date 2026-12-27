@@ -7,11 +7,13 @@ Authors: Karn Seth
 module
 -- upstream: local-only (test)
 
+import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWSimWordState
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfHCom2OT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBitOT
 import CslibFrontier.Crypto.Protocols.UC.Functionality.Commitment
 import CslibFrontier.Crypto.Protocols.UC.HybridFunctionality
 import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiSessionSim
+import CslibFrontier.Crypto.Protocols.UC.PPT.MultiSessionSim
 import CslibFrontier.Crypto.Protocols.UC.PPT.PairEmbedSim
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Tactic.RealizePPT
@@ -48,6 +50,9 @@ This test suite exercises `UC.HybridFunctionality` on two concrete 2-party witne
    strict-PPT and `SteadyAdversaryAdmissible` certificates, concrete call-indexed admission and
    `q = 0` rejection, asymptotic emulation of `fAuthGMWWord` and `fAuthGMW`, numeric error bounds at
    `κ = 80`, `hetMultiHybridSim` at `m = 0`, and a broken-protocol advantage-`1` separation witness.
+4. **External checks for `AuthGMWWordOfBitOT` and `MultiSessionSim`:** the same checks for the
+   bit-OT-only protocol at `n = 0, 1, 2, 3`, `SteadyAdversaryAdmissible.multiHybridSim` for
+   every `m`, and a refutation of `Computational.EmulatesOn` for the broken protocol.
 -/
 
 set_option linter.privateModule false
@@ -538,19 +543,17 @@ private theorem isPPTOn_unaryDraw : IsPPTOn encUnary encBits unaryDraw :=
 
 /-- Interactive one-query environment polling party `i` on `AuthGMWInput.queryOpen 0` and returning
 whether the reply is `some (.opened true)`. -/
-private def queryOpenEnv (n : ℕ) (i : Fin n) :
-    Environment n (AuthGMWInput n) AuthGMWOutput
-      (AuthGMWOfHCom2OTRealQ n) (AuthGMWOfHCom2OTRealR n) :=
+private def queryOpenEnv (n : ℕ) (i : Fin n) {Q R : Type} :
+    Environment n (AuthGMWInput n) AuthGMWOutput Q R :=
   fun _ _ =>
     (fun out : Option AuthGMWOutput => decide (out = some (.opened true))) <$>
       ProbOracleComp.query
-        (spec := execSpec n (AuthGMWInput n) AuthGMWOutput
-          (AuthGMWOfHCom2OTRealQ n) (AuthGMWOfHCom2OTRealR n))
+        (spec := execSpec n (AuthGMWInput n) AuthGMWOutput Q R)
         (Sum.inl (i, .queryOpen 0))
 
-private theorem isPPT_queryOpenEnv (n : ℕ) [NeZero n] (i : Fin n) :
-    (queryOpenEnv n i).IsPPT (authGMWPartyPort n) (authGMWOfHCom2OTRealNetPort n) := by
-  let iE := WordInterface.exec (authGMWPartyPort n) (authGMWOfHCom2OTRealNetPort n)
+private theorem isPPT_queryOpenEnv (n : ℕ) [NeZero n] (i : Fin n) {Q R : Type}
+    {port : WordPort Q R} : (queryOpenEnv n i).IsPPT (authGMWPartyPort n) port := by
+  let iE := WordInterface.exec (authGMWPartyPort n) port
   let target : List Bool := (authGMWPartyPort n).reply (some (.opened true))
   have hq := iE.isOraclePPTOn_lowerWith_query (input := encEnvParam)
     (query := fun _ => .inl (i, .queryOpen 0)) (limit := fun e => e.replyBound)
@@ -562,10 +565,9 @@ private theorem isPPT_queryOpenEnv (n : ℕ) [NeZero n] (i : Fin n) :
     decide_eq_decide.mpr (authGMWPartyPort n).reply.injective.eq_iff)
 
 private theorem isQueryBounded_queryOpenEnv (n : ℕ) (i : Fin n) (C : Finset (Fin n))
-    (κ : ℕ) (z : List Bool) :
+    {Q R : Type} (κ : ℕ) (z : List Bool) :
     OracleComp.IsQueryBounded
-      (absorbAdversary C (dummyAdversary n (AuthGMWOfHCom2OTRealQ n) (AuthGMWOfHCom2OTRealR n))
-        (queryOpenEnv n i) κ z) 1 := by
+      (absorbAdversary C (dummyAdversary n Q R) (queryOpenEnv n i) κ z) 1 := by
   rw [absorbAdversary_dummy]
   exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)
 
@@ -825,9 +827,8 @@ private example {Q R : Type}
 
 /-- Trivially broken 3-party protocol that unconditionally answers every party activation with
 `some (.opened true)` without any committed or opened wire. -/
-private def forgeAuthGMW3 :
-    Protocol 3 (AuthGMWInput 3) AuthGMWOutput
-      (AuthGMWOfHCom2OTCompNetQ 3) (AuthGMWOfHCom2OTCompNetR 3) :=
+private def forgeAuthGMW3 {NQ NR : Type} :
+    Protocol 3 (AuthGMWInput 3) AuthGMWOutput NQ (AuthGMWNetR ⊕ NR) :=
   fun _ _ =>
     { State := Unit
       init := pure ()
@@ -835,25 +836,25 @@ private def forgeAuthGMW3 :
         | .inl _ => pure (some (.opened true))
         | .inr _ => pure (.inl .ack) }
 
-/-- Negative separation witness: for every corruption set `C` leaving party `i` honest and every
-(even unbounded) ideal-world simulator `S`, the eligible pair `(dummyAdversary, queryOpenEnv 3 i)`
-distinguishes `forgeAuthGMW3` from `fAuthGMWWord 3 linCap` with advantage `1`. -/
-private theorem advantage_forgeAuthGMW3_eq_one (C : Finset (Fin 3)) {i : Fin 3} (hi : i ∉ C)
+/-- For every corruption set `C` leaving party `i` honest and every (even unbounded) ideal-world
+simulator `S`, `queryOpenEnv 3 i` outputs `true` against `forgeAuthGMW3` with `dummyAdversary` and
+`false` against `fAuthGMWWord 3 linCap` with `S`. -/
+private theorem eval_forgeAuthGMW3_separates {NQ NR : Type} (C : Finset (Fin 3)) {i : Fin 3}
+    (hi : i ∉ C)
     (S : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBackQ 3) (AuthGMWBackR 3)
-      (AuthGMWOfHCom2OTRealQ 3) (AuthGMWOfHCom2OTRealR 3)) (κ : ℕ) (z : List Bool) :
-    let port := authGMWOfHCom2OTRealNetPort 3
-    let D := dummyAdversary 3 (AuthGMWOfHCom2OTRealQ 3) (AuthGMWOfHCom2OTRealR 3)
-    (authGMWOfHCom2OTSource 3 port).Tests (authGMWPartyPort 3) port D C (queryOpenEnv 3 i) ∧
-      advantage forgeAuthGMW3 (fAuthGMWWord 3 linCap).toProtocol
-        D S C (queryOpenEnv 3 i) κ z = 1 := by
-  intro port D
-  have hforge : (exec forgeAuthGMW3 D C (queryOpenEnv 3 i) κ z).eval = PMF.pure true := by
-    let MF := corruptRouter C (forgeAuthGMW3 κ C)
+      (RoutedNetQ 3 (AuthGMWInput 3) NQ) (RoutedNetR AuthGMWOutput (AuthGMWNetR ⊕ NR)))
+    (κ : ℕ) (z : List Bool) :
+    (exec (forgeAuthGMW3 (NQ := NQ) (NR := NR)) (dummyAdversary 3 _ _) C
+        (queryOpenEnv 3 i) κ z).eval = PMF.pure true ∧
+      (exec (fAuthGMWWord 3 linCap).toProtocol S C (queryOpenEnv 3 i) κ z).eval =
+        PMF.pure false := by
+  constructor
+  · let MF := corruptRouter C (forgeAuthGMW3 (NQ := NQ) (NR := NR) κ C)
     let u₀ : MF.State := ()
     have hs : (MF.handle (.inl (i, .queryOpen 0))).run u₀ = pure (some (.opened true), u₀) :=
       congrFun (congrArg StateT.run
-        (corruptRouter_handle_inl_of_notMem C (forgeAuthGMW3 κ C) hi (.queryOpen 0))) ()
-    dsimp only [D]
+        (corruptRouter_handle_inl_of_notMem C (forgeAuthGMW3 (NQ := NQ) (NR := NR) κ C) hi
+          (.queryOpen 0))) ()
     rw [exec_dummyAdversary]
     change (MF.run (queryOpenEnv 3 i κ z)).eval = PMF.pure true
     rw [Machine.eval_run_eq_bind_closeEval,
@@ -861,9 +862,7 @@ private theorem advantage_forgeAuthGMW3_eq_one (C : Finset (Fin 3)) {i : Fin 3} 
     dsimp only [queryOpenEnv]
     rw [← bind_pure_comp, Machine.runFrom_bind, Machine.runFrom_query, hs, pure_bind,
       Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_map, decide_eq_true rfl]
-  have hideal : (exec (fAuthGMWWord 3 linCap).toProtocol S C (queryOpenEnv 3 i) κ z).eval =
-      PMF.pure false := by
-    rw [eval_exec_fAuthGMWWord_eq]
+  · rw [eval_exec_fAuthGMWWord_eq]
     let MI := execMachine (fAuthGMW 3 linCap).toProtocol S κ C
     let s₀ : AuthGMWState 3 := { cap := linCap κ, canAbort := decide C.Nonempty }
     let mk (sA : (S κ C).State) : MI.State := (sA, s₀)
@@ -889,9 +888,25 @@ private theorem advantage_forgeAuthGMW3_eq_one (C : Finset (Fin 3)) {i : Fin 3} 
     rw [← bind_pure_comp, Machine.runFrom_bind, Machine.runFrom_query, hs, pure_bind,
       Machine.runFrom_pure, Machine.closeEval_pure, PMF.pure_map]
     rfl
+
+/-- Negative separation witness: for every corruption set `C` leaving party `i` honest and every
+(even unbounded) ideal-world simulator `S`, the eligible pair `(dummyAdversary, queryOpenEnv 3 i)`
+distinguishes `forgeAuthGMW3` from `fAuthGMWWord 3 linCap` with advantage `1`. -/
+private theorem advantage_forgeAuthGMW3_eq_one (C : Finset (Fin 3)) {i : Fin 3} (hi : i ∉ C)
+    (S : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput (AuthGMWBackQ 3) (AuthGMWBackR 3)
+      (AuthGMWOfHCom2OTRealQ 3) (AuthGMWOfHCom2OTRealR 3)) (κ : ℕ) (z : List Bool) :
+    let port := authGMWOfHCom2OTRealNetPort 3
+    let D := dummyAdversary 3 (AuthGMWOfHCom2OTRealQ 3) (AuthGMWOfHCom2OTRealR 3)
+    (authGMWOfHCom2OTSource 3 port).Tests (authGMWPartyPort 3) port D C (queryOpenEnv 3 i) ∧
+      advantage forgeAuthGMW3 (fAuthGMWWord 3 linCap).toProtocol
+        D S C (queryOpenEnv 3 i) κ z = 1 := by
+  intro port D
+  obtain ⟨hforge, hideal⟩ := eval_forgeAuthGMW3_separates C hi S κ z
   exact ⟨⟨isPPT_queryOpenEnv 3 i, .inr ⟨1, fun k bs => by
       simpa only [Polynomial.eval_one] using isQueryBounded_queryOpenEnv 3 i C k bs⟩⟩,
-    by simp [advantage, hforge, hideal, Game.advantage, Game.succProbability]⟩
+    by
+      rw [advantage, hforge, hideal]
+      simp [Game.advantage, Game.succProbability]⟩
 
 -- Instantiate the separation witness on both corrupted-majority shapes `{0, 1}` and `{1, 2}`.
 private example
@@ -899,5 +914,165 @@ private example
       (AuthGMWOfHCom2OTRealQ 3) (AuthGMWOfHCom2OTRealR 3)) (κ : ℕ) (z : List Bool) :=
   And.intro (advantage_forgeAuthGMW3_eq_one {0, 1} (i := 2) (by decide) S κ z)
     (advantage_forgeAuthGMW3_eq_one {1, 2} (i := 0) (by decide) S κ z)
+
+/-! ### External tests for `AuthGMWWordOfBitOT` and `MultiSessionSim` -/
+
+private theorem computable_linCap_unary : ComputableInPolyTime linCap encUnary encUnary := by
+  unfold linCap
+  realize_ppt
+
+private theorem bitOT_certs_at (n : ℕ) [NeZero n] {Q R : Type} (control : WordPort Q R) :
+    let port := authGMWOfBitOTRealNetPort n
+    let D := dummyAdversary n (AuthGMWOfBitOTRealQ n) (AuthGMWOfBitOTRealR n)
+    (authGMWWordProtocolOfBitOT n linCap).IsPPT
+        (authGMWPartyPort n) (authGMWOfBitOTCompNetPort n) ∧
+      SteadyAdversaryAdmissible (authGMWOfHCom2OTRealNetPort n) port
+        (authGMWWordSlotSimOfBitOT n linCap) ∧
+      SteadyAdversaryAdmissible (authGMWIdealNetPort n) port (authGMWWordSimOfBitOT n linCap) ∧
+      (authGMWWordSimOfBitOT n linCap).IsPPT (authGMWIdealNetPort n) port ∧
+      (compSim (authGMWWordSimOfBitOT n linCap) D).IsPPT (authGMWIdealNetPort n) port ∧
+      Computational.ConcreteEmulates
+        (authGMWOfBitOTCallSource n control) (authGMWWordCallTarget n control)
+        (authGMWWordProtocolOfBitOT n linCap) (fAuthGMWWord n linCap).toProtocol
+        (fun _ q => q) (authGMWOfBitOTErr n linCap) ∧
+      Computational.EmulatesOn (authGMWPartyPort n) control
+        (authGMWOfBitOTSource n control) (authGMWWordTarget n Q R)
+        (authGMWWordProtocolOfBitOT n linCap) (fAuthGMWWord n linCap).toProtocol ∧
+      Computational.EmulatesOn (authGMWPartyPort n) control
+        (authGMWOfBitOTSource n control) (authGMWWordTarget n Q R)
+        (authGMWWordProtocolOfBitOT n linCap) (fAuthGMW n linCap).toProtocol ∧
+      Negligible (fun κ => authGMWOfBitOTErr n linCap κ (κ + 1)) :=
+  ⟨authGMWWordProtocolOfBitOT_isPPT n computable_linCap_unary,
+    steadyAdversaryAdmissible_authGMWWordSlotSimOfBitOT n computable_linCap_unary,
+    steadyAdversaryAdmissible_authGMWWordSimOfBitOT n computable_linCap_unary,
+    authGMWWordSimOfBitOT_isPPT n computable_linCap_unary,
+    isPPT_compSim_authGMWWordSimOfBitOT n computable_linCap_unary
+      (authGMWOfBitOTSource_eligible_dummy n).2,
+    authGMWWordOfBitOT_concreteEmulates_of_syncBarrier n computable_linCap_unary control,
+    authGMWWordOfBitOT_emulatesOn_fAuthGMWWord_admissible_of_syncBarrier
+      n computable_linCap_unary control,
+    authGMWWordOfBitOT_emulatesOn_admissible_of_syncBarrier n computable_linCap_unary control,
+    negligible_authGMWOfBitOTErr n polyBounded_linCap (by fun_prop)⟩
+
+-- Certificates and emulation at `n = 1, 2, 3` over an arbitrary control port.
+private example {Q R : Type} (control : WordPort Q R) :=
+  And.intro (bitOT_certs_at 1 control)
+    (And.intro (bitOT_certs_at 2 control) (bitOT_certs_at 3 control))
+
+/-- Closed run of `dummyAdversary` and the one-call `queryOpenEnv n i` for an arbitrary corruption
+set: admitted at `q = 1`, with the concrete bound at `κ = 100` and asymptotic closeness. -/
+private theorem bitOT_closed_check (n : ℕ) [NeZero n] (i : Fin n) (C : Finset (Fin n)) :
+    let port := authGMWOfBitOTRealNetPort n
+    let D := dummyAdversary n (AuthGMWOfBitOTRealQ n) (AuthGMWOfBitOTRealR n)
+    let Z := queryOpenEnv n i
+    (authGMWOfBitOTCallSource n port).tester 100 1 D C Z unaryDraw ∧
+      Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfBitOT n linCap) D C Z) unaryDraw 100)
+        (Computational.sampled (exec (fAuthGMWWord n linCap).toProtocol
+          (compSim (authGMWWordSimOfBitOT n linCap) D) C Z) unaryDraw 100) ≤
+        authGMWOfBitOTErr n linCap 100 1 ∧
+      Negligible (fun k => Game.advantage
+        (Computational.sampled (exec (authGMWWordProtocolOfBitOT n linCap) D C Z) unaryDraw k)
+        (Computational.sampled (exec (fAuthGMWWord n linCap).toProtocol
+          (authGMWWordSimOfBitOT n linCap) C Z) unaryDraw k)) := by
+  intro port D Z
+  have hq1 : (authGMWOfBitOTCallSource n port).tester 100 1 D C Z unaryDraw :=
+    .inr fun z _ => isQueryBounded_queryOpenEnv n i C 100 z
+  exact ⟨hq1,
+    (authGMWWordOfBitOT_concreteWitness_of_syncBarrier n computable_linCap_unary port
+      (authGMWOfBitOTSource_eligible_dummy n)).bound 100 1 C Z unaryDraw hq1,
+    (authGMWWordOfBitOTDummyWitness_of_syncBarrier n computable_linCap_unary).close C Z
+      ⟨isPPT_queryOpenEnv n i, .inr ⟨1, fun κ z => by
+        simpa only [Polynomial.eval_one] using isQueryBounded_queryOpenEnv n i C κ z⟩⟩
+      unaryDraw isPPTOn_unaryDraw⟩
+
+-- Closed runs polling an honest party at `n = 2` (`∅`, `{0}`, `{1}`) and `n = 3` (`{1}`, `{0, 1}`,
+-- `{1, 2}`), and polling a corrupted party when everybody is corrupted.
+private example :=
+  And.intro (And.intro (bitOT_closed_check 2 0 ∅)
+      (And.intro (bitOT_closed_check 2 1 {0}) (bitOT_closed_check 2 0 {1})))
+    (And.intro (And.intro (bitOT_closed_check 3 0 {1})
+        (And.intro (bitOT_closed_check 3 2 {0, 1}) (bitOT_closed_check 3 0 {1, 2})))
+      (And.intro (bitOT_closed_check 2 0 {0, 1}) (bitOT_closed_check 3 0 Finset.univ)))
+
+-- Nontrivial numeric error bounds `0 < err < 1` at `κ = 100`, `q = 1` for `n = 2` and `n = 3`.
+private example :
+    (0 < authGMWOfBitOTErr 2 linCap 100 1 ∧ authGMWOfBitOTErr 2 linCap 100 1 < 1) ∧
+      0 < authGMWOfBitOTErr 3 linCap 100 1 ∧ authGMWOfBitOTErr 3 linCap 100 1 < 1 := by
+  have hpc2 : pairCount 2 = 1 := by decide
+  have hpc3 : pairCount 3 = 3 := by decide
+  norm_num [authGMWOfBitOTErr, authGMWBitOTComErr, authGMWBitOTSlotSimBudget, authGMWOfHCom2OTErr,
+    authGMWOfHCom2OTBaseErr, authGMWOfHCom2OTCalls, hpc2, hpc3, hComMulOfHCom2Err, hComMulOTErr,
+    hComMulOTCalls, authGMWWordErr, authGMWPairCap, authGMWMultiCap, mpGMWPairStride,
+    mpGMWMultiStride, authGMWHybridBudget, ucAbsorbBound, linCap, mulExtCap, mulSlotStride,
+    mulCheckReps, mulOTLen]
+
+-- Downward-closed corruption sets at `n = 3`: bounds for unbounded adversaries and environments,
+-- and admission at `q = 0`. The set `{1}` is rejected at `q = 0`.
+private example {Q R : Type}
+    (A : ExecAdversary 3 (AuthGMWInput 3) AuthGMWOutput
+      (AuthGMWOfBitOTCompNetQ 3) (AuthGMWOfBitOTCompNetR 3) Q R)
+    (Z : Environment 3 (AuthGMWInput 3) AuthGMWOutput Q R) (κ : ℕ) (z : List Bool) :
+    (∀ C : Finset (Fin 3), C ∈ ([∅, {0}, {0, 1}, Finset.univ] : List (Finset (Fin 3))) →
+      advantage (authGMWWordProtocolOfBitOT 3 linCap) (fAuthGMWWord 3 linCap).toProtocol A
+          (compSim (authGMWWordSimOfBitOT 3 linCap) A) C Z κ z ≤ authGMWOfBitOTBaseErr 3 linCap κ ∧
+        (authGMWOfBitOTCallSource 3 (authGMWOfBitOTRealNetPort 3)).tester κ 0
+          (dummyAdversary 3 _ _) C (queryOpenEnv 3 2) unaryDraw) ∧
+      ¬ (authGMWOfBitOTCallSource 3 (authGMWOfBitOTRealNetPort 3)).tester κ 0
+        (dummyAdversary 3 _ _) {1} (queryOpenEnv 3 0) unaryDraw := by
+  refine ⟨fun C hC => ?_, ?_⟩
+  · have hdown : ∀ a b : Fin 3, a < b → b ∈ C → a ∈ C := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hC
+      rcases hC with rfl | rfl | rfl | rfl <;> decide
+    exact ⟨advantage_authGMWWordProtocolOfBitOT_compSim_le_of_exact 3 linCap A hdown Z κ z,
+      .inl hdown⟩
+  · rintro (hC | hq)
+    · exact absurd (hC 0 1 (by decide) (by simp)) (by simp)
+    · have h0 := hq (encUnary κ) (by simp [unaryDraw])
+      rw [absorbAdversary_dummy] at h0
+      exact absurd (OracleComp.IsCostBounded.liftBind_iff.mp
+        ((OracleComp.isCostBounded_map_iff _ _ _).mp h0)).1 (by decide)
+
+-- Boundaries: zero error at `n = 0` and at `n = 1` with zero capacity, positive error at `n = 2`
+-- with zero capacity, and `SteadyAdversaryAdmissible.multiHybridSim` for every `m`.
+private example (κ q m : ℕ) :
+    authGMWOfBitOTErr 0 linCap κ q = 0 ∧ authGMWOfBitOTErr 1 (fun _ => 0) κ q = 0 ∧
+      0 < authGMWOfBitOTBaseErr 2 (fun _ => 0) 0 ∧
+      SteadyAdversaryAdmissible
+        ((authGMWPartyPort 1).sum
+          (WordPort.multiNet m (authGMWNetPort 1) ((WordPort.party hcomMulIn).sum hcomMulBackPort)))
+        ((authGMWPartyPort 1).sum
+          (WordPort.multiNet m (authGMWNetPort 1) ((WordPort.party hcomMulIn).sum hcomMulBackPort)))
+        (multiHybridSim (m := m) (n := 1) (In := AuthGMWInput 1) (Out := AuthGMWOutput)
+          (NetQ := AuthGMWNetQ 1) (NetR := AuthGMWNetR)
+          fun _ => dummyAdversary 1 (RoutedNetQ 1 HComMulInput HComMulBackdoor)
+            (RoutedNetR HComMulOutput HComMulBackR)) := by
+  have hpc0 : pairCount 0 = 0 := by decide
+  have hpc1 : pairCount 1 = 0 := by decide
+  have hpc2 : pairCount 2 = 1 := by decide
+  exact ⟨by simp [authGMWOfBitOTErr, authGMWBitOTComErr, authGMWOfHCom2OTErr,
+      authGMWOfHCom2OTBaseErr, authGMWWordErr, hpc0],
+    by simp [authGMWOfBitOTErr, authGMWBitOTComErr, authGMWOfHCom2OTErr, authGMWOfHCom2OTBaseErr,
+      authGMWMultiCap, authGMWWordErr, hpc1],
+    by norm_num [authGMWOfBitOTBaseErr, authGMWBitOTComErr, hpc2],
+    .multiHybridSim (authGMWPartyPort 1) (authGMWNetPort 1) fun _ =>
+      steadyAdversaryAdmissible_dummy 1 _⟩
+
+/-- Separation witness: the broken protocol `forgeAuthGMW3` does not emulate
+`fAuthGMWWord 3 linCap` under the source profile of `authGMWWordProtocolOfBitOT`, so that emulation
+relation is not vacuous. -/
+private theorem not_emulatesOn_forgeAuthGMW3 :
+    ¬ Computational.EmulatesOn (authGMWPartyPort 3) (authGMWOfBitOTRealNetPort 3)
+      (authGMWOfBitOTSource 3 (authGMWOfBitOTRealNetPort 3)) (authGMWWordTarget 3 _ _)
+      forgeAuthGMW3 (fAuthGMWWord 3 linCap).toProtocol := by
+  intro h
+  obtain ⟨S, w⟩ := h _ (authGMWOfBitOTSource_eligible_dummy 3)
+  have hneg := w.close {1, 2} (queryOpenEnv 3 0) ⟨isPPT_queryOpenEnv 3 0, .inr ⟨1, fun k bs => by
+    simpa only [Polynomial.eval_one] using isQueryBounded_queryOpenEnv 3 0 {1, 2} k bs⟩⟩
+    unaryDraw isPPTOn_unaryDraw
+  have hsep := eval_forgeAuthGMW3_separates {1, 2} (i := 0) (by decide) S
+  refine not_negligible_const one_ne_zero (negligible_of_le hneg fun k => le_of_eq ?_)
+  simp only [Computational.sampled, (hsep _ _).1, (hsep _ _).2, PMF.bind_const]
+  simp [Game.advantage, Game.succProbability]
 
 end CslibFrontierTests.Crypto.AuthGMWWordOfHCom2OTTests
