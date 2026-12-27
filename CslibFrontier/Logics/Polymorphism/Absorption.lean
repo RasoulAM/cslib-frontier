@@ -46,13 +46,16 @@ loop theorems ([BartoKozik2012], Section 3.2 Theorems 3.4–3.6), the Cyclic Ter
 ## Main definitions
 
 * `Cslib.Logic.Polymorphism.relPow`, `Cslib.Logic.Polymorphism.IsSubdirect`,
-  `Cslib.Logic.Polymorphism.IsLinked`: relational powers (over `SetRel.comp`/`SetRel.id`),
-  subdirectness, and linkedness [Barto and Kozik][BartoKozik2012].
+  `Cslib.Logic.Polymorphism.IsLinked`, `Cslib.Logic.Polymorphism.linkedRel`: relational powers
+  (over `SetRel.comp`/`SetRel.id`), subdirectness, uniform linkedness, and left-linkedness
+  equivalence closure [Barto and Kozik][BartoKozik2012].
 * `Cslib.Logic.Polymorphism.IdemAlg.IsAbsorbingInBy`,
   `Cslib.Logic.Polymorphism.IdemAlg.IsAbsorbingIn`,
   `Cslib.Logic.Polymorphism.IdemAlg.IsAbsorbing`: term absorption `B ◁ Q` and `B ◁ A` inside an
   `IdemAlg` [Barto and Kozik][BartoKozik2012], Section 2.1 Definition 2.1.
-* `Cslib.Logic.Polymorphism.IdemAlg.IsAbsFree`: absence of proper nonempty absorbing subalgebras.
+* `Cslib.Logic.Polymorphism.IdemAlg.IsAbsFree`, `Cslib.Logic.Polymorphism.IdemAlg.IsMinAbs`:
+  absence of proper nonempty absorbing subalgebras, and minimal nonempty absorbing subalgebras
+  [Barto and Kozik][BartoKozik2012], Section 2.3 Definition 2.14.
 
 ## Main results
 
@@ -134,11 +137,56 @@ theorem relPow_mono_of_refl {α : Type*} {R : SetRel α α} (hrefl : ∀ a, (a, 
 @[expose] def IsSubdirect {α : Type u} {β : Type v} (R : Set (α × β)) : Prop :=
   (∀ a : α, ∃ b : β, (a, b) ∈ R) ∧ (∀ b : β, ∃ a : α, (a, b) ∈ R)
 
+/-- Subdirectness is preserved by all relational powers `relPow R n`. -/
+theorem isSubdirect_relPow {α : Type u} {R : SetRel α α} (hR : IsSubdirect R) (n : ℕ) :
+    IsSubdirect (relPow R n) := by
+  induction n with
+  | zero => exact ⟨fun a => ⟨a, rfl⟩, fun b => ⟨b, rfl⟩⟩
+  | succ n ih =>
+    exact ⟨fun a => let ⟨b, hab⟩ := ih.1 a; let ⟨c, hbc⟩ := hR.1 b; ⟨c, b, hab, hbc⟩,
+      fun c => let ⟨b, hbc⟩ := hR.2 c; let ⟨a, hab⟩ := ih.2 b; ⟨a, b, hab, hbc⟩⟩
+
 /-- For a finite left carrier, linkedness is witnessed by one positive power of `R.comp R.inv`
 covering every pair [Barto and Kozik][BartoKozik2012]. On an infinite left carrier this
 uniform diameter condition could be stronger than connectivity. -/
 @[expose] def IsLinked {α : Type u} {β : Type v} (R : Set (α × β)) : Prop :=
   ∃ d : ℕ, 0 < d ∧ relPow (SetRel.comp R (SetRel.inv R)) d = Set.univ
+
+/-- Left-linkedness equivalence closure of a binary relation `R : SetRel α β`: the reflexive
+transitive closure of `R.comp R.inv` [Barto and Kozik][BartoKozik2012]. -/
+@[expose] def linkedRel {α : Type u} {β : Type v} (R : SetRel α β) : SetRel α α :=
+  {p | ∃ m : ℕ, p ∈ relPow (R.comp R.inv) m}
+
+theorem linkedRel_refl {α : Type u} {β : Type v} (R : SetRel α β) (a : α) :
+    (a, a) ∈ linkedRel R :=
+  ⟨0, rfl⟩
+
+theorem linkedRel_symm {α : Type u} {β : Type v} {R : SetRel α β} {a b : α}
+    (h : (a, b) ∈ linkedRel R) : (b, a) ∈ linkedRel R := by
+  obtain ⟨m, hm⟩ := h
+  have hrev : (R.comp R.inv).inv = R.comp R.inv := by rw [SetRel.inv_comp, SetRel.inv_inv]
+  exact ⟨m, by rwa [← inv_relPow hrev m]⟩
+
+theorem linkedRel_trans {α : Type u} {β : Type v} {R : SetRel α β} {a b c : α}
+    (hab : (a, b) ∈ linkedRel R) (hbc : (b, c) ∈ linkedRel R) : (a, c) ∈ linkedRel R := by
+  obtain ⟨m, hm⟩ := hab
+  obtain ⟨n, hn⟩ := hbc
+  exact ⟨m + n, by rw [← relPow_add]; exact ⟨b, hm, hn⟩⟩
+
+/-- On a finite left carrier, a left-total binary relation whose left-linkedness closure is
+`Set.univ` is uniformly linked (`IsLinked`). -/
+theorem isLinked_of_linkedRel_eq_univ {α : Type u} {β : Type v} [Finite α] {R : SetRel α β}
+    (hR1 : ∀ a : α, ∃ b : β, (a, b) ∈ R) (hu : linkedRel R = Set.univ) :
+    IsLinked R := by
+  classical
+  have : Fintype α := Fintype.ofFinite α
+  have hrefl : ∀ a, (a, a) ∈ R.comp R.inv := fun a => let ⟨b, hb⟩ := hR1 a; ⟨b, hb, hb⟩
+  have hall : ∀ p : α × α, ∃ m : ℕ, p ∈ relPow (R.comp R.inv) m := fun p =>
+    show p ∈ linkedRel R from hu.symm ▸ trivial
+  choose m hm using hall
+  exact ⟨max 1 (Finset.univ.sup m), by omega, Set.eq_univ_of_forall fun p =>
+    relPow_mono_of_refl hrefl
+      ((Finset.le_sup (Finset.mem_univ p)).trans (le_max_right _ _)) (hm p)⟩
 
 /-- If `R : SetRel α β` is `2`-linked on a finite left carrier `α`, admits a common-neighbor
 arity-extension step for every `k ≥ 2`, and has no proper nonempty right center, then
@@ -269,6 +317,18 @@ theorem isSubalg_relPow {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {R : Se
   | 0 => fun _ f _ hx => congrArg (A.op f) (funext hx)
   | n + 1 => isSubalg_comp (isSubalg_relPow hR n) hR
 
+/-- For any left-total subalgebra relation `R : SetRel α β` of `A.prod B`, the left-linkedness
+closure `linkedRel R` is a subalgebra of `A.prod A`. -/
+theorem isSubalg_linkedRel {sig : AlgSig} {α β : Type*} {A : IdemAlg sig α} {B : IdemAlg sig β}
+    {R : SetRel α β} (hR : (A.prod B).IsSubalg R) (hR1 : ∀ a : α, ∃ b : β, (a, b) ∈ R) :
+    (A.prod A).IsSubalg (linkedRel R) := fun _ f x hx => by
+  classical
+  choose m hm using hx
+  let N : ℕ := Finset.univ.sup m
+  have hrefl : ∀ a, (a, a) ∈ R.comp R.inv := fun a => let ⟨b, hb⟩ := hR1 a; ⟨b, hb, hb⟩
+  exact ⟨N, (isSubalg_relPow (isSubalg_comp hR (isSubalg_inv hR)) N).op_mem f x fun i =>
+    relPow_mono_of_refl hrefl (Finset.le_sup (Finset.mem_univ i)) (hm i)⟩
+
 /-- `B` absorbs `Q` via the `k`-ary formal term `t` inside `A`: `B` and `Q` are subalgebras of `A`
 with `B ⊆ Q`, and evaluating `t` on any tuple from `Q` with at most one entry outside `B` lands in
 `B` [Barto and Kozik][BartoKozik2012], Section 2.1 Definition 2.1. -/
@@ -289,6 +349,118 @@ with `B ⊆ Q`, and evaluating `t` on any tuple from `Q` with at most one entry 
 /-- `A` is absorption-free if it has no proper nonempty absorbing subalgebra. -/
 @[expose] def IsAbsFree {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) : Prop :=
   ∀ S : Set α, S.Nonempty → S ≠ Set.univ → ¬ A.IsAbsorbing S
+
+/-- `B` is a minimal nonempty absorbing subalgebra of `A`
+[Barto and Kozik][BartoKozik2012], Section 2.3 Definition 2.14 (p. 12). -/
+@[expose] def IsMinAbs {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) (B : Set α) : Prop :=
+  B.Nonempty ∧ A.IsAbsorbing B ∧ ∀ C : Set α, C.Nonempty → C ⊆ B → A.IsAbsorbing C → C = B
+
+/-- The direct product of two absorption-free idempotent algebras is absorption-free. -/
+theorem IsAbsFree.prod {sig : AlgSig} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (hA : A.IsAbsFree) (hB : B.IsAbsFree) :
+    (A.prod B).IsAbsFree := by
+  classical
+  rintro S ⟨⟨a₀, b₀⟩, hab₀⟩ hSneU ⟨k, t, hSsub, _, _, hSabs⟩
+  have h1 : Prod.fst '' S = Set.univ := by
+    by_contra hne
+    refine hA (Prod.fst '' S) ⟨a₀, (a₀, b₀), hab₀, rfl⟩ hne
+      ⟨k, t, ?_, isSubalg_univ A, Set.subset_univ _, fun x j _ hx => ?_⟩
+    · intro n f x hx
+      choose y hy using hx
+      have hfst : Prod.fst ∘ y = x := funext fun i => (hy i).2
+      exact ⟨(A.prod B).op f y, hSsub n f y (fun i => (hy i).1), by
+        simp only [prod_op, hfst]⟩
+    · let y : Fin k → α × β := fun i =>
+        if h : i ≠ j then (hx i h).choose else (x j, b₀)
+      have hmem : (A.prod B).eval t y ∈ S := hSabs y j (fun _ => trivial) fun i hi => by
+        dsimp only [y]; rw [dite_eq_left_of_eq_true (eq_true hi)]; exact (hx i hi).choose_spec.1
+      refine ⟨(A.prod B).eval t y, hmem, ?_⟩
+      rw [eval_prod]
+      exact congrArg (A.eval t) (funext fun i => by
+        by_cases h : i = j
+        · subst h; simp only [Function.comp_apply, y, ne_eq, not_true_eq_false, ↓reduceDIte]
+        · dsimp only [Function.comp_apply, y]; rw [dite_eq_left_of_eq_true (eq_true h)]
+          exact (hx i h).choose_spec.2)
+  have h2 : ∀ a : α, {b : β | (a, b) ∈ S} = Set.univ := fun a => by
+    obtain ⟨⟨a', b'⟩, hab', rfl⟩ : a ∈ Prod.fst '' S := h1.symm ▸ trivial
+    by_contra hne
+    refine hB _ ⟨b', hab'⟩ hne ⟨k, t, ?_, isSubalg_univ B, Set.subset_univ _, fun y j _ hy => ?_⟩
+    · intro n f y hy
+      simpa only [Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
+        hSsub n f (fun i => (a', y i)) hy
+    · simpa only [Set.mem_ofPred_eq, eval_prod, Function.comp_def, A.eval_const] using
+        hSabs (fun i => (a', y i)) j (fun _ => trivial) hy
+  exact hSneU (Set.eq_univ_of_forall fun p => Set.eq_univ_iff_forall.mp (h2 p.1) p.2)
+
+/-- Pulling back a `t`-absorbing subalgebra along an algebra homomorphism `f : A → B`. -/
+theorem IsAbsorbingInBy.preimage {sig : AlgSig} {α β : Type*}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
+    (hf : ∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → α),
+      f (A.op g x) = B.op g (f ∘ x))
+    {k : ℕ} {t : sig.toLanguage.Term (Fin k)} {T : Set β}
+    (hT : B.IsAbsorbingInBy t T Set.univ) :
+    A.IsAbsorbingInBy t (f ⁻¹' T) Set.univ := by
+  have heval : ∀ (u : sig.toLanguage.Term (Fin k)) (z : Fin k → α),
+      f (A.eval u z) = B.eval u (f ∘ z) := fun u z => by
+    induction u with
+    | var _ => rfl
+    | func g _ ih =>
+      simp only [Term.realize_func, funMap_toStructure, hf]
+      exact congrArg (B.op g) (funext ih)
+  exact ⟨fun n g z hz => by simpa only [Set.mem_preimage, hf] using hT.1 n g (f ∘ z) hz,
+    isSubalg_univ _, Set.subset_univ _, fun z j _ hz => by
+      simpa only [Set.mem_preimage, heval] using hT.2.2.2 (f ∘ z) j (fun _ => trivial) hz⟩
+
+/-- Pulling back a `t`-absorbing subalgebra of `A` along a subalgebra inclusion `S ⊆ α`. -/
+theorem IsAbsorbingInBy.preimage_subtype {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {k : ℕ} {t : sig.toLanguage.Term (Fin k)} {B S : Set α}
+    (hB : A.IsAbsorbingInBy t B Set.univ) (hS : A.IsSubalg S) :
+    hS.subtypeAlg.IsAbsorbingInBy t (Subtype.val ⁻¹' B) Set.univ :=
+  hB.preimage Subtype.val (fun _ _ => rfl)
+
+/-- Pushing an absorbing subalgebra `J` of a subalgebra `S` forward along `Subtype.val` shows
+that `Subtype.val '' J` absorbs `S` in `A`. -/
+theorem IsAbsorbing.image_subtype {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
+    {S : Set α} (hS : A.IsSubalg S) {J : Set S} (hJ : hS.subtypeAlg.IsAbsorbing J) :
+    A.IsAbsorbingIn (Subtype.val '' J) S := by
+  obtain ⟨k, t, hJsub, _, _, hJabs⟩ := hJ
+  refine ⟨k, t, fun n f x hx => ?_, hS, by rintro _ ⟨y, _, rfl⟩; exact y.property,
+    fun x j hxS hxJ => ?_⟩
+  · choose y hyJ hyx using hx
+    exact ⟨hS.subtypeAlg.op f y, hJsub n f y hyJ,
+      by simpa only [IsSubalg.subtypeAlg_op_val, Function.comp_def] using
+        congrArg (A.op f) (funext hyx)⟩
+  · let y : Fin k → S := fun i => ⟨x i, hxS i⟩
+    refine ⟨hS.subtypeAlg.eval t y, hJabs y j (fun _ => trivial) fun i hi => ?_,
+      hS.subtypeAlg_eval_val t y⟩
+    obtain ⟨z, hzJ, hzx⟩ := hxJ i hi
+    rwa [show y i = z from Subtype.ext hzx.symm]
+
+/-- Every finite indexed direct product `IdemAlg.pi B` of absorption-free idempotent algebras is
+absorption-free. -/
+theorem IsAbsFree.pi {sig : AlgSig} {r : ℕ} {β : Fin r → Type u}
+    {B : ∀ i, IdemAlg sig (β i)} (hB : ∀ i, (B i).IsAbsFree) :
+    (IdemAlg.pi B).IsAbsFree := by
+  induction r with
+  | zero =>
+    rintro S ⟨x₀, hx₀⟩ hSneU _
+    exact hSneU (Set.eq_univ_of_forall fun x => (funext fun i => Fin.elim0 i : x = x₀) ▸ hx₀)
+  | succ r ih =>
+    rintro S ⟨x₀, hx₀⟩ hSneU ⟨k, t, hS⟩
+    let φ : β 0 × (∀ i : Fin r, β i.succ) → (∀ i : Fin (r + 1), β i) :=
+      fun p => Fin.cons p.1 p.2
+    exact ((hB 0).prod (ih (fun i => hB i.succ))) (φ ⁻¹' S)
+      ⟨(x₀ 0, Fin.tail x₀), by simpa only [Set.mem_preimage, φ, Fin.cons_self_tail] using hx₀⟩
+      (fun hU => hSneU (Set.eq_univ_of_forall fun x => by
+        simpa only [Set.mem_preimage, φ, Fin.cons_self_tail] using
+          Set.eq_univ_iff_forall.mp hU (x 0, Fin.tail x)))
+      ⟨k, t, hS.preimage φ (fun _ _ => funext fun i => Fin.cases rfl (fun _ => rfl) i)⟩
+
+/-- Every finite direct power `A.pow m` of an absorption-free idempotent algebra is
+absorption-free. -/
+theorem IsAbsFree.pow {sig : AlgSig} {α : Type u} {A : IdemAlg sig α}
+    (hA : A.IsAbsFree) (m : ℕ) : (A.pow m).IsAbsFree :=
+  IsAbsFree.pi fun _ : Fin m => hA
 
 /-- Binary intersection of subsets absorbed in `Q` by the same term `t`. -/
 theorem IsAbsorbingInBy.inter {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {k : ℕ}
@@ -347,6 +519,30 @@ theorem isAbsorbingIn_trans {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
   obtain ⟨_, s, hs⟩ := hCB
   obtain ⟨_, t, ht⟩ := hBQ
   exact ⟨_, star s t, hs.star_trans ht⟩
+
+/-- On a nonempty absorption-free algebra, `Set.univ` is minimal nonempty absorbing. -/
+theorem isMinAbs_univ_of_isAbsFree {sig : AlgSig} {α : Type*} [Nonempty α]
+    {A : IdemAlg sig α} (hA : A.IsAbsFree) : A.IsMinAbs Set.univ :=
+  ⟨Set.univ_nonempty, ⟨1, .var 0, isSubalg_univ A, isSubalg_univ A, Set.Subset.rfl,
+      fun _ _ _ _ => trivial⟩,
+    fun C hCne _ hCabs => by_contra fun hneU => hA C hCne hneU hCabs⟩
+
+/-- Pushing a minimal nonempty absorbing subalgebra forward along an absorbing subalgebra `S ◁ A`
+yields a minimal nonempty absorbing subalgebra of `A`. -/
+theorem IsMinAbs.image_subtype {sig : AlgSig} {α : Type*} {A : IdemAlg sig α} {S : Set α}
+    (hS : A.IsSubalg S) (hSabs : A.IsAbsorbing S) {J : Set S}
+    (hJ : hS.subtypeAlg.IsMinAbs J) : A.IsMinAbs (Subtype.val '' J) := by
+  obtain ⟨⟨x₀, hx₀⟩, hJabs, hJmin⟩ := hJ
+  refine ⟨⟨x₀.val, x₀, hx₀, rfl⟩, isAbsorbingIn_trans (hJabs.image_subtype hS) hSabs,
+    fun C hCne hCJ hCabs => ?_⟩
+  obtain ⟨c₀, hc₀⟩ := hCne
+  obtain ⟨⟨_, _⟩, _, hc₀'⟩ := hCJ hc₀
+  obtain ⟨m, s, hCs⟩ := hCabs
+  have hpre_eq : Subtype.val ⁻¹' C = J := hJmin (Subtype.val ⁻¹' C) ⟨⟨c₀, hc₀' ▸ ‹_›⟩, hc₀⟩
+    (fun y hy => let ⟨z, hzJ, hzy⟩ := hCJ hy; (Subtype.ext hzy : z = y) ▸ hzJ)
+    ⟨m, s, hCs.preimage_subtype hS⟩
+  exact Set.Subset.antisymm hCJ fun _ ⟨y, hyJ, hy⟩ => hy ▸
+    Set.mem_preimage.mp (hpre_eq.symm ▸ hyJ)
 
 /-- **Intersection of absorbing subalgebras** ([Barto and Kozik][BartoKozik2012], Section 2.2
 Proposition 2.4): if `B₁` and `B₂` both absorb `Q` in `A`, then `B₁ ∩ B₂` absorbs `Q` in `A`. -/

@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Algebra.AperiodicMonoid
 import Mathlib.Algebra.Group.Opposite
-import Mathlib.Data.Fintype.Pigeonhole
 
 /-!
 # Elementary finite semigroup Green's relations and trivial `H`-classes
@@ -44,24 +43,6 @@ namespace Cslib.BranchingPrograms
 
 variable {M : Type*} [Monoid M]
 
-/-- Every element of a finite monoid has a positive idempotent power `b ^ k * b ^ k = b ^ k`. -/
-private theorem exists_idempotent_pow [Finite M] (b : M) :
-    ∃ k : ℕ, 0 < k ∧ b ^ k * b ^ k = b ^ k := by
-  obtain ⟨i, j, hne, hij⟩ := Finite.exists_ne_map_eq_of_infinite (fun n : ℕ => b ^ (n + 1))
-  wlog hlt : i < j generalizing i j
-  · exact this j i hne.symm hij.symm (lt_of_le_of_ne (not_lt.1 hlt) hne.symm)
-  let p : ℕ := j - i
-  have hstep (n : ℕ) (hn : i + 1 ≤ n) : b ^ (n + p) = b ^ n := by
-    obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hn
-    rw [show i + 1 + r + p = j + 1 + r by omega, pow_add, ← hij, ← pow_add]
-  have hmul (t n : ℕ) (hn : i + 1 ≤ n) : b ^ (n + t * p) = b ^ n := by
-    induction t with
-    | zero => simp
-    | succ t ih => rw [Nat.succ_mul, ← Nat.add_assoc, hstep (n + t * p) (by omega), ih]
-  refine ⟨(i + 1) * p, Nat.mul_pos (Nat.succ_pos i) (by omega), ?_⟩
-  rw [← pow_add]
-  exact hmul (i + 1) ((i + 1) * p) (Nat.le_mul_of_pos_right (i + 1) (by omega))
-
 /-- **Finite semigroup left-ideal stabilization (`J`-class + left divisibility ⇒ `L`-class)**:
 if `x` is a left multiple of `y` and `x, y` generate the same two-sided ideal in a finite monoid,
 then `x` and `y` generate the same principal left ideal. -/
@@ -84,7 +65,7 @@ theorem green_left_eq_of_ideal_eq_and_dvd [Finite M] {x y : M}
         _ = y := by rw [hcyb, ih]
   obtain ⟨k, hk_pos, hbk⟩ := exists_idempotent_pow b
   have hyb : y * b ^ k = y := by
-    rw [← hpow k, mul_assoc, mul_assoc, hbk, ← mul_assoc, hpow k]
+    rw [← hpow k, mul_assoc, mul_assoc, hbk.eq, ← mul_assoc, hpow k]
   obtain ⟨k', rfl⟩ := Nat.exists_eq_succ_of_ne_zero hk_pos.ne'
   have hwy : y = (c ^ k' * a) * x := by
     calc y = c ^ (k' + 1) * y * b ^ (k' + 1) := (hpow (k' + 1)).symm

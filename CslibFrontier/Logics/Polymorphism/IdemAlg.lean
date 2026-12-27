@@ -66,8 +66,10 @@ The basic universal-algebraic constructions follow Chapter II of
 
 * `Cslib.Logic.Polymorphism.IdemAlg.eval_star`: evaluation law for star-composition of terms.
 * `Cslib.Logic.Polymorphism.IdemAlg.HasTaylorTerm.of_prod_left`,
-  `Cslib.Logic.Polymorphism.IdemAlg.HasTaylorTerm.of_prod_right`: projection preservation of Taylor
-  terms.
+  `Cslib.Logic.Polymorphism.IdemAlg.HasTaylorTerm.of_prod_right`,
+  `Cslib.Logic.Polymorphism.IdemAlg.HasTaylorTerm.subtype`,
+  `Cslib.Logic.Polymorphism.IdemAlg.HasTaylorTerm.pow`: projection, subalgebra, and finite-power
+  preservation of Taylor terms.
 
 ## References
 
@@ -382,6 +384,27 @@ theorem HasTaylorTerm.of_prod_right {sig : AlgSig.{w}} {α : Type u} {β : Type 
   refine ⟨u, v, huv, fun x y => ?_⟩
   have h := congrArg Prod.snd (heq (a₀, x) (a₀, y))
   simpa only [eval_prod, Function.comp_def, apply_ite Prod.snd] using h
+
+/-- Restricting a Taylor term of `A` to a subalgebra `S`. -/
+theorem HasTaylorTerm.subtype {sig : AlgSig.{w}} {α : Type u} {A : IdemAlg sig α}
+    (ht : A.HasTaylorTerm) {S : Set α} (hS : A.IsSubalg S) :
+    hS.subtypeAlg.HasTaylorTerm := by
+  obtain ⟨k, t, hT⟩ := ht
+  refine ⟨k, t, fun i => ?_⟩
+  obtain ⟨u, v, huv, heq⟩ := hT i
+  exact ⟨u, v, huv, fun x y => Subtype.ext <| by
+    simpa only [IsSubalg.subtypeAlg_eval_val, Function.comp_def, apply_ite Subtype.val] using
+      heq x.val y.val⟩
+
+/-- Every finite direct power `A.pow m` inherits a Taylor term from `A`. -/
+theorem HasTaylorTerm.pow {sig : AlgSig.{w}} {α : Type u} {A : IdemAlg sig α}
+    (ht : A.HasTaylorTerm) (m : ℕ) :
+    (A.pow m).HasTaylorTerm := by
+  obtain ⟨k, t, hT⟩ := ht
+  refine ⟨k, t, fun i => ?_⟩
+  obtain ⟨u, v, huv, heq⟩ := hT i
+  exact ⟨u, v, huv, fun x y => funext fun r => by
+    simpa only [pow, eval_pi, apply_ite (fun f : Fin m → α => f r)] using heq (x r) (y r)⟩
 
 end IdemAlg
 

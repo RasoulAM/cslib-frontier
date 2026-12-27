@@ -598,21 +598,12 @@ theorem subdirect_linked_eq_univ {α : Type u} {β : Type v} [Finite α] [Finite
 def linkedCongL {α : Type u} {β : Type v} {A : SymAlg α} {B : SymAlg β}
     {R : Set (α × β)} (hR : (A.prod B).IsSubalg R) (hSub : IsSubdirect R) : SymCong A where
   r x y := ∃ n : ℕ, (x, y) ∈ relPow (SetRel.comp R (SetRel.inv R)) n
-  refl _ := ⟨0, rfl⟩
-  symm := fun ⟨n, hn⟩ => by
-    have hrev : (SetRel.comp R (SetRel.inv R)).inv = SetRel.comp R (SetRel.inv R) := by
-      rw [SetRel.inv_comp, SetRel.inv_inv]
-    exact ⟨n, by rwa [← inv_relPow hrev n]⟩
-  trans := fun ⟨m, hm⟩ ⟨n, hn⟩ => ⟨m + n, by rw [← relPow_add]; exact ⟨_, hm, hn⟩⟩
-  op_rel g x y h := by
-    classical
-    choose n hn using h
-    let N : ℕ := Finset.univ.sup n
-    have hrefl : ∀ a, (a, a) ∈ SetRel.comp R (SetRel.inv R) := fun a =>
-      let ⟨b, hb⟩ := hSub.1 a; ⟨b, hb, hb⟩
-    exact ⟨N, (IdemAlg.isSubalg_relPow (IdemAlg.isSubalg_comp hR (IdemAlg.isSubalg_inv hR))
-        N).op_mem g (fun i => (x i, y i)) fun i =>
-        relPow_mono_of_refl hrefl (Finset.le_sup (Finset.mem_univ i)) (hn i)⟩
+  refl := linkedRel_refl R
+  symm h := linkedRel_symm h
+  trans hab hbc := linkedRel_trans hab hbc
+  op_rel g x y h :=
+    IdemAlg.isSubalg_linkedRel (A := A.toIdemAlg) (B := B.toIdemAlg) hR hSub.1 _ g
+      (fun i => (x i, y i)) h
 
 /-- Linkedness congruence of a subdirect subalgebra relation `R ⊆ α × β` on the right factor `B`. -/
 def linkedCongR {α : Type u} {β : Type v} {A : SymAlg α} {B : SymAlg β}
@@ -634,20 +625,10 @@ theorem linkedCongR_r {α : Type u} {β : Type v} {A : SymAlg α} {B : SymAlg β
 theorem linkedCongL_top_iff_isLinked {α : Type u} {β : Type v} [Finite α]
     {A : SymAlg α} {B : SymAlg β} {R : Set (α × β)}
     (hR : (A.prod B).IsSubalg R) (hSub : IsSubdirect R) :
-    linkedCongL hR hSub = SymCong.top A ↔ IsLinked R := by
-  classical
-  have : Fintype α := Fintype.ofFinite α
-  have hrefl : ∀ a, (a, a) ∈ SetRel.comp R (SetRel.inv R) := fun a =>
-    let ⟨b, hb⟩ := hSub.1 a; ⟨b, hb, hb⟩
-  refine ⟨fun htop => ?_, fun ⟨d, _, hd⟩ => ?_⟩
-  · have hall : ∀ p : α × α, ∃ n : ℕ, p ∈ relPow (SetRel.comp R (SetRel.inv R)) n := fun p =>
-      show (linkedCongL hR hSub).r p.1 p.2 by rw [htop, SymCong.top_r]; trivial
-    choose n hn using hall
-    refine ⟨max 1 (Finset.univ.sup n), by omega, Set.eq_univ_of_forall fun p =>
-      relPow_mono_of_refl hrefl
-        ((Finset.le_sup (Finset.mem_univ p)).trans (le_max_right _ _)) (hn p)⟩
-  · ext x y
-    exact ⟨fun _ => trivial, fun _ => ⟨d, by rw [hd]; trivial⟩⟩
+    linkedCongL hR hSub = SymCong.top A ↔ IsLinked R :=
+  ⟨fun htop => isLinked_of_linkedRel_eq_univ hSub.1 <| Set.eq_univ_of_forall fun p =>
+      show (linkedCongL hR hSub).r p.1 p.2 by rw [htop, SymCong.top_r]; trivial,
+    fun ⟨d, _, hd⟩ => by ext x y; exact ⟨fun _ => trivial, fun _ => ⟨d, by rw [hd]; trivial⟩⟩⟩
 
 private theorem relPow_link_step {α : Type u} {β : Type v} {R : Set (α × β)} :
     ∀ (n : ℕ) {x₁ x₂ : α} {y₁ y₂ : β}, (x₁, y₁) ∈ R → (x₂, y₂) ∈ R →
