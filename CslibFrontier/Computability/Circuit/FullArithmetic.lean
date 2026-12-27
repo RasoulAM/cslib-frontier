@@ -23,8 +23,15 @@ zero (`Synthesis.full_finset_sum`), and a sum of `N` products over a semiring co
 `2 * N + 1` gates (`Synthesis.full_dot`). A *chain* `v 0 = c`, `v (i + 1) = op i (v i) (g i x)`
 of length `len`, fed by available functions `g i`, costs `len + 1` gates for all of its values
 (`Synthesis.full_chain`); chains compute prefix tests such as the first nonzero entry of a vector.
-Applied to a field, this counts field operations, with every operation that depends on at most two
-field elements, including tests and selections, charged one gate.
+Applied to a field `F`, this counts gates in the unrestricted fan-in-2 arbitrary-gate basis
+`fullInterpretation (k := 2)`, where *every* function of at most two elements of `F` (not only
+field arithmetic and zero tests) is charged one gate. Over an infinite field, pairing `F × F ≃ F`
+collapses arbitrary functions of `m` inputs to linear size `m + 1 + t`, and over large finite
+fields each gate still encodes an arbitrary `|F| ^ 2`-entry table; nontrivial upper bounds in this
+basis are therefore meaningful only over small/bounded finite carriers (for uniform bit-operation
+polynomial-time elimination over encoded fields, see
+`CslibFrontier.Computability.PolyTime.FieldOps.Kernel` and
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`).
 
 ## Main definitions
 

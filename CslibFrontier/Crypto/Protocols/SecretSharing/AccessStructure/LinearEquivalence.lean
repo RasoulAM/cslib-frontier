@@ -34,10 +34,15 @@ steps toward that theorem, not the theorem. Part (a): for an accepted coalition,
 the algorithm `Lin` (`MonotoneSpanProgram.recombination`) recombine the members' shares to the
 secret, for every key. Part (b)(i): for a coalition that is not accepted, the program `P_L`
 (`MonotoneSpanProgram.normalForm`) is equivalent to `P`, by Lemma 22.15. Theorem 22.14 also says
-that `Lin` is an efficient deterministic algorithm and that `P_L` is efficiently computable. The
-only bounds are those of `CslibFrontier.Computability.Circuit.SpanProgram.EliminationSynthesis`,
-one field-gate circuit for each shape of program; a uniform bound in bit operations is open
-(#5293).
+that `Lin` is an efficient deterministic algorithm and that `P_L` is efficiently computable.
+Uniform multi-tape Turing-machine bit-operation polynomial-time certificates for word-level `Lin`
+and `P_L` (over arbitrary `FieldOps.IsPolyTime` and binary `ZMod q`) are supplied in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`
+(`computableInPolyTime_recombinationWord`, `computableInPolyTime_normalFormWord`, and `*_zmodBin`),
+superseding the per-shape fan-in-2 arbitrary-gate circuit bounds (`fullInterpretation (k := 2)`,
+nontrivial only for bounded finite fields) in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationSynthesis`; only end-to-end strict-PPT
+integration of Theorem 22.14 remains open (#5293).
 
 ## Main results
 
@@ -118,9 +123,13 @@ omit [Fintype F] in
 Theorem 22.14 (p. 981), not that theorem: for an accepted coalition `s`, the vectors
 `P.recombination s` that elimination computes for the algorithm `Lin` recombine the shares of the
 members of `s` to the secret, for every key. Theorem 22.14(a) also says that `Lin` is an efficient
-deterministic algorithm. The only bound is `Cslib.Circuits.Synthesis.full_recombination`, one
-field-gate circuit for each shape of program; a uniform bound in bit operations is open
-(#5293). -/
+deterministic algorithm. Uniform multi-tape TM bit-operation polynomial-time certificates for
+word-level `Lin` are supplied in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`
+(`computableInPolyTime_recombinationWord` / `computableInPolyTime_recombinationWord_zmodBin`),
+superseding the per-shape fan-in-2 arbitrary-gate circuit bound
+`Cslib.Circuits.Synthesis.full_recombination` (only end-to-end strict-PPT integration of
+Theorem 22.14 remains open in #5293). -/
 theorem sum_recombination_dotProduct_linearShare (P : MonotoneSpanProgram F (Fin N))
     {s : Finset (Fin N)} (hs : P.Accepts s) (k : LinearKey P) (secret : F) :
     ∑ i : s, P.recombination s i.val ⬝ᵥ linearShare P k secret i.val = secret :=
@@ -132,9 +141,13 @@ theorem sum_recombination_dotProduct_linearShare (P : MonotoneSpanProgram F (Fin
 `P_L = P.normalForm s` is equivalent to `P`, giving the same distribution of shares under a
 uniform key. The zero column of part (ii) is `MonotoneSpanProgram.normalForm_matrix_zero`, and
 with `linearShare_eq_of_col_zero` it says that the shares of the members of `s` do not depend on
-the secret. Theorem 22.14(b) also says that `P_L` is efficiently computable. The only bound is
-`Cslib.Circuits.Synthesis.full_normalForm`, one field-gate circuit for each shape of program; a
-uniform bound in bit operations is open (#5293). -/
+the secret. Theorem 22.14(b) also says that `P_L` is efficiently computable. Uniform multi-tape TM
+bit-operation polynomial-time certificates for word-level `P_L` are supplied in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`
+(`computableInPolyTime_normalFormWord` / `computableInPolyTime_normalFormWord_zmodBin`),
+superseding the per-shape fan-in-2 arbitrary-gate circuit bound
+`Cslib.Circuits.Synthesis.full_normalForm` (only end-to-end strict-PPT integration of
+Theorem 22.14 remains open in #5293). -/
 theorem shareDist_linearUniformAccessScheme_normalForm (P : MonotoneSpanProgram F (Fin N))
     {s : Finset (Fin N)} (hs : ¬ P.Accepts s) (secret : F) :
     (linearUniformAccessScheme (P.normalForm s)).shareDist
