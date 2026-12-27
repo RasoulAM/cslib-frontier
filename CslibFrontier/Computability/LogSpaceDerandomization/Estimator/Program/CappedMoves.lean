@@ -141,8 +141,8 @@ theorem kindDispatch_triple {m kd lu xu eu cu mk mu κ : ℕ} {as : List Expr} {
   unfold kindDispatch
   have hr₁ : Small (m + 1) s (write r m κ) := hr'.write (by omega) (by omega)
   refine Triple.seq (mid := (· = (g, write r m κ)))
-    (Triple.call_of_small_of_call (i := m) hW hnk hkargs hk hg hr' (by omega)
-      fun g' v ⟨hg', hv⟩ => ⟨hg' ▸ hg, by omega, fun _ => by rw [hg', hv]⟩) ?_
+    (Triple.call_of_call (i := m) hW hnk hkargs hk hr' (by omega)
+      fun g' v ⟨hg', hv⟩ _ => ⟨by omega, fun _ => by rw [hg', hv]⟩) ?_
   have hm' : (Expr.reg m).eval (write r m κ) = κ := getD_write_self _ _ _
   have hlast := fun u (hC : S.Call Q w W G u g r mu Φ) =>
     Triple.call_of_call (i := 0) (Q := fun y => Φ y.1 (y.2.getD 0 0)) hW hnu (hargs κ) hC hr₁

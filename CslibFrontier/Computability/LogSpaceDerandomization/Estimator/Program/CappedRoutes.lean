@@ -197,10 +197,10 @@ private theorem countStep_triple {Org : List ℕ → Prop} {kp m : ℕ}
   refine Triple.seq (mid := fun y => ∃ v, y = (g₁, write (write rr 2 j) 6 v) ∧ v < 2 ∧
       Small 8 s y.2 ∧ ∀ r : DescentRow P, FrameAt A Y r g₁ → v = ((descentCandidates read p N
         ζBits ηBits c margin r (Y.curAt g₁ : ZMod P)).keep (r.group ℓ) j).toNat)
-    (Triple.call_of_small_of_call (i := 6) hW hn hargs (hk g₁ ℓ j hfa hog hg hℓ hj) hg hr₁
-      (by omega) fun g' v ⟨hg', hkv⟩ =>
+    (Triple.call_of_call (i := 6) hW hn hargs (hk g₁ ℓ j hfa hog hg hℓ hj) hr₁ (by omega)
+      fun g' v ⟨hg', hkv⟩ _ =>
         have hv : v < 2 := hfa.elim fun r hr => (hkv r hr).trans_lt (Bool.toNat_lt _)
-        ⟨hg' ▸ hg, by omega, fun hs => ⟨v, by rw [hg'], hv, hs, hkv⟩⟩)
+        ⟨by omega, fun hs => ⟨v, by rw [hg'], hv, hs, hkv⟩⟩)
     fun y ⟨v, hy, hv, hs, hkv⟩ => ?_
   subst hy
   have h4 : (write (write rr 2 j) 6 v).getD 4 0 = rr.getD 4 0 := by
@@ -317,9 +317,9 @@ private theorem routeBackTail_triple {Org : List ℕ → Prop} {rv m : ℕ}
   refine Triple.seq (mid := fun y => ∃ v, y = (g₁, write rr 6 v) ∧ Small 8 s y.2 ∧
       ∀ r : DescentRow P, FrameAt A Y r g₁ → v = routeCode ((capDescent read p N ζBits ηBits c
         margin base low M₀ tokens admits K).route r (Y.curAt g₁) ℓ o))
-    (Triple.call_of_small_of_call (i := 6) hW hn hargs (hrv g₁ ℓ o hfa hog hg (h0 ▸ hr.getD_lt 0)
-      (h4 ▸ hr.getD_lt 4)) hg hr (by omega) fun g' v ⟨hg', hv, hrv'⟩ =>
-        ⟨hg' ▸ hg, hv, fun hs => ⟨v, by rw [hg'], hs, hrv'⟩⟩) fun y ⟨v, hy, hs, hv⟩ => ?_
+    (Triple.call_of_call (i := 6) hW hn hargs (hrv g₁ ℓ o hfa hog hg (h0 ▸ hr.getD_lt 0)
+      (h4 ▸ hr.getD_lt 4)) hr (by omega) fun g' v ⟨hg', hv, hrv'⟩ _ =>
+        ⟨hv, fun hs => ⟨v, by rw [hg'], hs, hrv'⟩⟩) fun y ⟨v, hy, hs, hv⟩ => ?_
   subst hy
   have e : routeBackResultExpr.eval (write rr 6 v) = if v = code ∧ o < b then o + 1 else 0 := by
     rw [routeBackResultExpr, Expr.eval_iteB (Expr.eval_andB Expr.eval_eqB Expr.eval_ltB)]

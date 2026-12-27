@@ -218,9 +218,9 @@ theorem incrTestBody_testProc {a : DescentIdx} {S : Spec} {R : DecodeIdx} {tst c
   have hpos : candRead P read p N ζBits ηBits c margin Y A j g₀ (g₀.getD E.index 0) ≠ none := by
     rw [hτ, hy]
     exact Option.some_ne_none y
-  refine Triple.call_of_small_of_call (i := 0) hW hn (by simp [getD_write, hn₀])
-    (hE g₀ hA hpos (write g pl t) hG' r0 _ hidxlt) hG' s10
-    (by omega) fun g' v ⟨hg', hv⟩ => ⟨hg' ▸ hG', ?_, fun _ => ⟨hg', ?_⟩⟩
+  refine Triple.call_of_call (i := 0) hW hn (by simp [getD_write, hn₀])
+    (hE g₀ hA hpos (write g pl t) hG' r0 _ hidxlt) s10 (by omega)
+    fun g' v ⟨hg', hv⟩ _ => ⟨?_, fun _ => ⟨hg', ?_⟩⟩
   · rw [hv]
     exact (Bool.toNat_le _).trans_lt h1
   · rw [getD_write_self, hv, hτ, hy, hn₀]

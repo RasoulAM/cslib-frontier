@@ -164,9 +164,8 @@ private theorem repStep_triple (hW : 16 * (2 * s + 1) ≤ W) (hs : 0 < s)
       (by rw [h3', h2']; exact Cslib.ForMathlib.Nat.pair_lt_of_diag (hsz k hk.le) (hsz c le_rfl))
       fun hr₄ => ?_
     rw [h3', h2'] at hr₄ ⊢
-    refine Triple.call_of_small_of_call hW (i := 7) (by omega) ?_ (hC.same hpc k hk hk') hg hr₄
-      (by omega)
-      fun g' v ⟨hg', hv'⟩ => ⟨hg' ▸ hg, hv' ▸ (Bool.toNat_le _).trans_lt h1s, fun hr₅ => ?_⟩
+    refine Triple.call_of_call hW (i := 7) (by omega) ?_ (hC.same hpc k hk hk') hr₄ (by omega)
+      fun g' v ⟨hg', hv'⟩ _ => ⟨hv' ▸ (Bool.toNat_le _).trans_lt h1s, fun hr₅ => ?_⟩
     · simp only [List.map_cons, List.map_nil, Expr.eval_reg, getD_write_self]
     subst hg' hv'
     refine ⟨(decide (pos k = pos c)).toNat, ?_, hr₅, ?_⟩
