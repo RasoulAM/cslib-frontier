@@ -13,6 +13,7 @@ public import CslibFrontier.DataStructure.RMQ.PM1FourRussians
 import CslibFrontier.Computability.WordRAM.CountingLoop
 import CslibFrontier.Computability.WordRAM.Notation -- shake: keep
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Havoc
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 import CslibFrontier.Foundations.Data.List.Counting
 import CslibFrontier.Tactic.NatFarkas
 
@@ -345,19 +346,8 @@ structure PM1Regs (m base : ℕ) (regs : Fin 28 → ℕ) : Prop where
 /-- `PM1Regs` transfers across any register file agreeing on indices `< 12`. -/
 theorem PM1Regs.of_eq_lt12 {m base : ℕ} {r₁ r₂ : Fin 28 → ℕ}
     (h : PM1Regs m base r₁) (heq : ∀ reg : Fin 28, reg.val < 12 → r₂ reg = r₁ reg) :
-    PM1Regs m base r₂ where
-  h0 := (heq zero (by decide)).trans h.h0
-  h1 := (heq one (by decide)).trans h.h1
-  h2 := (heq two (by decide)).trans h.h2
-  hm := (heq mLen (by decide)).trans h.hm
-  hb := (heq blkSize (by decide)).trans h.hb
-  hbSq := (heq blkSq (by decide)).trans h.hbSq
-  hnb := (heq numBlk (by decide)).trans h.hnb
-  hpad := (heq padBase (by decide)).trans h.hpad
-  hlog := (heq logBase (by decide)).trans h.hlog
-  hmicro := (heq microBase (by decide)).trans h.hmicro
-  htype := (heq typeBase (by decide)).trans h.htype
-  hst := (heq stBase (by decide)).trans h.hst
+    PM1Regs m base r₂ := by
+  struct_frame h
 
 /-! ### Word-RAM `±1` RMQ Micro-Table Preprocessing Subprograms -/
 

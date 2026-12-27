@@ -12,7 +12,7 @@ public import CslibFrontier.Algorithms.WordRAM.DynamicMatching.EDCS.Core.Invaria
 public import CslibFrontier.Algorithms.WordRAM.DynamicMatching.EDCS.Maintenance.EdgeUpdate
 
 import CslibFrontier.Algorithms.WordRAM.DynamicMatching.EDCS.Maintenance.AdjH
-import CslibFrontier.Computability.WordRAM.SymbolicExec
+import CslibFrontier.Computability.WordRAM.SymbolicExec.StructFrame
 
 /-!
 # Shared Work-Stack Pop and Degree-Sum Helpers for EDCS Maintenance Scans
@@ -82,13 +82,8 @@ and `rGamma`. -/
 theorem MaintRegs.of_eq {P : Params} {base : ℕ} {s t : Data 48}
     (h : MaintRegs P base s) (hb : t.regs rBase = base)
     (heq : ∀ i : Fin 48, i = rZero ∨ i = rOne ∨ i = rBeta ∨ i = rBetaScan ∨ i = rGamma →
-      t.regs i = s.regs i) : MaintRegs P base t where
-  hb := hb
-  h0 := (heq rZero (Or.inl rfl)).trans h.h0
-  h1 := (heq rOne (Or.inr (Or.inl rfl))).trans h.h1
-  hbt := (heq rBeta (Or.inr (Or.inr (Or.inl rfl)))).trans h.hbt
-  hbs := (heq rBetaScan (Or.inr (Or.inr (Or.inr (Or.inl rfl))))).trans h.hbs
-  hg := (heq rGamma (Or.inr (Or.inr (Or.inr (Or.inr rfl))))).trans h.hg
+      t.regs i = s.regs i) : MaintRegs P base t := by
+  struct_frame h
 
 /-- Pop top element from a `StackInv` stack into `dst` and clear its membership flag (`18` insts).
 -/
