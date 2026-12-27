@@ -342,6 +342,8 @@ remaining `.recorded` entries and `unverified` source locators against pinned pr
 independent human source audits (`humanReviewed`), and any dedicated papers-by-result web
 grouping. Passing compilation and reference checks does not complete these objectives.
 
+The [primary-source audit error-rate and blind comparison report](source-check-audit.md) publishes the automated AI primary-source check rates, exact Clopper-Pearson 95% confidence bounds, 154-entry blind-vs-main concordance, and tracked major defects for [#23185](https://github.com/cslib-community/cslib-frontier/issues/23185) (`0` human reviews).
+
 The original [accepted-certificate measure example](../CslibFrontier/Computability/Circuit/Boolean/FormalComplexityMeasure/Certificate.lean)
 is registered with `original := true` and `sources := []` as `accepted-certificate-measure` in
 [Original.lean](../CslibFrontierResults/Entries/Original.lean): a singleton has measure `n` while
