@@ -94,6 +94,23 @@ the ties of a refresh region. -/
 def qtyListBound {K D : Type} [Fintype D] (T : BlockTables K D) : ℕ :=
   max (maxStageDeg T.degrees) (max (2 ^ T.port) (tieEnum (2 ^ T.port)).length)
 
+section Grid
+
+variable {K D : Type} [Fintype D] (T : BlockTables K D)
+
+/-- The grid's `power * resolution` is at most `qtyConstBound T`. -/
+theorem grid_power_mul_resolution_le_qtyConstBound :
+    T.grid.power * T.grid.resolution ≤ qtyConstBound T := by
+  unfold qtyConstBound
+  omega
+
+/-- The grid's `power` is at most `qtyConstBound T`. -/
+theorem grid_power_le_qtyConstBound : T.grid.power ≤ qtyConstBound T := by
+  unfold qtyConstBound
+  omega
+
+end Grid
+
 section Refresh
 
 variable {K D : Type} [Fintype D] (T : BlockTables K D)
