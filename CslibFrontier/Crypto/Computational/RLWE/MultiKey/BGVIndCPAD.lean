@@ -866,7 +866,7 @@ private theorem run_mkBGVDoubleLoop {n d L : ℕ} (P : MKBGVFloodParams n d 2 L)
           Pi.add_apply, Pi.zero_apply]
         split_ifs <;> decide
       simp [mkBGVUncheckedScheme, hm1])
-    (fun _ => by simp [mkBGVUncheckedScheme, mkDoubleCt, materializeMKCiphertext_eq]) j
+    (fun _ => by simp [mkBGVUncheckedScheme, mkDoubleCt]) j
   exact ⟨st, hlen, fun i hi => by
     simpa only [apply_ite (fun m : Negacyclic (ZMod 2) d => some (Fin.last L, m))] using hget i hi,
     hrun⟩

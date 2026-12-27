@@ -305,14 +305,15 @@ theorem indCPADAdvantage_optionGated_le {Msg Ct PK SK Op Out : Type} [DecidableE
   | 0 => ct
   | j + 1 =>
       let prev := mkDoubleCt ct j
-      prev.add prev
+      materializeMKCiphertext (prev.add prev)
 
 /-- Phase scaling of `mkDoubleCt`: `(mkDoubleCt ct j).phase s = (2 ^ j : ℕ) • ct.phase s`. -/
 theorem phase_mkDoubleCt {n d q : ℕ} (s : Fin n → Negacyclic (ZMod q) d)
     (ct : MKCiphertext n d q) : ∀ j : ℕ, (mkDoubleCt ct j).phase s = (2 ^ j : ℕ) • ct.phase s
   | 0 => by simp [mkDoubleCt]
   | j + 1 => by
-    rw [mkDoubleCt, MKCiphertext.phase_add, phase_mkDoubleCt s ct j, pow_succ, mul_two, add_smul]
+    rw [mkDoubleCt, materializeMKCiphertext_eq, MKCiphertext.phase_add, phase_mkDoubleCt s ct j,
+      pow_succ, mul_two, add_smul]
 
 /-- `k`-fold sequential self-addition oracle loop querying `eval addOp [i, i]` for
 `i = 0, …, k - 1`. -/

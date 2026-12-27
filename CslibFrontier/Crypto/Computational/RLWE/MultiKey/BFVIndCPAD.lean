@@ -607,7 +607,7 @@ private theorem run_mkDoubleLoop {n d q : ℕ} (P : MKBFVFloodParams n d 2 q) (C
       simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_one, Negacyclic.coeffs_zero,
         Pi.add_apply, Pi.zero_apply]
       split_ifs <;> decide)
-    (fun _ => rfl)
+    (fun _ => (materializeMKCiphertext_eq _).symm)
 
 private theorem indCPADRealGame_mkBFVUnchecked_attack {n d q : ℕ} (hd : 0 < d) (k : ℕ)
     (hk : 1 ≤ k) (P : MKBFVFloodParams n d 2 q) (C : Finset (Fin n))
