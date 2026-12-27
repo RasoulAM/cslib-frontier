@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.CKKS
+public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.IndCPAD
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Noise
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Simulation
 public import CslibFrontier.Init
@@ -34,9 +35,10 @@ BonehGennaroGoldfederJainKimRasmussenSahai2018], multi-key FHE relinearization
 `IND-CPA^D` security for approximate HE [LiMicciancio2021].
 
 1. **Parameters, keys, operations, and budget-tracked messages** (`MKCKKSFloodParams`,
-   `MKCKKSPublicKey`, `MKCKKSOp`, `MKAdmissibleMsg`, `MKLeveledCt`,
+   `MKCKKSOp`, `MKAdmissibleMsg`, `MKLeveledCt`,
    `mkFreshMeta`, `mkAdmissibleMeta`, `mkRawStepMeta`, `mkStepMeta`, `mkEvalPlain`, `mkEvalCt`):
-   reuses `Cslib.Crypto.RLWE.CKKSAndTFHE.TrackedMeta` and supports same-level `add`, `neg`, and
+   reuses `Cslib.Crypto.RLWE.MultiKey.MKLeveledPublicKey` and
+   `Cslib.Crypto.RLWE.CKKSAndTFHE.TrackedMeta` and supports same-level `add`, `neg`, and
    fused level-dropping `mulRescale` (`ℓ + 1 → ℓ`) using per-level CRS vectors and `MKRelinKey`s,
    gating admissibility against `P.maxErrBd` and the combined smudging no-wrap condition
    `2 * (msgBd + errBd + n * P.smudgeBd) < P.moduli level`.
@@ -82,10 +84,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.MultiKey.MKCKKSFloodParams`, `Cslib.Crypto.RLWE.MultiKey.MKCKKSPublicKey`,
+* `Cslib.Crypto.RLWE.MultiKey.MKCKKSFloodParams`,
   `Cslib.Crypto.RLWE.MultiKey.MKCKKSOp`, `Cslib.Crypto.RLWE.MultiKey.MKAdmissibleMsg`,
-  `Cslib.Crypto.RLWE.MultiKey.MKLeveledCt`: parameters, public/corrupt key material, operations,
-  messages, and ciphertexts (using `Cslib.Crypto.RLWE.CKKSAndTFHE.TrackedMeta`).
+  `Cslib.Crypto.RLWE.MultiKey.MKLeveledCt`: parameters, operations,
+  messages, and ciphertexts (using `Cslib.Crypto.RLWE.MultiKey.MKLeveledPublicKey` and
+  `Cslib.Crypto.RLWE.CKKSAndTFHE.TrackedMeta`).
 * `Cslib.Crypto.RLWE.MultiKey.mkFreshMeta`, `Cslib.Crypto.RLWE.MultiKey.mkAdmissibleMeta`,
   `Cslib.Crypto.RLWE.MultiKey.mkRawStepMeta`, `Cslib.Crypto.RLWE.MultiKey.mkStepMeta`,
   `Cslib.Crypto.RLWE.MultiKey.mkEvalPlain`, `Cslib.Crypto.RLWE.MultiKey.mkEvalCt`: computable
@@ -168,20 +171,6 @@ structure MKCKKSFloodParams (n m L : ℕ) where
   maxErrBd : ℕ
   /-- Per-party uniform box smudging radius applied during combined decryption. -/
   smudgeBd : ℕ
-
-/-- Public key view of the leveled multi-key scheme for corrupt coalition `C`: exposes `C`'s
-secret keys and auxiliary randomness alongside per-level CRS vectors and `MKRelinKey`s. -/
-structure MKCKKSPublicKey (n d L ksLen : ℕ) (moduli : Fin (L + 1) → ℕ) (C : Finset (Fin n)) where
-  /-- Secret keys of the corrupt coalition `C`. -/
-  corruptKeys : (i : C) → Negacyclic ℤ d
-  /-- Relinearization auxiliary randomness of the corrupt coalition `C`. -/
-  corruptAux : (i : C) → Negacyclic ℤ d
-  /-- First shared CRS vector per level. -/
-  crsA : ∀ ℓ : Fin (L + 1), Fin ksLen → Negacyclic (ZMod (moduli ℓ)) d
-  /-- Second shared CRS vector per level. -/
-  crsA' : ∀ ℓ : Fin (L + 1), Fin ksLen → Negacyclic (ZMod (moduli ℓ)) d
-  /-- Per-party non-interactive relinearization keys per level. -/
-  rks : ∀ ℓ : Fin (L + 1), Fin n → MKRelinKey d (moduli ℓ) ksLen
 
 /-- Homomorphic operations supported by `mkCKKSLeveledScheme`. -/
 inductive MKCKKSOp : Type
@@ -309,7 +298,7 @@ structure MKLeveledCt (n d L : ℕ) (moduli : Fin (L + 1) → ℕ) where
 /-- Homomorphic ciphertext evaluation under `pk`, applying the exact same `mkStepMeta` gate as
 `mkEvalPlain`. -/
 @[expose] def mkEvalCt {n m L : ℕ} {C : Finset (Fin n)} (P : MKCKKSFloodParams n m L)
-    (pk : MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C)
+    (pk : MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C)
     (op : MKCKKSOp) (inputs : List (Option (MKLeveledCt n (2 ^ m) L P.moduli))) :
     Option (MKLeveledCt n (2 ^ m) L P.moduli) :=
   match op, inputs with
@@ -348,7 +337,7 @@ combined decryption outputs with `C`'s semi-honest smudging coins. -/
 @[expose] noncomputable def mkCKKSLeveledScheme {n m L : ℕ} (P : MKCKKSFloodParams n m L)
     (C : Finset (Fin n)) (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ (2 ^ m))) :
     ApproxHEScheme (Option (MKAdmissibleMsg P)) (Option (MKLeveledCt n (2 ^ m) L P.moduli))
-      (MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ (2 ^ m))
+      (MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ (2 ^ m))
       MKCKKSOp (Option (Negacyclic ℤ (2 ^ m) × ((i : C) → Negacyclic ℤ (2 ^ m)))) where
   keyGen :=
     letI : ∀ ℓ : Fin (L + 1), NeZero (P.moduli ℓ) := fun ℓ => ⟨(P.moduli_pos ℓ).ne'⟩
@@ -386,7 +375,7 @@ combined decryption outputs with `C`'s semi-honest smudging coins. -/
 /-- Plaintext-only ideal decryption simulator for `mkCKKSLeveledScheme`, reusing
 `mkMultiCombineSimLift` at `Q = 1`. -/
 @[expose] noncomputable def mkCKKSLeveledIdealDec {n m L : ℕ} (P : MKCKKSFloodParams n m L)
-    (C : Finset (Fin n)) (_pk : MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C)
+    (C : Finset (Fin n)) (_pk : MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C)
     (msg : Option (MKAdmissibleMsg P)) :
     PMF (Option (Negacyclic ℤ (2 ^ m) × ((i : C) → Negacyclic ℤ (2 ^ m)))) :=
   match msg with
@@ -397,7 +386,7 @@ combined decryption outputs with `C`'s semi-honest smudging coins. -/
 
 /-- Well-formedness and `ℓ_∞` error-bound invariant for secret vector `s` and public key `pk`. -/
 @[expose] def ValidMKKeys {n m L : ℕ} {C : Finset (Fin n)} (P : MKCKKSFloodParams n m L)
-    (pk : MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C)
+    (pk : MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C)
     (s : Fin n → Negacyclic ℤ (2 ^ m)) : Prop :=
   (∀ i p, |(s i).coeffs p| ≤ (P.secretBd : ℤ)) ∧
   ∃ r : Fin n → Negacyclic ℤ (2 ^ m),
@@ -430,29 +419,15 @@ private theorem validMKKeys_of_mem_support {n m L : ℕ} {C : Finset (Fin n)}
     (hs : ∀ s ∈ secretLaw.support, ∀ p, |s.coeffs p| ≤ (P.secretBd : ℤ))
     (hr : ∀ r ∈ auxLaw.support, ∀ p, |r.coeffs p| ≤ (P.auxBd : ℤ))
     (hksk : ∀ e ∈ errorIntLaw.support, ∀ p, |e.coeffs p| ≤ (P.kskBd : ℤ))
-    {kp : KeyPair (MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ (2 ^ m))}
+    {kp : KeyPair (MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C)
+      (Fin n → Negacyclic ℤ (2 ^ m))}
     (hkp : kp ∈ (mkCKKSLeveledScheme P C secretLaw auxLaw errorIntLaw).keyGen.support) :
     ValidMKKeys P kp.pk kp.sk := by
   dsimp only [mkCKKSLeveledScheme] at hkp
   supp_cases hkp with ⟨s, hs_mem, r, hr_mem, crsA, _, crsA', _, rks, hrks_mem, rfl⟩
   rw [PMF.mem_support_piFin_iff] at hs_mem hr_mem
-  refine ⟨fun i => hs (s i) (hs_mem i), r, fun i => hr (r i) (hr_mem i), fun ℓ i => ?_⟩
-  have hℓ : rks ℓ ∈ (mkRelinKeysLaw 1 P.b (crsA ℓ) (crsA' ℓ) s r
-      (PMF.iid (PMF.iid errorIntLaw P.ksLen) n) (PMF.iid (PMF.iid errorIntLaw P.ksLen) n)
-      (PMF.iid (PMF.iid errorIntLaw P.ksLen) n)).support := by
-    have hm := (PMF.mem_support_map_iff (fun v => v ℓ) _ (rks ℓ)).mpr ⟨rks, hrks_mem, rfl⟩
-    rwa [PMF.piFin_map_eval] at hm
-  dsimp only [mkRelinKeysLaw] at hℓ
-  supp_cases hℓ with ⟨eb, heb, ed, hed, ef, hef, hrk⟩
-  have hbd {M : Fin n → Fin P.ksLen → Negacyclic ℤ (2 ^ m)}
-      (hM : M ∈ (PMF.iid (PMF.iid errorIntLaw P.ksLen) n).support) (k : Fin P.ksLen) :
-      ∀ p, |(M i k).coeffs p| ≤ (P.kskBd : ℤ) :=
-    hksk _ ((PMF.mem_support_iid_iff _ _).mp ((PMF.mem_support_iid_iff _ _).mp hM i) k)
-  refine ⟨eb i, ed i, ef i, ?_, hbd heb, hbd hed, hbd hef⟩
-  dsimp only
-  rw [hrk]
-  exact isMKRelinKey_of_kskEncrypt 1 P.b (crsA ℓ) (crsA' ℓ) (castPoly (s i)) (castPoly (r i))
-    (eb i) (ed i) (ef i)
+  exact ⟨fun i => hs (s i) (hs_mem i), r, fun i => hr (r i) (hr_mem i), fun ℓ i =>
+    exists_isMKRelinKey_of_mem_support_piFin 1 hksk hrks_mem ℓ i⟩
 
 /-! ### 3. Coefficientwise Phase Bounds, Correctness, and IND-CPA^D Simulation -/
 
@@ -551,7 +526,7 @@ private theorem cast_mkCt_phase {n d L : ℕ} {moduli : Fin (L + 1) → ℕ}
 
 /-- Preservation of `ValidMKPair` across all operations in `MKCKKSOp`. -/
 theorem validMKPair_eval {n m L : ℕ} {C : Finset (Fin n)} (P : MKCKKSFloodParams n m L)
-    {pk : MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C} {s : Fin n → Negacyclic ℤ (2 ^ m)}
+    {pk : MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C} {s : Fin n → Negacyclic ℤ (2 ^ m)}
     (hpk : ValidMKKeys P pk s) (op : MKCKKSOp)
     (ms : List (Option (MKAdmissibleMsg P)))
     (cts : List (Option (MKLeveledCt n (2 ^ m) L P.moduli)))
@@ -685,7 +660,7 @@ message/ciphertext pair, real and ideal decryption distributions are `CloseTo` w
 theorem closeTo_mkCKKSLeveledDec_ideal {n m L : ℕ} (P : MKCKKSFloodParams n m L)
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ)
     (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (pk : MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C)
+    (pk : MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C)
     (s : Fin n → Negacyclic ℤ (2 ^ m)) (x : MKAdmissibleMsg P)
     (lct : MKLeveledCt n (2 ^ m) L P.moduli) (hlv : lct.info.level = x.info.level)
     (e : Negacyclic ℤ (2 ^ m))
@@ -721,56 +696,31 @@ theorem indCPADAdvantage_mkCKKSLeveledScheme_le {n m L : ℕ} (P : MKCKKSFloodPa
     (hfresh : ∀ e ∈ errorIntLaw.support, ∀ p, |e.coeffs p| ≤ (P.freshErrBd : ℤ))
     (hksk : ∀ e ∈ errorIntLaw.support, ∀ p, |e.coeffs p| ≤ (P.kskBd : ℤ))
     (A : INDCPADAdversary (Option (MKAdmissibleMsg P)) (Option (MKLeveledCt n (2 ^ m) L P.moduli))
-      (MKCKKSPublicKey n (2 ^ m) L P.ksLen P.moduli C) MKCKKSOp
+      (MKLeveledPublicKey n (2 ^ m) L P.ksLen P.moduli C) MKCKKSOp
       (Option (Negacyclic ℤ (2 ^ m) × ((i : C) → Negacyclic ℤ (2 ^ m)))))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
     indCPADAdvantage (mkCKKSLeveledScheme P C secretLaw auxLaw errorIntLaw) A ≤
       indCPADSimAdvantage (mkCKKSLeveledScheme P C secretLaw auxLaw errorIntLaw)
         (mkCKKSLeveledIdealDec P C) A +
       2 * (q_D : ℝ≥0) * (((2 ^ m : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)) := by
-  let δ : ℝ≥0 := ((2 ^ m : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)
-  exact indCPADAdvantage_le_sim_add_two_mul
+  simpa only [Nat.cast_pow, Nat.cast_ofNat] using indCPADAdvantage_optionGated_le
     (mkCKKSLeveledScheme P C secretLaw auxLaw errorIntLaw) (mkCKKSLeveledIdealDec P C)
-    (fun pk s b st => ValidMKKeys P pk s ∧
-      ∀ entry ∈ st.entries, ValidMKPair P s (if b then entry.msg1 else entry.msg0) entry.ct) δ
-    ⟨fun _ kp hkp => ⟨validMKKeys_of_mem_support P hs hr hksk hkp, fun _ hm => by simp at hm⟩,
-     fun b kp _ st m₀ m₁ ct hst hct => ⟨hst.1, fun entry hmem =>
-       (List.mem_append.mp hmem).elim (hst.2 entry) fun h => by
-         rw [List.mem_singleton.mp h]
-         match hm : (if b then m₁ else m₀) with
-         | none =>
-           rw [hm] at hct
-           exact (PMF.mem_support_pure_iff _ _).mp hct ▸ trivial
-         | some x =>
-           rw [hm] at hct
-           dsimp only [mkCKKSLeveledScheme] at hct
-           supp_cases hct with ⟨a, e, he, rfl⟩
-           exact ⟨rfl, e, by simp [MKCiphertext.phase], fun p =>
-             (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩⟩,
-     fun b kp _ st op idxs es hst hmap => ⟨hst.1, fun entry hmem =>
-       (List.mem_append.mp hmem).elim (hst.2 entry) fun h => by
-         rw [List.mem_singleton.mp h]
-         dsimp only [mkCKKSLeveledScheme]
-         rw [show (if b then mkEvalPlain P op (es.map INDCPADEntry.msg1)
-             else mkEvalPlain P op (es.map INDCPADEntry.msg0)) =
-             mkEvalPlain P op (es.map fun e => if b then e.msg1 else e.msg0) by cases b <;> rfl]
-         exact validMKPair_eval P hst.1 op _ _ (List.forall₂_map_left_iff.mpr
-           (List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr fun e he =>
-             hst.2 e (mem_of_mapM_getElem? hmap e he))))⟩,
-     fun b kp _ st idx entry hst hidx heq => by
-       have hvp := hst.2 entry (List.mem_of_getElem? hidx)
-       rw [show (if b then entry.msg1 else entry.msg0) = entry.msg0 by cases b <;> simp [heq]]
-         at hvp
-       match hm : entry.msg0, hc : entry.ct with
-       | none, none => exact (CloseTo.refl _).mono zero_le
-       | some _, none | none, some _ => exact (hm ▸ hc ▸ hvp).elim
-       | some x, some lct =>
-         obtain ⟨hlv, e, hph, he⟩ := hm ▸ hc ▸ hvp
-         exact (closeTo_mkCKKSLeveledDec_ideal P C hC secretLaw auxLaw errorIntLaw kp.pk kp.sk x
-           lct (congrArg TrackedMeta.level hlv) e hph he).mono <| ENNReal.coe_le_coe.mpr <| by
-           simpa only [δ, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using
-             div_le_div_of_nonneg_right (Nat.cast_le (α := ℝ≥0).mpr
-               (Nat.mul_le_mul_left (2 ^ m) (of_decide_eq_true x.admissible).2.1)) zero_le⟩ A hq
+    (ValidMKKeys P) (ValidMKPair P) (fun x => x.info.errBd) (2 ^ m) P.maxErrBd P.smudgeBd
+    (fun _ hkp => validMKKeys_of_mem_support P hs hr hksk hkp)
+    (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
+    (fun _ _ x _ hct => by
+      let : NeZero (P.moduli x.info.level) := ⟨(P.moduli_pos x.info.level).ne'⟩
+      dsimp only [mkCKKSLeveledScheme] at hct
+      supp_cases hct with ⟨a, e, he, rfl⟩
+      exact ⟨rfl, e, by simp [MKCiphertext.phase], fun p =>
+        (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩)
+    (fun _ _ op ms cts hpk h => validMKPair_eval P hpk op ms cts h)
+    (fun _ _ => CloseTo.refl _)
+    (fun pk s x lct hvp => by
+      obtain ⟨hlv, e, hph, he⟩ := hvp
+      exact closeTo_mkCKKSLeveledDec_ideal P C hC secretLaw auxLaw errorIntLaw pk s x lct
+        (congrArg TrackedMeta.level hlv) e hph he)
+    (fun x => (of_decide_eq_true x.admissible).2.1) A hq
 
 /-! ### 4. Concrete Non-Vacuous and Boundary Witnesses -/
 
@@ -805,7 +755,7 @@ private example :
     let law := polyUniformPMF 2 1
     let A : INDCPADAdversary (Option (MKAdmissibleMsg witParams))
         (Option (MKLeveledCt 2 2 1 witParams.moduli))
-        (MKCKKSPublicKey 2 2 1 witParams.ksLen witParams.moduli C) MKCKKSOp
+        (MKLeveledPublicKey 2 2 1 witParams.ksLen witParams.moduli C) MKCKKSOp
         (Option (Negacyclic ℤ 2 × ((i : C) → Negacyclic ℤ 2))) :=
       fun _ => do
         let _ ← ProbOracleComp.query (INDCPADQuery.enc (some witMsg0) (some witMsg1))
@@ -909,7 +859,7 @@ private example :
         fVec := fun k =>
           ((kskEncrypt 8 (castPoly (s i)) (castPoly (s i)) (crsA ℓ)
             fun _ => ((1 : ℕ) : ℤ) • e).entries k).body }
-    let pk : MKCKKSPublicKey 2 2 1 3 witParams.moduli C :=
+    let pk : MKLeveledPublicKey 2 2 1 3 witParams.moduli C :=
       ⟨fun i => s i.val, fun i => s i.val, crsA, crsA, rks⟩
     let ct0 : MKLeveledCt 2 2 1 witParams.moduli :=
       ⟨mkFreshMeta witParams,
@@ -972,7 +922,7 @@ private example :
     let law := polyUniformPMF 2 1
     let A : INDCPADAdversary (Option (MKAdmissibleMsg witParams))
         (Option (MKLeveledCt 2 2 1 witParams.moduli))
-        (MKCKKSPublicKey 2 2 1 witParams.ksLen witParams.moduli C) MKCKKSOp
+        (MKLeveledPublicKey 2 2 1 witParams.ksLen witParams.moduli C) MKCKKSOp
         (Option (Negacyclic ℤ 2 × ((i : C) → Negacyclic ℤ 2))) :=
       fun _ => pure true
     indCPADAdvantage (mkCKKSLeveledScheme witParams C law law law) A ≤
