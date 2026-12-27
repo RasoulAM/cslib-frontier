@@ -29,8 +29,8 @@ descent into a bound on the expected true risk of the average iterate. With step
 `B / (ρ √T)`, subgradients of norm at most `ρ` on `K` and a comparator `u ∈ K` with
 `‖x₀ - u‖ ≤ B`, this is
 `𝔼_S L_D ((1 / T) ∑ t < T, x t) ≤ L_D u + B ρ / √T`, the i.i.d. pointwise-convex learning
-specialization (online-to-batch case of [ShalevShwartzBenDavid2014, Theorem 14.8];
-[ShalevShwartzBenDavid2014, Section 14.5.1, Corollary 14.12]; locators unverified).
+specialization (online-to-batch case of [ShalevShwartzBenDavid2014, Section 14.3, Theorem 14.8,
+p. 192]; [ShalevShwartzBenDavid2014, Section 14.5.1, Corollary 14.12, p. 197]).
 
 `K` may be the whole space with `proj = id`, as in the source's unconstrained analysis; the only
 integrability hypothesis is that `ℓ x₀` is `D`-integrable. Measurability of `proj`, `ℓ` and `g`
@@ -58,8 +58,8 @@ convex losses, and running time are not treated here.
 ## References
 
 * [S. Shalev-Shwartz, S. Ben-David, *Understanding Machine Learning: From Theory to
-  Algorithms*][ShalevShwartzBenDavid2014], Section 14.5.1, Corollary 14.12 (and the i.i.d.
-  pointwise-convex learning specialization of Theorem 14.8, Section 14.3; locators unverified)
+  Algorithms*][ShalevShwartzBenDavid2014], Section 14.3, Theorem 14.8, p. 192, and Section 14.5.1,
+  Corollary 14.12, p. 197
 -/
 
 public section
@@ -128,8 +128,8 @@ theorem measurable_sgd {T : ℕ} {proj : E → E} (hproj : Measurable proj) (η 
       exact measurable_const
 
 /-- **Stochastic gradient descent for convex Lipschitz losses** (the i.i.d. pointwise-convex
-learning specialization of [ShalevShwartzBenDavid2014, Theorem 14.8];
-[ShalevShwartzBenDavid2014, Section 14.5.1, Corollary 14.12]; locators unverified). Let `g x z` be
+learning specialization of [ShalevShwartzBenDavid2014, Section 14.3, Theorem 14.8, p. 192];
+[ShalevShwartzBenDavid2014, Section 14.5.1, Corollary 14.12, p. 197]). Let `g x z` be
 a subgradient of the sample loss `ℓ · z` at `x ∈ K` relative to the convex set `K`, of norm at most
 `ρ`, and let `ℓ x₀` be `D`-integrable. For a comparator `u ∈ K` with `‖x₀ - u‖ ≤ B`, projected SGD
 with step size `B / (ρ √T)` on `T` i.i.d. examples from `D` satisfies

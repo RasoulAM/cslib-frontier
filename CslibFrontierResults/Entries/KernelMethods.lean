@@ -100,7 +100,10 @@ register_result "rkhs-rademacher-margin-generalization-bounds" where
         pp. 135–136)" },
     { paper := BartlettMendelson2002,
       theorem := "Lemma 22 (Rademacher bound, adapted to factor-1 convention)",
-      locator := "§4.3, p. 477 (JMLR 3, PDF p. 15)" }
+      locator := "§4.3, p. 477 (JMLR 3, PDF p. 15)" },
+    { paper := ShalevShwartzBenDavid2014,
+      theorem := "§16.2 Kernel Soft-SVM and Kernel Ridge Regression (Gram-matrix RLM formulation)",
+      locator := "§16.2, pp. 218-220 (HUJI author PDF)" }
   ]
   theorems := [
     Cslib.MachineLearning.Kernel.rkhsBall_eq_linearPredictors,
@@ -118,7 +121,10 @@ register_result "rkhs-rademacher-margin-generalization-bounds" where
   reviewNote := "Checked 2026-12-11 at commit eced5af688 by reviewer-t1-1c-wave2a (agent review, \
     not human review) against Mohri 2018 author PDF (SHA-256 1a986e00, Thm. 5.8 p. 94, Thm. 5.9 \
     p. 96, Thm. 6.12 p. 118, Cor. 6.13 p. 119), Bartlett–Mendelson 2002 JMLR PDF (SHA-256 \
-    157a952b, §4.3 Lemma 22 p. 477 / PDF p. 15), and all 10 Lean declarations."
+    157a952b, §4.3 Lemma 22 p. 477 / PDF p. 15), and all 10 Lean declarations. \
+    (2026-12-27: added ShalevShwartzBenDavid2014 §16.2 pp. 218-220 HUJI PDF SHA-256 5ad0c69c \
+    source entry for Kernel Soft-SVM and Kernel Ridge Regression Gram-matrix formulation; global \
+    RKHS minimizer existence is proved in Lean via exists_isRLM_tikhonov_rkhs.)"
   scope := "Establishes representation independence of the radius-B RKHS hypothesis ball across \
     all real Hilbert-space feature maps realizing the same kernel \
     (linearPredictors_eq_rkhsBall_of_inner_eq). For B ≥ 0 and sample size m > 0, the empirical \
@@ -128,6 +134,7 @@ register_result "rkhs-rademacher-margin-generalization-bounds" where
     6.12. Bartlett–Mendelson Lemma 22 uses a factor of 2. The fixed-margin, empirical trace and \
     uniform margin bounds use PMFs on finite domains. For 0 < ρ ≤ r₀, \
     rkhsBall_uniform_margin_bound specializes Mohri Theorem 5.9, eq. (5.41), by bounding the \
-    expected complexity term by 4 B r / (ρ √m). For every positive regularization weight and \
-    every sample size, Kernel Soft-SVM and Kernel Ridge Regression have global minimizers in \
-    any real RKHS (Shalev-Shwartz–Ben-David 2014 §16.2)."
+    expected complexity term by 4 B r / (ρ √m). While Shalev-Shwartz and Ben-David (2014, §16.2) \
+    formulate Kernel Soft-SVM and Kernel Ridge Regression as finite-dimensional Gram-matrix RLM \
+    problems, Lean additionally proves global minimizer existence in any real RKHS for every \
+    positive regularization weight and every sample size (via exists_isRLM_tikhonov_rkhs)."

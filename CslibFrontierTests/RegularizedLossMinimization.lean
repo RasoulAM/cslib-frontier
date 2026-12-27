@@ -6,13 +6,16 @@ Authors: Samuel Schlesinger
 
 import CslibFrontier.MachineLearning.LossMinimization.HighProbabilityStability
 import CslibFrontier.MachineLearning.LossMinimization.Hinge
+import CslibFrontier.MachineLearning.LossMinimization.Squared
 import CslibFrontierTests.LossMinimization
 
-/-! Checks for replace-one stability, regularized loss minimization, and high-probability
-uniform-stability bounds: the replace-one identity and the failure of stability for a rule that
-memorizes its sample, the Soft-SVM bound for a two-point problem with an existing Soft-SVM rule,
-the convex-Lipschitz-bounded bound with concrete numbers, and end-to-end non-vacuous witnesses for
-the high-probability Tikhonov RLM generalization and excess-risk bounds. -/
+/-! Checks for replace-one stability, regularized loss minimization, smooth and squared-loss RLM,
+and high-probability uniform-stability bounds: the replace-one identity and the failure of
+stability for a rule that memorizes its sample, the Soft-SVM bound for a two-point problem with an
+existing Soft-SVM rule, the convex-Lipschitz-bounded bound with concrete numbers, end-to-end
+non-vacuous witnesses for the high-probability Tikhonov RLM generalization and excess-risk bounds,
+and a Smooth & Ridge section witnessing `IsRLM.integral_trueRisk_squaredLoss_le_add` and the
+`48 β / (r m)` versus `5 β / (r m)` boundary for [ShalevShwartzBenDavid2014, Corollary 13.11]. -/
 
 namespace CslibFrontierTests.RegularizedLossMinimization
 
@@ -272,5 +275,95 @@ example : ∃ A : (Fin 800 → Bool) → ℝ,
   exact le_trans (measureReal_mono fun S hS => by
     simp only [Set.mem_ofPred_eq] at hS ⊢
     linarith) hbound
+
+/-! ### Smooth & Ridge -/
+
+private theorem continuous_squaredLoss_one (y : ℝ) :
+    Continuous fun w : ℝ => squaredLoss w 1 y :=
+  (differentiable_squaredLoss (1 : ℝ) y).continuous
+
+private theorem squaredLoss_rlm_signs {m : ℕ} (hm : 0 < m) {r : ℝ} (hr0 : 0 < r)
+    (hr : r < 1 / 2) {A : (Fin m → Bool) → ℝ}
+    (hA : IsRLM (fun w z => squaredLoss w 1 (feature z))
+      (fun w => r * ‖w‖ ^ 2) Set.univ A) :
+    A (fun _ => false) < 0 ∧ 0 < A (fun _ => true) := by
+  have hconst (b : Bool) (w : ℝ) :
+      empiricalRisk (fun w z => squaredLoss w 1 (feature z))
+        (fun _ : Fin m => b) w = squaredLoss w 1 (feature b) := by
+    rw [empiricalRisk_eq_sum_div]
+    simp [hm.ne']
+  constructor
+  · by_contra hle
+    have hge : 0 ≤ A (fun _ => false) := not_lt.mp hle
+    have hmin := hA.le (fun _ => false) (Set.mem_univ (-1 : ℝ))
+    rw [hconst, hconst] at hmin
+    simp only [squaredLoss_def, feature, Bool.false_eq_true, ↓reduceIte,
+      Real.inner_apply, Real.norm_eq_abs, sq_abs] at hmin
+    nlinarith [sq_nonneg (A (fun _ => false))]
+  · by_contra hle
+    have hle' : A (fun _ => true) ≤ 0 := not_lt.mp hle
+    have hmin := hA.le (fun _ => true) (Set.mem_univ (1 : ℝ))
+    rw [hconst, hconst] at hmin
+    simp only [squaredLoss_def, feature, ↓reduceIte,
+      Real.inner_apply, Real.norm_eq_abs, sq_abs] at hmin
+    nlinarith [sq_nonneg (A (fun _ => true))]
+
+/-- End-to-end non-vacuous witness for `IsRLM.integral_trueRisk_squaredLoss_le_add`
+([ShalevShwartzBenDavid2014, Theorem 13.1], proved via Corollary 13.11): at `ε = 1 / 10`, `B = 1`,
+`m = 15000`, and `r = 1 / 30` on the two-label `Bool` regression problem (`φ _ = 1`, `y = feature`),
+there exists a ridge regression rule `A` over `Set.univ` that genuinely depends on its sample
+(`A (fun _ => false) < 0 < A (fun _ => true)`) and achieves expected squared risk within `1 / 10`
+of every comparator `w` with `‖w‖ ≤ 1` under every distribution `D` (in particular at most `1 / 10`
+under `Measure.dirac true`, strictly below the zero predictor's squared risk `1 / 2`). -/
+example : ∃ A : (Fin 15000 → Bool) → ℝ,
+    IsRLM (fun w z => squaredLoss w 1 (feature z)) (fun w => 1 / 30 * ‖w‖ ^ 2) Set.univ A ∧
+    A (fun _ => false) < 0 ∧ 0 < A (fun _ => true) ∧
+    (∀ (D : Measure Bool) [IsProbabilityMeasure D] {w : ℝ}, ‖w‖ ≤ 1 →
+      ∫ S, trueRisk (fun w z => squaredLoss w 1 (feature z)) D (A S)
+          ∂(Measure.pi fun _ : Fin 15000 => D) ≤
+        trueRisk (fun w z => squaredLoss w 1 (feature z)) D w + 1 / 10) ∧
+    ∫ S, trueRisk (fun w z => squaredLoss w 1 (feature z)) (Measure.dirac true) (A S)
+        ∂(Measure.pi fun _ : Fin 15000 => Measure.dirac true) ≤ 1 / 10 := by
+  obtain ⟨A, hA⟩ := exists_isRLM_tikhonov (r := 1 / 30) isClosed_univ Set.univ_nonempty
+    (fun z => (continuous_squaredLoss_one (feature z)).continuousOn)
+    (fun w _ z => squaredLoss_nonneg w 1 (feature z)) (by norm_num) 15000
+  have hsigns := squaredLoss_rlm_signs (by norm_num) (by norm_num) (by norm_num) hA
+  have hbound : ∀ (D : Measure Bool) [IsProbabilityMeasure D] {w : ℝ}, ‖w‖ ≤ 1 →
+      ∫ S, trueRisk (fun w z => squaredLoss w 1 (feature z)) D (A S)
+          ∂(Measure.pi fun _ : Fin 15000 => D) ≤
+        trueRisk (fun w z => squaredLoss w 1 (feature z)) D w + 1 / 10 := fun D _ w hw =>
+    hA.integral_trueRisk_squaredLoss_le_add (φ := fun _ => (1 : ℝ)) (y := feature)
+      (fun _ => by norm_num) (fun z => (abs_feature z).le)
+      (ε := 1 / 10) (B := 1) (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+      (by norm_num) D Integrable.of_finite (fun _ => Integrable.of_finite) hw Integrable.of_finite
+  refine ⟨A, hA, hsigns.1, hsigns.2, hbound, ?_⟩
+  have h1 := hbound (Measure.dirac true) (w := (1 : ℝ)) (by norm_num)
+  have htr1 :
+      trueRisk (fun w z => squaredLoss w (1 : ℝ) (feature z)) (Measure.dirac true) (1 : ℝ) = 0 := by
+    rw [trueRisk_def, integral_dirac, squaredLoss_def, feature]
+    norm_num
+  linarith
+
+/-- Arithmetic boundary witness for [ShalevShwartzBenDavid2014, Corollary 13.11]: at the boundary
+sample size `m = 150 β B² / ε²` and regularization `r = ε / (3 B²)` (for example `β = 1`, `B = 1`,
+`ε = 1 / 10`, `m = 15000`, `r = 1 / 30`), the Corollary 13.10 excess-risk bound with the source's
+printed stability factor `48 β / (r m)` evaluates to `(97 / 75) ε > ε` and fails to close, whereas
+the proved factor `5 β / (r m)` of `IsRLM.replaceOneGap_le_tikhonov_of_lipschitzWith_fderiv`
+evaluates to `(13 / 30) ε < ε`. -/
+example {β B ε r m : ℝ} (hβ : 0 < β) (hB : 0 < B) (hε : 0 < ε)
+    (hm : m = 150 * β * B ^ 2 / ε ^ 2) (hr : r = ε / (3 * B ^ 2)) :
+    r * B ^ 2 + 48 * β / (r * m) = 97 / 75 * ε ∧
+      ε < r * B ^ 2 + 48 * β / (r * m) ∧
+      r * B ^ 2 + 5 * β / (r * m) = 13 / 30 * ε ∧
+      r * B ^ 2 + 5 * β / (r * m) < ε := by
+  have h48 : r * B ^ 2 + 48 * β / (r * m) = 97 / 75 * ε := by
+    rw [hm, hr]
+    field_simp [hβ.ne', hB.ne', hε.ne']
+    ring
+  have h5 : r * B ^ 2 + 5 * β / (r * m) = 13 / 30 * ε := by
+    rw [hm, hr]
+    field_simp [hβ.ne', hB.ne', hε.ne']
+    ring
+  exact ⟨h48, by linarith, h5, by linarith⟩
 
 end CslibFrontierTests.RegularizedLossMinimization
