@@ -518,6 +518,17 @@ theorem reduce_mem_iff (φ : CNF ℕ) : reduce φ ∈ DirHamCycle ↔ φ ∈ Thr
 theorem split_reduce_mem_iff (φ : CNF ℕ) : (reduce φ).split ∈ HamCycle ↔ φ ∈ ThreeSAT :=
   (Graph.split_mem_HamCycle_iff _).trans (reduce_mem_iff φ)
 
+/-- Choosing the directed compiler or its undirected split preserves polynomial time and
+the width-three SAT answer, including on inputs rejected by the width guard. -/
+theorem reduce_choice_certificate (undirected : Bool) :
+    let f (φ : CNF ℕ) := if undirected then (reduce φ).split else reduce φ
+    ComputableInPolyTime f encCNF encGraph ∧
+      ∀ φ, f φ ∈ (if undirected then HamCycle else DirHamCycle) ↔ φ ∈ ThreeSAT := by
+  cases undirected
+  · exact ⟨computableInPolyTime_reduce, reduce_mem_iff⟩
+  · exact ⟨Graph.computableInPolyTime_split.comp computableInPolyTime_reduce,
+      split_reduce_mem_iff⟩
+
 /-- The explicit directed output has quadratically many vertices in the source clause count.
 This includes the fixed rejection case. -/
 theorem reduce_vertices_le (φ : CNF ℕ) :

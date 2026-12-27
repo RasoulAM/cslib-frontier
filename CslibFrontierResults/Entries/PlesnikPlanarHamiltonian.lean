@@ -10,7 +10,7 @@ module
 import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Plesnik.GridTransfer
 
-/-! # NP-hardness of Hamiltonian cycle in planar simple digraphs of degree bound two -/
+/-! # Hardness of Hamiltonian cycle in degree-bounded simple planar graphs -/
 
 register_result "plesnik-planar-directed-hamiltonian-np-hard" where
   title := "Hamiltonian cycle in planar simple digraphs with in- and outdegree \
@@ -39,3 +39,24 @@ register_result "plesnik-planar-directed-hamiltonian-np-hard" where
     or (2, 1) of §2. The accompanying promise-NP result uses the ordinary cycle verifier, \
     with planarity and degree restrictions supplied by the promise. The undirected split, grid \
     bounds, and SH results are derived separately."
+
+register_result "rsh-plesnik-planar-hamiltonian" where
+  title := "Randomized SH gives vertex-count lower bounds for simple planar Hamiltonian cycle"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Theorem 7.1(b) (randomized transfer framework)",
+      locator := "arXiv:2611.02650v2, §7, p. 11" }
+  ]
+  theorems := [
+    Cslib.Complexity.Plesnik.not_solvesWithErrorInPowerExpTime_planarSimpleDir,
+    Cslib.Complexity.Plesnik.not_solvesWithErrorInPowerExpTime_planarSimpleUndir
+  ]
+  scope := "Randomized SH rules out bounded-error native multitape solvers at every fixed \
+    positive vertex-count exponent below one half for the two simple planar Hamiltonian cycle \
+    promises. The directed graphs have in- and outdegree at most two. The undirected graphs \
+    have maximum degree three. Both use the listed graph encoding encGraph. The runtime \
+    bound includes seed preparation on all encoded graphs and holds for every seed of the \
+    prescribed length, with polynomial overhead in the encoded length. The error on either \
+    promised answer is at most one third."

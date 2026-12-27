@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Complexity.Classes.Promise.Reduction
-public import CslibFrontier.Computability.Complexity.FineGrained.SatisfiabilityHypothesis
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.Graph.OrthogonalDrawing
 public import CslibFrontier.Computability.Complexity.Problems.Graph.PolygonalDrawing
 public import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.Plesnik.CNF
@@ -24,10 +24,16 @@ import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.SplitDrawing
 
 The directed CNF construction after [Plesnik1979] and its undirected vertex split have
 planar orthogonal drawings with both dimensions linear in the clause count. The quadratic
-number of vertices yields power-exponential lower bounds under SH for the listed graphs.
+number of vertices yields power-exponential lower bounds under deterministic and randomized SH.
 
 The directed outputs are simple digraphs, so the hardness direction of [Plesnik1979]
 also holds for the simple directed promise.
+
+## Main results
+
+* `Cslib.Complexity.Plesnik.not_solvesWithErrorInPowerExpTime_planarSimpleDir` and
+  `Cslib.Complexity.Plesnik.not_solvesWithErrorInPowerExpTime_planarSimpleUndir`:
+  randomized SH lower bounds for the simple, degree-bounded planar promises.
 -/
 
 public section
@@ -117,26 +123,26 @@ listed-graph encoding. The Boolean chooses the undirected interpretation. -/
   no := {G | G ∉ (if undirected then HamCycle else DirHamCycle) ∧ AdmissibleGraph undirected G}
   disjoint := Set.disjoint_left.mpr fun _ yes no => no.1 yes.1
 
+private theorem reduce_planar_restrict_sides (undirected : Bool) (S : Set Graph)
+    (output : ∀ φ : CNF ℕ, (if undirected then (reduce φ).split else reduce φ) ∈ S)
+    (φ : CNF ℕ) :
+    let G := if undirected then (reduce φ).split else reduce φ
+    let H := if undirected then HamCycle else DirHamCycle
+    (G ∈ H → G ∈ ((planarHamiltonian undirected).restrict S).yes) ∧
+      (G ∉ H → G ∈ ((planarHamiltonian undirected).restrict S).no) := by
+  dsimp only
+  rw [PromiseProblem.yes_restrict, PromiseProblem.no_restrict]
+  have admissible := reduce_admissible φ undirected
+  exact ⟨fun h => ⟨⟨h, admissible⟩, output φ⟩, fun h => ⟨⟨h, admissible⟩, output φ⟩⟩
+
 private theorem npHard_planarHamiltonian_restrict (undirected : Bool) (S : Set Graph)
     (output : ∀ φ : CNF ℕ, (if undirected then (reduce φ).split else reduce φ) ∈ S) :
     PromiseProblem.NPHard encGraph ((planarHamiltonian undirected).restrict S) := by
   let f (φ : CNF ℕ) := if undirected then (reduce φ).split else reduce φ
-  have time : ComputableInPolyTime f encCNF encGraph := by
-    cases undirected
-    · exact computableInPolyTime_reduce
-    · exact Graph.computableInPolyTime_split.comp computableInPolyTime_reduce
-  have correct (φ : CNF ℕ) :
-      f φ ∈ (if undirected then HamCycle else DirHamCycle) ↔ φ ∈ ThreeSAT := by
-    cases undirected
-    · exact reduce_mem_iff φ
-    · exact split_reduce_mem_iff φ
+  obtain ⟨time, correct⟩ := reduce_choice_certificate undirected
   refine (PromiseProblem.npHard_ofSet_iff.mpr ThreeSAT_npHard).trans ⟨f, time, ?_, ?_⟩
-  · intro φ h
-    rw [PromiseProblem.yes_restrict]
-    exact ⟨⟨(correct φ).mpr h, reduce_admissible φ undirected⟩, output φ⟩
-  · intro φ h
-    rw [PromiseProblem.no_restrict]
-    exact ⟨⟨fun yes => h ((correct φ).mp yes), reduce_admissible φ undirected⟩, output φ⟩
+  · exact fun φ h => (reduce_planar_restrict_sides undirected S output φ).1 ((correct φ).mpr h)
+  · exact fun φ h => (reduce_planar_restrict_sides undirected S output φ).2 (mt (correct φ).mp h)
 
 /-- Directed Hamiltonicity promised a planar simple digraph of in- and outdegree at most two.
 A simple digraph has distinct vertex labels, distinct ordered arcs, declared endpoints, and no
@@ -240,15 +246,13 @@ private theorem not_decidableInPowerExpTime_planar_restrict_of_completion
     (yes : ((planarHamiltonian undirected).restrict S).yes ⊆ L)
     (no : Disjoint L ((planarHamiltonian undirected).restrict S).no) :
     ¬DecidableInPowerExpTime L encGraph (fun G => G.vertices.length) p := by
-  rw [PromiseProblem.yes_restrict] at yes
-  rw [PromiseProblem.no_restrict] at no
   apply not_decidableInPowerExpTime_of_agreesOn_outputs hSH L undirected hp hp₂
   intro φ
-  have admissible := reduce_admissible φ undirected
-  refine ⟨?_, fun mem => yes ⟨⟨mem, admissible⟩, output φ⟩⟩
+  obtain ⟨hyes, hno⟩ := reduce_planar_restrict_sides undirected S output φ
+  refine ⟨?_, fun mem => yes (hyes mem)⟩
   intro mem
   by_contra miss
-  exact Set.disjoint_left.mp no mem ⟨⟨miss, admissible⟩, output φ⟩
+  exact Set.disjoint_left.mp no mem (hno miss)
 
 /-- Under SH, every solver for Hamiltonian cycle on simple planar digraphs of in- and outdegree
 at most two exceeds the power-exponential time bound at each vertex exponent below one half. -/
@@ -294,5 +298,38 @@ theorem not_decidableInPowerExpTime_planar
       encGraph (fun G => G.vertices.length) p :=
   not_decidableInPowerExpTime_planar_of_completion hSH undirected hp hp₂
     (fun _ h => h) (planarHamiltonian undirected).disjoint
+
+private theorem not_solvesWithErrorInPowerExpTime_planar_restrict
+    (hSH : rSH) (undirected : Bool) (S : Set Graph)
+    (output : ∀ φ : CNF ℕ, (if undirected then (reduce φ).split else reduce φ) ∈ S)
+    {p : ℝ} (hp : 0 < p) (hp₂ : p < 1 / 2) :
+    ¬SolvesWithErrorInPowerExpTime ((planarHamiltonian undirected).restrict S) encGraph
+      ErrorModel.bounded (fun G => G.vertices.length) p := by
+  exact not_solvesWithErrorInPowerExpTime_of_agreesOn_outputs hSH undirected hp hp₂
+    (fun φ => (reduce_planar_restrict_sides undirected S output φ).1)
+    (fun φ => (reduce_planar_restrict_sides undirected S output φ).2)
+
+/-- Under randomized SH, Hamiltonian cycle on simple planar digraphs of in- and outdegree
+at most two admits no bounded-error solver at a fixed positive vertex exponent below one half.
+The error guarantee applies on the promise. The time bound includes seed preparation on all
+encoded graphs and holds for every seed of the prescribed length. -/
+theorem not_solvesWithErrorInPowerExpTime_planarSimpleDir
+    (hSH : rSH) {p : ℝ} (hp : 0 < p) (hp₂ : p < 1 / 2) :
+    ¬SolvesWithErrorInPowerExpTime planarSimpleDirHamiltonian encGraph
+      ErrorModel.bounded (fun G => G.vertices.length) p :=
+  not_solvesWithErrorInPowerExpTime_planar_restrict hSH false _ reduce_simple_digraph hp hp₂
+
+/-- Under randomized SH, the corresponding bounded-error vertex-count lower bound holds for
+Hamiltonian cycle on simple planar undirected graphs of maximum degree three. -/
+theorem not_solvesWithErrorInPowerExpTime_planarSimpleUndir
+    (hSH : rSH) {p : ℝ} (hp : 0 < p) (hp₂ : p < 1 / 2) :
+    ¬SolvesWithErrorInPowerExpTime planarSimpleUndirHamiltonian encGraph
+      ErrorModel.bounded (fun G => G.vertices.length) p :=
+  not_solvesWithErrorInPowerExpTime_planar_restrict hSH true _ reduce_split_simple_graph hp hp₂
+
+private example (hSH : rSH) :
+    ¬SolvesWithErrorInPowerExpTime planarSimpleUndirHamiltonian encGraph
+      ErrorModel.bounded (fun G => G.vertices.length) (1 / 4) :=
+  not_solvesWithErrorInPowerExpTime_planarSimpleUndir hSH (by norm_num) (by norm_num)
 
 end Cslib.Complexity.Plesnik
