@@ -16,6 +16,7 @@ import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.MinimumDelay
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.ModifiedCovariance
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.MovingAverage
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.MultiStep
+import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.PredictionGain
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.RationalDensity
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.Simulation
 import CslibFrontier.Algorithms.Lean.SpeechCoding.LinearPrediction.SingularAutocorrelation
@@ -594,3 +595,68 @@ register_result "autoregressive-prediction" where
     source has a random process with mean zero; here it is a sequence in a real inner product \
     space, and the mean plays no role. Not included: the existence of such a sequence if a is not \
     0 or 1, the prediction gain in decibels and its plot, and the number asked for in part (c)."
+
+register_result "predictive-quantization" where
+  title := "The fundamental theorem of predictive quantization, and delta modulation"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "Theorem 7.3.1; equations (7.2.1) and (7.4.3)",
+      locator := "Sections 7.2 to 7.4, pp. 204-216" }
+  ]
+  theorems := [
+    Cslib.PredictiveCoder.decode_encode_sub
+  ]
+  corollaries := [
+    Cslib.PredictiveCoder.decodeUpTo_encode,
+    Cslib.PredictiveCoder.difference_eq,
+    Cslib.decode_deltaModulator_succ,
+    Cslib.abs_decode_deltaModulator_sub_le
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 68117465874d against the page \
+    images of the sources. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126339414 \
+    It then checked the changed statements and the scope at commit 35302b7f1273. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126356916"
+  scope := "The input is a sequence in any group, written additively, from time zero on. The \
+    predictor is any function of the values reproduced before, and it may change with time, like \
+    the quantizer. The theorem says that the error of each reproduced value is the error of the \
+    quantizer for the difference at the same time; the source states the equality of the mean \
+    squared errors, which follows. The last corollary is not in the source: a delta modulator with \
+    step D and predictor coefficient a has an error of at most D at all times, if the first input \
+    is at most 2 D in size and each input is within (2 - |a|) D of a times the one before. Channel \
+    errors and the approximate signal-to-noise ratios are not included."
+
+register_result "closed-loop-prediction-gain" where
+  title := "The closed-loop prediction gain is at most the infinite memory prediction gain"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "Theorem 7.3.2",
+      locator := "Section 7.3, pp. 211-212" }
+  ]
+  theorems := [
+    Cslib.PredictiveCoder.enorm_innovation_le_difference
+  ]
+  corollaries := [
+    Cslib.PredictiveCoder.eLpNorm_sub_condExp_le_difference
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 68117465874d against the page \
+    images of the sources. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126339414 \
+    It then checked the changed statements and the scope at commit 35302b7f1273. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126356916"
+  scope := "A real Gaussian process with mean zero, which does not have to be stationary, and a \
+    coder that starts at time zero, with any measurable predictors and quantizers. The source \
+    compares the prediction gains; the theorem compares the prediction errors, which is the same \
+    if they are not zero. The error of the best linear prediction uses the whole infinite past, \
+    also before the start of the coder. The corollary is the first step of the proof, for any \
+    process: the closed-loop error is at least that of the conditional expectation given the \
+    earlier inputs of the coder. It needs a finite measure, measurable earlier inputs and an \
+    integrable value. A coder without a first time is not included."

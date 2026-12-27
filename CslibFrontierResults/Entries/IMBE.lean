@@ -9,6 +9,7 @@ module
 
 import CslibFrontierResults.Registry
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.BitOrder
+import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.ClosedLoop
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Coder
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.ErrorCorrection
 import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Frame
@@ -260,3 +261,42 @@ register_result "imbe-frame" where
     and by a simulation of the whole path written from the standard; the bit counts of the \
     values were taken from the library. Record: \
     https://github.com/cslib-community/cslib-frontier/pull/23002#issuecomment-8103515377"
+
+register_result "imbe-closed-loop" where
+  title := "The errors of the Project 25 IMBE amplitude coder do not build up over the frames"
+  topic := "signal processing"
+  sources := [
+    { paper := TIA102BABA,
+      theorem := "The coder of the spectral amplitudes with prediction from the decoded frame \
+        before, equations (52) to (57) and (75) to (79)",
+      locator := "Sections 6.3 and 6.4, pp. 26-35" },
+    { paper := GershoGray1992,
+      theorem := "Theorem 7.3.1, applied to this coder",
+      locator := "Section 7.3, p. 209" }
+  ]
+  theorems := [
+    Cslib.IMBE.sum_sq_decode_encode_amplitudeCoder_sub_le
+  ]
+  corollaries := [
+    Cslib.IMBE.decode_encode_amplitudeCoder_sub,
+    Cslib.IMBE.decode_amplitudeCoder,
+    Cslib.IMBE.abs_decode_amplitudeCoder_sub_le
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 68117465874d against the \
+    sources: the page images of the book and of pp. 27 and 35 of the standard, and the text of \
+    its pp. 26 and 34. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126339414 \
+    It then checked the changed statements and the scope at commit 35302b7f1273. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126356916"
+  scope := "The standard describes the coder; the error bounds are not in it. The theorem bounds \
+    the energy of the error of the decoded logarithms of the amplitudes, in every frame whose \
+    prediction residuals are within the ranges of the quantizers. The bound depends on the step \
+    sizes and on the coefficients without bits in this frame, and there is no condition on the \
+    other frames. The number of harmonics is at least six and may change in every frame. Frame \
+    zero is the state before the first coded frame. The standard starts it with all amplitudes one \
+    and 30 harmonics; here it is arbitrary. The last corollary adds an error that dies out if the \
+    decoder starts with other amplitudes than the encoder. All values are real numbers. Channel \
+    errors, the repetition of frames and the coding of the number of harmonics are not included."
