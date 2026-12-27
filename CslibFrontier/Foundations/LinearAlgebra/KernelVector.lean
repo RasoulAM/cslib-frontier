@@ -12,9 +12,8 @@ public import Mathlib.Algebra.Field.Basic
 public import Mathlib.Data.Matrix.Mul
 public import Mathlib.Data.Fintype.Pi
 import Batteries.Data.Vector.Lemmas
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.PrimeDescent
 import Mathlib.Algebra.BigOperators.Field
-import Mathlib.Algebra.BigOperators.Fin
-import Mathlib.Algebra.Module.BigOperators
 
 /-!
 # A kernel vector by elimination
@@ -52,9 +51,13 @@ elimination organized for straight-line evaluation, as needed to count its gates
 
 ## Main results
 
+* `Cslib.LinearAlgebra.exists_eq_sum_kernelStep_iff`: exact span characterization of one
+  elimination step `kernelStep a N`.
 * `Cslib.LinearAlgebra.mulVec_kernelBasis`: every member of `kernelBasis A` lies in the kernel.
 * `Cslib.LinearAlgebra.exists_eq_sum_kernelBasis`: every kernel vector is a linear combination of
   `kernelBasis A`.
+* `Cslib.LinearAlgebra.exists_eq_sum_iff_forall_kernelBasis_dotProduct`: a vector lies in the row
+  span of `A` iff it is orthogonal to every member of `kernelBasis A`.
 * `Cslib.LinearAlgebra.mulVec_kernelVec`: the output lies in the kernel.
 * `Cslib.LinearAlgebra.kernelVec_ne_zero`: the output is nonzero when the kernel is nontrivial.
 
@@ -197,6 +200,36 @@ private theorem rowValues_eq_zero_of_pivot (a : Fin n → F) (N : Fin n → Fin 
   (sum_firstFlags_smul_eq (rowValues a N) N).elim (fun ⟨hb, _⟩ => congrFun hb i)
     fun ⟨_, hj, _, hP⟩ => absurd (by rwa [pivotVec, hP] at h) hj
 
+/-- Every member of `kernelStep a N` is orthogonal to `a`. -/
+private theorem dotProduct_kernelStep (a : Fin n → F) (N : Fin n → Fin n → F) (i : Fin n) :
+    a ⬝ᵥ kernelStep a N i = 0 := by
+  simp only [kernelStep, dotProduct_sub, dotProduct_smul, smul_eq_mul]
+  by_cases hβ : a ⬝ᵥ pivotVec a N = 0
+  · rw [rowValues_eq_zero_of_pivot a N hβ i, zero_div, zero_mul, sub_zero]
+    exact rowValues_eq_zero_of_pivot a N hβ i
+  · rw [div_mul_cancel₀ _ hβ, rowValues, sub_self]
+
+/-- A vector is a linear combination of `kernelStep a N` if and only if it is a linear combination
+of `N` orthogonal to `a`. -/
+theorem exists_eq_sum_kernelStep_iff (a : Fin n → F) (N : Fin n → Fin n → F) (v : Fin n → F) :
+    (∃ c : Fin n → F, v = ∑ i, c i • kernelStep a N i) ↔
+      (∃ c : Fin n → F, v = ∑ i, c i • N i) ∧ a ⬝ᵥ v = 0 := by
+  constructor
+  · rintro ⟨c, rfl⟩
+    refine ⟨⟨fun j =>
+        c j - (∑ i, c i * (rowValues a N i / (a ⬝ᵥ pivotVec a N))) *
+          firstFlags (rowValues a N) j, ?_⟩, ?_⟩
+    · simp only [kernelStep, smul_sub, sub_smul, sum_sub_distrib, smul_smul, ← sum_smul]
+      congr 1
+      simp only [pivotVec, Finset.smul_sum, smul_smul]
+    · simp only [dotProduct_sum, dotProduct_smul, smul_eq_mul, dotProduct_kernelStep, mul_zero,
+        sum_const_zero]
+  · rintro ⟨⟨c, rfl⟩, hv⟩
+    have hav : ∑ i, c i * rowValues a N i = 0 := by
+      simpa [rowValues, dotProduct_sum, dotProduct_smul] using hv
+    exact ⟨c, by simp [kernelStep, smul_sub, sum_sub_distrib, smul_smul,
+      ← Finset.sum_smul, mul_div_assoc', ← sum_div, hav]⟩
+
 /-- **One elimination step is correct.** If `N` spans the kernel of the rows `R`, then
 `kernelStep a N` spans the kernel of the rows `R` and `a`. -/
 private theorem SpansKernel.kernelStep {R : Set (Fin n → F)} {N : Fin n → Fin n → F}
@@ -204,19 +237,13 @@ private theorem SpansKernel.kernelStep {R : Set (Fin n → F)} {N : Fin n → Fi
     SpansKernel (insert a R) (Cslib.LinearAlgebra.kernelStep a N) where
   dotProduct_eq_zero a' ha' i := by
     rcases Set.mem_insert_iff.1 ha' with rfl | ha'
-    · simp only [Cslib.LinearAlgebra.kernelStep, dotProduct_sub, dotProduct_smul, smul_eq_mul]
-      by_cases hβ : a' ⬝ᵥ pivotVec a' N = 0
-      · rw [rowValues_eq_zero_of_pivot a' N hβ i, zero_div, zero_mul, sub_zero]
-        exact rowValues_eq_zero_of_pivot a' N hβ i
-      · rw [div_mul_cancel₀ _ hβ, rowValues, sub_self]
+    · exact dotProduct_kernelStep a' N i
     · simp [Cslib.LinearAlgebra.kernelStep, pivotVec, dotProduct_sum,
         hN.dotProduct_eq_zero a' ha']
-  exists_eq_sum v hv := by
-    obtain ⟨c, rfl⟩ := hN.exists_eq_sum v fun a' ha' => hv a' (Set.mem_insert_of_mem a ha')
-    have hav : ∑ i, c i * rowValues a N i = 0 := by
-      simpa [rowValues, dotProduct_sum, dotProduct_smul] using hv a (Set.mem_insert a R)
-    exact ⟨c, by simp [Cslib.LinearAlgebra.kernelStep, smul_sub, sum_sub_distrib, smul_smul,
-      ← Finset.sum_smul, mul_div_assoc', ← sum_div, hav]⟩
+  exists_eq_sum v hv :=
+    (exists_eq_sum_kernelStep_iff a N v).2
+      ⟨hN.exists_eq_sum v fun a' ha' => hv a' (Set.mem_insert_of_mem a ha'),
+        hv a (Set.mem_insert a R)⟩
 
 /-- After processing the first `k` rows, the family spans their common kernel. -/
 private theorem spansKernel_kernelBasisUpTo (A : Matrix (Fin r) (Fin n) F) (k : ℕ) :
@@ -254,6 +281,22 @@ theorem mulVec_kernelBasis (A : Matrix (Fin r) (Fin n) F) (i : Fin n) :
 theorem exists_eq_sum_kernelBasis (A : Matrix (Fin r) (Fin n) F) {v : Fin n → F}
     (hv : A *ᵥ v = 0) : ∃ c : Fin n → F, v = ∑ i, c i • kernelBasis A i :=
   (spansKernel_kernelBasis A).exists_eq_sum v fun _ ⟨k, hk⟩ => hk ▸ congrFun hv k
+
+/-- A vector is a linear combination of the rows of `A` if and only if it is orthogonal to every
+member of `kernelBasis A`. -/
+theorem exists_eq_sum_iff_forall_kernelBasis_dotProduct (A : Matrix (Fin r) (Fin n) F)
+    (v : Fin n → F) :
+    (∃ c : Fin r → F, v = ∑ i, c i • A i) ↔
+      ∀ i : Fin n, kernelBasis A i ⬝ᵥ v = 0 := by
+  have hrow : (∃ c : Fin r → F, v = ∑ i, c i • A i) ↔ ∀ u, A *ᵥ u = 0 → v ⬝ᵥ u = 0 := by
+    rw [← Cslib.ForMathlib.Matrix.mem_rowSpan_iff_annihilates_kernel,
+      Submodule.mem_span_range_iff_exists_fun]
+    exact exists_congr fun _ => eq_comm
+  rw [hrow]
+  refine ⟨fun h i => (dotProduct_comm _ _).trans (h _ (mulVec_kernelBasis A i)), fun h u hu => ?_⟩
+  obtain ⟨c, rfl⟩ := exists_eq_sum_kernelBasis A hu
+  simp only [dotProduct_comm v, sum_dotProduct, smul_dotProduct, smul_eq_mul, h, mul_zero,
+    sum_const_zero]
 
 /-- **The kernel vector lies in the kernel.** -/
 theorem mulVec_kernelVec (A : Matrix (Fin r) (Fin n) F) : A *ᵥ kernelVec A = 0 := by

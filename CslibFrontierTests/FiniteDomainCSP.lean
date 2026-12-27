@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Equality
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.InvPol
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Reduction
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Hardness
+import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Affine
 import CslibFrontier.Logics.Polymorphism.BooleanClone
 
 /-!
@@ -540,3 +541,149 @@ example : NPComplete SelfDualThreeSAT.enc
 
 end CslibFrontierTests.FiniteDomainCSP
 end Section_FiniteDomainCSP
+
+/-! ## Finite-domain affine CSP and multi-prime coset boundary witnesses -/
+namespace Section_FiniteDomainAffineCSP
+namespace CslibFrontierTests.FiniteDomainAffineCSP
+
+open Cslib.FieldOps Cslib.Logic.PL Cslib.Complexity Cslib.Complexity.FinCSP Turing.MultiTapeTM
+
+-- 1. Empty moduli (`ι = Empty`): empty system and `0 ≡ 0 (mod 2)` succeed; `0 ≡ 1 (mod 2)` fails.
+example :
+    (MultiPrimeCoset.solveLinear ⟨[], [], []⟩).map (·.witness) = some [] ∧
+    (MultiPrimeCoset.solveLinear ⟨[], [⟨2, [], 2⟩], []⟩).map (·.witness) = some [] ∧
+    MultiPrimeCoset.solveLinear ⟨[], [⟨2, [], 1⟩], []⟩ = none := by
+  unfold MultiPrimeCoset.solveLinear MultiPrimeCoset.witness solvePrimeBlock
+    zmodBinOps zmodOps BinaryGcd.modInv
+  decide
+
+-- 2. Empty relation and nullary relation constraints over `moduli = [2]`.
+example :
+    MultiPrimeCoset.solveLinear ⟨[2], [⟨2, [], 1⟩], []⟩ = none ∧
+    MultiPrimeCoset.solveLinear ⟨[3], [⟨2, [], 1⟩], []⟩ = none := by
+  unfold MultiPrimeCoset.solveLinear solvePrimeBlock equationToRow coordsOf
+    affineCosetOfEquations affineCosetUniv addEquationsWith addEquation
+    zmodBinOps zmodOps BinaryGcd.modInv
+  decide
+
+-- 3. Duplicate variables in a single equation: `x₀ + x₀ ≡ 1 (mod 3)` has `x₀ = 2`;
+-- `x₀ + x₀ ≡ 1 (mod 2)` is infeasible because `2 ≡ 0 (mod 2)`.
+example :
+    (MultiPrimeCoset.solveLinear ⟨[3], [⟨3, [⟨0, 1⟩, ⟨0, 1⟩], 1⟩], []⟩).map (·.witness) =
+      some [2] ∧
+    MultiPrimeCoset.solveLinear ⟨[2], [⟨2, [⟨0, 1⟩, ⟨0, 1⟩], 1⟩], []⟩ = none := by
+  unfold MultiPrimeCoset.solveLinear MultiPrimeCoset.witness solvePrimeBlock equationToRow coordsOf
+    affineCosetOfEquations affineCosetUniv addEquationsWith addEquation kernelStep dot
+    zmodBinOps zmodOps BinaryGcd.modInv
+  decide
+
+-- 4. Repeated primes (`ZMod 2 × ZMod 2`) and distinct primes (`ZMod 2 × ZMod 3`).
+example :
+    (MultiPrimeCoset.solveLinear
+      ⟨[2, 2], [⟨2, [⟨0, 1⟩, ⟨1, 1⟩], 1⟩, ⟨2, [⟨1, 1⟩], 0⟩], []⟩).map (·.witness) =
+      some [1, 0] ∧
+    (MultiPrimeCoset.solveLinear
+      ⟨[2, 3], [⟨2, [⟨0, 1⟩], 1⟩, ⟨3, [⟨1, 2⟩], 1⟩], []⟩).map (·.witness) =
+      some [1, 2] := by
+  unfold MultiPrimeCoset.solveLinear MultiPrimeCoset.witness solvePrimeBlock equationToRow coordsOf
+    affineCosetOfEquations affineCosetUniv addEquationsWith addEquation kernelStep dot
+    zmodBinOps zmodOps BinaryGcd.modInv
+  decide
+
+-- 5. Infeasible system and disjoint coset intersection (combining equations and `cosets`).
+example :
+    let line : PrimeCosetBlock := ⟨5, [0, 1], ⟨2, [0, 1], [[1, 4], [0, 0]]⟩⟩
+    MultiPrimeCoset.solveLinear
+      ⟨[5, 5], [⟨5, [⟨0, 1⟩, ⟨1, 1⟩], 1⟩, ⟨5, [⟨0, 1⟩, ⟨1, 1⟩], 2⟩], []⟩ = none ∧
+    (MultiPrimeCoset.solveLinear
+      ⟨[5, 5], [⟨5, [⟨0, 1⟩], 3⟩], [line]⟩).map (·.witness) = some [3, 3] ∧
+    MultiPrimeCoset.solveLinear
+      ⟨[5, 5], [⟨5, [⟨0, 1⟩, ⟨1, 1⟩], 2⟩], [line]⟩ = none := by
+  unfold MultiPrimeCoset.solveLinear MultiPrimeCoset.witness solvePrimeBlock equationToRow coordsOf
+    liftBlockCoset affineCosetOfEquations affineCosetIntersect AffineCoset.isWellFormed
+    affineCosetUniv addEquationsWith addEquation kernelBasisWord kernelStep dot
+    zmodBinOps zmodOps BinaryGcd.modInv
+  decide
+
+-- 5b. Interleaved repeated primes, strict/permuted-subset `PrimeCosetBlock` (exercising nonempty
+-- `free` in `liftBlockCoset`), and an empty-coordinate block at a prime absent from `moduli`.
+example :
+    let permBlock : PrimeCosetBlock := ⟨5, [2, 0], ⟨2, [1, 3], [[1, 1], [0, 0]]⟩⟩
+    (MultiPrimeCoset.solveLinear
+      ⟨[2, 3, 2], [⟨2, [⟨0, 1⟩, ⟨2, 1⟩], 1⟩, ⟨2, [⟨2, 1⟩], 0⟩, ⟨3, [⟨1, 2⟩], 1⟩], []⟩).map
+        (·.witness) = some [1, 2, 0] ∧
+    (MultiPrimeCoset.solveLinear
+      ⟨[5, 5, 5], [⟨5, [⟨1, 1⟩], 4⟩, ⟨5, [⟨2, 1⟩], 2⟩], [permBlock]⟩).map (·.witness) =
+      some [4, 4, 2] ∧
+    MultiPrimeCoset.solveLinear
+      ⟨[5, 5, 5], [⟨5, [⟨0, 1⟩], 0⟩, ⟨5, [⟨2, 1⟩], 0⟩], [permBlock]⟩ = none ∧
+    (MultiPrimeCoset.solveLinear
+      ⟨[3], [⟨3, [⟨0, 1⟩], 2⟩], [⟨5, [], ⟨0, [], []⟩⟩]⟩).map (·.witness) = some [2] := by
+  unfold MultiPrimeCoset.solveLinear MultiPrimeCoset.witness solvePrimeBlock equationToRow coordsOf
+    liftBlockCoset affineCosetOfEquations affineCosetIntersect AffineCoset.isWellFormed
+    affineCosetUniv addEquationsWith addEquation kernelBasisWord kernelStep dot
+    zmodBinOps zmodOps BinaryGcd.modInv
+  decide
+
+-- 6. Empty index type `ι = Empty`, empty `Rel = Empty`, empty relation, and nullary relations
+-- satisfy the headline signature `exactCSPSAT_mem_P_of_affineMaltsev`.
+example :
+    ExactCSPSAT (∀ i : Empty, ZMod (Empty.elim i)) (fun _ : Unit ↦ 0) (fun _ _ ↦ true) ∈
+      P (encCSP encUnit encNat) :=
+  let _ : ∀ i : Empty, Fact (Nat.Prime (Empty.elim i)) := fun i ↦ i.elim
+  exactCSPSAT_mem_P_of_affineMaltsev Empty.elim encUnit _ _ (fun _ _ _ ↦ rfl)
+
+example :
+    ExactCSPSAT (∀ i : Empty, ZMod (Empty.elim i)) (fun _ : Unit ↦ 1) (fun _ _ ↦ false) ∈
+      P (encCSP encUnit encNat) :=
+  let _ : ∀ i : Empty, Fact (Nat.Prime (Empty.elim i)) := fun i ↦ i.elim
+  exactCSPSAT_mem_P_of_affineMaltsev Empty.elim encUnit _ _ (fun _ _ ha ↦ ha 0)
+
+example :
+    ExactCSPSAT (∀ i : Empty, ZMod (Empty.elim i)) (fun _ : Unit ↦ 0) (fun _ _ ↦ false) ∈
+      P (encCSP encUnit encNat) :=
+  let _ : ∀ i : Empty, Fact (Nat.Prime (Empty.elim i)) := fun i ↦ i.elim
+  exactCSPSAT_mem_P_of_affineMaltsev Empty.elim encUnit _ _ (fun _ _ ha ↦ ha 0)
+
+example :
+    ExactCSPSAT (∀ _ : Fin 2, ZMod 2) Empty.elim (fun r ↦ r.elim) ∈
+      P (encCSP Function.Embedding.ofIsEmpty encNat) :=
+  exactCSPSAT_mem_P_of_affineMaltsev (fun _ ↦ 2) Function.Embedding.ofIsEmpty _ _ (fun r ↦ r.elim)
+
+-- 7. Repeated primes (`ZMod 2 × ZMod 2`) and distinct primes (`ZMod 2 × ZMod 3`) with duplicate
+-- scope variables: equality relation `x = y` is affine-Maltsev-closed.
+private def eqModSem {p : Fin 2 → ℕ} : Unit → List (∀ i, ZMod (p i)) → Bool
+  | (), [a, b] => decide (a = b)
+  | (), _ => false
+
+private theorem hasPolymorphism_eqModSem {p : Fin 2 → ℕ} :
+    CSP.HasPolymorphism (fun _ : Unit ↦ 2) (eqModSem (p := p))
+      (fun x : Fin 3 → (∀ i, ZMod (p i)) ↦ x 0 - x 1 + x 2) := by
+  intro r a ha
+  cases r
+  have h (j : Fin 3) : a j 0 = a j 1 := by
+    have hj := CSP.mem_relation_iff.mp (ha j)
+    simpa [eqModSem, List.ofFn_succ] using hj
+  rw [CSP.mem_relation_iff]
+  simp [eqModSem, List.ofFn_succ, h 0, h 1, h 2]
+
+example :
+    ExactCSPSAT (∀ _ : Fin 2, ZMod 2) (fun _ : Unit ↦ 2) eqModSem ∈
+      P (encCSP encUnit encNat) :=
+  exactCSPSAT_mem_P_of_affineMaltsev (fun _ ↦ 2) encUnit _ _ hasPolymorphism_eqModSem
+
+example :
+    ExactCSPSAT (∀ i : Fin 2, ZMod (if i = 0 then 2 else 3)) (fun _ : Unit ↦ 2) eqModSem ∈
+      P (encCSP encUnit encNat) := by
+  let _ : ∀ i : Fin 2, Fact (if i = 0 then 2 else 3).Prime := fun i ↦ by
+    fin_cases i <;> exact ⟨by decide⟩
+  exact exactCSPSAT_mem_P_of_affineMaltsev _ encUnit _ _ hasPolymorphism_eqModSem
+
+example :
+    ([⟨(), [0, 0]⟩] : CSP Unit ℕ) ∈
+      ExactCSPSAT (∀ _ : Fin 2, ZMod 2) (fun _ : Unit ↦ 2) eqModSem := by
+  refine ⟨by decide, fun _ _ ↦ 0, ?_⟩
+  decide
+
+end CslibFrontierTests.FiniteDomainAffineCSP
+end Section_FiniteDomainAffineCSP
