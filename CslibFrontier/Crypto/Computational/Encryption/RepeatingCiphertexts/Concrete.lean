@@ -10,16 +10,18 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Computational.Encryption.RepeatingCiphertexts
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Foundations.Data.BitString.ShortWords
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Query-Only Concrete Security, Key-Length Barrier, and Attacks for Repeating Ciphertexts
@@ -139,24 +141,16 @@ theorem succProbability_repeatCiphertextGame_eq_zero_of_le_one {α : Type} (E : 
     (A : ℕ → List Bool → FunctionOracleComp Unit α) {n q : ℕ}
     (hq : (A n []).IsQueryBounded q) (hq1 : q ≤ 1) :
     Game.succProbability (E.repeatCiphertextGame A n) = 0 := by
-  have hpure : E.repeatCiphertextGame A n = PMF.pure false := by
-    simp only [repeatCiphertextGame, ProbOracleComp.eval_runState]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun out hout => ?_
-    have hlen : out.2.length ≤ 1 := by
-      have h := length_log_le_of_isQueryBounded E n k hq [] out hout
-      simp only [List.length_nil, zero_add] at h
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [repeatCiphertextGame, ProbOracleComp.eval_runState] with ⟨k, -, out, hout, rfl⟩
+  have hlen := length_log_le_of_isQueryBounded E n k hq [] out hout
+  have hnodup : out.2.Nodup := by
+    rcases hlog : out.2 with _ | ⟨_, _ | _⟩
+    · exact List.nodup_nil
+    · exact List.nodup_singleton _
+    · simp only [hlog, List.length_cons, List.length_nil, zero_add] at hlen
       omega
-    have hnodup : out.2.Nodup := by
-      rcases hlog : out.2 with _ | ⟨_, _ | _⟩
-      · exact List.nodup_nil
-      · exact List.nodup_singleton _
-      · rw [hlog] at hlen
-        simp at hlen
-    rw [decide_eq_true hnodup]
-    rfl
-  rw [hpure]
-  simp [Game.succProbability]
+  simp [hnodup]
 
 /-- **Query-only / information-theoretic** concrete repeated-ciphertext bound from
 `Game.WithinQueries` CPA indistinguishability (not a computational concrete version of
@@ -285,23 +279,6 @@ private theorem evalWith_queryLeftMessages_true (E : SymmetricCipher) (n : ℕ) 
       Bool.and_self, ↓reduceIte, ih]
     rfl
 
-private theorem eval_cpaGame_false_cpaKeyEnumDist (E : SymmetricCipher)
-    (keys : ℕ → Finset (List Bool)) (t : ℕ → ℕ) {n : ℕ}
-    (hkeys : ∀ k ∈ (ProbComp.eval (E.keyGen n)).support, k ∈ keys n) :
-    ProbComp.eval (E.cpaGame (cpaKeyEnumDist E keys t) false n) = PMF.pure true := by
-  simp only [cpaGame, symmetricCPAGameOn, cpaKeyEnumDist, runWith_norm, pmf_norm,
-    ProbComp.eval_uniform]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k hk =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun ms _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun cts hcts => ?_
-  obtain ⟨hlen, hdec⟩ := support_evalWith_queryLeftMessages_false E hk (List.ofFn ms) hcts
-  have hex : cts.length = t n ∧ ∃ k' ∈ keys n, ∀ i : Fin (t n),
-      E.decrypt n k' (cts.getD i.val []) = some (List.ofFn (ms i)) := by
-    refine ⟨by simpa using hlen, k, hkeys k hk, fun i => ?_⟩
-    have hi : i.val < (List.ofFn ms).length := by simp
-    simpa [List.getElem_ofFn] using hdec i.val hi
-  rw [decide_eq_true hex]
-
 private theorem eval_cpaGame_true_cpaKeyEnumDist_true_le (E : SymmetricCipher)
     (keys : ℕ → Finset (List Bool)) (t : ℕ → ℕ) (n : ℕ) :
     ProbComp.eval (E.cpaGame (cpaKeyEnumDist E keys t) true n) true ≤
@@ -338,11 +315,16 @@ theorem cpaKeyEnum_advantage_ge (E : SymmetricCipher) (keys : ℕ → Finset (Li
         (ProbComp.eval (E.cpaGame (cpaKeyEnumDist E keys t) false n))
         (ProbComp.eval (E.cpaGame (cpaKeyEnumDist E keys t) true n)) := by
   refine Game.tsub_le_advantage_of_le
-    (by simp [eval_cpaGame_false_cpaKeyEnumDist E keys t hkeys, Game.succProbability]) ?_
-  rw [Game.succProbability_le_iff_apply_true_le]
-  simpa only [ENNReal.coe_div (pow_ne_zero _ (by norm_num : (2 : ℝ≥0) ≠ 0)),
-    ENNReal.coe_natCast, ENNReal.coe_pow, ENNReal.coe_ofNat] using
-    eval_cpaGame_true_cpaKeyEnumDist_true_le E keys t n
+    (Game.succProbability_eq_one_of_support fun b hb => ?_).ge ?_
+  · supp_cases hb [cpaGame, symmetricCPAGameOn, cpaKeyEnumDist, runWith_norm] with
+      ⟨k, hk, ms, cts, hcts, rfl⟩
+    obtain ⟨hlen, hdec⟩ := support_evalWith_queryLeftMessages_false E hk (List.ofFn ms) hcts
+    exact decide_eq_true ⟨by simpa using hlen, k, hkeys k hk, fun i => by
+      simpa [List.getElem_ofFn] using hdec i.val (by simp)⟩
+  · rw [Game.succProbability_le_iff_apply_true_le]
+    simpa only [ENNReal.coe_div (pow_ne_zero _ (by norm_num : (2 : ℝ≥0) ≠ 0)),
+      ENNReal.coe_natCast, ENNReal.coe_pow, ENNReal.coe_ofNat] using
+      eval_cpaGame_true_cpaKeyEnumDist_true_le E keys t n
 
 /-- **Short-key `2`-query collapse:** under `Game.WithinQueries`, for every `SymmetricCipher` `E`
 whose supported keys at parameter `n` have length `keyLen ≤ n` and every non-trivial query budget
@@ -453,24 +435,17 @@ theorem isOraclePPT_twoZeroRepeatAdversary :
   unfold twoZeroRepeatAdversary
   ppt
 
-private theorem eval_repeatCiphertextGame_twoZeroRepeatAdversary (E : SymmetricCipher) (n : ℕ)
-    (hdet : ∀ k ∈ (ProbComp.eval (E.keyGen n)).support,
-      ∃ c, ProbComp.eval (E.encrypt n k (List.replicate n false)) = PMF.pure c) :
-    E.repeatCiphertextGame twoZeroRepeatAdversary n = PMF.pure true := by
-  simp only [repeatCiphertextGame, twoZeroRepeatAdversary, ProbOracleComp.eval_runState,
-    runWith_norm, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k hk => ?_
-  obtain ⟨c, hc⟩ := hdet k hk
-  simp [ciEncryptionOracle, hc, pmf_norm]
-
 /-- Exact winning probability `1` for `twoZeroRepeatAdversary` on any cipher whose encryption of
 `0^n` is deterministic at security parameter `n`. -/
 theorem succProbability_repeatCiphertextGame_twoZeroRepeatAdversary (E : SymmetricCipher) (n : ℕ)
     (hdet : ∀ k ∈ (ProbComp.eval (E.keyGen n)).support,
       ∃ c, ProbComp.eval (E.encrypt n k (List.replicate n false)) = PMF.pure c) :
     Game.succProbability (E.repeatCiphertextGame twoZeroRepeatAdversary n) = 1 := by
-  rw [eval_repeatCiphertextGame_twoZeroRepeatAdversary E n hdet]
-  simp [Game.succProbability]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [repeatCiphertextGame, twoZeroRepeatAdversary, ProbOracleComp.eval_runState,
+    runWith_norm] with ⟨k, hk, hb⟩
+  obtain ⟨c, hc⟩ := hdet k hk
+  simpa [ciEncryptionOracle, hc, pmf_norm] using hb
 
 /-- Quantitative CPA advantage lower bound
 `1 / 2 ≤ CPAadv[repeatToCPAAdversary ctBound twoZeroRepeatAdversary, E](n)` whenever `1 ≤ n`,

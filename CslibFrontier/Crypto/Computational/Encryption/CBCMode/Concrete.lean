@@ -9,17 +9,17 @@ module
 
 public import CslibFrontier.Crypto.Computational.Encryption.CBCMode.Uniform
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Foundations.Data.BitString.List.ZipWith
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete CPA security, query bounds, and separations for random-IV CBC mode
@@ -276,13 +276,11 @@ theorem advantage_cbcCpaGame_id_eq_one (n : ℕ) :
         (cbcTwoBlockIdBlockAdversary (n + 1)))
       (cbcCpaGame (fun (_ : Unit) (x : BitString (n + 1)) => x) 2 true
         (cbcTwoBlockIdBlockAdversary (n + 1))) = 1 := by
-  have hbit (b : Bool) : cbcCpaGame (fun (_ : Unit) (x : BitString (n + 1)) => x) 2 b
-      (cbcTwoBlockIdBlockAdversary (n + 1)) = PMF.pure (!b) := by
-    cases b <;> simp [cbcCpaGame, blockModeCpaExperiment, cbcTwoBlockIdBlockAdversary,
-      blockModeOracle, blockModeSelect, runWith_norm, pmf_norm, allOnes_ne_zero, PMF.bind_const,
-      Probability.PMF.map_eq_pure_iff]
-  rw [hbit false, hbit true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  all_goals
+    supp_cases hb [cbcCpaGame, blockModeCpaExperiment, cbcTwoBlockIdBlockAdversary,
+      blockModeOracle, blockModeSelect, runWith_norm, List.length_cons, List.length_nil]
+    simp [allOnes_ne_zero]
 
 private def cbcIVCollisionLoop (n : ℕ) (iv₀ c₀ : BitString (n + 1)) :
     ℕ → BlockModeAdversary (n + 1)
@@ -335,21 +333,6 @@ private theorem eval_cbcIVCollisionLoop_succ {n : ℕ}
   simp only [cbcEncryptBlocks, pmf_norm, ProbComp.eval_uniform, Bool.and_eq_true, beq_iff_eq,
     List.cons.injEq, and_true, apply_ite (OracleComp.evalWith _), runWith_norm]
 
-private theorem eval_cbcIVCollisionLoop_true {n : ℕ} {f : BitString (n + 1) → BitString (n + 1)}
-    (hinj : Function.Injective f) (iv₀ : BitString (n + 1)) (q : ℕ) :
-    OracleComp.evalWith
-      (OracleComp.sumHandler ProbComp.unifOracle
-        (fun q => ProbComp.eval (blockModeOracle (cbcEncryptBlocks f) 1 true q)))
-      (cbcIVCollisionLoop n iv₀ (f iv₀) q) = PMF.pure false := by
-  induction q with
-  | zero => simp [cbcIVCollisionLoop, runWith_norm]
-  | succ q ih =>
-    rw [eval_cbcIVCollisionLoop_succ]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv _ => ?_
-    have hne : f (iv₀ + fun _ => true) ≠ f iv₀ := fun hf =>
-      allOnes_ne_zero n (by simpa [BitString.add_self] using congrArg (iv₀ + ·) (hinj hf))
-    by_cases heq : iv = iv₀ <;> simp [heq, hne, ih]
-
 private theorem eval_cbcIVCollisionLoop_false_apply_false {n : ℕ}
     (f : BitString (n + 1) → BitString (n + 1)) (iv₀ : BitString (n + 1)) (q : ℕ) :
     OracleComp.evalWith
@@ -397,16 +380,23 @@ theorem advantage_cbcCpaGame_ivCollision_eq {Key : Type} [Fintype Key] [Nonempty
     rw [blockModeOracle, show blockModeSelect (n := n + 1) 1 b ([0], [0]) = [0] by
       simp [blockModeSelect]]
     simp only [cbcEncryptBlocks, add_zero, pmf_norm, ProbComp.eval_uniform]
-  rw [hgame true,
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun k _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv _ =>
-        eval_cbcIVCollisionLoop_true (E k).injective iv q,
-    Game.advantage_pure_false, eq_tsub_of_add_eq (Game.succProbability_add_failProbability _),
-    Game.failProbability, hgame false,
-    Probability.PMF.bind_apply_of_forall _ fun k =>
-      Probability.PMF.bind_apply_of_forall _ fun iv =>
-        eval_cbcIVCollisionLoop_false_apply_false (E k) iv q,
-    ENNReal.toNNReal_coe]
+  refine (congrArg (nnDist _) (Game.succProbability_eq_zero_of_support fun b hb => ?_)).trans ?_
+  · supp_cases hb [hgame true] with ⟨k, iv₀, hb⟩
+    clear hgame
+    induction q with
+    | zero => simpa [cbcIVCollisionLoop, runWith_norm] using hb
+    | succ q ih =>
+      supp_cases hb [eval_cbcIVCollisionLoop_succ] with ⟨iv, ⟨⟨rfl, hf⟩, -⟩ | ⟨-, hb⟩⟩
+      · exact (allOnes_ne_zero n (by
+          simpa [BitString.add_self] using congrArg (iv + ·) ((E k).injective hf))).elim
+      · exact ih hb
+  · rw [NNReal.nnDist_eq, tsub_zero, zero_tsub, max_eq_left zero_le,
+      eq_tsub_of_add_eq (Game.succProbability_add_failProbability _),
+      Game.failProbability, hgame false,
+      Probability.PMF.bind_apply_of_forall _ fun k =>
+        Probability.PMF.bind_apply_of_forall _ fun iv =>
+          eval_cbcIVCollisionLoop_false_apply_false (E k) iv q,
+      ENNReal.toNNReal_coe]
 
 /-- The identity `BlockCipher` (`keyLen = id`, `blockLen = id`, `encrypt _ _ x = x`,
 `decrypt _ _ y = y`), used to witness `= 1` word-level non-vacuity of the `PRP` hypothesis. -/
@@ -469,34 +459,33 @@ theorem advantage_cbcEncrypt_cbcIdBlockCipher_eq_one (n : ℕ) :
       (ProbComp.eval (symmetricCPAGameOn (fun m => blockPairValid (cbcIdBlockCipher.blockLen m))
         (fun m => BitString.sampleList (cbcIdBlockCipher.keyLen m))
         cbcIdBlockCipher.cbcEncrypt cbcTwoBlockIdWordAttack true (n + 1))) = 1 := by
-  have hbit (b : Bool) : ProbComp.eval (symmetricCPAGameOn
+  suffices hbit : ∀ b : Bool, ∀ out ∈ (ProbComp.eval (symmetricCPAGameOn
       (fun m => blockPairValid (cbcIdBlockCipher.blockLen m))
       (fun m => BitString.sampleList (cbcIdBlockCipher.keyLen m))
-      cbcIdBlockCipher.cbcEncrypt cbcTwoBlockIdWordAttack b (n + 1)) = PMF.pure (!b) := by
-    simp only [symmetricCPAGameOn, cbcIdBlockCipher, cbcTwoBlockIdWordAttack, id_eq,
-      symmetricCPAReplyOn_encProd, blockPairValid, List.length_append, List.length_replicate,
-      Nat.two_mul, beq_self_eq_true, Nat.add_mod_right, Nat.mod_self, Bool.and_self, ↓reduceIte,
-      BlockCipher.cbcEncrypt, ivModeEncrypt, BitString.eval_sampleList, runWith_norm, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv hiv => ?_
-    have hivLen := BitString.length_of_mem_support_uniformList hiv
-    have hzf : List.zipWith xor iv (List.replicate (n + 1) false) = iv := by
-      simpa only [hivLen] using BitString.zipWith_xor_replicate_false_right iv
-    rw [show (if b = true then List.replicate (n + 1) false ++ List.replicate (n + 1) true
-        else List.replicate (n + 1 + (n + 1)) false) =
-        List.replicate (n + 1) false ++ List.replicate (n + 1) b by
-      cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, List.replicate_add],
-      cbcWordBody_id_twoBlocks (Nat.succ_pos n) k hivLen List.length_replicate
-        List.length_replicate, hzf,
-      List.take_of_length_le (i := 3 * (n + 1)) (by simp [hivLen]; omega),
-      ← hivLen, List.drop_left, List.take_left, ← List.drop_drop, List.drop_left, List.drop_left]
-    cases b
-    · simp [hzf]
-    · simp only [Nat.succ_eq_add_one, ← hivLen, beq_false_of_ne
-        (BitString.zipWith_xor_replicate_true_ne_right iv
-          (List.ne_nil_of_length_pos (hivLen ▸ Nat.succ_pos n))).symm, Bool.not_true]
-  rw [hbit false, hbit true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+      cbcIdBlockCipher.cbcEncrypt cbcTwoBlockIdWordAttack b (n + 1))).support, out = !b from
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm (hbit false) (hbit true)
+  intro b out hout
+  supp_cases hout [symmetricCPAGameOn, cbcIdBlockCipher, cbcTwoBlockIdWordAttack, id_eq,
+    symmetricCPAReplyOn_encProd, blockPairValid, List.length_append, List.length_replicate,
+    Nat.two_mul, beq_self_eq_true, Nat.add_mod_right, Nat.mod_self, Bool.and_self,
+    BlockCipher.cbcEncrypt, ivModeEncrypt, BitString.eval_sampleList, runWith_norm] with
+    ⟨k, -, _, ⟨_, ⟨iv, hiv, rfl⟩, rfl⟩, rfl⟩
+  have hivLen := BitString.length_of_mem_support_uniformList hiv
+  have hzf : List.zipWith xor iv (List.replicate (n + 1) false) = iv := by
+    simpa only [hivLen] using BitString.zipWith_xor_replicate_false_right iv
+  rw [show (if b = true then List.replicate (n + 1) false ++ List.replicate (n + 1) true
+      else List.replicate (n + 1 + (n + 1)) false) =
+      List.replicate (n + 1) false ++ List.replicate (n + 1) b by
+    cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, List.replicate_add],
+    cbcWordBody_id_twoBlocks (Nat.succ_pos n) k hivLen List.length_replicate
+      List.length_replicate, hzf,
+    List.take_of_length_le (i := 3 * (n + 1)) (by simp [hivLen]; omega),
+    ← hivLen, List.drop_left, List.take_left, ← List.drop_drop, List.drop_left, List.drop_left]
+  cases b
+  · simp [hzf]
+  · simp only [Nat.succ_eq_add_one, ← hivLen, beq_false_of_ne
+      (BitString.zipWith_xor_replicate_true_ne_right iv
+        (List.ne_nil_of_length_pos (hivLen ▸ Nat.succ_pos n))).symm, Bool.not_true]
 
 /-- Original word-level `2`-query `1`-block CBC collision distinguisher for an arbitrary
 `BlockCipher E`: queries `(0^w, 0^w)` and `(0^w, 1^w)` (`w = E.blockLen n`) and checks reply
@@ -558,36 +547,6 @@ private theorem eval_cbcTwoQueryCollisionAttack (E : BlockCipher) (bit : Bool) (
       blockPairValid_replicate, Bool.false_eq_true, ↓reduceIte, BlockCipher.cbcEncrypt,
       ivModeEncrypt, BitString.eval_sampleList, runWith_norm, pmf_norm]
 
-private theorem eval_cbcTwoQueryCollisionAttack_true (E : BlockCipher) {n : ℕ}
-    (hw : 0 < E.blockLen n) :
-    ProbComp.eval (symmetricCPAGameOn (fun m => blockPairValid (E.blockLen m))
-      (fun m => BitString.sampleList (E.keyLen m))
-      E.cbcEncrypt (cbcTwoQueryCollisionAttack E) true n) = PMF.pure false := by
-  rw [eval_cbcTwoQueryCollisionAttack]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k hk =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv1 hiv1 =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv2 hiv2 => ?_
-  have hkL := BitString.length_of_mem_support_uniformList hk
-  have hl1 := BitString.length_of_mem_support_uniformList hiv1
-  have hl2 := BitString.length_of_mem_support_uniformList hiv2
-  have he (iv : List Bool) (b : Bool) (hiv : iv.length = E.blockLen n) :
-      (iv ++ cbcWordBody (E.encrypt n) (E.blockLen n) k iv
-          (List.replicate (E.blockLen n) b)).take (2 * E.blockLen n) =
-        iv ++ E.encrypt n k (List.zipWith xor iv (List.replicate (E.blockLen n) b)) := by
-    have hl := E.length_encrypt n k (List.zipWith xor iv (List.replicate (E.blockLen n) b))
-      hkL (by simp [hiv])
-    rw [cbcWordBody_oneBlock _ hw List.length_replicate, List.take_of_length_le hl.le,
-      List.take_of_length_le (by simp [hiv, hl]; omega)]
-  rw [he iv1 false hl1, he iv2 true hl2]
-  refine congrArg PMF.pure (decide_eq_false fun heq => ?_)
-  obtain ⟨rfl, he'⟩ := List.append_inj heq (hl1.trans hl2.symm)
-  have hdec := congrArg (E.decrypt n k) he'
-  rw [E.decrypt_encrypt n k _ hkL (by simp [hl1]),
-    E.decrypt_encrypt n k _ hkL (by simp [hl1]), ← hl1,
-    BitString.zipWith_xor_replicate_false_right] at hdec
-  exact (BitString.zipWith_xor_replicate_true_ne_right iv1
-    (List.ne_nil_of_length_pos (hl1 ▸ hw))).symm hdec
-
 /-- **Original universal word-level `2`-query CBC IV-collision lower bound**: for every `BlockCipher
 E` and every `n` with `0 < E.blockLen n`, `cbcTwoQueryCollisionAttack E` achieves CPA advantage at
 least `((2 : ℝ≥0) ^ E.blockLen n)⁻¹` at `(2, 3 * E.blockLen n + 1)` (sitting below the
@@ -602,13 +561,36 @@ theorem inv_two_pow_le_advantage_cbcTwoQueryCollisionAttack (E : BlockCipher) {n
         (ProbComp.eval (symmetricCPAGameOn (fun m => blockPairValid (E.blockLen m))
           (fun m => BitString.sampleList (E.keyLen m))
           E.cbcEncrypt (cbcTwoQueryCollisionAttack E) true n)) := by
-  rw [eval_cbcTwoQueryCollisionAttack_true E hw, Game.advantage_pure_false,
-    eval_cbcTwoQueryCollisionAttack]
-  refine Game.le_succProbability_bind_of_support _ _ fun k _ =>
-    Game.le_succProbability_bind_of_support _ _ fun iv1 hiv1 => ?_
-  rw [← ENNReal.coe_le_coe, Game.succProbability, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
-    PMF.bind_apply]
-  refine le_trans ?_ (le_tsum _ iv1)
-  simp [BitString.uniformList_apply, BitString.length_of_mem_support_uniformList hiv1]
+  refine le_trans ?_
+    (congrArg (nnDist _) (Game.succProbability_eq_zero_of_support fun b hb => ?_)).ge
+  · rw [NNReal.nnDist_eq, tsub_zero, zero_tsub, max_eq_left zero_le,
+      eval_cbcTwoQueryCollisionAttack]
+    refine Game.le_succProbability_bind_of_support _ _ fun k _ =>
+      Game.le_succProbability_bind_of_support _ _ fun iv1 hiv1 => ?_
+    rw [← ENNReal.coe_le_coe, Game.succProbability, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
+      PMF.bind_apply]
+    refine le_trans ?_ (le_tsum _ iv1)
+    simp [BitString.uniformList_apply, BitString.length_of_mem_support_uniformList hiv1]
+  · supp_cases hb [eval_cbcTwoQueryCollisionAttack] with ⟨k, hk, iv1, hiv1, iv2, hiv2, rfl⟩
+    have hkL := BitString.length_of_mem_support_uniformList hk
+    have hl1 := BitString.length_of_mem_support_uniformList hiv1
+    have hl2 := BitString.length_of_mem_support_uniformList hiv2
+    have he (iv : List Bool) (b : Bool) (hiv : iv.length = E.blockLen n) :
+        (iv ++ cbcWordBody (E.encrypt n) (E.blockLen n) k iv
+            (List.replicate (E.blockLen n) b)).take (2 * E.blockLen n) =
+          iv ++ E.encrypt n k (List.zipWith xor iv (List.replicate (E.blockLen n) b)) := by
+      have hl := E.length_encrypt n k (List.zipWith xor iv (List.replicate (E.blockLen n) b))
+        hkL (by simp [hiv])
+      rw [cbcWordBody_oneBlock _ hw List.length_replicate, List.take_of_length_le hl.le,
+        List.take_of_length_le (by simp [hiv, hl]; omega)]
+    rw [he iv1 false hl1, he iv2 true hl2]
+    refine decide_eq_false fun heq => ?_
+    obtain ⟨rfl, he'⟩ := List.append_inj heq (hl1.trans hl2.symm)
+    have hdec := congrArg (E.decrypt n k) he'
+    rw [E.decrypt_encrypt n k _ hkL (by simp [hl1]),
+      E.decrypt_encrypt n k _ hkL (by simp [hl1]), ← hl1,
+      BitString.zipWith_xor_replicate_false_right] at hdec
+    exact (BitString.zipWith_xor_replicate_true_ne_right iv1
+      (List.ne_nil_of_length_pos (hl1 ▸ hw))).symm hdec
 
 end Cslib.Crypto

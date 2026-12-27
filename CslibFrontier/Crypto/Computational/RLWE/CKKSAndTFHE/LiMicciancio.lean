@@ -12,10 +12,12 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
 public import Mathlib.Algebra.GroupWithZero.Units.Fintype
 
 import CslibFrontier.Crypto.Computational.RLWE.CRT
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.FieldTheory.Finite.Basic
 
@@ -776,27 +778,6 @@ private theorem tryRecoverSecret_unit_encrypt {d q : ℕ} (s : Negacyclic (ZMod 
   have hval : hunit.unit.val = u.val := hunit.unit_spec.trans hmask
   simpa only [ct₀, hval] using congrArg some hrec
 
-private theorem runWith_liMicciancioProgram_eq {d q : ℕ} {Out : Type}
-    (scheme : ApproxHEScheme (Negacyclic ℤ d) (Ciphertext d q) Unit
-      (Negacyclic (ZMod q) d) Unit Out)
-    (maskLaw : PMF (Negacyclic (ZMod q) d)) (errorIntLaw : PMF (Negacyclic ℤ d))
-    (decFn : Negacyclic (ZMod q) d → Ciphertext d q → Out)
-    (henc : ∀ sk msg, scheme.enc () sk msg =
-      maskLaw.bind fun a => errorIntLaw.bind fun e => PMF.pure (CKKS.encrypt sk a msg e))
-    (hdec : ∀ sk ct, scheme.dec sk ct = PMF.pure (decFn sk ct))
-    (s : Negacyclic (ZMod q) d) (b : Bool) (m₀ m₁ : Negacyclic ℤ d)
-    (decideOut : Ciphertext d q → Option Out → Ciphertext d q → Bool) :
-    (ProbOracleComp.runWith (indCPADOracle scheme () s b)
-      (liMicciancioProgram 0 m₀ m₁ decideOut) ⟨[]⟩).map Prod.fst =
-      maskLaw.bind fun a₀ => errorIntLaw.bind fun e₀ =>
-      maskLaw.bind fun a₁ => errorIntLaw.bind fun e₁ =>
-        PMF.pure (decideOut (CKKS.encrypt s a₀ 0 e₀)
-          (some (decFn s (CKKS.encrypt s a₀ 0 e₀)))
-          (CKKS.encrypt s a₁ (if b then m₁ else m₀) e₁)) := by
-  simp only [liMicciancioProgram, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-    indCPADOracle, henc, hdec, runWith_norm, pmf_norm, List.nil_append, List.getElem?_cons_zero,
-    ite_self, ite_true]
-
 /-- Unbounded/non-PPT 2-Enc/1-Dec query-level attack step on symmetric-key (`PK = Unit`)
 unit-mask CKKS: falls short of and does not establish a PPT or multi-query `IND-CPA` vs.
 `IND-CPA^D` separation (single-ciphertext passive security does not cover 2-Enc symmetric queries,
@@ -812,27 +793,18 @@ theorem indCPADAdvantage_unitMaskCKKSScheme_eq_one {d q : ℕ} [NeZero q] (B_e :
     (hsep : ∃ i : Fin d, 2 * (B_e : ℤ) < |m₁.coeffs i - m₀.coeffs i|) :
     indCPADAdvantage (unitMaskCKKSScheme secretLaw errorIntLaw)
       (liMicciancioAdversary B_e m₀ m₁) = 1 := by
-  have hgame (b : Bool) :
-      indCPADRealGame (unitMaskCKKSScheme secretLaw errorIntLaw) b
-        (liMicciancioAdversary B_e m₀ m₁) = PMF.pure b := by
-    unfold indCPADRealGame
-    simp only [unitMaskCKKSScheme, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ => ?_
-    change (ProbOracleComp.runWith (indCPADOracle (unitMaskCKKSScheme secretLaw errorIntLaw) () s b)
-      (liMicciancioProgram 0 m₀ m₁ _) ⟨[]⟩).map Prod.fst = PMF.pure b
-    rw [runWith_liMicciancioProgram_eq _ (unitMaskLaw d q) errorIntLaw
-      (fun sk ct => centerLiftPoly (ct.phase sk)) (fun _ _ => rfl) (fun _ _ => rfl), unitMaskLaw]
-    simp only [pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun u _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e₀ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun u₁ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e₁ he₁ => ?_
-    rw [tryRecoverSecret_unit_encrypt s u e₀]
-    cases b
-    · simp [matchesTarget_encrypt_false (herr e₁ he₁) (hnwL e₁ he₁) hsep]
-    · simp [matchesTarget_encrypt_true (herr e₁ he₁) (hnwR e₁ he₁)]
-  rw [indCPADAdvantage, hgame false, hgame true, Game.advantage_pure_false_left]
-  simp [Game.succProbability]
+  suffices hbit : ∀ b : Bool, ∀ out ∈ (indCPADRealGame (unitMaskCKKSScheme secretLaw errorIntLaw) b
+      (liMicciancioAdversary B_e m₀ m₁)).support, out = b from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
+  intro b out hout
+  simp only [indCPADRealGame, unitMaskCKKSScheme, liMicciancioAdversary, liMicciancioProgram,
+    indCPADOracle, unitMaskLaw, runWith_norm, pmf_norm, List.nil_append, List.getElem?_cons_zero,
+    ite_self, ite_true] at hout
+  supp_cases hout with ⟨s, -, u, e₀, -, _, e₁, he₁, rfl⟩
+  rw [tryRecoverSecret_unit_encrypt s u e₀]
+  cases b
+  · exact matchesTarget_encrypt_false (herr e₁ he₁) (hnwL e₁ he₁) hsep
+  · exact matchesTarget_encrypt_true (herr e₁ he₁) (hnwR e₁ he₁)
 
 /-- Unbounded/non-PPT, exact-`ℂ` 2-Enc/1-Dec query-level attack step on symmetric-key (`PK = Unit`)
 complex-slot `CKKS.decrypt` unit-mask CKKS: falls short of and does not establish a PPT or
@@ -849,29 +821,19 @@ theorem indCPADAdvantage_unitMaskCKKSDecodedScheme_eq_one {m q : ℕ} [NeZero q]
     (hsep : ∃ i : Fin (2 ^ m), 2 * (B_e : ℤ) < |m₁.coeffs i - m₀.coeffs i|) :
     indCPADAdvantage (unitMaskCKKSDecodedScheme Δ secretLaw errorIntLaw)
       (liMicciancioDecodedAdversary hm Δ B_e m₀ m₁) = 1 := by
-  have hgame (b : Bool) :
-      indCPADRealGame (unitMaskCKKSDecodedScheme Δ secretLaw errorIntLaw) b
-        (liMicciancioDecodedAdversary hm Δ B_e m₀ m₁) = PMF.pure b := by
-    unfold indCPADRealGame
-    simp only [unitMaskCKKSDecodedScheme, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ => ?_
-    change (ProbOracleComp.runWith
-      (indCPADOracle (unitMaskCKKSDecodedScheme Δ secretLaw errorIntLaw) () s b)
-      (liMicciancioProgram 0 m₀ m₁ _) ⟨[]⟩).map Prod.fst = PMF.pure b
-    rw [runWith_liMicciancioProgram_eq _ (unitMaskLaw (2 ^ m) q) errorIntLaw
-      (fun sk ct => CKKS.decrypt (pow_ne_zero m two_ne_zero) Δ sk ct)
-      (fun _ _ => rfl) (fun _ _ => rfl), unitMaskLaw]
-    simp only [pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun u _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e₀ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun u₁ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e₁ he₁ => ?_
-    rw [encode_decrypt_eq_centerLiftPoly hm hΔ, tryRecoverSecret_unit_encrypt s u e₀]
-    cases b
-    · simp [matchesTarget_encrypt_false (herr e₁ he₁) (hnwL e₁ he₁) hsep]
-    · simp [matchesTarget_encrypt_true (herr e₁ he₁) (hnwR e₁ he₁)]
-  rw [indCPADAdvantage, hgame false, hgame true, Game.advantage_pure_false_left]
-  simp [Game.succProbability]
+  suffices hbit : ∀ b : Bool, ∀ out ∈ (indCPADRealGame
+      (unitMaskCKKSDecodedScheme Δ secretLaw errorIntLaw) b
+      (liMicciancioDecodedAdversary hm Δ B_e m₀ m₁)).support, out = b from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
+  intro b out hout
+  simp only [indCPADRealGame, unitMaskCKKSDecodedScheme, liMicciancioDecodedAdversary,
+    liMicciancioProgram, indCPADOracle, unitMaskLaw, runWith_norm, pmf_norm, List.nil_append,
+    List.getElem?_cons_zero, ite_self, ite_true] at hout
+  supp_cases hout with ⟨s, -, u, e₀, -, _, e₁, he₁, rfl⟩
+  rw [encode_decrypt_eq_centerLiftPoly hm hΔ, tryRecoverSecret_unit_encrypt s u e₀]
+  cases b
+  · exact matchesTarget_encrypt_false (herr e₁ he₁) (hnwL e₁ he₁) hsep
+  · exact matchesTarget_encrypt_true (herr e₁ he₁) (hnwR e₁ he₁)
 
 private theorem uniform_map_decide_isUnit_true (R : Type*) [CommRing R] [Fintype R] [DecidableEq R]
     [DecidablePred (IsUnit : R → Prop)] :
@@ -900,24 +862,17 @@ theorem indCPADAdvantage_standardCKKSScheme_eq {d q : ℕ} [NeZero q] (B_e : ℕ
   classical
   let scheme := standardCKKSScheme secretLaw errorIntLaw
   have hfalse :
-      indCPADRealGame scheme false (liMicciancioAdversary B_e m₀ m₁) = PMF.pure false := by
-    unfold indCPADRealGame
-    simp only [scheme, standardCKKSScheme, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ => ?_
-    change (ProbOracleComp.runWith (indCPADOracle scheme () s false)
-      (liMicciancioProgram 0 m₀ m₁ _) ⟨[]⟩).map Prod.fst = _
-    rw [runWith_liMicciancioProgram_eq _ (PMF.uniformOfFintype _) errorIntLaw
-      (fun sk ct => centerLiftPoly (ct.phase sk)) (fun _ _ => rfl) (fun _ _ => rfl)]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun a₀ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e₀ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun a₁ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e₁ he₁ => ?_
-    by_cases ha : IsUnit a₀
-    · obtain ⟨u, rfl⟩ := ha
-      dsimp only
-      rw [tryRecoverSecret_unit_encrypt s u e₀]
-      simp [matchesTarget_encrypt_false (herr e₁ he₁) (hnwL e₁ he₁) hsep]
-    · simp [tryRecoverSecret, CKKS.encrypt_eq, ha]
+      Game.succProbability (indCPADRealGame scheme false (liMicciancioAdversary B_e m₀ m₁)) = 0 :=
+    Game.succProbability_eq_zero_of_support fun out hout => by
+      simp only [indCPADRealGame, scheme, standardCKKSScheme, liMicciancioAdversary,
+        liMicciancioProgram, indCPADOracle, runWith_norm, pmf_norm, List.nil_append,
+        List.getElem?_cons_zero, ite_self, ite_true] at hout
+      supp_cases hout with ⟨s, -, a₀, e₀, -, _, e₁, he₁, rfl⟩
+      by_cases ha : IsUnit a₀
+      · obtain ⟨u, rfl⟩ := ha
+        rw [tryRecoverSecret_unit_encrypt s u e₀]
+        exact matchesTarget_encrypt_false (herr e₁ he₁) (hnwL e₁ he₁) hsep
+      · simp [tryRecoverSecret, CKKS.encrypt_eq, ha]
   have htrue :
       indCPADRealGame scheme true (liMicciancioAdversary B_e m₀ m₁) =
       (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).map fun a₀ => decide (IsUnit a₀) := by
@@ -925,10 +880,10 @@ theorem indCPADAdvantage_standardCKKSScheme_eq {d q : ℕ} [NeZero q] (B_e : ℕ
         (ProbOracleComp.runWith (indCPADOracle scheme () s true)
           (liMicciancioAdversary B_e m₀ m₁ ()) ⟨[]⟩).map Prod.fst =
           (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).map fun a₀ => decide (IsUnit a₀) := by
-      change (ProbOracleComp.runWith (indCPADOracle scheme () s true)
-        (liMicciancioProgram 0 m₀ m₁ _) ⟨[]⟩).map Prod.fst = _
-      rw [runWith_liMicciancioProgram_eq _ (PMF.uniformOfFintype _) errorIntLaw
-        (fun sk ct => centerLiftPoly (ct.phase sk)) (fun _ _ => rfl) (fun _ _ => rfl), PMF.map]
+      simp only [liMicciancioAdversary, liMicciancioProgram, indCPADOracle, scheme,
+        standardCKKSScheme, runWith_norm, pmf_norm, List.nil_append, List.getElem?_cons_zero,
+        ite_self, ite_true]
+      rw [PMF.map]
       refine congrArg (PMF.bind _) (funext fun a₀ =>
         Probability.PMF.bind_eq_pure_of_forall_mem_support fun e₀ _ =>
         Probability.PMF.bind_eq_pure_of_forall_mem_support fun a₁ _ =>
@@ -943,8 +898,9 @@ theorem indCPADAdvantage_standardCKKSScheme_eq {d q : ℕ} [NeZero q] (B_e : ℕ
     simp only [scheme, standardCKKSScheme, pmf_norm]
     drop_uniform with s
     exact hinner s
-  rw [indCPADAdvantage, hfalse, htrue, Game.advantage_pure_false_left, Game.succProbability,
-    uniform_map_decide_isUnit_true, ENNReal.toNNReal_coe]
+  rw [indCPADAdvantage, Game.advantage, hfalse, htrue, NNReal.nnDist_eq, zero_tsub, tsub_zero,
+    max_eq_right zero_le, Game.succProbability, uniform_map_decide_isUnit_true,
+    ENNReal.toNNReal_coe]
 
 /-- Unbounded/non-PPT 2-Enc/1-Dec query-level attack step on symmetric-key (`PK = Unit`)
 unmodified `CKKS.ciphertextLaw` at power-of-two splitting primes `2 * 2 ^ m ∣ q - 1`: falls short

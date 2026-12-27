@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Computational.VerifiablyEncryptedSig
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.SuppCases
 import Mathlib.Algebra.Field.ZMod
 
 /-!
@@ -150,35 +151,6 @@ theorem vesReRand_indistinguishableWithin {Resource : Type*}
     (n : ℕ) (v : VES (G₁ n)) : PMF Bool :=
   PMF.pure (decide (∃ r : ZMod (q n), v.mu = r • (P n).g₁))
 
-private theorem vesCreateVESGame_subgroupDistinguisher_eq [∀ n, NeZero (q n)]
-    (P : ∀ n, Params (G₁ n) (G₂ n) (GT n) (q n)) [∀ n, DecidableEq (G₁ n)]
-    (skS : ∀ n, ZMod (q n)) (pkA₁ h : ∀ n, G₁ n) (n : ℕ) :
-    vesCreateVESGame P skS pkA₁ h (vesSubgroupDistinguisher P) n = PMF.pure true := by
-  rw [vesCreateVESGame_eq, Params.createVESDist, PMF.bind_map]
-  dsimp only [Function.comp_def, vesSubgroupDistinguisher]
-  have hconst : (fun r : ZMod (q n) => PMF.pure (decide (∃ r₀ : ZMod (q n),
-      ((P n).createVES (skS n) (pkA₁ n) (h n) r).mu = r₀ • (P n).g₁))) =
-      fun _ => PMF.pure true := funext fun r => congrArg PMF.pure (decide_eq_true ⟨r, rfl⟩)
-  rw [hconst, PMF.bind_const]
-
-private theorem vesReRandGame_subgroupDistinguisher_eq [∀ n, NeZero (q n)]
-    (P : ∀ n, Params (G₁ n) (G₂ n) (GT n) (q n)) [∀ n, DecidableEq (G₁ n)]
-    (pkA₁ : ∀ n, G₁ n) (ves : ∀ n, VES (G₁ n)) (n : ℕ)
-    (hnot : ∀ r : ZMod (q n), (ves n).mu ≠ r • (P n).g₁) :
-    vesReRandGame P pkA₁ ves (vesSubgroupDistinguisher P) n = PMF.pure false := by
-  rw [vesReRandGame_eq, Params.reRandDist, PMF.bind_map]
-  dsimp only [Function.comp_def, vesSubgroupDistinguisher]
-  have hconst : (fun r' : ZMod (q n) => PMF.pure (decide (∃ s : ZMod (q n),
-      ((P n).reRand (pkA₁ n) r' (ves n)).mu = s • (P n).g₁))) = fun _ => PMF.pure false := by
-    funext r'
-    refine congrArg PMF.pure (decide_eq_false ?_)
-    rintro ⟨s, hs⟩
-    apply hnot (s - r')
-    dsimp [Params.reRand] at hs
-    rw [sub_smul, ← hs]
-    abel
-  rw [hconst, PMF.bind_const]
-
 /-- Whenever `(ves n).mu ∉ ⟨g₁⟩`, `vesSubgroupDistinguisher` separates `vesReRandGame` from
 `vesCreateVESGame` with exact advantage `1`. -/
 theorem advantage_vesReRand_subgroup_eq_one [∀ n, NeZero (q n)]
@@ -187,9 +159,16 @@ theorem advantage_vesReRand_subgroup_eq_one [∀ n, NeZero (q n)]
     (n : ℕ) (hnot : ∀ r : ZMod (q n), (ves n).mu ≠ r • (P n).g₁) :
     Game.advantage (vesReRandGame P pkA₁ ves (vesSubgroupDistinguisher P) n)
       (vesCreateVESGame P skS pkA₁ h (vesSubgroupDistinguisher P) n) = 1 := by
-  rw [vesReRandGame_subgroupDistinguisher_eq P pkA₁ ves n hnot,
-    vesCreateVESGame_subgroupDistinguisher_eq P skS pkA₁ h n,
-    Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [vesReRandGame_eq, Params.reRandDist, vesSubgroupDistinguisher] with
+      ⟨_, ⟨r', rfl⟩, rfl⟩
+    refine decide_eq_false fun ⟨s, hs⟩ => hnot (s - r') ?_
+    dsimp only [Params.reRand] at hs
+    rw [sub_smul, ← hs]
+    abel
+  · supp_cases hb [vesCreateVESGame_eq, Params.createVESDist, vesSubgroupDistinguisher] with
+      ⟨_, ⟨r, rfl⟩, rfl⟩
+    exact decide_eq_true ⟨r, rfl⟩
 
 /-- Keyless signer-key guessing game for `VES` over uniform `skS : ZMod (q n)`. -/
 noncomputable def vesKeyGuessGame [∀ n, NeZero (q n)]

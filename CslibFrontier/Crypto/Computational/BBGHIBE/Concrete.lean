@@ -12,13 +12,13 @@ public import CslibFrontier.Crypto.Computational.BBGHIBE.Security
 public import CslibFrontier.Crypto.Computational.BGWBroadcastEnc.Concrete
 public import CslibFrontier.Crypto.Computational.DiscreteLog.Concrete
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete bounds, finite-control recovery, and refutations for word-level BBG '05 HIBE
@@ -637,72 +637,6 @@ private theorem bbgWordEncryptDet_nil_eq (P : BiDecodablePairingGroupFamily)
   simp only [ne_eq, hsum, not_false_eq_true, ↓reduceIte]
   simp only [List.map_nil, bbgMPKOf, bbgTypedMSKOf]
 
-private theorem eval_bbgZeroQueryDLogAdversary (P : BiDecodablePairingGroupFamily)
-    (depth : ℕ → ℕ) (gen : ℕ → ProbComp P.G₀.Desc)
-    (isElemT : P.G₀.Desc × List Bool → Bool)
-    (decodeDesc : List Bool → P.G₀.Desc) (decodeG1Exp : P.G₀.Desc × List Bool → ℕ)
-    (n : ℕ) (bit : Bool)
-    (hDesc : ∀ d ∈ (ProbComp.eval (gen n)).support, decodeDesc (P.G₀.encDesc d) = d)
-    (hExp : ∀ d ∈ (ProbComp.eval (gen n)).support, ∀ s : ZMod (P.G₀.order d),
-      (decodeG1Exp (d, P.G₁.encode d (s • P.G₁.generator d)) : ZMod (P.G₀.order d)) = s)
-    (hm₀ : ∀ d ∈ (ProbComp.eval (gen n)).support, isElemT (d, P.GT.encode d 0) = true)
-    (hm₁ : ∀ d ∈ (ProbComp.eval (gen n)).support,
-      isElemT (d, P.GT.encode d (P.GT.generator d)) = true) :
-    ProbComp.eval
-        (bbgWordSelectiveExperiment P depth gen isElemT
-          (bbgZeroQueryDLogAdversary P.toPairingGroupFamily decodeDesc decodeG1Exp) bit n) =
-      PMF.pure bit := by
-  rw [bbgWordSelectiveExperiment,
-    show (bbgZeroQueryDLogAdversary P.toPairingGroupFamily decodeDesc decodeG1Exp).target n =
-      pure ([], []) from rfl]
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun ⟨mpk, msk⟩ hsetup => ?_
-  obtain ⟨hd, rfl, -, hmskValid⟩ := mem_support_bbgWordSetup P.toPairingGroupFamily hsetup
-  rcases msk with ⟨d, α, β, δ, hNats⟩
-  dsimp only at hd hmskValid ⊢
-  have hdecID : decodeValidBBGID (P.G₀.order d) (depth n) [] = some [] :=
-    decodeValidBBGID_eq_some_iff.mpr ⟨rfl, Nat.zero_le _, fun _ h => nomatch h⟩
-  rw [show (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).desc = d from rfl, hdecID,
-    Option.elim_some, bbgDLogChoose_apply P.toPairingGroupFamily decodeDesc decodeG1Exp n [] _ d
-      (by simp [bbgWordMPKOf, hDesc d hd]),
-    ProbComp.eval_bind, ProbOracleComp.run_pure, ProbComp.eval_pure, PMF.pure_bind]
-  simp only [show (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).desc = d from rfl,
-    hm₀ d hd, hm₁ d hd, Bool.and_self, ↓reduceIte, bbgWordEncrypt, ProbComp.eval_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun ctOpt hct => ?_
-  rw [ProbComp.eval_map, PMF.mem_support_map_iff] at hct
-  obtain ⟨s, hs, rfl⟩ := hct
-  have hmBit : isElemT (d, if bit then P.GT.encode d (P.GT.generator d) else P.GT.encode d 0) =
-      true := by
-    cases bit
-    · exact hm₀ d hd
-    · exact hm₁ d hd
-  rw [bbgWordEncryptDet_nil_eq P isElemT hmskValid (P.G₀.mem_support_sampleNonzeroExp n d hs) _
-      hmBit,
-    Option.elim_some, bbgDLogGuess_apply P.toPairingGroupFamily decodeDesc decodeG1Exp n d _ _ _
-      (hDesc d hd),
-    ProbOracleComp.run_pure, ProbComp.eval_pure]
-  dsimp only
-  set z : P.GT.Carrier d := (s : ZMod (P.G₀.order d)) •
-    P.pair d ((β : ZMod (P.G₀.order d)) • P.G₀.generator d)
-      ((α : ZMod (P.G₀.order d)) • P.G₁.generator d)
-  have hmask : P.GT.toFamily.smul (d, decodeG1Exp (d, P.G₁.encode d
-      ((s : ZMod (P.G₀.order d)) • P.G₁.generator d)), P.pairEncoded (d,
-        (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).g₂,
-        (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).u₁)) =
-      P.GT.encode d z := by
-    dsimp only [bbgWordMPKOf, PrimeOrderGroupFamily.Companion.toFamily]
-    rw [P.G₀.smul_encode, P.G₁.smul_encode, P.pairEncoded_encode, P.GT.smul_encode, hExp d hd _]
-  dsimp only [PrimeOrderGroupFamily.Companion.toFamily] at hmask
-  rw [hmask]
-  cases bit
-  · have hbeq : (P.GT.toFamily.add (d, P.GT.encode d z, P.GT.encode d 0) ==
-        P.GT.toFamily.add (d, P.GT.encode d z, P.GT.encode d (P.GT.generator d))) = false := by
-      rw [P.GT.toFamily.add_encode, P.GT.toFamily.add_encode, beq_eq_false_iff_ne]
-      exact (P.GT.encode_injective d).ne fun h => P.GT.generator_ne_zero d (by simpa using h.symm)
-    dsimp only [PrimeOrderGroupFamily.Companion.toFamily] at hbeq
-    simp only [Bool.false_eq_true, ↓reduceIte, hbeq]
-  · simp only [↓reduceIte, beq_self_eq_true]
-
 /-- `bbgZeroQueryDLogAdversary` achieves exact advantage `1` at `n` whenever descriptors and
 `G₁` generator exponents are recovered on the support of `gen n` and `isElemT` accepts `0`
 and `g_T`. -/
@@ -721,11 +655,45 @@ theorem advantage_bbgZeroQueryDLogAdversary_eq_one (P : BiDecodablePairingGroupF
         (bbgZeroQueryDLogAdversary P.toPairingGroupFamily decodeDesc decodeG1Exp) false n))
       (ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT
         (bbgZeroQueryDLogAdversary P.toPairingGroupFamily decodeDesc decodeG1Exp) true n)) = 1 := by
-  rw [eval_bbgZeroQueryDLogAdversary P depth gen isElemT decodeDesc decodeG1Exp n false
-        hDesc hExp hm₀ hm₁,
-      eval_bbgZeroQueryDLogAdversary P depth gen isElemT decodeDesc decodeG1Exp n true
-        hDesc hExp hm₀ hm₁,
-      Game.advantage_pure_of_ne Bool.false_ne_true]
+  suffices hbit : ∀ bit : Bool, ∀ out ∈ (ProbComp.eval
+      (bbgWordSelectiveExperiment P depth gen isElemT
+        (bbgZeroQueryDLogAdversary P.toPairingGroupFamily decodeDesc decodeG1Exp) bit n)).support,
+      out = bit from Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
+  intro bit out hout
+  supp_cases hout [bbgWordSelectiveExperiment,
+    show (bbgZeroQueryDLogAdversary P.toPairingGroupFamily decodeDesc decodeG1Exp).target n =
+      pure ([], []) from rfl] with ⟨⟨mpk, msk⟩, hsetup, hout⟩
+  obtain ⟨hd, rfl, -, hmskValid⟩ := mem_support_bbgWordSetup P.toPairingGroupFamily hsetup
+  rcases msk with ⟨d, α, β, δ, hNats⟩
+  have hdecID : decodeValidBBGID (P.G₀.order d) (depth n) [] = some [] :=
+    decodeValidBBGID_eq_some_iff.mpr ⟨rfl, Nat.zero_le _, fun _ h => nomatch h⟩
+  supp_cases hout [show (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).desc = d from rfl,
+    hdecID, Option.elim_some, bbgDLogChoose_apply P.toPairingGroupFamily decodeDesc decodeG1Exp n
+      [] (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats) d (hDesc d hd),
+    ProbOracleComp.run_pure, hm₀ d hd, hm₁ d hd, Bool.and_self, bbgWordEncrypt] with
+    ⟨_, ⟨s, hs, rfl⟩, hout⟩
+  have hmBit : isElemT (d, if bit then P.GT.encode d (P.GT.generator d) else P.GT.encode d 0) =
+      true := by cases bit <;> [exact hm₀ d hd; exact hm₁ d hd]
+  supp_cases hout [bbgWordEncryptDet_nil_eq P isElemT hmskValid
+      (P.G₀.mem_support_sampleNonzeroExp n d hs) _ hmBit,
+    Option.elim_some, bbgDLogGuess_apply P.toPairingGroupFamily decodeDesc decodeG1Exp n d _ _ _
+      (hDesc d hd), ProbOracleComp.run_pure] with rfl
+  set z : P.GT.Carrier d := (s : ZMod (P.G₀.order d)) •
+    P.pair d ((β : ZMod (P.G₀.order d)) • P.G₀.generator d)
+      ((α : ZMod (P.G₀.order d)) • P.G₁.generator d)
+  have hmask : P.GT.smul (d, decodeG1Exp (d, P.G₁.encode d
+      ((s : ZMod (P.G₀.order d)) • P.G₁.generator d)), P.pairEncoded (d,
+        (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).g₂,
+        (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).u₁)) =
+      P.GT.encode d z := by
+    dsimp only [bbgWordMPKOf]
+    rw [P.G₀.smul_encode, P.G₁.smul_encode, P.pairEncoded_encode, P.GT.smul_encode, hExp d hd _]
+  rw [hmask]
+  cases bit
+  · rw [beq_eq_false_iff_ne]
+    simp only [Bool.false_eq_true, ↓reduceIte, P.GT.add_encode]
+    exact (P.GT.encode_injective d).ne fun h => P.GT.generator_ne_zero d (by simpa using h.symm)
+  · simp only [↓reduceIte, beq_self_eq_true]
 
 /-- Any concrete resource predicate `Within` admitting `bbgZeroQueryDLogAdversary` at `(n, r)`
 cannot achieve selective `IndistinguishableWithin` security below `1`. -/
@@ -944,41 +912,33 @@ theorem advantage_bbgUnsoundElemAdversary_eq_one (P : BiDecodablePairingGroupFam
         (bbgUnsoundElemAdversary P.toPairingGroupFamily decodeDesc m₀ m₁ pred) false n))
       (ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT
         (bbgUnsoundElemAdversary P.toPairingGroupFamily decodeDesc m₀ m₁ pred) true n)) = 1 := by
-  have heval (bit : Bool) :
-      ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT
-        (bbgUnsoundElemAdversary P.toPairingGroupFamily decodeDesc m₀ m₁ pred) bit n) =
-        PMF.pure bit := by
-    simp only [bbgWordSelectiveExperiment, bbgUnsoundElemAdversary, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun ⟨mpk, msk⟩ hsetup => ?_
-    obtain ⟨hd, rfl, -, hmskValid⟩ := mem_support_bbgWordSetup P.toPairingGroupFamily hsetup
-    rcases msk with ⟨d, α, β, δ, hNats⟩
-    have hdecID : decodeValidBBGID (P.G₀.order d) (depth n) [] = some [] :=
-      decodeValidBBGID_eq_some_iff.mpr ⟨rfl, Nat.zero_le _, fun _ h => nomatch h⟩
-    obtain ⟨hm₀, hm₁⟩ := helem d hd
-    obtain ⟨hmpk1, -, -⟩ := decode_encBBGWordMPK_prefix P.toPairingGroupFamily
-      (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats)
-    dsimp only [Decoder.decode] at hmpk1 ⊢
-    simp only [show (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).desc = d from rfl,
-      hdecID, Option.elim_some, hmpk1, hDesc d hd, ProbOracleComp.run_pure, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind, hm₀, hm₁, Bool.and_self, ↓reduceIte, bbgWordEncrypt]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun ctOpt hct => ?_
-    rw [ProbComp.eval_map, PMF.mem_support_map_iff] at hct
-    obtain ⟨s, hs, rfl⟩ := hct
-    have hmBit : isElemT (d, if bit then m₁ d else m₀ d) = true := by
-      cases bit
-      · exact hm₀
-      · exact hm₁
-    rw [bbgWordEncryptDet_nil_eq P isElemT hmskValid
-      (P.G₀.mem_support_sampleNonzeroExp n d hs) _ hmBit]
-    simp only [Option.elim_some, ProbComp.eval_pure, encBBGWordCT_apply,
-      (Decoder.bits.pair (Decoder.bits.pair Decoder.bits)).decode_enc]
-    cases bit
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact congrArg PMF.pure (h0 d hd _)
-    · simp only [↓reduceIte]
-      exact congrArg PMF.pure (h1 d hd _)
-  rw [heval false, heval true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  suffices hbit : ∀ bit : Bool, ∀ out ∈ (ProbComp.eval
+      (bbgWordSelectiveExperiment P depth gen isElemT
+        (bbgUnsoundElemAdversary P.toPairingGroupFamily decodeDesc m₀ m₁ pred) bit n)).support,
+      out = bit from Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
+  intro bit out hout
+  supp_cases hout [bbgWordSelectiveExperiment, bbgUnsoundElemAdversary] with
+    ⟨⟨mpk, msk⟩, hsetup, hout⟩
+  obtain ⟨hd, rfl, -, hmskValid⟩ := mem_support_bbgWordSetup P.toPairingGroupFamily hsetup
+  rcases msk with ⟨d, α, β, δ, hNats⟩
+  have hdecID : decodeValidBBGID (P.G₀.order d) (depth n) [] = some [] :=
+    decodeValidBBGID_eq_some_iff.mpr ⟨rfl, Nat.zero_le _, fun _ h => nomatch h⟩
+  obtain ⟨hm₀, hm₁⟩ := helem d hd
+  obtain ⟨hmpk1, -, -⟩ := decode_encBBGWordMPK_prefix P.toPairingGroupFamily
+    (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats)
+  dsimp only [Decoder.decode] at hmpk1 hout
+  supp_cases hout [show (bbgWordMPKOf P.toPairingGroupFamily d α β δ hNats).desc = d from rfl,
+    hdecID, Option.elim_some, hmpk1, hDesc d hd, ProbOracleComp.run_pure, hm₀, hm₁, Bool.and_self,
+    bbgWordEncrypt] with ⟨_, ⟨s, hs, rfl⟩, hout⟩
+  have hmBit : isElemT (d, if bit then m₁ d else m₀ d) = true := by
+    cases bit <;> [exact hm₀; exact hm₁]
+  supp_cases hout [bbgWordEncryptDet_nil_eq P isElemT hmskValid
+      (P.G₀.mem_support_sampleNonzeroExp n d hs) _ hmBit,
+    Option.elim_some, encBBGWordCT_apply,
+    (Decoder.bits.pair (Decoder.bits.pair Decoder.bits)).decode_enc] with rfl
+  cases bit
+  · exact h0 d hd _
+  · exact h1 d hd _
 
 /-- Any concrete resource predicate `Within` admitting `bbgUnsoundElemAdversary` at `(n, r)`
 cannot satisfy selective `IndistinguishableWithin` security with concrete error `ε n r < 1` when

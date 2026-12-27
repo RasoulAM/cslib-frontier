@@ -12,18 +12,19 @@ public import CslibFrontier.Crypto.Computational.Encryption.CTRMode
 public import CslibFrontier.Crypto.Computational.Encryption.CTRMode.Uniform
 public import CslibFrontier.Crypto.Computational.Encryption.RandomFunctionHybrid.Concrete
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Foundations.Data.BitString.List.ZipWith
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Query-Only Concrete Security, Sharpness, and Counterexamples for Counter Mode
@@ -229,19 +230,21 @@ private theorem isCostBounded_ctrTypedFirstLastAdversary (k n : ℕ) :
     OracleComp.IsCostBounded (blockModeCost (k + 1)) (ctrTypedFirstLastAdversary k n) (k + 1) :=
   (ProbOracleComp.isCostBounded_query_bind fun _ => .pure _ 0).mono (by simp [blockModeBlocks])
 
-private theorem eval_ctrTypedFirstLastAdversary_eq {k n : ℕ} {Key : Type} [Fintype Key]
+private theorem advantage_ctrTypedFirstLastAdversary_eq_one {k n : ℕ} {Key : Type} [Fintype Key]
     [Nonempty Key] (counter : BitString n → ℕ → BitString n)
     (F : Key → BitString n → BitString n) (hn : 1 ≤ n) (hkPos : 1 ≤ k)
-    (hrepeat : ∀ iv : BitString n, counter iv k = counter iv 0) (b : Bool) :
-    ctrCpaGame counter F (k + 1) b (ctrTypedFirstLastAdversary k n) = PMF.pure (!b) := by
+    (hrepeat : ∀ iv : BitString n, counter iv k = counter iv 0) :
+    Game.advantage (ctrCpaGame counter F (k + 1) false (ctrTypedFirstLastAdversary k n))
+      (ctrCpaGame counter F (k + 1) true (ctrTypedFirstLastAdversary k n)) = 1 := by
   obtain ⟨k, rfl⟩ : ∃ k', k = k' + 1 := ⟨k - 1, by omega⟩
-  simp only [ctrCpaGame, blockModeCpaExperiment, ctrTypedFirstLastAdversary, blockModeOracle,
-    blockModeSelect, List.length_replicate, List.length_append, List.length_singleton, le_refl,
-    and_self, ↓reduceIte, runWith_norm, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun key _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv _ => ?_
-  cases b <;> simp [ctrEncryptBlocks, ctrMaskBlocks, List.head?_eq_getElem?,
-    List.getLast?_eq_getElem?, hrepeat iv, (zero_ne_allOnes hn).symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hout => ?_) (fun _ hout => ?_)
+  all_goals
+    supp_cases hout [ctrCpaGame, blockModeCpaExperiment, ctrTypedFirstLastAdversary,
+      blockModeOracle, blockModeSelect, List.length_replicate, List.length_append,
+      List.length_singleton, le_refl, and_self, runWith_norm] with ⟨_, _, ⟨iv, rfl⟩, rfl⟩
+    simp [ctrEncryptBlocks, ctrMaskBlocks, List.head?_eq_getElem?,
+      List.getLast?_eq_getElem?, hrepeat iv, (zero_ne_allOnes hn).symm]
 
 end AttackHelpers
 
@@ -281,11 +284,9 @@ functions), `ctrTypedWrapAroundAdversary n` achieves exact advantage `1` at `ℓ
 theorem advantage_ctrCpaGame_ctrTypedWrapAroundAdversary_eq_one {n : ℕ} {Key : Type} [Fintype Key]
     [Nonempty Key] (F : Key → BitString n → BitString n) (hn : 1 ≤ n) :
     Game.advantage (ctrCpaGame ctrModCounter F (2 ^ n + 1) false (ctrTypedWrapAroundAdversary n))
-        (ctrCpaGame ctrModCounter F (2 ^ n + 1) true (ctrTypedWrapAroundAdversary n)) = 1 := by
-  have heval := eval_ctrTypedFirstLastAdversary_eq ctrModCounter F hn (Nat.two_pow_pos n)
+        (ctrCpaGame ctrModCounter F (2 ^ n + 1) true (ctrTypedWrapAroundAdversary n)) = 1 :=
+  advantage_ctrTypedFirstLastAdversary_eq_one ctrModCounter F hn (Nat.two_pow_pos n)
     (ctrModCounter_two_pow n)
-  rw [ctrTypedWrapAroundAdversary, heval false, heval true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
 
 /-- Original `1`-query word-level wrap-around distinguisher for `ctrWordEncrypt`: requests
 `m₀ = 0^((2 ^ n + 1) * n)` vs `m₁ = 0^(2 ^ n * n) ++ 1^n` (`2 ^ n + 1` blocks; exponential request
@@ -346,29 +347,6 @@ private theorem ctrWrapAround_reply_decide
   · simpa [beq_eq_false_iff_ne] using
       (BitString.zipWith_xor_replicate_true_ne_right f0 (List.ne_nil_of_length_pos (hf0 ▸ hn))).symm
 
-private theorem eval_ctrWrapAroundAdversary_eq
-    {family : List Bool → List Bool → List Bool}
-    (hlen : ∀ key query, query.length = key.length → (family key query).length = key.length)
-    {n : ℕ} (hn : 1 ≤ n) (bit : Bool) :
-    ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
-        (ctrWordEncrypt family) ctrWrapAroundAdversary bit n) = PMF.pure (!bit) := by
-  simp only [symmetricCPAGameOn, ctrWrapAroundAdversary, symmetricCPAReplyOn_encProd,
-    show blockPairValid n (List.replicate ((2 ^ n + 1) * n) false)
-      (List.replicate (2 ^ n * n) false ++ List.replicate n true) = true by
-        simp [blockPairValid, Nat.add_mul],
-    ↓reduceIte, ctrWordEncrypt, ivStreamEncrypt, ivModeEncrypt, BitString.eval_sampleList,
-    runWith_norm, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k hk =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv hiv => ?_
-  rw [show (if bit then List.replicate (2 ^ n * n) false ++ List.replicate n true
-        else List.replicate ((2 ^ n + 1) * n) false) =
-      List.replicate (2 ^ n * n) false ++ List.replicate n bit by
-        cases bit <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_mul, one_mul,
-          List.replicate_add]]
-  exact congrArg PMF.pure (ctrWrapAround_reply_decide hlen hn
-    (BitString.length_of_mem_support_uniformList hk)
-    (BitString.length_of_mem_support_uniformList hiv) bit)
-
 /-- **Word-level `(2 ^ n + 1)`-block wrap-around break:** for `1 ≤ n` (`2 ^ n + 1` blocks, encoded
 request length `3 * ((2 ^ n + 1) * n) + 1` bits) and every length-preserving `n`-bit-keyed function
 `family`, `ctrWrapAroundAdversary` achieves exact CPA advantage `1`. (Because it issues an
@@ -383,8 +361,24 @@ theorem advantage_ctrWordCPAGame_ctrWrapAroundAdversary_eq_one
         (ctrWordEncrypt family) ctrWrapAroundAdversary false n))
       (ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
         (ctrWordEncrypt family) ctrWrapAroundAdversary true n)) = 1 := by
-  rw [eval_ctrWrapAroundAdversary_eq hlen hn false, eval_ctrWrapAroundAdversary_eq hlen hn true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+  suffices hbit : ∀ bit : Bool,
+      ∀ out ∈ (ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
+        (ctrWordEncrypt family) ctrWrapAroundAdversary bit n)).support, out = !bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm (hbit false) (hbit true)
+  intro bit out hout
+  supp_cases hout [symmetricCPAGameOn, ctrWrapAroundAdversary, symmetricCPAReplyOn_encProd,
+    show blockPairValid n (List.replicate ((2 ^ n + 1) * n) false)
+      (List.replicate (2 ^ n * n) false ++ List.replicate n true) = true by
+        simp [blockPairValid, Nat.add_mul],
+    ctrWordEncrypt, ivStreamEncrypt, ivModeEncrypt, BitString.eval_sampleList,
+    runWith_norm] with ⟨k, hk, _, ⟨iv, hiv, rfl⟩, rfl⟩
+  rw [show (if bit then List.replicate (2 ^ n * n) false ++ List.replicate n true
+        else List.replicate ((2 ^ n + 1) * n) false) =
+      List.replicate (2 ^ n * n) false ++ List.replicate n bit by
+        cases bit <;> simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_mul, one_mul,
+          List.replicate_add]]
+  exact ctrWrapAround_reply_decide hlen hn (BitString.length_of_mem_support_uniformList hk)
+    (BitString.length_of_mem_support_uniformList hiv) bit
 
 end ModularWrapAroundAttack
 
@@ -424,18 +418,6 @@ private theorem ctrTypedTwoQuery_eval_false {n ℓ : ℕ} {Key : Type} [Fintype 
   simp only [hdec, Probability.PMF.uniformOfFintype_bind_decide_eq_apply_true, BitString.card,
     Nat.cast_pow, Nat.cast_ofNat]
 
-private theorem ctrTypedTwoQuery_eval_true {n ℓ : ℕ} {Key : Type} [Fintype Key] [Nonempty Key]
-    (counter : BitString n → ℕ → BitString n) (F : Key → BitString n → BitString n)
-    (hn : 1 ≤ n) (hℓ : 1 ≤ ℓ) :
-    ctrCpaGame counter F ℓ true (ctrTypedTwoQueryCollisionAdversary n) = PMF.pure false := by
-  simp only [ctrCpaGame, blockModeCpaExperiment, ctrTypedTwoQueryCollisionAdversary,
-    blockModeOracle, blockModeSelect, List.length_singleton, hℓ, and_self, ↓reduceIte,
-    runWith_norm, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv₁ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv₂ _ => ?_
-  by_cases h : iv₁ = iv₂ <;> simp [h, ctrEncryptBlocks, ctrMaskBlocks, (zero_ne_allOnes hn).symm]
-
 /-- **Original typed `2`-query IV-collision exact advantage:** for `1 ≤ n`, `1 ≤ ℓ`, and ANY
 counter schedule `counter`, key space `Key`, and function family `F` (including ideal uniform random
 functions), `ctrTypedTwoQueryCollisionAdversary n` achieves exact advantage `((2 : ℝ≥0) ^ n)⁻¹` at
@@ -448,9 +430,14 @@ theorem advantage_ctrCpaGame_ctrTypedTwoQueryCollisionAdversary_eq {n ℓ : ℕ}
       (ctrCpaGame counter F ℓ false (ctrTypedTwoQueryCollisionAdversary n))
       (ctrCpaGame counter F ℓ true (ctrTypedTwoQueryCollisionAdversary n)) =
       ((2 : ℝ≥0) ^ n)⁻¹ := by
-  rw [ctrTypedTwoQuery_eval_true counter F hn hℓ, Game.advantage_pure_false, Game.succProbability,
-    ctrTypedTwoQuery_eval_false counter F hℓ]
-  ennreal_to_nnreal
+  refine (congrArg (nnDist _) (Game.succProbability_eq_zero_of_support fun b hb => ?_)).trans ?_
+  · supp_cases hb [ctrCpaGame, blockModeCpaExperiment, ctrTypedTwoQueryCollisionAdversary,
+      blockModeOracle, blockModeSelect, List.length_singleton, hℓ, and_self, runWith_norm] with
+      ⟨_, _, ⟨iv₁, rfl⟩, _, ⟨iv₂, rfl⟩, rfl⟩
+    by_cases h : iv₁ = iv₂ <;> simp [h, ctrEncryptBlocks, ctrMaskBlocks, (zero_ne_allOnes hn).symm]
+  · rw [NNReal.nnDist_eq, tsub_zero, zero_tsub, max_eq_left zero_le, Game.succProbability,
+      ctrTypedTwoQuery_eval_false counter F hℓ]
+    ennreal_to_nnreal
 
 /-- `SymmetricCipher.detCPAAdversary ctBound` makes at most `2` CPA oracle queries. -/
 theorem isQueryBounded_detCPAAdversary (ctBound : ℕ → ℕ) (n : ℕ) (aux : List Bool) :
@@ -514,32 +501,6 @@ private theorem succProbability_detCPAAdversary_false
     BitString.uniformList_apply, ite_eq_left (BitString.length_of_mem_support_uniformList hiv₁)]
   ennreal_to_nnreal
 
-private theorem eval_detCPAAdversary_true {family : List Bool → List Bool → List Bool}
-    (hlen : ∀ key query, query.length = key.length → (family key query).length = key.length)
-    {n : ℕ} (hn : 1 ≤ n) :
-    ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
-        (ctrWordEncrypt family) (SymmetricCipher.detCPAAdversary (fun m => 2 * m)) true n) =
-      PMF.pure false := by
-  rw [eval_detCPAAdversary_ctrWordEncrypt]
-  simp only [↓reduceIte]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k hk =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv₁ hiv₁ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv₂ hiv₂ =>
-        congrArg PMF.pure (beq_eq_false_iff_ne.mpr fun heq => ?_)
-  have hkL := BitString.length_of_mem_support_uniformList hk
-  have hl1 := BitString.length_of_mem_support_uniformList hiv₁
-  obtain rfl := take_n_eq_left_of_take_two_mul_eq hl1
-    (BitString.length_of_mem_support_uniformList hiv₂) heq
-  simp only [List.length_replicate, Nat.div_self hn, ctrWordKeystream, List.range_one,
-    List.flatMap_singleton] at heq
-  set f0 := family k (ctrWordCounter n iv₁ 0)
-  have hfL : f0.length = n :=
-    (hlen k _ ((length_ctrWordCounter n iv₁ 0).trans hkL.symm)).trans hkL
-  rw [List.take_of_length_le (by simp [hl1, hfL]; omega),
-    List.take_of_length_le (by simp [hl1, hfL]; omega), ← hfL,
-    List.append_cancel_left_eq, BitString.zipWith_xor_replicate_false_right] at heq
-  exact BitString.zipWith_xor_replicate_true_ne_right f0 (List.ne_nil_of_length_pos (by omega)) heq
-
 /-- **Original word-level `2`-query IV-collision exact advantage:** for `1 ≤ n` and every
 length-preserving `n`-bit-keyed function `family`, the strict oracle-PPT `2`-query distinguisher
 `SymmetricCipher.detCPAAdversary (fun n => 2 * n)` (`isOraclePPT_detCPAAdversary`) achieves exact
@@ -556,8 +517,23 @@ theorem advantage_ctrWordCPAGame_detCPAAdversary_eq
       (ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
         (ctrWordEncrypt family) (SymmetricCipher.detCPAAdversary (fun m => 2 * m)) true n)) =
       ((2 : ℝ≥0) ^ n)⁻¹ := by
-  rw [eval_detCPAAdversary_true hlen hn, Game.advantage_pure_false,
-    succProbability_detCPAAdversary_false]
+  refine (congrArg (nnDist _) (Game.succProbability_eq_zero_of_support fun b hb => ?_)).trans
+    (by simp [succProbability_detCPAAdversary_false])
+  supp_cases hb [eval_detCPAAdversary_ctrWordEncrypt] with ⟨k, hk, iv₁, hiv₁, iv₂, hiv₂, rfl⟩
+  refine beq_eq_false_iff_ne.mpr fun heq => ?_
+  have hkL := BitString.length_of_mem_support_uniformList hk
+  have hl1 := BitString.length_of_mem_support_uniformList hiv₁
+  obtain rfl := take_n_eq_left_of_take_two_mul_eq hl1
+    (BitString.length_of_mem_support_uniformList hiv₂) heq
+  simp only [List.length_replicate, Nat.div_self hn, ctrWordKeystream, List.range_one,
+    List.flatMap_singleton] at heq
+  set f0 := family k (ctrWordCounter n iv₁ 0)
+  have hfL : f0.length = n :=
+    (hlen k _ ((length_ctrWordCounter n iv₁ 0).trans hkL.symm)).trans hkL
+  rw [List.take_of_length_le (by simp [hl1, hfL]; omega),
+    List.take_of_length_le (by simp [hl1, hfL]; omega), ← hfL,
+    List.append_cancel_left_eq, BitString.zipWith_xor_replicate_false_right] at heq
+  exact BitString.zipWith_xor_replicate_true_ne_right f0 (List.ne_nil_of_length_pos (by omega)) heq
 
 end TwoQueryIVCollision
 
@@ -602,22 +578,6 @@ theorem queriesSatisfy_ctrZeroBlockAdversary (n : ℕ) (aux : List Bool) :
     (OracleComp.queriesSatisfy_map_iff _ _).mpr <|
       ProbOracleComp.QueriesSatisfy.query (by dsimp only; enc_len)
 
-private theorem eval_ctrZeroBlockAdversary_eq {n : ℕ} (hn : 1 ≤ n) (bit : Bool) :
-    ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
-        (ctrWordEncrypt ctrZeroKeystreamFamily) ctrZeroBlockAdversary bit n) =
-      PMF.pure (!bit) := by
-  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  simp only [symmetricCPAGameOn, ctrZeroBlockAdversary, symmetricCPAReplyOn_encProd,
-    blockPairValid, List.length_replicate, beq_self_eq_true, Nat.mod_self, Bool.and_self,
-    ↓reduceIte, ctrWordEncrypt, ivStreamEncrypt, ivModeEncrypt, BitString.eval_sampleList,
-    runWith_norm, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun k _ =>
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun iv hiv => ?_
-  have hivL := BitString.length_of_mem_support_uniformList hiv
-  cases bit <;>
-    simp [Nat.div_self hn, ctrWordKeystream, ctrZeroKeystreamFamily, length_ctrWordCounter, hivL,
-      List.replicate_succ]
-
 /-- Against `ctrZeroKeystreamFamily`, `ctrZeroBlockAdversary` achieves exact CPA advantage `1`
 for every `1 ≤ n`. -/
 theorem advantage_ctrWordCPAGame_ctrZeroBlockAdversary_eq_one {n : ℕ} (hn : 1 ≤ n) :
@@ -626,8 +586,17 @@ theorem advantage_ctrWordCPAGame_ctrZeroBlockAdversary_eq_one {n : ℕ} (hn : 1 
         (ctrWordEncrypt ctrZeroKeystreamFamily) ctrZeroBlockAdversary false n))
       (ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
         (ctrWordEncrypt ctrZeroKeystreamFamily) ctrZeroBlockAdversary true n)) = 1 := by
-  rw [eval_ctrZeroBlockAdversary_eq hn false, eval_ctrZeroBlockAdversary_eq hn true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hout => ?_) (fun _ hout => ?_)
+  all_goals
+    supp_cases hout [symmetricCPAGameOn, ctrZeroBlockAdversary, symmetricCPAReplyOn_encProd,
+      blockPairValid, List.length_replicate, beq_self_eq_true, Nat.mod_self, Bool.and_self,
+      ctrWordEncrypt, ivStreamEncrypt, ivModeEncrypt, BitString.eval_sampleList,
+      runWith_norm] with ⟨_, -, _, ⟨_, ⟨iv, hiv, rfl⟩, rfl⟩, rfl⟩
+    have hivL := BitString.length_of_mem_support_uniformList hiv
+    simp [Nat.div_self hn, ctrWordKeystream, ctrZeroKeystreamFamily, length_ctrWordCounter, hivL,
+      List.replicate_succ]
 
 /-- **Original PRF-necessity refutation:** `ctrWordEncrypt ctrZeroKeystreamFamily` fails asymptotic
 `SymmetricINDCPAOn`, showing that the PRF premise cannot be dropped from
@@ -660,11 +629,8 @@ exact CPA advantage `1` in a single `2`-block query at every `1 ≤ n`. -/
 theorem advantage_ctrCpaGame_ctrConstCounter_eq_one {n : ℕ} {Key : Type} [Fintype Key]
     [Nonempty Key] (F : Key → BitString n → BitString n) (hn : 1 ≤ n) :
     Game.advantage (ctrCpaGame ctrConstCounter F 2 false (ctrRepeatBlockAdversary n))
-        (ctrCpaGame ctrConstCounter F 2 true (ctrRepeatBlockAdversary n)) = 1 := by
-  have heval := eval_ctrTypedFirstLastAdversary_eq (k := 1) ctrConstCounter F hn le_rfl
-    (fun _ => rfl)
-  rw [ctrRepeatBlockAdversary, heval false, heval true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
+        (ctrCpaGame ctrConstCounter F 2 true (ctrRepeatBlockAdversary n)) = 1 :=
+  advantage_ctrTypedFirstLastAdversary_eq_one (k := 1) ctrConstCounter F hn le_rfl (fun _ => rfl)
 
 end NecessaryConditionBreaks
 

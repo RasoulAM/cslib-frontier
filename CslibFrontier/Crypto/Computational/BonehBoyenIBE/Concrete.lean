@@ -13,8 +13,8 @@ public import CslibFrontier.Crypto.Computational.Pairing.ControlConcrete
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Computational.BonehBoyenIBE.Efficiency
 import CslibFrontier.Crypto.Computational.BonehBoyenIBE.Security
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -432,55 +432,6 @@ private theorem eval_bb1ZeroQueryDLogAdversary_ct
     rw [beq_eq_false_iff_ne.2 hne]
   · simp only [↓reduceIte, hx₁, P.GT.add_encode, beq_self_eq_true]
 
-private theorem eval_bb1ZeroQueryDLogAdversary
-    (P : BiDecodablePairingGroupFamily) (decDesc : PartialDecoder P.G₀.encDesc)
-    (gen : ℕ → ProbComp P.G₀.Desc) {isElemT : P.G₀.Desc × List Bool → Bool}
-    (hTcomplete : ∀ d (x : P.GT.Carrier d), isElemT (d, P.GT.encode d x) = true)
-    {m₀ m₁ : P.G₀.Desc → List Bool} {decodeG1Exp : P.G₀.Desc × List Bool → ℕ} (n : ℕ)
-    (hExp : ∀ d ∈ (ProbComp.eval (gen n)).support, ∀ s : ZMod (P.G₀.order d),
-      (decodeG1Exp (d, P.G₁.encode d (s • P.G₁.generator d)) : ZMod (P.G₀.order d)) = s)
-    (hmGt : ∀ d ∈ (ProbComp.eval (gen n)).support,
-      ∃ x₀ x₁ : P.GT.Carrier d, x₀ ≠ x₁ ∧ m₀ d = P.GT.encode d x₀ ∧ m₁ d = P.GT.encode d x₁)
-    (bit : Bool) :
-    ProbComp.eval (Encryption.privateIBEGameOn (bb1Valid P decDesc isElemT)
-        (bb1WordIBE P decDesc isElemT gen)
-        (bb1ZeroQueryDLogAdversary P.toPairingGroupFamily decDesc m₀ m₁
-          decodeG1Exp).toAdaptive.toPrivate bit n) =
-      PMF.pure bit := by
-  rw [Encryption.eval_privateIBEGameOn_toAdaptive]
-  simp only [bb1ZeroQueryDLogAdversary, ProbComp.eval_pure, PMF.pure_bind, ProbComp.eval_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  simp only [bb1WordIBE, ProbComp.eval_bind, ProbComp.eval_pure] at hkeys
-  supp_cases hkeys with ⟨d, hd, a, -, b, -, δ, -, hkeysEq⟩
-  obtain ⟨x₀, x₁, hxne, hx₀, hx₁⟩ := hmGt d hd
-  have hm₀v : isElemT (d, m₀ d) = true := hx₀ ▸ hTcomplete d x₀
-  have hm₁v : isElemT (d, m₁ d) = true := hx₁ ▸ hTcomplete d x₁
-  have h0 : isCanonicalIdWord (P.G₀.order d) (encNat 0) = true := by
-    simpa only [ZMod.val_zero] using isCanonicalIdWord_encNat_val (q := P.G₀.order d) 0
-  have hmbit : isElemT (d, if bit then m₁ d else m₀ d) = true := by cases bit <;> simp [hm₀v, hm₁v]
-  have hdecMPK : (decBB1MPK P.toPairingGroupFamily decDesc).decode
-      (bb1MPKWord P.toPairingGroupFamily d a b δ) =
-      some (d, P.G₁.encode d ((a : ZMod (P.G₀.order d)) • P.G₁.generator d),
-        P.G₁.encode d ((δ : ZMod (P.G₀.order d)) • P.G₁.generator d),
-        P.GT.encode d (((a : ZMod (P.G₀.order d)) * b) • P.GT.generator d)) :=
-    PartialDecoder.decode_enc _ _
-  have hvalid : bb1Valid P decDesc isElemT n
-      (bb1MPKWord P.toPairingGroupFamily d a b δ) (encNat 0, m₀ d) (encNat 0, m₁ d) = true := by
-    simp only [bb1Valid_bb1MPKWord, hTcomplete, beq_self_eq_true, h0, hm₀v, hm₁v, Bool.and_self]
-  rw [hkeysEq]
-  simp only [hdecMPK, OracleComp.run_interpret_pure, ProbComp.eval_pure, PMF.pure_bind, hvalid,
-    ↓reduceIte, ProbComp.eval_bind]
-  rw [eval_bb1WordIBE_encrypt P decDesc isElemT gen n d a b δ (hTcomplete d _) h0 hmbit,
-    PMF.bind_map]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun s _ => ?_
-  simp only [PartialDecoder.decode_enc, OracleComp.run_interpret_pure,
-    ProbComp.eval_pure, PMF.pure_bind, List.contains_nil, Bool.not_false, Bool.and_true,
-    Function.comp_def, P.GT.smul_encode]
-  congr 1
-  simpa only [bb1MPKOf] using
-    eval_bb1ZeroQueryDLogAdversary_ct P.toPairingGroupFamily (a := a) (b := b) (δ := δ)
-      (hExp d hd) hxne hx₀ hx₁ bit s
-
 /-- `bb1ZeroQueryDLogAdversary` achieves exact selective advantage `1`. -/
 theorem advantage_bb1ZeroQueryDLogAdversary_eq_one
     (P : BiDecodablePairingGroupFamily) (decDesc : PartialDecoder P.G₀.encDesc)
@@ -501,9 +452,35 @@ theorem advantage_bb1ZeroQueryDLogAdversary_eq_one
         (bb1ZeroQueryDLogAdversary P.toPairingGroupFamily decDesc m₀ m₁
           decodeG1Exp).toAdaptive.toPrivate true n)) =
       1 := by
-  rw [eval_bb1ZeroQueryDLogAdversary P decDesc gen hTcomplete n hExp hmGt false,
-    eval_bb1ZeroQueryDLogAdversary P decDesc gen hTcomplete n hExp hmGt true]
-  simp [Game.succProbability]
+  suffices hbit : ∀ bit : Bool, ∀ out ∈ (ProbComp.eval (Encryption.privateIBEGameOn
+      (bb1Valid P decDesc isElemT) (bb1WordIBE P decDesc isElemT gen)
+      (bb1ZeroQueryDLogAdversary P.toPairingGroupFamily decDesc m₀ m₁
+        decodeG1Exp).toAdaptive.toPrivate bit n)).support, out = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (hbit false) (hbit true)
+  intro bit out hout
+  supp_cases hout [Encryption.eval_privateIBEGameOn_toAdaptive, bb1ZeroQueryDLogAdversary] with
+    ⟨keys, hkeys, _, hout₁, hout⟩
+  supp_cases hkeys [bb1WordIBE] with ⟨d, hd, a, -, b, -, δ, -, rfl⟩
+  obtain ⟨x₀, x₁, hxne, hx₀, hx₁⟩ := hmGt d hd
+  have hm₀v : isElemT (d, m₀ d) = true := hx₀ ▸ hTcomplete d x₀
+  have hm₁v : isElemT (d, m₁ d) = true := hx₁ ▸ hTcomplete d x₁
+  have h0 : isCanonicalIdWord (P.G₀.order d) (encNat 0) = true := by
+    simpa only [ZMod.val_zero] using isCanonicalIdWord_encNat_val (q := P.G₀.order d) 0
+  have hmbit : isElemT (d, if bit then m₁ d else m₀ d) = true := by cases bit <;> simp [hm₀v, hm₁v]
+  have hdecMPK : (decBB1MPK P.toPairingGroupFamily decDesc).decode
+      (bb1MPKWord P.toPairingGroupFamily d a b δ) =
+      some (d, P.G₁.encode d ((a : ZMod (P.G₀.order d)) • P.G₁.generator d),
+        P.G₁.encode d ((δ : ZMod (P.G₀.order d)) • P.G₁.generator d),
+        P.GT.encode d (((a : ZMod (P.G₀.order d)) * b) • P.GT.generator d)) :=
+    PartialDecoder.decode_enc _ _
+  supp_cases hout₁ [hdecMPK, OracleComp.run_interpret_pure] with rfl
+  supp_cases hout [bb1Valid_bb1MPKWord, hTcomplete, beq_self_eq_true, h0, hm₀v, hm₁v, Bool.and_self,
+    eval_bb1WordIBE_encrypt P decDesc isElemT gen n d a b δ (hTcomplete d _) h0 hmbit] with
+    ⟨_, ⟨s, -, rfl⟩, _, hout₂, rfl⟩
+  supp_cases hout₂ [hdecMPK, PartialDecoder.decode_enc, OracleComp.run_interpret_pure] with rfl
+  simpa only [bb1MPKOf, List.contains_nil, Bool.not_false, Bool.and_true, P.GT.smul_encode] using
+    eval_bb1ZeroQueryDLogAdversary_ct P.toPairingGroupFamily (a := a) (b := b) (δ := δ)
+      (hExp d hd) hxne hx₀ hx₁ bit s
 
 /-- Any concrete resource predicate `Within` admitting `bb1ZeroQueryDLogAdversary` at `(n, r)`
 cannot satisfy `Game.IndistinguishableWithin` below `1`. -/
