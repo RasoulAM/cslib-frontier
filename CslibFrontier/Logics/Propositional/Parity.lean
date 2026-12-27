@@ -11,14 +11,15 @@ public import CslibFrontier.Foundations.Data.BitString.Flip
 public import CslibFrontier.Foundations.Data.BitString.Parity
 public import CslibFrontier.Foundations.Data.BitString.PartialAssignment
 public import CslibFrontier.Logics.Propositional.DNF
+import CslibFrontier.Logics.Propositional.DNF.Separation
 
 /-!
 # Normal forms for parity
 
 An input `x` of a Boolean function `g` is an *isolated true input* when `g x` is true and `g` is
-false at every neighbour of `x`. A term of a formula in disjunctive normal form computing `g` that
-holds at an isolated true input mentions every variable, since flipping an unmentioned variable
-would keep it true; so it holds at no other input. Hence such a formula has at least as many terms
+false at every neighbour of `x`. Between two distinct isolated true inputs there is a false
+neighbour obtained by flipping a bit where they differ. The subcube bound
+(`Cslib.Logic.PL.DNF.card_le_length_of_pairwise_separated`) therefore gives at least as many terms
 as `g` has isolated true inputs (`DNF.card_isolatedInputs_le_length`), and dually a formula in
 conjunctive normal form has at least as many clauses as isolated false inputs. Every input is
 isolated for parity (`BitString.card_isolatedInputs_parity`), so its normal forms on `n ≥ 1` bits
@@ -72,24 +73,14 @@ computes. -/
 theorem DNF.card_isolatedInputs_le_length {g : BitString n → Bool} {D : DNF (Fin n)}
     (hD : ∀ x, D.eval x = g x) :
     #(BitString.isolatedInputs g true) ≤ D.length := by
-  set S := BitString.isolatedInputs g true
-  have hchoose : ∀ x ∈ S, ∃ t ∈ D, t.eval x = true :=
-    fun x hx => (DNF.eval_eq_true_iff x D).1 ((hD x).trans (BitString.mem_isolatedInputs.1 hx).1)
-  choose! T hT hTx using hchoose
-  have hall (x) (hx : x ∈ S) (i : Fin n) : ∃ b, (i, b) ∈ T x := by
-    by_contra! h'
-    have hflip : (T x).eval (update x i !x i) = true :=
-      (Term.eval_update_of_forall_ne (fun l hl hli => h' l.2 (hli ▸ hl)) x _).trans (hTx x hx)
-    exact Bool.false_ne_true ((by simpa using (BitString.mem_isolatedInputs.1 hx).2 i :
-      g (update x i !x i) = false) ▸ (hD _).symm.trans
-        ((DNF.eval_eq_true_iff _ D).2 ⟨T x, hT x hx, hflip⟩))
-  have hinj : Set.InjOn T S := fun x hx y hy hxy => funext fun i =>
-    let ⟨_, hb⟩ := hall x hx i
-    ((Term.eval_eq_true_iff x _).1 (hTx x hx) _ hb).trans
-      ((Term.eval_eq_true_iff y _).1 (hTx y hy) _ (hxy ▸ hb)).symm
-  exact (card_image_of_injOn hinj).symm.trans_le ((card_le_card fun _ ht =>
-    let ⟨x, hx, htx⟩ := mem_image.1 ht
-    List.mem_toFinset.2 (htx ▸ hT x hx)).trans (List.toFinset_card_le D))
+  rw [← Fintype.card_coe]
+  refine card_le_length_of_pairwise_separated (D := D) (fun x => x.val)
+    (fun a => (hD _).trans (BitString.mem_isolatedInputs.mp a.property).1) ?_
+  intro a b hab
+  obtain ⟨i, hi⟩ := Function.ne_iff.mp (show a.val ≠ b.val from fun h => hab (Subtype.ext h))
+  refine ⟨update a.val i (!a.val i), ?_, fun k hk => ?_⟩
+  · exact (hD _).trans ((BitString.mem_isolatedInputs.mp a.property).2 i)
+  · exact update_of_ne (show k ≠ i from fun h => hi (h ▸ hk)) _ _
 
 /-- **A formula in conjunctive normal form has a clause per isolated false input** of the function
 it computes: its negation is a formula in disjunctive normal form for the negated function. -/
