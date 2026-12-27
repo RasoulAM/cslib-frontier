@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.ICSignature
 public import Mathlib.Algebra.Field.ZMod
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -151,13 +152,8 @@ theorem advantage_icUnblindedCheckGame_eq_one (q : ℕ → ℕ) [∀ n, NeZero (
     Game.advantage
       (icUnblindedCheckGame q s₁ (icUnblindedTagDistinguisher q s₁) n)
       (icUnblindedCheckGame q s₂ (icUnblindedTagDistinguisher q s₁) n) = 1 := by
-  have h1 : icUnblindedCheckGame q s₁ (icUnblindedTagDistinguisher q s₁) n = PMF.pure true := by
-    simp only [icUnblindedCheckGame, icUnblindedTagDistinguisher, ProbComp.eval_bind,
-      ProbComp.eval_uniform, ProbComp.eval_pure, decide_true, PMF.bind_const]
-  have h2 : icUnblindedCheckGame q s₂ (icUnblindedTagDistinguisher q s₁) n = PMF.pure false := by
-    simp only [icUnblindedCheckGame, icUnblindedTagDistinguisher, ProbComp.eval_bind,
-      ProbComp.eval_uniform, ProbComp.eval_pure, decide_eq_false hne.symm, PMF.bind_const]
-  rw [h1, h2, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_ <;>
+    simp [icUnblindedCheckGame, icUnblindedTagDistinguisher, hne.symm]
 
 /-! ### 2. Single-vector and batched unit-key unforgeability (`Game.SuccWithin`) -/
 
@@ -293,10 +289,9 @@ theorem succProbability_dealerCheckZeroChallengeGame_const (q : ℕ → ℕ)
     (sig : ∀ n, Signature (ZMod (q n))) (check : ∀ n, CheckVec (ZMod (q n))) (n : ℕ) :
     Game.succProbability
         (dealerCheckZeroChallengeGame q sig check (dealerCheckConstCheatAdv q) n) = 1 := by
-  have hok : dealerCheckAccept (sig n) (⟨0, 0⟩ : Signature (ZMod (q n))) (check n) 0 0 = true := by
-    simp only [dealerCheckAccept, CheckVec.Verify, zero_mul, add_zero, decide_true]
-  simp only [Game.succProbability_eq_one_iff, dealerCheckZeroChallengeGame,
-    dealerCheckConstCheatAdv, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, hok]
+  exact Game.succProbability_eq_one_of_support (by
+    simp [dealerCheckZeroChallengeGame, dealerCheckConstCheatAdv, dealerCheckAccept,
+      CheckVec.Verify])
 
 /-- Real transcript distinguishing game for the dealer consistency check. -/
 noncomputable def dealerCheckTranscriptRealGame (q : ℕ → ℕ) [∀ n, NeZero (q n)]

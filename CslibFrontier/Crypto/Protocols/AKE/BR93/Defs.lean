@@ -16,8 +16,8 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.De
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Inductive
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
 public import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -618,30 +618,18 @@ present), calls `test` on session `0`, and accepts iff a key is returned (`!repl
 theorem isOraclePPT_unauthDHMitmAdv : IsOraclePPT encBool unauthDHMitmAdv := by
   realize_ppt [unauthDHMitmAdv]
 
-/-- Evaluating `unauthDHMitmAdv` against `unauthDH` yields `PMF.pure true` in `br93RealGame` and
-`PMF.pure false` in `br93IdealGame`. -/
-private theorem eval_br93Game_unauthDHMitmAdv (F : PrimeOrderGroupFamily)
-    (setup : ℕ → PMF F.Desc) (ideal : Bool) (n : ℕ) :
-    br93Game (unauthDH F) setup ideal unauthDHMitmAdv n = PMF.pure (!ideal) := by
-  simp only [br93Game, unauthDH, unauthDHMitmAdv, ProbComp.eval_pure, PMF.pure_bind]
-  rw [← PMF.bind_const (setup n) (PMF.pure (!ideal))]
-  refine congrArg (PMF.bind (setup n)) (funext fun d => ?_)
-  simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
-    ProbOracleComp.runWith_pure, pmf_norm, br93Challenger, BR93State.finishSlot,
-    BR93State.testCheck, decBR93FinishReq.decode_enc, decBR93SessionRef.decode_enc,
-    BR93State.getSlot, BR93State.slots, BR93State.hasPartnerRevealed, BR93State.isAuthenticated,
-    List.nil_append, Prod.map]
-  cases ideal with
-  | false => simp [encSilentOption_some, PMF.bind_const]
-  | true => simp [encSilentOption_none, PMF.bind_const]
-
 /-- **Exact advantage-`1` active MITM attack on `unauthDH`**: `unauthDHMitmAdv` distinguishes real
 and ideal BR93 games of `unauthDH` with advantage `1` at every security parameter `n`. -/
 theorem br93Advantage_unauthDHMitmAdv (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) (n : ℕ) :
     br93Advantage (unauthDH F) setup unauthDHMitmAdv n = 1 := by
-  simp [br93Advantage, br93RealGame, br93IdealGame, eval_br93Game_unauthDHMitmAdv,
-    Game.advantage_pure_false, Game.succProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_ <;>
+  · simp only [br93RealGame, br93IdealGame, br93Game, unauthDH, unauthDHMitmAdv,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, br93Challenger, BR93State.finishSlot, BR93State.testCheck,
+      decBR93FinishReq.decode_enc, decBR93SessionRef.decode_enc, BR93State.getSlot,
+      BR93State.slots, BR93State.hasPartnerRevealed, BR93State.isAuthenticated]
+    simp [encSilentOption_some, encSilentOption_none]
 
 /-- Unauthenticated ephemeral Diffie–Hellman is not BR93-secure for any prime-order group family
 and any setup distribution. -/

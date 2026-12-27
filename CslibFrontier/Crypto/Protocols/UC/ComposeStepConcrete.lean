@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.SSP.Basic
 import CslibFrontier.Crypto.Protocols.UC.ExecutionConcrete
 import CslibFrontier.Crypto.Protocols.UC.MachineClosenessConcrete
@@ -807,28 +808,6 @@ theorem isQueryBounded_batchQueryDist {qs : List Unit} (hne : qs ≠ []) :
     ((isQueryBounded_queryNetAll (R := Bool) qs.tail).bind fun _ =>
       OracleComp.IsCostBounded.query (cost := fun _ => 1) _)
 
-private theorem eval_thresholdNetProto_batchQueryDist {qs : List Unit} (hne : qs ≠ []) (κ : ℕ)
-    (C : Finset (Fin 1)) :
-    ((thresholdNetProto qs.length κ C).run (batchQueryDist qs)).eval = PMF.pure true := by
-  let M : Machine OracleSpec.empty (protocolSpec 1 Unit Bool Unit Bool) :=
-    { State := ℕ, init := pure 0
-      handle | .inl _ => fun s => pure (none, s)
-             | .inr _ => fun s => pure (decide (qs.length ≤ s + 1), s + 1) }
-  have hbatch : M.runFrom (liftNet (queryNetAll (R := Bool) qs.tail)) 0 =
-      pure ((), qs.tail.length) :=
-    (runFrom_liftNet_queryNetAll M
-      (fun _ s => (decide (qs.length ≤ s + 1), s + 1)) (fun _ _ => rfl) qs.tail 0).trans <|
-      congrArg (fun k => pure ((), k)) (by
-        rw [← List.foldl_map (f := fun _ => (1 : ℕ)) (g := (· + ·))]
-        simp [← List.sum_eq_foldl])
-  have hlen : qs.length ≤ qs.tail.length + 1 := by
-    cases qs <;> simp_all
-  change (M.run (batchQueryDist qs)).eval = PMF.pure true
-  rw [Machine.eval_run_eq_bind_closeEval]
-  uc_norm [show M.init = pure 0 from rfl]
-  rw [batchQueryDist, runFrom_liftNet_bind_of_pure M _ hbatch]
-  uc_norm [M, liftNet, queryNet, StateT.run, decide_eq_true hlen]
-
 /-- **`queryNetAll` batching `= 1` separation:** at `k = qs.length` (`qs ≠ []`), `batchQueryDist
 qs` (`qs.length` queries) separates `zeroNetProto` and `thresholdNetProto qs.length` with exact
 `Game.advantage = 1`. -/
@@ -837,13 +816,29 @@ theorem advantage_batchQueryDist_eq_one {qs : List Unit} (hne : qs ≠ []) (κ :
     Game.advantage
       ((zeroNetProto κ C).run (batchQueryDist qs)).eval
       ((thresholdNetProto qs.length κ C).run (batchQueryDist qs)).eval = 1 := by
-  have hzero : ((zeroNetProto κ C).run (batchQueryDist qs)).eval = PMF.pure false := by
-    have hinit : (zeroNetProto κ C).init = pure () := rfl
-    rw [Machine.eval_run_eq_bind_closeEval]
-    uc_norm [hinit, batchQueryDist, liftNet, queryNet, zeroNetProto, StateT.run]
-    exact PMF.bind_const _ _
-  rw [hzero, eval_thresholdNetProto_batchQueryDist hne κ C]
-  simp [Game.advantage, Game.succProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) (fun b hb => ?_)
+  · rw [Machine.eval_run_eq_bind_closeEval] at hb
+    uc_norm [show (zeroNetProto κ C).init = pure () from rfl, batchQueryDist, liftNet, queryNet,
+      zeroNetProto, StateT.run] at hb
+    simpa using hb
+  · let M : Machine OracleSpec.empty (protocolSpec 1 Unit Bool Unit Bool) :=
+      { State := ℕ, init := pure 0
+        handle | .inl _ => fun s => pure (none, s)
+               | .inr _ => fun s => pure (decide (qs.length ≤ s + 1), s + 1) }
+    have hbatch : M.runFrom (liftNet (queryNetAll (R := Bool) qs.tail)) 0 =
+        pure ((), qs.tail.length) :=
+      (runFrom_liftNet_queryNetAll M
+        (fun _ s => (decide (qs.length ≤ s + 1), s + 1)) (fun _ _ => rfl) qs.tail 0).trans <|
+        congrArg (fun k => pure ((), k)) (by
+          rw [← List.foldl_map (f := fun _ => (1 : ℕ)) (g := (· + ·))]
+          simp [← List.sum_eq_foldl])
+    have hlen : qs.length ≤ qs.tail.length + 1 := by cases qs <;> simp_all
+    change b ∈ (M.run (batchQueryDist qs)).eval.support at hb
+    rw [Machine.eval_run_eq_bind_closeEval] at hb
+    uc_norm [show M.init = pure 0 from rfl] at hb
+    rw [batchQueryDist, runFrom_liftNet_bind_of_pure M _ hbatch] at hb
+    uc_norm [M, liftNet, queryNet, StateT.run, decide_eq_true hlen] at hb
+    simpa using hb
 
 /-- Stateless `2`-party ideal functionality returning `some false` on every party input. -/
 @[expose] def zeroIdealFunc : IdealFunctionality 2 Unit Bool Unit Unit where
@@ -860,18 +855,6 @@ party `1`. -/
   onInput i _ := pure (some (decide (i = 0)))
   onBackdoor _ := pure ()
 
-private theorem advantage_party0_eq_one_of_eval {C : Finset (Fin 2)} (κ : ℕ)
-    (prog : ProbOracleComp (protocolSpec 2 Unit Bool (RoutedNetQ 2 Unit Unit)
-      (RoutedNetR Bool Unit)) Bool)
-    (heval : ∀ (F : IdealFunctionality 2 Unit Bool Unit Unit) (s0 : F.State),
-      F.init κ C = pure s0 → ∀ b, (F.onInput 0 ()).run s0 = pure (some b, s0) →
-        ((corruptRouter C (F.toProtocol κ C)).run prog).eval = PMF.pure b) :
-    Game.advantage
-      ((corruptRouter C (zeroIdealFunc.toProtocol κ C)).run prog).eval
-      ((corruptRouter C (partyZeroBitFunc.toProtocol κ C)).run prog).eval = 1 := by
-  rw [heval zeroIdealFunc () rfl false rfl, heval partyZeroBitFunc () rfl true rfl]
-  simp [Game.advantage, Game.succProbability]
-
 /-- **Corrupt-routing `= 1` separation on the adversary-routed net port:** when `0 ∈ C`, `1` query
 `.inl (0, ())` on `liftNet` distinguishes `zeroIdealFunc` from `partyZeroBitFunc` with exact
 `Game.advantage = 1` (whereas when `0 ∉ C`, they are `0`-error indistinguishable on the entire
@@ -885,13 +868,13 @@ theorem advantage_party0_mem_eq_one {C : Finset (Fin 2)} (hC : (0 : Fin 2) ∈ C
         return match r with | .inl (some b) => b | _ => false)
     Game.advantage
       ((corruptRouter C (zeroIdealFunc.toProtocol κ C)).run prog).eval
-      ((corruptRouter C (partyZeroBitFunc.toProtocol κ C)).run prog).eval = 1 :=
-  advantage_party0_eq_one_of_eval κ _ fun F s0 hs b hres => by
-    rw [Machine.eval_run_eq_bind_closeEval]
-    uc_norm! [show (corruptRouter C (F.toProtocol κ C)).init = pure s0 from hs, liftNet, queryNet,
-      corruptRouter_handle_inr_inl_of_mem C _ hC,
-      show (((F.toProtocol κ C).handle (.inl (0, ()))).run s0) =
-        ProbOracleComp.sample (pure (some b, s0)) from congrArg ProbOracleComp.sample hres]
+      ((corruptRouter C (partyZeroBitFunc.toProtocol κ C)).run prog).eval = 1 := by
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+  · intro b hb
+    rw [Machine.eval_run_eq_bind_closeEval] at hb
+    uc_norm! [corruptRouter, routeNet, IdealFunctionality.toProtocol, zeroIdealFunc,
+      partyZeroBitFunc, liftNet, queryNet, hC, ↓reduceIte] at hb
+    simpa [StateT.run, Machine.closeEval_pure] using hb
 
 /-- **Honest-party `= 1` separation on `corruptRouter`:** when `0 ∉ C`, `1` query `queryParty 0
 ()` separates `zeroIdealFunc` from `partyZeroBitFunc` with exact `Game.advantage = 1` (whereas when
@@ -902,13 +885,13 @@ theorem advantage_party0_notMem_eq_one {C : Finset (Fin 2)} (hC : (0 : Fin 2) �
       queryParty 0 () >>= fun r => pure (r.getD false)
     Game.advantage
       ((corruptRouter C (zeroIdealFunc.toProtocol κ C)).run prog).eval
-      ((corruptRouter C (partyZeroBitFunc.toProtocol κ C)).run prog).eval = 1 :=
-  advantage_party0_eq_one_of_eval κ _ fun F s0 hs b hres => by
-    rw [Machine.eval_run_eq_bind_closeEval]
-    uc_norm! [show (corruptRouter C (F.toProtocol κ C)).init = pure s0 from hs, queryParty,
-      corruptRouter_handle_inl_of_notMem C _ hC,
-      show (((F.toProtocol κ C).handle (.inl (0, ()))).run s0) =
-        ProbOracleComp.sample (pure (some b, s0)) from congrArg ProbOracleComp.sample hres]
+      ((corruptRouter C (partyZeroBitFunc.toProtocol κ C)).run prog).eval = 1 := by
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+  · intro b hb
+    rw [Machine.eval_run_eq_bind_closeEval] at hb
+    uc_norm! [corruptRouter, IdealFunctionality.toProtocol, zeroIdealFunc, partyZeroBitFunc,
+      queryParty, hC, ↓reduceIte] at hb
+    simpa [StateT.run, Machine.closeEval_pure] using hb
 
 end Sharpness
 

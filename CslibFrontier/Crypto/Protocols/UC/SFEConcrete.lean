@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.SFE
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.Norm
 
 /-!
@@ -184,35 +185,6 @@ theorem sfeOutputDistNetProg_isQueryBounded {n : ℕ} {In Out : Type} [Decidable
     (OracleComp.IsCostBounded.query _).bind fun _ =>
       OracleComp.IsCostBounded.pure _ 0).mono (by simp)
 
-private theorem sfeNetworkGame_outputDist_eval {n : ℕ} {In Out : Type} [DecidableEq Out]
-    {C : Finset (Fin n)} {f : (Fin n → In) → (Fin n → Out)} {iC : Fin n} (hiC : iC ∈ C)
-    (expectedOut : Out) (x : Fin n → In) (delivered : Fin n → Bool) (z : ℕ → List Bool) (κ : ℕ) :
-    sfeNetworkGame C f
-        { inputs := fun i => some (x i), delivered := delivered, aborted := false } z
-        (sfeOutputDistNetProg iC expectedOut) κ =
-      PMF.pure (decide (f x iC = expectedOut)) := by
-  set s0 : SFEState n In := { inputs := fun i => some (x i), delivered := delivered }
-  let s1 : SFEState n In := { s0 with delivered := Function.update delivered iC true }
-  have h1 :
-      ((corruptRouter C ((fsfe f).toProtocol κ C)).handle (.inr (.inr (.deliver iC)))).run s0 =
-        pure (.inr .ack, s1) := by
-    rw [corruptRouter_fsfe_handle_inr_run]
-    simp only [SFEState.backdoor, SFEState.allSubmitted, s0, s1, Option.isSome_some, implies_true,
-      Bool.not_false, decide_true, Bool.and_self, ↓reduceIte]
-    rfl
-  have h2 : ((corruptRouter C ((fsfe f).toProtocol κ C)).handle (.inr (.inl (iC, .query)))).run s1 =
-      pure (.inl (some (.output (f x iC))), s1) := by
-    rw [corruptRouter_fsfe_handle_inl_run f κ hiC]
-    simp only [SFEState.input, SFEState.partyOutput, SFEState.eval?, s0, s1, Function.update_self,
-      Option.isSome_some, implies_true, ↓reduceIte, ↓reduceDIte, Option.get_some, Option.map_some]
-    rfl
-  dsimp only [sfeNetworkGame, sfeOutputDistNetProg, liftNet, queryNet]
-  uc_norm
-  rw [h1]
-  uc_norm
-  rw [h2]
-  uc_norm
-
 /-- When `f x₁ iC ≠ f x₂ iC` for some corrupted `iC ∈ C` (before abort), `sfeOutputDistNetProg`
 achieves distinguishing advantage `1` on `sfeNetworkGame`. -/
 theorem advantage_sfeNetworkGame_outputDist {n : ℕ} {In Out : Type} [DecidableEq Out]
@@ -224,7 +196,11 @@ theorem advantage_sfeNetworkGame_outputDist {n : ℕ} {In Out : Type} [Decidable
         (sfeOutputDistNetProg iC (f x₁ iC)) κ)
       (sfeNetworkGame C f { inputs := fun i => some (x₂ i), delivered, aborted := false } z
         (sfeOutputDistNetProg iC (f x₁ iC)) κ) = 1 := by
-  rw [sfeNetworkGame_outputDist_eval hiC, sfeNetworkGame_outputDist_eval hiC]
-  simp [Game.advantage, Game.succProbability, hne.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_ <;>
+  · intro b hb
+    uc_norm! [sfeNetworkGame, sfeOutputDistNetProg, liftNet, queryNet,
+      corruptRouter_fsfe_handle_inr_run, corruptRouter_fsfe_handle_inl_run f κ hiC] at hb
+    simpa [SFEState.backdoor, SFEState.allSubmitted, SFEState.input, SFEState.partyOutput,
+      SFEState.eval?, hne.symm] using hb
 
 end Cslib.Crypto.Protocols.UC

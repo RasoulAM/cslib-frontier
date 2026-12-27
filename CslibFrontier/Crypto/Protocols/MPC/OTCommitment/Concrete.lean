@@ -11,12 +11,14 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Serial.CompleteSender
 public import CslibFrontier.Crypto.Protocols.MPC.OTCommitment.Serial.Receiver
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Foundations.Data.BitString.Prefix
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Iterate
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security bounds and tightness attacks for OT-based commitment
@@ -502,37 +504,6 @@ private theorem openPairs_halfFlip_ne_false (k : ℕ) (choices : List Bool) :
   dsimp only [Option.elim]
   split_ifs <;> simp
 
-private theorem succProbability_ideal_halfFlip (k : ℕ) :
-    (ProbComp.eval (completeSenderIdeal k (halfFlipSenderProgram k))).bind
-      halfFlipDistinguisher = PMF.pure false := by
-  have hext := extracted_halfFlipSession k
-  have hobs (c : Fin k → Bool) :
-      Phased.observe ((halfFlipSession k).idealStore k (List.ofFn c)
-        (selectedBits (halfFlipSession k).tables (List.ofFn c))) ≠
-        Phased.Observation.opened true := by
-    have hs : (halfFlipSession k).stopped = true := rfl
-    have hseal : (halfFlipSession k).sealed = true := rfl
-    have hne : openPairs (List.ofFn c)
-        (selectedBits (halfFlipSession k).tables (List.ofFn c))
-        ((halfFlipSession k).opening k) ≠ some (halfFlipSession k).extracted := by
-      rw [hext]
-      exact openPairs_halfFlip_ne_false k (List.ofFn c)
-    have hbeq : (openPairs (List.ofFn c)
-        (selectedBits (halfFlipSession k).tables (List.ofFn c))
-        ((halfFlipSession k).opening k) == some (halfFlipSession k).extracted) = false :=
-      beq_false_of_ne hne
-    simp only [Session.idealStore, hs, hseal, hbeq, Bool.and_false, Bool.false_eq_true,
-      ite_false, ite_true, Phased.observe]
-    decide
-  have hzero : ∀ c : Fin k → Bool,
-      (Phased.observe ((halfFlipSession k).idealStore k (List.ofFn c)
-        (selectedBits (halfFlipSession k).tables (List.ofFn c))) ==
-        Phased.Observation.opened true) = false :=
-    fun c => beq_false_of_ne (hobs c)
-  simp only [eval_completeSenderIdeal, sessionProgram_halfFlipSenderProgram, PMF.pure_bind,
-    Probability.PMF.monad_bind_eq_bind, Probability.PMF.monad_pure_eq_pure,
-    halfFlipDistinguisher, PMF.bind_bind, hzero, PMF.bind_const]
-
 private theorem card_halfFlip_good (k : ℕ) :
     Nat.card {c : Fin k → Bool // ∀ i : Fin k, k / 2 ≤ i.val → c i = false} = 2 ^ (k / 2) := by
   rw [← Nat.card_congr (BitString.zeroExtendEquiv (Nat.div_le_self k 2)), Nat.card_eq_fintype_card,
@@ -584,8 +555,17 @@ theorem advantage_completeSender_halfFlipSenderProgram (k : ℕ) :
         halfFlipDistinguisher)
       ((ProbComp.eval (completeSenderIdeal k (halfFlipSenderProgram k))).bind
         halfFlipDistinguisher) = (2 : ℝ≥0)⁻¹ ^ (k - k / 2) := by
-  rw [Game.advantage, succProbability_real_halfFlip, succProbability_ideal_halfFlip]
-  simp [Game.succProbability]
+  have hideal : Game.succProbability
+      ((ProbComp.eval (completeSenderIdeal k (halfFlipSenderProgram k))).bind
+        halfFlipDistinguisher) = 0 :=
+    Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [eval_completeSenderIdeal, sessionProgram_halfFlipSenderProgram,
+        halfFlipDistinguisher] with ⟨_, ⟨c, rfl⟩, rfl⟩
+      have hbeq := beq_false_of_ne (openPairs_halfFlip_ne_false k (List.ofFn c))
+      simp [Session.idealStore, extracted_halfFlipSession, hbeq,
+        show (halfFlipSession k).stopped = true from rfl,
+        show (halfFlipSession k).sealed = true from rfl, Phased.observe]
+  simp [Game.advantage, succProbability_real_halfFlip, hideal]
 
 private noncomputable def halfFlipChallenge (k : ℕ → ℕ) (n : ℕ) : CompleteSenderChallenge where
   Output := Unit

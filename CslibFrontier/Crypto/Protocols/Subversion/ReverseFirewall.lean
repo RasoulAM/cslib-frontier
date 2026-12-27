@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Protocols.ElGamalMixnet
 public import CslibFrontier.Languages.Probabilistic.Notation
 public import Mathlib.Algebra.Module.Defs
 public import Mathlib.Data.ZMod.Defs
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.HiddenBit
@@ -856,9 +857,8 @@ theorem elGamalBitLeakASA_exfiltration_advantage_eq_one [NeZero q] [DecidableEq 
         false true msg).run false elGamalBitExtractor)
       ((KeyExfiltrationGame.mk (honestElGamalScheme q g keyDist) (elGamalBitLeakASA q g)
         false true msg).run true elGamalBitExtractor) = 1 := by
-  rw [elGamalBitLeakASA_run_eq_pure q hg keyDist msg false,
-    elGamalBitLeakASA_run_eq_pure q hg keyDist msg true,
-    Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+    simp [elGamalBitLeakASA_run_eq_pure q hg]
 
 /-- **Unfirewalled ASA exact bit recovery (`Pr = 1`)**: without a firewall, `elGamalBitExtractor`
 recovers a uniformly chosen covert bit with exact probability `1`. -/
@@ -866,13 +866,8 @@ theorem elGamalBitLeakASA_bitRecovery_eq_one [NeZero q] [DecidableEq G]
     {g : G} (hg : g ≠ 0) (keyDist : PMF (ZMod q)) (msg : G) :
     Pr[(KeyExfiltrationGame.mk (honestElGamalScheme q g keyDist) (elGamalBitLeakASA q g)
       false true msg).bitRecoveryGame elGamalBitExtractor] = 1 := by
-  rw [← Game.coe_succProbability, KeyExfiltrationGame.bitRecoveryGame,
-    Game.succProbability_uniform_bool_beq,
-    elGamalBitLeakASA_run_eq_pure q hg keyDist msg false,
-    elGamalBitLeakASA_run_eq_pure q hg keyDist msg true]
-  simp only [Game.succProbability, PMF.pure_apply_self, ENNReal.toNNReal_one, NNReal.coe_one,
-    PMF.pure_apply, Bool.true_eq_false, ↓reduceIte, ENNReal.toNNReal_zero, NNReal.coe_zero]
-  norm_num
+  exact Game.pr_eq_one_of_support (by
+    simp [KeyExfiltrationGame.bitRecoveryGame, elGamalBitLeakASA_run_eq_pure q hg])
 
 end ElGamal
 
@@ -942,26 +937,11 @@ private example (msg : ZMod 5) :
     subst hct
     change m - (0 : ZMod 5) • _ = m
     simp
-  · have hre (ct : Ciphertext (ZMod 5)) : reEncDist 5 (0 : ZMod 5) 0 ct = PMF.pure ct := by
-      have hfun : (fun r : ZMod 5 => reEnc (0 : ZMod 5) 0 r ct) = Function.const _ ct := by
-        funext r
-        change ct + ⟨r • (0 : ZMod 5), r • (0 : ZMod 5) + 0⟩ = ct
-        have hz : (⟨r • (0 : ZMod 5), r • (0 : ZMod 5) + 0⟩ : Ciphertext (ZMod 5)) = 0 := by
-          simp only [smul_zero, add_zero]
-          rfl
-        rw [hz, add_zero]
-      rw [reEncDist, hfun, PMF.map_const]
-    have hrun (b : Bool) :
-        (KeyExfiltrationGame.withFirewall
-          ⟨honestElGamalScheme 5 (0 : ZMod 5) (PMF.pure 0),
-            ⟨fun c _ m => PMF.pure ⟨if c then 1 else 0, m⟩⟩, false, true, msg⟩
-          (elGamalFirewall 5 (0 : ZMod 5))).run b elGamalBitExtractor = PMF.pure b := by
-      simp only [KeyExfiltrationGame.withFirewall, KeyExfiltrationGame.run,
-        ReverseFirewall.wrapScheme_keyGen, honestElGamalScheme, ReverseFirewall.wrapSub_enc,
-        elGamalFirewall, PMF.pure_map, PMF.pure_bind, smul_zero, hre, elGamalBitExtractor]
-      congr 1
-      cases b <;> simp
-    rw [hrun false, hrun true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  · have hadd (a b : Ciphertext (ZMod 5)) : (a + b).c₁ = a.c₁ + b.c₁ := rfl
+    refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+      simp [KeyExfiltrationGame.withFirewall, KeyExfiltrationGame.run, honestElGamalScheme,
+        elGamalFirewall, reEncDist, reEnc, enc, Ciphertext.equivProd, ElGamal.encrypt,
+        elGamalBitExtractor, hadd]
 
 private noncomputable def zmod5DetectGame (msg : ZMod 5) :
     SubversionDetectGame (ZMod 5) (ZMod 5) (ZMod 5) (Ciphertext (ZMod 5)) Bool where
@@ -983,12 +963,11 @@ private example (msg : ZMod 5) :
       (g.subvertedRun zmod5ZeroC1Watchdog) = 4 / 5 := by
   dsimp only
   rw [SubversionDetectGame.withFirewall_id]
-  have hsub : (zmod5DetectGame msg).subvertedRun zmod5ZeroC1Watchdog = PMF.pure true := by
-    simp only [SubversionDetectGame.subvertedRun, zmod5DetectGame, elGamalBitLeakASA,
-      zmod5ZeroC1Watchdog, PMF.pure_bind, Bool.false_eq_true, ↓reduceIte]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun kp _ => ?_
-    change PMF.pure (decide ((0 : ZMod 5) • (1 : ZMod 5) = 0)) = PMF.pure true
-    simp
+  have hpSub :
+      Game.succProbability ((zmod5DetectGame msg).subvertedRun zmod5ZeroC1Watchdog) = 1 :=
+    Game.succProbability_eq_one_of_support (by
+      simp [SubversionDetectGame.subvertedRun, zmod5DetectGame, elGamalBitLeakASA,
+        zmod5ZeroC1Watchdog, enc, Ciphertext.equivProd, ElGamal.encrypt])
   have hhon : (zmod5DetectGame msg).honestRun zmod5ZeroC1Watchdog =
       (PMF.uniformOfFintype (ZMod 5)).map fun r => decide (r = 0) := by
     simp only [SubversionDetectGame.honestRun, zmod5DetectGame, zmod5ElGamalScheme,
@@ -1010,9 +989,7 @@ private example (msg : ZMod 5) :
     rw [Game.succProbability, Probability.PMF.map_decide_eq_apply_true,
       PMF.uniformOfFintype_apply, ZMod.card, ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast,
       Nat.cast_ofNat]
-  have hpTrue : Game.succProbability (PMF.pure true) = 1 := by
-    simp [Game.succProbability]
-  rw [hsub, hhon, ← NNReal.coe_inj, Game.coe_advantage, hpHon, hpTrue]
+  rw [hhon, ← NNReal.coe_inj, Game.coe_advantage, hpHon, hpSub]
   norm_num
 
 -- Non-vacuity witness (`SubversionDetectGame`): `elGamalFirewall 5 1` achieves exact
@@ -1044,20 +1021,9 @@ private example :
         ((ReverseFirewall.id (ZMod 5) (Ciphertext (ZMod 5))).wrapSub
           (elGamalBitLeakASA 5 (1 : ZMod 5)))
         false zmod5ClearTextLRAdversary true) = 1 := by
-  have hgame (b : Bool) :
-      subvertedLRGame zmod5ElGamalScheme
-        ((ReverseFirewall.id (ZMod 5) (Ciphertext (ZMod 5))).wrapSub
-          (elGamalBitLeakASA 5 (1 : ZMod 5)))
-        false zmod5ClearTextLRAdversary b = PMF.pure b := by
-    simp only [subvertedLRGame, ReverseFirewall.id_wrapSub, elGamalBitLeakASA,
-      zmod5ClearTextLRAdversary, PMF.pure_bind, Bool.false_eq_true, ↓reduceIte]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun kp _ => ?_
-    cases b
-    · change PMF.pure (decide ((0 : ZMod 5) • kp.pk + (0 : ZMod 5) = 1)) = PMF.pure false
-      simp
-    · change PMF.pure (decide ((0 : ZMod 5) • kp.pk + (1 : ZMod 5) = 1)) = PMF.pure true
-      simp
-  rw [hgame false, hgame true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+    simp [subvertedLRGame, elGamalBitLeakASA, zmod5ClearTextLRAdversary, enc, Ciphertext.equivProd,
+      ElGamal.encrypt]
 
 -- Negative attack witness (`lrGame`): with degenerate secret key `sk = 0`, honest `lrGame`
 -- leaks the plaintext in `ct.c₂`, giving exact `Game.advantage = 1`.
@@ -1066,19 +1032,9 @@ private example :
     Game.advantage
       (lrGame scheme zmod5ClearTextLRAdversary false)
       (lrGame scheme zmod5ClearTextLRAdversary true) = 1 := by
-  have hgame (b : Bool) :
-      lrGame (honestElGamalScheme 5 (1 : ZMod 5) (PMF.pure (0 : ZMod 5)))
-        zmod5ClearTextLRAdversary b = PMF.pure b := by
-    simp only [lrGame, honestElGamalScheme, zmod5ClearTextLRAdversary, PMF.pure_map, PMF.pure_bind,
-      PMF.bind_map, Function.comp_def]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => ?_
-    cases b
-    · change PMF.pure (decide (r • ((0 : ZMod 5) • (1 : ZMod 5)) + 0 = 1)) = PMF.pure false
-      simp
-    · change PMF.pure (decide (r • ((0 : ZMod 5) • (1 : ZMod 5)) + 1 = 1)) = PMF.pure true
-      simp
-  dsimp only
-  rw [hgame false, hgame true, Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+    simp [lrGame, honestElGamalScheme, zmod5ClearTextLRAdversary, enc, Ciphertext.equivProd,
+      ElGamal.encrypt]
 
 -- Non-vacuity witness (`lrGame` & `subvertedLRGame`): on `ZMod 5`, both honest `lrGame` and
 -- `elGamalFirewall 5 1`-wrapped `subvertedLRGame` have `Game.advantage ≤ 1 / 5`.

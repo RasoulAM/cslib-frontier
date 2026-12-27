@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.Control
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.HDWallet
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder -- shake: keep
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
@@ -104,43 +105,6 @@ open scoped ENNReal NNReal Cslib.Probability.PMF
 
 section HardenedSharpness
 
-private theorem succProbability_hitGame_zeroQuery {q : ℕ} {C Idx α : Type} [NeZero q]
-    [Finite C] [Finite Idx] [Nonempty C]
-    (adv : (HardQuery q C Idx → TweakOut q C) →
-      ProbOracleComp (fun _ : HardQuery q C Idx => TweakOut q C) α)
-    (h0 : ∀ H, (adv H).IsQueryBounded 0) (target : HardQuery q C Idx) (game : ProbComp Bool)
-    (hgame : ∀ [Fintype C] [Fintype Idx],
-      open Classical in
-      ProbComp.eval game = (PMF.uniformOfFintype (HardQuery q C Idx → TweakOut q C)).bind
-        fun H => (ProbComp.eval ((adv H).runLog fun r => pure (H r))).bind
-          fun ⟨_, log⟩ => PMF.pure (decide (target ∈ log.map Prod.fst))) :
-    Game.succProbability (ProbComp.eval game) = 0 := by
-  classical
-  let : Fintype C := Fintype.ofFinite C
-  let : Fintype Idx := Fintype.ofFinite Idx
-  rw [Game.succProbability_eq_iff_apply_true_eq, ENNReal.coe_zero, PMF.apply_eq_zero_iff]
-  intro hb
-  rw [hgame] at hb
-  supp_cases hb with ⟨H, _, hH⟩
-  rcases hH with ⟨hlog, heq⟩
-  have hnil := List.eq_nil_of_length_eq_zero
-    (Nat.le_zero.mp ((h0 H).length_runLog_le (fun r => pure (H r)) _ hlog))
-  simp [hnil] at heq
-
-private theorem succProbability_hardenedPredictHitGame_zeroQuery {q : ℕ} {G C Idx : Type}
-    [NeZero q] [SMul (ZMod q) G] [Finite C] [Finite Idx] (g : G) (xprv : ExtPrivKey q C)
-    (i : Idx)
-    (adv : ExtPubKey G C → Idx → ProbOracleComp (fun _ : HardQuery q C Idx => TweakOut q C) G)
-    (h0 : (adv (toExtPubKey g xprv) i).IsQueryBounded 0) :
-    Game.succProbability (ProbComp.eval (hardenedPredictHitGame g xprv i adv)) = 0 := by
-  let : Nonempty C := ⟨xprv.chainCode⟩
-  refine succProbability_hitGame_zeroQuery (fun _ => adv (toExtPubKey g xprv) i) (fun _ => h0)
-    ⟨xprv.sk, xprv.chainCode, i⟩ (hardenedPredictHitGame g xprv i adv)
-    fun [Fintype C] [Fintype Idx] => ?_
-  simp only [hardenedPredictHitGame, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
-  exact congrArg₂ PMF.bind
-    (congrArg₂ (@PMF.uniformOfFintype _) (Subsingleton.elim _ _) (Subsingleton.elim _ _)) rfl
-
 /-- **Unconditional `0`-query hardened unpredictability bound:** without querying the hardened
 oracle, any adversary (of unbounded local runtime) predicts a valid hardened child public key
 `(toExtPubKey g ch).pk` (when `ckdPrivHardened H xprv i = some ch`) with probability at most
@@ -152,27 +116,12 @@ theorem succProbability_hardenedPredict_zeroQuery_le {q : ℕ} {G C Idx : Type} 
     (adv : ExtPubKey G C → Idx → ProbOracleComp (fun _ : HardQuery q C Idx => TweakOut q C) G)
     (h0 : (adv (toExtPubKey g xprv) i).IsQueryBounded 0) :
     Game.succProbability (ProbComp.eval (hardenedPredictGame g xprv i adv)) ≤ 1 / q := by
-  simpa only [succProbability_hardenedPredictHitGame_zeroQuery g xprv i adv h0, zero_add] using
-    succProbability_hardenedPredict_le_hit g hg xprv i adv
-
-private theorem succProbability_hardenedSiblingPredictHitGame_zeroQuery {q : ℕ} {G C Idx : Type}
-    [NeZero q] [SMul (ZMod q) G] [Finite C] [Finite Idx] (g : G) (xprv : ExtPrivKey q C)
-    (i j : Idx)
-    (adv : ExtPubKey G C → Idx → Idx → Option (ExtPrivKey q C) →
-      ProbOracleComp (fun _ : HardQuery q C Idx => TweakOut q C) G)
-    (h0 : ∀ childI, (adv (toExtPubKey g xprv) i j childI).IsQueryBounded 0) :
-    Game.succProbability (ProbComp.eval (hardenedSiblingPredictHitGame g xprv i j adv)) = 0 := by
-  let : Nonempty C := ⟨xprv.chainCode⟩
-  refine succProbability_hitGame_zeroQuery
-    (fun H => adv (toExtPubKey g xprv) i j
-      (ckdPrivHardened (fun sk cc idx => H ⟨sk, cc, idx⟩) xprv i))
-    (fun _ => h0 _) ⟨xprv.sk, xprv.chainCode, j⟩
-    (hardenedSiblingPredictHitGame g xprv i j adv)
-    fun [Fintype C] [Fintype Idx] => ?_
-  simp only [hardenedSiblingPredictHitGame, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure]
-  exact congrArg₂ PMF.bind
-    (congrArg₂ (@PMF.uniformOfFintype _) (Subsingleton.elim _ _) (Subsingleton.elim _ _)) rfl
+  have hhit : Game.succProbability (ProbComp.eval (hardenedPredictHitGame g xprv i adv)) = 0 :=
+    Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [hardenedPredictHitGame] with ⟨H, ⟨_, log⟩, hlog, rfl⟩
+      simp [show log = [] from List.eq_nil_of_length_eq_zero
+        (Nat.le_zero.mp (h0.length_runLog_le (fun r => pure (H r)) _ hlog))]
+  simpa only [hhit, zero_add] using succProbability_hardenedPredict_le_hit g hg xprv i adv
 
 /-- Even with a leaked hardened sibling `ckdPrivHardened H xprv i` (`i ≠ j`), any `0`-query
 adversary succeeds in `hardenedSiblingPredictGame` with probability at most `1 / q`. -/
@@ -184,8 +133,14 @@ theorem succProbability_hardenedSiblingPredict_zeroQuery_le {q : ℕ} {G C Idx :
       ProbOracleComp (fun _ : HardQuery q C Idx => TweakOut q C) G)
     (h0 : ∀ childI, (adv (toExtPubKey g xprv) i j childI).IsQueryBounded 0) :
     Game.succProbability (ProbComp.eval (hardenedSiblingPredictGame g xprv i j adv)) ≤ 1 / q := by
-  simpa only [succProbability_hardenedSiblingPredictHitGame_zeroQuery g xprv i j adv h0,
-    zero_add] using succProbability_hardenedSiblingPredict_le_hit g hg xprv hne adv
+  have hhit :
+      Game.succProbability (ProbComp.eval (hardenedSiblingPredictHitGame g xprv i j adv)) = 0 :=
+    Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [hardenedSiblingPredictHitGame] with ⟨H, ⟨_, log⟩, hlog, rfl⟩
+      simp [show log = [] from List.eq_nil_of_length_eq_zero
+        (Nat.le_zero.mp ((h0 _).length_runLog_le (fun r => pure (H r)) _ hlog))]
+  simpa only [hhit, zero_add] using
+    succProbability_hardenedSiblingPredict_le_hit g hg xprv hne adv
 
 /-- Explicit `0`-query witness returning `xpub.pk + xpub.pk`, achieving exact success probability
 `1 / q` when `fun s => s • g` is injective and `xprv.sk + xprv.sk ≠ 0` (`delta = xprv.sk`). -/

@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.AdaptorSig
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Lipschitz
 import CslibFrontier.Tactic.Negligible
@@ -200,14 +201,6 @@ adapted signature `adapt g ps t`, with nonce sampled from `ν n`. -/
     (PreSig G q × SchnorrSig G q) → PMF Bool :=
   fun pair => PMF.pure (decide (extract pair.fst pair.snd = t₀))
 
-/-- Evaluating `jointPreAndAdaptGame` with `jointExtractDistinguisher t₀` returns `true` iff
-`t = t₀`, for every nonce distribution `ν`. -/
-private theorem jointPreAndAdaptGame_distinguisher_eq (g : G) (H : G → G → M → ZMod q)
-    (ν : ℕ → PMF (ZMod q)) (sk : ZMod q) (m : M) (t t₀ : ZMod q) (n : ℕ) :
-    jointPreAndAdaptGame g H ν sk m t (jointExtractDistinguisher t₀) n =
-      PMF.pure (decide (t = t₀)) := by
-  simp [jointPreAndAdaptGame, jointExtractDistinguisher, extract_adapt]
-
 /-- **Honest-game joint leakage attack (`advantage = 1`):** unlike marginal adapted signatures,
 observing `(ps, adapt g ps t)` together lets `jointExtractDistinguisher t₀` distinguish `t₀ ≠ t₁`
 with exact advantage `1` regardless of how `r` is distributed. -/
@@ -215,9 +208,8 @@ theorem advantage_jointPreAndAdaptGame_distinguisher (g : G) (H : G → G → M 
     (ν : ℕ → PMF (ZMod q)) (sk : ZMod q) (m : M) {t₀ t₁ : ZMod q} (hne : t₀ ≠ t₁) (n : ℕ) :
     Game.advantage (jointPreAndAdaptGame g H ν sk m t₀ (jointExtractDistinguisher t₀) n)
       (jointPreAndAdaptGame g H ν sk m t₁ (jointExtractDistinguisher t₀) n) = 1 := by
-  rw [jointPreAndAdaptGame_distinguisher_eq, jointPreAndAdaptGame_distinguisher_eq,
-    decide_eq_true rfl, decide_eq_false hne.symm, Game.advantage_pure_false]
-  simp [Game.succProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_ <;>
+    simp [jointPreAndAdaptGame, jointExtractDistinguisher, extract_adapt, hne.symm]
 
 end JointWitnessLeakage
 

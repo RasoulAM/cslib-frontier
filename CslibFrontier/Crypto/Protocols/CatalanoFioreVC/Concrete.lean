@@ -11,11 +11,13 @@ public import CslibFrontier.Computability.Probabilistic.ControlTime.Composition
 public import CslibFrontier.Crypto.Computational.RSAUnitInversion.Concrete
 public import CslibFrontier.Crypto.Computational.StrongRSA.Concrete
 public import CslibFrontier.Crypto.Protocols.CatalanoFioreVC.RSA
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 import Mathlib.Data.List.GetD
 
 /-!
@@ -437,15 +439,11 @@ theorem succProbability_positionBindingGame_knownOrderEquivocator_eq_one
       Nat.Coprime ((primes n)[0]'hpos) (u n (derivePublicParams p.modulus p.base (primes n)))) :
     Game.succProbability
         (positionBindingGame (guoVCSetup setup primes) (knownOrderEquivocator u) n) = 1 := by
-  have heq : positionBindingGame (guoVCSetup setup primes) (knownOrderEquivocator u) n =
-      PMF.pure true := by
-    dsimp only [positionBindingGame, guoVCSetup, Game.withSetup]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun pp hpp => ?_
-    obtain ⟨p, hp, rfl⟩ := (PMF.mem_support_map_iff ..).mp hpp
-    obtain ⟨hN, hag, hcop⟩ := hsupp p hp
-    rw [knownOrderEquivocator, ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
-    exact congrArg PMF.pure (isValid_knownOrderEquivocator hN hpos he1 hag hcop)
-  simp [Game.succProbability, heq]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [positionBindingGame, guoVCSetup, Game.withSetup, knownOrderEquivocator] with
+    ⟨_, ⟨p, hp, rfl⟩, rfl⟩
+  obtain ⟨hN, hag, hcop⟩ := hsupp p hp
+  exact isValid_knownOrderEquivocator hN hpos he1 hag hcop
 
 /-- **Concrete known-order `WithinPositionBindingControl` refutation:** any polytime order-multiple
 oracle `u` yields one polynomially bounded `ControlProfile` `B` witnessing
@@ -597,19 +595,14 @@ theorem succProbability_positionBindingGame_eq_zero_of_exponents_le_one (setup :
     (primes : ℕ → List ℕ) (A : PositionBindingAdversary) (n : ℕ)
     (hle : ∀ e ∈ primes n, e ≤ 1) :
     Game.succProbability (positionBindingGame (guoVCSetup setup primes) A n) = 0 := by
-  have hzero : positionBindingGame (guoVCSetup setup primes) A n = PMF.pure false := by
-    dsimp only [positionBindingGame, guoVCSetup, Game.withSetup]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun pp hpp => ?_
-    obtain ⟨p, -, rfl⟩ := (PMF.mem_support_map_iff ..).mp hpp
-    simp only [ProbComp.eval_bind, ProbComp.eval_pure]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun eqv _ => ?_
-    by_cases hpos : eqv.pos < (primes n).length
-    · have h1 := hle _ (List.getElem_mem hpos)
-      refine congrArg PMF.pure (Bool.eq_false_iff.mpr fun hv => ?_)
-      simp only [Equivocation.isValid, verifyMod, derivePublicParams,
-        List.getD_eq_getElem _ 0 hpos, Bool.and_eq_true, decide_eq_true_eq] at hv
-      omega
-    · simp [Equivocation.isValid, verifyMod, derivePublicParams, hpos]
-  simp [Game.succProbability, hzero]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [positionBindingGame, guoVCSetup, Game.withSetup] with ⟨_, ⟨p, -, rfl⟩, eqv, -, rfl⟩
+  by_cases hpos : eqv.pos < (primes n).length
+  · have h1 := hle _ (List.getElem_mem hpos)
+    refine Bool.eq_false_iff.mpr fun hv => ?_
+    simp only [Equivocation.isValid, verifyMod, derivePublicParams,
+      List.getD_eq_getElem _ 0 hpos, Bool.and_eq_true, decide_eq_true_eq] at hv
+    omega
+  · simp [Equivocation.isValid, verifyMod, derivePublicParams, hpos]
 
 end Cslib.Crypto.Protocols.CatalanoFioreVC

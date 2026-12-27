@@ -10,8 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.BlindSchnorr
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Crypto.Game.AttackReplay
 
 /-!
 # Game-level concrete security and refutations for Blind Schnorr signatures
@@ -149,16 +148,8 @@ theorem advantage_blindness_eq_one_of_proj
   have hsmul_pk (β : ZMod (q n₀)) : proj (β • pk n₀) = β := by
     rw [← ZMod.natCast_zmod_val β, Nat.cast_smul_eq_nsmul, map_nsmul, hppk, nsmul_eq_mul,
       mul_one, ZMod.natCast_zmod_val]
-  have hc0 : ∀ bf : BlindFactor (q n₀),
-      blindChallenge (H n₀) (g n₀) (pk n₀) 0 (m₀ n₀) bf = 0 := by
-    intro bf
-    simp [blindChallenge, hH, cancelChallengeHash, blindNonce, hmsg, hsmul_g, hsmul_pk]
-  have hc1 : ∀ bf : BlindFactor (q n₀),
-      blindChallenge (H n₀) (g n₀) (pk n₀) 0 (m₁ n₀) bf = 1 := by
-    intro bf
-    simp [blindChallenge, hH, cancelChallengeHash, blindNonce, hsmul_g, hsmul_pk]
-  simp only [blindnessExp, blindnessGame, blindnessView, challengeBitAdversary, pmf_norm,
-    Bool.false_eq_true, ↓reduceIte, hc0, hc1, decide_eq_false hne1.symm, decide_true,
-    PMF.bind_const, Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+    simp [blindnessExp, blindnessGame, blindnessView, challengeBitAdversary, blindChallenge, hH,
+      cancelChallengeHash, blindNonce, hmsg, hsmul_g, hsmul_pk, hne1.symm]
 
 end Cslib.Crypto.Protocols.BlindSchnorr
