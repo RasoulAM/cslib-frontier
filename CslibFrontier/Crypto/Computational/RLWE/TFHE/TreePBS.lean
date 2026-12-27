@@ -170,17 +170,8 @@ theorem isNegacyclicLUT_treeLeafLUT {B d q : ℕ} [NeZero d] (leaf : Fin B → Z
 
 private theorem block_mem_iff_div_eq {B d : ℕ} (hw : 0 < d / B) (j : Fin B) (r : ℕ) :
     (j.val * (d / B) ≤ r ∧ r < (j.val + 1) * (d / B)) ↔ r / (d / B) = j.val := by
-  constructor
-  · intro ⟨hlo, hhi⟩
-    exact le_antisymm
-      (Nat.lt_succ_iff.mp ((Nat.div_lt_iff_lt_mul hw).mpr hhi))
-      ((Nat.le_div_iff_mul_le hw).mpr hlo)
-  · intro hdiv
-    refine ⟨?_, ?_⟩
-    · rw [← hdiv]
-      exact Nat.div_mul_le_self r (d / B)
-    · rw [← hdiv]
-      exact (Nat.div_lt_iff_lt_mul hw).mp (Nat.lt_succ_self _)
+  rw [Nat.div_eq_iff hw, Nat.succ_mul]
+  omega
 
 /-- Whenever `B ∣ d`, weighting `treeBlockPoly B d j` by `vals j` yields
 `testPoly (treeLeafLUT B d vals)`. -/
