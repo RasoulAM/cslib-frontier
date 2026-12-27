@@ -268,7 +268,9 @@ private example :
   have hd0 := succProbability_bfvDigitExtractChenHanDecodeErrorGame_le (d := 0) (q := 256) (p := 4)
     (e := 1) (r := 0) (B_in := 0) (fun h => absurd rfl h) P0 (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
     3 (by decide) (by decide) 0 0 0 (fun h => absurd rfl h)
-    (by rw [show {v : Negacyclic ℤ 0 | ¬ ∀ i, |v.coeffs i| ≤ ((0 : ℕ) : ℤ)} = ∅ by ext; simp]; simp)
+    (by
+      rw [show {v : Negacyclic ℤ 0 | ¬ ∀ i, |v.coeffs i| ≤ ((0 : ℕ) : ℤ)} = ∅ by ext; simp]
+      simp)
     (fun h => absurd rfl h)
   refine ⟨by decide, hle.trans_lt (NNReal.coe_lt_coe.mp ?_),
     succProbability_bfvDigitExtractChenHanDecodeErrorGame_shift_eq_one (q := 256) (p := 4) (e := 1)

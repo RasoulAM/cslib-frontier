@@ -67,7 +67,7 @@ open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial
 
 /-- `r`-step iterative BFV digit extraction instantiated with the optimal-degree Chen–Han lifting
 polynomials `chenHanLiftPoly p`. -/
-noncomputable def bfvDigitExtractChenHan (d q p e : ℕ) :
+@[expose] noncomputable def bfvDigitExtractChenHan (d q p e : ℕ) :
     ℕ → (P : LeveledParams q) → KeySwitchKey d q P.ksLen → Ciphertext d q → Ciphertext d q :=
   bfvDigitExtractWith (chenHanLiftPoly p) d q p e
 

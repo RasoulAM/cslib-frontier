@@ -391,7 +391,7 @@ theorem bfvDigitExtractNoiseWith_mono {degBd₁ degBd₂ : ℕ → ℕ} {d q p e
 
 /-- Iterative `r`-step BFV digit extraction reducing a constant plaintext `u mod p ^ (e + r)` to
 `u / p ^ r mod p ^ e`. -/
-noncomputable def bfvDigitExtract (d q p e : ℕ) :
+@[expose] noncomputable def bfvDigitExtract (d q p e : ℕ) :
     ℕ → (P : LeveledParams q) → KeySwitchKey d q P.ksLen → Ciphertext d q → Ciphertext d q :=
   bfvDigitExtractWith (digitLiftPoly p) d q p e
 
