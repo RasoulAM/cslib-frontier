@@ -14,7 +14,7 @@ public import CslibFrontier.Crypto.Protocols.UC.PPT.Wrappers
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.ProtocolWord.PolyTime
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.WordState
-import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -41,8 +41,12 @@ are imported privately from `ComAnd.ProtocolWord.PolyTime`.
 * `Cslib.Crypto.Protocols.UC.comAndHybridWord_isReplyBounded`: global `Machine.IsReplyBounded`
   certificate for `comAndHybridWord cap` over `(WordInterface.net hcomPartyPort)` and
   `WordInterface.protocol hcomAndPartyPort comAndNetPort`.
+* `Cslib.Crypto.Protocols.UC.comAndHybridWord_isPPT_compose`: uniform strict-PPT certificate for
+  `compose (comAndHybridWord cap) σ` over any strict-PPT subroutine protocol `σ` on
+  `(hcomPartyPort, subQ)`.
 * `Cslib.Crypto.Protocols.UC.comAndWordProtocol_isPPT`: uniform strict-PPT certificate
-  (`Protocol.IsPPT`) for `comAndWordProtocol cap` over `(hcomAndPartyPort, comAndFullNetPort)`.
+  (`Protocol.IsPPT`) for `comAndWordProtocol cap` over `(hcomAndPartyPort, comAndFullNetPort)`,
+  specializing `comAndHybridWord_isPPT_compose` to `fHCom2Word (extCap cap)`.
 * `Cslib.Crypto.Protocols.UC.comAndWordProtocol_exists_reply_bound`: reply lengths of the
   corruption-routed `comAndWordProtocol cap` bounded by a polynomial in `κ` and the request length.
 
@@ -54,10 +58,9 @@ are imported privately from `ComAnd.ProtocolWord.PolyTime`.
    `PPTParam.replyBound`, the request word, and the current state), and its per-activation
    `WordInterface.requestCost` is bounded by a polynomial-time unary function of `κ`,
    `(encNat (extCap cap κ)).length`, and the decoded request length. Thus
-   `comAndWordProtocol_isPPT` composes `PPTCertificate.hybridWrap` with a `StepPolyBounded`
-   certificate for `corruptRouter` over `fHCom2Word (extCap cap)` obtained from `fHCom2Word_isPPT`
-   via `StepPolyBounded.exists_ideal`, `StepPolyBounded.routeCorrupt`, and
-   `StepPolyBounded.isPPT_comp`.
+   `comAndHybridWord_isPPT_compose` composes `PPTCertificate.hybridWrap` with any strict-PPT
+   subroutine protocol `σ` via `PPTCertificate.isPPT_comp_of_steady_cost`, and
+   `comAndWordProtocol_isPPT` specializes it to `fHCom2Word (extCap cap)` (`fHCom2Word_isPPT`).
 2. **Reply-length boundary:** `comAndHybridWord cap` satisfies `Machine.IsReplyBounded` because its
    imported `fHCom2` replies are truncated at `PPTParam.replyBound` and its locally produced replies
    contain only slot indices `< cap κ` or challenge vectors of length `κ`. By contrast, the composed
@@ -800,40 +803,16 @@ private theorem cost_netHandleWord (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (F
       obtain ⟨hD, hA, hB, _⟩ := verifierAt_challenged_bounds hvf
       exact cost_abortGuard cap κ (cost_verifyAuxLoop hD hA hB).bind_pure (by omega)
 
-private theorem cost_liftParty {α : Type} {prog : ProbOracleComp HCom2PartySpec α} {B : ℕ}
-    (hp : prog.IsCostBounded subCost B) :
-    (liftParty (NetQ := RoutedNetQ 2 HComInput HCom2Backdoor)
-      (NetR := RoutedNetR HComOutput (Option HComOutput)) prog).IsCostBounded
-      (WordInterface.protocol hcomPartyPort
-        (WordPort.sum hcomPartyPort hcom2BackPort)).requestCost B := by
+private theorem cost_liftPartyOf {α NQ NR : Type} (subQ : WordPort NQ NR)
+    {prog : ProbOracleComp HCom2PartySpec α} {B : ℕ} (hp : prog.IsCostBounded subCost B) :
+    (liftParty (NetQ := NQ) (NetR := NR) prog).IsCostBounded
+      (WordInterface.protocol hcomPartyPort subQ).requestCost B := by
   induction hp with
   | pure a n => exact .pure a n
   | liftBind q _ n _ ih =>
     cases q with
     | inl k => exact .liftBind (Sum.inl k) _ n ih
     | inr p => exact .liftBind (Sum.inr (Sum.inl p)) _ n ih
-
-private def comAndCompBudget (cap : ℕ → ℕ) (p : PPTParam 2) (w : List Bool) : ℕ :=
-  (2 * p.secParam + 4) * slotQueryCost (encNat (extCap cap p.secParam)).length +
-    (hcomAndPartyPort.query (hcomAndPartyPort.queryDecoder.decode w)).length +
-    (comAndFullNetPort.query (comAndFullNetPort.queryDecoder.decode w)).length + 1
-
-private theorem computable_comAndCompBudget {cap : ℕ → ℕ}
-    (hcap : ComputableInPolyTime cap encUnary encNat) :
-    ComputableInPolyTime (fun x : PPTParam 2 × List Bool => comAndCompBudget cap x.1 x.2)
-      (encProd (encPPTParam 2) encBits) encUnary := by
-  have hκ : ComputableInPolyTime (fun x : PPTParam 2 × List Bool => x.1.secParam)
-      (encProd (encPPTParam 2) encBits) encUnary := by realize_ppt
-  have heLen := ComputableInPolyTime.length_bits.comp
-    ((computable_extCap hcap).encoding_comp.comp hκ)
-  have hpLen := ComputableInPolyTime.length_bits.comp
-    (hcomAndPartyPort.queryDecoder.computableInPolyTime.encoding_comp.comp
-      (.snd (encPPTParam 2) encBits))
-  have hnLen := ComputableInPolyTime.length_bits.comp
-    (comAndFullNetPort.queryDecoder.computableInPolyTime.encoding_comp.comp
-      (.snd (encPPTParam 2) encBits))
-  dsimp only [Function.comp_def] at heLen hpLen hnLen
-  realize_ppt [comAndCompBudget, slotQueryCost]
 
 /-! ### Reply lengths of the composed protocol -/
 
@@ -1018,43 +997,58 @@ theorem comAndWordProtocol_exists_reply_bound {cap : ℕ → ℕ}
       exact (Nat.zero_add _).trans_le (Nat.add_le_add h1 ((by omega : ℓ ≤ κ + ℓ + 1).trans h2))
     exact key _
 
-/-- In the composed two-party word-port UC model over `(hcomAndPartyPort, comAndFullNetPort)`,
-`comAndWordProtocol cap` is uniform strict PPT whenever `cap` is computable in polynomial time from
-unary `κ` to binary `encNat`. -/
-theorem comAndWordProtocol_isPPT {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encNat) :
-    (comAndWordProtocol cap).IsPPT hcomAndPartyPort comAndFullNetPort := by
-  obtain ⟨_, _, _, hsub⟩ := StepPolyBounded.exists_ideal (cR := 8)
-    (fHCom2Word_isPPT (computable_extCap hcap))
-    (fun i x s _ hy => (OracleComp.eq_of_mem_supportWith_pure hy ▸
-      length_encHCom2WordState_reply_stepInput_le i x s).trans (by
-      rw [show (hcomPartyPort.query (i, x)).length = 2 * (encFinEnum (Fin 2) i).length +
-        1 + (encHComInput x).length from length_encProd _ _ (i, x)]
-      omega))
-    (fun bq s _ hy => (OracleComp.eq_of_mem_supportWith_pure hy ▸
-      length_encHCom2WordState_reply_stepBackdoor_le bq s).trans (by
-      change _ ≤ 8 * ((encHCom2Backdoor bq).length + 1)
-      omega))
-  refine hsub.routeCorrupt.isPPT_comp ((comAndHybridWordCert hcap).hybridWrap
-      (nq := WordPort.sum hcomPartyPort hcom2BackPort)) (fun _ _ _ => le_rfl)
-    (comAndCompBudget cap) (computable_comAndCompBudget hcap) fun p req s => ?_
+/-- Composing `comAndHybridWord cap` with any uniform strict-PPT protocol `σ` over the `fHCom2`
+party interface `hcomPartyPort`, whatever its network port `subQ`, is uniform strict PPT whenever
+`cap` is computable in polynomial time from unary `κ` to binary `encNat`. -/
+theorem comAndHybridWord_isPPT_compose {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) {NQ NR : Type}
+    {σ : Protocol 2 HComInput HComOutput NQ NR} {subQ : WordPort NQ NR}
+    (hσ : σ.IsPPT hcomPartyPort subQ) :
+    (compose (comAndHybridWord cap) σ).IsPPT hcomAndPartyPort
+      (WordPort.sum comAndNetPort (WordPort.sum hcomPartyPort subQ)) := by
+  let subRouted := WordPort.sum hcomPartyPort subQ
+  let netPort := WordPort.sum comAndNetPort subRouted
+  let budget (p : PPTParam 2) (w : List Bool) : ℕ :=
+    (2 * p.secParam + 4) * slotQueryCost (encNat (extCap cap p.secParam)).length +
+      (hcomAndPartyPort.query (hcomAndPartyPort.queryDecoder.decode w)).length +
+      (netPort.query (netPort.queryDecoder.decode w)).length + 1
+  have hbudget : ComputableInPolyTime (fun x : PPTParam 2 × List Bool => budget x.1 x.2)
+      (encProd (encPPTParam 2) encBits) encUnary := by
+    have _ := computable_extCap hcap
+    have _ := hcomAndPartyPort.queryDecoder.computableInPolyTime.encoding_comp
+    have _ := netPort.queryDecoder.computableInPolyTime.encoding_comp
+    realize_ppt [budget, slotQueryCost]
+  refine ((comAndHybridWordCert hcap).hybridWrap (nq := subRouted)).isPPT_comp_of_steady_cost
+    (hσ.corruptRouter (WordPort.computable_partyIndex hcomIn)) (fun _ _ _ => by
+      dsimp only [PPTCertificate.hybridWrap, comAndHybridWordCert]
+      exact le_rfl)
+    budget hbudget fun p req s => ?_
   rcases req with ⟨⟨⟩ | ⟨⟩, w⟩
-  · exact (cost_liftParty (cost_partyHandleWord _ _ _ _ _ s)).mono
+  · exact (cost_liftPartyOf subRouted (cost_partyHandleWord _ _ _ _ _ s)).mono
       ((Nat.le_add_right _ _).trans (Nat.le_add_right _ 1))
   · change OracleComp.IsCostBounded _ (((hybridWrap (comAndHybridWord cap p.secParam
-      p.corrupted)).handle (.inr (comAndFullNetPort.queryDecoder.decode w))).run s)
-      (comAndCompBudget cap p w)
-    cases hq : comAndFullNetPort.queryDecoder.decode w with
+      p.corrupted)).handle (.inr (netPort.queryDecoder.decode w))).run s) (budget p w)
+    cases hq : netPort.queryDecoder.decode w with
     | inl nq =>
       rw [hybridWrap_handle_inr_inl (comAndHybridWord cap p.secParam p.corrupted) nq s]
       exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
-        ((cost_liftParty (cost_netHandleWord _ _ _ nq s)).mono
+        ((cost_liftPartyOf subRouted (cost_netHandleWord _ _ _ nq s)).mono
           ((Nat.le_add_right _ _).trans ((Nat.le_add_right _ _).trans (Nat.le_add_right _ 1))))
     | inr sq =>
       rw [hybridWrap_handle_inr_inr (comAndHybridWord cap p.secParam p.corrupted) sq s]
       refine (OracleComp.isCostBounded_map_iff _ _ _).mpr
         ((OracleComp.IsCostBounded.liftBind _ _ 0 fun _ => .pure _ 0).mono ?_)
-      rw [Nat.zero_add, comAndCompBudget, hq]
+      rw [Nat.zero_add]
+      dsimp only [budget]
+      rw [hq]
       exact Nat.add_le_add_right ((Nat.le_succ _).trans (Nat.le_add_left _ _)) 1
+
+/-- In the composed two-party word-port UC model over `(hcomAndPartyPort, comAndFullNetPort)`,
+`comAndWordProtocol cap` is uniform strict PPT whenever `cap` is computable in polynomial time from
+unary `κ` to binary `encNat`. -/
+theorem comAndWordProtocol_isPPT {cap : ℕ → ℕ} (hcap : ComputableInPolyTime cap encUnary encNat) :
+    (comAndWordProtocol cap).IsPPT hcomAndPartyPort comAndFullNetPort :=
+  comAndHybridWord_isPPT_compose hcap (fHCom2Word_isPPT (computable_extCap hcap)).toProtocol
 
 end Cslib.Crypto.Protocols.UC
 

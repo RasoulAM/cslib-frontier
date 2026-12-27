@@ -34,6 +34,8 @@ no equivalence with interactive Turing machine UC [Canetti2020] is claimed).
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.singleSlotSim_polyBounded`: polynomial call-budget preservation
+  (`p + 1`) for `singleSlotSim`.
 * `Cslib.Crypto.Protocols.UC.exec_singleSlotSim_eq`: exact program equality between executing any
   protocol `P` against `singleSlotSim` and against `hetMultiHybridSim (singleSlotSimFamily S₀)`.
 * `Cslib.Crypto.Protocols.UC.advantage_composeHetFamily_singleSlot_le`: concrete UC lifting bound
@@ -166,6 +168,32 @@ tail session `e.succ`. -/
       (RoutedNetQ n (SubIn j) (Fin.cases (motive := fun _ => Type) NQ₂₀ TailNQ j))
       (RoutedNetR (SubOut j) (Fin.cases (motive := fun _ => Type) NR₂₀ TailNR j)) :=
   Fin.cases (motive := _) S₀ fun _ => dummyAdversary n _ _
+
+/-- Single-slot composition `singleSlotSim In Out NetQ NetR S₀` of a `p`-bounded session-`0`
+simulator has polynomial call budget `p + 1`. -/
+theorem singleSlotSim_polyBounded
+    {S₀ : Adversary n (RoutedNetQ n (SubIn 0) NQ₁₀) (RoutedNetR (SubOut 0) NR₁₀)
+      (RoutedNetQ n (SubIn 0) NQ₂₀) (RoutedNetR (SubOut 0) NR₂₀)} {p : Polynomial ℕ}
+    (hS : S₀.PolyBounded p) :
+    (singleSlotSim (TailNQ := TailNQ) (TailNR := TailNR) In Out NetQ NetR S₀).PolyBounded
+      (p + 1) := fun κ C => by
+  have hM := hS κ C
+  simp only [Polynomial.eval_add, Polynomial.eval_one]
+  refine ⟨hM.1.mono (Nat.le_succ _), fun q s => ?_⟩
+  match q with
+  | .inl _ | .inr (.outer _) =>
+    exact ((OracleComp.isCostBounded_map_iff _ _ _).mpr
+      (OracleComp.IsCostBounded.query _)).mono (Nat.le_add_left _ _)
+  | .inr (.sub j sq) =>
+    cases j using Fin.cases with
+    | zero =>
+      exact (((OracleComp.isCostBounded_map_iff _ _ _).mpr (hM.2 sq s)).interpret fun
+        | .inl _ => .query _
+        | .inr _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr
+            (OracleComp.IsCostBounded.query _)).mono (Nat.le_succ _)
+    | succ _ =>
+      exact ((OracleComp.isCostBounded_map_iff _ _ _).mpr
+        (OracleComp.IsCostBounded.query _)).mono (Nat.le_add_left _ _)
 
 private abbrev HNQ (m n : ℕ) (SubIn : Fin (m + 1) → Type) (NQ₀ : Type) (TailNQ : Fin m → Type)
     (j : Fin (m + 1)) :=
