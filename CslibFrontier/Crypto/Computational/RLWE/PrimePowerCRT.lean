@@ -604,29 +604,29 @@ theorem primePowerBatchEquiv_aeval {m p k : ℕ} (hm : 1 ≤ m) (hp : Odd p)
     (φ.comp (algebraMap ℤ _)) (Int.castRingHom (ZMod (p ^ k)))]
 
 /-- Slotwise Hensel digit-lift congruence: if `f : Polynomial ℤ` satisfies
-`∀ x, f.eval x ≡ g x [ZMOD p ^ (e + r)]` and `a` holds `(v : ZMod (p ^ (e + r)))` in slot
-`(row, col)`, then `Polynomial.aeval a f` holds `g v` modulo both `p ^ (e + r)` and `p ^ e`. -/
+`f.eval v ≡ y [ZMOD p ^ (e + r)]` and `a` holds `(v : ZMod (p ^ (e + r)))` in slot
+`(row, col)`, then `Polynomial.aeval a f` holds `y` modulo both `p ^ (e + r)` and `p ^ e`. -/
 theorem primePowerBatchEquiv_aeval_lift {m p e r : ℕ} (hm : 1 ≤ m) (hp : Odd p)
-    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (f : Polynomial ℤ) (g : ℤ → ℤ)
-    (hf : ∀ x : ℤ, f.eval x ≡ g x [ZMOD (p : ℤ) ^ (e + r)])
-    (a : Negacyclic (ZMod (p ^ (e + r))) (2 ^ m)) (v : ℤ)
+    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (f : Polynomial ℤ) (v y : ℤ)
+    (hf : f.eval v ≡ y [ZMOD (p : ℤ) ^ (e + r)])
+    (a : Negacyclic (ZMod (p ^ (e + r))) (2 ^ m))
     (row : Fin 2) (col : Fin (2 ^ m / 2))
     (hv : primePowerBatchEquiv hm hp ζ₀ hζ₀ a row col = (v : ZMod (p ^ (e + r)))) :
     primePowerBatchEquiv hm hp ζ₀ hζ₀ (Polynomial.aeval a f) row col =
-        (g v : ZMod (p ^ (e + r))) ∧
+        (y : ZMod (p ^ (e + r))) ∧
       ZMod.castHom (pow_dvd_pow p (Nat.le_add_right e r)) (ZMod (p ^ e))
           (primePowerBatchEquiv hm hp ζ₀ hζ₀ (Polynomial.aeval a f) row col) =
-        (g v : ZMod (p ^ e)) := by
+        (y : ZMod (p ^ e)) := by
   have heval : Polynomial.eval₂ (Int.castRingHom (ZMod (p ^ (e + r))))
       (v : ZMod (p ^ (e + r))) f = ((f.eval v : ℤ) : ZMod (p ^ (e + r))) := by
     have h := (Polynomial.hom_eval₂ f (RingHom.id ℤ) (Int.castRingHom (ZMod (p ^ (e + r))))
       v).symm
     simpa only [Polynomial.eval₂_id, RingHom.comp_id, eq_intCast] using h
   have h1 : primePowerBatchEquiv hm hp ζ₀ hζ₀ (Polynomial.aeval a f) row col =
-      (g v : ZMod (p ^ (e + r))) := by
+      (y : ZMod (p ^ (e + r))) := by
     rw [primePowerBatchEquiv_aeval, hv, heval]
     exact (ZMod.intCast_eq_intCast_iff _ _ _).mpr (by
-      simpa only [← Nat.cast_pow] using hf v)
+      simpa only [← Nat.cast_pow] using hf)
   exact ⟨h1, by rw [h1, map_intCast]⟩
 
 /-! ### 4. Negacyclic Evaluation Matrices and `SlotToCoeff` / `CoeffToSlot` Maps -/
@@ -915,7 +915,7 @@ private example :
       ZMod.castHom (dvd_pow_self 17 (by decide)) (ZMod 17) (henselLiftRoot 17 2 2) = 2 ∧
       ZMod.castHom (pow_dvd_pow 17 (by decide : 2 ≤ 3)) (ZMod (17 ^ 2))
         (henselLiftRoot 17 3 2) = henselLiftRoot 17 2 2 ∧
-      e a 0 c0 = (∑ i : Fin 4, a.coeffs i * (155 : ZMod (17 ^ 2)) ^ i.val) ∧
+      e a 0 c0 = (108 : ZMod (17 ^ 2)) ∧
       (primePowerSlotToCoeff hp 2 wit_hζ17 a).coeffs 0 = e a 0 c0 ∧
       primePowerCoeffToSlot hp 2 wit_hζ17 (primePowerSlotToCoeff hp 2 wit_hζ17 a) = a ∧
       negacyclicInvEvalMat (m := 2) (henselLiftRoot 17 2 2) (twoPowInvMod 2 17 2) *
@@ -932,15 +932,14 @@ private example :
     negacyclicInvEvalMat_mul_evalMat (henselLiftRoot_pow_eq_neg_one hp wit_hζ17)
       (two_pow_mul_twoPowInvMod hp),
     fun row col =>
+      let v0 : ℤ := ((primePowerBatchEquiv (m := 2) (p := 17) (k := 2) (by decide) hp
+        2 wit_hζ17 (Negacyclic.ofCoeffs ![1, 2, 3, 5]) row col).val : ℤ)
       (primePowerBatchEquiv_aeval_lift (m := 2) (p := 17) (e := 1) (r := 1) (by decide) hp
-        2 wit_hζ17 (BFV.digitLiftPoly 17 2) (fun x => x % 17)
-        (fun x => BFV.eval_digitLiftPoly_modEq (by decide) 2 x)
-        (Negacyclic.ofCoeffs ![1, 2, 3, 5])
-        (((primePowerBatchEquiv (m := 2) (p := 17) (k := 2) (by decide) hp
-          2 wit_hζ17 (Negacyclic.ofCoeffs ![1, 2, 3, 5]) row col).val : ℤ))
-        row col (by simp)).1⟩
+        2 wit_hζ17 (BFV.digitLiftPoly 17 2) v0 (v0 % 17)
+        (BFV.eval_digitLiftPoly_modEq (by decide) 2 v0)
+        (Negacyclic.ofCoeffs ![1, 2, 3, 5]) row col (by simp [v0])).1⟩
   · simp only [primePowerBatchEquiv_apply, primePowerCRTEquiv_apply, slotIndex_val, wit_h155]
-    simp
+    decide
   · simp only [primePowerSlotToCoeff, materializePoly_eq, primePowerBatchEquiv_apply,
       primePowerCRTEquiv_apply, slotIndex_val]
     simp
