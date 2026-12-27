@@ -16,8 +16,8 @@ register_result "barendregt-raw-beta-confluence" where
   topic := "lambda calculus"
   sources := [
     { paper := Barendregt1991, theorem := "Theorem 2.3(i)",
-      locator := "Journal of Functional Programming 1(2):125–154 (1991), p. 131; \
-        raw syntax and beta contraction in Definition 2.1(i)–(ii), pp. 128–129" }
+      locator := "Journal of Functional Programming 1(2):125-154 (1991), p. 131; \
+        raw syntax and beta contraction in Definition 2.1(i)-(ii), p. 128" }
   ]
   theorems := [Cslib.LambdaCalculus.PureTypeSystem.beta_confluent]
   review := .agentReviewed

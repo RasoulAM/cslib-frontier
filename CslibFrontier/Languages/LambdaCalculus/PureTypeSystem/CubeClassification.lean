@@ -39,8 +39,8 @@ kind-erasure skeletons (`KindSkel`, `skel`, `inferKind`) proved sound across all
 
 * `Cube.not_typing_box`, `Cube.conv_to_sort`, `Cube.sort_type_eq_box`, `Cube.pi_sort_eq`:
   top-sort exclusion and sort/product inversion across the lambda cube.
-* `Cube.typing_box_isKindForm`, `isKindHead_eq_true_iff`: exact syntactic characterization of
-  derivable kinds.
+* `Cube.typing_box_isKindForm`, `Cube.isKind_of_isKindForm`, `isKindHead_eq_true_iff`: exact
+  syntactic characterization of derivable kinds among well-typed terms.
 * `Cube.classify`, `Cube.not_conv_kind_constructor`, `Cube.not_conv_kind_object`,
   `Cube.not_conv_constructor_object`: three-stratum classification and pairwise beta-conversion
   disjointness.
@@ -174,7 +174,7 @@ theorem isKindHead_eq_true_iff : isKindHead K = true ↔ IsKindForm K := by
     | pi _ ih => exact ih
 
 /-- Renaming preserves `isKindHead`. -/
-theorem isKindHead_rename (ρ : Nat → Nat) (t : Term CubeSort) :
+@[simp, scoped grind =] theorem isKindHead_rename (ρ : Nat → Nat) (t : Term CubeSort) :
     isKindHead (t.rename ρ) = isKindHead t := by
   induction t generalizing ρ with
   | sort s => cases s <;> rfl
@@ -196,7 +196,8 @@ theorem isKindHead_subst_eq (t : Term CubeSort) (hσ : ∀ n, isKindHead (σ n) 
   | pi _ _ _ ihB => exact ihB (isKindHead_liftSub hσ)
 
 /-- Renaming preserves kind-erasure skeletons. -/
-theorem skel_rename (ρ : Nat → Nat) (t : Term CubeSort) : skel (t.rename ρ) = skel t := by
+@[simp, scoped grind =] theorem skel_rename (ρ : Nat → Nat) (t : Term CubeSort) :
+    skel (t.rename ρ) = skel t := by
   induction t generalizing ρ with
   | sort _ | bvar _ | app _ _ | lam _ _ => rfl
   | pi _ _ ihA ihB =>

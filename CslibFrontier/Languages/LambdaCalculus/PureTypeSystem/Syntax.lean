@@ -23,8 +23,9 @@ acts on these annotations too.
 * `Term.subst_subst`: capture-avoiding simultaneous substitutions compose.
 * `Term.subst_instantiate`: substitution commutes with beta instantiation.
 
-This is the sort-constant specialization of the syntax in [Barendregt1991], Definition 3.2.
-Bound variables are natural-number indices.
+This is the sort-constant specialization of the raw pseudoterm syntax in [Barendregt1991],
+Definition 2.1(i) (printed p. 128, restated in §3, p. 135), matching the sort-only constant
+convention of [Barendregt1992], §5.2. Bound variables are natural-number indices.
 -/
 
 public section
@@ -81,32 +82,40 @@ variable {S : Type u}
 @[expose] def instantiate (t a : Term S) : Term S :=
   subst (fun | 0 => a | n + 1 => bvar n) t
 
-@[simp] theorem liftRen_zero (ρ : Nat → Nat) : liftRen ρ 0 = 0 := rfl
+/-- A lifted renaming fixes variable `0`. -/
+@[simp, scoped grind =] theorem liftRen_zero (ρ : Nat → Nat) : liftRen ρ 0 = 0 := rfl
 
-@[simp] theorem liftRen_succ (ρ : Nat → Nat) (n : Nat) :
+/-- A lifted renaming shifts positive variable indices through `ρ`. -/
+@[simp, scoped grind =] theorem liftRen_succ (ρ : Nat → Nat) (n : Nat) :
     liftRen ρ (n + 1) = ρ n + 1 := rfl
 
-@[simp] theorem liftSub_zero (σ : Nat → Term S) : liftSub σ 0 = bvar 0 := rfl
+/-- A lifted substitution leaves variable `0` unchanged. -/
+@[simp, scoped grind =] theorem liftSub_zero (σ : Nat → Term S) : liftSub σ 0 = bvar 0 := rfl
 
-@[simp] theorem liftSub_succ (σ : Nat → Term S) (n : Nat) :
+/-- A lifted substitution weakens `σ n` at variable index `n + 1`. -/
+@[simp, scoped grind =] theorem liftSub_succ (σ : Nat → Term S) (n : Nat) :
     liftSub σ (n + 1) = rename Nat.succ (σ n) := rfl
 
-@[simp] theorem liftRen_id : liftRen id = id := by
+/-- Lifting the identity renaming yields the identity renaming. -/
+@[simp, scoped grind =] theorem liftRen_id : liftRen id = id := by
   funext n
   cases n <;> rfl
 
+/-- Lifting a renaming distributes over function composition. -/
 theorem liftRen_comp (ρ τ : Nat → Nat) : liftRen (ρ ∘ τ) = liftRen ρ ∘ liftRen τ := by
   funext n
   cases n <;> rfl
 
-@[simp] theorem rename_id (t : Term S) : rename id t = t := by
+/-- Renaming by the identity function leaves every term unchanged. -/
+@[simp, scoped grind =] theorem rename_id (t : Term S) : rename id t = t := by
   induction t with
   | sort _ | bvar _ => rfl
   | app _ _ ihf iha => simp [rename, ihf, iha]
   | lam _ _ ihA iht => simp [rename, ihA, iht]
   | pi _ _ ihA ihB => simp [rename, ihA, ihB]
 
-theorem rename_rename (ρ τ : Nat → Nat) (t : Term S) :
+/-- Sequential variable renamings compose into a single renaming. -/
+@[scoped grind =] theorem rename_rename (ρ τ : Nat → Nat) (t : Term S) :
     rename ρ (rename τ t) = rename (ρ ∘ τ) t := by
   induction t generalizing ρ τ with
   | sort _ | bvar _ => rfl
@@ -114,18 +123,21 @@ theorem rename_rename (ρ τ : Nat → Nat) (t : Term S) :
   | lam _ _ ihA iht => simp [rename, ihA, iht, liftRen_comp]
   | pi _ _ ihA ihB => simp [rename, ihA, ihB, liftRen_comp]
 
-@[simp] theorem liftSub_bvar : liftSub (@bvar S) = bvar := by
+/-- Lifting the identity substitution `bvar` yields `bvar`. -/
+@[simp, scoped grind =] theorem liftSub_bvar : liftSub (@bvar S) = bvar := by
   funext n
   cases n <;> rfl
 
-@[simp] theorem subst_bvar (t : Term S) : subst bvar t = t := by
+/-- Substituting each variable by itself leaves every term unchanged. -/
+@[simp, scoped grind =] theorem subst_bvar (t : Term S) : subst bvar t = t := by
   induction t with
   | sort _ | bvar _ => rfl
   | app _ _ ihf iha => simp [subst, ihf, iha]
   | lam _ _ ihA iht => simp [subst, ihA, iht]
   | pi _ _ ihA ihB => simp [subst, ihA, ihB]
 
-theorem subst_rename (σ : Nat → Term S) (ρ : Nat → Nat) (t : Term S) :
+/-- Applying a substitution after a renaming precomposes the substitution with the renaming. -/
+@[scoped grind =] theorem subst_rename (σ : Nat → Term S) (ρ : Nat → Nat) (t : Term S) :
     subst σ (rename ρ t) = subst (σ ∘ ρ) t := by
   have hl : ∀ (σ : Nat → Term S) (ρ : Nat → Nat),
       liftSub σ ∘ liftRen ρ = liftSub (σ ∘ ρ) := by
@@ -138,7 +150,8 @@ theorem subst_rename (σ : Nat → Term S) (ρ : Nat → Nat) (t : Term S) :
   | lam _ _ ihA iht => simp [subst, rename, ihA, iht, hl]
   | pi _ _ ihA ihB => simp [subst, rename, ihA, ihB, hl]
 
-theorem rename_subst (ρ : Nat → Nat) (σ : Nat → Term S) (t : Term S) :
+/-- Renaming a substituted term renames each image of the substitution. -/
+@[scoped grind =] theorem rename_subst (ρ : Nat → Nat) (σ : Nat → Term S) (t : Term S) :
     rename ρ (subst σ t) = subst (fun n => rename ρ (σ n)) t := by
   have hl : ∀ (ρ : Nat → Nat) (σ : Nat → Term S),
       (fun n => rename (liftRen ρ) (liftSub σ n)) =
@@ -154,12 +167,14 @@ theorem rename_subst (ρ : Nat → Nat) (σ : Nat → Term S) (t : Term S) :
   | lam _ _ ihA iht => simp [subst, rename, ihA, iht, hl]
   | pi _ _ ihA ihB => simp [subst, rename, ihA, ihB, hl]
 
-theorem subst_liftSub_rename (σ : Nat → Term S) (t : Term S) :
+/-- A lifted substitution commutes with weakening by `Nat.succ`. -/
+@[scoped grind =] theorem subst_liftSub_rename (σ : Nat → Term S) (t : Term S) :
     subst (liftSub σ) (rename Nat.succ t) = rename Nat.succ (subst σ t) := by
   rw [subst_rename, rename_subst]
   rfl
 
-theorem subst_subst (σ τ : Nat → Term S) (t : Term S) :
+/-- Sequential capture-avoiding substitutions compose into a single substitution. -/
+@[scoped grind =] theorem subst_subst (σ τ : Nat → Term S) (t : Term S) :
     subst σ (subst τ t) = subst (fun n => subst σ (τ n)) t := by
   have hl : ∀ (σ τ : Nat → Term S),
       (fun n => subst (liftSub σ) (liftSub τ n)) =
@@ -175,16 +190,19 @@ theorem subst_subst (σ τ : Nat → Term S) (t : Term S) :
   | lam _ _ ihA iht => simp [subst, ihA, iht, hl]
   | pi _ _ ihA ihB => simp [subst, ihA, ihB, hl]
 
+/-- Substituting variables according to `ρ` agrees with `rename ρ`. -/
 theorem subst_eq_rename (ρ : Nat → Nat) (t : Term S) :
     subst (fun n => bvar (ρ n)) t = rename ρ t := by
   exact (subst_rename bvar ρ t).symm.trans (subst_bvar _)
 
-@[simp] theorem instantiate_rename_succ (t a : Term S) :
+/-- Instantiating a weakened term cancels the shift and ignores the argument. -/
+@[simp, scoped grind =] theorem instantiate_rename_succ (t a : Term S) :
     instantiate (rename Nat.succ t) a = t := by
   simp only [instantiate, subst_rename]
   exact subst_bvar t
 
-theorem rename_instantiate (ρ : Nat → Nat) (t a : Term S) :
+/-- Variable renaming distributes over beta instantiation. -/
+@[scoped grind =] theorem rename_instantiate (ρ : Nat → Nat) (t a : Term S) :
     rename ρ (instantiate t a) =
       instantiate (rename (liftRen ρ) t) (rename ρ a) := by
   simp only [instantiate, rename_subst, subst_rename]
@@ -192,7 +210,8 @@ theorem rename_instantiate (ρ : Nat → Nat) (t a : Term S) :
   funext n
   cases n <;> rfl
 
-theorem subst_instantiate (σ : Nat → Term S) (t a : Term S) :
+/-- Capture-avoiding substitution distributes over beta instantiation. -/
+@[scoped grind =] theorem subst_instantiate (σ : Nat → Term S) (t a : Term S) :
     subst σ (instantiate t a) =
       instantiate (subst (liftSub σ) t) (subst σ a) := by
   simp only [instantiate, subst_subst]

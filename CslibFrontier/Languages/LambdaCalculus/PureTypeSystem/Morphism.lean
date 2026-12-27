@@ -47,18 +47,22 @@ namespace Term
   | lam A t => lam (mapSorts f A) (mapSorts f t)
   | pi A B => pi (mapSorts f A) (mapSorts f B)
 
-@[simp] theorem mapSorts_id (t : Term S) : mapSorts id t = t := by
+/-- Relabeling sorts by the identity map leaves every term unchanged. -/
+@[simp, scoped grind =] theorem mapSorts_id (t : Term S) : mapSorts id t = t := by
   induction t <;> simp [mapSorts, *]
 
-theorem mapSorts_comp (f : S → T) (g : T → U) (t : Term S) :
+/-- Sequential sort relabelings compose into a single sort map. -/
+@[scoped grind =] theorem mapSorts_comp (f : S → T) (g : T → U) (t : Term S) :
     mapSorts g (mapSorts f t) = mapSorts (g ∘ f) t := by
   induction t <;> simp [mapSorts, *]
 
-theorem mapSorts_rename (f : S → T) (ρ : Nat → Nat) (t : Term S) :
+/-- Relabeling sorts commutes with variable renaming. -/
+@[simp, scoped grind =] theorem mapSorts_rename (f : S → T) (ρ : Nat → Nat) (t : Term S) :
     mapSorts f (rename ρ t) = rename ρ (mapSorts f t) := by
   induction t generalizing ρ <;> simp [mapSorts, rename, *]
 
-theorem mapSorts_subst (f : S → T) (σ : Nat → Term S) (t : Term S) :
+/-- Relabeling sorts commutes with capture-avoiding substitution. -/
+@[scoped grind =] theorem mapSorts_subst (f : S → T) (σ : Nat → Term S) (t : Term S) :
     mapSorts f (subst σ t) = subst (fun n => mapSorts f (σ n)) (mapSorts f t) := by
   have hl : ∀ (σ : Nat → Term S),
       (fun n => mapSorts f (liftSub σ n)) = liftSub (fun n => mapSorts f (σ n)) := by
@@ -69,7 +73,8 @@ theorem mapSorts_subst (f : S → T) (σ : Nat → Term S) (t : Term S) :
     | succ n => exact mapSorts_rename f Nat.succ (σ n)
   induction t generalizing σ <;> simp [mapSorts, subst, *]
 
-theorem mapSorts_instantiate (f : S → T) (t a : Term S) :
+/-- Relabeling sorts commutes with beta instantiation. -/
+@[simp, scoped grind =] theorem mapSorts_instantiate (f : S → T) (t a : Term S) :
     mapSorts f (instantiate t a) = instantiate (mapSorts f t) (mapSorts f a) := by
   simp only [instantiate, mapSorts_subst]
   congr 1
