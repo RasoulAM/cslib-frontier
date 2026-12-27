@@ -26,15 +26,15 @@ under `s_out`, and simultaneous slotwise Hensel digit extraction with both Beige
 Chen–Han lifting polynomials (background: [BrakerskiGentryVaikuntanathan2014], [ChenHan2018],
 [GentryHaleviSmart2012], [HaleviShoup2014], [HaleviShoup2018], [SmartVercauteren2014]):
 
-1. **Prime-power BSGS linear transforms** (`primePowerDiagPoly`, `primePowerBlockMat`,
-   `bgvPrimePowerLinearNoise`, `bgvPrimePowerLinear`,
+1. **Prime-power BSGS linear transforms** (`primePowerDiagPoly`, `bgvPrimePowerLinearNoise`,
    `bgvPrimePowerLinear_phase_and_noise_le`,
    `bgvPrimePowerLinear_coeffToSlot_phase_and_noise_le`,
    `bgvPrimePowerLinear_slotToCoeff_phase_and_noise_le`): generalizes `SlotBatching.diagPoly`
-   from prime `t` to `ZMod (p ^ k)` (odd `p`, any `k`), wraps `SlotBatching.fullLinear` with
-   `materializeCiphertext`, and proves phase/noise bounds for arbitrary `T_max`-scaled rotation
-   keys (`p ^ k ∣ T_max`), including `CoeffToSlot` (`negacyclicInvEvalMat`) and `SlotToCoeff`
-   (`negacyclicEvalMat`).
+   from prime `t` to `ZMod (p ^ k)` (odd `p`, any `k`), directly reusing `SlotBatching.fullLinear`,
+   `SlotBatching.slotBlockMat`, `SlotBatching.slotBlockMat_mulVec`, and
+   `SlotBatching.equiv_fullLinear_poly`, and proves phase/noise bounds for arbitrary `T_max`-scaled
+   rotation keys (`p ^ k ∣ T_max`), including `CoeffToSlot` (`negacyclicInvEvalMat`) and
+   `SlotToCoeff` (`negacyclicEvalMat`).
 2. **Packed slotwise digit extraction** (`bgvPackedDigitExtractWith_phase_and_noise_le`,
    `bgvPackedDigitExtract_phase_and_noise_le`, `bgvPackedDigitExtractChenHan_phase_and_noise_le`):
    reuses `bgvDigitExtractWith`, `bgvDigitExtract`, and `bgvDigitExtractChenHan` (with materialized
@@ -53,14 +53,18 @@ Chen–Han lifting polynomials (background: [BrakerskiGentryVaikuntanathan2014],
    encrypting `s_in` mod `p ^ (e + r)` under `s_out` and a single shared
    `(rlk, babyKeys, giantKeys, swapKey)` tuple scaled by `p ^ (e + r)` across `CoeffToSlot`, digit
    extraction, and `SlotToCoeff` (with `S2C` reusing the `C2S` rotation keys via `p ^ e ∣
-   p ^ (e + r)`), recovering `m` and its exact `primePowerBatchEquiv` slot vector.
+   `S2C` reusing the `C2S` rotation keys via `p ^ e ∣ p ^ (e + r)`), recovering `msg` and its exact
+   `primePowerBatchEquiv` slot vector.
 
 ## Scope
 
 Deterministic algebraic and worst-case `ℓ_∞` noise bounds for power-of-two cyclotomic rings
-`Negacyclic R (2 ^ m)` (`1 ≤ m`) with odd `p`, root `ζ₀ : ZMod p` satisfying `ζ₀ ^ (2 ^ m) = -1`,
-plaintext modulus `p ^ e`, `r` noise-extraction digits, `0 < q₀`, `q₀ ≡ q_in [MOD p ^ e]`, BSGS
-factorization `n₂ * n₁ = 2 ^ m / 2`, and target modulus `Q` (`Nat.Coprime p Q` when `r ≠ 0`).
+`Negacyclic R (2 ^ m)` (`1 ≤ m`) with odd `p` and `ζ₀ : ZMod p` satisfying `ζ₀ ^ (2 ^ m) = -1`
+(the fully splitting degree-1-slot power-of-two case, excluding `p = 2`, degree-`> 1` slots, and
+non-power-of-two cyclotomics), plaintext modulus `p ^ e`, `r` noise-extraction digits using the
+`roundScalePoly (p ^ r) q₀` quotient-extraction step from
+`CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean`, `0 < q₀`, `q₀ ≡ q_in [MOD p ^ e]`,
+BSGS factorization `n₂ * n₁ = 2 ^ m / 2`, and target modulus `Q` (`Nat.Coprime p Q` when `r ≠ 0`).
 In `bgvPackedBootstrapWith_phase_and_noise_le` and the decryption theorems, the modulus-switching
 margin `hmargin` forces `r ≠ 0` and `2 ≤ p` (matching
 `CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean`; `hmargin` is unsatisfiable at `r = 0`
@@ -69,8 +73,10 @@ Both self-bootstrapping (`s_in = s_out`) and key-switching bootstrapping (`s_in 
 covered. `bgvPackedHomPhase` reuses `bgvHomLinearPhaseNoise` verbatim; packed digit extraction
 reuses `bgvHornerCt`, `bgvDigitExtractWith`, `bgvDigitExtract`, `bgvDigitExtractChenHan`,
 `bgvHornerNoise`, `bgvDigitExtractNoiseWith`, `bgvDigitExtractNoise`, and
-`bgvDigitExtractChenHanNoise` verbatim. `bgvPrimePowerLinear` wraps `SlotBatching.fullLinear` in a
-single outer `materializeCiphertext` (its internal `bsgsDiag` is not itself materialized).
+`bgvDigitExtractChenHanNoise` verbatim. Linear transforms call `SlotBatching.fullLinear` directly;
+in compiled code, `CslibFrontier/Crypto/Computational/RLWE/BSGS.lean` replaces `bsgsDiag` with
+`Vector`-materialized `bsgsDiagImpl` via `@[csimp] theorem bsgsDiag_eq_bsgsDiagImpl` (and
+`rotStep` with `rotStepImpl` via `@[csimp] theorem rotStep_eq_rotStepImpl`).
 Hoisting, RNS/NTT execution, probabilistic noise tails, and circular-security reductions are out of
 scope.
 
@@ -80,10 +86,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.BGV.primePowerDiagPoly`: pre-rotated BSGS diagonal over `ZMod (p ^ k)` via
   `primePowerBatchEquiv`.
-* `Cslib.Crypto.RLWE.BGV.primePowerBlockMat`: `2 × 2` block view of a `2 ^ m × 2 ^ m` matrix under
-  `slotIndexEquiv`.
-* `Cslib.Crypto.RLWE.BGV.bgvPrimePowerLinearNoise`, `Cslib.Crypto.RLWE.BGV.bgvPrimePowerLinear`:
-  computable `ℓ_∞` noise bound and materialized wrapper around `SlotBatching.fullLinear`.
+* `Cslib.Crypto.RLWE.BGV.bgvPrimePowerLinearNoise`: computable `ℓ_∞` noise bound for
+  `SlotBatching.fullLinear` with `T_max`-scaled rotation keys over `ZMod (p ^ k)`.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedHomPhase`: packed homomorphic evaluation of `b_poly - a * s_in`
   modulo `T` against a single bootstrapping ciphertext `bk_s`.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapNoiseWith`,
@@ -154,15 +158,8 @@ generalizing `SlotBatching.diagPoly` to prime-power moduli via `primePowerBatchE
     M row (SlotBatching.rotCol (2 ^ m / 2 - (i * n₁) % (2 ^ m / 2)) col)
       (SlotBatching.rotCol j col)
 
-/-- `2 × 2` block view of a `2 ^ m × 2 ^ m` matrix under `SlotBatching.slotIndexEquiv`. -/
-@[expose] def primePowerBlockMat {R : Type*} {m : ℕ} (hm : 1 ≤ m)
-    (A : Matrix (Fin (2 ^ m)) (Fin (2 ^ m)) R) :
-    Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) R :=
-  fun row row' => Matrix.of fun col col' =>
-    A (SlotBatching.slotIndexEquiv hm (row, col)) (SlotBatching.slotIndexEquiv hm (row', col'))
-
-/-- Computable `ℓ_∞` noise bound for `bgvPrimePowerLinear` with plaintext modulus `T`, centered
-diagonals (`B_d = T / 2`), and rotation keys scaled by `T_max` (`T ∣ T_max`). -/
+/-- Computable `ℓ_∞` noise bound for `SlotBatching.fullLinear` with plaintext modulus `T`,
+centered diagonals (`B_d = T / 2`), and rotation keys scaled by `T_max` (`T ∣ T_max`). -/
 @[expose] def bgvPrimePowerLinearNoise (m T T_max n₁ n₂ b ksLen kskBd B_v : ℕ) : ℕ :=
   let d := 2 ^ m
   let B_d := T / 2
@@ -170,103 +167,7 @@ diagonals (`B_d = T / 2`), and rotation keys scaled by `T_max` (`T ∣ T_max`). 
     T_max * (2 * SlotBatching.bsgsKsFactor d n₁ n₂ B_d + n₂ * n₁ * d * B_d) *
       (ksLen * d * (2 ^ b - 1) * kskBd)
 
-/-- Materialized wrapper around `SlotBatching.fullLinear` for prime-power slot transforms. -/
-@[expose] def bgvPrimePowerLinear {m q : ℕ} (b ksLen n₁ n₂ : ℕ)
-    (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ksLen)
-    (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ksLen)
-    (swapKey : KeySwitchKey (2 ^ m) q ksLen)
-    (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
-    (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
-  materializeCiphertext
-    (SlotBatching.fullLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey diagSame diagCross ct)
-
-private theorem primePowerBatchEquiv_bsgsPoly {m p k n₁ n₂ : ℕ} (hm : 1 ≤ m) (hp : Odd p)
-    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (hn : n₂ * n₁ = 2 ^ m / 2)
-    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod (p ^ k)))
-    (a : Negacyclic (ZMod (p ^ k)) (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    primePowerBatchEquiv hm hp ζ₀ hζ₀
-        (bsgsPoly (fun (i : Fin n₂) (j : Fin n₁) =>
-          primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val M) a) row col =
-      (M row).mulVec (fun c => primePowerBatchEquiv hm hp ζ₀ hζ₀ a row c) col := by
-  have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt (halfDim_pos hm)⟩
-  have hterm (i : Fin n₂) (j : Fin n₁) :
-      primePowerBatchEquiv hm hp ζ₀ hζ₀
-          (galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five)
-              (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val M) *
-            galoisAutomorph (5 ^ (i.val * n₁ + j.val)) (Odd.pow odd_five) a) row col =
-        M row col (SlotBatching.rotCol (i.val * n₁ + j.val) col) *
-          primePowerBatchEquiv hm hp ζ₀ hζ₀ a row
-            (SlotBatching.rotCol (i.val * n₁ + j.val) col) := by
-    simp only [map_mul, Pi.mul_apply, primePowerBatchEquiv_galois_five_pow, primePowerDiagPoly,
-      RingEquiv.apply_symm_apply, SlotBatching.rotCol_add]
-    congr 2
-    apply Fin.ext
-    rw [SlotBatching.rotCol_val]
-    have hdiv : i.val * n₁ + (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) =
-        (i.val * n₁ / (2 ^ m / 2) + 1) * (2 ^ m / 2) := by
-      have := Nat.div_add_mod (i.val * n₁) (2 ^ m / 2)
-      have := Nat.mod_lt (i.val * n₁) (halfDim_pos hm)
-      rw [add_mul, one_mul, mul_comm (i.val * n₁ / (2 ^ m / 2))]
-      omega
-    rw [← Nat.add_assoc, Nat.add_assoc col.val, hdiv, Nat.add_mul_mod_self_right,
-      Nat.mod_eq_of_lt col.isLt]
-  rw [bsgsPoly, map_sum, Finset.sum_apply, Finset.sum_apply]
-  simp only [galoisAutomorph_powMod_five, map_sum, Finset.sum_apply, hterm,
-    ← Fintype.sum_prod_type']
-  refine (Fintype.sum_equiv (finProdFinEquiv.trans (finCongr hn)) _
-    (fun c : Fin (2 ^ m / 2) =>
-      M row col (col + c) * primePowerBatchEquiv hm hp ζ₀ hζ₀ a row (col + c)) fun q => by
-      have hcol : SlotBatching.rotCol (q.1.val * n₁ + q.2.val) col =
-          col + (finProdFinEquiv.trans (finCongr hn)) q := Fin.ext (by
-        simp only [SlotBatching.rotCol_val, Fin.val_add, Equiv.trans_apply, finCongr_apply,
-          Fin.val_cast, finProdFinEquiv, Equiv.coe_fn_mk]
-        exact congrArg (· % _) (by ring))
-      rw [hcol]).trans ?_
-  rw [Matrix.mulVec, dotProduct]
-  exact Fintype.sum_equiv (Equiv.addLeft col) _ _ fun _ => rfl
-
-private theorem primePowerBatchEquiv_fullLinear_poly {m p k n₁ n₂ : ℕ} (hm : 1 ≤ m) (hp : Odd p)
-    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (hn : n₂ * n₁ = 2 ^ m / 2)
-    (M : Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod (p ^ k)))
-    (a : Negacyclic ℤ (2 ^ m)) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod (p ^ k))
-    (hu : castPoly (q := p ^ k) a = (primePowerBatchEquiv hm hp ζ₀ hζ₀).symm u)
-    (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    let dSame : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
-      centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun r => M r r))
-    let dCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
-      centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun r => M r r.rev))
-    primePowerBatchEquiv hm hp ζ₀ hζ₀
-        (castPoly (q := p ^ k) (bsgsPoly dSame a +
-          bsgsPoly dCross (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) a)))
-        row col =
-      ∑ row' : Fin 2, (M row row').mulVec (u row') col := by
-  intro dSame dCross
-  rw [map_add, castPoly, mapPoly_bsgsPoly, mapPoly_bsgsPoly, mapPoly_galoisAutomorph, hu,
-    map_add, Pi.add_apply, Pi.add_apply]
-  have hd (N : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod (p ^ k))) :
-      (fun (i : Fin n₂) (j : Fin n₁) =>
-        mapPoly (Int.castRingHom (ZMod (p ^ k)))
-          (centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val N))) =
-        fun i j => primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val N :=
-    funext fun _ => funext fun _ => castPoly_centerLiftPoly _
-  rw [hd, hd, primePowerBatchEquiv_bsgsPoly hm hp ζ₀ hζ₀ hn,
-    primePowerBatchEquiv_bsgsPoly hm hp ζ₀ hζ₀ hn]
-  simp only [primePowerBatchEquiv_galois_swap, RingEquiv.apply_symm_apply]
-  fin_cases row <;> simp [Fin.sum_univ_two, Fin.rev, add_comm]
-
-private theorem primePowerBlockMat_mulVec {R : Type*} [CommRing R] {m : ℕ} (hm : 1 ≤ m)
-    (A : Matrix (Fin (2 ^ m)) (Fin (2 ^ m)) R)
-    (u : Fin 2 → Fin (2 ^ m / 2) → R) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    ∑ row' : Fin 2, (primePowerBlockMat hm A row row').mulVec (u row') col =
-      A.mulVec (fun j =>
-        let q := (SlotBatching.slotIndexEquiv hm).symm j
-        u q.1 q.2) (SlotBatching.slotIndexEquiv hm (row, col)) := by
-  simp only [primePowerBlockMat, Matrix.mulVec, dotProduct, Matrix.of_apply,
-    ← Fintype.sum_prod_type']
-  exact Fintype.sum_equiv (SlotBatching.slotIndexEquiv hm) _ _ fun q => by
-    simp only [Equiv.symm_apply_apply]
-
-/-- Phase invariant and `ℓ_∞` noise bound `bgvPrimePowerLinearNoise` for `bgvPrimePowerLinear`
+/-- Phase invariant and `ℓ_∞` noise bound `bgvPrimePowerLinearNoise` for `SlotBatching.fullLinear`
 using center-lifted `primePowerDiagPoly` diagonals and `T_max`-scaled rotation keys
 (`p ^ k ∣ T_max`). -/
 theorem bgvPrimePowerLinear_phase_and_noise_le {m p k T_max Q n₁ n₂ b ksLen kskBd B_v : ℕ}
@@ -301,7 +202,7 @@ theorem bgvPrimePowerLinear_phase_and_noise_le {m p k T_max Q n₁ n₂ b ksLen 
     let dCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
       centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun r => M r r.rev))
     ∃ v' : Negacyclic ℤ (2 ^ m),
-      (bgvPrimePowerLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSame dCross ct).phase s =
+      (SlotBatching.fullLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSame dCross ct).phase s =
         castPoly v' ∧
       (∀ row col, primePowerBatchEquiv hm hp ζ₀ hζ₀ (castPoly (q := p ^ k) v') row col =
         ∑ row' : Fin 2, (M row row').mulVec (u row') col) ∧
@@ -326,9 +227,12 @@ theorem bgvPrimePowerLinear_phase_and_noise_le {m p k T_max Q n₁ n₂ b ksLen 
   let sw (x : Negacyclic ℤ (2 ^ m)) :=
     galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) x
   refine ⟨bsgsPoly dSame v + bsgsPoly dCross (sw v) + (p ^ k : ℤ) • e_ks,
-    by rw [bgvPrimePowerLinear, materializeCiphertext_eq]; exact hph_out, ?_, fun idx => ?_⟩
+    hph_out, ?_, fun idx => ?_⟩
   · rw [map_add, ← Nat.cast_pow, castPoly_smul_self, add_zero]
-    exact primePowerBatchEquiv_fullLinear_poly hm hp ζ₀ hζ₀ hn M v u
+    exact SlotBatching.equiv_fullLinear_poly (primePowerBatchEquiv hm hp ζ₀ hζ₀)
+      (primePowerBatchEquiv_galois_five_pow hm hp ζ₀ hζ₀)
+      (primePowerBatchEquiv_galois_swap hm hp ζ₀ hζ₀) hn M dSame dCross
+      (fun _ _ => castPoly_centerLiftPoly _) (fun _ _ => castPoly_centerLiftPoly _) v u
       ((primePowerBatchEquiv hm hp ζ₀ hζ₀).injective (by
         rw [RingEquiv.apply_symm_apply]
         exact funext fun row => funext fun col => hslot row col))
@@ -381,14 +285,14 @@ theorem bgvPrimePowerLinear_coeffToSlot_phase_and_noise_le
     (he_swap : ∀ l idx, |(e_swap l).coeffs idx| ≤ kskBd)
     (ct : Ciphertext (2 ^ m) Q) (v : Negacyclic ℤ (2 ^ m))
     (hph : ct.phase s = castPoly v) (hv : ∀ idx, |v.coeffs idx| ≤ B_v) :
-    let M := primePowerBlockMat hm
+    let M := SlotBatching.slotBlockMat hm
       (negacyclicInvEvalMat (henselLiftRoot p k ζ₀) (twoPowInvMod m p k))
     let dSame : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
       centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun r => M r r))
     let dCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
       centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun r => M r r.rev))
     ∃ v' : Negacyclic ℤ (2 ^ m),
-      (bgvPrimePowerLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSame dCross ct).phase s =
+      (SlotBatching.fullLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSame dCross ct).phase s =
         castPoly v' ∧
       (∀ row col, primePowerBatchEquiv hm hp ζ₀ hζ₀ (castPoly (q := p ^ k) v') row col =
         (v.coeffs (SlotBatching.slotIndex m row col) : ZMod (p ^ k))) ∧
@@ -400,7 +304,7 @@ theorem bgvPrimePowerLinear_coeffToSlot_phase_and_noise_le
     hQ_len s babyKeys e_baby hbaby he_baby giantKeys e_giant hgiant he_giant swapKey e_swap hswap
     he_swap M ct v u hph (fun _ _ => rfl) hv
   refine ⟨v', hph', fun row col => (hslot' row col).trans ?_, hbd'⟩
-  rw [primePowerBlockMat_mulVec hm _ u row col]
+  rw [SlotBatching.slotBlockMat_mulVec hm _ u row col]
   have hu_eq : (fun j => let q := (SlotBatching.slotIndexEquiv hm).symm j; u q.1 q.2) =
       primePowerCRTEquiv hp ζ₀ hζ₀ (castPoly (q := p ^ k) v) := funext fun j => by
     simp only [u, primePowerBatchEquiv_apply, ← SlotBatching.slotIndexEquiv_apply hm,
@@ -412,7 +316,8 @@ theorem bgvPrimePowerLinear_coeffToSlot_phase_and_noise_le
 
 /-- `SlotToCoeff` specialization of `bgvPrimePowerLinear_phase_and_noise_le`: maps a ciphertext
 holding `(target.coeffs (SlotBatching.slotIndex m row col) : ZMod (p ^ k))` in every SIMD slot
-back to a ciphertext with phase `castPoly (q := p ^ k) target`. -/
+back to a ciphertext with phase `castPoly v'` modulo `Q` reducing to
+`castPoly (q := p ^ k) target` modulo `p ^ k`. -/
 theorem bgvPrimePowerLinear_slotToCoeff_phase_and_noise_le
     {m p k T_max Q n₁ n₂ b ksLen kskBd B_v : ℕ} [NeZero Q]
     (hm : 1 ≤ m) (hp : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
@@ -439,13 +344,13 @@ theorem bgvPrimePowerLinear_slotToCoeff_phase_and_noise_le
     (hslot : ∀ row col, primePowerBatchEquiv hm hp ζ₀ hζ₀ (castPoly (q := p ^ k) v) row col =
       (target.coeffs (SlotBatching.slotIndex m row col) : ZMod (p ^ k)))
     (hv : ∀ idx, |v.coeffs idx| ≤ B_v) :
-    let M := primePowerBlockMat hm (negacyclicEvalMat (henselLiftRoot p k ζ₀))
+    let M := SlotBatching.slotBlockMat hm (negacyclicEvalMat (henselLiftRoot p k ζ₀))
     let dSame : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
       centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun r => M r r))
     let dCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
       centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun r => M r r.rev))
     ∃ v' : Negacyclic ℤ (2 ^ m),
-      (bgvPrimePowerLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSame dCross ct).phase s =
+      (SlotBatching.fullLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSame dCross ct).phase s =
         castPoly v' ∧
       castPoly (q := p ^ k) v' = castPoly (q := p ^ k) target ∧
       ∀ idx, |v'.coeffs idx| ≤
@@ -458,7 +363,7 @@ theorem bgvPrimePowerLinear_slotToCoeff_phase_and_noise_le
     he_swap M ct v u hph hslot hv
   refine ⟨v', hph', (primePowerBatchEquiv hm hp ζ₀ hζ₀).injective
     (funext fun row => funext fun col => (hslot' row col).trans ?_), hbd'⟩
-  rw [primePowerBlockMat_mulVec hm _ u row col]
+  rw [SlotBatching.slotBlockMat_mulVec hm _ u row col]
   have hu_eq : (fun j => let q := (SlotBatching.slotIndexEquiv hm).symm j; u q.1 q.2) =
       (castPoly (q := p ^ k) target).coeffs := funext fun j => by
     simp only [u, ← SlotBatching.slotIndexEquiv_apply hm, Equiv.apply_symm_apply, castPoly,
@@ -488,7 +393,7 @@ private theorem mul_p_eq_of_castHom_eq {p k : ℕ} (hp : 0 < p) {x y : ZMod (p ^
   simpa only [Int.cast_mul, Int.cast_natCast, ZMod.natCast_zmod_val] using heq.symm
 
 private theorem slot_sub_digit_modEq {m p k : ℕ} (hm : 1 ≤ m) (hpo : Odd p)
-    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (hp : 0 < p) (u : Fin 2 → Fin (2 ^ m / 2) → ℕ)
+    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (u : Fin 2 → Fin (2 ^ m / 2) → ℕ)
     (v w_d m' : Negacyclic ℤ (2 ^ m))
     (hslot : ∀ r0 c0, primePowerBatchEquiv hm hpo ζ₀ hζ₀ (castPoly (q := p ^ (k + 1)) v) r0 c0 =
       (u r0 c0 : ZMod (p ^ (k + 1))))
@@ -514,7 +419,8 @@ private theorem slot_sub_digit_modEq {m p k : ℕ} (hm : 1 ≤ m) (hpo : Odd p)
         rw [show (p : ℤ) • m' = p • m' from natCast_zsmul m' p, map_nsmul, nsmul_eq_mul],
     map_mul, map_natCast, Pi.mul_apply, Pi.mul_apply,
     show (p : Fin 2 → Fin (2 ^ m / 2) → ZMod (p ^ (k + 1))) r0 c0 = (p : ZMod (p ^ (k + 1)))
-      from rfl, mul_p_eq_of_castHom_eq hp hred, ← Nat.cast_mul, ← Nat.cast_sub (Nat.mod_le _ p),
+      from rfl, mul_p_eq_of_castHom_eq hpo.pos hred, ← Nat.cast_mul,
+    ← Nat.cast_sub (Nat.mod_le _ p),
     show u r0 c0 - u r0 c0 % p = p * (u r0 c0 / p) by have := Nat.div_add_mod (u r0 c0) p; omega]
 
 private theorem primePowerBatchEquiv_horner_foldr {m p k : ℕ} (hm : 1 ≤ m) (hpo : Odd p)
@@ -606,11 +512,9 @@ theorem bgvPackedDigitExtractWith_phase_and_noise_le
             ((u r0 c0 / p : ℕ) : ZMod T') := by
         simp only [m', castPoly_centerLiftPoly, RingEquiv.apply_symm_apply]
       obtain ⟨w_next, _, hph_n, hm_n, hbd_n⟩ := bgvDivPlain_phase_and_noise_le
-        (by omega) (hcop hr) s (materializeCiphertext (ct - bgvHornerCt T b ksLen rlk ct cs))
-        (v - w_d) m'
-        (by rw [materializeCiphertext_eq, Ciphertext.phase_sub, hph, hph_d, ← map_sub])
-        (slot_sub_digit_modEq (k := e + r) hm hpo ζ₀ hζ₀ (by omega) u v w_d m'
-          hslot_v hslot_d' hm'_slot)
+        (by omega) (hcop hr) s (ct - bgvHornerCt T b ksLen rlk ct cs) (v - w_d) m'
+        (by rw [Ciphertext.phase_sub, hph, hph_d, ← map_sub])
+        (slot_sub_digit_modEq (k := e + r) hm hpo ζ₀ hζ₀ u v w_d m' hslot_v hslot_d' hm'_slot)
         (fun idx => (abs_sub _ _).trans (add_le_add (hv idx) ((hbd_d idx).trans (Int.ofNat_le.mpr
           (bgvHornerNoise_mono (n₂ := degBd (e + r + 1) + 1) (by
             simpa [cs] using Nat.succ_le_succ (hdeg (e + r + 1) (by omega))))))))
@@ -816,25 +720,25 @@ noncomputable def bgvPackedBootstrapWith (liftPoly : ℕ → Polynomial ℤ)
   let b_sc := roundScalePoly (p ^ r) q₀ b_ms
   let h_poly : Negacyclic ℤ (2 ^ m) := Negacyclic.ofCoeffs fun _ => (((p ^ r - 1) / 2 : ℕ) : ℤ)
   let ct_z' := bgvPackedHomPhase T_bk bk_s a_sc (b_sc + h_poly)
-  let M_c2s := primePowerBlockMat hm
+  let M_c2s := SlotBatching.slotBlockMat hm
     (negacyclicInvEvalMat (henselLiftRoot p (e + r) ζ₀) (twoPowInvMod m p (e + r)))
   let dSameC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
     centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun row => M_c2s row row))
   let dCrossC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
     centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun row => M_c2s row row.rev))
-  let ct_c2s := bgvPrimePowerLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSameC2S dCrossC2S
+  let ct_c2s := SlotBatching.fullLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSameC2S dCrossC2S
     ct_z'
   let ct_I_slots := bgvDigitExtractWith liftPoly p e b ksLen rlk r ct_c2s
-  let M_s2c := primePowerBlockMat hm (negacyclicEvalMat (henselLiftRoot p e ζ₀))
+  let M_s2c := SlotBatching.slotBlockMat hm (negacyclicEvalMat (henselLiftRoot p e ζ₀))
   let dSameS2C : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
     centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun row => M_s2c row row))
   let dCrossS2C : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m) := fun i j =>
     centerLiftPoly (primePowerDiagPoly hm hp ζ₀ hζ₀ n₁ i.val j.val (fun row => M_s2c row row.rev))
-  let ct_I := bgvPrimePowerLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSameS2C dCrossS2C
+  let ct_I := SlotBatching.fullLinear b ksLen n₁ n₂ babyKeys giantKeys swapKey dSameS2C dCrossS2C
     ct_I_slots
   let ct_z := bgvPackedHomPhase T_e bk_s a_ms b_ms
   let q₀_c : ℤ := (q₀ : ZMod T_e).valMinAbs
-  materializeCiphertext (ct_z - (q₀_c : ZMod Q) • ct_I)
+  ct_z - (q₀_c : ZMod Q) • ct_I
 
 /-- Packed SIMD BGV bootstrapping instantiated with `BFV.digitLiftPoly`. -/
 @[expose] noncomputable def bgvPackedBootstrap
@@ -900,7 +804,7 @@ private theorem packedBootstrap_c2s_slot_eq {m p e r : ℕ} (hm : 1 ≤ m) (hp :
   linear_combination hlin
 
 private theorem margin_forces_pos {m p q_in q₀ e r B_s B_in : ℕ} {s_in : Negacyclic ℤ (2 ^ m)}
-    (hq_in : 0 < q_in) (hq₀ : 0 < q₀)
+    (hq₀ : 0 < q₀)
     (hmargin : 2 * (p ^ r : ℤ) * ((2 * (q₀ : ℤ) * B_in +
         (q_in : ℤ) * (p ^ e : ℤ) * (1 + (2 ^ m : ℤ) * B_s)) / (2 * (q_in : ℤ))) +
         (q₀ : ℤ) * (1 + ∑ l : Fin (2 ^ m), |s_in.coeffs l|) ≤
@@ -978,7 +882,7 @@ theorem bgvPackedBootstrapWith_phase_and_noise_le
       castPoly (q := p ^ e) v_out = msg ∧
       ∀ idx, |v_out.coeffs idx| ≤
         bgvPackedBootstrapNoiseWith degBd m p e r n₁ n₂ b ksLen kskBd B_bk q₀ := by
-  obtain ⟨hr, hp2⟩ := margin_forces_pos hq_in hq₀ hmargin
+  obtain ⟨hr, hp2⟩ := margin_forces_pos hq₀ hmargin
   have : NeZero Q := ⟨fun h0 => by
     have hc := hcop hr
     rw [h0, Nat.coprime_zero_right] at hc
@@ -1025,7 +929,7 @@ theorem bgvPackedBootstrapWith_phase_and_noise_le
       smul_eq_mul, bgvPackedBootstrapNoiseWith, Nat.cast_add, Nat.cast_mul, abs_mul,
       Int.abs_eq_natAbs] using
       add_le_add (hbd_z idx) (mul_le_mul_of_nonneg_left (hbd_I idx) (Int.natCast_nonneg _)))⟩
-  · rw [bgvPackedBootstrapWith, materializeCiphertext_eq, Ciphertext.phase_sub,
+  · rw [bgvPackedBootstrapWith, Ciphertext.phase_sub,
       Ciphertext.phase_smul, hph_z, hph_I, map_sub, mapPoly_smul (Int.castRingHom (ZMod Q)),
       Int.coe_castRingHom]
   · rw [map_sub, hm_z, mapPoly_smul (Int.castRingHom (ZMod (p ^ e))), Int.coe_castRingHom, hm_I,
@@ -1086,7 +990,6 @@ theorem bgvPackedBootstrapWith_decrypt_eq
     decrypt (p ^ e) (castPoly s_out)
       (bgvPackedBootstrapWith liftPoly (q₀ := q₀) hm hp ζ₀ hζ₀ e r n₁ n₂ b ksLen
         rlk babyKeys giantKeys swapKey bk_s ct_in) = msg := by
-  have : NeZero Q := ⟨by omega⟩
   obtain ⟨v_out, hph_out, hm_out, hbd_out⟩ := bgvPackedBootstrapWith_phase_and_noise_le
     hm hp ζ₀ hζ₀ hq_in hq₀ hn hlift hdeg hmod hcop hQ_len s_in s_out hs_in rlk e_rlk hrlk
     he_rlk babyKeys e_baby hbaby he_baby giantKeys e_giant hgiant he_giant swapKey e_swap hswap

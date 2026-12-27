@@ -496,7 +496,7 @@ noncomputable def bgvDigitExtractWith (liftPoly : ℕ → Polynomial ℤ) {d Q :
       let f := liftPoly (e + r + 1)
       let cs := (List.range (f.natDegree + 1)).map f.coeff
       let ct_d := bgvHornerCt T b ksLen rlk ct cs
-      let ct_next := bgvDivPlain p Q (materializeCiphertext (ct - ct_d))
+      let ct_next := bgvDivPlain p Q (ct - ct_d)
       bgvDigitExtractWith liftPoly p e b ksLen rlk r ct_next
 
 /-- Single-step unfolding equation for `bgvDigitExtractWith`. -/
@@ -507,8 +507,7 @@ theorem bgvDigitExtractWith_succ (liftPoly : ℕ → Polynomial ℤ) {d Q : ℕ}
       let f := liftPoly (e + r + 1)
       let cs := (List.range (f.natDegree + 1)).map f.coeff
       let ct_d := bgvHornerCt T b ksLen rlk ct cs
-      bgvDigitExtractWith liftPoly p e b ksLen rlk r
-        (bgvDivPlain p Q (materializeCiphertext (ct - ct_d))) := by rfl
+      bgvDigitExtractWith liftPoly p e b ksLen rlk r (bgvDivPlain p Q (ct - ct_d)) := by rfl
 
 /-- Zero-step generic BGV digit extraction is the identity on ciphertexts. -/
 @[simp] theorem bgvDigitExtractWith_zero (liftPoly : ℕ → Polynomial ℤ) {d Q : ℕ}
@@ -594,8 +593,8 @@ theorem bgvDigitExtractWith_phase_and_noise_le {liftPoly : ℕ → Polynomial �
             have := Nat.div_add_mod u p
             omega))
       obtain ⟨w_next, _, hph_n, hm_n, hbd_n⟩ := bgvDivPlain_phase_and_noise_le (by omega) (hcop hr)
-        s (materializeCiphertext (ct - bgvHornerCt T b ksLen rlk ct cs)) (v - w_d) _
-        (by rw [materializeCiphertext_eq, Ciphertext.phase_sub, hph, hph_d, ← map_sub]) hsub_mod
+        s (ct - bgvHornerCt T b ksLen rlk ct cs) (v - w_d) _
+        (by rw [Ciphertext.phase_sub, hph, hph_d, ← map_sub]) hsub_mod
         (fun k => (abs_sub _ _).trans (add_le_add (hv k) ((hbd_d k).trans (Int.ofNat_le.mpr
           (bgvHornerNoise_mono (n₂ := degBd (e + r + 1) + 1) (by
             simpa [cs] using Nat.succ_le_succ (hdeg (e + r + 1) (by omega))))))))
