@@ -21,14 +21,36 @@ and Step 4 (heavy-vertex mass suppression via local coboundary expansion and swa
 to establish the full small-defect non-abelian local-to-global `1`-cosystolic and `1`-coboundary
 expansion theorems on two-sided local spectral expanders.
 
+## Main definitions
+
+* `Cslib.HighDimExpander.WeightedPureComplex.HasCosystolicExpansion`: global `1`-cocycle
+  expansion predicate (`∀ φ, ∃ ψ, ψ.IsCocycle ∧ β * cochainDist φ ψ ≤ defectWeight φ`).
+
 ## Main results
 
 * `Cslib.HighDimExpander.WeightedPureComplex.light_vertex_amplification`: `ν_v ≥ (11/10) μ_v` for
   every light vertex (`μ_v < cosysAlpha`).
 * `Cslib.HighDimExpander.WeightedPureComplex.exists_cocycle_close_of_local_coboundary_expansion`:
-  the full small-defect non-abelian local-to-global `1`-cosystolic expansion theorem.
-* `Cslib.HighDimExpander.WeightedPureComplex.coboundaryDist_le_of_h1_trivial`: specialization to
-  `1`-coboundary expansion when `Z¹(X; Γ) = B¹(X; Γ)`.
+  the small-defect non-abelian local-to-global `1`-cosystolic expansion theorem.
+* `Cslib.HighDimExpander.WeightedPureComplex.coboundaryDist_le_of_h1_trivial`: small-defect
+  specialization to `1`-coboundary expansion when `Z¹(X; Γ) = B¹(X; Γ)`.
+* `Cslib.HighDimExpander.WeightedPureComplex.hasCosystolicExpansion_of_local_coboundary_expansion`:
+  unconditional full-range `1`-cosystolic expansion for arbitrary group `Γ`.
+* `Cslib.HighDimExpander.WeightedPureComplex.hasCoboundaryExpansion_of_h1_trivial`: unconditional
+  full-range `1`-coboundary expansion for arbitrary group `Γ` when `Z¹(X; Γ) = B¹(X; Γ)`.
+
+## Scope
+
+Two differences from the broader cosystolic-expansion literature should be noted explicitly:
+
+1. **Cocycle expansion vs. large cosystoles:** `HasCosystolicExpansion` formalizes the cocycle
+   expansion inequality `dist(φ, Z¹) ≤ β⁻¹ wt(δφ)` (matching [DiksteinDinur2024], Section 2.1).
+   It does **not** include the large-cosystole lower bound
+   `min_{z ∈ Z¹ \ B¹} dist(z, B¹) ≥ μ` studied in [EvraKaufman2016] and [KaufmanMass2022].
+2. **Independent two-sided `k = 1` proof:** The theorems here give a self-contained two-sided
+   `k = 1` proof with explicit conservative constants (`λ ≤ min(10⁻¹¹, β₀ √α / (80 √3))`,
+   `C₀ = 16 × 10⁷ / 3`), rather than the stronger one-sided all-`k` bound
+   `h¹ ≥ β₀ β₁ / 24 - eλ` of [DiksteinDinur2024] (Thm. 1.2, Thm. 3.1, Rem. 3.12).
 
 ## Implementation notes
 
@@ -37,6 +59,17 @@ bounds are internal proof machinery; only `GreedyBianchi` is re-exported publicl
 final amplification and local-to-global theorems. The Step 4 vertex-level defect helpers
 (`faceStarDefect`, `faceLinkDefect`, `heavyVertexFaces`) keep the heavy-vertex suppression
 statements free of inline `let` bindings.
+
+## References
+
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), Section 2.1, Thm. 1.2, Thm. 3.1,
+  and Rem. 3.12.
+* [EvraKaufman2016]: S. Evra and T. Kaufman, *Bounded Degree Cosystolic Expanders of Every
+  Dimension* (arXiv:1510.00839v3), classical cosystolic expansion with large cosystoles.
+* [KaufmanMass2022]: T. Kaufman and D. Mass, *Unique-Neighbor-Like Expansion and
+  Group-Independent Cosystolic Expansion* (arXiv:2211.09482v1), group-independent non-abelian
+  cosystolic expansion with large cosystoles.
 -/
 
 public section
@@ -251,8 +284,8 @@ private theorem light_vertex_T1_cross_le (W : WeightedPureComplex α d) (hd : 4 
     obtain ⟨u, hu, rfl⟩ := mem_image.mp hs
     exact hS_lvl u hu
   have hS_mass : ∑ s ∈ SA, L.weight 1 s ≤ μ / θ :=
-    W.sum_weight_image_heavyLinkVerts_le (by omega) φ hv hθ
-  have hB_wt : ∑ e ∈ B, L.weight 2 e = μ := W.sum_weight_linkBadEdges_eq (by omega) φ hv
+    W.sum_weight_image_heavyLinkVerts_le φ hv hθ
+  have hB_wt : ∑ e ∈ B, L.weight 2 e = μ := W.sum_weight_linkBadEdges_eq φ hv
   -- Identify the cross sum with the `S_{1,2}` inner product `⟨1_SA, S_{1,2} 1_B⟩`.
   have hrel : ∑ u ∈ S, L.weight 1 {u} * ∑ f ∈ W.complex.linkLevel {v, u} 2,
         W.condWeight 2 {v, u} 2 f * (if {v} ∪ f ∈ φ.badTriangles then (1 : ℝ) else 0) =
@@ -272,7 +305,7 @@ private theorem light_vertex_T1_cross_le (W : WeightedPureComplex α d) (hd : 4 
     congr 1
     refine sum_congr rfl fun f hf => ?_
     have hfB : f ∈ W.complex.linkLevel {v} 2 := L.complex.linkLevel_subset_level {u} 2 (hLk ▸ hf)
-    rw [W.link_singleton_condWeight_eq hv huL hd f]
+    rw [W.link_singleton_condWeight_eq hv huL f]
     by_cases hb : {v} ∪ f ∈ φ.badTriangles <;>
       simp only [B, W.mem_linkBadEdges φ, hfB, true_and, hb, ↓reduceIte]
   have hem := L.swapWalk_one_s_indicator_le (s := 2) (by omega) (by omega) (hW.link hv)
@@ -286,7 +319,7 @@ private theorem light_vertex_T1_cross_le (W : WeightedPureComplex α d) (hd : 4 
   linarith [hem, h1]
 
 /-- Double-counting identity for triangles containing a vertex `u ∈ S`. -/
-private theorem light_vertex_T1_double_count (W : WeightedPureComplex α d) (hd : 4 ≤ d)
+private theorem light_vertex_T1_double_count (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
     (S : Finset α) (hS_lvl : ∀ u ∈ S, ({u} : Finset α) ∈ (W.link 1 {v} hv).complex.level 1) :
     3 * ∑ u ∈ S, (W.link 1 {v} hv).weight 1 {u} * ∑ f ∈ W.complex.linkLevel {v, u} 2,
@@ -310,7 +343,7 @@ private theorem light_vertex_T1_double_count (W : WeightedPureComplex α d) (hd 
     have hwm := L.weight_mul_condWeight huL hf
     have hch : ((1 + 2 : ℕ).choose 2 : ℝ) = 3 := by norm_num
     rw [hch] at hwm
-    rw [← W.link_singleton_condWeight_eq hv huL hd f, union_comm f {u}]
+    rw [← W.link_singleton_condWeight_eq hv huL f, union_comm f {u}]
     by_cases hb : {u} ∪ f ∈ φ.badTriangles
     · simp only [hb, ↓reduceIte, mul_one]
       rw [← union_comm f {u}]
@@ -344,7 +377,7 @@ private theorem light_vertex_S_edges_le (W : WeightedPureComplex α d) (hd : 4 �
   have hS_lvl : ∀ u ∈ S, ({u} : Finset α) ∈ L.complex.level 1 :=
     fun u hu => W.heavyLinkVerts_mem_level_one φ hv θ hu
   have hp0 : 0 ≤ p := sum_nonneg fun u _ => L.weight_nonneg 1 {u}
-  have hp1 : p ≤ μ / θ := W.markov_heavy_link_verts (by omega) φ hv hθ
+  have hp1 : p ≤ μ / θ := W.markov_heavy_link_verts φ hv hθ
   have hwe := L.weight_edges_within_le (by omega) (hW.link hv) hS_lvl
   have hsq : (μ / θ) ^ 2 ≤ (cosysAlpha / θ ^ 2) * μ :=
     (show (μ / θ) ^ 2 = (μ / θ ^ 2) * μ by ring) ▸
@@ -397,10 +430,11 @@ private theorem light_vertex_T1_lower (W : WeightedPureComplex α d) (hd : 4 ≤
       ∑ u ∈ S, L.weight 1 {u} * ∑ f ∈ W.complex.linkLevel {v, u} 2,
         W.condWeight 2 {v, u} 2 f * (if {v} ∪ f ∈ φ.badTriangles then (1 : ℝ) else 0) ≥
       (4 / 5 : ℝ) * (1 - lam) * ((1 / 2 : ℝ) * a1 + a2) := by
-    have hdeg_s : ∑ u ∈ S, L.weight 1 {u} * W.edgeDefect φ {v, u} = (1 / 2 : ℝ) * a1 + a2 :=
-      (sum_congr rfl fun u hu => by
-        rw [W.link_deg_eq_edgeDefect (by omega) φ hv (hS_lvl u hu)]).symm.trans
-        (L.heavy_deg_sum_eq B (W.linkBadEdges_subset φ v) S hS_lvl)
+    have hdeg_s : ∑ u ∈ S, L.weight 1 {u} * W.edgeDefect φ {v, u} = (1 / 2 : ℝ) * a1 + a2 := by
+      have hpart := L.heavy_deg_sum_eq B (W.linkBadEdges_subset φ v) S hS_lvl
+      simp only [a1, a2, W.linkBadEdgesOfCard_eq φ hv]
+      exact (sum_congr rfl fun u hu => by
+        rw [W.link_deg_eq_edgeDefect φ hv (hS_lvl u hu)]).symm.trans hpart
     rw [ge_iff_le, ← hdeg_s, mul_sum, ← sum_add_distrib]
     refine sum_le_sum fun u hu => ?_
     have he_vu : ({v, u} : Finset α) ∈ W.complex.level 2 :=
@@ -416,7 +450,7 @@ private theorem light_vertex_T1_lower (W : WeightedPureComplex α d) (hd : 4 ≤
     classical
     have hT1_filt : ∑ t ∈ T1, L.weight 3 t = ∑ t ∈ L.complex.level 3,
         if t ∈ φ.badTriangles ∧ (t ∩ S).card = 1 then L.weight 3 t else 0 := sum_filter _ _
-    rw [W.light_vertex_T1_double_count hd φ hv S hS_lvl, mul_sum,
+    rw [W.light_vertex_T1_double_count φ hv S hS_lvl, mul_sum,
       sum_filter (s := L.complex.level 3) (p := fun t => 2 ≤ (t ∩ S).card),
       hT1_filt, ← sum_add_distrib]
     refine sum_le_sum fun t ht => ?_
@@ -455,7 +489,7 @@ theorem light_vertex_amplification (W : WeightedPureComplex α d) (hd : 4 ≤ d)
   set T0 := W.disjointBadLinkTriangles φ hv θ
   set T1 := W.singleHeavyBadLinkTriangles φ hv θ
   have hμ0 : 0 ≤ μ := W.vertexStarDefect_nonneg φ v
-  have hB_eq : ∑ e ∈ B, L.weight 2 e = μ := W.sum_weight_linkBadEdges_eq (by omega) φ hv
+  have hB_eq : ∑ e ∈ B, L.weight 2 e = μ := W.sum_weight_linkBadEdges_eq φ hv
   have hT0 := W.light_vertex_T0_lower hd hW φ hv (by norm_num : (0 : ℝ) < θ) hlight.le
   have hT1 := W.light_vertex_T1_lower hd hW (by linarith : lam ≤ 1) hmin hv hlight
   -- Phase 1: `T₀` and `T₁` are disjoint subsets of bad triangles in `L`, so `w(T₀) + w(T₁) ≤ ν_v`.
@@ -478,14 +512,15 @@ theorem light_vertex_amplification (W : WeightedPureComplex α d) (hd : 4 ≤ d)
     rw [sum_filter]
     unfold vertexLinkDefect
     refine sum_congr rfl fun t _ => ?_
-    rw [W.link_weight_eq hv (by omega)]
+    rw [W.link_weight_eq hv]
     split_ifs <;> simp
   -- Phase 2: sum the `T₀` and `T₁` lower bounds over the partition `μ = a₀ + a₁ + a₂`.
   set a0 := ∑ e ∈ W.linkBadEdgesOfCard φ hv θ 0, L.weight 2 e
   set a1 := ∑ e ∈ W.linkBadEdgesOfCard φ hv θ 1, L.weight 2 e
   set a2 := ∑ e ∈ W.linkBadEdgesOfCard φ hv θ 2, L.weight 2 e
-  have hpart : a0 + a1 + a2 = μ :=
-    (L.bad_edge_partition_sum B (W.linkBadEdges_subset φ v) S).trans hB_eq
+  have hpart : a0 + a1 + a2 = μ := by
+    simp only [a0, a1, a2, W.linkBadEdgesOfCard_eq φ hv]
+    exact (L.bad_edge_partition_sum B (W.linkBadEdges_subset φ v) S).trans hB_eq
   have ha0 : 0 ≤ a0 := sum_nonneg fun e _ => L.weight_nonneg 2 e
   have ha2 : 0 ≤ a2 := sum_nonneg fun e _ => L.weight_nonneg 2 e
   have hcomb : (6 / 5 : ℝ) * (1 - lam) * μ ≤
@@ -538,7 +573,7 @@ private theorem heavyVertexFaces_subset (W : WeightedPureComplex α d)
   fun _ hs => ((W.mem_heavyVertexFaces φ).mp hs).1
 
 /-- Lower bound on `⟨1_H, S_{1,3} 1_bad⟩` using local coboundary expansion. -/
-private theorem heavy_vertex_swap_lower (W : WeightedPureComplex α d) (hd : 4 ≤ d)
+private theorem heavy_vertex_swap_lower (W : WeightedPureComplex α d)
     {β₀ : ℝ} (hβ₀ : 0 < β₀) (hlocal : ∀ (v : α) (hv : ({v} : Finset α) ∈ W.complex.level 1),
       (W.link 1 {v} hv).HasCoboundaryExpansion Γ β₀)
     {φ : Cochain1 W.complex Γ} (hmin : W.IsLocallyMinimal φ) :
@@ -555,7 +590,7 @@ private theorem heavy_vertex_swap_lower (W : WeightedPureComplex α d) (hd : 4 �
       (W.link 1 {v} hsL).coboundaryDist (φ.restrictLink hsL) :=
     hg ▸ hmin.star_decoding_gt hsL hα g
   have hν := hlocal v hsL (φ.restrictLink hsL)
-  rw [← W.vertexLinkDefect_eq_link_defectWeight hd φ hsL] at hν
+  rw [← W.vertexLinkDefect_eq_link_defectWeight φ hsL] at hν
   have hmul : (β₀ / 2) * W.vertexStarDefect φ v ≤ W.vertexLinkDefect φ v := by nlinarith
   have hnn := W.weight_nonneg 1 {v}
   change (β₀ / 2) * (W.weight 1 {v} * W.vertexStarDefect φ v) ≤
@@ -594,7 +629,7 @@ private theorem heavy_vertex_mass_le (W : WeightedPureComplex α d) (hd : 4 ≤ 
             mul_nonneg (W.weight_nonneg 1 s) (sum_nonneg fun e _ =>
               mul_nonneg (W.condWeight_nonneg 1 s 2 e) (by split_ifs <;> norm_num))
   -- Phase 2: compare the local-coboundary lower bound with the `S_{1,3}` mixing upper bound.
-  have hlower := W.heavy_vertex_swap_lower hd hβ₀ hlocal hmin
+  have hlower := W.heavy_vertex_swap_lower hβ₀ hlocal hmin
   have hT_sub : φ.badTriangles ⊆ W.complex.level 3 := filter_subset _ _
   have hem := W.swapWalk_one_s_indicator_le (s := 3) (by omega) hd hW
     (W.heavyVertexFaces_subset φ) hT_sub hH_mass (le_refl η)
@@ -697,6 +732,91 @@ theorem coboundaryDist_le_of_h1_trivial (W : WeightedPureComplex α d) (hd : 4 �
     (W.cochainDist_eq_zero_iff φs _).mpr hg
   exact (W.coboundaryDist_le φ g).trans
     ((W.cochainDist_triangle φ φs (Cochain1.coboundary W.complex g)).trans (by linarith))
+
+/-- Non-abelian `1`-cosystolic expansion (in the cocycle-expansion sense of [DiksteinDinur2024],
+Section 2.1, without an Evra-Kaufman large-cosystole lower bound): every `1`-cochain
+`φ ∈ C¹(X; Γ)` admits a genuine `1`-cocycle `ψ ∈ Z¹(X; Γ)` satisfying
+`β * dist_X(φ, ψ) ≤ wt_X(δφ)`.
+
+Note: this predicate captures `1`-cocycle expansion under the discrete 0-1 edge metric and does
+not assert a positive lower bound on the weight of nontrivial cosystoles `Z¹(X; Γ) \ B¹(X; Γ)`
+(cf. [EvraKaufman2016]). -/
+@[expose] def HasCosystolicExpansion (W : WeightedPureComplex α d) (Γ : Type*) [Group Γ]
+    (β : ℝ) : Prop :=
+  ∀ φ : Cochain1 W.complex Γ,
+    ∃ ψ : Cochain1 W.complex Γ, ψ.IsCocycle ∧ β * W.cochainDist φ ψ ≤ W.defectWeight φ
+
+/-- Monotonicity of `HasCosystolicExpansion` in the expansion constant `β`. -/
+theorem HasCosystolicExpansion.mono {W : WeightedPureComplex α d} {β₁ β₂ : ℝ}
+    (h : W.HasCosystolicExpansion Γ β₂) (hle : β₁ ≤ β₂) :
+    W.HasCosystolicExpansion Γ β₁ := fun φ => by
+  obtain ⟨ψ, hcoc, hbd⟩ := h φ
+  exact ⟨ψ, hcoc, (mul_le_mul_of_nonneg_right hle (W.cochainDist_nonneg φ ψ)).trans hbd⟩
+
+/-- When `Z¹(X; Γ) = B¹(X; Γ)`, `1`-cosystolic expansion collapses to global
+`1`-coboundary expansion with the same constant `β`. -/
+theorem HasCosystolicExpansion.hasCoboundaryExpansion_of_h1_trivial {W : WeightedPureComplex α d}
+    {β : ℝ} (hcosys : W.HasCosystolicExpansion Γ β)
+    (hH1 : ∀ ψ : Cochain1 W.complex Γ, ψ.IsCocycle → ψ.IsCoboundary) :
+    W.HasCoboundaryExpansion Γ β := fun φ => by
+  by_cases hβ : 0 ≤ β
+  · obtain ⟨ψ, hcoc, hbd⟩ := hcosys φ
+    obtain ⟨g, hg⟩ := hH1 ψ hcoc
+    have hzero : W.cochainDist ψ (Cochain1.coboundary W.complex g) = 0 :=
+      (W.cochainDist_eq_zero_iff ψ _).mpr hg
+    have hcd : W.coboundaryDist φ ≤ W.cochainDist φ ψ :=
+      (W.coboundaryDist_le φ g).trans
+        ((W.cochainDist_triangle φ ψ (Cochain1.coboundary W.complex g)).trans (by linarith))
+    exact (mul_le_mul_of_nonneg_left hcd hβ).trans hbd
+  · exact (mul_nonpos_of_nonpos_of_nonneg (le_of_not_ge hβ)
+      (W.coboundaryDist_nonneg φ)).trans (W.defectWeight_nonneg φ)
+
+/-- **Unconditional local-to-global non-abelian `1`-cosystolic expansion:**
+combining `exists_cocycle_close_of_local_coboundary_expansion` with the large-defect fallback
+`Cochain1.trivial` yields full-range `HasCosystolicExpansion` (in the cocycle-expansion sense,
+without a large-cosystole lower bound) with constant `min cosysDistFactor⁻¹ (cosysThreshold β₀)`
+for an arbitrary group `Γ`. -/
+theorem hasCosystolicExpansion_of_local_coboundary_expansion (W : WeightedPureComplex α d)
+    (hd : 4 ≤ d) {lam β₀ : ℝ} (hβ₀ : 0 < β₀)
+    (hW : W.IsTwoSidedHDX lam) (hlam : lam ≤ cosysSpectralBound β₀)
+    (hlocal : ∀ (v : α) (hv : ({v} : Finset α) ∈ W.complex.level 1),
+      (W.link 1 {v} hv).HasCoboundaryExpansion Γ β₀) :
+    W.HasCosystolicExpansion Γ (min cosysDistFactor⁻¹ (cosysThreshold β₀)) := by
+  intro φ
+  have hκ : 0 < cosysDistFactor⁻¹ := inv_pos.mpr cosysDistFactor_pos
+  have hη₀ : 0 < cosysThreshold β₀ := by unfold cosysThreshold cosysAlpha; linarith
+  by_cases hsmall : W.defectWeight φ ≤ cosysThreshold β₀
+  · obtain ⟨φs, hcoc, hdist⟩ :=
+      W.exists_cocycle_close_of_local_coboundary_expansion hd hβ₀ hW hlam hlocal hsmall
+    have hmul : cosysDistFactor⁻¹ * W.cochainDist φ φs ≤ W.defectWeight φ := by
+      have h1 := mul_le_mul_of_nonneg_left hdist hκ.le
+      rwa [← mul_assoc, inv_mul_cancel₀ cosysDistFactor_pos.ne', one_mul] at h1
+    exact ⟨φs, hcoc, (mul_le_mul_of_nonneg_right (min_le_left _ _)
+      (W.cochainDist_nonneg φ φs)).trans hmul⟩
+  · have hge : cosysThreshold β₀ < W.defectWeight φ := not_le.mp hsmall
+    refine ⟨Cochain1.trivial W.complex,
+      Cochain1.isCoboundary_isCocycle ⟨fun _ => 1, fun _ => rfl⟩, ?_⟩
+    have hle1 : W.cochainDist φ (Cochain1.trivial W.complex) ≤ 1 :=
+      W.cochainDist_le_one (by omega) φ _
+    calc min cosysDistFactor⁻¹ (cosysThreshold β₀) * W.cochainDist φ (Cochain1.trivial W.complex)
+        ≤ cosysThreshold β₀ * W.cochainDist φ (Cochain1.trivial W.complex) :=
+          mul_le_mul_of_nonneg_right (min_le_right _ _) (W.cochainDist_nonneg φ _)
+      _ ≤ cosysThreshold β₀ * 1 := mul_le_mul_of_nonneg_left hle1 hη₀.le
+      _ ≤ W.defectWeight φ := by linarith
+
+/-- **Unconditional local-to-global non-abelian `1`-coboundary expansion under trivial `H¹`:**
+for any group `Γ`, if `Z¹(X; Γ) = B¹(X; Γ)` on a two-sided `λ`-HDX (`d ≥ 4`,
+`λ ≤ cosysSpectralBound β₀`) with `β₀`-coboundary-expanding vertex links, then `W` has global
+`1`-coboundary expansion `min cosysDistFactor⁻¹ (cosysThreshold β₀)`. -/
+theorem hasCoboundaryExpansion_of_h1_trivial (W : WeightedPureComplex α d) (hd : 4 ≤ d)
+    {lam β₀ : ℝ} (hβ₀ : 0 < β₀) (hW : W.IsTwoSidedHDX lam)
+    (hlam : lam ≤ cosysSpectralBound β₀)
+    (hlocal : ∀ (v : α) (hv : ({v} : Finset α) ∈ W.complex.level 1),
+      (W.link 1 {v} hv).HasCoboundaryExpansion Γ β₀)
+    (hH1 : ∀ ψ : Cochain1 W.complex Γ, ψ.IsCocycle → ψ.IsCoboundary) :
+    W.HasCoboundaryExpansion Γ (min cosysDistFactor⁻¹ (cosysThreshold β₀)) :=
+  (W.hasCosystolicExpansion_of_local_coboundary_expansion hd hβ₀ hW hlam
+    hlocal).hasCoboundaryExpansion_of_h1_trivial hH1
 
 end Step4MainTheorem
 

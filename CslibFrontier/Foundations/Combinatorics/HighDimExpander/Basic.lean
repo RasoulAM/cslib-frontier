@@ -32,8 +32,12 @@ products.
   cardinality `d`).
 * `Cslib.HighDimExpander.PureComplex.link`: the link pure `(d - r)`-uniform complex `X_τ` at a
   face `τ ∈ X.level r`.
+* `Cslib.HighDimExpander.PureComplex.complete`: the complete `d`-uniform complex `K_s^(d)` on a
+  finite vertex set `s` (`d ≤ |s|`), constructed in `O(|s|^d)` via `powersetCard`.
 * `Cslib.HighDimExpander.WeightedPureComplex`: a `PureComplex` with a full-support probability
   measure `topWeight` on its top-level `d`-faces.
+* `Cslib.HighDimExpander.WeightedPureComplex.uniform`: uniform top-level weighting on a
+  `PureComplex`.
 * `Cslib.HighDimExpander.WeightedPureComplex.weight`: induced top-down marginal probability
   measure `μ_r(τ) = C(d, r)⁻¹ ∑_{F ⊇ τ} μ_d(F)`.
 * `Cslib.HighDimExpander.WeightedPureComplex.condWeight`: conditional link probability weight
@@ -44,6 +48,8 @@ products.
 
 ## Main results
 
+* `Cslib.HighDimExpander.PureComplex.sum_verts_eq_sum_level_one`: singleton-level summation
+  identity relating `X.verts` and `X.level 1`.
 * `Cslib.HighDimExpander.WeightedPureComplex.sum_weight_eq_one`: `μ_r` is a full-support
   probability distribution on `X.level r`.
 * `Cslib.HighDimExpander.WeightedPureComplex.sum_weight_superset`: for `r ≤ m ≤ d` and
@@ -55,10 +61,28 @@ products.
 * `Cslib.HighDimExpander.WeightedPureComplex.sum_chain_rule`: general chain rule integrating over
   `(τ, σ)` with `|τ| = r`, `|σ| = t` against `μ_{r+t}(τ ∪ σ)`.
 * `Cslib.HighDimExpander.WeightedPureComplex.link_condWeight_eq`: iterated link measure heredity.
-* `Cslib.HighDimExpander.sq_wdot_le`, `abs_wdot_le_sqrt`: Cauchy–Schwarz on weighted `Finset`s.
+* `Cslib.HighDimExpander.WeightedPureComplex.uniform_complete_weight`,
+  `uniform_complete_condWeight`, `uniform_complete_link_eq`: closed-form marginals, conditional
+  weights, and link closure for uniform complete complexes.
+* `Cslib.HighDimExpander.sq_wdot_le`, `abs_wdot_le_sqrt`: Cauchy-Schwarz on weighted `Finset`s.
+
+## Conventions
+
+`PureComplex α d` indexes faces by **cardinality** (`d`-uniformity, i.e., topological dimension
+plus one): `level 0 = {∅}`, `level 1` is vertices, `level 2` is edges, `level 3` is triangles, and
+`level 4` is tetrahedra. `WeightedPureComplex` requires strictly positive top-level weights
+(`topWeight_pos`), so by purity every lower-level face has strictly positive marginal weight and
+link conditional weights never divide by zero.
+
+## References
+
+* [DiksteinDinur2019]: Y. Dikstein and I. Dinur, *Agreement testing theorems on layered set
+  systems* (arXiv:1909.00638v1), top-down weighted pure simplicial complexes and link marginals.
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), Section 2.1.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.HighDimExpander
 
@@ -131,15 +155,15 @@ section WeightedL2
 variable {β : Type*}
 
 /-- Weighted expectation (or sum against `μ`) of `f` over a finite set `S`. -/
-def wmean (S : Finset β) (μ f : β → ℝ) : ℝ :=
+@[expose] def wmean (S : Finset β) (μ f : β → ℝ) : ℝ :=
   ∑ x ∈ S, μ x * f x
 
 /-- Weighted inner product of `f` and `g` over `(S, μ)`. -/
-def wdot (S : Finset β) (μ f g : β → ℝ) : ℝ :=
+@[expose] def wdot (S : Finset β) (μ f g : β → ℝ) : ℝ :=
   ∑ x ∈ S, μ x * (f x * g x)
 
 /-- Weighted squared `L²` norm of `f` over `(S, μ)`. -/
-def wnormSq (S : Finset β) (μ f : β → ℝ) : ℝ :=
+@[expose] def wnormSq (S : Finset β) (μ f : β → ℝ) : ℝ :=
   ∑ x ∈ S, μ x * f x ^ 2
 
 /-- Symmetry of the weighted inner product. -/
@@ -277,6 +301,7 @@ end WeightedL2
 
 /-- A nonempty finite pure `d`-uniform abstract simplicial complex on finite vertex type `α`
 (represented by its `Finset` of faces of all cardinalities `0 ≤ |s| ≤ d`). -/
+@[ext]
 structure PureComplex (α : Type*) [DecidableEq α] (d : ℕ) where
   /-- The finite family of all faces of the complex. -/
   faces : Finset (Finset α)
@@ -292,10 +317,11 @@ namespace PureComplex
 variable {α : Type*} [DecidableEq α] {d : ℕ}
 
 /-- The `r`-element faces `X(r)` of a pure simplicial complex `X`. -/
-def level (X : PureComplex α d) (r : ℕ) : Finset (Finset α) :=
+@[expose] def level (X : PureComplex α d) (r : ℕ) : Finset (Finset α) :=
   X.faces.filter (fun s => s.card = r)
 
 /-- Membership criterion for `X.level r`. -/
+@[simp, scoped grind =]
 theorem mem_level {X : PureComplex α d} {r : ℕ} {s : Finset α} :
     s ∈ X.level r ↔ s ∈ X.faces ∧ s.card = r :=
   mem_filter
@@ -327,6 +353,7 @@ def verts (X : PureComplex α d) : Finset α :=
   (X.level 1).biUnion id
 
 /-- A vertex `v` belongs to `X.verts` iff `{v} ∈ X.faces`. -/
+@[simp, scoped grind =]
 theorem mem_verts_iff (X : PureComplex α d) {v : α} : v ∈ X.verts ↔ ({v} : Finset α) ∈ X.faces := by
   simp only [verts, mem_biUnion, id_eq, level, mem_filter]
   refine ⟨fun ⟨s, ⟨hs, hsc⟩, hvs⟩ => ?_,
@@ -340,15 +367,28 @@ theorem verts_nonempty (X : PureComplex α d) (hd : 1 ≤ d) : X.verts.Nonempty 
   obtain ⟨v, rfl⟩ := card_eq_one.mp (mem_level.mp hs).2
   exact ⟨v, (X.mem_verts_iff).mpr (mem_level.mp hs).1⟩
 
+/-- Summing over `X.verts` via singletons equals summing over `X.level 1`. -/
+theorem sum_verts_eq_sum_level_one {M : Type*} [AddCommMonoid M]
+    (X : PureComplex α d) (f : Finset α → M) :
+    ∑ z ∈ X.verts, f {z} = ∑ s ∈ X.level 1, f s := by
+  refine sum_bij (fun z _ => {z})
+    (fun z hz => mem_level.mpr ⟨X.mem_verts_iff.mp hz, card_singleton z⟩)
+    (fun _ _ _ _ h => singleton_injective h) ?_ (fun _ _ => rfl)
+  intro s hs
+  obtain ⟨hsf, hsc⟩ := mem_level.mp hs
+  obtain ⟨z, rfl⟩ := card_eq_one.mp hsc
+  exact ⟨z, X.mem_verts_iff.mpr hsf, rfl⟩
+
 /-- The finite family of faces of the link `X_τ` at an arbitrary `τ : Finset α`. -/
-def linkFaces (X : PureComplex α d) (τ : Finset α) : Finset (Finset α) :=
+@[expose] def linkFaces (X : PureComplex α d) (τ : Finset α) : Finset (Finset α) :=
   X.faces.filter (fun σ => Disjoint σ τ ∧ σ ∪ τ ∈ X.faces)
 
 /-- The `t`-element faces `X_τ(t)` of the link at `τ`. -/
-def linkLevel (X : PureComplex α d) (τ : Finset α) (t : ℕ) : Finset (Finset α) :=
+@[expose] def linkLevel (X : PureComplex α d) (τ : Finset α) (t : ℕ) : Finset (Finset α) :=
   (X.linkFaces τ).filter (fun σ => σ.card = t)
 
 /-- Membership characterization for `X.linkLevel τ t`. -/
+@[simp, scoped grind =]
 theorem mem_linkLevel {X : PureComplex α d} {τ σ : Finset α} {t : ℕ} :
     σ ∈ X.linkLevel τ t ↔ σ ∈ X.faces ∧ Disjoint σ τ ∧ σ ∪ τ ∈ X.faces ∧ σ.card = t := by
   simp only [linkLevel, linkFaces, mem_filter]
@@ -371,16 +411,18 @@ theorem linkLevel_subset_level (X : PureComplex α d) (τ : Finset α) (t : ℕ)
   exact mem_level.mpr ⟨hσ.1, hσ.2.2.2⟩
 
 /-- The link at `∅` coincides with `X`. -/
+@[simp, scoped grind =]
 theorem linkFaces_empty (X : PureComplex α d) : X.linkFaces ∅ = X.faces := by
   ext σ
   simp only [linkFaces, mem_filter, disjoint_empty_right, union_empty, true_and, and_self]
 
 /-- The level `t` of the link at `∅` equals `X.level t`. -/
+@[simp, scoped grind =]
 theorem linkLevel_empty (X : PureComplex α d) (t : ℕ) : X.linkLevel ∅ t = X.level t := by
   simp only [linkLevel, linkFaces_empty, level]
 
 /-- The link `PureComplex` at a face `τ ∈ X.level r`. -/
-def link (X : PureComplex α d) (r : ℕ) (τ : Finset α) (hτ : τ ∈ X.level r) :
+@[expose] def link (X : PureComplex α d) (r : ℕ) (τ : Finset α) (hτ : τ ∈ X.level r) :
     PureComplex α (d - r) where
   faces := X.linkFaces τ
   down_closed := by
@@ -407,6 +449,7 @@ def link (X : PureComplex α d) (r : ℕ) (τ : Finset α) (hτ : τ ∈ X.level
     · exact subset_sdiff.mpr ⟨hσF, hσ.2.1⟩
 
 /-- The `t`-level of `X.link r τ hτ` is `X.linkLevel τ t`. -/
+@[simp, scoped grind =]
 theorem link_level_eq (X : PureComplex α d) {r : ℕ} {τ : Finset α} (hτ : τ ∈ X.level r) (t : ℕ) :
     (X.link r τ hτ).level t = X.linkLevel τ t := rfl
 
@@ -447,38 +490,91 @@ theorem level_filter_subset_eq_powersetCard (X : PureComplex α d) {r m : ℕ} {
     fun ⟨hτs, hc⟩ => ⟨⟨X.down_closed (PureComplex.mem_level.mp hs).1 hτs, hc⟩, hτs⟩⟩
 
 /-- The complete `d`-skeleton on a finite set `s` with `d ≤ s.card`. -/
-def complete (s : Finset α) (d : ℕ) (hd : d ≤ s.card) : PureComplex α d where
-  faces := s.powerset.filter (fun t => t.card ≤ d)
+@[expose] def complete (s : Finset α) (d : ℕ) (hd : d ≤ s.card) : PureComplex α d where
+  faces := (Finset.range (d + 1)).biUnion (fun k => s.powersetCard k)
   down_closed := by
     intro a b ha hba
-    simp only [mem_filter, mem_powerset] at ha ⊢
-    exact ⟨hba.trans ha.1, (card_le_card hba).trans ha.2⟩
+    simp only [mem_biUnion, mem_range, mem_powersetCard] at ha ⊢
+    obtain ⟨k, hk, has, hac⟩ := ha
+    exact ⟨b.card, by have := card_le_card hba; omega, hba.trans has, rfl⟩
   nonempty_top := by
     obtain ⟨F, hFs, hFc⟩ := exists_subset_card_eq hd
-    exact ⟨F, mem_filter.mpr ⟨mem_filter.mpr ⟨mem_powerset.mpr hFs, hFc.le⟩, hFc⟩⟩
+    refine ⟨F, mem_filter.mpr ⟨mem_biUnion.mpr
+      ⟨d, mem_range.mpr (Nat.lt_succ_self d), mem_powersetCard.mpr ⟨hFs, hFc⟩⟩, hFc⟩⟩
   pure := by
     intro t ht
-    simp only [mem_filter, mem_powerset] at ht
-    have hrem : d - t.card ≤ (s \ t).card := by
-      rw [card_sdiff_of_subset ht.1]; omega
+    simp only [mem_biUnion, mem_range, mem_powersetCard] at ht
+    obtain ⟨k, hk, hts, htc⟩ := ht
+    have hrem : d - t.card ≤ (s \ t).card := by rw [card_sdiff_of_subset hts]; omega
     obtain ⟨ρ, hρs, hρc⟩ := exists_subset_card_eq hrem
     have hdisj : Disjoint t ρ := (subset_sdiff.mp hρs).2.symm
-    refine ⟨t ∪ ρ, mem_filter.mpr ⟨mem_powerset.mpr
-      (union_subset ht.1 (hρs.trans sdiff_subset)), ?_⟩, ?_, subset_union_left⟩
-    · rw [card_union_of_disjoint hdisj, hρc]; omega
-    · rw [card_union_of_disjoint hdisj, hρc]; omega
+    have hcard : (t ∪ ρ).card = d := by rw [card_union_of_disjoint hdisj, hρc]; omega
+    exact ⟨t ∪ ρ, mem_biUnion.mpr ⟨d, mem_range.mpr (Nat.lt_succ_self d),
+      mem_powersetCard.mpr ⟨union_subset hts (hρs.trans sdiff_subset), hcard⟩⟩,
+      hcard, subset_union_left⟩
+
+/-- Membership criterion for faces of `PureComplex.complete s d hd`. -/
+@[simp, scoped grind =]
+theorem mem_complete_faces (s : Finset α) {d : ℕ} (hd : d ≤ s.card) {t : Finset α} :
+    t ∈ (PureComplex.complete s d hd).faces ↔ t ⊆ s ∧ t.card ≤ d := by
+  simp only [complete, mem_biUnion, mem_range, mem_powersetCard]
+  exact ⟨fun ⟨k, hk, hts, htc⟩ => ⟨hts, by omega⟩, fun ⟨hts, htd⟩ => ⟨t.card, by omega, hts, rfl⟩⟩
 
 /-- Level faces of `PureComplex.complete s d hd` are precisely `s.powersetCard r`. -/
+@[simp, scoped grind =]
 theorem complete_level (s : Finset α) {d r : ℕ} (hd : d ≤ s.card) (hr : r ≤ d) :
     (PureComplex.complete s d hd).level r = s.powersetCard r := by
   ext t
-  simp only [level, complete, mem_filter, mem_powerset, mem_powersetCard]
-  grind
+  simp only [mem_level, mem_complete_faces, mem_powersetCard]
+  exact ⟨fun ⟨⟨hts, _⟩, htc⟩ => ⟨hts, htc⟩, fun ⟨hts, htc⟩ => ⟨⟨hts, htc.symm ▸ hr⟩, htc⟩⟩
+
+/-- Vertices of `PureComplex.complete s d hd` (`1 ≤ d`) are precisely `s`. -/
+@[simp, scoped grind =]
+theorem complete_verts (s : Finset α) {d : ℕ} (hd1 : 1 ≤ d) (hd : d ≤ s.card) :
+    (PureComplex.complete s d hd).verts = s := by
+  ext v
+  simp only [mem_verts_iff, mem_complete_faces, singleton_subset_iff, card_singleton, hd1, and_true]
+
+/-- The link of a complete complex at `τ ∈ level r` has faces equal to the complete complex
+on `s \ τ` of uniformity `d - r`. -/
+theorem complete_linkFaces (s : Finset α) {d r : ℕ} (hd : d ≤ s.card) {τ : Finset α}
+    (hτ : τ ∈ (PureComplex.complete s d hd).level r) :
+    (PureComplex.complete s d hd).linkFaces τ =
+      (PureComplex.complete (s \ τ) (d - r) (by
+        have hτs : τ ⊆ s := ((mem_complete_faces s hd).mp (mem_level.mp hτ).1).1
+        rw [card_sdiff_of_subset hτs, (mem_level.mp hτ).2]; omega)).faces := by
+  have hτm := mem_level.mp hτ
+  have hτs : τ ⊆ s := ((mem_complete_faces s hd).mp hτm.1).1
+  have hr : r ≤ d := hτm.2 ▸ ((mem_complete_faces s hd).mp hτm.1).2
+  ext σ
+  simp only [linkFaces, mem_filter, mem_complete_faces, subset_sdiff, union_subset_iff]
+  constructor
+  · rintro ⟨⟨hσs, _⟩, hdisj, ⟨_, huc⟩⟩
+    rw [card_union_of_disjoint hdisj, hτm.2] at huc
+    exact ⟨⟨hσs, hdisj⟩, by omega⟩
+  · rintro ⟨⟨hσs, hdisj⟩, hσc⟩
+    refine ⟨⟨hσs, by omega⟩, hdisj, ⟨hσs, hτs⟩, ?_⟩
+    rw [card_union_of_disjoint hdisj, hτm.2]
+    omega
+
+/-- The `k`-level of the link of `PureComplex.complete s d hd` at `τ ∈ level r` (`r + k ≤ d`)
+is `(s \ τ).powersetCard k`. -/
+theorem complete_linkLevel (s : Finset α) {d r k : ℕ} (hd : d ≤ s.card) {τ : Finset α}
+    (hτ : τ ∈ (PureComplex.complete s d hd).level r) (hrk : r + k ≤ d) :
+    (PureComplex.complete s d hd).linkLevel τ k = (s \ τ).powersetCard k := by
+  have hτs : τ ⊆ s := ((mem_complete_faces s hd).mp (mem_level.mp hτ).1).1
+  have hsub : d - r ≤ (s \ τ).card := by
+    rw [card_sdiff_of_subset hτs, (mem_level.mp hτ).2]; omega
+  calc (PureComplex.complete s d hd).linkLevel τ k
+      = (PureComplex.complete (s \ τ) (d - r) hsub).level k := by
+          simp only [linkLevel, level, complete_linkFaces s hd hτ]
+    _ = (s \ τ).powersetCard k := complete_level (s \ τ) hsub (by omega)
 
 end PureComplex
 
 /-- A finite pure `d`-uniform simplicial complex equipped with a full-support probability measure
 on its top-level `d`-faces. -/
+@[ext]
 structure WeightedPureComplex (α : Type*) [DecidableEq α] (d : ℕ) where
   /-- Underlying pure `d`-uniform simplicial complex. -/
   complex : PureComplex α d
@@ -496,7 +592,7 @@ namespace WeightedPureComplex
 variable {α : Type*} [DecidableEq α] {d : ℕ}
 
 /-- Uniform distribution on the top-level `d`-faces of a pure complex `X`. -/
-noncomputable def uniform (X : PureComplex α d) : WeightedPureComplex α d where
+@[expose] noncomputable def uniform (X : PureComplex α d) : WeightedPureComplex α d where
   complex := X
   topWeight F := if F ∈ X.level d then ((X.level d).card : ℝ)⁻¹ else 0
   topWeight_pos hF := by
@@ -512,6 +608,10 @@ noncomputable def uniform (X : PureComplex α d) : WeightedPureComplex α d wher
       _ = ((X.level d).card : ℝ) * ((X.level d).card : ℝ)⁻¹ := by
           rw [sum_const, nsmul_eq_mul]
       _ = 1 := mul_inv_cancel₀ hpos
+
+/-- The underlying complex of `WeightedPureComplex.uniform X` is `X`. -/
+@[simp, scoped grind =]
+theorem uniform_complex (X : PureComplex α d) : (uniform X).complex = X := rfl
 
 /-- Nonnegativity of `topWeight` everywhere. -/
 theorem topWeight_nonneg (W : WeightedPureComplex α d) (F : Finset α) : 0 ≤ W.topWeight F := by
@@ -557,6 +657,7 @@ theorem weight_nonneg (W : WeightedPureComplex α d) (r : ℕ) (τ : Finset α) 
   · rw [W.weight_of_not_mem hτ]
 
 /-- Marginal `W.weight d` agrees with `W.topWeight`. -/
+@[simp, scoped grind =]
 theorem weight_top (W : WeightedPureComplex α d) (F : Finset α) :
     W.weight d F = W.topWeight F := by
   by_cases hF : F ∈ W.complex.level d
@@ -637,6 +738,16 @@ theorem condWeight_of_mem (W : WeightedPureComplex α d) {r t : ℕ} {τ σ : Fi
     W.condWeight r τ t σ = W.weight (r + t) (σ ∪ τ) / (((r + t).choose t : ℝ) * W.weight r τ) := by
   simp only [condWeight, hτ, hσ, and_self, ↓reduceIte]
 
+/-- `W.condWeight r τ t σ` vanishes when `τ ∉ X.level r`. -/
+theorem condWeight_of_not_mem_left (W : WeightedPureComplex α d) {r t : ℕ} {τ σ : Finset α}
+    (hτ : τ ∉ W.complex.level r) : W.condWeight r τ t σ = 0 := by
+  simp only [condWeight, hτ, false_and, ↓reduceIte]
+
+/-- `W.condWeight r τ t σ` vanishes when `σ ∉ X.linkLevel τ t`. -/
+theorem condWeight_of_not_mem_right (W : WeightedPureComplex α d) {r t : ℕ} {τ σ : Finset α}
+    (hσ : σ ∉ W.complex.linkLevel τ t) : W.condWeight r τ t σ = 0 := by
+  simp only [condWeight, hσ, and_false, ↓reduceIte]
+
 /-- Joint symmetry formula: `μ_r(τ) * μ_{τ, t}(σ) = μ_{r+t}(σ ∪ τ) / C(r + t, t)`. -/
 theorem weight_mul_condWeight (W : WeightedPureComplex α d) {r t : ℕ} {τ σ : Finset α}
     (hτ : τ ∈ W.complex.level r) (hσ : σ ∈ W.complex.linkLevel τ t) :
@@ -708,7 +819,7 @@ theorem sum_condWeight_eq_one (W : WeightedPureComplex α d) {r t : ℕ} (hrt : 
     (Nat.cast_ne_zero.mpr (Nat.choose_pos (Nat.le_add_left t r)).ne') (W.weight_pos hτ).ne')
 
 /-- The conditional link `WeightedPureComplex` at a face `τ ∈ X.level r`. -/
-noncomputable def link (W : WeightedPureComplex α d) (r : ℕ) (τ : Finset α)
+@[expose] noncomputable def link (W : WeightedPureComplex α d) (r : ℕ) (τ : Finset α)
     (hτ : τ ∈ W.complex.level r) : WeightedPureComplex α (d - r) where
   complex := W.complex.link r τ hτ
   topWeight G := W.condWeight r τ (d - r) G
@@ -721,14 +832,23 @@ noncomputable def link (W : WeightedPureComplex α d) (r : ℕ) (τ : Finset α)
       W.complex.card_le_dim (PureComplex.mem_level.mp hτ).1
     exact W.sum_condWeight_eq_one (by omega) hτ
 
+/-- The underlying complex of `W.link r τ hτ` is `W.complex.link r τ hτ`. -/
+@[simp, scoped grind =]
+theorem link_complex (W : WeightedPureComplex α d) {r : ℕ} {τ : Finset α}
+    (hτ : τ ∈ W.complex.level r) :
+    (W.link r τ hτ).complex = W.complex.link r τ hτ := rfl
+
 /-- Top-down consistency: the marginal weight of `W.link r τ hτ` equals `W.condWeight r τ`. -/
+@[simp, scoped grind =]
 theorem link_weight_eq (W : WeightedPureComplex α d) {r t : ℕ} {τ σ : Finset α}
-    (hτ : τ ∈ W.complex.level r) (ht : r + t ≤ d) :
+    (hτ : τ ∈ W.complex.level r) :
     (W.link r τ hτ).weight t σ = W.condWeight r τ t σ := by
   by_cases hσ : σ ∈ W.complex.linkLevel τ t
-  · rw [(W.link r τ hτ).weight_of_mem hσ, W.condWeight_of_mem hτ hσ]
+  · have hστ := union_comm τ σ ▸ W.complex.union_mem_level_of_mem_linkLevel hτ hσ
+    have ht : r + t ≤ d := (PureComplex.mem_level.mp hστ).2 ▸
+      W.complex.card_le_dim (PureComplex.mem_level.mp hστ).1
+    rw [(W.link r τ hτ).weight_of_mem hσ, W.condWeight_of_mem hτ hσ]
     have hr : r ≤ d := by omega
-    have hστ := union_comm τ σ ▸ W.complex.union_mem_level_of_mem_linkLevel hτ hσ
     have hsum : ∑ G ∈ ((W.link r τ hτ).complex.level (d - r)).filter (fun G => σ ⊆ G),
           (W.link r τ hτ).topWeight G =
         ((d.choose (d - r) : ℝ) * W.weight r τ)⁻¹ *
@@ -765,6 +885,7 @@ theorem link_weight_eq (W : WeightedPureComplex α d) {r t : ℕ} {τ σ : Finse
     simp only [condWeight, hσ, and_false, ↓reduceIte]
 
 /-- Weighted link at `∅` reproduces `W.weight`. -/
+@[simp, scoped grind =]
 theorem condWeight_empty (W : WeightedPureComplex α d) (t : ℕ) (σ : Finset α) :
     W.condWeight 0 ∅ t σ = W.weight t σ := by
   have h0 : (∅ : Finset α) ∈ W.complex.level 0 :=
@@ -783,17 +904,16 @@ theorem condWeight_empty (W : WeightedPureComplex α d) (t : ℕ) (σ : Finset �
     simp only [condWeight, W.complex.linkLevel_empty, hσ, and_false, ↓reduceIte]
 
 /-- Iterated conditional weight identity: `((W_τ)_η) = W_{τ ∪ η}`. -/
+@[simp, scoped grind =]
 theorem link_condWeight_eq (W : WeightedPureComplex α d) {r t u : ℕ}
-    {τ η σ : Finset α} (hτ : τ ∈ W.complex.level r) (hη : η ∈ W.complex.linkLevel τ t)
-    (hrtu : r + t + u ≤ d) :
+    {τ η σ : Finset α} (hτ : τ ∈ W.complex.level r) (hη : η ∈ W.complex.linkLevel τ t) :
     (W.link r τ hτ).condWeight t η u σ = W.condWeight (r + t) (τ ∪ η) u σ := by
   have hτυ := W.complex.union_mem_level_of_mem_linkLevel hτ hη
   have heq := W.complex.link_linkLevel_eq hτ (mem_filter.mp hη).1 u
   by_cases hσ : σ ∈ W.complex.linkLevel (τ ∪ η) u
   · have hσ' : σ ∈ (W.link r τ hτ).complex.linkLevel η u := heq ▸ hσ
     rw [(W.link r τ hτ).condWeight_of_mem hη hσ', W.condWeight_of_mem hτυ hσ,
-      W.link_weight_eq hτ (by omega : r + (t + u) ≤ d),
-      W.link_weight_eq hτ (by omega : r + t ≤ d), W.condWeight_of_mem hτ hη]
+      W.link_weight_eq hτ, W.link_weight_eq hτ, W.condWeight_of_mem hτ hη]
     have hση := union_comm η σ ▸ (W.link r τ hτ).complex.union_mem_level_of_mem_linkLevel hη hσ'
     rw [W.condWeight_of_mem hτ hση, show (σ ∪ η) ∪ τ = σ ∪ (τ ∪ η) by
         rw [union_assoc, union_comm η τ], union_comm η τ, show r + (t + u) = r + t + u by omega]
@@ -876,6 +996,104 @@ theorem sum_chain_rule_union (W : WeightedPureComplex α d) {r t : ℕ}
       ∑ σ ∈ W.complex.linkLevel τ t, W.condWeight r τ t σ * F (τ ∪ σ) =
       ∑ s ∈ W.complex.level (r + t), W.weight (r + t) s * F s := by
   simpa only [union_comm] using W.sum_chain_rule F
+
+/-- Uniform marginal weight on `PureComplex.complete s d hd`: every `k`-face (`k ≤ d`) has weight
+`C(|s|, k)⁻¹`. -/
+theorem uniform_complete_weight (s : Finset α) {d k : ℕ} (hd : d ≤ s.card) (hk : k ≤ d)
+    {σ : Finset α} (hσ : σ ∈ s.powersetCard k) :
+    (WeightedPureComplex.uniform (PureComplex.complete s d hd)).weight k σ =
+      (s.card.choose k : ℝ)⁻¹ := by
+  set X := PureComplex.complete s d hd
+  have hσL : σ ∈ X.level k := (PureComplex.complete_level s hd hk).symm ▸ hσ
+  have htop : X.level d = s.powersetCard d := PureComplex.complete_level s hd le_rfl
+  rw [(WeightedPureComplex.uniform X).weight_of_mem hσL]
+  have hcard_d : (X.level d).card = s.card.choose d := by rw [htop, card_powersetCard]
+  have hsum : ∑ F ∈ ((WeightedPureComplex.uniform X).complex.level d).filter (fun F => σ ⊆ F),
+        (WeightedPureComplex.uniform X).topWeight F =
+      ((s.card - k).choose (d - k) : ℝ) * (s.card.choose d : ℝ)⁻¹ := by
+    have hconst : ∑ F ∈ (X.level d).filter (fun F => σ ⊆ F),
+          (WeightedPureComplex.uniform X).topWeight F =
+        ∑ _F ∈ (X.level d).filter (fun F => σ ⊆ F), (s.card.choose d : ℝ)⁻¹ :=
+      sum_congr rfl fun F hF => by
+        simp only [uniform, (mem_filter.mp hF).1, ↓reduceIte, hcard_d]
+    change ∑ F ∈ (X.level d).filter (fun F => σ ⊆ F),
+      (WeightedPureComplex.uniform X).topWeight F = _
+    rw [hconst, sum_const, nsmul_eq_mul, htop,
+      card_powersetCard_filter_subset (mem_powersetCard.mp hσ).1
+        ((mem_powersetCard.mp hσ).2.symm ▸ hk), (mem_powersetCard.mp hσ).2]
+  rw [hsum]
+  have h1 : (d.choose k : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos hk).ne'
+  have h2 : (s.card.choose d : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos hd).ne'
+  have h3 : (s.card.choose k : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (hk.trans hd)).ne'
+  field_simp
+  rw [mul_comm (d.choose k : ℝ), choose_mul_choose_real hk hd]
+  ring
+
+/-- Conditional link weight on the uniform complete complex: every `k`-face
+`σ ∈ (s \ τ).powersetCard k` in the link of `τ ∈ s.powersetCard r` (`r + k ≤ d`) has conditional
+weight `C(|s| - r, k)⁻¹`. -/
+theorem uniform_complete_condWeight (s : Finset α) {d r k : ℕ} (hd : d ≤ s.card)
+    (hrk : r + k ≤ d) {τ σ : Finset α} (hτ : τ ∈ s.powersetCard r)
+    (hσ : σ ∈ (s \ τ).powersetCard k) :
+    (WeightedPureComplex.uniform (PureComplex.complete s d hd)).condWeight r τ k σ =
+      ((s.card - r).choose k : ℝ)⁻¹ := by
+  set W := WeightedPureComplex.uniform (PureComplex.complete s d hd)
+  have hτL : τ ∈ (PureComplex.complete s d hd).level r :=
+    (PureComplex.complete_level s (r := r) hd (by omega)).symm ▸ hτ
+  have hσL : σ ∈ (PureComplex.complete s d hd).linkLevel τ k :=
+    (PureComplex.complete_linkLevel s hd hτL hrk).symm ▸ hσ
+  have hστ : σ ∪ τ ∈ s.powersetCard (r + k) := by
+    have hdisj : Disjoint σ τ := (subset_sdiff.mp (mem_powersetCard.mp hσ).1).2
+    exact mem_powersetCard.mpr ⟨union_subset ((mem_powersetCard.mp hσ).1.trans sdiff_subset)
+      (mem_powersetCard.mp hτ).1, by
+        rw [card_union_of_disjoint hdisj, (mem_powersetCard.mp hσ).2,
+          (mem_powersetCard.mp hτ).2, add_comm]⟩
+  rw [W.condWeight_of_mem hτL hσL,
+    uniform_complete_weight s hd hrk hστ,
+    uniform_complete_weight s hd (by omega) hτ]
+  have h1 : (s.card.choose (r + k) : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
+  have h2 : (s.card.choose r : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
+  have h3 : ((r + k).choose k : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
+  have h4 : ((s.card - r).choose k : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
+  field_simp
+  rw [choose_split_real (by omega : r + k ≤ s.card)]
+
+/-- Every link of a uniform complete complex is again a uniform complete complex. -/
+theorem uniform_complete_link_eq (s : Finset α) {d r : ℕ} (hd : d ≤ s.card) {τ : Finset α}
+    (hτ : τ ∈ (PureComplex.complete s d hd).level r) :
+    (WeightedPureComplex.uniform (PureComplex.complete s d hd)).link r τ hτ =
+      WeightedPureComplex.uniform (PureComplex.complete (s \ τ) (d - r) (by
+        have hτs : τ ⊆ s :=
+          ((PureComplex.mem_complete_faces s hd).mp (PureComplex.mem_level.mp hτ).1).1
+        rw [card_sdiff_of_subset hτs, (PureComplex.mem_level.mp hτ).2]
+        exact Nat.sub_le_sub_right hd r)) := by
+  have hτs : τ ⊆ s := ((PureComplex.mem_complete_faces s hd).mp (PureComplex.mem_level.mp hτ).1).1
+  have hτr : τ.card = r := (PureComplex.mem_level.mp hτ).2
+  have hr : r ≤ d := hτr ▸ (PureComplex.complete s d hd).card_le_dim (PureComplex.mem_level.mp hτ).1
+  have hsub : d - r ≤ (s \ τ).card := by
+    rw [card_sdiff_of_subset hτs, hτr]
+    exact Nat.sub_le_sub_right hd r
+  set W := WeightedPureComplex.uniform (PureComplex.complete s d hd)
+  refine WeightedPureComplex.ext (PureComplex.ext (PureComplex.complete_linkFaces s hd hτ)) ?_
+  funext G
+  by_cases hG : G ∈ (s \ τ).powersetCard (d - r)
+  · have hGL : G ∈ (PureComplex.complete (s \ τ) (d - r) hsub).level (d - r) :=
+      (PureComplex.complete_level (s \ τ) hsub le_rfl).symm ▸ hG
+    have hcard : ((PureComplex.complete (s \ τ) (d - r) hsub).level (d - r)).card =
+        (s.card - r).choose (d - r) := by
+      rw [PureComplex.complete_level (s \ τ) hsub le_rfl, card_powersetCard,
+        card_sdiff_of_subset hτs, hτr]
+    change W.condWeight r τ (d - r) G = _
+    rw [uniform_complete_condWeight s hd (by omega) (mem_powersetCard.mpr ⟨hτs, hτr⟩) hG]
+    simp only [uniform, hGL, ↓reduceIte, hcard]
+  · have hGL1 : G ∉ W.complex.linkLevel τ (d - r) := by
+      change G ∉ (PureComplex.complete s d hd).linkLevel τ (d - r)
+      rwa [PureComplex.complete_linkLevel s hd hτ (by omega)]
+    have hGL2 : G ∉ (PureComplex.complete (s \ τ) (d - r) hsub).level (d - r) := by
+      rwa [PureComplex.complete_level (s \ τ) hsub le_rfl]
+    change W.condWeight r τ (d - r) G = _
+    rw [W.condWeight_of_not_mem_right hGL1]
+    simp only [uniform, hGL2, ↓reduceIte]
 
 end WeightedPureComplex
 
