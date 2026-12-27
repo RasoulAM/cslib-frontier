@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.KZG
 public import CslibFrontier.Crypto.Computational.BonehBoyenSig.QSDH
 public import CslibFrontier.Crypto.Computational.DiffieHellman
+public import CslibFrontier.Crypto.Computational.DiscreteLog.CanonicalMembership
 public import CslibFrontier.Crypto.Computational.DiscreteLog.WordArithmetic
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Polynomial.Modular
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.PowMod
@@ -38,14 +39,19 @@ algebraic operations of `CslibFrontier/Crypto/Protocols/KZG.lean`:
    computes commitments in `G₀` and `G₁` via `PrimeOrderGroupFamily.groupMsmWord` over
    `Polynomial.ofNatCoeffList` with `ComputableInPolyTime` certificates.
 3. **Word-level opening, verification, completeness, and homomorphism (`kzgOpenSingleWord`,
-   `kzgVerifySingleWord`, `kzgOpenMultiWord`, `kzgVerifyMultiWord`):** reuses
-   `BonehBoyenSig.polyProd`, `BonehBoyenSig.polyDivLinear`, `Polynomial.evalCoeffListMod`,
-   `PrimeOrderGroupFamily.negModNat`, and `PrimeOrderGroupFamily.invModNat` for exact encoding
-   bridges to `kzgCommit`, `kzgOpenSingle`, `kzgVerifySingle`, `kzgOpenMulti`, and
-   `kzgVerifyMulti` (with `kzgVerifyMultiWord` enforcing matching SRS power-table lengths,
-   `ptsYs.length < srsW.g1Pow.length`, and pairwise distinct evaluation points modulo
-   `P.G₀.order d`), word-level additive/scalar commitment and opening homomorphisms, single- and
-   multi-point completeness (`kzgVerifySingleWord_openSingleWord`,
+   `kzgVerifySingleWord`, `kzgVerifySingleWordUnchecked`, `kzgOpenMultiWord`, `kzgVerifyMultiWord`,
+   `kzgVerifyMultiWordUnchecked`):** reuses `BonehBoyenSig.polyProd`, `BonehBoyenSig.polyDivLinear`,
+   `Polynomial.evalCoeffListMod`, `PrimeOrderGroupFamily.negModNat`, and
+   `PrimeOrderGroupFamily.invModNat` for exact encoding bridges to `kzgCommit`, `kzgOpenSingle`,
+   `kzgVerifySingle`, `kzgOpenMulti`, and `kzgVerifyMulti`. The membership-checked verifiers
+   `kzgVerifySingleWord` and `kzgVerifyMultiWord` require a `CanonicalElemMembership P.G₀`
+   predicate and reject off-range `comm` or `pi` bit strings (`kzgVerifySingleWord_eq_true_iff`,
+   `kzgVerifyMultiWord_eq_true_iff`), with `kzgVerifyMultiWord` additionally enforcing matching SRS
+   power-table lengths, `ptsYs.length < srsW.g1Pow.length`, and pairwise distinct evaluation points
+   modulo `P.G₀.order d`. The raw helpers `kzgVerifySingleWordUnchecked` and
+   `kzgVerifyMultiWordUnchecked` omit group-element membership checks and require callers to supply
+   canonical `P.G₀` encodings. Also proves word-level additive/scalar commitment and opening
+   homomorphisms, single- and multi-point completeness (`kzgVerifySingleWord_openSingleWord`,
    `kzgVerifyMultiWord_openMultiWord`), and singleton batch agreement
    (`kzgVerifyMultiWord_singleton`).
 
@@ -500,10 +506,15 @@ def kzgOpenSingleWord (P : PairingGroupFamily) (d : P.G₀.Desc) (srsW : KZGSRSW
   let res := BonehBoyenSig.polyDivLinear q (PrimeOrderGroupFamily.negModNat q z) coeffs
   ⟨res.2, kzgCommitWord P d srsW res.1⟩
 
-/-- Word-level single-point KZG verification: checks `e(C - y • g₀, g₁) = e(π, [τ]₁ - z • g₁)`
-on bit-string encodings. -/
-@[expose] def kzgVerifySingleWord (P : PairingGroupFamily) (d : P.G₀.Desc) (srsW : KZGSRSWord)
-    (comm : List Bool) (z y : ℕ) (pi : List Bool) : Bool :=
+/-- Canonical-input-only word-level single-point KZG verifier: checks
+`e(C - y • g₀, g₁) = e(π, [τ]₁ - z • g₁)` on bit-string encodings assuming `comm` and `pi` are
+already canonical encodings in `Set.range (P.G₀.encode d)`.
+
+**Scope:** Does not check group-element membership of `comm` or `pi`; adversarial non-canonical
+words can forge acceptance on valid `PairingGroupFamily` instances. Use `kzgVerifySingleWord` with
+a `CanonicalElemMembership P.G₀` for untrusted inputs. -/
+@[expose] def kzgVerifySingleWordUnchecked (P : PairingGroupFamily) (d : P.G₀.Desc)
+    (srsW : KZGSRSWord) (comm : List Bool) (z y : ℕ) (pi : List Bool) : Bool :=
   let q := P.G₀.order d
   let g0 := P.G₀.encode d (P.G₀.generator d)
   let g1 := P.G₁.encode d (P.G₁.generator d)
@@ -513,18 +524,31 @@ on bit-string encodings. -/
   let rhs := P.pairEncoded (d, pi, rhs₁)
   decide (lhs = rhs)
 
+/-- Membership-checked word-level single-point KZG verifier over a `PairingGroupFamily` equipped
+with `cm : CanonicalElemMembership P.G₀`: validates canonical `P.G₀` membership of `comm` and `pi`
+via `cm.isElem d` and checks `e(C - y • g₀, g₁) = e(π, [τ]₁ - z • g₁)` on bit-string encodings. -/
+@[expose] def kzgVerifySingleWord (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀)
+    (d : P.G₀.Desc) (srsW : KZGSRSWord) (comm : List Bool) (z y : ℕ) (pi : List Bool) : Bool :=
+  cm.isElem d comm && cm.isElem d pi &&
+    kzgVerifySingleWordUnchecked P d srsW comm z y pi
+
 /-- Word-level multi-point KZG opening proof `kzgCommitWord` to `multiQuotientMod`. -/
 def kzgOpenMultiWord (P : PairingGroupFamily) (d : P.G₀.Desc) (srsW : KZGSRSWord)
     (pts coeffs : List ℕ) : List Bool :=
   kzgCommitWord P d srsW (multiQuotientMod (P.G₀.order d) pts coeffs)
 
-/-- Word-level multi-point KZG verification: checks matching SRS power-table lengths
-(`srsW.g0Pow.length = srsW.g1Pow.length`), batch degree bound (`ptsYs.length < srsW.g1Pow.length`),
-pairwise distinctness of evaluation points modulo `P.G₀.order d`, and the pairing equation
-`e(C - [I_S]₀, g₁) = e(π, [Z_S]₁)` on paired point/value lists `ptsYs` using `interpPolyMod` and
-`BonehBoyenSig.polyProd`. -/
-def kzgVerifyMultiWord (P : PairingGroupFamily) (d : P.G₀.Desc) (srsW : KZGSRSWord)
-    (comm : List Bool) (ptsYs : List (ℕ × ℕ)) (pi : List Bool) : Bool :=
+/-- Canonical-input-only word-level multi-point KZG verifier: checks matching SRS power-table
+lengths (`srsW.g0Pow.length = srsW.g1Pow.length`), batch degree bound
+(`ptsYs.length < srsW.g1Pow.length`), pairwise distinctness of evaluation points modulo
+`P.G₀.order d`, and the pairing equation `e(C - [I_S]₀, g₁) = e(π, [Z_S]₁)` on paired point/value
+lists `ptsYs` using `interpPolyMod` and `BonehBoyenSig.polyProd`, assuming `comm` and `pi` are
+already canonical encodings in `Set.range (P.G₀.encode d)`.
+
+**Scope:** Does not check group-element membership of `comm` or `pi`; adversarial non-canonical
+words can forge acceptance on valid `PairingGroupFamily` instances. Use `kzgVerifyMultiWord` with
+a `CanonicalElemMembership P.G₀` for untrusted inputs. -/
+def kzgVerifyMultiWordUnchecked (P : PairingGroupFamily) (d : P.G₀.Desc)
+    (srsW : KZGSRSWord) (comm : List Bool) (ptsYs : List (ℕ × ℕ)) (pi : List Bool) : Bool :=
   let q := P.G₀.order d
   let g1 := P.G₁.encode d (P.G₁.generator d)
   let cInterp := kzgCommitWord P d srsW (interpPolyMod q ptsYs)
@@ -538,29 +562,41 @@ def kzgVerifyMultiWord (P : PairingGroupFamily) (d : P.G₀.Desc) (srsW : KZGSRS
     decide ((ptsYs.map fun p => p.1 % q).Nodup) &&
     decide (lhs = rhs)
 
+/-- Membership-checked word-level multi-point KZG verifier over a `PairingGroupFamily` equipped
+with `cm : CanonicalElemMembership P.G₀`: validates canonical `P.G₀` membership of `comm` and `pi`
+via `cm.isElem d`, matching SRS power-table lengths, batch degree bound
+(`ptsYs.length < srsW.g1Pow.length`), pairwise distinctness of evaluation points modulo
+`P.G₀.order d`, and the pairing equation `e(C - [I_S]₀, g₁) = e(π, [Z_S]₁)`. -/
+@[expose] def kzgVerifyMultiWord (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀)
+    (d : P.G₀.Desc) (srsW : KZGSRSWord) (comm : List Bool) (ptsYs : List (ℕ × ℕ))
+    (pi : List Bool) : Bool :=
+  cm.isElem d comm && cm.isElem d pi &&
+    kzgVerifyMultiWordUnchecked P d srsW comm ptsYs pi
+
 /-- `kzgVerifyMultiWord` rejects any SRS word whose `G₀` and `G₁` power tables have different
 lengths. -/
-theorem kzgVerifyMultiWord_eq_false_of_srs_length_ne (P : PairingGroupFamily) (d : P.G₀.Desc)
-    (srsW : KZGSRSWord) (comm : List Bool) (ptsYs : List (ℕ × ℕ)) (pi : List Bool)
-    (hne : srsW.g0Pow.length ≠ srsW.g1Pow.length) :
-    kzgVerifyMultiWord P d srsW comm ptsYs pi = false := by
-  simp [kzgVerifyMultiWord, hne]
+theorem kzgVerifyMultiWord_eq_false_of_srs_length_ne (P : PairingGroupFamily)
+    (cm : CanonicalElemMembership P.G₀) (d : P.G₀.Desc) (srsW : KZGSRSWord) (comm : List Bool)
+    (ptsYs : List (ℕ × ℕ)) (pi : List Bool) (hne : srsW.g0Pow.length ≠ srsW.g1Pow.length) :
+    kzgVerifyMultiWord P cm d srsW comm ptsYs pi = false := by
+  simp [kzgVerifyMultiWord, kzgVerifyMultiWordUnchecked, hne]
 
 /-- `kzgVerifyMultiWord` rejects any batch whose length is at least `srsW.g1Pow.length`
 (i.e. `deg < ptsYs.length` for a degree-`deg` SRS). -/
-theorem kzgVerifyMultiWord_eq_false_of_g1Pow_length_le (P : PairingGroupFamily) (d : P.G₀.Desc)
-    (srsW : KZGSRSWord) (comm : List Bool) (ptsYs : List (ℕ × ℕ)) (pi : List Bool)
-    (hlen : srsW.g1Pow.length ≤ ptsYs.length) :
-    kzgVerifyMultiWord P d srsW comm ptsYs pi = false := by
-  simp [kzgVerifyMultiWord, Nat.not_lt.mpr hlen]
+theorem kzgVerifyMultiWord_eq_false_of_g1Pow_length_le (P : PairingGroupFamily)
+    (cm : CanonicalElemMembership P.G₀) (d : P.G₀.Desc) (srsW : KZGSRSWord) (comm : List Bool)
+    (ptsYs : List (ℕ × ℕ)) (pi : List Bool) (hlen : srsW.g1Pow.length ≤ ptsYs.length) :
+    kzgVerifyMultiWord P cm d srsW comm ptsYs pi = false := by
+  simp [kzgVerifyMultiWord, kzgVerifyMultiWordUnchecked, Nat.not_lt.mpr hlen]
 
 /-- `kzgVerifyMultiWord` rejects any batch whose evaluation points are not pairwise distinct modulo
 `P.G₀.order d`. -/
-theorem kzgVerifyMultiWord_eq_false_of_not_nodup (P : PairingGroupFamily) (d : P.G₀.Desc)
-    (srsW : KZGSRSWord) (comm : List Bool) (ptsYs : List (ℕ × ℕ)) (pi : List Bool)
+theorem kzgVerifyMultiWord_eq_false_of_not_nodup (P : PairingGroupFamily)
+    (cm : CanonicalElemMembership P.G₀) (d : P.G₀.Desc) (srsW : KZGSRSWord) (comm : List Bool)
+    (ptsYs : List (ℕ × ℕ)) (pi : List Bool)
     (hdup : ¬ (ptsYs.map fun p => p.1 % P.G₀.order d).Nodup) :
-    kzgVerifyMultiWord P d srsW comm ptsYs pi = false := by
-  simp [kzgVerifyMultiWord, hdup]
+    kzgVerifyMultiWord P cm d srsW comm ptsYs pi = false := by
+  simp [kzgVerifyMultiWord, kzgVerifyMultiWordUnchecked, hdup]
 
 theorem kzgOpenSingleWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
     (srs : KZGSRS P d deg) (coeffs : List ℕ) (z : ℕ) :
@@ -574,14 +610,48 @@ theorem kzgOpenSingleWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : �
       ZMod.val_natCast_of_lt (BonehBoyenSig.polyDivLinear_rem_lt (P.G₀.prime_order d).pos coeffs)],
     by simp only [kzgOpenSingleWord, kzgOpenSingle, kzgCommitWord_eq, hquot]⟩
 
-theorem kzgVerifySingleWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
+/-- Canonical-input agreement of `kzgVerifySingleWordUnchecked` with `kzgVerifySingle`. -/
+theorem kzgVerifySingleWordUnchecked_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
     (srs : KZGSRS P d deg) (comm : P.G₀.Carrier d) (z y : ℕ) (pi : P.G₀.Carrier d) :
-    kzgVerifySingleWord P d (kzgSRSToWord srs) (P.G₀.encode d comm) z y (P.G₀.encode d pi) =
+    kzgVerifySingleWordUnchecked P d (kzgSRSToWord srs) (P.G₀.encode d comm) z y
+        (P.G₀.encode d pi) =
       kzgVerifySingle srs comm (z : ZMod (P.G₀.order d)) (y : ZMod (P.G₀.order d)) pi := by
   have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
-  simp only [kzgVerifySingleWord, kzgVerifySingle, kzgSRSToWord, P.G₀.smul_encode,
+  simp only [kzgVerifySingleWordUnchecked, kzgVerifySingle, kzgSRSToWord, P.G₀.smul_encode,
     P.G₁.smul_encode, ZMod.natCast_sub_mod_eq_neg, neg_smul, P.G₀.add_encode, P.G₁.add_encode,
     ← sub_eq_add_neg, P.pairEncoded_encode, (P.GT.encode_injective d).eq_iff]
+
+/-- Canonical-input agreement of `kzgVerifySingleWord` with `kzgVerifySingle`. -/
+theorem kzgVerifySingleWord_eq (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀)
+    (d : P.G₀.Desc) (deg : ℕ) (srs : KZGSRS P d deg) (comm : P.G₀.Carrier d) (z y : ℕ)
+    (pi : P.G₀.Carrier d) :
+    kzgVerifySingleWord P cm d (kzgSRSToWord srs) (P.G₀.encode d comm) z y (P.G₀.encode d pi) =
+      kzgVerifySingle srs comm (z : ZMod (P.G₀.order d)) (y : ZMod (P.G₀.order d)) pi := by
+  simp only [kzgVerifySingleWord, cm.isElem_encode, Bool.true_and,
+    kzgVerifySingleWordUnchecked_eq]
+
+/-- Raw-word soundness and completeness of `kzgVerifySingleWord`: against a canonical SRS
+`kzgSRSToWord srs`, `kzgVerifySingleWord` accepts arbitrary bit strings `(comm, pi)` if and only
+if both canonically encode `P.G₀` elements passing `kzgVerifySingle`. -/
+theorem kzgVerifySingleWord_eq_true_iff (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀)
+    (d : P.G₀.Desc) (deg : ℕ) (srs : KZGSRS P d deg) (comm : List Bool) (z y : ℕ)
+    (pi : List Bool) :
+    kzgVerifySingleWord P cm d (kzgSRSToWord srs) comm z y pi = true ↔
+      ∃ (comm' pi' : P.G₀.Carrier d),
+        comm = P.G₀.encode d comm' ∧ pi = P.G₀.encode d pi' ∧
+        kzgVerifySingle srs comm' (z : ZMod (P.G₀.order d))
+          (y : ZMod (P.G₀.order d)) pi' = true := by
+  constructor
+  · intro h
+    simp only [kzgVerifySingleWord, Bool.and_eq_true] at h
+    obtain ⟨⟨hcomm, hpi⟩, hunchecked⟩ := h
+    obtain ⟨comm', rfl⟩ := (cm.isElem_iff d comm).mp hcomm
+    obtain ⟨pi', rfl⟩ := (cm.isElem_iff d pi).mp hpi
+    rw [kzgVerifySingleWordUnchecked_eq] at hunchecked
+    exact ⟨comm', pi', rfl, rfl, hunchecked⟩
+  · rintro ⟨comm', pi', rfl, rfl, hv⟩
+    rw [kzgVerifySingleWord_eq]
+    exact hv
 
 theorem kzgOpenMultiWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
     (srs : KZGSRS P d deg) {pts : List ℕ}
@@ -594,13 +664,15 @@ theorem kzgOpenMultiWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : �
   simp only [kzgOpenMultiWord, kzgOpenMulti, kzgCommitWord_eq,
     ofNatCoeffList_multiQuotientMod hnodup]
 
-theorem kzgVerifyMultiWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
+/-- Canonical-input agreement of `kzgVerifyMultiWordUnchecked` with `kzgVerifyMulti`. -/
+theorem kzgVerifyMultiWordUnchecked_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
     (srs : KZGSRS P d deg) (comm : P.G₀.Carrier d) {ptsYs : List (ℕ × ℕ)}
     (hnodup : (ptsYs.map fun p : ℕ × ℕ => (p.1 : ZMod (P.G₀.order d))).Nodup)
     (y : ZMod (P.G₀.order d) → ZMod (P.G₀.order d))
     (hy : ∀ p ∈ ptsYs, y (p.1 : ZMod (P.G₀.order d)) = (p.2 : ZMod (P.G₀.order d)))
     (pi : P.G₀.Carrier d) :
-    kzgVerifyMultiWord P d (kzgSRSToWord srs) (P.G₀.encode d comm) ptsYs (P.G₀.encode d pi) =
+    kzgVerifyMultiWordUnchecked P d (kzgSRSToWord srs) (P.G₀.encode d comm) ptsYs
+        (P.G₀.encode d pi) =
       kzgVerifyMulti srs comm
         (ptsYs.map fun p : ℕ × ℕ => (p.1 : ZMod (P.G₀.order d))).toFinset y pi := by
   have : Fact (Nat.Prime (P.G₀.order d)) := ⟨P.G₀.prime_order d⟩
@@ -610,7 +682,7 @@ theorem kzgVerifyMultiWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : 
       ptsYs.length := by
     rw [List.toFinset_card_of_nodup hnodup, List.length_map]
   rw [Bool.eq_iff_iff, kzgVerifyMulti_eq_true_iff]
-  dsimp only [kzgVerifyMultiWord]
+  dsimp only [kzgVerifyMultiWordUnchecked]
   rw [kzgCommitWord_eq, ofNatCoeffList_interpPolyMod hnodup y hy, kzgCommitG1Word_eq,
     ofNatCoeffList_polyProd_negModNat]
   simp only [kzgSRSToWord, List.length_ofFn, beq_self_eq_true, Bool.true_and, hnodupMod,
@@ -619,14 +691,90 @@ theorem kzgVerifyMultiWord_eq (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : 
     P.pairEncoded_encode, _root_.Lagrange.nodal, List.prod_toFinset _ hnodup, List.map_map,
     Function.comp_def, id_eq, (P.GT.encode_injective d).eq_iff]
 
+/-- Canonical-input agreement of `kzgVerifyMultiWord` with `kzgVerifyMulti`. -/
+theorem kzgVerifyMultiWord_eq (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀)
+    (d : P.G₀.Desc) (deg : ℕ) (srs : KZGSRS P d deg) (comm : P.G₀.Carrier d)
+    {ptsYs : List (ℕ × ℕ)}
+    (hnodup : (ptsYs.map fun p : ℕ × ℕ => (p.1 : ZMod (P.G₀.order d))).Nodup)
+    (y : ZMod (P.G₀.order d) → ZMod (P.G₀.order d))
+    (hy : ∀ p ∈ ptsYs, y (p.1 : ZMod (P.G₀.order d)) = (p.2 : ZMod (P.G₀.order d)))
+    (pi : P.G₀.Carrier d) :
+    kzgVerifyMultiWord P cm d (kzgSRSToWord srs) (P.G₀.encode d comm) ptsYs (P.G₀.encode d pi) =
+      kzgVerifyMulti srs comm
+        (ptsYs.map fun p : ℕ × ℕ => (p.1 : ZMod (P.G₀.order d))).toFinset y pi := by
+  simp only [kzgVerifyMultiWord, cm.isElem_encode, Bool.true_and,
+    kzgVerifyMultiWordUnchecked_eq P d deg srs comm hnodup y hy pi]
+
+/-- Raw-word soundness and completeness of `kzgVerifyMultiWord`: against a canonical SRS
+`kzgSRSToWord srs`, `kzgVerifyMultiWord` accepts arbitrary bit strings `(comm, pi)` and point/value
+list `ptsYs` if and only if `(comm, pi)` canonically encode `P.G₀` elements, the points are
+pairwise distinct modulo `P.G₀.order d`, and an agreeing value map passes `kzgVerifyMulti`. -/
+theorem kzgVerifyMultiWord_eq_true_iff (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀)
+    (d : P.G₀.Desc) (deg : ℕ) (srs : KZGSRS P d deg) (comm : List Bool) (ptsYs : List (ℕ × ℕ))
+    (pi : List Bool) :
+    kzgVerifyMultiWord P cm d (kzgSRSToWord srs) comm ptsYs pi = true ↔
+      ∃ (comm' pi' : P.G₀.Carrier d),
+        comm = P.G₀.encode d comm' ∧ pi = P.G₀.encode d pi' ∧
+        (ptsYs.map fun p : ℕ × ℕ => (p.1 : ZMod (P.G₀.order d))).Nodup ∧
+        ∃ y : ZMod (P.G₀.order d) → ZMod (P.G₀.order d),
+          (∀ p ∈ ptsYs, y (p.1 : ZMod (P.G₀.order d)) = (p.2 : ZMod (P.G₀.order d))) ∧
+          kzgVerifyMulti srs comm'
+            (ptsYs.map fun p : ℕ × ℕ => (p.1 : ZMod (P.G₀.order d))).toFinset y pi' = true := by
+  have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
+  constructor
+  · intro h
+    simp only [kzgVerifyMultiWord, Bool.and_eq_true] at h
+    obtain ⟨⟨hcomm, hpi⟩, hunchecked⟩ := h
+    obtain ⟨comm', rfl⟩ := (cm.isElem_iff d comm).mp hcomm
+    obtain ⟨pi', rfl⟩ := (cm.isElem_iff d pi).mp hpi
+    have hnodupMod : (ptsYs.map fun p => p.1 % P.G₀.order d).Nodup := by
+      simp only [kzgVerifyMultiWordUnchecked, Bool.and_eq_true, decide_eq_true_eq] at hunchecked
+      exact hunchecked.1.2
+    have hnodup : (ptsYs.map fun p : ℕ × ℕ => (p.1 : ZMod (P.G₀.order d))).Nodup := by
+      simpa only [List.Nodup, List.pairwise_map, ne_eq, ZMod.natCast_eq_natCast_iff'] using
+        hnodupMod
+    let y : ZMod (P.G₀.order d) → ZMod (P.G₀.order d) := fun z =>
+      match ptsYs.find? (fun p => decide ((p.1 : ZMod (P.G₀.order d)) = z)) with
+      | some p => (p.2 : ZMod (P.G₀.order d))
+      | none => 0
+    have hy : ∀ p ∈ ptsYs, y (p.1 : ZMod (P.G₀.order d)) = (p.2 : ZMod (P.G₀.order d)) := by
+      intro p hp
+      have hsome : ∃ q, ptsYs.find? (fun r => decide ((r.1 : ZMod (P.G₀.order d)) = p.1)) =
+          some q :=
+        Option.isSome_iff_exists.mp (List.find?_isSome.mpr ⟨p, hp, decide_eq_true rfl⟩)
+      obtain ⟨q, hq⟩ := hsome
+      have hqmem : q ∈ ptsYs := List.mem_of_find?_eq_some hq
+      have hqeq : (q.1 : ZMod (P.G₀.order d)) = (p.1 : ZMod (P.G₀.order d)) := by
+        have hqdec := List.find?_some hq
+        exact of_decide_eq_true hqdec
+      have heqp : q = p := by
+        obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hqmem
+        obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hp
+        have hij : i = j := by
+          have hpair := List.pairwise_iff_getElem.mp hnodup
+          by_contra hne
+          rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+          · exact hpair i j (by simpa using hi) (by simpa using hj) hlt (by simpa using hqeq)
+          · exact hpair j i (by simpa using hj) (by simpa using hi) hgt
+              (by simpa using hqeq.symm)
+        subst hij
+        rfl
+      simp only [y, hq, heqp]
+    rw [kzgVerifyMultiWordUnchecked_eq P d deg srs comm' hnodup y hy pi'] at hunchecked
+    exact ⟨comm', pi', rfl, rfl, hnodup, y, hy, hunchecked⟩
+  · rintro ⟨comm', pi', rfl, rfl, hnodup, y, hy, hv⟩
+    rw [kzgVerifyMultiWord_eq P cm d deg srs comm' hnodup y hy pi']
+    exact hv
+
 /-- Word-level single-point KZG completeness: an opening produced by `kzgOpenSingleWord` on a
 polynomial of length `≤ deg + 1` verifies under `kzgVerifySingleWord` for `KZGSRS.setup`. -/
-theorem kzgVerifySingleWord_openSingleWord (P : PairingGroupFamily) (d : P.G₀.Desc) (deg τ : ℕ)
+theorem kzgVerifySingleWord_openSingleWord (P : PairingGroupFamily)
+    (cm : CanonicalElemMembership P.G₀) (d : P.G₀.Desc) (deg τ : ℕ)
     {coeffs : List ℕ} (hlen : coeffs.length ≤ deg + 1) (z : ℕ) :
     let srsW := kzgSetupWord P d deg τ
     let comm := kzgCommitWord P d srsW coeffs
     let op := kzgOpenSingleWord P d srsW coeffs z
-    kzgVerifySingleWord P d srsW comm z op.value op.proof = true := by
+    kzgVerifySingleWord P cm d srsW comm z op.value op.proof = true := by
   have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
   have ⟨hval, hproof⟩ :=
     kzgOpenSingleWord_eq P d deg (KZGSRS.setup P d deg (τ : ZMod (P.G₀.order d))) coeffs z
@@ -639,7 +787,8 @@ theorem kzgVerifySingleWord_openSingleWord (P : PairingGroupFamily) (d : P.G₀.
 
 /-- Word-level batch multi-point KZG completeness under `KZGSRS.setup`
 (`coeffs.length ≤ deg + 1`, `pts.length ≤ deg`). -/
-theorem kzgVerifyMultiWord_openMultiWord (P : PairingGroupFamily) (d : P.G₀.Desc) (deg τ : ℕ)
+theorem kzgVerifyMultiWord_openMultiWord (P : PairingGroupFamily)
+    (cm : CanonicalElemMembership P.G₀) (d : P.G₀.Desc) (deg τ : ℕ)
     {coeffs : List ℕ} (hlen : coeffs.length ≤ deg + 1)
     {pts : List ℕ} (hpts : pts.length ≤ deg)
     (hnodup : (pts.map fun z : ℕ => (z : ZMod (P.G₀.order d))).Nodup) :
@@ -648,7 +797,7 @@ theorem kzgVerifyMultiWord_openMultiWord (P : PairingGroupFamily) (d : P.G₀.De
     let comm := kzgCommitWord P d srsW coeffs
     let ptsYs := pts.map fun z => (z, Polynomial.evalCoeffListMod q z coeffs)
     let pi := kzgOpenMultiWord P d srsW pts coeffs
-    kzgVerifyMultiWord P d srsW comm ptsYs pi = true := by
+    kzgVerifyMultiWord P cm d srsW comm ptsYs pi = true := by
   have : NeZero (P.G₀.order d) := ⟨(P.G₀.prime_order d).ne_zero⟩
   have hdeg : (ofNatCoeffList (P.G₀.order d) coeffs).natDegree ≤ deg :=
     (Polynomial.natDegree_ofCoeffList_le _).trans (by simpa using Nat.sub_le_of_le_add hlen)
@@ -656,24 +805,34 @@ theorem kzgVerifyMultiWord_openMultiWord (P : PairingGroupFamily) (d : P.G₀.De
     (List.toFinset_card_le _).trans (by simpa only [List.length_map] using hpts)
   dsimp only
   rw [kzgSetupWord_eq_toWord, kzgCommitWord_eq, kzgOpenMultiWord_eq P d deg _ hnodup,
-    kzgVerifyMultiWord_eq P d deg _ _ (by simpa only [List.map_map, Function.comp_def] using hnodup)
+    kzgVerifyMultiWord_eq P cm d deg _ _
+      (by simpa only [List.map_map, Function.comp_def] using hnodup)
       (ofNatCoeffList (P.G₀.order d) coeffs).eval
       (by simp [ofNatCoeffList, Polynomial.natCast_evalCoeffListMod])]
   simpa only [List.map_map, Function.comp_def] using
     kzgVerifyMulti_openMulti (P := P) (desc := d) (d := deg) (τ : ZMod (P.G₀.order d)) hdeg hS
 
-/-- Singleton batch verification agreement at the word level (`1 ≤ deg`). -/
-theorem kzgVerifyMultiWord_singleton (P : PairingGroupFamily) (d : P.G₀.Desc) (deg : ℕ)
-    (hd : 1 ≤ deg) (τ : ℕ) (comm : P.G₀.Carrier d) (z y : ℕ) (pi : P.G₀.Carrier d) :
+/-- Singleton batch verification agreement at the word level (`1 ≤ deg`) for arbitrary bit strings
+`comm` and `pi`. -/
+theorem kzgVerifyMultiWord_singleton (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀)
+    (d : P.G₀.Desc) (deg : ℕ) (hd : 1 ≤ deg) (τ : ℕ) (comm : List Bool) (z y : ℕ)
+    (pi : List Bool) :
     let srsW := kzgSetupWord P d deg τ
-    kzgVerifyMultiWord P d srsW (P.G₀.encode d comm) [(z, y)] (P.G₀.encode d pi) =
-      kzgVerifySingleWord P d srsW (P.G₀.encode d comm) z y (P.G₀.encode d pi) := by
+    kzgVerifyMultiWord P cm d srsW comm [(z, y)] pi =
+      kzgVerifySingleWord P cm d srsW comm z y pi := by
   dsimp only
-  rw [kzgSetupWord_eq_toWord, kzgVerifySingleWord_eq,
-    kzgVerifyMultiWord_eq P d deg _ comm (by simp) (fun _ => (y : ZMod (P.G₀.order d))) (by simp)]
-  simpa using kzgVerifyMulti_singleton (P := P) (desc := d) (d := deg)
-    (τ : ZMod (P.G₀.order d)) hd comm (z : ZMod (P.G₀.order d))
-    (fun _ => (y : ZMod (P.G₀.order d))) pi
+  cases hcomm : cm.isElem d comm
+  · simp [kzgVerifyMultiWord, kzgVerifySingleWord, hcomm]
+  · cases hpi : cm.isElem d pi
+    · simp [kzgVerifyMultiWord, kzgVerifySingleWord, hpi]
+    · obtain ⟨comm', rfl⟩ := (cm.isElem_iff d comm).mp hcomm
+      obtain ⟨pi', rfl⟩ := (cm.isElem_iff d pi).mp hpi
+      rw [kzgSetupWord_eq_toWord, kzgVerifySingleWord_eq,
+        kzgVerifyMultiWord_eq P cm d deg _ comm' (by simp)
+          (fun _ => (y : ZMod (P.G₀.order d))) (by simp)]
+      simpa using kzgVerifyMulti_singleton (P := P) (desc := d) (d := deg)
+        (τ : ZMod (P.G₀.order d)) hd comm' (z : ZMod (P.G₀.order d))
+        (fun _ => (y : ZMod (P.G₀.order d))) pi'
 
 @[fun_prop] theorem computableInPolyTime_kzgOpenSingleWord (P : PairingGroupFamily) :
     ComputableInPolyTime
@@ -687,9 +846,10 @@ theorem kzgVerifyMultiWord_singleton (P : PairingGroupFamily) (d : P.G₀.Desc) 
           (p.1.1, (BonehBoyenSig.polyDivLinear (P.G₀.order p.1.1.desc)
             (PrimeOrderGroupFamily.negModNat (P.G₀.order p.1.1.desc) p.2) p.1.2).1)) _ _))
 
-@[fun_prop] theorem computableInPolyTime_kzgVerifySingleWord (P : PairingGroupFamily) :
+@[fun_prop] theorem computableInPolyTime_kzgVerifySingleWord (P : PairingGroupFamily)
+    (cm : CanonicalElemMembership P.G₀) :
     ComputableInPolyTime
-      (fun ((((d, srsW), comm), (z, y)), pi) => kzgVerifySingleWord P d srsW comm z y pi)
+      (fun ((((d, srsW), comm), (z, y)), pi) => kzgVerifySingleWord P cm d srsW comm z y pi)
       (encProd (encProd (encProd (encProd P.G₀.encDesc encKZGSRSWord) encBits)
         (encProd encNat encNat)) encBits)
       encBool := by
@@ -697,7 +857,8 @@ theorem kzgVerifyMultiWord_singleton (P : PairingGroupFamily) (d : P.G₀.Desc) 
   have _ := P.G₁.computableInPolyTime_add
   have _ := P.G₁.computableInPolyTime_smul
   have _ := P.computableInPolyTime_pairEncoded
-  realize_ppt [kzgVerifySingleWord]
+  have _ := cm.computableInPolyTime_isElem
+  realize_ppt [kzgVerifySingleWord, kzgVerifySingleWordUnchecked]
 
 @[fun_prop] theorem computableInPolyTime_kzgOpenMultiWord (P : PairingGroupFamily) :
     ComputableInPolyTime
@@ -709,14 +870,16 @@ theorem kzgVerifyMultiWord_singleton (P : PairingGroupFamily) (d : P.G₀.Desc) 
       _ _).prod (computableInPolyTime_multiQuotientMod (by realize_ppt) (by realize_ppt)
       (by realize_ppt)))
 
-@[fun_prop] theorem computableInPolyTime_kzgVerifyMultiWord (P : PairingGroupFamily) :
+@[fun_prop] theorem computableInPolyTime_kzgVerifyMultiWord (P : PairingGroupFamily)
+    (cm : CanonicalElemMembership P.G₀) :
     ComputableInPolyTime
       (fun (((inst, comm), ptsYs), pi) =>
-        kzgVerifyMultiWord P inst.desc (kzgSRSToWord inst.srs) comm ptsYs pi)
+        kzgVerifyMultiWord P cm inst.desc (kzgSRSToWord inst.srs) comm ptsYs pi)
       (encProd (encProd (encProd (encKZGInstance P) encBits) encEvalPointList) encBits)
       encBool := by
   have _ := P.G₁.computableInPolyTime_generator
   have _ := P.computableInPolyTime_pairEncoded
+  have _ := cm.computableInPolyTime_isElem
   let E := encProd (encProd (encProd (encKZGInstance P) encBits) encEvalPointList) encBits
   have hinst : ComputableInPolyTime (fun p => p.1.1.1) E (encKZGInstance P) := by fun_prop
   have _ := computableInPolyTime_kzgSRSToWord P hinst
@@ -732,7 +895,7 @@ theorem kzgVerifyMultiWord_singleton (P : PairingGroupFamily) (d : P.G₀.Desc) 
   have _ := ComputableInPolyTime.decide_nodup
     (by realize_ppt : ComputableInPolyTime
       (fun p => p.1.2.map fun x => x.1 % P.G₀.order p.1.1.1.desc) E (encList encNat))
-  dsimp only [kzgVerifyMultiWord]
+  dsimp only [kzgVerifyMultiWord, kzgVerifyMultiWordUnchecked]
   realize_ppt
 
 /-- Word-level additive commitment homomorphism: committing to `addCoeffListMod q c₁ c₂` adds the

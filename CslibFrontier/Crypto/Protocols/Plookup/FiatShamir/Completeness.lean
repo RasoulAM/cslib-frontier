@@ -37,8 +37,8 @@ Key model boundaries of this module:
   soundness modules instantiate it with an injective encoding of the full public input (including
   SRS and table).
 * **Word verifier vs. decoded-opening predicate**: `plookupFSVerifyWord` runs
-  `P.kzgVerifySingleWord` on raw bit strings without checking group-encoding membership, so
-  `plookupFSVerifyWord_of_plookupFSVerify` establishes only the forward implication; soundness
+  `P.kzgVerifySingleWordUnchecked` on raw bit strings without checking group-encoding membership,
+  so `plookupFSVerifyWord_of_plookupFSVerify` establishes only the forward implication; soundness
   reductions use `plookupFSVerify` / `IsValidEncodedPlookupOpenings`.
 * **No primary-source locator claims**: `[GabizonWilliamson2020]` and `[FiatShamir1986]` are
   background references motivating an original formalization under `#13158`; no primary-source
@@ -222,8 +222,8 @@ private theorem isValidEncodedPlookupOpenings_openingsToWords {P : PairingGroupF
     ZMod.natCast_zmod_val, isValidEncodedKZGSlot_encode]
 
 /-- Word-level non-interactive Plookup verification against precomputed `commT`, `g1Tau`, and
-derived challenges `(β, γ, v, ζ)`: checks all ten `kzgVerifySingleWord` pairing equations and
-`plookupCheckEq`. -/
+derived challenges `(β, γ, v, ζ)`: checks all ten `kzgVerifySingleWordUnchecked` pairing equations
+and `plookupCheckEq`. -/
 @[expose] noncomputable def plookupFSVerifyWord (P : PairingGroupFamily) (desc : P.G₀.Desc)
     (g1Tau commT : List Bool) (d ω : ℕ) (prf : PlookupFSProof) (β γ v ζ : ℕ) : Bool :=
   let q := P.G₀.order desc
@@ -232,16 +232,16 @@ derived challenges `(β, γ, v, ζ)`: checks all ten `kzgVerifySingleWord` pairi
   let zs := (ω * ζ) % q
   let op := prf.opens
   let evals := plookupOpenWordsToEvals q op
-  P.kzgVerifySingleWord desc srsW prf.commF z op.slotF.val op.slotF.proof &&
-  P.kzgVerifySingleWord desc srsW commT z op.slotT.val op.slotT.proof &&
-  P.kzgVerifySingleWord desc srsW commT zs op.slotTShift.val op.slotTShift.proof &&
-  P.kzgVerifySingleWord desc srsW prf.commH₁ z op.slotH₁.val op.slotH₁.proof &&
-  P.kzgVerifySingleWord desc srsW prf.commH₁ zs op.slotH₁Shift.val op.slotH₁Shift.proof &&
-  P.kzgVerifySingleWord desc srsW prf.commH₂ z op.slotH₂.val op.slotH₂.proof &&
-  P.kzgVerifySingleWord desc srsW prf.commH₂ zs op.slotH₂Shift.val op.slotH₂Shift.proof &&
-  P.kzgVerifySingleWord desc srsW prf.commZ z op.slotZ.val op.slotZ.proof &&
-  P.kzgVerifySingleWord desc srsW prf.commZ zs op.slotZShift.val op.slotZShift.proof &&
-  P.kzgVerifySingleWord desc srsW prf.commQ z op.slotQ.val op.slotQ.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commF z op.slotF.val op.slotF.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW commT z op.slotT.val op.slotT.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW commT zs op.slotTShift.val op.slotTShift.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commH₁ z op.slotH₁.val op.slotH₁.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commH₁ zs op.slotH₁Shift.val op.slotH₁Shift.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commH₂ z op.slotH₂.val op.slotH₂.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commH₂ zs op.slotH₂Shift.val op.slotH₂Shift.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commZ z op.slotZ.val op.slotZ.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commZ zs op.slotZShift.val op.slotZShift.proof &&
+  P.kzgVerifySingleWordUnchecked desc srsW prf.commQ z op.slotQ.val op.slotQ.proof &&
   decide (plookupCheckEq d (ω : ZMod q) (β : ZMod q) (γ : ZMod q) (v : ZMod q) (ζ : ZMod q)
     evals)
 
@@ -261,21 +261,22 @@ trapdoor setup `KZGSRS.setup P desc tSrs τ`, table `t`, public input encoding `
     plookupCheckEq d (ω : ZMod q) (ro kβ) (ro kγ) (ro kv) (ro kζ)
       (plookupOpenWordsToEvals q prf.opens)
 
-private theorem kzgVerifySingleWord_eq_of_srsW {P : PairingGroupFamily} {desc : P.G₀.Desc}
+private theorem kzgVerifySingleWordUnchecked_eq_of_srsW {P : PairingGroupFamily} {desc : P.G₀.Desc}
     {tSrs : ℕ} (τ : ZMod (P.G₀.order desc)) (C : P.G₀.Carrier desc) (z y : ℕ)
     (π : P.G₀.Carrier desc) :
-    P.kzgVerifySingleWord desc ⟨[], P.G₁.encode desc (τ • P.G₁.generator desc), []⟩
+    P.kzgVerifySingleWordUnchecked desc ⟨[], P.G₁.encode desc (τ • P.G₁.generator desc), []⟩
         (P.G₀.encode desc C) z y (P.G₀.encode desc π) =
       kzgVerifySingle (KZGSRS.setup P desc tSrs τ) C (z : ZMod (P.G₀.order desc))
         (y : ZMod (P.G₀.order desc)) π := by
-  have heq : PairingGroupFamily.kzgVerifySingleWord P desc
+  have heq : PairingGroupFamily.kzgVerifySingleWordUnchecked P desc
       ⟨[], P.G₁.encode desc (τ • P.G₁.generator desc), []⟩
       (P.G₀.encode desc C) z y (P.G₀.encode desc π) =
-      PairingGroupFamily.kzgVerifySingleWord P desc
+      PairingGroupFamily.kzgVerifySingleWordUnchecked P desc
         (PairingGroupFamily.kzgSRSToWord (KZGSRS.setup P desc tSrs τ))
         (P.G₀.encode desc C) z y (P.G₀.encode desc π) := rfl
   rw [heq]
-  exact PairingGroupFamily.kzgVerifySingleWord_eq P desc tSrs (KZGSRS.setup P desc tSrs τ) C z y π
+  exact PairingGroupFamily.kzgVerifySingleWordUnchecked_eq P desc tSrs
+    (KZGSRS.setup P desc tSrs τ) C z y π
 
 /-- Any valid encoded proof satisfying `plookupFSVerify` also satisfies `plookupFSVerifyWord`. -/
 theorem plookupFSVerifyWord_of_plookupFSVerify {P : PairingGroupFamily} {desc : P.G₀.Desc}
@@ -294,10 +295,10 @@ theorem plookupFSVerifyWord_of_plookupFSVerify {P : PairingGroupFamily} {desc : 
   have slot_eq : ∀ {commWord : List Bool} {z : ZMod (P.G₀.order desc)} (zNat : ℕ)
       {slot : PlookupSlotWord}, (zNat : ZMod (P.G₀.order desc)) = z →
       IsValidEncodedKZGSlot P desc tSrs τ commWord z slot →
-      P.kzgVerifySingleWord desc ⟨[], P.G₁.encode desc (τ • P.G₁.generator desc), []⟩
+      P.kzgVerifySingleWordUnchecked desc ⟨[], P.G₁.encode desc (τ • P.G₁.generator desc), []⟩
         commWord zNat slot.val slot.proof = true := by
     rintro commWord z zNat slot rfl ⟨C, π, rfl, hp, hv⟩
-    rw [hp, kzgVerifySingleWord_eq_of_srsW (tSrs := tSrs) τ C zNat slot.val π]
+    rw [hp, kzgVerifySingleWordUnchecked_eq_of_srsW (tSrs := tSrs) τ C zNat slot.val π]
     exact hv
   let ζZ := ro (.zeta pubBytes prf.commF prf.commH₁ prf.commH₂ prf.commZ prf.commQ)
   have hzshift : (((ω * ζZ.val) % P.G₀.order desc : ℕ) : ZMod (P.G₀.order desc)) = ↑(ω * ζZ.val) :=

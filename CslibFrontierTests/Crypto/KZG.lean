@@ -7,12 +7,13 @@ Authors: Samuel Schlesinger, Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
+public import CslibFrontier.Crypto.Computational.DiscreteLog.CanonicalMembership
 public import CslibFrontier.Crypto.Protocols.KZG
+public import CslibFrontierTests.Crypto.Pairing
 public import CslibFrontierTests.Crypto.PrimeFieldGroups
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Protocols.KZG.Concrete
-import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -38,7 +39,7 @@ namespace CslibFrontierTests.Crypto.KZG
 
 open Cslib Cslib.Crypto Cslib.Crypto.PrimeOrderGroupFamily Cslib.Crypto.Protocols
 open Cslib.Crypto.Protocols.KZG Polynomial Turing.MultiTapeTM
-open CslibFrontierTests.Crypto.PrimeFieldGroups
+open CslibFrontierTests.Crypto.Pairing CslibFrontierTests.Crypto.PrimeFieldGroups
 
 /-- Encoded multiplication modulo `p` on binary representations. -/
 def kzgPairEncoded : PrimeDesc × List Bool × List Bool → List Bool
@@ -60,6 +61,10 @@ abbrev testPairing : PairingGroupFamily :=
           (Decoder.nat.computableInPolyTime.comp hp.snd'.fst')
           (Decoder.nat.computableInPolyTime.comp hp.snd'.snd'))
         (computableInPolyTime_val.comp hp.fst')).encoding_comp)
+
+/-- Canonical membership witness for `testPairing.G₀` (`primeFields`). -/
+abbrev testPairingCM : CanonicalElemMembership testPairing.G₀ :=
+  primeDecodableFields.toCanonicalElemMembership
 
 /-- Test prime group parameter `p = 11`. -/
 abbrev d11 : PrimeDesc := ⟨11, by norm_num⟩
@@ -290,6 +295,150 @@ private example (τ : ZMod 11) :
   rintro ⟨hcard, _⟩
   exact (by decide : ¬ (({0, 1, 2} : Finset (ZMod 11)).card ≤ 1)) hcard
 
+/-- Positive canonical-word single-point KZG witness on `testPairing`/`d11` under
+`testPairingCM`. -/
+private example :
+    let srsW := kzgSetupWord testPairing d11 3 7
+    let coeffs := [3, 2, 1]
+    let comm := kzgCommitWord testPairing d11 srsW coeffs
+    let op := kzgOpenSingleWord testPairing d11 srsW coeffs 4
+    kzgVerifySingleWord testPairing testPairingCM d11 srsW comm 4 op.value op.proof = true :=
+  kzgVerifySingleWord_openSingleWord testPairing testPairingCM d11 3 7 (by decide) 4
+
+/-- Negative off-range word witness on `testPairing`/`d11`: `(11 : ℕ).bits` reduces to `0` mod `11`
+but lies outside `Set.range (testPairing.G₀.encode d11)`, so both `kzgVerifySingleWord` and
+`kzgVerifyMultiWord` reject it as either commitment or proof. -/
+private example :
+    let srsW := kzgSetupWord testPairing d11 2 7
+    let zeroW := testPairing.G₀.encode d11 0
+    let bad := (11 : ℕ).bits
+    kzgVerifySingleWord testPairing testPairingCM d11 srsW bad 4 0 zeroW = false ∧
+      kzgVerifySingleWord testPairing testPairingCM d11 srsW zeroW 4 0 bad = false ∧
+      kzgVerifyMultiWord testPairing testPairingCM d11 srsW bad [(4, 0)] zeroW = false ∧
+      kzgVerifyMultiWord testPairing testPairingCM d11 srsW zeroW [(4, 0)] bad = false := by
+  have hbad : testPairingCM.isElem d11 (11 : ℕ).bits = false := by
+    simp only [testPairingCM, DecodablePrimeOrderGroupFamily.toCanonicalElemMembership,
+      DecodablePrimeOrderGroupFamily.isElem, primeDecodableFields, primeDecode, d11]
+    decide
+  simp [kzgVerifySingleWord, kzgVerifyMultiWord, hbad]
+
+/-- Tagged `G₀` group family prefixing canonical encodings with `true`, while mapping off-range
+inputs to `[]` under `add` and `smul`. -/
+private def forgedKZGGroup (F : PrimeOrderGroupFamily) : PrimeOrderGroupFamily where
+  Desc := F.Desc
+  encDesc := F.encDesc
+  order := F.order
+  prime_order := F.prime_order
+  Carrier := F.Carrier
+  generator := F.generator
+  card_carrier := F.card_carrier
+  generator_ne_zero := F.generator_ne_zero
+  encode d x := true :: F.encode d x
+  encode_injective d _ _ h := F.encode_injective d (List.cons.inj h).2
+  add p :=
+    if !p.2.1.isEmpty && p.2.1.headD false && !p.2.2.isEmpty && p.2.2.headD false then
+      true :: F.add (p.1, p.2.1.tail, p.2.2.tail)
+    else
+      []
+  add_encode d x y := by simp [F.add_encode]
+  smul p :=
+    if !p.2.2.isEmpty && p.2.2.headD false then
+      true :: F.smul (p.1, p.2.1, p.2.2.tail)
+    else
+      []
+  smul_encode d a x := by simp [F.smul_encode]
+  computableInPolyTime_order := F.computableInPolyTime_order
+  computableInPolyTime_generator := by realize_ppt
+  computableInPolyTime_add := by realize_ppt
+  computableInPolyTime_smul := by realize_ppt
+
+/-- Re-index a companion of `F` over `forgedKZGGroup F` (which shares `Desc`, `encDesc`, and
+`order` definitionally). -/
+private def forgedKZGCompanion {F : PrimeOrderGroupFamily} (C : F.Companion) :
+    (forgedKZGGroup F).Companion where
+  Carrier := C.Carrier
+  addCommGroup := C.addCommGroup
+  module := C.module
+  generator := C.generator
+  card_carrier := C.card_carrier
+  generator_ne_zero := C.generator_ne_zero
+  encode := C.encode
+  encode_injective := C.encode_injective
+  add := C.add
+  add_encode := C.add_encode
+  smul := C.smul
+  smul_encode := C.smul_encode
+  computableInPolyTime_generator := C.computableInPolyTime_generator
+  computableInPolyTime_add := C.computableInPolyTime_add
+  computableInPolyTime_smul := C.computableInPolyTime_smul
+
+/-- Tagged `PairingGroupFamily` whose `G₀` encodes canonically with prefix `true`, maps `[]` to
+`[]` in `pairEncoded`, and echoes `w` on `false :: w`, preserving all pairing axioms. -/
+private def forgedKZGPairing (P : PairingGroupFamily) : PairingGroupFamily where
+  G₀ := forgedKZGGroup P.G₀
+  G₁ := forgedKZGCompanion P.G₁
+  GT := forgedKZGCompanion P.GT
+  pair := P.pair
+  pair_generator := P.pair_generator
+  pairEncoded p :=
+    if p.2.1.isEmpty then []
+    else if p.2.1.headD false then P.pairEncoded (p.1, p.2.1.tail, p.2.2)
+    else p.2.1.tail
+  pairEncoded_encode d u v := by
+    simp only [forgedKZGGroup, forgedKZGCompanion, List.isEmpty_cons, List.headD_cons,
+      List.tail_cons, Bool.false_eq_true, ↓reduceIte]
+    exact P.pairEncoded_encode d u v
+  computableInPolyTime_pairEncoded := by
+    have _ := P.computableInPolyTime_pairEncoded
+    realize_ppt
+
+/-- Canonical membership predicate for `(forgedKZGPairing P).G₀` lifted from `cm`. -/
+private def forgedKZGCM {P : PairingGroupFamily} (cm : CanonicalElemMembership P.G₀) :
+    CanonicalElemMembership (forgedKZGPairing P).G₀ where
+  isElem d w := !w.isEmpty && w.headD false && cm.isElem d w.tail
+  isElem_iff d w := by
+    cases w with
+    | nil => simp [forgedKZGPairing, forgedKZGGroup]
+    | cons b u =>
+      cases b
+      · simp [forgedKZGPairing, forgedKZGGroup]
+      · simpa [forgedKZGPairing, forgedKZGGroup] using cm.isElem_iff d u
+  computableInPolyTime_isElem := by realize_ppt
+
+/-- Off-range forgery against `kzgVerifySingleWordUnchecked` versus rejection by
+`kzgVerifySingleWord` and `kzgVerifyMultiWord`: on `forgedKZGPairing P`, `(comm = [], pi = [])`
+forges equivocation (`y = 0` and `y = 1`), and even against an honest commitment
+`comm = kzgCommitWord P' d srsW coeffs`, `pi = false :: lhs` forges any claimed `y`, whereas
+membership-checked `kzgVerifySingleWord` and `kzgVerifyMultiWord` reject unconditionally. -/
+private example (P : PairingGroupFamily) (cm : CanonicalElemMembership P.G₀) (d : P.G₀.Desc)
+    (deg τ z y : ℕ) (coeffs : List ℕ) :
+    let P' := forgedKZGPairing P
+    let cm' := forgedKZGCM cm
+    let srsW := kzgSetupWord P' d deg τ
+    let comm := kzgCommitWord P' d srsW coeffs
+    let g0 := P'.G₀.encode d (P'.G₀.generator d)
+    let g1 := P'.G₁.encode d (P'.G₁.generator d)
+    let lhs := P'.pairEncoded (d,
+      P'.G₀.add (d, comm, P'.G₀.smul (d, P'.G₀.order d - y % P'.G₀.order d, g0)), g1)
+    kzgVerifySingleWordUnchecked P' d srsW [] z 0 [] = true ∧
+      kzgVerifySingleWordUnchecked P' d srsW [] z 1 [] = true ∧
+      kzgVerifySingleWord P' cm' d srsW [] z 0 [] = false ∧
+      kzgVerifySingleWord P' cm' d srsW [] z 1 [] = false ∧
+      kzgVerifyMultiWord P' cm' d srsW [] [(z, 0)] [] = false ∧
+      kzgVerifySingleWordUnchecked P' d srsW comm z y (false :: lhs) = true ∧
+      kzgVerifySingleWord P' cm' d srsW comm z y (false :: lhs) = false ∧
+      kzgVerifyMultiWord P' cm' d srsW comm [(z, y)] (false :: lhs) = false := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [kzgVerifySingleWordUnchecked, forgedKZGPairing, forgedKZGGroup]
+  · simp [kzgVerifySingleWordUnchecked, forgedKZGPairing, forgedKZGGroup]
+  · simp [kzgVerifySingleWord, forgedKZGCM]
+  · simp [kzgVerifySingleWord, forgedKZGCM]
+  · simp [kzgVerifyMultiWord, forgedKZGCM]
+  · simp [kzgVerifySingleWordUnchecked, forgedKZGPairing]
+  · simp [kzgVerifySingleWord, forgedKZGCM]
+  · simp [kzgVerifyMultiWord, forgedKZGCM]
+
 /-- Positive word-level distinct-point batch witness at the boundary `|S| = deg = 2` on
 `testPairing`/`d11`. -/
 private example :
@@ -298,8 +447,9 @@ private example :
     let comm := kzgCommitWord testPairing d11 srsW coeffs
     let ptsYs := ([1, 2] : List ℕ).map fun z => (z, Polynomial.evalCoeffListMod 11 z coeffs)
     let pi := kzgOpenMultiWord testPairing d11 srsW [1, 2] coeffs
-    kzgVerifyMultiWord testPairing d11 srsW comm ptsYs pi = true :=
-  kzgVerifyMultiWord_openMultiWord testPairing d11 2 7 (by decide) (by decide) (by decide)
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW comm ptsYs pi = true :=
+  kzgVerifyMultiWord_openMultiWord testPairing testPairingCM d11 2 7
+    (by decide) (by decide) (by decide)
 
 /-- Negative word-level witness on a valid distinct-point batch (`|S| = 2 ≤ deg = 2`) with a false
 claimed value `f(1) = 1` for `f = 0`. -/
@@ -307,7 +457,7 @@ private example :
     let srsW := kzgSetupWord testPairing d11 2 7
     let comm := testPairing.G₀.encode d11 0
     let pi := testPairing.G₀.encode d11 0
-    kzgVerifyMultiWord testPairing d11 srsW comm [(1, 1), (2, 0)] pi = false := by
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW comm [(1, 1), (2, 0)] pi = false := by
   dsimp only
   have hy : ∀ p ∈ ([(1, 1), (2, 0)] : List (ℕ × ℕ)),
       (C (2 : ZMod 11) - X).eval (p.1 : ZMod 11) = (p.2 : ZMod 11) := by
@@ -315,7 +465,7 @@ private example :
       eval_sub, eval_C, eval_X]
     exact ⟨by decide, by decide⟩
   rw [kzgSetupWord_eq_toWord,
-    kzgVerifyMultiWord_eq testPairing d11 2 _ 0 (by decide)
+    kzgVerifyMultiWord_eq testPairing testPairingCM d11 2 _ 0 (by decide)
       (fun z => (C (2 : ZMod 11) - X).eval z) hy 0,
     Bool.eq_false_iff, ne_eq, kzgVerifyMulti_eq_true_iff]
   rintro ⟨_, heq⟩
@@ -344,8 +494,9 @@ private example (τ : ℕ) :
     let srsW := kzgSetupWord testPairing d11 1 τ
     let comm := testPairing.G₀.encode d11 0
     let pi := testPairing.G₀.encode d11 (testPairing.G₀.generator d11)
-    kzgVerifyMultiWord testPairing d11 srsW comm [(1, 1), (2, 4)] pi = false :=
-  kzgVerifyMultiWord_eq_false_of_g1Pow_length_le testPairing d11 _ _ _ _ (by simp [kzgSetupWord])
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW comm [(1, 1), (2, 4)] pi = false :=
+  kzgVerifyMultiWord_eq_false_of_g1Pow_length_le testPairing testPairingCM d11 _ _ _ _
+    (by simp [kzgSetupWord])
 
 /-- Negative word-level witness rejecting `|S| = deg + 2` (`[(0, 0), (1, 1), (2, 4)]` at `deg = 1`)
 for every trapdoor `τ`. -/
@@ -353,15 +504,17 @@ private example (τ : ℕ) :
     let srsW := kzgSetupWord testPairing d11 1 τ
     let comm := testPairing.G₀.encode d11 0
     let pi := testPairing.G₀.encode d11 0
-    kzgVerifyMultiWord testPairing d11 srsW comm [(0, 0), (1, 1), (2, 4)] pi = false :=
-  kzgVerifyMultiWord_eq_false_of_g1Pow_length_le testPairing d11 _ _ _ _ (by simp [kzgSetupWord])
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW comm [(0, 0), (1, 1), (2, 4)] pi =
+      false :=
+  kzgVerifyMultiWord_eq_false_of_g1Pow_length_le testPairing testPairingCM d11 _ _ _ _
+    (by simp [kzgSetupWord])
 
 /-- Negative word-level witness rejecting an SRS word with mismatched `g0Pow` and `g1Pow` lengths.
 -/
 private example :
     let srsW : KZGSRSWord := ⟨[[], []], [], [[], [], []]⟩
-    kzgVerifyMultiWord testPairing d11 srsW [] [(0, 0)] [] = false :=
-  kzgVerifyMultiWord_eq_false_of_srs_length_ne testPairing d11 _ _ _ _ (by decide)
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW [] [(0, 0)] [] = false :=
+  kzgVerifyMultiWord_eq_false_of_srs_length_ne testPairing testPairingCM d11 _ _ _ _ (by decide)
 
 /-- Negative word-level witness rejecting contradictory duplicate points `[(0, 1), (0, 10)]` on
 `f = 0` at `deg = 2` for every trapdoor `τ`. -/
@@ -369,8 +522,8 @@ private example (τ : ℕ) :
     let srsW := kzgSetupWord testPairing d11 2 τ
     let comm := testPairing.G₀.encode d11 0
     let pi := testPairing.G₀.encode d11 0
-    kzgVerifyMultiWord testPairing d11 srsW comm [(0, 1), (0, 10)] pi = false :=
-  kzgVerifyMultiWord_eq_false_of_not_nodup testPairing d11 _ _ _ _ (by decide)
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW comm [(0, 1), (0, 10)] pi = false :=
+  kzgVerifyMultiWord_eq_false_of_not_nodup testPairing testPairingCM d11 _ _ _ _ (by decide)
 
 /-- Negative word-level witness rejecting duplicate points `[(0, 1), (0, 1)]` falsely opening
 `f = 2` at `deg = 2` for every trapdoor `τ`. -/
@@ -378,8 +531,8 @@ private example (τ : ℕ) :
     let srsW := kzgSetupWord testPairing d11 2 τ
     let comm := testPairing.G₀.encode d11 2
     let pi := testPairing.G₀.encode d11 0
-    kzgVerifyMultiWord testPairing d11 srsW comm [(0, 1), (0, 1)] pi = false :=
-  kzgVerifyMultiWord_eq_false_of_not_nodup testPairing d11 _ _ _ _ (by decide)
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW comm [(0, 1), (0, 1)] pi = false :=
+  kzgVerifyMultiWord_eq_false_of_not_nodup testPairing testPairingCM d11 _ _ _ _ (by decide)
 
 /-- Negative word-level witness rejecting `ℕ`-distinct points congruent modulo `11`
 (`[(0, 1), (11, 10)]`) on `f = 0` at `deg = 2` for every trapdoor `τ`. -/
@@ -387,8 +540,8 @@ private example (τ : ℕ) :
     let srsW := kzgSetupWord testPairing d11 2 τ
     let comm := testPairing.G₀.encode d11 0
     let pi := testPairing.G₀.encode d11 0
-    kzgVerifyMultiWord testPairing d11 srsW comm [(0, 1), (11, 10)] pi = false :=
-  kzgVerifyMultiWord_eq_false_of_not_nodup testPairing d11 _ _ _ _ (by decide)
+    kzgVerifyMultiWord testPairing testPairingCM d11 srsW comm [(0, 1), (11, 10)] pi = false :=
+  kzgVerifyMultiWord_eq_false_of_not_nodup testPairing testPairingCM d11 _ _ _ _ (by decide)
 
 end MultiPointTests
 
