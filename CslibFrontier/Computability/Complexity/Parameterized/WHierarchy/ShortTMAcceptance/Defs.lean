@@ -15,6 +15,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Na
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Option
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Foundations.Data.BiTape
+import Std.Data.HashSet
 
 /-!
 # Short single-tape nondeterministic Turing machine acceptance
@@ -64,7 +65,9 @@ asserted, and the primary texts were not checked against this encoding).
   finite-table single-tape nondeterministic Turing machine and its framed binary encoding.
 * `Cslib.Complexity.SingleTapeNTMDesc.Step`, `Cslib.Complexity.SingleTapeNTMDesc.AcceptsWithin`:
   one-step transition relation and acceptance within `k` steps.
-* `Cslib.Complexity.SingleTapeNTMDesc.acceptsFromBool`: executable bounded-depth acceptance search.
+* `Cslib.Complexity.SingleTapeNTMDesc.acceptsFromBool`,
+  `Cslib.Complexity.SingleTapeNTMDesc.acceptsFromBoolImpl`: executable bounded-depth acceptance
+  search and its level-synchronous BFS compiler implementation.
 * `Cslib.Complexity.ShortTMAcceptanceInstance`, `Cslib.Complexity.encShortTMAcceptance`,
   `Cslib.Complexity.ShortTMAcceptance`: the problem instances, encoding, and decision set.
 
@@ -79,6 +82,8 @@ asserted, and the primary texts were not checked against this encoding).
 * `Cslib.Complexity.SingleTapeNTMDesc.acceptsFromBool_eq_true_iff`: correctness of the executable
   bounded-depth search, yielding computable `Decidable` instances for `AcceptsWithin` and
   membership in `ShortTMAcceptance`.
+* `Cslib.Complexity.SingleTapeNTMDesc.acceptsFromBool_eq_acceptsFromBoolImpl`: proved `@[csimp]`
+  replacement of `acceptsFromBool` by `acceptsFromBoolImpl`.
 
 ## References
 
@@ -229,6 +234,355 @@ theorem acceptsFromBool_eq_true_iff (M : SingleTapeNTMDesc) (k : ℕ) (c : Cfg �
       | succ m =>
         obtain ⟨c₁, ⟨r, hr, hs, hread, rfl⟩, hrest⟩ := hrun.succ'
         exact .inr ⟨r, hr, ⟨hs, hread⟩, c', ⟨m, Nat.le_of_succ_le_succ hm, hrest⟩, hacc⟩
+
+private abbrev CfgKey := ℕ × Option ℕ × List (Option ℕ) × List (Option ℕ)
+
+private def cfgKey (c : Cfg ℕ ℕ) : CfgKey :=
+  (c.state, c.tape.head, c.tape.left.toList, c.tape.right.toList)
+
+private theorem cfgKey_injective : Function.Injective cfgKey := by
+  intro a b h
+  rcases a with ⟨sa, ⟨ha, la, ra⟩⟩
+  rcases b with ⟨sb, ⟨hb, lb, rb⟩⟩
+  simp only [cfgKey, Prod.mk.injEq] at h
+  rcases h with ⟨rfl, rfl, hl, hr⟩
+  rw [Cslib.Turing.StackTape.ext hl, Cslib.Turing.StackTape.ext hr]
+
+private def indexTransitionsAux :
+    List SingleTapeNTMTransition →
+      Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition) →
+      Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition)
+  | [], m => m
+  | r :: rs, m =>
+    let k := (r.state, r.read)
+    indexTransitionsAux rs (m.insert k (r :: m.getD k []))
+
+private theorem mem_indexTransitionsAux (rs : List SingleTapeNTMTransition)
+    (m : Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition))
+    (k : ℕ × Option ℕ) (r : SingleTapeNTMTransition) :
+    r ∈ (indexTransitionsAux rs m).getD k [] ↔
+      r ∈ m.getD k [] ∨ (r ∈ rs ∧ (r.state, r.read) = k) := by
+  induction rs generalizing m with
+  | nil => simp only [indexTransitionsAux, List.not_mem_nil, false_and, or_false]
+  | cons r₀ rs ih =>
+    simp only [indexTransitionsAux, ih, List.mem_cons]
+    by_cases hk : (r₀.state, r₀.read) = k
+    · subst hk
+      simp only [Std.HashMap.getD_eq_getD_getElem?, Std.HashMap.getElem?_insert_self,
+        Option.getD_some, List.mem_cons]
+      constructor
+      · rintro ((rfl | hm) | ⟨hrs, heq⟩)
+        · exact .inr ⟨.inl rfl, rfl⟩
+        · exact .inl hm
+        · exact .inr ⟨.inr hrs, heq⟩
+      · rintro (hm | ⟨rfl | hrs, heq⟩)
+        · exact .inl (.inr hm)
+        · exact .inl (.inl rfl)
+        · exact .inr ⟨hrs, heq⟩
+    · simp only [Std.HashMap.getD_eq_getD_getElem?, Std.HashMap.getElem?_insert,
+        beq_eq_false_iff_ne.mpr hk, Bool.false_eq_true, ↓reduceIte]
+      constructor
+      · rintro (hm | ⟨hrs, heq⟩)
+        · exact .inl hm
+        · exact .inr ⟨.inr hrs, heq⟩
+      · rintro (hm | ⟨rfl | hrs, heq⟩)
+        · exact .inl hm
+        · exact absurd heq hk
+        · exact .inr ⟨hrs, heq⟩
+
+private def expandRules (acc : Std.HashSet ℕ) (c : Cfg ℕ ℕ) :
+    List SingleTapeNTMTransition → List (Cfg ℕ ℕ) → Std.HashSet CfgKey →
+      Option (List (Cfg ℕ ℕ) × Std.HashSet CfgKey)
+  | [], next, visited => some (next, visited)
+  | r :: rs, next, visited =>
+    let c' := r.apply c
+    if acc.contains c'.state then none
+    else
+      let k := cfgKey c'
+      if visited.contains k then
+        expandRules acc c rs next visited
+      else
+        expandRules acc c rs (c' :: next) (visited.insert k)
+
+private theorem expandRules_eq_none_iff (acc : Std.HashSet ℕ) (c : Cfg ℕ ℕ) :
+    ∀ (rs : List SingleTapeNTMTransition) (next : List (Cfg ℕ ℕ)) (visited : Std.HashSet CfgKey),
+      expandRules acc c rs next visited = none ↔ ∃ r ∈ rs, acc.contains (r.apply c).state = true
+  | [], _, _ => by simp [expandRules]
+  | r :: rs, next, visited => by
+    simp only [expandRules, List.mem_cons, exists_eq_or_imp]
+    split_ifs with hacc hvis
+    · simp [hacc]
+    · rw [expandRules_eq_none_iff acc c rs next visited]
+      simp [hacc]
+    · rw [expandRules_eq_none_iff acc c rs (r.apply c :: next)
+        (visited.insert (cfgKey (r.apply c)))]
+      simp [hacc]
+
+private theorem expandRules_eq_some (acc : Std.HashSet ℕ) (c : Cfg ℕ ℕ) :
+    ∀ (rs : List SingleTapeNTMTransition) (next : List (Cfg ℕ ℕ)) (visited : Std.HashSet CfgKey)
+      {next' : List (Cfg ℕ ℕ)} {visited' : Std.HashSet CfgKey},
+      expandRules acc c rs next visited = some (next', visited') →
+      (∀ r ∈ rs, acc.contains (r.apply c).state = false) ∧
+      (∀ y, visited'.contains (cfgKey y) = true ↔
+        visited.contains (cfgKey y) = true ∨ ∃ r ∈ rs, r.apply c = y) ∧
+      (∀ y, y ∈ next' ↔
+        y ∈ next ∨ (visited.contains (cfgKey y) = false ∧ ∃ r ∈ rs, r.apply c = y))
+  | [], next, visited, _, _, h => by
+    simp only [expandRules, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    simp
+  | r :: rs, next, visited, next', visited', h => by
+    simp only [expandRules] at h
+    by_cases hacc : acc.contains (r.apply c).state = true
+    · simp only [hacc, ↓reduceIte, reduceCtorEq] at h
+    · have haccF : acc.contains (r.apply c).state = false := Bool.eq_false_iff.mpr hacc
+      simp only [hacc, Bool.false_eq_true, ↓reduceIte] at h
+      by_cases hvis : visited.contains (cfgKey (r.apply c)) = true
+      · simp only [hvis, ↓reduceIte] at h
+        obtain ⟨hno, hvis', hnext'⟩ := expandRules_eq_some acc c rs next visited h
+        refine ⟨fun r' hr' => (List.mem_cons.mp hr').elim (· ▸ haccF) (hno r'),
+          fun y => ?_, fun y => ?_⟩
+        · rw [hvis' y]
+          simp only [List.mem_cons, exists_eq_or_imp]
+          exact ⟨fun h => h.elim .inl (fun ⟨r', hr', hy⟩ => .inr (.inr ⟨r', hr', hy⟩)),
+            fun h => h.elim .inl fun h' => h'.elim (fun hy => .inl (hy ▸ hvis)) .inr⟩
+        · rw [hnext' y]
+          simp only [List.mem_cons, exists_eq_or_imp]
+          refine ⟨fun h => h.elim .inl (fun ⟨hv, hr'⟩ => .inr ⟨hv, .inr hr'⟩),
+            fun h => h.elim .inl fun ⟨hv, h'⟩ => h'.elim
+              (fun hy => absurd (hy ▸ hvis) (by simp [hv])) (fun hr' => .inr ⟨hv, hr'⟩)⟩
+      · have hvisF : visited.contains (cfgKey (r.apply c)) = false := Bool.eq_false_iff.mpr hvis
+        simp only [hvis, Bool.false_eq_true, ↓reduceIte] at h
+        obtain ⟨hno, hvis', hnext'⟩ := expandRules_eq_some acc c rs (r.apply c :: next)
+          (visited.insert (cfgKey (r.apply c))) h
+        refine ⟨fun r' hr' => (List.mem_cons.mp hr').elim (· ▸ haccF) (hno r'),
+          fun y => ?_, fun y => ?_⟩
+        · rw [hvis' y, Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq,
+            cfgKey_injective.eq_iff]
+          simp only [List.mem_cons, exists_eq_or_imp]
+          tauto
+        · rw [hnext' y, List.mem_cons, Std.HashSet.contains_insert, Bool.or_eq_false_iff,
+            beq_eq_false_iff_ne, cfgKey_injective.ne_iff]
+          simp only [List.mem_cons, exists_eq_or_imp]
+          constructor
+          · rintro ((rfl | hn) | ⟨⟨_, hv⟩, hr'⟩)
+            · exact .inr ⟨hvisF, .inl rfl⟩
+            · exact .inl hn
+            · exact .inr ⟨hv, .inr hr'⟩
+          · rintro (hn | ⟨hv, rfl | hr'⟩)
+            · exact .inl (.inr hn)
+            · exact .inl (.inl rfl)
+            · by_cases heq : r.apply c = y
+              · exact .inl (.inl heq.symm)
+              · exact .inr ⟨⟨heq, hv⟩, hr'⟩
+
+private def expandFrontier (acc : Std.HashSet ℕ)
+    (tmap : Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition)) :
+    List (Cfg ℕ ℕ) → List (Cfg ℕ ℕ) → Std.HashSet CfgKey →
+      Option (List (Cfg ℕ ℕ) × Std.HashSet CfgKey)
+  | [], next, visited => some (next, visited)
+  | c :: cs, next, visited =>
+    match expandRules acc c (tmap.getD (c.state, c.tape.head) []) next visited with
+    | none => none
+    | some (next', visited') => expandFrontier acc tmap cs next' visited'
+
+private theorem expandFrontier_eq_none_iff (M : SingleTapeNTMDesc) (acc : Std.HashSet ℕ)
+    (tmap : Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition))
+    (htmap : ∀ (c : Cfg ℕ ℕ) r, r ∈ tmap.getD (c.state, c.tape.head) [] ↔
+      r ∈ M.transitions ∧ r.state = c.state ∧ r.read = c.tape.head) :
+    ∀ (cs next : List (Cfg ℕ ℕ)) (visited : Std.HashSet CfgKey),
+      expandFrontier acc tmap cs next visited = none ↔
+        ∃ c ∈ cs, ∃ y, M.Step c y ∧ acc.contains y.state = true
+  | [], _, _ => by simp [expandFrontier]
+  | c :: cs, next, visited => by
+    simp only [expandFrontier, List.mem_cons, exists_eq_or_imp]
+    cases h : expandRules acc c (tmap.getD (c.state, c.tape.head) []) next visited with
+    | none =>
+      obtain ⟨r, hr, hacc⟩ := (expandRules_eq_none_iff acc c _ next visited).mp h
+      obtain ⟨hm, hs, hread⟩ := (htmap c r).mp hr
+      exact iff_of_true rfl (.inl ⟨r.apply c, ⟨r, hm, hs, hread, rfl⟩, hacc⟩)
+    | some p =>
+      rw [expandFrontier_eq_none_iff M acc tmap htmap cs p.1 p.2]
+      have hno := (expandRules_eq_some acc c _ next visited h).1
+      constructor
+      · exact .inr
+      · rintro (⟨y, ⟨r, hm, hs, hread, rfl⟩, hacc⟩ | hrest)
+        · exact absurd hacc (by simp [hno r ((htmap c r).mpr ⟨hm, hs, hread⟩)])
+        · exact hrest
+
+private theorem expandFrontier_eq_some (M : SingleTapeNTMDesc) (acc : Std.HashSet ℕ)
+    (tmap : Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition))
+    (htmap : ∀ (c : Cfg ℕ ℕ) r, r ∈ tmap.getD (c.state, c.tape.head) [] ↔
+      r ∈ M.transitions ∧ r.state = c.state ∧ r.read = c.tape.head) :
+    ∀ (cs next : List (Cfg ℕ ℕ)) (visited : Std.HashSet CfgKey)
+      {next' : List (Cfg ℕ ℕ)} {visited' : Std.HashSet CfgKey},
+      expandFrontier acc tmap cs next visited = some (next', visited') →
+      (∀ c ∈ cs, ∀ y, M.Step c y → acc.contains y.state = false) ∧
+      (∀ y, visited'.contains (cfgKey y) = true ↔
+        visited.contains (cfgKey y) = true ∨ ∃ c ∈ cs, M.Step c y) ∧
+      (∀ y, y ∈ next' ↔
+        y ∈ next ∨ (visited.contains (cfgKey y) = false ∧ ∃ c ∈ cs, M.Step c y))
+  | [], next, visited, _, _, h => by
+    simp only [expandFrontier, Option.some.injEq, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩
+    simp
+  | c :: cs, next, visited, next', visited', h => by
+    simp only [expandFrontier] at h
+    cases h1 : expandRules acc c (tmap.getD (c.state, c.tape.head) []) next visited with
+    | none => simp [h1] at h
+    | some p =>
+      rw [h1] at h
+      obtain ⟨hno1, hvis1, hnext1⟩ := expandRules_eq_some acc c _ next visited h1
+      obtain ⟨hno2, hvis2, hnext2⟩ := expandFrontier_eq_some M acc tmap htmap cs p.1 p.2 h
+      have hstep (y : Cfg ℕ ℕ) :
+          (∃ r ∈ tmap.getD (c.state, c.tape.head) [], r.apply c = y) ↔ M.Step c y := by
+        simp only [htmap, Step]
+        exact ⟨fun ⟨r, ⟨hm, hs, hread⟩, hy⟩ => ⟨r, hm, hs, hread, hy.symm⟩,
+          fun ⟨r, hm, hs, hread, hy⟩ => ⟨r, ⟨hm, hs, hread⟩, hy.symm⟩⟩
+      refine ⟨fun c' hc' y hst => ?_, fun y => ?_, fun y => ?_⟩
+      · rcases List.mem_cons.mp hc' with rfl | hc'
+        · obtain ⟨r, hm, hs, hread, rfl⟩ := hst
+          exact hno1 r ((htmap c' r).mpr ⟨hm, hs, hread⟩)
+        · exact hno2 c' hc' y hst
+      · rw [hvis2 y, hvis1 y, hstep y]
+        simp only [List.mem_cons, exists_eq_or_imp, or_assoc]
+      · rw [hnext2 y, hnext1 y, hstep y]
+        simp only [List.mem_cons, exists_eq_or_imp]
+        have hfalse : p.2.contains (cfgKey y) = false ↔
+            visited.contains (cfgKey y) = false ∧ ¬M.Step c y := by
+          simp only [Bool.eq_false_iff, ne_eq, hvis1 y, hstep y, not_or]
+        rw [hfalse]
+        tauto
+
+private def acceptsBfs (acc : Std.HashSet ℕ)
+    (tmap : Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition)) :
+    ℕ → List (Cfg ℕ ℕ) → Std.HashSet CfgKey → Bool
+  | 0, _, _ => false
+  | _, [], _ => false
+  | k + 1, frontier, visited =>
+    match expandFrontier acc tmap frontier [] visited with
+    | none => true
+    | some (next, visited') => acceptsBfs acc tmap k next visited'
+
+private theorem not_reaches_of_closed (M : SingleTapeNTMDesc) (visited : Std.HashSet CfgKey)
+    (hno : ∀ x, visited.contains (cfgKey x) = true → x.state ∉ M.accept)
+    (hclosed : ∀ x y, visited.contains (cfgKey x) = true → M.Step x y →
+      visited.contains (cfgKey y) = true) :
+    ∀ {m : ℕ} {x y : Cfg ℕ ℕ},
+      RelatesInSteps M.Step x y m → visited.contains (cfgKey x) = true → y.state ∉ M.accept
+  | 0, x, _, hrun, hx => hrun.zero ▸ hno x hx
+  | _ + 1, x, _, hrun, hx => by
+    obtain ⟨z, hstep, hrest⟩ := hrun.succ'
+    exact not_reaches_of_closed M visited hno hclosed hrest (hclosed x z hx hstep)
+
+private theorem acceptsBfs_eq_true_iff (M : SingleTapeNTMDesc) (acc : Std.HashSet ℕ)
+    (tmap : Std.HashMap (ℕ × Option ℕ) (List SingleTapeNTMTransition))
+    (hacc : ∀ s, acc.contains s = decide (s ∈ M.accept))
+    (htmap : ∀ (c : Cfg ℕ ℕ) r, r ∈ tmap.getD (c.state, c.tape.head) [] ↔
+      r ∈ M.transitions ∧ r.state = c.state ∧ r.read = c.tape.head) :
+    ∀ (k : ℕ) (frontier : List (Cfg ℕ ℕ)) (visited : Std.HashSet CfgKey),
+      (∀ x, visited.contains (cfgKey x) = true → x.state ∉ M.accept) →
+      (∀ x ∈ frontier, visited.contains (cfgKey x) = true) →
+      (∀ x y, visited.contains (cfgKey x) = true → M.Step x y → x ∉ frontier →
+        visited.contains (cfgKey y) = true) →
+      (acceptsBfs acc tmap k frontier visited = true ↔
+        ∃ x, visited.contains (cfgKey x) = true ∧
+          ∃ y, RelatesWithinSteps M.Step x y k ∧ y.state ∈ M.accept)
+  | 0, frontier, visited, hno, _, _ => by
+    simp only [acceptsBfs, Bool.false_eq_true, false_iff, not_exists, not_and]
+    intro x hx y ⟨m, hm, hrun⟩ hy
+    obtain rfl : m = 0 := Nat.eq_zero_of_le_zero hm
+    exact hno x hx (hrun.zero ▸ hy)
+  | k + 1, [], visited, hno, _, hclosed => by
+    simp only [acceptsBfs, Bool.false_eq_true, false_iff, not_exists, not_and]
+    intro x hx y ⟨_, _, hrun⟩ hy
+    exact not_reaches_of_closed M visited hno (fun a b ha hst => hclosed a b ha hst (by simp))
+      hrun hx hy
+  | k + 1, c :: cs, visited, hno, hsub, hclosed => by
+    simp only [acceptsBfs]
+    cases hexp : expandFrontier acc tmap (c :: cs) [] visited with
+    | none =>
+      obtain ⟨x, hx, y, hstep, hy⟩ :=
+        (expandFrontier_eq_none_iff M acc tmap htmap _ [] visited).mp hexp
+      exact iff_of_true rfl ⟨x, hsub x hx, y, ⟨1, Nat.succ_le_succ (Nat.zero_le k), .single hstep⟩,
+        by simpa [hacc] using hy⟩
+    | some p =>
+      obtain ⟨hno', hvis', hnext'⟩ := expandFrontier_eq_some M acc tmap htmap _ [] visited hexp
+      have hstep' : ∀ x y, visited.contains (cfgKey x) = true → M.Step x y →
+          p.2.contains (cfgKey y) = true := by
+        intro x y hx hst
+        by_cases hxf : x ∈ c :: cs
+        · exact (hvis' y).mpr (.inr ⟨x, hxf, hst⟩)
+        · exact (hvis' y).mpr (.inl (hclosed x y hx hst hxf))
+      have hH1 : ∀ x, p.2.contains (cfgKey x) = true → x.state ∉ M.accept := fun x hx =>
+        ((hvis' x).mp hx).elim (hno x) fun ⟨u, hu, hst⟩ => by simpa [hacc] using hno' u hu x hst
+      have hH2 : ∀ x ∈ p.1, p.2.contains (cfgKey x) = true := fun x hx =>
+        ((hnext' x).mp hx).elim (False.elim ∘ List.not_mem_nil)
+          fun ⟨_, u, hu, hst⟩ => (hvis' x).mpr (.inr ⟨u, hu, hst⟩)
+      have hH3 : ∀ x y, p.2.contains (cfgKey x) = true → M.Step x y → x ∉ p.1 →
+          p.2.contains (cfgKey y) = true := by
+        intro x y hx hst hxnot
+        refine hstep' x y ?_ hst
+        rcases (hvis' x).mp hx with hx' | ⟨u, hu, hux⟩
+        · exact hx'
+        · by_contra hv
+          exact hxnot ((hnext' x).mpr (.inr ⟨Bool.eq_false_iff.mpr hv, u, hu, hux⟩))
+      rw [acceptsBfs_eq_true_iff M acc tmap hacc htmap k p.1 p.2 hH1 hH2 hH3]
+      constructor
+      · rintro ⟨z, hz, w, ⟨m, hm, hrun⟩, hw⟩
+        rcases (hvis' z).mp hz with hz' | ⟨x, hx, hxz⟩
+        · exact ⟨z, hz', w, ⟨m, hm.trans (Nat.le_succ k), hrun⟩, hw⟩
+        · exact ⟨x, hsub x hx, w, ⟨m + 1, Nat.succ_le_succ hm, hrun.head _ _ _ _ hxz⟩, hw⟩
+      · rintro ⟨x, hx, w, ⟨m, hm, hrun⟩, hw⟩
+        cases m with
+        | zero => exact False.elim (hno x hx (hrun.zero ▸ hw))
+        | succ m =>
+          obtain ⟨z, hxz, hrest⟩ := hrun.succ'
+          exact ⟨z, hstep' x z hx hxz, w, ⟨m, Nat.le_of_succ_le_succ hm, hrest⟩, hw⟩
+
+/-- Compiled level-synchronous BFS implementation of `acceptsFromBool`, deduplicating visited
+configurations in a `Std.HashSet` and indexing transitions by `(state, read)`. -/
+def acceptsFromBoolImpl (M : SingleTapeNTMDesc) (k : ℕ) (c : Cfg ℕ ℕ) : Bool :=
+  let acc := Std.HashSet.ofList M.accept
+  if acc.contains c.state then true
+  else if k == 0 then false
+  else
+    let tmap := indexTransitionsAux M.transitions ∅
+    acceptsBfs acc tmap k [c] ((∅ : Std.HashSet CfgKey).insert (cfgKey c))
+
+/-- Proved compiler replacement of `acceptsFromBool` by `acceptsFromBoolImpl`. -/
+@[csimp]
+theorem acceptsFromBool_eq_acceptsFromBoolImpl :
+    @acceptsFromBool = @acceptsFromBoolImpl := by
+  funext M k c
+  rw [Bool.eq_iff_iff, acceptsFromBool_eq_true_iff]
+  dsimp only [acceptsFromBoolImpl]
+  have hacc (s : ℕ) : (Std.HashSet.ofList M.accept).contains s = decide (s ∈ M.accept) := by
+    rw [Bool.eq_iff_iff, Std.HashSet.contains_ofList, List.contains_iff_mem, decide_eq_true_eq]
+  split_ifs with hc hk
+  · refine iff_of_true ⟨c, (RelatesWithinSteps.refl c).mono (Nat.zero_le k), ?_⟩ rfl
+    simpa [hacc] using hc
+  · obtain rfl : k = 0 := beq_iff_eq.mp hk
+    refine iff_of_false ?_ not_false
+    rintro ⟨c', ⟨m, hm, hrun⟩, hmem⟩
+    obtain rfl : m = 0 := Nat.eq_zero_of_le_zero hm
+    have hcf : c.state ∉ M.accept := by simpa [hacc] using hc
+    exact hcf (hrun.zero ▸ hmem)
+  · have htmap (x : Cfg ℕ ℕ) (r : SingleTapeNTMTransition) :
+        r ∈ (indexTransitionsAux M.transitions ∅).getD (x.state, x.tape.head) [] ↔
+          r ∈ M.transitions ∧ r.state = x.state ∧ r.read = x.tape.head := by
+      rw [mem_indexTransitionsAux]
+      simp only [Std.HashMap.getD_empty, List.not_mem_nil, false_or, Prod.mk.injEq]
+    have hmem0 (x : Cfg ℕ ℕ) :
+        ((∅ : Std.HashSet CfgKey).insert (cfgKey c)).contains (cfgKey x) = true ↔ x = c := by
+      rw [Std.HashSet.contains_insert, Std.HashSet.contains_empty, Bool.or_false, beq_iff_eq,
+        cfgKey_injective.eq_iff, eq_comm]
+    have hcf : c.state ∉ M.accept := by simpa [hacc] using hc
+    rw [acceptsBfs_eq_true_iff M _ _ hacc htmap k [c] _
+      (fun x hx => (hmem0 x).mp hx ▸ hcf)
+      (fun x hx => (hmem0 x).mpr (List.mem_singleton.mp hx))
+      (fun x _ hx _ hnot => False.elim (hnot (List.mem_singleton.mpr ((hmem0 x).mp hx))))]
+    simp only [hmem0, exists_eq_left]
 
 /-- Computable decidability of `SingleTapeNTMDesc.AcceptsWithin` via `acceptsFromBool`. -/
 instance instDecidableAcceptsWithin (M : SingleTapeNTMDesc) (x : List ℕ) (k : ℕ) :

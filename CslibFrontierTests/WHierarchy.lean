@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.Clique
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.DominatingSet
 import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.ShortTMAcceptance
+meta import CslibFrontier.Computability.Complexity.Parameterized.WHierarchy.ShortTMAcceptance
 
 /-! Concrete tests for the W-hierarchy (`W[1]`, `W[2]`, `W[P]`, `XP`), weft/depth, weighted circuit
 satisfiability, weft-one and weft-two certificates, and the `WCS → Clique`, `IndependentSet → WCS`,
@@ -17,6 +18,7 @@ satisfiability, weft-one and weft-two certificates, and the `WCS → Clique`, `I
 -/
 
 set_option linter.privateModule false
+set_option linter.hashCommand false
 
 namespace CslibFrontierTests.WHierarchy
 
@@ -298,6 +300,80 @@ example :
     (⟨branching, [1, 2], 1⟩ : ShortTMAcceptanceInstance) ∉ ShortTMAcceptance ∧
     (⟨branching, [1, 3], 2⟩ : ShortTMAcceptanceInstance) ∉ ShortTMAcceptance := by
   decide
+
+/-- Single-configuration self-looping NTM with duplicate loop transitions and no accepting state. -/
+private def selfLoopNTM : SingleTapeNTMDesc :=
+  let loop : SingleTapeNTMTransition := ⟨0, none, 0, none, .zero⟩
+  ⟨0, [1], [loop, loop]⟩
+
+/-- Self-looping NTM with an accepting transition reachable in one step. -/
+private def selfLoopAcceptNTM : SingleTapeNTMDesc :=
+  let loop : SingleTapeNTMTransition := ⟨0, none, 0, none, .zero⟩
+  ⟨0, [1], [loop, loop, ⟨0, none, 1, none, .zero⟩]⟩
+
+/-- Spec-to-implementation equality witnesses for both `@[csimp]` replacements. -/
+example (M : SingleTapeNTMDesc) (k : ℕ) (c : Cslib.Computability.Turing.SingleTape.Cfg ℕ ℕ) :
+    M.acceptsFromBool k c = M.acceptsFromBoolImpl k c :=
+  congrFun (congrFun (congrFun SingleTapeNTMDesc.acceptsFromBool_eq_acceptsFromBoolImpl M) k) c
+
+example (x : CliqueInstance) :
+    Clique.toShortTMAcceptance x = Clique.toShortTMAcceptanceImpl x :=
+  congrFun Clique.toShortTMAcceptance_eq_toShortTMAcceptanceImpl x
+
+/-- Kernel-checked edge cases for self-looping NTMs and `Clique.toShortTMAcceptance`. -/
+example :
+    (⟨selfLoopNTM, [], 0⟩ : ShortTMAcceptanceInstance) ∉ ShortTMAcceptance ∧
+    (⟨selfLoopNTM, [], 3⟩ : ShortTMAcceptanceInstance) ∉ ShortTMAcceptance ∧
+    (⟨selfLoopAcceptNTM, [], 0⟩ : ShortTMAcceptanceInstance) ∉ ShortTMAcceptance ∧
+    (⟨selfLoopAcceptNTM, [], 1⟩ : ShortTMAcceptanceInstance) ∈ ShortTMAcceptance := by
+  decide
+
+example :
+    Clique.toShortTMAcceptance ⟨⟨[], []⟩, 0⟩ ∈ ShortTMAcceptance ∧
+    Clique.toShortTMAcceptance ⟨⟨[], []⟩, 1⟩ ∉ ShortTMAcceptance ∧
+    Clique.toShortTMAcceptance ⟨⟨[2, 2, 5], [(2, 2), (2, 5)]⟩, 2⟩ ∈ ShortTMAcceptance ∧
+    Clique.toShortTMAcceptance ⟨⟨[2, 2, 5], [(2, 2), (2, 5)]⟩, 3⟩ ∉ ShortTMAcceptance ∧
+    Clique.toShortTMAcceptance ⟨⟨[0, 1, 2], [(0, 1), (1, 2), (0, 2)]⟩, 3⟩ ∈ ShortTMAcceptance ∧
+    Clique.toShortTMAcceptance ⟨⟨[0, 1, 2], [(0, 1), (1, 2), (0, 2)]⟩, 4⟩ ∉ ShortTMAcceptance := by
+  simp only [Clique.toShortTMAcceptance_mem_iff]
+  refine ⟨⟨∅, by simp, by simp⟩, fun h => absurd (Graph.le_card_of_mem_Clique h) (by decide),
+    ⟨{⟨2, by decide⟩, ⟨5, by decide⟩}, ?_, by simp⟩,
+    fun h => absurd (Graph.le_card_of_mem_Clique h) (by decide),
+    ⟨{⟨0, by decide⟩, ⟨1, by decide⟩, ⟨2, by decide⟩}, ?_, by simp⟩,
+    fun h => absurd (Graph.le_card_of_mem_Clique h) (by decide)⟩
+  · intro u hu v hv huv
+    simp only [Finset.coe_insert, Finset.coe_singleton, Set.mem_insert_iff,
+      Set.mem_singleton_iff] at hu hv
+    rcases hu with rfl | rfl <;> rcases hv with rfl | rfl <;>
+      first | exact absurd rfl huv | exact Graph.toSimpleGraph_adj.mpr ⟨by decide, by decide⟩
+  · intro u hu v hv huv
+    simp only [Finset.coe_insert, Finset.coe_singleton, Set.mem_insert_iff,
+      Set.mem_singleton_iff] at hu hv
+    rcases hu with rfl | rfl | rfl <;> rcases hv with rfl | rfl | rfl <;>
+      first | exact absurd rfl huv | exact Graph.toSimpleGraph_adj.mpr ⟨by decide, by decide⟩
+
+-- Compiled `@[csimp]` edge-case and runtime regression checks:
+-- (1) depth-26 self-looping NTM (direct and higher-order), and (2) empty-graph, duplicate-vertex,
+-- self-loop, and empty-edge `n = 200` instances in `Clique.toShortTMAcceptance`.
+#guard selfLoopNTM.acceptsFromBool 26
+  (Cslib.Computability.Turing.SingleTape.Cfg.mk₁ 0 []) == false
+#guard selfLoopAcceptNTM.acceptsFromBool 26
+  (Cslib.Computability.Turing.SingleTape.Cfg.mk₁ 0 []) == true
+#guard ([selfLoopNTM, selfLoopAcceptNTM].map
+  fun M => M.acceptsFromBool 26 (Cslib.Computability.Turing.SingleTape.Cfg.mk₁ 0 [])) ==
+  [false, true]
+#guard
+  let inst := Clique.toShortTMAcceptance ⟨⟨[], []⟩, 0⟩
+  inst.machine.acceptsFromBool inst.steps
+    (Cslib.Computability.Turing.SingleTape.Cfg.mk₁ inst.machine.start inst.input) == true
+#guard
+  let inst := Clique.toShortTMAcceptance ⟨⟨[2, 2, 5], [(2, 2), (2, 5)]⟩, 2⟩
+  inst.machine.acceptsFromBool inst.steps
+    (Cslib.Computability.Turing.SingleTape.Cfg.mk₁ inst.machine.start inst.input) == true
+#guard (Clique.toShortTMAcceptance ⟨⟨List.range 200, []⟩, 2⟩).machine.transitions.length == 1003
+#guard
+  let G : Graph := ⟨List.range 100 ++ List.range 100, (List.range 50).map fun i => (i, i + 1)⟩
+  (Clique.toShortTMAcceptance ⟨G, 2⟩).machine.transitions.length == 603
 
 end ShortTMAcceptance
 
