@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComProtocolWord.Hybrid
-public import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast.MultiWordState
+public import CslibFrontier.Crypto.Protocols.UC.Functionality.Broadcast.MultiAgreedBit
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.Nat.Div
 
@@ -135,7 +135,7 @@ end MultiHComBCKey
   4 * (multiHComPairCap n cap κ * n)
 
 /-- Payload length cap of the `fMultiBCWord` slot: every broadcast carries one bit. -/
-@[expose] def multiHComBCMsgCap : ℕ → ℕ := fun _ => 1
+@[expose] def multiHComBCMsgCap : ℕ → ℕ := multiBCBitMsgCap
 
 /-- `multiHComBCCap n cap` is polynomially bounded whenever `cap` is. -/
 theorem multiHComBCCap_polynomiallyBounded (n : ℕ) {cap : ℕ → ℕ}
@@ -301,9 +301,8 @@ theorem canDeliverCommit_iff {n κ : ℕ} {pub : MultiHComPubWordState n} {sende
 end MultiHComPubWordState
 
 /-- The one-bit payload carried by a delivered broadcast; anything else reads as silence. -/
-@[expose] def multiHComBCReadBit : Option (BroadcastOutput (List Bool)) → Option Bool
-  | some (.delivered (some [b])) => some b
-  | _ => none
+@[expose] def multiHComBCReadBit : Option (BroadcastOutput (List Bool)) → Option Bool :=
+  multiBCReadBit
 
 end Cslib.Crypto.Protocols.UC
 

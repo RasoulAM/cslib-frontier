@@ -249,20 +249,8 @@ end Views
 @[fun_prop]
 theorem computable_multiHComBCReadBit {r : γ → Option (BroadcastOutput (List Bool))}
     [NeZero n] (hr : ComputableInPolyTime r enc (multiBCPartyPort n).reply) :
-    ComputableInPolyTime (fun x => multiHComBCReadBit (r x)) enc (encSilentOption encBool) := by
-  have hbody : ComputableInPolyTime
-      (fun p : γ × BroadcastOutput (List Bool) => BroadcastOutput.equivOption (List Bool) p.2)
-      (encProd enc (multiBCInputPort n).reply) (encSilentOption encBits) :=
-    (ComputableInPolyTime.snd _ _).of_enc_eq fun _ => rfl
-  have hflat := ComputableInPolyTime.optionElimWithInput
-    (body := fun _ o => BroadcastOutput.equivOption (List Bool) o) hr (.const none) hbody
-  have hbit : ComputableInPolyTime (fun p : γ × List Bool =>
-      if p.2 = [true] then some true else if p.2 = [false] then some false else none)
-      (encProd enc encBits) (encSilentOption encBool) := by realize_ppt
-  refine (ComputableInPolyTime.optionElimWithInput (body := fun _ m =>
-    if m = [true] then some true else if m = [false] then some false else none)
-    hflat (.const none) hbit).of_enc_eq fun x => ?_
-  rcases r x with _ | ⟨_ | ⟨_ | ⟨_ | _, _ | _⟩⟩⟩ <;> rfl
+    ComputableInPolyTime (fun x => multiHComBCReadBit (r x)) enc (encSilentOption encBool) :=
+  computable_multiBCReadBit hr
 
 /-- Addressing a broadcast session with a poll (`none`) or a payload (`some m`) is computable in
 polynomial time. -/
@@ -272,11 +260,8 @@ theorem computable_bcInput [NeZero n] {i : γ → Fin n} {sid : γ → MultiBCSi
     (hx : ComputableInPolyTime x enc (encSilentOption encBits)) :
     ComputableInPolyTime
       (fun a => (i a, (sid a, (BroadcastInput.equivOption (List Bool)).symm (x a)))) enc
-      (multiBCPartyPort n).query := by
-  have hx' : ComputableInPolyTime
-      (fun a => (BroadcastInput.equivOption (List Bool)).symm (x a)) enc
-      (broadcastInputPort Decoder.bits).query := hx.of_enc_eq fun a => by cases x a <;> rfl
-  exact (hi.prod (hsid.prod hx')).of_enc_eq fun _ => rfl
+      (multiBCPartyPort n).query :=
+  computable_multiBCInput hi hsid hx
 
 /-! ### Scheduling queries -/
 

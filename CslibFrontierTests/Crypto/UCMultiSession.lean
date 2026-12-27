@@ -5,10 +5,15 @@ Authors: Karn Seth
 -/
 
 import CslibFrontier.Crypto.Negligible.Basic
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.AgreedBit
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.PolyTime
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordOfBC.ProtocolPPT
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState.HybridEquiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBitOTExecCut
 import CslibFrontier.Crypto.Protocols.UC.MultiSession
 import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
+import CslibFrontier.Crypto.Protocols.UC.PPT.HetTwoSlot
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.Negligible
@@ -22,6 +27,10 @@ import CslibFrontier.Tactic.RealizePPT
   homomorphic commitment `fMultiHComWord` over pairwise `fHCom2Word` sessions (#1212, #10521).
 * `CslibFrontierTests.Crypto.UCMultiHComWordOfBitOTExecCut`: execution-capped emulation of
   `fMultiHComWord` directly over pairwise 1-out-of-2 bit OT (`fot Bool`) (#1212, #10521).
+* `CslibFrontierTests.Crypto.UCAuthGMWWordOfBC`: explicit-broadcast authenticated-GMW protocol
+  `authGMWWordProtocolOfBC` over slot-`0` `fMultiBCWord`, covering slot layout, key/view laws,
+  `AuthGMWBroadcast` agreement and isolation, concrete `UC.exec` broadcast delivery and pre-`recv`
+  separation from `authGMWWordProtocol`, and strict-PPT / `PolyBounded` witnesses (#1212).
 -/
 
 namespace CslibFrontierTests.Crypto.UCMultiSession
@@ -1135,3 +1144,639 @@ private example :
     fun ⟨w⟩ => hNoTarget (w.carry C fb ⟨UCMultiHComExecCut.feedbackEnv_isPPT, trivial⟩)⟩
 
 end CslibFrontierTests.Crypto.UCMultiHComWordOfBitOTExecCut
+
+namespace CslibFrontierTests.Crypto.UCAuthGMWWordOfBC
+
+/-! ### Explicit-broadcast authenticated-GMW protocol (`authGMWWordProtocolOfBC`)
+
+Exercises `AuthGMWWordOfBC` at `n = 0, 1, 2, 3` with `bcCap κ = κ + 1`: slot layout and
+`advantage_composeHetFamily_singleSlot_le` compatibility, broadcast-key indexing and local-view
+laws, `agreedBit` and `ViewsAgree` (including a negative witness), handler rejection and
+`startOpen`/`sendOpen` isolation, end-to-end `UC.exec` broadcast delivery with a pre-`recv`
+negative isolation witness and separation from shared-transcript `authGMWWordProtocol`, and
+non-vacuous strict-PPT, `PolyBounded`, codec, and `PolyTime` witnesses. -/
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.UC
+open Turing.MultiTapeTM AuthGMWBroadcast
+open MultiBroadcast (BroadcastInv)
+
+private abbrev bcCap : ℕ → ℕ := fun κ => κ + 1
+
+private theorem bcCap_polyTime : ComputableInPolyTime bcCap encUnary encNat := by
+  realize_ppt [bcCap]
+
+/-- Slot layout of `authGMWBCSubFamily`: `fMultiBCWord` at `0`, `fMultiHComWord` at `1`, and
+pairwise-embedded `fHComMulWord` at `e.succ.succ`. -/
+example :
+    authGMWBCSubFamily 3 bcCap 0 =
+        (fMultiBCWord 3 (authGMWBCCap 3 bcCap) multiBCBitMsgCap).toProtocol ∧
+      authGMWBCSubFamily 3 bcCap (0 : Fin (pairCount 3 + 1)).succ =
+        (fMultiHComWord 3 (authGMWMultiCap 3 bcCap)).toProtocol ∧
+      ∀ e : Fin (pairCount 3),
+        authGMWBCSubFamily 3 bcCap e.succ.succ =
+          (fHComMulWord (authGMWPairCap bcCap)).toProtocol.embedPair
+            (pair0 e) (pair1 e) (pair0_ne_pair1 e) :=
+  ⟨rfl, rfl, fun _ => rfl⟩
+
+/-- Slot `0` of `authGMWWordProtocolOfBC 3 bcCap` plugs directly into
+`advantage_composeHetFamily_singleSlot_le` with no index re-packing. -/
+example {NQ₀ NR₀ : Type}
+    (π₀ : Protocol 3 (MultiBCInput 3) (BroadcastOutput (List Bool)) NQ₀ NR₀)
+    (S₀ : Adversary 3 (RoutedNetQ 3 (MultiBCInput 3) NQ₀)
+      (RoutedNetR (BroadcastOutput (List Bool)) NR₀)
+      (RoutedNetQ 3 (MultiBCInput 3) (MultiBCBackQ 3))
+      (RoutedNetR (BroadcastOutput (List Bool)) (BroadcastBackR 3 (List Bool))))
+    (C : Finset (Fin 3))
+    (Z : Environment 3 (AuthGMWInput 3) AuthGMWOutput
+      (RoutedNetQ 3 (AuthGMWInput 3) (HetMultiNetQ (pairCount 3 + 2) (AuthGMWBCNetQ 3) fun j =>
+        RoutedNetQ 3 (AuthGMWBCSubIn 3 j)
+          (Fin.cases (motive := fun _ => Type) NQ₀ (AuthGMWSubBackQ 3) j)))
+      (RoutedNetR AuthGMWOutput (AuthGMWNetR ⊕ ((i : Fin (pairCount 3 + 2)) ×
+        RoutedNetR (AuthGMWBCSubOut 3 i)
+          (Fin.cases (motive := fun _ => Type) NR₀ (AuthGMWSubBackR 3) i)))))
+    (κ : ℕ) (z : List Bool) :
+    let π := singleSlotProto (SubIn := AuthGMWBCSubIn 3) (SubOut := AuthGMWBCSubOut 3)
+      π₀ (authGMWSubFamilyWord 3 bcCap)
+    let φ₀ := (fMultiBCWord 3 (authGMWBCCap 3 bcCap) multiBCBitMsgCap).toProtocol
+    let Sfam := singleSlotSimFamily (TailNQ := AuthGMWSubBackQ 3) (TailNR := AuthGMWSubBackR 3) S₀
+    advantage (composeHetFamily (authGMWHybridWordOfBC 3 bcCap) π)
+        (authGMWWordProtocolOfBC 3 bcCap) (dummyAdversary 3 _ _)
+        (singleSlotSim (AuthGMWInput 3) AuthGMWOutput (AuthGMWBCNetQ 3) AuthGMWNetR S₀) C Z κ z ≤
+      advantage π₀ φ₀ (dummyAdversary 3 _ _) S₀ C
+        (hetSessionHopEnv C (authGMWHybridWordOfBC 3 bcCap) π
+          (authGMWBCSubFamily 3 bcCap) Sfam Z 0) κ z :=
+  advantage_composeHetFamily_singleSlot_le (authGMWHybridWordOfBC 3 bcCap) π₀ _
+    (authGMWSubFamilyWord 3 bcCap) S₀ C Z κ z
+
+/-! #### Broadcast keys, caps, spoofing, and local views -/
+
+private def sk3 : AuthGMWSyncKey 3 := ⟨0, 2, .share, 1, 1⟩
+private def sk3Sac : AuthGMWSyncKey 3 := ⟨0, 2, .sacMask 1, 1, 0⟩
+
+private def bcKeys3 : List (AuthGMWBCKey 3) :=
+  [.syncChallenge sk3, .syncResponse sk3, .syncChallenge sk3Sac,
+    .openReady 2 1 0, .openReady 2 1 2]
+
+private def bcPoll (s : MultiBCState 3) (key : AuthGMWBCKey 3) (i : Fin 3) : Option Bool :=
+  multiBCReadBit (s.onInput i (key.bcSid 1, .poll)).1
+
+private def bcSend (C : Finset (Fin 3)) (p : Fin 3) (key : AuthGMWBCKey 3) (b : Bool)
+    (q : BroadcastBackQ 3 (List Bool)) (i : Fin 3) : MultiBCState 3 :=
+  let s := (MultiBCState.init (authGMWBCCap 3 bcCap 1) (multiBCBitMsgCap 1) C).onInput p
+    (key.bcSid 1, .broadcast [b])
+  let s := s.2.onBackdoor (key.bcSid 1, q)
+  (s.2.onBackdoor (key.bcSid 1, .deliver i)).2
+
+private def bcLatch (key : AuthGMWBCKey 3) (b : Bool) : BroadcastBackQ 3 (List Bool) :=
+  if key.sender = 2 then .finalize else .corruptBroadcast (some [b])
+
+/-- Distinct in-range `bcSid` values across all three phases (including `sacMask` and `openReady`
+with `i ≠ r` and `i = r`) at `n = 3, κ = 1`, and at `n = 2, κ = 0`. -/
+example :
+    (bcKeys3.map fun key => (key.index 1, key.sender)).Nodup ∧
+      bcKeys3.all (fun key => key.valid 1 (bcCap 1) &&
+        decide (key.index 1 < authGMWBCCap 3 bcCap 1)) = true ∧
+      (let sk : AuthGMWSyncKey 2 := ⟨0, 1, .share, 0, 0⟩
+       let ks : List (AuthGMWBCKey 2) :=
+         [.syncChallenge sk, .syncResponse sk, .openReady 0 0 1, .openReady 1 0 1]
+       (ks.map fun k => (k.index 0, k.sender)).Nodup ∧
+         ks.all (fun k => k.valid 0 (bcCap 0) &&
+           decide (k.index 0 < authGMWBCCap 2 bcCap 0)) = true) := by
+  decide
+
+/-- Injectivity on `inBounds` keys (without requiring `valid` or a wire cap) and polynomial growth
+of `authGMWBCCap`. -/
+example :
+    (∀ {n κ : ℕ} {k₁ k₂ : AuthGMWBCKey n}, k₁.inBounds κ → k₂.inBounds κ → k₁ ≠ k₂ →
+      k₁.bcSid κ ≠ k₂.bcSid κ) ∧
+      PolynomiallyBounded (authGMWBCCap 3 bcCap) :=
+  ⟨fun h₁ h₂ hne h => hne (AuthGMWBCKey.bcSid_injOn h₁ h₂ h),
+    authGMWBCCap_polynomiallyBounded 3 (PolynomiallyBounded.id.add (.const 1))⟩
+
+/-- Out-of-range wire `w = bcCap 1 = 2` is rejected by both `valid` and the slot-`0` session cap in
+all three phases; out-of-range `round`, out-of-range `sacMask`, and `sender = verifier` are
+rejected by `valid`. -/
+example :
+    let badWire : List (AuthGMWBCKey 3) :=
+      [.syncChallenge ⟨0, 2, .share, 2, 0⟩, .syncResponse ⟨0, 2, .share, 2, 0⟩, .openReady 2 2 0]
+    badWire.all (fun key => !key.valid 1 (bcCap 1) &&
+        decide (¬ key.index 1 < authGMWBCCap 3 bcCap 1) &&
+        decide (bcPoll (bcSend {0, 1} key.sender key true (bcLatch key true) 1) key 1 = none))
+        = true ∧
+      (AuthGMWBCKey.syncChallenge (⟨0, 2, .share, 0, 2⟩ : AuthGMWSyncKey 3)).valid 1 2 = false ∧
+      (AuthGMWBCKey.syncChallenge (⟨0, 2, .sacMask 2, 0, 0⟩ : AuthGMWSyncKey 3)).valid 1 2 = false ∧
+      (AuthGMWBCKey.syncResponse (⟨2, 2, .share, 0, 0⟩ : AuthGMWSyncKey 3)).valid 1 2 = false := by
+  decide
+
+/-- Delivery across all three phases under dishonest majority `C = {0, 1}` (honest `2`, corrupt
+`0`), with no cross-key leakage, no delivery to an undelivered party, and spoofing rejected. -/
+example :
+    bcKeys3.all (fun key => [false, true].all fun b =>
+      let s := bcSend {0, 1} key.sender key b (bcLatch key b) 1
+      decide (bcPoll s key 1 = some b) && decide (bcPoll s key 2 = none) &&
+        bcKeys3.all fun key' => decide (key' = key ∨ bcPoll s key' 1 = none)) = true ∧
+    bcKeys3.all (fun key => ([0, 1, 2] : List (Fin 3)).all fun p =>
+      decide (p = key.sender ∨
+        bcPoll (bcSend {0, 1} p key true .finalize 1) key 1 = none ∧
+          (key.sender = 2 →
+            bcPoll (bcSend {0, 1} p key true (.corruptBroadcast (some [true])) 1) key 1 = none)))
+      = true := by
+  decide
+
+/-- Local view rules: `openReady` rejects `false` and accepts `true`, `syncResponse` requires a
+prior `syncChallenge`, recorded bits are write-once, and `get_insert_self`, `get_record_self`, and
+`allOpenStarted_iff` instantiate cleanly. -/
+example :
+    let v0 : AuthGMWWordState.PubState 3 := {}
+    let vCh := v0.record 1 2 (.syncChallenge sk3) true
+    let vResp := vCh.record 1 2 (.syncResponse sk3) false
+    let o0 : AuthGMWWordState.PubState 2 :=
+      ({} : AuthGMWWordState.PubState 2).record 0 1 (.openReady 0 0 1) true
+    let o1 := o0.record 0 1 (.openReady 1 0 1) true
+    (v0.record 1 2 (.openReady 2 1 0) false).get (.openReady 2 1 0) = none ∧
+      (v0.record 1 2 (.openReady 2 1 0) true).get (.openReady 2 1 0) = some true ∧
+      (v0.record 1 2 (.syncResponse sk3) false).get (.syncResponse sk3) = none ∧
+      vResp.get (.syncResponse sk3) = some false ∧
+      (vCh.record 1 2 (.syncChallenge sk3) false).get (.syncChallenge sk3) = some true ∧
+      (v0.insert (.openReady 2 1 0) true).get (.openReady 2 1 0) = some true ∧
+      (v0.record 1 2 (.syncChallenge sk3) false).get (.syncChallenge sk3) = some false ∧
+      AuthGMWWordState.allOpenStarted o0 0 1 = false ∧
+      AuthGMWWordState.allOpenStarted o1 0 1 = true := by
+  refine ⟨by decide, by decide, by decide, by decide, by decide,
+    AuthGMWWordState.PubState.get_insert_self rfl _,
+    AuthGMWWordState.PubState.get_record_self (by decide) rfl rfl (fun _ h => by cases h),
+    by decide,
+    AuthGMWWordState.PubState.allOpenStarted_iff.mpr fun k => by fin_cases k <;> decide⟩
+
+/-! #### Agreed bits, `ViewsAgree`, and write isolation -/
+
+/-- Honest send fixes its own agreed bit (even under subsequent backdoor queries and without
+`inBounds` via `agreedBit_send_self`) and leaves other `inBounds` keys at `none`. -/
+example {κ : ℕ} {key key' : AuthGMWBCKey 3} (hs : key.sender ∉ ({0, 1} : Finset (Fin 3)))
+    (hb : key.inBounds κ) (hcap : key.index κ < authGMWBCCap 3 bcCap κ)
+    (hb' : key'.inBounds κ) (hne : key' ≠ key) (b : Bool) (q : MultiBCBackQ 3) :
+    let s := ((MultiBCState.init (authGMWBCCap 3 bcCap κ) 1 {0, 1}).onInput key.sender
+      (key.bcSid κ, .broadcast [b])).2
+    agreedBit {0, 1} κ (s.onBackdoor q).2 key = some b ∧
+      agreedBit {0, 1} κ s key' = none := by
+  have hinv := BroadcastInv.init ({0, 1} : Finset (Fin 3)) (authGMWBCCap 3 bcCap κ)
+  refine ⟨?_, ?_⟩
+  · rw [agreedBit_onBackdoor_of_honest _ q hs, agreedBit_send_self hinv hs hcap b, agreedBit_init]
+    rfl
+  · rw [agreedBit_send hinv hs hb hcap b hb', ite_eq_right hne, agreedBit_init]
+
+/-- Persistence and non-sender invariance under `C = {0, 1}` and `C = {0}` (including a corrupt
+sender's own input on its own session). -/
+example (s : MultiBCState 3) {κ : ℕ} (q : MultiBCBackQ 3) (qi : MultiBCInput 3)
+    {key key' : AuthGMWBCKey 3} {b : Bool} (h : agreedBit {0, 1} κ s key = some b)
+    (hk : key.sender = 2) (hk' : key'.sender = 0) :
+    agreedBit {0, 1} κ (s.onBackdoor q).2 key = some b ∧
+      agreedBit {0} κ (s.onInput 1 qi).2 key = agreedBit {0} κ s key ∧
+      agreedBit {0} κ (s.onInput 0 qi).2 key = agreedBit {0} κ s key ∧
+      agreedBit {0} κ (s.onInput 0 qi).2 key' = agreedBit {0} κ s key' :=
+  ⟨agreedBit_onBackdoor_of_some q h,
+    agreedBit_onInput_of_ne_sender s (fun _ => by rw [hk]; decide) qi,
+    agreedBit_onInput_of_ne_sender s (fun _ => by rw [hk]; decide) qi,
+    agreedBit_onInput_of_ne_sender s (fun hc => absurd (by rw [hk']; decide) hc) qi⟩
+
+/-- End-to-end `ViewsAgree` lifecycle at `n = 3, C = {0}` (honest `2` sends, adversary finalizes and
+delivers to honest `1`, honest `1` polls and records, both agree), plus a negative witness showing
+an unbroadcast honest-view entry violates `ViewsAgree`. -/
+example :
+    let C : Finset (Fin 3) := {0}
+    let key : AuthGMWBCKey 3 := .syncChallenge sk3
+    let s0 := MultiBCState.init (authGMWBCCap 3 bcCap 1) 1 C
+    let st0 : AuthGMWBCWordState 3 := {}
+    let s1 := (s0.onInput 2 (key.bcSid 1, .broadcast [true])).2
+    let st1 := st0.recordAt 1 2 2 key true
+    let s2 := ((s1.onBackdoor (key.bcSid 1, .finalize)).2.onBackdoor (key.bcSid 1, .deliver 1)).2
+    let s3 := (s2.onInput 1 (key.bcSid 1, .poll)).2
+    let st2 := st1.recordAt 1 2 1 key true
+    ViewsAgree C 1 2 st2.view s3 ∧
+      (∀ b₁ b₂, (st2.view 1).get key = some b₁ → (st2.view 2).get key = some b₂ → b₁ = b₂) ∧
+      agreedBit C 1 s2 key = some true ∧
+      ¬ ViewsAgree C 1 2 st1.view s0 ∧
+      ViewsAgree C 1 2 (st0.recordAt 1 2 0 (.syncResponse sk3) true).view s0 ∧
+      ViewsAgree C 1 2 (st0.recordAt 1 2 0 (.syncResponse sk3) true).view
+        (s0.onInput 0 ((AuthGMWBCKey.syncResponse sk3).bcSid 1, .broadcast [true])).2 := by
+  intro C key s0 st0 s1 st1 s2 s3 st2
+  have hi0 : BroadcastInv C (authGMWBCCap 3 bcCap 1) s0 := BroadcastInv.init C _
+  have hv0 : ViewsAgree C 1 2 st0.view s0 := ViewsAgree.init C 1 2 s0
+  have hv1 : ViewsAgree C 1 2 st1.view s1 :=
+    hv0.recordAt_send (key := key) (b := true) hi0 (by decide) fun _ h => by
+      rw [agreedBit_init] at h; cases h
+  have hi1 : BroadcastInv C (authGMWBCCap 3 bcCap 1) s1 :=
+    hi0.onInput 2 _ fun _ hm _ _ => ⟨true, by cases hm; rfl⟩
+  have hi2 : BroadcastInv C (authGMWBCCap 3 bcCap 1) s2 :=
+    (hi1.onBackdoor _).onBackdoor _
+  have hv2 : ViewsAgree C 1 2 st1.view s2 := (hv1.onBackdoor _).onBackdoor _
+  have hp : multiBCReadBit (s2.onInput 1 (key.bcSid 1, .poll)).1 = some true := by decide
+  have hv3 : ViewsAgree C 1 2 st2.view s3 := hv2.recordAt_poll hi2 hp
+  let keyC : AuthGMWBCKey 3 := .syncResponse sk3
+  have hCorruptAgreed : ViewsAgree C 1 2 (st0.recordAt 1 2 0 keyC true).view s0 :=
+    hv0.recordAt_of_agreed 0 fun h => absurd (by decide) h
+  have hCorruptSend : ViewsAgree C 1 2 (st0.recordAt 1 2 keyC.sender keyC true).view
+      (s0.onInput keyC.sender (keyC.bcSid 1, .broadcast [true])).2 :=
+    hv0.recordAt_send (key := keyC) (b := true) hi0 (by decide) fun _ h => by
+      rw [agreedBit_init] at h; cases h
+  refine ⟨hv3, fun _ _ h₁ h₂ => hv3.agree (by decide) (by decide) h₁ h₂,
+    agreedBit_of_poll hi2 hp, fun hbad => ?_, hCorruptAgreed, hCorruptSend⟩
+  have hag := (hbad.entry 2 (by decide) key true (by decide)).2.2
+  rw [agreedBit_init] at hag
+  cases hag
+
+/-- Write isolation: `.step` leaves every non-broadcaster's view untouched (and every view untouched
+on `finalizeWire` and `abort`), and `.recv` leaves every other party's view untouched. -/
+example (st : AuthGMWBCWordState 3) (y : AuthGMWNetR × AuthGMWBCWordState 3) :
+    (y ∈ OracleComp.support (authGMWBCNetHandle 1 2 {0} (.step (.syncChallenge sk3 false)) st) →
+        y.2.view 1 = st.view 1) ∧
+      (y ∈ OracleComp.support (authGMWBCNetHandle 1 2 {0}
+          (.step (.finalizeWire 0 (.gate (.const true)))) st) →
+        ∀ j, y.2.view j = st.view j) ∧
+      (y ∈ OracleComp.support (authGMWBCNetHandle 1 2 {0} (.recv 1 (.syncChallenge sk3)) st) →
+        y.2.view 2 = st.view 2) :=
+  ⟨view_step_of_ne (fun _ hk => by cases hk; decide),
+    fun hy _ => view_step_of_ne (fun _ hk => by cases hk) hy,
+    view_recv_of_ne (by decide)⟩
+
+/-! #### Handler rejection and `startOpen` / `sendOpen` isolation -/
+
+/-- Corrupt `recv`, invalid-key `recv`, corrupt-sender broadcasting steps, and an honest-sender
+invalid-key `syncChallenge` (even on an off-image state whose local view already stores that key)
+all return `pure (.ack, st)` with zero subroutine calls. -/
+example (st : AuthGMWBCWordState 3) (key : AuthGMWBCKey 3) :
+    let badSk : AuthGMWSyncKey 3 := ⟨0, 2, .share, 2, 0⟩
+    let stOff : AuthGMWBCWordState 3 :=
+      { st with view := Function.update st.view 2 ((st.view 2).insert (.syncChallenge badSk) true) }
+    authGMWBCNetHandle 1 2 {0, 1} (.recv 1 key) st = pure (.ack, st) ∧
+      authGMWBCNetHandle 1 2 {0, 1} (.recv 2 (.syncChallenge badSk)) st = pure (.ack, st) ∧
+      authGMWBCNetHandle 1 2 {0, 1} (.step (.syncChallenge ⟨2, 0, .share, 0, 0⟩ true)) st =
+        pure (.ack, st) ∧
+      authGMWBCNetHandle 1 2 {0, 1} (.step (.syncRespond sk3 true)) st = pure (.ack, st) ∧
+      authGMWBCNetHandle 1 2 {0, 1} (.step (.startOpen 0 1 2)) st = pure (.ack, st) ∧
+      authGMWBCNetHandle 1 2 {0, 1} (.step (.syncChallenge badSk false)) stOff =
+        pure (.ack, stOff) :=
+  ⟨ite_eq_right fun h => absurd (by decide) h.1,
+    ite_eq_right fun h => absurd h.2 (by decide),
+    ite_eq_right fun h => absurd (by decide) h.1,
+    ite_eq_right fun h => absurd (by decide) h.1,
+    ite_eq_right fun h => absurd (by decide) h.1,
+    ite_eq_right fun h => absurd h.2 (by decide)⟩
+
+/-- Honest `startOpen` at `n = 2` retains `openStarted` in `party 0`, broadcasts `[true]` on slot
+`0`, and records `openReady 0 0 1` in `view 0` only (not `view 1`). Subsequently `sendOpen 0 0 1`
+remains blocked while `openReady 1 0 1` is only in `view 1`, and proceeds once `view 0` records
+it. -/
+example :
+    let p0 : AuthGMWWordState.PartyState 2 :=
+      { wire := { ready := [0], zeroCommitted := true }, openSt := { openVote := [(0, 1)] } }
+    let st0 : AuthGMWBCWordState 2 := { party := Function.update (fun _ => {}) 0 p0 }
+    let p0' : AuthGMWWordState.PartyState 2 :=
+      { p0 with openSt := { p0.openSt with openStarted := [(0, 1)] } }
+    let st1 : AuthGMWBCWordState 2 :=
+      ({ st0 with party := Function.update st0.party 0 p0' } : AuthGMWBCWordState 2).recordAt
+        0 1 0 (.openReady 0 0 1) true
+    let stBefore := st1.recordAt 0 1 1 (.openReady 1 0 1) true
+    let stAfter := stBefore.recordAt 0 1 0 (.openReady 1 0 1) true
+    let p0'' : AuthGMWWordState.PartyState 2 :=
+      { p0' with openSt := { p0'.openSt with openSent := [(0, 1)] } }
+    let stSent : AuthGMWBCWordState 2 :=
+      { stAfter with party := Function.update stAfter.party 0 p0'' }
+    let e0 : Fin (pairCount 2) := findPair (0 : Fin 2) 1 (by decide)
+    let rRole := pairRoleOf (1 : Fin 2) 0
+    (st1.party 0).openSt.openStarted = [(0, 1)] ∧
+      (st1.view 0).get (.openReady 0 0 1) = some true ∧
+      (st1.view 1).get (.openReady 0 0 1) = none ∧
+      authGMWBCNetHandle 0 1 ∅ (.step (.startOpen 0 0 1)) st0 =
+        (ProbOracleComp.query (spec := AuthGMWBCSubSpec 2)
+            ⟨e0.succ.succ, 0, .reqMul (mpGMWMulId 0 0 (.pad rRole)) (mpGMWSpecPad 0 0 rRole)⟩ >>=
+          fun _ => qAuthGMWBC 0 ((AuthGMWBCKey.openReady 0 0 1).bcSid 0) (.broadcast [true]) >>=
+            fun _ => pure (.ack, st1)) ∧
+      authGMWBCNetHandle 0 1 ∅ (.step (.sendOpen 0 0 1)) stBefore = pure (.ack, stBefore) ∧
+      authGMWBCNetHandle 0 1 ∅ (.step (.sendOpen 0 0 1)) stAfter =
+        (ProbOracleComp.query (spec := AuthGMWBCSubSpec 2)
+            ⟨e0.succ.succ, 0, .queryMul (mpGMWMulId 0 0 (.pad rRole))⟩ >>= fun rm =>
+          match authGMWExtractMulShare rm with
+          | some _ =>
+            ProbOracleComp.query (spec := AuthGMWBCSubSpec 2)
+                ⟨e0.succ.succ, 0, .openLin (mpGMWPairLinOpen 0 0 rRole)⟩ >>= fun _ =>
+              pure (.ack, stSent)
+          | none => pure (.ack, stAfter)) ∧
+      authGMWBCNetHandle 0 1 ∅ (.step (.sendOpen 0 0 1)) stAfter ≠ pure (.ack, stAfter) := by
+  intro p0 st0 p0' st1 stBefore stAfter p0'' stSent e0 rRole
+  have hAfter : authGMWBCNetHandle 0 1 ∅ (.step (.sendOpen 0 0 1)) stAfter =
+      (ProbOracleComp.query (spec := AuthGMWBCSubSpec 2)
+          ⟨e0.succ.succ, 0, .queryMul (mpGMWMulId 0 0 (.pad rRole))⟩ >>= fun rm =>
+        match authGMWExtractMulShare rm with
+        | some _ =>
+          ProbOracleComp.query (spec := AuthGMWBCSubSpec 2)
+              ⟨e0.succ.succ, 0, .openLin (mpGMWPairLinOpen 0 0 rRole)⟩ >>= fun _ =>
+            pure (.ack, stSent)
+        | none => pure (.ack, stAfter)) := by
+    change (ProbOracleComp.query (spec := AuthGMWBCSubSpec 2) _ >>= _) = _
+    refine congrArg (_ >>= ·) (funext fun rm : Option HComMulOutput => ?_)
+    cases rm with
+    | none => rfl
+    | some o => cases o <;> rfl
+  refine ⟨by decide, by decide, by decide, rfl, rfl, hAfter, fun h => ?_⟩
+  rw [hAfter] at h
+  change PFunctor.FreeM.liftBind _ _ = PFunctor.FreeM.pure _ at h
+  cases h
+
+/-! #### Concrete `UC.exec` broadcast rounds, isolation, and shared-`pub` separation -/
+
+private def bcIdealSub (n : ℕ) (cap : ℕ → ℕ) : (j : Fin (pairCount n + 2)) →
+    Protocol n (AuthGMWBCSubIn n j) (AuthGMWBCSubOut n j)
+      (AuthGMWBCSubBackQ n j) (AuthGMWBCSubBackR n j) :=
+  singleSlotProto (SubIn := AuthGMWBCSubIn n) (SubOut := AuthGMWBCSubOut n)
+    (fMultiBCWord n (authGMWBCCap n cap) multiBCBitMsgCap).toProtocol
+    (authGMWSubFamily n cap)
+
+private theorem eval_exec_bc_eq_idealSub {n : ℕ} (cap : ℕ → ℕ) (C : Finset (Fin n))
+    (Z : Environment n (AuthGMWInput n) AuthGMWOutput (AuthGMWBCRealQ n) (AuthGMWBCRealR n))
+    (κ : ℕ) (z : List Bool) :
+    (exec (authGMWWordProtocolOfBC n cap) (dummyAdversary n _ _) C Z κ z).eval =
+      (exec (composeHetFamily (authGMWHybridWordOfBC n cap) (bcIdealSub n cap))
+        (dummyAdversary n _ _) C Z κ z).eval :=
+  eval_exec_composeHetFamily_congr (authGMWHybridWordOfBC n cap)
+    (Fin.cases (fun _ => rfl) fun j D =>
+      eval_exec_authGMWSubFamilyWord_eq n cap j (dummyAdversary n _ _) C D κ [])
+    (dummyAdversary n _ _) Z z
+
+private theorem eval_unifFin_bind {m : ℕ} {p : ProbComp Bool} {k : Fin (m + 1) → ProbComp Bool}
+    (h : p = ProbComp.unifFin m >>= k) (hk : ∀ x, (k x).eval = PMF.pure true) :
+    p.eval = PMF.pure true := by
+  rw [h, ProbComp.eval_bind]
+  simp only [hk, PMF.bind_const]
+
+private abbrev BCEnvSpec (n : ℕ) :=
+  protocolSpec n (AuthGMWInput n) AuthGMWOutput (AuthGMWBCRealQ n) (AuthGMWBCRealR n)
+
+private def bcEnvP {n : ℕ} (i : Fin n) (x : AuthGMWInput n) :
+    ProbOracleComp (BCEnvSpec n) (Option AuthGMWOutput) :=
+  ProbOracleComp.query (spec := BCEnvSpec n) (.inl (i, x))
+
+private def bcEnvO {n : ℕ} (q : AuthGMWBCNetQ n) :
+    ProbOracleComp (BCEnvSpec n) (AuthGMWBCRealR n) :=
+  ProbOracleComp.query (spec := BCEnvSpec n) (.inr (.inr (.outer q)))
+
+private def bcEnvB {n : ℕ} (j : Fin (pairCount n + 2)) (q : AuthGMWBCSubBackQ n j) :
+    ProbOracleComp (BCEnvSpec n) (AuthGMWBCRealR n) :=
+  ProbOracleComp.query (spec := BCEnvSpec n) (.inr (.inr (.sub j (.inr q))))
+
+private def bcStatus {n : ℕ} : AuthGMWBCRealR n → Option (BroadcastBackR n (List Bool))
+  | .inr (.inr ⟨j, r⟩) =>
+    if h : j = 0 then
+      match h ▸ r with
+      | .inr br => some br
+      | .inl _ => none
+    else none
+  | _ => none
+
+private def mhBackOut {n : ℕ} : AuthGMWBCRealR n → Option (MultiHComOutput n)
+  | .inr (.inr ⟨j, r⟩) =>
+    if h : j = (0 : Fin (pairCount n + 1)).succ then
+      match h ▸ r with
+      | .inr mr => mr
+      | .inl _ => none
+    else none
+  | _ => none
+
+private def sk2 : AuthGMWSyncKey 2 := ⟨0, 1, .share, 0, 0⟩
+
+/-- Two-party honest-execution environment (`n = 2, κ = 0, C = ∅`) running a `syncChallenge` /
+`syncRespond` round through slot `0` (`fMultiBCWord`): after party `1` broadcasts its challenge and
+the adversary finalizes and delivers it to party `0`, `syncRespond` *before* `recv 0` emits neither
+a response broadcast nor an `fMultiHCom` opening; *after* `recv 0`, `syncRespond` broadcasts a
+one-bit response `z` matching party `0`'s `fMultiHCom` opening for the exact challenge `ch`. -/
+private def syncRoundEnv :
+    Environment 2 (AuthGMWInput 2) AuthGMWOutput (AuthGMWBCRealQ 2) (AuthGMWBCRealR 2) :=
+  fun _ _ => do
+    let chKey : AuthGMWBCKey 2 := .syncChallenge sk2
+    let respKey : AuthGMWBCKey 2 := .syncResponse sk2
+    let jMH : Fin (pairCount 2 + 2) := (0 : Fin (pairCount 2 + 1)).succ
+    let jPair : Fin (pairCount 2 + 2) := (⟨0, by decide⟩ : Fin (pairCount 2)).succ.succ
+    let md := mpGMWMultiSlot 2 0 0 (sk2.kind.multiSlot 1)
+    let mm := mpGMWMultiSlot 2 0 0 (.mask 1 .share 0)
+    let pd := mpGMWPairSlot 0 0 sk2.kind.pairSlot
+    let pm := mpGMWPairSlot 0 0 (.mask .share 0)
+    let _ ← bcEnvP 0 (.gate 0 (.const true))
+    let _ ← bcEnvO (.step (.startWire 0 0 (.gate (.const true))))
+    let _ ← bcEnvO (.step (.syncCommitMask sk2))
+    let _ ← bcEnvB jMH (.deliverCommit 0 md 1)
+    let _ ← bcEnvB jMH (.deliverCommit 0 mm 1)
+    let _ ← bcEnvB jPair (.hcomAnd (.hcom ⟨0, .deliverCommit pd⟩))
+    let _ ← bcEnvB jPair (.hcomAnd (.hcom ⟨0, .deliverCommit pm⟩))
+    let _ ← bcEnvO (.step (.syncChallenge sk2 false))
+    let _ ← bcEnvB 0 (chKey.bcSid 0, .finalize)
+    let _ ← bcEnvB 0 (chKey.bcSid 0, .deliver 0)
+    let rCh ← bcEnvB 0 (chKey.bcSid 0, .poll)
+    let ch := match bcStatus rCh with | some (.status (some [b]) _ _) => b | _ => false
+    let ids := mpGMWSyncCheckIds 0 0 (1 : Fin 2) .share 0 ch
+    let _ ← bcEnvO (.step (.syncRespond sk2 false))
+    let rBefore ← bcEnvB 0 (respKey.bcSid 0, .poll)
+    let oBefore ← bcEnvB jMH (.queryOpen 0 ids)
+    let _ ← bcEnvO (.recv 0 chKey)
+    let _ ← bcEnvO (.step (.syncRespond sk2 false))
+    let rAfter ← bcEnvB 0 (respKey.bcSid 0, .poll)
+    let oAfter ← bcEnvB jMH (.queryOpen 0 ids)
+    let okCh := match bcStatus rCh with
+      | some (.status (some [b]) (some (some [b'])) del) => b == b' && decide (del = {0})
+      | _ => false
+    let okBefore := match bcStatus rBefore with
+      | some (.status none none del) => decide (del = ∅) && (mhBackOut oBefore).isNone
+      | _ => false
+    let okAfter := match bcStatus rAfter with
+      | some (.status (some [z]) none del) =>
+        decide (del = ∅) && decide (mhBackOut oAfter = some (.openedLin 0 ids z))
+      | _ => false
+    pure (okCh && okBefore && okAfter)
+
+/-- Concrete `UC.exec` witness of slot-`0` `syncChallenge`/`syncRespond` delivery and pre-`recv`
+isolation between two honest parties (`n = 2, κ = 0, C = ∅`). -/
+example :
+    (exec (authGMWWordProtocolOfBC 2 bcCap) (dummyAdversary 2 _ _) ∅ syncRoundEnv 0 []).eval =
+      PMF.pure true := by
+  rw [eval_exec_bc_eq_idealSub, exec_dummyAdversary]
+  refine eval_unifFin_bind (m := 1) rfl fun x => ?_
+  fin_cases x <;>
+    refine eval_unifFin_bind (m := 1) rfl fun y => ?_ <;>
+    fin_cases y <;>
+    exact (congrArg ProbComp.eval (rfl : _ = pure true)).trans (ProbComp.eval_pure true)
+
+/-- Matching schedule on the old shared-transcript `authGMWWordProtocol 2 bcCap`: without any
+`recv`, `syncRespond` immediately observes party `1`'s challenge and returns `.pubBit (some _)`. -/
+private def sharedPubSyncEnv :
+    Environment 2 (AuthGMWInput 2) AuthGMWOutput (AuthGMWRealQ 2) (AuthGMWRealR 2) :=
+  fun _ _ => do
+    let sp := protocolSpec 2 (AuthGMWInput 2) AuthGMWOutput (AuthGMWRealQ 2) (AuthGMWRealR 2)
+    let jMH : Fin (pairCount 2 + 1) := 0
+    let jPair : Fin (pairCount 2 + 1) := (⟨0, by decide⟩ : Fin (pairCount 2)).succ
+    let md := mpGMWMultiSlot 2 0 0 (sk2.kind.multiSlot 1)
+    let mm := mpGMWMultiSlot 2 0 0 (.mask 1 .share 0)
+    let pd := mpGMWPairSlot 0 0 sk2.kind.pairSlot
+    let pm := mpGMWPairSlot 0 0 (.mask .share 0)
+    let _ ← ProbOracleComp.query (spec := sp) (.inl (0, .gate 0 (.const true)))
+    let _ ← ProbOracleComp.query (spec := sp)
+      (.inr (.inr (.outer (.startWire 0 0 (.gate (.const true))))))
+    let _ ← ProbOracleComp.query (spec := sp) (.inr (.inr (.outer (.syncCommitMask sk2))))
+    let _ ← ProbOracleComp.query (spec := sp)
+      (.inr (.inr (.sub jMH (.inr (.deliverCommit 0 md 1)))))
+    let _ ← ProbOracleComp.query (spec := sp)
+      (.inr (.inr (.sub jMH (.inr (.deliverCommit 0 mm 1)))))
+    let _ ← ProbOracleComp.query (spec := sp)
+      (.inr (.inr (.sub jPair (.inr (.hcomAnd (.hcom ⟨0, .deliverCommit pd⟩))))))
+    let _ ← ProbOracleComp.query (spec := sp)
+      (.inr (.inr (.sub jPair (.inr (.hcomAnd (.hcom ⟨0, .deliverCommit pm⟩))))))
+    let rCh ← ProbOracleComp.query (spec := sp) (.inr (.inr (.outer (.syncChallenge sk2 false))))
+    let rResp ← ProbOracleComp.query (spec := sp) (.inr (.inr (.outer (.syncRespond sk2 false))))
+    pure (match rCh, rResp with
+      | .inr (.inl (.pubBit (some _))), .inr (.inl (.pubBit (some _))) => true
+      | _, _ => false)
+
+/-- Separation witness against `authGMWWordProtocol 2 bcCap`: the shared-`pub` protocol produces a
+`syncRespond` bit immediately without `recv`. -/
+example :
+    (exec (authGMWWordProtocol 2 bcCap) (dummyAdversary 2 _ _) ∅ sharedPubSyncEnv 0 []).eval =
+      PMF.pure true := by
+  rw [eval_exec_authGMWWordProtocol_eq, exec_dummyAdversary]
+  refine eval_unifFin_bind (m := 1) rfl fun x => ?_
+  fin_cases x <;>
+    refine eval_unifFin_bind (m := 1) rfl fun y => ?_ <;>
+    fin_cases y <;>
+    exact (congrArg ProbComp.eval (rfl : _ = pure true)).trans (ProbComp.eval_pure true)
+
+/-- Single-party `openReady` environment (`n = 1, κ = 0, C = ∅`): witnesses `startOpen` broadcasting
+`[true]` on slot `0` (with no pairwise slot, `pairCount 1 = 0`), finalization, delivery, and
+`recv`. -/
+private def openReadyEnv1 :
+    Environment 1 (AuthGMWInput 1) AuthGMWOutput (AuthGMWBCRealQ 1) (AuthGMWBCRealR 1) :=
+  fun _ _ => do
+    let key : AuthGMWBCKey 1 := .openReady 0 0 0
+    let _ ← bcEnvP 0 (.gate 0 (.const true))
+    let _ ← bcEnvP 0 (.openTo 0 0)
+    let _ ← bcEnvO (.step (.initZero 0))
+    let _ ← bcEnvO (.step (.startWire 0 0 (.gate (.const true))))
+    let _ ← bcEnvO (.step (.finalizeWire 0 (.gate (.const true))))
+    let r0 ← bcEnvB 0 (key.bcSid 0, .poll)
+    let _ ← bcEnvO (.step (.startOpen 0 0 0))
+    let r1 ← bcEnvB 0 (key.bcSid 0, .poll)
+    let _ ← bcEnvB 0 (key.bcSid 0, .finalize)
+    let _ ← bcEnvB 0 (key.bcSid 0, .deliver 0)
+    let _ ← bcEnvO (.recv 0 key)
+    let r2 ← bcEnvB 0 (key.bcSid 0, .poll)
+    pure (match bcStatus r0, bcStatus r1, bcStatus r2 with
+      | some (.status none none d0), some (.status (some [true]) none d1),
+          some (.status (some [true]) (some (some [true])) d2) =>
+        decide (d0 = ∅) && decide (d1 = ∅) && decide (d2 = {0})
+      | _, _, _ => false)
+
+/-- Concrete `UC.exec` witness of an `openReady` broadcast through slot `0` at `n = 1`. -/
+example :
+    (exec (authGMWWordProtocolOfBC 1 bcCap) (dummyAdversary 1 _ _) ∅ openReadyEnv1 0 []).eval =
+      PMF.pure true := by
+  rw [eval_exec_bc_eq_idealSub, exec_dummyAdversary]
+  exact (congrArg ProbComp.eval (rfl : _ = pure true)).trans (ProbComp.eval_pure true)
+
+/-! #### Strict-PPT, `PolyBounded`, port/codec, and `PolyTime` witnesses -/
+
+/-- Non-vacuous strict-PPT certificates for `authGMWWordProtocolOfBC` and `authGMWHybridWordOfBC` at
+`n = 1, 2, 3`, and for all three slot kinds of `authGMWBCSubFamily 3 bcCap`. -/
+example :
+    (authGMWWordProtocolOfBC 1 bcCap).IsPPT (authGMWPartyPort 1) (authGMWBCCompNetPort 1) ∧
+      (authGMWWordProtocolOfBC 2 bcCap).IsPPT (authGMWPartyPort 2) (authGMWBCCompNetPort 2) ∧
+      (authGMWWordProtocolOfBC 3 bcCap).IsPPT (authGMWPartyPort 3) (authGMWBCCompNetPort 3) ∧
+      HetMultiHybridProtocol.IsPPT (authGMWHybridWordOfBC 1 bcCap) (authGMWPartyPort 1)
+        (authGMWBCNetPort 1) (authGMWBCSubPartyPort 1) ∧
+      HetMultiHybridProtocol.IsPPT (authGMWHybridWordOfBC 2 bcCap) (authGMWPartyPort 2)
+        (authGMWBCNetPort 2) (authGMWBCSubPartyPort 2) ∧
+      HetMultiHybridProtocol.IsPPT (authGMWHybridWordOfBC 3 bcCap) (authGMWPartyPort 3)
+        (authGMWBCNetPort 3) (authGMWBCSubPartyPort 3) ∧
+      (authGMWBCSubFamily 3 bcCap 0).IsPPT (multiBCPartyPort 3) (multiBCBackPort 3) ∧
+      (authGMWBCSubFamily 3 bcCap (0 : Fin (pairCount 3 + 1)).succ).IsPPT
+        (authGMWBCSubPartyPort 3 (0 : Fin (pairCount 3 + 1)).succ)
+        (authGMWBCSubBackPort 3 (0 : Fin (pairCount 3 + 1)).succ) ∧
+      (authGMWBCSubFamily 3 bcCap (⟨0, by decide⟩ : Fin (pairCount 3)).succ.succ).IsPPT
+        (authGMWBCSubPartyPort 3 (⟨0, by decide⟩ : Fin (pairCount 3)).succ.succ)
+        (authGMWBCSubBackPort 3 (⟨0, by decide⟩ : Fin (pairCount 3)).succ.succ) :=
+  ⟨authGMWWordProtocolOfBC_isPPT 1 bcCap_polyTime,
+    authGMWWordProtocolOfBC_isPPT 2 bcCap_polyTime,
+    authGMWWordProtocolOfBC_isPPT 3 bcCap_polyTime,
+    authGMWHybridWordOfBC_isPPT 1 bcCap_polyTime,
+    authGMWHybridWordOfBC_isPPT 2 bcCap_polyTime,
+    authGMWHybridWordOfBC_isPPT 3 bcCap_polyTime,
+    authGMWBCSubFamily_isPPT 3 bcCap_polyTime 0,
+    authGMWBCSubFamily_isPPT 3 bcCap_polyTime (0 : Fin (pairCount 3 + 1)).succ,
+    authGMWBCSubFamily_isPPT 3 bcCap_polyTime (⟨0, by decide⟩ : Fin (pairCount 3)).succ.succ⟩
+
+/-- Caller hypotheses for `composeHetFamily_isPPT_of_steady` (reply-bound-independent growth,
+polynomial-time request-cost budget, and state-independent request-cost soundness) plus
+`PolyBounded` call budgets (including `n = 0` and superpolynomial `cap κ = 2 ^ κ`). -/
+example (p : PPTParam 3) (b : ℕ) (w : List Bool) (s : AuthGMWBCWordState 3) :
+    (authGMWHybridWordOfBCCert 3 bcCap_polyTime).growth ⟨p.secParam, b, p.corrupted⟩ w ≤
+        (authGMWHybridWordOfBCCert 3 bcCap_polyTime).growth p w ∧
+      ComputableInPolyTime
+        (fun x : PPTParam 3 × List Bool => authGMWHybridWordOfBCBudget 3 bcCap x.1 x.2)
+        (encProd (encPPTParam 3) encBits) encUnary ∧
+      OracleComp.IsCostBounded (hetMultiPartyInterface (authGMWBCSubPartyPort 3)).requestCost
+        (((authGMWHybridWordOfBC 3 bcCap p.secParam p.corrupted).handle
+          (.inr ((authGMWBCNetPort 3).queryDecoder.decode w))).run s)
+        (authGMWHybridWordOfBCBudget 3 bcCap p w) ∧
+      (∀ j, (authGMWBCSubFamily 3 (fun κ => 2 ^ κ) j).PolyBounded 1) ∧
+      (authGMWHybridWordOfBC 0 (fun κ => 2 ^ κ)).PolyBounded
+        (Polynomial.C (authGMWBCHybridBudget 0)) ∧
+      (authGMWWordProtocolOfBC 0 (fun κ => 2 ^ κ)).PolyBounded
+        (Polynomial.C (authGMWBCProtocolBudget 0)) ∧
+      (authGMWWordProtocolOfBC 3 (fun κ => 2 ^ κ)).PolyBounded
+        (Polynomial.C (authGMWBCProtocolBudget 3)) :=
+  ⟨authGMWHybridWordOfBCCert_growth_replyBound 3 bcCap_polyTime p b w,
+    computable_authGMWHybridWordOfBCBudget 3 bcCap_polyTime,
+    isCostBounded_authGMWHybridWordOfBC bcCap p (.inr (), w) s,
+    authGMWBCSubFamily_polyBounded 3 (fun κ => 2 ^ κ),
+    authGMWHybridWordOfBC_polyBounded 0 (fun κ => 2 ^ κ),
+    authGMWWordProtocolOfBC_polyBounded 0 (fun κ => 2 ^ κ),
+    authGMWWordProtocolOfBC_polyBounded 3 (fun κ => 2 ^ κ)⟩
+
+/-- State-codec and composed-port round-trips at `n = 3` (including a pairwise slot `e.succ.succ`),
+additive view/key length bounds, and the public `PolyTime` helpers prepared for the relay. -/
+example (st : AuthGMWBCWordState 3) (pub : AuthGMWWordState.PubState 3) :
+    let qPair : AuthGMWBCRealQ 3 :=
+      .inr (.sub (⟨0, by decide⟩ : Fin (pairCount 3)).succ.succ (.inr (.queryMul 5)))
+    let qRecv : AuthGMWBCRealQ 3 := .inr (.outer (.recv 2 (.syncChallenge sk3)))
+    (authGMWBCWordStateDecoder 3).decode (encAuthGMWBCWordState 3 st) = st ∧
+      (authGMWBCRealNetPort 3).queryDecoder.decode ((authGMWBCRealNetPort 3).query qPair) = qPair ∧
+      (authGMWBCRealNetPort 3).queryDecoder.decode ((authGMWBCRealNetPort 3).query qRecv) = qRecv ∧
+      (AuthGMWWordState.encPubState 3 (pub.record 1 2 (.syncChallenge sk3) true)).length ≤
+        (AuthGMWWordState.encPubState 3 pub).length +
+          (8 * (encAuthGMWBCKey 3 (.syncChallenge sk3)).length + 16) ∧
+      (encAuthGMWBCKey 3 (.openReady 2 1 0)).length ≤
+        (encAuthGMWNetQ 3 (.startOpen 2 1 0)).length ∧
+      ComputableInPolyTime (authGMWBCCap 3 bcCap) encUnary encNat ∧
+      ComputableInPolyTime (fun p : AuthGMWSyncKey 3 × Bool => AuthGMWNetQ.syncChallenge p.1 p.2)
+        (encProd (encAuthGMWSyncKey 3) encBool) (encAuthGMWNetQ 3) ∧
+      ComputableInPolyTime (fun p : AuthGMWSyncKey 3 × Bool => AuthGMWNetQ.syncRespond p.1 p.2)
+        (encProd (encAuthGMWSyncKey 3) encBool) (encAuthGMWNetQ 3) ∧
+      ComputableInPolyTime (fun t : Fin 3 × ℕ × Fin 3 => AuthGMWNetQ.startOpen t.1 t.2.1 t.2.2)
+        (encAuthGMWOpenReady 3) (encAuthGMWNetQ 3) ∧
+      Cslib.Probability.IsOraclePPTOn (Operation := Unit)
+        (encProd encNat (encAuthGMWBCKey 3)) encBool
+        (fun p => match p.2 with | .openReady _ _ _ => pure true | _ => pure false) :=
+  ⟨Decoder.decode_enc _ _, Decoder.decode_enc _ _, Decoder.decode_enc _ _,
+    length_authGMWView_record_le 1 2 (.syncChallenge sk3) true pub,
+    length_authGMWNetQ_bcKey_le (q := .startOpen 2 1 0) rfl,
+    computable_authGMWBCCap 3 bcCap_polyTime,
+    computable_authGMWNetQ_syncChallenge (.fst _ _) (.snd _ _),
+    computable_authGMWNetQ_syncRespond (.fst _ _) (.snd _ _),
+    computable_authGMWNetQ_startOpen (.fst _ _) ((ComputableInPolyTime.fst _ _).comp (.snd _ _))
+      ((ComputableInPolyTime.snd _ _).comp (.snd _ _)),
+    isOraclePPTOn_of_authGMWBCKey_snd
+      (f := fun p : ℕ × AuthGMWBCKey 3 =>
+        match p.2 with | .openReady _ _ _ => pure true | _ => pure false)
+      ((ComputableInPolyTime.const false).isPPTOn.isOraclePPTOn.of_eq fun _ =>
+        ProbOracleComp.sample_pure _)
+      ((ComputableInPolyTime.const false).isPPTOn.isOraclePPTOn.of_eq fun _ =>
+        ProbOracleComp.sample_pure _)
+      ((ComputableInPolyTime.const true).isPPTOn.isOraclePPTOn.of_eq fun _ =>
+        ProbOracleComp.sample_pure _)⟩
+
+end CslibFrontierTests.Crypto.UCAuthGMWWordOfBC
