@@ -257,18 +257,6 @@ At `k = 0`, returns `pure false` with no sampling. -/
 
 /-! ### 2. Shared Private Helpers -/
 
-private theorem margin_of_flat_ge {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
-    {B M b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
-    (hB2 : 2 ≤ B)
-    (hM : fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-      b_out ℓ_out ≤ M)
-    (hflat : 2 * (2 * d * M + (2 * B - 1) * (d / B) * (q % (2 * B))) + q * (1 + W) <
-      q * (d / B)) :
-    d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
-      q * (1 + W) < d * q :=
-  margin_of_flat_margin (B_in := 0) hB2
-    (flatMargin_mono (by simpa only [mul_zero, zero_add] using hM) hflat)
-
 private theorem margin_of_guard {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     {B M b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
     (hM : fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
@@ -287,7 +275,7 @@ private theorem margin_of_guard {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
       subst h0
       simp only [Nat.div_zero, mul_zero] at hflat
       exact (Nat.not_lt_zero _ hflat).elim
-    exact margin_of_flat_ge h2 hM hflat
+    exact margin_of_flat_margin h2 hM hflat
 
 private theorem flat_of_weight {n d q W M : ℕ} {B : ℕ} {s_in : Fin n → Bool}
     (hW : BitString.weight s_in ≤ W)
@@ -297,30 +285,6 @@ private theorem flat_of_weight {n d q W M : ℕ} {B : ℕ} {s_in : Fin n → Boo
       q * (1 + BitString.weight s_in) < q * (d / B) :=
   Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
     (Nat.add_le_add_left hW 1)) _) hflat
-
-private theorem not_vecDecode_of_ofDigits_ne {B m N N' : ℕ} {out' : Fin m → ℕ}
-    (hout' : ∀ i, out' i < B) (hval' : Nat.ofDigits B (List.ofFn out') = N')
-    (hN_lt : N < B ^ m) (hne : N' ≠ N) :
-    ¬ ∀ i : Fin m, (out' i : ZMod (2 * B)) = (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B)) :=
-  fun hall => by
-    cases m with
-    | zero =>
-      have h0 : N = 0 := by simpa only [pow_zero, Nat.lt_one_iff] using hN_lt
-      exact hne (by simpa only [h0, List.ofFn_zero, Nat.ofDigits_nil] using hval'.symm)
-    | succ m =>
-      have hBpos : 0 < B := Nat.zero_lt_of_lt (hout' ⟨0, Nat.succ_pos m⟩)
-      obtain ⟨t, ht, ht_val⟩ := Nat.exists_ofDigits_ofFn hN_lt
-      have heq : out' = t := funext fun i => by
-        by_contra hdiff
-        have hti : t i = (N / B ^ i.val) % B := by
-          rw [← ht_val]
-          exact (Nat.ofDigits_ofFn_div_mod t ht i).symm
-        exact (ZMod.natCast_eq_natCast_iff' (out' i) ((N / B ^ i.val) % B) (2 * B)).not.mpr (by
-          rw [Nat.mod_eq_of_lt (lt_of_lt_of_le (hout' i) (Nat.le_mul_of_pos_left _ two_pos)),
-            Nat.mod_eq_of_lt (lt_of_lt_of_le (Nat.mod_lt (N / B ^ i.val) hBpos)
-              (Nat.le_mul_of_pos_left _ two_pos))]
-          omega) (hall i)
-      exact hne (by rw [← hval', heq, ht_val])
 
 private abbrev vecDecodeBad {n q m : ℕ} (B N : ℕ) (s_in : Fin n → Bool)
     (res : Vector (LWECiphertext n q) m) : Bool :=
@@ -671,7 +635,7 @@ theorem succProbability_tfheRadixMulDecodeErrorGame_shift_eq_one
       (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * B) : ℕ) : ℤ))) bErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
-  have hmargin := margin_of_flat_ge
+  have hmargin := margin_of_flat_margin
     (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0))
     (Nat.le_add_left _ _) hflat_margin
   unfold tfheRadixMulDecodeErrorGame
@@ -711,8 +675,9 @@ theorem succProbability_tfheRadixMulDecodeErrorGame_shift_eq_one
     rw [ha'_val, Nat.add_mul, one_mul]
     omega
   simp only [vecDecodeBad, decide_eq_true_eq]
-  exact fun hall => not_vecDecode_of_ofDigits_ne hout'_lt hout'_val hN_lt hne
-    fun i => (hout'_dec i).symm.trans (hall i)
+  exact fun hall => hne (by
+    rw [← hout'_val]
+    exact ofDigits_eq_of_decode_eq hout'_lt hN_lt fun i => (hout'_dec i).symm.trans (hall i))
 
 /-! ### 4. Maximum: Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
@@ -893,7 +858,7 @@ theorem succProbability_tfheRadixMaxDecodeErrorGame_shift_eq_one
       (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * B) : ℕ) : ℤ))) bErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
-  have hmargin := margin_of_flat_ge
+  have hmargin := margin_of_flat_margin
     (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0))
     ((Nat.le_mul_of_pos_left _ two_pos).trans (le_max_right _ _)) hflat_margin
   unfold tfheRadixMaxDecodeErrorGame
@@ -924,8 +889,9 @@ theorem succProbability_tfheRadixMaxDecodeErrorGame_shift_eq_one
     rw [ha'_val]
     omega
   simp only [fail, vecDecodeBad, decide_eq_true_eq]
-  exact fun hall => not_vecDecode_of_ofDigits_ne hout'_lt hout'_val hN_lt hne
-    fun i => (hout'_dec i).symm.trans (hall i)
+  exact fun hall => hne (by
+    rw [← hout'_val]
+    exact ofDigits_eq_of_decode_eq hout'_lt hN_lt fun i => (hout'_dec i).symm.trans (hall i))
 
 /-! ### 5. Signed Addition: Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
@@ -977,7 +943,7 @@ theorem succProbability_tfheSignedAddDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ
       hcbk hksk => by
     have hB2 : 2 ≤ B := Nat.le_of_dvd (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩))
       (hEven hk)
-    have hmargin := margin_of_flat_ge hB2 (Nat.le_add_right _ _) (hflat_margin hk)
+    have hmargin := margin_of_flat_margin hB2 (Nat.le_add_right _ _) (hflat_margin hk)
     obtain ⟨out, ovf, hout_lt, hovf_lt, hout_dec, hovf_dec, hmod, hiff, _, _⟩ :=
       tfheSignedAdd_decode_correct B B_in b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
         (fun _ => hEven hk) (fun _ => hBd hk) s_in cbk ksk
@@ -1107,7 +1073,7 @@ theorem succProbability_tfheSignedAddDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hB2 : 2 ≤ B := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)
-  have hmargin := margin_of_flat_ge hB2 (Nat.le_add_right _ _) hflat_margin
+  have hmargin := margin_of_flat_margin hB2 (Nat.le_add_right _ _) hflat_margin
   unfold tfheSignedAddDecodeErrorGame
   dsimp only
   rw [ite_eq_right hk]
@@ -1139,8 +1105,10 @@ theorem succProbability_tfheSignedAddDecodeErrorGame_shift_eq_one
       rw [heq_b, Nat.mod_self] at heq
       omega
   simp only [signedAddFail, decide_eq_true_eq]
-  exact fun ⟨hs, _⟩ => not_vecDecode_of_ofDigits_ne hout'_lt hout'_eq
-    (Nat.mod_lt _ (pow_pos (by omega) k)) hne fun i => (hout'_dec i).symm.trans (hs i)
+  exact fun ⟨hs, _⟩ => hne (by
+    rw [← hout'_eq]
+    exact ofDigits_eq_of_decode_eq hout'_lt (Nat.mod_lt _ (pow_pos (by omega) k))
+      fun i => (hout'_dec i).symm.trans (hs i))
 
 /-! ### 6. Signed Comparison: Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
@@ -1193,7 +1161,7 @@ theorem succProbability_tfheSignedLtDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_
       hcbk hksk => by
     have hB2 : 2 ≤ B := Nat.le_of_dvd (Nat.zero_lt_of_lt (ha_lt ⟨0, Nat.pos_of_ne_zero hk⟩))
       (hEven hk)
-    have hmargin := margin_of_flat_ge hB2 (Nat.le_add_left _ _) (hflat_margin hk)
+    have hmargin := margin_of_flat_margin hB2 (Nat.le_add_left _ _) (hflat_margin hk)
     let mk (av : Fin k → Fin n → ZMod q) (ev : Fin k → ℤ) (vals : Fin k → ℕ) :=
       fun i => lweEncrypt (binarySecret q s_in) (av i)
         (((vals i * (q / (2 * B)) : ℕ) : ZMod q) + (ev i : ZMod q))
@@ -1319,7 +1287,7 @@ theorem succProbability_tfheSignedLtDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hB2 : 2 ≤ B := Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)
-  have hmargin := margin_of_flat_ge hB2 (Nat.le_add_left _ _) hflat_margin
+  have hmargin := margin_of_flat_margin hB2 (Nat.le_add_left _ _) hflat_margin
   unfold tfheSignedLtDecodeErrorGame
   dsimp only
   rw [ite_eq_right hk]

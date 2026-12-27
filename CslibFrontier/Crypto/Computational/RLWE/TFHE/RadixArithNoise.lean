@@ -103,13 +103,14 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.TFHE.succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one`: union bound,
   sub-Gaussian specialization, and exact `= 1` limb-`0` shift failure for `tfheRadixLt`.
 * `Cslib.Crypto.RLWE.TFHE.margin_of_flat_margin`,
+  `Cslib.Crypto.RLWE.TFHE.ofDigits_eq_of_decode_eq`,
   `Cslib.Crypto.RLWE.TFHE.toOuterMeasure_radixPairNoCin_le`,
   `Cslib.Crypto.RLWE.TFHE.radixSubgaussian_tails`,
   `Cslib.Crypto.RLWE.TFHE.validFDPBSKeys_of_parts`,
   `Cslib.Crypto.RLWE.TFHE.encryptsLimb_of_lweEncrypt`,
   `Cslib.Crypto.RLWE.TFHE.succProbability_radixPairErrorGame_shift_eq_one`: shared radix-pair
-  margin, outer-measure, sub-Gaussian tail, and shift-failure helpers reused by companion radix
-  noise modules.
+  margin, carry-buffer digit-uniqueness, outer-measure, sub-Gaussian tail, and shift-failure
+  helpers reused by companion radix noise modules.
 
 ## References
 
@@ -284,14 +285,15 @@ private theorem eq_div_mod_of_ofDigits_add {B k : ℕ} {s : Fin k → ℕ}
       rw [Nat.add_mul_div_left _ _ (pow_pos hBpos i.val), Nat.add_mul_mod_self_left]
     rw [hd, ← hr, Nat.ofDigits_ofFn_div_mod s hs i]
 
-/-- Derives the standard PBS noise margin from the flat-bucket margin whenever `2 ≤ B`. -/
+/-- Derives the standard PBS noise margin from any flat-bucket margin whose effective noise term
+`M` dominates `fullDomainPBSNoiseBound`, whenever `2 ≤ B`. -/
 theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
-    {B B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
+    {B M b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ}
     (hB2 : 2 ≤ B)
+    (hM : fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+      b_out ℓ_out ≤ M)
     (hflat :
-      2 * (2 * d * (2 * B_in +
-          fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-            b_out ℓ_out) + (2 * B - 1) * (d / B) * (q % (2 * B))) +
+      2 * (2 * d * M + (2 * B - 1) * (d / B) * (q % (2 * B))) +
         q * (1 + W) < q * (d / B)) :
     d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
       q * (1 + W) < d * q := by
@@ -304,10 +306,8 @@ theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     have := Nat.mod_lt d (by omega : 0 < B)
     have := Nat.le_mul_of_pos_right B hdB_pos
     linarith
-  have hpbs_le_M : pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks ≤
-      2 * B_in + fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-        b_out ℓ_out :=
-    (Nat.le_add_left _ _).trans (Nat.le_add_left _ _)
+  have hpbs_le_M : pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks ≤ M :=
+    (Nat.le_add_left _ _).trans hM
   by_cases hr : q % (2 * B) = 0
   · have hdvd : 2 * B ∣ q := Nat.dvd_of_mod_eq_zero hr
     have hflat0 : d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks) + q * (1 + W) <
@@ -345,6 +345,24 @@ theorem margin_of_flat_margin {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
     have hmul_lt := Nat.mul_lt_mul_of_pos_left hflat (by omega : 0 < B)
     have hrhs_le := Nat.mul_le_mul_right q hBmul_le
     nlinarith
+
+/-- Uniqueness of base-`B` digits reconstructed from `ZMod (2 * B)` residue classes with a carry
+buffer: if `∀ i, out i < B`, `N < B ^ k`, and every digit matches `(N / B ^ i.val) % B` modulo
+`2 * B`, then `Nat.ofDigits B (List.ofFn out) = N`. -/
+theorem ofDigits_eq_of_decode_eq {B k N : ℕ} {out : Fin k → ℕ}
+    (hout : ∀ i, out i < B) (hN : N < B ^ k)
+    (hdec : ∀ i : Fin k, (out i : ZMod (2 * B)) = (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))) :
+    Nat.ofDigits B (List.ofFn out) = N := by
+  obtain ⟨t, ht, ht_val⟩ := Nat.exists_ofDigits_ofFn hN
+  have heq : out = t := funext fun i => by
+    have hBpos : 0 < B := Nat.zero_lt_of_lt (hout i)
+    have hval := congrArg ZMod.val (hdec i)
+    have ho_lt : out i < 2 * B := lt_of_lt_of_le (hout i) (Nat.le_mul_of_pos_left _ two_pos)
+    have hm_lt : (N / B ^ i.val) % B < 2 * B :=
+      lt_of_lt_of_le (Nat.mod_lt _ hBpos) (Nat.le_mul_of_pos_left _ two_pos)
+    rw [ZMod.val_natCast_of_lt ho_lt, ZMod.val_natCast_of_lt hm_lt] at hval
+    rw [hval, ← ht_val, Nat.ofDigits_ofFn_div_mod t ht i]
+  rw [heq, ht_val]
 
 private theorem modulusSwitch_of_lweEncrypt {n q B B_err v : ℕ} {s_in : Fin n → Bool}
     {a : Fin n → ZMod q} {e : ℤ} (he : |e| ≤ (B_err : ℤ))
@@ -1336,7 +1354,8 @@ theorem succProbability_tfheRadixSubDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hmargin := margin_of_flat_margin
-    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hflat_margin
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0))
+    (Nat.le_add_left _ _) hflat_margin
   have hbudget := budget_of_flat_margin (Nat.le_add_left _ _) hflat_margin
   simp only [tfheRadixSubDecodeErrorGame, hk, ↓reduceIte]
   refine succProbability_radixPairErrorGame_shift_eq_one (q := q) (k := k) hk B B_in b_br b_ks
@@ -1558,7 +1577,8 @@ theorem succProbability_tfheRadixLtDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hmargin := margin_of_flat_margin
-    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0)) hflat_margin
+    (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left 1 _) ha0))
+    (Nat.le_add_left _ _) hflat_margin
   have hbudget := budget_of_flat_margin (Nat.le_add_left _ _) hflat_margin
   unfold tfheRadixLtDecodeErrorGame
   dsimp only

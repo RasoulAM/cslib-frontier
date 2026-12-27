@@ -7,16 +7,19 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixArithNoise
+public import CslibFrontier.Crypto.Computational.RLWE.TFHE.CircuitBootstrapNoise
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixDiv
+public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
+public import Mathlib.Probability.Moments.SubGaussian
 
+import CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixArithNoise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.Nat.OfDigits
 import Mathlib.Tactic.Ring
 
 /-!
-# Probabilistic Decoding-Error Games for TFHE Radix-`2 ^ w` Restoring Division
+# Probabilistic Decoding-Error Game for TFHE Radix-`2 ^ w` Restoring Division
 
 Companion to `CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixArithNoise` and
 `CslibFrontier.Crypto.Computational.RLWE.TFHE.RadixDiv`, defining a probabilistic decoding-error
@@ -43,8 +46,9 @@ noise-shift failure sharpness for `k`-limb unsigned restoring radix-`2 ^ w` divi
 3. **Exact `= 1` limb-`0` shift failure sharpness**: shifting limb `0` of `aErrLaw` by
    `((q / (2 * 2 ^ w) : ℕ) : ℤ)` increments `a_val` by `1` with zero extra rounding noise
    (via `Cslib.ForMathlib.Nat.ofDigits_ofFn_update_zero_succ`), forcing failure probability `1`
-   with no extra condition on `a` or `b` (both `b_val ≠ 0`, where `b_val * q + r = a_val` determines
-   `a_val`, and totalized `b_val = 0`, where `r = a_val`, strictly change).
+   aside from the operand digit bounds and `a 0 + 1 < 2 ^ w` (both `b_val ≠ 0`, where
+   `b_val * q + r = a_val` determines `a_val`, and totalized `b_val = 0`, where `r = a_val`,
+   strictly change).
 
 ## Scope
 
@@ -165,43 +169,6 @@ private abbrev divModFail {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d]
       ZMod.modulusSwitch (2 * B) ((res.2.get i).phase (binarySecret q s_in)) =
         (((expR / B ^ i.val) % B : ℕ) : ZMod (2 * B)))))
 
-private theorem ofDigits_eq_of_decode_eq {B k N : ℕ} {out : Fin k → ℕ}
-    (hout : ∀ i, out i < B) (hN : N < B ^ k)
-    (hdec : ∀ i : Fin k, (out i : ZMod (2 * B)) = (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))) :
-    Nat.ofDigits B (List.ofFn out) = N := by
-  cases k with
-  | zero => exact (by simpa only [pow_zero, Nat.lt_one_iff] using hN : N = 0).symm
-  | succ k =>
-    have hBpos : 0 < B := Nat.zero_lt_of_lt (hout ⟨0, Nat.succ_pos k⟩)
-    obtain ⟨t, ht, ht_val⟩ := Nat.exists_ofDigits_ofFn hN
-    have heq : out = t := funext fun i => by
-      have hval := congrArg ZMod.val (hdec i)
-      have ho_lt : out i < 2 * B := lt_of_lt_of_le (hout i) (Nat.le_mul_of_pos_left _ two_pos)
-      have hm_lt : (N / B ^ i.val) % B < 2 * B :=
-        lt_of_lt_of_le (Nat.mod_lt _ hBpos) (Nat.le_mul_of_pos_left _ two_pos)
-      simp only [ZMod.val_natCast, Nat.mod_eq_of_lt ho_lt, Nat.mod_eq_of_lt hm_lt] at hval
-      rw [hval, ← ht_val, Nat.ofDigits_ofFn_div_mod t ht i]
-    rw [heq, ht_val]
-
-private theorem divMod_margin_of_flat {n d q ℓ_br ℓ_ks ℓ_pf : ℕ}
-    {w B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ} (hw : w ≠ 0)
-    (hflat :
-      let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-        b_out ℓ_out
-      2 * (2 * d * (max B_in B_fd + 2 * B_fd) +
-          (2 * 2 ^ w - 1) * (d / 2 ^ w) * (q % (2 * 2 ^ w))) +
-        q * (1 + W) < q * (d / 2 ^ w)) :
-    d * (4 * pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks + q % 4) +
-      q * (1 + W) < d * q :=
-  margin_of_flat_margin (B_in := 0)
-    (by simpa using Nat.pow_le_pow_right two_pos (Nat.pos_of_ne_zero hw))
-    (flatMargin_mono (by
-      let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-        b_out ℓ_out
-      have h1 : B_fd ≤ max B_in B_fd + 2 * B_fd :=
-        (le_max_right B_in B_fd).trans (Nat.le_add_right _ _)
-      simpa only [mul_zero, zero_add] using h1) hflat)
-
 /-! ### 3. Union Bound, Sub-Gaussian Specialization, and Exact `= 1` Shift -/
 
 /-- Tail union bound on `tfheRadixDivModDecodeErrorGame`: every key, secret, operand, divisibility,
@@ -262,7 +229,9 @@ theorem succProbability_tfheRadixDivModDecodeErrorGame_le {n d q ℓ_br ℓ_ks �
       (hbk hw hk) (hpm hw hk) (hpb hw hk) (hks hw hk) ?_).trans_eq (by
         simp only [ENNReal.coe_add])
     intro s_in S a_A e_A a_B e_B cbk ksk hW hS' he_A he_B hcbk hksk
-    have hm := divMod_margin_of_flat hw (hflat_margin hw hk)
+    have hm := margin_of_flat_margin
+      (by simpa using Nat.pow_le_pow_right two_pos (Nat.pos_of_ne_zero hw))
+      ((le_max_right _ _).trans (Nat.le_add_right _ _)) (hflat_margin hw hk)
     have hfw := Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q
       (Nat.add_le_add_left hW 1)) _) (hflat_margin hw hk)
     obtain ⟨qd, rd, hq_lt, hr_lt, hq_dec, hr_dec, hdiv, hzero⟩ :=
@@ -356,7 +325,7 @@ theorem succProbability_tfheRadixDivModDecodeErrorGame_le_of_subgaussian
   by_cases hwk : w = 0 ∨ k = 0
   · refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
     simp [tfheRadixDivModDecodeErrorGame, hwk]
-  · obtain ⟨hw, hk⟩ := not_or.mp hwk
+  · obtain ⟨hw, -⟩ := not_or.mp hwk
     obtain ⟨hA', hB', hbk', hpm', hpb', hks'⟩ := radixSubgaussian_tails B_in B_br B_pf B_ks
       val_in μ_A μ_B σ_in val_bk μ_bk σ_bk val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
       (hsub_A hw) (hsub_B hw) (hsub_bk hw) (hsub_pm hw) (hsub_pb hw) (hsub_ks hw)
@@ -414,7 +383,9 @@ theorem succProbability_tfheRadixDivModDecodeErrorGame_shift_eq_one
     simp only [h0, pow_zero] at ha0
     omega
   have hwk : ¬ (w = 0 ∨ k = 0) := not_or.mpr ⟨hw, hk⟩
-  have hmargin := divMod_margin_of_flat hw hflat_margin
+  have hmargin := margin_of_flat_margin
+    (by simpa using Nat.pow_le_pow_right two_pos (Nat.pos_of_ne_zero hw))
+    ((le_max_right _ _).trans (Nat.le_add_right _ _)) hflat_margin
   unfold tfheRadixDivModDecodeErrorGame
   dsimp only
   rw [ite_eq_right hwk]
@@ -439,7 +410,7 @@ theorem succProbability_tfheRadixDivModDecodeErrorGame_shift_eq_one
   simp only [divModFail, decide_eq_true_eq]
   intro ⟨hq_eq, hr_eq⟩
   by_cases hb0 : Nat.ofDigits (2 ^ w) (List.ofFn b) = 0
-  · have hr_id := ofDigits_eq_of_decode_eq hr'_lt (by simpa only [hb0, ↓reduceIte] using ha_pow)
+  · have hr_id := ofDigits_eq_of_decode_eq hr'_lt ha_pow
       fun i => (hr'_dec i).symm.trans (by simpa only [hb0, ↓reduceIte] using hr_eq i)
     rw [(hzero' hb0).2, ha'_val] at hr_id
     omega
