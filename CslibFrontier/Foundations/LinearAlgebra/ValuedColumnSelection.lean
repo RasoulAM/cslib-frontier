@@ -22,6 +22,7 @@ with coefficients acting on the left.
 
 ## Main definitions
 
+* `Cslib.ForMathlib.Valuation.pivots` takes an explicit list of entries for tie breaking.
 * `Cslib.ForMathlib.Valuation.selectColumns` selects original labels by elimination.
 
 ## Main results
@@ -70,12 +71,12 @@ section
 variable [DecidableEq ι] [DecidableEq ρ]
 
 /-- Read a stored entry, defaulting to zero outside the input rectangle. -/
-private def readTable {α : Type*} [Zero α] (table : List ((ι × ρ) × α)) (i : ι) (r : ρ) : α :=
+@[expose] def readTable {α : Type*} [Zero α] (table : List ((ι × ρ) × α)) (i : ι) (r : ρ) : α :=
   (table.lookup (i, r)).getD 0
 
 /-- Reuse the same enumeration after each step. Cleared rows stay zero, so they cannot
 supply another nonzero pivot. Store the residuals before recursing. -/
-private def pivots (l : List (ι × ρ)) : ℕ → (ι → ρ → K) → Finset ι
+@[expose] def pivots (l : List (ι × ρ)) : ℕ → (ι → ρ → K) → Finset ι
   | 0, _ => ∅
   | n + 1, c =>
     match l.argmax (fun e => v (c e.1 e.2)) with
@@ -87,9 +88,10 @@ private def pivots (l : List (ι × ρ)) : ℕ → (ι → ρ → K) → Finset 
         let table := l.map fun e => (e, d e.1 e.2)
         insert p (pivots l n (readTable table))
 
-/-- Only `rows` can support nonzero entries of the input columns. Clearing one pivot row
+/-- An arbitrary enumeration, possibly with repetitions, selects a spanning family when
+only `rows` support nonzero entries of the input columns. Clearing one pivot row
 decreases this bound without changing the ambient module. -/
-private theorem pivots_spec (s : Finset ι) (l : List (ι × ρ))
+theorem pivots_spec (s : Finset ι) (l : List (ι × ρ))
     (hl : ∀ i r, (i, r) ∈ l ↔ i ∈ s) (n : ℕ) (rows : Finset ρ) (hr : rows.card = n)
     (c : ι → ρ → K) (hz : ∀ i ∈ s, ∀ r ∉ rows, c i r = 0) :
     let t := pivots v l n c
