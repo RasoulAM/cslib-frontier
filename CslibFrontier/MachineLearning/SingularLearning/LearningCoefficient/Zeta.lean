@@ -11,6 +11,7 @@ public import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient
 public import Mathlib.Analysis.Meromorphic.Order
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import CslibFrontier.Foundations.Analysis.Complex.MeromorphicOrder
+import CslibFrontier.Foundations.MeasureTheory.Function.Powers
 import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.MomentLayers
 import Mathlib.Analysis.SpecialFunctions.Gamma.Basic
 import Mathlib.Probability.Moments.ComplexMGF
@@ -155,21 +156,11 @@ theorem analyticAt_integral_cpow
   let a := max 0 (z.re + 1)
   have ha : z.re < a := lt_max_of_lt_right (by linarith)
   have hpos : Integrable (fun x => Real.exp (a * X x)) μ := by
-    have hm : AEMeasurable X μ := hK.log
-    apply (integrable_const (Real.exp (a * Real.log B))).mono'
-      (hm.const_mul a).exp.aestronglyMeasurable
-    filter_upwards [hp, hb] with x hx hx'
-    rw [Real.norm_of_nonneg (Real.exp_pos _).le]
-    exact Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_left (Real.log_le_log hx hx')
-      (le_max_left _ _))
+    apply ProbabilityTheory.integrable_exp_mul_of_le a (Real.log B) (le_max_left _ _) hK.log
+    exact (hp.and hb).mono fun _ hx => Real.log_le_log hx.1 hx.2
   have hmgf : (fun y : ℂ => ∫ x in ball w r, (K x : ℂ) ^ y) =
-      ProbabilityTheory.complexMGF X μ := by
-    funext y
-    apply integral_congr_ae
-    filter_upwards [hp] with x hx
-    rw [Complex.cpow_def_of_ne_zero (Complex.ofReal_ne_zero.mpr hx.ne'),
-      ← Complex.ofReal_log hx.le, mul_comm]
-    rfl
+      ProbabilityTheory.complexMGF X μ :=
+    funext fun y => integral_congr_ae (Cslib.ForMathlib.ae_cpow_eq_exp_mul_log hp y)
   rw [hmgf]
   apply ProbabilityTheory.analyticAt_complexMGF
   apply mem_interior_iff_mem_nhds.mpr

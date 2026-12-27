@@ -7,9 +7,12 @@ Authors: Richard Dodson
 module
 -- upstream: candidate
 
-public import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient
+public import Mathlib.Analysis.Calculus.FDeriv.Defs
+public import Mathlib.Analysis.SpecialFunctions.Pow.Complex
+public import Mathlib.MeasureTheory.Integral.Bochner.Set
+public import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.VolumeOrder
 public import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
-import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
+import CslibFrontier.MachineLearning.SingularLearning.LearningCoefficient.ExactPowerZeta
 import Mathlib.LinearAlgebra.Matrix.Diagonal
 
 /-!
@@ -30,6 +33,9 @@ corresponding unit vector in a compact segment while the function grew without b
 * `tendsto_log_sublevelVolume_of_weightedHomogeneous`: on every ball about the origin the
   ratio `log (sublevelVolume f 0 r ε) / log ε` converges to `(∑ i, wt i) / D`. This is
   the convergence hypothesis that `learningCoeff_add_separate` asks of one summand.
+* `eventually_sublevelVolume_eq_of_weightedHomogeneous` gives the exact small sublevel volumes.
+* `zeta_of_weightedHomogeneous` gives the entire remainder after removing the simple pole.
+* `hasVolumeOrder_of_weightedHomogeneous`: the logarithmic multiplicity is one.
 * `learningCoeff_of_weightedHomogeneous`: the coefficient at the origin is `(∑ i, wt i) / D`.
 
 For example `x ^ 2 + y ^ 4` has coefficient `3 / 4`, and `‖x‖ ^ 2` on `ι → ℝ` has
@@ -40,7 +46,7 @@ public section
 
 namespace Cslib.MachineLearning
 
-open Filter MeasureTheory
+open Filter MeasureTheory Metric
 open scoped ENNReal Topology
 
 variable {ι : Type*} [Fintype ι] {wt : ι → ℝ} {D r : ℝ} {f : (ι → ℝ) → ℝ}
@@ -122,16 +128,14 @@ private theorem weight_pos (hd : 0 < D) (hc : Continuous f) (hp : ∀ x ≠ 0, 0
   rw [h, hh t ht0 e] at hm
   exact (not_lt_of_ge hm) ((div_lt_iff₀ he).mp ht')
 
-/-- For a continuous weighted-homogeneous function of positive degree that is positive away from
-the origin, the logarithmic volume ratio converges to the sum of the weights divided by the
-degree, on every ball about the origin. -/
-theorem tendsto_log_sublevelVolume_of_weightedHomogeneous
+/-- The exact small-threshold volume law holds on every positive-radius ball. -/
+private theorem sublevelVolume_of_weightedHomogeneous
     (hd : 0 < D) (hc : Continuous f) (hp : ∀ x ≠ 0, 0 < f x)
-    (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x)
-    (hr : 0 < r) :
-    Tendsto (fun ε : ℝ => (sublevelVolume f 0 r ε).log / (Real.log ε : EReal))
-      (𝓝[>] 0) (𝓝 (((∑ i, wt i) / D : ℝ) : EReal)) := by
-  have hsmall := sublevel_inside_ball (weight_pos hd hc hp hh) hd hc hp hh hr
+    (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x) :
+    0 ≤ (∑ i, wt i) / D ∧ 0 < (volume {x | f x ≤ 1}).toReal ∧
+      ∀ r : ℝ, 0 < r → ∀ᶠ ε : ℝ in 𝓝[>] 0, sublevelVolume f 0 r ε =
+        ENNReal.ofReal (ε ^ ((∑ i, wt i) / D) * (volume {x | f x ≤ 1}).toReal) := by
+  have hw := weight_pos hd hc hp hh
   have h0 : f 0 = 0 := by
     have h := hh 2 (by norm_num) 0
     have h2 := Real.one_lt_rpow (show (1 : ℝ) < 2 by norm_num) hd
@@ -143,25 +147,69 @@ theorem tendsto_log_sublevelVolume_of_weightedHomogeneous
     (hc.continuousAt.preimage_mem_nhds (Iic_mem_nhds (h0 ▸ zero_lt_one)))
   have hf : V ≠ ⊤ := by
     have he : ∀ᶠ ε in 𝓝[>] (0 : ℝ), 0 < ε := self_mem_nhdsWithin
-    obtain ⟨ε, hε, hs⟩ := (he.and hsmall).exists
+    obtain ⟨ε, hε, hs⟩ := (he.and (sublevel_inside_ball hw hd hc hp hh zero_lt_one)).exists
     have h := (measure_mono (μ := volume) hs).trans_lt measure_ball_lt_top
     rw [volume_dilate hd hc hh hε] at h
     exact fun ht => h.ne (ENNReal.mul_eq_top.mpr
       (.inl ⟨(ENNReal.ofReal_pos.mpr (Real.rpow_pos_of_pos hε _)).ne', ht⟩))
+  refine ⟨div_nonneg (Finset.sum_nonneg fun i _ => (hw i).le) hd.le,
+    ENNReal.toReal_pos hV.ne' hf, fun r hr => ?_⟩
+  filter_upwards [sublevel_inside_ball hw hd hc hp hh hr, self_mem_nhdsWithin] with ε hs he
+  rw [sublevelVolume, Set.inter_eq_right.mpr hs, volume_dilate hd hc hh he,
+    ENNReal.ofReal_mul (Real.rpow_pos_of_pos he _).le, ENNReal.ofReal_toReal hf]
+
+/-- The unit sublevel has positive, finite volume. -/
+theorem volume_unit_sublevel_pos_of_weightedHomogeneous
+    (hd : 0 < D) (hc : Continuous f) (hp : ∀ x ≠ 0, 0 < f x)
+    (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x) :
+    0 < (volume {x | f x ≤ 1}).toReal := by
+  exact (sublevelVolume_of_weightedHomogeneous hd hc hp hh).2.1
+
+/-- On every ball around zero the small sublevel volumes are given by the unit sublevel
+volume times the threshold raised to the sum of the weights divided by the degree. -/
+theorem eventually_sublevelVolume_eq_of_weightedHomogeneous
+    (hd : 0 < D) (hc : Continuous f) (hp : ∀ x ≠ 0, 0 < f x)
+    (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x)
+    (hr : 0 < r) :
+    ∀ᶠ ε : ℝ in 𝓝[>] 0, sublevelVolume f 0 r ε =
+      ENNReal.ofReal (ε ^ ((∑ i, wt i) / D) * (volume {x | f x ≤ 1}).toReal) := by
+  exact (sublevelVolume_of_weightedHomogeneous hd hc hp hh).2.2 r hr
+
+/-- For a continuous weighted-homogeneous function of positive degree that is positive away from
+the origin, the logarithmic volume ratio converges to the sum of the weights divided by the
+degree, on every ball about the origin. -/
+theorem tendsto_log_sublevelVolume_of_weightedHomogeneous
+    (hd : 0 < D) (hc : Continuous f) (hp : ∀ x ≠ 0, 0 < f x)
+    (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x)
+    (hr : 0 < r) :
+    Tendsto (fun ε : ℝ => (sublevelVolume f 0 r ε).log / (Real.log ε : EReal))
+      (𝓝[>] 0) (𝓝 (((∑ i, wt i) / D : ℝ) : EReal)) := by
+  obtain ⟨_, hv, h⟩ := sublevelVolume_of_weightedHomogeneous hd hc hp hh
+  let V := volume {x | f x ≤ 1}
   let a := (∑ i, wt i) / D
   have ht := (Real.tendsto_log_nhdsGT_zero.const_div_atBot (Real.log V.toReal)).const_add a
   rw [add_zero] at ht
   apply (EReal.tendsto_coe.mpr ht).congr'
-  filter_upwards [hsmall, self_mem_nhdsWithin, nhdsWithin_le_nhds (Iio_mem_nhds zero_lt_one)]
-    with ε hs hε h1
+  filter_upwards [h r hr, self_mem_nhdsWithin, nhdsWithin_le_nhds (Iio_mem_nhds zero_lt_one)]
+    with ε hvol hε h1
   have he : 0 < ε := hε
-  have hv := ENNReal.toReal_pos hV.ne' hf
-  have hvol : sublevelVolume f 0 r ε = ENNReal.ofReal (ε ^ a * V.toReal) := by
-    rw [sublevelVolume, Set.inter_eq_right.mpr hs, volume_dilate hd hc hh he,
-      ENNReal.ofReal_mul (Real.rpow_pos_of_pos he a).le, ENNReal.ofReal_toReal hf]
   rw [hvol, ENNReal.log_ofReal_of_pos (by positivity), ← EReal.coe_div,
     Real.log_mul (by positivity) hv.ne', Real.log_rpow he, add_div,
     mul_div_cancel_right₀ _ (Real.log_neg he h1).ne]
+
+/-- A weighted-homogeneous loss positive away from zero has volume exponent given by the
+sum of the weights divided by the degree and logarithmic multiplicity one. -/
+theorem hasVolumeOrder_of_weightedHomogeneous (hd : 0 < D) (hc : Continuous f)
+    (hp : ∀ x ≠ 0, 0 < f x)
+    (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x) :
+    HasVolumeOrder f 0 ((∑ i, wt i) / D) 1 := by
+  obtain ⟨ha, hv, h⟩ := sublevelVolume_of_weightedHomogeneous hd hc hp hh
+  refine ⟨ha, Nat.one_pos, ?_⟩
+  filter_upwards [self_mem_nhdsWithin] with r hr
+  refine ⟨_, _, hv, le_rfl, ?_⟩
+  filter_upwards [h r hr] with ε he
+  rw [he, Nat.sub_self, pow_zero, mul_one, mul_comm]
+  exact ⟨le_rfl, le_rfl⟩
 
 /-- The local learning coefficient at the origin of a continuous weighted-homogeneous function of
 positive degree that is positive away from the origin is the sum of the weights divided by the
@@ -170,10 +218,29 @@ theorem learningCoeff_of_weightedHomogeneous (hd : 0 < D)
     (hc : Continuous f) (hp : ∀ x ≠ 0, 0 < f x)
     (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x) :
     learningCoeff f 0 = (((∑ i, wt i) / D : ℝ) : EReal) := by
-  have h (r : ℝ) (hr : 0 < r) : volumeExponent f 0 r = (((∑ i, wt i) / D : ℝ) : EReal) :=
-    (volumeExponent_eq _ _ _).trans
-      (tendsto_log_sublevelVolume_of_weightedHomogeneous hd hc hp hh hr).liminf_eq
-  exact le_antisymm (learningCoeff_le_iff.mpr fun r hr => (h r hr).le)
-    ((h 1 zero_lt_one).ge.trans (volumeExponent_le_learningCoeff _ _ zero_lt_one))
+  exact (hasVolumeOrder_of_weightedHomogeneous hd hc hp hh).learningCoeff_eq
+
+/-- In positive dimension the zeta integral has one simple pole at the negative volume
+exponent, with residue the exponent times the volume of the unit sublevel. -/
+theorem zeta_of_weightedHomogeneous [Nonempty ι]
+    (hd : 0 < D) (hc : Continuous f) (hp : ∀ x ≠ 0, 0 < f x)
+    (hh : ∀ t : ℝ, 0 < t → ∀ x, f (fun i => t ^ wt i * x i) = t ^ D * f x)
+    (hr : 0 < r) :
+    ∃ G : ℂ → ℂ, Differentiable ℂ G ∧ ∀ z : ℂ,
+      (IntegrableOn (fun x => (f x : ℂ) ^ z) (ball 0 r) ↔ -((∑ i, wt i) / D) < z.re) ∧
+      (-((∑ i, wt i) / D) < z.re → (∫ x in ball 0 r, (f x : ℂ) ^ z) =
+        G z + ((((∑ i, wt i) / D) * (volume {x | f x ≤ 1}).toReal : ℝ) : ℂ) /
+          (z + (((∑ i, wt i) / D : ℝ) : ℂ))) := by
+  have hl := div_pos (Finset.sum_pos (fun i _ => weight_pos hd hc hp hh i)
+    Finset.univ_nonempty) hd
+  have hv := volume_unit_sublevel_pos_of_weightedHomogeneous hd hc hp hh
+  obtain ⟨M, hM⟩ := (isCompact_closedBall (0 : ι → ℝ) r).bddAbove_image hc.continuousOn
+  have hB := (ae_restrict_mem (μ := volume) (measurableSet_ball (x := (0 : ι → ℝ)) (ε := r))).mono
+    (fun x hx => hM ⟨x, ball_subset_closedBall hx, rfl⟩)
+  have : IsFiniteMeasure (volume.restrict (ball (0 : ι → ℝ) r)) :=
+    isFiniteMeasure_restrict.mpr measure_ball_lt_top.ne
+  apply zeta_of_exact_power_sublevels _ hl hv hc.aemeasurable ⟨M, hB⟩
+  filter_upwards [eventually_sublevelVolume_eq_of_weightedHomogeneous hd hc hp hh hr] with ε he
+  rwa [Measure.restrict_apply' measurableSet_ball, Set.inter_comm]
 
 end Cslib.MachineLearning
