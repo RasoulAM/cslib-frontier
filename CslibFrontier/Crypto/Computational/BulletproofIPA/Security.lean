@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Crypto.Computational.BulletproofIPA.Scheme
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 import CslibFrontier.Crypto.Computational.BulletproofIPA.ForkCommon
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
@@ -1356,52 +1358,34 @@ private lemma honestRound1Prover_round1Accept_succ (setup : ℕ → PMF F.Desc)
       ∀ gw ∈ (ProbComp.eval (F.ipaSampleGensWord n d 2)).support,
       ∃ w : IPAWitness (ZMod (F.order d)) 2, witness n (d, gw) = w.toWord) :
     Game.succProbability (F.ipaRound1AcceptGame setup (F.honestRound1Prover witness) n) = 1 := by
-  refine ENNReal.coe_inj.mp ((Game.coe_succProbability_ennreal _).trans ?_)
-  simp only [ipaRound1AcceptGame, honestRound1Prover, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure, ProbComp.eval_pure, PMF.pure_bind, PMF.bind_apply]
-  have h1 : (1 : ℝ≥0∞) = ((setup n).bind fun d =>
-      (ProbComp.eval (F.ipaSampleGensWord n d 2)).bind fun gw =>
-        (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun _ => PMF.pure true) true := by
-    simp only [PMF.bind_apply, PMF.pure_apply_self, mul_one, PMF.tsum_coe]
-  rw [ENNReal.coe_one, h1]
-  simp only [PMF.bind_apply, PMF.pure_apply_self, mul_one]
-  refine tsum_congr fun d => ?_
-  by_cases hd : d ∈ (setup n).support
-  · congr 1; refine tsum_congr fun gw => ?_
-    by_cases hgw : gw ∈ (ProbComp.eval (F.ipaSampleGensWord n d 2)).support
-    · congr 1; refine tsum_congr fun x => ?_
-      obtain ⟨gens, rfl⟩ := F.mem_support_ipaSampleGensWord n d 2 hgw
-      obtain ⟨w, hwW⟩ := hw d hd _ hgw
-      have hcom : F.honestCommit2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)) =
-          F.encode d (ipaCommit gens w) := by
-        rw [hwW, F.honestCommit2Word_toWord]
-      have hrnd : F.honestCrossTerms2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)) =
-          (ipaCrossTerms (k := 0) gens w).toWord F d := by
-        rw [hwW, F.honestCrossTerms2Word_toWord]
-      have hfw : ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val =
-          (ipaFoldWitness (k := 0) w x).toWord := by
-        rw [hwW, ipaFoldWitnessWord_toWord (k := 0) w x]
-      have hw1 : wordToWitness (F.order d) 1
-          (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val) =
-          ipaFoldWitness (k := 0) w x := by
-        rw [hfw]; ext i <;> fin_cases i <;> simp [wordToWitness, IPAWitness.toWord]
-      have hlen :
-          (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val).a.length =
-            1 ∧
-          (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val).b.length =
-            1 := by rw [hfw]; simp [IPAWitness.toWord]
-      have hfold := ipaCommit_fold (k := 0) gens w x
-      have hok : F.ipaRound1AcceptProp d gens
-          (F.honestCommit2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)))
-          (F.honestCrossTerms2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)))
-          x (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val) :=
-        ⟨ipaCommit gens w, ipaCrossTerms (k := 0) gens w, hcom, hrnd, hlen.1, hlen.2,
-          by rwa [hw1]⟩
-      have hex : ∃ g : IPAGens (ZMod (F.order d)) (F.Carrier d) 2,
-          g.toWord F d = gens.toWord F d ∧ F.ipaRound1AcceptProp d g _ _ x _ := ⟨gens, rfl, hok⟩
-      simp [hex]
-    · simp [(PMF.apply_eq_zero_iff _ _).mpr hgw]
-  · simp [(PMF.apply_eq_zero_iff (setup n) d).mpr hd]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [ipaRound1AcceptGame, honestRound1Prover] with ⟨d, hd, gw, hgw, x, rfl⟩
+  obtain ⟨gens, rfl⟩ := F.mem_support_ipaSampleGensWord n d 2 hgw
+  obtain ⟨w, hwW⟩ := hw d hd _ hgw
+  have hcom : F.honestCommit2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)) =
+      F.encode d (ipaCommit gens w) := by
+    rw [hwW, F.honestCommit2Word_toWord]
+  have hrnd : F.honestCrossTerms2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)) =
+      (ipaCrossTerms (k := 0) gens w).toWord F d := by
+    rw [hwW, F.honestCrossTerms2Word_toWord]
+  have hfw : ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val =
+      (ipaFoldWitness (k := 0) w x).toWord := by
+    rw [hwW, ipaFoldWitnessWord_toWord (k := 0) w x]
+  have hw1 : wordToWitness (F.order d) 1
+      (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val) =
+      ipaFoldWitness (k := 0) w x := by
+    rw [hfw]; ext i <;> fin_cases i <;> simp [wordToWitness, IPAWitness.toWord]
+  have hlen :
+      (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val).a.length = 1 ∧
+      (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val).b.length = 1 := by
+    rw [hfw]; simp [IPAWitness.toWord]
+  have hfold := ipaCommit_fold (k := 0) gens w x
+  have hok : F.ipaRound1AcceptProp d gens
+      (F.honestCommit2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)))
+      (F.honestCrossTerms2Word d (gens.toWord F d) (witness n (d, gens.toWord F d)))
+      x (ipaFoldWitnessWord (F.order d) (witness n (d, gens.toWord F d)) x.val.val) :=
+    ⟨ipaCommit gens w, ipaCrossTerms (k := 0) gens w, hcom, hrnd, hlen.1, hlen.2, by rwa [hw1]⟩
+  classical exact decide_eq_true ⟨gens, rfl, hok⟩
 
 private lemma honestRound1Prover_treeExtractFail_zero (setup : ℕ → PMF F.Desc)
     (witness : ℕ → F.Desc × IPAGensWord → IPAWitnessWord) (n : ℕ)
@@ -1410,45 +1394,31 @@ private lemma honestRound1Prover_treeExtractFail_zero (setup : ℕ → PMF F.Des
       ∃ w : IPAWitness (ZMod (F.order d)) 2, witness n (d, gw) = w.toWord) :
     Game.succProbability (F.ipaTreeExtractFailGame setup (F.honestRound1Prover witness) n) =
       0 := by
-  classical
-  refine ENNReal.coe_inj.mp ((Game.coe_succProbability_ennreal _).trans ?_)
-  rw [ENNReal.coe_zero]
-  simp only [ipaTreeExtractFailGame, proverToStepAdversary, honestRound1Prover,
-    PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.bind_bind, PMF.pure_bind, PMF.bind_apply]
-  refine tsum_eq_zero_iff.mpr fun d => ?_
-  by_cases hd : d ∈ (setup n).support
-  · refine mul_eq_zero_of_right _ (tsum_eq_zero_iff.mpr fun gw => ?_)
-    by_cases hgw : gw ∈ (ProbComp.eval (F.ipaSampleGensWord n d 2)).support
-    · refine mul_eq_zero_of_right _ (tsum_eq_zero_iff.mpr fun xs => ?_)
-      refine mul_eq_zero_of_right _ ?_
-      obtain ⟨gens, rfl⟩ := F.mem_support_ipaSampleGensWord n d 2 hgw
-      obtain ⟨w, hwW⟩ := hw d hd _ hgw
-      simp only [List.getD_cons_zero, List.getD_cons_succ, PMF.pure_apply]
-      split_ifs with htr
-      · exfalso
-        obtain ⟨_, _, ⟨_, _, x, hx, _, _, _, _, hch, _, _⟩, hrel⟩ := of_decide_eq_true htr.symm
-        have hxv (j : Fin 4) : xs.getD j.val 0 % F.order d = (x j).val.val := by
-          have hchj := hch j
-          have hv : ((xs.getD j.val 0 % F.order d : ℕ) : ZMod (F.order d)) = (x j).val := by
-            fin_cases j <;> simpa [ZMod.natCast_mod] using hchj
-          exact ((congrArg ZMod.val hv).symm.trans
-            (ZMod.val_natCast_of_lt (Nat.mod_lt _ (F.prime_order d).pos))).symm
-        have hwf (j : Fin 4) : ipaFoldWitnessWord (F.order d)
-            (witness n (d, gens.toWord F d)) (xs.getD j.val 0 % F.order d) =
-            (ipaFoldWitness (k := 0) w (x j)).toWord := by
-          rw [hxv j, hwW, ipaFoldWitnessWord_toWord (k := 0) w (x j)]
-        have hxv0 := hxv 0; have hxv1 := hxv 1; have hxv2 := hxv 2; have hxv3 := hxv 3
-        have hwf0 := hwf 0; have hwf1 := hwf 1; have hwf2 := hwf 2; have hwf3 := hwf 3
-        simp only [Fin.val_zero, Fin.val_one, Fin.val_two] at hxv0 hxv1 hxv2 hwf0 hwf1 hwf2
-        change xs.getD 3 0 % F.order d = (x 3).val.val at hxv3
-        change ipaFoldWitnessWord (F.order d) _ (xs.getD 3 0 % F.order d) = _ at hwf3
-        rw [hwf0, hwf1, hwf2, hwf3, hxv0, hxv1, hxv2, hxv3, F.ipaExtractStepWord_of_foldWitness d
-          (k := 0) x hx w (fun j => ipaFoldWitness (k := 0) w (x j)) (fun _ => rfl)] at hrel
-        simp [IPAExtractResultWord.relation?] at hrel
-      · rfl
-    · exact mul_eq_zero_of_left ((PMF.apply_eq_zero_iff _ _).mpr hgw) _
-  · exact mul_eq_zero_of_left ((PMF.apply_eq_zero_iff (setup n) d).mpr hd) _
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [ipaTreeExtractFailGame, proverToStepAdversary, honestRound1Prover]
+    with ⟨d, hd, gw, hgw, _, ⟨xs, _, rfl⟩, rfl⟩
+  obtain ⟨gens, rfl⟩ := F.mem_support_ipaSampleGensWord n d 2 hgw
+  obtain ⟨w, hwW⟩ := hw d hd _ hgw
+  simp only [List.getD_cons_zero, List.getD_cons_succ, decide_eq_false_iff_not]
+  rintro ⟨_, _, ⟨_, _, x, hx, _, _, _, _, hch, _, _⟩, hrel⟩
+  have hxv (j : Fin 4) : xs.getD j.val 0 % F.order d = (x j).val.val := by
+    have hchj := hch j
+    have hv : ((xs.getD j.val 0 % F.order d : ℕ) : ZMod (F.order d)) = (x j).val := by
+      fin_cases j <;> simpa [ZMod.natCast_mod] using hchj
+    exact ((congrArg ZMod.val hv).symm.trans
+      (ZMod.val_natCast_of_lt (Nat.mod_lt _ (F.prime_order d).pos))).symm
+  have hwf (j : Fin 4) : ipaFoldWitnessWord (F.order d)
+      (witness n (d, gens.toWord F d)) (xs.getD j.val 0 % F.order d) =
+      (ipaFoldWitness (k := 0) w (x j)).toWord := by
+    rw [hxv j, hwW, ipaFoldWitnessWord_toWord (k := 0) w (x j)]
+  have hxv0 := hxv 0; have hxv1 := hxv 1; have hxv2 := hxv 2; have hxv3 := hxv 3
+  have hwf0 := hwf 0; have hwf1 := hwf 1; have hwf2 := hwf 2; have hwf3 := hwf 3
+  simp only [Fin.val_zero, Fin.val_one, Fin.val_two] at hxv0 hxv1 hxv2 hwf0 hwf1 hwf2
+  change xs.getD 3 0 % F.order d = (x 3).val.val at hxv3
+  change ipaFoldWitnessWord (F.order d) _ (xs.getD 3 0 % F.order d) = _ at hwf3
+  rw [hwf0, hwf1, hwf2, hwf3, hxv0, hxv1, hxv2, hxv3, F.ipaExtractStepWord_of_foldWitness d
+    (k := 0) x hx w (fun j => ipaFoldWitness (k := 0) w (x j)) (fun _ => rfl)] at hrel
+  simp [IPAExtractResultWord.relation?] at hrel
 
 /-- On an honest length-`2` witness oracle, `ipaRound1AcceptGame` succeeds with probability `1`
 and `ipaTreeExtractFailGame` fails with probability `0`, so `ipaTreeExtractSuccGame` succeeds with
