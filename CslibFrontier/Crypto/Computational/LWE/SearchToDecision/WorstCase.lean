@@ -26,6 +26,7 @@ import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Probability.Product.Reindex
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Classical prime-modulus LWE good-secret amplification and worst-case search-to-decision
@@ -971,12 +972,10 @@ private theorem distinguishingGame_rerandomizeExact_real {n m q : ℕ} [Fact (Na
       distinguishingGame (realEnsemble (fun _ => n) (fun _ => m) (fun _ => q) (fun _ => noise) 0)
         (adversary κ) := by
   simp only [distinguishingGame_eq_bind, fixedSecretEnsemble, realEnsemble, publicMatrixLaw,
-    sampleLaw, rerandomizeDistinguisherExact, pmf_norm, eval_replicate_uniformModNat,
+    sampleLaw, rerandomizeDistinguisherExact, eval_replicate_uniformModNat,
     decodeZModRows_encMatrix, encodeNatRows_shiftRerandomizeRows_nil,
-    rerandomizeSecret_publicMatrix, PMF.bind_map, Function.comp_def]
-  simp_rw [PMF.bind_comm (PMF.pi fun _ : Fin m => noise) (PMF.uniformOfFintype (Fin n → ZMod q))]
-  rw [PMF.bind_comm (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod q)))
-      (PMF.uniformOfFintype (Fin n → ZMod q))]
+    rerandomizeSecret_publicMatrix, rhl_inline]
+  rhl_swap left x to_front
   exact PMF.uniformOfFintype_bind_equiv (Equiv.addLeft s)
     (fun s' => (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod q))).bind fun A =>
       (PMF.pi fun _ : Fin m => noise).bind fun e =>
@@ -1200,29 +1199,12 @@ private theorem succProbability_fixedSecretSearchGame_rerandomizeSearchExact {n 
       Game.succProbability
         (fixedSecretSearchGame n m q noise s (rerandomizeSearchExact n m q solver)) := by
   refine ENNReal.toNNReal_mono (PMF.apply_ne_top _ _) ?_
-  rw [show searchGame n m q noise solver = (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun s' =>
-      (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod q))).bind fun A =>
-        (PMF.pi fun _ : Fin m => noise).bind fun e =>
-          (ProbComp.eval (solver (encMatrix m (n + 1) q (publicMatrix A (s + s') e)))).bind
-            fun guessWord => PMF.pure (decide (guessWord = encZModVec n q (s + s'))) by
-      simp only [searchGame, pmf_norm]
-      exact (PMF.uniformOfFintype_bind_equiv (Equiv.addLeft s) _).symm,
-    show fixedSecretSearchGame n m q noise s (rerandomizeSearchExact n m q solver) =
-      (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun s' =>
-        (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod q))).bind fun A =>
-          (PMF.pi fun _ : Fin m => noise).bind fun e =>
-            (ProbComp.eval (solver (encMatrix m (n + 1) q (publicMatrix A (s + s') e)))).bind
-              fun guessWord => PMF.pure (decide (encodeNatVec
-                (subVecModNat n q (decodeZModVecRows q guessWord)
-                  (List.ofFn fun j => (s' j).val)) = encZModVec n q s)) by
-      simp only [fixedSecretSearchGame, sampleLaw, rerandomizeSearchExact, pmf_norm,
-        eval_replicate_uniformModNat, decodeZModRows_encMatrix,
-        encodeNatRows_shiftRerandomizeRows_nil, rerandomizeSecret_publicMatrix, PMF.bind_map,
-        Function.comp_def]
-      simp_rw [PMF.bind_comm (PMF.pi fun _ : Fin m => noise)
-        (PMF.uniformOfFintype (Fin n → ZMod q))]
-      rw [PMF.bind_comm (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod q)))
-          (PMF.uniformOfFintype (Fin n → ZMod q))]]
+  dsimp only [searchGame, fixedSecretSearchGame, sampleLaw, rerandomizeSearchExact, PMF.map,
+    Function.comp_def]
+  simp only [eval_replicate_uniformModNat, decodeZModRows_encMatrix,
+    encodeNatRows_shiftRerandomizeRows_nil, rerandomizeSecret_publicMatrix, rhl_inline]
+  rhl_swap right x to_front
+  conv_lhs => rw [← PMF.uniformOfFintype_bind_equiv (Equiv.addLeft s)]
   refine Probability.PMF.bind_apply_mono_on_support _ true fun s' _ =>
     Probability.PMF.bind_apply_mono_on_support _ true fun A _ =>
     Probability.PMF.bind_apply_mono_on_support _ true fun e _ =>

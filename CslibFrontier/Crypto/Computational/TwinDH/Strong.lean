@@ -25,7 +25,7 @@ import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
 
 /-!
@@ -843,23 +843,18 @@ theorem succProbability_strongTwinDHWordExp_zeroGuesser (n : ℕ) (d : F.Desc) :
     · simp only [hy, ↓reduceIte, eq_comm, mul_eq_zero, or_false]
       rw [Cslib.Probability.PMF.bind_bind_pure_decide_eq_and_decide_eq_apply_true]
       simp [u, PMF.uniformOfFintype_apply, ZMod.card, ENNReal.mul_inv, pow_two]
-  have hcomm :
-      (F.strongTwinDHWordExperiment n d F.strongTwinDHZeroGuesser) true =
-        (u.bind fun y => u.bind fun x₁ => u.bind fun x₂ =>
-          PMF.pure (decide (0 = x₁ * y) && decide (0 = x₂ * y))) true := by
-    simp only [strongTwinDHWordExperiment, strongTwinDHZeroGuesser, ProbOracleComp.run_pure,
-      ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, PMF.pure_bind,
-      encTwinDHResponse.injective.eq_iff, TwinDHResponse.mk.injEq, hzero_enc,
-      (F.encode_injective d).eq_iff,
-      (F.toPrimeOrderGroupFamily.smul_generator_injective d).eq_iff, Bool.decide_and]
-    congr 1
-    pmf_swap
   have hsum :
       (F.strongTwinDHWordExperiment n d F.strongTwinDHZeroGuesser) true =
         (q : ℝ≥0∞)⁻¹ * (1 + ((q - 1 : ℕ) : ℝ≥0∞) * ((q : ℝ≥0∞) ^ 2)⁻¹) := by
-    rw [hcomm, PMF.bind_apply, tsum_fintype]
-    simp only [u, PMF.uniformOfFintype_apply, ZMod.card, hinner, ← Finset.mul_sum,
-      ← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : ZMod q)), ↓reduceIte]
+    simp only [strongTwinDHWordExperiment, strongTwinDHZeroGuesser, ProbComp.eval_uniform,
+      rhl_inline, encTwinDHResponse.injective.eq_iff, TwinDHResponse.mk.injEq, hzero_enc,
+      (F.encode_injective d).eq_iff,
+      (F.toPrimeOrderGroupFamily.smul_generator_injective d).eq_iff, Bool.decide_and]
+    rhl_swap left y to_front
+    rw [PMF.bind_apply, tsum_fintype]
+    dsimp only [u, q] at hinner ⊢
+    simp only [PMF.uniformOfFintype_apply, ZMod.card, hinner, ← Finset.mul_sum,
+      ← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : ZMod (F.order d))), ↓reduceIte]
     rw [Finset.sum_congr rfl fun _ hy => ite_eq_right_iff.mpr fun h0 =>
           ((Finset.mem_erase.mp hy).1 h0).elim,
       Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ,

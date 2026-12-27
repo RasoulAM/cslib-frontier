@@ -21,6 +21,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.StatisticalDistance.Product
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Uniform-Exponent Coupling and Identical-Until-Bad Trace Equivalence for Waters IBE
@@ -1189,7 +1190,7 @@ theorem watersDBDHDistinguisherUnifGame_eq_watersOutcome (P : PairingGroupFamily
   let q := P.G₀.order (d n)
   let m := Cslib.Probability.dyadicSize (M_bound n)
   dsimp only [watersDBDHDistinguisherUnifGame, watersOutcomePMF]
-  simp only [PMF.bind_bind]
+  simp only [rhl_inline]
   refine congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b =>
     congrArg (PMF.bind _) (funext fun c => ?_)))
   have hbody kIdx xH xT yH yT := PMF.ext_bool
@@ -1214,19 +1215,11 @@ theorem watersDBDHDistinguisherUnifGame_eq_watersOutcome (P : PairingGroupFamily
   dsimp only [F, q, m] at hrelabel
   simp_rw [hrelabel]
   simp only [PMF.map, Function.comp_def]
-  have swap3 {α β γ δ ε : Type} (p1 : PMF α) (p2 : PMF β) (p3 : PMF γ) (p4 : PMF δ)
-      (f : α → β → γ → δ → PMF ε) :
-      (p1.bind fun x1 => p2.bind fun x2 => p3.bind fun x3 => p4.bind fun x4 => f x1 x2 x3 x4) =
-        p4.bind fun x4 => p1.bind fun x1 => p2.bind fun x2 => p3.bind fun x3 => f x1 x2 x3 x4 :=
-    (congrArg (PMF.bind p1) (funext fun x1 =>
-      (congrArg (PMF.bind p2) (funext fun x2 => PMF.bind_comm p3 p4 (f x1 x2))).trans
-        (PMF.bind_comm p2 p4 fun x2 x4 => p3.bind fun x3 => f x1 x2 x3 x4))).trans
-      (PMF.bind_comm p1 p4 fun x1 x4 => p2.bind fun x2 => p3.bind fun x3 => f x1 x2 x3 x4)
-  rw [swap3]
+  rhl_swap left zH to_front
   refine congrArg (PMF.bind _) (funext fun zH => ?_)
-  rw [swap3]
+  rhl_swap left zT to_front
   refine congrArg (PMF.bind _) (funext fun zT => ?_)
-  rw [swap3]
+  rhl_swap left x to_front
   refine congrArg (PMF.bind _) (funext fun r => ?_)
   cases r.win <;> simp only [Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte,
     PMF.bind_const]
