@@ -7,6 +7,7 @@ Authors: Phillipp Schoppmann
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Smudging
 public import CslibFrontier.Crypto.Game
@@ -37,6 +38,10 @@ corollaries over the shared-key transcript laws in
   `Cslib.Crypto.RLWE.ThresholdFHE.multiReplicated_closeTo`: uniform `Q * smudgingError d B_e B_sm`
   corollaries of `partialDecrypt_multi_closeTo` and `replicated_partialDecrypt_multi_closeTo` from
   `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation`.
+* `Cslib.Crypto.RLWE.ThresholdFHE.multiAdditive_closeTo_smudgingError`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.multiShamir_closeTo_smudgingError`: heterogeneous `ℝ≥0`
+  `smudgingError`-sum corollaries of `partialDecrypt_multi_closeTo` and
+  `Cslib.Crypto.RLWE.ThresholdFHE.multiShamir_closeTo`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.polySmudging_advantage_eq_of_le`,
   `Cslib.Crypto.RLWE.ThresholdFHE.polySmudging_advantage_eq_one_of_ge`,
   `Cslib.Crypto.RLWE.ThresholdFHE.multiAdditive_zeroSmudging_advantage_eq_one`,
@@ -49,8 +54,10 @@ Covers static, non-adaptive, passive (honest-but-curious) transcripts for fixed 
 authorized coalition `S`, and unauthorized coalition `C`. The underlying `Q`-ciphertext transcript
 laws (`multiAdditiveReal`, `multiAdditiveSim`, `multiReplicatedReal`, `multiReplicatedSim`) and
 heterogeneous sum bounds (`partialDecrypt_multi_closeTo`, `replicated_partialDecrypt_multi_closeTo`)
-live in `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation`, where the ideal
-simulators are `noncomputable` `PMF`s with no PPT efficiency witness. `smudgingError`, the uniform
+live in `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation` (and the Shamir laws and
+`multiShamir_closeTo` in `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir`), where the
+ideal simulators are `noncomputable` `PMF`s with no PPT efficiency witness, `cts` and coalitions are
+fixed non-adaptively, and real transcripts sample fresh uniform shares of `s`. `smudgingError`, the
 `smudgingError` corollaries, and the tightness / `B_sm = 0` witnesses are original formalization
 infrastructure building on the cited papers; primary PDFs were not locally inspected for internal
 theorem or section locators, and no `CslibFrontierResults/` entries are claimed.
@@ -118,6 +125,53 @@ theorem multiAdditive_closeTo {d q n Q B_e B_sm : ℕ} [NeZero q]
       (((Q : ℝ≥0) * smudgingError d B_e B_sm : ℝ≥0) : ℝ≥0∞) :=
   (partialDecrypt_multi_closeTo (B_sm := B_sm) scale s cts targets errs (fun _ => B_e)
     hphase he C hC).mono (sum_const_smudgingError Q d B_e B_sm).le
+
+/-- Heterogeneous `Q`-ciphertext shared-key additive simulation in `ℝ≥0` `smudgingError` form:
+`CloseTo` distance is at most `∑ k : Fin Q, smudgingError d (B_e k) B_sm`. -/
+theorem multiAdditive_closeTo_smudgingError {d q n Q B_sm : ℕ} [NeZero q]
+    (scale : ℤ) (s : Negacyclic (ZMod q) d)
+    (cts : Fin Q → Ciphertext d q) (targets : Fin Q → Negacyclic (ZMod q) d)
+    (errs : Fin Q → Negacyclic ℤ d) (B_e : Fin Q → ℕ)
+    (hphase : ∀ k : Fin Q, (cts k).phase s = targets k + castPoly (scale • errs k))
+    (he : ∀ k : Fin Q, ∀ j : Fin d, |(errs k).coeffs j| ≤ (B_e k : ℤ))
+    (C : Finset (Fin n)) (hC : C ≠ Finset.univ) :
+    CloseTo (multiAdditiveReal scale B_sm s cts C)
+      (multiAdditiveSim scale B_sm cts targets C hC)
+      (∑ k : Fin Q, smudgingError d (B_e k) B_sm : ℝ≥0) := by
+  refine (partialDecrypt_multi_closeTo (B_sm := B_sm) scale s cts targets errs B_e
+    hphase he C hC).mono ?_
+  simp only [← coe_smudgingError, ENNReal.ofReal_coe_nnreal]
+  have hsum : (∑ x : Fin Q, (smudgingError d (B_e x) B_sm : ℝ≥0∞)) =
+      ((∑ k : Fin Q, smudgingError d (B_e k) B_sm : ℝ≥0) : ℝ≥0∞) := by
+    push_cast
+    rfl
+  exact hsum.le
+
+/-- Heterogeneous `Q`-ciphertext shared-key Shamir simulation in `ℝ≥0` `smudgingError` form:
+`CloseTo` distance is at most
+`∑ k : Fin Q, smudgingError ((S \ C).card * d * n.factorial ^ 2) (B_e k) B_sm`. -/
+theorem multiShamir_closeTo_smudgingError {d q k n Q B_sm : ℕ} [Fact q.Prime]
+    (hkn : k < n) (hnq : n < q) (scale : ℤ)
+    (s : Negacyclic (ZMod q) d) (cts : Fin Q → Ciphertext d q)
+    (targets : Fin Q → Negacyclic (ZMod q) d) (errs : Fin Q → Negacyclic ℤ d)
+    (B_e : Fin Q → ℕ) (S C L : Finset (Fin n)) (hCL : C ⊆ L) (hL : L.card = k)
+    (hphase : ∀ cIdx : Fin Q, (cts cIdx).phase s = targets cIdx + castPoly (scale • errs cIdx))
+    (herr : ∀ cIdx : Fin Q, ∀ j : Fin d, |(errs cIdx).coeffs j| ≤ (B_e cIdx : ℤ)) :
+    CloseTo (multiShamirReal hkn hnq scale B_sm s cts S C)
+      (multiShamirSim hkn hnq scale B_sm cts targets S C L hCL)
+      (∑ cIdx : Fin Q, smudgingError ((S \ C).card * d * Nat.factorial n ^ 2) (B_e cIdx) B_sm :
+        ℝ≥0) := by
+  refine (multiShamir_closeTo hkn hnq scale B_sm s cts targets errs B_e S C L hCL hL
+    hphase herr).mono ?_
+  have hsum : (∑ cIdx : Fin Q,
+      (((((S \ C).card * d * Nat.factorial n ^ 2 * B_e cIdx : ℕ) : ℝ≥0) /
+        (2 * (B_sm : ℝ≥0) + 1) : ℝ≥0) : ℝ≥0∞)) =
+      ((∑ cIdx : Fin Q, smudgingError ((S \ C).card * d * Nat.factorial n ^ 2) (B_e cIdx) B_sm :
+        ℝ≥0) : ℝ≥0∞) := by
+    simp only [smudgingError]
+    push_cast
+    rfl
+  exact hsum.le
 
 /-- Uniform `Q`-ciphertext shared-key replicated-SS simulation: `CloseTo` distance is at most
 `Q * smudgingError d B_e B_sm`. -/
