@@ -111,6 +111,23 @@ register_result "sh-implies-sharp-sh" where
     the encoded input length. The polynomial bit-length bound for the count lets the positivity \
     test preserve the exponent power."
 
+register_result "rsh-implies-rsharp-sh" where
+  title := "Randomized decision SH implies randomized counting SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Deterministic decision-to-counting implication (background)",
+      locator := "arXiv:2611.02650v2, §2, p. 5" }
+  ]
+  theorems := [Cslib.Complexity.rSH.rSharpSH]
+  scope := "For seeded multitape machines on native binary CNF inputs (encCNF), a linear-time \
+    positivity test on the returned binary count (encNat) decides satisfiability whenever the \
+    count is correct. The test preserves the error bound of one third, and the counter's clock \
+    bounds the cost of reading its output even on incorrect seeds. Both hypotheses measure \
+    occurring variables plus clauses plus literal occurrences and allow polynomial overhead in \
+    the encoded input length."
+
 register_result "sh-exponent-transfer" where
   title := "Exponent transfer under the Satisfiability Hypothesis"
   topic := "fine-grained complexity"

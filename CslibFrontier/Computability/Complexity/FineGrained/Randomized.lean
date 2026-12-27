@@ -83,6 +83,8 @@ promise-problem runtime bounds:
 * `Cslib.Complexity.computableInO_amplifySeededMajority`: a seed-length certificate, verifier
   clock, and pointwise error bound for input-dependent repetition.
 * `Cslib.Complexity.ComputesWithErrorInTimeO.of_reduction`: exact-output preprocessing.
+* `Cslib.Complexity.ComputesWithErrorInTimeO.solvesWithError_of_linear_postprocess`: a linear
+  Boolean readout turns exact-output computations into promise solvers at the same time bound.
 * `Cslib.Complexity.SolvesWithErrorInTimeO.of_promiseReduction`: preserve the error profile
   along a deterministic promise reduction, including the cost of the reduced encoded input.
 * `Cslib.Complexity.rSatExponent_le_rpSatExponent`,
@@ -372,6 +374,34 @@ At most an `ε` fraction of those seeds return a value different from `f a`. -/
     ComputableInOWithOutput V (encProd enc encBits) encOut Tv Sv ∧
     (∀ a w, w.length = ℓ a → ((enc a).length + Tℓ a + Tv (a, w) : ℝ) ≤ c * T a + c) ∧
     ∀ a, (acceptCount (fun p => V p != f p.1) a (ℓ a) : ℝ) ≤ ε * (2 : ℝ) ^ ℓ a
+
+/-- A linear Boolean readout of the correct value gives a randomized promise solver. A seed
+with a correct output gives a correct decision. The verifier's time bounds the length read by
+the postprocessor on every seed, including seeds with incorrect outputs. -/
+theorem ComputesWithErrorInTimeO.solvesWithError_of_linear_postprocess
+    [DecidableEq β] {f : α → β} {Q : PromiseProblem α} {E : ErrorModel} {T : α → ℝ} {ε : ℝ}
+    (h : ComputesWithErrorInTimeO f enc encB ε T) {g : β → Bool} {d : ℕ}
+    (hg : ComputableInDegree g encB encBool 1 d)
+    (hyes : ∀ a ∈ Q.yes, g (f a) = true) (hno : ∀ a ∈ Q.no, g (f a) = false)
+    (hε : ε ≤ E.yesErr ∧ ε ≤ E.noErr) : SolvesWithErrorInTimeO Q enc E T := by
+  obtain ⟨ℓ, V, Tℓ, Sℓ, Tv, Sv, c, hℓ, hV, ht, herr⟩ := h
+  have hbad (a : α) (b : Bool) (hb : g (f a) = b) (e : ℝ) (he : ε ≤ e) :
+      (acceptCount (fun x => g (V x) != b) a (ℓ a) : ℝ) ≤ e * (2 : ℝ) ^ ℓ a := by
+    have hle : acceptCount (fun x => g (V x) != b) a (ℓ a) ≤
+        acceptCount (fun x => V x != f x.1) a (ℓ a) := by
+      unfold acceptCount
+      apply Finset.card_le_card
+      intro w hw
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, bne_iff_ne] at hw ⊢
+      exact mt (fun hEq => (congrArg g hEq).trans hb) hw
+    exact ((Nat.cast_le.mpr hle).trans (herr a)).trans
+      (mul_le_mul_of_nonneg_right he (by positivity))
+  refine ⟨ℓ, fun x => g (V x), Tℓ, Sℓ, Tv, Sv, c, hℓ,
+    (ComputableInOWithOutput.of_linear hg).comp_linear hV, ht, ?_, ?_⟩
+  · intro a ha
+    simpa only [Bool.bne_true] using hbad a true (hyes a ha) _ hε.1
+  · intro a ha
+    simpa only [Bool.bne_false] using hbad a false (hno a ha) _ hε.2
 
 /-- `Q` is solved with error profile `E` within time `2 ^ (δ * μ a) · poly(L)`. -/
 @[expose] def SolvesWithErrorInExpTime (Q : PromiseProblem α) (enc : α ↪ List Bool)

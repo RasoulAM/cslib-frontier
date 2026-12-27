@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedPower
 public import CslibFrontier.Computability.Complexity.FineGrained.SharpSatisfiabilityHypothesis
 import CslibFrontier.Computability.Complexity.FineGrained.Bounds
 import CslibFrontier.Computability.Complexity.FineGrained.CountingPowerSearch
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Degree.Linear
 
 /-!
 # The randomized Satisfiability Hypothesis
@@ -34,6 +35,7 @@ leaf counts after plurality amplification.
 ## Main results
 
 * `Cslib.Complexity.rSH.sh`: randomized SH implies deterministic SH.
+* `Cslib.Complexity.rSH.rSharpSH`: randomized decision SH implies randomized counting SH.
 * `Cslib.Complexity.rSH_iff_KSAT`: the fixed-width formula-size formulation.
 * `Cslib.Complexity.rSH_iff_WeakRKETH` and `Cslib.Complexity.rSH_iff_WeakRETH`: the
   fixed-width variable-count equivalences.
@@ -201,6 +203,21 @@ seed and includes a polynomial in the original binary encoding length. -/
   ∀ p : ℝ, 0 < p → p < 1 →
     ¬ComputesWithErrorInPowerExpTime SharpSAT encCNF encNat (1 / 3)
       (fun φ => φ.numVars + φ.length + φ.vars.length) p
+
+/-- Randomized decision SH implies randomized counting SH by testing the returned count for
+positivity. This extends the deterministic count-to-decision argument of
+[MITHardnessGroup2026SH, v2, §2, p. 5] to the seeded multitape bounds. -/
+theorem rSH.rSharpSH (h : rSH) : rSharpSH := by
+  rintro p hp hp₁ ⟨C, e, hcount⟩
+  have hpos : ComputableInDegree (fun n : ℕ => decide (0 < n)) encNat encBool 1 0 :=
+    ComputableInDegree.natLt_le (ComputableInDegree.const 0) ComputableInDegree.id'
+      (by decide) le_rfl
+  refine h p hp hp₁ ⟨C, e, hcount.solvesWithError_of_linear_postprocess
+    hpos ?_ ?_ ⟨le_rfl, le_rfl⟩⟩
+  · intro φ hφ
+    exact decide_eq_true (SharpSAT.mem_SAT_iff.mp hφ)
+  · intro φ hφ
+    exact decide_eq_false (mt SharpSAT.mem_SAT_iff.mpr hφ)
 
 /-- Weak randomized #ETH for width-three CNF in the variable count
 [MITHardnessGroup2026SH, v2, §7, Theorem 7.1(a)]. The output must equal the exact
