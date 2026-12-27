@@ -165,7 +165,7 @@ private theorem wordCipher_eq (message : Bool) :
 private theorem keys_supported : keys ∈ (ProbComp.eval (LWE.keyGen 1 1 6 1)).support := by
   simp only [LWE.keyGen, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
-  refine ⟨keyInputs, ?_, rfl⟩
+  refine ⟨keyInputs, ?_, by decide +kernel⟩
   rw [LWE.mem_support_sampleKeyInputs_iff]
   decide +kernel
 
@@ -175,8 +175,9 @@ example : wordKeys ∈ (ProbComp.eval (LWE.keyGenSerialized 1 1 6 1)).support :=
 
 example (message : Bool) :
     wordCipher message ∈ (ProbComp.eval (encryptSerialized 1 1 6 wordKeys.1 message)).support := by
-  rw [wordCipher_eq, wordKeys_eq, eval_encryptSerialized_serializePublicMatrix,
-    PMF.mem_support_map_iff]
+  have hne : keys.1 ≠ 0 := by decide +kernel
+  simp only [wordCipher_eq, wordKeys_eq, eval_encryptSerialized_serializePublicMatrix, hne,
+    ↓reduceIte, PMF.mem_support_map_iff]
   exact ⟨encryptWithCoins keys.1 message coins,
     (mem_support_encrypt_iff _ _ _).mpr ⟨coins, rfl⟩, rfl⟩
 
@@ -260,7 +261,7 @@ private theorem keyInputs_supported :
 private theorem keys_supported : keys ∈ (ProbComp.eval (LWE.keyGen 1 1 6 1)).support := by
   simp only [LWE.keyGen, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
-  exact ⟨keyInputs, keyInputs_supported, rfl⟩
+  exact ⟨keyInputs, keyInputs_supported, by decide +kernel⟩
 
 private theorem ciphertext_supported (μ : Bool) :
     ciphertext μ ∈ (ProbComp.eval (encrypt keys.1 μ)).support :=
@@ -268,12 +269,13 @@ private theorem ciphertext_supported (μ : Bool) :
 
 -- Both actual sampled messages decrypt correctly, with positive noise width and nonzero error.
 example (μ : Bool) : decrypt keys.2 (ciphertext μ) = μ :=
-  keyGen_encrypt_correct (by decide) (by decide) keys_supported μ (ciphertext_supported μ)
+  keyGen_encrypt_correct (by decide) (by decide) (by decide) keys_supported μ
+    (ciphertext_supported μ)
 
 -- The same generated key satisfies the stronger NAND margin: 4*(1+12)*1 < 64.
 example (μ₁ μ₂ : Bool) :
     decrypt keys.2 (nand (ciphertext μ₁) (ciphertext μ₂)) = !(μ₁ && μ₂) :=
-  keyGen_nand_correct (by decide) (by decide) keys_supported μ₁ μ₂
+  keyGen_nand_correct (by decide) (by decide) (by decide) keys_supported μ₁ μ₂
     (ciphertext_supported μ₁) (ciphertext_supported μ₂)
 
 -- The opposite signed endpoint is also an actual key-generation input.
@@ -433,28 +435,30 @@ private theorem keys_supported :
   refine ⟨typedKeys, ?_, rfl⟩
   simp only [LWE.keyGen, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
     PMF.mem_support_pure_iff]
-  refine ⟨keyInputs, ?_, rfl⟩
+  refine ⟨keyInputs, ?_, by decide +kernel⟩
   rw [LWE.mem_support_sampleKeyInputs_iff]
   decide +kernel
 
 private theorem cipher_supported (message : Bool) :
     wordCipher message ∈ (ProbComp.eval (encryptSerialized 1 1 6 wordKeys.1 message)).support := by
-  rw [show wordKeys.1 = LWE.serializePublicMatrix typedKeys.1 from rfl,
-    eval_encryptSerialized_serializePublicMatrix, PMF.mem_support_map_iff]
+  have hne : typedKeys.1 ≠ 0 := by decide +kernel
+  rw [show wordKeys.1 = LWE.serializePublicMatrix typedKeys.1 from rfl]
+  simp only [eval_encryptSerialized_serializePublicMatrix, hne, ↓reduceIte,
+    PMF.mem_support_map_iff]
   refine ⟨encryptWithCoins typedKeys.1 message coins, ?_, ?_⟩
   · exact (mem_support_encrypt_iff _ _ _).mpr ⟨coins, rfl⟩
   · exact (encryptWithCoinsSerialized_serialize typedKeys.1 message coins).symm
 
 -- This supported key/coin fixture checks both messages and the entire Boolean NAND table.
 example (message : Bool) : decryptSerialized 1 6 wordKeys.2 (wordCipher message) = message :=
-  keyGenSerialized_encrypt_correct (by decide) (by decide) keys_supported message
-    (cipher_supported message)
+  keyGenSerialized_encrypt_correct (by decide) (by decide) (by decide) (by decide) keys_supported
+    message (cipher_supported message)
 
 example (left right : Bool) :
     decryptSerialized 1 6 wordKeys.2 (nandSerialized 1 6 (wordCipher left) (wordCipher right)) =
       !(left && right) :=
-  keyGenSerialized_nand_correct (by decide) (by decide) keys_supported left right
-    (cipher_supported left) (cipher_supported right)
+  keyGenSerialized_nand_correct (by decide) (by decide) (by decide) (by decide) keys_supported
+    left right (cipher_supported left) (cipher_supported right)
 
 -- Both dimensions and both entire raw words vary with the input.
 example : ComputableInPolyTime
@@ -758,9 +762,28 @@ private theorem keys_supported (security : ℕ) :
     keys security ∈ (ProbComp.eval (LWE.keyGen (Parameters.dimension security)
       (Parameters.samples security) (Parameters.width security)
         (Parameters.noise security))).support := by
+  have hne : (keys security).1 ≠ 0 := by
+    intro hzero
+    let row : Fin (Parameters.samples security) :=
+      ⟨0, Nat.add_pos_left (Nat.mul_pos (Nat.succ_pos _) (Parameters.width_pos security)) _⟩
+    let col : Fin (Parameters.dimension security + 1) := Fin.succ ⟨0, Nat.succ_pos _⟩
+    have hentry : (keys security).1 row col = 0 := by
+      rw [hzero]
+      rfl
+    simp only [keys, keyInputs, col, LWE.publicMatrixInt, LWE.publicMatrix, Fin.cons_succ] at hentry
+    have hval := congrArg ZMod.val hentry
+    have hlt : 3 < 2 ^ Parameters.width security := by
+      have hge := Parameters.modulus_ge security
+      have h1 : 1 ≤ (security + 1) ^ 8 := Nat.one_le_pow _ _ (Nat.succ_pos _)
+      unfold Parameters.modulus at hge
+      omega
+    rw [show (3 : ZMod (2 ^ Parameters.width security)) = ((3 : ℕ) : ZMod _) from rfl,
+      ZMod.val_natCast, ZMod.val_zero, Nat.mod_eq_of_lt hlt] at hval
+    omega
+  simp only [keys] at hne
   simp only [LWE.keyGen, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
-  exact ⟨keyInputs security, keyInputs_supported security, rfl⟩
+  exact ⟨keyInputs security, keyInputs_supported security, by simp [keys, hne]⟩
 
 private theorem ciphertext_supported (security : ℕ) (message : Bool) :
     ciphertext security message ∈ (ProbComp.eval (encrypt (keys security).1 message)).support :=
@@ -769,14 +792,18 @@ private theorem ciphertext_supported (security : ℕ) (message : Bool) :
 -- There are no uninstantiated width or noise-margin hypotheses in these growing-family clients.
 example (security : ℕ) (message : Bool) :
     decrypt (keys security).2 (ciphertext security message) = message := by
-  apply keyGen_encrypt_correct (η := Parameters.noise security) (Parameters.width_pos security)
+  apply keyGen_encrypt_correct (η := Parameters.noise security)
+    (show 0 < Parameters.dimension security from Nat.succ_pos security)
+    (Parameters.width_pos security)
     ?_ (keys_supported security) message (ciphertext_supported security message)
   simpa only [Parameters.modulus, Nat.mul_assoc] using Parameters.fresh_margin security
 
 example (security : ℕ) (left right : Bool) :
     decrypt (keys security).2 (nand (ciphertext security left) (ciphertext security right)) =
       !(left && right) := by
-  apply keyGen_nand_correct (η := Parameters.noise security) (Parameters.width_pos security)
+  apply keyGen_nand_correct (η := Parameters.noise security)
+    (show 0 < Parameters.dimension security from Nat.succ_pos security)
+    (Parameters.width_pos security)
     ?_ (keys_supported security) left right
     (ciphertext_supported security left) (ciphertext_supported security right)
   simpa only [Parameters.modulus, Parameters.rows, Nat.mul_assoc] using

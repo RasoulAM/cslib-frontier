@@ -17,7 +17,6 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -101,7 +100,7 @@ database of `s κ ^ 2` blocks of `B κ` bits is viewed via `BitString.equivFin (
 
 private noncomputable def lweQuerySerialized (n c w η B j : ℕ) :
     ProbComp (List Bool × List Bool) := do
-  let keys ← LWE.keyGenSerialized n c w η
+  let keys ← LWE.samplePairSerialized n c w η
   return (keys.2, addScaleToCol0 n c w B j keys.1)
 
 /-! ### 1. Zero-Error Correctness -/
@@ -165,7 +164,7 @@ theorem decisionLWE_chosenIndexPrivate {ι β : ℕ → Type} {P : SingleServerC
   have hQq : ∀ κ word, ProbComp.eval (Q.serverQuery κ word) =
       (LWE.realEnsemble n m w (fun k => LWE.noiseLaw (w k) (η k)) κ).map
         (addScaleToCol0 (n κ) (m κ) (w κ) (B κ) (colOf κ word)) := fun κ word => by
-    rw [← LWE.eval_keyGenSerialized_publicWord n m w η κ]
+    rw [← LWE.eval_samplePairSerialized_publicWord n m w η κ]
     simp only [Q, SingleServerCPIR.serverQuery_eq, lweQuerySerialized, pmf_norm, Function.comp_def]
     rfl
   have hQ : Q.IsChosenIndexPrivate encBits :=
@@ -243,7 +242,7 @@ theorem lweBlockFamilyComm_isLittleO_dbBits {n w s B : ℕ → ℕ}
 /-! ### 4. Honest-Party Efficiency -/
 
 /-- Query generation of `lweBlockFamily` is uniform strict PPT on `(1^κ, i)` (realized via
-`LWE.keyGenSerialized` and `addScaleToCol0`). -/
+`LWE.samplePairSerialized` and `addScaleToCol0`). -/
 theorem isPPTOn_query_lweBlockFamily {n w η s B : ℕ → ℕ}
     (hn : ComputableInPolyTime n encUnary encUnary)
     (hw : ComputableInPolyTime w encUnary encUnary)
@@ -256,8 +255,8 @@ theorem isPPTOn_query_lweBlockFamily {n w η s B : ℕ → ℕ}
     lweQuerySerialized (n κ) (s κ) (w κ) (η κ) (B κ) (i % s κ)
   have hg : IsPPTOn (encProd encUnary encNat) (encProd encBits encBits) g := by
     have hkey : IsPPTOn (encProd encUnary encNat) (encProd encBits encBits)
-        (fun ⟨κ, _⟩ => LWE.keyGenSerialized (n κ) (s κ) (w κ) (η κ)) :=
-      LWE.isPPTOn_keyGenSerialized (hn.comp (.fst _ _)) (hs.comp (.fst _ _))
+        (fun ⟨κ, _⟩ => LWE.samplePairSerialized (n κ) (s κ) (w κ) (η κ)) :=
+      LWE.isPPTOn_samplePairSerialized (hn.comp (.fst _ _)) (hs.comp (.fst _ _))
         (hw.comp (.fst _ _)) (hη.comp (.fst _ _))
     dsimp only [g, lweQuerySerialized]
     realize_ppt
@@ -269,7 +268,7 @@ theorem isPPTOn_query_lweBlockFamily {n w η s B : ℕ → ℕ}
   symm
   dsimp only [g, lweBlockFamily]
   rw [SingleServerCPIRFamily.query_ofSeq, SingleServerCPIR.query_comap,
-    eval_query_lweBlockMatrixCPIR_eq_keyGenSerialized, val_flatToMatrixIdx_snd]
+    eval_query_lweBlockMatrixCPIR_eq_samplePairSerialized, val_flatToMatrixIdx_snd]
   rfl
 
 private def lweAnswerWord (n s w : ℕ) (vals : List ℕ) (qWord : List Bool) : List Bool :=

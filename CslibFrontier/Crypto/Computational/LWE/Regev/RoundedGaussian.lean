@@ -57,7 +57,7 @@ bound `2 * exp (-π * ⌈log₂ n⌉²)` (Lemma 8.2(a)), its negligibility for f
   here are single-challenge statements on `Encryption.publicKeyGame (LWE.realEnsemble n m w noise)`
   rather than `Encryption.INDCPA` with an executable `ProbComp` key generator; encryption
   (`Regev.encryptSerialized`), decryption (`Regev.decryptSerialized`), and the hidden-bit reduction
-  (`Regev.lweDistinguisher`) remain uniform strict PPT.
+  (`Encryption.keyDistinguisher`) remain uniform strict PPT.
 * Corollary 1.4 itself rests on Theorem 1.2 of [AnthropicLattices2026P04], the reduction from
   `GapSVP` to decision LWE, which is not formalized here. The results below are intermediate steps;
   integration of the paper is tracked in #16720.
@@ -74,8 +74,8 @@ bound `2 * exp (-π * ⌈log₂ n⌉²)` (Lemma 8.2(a)), its negligibility for f
 ## Main results
 
 * `Cslib.Crypto.Regev.keyPairLaw_map_fst`,
-  `Cslib.Crypto.Regev.keyPairLaw_noiseLaw_eq_eval_keyGen`: compatibility with
-  `LWE.publicMatrixLaw` and `LWE.keyGen`.
+  `Cslib.Crypto.Regev.keyPairLaw_noiseLaw_eq_eval_samplePair`: compatibility with
+  `LWE.publicMatrixLaw` and `LWE.samplePair`.
 * `Cslib.Crypto.Regev.toOuterMeasure_decrypt_ne_le`,
   `Cslib.Crypto.Regev.decryptionError_roundedGaussian_le`: fixed-coin and averaged
   decryption-error tails `≤ 2 * exp (-π * t²)` under `t * (α * 2 ^ w * √m) + m / 2 ≤ 2 ^ w / 4`.
@@ -131,10 +131,10 @@ theorem keyPairLaw_map_fst (n m w : ℕ) (noise : PMF (ZMod (2 ^ w))) :
   simp only [keyPairLaw, LWE.publicMatrixLaw, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
     PMF.map_bind, PMF.pure_map]
 
-/-- For centered-binomial noise `LWE.noiseLaw w η`, `keyPairLaw` agrees with `LWE.keyGen`. -/
-theorem keyPairLaw_noiseLaw_eq_eval_keyGen (n m w η : ℕ) :
-    keyPairLaw n m w (LWE.noiseLaw w η) = ProbComp.eval (LWE.keyGen n m w η) := by
-  simp only [keyPairLaw, LWE.keyGen, LWE.eval_sampleKeyInputs, LWE.publicMatrixInt,
+/-- For centered-binomial noise `LWE.noiseLaw w η`, `keyPairLaw` agrees with `LWE.samplePair`. -/
+theorem keyPairLaw_noiseLaw_eq_eval_samplePair (n m w η : ℕ) :
+    keyPairLaw n m w (LWE.noiseLaw w η) = ProbComp.eval (LWE.samplePair n m w η) := by
+  simp only [keyPairLaw, LWE.samplePair, LWE.eval_sampleKeyInputs, LWE.publicMatrixInt,
     ← LWE.eval_errorVector_mod m w η, pmf_norm]
 
 /-- The round-trip decryption outcome for bit `μ`: draw `(A, t) ← keyPairLaw n m w noise`,
@@ -465,7 +465,7 @@ theorem negligible_decryptionError_growing (c₀ : ℕ) (μ : Bool) :
 
 /-- Step toward Corollary 1.4 of [AnthropicLattices2026P04] (#16720): the quantitative
 adversary-to-LWE inequality of Lemma 8.2(b) (p. 36). Under `(n κ + 1) * w κ + 2 * κ ≤ m κ`, the
-hidden-bit distinguisher `lweDistinguisher` achieves at least half of
+hidden-bit distinguisher `Encryption.keyDistinguisher` achieves at least half of
 `(publicKeyGame advantage - 1 / 2 ^ κ)`. In particular, for `2 ≤ κ` and `1 ≤ p ≤ 2 ^ (κ - 2)`, any
 adversary of advantage at least `1 / p` yields `DecisionLWE` advantage at least `1 / (4 * p)`. -/
 theorem advantage_publicKeyGame_sub_inv_two_pow_le (n m w : ℕ → ℕ)
@@ -479,9 +479,11 @@ theorem advantage_publicKeyGame_sub_inv_two_pow_le (n m w : ℕ → ℕ)
       1 / (2 : ℝ) ^ κ ≤
       2 * Game.advantage
         (distinguishingGame (LWE.realEnsemble n m w noise κ)
-          (lweDistinguisher n m w adversary κ))
+          (Encryption.keyDistinguisher
+            (fun k => encryptSerialized (n k) (m k) (w k)) adversary κ))
         (distinguishingGame (LWE.uniformEnsemble n m w κ)
-          (lweDistinguisher n m w adversary κ)) := by
+          (Encryption.keyDistinguisher
+            (fun k => encryptSerialized (n k) (m k) (w k)) adversary κ)) := by
   have h1 := NNReal.coe_le_coe.mpr (advantage_publicKeyGame_realEnsemble_le n m w noise adversary κ)
   have h2 := NNReal.coe_le_coe.mpr (sqrt_pow_two_div_pow_two_le hm)
   simp only [NNReal.coe_add, NNReal.coe_mul, NNReal.coe_ofNat] at h1

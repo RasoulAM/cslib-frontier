@@ -496,12 +496,12 @@ private theorem isPPT_hintlessStepMLWEDist [∀ κ, NeZero (Q κ)]
     (let pair := (Decoder.pair Decoder.bits Decoder.bits).decode aux
      extractCenteredRLWECtVecFixed (n κ) (2 ^ m κ) (w κ) (Q κ) pair.1 pair.2)
   let wordD : Crypto.Distinguisher := fun κ sw => do
-    let keys ← LWE.keyGenSerialized (n κ) c (w κ) (η κ)
+    let keys ← LWE.samplePairSerialized (n κ) c (w κ) (η κ)
     hintlessStepRunWord n w η m Q η_rlwe r c B numQueries fs t Adv ctOf κ keys.1
       (encProd encBits encBits (keys.2, sw))
   have hkeys : IsPPTOn (encProd encUnary encBits) (encProd encBits encBits)
-      (fun p => LWE.keyGenSerialized (n p.1) c (w p.1) (η p.1)) :=
-    LWE.isPPTOn_keyGenSerialized (hp.hn.comp (.fst _ _)) (.const c) (hp.hw.comp (.fst _ _))
+      (fun p => LWE.samplePairSerialized (n p.1) c (w p.1) (η p.1)) :=
+    LWE.isPPTOn_samplePairSerialized (hp.hn.comp (.fst _ _)) (.const c) (hp.hw.comp (.fst _ _))
       (hp.hη.comp (.fst _ _))
   have hrun := isPPTOn_hintlessStepRunWord (B := B) encIdx hp hfs_pt t hAdv (ctSamp := ctOf) (by
     have _ := hp.hn
@@ -524,7 +524,7 @@ private theorem isPPT_hintlessStepMLWEDist [∀ κ, NeZero (Q κ)]
       ctOf (pure (serializeRLWECtVecFixed (moduleLWEPairToRLWECtVecOf (w x.secParam)
         (fun k => (s k).valMinAbs) (x.matrix, x.target))))
       (by simp only [ctOf, Decoder.decode_enc, extractCenteredRLWECtVecFixed_encodeSample])
-  simp only [wordD, LWE.eval_keyGenSerialized, LWE.keyGen, LWE.eval_sampleKeyInputs,
+  simp only [wordD, LWE.eval_samplePairSerialized, LWE.samplePair, LWE.eval_sampleKeyInputs,
     LWE.serializePublicMatrix, LWE.publicMatrixInt, LWE.publicMatrix_eq_augmentedMatrix, pmf_norm,
     hbody]
   unfold hintlessStepMLWEDist

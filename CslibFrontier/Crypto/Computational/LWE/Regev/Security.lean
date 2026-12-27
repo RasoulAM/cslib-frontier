@@ -14,6 +14,7 @@ public import CslibFrontier.Crypto.Computational.LWE.Regev
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
 public import CslibFrontier.Languages.Probabilistic.Iteration
 import CslibFrontier.Foundations.Data.List.Lookup
+import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -26,31 +27,41 @@ width `0 < w`, and exact canonical public-key bit length `m * (n + 1) * w` (the 
 row-major encoding of `Matrix.toBinary`), then samples `m` fair coins and writes the `n + 1`
 ciphertext residues with `w` bits each; empty, zero-sample, width-zero, truncated, and
 trailing-padded public-key words are rejected with `pure []`. Key generation is the shared
-serialized LWE key generator `LWE.keyGenSerialized`, whose public word is an exact decision-LWE
-sample, and `Regev.decryptSerialized` validates `0 < w`, `secretWord.length = n * w`, and
+serialized LWE key generator `LWE.keyGenSerialized`, whose public word maps an exact decision-LWE
+sample through `LWE.clampPublicWord` to exclude the degenerate all-zero public matrix, and
+`Regev.decryptSerialized` validates `0 < w`, `secretWord.length = n * w`, and
 `ciphertextWord.length = (n + 1) * w` before rounding the inner-product residue with `(1, -t)` to
 `some μ` in polynomial time (returning `none` on width zero or any bit-length mismatch).
 
 ## Scope and source deviations
 
 The typed scheme in [Regev2009, Section 5] and [Peikert2016, Section 5.2.1] operates on vectors
-and matrices over `ℤ_q` without specifying bit-level wire framing or malformed-word handling. As a
-library-hardening deviation on serialized bit words (alongside the power-of-two modulus `2 ^ w` and
-centered-binomial error law `LWE.noiseLaw`), `Regev.encryptSerialized` rejects empty, zero-sample
+and matrices over `ℤ_q` without specifying bit-level wire framing or malformed-word handling.
+Beyond the typed sources (alongside the power-of-two modulus `2 ^ w` and centered-binomial error
+law `LWE.noiseLaw`), `LWE.keyGenSerialized` applies a distributional `A = 0` clamp to the fixed
+publicly known fallback pair `(LWE.clampPublicWord n m w [], LWE.secretSerialized n w [1])` (which
+is nonzero when `0 < m` and `0 < w`, zero-error and non-confidential for `0 < n`, adds `0 < n` to
+generated-key decryption correctness, and still replaces `inputs.secret` when `m = 0 ∨ w = 0`).
+Separately, as bit-level wire-length checks, `Regev.encryptSerialized` rejects empty, zero-sample
 (`m = 0`), width-zero (`w = 0`), and non-canonically sized public-key words with `pure []` rather
-than zero-padding or truncating, and `Regev.decryptSerialized` returns `Option Bool` (`none` when
-`w = 0`, `secretWord.length ≠ n * w`, or `ciphertextWord.length ≠ (n + 1) * w`).
+than zero-padding or truncating (while still accepting canonical-length all-zero public-key words),
+and `Regev.decryptSerialized` returns `Option Bool` (`none` when `w = 0`, `secretWord.length ≠
+n * w`, or `ciphertextWord.length ≠ (n + 1) * w`).
 
 All honest programs are strict PPT / polynomial-time. For single-challenge IND-CPA, the reduction
-to decision LWE is one uniform strict PPT distinguisher with loss two, and the remaining
-statistical term is the leftover-hash bound `sqrt(2 ^ ((n + 1) * w) / 2 ^ m)` of
-`Regev.challengeGame_uniform_advantage_le` ([Regev2009, Section 5]; [Peikert2016, Section 5.2.1]).
-For adaptive `Q`-query left-or-right security (`Encryption.LoRAdversary`, `lorGameSerialized`),
-both the per-bit reductions `lorDistinguisherSerialized` (matching `Regev.lorDistinguisher`) and
-the single hidden-bit reduction `lorLweDistinguisher` (`Encryption.lorKeyDistinguisher`) are
-uniform strict PPT whenever `Q` is polynomial-time computable (`isPPT_lorDistinguisherSerialized`,
-`isPPT_lorLweDistinguisher`), yielding asymptotic `Q`-query left-or-right security under
-`DecisionLWE` (`lorIndCPA_of_decisionLWE`).
+`lweDistinguisher` pre-composes `Encryption.keyDistinguisher` with `LWE.clampPublicWord` to match
+`LWE.keyGenSerialized` as one uniform strict PPT distinguisher to decision LWE with loss two, and
+the remaining statistical term is the leftover-hash bound `sqrt(2 ^ ((n + 1) * w) / 2 ^ m)` of
+`Regev.challengeGame_uniform_advantage_le` and
+`Regev.lorGame_clampPublicMatrix_uniform_advantage_le` ([Regev2009, Section 5];
+[Peikert2016, Section 5.2.1]). For adaptive `Q`-query left-or-right security
+(`Encryption.LoRAdversary`, `lorGameSerialized`), both the per-bit reductions
+`lorDistinguisherSerialized` (pre-composing `Encryption.lorDistinguisher` with
+`LWE.clampPublicWord` to match `Regev.lorDistinguisher` on `LWE.clampPublicMatrix`) and the single
+hidden-bit reduction `lorLweDistinguisher` (pre-composing `Encryption.lorKeyDistinguisher` with
+`LWE.clampPublicWord`) are uniform strict PPT whenever `Q` is polynomial-time computable
+(`isPPT_lorDistinguisherSerialized`, `isPPT_lorLweDistinguisher`), yielding asymptotic `Q`-query
+left-or-right security under `DecisionLWE` (`lorIndCPA_of_decisionLWE`).
 
 ## Main definitions
 
@@ -271,11 +282,11 @@ modulus width `0 < w`, and to `none` at `w = 0`. -/
       if 0 < w then some (decrypt secret ciphertext) else none := by
   simp [decryptSerialized_eq]
 
-/-- Every key pair generated by `LWE.keyGenSerialized` with `0 < m` samples and `0 < w` modulus
-width and every supported ciphertext of `Regev.encryptSerialized` decrypt to `some μ` with zero
-error when `4 * (m * η) < 2 ^ w`. -/
-theorem keyGenSerialized_encryptSerialized_correct {n m w η : ℕ} (hm : 0 < m) (hw : 0 < w)
-    (hmargin : 4 * (m * η) < 2 ^ w) {keys : List Bool × List Bool}
+/-- Every key pair generated by `LWE.keyGenSerialized` in positive dimension `0 < n` with `0 < m`
+samples and `0 < w` modulus width and every supported ciphertext of `Regev.encryptSerialized`
+decrypt to `some μ` with zero error when `4 * (m * η) < 2 ^ w`. -/
+theorem keyGenSerialized_encryptSerialized_correct {n m w η : ℕ} (hn : 0 < n) (hm : 0 < m)
+    (hw : 0 < w) (hmargin : 4 * (m * η) < 2 ^ w) {keys : List Bool × List Bool}
     (hkeys : keys ∈ (ProbComp.eval (LWE.keyGenSerialized n m w η)).support) (μ : Bool)
     {ciphertext : List Bool}
     (hc : ciphertext ∈ (ProbComp.eval (encryptSerialized n m w keys.1 μ)).support) :
@@ -284,7 +295,7 @@ theorem keyGenSerialized_encryptSerialized_correct {n m w η : ℕ} (hm : 0 < m)
   supp_cases hc [LWE.serializePublicMatrix, eval_encryptSerialized_toBinary hm] with
     ⟨typedCiphertext, htypedCiphertext, rfl⟩
   rw [decryptSerialized_serialize, ite_eq_left hw]
-  exact congrArg some (keyGen_encrypt_correct hw hmargin htypedKeys μ htypedCiphertext)
+  exact congrArg some (keyGen_encrypt_correct hn hw hmargin htypedKeys μ htypedCiphertext)
 
 variable {α : Type} {input : α ↪ List Bool} {n m w j : α → ℕ}
 
@@ -363,19 +374,28 @@ theorem computableInPolyTime_decryptSerialized
 noncomputable def hidingError (n m w : ℕ) : ℝ≥0 :=
   NNReal.sqrt ((2 : ℝ≥0) ^ ((n + 1) * w) / 2 ^ m)
 
-/-- The uniform hidden-bit reduction running the actual word encryption. -/
+/-- The uniform hidden-bit reduction running the actual word encryption on the nonzero-clamped
+public word matching `LWE.keyGenSerialized`. -/
 noncomputable def lweDistinguisher (n m w : ℕ → ℕ) (adversary : Encryption.Adversary) :
     Distinguisher :=
-  Encryption.keyDistinguisher
-    (fun security => encryptSerialized (n security) (m security) (w security)) adversary
+  fun security pk =>
+    Encryption.keyDistinguisher
+      (fun security => encryptSerialized (n security) (m security) (w security))
+      adversary security (LWE.clampPublicWord (n security) (m security) (w security) pk)
 
 /-- Efficient dimensions make the reduction one uniform strict PPT distinguisher. -/
 theorem isPPT_lweDistinguisher {n m w : ℕ → ℕ} {adversary : Encryption.Adversary}
     (hn : ComputableInPolyTime n encUnary encUnary)
     (hm : ComputableInPolyTime m encUnary encUnary)
     (hw : ComputableInPolyTime w encUnary encUnary)
-    (hadversary : adversary.IsPPT) : IsPPT encBool (lweDistinguisher n m w adversary) :=
-  Encryption.isPPT_keyDistinguisher (by realize_ppt) hadversary
+    (hadversary : adversary.IsPPT) : IsPPT encBool (lweDistinguisher n m w adversary) := by
+  have hkd : IsPPT encBool (Encryption.keyDistinguisher
+      (fun security => encryptSerialized (n security) (m security) (w security)) adversary) :=
+    Encryption.isPPT_keyDistinguisher (by realize_ppt) hadversary
+  exact hkd.on.preprocess
+    (prepare := fun p : ℕ × List Bool =>
+      (p.1, LWE.clampPublicWord (n p.1) (m p.1) (w p.1) p.2))
+    (by fun_prop)
 
 /-- The word-level adversary at parameter `security` as a typed two-stage adversary: it reads the
 public matrix through `Matrix.toBinary` and the challenge ciphertext through
@@ -428,7 +448,8 @@ theorem advantage_uniformEnsemble_le (n m w : ℕ → ℕ) (adversary : Encrypti
 
 /-- Single-challenge IND-CPA bound on the abstract key law `LWE.realEnsemble` for an arbitrary
 modular error law `noise`: the `Encryption.publicKeyGame` advantage is at most twice the
-`DecisionLWE` advantage of `lweDistinguisher` plus `hidingError`. No efficiency is needed. -/
+`DecisionLWE` advantage of `Encryption.keyDistinguisher` plus `hidingError`. No efficiency is
+needed. -/
 theorem advantage_publicKeyGame_realEnsemble_le (n m w : ℕ → ℕ)
     (noise : (κ : ℕ) → PMF (ZMod (2 ^ w κ))) (adversary : Encryption.Adversary) (security : ℕ) :
     Game.advantage
@@ -438,13 +459,33 @@ theorem advantage_publicKeyGame_realEnsemble_le (n m w : ℕ → ℕ)
           (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security) ≤
       2 * Game.advantage
           (distinguishingGame (LWE.realEnsemble n m w noise security)
-            (lweDistinguisher n m w adversary security))
+            (Encryption.keyDistinguisher
+              (fun k => encryptSerialized (n k) (m k) (w k)) adversary security))
           (distinguishingGame (LWE.uniformEnsemble n m w security)
-            (lweDistinguisher n m w adversary security)) +
+            (Encryption.keyDistinguisher
+              (fun k => encryptSerialized (n k) (m k) (w k)) adversary security)) +
         hidingError (n security) (m security) (w security) :=
   (Encryption.advantage_publicKeyGame_le _ (LWE.uniformEnsemble n m w security)
     _ adversary security).trans
     (add_le_add le_rfl (advantage_uniformEnsemble_le n m w adversary security))
+
+private theorem publicKeyGame_clampedUniformEnsemble (n m w : ℕ → ℕ)
+    (adversary : Encryption.Adversary) (bit : Bool) (security : ℕ) (hm : 0 < m security) :
+    Encryption.publicKeyGame
+      ((LWE.uniformEnsemble n m w security).map
+        (LWE.clampPublicWord (n security) (m security) (w security)))
+      (fun k => encryptSerialized (n k) (m k) (w k)) adversary bit security =
+        challengeGame
+          ((PMF.uniformOfFintype (PublicKey (n security) (m security) (w security))).map
+            (LWE.clampPublicMatrix (n security) (m security) (w security)))
+          (typedAdversary adversary security) bit := by
+  cases bit <;>
+    simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, LWE.uniformEnsemble,
+      challengeGame, Game.withSetup, lrExperiment, typedAdversary,
+      Encryption.AdversaryOf.toTwoStage, MessagePair.select_false, MessagePair.select_true,
+      Bool.false_eq_true, ↓reduceIte, PMF.monad_bind_eq_bind, PMF.map_comp, PMF.bind_map,
+      Function.comp_def, LWE.clampPublicWord_toBinary, ProbComp.eval_bind, ProbComp.eval_map,
+      eval_encryptSerialized_toBinary hm]
 
 /-- One uniform reduction bounds the actual IND-CPA advantage by twice its decision-LWE
 advantage plus the leftover-hash term. No efficiency is needed for this inequality. -/
@@ -459,9 +500,48 @@ theorem advantage_game_le (n m w η : ℕ → ℕ) (adversary : Encryption.Adver
         (distinguishingGame (LWE.uniformEnsemble n m w security)
           (lweDistinguisher n m w adversary security)) +
         hidingError (n security) (m security) (w security) := by
-  simp only [Encryption.advantage, Encryption.eval_game_eq_publicKeyGame,
-    LWE.eval_keyGenSerialized_publicWord]
-  exact advantage_publicKeyGame_realEnsemble_le n m w _ adversary security
+  have huniform :
+      Game.advantage
+        (Encryption.publicKeyGame
+          ((LWE.uniformEnsemble n m w security).map
+            (LWE.clampPublicWord (n security) (m security) (w security)))
+          (fun k => encryptSerialized (n k) (m k) (w k)) adversary false security)
+        (Encryption.publicKeyGame
+          ((LWE.uniformEnsemble n m w security).map
+            (LWE.clampPublicWord (n security) (m security) (w security)))
+          (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security) ≤
+        hidingError (n security) (m security) (w security) := by
+    by_cases hm : 0 < m security
+    · apply NNReal.coe_le_coe.mp
+      rw [publicKeyGame_clampedUniformEnsemble n m w adversary false security hm,
+        publicKeyGame_clampedUniformEnsemble n m w adversary true security hm,
+        ← lorGame_ofChallenge, ← lorGame_ofChallenge]
+      simpa only [hidingError, Real.coe_sqrt, NNReal.coe_div, NNReal.coe_pow, NNReal.coe_ofNat,
+        Nat.cast_one, one_mul] using
+        lorGame_clampPublicMatrix_uniform_advantage_le 1
+          (LoRAdversary.ofChallenge (typedAdversary adversary security))
+    · have hm0 : m security = 0 := Nat.eq_zero_of_not_pos hm
+      have heq :
+          Encryption.publicKeyGame
+            ((LWE.uniformEnsemble n m w security).map
+              (LWE.clampPublicWord (n security) (m security) (w security)))
+            (fun k => encryptSerialized (n k) (m k) (w k)) adversary false security =
+          Encryption.publicKeyGame
+            ((LWE.uniformEnsemble n m w security).map
+              (LWE.clampPublicWord (n security) (m security) (w security)))
+            (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security := by
+        simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, hm0,
+          encryptSerialized_zero_samples, ↓reduceIte]
+      rw [heq]
+      simp only [Game.advantage, nnDist_self, zero_le]
+  rw [Encryption.advantage, Encryption.eval_game_eq_publicKeyGame,
+    Encryption.eval_game_eq_publicKeyGame, LWE.eval_keyGenSerialized_publicWord]
+  refine (Encryption.advantage_publicKeyGame_le _
+    ((LWE.uniformEnsemble n m w security).map
+      (LWE.clampPublicWord (n security) (m security) (w security)))
+    _ adversary security).trans ?_
+  simpa only [distinguishingGame, Game.withSetup, PMF.bind_map, Function.comp_def,
+    lweDistinguisher] using add_le_add le_rfl huniform
 
 open Filter in
 /-- Single-challenge IND-CPA security on the abstract key law: for an arbitrary modular error law
@@ -481,8 +561,9 @@ theorem indCPA_publicKeyGame_of_decisionLWE {n m w : ℕ → ℕ}
         (fun k => encryptSerialized (n k) (m k) (w k)) adversary false security)
       (Encryption.publicKeyGame (LWE.realEnsemble n m w noise security)
         (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security) := by
-  have hsource := hLWE.encoded (lweDistinguisher n m w adversary)
-    (isPPT_lweDistinguisher hn hm hw hadversary)
+  have hsource := hLWE.encoded
+    (Encryption.keyDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) adversary)
+    (Encryption.isPPT_keyDistinguisher (by realize_ppt) hadversary)
   have := negligible_sqrt_pow_two_div_pow_two hmargin
   negligible [hidingError] using advantage_publicKeyGame_realEnsemble_le n m w noise adversary
 
@@ -498,8 +579,10 @@ theorem indCPA_of_decisionLWE {n m w η : ℕ → ℕ}
     Encryption.INDCPA (fun k => LWE.keyGenSerialized (n k) (m k) (w k) (η k))
       (fun k => encryptSerialized (n k) (m k) (w k)) := by
   intro adversary hadversary
-  simp only [Encryption.eval_game_eq_publicKeyGame, LWE.eval_keyGenSerialized_publicWord]
-  exact indCPA_publicKeyGame_of_decisionLWE hn hm hw hmargin hLWE adversary hadversary
+  have hsource := hLWE.encoded (lweDistinguisher n m w adversary)
+    (isPPT_lweDistinguisher hn hm hw hadversary)
+  have := negligible_sqrt_pow_two_div_pow_two hmargin
+  negligible [hidingError] using advantage_game_le n m w η adversary
 
 /-! ### Adaptive multi-challenge left-or-right security -/
 
@@ -515,18 +598,22 @@ noncomputable def typedLoRAdversary {n m w : ℕ} (adversary : Encryption.LoRAdv
   receive st c := (st.1, serializeCiphertext c :: st.2)
   guess st := ProbComp.eval (adversary.guess security st.1 st.2)
 
-/-- The serialized `Q`-query decision-LWE distinguisher for challenge bit `bit`, directly realizing
-`Regev.lorDistinguisher`. -/
-noncomputable abbrev lorDistinguisherSerialized (n m w Q : ℕ → ℕ)
+/-- The serialized `Q`-query decision-LWE distinguisher for challenge bit `bit`, pre-composing
+`Encryption.lorDistinguisher` with `LWE.clampPublicWord` to match `LWE.keyGenSerialized`. -/
+noncomputable def lorDistinguisherSerialized (n m w Q : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) (bit : Bool) : Distinguisher :=
-  Encryption.lorDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary bit
+  fun security pk =>
+    Encryption.lorDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary bit
+      security (LWE.clampPublicWord (n security) (m security) (w security) pk)
 
 /-- The single uniform hidden-bit `DecisionLWE` distinguisher for `Q`-query left-or-right security:
-sample a random challenge bit `bit`, run `lorDistinguisherSerialized` with `bit`, and output
-`guess ^^ bit`. -/
-noncomputable abbrev lorLweDistinguisher (n m w Q : ℕ → ℕ)
+clamp the public word via `LWE.clampPublicWord`, sample a random challenge bit `bit`, run the
+`Q`-query interaction with `bit`, and output `guess ^^ bit`. -/
+noncomputable def lorLweDistinguisher (n m w Q : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) : Distinguisher :=
-  Encryption.lorKeyDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary
+  fun security pk =>
+    Encryption.lorKeyDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary
+      security (LWE.clampPublicWord (n security) (m security) (w security) pk)
 
 /-- The executable adaptive `Q`-query left-or-right experiment with generated LWE keys. -/
 noncomputable abbrev lorGameSerialized (n m w η Q : ℕ → ℕ)
@@ -534,10 +621,12 @@ noncomputable abbrev lorGameSerialized (n m w η Q : ℕ → ℕ)
   Encryption.lorGame (fun k => LWE.keyGenSerialized (n k) (m k) (w k) (η k))
     (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary bit security
 
-private theorem lorDistinguisherSerialized_eq_of_samples_eq_zero (n m w Q : ℕ → ℕ)
+private theorem lorDistinguisher_encryptSerialized_eq_of_samples_eq_zero (n m w Q : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) {security : ℕ} (hm0 : m security = 0) :
-    lorDistinguisherSerialized n m w Q adversary false security =
-      lorDistinguisherSerialized n m w Q adversary true security := by
+    Encryption.lorDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary
+        false security =
+      Encryption.lorDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary
+        true security := by
   funext pk
   have hstep : Encryption.lorStepOn (fun _ _ _ _ => true)
         (fun k => encryptSerialized (n k) (m k) (w k)) adversary security pk false =
@@ -545,8 +634,7 @@ private theorem lorDistinguisherSerialized_eq_of_samples_eq_zero (n m w Q : ℕ 
         (fun k => encryptSerialized (n k) (m k) (w k)) adversary security pk true := by
     funext loopState
     simp only [Encryption.lorStepOn, hm0, encryptSerialized_zero_samples, ↓reduceIte]
-  simp only [lorDistinguisherSerialized, Encryption.lorDistinguisher,
-    Encryption.lorDistinguisherOn, Encryption.lorRunOn, hstep]
+  simp only [Encryption.lorDistinguisher, Encryption.lorDistinguisherOn, Encryption.lorRunOn, hstep]
 
 private theorem eval_lorRun_encryptSerialized_toBinary (n m w : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) {security : ℕ} (hm : 0 < m security)
@@ -570,64 +658,84 @@ private theorem eval_lorRun_encryptSerialized_toBinary (n m w : ℕ → ℕ)
       ih (choice.state, serializeCiphertext c :: loopState.2))
 
 /-- On canonical public-matrix words with `0 < m security` samples, `lorDistinguisherSerialized`
-has the exact distribution of typed `Regev.lorDistinguisher`. -/
+has the exact distribution of typed `Regev.lorDistinguisher` on the nonzero-clamped matrix
+`LWE.clampPublicMatrix`. -/
 theorem eval_lorDistinguisherSerialized_toBinary (n m w Q : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) (bit : Bool) (security : ℕ) (hm : 0 < m security)
     (A : PublicKey (n security) (m security) (w security)) :
     ProbComp.eval (lorDistinguisherSerialized n m w Q adversary bit security
         (Cslib.Matrix.toBinary A)) =
-      lorDistinguisher (Q security) (typedLoRAdversary adversary security) bit A := by
-  simp [lorDistinguisherSerialized, Encryption.lorDistinguisher, Encryption.lorDistinguisherOn,
-    eval_lorRun_encryptSerialized_toBinary n m w adversary hm, lorDistinguisher, lorGame,
-    typedLoRAdversary, PMF.bind_map, Function.comp_def]
+      lorDistinguisher (Q security) (typedLoRAdversary adversary security) bit
+        (LWE.clampPublicMatrix (n security) (m security) (w security) A) := by
+  simp [lorDistinguisherSerialized, LWE.clampPublicWord_toBinary, Encryption.lorDistinguisher,
+    Encryption.lorDistinguisherOn, eval_lorRun_encryptSerialized_toBinary n m w adversary hm,
+    lorDistinguisher, lorGame, typedLoRAdversary, PMF.bind_map, Function.comp_def]
 
 /-- On canonical public-matrix words with `0 < m security` samples, the hidden-bit reduction
 `lorLweDistinguisher` draws a fair challenge bit `bit` and outputs the guess of typed
-`Regev.lorDistinguisher` at `bit`, XOR `bit`. -/
+`Regev.lorDistinguisher` on the nonzero-clamped matrix at `bit`, XOR `bit`. -/
 theorem eval_lorLweDistinguisher_toBinary (n m w Q : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) (security : ℕ) (hm : 0 < m security)
     (A : PublicKey (n security) (m security) (w security)) :
     ProbComp.eval (lorLweDistinguisher n m w Q adversary security (Cslib.Matrix.toBinary A)) =
       (PMF.uniformOfFintype Bool).bind fun bit =>
-        (lorDistinguisher (Q security) (typedLoRAdversary adversary security) bit A).map
-          fun guess => guess ^^ bit := by
+        (lorDistinguisher (Q security) (typedLoRAdversary adversary security) bit
+          (LWE.clampPublicMatrix (n security) (m security) (w security) A)).map
+            fun guess => guess ^^ bit := by
   simp [← eval_lorDistinguisherSerialized_toBinary n m w Q adversary _ security hm,
-    lorLweDistinguisher, Encryption.lorKeyDistinguisher, Encryption.lorKeyDistinguisherOn,
-    ← PMF.bind_pure_comp]
+    lorDistinguisherSerialized, lorLweDistinguisher, Encryption.lorKeyDistinguisher,
+    Encryption.lorKeyDistinguisherOn, ← PMF.bind_pure_comp]
 
 /-- Under the real `DecisionLWE` ensemble with `0 < m security` samples,
-`lorDistinguisherSerialized` realizes the real side of `Regev.lorGame_advantage_le`. -/
+`lorDistinguisherSerialized` realizes typed `Regev.lorDistinguisher` over the nonzero-clamped real
+public-matrix law. -/
 theorem distinguishingGame_realEnsemble_lorDistinguisherSerialized (n m w η Q : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) (bit : Bool) (security : ℕ) (hm : 0 < m security) :
     distinguishingGame (LWE.realEnsemble n m w (fun k => LWE.noiseLaw (w k) (η k)) security)
         (lorDistinguisherSerialized n m w Q adversary bit security) =
-      (LWE.publicMatrixLaw (n security) (m security)
-          (LWE.noiseLaw (w security) (η security))).bind
+      ((LWE.publicMatrixLaw (n security) (m security)
+          (LWE.noiseLaw (w security) (η security))).map
+            (LWE.clampPublicMatrix (n security) (m security) (w security))).bind
         (lorDistinguisher (Q security) (typedLoRAdversary adversary security) bit) := by
   simp [distinguishingGame, Game.withSetup, LWE.realEnsemble, PMF.bind_map, Function.comp_def,
     eval_lorDistinguisherSerialized_toBinary n m w Q adversary bit security hm]
 
 /-- Under the uniform `DecisionLWE` ensemble with `0 < m security` samples,
-`lorDistinguisherSerialized` realizes the ideal uniform side of `Regev.lorGame_advantage_le`. -/
+`lorDistinguisherSerialized` realizes typed `Regev.lorDistinguisher` over the nonzero-clamped
+uniform public-matrix law. -/
 theorem distinguishingGame_uniformEnsemble_lorDistinguisherSerialized (n m w Q : ℕ → ℕ)
     (adversary : Encryption.LoRAdversary) (bit : Bool) (security : ℕ) (hm : 0 < m security) :
     distinguishingGame (LWE.uniformEnsemble n m w security)
         (lorDistinguisherSerialized n m w Q adversary bit security) =
-      (PMF.uniformOfFintype (PublicKey (n security) (m security) (w security))).bind
+      ((PMF.uniformOfFintype (PublicKey (n security) (m security) (w security))).map
+          (LWE.clampPublicMatrix (n security) (m security) (w security))).bind
         (lorDistinguisher (Q security) (typedLoRAdversary adversary security) bit) := by
   simp [distinguishingGame, Game.withSetup, LWE.uniformEnsemble, PMF.bind_map, Function.comp_def,
     eval_lorDistinguisherSerialized_toBinary n m w Q adversary bit security hm]
 
-/-- With `0 < m security` samples, evaluating `lorGameSerialized` matches the typed `Regev.lorGame`
-on `typedLoRAdversary`. -/
+/-- With `0 < m security` samples, evaluating `lorGameSerialized` matches typed `Regev.lorGame`
+over the nonzero-clamped real public-matrix law on `typedLoRAdversary`. -/
 theorem eval_lorGameSerialized (n m w η Q : ℕ → ℕ) (adversary : Encryption.LoRAdversary)
     (bit : Bool) (security : ℕ) (hm : 0 < m security) :
     ProbComp.eval (lorGameSerialized n m w η Q adversary bit security) =
-      lorGame (LWE.publicMatrixLaw (n security) (m security)
-          (LWE.noiseLaw (w security) (η security)))
+      lorGame
+        ((LWE.publicMatrixLaw (n security) (m security)
+            (LWE.noiseLaw (w security) (η security))).map
+          (LWE.clampPublicMatrix (n security) (m security) (w security)))
         (Q security) (typedLoRAdversary adversary security) bit := by
   rw [lorGameSerialized, Encryption.eval_lorGame_eq_distinguishingGame,
-    LWE.eval_keyGenSerialized_publicWord,
+    LWE.eval_keyGenSerialized_publicWord]
+  have hdist :
+      distinguishingGame
+        ((LWE.realEnsemble n m w (fun k => LWE.noiseLaw (w k) (η k)) security).map
+          (LWE.clampPublicWord (n security) (m security) (w security)))
+        (Encryption.lorDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary
+          bit security) =
+      distinguishingGame (LWE.realEnsemble n m w (fun k => LWE.noiseLaw (w k) (η k)) security)
+        (lorDistinguisherSerialized n m w Q adversary bit security) := by
+    simp [distinguishingGame, Game.withSetup, PMF.bind_map, Function.comp_def,
+      lorDistinguisherSerialized]
+  rw [hdist,
     distinguishingGame_realEnsemble_lorDistinguisherSerialized n m w η Q adversary bit security hm,
     ← lorGame_eq_bind_lorDistinguisher]
 
@@ -657,7 +765,7 @@ theorem isPPTOn_lorDistinguisherSerialized {n m w Q : ℕ → ℕ} {adversary : 
         (security a) (publicWord a)) :=
   Encryption.isPPTOn_lorDistinguisher
     (isPPTOn_encryptSerialized_keyed hn hm hw)
-    hQ hadversary hsecurity hpublicWord hbit
+    hQ hadversary hsecurity (by realize_ppt) hbit
 
 /-- Efficient dimension and query-count schedules make `lorDistinguisherSerialized` one uniform
 strict PPT distinguisher. -/
@@ -668,9 +776,9 @@ theorem isPPT_lorDistinguisherSerialized {n m w Q : ℕ → ℕ} {adversary : En
     (hQ : ComputableInPolyTime Q encUnary encUnary)
     (hadversary : adversary.IsPPT) (bit : Bool) :
     IsPPT encBool (lorDistinguisherSerialized n m w Q adversary bit) :=
-  Encryption.isPPT_lorDistinguisher
-    (isPPTOn_encryptSerialized_keyed hn hm hw)
-    hQ hadversary bit
+  isPPTOn_lorDistinguisherSerialized hn hm hw hQ hadversary
+    (ComputableInPolyTime.fst encUnary encBits) (ComputableInPolyTime.snd encUnary encBits)
+    (ComputableInPolyTime.const bit)
 
 /-- Efficient dimension and query-count schedules make `lorLweDistinguisher` one uniform strict PPT
 distinguisher. -/
@@ -680,10 +788,39 @@ theorem isPPT_lorLweDistinguisher {n m w Q : ℕ → ℕ} {adversary : Encryptio
     (hw : ComputableInPolyTime w encUnary encUnary)
     (hQ : ComputableInPolyTime Q encUnary encUnary)
     (hadversary : adversary.IsPPT) :
-    IsPPT encBool (lorLweDistinguisher n m w Q adversary) :=
-  Encryption.isPPT_lorKeyDistinguisher
-    (isPPTOn_encryptSerialized_keyed hn hm hw)
-    hQ hadversary
+    IsPPT encBool (lorLweDistinguisher n m w Q adversary) := by
+  have hkd : IsPPT encBool
+      (Encryption.lorKeyDistinguisher
+        (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary) :=
+    Encryption.isPPT_lorKeyDistinguisher (isPPTOn_encryptSerialized_keyed hn hm hw) hQ hadversary
+  exact hkd.on.preprocess
+    (prepare := fun p : ℕ × List Bool =>
+      (p.1, LWE.clampPublicWord (n p.1) (m p.1) (w p.1) p.2))
+    (by fun_prop)
+
+private theorem advantage_uniformEnsemble_lorDistinguisherSerialized_le (n m w Q : ℕ → ℕ)
+    (adversary : Encryption.LoRAdversary) (security : ℕ) :
+    Game.advantage
+      (distinguishingGame (LWE.uniformEnsemble n m w security)
+        (lorDistinguisherSerialized n m w Q adversary false security))
+      (distinguishingGame (LWE.uniformEnsemble n m w security)
+        (lorDistinguisherSerialized n m w Q adversary true security)) ≤
+      Q security * hidingError (n security) (m security) (w security) := by
+  by_cases hm : 0 < m security
+  · apply NNReal.coe_le_coe.mp
+    simpa only [
+      distinguishingGame_uniformEnsemble_lorDistinguisherSerialized n m w Q adversary _ security hm,
+      ← lorGame_eq_bind_lorDistinguisher, hidingError, NNReal.coe_mul, NNReal.coe_natCast,
+      Real.coe_sqrt, NNReal.coe_div, NNReal.coe_pow, NNReal.coe_ofNat] using
+      lorGame_clampPublicMatrix_uniform_advantage_le (Q security)
+        (typedLoRAdversary adversary security)
+  · have h0 : lorDistinguisherSerialized n m w Q adversary false security =
+        lorDistinguisherSerialized n m w Q adversary true security :=
+      funext fun pk => congrFun
+        (lorDistinguisher_encryptSerialized_eq_of_samples_eq_zero n m w Q adversary
+          (Nat.eq_zero_of_not_pos hm)) _
+    rw [h0, Game.advantage_self]
+    exact zero_le
 
 /-- Concrete adaptive `Q`-query left-or-right security for `lorGameSerialized`: the advantage is at
 most the sum of the `DecisionLWE` advantages of `lorDistinguisherSerialized` at `false` and `true`
@@ -705,22 +842,17 @@ theorem lorGameSerialized_advantage_le (n m w η Q : ℕ → ℕ) (adversary : E
           (distinguishingGame (LWE.uniformEnsemble n m w security)
             (lorDistinguisherSerialized n m w Q adversary true security)) +
         Q security * hidingError (n security) (m security) (w security) := by
-  by_cases hm : 0 < m security
-  · apply NNReal.coe_le_coe.mp
-    simpa only [eval_lorGameSerialized n m w η Q adversary _ security hm,
-      distinguishingGame_realEnsemble_lorDistinguisherSerialized n m w η Q adversary _ security hm,
-      distinguishingGame_uniformEnsemble_lorDistinguisherSerialized n m w Q adversary _ security hm,
-      hidingError, NNReal.coe_add, NNReal.coe_mul, NNReal.coe_natCast, Real.coe_sqrt,
-      NNReal.coe_div, NNReal.coe_pow, NNReal.coe_ofNat] using
-      lorGame_advantage_le (LWE.noiseLaw (w security) (η security))
-        (Q security) (typedLoRAdversary adversary security)
-  · have hm0 : m security = 0 := Nat.eq_zero_of_not_pos hm
+  have hreal (bit : Bool) :
+      ProbComp.eval (lorGameSerialized n m w η Q adversary bit security) =
+        distinguishingGame (LWE.realEnsemble n m w (fun k => LWE.noiseLaw (w k) (η k)) security)
+          (lorDistinguisherSerialized n m w Q adversary bit security) := by
     rw [lorGameSerialized, Encryption.eval_lorGame_eq_distinguishingGame,
-      Encryption.eval_lorGame_eq_distinguishingGame,
-      show Encryption.lorDistinguisher (fun k => encryptSerialized (n k) (m k) (w k)) =
-        lorDistinguisherSerialized n m w from rfl,
-      lorDistinguisherSerialized_eq_of_samples_eq_zero n m w Q adversary hm0]
-    simp only [Game.advantage, nnDist_self, zero_le]
+      LWE.eval_keyGenSerialized_publicWord]
+    simp [distinguishingGame, Game.withSetup, PMF.bind_map, Function.comp_def,
+      lorDistinguisherSerialized]
+  rw [hreal false, hreal true]
+  game_trans using [le_rfl,
+    advantage_uniformEnsemble_lorDistinguisherSerialized_le n m w Q adversary security, le_rfl]
 
 /-- Concrete adaptive `Q`-query left-or-right security for `lorGameSerialized` via the single
 hidden-bit reduction `lorLweDistinguisher`: the advantage is at most twice its `DecisionLWE`
@@ -736,27 +868,34 @@ theorem lorGameSerialized_advantage_le_two_mul (n m w η Q : ℕ → ℕ)
           (distinguishingGame (LWE.uniformEnsemble n m w security)
             (lorLweDistinguisher n m w Q adversary security)) +
         Q security * hidingError (n security) (m security) (w security) := by
-  have huniform : Game.advantage
-      (distinguishingGame (LWE.uniformEnsemble n m w security)
-        (lorDistinguisherSerialized n m w Q adversary false security))
-      (distinguishingGame (LWE.uniformEnsemble n m w security)
-        (lorDistinguisherSerialized n m w Q adversary true security)) ≤
-      Q security * hidingError (n security) (m security) (w security) := by
-    by_cases hm : 0 < m security
-    · apply NNReal.coe_le_coe.mp
-      simpa only [
-        distinguishingGame_uniformEnsemble_lorDistinguisherSerialized n m w Q adversary _ security
-          hm,
-        ← lorGame_eq_bind_lorDistinguisher, hidingError, NNReal.coe_mul, NNReal.coe_natCast,
-        Real.coe_sqrt, NNReal.coe_div, NNReal.coe_pow, NNReal.coe_ofNat] using
-        lorGame_uniform_advantage_le (Q security) (typedLoRAdversary adversary security)
-    · rw [lorDistinguisherSerialized_eq_of_samples_eq_zero n m w Q adversary
-        (Nat.eq_zero_of_not_pos hm)]
-      simp only [Game.advantage, nnDist_self, zero_le]
+  have huniform :=
+    advantage_uniformEnsemble_lorDistinguisherSerialized_le n m w Q adversary security
   rw [lorGameSerialized, Encryption.eval_lorGame_eq_distinguishingGame,
     Encryption.eval_lorGame_eq_distinguishingGame, LWE.eval_keyGenSerialized_publicWord]
-  exact (Encryption.advantage_lorDistinguisher_le _ (LWE.uniformEnsemble n m w security)
-    _ Q adversary security).trans (add_le_add le_rfl huniform)
+  have hrep := Encryption.advantage_lorDistinguisher_le
+    ((LWE.realEnsemble n m w (fun k => LWE.noiseLaw (w k) (η k)) security).map
+      (LWE.clampPublicWord (n security) (m security) (w security)))
+    ((LWE.uniformEnsemble n m w security).map
+      (LWE.clampPublicWord (n security) (m security) (w security)))
+    (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary security
+  have hdistK (D : PMF (List Bool)) :
+      distinguishingGame (D.map (LWE.clampPublicWord (n security) (m security) (w security)))
+        (Encryption.lorKeyDistinguisher
+          (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary security) =
+      distinguishingGame D (lorLweDistinguisher n m w Q adversary security) := by
+    simp [distinguishingGame, Game.withSetup, PMF.bind_map, Function.comp_def, lorLweDistinguisher]
+  have hdistB (bit : Bool) :
+      distinguishingGame
+        ((LWE.uniformEnsemble n m w security).map
+          (LWE.clampPublicWord (n security) (m security) (w security)))
+        (Encryption.lorDistinguisher
+          (fun k => encryptSerialized (n k) (m k) (w k)) Q adversary bit security) =
+      distinguishingGame (LWE.uniformEnsemble n m w security)
+        (lorDistinguisherSerialized n m w Q adversary bit security) := by
+    simp [distinguishingGame, Game.withSetup, PMF.bind_map, Function.comp_def,
+      lorDistinguisherSerialized]
+  rw [hdistK, hdistK, hdistB false, hdistB true] at hrep
+  exact hrep.trans (add_le_add le_rfl huniform)
 
 /-- Adaptive `Q`-query left-or-right IND-CPA security for serialized Regev encryption against all
 uniform strict PPT `Encryption.LoRAdversary` adversaries. -/
