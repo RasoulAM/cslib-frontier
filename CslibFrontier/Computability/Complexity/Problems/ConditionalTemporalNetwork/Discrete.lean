@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Game
 public import CslibFrontier.Computability.Complexity.Problems.ConditionalTemporalNetwork
 import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Horizon
-import CslibFrontier.Foundations.Data.Finset.Rank
+import CslibFrontier.Algorithms.TemporalNetworks.Conditional.Rounding
 import Mathlib.Algebra.Order.Field.Basic
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Tactic.Linarith
@@ -25,8 +25,8 @@ times `R` (`ConditionalNetwork.MeetsScaled`, `PointLabeledNetwork.MeetsScaled`).
 no labels, there is also a horizon, so that natural numbers below `2 ^ L` are enough. If they have
 labels, the times also show what is executed (`LabeledCSTN.ShowsExecuted`).
 
-The horizon is that of `Conditional.StrictHorizon` and `Conditional.Horizon`. The rounding keeps the
-integer part of every time, and replaces the fractional parts by their ranks.
+The horizon is that of `Conditional.StrictHorizon` and `Conditional.Horizon`, and the rounding that
+of `Conditional.Rounding`.
 
 ## Main definitions
 
@@ -57,93 +57,6 @@ public section
 namespace Cslib.Complexity.ConditionalNetwork
 
 open Algorithms.TemporalNetworks
-
-/-! ### Rounding -/
-
-section Round
-
-variable {K : Type*} [LinearOrder K]
-
-variable [CommRing K] [IsStrictOrderedRing K]
-
-/-- Finitely many values with integer parts can be replaced by integers. -/
-private theorem exists_round (S : Finset K) (hS : ∀ v ∈ S, ∃ a : ℤ, (a : K) ≤ v ∧ v < a + 1)
-    {R : ℕ} (hR : S.card ≤ R) : ∃ φ : K → ℤ, ∀ v ∈ S, ∀ w ∈ S, ∀ δ : ℤ,
-      v ≤ w + δ ↔ φ v ≤ φ w + δ * R := by
-  classical
-  choose! a ha ha' using hS
-  -- the fractional parts
-  let C := S.image fun v => v - a v
-  have hC : (C.card : ℤ) ≤ R := by exact_mod_cast Finset.card_image_le.trans hR
-  refine ⟨fun v => a v * R + C.orderedRank (v - a v), fun v hv w hw δ => ?_⟩
-  have hcv : v - a v ∈ C := Finset.mem_image_of_mem _ hv
-  have hcw : w - a w ∈ C := Finset.mem_image_of_mem _ hw
-  have hlt {c : K} (hc : c ∈ C) : (C.orderedRank c : ℤ) < C.card := by
-    exact_mod_cast Finset.mem_range.mp (C.image_orderedRank ▸ Finset.mem_image_of_mem _ hc)
-  have h1 := hlt hcv
-  have h2 := hlt hcw
-  have h5 := ha v hv
-  have h6 := ha' v hv
-  have h7 := ha w hw
-  have h8 := ha' w hw
-  rcases lt_trichotomy (a v) (a w + δ) with h | h | h
-  · have hk : (a v : K) + 1 ≤ a w + δ := by exact_mod_cast h
-    exact iff_of_true (by linarith) (by nlinarith)
-  · have hk : (a v : K) = a w + δ := by exact_mod_cast h
-    rw [show a v * R + C.orderedRank (v - a v) ≤ a w * R + C.orderedRank (w - a w) + δ * R ↔
-      (C.orderedRank (v - a v) : ℤ) ≤ C.orderedRank (w - a w) by
-        rw [h]; constructor <;> intro <;> linarith, Nat.cast_le,
-      C.orderedRank_strictMonoOn.le_iff_le hcv hcw]
-    constructor <;> intro <;> linarith
-  · have hk : (a w : K) + δ + 1 ≤ a v := by exact_mod_cast h
-    exact iff_of_false (by linarith) (by nlinarith)
-
-/-- Bounded values have integer parts, also if the order is not archimedean. -/
-private theorem exists_floor {v : K} (h0 : 0 ≤ v) {H : ℕ} (hH : v ≤ H) :
-    ∃ a : ℤ, (a : K) ≤ v ∧ v < a + 1 := by
-  induction H with
-  | zero => exact ⟨0, by simpa using h0, by simp at hH ⊢; linarith⟩
-  | succ H ih =>
-    rcases le_total v H with h | h
-    · exact ih h
-    · rcases hH.lt_or_eq with h' | h'
-      · exact ⟨H, by exact_mod_cast h, by exact_mod_cast h'⟩
-      · exact ⟨H + 1, by simp [h'], by simp [h']⟩
-
-/-- `f` replaces the values in `S` by natural numbers in units of `1 / R`. -/
-private structure IsRounding (S : Finset K) (B R : ℕ) (f : K → ℕ) : Prop where
-  zero : f 0 = 0
-  le : ∀ v ∈ S, f v ≤ B * R
-  le_iff : ∀ v ∈ S, ∀ w ∈ S, ∀ δ : ℤ, v ≤ w + δ ↔ (f v : ℤ) ≤ f w + δ * R
-
-omit [IsStrictOrderedRing K] in
-private theorem IsRounding.lt_iff {S : Finset K} {B R : ℕ} {f : K → ℕ} (h : IsRounding S B R f)
-    {v w : K} (hv : v ∈ S) (hw : w ∈ S) : f v < f w ↔ v < w := by
-  have := h.le_iff w hw v hv 0
-  simp only [Int.cast_zero, add_zero, zero_mul, Nat.cast_le] at this
-  rw [← not_le, ← not_le, this]
-
-private theorem exists_isRounding (S : Finset K) {B R : ℕ} (hS : ∀ v ∈ S, 0 ≤ v ∧ v ≤ B)
-    (hR : S.card < R) : ∃ f, IsRounding S B R f := by
-  classical
-  have hS' : ∀ v ∈ insert 0 S, 0 ≤ v ∧ v ≤ B := by simpa using hS
-  obtain ⟨φ, hφ⟩ := exists_round (insert 0 S) (fun v hv => exists_floor (hS' v hv).1 (hS' v hv).2)
-    ((Finset.card_insert_le _ _).trans hR)
-  have h0 : (0 : K) ∈ insert 0 S := Finset.mem_insert_self _ _
-  have hge : ∀ v ∈ insert 0 S, φ 0 ≤ φ v := fun v hv => by
-    simpa using (hφ 0 h0 v hv 0).mp (by simpa using (hS' v hv).1)
-  refine ⟨fun v => (φ v - φ 0).toNat, by simp, fun v hv => ?_, fun v hv w hw δ => ?_⟩
-  · have := (hφ v (Finset.mem_insert_of_mem hv) 0 h0 B).mp (by simpa using (hS v hv).2)
-    rw [Int.toNat_le]
-    push_cast at this ⊢
-    linarith
-  · have hv := Finset.mem_insert_of_mem (b := (0 : K)) hv
-    have hw := Finset.mem_insert_of_mem (b := (0 : K)) hw
-    rw [hφ v hv w hw δ, Int.toNat_of_nonneg (sub_nonneg.mpr (hge v hv)),
-      Int.toNat_of_nonneg (sub_nonneg.mpr (hge w hw))]
-    constructor <;> intro <;> linarith
-
-end Round
 
 /-! ### Strategies -/
 
@@ -221,7 +134,8 @@ theorem isDynamicallyConsistent_iff_scaled (hN : N.observations.Nodup)
     obtain ⟨σ, hv, hd⟩ := (CSTN.isDynamicallyConsistent_iff_exists (N := N.toCSTN K)
       (obs_injective hN) (Nat.cast_nonneg M) (neg_le_con hM) le_rfl).mpr hc
     obtain ⟨f, hf⟩ := exists_isRounding (times σ.time) (B := (Nat.card N.Point - 1) * M)
-      (times_bounded fun s x => ⟨hv.nonneg s x, by simpa using hv.le s x⟩) (card_times_lt hR)
+      (times_bounded fun s x => ⟨hv.nonneg s x, by simpa using hv.le s x⟩)
+      ((Finset.card_insert_le _ _).trans (card_times_lt hR))
     have hS := mem_times σ.time
     let τ : CSTN.Strategy N.Point (Fin N.observations.length) (Fin (2 ^ L)) :=
       ⟨fun s x => ⟨f (σ.time s x), (hf.le _ (hS s x)).trans_lt hL⟩, σ.order⟩
@@ -390,7 +304,7 @@ theorem isDynamicallyConsistent_iff_scaled {K : Type*} [Field K] [LinearOrder K]
   have hR0 : (0 : K) < R := by exact_mod_cast (Nat.zero_le _).trans_lt hR
   refine isDynamicallyConsistent_iff_of_rounding (fun S B hB hS => ?_) (fun a => (a : K) / R)
     (fun a b h => div_lt_div_of_pos_right (Int.cast_lt.mpr h) hR0) fun a b δ h => ?_
-  · obtain ⟨f, hf⟩ := exists_isRounding S hB (hS.trans_lt hR)
+  · obtain ⟨f, hf⟩ := exists_isRounding S hB ((Finset.card_insert_le _ _).trans (hS.trans_lt hR))
     exact ⟨fun v => f v, hf.le_iff⟩
   · rw [div_le_iff₀ hR0, add_mul, div_mul_cancel₀ _ hR0.ne']
     exact_mod_cast h
