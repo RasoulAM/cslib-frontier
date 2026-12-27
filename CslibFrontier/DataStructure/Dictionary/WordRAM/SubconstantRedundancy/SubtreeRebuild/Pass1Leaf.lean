@@ -13,7 +13,6 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundan
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.PairRadix
-import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.MinimapInit.BaseSubtablesBuild
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeHarvest.SlotDecode
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Base
@@ -1022,64 +1021,6 @@ theorem stepAndPushWait_seeds_spec
       fun off wd hd => (hout₃ off wd hd).trans (hst₁ off wd)⟩
 
 /-! ## Section 4: Non-Vacuity Witnesses -/
-
-private theorem exists_filled_strided {w sb off₀ k stride : ℕ} (hw : 0 < w)
-    (hkw : k ≤ w) (hks : k ≤ stride) (s : Memory.State) (hwf : Memory.WellFormed w s)
-    (f : ℕ → ℕ) (n : ℕ) (hf : ∀ i < n, f i < 2 ^ k) :
-    ∃ t : Memory.State, t.frontier = s.frontier ∧ Memory.WellFormed w t ∧
-      (∀ i < n, readBitsAt sb (off₀ + i * stride) k w t.mem = f i) ∧
-      (∀ off wd, (∀ i < n, off₀ + i * stride + k ≤ off ∨ off + wd ≤ off₀ + i * stride) →
-        readBitsAt sb off wd w t.mem = readBitsAt sb off wd w s.mem) := by
-  induction n with
-  | zero => exact ⟨s, rfl, hwf, fun _ hi => absurd hi (Nat.not_lt_zero _), fun _ _ _ => rfl⟩
-  | succ m ih =>
-    obtain ⟨t, hfr, hwft, hrd, hout⟩ := ih fun i hi => hf i (Nat.lt_succ_of_lt hi)
-    refine ⟨{ t with mem := writeBitsAt sb (off₀ + m * stride) k w t.mem (f m) },
-      hfr, hwft.writeBitsAt hkw (f m), fun i hi => ?_, fun off wd hd => ?_⟩
-    · rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hi) with hlt | rfl
-      · exact (readBitsAt_writeBitsAt_of_disjoint hw (Or.inr (by stride_omega)) _ _).trans
-          (hrd i hlt)
-      · exact readBitsAt_writeBitsAt_self _ _ _ _ _ (hf i (Nat.lt_succ_self i))
-    · exact (readBitsAt_writeBitsAt_of_disjoint hw (hd m (Nat.lt_succ_self m)) _ _).trans
-        (hout off wd fun i hi => hd i (Nat.lt_succ_of_lt hi))
-
-private theorem exists_canonical_minimap_tables {U V n R p_min q_min p_max q_max w sb : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w) {s₀ : Memory.State}
-    (hwf₀ : Memory.WellFormed w s₀)
-    (hfr : sb + packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier) :
-    let P := canonicalSchedule h
-    let mm := canonicalMinimapEnv P w sb
-    ∃ s : Memory.State, s.frontier = s₀.frontier ∧ Memory.WellFormed w s ∧
-      MinimapTablesRep mm (leafX P) (fun _ => Equiv.refl _) s.mem ∧
-      ChooseTabRep mm (canonicalMinimapReplaceLayout P) (chooseTabOffOf P) s.mem := by
-  intro P _
-  have hctx := canonical_preForest_ctx h hU
-  have h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
-  have hn_u : leafN P ≤ leafU P := (P.nLow_le h1d le_rfl).2
-  have h2id := (canonical_idBits_le_descFieldBits h h1d le_rfl).1.trans_le hU
-  have hid1_w : P.idBits P.depth + 1 ≤ w :=
-    ((Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp ((Nat.pow_succ' ..).symm ▸ h2id)).le
-  let m := leafU P + leafN P
-  have hm_pos : 0 < m := Nat.add_pos_left (Nat.two_pow_pos _) _
-  have hm_le : m ≤ 2 ^ (P.idBits P.depth + 1) := by
-    dsimp only [m, leafU] at hn_u ⊢
-    rw [Nat.pow_succ']
-    omega
-  obtain ⟨s₁, hfr₁, hwf₁, hsch_rd, -⟩ := exists_filled_strided (sb := sb)
-    (off₀ := schemeBitOffOf P) hctx.w_pos hid1_w le_rfl
-    s₀ hwf₀ (fun idx => idx % m) (leafU P * m) (fun idx _ => (Nat.mod_lt idx hm_pos).trans_le hm_le)
-  have hfr_d := (Nat.add_le_add_left (packedWords_mono
-    ((Nat.le_add_right _ _).trans hctx.desc_le_fbo) le_rfl) _).trans (hfr.trans_eq hfr₁.symm)
-  obtain ⟨_, s₂, -, -, -, -, hwf₂, hfr₂, htab₂, hch₂, -, -⟩ :=
-    (initBaseSubtablesGenProg_ft (scheme := fun _ => Equiv.refl _)
-      (canonicalMinimapBaseSubEnv_valid h hU hfr_d) hwf₁ fun i k => by
-        have hi : i.val < leafU P := i.isLt
-        have hk : k.val < m := k.isLt
-        have heq := hsch_rd (i.val * m + k.val) (by stride_omega)
-        rw [Nat.add_mul, Nat.mul_assoc, ← Nat.add_assoc, Nat.mul_add_mod_self_right,
-          Nat.mod_eq_of_lt hk] at heq
-        exact heq).exists_eq
-  exact ⟨s₂, hfr₂.trans hfr₁, hwf₂, htab₂, hch₂⟩
 
 private theorem exists_leaf_finish_witness :
     ∃ (L : ℕ) (h : ValidRegime (2 ^ (2 * L)) (2 ^ (2 * L)) (2 ^ L) (2 ^ L) 1 1 1 1)

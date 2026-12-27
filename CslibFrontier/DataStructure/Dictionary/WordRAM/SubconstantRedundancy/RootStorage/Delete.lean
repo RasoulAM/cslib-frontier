@@ -22,6 +22,10 @@ Word-RAM realization step extending `...RootStorage.Query` toward `#5349` ([LiLi
 
 * `RootStorage.readRootKeyQuotGenProg`: non-exposed parameter-free reader returning the dense
   `(key, quot)` pair at slot `(u₁, idx)` (`cost = 4`).
+* `RootStorage.RootWriteKeyQuotArgs`, `RootStorage.encRootWriteKeyQuotArgs`,
+  `RootStorage.writeRootKeyQuotGenProg`, `RootStorage.WriteRootKeyQuotPre`: `4`-word slot-write
+  argument record, encoding, non-exposed parameter-free writer storing `(key, quot)` at dense slot
+  `(rootIdx, idx)` (`cost = 8`), and exposed safety domain.
 * `RootStorage.rootDeleteGenProg`: parameter-free (`¬ReadsWidth`) `O(1)`-amortized level-1 root
   swap-with-last deletion program (`⟨1, qDel, vDel⟩` on hit, `⟨0, 0, 0⟩` on miss).
 
@@ -32,6 +36,10 @@ Word-RAM realization step extending `...RootStorage.Query` toward `#5349` ([LiLi
 * `RootStorage.memoryCost_readRootKeyQuotGenProg`, `RootStorage.realizesBounded_readRootKeyQuotGen`,
   `RootStorage.readRootKeyQuot_framedTriple`: exact `memoryCost = 4`, `RealizesBounded .exact`
   (`work = 0`), and read-only `Memory.FramedTriple` for `readRootKeyQuotGenProg`.
+* `RootStorage.clientState_writeRootKeyQuotGenProg`,
+  `RootStorage.realizesBounded_writeRootKeyQuotGen`,
+  `RootStorage.writeRootKeyQuot_framedTriple`: exact post-state, `RealizesBounded .exact`
+  (`work = 0`), and `Memory.FramedTriple` (`cost ≤ 8`) for `writeRootKeyQuotGenProg`.
 * `RootStorage.rootDeleteGenProg_framedTriple`: amortized `Memory.FramedTriple`
   (`cost ≤ 36 * fe.slabSize + 852`, `memoryCost` potential bound `+ 1044`).
 * `RootStorage.realizesBounded_rootDeleteGen`: `RealizesBounded .exact` certificate, lifting the
@@ -218,14 +226,36 @@ def readRootKeyQuotGenProg : RootForestEnv × (ℕ × ℕ) → Memory.Prog (ℕ 
     let q ← readBitsAtGenProg ⟨fe.streamBase, qOff, fe.quot1Bits, fe.w⟩
     pure (k, q)
 
-private def writeRootKeyQuotGenProg : RootForestEnv × (ℕ × ℕ × ℕ × ℕ) → Memory.Prog Unit
-  | (fe, (u₁, idx, k, q)) => do
-    let (kOff, qOff) ← rootKeyQuotOffProg (fe, (u₁, idx))
-    writeBitsAtGenProg (⟨fe.streamBase, kOff, fe.fpBits, fe.w⟩, k)
-    writeBitsAtGenProg (⟨fe.streamBase, qOff, fe.quot1Bits, fe.w⟩, q)
+/-- `4`-word argument record for writing a dense `(key, quot)` pair into a level-1 root slot. -/
+structure RootWriteKeyQuotArgs where
+  /-- Level-1 root index `u₁ < fe.numRoots`. -/
+  rootIdx : ℕ
+  /-- Local dense slot index `idx < fe.tableCap1`. -/
+  idx : ℕ
+  /-- Level-1 key ID written to `rootKeySlotOff fe rootIdx idx`. -/
+  key : ℕ
+  /-- Level-1 quotient written to `rootQuotSlotOff fe rootIdx idx`. -/
+  quot : ℕ
+  deriving DecidableEq
 
-private def WriteRootKeyQuotPre (w : ℕ) : RootForestEnv × (ℕ × ℕ × ℕ × ℕ) → Memory.State → Prop
-  | (fe, (u₁, idx, _, _)), s => RootLocalSlotPre w (fe, (u₁, idx)) s
+/-- Faithful `4`-word register encoding of `RootWriteKeyQuotArgs`. -/
+word_enc_structure encRootWriteKeyQuotArgs : RootWriteKeyQuotArgs where
+  rootIdx : wordWords, idx : wordWords, key : wordWords, quot : wordWords
+
+instance : WordEncoding RootWriteKeyQuotArgs := ⟨4, encRootWriteKeyQuotArgs⟩
+
+/-- Write the dense `(key, quot)` pair into local slot `a.idx` of level-1 root `a.rootIdx`
+(`8` memory calls). -/
+def writeRootKeyQuotGenProg : RootForestEnv × RootWriteKeyQuotArgs → Memory.Prog Unit
+  | (fe, a) => do
+    let (kOff, qOff) ← rootKeyQuotOffProg (fe, (a.rootIdx, a.idx))
+    writeBitsAtGenProg (⟨fe.streamBase, kOff, fe.fpBits, fe.w⟩, a.key)
+    writeBitsAtGenProg (⟨fe.streamBase, qOff, fe.quot1Bits, fe.w⟩, a.quot)
+
+/-- Safety domain for `writeRootKeyQuotGenProg`, forwarding to `RootLocalSlotPre`. -/
+@[expose] def WriteRootKeyQuotPre (w : ℕ) :
+    RootForestEnv × RootWriteKeyQuotArgs → Memory.State → Prop
+  | (fe, a), s => RootLocalSlotPre w (fe, (a.rootIdx, a.idx)) s
 
 private theorem clientState_readRootKeyQuotGenProg (d : RootForestEnv × (ℕ × ℕ))
     (s : Memory.State) : (Memory.spec 0).clientState s (readRootKeyQuotGenProg d) = s := by
@@ -242,9 +272,10 @@ private theorem clientResult_readRootKeyQuotGenProg (fe : RootForestEnv) (u₁ i
     clientResult_readBitsAtGenProg, StateTransitionSpec.clientResult_pure, readRootKey,
     readRootQuot]
 
-private theorem clientState_writeRootKeyQuotGenProg (fe : RootForestEnv) (u₁ idx k q : ℕ)
+/-- Exact `clientState` of `writeRootKeyQuotGenProg` as two sequential `writeBitsAt` updates. -/
+theorem clientState_writeRootKeyQuotGenProg (fe : RootForestEnv) (u₁ idx k q : ℕ)
     (s : Memory.State) :
-    (Memory.spec 0).clientState s (writeRootKeyQuotGenProg (fe, (u₁, idx, k, q))) =
+    (Memory.spec 0).clientState s (writeRootKeyQuotGenProg (fe, ⟨u₁, idx, k, q⟩)) =
       { mem := writeBitsAt fe.streamBase (rootQuotSlotOff fe u₁ idx) fe.quot1Bits fe.w
           (writeBitsAt fe.streamBase (rootKeySlotOff fe u₁ idx) fe.fpBits fe.w s.mem k) q,
         frontier := s.frontier } := by
@@ -270,7 +301,9 @@ theorem realizesBounded_readRootKeyQuotGen :
   · rw [clientState_readBitsAtGenProg]
     exact match h with | ⟨_, _, hv, hu, hidx⟩ => (rootKeyQuotSlot_bounds hv hu hidx).2.2.2
 
-private theorem realizesBounded_writeRootKeyQuotGen :
+/-- Uniform parameter-free `RealizesBounded .exact` certificate (`work = 0`) for
+`writeRootKeyQuotGenProg` under `WriteRootKeyQuotPre`. -/
+theorem realizesBounded_writeRootKeyQuotGen :
     RealizesBounded .exact writeRootKeyQuotGenProg encode encode
       WriteRootKeyQuotPre (fun _ _ => 0) := by
   realize [realizesBounded_rootKeyQuotOff, realizesBounded_writeBitsAtGen] <;>
@@ -300,12 +333,14 @@ theorem readRootKeyQuot_framedTriple {w totalBits V u₁ idx : ℕ} {fe : RootFo
   exact (hq_ft.mono le_rfl fun _ _ ⟨hq, hs2⟩ =>
     Memory.FramedTriple.pure ⟨Prod.ext hk hq, hs2⟩).bind_same (c₁ := 2) (c₂ := 0)
 
-private theorem writeRootKeyQuot_framedTriple {w totalBits V u₁ idx k q : ℕ} {fe : RootForestEnv}
+/-- `Memory.FramedTriple` specification (`cost ≤ 8`) for `writeRootKeyQuotGenProg`. -/
+theorem writeRootKeyQuot_framedTriple {w totalBits V u₁ idx k q : ℕ} {fe : RootForestEnv}
     {s : Memory.State} (hv : RootForestEnvValid w totalBits V fe s) (hwf : Memory.WellFormed w s)
     (hu : u₁ < fe.numRoots) (hidx : idx < fe.tableCap1) (hk : k < 2 ^ fe.fpBits)
     (hq : q < 2 ^ fe.quot1Bits) :
-    Memory.FramedTriple w s (writeRootKeyQuotGenProg (fe, (u₁, idx, k, q))) 8
-      (forestRegion fe totalBits w) fun _ t => Memory.WellFormed w t ∧ t.frontier = s.frontier ∧
+    Memory.FramedTriple w s (writeRootKeyQuotGenProg (fe, ⟨u₁, idx, k, q⟩)) 8
+      (Set.Ico fe.streamBase (fe.streamBase + packedWords totalBits 1 w)) fun _ t =>
+      Memory.WellFormed w t ∧ t.frontier = s.frontier ∧
       readRootKey fe t.mem u₁ idx = k ∧ readRootQuot fe t.mem u₁ idx = q ∧
       (∀ u' < fe.numRoots, ∀ i' < fe.tableCap1, (u' ≠ u₁ ∨ i' ≠ idx) →
         readRootKey fe t.mem u' i' = readRootKey fe s.mem u' i' ∧
@@ -390,7 +425,7 @@ private def rootDeleteSwapMidGenProg : RootForestEnv × (ℕ × ℕ × ℕ × �
   | (fe, (u₁, idx, lastIdx, vLast)) => do
     let vDel ← swapMidPoolGenProg (fe, (u₁, idx, vLast))
     let (kLast, qLast) ← readRootKeyQuotGenProg (fe, (u₁, lastIdx))
-    writeRootKeyQuotGenProg (fe, (u₁, idx, kLast, qLast))
+    writeRootKeyQuotGenProg (fe, ⟨u₁, idx, kLast, qLast⟩)
     let se ← mkRootSliceEnvGenProg (fe, u₁)
     btreeUpdateGenProg (se, (kLast, idx))
     pure vDel

@@ -57,6 +57,11 @@ and alternate seed banks share one disjointness proof.
   level-1 root slot, canonical `metaBitOff` and `leafSubBitOff` alignment of inner and leaf
   `nodeMeta` slots, and disjointness of `offSpineLayoutWith` from any footprint lifted along
   `subtreeLayoutWith`.
+* `nodeSpan_disj_rootPoolVal`, `rootPoolValSpan_fit`: disjointness of `rootPoolValSpan` from every
+  `nodeSpanWith` slot occupying `CoreRegion.valStore`, and containment of `rootPoolValSpan` inside
+  `CoreRegion.valStore`.
+* `coreSpan_disj_of_cb`: specializes the per-region disjointness callback of
+  `Layout.coreModifies_of_stream_bits` to a fitted `BitSpan CoreRegion` inside a footprint.
 * `SubtreeRep.congr_state`, `SubtreeRep.iff_forall_inSubtree`: subtree-local `TreeState` congruence
   and flat `InSubtree` characterization of `SubtreeRep`.
 * `RootSubtreeRep.focus`: zipper equivalence decomposing `RootSubtreeRep` at the level-1 ancestor
@@ -560,7 +565,9 @@ private theorem nodeSpan_port_ne_shared (h : ValidRegime U V n R p_min q_min p_m
   rcases hrg with rfl | rfl | rfl | rfl <;> cases f <;>
     dsimp only [nodeSpanWith] <;> (try split_ifs) <;> (try dsimp only) <;> decide
 
-private theorem nodeSpan_disj_rootPoolVal (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Every canonical `nodeSpanWith` slot occupying `CoreRegion.valStore` has a bit interval disjoint
+from `rootPoolValSpan`. -/
+theorem nodeSpan_disj_rootPoolVal (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) (f : NodeSlot)
     (hp : (nodeSpanWith h .seeds ℓ u f).port = .valStore) :
     Disjoint (rootPoolValSpan h).bits (nodeSpanWith h .seeds ℓ u f).bits := by
@@ -755,6 +762,35 @@ theorem nodeSpan_leaf_nodeMeta_eq (h : ValidRegime U V n R p_min q_min p_max q_m
       canonicalTreeLayout, canonicalMinimapReplaceLayout, mkCanonicalDfsEnv]
     rw [ite_eq_left (Nat.lt_of_not_ge h3)]
     exact ⟨rfl, rfl⟩
+
+/-- The shared root-pool value span `rootPoolValSpan h` fits inside `CoreRegion.valStore`. -/
+theorem rootPoolValSpan_fit (h : ValidRegime U V n R p_min q_min p_max q_max) :
+    coreStreamCut h (rootPoolValSpan h).port.toFin.val +
+      (rootPoolValSpan h).off + (rootPoolValSpan h).len ≤
+      coreStreamCut h ((rootPoolValSpan h).port.toFin.val + 1) := by
+  let P := canonicalSchedule h
+  let fe0 := canonicalRootForestEnv h 0 0 (forestBitOffOf P)
+  have hvp := rootPoolVal_add_eq h
+  obtain ⟨_, hpl, hsl⟩ := valStore_subregion_le h
+  change rootPoolValOff fe0 + 0 + P.rootValPoolCap * Nat.clog 2 P.valBound ≤ layoutTotalBits h - 1
+  dsimp only [fe0, P] at hvp ⊢
+  omega
+
+/-- Specialize the per-region disjointness callback of `Layout.coreModifies_of_stream_bits` to a
+`BitSpan CoreRegion` fitting inside its port whose bits lie in `G.bits p.port`. -/
+theorem coreSpan_disj_of_cb (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {G : StoreFootprint CoreRegion} {o : ℕ}
+    (hcb : ∀ (r : CoreRegion) {a b : ℕ},
+      coreStreamCut h r.toFin.val ≤ a → b ≤ coreStreamCut h (r.toFin.val + 1) →
+      (∀ j, a ≤ coreStreamCut h r.toFin.val + j →
+        coreStreamCut h r.toFin.val + j < b → j ∈ G.bits r) → o + 1 ≤ a ∨ b ≤ o)
+    (p : BitSpan CoreRegion)
+    (hfit : coreStreamCut h p.port.toFin.val + p.off + p.len ≤
+      coreStreamCut h (p.port.toFin.val + 1))
+    (hsub : ∀ j ∈ p.bits, j ∈ G.bits p.port) :
+    o + 1 ≤ coreStreamCut h p.port.toFin.val + p.off ∨
+      coreStreamCut h p.port.toFin.val + p.off + p.len ≤ o :=
+  hcb p.port (Nat.le_add_right _ _) hfit fun j h1 h2 => hsub j ⟨by omega, by omega⟩
 
 /-! ### Recursive slot resolution and `BitLayout` constructors -/
 
