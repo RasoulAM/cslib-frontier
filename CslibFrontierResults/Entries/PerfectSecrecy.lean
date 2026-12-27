@@ -181,26 +181,35 @@ register_result "shannon-pure-cipher-group" where
     distinct maps. Key probabilities play no part. No adversary or computational bound."
 
 register_result "shannon-pure-product" where
-  title := "Products of pure ciphers whose maps commute have pure maps; commuting systems need not"
+  title := "When the product of two pure ciphers is pure; commuting is not enough"
   topic := "cryptography"
   sources := [
     { paper := Shannon1949Secrecy, theorem := "Theorem 2", locator := "§7, p. 674" }
   ]
   theorems := [
+    Cslib.Crypto.Protocols.PerfectSecrecy.isPure_prod_iff,
+    Cslib.Crypto.Protocols.PerfectSecrecy.isPure_prod_of_commute_range,
+    Cslib.Crypto.Protocols.PerfectSecrecy.isPure_prod_of_commute_range_of_one_mem,
     Cslib.Crypto.Protocols.PerfectSecrecy.isPure_prod_of_commute,
+    Cslib.Crypto.Protocols.PerfectSecrecy.uniformOfFintype_map_prodSystem_apply_eq,
     Cslib.Crypto.Protocols.PerfectSecrecy.not_isPureSystem_prod_self]
-  review := .agentReviewed
-  reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 agent \
-    started from the author's session, on 2026-12-22 UTC, PASS at 6983b9667c, against the 1949 \
-    journal text (Jiejun Kong's retypeset edition, original pagination), §6, pp. 670–673, and §7, \
-    pp. 673–678 (agent review, not human review)."
+  reviewNote := "Not source-checked as a whole. An earlier agent source check (0 human reviews) by \
+    a separate-context Claude Opus 5.5 agent started from the author's session, on 2026-12-22 UTC, \
+    PASS at 6983b9667c, against the 1949 journal text (Jiejun Kong's retypeset edition, original \
+    pagination), §6, pp. 670–673, and §7, pp. 673–678 (agent review, not human review), covered \
+    only isPure_prod_of_commute and not_isPureSystem_prod_self; the other theorems, the title and \
+    the scope were added later."
   scope := "A correction. Theorem 2 states that the product of two pure ciphers which commute is \
-    pure, and its proof assumes only TᵢRⱼ = RₗTₘ. The maps of the product are proved pure when \
-    every map of one endomorphic cipher commutes with every map of the other; the equal key \
-    probabilities of the product are not proved. For ciphers that commute only as \
-    systems the statement is refuted: on three letters, the cipher with the two maps (1 2) and \
-    x ↦ x + 1, equally likely, is a pure system, and its square, with a uniform key on pairs and \
-    four distinct maps, is not. No adversary or computational bound."
+    pure, and its proof assumes only TᵢRⱼ = RₗTₘ. For ciphers that commute only as systems the \
+    statement is refuted: on three letters, the cipher with the two maps (1 2) and x ↦ x + 1, \
+    equally likely, is a pure system, and its square, with a uniform key on pairs and four \
+    distinct maps, is not. The maps of the product of two pure ciphers, not necessarily \
+    endomorphic, are proved pure exactly when the group of the maps TⱼTᵢ⁻¹ and the group of the \
+    maps Rⱼ⁻¹Rᵢ satisfy GH = HG. For endomorphic ciphers this holds when T commutes, as a set of \
+    maps, with R and with the inverse of R; when T commutes with R and the identity is a map of \
+    R; and when every map of T commutes with every map of R. The maps of the product are equally \
+    likely, without any commuting condition, when each system has a uniform key and distinct \
+    maps. No adversary or computational bound."
 
 register_result "shannon-pure-residue-classes" where
   title := "The residue classes of a pure cipher"
