@@ -1107,6 +1107,12 @@ private example : epsilon.pset.count 0 = 2 := by
   simp at h
   omega
 
+-- Negative witness contrasting `epsilon.pset.count 0 = 2`: dropping `A.count 0 = 0` makes the
+-- size-0 sequence fiber infinite via arbitrary repetitions of the size-0 neutral element.
+private example : Infinite { l : List (Σ m, epsilon.carrier m) // (l.map Sigma.fst).sum = 0 } :=
+  Infinite.of_injective (fun k => ⟨List.replicate k ⟨0, ()⟩, by simp⟩) fun _ _ h => by
+    simpa using congrArg (List.length ∘ Subtype.val) h
+
 private example : ((atom.sum atom).subst posInt (by simp)).count 3 = 2 := by
   have hpow : (posInt.pow 1).count 3 = 1 := by
     rw [pow, count_prod]

@@ -549,4 +549,125 @@ private example :
     (.of_forall fun z => by simp [Finset.sum_range_succ])
   simpa [Finset.sum_range_succ, Nat.choose_one_right] using hbig
 
+-- Periodic supercritical counterexample (`G(z) = z^2` at `ρ = 1`): violates strong aperiodicity
+-- `haper` (witness `ζ = -1`), and `[z^n](1 - z^2)⁻¹ = if Even n then 1 else 0` does not satisfy
+-- the supercritical asymptotic `~ (1 * 2)⁻¹`.
+private example :
+    (¬ ∀ ζ : ℂ, ‖ζ‖ = 1 → (∀ n : ℕ, (if n = 2 then (1 : ℝ) else 0) ≠ 0 → ζ ^ n = 1) → ζ = 1) ∧
+    HasFPowerSeriesAt (fun z : ℂ => (1 - z ^ 2)⁻¹)
+      (FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => if Even n then (1 : ℂ) else 0) 0 ∧
+    ¬ ((fun n : ℕ => if Even n then (1 : ℂ) else 0) ~[atTop] fun _ => ((1 : ℂ) * 2)⁻¹) := by
+  refine ⟨fun h => (by norm_num : (-1 : ℂ) ≠ 1) <| h (-1) (by simp) fun n hn => by
+      have hn2 : n = 2 := by by_contra hne; exact hn (ite_eq_right hne)
+      subst hn2; norm_num, ?_, ?_⟩
+  · have hp1 := (hasFPowerSeriesOnBall_one_div_one_sub_div_pow 0 (ρ := (1 : ℂ))
+      one_ne_zero).hasFPowerSeriesAt.const_smul (c := (2 : ℂ)⁻¹)
+    have hp2 := (hasFPowerSeriesOnBall_one_div_one_sub_div_pow 0 (ρ := (-1 : ℂ))
+      (by norm_num)).hasFPowerSeriesAt.const_smul (c := (2 : ℂ)⁻¹)
+    have hser : (2 : ℂ)⁻¹ • FormalMultilinearSeries.ofScalars ℂ
+          (fun n => ((n + 0).choose 0 : ℂ) * (1 : ℂ)⁻¹ ^ n) +
+        (2 : ℂ)⁻¹ • FormalMultilinearSeries.ofScalars ℂ
+          (fun n => ((n + 0).choose 0 : ℂ) * (-1 : ℂ)⁻¹ ^ n) =
+        FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => if Even n then (1 : ℂ) else 0 := by
+      ext n
+      simp only [FormalMultilinearSeries.add_apply, FormalMultilinearSeries.smul_apply,
+        FormalMultilinearSeries.ofScalars, Nat.choose_zero_right, Nat.cast_one, one_mul,
+        inv_one, one_pow, inv_neg, add_apply, smul_apply, smul_eq_mul]
+      by_cases h : Even n
+      · rw [ite_eq_left h, h.neg_one_pow]; ring
+      · rw [ite_eq_right h, (Nat.not_even_iff_odd.mp h).neg_one_pow]; ring
+    rw [← hser]
+    refine (hp1.add hp2).congr <|
+      Filter.eventually_of_mem (isOpen_ball.mem_nhds (mem_ball_self zero_lt_one)) fun z hz => ?_
+    have hz_lt : ‖z‖ < 1 := mem_ball_zero_iff.mp hz
+    have h1 : (1 : ℂ) - z ≠ 0 := sub_ne_zero.mpr fun h => by rw [← h, norm_one] at hz_lt; linarith
+    have h2 : (1 : ℂ) + z ≠ 0 := fun h => by
+      have : z = -1 := eq_neg_of_add_eq_zero_right h
+      rw [this, norm_neg, norm_one] at hz_lt; linarith
+    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, div_one, div_neg, sub_neg_eq_add]
+    have hsq : (1 : ℂ) - z ^ 2 = (1 - z) * (1 + z) := by ring
+    rw [hsq]
+    field_simp [h1, h2]
+    ring
+  · intro heq
+    obtain ⟨N, hN⟩ := eventually_atTop.mp (heq.isLittleO.bound (show (0 : ℝ) < 1 / 2 by norm_num))
+    have hodd := hN (2 * N + 1) (by omega)
+    have hne : ¬ Even (2 * N + 1) := Nat.not_even_iff_odd.mpr ⟨N, rfl⟩
+    simp only [Pi.sub_apply, hne, ↓reduceIte, zero_sub, norm_neg, one_mul, norm_inv,
+      Complex.norm_ofNat] at hodd
+    linarith
+
+-- Competing equal-modulus dominant poles (`1 / (1 - z) + 1 / (1 + z)`): subtracting only the pole
+-- at `z = 1` leaves `(-1)^n`, which is not `O(r⁻¹ ^ n)` for any `r > 1`.
+private example {r : ℝ} (hr : 1 < r) :
+    ¬ ((fun n : ℕ => (-1 : ℂ) ^ n) =O[atTop] fun n : ℕ => (r⁻¹ : ℝ) ^ n) := by
+  intro hbig
+  obtain ⟨C, hC⟩ := hbig.bound
+  have hr_inv : r⁻¹ < 1 := inv_lt_one_of_one_lt₀ hr
+  have hlim : Tendsto (fun n : ℕ => C * (r⁻¹ : ℝ) ^ n) atTop (𝓝 0) := by
+    simpa only [mul_zero] using
+      tendsto_const_nhds.mul (tendsto_pow_atTop_nhds_zero_of_lt_one (by positivity) hr_inv)
+  obtain ⟨n, h1, h2⟩ := (hC.and (hlim.eventually (gt_mem_nhds zero_lt_one))).exists
+  simp only [norm_pow, norm_neg, norm_one, one_pow,
+    Real.norm_of_nonneg (pow_nonneg (inv_nonneg.mpr (zero_lt_one.trans hr).le) n)] at h1
+  linarith
+
+-- Boundary between Definition V.1 strong aperiodicity (`gcd (Supp G) = 1`) and Daffodil Lemma IV.1
+-- shift-aperiodicity (`gcd (Supp - Supp) = 1`): `G(z) = (z + z^3) / 2` has `‖G(-1)‖ = 1 = (G 1).re`
+-- yet satisfies `haper` and `supercritical_seq_isEquivalent` at `ρ = 1`.
+private example :
+    ‖(((-1 : ℂ) + (-1 : ℂ) ^ 3) / 2)‖ = (((1 : ℂ) + (1 : ℂ) ^ 3) / 2).re ∧
+    ∃ p : FormalMultilinearSeries ℂ ℂ ℂ,
+      HasFPowerSeriesAt (fun z : ℂ => (1 - (z + z ^ 3) / 2)⁻¹) p 0 ∧
+      (fun n : ℕ => p.coeff n) ~[atTop] fun _ : ℕ => (2 : ℂ)⁻¹ := by
+  refine ⟨by norm_num, ?_⟩
+  let g : ℕ → ℝ := fun n => if n = 1 ∨ n = 3 then (1 / 2 : ℝ) else 0
+  let G : ℂ → ℂ := fun z => (z + z ^ 3) / 2
+  have hG_ps : HasFPowerSeriesOnBall G
+      (FormalMultilinearSeries.ofScalars ℂ fun n => (g n : ℂ)) 0 (ENNReal.ofReal 2) := by
+    have hrad : ENNReal.ofReal 2 ≤
+        (FormalMultilinearSeries.ofScalars ℂ fun n => (g n : ℂ)).radius := by
+      rw [show ENNReal.ofReal 2 = ((2 : ℝ≥0) : ℝ≥0∞) by norm_num]
+      refine (FormalMultilinearSeries.ofScalars ℂ fun n => (g n : ℂ)).le_radius_of_bound
+        4 (r := (2 : ℝ≥0)) fun n => ?_
+      rw [FormalMultilinearSeries.norm_apply_eq_norm_coef, FormalMultilinearSeries.coeff_ofScalars]
+      by_cases hn : n = 1 ∨ n = 3
+      · rcases hn with rfl | rfl <;> norm_num [g]
+      · simp [g, hn]
+    refine ⟨hrad, by norm_num, fun {y} _ => ?_⟩
+    have hfin : ∀ n ∉ ({1, 3} : Finset ℕ),
+        FormalMultilinearSeries.ofScalars ℂ (fun m => (g m : ℂ)) n (fun _ => y) = 0 := by
+      intro n hn
+      simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hn
+      simp [g, hn.1, hn.2]
+    have hsum : HasSum
+        (fun n => FormalMultilinearSeries.ofScalars ℂ (fun m => (g m : ℂ)) n (fun _ => y))
+        (∑ i ∈ ({1, 3} : Finset ℕ),
+          FormalMultilinearSeries.ofScalars ℂ (fun m => (g m : ℂ)) i (fun _ => y)) :=
+      hasSum_sum_of_ne_finset_zero hfin
+    have hval : ∑ i ∈ ({1, 3} : Finset ℕ),
+        FormalMultilinearSeries.ofScalars ℂ (fun m => (g m : ℂ)) i (fun _ => y) = G (0 + y) := by
+      simp only [zero_add, G, Finset.sum_pair (by decide : (1 : ℕ) ≠ 3),
+        FormalMultilinearSeries.ofScalars_apply_eq, g, true_or, or_true, ↓reduceIte,
+        Complex.ofReal_div, Complex.ofReal_one, Complex.ofReal_ofNat, smul_eq_mul, pow_one]
+      ring
+    rwa [hval] at hsum
+  have hG_an : AnalyticAt ℂ (fun z : ℂ => (1 - G z)⁻¹) 0 :=
+    (analyticAt_const.sub ((analyticAt_id.add (analyticAt_id.pow 3)).div
+      analyticAt_const (by norm_num))).inv (by norm_num [G])
+  obtain ⟨p, hp⟩ := hG_an
+  have hder : deriv G 1 = 2 := by
+    have hcube : HasDerivAt (fun z : ℂ => z ^ 3) 3 (1 : ℂ) := by
+      have h3 := (hasDerivAt_id' (1 : ℂ)).fun_mul
+        ((hasDerivAt_id' (1 : ℂ)).fun_mul (hasDerivAt_id' (1 : ℂ)))
+      simpa only [pow_three, one_mul, mul_one, show (1 : ℂ) + (1 + 1) = 3 by norm_num] using h3
+    have hd : HasDerivAt G ((1 + 3) / 2) 1 :=
+      ((hasDerivAt_id' (1 : ℂ)).fun_add hcube).div_const 2
+    simpa [hd.deriv] using (by norm_num : ((1 : ℂ) + 3) / 2 = 2)
+  refine ⟨p, hp, ?_⟩
+  have hsim := supercritical_seq_isEquivalent (g := g) (G := G) (R' := 2) (ρ := 1)
+    (fun n => by dsimp only [g]; split_ifs <;> norm_num) one_pos (by norm_num) hG_ps
+    (by norm_num [G]) (fun ζ _ h => by simpa using h 1 (by norm_num [g])) hp
+  simpa [hder] using hsim
+
 end Cslib.Combinatorics.Analytic

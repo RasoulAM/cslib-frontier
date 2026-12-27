@@ -1433,6 +1433,115 @@ theorem singularity_transfer_isEquivalent {f : ℂ → ℂ} {p : FormalMultiline
   simp only [Pi.mul_apply]
   rw [mul_assoc, ← mul_pow, mul_inv_cancel₀ hρ, one_pow, mul_one]
 
+/-! ### Failing and boundary counterexamples for transfer theorems -/
+
+-- `R = 1` disk-only counterexample showing why `1 < R` cannot be relaxed to `R = 1` in
+-- `singularity_transfer_isBigO`: `f(z) = 1 / (1 + z)` is holomorphic on `ball 0 1` and
+-- `O(‖1 - z‖ ^ 0)` as `z → 1`, yet `[z^n] f(z) = (-1)^n` is not `O(n ^ (-1))`.
+private example :
+    DifferentiableOn ℂ (fun z : ℂ => 1 / (1 + z)) (ball 0 1) ∧
+    HasFPowerSeriesOnBall (fun z : ℂ => 1 / (1 + z))
+      (FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => (-1 : ℂ) ^ n) 0 1 ∧
+    ((fun z : ℂ => 1 / (1 + z)) =O[nhdsWithin 1 (ball 0 1)]
+      fun z : ℂ => ‖1 - z‖ ^ (-(0 : ℝ))) ∧
+    ¬ ((fun n : ℕ => (-1 : ℂ) ^ n) =O[atTop] fun n : ℕ => (n : ℝ) ^ ((0 : ℝ) - 1)) := by
+  have hdiff : DifferentiableOn ℂ (fun z : ℂ => 1 / (1 + z)) (ball 0 1) :=
+    (differentiableOn_const 1).div ((differentiableOn_const 1).add differentiableOn_id)
+      fun z hz h0 => by
+        have hlt := mem_ball_zero_iff.mp hz
+        have hz1 : z = -1 := eq_neg_of_add_eq_zero_right h0
+        rw [hz1, norm_neg, norm_one] at hlt
+        linarith
+  have hps : HasFPowerSeriesOnBall (fun z : ℂ => 1 / (1 + z))
+      (FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => (-1 : ℂ) ^ n) 0 1 := by
+    have hbase := hasFPowerSeriesOnBall_one_sub_div_neg_cpow (1 : ℂ) (ρ := (-1 : ℂ)) (by norm_num)
+    have hser : FormalMultilinearSeries.ofScalars ℂ
+          (fun n : ℕ => Ring.choose ((1 : ℂ) + n - 1) n * (-1 : ℂ)⁻¹ ^ n) =
+        FormalMultilinearSeries.ofScalars ℂ fun n : ℕ => (-1 : ℂ) ^ n := by
+      ext n
+      simp [FormalMultilinearSeries.ofScalars, add_sub_cancel_left, Ring.choose_natCast]
+    rw [hser, eNorm_neg, eNorm_one] at hbase
+    exact hbase.congr fun z _ => by simp [cpow_neg_one, div_neg, sub_neg_eq_add, one_div]
+  have hO : (fun z : ℂ => 1 / (1 + z)) =O[nhdsWithin 1 (ball 0 1)]
+      fun z : ℂ => ‖1 - z‖ ^ (-(0 : ℝ)) := by
+    refine Asymptotics.IsBigO.of_bound 1 <|
+      Filter.eventually_of_mem
+        (nhdsWithin_le_nhds (isOpen_ball.mem_nhds (mem_ball_self zero_lt_one))) fun z hz => ?_
+    have hz_lt : ‖z - 1‖ < 1 := by simpa [mem_ball, dist_eq_norm] using hz
+    have hge : (1 : ℝ) ≤ ‖(1 : ℂ) + z‖ := by
+      have htri := norm_sub_norm_le (2 : ℂ) (1 - z)
+      rw [show (2 : ℂ) - (1 - z) = 1 + z by ring, norm_sub_rev (1 : ℂ) z,
+        Complex.norm_ofNat] at htri
+      linarith
+    simp only [neg_zero, Real.rpow_zero, norm_one, mul_one, one_div, norm_inv]
+    exact inv_le_one_of_one_le₀ hge
+  refine ⟨hdiff, hps, hO, fun hbig => ?_⟩
+  obtain ⟨C, hC⟩ := hbig.bound
+  have hlim : Tendsto (fun n : ℕ => C * (n : ℝ)⁻¹) atTop (𝓝 0) := by
+    simpa only [mul_zero, Function.comp_apply] using
+      (tendsto_const_nhds (x := C)).mul (tendsto_inv_atTop_zero.comp tendsto_natCast_atTop_atTop)
+  obtain ⟨n, ⟨h1, hge1⟩, hlt⟩ :=
+    ((hC.and (eventually_ge_atTop 1)).and (hlim.eventually (gt_mem_nhds zero_lt_one))).exists
+  have hn_pos : (0 : ℝ) < n := Nat.cast_pos.mpr (by omega)
+  simp only [norm_pow, norm_neg, norm_one, one_pow, zero_sub, Real.rpow_neg_one,
+    Real.norm_of_nonneg (inv_nonneg.mpr hn_pos.le)] at h1
+  linarith
+
+-- `α = 0 ∈ ℤ≤0` counterexample (`[FlajoletSedgewick2009, Section VI.3, Note VI.9, p. 392]`):
+-- `f(z) = 1 + (1 - z) ^ (1 / 2)` is holomorphic on `deltaDomain 2 (π / 4)` and satisfies
+-- `f(z) ~ 1 * (1 - z) ^ (-0)` as `z → 1`; its Taylor coefficient is `2` at `n = 0` and
+-- `Ring.choose (-1/2 + n - 1) n` for `n ≥ 1`, which is nonzero for every `n` and therefore fails
+-- `~ n ^ (-1) / Complex.Gamma 0` (`= 0`).
+private example :
+    DifferentiableOn ℂ (fun z : ℂ => 1 + (1 - z) ^ (1 / 2 : ℂ)) (deltaDomain 2 (Real.pi / 4)) ∧
+    ((fun z : ℂ => 1 + (1 - z) ^ (1 / 2 : ℂ)) ~[nhdsWithin 1 (deltaDomain 2 (Real.pi / 4))]
+      fun z : ℂ => (1 : ℂ) * (1 - z / 1) ^ (-(0 : ℂ))) ∧
+    ¬ ((fun n : ℕ => Ring.choose (-(1 / 2 : ℂ) + n - 1) n) ~[atTop]
+      fun n : ℕ => (1 : ℂ) * (1 : ℂ)⁻¹ ^ n * ((n : ℂ) ^ ((0 : ℂ) - 1) / Complex.Gamma 0)) := by
+  have hdiff : DifferentiableOn ℂ (fun z : ℂ => 1 + (1 - z) ^ (1 / 2 : ℂ))
+      (deltaDomain 2 (Real.pi / 4)) :=
+    (differentiableOn_const 1).add (differentiableOn_one_sub_cpow_deltaDomain (by positivity) _)
+  have hasymp : (fun z : ℂ => 1 + (1 - z) ^ (1 / 2 : ℂ))
+      ~[nhdsWithin 1 (deltaDomain 2 (Real.pi / 4))]
+      fun z : ℂ => (1 : ℂ) * (1 - z / 1) ^ (-(0 : ℂ)) := by
+    have hnorm0 : Tendsto (fun z : ℂ => ‖1 - z‖ ^ (1 / 2 : ℝ))
+        (nhdsWithin 1 (deltaDomain 2 (Real.pi / 4))) (𝓝 0) := by
+      have hc : Continuous fun z : ℂ => ‖1 - z‖ ^ (1 / 2 : ℝ) :=
+        (continuous_const.sub continuous_id).norm.rpow_const fun _ => Or.inr (by norm_num)
+      simpa using (hc.tendsto (1 : ℂ)).mono_left nhdsWithin_le_nhds
+    have hbig := Complex.isBigO_cpow_rpow (l := nhdsWithin 1 (deltaDomain 2 (Real.pi / 4)))
+      (f := fun z : ℂ => 1 - z) (g := fun _ => (1 / 2 : ℂ)) isBoundedUnder_const
+    have ho : (fun z : ℂ => (1 - z) ^ (1 / 2 : ℂ))
+        =o[nhdsWithin 1 (deltaDomain 2 (Real.pi / 4))] fun _ : ℂ => (1 : ℂ) := by
+      have hre : ((1 / 2 : ℂ)).re = (1 / 2 : ℝ) := by norm_num
+      have hnorm_o : (fun z : ℂ => ‖1 - z‖ ^ (1 / 2 : ℝ))
+          =o[nhdsWithin 1 (deltaDomain 2 (Real.pi / 4))] fun _ : ℂ => (1 : ℝ) :=
+        (Asymptotics.isLittleO_one_iff ℝ).mpr hnorm0
+      exact (Asymptotics.isLittleO_one_iff ℂ).mpr
+        ((Asymptotics.isLittleO_one_iff ℝ).mp (hbig.trans_isLittleO (by simpa [hre] using hnorm_o)))
+    refine ho.congr'
+      (.of_forall fun z => by simp only [Pi.sub_apply, div_one, neg_zero, cpow_zero, mul_one,
+        add_sub_cancel_left])
+      (.of_forall fun z => by simp only [div_one, neg_zero, cpow_zero, mul_one])
+  refine ⟨hdiff, hasymp, fun heq => ?_⟩
+  have hzero : (fun n : ℕ => Ring.choose (-(1 / 2 : ℂ) + n - 1) n) ~[atTop] 0 :=
+    heq.congr_right (.of_forall fun n => by simp [Complex.Gamma_zero])
+  obtain ⟨n, hn⟩ := (Asymptotics.isEquivalent_zero_iff_eventually_zero.mp hzero).exists
+  dsimp only [Pi.zero_apply] at hn
+  have hα : ∀ k : ℕ, -(1 / 2 : ℂ) ≠ -(k : ℂ) := fun k h => by
+    have hre := congrArg Complex.re h
+    simp only [neg_re, div_ofNat_re, one_re, natCast_re] at hre
+    have h2 : (2 * k : ℕ) = 1 := by exact_mod_cast (by linarith : (2 * (k : ℝ)) = 1)
+    omega
+  have hαn : ∀ k : ℕ, -(1 / 2 : ℂ) + n ≠ -(k : ℂ) := fun k h => by
+    have hre := congrArg Complex.re h
+    simp only [add_re, neg_re, div_ofNat_re, one_re, natCast_re] at hre
+    have h2 : (2 * (n + k) : ℕ) = 1 := by exact_mod_cast (by linarith : (2 * ((n : ℝ) + k)) = 1)
+    omega
+  rw [choose_add_sub_one_eq_gamma_div hα n] at hn
+  exact div_ne_zero (Complex.Gamma_ne_zero hαn)
+    (mul_ne_zero (Complex.Gamma_ne_zero hα) (Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero n))) hn
+
 end Transfer
 
 end Cslib.Combinatorics.Analytic
