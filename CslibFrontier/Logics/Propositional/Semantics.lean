@@ -28,9 +28,11 @@ transformation (`Cslib.Logic.PL.Proposition.tseitinCNF`) are stated with the `Bo
 
 * `Cslib.Logic.PL.Proposition.eval`: the value of a proposition under a valuation of its atoms.
 * `Cslib.Logic.PL.Proposition.atoms`: all atom occurrences appearing in a proposition.
+* `Cslib.Logic.PL.Proposition.hasAtom`: whether a given atom occurs in a proposition.
 
 ## Main results
 
+* `Cslib.Logic.PL.Proposition.hasAtom_eq_true_iff`: `hasAtom` decides membership in `atoms`.
 * `Cslib.Logic.PL.Proposition.eval_congr`: evaluation depends only on the atoms appearing in the
   proposition.
 * `Cslib.Logic.PL.Proposition.eval_prop_of_forall_eval_bool`: a truth-table tautology holds
@@ -56,6 +58,24 @@ def atoms : Proposition Atom → List Atom
   | atom x => [x]
   | falsum => []
   | and A B | or A B | imp A B => A.atoms ++ B.atoms
+
+/-- Whether atom `x` occurs in a proposition, without allocating `Proposition.atoms`. -/
+def hasAtom [DecidableEq Atom] (x : Atom) : Proposition Atom → Bool
+  | atom y => y == x
+  | falsum => false
+  | and A B | or A B | imp A B => hasAtom x A || hasAtom x B
+
+/-- `hasAtom x A = true` if and only if `x` occurs in `A.atoms`. -/
+@[scoped grind =]
+theorem hasAtom_eq_true_iff [DecidableEq Atom] (x : Atom) (A : Proposition Atom) :
+    hasAtom x A = true ↔ x ∈ A.atoms := by
+  induction A with
+  | atom y =>
+    simp only [hasAtom, atoms, beq_iff_eq, List.mem_cons, List.not_mem_nil, or_false]
+    exact eq_comm
+  | falsum => simp only [hasAtom, atoms, Bool.false_eq_true, List.not_mem_nil]
+  | and A B ihA ihB | or A B ihA ihB | imp A B ihA ihB =>
+    simp only [hasAtom, atoms, Bool.or_eq_true, List.mem_append, ihA, ihB]
 
 /-- Evaluating a proposition depends only on the values assigned to its atoms. -/
 theorem eval_congr [HeytingAlgebra α] {v w : Atom → α} {A : Proposition Atom}

@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Complexity.ProofSystem.ResolutionReflection
+meta import CslibFrontier.Logics.Propositional.ExtendedFrege.CookReckhow
 import CslibFrontier.Logics.Propositional.ExtendedFrege.Pigeonhole
 import CslibFrontier.Logics.Propositional.Frege.Basis
 import CslibFrontier.Logics.Propositional.Frege.ExtendedResolutionAndCircuitFrege
@@ -840,4 +841,155 @@ example (n L : ℕ) :
   rfl
 
 end CslibFrontierTests.ExtendedFregeReflection
+end
+
+/-! ## Logics/Propositional/ExtendedFrege/CookReckhow.lean -/
+
+section
+namespace CslibFrontierTests.ExtendedFregeCookReckhow
+
+open Cslib.Logic.PL Cslib.Logic.PL.Frege Cslib.Logic.PL.Frege.Formula
+
+/-- Valid Frege refutation of `x₀ ∧ ¬x₀` exercising hypothesis lookup, `IsAxiom.dne`, and two
+Modus Ponens steps. -/
+private def validFregeCert : RefutationCertificate :=
+  ⟨[[(0, true)], [(0, false)]],
+    [⊥, var 0, imp (var 0) ⊥,
+      imp (Proposition.neg (Proposition.neg (var 0))) (var 0),
+      imp (Proposition.neg (var 0)) ⊥]⟩
+
+/-- Valid Extended Frege refutation introducing fresh extension atom `x₂ ↔ (x₀ ∧ x₁)`, accepted by
+`checkEF`/`checkEFFast` and rejected by `checkFrege`/`checkFregeFast`. -/
+private def validEFCert : RefutationCertificate :=
+  ⟨[[]], [⊥, Formula.iff (var 2) (.and (var 0) (var 1)), ⊥]⟩
+
+/-- Duplicate extension line `x₂ ↔ x₀` after `x₂` is already active in `earlier`. -/
+private def dupExtCert : RefutationCertificate :=
+  ⟨[[]], [⊥, Formula.iff (var 2) (var 0), Formula.iff (var 2) (var 0), ⊥]⟩
+
+/-- Kernel-checked acceptance, separation, and rejection boundaries for `checkFrege`,
+`checkFregeFast`, `checkEF`, `checkEFFast`, `Frege.proofSystem`, and `EF.proofSystem`. -/
+example :
+    checkFrege validFregeCert = true ∧
+    checkFregeFast validFregeCert = true ∧
+    checkEF validFregeCert = true ∧
+    checkEFFast validFregeCert = true ∧
+    Frege.proofSystem (encRefutationCertificate validFregeCert) = [[(0, true)], [(0, false)]] ∧
+    checkEF validEFCert = true ∧
+    checkEFFast validEFCert = true ∧
+    checkFrege validEFCert = false ∧
+    checkFregeFast validEFCert = false ∧
+    EF.proofSystem (encRefutationCertificate validEFCert) = [[]] ∧
+    checkEF ⟨[[]], []⟩ = false ∧
+    checkFrege ⟨[[(0, true)]], [Clause.toFormula [(0, true)]]⟩ = false ∧
+    checkEFFast dupExtCert = false := by
+  have hF_pf : Frege.IsProof (validFregeCert.formula.map Clause.toFormula) validFregeCert.lines :=
+    ((((Frege.IsProof.nil.hyp List.mem_cons_self).ax (.dne (var 0))).hyp
+      (List.mem_cons_of_mem _ List.mem_cons_self)).mp
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+      (List.mem_cons_of_mem _ List.mem_cons_self)).mp
+      List.mem_cons_self (List.mem_cons_of_mem _ List.mem_cons_self)
+  have hF_ok : checkFrege validFregeCert = true :=
+    (checkFrege_eq_true_iff _).2 ⟨hF_pf, List.mem_cons_self⟩
+  have hFE_ok : checkEF validFregeCert = true :=
+    (checkEF_eq_true_iff _).2 ⟨hF_pf.toEF ⊥, List.mem_cons_self⟩
+  have hEF_pf : EF.IsProof (validEFCert.formula.map Clause.toFormula) ⊥ validEFCert.lines :=
+    ((EF.IsProof.nil.hyp List.mem_cons_self).ext
+      (by decide) (by decide) (by decide) (by decide)).hyp List.mem_cons_self
+  have hEF_ok : checkEF validEFCert = true :=
+    (checkEF_eq_true_iff _).2 ⟨hEF_pf, List.mem_cons_self⟩
+  have hEF_notF : checkFrege validEFCert = false :=
+    Bool.eq_false_iff.2 fun h => by
+      obtain ⟨h1, -⟩ := (checkFrege_eq_true_iff _).1 h
+      cases h1 with
+      | hyp h2 _ | ax h2 _ | mp h2 _ _ =>
+        cases h2 with
+        | hyp _ hm => simp [validEFCert, Clause.toFormula, Formula.iff] at hm
+        | ax _ hax => nomatch hax
+        | mp _ _ himp => simp [Formula.iff] at himp
+  have hnil : checkEF ⟨[[]], []⟩ = false :=
+    Bool.eq_false_iff.2 fun h => nomatch ((checkEF_eq_true_iff _).1 h).2
+  have hnobot : checkFrege ⟨[[(0, true)]], [Clause.toFormula [(0, true)]]⟩ = false :=
+    Bool.eq_false_iff.2 fun h => absurd ((checkFrege_eq_true_iff _).1 h).2 (by decide)
+  have hdup : checkEF dupExtCert = false :=
+    Bool.eq_false_iff.2 fun h => by
+      obtain ⟨h1, -⟩ := (checkEF_eq_true_iff _).1 h
+      cases h1 with
+      | hyp h2 _ | ax h2 _ | mp h2 _ _ =>
+        cases h2 with
+        | hyp _ hm => simp [dupExtCert, Clause.toFormula, Formula.iff] at hm
+        | ax _ hax => nomatch hax
+        | mp _ _ himp => simp [Formula.iff] at himp
+        | ext _ _ _ _ hvL =>
+          have hv := hvL (Formula.iff (var 2) (var 0)) List.mem_cons_self
+          simp [Formula.iff, Proposition.atoms] at hv
+  rw [← checkFrege_eq_checkFregeFast, ← checkEF_eq_checkEFFast]
+  exact ⟨hF_ok, hF_ok, hFE_ok, hFE_ok,
+    Frege.proofSystem_encRefutationCertificate hF_pf List.mem_cons_self,
+    hEF_ok, hEF_ok, hEF_notF, hEF_notF,
+    EF.proofSystem_encRefutationCertificate hEF_pf List.mem_cons_self,
+    hnil, hnobot, hdup⟩
+
+private meta def selfImpProofMeta : List (Proposition ℕ) :=
+  [imp (var 0) (var 0),
+    imp (var 0) (imp (var 0) (var 0)),
+    imp (imp (var 0) (imp (var 0) (var 0))) (imp (var 0) (var 0)),
+    imp (var 0) (imp (imp (var 0) (var 0)) (var 0)),
+    imp (imp (var 0) (imp (imp (var 0) (var 0)) (var 0)))
+      (imp (imp (var 0) (imp (var 0) (var 0))) (imp (var 0) (var 0)))]
+
+private meta def mkEFChainTest (m : ℕ) : RefutationCertificate :=
+  let extLines : List (Proposition ℕ) :=
+    (List.range m).map fun i => Formula.iff (.atom (i + 10)) (.atom 0)
+  ⟨[[]], (⊥ : Proposition ℕ) :: (extLines ++ [(⊥ : Proposition ℕ)])⟩
+
+private meta def mkFregeMPChainTest (m : ℕ) : RefutationCertificate :=
+  let stepClauses : CNF ℕ :=
+    (List.range m).map fun i => [(i, false), (i + 1, true)]
+  let cnf : CNF ℕ := [[(0, true)]] ++ stepClauses ++ [[(m, false)]]
+  let initRev : List (Proposition ℕ) :=
+    [imp (Proposition.neg (.atom 0)) ⊥,
+      imp (Proposition.neg (Proposition.neg (.atom 0))) (.atom 0),
+      .atom 0]
+  let bodyRev : List (Proposition ℕ) :=
+    (List.range m).flatMap fun i =>
+      [imp (.atom i) (imp (Proposition.neg (.atom (i + 1))) ⊥),
+        imp (Proposition.neg (.atom (i + 1))) ⊥,
+        imp (Proposition.neg (Proposition.neg (.atom (i + 1)))) (.atom (i + 1)),
+        .atom (i + 1)]
+  let allRev := initRev ++ bodyRev ++ [imp (.atom m) ⊥, ⊥]
+  ⟨cnf, allRev.reverse⟩
+
+/-- info: ([true, false, false, false, false, false, false, false, false], [true, true]) -/
+#guard_msgs in
+#eval
+  let dupFrege : RefutationCertificate :=
+    ⟨[[(0, true)], [(0, false)]],
+      [⊥, var 0, var 0, imp (var 0) ⊥,
+        imp (Proposition.neg (Proposition.neg (var 0))) (var 0),
+        imp (Proposition.neg (Proposition.neg (var 0))) (var 0),
+        imp (Proposition.neg (var 0)) ⊥]⟩
+  let badCerts : List RefutationCertificate :=
+    [⟨[[]], []⟩,
+      ⟨[[(0, true)]], [Clause.toFormula [(0, true)]]⟩,
+      ⟨[[(0, true)], [(0, false)]],
+        [⊥, imp (var 0) ⊥, imp (Proposition.neg (var 0)) ⊥, var 0,
+          imp (Proposition.neg (Proposition.neg (var 0))) (var 0)]⟩,
+      ⟨[[]], (⊥ :: var 0 :: selfImpProofMeta) ++ [⊥]⟩,
+      ⟨[[], [(2, true)]], [⊥, Formula.iff (var 2) (var 0), ⊥]⟩,
+      ⟨[[]], [⊥, Formula.iff (var 2) (.and (var 0) (var 2)), ⊥]⟩,
+      ⟨[[]], [⊥, Formula.iff (var 2) (var 0), imp ⊥ (imp (var 2) ⊥), ⊥]⟩,
+      ⟨[[]], [⊥, .and (imp (var 2) (var 0)) (imp (var 1) (var 2)), ⊥]⟩]
+  let ef400 := mkEFChainTest 400
+  let fr400 := mkFregeMPChainTest 400
+  let dup400 : RefutationCertificate :=
+    ⟨ef400.formula, Formula.iff (.atom 10) (.atom 0) :: ef400.lines⟩
+  let collide400 : RefutationCertificate := ⟨[[], [(10, true)]], ef400.lines⟩
+  let missingBot400 : RefutationCertificate := ⟨fr400.formula, fr400.lines.tail⟩
+  ((dupFrege :: badCerts).map fun c => checkEF c && checkEFFast c,
+    [checkEF ef400 && checkEFFast ef400 && !checkFrege ef400 && !checkFregeFast ef400,
+      checkFrege fr400 && checkFregeFast fr400 && checkEF fr400 && checkEFFast fr400 &&
+        !checkEF dup400 && !checkEF collide400 && !checkFrege missingBot400])
+
+end CslibFrontierTests.ExtendedFregeCookReckhow
 end

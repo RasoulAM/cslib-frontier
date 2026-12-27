@@ -52,8 +52,10 @@ Hilbert-style Frege calculus (`Cslib.Logic.PL.Frege.IsProof`) and Extended Frege
 * `Cslib.Logic.PL.RefutationCertificate`, `Cslib.Logic.PL.encRefutationCertificate`,
   `Cslib.Logic.PL.refutationCertificateDecoder`: certificate record, `enc_structure` encoding, and
   total decoder.
-* `Cslib.Logic.PL.checkFrege`, `Cslib.Logic.PL.checkEF`: polynomial-time Boolean checkers for
-  Frege and Extended Frege refutation certificates.
+* `Cslib.Logic.PL.checkFrege`, `Cslib.Logic.PL.checkEF`,
+  `Cslib.Logic.PL.checkFregeFast`, `Cslib.Logic.PL.checkEFFast`: polynomial-time Boolean checkers
+  for Frege and Extended Frege refutation certificates and their hash-indexed compiled
+  implementations.
 * `Cslib.Logic.PL.Frege.proofSystem`, `Cslib.Logic.PL.EF.proofSystem`: Frege and Extended Frege as
   `ProofSystem encCNF UNSAT` [CookReckhow1979].
 * `Cslib.Logic.PL.FregeNotSimulatesExtendedFrege`,
@@ -61,6 +63,9 @@ Hilbert-style Frege calculus (`Cslib.Logic.PL.Frege.IsProof`) and Extended Frege
   (or p-simulate) Extended Frege [CookReckhow1979], [Krajicek2019].
 
 ## Main results
+
+* `Cslib.Logic.PL.checkFrege_eq_checkFregeFast`, `Cslib.Logic.PL.checkEF_eq_checkEFFast`: `@[csimp]`
+  equivalences replacing `checkFrege` and `checkEF` with `checkFregeFast` and `checkEFFast`.
 
 * `Cslib.Logic.PL.EF.proofSystem_psimulates_frege`: `EF.proofSystem` p-simulates
   `Frege.proofSystem`.
@@ -343,6 +348,226 @@ theorem checkEF_eq_true_iff (cert : RefutationCertificate) :
   simp only [checkEF, Bool.and_eq_true, decide_eq_true_eq,
     all_zipIdx_eq_checkLinesRec (isEFStepBool cert.formula) cert.lines cert.lines 0 rfl,
     checkLinesRec_ef_iff]
+
+/-! #### Hash-indexed `@[csimp]` implementations of `checkFrege` and `checkEF` -/
+
+private def hashProposition : Proposition ℕ → UInt64
+  | .atom x => mixHash 1 (hash x)
+  | .falsum => 2
+  | .and a b => mixHash 3 (mixHash (hashProposition a) (hashProposition b))
+  | .or a b => mixHash 4 (mixHash (hashProposition a) (hashProposition b))
+  | .imp a b => mixHash 5 (mixHash (hashProposition a) (hashProposition b))
+
+private local instance : Hashable (Proposition ℕ) := ⟨hashProposition⟩
+
+private def insertAtoms (s : Std.HashSet ℕ) : Proposition ℕ → Std.HashSet ℕ
+  | .atom x => s.insert x
+  | .falsum => s
+  | .and a b | .or a b | .imp a b => insertAtoms (insertAtoms s a) b
+
+private theorem contains_insertAtoms (s : Std.HashSet ℕ) (F : Proposition ℕ) (v : ℕ) :
+    (insertAtoms s F).contains v = (s.contains v || Proposition.hasAtom v F) := by
+  induction F generalizing s with
+  | atom x =>
+    rw [insertAtoms, Proposition.hasAtom, Std.HashSet.contains_insert, Bool.or_comm]
+  | falsum => simp [insertAtoms, Proposition.hasAtom]
+  | and a b iha ihb | or a b iha ihb | imp a b iha ihb =>
+    simp [insertAtoms, Proposition.hasAtom, iha, ihb, Bool.or_assoc]
+
+private structure CheckerState where
+  seen : Std.HashSet (Proposition ℕ) := ∅
+  byConcl : Std.HashMap (Proposition ℕ) (Array (Proposition ℕ)) := ∅
+  usedVars : Std.HashSet ℕ := ∅
+
+private def CheckerState.insert (allowExt : Bool) (st : CheckerState)
+    (χ : Proposition ℕ) : CheckerState :=
+  if st.seen.contains χ then st
+  else
+    let seen' := st.seen.insert χ
+    let byConcl' := match χ with
+      | .imp α ψ =>
+        st.byConcl.alter ψ fun
+          | some arr => some (arr.push α)
+          | none => some #[α]
+      | _ => st.byConcl
+    let usedVars' := if allowExt then insertAtoms st.usedVars χ else st.usedVars
+    ⟨seen', byConcl', usedVars'⟩
+
+private def isFregeStepFast (hyps : Std.HashSet (Proposition ℕ)) (st : CheckerState)
+    (χ : Proposition ℕ) : Bool :=
+  hyps.contains χ ||
+    isAxiomBool χ ||
+    (st.byConcl.getD χ #[]).any fun α => st.seen.contains α
+
+private def isExtStepFast (st : CheckerState) (χ : Proposition ℕ) : Bool :=
+  let v := χ.leftSub.leftSub.atomVal
+  let rhs := χ.leftSub.rightSub
+  decide (χ = Frege.Formula.iff (.atom v) rhs) &&
+    !Proposition.hasAtom v rhs &&
+    !st.usedVars.contains v
+
+private def checkStepFast (allowExt : Bool) (hyps : Std.HashSet (Proposition ℕ))
+    (st : CheckerState) (χ : Proposition ℕ) : Bool :=
+  isFregeStepFast hyps st χ || (allowExt && isExtStepFast st χ)
+
+private def checkLinesFast (allowExt : Bool) (hyps : Std.HashSet (Proposition ℕ))
+    (st : CheckerState) : List (Proposition ℕ) → Bool
+  | [] => true
+  | χ :: rem =>
+    if checkStepFast allowExt hyps st χ then
+      checkLinesFast allowExt hyps (st.insert allowExt χ) rem
+    else
+      false
+
+/-- Hash-indexed compiled checker for canonical Frege refutation certificates, processing
+`cert.lines.reverse` bottom-up with a `Std.HashSet` of derived lines and a conclusion-keyed
+`Std.HashMap` implication index for Modus Ponens. -/
+def checkFregeFast (cert : RefutationCertificate) : Bool :=
+  cert.lines.contains (⊥ : Proposition ℕ) &&
+    let hyps := Std.HashSet.ofList (cert.formula.map Clause.toFormula)
+    checkLinesFast false hyps {} cert.lines.reverse
+
+/-- Hash-indexed compiled checker for Extended Frege refutation certificates, processing
+`cert.lines.reverse` bottom-up with a `Std.HashSet` of derived lines, a conclusion-keyed
+`Std.HashMap` implication index for Modus Ponens, and a `Std.HashSet ℕ` of active variables for
+extension-variable freshness checks. -/
+def checkEFFast (cert : RefutationCertificate) : Bool :=
+  cert.lines.contains (⊥ : Proposition ℕ) &&
+    let hyps := Std.HashSet.ofList (cert.formula.map Clause.toFormula)
+    let init : CheckerState := { usedVars := Std.HashSet.ofList cert.formula.vars }
+    checkLinesFast true hyps init cert.lines.reverse
+
+private structure CheckerState.Inv (allowExt : Bool) (φ : CNF ℕ)
+    (earlier : List (Proposition ℕ)) (st : CheckerState) : Prop where
+  mem_seen : ∀ ξ, st.seen.contains ξ = true ↔ ξ ∈ earlier
+  mem_byConcl : ∀ α ψ, α ∈ (st.byConcl.getD ψ #[]).toList ↔ Proposition.imp α ψ ∈ earlier
+  mem_usedVars : allowExt = true →
+    ∀ v, st.usedVars.contains v = true ↔ v ∈ φ.vars ∨ ∃ ξ ∈ earlier, v ∈ ξ.atoms
+
+private theorem CheckerState.Inv.insert_byConcl {earlier : List (Proposition ℕ)}
+    {byConcl : Std.HashMap (Proposition ℕ) (Array (Proposition ℕ))}
+    (hbc : ∀ α ψ, α ∈ (byConcl.getD ψ #[]).toList ↔ Proposition.imp α ψ ∈ earlier)
+    (χ α ψ : Proposition ℕ) :
+    α ∈ ((match χ with
+      | .imp α₀ ψ₀ =>
+        byConcl.alter ψ₀ fun
+          | some arr => some (arr.push α₀)
+          | none => some #[α₀]
+      | _ => byConcl).getD ψ #[]).toList ↔
+      Proposition.imp α ψ ∈ χ :: earlier := by
+  cases χ with
+  | imp α₀ ψ₀ =>
+    rcases eq_or_ne ψ₀ ψ with rfl | hne
+    · have hval :
+          ((byConcl.alter ψ₀ fun
+              | some arr => some (arr.push α₀)
+              | none => some #[α₀]).getD ψ₀ #[]) = (byConcl.getD ψ₀ #[]).push α₀ := by
+        rw [Std.HashMap.getD_eq_getD_getElem?, Std.HashMap.getElem?_alter_self,
+          Std.HashMap.getD_eq_getD_getElem?]
+        cases byConcl[ψ₀]? <;> rfl
+      rw [hval]
+      simp only [Array.toList_push, List.mem_append, List.mem_cons, List.not_mem_nil,
+        or_false, hbc, Proposition.imp.injEq, and_true]
+      exact or_comm
+    · rw [Std.HashMap.getD_eq_getD_getElem?, Std.HashMap.getElem?_alter,
+        ite_eq_right (mt beq_iff_eq.1 hne), ← Std.HashMap.getD_eq_getD_getElem?]
+      simp only [hbc, List.mem_cons, Proposition.imp.injEq, hne.symm, and_false, false_or]
+  | atom _ | falsum | and _ _ | or _ _ =>
+    simp [hbc]
+
+private theorem CheckerState.Inv.insert {allowExt : Bool} {φ : CNF ℕ}
+    {earlier : List (Proposition ℕ)} {st : CheckerState}
+    (h : st.Inv allowExt φ earlier) (χ : Proposition ℕ) :
+    (st.insert allowExt χ).Inv allowExt φ (χ :: earlier) := by
+  unfold CheckerState.insert
+  by_cases hseen : st.seen.contains χ = true
+  · rw [ite_eq_left hseen]
+    have hχ : χ ∈ earlier := (h.mem_seen χ).1 hseen
+    have hcons : ∀ ξ, ξ ∈ χ :: earlier ↔ ξ ∈ earlier := fun ξ =>
+      ⟨fun hm => (List.mem_cons.1 hm).elim (fun e => e ▸ hχ) id, List.mem_cons_of_mem χ⟩
+    exact ⟨fun ξ => (h.mem_seen ξ).trans (hcons ξ).symm,
+      fun α ψ => (h.mem_byConcl α ψ).trans (hcons _).symm,
+      fun ha v => (h.mem_usedVars ha v).trans
+        (or_congr_right (exists_congr fun ξ => and_congr_left fun _ => (hcons ξ).symm))⟩
+  · rw [ite_eq_right hseen]
+    refine ⟨fun ξ => ?_, CheckerState.Inv.insert_byConcl h.mem_byConcl χ, fun ha v => ?_⟩
+    · simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq, h.mem_seen,
+        List.mem_cons, eq_comm (a := χ)]
+    · simp only [ha, ↓reduceIte, contains_insertAtoms, Bool.or_eq_true, h.mem_usedVars ha,
+        Proposition.hasAtom_eq_true_iff, List.mem_cons]
+      grind
+
+private def refStep (allowExt : Bool) (φ : CNF ℕ) :
+    List (Proposition ℕ) → Proposition ℕ → Bool :=
+  if allowExt then isEFStepBool φ else isFregeStepBool φ
+
+private theorem checkStepFast_eq {allowExt : Bool} {φ : CNF ℕ}
+    {hyps : Std.HashSet (Proposition ℕ)} {earlier : List (Proposition ℕ)} {st : CheckerState}
+    (hhyps : ∀ ξ, hyps.contains ξ = true ↔ ξ ∈ φ.map Clause.toFormula)
+    (h : st.Inv allowExt φ earlier) (χ : Proposition ℕ) :
+    checkStepFast allowExt hyps st χ = refStep allowExt φ earlier χ := by
+  have hfrege : isFregeStepFast hyps st χ = isFregeStepBool φ earlier χ := by
+    rw [Bool.eq_iff_iff, isFregeStepBool_eq_true_iff]
+    simp only [isFregeStepFast, Bool.or_eq_true, hhyps, isAxiomBool_eq_true_iff,
+      ← Array.any_toList, List.any_eq_true, h.mem_byConcl, h.mem_seen, or_assoc]
+    exact or_congr_right (or_congr_right (exists_congr fun _ => and_comm))
+  cases allowExt with
+  | false => simpa [checkStepFast, refStep] using hfrege
+  | true =>
+    have hext : isExtStepFast st χ = isExtStepBool φ earlier χ := by
+      rw [Bool.eq_iff_iff]
+      simp only [isExtStepFast, isExtStepBool, Bool.and_eq_true, Bool.not_eq_true',
+        ← Bool.not_eq_true, Proposition.hasAtom_eq_true_iff, h.mem_usedVars rfl, decide_eq_true_eq,
+        List.all_eq_true, not_or, not_exists, not_and, and_assoc]
+    simp only [checkStepFast, refStep, ↓reduceIte, Bool.true_and, isEFStepBool, hfrege, hext]
+
+private theorem checkLinesFast_loop_eq {allowExt : Bool} {φ : CNF ℕ}
+    {hyps : Std.HashSet (Proposition ℕ)}
+    (hhyps : ∀ ξ, hyps.contains ξ = true ↔ ξ ∈ φ.map Clause.toFormula) :
+    ∀ (rem earlier : List (Proposition ℕ)) (st : CheckerState),
+      st.Inv allowExt φ earlier →
+      (checkLinesRec (refStep allowExt φ) earlier &&
+        checkLinesFast allowExt hyps st rem) =
+        checkLinesRec (refStep allowExt φ) (rem.reverse ++ earlier)
+  | [], earlier, _, _ => by simp [checkLinesFast]
+  | χ :: rest, earlier, st, h => by
+    rw [List.reverse_cons, List.append_assoc, List.singleton_append,
+      ← checkLinesFast_loop_eq hhyps rest (χ :: earlier) (st.insert allowExt χ) (h.insert χ)]
+    simp only [checkLinesRec, checkLinesFast, checkStepFast_eq hhyps h]
+    cases refStep allowExt φ earlier χ <;>
+      cases checkLinesRec (refStep allowExt φ) earlier <;> rfl
+
+/-- Proved `@[csimp]` replacement of `checkFrege` by `checkFregeFast`. -/
+@[csimp] theorem checkFrege_eq_checkFregeFast : @checkFrege = @checkFregeFast := by
+  funext cert
+  have hhyps : ∀ ξ,
+      (Std.HashSet.ofList (cert.formula.map Clause.toFormula)).contains ξ = true ↔
+        ξ ∈ cert.formula.map Clause.toFormula := fun ξ => by simp
+  have hinit : ({} : CheckerState).Inv false cert.formula [] :=
+    ⟨by simp, by simp, fun h => by cases h⟩
+  have hloop := checkLinesFast_loop_eq hhyps cert.lines.reverse [] {} hinit
+  simp only [checkLinesRec, refStep, Bool.false_eq_true, ↓reduceIte, Bool.true_and,
+    List.reverse_reverse, List.append_nil] at hloop
+  rw [checkFrege, checkFregeFast,
+    all_zipIdx_eq_checkLinesRec (isFregeStepBool cert.formula) cert.lines cert.lines 0 rfl,
+    ← hloop, Bool.and_comm, List.contains_eq_mem]
+
+/-- Proved `@[csimp]` replacement of `checkEF` by `checkEFFast`. -/
+@[csimp] theorem checkEF_eq_checkEFFast : @checkEF = @checkEFFast := by
+  funext cert
+  have hhyps : ∀ ξ,
+      (Std.HashSet.ofList (cert.formula.map Clause.toFormula)).contains ξ = true ↔
+        ξ ∈ cert.formula.map Clause.toFormula := fun ξ => by simp
+  have hinit : ({ usedVars := Std.HashSet.ofList cert.formula.vars } : CheckerState).Inv
+      true cert.formula [] :=
+    ⟨by simp, by simp, fun _ v => by simp⟩
+  have hloop := checkLinesFast_loop_eq hhyps cert.lines.reverse []
+    { usedVars := Std.HashSet.ofList cert.formula.vars } hinit
+  simp only [checkLinesRec, refStep, ↓reduceIte, Bool.true_and,
+    List.reverse_reverse, List.append_nil] at hloop
+  rw [checkEF, checkEFFast,
+    all_zipIdx_eq_checkLinesRec (isEFStepBool cert.formula) cert.lines cert.lines 0 rfl,
+    ← hloop, Bool.and_comm, List.contains_eq_mem]
 
 private theorem computableInPolyTime_isFregeStep :
     ComputableInPolyTime

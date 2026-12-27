@@ -635,11 +635,6 @@ end Formula
 
 /-! ### Three-variable tautology schemas for Hilbert `Frege` axioms -/
 
-private def hasAtom {α : Type*} [DecidableEq α] (j : α) : Proposition α → Bool
-  | .atom i => i == j
-  | .falsum => false
-  | .and x y | .or x y | .imp x y => hasAtom j x || hasAtom j y
-
 private theorem depth_le_mkOr_pair {V : Type*} {a b : DMFormula V}
     (ha : a.IsNormal) (hb : b.IsNormal) :
     a.depth ≤ (DMFormula.mkOr [a, b]).depth ∧ b.depth ≤ (DMFormula.mkOr [a, b]).depth :=
@@ -647,10 +642,10 @@ private theorem depth_le_mkOr_pair {V : Type*} {a b : DMFormula V}
     DMFormula.depth_le_mkOr hb (List.mem_cons_of_mem _ List.mem_cons_self)⟩
 
 private theorem size_and_altDepth_le_of_hasAtom {α V : Type*} [DecidableEq α]
-    {σ : α → Formula V} {j : α} {P : Proposition α} (h : hasAtom j P = true) :
+    {σ : α → Formula V} {j : α} {P : Proposition α} (h : Proposition.hasAtom j P = true) :
     (σ j).size ≤ (P.subst σ).size ∧ Formula.altDepth (σ j) ≤ Formula.altDepth (P.subst σ) := by
   induction P with
-  | atom _ => simp_all [hasAtom, Proposition.subst]
+  | atom _ => simp_all [Proposition.hasAtom, Proposition.subst]
   | falsum => cases h
   | or x y ihx ihy | imp x y ihx ihy | and x y ihx ihy =>
     have hx := Formula.isNormal_toDM (x.subst σ)
@@ -658,9 +653,9 @@ private theorem size_and_altDepth_le_of_hasAtom {α V : Type*} [DecidableEq α]
     have h1 := depth_le_mkOr_pair hx hy
     have h2 := depth_le_mkOr_pair hx.neg hy
     have h3 := depth_le_mkOr_pair hx.neg hy.neg
-    simp only [hasAtom, Bool.or_eq_true, subst_or, subst_imp, subst_and, Proposition.size,
-      Formula.altDepth, Formula.toDM, DMFormula.mkImp, DMFormula.mkAnd, List.map_cons,
-      List.map_nil, DMFormula.depth_neg] at h h1 h2 h3 ihx ihy ⊢
+    simp only [Proposition.hasAtom, Bool.or_eq_true, subst_or, subst_imp, subst_and,
+      Proposition.size, Formula.altDepth, Formula.toDM, DMFormula.mkImp, DMFormula.mkAnd,
+      List.map_cons, List.map_nil, DMFormula.depth_neg] at h h1 h2 h3 ihx ihy ⊢
     grind
 
 private def env3 {α : Type*} (a b c : α) : Fin 3 → α
@@ -672,7 +667,7 @@ private theorem exists_schema_of_taut {V : Type*} (P : Proposition (Fin 3))
     (f : Fin 3 → Fin 3) (A B C : Formula V)
     (hsz : P.size ≤ 14 := by decide)
     (htaut : ∀ a b c : Bool, P.eval (env3 a b c) = true := by decide)
-    (hocc : ∀ i : Fin 3, hasAtom (f i) P = true := by decide)
+    (hocc : ∀ i : Fin 3, Proposition.hasAtom (f i) P = true := by decide)
     (hσ : ∀ i : Fin 3, env3 A B C i = env3 A B C (f i) := by
       intro i
       match i with | 0 | 1 | 2 => rfl) :
