@@ -78,10 +78,13 @@ depth-3 `n`-party multi-key packed CKKS square matrix multiplication (`mkMatMul`
   `mkMatMulRotKeysLaw` samples zero rotation keys at `r = 1` (`m = 1`).
 * Secret, diagonal-bound, and input-error sub-Gaussian premises are guarded on
   `m ≠ 0 →` (and `n ≠ 0 →` for secrets and `hdiags_bd`). Auxiliary-randomness and
-  relinearization-key premises are guarded on `m ≠ 0 → n ≠ 0 → P.q (ℓ + 1) ≠ 1 →` on `_le` (only
-  the `P.q (ℓ + 1) ≠ 1 →` guard is omitted on `_le_of_subgaussian` and `_shift_eq_one`, not the
-  premises themselves), while rotation-key premises are guarded on
-  `m ≠ 0 → n ≠ 0 → P.q (ℓ + 3) ≠ 1 →` / `P.q (ℓ + 2) ≠ 1 →`: when a level modulus equals `1`,
+  relinearization-key premises are guarded on `m ≠ 0 → n ≠ 0 → P.q (ℓ + 1) ≠ 1 →` on `_le` (on
+  `_le_of_subgaussian` only the `P.q (ℓ + 1) ≠ 1 →` guard is omitted; on `_shift_eq_one` that
+  guard and every `m ≠ 0 →` guard are omitted, since `i₀ : Fin r` gives `1 ≤ m`; the premises
+  themselves stay). Rotation-key premises are guarded on
+  `m ≠ 0 → n ≠ 0 → P.q (ℓ + 3) ≠ 1 →` / `P.q (ℓ + 2) ≠ 1 →` on `_le` and `_le_of_subgaussian` (and
+  on `n ≠ 0 → P.q (ℓ + 3) ≠ 1 →` / `n ≠ 0 → P.q (ℓ + 2) ≠ 1 →` on `_shift_eq_one`, omitting
+  `m ≠ 0 →` for the same reason): when a level modulus equals `1`,
   `ZMod 1` is a `Subsingleton` so those key and randomness laws are inert even when `P.ksLen _ ≠ 0`
   (conversely, `P.q k ≠ 1` implies `P.ksLen k ≠ 0` via `P.q_le_gadget`).
   `hM_A`, `hM_B`, `hM_AB`, and the outer-measure input bounds `hA`, `hB` need no `m ≠ 0 →` guard
