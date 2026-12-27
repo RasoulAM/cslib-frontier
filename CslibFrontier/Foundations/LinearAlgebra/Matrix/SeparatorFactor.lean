@@ -1,13 +1,14 @@
 /-
-Copyright (c) 2026 Phillipp Schoppmann. All rights reserved.
+Copyright (c) 2026 Phillipp Schoppmann, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Phillipp Schoppmann
+Authors: Phillipp Schoppmann, Samuel Schlesinger
 -/
 
 module
 -- upstream: candidate (Mathlib, separator factorizations and rank bounds)
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.Data.Fintype.ScopedTensor
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.NonnegRank
 public import Mathlib.Algebra.BigOperators.Ring.Finset
 public import Mathlib.Data.Finset.Basic
@@ -52,6 +53,10 @@ bounds `M.nonnegRank ≤ Fintype.card S`.
   satisfiability (`exists_forall_separator_factor`), ordinary matrix rank
   (`rank_openConstraintTable_le`), and nonnegative factorization
   (`hasNonnegFactorization_openConstraintTable`).
+* `Cslib.ForMathlib.Matrix.marginal_mul_separator_factor`: `ScopedTensor.marginal` separator
+  factorization for two local weights whose scopes `S₁`, `S₂` cover `U` and meet only inside
+  separator `B`, over any semiring and arbitrary dependent finite alphabets (including empty
+  alphabets, with no `Inhabited` instance).
 -/
 
 public section
@@ -495,6 +500,114 @@ theorem hasNonnegFactorization_openConstraintTable [CommSemiring R] [PartialOrde
         (sum_prod_separator_factor A hXY hI hBI hExtInt scope weight hC h₁ h₂ x y).symm⟩
 
 end LocalConstraints
+
+section ScopedTensorBridge
+
+open Cslib.BitString
+
+private lemma marginal_eq_sum_sdiff [AddCommMonoid R] (A : ι → Type*) [∀ i, Fintype (A i)]
+    {s t u : Finset ι} (hd : Disjoint u t) (hu : u ∪ t = s)
+    (f : ((i : s) → A i) → R) (x : (i : t) → A i) :
+    ScopedTensor.marginal A (Finset.subset_union_right.trans hu.le) f x =
+      ∑ y : (i : u) → A i, f fun i =>
+        Equiv.piFinsetUnion A hd (y, x) ⟨i.val, hu.symm ▸ i.property⟩ := by
+  subst hu
+  exact ScopedTensor.marginal_eq_sum A hd f x
+
+private lemma piFinsetUnion_restrict_side (A : ι → Type*) {U S W B I J E : Finset ι}
+    (hdisj : Disjoint (B ∪ J) E) (hu : (B ∪ J) ∪ E = U)
+    (hd : Disjoint I (W ∪ B)) (huS : I ∪ (W ∪ B) = S) (hWB : Disjoint W B)
+    (hS : S ⊆ U) (hWE : W ⊆ E) (hIJ : I ⊆ J)
+    (e : (i : E) → A i) (w : (i : W) → A i) (hw : ∀ i : W, e ⟨i.val, hWE i.property⟩ = w i)
+    (h : (i : ↥(B ∪ J)) → A i) :
+    (Finset.restrict₂ hS fun i : U =>
+        Equiv.piFinsetUnion A hdisj (h, e) ⟨i.val, hu.symm ▸ i.property⟩) =
+      fun i : S => Equiv.piFinsetUnion A hd
+        (fun j => h ⟨j.val, Finset.mem_union_right _ (hIJ j.property)⟩,
+          Equiv.piFinsetUnion A hWB (w, fun j => h ⟨j.val, Finset.mem_union_left _ j.property⟩))
+        ⟨i.val, huS.symm ▸ i.property⟩ := by
+  funext ⟨v, hv⟩
+  dsimp only [Finset.restrict₂]
+  by_cases hvW : v ∈ W
+  · rw [Equiv.piFinsetUnion_right A hdisj (hWE hvW), hw ⟨v, hvW⟩,
+      Equiv.piFinsetUnion_right A hd (Finset.mem_union_left _ hvW),
+      Equiv.piFinsetUnion_left A hWB hvW]
+  · by_cases hvB : v ∈ B
+    · rw [Equiv.piFinsetUnion_left A hdisj (Finset.mem_union_left _ hvB),
+        Equiv.piFinsetUnion_right A hd (Finset.mem_union_right _ hvB),
+        Equiv.piFinsetUnion_right A hWB hvB]
+    · have hvI : v ∈ I := by
+        have hv' := huS.symm ▸ hv
+        simp only [Finset.mem_union] at hv'
+        tauto
+      rw [Equiv.piFinsetUnion_left A hdisj (Finset.mem_union_right _ (hIJ hvI)),
+        Equiv.piFinsetUnion_left A hd hvI]
+
+/-- **Separator factorization for `ScopedTensor.marginal` of two local factors.** Over any
+semiring (without commutativity) and arbitrary dependent finite alphabets (including empty
+alphabets, with no `Inhabited` instance), if two scopes `S₁` and `S₂` cover `U = S₁ ∪ S₂` and
+meet only inside separator `B` (`S₁ ∩ S₂ ⊆ B`), then marginalizing `f₁ * f₂` onto disjoint open
+sets `X ∪ Y` factors through the separator states `s : (i : B) → A i`. -/
+theorem marginal_mul_separator_factor [NonUnitalNonAssocSemiring R] (A : ι → Type*)
+    [∀ i, Fintype (A i)] {U S₁ S₂ X Y B : Finset ι}
+    (hXY : Disjoint X Y) (hXB : Disjoint X B) (hYB : Disjoint Y B)
+    (hXB₁ : X ∪ B ⊆ S₁) (hYB₂ : Y ∪ B ⊆ S₂)
+    (hsep : S₁ ∩ S₂ ⊆ B) (hU : S₁ ∪ S₂ = U)
+    (f₁ : ((i : S₁) → A i) → R) (f₂ : ((i : S₂) → A i) → R)
+    (x : (i : X) → A i) (y : (i : Y) → A i) :
+    ScopedTensor.marginal A
+        ((Finset.union_subset_union (Finset.subset_union_left.trans hXB₁)
+          (Finset.subset_union_left.trans hYB₂)).trans hU.le)
+        (fun z => f₁ (Finset.restrict₂ (Finset.subset_union_left.trans hU.le) z) *
+          f₂ (Finset.restrict₂ (Finset.subset_union_right.trans hU.le) z))
+        (Equiv.piFinsetUnion A hXY (x, y)) =
+      ∑ s : (i : B) → A i,
+        ScopedTensor.marginal A hXB₁ f₁ (Equiv.piFinsetUnion A hXB (x, s)) *
+        ScopedTensor.marginal A hYB₂ f₂ (Equiv.piFinsetUnion A hYB (y, s)) := by
+  have hS₁ : S₁ ⊆ U := Finset.subset_union_left.trans hU.le
+  have hS₂ : S₂ ⊆ U := Finset.subset_union_right.trans hU.le
+  set I₁ := S₁ \ (X ∪ B)
+  set I₂ := S₂ \ (Y ∪ B)
+  have hd₁ : Disjoint I₁ (X ∪ B) := disjoint_sdiff_self_left
+  have hd₂ : Disjoint I₂ (Y ∪ B) := disjoint_sdiff_self_left
+  have hu₁ : I₁ ∪ (X ∪ B) = S₁ := Finset.sdiff_union_of_subset hXB₁
+  have hu₂ : I₂ ∪ (Y ∪ B) = S₂ := Finset.sdiff_union_of_subset hYB₂
+  have hI : Disjoint I₁ I₂ := Finset.disjoint_left.mpr fun v hv₁ hv₂ =>
+    (Finset.mem_sdiff.mp hv₁).2 <| Finset.mem_union_right _ <|
+      hsep (Finset.mem_inter.mpr ⟨(Finset.mem_sdiff.mp hv₁).1, (Finset.mem_sdiff.mp hv₂).1⟩)
+  have hBI : Disjoint B (I₁ ∪ I₂) := Finset.disjoint_union_right.mpr
+    ⟨(hd₁.mono_right Finset.subset_union_right).symm,
+      (hd₂.mono_right Finset.subset_union_right).symm⟩
+  have hdisj : Disjoint (B ∪ (I₁ ∪ I₂)) (X ∪ Y) := Finset.disjoint_left.mpr fun v hv hxy => by
+    have hXBv : v ∈ X → v ∉ B := fun h => Finset.disjoint_left.mp hXB h
+    have hYBv : v ∈ Y → v ∉ B := fun h => Finset.disjoint_left.mp hYB h
+    have hsepv := @hsep v
+    have h₁v := @hXB₁ v
+    have h₂v := @hYB₂ v
+    simp only [I₁, I₂, Finset.mem_union, Finset.mem_sdiff,
+      Finset.mem_inter] at hv hxy hsepv h₁v h₂v
+    tauto
+  have hu : (B ∪ (I₁ ∪ I₂)) ∪ (X ∪ Y) = U := by
+    rw [← hU, ← hu₁, ← hu₂]
+    ext v
+    simp only [Finset.mem_union]
+    tauto
+  rw [marginal_eq_sum_sdiff A hdisj hu]
+  simp_rw [marginal_eq_sum_sdiff A hd₁ hu₁ f₁, marginal_eq_sum_sdiff A hd₂ hu₂ f₂]
+  rw [← sum_separator_factor A hI hBI
+    (fun x s u₁ => f₁ fun i => Equiv.piFinsetUnion A hd₁
+      (u₁, Equiv.piFinsetUnion A hXB (x, s)) ⟨i.val, hu₁.symm ▸ i.property⟩)
+    (fun s y u₂ => f₂ fun i => Equiv.piFinsetUnion A hd₂
+      (u₂, Equiv.piFinsetUnion A hYB (y, s)) ⟨i.val, hu₂.symm ▸ i.property⟩) x y]
+  refine Finset.sum_congr rfl fun h _ => congrArg₂ (· * ·)
+    (congrArg f₁ <| piFinsetUnion_restrict_side A hdisj hu hd₁ hu₁ hXB hS₁
+      Finset.subset_union_left Finset.subset_union_left _ x
+      (fun i => Equiv.piFinsetUnion_left A hXY i.property _) h)
+    (congrArg f₂ <| piFinsetUnion_restrict_side A hdisj hu hd₂ hu₂ hYB hS₂
+      Finset.subset_union_right Finset.subset_union_right _ y
+      (fun i => Equiv.piFinsetUnion_right A hXY i.property _) h)
+
+end ScopedTensorBridge
 
 end OpenSeparator
 

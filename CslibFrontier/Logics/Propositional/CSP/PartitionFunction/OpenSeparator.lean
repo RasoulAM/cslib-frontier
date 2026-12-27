@@ -1,13 +1,14 @@
 /-
-Copyright (c) 2026 Phillipp Schoppmann. All rights reserved.
+Copyright (c) 2026 Phillipp Schoppmann, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Phillipp Schoppmann
+Authors: Phillipp Schoppmann, Samuel Schlesinger
 -/
 
 module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Communication.Nondeterministic.CoverNumber
+public import CslibFrontier.Foundations.Data.Fintype.ScopedTensor
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.NonnegRank
 public import CslibFrontier.Logics.Propositional.CSP.PartitionFunction.Properties
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.SeparatorFactor
@@ -46,6 +47,9 @@ This module provides the open-variable analogue of
 
 ## Main results
 
+* `Cslib.Logic.PL.CSP.openPartitionFunctionOn_eq_marginal`: identifies `openPartitionFunctionOn`
+  with `Cslib.BitString.ScopedTensor.marginal` of the full declared-variable CSP weight, together
+  with staged partial contraction (`marginal_openPartitionFunctionOn`).
 * `Cslib.Logic.PL.CSP.openPartitionFunctionOn_separator`: open-variable separator factorization.
 * `Cslib.Logic.PL.CSP.sum_openPartitionFunctionOn_separator`: closing exterior variables recovers
   `partitionFunctionOn_separator`.
@@ -99,40 +103,48 @@ theorem openPartitionFunctionOn_eq_sum [Semiring R] [DecidableEq V] [Fintype D] 
   rw [weight_restrictOn]
   exact weight_congr fun v _ => by by_cases hv : v ∈ openVars <;> simp [hv]
 
-private lemma openPartitionFunctionOn_restrictOn_aux [Semiring R] [DecidableEq V] [Fintype D]
-    [Inhabited D] (wt : Rel → List D → R) {F : CSP Rel V} {S X B d : Finset V}
-    (hXS : X ⊆ S) (hB : Disjoint B S) (hd : Disjoint (S ∪ B) d)
-    (hF : F.vars.toFinset ⊆ X ∪ B ∪ d) (α : V → D) (x : X → D)
-    (hα : ∀ (v : V) (hv : v ∈ X), α v = x ⟨v, hv⟩) (s : B → D) :
-    ((F.restrictOn S α).restrictOn B
-        fun v => if h : v ∈ B then s ⟨v, h⟩ else default).partitionFunctionOn
-      (pinnedWeight (pinnedWeight wt)) d =
-      F.openPartitionFunctionOn wt (X ∪ B ∪ d) (X ∪ B)
-        (Equiv.piFinsetUnion (fun _ => D) (hB.symm.mono_left hXS) (x, s)) := by
-  have hXBd : Disjoint (X ∪ B) d :=
-    hd.mono_left (Finset.union_subset_union_left hXS)
-  have hsdiff : (X ∪ B ∪ d) \ (X ∪ B) = d := Finset.union_sdiff_cancel_left hXBd
-  rw [openPartitionFunctionOn, hsdiff]
-  unfold partitionFunctionOn
-  refine Finset.sum_congr rfl fun τ _ => ?_
-  rw [weight_restrictOn, weight_restrictOn, weight_restrictOn]
-  refine weight_congr fun v hv => ?_
-  have hvmem := hF (List.mem_toFinset.mpr hv)
-  by_cases hvB : v ∈ B
-  · have hvS : v ∉ S := Finset.disjoint_left.mp hB hvB
-    have hvXB : v ∈ X ∪ B := Finset.mem_union_right X hvB
-    simp [hvB, hvS, hvXB, Equiv.piFinsetUnion_right]
-  · by_cases hvX : v ∈ X
-    · have hvS : v ∈ S := hXS hvX
-      have hvXB : v ∈ X ∪ B := Finset.mem_union_left B hvX
-      simp [hvS, hvXB, Equiv.piFinsetUnion_left, hvX, hα v hvX]
-    · have hvd : v ∈ d := by
-        simp only [Finset.mem_union] at hvmem
-        tauto
-      have hvS : v ∉ S := fun h =>
-        Finset.disjoint_left.mp (hd.mono_left Finset.subset_union_left) h hvd
-      have hvXB : v ∉ X ∪ B := by simp [hvX, hvB]
-      simp [hvB, hvS, hvXB, hvd]
+/-- Identify `openPartitionFunctionOn` on `openVars ⊆ declared` with
+`Cslib.BitString.ScopedTensor.marginal` of the full declared-variable CSP weight. -/
+theorem openPartitionFunctionOn_eq_marginal [Semiring R] [DecidableEq V] [Fintype D] [Inhabited D]
+    (wt : Rel → List D → R) (F : CSP Rel V) {declared openVars : Finset V}
+    (hopen : openVars ⊆ declared) (α : openVars → D) :
+    F.openPartitionFunctionOn wt declared openVars α =
+      Cslib.BitString.ScopedTensor.marginal (fun _ => D) hopen
+        (fun z => F.weight wt fun v => if h : v ∈ declared then z ⟨v, h⟩ else default) α := by
+  rw [openPartitionFunctionOn_eq_sum]
+  have haux : ∀ (u : Finset V) (hd : Disjoint u openVars) (hu : u ∪ openVars = declared),
+      (∑ τ : u → D, F.weight wt fun v =>
+          if h : v ∈ openVars then α ⟨v, h⟩
+          else if h' : v ∈ u then τ ⟨v, h'⟩
+          else default) =
+        Cslib.BitString.ScopedTensor.marginal (fun _ => D) hopen
+          (fun z => F.weight wt fun v => if h : v ∈ declared then z ⟨v, h⟩ else default) α := by
+    intro u hd hu
+    subst hu
+    rw [Cslib.BitString.ScopedTensor.marginal_eq_sum (fun _ => D) hd]
+    refine Finset.sum_congr rfl fun τ _ => weight_congr fun v _ => ?_
+    by_cases hv : v ∈ openVars
+    · simp [hv, Equiv.piFinsetUnion_right]
+    · by_cases hu' : v ∈ u <;> simp [hv, hu', Equiv.piFinsetUnion_left]
+  exact haux (declared \ openVars) disjoint_sdiff_self_left (Finset.sdiff_union_of_subset hopen)
+
+/-- Staged partial contraction of an open-variable CSP partition function via
+`Cslib.BitString.ScopedTensor.marginal`. -/
+theorem marginal_openPartitionFunctionOn [Semiring R] [DecidableEq V] [Fintype D] [Inhabited D]
+    (wt : Rel → List D → R) (F : CSP Rel V) {declared openVars subVars : Finset V}
+    (hopen : openVars ⊆ declared) (hsub : subVars ⊆ openVars) :
+    Cslib.BitString.ScopedTensor.marginal (fun _ => D) hsub
+        (F.openPartitionFunctionOn wt declared openVars) =
+      F.openPartitionFunctionOn wt declared subVars := by
+  have h₁ : F.openPartitionFunctionOn wt declared openVars =
+      Cslib.BitString.ScopedTensor.marginal (fun _ => D) hopen
+        (fun z => F.weight wt fun v => if h : v ∈ declared then z ⟨v, h⟩ else default) :=
+    funext (openPartitionFunctionOn_eq_marginal wt F hopen)
+  have h₂ : F.openPartitionFunctionOn wt declared subVars =
+      Cslib.BitString.ScopedTensor.marginal (fun _ => D) (hsub.trans hopen)
+        (fun z => F.weight wt fun v => if h : v ∈ declared then z ⟨v, h⟩ else default) :=
+    funext (openPartitionFunctionOn_eq_marginal wt F (hsub.trans hopen))
+  rw [h₁, h₂, Cslib.BitString.ScopedTensor.marginal_marginal]
 
 /-- **Open-variable separator factorization for CSPs.** Let `X, Y` be disjoint open variable sets,
 `B ⊆ declared \ (X ∪ Y)` be a separator, and `d₁ ∪ d₂ = (declared \ (X ∪ Y)) \ B` be a disjoint
@@ -157,72 +169,66 @@ theorem openPartitionFunctionOn_separator [Semiring R] [DecidableEq V] [Fintype 
         openPartitionFunctionOn wt F₂ (Y ∪ B ∪ d₂) (Y ∪ B)
           (Equiv.piFinsetUnion (fun _ => D) hYB (y, s)) := by
   intro hXB hYB
-  have hBdisj : Disjoint B (X ∪ Y) := (Finset.disjoint_sdiff.mono_right hB).symm
-  have hd₁ : Disjoint (X ∪ Y ∪ B) d₁ := Finset.disjoint_left.mpr fun v hv hvd₁ => by
-    have hv' : v ∈ (declared \ (X ∪ Y)) \ B := hpart ▸ Finset.mem_union_left d₂ hvd₁
-    simp only [Finset.mem_sdiff, Finset.mem_union] at hv hv'
+  have hU : (X ∪ B ∪ d₁) ∪ (Y ∪ B ∪ d₂) = declared ∪ (X ∪ Y) := by
+    ext v
+    have hpartv := Finset.ext_iff.mp hpart v
+    have hBv := @hB v
+    simp only [Finset.mem_union, Finset.mem_sdiff] at hpartv hBv ⊢
     tauto
-  have hd₂ : Disjoint (X ∪ Y ∪ B) d₂ := Finset.disjoint_left.mpr fun v hv hvd₂ => by
-    have hv' : v ∈ (declared \ (X ∪ Y)) \ B := hpart ▸ Finset.mem_union_right d₁ hvd₂
-    simp only [Finset.mem_sdiff, Finset.mem_union] at hv hv'
+  have hsep : (X ∪ B ∪ d₁) ∩ (Y ∪ B ∪ d₂) ⊆ B := fun v hv => by
+    have hpartv := Finset.ext_iff.mp hpart v
+    have hxy : v ∈ X → v ∉ Y := fun h => Finset.disjoint_left.mp hXY h
+    have hd : v ∈ d₁ → v ∉ d₂ := fun h => Finset.disjoint_left.mp hdisj h
+    simp only [Finset.mem_inter, Finset.mem_union, Finset.mem_sdiff] at hv hpartv
     tauto
-  rw [openPartitionFunctionOn, restrictOn_append]
-  rw [partitionFunctionOn_separator (pinnedWeight wt) hB hpart hdisj
-    (by
-      rw [vars_restrictOn]
-      intro v hv
-      simp only [Finset.mem_sdiff, Finset.mem_union] at hv
-      have hvm := h₁ hv.1.1
-      simp only [Finset.mem_union] at hvm
-      tauto)
-    (by
-      rw [vars_restrictOn]
-      intro v hv
-      simp only [Finset.mem_sdiff, Finset.mem_union] at hv
-      have hvm := h₂ hv.1.1
-      simp only [Finset.mem_union] at hvm
-      tauto)]
-  refine Finset.sum_congr rfl fun s _ => ?_
-  dsimp only
-  have hleft := openPartitionFunctionOn_restrictOn_aux wt Finset.subset_union_left hBdisj hd₁ h₁
-    (fun v => if h : v ∈ X ∪ Y then Equiv.piFinsetUnion (fun _ => D) hXY (x, y) ⟨v, h⟩ else default)
-    x (fun v hv => by simp [Finset.mem_union_left Y hv, Equiv.piFinsetUnion_left, hv]) s
-  have hright := openPartitionFunctionOn_restrictOn_aux wt Finset.subset_union_right hBdisj hd₂ h₂
-    (fun v => if h : v ∈ X ∪ Y then Equiv.piFinsetUnion (fun _ => D) hXY (x, y) ⟨v, h⟩ else default)
-    y (fun v hv => by simp [Finset.mem_union_right X hv, Equiv.piFinsetUnion_right, hv]) s
-  rw [hleft, hright]
+  have hS₁ : X ∪ B ∪ d₁ ⊆ declared ∪ (X ∪ Y) := Finset.subset_union_left.trans hU.le
+  have hS₂ : Y ∪ B ∪ d₂ ⊆ declared ∪ (X ∪ Y) := Finset.subset_union_right.trans hU.le
+  let f₁ (z₁ : ↥(X ∪ B ∪ d₁) → D) : R :=
+    F₁.weight wt fun v => if h : v ∈ X ∪ B ∪ d₁ then z₁ ⟨v, h⟩ else default
+  let f₂ (z₂ : ↥(Y ∪ B ∪ d₂) → D) : R :=
+    F₂.weight wt fun v => if h : v ∈ Y ∪ B ∪ d₂ then z₂ ⟨v, h⟩ else default
+  have hwt : (fun z : ↥(declared ∪ (X ∪ Y)) → D =>
+      (F₁ ++ F₂).weight wt fun v => if h : v ∈ declared ∪ (X ∪ Y) then z ⟨v, h⟩ else default) =
+      fun z : ↥(declared ∪ (X ∪ Y)) → D =>
+        f₁ (Finset.restrict₂ (π := fun _ => D) hS₁ z) *
+        f₂ (Finset.restrict₂ (π := fun _ => D) hS₂ z) :=
+    funext fun z => (weight_append wt F₁ F₂ _).trans <| congrArg₂ (· * ·)
+      (weight_congr fun v hv => by
+        have hv₁ := h₁ (List.mem_toFinset.mpr hv)
+        rw [dite_eq_left (hS₁ hv₁), dite_eq_left hv₁]
+        rfl)
+      (weight_congr fun v hv => by
+        have hv₂ := h₂ (List.mem_toFinset.mpr hv)
+        rw [dite_eq_left (hS₂ hv₂), dite_eq_left hv₂]
+        rfl)
+  rw [show openPartitionFunctionOn wt (F₁ ++ F₂) declared (X ∪ Y) =
+      openPartitionFunctionOn wt (F₁ ++ F₂) (declared ∪ (X ∪ Y)) (X ∪ Y) by
+      funext α
+      simp only [openPartitionFunctionOn, Finset.union_sdiff_distrib, Finset.sdiff_self,
+        Finset.union_empty],
+    openPartitionFunctionOn_eq_marginal wt (F₁ ++ F₂) Finset.subset_union_right, hwt,
+    Cslib.ForMathlib.Matrix.marginal_mul_separator_factor (fun _ => D) hXY hXB hYB
+      Finset.subset_union_left Finset.subset_union_left hsep hU f₁ f₂ x y]
+  dsimp only [f₁, f₂]
+  simp_rw [← openPartitionFunctionOn_eq_marginal wt F₁ Finset.subset_union_left,
+    ← openPartitionFunctionOn_eq_marginal wt F₂ Finset.subset_union_left]
 
 private lemma sum_openPartitionFunctionOn_left [Semiring R] [DecidableEq V] [Fintype D]
     [Inhabited D] (wt : Rel → List D → R) (F : CSP Rel V) {X B d : Finset V}
-    (hXB : Disjoint X B) (hXd : Disjoint X d) (hBd : Disjoint B d) (s : B → D) :
+    (hXB : Disjoint X B) (hBd : Disjoint B d) (s : B → D) :
     (∑ x : X → D,
         F.openPartitionFunctionOn wt (X ∪ B ∪ d) (X ∪ B)
           (Equiv.piFinsetUnion (fun _ => D) hXB (x, s))) =
       (F.restrictOn B fun v => if h : v ∈ B then s ⟨v, h⟩ else default).partitionFunctionOn
         (pinnedWeight wt) (X ∪ d) := by
-  have hXBd : Disjoint (X ∪ B) d := Finset.disjoint_union_left.mpr ⟨hXd, hBd⟩
-  have hsdiff : (X ∪ B ∪ d) \ (X ∪ B) = d := Finset.union_sdiff_cancel_left hXBd
-  simp_rw [openPartitionFunctionOn, hsdiff]
-  unfold partitionFunctionOn
-  rw [← Fintype.sum_prod_type']
-  apply Fintype.sum_equiv (Equiv.piFinsetUnion (fun _ => D) hXd)
-  rintro ⟨x, τ⟩
-  rw [weight_restrictOn, weight_restrictOn]
-  refine weight_congr fun v _ => ?_
-  by_cases hvB : v ∈ B
-  · have hvXB : v ∈ X ∪ B := Finset.mem_union_right X hvB
-    simp [hvB, hvXB, Equiv.piFinsetUnion_right]
-  · by_cases hvX : v ∈ X
-    · have hvXB : v ∈ X ∪ B := Finset.mem_union_left B hvX
-      have hvXd : v ∈ X ∪ d := Finset.mem_union_left d hvX
-      simp [hvB, hvX, hvXB, hvXd, Equiv.piFinsetUnion_left]
-    · by_cases hvd : v ∈ d
-      · have hvXB : v ∉ X ∪ B := by simp [hvX, hvB]
-        have hvXd : v ∈ X ∪ d := Finset.mem_union_right X hvd
-        simp [hvB, hvd, hvXB, hvXd, Equiv.piFinsetUnion_right]
-      · have hvXB : v ∉ X ∪ B := by simp [hvX, hvB]
-        have hvXd : v ∉ X ∪ d := by simp [hvX, hvd]
-        simp [hvB, hvXB, hvXd, hvd]
+  rw [← Cslib.BitString.ScopedTensor.marginal_eq_sum (fun _ => D) hXB,
+    marginal_openPartitionFunctionOn wt F Finset.subset_union_left Finset.subset_union_right,
+    openPartitionFunctionOn,
+    show (X ∪ B ∪ d) \ B = X ∪ d by
+      ext v
+      simp only [Finset.mem_sdiff, Finset.mem_union]
+      exact ⟨fun ⟨h, hB⟩ => by tauto, fun h => ⟨by tauto, fun hB =>
+        h.elim (Finset.disjoint_left.mp hXB · hB) (Finset.disjoint_right.mp hBd · hB)⟩⟩]
 
 /-- **Closing exterior variables recovers `partitionFunctionOn_separator`.** Summing the
 open-variable factorization over `x : X → D` and `y : Y → D` yields both
@@ -248,22 +254,15 @@ theorem sum_openPartitionFunctionOn_separator [Semiring R] [DecidableEq V] [Fint
       ∑ x : X → D, ∑ y : Y → D,
         openPartitionFunctionOn wt (F₁ ++ F₂) declared (X ∪ Y)
           (Equiv.piFinsetUnion (fun _ => D) hXY (x, y)) := by
-    rw [partitionFunctionOn_eq_sum_restrictOn wt (F₁ ++ F₂) hopen,
+    rw [partitionFunctionOn, ← Cslib.BitString.ScopedTensor.sum_marginal (fun _ => D) hopen,
       ← (Equiv.piFinsetUnion (fun _ => D) hXY).sum_comp, Fintype.sum_prod_type]
-    rfl
+    simp_rw [openPartitionFunctionOn_eq_marginal wt (F₁ ++ F₂) hopen]
   refine ⟨hclose, ?_⟩
   have hXB : Disjoint X B :=
     (Finset.disjoint_sdiff.mono_right hB).mono_left Finset.subset_union_left
   have hYB : Disjoint Y B :=
     (Finset.disjoint_sdiff.mono_right hB).mono_left Finset.subset_union_right
-  have hd₁ : Disjoint (X ∪ Y ∪ B) d₁ := Finset.disjoint_left.mpr fun v hv hvd₁ => by
-    have hv' : v ∈ (declared \ (X ∪ Y)) \ B := hpart ▸ Finset.mem_union_left d₂ hvd₁
-    simp only [Finset.mem_sdiff, Finset.mem_union] at hv hv'
-    tauto
-  have hd₂ : Disjoint (X ∪ Y ∪ B) d₂ := Finset.disjoint_left.mpr fun v hv hvd₂ => by
-    have hv' : v ∈ (declared \ (X ∪ Y)) \ B := hpart ▸ Finset.mem_union_right d₁ hvd₂
-    simp only [Finset.mem_sdiff, Finset.mem_union] at hv hv'
-    tauto
+  have hBd : Disjoint B (d₁ ∪ d₂) := hpart ▸ disjoint_sdiff_self_right
   simp_rw [openPartitionFunctionOn_separator wt hXY hB hpart hdisj h₁ h₂]
   conv_lhs =>
     arg 2
@@ -272,12 +271,8 @@ theorem sum_openPartitionFunctionOn_separator [Semiring R] [DecidableEq V] [Fint
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun s _ => ?_
   rw [← Finset.sum_mul_sum,
-    sum_openPartitionFunctionOn_left wt F₁ hXB
-      (hd₁.mono_left (Finset.subset_union_left.trans Finset.subset_union_left))
-      (hd₁.mono_left Finset.subset_union_right) s,
-    sum_openPartitionFunctionOn_left wt F₂ hYB
-      (hd₂.mono_left (Finset.subset_union_right.trans Finset.subset_union_left))
-      (hd₂.mono_left Finset.subset_union_right) s]
+    sum_openPartitionFunctionOn_left wt F₁ hXB (hBd.mono_right Finset.subset_union_left) s,
+    sum_openPartitionFunctionOn_left wt F₂ hYB (hBd.mono_right Finset.subset_union_right) s]
 
 private lemma assign_agree_side [DecidableEq V] [Inhabited D] {S Z B d I declared : Finset V}
     (hZS : Z ⊆ S) (hdI : d ⊆ I) (hB : B ⊆ declared \ S) (hpart : I = (declared \ S) \ B)
