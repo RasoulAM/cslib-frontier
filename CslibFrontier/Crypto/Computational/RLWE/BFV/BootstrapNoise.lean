@@ -158,15 +158,15 @@ key-switching bootstrapping via an independent law), keys `(rlk, bk)` from
 `bfvBootstrapWith liftPoly` and returns `true` iff `BFV.decrypt (p ^ e) (castPoly s_out)`
 disagrees with `m`. -/
 @[expose] noncomputable def bfvBootstrapWithDecodeErrorGame
-    (liftPoly : ℕ → Polynomial ℤ) {d : ℕ} (q_in q₀ : ℕ)
-    [NeZero q_in] [NeZero q₀] (p e r : ℕ) (P : LeveledParams q₀)
+    (liftPoly : ℕ → Polynomial ℤ) {d : ℕ} (q_in Q : ℕ)
+    [NeZero q_in] [NeZero Q] (p e r : ℕ) (P : LeveledParams Q)
     (secretInLaw : PMF (Negacyclic ℤ d))
     (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d))
     (inErrLaw rlkErrLaw bkErrLaw : PMF (Negacyclic ℤ d))
     (m : Negacyclic (ZMod (p ^ e)) d) : Game := do
   let s_in ← secretInLaw
   let s_out ← secretOutLaw s_in
-  let (rlk, bk) ← bfvBootstrapKeyLaw q₀ p e r P s_in s_out rlkErrLaw bkErrLaw
+  let (rlk, bk) ← bfvBootstrapKeyLaw Q p e r P s_in s_out rlkErrLaw bkErrLaw
   let ct_in ← ciphertextLaw (PMF.pure (castPoly s_in)) (inErrLaw.map (castPoly (q := q_in))) m
   let ct_out := bfvBootstrapWith liftPoly p e r P rlk bk ct_in
   return decide (decrypt (p ^ e) (castPoly s_out) ct_out ≠ m)
@@ -296,9 +296,10 @@ the decoding-failure probability is at most
 theorem succProbability_bfvBootstrapWithDecodeErrorGame_le
     {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
     {d q_in Q p e r B_s B_in B_bk : ℕ} [NeZero q_in] [NeZero Q] (P : LeveledParams Q)
-    (hp : p.Prime)
-    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
-    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hp : d ≠ 0 → e ≠ 0 → p.Prime)
+    (hlift : d ≠ 0 → e ≠ 0 → ∀ ℓ, e < ℓ → ∀ x : ℤ,
+      (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : d ≠ 0 → e ≠ 0 → ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
     (hdvd : d ≠ 0 → e ≠ 0 → p ^ (e + r) ∣ Q)
     (secretInLaw : PMF (Negacyclic ℤ d))
     (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d))
@@ -350,7 +351,8 @@ theorem succProbability_bfvBootstrapWithDecodeErrorGame_le
         (bfvBootstrapWith liftPoly p e r P rlk bk (encrypt (p ^ e) (castPoly s_in) a e_in m)) ≠
           m))
     fun s_in s_out rlk bk a e_in hsi hso ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩ he_in => by
-      have hdec := bfvBootstrapWith_decrypt_eq (NeZero.pos q_in) hp hlift hdeg (hdvd hd he) P s_in
+      have hdec := bfvBootstrapWith_decrypt_eq (NeZero.pos q_in) (hp hd he) (hlift hd he)
+        (hdeg hd he) (hdvd hd he) P s_in
         s_out rlk e_rlk hso hrlk_ok he_rlk bk e_bk hbk_ok he_bk
         (encrypt (p ^ e) (castPoly s_in) a e_in m) m e_in
         (phase_encrypt (p ^ e) (castPoly s_in) a e_in m) he_in
@@ -385,9 +387,9 @@ theorem succProbability_bfvBootstrapDecodeErrorGame_le
     (bfvBootstrapDecodeErrorGame q_in Q p e r P secretInLaw secretOutLaw
       inErrLaw rlkErrLaw bkErrLaw m).succProbability ≤
       δ_s_in + δ_s_out + δ_in + (P.ksLen : ℝ≥0) * δ_rlk + (d : ℝ≥0) * δ_bk :=
-  (succProbability_bfvBootstrapWithDecodeErrorGame_le P hp
-    (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
-    (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+  (succProbability_bfvBootstrapWithDecodeErrorGame_le P (fun _ _ => hp)
+    (fun _ _ ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
+    (fun _ _ ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
     (fun _ _ => hdvd) secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw m
     (fun _ _ => hmargin) (fun _ _ => by rwa [← bfvBootstrapNoise_eq_with])
     δ_s_in δ_s_out δ_in δ_rlk δ_bk (fun _ _ => hs_in) (fun _ _ => hs_out)
@@ -407,9 +409,10 @@ theorem succProbability_bfvBootstrapWithDecodeErrorGame_le_of_subgaussian
     [MeasurableSpace Ω_in] [MeasurableSingletonClass Ω_in]
     [MeasurableSpace Ω_rlk] [MeasurableSingletonClass Ω_rlk]
     [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
-    (hp : p.Prime)
-    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
-    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hp : d ≠ 0 → e ≠ 0 → p.Prime)
+    (hlift : d ≠ 0 → e ≠ 0 → ∀ ℓ, e < ℓ → ∀ x : ℤ,
+      (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : d ≠ 0 → e ≠ 0 → ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
     (hdvd : d ≠ 0 → e ≠ 0 → p ^ (e + r) ∣ Q)
     (μ_s : Fin d → PMF Ω_s) (val_s : Ω_s → ℤ) (σ_s : ℝ≥0)
     (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d)) (δ_s_out : ℝ≥0)
@@ -505,9 +508,9 @@ theorem succProbability_bfvBootstrapDecodeErrorGame_le_of_subgaussian
         (2 * Real.exp (-((P.kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2)))) +
       (d : ℝ≥0) * Real.toNNReal ((d : ℝ) *
         (2 * Real.exp (-((B_bk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_bk : ℝ) ^ 2)))) :=
-  (succProbability_bfvBootstrapWithDecodeErrorGame_le_of_subgaussian P hp
-    (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
-    (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
+  (succProbability_bfvBootstrapWithDecodeErrorGame_le_of_subgaussian P (fun _ _ => hp)
+    (fun _ _ ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
+    (fun _ _ ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
     (fun _ _ => hdvd) μ_s val_s σ_s secretOutLaw δ_s_out (fun _ _ => hs_out)
     μ_in val_in σ_in μ_rlk val_rlk σ_rlk μ_bk val_bk σ_bk
     (fun _ => hsub_s) (fun _ => hsub_in) (fun _ => hsub_rlk) (fun _ => hsub_bk) m

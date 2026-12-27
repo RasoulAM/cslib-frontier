@@ -125,7 +125,7 @@ the decoding-failure probability is at most
 `if d ≠ 0 ∧ e ≠ 0 then δ_s_in + δ_s_out + δ_in + P.ksLen * δ_rlk + d * δ_bk else 0`. -/
 theorem succProbability_bfvBootstrapChenHanDecodeErrorGame_le
     {d q_in Q p e r B_s B_in B_bk : ℕ} [NeZero q_in] [NeZero Q] (P : LeveledParams Q)
-    (hp : p.Prime) (hdvd : d ≠ 0 → e ≠ 0 → p ^ (e + r) ∣ Q)
+    (hp : d ≠ 0 → e ≠ 0 → p.Prime) (hdvd : d ≠ 0 → e ≠ 0 → p ^ (e + r) ∣ Q)
     (secretInLaw : PMF (Negacyclic ℤ d))
     (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d))
     (inErrLaw rlkErrLaw bkErrLaw : PMF (Negacyclic ℤ d))
@@ -152,8 +152,8 @@ theorem succProbability_bfvBootstrapChenHanDecodeErrorGame_le
         δ_s_in + δ_s_out + δ_in + (P.ksLen : ℝ≥0) * δ_rlk + (d : ℝ≥0) * δ_bk
       else 0 :=
   succProbability_bfvBootstrapWithDecodeErrorGame_le P hp
-    (fun _ _ x => eval_chenHanLiftPoly_modEq hp x)
-    (fun ℓ _ => natDegree_chenHanLiftPoly_le p ℓ)
+    (fun hd he _ _ x => eval_chenHanLiftPoly_modEq (hp hd he) x)
+    (fun _ _ ℓ _ => natDegree_chenHanLiftPoly_le p ℓ)
     hdvd secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw m hmargin hQ
     δ_s_in δ_s_out δ_in δ_rlk δ_bk hs_in hs_out hin hrlk hbk
 
@@ -168,7 +168,7 @@ theorem succProbability_bfvBootstrapChenHanDecodeErrorGame_le_of_subgaussian
     [MeasurableSpace Ω_in] [MeasurableSingletonClass Ω_in]
     [MeasurableSpace Ω_rlk] [MeasurableSingletonClass Ω_rlk]
     [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
-    (hp : p.Prime) (hdvd : d ≠ 0 → e ≠ 0 → p ^ (e + r) ∣ Q)
+    (hp : d ≠ 0 → e ≠ 0 → p.Prime) (hdvd : d ≠ 0 → e ≠ 0 → p ^ (e + r) ∣ Q)
     (μ_s : Fin d → PMF Ω_s) (val_s : Ω_s → ℤ) (σ_s : ℝ≥0)
     (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d)) (δ_s_out : ℝ≥0)
     (hs_out : d ≠ 0 → e ≠ 0 → ∀ s_in, (∀ k, |s_in.coeffs k| ≤ (B_s : ℤ)) →
@@ -208,8 +208,8 @@ theorem succProbability_bfvBootstrapChenHanDecodeErrorGame_le_of_subgaussian
           (2 * Real.exp (-((B_bk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_bk : ℝ) ^ 2))))
       else 0 :=
   succProbability_bfvBootstrapWithDecodeErrorGame_le_of_subgaussian P hp
-    (fun _ _ x => eval_chenHanLiftPoly_modEq hp x)
-    (fun ℓ _ => natDegree_chenHanLiftPoly_le p ℓ)
+    (fun hd he _ _ x => eval_chenHanLiftPoly_modEq (hp hd he) x)
+    (fun _ _ ℓ _ => natDegree_chenHanLiftPoly_le p ℓ)
     hdvd μ_s val_s σ_s secretOutLaw δ_s_out hs_out
     μ_in val_in σ_in μ_rlk val_rlk σ_rlk μ_bk val_bk σ_bk
     hsub_s hsub_in hsub_rlk hsub_bk m hmargin hQ
@@ -280,7 +280,7 @@ private example :
   have hdvd : 3 ^ (1 + 2) ∣ Q := ⟨2 ^ 90, rfl⟩
   have hle := succProbability_bfvBootstrapChenHanDecodeErrorGame_le_of_subgaussian
     (q_in := 1000) (Q := Q) (p := 3) (e := 1) (r := 2) (B_s := 3) (B_in := 3) (B_bk := 3)
-    P (by decide : Nat.Prime 3) (fun _ _ => hdvd)
+    P (fun _ _ => by decide) (fun _ _ => hdvd)
     (fun _ => PMF.uniformOfFintype Bool) (fun x => if x then 1 else -1) 1 PMF.pure 0
     (fun _ _ s_in hs => by
       have hnot : s_in ∉ {s : Negacyclic ℤ 2 | ¬ ∀ k, |s.coeffs k| ≤ (P.secretBd : ℤ)} :=
@@ -333,32 +333,36 @@ private example :
       (bfvCHNCoinLaw_tail_zero (by decide))⟩
 
 -- W2 (Boundary witnesses): `e = 0` (`ZMod 1` subsingleton) and `d = 0` collapse to `≤ 0` even
--- with nonzero tail bounds `δ_s_in = δ_s_out = δ_in = δ_rlk = δ_bk = 1`.
+-- with composite `p = 4` (`¬ Nat.Prime 4`) and nonzero tail bounds
+-- `δ_s_in = δ_s_out = δ_in = δ_rlk = δ_bk = 1`.
 private example :
     let P0 : LeveledParams 1 := ⟨0, 0, 0, 0, by decide⟩
-    let m_e0 : Negacyclic (ZMod (3 ^ 0)) 2 := 0
-    let m_d0 : Negacyclic (ZMod (3 ^ 1)) 0 := 0
-    (bfvBootstrapChenHanDecodeErrorGame 1000 1 3 0 2 P0
-      bfvCHNCoinLaw PMF.pure bfvCHNCoinLaw bfvCHNCoinLaw bfvCHNCoinLaw m_e0).succProbability ≤ 0 ∧
-      (bfvBootstrapChenHanDecodeErrorGame (d := 0) 1000 1 3 1 2 P0
+    let m_e0 : Negacyclic (ZMod (4 ^ 0)) 2 := 0
+    let m_d0 : Negacyclic (ZMod (4 ^ 1)) 0 := 0
+    ¬ Nat.Prime 4 ∧
+      (bfvBootstrapChenHanDecodeErrorGame 1000 1 4 0 2 P0
+        bfvCHNCoinLaw PMF.pure bfvCHNCoinLaw bfvCHNCoinLaw bfvCHNCoinLaw m_e0).succProbability ≤
+        0 ∧
+      (bfvBootstrapChenHanDecodeErrorGame (d := 0) 1000 1 4 1 2 P0
         (PMF.pure 0) PMF.pure (PMF.pure 0) (PMF.pure 0) (PMF.pure 0) m_d0).succProbability ≤
         0 := by
   intro P0 m_e0 m_d0
   have he0 := succProbability_bfvBootstrapChenHanDecodeErrorGame_le
-    (q_in := 1000) (Q := 1) (p := 3) (e := 0) (r := 2) (B_s := 0) (B_in := 0) (B_bk := 0)
-    P0 (by decide : Nat.Prime 3)
+    (q_in := 1000) (Q := 1) (p := 4) (e := 0) (r := 2) (B_s := 0) (B_in := 0) (B_bk := 0)
+    P0 (fun _ h => (h rfl).elim)
     (fun _ h => (h rfl).elim) bfvCHNCoinLaw PMF.pure bfvCHNCoinLaw bfvCHNCoinLaw bfvCHNCoinLaw
     m_e0 (fun _ h => (h rfl).elim) (fun _ h => (h rfl).elim) 1 1 1 1 1
     (fun _ h => (h rfl).elim) (fun _ h => (h rfl).elim) (fun _ h => (h rfl).elim)
     (fun _ h => (h rfl).elim) (fun _ h => (h rfl).elim)
   have hd0 := succProbability_bfvBootstrapChenHanDecodeErrorGame_le
-    (d := 0) (q_in := 1000) (Q := 1) (p := 3) (e := 1) (r := 2) (B_s := 0) (B_in := 0) (B_bk := 0)
-    P0 (by decide : Nat.Prime 3) (fun h _ => (h rfl).elim)
+    (d := 0) (q_in := 1000) (Q := 1) (p := 4) (e := 1) (r := 2) (B_s := 0) (B_in := 0) (B_bk := 0)
+    P0 (fun h _ => (h rfl).elim) (fun h _ => (h rfl).elim)
     (PMF.pure 0) PMF.pure (PMF.pure 0) (PMF.pure 0) (PMF.pure 0)
     m_d0 (fun h _ => (h rfl).elim) (fun h _ => (h rfl).elim) 1 1 1 1 1
     (fun h _ => (h rfl).elim) (fun h _ => (h rfl).elim) (fun h _ => (h rfl).elim)
     (fun h _ => (h rfl).elim) (fun h _ => (h rfl).elim)
-  exact ⟨by simpa only [ne_eq, not_true_eq_false, and_false, ↓reduceIte] using he0,
+  exact ⟨by decide,
+    by simpa only [ne_eq, not_true_eq_false, and_false, ↓reduceIte] using he0,
     by simpa only [ne_eq, not_true_eq_false, false_and, ↓reduceIte] using hd0⟩
 
 end Cslib.Crypto.RLWE.BFV
