@@ -11,7 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.St
 public import CslibFrontier.Crypto.Computational.AdvancedEnc.FunctionalEncryption
 public import CslibFrontier.Crypto.Computational.BGWBroadcastEnc
 public import CslibFrontier.Crypto.Computational.TwoStage
-import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -427,18 +427,11 @@ theorem cleartextBroadcastEnc_advantage_eq_one :
     Experiment.advantage
       (cleartextBroadcastEnc.indCpaExperiment cleartextBroadcastAdversary false)
       (cleartextBroadcastEnc.indCpaExperiment cleartextBroadcastAdversary true) = 1 := by
-  have heval : ∀ b : Bool,
-      ProbComp.eval (cleartextBroadcastEnc.indCpaExperiment cleartextBroadcastAdversary b) =
-        PMF.pure b := by
-    intro b
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;> intro r hr <;>
     simp only [BroadcastEnc.indCpaExperiment, cleartextBroadcastEnc, cleartextBroadcastAdversary,
       ProbOracleComp.runLog, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
-    dsimp only [StateT.run]
-    simp only [map_pure, pure_bind, ProbComp.eval_pure]
-    cases b <;> rfl
-  simp only [Experiment.advantage, heval false, heval true, Game.advantage, Game.succProbability]
-  simp
+      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure] at hr <;>
+    simpa [StateT.run, BroadcastEnc.admissible] using hr
 
 /-- Trivial constant-ciphertext broadcast encryption scheme (non-vacuity witness achieving exact
 advantage `0 < 1` against every adversary). -/
@@ -504,17 +497,12 @@ private theorem cleartextWordBroadcastEnc_advantage_eq_one (n : ℕ) :
         cleartextWordBroadcastEnc wordBroadcastCleartextAdversary false n)
       (wordBroadcastIndCpaExperiment (fun _ t u => t == u) (fun _ _ _ _ => true)
         cleartextWordBroadcastEnc wordBroadcastCleartextAdversary true n) = 1 := by
-  have heval : ∀ b : Bool,
-      ProbComp.eval (wordBroadcastIndCpaExperiment (fun _ t u => t == u) (fun _ _ _ _ => true)
-        cleartextWordBroadcastEnc wordBroadcastCleartextAdversary b n) = PMF.pure b := fun b => by
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;> intro r hr <;>
     simp only [wordBroadcastIndCpaExperiment, cleartextWordBroadcastEnc,
       wordBroadcastCleartextAdversary, ProbOracleComp.runState_bind,
-      ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
-    dsimp only [StateT.run]
-    simp only [pure_bind]
-    cases b <;> rfl
-  simp only [Experiment.advantage, heval false, heval true, Game.advantage, Game.succProbability]
-  simp
+      ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
+      StateT.run_pure] at hr <;>
+    simpa [StateT.run, loggingWordOracle, BroadcastEnc.admissible] using hr
 
 /-- **Refutation witness for `BroadcastINDCPA`**: `cleartextWordBroadcastEnc` fails
 `BroadcastINDCPA`. -/
@@ -624,13 +612,10 @@ theorem WitnessEnc.Extractable.sound {X W M C : Type} {R : X → W → Prop}
   intro x hno σ encσ A hA
   by_contra hnotNeg
   obtain ⟨Ext, _, hExt⟩ := hext x σ encσ A hA hnotNeg
-  refine hExt (negligible_zero.congr fun n => ?_)
-  have hfalse : ∀ w : W, decide (R (x n) w) = false := fun w =>
-    decide_eq_false fun hr => hno n ⟨w, hr⟩
-  have hmap : ((ProbComp.eval (Ext n (x n))).map fun w => decide (R (x n) w)) = PMF.pure false := by
-    simp only [PMF.map, Function.comp_def, hfalse, PMF.bind_const]
-  rw [hmap]
-  simp [Game.succProbability]
+  refine hExt (negligible_zero.congr fun n =>
+    (Game.succProbability_eq_zero_of_support fun b hb => ?_).symm)
+  supp_cases hb with ⟨w, _, rfl⟩
+  exact decide_eq_false fun hr => hno n ⟨w, hr⟩
 
 /-! ### Witness Encryption negative attacks and non-vacuity witnesses -/
 
@@ -715,18 +700,13 @@ theorem witnessHolder_advantage_eq_one {X W M C : Type} [DecidableEq M]
     Experiment.advantage
       (weSoundnessExperiment E valid x (witnessHolderAdversary E w m₀ m₁) false)
       (weSoundnessExperiment E valid x (witnessHolderAdversary E w m₀ m₁) true) = 1 := by
-  have heval : ∀ b : Bool,
-      ProbComp.eval (weSoundnessExperiment E valid x (witnessHolderAdversary E w m₀ m₁) b) =
-        PMF.pure b := by
-    intro b
-    simp only [weSoundnessExperiment, lrExperiment, witnessHolderAdversary, hv, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
-    refine (Cslib.Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure b)
-      fun c hc => ?_).trans (PMF.bind_const _ _)
-    rw [hcorr x w ((⟨m₀, m₁⟩ : MessagePair M).select b) hr c hc]
-    cases b <;> simp [hne]
-  simp only [Experiment.advantage, heval false, heval true, Game.advantage, Game.succProbability]
-  simp
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun r hr' => ?_) (fun r hr' => ?_)
+  · supp_cases hr' [weSoundnessExperiment, lrExperiment, witnessHolderAdversary, hv] with
+      ⟨c, hc, rfl⟩
+    simp [hcorr x w m₀ hr c hc, hne]
+  · supp_cases hr' [weSoundnessExperiment, lrExperiment, witnessHolderAdversary, hv] with
+      ⟨c, hc, rfl⟩
+    simp [hcorr x w m₁ hr c hc]
 
 /-- Ideal classical witness encryption scheme for any relation `R`: outputs `some m` iff
 `x ∈ LanguageOf R` and `none` when `x ∉ LanguageOf R`. Demonstrates simultaneous non-vacuity of

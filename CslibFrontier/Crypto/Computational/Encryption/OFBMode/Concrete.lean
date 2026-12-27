@@ -11,15 +11,15 @@ public import CslibFrontier.Crypto.Computational.Encryption.OFBMode
 public import CslibFrontier.Crypto.Computational.Encryption.OFBMode.Uniform
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Foundations.Data.BitString.List.ZipWith
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.QueryCount.Iterate
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPi
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security Helper, Query-Only Transfer, and Refutations for OFB Mode
@@ -147,25 +147,6 @@ theorem isCostBounded_ofbKnownFunctionAdversary {n ℓ : ℕ}
       fun _ => OracleComp.IsCostBounded.pure _ 0) ?_
   by_cases h : 1 ≤ ℓ <;> simp [blockModeCost, blockModeBlocks, h]
 
-private theorem eval_ofbCpaGame_knownFunction {n ℓ : ℕ} (hn : 1 ≤ n) (hℓ : 1 ≤ ℓ)
-    (g : BitString n → BitString n) (b : Bool) :
-    ofbCpaGame (fun _ : Unit => g) ℓ b (ofbKnownFunctionAdversary g) = PMF.pure b := by
-  simp only [ofbCpaGame, blockModeCpaExperiment, ofbKnownFunctionAdversary,
-    ProbComp.eval_bind, ProbComp.eval_uniform, PMF.bind_const, ProbOracleComp.run_bind,
-    ProbOracleComp.run_query, blockModeOracle, ProbOracleComp.run_pure, blockModeSelect,
-    List.length_singleton, hℓ, and_self, ↓reduceIte, ProbComp.eval_pure, PMF.bind_bind,
-    PMF.pure_bind]
-  cases b
-  · simp only [Bool.false_eq_true, ↓reduceIte, ofbEncryptBlocks, ofbChain, List.length_singleton,
-      List.zipWith_cons_cons, List.zipWith_nil_left, List.head?_cons, Option.some.injEq,
-      add_zero]
-    have hfn : (fun iv : BitString n => PMF.pure (decide (g iv = g iv + 1))) =
-        fun _ => PMF.pure false := by
-      funext iv
-      simp [(bitString_add_one_ne_self hn (g iv)).symm]
-    rw [hfn, PMF.bind_const]
-  · simp [ofbEncryptBlocks, ofbChain, PMF.bind_const]
-
 /-- **Exact `= 1` fixed-function break:** for every `1 ≤ n`, `1 ≤ ℓ`, and fixed `g`,
 `ofbKnownFunctionAdversary g` breaks `ofbCpaGame (fun _ : Unit => g) ℓ` with advantage `1`. -/
 theorem advantage_ofbCpaGame_knownFunction_eq_one {n ℓ : ℕ} (hn : 1 ≤ n) (hℓ : 1 ≤ ℓ)
@@ -173,9 +154,12 @@ theorem advantage_ofbCpaGame_knownFunction_eq_one {n ℓ : ℕ} (hn : 1 ≤ n) (
     Game.advantage
         (ofbCpaGame (fun _ : Unit => g) ℓ false (ofbKnownFunctionAdversary g))
         (ofbCpaGame (fun _ : Unit => g) ℓ true (ofbKnownFunctionAdversary g)) = 1 := by
-  rw [eval_ofbCpaGame_knownFunction hn hℓ g false,
-    eval_ofbCpaGame_knownFunction hn hℓ g true]
-  exact Game.advantage_pure_of_ne (by decide)
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;> intro r hr <;>
+    supp_cases hr [ofbCpaGame, blockModeCpaExperiment, ofbKnownFunctionAdversary,
+      ProbOracleComp.run_bind, ProbOracleComp.run_query, blockModeOracle, ProbOracleComp.run_pure,
+      blockModeSelect, List.length_singleton, hℓ, and_self] with ⟨_, _, ⟨iv, rfl⟩, rfl⟩
+  · simp [ofbEncryptBlocks, ofbChain, (bitString_add_one_ne_self hn (g iv)).symm]
+  · simp [ofbEncryptBlocks, ofbChain]
 
 /-- One-query `2`-block fixed-point distinguisher against random-function OFB: queries
 `([0, 0], [0, 1])`, gets `(iv, [c₀, c₁])`, and checks whether `c₀ = iv` and `c₁ = iv`. Under
@@ -197,30 +181,17 @@ theorem isCostBounded_ofbFixedPointAdversary {n ℓ : ℕ} :
       fun _ => OracleComp.IsCostBounded.pure _ 0) ?_
   by_cases h : 2 ≤ ℓ <;> simp [blockModeCost, blockModeBlocks, h]
 
-private theorem eval_ofbCpaGame_fixedPoint_true {n ℓ : ℕ} (hn : 1 ≤ n) (hℓ : 2 ≤ ℓ) :
-    ofbCpaGame (fun f : BitString n → BitString n => f) ℓ true (ofbFixedPointAdversary n) =
-      PMF.pure false := by
-  simp only [ofbCpaGame, blockModeCpaExperiment, ofbFixedPointAdversary,
-    ProbComp.eval_bind, ProbComp.eval_uniform, ProbOracleComp.run_bind,
-    ProbOracleComp.run_query, blockModeOracle, ProbOracleComp.run_pure,
-    blockModeSelect, List.length_cons, List.length_nil, hℓ, and_self,
-    ↓reduceIte, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind,
-    ofbEncryptBlocks, ofbChain, List.zipWith_cons_cons, List.zipWith_nil_left,
-    add_zero]
-  have hfalse : ∀ (f : BitString n → BitString n) (iv : BitString n),
-      decide (f iv = iv ∧ f (f iv) + 1 = iv) = false := by
-    intro f iv
-    rw [decide_eq_false_iff_not]
-    rintro ⟨h1, h2⟩
-    rw [h1, h1] at h2
-    exact bitString_add_one_ne_self hn iv h2
-  have hfn : ∀ f : BitString n → BitString n,
-      (fun iv : BitString n =>
-        PMF.pure (decide (f iv = iv) && decide (f (f iv) + 1 = iv))) =
-      fun _ => PMF.pure false := fun f => by
-    funext iv
-    simpa [Bool.decide_and] using congrArg PMF.pure (hfalse f iv)
-  simp [hfn, PMF.bind_const]
+private theorem succProbability_ofbCpaGame_fixedPoint_true {n ℓ : ℕ} (hn : 1 ≤ n) (hℓ : 2 ≤ ℓ) :
+    Game.succProbability
+      (ofbCpaGame (fun f : BitString n → BitString n => f) ℓ true (ofbFixedPointAdversary n)) =
+      0 := by
+  refine Game.succProbability_eq_zero_of_support fun r hr => ?_
+  supp_cases hr [ofbCpaGame, blockModeCpaExperiment, ofbFixedPointAdversary,
+    ProbOracleComp.run_bind, ProbOracleComp.run_query, blockModeOracle, ProbOracleComp.run_pure,
+    blockModeSelect, List.length_cons, List.length_nil, hℓ, and_self, ofbEncryptBlocks, ofbChain,
+    List.zipWith_cons_cons, List.zipWith_nil_left, add_zero] with ⟨f, _, ⟨iv, rfl⟩, rfl⟩
+  exact decide_eq_false fun ⟨h1, h2⟩ =>
+    bitString_add_one_ne_self hn iv (by simpa only [h1] using h2)
 
 private theorem eval_ofbCpaGame_fixedPoint_false_true {n ℓ : ℕ} (hℓ : 2 ≤ ℓ) :
     (ofbCpaGame (fun f : BitString n → BitString n => f) ℓ false
@@ -260,7 +231,8 @@ theorem advantage_ofbCpaGame_randomFunction_fixedPoint_eq {n ℓ : ℕ} (hn : 1 
         (ofbCpaGame (fun f : BitString n → BitString n => f) ℓ true
           (ofbFixedPointAdversary n)) =
       ((2 : ℝ≥0) ^ n)⁻¹ := by
-  rw [eval_ofbCpaGame_fixedPoint_true hn hℓ, Game.advantage_pure_false, Game.succProbability,
+  rw [Game.advantage, succProbability_ofbCpaGame_fixedPoint_true hn hℓ, NNReal.nnDist_eq,
+    tsub_zero, zero_tsub, max_eq_left zero_le, Game.succProbability,
     eval_ofbCpaGame_fixedPoint_false_true hℓ]
   ennreal_to_nnreal
 
@@ -410,39 +382,6 @@ private theorem ofbWordKeystream_constZero {n : ℕ} (hn : 1 ≤ n) {k iv : List
   rw [Nat.div_self hn]
   simp [ofbWordKeystream, hstep]
 
-private theorem eval_symmetricCPAGameOn_constZero {n : ℕ} (hn : 1 ≤ n) (b : Bool) :
-    ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
-      (ofbWordEncrypt fun key _ => List.replicate key.length false)
-      ofbWordSingleBlockAdversary b n) = PMF.pure b := by
-  have hvalid : blockPairValid n (List.replicate n false) (List.replicate n true) = true := by
-    simp [blockPairValid]
-  rw [← PMF.bind_const (BitString.uniformList n) (PMF.pure b)]
-  simp only [symmetricCPAGameOn, ofbWordSingleBlockAdversary, ProbComp.eval_bind,
-    BitString.eval_sampleList, ProbOracleComp.run_bind, ProbOracleComp.run_map,
-    ProbOracleComp.run_query, symmetricCPAReplyOn_encProd, hvalid, ↓reduceIte,
-    ProbOracleComp.run_pure, ProbComp.eval_pure]
-  refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
-  have hklen : k.length = n := BitString.length_of_mem_support_uniformList hk
-  simp only [ofbWordEncrypt, ivStreamEncrypt, ivModeEncrypt, ProbComp.eval_map,
-    ProbComp.eval_bind, BitString.eval_sampleList, ProbComp.eval_pure, pmf_norm]
-  rw [← PMF.bind_const (BitString.uniformList n) (PMF.pure b)]
-  refine PMF.bind_congr_on_support _ _ _ fun iv hiv => ?_
-  have hivlen : iv.length = n := BitString.length_of_mem_support_uniformList hiv
-  have hzb : List.zipWith xor (List.replicate n false) (List.replicate n b) =
-      List.replicate n b := by
-    simpa only [List.length_replicate] using
-      BitString.zipWith_xor_replicate_false_left (List.replicate n b)
-  have hif : (if b = true then List.replicate n true else List.replicate n false) =
-      List.replicate n b := by
-    cases b <;> rfl
-  rw [hif, List.length_replicate, ofbWordKeystream_constZero hn hklen, hzb,
-    List.take_of_length_le (by simp [hivlen, two_mul]),
-    List.drop_append_of_le_length hivlen.symm.le, List.drop_of_length_le hivlen.le,
-    List.nil_append]
-  cases n with
-  | zero => omega
-  | succ m => cases b <;> simp [List.replicate_succ]
-
 private theorem not_symmetricINDCPAOn_of_eq_one
     {encrypt : ℕ → List Bool → List Bool → ProbComp (List Bool)} {adv : OracleDistinguisher}
     (hppt : IsOraclePPT encBool adv)
@@ -466,8 +405,32 @@ theorem advantage_ofbWordCPAGame_constZero_eq_one {n : ℕ} (hn : 1 ≤ n) :
         (ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
           (ofbWordEncrypt fun key _ => List.replicate key.length false)
           ofbWordSingleBlockAdversary true n)) = 1 := by
-  rw [eval_symmetricCPAGameOn_constZero hn false, eval_symmetricCPAGameOn_constZero hn true]
-  exact Game.advantage_pure_of_ne (by decide)
+  suffices h : ∀ b : Bool, ∀ r ∈ (ProbComp.eval (symmetricCPAGameOn blockPairValid
+      BitString.sampleList (ofbWordEncrypt fun key _ => List.replicate key.length false)
+      ofbWordSingleBlockAdversary b n)).support, r = b from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro b r hr
+  have hvalid : blockPairValid n (List.replicate n false) (List.replicate n true) = true := by
+    simp [blockPairValid]
+  supp_cases hr [symmetricCPAGameOn, ofbWordSingleBlockAdversary, BitString.eval_sampleList,
+    ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_query,
+    ProbOracleComp.run_pure, symmetricCPAReplyOn_encProd, hvalid, ofbWordEncrypt, ivStreamEncrypt,
+    ivModeEncrypt] with ⟨k, hk, _, ⟨_, ⟨iv, hiv, rfl⟩, rfl⟩, rfl⟩
+  have hklen : k.length = n := BitString.length_of_mem_support_uniformList hk
+  have hivlen : iv.length = n := BitString.length_of_mem_support_uniformList hiv
+  have hzb : List.zipWith xor (List.replicate n false) (List.replicate n b) =
+      List.replicate n b := by
+    simpa only [List.length_replicate] using
+      BitString.zipWith_xor_replicate_false_left (List.replicate n b)
+  rw [show (if b = true then List.replicate n true else List.replicate n false) =
+        List.replicate n b by cases b <;> rfl,
+    List.length_replicate, ofbWordKeystream_constZero hn hklen, hzb,
+    List.take_of_length_le (by simp [hivlen, two_mul]),
+    List.drop_append_of_le_length hivlen.symm.le, List.drop_of_length_le hivlen.le,
+    List.nil_append]
+  cases n with
+  | zero => omega
+  | succ m => cases b <;> simp [List.replicate_succ]
 
 /-- Refutes asymptotic `SymmetricINDCPAOn` security of
 `ofbWordEncrypt (fun key _ => List.replicate key.length false)`. -/
@@ -522,63 +485,6 @@ private theorem ofbWordKeystream_xorWordFamily {n : ℕ} (hn : 1 ≤ n) {k iv : 
     ofbWordStep, List.nil_append]
   rw [List.take_of_length_le h1.le, hcancel, List.take_of_length_le hiv.le]
 
-private theorem eval_symmetricCPAGameOn_xorWordFamily {n : ℕ} (hn : 1 ≤ n) (b : Bool) :
-    ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
-      (ofbWordEncrypt (List.zipWith xor)) ofbWordTwoBlockInvolutionAdversary b n) =
-      PMF.pure (!b) := by
-  have hvalid : blockPairValid n (List.replicate (2 * n) false)
-      (List.replicate n false ++ List.replicate n true) = true := by
-    simp [blockPairValid, two_mul]
-  rw [← PMF.bind_const (BitString.uniformList n) (PMF.pure (!b))]
-  simp only [symmetricCPAGameOn, ofbWordTwoBlockInvolutionAdversary, ProbComp.eval_bind,
-    BitString.eval_sampleList, ProbOracleComp.run_bind, ProbOracleComp.run_map,
-    ProbOracleComp.run_query, symmetricCPAReplyOn_encProd, hvalid, ↓reduceIte,
-    ProbOracleComp.run_pure, ProbComp.eval_pure]
-  refine PMF.bind_congr_on_support _ _ _ fun k hk => ?_
-  have hklen : k.length = n := BitString.length_of_mem_support_uniformList hk
-  simp only [ofbWordEncrypt, ivStreamEncrypt, ivModeEncrypt, ProbComp.eval_map,
-    ProbComp.eval_bind, BitString.eval_sampleList, ProbComp.eval_pure, pmf_norm]
-  rw [← PMF.bind_const (BitString.uniformList n) (PMF.pure (!b))]
-  refine PMF.bind_congr_on_support _ _ _ fun iv hiv => ?_
-  have hivlen : iv.length = n := BitString.length_of_mem_support_uniformList hiv
-  have hx1len : (List.zipWith xor k iv).length = n := by simp [hklen, hivlen]
-  set c₂ := List.zipWith xor iv (List.replicate n b)
-  have hif : (if b = true then List.replicate n false ++ List.replicate n true
-      else List.replicate (2 * n) false) =
-      List.replicate n false ++ List.replicate n b := by
-    cases b
-    · simp only [Bool.false_eq_true, ↓reduceIte, two_mul, List.replicate_add]
-    · rfl
-  have hmsglen : (List.replicate n false ++ List.replicate n b).length = 2 * n := by
-    simp [two_mul]
-  have hlen3 : (iv ++ (List.zipWith xor k iv ++ c₂)).length ≤ 3 * n := by
-    simp only [c₂, List.length_append, List.length_zipWith, List.length_replicate, hivlen, hx1len,
-      min_self]
-    omega
-  have htake : (iv ++ (List.zipWith xor k iv ++ c₂)).take n = iv := by
-    rw [← hivlen, List.take_left]
-  have hdrop : (iv ++ (List.zipWith xor k iv ++ c₂)).drop (2 * n) = c₂ := by
-    rw [two_mul, ← List.drop_drop, ← hivlen, List.drop_left, hivlen, ← hx1len, List.drop_left]
-  rw [hif, hmsglen, ofbWordKeystream_xorWordFamily hn hklen hivlen,
-    List.zipWith_append (by simp [hx1len]),
-    show List.zipWith xor (List.zipWith xor k iv) (List.replicate n false) =
-      List.zipWith xor k iv by
-      simpa only [hx1len, List.length_replicate] using
-        BitString.zipWith_xor_replicate_false_right (List.zipWith xor k iv)]
-  change PMF.pure ((List.take (3 * n) (iv ++ (List.zipWith xor k iv ++ c₂))).take n ==
-    (List.take (3 * n) (iv ++ (List.zipWith xor k iv ++ c₂))).drop (2 * n)) = PMF.pure (!b)
-  rw [List.take_of_length_le hlen3, htake, hdrop]
-  cases b
-  · have hc₂eq : c₂ = iv := by
-      simpa only [c₂, hivlen, List.length_replicate] using
-        BitString.zipWith_xor_replicate_false_right iv
-    simp [hc₂eq]
-  · have hivne : iv ≠ [] := by intro h; simp [h] at hivlen; omega
-    have hc₂ne : iv ≠ c₂ := by
-      simpa only [c₂, hivlen, List.length_replicate] using
-        (BitString.zipWith_xor_replicate_true_ne_right iv hivne).symm
-    simp [beq_eq_false_iff_ne.mpr hc₂ne]
-
 /-- **Exact `= 1` two-block OFB involution break:** for every `1 ≤ n`,
 `ofbWordTwoBlockInvolutionAdversary` breaks `ofbWordEncrypt (List.zipWith xor)` with exact CPA
 advantage `1`. -/
@@ -588,9 +494,51 @@ theorem advantage_ofbWordCPAGame_xorWordFamily_eq_one {n : ℕ} (hn : 1 ≤ n) :
           (ofbWordEncrypt (List.zipWith xor)) ofbWordTwoBlockInvolutionAdversary false n))
         (ProbComp.eval (symmetricCPAGameOn blockPairValid BitString.sampleList
           (ofbWordEncrypt (List.zipWith xor)) ofbWordTwoBlockInvolutionAdversary true n)) = 1 := by
-  rw [eval_symmetricCPAGameOn_xorWordFamily hn false,
-    eval_symmetricCPAGameOn_xorWordFamily hn true]
-  exact Game.advantage_pure_of_ne (by decide)
+  suffices h : ∀ b : Bool, ∀ r ∈ (ProbComp.eval (symmetricCPAGameOn blockPairValid
+      BitString.sampleList (ofbWordEncrypt (List.zipWith xor))
+      ofbWordTwoBlockInvolutionAdversary b n)).support, r = !b from
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm (h false) (h true)
+  intro b r hr
+  have hvalid : blockPairValid n (List.replicate (2 * n) false)
+      (List.replicate n false ++ List.replicate n true) = true := by
+    simp [blockPairValid, two_mul]
+  supp_cases hr [symmetricCPAGameOn, ofbWordTwoBlockInvolutionAdversary, BitString.eval_sampleList,
+    ProbOracleComp.run_bind, ProbOracleComp.run_map, ProbOracleComp.run_query,
+    ProbOracleComp.run_pure, symmetricCPAReplyOn_encProd, hvalid, ofbWordEncrypt, ivStreamEncrypt,
+    ivModeEncrypt] with ⟨k, hk, _, ⟨_, ⟨iv, hiv, rfl⟩, rfl⟩, rfl⟩
+  have hklen : k.length = n := BitString.length_of_mem_support_uniformList hk
+  have hivlen : iv.length = n := BitString.length_of_mem_support_uniformList hiv
+  have hx1len : (List.zipWith xor k iv).length = n := by simp [hklen, hivlen]
+  set c₂ := List.zipWith xor iv (List.replicate n b)
+  have hif : (if b = true then List.replicate n false ++ List.replicate n true
+      else List.replicate (2 * n) false) =
+      List.replicate n false ++ List.replicate n b := by
+    cases b <;> simp only [Bool.false_eq_true, ↓reduceIte, two_mul, List.replicate_add]
+  have hlen3 : (iv ++ (List.zipWith xor k iv ++ c₂)).length ≤ 3 * n := by
+    simp only [c₂, List.length_append, List.length_zipWith, List.length_replicate, hivlen, hx1len,
+      min_self]
+    omega
+  have htake : (iv ++ (List.zipWith xor k iv ++ c₂)).take n = iv := by
+    rw [← hivlen, List.take_left]
+  have hdrop : (iv ++ (List.zipWith xor k iv ++ c₂)).drop (2 * n) = c₂ := by
+    rw [two_mul, ← List.drop_drop, ← hivlen, List.drop_left, hivlen, ← hx1len, List.drop_left]
+  rw [hif, show (List.replicate n false ++ List.replicate n b).length = 2 * n by simp [two_mul],
+    ofbWordKeystream_xorWordFamily hn hklen hivlen, List.zipWith_append (by simp [hx1len]),
+    show List.zipWith xor (List.zipWith xor k iv) (List.replicate n false) =
+      List.zipWith xor k iv by
+      simpa only [hx1len, List.length_replicate] using
+        BitString.zipWith_xor_replicate_false_right (List.zipWith xor k iv),
+    List.take_of_length_le hlen3, htake, hdrop]
+  cases b
+  · have hc₂eq : c₂ = iv := by
+      simpa only [c₂, hivlen, List.length_replicate] using
+        BitString.zipWith_xor_replicate_false_right iv
+    simp [hc₂eq]
+  · have hivne : iv ≠ [] := List.ne_nil_of_length_pos (by omega)
+    have hc₂ne : iv ≠ c₂ := by
+      simpa only [c₂, hivlen, List.length_replicate] using
+        (BitString.zipWith_xor_replicate_true_ne_right iv hivne).symm
+    simp [beq_eq_false_iff_ne.mpr hc₂ne]
 
 /-- Refutes asymptotic `SymmetricINDCPAOn` security of `ofbWordEncrypt (List.zipWith xor)`. -/
 theorem not_symmetricINDCPAOn_ofbWordEncrypt_xor :

@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Computational.HQC.INDCPA
 import CslibFrontier.Crypto.Computational.Quantum.Mixture
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Primitives.HQC.Correctness
 import CslibFrontier.Foundations.Data.BitString.Circulant
 import CslibFrontier.Foundations.Data.BitString.Hamming
@@ -449,38 +449,33 @@ theorem pkeCorrect_of_weight_bound (P : PKEParams) (encode : PKEMessage P → Co
 
 /-! ### 4. Concrete sharpness and boundary refutations -/
 
-private theorem eval_cpaExperiment_pure_of_forall {P : PKEParams}
-    {encode : PKEMessage P → Codeword P} {decode : Codeword P → PKEMessage P}
-    {State : Type} (A : TwoStage (PKEPublicKey P) (MessagePair (PKEMessage P))
-      (PKECiphertext P) Bool State)
-    (bit : Bool) (out : Bool)
-    (hsupp : ∀ keys ∈ (ProbComp.eval (pkeKeyGen P)).support,
-      ∀ ch ∈ (ProbComp.eval (A.choose keys.1)).support,
-      ∀ coins ∈ (ProbComp.eval (pkeSampleCoins P)).support,
-        ProbComp.eval (A.guess ch.2 (pkeEncrypt P encode keys.1 (ch.1.select bit) coins)) =
-          PMF.pure out) :
-    ProbComp.eval ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment
-      (fun _ _ _ => true) A bit) = PMF.pure out := by
-  simp only [PKE.cpaExperiment, toExplicitCoinPKE, ExplicitCoinPKE.toPKE, ExplicitCoinPKE.encrypt,
-    lrExperiment, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind,
-    ↓reduceIte]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ch hch => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun coins hcoins => ?_
-  exact hsupp keys hkeys ch hch coins hcoins
-
 private theorem cpaAdvantage_eq_one_of_recover {P : PKEParams}
     {encode : PKEMessage P → Codeword P} {decode : Codeword P → PKEMessage P}
-    {State : Type} (A : TwoStage (PKEPublicKey P) (MessagePair (PKEMessage P))
-      (PKECiphertext P) Bool State)
-    (h0 : ProbComp.eval ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment
-      (fun _ _ _ => true) A false) = PMF.pure false)
-    (h1 : ProbComp.eval ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment
-      (fun _ _ _ => true) A true) = PMF.pure true) :
+    {State : Type} {m₀ m₁ : PKEMessage P} (hne : m₀ ≠ m₁)
+    (st : PKEPublicKey P → State) (recover : State → PKECiphertext P → PKEMessage P)
+    (hrec : ∀ h x y, weight x = P.omega → weight y = P.omega →
+      ∀ coins, weight coins.r2 = P.omegaR → weight coins.e = P.omegaE →
+        weight coins.r1 = P.omegaR → ∀ m,
+        recover (st (expandedPublicKey P h x y))
+          (pkeEncrypt P encode (expandedPublicKey P h x y) m coins) = m) :
+    let A : TwoStage (PKEPublicKey P) (MessagePair (PKEMessage P)) (PKECiphertext P) Bool State :=
+      { choose := fun pk => pure (⟨m₀, m₁⟩, st pk)
+        guess := fun s ct => pure (decide (recover s ct = m₁)) }
     Experiment.advantage
       ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment (fun _ _ _ => true) A false)
       ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment (fun _ _ _ => true) A true) = 1 := by
-  rw [Experiment.advantage, h0, h1, Game.advantage_pure_of_ne (by decide)]
+  intro A
+  suffices hdec : ∀ bit, ∀ b ∈ (ProbComp.eval
+      ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment (fun _ _ _ => true) A bit)).support,
+      b = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (hdec false) (hdec true)
+  intro bit b hb
+  supp_cases hb [A, PKE.cpaExperiment, toExplicitCoinPKE, ExplicitCoinPKE.toPKE,
+    ExplicitCoinPKE.encrypt, lrExperiment] with ⟨keys, hkeys, _, ⟨coins, hcoins, rfl⟩, rfl⟩
+  obtain ⟨h, x, y, hx, hy, rfl⟩ := pkeKeyGen_support P hkeys
+  obtain ⟨hr2, he, hr1⟩ := pkeSampleCoins_support P hcoins
+  simp only [hrec h x y hx hy coins hr2 he hr1]
+  cases bit <;> simp [hne]
 
 /-- Witness extractor for `witnessRecoveryAdversary`: returns a valid `y` explaining `pk` when one
 exists, and `0` otherwise. -/
@@ -522,28 +517,12 @@ theorem cpaAdvantage_witnessRecoveryAdversary_eq_one (P : PKEParams)
         (witnessRecoveryAdversary P decode m₀ m₁) false)
       ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment (fun _ _ _ => true)
         (witnessRecoveryAdversary P decode m₀ m₁) true) = 1 := by
-  have hdec : ∀ bit,
-      ProbComp.eval ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment
-        (fun _ _ _ => true) (witnessRecoveryAdversary P decode m₀ m₁) bit) =
-        PMF.pure bit := fun bit => by
-    refine eval_cpaExperiment_pure_of_forall _ bit bit fun keys hkeys ch hch coins hcoins => ?_
-    obtain ⟨h, x, y, hx, hy, rfl⟩ := pkeKeyGen_support P hkeys
-    simp only [witnessRecoveryAdversary, ProbComp.eval_pure, PMF.support_pure,
-      Set.mem_singleton_iff] at hch
-    subst hch
-    obtain ⟨x', hx', hy', hpk'⟩ :=
-      witnessKey_spec P (expandedPublicKey P h x y) ⟨x, y, hx, hy, rfl⟩
-    obtain ⟨hr2, he, hr1⟩ := pkeSampleCoins_support P hcoins
-    have henc := pkeDecrypt_encrypt_eq_of_weights_le P encode decode hcorrect
-      (m := (MessagePair.mk m₀ m₁).select bit)
-      (show expandedPublicKey P h x y =
-          expandedPublicKey P (expandedPublicKey P h x y).h x'
-            (witnessKey P (expandedPublicKey P h x y)) from hpk'.symm)
-      hx' hy' hr2 he hr1 hΔ
-    cases bit <;> simp only [MessagePair.select_false, MessagePair.select_true] at henc
-    · simp [witnessRecoveryAdversary, henc, hne]
-    · simp [witnessRecoveryAdversary, henc]
-  exact cpaAdvantage_eq_one_of_recover _ (hdec false) (hdec true)
+  refine cpaAdvantage_eq_one_of_recover hne (witnessKey P) (pkeDecrypt P decode)
+    fun h x y hx hy coins hr2 he hr1 m => ?_
+  obtain ⟨x', hx', hy', hpk'⟩ :=
+    witnessKey_spec P (expandedPublicKey P h x y) ⟨x, y, hx, hy, rfl⟩
+  exact pkeDecrypt_encrypt_eq_of_weights_le P encode decode hcorrect (m := m)
+    hpk'.symm hx' hy' hr2 he hr1 hΔ
 
 /-- Concrete `witnessRecoveryAdversary` achieves exact hidden-bit guessing advantage `1 / 2`. -/
 theorem indCpaAdvantage_witnessRecoveryAdversary_eq_half (P : PKEParams)
@@ -578,34 +557,20 @@ theorem cpaAdvantage_zeroMaskAdversary_eq_one (P : PKEParams)
         (zeroMaskAdversary P decode m₀ m₁) false)
       ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment (fun _ _ _ => true)
         (zeroMaskAdversary P decode m₀ m₁) true) = 1 := by
-  have hdec : ∀ bit,
-      ProbComp.eval ((toExplicitCoinPKE P encode decode).toPKE.cpaExperiment
-        (fun _ _ _ => true) (zeroMaskAdversary P decode m₀ m₁) bit) =
-        PMF.pure bit := fun bit => by
-    refine eval_cpaExperiment_pure_of_forall _ bit bit fun keys hkeys ch hch coins hcoins => ?_
-    have hch' : ch = (⟨m₀, m₁⟩, ()) := by simpa [zeroMaskAdversary] using hch
-    subst hch'
-    obtain ⟨h, x, y, hx, hy, rfl⟩ := pkeKeyGen_support P hkeys
-    obtain ⟨hr2, he, _⟩ := pkeSampleCoins_support P hcoins
-    have hprod_zero : circulant (expandedPublicKey P h x y).s *ᵥ coins.r2 = 0 := by
-      rcases hzero with hω | hR
-      · have hx0 : x = 0 := by
-          simpa only [weight_eq_hammingNorm, hammingNorm_eq_zero] using hx.trans hω
-        have hy0 : y = 0 := by
-          simpa only [weight_eq_hammingNorm, hammingNorm_eq_zero] using hy.trans hω
-        simp [expandedPublicKey, syndrome, hx0, hy0]
-      · have hr2_zero : coins.r2 = 0 := by
-          simpa only [weight_eq_hammingNorm, hammingNorm_eq_zero] using hr2.trans hR
-        simp [hr2_zero]
-    have hctv : decode (pkeEncrypt P encode (expandedPublicKey P h x y)
-        ((MessagePair.mk m₀ m₁).select bit) coins).v =
-        (MessagePair.mk m₀ m₁).select bit := by
-      simp only [pkeEncrypt, hprod_zero, zero_add]
-      exact hcorrect _ _ ((weight_truncate_le P coins.e).trans (he ▸ hΔ))
-    cases bit <;> simp only [MessagePair.select_false, MessagePair.select_true] at hctv
-    · simp [zeroMaskAdversary, hctv, hne]
-    · simp [zeroMaskAdversary, hctv]
-  exact cpaAdvantage_eq_one_of_recover _ (hdec false) (hdec true)
+  refine cpaAdvantage_eq_one_of_recover hne (fun _ => ()) (fun _ ct => decode ct.v)
+    fun h x y hx hy coins hr2 he _ m => ?_
+  have hprod_zero : circulant (expandedPublicKey P h x y).s *ᵥ coins.r2 = 0 := by
+    rcases hzero with hω | hR
+    · have hx0 : x = 0 := by
+        simpa only [weight_eq_hammingNorm, hammingNorm_eq_zero] using hx.trans hω
+      have hy0 : y = 0 := by
+        simpa only [weight_eq_hammingNorm, hammingNorm_eq_zero] using hy.trans hω
+      simp [expandedPublicKey, syndrome, hx0, hy0]
+    · have hr2_zero : coins.r2 = 0 := by
+        simpa only [weight_eq_hammingNorm, hammingNorm_eq_zero] using hr2.trans hR
+      simp [hr2_zero]
+  simp only [pkeEncrypt, hprod_zero, zero_add]
+  exact hcorrect _ _ ((weight_truncate_le P coins.e).trans (he ▸ hΔ))
 
 /-! ### 5. Full-weight native-quantum fair-mixture refutations and code-dimension boundary -/
 

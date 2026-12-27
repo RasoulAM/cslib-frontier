@@ -15,8 +15,9 @@ public import CslibFrontier.Crypto.Computational.WatersIBE.Security
 public import CslibFrontier.Crypto.Computational.WatersIBE.Simulator
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.Basic
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete `(t, q, ε)` Bounds, Finite-Control Recovery, and Refutations for Waters IBE
@@ -1019,54 +1020,6 @@ private theorem eval_watersZeroQueryDLogAdversary_ct (P : PairingGroupFamily) (d
     exact beq_eq_false_iff_ne.mpr fun h => hxne (add_right_cancel (P.GT.encode_injective dn h))
   · simp only [↓reduceIte, hx₁, P.GT.add_encode, beq_self_eq_true]
 
-private theorem watersSetup_bind_eq_pure_bit (P : PairingGroupFamily) (d : ℕ → P.G₀.Desc)
-    (ℓ : ℕ → ℕ) (n : ℕ) (bit : Bool) (k : List Bool × List Bool → PMF Bool)
-    (hk : ∀ a b zH : ℕ, ∀ zT : List ℕ,
-      let mpk := packMPK (P.G₁.smul (d n, a, P.G₁.encode (d n) (P.G₁.generator (d n))))
-        (P.G₀.smul (d n, b, P.G₀.encode (d n) (P.G₀.generator (d n))))
-        ((zH :: zT).map fun z => P.G₀.smul (d n, z, P.G₀.encode (d n) (P.G₀.generator (d n))))
-        ((zH :: zT).map fun z => P.G₁.smul (d n, z, P.G₁.encode (d n) (P.G₁.generator (d n))))
-      k (mpk, packMSK (P.G₀.smul (d n, a * b, P.G₀.encode (d n) (P.G₀.generator (d n))))
-        ((zH :: zT).map fun z => P.G₀.smul (d n, z, P.G₀.encode (d n) (P.G₀.generator (d n))))) =
-        PMF.pure bit) :
-    (ProbComp.eval (watersSetup P d ℓ n)).bind k = PMF.pure bit := by
-  dsimp only [watersSetup]
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-  exact PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
-    PMF.bind_eq_pure_of_forall_mem_support fun b _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun zH _ =>
-        PMF.bind_eq_pure_of_forall_mem_support fun zT _ => hk a b zH zT
-
-private theorem eval_watersZeroQueryDLogAdversary (P : PairingGroupFamily)
-    (d : ℕ → P.G₀.Desc) (ℓ : ℕ → ℕ) (isElemT : P.G₀.Desc × List Bool → Bool)
-    (m₀ m₁ : P.G₀.Desc → List Bool) {decodeG1Exp : P.G₀.Desc × List Bool → ℕ}
-    (n : ℕ)
-    (hExp : ∀ s : ZMod (P.G₀.order (d n)),
-      (decodeG1Exp (d n, P.G₁.encode (d n) (s • P.G₁.generator (d n))) :
-        ZMod (P.G₀.order (d n))) = s)
-    (hmValid : isElemT (d n, m₀ (d n)) = true ∧ isElemT (d n, m₁ (d n)) = true)
-    (hmGt : ∃ x₀ x₁ : P.GT.Carrier (d n),
-      x₀ ≠ x₁ ∧ m₀ (d n) = P.GT.encode (d n) x₀ ∧ m₁ (d n) = P.GT.encode (d n) x₁)
-    (bit : Bool) :
-    ProbComp.eval (Encryption.privateIBEGameOn (watersValidEncoded P d ℓ isElemT)
-        (watersEncodedIBE P d ℓ)
-        (watersZeroQueryDLogAdversary P d ℓ m₀ m₁ decodeG1Exp).toPrivate bit n) =
-      PMF.pure bit := by
-  rw [Encryption.privateIBEGameOn_toPrivate]
-  simp only [watersEncodedIBE, watersZeroQueryDLogAdversary, ProbComp.eval_bind,
-    ProbComp.eval_pure, OracleComp.interpret_pure, StateT.run_pure, PMF.pure_bind]
-  refine watersSetup_bind_eq_pure_bit P d ℓ n bit _ fun a b zH zT => ?_
-  intro mpk
-  simp only [watersValidEncoded, watersEncryptEncoded, List.length_replicate, beq_self_eq_true,
-    hmValid.1, hmValid.2, Bool.and_self, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.bind_bind, PMF.pure_bind]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun t _ => ?_
-  rcases hmGt with ⟨x₀, x₁, hxne, hx₀, hx₁⟩
-  simp only [List.contains_nil, Bool.not_false, Bool.and_true,
-    eval_watersZeroQueryDLogAdversary_ct P (d n) (a := b) (b := a) (t := t) hExp hxne hx₀ hx₁ mpk
-      (by simp only [mpk, mpkG2Zero_packMPK, P.G₀.smul_encode])
-      (by simp only [mpk, mpkG1One_packMPK, P.G₁.smul_encode]) bit _]
-
 /-- `watersZeroQueryDLogAdversary` achieves exact adaptive advantage `1` against `watersEncodedIBE`.
 -/
 theorem advantage_watersZeroQueryDLogAdversary_eq_one (P : PairingGroupFamily)
@@ -1087,9 +1040,21 @@ theorem advantage_watersZeroQueryDLogAdversary_eq_one (P : PairingGroupFamily)
         (watersEncodedIBE P d ℓ)
         (watersZeroQueryDLogAdversary P d ℓ m₀ m₁ decodeG1Exp).toPrivate true n)) =
       1 := by
-  rw [eval_watersZeroQueryDLogAdversary P d ℓ isElemT m₀ m₁ n hExp hmValid hmGt false,
-    eval_watersZeroQueryDLogAdversary P d ℓ isElemT m₀ m₁ n hExp hmValid hmGt true]
-  simp [Game.succProbability]
+  rcases hmGt with ⟨x₀, x₁, hxne, hx₀, hx₁⟩
+  suffices h : ∀ bit : Bool, ∀ out ∈ (ProbComp.eval (Encryption.privateIBEGameOn
+      (watersValidEncoded P d ℓ isElemT) (watersEncodedIBE P d ℓ)
+      (watersZeroQueryDLogAdversary P d ℓ m₀ m₁ decodeG1Exp).toPrivate bit n)).support,
+      out = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro bit out hout
+  supp_cases hout [Encryption.privateIBEGameOn_toPrivate, watersEncodedIBE, watersSetup,
+    watersZeroQueryDLogAdversary, watersValidEncoded, watersEncryptEncoded,
+    OracleComp.interpret_pure, StateT.run_pure, List.length_replicate, beq_self_eq_true,
+    hmValid.1, hmValid.2, Bool.and_self, List.contains_nil, Bool.not_false, Bool.and_true] with
+    ⟨_, ⟨a, _, b, _, _, _, _, _, rfl⟩, _, ⟨t, _, rfl⟩, rfl⟩
+  exact eval_watersZeroQueryDLogAdversary_ct P (d n) (a := b) (b := a) (t := t) hExp hxne hx₀ hx₁ _
+    (by simp only [mpkG2Zero_packMPK, P.G₀.smul_encode])
+    (by simp only [mpkG1One_packMPK, P.G₁.smul_encode]) bit _
 
 /-- Any concrete resource predicate `Within` admitting `watersZeroQueryDLogAdversary` at `(n, r)`
 cannot satisfy `Game.IndistinguishableWithin` below `1` for `watersEncodedIBE`. -/
@@ -1303,32 +1268,26 @@ theorem advantage_watersWordZeroQueryDLogAdversary_eq_one (P : PairingGroupFamil
       (ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P d ℓ)
         (watersWordZeroQueryDLogAdversary P d ℓ decodeG1Exp).toPrivate true n)) =
       1 := by
-  have heval (bit : Bool) :
-      ProbComp.eval (Encryption.privateIBEGameOn (watersValidWord ℓ) (watersWordIBE P d ℓ)
-          (watersWordZeroQueryDLogAdversary P d ℓ decodeG1Exp).toPrivate bit n) =
-        PMF.pure bit := by
-    rw [Encryption.privateIBEGameOn_toPrivate]
-    simp only [watersWordIBE, watersWordZeroQueryDLogAdversary, ProbComp.eval_bind,
-      ProbComp.eval_pure, OracleComp.interpret_pure, StateT.run_pure, PMF.pure_bind]
-    refine watersSetup_bind_eq_pure_bit P d ℓ n bit _ fun a b zH zT => ?_
-    intro mpk
-    simp only [watersValidWord, watersEncryptWord, List.length_replicate, List.length_cons,
-      List.length_nil, beq_self_eq_true, Bool.and_self, ↓reduceIte,
-      show (if bit then [true] else [false]) = [bit] from by cases bit <;> rfl,
-      List.mapM_cons, List.mapM_nil, watersEncryptEncoded, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.bind_bind, PMF.pure_bind]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun t _ => ?_
-    simp only [watersBitZeroQueryDLogAdversary, watersZeroQueryDLogAdversary, List.tail_cons,
-      frames_encList, List.map_cons, List.map_nil, List.headD_cons, OracleComp.interpret_pure,
-      StateT.run_pure, ProbComp.eval_pure, PMF.pure_bind, List.contains_nil, Bool.not_false,
-      Bool.and_true]
-    exact congrArg PMF.pure (eval_watersZeroQueryDLogAdversary_ct P (d n) (a := b) (b := a)
-      (t := t) (m₀ := fun dn => bitToGTWord P dn false) (m₁ := fun dn => bitToGTWord P dn true)
-      hExp (P.GT.generator_ne_zero (d n)).symm rfl rfl mpk
-      (by simp only [mpk, mpkG2Zero_packMPK, P.G₀.smul_encode])
-      (by simp only [mpk, mpkG1One_packMPK, P.G₁.smul_encode]) bit _)
-  rw [heval false, heval true]
-  simp [Game.succProbability]
+  suffices h : ∀ bit : Bool, ∀ out ∈ (ProbComp.eval (Encryption.privateIBEGameOn
+      (watersValidWord ℓ) (watersWordIBE P d ℓ)
+      (watersWordZeroQueryDLogAdversary P d ℓ decodeG1Exp).toPrivate bit n)).support,
+      out = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (h false) (h true)
+  intro bit out hout
+  supp_cases hout [Encryption.privateIBEGameOn_toPrivate, watersWordIBE, watersSetup,
+    watersWordZeroQueryDLogAdversary, watersBitZeroQueryDLogAdversary,
+    watersZeroQueryDLogAdversary, watersValidWord, watersEncryptWord, watersEncryptEncoded,
+    OracleComp.interpret_pure, StateT.run_pure, List.length_replicate, List.length_cons,
+    List.length_nil, beq_self_eq_true, Bool.and_self,
+    show (if bit then [true] else [false]) = [bit] from by cases bit <;> rfl,
+    List.mapM_cons, List.mapM_nil, List.contains_nil, Bool.not_false, Bool.and_true] with
+    ⟨_, ⟨a, _, b, _, _, _, _, _, rfl⟩, _, ⟨_, ⟨_, ⟨t, _, rfl⟩, rfl⟩, rfl⟩, rfl⟩
+  simp only [List.tail_cons, frames_encList, List.map_cons, List.map_nil, List.headD_cons]
+  exact eval_watersZeroQueryDLogAdversary_ct P (d n) (a := b) (b := a) (t := t)
+    (m₀ := fun dn => bitToGTWord P dn false) (m₁ := fun dn => bitToGTWord P dn true)
+    hExp (P.GT.generator_ne_zero (d n)).symm rfl rfl _
+    (by simp only [mpkG2Zero_packMPK, P.G₀.smul_encode])
+    (by simp only [mpkG1One_packMPK, P.G₁.smul_encode]) bit _
 
 /-- Any concrete resource predicate `Within` admitting `watersWordZeroQueryDLogAdversary` at
 `(n, r)` cannot satisfy `Game.IndistinguishableWithin` below `1` for `watersWordIBE`. -/

@@ -10,15 +10,16 @@ module
 public import CslibFrontier.Crypto.Computational.GoldwasserMicali.TextbookKeyGen.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.ZMod.Basic
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security for Blum-Modulus and Multi-Bit Goldwasser–Micali Encryption
@@ -432,25 +433,6 @@ theorem isPPT_fixedModulusAdv (d : ModulusDesc) : (fixedModulusAdv d).IsPPT wher
     have _ := computableInPolyTime_decrypt
     realize_ppt [fixedModulusAdv]
 
-private theorem eval_game_fixedModulusAdv_blum {d : ModulusDesc}
-    (h : d.p % 4 = 3 ∨ d.q % 4 = 3) (bit : Bool) (n : ℕ) :
-    ProbComp.eval (Encryption.game (blumKeyGen fun _ => pure d) encrypt
-      (fixedModulusAdv d) bit n) = PMF.pure bit := by
-  have hnsq : ¬ IsSquare (-1 : (ZMod (d.p * d.q))ˣ) := by
-    rw [isSquare_neg_one_zmod_mul_iff]; omega
-  have hdec {ct : List Bool}
-      (hct : ct ∈ (ProbComp.eval (encrypt n (blumPublicKey (d.p * d.q)) bit)).support) :
-      decrypt (encProd encNat encNat (d.p, d.q)) ct = bit := by
-    obtain ⟨r, hr, rfl⟩ := exists_of_mem_support_encrypt (blumPublicKey_eq d) hct
-    rw [decrypt_encProd]
-    exact decryptNat_ciphertext d (ZMod.val_coe_unit_coprime (-1))
-      (by simpa only [ZMod.unitOfCoprime_val] using hnsq) hr bit
-  cases bit <;>
-    simp only [Encryption.game, Encryption.gameOn, blumKeyGen, fixedModulusAdv, pmf_norm,
-      Bool.false_eq_true, ↓reduceIte] <;>
-    exact (Probability.PMF.bind_congr_on_support _ _ (fun _ => PMF.pure _)
-      fun _ hct => congrArg PMF.pure (hdec hct)).trans (PMF.bind_const _ _)
-
 /-- **Exact `= 1` fixed-modulus break for `blumKeyGen`:** `fixedModulusAdv d` achieves advantage
 `1` at every security parameter `n` whenever `-1` is a non-square modulo `d.p * d.q`
 (`d.p % 4 = 3 ∨ d.q % 4 = 3`). Callers obtain pointwise `Game.IndistinguishableWithin` refutations
@@ -459,9 +441,20 @@ theorem advantage_fixedModulusAdv_blum_eq_one {d : ModulusDesc}
     (h : d.p % 4 = 3 ∨ d.q % 4 = 3) (n : ℕ) :
     Encryption.advantage (Encryption.game (blumKeyGen fun _ => pure d) encrypt
       (fixedModulusAdv d)) n = 1 := by
-  rw [Encryption.advantage, eval_game_fixedModulusAdv_blum h false n,
-    eval_game_fixedModulusAdv_blum h true n]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true
+  have hnsq : ¬ IsSquare (-1 : (ZMod (d.p * d.q))ˣ) := by
+    rw [isSquare_neg_one_zmod_mul_iff]
+    omega
+  suffices hsupp : ∀ bit : Bool, ∀ b ∈ (ProbComp.eval (Encryption.game (blumKeyGen fun _ => pure d)
+      encrypt (fixedModulusAdv d) bit n)).support, b = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (hsupp false) (hsupp true)
+  intro bit b hb
+  supp_cases hb [Encryption.game, Encryption.gameOn, blumKeyGen, fixedModulusAdv] with
+    ⟨ct, hct, rfl⟩
+  rw [show (if bit = true then true else false) = bit by cases bit <;> rfl] at hct
+  obtain ⟨r, hr, rfl⟩ := exists_of_mem_support_encrypt (blumPublicKey_eq d) hct
+  rw [decrypt_encProd]
+  exact decryptNat_ciphertext d (ZMod.val_coe_unit_coprime (-1))
+    (by simpa only [ZMod.unitOfCoprime_val] using hnsq) hr bit
 
 /-- Concrete finite-control refutation: when `d.p % 4 = 3 ∨ d.q % 4 = 3`, no
 `Game.IndistinguishableWithin` bound over `WithinStageControl encBool` that drops below `1` at some
@@ -709,49 +702,21 @@ theorem advantage_blumGame_jacobiAttackAdversary_eq_one {gen : ℕ → ProbComp 
     {n : ℕ} (hne : ∀ d ∈ (ProbComp.eval (gen n)).support, d.p % 4 ≠ d.q % 4) :
     Encryption.advantage (Encryption.game (blumKeyGen gen) encrypt jacobiAttackAdversary) n =
       1 := by
-  have hsingle (d : ModulusDesc) (hd : d ∈ (ProbComp.eval (gen n)).support) (bit : Bool) :
-      Encryption.publicKeyGame (PMF.pure (blumPublicKey (d.p * d.q))) encrypt
-        jacobiAttackAdversary bit n = PMF.pure bit := by
-    have hfalse : Encryption.publicKeyGame (PMF.pure (blumPublicKey (d.p * d.q))) encrypt
-        jacobiAttackAdversary false n = PMF.pure false := by
-      simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, ↓reduceIte,
-        jacobiAttackAdversary, blumPublicKey, ProbComp.eval_pure, PMF.monad_bind_eq_bind,
-        PMF.pure_bind]
-      rw [encrypt, undelimit_encProd, dropDelimited_encProd, ofBits_encNat, ofBits_encNat]
-      simp only [ofBits_encNat, Bool.false_eq_true, ↓reduceIte, pmf_norm]
-      have hstep (r : ℕ) :
-          decide (jacobiSym (ciphertext (d.p * d.q) (d.p * d.q - 1) false
-            (unitOrOne (d.p * d.q) r) : ℤ) (d.p * d.q) = -1) = false := by
-        let u := ZMod.unitOfCoprime (unitOrOne (d.p * d.q) r) (coprime_unitOrOne (d.p * d.q) r)
-        rw [ciphertext_eq_unit_val (by rw [← d.val_neg_one]; exact ZMod.val_coe_unit_coprime _)
-          (coprime_unitOrOne (d.p * d.q) r) false]
-        simp only [Bool.false_eq_true, ↓reduceIte, one_mul]
-        change decide (jacobiSym ((u ^ 2).val.val : ℤ) (d.p * d.q) = -1) = false
-        rw [← jacobiSymbol_eq_jacobiSym d.p d.q (u ^ 2),
-          jacobiSymbol_eq_one_of_isSquare d.p d.q ⟨u, pow_two u⟩]
-        decide
-      simp only [hstep, PMF.bind_const]
-    cases bit
-    · exact hfalse
-    · have hadv := advantage_jacobiAttackAdversary_eq_one d (-1)
-        (neg_one_mem_jacobiNegSet_of_mod_four_ne d (hne d hd)) n
-      dsimp only at hadv
-      rw [← blumPublicKey_eq d, hfalse, Game.advantage_pure_false_left] at hadv
-      exact Game.succProbability_eq_one_iff.mp hadv
-  have hgame (bit : Bool) :
-      ProbComp.eval (Encryption.game (blumKeyGen gen) encrypt jacobiAttackAdversary bit n) =
-        PMF.pure bit := by
-    rw [Encryption.eval_game_eq_publicKeyGame]
-    have hsplit : Encryption.publicKeyGame ((ProbComp.eval (blumKeyGen gen n)).map Prod.fst)
-        encrypt jacobiAttackAdversary bit n =
-        (ProbComp.eval (gen n)).bind fun d =>
-          Encryption.publicKeyGame (PMF.pure (blumPublicKey (d.p * d.q))) encrypt
-            jacobiAttackAdversary bit n := by
-      simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, blumKeyGen, pmf_norm]
-    rw [hsplit]
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun d hd => hsingle d hd bit
-  rw [Encryption.advantage, hgame false, hgame true]
-  exact Game.advantage_pure_of_ne Bool.false_ne_true
+  suffices hsupp : ∀ bit : Bool, ∀ b ∈ (ProbComp.eval (Encryption.game (blumKeyGen gen) encrypt
+      jacobiAttackAdversary bit n)).support, b = bit from
+    Game.advantage_eq_one_of_support Bool.false_ne_true (hsupp false) (hsupp true)
+  intro bit b hb
+  supp_cases hb [Encryption.game, Encryption.gameOn, blumKeyGen, jacobiAttackAdversary,
+    blumPublicKey, encrypt, bind_assoc, pure_bind, undelimit_encProd, dropDelimited_encProd,
+    ofBits_encNat] with ⟨d, hd, r, _, rfl⟩
+  have hz := (Finset.mem_filter.mp (neg_one_mem_jacobiNegSet_of_mod_four_ne d (hne d hd))).2
+  rw [ciphertext, powMod_of_ne_zero (NeZero.ne _)]
+  push_cast
+  rw [← Nat.cast_mul d.p d.q, ← jacobiSym.mod_left, jacobiSym.mul_left, ← jacobiSym.mod_left,
+    jacobiSym.sq_one' ((Int.gcd_natCast_natCast _ _).trans (coprime_unitOrOne _ r)), mul_one]
+  cases bit
+  · simp
+  · simp only [↓reduceIte, ← d.val_neg_one, ← jacobiSymbol_eq_jacobiSym, hz, decide_true]
 
 /-- **Necessity of `IsBlumModulus` for `blumKeyGen`:** for any modulus generator `gen` supported
 on `{d | d.p % 4 ≠ d.q % 4}`, `(blumKeyGen gen, encrypt)` fails `Encryption.INDCPA`. -/
