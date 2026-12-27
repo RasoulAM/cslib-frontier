@@ -20,10 +20,12 @@ operational Raft LTS (`CslibFrontier.Computability.Distributed.Raft.Defs`), keep
 non-dropping shadow simulation and four-layer stratified inductive invariant (`LogLemmas`, `Shadow`,
 `TermInvariant`, `LogReplInvariant`, `CoreInvariant`) internal.
 
-**Model scope (`#18797`):** Fixed finite cluster `[Fintype P]`; dynamic cluster membership
-changes, log compaction/snapshots, and volatile-memory crash-recovery restarts remain open under
-`#18797`. `.startElection` is enabled in all roles (including `.leader`), strictly strengthening
-these safety theorems.
+**Model scope (`#23389`):** Fixed finite cluster `[Fintype P]` with Figure-2 / Figure-4 transitions
+(`.startElection` restricted to followers and candidates, `role ≠ .leader`). Volatile-memory
+crash-recovery restarts, explicit client state-machine execution (`lastApplied`), universal
+fair-execution / timed post-GST liveness (§5.6, pp. 313-314), dynamic cluster membership changes
+(§6, pp. 314-315), and log compaction/snapshots (extended technical report [29] §7; USENIX ATC 2014
+§7 on p. 315 is a 6-line omission stub pointing to [29]) remain open under `#23389`.
 
 ## Main results
 
@@ -42,12 +44,17 @@ these safety theorems.
   if two logs along an execution contain an entry with the same index and term, then they are
   identical up through that index.
 * `Cslib.Distributed.Raft.raft_leaderCompleteness`: **Leader Completeness** (Figure 3, p. 309;
-  §5.4.3, p. 313): if an entry is committed in term `t` at `s₁`, it is present in the log of every
-  leader for every higher term `t' > t` at any state `s₂` along the same reachable execution
-  (whether `s₁ ⟶* s₂` or `s₂ ⟶* s₁`).
+  §5.4.3, p. 313): if an entry is committed in term `t` along trace `xl₁` (`CommittedInTrace`,
+  including when the term-`t` leader steps down before majority replies complete), it is present
+  in the log of every leader for every higher term `t' > t` at any state `s₂` along the same
+  reachable execution (whether `s₁ ⟶* s₂` or `s₂ ⟶* s₁`).
 * `Cslib.Distributed.Raft.raft_stateMachineSafety`: **State Machine Safety** (Figure 3, p. 309;
   §5.4.3, p. 313): if a server has committed/applied a log entry at index `i`, no server ever
   commits/applies a different log entry at index `i`.
+* `Cslib.Distributed.Raft.raft_appliedAt_mono`: **Local Commit / Application Persistence**: proves
+  persistence of a single committed/applied log entry (`AppliedAt`) once `i ≤ commitIndex` along
+  every continuation (`commitIndex` monotonicity follows by instantiating `i` at the old
+  `commitIndex`).
 
 ## References
 
@@ -134,78 +141,97 @@ theorem raft_logMatching {s₁ s₂ : RaftState P V}
   exact ((hinv₁.log.server_goodLog p).1.mono_leaderLog hL_mono).logMatching
     (hinv₂.log.server_goodLog q).1 h₁ h₂ hterm
 
-private lemma termCommitted_of_committedAt {xl : List (RaftAction P V)} {sh : RaftShadow P V}
-    {s : RaftState P V} (hinv : RaftInvariant sh)
-    (hserv : s.servers = sh.state.servers) (hmsgs : sh.state.msgs = raftTraceMsgs xl)
-    {t i : ℕ} {e : LogEntry V} (hcomm : CommittedAt (raftTraceMsgs xl) s t i e) :
+private lemma split_sim_shadow {xla xlb : List (RaftAction P V)} {sa sb : RaftState P V}
+    (hma : raftLts.MTr raftInitState xla sa)
+    (hmab : raftLts.MTr raftInitState (xla ++ xlb) sb) :
+    let sh₁ := xla.foldl shadowStep shadowInit
+    let sh₂ := xlb.foldl shadowStep sh₁
+    RaftInvariant sh₁ ∧ RaftInvariant sh₂ ∧ shadowLts.MTr sh₁ xlb sh₂ ∧
+      sa.servers = sh₁.state.servers ∧ sb.servers = sh₂.state.servers ∧
+      sh₂.state.msgs = raftTraceMsgs (xla ++ xlb) := by
+  obtain ⟨sa', hma', hmb⟩ := hmab.split
+  obtain rfl := LTS.Deterministic.eq_of_mTr hma hma'
+  have h1 := mTr_sim_shadow hma shadowInit Finset.Subset.rfl rfl
+  have hinv₁ := raftInvariant_of_mTr h1.mtr raftInvariant_init
+  have h2 := mTr_sim_shadow hmb _ h1.msgs_sub h1.servers_eq
+  have hst : (xlb.foldl shadowStep (xla.foldl shadowStep shadowInit)).state =
+      (xla ++ xlb).foldl (raftStepCore false) raftInitState :=
+    h2.state_eq.trans ((congrArg (xlb.foldl (raftStepCore false) ·) h1.state_eq).trans
+      (List.foldl_append ..).symm)
+  exact ⟨hinv₁, raftInvariant_of_mTr h2.mtr hinv₁, h2.mtr, h1.servers_eq, h2.servers_eq,
+    congrArg RaftState.msgs hst⟩
+
+private lemma termCommitted_of_committedInTrace {xl : List (RaftAction P V)}
+    {s : RaftState P V} (hmtr : raftLts.MTr raftInitState xl s)
+    {t i : ℕ} {e : LogEntry V} (hcomm : CommittedInTrace xl t i e) :
+    let sh := xl.foldl shadowStep shadowInit
     ∃ k L, i ≤ k ∧ k ≤ L.length ∧ logTerm L k = t ∧ logEntry? L i = some e ∧
       sh.leaderLog t = some L ∧ TermCommitted sh t k := by
-  obtain ⟨L, hL_role, hL_term, k, hik, hkL, hkt, ⟨Q, hQ, hrep⟩, he_i⟩ := hcomm
-  rw [hserv] at hL_role hL_term hkL hkt he_i
-  have hel := hL_term ▸ hinv.term.leader_elected hL_role
-  have hLL := hL_term ▸ hinv.term.leader_log hL_role
-  exact ⟨k, (sh.state.servers L).log, hik, hkL, hkt, he_i, hLL, L, _, hel, hLL,
-    le_trans (logEntry?_some_pos he_i) hik, hkL, hkt, Q, hQ, fun v hv =>
+  obtain ⟨xl₀, s₀, ⟨xlr, rfl⟩, hmtr₀, L, hL_role, hL_term, k, hik, hkL, hkt, ⟨Q, hQ, hrep⟩,
+    he_i⟩ := hcomm
+  obtain ⟨hinv₀, _, hmr, hs₀, _, hmsgs⟩ := split_sim_shadow hmtr₀ hmtr
+  obtain ⟨_, hel_mono, hL_mono, _⟩ := shadow_mTr_mono hmr hinv₀
+  rw [hs₀] at hL_role hL_term hkL hkt he_i
+  have hel₁ := hel_mono t L (hL_term ▸ hinv₀.term.leader_elected hL_role)
+  obtain ⟨L₁, hLL₁, ⟨suf, hsuf⟩⟩ := hL_mono t _ (hL_term ▸ hinv₀.term.leader_log hL_role)
+  have hkL₁ : k ≤ L₁.length := by
+    rw [← hsuf, List.length_append]
+    omega
+  have hkt₁ : logTerm L₁ k = t := by rw [← hsuf, logTerm_append_left hkL, hkt]
+  have he₁ : logEntry? L₁ i = some e := by
+    rw [← hsuf, logEntry?_append_left (le_trans hik hkL), he_i]
+  have hsh_eq : (xl₀ ++ xlr).foldl shadowStep shadowInit =
+      xlr.foldl shadowStep (xl₀.foldl shadowStep shadowInit) := List.foldl_append ..
+  rw [hsh_eq]
+  exact ⟨k, L₁, hik, hkL₁, hkt₁, he₁, hLL₁, L, L₁, hel₁, hLL₁,
+    le_trans (logEntry?_some_pos he_i) hik, hkL₁, hkt₁, Q, hQ, fun v hv =>
       (hrep v hv).imp id fun ⟨m, hm, hmem⟩ => ⟨m, hm, hmsgs.symm ▸ hmem⟩⟩
+
+private lemma leaderCompleteness_common {xl₁ xl₂ : List (RaftAction P V)} {s₁ s₂ : RaftState P V}
+    (hmtr₁ : raftLts.MTr raftInitState xl₁ s₁) (hmtr₂ : raftLts.MTr raftInitState xl₂ s₂)
+    (hord : xl₁ <+: xl₂ ∨ xl₂ <+: xl₁) {t t' i : ℕ} {e : LogEntry V}
+    (hcomm : CommittedInTrace xl₁ t i e) {q : P}
+    (hlead : (s₂.servers q).role = .leader ∧ (s₂.servers q).currentTerm = t') :
+    ∃ (sh : RaftShadow P V) (k : ℕ) (L₀ Lₜ r : List (LogEntry V)),
+      RaftInvariant sh ∧ i ≤ k ∧ k ≤ L₀.length ∧ logTerm L₀ k = t ∧ logEntry? L₀ i = some e ∧
+      L₀ <+: Lₜ ∧ sh.leaderLog t = some Lₜ ∧ TermCommitted sh t k ∧
+      sh.leaderLog t' = some ((s₂.servers q).log ++ r) ∧ ∀ e' ∈ r, e'.term = t' := by
+  rcases hord with ⟨xl, rfl⟩ | ⟨xl, rfl⟩
+  · obtain ⟨hinv₁, hinv₂, hm2, _, hs₂, _⟩ := split_sim_shadow hmtr₁ hmtr₂
+    obtain ⟨_, _, hL_mono, htc_mono⟩ := shadow_mTr_mono hm2 hinv₁
+    obtain ⟨k, L₀, hik, hkL, hkt, he_i, hLL₁, htc₁⟩ := termCommitted_of_committedInTrace hmtr₁ hcomm
+    obtain ⟨Lₜ, hLL₂, hpref⟩ := hL_mono t L₀ hLL₁
+    exact ⟨_, k, L₀, Lₜ, [], hinv₂, hik, hkL, hkt, he_i, hpref, hLL₂, htc_mono t k htc₁,
+      by simpa [hs₂] using (hs₂ ▸ hlead.2) ▸ hinv₂.term.leader_log (hs₂ ▸ hlead.1), by simp⟩
+  · obtain ⟨hinv₂, hinv₁, hm3, hs₂, _, _⟩ := split_sim_shadow hmtr₂ hmtr₁
+    obtain ⟨k, L₀, hik, hkL, hkt, he_i, hLL₁, htc₁⟩ := by
+      simpa only [List.foldl_append] using termCommitted_of_committedInTrace hmtr₁ hcomm
+    have hLq₂ : (xl₂.foldl shadowStep shadowInit).leaderLog t' = some (s₂.servers q).log := by
+      simpa [hs₂] using (hs₂ ▸ hlead.2) ▸ hinv₂.term.leader_log (hs₂ ▸ hlead.1)
+    obtain ⟨r, hLq₁, hr_term⟩ := shadow_mTr_leaderLog_suffix hm3 hinv₂ hLq₂
+    exact ⟨_, k, L₀, L₀, r, hinv₁, hik, hkL, hkt, he_i, List.prefix_refl _, hLL₁, htc₁,
+      hLq₁, hr_term⟩
 
 /-- **Leader Completeness** ([OngaroOusterhout2014], Figure 3, p. 309; §5.4.3, p. 313): in
 the fixed-cluster, non-recovery Raft LTS, for any two states `s₁` and `s₂` on a common reachable
 execution (`xl₁ <+: xl₂ ∨ xl₂ <+: xl₁`), if a log entry `e` at 1-based index `i` is committed in
-term `t` at `s₁` (`CommittedAt`, which requires the term-`t` leader to still be leading in term `t`
-at `s₁`), then `e` is present at index `i` in the log of every leader `q` in every higher-numbered
-term `t' > t` at `s₂` (covering both `s₁ ⟶* s₂` and `s₂ ⟶* s₁`, including when `q` steps down before
-`s₁`). -/
+term `t` along trace `xl₁` (`CommittedInTrace`, covering commitments completed even after the
+term-`t` leader steps down), then `e` is present at index `i` in the log of every leader `q` in
+every higher-numbered term `t' > t` at `s₂` (covering both `s₁ ⟶* s₂` and `s₂ ⟶* s₁`, including
+when `q` steps down before `s₁`). -/
 theorem raft_leaderCompleteness {xl₁ xl₂ : List (RaftAction P V)} {s₁ s₂ : RaftState P V}
     (hmtr₁ : raftLts.MTr raftInitState xl₁ s₁)
     (hmtr₂ : raftLts.MTr raftInitState xl₂ s₂)
     (hord : xl₁ <+: xl₂ ∨ xl₂ <+: xl₁)
     {t t' i : ℕ} {e : LogEntry V}
-    (hcomm : CommittedAt (raftTraceMsgs xl₁) s₁ t i e)
+    (hcomm : CommittedInTrace xl₁ t i e)
     {q : P}
     (hlead : (s₂.servers q).role = .leader ∧ (s₂.servers q).currentTerm = t')
     (hlt : t < t') :
     logEntry? (s₂.servers q).log i = some e := by
-  have hsplit {xla xlb : List (RaftAction P V)} {sa sb : RaftState P V}
-      (hma : raftLts.MTr raftInitState xla sa)
-      (hmab : raftLts.MTr raftInitState (xla ++ xlb) sb) :
-      let sh₁ := xla.foldl shadowStep shadowInit
-      let sh₂ := xlb.foldl shadowStep sh₁
-      RaftInvariant sh₁ ∧ RaftInvariant sh₂ ∧ shadowLts.MTr sh₁ xlb sh₂ ∧
-        sa.servers = sh₁.state.servers ∧ sb.servers = sh₂.state.servers ∧
-        sh₁.state.msgs = raftTraceMsgs xla ∧ sh₂.state.msgs = raftTraceMsgs (xla ++ xlb) := by
-    obtain ⟨sa', hma', hmb⟩ := hmab.split
-    obtain rfl := LTS.Deterministic.eq_of_mTr hma hma'
-    have h1 := mTr_sim_shadow hma shadowInit Finset.Subset.rfl rfl
-    have hinv₁ := raftInvariant_of_mTr h1.mtr raftInvariant_init
-    have h2 := mTr_sim_shadow hmb _ h1.msgs_sub h1.servers_eq
-    have hst : (xlb.foldl shadowStep (xla.foldl shadowStep shadowInit)).state =
-        (xla ++ xlb).foldl (raftStepCore false) raftInitState :=
-      h2.state_eq.trans ((congrArg (xlb.foldl (raftStepCore false) ·) h1.state_eq).trans
-        (List.foldl_append ..).symm)
-    exact ⟨hinv₁, raftInvariant_of_mTr h2.mtr hinv₁, h2.mtr, h1.servers_eq, h2.servers_eq,
-      congrArg RaftState.msgs h1.state_eq, congrArg RaftState.msgs hst⟩
   obtain ⟨sh, k, L₀, Lₜ, r, hinv, hik, hkL, hkt, he_i, ⟨s, rfl⟩, hLL,
-      ⟨p, L', hel, hLL', hk1, hkL', hkt', Q, hQ, hrep⟩, hLq, hr_term⟩ :
-      ∃ (sh : RaftShadow P V) (k : ℕ) (L₀ Lₜ r : List (LogEntry V)),
-        RaftInvariant sh ∧ i ≤ k ∧ k ≤ L₀.length ∧ logTerm L₀ k = t ∧ logEntry? L₀ i = some e ∧
-        L₀ <+: Lₜ ∧ sh.leaderLog t = some Lₜ ∧ TermCommitted sh t k ∧
-        sh.leaderLog t' = some ((s₂.servers q).log ++ r) ∧ ∀ e' ∈ r, e'.term = t' := by
-    rcases hord with ⟨xl, rfl⟩ | ⟨xl, rfl⟩
-    · obtain ⟨hinv₁, hinv₂, hm2, hs₁, hs₂, hm₁, _⟩ := hsplit hmtr₁ hmtr₂
-      obtain ⟨_, _, hL_mono, htc_mono⟩ := shadow_mTr_mono hm2 hinv₁
-      obtain ⟨k, L₀, hik, hkL, hkt, he_i, hLL₁, htc₁⟩ :=
-        termCommitted_of_committedAt hinv₁ hs₁ hm₁ hcomm
-      obtain ⟨Lₜ, hLL₂, hpref⟩ := hL_mono t L₀ hLL₁
-      exact ⟨_, k, L₀, Lₜ, [], hinv₂, hik, hkL, hkt, he_i, hpref, hLL₂, htc_mono t k htc₁,
-        by simpa [hs₂] using (hs₂ ▸ hlead.2) ▸ hinv₂.term.leader_log (hs₂ ▸ hlead.1), by simp⟩
-    · obtain ⟨hinv₂, hinv₁, hm3, hs₂, hs₁, _, hm₁⟩ := hsplit hmtr₂ hmtr₁
-      obtain ⟨k, L₀, hik, hkL, hkt, he_i, hLL₁, htc₁⟩ :=
-        termCommitted_of_committedAt hinv₁ hs₁ hm₁ hcomm
-      have hLq₂ : (xl₂.foldl shadowStep shadowInit).leaderLog t' = some (s₂.servers q).log := by
-        simpa [hs₂] using (hs₂ ▸ hlead.2) ▸ hinv₂.term.leader_log (hs₂ ▸ hlead.1)
-      obtain ⟨r, hLq₁, hr_term⟩ := shadow_mTr_leaderLog_suffix hm3 hinv₂ hLq₂
-      exact ⟨_, k, L₀, L₀, r, hinv₁, hik, hkL, hkt, he_i, List.prefix_refl _, hLL₁, htc₁,
-        hLq₁, hr_term⟩
+    ⟨p, L', hel, hLL', hk1, hkL', hkt', Q, hQ, hrep⟩, hLq, hr_term⟩ :=
+    leaderCompleteness_common hmtr₁ hmtr₂ hord hcomm hlead
   obtain rfl := Option.some.inj (hLL'.symm.trans hLL)
   have hp := leaderCompleteness_of_inv hinv.term hinv.log hinv.repl hel hLL hk1 hkL' hkt' hQ hrep
     t' _ hlt hLq
@@ -259,5 +285,45 @@ theorem raft_stateMachineSafety {s₁ s₂ : RaftState P V}
       (he₁.symm.trans ((hcmp hlt hik₁ (htc_mono t₁ k₁ htc₁) hL₁' hL₂).symm.trans he₂))
   · exact Option.some.inj ((Option.some.inj (hL₁'.symm.trans hL₂) ▸ he₁).symm.trans he₂)
   · exact Option.some.inj (he₁.symm.trans ((hcmp hgt hik₂ htc₂ hL₂ hL₁').trans he₂))
+
+private lemma shadowStep_commitIndex_le {sh : RaftShadow P V} {act : RaftAction P V}
+    (hen : raftEnabled sh.state act) (p : P) :
+    (sh.state.servers p).commitIndex ≤ ((shadowStep sh act).state.servers p).commitIndex := by
+  rcases shadowStep_commitIndex_eq_or sh act p with
+    h | ⟨k, rfl, h⟩ | ⟨_, _, _, _, _, _, rfl, _, _, _, h, _⟩
+  · exact le_of_eq h.symm
+  · rw [h]
+    exact le_of_lt hen.2.1
+  · rw [h]
+    exact le_max_left _ _
+
+private lemma shadow_mTr_commitIndex_le {sh₁ sh₂ : RaftShadow P V} {xl : List (RaftAction P V)}
+    (hmtr : shadowLts.MTr sh₁ xl sh₂) (p : P) :
+    (sh₁.state.servers p).commitIndex ≤ (sh₂.state.servers p).commitIndex := by
+  induction hmtr with
+  | refl => exact le_refl _
+  | stepL htr _ ih => exact le_trans (shadowStep_commitIndex_le htr.1 p) (htr.2 ▸ ih)
+
+/-- **Local Commit / Application Persistence**: in the fixed-cluster, non-recovery Raft LTS, proves
+persistence of a single committed/applied log entry once `i ≤ commitIndex`: if `AppliedAt s₁ p i e`
+holds, then `AppliedAt s₂ p i e` holds along any subsequent execution `s₁ ⟶* s₂` (`commitIndex`
+monotonicity follows by instantiating `i` at the old `commitIndex`). -/
+theorem raft_appliedAt_mono {s₁ s₂ : RaftState P V}
+    (hr₁ : RaftReachable s₁) (hreach : raftLts.CanReach s₁ s₂)
+    {p : P} {i : ℕ} {e : LogEntry V}
+    (h₁ : AppliedAt s₁ p i e) :
+    AppliedAt s₂ p i e := by
+  have ⟨xl₁, hmtr₁⟩ := hr₁
+  have ⟨xl₂, hmtr₂⟩ := hreach
+  have h1 := mTr_sim_shadow hmtr₁ shadowInit Finset.Subset.rfl rfl
+  have h2 := mTr_sim_shadow hmtr₂ _ h1.msgs_sub h1.servers_eq
+  have hci : (s₁.servers p).commitIndex ≤ (s₂.servers p).commitIndex := by
+    rw [h1.servers_eq, h2.servers_eq]
+    exact shadow_mTr_commitIndex_le h2.mtr p
+  have hi₂ : i ≤ (s₂.servers p).commitIndex := le_trans h₁.2.1 hci
+  obtain ⟨e₂, he₂⟩ := logEntry?_isSome_of_bounds h₁.1
+    (le_trans hi₂ (raft_commitIndex_le_log_length (hr₁.trans hreach) p))
+  have heq := raft_stateMachineSafety hr₁ hreach h₁ ⟨h₁.1, hi₂, he₂⟩
+  exact ⟨h₁.1, hi₂, heq ▸ he₂⟩
 
 end Cslib.Distributed.Raft

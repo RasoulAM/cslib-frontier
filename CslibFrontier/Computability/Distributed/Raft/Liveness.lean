@@ -22,13 +22,14 @@ which starts a fresh term `t` strictly above all terms in `Q`, there exists an e
 every server in `Q` commits (`AppliedAt`) the entry `⟨t, v⟩` at index
 `(s₀.servers L).log.length + 1`.
 
-**Scope and limitations (`#18797`):** This is an intermediate fixed-cluster, non-recovery progress
+**Scope and limitations (`#23389`):** This is an intermediate fixed-cluster, non-recovery progress
 witness (`∃ s', raftLts.CanReach s₀ s' ∧ ...`), **not** a universal fair-execution or timed
-post-GST termination theorem. Universal fair-execution / timed post-GST liveness, dynamic cluster
-membership changes (§6, pp. 314-315), log compaction/snapshots (§7, p. 315),
-and volatile-memory crash-recovery restarts remain open under `#18797`. As documented in
-`CslibFrontier.Computability.Distributed.Raft.Defs`, `.startElection p` is enabled in every
-`ServerRole` (including `.leader`), which Phase 1 uses to advance `L`'s term from
+post-GST termination theorem. Universal fair-execution / timed post-GST liveness (§5.6,
+pp. 313-314), volatile-memory crash-recovery restarts, explicit client state-machine execution
+(`lastApplied`), dynamic cluster membership changes (§6, pp. 314-315), and log compaction/snapshots
+(extended technical report [29] §7; USENIX ATC 2014 §7 on p. 315 is a 6-line omission stub pointing
+to [29]) remain open under `#23389`. Following Figure 2 (p. 308) and Figure 4 (p. 309),
+`.startElection L` requires `(s₀.servers L).role ≠ .leader`, which Phase 1 uses to advance `L` from
 `(s₀.servers L).currentTerm` to `t`.
 
 ## Main results
@@ -171,7 +172,8 @@ private lemma send_recv_appendEntries_reach {s : RaftState P V} {L p : P} {t : �
     fun q hq => raftStep_servers_ne _ _ (by simp [RaftAction.target?, hq.symm]),
     by simp [raftStep, raftStepCore], by simp [raftStep, raftStepCore]⟩
 
-private lemma raft_startElections_reach (s : RaftState P V) (L : P) (n : ℕ) :
+private lemma raft_startElections_reach (s : RaftState P V) (L : P) (n : ℕ)
+    (hnotlead : (s.servers L).role ≠ .leader) :
     ∃ s₁, raftLts.CanReach s s₁ ∧
       (∀ q, q ≠ L → s₁.servers q = s.servers q) ∧
       (s₁.servers L).currentTerm = (s.servers L).currentTerm + (n + 1) ∧
@@ -183,16 +185,17 @@ private lemma raft_startElections_reach (s : RaftState P V) (L : P) (n : ℕ) :
         (lastLogIndex (s.servers L).log) (lastLogTerm (s.servers L).log) ∈ s₁.msgs := by
   induction n with
   | zero =>
-    refine ⟨raftStep s (.startElection L), canReach_step (.startElection L) trivial,
+    refine ⟨raftStep s (.startElection L), canReach_step (.startElection L) hnotlead,
       fun q hq => raftStep_servers_ne s _ (by simp [RaftAction.target?, hq.symm]),
       ?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals simp [raftStep, raftStepCore, ServerState.startElectionStep]
   | succ k ih =>
-    obtain ⟨s', hreach, hother, hterm, _, hlog, hci, _, _⟩ := ih
+    obtain ⟨s', hreach, hother, hterm, hrole', hlog, hci, _, _⟩ := ih
     have hsucc : (s'.servers L).currentTerm + 1 = (s.servers L).currentTerm + (k + 1 + 1) := by
       omega
     refine ⟨raftStep s' (.startElection L),
-      raftCanReach_trans hreach (canReach_step (.startElection L) trivial),
+      raftCanReach_trans hreach (canReach_step (.startElection L) (by
+        simp [raftEnabled, raftEnabledCore, hrole'])),
       fun q hq => (raftStep_servers_ne s' _ (by simp [RaftAction.target?, hq.symm])).trans
         (hother q hq), ?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals simp [raftStep, raftStepCore, ServerState.startElectionStep, hsucc, hlog, hci]
@@ -477,20 +480,23 @@ private lemma raft_broadcastCommit_reach {L : P} {t : ℕ} {v : V} {logL : List 
 end ReachabilityHelpers
 
 /-- **Constructive Sole-Candidate Election and Commit Reachability Witness**
-([OngaroOusterhout2014], Figure 2, p. 308; §§5.2-5.3, pp. 309-311): from any reachable Raft state
-`s₀` in the fixed-cluster, non-recovery model where a strict-majority quorum `Q` has a sole
-candidate `L ∈ Q` whose log is at least as up-to-date as every server in `Q` and which starts a
-fresh term `t` strictly above every server's term in `Q`, there exists an explicit finite `raftLts`
-execution reaching a state `s'` in which `L` is leader in term `t`, has appended `⟨t, v⟩` at index
-`(s₀.servers L).log.length + 1`, and every server in `Q` has committed (`AppliedAt`) that entry.
+([OngaroOusterhout2014], Figure 2, p. 308; Figure 4, p. 309; §§5.2-5.3, pp. 309-311): from any
+reachable Raft state `s₀` in the fixed-cluster, non-recovery model where a strict-majority quorum
+`Q` has a non-leader server `L ∈ Q` (`(s₀.servers L).role ≠ .leader`) whose log is at least as
+up-to-date as every server in `Q` and which starts a fresh term `t` strictly above every server's
+term in `Q`, there exists an explicit finite `raftLts` execution reaching a state `s'` in which `L`
+is leader in term `t`, has appended `⟨t, v⟩` at index `(s₀.servers L).log.length + 1`, and every
+server in `Q` has committed (`AppliedAt`) that entry.
 
-Note: this proves constructive existential finite reachability, not universal fair-execution or
-timed post-GST liveness (which remains open under `#18797`). -/
+Note: this proves constructive existential finite reachability in the fixed-cluster, non-recovery
+model, not universal fair-execution or timed post-GST liveness (§5.6, pp. 313-314, tracked in
+`#23389`). -/
 theorem raft_sole_candidate_elects_and_commits {P V : Type*}
     [Fintype P] [DecidableEq P] [DecidableEq V]
     {s₀ : RaftState P V} (hr₀ : RaftReachable s₀)
     {Q : Finset P} (hQ : Fintype.card P < 2 * Q.card)
     {L : P} (hLQ : L ∈ Q)
+    (hnotlead : (s₀.servers L).role ≠ .leader)
     {t : ℕ} (ht : ∀ p ∈ Q, (s₀.servers p).currentTerm < t)
     (hutd : ∀ p ∈ Q, LogUpToDate (lastLogTerm (s₀.servers L).log) (lastLogIndex (s₀.servers L).log)
       (lastLogTerm (s₀.servers p).log) (lastLogIndex (s₀.servers p).log))
@@ -503,7 +509,7 @@ theorem raft_sole_candidate_elects_and_commits {P V : Type*}
   have hmem {p} : p ∈ (Q.erase L).toList ↔ p ≠ L ∧ p ∈ Q := Finset.mem_toList.trans Finset.mem_erase
   have hL_lt := ht L hLQ
   obtain ⟨s₁, hr₁, hoth₁, hct₁, hrole₁, hlog₁, hci₁, hvg₁, hrv₁⟩ :=
-    raft_startElections_reach s₀ L (t - (s₀.servers L).currentTerm - 1)
+    raft_startElections_reach s₀ L (t - (s₀.servers L).currentTerm - 1) hnotlead
   have hct₁' : (s₁.servers L).currentTerm = t := by omega
   obtain ⟨s₂, hr₂, hC₂, hvg_sub₂, hps₂⟩ :=
     raft_collectVotes_reach (ps := (Q.erase L).toList) (Finset.nodup_toList _) (by simp)
