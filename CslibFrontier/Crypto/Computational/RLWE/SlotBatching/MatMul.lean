@@ -455,19 +455,6 @@ private theorem slotSparseDiagNoise_psi_tau_le {m r b ℓ B_ksk B_d η B_in : �
   rw [h1, one_mul, h3]
   gcongr
 
-private theorem castMat_diag_eq_zero {R : Type*} [Zero R] {r m : ℕ} (hr : r * r = 2 ^ m / 2)
-    (M : Matrix (Fin (r * r)) (Fin (r * r)) R) (S : Finset (Fin (r * r)))
-    (hzero : ∀ idx δ, δ ∉ S → M idx (idx + δ) = 0)
-    (j δ : Fin (2 ^ m / 2)) (hδ : δ ∉ castDiags hr S) :
-    castMat hr M j (j + δ) = 0 := by
-  let e := finCongr hr
-  have hadd : e.symm (j + δ) = e.symm j + e.symm δ := Fin.ext (by simp [e, Fin.val_add, hr])
-  have hnot : e.symm δ ∉ S := fun hm =>
-    hδ (Finset.mem_map.mpr ⟨e.symm δ, hm, e.apply_symm_apply δ⟩)
-  change M (e.symm j) (e.symm (j + δ)) = 0
-  rw [hadd]
-  exact hzero (e.symm j) (e.symm δ) hnot
-
 private theorem batchEquiv_castMat_stage {m t r : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (hr : r * r = 2 ^ m / 2) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (S : Finset (Fin (r * r))) (M : Matrix (Fin (r * r)) (Fin (r * r)) (ZMod t))
@@ -478,7 +465,7 @@ private theorem batchEquiv_castMat_stage {m t r : ℕ} [Fact t.Prime] (hm : 1 �
             galoisAutomorph (5 ^ δ.val) (Odd.pow odd_five) P)) row =
       (castMat hr M).mulVec (batchEquiv hm ζ hprim (castPoly (q := t) P) row) := by
   have h := batchEquiv_sparseDiagPoly hm ζ hprim (castDiags hr S) (castMat hr M)
-    (castMat_diag_eq_zero hr M S hzero) (castPoly (q := t) P) row
+    (CKKS.castMat_diag_eq_zero hr S M hzero) (castPoly (q := t) P) row
   simpa only [map_sum, map_mul, mapPoly_galoisAutomorph] using h
 
 private theorem matToVec_mul_eq_sum {m t r : ℕ} (hr : r * r = 2 ^ m / 2)
