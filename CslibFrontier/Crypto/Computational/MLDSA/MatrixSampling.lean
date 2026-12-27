@@ -18,7 +18,6 @@ import CslibFrontier.Computability.Probabilistic.Vector
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
-import CslibFrontier.Languages.Probabilistic.RejectionSampling
 import CslibFrontier.Languages.Probabilistic.QueryCount.BitString
 import CslibFrontier.Tactic.ENNRealToReal
 
@@ -105,12 +104,16 @@ theorem isPPTOn_matrixTapeFair {α : Type} {input : α ↪ List Bool} (s : Level
   let enc : Fin 8380417 ↪ List Bool := Fin.valEmbedding.trans encNat
   let spec := uniformFinRejectionSpec 8380417
   have hval := bitsBinaryValue.comp (snd input encBits)
+  have hlen := length_bits_comp (snd input encBits)
   have htry : ComputableInPolyTime (fun p : α × List Bool => spec.attempt p.2)
       (encProd input encBits) (encSilentOption enc) := by
-    refine (ite' (binary_lt' hval (const 8380417))
-      (hval.trans (optionSome encNat)) (const none)).of_enc_eq fun p => ?_
-    by_cases h : BitString.binaryValue p.2 < 8380417 <;>
-      simp [spec, uniformFinRejectionSpec, finCutoffSpec, h, enc]
+    refine (ite' (unary_beq hlen (const (Nat.clog 2 8380417)))
+      (ite' (binary_lt' hval (const 8380417))
+        (hval.trans (optionSome encNat)) (const none))
+      (const none)).of_enc_eq fun p => ?_
+    by_cases hl : p.2.length = Nat.clog 2 8380417 <;>
+      by_cases h : BitString.binaryValue p.2 < 8380417 <;>
+      simp [spec, uniformFinRejectionSpec, finCutoffSpec, hl, h, enc]
   have hcoeff : IsPPTOn input enc (fun a => ProbComp.sampleBlockCapped spec 0 (attempts a)) :=
     isPPTOn_sampleBlockCapped hattempts (const spec.width) htry (const 0)
   have hmatrix : IsPPTOn input (encPublicMatrix s) (fun a => sampleMatrixFair s (attempts a)) :=

@@ -195,6 +195,7 @@ theorem isPPTOn_sampleJacobiSign {α : Type} {input : α ↪ List Bool}
     (hN : ComputableInPolyTime N input encNat) :
     IsPPTOn input (encSilentOption encNat) (fun x => sampleJacobiSign (m x) (n x) (N x)) := by
   refine isPPTOn_sampleSeededTrials (by realize_ppt) (by realize_ppt [natPredRejectionSpec]) ?_
+  refine ComputableInPolyTime.ite (by realize_ppt) ?_ (.const none)
   exact ComputableInPolyTime.ite (by realize_ppt)
     ((ComputableInPolyTime.optionSome encNat).comp (by realize_ppt)) (.const none)
 

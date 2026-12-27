@@ -1031,11 +1031,11 @@ theorem some_mem_support_sampleJacobiSign {m : Bool} {N t : ℕ}
     exact lt_trans ht (Nat.lt_size_self N)
   have hsingle : some t ∈
       (natPredRejectionSpec (encNat N).length (isJacobiSign N m)).singleLaw.support := by
-    change some t ∈ ((BitString.uniformList (encNat N).length).map
-      ((fun v => if isJacobiSign N m v then some v else none) ∘ BitString.binaryValue)).support
-    rw [← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp, PMF.mem_support_map_iff]
-    exact ⟨⟨t, ht_pow⟩, PMF.mem_support_uniformOfFintype _,
-      by simp only [Function.comp_apply, hpred, ↓reduceIte]⟩
+    rw [BlockRejectionSpec.singleLaw, PMF.mem_support_map_iff]
+    exact ⟨BitString.binaryWord (encNat N).length t,
+      BitString.mem_support_uniformList_iff.mpr (BitString.length_binaryWord ht_pow),
+      by simp only [natPredRejectionSpec, BitString.length_binaryWord ht_pow, beq_self_eq_true,
+        ↓reduceIte, BitString.binaryValue_binaryWord, hpred]⟩
   rw [sampleJacobiSign, ProbComp.eval_sampleSeededTrials,
     show 6 * (n + 1) = (6 * n + 5) + 1 by omega, BlockRejectionSpec.runTrials_succ,
     PMF.mem_support_bind_iff]

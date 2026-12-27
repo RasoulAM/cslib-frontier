@@ -99,6 +99,34 @@ theorem uniformFin_capped_two_trials_bounds :
   refine hd.trans (hle.trans ?_)
   norm_num
 
+/-- Under-length, exhausted-remainder, partial-trailing-block, direct-attempt, and
+prefix-monotonicity witnesses for `BlockRejectionSpec.decodeTrials` and concrete block specs. -/
+theorem decodeTrials_underlength_and_prefix_mono_witnesses (t : ℕ) (v : List Bool) :
+    (uniformFinRejectionSpec 5).decodeTrials t [] = none ∧
+      (uniformFinRejectionSpec 5).decodeTrials 2 [true, true, true] = none ∧
+      (uniformFinRejectionSpec 5).decodeTrials 2 [true, true, true, true] = none ∧
+      (uniformFinRejectionSpec 5).decodeTrials 2 ([true, true, true] ++ [true, true, true]) =
+        none ∧
+      (uniformFinRejectionSpec 5).decodeTrials 2 [true, true, true, false, true, false] =
+        some ⟨2, by decide⟩ ∧
+      (uniformFinRejectionSpec 5).decodeTrials 2 ([false, true, false] ++ v) =
+        some ⟨2, by decide⟩ ∧
+      (uniformFinRejectionSpec 5).attempt [] = none ∧
+      (uniformFinRejectionSpec 5).attempt [false, false, false, false] = none ∧
+      (subsetDyadicSpec 6 id ({1, 3, 5} : Finset (Fin 6))).attempt [true] = none ∧
+      (subsetDyadicSpec 6 id ({1, 3, 5} : Finset (Fin 6))).attempt [false, false, false, true] =
+        none ∧
+      (subsetDyadicSpec 6 id ({1, 3, 5} : Finset (Fin 6))).attempt [false, false, true] =
+        some 1 ∧
+      (natPredRejectionSpec 3 (· == 0)).attempt [] = none ∧
+      (natPredRejectionSpec 3 (· == 0)).attempt [false, false, false] = some 0 ∧
+      (uniformFinRejectionSpec 1).decodeTrials 1 [] = some ⟨0, by decide⟩ := by
+  have hacc : (uniformFinRejectionSpec 5).decodeTrials 2 [false, true, false] =
+      some ⟨2, by decide⟩ := by decide
+  refine ⟨BlockRejectionSpec.decodeTrials_of_lt (by decide), by decide, by decide, by decide,
+    by decide, BlockRejectionSpec.decodeTrials_append_of_some hacc v, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, by decide⟩
+
 /-- Degenerate boundary check: a block spec whose `attempt` always rejects has `acceptProb = 0`,
 `rejectProb = 1`, `runTrials 5 none = 1`, and unbounded `toDDGTree.expectedFlips = ⊤`. -/
 theorem neverAcceptSpec_boundary :

@@ -287,6 +287,7 @@ theorem isPPTOn_sampleNonresidueModPrime {α : Type} {input : α ↪ List Bool}
     IsPPTOn input encNat (fun x => sampleNonresidueModPrime (n x) (p x)) := by
   refine isPPTOn_sampleBlockCapped (by realize_ppt) (by realize_ppt [natPredRejectionSpec]) ?_
     (.const 1)
+  refine ComputableInPolyTime.ite (by realize_ppt) ?_ (.const none)
   exact ComputableInPolyTime.ite (by realize_ppt)
     ((ComputableInPolyTime.optionSome encNat).comp (by realize_ppt)) (.const none)
 

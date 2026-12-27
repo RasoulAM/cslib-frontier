@@ -12,11 +12,6 @@ public import CslibFrontier.Computability.Probabilistic.Sampling
 public import CslibFrontier.Foundations.Data.BitString.List
 public import CslibFrontier.Languages.Probabilistic.RejectionSampling
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Option
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Internal.PolyTimeLoops
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Probability.PMF.Map
@@ -73,7 +68,7 @@ theorem decodeTrials_eq_foldl_listRows {α : Type} (spec : BlockRejectionSpec α
         w.take spec.width :: BitString.listRows t spec.width (w.drop spec.width) := by
       conv_lhs => rw [← List.take_append_drop spec.width w]
       exact BitString.listRows_succ_append t spec.width (List.length_take_of_le hw1) _
-    rw [decodeTrials_succ, hrows, List.foldl_cons, Option.elim_none]
+    rw [decodeTrials_succ_of_le hw1, hrows, List.foldl_cons, Option.elim_none]
     cases spec.attempt (w.take spec.width) with
     | some a => exact (foldl_elim_some spec.attempt a _).symm
     | none =>

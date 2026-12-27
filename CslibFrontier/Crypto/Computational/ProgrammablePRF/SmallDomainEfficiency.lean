@@ -186,12 +186,18 @@ private theorem decodeTrials_natIndexSpec (L t : ℕ) (w : List Bool) :
   | zero => rfl
   | succ t ih =>
     have hwidth : (dyadicFinRejectionSpec L).width = (natIndexSpec L).width := rfl
-    have hattempt : ∀ u, (natIndexSpec L).attempt u =
-        ((dyadicFinRejectionSpec L).attempt u).map Fin.val := fun u => by
-      by_cases h : binaryValue u < L <;>
-        simp [natIndexSpec, dyadicFinRejectionSpec, finCutoffSpec, Fin.ofNat?, h]
-    rw [BlockRejectionSpec.decodeTrials, BlockRejectionSpec.decodeTrials, hwidth, hattempt, ih]
-    cases (dyadicFinRejectionSpec L).attempt (w.take (natIndexSpec L).width) <;> rfl
+    rw [BlockRejectionSpec.decodeTrials_succ, BlockRejectionSpec.decodeTrials_succ, hwidth]
+    split_ifs with hlt
+    · rfl
+    · have htake : (w.take (Nat.log 2 L + 1)).length = Nat.log 2 L + 1 :=
+        List.length_take_of_le (Nat.le_of_not_lt hlt)
+      have hattempt : (natIndexSpec L).attempt (w.take (natIndexSpec L).width) =
+          ((dyadicFinRejectionSpec L).attempt (w.take (natIndexSpec L).width)).map Fin.val := by
+        simp only [natIndexSpec, dyadicFinRejectionSpec, finCutoffSpec, Fin.ofNat?, htake,
+          beq_self_eq_true, ↓reduceIte]
+        split_ifs <;> rfl
+      rw [hattempt, ih]
+      cases (dyadicFinRejectionSpec L).attempt (w.take (natIndexSpec L).width) <;> rfl
 
 /-- Reading a list at a uniform index from `ProbComp.sampleUniformFinTrials` is reading it at the
 index decoded by `natIndexSpec`. -/

@@ -153,13 +153,15 @@ theorem acceptProb_eq_tsum_some (spec : BlockRejectionSpec α) :
   exact (ENNReal.eq_sub_of_add_eq spec.rejectProb_ne_top h).symm
 
 /-- Decode at most `trials` consecutive `width`-bit blocks from `bits`, returning the first
-accepted value or `none`. -/
+accepted value or `none`. Stops with `none` once fewer than `width` bits remain. -/
 @[expose] def decodeTrials (spec : BlockRejectionSpec α) : ℕ → List Bool → Option α
   | 0, _ => none
   | t + 1, bits =>
-    match spec.attempt (bits.take spec.width) with
-    | some a => some a
-    | none => spec.decodeTrials t (bits.drop spec.width)
+    if bits.length < spec.width then none
+    else
+      match spec.attempt (bits.take spec.width) with
+      | some a => some a
+      | none => spec.decodeTrials t (bits.drop spec.width)
 
 @[simp]
 theorem decodeTrials_zero (spec : BlockRejectionSpec α) (bits : List Bool) :
@@ -168,23 +170,46 @@ theorem decodeTrials_zero (spec : BlockRejectionSpec α) (bits : List Bool) :
 
 theorem decodeTrials_succ (spec : BlockRejectionSpec α) (t : ℕ) (bits : List Bool) :
     spec.decodeTrials (t + 1) bits =
-      match spec.attempt (bits.take spec.width) with
-      | some a => some a
-      | none => spec.decodeTrials t (bits.drop spec.width) :=
+      if bits.length < spec.width then none
+      else
+        match spec.attempt (bits.take spec.width) with
+        | some a => some a
+        | none => spec.decodeTrials t (bits.drop spec.width) :=
   rfl
 
+/-- Fewer than `width` remaining bits cannot complete any trial. -/
+theorem decodeTrials_of_lt {spec : BlockRejectionSpec α} {t : ℕ} {bits : List Bool}
+    (hlt : bits.length < spec.width) :
+    spec.decodeTrials t bits = none := by
+  cases t with
+  | zero => rfl
+  | succ t => rw [decodeTrials_succ, ite_eq_left hlt]
+
+/-- With at least `width` remaining bits, one step of `decodeTrials` tests the leading
+`width`-bit block and recurses on the remainder upon rejection. -/
+theorem decodeTrials_succ_of_le {spec : BlockRejectionSpec α} {t : ℕ} {bits : List Bool}
+    (hle : spec.width ≤ bits.length) :
+    spec.decodeTrials (t + 1) bits =
+      match spec.attempt (bits.take spec.width) with
+      | some a => some a
+      | none => spec.decodeTrials t (bits.drop spec.width) := by
+  rw [decodeTrials_succ, ite_eq_right (Nat.not_lt.mpr hle)]
+
+/-- Unconditional prefix monotonicity: once `decodeTrials` accepts on `w`, appending more bits
+preserves the accepted value. -/
 theorem decodeTrials_append_of_some {spec : BlockRejectionSpec α} {t : ℕ} {w : List Bool} {a : α}
-    (hw : t * spec.width ≤ w.length) (h : spec.decodeTrials t w = some a) (v : List Bool) :
+    (h : spec.decodeTrials t w = some a) (v : List Bool) :
     spec.decodeTrials t (w ++ v) = some a := by
   induction t generalizing w with
   | zero => simp at h
   | succ t ih =>
-    rw [Nat.succ_mul] at hw
-    have hw1 : spec.width ≤ w.length := by omega
-    rw [decodeTrials_succ, List.take_append_of_le_length hw1, List.drop_append_of_le_length hw1]
     rw [decodeTrials_succ] at h
+    split_ifs at h with hlt
+    have hw1 : spec.width ≤ w.length := Nat.le_of_not_lt hlt
+    rw [decodeTrials_succ_of_le (List.length_append ▸ hw1.trans (Nat.le_add_right _ _)),
+      List.take_append_of_le_length hw1, List.drop_append_of_le_length hw1]
     cases hatt : spec.attempt (w.take spec.width) <;> rw [hatt] at h
-    exacts [ih (by rw [List.length_drop]; omega) h, h]
+    exacts [ih h, h]
 
 theorem decodeTrials_mono_of_some {spec : BlockRejectionSpec α} {t t' : ℕ} {w : List Bool} {a : α}
     (htt : t ≤ t') (h : spec.decodeTrials t w = some a) :
@@ -194,6 +219,7 @@ theorem decodeTrials_mono_of_some {spec : BlockRejectionSpec α} {t t' : ℕ} {w
   | succ t ih =>
     obtain ⟨k, rfl⟩ : ∃ k, t' = k + 1 := ⟨t' - 1, by omega⟩
     rw [decodeTrials_succ] at h ⊢
+    split_ifs at h ⊢
     cases hatt : spec.attempt (w.take spec.width) <;> rw [hatt] at h
     exacts [ih (by omega) h, h]
 
@@ -202,12 +228,18 @@ theorem decodeTrials_take (spec : BlockRejectionSpec α) (t : ℕ) (w : List Boo
   induction t generalizing w with
   | zero => rfl
   | succ t ih =>
-    have hle : spec.width ≤ (t + 1) * spec.width := by rw [Nat.succ_mul]; omega
-    rw [decodeTrials_succ, decodeTrials_succ, List.take_take, Nat.min_eq_left hle,
-      List.drop_take, Nat.succ_mul, Nat.add_sub_cancel]
-    cases spec.attempt (w.take spec.width) with
-    | some a => rfl
-    | none => exact ih (w.drop spec.width)
+    have hle : spec.width ≤ (t + 1) * spec.width := Nat.le_mul_of_pos_left _ (Nat.succ_pos t)
+    by_cases hw : w.length < spec.width
+    · rw [decodeTrials_of_lt ((List.length_take ..).symm ▸ (Nat.min_le_right _ _).trans_lt hw),
+        decodeTrials_of_lt hw]
+    · have hw' : spec.width ≤ w.length := Nat.le_of_not_lt hw
+      have htake : spec.width ≤ (w.take ((t + 1) * spec.width)).length :=
+        (List.length_take ..).symm ▸ le_min hle hw'
+      rw [decodeTrials_succ_of_le htake, decodeTrials_succ_of_le hw', List.take_take,
+        Nat.min_eq_left hle, List.drop_take, Nat.succ_mul, Nat.add_sub_cancel]
+      cases spec.attempt (w.take spec.width) with
+      | some a => rfl
+      | none => exact ih (w.drop spec.width)
 
 /-- Post-composing a single-block decoder with `Option.map f` commutes with `decodeTrials`. -/
 theorem decodeTrials_map {β : Type*} (spec : BlockRejectionSpec α) (f : α → β)
@@ -217,10 +249,13 @@ theorem decodeTrials_map {β : Type*} (spec : BlockRejectionSpec α) (f : α →
       spec'.decodeTrials t bits = (spec.decodeTrials t bits).map f
   | 0, _ => rfl
   | t + 1, bits => by
-    rw [decodeTrials_succ, decodeTrials_succ, hw, ha]
-    cases spec.attempt (bits.take spec.width) with
-    | none => exact decodeTrials_map spec f spec' hw ha t (bits.drop spec.width)
-    | some a => rfl
+    rw [decodeTrials_succ, decodeTrials_succ, hw]
+    split_ifs
+    · rfl
+    · rw [ha]
+      cases spec.attempt (bits.take spec.width) with
+      | none => exact decodeTrials_map spec f spec' hw ha t (bits.drop spec.width)
+      | some a => rfl
 
 /-- Distribution of running at most `trials` independent `width`-bit blocks. -/
 @[expose] noncomputable def runTrials (spec : BlockRejectionSpec α) (trials : ℕ) :
@@ -240,6 +275,16 @@ theorem runTrials_succ (spec : BlockRejectionSpec α) (t : ℕ) :
         | none => spec.runTrials t := by
   unfold runTrials singleLaw
   rw [Nat.succ_mul, Nat.add_comm (t * spec.width), PMF.bind_map]
+  have hcongr : (BitString.uniformList (spec.width + t * spec.width)).map
+      (spec.decodeTrials (t + 1)) =
+      (BitString.uniformList (spec.width + t * spec.width)).map fun tape =>
+        match spec.attempt (tape.take spec.width) with
+        | some a => some a
+        | none => spec.decodeTrials t (tape.drop spec.width) :=
+    PMF.map_congr_on_support _ _ _ fun tape htape =>
+      spec.decodeTrials_succ_of_le
+        ((BitString.length_of_mem_support_uniformList htape).symm ▸ Nat.le_add_right _ _)
+  rw [hcongr]
   refine (BitString.uniformList_bind_split spec.width (t * spec.width) fun front rest =>
     PMF.pure (match spec.attempt front with
       | some a => some a
@@ -356,12 +401,8 @@ theorem closeTo_runCapped {α : Type} {spec : BlockRejectionSpec α} {target : P
 blocks. -/
 @[expose] def toDDGTree (spec : BlockRejectionSpec α) : DDGTree α where
   output w := spec.decodeTrials (w.length / spec.width) w
-  output_append_singleton w a b h := by
-    have hw : (w.length / spec.width) * spec.width ≤ w.length :=
-      Nat.div_mul_le_self w.length spec.width
-    have happ := decodeTrials_append_of_some hw h [b]
-    have hle : w.length / spec.width ≤ (w ++ [b]).length / spec.width := by gcongr; simp
-    exact decodeTrials_mono_of_some hle happ
+  output_append_singleton w a b h :=
+    decodeTrials_mono_of_some (by gcongr; simp) (decodeTrials_append_of_some h [b])
 
 /-- Running `toDDGTree` on `n` fair bits has the exact law of `n / width` rejection trials. -/
 theorem run_toDDGTree (spec : BlockRejectionSpec α) (n : ℕ) :
@@ -439,10 +480,10 @@ private theorem div_div_natCast {w c d : ℕ} (hc : c ≠ 0) :
 /-! ### Bounded integers (`Fin n`) -/
 
 /-- Block-rejection specification for `Fin n` reading `k` bits per trial and keeping binary values
-strictly below `n`. -/
+strictly below `n`. Rejects any block whose length differs from `k`. -/
 @[expose] def finCutoffSpec (n k : ℕ) : BlockRejectionSpec (Fin n) where
   width := k
-  attempt w := Fin.ofNat? n (BitString.binaryValue w)
+  attempt w := if w.length == k then Fin.ofNat? n (BitString.binaryValue w) else none
 
 /-- Exact block-rejection specification for `Fin n` reading `Nat.clog 2 n` bits per trial. -/
 @[expose] def uniformFinRejectionSpec (n : ℕ) : BlockRejectionSpec (Fin n) :=
@@ -456,8 +497,12 @@ strictly below `n`. -/
 private theorem singleLaw_finCutoffSpec_some {n k : ℕ} (hnk : n ≤ 2 ^ k) (i : Fin n) :
     (finCutoffSpec n k).singleLaw (some i) = ((2 ^ k : ℕ) : ℝ≥0∞)⁻¹ := by
   let f : ℕ → Option (Fin n) := Fin.ofNat? n
-  change ((BitString.uniformList k).map (f ∘ BitString.binaryValue)) (some i) = _
-  rw [← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp,
+  have hcongr : (finCutoffSpec n k).singleLaw =
+      (BitString.uniformList k).map (f ∘ BitString.binaryValue) :=
+    PMF.map_congr_on_support _ _ _ fun w hw => by
+      simp only [finCutoffSpec, BitString.length_of_mem_support_uniformList hw, beq_self_eq_true,
+        ↓reduceIte, Function.comp_apply, f]
+  rw [hcongr, ← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp,
     PMF.map_apply_eq_of_unique _ (a₀ := ⟨i.val, i.isLt.trans_le hnk⟩) (by simp [f, i.isLt])]
   · simp [PMF.uniformOfFintype_apply]
   · intro j _ heq
@@ -591,14 +636,16 @@ theorem runTrials_dyadicFinRejectionSpec_none_le (n : ℕ) [NeZero n] (t : ℕ) 
 /-! ### Subset rejection sampling -/
 
 /-- Exact dyadic block-rejection sampler for a subset `S : Finset α` inside an indexed range
-`enum : Fin m → α`. -/
+`enum : Fin m → α`. Rejects any block whose length differs from `Nat.log 2 m + 1`. -/
 @[expose] def subsetDyadicSpec {α : Type*} [DecidableEq α] (m : ℕ) (enum : Fin m → α)
     (S : Finset α) : BlockRejectionSpec α where
   width := Nat.log 2 m + 1
   attempt w :=
-    if h : BitString.binaryValue w < m then
-      let a := enum ⟨BitString.binaryValue w, h⟩
-      if a ∈ S then some a else none
+    if w.length == Nat.log 2 m + 1 then
+      if h : BitString.binaryValue w < m then
+        let a := enum ⟨BitString.binaryValue w, h⟩
+        if a ∈ S then some a else none
+      else none
     else none
 
 private theorem singleLaw_subsetDyadicSpec_some {α : Type*} [DecidableEq α] {m : ℕ}
@@ -609,8 +656,12 @@ private theorem singleLaw_subsetDyadicSpec_some {α : Type*} [DecidableEq α] {m
   have hmk : m ≤ 2 ^ (Nat.log 2 m + 1) := (lt_dyadicSize m).le
   let g : ℕ → Option α := fun v =>
     if h : v < m then (if enum ⟨v, h⟩ ∈ S then some (enum ⟨v, h⟩) else none) else none
-  change ((BitString.uniformList (Nat.log 2 m + 1)).map (g ∘ BitString.binaryValue)) (some a) = _
-  rw [← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp]
+  have hcongr : (subsetDyadicSpec m enum S).singleLaw =
+      (BitString.uniformList (Nat.log 2 m + 1)).map (g ∘ BitString.binaryValue) :=
+    PMF.map_congr_on_support _ _ _ fun w hw => by
+      simp only [subsetDyadicSpec, BitString.length_of_mem_support_uniformList hw, beq_self_eq_true,
+        ↓reduceIte, Function.comp_apply, g]
+  rw [hcongr, ← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp]
   split_ifs with haS
   · obtain ⟨i, rfl⟩ := hcov a haS
     rw [PMF.map_apply_eq_of_unique _ (a₀ := ⟨i.val, i.isLt.trans_le hmk⟩)
@@ -662,12 +713,14 @@ theorem expectedFlips_subsetDyadicSpec {α : Type*} [DecidableEq α] {m : ℕ} {
 /-! ### Natural-predicate rejection sampling -/
 
 /-- Block-rejection specification drawing `width` fair bits and accepting their binary value `a`
-whenever `pred a = true`. -/
+whenever `pred a = true`. Rejects any block whose length differs from `width`. -/
 @[expose] def natPredRejectionSpec (width : ℕ) (pred : ℕ → Bool) : BlockRejectionSpec ℕ where
   width := width
   attempt w :=
-    let a := BitString.binaryValue w
-    if pred a then some a else none
+    if w.length == width then
+      let a := BitString.binaryValue w
+      if pred a then some a else none
+    else none
 
 /-- Every value accepted by `(natPredRejectionSpec width pred).decodeTrials trials bits` satisfies
 `pred t = true`. -/
@@ -678,19 +731,28 @@ theorem pred_of_decodeTrials_natPredRejectionSpec_eq_some {width : ℕ} {pred : 
   induction trials generalizing bits with
   | zero => simp at h
   | succ k ih =>
-    rw [BlockRejectionSpec.decodeTrials_succ] at h
-    dsimp only [natPredRejectionSpec] at h
-    split_ifs at h with hpred
-    · cases h; exact hpred
-    · exact ih h
+    by_cases hlt : bits.length < width
+    · rw [BlockRejectionSpec.decodeTrials_of_lt hlt] at h
+      cases h
+    · rw [BlockRejectionSpec.decodeTrials_succ_of_le (Nat.le_of_not_lt hlt)] at h
+      dsimp only [natPredRejectionSpec] at h
+      rw [List.length_take_of_le (Nat.le_of_not_lt hlt), beq_self_eq_true, ite_eq_left rfl] at h
+      split_ifs at h with hpred
+      · cases h
+        exact hpred
+      · exact ih h
 
 private theorem singleLaw_natPredRejectionSpec_some {width : ℕ} {pred : ℕ → Bool}
     (hlt : ∀ a, pred a = true → a < 2 ^ width) (a : ℕ) :
     (natPredRejectionSpec width pred).singleLaw (some a) =
       if pred a then ((2 ^ width : ℕ) : ℝ≥0∞)⁻¹ else 0 := by
   let g : ℕ → Option ℕ := fun v => if pred v then some v else none
-  change ((BitString.uniformList width).map (g ∘ BitString.binaryValue)) (some a) = _
-  rw [← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp]
+  have hcongr : (natPredRejectionSpec width pred).singleLaw =
+      (BitString.uniformList width).map (g ∘ BitString.binaryValue) :=
+    PMF.map_congr_on_support _ _ _ fun w hw => by
+      simp only [natPredRejectionSpec, BitString.length_of_mem_support_uniformList hw,
+        beq_self_eq_true, ↓reduceIte, Function.comp_apply, g]
+  rw [hcongr, ← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp]
   split_ifs with ha
   · rw [PMF.map_apply_eq_of_unique _ (a₀ := ⟨a, hlt a ha⟩) (by simp [g, ha])]
     · simp [PMF.uniformOfFintype_apply]
