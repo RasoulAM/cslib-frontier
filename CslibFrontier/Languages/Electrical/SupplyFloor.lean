@@ -511,7 +511,7 @@ theorem exists_rest (h : cert.check c p q L u = true) (w : ℝ) :
   exact h.1.1.1.1.2
 
 /-- The law of a constant power, continued below the floor, is Lipschitz. -/
-private theorem lipschitzWith_law (hL : L.check = true) :
+theorem lipschitzWith_law (hL : L.check = true) :
     ∃ K, LipschitzWith K fun v : ℝ => (L.maxCurrent : ℝ) + L.maxPower / max v L.floor := by
   simp only [SupplyLoad.check, Bool.and_eq_true, decide_eq_true_eq] at hL
   have hF : (0 : ℝ) < L.floor := Rat.cast_pos.2 hL.1.1
