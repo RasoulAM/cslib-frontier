@@ -65,6 +65,8 @@ reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
   compiler implementation.
 * `Cslib.Crypto.RLWE.SlotBatching.bsgsKsFactor`: key-switching noise multiplier
   `n₂ * (n₁ - 1) * d * B_d + (n₂ - 1)` for `bsgsDiag`.
+* `Cslib.Crypto.RLWE.SlotBatching.slotBlockMat`: `2 × 2` block view of a `2 ^ m × 2 ^ m` matrix
+  under `slotIndexEquiv`.
 * `Cslib.Crypto.RLWE.SlotBatching.diagPoly`: pre-rotated `(i, j)` plaintext diagonal encoding a
   per-row matrix pair `M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t)`.
 * `Cslib.Crypto.RLWE.SlotBatching.fullLinear`: full `2h × 2h` homomorphic slot linear transform
@@ -85,6 +87,11 @@ reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
   `p + τ_{2 * 2 ^ m - 1} p`.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_rowSum_poly`: plaintext column-rotation sum equals
   the per-row slot sum in every slot.
+* `Cslib.Crypto.RLWE.SlotBatching.slotBlockMat_mulVec`: action of `slotBlockMat hm A` matches
+  `A.mulVec` under `slotIndexEquiv`.
+* `Cslib.Crypto.RLWE.SlotBatching.equiv_bsgsPoly`,
+  `Cslib.Crypto.RLWE.SlotBatching.equiv_fullLinear_poly`: `RingEquiv`-parameterized plaintext BSGS
+  diagonal-sum lemmas under `τ_{5 ^ r}` and `τ_{2 * 2 ^ m - 1}` equivariance.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_bsgsPoly`: plaintext BSGS diagonal sum equals
   rowwise `Matrix.mulVec` when `n₂ * n₁ = 2 ^ m / 2`.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_fullLinear_poly`: plaintext full-linear BSGS diagonal
@@ -588,32 +595,58 @@ theorem batchEquiv_totalSum_poly {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ :
   · simp only [Fin.sum_univ_two, Fin.zero_eta, show (0 : Fin 2).rev = 1 from rfl]
   · simp only [Fin.sum_univ_two, Fin.mk_one, show (1 : Fin 2).rev = 0 from rfl, add_comm]
 
-/-- Plaintext BSGS diagonal sum evaluates rowwise `Matrix.mulVec` whenever
-`n₂ * n₁ = 2 ^ m / 2`. -/
-theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hn : n₂ * n₁ = 2 ^ m / 2)
-    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
-    (a : Negacyclic (ZMod t) (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    batchEquiv hm ζ hprim
-        (bsgsPoly (fun (i : Fin n₂) (j : Fin n₁) => diagPoly hm ζ hprim n₁ i.val j.val M) a)
+/-- `2 × 2` block view of a `2 ^ m × 2 ^ m` matrix under `slotIndexEquiv`. -/
+@[expose] def slotBlockMat {R : Type*} {m : ℕ} (hm : 1 ≤ m)
+    (A : Matrix (Fin (2 ^ m)) (Fin (2 ^ m)) R) :
+    Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) R :=
+  fun row row' => Matrix.of fun col col' =>
+    A (slotIndexEquiv hm (row, col)) (slotIndexEquiv hm (row', col'))
+
+/-- Action of the `2 × 2` block view `slotBlockMat hm A` matches `A.mulVec` under
+`slotIndexEquiv`. -/
+theorem slotBlockMat_mulVec {R : Type*} [CommRing R] {m : ℕ} (hm : 1 ≤ m)
+    (A : Matrix (Fin (2 ^ m)) (Fin (2 ^ m)) R)
+    (u : Fin 2 → Fin (2 ^ m / 2) → R) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
+    ∑ row' : Fin 2, (slotBlockMat hm A row row').mulVec (u row') col =
+      A.mulVec (fun j =>
+        let q := (slotIndexEquiv hm).symm j
+        u q.1 q.2) (slotIndexEquiv hm (row, col)) := by
+  simp only [slotBlockMat, Matrix.mulVec, dotProduct, Matrix.of_apply, ← Fintype.sum_prod_type']
+  exact Fintype.sum_equiv (slotIndexEquiv hm) _ _ fun q => by
+    simp only [Equiv.symm_apply_apply]
+
+/-- Plaintext BSGS diagonal sum evaluates rowwise `Matrix.mulVec` for any `RingEquiv` satisfying
+`τ_{5 ^ r}` column-rotation equivariance whenever `n₂ * n₁ = 2 ^ m / 2`. -/
+theorem equiv_bsgsPoly {R : Type*} [CommRing R] {m n₁ n₂ : ℕ}
+    (e : Negacyclic R (2 ^ m) ≃+* (Fin 2 → Fin (2 ^ m / 2) → R))
+    (he_rot : ∀ (r : ℕ) (a : Negacyclic R (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)),
+      e (galoisAutomorph (5 ^ r) (Odd.pow odd_five) a) row col = e a row (rotCol r col))
+    (hn : n₂ * n₁ = 2 ^ m / 2)
+    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) R)
+    (a : Negacyclic R (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
+    e (bsgsPoly (fun (i : Fin n₂) (j : Fin n₁) => e.symm fun r c =>
+        M r (rotCol (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) c) (rotCol j.val c)) a)
         row col =
-      (M row).mulVec (fun c => batchEquiv hm ζ hprim a row c) col := by
-  have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt (Nat.zero_lt_of_lt col.isLt)⟩
+      (M row).mulVec (fun c => e a row c) col := by
+  have hpos : 0 < 2 ^ m / 2 := Nat.zero_lt_of_lt col.isLt
+  have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt hpos⟩
   have hterm (i : Fin n₂) (j : Fin n₁) :
-      batchEquiv hm ζ hprim
-          (galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five)
-              (diagPoly hm ζ hprim n₁ i.val j.val M) *
-            galoisAutomorph (5 ^ (i.val * n₁ + j.val)) (Odd.pow odd_five) a) row col =
+      e (galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five)
+            (e.symm fun r c =>
+              M r (rotCol (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) c) (rotCol j.val c)) *
+          galoisAutomorph (5 ^ (i.val * n₁ + j.val)) (Odd.pow odd_five) a) row col =
         M row col (rotCol (i.val * n₁ + j.val) col) *
-          batchEquiv hm ζ hprim a row (rotCol (i.val * n₁ + j.val) col) := by
-    simp only [map_mul, Pi.mul_apply, batchEquiv_galois_five_pow, diagPoly,
-      RingEquiv.apply_symm_apply, rotCol_add]
-    congr 2; apply Fin.ext; rw [rotCol_val]
-    have hrem : (i.val * n₁) % (2 ^ m / 2) < 2 ^ m / 2 := Nat.mod_lt _ (Nat.zero_lt_of_lt col.isLt)
+          e a row (rotCol (i.val * n₁ + j.val) col) := by
+    simp only [map_mul, Pi.mul_apply, he_rot, RingEquiv.apply_symm_apply, rotCol_add]
+    congr 2
+    apply Fin.ext
+    rw [rotCol_val]
+    have hrem : (i.val * n₁) % (2 ^ m / 2) < 2 ^ m / 2 := Nat.mod_lt _ hpos
     have hdiv : i.val * n₁ + (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) =
         (i.val * n₁ / (2 ^ m / 2) + 1) * (2 ^ m / 2) := by
       have := Nat.div_add_mod (i.val * n₁) (2 ^ m / 2)
-      rw [add_mul, one_mul, mul_comm (i.val * n₁ / (2 ^ m / 2))]; omega
+      rw [add_mul, one_mul, mul_comm (i.val * n₁ / (2 ^ m / 2))]
+      omega
     rw [← Nat.add_assoc, Nat.add_assoc col.val, hdiv, Nat.add_mul_mod_self_right,
       Nat.mod_eq_of_lt col.isLt]
   rw [bsgsPoly, map_sum, Finset.sum_apply, Finset.sum_apply]
@@ -621,8 +654,8 @@ theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) 
     ← Fintype.sum_prod_type']
   have heq : (∑ p : Fin n₂ × Fin n₁,
         M row col (rotCol (p.1.val * n₁ + p.2.val) col) *
-          batchEquiv hm ζ hprim a row (rotCol (p.1.val * n₁ + p.2.val) col)) =
-      ∑ k : Fin (2 ^ m / 2), M row col (col + k) * batchEquiv hm ζ hprim a row (col + k) := by
+          e a row (rotCol (p.1.val * n₁ + p.2.val) col)) =
+      ∑ k : Fin (2 ^ m / 2), M row col (col + k) * e a row (col + k) := by
     refine Fintype.sum_equiv (finProdFinEquiv.trans (finCongr hn)) _ _ fun p => ?_
     have hcol : rotCol (p.1.val * n₁ + p.2.val) col =
         col + (finProdFinEquiv.trans (finCongr hn)) p := by
@@ -633,6 +666,54 @@ theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) 
     rw [hcol]
   rw [heq, Matrix.mulVec, dotProduct]
   exact Fintype.sum_equiv (Equiv.addLeft col) _ _ fun _ => rfl
+
+/-- Plaintext full-linear BSGS diagonal sum over `ZMod q` evaluates the `2 × 2` block
+`Matrix.mulVec` for any `RingEquiv` satisfying `τ_{5 ^ r}` and `τ_{2 * 2 ^ m - 1}` equivariance
+whenever `n₂ * n₁ = 2 ^ m / 2`. -/
+theorem equiv_fullLinear_poly {m q n₁ n₂ : ℕ}
+    (e : Negacyclic (ZMod q) (2 ^ m) ≃+* (Fin 2 → Fin (2 ^ m / 2) → ZMod q))
+    (he_rot : ∀ (r : ℕ) (a : Negacyclic (ZMod q) (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)),
+      e (galoisAutomorph (5 ^ r) (Odd.pow odd_five) a) row col = e a row (rotCol r col))
+    (he_swap : ∀ (a : Negacyclic (ZMod q) (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)),
+      e (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) a) row col =
+        e a row.rev col)
+    (hn : n₂ * n₁ = 2 ^ m / 2)
+    (M : Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod q))
+    (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (hSame_mod : ∀ i j, castPoly (q := q) (diagSame i j) = e.symm fun r c =>
+      M r r (rotCol (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) c) (rotCol j.val c))
+    (hCross_mod : ∀ i j, castPoly (q := q) (diagCross i j) = e.symm fun r c =>
+      M r r.rev (rotCol (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) c) (rotCol j.val c))
+    (p : Negacyclic ℤ (2 ^ m)) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod q)
+    (hp : castPoly (q := q) p = e.symm u)
+    (row : Fin 2) (col : Fin (2 ^ m / 2)) :
+    e (castPoly (q := q) (bsgsPoly diagSame p +
+        bsgsPoly diagCross (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p)))
+        row col =
+      ∑ row' : Fin 2, (M row row').mulVec (u row') col := by
+  rw [map_add, castPoly, mapPoly_bsgsPoly, mapPoly_bsgsPoly, mapPoly_galoisAutomorph, hp,
+    map_add, Pi.add_apply, Pi.add_apply,
+    show (fun i j => mapPoly (Int.castRingHom (ZMod q)) (diagSame i j)) = fun i j =>
+      e.symm fun r c => M r r (rotCol (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) c) (rotCol j.val c)
+      from funext fun i => funext fun j => hSame_mod i j,
+    show (fun i j => mapPoly (Int.castRingHom (ZMod q)) (diagCross i j)) = fun i j =>
+      e.symm fun r c => M r r.rev (rotCol (2 ^ m / 2 - (i.val * n₁) % (2 ^ m / 2)) c)
+        (rotCol j.val c) from funext fun i => funext fun j => hCross_mod i j,
+    equiv_bsgsPoly e he_rot hn, equiv_bsgsPoly e he_rot hn]
+  simp only [he_swap, RingEquiv.apply_symm_apply]
+  fin_cases row <;> simp [Fin.sum_univ_two, Fin.rev, add_comm]
+
+/-- Plaintext BSGS diagonal sum evaluates rowwise `Matrix.mulVec` whenever
+`n₂ * n₁ = 2 ^ m / 2`. -/
+theorem batchEquiv_bsgsPoly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
+    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hn : n₂ * n₁ = 2 ^ m / 2)
+    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
+    (a : Negacyclic (ZMod t) (2 ^ m)) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
+    batchEquiv hm ζ hprim
+        (bsgsPoly (fun (i : Fin n₂) (j : Fin n₁) => diagPoly hm ζ hprim n₁ i.val j.val M) a)
+        row col =
+      (M row).mulVec (fun c => batchEquiv hm ζ hprim a row c) col :=
+  equiv_bsgsPoly (batchEquiv hm ζ hprim) (batchEquiv_galois_five_pow hm ζ hprim) hn M a row col
 
 /-- Plaintext full-linear BSGS diagonal sum equals the `2 × 2` block `Matrix.mulVec` over
 `batchEquiv` slots when `n₂ * n₁ = 2 ^ m / 2`. -/
@@ -650,18 +731,9 @@ theorem batchEquiv_fullLinear_poly {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 
     batchEquiv hm ζ hprim (castPoly (q := t) (bsgsPoly diagSame p +
         bsgsPoly diagCross (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) p)))
         row col =
-      ∑ row' : Fin 2, (M row row').mulVec (u row') col := by
-  rw [map_add, castPoly, mapPoly_bsgsPoly, mapPoly_bsgsPoly, mapPoly_galoisAutomorph, hp,
-    map_add, Pi.add_apply, Pi.add_apply,
-    show (fun i j => castPoly (q := t) (diagSame i j)) =
-      fun i j => diagPoly hm ζ hprim n₁ i.val j.val (fun r => M r r) from
-      funext fun i => funext fun j => hSame_mod i j,
-    show (fun i j => castPoly (q := t) (diagCross i j)) =
-      fun i j => diagPoly hm ζ hprim n₁ i.val j.val (fun r => M r r.rev) from
-      funext fun i => funext fun j => hCross_mod i j,
-    batchEquiv_bsgsPoly hm ζ hprim hn, batchEquiv_bsgsPoly hm ζ hprim hn]
-  simp only [batchEquiv_galois_swap, RingEquiv.apply_symm_apply]
-  fin_cases row <;> simp [Fin.sum_univ_two, Fin.rev, add_comm]
+      ∑ row' : Fin 2, (M row row').mulVec (u row') col :=
+  equiv_fullLinear_poly (batchEquiv hm ζ hprim) (batchEquiv_galois_five_pow hm ζ hprim)
+    (batchEquiv_galois_swap hm ζ hprim) hn M diagSame diagCross hSame_mod hCross_mod p u hp row col
 
 /-! ### BFV and BGV Slotwise Decryption Correctness -/
 
