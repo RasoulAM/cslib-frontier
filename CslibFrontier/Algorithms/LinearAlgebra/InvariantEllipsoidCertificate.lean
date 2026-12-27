@@ -82,6 +82,17 @@ variable {n m : ℕ} (G : SectorLoop n m)
 @[expose] noncomputable def affine (r : List ℚ) (x : Fin n → ℝ) (w : Fin m → ℝ) : ℝ :=
   formEval r (Fin.append (Fin.append x w) fun _ : Fin 1 => 1)
 
+/-- The row of the affine function with the coefficients `a j` of the states, `b k` of the inputs
+and the constant `e`. -/
+@[expose] def affineRow (n m : ℕ) (a b : ℕ → ℚ) (e : ℚ) : List ℚ :=
+  (List.ofFn fun j : Fin n => a j) ++ (List.ofFn fun k : Fin m => b k) ++ [e]
+
+theorem affine_affineRow (a b : ℕ → ℚ) (e : ℚ) (x : Fin n → ℝ) (w : Fin m → ℝ) :
+    affine (affineRow n m a b e) x w =
+      ∑ j : Fin n, (a j : ℝ) * x j + ∑ k : Fin m, (b k : ℝ) * w k + e := by
+  rw [affine, formEval, Fin.sum_univ_add, Fin.sum_univ_add]
+  simp [affineRow, List.getD_eq_getElem?_getD, List.getElem?_append]
+
 /-- Affine functions given by rows, as a continuous linear map and a constant. -/
 theorem exists_affine_eq {o : ℕ} (r : Fin o → List ℚ) :
     ∃ (a : Fin o → ℝ) (K : ((Fin n → ℝ) × (Fin m → ℝ)) →L[ℝ] (Fin o → ℝ)),

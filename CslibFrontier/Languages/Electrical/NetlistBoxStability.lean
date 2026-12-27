@@ -795,7 +795,7 @@ theorem admits_iff_forall_getD {θ : List ℚ} : D.Admits θ ↔ D.length = θ.l
 
 /-- Two instances of a declaration vary from each other in the declared branches, with values in the
 ranges if the second one is admitted. -/
-private theorem variesTo_substitute (θ₀ : List ℚ) {θ : List ℚ} (hθ : D.Admits θ) :
+theorem variesTo_substitute (θ₀ : List ℚ) {θ : List ℚ} (hθ : D.Admits θ) :
     (D.substitute θ₀ P).netlist.VariesTo (D.valueRanges P)
         (fun b => (P.branchNames[b]?.bind (D.valueOf θ)).getD 0) (D.substitute θ P).netlist ∧
       ∀ r ∈ D.valueRanges P, r.lo ≤ (P.branchNames[r.branch]?.bind (D.valueOf θ)).getD 0 ∧
