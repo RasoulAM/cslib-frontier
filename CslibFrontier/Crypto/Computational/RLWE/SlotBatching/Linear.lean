@@ -311,20 +311,10 @@ private theorem abs_sub_nat_bound {d B₁ B₂ : ℕ} {a b : Negacyclic ℤ d}
   rw [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add]
   exact (abs_sub _ _).trans (add_le_add (ha i) (hb i))
 
-private theorem bsgsPoly_add {R : Type*} [CommRing R] {m n₁ n₂ : ℕ}
-    (d : Fin n₂ → Fin n₁ → Negacyclic R (2 ^ m)) (p₁ p₂ : Negacyclic R (2 ^ m)) :
-    bsgsPoly d (p₁ + p₂) = bsgsPoly d p₁ + bsgsPoly d p₂ := by
-  simp only [bsgsPoly, map_add, mul_add, Finset.sum_add_distrib]
-
 private theorem bsgsPoly_sub {R : Type*} [CommRing R] {m n₁ n₂ : ℕ}
     (d : Fin n₂ → Fin n₁ → Negacyclic R (2 ^ m)) (p₁ p₂ : Negacyclic R (2 ^ m)) :
     bsgsPoly d (p₁ - p₂) = bsgsPoly d p₁ - bsgsPoly d p₂ := by
   simp only [bsgsPoly, map_sub, mul_sub, Finset.sum_sub_distrib]
-
-private theorem bsgsPoly_zsmul {m n₁ n₂ : ℕ} (c : ℤ)
-    (d : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (p : Negacyclic ℤ (2 ^ m)) :
-    bsgsPoly d (c • p) = c • bsgsPoly d p := by
-  simp only [bsgsPoly, map_zsmul, mul_smul_comm, Finset.smul_sum]
 
 /-- Coefficientwise `ℓ_∞` bound for `bsgsPoly` from bounds on its diagonals and input. -/
 theorem abs_bsgsPoly_le {m n₁ n₂ B_d B_p : ℕ}

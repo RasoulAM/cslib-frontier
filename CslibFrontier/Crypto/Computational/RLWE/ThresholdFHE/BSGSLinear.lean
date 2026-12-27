@@ -15,7 +15,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 public import CslibFrontier.Init
 
 import CslibFrontier.Foundations.NumberTheory.Primality.Pratt
-import Mathlib.Basic.Real.Basic -- shake: keep
+import CslibFrontier.Probability.PMF.Support
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
@@ -27,23 +27,29 @@ Composes 1-round collective automorphism keys (`ThresholdFHE.collectiveAutKey`) 
 giant-step packed diagonal linear transforms (`bsgsDiag`), 1-round smudged additive `n`-of-`n` and
 `(k + 1)`-of-`n` Shamir threshold decryption across BFV, BGV, and CKKS, and unconditional
 `Q`-query smudging simulation (background: [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
-[BrakerskiGentryVaikuntanathan2014], [CheonKimKimSong2017], [FanVercauteren2012], [Shamir1979]):
+[BrakerskiGentryVaikuntanathan2014], [CheonKimKimSong2017], [FanVercauteren2012],
+[GentryHaleviSmart2012], [Shamir1979]):
 
 1. **Collective-key BSGS phase and noise (`collectiveBsgsDiag_phase_and_noise_le`)**: aggregates
    `n` parties' `collectiveAutKeyShare` shares under additive secret sharing `s = ∑ i, s_share i`
    via `isKSK_collectiveAutKey` (no single party ever holds `s`) and feeds the resulting keys into
-   `SlotBatching.bsgsDiag_phase_and_noise_le` with `B_ksk := n * B_e`. Key-switching and gadget
-   hypotheses are guarded sharply by `0 < n₁ → 0 < n₂ → (1 < n₁ ∨ 1 < n₂) →`, `0 < n₂ → 1 < n₁ →`,
-   and `0 < n₁ → 1 < n₂ →`; at `n₁ = 0 ∨ n₂ = 0` or `n₁ = n₂ = 1`, zero key switching occurs.
+   `SlotBatching.bsgsDiag_phase_and_noise_le` with `B_ksk := n * B_e` (`B_e` per-party share error
+   bound; `n * B_e` summed unscaled KSK-entry error bound). `hq` is guarded by
+   `n ≠ 0 → 0 < n₁ → 0 < n₂ → (1 < n₁ ∨ 1 < n₂) →`, `hdiag` by `n ≠ 0 → 1 < n₁ →`, and the
+   rotation-key share hypotheses by `0 < n₂ →` / `0 < n₁ →` and `j.val ≠ 0 →`; at `n = 0`,
+   `n₁ = 0 ∨ n₂ = 0`, or `n₁ = n₂ = 1`, zero key switching occurs.
 2. **Additive `n`-of-`n` and `(k + 1)`-of-`n` Shamir threshold decryption**: pairs `bsgsDiag`
    under collective rotation keys with `batchEquiv_bsgsPoly` and `bfvDecrypt` / `bgvDecrypt` /
-   `ckksDecrypt` (additive `n`-of-`n`) or `shamirBfvDecrypt` / `shamirBgvDecrypt` /
-   `ckksShamirDecrypt` (any committee `S` of size `k + 1 ≤ S.card`, with exact `(n!) ^ 2`-scaled
-   Lagrange reconstruction and `Nat.Coprime (Nat.factorial n) t` for BFV/BGV).
+   `ckksDecrypt` (additive `n`-of-`n`, delegating integer-representative BFV decryption to
+   `bfv_decrypt_correct_int_of_sum`) or `shamirBfvDecrypt` / `shamirBgvDecrypt` /
+   `ckksShamirDecrypt` (any committee `S` of size `k + 1 ≤ S.card`, delegating BFV to
+   `shamirBfvDecrypt_correct_int`, with exact `(n!) ^ 2`-scaled Lagrange reconstruction and
+   `Nat.Coprime (Nat.factorial n) t` for BFV/BGV).
 3. **`Q`-query smudging simulation**: composes `collectiveBsgsDiag_phase_and_noise_le` with
    `partialDecrypt_multi_closeTo` (additive proper coalition `C ≠ Finset.univ`) and
    `multiShamir_closeTo` (Shamir bounded coalition `C ⊆ L`, `L.card = k`) over arbitrary
-   `scale : ℕ`, covering BFV (`scale = 1`), BGV (`scale = t`), and CKKS (`scale = 1`) uniformly.
+   `scale : ℕ`, covering BFV (`scale = 1`), BGV (`scale = t`), and CKKS (`scale = 1`) uniformly
+   with respect to the unreduced target phase `castPoly (bsgsPoly diagPt (msgs r))`.
 
 ## Scope
 
@@ -52,11 +58,27 @@ giant-step packed diagonal linear transforms (`bsgsDiag`), 1-round smudged addit
   pre-generated honest `collectiveAutKeyShare` rotation keys (semi-honest static corruptions).
   `bsgsDiag`'s unmemoized `Fin`-indexed lambdas recompute `rotStep` values under direct evaluation;
   no asymptotic runtime claim is proved.
+* Simulation-model boundaries:
+  1. Both `threshold_bsgsDiag_partialDecrypt_multi_closeTo` and
+     `shamir_bsgsDiag_multiShamir_closeTo` hand the simulator the **unreduced** integer target
+     phase `castPoly (bsgsPoly diagPt (msgs r))` rather than `bfvAdditiveSim`/`bgvAdditiveSim`'s
+     reduced mod-`t` plaintext lift, so mod-`t` carries are not absorbed into `errs_out` and these
+     bounds alone do not give plaintext-only BGV or `t ∤ q` BFV simulation.
+  2. `multiAdditiveReal` and `multiShamirReal` draw a fresh uniform sharing of `∑ i, s_share i`
+     independent of the fixed `s_share` used to build `babyShares`/`giantShares`, and omit
+     `s_share`, `babyShares`, and `giantShares` from the view (joint key-share and decryption
+     simulation is out of scope).
+  3. `multiAdditiveSim` and `multiShamirSim` are `noncomputable` ideal `PMF`s with no PPT witness.
+  4. All four Shamir theorems pair `n`-of-`n` additive-share `collectiveAutKey` generation with a
+     separate `shamirShare` of `∑ j, s_share j` (no Shamir-to-additive conversion or
+     `(k + 1)`-of-`n` key generation is modeled).
 * Malicious key-share proofs, adaptive corruptions, multi-level rescaling, computational RLWE
   security, and swapped-row `fullLinear` composition are out of scope.
-* Closed witnesses cover additive `n = 2` (`W1a`), Shamir `2`-of-`3` (`W1b`) across BGV, BFV,
-  CKKS, and `Q = 1` smudging `< 1`, rotation-free / empty-factor / `Q = 0` boundaries (`W2`), and
-  a closed negative full-corruption witness proving exact `Game.advantage = 1` (`W3`).
+* Closed witnesses cover additive `n = 2` (`W1a`, simultaneous `B_sm = 35000`), Shamir `2`-of-`3`
+  (`W1b`, simultaneous `B_sm = 2000000`) across BGV, BFV, CKKS, and `Q = 1` smudging `< 1` at
+  `scale = 1` (CKKS at `ε_diag = 0, B_err = 0`), rotation-free / empty-factor / `Q = 0` boundaries
+  (`W2`), and a closed negative full-corruption witness comparing real `bsgsDiag` against a
+  zero-secret `multiAdditiveReal` baseline (`Game.advantage = 1` for all `B_sm`, `W3`).
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -91,6 +113,9 @@ Background references only.
   Numbers*][CheonKimKimSong2017], ASIACRYPT 2017, LNCS 10624, pp. 409–437, Springer, 2017.
 * [J. Fan and F. Vercauteren, *Somewhat Practical Fully Homomorphic
   Encryption*][FanVercauteren2012], Cryptology ePrint Archive, Paper 2012/144, 2012.
+* [C. Gentry, S. Halevi, and N. P. Smart, *Fully Homomorphic Encryption with Polylog
+  Overhead*][GentryHaleviSmart2012], Advances in Cryptology – EUROCRYPT 2012, LNCS 7237,
+  pp. 465–482, Springer, 2012.
 * [A. Shamir, *How to Share a Secret*][Shamir1979], Communications of the ACM 22(11), 1979,
   pp. 612–613.
 -/
@@ -106,50 +131,83 @@ public section
 
 /-! ### 1. Collective-Key BSGS Phase and Noise Bound -/
 
-private theorem bsgsPoly_zsmul_add {m n₁ n₂ : ℕ}
-    (d : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (c : ℤ) (a b : Negacyclic ℤ (2 ^ m)) :
-    bsgsPoly d (c • a + b) = c • bsgsPoly d a + bsgsPoly d b := by
-  simp only [bsgsPoly, map_add, map_zsmul, mul_add, mul_smul_comm, Finset.sum_add_distrib,
-    Finset.smul_sum]
-
 private theorem bsgsDiag_single_phase {m q : ℕ} (b ℓ : ℕ)
     (bK gK : Fin 1 → KeySwitchKey (2 ^ m) q ℓ) (d : Fin 1 → Fin 1 → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) (s : Negacyclic (ZMod q) (2 ^ m)) (v : Negacyclic ℤ (2 ^ m))
     (hph : ct.phase s = castPoly v) :
     (bsgsDiag b ℓ 1 1 bK gK d ct).phase s = castPoly (bsgsPoly d v) := by
-  have hp1 : Nat.powMod 5 0 (2 * 2 ^ m) = 1 := by
-    have : 1 < 2 * 2 ^ m := by linarith [Nat.one_le_two_pow (n := m)]
-    simp [Nat.powMod, Nat.mod_eq_of_lt this]
   have hmul_eq : bsgsDiag b ℓ 1 1 bK gK d ct = ct.mulConst (castPoly (d 0 0)) := by
-    simp only [bsgsDiag, rotStep, Fin.sum_univ_one, Fin.val_zero, zero_mul, ↓reduceIte]
+    simp only [bsgsDiag, Fin.sum_univ_one, Fin.val_zero, zero_mul, rotStep_zero]
   rw [hmul_eq, Ciphertext.phase_mulConst, hph, ← map_mul]
-  simp only [bsgsPoly, Fin.sum_univ_one, Fin.val_zero, zero_mul, add_zero, hp1,
-    galoisAutomorph_one]
+  simp only [bsgsPoly, Fin.sum_univ_one, Fin.val_zero, zero_mul, add_zero,
+    galoisAutomorph_powMod_five, pow_zero, galoisAutomorph_one]
+
+private theorem rotStep_collective_zero_phase {m q b ℓ : ℕ}
+    (a : Fin ℓ → Negacyclic (ZMod q) (2 ^ m)) (sh : Fin 0 → KeySwitchKey (2 ^ m) q ℓ)
+    (r : ℕ) (ct : Ciphertext (2 ^ m) q) :
+    (rotStep b ℓ r (collectiveAutKey a sh) ct).phase 0 =
+      galoisAutomorph (Nat.powMod 5 r (2 * 2 ^ m)) (odd_powMod_five m r) (ct.phase 0) := by
+  by_cases hr : r = 0
+  · subst hr
+    simp only [rotStep_zero, galoisAutomorph_powMod_five, pow_zero, galoisAutomorph_one]
+  · simp only [rotStep, hr, ↓reduceIte, automorphKeySwitch, keySwitch, keySwitchWith,
+      collectiveAutKey, Finset.univ_eq_empty, Finset.sum_empty, mul_zero, Finset.sum_const_zero,
+      sub_zero, Ciphertext.phase, Ciphertext.mapAut]
+
+private theorem bsgsDiag_collective_zero_phase {m q b ℓ n₁ n₂ : ℕ}
+    (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
+    (babyShares : Fin n₁ → Fin 0 → KeySwitchKey (2 ^ m) q ℓ)
+    (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
+    (giantShares : Fin n₂ → Fin 0 → KeySwitchKey (2 ^ m) q ℓ)
+    (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (ct : Ciphertext (2 ^ m) q) (v : Negacyclic ℤ (2 ^ m)) (hph0 : ct.body = castPoly v) :
+    (bsgsDiag b ℓ n₁ n₂ (fun j => collectiveAutKey (a_baby j) (babyShares j))
+      (fun j => collectiveAutKey (a_giant j) (giantShares j)) diagPt ct).phase 0 =
+        castPoly (bsgsPoly diagPt v) := by
+  simp only [bsgsDiag, bsgsPoly, Ciphertext.phase, mul_zero, sub_zero]
+  simp_rw [show ∀ (i : Fin n₂) (c : Ciphertext (2 ^ m) q),
+      (rotStep b ℓ (i.val * n₁) (collectiveAutKey (a_giant i) (giantShares i)) c).body =
+        galoisAutomorph (5 ^ (i.val * n₁)) (Odd.pow odd_five) c.body
+      from fun i c => by simpa only [Ciphertext.phase, mul_zero, sub_zero,
+        galoisAutomorph_powMod_five] using
+        rotStep_collective_zero_phase (a_giant i) (giantShares i) (i.val * n₁) c]
+  simp only [Ciphertext.mulConst, map_sum, map_mul,
+    show ∀ (j : Fin n₁), (rotStep b ℓ j.val (collectiveAutKey (a_baby j) (babyShares j)) ct).body
+        = galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) (castPoly v)
+      from fun j => by simpa only [Ciphertext.phase, mul_zero, sub_zero, hph0,
+        galoisAutomorph_powMod_five] using
+        rotStep_collective_zero_phase (a_baby j) (babyShares j) j.val ct,
+    ← mapPoly_galoisAutomorph, galoisAutomorph_comp]
+  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by
+    simp only [castPoly, galoisAutomorph_powMod_five, ← pow_add]
 
 /-- Aggregating honest `collectiveAutKeyShare` shares under additive secret sharing
-`s = ∑ i : Fin n, s_share i` yields a valid base-`2 ^ b` BSGS evaluation `bsgsDiag` with
-key-switching error bounded by `n * B_e` per party share. Requires no `[NeZero q]` and skips all
-key-switching hypotheses whenever `n₁ = 0`, `n₂ = 0`, or `n₁ = n₂ = 1`. -/
+`s = ∑ i : Fin n, s_share i` yields a valid base-`2 ^ b` BSGS evaluation `bsgsDiag`, where `B_e`
+bounds each party's share error, `n * B_e` bounds the summed unscaled KSK-entry error, and `e_ks`
+is bounded by `bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e))`. Requires
+no `[NeZero q]` and skips key-switching hypotheses whenever `n = 0`, `n₁ = 0`, `n₂ = 0`, or
+`n₁ = n₂ = 1` (and guards `hdiag` by `n ≠ 0 → 1 < n₁ →`, using a finite maximum on
+`n₁ = 1, 1 < n₂` where `bsgsKsFactor` ignores `B_d`). -/
 theorem collectiveBsgsDiag_phase_and_noise_le {m q n n₁ n₂ : ℕ}
     (b ℓ η B_e B_d : ℕ)
-    (hq : 0 < n₁ → 0 < n₂ → (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
+    (hq : n ≠ 0 → 0 < n₁ → 0 < n₂ → (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
     (s_share : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 0 < n₂ → 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : 0 < n₂ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare η b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun k => castPoly (e_baby i j k)))
-    (he_baby : 0 < n₂ → 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_baby : 0 < n₂ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 0 < n₁ → 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : 0 < n₁ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare η b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun k => castPoly (e_giant i j k)))
-    (he_giant : 0 < n₁ → 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_giant : 0 < n₁ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
-    (hdiag : (1 < n₁ ∨ 1 < n₂) → ∀ i j l, |(diagPt i j).coeffs l| ≤ (B_d : ℤ))
+    (hdiag : n ≠ 0 → 1 < n₁ → ∀ i j l, |(diagPt i j).coeffs l| ≤ (B_d : ℤ))
     (ct : Ciphertext (2 ^ m) q) (v : Negacyclic ℤ (2 ^ m))
     (hph : 0 < n₁ → 0 < n₂ → ct.phase (∑ i : Fin n, s_share i) = castPoly v) :
     let babyKeys := fun j => collectiveAutKey (a_baby j) (babyShares j)
@@ -159,78 +217,87 @@ theorem collectiveBsgsDiag_phase_and_noise_le {m q n n₁ n₂ : ℕ}
         castPoly (bsgsPoly diagPt v + (η : ℤ) • e_ks) ∧
       ∀ l : Fin (2 ^ m), |e_ks.coeffs l| ≤
         ((bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e)) : ℕ) : ℤ) := by
-  rcases Nat.eq_zero_or_pos n₁ with rfl | hn₁
-  · exact ⟨0, by simp [bsgsDiag, bsgsPoly, Ciphertext.phase], fun _ => by
-      simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
-      exact Int.natCast_nonneg _⟩
-  rcases Nat.eq_zero_or_pos n₂ with rfl | hn₂
-  · exact ⟨0, by simp [bsgsDiag, bsgsPoly, Ciphertext.phase], fun _ => by
-      simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
-      exact Int.natCast_nonneg _⟩
+  have h0_bd (B : ℕ) (l : Fin (2 ^ m)) : |(0 : Negacyclic ℤ (2 ^ m)).coeffs l| ≤ (B : ℤ) := by
+    simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
+    exact Int.natCast_nonneg B
+  by_cases h12 : n₁ = 0 ∨ n₂ = 0
+  · exact ⟨0, by rcases h12 with rfl | rfl <;> simp [bsgsDiag, bsgsPoly, Ciphertext.phase], h0_bd _⟩
+  push Not at h12
+  have ⟨hn₁, hn₂⟩ : 0 < n₁ ∧ 0 < n₂ := ⟨Nat.pos_of_ne_zero h12.1, Nat.pos_of_ne_zero h12.2⟩
+  rcases Nat.eq_zero_or_pos n with rfl | hn_pos
+  · have hph0 : ct.body = castPoly v := by
+      simpa only [Finset.univ_eq_empty, Finset.sum_empty, Ciphertext.phase, mul_zero, sub_zero]
+        using hph hn₁ hn₂
+    exact ⟨0, by simpa only [Finset.univ_eq_empty, Finset.sum_empty, smul_zero, add_zero] using
+      bsgsDiag_collective_zero_phase a_baby babyShares a_giant giantShares diagPt ct v hph0,
+      h0_bd _⟩
   by_cases hrot : 1 < n₁ ∨ 1 < n₂
-  · have ⟨hq_pos, hq_le⟩ := hq hn₁ hn₂ hrot
+  · have hn0 : n ≠ 0 := hn_pos.ne'
+    have ⟨hq_pos, hq_le⟩ := hq hn0 hn₁ hn₂ hrot
     have : NeZero q := ⟨hq_pos.ne'⟩
     have hbaby (j : Fin n₁) (hj : j.val ≠ 0) := isKSK_collectiveAutKey η b (5 ^ j.val)
       (Odd.pow odd_five) (a_baby j) s_share (fun i => e_baby i j) (babyShares j)
-      (hshares_baby hn₂ (Nat.lt_of_le_of_lt (Nat.pos_of_ne_zero hj) j.isLt) j hj)
-      (fun i => he_baby hn₂ (Nat.lt_of_le_of_lt (Nat.pos_of_ne_zero hj) j.isLt) i j hj)
-    have hgiant (j : Fin n₂) (hj : j.val * n₁ ≠ 0) :=
-      have hnz : j.val ≠ 0 := fun hz => hj (by simp [hz])
-      isKSK_collectiveAutKey η b (5 ^ (j.val * n₁)) (Odd.pow odd_five) (a_giant j) s_share
-        (fun i => e_giant i j) (giantShares j)
-        (hshares_giant hn₁ (Nat.lt_of_le_of_lt (Nat.pos_of_ne_zero hnz) j.isLt) j hnz)
-        (fun i => he_giant hn₁ (Nat.lt_of_le_of_lt (Nat.pos_of_ne_zero hnz) j.isLt) i j hnz)
-    refine bsgsDiag_phase_and_noise_le b ℓ n₁ n₂ η (n * B_e) B_d hq_le (∑ i, s_share i)
-      (fun j => collectiveAutKey (a_baby j) (babyShares j))
+      (hshares_baby hn₂ j hj) (fun i => he_baby hn₂ i j hj)
+    have hgiant (j : Fin n₂) (hj : j.val * n₁ ≠ 0) := isKSK_collectiveAutKey η b (5 ^ (j.val * n₁))
+      (Odd.pow odd_five) (a_giant j) s_share (fun i => e_giant i j) (giantShares j)
+      (hshares_giant hn₁ j fun hz => hj (by simp [hz]))
+      (fun i => he_giant hn₁ i j fun hz => hj (by simp [hz]))
+    let B_d' : ℕ := if 1 < n₁ then B_d else
+      Finset.univ.sup fun p : Fin n₂ × Fin n₁ × Fin (2 ^ m) =>
+        ((diagPt p.1 p.2.1).coeffs p.2.2).natAbs
+    have hdiag' : ∀ i j l, |(diagPt i j).coeffs l| ≤ (B_d' : ℤ) := fun i j l => by
+      by_cases h1 : 1 < n₁
+      · simpa only [B_d', ite_eq_left h1] using hdiag hn0 h1 i j l
+      · simp only [B_d', ite_eq_right h1]
+        rw [Int.abs_eq_natAbs]
+        exact_mod_cast Finset.le_sup (f := fun p : Fin n₂ × Fin n₁ × Fin (2 ^ m) =>
+          ((diagPt p.1 p.2.1).coeffs p.2.2).natAbs) (Finset.mem_univ (i, j, l))
+    have hfac : bsgsKsFactor (2 ^ m) n₁ n₂ B_d' = bsgsKsFactor (2 ^ m) n₁ n₂ B_d := by
+      by_cases h1 : 1 < n₁
+      · simp [B_d', h1]
+      · simp [bsgsKsFactor, show n₁ - 1 = 0 by omega]
+    simpa only [hfac] using bsgsDiag_phase_and_noise_le b ℓ n₁ n₂ η (n * B_e) B_d' hq_le
+      (∑ i, s_share i) (fun j => collectiveAutKey (a_baby j) (babyShares j))
       (fun j k => if j.val = 0 then 0 else ∑ i : Fin n, e_baby i j k)
       (fun j hj => by simpa only [ite_eq_right hj] using (hbaby j hj).1)
-      (fun j k l => by
-        by_cases hj : j.val = 0
-        · simp only [ite_eq_left hj, Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
-          exact Int.natCast_nonneg _
-        · simpa only [ite_eq_right hj, Nat.cast_mul] using (hbaby j hj).2 k l)
+      (fun j k l => if hj : j.val = 0 then by simpa only [ite_eq_left hj] using h0_bd _ l
+        else by simpa only [ite_eq_right hj, Nat.cast_mul] using (hbaby j hj).2 k l)
       (fun j => collectiveAutKey (a_giant j) (giantShares j))
       (fun j k => if j.val = 0 then 0 else ∑ i : Fin n, e_giant i j k)
       (fun j hj => by
-        have hnz : j.val ≠ 0 := fun hz => hj (by simp [hz])
-        simpa only [ite_eq_right hnz] using (hgiant j hj).1)
-      (fun j k l => by
-        by_cases hj : j.val = 0
-        · simp only [ite_eq_left hj, Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
-          exact Int.natCast_nonneg _
-        · simpa only [ite_eq_right hj, Nat.cast_mul] using
-            (hgiant j (Nat.mul_ne_zero hj hn₁.ne')).2 k l)
-      diagPt (hdiag hrot) ct v (hph hn₁ hn₂)
+        simpa only [ite_eq_right (fun hz : j.val = 0 => hj (by simp [hz]))] using (hgiant j hj).1)
+      (fun j k l => if hj : j.val = 0 then by simpa only [ite_eq_left hj] using h0_bd _ l
+        else by simpa only [ite_eq_right hj, Nat.cast_mul] using
+          (hgiant j (Nat.mul_ne_zero hj hn₁.ne')).2 k l)
+      diagPt hdiag' ct v (hph hn₁ hn₂)
   · push Not at hrot
     have h1 : n₁ = 1 := by omega
     have h2 : n₂ = 1 := by omega
     subst h1 h2
     exact ⟨0, by simpa only [smul_zero, add_zero] using
-      bsgsDiag_single_phase b ℓ _ _ diagPt ct _ v (hph hn₁ hn₂), fun _ => by
-      simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
-      exact Int.natCast_nonneg _⟩
+      bsgsDiag_single_phase b ℓ _ _ diagPt ct _ v (hph hn₁ hn₂), h0_bd _⟩
 
 /-! ### 2. Additive `n`-of-`n` and Shamir `(k + 1)`-of-`n` BSGS Decryption -/
 
 private theorem bsgsDiag_bfv_phase_and_bounds {m t q n n₁ n₂ : ℕ} [Fact t.Prime]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (hn : n₂ * n₁ = 2 ^ m / 2) (b ℓ B_e B_d B_v : ℕ)
-    (hq : (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
+    (hq : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
     (s_share : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare 1 b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun k => castPoly (e_baby i j k)))
-    (he_baby : 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun k => castPoly (e_giant i j k)))
-    (he_giant : 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_mod : ∀ i j, castPoly (q := t) (diagPt i j) = diagPoly hm ζ hprim n₁ i.val j.val M)
@@ -251,17 +318,10 @@ private theorem bsgsDiag_bfv_phase_and_bounds {m t q n n₁ n₂ : ℕ} [Fact t.
           bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e)) : ℕ) : ℤ)) ∧
       ∀ row col, batchEquiv hm ζ hprim (castPoly (q := t) (bsgsPoly diagPt m0)) row col =
         (M row).mulVec (u row) col := by
-  have hpos_half : 0 < 2 ^ m / 2 := by
-    have : 2 ≤ 2 ^ m := by
-      simpa using Nat.pow_le_pow_right (by decide : 0 < 2) hm
-    omega
-  have ⟨hn₁, hn₂⟩ : 0 < n₁ ∧ 0 < n₂ := by
-    have hmul : 0 < n₂ * n₁ := hn ▸ hpos_half
-    exact ⟨Nat.pos_of_mul_pos_left hmul, Nat.pos_of_mul_pos_right hmul⟩
   obtain ⟨e_ks, hp, he⟩ := collectiveBsgsDiag_phase_and_noise_le b ℓ 1 B_e B_d
-    (fun _ _ h => hq h) s_share a_baby babyShares e_baby
+    (fun hn0 _ _ h => hq hn0 h) s_share a_baby babyShares e_baby
     (fun _ => hshares_baby) (fun _ => he_baby) a_giant giantShares e_giant
-    (fun _ => hshares_giant) (fun _ => he_giant) diagPt (fun _ => hdiag_bd) ct _ (fun _ _ => hph)
+    (fun _ => hshares_giant) (fun _ => he_giant) diagPt (fun _ _ => hdiag_bd) ct _ (fun _ _ => hph)
   let m0 := BFV.plainLift ((batchEquiv hm ζ hprim).symm u)
   refine ⟨bsgsPoly diagPt v + e_ks, ?_,
     abs_bsgsPoly_le hdiag_bd (BFV.abs_plainLift_le _),
@@ -277,27 +337,27 @@ private theorem bsgsDiag_bfv_phase_and_bounds {m t q n n₁ n₂ : ℕ} [Fact t.
       simp only [RingEquiv.apply_symm_apply]⟩
   rw [hp]
   exact congrArg castPoly (by
-    rw [bsgsPoly_zsmul_add, Nat.cast_one, one_zsmul, add_assoc])
+    rw [bsgsPoly_add, bsgsPoly_zsmul, Nat.cast_one, one_zsmul, add_assoc])
 
 private theorem bsgsDiag_bgv_phase_and_bounds {m t q n n₁ n₂ : ℕ} [Fact t.Prime]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (hn : n₂ * n₁ = 2 ^ m / 2) (b ℓ B_e B_d B_v : ℕ)
-    (hq : (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
+    (hq : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
     (s_share : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare t b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun k => castPoly (e_baby i j k)))
-    (he_baby : 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare t b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun k => castPoly (e_giant i j k)))
-    (he_giant : 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_mod : ∀ i j, castPoly (q := t) (diagPt i j) = diagPoly hm ζ hprim n₁ i.val j.val M)
@@ -315,25 +375,14 @@ private theorem bsgsDiag_bgv_phase_and_bounds {m t q n n₁ n₂ : ℕ} [Fact t.
           bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e)) * t : ℕ) : ℤ)) ∧
       ∀ row col, batchEquiv hm ζ hprim (castPoly (q := t) v_out) row col =
         (M row).mulVec (u row) col := by
-  have hpos_half : 0 < 2 ^ m / 2 := by
-    have : 2 ≤ 2 ^ m := by simpa using Nat.pow_le_pow_right (by decide : 0 < 2) hm
-    omega
-  have ⟨hn₁, hn₂⟩ : 0 < n₁ ∧ 0 < n₂ := by
-    have hmul : 0 < n₂ * n₁ := hn ▸ hpos_half
-    exact ⟨Nat.pos_of_mul_pos_left hmul, Nat.pos_of_mul_pos_right hmul⟩
   obtain ⟨e_ks, hp, he⟩ := collectiveBsgsDiag_phase_and_noise_le b ℓ t B_e B_d
-    (fun _ _ h => hq h) s_share a_baby babyShares e_baby
+    (fun hn0 _ _ h => hq hn0 h) s_share a_baby babyShares e_baby
     (fun _ => hshares_baby) (fun _ => he_baby) a_giant giantShares e_giant
-    (fun _ => hshares_giant) (fun _ => he_giant) diagPt (fun _ => hdiag_bd) ct v (fun _ _ => hph)
+    (fun _ => hshares_giant) (fun _ => he_giant) diagPt (fun _ _ => hdiag_bd) ct v (fun _ _ => hph)
   refine ⟨bsgsPoly diagPt v + (t : ℤ) • e_ks, hp, fun l => ?_, fun row col => ?_⟩
-  · have h1 := abs_bsgsPoly_le hdiag_bd hv l
-    have h2 : |((t : ℤ) • e_ks).coeffs l| ≤
-        ((bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e)) * t : ℕ) : ℤ) := by
-      simpa only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, Int.abs_natCast,
-        Nat.cast_mul, mul_comm (t : ℤ)] using
-        mul_le_mul_of_nonneg_left (he l) (Int.natCast_nonneg t)
-    simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
-      (abs_add_le _ _).trans (add_le_add h1 h2)
+  · simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.mul_comm t] using
+      (abs_add_le _ _).trans
+        (add_le_add (abs_bsgsPoly_le hdiag_bd hv l) (BGV.abs_natSmul_coeffs_le (t := t) he l))
   · rw [map_add, castPoly_smul_self, add_zero, castPoly, mapPoly_bsgsPoly, hmu,
       show (fun i j => castPoly (q := t) (diagPt i j)) =
         fun i j => diagPoly hm ζ hprim n₁ i.val j.val M from
@@ -346,22 +395,22 @@ private theorem bsgsDiag_bgv_phase_and_bounds {m t q n n₁ n₂ : ℕ} [Fact t.
 theorem batchEquiv_threshold_bsgsDiag_bfvDecrypt {m t q n n₁ n₂ : ℕ} [Fact t.Prime]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (hn : n₂ * n₁ = 2 ^ m / 2) (b ℓ B_e B_d B_v B_sm : ℕ)
-    (hq : (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
+    (hq : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
     (s_share : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare 1 b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun k => castPoly (e_baby i j k)))
-    (he_baby : 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun k => castPoly (e_giant i j k)))
-    (he_giant : 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_mod : ∀ i j, castPoly (q := t) (diagPt i j) = diagPoly hm ζ hprim n₁ i.val j.val M)
@@ -384,35 +433,11 @@ theorem batchEquiv_threshold_bsgsDiag_bfvDecrypt {m t q n n₁ n₂ : ℕ} [Fact
   intro ctOut
   have hq_pos : 0 < q := by omega
   obtain ⟨v_err, hp, hm_bd, hv_bd, hslot⟩ := bsgsDiag_bfv_phase_and_bounds hm ζ hprim hn b ℓ B_e
-    B_d B_v (fun h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
+    B_d B_v (fun hn0 h => ⟨hq_pos, hq hn0 h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
     a_giant giantShares e_giant hshares_giant he_giant M diagPt hdiag_mod hdiag_bd ct u v hph hv
-  have hdec_eq : bfvDecrypt t Finset.univ ctOut
-      (fun i => bfvPartial ctOut (s_share i) (e_sm i)) =
-      castPoly (q := t) (bsgsPoly diagPt (BFV.plainLift ((batchEquiv hm ζ hprim).symm u))) := by
-    refine BFV.decrypt_correct_int 0 _ _ (v_err - ∑ i : Fin n, e_sm i) ?_ fun l => ?_
-    · simp only [Ciphertext.phase, mul_zero, sub_zero]
-      rw [show (fun i => bfvPartial ctOut (s_share i) (e_sm i)) =
-          fun i => partialScaled 1 ctOut (s_share i) (e_sm i) from
-            funext fun i => by simp [bfvPartial, partialScaled],
-        combine_scaled_eq Finset.univ 1 (∑ i, s_share i) s_share rfl ctOut e_sm, hp, one_smul,
-        ← map_sub, add_sub_assoc]
-    · have hsm_l : |(∑ i : Fin n, e_sm i).coeffs l| ≤ ((n * B_sm : ℕ) : ℤ) := by
-        simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-          Nat.cast_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ e_sm l (fun i _ => hsm i l)
-      have hv_l : |(v_err - ∑ i : Fin n, e_sm i).coeffs l| ≤
-          ((n₂ * n₁ * 2 ^ m * B_d * B_v +
-            bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e)) +
-            n * B_sm : ℕ) : ℤ) := by
-        simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using
-          (abs_sub _ _).trans (add_le_add (hv_bd l) hsm_l)
-      have hq' : (2 : ℤ) * ((t : ℤ) *
-          ((n₂ * n₁ * 2 ^ m * B_d * B_v +
-            bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e)) +
-            n * B_sm : ℕ) : ℤ) +
-          ((q % t : ℕ) : ℤ) * ((n₂ * n₁ * 2 ^ m * B_d * (t - 1) : ℕ) : ℤ)) < (q : ℤ) := by
-        exact_mod_cast hdec
-      nlinarith [hm_bd l, Int.natCast_nonneg t, Int.natCast_nonneg (q % t)]
-  rw [hdec_eq]
+  rw [bfv_decrypt_correct_int_of_sum Finset.univ (∑ i, s_share i) s_share rfl ctOut _ v_err e_sm
+    hp hm_bd hv_bd (fun i _ => hsm i)
+    (by simpa only [Finset.card_univ, Fintype.card_fin] using hdec)]
   exact hslot row col
 
 /-- Additive `n`-of-`n` threshold BGV decryption of collective-key `bsgsDiag` recovers
@@ -420,22 +445,22 @@ theorem batchEquiv_threshold_bsgsDiag_bfvDecrypt {m t q n n₁ n₂ : ℕ} [Fact
 theorem batchEquiv_threshold_bsgsDiag_bgvDecrypt {m t q n n₁ n₂ : ℕ} [Fact t.Prime]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (hn : n₂ * n₁ = 2 ^ m / 2) (b ℓ B_e B_d B_v B_sm : ℕ)
-    (hq : (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
+    (hq : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
     (s_share : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare t b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun k => castPoly (e_baby i j k)))
-    (he_baby : 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare t b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun k => castPoly (e_giant i j k)))
-    (he_giant : 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_mod : ∀ i j, castPoly (q := t) (diagPt i j) = diagPoly hm ζ hprim n₁ i.val j.val M)
@@ -459,30 +484,97 @@ theorem batchEquiv_threshold_bsgsDiag_bgvDecrypt {m t q n n₁ n₂ : ℕ} [Fact
   intro ctOut
   have hq_pos : 0 < q := by omega
   obtain ⟨v_out, hp, hv_bd, hslot⟩ := bsgsDiag_bgv_phase_and_bounds hm ζ hprim hn b ℓ B_e B_d B_v
-    (fun h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
+    (fun hn0 h => ⟨hq_pos, hq hn0 h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
     a_giant giantShares e_giant hshares_giant he_giant M diagPt hdiag_mod hdiag_bd ct v u hph hmu hv
   rw [bgv_decrypt_correct (∑ i, s_share i) s_share rfl ctOut v_out (castPoly (q := t) v_out) e_sm
     hp rfl hv_bd hsm hdec]
   exact hslot row col
 
+private theorem bsgsPoly_ckks_approx_error_le {m n₁ n₂ : ℕ}
+    (hn : n₂ * n₁ = 2 ^ m / 2) (hm : 1 ≤ m) (b ℓ : ℕ)
+    (preDiag : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (M_target : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) {ε_diag B_msg B_err : ℝ}
+    (happrox : ∀ (i : Fin n₂) (j : Fin n₁) (r : Fin (2 ^ m / 2)),
+      ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) (preDiag i j) r -
+        M_target (r - ⟨i.val * n₁,
+            hn ▸ Nat.mul_lt_mul_of_pos_right i.isLt (Nat.zero_lt_of_lt j.isLt)⟩)
+          (r + ⟨j.val, lt_of_lt_of_le j.isLt
+            (hn ▸ Nat.le_mul_of_pos_left n₁ (Nat.zero_lt_of_lt i.isLt))⟩)‖ ≤ ε_diag)
+    (msg err : Negacyclic ℤ (2 ^ m))
+    (hmsg : ∀ r : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) msg r‖ ≤ B_msg)
+    (hBerr : ∀ r : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) err r‖ ≤ B_err)
+    (r : Fin (2 ^ m / 2)) :
+    ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) (bsgsPoly preDiag (msg + err)) r -
+      M_target.mulVec (CKKS.embedInt (pow_ne_zero m two_ne_zero) msg) r‖ ≤
+      CKKS.bsgsDiagApproxErrBound hn b ℓ 0 M_target ε_diag B_msg B_err r := by
+  let e : Fin n₂ × Fin n₁ ≃ Fin (2 ^ m / 2) := finProdFinEquiv.trans (finCongr hn)
+  have _ : NeZero (2 ^ m / 2) := ⟨(halfDim_pos hm).ne'⟩
+  have hre {α : Type} [AddCommMonoid α] (f : Fin (2 ^ m / 2) → α) :
+      ∑ c, f c = ∑ i : Fin n₂, ∑ j : Fin n₁, f (r + e (i, j)) := by
+    rw [← Fintype.sum_equiv (Equiv.addLeft r) (fun c => f (r + c)) f (fun _ => rfl),
+      ← Fintype.sum_equiv e (fun p => f (r + e p)) _ (fun _ => rfl), Fintype.sum_prod_type]
+  have hlhs : CKKS.embedInt (pow_ne_zero m two_ne_zero) (bsgsPoly preDiag (msg + err)) r =
+      ∑ i : Fin n₂, ∑ j : Fin n₁,
+        CKKS.embedInt (pow_ne_zero m two_ne_zero) (preDiag i j)
+          (r + ⟨i.val * n₁, hn ▸ Nat.mul_lt_mul_of_pos_right i.isLt
+            (Nat.zero_lt_of_lt j.isLt)⟩) *
+        CKKS.embedInt (pow_ne_zero m two_ne_zero) (msg + err) (r + e (i, j)) := by
+    rw [CKKS.embedInt_apply, mapPoly_bsgsPoly, bsgsPoly_eq_nested]
+    simp only [map_sum, Finset.sum_apply, CKKS.canonicalEmbed_automorph_five_pow hm,
+      map_mul, Pi.mul_apply, ← CKKS.embedInt_apply]
+    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ =>
+      congrArg₂ (· * ·) (congrArg _ (Fin.ext (by simp [Fin.val_add])))
+        (congrArg _ (Fin.ext (by simp [e, Fin.val_add, add_comm, add_left_comm, mul_comm])))
+  rw [hlhs, Matrix.mulVec, dotProduct,
+    hre (fun c => M_target r c * CKKS.embedInt (pow_ne_zero m two_ne_zero) msg c),
+    ← Finset.sum_sub_distrib, CKKS.bsgsDiagApproxErrBound, hre (fun c => ‖M_target r c‖)]
+  calc _ ≤ ∑ i : Fin n₂, ∑ j : Fin n₁, (ε_diag * B_msg +
+        (‖M_target r (r + e (i, j))‖ + ε_diag) * B_err) :=
+      (norm_sum_le _ _).trans (Finset.sum_le_sum fun i _ => by
+        rw [← Finset.sum_sub_distrib]
+        refine (norm_sum_le _ _).trans (Finset.sum_le_sum fun j _ => ?_)
+        let iS : Fin (2 ^ m / 2) :=
+          ⟨i.val * n₁, hn ▸ Nat.mul_lt_mul_of_pos_right i.isLt (Nat.zero_lt_of_lt j.isLt)⟩
+        have h2 : (r + iS) + ⟨j.val, lt_of_lt_of_le j.isLt (hn ▸ Nat.le_mul_of_pos_left n₁
+            (Nat.zero_lt_of_lt i.isLt))⟩ = r + e (i, j) := Fin.ext (by
+          simp [iS, e, Fin.add_def, add_comm, add_left_comm, mul_comm])
+        have hd_ij := happrox i j (r + iS)
+        rw [add_sub_cancel_right, h2] at hd_ij
+        have ha_ij : ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) (preDiag i j) (r + iS)‖ ≤
+            ‖M_target r (r + e (i, j))‖ + ε_diag := by
+          linarith [norm_sub_norm_le
+            (CKKS.embedInt (pow_ne_zero m two_ne_zero) (preDiag i j) (r + iS))
+            (M_target r (r + e (i, j))), hd_ij]
+        rw [map_add, Pi.add_apply, show ∀ a b c d : ℂ, a * (c + d) - b * c =
+          (a - b) * c + a * d from fun _ _ _ _ => by ring]
+        exact (norm_add_le _ _).trans (add_le_add
+          ((norm_mul _ _).trans_le (mul_le_mul hd_ij (hmsg _) (norm_nonneg _)
+            ((norm_nonneg _).trans hd_ij)))
+          ((norm_mul _ _).trans_le (mul_le_mul ha_ij (hBerr _) (norm_nonneg _)
+            ((norm_nonneg _).trans ha_ij)))))
+    _ = _ := by
+      simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+        nsmul_eq_mul, ← Finset.sum_mul, ← hn, Nat.cast_mul]
+      ring
+
 private theorem bsgsDiag_ckks_phase_and_coeff_le {m q n n₁ n₂ : ℕ}
     (hn : n₂ * n₁ = 2 ^ m / 2) (hm : 1 ≤ m)
-    (b ℓ B_e : ℕ) (hq : 1 ≤ m → (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
+    (b ℓ B_e : ℕ) (hq : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → 0 < q ∧ q ≤ 2 ^ (ℓ * b))
     (s_share : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 1 ≤ m → ∀ j : Fin n₁, 0 < j.val → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare 1 b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun k => castPoly (e_baby i j k)))
-    (he_baby : 1 ≤ m → ∀ i j, 0 < j.val → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 1 ≤ m → ∀ j : Fin n₂, 0 < j.val → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun k => castPoly (e_giant i j k)))
-    (he_giant : 1 ≤ m → ∀ i j, 0 < j.val → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
     (preDiag : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (M_target : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) {ε_diag B_msg B_err : ℝ}
     (happrox : ∀ (i : Fin n₂) (j : Fin n₁) (r : Fin (2 ^ m / 2)),
@@ -492,7 +584,7 @@ private theorem bsgsDiag_ckks_phase_and_coeff_le {m q n n₁ n₂ : ℕ}
           (r + ⟨j.val, lt_of_lt_of_le j.isLt
             (hn ▸ Nat.le_mul_of_pos_left n₁ (Nat.zero_lt_of_lt i.isLt))⟩)‖ ≤ ε_diag)
     (ct : Ciphertext (2 ^ m) q) (msg err : Negacyclic ℤ (2 ^ m))
-    (hph : 1 ≤ m → ct.phase (∑ i : Fin n, s_share i) = castPoly (msg + err))
+    (hph : ct.phase (∑ i : Fin n, s_share i) = castPoly (msg + err))
     (hmsg : ∀ r : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) msg r‖ ≤ B_msg)
     (hBerr : ∀ r : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) err r‖ ≤ B_err)
     {B_out : ℝ}
@@ -508,20 +600,42 @@ private theorem bsgsDiag_ckks_phase_and_coeff_le {m q n n₁ n₂ : ℕ}
           M_target.mulVec (CKKS.embedInt (pow_ne_zero m two_ne_zero) msg) r‖ ≤
           CKKS.bsgsDiagApproxErrBound hn b ℓ (n * B_e) M_target ε_diag B_msg B_err r) ∧
       ∀ l : Fin (2 ^ m), |(v_out.coeffs l : ℝ)| < B_out := by
-  have hbaby (hm : 1 ≤ m) (j : Fin n₁) (hj : 0 < j.val) :=
-    isKSK_collectiveAutKey 1 b (5 ^ j.val) (Odd.pow odd_five) (a_baby j) s_share
-      (fun i => e_baby i j) (babyShares j) (hshares_baby hm j hj) (fun i => he_baby hm i j hj)
-  have hgiant (hm : 1 ≤ m) (j : Fin n₂) (hj : 0 < j.val) :=
-    isKSK_collectiveAutKey 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five) (a_giant j) s_share
-      (fun i => e_giant i j) (giantShares j) (hshares_giant hm j hj) (fun i => he_giant hm i j hj)
-  obtain ⟨v_out, hp, hbd⟩ := CKKS.bsgsDiag_approx_phase_and_error_le hn b ℓ (n * B_e) hq
-    (∑ i, s_share i) (fun j => collectiveAutKey (a_baby j) (babyShares j))
-    (fun j => collectiveAutKey (a_giant j) (giantShares j))
-    (fun j k => ∑ i : Fin n, e_baby i j k) (fun j k => ∑ i : Fin n, e_giant i j k)
-    (fun hm j hj => by simpa only [Nat.cast_one, one_smul] using (hbaby hm j hj).1)
-    (fun hm j hj => by simpa only [Nat.cast_one, one_smul] using (hgiant hm j hj).1)
-    (fun hm j hj k l => (hbaby hm j hj).2 k l) (fun hm j hj k l => (hgiant hm j hj).2 k l)
-    preDiag M_target happrox ct msg err hph hmsg hBerr
+  have hphase_err : ∃ v_out : Negacyclic ℤ (2 ^ m),
+      (bsgsDiag b ℓ n₁ n₂ (fun j => collectiveAutKey (a_baby j) (babyShares j))
+        (fun j => collectiveAutKey (a_giant j) (giantShares j)) preDiag ct).phase
+          (∑ i : Fin n, s_share i) = castPoly v_out ∧
+      ∀ r : Fin (2 ^ m / 2),
+        ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) v_out r -
+          M_target.mulVec (CKKS.embedInt (pow_ne_zero m two_ne_zero) msg) r‖ ≤
+          CKKS.bsgsDiagApproxErrBound hn b ℓ (n * B_e) M_target ε_diag B_msg B_err r := by
+    rcases Nat.eq_zero_or_pos n with rfl | hn_pos
+    · obtain ⟨e_ks, hp, he⟩ := collectiveBsgsDiag_phase_and_noise_le b ℓ 1 B_e 0
+        (fun h => (h rfl).elim) s_share a_baby babyShares e_baby
+        (fun _ _ _ i => i.elim0) (fun _ i => i.elim0) a_giant giantShares e_giant
+        (fun _ _ _ i => i.elim0) (fun _ i => i.elim0) preDiag (fun h => (h rfl).elim) ct
+        (msg + err) (fun _ _ => hph)
+      have h0 : e_ks = 0 := Negacyclic.ext (funext fun l => abs_nonpos_iff.mp
+        (by simpa only [zero_mul, mul_zero, Nat.cast_zero] using he l))
+      exact ⟨bsgsPoly preDiag (msg + err), by simpa only [h0, smul_zero, add_zero] using hp,
+        fun r => by simpa only [zero_mul] using
+          bsgsPoly_ckks_approx_error_le hn hm b ℓ preDiag M_target happrox msg err hmsg hBerr r⟩
+    · have hbaby (j : Fin n₁) (hj : 0 < j.val) :=
+        isKSK_collectiveAutKey 1 b (5 ^ j.val) (Odd.pow odd_five) (a_baby j) s_share
+          (fun i => e_baby i j) (babyShares j) (hshares_baby j hj.ne')
+          (fun i => he_baby i j hj.ne')
+      have hgiant (j : Fin n₂) (hj : 0 < j.val) :=
+        isKSK_collectiveAutKey 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five) (a_giant j) s_share
+          (fun i => e_giant i j) (giantShares j) (hshares_giant j hj.ne')
+          (fun i => he_giant i j hj.ne')
+      exact CKKS.bsgsDiag_approx_phase_and_error_le hn b ℓ (n * B_e) (fun _ h => hq hn_pos.ne' h)
+        (∑ i, s_share i) (fun j => collectiveAutKey (a_baby j) (babyShares j))
+        (fun j => collectiveAutKey (a_giant j) (giantShares j))
+        (fun j k => ∑ i : Fin n, e_baby i j k) (fun j k => ∑ i : Fin n, e_giant i j k)
+        (fun _ j hj => by simpa only [Nat.cast_one, one_smul] using (hbaby j hj).1)
+        (fun _ j hj => by simpa only [Nat.cast_one, one_smul] using (hgiant j hj).1)
+        (fun _ j hj k l => (hbaby j hj).2 k l) (fun _ j hj k l => (hgiant j hj).2 k l)
+        preDiag M_target happrox ct msg err (fun _ => hph) hmsg hBerr
+  obtain ⟨v_out, hp, hbd⟩ := hphase_err
   have hmv_bd (j : Fin (2 ^ m / 2)) :
       ‖M_target.mulVec (CKKS.embedInt (pow_ne_zero m two_ne_zero) msg) j‖ ≤
         (∑ c : Fin (2 ^ m / 2), ‖M_target j c‖) * B_msg := by
@@ -530,28 +644,20 @@ private theorem bsgsDiag_ckks_phase_and_coeff_le {m q n n₁ n₂ : ℕ}
       rw [norm_mul]
       exact mul_le_mul_of_nonneg_left (hmsg c) (norm_nonneg _))
   have hv_lt (j : Fin (2 ^ m / 2)) :
-      ‖CKKS.canonicalEmbedReal (2 ^ m) (pow_ne_zero m two_ne_zero)
-        (mapPoly (Int.castRingHom ℝ) v_out) j‖ < B_out := by
+      ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) v_out j‖ < B_out := by
     have htri := norm_add_le
       (CKKS.embedInt (pow_ne_zero m two_ne_zero) v_out j -
         M_target.mulVec (CKKS.embedInt (pow_ne_zero m two_ne_zero) msg) j)
       (M_target.mulVec (CKKS.embedInt (pow_ne_zero m two_ne_zero) msg) j)
     rw [sub_add_cancel] at htri
-    rw [← CKKS.embedInt_eq_canonicalEmbedReal]
     linarith [htri, hbd j, hmv_bd j, hB_out j]
-  have hpos_half : 0 < 2 ^ m / 2 := by
-    have : 2 ≤ 2 ^ m := by simpa using Nat.pow_le_pow_right (by decide : 0 < 2) hm
-    omega
-  let M_max := Finset.univ.sup' ⟨⟨0, hpos_half⟩, Finset.mem_univ _⟩
-    fun j : Fin (2 ^ m / 2) => ‖CKKS.canonicalEmbedReal (2 ^ m) (pow_ne_zero m two_ne_zero)
-      (mapPoly (Int.castRingHom ℝ) v_out) j‖
+  let M_max := Finset.univ.sup' ⟨⟨0, halfDim_pos hm⟩, Finset.mem_univ _⟩
+    fun j : Fin (2 ^ m / 2) => ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) v_out j‖
   have hM_lt : M_max < B_out := (Finset.sup'_lt_iff _).mpr fun j _ => hv_lt j
-  refine ⟨v_out, hp, hbd, fun l => ?_⟩
-  have hle := CKKS.abs_coeffs_le_of_canonicalEmbed hm (mapPoly (Int.castRingHom ℝ) v_out)
-    (B := M_max) (fun j => Finset.le_sup' (f := fun k => ‖CKKS.canonicalEmbedReal (2 ^ m)
-      (pow_ne_zero m two_ne_zero) (mapPoly (Int.castRingHom ℝ) v_out) k‖) (Finset.mem_univ j)) l
-  simp only [coeffs_mapPoly] at hle
-  exact lt_of_le_of_lt hle hM_lt
+  refine ⟨v_out, hp, hbd, fun l => lt_of_le_of_lt ?_ hM_lt⟩
+  exact CKKS.abs_coeffs_int_le_of_embedInt hm v_out
+    (fun j => Finset.le_sup' (f := fun k => ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) v_out k‖)
+      (Finset.mem_univ j)) l
 
 private theorem ckks_mulVec_div_cancel {m : ℕ} {Δ : ℝ} (hΔ : 0 < Δ)
     (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) (msg : Negacyclic ℤ (2 ^ m))
@@ -559,29 +665,34 @@ private theorem ckks_mulVec_div_cancel {m : ℕ} {Δ : ℝ} (hΔ : 0 < Δ)
     (Δ : ℂ) * M.mulVec
         (fun c => CKKS.embedInt (pow_ne_zero m two_ne_zero) msg c / (Δ : ℂ)) j =
       M.mulVec (CKKS.embedInt (pow_ne_zero m two_ne_zero) msg) j := by
-  simp only [Matrix.mulVec, dotProduct, Finset.mul_sum]
-  exact Finset.sum_congr rfl fun c _ => by field_simp [Complex.ofReal_ne_zero.mpr hΔ.ne']
+  have h := congrFun (M.mulVec_smul (Δ : ℂ)
+    (fun c => CKKS.embedInt (pow_ne_zero m two_ne_zero) msg c / (Δ : ℂ))) j
+  have hcancel : (Δ : ℂ) • (fun c => CKKS.embedInt (pow_ne_zero m two_ne_zero) msg c / (Δ : ℂ)) =
+      CKKS.embedInt (pow_ne_zero m two_ne_zero) msg := funext fun c => by
+    simp only [Pi.smul_apply, smul_eq_mul, mul_div_cancel₀ _ (Complex.ofReal_ne_zero.mpr hΔ.ne')]
+  rw [hcancel] at h
+  exact h.symm
 
 /-- Additive `n`-of-`n` threshold CKKS approximate decryption error bound for collective-key
 `bsgsDiag`, reusing `CKKS.bsgsDiag_approx_phase_and_error_le` and `CKKS.norm_decode_sub_le`. -/
 theorem threshold_bsgsDiag_ckksDecrypt_error_le {m q n n₁ n₂ : ℕ}
     (hn : n₂ * n₁ = 2 ^ m / 2) {Δ : ℝ} (hΔ : 0 < Δ)
-    (b ℓ B_e B_sm : ℕ) (hq : (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
+    (b ℓ B_e B_sm : ℕ) (hq : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
     (s_share : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : ∀ j : Fin n₁, 0 < j.val → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare 1 b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun k => castPoly (e_baby i j k)))
-    (he_baby : ∀ i j, 0 < j.val → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_baby i j k).coeffs l| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : ∀ j : Fin n₂, 0 < j.val → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun k => castPoly (e_giant i j k)))
-    (he_giant : ∀ i j, 0 < j.val → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ k l, |(e_giant i j k).coeffs l| ≤ (B_e : ℤ))
     (preDiag : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (M_target : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) {ε_diag B_msg B_err : ℝ}
     (happrox : ∀ (i : Fin n₂) (j : Fin n₁) (r : Fin (2 ^ m / 2)),
@@ -609,14 +720,10 @@ theorem threshold_bsgsDiag_ckksDecrypt_error_le {m q n n₁ n₂ : ℕ}
       (CKKS.bsgsDiagApproxErrBound hn b ℓ (n * B_e) M_target ε_diag B_msg B_err r +
         ((2 ^ m : ℕ) : ℝ) * ((n : ℝ) * (B_sm : ℝ))) / Δ := by
   intro ctOut
-  have hm : 1 ≤ m := by
-    by_contra h
-    have hm0 : m = 0 := by omega
-    subst hm0
-    exact Fin.elim0 r
-  have hpos_half : 0 < 2 ^ m / 2 := Nat.zero_lt_of_lt r.isLt
+  have hm : 1 ≤ m := one_le_of_fin_half r
   have ⟨hn₁, hn₂⟩ : 0 < n₁ ∧ 0 < n₂ :=
-    ⟨Nat.pos_of_mul_pos_left (hn ▸ hpos_half), Nat.pos_of_mul_pos_right (hn ▸ hpos_half)⟩
+    ⟨Nat.pos_of_mul_pos_left (hn ▸ halfDim_pos hm),
+      Nat.pos_of_mul_pos_right (hn ▸ halfDim_pos hm)⟩
   have hBmsg_nn : 0 ≤ B_msg := (norm_nonneg _).trans (hmsg r)
   have hBerr_nn : 0 ≤ B_err := (norm_nonneg _).trans (hBerr r)
   have hε_nn : 0 ≤ ε_diag := (norm_nonneg _).trans (happrox ⟨0, hn₂⟩ ⟨0, hn₁⟩ r)
@@ -630,28 +737,23 @@ theorem threshold_bsgsDiag_ckksDecrypt_error_le {m q n n₁ n₂ : ℕ}
         mul_nonneg (Nat.cast_nonneg (α := ℝ) n) (Nat.cast_nonneg (α := ℝ) B_sm)]
     exact_mod_cast hq_r
   obtain ⟨v_out, hp, hbd, hvc⟩ := bsgsDiag_ckks_phase_and_coeff_le hn hm b ℓ B_e
-    (fun _ h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby (fun _ => hshares_baby)
-    (fun _ => he_baby) a_giant giantShares e_giant (fun _ => hshares_giant) (fun _ => he_giant)
-    preDiag M_target happrox ct msg err (fun _ => hph) hmsg hBerr
-    (B_out := (q : ℝ) / 2 - (n : ℝ) * (B_sm : ℝ)) (fun j => by linarith [hnowrap j])
+    (fun hn0 h => ⟨hq_pos, hq hn0 h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
+    a_giant giantShares e_giant hshares_giant he_giant preDiag M_target happrox ct msg err hph
+    hmsg hBerr (B_out := (q : ℝ) / 2 - (n : ℝ) * (B_sm : ℝ)) (fun j => by linarith [hnowrap j])
+  have hsm_l (l : Fin (2 ^ m)) : |((∑ i : Fin n, e_sm i).coeffs l : ℝ)| ≤ (n : ℝ) * (B_sm : ℝ) := by
+    exact_mod_cast (by simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+      nsmul_eq_mul, Nat.cast_mul] using
+      Negacyclic.abs_sum_coeffs_le Finset.univ e_sm l (fun i _ => hsm i l) :
+      |(∑ i : Fin n, e_sm i).coeffs l| ≤ (n : ℤ) * (B_sm : ℤ))
   have hno (l : Fin (2 ^ m)) : |((v_out - ∑ i : Fin n, e_sm i).coeffs l : ℝ)| < (q : ℝ) / 2 := by
-    have hsm_l : |((∑ i : Fin n, e_sm i).coeffs l : ℝ)| ≤ (n : ℝ) * (B_sm : ℝ) := by
-      exact_mod_cast (by simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-        nsmul_eq_mul, Nat.cast_mul] using
-        Negacyclic.abs_sum_coeffs_le Finset.univ e_sm l (fun i _ => hsm i l) :
-        |(∑ i : Fin n, e_sm i).coeffs l| ≤ (n : ℤ) * (B_sm : ℤ))
     rw [Negacyclic.coeffs_sub, Pi.sub_apply, Int.cast_sub]
-    linarith [abs_sub (v_out.coeffs l : ℝ) ((∑ i : Fin n, e_sm i).coeffs l : ℝ), hvc l, hsm_l]
+    linarith [abs_sub (v_out.coeffs l : ℝ) ((∑ i : Fin n, e_sm i).coeffs l : ℝ), hvc l, hsm_l l]
   rw [ckksDecrypt_eq, combine_scaled_eq Finset.univ 1 (∑ i, s_share i) s_share rfl ctOut e_sm,
     hp, one_smul, ← map_sub, CKKS.centerLiftPoly_castPoly_eq_of_real hno]
   refine CKKS.norm_decode_sub_le (pow_ne_zero m two_ne_zero) hΔ _ _ r ?_
   have hsm_emb : ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) (∑ i : Fin n, e_sm i) r‖ ≤
       ((2 ^ m : ℕ) : ℝ) * ((n : ℝ) * (B_sm : ℝ)) :=
-    CKKS.norm_embedInt_le (pow_ne_zero m two_ne_zero) _ (fun l => by
-      exact_mod_cast (by simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-        nsmul_eq_mul, Nat.cast_mul] using
-        Negacyclic.abs_sum_coeffs_le Finset.univ e_sm l (fun i _ => hsm i l) :
-        |(∑ i : Fin n, e_sm i).coeffs l| ≤ (n : ℤ) * (B_sm : ℤ))) r
+    CKKS.norm_embedInt_le (pow_ne_zero m two_ne_zero) _ hsm_l r
   rw [map_sub, Pi.sub_apply, ckks_mulVec_div_cancel hΔ M_target msg r,
     show CKKS.embedInt (pow_ne_zero m two_ne_zero) v_out r -
       CKKS.embedInt (pow_ne_zero m two_ne_zero) (∑ i : Fin n, e_sm i) r -
@@ -674,17 +776,17 @@ theorem batchEquiv_shamir_bsgsDiag_bfvDecrypt {m t q k n n₁ n₂ : ℕ} [Fact 
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare 1 b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun l => castPoly (e_baby i j l)))
-    (he_baby : 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun l => castPoly (e_giant i j l)))
-    (he_giant : 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_mod : ∀ i j, castPoly (q := t) (diagPt i j) = diagPoly hm ζ hprim n₁ i.val j.val M)
@@ -710,50 +812,10 @@ theorem batchEquiv_shamir_bsgsDiag_bfvDecrypt {m t q k n n₁ n₂ : ℕ} [Fact 
   intro ctOut
   have hq_pos : 0 < q := (Fact.out : q.Prime).pos
   obtain ⟨v_err, hp, hm_bd, hv_bd, hslot⟩ := bsgsDiag_bfv_phase_and_bounds hm ζ hprim hn b ℓ B_e
-    B_d B_v (fun h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
+    B_d B_v (fun _ h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
     a_giant giantShares e_giant hshares_giant he_giant M diagPt hdiag_mod hdiag_bd ct u v hph hv
-  let m0 := bsgsPoly diagPt (BFV.plainLift ((batchEquiv hm ζ hprim).symm u))
-  let m_int : Negacyclic ℤ (2 ^ m) := ((Nat.factorial n ^ 2 : ℕ) : ℤ) • m0
-  let v_tot : Negacyclic ℤ (2 ^ m) :=
-    ((Nat.factorial n ^ 2 : ℕ) : ℤ) • v_err - ∑ i ∈ S, ThresholdRSA.lagrangeInt n S i • e_sm i
-  have hdec_eq : BFV.decrypt t 0 ⟨0, shamirCombine S ctOut
-      (fun i => shamirPartial n 1 ctOut (shamirShare hkn hnq r (∑ j, s_share j) i) (e_sm i))⟩ =
-      castPoly (q := t) m_int := by
-    refine BFV.decrypt_correct_int 0 _ m_int v_tot ?_ fun l => ?_
-    · rw [Ciphertext.phase, mul_zero, sub_zero,
-        shamirCombine_scaled_eq 1 hkn hnq r (∑ j, s_share j) S hS ctOut e_sm, hp, one_smul]
-      ext l
-      simp only [m_int, v_tot, Negacyclic.coeffs_sub, Negacyclic.coeffs_add, Negacyclic.coeffs_smul,
-        Pi.sub_apply, Pi.add_apply, Pi.smul_apply, coeffs_mapPoly, Int.coe_castRingHom,
-        smul_eq_mul, Int.cast_sub, Int.cast_add, Int.cast_mul, Int.cast_natCast]
-      ring
-    · have hm_l : |m_int.coeffs l| ≤
-          ((Nat.factorial n ^ 2 * (n₂ * n₁ * 2 ^ m * B_d * (t - 1)) : ℕ) : ℤ) := by
-        simpa only [m_int, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul,
-          Int.abs_natCast, Nat.cast_mul] using
-          mul_le_mul_of_nonneg_left (hm_bd l) (Int.natCast_nonneg _)
-      have h1 : |(((Nat.factorial n ^ 2 : ℕ) : ℤ) • v_err).coeffs l| ≤
-          ((Nat.factorial n ^ 2 * (n₂ * n₁ * 2 ^ m * B_d * B_v +
-            bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e))) : ℕ) : ℤ) := by
-        simpa only [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, Int.abs_natCast,
-          Nat.cast_mul] using mul_le_mul_of_nonneg_left (hv_bd l) (Int.natCast_nonneg _)
-      have hv_l : |v_tot.coeffs l| ≤
-          ((Nat.factorial n ^ 2 * (n₂ * n₁ * 2 ^ m * B_d * B_v +
-            bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e))) +
-            S.card * Nat.factorial n ^ 2 * B_sm : ℕ) : ℤ) := by
-        simpa only [v_tot, Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using
-          (abs_sub _ _).trans (add_le_add h1 (abs_sum_lagrangeInt_smul_le S e_sm hsm l))
-      have hq' : (2 : ℤ) * ((t : ℤ) *
-          ((Nat.factorial n ^ 2 * (n₂ * n₁ * 2 ^ m * B_d * B_v +
-            bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e))) +
-            S.card * Nat.factorial n ^ 2 * B_sm : ℕ) : ℤ) +
-          ((q % t : ℕ) : ℤ) *
-            ((Nat.factorial n ^ 2 * (n₂ * n₁ * 2 ^ m * B_d * (t - 1)) : ℕ) : ℤ)) < (q : ℤ) := by
-        exact_mod_cast hdec
-      nlinarith [Int.natCast_nonneg t, Int.natCast_nonneg (q % t)]
-  rw [shamirBfvDecrypt, hdec_eq]
-  dsimp only [m_int]
-  rw [map_zsmul, ← Int.cast_smul_eq_zsmul (ZMod t), Int.cast_natCast, cancel_unit_factorial_sq hcop]
+  rw [shamirBfvDecrypt_correct_int hkn hnq hcop r (∑ j, s_share j) S hS ctOut _ v_err e_sm
+    hp hm_bd hv_bd hsm hdec]
   exact hslot row col
 
 /-- Shamir `(k + 1)`-of-`n` threshold BGV decryption of collective-key `bsgsDiag` recovers
@@ -769,17 +831,17 @@ theorem batchEquiv_shamir_bsgsDiag_bgvDecrypt {m t q k n n₁ n₂ : ℕ} [Fact 
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare t b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun l => castPoly (e_baby i j l)))
-    (he_baby : 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare t b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun l => castPoly (e_giant i j l)))
-    (he_giant : 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag_mod : ∀ i j, castPoly (q := t) (diagPt i j) = diagPoly hm ζ hprim n₁ i.val j.val M)
@@ -805,16 +867,15 @@ theorem batchEquiv_shamir_bsgsDiag_bgvDecrypt {m t q k n n₁ n₂ : ℕ} [Fact 
   intro ctOut
   have hq_pos : 0 < q := (Fact.out : q.Prime).pos
   obtain ⟨v_out, hp, hv_bd, hslot⟩ := bsgsDiag_bgv_phase_and_bounds hm ζ hprim hn b ℓ B_e B_d B_v
-    (fun h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
+    (fun _ h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
     a_giant giantShares e_giant hshares_giant he_giant M diagPt hdiag_mod hdiag_bd ct v u hph hmu hv
   rw [shamirBgvDecrypt_correct hkn hnq hcop r (∑ j, s_share j) S hS ctOut v_out
     (castPoly (q := t) v_out) e_sm hp rfl hv_bd hsm hdec]
   exact hslot row col
 
 /-- Shamir `(k + 1)`-of-`n` threshold CKKS approximate decryption error bound for collective-key
-`bsgsDiag`, reusing `CKKS.bsgsDiag_approx_phase_and_error_le` and
-`ThresholdFHE.ckks_shamir_decrypt_approx_error_le` (exact `(n!) ^ 2`-scaled Lagrange
-reconstruction). -/
+`bsgsDiag`, reusing `CKKS.bsgsDiag_approx_phase_and_error_le`, `shamirCombine_scaled_eq`, and
+`CKKS.norm_decode_sub_le` (exact `(n!) ^ 2`-scaled Lagrange reconstruction). -/
 theorem shamir_bsgsDiag_ckksDecrypt_error_le {m q k n n₁ n₂ : ℕ} [Fact q.Prime]
     (hn : n₂ * n₁ = 2 ^ m / 2) (hkn : k < n) (hnq : n < q)
     {Δ : ℝ} (hΔ : 0 < Δ) (S : Finset (Fin n)) (hS : k + 1 ≤ S.card)
@@ -824,17 +885,17 @@ theorem shamir_bsgsDiag_ckksDecrypt_error_le {m q k n n₁ n₂ : ℕ} [Fact q.P
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : ∀ j : Fin n₁, 0 < j.val → ∀ i : Fin n,
+    (hshares_baby : ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare 1 b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun l => castPoly (e_baby i j l)))
-    (he_baby : ∀ i j, 0 < j.val → ∀ l idx, |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
+    (he_baby : ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : ∀ j : Fin n₂, 0 < j.val → ∀ i : Fin n,
+    (hshares_giant : ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare 1 b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun l => castPoly (e_giant i j l)))
-    (he_giant : ∀ i j, 0 < j.val → ∀ l idx, |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
+    (he_giant : ∀ i j, j.val ≠ 0 → ∀ l idx, |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
     (preDiag : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (M_target : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) {ε_diag B_msg B_err : ℝ}
     (happrox : ∀ (i : Fin n₂) (j : Fin n₁) (idx : Fin (2 ^ m / 2)),
@@ -864,15 +925,13 @@ theorem shamir_bsgsDiag_ckksDecrypt_error_le {m q k n n₁ n₂ : ℕ} [Fact q.P
       (CKKS.bsgsDiagApproxErrBound hn b ℓ (n * B_e) M_target ε_diag B_msg B_err idx +
         ((2 ^ m : ℕ) : ℝ) * ((S.card : ℝ) * (B_sm : ℝ))) / Δ := by
   intro ctOut
-  have hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr fun h0 => by
-    have : 2 ^ m / 2 = 0 := by simp [h0]
-    exact Fin.elim0 (Fin.cast this idx)
+  have hm : 1 ≤ m := one_le_of_fin_half idx
   have hq_pos : 0 < q := (Fact.out : q.Prime).pos
   have hN_pos : (0 : ℝ) < ((Nat.factorial n ^ 2 : ℕ) : ℝ) := by positivity
   obtain ⟨v_out, hp, hbd, hvc⟩ := bsgsDiag_ckks_phase_and_coeff_le hn hm b ℓ B_e
-    (fun _ h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby (fun _ => hshares_baby)
-    (fun _ => he_baby) a_giant giantShares e_giant (fun _ => hshares_giant) (fun _ => he_giant)
-    preDiag M_target happrox ct msg err (fun _ => hph) hmsg hBerr
+    (fun _ h => ⟨hq_pos, hq h⟩) s_share a_baby babyShares e_baby hshares_baby he_baby
+    a_giant giantShares e_giant hshares_giant he_giant preDiag M_target happrox ct msg err hph
+    hmsg hBerr
     (B_out := ((q : ℝ) / 2 - ((S.card * Nat.factorial n ^ 2 : ℕ) : ℝ) * (B_sm : ℝ)) /
       ((Nat.factorial n ^ 2 : ℕ) : ℝ))
     (fun j => (lt_div_iff₀' hN_pos).mpr (by linarith [hnowrap j]))
@@ -922,26 +981,26 @@ private theorem bsgsDiag_scaled_err_decomp {m q n n₁ n₂ Q : ℕ}
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : Q ≠ 0 → 0 < n₂ → 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : Q ≠ 0 → 0 < n₂ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare scale b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun l => castPoly (e_baby i j l)))
-    (he_baby : Q ≠ 0 → 0 < n₂ → 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx,
+    (he_baby : Q ≠ 0 → 0 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx,
       |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : Q ≠ 0 → 0 < n₁ → 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : Q ≠ 0 → 0 < n₁ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare scale b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun l => castPoly (e_giant i j l)))
-    (he_giant : Q ≠ 0 → 0 < n₁ → 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx,
+    (he_giant : Q ≠ 0 → 0 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx,
       |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag : Q ≠ 0 → ∀ i j l, |(diagPt i j).coeffs l| ≤ (B_d : ℤ))
     (cts : Fin Q → Ciphertext (2 ^ m) q) (msgs errs_in : Fin Q → Negacyclic ℤ (2 ^ m))
     (B_in : Fin Q → ℕ)
-    (hph : ∀ r : Fin Q, (cts r).phase (∑ i, s_share i) =
+    (hph : 0 < n₁ → 0 < n₂ → ∀ r : Fin Q, (cts r).phase (∑ i, s_share i) =
       castPoly (msgs r + (scale : ℤ) • errs_in r))
-    (hB_in : ∀ r : Fin Q, ∀ l, |(errs_in r).coeffs l| ≤ (B_in r : ℤ)) :
+    (hB_in : 0 < n₁ → 0 < n₂ → ∀ r : Fin Q, ∀ l, |(errs_in r).coeffs l| ≤ (B_in r : ℤ)) :
     let ctOuts := fun r => bsgsDiag b ℓ n₁ n₂
       (fun j => collectiveAutKey (a_baby j) (babyShares j))
       (fun j => collectiveAutKey (a_giant j) (giantShares j)) diagPt (cts r)
@@ -959,31 +1018,35 @@ private theorem bsgsDiag_scaled_err_decomp {m q n n₁ n₂ Q : ℕ}
       ∀ l, |e.coeffs l| ≤
         ((n₂ * n₁ * 2 ^ m * B_d * B_in r +
           bsgsKsFactor (2 ^ m) n₁ n₂ B_d * (ℓ * 2 ^ m * (2 ^ b - 1) * (n * B_e)) : ℕ) : ℤ) := by
+    rcases Nat.eq_zero_or_pos n₁ with rfl | hn₁
+    · exact ⟨0, by simp [bsgsDiag, bsgsPoly, Ciphertext.phase], fun _ => by
+        simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
+        exact Int.natCast_nonneg _⟩
+    rcases Nat.eq_zero_or_pos n₂ with rfl | hn₂
+    · exact ⟨0, by simp [bsgsDiag, bsgsPoly, Ciphertext.phase], fun _ => by
+        simp only [Negacyclic.coeffs_zero, Pi.zero_apply, abs_zero]
+        exact Int.natCast_nonneg _⟩
     have hQ : Q ≠ 0 := Nat.ne_of_gt (Nat.zero_lt_of_lt r.isLt)
     obtain ⟨e_ks, hp, he⟩ := collectiveBsgsDiag_phase_and_noise_le b ℓ scale B_e B_d
-      (hq hQ) s_share a_baby babyShares e_baby
+      (fun _ => hq hQ) s_share a_baby babyShares e_baby
       (hshares_baby hQ) (he_baby hQ) a_giant giantShares e_giant
-      (hshares_giant hQ) (he_giant hQ) diagPt (fun _ => hdiag hQ) (cts r) _ (fun _ _ => hph r)
+      (hshares_giant hQ) (he_giant hQ) diagPt (fun _ _ => hdiag hQ) (cts r) _
+      (fun _ _ => hph hn₁ hn₂ r)
     refine ⟨bsgsPoly diagPt (errs_in r) + e_ks, ?_, fun l => by
       simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
-        (abs_add_le _ _).trans (add_le_add (abs_bsgsPoly_le (hdiag hQ) (hB_in r) l) (he l))⟩
+        (abs_add_le _ _).trans (add_le_add (abs_bsgsPoly_le (hdiag hQ) (hB_in hn₁ hn₂ r) l) (he l))⟩
     rw [hp, ← map_add]
     exact congrArg castPoly (by
-      rw [add_comm (msgs r), bsgsPoly_zsmul_add, smul_add]
-      abel)
+      rw [bsgsPoly_add, bsgsPoly_zsmul, smul_add, add_assoc])
   exact ⟨fun r => (hex r).choose, fun r => (hex r).choose_spec.1, fun r => (hex r).choose_spec.2⟩
-
-private theorem ofReal_nat_div_eq_nnreal (d B B_sm : ℕ) :
-    ENNReal.ofReal (((d : ℝ) * (B : ℝ)) / (2 * (B_sm : ℝ) + 1)) =
-      ((((d * B : ℕ) : ℝ≥0) / (2 * B_sm + 1) : ℝ≥0) : ENNReal) := by
-  rw [← ENNReal.ofReal_coe_nnreal]
-  congr 1
-  push_cast
-  rfl
 
 /-- `Q`-query additive `n`-of-`n` smudging simulation bound for collective-key `bsgsDiag` outputs
 against any proper corrupt coalition `C ≠ Finset.univ`, covering BFV/CKKS (`scale = 1`) and BGV
-(`scale = t`). -/
+(`scale = t`). The simulator receives the unreduced target phase
+`castPoly (bsgsPoly diagPt (msgs r))` (not a reduced mod-`t` lift, so mod-`t` carries are not
+absorbed into `errs_out`), `multiAdditiveReal` resamples a fresh sharing of `∑ i, s_share i`
+independent of `s_share` and omits `babyShares`/`giantShares` from the view, and
+`multiAdditiveSim` is a `noncomputable` ideal `PMF` with no PPT witness. -/
 theorem threshold_bsgsDiag_partialDecrypt_multi_closeTo {m q n n₁ n₂ Q B_sm : ℕ} [NeZero q]
     (scale b ℓ B_e B_d : ℕ)
     (hq : Q ≠ 0 → 0 < n₁ → 0 < n₂ → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
@@ -991,26 +1054,26 @@ theorem threshold_bsgsDiag_partialDecrypt_multi_closeTo {m q n n₁ n₂ Q B_sm 
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : Q ≠ 0 → 0 < n₂ → 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : Q ≠ 0 → 0 < n₂ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare scale b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun l => castPoly (e_baby i j l)))
-    (he_baby : Q ≠ 0 → 0 < n₂ → 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx,
+    (he_baby : Q ≠ 0 → 0 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx,
       |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : Q ≠ 0 → 0 < n₁ → 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : Q ≠ 0 → 0 < n₁ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare scale b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun l => castPoly (e_giant i j l)))
-    (he_giant : Q ≠ 0 → 0 < n₁ → 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx,
+    (he_giant : Q ≠ 0 → 0 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx,
       |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag : Q ≠ 0 → ∀ i j l, |(diagPt i j).coeffs l| ≤ (B_d : ℤ))
     (cts : Fin Q → Ciphertext (2 ^ m) q) (msgs errs_in : Fin Q → Negacyclic ℤ (2 ^ m))
     (B_in : Fin Q → ℕ)
-    (hph : ∀ r : Fin Q, (cts r).phase (∑ i, s_share i) =
+    (hph : 0 < n₁ → 0 < n₂ → ∀ r : Fin Q, (cts r).phase (∑ i, s_share i) =
       castPoly (msgs r + (scale : ℤ) • errs_in r))
-    (hB_in : ∀ r : Fin Q, ∀ l, |(errs_in r).coeffs l| ≤ (B_in r : ℤ))
+    (hB_in : 0 < n₁ → 0 < n₂ → ∀ r : Fin Q, ∀ l, |(errs_in r).coeffs l| ≤ (B_in r : ℤ))
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ) :
     let ctOuts := fun r => bsgsDiag b ℓ n₁ n₂
       (fun j => collectiveAutKey (a_baby j) (babyShares j))
@@ -1031,11 +1094,22 @@ theorem threshold_bsgsDiag_partialDecrypt_multi_closeTo {m q n n₁ n₂ Q B_sm 
     diagPt hdiag cts msgs errs_in B_in hph hB_in
   refine (partialDecrypt_multi_closeTo (scale : ℤ) (∑ i, s_share i) ctOuts
     (fun r => castPoly (bsgsPoly diagPt (msgs r))) errs_out _ hp he C hC).mono (le_of_eq ?_)
-  exact Finset.sum_congr rfl fun r _ => ofReal_nat_div_eq_nnreal (2 ^ m) _ B_sm
+  exact Finset.sum_congr rfl fun r _ =>
+    (fun (d B : ℕ) => show ENNReal.ofReal (((d : ℝ) * (B : ℝ)) / (2 * (B_sm : ℝ) + 1)) =
+        ((((d * B : ℕ) : ℝ≥0) / (2 * B_sm + 1) : ℝ≥0) : ENNReal) by
+      rw [← ENNReal.ofReal_coe_nnreal]
+      congr 1
+      push_cast
+      rfl) (2 ^ m) _
 
 /-- `Q`-query Shamir `(k + 1)`-of-`n` smudging simulation bound for collective-key `bsgsDiag`
 outputs against any bounded corrupt coalition `C ⊆ L` (`L.card = k`), covering BFV/CKKS
-(`scale = 1`) and BGV (`scale = t`). -/
+(`scale = 1`) and BGV (`scale = t`). The simulator receives the unreduced target phase
+`castPoly (bsgsPoly diagPt (msgs r))` (not a reduced mod-`t` lift, so mod-`t` carries are not
+absorbed into `errs_out`), `collectiveAutKey` uses `n`-of-`n` additive shares paired with a
+separate `shamirShare` of `∑ i, s_share i`, `multiShamirReal` resamples a fresh sharing
+independent of `s_share` and omits `babyShares`/`giantShares` from the view, and `multiShamirSim`
+is a `noncomputable` ideal `PMF` with no PPT witness. -/
 theorem shamir_bsgsDiag_multiShamir_closeTo {m q k n n₁ n₂ Q B_sm : ℕ} [Fact q.Prime]
     (hkn : k < n) (hnq : n < q) (scale b ℓ B_e B_d : ℕ)
     (hq : Q ≠ 0 → 0 < n₁ → 0 < n₂ → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
@@ -1043,26 +1117,26 @@ theorem shamir_bsgsDiag_multiShamir_closeTo {m q k n n₁ n₂ Q B_sm : ℕ} [Fa
     (a_baby : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (babyShares : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_baby : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_baby : Q ≠ 0 → 0 < n₂ → 1 < n₁ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_baby : Q ≠ 0 → 0 < n₂ → ∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
       babyShares j i = collectiveAutKeyShare scale b (5 ^ j.val) (Odd.pow odd_five)
         (a_baby j) (s_share i) (fun l => castPoly (e_baby i j l)))
-    (he_baby : Q ≠ 0 → 0 < n₂ → 1 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx,
+    (he_baby : Q ≠ 0 → 0 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx,
       |(e_baby i j l).coeffs idx| ≤ (B_e : ℤ))
     (a_giant : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
     (giantShares : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (e_giant : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-    (hshares_giant : Q ≠ 0 → 0 < n₁ → 1 < n₂ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
+    (hshares_giant : Q ≠ 0 → 0 < n₁ → ∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
       giantShares j i = collectiveAutKeyShare scale b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
         (a_giant j) (s_share i) (fun l => castPoly (e_giant i j l)))
-    (he_giant : Q ≠ 0 → 0 < n₁ → 1 < n₂ → ∀ i j, j.val ≠ 0 → ∀ l idx,
+    (he_giant : Q ≠ 0 → 0 < n₁ → ∀ i j, j.val ≠ 0 → ∀ l idx,
       |(e_giant i j l).coeffs idx| ≤ (B_e : ℤ))
     (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hdiag : Q ≠ 0 → ∀ i j l, |(diagPt i j).coeffs l| ≤ (B_d : ℤ))
     (cts : Fin Q → Ciphertext (2 ^ m) q) (msgs errs_in : Fin Q → Negacyclic ℤ (2 ^ m))
     (B_in : Fin Q → ℕ)
-    (hph : ∀ r : Fin Q, (cts r).phase (∑ i, s_share i) =
+    (hph : 0 < n₁ → 0 < n₂ → ∀ r : Fin Q, (cts r).phase (∑ i, s_share i) =
       castPoly (msgs r + (scale : ℤ) • errs_in r))
-    (hB_in : ∀ r : Fin Q, ∀ l, |(errs_in r).coeffs l| ≤ (B_in r : ℤ))
+    (hB_in : 0 < n₁ → 0 < n₂ → ∀ r : Fin Q, ∀ l, |(errs_in r).coeffs l| ≤ (B_in r : ℤ))
     (S C L : Finset (Fin n)) (hCL : C ⊆ L) (hL : L.card = k) :
     let ctOuts := fun r => bsgsDiag b ℓ n₁ n₂
       (fun j => collectiveAutKey (a_baby j) (babyShares j))
@@ -1131,9 +1205,6 @@ private theorem witThr_hM {ζ : ZMod 17}
       apply Fin.ext <;> simp only [Fin.val_add, rotCol_val] <;> decide
   simp only [hsub, Equiv.symm_apply_apply, hadd]
 
-private theorem witThrOne_bd (l : Fin 8) : |(1 : Negacyclic ℤ 8).coeffs l| ≤ (1 : ℤ) := by
-  by_cases hl : l.val = 0 <;> simp [Negacyclic.coeffs_one, hl]
-
 private theorem witThrHprim : IsPrimitiveRoot (3 : ZMod 17) (2 * 2 ^ 3) :=
   haveI : Fact (Nat.Prime 17) := ⟨by decide⟩
   negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide)
@@ -1162,7 +1233,7 @@ private theorem witThrBgv_mu_and_bd :
   ⟨by rw [map_add, castPoly_centerLiftPoly,
         show castPoly (q := 17) ((17 : ℤ) • (1 : Negacyclic ℤ 8)) = 0 from castPoly_smul_self 1,
         add_zero],
-   fun l => (BGV.abs_encrypt_phase_le mA witThrOne_bd l).trans (by decide)⟩
+   fun l => (BGV.abs_encrypt_phase_le mA Negacyclic.abs_one_coeffs_le l).trans (by decide)⟩
 
 private noncomputable def witThrCKKSMat : Matrix (Fin 4) (Fin 4) ℂ :=
   Matrix.of fun r' c' =>
@@ -1192,20 +1263,10 @@ private theorem witThrCKKS_row_le (r : Fin 4) :
       else ‖witThrCKKSMat r (r + finCongr rfl (finProdFinEquiv (i, j)))‖) ≤ 1 := by
   have he (i j : Fin 2) (k : Fin 4) : ‖CKKS.embedInt (pow_ne_zero 3 two_ne_zero)
       (witThrDiag i j) k‖ ≤ if (i = 0 ∧ j = 1) ∨ (i = 1 ∧ j = 0) then 1 else 0 := by
-    fin_cases i <;> fin_cases j
-    · simp [witThrDiag]
-    · simp [witThrDiag]
-    · simp only [witThrDiag, Fin.mk_one, Fin.zero_eta, one_ne_zero, zero_ne_one, and_self,
-        or_true, ↓reduceIte, CKKS.embedInt_apply, CKKS.canonicalEmbed_apply,
-        Negacyclic.coeffs_mapPoly]
-      rw [Finset.sum_eq_single ⟨1, by decide⟩]
-      · simp [pow_one, CKKS.norm_root]
-      · intro l _ hl
-        have : l.val ≠ 1 := fun h => hl (Fin.ext h)
-        simp [this]
-      · intro h
-        exact absurd (Finset.mem_univ _) h
-    · simp [witThrDiag]
+    rw [CKKS.embedInt_apply]
+    refine (CKKS.norm_canonicalEmbed_le_sum 8 (pow_ne_zero 3 two_ne_zero) _ k).trans ?_
+    fin_cases i <;> fin_cases j <;>
+      norm_num [Fin.sum_univ_eight, witThrDiag, Negacyclic.coeffs_mapPoly, Negacyclic.coeffs_one]
   have h1 (c : Fin 4) : ‖witThrCKKSMat r c‖ ≤
       if (finProdFinEquiv (m := 2) (n := 2)).symm (c - r) = (0, 1) ∨
          (finProdFinEquiv (m := 2) (n := 2)).symm (c - r) = (1, 0) then 1 else 0 := by
@@ -1247,9 +1308,6 @@ private theorem witThr_phase {q n : ℕ} (s : Fin n → Negacyclic (ZMod q) 8)
     (v : Negacyclic ℤ 8) :
     (⟨1, 1 * (∑ i, s i) + castPoly v⟩ : Ciphertext 8 q).phase (∑ i, s i) = castPoly v := by
   simp only [Ciphertext.phase, one_mul, add_sub_cancel_left]
-
-private theorem witThr_lt_real {x y : ℝ} (h : @LT.lt ℝ Real.instPreorder.toLT x y) :
-    @LT.lt ℝ Real.instLT x y := h
 
 private theorem witThrCKKS_err_le (ℓ n : ℕ) (B_msg : ℝ) (r : Fin 4) :
     CKKS.bsgsDiagApproxErrBound (m := 3) (n₁ := 2) (n₂ := 2) rfl 1 ℓ (n * 1)
@@ -1333,48 +1391,55 @@ private example :
     exact one_ne_zero h0
   obtain ⟨hmu, hv_bd⟩ := witThrBgv_mu_and_bd
   have hbgv := fun row col => batchEquiv_threshold_bsgsDiag_bgvDecrypt (m := 3) (t := 17) (q := q)
-    (n := 2) (n₁ := 2) (n₂ := 2) (by decide) 3 witThrHprim rfl 1 30 1 1 25 1 (fun _ => by decide)
-    s a bShT (fun _ _ _ => 1) (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd)
-    a gShT (fun _ _ _ => 1) (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd)
+    (n := 2) (n₁ := 2) (n₂ := 2) (by decide) 3 witThrHprim rfl 1 30 1 1 25 35000
+    (fun _ _ => by decide)
+    s a bShT (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le)
+    a gShT (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le)
     (witThrMat witThrHprim) witThrDiag (witThr_hM witThrHprim) witThrDiag_bd ctBgv _ witThrInputU
-    (fun _ => 1) (witThr_phase s _) hmu hv_bd (fun _ => witThrOne_bd) (by decide) row col
+    (fun _ => 1) (witThr_phase s _) hmu hv_bd
+    (fun _ l => (Negacyclic.abs_one_coeffs_le l).trans (by norm_num)) (by decide) row col
   have hbfv := fun row col => batchEquiv_threshold_bsgsDiag_bfvDecrypt (m := 3) (t := 17) (q := q)
-    (n := 2) (n₁ := 2) (n₂ := 2) (by decide) 3 witThrHprim rfl 1 30 1 1 1 1 (fun _ => by decide)
-    s a bSh (fun _ _ _ => 1) (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd)
-    a gSh (fun _ _ _ => 1) (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd)
+    (n := 2) (n₁ := 2) (n₂ := 2) (by decide) 3 witThrHprim rfl 1 30 1 1 1 35000
+    (fun _ _ => by decide)
+    s a bSh (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le)
+    a gSh (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le)
     (witThrMat witThrHprim) witThrDiag (witThr_hM witThrHprim) witThrDiag_bd ctBfv witThrInputU 1
-    (fun _ => 1) (witThr_phase s _) witThrOne_bd (fun _ => witThrOne_bd) (by decide) row col
+    (fun _ => 1) (witThr_phase s _) Negacyclic.abs_one_coeffs_le
+    (fun _ l => (Negacyclic.abs_one_coeffs_le l).trans (by norm_num)) (by decide) row col
   have hckks (r : Fin 4) : ‖ckksDecrypt (pow_ne_zero 3 two_ne_zero) (2 ^ 24 : ℝ) Finset.univ ctOutC
       (fun i => partialScaled 1 ctOutC (s i) 1) r -
         witThrCKKSMat.mulVec
           (fun j => CKKS.embedInt (pow_ne_zero 3 two_ne_zero) msgC j / (2 ^ 24 : ℂ))
           r‖ < 1 / 10 := by
     have hres := threshold_bsgsDiag_ckksDecrypt_error_le (m := 3) (q := q) (n := 2)
-      (n₁ := 2) (n₂ := 2) rfl (Δ := (2 ^ 24 : ℝ)) (by norm_num) 1 30 1 1 (fun _ => by decide)
-      s a bSh (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => witThrOne_bd)
-      a gSh (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => witThrOne_bd)
+      (n₁ := 2) (n₂ := 2) rfl (Δ := (2 ^ 24 : ℝ)) (by norm_num) 1 30 1 35000
+      (fun _ _ => by decide)
+      s a bSh (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le)
+      a gSh (fun _ _ _ => 1) (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le)
       witThrDiag witThrCKKSMat (B_msg := 2 ^ 24 + 4) (B_err := 0) witThrCKKS_approx ctC msgC 0
       (fun _ => 1) (witThr_phase s _)
-      (witThrMsg_bd (2 ^ 24) (by norm_num)) (fun _ => by simp) (fun _ => witThrOne_bd)
+      (witThrMsg_bd (2 ^ 24) (by norm_num)) (fun _ => by simp)
+      (fun _ l => (Negacyclic.abs_one_coeffs_le l).trans (by norm_num))
       (fun j => by
         have h := witThrCKKS_row_bound 30 2 (2 ^ 24 + 4) (by norm_num) j
         norm_num [q] at h ⊢
         exact lt_of_le_of_lt (add_le_add h le_rfl) (by norm_num)) r
     have hlt := witThrCKKS_div_lt 30 2 (2 ^ 24 + 4)
-      (((2 ^ 3 : ℕ) : ℝ) * (((2 : ℕ) : ℝ) * ((1 : ℕ) : ℝ))) (2 ^ 24) (1 / 10)
+      (((2 ^ 3 : ℕ) : ℝ) * (((2 : ℕ) : ℝ) * ((35000 : ℕ) : ℝ))) (2 ^ 24) (1 / 10)
       (by norm_num) (by norm_num) r
-    refine witThr_lt_real ?_
     dsimp only [ctOutC]
     simp only [Complex.ofReal_pow, Complex.ofReal_ofNat] at hres
     convert hres.trans_lt hlt
   have hcl := threshold_bsgsDiag_partialDecrypt_multi_closeTo (m := 3) (q := q) (n := 2)
     (n₁ := 2) (n₂ := 2) (Q := 1) (B_sm := 35000) 1 1 30 1 1 (fun _ _ _ _ => by decide)
-    s a bSh (fun _ _ _ => 1) (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ => witThrOne_bd)
-    a gSh (fun _ _ _ => 1) (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ => witThrOne_bd)
+    s a bSh (fun _ _ _ => 1) (fun _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le)
+    a gSh (fun _ _ _ => 1) (fun _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le)
     witThrDiag (fun _ => witThrDiag_bd) (fun _ => ctBfv)
     (fun _ => (BFV.delta q 17 : ℤ) • BFV.plainLift mA) (fun _ => 1) (fun _ => 1)
-    (fun _ => by simpa only [Nat.cast_one, one_smul] using witThr_phase s _)
-    (fun _ => witThrOne_bd) {0} (by decide)
+    (fun _ _ _ => by simpa only [Nat.cast_one, one_smul] using witThr_phase s _)
+    (fun _ _ _ => Negacyclic.abs_one_coeffs_le) {0} (by decide)
   rw [Fin.sum_univ_one] at hcl
   refine ⟨hne, by norm_num [ε], hbgv, hbfv, hckks, hcl.mono (le_of_eq ?_)⟩
   norm_num [bsgsKsFactor]
@@ -1449,29 +1514,33 @@ private example :
   have hcard : S.card = 2 := by decide
   have hbgv := fun row col => batchEquiv_shamir_bsgsDiag_bgvDecrypt (m := 3) (t := 17) (q := q)
     (k := 1) (n := 3) (n₁ := 2) (n₂ := 2) (by decide) 3 witThrHprim rfl hkn hnq hcop rSh S
-    (by decide) 1 33 1 1 25 1 (fun _ => by norm_num) s a bShT (fun _ _ _ => 1)
-    (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd) a gShT (fun _ _ _ => 1)
-    (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd) (witThrMat witThrHprim) witThrDiag
-    (witThr_hM witThrHprim) witThrDiag_bd ctBgv _ witThrInputU (fun _ => 1) (witThr_phase s _)
-    hmu hv_bd (fun _ _ => witThrOne_bd) (by norm_num [hcard, bsgsKsFactor]) row col
+    (by decide) 1 33 1 1 25 2000000 (fun _ => by norm_num) s a bShT (fun _ _ _ => 1)
+    (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le) a gShT (fun _ _ _ => 1)
+    (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le) (witThrMat witThrHprim)
+    witThrDiag (witThr_hM witThrHprim) witThrDiag_bd ctBgv _ witThrInputU (fun _ => 1)
+    (witThr_phase s _) hmu hv_bd (fun _ _ l => (Negacyclic.abs_one_coeffs_le l).trans (by norm_num))
+    (by norm_num [hcard, bsgsKsFactor]) row col
   have hbfv := fun row col => batchEquiv_shamir_bsgsDiag_bfvDecrypt (m := 3) (t := 17) (q := q)
     (k := 1) (n := 3) (n₁ := 2) (n₂ := 2) (by decide) 3 witThrHprim rfl hkn hnq hcop rSh S
-    (by decide) 1 33 1 1 1 1 (fun _ => by norm_num) s a bSh (fun _ _ _ => 1)
-    (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd) a gSh (fun _ _ _ => 1)
-    (fun _ _ _ _ => rfl) (fun _ _ _ _ _ => witThrOne_bd) (witThrMat witThrHprim) witThrDiag
-    (witThr_hM witThrHprim) witThrDiag_bd ctBfv witThrInputU 1 (fun _ => 1) (witThr_phase s _)
-    witThrOne_bd (fun _ _ => witThrOne_bd) (by norm_num [hcard, bsgsKsFactor]) row col
+    (by decide) 1 33 1 1 1 2000000 (fun _ => by norm_num) s a bSh (fun _ _ _ => 1)
+    (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le) a gSh (fun _ _ _ => 1)
+    (fun _ _ _ => rfl) (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le) (witThrMat witThrHprim)
+    witThrDiag (witThr_hM witThrHprim) witThrDiag_bd ctBfv witThrInputU 1 (fun _ => 1)
+    (witThr_phase s _) Negacyclic.abs_one_coeffs_le
+    (fun _ _ l => (Negacyclic.abs_one_coeffs_le l).trans (by norm_num))
+    (by norm_num [hcard, bsgsKsFactor]) row col
   have hckks (r : Fin 4) : ‖ckksShamirDecrypt (pow_ne_zero 3 two_ne_zero) (2 ^ 25 : ℝ) S ctOutC
     (fun i => shamirPartial 3 1 ctOutC (shamirShare hkn hnq rSh (∑ j, s j) i) 1) r -
       witThrCKKSMat.mulVec
         (fun j => CKKS.embedInt (pow_ne_zero 3 two_ne_zero) msgC j / (2 ^ 25 : ℂ)) r‖ < 1 := by
     have hres := shamir_bsgsDiag_ckksDecrypt_error_le (m := 3) (q := q) (k := 1) (n := 3)
-      (n₁ := 2) (n₂ := 2) rfl hkn hnq (Δ := (2 ^ 25 : ℝ)) (by norm_num) S (by decide) rSh 1 33 1 1
-      (fun _ => by norm_num) s a bSh (fun _ _ _ => 1) (fun _ _ _ => rfl)
-      (fun _ _ _ _ => witThrOne_bd) a gSh (fun _ _ _ => 1) (fun _ _ _ => rfl)
-      (fun _ _ _ _ => witThrOne_bd) witThrDiag witThrCKKSMat (B_msg := 2 ^ 25 + 4) (B_err := 0)
-      witThrCKKS_approx ctC msgC 0 (fun _ => 1) (witThr_phase s _)
-      (witThrMsg_bd (2 ^ 25) (by norm_num)) (fun _ => by simp) (fun _ _ => witThrOne_bd)
+      (n₁ := 2) (n₂ := 2) rfl hkn hnq (Δ := (2 ^ 25 : ℝ)) (by norm_num) S (by decide) rSh 1 33 1
+      2000000 (fun _ => by norm_num) s a bSh (fun _ _ _ => 1) (fun _ _ _ => rfl)
+      (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le) a gSh (fun _ _ _ => 1) (fun _ _ _ => rfl)
+      (fun _ _ _ _ => Negacyclic.abs_one_coeffs_le) witThrDiag witThrCKKSMat
+      (B_msg := 2 ^ 25 + 4) (B_err := 0) witThrCKKS_approx ctC msgC 0 (fun _ => 1)
+      (witThr_phase s _) (witThrMsg_bd (2 ^ 25) (by norm_num)) (fun _ => by simp)
+      (fun _ _ l => (Negacyclic.abs_one_coeffs_le l).trans (by norm_num))
       (fun j => by
         have h := witThrCKKS_row_bound 33 3 (2 ^ 25 + 4) (by norm_num) j
         rw [hcard]
@@ -1479,20 +1548,20 @@ private example :
         exact lt_of_le_of_lt (add_le_add (mul_le_mul_of_nonneg_left h (by norm_num)) le_rfl)
           (by norm_num)) r
     have hlt := witThrCKKS_div_lt 33 3 (2 ^ 25 + 4)
-      (((2 ^ 3 : ℕ) : ℝ) * ((S.card : ℝ) * ((1 : ℕ) : ℝ))) (2 ^ 25) 1
+      (((2 ^ 3 : ℕ) : ℝ) * ((S.card : ℝ) * ((2000000 : ℕ) : ℝ))) (2 ^ 25) 1
       (by norm_num) (by norm_num [hcard]) r
-    refine witThr_lt_real ?_
     dsimp only [ctOutC]
     simp only [Complex.ofReal_pow, Complex.ofReal_ofNat] at hres
     convert hres.trans_lt hlt
   have hcl := shamir_bsgsDiag_multiShamir_closeTo (m := 3) (q := q) (k := 1) (n := 3)
     (n₁ := 2) (n₂ := 2) (Q := 1) (B_sm := 2000000) hkn hnq 1 1 33 1 1
-    (fun _ _ _ _ => by norm_num) s a bSh (fun _ _ _ => 1) (fun _ _ _ _ _ _ => rfl)
-    (fun _ _ _ _ _ _ _ => witThrOne_bd) a gSh (fun _ _ _ => 1) (fun _ _ _ _ _ _ => rfl)
-    (fun _ _ _ _ _ _ _ => witThrOne_bd) witThrDiag (fun _ => witThrDiag_bd) (fun _ => ctBfv)
+    (fun _ _ _ _ => by norm_num) s a bSh (fun _ _ _ => 1) (fun _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le) a gSh (fun _ _ _ => 1)
+    (fun _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le) witThrDiag
+    (fun _ => witThrDiag_bd) (fun _ => ctBfv)
     (fun _ => (BFV.delta q 17 : ℤ) • BFV.plainLift mA) (fun _ => 1) (fun _ => 1)
-    (fun _ => by simpa only [Nat.cast_one, one_smul] using witThr_phase s _)
-    (fun _ => witThrOne_bd) S {0} {0} (Finset.Subset.refl _) (by decide)
+    (fun _ _ _ => by simpa only [Nat.cast_one, one_smul] using witThr_phase s _)
+    (fun _ _ _ => Negacyclic.abs_one_coeffs_le) S {0} {0} (Finset.Subset.refl _) (by decide)
   rw [Fin.sum_univ_one] at hcl
   refine ⟨by norm_num [q], by norm_num [ε], hbgv, hbfv, hckks, hcl.mono (le_of_eq ?_)⟩
   rw [show (S \ {0}).card = 1 by decide]
@@ -1536,16 +1605,16 @@ private example :
       simpa only [bsgsKsFactor, Nat.sub_self, zero_mul, mul_zero, add_zero, Nat.cast_zero,
         Nat.cast_one] using
         collectiveBsgsDiag_phase_and_noise_le (m := 2) (q := 0) (n := 2) (n₁ := 1) (n₂ := 1)
-          0 0 1 0 1 (fun _ _ h => by omega) s aB bS (fun _ _ l => l.elim0)
-          (fun _ h => by omega) (fun _ h => by omega) aG gS (fun _ _ l => l.elim0)
-          (fun _ h => by omega) (fun _ h => by omega) d (fun h => by omega) ct v
+          0 0 1 0 1 (fun _ _ _ h => by omega) s aB bS (fun _ _ l => l.elim0)
+          (fun _ j hj => by omega) (fun _ _ j hj => by omega) aG gS (fun _ _ l => l.elim0)
+          (fun _ j hj => by omega) (fun _ _ j hj => by omega) d (fun _ h => by omega) ct v
           (fun _ _ => hph),
    fun s aB aG bS gS d ct v => by
       simpa only [bsgsKsFactor, zero_mul, mul_zero, Nat.cast_zero, Nat.cast_one] using
         collectiveBsgsDiag_phase_and_noise_le (m := 2) (q := 0) (n := 2) (n₁ := 0) (n₂ := 2)
-          0 0 1 0 0 (fun h => by omega) s aB bS (fun _ _ l => l.elim0)
-          (fun _ _ j => j.elim0) (fun _ _ _ j => j.elim0) aG gS (fun _ _ l => l.elim0)
-          (fun h => by omega) (fun h => by omega) d (fun _ _ j => j.elim0) ct v
+          0 0 1 0 0 (fun _ h => by omega) s aB bS (fun _ _ l => l.elim0)
+          (fun _ j => j.elim0) (fun _ _ j => j.elim0) aG gS (fun _ _ l => l.elim0)
+          (fun h => by omega) (fun h => by omega) d (fun _ h => by omega) ct v
           (fun h => by omega),
    fun s aB aG bS gS d cts msgs => by
       have : NeZero 5 := ⟨by decide⟩
@@ -1555,13 +1624,14 @@ private example :
           s aB bS (fun _ _ l => l.elim0) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
           aG gS (fun _ _ l => l.elim0) (fun h => (h rfl).elim) (fun h => (h rfl).elim)
           d (fun h => (h rfl).elim) cts msgs (fun r => r.elim0) (fun r => r.elim0)
-          (fun r => r.elim0) (fun r => r.elim0) {0} (by decide)⟩
+          (fun _ _ r => r.elim0) (fun _ _ r => r.elim0) {0} (by decide)⟩
 
 -- W3: Closed negative full-corruption witness (`n = 2, C = Finset.univ, m = 1, n₁ = n₂ = 1, q = 97,
--- Q = 1`, arbitrary `B_sm : ℕ`): distinct nonzero shares `s 0 ≠ s 1` and nonzero mask with real
--- `bsgsDiag` and `collectiveAutKey` outputting phase `1` versus ideal
--- `ctOut.phase 0 = 4 + 3 X ≠ 1`; combining both corrupted shares distinguishes real from ideal
--- with exact `Game.advantage = 1` for every `B_sm`.
+-- Q = 1`, arbitrary `B_sm : ℕ`): compares real `bsgsDiag` under `∑ i, s i` against a zero-secret
+-- `multiAdditiveReal` baseline (not `multiAdditiveSim`, which requires `C ≠ Finset.univ`).
+-- Distinct nonzero shares `s 0 ≠ s 1` and nonzero mask yield phase `1` versus
+-- `ctOut.phase 0 = 4 + 3 X ≠ 1`, so combining both corrupted shares achieves exact
+-- `Game.advantage = 1` for every `B_sm`.
 private example (B_sm : ℕ) :
     let q : ℕ := 97
     let s : Fin 2 → Negacyclic (ZMod q) 2 :=
@@ -1608,28 +1678,12 @@ private example (B_sm : ℕ) :
       (multiAdditiveReal 1 B_sm sec (fun _ => ctOut) Finset.univ).map dist = _root_.PMF.pure b := by
     dsimp only [multiAdditiveReal]
     rw [_root_.PMF.map_bind]
-    ext x
-    rw [_root_.PMF.bind_apply]
-    have hterm (sh : Fin 2 → Negacyclic (ZMod q) 2) :
-        (ProbComp.eval (ProbComp.sampleAdditiveShares 2 sec)) sh *
-          (((PMF.piFin fun _ : Fin 1 =>
-            (PMF.piFintype fun _ : ↥(Finset.univ \ (Finset.univ : Finset (Fin 2))) =>
-              polyUniformPMF 2 B_sm).map fun e_sm i =>
-                partialScaled 1 ctOut (sh i.val) (e_sm i)).map
-            (fun i : (Finset.univ : Finset (Fin 2)) => sh i.val, ·)).map dist) x =
-          (ProbComp.eval (ProbComp.sampleAdditiveShares 2 sec)) sh * (_root_.PMF.pure b) x := by
-      by_cases hsh : sh ∈ (ProbComp.eval (ProbComp.sampleAdditiveShares 2 sec)).support
-      · have hsum : ∑ i : Fin 2, sh i = sec :=
-          (ProbComp.mem_support_sampleAdditiveShares_iff sec sh).mp hsh
-        rw [_root_.PMF.map_comp]
-        simp only [Function.comp_def, dist, hsum, hb]
-        change (ProbComp.eval (ProbComp.sampleAdditiveShares 2 sec)) sh *
-            (_root_.PMF.map (Function.const _ b) _) x = _
-        rw [_root_.PMF.map_const]
-      · simp only [_root_.PMF.mem_support_iff, not_not] at hsh
-        simp only [hsh, zero_mul]
-    exact (_root_.tsum_congr hterm).trans (by
-      rw [ENNReal.tsum_mul_right, _root_.PMF.tsum_coe, one_mul])
+    refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun sh hsh => ?_
+    have hsum : ∑ i : Fin 2, sh i = sec :=
+      (ProbComp.mem_support_sampleAdditiveShares_iff sec sh).mp hsh
+    rw [_root_.PMF.map_comp]
+    simp only [Function.comp_def, dist, hsum, hb]
+    exact _root_.PMF.map_const _ b
   refine ⟨hne, ?_⟩
   rw [hrun (∑ i, s i) true (decide_eq_true hph), hrun 0 false (decide_eq_false hph0)]
   simp [Cslib.Crypto.Game.advantage, Cslib.Crypto.Game.succProbability]

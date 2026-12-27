@@ -19,8 +19,8 @@ Formalizes deterministic 1-round partial decryption and combination for Ring-LWE
 ciphertexts over `Negacyclic (ZMod q) d`, supporting both:
 
 1. **Additive `n`-of-`n` secret sharing** (`partialScaled`, `bfvPartial`, `bgvPartial`, `combine`,
-   `bfvDecrypt`, `bgvDecrypt`, `bfv_decrypt_correct_of_sum`, `bfv_decrypt_correct`,
-   `bgv_decrypt_correct_of_sum`, `bgv_decrypt_correct`): exact recovery
+   `bfvDecrypt`, `bgvDecrypt`, `bfv_decrypt_correct_int_of_sum`, `bfv_decrypt_correct_of_sum`,
+   `bfv_decrypt_correct`, `bgv_decrypt_correct_of_sum`, `bgv_decrypt_correct`): exact recovery
    whenever `2 * (t * (B_e + |S| * B_sm) + (q % t) * (t - 1)) < q` (BFV, unscaled error
    `‖e‖_∞ ≤ B_e`) or `2 * (B_v + |S| * t * B_sm) < q` (BGV, full lifted phase `‖v‖_∞ ≤ B_v`,
    distinct from the unscaled error bound `B_e` used in simulation).
@@ -106,6 +106,31 @@ private theorem phase_zero_combine_scaled {d q : ℕ} {ι : Type*} (S : Finset �
       ct.phase s - castPoly (scale • ∑ i ∈ S, e_sm i) := by
   rw [Ciphertext.phase, mul_zero, sub_zero, combine_scaled_eq S scale s s_share hs ct e_sm]
 
+/-- General coalition threshold BFV decryption to an integer plaintext representative `m_int`
+with `‖m_int‖_∞ ≤ B_m` (used when homomorphic scaling produces a non-canonical lift of `m`). -/
+theorem bfv_decrypt_correct_int_of_sum {d t q B_m B_e B_sm : ℕ}
+    {ι : Type*} (S : Finset ι) (s : Negacyclic (ZMod q) d)
+    (s_share : ι → Negacyclic (ZMod q) d) (hs : ∑ i ∈ S, s_share i = s)
+    (ct : Ciphertext d q) (m_int e : Negacyclic ℤ d) (e_sm : ι → Negacyclic ℤ d)
+    (hphase : ct.phase s = castPoly ((BFV.delta q t : ℤ) • m_int + e))
+    (hm : ∀ k : Fin d, |m_int.coeffs k| ≤ (B_m : ℤ))
+    (he : ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ))
+    (hsm : ∀ i ∈ S, ∀ k : Fin d, |(e_sm i).coeffs k| ≤ (B_sm : ℤ))
+    (hq : 2 * (t * (B_e + S.card * B_sm) + (q % t) * B_m) < q) :
+    bfvDecrypt t S ct (fun i => bfvPartial ct (s_share i) (e_sm i)) = castPoly (q := t) m_int := by
+  refine BFV.decrypt_correct_int 0 _ m_int (e - ∑ i ∈ S, e_sm i)
+    (by simpa only [bfvPartial, partialScaled, one_smul, hphase, ← map_sub, add_sub_assoc] using
+      phase_zero_combine_scaled S 1 s s_share hs ct e_sm) fun k => ?_
+  have hsm_k : |(∑ i ∈ S, e_sm i).coeffs k| ≤ ((S.card * B_sm : ℕ) : ℤ) := by
+    simpa only [Finset.sum_const, nsmul_eq_mul, Nat.cast_mul] using
+      Negacyclic.abs_sum_coeffs_le S e_sm k (fun i hi => hsm i hi k)
+  have hv_k : |(e - ∑ i ∈ S, e_sm i).coeffs k| ≤ ((B_e + S.card * B_sm : ℕ) : ℤ) := by
+    simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using
+      (abs_sub _ _).trans (add_le_add (he k) hsm_k)
+  have hq' : (2 : ℤ) * ((t : ℤ) * ((B_e + S.card * B_sm : ℕ) : ℤ) +
+      ((q % t : ℕ) : ℤ) * (B_m : ℤ)) < (q : ℤ) := by exact_mod_cast hq
+  nlinarith [hm k, Int.natCast_nonneg t, Int.natCast_nonneg (q % t)]
+
 /-- General coalition threshold BFV decryption correctness: any coalition `S` holding additive
 shares `∑ i ∈ S, s_share i = s` recovers `m` whenever
 `2 * (t * (B_e + S.card * B_sm) + (q % t) * (t - 1)) < q`. -/
@@ -118,15 +143,10 @@ theorem bfv_decrypt_correct_of_sum {d t q B_e B_sm : ℕ} [NeZero t]
     (he : ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ))
     (hsm : ∀ i ∈ S, ∀ k : Fin d, |(e_sm i).coeffs k| ≤ (B_sm : ℤ))
     (hq : 2 * (t * (B_e + S.card * B_sm) + (q % t) * (t - 1)) < q) :
-    bfvDecrypt t S ct (fun i => bfvPartial ct (s_share i) (e_sm i)) = m :=
-  BFV.decrypt_correct_of_nat_bound (B := B_e + S.card * B_sm) 0 _ m (e - ∑ i ∈ S, e_sm i)
-    (by simpa only [bfvPartial, partialScaled, one_smul, hphase, ← map_sub, add_sub_assoc] using
-      phase_zero_combine_scaled S 1 s s_share hs ct e_sm)
-    (fun k => by
-      simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add, Nat.cast_mul] using
-        (abs_sub _ _).trans (add_le_add (he k)
-          (by simpa [Finset.sum_const] using
-            Negacyclic.abs_sum_coeffs_le S e_sm k (fun i hi => hsm i hi k)))) hq
+    bfvDecrypt t S ct (fun i => bfvPartial ct (s_share i) (e_sm i)) = m := by
+  simpa only [BFV.castPoly_plainLift] using
+    bfv_decrypt_correct_int_of_sum S s s_share hs ct (BFV.plainLift m) e e_sm hphase
+      (BFV.abs_plainLift_le m) he hsm hq
 
 /-- Additive `n`-of-`n` threshold BFV decryption correctness: for `s = ∑ i : Fin n, s_share i`,
 recovers `m` whenever `2 * (t * (B_e + n * B_sm) + (q % t) * (t - 1)) < q`. -/

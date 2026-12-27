@@ -69,6 +69,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rotStep_of_ne_zero`: equivalence of `rotStep` at `r ≠ 0` with unreduced
   `automorphKeySwitch` at exponent `5 ^ r`.
 * `Cslib.Crypto.RLWE.mapPoly_bsgsPoly`: ring-homomorphism commutation of `mapPoly` with `bsgsPoly`.
+* `Cslib.Crypto.RLWE.bsgsPoly_add`, `Cslib.Crypto.RLWE.bsgsPoly_zsmul`: additivity and `ℤ`-linearity
+  of `bsgsPoly` in its input polynomial.
 * `Cslib.Crypto.RLWE.bsgsPoly_eq_nested`: nested baby-step / giant-step factorization of
   `bsgsPoly` at canonical `5 ^ r` exponents.
 * `Cslib.Crypto.RLWE.sum_ite_val_eq_zero`: indicator sum over nonzero indices of `Fin n`.
@@ -146,6 +148,18 @@ theorem mapPoly_bsgsPoly {R S : Type*} [CommRing R] [CommRing S] (φ : R →+* S
     (p : Negacyclic R (2 ^ m)) :
     mapPoly φ (bsgsPoly d p) = bsgsPoly (fun i j => mapPoly φ (d i j)) (mapPoly φ p) := by
   simp only [bsgsPoly, map_sum, map_mul, mapPoly_galoisAutomorph]
+
+/-- `bsgsPoly` is additive in its input polynomial. -/
+theorem bsgsPoly_add {R : Type*} [CommRing R] {m n₁ n₂ : ℕ}
+    (d : Fin n₂ → Fin n₁ → Negacyclic R (2 ^ m)) (p₁ p₂ : Negacyclic R (2 ^ m)) :
+    bsgsPoly d (p₁ + p₂) = bsgsPoly d p₁ + bsgsPoly d p₂ := by
+  simp only [bsgsPoly, map_add, mul_add, Finset.sum_add_distrib]
+
+/-- `bsgsPoly` commutes with integer scalar multiplication on its input polynomial. -/
+theorem bsgsPoly_zsmul {R : Type*} [CommRing R] {m n₁ n₂ : ℕ} (c : ℤ)
+    (d : Fin n₂ → Fin n₁ → Negacyclic R (2 ^ m)) (p : Negacyclic R (2 ^ m)) :
+    bsgsPoly d (c • p) = c • bsgsPoly d p := by
+  simp only [bsgsPoly, map_zsmul, mul_smul_comm, Finset.smul_sum]
 
 /-- Nested baby-step / giant-step factorization of `bsgsPoly` at canonical `5 ^ r` exponents. -/
 theorem bsgsPoly_eq_nested {R : Type*} [CommRing R] {m n₁ n₂ : ℕ}

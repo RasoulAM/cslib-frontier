@@ -127,12 +127,6 @@ open scoped NNReal
 
 /-! ### Private Algebraic and Rotation-Step Helpers -/
 
-private theorem bsgsPoly_add_smul_right {m n₁ n₂ : ℕ} (c : ℤ)
-    (d : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m)) (a b : Negacyclic ℤ (2 ^ m)) :
-    bsgsPoly d (c • a + b) = c • bsgsPoly d a + bsgsPoly d b := by
-  simp only [bsgsPoly, map_add, map_zsmul, mul_add, mul_smul_comm, Finset.sum_add_distrib,
-    Finset.smul_sum]
-
 private theorem batchEquiv_bsgsPoly_eq_mulVec {m t n₁ n₂ : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (hn : n₂ * n₁ = 2 ^ m / 2)
     (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
@@ -456,7 +450,7 @@ theorem batchEquiv_mkBsgsDiag_bfvDecrypt {n m t q n₁ n₂ : ℕ} [Fact t.Prime
     (bsgsPoly diagPt (BFV.plainLift ((SlotBatching.batchEquiv hm ζ hprim).symm u)))
     (bsgsPoly diagPt v + e_ks) e_sm
     (by
-      rw [hph_out, bsgsPoly_add_smul_right]
+      rw [hph_out, bsgsPoly_add, bsgsPoly_zsmul]
       congr 1
       abel)
     (SlotBatching.abs_bsgsPoly_le hdiag_bd
@@ -638,7 +632,7 @@ theorem mkBsgsDiag_multiCombine_closeTo_of_ne_univ {n m q Q n₁ n₂ B_sm : ℕ
         mkBsgsKsNoiseBound n (2 ^ m) b ℓ B_ksk B_diag n₁ n₂)
       (fun r => ?_) (fun r l => ?_) C (hC hQ0)
     · rw [hph_out r, show w r + (η : ℤ) • e_in r = (η : ℤ) • e_in r + w r from add_comm _ _,
-        bsgsPoly_add_smul_right, ← map_add]
+        bsgsPoly_add, bsgsPoly_zsmul, ← map_add]
       congr 1
       rw [smul_add]
       abel
