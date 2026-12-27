@@ -27,21 +27,17 @@ non-polynomial lookup-table (`LUT`) evaluation on packed BFV ciphertexts (backgr
 [ChenDaiKimSong2021, ChillottiGamaGeorgievaIzabachene2016, FanVercauteren2012,
 SmartVercauteren2014]):
 
-1. **Exact CRT `SlotToCoeff` and `CoeffToSlot` matrices over `ZMod t`** (`bfvSlotToCoeffMat`,
-   `bfvCoeffToSlotMat`): encodes the forward slot-to-coefficient map via `batchEquiv` evaluated on
-   monomials `X ^ (slotIndex m row' col').val` and the inverse coefficient-to-slot map via
-   `batchEquiv.symm` on slot indicators.
-2. **Exact `BFV slots → LWE`** (`bfvSlotsToLWENoiseBound`, `bfvSlotsToLWE`,
+1. **Exact `BFV slots → LWE`** (`bfvSlotsToLWENoiseBound`, `bfvSlotsToLWE`,
    `bfvSlotsToLWE_phase_and_noise_le`): applies `SlotBatching.fullLinear` with
-   `bfvSlotToCoeffMat` and extracts all `2 ^ m` coefficients via `SchemeSwitch.sampleExtractAt`
-   into a `Vector (LWECiphertext (2 ^ m) q) (2 ^ m)` (materialized via `materializeLWECt`),
-   tracking the exact `(q % t)` BFV wrap term (vanishing when `t ∣ q`).
-3. **Exact `LWE → BFV slots`** (`lweToBFVSlotsNoiseBound`, `lweToBFVSlots`,
+   `SlotBatching.slotToCoeffMat` and extracts all `2 ^ m` coefficients via
+   `SchemeSwitch.sampleExtractAt` into a `Vector (LWECiphertext (2 ^ m) q) (2 ^ m)` (materialized
+   via `materializeLWECt`), tracking the exact `(q % t)` BFV wrap term (vanishing when `t ∣ q`).
+2. **Exact `LWE → BFV slots`** (`lweToBFVSlotsNoiseBound`, `lweToBFVSlots`,
    `bfv_batchEquiv_decrypt_lweToBFVSlots`): packs `2 ^ m` scalar LWE ciphertexts under `s.coeffs`
    via `TreePack.packLWEsScaled` (`m` expansion keys, odd `q`, unit gain) and applies
-   `SlotBatching.fullLinear` with `bfvCoeffToSlotMat`, recovering every slot exactly via
+   `SlotBatching.fullLinear` with `SlotBatching.coeffToSlotMat`, recovering every slot exactly via
    `SlotBatching.bfv_batchEquiv_decrypt_fullLinear`.
-4. **End-to-end exact slotwise LUT evaluation** (`bfvEvalLUT`,
+3. **End-to-end exact slotwise LUT evaluation** (`bfvEvalLUT`,
    `bfv_batchEquiv_decrypt_bfvEvalLUT`): composes `bfvSlotsToLWE`, per-slot
    `SchemeSwitch.lweEvalLUT` (directly under `s.coeffs`, no round-trip LWE key switch), and
    `lweToBFVSlots` to recover exact `g row col : ZMod t` simultaneously in every slot `(row, col)`
@@ -75,9 +71,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BFVSchemeSwitch.bfvSlotToCoeffMat`,
-  `Cslib.Crypto.RLWE.BFVSchemeSwitch.bfvCoeffToSlotMat`: exact `2 × 2` block matrices of
-  `h × h` matrices over `ZMod t` moving CRT slots to coefficients and back.
 * `Cslib.Crypto.RLWE.BFVSchemeSwitch.bfvSlotsToLWENoiseBound`,
   `Cslib.Crypto.RLWE.BFVSchemeSwitch.lweToBFVSlotsNoiseBound`: closed-form worst-case `ℓ_∞` noise
   bounds (including the exact `(q % t)` wrap term for `bfvSlotsToLWE`).
@@ -90,9 +83,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BFVSchemeSwitch.bfvSlotToCoeffMat_mulVec`,
-  `Cslib.Crypto.RLWE.BFVSchemeSwitch.bfvCoeffToSlotMat_mulVec`: exact matrix–vector identities
-  over `SlotBatching.batchEquiv` and `SlotBatching.slotIndex`.
 * `Cslib.Crypto.RLWE.BFVSchemeSwitch.bfvSlotsToLWE_phase_and_noise_le`: exact BFV-scaled LWE
   phases and worst-case `ℓ_∞` noise bound (with exact `(q % t)` wrap term) across all `2 ^ m`
   extracted ciphertexts.
@@ -125,100 +115,7 @@ open Cslib Cslib.Negacyclic Cslib.Crypto.RLWE
 open Cslib.Crypto.RLWE.SlotBatching Cslib.Crypto.RLWE.SchemeSwitch
 open Cslib.Crypto.RLWE.TreePack Cslib.Crypto.RLWE.TFHE
 
-/-! ### 1. Exact CRT `SlotToCoeff` and `CoeffToSlot` Matrices over `ZMod t` -/
-
-/-- Exact `2 × 2` block matrix over `ZMod t` mapping CRT slot vector `u` to the polynomial whose
-coefficients store `u ((slotIndexEquiv hm).symm r)`. -/
-@[expose] def bfvSlotToCoeffMat {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) :
-    Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t) :=
-  fun row row' => Matrix.of fun col col' =>
-    batchEquiv hm ζ hprim (negacyclicMonomial (slotIndex m row' col').val) row col
-
-/-- Exact `2 × 2` block matrix over `ZMod t` mapping CRT slots of `w` to the slot vector storing
-`w.coeffs (slotIndex m row col)` at slot `(row, col)`. -/
-@[expose] def bfvCoeffToSlotMat {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) :
-    Fin 2 → Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t) :=
-  fun row row' => Matrix.of fun col col' =>
-    ((batchEquiv hm ζ hprim).symm fun r c => if r = row' ∧ c = col' then 1 else 0).coeffs
-      (slotIndex m row col)
-
-/-- Applying `bfvSlotToCoeffMat` to slot vector `u` yields the CRT slots of the polynomial whose
-`r`-th coefficient is `u ((slotIndexEquiv hm).symm r)`. -/
-theorem bfvSlotToCoeffMat_mulVec {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
-    (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    ∑ row' : Fin 2, (bfvSlotToCoeffMat hm ζ hprim row row').mulVec (u row') col =
-      batchEquiv hm ζ hprim
-        (Negacyclic.ofCoeffs fun r =>
-          u ((slotIndexEquiv hm).symm r).1 ((slotIndexEquiv hm).symm r).2) row col := by
-  let p : Negacyclic (ZMod t) (2 ^ m) :=
-    Negacyclic.ofCoeffs fun r => u ((slotIndexEquiv hm).symm r).1 ((slotIndexEquiv hm).symm r).2
-  have hp_sum : p = ∑ r : Fin (2 ^ m), p.coeffs r • negacyclicMonomial r.val :=
-    Negacyclic.eq_sum_coeffs_smul_negacyclicMonomial p
-  have hp : p = ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2),
-      u r c • negacyclicMonomial (slotIndex m r c).val := by
-    rw [hp_sum, ← Fintype.sum_prod_type']
-    refine (Fintype.sum_equiv (slotIndexEquiv hm) _ _ fun rc => ?_).symm
-    simp only [p, slotIndexEquiv_apply]
-    rw [← slotIndexEquiv_apply hm rc, Equiv.symm_apply_apply]
-  change (∑ row' : Fin 2, (bfvSlotToCoeffMat hm ζ hprim row row').mulVec (u row') col) =
-    batchEquiv hm ζ hprim p row col
-  rw [hp, map_sum]
-  simp only [Finset.sum_apply, map_sum, Matrix.mulVec, dotProduct, bfvSlotToCoeffMat,
-    Matrix.of_apply]
-  refine Finset.sum_congr rfl fun row' _ => Finset.sum_congr rfl fun col' _ => ?_
-  have hsmul : ∀ (a : ZMod t) (q : Negacyclic (ZMod t) (2 ^ m)),
-      batchEquiv hm ζ hprim (a • q) row col = batchEquiv hm ζ hprim q row col * a := fun a q => by
-    rw [Algebra.smul_def, map_mul, mul_comm]
-    simp [Algebra.algebraMap_eq_smul_one]
-  exact (hsmul (u row' col') (negacyclicMonomial (slotIndex m row' col').val)).symm
-
-/-- Applying `bfvCoeffToSlotMat` to the CRT slots of `w` extracts `w.coeffs (slotIndex m row col)`
-at slot `(row, col)`. -/
-theorem bfvCoeffToSlotMat_mulVec {m t : ℕ} [Fact t.Prime] (hm : 1 ≤ m) (ζ : ZMod t)
-    (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (w : Negacyclic (ZMod t) (2 ^ m))
-    (row : Fin 2) (col : Fin (2 ^ m / 2)) :
-    ∑ row' : Fin 2,
-      (bfvCoeffToSlotMat hm ζ hprim row row').mulVec (batchEquiv hm ζ hprim w row') col =
-      w.coeffs (slotIndex m row col) := by
-  let e : Fin 2 → Fin (2 ^ m / 2) → (Fin 2 → Fin (2 ^ m / 2) → ZMod t) :=
-    fun row' col' r c => if r = row' ∧ c = col' then 1 else 0
-  have hdecomp : batchEquiv hm ζ hprim w =
-      ∑ row' : Fin 2, ∑ col' : Fin (2 ^ m / 2),
-        batchEquiv hm ζ hprim w row' col' • e row' col' := by
-    funext r c
-    simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, e]
-    rw [Finset.sum_eq_single r]
-    · rw [Finset.sum_eq_single c]
-      · simp
-      · intro c' _ hc'
-        simp [hc'.symm]
-      · intro h
-        exact absurd (Finset.mem_univ c) h
-    · intro r' _ hr'
-      exact Finset.sum_eq_zero fun _ _ => by simp [hr'.symm]
-    · intro h
-      exact absurd (Finset.mem_univ r) h
-  have hw : w = ∑ row' : Fin 2, ∑ col' : Fin (2 ^ m / 2),
-      batchEquiv hm ζ hprim w row' col' • (batchEquiv hm ζ hprim).symm (e row' col') := by
-    apply (batchEquiv hm ζ hprim).injective
-    rw [map_sum]
-    conv_lhs => rw [hdecomp]
-    refine Finset.sum_congr rfl fun row' _ => ?_
-    rw [map_sum]
-    refine Finset.sum_congr rfl fun col' _ => ?_
-    funext r c
-    symm
-    rw [Algebra.smul_def, map_mul, RingEquiv.apply_symm_apply]
-    simp [Algebra.algebraMap_eq_smul_one]
-  conv_rhs => rw [hw]
-  simp only [Negacyclic.coeffs_sum, Negacyclic.coeffs_smul, Finset.sum_apply, Pi.smul_apply,
-    smul_eq_mul, Matrix.mulVec, dotProduct, bfvCoeffToSlotMat, Matrix.of_apply, e]
-  refine Finset.sum_congr rfl fun row' _ => Finset.sum_congr rfl fun col' _ => mul_comm _ _
-
-/-! ### 2. Exact `BFV slots → LWE` Switching -/
+/-! ### 1. Exact `BFV slots → LWE` Switching -/
 
 /-- Closed-form worst-case `ℓ_∞` noise bound for `bfvSlotsToLWE`, including the exact `(q % t)`
 BFV wrap term (which vanishes whenever `t ∣ q`). -/
@@ -265,9 +162,9 @@ theorem bfvSlotsToLWE_phase_and_noise_le {m t q b ℓ n₁ n₂ B_ksk B_d B_m B_
     (he_swap : ∀ j i, |(e_swap j).coeffs i| ≤ B_ksk)
     (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hSame_mod : ∀ i j, castPoly (q := t) (diagSame i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvSlotToCoeffMat hm ζ hprim r r))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => slotToCoeffMat hm ζ hprim r r))
     (hCross_mod : ∀ i j, castPoly (q := t) (diagCross i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvSlotToCoeffMat hm ζ hprim r r.rev))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => slotToCoeffMat hm ζ hprim r r.rev))
     (hSame_bd : ∀ i j idx, |(diagSame i j).coeffs idx| ≤ B_d)
     (hCross_bd : ∀ i j idx, |(diagCross i j).coeffs idx| ≤ B_d)
     (ct : Ciphertext (2 ^ m) q) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
@@ -296,9 +193,9 @@ theorem bfvSlotsToLWE_phase_and_noise_le {m t q b ℓ n₁ n₂ B_ksk B_d B_m B_
     Negacyclic.ofCoeffs fun r => u ((slotIndexEquiv hm).symm r).1 ((slotIndexEquiv hm).symm r).2
   have hmOut_cast : castPoly (q := t) mOut = target := (batchEquiv hm ζ hprim).injective <|
     funext fun row => funext fun col => by
-      rw [batchEquiv_fullLinear_poly hm ζ hprim hn (bfvSlotToCoeffMat hm ζ hprim)
+      rw [batchEquiv_fullLinear_poly hm ζ hprim hn (slotToCoeffMat hm ζ hprim)
         diagSame diagCross hSame_mod hCross_mod m0 u hmu row col,
-        bfvSlotToCoeffMat_mulVec hm ζ hprim u row col]
+        slotToCoeffMat_mulVec hm ζ hprim u row col]
   obtain ⟨k, hk⟩ := exists_quot_of_castPoly_eq t mOut (BFV.plainLift target)
     (by rw [hmOut_cast, BFV.castPoly_plainLift])
   have hbd_pair (x : Negacyclic ℤ (2 ^ m)) (B : ℕ) (hx : ∀ i, |x.coeffs i| ≤ B) (r : Fin (2 ^ m)) :
@@ -344,7 +241,7 @@ theorem bfvSlotsToLWE_phase_and_noise_le {m t q b ℓ n₁ n₂ B_ksk B_d B_m B_
   linarith [abs_sub (vOut.coeffs r + e_ks.coeffs r) (((q % t : ℕ) : ℤ) * k.coeffs r),
     abs_add_le (vOut.coeffs r) (e_ks.coeffs r), hbd_pair v B_in hv r, he_ks r, hwrap]
 
-/-! ### 3. Exact `LWE → BFV slots` Switching -/
+/-! ### 2. Exact `LWE → BFV slots` Switching -/
 
 /-- Closed-form worst-case `ℓ_∞` noise bound for `lweToBFVSlots` (prior to the final `(q % t)`
 wrap term in `bfv_batchEquiv_decrypt_lweToBFVSlots`). -/
@@ -395,9 +292,9 @@ theorem bfv_batchEquiv_decrypt_lweToBFVSlots
     (he_swap : ∀ j i, |(e_swap j).coeffs i| ≤ B_ksk)
     (diagSame diagCross : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hSame_mod : ∀ i j, castPoly (q := t) (diagSame i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvCoeffToSlotMat hm ζ hprim r r))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => coeffToSlotMat hm ζ hprim r r))
     (hCross_mod : ∀ i j, castPoly (q := t) (diagCross i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvCoeffToSlotMat hm ζ hprim r r.rev))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => coeffToSlotMat hm ζ hprim r r.rev))
     (hSame_bd : ∀ i j idx, |(diagSame i j).coeffs idx| ≤ B_d)
     (hCross_bd : ∀ i j idx, |(diagCross i j).coeffs idx| ≤ B_d)
     (cts : Vector (LWECiphertext (2 ^ m) q) (2 ^ m))
@@ -425,12 +322,12 @@ theorem bfv_batchEquiv_decrypt_lweToBFVSlots
       Int.cast_add, Int.cast_mul, Int.cast_natCast]
   have hdec_eq := bfv_batchEquiv_decrypt_fullLinear hm ζ hprim hn hq_lin s babyKeys e_baby he_baby
     giantKeys e_giant he_giant hbaby hgiant swapKey e_swap hswap he_swap
-    (bfvCoeffToSlotMat hm ζ hprim) diagSame diagCross hSame_mod hCross_mod hSame_bd hCross_bd
+    (coeffToSlotMat hm ζ hprim) diagSame diagCross hSame_mod hCross_mod hSame_bd hCross_bd
     _ (batchEquiv hm ζ hprim wPoly) e_pack hph_bfv he_pack hdec row col
-  simpa only [lweToBFVSlots, materializeCiphertext_eq, bfvCoeffToSlotMat_mulVec hm ζ hprim wPoly
+  simpa only [lweToBFVSlots, materializeCiphertext_eq, coeffToSlotMat_mulVec hm ζ hprim wPoly
     row col, wPoly, Negacyclic.coeffs_ofCoeffs] using hdec_eq
 
-/-! ### 4. End-to-End Exact Slotwise LUT Evaluation -/
+/-! ### 3. End-to-End Exact Slotwise LUT Evaluation -/
 
 /-- End-to-end exact slotwise non-polynomial LUT evaluation on packed BFV ciphertexts: switches
 slots to `2 ^ m` scalar LWE ciphertexts (`bfvSlotsToLWE`), evaluates `SchemeSwitch.lweEvalLUT` on
@@ -480,9 +377,9 @@ theorem bfv_batchEquiv_decrypt_bfvEvalLUT
     (he_swap : ∀ j i, |(e_swap j).coeffs i| ≤ B_ksk)
     (diagSameS2C diagCrossS2C : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hSameS2C_mod : ∀ i j, castPoly (q := t) (diagSameS2C i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvSlotToCoeffMat hm ζ hprim r r))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => slotToCoeffMat hm ζ hprim r r))
     (hCrossS2C_mod : ∀ i j, castPoly (q := t) (diagCrossS2C i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvSlotToCoeffMat hm ζ hprim r r.rev))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => slotToCoeffMat hm ζ hprim r r.rev))
     (hSameS2C_bd : ∀ i j idx, |(diagSameS2C i j).coeffs idx| ≤ B_d)
     (hCrossS2C_bd : ∀ i j idx, |(diagCrossS2C i j).coeffs idx| ≤ B_d)
     (bk : Fin n → RGSWCiphertext (2 ^ m) q ℓ_g)
@@ -501,9 +398,9 @@ theorem bfv_batchEquiv_decrypt_bfvEvalLUT
     (hexp : CoeffExpansion.IsExpandKey le_rfl b_pk s expKeys B_exp)
     (diagSameC2S diagCrossC2S : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
     (hSameC2S_mod : ∀ i j, castPoly (q := t) (diagSameC2S i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvCoeffToSlotMat hm ζ hprim r r))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => coeffToSlotMat hm ζ hprim r r))
     (hCrossC2S_mod : ∀ i j, castPoly (q := t) (diagCrossC2S i j) =
-      diagPoly hm ζ hprim n₁ i.val j.val (fun r => bfvCoeffToSlotMat hm ζ hprim r r.rev))
+      diagPoly hm ζ hprim n₁ i.val j.val (fun r => coeffToSlotMat hm ζ hprim r r.rev))
     (hSameC2S_bd : ∀ i j idx, |(diagSameC2S i j).coeffs idx| ≤ B_d)
     (hCrossC2S_bd : ∀ i j idx, |(diagCrossC2S i j).coeffs idx| ≤ B_d)
     (ct : Ciphertext (2 ^ m) q) (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
@@ -581,7 +478,7 @@ theorem bfv_batchEquiv_decrypt_bfvEvalLUT
     rw [← slotIndexEquiv_apply hm (row, col), Equiv.symm_apply_apply]
   simpa only [bfvEvalLUT, hinv] using hdec_eq
 
-/-! ### 5. Non-Vacuous and Boundary Witnesses -/
+/-! ### 4. Non-Vacuous and Boundary Witnesses -/
 
 -- Witness W1: `m = 3` (`d = 8, h = 4, n₁ = 2, n₂ = 2`), `t = 17`, `ζ = 3` (`3^8 ≡ -1 mod 17`),
 -- odd `q = 17 * (2 ^ 50 + 1)` (`q % 17 = 0`), `b = 10, ℓ = 6`, nonzero secret `S = X`, nonzero
@@ -670,13 +567,13 @@ private example :
     let ct : Ciphertext 8 wit1Q :=
       ⟨1, 1 * wit1S + castPoly ((BFV.delta wit1Q 17 : ℤ) • m0 + (1 : Negacyclic ℤ 8))⟩
     let s2cS (i j : Fin 2) := centerLiftPoly (diagPoly (by decide : 1 ≤ 3) 3 hprim 2 i.val j.val
-      (fun r => bfvSlotToCoeffMat (by decide : 1 ≤ 3) 3 hprim r r))
+      (fun r => slotToCoeffMat (by decide : 1 ≤ 3) 3 hprim r r))
     let s2cC (i j : Fin 2) := centerLiftPoly (diagPoly (by decide : 1 ≤ 3) 3 hprim 2 i.val j.val
-      (fun r => bfvSlotToCoeffMat (by decide : 1 ≤ 3) 3 hprim r r.rev))
+      (fun r => slotToCoeffMat (by decide : 1 ≤ 3) 3 hprim r r.rev))
     let c2sS (i j : Fin 2) := centerLiftPoly (diagPoly (by decide : 1 ≤ 3) 3 hprim 2 i.val j.val
-      (fun r => bfvCoeffToSlotMat (by decide : 1 ≤ 3) 3 hprim r r))
+      (fun r => coeffToSlotMat (by decide : 1 ≤ 3) 3 hprim r r))
     let c2sC (i j : Fin 2) := centerLiftPoly (diagPoly (by decide : 1 ≤ 3) 3 hprim 2 i.val j.val
-      (fun r => bfvCoeffToSlotMat (by decide : 1 ≤ 3) 3 hprim r r.rev))
+      (fun r => coeffToSlotMat (by decide : 1 ≤ 3) 3 hprim r r.rev))
     galoisAutomorph 5 odd_five wit1S ≠ wit1S ∧
     (∀ row col, batchEquiv (by decide : 1 ≤ 3) 3 hprim (BFV.decrypt 17 wit1S
       (bfvEvalLUT 10 10 10 10 baby giant swap s2cS s2cC bk ksk wit1LUT expK c2sS c2sC ct))
@@ -748,13 +645,13 @@ private example :
     let ct : Ciphertext 2 q :=
       ⟨1, 1 * s + castPoly ((BFV.delta q 5 : ℤ) • m0 + (1 : Negacyclic ℤ 2))⟩
     let s2cS (i j : Fin 1) := centerLiftPoly (diagPoly (by decide : 1 ≤ 1) 2 hprim 1 i.val j.val
-      (fun r => bfvSlotToCoeffMat (by decide : 1 ≤ 1) 2 hprim r r))
+      (fun r => slotToCoeffMat (by decide : 1 ≤ 1) 2 hprim r r))
     let s2cC (i j : Fin 1) := centerLiftPoly (diagPoly (by decide : 1 ≤ 1) 2 hprim 1 i.val j.val
-      (fun r => bfvSlotToCoeffMat (by decide : 1 ≤ 1) 2 hprim r r.rev))
+      (fun r => slotToCoeffMat (by decide : 1 ≤ 1) 2 hprim r r.rev))
     let c2sS (i j : Fin 1) := centerLiftPoly (diagPoly (by decide : 1 ≤ 1) 2 hprim 1 i.val j.val
-      (fun r => bfvCoeffToSlotMat (by decide : 1 ≤ 1) 2 hprim r r))
+      (fun r => coeffToSlotMat (by decide : 1 ≤ 1) 2 hprim r r))
     let c2sC (i j : Fin 1) := centerLiftPoly (diagPoly (by decide : 1 ≤ 1) 2 hprim 1 i.val j.val
-      (fun r => bfvCoeffToSlotMat (by decide : 1 ≤ 1) 2 hprim r r.rev))
+      (fun r => coeffToSlotMat (by decide : 1 ≤ 1) 2 hprim r r.rev))
     let cts := bfvSlotsToLWE 10 baby giant swap s2cS s2cC ct
     q % 5 ≠ 0 ∧
     (∀ row col, batchEquiv (by decide : 1 ≤ 1) 2 hprim (BFV.decrypt 5 s
