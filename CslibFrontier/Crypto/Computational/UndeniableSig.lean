@@ -17,6 +17,7 @@ public import CslibFrontier.Crypto.Computational.SchnorrProtocol
 public import CslibFrontier.Crypto.Game.Repeat
 public import CslibFrontier.Crypto.Protocols.UndeniableSig
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Probability.Uniform.Translate
@@ -24,6 +25,7 @@ import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Word-level undeniable signatures: interactive soundness and no-oracle batch invisibility
@@ -461,21 +463,17 @@ theorem undeniableConfirm_complete (n : ℕ) (d : F.Desc) {pkW skW : List Bool}
                 F.undeniableConfirmCheck ⟨d, pkW, zW, ch.aBits, ch.bBits, respW⟩
             | _, _ => false
         | none => false) true = 1 := by
-  simp only [PrimeOrderGroupFamily.eval_schnorrSigKeyGen, PMF.mem_support_map_iff] at hkey
-  obtain ⟨α, _, hα⟩ := hkey
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj hα
+  supp_cases hkey [PrimeOrderGroupFamily.eval_schnorrSigKeyGen] with ⟨α, _, rfl, rfl⟩
   have hmatch (a b : ZMod (F.order d)) :
       sign α (Protocols.UndeniableSig.challenge (F.generator d) m a b) =
         Protocols.UndeniableSig.challenge (α • F.generator d) (sign α m) a b := by
     simp only [Protocols.UndeniableSig.challenge, sign]
     module
-  refine (congrArg (fun p : PMF Bool => p true) ?_).trans (PMF.pure_apply_self true)
-  simp only [F.eval_undeniableConfirmChallenge, pmf_norm, undeniableSignWord_encode,
-    undeniableConfirmCheck_encode, hmatch, and_true]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun a ha => ?_).trans
-    (PMF.bind_const _ _)
-  simp only [F.natCast_ne_zero_of_mem_sampleNonzeroExp n d ha, ne_eq, not_false_eq_true,
-    decide_true, PMF.bind_const]
+  refine (Game.succProbability_eq_iff_apply_true_eq (c := 1)).mp <|
+    Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [F.eval_undeniableConfirmChallenge] with ⟨_, ⟨a, ha, _, _, rfl⟩, rfl⟩
+  simp [undeniableSignWord_encode, undeniableConfirmCheck_encode, hmatch,
+    F.natCast_ne_zero_of_mem_sampleNonzeroExp n d ha]
 
 /-! ### Confirmation soundness against arbitrary cheating signers -/
 
@@ -830,10 +828,10 @@ theorem undeniableDisavowHonest_valid_eq_zero (n : ℕ) (d : F.Desc) (m : F.Carr
     (x : ZMod (F.order d)) :
     Game.succProbability (F.undeniableDisavowHonestGame n d m x (F.encode d (sign x m))) = 0 := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  rw [Game.succProbability_eq_zero_iff]
-  simp only [undeniableDisavowHonestGame, F.eval_undeniableConfirmChallenge, pmf_norm,
-    undeniableSignWord_encode, undeniableDisavowCheck_encode, disavows_sign_iff, ne_eq,
-    not_true_eq_false, and_false, decide_false, PMF.bind_const]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [undeniableDisavowHonestGame, F.eval_undeniableConfirmChallenge] with
+    ⟨_, ⟨_, _, _, _, rfl⟩, _, ⟨_, _, _, _, rfl⟩, hb⟩
+  simpa [undeniableSignWord_encode, undeniableDisavowCheck_encode, disavows_sign_iff] using hb
 
 /-- Exact completeness of honest disavowal on canonical forgeries `zW = encode d z` with
 `z ≠ sign x m`: because `undeniableConfirmChallenge` samples nonzero challenge scalars, honest
@@ -846,18 +844,12 @@ theorem undeniableDisavowHonest_forgery_fail_eq_zero (n : ℕ) (d : F.Desc) (m :
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   obtain ⟨z, _, rfl⟩ := F.exists_decode_eq_some_of_isElem helem
   have hz' : z ≠ sign x m := fun h => hz (congrArg (F.encode d) h)
-  have heq : F.undeniableDisavowHonestGame n d m x (F.encode d z) = PMF.pure true := by
-    simp only [undeniableDisavowHonestGame, F.eval_undeniableConfirmChallenge, pmf_norm,
-      undeniableSignWord_encode, undeniableDisavowCheck_encode, disavows_sign_iff, hz', ne_eq,
-      not_false_eq_true, and_true, PMF.bind_const]
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun a₁ ha₁ => ?_).trans
-      (PMF.bind_const _ _)
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun a₂ ha₂ => ?_).trans
-      (PMF.bind_const _ _)
-    simp only [F.natCast_ne_zero_of_mem_sampleNonzeroExp n d ha₁,
-      F.natCast_ne_zero_of_mem_sampleNonzeroExp n d ha₂, not_false_eq_true, and_self, decide_true]
-  simp only [heq, Game.failProbability, PMF.pure_apply, Bool.false_eq_true, ↓reduceIte,
-    ENNReal.toNNReal_zero]
+  rw [Game.failProbability_eq, Game.succProbability_eq_one_of_support fun b hb => ?_, tsub_self]
+  supp_cases hb [undeniableDisavowHonestGame, F.eval_undeniableConfirmChallenge] with
+    ⟨_, ⟨a₁, ha₁, _, _, rfl⟩, _, ⟨a₂, ha₂, _, _, rfl⟩, hb⟩
+  simpa [undeniableSignWord_encode, undeniableDisavowCheck_encode, disavows_sign_iff, hz',
+    F.natCast_ne_zero_of_mem_sampleNonzeroExp n d ha₁,
+    F.natCast_ne_zero_of_mem_sampleNonzeroExp n d ha₂] using hb
 
 /-- Two-challenge false-disavowal game against an arbitrary cheating signer `D` on a valid
 signature `(pk = x • g, z = sign x m)`. -/

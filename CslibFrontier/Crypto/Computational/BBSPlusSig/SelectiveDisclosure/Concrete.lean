@@ -10,9 +10,11 @@ module
 public import CslibFrontier.Crypto.Computational.BBSPlusSig.SelectiveDisclosure
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.FiatShamir.Concrete
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Interactive.Concrete
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security Bounds and Separations for BBS+ Selective Disclosure
@@ -179,51 +181,26 @@ both presentation unlinkability and simulation HVZK when `params.h₀ = 0`. -/
     ProbComp Bool :=
   pure (decide (((sigmaProtocol params D ι).commitOfTranscript τ).blindedA = targetA))
 
-private theorem interactiveHVZKRealGame_zeroH0_eq [NeZero q] [Fintype C] [Nonempty C]
+private theorem interactiveHVZKRealGame_zeroH0_support [NeZero q] [Fintype C] [Nonempty C]
     [DecidableEq G₁] [DecidableEq GT]
     (params : Params G₁ G₂ GT q r) (D : Finset (Fin r)) (ι : C ↪ ZMod q)
     (hh₀ : params.h₀ = 0) (stmt : Statement G₂ q D) (w : Witness G₁ q r)
     (targetA : G₁) (n : ℕ) :
-    (sigmaProtocol params D ι).interactiveHVZKRealGame (bbsSDSampleCommit params D) stmt w
-      (bbsSDZeroH0Distinguisher params D ι targetA) n =
-      PMF.pure (decide (w.sig.A = targetA)) := by
-  dsimp only [SigmaProtocol.interactiveHVZKRealGame]
-  have hmap := (sigmaProtocol params D ι).map_transcript_eval_toInteractiveReduction_run
-    (commitRealizedBy_bbsSDSampleCommit params D ι) stmt w
-  have hbm :
-      ((Cslib.Interactive.World.plain.eval
-          (((sigmaProtocol params D ι).toInteractiveReduction (bbsSDSampleCommit params D)).run
-            stmt w)).bind
-        fun exec => (bbsSDZeroH0Distinguisher params D ι targetA exec.transcript).eval) =
-      ((Cslib.Interactive.World.plain.eval
-          (((sigmaProtocol params D ι).toInteractiveReduction (bbsSDSampleCommit params D)).run
-            stmt w)).map
-          Cslib.Interactive.Execution.transcript).bind
-        fun t => (bbsSDZeroH0Distinguisher params D ι targetA t).eval :=
-    (PMF.bind_map _ Cslib.Interactive.Execution.transcript
-      (fun t => (bbsSDZeroH0Distinguisher params D ι targetA t).eval)).symm
-  rw [PMF.monad_bind_eq_bind, hbm, hmap, PMF.bind_map]
-  refine PMF.bind_eq_pure_of_forall_mem_support fun tcz htcz => ?_
-  rcases tcz with ⟨t, c, z⟩
-  simp only [SigmaProtocol.conversation, PMF.monad_bind_eq_bind, PMF.mem_support_bind_iff] at htcz
-  rcases htcz with ⟨⟨t', st⟩, hcommit, c', _, hEq⟩
-  rw [PMF.monad_pure_eq_pure, PMF.mem_support_pure_iff] at hEq
-  have hteq : t = t' := (Prod.mk.inj hEq).1
-  have hcommit' : (t', (st : ZMod q × Response q D)) ∈
-      ((PMF.uniformOfFintype (ZMod q × Response q D)).map fun ⟨r₂, ρ⟩ =>
-        let blindedA := w.sig.A + r₂ • params.h₀
-        (⟨blindedA, linearMap params stmt.pk D blindedA ρ⟩, (r₂, ρ))).support :=
-    hcommit
-  rw [PMF.mem_support_map_iff] at hcommit'
-  rcases hcommit' with ⟨⟨r₂, ρ⟩, _, ht⟩
-  have hblind : t.blindedA = w.sig.A := by
-    have ht1 : t = Commitment.mk (w.sig.A + r₂ • params.h₀)
-        ((linearMap params stmt.pk D (w.sig.A + r₂ • params.h₀)) ρ) := by
-      rw [hteq]
-      exact (Prod.mk.inj ht).1.symm
-    rw [ht1, hh₀, smul_zero, add_zero]
-  simp [bbsSDZeroH0Distinguisher, ProbComp.eval_pure, hblind, commitOfTranscript,
-    transcriptOfConversation]
+    ∀ b ∈ ((sigmaProtocol params D ι).interactiveHVZKRealGame (bbsSDSampleCommit params D) stmt w
+      (bbsSDZeroH0Distinguisher params D ι targetA) n).support,
+      b = decide (w.sig.A = targetA) := by
+  intro b hb
+  supp_cases hb [SigmaProtocol.interactiveHVZKRealGame, bbsSDZeroH0Distinguisher] with
+    ⟨exec, hexec, rfl⟩
+  have htr : exec.transcript ∈ ((Cslib.Interactive.World.plain.eval
+      (((sigmaProtocol params D ι).toInteractiveReduction (bbsSDSampleCommit params D)).run
+        stmt w)).map Cslib.Interactive.Execution.transcript).support :=
+    (PMF.mem_support_map_iff _ _ _).mpr ⟨exec, hexec, rfl⟩
+  rw [(sigmaProtocol params D ι).map_transcript_eval_toInteractiveReduction_run
+    (commitRealizedBy_bbsSDSampleCommit params D ι) stmt w] at htr
+  supp_cases htr [SigmaProtocol.conversation, sigmaProtocol, hh₀, smul_zero, add_zero] with
+    ⟨⟨t, c, z⟩, ⟨⟨t', st⟩, ⟨⟨r₂, ρ⟩, rfl, rfl⟩, c', rfl, rfl, rfl⟩, htr⟩
+  simp [← htr, commitOfTranscript, transcriptOfConversation]
 
 /-- Degenerate-`h₀` unlinkability refutation: when `params.h₀ = 0` and two witnesses have distinct
 `sig.A`, `bbsSDZeroH0Distinguisher` achieves distinguishing advantage `1`, refuting
@@ -243,10 +220,12 @@ theorem not_bbsSD_unlinkable_of_h0_eq_zero [NeZero q] [Fintype C] [Nonempty C]
       ((sigmaProtocol params D ι).interactiveHVZKRealGame (bbsSDSampleCommit params D) stmt w₁)
       Within ε :=
   Game.IndistinguishableWithin.not_of_lt n₀ res₀
-    (bbsSDZeroH0Distinguisher params D ι w₀.sig.A) hw <| by
-    rw [interactiveHVZKRealGame_zeroH0_eq params D ι hh₀ stmt w₀ w₀.sig.A n₀,
-      interactiveHVZKRealGame_zeroH0_eq params D ι hh₀ stmt w₁ w₀.sig.A n₀]
-    simpa [Ne.symm hne, Game.succProbability, PMF.pure_apply] using hlt
+    (bbsSDZeroH0Distinguisher params D ι w₀.sig.A) hw <|
+    hlt.trans_eq (Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+      (fun b hb => (interactiveHVZKRealGame_zeroH0_support params D ι hh₀ stmt w₀ w₀.sig.A n₀
+        b hb).trans (decide_eq_true rfl))
+      (fun b hb => (interactiveHVZKRealGame_zeroH0_support params D ι hh₀ stmt w₁ w₀.sig.A n₀
+        b hb).trans (decide_eq_false hne.symm))).symm
 
 /-- Degenerate-`h₀` HVZK gap: when `params.h₀ = 0`, `bbsSDZeroH0Distinguisher w.sig.A` separates
 honest presentations from `bbsSDSimComp` with exact advantage `1 - |G₁|⁻¹`. -/
@@ -281,11 +260,14 @@ theorem advantage_bbsSDZeroH0Distinguisher_hvzk_eq [NeZero q] [Fintype C] [Nonem
   have hsim' :
       Game.succProbability
         ((sigmaProtocol params D ι).interactiveHVZKSimGame (bbsSDSimComp params D ι) stmt
-          (bbsSDZeroH0Distinguisher params D ι w.sig.A) n) = (Fintype.card G₁ : ℝ≥0)⁻¹ := by
-    rw [← ENNReal.coe_inj, Game.coe_succProbability_ennreal, hsim,
-      ENNReal.coe_inv (Nat.cast_ne_zero.mpr Fintype.card_ne_zero), ENNReal.coe_natCast]
-  rw [interactiveHVZKRealGame_zeroH0_eq params D ι hh₀ stmt w w.sig.A n, decide_eq_true rfl,
-    Game.advantage_pure_true_left, Game.failProbability_eq, hsim']
+          (bbsSDZeroH0Distinguisher params D ι w.sig.A) n) = (Fintype.card G₁ : ℝ≥0)⁻¹ :=
+    Game.succProbability_eq_iff_apply_true_eq.mpr <| by
+      rw [hsim, ENNReal.coe_inv (Nat.cast_ne_zero.mpr Fintype.card_ne_zero), ENNReal.coe_natCast]
+  have hreal := Game.succProbability_eq_one_iff.mp <|
+    Game.succProbability_eq_one_of_support fun b hb =>
+      (interactiveHVZKRealGame_zeroH0_support params D ι hh₀ stmt w w.sig.A n b hb).trans
+        (decide_eq_true rfl)
+  rw [hreal, Game.advantage_pure_true_left, Game.failProbability_eq, hsim']
 
 /-- Deterministic cheating prover strategy for a known challenge `c₀`, sending
 `comm := -ι c₀ • target params D stmt 0` and response `0` with `blindedA = 0`. -/

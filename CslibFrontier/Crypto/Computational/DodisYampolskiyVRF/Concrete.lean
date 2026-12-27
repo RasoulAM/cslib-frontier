@@ -12,12 +12,15 @@ public import CslibFrontier.Crypto.Computational.DodisYampolskiyVRF.Security.Red
 public import CslibFrontier.Crypto.Computational.DodisYampolskiyVRF.TwoStageSecurity
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Conditional intermediate reduction steps, `< 1` regimes, and separations for Dodis–Yampolskiy VRF
@@ -615,24 +618,6 @@ theorem exists_withinVRFControl_dyVrfZeroOutputDistinguisher (P : PairingGroupFa
   exists_withinControlProfile_of_isPPTOn
     (dyVrfToQDBDHIDistinguisher_isPPT P hB (isPPT_dyVrfZeroOutputDistinguisher P))
 
-private lemma eval_dyVrfZeroOutputDistinguisher_real (P : PairingGroupFamily) (B : ℕ → ℕ)
-    (d : P.G₀.Desc) (n : ℕ) :
-    dyVrfRealGame P B (fun _ => PMF.pure d) (dyVrfZeroOutputDistinguisher P) n =
-      PMF.pure false := by
-  have hqpos : 0 < P.G₀.order d := (P.G₀.prime_order d).pos
-  simp only [dyVrfRealGame, Game.withSetup, dyVrfRealExperiment, dyVrfZeroOutputDistinguisher,
-    ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.pure_bind, hqpos, decide_true, Bool.and_true]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun kp hkp => ?_).trans
-    (PMF.bind_const _ _)
-  by_cases hB : 0 < B n
-  · cases hout : dyWordEvalWithProof P d kp.sk kp.pk 0 with
-    | none => simp [hB]
-    | some out =>
-      have hne := dyWordEvalWithProof_valueWord_ne_encode_zero P n d hkp hout
-      simp [hB, Bool.beq_eq_decide_eq, hne]
-  · simp [hB]
-
 /-- Concrete `0`-query adaptive VRF advantage lower bound for `dyVrfZeroOutputDistinguisher`:
 whenever `1 ≤ B n`, its distinguishing advantage against `fun _ => PMF.pure d` is at least
 `(q - 1) / q ^ 2 - 1 / 2 ^ n` for `q = P.G₀.order d`. -/
@@ -643,20 +628,31 @@ theorem advantage_dyVrfZeroOutputDistinguisher_ge (P : PairingGroupFamily) (B : 
         (dyVrfRealGame P B (fun _ => PMF.pure d) (dyVrfZeroOutputDistinguisher P) n)
         (dyVrfIdealGame P B (fun _ => PMF.pure d) (dyVrfZeroOutputDistinguisher P) n) := by
   have hqpos : 0 < P.G₀.order d := (P.G₀.prime_order d).pos
+  have hBpos : 0 < B n := hB
   have h1mod : (1 + 0) % P.G₀.order d ≠ 0 := by
     rw [add_zero, Nat.mod_eq_of_lt (P.G₀.prime_order d).one_lt]
     exact one_ne_zero
-  rw [eval_dyVrfZeroOutputDistinguisher_real]
+  have hreal : dyVrfRealGame P B (fun _ => PMF.pure d) (dyVrfZeroOutputDistinguisher P) n =
+      PMF.pure false :=
+    Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [dyVrfRealGame, Game.withSetup, dyVrfRealExperiment,
+        dyVrfZeroOutputDistinguisher, ProbOracleComp.runState_pure, StateT.run_pure, hBpos, hqpos,
+        decide_true, Bool.and_self, Bool.not_true, List.not_mem_nil, decide_false, Bool.or_self,
+        Bool.false_eq_true] with ⟨kp, hkp, hb⟩
+      cases hout : dyWordEvalWithProof P d kp.sk kp.pk 0 with
+      | none => simpa [hout] using hb
+      | some out =>
+        simpa [hout, Bool.beq_eq_decide_eq,
+          dyWordEvalWithProof_valueWord_ne_encode_zero P n d hkp hout] using hb
   have hideal : dyVrfIdealGame P B (fun _ => PMF.pure d) (dyVrfZeroOutputDistinguisher P) n =
       idealZeroCheck P n d 0 := by
-    have hBpos : 0 < B n := hB
     simp only [dyVrfIdealGame, Game.withSetup, dyVrfIdealExperiment,
       dyVrfZeroOutputDistinguisher, ProbOracleComp.runState_pure, StateT.run_pure,
       ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, hBpos, hqpos, decide_true,
       Bool.and_self, Bool.not_true, List.not_mem_nil, decide_false, Bool.or_self,
       Bool.false_eq_true, ↓reduceIte]
     exact eval_idealZeroCheck P n d hqpos
-  rw [hideal]
+  rw [hreal, hideal]
   simpa only [h1mod, ↓reduceIte] using advantage_idealZeroCheck_ge P n d 0
 
 /-- Concrete refutation over arbitrary `Within` for adaptive pre-challenge Dodis–Yampolskiy VRF
@@ -713,16 +709,15 @@ theorem advantage_dyWordSelectiveZeroOutputDistinguisher_ge (P : PairingGroupFam
         (dyWordSelectiveGame P B xStar true (fun _ => PMF.pure d)
           (dyWordSelectiveZeroOutputDistinguisher P) n) := by
   have hreal : dyWordSelectiveGame P B xStar false (fun _ => PMF.pure d)
-      (dyWordSelectiveZeroOutputDistinguisher P) n = PMF.pure false := by
-    simp only [dyWordSelectiveGame, Game.withSetup, dyWordSelectiveExperiment, hx, decide_true,
-      Bool.not_true, Bool.false_eq_true, ↓reduceIte, PMF.pure_bind, ProbComp.eval_bind]
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun kp hkp => ?_).trans
-      (PMF.bind_const _ _)
-    cases hout : dyWordEvalWithProof P d kp.sk kp.pk (xStar n) with
-    | none => exact ProbComp.eval_pure false
-    | some out =>
-      have hne := dyWordEvalWithProof_valueWord_ne_encode_zero P n d hkp hout
-      simp [dyWordSelectiveZeroOutputDistinguisher, Bool.beq_eq_decide_eq, hne]
+      (dyWordSelectiveZeroOutputDistinguisher P) n = PMF.pure false :=
+    Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [dyWordSelectiveGame, Game.withSetup, dyWordSelectiveExperiment, hx,
+        decide_true, Bool.not_true, Bool.false_eq_true] with ⟨kp, hkp, hb⟩
+      cases hout : dyWordEvalWithProof P d kp.sk kp.pk (xStar n) with
+      | none => simpa [hout] using hb
+      | some out =>
+        simpa [hout, dyWordSelectiveZeroOutputDistinguisher, Bool.beq_eq_decide_eq,
+          dyWordEvalWithProof_valueWord_ne_encode_zero P n d hkp hout] using hb
   have hideal : dyWordSelectiveGame P B xStar true (fun _ => PMF.pure d)
       (dyWordSelectiveZeroOutputDistinguisher P) n = idealZeroCheck P n d (xStar n) := by
     simp only [dyWordSelectiveGame, Game.withSetup, dyWordSelectiveExperiment, hx,
@@ -787,18 +782,16 @@ theorem advantage_dyWordAdaptiveZeroOutputDistinguisher_ge (P : PairingGroupFami
           (dyWordAdaptiveZeroOutputDistinguisher P) n) := by
   have hBpos : 0 < B n := hB
   have hreal : dyWordAdaptiveGame P B false (fun _ => PMF.pure d)
-      (dyWordAdaptiveZeroOutputDistinguisher P) n = PMF.pure false := by
-    simp only [dyWordAdaptiveGame, Game.withSetup, dyWordAdaptiveExperiment,
-      dyWordAdaptiveZeroOutputDistinguisher, ProbOracleComp.runState_pure, StateT.run_pure,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind, hBpos, decide_true, Bool.not_true,
-      Bool.false_eq_true, ↓reduceIte]
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun kp hkp => ?_).trans
-      (PMF.bind_const _ _)
-    cases hout : dyWordEvalWithProof P d kp.sk kp.pk 0 with
-    | none => exact ProbComp.eval_pure false
-    | some out =>
-      have hne := dyWordEvalWithProof_valueWord_ne_encode_zero P n d hkp hout
-      simp [Bool.beq_eq_decide_eq, hne]
+      (dyWordAdaptiveZeroOutputDistinguisher P) n = PMF.pure false :=
+    Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun b hb => by
+      supp_cases hb [dyWordAdaptiveGame, Game.withSetup, dyWordAdaptiveExperiment,
+        dyWordAdaptiveZeroOutputDistinguisher, ProbOracleComp.runState_pure, StateT.run_pure,
+        hBpos, decide_true, Bool.not_true, Bool.false_eq_true] with ⟨kp, hkp, hb⟩
+      cases hout : dyWordEvalWithProof P d kp.sk kp.pk 0 with
+      | none => simpa [hout] using hb
+      | some out =>
+        simpa [hout, Bool.beq_eq_decide_eq,
+          dyWordEvalWithProof_valueWord_ne_encode_zero P n d hkp hout] using hb
   have hideal : dyWordAdaptiveGame P B true (fun _ => PMF.pure d)
       (dyWordAdaptiveZeroOutputDistinguisher P) n = idealZeroCheck P n d 0 := by
     simp only [dyWordAdaptiveGame, Game.withSetup, dyWordAdaptiveExperiment,

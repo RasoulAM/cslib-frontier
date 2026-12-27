@@ -9,11 +9,12 @@ module
 
 public import CslibFrontier.Crypto.Computational.ModulusGeneration
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Pointwise
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Event Games, Prime-Output Symmetry, and Small-Bitwidth Boundaries for Modulus Generation
@@ -259,13 +260,10 @@ theorem nonPrimeRate_one : nonPrimeRate 1 = 1 := by
 /-- At bitwidth `n = 1`, Miller–Rabin rejects `1` with probability `1`. -/
 private theorem eval_millerRabinRound_one :
     ProbComp.eval (millerRabinRound 1) = PMF.pure false := by
-  have hver (coins : List Bool) : Complexity.MillerRabin.verifier (1, coins) = true := by
-    simp [Complexity.MillerRabin.verifier]
-  simp only [millerRabinRound, ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList]
-  have hconst :
-      (fun coins : List Bool => PMF.pure (!Complexity.MillerRabin.verifier (1, coins))) =
-        fun _ => PMF.pure false := funext fun coins => by simp [hver coins]
-  rw [hconst, PMF.bind_const]
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [millerRabinRound]
+  simp [Complexity.MillerRabin.verifier]
 
 private theorem eval_primeAttempt_one : ProbComp.eval (primeAttempt 1) = PMF.pure (1, false) := by
   have hrep : ProbComp.eval (OracleComp.replicate 1 (millerRabinRound 1)) = PMF.pure [false] := by
@@ -379,11 +377,8 @@ theorem succProbability_randomPrimeCompositeGame_two :
 /-- At `n = 2`, `genModulusInvalidGame 2` has exact probability `0`. -/
 theorem succProbability_genModulusInvalidGame_two :
     Game.succProbability (genModulusInvalidGame 2) = 0 := by
-  rw [Game.succProbability_eq_zero_iff, genModulusInvalidGame, Probability.PMF.map_eq_pure_iff]
-  intro out hout
-  simp only [genModulus, ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
-    PMF.mem_support_pure_iff] at hout
-  obtain ⟨first, hf, second, hs, rfl⟩ := hout
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [genModulusInvalidGame, genModulus] with ⟨_, ⟨first, hf, second, hs, rfl⟩, rfl⟩
   obtain ⟨p, rfl, hp, hp1, hp2⟩ := support_randomPrime_two hf
   obtain ⟨q, rfl, hq, hq1, hq2⟩ := support_randomPrime_two hs
   norm_num at hp1 hp2 hq1 hq2

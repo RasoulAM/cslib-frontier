@@ -15,6 +15,8 @@ public import CslibFrontier.Languages.Probabilistic.Repeat
 public import CslibFrontier.Probability.BitString
 import CslibFrontier.Computability.Interactive.Security.Repeat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
@@ -507,10 +509,9 @@ noncomputable def csifishReuseCommitGame [DecidableEq G] [DecidableEq X] : Game 
 same commitment reveals the exact secret key with probability `1`. -/
 theorem succProbability_csifishReuseCommitGame [DecidableEq G] [DecidableEq X] :
     Game.succProbability H.csifishReuseCommitGame = 1 := by
-  have hlaw : H.csifishReuseCommitGame = PMF.pure true := by
-    simp only [csifishReuseCommitGame, csifishKeyGen, csifishSigma, csifishExtract,
-      Bool.false_eq_true, ↓reduceIte, sub_sub_cancel, decide_true, pmf_norm, PMF.bind_const]
-  simp [Game.succProbability, hlaw]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [csifishReuseCommitGame, csifishKeyGen, csifishSigma, csifishExtract]
+  simp
 
 /-- **Relation non-vacuity**: whenever `2 ≤ |G|`, `csifishRel` has both a satisfying pair and a
 non-satisfying pair. -/
@@ -1240,11 +1241,9 @@ impersonator `emptyCSIFiShImpersonator` wins with probability `0` (strictly less
 theorem succProbability_csifishDirectProbGame_empty (setup : ℕ → PMF F.Desc) (k : ℕ → ℕ)
     {n : ℕ} (hk : 1 ≤ k n) :
     Game.succProbability (F.csifishDirectProbGame setup k F.emptyCSIFiShImpersonator n) = 0 := by
-  have hne : (0 == k n) = false := beq_false_of_ne (by omega)
-  have hlaw : F.csifishDirectProbGame setup k F.emptyCSIFiShImpersonator n = PMF.pure false := by
-    simp only [csifishDirectProbGame, emptyCSIFiShImpersonator, csifishVerifyList,
-      List.length_nil, hne, Bool.false_and, pmf_norm, PMF.bind_const]
-  simp [Game.succProbability, hlaw]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [csifishDirectProbGame, emptyCSIFiShImpersonator]
+  simp [csifishVerifyList, show 0 ≠ k n by omega]
 
 /-- Dummy eavesdropping adversary that commits to the empty list and answers with the empty list.
 -/
@@ -1273,12 +1272,9 @@ theorem succProbability_csifishEavesdropProbGame_empty (setup : ℕ → PMF F.De
     {n : ℕ} (hk : 1 ≤ k n) :
     Game.succProbability (F.csifishEavesdropProbGame setup k Q F.emptyCSIFiShEavesdropper n) =
       0 := by
-  have hne : (0 == k n) = false := beq_false_of_ne (by omega)
-  have hlaw : F.csifishEavesdropProbGame setup k Q F.emptyCSIFiShEavesdropper n =
-      PMF.pure false := by
-    simp only [csifishEavesdropProbGame, emptyCSIFiShEavesdropper, csifishVerifyList,
-      List.length_nil, hne, Bool.false_and, pmf_norm, PMF.bind_const]
-  simp [Game.succProbability, hlaw]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [csifishEavesdropProbGame, emptyCSIFiShEavesdropper]
+  simp [csifishVerifyList, show 0 ≠ k n by omega]
 
 end GroupActionFamily
 
@@ -1412,11 +1408,10 @@ theorem succProbability_csifishDirectProbGame_zmod (setup : ℕ → PMF zmodTran
     (k : ℕ → ℕ) (n : ℕ) :
     Game.succProbability
       (zmodTranslationFamily.csifishDirectProbGame setup k (zmodCSIFiShImpersonator k) n) = 1 := by
-  have hlaw : zmodTranslationFamily.csifishDirectProbGame setup k (zmodCSIFiShImpersonator k) n =
-      PMF.pure true := by
-    simp only [GroupActionFamily.csifishDirectProbGame, zmodCSIFiShImpersonator,
-      BitString.uniformList, pmf_norm, zmodCSIFiShVerify_eq_true, PMF.bind_const]
-  simp [Game.succProbability, hlaw]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [GroupActionFamily.csifishDirectProbGame, zmodCSIFiShImpersonator,
+    BitString.uniformList]
+  exact zmodCSIFiShVerify_eq_true _ _ _ _
 
 /-- **Refutation of direct impersonation security on `zmodTranslationFamily`**: the PPT
 impersonator `zmodCSIFiShImpersonator k` succeeds with non-negligible probability `1`. -/
@@ -1459,13 +1454,10 @@ theorem succProbability_csifishEavesdropProbGame_zmod (setup : ℕ → PMF zmodT
     Game.succProbability
       (zmodTranslationFamily.csifishEavesdropProbGame setup k Q (zmodCSIFiShEavesdropper k) n) =
       1 := by
-  have hlaw :
-      zmodTranslationFamily.csifishEavesdropProbGame setup k Q (zmodCSIFiShEavesdropper k) n =
-        PMF.pure true := by
-    simp only [GroupActionFamily.csifishEavesdropProbGame, zmodCSIFiShEavesdropper,
-      zmodCSIFiShImpersonator, BitString.uniformList, pmf_norm, zmodCSIFiShVerify_eq_true,
-      PMF.bind_const]
-  simp [Game.succProbability, hlaw]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [GroupActionFamily.csifishEavesdropProbGame, zmodCSIFiShEavesdropper,
+    zmodCSIFiShImpersonator, BitString.uniformList]
+  exact zmodCSIFiShVerify_eq_true _ _ _ _
 
 /-- **Refutation of eavesdropping impersonation security on `zmodTranslationFamily`**: the PPT
 eavesdropper `zmodCSIFiShEavesdropper k` succeeds with non-negligible probability `1`. -/

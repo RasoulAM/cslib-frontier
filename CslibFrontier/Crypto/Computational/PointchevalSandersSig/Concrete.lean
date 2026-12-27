@@ -10,9 +10,9 @@ module
 public import CslibFrontier.Crypto.Computational.PointchevalSandersSig
 public import CslibFrontier.Crypto.Computational.Signature.Scheme
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -308,12 +308,10 @@ theorem psEufCmaGame_psRerandSufForger_eq_pure_false
     (P : ∀ n, Params (q n) (G₁ n) (G₂ n) (GT n)) (g₁ : ∀ n, G₁ n) (n : ℕ) :
     psEufCmaGame (r := r) P g₁ (psRerandSufForger (r := r)) n = PMF.pure false := by
   let _ : ∀ k, Inhabited (Sig (G₁ k)) := fun _ => ⟨⟨0, 0⟩⟩
-  dsimp only [psEufCmaGame, Signature.Scheme.eufCmaExperiment]
-  rw [eval_forgeExperiment_eq]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨pk, sk⟩ _ => ?_
-  have hrun := runLogWith_psRerandSufForger P g₁ n pk sk
-  refine Probability.PMF.map_eq_pure_iff.mpr fun ⟨⟨m, σ⟩, log⟩ hlog => ?_
-  supp_cases hlog [hrun]
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [psEufCmaGame, Signature.Scheme.eufCmaExperiment, eval_forgeExperiment_eq,
+    runLogWith_psRerandSufForger]
   simp [freshMessage]
 
 /-- When `2 < q n` and `g₁ n ≠ 0`, `psRerandSufForger` wins `psSufCmaGame` with probability `1`
@@ -323,14 +321,10 @@ theorem psSufCmaGame_psRerandSufForger_eq_pure_true
     {n : ℕ} (hq : 2 < q n) (hg₁ : g₁ n ≠ 0) :
     psSufCmaGame (r := r) P g₁ (psRerandSufForger (r := r)) n = PMF.pure true := by
   let _ : ∀ k, Inhabited (Sig (G₁ k)) := fun _ => ⟨⟨0, 0⟩⟩
-  dsimp only [psSufCmaGame, Signature.Scheme.sufCmaExperiment]
-  rw [eval_forgeExperiment_eq]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun keys hkey => ?_
-  obtain ⟨x, y, hxy⟩ := mem_support_psScheme_keyGen hkey
-  rw [hxy]
-  have hrun := runLogWith_psRerandSufForger P g₁ n ((P n).publicKey ⟨x, y⟩) ⟨x, y⟩
-  refine Probability.PMF.map_eq_pure_iff.mpr fun ⟨⟨m, σ⟩, log⟩ hlog => ?_
-  supp_cases hlog [hrun] with ⟨u, ⟨rfl, rfl⟩, rfl⟩
+  refine Game.succProbability_eq_one_iff.mp (Game.succProbability_eq_one_of_support fun b hb => ?_)
+  supp_cases hb [psSufCmaGame, Signature.Scheme.sufCmaExperiment, eval_forgeExperiment_eq,
+    runLogWith_psRerandSufForger] with ⟨keys, hkey, _, ⟨u, rfl⟩, rfl⟩
+  obtain ⟨x, y, rfl⟩ := mem_support_psScheme_keyGen hkey
   have : NeZero (q n) := ⟨Nat.Prime.ne_zero Fact.out⟩
   have h2ne {b : ℕ} (hb : b < 2) : (2 : ZMod (q n)) ≠ (b : ZMod (q n)) := fun h => by
     have hval : ((2 : ℕ) : ZMod (q n)).val = (b : ZMod (q n)).val := congrArg ZMod.val h
@@ -410,17 +404,11 @@ theorem not_psEufCma_succWithin_of_zeroPair {q r : ℕ → ℕ} [∀ n, Fact (q 
     ¬ Game.SuccWithin (psEufCmaGame P g₁) Within ε := by
   let _ : Inhabited (Sig (G₁ n₀)) := ⟨⟨0, 0⟩⟩
   refine Game.SuccWithin.not_of_lt n₀ r₀ (psZeroPairForger g₁) hw (lt_of_lt_of_eq hε ?_)
-  refine (Game.succProbability_eq_one_iff.mpr ?_).symm
-  dsimp only [psEufCmaGame, Signature.Scheme.eufCmaExperiment]
-  rw [eval_forgeExperiment_eq]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  obtain ⟨x, y, hxy⟩ := mem_support_psScheme_keyGen hkeys
-  rw [hxy]
-  dsimp only [psZeroPairForger]
-  simp only [ProbOracleComp.runLogWith, ProbOracleComp.runState_pure, StateT.run_pure,
-    ProbComp.eval_pure]
-  dsimp only [PMF.map]
-  rw [PMF.pure_bind]
+  refine (Game.succProbability_eq_one_of_support fun b hb => ?_).symm
+  supp_cases hb [psEufCmaGame, Signature.Scheme.eufCmaExperiment, eval_forgeExperiment_eq,
+    psZeroPairForger, ProbOracleComp.runLogWith, ProbOracleComp.runState_pure, StateT.run_pure] with
+    ⟨keys, hkeys, rfl⟩
+  obtain ⟨x, y, rfl⟩ := mem_support_psScheme_keyGen hkeys
   have hv : (psScheme (r := r n₀) (P n₀) (g₁ n₀)).verify
       ((P n₀).publicKey ⟨x, y⟩) 0 ⟨g₁ n₀, 0⟩ = true := by
     simp only [psScheme, decide_eq_true_eq, Params.verify_publicKey_iff]

@@ -14,6 +14,8 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.Codec
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Combinators.BoundedPrefix
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Commands
 import CslibFrontier.Computability.PCP.Completeness
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Sum
@@ -581,19 +583,11 @@ theorem map_fst_runWith_micaliVerifyRawBounded_of_ne_enc {State : Type}
     (hne : encMicaliProof (micaliProofDecoder.decode rawProof) ≠ rawProof) (s : State) :
     (OracleComp.runWith oracle (micaliVerifyRawBounded V σ m x rawProof) s).map Prod.fst =
       PMF.pure false := by
-  have hcan : (encMicaliProof (micaliProofDecoder.decode rawProof) == rawProof) = false :=
-    beq_false_of_ne hne
-  unfold micaliVerifyRawBounded
-  dsimp only
-  by_cases hhas : micaliHasRootPrefix σ rawProof = true
-  · simp only [hhas, Bool.not_true, Bool.false_eq_true, ↓reduceIte, OracleComp.runWith_bind,
-      OracleComp.liftRight_query, OracleComp.runWith_query, PMF.map_bind]
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun ⟨ρs, s₁⟩ _ => ?_).trans
-      (PMF.bind_const _ _)
-    dsimp only
-    simp only [hcan, Bool.not_false, ↓reduceIte]
-    split_ifs <;> simp
-  · simp [Bool.eq_false_iff.mpr hhas]
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [micaliVerifyRawBounded, beq_false_of_ne hne, Bool.not_false, ite_self,
+    apply_ite (fun p => OracleComp.runWith oracle p s), OracleComp.runWith_bind,
+    OracleComp.liftRight_query, OracleComp.runWith_query, OracleComp.runWith_pure] <;> rfl
 
 private theorem isCostBounded_mapM_le {ι β γ : Type} {spec : OracleSpec ι} {cost : ι → ℕ}
     {f : β → OracleComp spec γ} {xs : List β} {k : ℕ}
@@ -777,19 +771,10 @@ theorem map_fst_runWith_micaliVerifyRawWordCore_of_ne_enc {State : Type}
     (ProbOracleComp.runWith woracle
         (micaliVerifyRawWordCore V enc c (inp, rawProof)) s).map Prod.fst =
       PMF.pure false := by
-  have hcan : (encMicaliProof (micaliProofDecoder.decode rawProof) == rawProof) = false :=
-    beq_false_of_ne hne
-  unfold micaliVerifyRawWordCore
-  dsimp only
-  by_cases hhas : micaliHasRootPrefix inp.sigma rawProof = true
-  · simp only [hhas, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, PMF.map_bind, PMF.bind_map]
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun ⟨w, s₁⟩ _ => ?_).trans
-      (PMF.bind_const _ _)
-    dsimp only [Function.comp_def, Prod.map_apply, id_eq]
-    simp only [hcan, Bool.not_false, ↓reduceIte]
-    split_ifs <;> simp
-  · simp [Bool.eq_false_iff.mpr hhas]
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [micaliVerifyRawWordCore, beq_false_of_ne hne, Bool.not_false, ite_self,
+    apply_ite (fun p => ProbOracleComp.runWith woracle p s), runWith_norm] <;> rfl
 
 /-- Under any stateful word handler and PCP query bound `d`, `micaliVerifyRawWord` rejects every
 non-canonical raw proof (both within and above `micaliMaxProofCap`) with output distribution
@@ -803,50 +788,27 @@ theorem map_fst_runWith_micaliVerifyRawWord_of_ne_enc {State : Type}
     (ProbOracleComp.runWith woracle
         (micaliVerifyRawWord V enc c d (inp, rawProof)) s).map Prod.fst =
       PMF.pure false := by
-  unfold micaliVerifyRawWord
-  dsimp only
+  dsimp only [micaliVerifyRawWord]
   set maxCap := micaliMaxProofCap V inp.sigma inp.reps d inp.stmt
   by_cases hle : rawProof.length ≤ maxCap
   · rw [List.take_of_length_le (hle.trans (Nat.le_succ maxCap))]
     exact map_fst_runWith_micaliVerifyRawWordCore_of_ne_enc woracle V enc c inp hne s
-  · have hgt : maxCap < (rawProof.take (maxCap + 1)).length := by simp; omega
-    unfold micaliVerifyRawWordCore
-    dsimp only
-    by_cases hhas : micaliHasRootPrefix inp.sigma (rawProof.take (maxCap + 1)) = true
-    · simp only [hhas, Bool.not_true, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_bind,
-        ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, PMF.map_bind, PMF.bind_map]
-      refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun ⟨w, s₁⟩ _ => ?_).trans
-        (PMF.bind_const _ _)
-      dsimp only [Function.comp_def, Prod.map_apply, id_eq]
-      by_cases hfs : (w.take (micaliFSReplyCap enc c inp.reps inp.stmt + 1)).length >
-          micaliFSReplyCap enc c inp.reps inp.stmt
-      · simp only [hfs, ↓reduceIte, ProbOracleComp.runWith_pure, PMF.pure_map]
-      · simp only [hfs, ↓reduceIte]
-        by_cases hch :
-            (!(((Decoder.list Decoder.bits).decode
-                (w.take (micaliFSReplyCap enc c inp.reps inp.stmt + 1))).length == inp.reps &&
-              ((Decoder.list Decoder.bits).decode
-                (w.take (micaliFSReplyCap enc c inp.reps inp.stmt + 1))).all
-                fun ρ => ρ.length == V.coins inp.stmt)) = true
-        · rw [ite_eq_left hch]
-          simp only [ProbOracleComp.runWith_pure, PMF.pure_map]
-        · have hch' :
-              ((Decoder.list Decoder.bits).decode
-                (w.take (micaliFSReplyCap enc c inp.reps inp.stmt + 1))).length = inp.reps ∧
-              ∀ ρ ∈ (Decoder.list Decoder.bits).decode
-                (w.take (micaliFSReplyCap enc c inp.reps inp.stmt + 1)),
-                ρ.length = V.coins inp.stmt := by
-            simpa [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] using hch
-          have hcap := kilianRawProverCap_le_micaliMaxProofCap V (σ := inp.sigma) hch'.1
-            fun ρ hρ => hq inp.stmt ρ (hch'.2 ρ hρ)
-          have hrawgt : (rawProof.take (maxCap + 1)).length >
-              kilianRawProverCap V (List.replicate inp.sigma false) inp.stmt
-                ((Decoder.list Decoder.bits).decode
-                  (w.take (micaliFSReplyCap enc c inp.reps inp.stmt + 1))) :=
-            lt_of_le_of_lt hcap hgt
-          rw [ite_eq_right hch, ite_eq_left hrawgt]
-          simp only [ProbOracleComp.runWith_pure, PMF.pure_map]
-    · simp [Bool.eq_false_iff.mpr hhas]
+  · have hgt : maxCap < (rawProof.take (maxCap + 1)).length := by
+      rw [List.length_take]
+      omega
+    refine Game.succProbability_eq_zero_iff.mp <|
+      Game.succProbability_eq_zero_of_support fun b hb => ?_
+    supp_cases hb [micaliVerifyRawWordCore,
+      apply_ite (fun p => ProbOracleComp.runWith woracle p s), runWith_norm] with
+      ⟨_, ⟨_, rfl, _⟩ | ⟨_, _, ⟨⟨w, s₁⟩, _, rfl⟩, hb⟩, rfl⟩
+    · rfl
+    · dsimp only [Prod.map_apply, id_eq] at hb
+      split_ifs at hb with _ hch hraw
+      any_goals exact congrArg Prod.fst (by simpa using hb)
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, beq_iff_eq,
+        List.all_eq_true] at hch
+      exact (hraw (lt_of_le_of_lt (kilianRawProverCap_le_micaliMaxProofCap V (σ := inp.sigma)
+        hch.1 fun ρ hρ => hq inp.stmt ρ (hch.2 ρ hρ)) hgt)).elim
 
 end WordPrograms
 

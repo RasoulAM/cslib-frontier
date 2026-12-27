@@ -11,13 +11,15 @@ public import CslibFrontier.Crypto.Computational.BulletproofRange.Scheme.TreeExt
 public import CslibFrontier.Crypto.Computational.DiscreteLog.VectorRelation
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Computational.DiscreteLog.WordArithmetic
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Transcript-Tree Security, Finite-Control Reductions, and Lower Bounds for Range Proofs
@@ -977,30 +979,20 @@ theorem honestRangeTree_completeness (setup : ℕ → PMF F.Desc) (bit : Bool) (
       Game.succProbability (F.rangeTreeExtractSuccGame setup (fun _ => 0)
         (F.honestRangeTreeAdversary bit) n) = 1 := by
   classical
-  have h1 : F.rangeTreeAcceptGame setup (fun _ => 0) (F.honestRangeTreeAdversary bit) n =
-      PMF.pure true := by
-    simp only [rangeTreeAcceptGame, honestRangeTreeAdversary, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun d hd =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun gw hgw => ?_
+  refine ⟨Game.succProbability_eq_one_of_support fun b hb => ?_,
+    Game.succProbability_eq_zero_of_support fun b hb => ?_,
+    Game.succProbability_eq_one_of_support fun b hb => ?_⟩
+  · supp_cases hb [rangeTreeAcceptGame, honestRangeTreeAdversary] with ⟨d, hd, gw, hgw, rfl⟩
     obtain ⟨gens, rfl⟩ := F.mem_support_vectorSampleGensWord n d 4 hgw
-    rw [decide_eq_true ⟨gens, rfl, (F.honestRangeTree_pointwise d bit (h5 d hd) gens).1⟩]
-  have h2 : F.rangeTreeSoundGame setup (fun _ => 0) (F.honestRangeTreeAdversary bit) n =
-      PMF.pure false := by
-    simp only [rangeTreeSoundGame, honestRangeTreeAdversary, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun d hd =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun gw hgw => ?_
+    exact decide_eq_true ⟨gens, rfl, (F.honestRangeTree_pointwise d bit (h5 d hd) gens).1⟩
+  · supp_cases hb [rangeTreeSoundGame, honestRangeTreeAdversary] with ⟨d, hd, gw, hgw, rfl⟩
     obtain ⟨gens, rfl⟩ := F.mem_support_vectorSampleGensWord n d 4 hgw
-    rw [decide_eq_false fun ⟨gens', hg', hbad⟩ =>
-      (F.honestRangeTree_pointwise d bit (h5 d hd) gens).2.1 gens' hg' hbad]
-  have h3 : F.rangeTreeExtractSuccGame setup (fun _ => 0) (F.honestRangeTreeAdversary bit) n =
-      PMF.pure true := by
-    simp only [rangeTreeExtractSuccGame, honestRangeTreeAdversary, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun d hd =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun gw hgw => ?_
+    exact decide_eq_false fun ⟨gens', hg', hbad⟩ =>
+      (F.honestRangeTree_pointwise d bit (h5 d hd) gens).2.1 gens' hg' hbad
+  · supp_cases hb [rangeTreeExtractSuccGame, honestRangeTreeAdversary] with ⟨d, hd, gw, hgw, rfl⟩
     obtain ⟨gens, rfl⟩ := F.mem_support_vectorSampleGensWord n d 4 hgw
     have hp := F.honestRangeTree_pointwise d bit (h5 d hd) gens
-    rw [decide_eq_true ⟨gens, rfl, hp.1, hp.2.2⟩]
-  simp [h1, h2, h3, Game.succProbability]
+    exact decide_eq_true ⟨gens, rfl, hp.1, hp.2.2⟩
 
 private lemma rangeZeroHCollision_pointwise_win (d : F.Desc) (hd5 : 5 ≤ F.order d)
     (gens : Fin (2 * 2 ^ 0 + 2) → F.Carrier d) (hh0 : (F.rangeParamsOfVec d 0 gens).h = 0) :

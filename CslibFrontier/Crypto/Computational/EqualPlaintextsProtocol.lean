@@ -19,6 +19,8 @@ public import CslibFrontier.Crypto.Protocols.SigmaProtocol.FiatShamirNIZK
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.LanguageReduction.Efficient
 import CslibFrontier.Computability.Interactive.Security.Oracle
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Probability.StatisticalDistance.BindBad
 import CslibFrontier.Tactic.GameHop
@@ -1156,34 +1158,22 @@ theorem reencryptRealGame_eq_pure_false_of_guess
           inp.proof.challenge, inp.proof.response) = true →
       ProbComp.eval (A.guess n inp) = PMF.pure false) :
     F.equalPlaintextsReencryptRealGame setup A n = PMF.pure false := by
-  simp only [equalPlaintextsReencryptRealGame, Game.withSetup, pmf_norm, apply_ite ProbComp.eval]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun d _ => ?_).trans
-    (PMF.bind_const _ _)
-  let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun α hα => ?_).trans
-    (PMF.bind_const _ _)
-  have hα0 : (α : ZMod (F.order d)) ≠ 0 :=
-    F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hα
-  have hpk0 : (α : ZMod (F.order d)) • F.generator d ≠ 0 :=
-    smul_ne_zero hα0 (F.generator_ne_zero d)
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun ⟨ct₀, state⟩ _ => ?_).trans
-    (PMF.bind_const _ _)
-  split_ifs with hv
-  · simp only [Bool.and_eq_true] at hv
-    obtain ⟨v₀, -, hv₀⟩ := F.exists_decode_eq_some_of_isElem hv.1
-    obtain ⟨e₀, -, he₀⟩ := F.exists_decode_eq_some_of_isElem hv.2
-    rcases ct₀ with ⟨vW, eW⟩
-    dsimp only at hv₀ he₀
-    subst hv₀
-    subst he₀
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun β hβ => ?_).trans
-      (PMF.bind_const _ _)
+  refine Game.succProbability_eq_zero_iff.mp <|
+    Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [equalPlaintextsReencryptRealGame, Game.withSetup, apply_ite ProbComp.eval,
+    Bool.and_eq_true] with
+    ⟨d, _, α, hα, ⟨⟨vW, eW⟩, state⟩, _, ⟨⟨hv1, hv2⟩, β, hβ, p, hp, hb⟩ | ⟨_, rfl⟩⟩
+  · let _ : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+    have hα0 : (α : ZMod (F.order d)) ≠ 0 :=
+      F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hα
+    have hpk0 : (α : ZMod (F.order d)) • F.generator d ≠ 0 :=
+      smul_ne_zero hα0 (F.generator_ne_zero d)
+    obtain ⟨v₀, -, rfl⟩ := F.exists_decode_eq_some_of_isElem hv1
+    obtain ⟨e₀, -, rfl⟩ := F.exists_decode_eq_some_of_isElem hv2
     have hβ0 : (β : ZMod (F.order d)) ≠ 0 :=
       F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hβ
-    refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun p hp => ?_).trans
-      (PMF.bind_const _ _)
     obtain ⟨ht1, hc0, ht2⟩ := F.mem_support_reencryptHonestProof n d _ _ hp
-    simp only [F.add_encode] at hp ⊢
+    simp only [F.add_encode] at hp hb
     have hrel : equalPlaintextsRelation (F.generator d)
         ((F.order d - β % F.order d : ℕ) : ZMod (F.order d))
         ((α : ZMod (F.order d)) • F.generator d, (v₀, e₀),
@@ -1191,6 +1181,7 @@ theorem reencryptRealGame_eq_pure_false_of_guess
             e₀ + (β : ZMod (F.order d)) • ((α : ZMod (F.order d)) • F.generator d))) := by
       rw [ZMod.natCast_sub_mod_eq_neg]
       exact equalPlaintextsRelation_reencrypt (F.generator d) _ (v₀, e₀) (β : ZMod (F.order d))
+    refine (PMF.mem_support_pure_iff false b).mp (Eq.mp (congrArg (b ∈ PMF.support ·) ?_) hb)
     exact hguess _ ((F.encode_injective d).ne hpk0)
       ((F.encode_injective d).ne (by simp [smul_ne_zero hβ0 (F.generator_ne_zero d)]))
       ((F.encode_injective d).ne (by simp [smul_ne_zero hβ0 hpk0]))
