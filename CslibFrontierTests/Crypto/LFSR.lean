@@ -9,13 +9,11 @@ module
 
 import CslibFrontier.Crypto.Primitives.PRG.CtrDrbg.SplitHop
 import CslibFrontier.Crypto.Computational.PseudorandomGenerator.LFSR
+meta import CslibFrontier.Crypto.Primitives.PRG.LFSR
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Crypto.Primitives.PRG.LinearCongruential
 import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringSequence
 import CslibFrontier.Crypto.Primitives.PRG.NonlinearGenerators
-import Cslib.Crypto.Primitives.PRG.Asymptotic
-import Cslib.Probability.PMF
-import Mathlib.Tactic.NormNum
 
 /-!
 # Pseudorandom Generator Tests (CTR-DRBG, LFSRs, LCGs, combination and filter generators)
@@ -253,6 +251,61 @@ example (taps : ℕ → List Bool) : ComputationallyIndistinguishable
     rw [generatorEnsemble, h, PMF.map_id]
   rw [hgen]
   exact .refl _
+
+/- ### Ring-buffer compiled implementation witnesses -/
+
+/-- `outputImpl` matches `output` on the Figure 3.10 register and on empty, zero-length, empty-tap,
+short-tap, long-tap, and one-bit boundary cases, including through higher-order application. -/
+example :
+    LFSR.outputImpl figureTaps 16 figureSeed = figureOutput ∧
+    LFSR.outputImpl figureTaps 0 figureSeed = [] ∧
+    LFSR.outputImpl figureTaps 0 [] = [] ∧
+    LFSR.outputImpl figureTaps 5 [] = List.replicate 5 false ∧
+    LFSR.outputImpl [] 5 [true, true] = [true, true, false, false, false] ∧
+    LFSR.outputImpl [true] 6 [true, false, true] = [true, false, true, true, false, true] ∧
+    LFSR.outputImpl [true, true, true, true] 5 [true, false] =
+      LFSR.outputImpl [true, true] 5 [true, false] ∧
+    LFSR.outputImpl [true] 4 [true] = [true, true, true, true] ∧
+    LFSR.outputImpl [false] 4 [true] = [true, false, false, false] ∧
+    (fun f : List Bool → ℕ → List Bool → List Bool => f figureTaps 16 figureSeed) LFSR.output =
+      (fun f => f figureTaps 16 figureSeed) LFSR.outputImpl := by
+  rw [← LFSR.output_eq_outputImpl]
+  decide
+
+/-- Negative boundary checks for `outputImpl`: flipping an in-range tap changes the output, and an
+empty register never emits `true` even when taps are set. -/
+example :
+    LFSR.outputImpl [true, true] 4 [true, true] ≠ LFSR.outputImpl [true, false] 4 [true, true] ∧
+    LFSR.outputImpl [true, true] 4 [] ≠ [true, true, true, true] := by
+  rw [← LFSR.output_eq_outputImpl]
+  decide
+
+/-- info: (true, true, true, 1, true, 4, true) -/
+#guard_msgs in
+#eval
+  let emptyOut := LFSR.output [true, true] 5 []
+  let oneBitOut := LFSR.output [true, false, true] 4 [true]
+  let longTapsOut := LFSR.output [true, true, true, true] 5 [true, false]
+  let bigTaps := true :: List.replicate 79999 false
+  let bigState := true :: List.replicate 79999 false
+  let bigOut := LFSR.output bigTaps 35000 bigState
+  let wrapState := true :: List.replicate 9999 false
+  let wrapOut := LFSR.output [true, true] 25000 wrapState
+  (emptyOut == List.replicate 5 false && emptyOut == LFSR.outputImpl [true, true] 5 [],
+   oneBitOut == [true, true, true, true] &&
+     oneBitOut == LFSR.outputImpl [true, false, true] 4 [true],
+   longTapsOut == LFSR.outputImpl [true, true] 5 [true, false],
+   bigOut.count true, bigOut == LFSR.outputImpl bigTaps 35000 bigState,
+   wrapOut.count true, wrapOut == LFSR.outputImpl [true, true] 25000 wrapState)
+
+/-- info: (true, false, true, false) -/
+#guard_msgs in
+#eval
+  let bigTaps := true :: List.replicate 79999 false
+  let bigGen := LFSR.generator bigTaps 80000 35000 (fun i => i.val == 0)
+  let wrapGen := LFSR.generator [true, true] 10000 25000 (fun i => i.val == 0)
+  (bigGen ⟨0, by omega⟩, bigGen ⟨34999, by omega⟩,
+   wrapGen ⟨20000, by omega⟩, wrapGen ⟨19998, by omega⟩)
 
 end CslibFrontierTests.Crypto.LFSR
 

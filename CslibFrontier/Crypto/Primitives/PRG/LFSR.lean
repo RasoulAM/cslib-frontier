@@ -35,6 +35,7 @@ all-zero seed that [BonehShoup2023] excludes.
 
 * `Cslib.Crypto.PRG.LFSR.step`: one clock cycle.
 * `Cslib.Crypto.PRG.LFSR.output`: the first `ℓ` output bits.
+* `Cslib.Crypto.PRG.LFSR.outputImpl`: ring-buffer compiler implementation of `output`.
 * `Cslib.Crypto.PRG.LFSR.generator`: the register as a generator from `n` bits to `ℓ` bits.
 * `Cslib.Crypto.PRG.LFSR.predictor`: the predictor for output bit `i`.
 * `Cslib.Crypto.PRG.LFSR.bit`: output bit `i` of the register, for every `i`.
@@ -42,6 +43,8 @@ all-zero seed that [BonehShoup2023] excludes.
 
 ## Main results
 
+* `Cslib.Crypto.PRG.LFSR.output_eq_outputImpl`: proved `@[csimp]` compiler replacement of
+  `output` by `outputImpl`.
 * `Cslib.Crypto.PRG.LFSR.drop_output_eq_output_take_drop`: `n` consecutive output bits determine
   all later output bits.
 * `Cslib.Crypto.PRG.LFSR.getD_output_add`: the linear recurrence of the output.
@@ -94,6 +97,189 @@ private theorem step_cons (taps : List Bool) (b : Bool) (state : List Bool) :
 @[simp] theorem length_step (taps state : List Bool) :
     (step taps state).length = state.length := by
   simp [step]
+
+/-! ### Ring-buffer compiled implementation for `@[csimp]` -/
+
+section Compiled
+
+private def collectTapsAux (n : ℕ) : List Bool → ℕ → Array ℕ → Array ℕ
+  | [], _, acc => acc
+  | b :: bs, i, acc =>
+    if i < n then
+      collectTapsAux n bs (i + 1) (if b then acc.push i else acc)
+    else
+      acc
+
+private theorem collectTapsAux_lt (n : ℕ) (taps : List Bool) (i : ℕ) (acc : Array ℕ)
+    (hacc : ∀ idx ∈ acc.toList, idx < n) :
+    ∀ idx ∈ (collectTapsAux n taps i acc).toList, idx < n := by
+  induction taps generalizing i acc with
+  | nil => exact hacc
+  | cons b bs ih =>
+    by_cases hi : i < n
+    · cases b
+      · rw [collectTapsAux, ite_eq_left hi, ite_eq_right Bool.false_ne_true]
+        exact ih (i + 1) acc hacc
+      · rw [collectTapsAux, ite_eq_left hi, ite_eq_left rfl]
+        exact ih (i + 1) (acc.push i) fun idx hidx => by
+          simp only [Array.toList_push, List.mem_append, List.mem_singleton] at hidx
+          exact hidx.elim (hacc idx) (· ▸ hi)
+    · rw [collectTapsAux, ite_eq_right hi]
+      exact hacc
+
+private theorem foldl_xor_collectTapsAux (taps state : List Bool) (f : ℕ → Bool)
+    (hf : ∀ j < state.length, f j = state[j]?.getD false) (i : ℕ) (acc : Array ℕ) (init : Bool) :
+    (collectTapsAux state.length taps i acc).toList.foldl (fun a k => a ^^ f k) init =
+      ((acc.toList.foldl (fun a k => a ^^ f k) init) ^^ listDot taps (state.drop i)) := by
+  induction taps generalizing i acc with
+  | nil => simp [collectTapsAux]
+  | cons b bs ih =>
+    by_cases hi : i < state.length
+    · rw [collectTapsAux, ite_eq_left hi, ih, List.drop_eq_getElem_cons hi,
+        Cslib.BitString.listDot_cons, Bool.add_eq_xor, Bool.mul_eq_and]
+      cases b
+      · rw [ite_eq_right Bool.false_ne_true]
+        simp only [Bool.false_and, Bool.false_xor]
+      · rw [ite_eq_left rfl]
+        simp only [Array.toList_push, List.foldl_append, List.foldl_cons, List.foldl_nil,
+          hf i hi, List.getElem?_eq_getElem hi, Option.getD_some, Bool.true_and, Bool.xor_assoc]
+    · rw [collectTapsAux, ite_eq_right hi, List.drop_of_length_le (Nat.le_of_not_lt hi),
+        Cslib.BitString.listDot_nil_right, Bool.xor_false]
+
+private def xorTapsAux (tapIdxs : Array ℕ) (buf : Array Bool) (head i : ℕ) (acc : Bool) : Bool :=
+  if hi : i < tapIdxs.size then
+    let idx := tapIdxs[i]
+    let raw := head + idx
+    let pos := if raw < buf.size then raw else raw - buf.size
+    xorTapsAux tapIdxs buf head (i + 1) (acc ^^ buf.getD pos false)
+  else
+    acc
+termination_by tapIdxs.size - i
+
+private theorem xorTapsAux_eq_foldl (tapIdxs : Array ℕ) (buf : Array Bool) (head i : ℕ)
+    (acc : Bool) (hhead : head < buf.size) (htaps : ∀ idx ∈ tapIdxs.toList, idx < buf.size) :
+    xorTapsAux tapIdxs buf head i acc =
+      (tapIdxs.toList.drop i).foldl
+        (fun a idx => a ^^ buf.getD ((head + idx) % buf.size) false) acc := by
+  unfold xorTapsAux
+  by_cases hi : i < tapIdxs.size
+  · have hidx : tapIdxs[i] < buf.size := htaps _ (by simp)
+    have hpos : (if head + tapIdxs[i] < buf.size then head + tapIdxs[i]
+        else head + tapIdxs[i] - buf.size) = (head + tapIdxs[i]) % buf.size := by
+      by_cases hlt : head + tapIdxs[i] < buf.size
+      · rw [ite_eq_left hlt, Nat.mod_eq_of_lt hlt]
+      · rw [ite_eq_right hlt, Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+    simp only [dite_eq_left hi]
+    rw [xorTapsAux_eq_foldl tapIdxs buf head (i + 1) _ hhead htaps, hpos,
+      List.drop_eq_getElem_cons (i := i) (by simpa using hi)]
+    simp only [Array.getElem_toList, List.foldl_cons]
+  · rw [dite_eq_right hi, List.drop_of_length_le (by simpa using Nat.le_of_not_lt hi),
+      List.foldl_nil]
+termination_by tapIdxs.size - i
+
+private def RingRep (state : List Bool) (buf : Array Bool) (head : ℕ) : Prop :=
+  buf.size = state.length ∧ head < buf.size ∧
+    ∀ j < state.length, buf[(head + j) % buf.size]? = state[j]?
+
+private theorem ringRep_step (taps : List Bool) {state : List Bool} {buf : Array Bool} {head : ℕ}
+    (hrep : RingRep state buf head) :
+    RingRep (step taps state) (buf.setIfInBounds head (listDot taps state))
+      (if head + 1 < buf.size then head + 1 else 0) := by
+  obtain ⟨hsz, hhead, hget⟩ := hrep
+  cases state with
+  | nil => simp [hsz] at hhead
+  | cons b bs =>
+    have hhead' : (if head + 1 < buf.size then head + 1 else 0) = (head + 1) % buf.size := by
+      split_ifs with hlt
+      · exact (Nat.mod_eq_of_lt hlt).symm
+      · rw [show head + 1 = buf.size by omega, Nat.mod_self]
+    refine ⟨by rw [Array.size_setIfInBounds, hsz, length_step],
+      by rw [Array.size_setIfInBounds, hhead']; exact Nat.mod_lt _ (Nat.zero_lt_of_lt hhead),
+      fun j hj => ?_⟩
+    rw [Array.size_setIfInBounds, hhead', Nat.mod_add_mod, Nat.add_assoc, Nat.add_comm 1 j,
+      step_cons]
+    rw [length_step] at hj
+    by_cases hlast : j + 1 < (b :: bs).length
+    · have hne : head ≠ (head + (j + 1)) % buf.size := by
+        by_cases hlt : head + (j + 1) < buf.size
+        · rw [Nat.mod_eq_of_lt hlt]; omega
+        · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+      rw [Array.getElem?_setIfInBounds_ne hne, hget (j + 1) hlast,
+        List.getElem?_append_left (by rw [List.length_cons] at hlast; omega),
+        List.getElem?_cons_succ]
+    · rw [show (head + (j + 1)) % buf.size = head by
+            rw [show j + 1 = buf.size by omega, Nat.add_mod_right, Nat.mod_eq_of_lt hhead],
+        Array.getElem?_setIfInBounds_self_of_lt hhead,
+        show j = bs.length by rw [List.length_cons] at hj hlast; omega,
+        List.getElem?_append_right le_rfl, Nat.sub_self, List.getElem?_cons_zero]
+
+private def outputLoop (tapIdxs : Array ℕ) :
+    ℕ → Array Bool → ℕ → Array Bool → Array Bool
+  | 0, _, _, out => out
+  | ℓ + 1, buf, head, out =>
+    let n := buf.size
+    let b0 := buf.getD head false
+    let fb := xorTapsAux tapIdxs buf head 0 false
+    let buf' := buf.setIfInBounds head fb
+    let head' := if head + 1 < n then head + 1 else 0
+    outputLoop tapIdxs ℓ buf' head' (out.push b0)
+
+private theorem outputLoop_eq (taps : List Bool) (n : ℕ) (tapIdxs : Array ℕ)
+    (hspec : ∀ (buf : Array Bool) (head : ℕ) (state : List Bool),
+      state.length = n → RingRep state buf head →
+        xorTapsAux tapIdxs buf head 0 false = listDot taps state)
+    (ℓ : ℕ) (state : List Bool) (buf : Array Bool) (head : ℕ) (out : Array Bool)
+    (hlen : state.length = n) (hrep : RingRep state buf head) :
+    (outputLoop tapIdxs ℓ buf head out).toList = out.toList ++ output taps ℓ state := by
+  induction ℓ generalizing state buf head out with
+  | zero => simp [outputLoop]
+  | succ ℓ ih =>
+    have hb0 : buf.getD head false = state.headD false := by
+      simpa only [Nat.add_zero, Nat.mod_eq_of_lt hrep.2.1, Array.getD_eq_getD_getElem?,
+        List.headD_eq_head?_getD, List.head?_eq_getElem?] using
+        congrArg (Option.getD · false) (hrep.2.2 0 (hrep.1 ▸ Nat.zero_lt_of_lt hrep.2.1))
+    simp only [outputLoop, hspec buf head state hlen hrep, hb0]
+    rw [ih (step taps state) _ _ _ (by rw [length_step, hlen]) (ringRep_step taps hrep),
+      Array.toList_push, List.append_assoc, List.singleton_append, output_succ]
+
+/-- Circular ring-buffer compiler implementation of `output`: stores the register in a flat
+`Array Bool`, pre-collects active in-range tap offsets in an `Array ℕ`, and accumulates output bits
+tail-recursively into a pre-sized `Array Bool`. -/
+def outputImpl (taps : List Bool) (ℓ : ℕ) (state : List Bool) : List Bool :=
+  let n := state.length
+  if n = 0 then
+    List.replicate ℓ false
+  else
+    let tapIdxs := collectTapsAux n taps 0 #[]
+    (outputLoop tapIdxs ℓ state.toArray 0 (Array.emptyWithCapacity ℓ)).toList
+
+/-- Proved compiler replacement of `output` by `outputImpl`. -/
+@[csimp] theorem output_eq_outputImpl : @output = @outputImpl := by
+  funext taps ℓ state
+  cases state with
+  | nil =>
+    simp only [outputImpl, List.length_nil]
+    induction ℓ with
+    | zero => rfl
+    | succ ℓ ih => simp [output_succ, step, List.replicate_succ, ih]
+  | cons b bs =>
+    simp only [outputImpl]
+    have htaps := collectTapsAux_lt (b :: bs).length taps 0 #[] (by simp)
+    rw [outputLoop_eq taps (b :: bs).length _ (fun buf head st hlen hrep => ?_) ℓ (b :: bs)
+      (b :: bs).toArray 0 _ rfl
+      ⟨List.size_toArray, by simp, fun j hj => by
+        rw [Nat.zero_add, List.size_toArray, Nat.mod_eq_of_lt hj, List.getElem?_toArray]⟩]
+    · simp
+    · rw [xorTapsAux_eq_foldl _ _ _ _ _ hrep.2.1
+            (fun idx hidx => (hrep.1.trans hlen).symm ▸ htaps idx hidx),
+        List.drop_zero, ← hlen]
+      simpa only [Array.toList_empty, List.foldl_nil, Bool.false_xor, List.drop_zero] using
+        foldl_xor_collectTapsAux taps st (fun j => buf.getD ((head + j) % buf.size) false)
+          (fun j hj => by rw [Array.getD_eq_getD_getElem?, hrep.2.2 j hj]) 0 #[] false
+
+end Compiled
+
+/-! ### Output stream properties -/
 
 /-- Clock cycles preserve the register length. -/
 @[simp] theorem length_iterate_step (taps : List Bool) (t : ℕ) (state : List Bool) :
