@@ -8,11 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
-public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirIndCPAD
 public import CslibFrontier.Init
 
-import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
 import CslibFrontier.Foundations.Data.List.Forall2
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
@@ -284,37 +282,13 @@ theorem closeTo_ckksShamirDec_ideal {d q k n M B_e B_sm : ℕ} [Fact q.Prime]
       (ckksShamirIdealDecPMF S C B_sm m)
       ((((d * (lagrangeQuot n S h).natAbs * B_e : ℕ) : ℝ≥0) /
         (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)) := by
-  set X : Negacyclic ℤ d := lagrangeQuot n S h • e
-  have hX : ∀ l, |X.coeffs l| ≤ (((lagrangeQuot n S h).natAbs * B_e : ℕ) : ℤ) := fun l => by
-    rw [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul, Int.abs_eq_natAbs,
-      Nat.cast_mul]
-    exact mul_le_mul_of_nonneg_left (he l) (Nat.cast_nonneg _)
-  let I : (Fin n → Negacyclic ℤ d) → Negacyclic ℤ d × ((i : ↥(C ∩ S)) → Negacyclic ℤ d) :=
-    fun e_sm => (((Nat.factorial n ^ 2 : ℕ) : ℤ) • m -
-      ∑ i ∈ S, ThresholdRSA.lagrangeInt n S i • e_sm i, fun i => e_sm i.val)
-  have hreal : ckksShamirDecPMF S C B_sm (shamirShare hkn hnq r s) ct =
-      (piFintype fun _ : Fin n => polyUniformPMF d B_sm).map fun e_sm =>
-        I (Function.update e_sm h (e_sm h - X)) := by
-    rw [ckksShamirDecPMF_eq]
-    refine PMF.map_congr_on_support _ _ _ fun e_sm hsm => Prod.ext ?_ (funext fun i => ?_)
-    · rw [centerLiftPoly_shamirCombine_eq hkn hnq r s S hS ct m e hphase hm he hnowrap hsm]
-      change _ = _ - _
-      rw [← Finset.add_sum_erase S _ hhS, ← Finset.add_sum_erase S _ hhS]
-      have herase : ∑ x ∈ S.erase h, ThresholdRSA.lagrangeInt n S x •
-          Function.update e_sm h (e_sm h - X) x =
-          ∑ x ∈ S.erase h, ThresholdRSA.lagrangeInt n S x • e_sm x :=
-        Finset.sum_congr rfl fun x hx => by
-          rw [Function.update_of_ne (Finset.mem_erase.mp hx).1]
-      rw [Function.update_self, smul_sub, smul_smul, lagrangeInt_mul_lagrangeQuot, herase,
-        smul_add]
-      push_cast
-      abel_nf
-    · have hne : i.val ≠ h := fun heq => hhC (heq ▸ (Finset.mem_inter.mp i.property).1)
-      change e_sm i.val = Function.update e_sm h (e_sm h - X) i.val
-      rw [Function.update_of_ne hne]
-  rw [hreal, ckksShamirIdealDecPMF_eq]
-  simpa only [_root_.PMF.map_comp, Function.comp_def, mul_assoc] using
-    (piFintype_polyUniformPMF_update_sub_closeTo h X hX).map I
+  simpa only [ckksShamirDecPMF_eq, ckksShamirIdealDecPMF_eq, one_smul, id_eq] using
+    closeTo_shamirFlood_of_eq S C h hhS hhC 1 m e he
+      (fun e_sm => centerLiftPoly (shamirCombine S ct fun i =>
+        shamirPartial n 1 ct (shamirShare hkn hnq r s i) (e_sm i)))
+      id fun e_sm hsm => by
+        simpa only [one_smul, id_eq] using
+          centerLiftPoly_shamirCombine_eq hkn hnq r s S hS ct m e hphase hm he hnowrap hsm
 
 /-! ### 3. Linear-Evaluation Shamir Threshold CKKS Scheme -/
 
