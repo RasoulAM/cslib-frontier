@@ -34,8 +34,9 @@ modules), avoiding dependencies on polynomial-approximation leaves such as `CKKS
    `kskEncrypt`, and peels the secret and key-switching tail bounds (dropping unread `PMF.pure 0`
    gap levels outside the range of `toWin : Fin n → Fin (w + 1)`) to expose `P.ValidRelinKeys`.
 2. **Shifted encoding error and sub-Gaussian polynomial tails** (`embedInt_encode_shift_sub_le`,
-   `toOuterMeasure_polyOfCoeffLaw_mul_le`, `toOuterMeasure_embed_poly_le`,
-   `toOuterMeasure_shift_embed_bind_le`): wraps `norm_embedInt_encode_sub_le` for shifted input
+   `embedInt_encode_add_real_le`, `real_shift_slot_eq`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
+   `toOuterMeasure_embed_poly_le`, `toOuterMeasure_shift_embed_bind_le`,
+   `toOuterMeasure_real_shift_bind_le`): wraps `norm_embedInt_encode_sub_le` for shifted input
    noise, packages the `Real.toNNReal_mul` corollary of `RLWE.toOuterMeasure_polyOfCoeffLaw_le`
    (and its canonical-embedding `ℓ_∞` variant via `norm_embedInt_le`), and peels shifted
    `E`-bounded input error laws with `ThresholdFHE.toOuterMeasure_shift_le_zero`.
@@ -65,14 +66,18 @@ No `CslibFrontierResults/` entry is claimed.
   and contiguous relinearization-key window to expose `P.ValidRelinKeys`.
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_sparseRelin_bind_le`: sparse-window specialization
   dropping unread `PMF.pure 0` gap levels outside the range of a map `toWin : Fin n → Fin (w + 1)`.
-* `Cslib.Crypto.RLWE.CKKS.embedInt_encode_shift_sub_le`: canonical-embedding error bound for an
-  encoded message plus error `e` and shift `shift`.
+* `Cslib.Crypto.RLWE.CKKS.embedInt_encode_shift_sub_le`,
+  `Cslib.Crypto.RLWE.CKKS.embedInt_encode_add_real_le`: canonical-embedding error bounds for an
+  encoded message plus error `e` (with optional shift `shift`).
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_polyOfCoeffLaw_mul_le`: coefficient-`ℓ_∞` sub-Gaussian
   tail bound with factored `(d : ℝ≥0)` coefficient count.
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_embed_poly_le`: canonical-embedding `ℓ_∞` sub-Gaussian
   tail bound derived from `toOuterMeasure_polyOfCoeffLaw_mul_le` and `norm_embedInt_le`.
-* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_shift_embed_bind_le`: peels a shifted `E`-bounded input
+* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_shift_embed_bind_le`,
+  `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_real_shift_bind_le`: peel a shifted `E`-bounded input
   error law via `ThresholdFHE.toOuterMeasure_shift_le_zero` and `embedInt_encode_shift_sub_le`.
+* `Cslib.Crypto.RLWE.CKKS.real_shift_slot_eq`: evaluates a scalar integer shift `shift • 1` on a
+  real slot value.
 
 ## References
 
@@ -301,5 +306,43 @@ theorem norm_sub_triangle_of_lt {E : Type*} [SeminormedAddGroup E] {w target tar
     rw [norm_sub_rev w target', add_comm]
     exact norm_sub_le_norm_sub_add_norm_sub target' w target
   exact lt_of_add_lt_add_right ((hdev.trans_le htri).trans_le (add_le_add_right hdec _))
+
+/-- Zero-shift real-slot specialization of `embedInt_encode_shift_sub_le`. -/
+theorem embedInt_encode_add_real_le {m lvl : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
+    (x : Fin (2 ^ m / 2) → ℝ) (e : Negacyclic ℤ (2 ^ m)) {E : ℝ}
+    (he : ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E)
+    (j : Fin (2 ^ m / 2)) :
+    ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm (P.Δ lvl) (fun r => (x r : ℂ)) + e) j -
+      (P.Δ lvl : ℂ) * (x j : ℂ)‖ ≤ ((2 ^ m : ℕ) : ℝ) / 2 + E := by
+  simpa only [map_zero, Pi.zero_apply, mul_zero, add_zero] using
+    embedInt_encode_shift_sub_le hm (P.Δ_pos lvl).ne' (fun r => (x r : ℂ)) e 0 he j
+
+/-- Evaluates a scalar integer shift `shift • 1` on a real-valued CKKS slot. -/
+theorem real_shift_slot_eq {m : ℕ} {Δ : ℝ} (x : Fin (2 ^ m / 2) → ℝ) (shift : ℤ)
+    (j : Fin (2 ^ m / 2)) :
+    (x j : ℂ) + (Δ : ℂ)⁻¹ *
+      embedInt (pow_ne_zero m two_ne_zero) (shift • (1 : Negacyclic ℤ (2 ^ m))) j =
+      ((x j + (shift : ℝ) / Δ : ℝ) : ℂ) := by
+  simp only [zsmul_eq_mul, mul_one, map_intCast, Pi.intCast_apply]
+  push_cast
+  ring
+
+/-- Real-slot scalar-shift wrapper around `toOuterMeasure_shift_embed_bind_le`. -/
+theorem toOuterMeasure_real_shift_bind_le {m lvl : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
+    (errLaw : PMF (Negacyclic ℤ (2 ^ m))) (shift : ℤ) (x : Fin (2 ^ m / 2) → ℝ) {E : ℝ}
+    (herr : errLaw.toOuterMeasure
+      {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E} ≤ 0)
+    (cont : Negacyclic ℤ (2 ^ m) → PMF Bool)
+    (hgood : ∀ e_in, (∀ j : Fin (2 ^ m / 2),
+      ‖embedInt (pow_ne_zero m two_ne_zero) (encode hm (P.Δ lvl) (fun r => (x r : ℂ)) + e_in) j -
+        (P.Δ lvl : ℂ) * ((x j + (shift : ℝ) / P.Δ lvl : ℝ) : ℂ)‖ ≤
+      ((2 ^ m : ℕ) : ℝ) / 2 + E) → (cont e_in).toOuterMeasure {false} ≤ 0) :
+    (errLaw.bind fun e₀ => cont (e₀ + shift • (1 : Negacyclic ℤ (2 ^ m)))).toOuterMeasure {false} ≤
+      0 := by
+  simpa only [PMF.bind_map, Function.comp_def] using
+    toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos lvl).ne' errLaw (shift • 1) (fun r => (x r : ℂ))
+      (fun e he => not_not.mp (Set.disjoint_left.mp
+        ((PMF.toOuterMeasure_apply_eq_zero_iff _ _).mp (nonpos_iff_eq_zero.mp herr)) he))
+      cont fun e_in hE => hgood e_in fun j => by simpa only [real_shift_slot_eq] using hE j
 
 end Cslib.Crypto.RLWE.CKKS
