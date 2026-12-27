@@ -40,6 +40,9 @@ This module defines the redundancy (`Cslib.Language.redundancy`) and proves:
   that `K(n)` is a prefix code (`Cslib.Language.isPrefixFree_markovCode`), and that `K(n)` is
   overlap-free (`Cslib.Language.isOverlapFree_markovCode`), as Theorem 11.5(2) requires of
   `K_κ = K(2)`.
+* the Łukasiewicz characterization of `K(n)` (`Cslib.Language.mem_markovCode_iff`): a word is in
+  `K(n)` if and only if it has weight `-1` and all its proper prefixes have nonnegative weight,
+  and `1 w₁ ⋯ wₙ ∈ K(n)` for `w₁, …, wₙ ∈ K(n)` (`Cslib.Language.cons_flatten_mem_markovCode`).
 
 The proofs use the weight that counts `n - 1` for each `1` and `-1` for each `0`: a word of
 `K(n)` has weight `-1`, and each of its proper prefixes has nonnegative weight.
@@ -232,6 +235,98 @@ theorem isOverlapFree_markovCode (n : ℕ) : IsOverlapFree (markovCode n) := by
   have h₂' := (isBalanced_of_mem_markovCode hv).2 u₂ u₃ h₃ rfl
   rw [weight_append] at hw
   omega
+
+/-- `1 w₁ ⋯ wₙ ∈ K(n)` for `w₁, …, wₙ ∈ K(n)`. -/
+theorem cons_flatten_mem_markovCode {n : ℕ} {v : List (List Bool)}
+    (hv : ∀ w ∈ v, w ∈ markovCode n) (hlen : v.length = n) :
+    true :: v.flatten ∈ markovCode n := by
+  subst hlen
+  choose idx hidx using fun k : Fin v.length => hv _ (List.get_mem v k)
+  have h := MarkovLayer.cons idx v.get hidx
+  rw [List.ofFn_get] at h
+  exact ⟨_, h⟩
+
+/-- A word of weight `-m` whose proper prefixes have weight above `-m` is a concatenation of `m`
+words of `K(n)`. -/
+private theorem exists_flatten_of_weight {n : ℕ} : ∀ (v : List Bool) (m : ℕ),
+    weight n v = -m → (∀ p t, t ≠ [] → p ++ t = v → -(m : ℤ) < weight n p) →
+    ∃ ws : List (List Bool), ws.length = m ∧ (∀ w ∈ ws, w ∈ markovCode n) ∧ ws.flatten = v
+  | [], m, h, _ => by
+    simp only [weight, List.map_nil, List.sum_nil] at h
+    exact ⟨[], by simp; omega, by simp, rfl⟩
+  | b :: v, m, h, hp => by
+    have hm : 1 ≤ m := by
+      have := hp [] (b :: v) (by simp) rfl
+      simp only [weight, List.map_nil, List.sum_nil] at this
+      omega
+    have hsplit : ∀ q, weight n (b :: q) = weight n [b] + weight n q := fun q => by
+      rw [← weight_append]
+      rfl
+    have hp' : ∀ p t, t ≠ [] → p ++ t = v → -(m : ℤ) < weight n [b] + weight n p :=
+      fun p t ht hpt => by
+        have := hp (b :: p) t ht (by rw [List.cons_append, hpt])
+        rwa [hsplit] at this
+    rw [hsplit] at h
+    cases b
+    · have h0 : weight n [false] = -1 := by simp [weight]
+      obtain ⟨ws, hl, hws, rfl⟩ := exists_flatten_of_weight (n := n) v (m - 1)
+        (by
+          push_cast [hm]
+          rw [h0] at h
+          omega)
+        (fun p t ht hpt => by
+          have := hp' p t ht hpt
+          push_cast [hm]
+          rw [h0] at this
+          omega)
+      refine ⟨[false] :: ws, by simpa [hl] using Nat.sub_add_cancel hm, ?_, rfl⟩
+      simpa using ⟨⟨0, .zero⟩, hws⟩
+    · have h1 : weight n [true] = n - 1 := by simp [weight]
+      obtain ⟨ws, hl, hws, rfl⟩ := exists_flatten_of_weight (n := n) v (m + n - 1)
+        (by
+          push_cast [show 1 ≤ m + n by omega]
+          rw [h1] at h
+          omega)
+        (fun p t ht hpt => by
+          have := hp' p t ht hpt
+          push_cast [show 1 ≤ m + n by omega]
+          rw [h1] at this
+          omega)
+      refine ⟨(true :: (ws.take n).flatten) :: ws.drop n, by simp; omega, ?_, ?_⟩
+      · simp only [List.mem_cons]
+        rintro w (rfl | hw)
+        · exact cons_flatten_mem_markovCode (fun w hw => hws w (List.mem_of_mem_take hw))
+            (by simp; omega)
+        · exact hws w (List.mem_of_mem_drop hw)
+      · rw [List.flatten_cons, List.cons_append, ← List.flatten_append, List.take_append_drop]
+
+/-- Proper prefixes of `w` are the words `w.take j` with `j < w.length`. -/
+private theorem forall_append_iff_forall_take {w : List Bool} {P : List Bool → Prop} :
+    (∀ p t, t ≠ [] → p ++ t = w → P p) ↔ ∀ j < w.length, P (w.take j) := by
+  refine ⟨fun h j hj => h _ (w.drop j) (by simp; omega) (List.take_append_drop j w),
+    fun h p t ht hpt => ?_⟩
+  subst hpt
+  have := h p.length (by simp [List.length_pos_of_ne_nil ht])
+  rwa [List.take_left' rfl] at this
+
+/-- The Łukasiewicz characterization of `K(n)`: with the weight `n - 1` for each `1` and `-1` for
+each `0`, a word is in `K(n)` if and only if it has weight `-1` and all its proper prefixes have
+nonnegative weight. -/
+theorem mem_markovCode_iff {n : ℕ} {w : List Bool} :
+    w ∈ markovCode n ↔ (w.map fun b => if b then (n : ℤ) - 1 else -1).sum = -1 ∧
+      ∀ j < w.length, 0 ≤ ((w.map fun b => if b then (n : ℤ) - 1 else -1).take j).sum := by
+  simp only [← List.map_take]
+  change _ ↔ weight n w = -1 ∧ ∀ j < w.length, 0 ≤ weight n (w.take j)
+  rw [show (∀ j < w.length, 0 ≤ weight n (w.take j)) ↔ _ from
+    (forall_append_iff_forall_take (P := fun p => 0 ≤ weight n p)).symm]
+  refine ⟨fun h => isBalanced_of_mem_markovCode h, fun ⟨h1, h2⟩ => ?_⟩
+  obtain ⟨ws, hl, hws, rfl⟩ := exists_flatten_of_weight w 1 (by simpa using h1)
+    (fun p t ht hpt => by
+      have := h2 p t ht hpt
+      push_cast
+      omega)
+  obtain ⟨w, rfl⟩ := List.length_eq_one_iff.1 hl
+  simpa using hws
 
 /-- The unary code `i ↦ 1ⁱ0` enumerates `K(1)`. -/
 private theorem markovLayer_one_unary (i : ℕ) :

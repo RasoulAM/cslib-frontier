@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.Languages.Code.Redundancy
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.Combinatorics.Enumerative.Catalan.Basic
 import CslibFrontier.Foundations.Data.BitString.List.RankCode
+import CslibFrontier.Foundations.Data.BitString.Weight
+import CslibFrontier.Foundations.Data.List.CycleLemma
 import CslibFrontier.Foundations.Data.Nat.Choose.Central
 import Mathlib.Data.Nat.Nth
 import Mathlib.Data.Set.Finite.List
@@ -30,8 +32,12 @@ with `K_κ ∈ L_p ∩ L_ol-free` and `ϱ_κ(n) ≲ (3/2) log₂ log₂ n`, wher
 
 This module proves:
 
-* the count for `n = 2`: `|K(i, 2)|` is the Catalan number `binom(2i + 1, i) / (2i + 1)`
-  (`Cslib.Language.ncard_markovLayer_two`);
+* the count `(n i + 1) |K(i, n)| = binom(n i + 1, i)` (`Cslib.Language.mul_ncard_markovLayer`),
+  by the cycle lemma (`Cslib.ForMathlib.List.exists_rotate_forall_sum_take_nonneg`,
+  `Cslib.ForMathlib.List.not_forall_sum_take_rotate_nonneg`): every word of length `n i + 1` with
+  `i` letters `1` has weight `-1`, exactly one of its rotations satisfies the characterization
+  `Cslib.Language.mem_markovCode_iff`, and the rotations of a word of `K(i, n)` are distinct; for
+  `n = 2` this gives the Catalan number `|K(i, 2)| = C_i` (`Cslib.Language.ncard_markovLayer_two`);
 * the completeness claim, corrected: read literally it is false, since `00` is a prefix of no
   word of `K(n)` (`Cslib.Language.not_forall_exists_prefix_markovCode`); every word is a prefix
   of a concatenation of words of `K(n)`, i.e. of a word of `K(n)*`
@@ -56,14 +62,6 @@ namespace Cslib.Language
 
 open InformationTheory Filter Topology Finset
 
-private theorem markovLayer_zero_iff {n : ℕ} {w : List Bool} :
-    MarkovLayer n 0 w ↔ w = [false] := by
-  refine ⟨fun h => ?_, fun h => h ▸ .zero⟩
-  generalize hi : 0 = i at h
-  cases h with
-  | zero => rfl
-  | cons => omega
-
 private theorem markovLayer_two_succ_iff {i : ℕ} {w : List Bool} :
     MarkovLayer 2 (i + 1) w ↔ ∃ j₁ j₂ u v, j₁ + j₂ = i ∧ MarkovLayer 2 j₁ u ∧
       MarkovLayer 2 j₂ v ∧ w = true :: (u ++ v) := by
@@ -83,59 +81,109 @@ private theorem markovLayer_two_succ_iff {i : ℕ} {w : List Bool} :
 private theorem finite_setOf_markovLayer (n i : ℕ) : {w | MarkovLayer n i w}.Finite :=
   (List.finite_length_eq Bool (n * i + 1)).subset fun _ hw => MarkovLayer.length_eq hw
 
-/-- The words of `K(i, 2)`, as a finset. -/
-private noncomputable def layerTwo (i : ℕ) : Finset (List Bool) :=
-  (finite_setOf_markovLayer 2 i).toFinset
+/-- The words of `K(i, n)`, as a finset. -/
+private noncomputable def layer (n i : ℕ) : Finset (List Bool) :=
+  (finite_setOf_markovLayer n i).toFinset
 
-private theorem mem_layerTwo {i : ℕ} {w : List Bool} : w ∈ layerTwo i ↔ MarkovLayer 2 i w :=
+private theorem mem_layer {n i : ℕ} {w : List Bool} : w ∈ layer n i ↔ MarkovLayer n i w :=
   Set.Finite.mem_toFinset _
 
-/-- Words `1uv` with `u, v ∈ K(2)` determine `u` and `v`. -/
-private theorem cons_append_inj {u v u' v' : List Bool} (hu : u ∈ markovCode 2)
-    (hu' : u' ∈ markovCode 2) (h : true :: (u ++ v) = true :: (u' ++ v')) : u = u' ∧ v = v' :=
-  Cslib.BitString.append_inj_of_isPrefixFree (isPrefixFree_markovCode 2) hu hu'
-    (List.cons_injective h)
+/-- The weight of a word in terms of its length and its number of `1`s. -/
+private theorem sum_map_weight (n : ℕ) (u : List Bool) :
+    (u.map fun b => if b then (n : ℤ) - 1 else -1).sum = n * u.count true - u.length := by
+  induction u with
+  | nil => simp
+  | cons b u ih => cases b <;> simp [ih] <;> ring
 
-private theorem card_layerTwo (i : ℕ) : (layerTwo i).card = catalan i := by
-  induction i using Nat.strong_induction_on with
-  | _ i ih =>
-  rcases i with _ | m
-  · have : layerTwo 0 = {[false]} := by ext w; simp [mem_layerTwo, markovLayer_zero_iff]
-    simp [this]
-  have hT : layerTwo (m + 1) = (antidiagonal m).biUnion fun p =>
-      (layerTwo p.1 ×ˢ layerTwo p.2).image fun x => true :: (x.1 ++ x.2) := by
-    ext w
-    simp only [mem_layerTwo, markovLayer_two_succ_iff, mem_biUnion, mem_antidiagonal, mem_image,
-      mem_product]
+/-- The `n i + 1` rotations of the words of `K(i, n)` are pairwise distinct (the uniqueness half
+of the cycle lemma). -/
+private theorem rotate_injOn_layer {n i : ℕ} :
+    Set.InjOn (fun x : List Bool × ℕ => x.1.rotate x.2) ↑(layer n i ×ˢ range (n * i + 1)) := by
+  rintro ⟨w, k⟩ hwk ⟨w', k'⟩ hwk' h
+  simp only [coe_product, Set.mem_prod, mem_coe, mem_range, mem_layer] at hwk hwk' h
+  wlog hle : k ≤ k' generalizing w w' k k'
+  · exact (this w' k' w k h.symm hwk' hwk (by omega)).symm
+  obtain ⟨⟨hw, hk⟩, hw', hk'⟩ := And.intro hwk hwk'
+  have hl := hw.length_eq
+  have hl' := hw'.length_eq
+  have hrot : w = w'.rotate (k' - k) := by
+    have := congrArg (List.rotate · (w.length - k)) h
+    simp only [List.rotate_rotate] at this
+    rwa [Nat.add_sub_cancel' (show k ≤ w.length by omega), List.rotate_length,
+      show k' + (w.length - k) = k' - k + w'.length by omega, ← List.rotate_rotate,
+      ← List.length_rotate w' (k' - k), List.rotate_length] at this
+  obtain rfl : k = k' := by
+    by_contra hne
+    obtain ⟨h1, h2⟩ := mem_markovCode_iff.1 (⟨i, hw'⟩ : w' ∈ markovCode n)
+    have h3 := (mem_markovCode_iff.1 (⟨i, hw⟩ : w ∈ markovCode n)).2
+    rw [hrot, List.map_rotate, List.length_rotate] at h3
+    exact Cslib.ForMathlib.List.not_forall_sum_take_rotate_nonneg (by omega)
+      (fun j hj => h2 j (by simpa using hj)) (d := k' - k) (by omega) (by simp; omega)
+      (fun j hj => h3 j (by simpa using hj))
+  rw [List.rotate_eq_rotate] at h
+  rw [h]
+
+/-- [JurgensenKonstantinidis1997, p. 591]: `K(i, n)` has `binom(n i + 1, i) / (n i + 1)` words,
+stated without division: `(n i + 1) |K(i, n)| = binom(n i + 1, i)`. The proof is the cycle lemma:
+each word of length `n i + 1` with `i` letters `1` has exactly one rotation in `K(i, n)`, and the
+`n i + 1` rotations of a word of `K(i, n)` are distinct. -/
+theorem mul_ncard_markovLayer (n i : ℕ) :
+    (n * i + 1) * {w | MarkovLayer n i w}.ncard = (n * i + 1).choose i := by
+  classical
+  set N := n * i + 1
+  have hW : ∀ u : List Bool, u ∈ (Cslib.BitString.weightLayer N i).image List.ofFn ↔
+      u.length = N ∧ u.count true = i := fun u => by
+    refine ⟨fun hu => ?_, fun ⟨hl, hc⟩ => ?_⟩
+    · obtain ⟨x, hx, rfl⟩ := mem_image.1 hu
+      exact ⟨List.length_ofFn, by rw [Cslib.BitString.count_true_ofFn]; simpa using hx⟩
+    · obtain ⟨x, rfl⟩ : ∃ x : Fin N → Bool, List.ofFn x = u :=
+        ⟨fun j => u.get (j.cast hl.symm), List.ext_get (by rw [List.length_ofFn, hl])
+          fun m _ _ => by rw [List.get_ofFn]; rfl⟩
+      exact mem_image.2 ⟨x, Cslib.BitString.mem_weightLayer.2
+        (by rwa [Cslib.BitString.count_true_ofFn] at hc), rfl⟩
+  have himage : (layer n i ×ˢ range N).image (fun x => x.1.rotate x.2) =
+      (Cslib.BitString.weightLayer N i).image List.ofFn := by
+    ext u
+    rw [hW, mem_image]
     constructor
-    · rintro ⟨j₁, j₂, u, v, h, hu, hv, rfl⟩
-      exact ⟨(j₁, j₂), h, (u, v), ⟨hu, hv⟩, rfl⟩
-    · rintro ⟨⟨j₁, j₂⟩, h, ⟨u, v⟩, ⟨hu, hv⟩, rfl⟩
-      exact ⟨j₁, j₂, u, v, h, hu, hv, rfl⟩
-  rw [hT, card_biUnion, catalan_succ']
-  · refine sum_congr rfl fun p hp => ?_
-    have hp' := mem_antidiagonal.1 hp
-    rw [card_image_of_injOn, card_product, ih _ (by omega), ih _ (by omega)]
-    rintro ⟨u, v⟩ huv ⟨u', v'⟩ huv' h
-    simp only [coe_product, Set.mem_prod, mem_coe, mem_layerTwo] at huv huv'
-    obtain ⟨rfl, rfl⟩ := cons_append_inj ⟨_, huv.1⟩ ⟨_, huv'.1⟩ h
-    rfl
-  · intro p hp q hq hpq
-    refine disjoint_left.2 fun w hw hw' => hpq ?_
-    simp only [mem_image, mem_product, mem_layerTwo, Prod.exists] at hw hw'
-    obtain ⟨u, v, ⟨hu, -⟩, rfl⟩ := hw
-    obtain ⟨u', v', ⟨hu', -⟩, h⟩ := hw'
-    obtain ⟨rfl, -⟩ := cons_append_inj ⟨_, hu'⟩ ⟨_, hu⟩ h
-    have h1 := hu.length_eq.symm.trans hu'.length_eq
-    have hp' := mem_antidiagonal.1 (mem_coe.1 hp)
-    have hq' := mem_antidiagonal.1 (mem_coe.1 hq)
-    ext <;> omega
+    · rintro ⟨⟨w, k⟩, hwk, rfl⟩
+      obtain ⟨hw, -⟩ := mem_product.1 hwk
+      exact ⟨by rw [List.length_rotate, (mem_layer.1 hw).length_eq], by
+        rw [(List.rotate_perm w k).count_eq, (mem_layer.1 hw).count_true]⟩
+    · rintro ⟨hl, hc⟩
+      have hsum : (u.map fun b => if b then (n : ℤ) - 1 else -1).sum = -1 := by
+        rw [sum_map_weight, hc, hl]
+        push_cast [N]
+        ring
+      obtain ⟨k, hk1, hkN, hk⟩ := Cslib.ForMathlib.List.exists_rotate_forall_sum_take_nonneg hsum
+      rw [List.length_map] at hkN
+      obtain ⟨j, hj⟩ : u.rotate k ∈ markovCode n := mem_markovCode_iff.2
+        ⟨by rw [List.map_rotate, (List.rotate_perm _ k).sum_eq, hsum],
+          fun j hj => by simpa [List.map_rotate] using hk j (by simpa using hj)⟩
+      obtain rfl : j = i := by rw [← hj.count_true, (List.rotate_perm u k).count_eq, hc]
+      refine ⟨(u.rotate k, N - k), mem_product.2 ⟨mem_layer.2 hj, mem_range.2 (by omega)⟩, ?_⟩
+      dsimp only
+      rw [List.rotate_rotate, ← hl, Nat.add_sub_cancel' (hl ▸ hkN), List.rotate_length]
+  have hcard := card_image_of_injOn (rotate_injOn_layer (n := n) (i := i))
+  rw [himage, card_image_of_injective _ List.ofFn_injective, Cslib.BitString.card_weightLayer,
+    card_product, card_range] at hcard
+  rw [Set.ncard_eq_toFinset_card _ (finite_setOf_markovLayer n i)]
+  change N * #(layer n i) = _
+  rw [hcard, mul_comm]
 
 /-- [JurgensenKonstantinidis1997, p. 591] for `n = 2`: `K(i, 2)` has
 `binom(2i + 1, i) / (2i + 1)` words, the Catalan number `C_i`. -/
 theorem ncard_markovLayer_two (i : ℕ) : {w | MarkovLayer 2 i w}.ncard = catalan i := by
-  rw [Set.ncard_eq_toFinset_card _ (finite_setOf_markovLayer 2 i)]
-  exact card_layerTwo i
+  have h2 := Nat.add_one_mul_choose_eq (2 * i) i
+  rw [Nat.choose_symm_half] at h2
+  have h3 := succ_mul_catalan_eq_centralBinom i
+  rw [Nat.centralBinom_eq_two_mul_choose] at h3
+  refine Nat.eq_of_mul_eq_mul_left (show 0 < (2 * i + 1) * (i + 1) by positivity) ?_
+  calc (2 * i + 1) * (i + 1) * {w | MarkovLayer 2 i w}.ncard
+      = (2 * i + 1) * {w | MarkovLayer 2 i w}.ncard * (i + 1) := by ring
+    _ = (2 * i + 1) * (2 * i).choose i := by rw [mul_ncard_markovLayer, h2]
+    _ = (2 * i + 1) * ((i + 1) * catalan i) := by rw [h3]
+    _ = (2 * i + 1) * (i + 1) * catalan i := by ring
 
 /-- The completeness claim of [JurgensenKonstantinidis1997, p. 591], "every word is a prefix of
 some word in `K(n)`", is false as printed: `00` is a prefix of no word of `K(n)`, since the
@@ -148,16 +196,6 @@ theorem not_forall_exists_prefix_markovCode (n : ℕ) :
   obtain rfl : [false] = w :=
     isPrefixFree_markovCode n _ ⟨0, .zero⟩ _ hw ((List.prefix_append [false] [false]).trans hp)
   simpa using hp.length_le
-
-/-- `1 w₁ ⋯ wₙ ∈ K(n)` for `w₁, …, wₙ ∈ K(n)`. -/
-private theorem cons_flatten_mem_markovCode {v : List (List Bool)} {n : ℕ}
-    (hv : ∀ w ∈ v, w ∈ markovCode n) (hlen : v.length = n) :
-    true :: v.flatten ∈ markovCode n := by
-  subst hlen
-  choose idx hidx using fun k : Fin v.length => hv _ (List.get_mem v k)
-  have h := MarkovLayer.cons idx v.get hidx
-  rw [List.ofFn_get] at h
-  exact ⟨_, h⟩
 
 /-- The completeness claim of [JurgensenKonstantinidis1997, p. 591], corrected: every word over
 `{0, 1}` is a prefix of a concatenation of words of `K(n)`, that is, of a word of `K(n)*`. -/
@@ -250,13 +288,14 @@ theorem redundancy_le_of_range_eq_markovCode {κ : ℕ → List Bool}
     linarith
   -- all of `K(k, 2)` occurs among `κ 0, …, κ (n - 1)`
   have hcat : catalan k ≤ n := by
-    rw [← card_layerTwo]
+    rw [← ncard_markovLayer_two, Set.ncard_eq_toFinset_card _ (finite_setOf_markovLayer 2 k)]
+    change #(layer 2 k) ≤ n
     refine (card_le_card (t := (range n).image κ) fun w hw => ?_).trans
       (card_image_le.trans (card_range n).le)
-    obtain ⟨m, rfl⟩ : w ∈ Set.range κ := hrange ▸ ⟨k, mem_layerTwo.1 hw⟩
+    obtain ⟨m, rfl⟩ : w ∈ Set.range κ := hrange ▸ ⟨k, mem_layer.1 hw⟩
     refine mem_image.2 ⟨m, mem_range.2 (lt_of_not_ge fun hnm => ?_), rfl⟩
     have := hmono hnm
-    simp only [hM.length_eq, (mem_layerTwo.1 hw).length_eq] at this
+    simp only [hM.length_eq, (mem_layer.1 hw).length_eq] at this
     omega
   obtain ⟨h1, h2⟩ := logb_bounds_of_catalan_le hcat (by omega)
   have hk : Real.logb 2 ((k : ℝ) + 1) ≤ 2 + Real.logb 2 y := by
