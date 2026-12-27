@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.UC.DummyAdversary
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.ZeroError
 import CslibFrontier.Crypto.Protocols.UC.Functionality.ConcreteNorm
@@ -595,34 +596,18 @@ theorem advantage_authLeakAttack_eq_one (dom : ℕ → List Bool → Bool) (f g 
         (mapAuthEnv f g (authLeakAttack w₀)) κ z).eval
       (exec (fauth dom).toProtocol (dummyAdversary 2 _ _) ∅
         (authLeakAttack w₀) κ z).eval = 1 := by
-  rw [exec_dummyAdversary, exec_dummyAdversary,
-    Machine.eval_run_of_init_pure _ _ rfl, Machine.eval_run_of_init_pure _ _ rfl]
-  have heval (w : List Bool) :
-      (closeEval ((corruptRouter ∅ ((fauth dom).toProtocol κ ∅)).runFrom (do
-        let _ ← queryParty 0 (.send w)
-        let leaked ← queryAdv (.inr AuthBackdoor.leak)
-        return match leaked with
-          | .inr (some v) => decide (v = w₀)
-          | _ => false) { secParam := κ })).map Prod.fst =
-        PMF.pure (if dom κ w then decide (w = w₀) else false) := by
-    uc_norm [queryParty, queryAdv, corruptRouter, routeNet, IdealFunctionality.toProtocol, fauth,
-      AuthState.input, AuthState.backdoor, AuthSlot.submit, Finset.notMem_empty, ↓reduceIte,
-      StateT.run]
-    cases dom κ w <;> simp
-  have hL : mapAuthEnv f g (authLeakAttack w₀) κ z = (do
-      let _ ← queryParty 0 (.send (f w₀))
-      let leaked ← queryAdv (.inr AuthBackdoor.leak)
-      return match leaked with
-        | .inr (some v) => decide (v = w₀)
-        | _ => false) := by
-    simp only [mapAuthEnv, authLeakAttack, queryParty, queryAdv, mapChannelQuery,
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) fun b hb => ?_
+  · rw [exec_dummyAdversary, Machine.eval_run_of_init_pure _ _ rfl] at hb
+    uc_norm [mapAuthEnv, authLeakAttack, queryParty, queryAdv, mapChannelQuery,
       ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure,
-      ↓reduceIte]
-    rfl
-  rw [hL, heval (f w₀), show (closeEval ((corruptRouter ∅ ((fauth dom).toProtocol κ ∅)).runFrom
-      (authLeakAttack w₀ κ z) { secParam := κ })).map Prod.fst = _ from heval w₀, hdom]
-  simp only [↓reduceIte, decide_true, decide_eq_false hf, Bool.ite_false_right, Bool.and_false]
-  exact Game.advantage_pure_of_ne (by decide)
+      corruptRouter, routeNet, IdealFunctionality.toProtocol, fauth, AuthState.input,
+      AuthState.backdoor, AuthSlot.submit, Finset.notMem_empty, ↓reduceIte, StateT.run] at hb
+    cases h : dom κ (f w₀) <;> simpa [h, hf] using hb
+  · rw [exec_dummyAdversary, Machine.eval_run_of_init_pure _ _ rfl] at hb
+    uc_norm [authLeakAttack, queryParty, queryAdv, corruptRouter, routeNet,
+      IdealFunctionality.toProtocol, fauth, AuthState.input, AuthState.backdoor, AuthSlot.submit,
+      Finset.notMem_empty, ↓reduceIte, StateT.run, hdom] at hb
+    simpa using hb
 
 /-- Minimal insecure backdoor allowing the adversary to inject a released word directly into the
 channel slot without sender `0`'s involvement. -/
@@ -714,10 +699,9 @@ theorem succProbability_spoofableAuth_within_one_eq_zero {AdvQ AdvR : Type}
     (κ : ℕ) (z : List Bool) (hZ : (Z κ z).IsQueryBounded 1) :
     Game.succProbability
       (channelForgeGame spoofableAuth (fun | .send w => some w | .recv => none) A C Z κ z) = 0 := by
-  refine Game.succProbability_eq_zero_iff.mpr (PMF.map_eq_pure_iff.mpr fun ⟨_, _⟩ hx => ?_)
-  supp_cases hx [channelForgeGame] with ⟨st₀, hst₀, hx'⟩
-  supp_cases hst₀ [channelForgeMonitor, ProbComp.eval_bind, ProbComp.eval_pure] with
-    ⟨_, hmach₀, rfl⟩
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [channelForgeGame, channelForgeMonitor] with ⟨⟨_, _⟩, ⟨_, ⟨_, hmach₀, rfl⟩, hx'⟩,
+    rfl⟩
   exact spoofableAuth_within_one_prog A C κ (mem_support_execMachine_ideal_init_of_pure rfl hmach₀)
     rfl (Z κ z) le_rfl hZ hx'
 

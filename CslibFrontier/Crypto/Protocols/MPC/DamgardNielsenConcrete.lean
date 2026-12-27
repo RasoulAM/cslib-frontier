@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.DamgardNielsen
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.UniformGuess
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security Bounds and Threshold Separations for Damgård–Nielsen MPC
@@ -549,11 +550,9 @@ theorem dn07MulReconFailure_succWithin {Resource : Type*}
     Game.SuccWithin (fun _ κ => dn07MulReconFailureGame params h2t r₁ r₂ a b κ) Within
       (fun _ _ => 0) := by
   intro κ _ _ _
-  dsimp only
-  rw [dn07MulReconFailureGame, ← PMF.bind_pure_comp]
-  refine (Game.succProbability_bind_eq_of_support _ fun res hmem => ?_).le
-  simp [Game.succProbability_eq_zero_iff,
-    reconstruct_output_dn07MulProtocol (params κ) (h2t κ) (r₁ κ) (r₂ κ) (a κ) (b κ) hmem]
+  refine (Game.succProbability_eq_zero_of_support fun out hout => ?_).le
+  supp_cases hout [dn07MulReconFailureGame] with ⟨res, hmem, rfl⟩
+  simp [reconstruct_output_dn07MulProtocol (params κ) (h2t κ) (r₁ κ) (r₂ κ) (a κ) (b κ) hmem]
 
 /-! ### 4. Sharp concrete threshold-violation separations (`t + 1 ≤ I.card` and `2 * t ≥ m`) -/
 
@@ -577,14 +576,10 @@ theorem succProbability_doubleShareGuessGame_reconstruct_eq_one
     Game.succProbability
       (doubleShareGuessGame params h2t I
         (fun κ' => doubleShareReconstructGuesser (params κ') (I κ')) κ) = 1 := by
-  classical
-  rw [doubleShareGuessGame]
-  refine Game.succProbability_bind_eq_of_support _ fun sh hmem => ?_
-  simp only [sampleDoubleShare, bind_pure_comp, pmf_norm, ProbComp.eval_uniform,
-    PMF.mem_support_map_iff] at hmem
-  rcases hmem with ⟨dd, _, rfl⟩
-  simp [Game.succProbability, doubleShareReconstructGuesser, Finset.restrict,
-    Shamir.reconstruct_share_eq_secret (params κ) dd.randT dd.secret hI]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [doubleShareGuessGame, sampleDoubleShare, doubleShareReconstructGuesser] with
+    ⟨_, ⟨dd, rfl⟩, rfl⟩
+  simp [Finset.restrict, Shamir.reconstruct_share_eq_secret (params κ) dd.randT dd.secret hI]
 
 /-- Joint-distribution test checking whether `(v i).degT` reconstructs `secret`. -/
 @[expose] noncomputable def doubleShareJointReconstructTest
@@ -639,18 +634,6 @@ theorem advantage_doubleShareJoint_reconstruct_of_authorized
       (Fin m → F) → ProbComp Bool :=
   fun res => pure (decide (Shamir.reconstruct params I (fun i => (res.1 i).input.2) = target))
 
-private theorem bind_dn07MulInput2ReconstructTest
-    {F : ℕ → Type} [∀ κ, Field (F κ)] [∀ κ, Fintype (F κ)] [∀ κ, DecidableEq (F κ)]
-    {m : ℕ → ℕ} (params : ∀ κ, Shamir.Params (F κ) (Fin (m κ)))
-    (h2t : ∀ κ, 2 * (params κ).threshold < m κ) (I : ∀ κ, Finset (Fin (m κ)))
-    (a b target : ∀ κ, F κ) (κ : ℕ) (hI : Shamir.authorized (params κ) (I κ)) :
-    dn07MulSharedInputRealGame params h2t I a b
-      (fun κ' => dn07MulInput2ReconstructTest (params κ') (I κ') (target κ')) κ =
-      PMF.pure (decide (b κ = target κ)) := by
-  simp only [dn07MulSharedInputRealGame, Protocol.realJoint, Protocol.evalWith_eq,
-    dn07MulInput2ReconstructTest, Prod.map_apply, Finset.restrict,
-    Shamir.reconstruct_share_eq_secret (params κ) _ (b κ) hI, pmf_norm, PMF.bind_const]
-
 /-- **Exact advantage-`1` input recovery above threshold for `dn07MulSharedInputRealGame`:** when
 `Shamir.authorized (params κ) (I κ)` (`threshold + 1 ≤ card`) and `b₀ κ ≠ b₁ κ`,
 `dn07MulInput2ReconstructTest` separates real shared-input executions with advantage `1`. -/
@@ -665,9 +648,13 @@ theorem advantage_dn07MulSharedInputReal_eq_one
         (fun κ' => dn07MulInput2ReconstructTest (params κ') (I κ') (b₀ κ')) κ)
       (dn07MulSharedInputRealGame params h2t I a₁ b₁
         (fun κ' => dn07MulInput2ReconstructTest (params κ') (I κ') (b₀ κ')) κ) = 1 := by
-  rw [bind_dn07MulInput2ReconstructTest params h2t I a₀ b₀ b₀ κ hI,
-    bind_dn07MulInput2ReconstructTest params h2t I a₁ b₁ b₀ κ hI]
-  simp [Game.advantage, Game.succProbability, hne.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [dn07MulSharedInputRealGame, Protocol.realJoint, Protocol.evalWith_eq,
+      dn07MulInput2ReconstructTest]
+    simp [Finset.restrict, Shamir.reconstruct_share_eq_secret (params κ) _ (b₀ κ) hI]
+  · supp_cases hb [dn07MulSharedInputRealGame, Protocol.realJoint, Protocol.evalWith_eq,
+      dn07MulInput2ReconstructTest]
+    simp [Finset.restrict, Shamir.reconstruct_share_eq_secret (params κ) _ (b₁ κ) hI, hne.symm]
 
 /-- Broken multiplication game that outputs fresh degree-`t` shares of `a κ * b κ` while leaking
 the plaintext product `a κ * b κ` in each corrupted party's view. -/

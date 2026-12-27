@@ -17,6 +17,8 @@ public import CslibFrontier.Languages.Probabilistic.Notation
 
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.UniformPoint
@@ -614,16 +616,13 @@ theorem blsBeacon_dlogProofForger_succProbability_eq_one [DecidableEq Party] [De
           (blsDLogProofForger inv hash I rStar)) = 1 ∧
       Pr[(blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I
           (blsDLogProofForger inv hash I rStar)] = 1 := by
-  have hgame : (blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I
-        (blsDLogProofForger inv hash I rStar) = PMF.pure true := by
-    classical
-    unfold ThresholdBeacon.proofUnforgeabilityGame blsBeacon blsDLogProofForger
-    simp only [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure,
-      PMF.bind_map, PMF.pure_map, Function.comp_def, hinv, BLS.verifySig, map_smul,
-      LinearMap.smul_apply, List.not_mem_nil, not_false_eq_true, and_self, decide_true]
-    exact PMF.bind_const _ _
-  rw [hgame]
-  exact ⟨by simp [Game.succProbability], by simp⟩
+  have hsupp : ∀ b ∈ ((blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I
+      (blsDLogProofForger inv hash I rStar)).support, b = true := by
+    intro b hb
+    supp_cases hb [ThresholdBeacon.proofUnforgeabilityGame, blsBeacon, blsDLogProofForger,
+      ProbOracleComp.runState_pure, StateT.run_pure]
+    simp [hinv, BLS.verifySig, map_smul]
+  exact ⟨Game.succProbability_eq_one_of_support hsupp, Game.pr_eq_one_of_support hsupp⟩
 
 /-! Freshness-boundary witness (`= 0`) on `ThresholdBeacon.proofUnforgeabilityGame`: even with a
 valid proof `inv pk • hash rStar`, querying an honest party `iHonest ∉ I` on `rStar` logs `rStar`
@@ -637,18 +636,10 @@ private example [DecidableEq Party] [DecidableEq Round]
       return (rStar, inv pk • hash rStar)
     Game.succProbability ((blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I A) =
       0 := by
-  intro A
-  have hgame : (blsBeacon pair g₁ params hash extract).proofUnforgeabilityGame I A =
-      PMF.pure false := by
-    classical
-    unfold ThresholdBeacon.proofUnforgeabilityGame blsBeacon
-    dsimp only [A]
-    simp only [ProbOracleComp.runState, runWith_norm, pmf_norm,
-      ThresholdBeacon.proofUnforgeabilityOracle, hHonest, ↓reduceIte, List.mem_cons, true_or,
-      not_true_eq_false, and_false, decide_false]
-    exact PMF.bind_const _ _
-  rw [hgame]
-  simp [Game.succProbability]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [ThresholdBeacon.proofUnforgeabilityGame, blsBeacon, ProbOracleComp.runState,
+    runWith_norm, ThresholdBeacon.proofUnforgeabilityOracle, hHonest]
+  simp
 
 /-- Specialization of `blsBeacon` to a `PairingGroupFamily` at parameters `d`, automatically
 inheriting `P.pair_right_generator_injective d` for unconditional uniqueness and zero bias. -/
@@ -975,16 +966,10 @@ private example (P : DecodablePairingGroupFamily)
   have hdec : (Decoder.nat.pair Decoder.nat).decode
       (encProd encNat encNat (honestParty, roundStar)) = (honestParty, roundStar) :=
     (Decoder.nat.pair Decoder.nat).decode_enc (honestParty, roundStar)
-  have hgame : blsBeaconProofUnforgeabilityGame P cfg A n = PMF.pure false := by
-    unfold blsBeaconProofUnforgeabilityGame
-    dsimp only [A]
-    simp only [runWith_norm, wordBLSBeaconOracle, hdec, hlt, ↓reduceDIte, hcontains,
-      Bool.false_eq_true, ↓reduceIte, pmf_norm, List.contains_cons, beq_self_eq_true,
-      Bool.true_or, Bool.not_true, Bool.and_false]
-    simp only [PMF.map, Function.comp_def, PMF.bind_const]
-  refine ⟨hA, ?_⟩
-  rw [hgame]
-  simp [Game.succProbability]
+  refine ⟨hA, Game.succProbability_eq_zero_of_support fun b hb => ?_⟩
+  supp_cases hb [blsBeaconProofUnforgeabilityGame, A, runWith_norm, wordBLSBeaconOracle, hdec, hlt,
+    hcontains, Bool.false_eq_true]
+  simp
 
 end AsymptoticBLSBeacon
 
@@ -1073,43 +1058,24 @@ theorem xorBeacon_grinding_succProbability_eq_one (iStar : Party) (r : Round) (P
           (lastRevealerGrindingAttacker iStar target)) = 1 ∧
       Pr[(xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
           (lastRevealerGrindingAttacker iStar target)] = 1 := by
-  have hgame : (xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
-        (lastRevealerGrindingAttacker iStar target) = PMF.pure true := by
-    classical
-    unfold ThresholdBeacon.beaconBiasGame ThresholdBeacon.honestProof xorBeacon
-      lastRevealerGrindingAttacker
-    simp only [PMF.bind_map, PMF.pure_map, Function.comp_def]
-    have hfun : ∀ z : Party → G,
-        P (if ∀ i : {j : Party // j ≠ iStar},
-              (if hi : i.val = iStar then target - ∑ j : {j : Party // j ≠ iStar}, z j.val
-                else z i.val) = z i.val then
-            ∑ i : Party, (if hi : i = iStar then target - ∑ j : {j : Party // j ≠ iStar}, z j.val
-              else z i)
-          else ∑ i : Party, if hi : i ∈ Finset.univ then z i else 0) = true := by
-      intro z
-      have hver : ∀ i : {j : Party // j ≠ iStar},
-          (if hi : i.val = iStar then target - ∑ j : {j : Party // j ≠ iStar}, z j.val
-            else z i.val) = z i.val := fun i => by simp [i.property]
-      have hsum : ∑ i : Party,
-          (if hi : i = iStar then target - ∑ j : {j : Party // j ≠ iStar}, z j.val
-            else z i) = target := by
-        rw [← Finset.add_sum_erase _ _ (Finset.mem_univ iStar)]
-        simp only [↓reduceDIte]
-        have her : (∑ j ∈ Finset.univ.erase iStar,
-            if hj : j = iStar then target - ∑ k : {k : Party // k ≠ iStar}, z k.val else z j) =
-            ∑ j : {j : Party // j ≠ iStar}, z j.val := by
-          have hsub : (∑ j ∈ Finset.univ.erase iStar,
-              if hj : j = iStar then target - ∑ k : {k : Party // k ≠ iStar}, z k.val else z j) =
-              ∑ j ∈ Finset.univ.erase iStar, z j :=
-            Finset.sum_congr rfl fun j hj => by simp [Finset.ne_of_mem_erase hj]
-          rw [hsub]
-          exact Finset.sum_subtype (Finset.univ.erase iStar) (fun _ => by simp) z
-        rw [her, sub_add_cancel]
-      rw [ite_eq_left_of_eq_true _ _ (eq_true hver), hsum, htarget]
-    simp_rw [hfun]
-    exact PMF.bind_const _ _
-  rw [hgame]
-  exact ⟨by simp [Game.succProbability], by simp⟩
+  have hsupp : ∀ b ∈ ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
+      (lastRevealerGrindingAttacker iStar target)).support, b = true := by
+    intro b hb
+    supp_cases hb [ThresholdBeacon.beaconBiasGame, xorBeacon, lastRevealerGrindingAttacker] with
+      ⟨_, ⟨z, rfl⟩, rfl⟩
+    have hver : ∀ i : {j : Party // j ≠ iStar},
+        (if hi : i.val = iStar then target - ∑ j : {j : Party // j ≠ iStar}, z j.val
+          else z i.val) = z i.val := fun i => by simp [i.property]
+    have hsum : ∑ i : Party,
+        (if hi : i = iStar then target - ∑ j : {j : Party // j ≠ iStar}, z j.val
+          else z i) = target := by
+      rw [← Finset.add_sum_erase _ _ (Finset.mem_univ iStar), dite_eq_left rfl,
+        Finset.sum_congr rfl fun j hj => dite_eq_right (Finset.ne_of_mem_erase hj),
+        Finset.sum_subtype (Finset.univ.erase iStar) (p := (· ≠ iStar)) (fun _ => by simp) z,
+        sub_add_cancel]
+    dsimp only
+    simp only [hver, implies_true, ↓reduceIte, hsum, htarget]
+  exact ⟨Game.succProbability_eq_one_of_support hsupp, Game.pr_eq_one_of_support hsupp⟩
 
 /-- **Checked last-revealer steering witness (`Game.advantage = 1`)**: when `P y₁ = true` and
 `P y₀ = false`, the last revealer steers the beacon between `Pr = 1` and `Pr = 0`, achieving
@@ -1118,23 +1084,19 @@ theorem xorBeacon_grinding_steeringAdvantage_eq_one (iStar : Party) (r : Round) 
     {y₁ y₀ : G} (hy₁ : P y₁ = true) (hy₀ : P y₀ = false) :
     (xorBeacon (G := G) (Round := Round) iStar).beaconSteeringAdvantage Finset.univ r P
       (lastRevealerGrindingAttacker iStar y₁) (lastRevealerGrindingAttacker iStar y₀) = 1 := by
-  have h1 := (xorBeacon_grinding_succProbability_eq_one (Round := Round) iStar r P hy₁).1
-  have h0_not := (xorBeacon_grinding_succProbability_eq_one (Round := Round) iStar r
-    (fun y => !(P y)) (target := y₀) (by simp [hy₀])).1
-  have hmap : (xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r
-      (fun y => !(P y)) (lastRevealerGrindingAttacker iStar y₀) =
-      ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r P
-        (lastRevealerGrindingAttacker iStar y₀)).map Bool.not := by
-    classical
-    simp [ThresholdBeacon.beaconBiasGame, PMF.map_bind, PMF.map_comp, Function.comp_def]
-  rw [hmap, Game.succProbability_not, Game.failProbability_eq] at h0_not
-  have h0 : Game.succProbability ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame
-      Finset.univ r P (lastRevealerGrindingAttacker iStar y₀)) = 0 := by
-    have hadd := (tsub_eq_iff_eq_add_of_le (Game.succProbability_le_one _)).mp h0_not
-    simpa using hadd.symm
-  apply NNReal.coe_injective
-  rw [ThresholdBeacon.beaconSteeringAdvantage, Game.coe_advantage, h1, h0]
-  norm_num
+  have h1 := Game.succProbability_eq_one_iff.mp
+    (xorBeacon_grinding_succProbability_eq_one (Round := Round) iStar r P hy₁).1
+  have h0 := Game.succProbability_eq_one_iff.mp
+    (xorBeacon_grinding_succProbability_eq_one (Round := Round) iStar r
+      (fun y => !(P y)) (target := y₀) (by simp [hy₀])).1
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => (PMF.mem_support_pure_iff _ _).mp (h1 ▸ hb)) fun b hb => ?_
+  have hmem : (!b) ∈ ((xorBeacon (G := G) (Round := Round) iStar).beaconBiasGame Finset.univ r
+      (fun y => !(P y)) (lastRevealerGrindingAttacker iStar y₀)).support := by
+    supp_cases hb [ThresholdBeacon.beaconBiasGame] with ⟨s, hs, π, hπ, rfl⟩
+    exact (PMF.mem_support_bind_iff _ _ _).mpr ⟨s, hs, (PMF.mem_support_map_iff _ _ _).mpr
+      ⟨π, hπ, rfl⟩⟩
+  simpa [h0] using hmem
 
 /-- For any balanced predicate `P` on `G`, `lastRevealerGrindingAttacker` raises `Pr[P = true]`
 from `1 / 2` to `1`, achieving `beaconBiasAdvantage = 1 / 2`. -/
@@ -1353,20 +1315,17 @@ theorem nonUniqueBeacon_biasAdvantage_eq_one :
       nonUniqueBeacon.beaconBiasAdvantage Finset.univ () id nonUniqueFlipAttacker = 1 ∧
       nonUniqueBeacon.beaconSteeringAdvantage Finset.univ () id nonUniqueFlipAttacker
         (fun _ => PMF.pure false) = 1 := by
-  have hatt : nonUniqueBeacon.beaconBiasGame Finset.univ () id nonUniqueFlipAttacker =
-      PMF.pure true := by
-    classical
-    simp [ThresholdBeacon.beaconBiasGame, nonUniqueBeacon, nonUniqueFlipAttacker]
-  have hhon : nonUniqueBeacon.honestBeaconGame Finset.univ () id = PMF.pure false := by
-    simp [ThresholdBeacon.honestBeaconGame, ThresholdBeacon.honestProof, nonUniqueBeacon]
-  have hzero : nonUniqueBeacon.beaconBiasGame Finset.univ () id (fun _ => PMF.pure false) =
-      PMF.pure false := by
-    classical
-    simp [ThresholdBeacon.beaconBiasGame, nonUniqueBeacon]
-  rw [ThresholdBeacon.beaconBiasAdvantage, ThresholdBeacon.beaconSteeringAdvantage, hatt, hhon,
-    hzero, Game.advantage_pure_false]
-  exact ⟨by simp [Game.succProbability], by simp, by simp [Game.succProbability],
-    by simp [Game.succProbability]⟩
+  have hatt : ∀ b ∈ (nonUniqueBeacon.beaconBiasGame Finset.univ () id
+      nonUniqueFlipAttacker).support, b = true := fun b hb => by
+    supp_cases hb [ThresholdBeacon.beaconBiasGame, nonUniqueBeacon, nonUniqueFlipAttacker]
+    simp
+  refine ⟨Game.succProbability_eq_one_of_support hatt, Game.pr_eq_one_of_support hatt,
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm hatt fun b hb => ?_,
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm hatt fun b hb => ?_⟩
+  · supp_cases hb [ThresholdBeacon.honestBeaconGame, ThresholdBeacon.honestProof, nonUniqueBeacon]
+    rfl
+  · supp_cases hb [ThresholdBeacon.beaconBiasGame, nonUniqueBeacon]
+    simp
 
 end NonUniqueProofWitness
 

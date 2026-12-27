@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Crypto.Protocols.LogUp
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.EventCalculus
 
@@ -615,13 +616,9 @@ theorem batchLogUp_forgedMult_wraparound_advantage_eq_one {q M : ℕ} [Fact (Nat
     rw [batchLogUp_complete_eval ht hmem hm β]
     unfold logUpTableEval
     exact Finset.sum_congr rfl fun j _ => by rw [hcast j]
-  refine ⟨hneq, hrat, ?_⟩
-  rw [Game.advantage_pure_false, Game.succProbability_eq_one_iff, batchLogUpEvalGame]
-  have hpred : (fun β : ZMod q => decide (batchLogUpWitnessEval f β = logUpTableEval t m' β)) =
-      Function.const (ZMod q) true := by
-    funext β
-    exact decide_eq_true (heval β)
-  rw [hpred, PMF.map_const]
+  exact ⟨hneq, hrat, Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by simpa [batchLogUpEvalGame, heval] using hb)
+    fun _ hb => (PMF.mem_support_pure_iff _ _).mp hb⟩
 
 /-- **Forged-multiplicity witness 1b (characteristic wraparound via `q` out-of-table copies)**:
 placing `q` copies of any element `x : ZMod q` in column `0` against the empty table `t = []`
@@ -660,14 +657,9 @@ theorem batchLogUp_forgedOutOfTable_wraparound_advantage_eq_one {q M : ℕ} [Fac
       simp [f, hi, logUpWitnessEval]
     · intro h0
       exact False.elim (h0 (Finset.mem_univ _))
-  refine ⟨hmem, hrat, ?_⟩
-  rw [Game.advantage_pure_false, Game.succProbability_eq_one_iff, batchLogUpEvalGame]
-  have hpred : (fun β : ZMod q =>
-      decide (batchLogUpWitnessEval f β = logUpTableEval ([] : List (ZMod q)) Fin.elim0 β)) =
-      Function.const (ZMod q) true := by
-    funext β
-    exact decide_eq_true (heval β)
-  rw [hpred, PMF.map_const]
+  exact ⟨hmem, hrat, Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun _ hb => by simpa [batchLogUpEvalGame, heval] using hb)
+    fun _ hb => (PMF.mem_support_pure_iff _ _).mp hb⟩
 
 private theorem sum_shift_dup_eq {F R : Type*} [CommRing R] {t : List F}
     {m : Fin t.length → ℕ} {j₁ j₂ : Fin t.length} (hne : j₁ ≠ j₂) (hdup : t[j₁] = t[j₂])
@@ -727,13 +719,10 @@ theorem batchLogUp_forgedMult_dupTable_advantage_eq_one {q M : ℕ} [Fact (Nat.P
     have h1 := congrFun h j₁
     simp only [m', ↓reduceIte] at h1
     omega
-  refine ⟨hm_ne, hrat.trans hshift_rat.symm, ?_⟩
-  rw [Game.advantage_pure_false, Game.succProbability_eq_one_iff, batchLogUpEvalGame]
-  have hpred : (fun β : ZMod q => decide (batchLogUpWitnessEval f β = logUpTableEval t m' β)) =
-      Function.const (ZMod q) true := by
-    funext β
-    exact decide_eq_true ((heval β).trans (hshift_eval β).symm)
-  rw [hpred, PMF.map_const]
+  exact ⟨hm_ne, hrat.trans hshift_rat.symm,
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+      (fun _ hb => by simpa [batchLogUpEvalGame, m', heval, hshift_eval] using hb)
+      fun _ hb => (PMF.mem_support_pure_iff _ _).mp hb⟩
 
 /-- **Forged-multiplicity witness 2b (guard-safe duplicate-table forgery)**: even when ALL
 characteristic guards hold (`(∑ i, (f i).length) = 1 < q` and `∀ j, m' j < q`), on the duplicate

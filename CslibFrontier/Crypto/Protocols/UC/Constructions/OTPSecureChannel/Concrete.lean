@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel.Security
 public import CslibFrontier.Crypto.Protocols.UC.MultiSessionConcrete
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security, composition, and completeness for the one-time-pad secure channel
@@ -262,24 +265,18 @@ theorem succProbability_padHybrid_honestDeliver_eq_one (P : PadScheme) (κ : ℕ
     (hm : P.msgDom κ m = true) (z : List Bool) :
     Game.succProbability (ucDummyGame (padHybridProtocol P) ⟨∅, padHonestDeliverEnv m, z⟩ κ) =
       1 := by
-  have hrun : (exec (padHybridProtocol P) (dummyAdversary 2 _ _)
-      ∅ (padHonestDeliverEnv m) κ z).eval = PMF.pure true := by
-    rw [eval_exec_pad_eq]
-    have hlink : (exec (fsmt P.msgDom).toProtocol (padSim P) ∅ (padHonestDeliverEnv m) κ z).eval =
-        padIdealRun P κ (padHonestDeliverEnv m κ z)
-          (PadSimState.initial κ ∅, { secParam := κ }) := by
-      dsimp only [exec, padIdealRun, Machine.run, Machine.link]
-      uc_norm [padIdealMachine_init]
-    rw [hlink]
-    dsimp only [padHonestDeliverEnv]
-    simp only [padIdealRun_stepIn, padIdealRun_stepNet, otp_channel_simps, SmtState.input,
-      PadSimState.initial, PadSimState.due, hm, Finset.notMem_empty, not_false_eq_true,
-      decide_true, decide_false, Bool.true_and, Bool.false_and, Bool.false_eq_true,
-      Option.isNone_none, Option.isSome_some, ProbComp.eval_pure, PMF.pure_bind, ↓reduceIte]
-    refine (Probability.PMF.bind_congr_on_support _ _ _ fun c hc => ?_).trans (PMF.bind_const _ _)
-    simp [otp_channel_simps, P.ctGen_dom κ c hc]
-  rw [ucDummyGame, ucGame, hrun, Game.succProbability, PMF.pure_apply]
-  simp
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  have hlink : (exec (fsmt P.msgDom).toProtocol (padSim P) ∅ (padHonestDeliverEnv m) κ z).eval =
+      padIdealRun P κ (padHonestDeliverEnv m κ z)
+        (PadSimState.initial κ ∅, { secParam := κ }) := by
+    dsimp only [exec, padIdealRun, Machine.run, Machine.link]
+    uc_norm [padIdealMachine_init]
+  rw [ucDummyGame, ucGame, eval_exec_pad_eq, hlink] at hb
+  supp_cases hb [padHonestDeliverEnv, padIdealRun_stepIn, padIdealRun_stepNet, otp_channel_simps,
+    SmtState.input, PadSimState.initial, PadSimState.due, hm, Finset.notMem_empty,
+    not_false_eq_true, decide_true, decide_false, Bool.true_and, Bool.false_and, Bool.false_eq_true,
+    Option.isNone_none, Option.isSome_some, ↓reduceIte] with ⟨c, hc, hb⟩
+  simpa [otp_channel_simps, P.ctGen_dom κ c hc] using hb
 
 private theorem fsmt_empty_msg_ne_of_mem_support (dom' : ℕ → List Bool → Bool)
     {AdvQ AdvR α : Type}
@@ -317,10 +314,12 @@ theorem advantage_padHybrid_domainMismatch_eq_one (P : PadScheme)
     Game.advantage
       (ucDummyGame (padHybridProtocol P) ⟨∅, padHonestDeliverEnv m, z⟩ κ)
       (ucGame (fsmt dom').toProtocol S ⟨∅, padHonestDeliverEnv m, z⟩ κ) = 1 := by
-  have hrun : ∀ st₀ ∈ (execMachine (fsmt dom').toProtocol S κ ∅).init.eval.support,
-      ∀ y ∈ (Machine.closeEval ((execMachine (fsmt dom').toProtocol S κ ∅).runFrom
-        (padHonestDeliverEnv m κ z) st₀)).support, y.1 = false := by
-    rintro ⟨sS, f₀⟩ hst₀ y hy
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · rw [Game.succProbability_eq_one_iff.mp
+      (succProbability_padHybrid_honestDeliver_eq_one P κ m hm z)] at hb
+    exact (PMF.mem_support_pure_iff _ _).mp hb
+  · supp_cases hb [ucGame, exec, Machine.eval_run_eq_bind_closeEval] with
+      ⟨⟨sS, f₀⟩, hst₀, y, hy, rfl⟩
     obtain rfl : f₀ = { secParam := κ } :=
       (PMF.mem_support_pure_iff _ _).mp (mem_support_execMachine_init hst₀).2
     let prefixProg : ProbOracleComp (execSpec 2 SmtInput (List Bool) PadRealQ PadRealR) PadRealR :=
@@ -331,36 +330,17 @@ theorem advantage_padHybrid_domainMismatch_eq_one (P : PadScheme)
         let _ ← queryAdv (.inr (.sub 0 (.inr (.deliver 1))))
         queryAdv (.inr (.sub 1 (.inr .release)))
     have hbind : Machine.closeEval ((execMachine (fsmt dom').toProtocol S κ ∅).runFrom
-        (padHonestDeliverEnv m κ z) (sS, { secParam := κ })) =
-      (Machine.closeEval ((execMachine (fsmt dom').toProtocol S κ ∅).runFrom prefixProg
-        (sS, { secParam := κ }))).bind fun x =>
-          Machine.closeEval ((execMachine (fsmt dom').toProtocol S κ ∅).runFrom
-            (queryParty (1 : Fin 2) .recv >>= fun out => pure (decide (out = some m))) x.2) :=
-      (congrArg Machine.closeEval (Machine.runFrom_bind _ prefixProg _ _)).trans
-        (Machine.closeEval_bind _ _)
-    rw [hbind] at hy
-    obtain ⟨x, hx, hy⟩ := (PMF.mem_support_bind_iff _ _ _).mp hy
+        (padHonestDeliverEnv m κ z) (sS, { secParam := κ })) = _ :=
+      (congrArg Machine.closeEval (Machine.runFrom_bind _ prefixProg
+        (fun _ => queryParty (1 : Fin 2) .recv >>= fun out => pure (decide (out = some m)))
+        _)).trans (Machine.closeEval_bind _ _)
+    supp_cases hy [hbind] with ⟨⟨_, s₁, f₁⟩, hx, hy⟩
     have hinv := fsmt_empty_msg_ne_of_mem_support dom' S κ hrej _ _ ⟨rfl, by simp⟩ hx
-    have hq : Machine.closeEval ((execMachine (fsmt dom').toProtocol S κ ∅).runFrom
-        (queryParty (1 : Fin 2) .recv >>= fun out => pure (decide (out = some m))) x.2) =
-      PMF.pure (decide ((SmtState.input dom' 1 .recv x.2.2).1 = some m),
-        (x.2.1, (SmtState.input dom' 1 .recv x.2.2).2)) := by
-      uc_norm [queryParty]
-      refine (congrArg (fun p => (Machine.closeEval p).bind _)
-        (execMachine_handle_inl_of_notMem (fsmt dom').toProtocol S κ ∅
-          (Finset.notMem_empty (1 : Fin 2)) .recv x.2)).trans ?_
-      uc_norm [fsmt, IdealFunctionality.toProtocol, StateT.run]
-    rw [hq] at hy
-    obtain rfl := (PMF.mem_support_pure_iff _ _).mp hy
+    uc_norm [queryParty, execMachine_handle_inl_of_notMem (fsmt dom').toProtocol S κ ∅
+      (Finset.notMem_empty (1 : Fin 2)) .recv (s₁, f₁)] at hy
+    uc_norm [fsmt, IdealFunctionality.toProtocol, StateT.run] at hy
+    supp_cases hy
     simp only [SmtState.input, decide_eq_false_iff_not]
     split_ifs <;> simp [hinv.2]
-  have hideal : (exec (fsmt dom').toProtocol S ∅ (padHonestDeliverEnv m) κ z).eval true = 0 := by
-    rw [exec, Machine.eval_run_eq_bind_closeEval, PMF.apply_eq_zero_iff, PMF.mem_support_bind_iff]
-    rintro ⟨st₀, hst₀, hmem⟩
-    obtain ⟨y, hy, hy1⟩ := (PMF.mem_support_map_iff _ _ _).mp hmem
-    exact Bool.noConfusion (hy1.symm.trans (hrun st₀ hst₀ y hy))
-  rw [Game.advantage, succProbability_padHybrid_honestDeliver_eq_one P κ m hm z, ucGame,
-    Game.succProbability, hideal]
-  simp
 
 end Cslib.Crypto.Protocols.UC

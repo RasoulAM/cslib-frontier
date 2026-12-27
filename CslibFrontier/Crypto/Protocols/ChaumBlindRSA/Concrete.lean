@@ -11,9 +11,10 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.ChaumBlindRSA
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Game-level concrete security and attacks for Chaum RSA blind signatures
@@ -144,22 +145,13 @@ theorem advantage_blindDist_eq_one_of_disjoint
     Game.advantage
       (blindDistExp e m₀ (blindImageDist e m₁) n₀)
       (blindDistExp e m₁ (blindImageDist e m₁) n₀) = 1 := by
-  classical
-  have h0 : blindDistExp e m₀ (blindImageDist e m₁) n₀ = PMF.pure false := by
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun x hx => ?_
-    simp only [blindDist, PMF.support_map, Set.mem_image] at hx
-    rcases hx with ⟨r, -, rfl⟩
-    have hne : ¬ ∃ r' : G n₀, blind (e n₀) (m₁ n₀) r' = blind (e n₀) (m₀ n₀) r := by
-      rintro ⟨r', hr'⟩
-      exact hdisj r r' hr'.symm
-    simp [blindImageDist, hne]
-  have h1 : blindDistExp e m₁ (blindImageDist e m₁) n₀ = PMF.pure true := by
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun x hx => ?_
-    simp only [blindDist, PMF.support_map, Set.mem_image] at hx
-    rcases hx with ⟨r, -, rfl⟩
-    have hex : ∃ r' : G n₀, blind (e n₀) (m₁ n₀) r' = blind (e n₀) (m₁ n₀) r := ⟨r, rfl⟩
-    simp [blindImageDist, hex]
-  rw [h0, h1, Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [blindDistExp, blindDist, blindImageDist] with ⟨_, ⟨r, rfl⟩, rfl⟩
+    rw [decide_eq_false_iff_not]
+    exact fun ⟨r', hr'⟩ => hdisj r r' hr'.symm
+  · supp_cases hb [blindDistExp, blindDist, blindImageDist] with ⟨_, ⟨r, rfl⟩, rfl⟩
+    simp only [decide_eq_true_eq]
+    exact ⟨r, rfl⟩
 
 /-! ### 3. Unhashed textbook one-more (2-to-3) homomorphic forgery refutation -/
 
