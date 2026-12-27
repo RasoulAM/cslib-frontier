@@ -12,11 +12,13 @@ public import CslibFrontier.Crypto.Computational.InaccessibleEntropy.TargetColli
 public import CslibFrontier.Crypto.Computational.SecondPreimageResistant.Concrete
 public import CslibFrontier.Crypto.Computational.TargetCollisionResistant.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString.ReplaceRow
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security bounds and sharpness witnesses for inaccessible entropy
@@ -957,22 +959,15 @@ theorem succProbability_accessibleEscapeGame_flipHead_eq_one
       BitString.ofList (inLen n) (flipHeadBit (List.ofFn z)) ∉ accSet n z) :
     Game.succProbability (ProbComp.eval
       (accessibleEscapeGame evalWord inLen accSet flipHeadBitFinder n)) = 1 := by
-  simp only [accessibleEscapeGame, flipHeadBitFinder, ProbComp.eval_bind, ProbComp.eval_pure,
-    pure_bind, BitString.eval_sampleList]
-  refine Game.succProbability_bind_eq_of_support _ fun zWord hz => ?_
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [accessibleEscapeGame, flipHeadBitFinder, BitString.eval_sampleList] with
+    ⟨zWord, hz, rfl⟩
   have hzLen : zWord.length = inLen n := BitString.length_of_mem_support_uniformList hz
   have hne : zWord ≠ [] := List.ne_nil_of_length_pos (by omega)
   have hof : List.ofFn (BitString.ofList (inLen n) zWord) = zWord := BitString.ofFn_ofList hzLen
-  have hlen' : (flipHeadBit zWord).length = inLen n :=
-    (length_flipHeadBit_of_ne_nil hne).trans hzLen
-  have hcol' : evalWord n (flipHeadBit zWord) = evalWord n zWord := by
-    simpa only [hof] using hcol (BitString.ofList (inLen n) zWord)
-  have hnotMem' :
-      BitString.ofList (inLen n) (flipHeadBit zWord) ∉
-        accSet n (BitString.ofList (inLen n) zWord) := by
-    simpa only [hof] using hnotMem (BitString.ofList (inLen n) zWord)
-  exact Game.succProbability_eq_one_iff.mpr
-    (congrArg PMF.pure (decide_eq_true ⟨hlen', hcol', hnotMem'⟩))
+  exact decide_eq_true ⟨(length_flipHeadBit_of_ne_nil hne).trans hzLen,
+    by simpa only [hof] using hcol (BitString.ofList (inLen n) zWord),
+    by simpa only [hof] using hnotMem (BitString.ofList (inLen n) zWord)⟩
 
 /-- Unconditional singleton-set sharpness: when `1 ≤ inLen n`, `accSet n z = {z}`, and `evalWord n`
 merely preserves collisions under flipping the leading bit, `flipHeadBitFinder` escapes `accSet`
@@ -1006,24 +1001,11 @@ theorem succProbability_accessibleEscapeGame_fullFiber_eq_zero
           fiberSet (wordToFinMap (inLen k) (outLen k) (evalWord k))
             (wordToFinMap (inLen k) (outLen k) (evalWord k) z))
         A n)) = 0 := by
-  refine Game.succProbability_eq_zero_iff.mpr ?_
-  simp only [accessibleEscapeGame, ProbComp.eval_bind, ProbComp.eval_pure,
-    BitString.eval_sampleList]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun zWord hz => ?_).trans
-    (PMF.bind_const _ _)
-  have hzLen : zWord.length = inLen n := BitString.length_of_mem_support_uniformList hz
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun raw _ => ?_).trans
-    (PMF.bind_const _ _)
-  refine congrArg PMF.pure (Bool.eq_false_iff.mpr fun hdec => ?_)
-  obtain ⟨hraw, heval, hnot⟩ := of_decide_eq_true hdec
-  refine hnot ((mem_fiberSet _ _ _).mpr ?_)
-  have hf1 : wordToFinMap (inLen n) (outLen n) (evalWord n) (BitString.ofList (inLen n) raw) =
-      BitString.ofList (outLen n) (evalWord n raw) := by
-    simp only [wordToFinMap, BitString.ofFn_ofList hraw]
-  have hf2 : wordToFinMap (inLen n) (outLen n) (evalWord n) (BitString.ofList (inLen n) zWord) =
-      BitString.ofList (outLen n) (evalWord n zWord) := by
-    simp only [wordToFinMap, BitString.ofFn_ofList hzLen]
-  rw [hf1, hf2, heval]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [accessibleEscapeGame, BitString.eval_sampleList] with ⟨zWord, hz, raw, _, rfl⟩
+  refine decide_eq_false fun ⟨hraw, heval, hnot⟩ => hnot ((mem_fiberSet _ _ _).mpr ?_)
+  simp only [wordToFinMap, BitString.ofFn_ofList hraw,
+    BitString.ofFn_ofList (BitString.length_of_mem_support_uniformList hz), heval]
 
 /-- Pair-swapping adversary for `randomCollisionGame`: maps `z₀` to `z₁` and every other word to
 `z₀`. Uniform in `n` for each fixed pair `(z₀, z₁)`, whose bits are stored in the machine's finite
@@ -1099,15 +1081,13 @@ theorem succProbability_randomCollisionGame_flipHead_eq_one
     (hcol : ∀ w : List Bool, w.length = inLen n → evalWord n (flipHeadBit w) = evalWord n w) :
     Game.succProbability (ProbComp.eval
       (randomCollisionGame evalWord inLen flipHeadBitFinder n)) = 1 := by
-  simp only [randomCollisionGame, flipHeadBitFinder, ProbComp.eval_bind, ProbComp.eval_pure,
-    pure_bind, BitString.eval_sampleList]
-  refine Game.succProbability_bind_eq_of_support _ fun xWord hx => ?_
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [randomCollisionGame, flipHeadBitFinder, BitString.eval_sampleList] with
+    ⟨xWord, hx, rfl⟩
   have hxLen : xWord.length = inLen n := BitString.length_of_mem_support_uniformList hx
   have hneNil : xWord ≠ [] := List.ne_nil_of_length_pos (by omega)
-  have hlen' : (flipHeadBit xWord).length = inLen n :=
-    (length_flipHeadBit_of_ne_nil hneNil).trans hxLen
-  exact Game.succProbability_eq_one_iff.mpr
-    (congrArg PMF.pure (decide_eq_true ⟨hlen', flipHeadBit_ne_self xWord, hcol xWord hxLen⟩))
+  exact decide_eq_true ⟨(length_flipHeadBit_of_ne_nil hneNil).trans hxLen,
+    flipHeadBit_ne_self xWord, hcol xWord hxLen⟩
 
 end SharpnessAndRefutations
 

@@ -14,13 +14,15 @@ public import CslibFrontier.Crypto.Computational.LWE.Concrete
 public import CslibFrontier.Crypto.Computational.LWE.DualRegev.Security
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
 
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.QueryCount
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Abstract-Trapdoor Reduction Steps, Query-Cap Compilation, and Sharpness for `GPVIBE`
@@ -337,16 +339,9 @@ theorem succProbability_decryptionErrorGame_w_zero {n m η : ℕ} {Trapdoor ID :
     (T : GPVTrapdoor n m 0 Trapdoor) (H : ID → Fin n → ZMod (2 ^ 0)) (id₀ : ID) :
     Game.succProbability
       ((gpvIBE T η H).decryptionErrorGame (fun _ => pure (id₀, true))) = 1 := by
-  have heval :
-      (gpvIBE T η H).decryptionErrorGame (fun _ => pure (id₀, true)) = PMF.pure true := by
-    unfold IBE.decryptionErrorGame gpvIBE
-    simp only [pmf_norm]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-        PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-    simp [DualRegev.decrypt]
-  rw [heval]
-  simp [Game.succProbability]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [IBE.decryptionErrorGame, gpvIBE]
+  simp [DualRegev.decrypt]
 
 /-- Any concrete `Game.SuccWithin` bound strictly below `1` on `decryptionErrorGame` at `w = 0`
 is refuted (matching `IBE.succWithin_decryptionErrorGame_of_correct`). -/
@@ -392,26 +387,22 @@ theorem advantage_gpvIBEGame_gpvZeroQueryNoiselessAdv_eq_one {m w : ℕ} {Trapdo
     Game.advantage
       (gpvIBEGame T 0 (gpvZeroQueryNoiselessAdv m w id₀) false)
       (gpvIBEGame T 0 (gpvZeroQueryNoiselessAdv m w id₀) true) = 1 := by
-  have heval (bit : Bool) :
-      gpvIBEGame T 0 (gpvZeroQueryNoiselessAdv m w id₀) bit = PMF.pure bit := by
-    unfold gpvIBEGame gpvIBEGameCore gpvZeroQueryNoiselessAdv
-    refine PMF.bind_eq_pure_of_forall_mem_support fun ⟨A, tr⟩ _ => ?_
-    simp only [pmf_norm, ProbOracleComp.runWith_pure, memoize, List.lookup_nil]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun uStar _ =>
-      PMF.bind_eq_pure_of_forall_mem_support fun ct hct => ?_
-    obtain ⟨s, x, x₀, hx, hx₀, rfl⟩ := DualRegev.mem_support_encrypt hct
+  have hsupp (bit : Bool) :
+      ∀ b ∈ (gpvIBEGame T 0 (gpvZeroQueryNoiselessAdv m w id₀) bit).support, b = bit := by
+    intro b hb
+    supp_cases hb [gpvIBEGame, gpvIBEGameCore, gpvZeroQueryNoiselessAdv,
+      ProbOracleComp.runWith_pure, memoize, List.lookup_nil, Option.isSome_none,
+      Bool.false_eq_true] with ⟨_, _, ⟨uStar, _⟩, _, ct, hct, rfl⟩
+    obtain ⟨s, _, x₀, _, hx₀, rfl⟩ := DualRegev.mem_support_encrypt hct
     have hx₀0 : x₀ = 0 := by omega
     have hdot : uStar ⬝ᵥ s = 0 := by simp [dotProduct]
-    simp only [hx₀0, DualRegev.encryptWithCoins, LWE.encodeBit, hdot, Int.cast_zero, zero_add,
-      add_zero, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     cases bit
-    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.toNat_false, Nat.cast_zero, zero_mul,
-        Bool.toNat_true, Nat.cast_one, one_mul]
-      exact congrArg PMF.pure (decide_eq_false (by
-        simpa [LWE.encodeBit] using (LWE.encodeBit_true_ne_zero hw).symm))
-    · simp only [↓reduceIte, Bool.toNat_true, Nat.cast_one, one_mul, decide_true]
-  rw [heval false, heval true]
-  simp [Game.advantage, Game.succProbability]
+    · simp only [DualRegev.encryptWithCoins, hx₀0, hdot, Int.cast_zero, add_zero,
+        Bool.false_eq_true, ↓reduceIte,
+        show LWE.encodeBit w false = 0 by simp [LWE.encodeBit]]
+      exact decide_eq_false (LWE.encodeBit_true_ne_zero hw).symm
+    · simp [DualRegev.encryptWithCoins, hx₀0]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true (hsupp false) (hsupp true)
 
 /-- Concrete `0`-query IND-ID-CPA refutation at `n = 0, η = 0, 1 ≤ w`: no query-bounded
 `IndistinguishableWithin` bound can drop strictly below `1`. -/
@@ -483,51 +474,32 @@ theorem advantage_gpvIBEGame_gpvOneQueryNoiselessAdv_eq_one {n m w : ℕ} {Trapd
       (gpvIBEGame T 0 (gpvOneQueryNoiselessAdv n m w id₀) false)
       (gpvIBEGame T 0 (gpvOneQueryNoiselessAdv n m w id₀) true) = 1 := by
   classical
-  have heval (bit : Bool) :
-      gpvIBEGame T 0 (gpvOneQueryNoiselessAdv n m w id₀) bit = PMF.pure bit := by
-    unfold gpvIBEGame gpvIBEGameCore gpvOneQueryNoiselessAdv
-    refine PMF.bind_eq_pure_of_forall_mem_support fun ⟨A, tr⟩ hkeys => ?_
-    simp only [pmf_norm, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      ProbOracleComp.runWith_pure, gpvIBEHandler, memoize, List.lookup]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun u₀ _ => ?_
-    simp only [beq_self_eq_true, PMF.pure_bind]
-    refine PMF.bind_eq_pure_of_forall_mem_support fun ct hct => ?_
+  have hsupp (bit : Bool) :
+      ∀ b ∈ (gpvIBEGame T 0 (gpvOneQueryNoiselessAdv n m w id₀) bit).support, b = bit := by
+    intro b hb
+    supp_cases hb [gpvIBEGame, gpvIBEGameCore, gpvOneQueryNoiselessAdv,
+      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
+      gpvIBEHandler, memoize, List.lookup] with
+      ⟨⟨A, tr⟩, hkeys, _, ⟨_, ⟨_, ⟨u₀, rfl⟩, rfl⟩, rfl⟩, _, hu, ct, hct, rfl⟩
+    supp_cases hu [List.lookup, beq_self_eq_true] with rfl
     obtain ⟨s, x, x₀, hx, hx₀, rfl⟩ := DualRegev.mem_support_encrypt hct
     have hx0 : x = 0 := funext fun i => Int.natAbs_eq_zero.mp (Nat.le_zero.mp (hx i))
     have hx₀0 : x₀ = 0 := Int.natAbs_eq_zero.mp (Nat.le_zero.mp hx₀)
     have hcast0 : DualRegev.castVector w (0 : Fin m → ℤ) = 0 := by
-      ext i; simp [DualRegev.castVector]
-    have hM : Cslib.Matrix.ofBinary (m + 1) n w
-        (Cslib.Matrix.toBinary (_root_.Matrix.of (Fin.cons u₀ fun i => A i))) =
-        _root_.Matrix.of (Fin.cons u₀ fun i => A i) := Cslib.Matrix.ofBinary_toBinary _
-    have hdecA : (fun i j => (Cslib.Matrix.ofBinary (m + 1) n w
-        (Cslib.Matrix.toBinary (_root_.Matrix.of (Fin.cons u₀ fun i => A i)))) i.succ j) = A := by
-      ext i j; simp [hM]
-    have hdecU : (fun j => (Cslib.Matrix.ofBinary (m + 1) n w
-        (Cslib.Matrix.toBinary (_root_.Matrix.of (Fin.cons u₀ fun i => A i)))) 0 j) = u₀ := by
-      ext j; simp [hM]
-    simp only [hx0, hx₀0, DualRegev.encryptWithCoins, hcast0, Int.cast_zero, add_zero, hdecA,
-      hdecU, show (fun j => u₀ j) = u₀ from rfl, Option.isSome_none, Bool.false_eq_true,
-      ↓reduceIte]
+      ext i
+      simp [DualRegev.castVector]
+    simp only [hx0, hx₀0, DualRegev.encryptWithCoins, hcast0, Int.cast_zero, add_zero,
+      Cslib.Matrix.ofBinary_toBinary, _root_.Matrix.of_apply, Fin.cons_succ, Fin.cons_zero,
+      List.lookup_nil, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     cases bit
-    · simp only [Bool.false_eq_true, ↓reduceIte, LWE.encodeBit, Bool.toNat_false, Nat.cast_zero,
-        zero_mul, add_zero, Bool.toNat_true, Nat.cast_one, one_mul]
-      have hno : ¬ ∃ s' : Fin n → ZMod (2 ^ w),
-          A *ᵥ s' = A *ᵥ s ∧ u₀ ⬝ᵥ s' + LWE.encodeBit w true = u₀ ⬝ᵥ s := by
-        rintro ⟨s', hvec, hsc⟩
-        have hdiff : A *ᵥ (s' - s) = 0 := by
-          rw [Matrix.mulVec_sub, hvec, sub_self]
-        have hs' : s' = s := sub_eq_zero.mp (hinj ⟨A, tr⟩ hkeys (s' - s) hdiff)
-        subst hs'
-        exact LWE.encodeBit_true_ne_zero hw (by simpa using hsc)
-      have hno' : ¬ ∃ s' : Fin n → ZMod (2 ^ w),
-          A *ᵥ s' = A *ᵥ s ∧ u₀ ⬝ᵥ s' + 2 ^ (w - 1) = u₀ ⬝ᵥ s := by
-        simpa [LWE.encodeBit] using hno
-      exact congrArg PMF.pure (decide_eq_false hno')
-    · simp only [↓reduceIte, LWE.encodeBit, Bool.toNat_true, Nat.cast_one, one_mul]
-      exact congrArg PMF.pure (decide_eq_true ⟨s, rfl, rfl⟩)
-  rw [heval false, heval true]
-  simp [Game.advantage, Game.succProbability]
+    · simp only [Bool.false_eq_true, ↓reduceIte,
+        show LWE.encodeBit w false = 0 by simp [LWE.encodeBit], add_zero]
+      refine decide_eq_false fun ⟨s', hvec, hsc⟩ => ?_
+      have hdiff : A *ᵥ (s' - s) = 0 := by rw [Matrix.mulVec_sub, hvec, sub_self]
+      obtain rfl : s' = s := sub_eq_zero.mp (hinj ⟨A, tr⟩ hkeys (s' - s) hdiff)
+      exact LWE.encodeBit_true_ne_zero hw (by simpa using hsc)
+    · exact decide_eq_true ⟨s, rfl, rfl⟩
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true (hsupp false) (hsupp true)
 
 /-- Concrete `(1, 0)`-query refutation under noiseless `η = 0` (`1 ≤ w`) for any full-column-rank
 trapdoor generator `T`: no query-bounded `IndistinguishableWithin` bound admitting at least one
