@@ -40,7 +40,7 @@ top of `CslibFrontier/Crypto/Computational/RLWE/CKKS/Bootstrap.lean` and
    `abs_coeffs_int_le_of_embedInt` at `1 ≤ m` (handling `m = 0` vacuously via `centerLiftPoly`),
    proves end-to-end decryption recovery at scale `K * Δ_msg` under `K * B_v + E < P.q ℓ_out / 2`,
    and establishes strict single-step error-bound decrease `E_1 < E_0` when reusing bootstrap
-   parameters with `1 ≤ m`, `0 < q₀`, `1 ≤ M`, `1 < K * M`, `M * B_cur ≤ B_v`, and
+   parameters with `1 ≤ m`, `0 < q₀`, `1 < K * M`, `M * B_cur ≤ B_v`, and
    `0 ≤ ε_approx` (via `ckksChebBSGSErr_pos` and `doubleAngleErr_pos`).
 
 ## Scope
@@ -51,9 +51,10 @@ top of `CslibFrontier/Crypto/Computational/RLWE/CKKS/Bootstrap.lean` and
   computational RLWE security reduction, or runtime claim is proved; `ckksMetaBootstrapStep`,
   `ckksMetaBootstrap`, and `ckksMetaBootstrapErr` are `noncomputable` because `ckksBootstrap`
   and `ckksBootstrapErr` are `noncomputable`.
-* Exact reduction via `modRaise (P.q ℓ_out) q₀` requires `hdiv : q₀ ∣ P.q ℓ_out` (so the wrap
-  term `(P.q ℓ_out : ℤ) • I` vanishes modulo `q₀`). Integer scale `K : ℕ` keeps
-  `(K : ZMod q₀) • ct_in` exact modulo `q₀`.
+* Exact reduction via `modRaise (P.q ℓ_out) q₀` requires `q₀ ∣ P.q ℓ_out` (so the wrap
+  term `(P.q ℓ_out : ℤ) • I` vanishes modulo `q₀`); the theorem hypotheses guard this on
+  `1 ≤ m →` (step), `1 ≤ m → t ≠ 0 →` (iterated), and `t ≠ 0 →` (decrypt). Integer scale `K : ℕ`
+  keeps `(K : ZMod q₀) • ct_in` exact modulo `q₀`.
 * Folding `1 / M` into `Δ_s2c` at fixed `ℓ_out` (with no post-`SlotToCoeff` rescale) leaves the
   `M`-independent floor `h * ε_s2c * (2 * (P.Δ ℓ_out + E_ev) + 2 * B_ksS)`; accordingly,
   `ckksBootstrapErr_refine_lt` proves strict decrease `E_1 < E_0`, not a `1 / M` contraction.
@@ -64,11 +65,11 @@ top of `CslibFrontier/Crypto/Computational/RLWE/CKKS/Bootstrap.lean` and
 * `ckksMetaBootstrap` applies `ckksBootstrap` using the same bootstrap keys in every refinement
   step (allowing distinct `M`, `diagsStep`, and `cStep` per step); automatic parameter selection
   for `M`, `diagsStep`, and `cStep` is out of scope.
-* Witness `W1` demonstrates joint satisfiability at `m = 1, b = 1, s = 1, r = 20, ℓ_out = 1,
-  q₀ = 2 ^ 80 < 2 ^ 220 = P.q 1, K = 1, t = 2, M = ![4, 4], B_cur = ![2 ^ 65, 2 ^ 65]`, proving
+* Witness `W1` demonstrates joint satisfiability at `m = 1, b = 1, s = 1, r = 20, ℓ_out = 0,
+  q₀ = 2 ^ 80 < 2 ^ 180 = P.q 0, K = 1, t = 2, M = fun _ => 4, B_cur = fun _ => 2 ^ 65`, proving
   strict error-bound decrease `E_2 = E_1 < E_0` and end-to-end decryption error `< 1 / 3` (strictly
   below `‖z j‖ = 1 / 2`). Witness `W2` checks `t = 0` recovery and the `m = 0` vacuous-slot
-  boundary.
+  boundary (without `hdiv`).
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -89,7 +90,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksMetaBootstrap_error_le`: end-to-end decryption error bound
   at scale `K * Δ_msg` under `K * B_v + E < P.q ℓ_out / 2`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapErr_refine_lt`: strict single-step error-bound decrease
-  `E_1 < E_0` when reusing bootstrap parameters with `1 ≤ m`, `0 < q₀`, `1 ≤ M`, `1 < K * M`,
+  `E_1 < E_0` when reusing bootstrap parameters with `1 ≤ m`, `0 < q₀`, `1 < K * M`,
   `M * B_cur ≤ B_v`, and `0 ≤ ε_approx`.
 
 ## References
@@ -143,7 +144,7 @@ theorem ckksMetaBootstrapStep_phase_and_error_le {m b s r ℓ_out q₀ K M B_cur
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
     (hkeys : 1 ≤ m → ValidBootstrapKeys s_key keys)
     (diagsStep : BootstrapDiags m) (cStep : Fin (2 ^ (b + s)) → ℝ)
-    (hdiv : q₀ ∣ P.q ℓ_out) {B_range ε_c2s ε_s2c ε_approx : ℝ} (hBr : 1 ≤ m → 0 < B_range)
+    (hdiv : 1 ≤ m → q₀ ∣ P.q ℓ_out) {B_range ε_c2s ε_s2c ε_approx : ℝ} (hBr : 1 ≤ m → 0 < B_range)
     (hK_range : 1 ≤ m →
       ((M * B_cur : ℕ) : ℝ) + (q₀ : ℝ) * (((2 ^ m * P.secretBound + 1) / 2 : ℕ) : ℝ) ≤ B_range)
     (hdiags : 1 ≤ m → ValidBootstrapDiags
@@ -179,7 +180,7 @@ theorem ckksMetaBootstrapStep_phase_and_error_le {m b s r ℓ_out q₀ K M B_cur
   have hph_drop : (modRaise (P.q ℓ_out) q₀ ct_cur).phase (castPoly (q := q₀) s_key) =
       castPoly (q := q₀) ((K : ℤ) • v_in + e_cur) := by
     rw [hph_mr]
-    obtain ⟨c, hc⟩ := hdiv
+    obtain ⟨c, hc⟩ := hdiv hm
     rw [map_add, show castPoly (q := q₀) ((P.q ℓ_out : ℤ) • I) = 0 by
       ext i
       simp only [castPoly, coeffs_mapPoly, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul,
@@ -253,7 +254,7 @@ private theorem metaBootstrap_phase_and_error_le_pos {m b s r ℓ_out q₀ B_v K
     (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec} (s_key : Negacyclic ℤ (2 ^ m))
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
     (hkeys : ValidBootstrapKeys s_key keys)
-    (hdiv : q₀ ∣ P.q ℓ_out) (diags0 : BootstrapDiags m) (c0 : Fin (2 ^ (b + s)) → ℝ)
+    (diags0 : BootstrapDiags m) (c0 : Fin (2 ^ (b + s)) → ℝ)
     {B_range0 ε_c2s ε_s2c ε_approx : ℝ} (hBr0 : 0 < B_range0)
     (hK0 : (B_v : ℝ) + (q₀ : ℝ) * (((2 ^ m * P.secretBound + 1) / 2 : ℕ) : ℝ) ≤ B_range0)
     (hdiags0 : ValidBootstrapDiags
@@ -265,8 +266,9 @@ private theorem metaBootstrap_phase_and_error_le_pos {m b s r ℓ_out q₀ B_v K
     (ct_in : Ciphertext (2 ^ m) q₀) (v_in : Negacyclic ℤ (2 ^ m))
     (hv_in : ∀ i : Fin (2 ^ m), |v_in.coeffs i| ≤ B_v)
     (hph_in : ct_in.phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in) :
-    ∀ (t : ℕ) (M B_cur : Fin t → ℕ) (diagsStep : Fin t → BootstrapDiags m)
-      (cStep : Fin t → Fin (2 ^ (b + s)) → ℝ) (B_rangeStep : Fin t → ℝ),
+    ∀ (t : ℕ) (_hdiv : t ≠ 0 → q₀ ∣ P.q ℓ_out) (M B_cur : Fin t → ℕ)
+      (diagsStep : Fin t → BootstrapDiags m) (cStep : Fin t → Fin (2 ^ (b + s)) → ℝ)
+      (B_rangeStep : Fin t → ℝ),
       (∀ k : Fin t, 1 ≤ M k) →
       (∀ k : Fin t, 2 * (M k * B_cur k) < q₀) →
       (∀ k : Fin t, 0 < B_rangeStep k) →
@@ -293,7 +295,7 @@ private theorem metaBootstrap_phase_and_error_le_pos {m b s r ℓ_out q₀ B_v K
           ‖embedInt (pow_ne_zero m two_ne_zero) e_out j‖ ≤
             ckksMetaBootstrapErr P b s r ℓ_out q₀ B_v K ksC2s ksS2c c0 B_range0 t M B_cur
               cStep B_rangeStep ε_c2s ε_s2c ε_approx
-  | 0, _, _, _, _, _, _, _, _, _, _, _, _ => by
+  | 0, _, _, _, _, _, _, _, _, _, _, _, _, _ => by
       have hK_R : (0 : ℝ) < (K : ℝ) := by exact_mod_cast Nat.lt_of_lt_of_le Nat.zero_lt_one hK_pos
       obtain ⟨v_out, hph_out, hE_out⟩ := ckksBootstrap_phase_and_error_le hBv P s_key keys hkeys
         diags0 c0 hBr0 hK_R hK0 hdiags0 happrox0 ct_in v_in hv_in hph_in
@@ -307,9 +309,11 @@ private theorem metaBootstrap_phase_and_error_le_pos {m b s r ℓ_out q₀ B_v K
           simp only [map_sub, Pi.sub_apply, zsmul_eq_mul, map_mul, Pi.mul_apply, Int.cast_natCast,
             map_natCast, Pi.natCast_apply, Complex.ofReal_natCast]
         exact hcast.symm ▸ hE_out j
-  | t + 1, M, B_cur, diagsStep, cStep, B_rangeStep, hM, hBcur, hBr, hKr, hdS, haS, hBstep => by
+  | t + 1, hdiv, M, B_cur, diagsStep, cStep, B_rangeStep, hM, hBcur, hBr, hKr, hdS, haS, hBstep =>
+      by
+      have hd : q₀ ∣ P.q ℓ_out := hdiv (Nat.succ_ne_zero t)
       obtain ⟨e_prev, hph_prev, hE_prev⟩ := metaBootstrap_phase_and_error_le_pos hm hBv hK_pos P
-        s_key keys hkeys hdiv diags0 c0 hBr0 hK0 hdiags0 happrox0 ct_in v_in hv_in hph_in t
+        s_key keys hkeys diags0 c0 hBr0 hK0 hdiags0 happrox0 ct_in v_in hv_in hph_in t (fun _ => hd)
         (fun i => M i.castSucc) (fun i => B_cur i.castSucc) (fun i => diagsStep i.castSucc)
         (fun i => cStep i.castSucc) (fun i => B_rangeStep i.castSucc)
         (fun i => hM _) (fun i => hBcur _) (fun i => hBr _) (fun i => hKr _) (fun i => hdS _)
@@ -321,7 +325,7 @@ private theorem metaBootstrap_phase_and_error_le_pos {m b s r ℓ_out q₀ B_v K
         exact_mod_cast hbd
       exact ckksMetaBootstrapStep_phase_and_error_le (fun _ => hM (Fin.last t))
         (fun _ => hBcur (Fin.last t)) P s_key keys (fun _ => hkeys) (diagsStep (Fin.last t))
-        (cStep (Fin.last t)) hdiv (fun _ => hBr (Fin.last t)) (fun _ => hKr (Fin.last t))
+        (cStep (Fin.last t)) (fun _ => hd) (fun _ => hBr (Fin.last t)) (fun _ => hKr (Fin.last t))
         (fun _ => hdS (Fin.last t)) (fun _ => haS (Fin.last t)) ct_in _ v_in e_prev
         (fun _ => hph_in) (fun _ => hph_prev) (fun _ => he_prev)
 
@@ -331,8 +335,9 @@ every nontrivial key, scale, range, diagonal, Chebyshev, and residual-bound prem
 theorem ckksMetaBootstrap_phase_and_error_le {m b s r ℓ_out q₀ B_v K : ℕ}
     (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec} (s_key : Negacyclic ℤ (2 ^ m))
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
-    (hdiv : q₀ ∣ P.q ℓ_out) (diags0 : BootstrapDiags m) (c0 : Fin (2 ^ (b + s)) → ℝ)
-    (t : ℕ) (M B_cur : Fin t → ℕ) (diagsStep : Fin t → BootstrapDiags m)
+    (diags0 : BootstrapDiags m) (c0 : Fin (2 ^ (b + s)) → ℝ)
+    (t : ℕ) (hdiv : 1 ≤ m → t ≠ 0 → q₀ ∣ P.q ℓ_out) (M B_cur : Fin t → ℕ)
+    (diagsStep : Fin t → BootstrapDiags m)
     (cStep : Fin t → Fin (2 ^ (b + s)) → ℝ) (B_range0 : ℝ) (B_rangeStep : Fin t → ℝ)
     {ε_c2s ε_s2c ε_approx : ℝ}
     (hBv : 1 ≤ m → 2 * B_v < q₀) (hK_pos : 1 ≤ m → 1 ≤ K)
@@ -376,9 +381,9 @@ theorem ckksMetaBootstrap_phase_and_error_le {m b s r ℓ_out q₀ B_v K : ℕ}
             cStep B_rangeStep ε_c2s ε_s2c ε_approx := by
   by_cases hm : 1 ≤ m
   · exact metaBootstrap_phase_and_error_le_pos hm (hBv hm) (hK_pos hm) P s_key keys (hkeys hm)
-      hdiv diags0 c0 (hBr0 hm) (hK0 hm) (hdiags0 hm) (happrox0 hm) ct_in v_in (hv_in hm)
-      (hph_in hm) t M B_cur diagsStep cStep B_rangeStep (hM hm) (hBcur hm) (hBr hm) (hKr hm)
-      (hdS hm) (haS hm) (hBstep hm)
+      diags0 c0 (hBr0 hm) (hK0 hm) (hdiags0 hm) (happrox0 hm) ct_in v_in (hv_in hm)
+      (hph_in hm) t (hdiv hm) M B_cur diagsStep cStep B_rangeStep (hM hm) (hBcur hm) (hBr hm)
+      (hKr hm) (hdS hm) (haS hm) (hBstep hm)
   · let ph := (ckksMetaBootstrap P keys K diags0 c0 t M diagsStep cStep ct_in).phase
       (castPoly (q := P.q ℓ_out) s_key)
     refine ⟨centerLiftPoly ph - (K : ℤ) • v_in, ?_, fun j => absurd (one_le_of_fin_half j) hm⟩
@@ -393,8 +398,9 @@ theorem decrypt_ckksMetaBootstrap_error_le {m b s r ℓ_out q₀ B_v K : ℕ}
     (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec} (s_key : Negacyclic ℤ (2 ^ m))
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
     (hkeys : ValidBootstrapKeys s_key keys)
-    (hdiv : q₀ ∣ P.q ℓ_out) (diags0 : BootstrapDiags m) (c0 : Fin (2 ^ (b + s)) → ℝ)
-    (t : ℕ) (M B_cur : Fin t → ℕ) (diagsStep : Fin t → BootstrapDiags m)
+    (diags0 : BootstrapDiags m) (c0 : Fin (2 ^ (b + s)) → ℝ)
+    (t : ℕ) (hdiv : t ≠ 0 → q₀ ∣ P.q ℓ_out) (M B_cur : Fin t → ℕ)
+    (diagsStep : Fin t → BootstrapDiags m)
     (cStep : Fin t → Fin (2 ^ (b + s)) → ℝ) (B_range0 : ℝ) (B_rangeStep : Fin t → ℝ)
     {ε_c2s ε_s2c ε_approx Δ_msg E_msg : ℝ} (hΔ_msg : 0 < Δ_msg) (hBr0 : 0 < B_range0)
     (hK0 : (B_v : ℝ) + (q₀ : ℝ) * (((2 ^ m * P.secretBound + 1) / 2 : ℕ) : ℝ) ≤ B_range0)
@@ -407,8 +413,6 @@ theorem decrypt_ckksMetaBootstrap_error_le {m b s r ℓ_out q₀ B_v K : ℕ}
     (ct_in : Ciphertext (2 ^ m) q₀) (v_in : Negacyclic ℤ (2 ^ m)) (z : Fin (2 ^ m / 2) → ℂ)
     (hv_in : ∀ i : Fin (2 ^ m), |v_in.coeffs i| ≤ B_v)
     (hph_in : ct_in.phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in)
-    (hz : ∀ j : Fin (2 ^ m / 2),
-      ‖embedInt (pow_ne_zero m two_ne_zero) v_in j - (Δ_msg : ℂ) * z j‖ ≤ E_msg)
     (hM : ∀ k : Fin t, 1 ≤ M k) (hBcur : ∀ k : Fin t, 2 * (M k * B_cur k) < q₀)
     (hBr : ∀ k : Fin t, 0 < B_rangeStep k)
     (hKr : ∀ k : Fin t,
@@ -429,7 +433,8 @@ theorem decrypt_ckksMetaBootstrap_error_le {m b s r ℓ_out q₀ B_v K : ℕ}
     (hnowrap : (K : ℝ) * (B_v : ℝ) +
       ckksMetaBootstrapErr P b s r ℓ_out q₀ B_v K ksC2s ksS2c c0 B_range0 t M B_cur
         cStep B_rangeStep ε_c2s ε_s2c ε_approx < (P.q ℓ_out : ℝ) / 2)
-    (j : Fin (2 ^ m / 2)) :
+    (j : Fin (2 ^ m / 2))
+    (hz : ‖embedInt (pow_ne_zero m two_ne_zero) v_in j - (Δ_msg : ℂ) * z j‖ ≤ E_msg) :
     ‖decrypt (pow_ne_zero m two_ne_zero) ((K : ℝ) * Δ_msg) (castPoly (q := P.q ℓ_out) s_key)
         (ckksMetaBootstrap P keys K diags0 c0 t M diagsStep cStep ct_in) j - z j‖ ≤
       E_msg / Δ_msg +
@@ -441,7 +446,7 @@ theorem decrypt_ckksMetaBootstrap_error_le {m b s r ℓ_out q₀ B_v K : ℕ}
   set E := ckksMetaBootstrapErr P b s r ℓ_out q₀ B_v K ksC2s ksS2c c0 B_range0 t M B_cur
     cStep B_rangeStep ε_c2s ε_s2c ε_approx
   obtain ⟨e_out, hph_out, hE_out⟩ := metaBootstrap_phase_and_error_le_pos hm hBv hK_pos P s_key
-    keys hkeys hdiv diags0 c0 hBr0 hK0 hdiags0 happrox0 ct_in v_in hv_in hph_in t M B_cur
+    keys hkeys diags0 c0 hBr0 hK0 hdiags0 happrox0 ct_in v_in hv_in hph_in t hdiv M B_cur
     diagsStep cStep B_rangeStep hM hBcur hBr hKr hdS haS hBstep
   have hslot (k : Fin (2 ^ m / 2)) :
       ‖embedInt hd ((K : ℤ) • v_in + e_out) k - ((K : ℝ) : ℂ) * embedInt hd v_in k‖ ≤ E := by
@@ -462,28 +467,29 @@ theorem decrypt_ckksMetaBootstrap_error_le {m b s r ℓ_out q₀ B_v K : ℕ}
       simp only [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
         smul_eq_mul, Int.cast_add, Int.cast_mul, Int.cast_natCast]
       linarith [abs_add_le ((K : ℝ) * (v_in.coeffs i : ℝ)) (e_out.coeffs i : ℝ)]
-  have herr (k : Fin (2 ^ m / 2)) :
-      ‖embedInt hd ((K : ℤ) • v_in + e_out) k - (((K : ℝ) * Δ_msg : ℝ) : ℂ) * z k‖ ≤
+  have herrj :
+      ‖embedInt hd ((K : ℤ) • v_in + e_out) j - (((K : ℝ) * Δ_msg : ℝ) : ℂ) * z j‖ ≤
         (K : ℝ) * E_msg + E := by
-    have h1 : ‖((K : ℝ) : ℂ) * embedInt hd v_in k - (((K : ℝ) * Δ_msg : ℝ) : ℂ) * z k‖ ≤
+    have h1 : ‖((K : ℝ) : ℂ) * embedInt hd v_in j - (((K : ℝ) * Δ_msg : ℝ) : ℂ) * z j‖ ≤
         (K : ℝ) * E_msg := by
-      rw [show ((K : ℝ) : ℂ) * embedInt hd v_in k - (((K : ℝ) * Δ_msg : ℝ) : ℂ) * z k =
-          ((K : ℝ) : ℂ) * (embedInt hd v_in k - (Δ_msg : ℂ) * z k) by
+      rw [show ((K : ℝ) : ℂ) * embedInt hd v_in j - (((K : ℝ) * Δ_msg : ℝ) : ℂ) * z j =
+          ((K : ℝ) : ℂ) * (embedInt hd v_in j - (Δ_msg : ℂ) * z j) by
             rw [Complex.ofReal_mul]
             ring,
         norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hK_R]
-      exact mul_le_mul_of_nonneg_left (hz k) hK_R.le
-    exact (norm_sub_le_norm_sub_add_norm_sub _ (((K : ℝ) : ℂ) * embedInt hd v_in k) _).trans
-      (by linarith [hslot k, h1])
-  refine (decrypt_approx_error_le hd (mul_pos hK_R hΔ_msg) _ _ _ z hph_out hnw herr j).trans_eq ?_
+      exact mul_le_mul_of_nonneg_left hz hK_R.le
+    exact (norm_sub_le_norm_sub_add_norm_sub _ (((K : ℝ) : ℂ) * embedInt hd v_in j) _).trans
+      (by linarith [hslot j, h1])
+  rw [decrypt_apply, hph_out, centerLiftPoly_castPoly_eq_of_real hnw]
+  refine (norm_decode_sub_le hd (mul_pos hK_R hΔ_msg) _ z j herrj).trans_eq ?_
   field_simp [hK_R.ne', hΔ_msg.ne']
 
 /-- Strict single-step error-bound decrease when a refinement step reuses the same bootstrap
-parameters with `1 ≤ m`, `0 < q₀`, `1 ≤ M`, `1 < K * M`, `M * B_cur ≤ B_v`, and `0 ≤ ε_approx`.
+parameters with `1 ≤ m`, `0 < q₀`, `1 < K * M`, `M * B_cur ≤ B_v`, and `0 ≤ ε_approx`.
 Positivity of the evaluation error follows unconditionally from `ckksChebBSGSErr_pos` and
 `doubleAngleErr_pos`, requiring no assumption on `ksS2c` or `ε_c2s`. -/
 theorem ckksBootstrapErr_refine_lt {m b s r ℓ_out q₀ B_v K M B_cur : ℕ}
-    (hm : 1 ≤ m) (hq₀ : 0 < q₀) (hM : 1 ≤ M) (hKM : 1 < K * M) (hMB : M * B_cur ≤ B_v)
+    (hm : 1 ≤ m) (hq₀ : 0 < q₀) (hKM : 1 < K * M) (hMB : M * B_cur ≤ B_v)
     (P : LeveledParams m) (ksC2s ksS2c : KeySwitchSpec)
     (c : Fin (2 ^ (b + s)) → ℝ) {B_range ε_c2s ε_s2c ε_approx : ℝ}
     (hε_approx : 0 ≤ ε_approx) :
@@ -494,7 +500,8 @@ theorem ckksBootstrapErr_refine_lt {m b s r ℓ_out q₀ B_v K M B_cur : ℕ}
   have hh_pos : (0 : ℝ) < (2 ^ m / 2 : ℕ) := by exact_mod_cast halfDim_pos hm
   have hK_pos : (0 : ℝ) < (K : ℝ) := by
     exact_mod_cast Nat.pos_of_ne_zero fun h0 => by simp [h0] at hKM
-  have hM_pos : (0 : ℝ) < (M : ℝ) := by exact_mod_cast Nat.lt_of_lt_of_le Nat.zero_lt_one hM
+  have hM_pos : (0 : ℝ) < (M : ℝ) := by
+    exact_mod_cast Nat.pos_of_ne_zero fun h0 => by simp [h0] at hKM
   have hlt_sc : (1 : ℝ) / (M : ℝ) < (K : ℝ) :=
     (div_lt_iff₀ hM_pos).mpr (by exact_mod_cast hKM)
   have hd_pos : (0 : ℝ) < (2 ^ m : ℕ) := by positivity
@@ -533,6 +540,29 @@ theorem ckksBootstrapErr_refine_lt {m b s r ℓ_out q₀ B_v K M B_cur : ℕ}
 
 /-! ### 3. Concrete Error-Bound-Decrease and Boundary Witnesses -/
 
+private noncomputable def metaWitParams : LeveledParams 1 where
+  q | 0 => 2 ^ 180 | n + 1 => 2 ^ (500 + 180 * n)
+  q_pos j := by cases j <;> positivity
+  Δ | 0 => (2 : ℝ) ^ 40 | _ + 1 => (2 : ℝ) ^ 180
+  Δ_pos j := by cases j <;> positivity
+  scale_step k := by
+    cases k with
+    | zero =>
+      dsimp only
+      rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
+        eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
+    | succ n =>
+      dsimp only
+      rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
+        eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
+      exact congrArg ((2 : ℝ) ^ ·) (by omega)
+  b := 1
+  ksLen | 0 => 180 | n + 1 => 500 + 180 * n
+  q_le_gadget j := by cases j <;> exact le_of_eq (congrArg (2 ^ ·) (mul_one _).symm)
+  kskBound := 1
+  secretBound := 1
+  freshBound := 4
+
 private noncomputable def metaWitCoeffs : Fin (2 ^ (1 + 1)) → ℝ :=
   let α := Real.pi / (2 : ℝ) ^ 17
   let β := -Real.pi / (2 : ℝ) ^ 21
@@ -544,176 +574,128 @@ private theorem metaWit_cheb_approx (y : ℝ) (hy : |y| ≤ 1) :
         2 ^ 20)| ≤ 1 / (2 : ℝ) ^ 60 := by
   have hθ_bd : |(Real.pi / (2 : ℝ) ^ 17) * y - Real.pi / (2 : ℝ) ^ 21| ≤ 1 / (2 : ℝ) ^ 14 := by
     have hpi : Real.pi ≤ 4 := Real.pi_lt_four.le
-    calc |(Real.pi / (2 : ℝ) ^ 17) * y - Real.pi / (2 : ℝ) ^ 21|
-        ≤ |(Real.pi / (2 : ℝ) ^ 17) * y| + |Real.pi / (2 : ℝ) ^ 21| := abs_sub _ _
-      _ = (Real.pi / (2 : ℝ) ^ 17) * |y| + Real.pi / (2 : ℝ) ^ 21 := by
-          rw [abs_mul, abs_of_pos (div_pos Real.pi_pos (by norm_num)),
-            abs_of_pos (div_pos Real.pi_pos (by norm_num))]
-      _ ≤ (4 / (2 : ℝ) ^ 17) * 1 + 4 / (2 : ℝ) ^ 21 := by gcongr
-      _ ≤ 1 / (2 : ℝ) ^ 14 := by norm_num
+    refine (abs_sub _ _).trans ?_
+    rw [abs_mul, abs_of_pos (div_pos Real.pi_pos (by norm_num)),
+      abs_of_pos (div_pos Real.pi_pos (by norm_num))]
+    exact (add_le_add (mul_le_mul (div_le_div_of_nonneg_right hpi (by norm_num)) hy
+      (abs_nonneg _) (by norm_num)) (div_le_div_of_nonneg_right hpi (by norm_num))).trans
+      (by norm_num)
   have hval : chebSum metaWitCoeffs y =
       1 - ((Real.pi / (2 : ℝ) ^ 17) * y - Real.pi / (2 : ℝ) ^ 21) ^ 2 / 2 := by
     change ∑ i : Fin 4, metaWitCoeffs i * (T ℝ (i.val : ℤ)).eval y = _
     rw [Fin.sum_univ_four, show ((0 : Fin 4).val : ℤ) = 0 from rfl,
       show ((1 : Fin 4).val : ℤ) = 1 from rfl, show ((2 : Fin 4).val : ℤ) = 2 from rfl,
       T_zero, T_one, T_two]
-    dsimp only [metaWitCoeffs, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val]
-    simp only [Polynomial.eval_one, Polynomial.eval_X, Polynomial.eval_sub, Polynomial.eval_mul,
+    simp only [metaWitCoeffs, Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val,
+      Polynomial.eval_one, Polynomial.eval_X, Polynomial.eval_sub, Polynomial.eval_mul,
       Polynomial.eval_ofNat, Polynomial.eval_pow, zero_mul, add_zero]
     ring
   rw [show (2 * Real.pi * ((2 : ℝ) ^ 82 * y) / ((2 ^ 80 : ℕ) : ℝ) - Real.pi / 2) / 2 ^ 20 =
       (Real.pi / (2 : ℝ) ^ 17) * y - Real.pi / (2 : ℝ) ^ 21 by
-      push_cast
-      ring,
+        push_cast
+        ring,
     hval, abs_sub_comm]
   exact (Real.cos_bound (hθ_bd.trans (by norm_num))).trans
     (by linarith only [pow_le_pow_left₀ (abs_nonneg _) hθ_bd 4])
 
-private theorem metaWit_da20_le (P : LeveledParams 1) (hb1 : P.b = 1) (hks1 : P.kskBound = 1)
-    (hs1 : P.secretBound = 1) (hΔ2 : ∀ k, P.Δ (k + 2) = (2 : ℝ) ^ 180)
-    (hq1 : P.q 1 = 2 ^ 220) (hq2 : ∀ k, P.q (k + 2) = 2 ^ (540 + 180 * k))
-    (hl2 : ∀ k, P.ksLen (k + 2) = 540 + 180 * k) :
+private theorem metaWit_da20_le :
     let E_c2s := 2 * (((2 ^ 1 / 2 : ℕ) : ℝ) * 10 * (((2 ^ 1 : ℕ) : ℝ) * (2 : ℝ) ^ 82) +
-      (|P.Δ 24 / (((2 ^ 1 : ℕ) : ℝ) * (2 : ℝ) ^ 82)| * ((2 ^ 1 / 2 : ℕ) : ℝ) +
+      (|metaWitParams.Δ 23 / (((2 ^ 1 : ℕ) : ℝ) * (2 : ℝ) ^ 82)| * ((2 ^ 1 / 2 : ℕ) : ℝ) +
         ((2 ^ 1 / 2 : ℕ) : ℝ) * 10) *
-        (((2 ^ 1 : ℕ) : ℝ) * (P.ksLen 24 : ℝ) * ((2 ^ 1 : ℕ) : ℝ) * ((2 ^ 1 - 1 : ℕ) : ℝ) *
-          ((1 : ℕ) : ℝ))) +
-      (((2 ^ 1 : ℕ) : ℝ) * (P.ksLen 24 : ℝ) * ((2 ^ 1 : ℕ) : ℝ) * ((2 ^ 1 - 1 : ℕ) : ℝ) *
-        ((1 : ℕ) : ℝ))
-    doubleAngleErr P 20 1
-      (ckksChebBSGSErr P 1 1 21 E_c2s metaWitCoeffs + P.Δ 21 * (1 / (2 : ℝ) ^ 60)) ≤
-        (2 : ℝ) ^ 25 := by
+        (((2 ^ 1 : ℕ) : ℝ) * (metaWitParams.ksLen 23 : ℝ) * ((2 ^ 1 : ℕ) : ℝ) *
+          ((2 ^ 1 - 1 : ℕ) : ℝ) * ((1 : ℕ) : ℝ))) +
+      (((2 ^ 1 : ℕ) : ℝ) * (metaWitParams.ksLen 23 : ℝ) * ((2 ^ 1 : ℕ) : ℝ) *
+        ((2 ^ 1 - 1 : ℕ) : ℝ) * ((1 : ℕ) : ℝ))
+    doubleAngleErr metaWitParams 20 0
+      (ckksChebBSGSErr metaWitParams 1 1 20 E_c2s metaWitCoeffs +
+        metaWitParams.Δ 20 * (1 / (2 : ℝ) ^ 60)) ≤ (2 : ℝ) ^ 25 := by
   intro E_c2s
-  set x0 := ckksChebBSGSErr P 1 1 21 E_c2s metaWitCoeffs + P.Δ 21 * (1 / (2 : ℝ) ^ 60)
-  have hqrat (k : ℕ) : (P.q (k + 2) : ℝ) / (P.q (k + 3) : ℝ) = 1 / (2 : ℝ) ^ 180 := by
-    rw [hq2 k, hq2 (k + 1), Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat,
-      show 540 + 180 * (k + 1) = (540 + 180 * k) + 180 by omega,
-      pow_add (2 : ℝ) (540 + 180 * k) 180, div_mul_eq_div_div, div_self (pow_ne_zero _ two_ne_zero)]
-  have hc : ∀ i : Fin 4, |metaWitCoeffs i| ≤ 2 := fun i => by
-    have h1 := Real.pi_pos
-    have h2 := Real.pi_lt_four
-    fin_cases i <;>
-      simp only [metaWitCoeffs, Fin.zero_eta, Fin.mk_one, Fin.reduceFinMk,
-        Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, abs_le] <;>
+  set c := metaWitCoeffs
+  set x0 := ckksChebBSGSErr metaWitParams 1 1 20 E_c2s c + metaWitParams.Δ 20 * (1 / (2 : ℝ) ^ 60)
+  have h2d (a b k : ℕ) (h : b = a + k) : (2 : ℝ) ^ a / (2 : ℝ) ^ b = 1 / (2 : ℝ) ^ k := by
+    rw [h, pow_add, div_mul_eq_div_div, div_self (pow_ne_zero _ two_ne_zero)]
+  have hqrat (k : ℕ) : (metaWitParams.q (k + 1) : ℝ) / (metaWitParams.q (k + 2) : ℝ) =
+      1 / (2 : ℝ) ^ 180 := by
+    simpa only [metaWitParams, Nat.cast_pow, Nat.cast_ofNat] using
+      h2d (500 + 180 * k) (500 + 180 * (k + 1)) 180 (by omega)
+  have hp : (∀ k, metaWitParams.Δ (k + 1) = (2 : ℝ) ^ 180) ∧ (∀ k, metaWitParams.ksLen (k + 1) =
+      500 + 180 * k) ∧ metaWitParams.b = 1 ∧ metaWitParams.kskBound = 1 ∧
+      metaWitParams.secretBound = 1 := ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, rfl⟩
+  have hc (i : Fin 4) : |c i| ≤ 2 := by
+    have h1 := And.intro Real.pi_pos Real.pi_lt_four
+    fin_cases i <;> simp only [c, metaWitCoeffs, Fin.zero_eta, Fin.mk_one, Fin.reduceFinMk,
+      Matrix.cons_val_zero, Matrix.cons_val_one, Matrix.cons_val, abs_le] <;>
       exact ⟨by nlinarith, by nlinarith⟩
   have ⟨h0_lo, h0_hi⟩ : (2 : ℝ) ^ 110 ≤ x0 ∧ x0 ≤ (2 : ℝ) ^ 121 := by
-    dsimp only [x0, E_c2s]
-    simp only [ckksChebBSGSErr, bsgsRecErr, linCombErr, babyTableErr, giantHeadErr, dropErr,
-      mulRescaleErr, rescaleNoise, rescaleNoiseOfBound, chebQuot, chebRem,
-      Finset.sum_fin_eq_sum_range, Finset.sum_range_succ, Finset.sum_range_zero,
-      Nat.reducePow, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, ↓reduceDIte, ↓reduceIte,
-      Fin.reduceFinMk, Fin.cast_eq_self, hqrat 19, hqrat 20, hqrat 21,
-      hΔ2 19, hΔ2 20, hΔ2 21, hΔ2 22, hl2 20, hl2 22, hb1, hks1, hs1]
-    have h3z : |metaWitCoeffs 3| = 0 := by simp [metaWitCoeffs]
+    simp only [x0, E_c2s, ckksChebBSGSErr, bsgsRecErr, linCombErr, babyTableErr, giantHeadErr,
+      dropErr, mulRescaleErr, rescaleNoise, rescaleNoiseOfBound, chebQuot, chebRem, ↓reduceDIte,
+      ↓reduceIte, Finset.sum_fin_eq_sum_range, Finset.sum_range_succ, Finset.sum_range_zero,
+      Nat.reducePow, Nat.reduceAdd, Nat.reduceSub, Nat.reduceDiv, Fin.reduceFinMk, Fin.cast_eq_self,
+      hqrat 19, hqrat 20, hqrat 21, hp.1 19, hp.1 20, hp.1 21, hp.1 22, hp.2.1 20, hp.2.1 22,
+      hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2]
+    have h3z : |c 3| = 0 := by simp [c, metaWitCoeffs]
     norm_num
-    exact ⟨by linarith only [abs_nonneg (metaWitCoeffs 0), abs_nonneg (metaWitCoeffs 1),
-        abs_nonneg (metaWitCoeffs 2), abs_nonneg (metaWitCoeffs 0 - metaWitCoeffs 2),
-        abs_nonneg (metaWitCoeffs 1 - metaWitCoeffs 3), h3z],
-      by linarith only [hc 0, hc 1, hc 2, h3z, abs_sub (metaWitCoeffs 1) (metaWitCoeffs 3),
-        abs_sub (metaWitCoeffs 0) (metaWitCoeffs 2)]⟩
-  have hx0_nn : 0 ≤ x0 := (by norm_num : (0 : ℝ) ≤ 2 ^ 110).trans h0_lo
-  have hda19 : doubleAngleErr P 19 2 x0 ≤ (2 : ℝ) ^ 161 :=
-    ((doubleAngleErr_le_pow_mul P (α := 17 / 4) (E_max := (2 : ℝ) ^ 170) (by norm_num) 19 2
-      hx0_nn (by linarith only [h0_hi]) fun k hk x h1 h2 => by
-        rw [show 2 + k = k + 2 by omega]
-        simp only [mulRescaleErr, rescaleNoise]
-        rw [show k + 2 + 1 = k + 3 by omega, hqrat k, show k + 3 = (k + 1) + 2 by omega,
-          hΔ2 (k + 1), hl2 (k + 1), hb1, hks1, hs1]
-        simp only [Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add, Nat.cast_mul]
-        have hkR : (k : ℝ) ≤ 19 := by exact_mod_cast hk.le
-        exact ⟨by nlinarith only [h0_lo, h1, h2, hkR, sq_nonneg x],
-          by nlinarith only [h0_lo, h1, h2, hkR, sq_nonneg x]⟩).trans
-      (mul_le_mul_of_nonneg_left h0_hi (by positivity))).trans (by norm_num)
-  set y := doubleAngleErr P 19 2 x0
+    exact ⟨by linarith only [abs_nonneg (c 0), abs_nonneg (c 1), abs_nonneg (c 2),
+        abs_nonneg (c 0 - c 2), abs_nonneg (c 1 - c 3), h3z],
+      by linarith only [hc 0, hc 1, hc 2, h3z, abs_sub (c 1) (c 3), abs_sub (c 0) (c 2)]⟩
+  have hda19 : doubleAngleErr metaWitParams 19 1 x0 ≤ (2 : ℝ) ^ 161 := ((doubleAngleErr_le_pow_mul
+    metaWitParams (α := 17 / 4) (E_max := (2 : ℝ) ^ 170) (by norm_num) 19 1 (le_trans (by norm_num)
+    h0_lo) (by linarith only [h0_hi]) fun k hk x h1 h2 => by
+      simp only [show 1 + k = k + 1 by omega, mulRescaleErr, rescaleNoise,
+        show k + 1 + 1 = k + 2 by omega, hqrat k, hp.1 (k + 1), hp.2.1 (k + 1), hp.2.2.1,
+        hp.2.2.2.1, hp.2.2.2.2, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add, Nat.cast_mul]
+      have hkR : (k : ℝ) ≤ 19 := by exact_mod_cast hk.le
+      constructor <;> nlinarith only [h0_lo, h1, h2, hkR, sq_nonneg x]).trans
+    (mul_le_mul_of_nonneg_left h0_hi (by positivity))).trans (by norm_num)
+  set y := doubleAngleErr metaWitParams 19 1 x0
   set B : ℝ := (2 : ℝ) ^ 320
-  have h19_nn : 0 ≤ y := doubleAngleErr_nonneg P 19 2 hx0_nn
-  change 2 * mulRescaleErr P 1 1 1 y y + 1 / 2 ≤ (2 : ℝ) ^ 25
-  simp only [mulRescaleErr, rescaleNoise, rescaleNoiseOfBound, hb1, hks1, hs1, hq1, hq2 0,
-    hΔ2 0, hl2 0, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one]
-  rw [show (2 : ℝ) ^ 220 / (2 : ℝ) ^ (540 + 180 * 0) = 1 / B by
-      rw [show (540 + 180 * 0 : ℕ) = 220 + 320 by decide, pow_add, div_mul_eq_div_div,
-        div_self (pow_ne_zero _ two_ne_zero)],
-    show (2 : ℝ) ^ 1 * ((540 + 180 * 0 : ℕ) : ℝ) * (2 : ℝ) ^ 1 *
-      ((2 ^ 1 - 1 : ℕ) : ℝ) * 1 = 2160 by norm_num,
+  have hsq : y * y ≤ B * 2 ^ 2 := (mul_self_le_mul_self (doubleAngleErr_nonneg metaWitParams 19 1
+    ((by norm_num : (0 : ℝ) ≤ 2 ^ 110).trans h0_lo)) hda19).trans_eq (by rw [← pow_add, ← pow_add])
+  have hm : (2 : ℝ) ^ 180 * 1 * y ≤ B * 2 ^ 21 := by simpa only [mul_one] using
+    (mul_le_mul_of_nonneg_left hda19 (by positivity)).trans_eq (by rw [← pow_add, ← pow_add])
+  have hmul : (1 : ℝ) / B * ((2 : ℝ) ^ 180 * 1 * y + (2 : ℝ) ^ 180 * 1 * y + y * y + 2000) ≤
+      (2 : ℝ) ^ 23 := (mul_le_mul_of_nonneg_left ((add_le_add (add_le_add (add_le_add hm hm) hsq)
+    ((by norm_num : (2000 : ℝ) ≤ 2 ^ 11).trans (pow_le_pow_right₀ (by norm_num) (by decide)))).trans
+    (((fun z : ℝ => by ring : ∀ z : ℝ, z * 2 ^ 21 + z * 2 ^ 21 + z * 2 ^ 2 + z =
+      z * (2 ^ 21 * 2 + 2 ^ 2 + 1)) B).le.trans (mul_le_mul_of_nonneg_left (by norm_num :
+      (2 : ℝ) ^ 21 * 2 + 2 ^ 2 + 1 ≤ 2 ^ 23) (by positivity)))) (by positivity)).trans_eq (by
+    rw [← mul_assoc, one_div_mul_cancel (pow_ne_zero _ two_ne_zero), one_mul])
+  change 2 * mulRescaleErr metaWitParams 0 1 1 y y + 1 / 2 ≤ (2 : ℝ) ^ 25
+  have hrat : (metaWitParams.q 0 : ℝ) / (metaWitParams.q 1 : ℝ) = 1 / B := by
+    simpa only [metaWitParams, Nat.cast_pow, Nat.cast_ofNat] using h2d 180 500 320 (by decide)
+  simp only [mulRescaleErr, rescaleNoise, rescaleNoiseOfBound, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2,
+    hp.1 0, hp.2.1 0, hrat, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one, mul_zero, add_zero,
+    show (2 : ℝ) ^ 1 * 500 * 2 ^ 1 * ((2 ^ 1 - 1 : ℕ) : ℝ) * 1 = 2000 by norm_num,
     show (2 : ℝ) ^ 1 / 2 * (1 + (2 : ℝ) ^ 1 * 1) = 3 by norm_num]
-  have hsq : y * y ≤ B * 2 ^ 2 :=
-    (mul_self_le_mul_self h19_nn hda19).trans_eq (by rw [← pow_add, ← pow_add])
-  have hm : (2 : ℝ) ^ 180 * 1 * y ≤ B * 2 ^ 21 := by
-    simpa only [mul_one] using
-      (mul_le_mul_of_nonneg_left hda19 (by positivity)).trans_eq (by rw [← pow_add, ← pow_add])
-  have h2160 : (2160 : ℝ) ≤ B :=
-    (by norm_num : (2160 : ℝ) ≤ (2 : ℝ) ^ 12).trans (pow_le_pow_right₀ (by norm_num) (by decide))
-  have hfac (z : ℝ) :
-      z * 2 ^ 21 + z * 2 ^ 21 + z * 2 ^ 2 + z = z * ((2 : ℝ) ^ 21 * 2 + 2 ^ 2 + 1) := by ring
-  have hsum : (2 : ℝ) ^ 180 * 1 * y + (2 : ℝ) ^ 180 * 1 * y + y * y + 2160 ≤ B * (2 : ℝ) ^ 23 :=
-    (add_le_add (add_le_add (add_le_add hm hm) hsq) h2160).trans
-      ((hfac B).le.trans (mul_le_mul_of_nonneg_left (by norm_num) (by positivity)))
-  have hmul : (1 : ℝ) / B * ((2 : ℝ) ^ 180 * 1 * y + (2 : ℝ) ^ 180 * 1 * y + y * y + 2160) ≤
-      (2 : ℝ) ^ 23 :=
-    (mul_le_mul_of_nonneg_left hsum (by positivity)).trans_eq (by
-      rw [← mul_assoc, one_div_mul_cancel (pow_ne_zero _ two_ne_zero), one_mul])
-  have hfin : 2 * ((2 : ℝ) ^ 23 + 3) + 1 / 2 ≤ (2 : ℝ) ^ 25 := by norm_num
   exact (add_le_add (mul_le_mul_of_nonneg_left (add_le_add hmul le_rfl) (by norm_num))
-    le_rfl).trans hfin
+    le_rfl).trans (by norm_num)
 
 -- W1: Joint-satisfiability witness at `m = 1` (`d = 2`, `h = 1`), `b = 1, s = 1, r = 20`,
--- `ℓ_out = 1, q₀ = 2 ^ 80 < 2 ^ 220 = P.q 1, K = 1, t = 2, M = ![4, 4], B_cur = ![2 ^ 65, 2 ^ 65]`:
--- proves `q₀ < P.q 1`, strict decrease `E_2 < E_0` (exercising the `t' + 1` branch of `hBstep`),
--- and end-to-end `decrypt_ckksMetaBootstrap_error_le < 1 / 3` (strictly below `‖z j‖ = 1 / 2`).
+-- `ℓ_out = 0, q₀ = 2 ^ 80 < 2 ^ 180 = metaWitParams.q 0, K = 1, t = 2`,
+-- `M = fun _ => 4, B_cur = fun _ => 2 ^ 65`: proves `q₀ < P.q 0`, `q₀ ∣ P.q 0`,
+-- strict decrease `E_2 < E_0`, and end-to-end decryption error `< 1 / 3`.
 private example :
-    let P : LeveledParams 1 := {
-      q := fun | 0 => 2 ^ 180 | 1 => 2 ^ 220 | n + 2 => 2 ^ (540 + 180 * n)
-      q_pos := fun j => by cases j with | zero => positivity | succ j => cases j <;> positivity
-      Δ := fun | 0 => (2 : ℝ) ^ 40 | 1 => (2 : ℝ) ^ 40 | _ + 2 => (2 : ℝ) ^ 180
-      Δ_pos := fun j => by cases j with | zero => positivity | succ j => cases j <;> positivity
-      scale_step := fun k => by
-        cases k with
-        | zero => norm_num
-        | succ k =>
-          cases k with
-          | zero =>
-            dsimp only
-            rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
-              eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
-          | succ n =>
-            change (2 : ℝ) ^ 180 =
-              ((2 ^ (540 + 180 * n) : ℕ) : ℝ) / ((2 ^ (540 + 180 * (n + 1)) : ℕ) : ℝ) *
-                ((2 : ℝ) ^ 180) ^ 2
-            rw [Nat.cast_pow, Nat.cast_pow, Nat.cast_ofNat, ← pow_mul, div_mul_eq_mul_div,
-              eq_div_iff (pow_ne_zero _ two_ne_zero), ← pow_add, ← pow_add]
-            exact congrArg ((2 : ℝ) ^ ·) (by omega)
-      b := 1
-      ksLen := fun | 0 => 180 | 1 => 220 | n + 2 => 540 + 180 * n
-      q_le_gadget := fun j => by
-        cases j with
-        | zero => exact le_of_eq (by change 2 ^ 180 = 2 ^ (180 * 1); rw [mul_one])
-        | succ j =>
-          cases j with
-          | zero => exact le_of_eq (by change 2 ^ 220 = 2 ^ (220 * 1); rw [mul_one])
-          | succ n => exact le_of_eq (by change 2 ^ _ = 2 ^ (_ * 1); rw [mul_one])
-      kskBound := 1
-      secretBound := 1
-      freshBound := 4 }
+    let P := metaWitParams
     let q₀ : ℕ := 2 ^ 80
-    let ksC2s : KeySwitchSpec := ⟨1, P.ksLen 24, 1⟩
-    let ksS2c : KeySwitchSpec := ⟨1, P.ksLen 1, 1⟩
+    let ksC2s : KeySwitchSpec := ⟨1, P.ksLen 23, 1⟩
+    let ksS2c : KeySwitchSpec := ⟨1, P.ksLen 0, 1⟩
     let s_key : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![1, -1]
     let e_err : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![1, 0]
     let a (q : ℕ) : Negacyclic (ZMod q) (2 ^ 1) := Negacyclic.ofCoeffs ![3, 5]
     let mkKsk (q ℓ : ℕ) (tgt : Negacyclic (ZMod q) (2 ^ 1)) : KeySwitchKey (2 ^ 1) q ℓ :=
       kskEncrypt 1 (castPoly s_key) tgt (fun _ => a q) (fun _ => e_err)
-    let keys : BootstrapKeys P 24 1 ksC2s ksS2c :=
+    let keys : BootstrapKeys P 23 0 ksC2s ksS2c :=
       ⟨fun k => mkKsk (P.q k) (P.ksLen k) (castPoly (q := P.q k) s_key ^ 2),
-       fun k => mkKsk (P.q 24) (P.ksLen 24)
-        (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (q := P.q 24) s_key)),
-       mkKsk (P.q 24) (P.ksLen 24)
+       fun k => mkKsk (P.q 23) (P.ksLen 23)
+        (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (q := P.q 23) s_key)),
+       mkKsk (P.q 23) (P.ksLen 23)
         (galoisAutomorph 3 (odd_two_mul_sub_one (pow_ne_zero 1 two_ne_zero))
-          (castPoly (q := P.q 24) s_key)),
-       fun k => mkKsk (P.q 1) (P.ksLen 1)
-        (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (q := P.q 1) s_key))⟩
-    let Δ_c2s := P.Δ 24 / (2 * (2 : ℝ) ^ 82)
-    let Δ_s2c0 := (1 : ℝ) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 1
-    let Δ_s2c1 := (1 / (4 : ℝ)) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 1
+          (castPoly (q := P.q 23) s_key)),
+       fun k => mkKsk (P.q 0) (P.ksLen 0)
+        (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (q := P.q 0) s_key))⟩
+    let Δ_c2s := P.Δ 23 / (2 * (2 : ℝ) ^ 82)
+    let Δ_s2c0 := (1 : ℝ) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 0
+    let Δ_s2c1 := (1 / (4 : ℝ)) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 0
     let diags0 : BootstrapDiags 1 :=
       ⟨fun hi k => encode (by decide) Δ_c2s fun j => (slotToCoeffMat 1 hi).conjTranspose j (j + k),
        fun hi k => encode (by decide) Δ_s2c0 fun j => slotToCoeffMat 1 hi j (j + k)⟩
@@ -723,44 +705,38 @@ private example :
     let z : Fin (2 ^ 1 / 2) → ℂ := fun _ => (1 / 2 : ℂ)
     let ct_in := encrypt (castPoly (q := q₀) s_key) (a q₀)
       (encode (m := 1) (by decide) ((2 : ℝ) ^ 67) z) e_err
-    let E0 := ckksBootstrapErr P 1 1 20 1 q₀ (2 ^ 68) ksC2s ksS2c metaWitCoeffs
+    let E0 := ckksBootstrapErr P 1 1 20 0 q₀ (2 ^ 68) ksC2s ksS2c metaWitCoeffs
       ((2 : ℝ) ^ 82) 1 10 10 (1 / (2 : ℝ) ^ 60)
-    let E2 := ckksMetaBootstrapErr P 1 1 20 1 q₀ (2 ^ 68) 1 ksC2s ksS2c metaWitCoeffs
+    let E2 := ckksMetaBootstrapErr P 1 1 20 0 q₀ (2 ^ 68) 1 ksC2s ksS2c metaWitCoeffs
       ((2 : ℝ) ^ 82) 2 (fun _ => 4) (fun _ => 2 ^ 65) (fun _ => metaWitCoeffs)
       (fun _ => (2 : ℝ) ^ 82) 10 10 (1 / (2 : ℝ) ^ 60)
-    q₀ < P.q 1 ∧ q₀ ∣ P.q 1 ∧ E2 < E0 ∧
+    q₀ < P.q 0 ∧ q₀ ∣ P.q 0 ∧ E2 < E0 ∧
       ∀ j, ‖decrypt (pow_ne_zero 1 two_ne_zero) ((1 : ℝ) * (2 : ℝ) ^ 67)
-        (castPoly (q := P.q 1) s_key)
+        (castPoly (q := P.q 0) s_key)
         (ckksMetaBootstrap (r := 20) P keys 1 diags0 metaWitCoeffs 2
           (fun _ => 4) (fun _ => diags1) (fun _ => metaWitCoeffs) ct_in) j - z j‖ < 1 / 3 := by
   intro P q₀ ksC2s ksS2c s_key e_err a mkKsk keys Δ_c2s Δ_s2c0 Δ_s2c1 diags0 diags1 z ct_in E0 E2
-  have hltq : q₀ < P.q 1 := Nat.pow_lt_pow_right (by decide) (by decide)
-  have hdiv : q₀ ∣ P.q 1 := Nat.pow_dvd_pow 2 (by decide)
+  have hltq : q₀ < P.q 0 := Nat.pow_lt_pow_right (by decide) (by decide)
+  have hdiv : q₀ ∣ P.q 0 := Nat.pow_dvd_pow 2 (by decide)
   have he : ∀ i : Fin (2 ^ 1), |e_err.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
   have hkeys : ValidBootstrapKeys s_key keys := by
-    have hvk (P' : LeveledParams 1) (hb1 : P'.b = 1) (hks1 : P'.kskBound = 1)
-        (hs1 : P'.secretBound = 1) :
-        ValidBootstrapKeys s_key (⟨fun k => mkKsk (P'.q k) (P'.ksLen k)
-            (castPoly (q := P'.q k) s_key ^ 2),
-          fun k => mkKsk (P'.q 24) (P'.ksLen 24)
-            (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (q := P'.q 24) s_key)),
-          mkKsk (P'.q 24) (P'.ksLen 24)
-            (galoisAutomorph 3 (odd_two_mul_sub_one (pow_ne_zero 1 two_ne_zero))
-              (castPoly (q := P'.q 24) s_key)),
-          fun k => mkKsk (P'.q 1) (P'.ksLen 1)
-            (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (q := P'.q 1) s_key))⟩ :
-          BootstrapKeys P' 24 1 ⟨1, P'.ksLen 24, 1⟩ ⟨1, P'.ksLen 1, 1⟩) := by
-      have hg' (k : ℕ) : P'.q k ≤ 2 ^ (P'.ksLen k * 1) := by
-        simpa only [hb1] using P'.q_le_gadget k
-      have hmk (q ℓ : ℕ) (tgt : Negacyclic (ZMod q) (2 ^ 1)) :
-          IsKSK 1 (castPoly s_key) tgt (mkKsk q ℓ tgt) (fun _ => e_err) :=
-        isKSK_kskEncrypt 1 (castPoly s_key) tgt _ _
+    have hvk (P' : LeveledParams 1) (hb1 : P'.b = 1) (hk1 : P'.kskBound = 1)
+        (hs1 : P'.secretBound = 1) : ValidBootstrapKeys s_key (⟨fun k => mkKsk (P'.q k)
+          (P'.ksLen k) (castPoly (q := P'.q k) s_key ^ 2), fun k => mkKsk (P'.q 23) (P'.ksLen 23)
+          (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) (castPoly (q := P'.q 23) s_key)),
+          mkKsk (P'.q 23) (P'.ksLen 23) (galoisAutomorph 3
+            (odd_two_mul_sub_one (pow_ne_zero 1 two_ne_zero)) (castPoly (q := P'.q 23) s_key)),
+          fun k => mkKsk (P'.q 0) (P'.ksLen 0) (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five)
+            (castPoly (q := P'.q 0) s_key))⟩ :
+          BootstrapKeys P' 23 0 ⟨1, P'.ksLen 23, 1⟩ ⟨1, P'.ksLen 0, 1⟩) := by
+      have hg' (k : ℕ) : P'.q k ≤ 2 ^ (P'.ksLen k * 1) := by simpa only [hb1] using P'.q_le_gadget k
+      have hmk (q ℓ : ℕ) (t : Negacyclic (ZMod q) (2 ^ 1)) :
+          IsKSK 1 (castPoly s_key) t (mkKsk q ℓ t) (fun _ => e_err) :=
+        isKSK_kskEncrypt 1 (castPoly s_key) t _ _
       exact ⟨⟨by simpa only [hs1] using (fun i : Fin (2 ^ 1) => by fin_cases i <;> decide),
-          fun k => ⟨fun _ => e_err, by simpa only [hb1] using hmk _ _ _,
-            by simpa only [hks1] using fun _ => he⟩⟩,
-        ⟨hg' 24, fun _ => ⟨fun _ => e_err, hmk _ _ _, fun _ => he⟩⟩,
-        ⟨hg' 24, ⟨fun _ => e_err, hmk _ _ _, fun _ => he⟩⟩,
-        ⟨hg' 1, fun _ => ⟨fun _ => e_err, hmk _ _ _, fun _ => he⟩⟩⟩
+          fun _ => ⟨_, by simpa only [hb1] using hmk _ _ _, by simpa only [hk1] using fun _ => he⟩⟩,
+        ⟨hg' 23, fun _ => ⟨_, hmk _ _ _, fun _ => he⟩⟩,
+        ⟨hg' 23, ⟨_, hmk _ _ _, fun _ => he⟩⟩, ⟨hg' 0, fun _ => ⟨_, hmk _ _ _, fun _ => he⟩⟩⟩
     exact hvk P rfl rfl rfl
   have hdiags (Δs : ℝ) : ValidBootstrapDiags Δ_c2s Δs 10 10
       ⟨fun hi k => encode (by decide) Δ_c2s fun j => (slotToCoeffMat 1 hi).conjTranspose j (j + k),
@@ -776,96 +752,74 @@ private example :
     exact_mod_cast ((abs_coeffs_int_le_of_approx (by decide : 1 ≤ 1) (by positivity) v_in z
       (M := 1 / 2) (fun _ => by simp [z]) hz i).trans (by norm_num) :
       |(v_in.coeffs i : ℝ)| ≤ (2 : ℝ) ^ 68)
-  have hsc_le : (1 : ℝ) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 1 ≤ (2 : ℝ) ^ 40 / 6 := by
-    change (1 : ℝ) * (((2 ^ 80 : ℕ) : ℝ) / (2 * Real.pi)) / (2 : ℝ) ^ 40 ≤ _
-    rw [one_mul, Nat.cast_pow, Nat.cast_ofNat, div_div,
-      show (2 : ℝ) ^ 80 / (2 * Real.pi * (2 : ℝ) ^ 40) = (2 : ℝ) ^ 40 / (2 * Real.pi) by
-        rw [show (80 : ℕ) = 40 + 40 by decide, pow_add]
+  have hsc_le : (1 : ℝ) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 0 ≤ (2 : ℝ) ^ 40 / 6 := by
+    rw [one_mul, show (q₀ : ℝ) = (2 : ℝ) ^ 40 * 2 ^ 40 by norm_num [q₀],
+      show P.Δ 0 = (2 : ℝ) ^ 40 from rfl, div_div, show (2 : ℝ) ^ 40 * 2 ^ 40 /
+        (2 * Real.pi * 2 ^ 40) = (2 : ℝ) ^ 40 / (2 * Real.pi) by
         field_simp [pow_ne_zero 40 (two_ne_zero (α := ℝ))]]
     exact div_le_div_of_nonneg_left (by positivity) (by norm_num) (by linarith [Real.pi_gt_three])
   have hE0_lt : E0 < (2 : ℝ) ^ 65 := by
-    have hΔ24_pos : 0 < P.Δ 24 / (2 * (2 : ℝ) ^ 82) := div_pos (P.Δ_pos 24) (by positivity)
-    have hsc_pos : 0 < (1 : ℝ) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 1 :=
-      div_pos (mul_pos one_pos (div_pos (by positivity) Real.two_pi_pos)) (P.Δ_pos 1)
-    have hpi2 : Real.pi ^ 2 < 16 := by nlinarith only [Real.pi_pos, Real.pi_lt_four]
+    have hΔ23_pos : 0 < P.Δ 23 / (2 * (2 : ℝ) ^ 82) := div_pos (P.Δ_pos 23) (by positivity)
+    have hsc_pos : 0 < (1 : ℝ) * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ 0 :=
+      div_pos (mul_pos one_pos (div_pos (by positivity) Real.two_pi_pos)) (P.Δ_pos 0)
     have ht4 : (2 : ℝ) * 1 * (2 * Real.pi ^ 2 / (3 * (q₀ : ℝ) ^ 2) *
         ((2 ^ 68 : ℕ) : ℝ) ^ 3) ≤ (2 : ℝ) ^ 50 :=
-      (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right
-        (div_le_div_of_nonneg_right (by linarith only [hpi2] : 2 * Real.pi ^ 2 ≤ 32)
-          (by positivity)) (by positivity)) (by norm_num)).trans (by norm_num [q₀])
-    have hl1 : P.ksLen 1 = 220 := rfl
-    have hks_v : ((2 ^ 1 : ℕ) : ℝ) * (ksS2c.ℓ : ℝ) * ((2 ^ 1 : ℕ) : ℝ) *
-        ((2 ^ ksS2c.b - 1 : ℕ) : ℝ) * (ksS2c.noiseBound : ℝ) = 880 := by
-      dsimp only [ksS2c]
-      rw [hl1]
-      norm_num
-    dsimp only [E0]
-    simp only [ckksBootstrapErr]
-    rw [hks_v, show ((2 ^ 1 / 2 : ℕ) : ℝ) = 1 by norm_num,
-      show ((2 ^ 1 : ℕ) : ℝ) = 2 by norm_num,
-      show 1 + 20 + 1 + 1 + 1 = 24 by decide,
-      abs_of_pos hΔ24_pos, abs_of_pos hsc_pos, Nat.cast_one]
-    have hda_le' := metaWit_da20_le P rfl rfl rfl (fun _ => rfl) rfl (fun _ => rfl) (fun _ => rfl)
-    dsimp only [ksC2s] at hda_le' ⊢
-    simp only [Nat.reduceAdd, Nat.reducePow, Nat.reduceSub, Nat.reduceDiv,
+      (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_right
+        (by nlinarith only [Real.pi_pos, Real.pi_lt_four] : 2 * Real.pi ^ 2 ≤ 32)
+        (by positivity)) (by positivity)) (by norm_num)).trans (by norm_num [q₀])
+    have hda_le' := metaWit_da20_le
+    dsimp only [E0, ksC2s, ksS2c, P] at hda_le' ⊢
+    simp only [ckksBootstrapErr, Nat.reduceAdd, Nat.reducePow, Nat.reduceSub, Nat.reduceDiv,
       Nat.cast_one, Nat.cast_ofNat] at hda_le' ht4 ⊢
-    rw [abs_of_pos hΔ24_pos] at hda_le'
-    have hΔ1 : P.Δ 1 = (2 : ℝ) ^ 40 := rfl
-    rw [hΔ1] at hsc_le ⊢
-    have hda_nn' (u : ℝ) : 0 ≤ doubleAngleErr P 20 1
-        (ckksChebBSGSErr P 1 1 21 u metaWitCoeffs + P.Δ 21 * (1 / (2 : ℝ) ^ 60)) :=
-      doubleAngleErr_nonneg P 20 1 (add_pos_of_pos_of_nonneg
-        (ckksChebBSGSErr_pos P 1 1 21 u metaWitCoeffs)
-        (mul_nonneg (P.Δ_pos 21).le (by positivity))).le
-    have hsc_nn : (0 : ℝ) ≤ (2 : ℝ) ^ 40 / 6 := by positivity
-    linarith only [hsc_le, hda_le', mul_le_mul hsc_le hda_le' (hda_nn' _) hsc_nn, ht4]
+    rw [abs_of_pos hΔ23_pos, abs_of_pos hsc_pos,
+      show metaWitParams.ksLen 0 = 180 from rfl, show metaWitParams.Δ 0 = (2 : ℝ) ^ 40 from rfl]
+    rw [abs_of_pos hΔ23_pos] at hda_le'
+    rw [show metaWitParams.Δ 0 = (2 : ℝ) ^ 40 from rfl] at hsc_le
+    have hda_nn' (u : ℝ) : 0 ≤ doubleAngleErr metaWitParams 20 0
+        (ckksChebBSGSErr metaWitParams 1 1 20 u metaWitCoeffs +
+          metaWitParams.Δ 20 * (1 / (2 : ℝ) ^ 60)) :=
+      doubleAngleErr_nonneg metaWitParams 20 0 (add_pos_of_pos_of_nonneg
+        (ckksChebBSGSErr_pos metaWitParams 1 1 20 u metaWitCoeffs)
+        (mul_nonneg (metaWitParams.Δ_pos 20).le (by positivity))).le
+    linarith only [hsc_le, hda_le',
+      mul_le_mul hsc_le hda_le' (hda_nn' _) (by positivity : (0 : ℝ) ≤ (2 : ℝ) ^ 40 / 6), ht4]
   have hE2_lt_E0 : E2 < E0 := by
     simpa only [E0, E2, ckksMetaBootstrapErr, Nat.cast_one, Nat.cast_ofNat] using
-      ckksBootstrapErr_refine_lt (m := 1) (b := 1) (s := 1) (r := 20) (ℓ_out := 1) (q₀ := q₀)
-        (B_v := 2 ^ 68) (K := 1) (M := 4) (B_cur := 2 ^ 65) le_rfl (by positivity) (by decide)
+      ckksBootstrapErr_refine_lt (m := 1) (b := 1) (s := 1) (r := 20) (ℓ_out := 0) (q₀ := q₀)
+        (B_v := 2 ^ 68) (K := 1) (M := 4) (B_cur := 2 ^ 65) le_rfl (by positivity)
         (by decide) (by decide) P ksC2s ksS2c metaWitCoeffs (by positivity : (0 : ℝ) ≤ 1 / 2 ^ 60)
-  have hdec := decrypt_ckksMetaBootstrap_error_le (by norm_num [q₀]) le_rfl P s_key keys hkeys
-    hdiv diags0 metaWitCoeffs 2 (fun _ => 4) (fun _ => 2 ^ 65)
+  refine ⟨hltq, hdiv, hE2_lt_E0, fun j => lt_of_le_of_lt ?_ (show
+      3 / (2 : ℝ) ^ 67 + E2 / ((1 : ℝ) * 2 ^ 67) < 1 / 3 by
+        norm_num
+        linarith only [hE2_lt_E0, hE0_lt])⟩
+  simpa only [Nat.cast_one] using decrypt_ckksMetaBootstrap_error_le (by norm_num [q₀]) le_rfl P
+    s_key keys hkeys diags0 metaWitCoeffs 2 (fun _ => hdiv) (fun _ => 4) (fun _ => 2 ^ 65)
     (fun _ => diags1) (fun _ => metaWitCoeffs) ((2 : ℝ) ^ 82) (fun _ => (2 : ℝ) ^ 82)
-    (by positivity) (by positivity)
-    (by
-      have hs1 : P.secretBound = 1 := rfl
-      norm_num [hs1, q₀])
+    (by positivity) (by positivity) (by norm_num [P, metaWitParams, q₀])
     (by simpa only [Δ_c2s, Δ_s2c0, diags0, q₀, Nat.reducePow, Nat.reduceAdd, Nat.cast_one,
-      Nat.cast_ofNat] using hdiags Δ_s2c0)
-    metaWit_cheb_approx ct_in v_in z hvin (phase_encrypt _ _ _ _) hz (fun _ => by decide)
-    (fun _ => by norm_num [q₀]) (fun _ => by positivity)
+      Nat.cast_ofNat] using hdiags Δ_s2c0) metaWit_cheb_approx ct_in v_in z hvin
+    (phase_encrypt _ _ _ _) (fun _ => by decide) (fun _ => by norm_num [q₀])
+    (fun _ => by positivity) (fun _ => by norm_num [P, metaWitParams, q₀])
     (fun _ => by
-      have hs1 : P.secretBound = 1 := rfl
-      norm_num [hs1, q₀])
-    (fun _ => by simpa only [Δ_c2s, Δ_s2c1, diags1, q₀, Nat.reducePow, Nat.reduceAdd, Nat.cast_one,
-      Nat.cast_ofNat] using hdiags Δ_s2c1)
-    (fun _ => metaWit_cheb_approx) (fun k => by
+      simpa only [Δ_c2s, Δ_s2c1, diags1, q₀, Nat.reducePow, Nat.reduceAdd, Nat.cast_one,
+        Nat.cast_ofNat] using hdiags Δ_s2c1) (fun _ => metaWit_cheb_approx) (fun k => by
       fin_cases k
       · simpa only [ckksMetaBootstrapErr, Fin.val_zero, E0, q₀, Nat.cast_one, Nat.cast_pow,
           Nat.cast_ofNat] using hE0_lt.le
       · simpa only [ckksMetaBootstrapErr, Fin.val_one, E2, q₀, Nat.cast_pow,
           Nat.cast_ofNat] using (hE2_lt_E0.trans hE0_lt).le)
     (by
-      have hq1 : P.q 1 = 2 ^ 220 := rfl
-      have hE2_eq : ckksMetaBootstrapErr P 1 1 20 1 (2 ^ 80) (2 ^ 68) 1 ksC2s ksS2c metaWitCoeffs
-          ((2 : ℝ) ^ 82) 2 (fun _ => 4) (fun _ => 2 ^ 65) (fun _ => metaWitCoeffs)
-          (fun _ => (2 : ℝ) ^ 82) 10 10 (1 / (2 : ℝ) ^ 60) = E2 := rfl
-      rw [hq1, hE2_eq]
+      rw [show P.q 0 = 2 ^ 180 from rfl, Nat.cast_one]
+      change (1 : ℝ) * ((2 ^ 68 : ℕ) : ℝ) + E2 < ((2 ^ 180 : ℕ) : ℝ) / 2
       norm_num
-      linarith only [hE2_lt_E0, hE0_lt])
-  refine ⟨hltq, hdiv, hE2_lt_E0, fun j =>
-    lt_of_le_of_lt (by simpa only [Nat.cast_one] using hdec j) ?_⟩
-  change 3 / (2 : ℝ) ^ 67 + E2 / ((1 : ℝ) * (2 : ℝ) ^ 67) < 1 / 3
-  norm_num
-  linarith only [hE2_lt_E0, hE0_lt]
+      linarith only [hE2_lt_E0, hE0_lt]) j (hz j)
 
 -- W2: Boundary checks — `t = 0` recovery and `m = 0` vacuous-slot phase identity (arbitrary keys,
--- diagonals, coefficients, `K = 0`, `M = 0`).
+-- diagonals, coefficients, `K = 0`, `M = 0`, and no `hdiv` premise).
 private example {b s r ℓ_out q₀ : ℕ} (P : LeveledParams 0) {ksC2s ksS2c : KeySwitchSpec}
     (s_key : Negacyclic ℤ (2 ^ 0))
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
-    (hdiv : q₀ ∣ P.q ℓ_out) (diags0 : BootstrapDiags 0) (c0 : Fin (2 ^ (b + s)) → ℝ)
+    (diags0 : BootstrapDiags 0) (c0 : Fin (2 ^ (b + s)) → ℝ)
     (diagsStep : Fin 2 → BootstrapDiags 0) (cStep : Fin 2 → Fin (2 ^ (b + s)) → ℝ)
     (ct_in : Ciphertext (2 ^ 0) q₀) (v_in : Negacyclic ℤ (2 ^ 0)) :
     ckksMetaBootstrap P keys 0 diags0 c0 0 Fin.elim0 Fin.elim0 Fin.elim0 ct_in =
@@ -880,8 +834,8 @@ private example {b s r ℓ_out q₀ : ℕ} (P : LeveledParams 0) {ksC2s ksS2c : 
               (fun _ => 0) cStep (fun _ => 0) 0 0 0 := by
   let hab : ∀ {p : Prop}, 1 ≤ 0 → p := fun h => absurd h (by decide)
   exact ⟨rfl,
-    ckksMetaBootstrap_phase_and_error_le P s_key keys hdiv diags0 c0 2 (fun _ => 0) (fun _ => 0)
-      diagsStep cStep 0 (fun _ => 0) hab hab hab hab hab hab hab ct_in v_in hab hab hab hab hab
-      hab hab hab hab⟩
+    ckksMetaBootstrap_phase_and_error_le P s_key keys diags0 c0 2 hab (fun _ => 0)
+      (fun _ => 0) diagsStep cStep 0 (fun _ => 0) hab hab hab hab hab hab hab ct_in v_in hab hab
+      hab hab hab hab hab hab hab⟩
 
 end Cslib.Crypto.RLWE.CKKS
