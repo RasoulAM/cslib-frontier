@@ -11,8 +11,8 @@ public import CslibFrontier.Crypto.Computational.LinkableRingSig.Unforgeability.
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Probability.PMF.EventBind
-import CslibFrontier.Probability.PMF.Uniform
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
+import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Single-Signature Ideal Simulation and Collision Bounds for Word-Level LSAG
@@ -694,13 +694,8 @@ private theorem toOuterMeasure_badPi_le {F : DecodablePrimeOrderGroupFamily} (ct
         keys ++ ((List.finRange ctx.ring.length).filter (fun t => decide (t ≠ π))).map
           (lsagSimPoint ctx π x.1 x.2.1 x.2.2) } ≤
       ((b + ctx.ring.length : ℕ) : ℝ≥0∞) / F.order ctx.d := by
-  have hswap : lsagSimCoinsPMF F ctx.d ctx.ring.length ctx.m =
-      (PMF.iid (PMF.uniformOfFintype (ZMod (F.order ctx.d))) ctx.ring.length).bind fun sVec =>
-        (PMF.iid (PMF.uniformOfFintype (BitString ctx.m)) ctx.ring.length).bind fun cIdeal =>
-          (PMF.uniformOfFintype (ZMod (F.order ctx.d))).map fun u => (u, sVec, cIdeal) := by
-    simp only [lsagSimCoinsPMF, PMF.map, Function.comp_def]
-    pmf_swap
-  rw [hswap]
+  dsimp only [lsagSimCoinsPMF]
+  rhl_swap left u after cIdeal
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun sVec =>
     Probability.PMF.toOuterMeasure_bind_le _ _ _ fun cIdeal => ?_
   let L : List (List Bool) :=
@@ -730,7 +725,7 @@ private theorem toOuterMeasure_badPi_le {F : DecodablePrimeOrderGroupFamily} (ct
     · exact Or.inr ⟨t, ht, by simpa only [lsagSimPoint, ht, ite_false] using hpt⟩
     · exact Or.inl h
     · exact Or.inr ⟨t, ht, by simpa only [lsagSimPoint, ht, ite_false] using hpt⟩
-  rw [hpre]
+  refine hpre.trans_le ?_
   calc (PMF.uniformOfFintype (ZMod (F.order ctx.d))).toOuterMeasure _
       ≤ (L.length : ℝ≥0∞) / Fintype.card (ZMod (F.order ctx.d)) :=
         toOuterMeasure_uniform_mem_list_le (lsagSimPoint_inj_u ctx π sVec cIdeal) L
@@ -748,17 +743,9 @@ private theorem toOuterMeasure_badOther_le {F : DecodablePrimeOrderGroupFamily}
       ((b + ctx.ring.length : ℕ) : ℝ≥0∞) / F.order ctx.d := by
   dsimp only [lsagSimCoinsPMF]
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun u => ?_
-  have hswap2 :
-      ((PMF.iid (PMF.uniformOfFintype (ZMod (F.order ctx.d))) ctx.ring.length).bind fun sVec =>
-        (PMF.iid (PMF.uniformOfFintype (BitString ctx.m)) ctx.ring.length).map fun cIdeal =>
-          (u, sVec, cIdeal)) =
-        (PMF.iid (PMF.uniformOfFintype (BitString ctx.m)) ctx.ring.length).bind fun cIdeal =>
-          (PMF.iid (PMF.uniformOfFintype (ZMod (F.order ctx.d))) ctx.ring.length).map fun sVec =>
-            (u, sVec, cIdeal) := by
-    simp only [PMF.map, Function.comp_def]
-    rw [PMF.bind_comm]
-  rw [hswap2]
+  rhl_swap left cIdeal to_front
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun cIdeal => ?_
+  change (PMF.map (fun sVec => (u, sVec, cIdeal)) _).toOuterMeasure _ ≤ _
   rw [PMF.toOuterMeasure_map_apply]
   have hset : ((fun sVec => (u, sVec, cIdeal)) ⁻¹'
       { x | t ≠ π ∧ lsagSimPoint ctx π x.1 x.2.1 x.2.2 t ∈
@@ -891,22 +878,10 @@ private theorem lsagSignIdealFromCoins_eq_func {F : DecodablePrimeOrderGroupFami
     (π : Fin ctx.ring.length) (cache : List Bool → Option (List Bool)) :
     (lsagSimCoinsPMF F ctx.d ctx.ring.length ctx.m).map (lsagSimIdealOut ctx π sk cache) =
       lsagSignIdealFunc ctx cache := by
-  simp only [lsagSimCoinsPMF, PMF.map_bind, PMF.map_comp, Function.comp_def]
-  have hswap :
-      ((PMF.uniformOfFintype (ZMod (F.order ctx.d))).bind fun u =>
-        (PMF.iid (PMF.uniformOfFintype (ZMod (F.order ctx.d))) ctx.ring.length).bind fun sVec =>
-          (PMF.iid (PMF.uniformOfFintype (BitString ctx.m)) ctx.ring.length).map fun cIdeal =>
-            lsagSimIdealOut ctx π sk cache (u, sVec, cIdeal)) =
-        (PMF.iid (PMF.uniformOfFintype (BitString ctx.m)) ctx.ring.length).bind fun cIdeal =>
-          (PMF.iid (PMF.uniformOfFintype (ZMod (F.order ctx.d))) ctx.ring.length).bind fun sVec =>
-            (PMF.uniformOfFintype (ZMod (F.order ctx.d))).map fun u =>
-              lsagSimIdealOut ctx π sk cache (u, sVec, cIdeal) := by
-    simp only [PMF.map, Function.comp_def]
-    pmf_swap
-  rw [hswap]
-  conv_rhs =>
-    simp only [lsagSignIdealFunc, pmf_norm]
-    rw [PMF.bind_comm]
+  simp only [lsagSimCoinsPMF, lsagSignIdealFunc, PMF.map, rhl_inline]
+  rhl_swap left x to_front
+  rhl_swap left u after sVec
+  rhl_swap right cVec to_front
   refine congrArg (PMF.bind _) (funext fun cIdeal => ?_)
   let shift := (ofBits (List.ofFn (cIdeal π)) : ZMod (F.order ctx.d)) * sk
   have hget : (List.ofFn fun i : Fin ctx.ring.length => List.ofFn (cIdeal i)).getD 0 [] =
@@ -914,20 +889,13 @@ private theorem lsagSignIdealFromCoins_eq_func {F : DecodablePrimeOrderGroupFami
   conv_rhs =>
     rw [← PMF.iid_bind_update (PMF.uniformOfFintype (ZMod (F.order ctx.d))) π, PMF.bind_bind]
   refine congrArg (PMF.bind _) (funext fun sVec => ?_)
-  rw [show ((PMF.uniformOfFintype (ZMod (F.order ctx.d))).map fun u =>
-        lsagSimIdealOut ctx π sk cache (u, sVec, cIdeal)) =
-      (PMF.uniformOfFintype (ZMod (F.order ctx.d))).map fun y =>
-        lsagSimIdealOut ctx π sk cache (y + shift, sVec, cIdeal) from by
-      simpa only [PMF.map, Function.comp_def, Equiv.coe_addRight] using
-        (Cslib.Probability.PMF.uniformOfFintype_bind_equiv (Equiv.addRight shift)
-          (fun u => PMF.pure (lsagSimIdealOut ctx π sk cache (u, sVec, cIdeal)))).symm]
-  simp only [pmf_norm, lsagSimIdealOut, shift, add_sub_cancel_right, hget]
-  refine congrArg (PMF.bind _) (funext fun y => ?_)
+  relabel_uniform ← (Equiv.addRight shift) with y
+  simp only [Equiv.coe_addRight, rhl_inline, lsagSimIdealOut, shift, add_sub_cancel_right, hget]
   have htake : (List.ofFn fun i : Fin ctx.ring.length =>
       (Function.update sVec π y i).val.bits).take ctx.ring.length =
       List.ofFn fun i : Fin ctx.ring.length => (Function.update sVec π y i).val.bits :=
     List.take_of_length_le (by simp)
-  simp only [Function.comp_apply, htake]
+  simp only [htake]
 
 /-- Single-query statistical closeness between `lsagSignWord` and `lsagSignIdealFunc` on a
 bounded cache. -/

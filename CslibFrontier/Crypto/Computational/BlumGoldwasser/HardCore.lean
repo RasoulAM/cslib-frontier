@@ -16,6 +16,7 @@ import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Probability.PMF.PowerExpect
 import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -392,25 +393,16 @@ private theorem eval_rabinParityGame_flip (gen : BlumGen)
             (evaluate (n, (N, y), List.ofFn q) coins ^^ flip) ==
               BitString.ofList dim (s : ZMod N).val.bits ⬝ᵥ q := by
       rw [BitString.uniformList, PMF.bind_map]
-      have hbody : (fun q : BitString dim =>
-          (ProbComp.eval (P n ((N, y), List.ofFn q))).map fun guess =>
-            (guess == listDot (List.ofFn q) (s : ZMod N).val.bits) ^^ flip) =
-          (fun q : BitString dim =>
-            (BitString.uniformList (rabinCoinBudget c d n N y)).bind fun coins =>
-              PMF.pure ((evaluate (n, (N, y), List.ofFn q) coins ^^ flip) ==
-                BitString.ofList dim (s : ZMod N).val.bits ⬝ᵥ q)) := funext fun q => by
-        rw [hrealize (n, (N, y), List.ofFn q),
-          length_encRabinPredictorInput n N y (List.ofFn q) (by simp [dim, encNat_apply]),
-          PMF.map_comp]
-        simp only [PMF.map, Function.comp_def, listDot_ofFn_bits, rabinCoinBudget]
-        congr 1 with coins : 1
-        cases evaluate (n, (N, y), List.ofFn q) coins <;>
-          cases BitString.ofList dim (s : ZMod N).val.bits ⬝ᵥ q <;> cases flip <;> rfl
-      change (PMF.uniformOfFintype (BitString dim)).bind (fun q =>
-          (ProbComp.eval (P n ((N, y), List.ofFn q))).map fun guess =>
-            (guess == listDot (List.ofFn q) (s : ZMod N).val.bits) ^^ flip) = _
-      rw [hbody, PMF.bind_comm]
-      rfl
+      rhl_swap right q to_front
+      refine congrArg (PMF.bind _) (funext fun q => ?_)
+      dsimp only [Function.comp_apply]
+      rw [hrealize (n, (N, y), List.ofFn q),
+        length_encRabinPredictorInput n N y (List.ofFn q) (by simp [dim, encNat_apply]),
+        PMF.map_comp]
+      simp only [PMF.map, Function.comp_def, listDot_ofFn_bits, rabinCoinBudget]
+      congr 1 with coins : 1
+      cases evaluate (n, (N, y), List.ofFn q) coins <;>
+        cases BitString.ofList dim (s : ZMod N).val.bits ⬝ᵥ q <;> cases flip <;> rfl
     rw [hstep, Probability.PMF.bind_apply_toReal_tsum]
     refine tsum_congr fun coins => ?_
     rw [agreement_eq_probability]
@@ -523,48 +515,10 @@ private theorem qrSigned_eq_flip_mix (gen : BlumGen)
   intro inv qrSigned
   have hstep : qrSigned = (PMF.uniformOfFintype Bool).bind fun flip =>
       qrInvertFlip gen evaluate c d degree flip n := by
-    simp only [qrSigned, qrInvertFlip, inv, rabinGLInverter, ProbComp.eval_bind,
-      ProbComp.eval_uniform, ProbComp.eval_pure, BitString.eval_sampleList, PMF.map_bind,
-      PMF.pure_map, encNat_apply]
-    have hinner : ∀ desc : BlumDesc,
-        ((uniformQR desc).bind fun s =>
-          (PMF.uniformOfFintype Bool).bind fun flip =>
-            (BitString.uniformList (rabinCoinBudget c d n desc.modulus
-              ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val)).bind fun coins =>
-              (BitString.uniformList (maskCount desc.modulus.bits.length
-                (precision degree desc.modulus.bits.length) * desc.modulus.bits.length)).bind
-                fun masks =>
-                  PMF.pure (decide (rabinEval desc.modulus (rabinCheckCandidates desc.modulus
-                    ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val
-                    (wordCandidates (fun query => evaluate (n, (desc.modulus,
-                      ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val),
-                      query) coins ^^ flip) desc.modulus.bits.length
-                      (listRows (maskCount desc.modulus.bits.length
-                        (precision degree desc.modulus.bits.length)) desc.modulus.bits.length masks)
-                      (enumList (maskCount desc.modulus.bits.length
-                        (precision degree desc.modulus.bits.length))))) =
-                    ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val))) =
-        (PMF.uniformOfFintype Bool).bind fun flip =>
-          (uniformQR desc).bind fun s =>
-            (BitString.uniformList (rabinCoinBudget c d n desc.modulus
-              ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val)).bind fun coins =>
-              (BitString.uniformList (maskCount desc.modulus.bits.length
-                (precision degree desc.modulus.bits.length) * desc.modulus.bits.length)).map
-                fun masks =>
-                  decide (rabinEval desc.modulus (rabinCheckCandidates desc.modulus
-                    ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val
-                    (wordCandidates (fun query => evaluate (n, (desc.modulus,
-                      ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val),
-                      query) coins ^^ flip) desc.modulus.bits.length
-                      (listRows (maskCount desc.modulus.bits.length
-                        (precision degree desc.modulus.bits.length)) desc.modulus.bits.length masks)
-                      (enumList (maskCount desc.modulus.bits.length
-                        (precision degree desc.modulus.bits.length))))) =
-                    ((s ^ 2 : (ZMod desc.modulus)ˣ) : ZMod desc.modulus).val) := fun desc => by
-      rw [PMF.bind_comm (uniformQR desc)]
-      rfl
-    simp_rw [hinner]
-    rw [PMF.bind_comm (gen n)]
+    simp only [qrSigned, qrInvertFlip, inv, rabinGLInverter, rhl_inline,
+      ProbComp.eval_uniform, BitString.eval_sampleList, encNat_apply]
+    rhl_swap right flip after s
+    rfl
   rw [hstep, Probability.PMF.bind_apply_toReal, Fintype.sum_bool]
   simp [PMF.uniformOfFintype_apply, one_div, add_comm]
 
