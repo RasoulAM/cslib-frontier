@@ -239,6 +239,23 @@ register_result "sh-iff-schaefer-cspsat" where
     length. The exact-arity language permits repeated variables and constraints and rejects \
     malformed scopes."
 
+register_result "rsh-iff-schaefer-cspsat" where
+  title := "Randomized SH and variable-count lower bounds for hard Boolean CSP"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 4.1 and Theorem 7.1 (background)",
+      locator := "arXiv:2611.02650v2, §4, p. 9 and §7, pp. 10–11" }
+  ]
+  theorems := [Cslib.Complexity.rSH_iff_CSPSAT_numVars]
+  scope := "For each fixed finite Boolean constraint language without a common Schaefer \
+    polymorphism, rSH is equivalent to ruling out bounded-error seeded multitape solvers with \
+    any fixed power saving in the exponent measured in occurring variables. The time bound \
+    holds on every seed and allows polynomial overhead in the binary encoding length. Both \
+    directions use a single solver call with error at most one third. The exact-arity language \
+    rejects malformed scopes."
+
 register_result "rsh-sat-three-occurrences" where
   title := "Randomized SH gives clause-count and variable-count bounds for 3SAT-3"
   topic := "fine-grained complexity"
