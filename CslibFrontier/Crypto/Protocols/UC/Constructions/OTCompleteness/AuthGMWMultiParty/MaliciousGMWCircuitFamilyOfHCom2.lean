@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMul
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.HybridPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.SimPPT
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
-import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # Uniform Circuit-Family `n`-Party Malicious GMW over `(fHCom2Word, fHComMulWord)`
@@ -223,64 +222,9 @@ theorem maliciousGMWCircuitFamilyProtocolOfHCom2_isPPT (n : ℕ) [NeZero n] {wIn
     (hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode) :
     (maliciousGMWCircuitFamilyProtocolOfHCom2 n wIn wOut C).IsPPT (sfeFamilyPartyPort n)
       (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
-        (authGMWOfHCom2RealNetPort n)) := by
-  let hcapBin := computableInPolyTime_gmwCircuitFamilyCap n hwIn hC
-  let hcapUn := computableInPolyTime_gmwCircuitFamilyCap_unary n hwIn hC
-  let nq := authGMWOfHCom2RealNetPort n
-  let a := (maliciousGMWCircuitFamilyHybridCert n C hwIn hC).hybridWrap (nq := nq)
-  have hD : Protocol.IsPPT
-      (fun κ Cset => UC.corruptRouter Cset
-        (authGMWWordProtocolOfHCom2 n (gmwCircuitFamilyCap n wIn wOut C) κ Cset))
-      (authGMWPartyPort n) nq :=
-    (authGMWWordProtocolOfHCom2_isPPT n hcapBin).corruptRouter
-      (WordPort.computable_partyIndex (authGMWInputPort n))
-  refine a.isPPT_comp_of_steady_cost hD (fun p b w => ?_)
-    (fun p w =>
-      (2 * gmwCircuitFamilyCap n wIn wOut C p.secParam + n) *
-        (5 * gmwCircuitFamilyCap n wIn wOut C p.secParam + 4 * n + 10) +
-      ((nq.query (nq.queryDecoder.decode w.tail)).length + 1)) ?_ fun p req st => ?_
-  · simp [a, PPTCertificate.hybridWrap, PPTCertificate.hybridWrapWith,
-      PPTCertificate.hybridWrapWithEquiv, growth_maliciousGMWCircuitFamilyHybridCert]
-  · have hq := nq.queryDecoder.computableInPolyTime.encoding_comp
-    have hκ := encPPTParam_secParam_polyTime n .id'
-    have hM := hcapUn.comp hκ
-    realize_ppt
-  · rcases req with ⟨⟨⟩ | ⟨⟩, w⟩
-    · dsimp only [maliciousGMWCircuitFamilyHybrid] at st ⊢
-      have hp : OracleComp.IsCostBounded
-          (WordInterface.protocol (authGMWPartyPort n) nq).requestCost
-          (UC.liftParty (NetQ := AuthGMWOfHCom2RealQ n) (NetR := AuthGMWOfHCom2RealR n)
-            ((maliciousGMWCircuitFamilyHybridHandle n wIn wOut C p.secParam
-              (.inl ((sfeFamilyPartyPort n).queryDecoder.decode w))).run st))
-          ((2 * gmwCircuitFamilyCap n wIn wOut C p.secParam + n) *
-            (5 * gmwCircuitFamilyCap n wIn wOut C p.secParam + 4 * n + 10)) :=
-        isCostBounded_liftParty nq
-          (maliciousGMWCircuitFamilyHybrid_isCostBounded n wIn wOut C p.secParam
-            (.inl ((sfeFamilyPartyPort n).queryDecoder.decode w)) st)
-      exact hp.mono (Nat.le_add_right _ _)
-    · change OracleComp.IsCostBounded
-        (WordInterface.protocol (authGMWPartyPort n) nq).requestCost
-        ((UC.hybridWrap (NQ := AuthGMWOfHCom2RealQ n) (NR := AuthGMWOfHCom2RealR n)
-          (maliciousGMWCircuitFamilyHybrid n wIn wOut C p.secParam p.corrupted)).handle
-          (.inr (Decoder.sum Decoder.unit nq.queryDecoder |>.decode w)) |>.run st) _
-      dsimp only [UC.hybridWrap, UC.hybridWrapWith, Decoder.sum]
-      cases w.headD false
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        dsimp only [maliciousGMWCircuitFamilyHybrid] at st ⊢
-        change OracleComp.IsCostBounded _
-          (UC.liftParty (NetQ := AuthGMWOfHCom2RealQ n) (NetR := AuthGMWOfHCom2RealR n)
-            ((fun x : Unit × (Fin n → Bool) => (Sum.inl x.1, x.2)) <$>
-              ((maliciousGMWCircuitFamilyHybridHandle n wIn wOut C p.secParam
-                (.inr (Decoder.unit.decode w.tail))).run st))) _
-        rw [UC.liftParty, OracleComp.interpret_map, OracleComp.isCostBounded_map_iff]
-        exact (isCostBounded_liftParty nq
-          (maliciousGMWCircuitFamilyHybrid_isCostBounded n wIn wOut C p.secParam
-            (.inr (Decoder.unit.decode w.tail)) st)).mono (Nat.le_add_right _ _)
-      · simp only [↓reduceIte]
-        exact ((OracleComp.isCostBounded_map_iff _ _ _).mpr
-          (OracleComp.IsCostBounded.query (spec := probOracleSpec _)
-            (cost := (WordInterface.protocol (authGMWPartyPort n) nq).requestCost)
-            (.inr (.inr (nq.queryDecoder.decode w.tail))))).mono (Nat.le_add_left _ _)
+        (authGMWOfHCom2RealNetPort n)) :=
+  maliciousGMWCircuitFamilyHybrid_isPPT_compose n C hwIn hC
+    (authGMWWordProtocolOfHCom2_isPPT n (computableInPolyTime_gmwCircuitFamilyCap n hwIn hC))
 
 /-- **Uniform strict-PPT dummy simulator:** `maliciousGMWCircuitFamilySimOfHCom2 n wIn wOut C`
 satisfies `Adversary.IsPPT` over `sfeFamilyIdealNetPort n` and
