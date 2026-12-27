@@ -7,11 +7,12 @@ Authors: Win Wang
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Algorithms.Lean.ChongHanLam.Stored
 import CslibFrontier.Algorithms.Lean.ChongHanLam.Threads
-import CslibFrontier.Foundations.Combinatorics.Multigraph.CircularLists
 import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 
-/-! Clients of the Chong–Han–Lam threads and of the merging of circular lists under module
+/-! Clients of the Chong–Han–Lam threads, of the merging of circular lists, of the lists
+of a thread stored as circular lists, and of the cyclic successor, under module
 encapsulation. -/
 
 set_option linter.privateModule false
@@ -88,18 +89,53 @@ private theorem pathListing : IsListing pathEnds ∅ pathPt Set.univ pathNext :=
   rintro ⟨_ | _, _ | _⟩ ⟨_ | _, _ | _⟩ h <;>
     first | exact .rfl | exact hstep _ | exact absurd h (by decide)
 
--- Two exchanges at once: the two edges of the path merge the three lists into one. The
--- second exchange joins a list that the first has already merged.
-example : IsListing pathEnds (∅ ∪ Set.univ) pathPt Set.univ (pathNext * pathMate) :=
-  pathListing.mul (θ := pathMate) (edge := Prod.fst) (T := Set.univ) Set.finite_univ
-    (fun d _ => ⟨trivial, trivial, by revert d; decide⟩)
-    (by decide)
-    (fun e _ => ⟨(e, false), by cases e <;> decide, rfl⟩)
-    (fun e he x y hxy => by
-      have hset : (∅ ∪ Set.univ \ {e} : Set Bool) = insert (!e) ∅ := by
-        ext b; cases b <;> cases e <;> simp
-      rw [hset, joins_insert_iff]
-      simp only [joins_empty_iff]
-      clear hset he
-      revert e x y
-      decide)
+/-- The lists of the path as a state of a thread: every edge is stored at both ends. -/
+private abbrev pathState : State (Fin 3) Bool ℕ where
+  darts := Finset.univ.image fun d : Bool × Bool => (d.1, pathPt d)
+  group := ∅
+  live := Set.univ
+  threshold := fun _ => ⊤
+
+private theorem pathEntries : IsEntries pathEnds Prod.fst pathPt pathMate :=
+  ⟨by decide, by decide, by decide⟩
+
+private theorem pathStores : Stores pathEnds pathState Prod.fst pathPt Set.univ pathNext :=
+  ⟨pathListing, fun d => iff_of_true (Finset.mem_image_of_mem _ (Finset.mem_univ d)) trivial,
+    fun h => by
+      obtain ⟨d, -, hd⟩ := Finset.mem_image.1 h
+      exact ⟨d, congrArg Prod.fst hd, congrArg Prod.snd hd⟩⟩
+
+private theorem pathCross : IsCross Set.univ Prod.fst pathMate Set.univ pathMate :=
+  ⟨fun _ _ _ => rfl, fun h => absurd ⟨trivial, trivial, trivial⟩ h⟩
+
+-- The hypotheses of `Stores.isListing_merged` can be met. Two exchanges at once give the
+-- lists of the merged groups; both edges of the path are merged, and the second exchange
+-- joins a list that the first has already merged.
+example : IsListing pathEnds (merged pathEnds pathState Set.univ) pathPt Set.univ
+    (pathNext * pathMate) := by
+  have hfull : full pathEnds pathState Set.univ = Set.univ :=
+    Set.eq_univ_of_forall fun e =>
+      (mem_full_iff (p := pathPt (e, false)) (q := pathPt (e, true)) (by cases e <;> rfl)).2
+        ⟨trivial, Finset.mem_image_of_mem _ (Finset.mem_univ (e, false)),
+          Finset.mem_image_of_mem _ (Finset.mem_univ (e, true))⟩
+  refine pathStores.isListing_merged pathEntries pathCross fun e he x y hxy => ?_
+  have hset : (pathState.group ∪ full pathEnds pathState Set.univ \ {e} : Set Bool) =
+      insert (!e) ∅ := by
+    rw [hfull]
+    ext b
+    cases b <;> cases e <;> simp
+  rw [hset, joins_insert_iff]
+  simp only [joins_empty_iff]
+  clear hset he hfull
+  revert e x y
+  decide
+
+-- The cyclic successor within the classes of equal parity on `Fin 4` is `x ↦ x + 2`; it is
+-- a permutation whose cycles are the two classes.
+example : ∃ σ : Perm (Fin 4), ⇑σ = (· + 2) ∧
+    ∀ x y, σ.SameCycle x y ↔ x.val % 2 = y.val % 2 :=
+  Cslib.ForMathlib.Equiv.Perm.CycleOrder.IsCyclicSucc.exists_perm
+    (S := fun x y : Fin 4 => x.val % 2 = y.val % 2) ⟨fun _ => rfl, Eq.symm, Eq.trans⟩
+    (fun _ => Set.toFinite _)
+    ⟨by simp only [IsLeast, lowerBounds, Set.mem_ofPred_eq]; decide,
+      by simp only [IsLeast, lowerBounds, Set.mem_ofPred_eq]; decide⟩
