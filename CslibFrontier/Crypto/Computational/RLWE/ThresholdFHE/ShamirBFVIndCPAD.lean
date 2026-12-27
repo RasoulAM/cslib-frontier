@@ -8,11 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.BFV
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirCKKSIndCPAD
+public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
 public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
-import CslibFrontier.Foundations.Data.List.Forall2
 import CslibFrontier.Foundations.NumberTheory.Primality.Pratt
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
@@ -24,8 +24,7 @@ import Mathlib.Tactic.Linarith
 Formalizes adaptive `IND-CPA^D` statistical-simulation bounds, exact threshold decryption, and
 qualified-coalition threshold-necessity separation for 1-round `(k + 1)`-of-`n` Shamir threshold
 leveled BFV over `Negacyclic (ZMod q) d` (prime `q`, `k < n < q`, `Nat.Coprime n! t`), reusing
-`lagrangeQuot` from `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/ShamirCKKSIndCPAD.lean`,
-the `n!`-cleared threshold decryption core of
+`lagrangeQuot` and the `n!`-cleared threshold decryption core of
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Shamir.lean`, and the scale-invariant BFV
 multiplication/relinearization primitives of `CslibFrontier/Crypto/Computational/RLWE/BFV.lean`.
 Background: Shamir secret sharing [Shamir1979], integer Lagrange denominator clearing
@@ -571,9 +570,8 @@ theorem indCPADAdvantage_bfvShamirScheme_le {d t q k n : ℕ} [Fact q.Prime]
         shamirBFVEvalPlain P op (es.map fun e => if b then e.msg1 else e.msg0) by
           cases b <;> rfl]
     exact validShamirBFVPair_eval P hst.1 op _ _ (List.forall₂_map_left_iff.mpr
-      (List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr fun e he => by
-        obtain ⟨_, _, hgi⟩ := (List.mapM_eq_some_iff_forall₂.mp hmap).flip.exists_mem_of_mem he
-        exact hst.2 e (List.mem_of_getElem? hgi))))
+      (List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr fun e he =>
+        hst.2 e (mem_of_mapM_getElem? hmap e he))))
   · have hvp := hst.2 entry (List.mem_of_getElem? hidx)
     rw [show (if b then entry.msg1 else entry.msg0) = entry.msg0 by cases b <;> simp [heq]] at hvp
     match hm : entry.msg0, hc : entry.ct with
@@ -718,8 +716,6 @@ private theorem witShamirBFVPrime : Nat.Prime 2013265921 :=
       ⟨2013265921, 31, 3 :: 5 :: List.replicate 27 2⟩]
   Cslib.Pratt.prime_of_certifies (cert := cert) (by decide +kernel)
 
-private instance : Fact (Nat.Prime 2013265921) := ⟨witShamirBFVPrime⟩
-
 private def witShamirBFVParams : ShamirBFVParams 2 5 2013265921 1 3 where
   ht := by norm_num
   hkn := by norm_num
@@ -753,6 +749,7 @@ private example (secretLaw : PMF (Negacyclic ℤ 2))
       (Option (Negacyclic (ZMod 2013265921) 2 ×
         ((i : ↥(({0} : Finset (Fin 3)) ∩ witShamirBFVParams.S)) → Negacyclic ℤ 2))))
     (hA : DecQueryBounded A 1) :
+    let _hprime : Fact (Nat.Prime 2013265921) := ⟨witShamirBFVPrime⟩
     let s : Negacyclic ℤ 2 := Negacyclic.ofCoeffs ![1, -1]
     let r : Fin 2 → Shamir.Randomness
         (Shamir.zmodShamirParams witShamirBFVParams.hkn witShamirBFVParams.hnq) := fun _ _ => 7
@@ -789,7 +786,7 @@ private example (secretLaw : PMF (Negacyclic ℤ 2))
     indCPADAdvantage (bfvShamirScheme witShamirBFVParams {0, 1} secretLaw law)
       (bfvShamirQualifiedDistinguisher witShamirBFVParams {0, 1}
         witShamirBFVMsg1 witShamirBFVMsg2) = 1 := by
-  intro s r a crsA e pk c₁ c₂ law
+  intro _hprime s r a crsA e pk c₁ c₂ law
   have he : ∀ l : Fin 2, |e.coeffs l| ≤ (1 : ℤ) := fun l => by fin_cases l <;> decide
   have hpk : ValidShamirBFVKeys witShamirBFVParams pk s :=
     ⟨fun l => by fin_cases l <;> decide,
@@ -849,6 +846,7 @@ private example (secretLaw : PMF (Negacyclic ℤ 2))
 
 -- Degenerate boundary: `C = ∅`, `q_D = 0`.
 private example :
+    let _hprime : Fact (Nat.Prime 2013265921) := ⟨witShamirBFVPrime⟩
     let law := polyUniformPMF 2 1
     let A : INDCPADAdversary (Option (ShamirBFVMsg witShamirBFVParams))
         (Option (ℕ × Ciphertext 2 2013265921)) (ShamirBFVPublicKey 2 2013265921 4 ∅) ShamirBFVOp
@@ -858,7 +856,7 @@ private example :
     indCPADAdvantage (bfvShamirScheme witShamirBFVParams ∅ law law) A ≤
       indCPADSimAdvantage (bfvShamirScheme witShamirBFVParams ∅ law law)
         (bfvShamirIdealDec witShamirBFVParams ∅) A + 0 := by
-  intro law A
+  intro _hprime law A
   have hlaw : ∀ p ∈ law.support, ∀ l : Fin 2, |p.coeffs l| ≤ (1 : ℤ) :=
     fun p hp => (mem_support_polyUniformPMF 2 1 p).mp hp
   have hq : DecQueryBounded A 0 := fun _ => OracleComp.IsCostBounded.pure true 0

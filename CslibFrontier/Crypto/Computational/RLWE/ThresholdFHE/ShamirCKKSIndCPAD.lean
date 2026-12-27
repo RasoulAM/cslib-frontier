@@ -34,11 +34,9 @@ Background: Shamir secret sharing [Shamir1979], integer Lagrange denominator cle
 [AsharovJainLopezAltTromerVaikuntanathanWichs2012], CKKS approximate arithmetic
 [CheonKimKimSong2017], and `IND-CPA^D` for approximate HE [LiMicciancio2021].
 
-1. Exact integer Lagrange quotient (`lagrangeQuot`, `lagrangeInt_mul_lagrangeQuot`,
-   `abs_lagrangeQuot_le`): using `lagrangeNum_dvd_factorial` from `ThresholdFHE.Shamir`, the
-   integer `lagrangeQuot n S i := (n! / lagrangeNum n S i) * lagrangeDenom n S i` satisfies the
-   unconditional identity `lagrangeInt n S i * lagrangeQuot n S i = (n!) ^ 2` and
-   `|lagrangeQuot n S i| ≤ (n!) ^ 2`.
+1. Exact integer Lagrange quotient: reuses `lagrangeQuot`, `lagrangeInt_mul_lagrangeQuot`, and
+   `abs_lagrangeQuot_le` from `ThresholdFHE.Shamir` (`lagrangeInt n S i * lagrangeQuot n S i =
+   (n!) ^ 2` and `|lagrangeQuot n S i| ≤ (n!) ^ 2`).
 2. Single-honest-party Shamir flooding (`ckksShamirDecPMF`, `ckksShamirIdealDecPMF`,
    `ckksShamirDecPMF_coeff_error_le`, `closeTo_ckksShamirDec_ideal`): the combined decryption is
    paired with all corrupt participants' smudging coins `(e_sm i)_{i ∈ C ∩ S}`. For any honest
@@ -91,8 +89,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeQuot`: integer quotient with
-  `lagrangeInt n S i * lagrangeQuot n S i = (n!) ^ 2`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirDecPMF`,
   `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirIdealDecPMF`: real and plaintext-only flooded Shamir
   threshold CKKS decryption distributions.
@@ -111,9 +107,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeInt_mul_lagrangeQuot`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.abs_lagrangeQuot_le`: exact integer quotient identities and
-  bounds.
 * `Cslib.Crypto.RLWE.ThresholdFHE.ckksShamirDecPMF_coeff_error_le`,
   `Cslib.Crypto.RLWE.ThresholdFHE.closeTo_ckksShamirDec_ideal`: support error bounds and
   single-honest-party flooding.
@@ -151,39 +144,7 @@ open Cslib Cslib.Crypto.RLWE Cslib.Crypto.Protocols Cslib.Crypto.Protocols.Secre
 open Cslib.Crypto.RLWE.CKKSAndTFHE Cslib.Probability Cslib.Probability.PMF
 open scoped NNReal ENNReal
 
-/-! ### 1. Exact Integer Lagrange Quotient -/
-
-/-- Integer Lagrange quotient `(n! / lagrangeNum n S i) * lagrangeDenom n S i`, the exact integer
-cofactor of `lagrangeInt n S i` in `(n!) ^ 2`. -/
-@[expose] def lagrangeQuot (n : ℕ) (S : Finset (Fin n)) (i : Fin n) : ℤ :=
-  ((Nat.factorial n : ℤ) / ThresholdRSA.lagrangeNum n S i) * ThresholdRSA.lagrangeDenom n S i
-
-/-- Unconditional exact integer identity `lagrangeInt n S i * lagrangeQuot n S i = (n!) ^ 2`. -/
-theorem lagrangeInt_mul_lagrangeQuot (n : ℕ) (S : Finset (Fin n)) (i : Fin n) :
-    ThresholdRSA.lagrangeInt n S i * lagrangeQuot n S i = (Nat.factorial n : ℤ) ^ 2 := by
-  set F : ℤ := ((Nat.factorial n : ℕ) : ℤ)
-  set D := ThresholdRSA.lagrangeDenom n S i
-  set N := ThresholdRSA.lagrangeNum n S i
-  have hD : F / D * D = F := Int.ediv_mul_cancel (ThresholdRSA.lagrangeDenom_dvd_delta n S i)
-  have hN : F / N * N = F := Int.ediv_mul_cancel (lagrangeNum_dvd_factorial n S i)
-  calc ThresholdRSA.lagrangeInt n S i * lagrangeQuot n S i = (F / D * D) * (F / N * N) := by
-        rw [ThresholdRSA.lagrangeInt, lagrangeQuot]
-        ring
-    _ = F ^ 2 := by rw [hD, hN, sq]
-
-/-- Upper bound `|lagrangeQuot n S i| ≤ (n!) ^ 2`. -/
-theorem abs_lagrangeQuot_le (n : ℕ) (S : Finset (Fin n)) (i : Fin n) :
-    |lagrangeQuot n S i| ≤ ((Nat.factorial n ^ 2 : ℕ) : ℤ) := by
-  have hden : |ThresholdRSA.lagrangeDenom n S i| ≤ (Nat.factorial n : ℤ) :=
-    Int.le_of_dvd (Int.natCast_pos.mpr (Nat.factorial_pos n))
-      (by simpa only [Int.abs_eq_natAbs, Int.natAbs_dvd] using
-        ThresholdRSA.lagrangeDenom_dvd_delta n S i)
-  have hquo : |(Nat.factorial n : ℤ) / ThresholdRSA.lagrangeNum n S i| ≤ (Nat.factorial n : ℤ) :=
-    (Int.abs_ediv_le_abs _ _).trans (by simp)
-  rw [lagrangeQuot, abs_mul, Nat.cast_pow, sq]
-  exact mul_le_mul hquo hden (abs_nonneg _) (Int.natCast_nonneg _)
-
-/-! ### 2. Single-Honest-Party Shamir Threshold CKKS Flooding -/
+/-! ### 1. Single-Honest-Party Shamir Threshold CKKS Flooding -/
 
 private theorem abs_sum_lagrangeInt_smul_supp_le {d n B : ℕ} (S : Finset (Fin n))
     (e_sm : Fin n → Negacyclic ℤ d)
