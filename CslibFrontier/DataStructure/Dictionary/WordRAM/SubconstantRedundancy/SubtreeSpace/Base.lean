@@ -51,8 +51,9 @@ and alternate seed banks share one disjointness proof.
 
 * `rootPoolVal_add_eq`, `rootOff_shift`: `payloadBaseOffOf` endpoint of `rootPoolValSpan` and
   translation of canonical root-forest section offsets from `forestBitOff = 0`.
-* `nodeSpanWith_fit`, `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
-  `nodeSpan_leaf_nodeMeta_eq`, `offSpine_disj_subtree`: region containment for every node and
+* `nodeSpanWith_disjoint`, `nodeSpanWith_fit`, `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
+  `nodeSpan_leaf_nodeMeta_eq`, `offSpine_disj_subtree`: pairwise disjointness of distinct node
+  slots sharing a `CoreRegion`, region containment for every node and
   level-1 root slot, canonical `metaBitOff` and `leafSubBitOff` alignment of inner and leaf
   `nodeMeta` slots, and disjointness of `offSpineLayoutWith` from any footprint lifted along
   `subtreeLayoutWith`.
@@ -411,7 +412,9 @@ private theorem payload_slot_disj (h : ValidRegime U V n R p_min q_min p_max q_m
     exact ico_disj_of_sep (by omega)
   · exact stride_disj (by omega)
 
-private theorem nodeSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Distinct canonical `nodeSpanWith` slots for `2 ≤ ℓ ≤ depth` and `u < numNodes ℓ` occupying the
+same host `CoreRegion` have disjoint bit intervals. -/
+theorem nodeSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max q_max)
     {sp : CoreRegion} (hsp : sp = .seeds ∨ sp = .altSeeds)
     {ℓ₁ ℓ₂ u₁ u₂ : ℕ} {f₁ f₂ : NodeSlot}
     (h2₁ : 2 ≤ ℓ₁) (hd₁ : ℓ₁ ≤ (canonicalSchedule h).depth)
