@@ -979,6 +979,91 @@ example :
     wordDecrypt_of_isValidTagWord_eq_false _ _ _ _ _ _ 0 [] [] [true] [] (by decide),
     wordDecrypt_of_length_ne _ _ _ _ _ _ 0 [] [] [true, false] [] (by decide)⟩
 
+/-- Universal key-validation and boundary rejection witness for `MicciancioPeikertCCA.Word`:
+excludes all-zero `(zeroPK, zeroR)` from honest `wordKeyGen` support, forces `wordEncrypt` on
+`zeroPK` or wrong-length `pkWord` to collapse to `pure []` independently of `μ`, and forces
+`wordDecrypt` to reject zero width, empty `(rWord, pkWord)`, all-zero `pkWord`/`rWord`, and any
+nonempty suffix on `rWord` or `pkWord`. -/
+example (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool) (κ : ℕ)
+    (rWord pkWord tagWord ctWord extra : List Bool) (μ : Bool) :
+    let zeroPK := List.replicate (n κ * (1 + mbar κ + n κ * w κ) * w κ) false
+    let zeroR := List.replicate (mbar κ * (n κ * w κ)) false
+    (1 ≤ n κ → 1 ≤ w κ → (zeroPK, zeroR) ∉ (ProbComp.eval (wordKeyGen n mbar w κ)).support) ∧
+    wordEncrypt n mbar w η b1 fCoeffs κ zeroPK tagWord μ = pure [] ∧
+    wordDecrypt n mbar w η b1 fCoeffs κ zeroR zeroPK tagWord ctWord = none ∧
+    (1 ≤ mbar κ → 1 ≤ n κ → 1 ≤ w κ →
+      wordDecrypt n mbar w η b1 fCoeffs κ zeroR pkWord tagWord ctWord = none ∧
+      wordDecrypt n mbar w η b1 fCoeffs κ [] pkWord tagWord ctWord = none) ∧
+    (w κ = 0 → wordDecrypt n mbar w η b1 fCoeffs κ rWord pkWord tagWord ctWord = none) ∧
+    wordDecrypt n mbar w η b1 fCoeffs κ [] [] tagWord ctWord = none ∧
+    (rWord.length = mbar κ * (n κ * w κ) → extra ≠ [] →
+      wordDecrypt n mbar w η b1 fCoeffs κ (rWord ++ extra) pkWord tagWord ctWord = none) ∧
+    (pkWord.length = n κ * (1 + mbar κ + n κ * w κ) * w κ → extra ≠ [] →
+      wordDecrypt n mbar w η b1 fCoeffs κ rWord (pkWord ++ extra) tagWord ctWord = none ∧
+      wordEncrypt n mbar w η b1 fCoeffs κ (pkWord ++ extra) tagWord μ = pure []) := by
+  dsimp only
+  have hrep : ∀ (k : ℕ) (b : Bool), b ∈ List.replicate k false → b = false :=
+    fun _ _ hb => (List.mem_replicate.mp hb).2
+  have hnil : ∀ b ∈ ([] : List Bool), b = false := fun _ h => by cases h
+  refine ⟨fun hn hw hmem => ?_,
+    wordEncrypt_of_allFalse_pkWord _ _ _ _ _ _ _ _ _ _ (hrep _),
+    wordDecrypt_of_allFalse_pkWord _ _ _ _ _ _ _ _ _ _ _ (hrep _),
+    fun hmbar hn hw => ⟨wordDecrypt_of_allFalse_rWord _ _ _ _ _ _ _ _ _ _ _ hmbar hn hw (hrep _),
+      wordDecrypt_of_allFalse_rWord _ _ _ _ _ _ _ _ _ _ _ hmbar hn hw hnil⟩,
+    wordDecrypt_of_width_zero _ _ _ _ _ _ _ _ _ _ _,
+    wordDecrypt_of_allFalse_pkWord _ _ _ _ _ _ _ _ _ _ _ hnil,
+    fun hr hex => wordDecrypt_of_rWord_length_ne _ _ _ _ _ _ _ _ _ _ _
+      (by simp [hr, hex]),
+    fun hpk hex => ⟨wordDecrypt_of_pkWord_length_ne _ _ _ _ _ _ _ _ _ _ _
+        (by simp [hpk, hex]),
+      wordEncrypt_of_pkWord_length_ne _ _ _ _ _ _ _ _ _ _
+        (by simp [hpk, hex])⟩⟩
+  have htrue := (wordKeyGen_support_valid hn hw hmem).2.2.1
+  exact Bool.false_ne_true (hrep _ true htrue).symm
+
+/-- Concrete positive round-trip and negative key-tampering witness for `MicciancioPeikertCCA.Word`
+on the toy `n = 2` schedule at `κ = 0`: honest `wordKeyGen` support is nonempty, every honest key
+pair has canonical lengths and nonzero public/trapdoor words, and every honest ciphertext decrypts
+to `some μ` under `(keys.2, keys.1)` while `wordDecrypt` rejects `zeroR`, `[]`, `keys.2 ++ [false]`,
+and `keys.1 ++ [false]`. -/
+example :
+    let n : ℕ → ℕ := fun _ => 2
+    let mbar : ℕ → ℕ := fun κ => 4 * κ + 25
+    let w : ℕ → ℕ := fun κ => κ + 12
+    let η : ℕ → ℕ := fun _ => 1
+    let b1 : ℕ → ℕ := fun κ => κ + 4
+    let fCoeffs : ℕ → List Bool := fun _ => [true, true]
+    let zeroR := List.replicate (mbar 0 * (n 0 * w 0)) false
+    (ProbComp.eval (wordKeyGen n mbar w 0)).support.Nonempty ∧
+    ∀ keys ∈ (ProbComp.eval (wordKeyGen n mbar w 0)).support,
+      keys.1.length = n 0 * (1 + mbar 0 + n 0 * w 0) * w 0 ∧
+      keys.2.length = mbar 0 * (n 0 * w 0) ∧
+      true ∈ keys.1 ∧ true ∈ keys.2 ∧
+      ∀ μ : Bool,
+        (ProbComp.eval
+          (wordEncrypt n mbar w η b1 fCoeffs 0 keys.1 [true, false] μ)).support.Nonempty ∧
+        ∀ ctWord ∈ (ProbComp.eval
+            (wordEncrypt n mbar w η b1 fCoeffs 0 keys.1 [true, false] μ)).support,
+          wordDecrypt n mbar w η b1 fCoeffs 0 keys.2 keys.1 [true, false] ctWord = some μ ∧
+          wordDecrypt n mbar w η b1 fCoeffs 0 zeroR keys.1 [true, false] ctWord = none ∧
+          wordDecrypt n mbar w η b1 fCoeffs 0 [] keys.1 [true, false] ctWord = none ∧
+          wordDecrypt n mbar w η b1 fCoeffs 0 (keys.2 ++ [false]) keys.1 [true, false] ctWord =
+            none ∧
+          wordDecrypt n mbar w η b1 fCoeffs 0 keys.2 (keys.1 ++ [false]) [true, false] ctWord =
+            none := by
+  dsimp only
+  refine ⟨PMF.support_nonempty _, fun keys hkeys => ?_⟩
+  obtain ⟨hpkLen, hrLen, hpkT, hrT⟩ := wordKeyGen_support_valid (by decide) (by decide) hkeys
+  refine ⟨hpkLen, hrLen, hpkT, hrT (by decide), fun μ => ⟨PMF.support_nonempty _, fun ct hct =>
+    ⟨wordTagPKE_correct_valid rfl (polyOfBits_true_true ▸ irreducible_X_sq_add_X_add_one)
+        (concreteMargin 0) (by norm_num) hkeys (by decide) μ hct,
+      wordDecrypt_of_allFalse_rWord _ _ _ _ _ _ 0 _ _ _ _ (by decide) (by decide) (by decide)
+        (fun _ hb => (List.mem_replicate.mp hb).2),
+      wordDecrypt_of_allFalse_rWord _ _ _ _ _ _ 0 _ _ _ _ (by decide) (by decide) (by decide)
+        (fun _ hb => by cases hb),
+      wordDecrypt_of_rWord_length_ne _ _ _ _ _ _ 0 _ _ _ _ (by simp [hrLen]),
+      wordDecrypt_of_pkWord_length_ne _ _ _ _ _ _ 0 _ _ _ _ (by simp [hpkLen])⟩⟩⟩
+
 private noncomputable def resampleForger (OTS : WordSignatureScheme) : Forger := fun κ _ =>
   ProbOracleComp.sample do
     let keys ← OTS.keyGen κ

@@ -11,6 +11,8 @@ public import CslibFrontier.Crypto.Protocols.PKE.MicciancioPeikertCCA.Word.Inter
 public import CslibFrontier.Crypto.Protocols.PKE.TagCHK.Word
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Crypto.Game.HiddenBit
+import CslibFrontier.Probability.StatisticalDistance.BindBad
+import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 
@@ -29,7 +31,7 @@ namespace Cslib.Crypto.Protocols.MP12.WordInternal
 open Cslib Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.MP12
   Cslib.Crypto.LWE.Trapdoor Cslib.Probability Polynomial Turing.MultiTapeTM
 open Cslib.Encoding (undelimit dropDelimited)
-open scoped BigOperators _root_.Matrix WordInternal
+open scoped BigOperators NNReal ENNReal _root_.Matrix WordInternal
 
 /-! ### LWE word extraction and smudged challenge ciphertext -/
 
@@ -290,7 +292,8 @@ theorem eval_liftFunctionOracleComp_word {n mbar w η b1 : ℕ → ℕ} {fCoeffs
         fun h => hneq (congrArg Subtype.val h)
       have hdec := wordDecryptWithCore_eq (wordParams n mbar w η b1 fCoeffs κ) hw hdeg rfl hirr
         h0Coeffs (serializeTrapdoorBool Rbool) (serializePublicKey pk)
-        (undelimit req.2) (dropDelimited req.2) hvalid.1 hvalid.2
+        (undelimit req.2) (dropDelimited req.2) hvalid.1
+        (length_serializeTrapdoorBool Rbool) (length_serializePublicKey pk) hvalid.2
         (hH0.symm ▸ hunit_ne _ (decodeTag_ne_zero_of_isValidTagWord hvalid.1) hneq)
       simp only [hH0, decodePublicKey_serializePublicKey,
         decodeTrapdoor_serializeTrapdoorBool] at hdec
@@ -301,8 +304,68 @@ theorem eval_liftFunctionOracleComp_word {n mbar w η b1 : ℕ → ℕ} {fCoeffs
     by_cases hsame : (undelimit req.2 == tagWord) = true
     · simp [hsame]
     · rw [ite_eq_right hsame, wordDecryptWithCore_of_invalid _ _ _ _ _ _ _ _ _ _ _
-        ((not_and_or.mp hvalid).imp Bool.eq_false_iff.mpr id)]
+        (Or.inr ((not_and_or.mp hvalid).imp Bool.eq_false_iff.mpr fun h =>
+          Or.inr (Or.inr h)))]
       rfl
+
+/-- Two-phase oracle bridge equating `A.phase1` and `A.phase2` under `wordDecOracle` (for any
+challenge-ciphertext law matching `ctTypedLaw.map serializeCtBody`) with running `typedSelTagAdv`
+against the typed restricted `mp12DecryptWith` oracle. -/
+theorem eval_twoPhaseWordGame_eq {n mbar w η b1 : ℕ → ℕ} {fCoeffs : ℕ → List Bool}
+    {A : WordSelTagAdversary} {κ : ℕ} (hw : 1 ≤ w κ) (hdeg : (fCoeffs κ).length = n κ)
+    (hirr : Irreducible (polyOfBits (fCoeffs κ))) {tagWord st0 : List Bool}
+    (htag : isValidTagWord (n κ) tagWord = true)
+    (h0Coeffs : List ℕ) (H0 : _root_.Matrix (Fin (n κ)) (Fin (n κ)) (ZMod (2 ^ w κ)))
+    (hH0 : frdMatrixOfCols (w κ) (n κ) (frdCols (w κ) (flLift (w κ) (fCoeffs κ)) h0Coeffs) = H0)
+    (hunit_ne : ∀ u : Fin (n κ) → ZMod 2, u ≠ 0 → u ≠ decodeTag (n κ) tagWord →
+      IsUnit (H0 + frdMatrix (w κ) (polyOfBits (fCoeffs κ)) u))
+    (Rbool : _root_.Matrix (Fin (mbar κ)) (Fin (n κ) × Fin (w κ)) Bool)
+    (pk : PublicKey (n κ) (mbar κ) (w κ))
+    (ctWordLaw : Bool → PMF (List Bool))
+    (ctTypedLaw : Bool → PMF (CtBody (n κ) (mbar κ) (w κ)))
+    (hct : ∀ μ, ctWordLaw μ = (ctTypedLaw μ).map serializeCtBody) :
+    (ProbComp.eval ((OracleComp.interpret
+        (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
+          (wordDecOracle n mbar w η b1 fCoeffs κ h0Coeffs tagWord (serializeTrapdoorBool Rbool)
+            (serializePublicKey pk)))
+        (A.phase1 κ st0 (serializePublicKey pk))).run ())).bind (fun st1 =>
+      (PMF.uniformOfFintype Bool).bind fun μ =>
+        (ctWordLaw μ).bind fun ctWord =>
+          (ProbComp.eval ((OracleComp.interpret
+            (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m))
+              (wordDecOracle n mbar w η b1 fCoeffs κ h0Coeffs tagWord
+                (serializeTrapdoorBool Rbool) (serializePublicKey pk)))
+            (A.phase2 κ st1.1 ctWord)).run ())).bind fun μ' => PMF.pure (μ'.1 == μ)) =
+      (ProbComp.eval (((fun st1 => some (tagWord, st1)) <$>
+        liftFunctionOracleComp (n := n κ) (mbar := mbar κ) (w := w κ)
+          (A.phase1 κ st0 (serializePublicKey pk))).run fun q =>
+            pure (if q.1 = (⟨decodeTag (n κ) tagWord, decodeTag_ne_zero_of_isValidTagWord htag⟩ :
+                {u : Fin (n κ) → ZMod 2 // u ≠ 0})
+              then none else mp12DecryptWith (wordParams n mbar w η b1 fCoeffs κ) H0
+                (Rbool.map fun b => (b.toNat : ℤ)) pk q.1.val q.2))).bind fun st1 =>
+        (PMF.uniformOfFintype Bool).bind fun μ =>
+          (ctTypedLaw μ).bind fun ct =>
+            (ProbComp.eval ((match st1 with
+              | none => ProbOracleComp.sample ($ᵗ Bool)
+              | some pair => liftFunctionOracleComp (n := n κ) (mbar := mbar κ) (w := w κ)
+                  (A.phase2 κ pair.2 (serializeCtBody ct))).run fun q =>
+                  pure (if q.1 = (⟨decodeTag (n κ) tagWord,
+                      decodeTag_ne_zero_of_isValidTagWord htag⟩ :
+                        {u : Fin (n κ) → ZMod 2 // u ≠ 0})
+                    then none else mp12DecryptWith (wordParams n mbar w η b1 fCoeffs κ) H0
+                      (Rbool.map fun b => (b.toNat : ℤ)) pk q.1.val q.2))).bind fun μ' =>
+              PMF.pure (μ' == μ) := by
+  rw [ProbOracleComp.run_map, ProbComp.eval_map, PMF.bind_map,
+    eval_liftFunctionOracleComp_word hw hdeg hirr htag h0Coeffs H0 hH0 hunit_ne Rbool pk _,
+    PMF.bind_map]
+  dsimp only [Function.comp_def]
+  peel_binds st1 μ
+  rw [hct μ, PMF.bind_map]
+  dsimp only [Function.comp_def]
+  peel_binds ct
+  rw [eval_liftFunctionOracleComp_word hw hdeg hirr htag h0Coeffs H0 hH0 hunit_ne Rbool pk _,
+    PMF.bind_map]
+  rfl
 
 /-- Distribution of the binary trapdoor sampler in `wordParams`. -/
 theorem eval_trapS_wordParams (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ → List Bool) (κ : ℕ) :
@@ -327,5 +390,49 @@ theorem eval_mp12ErrS_wordParams (n mbar w η b1 : ℕ → ℕ) (fCoeffs : ℕ �
   simp only [mp12ErrS, wordParams, LWE.noiseLaw, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.bind_map, Function.comp_def]
   pmf_swap
+
+/-- Two continuations over uniform `(Abar, Rbool, uvec)` that agree whenever all three draws are
+nonzero are `3 / 2 ^ (n * w)`-close whenever `1 ≤ mbar`. -/
+theorem closeTo_nonzeroKeyTriple {n mbar w : ℕ} {β : Type} (hmbar : 1 ≤ mbar)
+    (f g : _root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)) →
+      _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool → (Fin n → ZMod (2 ^ w)) → PMF β)
+    (hgood : ∀ (Abar : _root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
+      (Rbool : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool)
+      (uvec : Fin n → ZMod (2 ^ w)),
+      Abar ≠ 0 → Rbool ≠ (_root_.Matrix.of fun _ _ => false) → uvec ≠ 0 →
+      f Abar Rbool uvec = g Abar Rbool uvec) :
+    CloseTo
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))).bind fun Abar =>
+        (PMF.uniformOfFintype (_root_.Matrix (Fin mbar) (Fin n × Fin w) Bool)).bind fun Rbool =>
+          (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).bind fun uvec => f Abar Rbool uvec)
+      ((PMF.uniformOfFintype (_root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))).bind fun Abar =>
+        (PMF.uniformOfFintype (_root_.Matrix (Fin mbar) (Fin n × Fin w) Bool)).bind fun Rbool =>
+          (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).bind fun uvec => g Abar Rbool uvec)
+      (((3 : ℝ≥0) / (2 ^ (n * w) : ℕ) : ℝ≥0) : ℝ≥0∞) := by
+  let zeroR : _root_.Matrix (Fin mbar) (Fin n × Fin w) Bool := _root_.Matrix.of fun _ _ => false
+  refine CloseTo.mono (CloseTo.bind_of_bad _ {0} fun Abar _ hA =>
+    CloseTo.bind_of_bad (PMF.uniformOfFintype (_root_.Matrix (Fin mbar) (Fin n × Fin w) Bool))
+      {zeroR} fun Rbool _ hR =>
+      CloseTo.bind_of_bad (δ := 0) _ {0} fun uvec _ hu => by
+        rw [hgood Abar Rbool uvec hA hR hu]
+        exact CloseTo.refl _) ?_
+  have hinv (K : ℕ) (hK : n * w ≤ K) :
+      ((2 ^ K : ℕ) : ℝ≥0∞)⁻¹ ≤ ((2 ^ (n * w) : ℕ) : ℝ≥0∞)⁻¹ :=
+    ENNReal.inv_le_inv.mpr (by exact_mod_cast Nat.pow_le_pow_right (by norm_num) hK)
+  simp only [PMF.toOuterMeasure_apply_singleton, PMF.uniformOfFintype_apply]
+  rw [Fintype.card_congr _root_.Matrix.of.symm, Fintype.card_congr _root_.Matrix.of.symm]
+  simp only [Fintype.card_fun, Fintype.card_prod, Fintype.card_fin, ZMod.card, Fintype.card_bool,
+    ← pow_mul, add_zero]
+  have h1 := hinv (w * mbar * n) (by
+    rw [mul_right_comm, mul_comm w]
+    exact Nat.le_mul_of_pos_right _ hmbar)
+  have h2 := hinv (n * w * mbar) (Nat.le_mul_of_pos_right _ hmbar)
+  have h3 := hinv (w * n) (by rw [mul_comm])
+  calc _ ≤ ((2 ^ (n * w) : ℕ) : ℝ≥0∞)⁻¹ + (((2 ^ (n * w) : ℕ) : ℝ≥0∞)⁻¹ +
+        ((2 ^ (n * w) : ℕ) : ℝ≥0∞)⁻¹) := add_le_add h1 (add_le_add h2 h3)
+    _ = 3 * ((2 ^ (n * w) : ℕ) : ℝ≥0∞)⁻¹ := by ring
+    _ = _ := by
+      rw [ENNReal.coe_div (by positivity), ENNReal.div_eq_inv_mul, mul_comm]
+      simp
 
 end Cslib.Crypto.Protocols.MP12.WordInternal
