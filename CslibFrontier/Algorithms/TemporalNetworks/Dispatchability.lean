@@ -97,6 +97,8 @@ There is no claim about running time, or about making a network dispatchable. Th
   schedule.
 * `Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_hasVeePaths`: a network is dispatchable
   exactly when it has vee-paths.
+* `Cslib.Algorithms.TemporalNetworks.isDispatchable_of_nonneg`: a network without negative entries
+  is dispatchable.
 * `Cslib.Algorithms.TemporalNetworks.isDispatchable_iff_strong`: checking all deadlines makes no
   difference.
 * `Cslib.Algorithms.TemporalNetworks.isDispatchable_tfae`: without cycles of zero-weight arcs,
@@ -1212,6 +1214,12 @@ theorem hasVeePaths_of_merge [Finite V] {rank : V → ℕ} (hr : ∀ u v, D u v 
   have := hd.le_walkWeight hr'
   rw [← hw] at this
   exact hle.trans (hrw.trans_le (by exact_mod_cast this))
+
+/-- A network without negative entries is dispatchable. -/
+theorem isDispatchable_of_nonneg [Finite V] (h : ∀ i j, 0 ≤ D i j) : IsDispatchable D :=
+  isDispatchable_iff_hasVeePaths.mpr <| hasVeePaths_of_merge (rank := fun _ => 0)
+    (fun u v h' => absurd h' (not_lt.mpr (h u v)))
+    fun _ v x _ e _ he _ h' => absurd h' (not_lt.mpr (by exact_mod_cast he ▸ h v x))
 
 end Merge
 

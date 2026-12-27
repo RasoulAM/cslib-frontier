@@ -228,20 +228,9 @@ private theorem isFeasiblePotential_zeros_iff {A : V → V → Prop} {s : V → 
   unfold zeros
   split_ifs with h <;> simp [h]
 
-/-- With zeros only, every path is a vee-path of weight `0`. -/
 private theorem isDispatchable_zeros [IsOrderedAddMonoid K] [Finite V] (A : V → V → Prop) :
-    IsDispatchable (zeros A : V → V → WithTop K) := by
-  have hw : ∀ a, (distanceGraph (zeros A : V → V → WithTop K)).weight a = 0 := fun a => by
-    have h := coe_distanceGraph_weight _ a
-    have ha : A a.val.1 a.val.2 := not_not.mp fun h => a.property (zeros_eq_top_iff.mpr h)
-    simp only [zeros, ha, ite_true] at h
-    exact_mod_cast h
-  have hz : ∀ p, (distanceGraph (zeros A : V → V → WithTop K)).walkWeight p = 0 := fun p => by
-    induction p with
-    | nil => rfl
-    | cons a p ih => rw [Cslib.Algorithms.ShortestPaths.ArcGraph.walkWeight_cons, hw, ih, add_zero]
-  exact isDispatchable_iff_hasVeePaths.mpr fun i j ⟨p, hp⟩ =>
-    ⟨[], p, hp, by simp, fun a _ => (hw a).ge, fun r _ => by rw [hz, hz]⟩
+    IsDispatchable (zeros A : V → V → WithTop K) :=
+  isDispatchable_of_nonneg fun i j => by unfold zeros; split_ifs <;> simp
 
 omit [LinearOrder K] in
 private theorem numEntries_zeros (A : V → V → Prop) :

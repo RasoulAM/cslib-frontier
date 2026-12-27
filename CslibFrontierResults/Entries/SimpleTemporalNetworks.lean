@@ -15,6 +15,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.LocalIncrementalPathConsistency
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalDecoupling
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalDispatchability
 import CslibFrontier.Algorithms.TemporalNetworks.MinimalNetwork
+import CslibFrontier.Algorithms.TemporalNetworks.NegativeTriangles
 import CslibFrontier.Algorithms.TemporalNetworks.RelativeDecoupling
 import CslibFrontier.Algorithms.TemporalNetworks.Rigidity
 import CslibFrontier.Algorithms.TemporalNetworks.SimpleTemporalNetwork
@@ -284,6 +285,37 @@ register_result "stn-minimum-dispatchable-merged" where
     (2016), not the controller of the source. The comparison with networks that keep simultaneous \
     time-points apart, and its proof, are not in the source. No algorithm is given for finding \
     the time-points to merge, and there is no claim about running time."
+
+register_result "stn-smallest-network-negative-triangles" where
+  title := "A smallest simple temporal network with the same schedules shows which arcs of a \
+    weighted tripartite graph are on a negative triangle"
+  topic := "graph algorithms"
+  original := true
+  sources := []
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.ne_top_iff_of_ncard_le,
+    Cslib.Algorithms.TemporalNetworks.hasNegTriangle_iff_exists_eq_top
+  ]
+  corollaries := [Cslib.Algorithms.TemporalNetworks.isDispatchable_triangleNetwork]
+  scope := "The correctness of a reduction from negative triangles to the smallest network with \
+    the same schedules. The network has one time-point for each vertex. Weights and bounds are \
+    integers, and arcs may be absent. The given network is dispatchable and has no uncertain \
+    durations, and the theorems hold whether or not the smallest network has to be \
+    dispatchable. No running time is proved: not for writing down the network, and not that a \
+    subcubic algorithm for smallest networks would give one for negative triangles or for \
+    all-pairs shortest paths. Background: Vassilevska Williams and Williams (2018; Theorem 1.1 of \
+    the conference version) show that the last two problems are equivalent in this respect; \
+    they do not consider temporal networks. Theorem 4 of Aho, Garey and Ullman (1972) reduces \
+    transitive closure to transitive reduction in this way, without weights."
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Opus 5.6), 2026-12-27, at commit 1f5d85977db5725e6ab38f6bf5d3cb887ad6647a, recorded \
+    on #23492 \
+    (https://github.com/cslib-community/cslib-frontier/pull/23492#issuecomment-8130193710). It \
+    compared the background claims with both papers and checked the statements by hand. It did \
+    not build the code. The agent had suggested changes to an earlier version. After the check, \
+    the theorems lost the hypotheses on the size of the weights, except that the shifted weights \
+    between the last two parts are nonnegative."
 
 register_result "hunsberger-temporal-decoupling" where
   title := "A simple temporal network can be split between agents exactly when it has a schedule, \

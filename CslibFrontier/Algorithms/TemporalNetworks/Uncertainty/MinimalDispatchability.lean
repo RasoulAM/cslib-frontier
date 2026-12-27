@@ -1651,14 +1651,11 @@ private theorem exists_isPart_size_add_one (h : N.size ≠ 0) :
 omit [DecidableEq V] in
 /-- If all times are the same, every network is dispatchable. -/
 private theorem isDispatchable_of_subsingleton [Finite V] [Subsingleton G]
-    (D : V → V → WithTop G) : TemporalNetworks.IsDispatchable D := by
-  have h₀ : ∀ i j, ¬ D i j < 0 := fun i j => not_lt.mpr <| by
+    (D : V → V → WithTop G) : TemporalNetworks.IsDispatchable D :=
+  isDispatchable_of_nonneg fun i j => by
     cases D i j with
     | top => exact le_top
     | coe a => exact_mod_cast (Subsingleton.elim 0 a).le
-  exact isDispatchable_iff_hasVeePaths.mpr <| hasVeePaths_of_merge (rank := fun _ => 0)
-    (fun u v h => absurd h (h₀ u v))
-    fun _ v x _ e _ he _ h => absurd (he ▸ (by exact_mod_cast h) : D v x < 0) (h₀ v x)
 
 /-- `IsDispatchable.isIrredundant_iff` in the direction that has content, if there is more than one
 time. -/

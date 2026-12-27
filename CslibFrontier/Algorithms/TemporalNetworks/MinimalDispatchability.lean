@@ -968,11 +968,8 @@ private example : IsDispatchable cycle ∧ IsDispatchable star ∧
       (distanceGraph (erase D i j)).IsFeasiblePotential (fun _ => True) (fun k => (s k : ℤ)) ∧
       ¬ (distanceGraph D).IsFeasiblePotential (fun _ => True) (fun k => (s k : ℤ)) := by
   have nonneg : ∀ D ∈ [cycle, star], ∀ i j, 0 ≤ D i j := by decide
-  have dispatchable : ∀ D ∈ [cycle, star], IsDispatchable D := fun D hD =>
-    isDispatchable_iff_hasVeePaths.mpr <| hasVeePaths_of_merge (rank := fun _ => 0)
-      (fun u v h => absurd h (not_lt.mpr (nonneg D hD u v)))
-      (fun _ v x _ e _ he _ h => absurd h (not_lt.mpr (by exact_mod_cast he ▸ nonneg D hD v x)))
-  refine ⟨dispatchable _ (by simp), dispatchable _ (by simp), fun s => ?_, ?_⟩
+  refine ⟨isDispatchable_of_nonneg (nonneg _ (by simp)), isDispatchable_of_nonneg
+    (nonneg _ (by simp)), fun s => ?_, ?_⟩
   · simp only [isFeasiblePotential_distanceGraph_iff, Fin.forall_fin_succ, cycle, star]
     simp
     omega
