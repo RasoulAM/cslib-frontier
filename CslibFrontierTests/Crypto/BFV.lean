@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Crypto.Computational.RLWE.BFV.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
+import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.BitonicSort
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Concrete
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -35,6 +36,9 @@ External-module witnesses for `CslibFrontier.Crypto.Computational.RLWE.BFV`:
 4. **Failing-instance nonvacuity for `RLWE.BFV.CircularSecure`** (`not_circularSecure_zeroNoise`):
    refutes `CircularSecure` at `d = 1, q = 2, b = 1, ℓ = 1` with zero secret and zero noise via an
    explicit strict-PPT distinguisher achieving constant advantage `1 / 2`.
+5. **Packed SIMD BFV bitonic sorting** (`section SlotBatchingBitonicSortWitnesses`): closed
+   `m = 2, t = 17, ζ = 9, q = 2 ^ 249, b = 1, ℓ = 249` witness (`q % 17 = 2 ≠ 0`) sorting reversed
+   pairs `![5, 2]` and `![7, 1]` simultaneously in one ciphertext.
 -/
 
 set_option linter.privateModule false
@@ -769,5 +773,156 @@ private def checkScaledMultiKeyBGVMul (ℓ : ℕ) : Bool :=
 #guard !checkScaledMultiKeyBGVMul 1
 
 end MultiKeyRelinScaling
+
+section SlotBatchingBitonicSortWitnesses
+
+open Cslib.Crypto.RLWE.SlotBatching Cslib.BitonicSort ForMathlib.Polynomial.FiniteFieldCompare
+
+private theorem bfvWit_mod : 2 ^ 249 % 17 = 2 := by
+  rw [show (249 : ℕ) = 4 * 62 + 1 by norm_num, pow_add, pow_mul]
+  norm_num [Nat.mul_mod, Nat.pow_mod]
+
+private theorem bfvMulNoise17_le {B₁ B₂ C₁ C₂ : ℕ} (h1 : B₁ ≤ C₁) (h2 : B₂ ≤ C₂)
+    (hC₁ : C₁ ≤ 2 ^ 120) (hC₂ : C₂ ≤ 2 ^ 120) :
+    mulNoise (2 ^ 2) 17 (2 ^ 249) 1 249 1 1 B₁ B₂ ≤ 268 * (C₁ + C₂) + 2040 := by
+  have hprod : ((17 : ℚ) / ((2 ^ 249 : ℕ) : ℚ)) * ((2 ^ 2 : ℚ) * B₁ * B₂) ≤ 1 := by
+    rw [div_mul_eq_mul_div, div_le_one (by positivity)]
+    have h249 : (2 ^ 249 : ℕ) = 512 * (2 ^ 120 * 2 ^ 120) := by
+      rw [show (512 : ℕ) = 2 ^ 9 by norm_num, ← Nat.pow_add, ← Nat.pow_add]
+    exact_mod_cast (Nat.mul_le_mul_left 17 (Nat.mul_le_mul (Nat.mul_le_mul_left 4 (h1.trans hC₁))
+      (h2.trans hC₂))).trans (by nlinarith)
+  have hq : tensorNoiseBound (2 ^ 2) 17 (2 ^ 249) 1 B₁ B₂ ≤
+      ((268 * (C₁ + C₂) + 1040 : ℕ) : ℚ) := by
+    dsimp only [tensorNoiseBound, scaledProdNoiseBound]
+    rw [bfvWit_mod]
+    push_cast
+    nlinarith [show (B₁ : ℚ) + B₂ ≤ C₁ + C₂ by exact_mod_cast Nat.add_le_add h1 h2]
+  exact (Nat.add_le_add (Nat.floor_le_of_le hq) le_rfl).trans (by norm_num)
+
+private theorem bfvPowNoise17_le {Bd : ℕ} (hBd : Bd ≤ 2 ^ 16) :
+    ∀ n : ℕ, n ≤ 16 → bfvPowNoise (2 ^ 2) 17 (2 ^ 249) 1 249 1 1 Bd n ≤
+      2 ^ (16 + 20 * Nat.log2 n)
+  | 0, _ => by
+    conv_lhs => rw [bfvPowNoise.eq_1, WellFounded.Nat.fix_eq]
+    norm_num
+  | 1, _ => by
+    conv_lhs => rw [bfvPowNoise.eq_1, WellFounded.Nat.fix_eq]
+    exact hBd.trans (Nat.pow_le_pow_right two_pos (by omega))
+  | n + 2, hn => by
+    have hstep {a b : ℕ} (hab : b ≤ a) (ha : 11 ≤ a) :
+        268 * (2 ^ a + 2 ^ b) + 2040 ≤ 2 ^ (a + 10) := by
+      nlinarith [Nat.pow_le_pow_right two_pos hab,
+        le_trans (by norm_num : 2040 ≤ 2 ^ 11) (Nat.pow_le_pow_right two_pos ha),
+        show 2 ^ (a + 10) = 1024 * 2 ^ a by rw [Nat.pow_add, mul_comm]]
+    have hlg : Nat.log2 (n + 2) = Nat.log2 ((n + 2) / 2) + 1 := by
+      conv_lhs => rw [Nat.log2_def]
+      simp
+    have hlg_le := Nat.lt_succ_iff.mp ((Nat.log2_lt (by omega : (n + 2) / 2 ≠ 0)).mpr
+      (by omega : (n + 2) / 2 < 2 ^ 4))
+    have hih := bfvPowNoise17_le hBd ((n + 2) / 2) (by omega)
+    have hsq := (bfvMulNoise17_le hih hih (Nat.pow_le_pow_right two_pos (by omega))
+      (Nat.pow_le_pow_right two_pos (by omega))).trans (hstep le_rfl (by omega))
+    conv_lhs => rw [bfvPowNoise.eq_1, WellFounded.Nat.fix_eq]
+    dsimp only
+    simp only [← bfvPowNoise.eq_1]
+    split_ifs
+    · exact hsq.trans (Nat.pow_le_pow_right two_pos (by omega))
+    · exact ((bfvMulNoise17_le hsq hBd (Nat.pow_le_pow_right two_pos (by omega))
+        (by norm_num)).trans (hstep (by omega) (by omega))).trans_eq (congrArg (2 ^ ·) (by omega))
+
+private theorem bfvOddSum17_le {Bd M : ℕ}
+    (hpow : ∀ n, n ≤ 16 → bfvPowNoise (2 ^ 2) 17 (2 ^ 249) 1 249 1 1 Bd n ≤ M) :
+    ∀ n, n ≤ 8 → bfvOddSumNoise (2 ^ 2) 17 (2 ^ 249) 1 249 1 1 Bd (signPolyCoeff 17) n ≤
+      n * (16 * M + 34)
+  | 0, _ => by simp [bfvOddSumNoise]
+  | n + 1, hn => by
+    rw [bfvOddSumNoise]
+    split_ifs
+    · exact (bfvOddSum17_le hpow n (by omega)).trans (Nat.mul_le_mul_right _ (by omega))
+    · dsimp only [bfvScalarMulNoise]
+      rw [bfvWit_mod, add_assoc]
+      have hcv := Nat.le_of_lt_succ (ZMod.val_lt (signPolyCoeff 17 n))
+      have := Nat.mul_le_mul hcv (hpow (2 * n + 1) (by omega))
+      exact (Nat.add_le_add (bfvOddSum17_le hpow n (by omega))
+        (by omega : _ ≤ 16 * M + 34)).trans_eq (Nat.succ_mul n (16 * M + 34)).symm
+
+private theorem bfvStage17_lt :
+    2 * (17 * slotBitonicSortBFVNoise 2 17 (2 ^ 249) 1 249 1 1 1 + (2 ^ 249 % 17) * (17 - 1)) <
+      2 ^ 249 := by
+  set Bd := partnerCtBFVNoise 2 17 (2 ^ 249) 1 249 1 1 + 1 + 2
+  have hBd : Bd ≤ 2 ^ 16 := by simp [Bd, partnerCtBFVNoise]
+  have hpow (n : ℕ) (hn16 : n ≤ 16) : bfvPowNoise (2 ^ 2) 17 (2 ^ 249) 1 249 1 1 Bd n ≤ 2 ^ 96 :=
+    (bfvPowNoise17_le hBd n hn16).trans (Nat.pow_le_pow_right two_pos (by
+      rcases Nat.eq_zero_or_pos n with rfl | hpos
+      · simp
+      · linarith [Nat.lt_succ_iff.mp ((Nat.log2_lt hpos.ne').mpr (by omega : n < 2 ^ 5))]))
+  have hlt : bfvLtNoise (2 ^ 2) 17 (2 ^ 249) 1 249 1 1 1
+      (partnerCtBFVNoise 2 17 (2 ^ 249) 1 249 1 1) ≤ 2 ^ 109 := by
+    dsimp only [bfvLtNoise, bfvSignNoise, bfvScalarMulNoise]
+    rw [bfvWit_mod, show (17 - 1) / 2 = 8 from rfl, show 17 - 1 = 16 from rfl]
+    have hv := Nat.le_of_lt_succ (ZMod.val_lt (2 : ZMod 17)⁻¹)
+    nlinarith [show ((2 : ZMod 17)⁻¹.val - 1) * 2 ≤ 30 by omega, bfvOddSum17_le hpow 8 le_rfl,
+      hpow 16 le_rfl, le_trans (by norm_num : 274 ≤ 2 ^ 9)
+        (Nat.pow_le_pow_right two_pos (by omega : 9 ≤ 96)),
+      show (2 ^ 109 : ℕ) = 2 ^ 13 * 2 ^ 96 by rw [← Nat.pow_add]]
+  have hsel : 2 ^ 2 * (17 / 2) * (bfvLtNoise (2 ^ 2) 17 (2 ^ 249) 1 249 1 1 1
+      (partnerCtBFVNoise 2 17 (2 ^ 249) 1 249 1 1) + 2) + 2 ≤ 2 ^ 115 := by
+    nlinarith [show (2 ^ 115 : ℕ) = 64 * 2 ^ 109 by ring,
+      Nat.pow_le_pow_right two_pos (by omega : 7 ≤ 109)]
+  rw [slotBitonicSortBFVNoise, show numBitonicLayers (2 - 1) = 1 by decide]
+  dsimp only [slotBitonicRunBFVNoise, slotBitonicStageBFVNoise, bfvSelectNoise]
+  rw [bfvWit_mod]
+  have hout := bfvMulNoise17_le hsel hBd (Nat.pow_le_pow_right two_pos (by omega))
+    (Nat.pow_le_pow_right two_pos (by omega))
+  exact lt_of_le_of_lt (by nlinarith [Nat.pow_le_pow_right two_pos (by omega : 16 ≤ 115),
+    show (2 ^ 129 : ℕ) = 2 ^ 14 * 2 ^ 115 by rw [← Nat.pow_add]] : _ ≤ 2 ^ 129)
+    (Nat.pow_lt_pow_right one_lt_two (by norm_num))
+
+-- W1b: Closed packed BFV bitonic sort at `m = 2, t = 17, ζ = 9, q = 2 ^ 249, b = 1, ℓ = 249`
+-- (`q % 17 = 2 ≠ 0`), sorting reversed pairs `![5, 2]` and `![7, 1]` simultaneously.
+private example :
+    letI : Fact (Nat.Prime 17) := ⟨by decide⟩
+    let q := 2 ^ 249
+    let hprim : IsPrimitiveRoot (9 : ZMod 17) (2 * 2 ^ 2) :=
+      negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide)
+    let s : Negacyclic ℤ (2 ^ 2) := Negacyclic.negacyclicX
+    let a : Negacyclic (ZMod q) (2 ^ 2) := Negacyclic.ofCoeffs ![3, 5, 7, 11]
+    let e : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![1, 0, -1, 1]
+    let rlk : KeySwitchKey (2 ^ 2) q 249 := kskEncrypt 1 (castPoly s) (castPoly s ^ 2)
+      (fun _ => a) (fun _ => e)
+    let rotF (r : Fin (2 - 1)) : KeySwitchKey (2 ^ 2) q 249 :=
+      kskEncrypt 1 (castPoly s)
+        (galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) (castPoly s))
+        (fun _ => a) (fun _ => e)
+    let rotB (r : Fin (2 - 1)) : KeySwitchKey (2 ^ 2) q 249 :=
+      kskEncrypt 1 (castPoly s)
+        (galoisAutomorph (5 ^ (2 ^ 1 - 2 ^ r.val)) (Odd.pow odd_five) (castPoly s))
+        (fun _ => a) (fun _ => e)
+    let u : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := fun row col =>
+      if row.val = 0 then (![5, 2] : Fin 2 → ZMod 17) col
+      else (![7, 1] : Fin 2 → ZMod 17) col
+    let ct := BFV.encrypt 17 (castPoly s) a e ((batchEquiv (m := 2) (by decide) 9 hprim).symm u)
+    let dec := batchEquiv (m := 2) (by decide) 9 hprim
+      (BFV.decrypt 17 (castPoly s)
+        (slotBitonicSortBFV (by decide) 9 hprim 1 249 rlk rotF rotB true ct))
+    q % 17 ≠ 0 ∧ ∀ col : Fin 2, dec 0 col = (![2, 5] : Fin 2 → ZMod 17) col ∧
+      dec 1 col = (![1, 7] : Fin 2 → ZMod 17) col := by
+  have : Fact (Nat.Prime 17) := ⟨by decide⟩
+  intro q hprim s a e rlk rotF rotB u ct dec
+  have he : ∀ i : Fin (2 ^ 2), |e.coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> decide
+  have hs : ∀ i : Fin (2 ^ 2), |s.coeffs i| ≤ (1 : ℕ) := fun i => by
+    fin_cases i <;> simp [s, Negacyclic.negacyclicX]
+  have hsort (row : Fin 2) (col : Fin (2 ^ 2 / 2)) :=
+    bfv_batchEquiv_decrypt_slotBitonicSort (m := 2) (t := 17) (q := q) (by decide) 9 hprim
+      1 249 1 1 1 true s rlk (fun _ => e) rotF rotB (fun _ _ => e) (fun _ _ => e)
+      (fun _ => le_rfl) (fun _ => hs) (fun _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ => he)
+      (fun _ _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ => isKSK_kskEncrypt _ _ _ _ _)
+      (fun _ _ _ => he) (fun _ _ _ => he) ct u e (phase_encrypt 17 _ a e _) he
+      bfvStage17_lt row (fun _ c => by fin_cases row <;> fin_cases c <;> decide) col
+  exact ⟨(bfvWit_mod : q % 17 = 2).symm ▸ (by decide : 2 ≠ 0), fun col =>
+    ⟨(hsort 0 col).trans (by fin_cases col <;> decide),
+     (hsort 1 col).trans (by fin_cases col <;> decide)⟩⟩
+
+end SlotBatchingBitonicSortWitnesses
 
 end CslibFrontierTests.Crypto.BFV
