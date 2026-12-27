@@ -7,9 +7,12 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.CKKS
+public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Embedding
+public import CslibFrontier.Crypto.Computational.RLWE.Tensor
+public import CslibFrontier.Foundations.Data.ZMod.ModulusSwitch
 public import CslibFrontier.Init
 
+import CslibFrontier.Crypto.Computational.RLWE.CKKS
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
@@ -68,8 +71,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.isConjInvariant_sub`, `Cslib.Crypto.RLWE.CKKS.isConjInvariant_neg`,
   `Cslib.Crypto.RLWE.CKKS.isConjInvariant_mul`, `Cslib.Crypto.RLWE.CKKS.isConjInvariant_smul`,
   and `Cslib.Crypto.RLWE.CKKS.isConjInvariant_castPoly`.
-* `Cslib.Crypto.RLWE.CKKS.ciPack`, `Cslib.Crypto.RLWE.CKKS.ciUnpack`,
-  `Cslib.Crypto.RLWE.CKKS.ciPackPow`: materialized compact packing and unpacking, with unfolding
+* `Cslib.Crypto.RLWE.CKKS.ciPack`, `Cslib.Crypto.RLWE.CKKS.ciUnpack`: materialized compact packing
+  and unpacking over `Negacyclic R (n * 2)` (defeq to `2 ^ (m + 1)` at `n = 2 ^ m`), with unfolding
   lemmas `Cslib.Crypto.RLWE.CKKS.ciPack_coeffs`, `Cslib.Crypto.RLWE.CKKS.ciUnpack_apply`,
   `Cslib.Crypto.RLWE.CKKS.ciUnpack_ciPack`, and `Cslib.Crypto.RLWE.CKKS.ciPack_coeffs_mid`.
 * `Cslib.Crypto.RLWE.CKKS.ciEncode`, `Cslib.Crypto.RLWE.CKKS.ciDecode`: symmetric conjugate-
@@ -96,6 +99,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.isConjInvariant_iff_embedInt_im_eq_zero`,
   `Cslib.Crypto.RLWE.CKKS.abs_embedInt_ciEncode_sub_le`,
   `Cslib.Crypto.RLWE.CKKS.abs_ciDecode_ciEncode_sub_le`.
+* `Cslib.Crypto.RLWE.CKKS.ciDecomp_apply`,
+  `Cslib.Crypto.RLWE.CKKS.ciDecomp_abs_le`,
+  `Cslib.Crypto.RLWE.CKKS.ciDecomp_recompose`.
 * `Cslib.Crypto.RLWE.CKKS.ciAdd_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ciRescale_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ciMulRescale_phase_and_error_le`,
@@ -226,30 +232,31 @@ theorem isConjInvariant_iff_coeffs {R : Type*} [CommRing R] {d : ℕ} (hd : d �
       rw [hfin] at h
       rw [h, hc j hj, neg_neg]
 
-/-- Materialized compact packing of `n` coefficients into a degree-`2 * n` conjugate-invariant
-negacyclic polynomial (`0 ↦ c 0`, `1 ≤ i < n ↦ c i`, `n ↦ 0`, `n < i < 2 * n ↦ -c (2 * n - i)`).
--/
+/-- Materialized compact packing of `n` coefficients into a degree-`n * 2` conjugate-invariant
+negacyclic polynomial (`0 ↦ c 0`, `1 ≤ i < n ↦ c i`, `n ↦ 0`, `n < i < n * 2 ↦ -c (n * 2 - i)`).
+Since `2 ^ (m + 1)` is definitionally `2 ^ m * 2`, `ciPack (2 ^ m)` targets `Negacyclic R
+(2 ^ (m + 1))` directly without casts. -/
 @[expose] def ciPack {R : Type*} [Neg R] [Zero R] (n : ℕ) (c : Fin n → R) :
-    Negacyclic R (2 * n) :=
+    Negacyclic R (n * 2) :=
   Negacyclic.ofCoeffs
-    (Vector.ofFn fun i : Fin (2 * n) =>
+    (Vector.ofFn fun i : Fin (n * 2) =>
       if h : i.val < n then c ⟨i.val, h⟩
       else if h2 : i.val = n then 0
-      else -c ⟨2 * n - i.val, by omega⟩).get
+      else -c ⟨n * 2 - i.val, by omega⟩).get
 
-/-- Materialized unpacking of the first `n` coefficients of a degree-`2 * n` polynomial. -/
-@[expose] def ciUnpack {R : Type*} (n : ℕ) (p : Negacyclic R (2 * n)) : Fin n → R :=
+/-- Materialized unpacking of the first `n` coefficients of a degree-`n * 2` polynomial. -/
+@[expose] def ciUnpack {R : Type*} (n : ℕ) (p : Negacyclic R (n * 2)) : Fin n → R :=
   (Vector.ofFn fun i : Fin n => p.coeffs ⟨i.val, by omega⟩).get
 
 @[simp] theorem ciPack_coeffs {R : Type*} [Neg R] [Zero R] (n : ℕ) (c : Fin n → R)
-    (i : Fin (2 * n)) :
+    (i : Fin (n * 2)) :
     (ciPack n c).coeffs i =
       if h : i.val < n then c ⟨i.val, h⟩
       else if h2 : i.val = n then 0
-      else -c ⟨2 * n - i.val, by omega⟩ :=
+      else -c ⟨n * 2 - i.val, by omega⟩ :=
   Vector.getElem_ofFn i.isLt
 
-@[simp] theorem ciUnpack_apply {R : Type*} (n : ℕ) (p : Negacyclic R (2 * n)) (i : Fin n) :
+@[simp] theorem ciUnpack_apply {R : Type*} (n : ℕ) (p : Negacyclic R (n * 2)) (i : Fin n) :
     ciUnpack n p i = p.coeffs ⟨i.val, by omega⟩ :=
   Vector.getElem_ofFn i.isLt
 
@@ -263,39 +270,39 @@ theorem ciPack_coeffs_mid {R : Type*} [Neg R] [Zero R] {n : ℕ} (hn : n ≠ 0) 
   simp [ciPack_coeffs]
 
 theorem isConjInvariant_ciPack {R : Type*} [CommRing R] {n : ℕ} (hn : n ≠ 0) (c : Fin n → R) :
-    IsConjInvariant (by omega : 2 * n ≠ 0) (ciPack n c) := by
+    IsConjInvariant (by omega : n * 2 ≠ 0) (ciPack n c) := by
   rw [isConjInvariant_iff_coeffs]
   intro i hi
   have hil := i.isLt
   simp only [ciPack_coeffs]
   by_cases h1 : i.val < n
-  · have h2 : ¬ 2 * n - i.val < n := by omega
-    have h3 : ¬ 2 * n - i.val = n := by omega
+  · have h2 : ¬ n * 2 - i.val < n := by omega
+    have h3 : ¬ n * 2 - i.val = n := by omega
     rw [dite_eq_right h2, dite_eq_right h3, dite_eq_left h1]
     exact congrArg Neg.neg (congrArg c (Fin.ext (Nat.sub_sub_self (by omega))))
   · by_cases h2 : i.val = n
-    · have h3 : ¬ 2 * n - i.val < n := by omega
-      have h4 : 2 * n - i.val = n := by omega
+    · have h3 : ¬ n * 2 - i.val < n := by omega
+      have h4 : n * 2 - i.val = n := by omega
       rw [dite_eq_right h3, dite_eq_left h4, dite_eq_right h1, dite_eq_left h2, neg_zero]
-    · have h3 : 2 * n - i.val < n := by omega
+    · have h3 : n * 2 - i.val < n := by omega
       rw [dite_eq_left h3, dite_eq_right h1, dite_eq_right h2, neg_neg]
 
 /-- `ciPack` inverts `ciUnpack` on any conjugate-invariant polynomial with vanishing middle
 coefficient (valid over arbitrary commutative rings, including `ZMod q` for even `q`). -/
 theorem ciPack_ciUnpack_of_mid {R : Type*} [CommRing R] {n : ℕ} (hn : n ≠ 0)
-    {p : Negacyclic R (2 * n)} (hp : IsConjInvariant (by omega : 2 * n ≠ 0) p)
+    {p : Negacyclic R (n * 2)} (hp : IsConjInvariant (by omega : n * 2 ≠ 0) p)
     (hmid : p.coeffs ⟨n, by omega⟩ = 0) :
     ciPack n (ciUnpack n p) = p := by
-  have hc := (isConjInvariant_iff_coeffs (by omega : 2 * n ≠ 0) p).mp hp
+  have hc := (isConjInvariant_iff_coeffs (by omega : n * 2 ≠ 0) p).mp hp
   ext i
   simp only [ciPack_coeffs, ciUnpack_apply]
   split_ifs with h1 h2
   · rfl
   · exact (Fin.ext h2 : i = ⟨n, by omega⟩) ▸ hmid.symm
   · have hil := i.isLt
-    have hne : 2 * n - i.val ≠ 0 := by omega
-    have h := hc ⟨2 * n - i.val, by omega⟩ hne
-    have hfin : (⟨2 * n - (2 * n - i.val), by omega⟩ : Fin (2 * n)) = i :=
+    have hne : n * 2 - i.val ≠ 0 := by omega
+    have h := hc ⟨n * 2 - i.val, by omega⟩ hne
+    have hfin : (⟨n * 2 - (n * 2 - i.val), by omega⟩ : Fin (n * 2)) = i :=
       Fin.ext (Nat.sub_sub_self (by omega))
     rw [hfin] at h
     exact h.symm
@@ -303,12 +310,12 @@ theorem ciPack_ciUnpack_of_mid {R : Type*} [CommRing R] {n : ℕ} (hn : n ≠ 0)
 /-- `ciPack` inverts `ciUnpack` on any conjugate-invariant polynomial over a ring without
 nonzero `2`-torsion (such as `ℤ`, `ℝ`, `ℂ`, or `ZMod q` for odd `q`). -/
 theorem ciPack_ciUnpack {R : Type*} [CommRing R] {n : ℕ} (hn : n ≠ 0)
-    (h2 : ∀ x : R, 2 * x = 0 → x = 0) {p : Negacyclic R (2 * n)}
-    (hp : IsConjInvariant (by omega : 2 * n ≠ 0) p) :
+    (h2 : ∀ x : R, 2 * x = 0 → x = 0) {p : Negacyclic R (n * 2)}
+    (hp : IsConjInvariant (by omega : n * 2 ≠ 0) p) :
     ciPack n (ciUnpack n p) = p := by
   refine ciPack_ciUnpack_of_mid hn hp (h2 _ ?_)
-  have hc := (isConjInvariant_iff_coeffs (by omega : 2 * n ≠ 0) p).mp hp ⟨n, by omega⟩ hn
-  have hfin : (⟨2 * n - n, by omega⟩ : Fin (2 * n)) = ⟨n, by omega⟩ :=
+  have hc := (isConjInvariant_iff_coeffs (by omega : n * 2 ≠ 0) p).mp hp ⟨n, by omega⟩ hn
+  have hfin : (⟨n * 2 - n, by omega⟩ : Fin (n * 2)) = ⟨n, by omega⟩ :=
     Fin.ext (by dsimp only; omega)
   rw [hfin] at hc
   calc 2 * p.coeffs ⟨n, by omega⟩
@@ -318,7 +325,7 @@ theorem ciPack_ciUnpack {R : Type*} [CommRing R] {n : ℕ} (hn : n ≠ 0)
 
 /-- `ZMod q` specialization of `ciPack_ciUnpack` for odd moduli `q`. -/
 theorem ciPack_ciUnpack_zmod_odd {n q : ℕ} (hn : n ≠ 0) (hq : Odd q)
-    {p : Negacyclic (ZMod q) (2 * n)} (hp : IsConjInvariant (by omega : 2 * n ≠ 0) p) :
+    {p : Negacyclic (ZMod q) (n * 2)} (hp : IsConjInvariant (by omega : n * 2 ≠ 0) p) :
     ciPack n (ciUnpack n p) = p := by
   refine ciPack_ciUnpack hn (fun x hx => ?_) hp
   obtain ⟨k, rfl⟩ := hq
@@ -328,98 +335,41 @@ theorem ciPack_ciUnpack_zmod_odd {n q : ℕ} (hn : n ≠ 0) (hq : Odd q)
       push_cast; ring, Nat.cast_add, ZMod.natCast_self, zero_add, Nat.cast_one]
   rwa [← mul_assoc, hunit, one_mul] at hmul
 
-/-- Materialized compact packing targeting degree `2 ^ (m + 1)` directly without dependent casts.
--/
-@[expose] def ciPackPow {R : Type*} [Neg R] [Zero R] (m : ℕ) (c : Fin (2 ^ m) → R) :
-    Negacyclic R (2 ^ (m + 1)) :=
-  Negacyclic.ofCoeffs
-    (Vector.ofFn fun i : Fin (2 ^ (m + 1)) =>
-      if h : i.val < 2 ^ m then c ⟨i.val, h⟩
-      else if h2 : i.val = 2 ^ m then 0
-      else -c ⟨2 ^ (m + 1) - i.val,
-        by have := Nat.lt_of_lt_of_eq i.isLt (pow_succ' 2 m); omega⟩).get
-
-@[simp] private theorem ciPackPow_coeffs {R : Type*} [Neg R] [Zero R] (m : ℕ)
-    (c : Fin (2 ^ m) → R) (i : Fin (2 ^ (m + 1))) :
-    (ciPackPow m c).coeffs i =
-      if h : i.val < 2 ^ m then c ⟨i.val, h⟩
-      else if h2 : i.val = 2 ^ m then 0
-      else -c ⟨2 ^ (m + 1) - i.val,
-        by have := Nat.lt_of_lt_of_eq i.isLt (pow_succ' 2 m); omega⟩ :=
-  Vector.getElem_ofFn i.isLt
-
-private theorem ciPackPow_mid {R : Type*} [Neg R] [Zero R] (m : ℕ) (c : Fin (2 ^ m) → R) :
-    (ciPackPow m c).coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
-  simp [ciPackPow_coeffs]
-
-private theorem isConjInvariant_ciPackPow {R : Type*} [CommRing R] (m : ℕ)
-    (c : Fin (2 ^ m) → R) :
-    IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (ciPackPow m c) := by
-  rw [isConjInvariant_iff_coeffs]
-  intro i hi
-  simp only [ciPackPow_coeffs]
-  have h2m : 2 ^ (m + 1) = 2 * 2 ^ m := pow_succ' 2 m
-  split_ifs with h1 h2 h3 h4 <;> try omega
-  · simp
-  · simp
-  · exact congrArg Neg.neg (congrArg c (Fin.ext (by dsimp only; omega)))
-
-private theorem ciPackPow_ciUnpackPow {R : Type*} [CommRing R] (m : ℕ)
-    {p : Negacyclic R (2 ^ (m + 1))}
-    (hp : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) p)
-    (hmid : p.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0) :
-    ciPackPow m (fun i : Fin (2 ^ m) => p.coeffs ⟨i.val, by rw [pow_succ']; omega⟩) = p := by
-  have hc := (isConjInvariant_iff_coeffs (pow_ne_zero (m + 1) two_ne_zero) p).mp hp
-  ext i
-  simp only [ciPackPow_coeffs]
-  split_ifs with h1 h2
-  · rfl
-  · exact (Fin.ext h2 : i = ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩) ▸
-      hmid.symm
-  · have hlt := i.isLt
-    have h2m : 2 ^ (m + 1) = 2 * 2 ^ m := pow_succ' 2 m
-    have hpos := Nat.two_pow_pos m
-    have h := hc ⟨2 ^ (m + 1) - i.val, by omega⟩ (by dsimp only; omega)
-    have hfin : (⟨2 ^ (m + 1) - (2 ^ (m + 1) - i.val), by omega⟩ :
-        Fin (2 ^ (m + 1))) = i := Fin.ext (by dsimp only; omega)
-    rw [hfin] at h
-    exact h.symm
-
-private theorem ciPackPow_add {R : Type*} [AddCommGroup R] (m : ℕ) (a b : Fin (2 ^ m) → R) :
-    ciPackPow m (a + b) = ciPackPow m a + ciPackPow m b := by
+private theorem ciPack_add {R : Type*} [AddCommGroup R] (n : ℕ) (a b : Fin n → R) :
+    ciPack n (a + b) = ciPack n a + ciPack n b := by
   apply Negacyclic.ext
   funext i
-  simp only [ciPackPow_coeffs, coeffs_add, Pi.add_apply]
+  simp only [ciPack_coeffs, coeffs_add, Pi.add_apply]
   split_ifs <;> abel
 
-private theorem ciPackPow_sub {R : Type*} [AddCommGroup R] (m : ℕ) (a b : Fin (2 ^ m) → R) :
-    ciPackPow m (a - b) = ciPackPow m a - ciPackPow m b := by
+private theorem ciPack_sub {R : Type*} [AddCommGroup R] (n : ℕ) (a b : Fin n → R) :
+    ciPack n (a - b) = ciPack n a - ciPack n b := by
   apply Negacyclic.ext
   funext i
-  simp only [ciPackPow_coeffs, coeffs_sub, Pi.sub_apply]
+  simp only [ciPack_coeffs, coeffs_sub, Pi.sub_apply]
   split_ifs <;> abel
 
-private theorem ciPackPow_smul {R : Type*} [CommRing R] (m : ℕ) (r : R) (a : Fin (2 ^ m) → R) :
-    ciPackPow m (r • a) = r • ciPackPow m a := by
+private theorem ciPack_smul {R : Type*} [CommRing R] (n : ℕ) (r : R) (a : Fin n → R) :
+    ciPack n (r • a) = r • ciPack n a := by
   apply Negacyclic.ext
   funext i
-  simp only [ciPackPow_coeffs, coeffs_smul, Pi.smul_apply, smul_eq_mul]
+  simp only [ciPack_coeffs, coeffs_smul, Pi.smul_apply, smul_eq_mul]
   split_ifs <;> ring
 
-private theorem mapPoly_ciPackPow {R S : Type*} [CommRing R] [CommRing S] (f : R →+* S) (m : ℕ)
-    (a : Fin (2 ^ m) → R) :
-    mapPoly f (ciPackPow m a) = ciPackPow m (fun i => f (a i)) := by
+private theorem mapPoly_ciPack {R S : Type*} [CommRing R] [CommRing S] (f : R →+* S) (n : ℕ)
+    (a : Fin n → R) :
+    mapPoly f (ciPack n a) = ciPack n (fun i => f (a i)) := by
   apply Negacyclic.ext
   funext i
-  simp only [coeffs_mapPoly, ciPackPow_coeffs]
+  simp only [coeffs_mapPoly, ciPack_coeffs]
   split_ifs <;> simp
 
-private theorem ciPackPow_sum {R : Type*} [AddCommGroup R] {ι : Type*} (s : Finset ι) (m : ℕ)
-    (f : ι → Fin (2 ^ m) → R) :
-    ∑ k ∈ s, ciPackPow m (f k) = ciPackPow m (fun i => ∑ k ∈ s, f k i) := by
+private theorem ciPack_sum {R : Type*} [AddCommGroup R] {ι : Type*} (s : Finset ι) (n : ℕ)
+    (f : ι → Fin n → R) :
+    ∑ k ∈ s, ciPack n (f k) = ciPack n (fun i => ∑ k ∈ s, f k i) := by
   apply Negacyclic.ext
   funext i
-  simp only [coeffs_sum, Finset.sum_apply, ciPackPow_coeffs]
+  simp only [coeffs_sum, Finset.sum_apply, ciPack_coeffs]
   split_ifs <;> simp [Finset.sum_neg_distrib]
 
 private theorem mul_mid_eq_zero {R : Type*} [CommRing R] (m : ℕ)
@@ -572,12 +522,12 @@ theorem isConjInvariant_iff_embedInt_im_eq_zero {m : ℕ} (p : Negacyclic ℤ (2
 
 /-- Symmetric conjugate-invariant encoding of `2 ^ m` real slots into `Negacyclic ℤ (2 ^ (m + 1))`
 by rounding only the `2 ^ m` compact coefficients of `(canonicalEmbedRealEquiv (m + 1)).symm` and
-packing via `ciPackPow`, guaranteeing exact `IsConjInvariant` even at half-integer ties. -/
+packing via `ciPack`, guaranteeing exact `IsConjInvariant` even at half-integer ties. -/
 noncomputable def ciEncode (m : ℕ) (Δ : ℝ) (x : Fin (2 ^ m) → ℝ) : Negacyclic ℤ (2 ^ (m + 1)) :=
   let z : Fin (2 ^ (m + 1) / 2) → ℂ := fun j =>
     (x ⟨j.val, Nat.lt_of_lt_of_eq j.isLt (two_pow_succ_div_two m)⟩ : ℂ)
   let r : Negacyclic ℝ (2 ^ (m + 1)) := (canonicalEmbedRealEquiv (Nat.succ_pos m)).symm z
-  ciPackPow m fun i => round (Δ * r.coeffs ⟨i.val, by rw [pow_succ']; omega⟩)
+  ciPack (2 ^ m) fun i => round (Δ * r.coeffs ⟨i.val, by rw [pow_succ]; omega⟩)
 
 /-- Conjugate-invariant real-part decoding of `2 ^ m` real slots from
 `Negacyclic ℤ (2 ^ (m + 1))`. -/
@@ -588,12 +538,12 @@ noncomputable def ciDecode (m : ℕ) (Δ : ℝ) (p : Negacyclic ℤ (2 ^ (m + 1)
 theorem isConjInvariant_ciEncode (m : ℕ) (Δ : ℝ) (x : Fin (2 ^ m) → ℝ) :
     IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (ciEncode m Δ x) := by
   unfold ciEncode
-  exact isConjInvariant_ciPackPow m _
+  exact isConjInvariant_ciPack (Nat.two_pow_pos m).ne' _
 
 private theorem ciEncode_mid (m : ℕ) (Δ : ℝ) (x : Fin (2 ^ m) → ℝ) :
-    (ciEncode m Δ x).coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
+    (ciEncode m Δ x).coeffs ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0 := by
   unfold ciEncode
-  exact ciPackPow_mid m _
+  exact ciPack_coeffs_mid (Nat.two_pow_pos m).ne' _
 
 /-- Unscaled `ciEncode` embedding error bound: `‖σ(ciEncode m Δ x) j - Δ * x j‖ ≤ (d - 1) / 2`,
 strictly sharper than `d / 2` because the middle coefficient `2 ^ m` vanishes identically. -/
@@ -623,9 +573,9 @@ theorem abs_embedInt_ciEncode_sub_le (m : ℕ) (Δ : ℝ) (x : Fin (2 ^ m) → �
   let err := mapPoly (Int.castRingHom ℝ) (ciEncode m Δ x) - Δ • r
   have hcoeff_bd (k : Fin (2 ^ (m + 1))) :
       |err.coeffs k| ≤ if k.val = 2 ^ m then 0 else (1 : ℝ) / 2 := by
-    change |(ciPackPow m fun i => round (Δ * r.coeffs ⟨i.val, by omega⟩)).coeffs k -
-      Δ * r.coeffs k| ≤ _
-    rw [ciPackPow_coeffs]
+    rw [show err.coeffs k =
+      ((ciPack (2 ^ m) fun i => round (Δ * r.coeffs ⟨i.val, by omega⟩)).coeffs
+        ⟨k.val, by rw [← pow_succ]; exact k.isLt⟩ : ℝ) - Δ * r.coeffs k from rfl, ciPack_coeffs]
     rcases lt_trichotomy k.val (2 ^ m) with h1 | h2' | h3
     · rw [dite_eq_left h1, ite_eq_right h1.ne, abs_sub_comm]
       exact abs_sub_round _
@@ -638,10 +588,11 @@ theorem abs_embedInt_ciEncode_sub_le (m : ℕ) (Δ : ℝ) (x : Fin (2 ^ m) → �
         (⟨2 ^ (m + 1) - (2 ^ (m + 1) - k.val), by omega⟩ : Fin _) = k)] at hc
       let v := r.coeffs ⟨2 ^ (m + 1) - k.val, by omega⟩
       rw [dite_eq_right (not_lt.mpr h3.le), dite_eq_right h3.ne', ite_eq_right h3.ne', hc,
+        congrArg r.coeffs (Fin.ext (by dsimp only; omega) :
+          (⟨2 ^ m * 2 - k.val, by omega⟩ : Fin _) = ⟨2 ^ (m + 1) - k.val, by omega⟩),
         show ((-(round (Δ * v)) : ℤ) : ℝ) - Δ * -v = Δ * v - round (Δ * v) by push_cast; ring]
       exact abs_sub_round _
-  let j' : Fin (2 ^ (m + 1) / 2) :=
-    ⟨j.val, Nat.lt_of_lt_of_eq j.isLt (two_pow_succ_div_two m).symm⟩
+  let j' : Fin (2 ^ (m + 1) / 2) := ⟨j.val, Nat.lt_of_lt_of_eq j.isLt (two_pow_succ_div_two m).symm⟩
   let mid : Fin (2 ^ (m + 1)) := ⟨2 ^ m, by omega⟩
   have hsub : embedInt hd (ciEncode m Δ x) j' - (Δ : ℂ) * (x j : ℂ) =
       canonicalEmbed (2 ^ (m + 1)) hd (mapPoly Complex.ofRealHom err) j' := by
@@ -653,12 +604,11 @@ theorem abs_embedInt_ciEncode_sub_le (m : ℕ) (Δ : ℝ) (x : Fin (2 ^ m) → �
     (Finset.sum_le_sum fun k _ => by
       simpa only [coeffs_mapPoly, Complex.ofRealHom_eq_coe, Complex.norm_real,
         Real.norm_eq_abs] using hcoeff_bd k).trans_eq <| by
-      rw [← Finset.sum_erase_add _ _ (Finset.mem_univ mid),
-        Finset.sum_congr rfl fun k hk =>
-          ite_eq_right fun h => (Finset.mem_erase.mp hk).1 (Fin.ext h)]
+      rw [← Finset.sum_erase_add _ _ (Finset.mem_univ mid), Finset.sum_congr rfl fun k hk =>
+        ite_eq_right fun h => (Finset.mem_erase.mp hk).1 (Fin.ext h)]
       simp [mid, Finset.card_erase_of_mem (Finset.mem_univ mid), div_eq_mul_inv]
   dsimp only
-  rw [show (embedInt hd (ciEncode m Δ x) j').re - Δ * x j =
+  rw [show ((embedInt hd (ciEncode m Δ x) j').re - Δ * x j) =
     (embedInt hd (ciEncode m Δ x) j' - (Δ : ℂ) * (x j : ℂ)).re by simp]
   exact (Complex.abs_re_le_norm _).trans (hsub ▸ (norm_canonicalEmbed_le_sum _ hd _ j').trans hsum)
 
@@ -683,21 +633,22 @@ theorem abs_ciDecode_ciEncode_sub_le (m : ℕ) {Δ : ℝ} (hΔ : 0 < Δ) (x : Fi
 
 /-- Compact conjugate-invariant CKKS ciphertext storing `2 ^ m` mask and `2 ^ m` body coefficients
 (`2 * 2 ^ m` elements of `ZMod q`) for `2 ^ m` real slots. -/
-structure CICiphertext (m q : ℕ) where
+@[ext] structure CICiphertext (m q : ℕ) where
   /-- Compact mask coefficients `c_0, …, c_{2 ^ m - 1}`. -/
   mask : Fin (2 ^ m) → ZMod q
   /-- Compact body coefficients `c_0, …, c_{2 ^ m - 1}`. -/
   body : Fin (2 ^ m) → ZMod q
 
 /-- Zero-noise lift of a compact `CICiphertext m q` to a conjugate-invariant
-`Ciphertext (2 ^ (m + 1)) q` (materialized via `ciPackPow`). -/
+`Ciphertext (2 ^ (m + 1)) q` (materialized via `ciPack`). -/
 @[expose] def ciToRLWE {m q : ℕ} (ct : CICiphertext m q) : Ciphertext (2 ^ (m + 1)) q :=
-  ⟨ciPackPow m ct.mask, ciPackPow m ct.body⟩
+  ⟨ciPack (2 ^ m) ct.mask, ciPack (2 ^ m) ct.body⟩
 
 /-- Compact conjugate-invariant approximate real decryption using secret `s : Fin (2 ^ m) → ℤ`. -/
 noncomputable def ciDecrypt (m : ℕ) {q : ℕ} (Δ : ℝ) (s : Fin (2 ^ m) → ℤ)
     (ct : CICiphertext m q) (j : Fin (2 ^ m)) : ℝ :=
-  (decrypt (pow_ne_zero (m + 1) two_ne_zero) Δ (castPoly (ciPackPow m s)) (ciToRLWE ct)
+  (decrypt (pow_ne_zero (m + 1) two_ne_zero) Δ
+    (castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)) (ciToRLWE ct)
     ⟨j.val, by rw [two_pow_succ_div_two]; exact j.isLt⟩).re
 
 /-- Computable homomorphic addition of compact conjugate-invariant ciphertexts. -/
@@ -723,59 +674,70 @@ into `ℓ` conjugate-invariant integer polynomials with vanishing middle coeffic
   let maskB := 2 ^ b
   (Vector.ofFn fun j : Fin ℓ =>
     let basePow := 2 ^ (j.val * b)
-    ciPackPow m fun i => ((((c i).val / basePow) % maskB : ℕ) : ℤ)).get
+    ciPack (2 ^ m) fun i => ((((c i).val / basePow) % maskB : ℕ) : ℤ)).get
 
-@[simp] private theorem ciDecomp_apply {m q : ℕ} (b ℓ : ℕ) (c : Fin (2 ^ m) → ZMod q)
+/-- Coefficientwise unfolding lemma for `ciDecomp`. -/
+@[simp] theorem ciDecomp_apply {m q : ℕ} (b ℓ : ℕ) (c : Fin (2 ^ m) → ZMod q)
     (j : Fin ℓ) :
-    ciDecomp b ℓ c j = ciPackPow m fun i => ((((c i).val / 2 ^ (j.val * b)) % 2 ^ b : ℕ) : ℤ) :=
+    ciDecomp b ℓ c j =
+      ciPack (2 ^ m) fun i => ((((c i).val / 2 ^ (j.val * b)) % 2 ^ b : ℕ) : ℤ) :=
   Vector.getElem_ofFn j.isLt
 
-private theorem ciDecomp_abs_le {m q : ℕ} (b ℓ : ℕ) (c : Fin (2 ^ m) → ZMod q)
+private theorem abs_ciPack_coeffs_le {n : ℕ} (c : Fin n → ℤ) (B : ℕ)
+    (hc : ∀ k, |c k| ≤ (B : ℤ)) (i : Fin (n * 2)) :
+    |(ciPack n c).coeffs i| ≤ (B : ℤ) := by
+  rw [ciPack_coeffs]
+  split_ifs
+  · exact hc _
+  · rw [abs_zero]
+    exact Int.natCast_nonneg _
+  · rw [abs_neg]
+    exact hc _
+
+/-- Every coefficient of every `ciDecomp` digit polynomial lies in `[-(2 ^ b - 1), 2 ^ b - 1]`. -/
+theorem ciDecomp_abs_le {m q : ℕ} (b ℓ : ℕ) (c : Fin (2 ^ m) → ZMod q)
     (j : Fin ℓ) (i : Fin (2 ^ (m + 1))) :
     |(ciDecomp b ℓ c j).coeffs i| ≤ ((2 ^ b - 1 : ℕ) : ℤ) := by
-  have hd (k : Fin (2 ^ m)) :
-      |((((c k).val / 2 ^ (j.val * b)) % 2 ^ b : ℕ) : ℤ)| ≤ ((2 ^ b - 1 : ℕ) : ℤ) := by
-    rw [abs_of_nonneg (Int.natCast_nonneg _)]
-    exact_mod_cast Nat.le_sub_one_of_lt (Nat.mod_lt _ (pow_pos two_pos b))
-  have hd_mid : ∀ i : Fin (2 ^ (m + 1)),
-      |(ciDecomp b ℓ c j).coeffs i| ≤ ((2 ^ b - 1 : ℕ) : ℤ) := fun i => by
-    simp only [ciDecomp_apply, ciPackPow_coeffs]
-    split_ifs
-    · exact hd _
-    · rw [abs_zero]
-      exact Int.natCast_nonneg _
-    · rw [abs_neg]
-      exact hd _
-  exact hd_mid i
+  rw [ciDecomp_apply]
+  refine abs_ciPack_coeffs_le _ (2 ^ b - 1) (fun k => ?_) ⟨i.val, by rw [← pow_succ]; exact i.isLt⟩
+  rw [abs_of_nonneg (Int.natCast_nonneg _)]
+  exact_mod_cast Nat.le_sub_one_of_lt (Nat.mod_lt _ (pow_pos two_pos b))
 
-private theorem ciDecomp_recompose {m q : ℕ} [NeZero q] (b ℓ : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
+/-- Exact base-`2 ^ b` recomposition of `ciDecomp` into `ciPack (2 ^ m) c` when `q ≤ 2 ^ (ℓ * b)`.
+-/
+theorem ciDecomp_recompose {m q : ℕ} [NeZero q] (b ℓ : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
     (c : Fin (2 ^ m) → ZMod q) :
     ∑ j : Fin ℓ, (2 ^ (j.val * b) : ZMod q) • castPoly (ciDecomp b ℓ c j) =
-      ciPackPow m c := by
-  have hrec := polyDecomp_recompose b ℓ hq (ciPackPow m c)
+      ciPack (2 ^ m) c := by
+  have hrec := polyDecomp_recompose b ℓ hq (ciPack (2 ^ m) c)
   have hcast : ∀ j : Fin ℓ,
-      (2 ^ (j.val * b) : ZMod q) • castPoly (ciDecomp b ℓ c j) =
-        ciPackPow m (fun i =>
-          (2 ^ (j.val * b) : ZMod q) * ((((c i).val / 2 ^ (j.val * b)) % 2 ^ b : ℕ) : ZMod q)) :=
+      (2 ^ (j.val * b) : ZMod q) • castPoly (d := 2 ^ m * 2) (ciDecomp b ℓ c j) =
+        ciPack (2 ^ m) (fun i =>
+          (2 ^ (j.val * b) : ZMod q) *
+            ((((c i).val / 2 ^ (j.val * b)) % 2 ^ b : ℕ) : ZMod q)) :=
     fun j => by
-      simp only [ciDecomp_apply, castPoly, mapPoly_ciPackPow, ← ciPackPow_smul]
+      rw [ciDecomp_apply, castPoly, mapPoly_ciPack, ← ciPack_smul]
       congr 1
       funext i
       simp only [Pi.smul_apply, smul_eq_mul, Int.coe_castRingHom, Int.cast_natCast]
-  simp_rw [hcast, ciPackPow_sum]
+  change ∑ j : Fin ℓ,
+    (2 ^ (j.val * b) : ZMod q) • castPoly (d := 2 ^ m * 2) (ciDecomp b ℓ c j) =
+    ciPack (2 ^ m) c
+  simp_rw [hcast]
+  rw [ciPack_sum]
   ext i
-  simp only [ciPackPow_coeffs]
-  have h2m : 2 ^ (m + 1) = 2 * 2 ^ m := pow_succ' 2 m
+  simp only [ciPack_coeffs]
+  have h2m : 2 ^ m * 2 = 2 * 2 ^ m := Nat.mul_comm _ _
   have hil := i.isLt
   split_ifs with h1 h2
   · have hi := congrArg (fun p => p.coeffs ⟨i.val, i.isLt⟩) hrec
-    simpa only [ciPackPow_coeffs, h1, ↓reduceDIte, coeffs_sum, Finset.sum_apply, coeffs_smul,
+    simpa only [ciPack_coeffs, h1, ↓reduceDIte, coeffs_sum, Finset.sum_apply, coeffs_smul,
       Pi.smul_apply, smul_eq_mul, castPoly, coeffs_mapPoly, coeffs_polyDecomp,
       Int.coe_castRingHom, Int.cast_natCast] using hi
   · rfl
-  · have hlt : 2 ^ (m + 1) - i.val < 2 ^ m := by omega
-    have hi := congrArg (fun p => p.coeffs ⟨2 ^ (m + 1) - i.val, by omega⟩) hrec
-    simpa only [ciPackPow_coeffs, hlt, ↓reduceDIte, coeffs_sum, Finset.sum_apply, coeffs_smul,
+  · have hlt : 2 ^ m * 2 - i.val < 2 ^ m := by omega
+    have hi := congrArg (fun p => p.coeffs ⟨2 ^ m * 2 - i.val, by omega⟩) hrec
+    simpa only [ciPack_coeffs, hlt, ↓reduceDIte, coeffs_sum, Finset.sum_apply, coeffs_smul,
       Pi.smul_apply, smul_eq_mul, castPoly, coeffs_mapPoly, coeffs_polyDecomp,
       Int.coe_castRingHom, Int.cast_natCast] using congrArg Neg.neg hi
 
@@ -797,8 +759,7 @@ private theorem ciKeySwitch_spec {m q ℓ : ℕ} [NeZero q] (b B_ksk : ℕ) (hq 
     let hd := pow_ne_zero (m + 1) two_ne_zero
     let mid : Fin (2 ^ (m + 1)) := ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩
     let dR : ℝ := (2 ^ (m + 1) : ℕ)
-    let a : Fin (2 ^ m) → ZMod q :=
-      (Vector.ofFn fun i : Fin (2 ^ m) => ct.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get
+    let a := ciUnpack (2 ^ m) ct.mask
     let u := ciDecomp b ℓ a
     IsConjInvariant hd (∑ j, castPoly (q := q) (u j) * (ksk.entries j).mask) ∧
     IsConjInvariant hd (∑ j, castPoly (q := q) (u j) * (ksk.entries j).body) ∧
@@ -807,21 +768,20 @@ private theorem ciKeySwitch_spec {m q ℓ : ℕ} [NeZero q] (b B_ksk : ℕ) (hq 
     (keySwitchWith ksk u ct).phase sP = ct.phase tP - castPoly (q := q) (u ⬝ᵥ e_ksk) ∧
     (∀ j, ‖embedInt hd (u ⬝ᵥ e_ksk) j‖ ≤
       dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) := by
-  let a : Fin (2 ^ m) → ZMod q :=
-    (Vector.ofFn fun i : Fin (2 ^ m) => ct.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get
+  let a := ciUnpack (2 ^ m) ct.mask
   let u := ciDecomp b ℓ a
-  have hu_ci (j : Fin ℓ) : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (u j) := by
-    simp only [u, ciDecomp_apply]; exact isConjInvariant_ciPackPow m _
+  have hu_ci (j : Fin ℓ) : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (u j) :=
+    Eq.mpr (congrArg (IsConjInvariant _) (ciDecomp_apply b ℓ a j))
+      (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' _)
   have hu_mid (j : Fin ℓ) : (u j).coeffs
-      ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
-    simp only [u, ciDecomp_apply]; exact ciPackPow_mid m _
+      ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0 := by
+    rw [show u j = ciPack (2 ^ m) _ from ciDecomp_apply b ℓ a j]
+    exact ciPack_coeffs_mid (Nat.two_pow_pos m).ne' _
   have hcm (j : Fin ℓ) : (castPoly (q := q) (u j)).coeffs
-      ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
-    simp [u, ciDecomp_apply, castPoly]
-  have ha_pack : ciPackPow m a = ct.mask := by
-    rw [show a = fun i : Fin (2 ^ m) => ct.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩ from
-      funext fun i => Vector.getElem_ofFn i.isLt]
-    exact ciPackPow_ciUnpackPow m hm_ci hm_mid
+      ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0 := by
+    simp only [castPoly, coeffs_mapPoly, hu_mid j, map_zero]
+  have ha_pack : ciPack (2 ^ m) a = ct.mask :=
+    ciPack_ciUnpack_of_mid (Nat.two_pow_pos m).ne' hm_ci hm_mid
   have hsw := phase_keySwitchWith (fun j : Fin ℓ => (2 ^ (j.val * b) : ZMod q))
     sP tP ksk u (fun j => castPoly (q := q) (e_ksk j)) hksk ct
   rw [show ∑ j : Fin ℓ, (2 ^ (j.val * b) : ZMod q) • castPoly (q := q) (u j) = ct.mask by
@@ -850,33 +810,27 @@ matching `Cslib.Crypto.RLWE.relin`) followed by compact rescaling from `q` to `q
 @[expose] def ciMulRescale {m : ℕ} (q q' b ℓ : ℕ) (rlk : KeySwitchKey (2 ^ (m + 1)) q ℓ)
     (ct₁ ct₂ : CICiphertext m q) : CICiphertext m q' :=
   let t := tensorMul (ciToRLWE ct₁) (ciToRLWE ct₂)
-  let c2 : Fin (2 ^ m) → ZMod q :=
-    (Vector.ofFn fun i : Fin (2 ^ m) => t.c2.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get
+  let c2 := ciUnpack (2 ^ m) t.c2
   let u := (Vector.ofFn (ciDecomp b ℓ c2)).get
   let rel := materializeCiphertext (⟨-t.c1, t.c0⟩ - keySwitchWith rlk u ⟨t.c2, 0⟩)
-  ciRescale q q'
-    ⟨(Vector.ofFn fun i : Fin (2 ^ m) => rel.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get,
-     (Vector.ofFn fun i : Fin (2 ^ m) => rel.body.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get⟩
+  ciRescale q q' ⟨ciUnpack (2 ^ m) rel.mask, ciUnpack (2 ^ m) rel.body⟩
 
 /-- Computable compact rotation by `r` real slots (`τ_{5 ^ r}`) using compact `ciDecomp` gadget
 decomposition and `keySwitchWith`. -/
 @[expose] def ciRotate {m q : ℕ} (b ℓ r : ℕ) (rk : KeySwitchKey (2 ^ (m + 1)) q ℓ)
     (ct : CICiphertext m q) : CICiphertext m q :=
   let aut := (ciToRLWE ct).mapAut (Nat.powMod 5 r (2 * 2 ^ (m + 1))) (odd_powMod_five (m + 1) r)
-  let a : Fin (2 ^ m) → ZMod q :=
-    (Vector.ofFn fun i : Fin (2 ^ m) => aut.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get
+  let a := ciUnpack (2 ^ m) aut.mask
   let u := (Vector.ofFn (ciDecomp b ℓ a)).get
   let sw := materializeCiphertext (keySwitchWith rk u aut)
-  ⟨(Vector.ofFn fun i : Fin (2 ^ m) => sw.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get,
-   (Vector.ofFn fun i : Fin (2 ^ m) => sw.body.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get⟩
+  ⟨ciUnpack (2 ^ m) sw.mask, ciUnpack (2 ^ m) sw.body⟩
 
 /-- Zero-noise conversion from a standard ciphertext (under a conjugate-invariant secret `s`) to a
 compact `CICiphertext m q` encrypting `2 * Re(z)` at scale `Δ` (or `Re(z)` at scale `2 * Δ`). -/
 @[expose] def stdToCI {m q : ℕ} (ct : Ciphertext (2 ^ (m + 1)) q) : CICiphertext m q :=
   let sym := materializeCiphertext
     (ct + ct.mapAut (2 * 2 ^ (m + 1) - 1) (odd_two_mul_sub_one (pow_ne_zero (m + 1) two_ne_zero)))
-  ⟨(Vector.ofFn fun i : Fin (2 ^ m) => sym.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get,
-   (Vector.ofFn fun i : Fin (2 ^ m) => sym.body.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get⟩
+  ⟨ciUnpack (2 ^ m) sym.mask, ciUnpack (2 ^ m) sym.body⟩
 
 /-- Halved variant of `stdToCI` multiplying both compact vectors by `(2 : ZMod q)⁻¹` (intended
 for odd moduli `q`). -/
@@ -891,23 +845,10 @@ private theorem ciToRLWE_unpack_eq {m q : ℕ} (ct : Ciphertext (2 ^ (m + 1)) q)
     (hb_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) ct.body)
     (hm_mid : ct.mask.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0)
     (hb_mid : ct.body.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0) :
-    ciToRLWE
-      ⟨(Vector.ofFn fun i : Fin (2 ^ m) => ct.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get,
-       (Vector.ofFn fun i : Fin (2 ^ m) => ct.body.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get⟩ =
-      ct := by
-  have hget (p : Negacyclic (ZMod q) (2 ^ (m + 1))) :
-      (Vector.ofFn fun i : Fin (2 ^ m) => p.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get =
-      fun i : Fin (2 ^ m) => p.coeffs ⟨i.val, by rw [pow_succ']; omega⟩ :=
-    funext fun i => Vector.getElem_ofFn i.isLt
+    ciToRLWE ⟨ciUnpack (2 ^ m) ct.mask, ciUnpack (2 ^ m) ct.body⟩ = ct := by
   apply Ciphertext.ext
-  · rw [ciToRLWE]
-    dsimp only
-    rw [hget]
-    exact ciPackPow_ciUnpackPow m hm_ci hm_mid
-  · rw [ciToRLWE]
-    dsimp only
-    rw [hget]
-    exact ciPackPow_ciUnpackPow m hb_ci hb_mid
+  · exact ciPack_ciUnpack_of_mid (Nat.two_pow_pos m).ne' hm_ci hm_mid
+  · exact ciPack_ciUnpack_of_mid (Nat.two_pow_pos m).ne' hb_ci hb_mid
 
 private theorem ciToRLWE_stdToCI {m q : ℕ} (ct : Ciphertext (2 ^ (m + 1)) q) :
     ciToRLWE (stdToCI ct) =
@@ -924,53 +865,52 @@ theorem ciToRLWE_ciAdd {m q : ℕ} (ct₁ ct₂ : CICiphertext m q) :
     ciToRLWE (ciAdd ct₁ ct₂) = ciToRLWE ct₁ + ciToRLWE ct₂ := by
   have hm : (ciAdd ct₁ ct₂).mask = ct₁.mask + ct₂.mask := funext fun i => Vector.getElem_ofFn i.isLt
   have hb : (ciAdd ct₁ ct₂).body = ct₁.body + ct₂.body := funext fun i => Vector.getElem_ofFn i.isLt
-  simp only [ciToRLWE, hm, hb, ciPackPow_add]
+  simp only [ciToRLWE, hm, hb, ciPack_add]
   rfl
 
 theorem ciToRLWE_ciSub {m q : ℕ} (ct₁ ct₂ : CICiphertext m q) :
     ciToRLWE (ciSub ct₁ ct₂) = ciToRLWE ct₁ - ciToRLWE ct₂ := by
   have hm : (ciSub ct₁ ct₂).mask = ct₁.mask - ct₂.mask := funext fun i => Vector.getElem_ofFn i.isLt
   have hb : (ciSub ct₁ ct₂).body = ct₁.body - ct₂.body := funext fun i => Vector.getElem_ofFn i.isLt
-  simp only [ciToRLWE, hm, hb, ciPackPow_sub]
+  simp only [ciToRLWE, hm, hb, ciPack_sub]
   rfl
 
 /-- Phase and canonical-embedding error bound for compact addition `ciAdd`. -/
 theorem ciAdd_phase_and_error_le {m q : ℕ} (s : Fin (2 ^ m) → ℤ)
     (ct₁ ct₂ : CICiphertext m q) (m₁ m₂ e₁ e₂ : Negacyclic ℤ (2 ^ (m + 1))) {B₁ B₂ : ℝ}
-    (hph₁ : (ciToRLWE ct₁).phase (castPoly (ciPackPow m s)) = castPoly (m₁ + e₁))
-    (hph₂ : (ciToRLWE ct₂).phase (castPoly (ciPackPow m s)) = castPoly (m₂ + e₂))
+    (hph₁ : (ciToRLWE ct₁).phase (castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)) =
+      castPoly (m₁ + e₁))
+    (hph₂ : (ciToRLWE ct₂).phase (castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)) =
+      castPoly (m₂ + e₂))
     (hB₁ : ∀ j, ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) e₁ j‖ ≤ B₁)
     (hB₂ : ∀ j, ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) e₂ j‖ ≤ B₂) :
-    (ciToRLWE (ciAdd ct₁ ct₂)).phase (castPoly (ciPackPow m s)) = castPoly ((m₁ + m₂) + (e₁ + e₂)) ∧
+    (ciToRLWE (ciAdd ct₁ ct₂)).phase (castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)) =
+      castPoly ((m₁ + m₂) + (e₁ + e₂)) ∧
       ∀ j, ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) (e₁ + e₂) j‖ ≤ B₁ + B₂ := by
   rw [ciToRLWE_ciAdd]
   exact add_phase_and_error_le (pow_ne_zero (m + 1) two_ne_zero) _ _ _ _ _ _ _ hph₁ hph₂ hB₁ hB₂
 
 private theorem ciModSwitch_pack_near {m q q' : ℕ} (c : Fin (2 ^ m) → ZMod q) :
-    let a := ciPackPow m (fun i => (c i).valMinAbs)
-    let a' := ciPackPow m (fun i => round ((q' : ℚ) / q * (c i).valMinAbs))
-    castPoly (q := q) a = ciPackPow m c ∧
-    castPoly (q := q') a' = ciPackPow m (fun i => ZMod.modulusSwitch q' (c i)) ∧
+    let a := ciPack (2 ^ m) (fun i => (c i).valMinAbs)
+    let a' := ciPack (2 ^ m) (fun i => round ((q' : ℚ) / q * (c i).valMinAbs))
+    castPoly (q := q) a = ciPack (2 ^ m) c ∧
+    castPoly (q := q') a' = ciPack (2 ^ m) (fun i => ZMod.modulusSwitch q' (c i)) ∧
     (∀ i : Fin (2 ^ (m + 1)), |(a'.coeffs i : ℚ) - (q' : ℚ) / q * a.coeffs i| ≤ 1 / 2) := by
-  refine ⟨?_, ?_, fun i => ?_⟩
-  · rw [castPoly, mapPoly_ciPackPow]
-    congr 1
-    funext i
-    exact ZMod.coe_valMinAbs (c i)
-  · rw [castPoly, mapPoly_ciPackPow]
-    congr 1
-  · simp only [ciPackPow_coeffs]
+  refine ⟨(mapPoly_ciPack _ _ _).trans (congrArg (ciPack (2 ^ m)) (funext fun i =>
+      ZMod.coe_valMinAbs (c i))), mapPoly_ciPack _ _ _, fun i => ?_⟩
+  · have h1i : i.val < 2 ^ m * 2 := by rw [← pow_succ]; exact i.isLt
+    change |((ciPack (2 ^ m) fun j => round ((q' : ℚ) / q * (c j).valMinAbs)).coeffs ⟨i.val, h1i⟩ :
+      ℚ) - (q' : ℚ) / q * ((ciPack (2 ^ m) fun j => (c j).valMinAbs).coeffs ⟨i.val, h1i⟩ : ℚ)| ≤
+      1 / 2
+    simp only [ciPack_coeffs]
     split_ifs with h1 h2
     · rw [abs_sub_comm]
       exact abs_sub_round _
     · simp
-    · let k : Fin (2 ^ m) :=
-        ⟨2 ^ (m + 1) - i.val, by have := Nat.lt_of_lt_of_eq i.isLt (pow_succ' 2 m); omega⟩
-      rw [Int.cast_neg, Int.cast_neg, mul_neg,
-        show -((round ((q' : ℚ) / q * (c k).valMinAbs) : ℤ) : ℚ) -
-            -((q' : ℚ) / q * ((c k).valMinAbs : ℚ)) =
-          (q' : ℚ) / q * ((c k).valMinAbs : ℚ) -
-            ((round ((q' : ℚ) / q * (c k).valMinAbs) : ℤ) : ℚ) by ring]
+    · let k : Fin (2 ^ m) := ⟨2 ^ m * 2 - i.val, by omega⟩
+      rw [Int.cast_neg, Int.cast_neg, mul_neg, show -((round ((q' : ℚ) / q * (c k).valMinAbs) : ℤ) :
+        ℚ) - -((q' : ℚ) / q * ((c k).valMinAbs : ℚ)) = (q' : ℚ) / q * ((c k).valMinAbs : ℚ) -
+        ((round ((q' : ℚ) / q * (c k).valMinAbs) : ℤ) : ℚ) by ring]
       exact abs_sub_round _
 
 private theorem ciRescale_phase_near {m q q' : ℕ} [NeZero q]
@@ -1020,15 +960,16 @@ private theorem ciRescale_phase_near {m q q' : ℕ} [NeZero q]
   nlinarith
 
 /-- Phase and error bound for compact rescaling `ciRescale`: preserves exact `IsConjInvariant` on
-both the new phase `v'` and the real rescaling error `e_rs`, with the same `ℓ₁`-sharp bound
+the new phase `v'` (and hence on the real rescaling error `e_rs`), with the same `ℓ₁`-sharp bound
 `(1 + ∑ l, |s_l|) / 2` coefficientwise and `d * (1 + ∑ l, |s_l|) / 2` in the canonical embedding.
 -/
 theorem ciRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (s : Fin (2 ^ m) → ℤ)
     (ct : CICiphertext m q) (v : Negacyclic ℤ (2 ^ (m + 1)))
     (hv_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) v)
-    (hph : (ciToRLWE ct).phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) v) :
+    (hph : (ciToRLWE ct).phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) v) :
     let hd := pow_ne_zero (m + 1) two_ne_zero
-    let sP := ciPackPow m s
+    let sP := ciPack (2 ^ m) s
     ∃ (v' : Negacyclic ℤ (2 ^ (m + 1))) (e_rs : Negacyclic ℝ (2 ^ (m + 1))),
       IsConjInvariant hd v' ∧
       (ciToRLWE (ciRescale q q' ct)).phase (castPoly (q := q') sP) = castPoly (q := q') v' ∧
@@ -1039,41 +980,46 @@ theorem ciRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (s : Fin (2 ^ m) 
         ((2 ^ (m + 1) : ℕ) : ℝ) *
           ((1 + ∑ l : Fin (2 ^ (m + 1)), |(sP.coeffs l : ℝ)|) / 2)) := by
   let hd := pow_ne_zero (m + 1) two_ne_zero
-  let sP := ciPackPow m s
+  let sP : Negacyclic ℤ (2 ^ (m + 1)) := ciPack (2 ^ m) s
   obtain ⟨haq, haq', ha_bd⟩ := ciModSwitch_pack_near (q' := q') ct.mask
   obtain ⟨hbq, hbq', hb_bd⟩ := ciModSwitch_pack_near (q' := q') ct.body
-  let a := ciPackPow m (fun i => (ct.mask i).valMinAbs)
-  let b := ciPackPow m (fun i => (ct.body i).valMinAbs)
-  let a' := ciPackPow m (fun i => round ((q' : ℚ) / q * (ct.mask i).valMinAbs))
-  let b' := ciPackPow m (fun i => round ((q' : ℚ) / q * (ct.body i).valMinAbs))
-  obtain ⟨k, hk⟩ := exists_quot_of_castPoly_eq q (b - a * sP) v (by
-    rw [map_sub, map_mul, hbq, haq]
-    simpa only [ciToRLWE, Ciphertext.phase] using hph)
-  let v' := b' - a' * sP - (q' : ℤ) • k
-  have hs_ci := isConjInvariant_ciPackPow m s
-  have hdiff_ci : IsConjInvariant hd (b - a * sP - v) :=
-    isConjInvariant_sub (isConjInvariant_sub (isConjInvariant_ciPackPow m _)
-      (isConjInvariant_mul (isConjInvariant_ciPackPow m _) hs_ci)) hv_ci
+  let a : Negacyclic ℤ (2 ^ (m + 1)) := ciPack (2 ^ m) (fun i => (ct.mask i).valMinAbs)
+  let b : Negacyclic ℤ (2 ^ (m + 1)) := ciPack (2 ^ m) (fun i => (ct.body i).valMinAbs)
+  let a' : Negacyclic ℤ (2 ^ (m + 1)) :=
+    ciPack (2 ^ m) (fun i => round ((q' : ℚ) / q * (ct.mask i).valMinAbs))
+  let b' : Negacyclic ℤ (2 ^ (m + 1)) :=
+    ciPack (2 ^ m) (fun i => round ((q' : ℚ) / q * (ct.body i).valMinAbs))
+  obtain ⟨k, hk⟩ := exists_quot_of_castPoly_eq q (b - a * sP) v <| by
+    rw [map_sub, map_mul, show castPoly b = ciPack (2 ^ m) ct.body from hbq,
+      show castPoly a = ciPack (2 ^ m) ct.mask from haq]
+    simpa only [ciToRLWE, Ciphertext.phase] using hph
+  let v' : Negacyclic ℤ (2 ^ (m + 1)) := b' - a' * sP - (q' : ℤ) • k
+  have hci := isConjInvariant_ciPack (R := ℤ) (Nat.two_pow_pos m).ne'
   have hk_ci : IsConjInvariant hd k := (isConjInvariant_iff_coeffs hd k).mpr fun i hi => by
-    have heq := (isConjInvariant_iff_coeffs hd _).mp hdiff_ci i hi
+    have heq := (isConjInvariant_iff_coeffs hd (b - a * sP - v)).mp
+      (isConjInvariant_sub (isConjInvariant_sub (hci (fun j => (ct.body j).valMinAbs))
+        (isConjInvariant_mul (hci (fun j => (ct.mask j).valMinAbs)) (hci s))) hv_ci) i hi
     rw [hk, add_sub_cancel_left] at heq
     simp only [coeffs_smul, Pi.smul_apply, smul_eq_mul, ← mul_neg] at heq
     exact mul_left_cancel₀ (Int.natCast_ne_zero.mpr (NeZero.ne q)) heq
-  have hv'_ci : IsConjInvariant hd v' := isConjInvariant_sub
-    (isConjInvariant_sub (isConjInvariant_ciPackPow m _)
-      (isConjInvariant_mul (isConjInvariant_ciPackPow m _) hs_ci))
+  have hv'_ci := isConjInvariant_sub (isConjInvariant_sub
+    (hci (fun j => round ((q' : ℚ) / q * (ct.body j).valMinAbs)))
+    (isConjInvariant_mul (hci (fun j => round ((q' : ℚ) / q * (ct.mask j).valMinAbs))) (hci s)))
     (isConjInvariant_smul (q' : ℤ) hk_ci)
-  have hnear := ciRescale_phase_near a b a' b' sP v k ha_bd hb_bd hk
-  obtain ⟨e_rs, hrs, hco, hemb⟩ := exists_rescale_real_error_le hd q q' v' v hnear
+  obtain ⟨e_rs, hrs, hco, hemb⟩ := exists_rescale_real_error_le hd q q' v' v
+    (ciRescale_phase_near a b a' b' sP v k ha_bd hb_bd hk)
   have hB : (((1 + ∑ l : Fin (2 ^ (m + 1)), |(sP.coeffs l : ℚ)|) / 2 : ℚ) : ℝ) =
       (1 + ∑ l : Fin (2 ^ (m + 1)), |(sP.coeffs l : ℝ)|) / 2 := by push_cast; rfl
   refine ⟨v', e_rs, hv'_ci, ?_, hrs, fun i => (hco i).trans_eq hB,
     fun j => (hemb j).trans_eq (by rw [hB])⟩
-  rw [ciToRLWE,
-    show (ciRescale q q' ct).mask = _ from funext fun i => Vector.getElem_ofFn i.isLt,
+  dsimp only [ciToRLWE, Ciphertext.phase]
+  rw [show (ciRescale q q' ct).mask = _ from funext fun i => Vector.getElem_ofFn i.isLt,
     show (ciRescale q q' ct).body = _ from funext fun i => Vector.getElem_ofFn i.isLt,
-    Ciphertext.phase, ← haq', ← hbq', show v' = b' - a' * sP - (q' : ℤ) • k from rfl,
-    map_sub, map_sub, map_mul, castPoly_smul_self, sub_zero]
+    ← show castPoly (d := 2 ^ (m + 1)) (q := q') a' = _ from haq',
+    ← show castPoly (d := 2 ^ (m + 1)) (q := q') b' = _ from hbq',
+    show v' = b' - a' * sP - (q' : ℤ) • k from rfl, map_sub, map_sub, map_mul,
+    castPoly_smul_self, sub_zero]
+  rfl
 
 private theorem ciToRLWE_unpack_relin {m q ℓ : ℕ}
     (ct₁ ct₂ : CICiphertext m q) (rlk : KeySwitchKey (2 ^ (m + 1)) q ℓ)
@@ -1089,15 +1035,12 @@ private theorem ciToRLWE_unpack_relin {m q ℓ : ℕ}
     let t := tensorMul (ciToRLWE ct₁) (ciToRLWE ct₂)
     let rel : Ciphertext (2 ^ (m + 1)) q :=
       materializeCiphertext (⟨-t.c1, t.c0⟩ - keySwitchWith rlk u ⟨t.c2, 0⟩)
-    ciToRLWE
-      ⟨(Vector.ofFn fun i : Fin (2 ^ m) => rel.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get,
-       (Vector.ofFn fun i : Fin (2 ^ m) => rel.body.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get⟩ =
-      rel := by
+    ciToRLWE ⟨ciUnpack (2 ^ m) rel.mask, ciUnpack (2 ^ m) rel.body⟩ = rel := by
   intro t rel
-  have hm1 := isConjInvariant_ciPackPow (R := ZMod q) m ct₁.mask
-  have hb1 := isConjInvariant_ciPackPow (R := ZMod q) m ct₁.body
-  have hm2 := isConjInvariant_ciPackPow (R := ZMod q) m ct₂.mask
-  have hb2 := isConjInvariant_ciPackPow (R := ZMod q) m ct₂.body
+  have hm1 := isConjInvariant_ciPack (R := ZMod q) (Nat.two_pow_pos m).ne' ct₁.mask
+  have hb1 := isConjInvariant_ciPack (R := ZMod q) (Nat.two_pow_pos m).ne' ct₁.body
+  have hm2 := isConjInvariant_ciPack (R := ZMod q) (Nat.two_pow_pos m).ne' ct₂.mask
+  have hb2 := isConjInvariant_ciPack (R := ZMod q) (Nat.two_pow_pos m).ne' ct₂.body
   exact ciToRLWE_unpack_eq rel
     (by
       simp only [rel, materializeCiphertext_eq, Ciphertext.mask_sub, keySwitchWith, t, tensorMul,
@@ -1112,37 +1055,83 @@ private theorem ciToRLWE_unpack_relin {m q ℓ : ℕ}
     (by
       simp only [rel, materializeCiphertext_eq, Ciphertext.mask_sub, keySwitchWith, t, tensorMul,
         ciToRLWE, coeffs_sub, Pi.sub_apply, coeffs_neg, Pi.neg_apply, coeffs_add, Pi.add_apply]
-      rw [mul_mid_eq_zero m hm1 hb2 (ciPackPow_mid m _) (ciPackPow_mid m _),
-        mul_mid_eq_zero m hm2 hb1 (ciPackPow_mid m _) (ciPackPow_mid m _), hkm_mid]
+      have hmid := ciPack_coeffs_mid (R := ZMod q) (Nat.two_pow_pos m).ne'
+      rw [mul_mid_eq_zero m hm1 hb2 (hmid _) (hmid _),
+        mul_mid_eq_zero m hm2 hb1 (hmid _) (hmid _), hkm_mid]
       simp)
     (by
       simp only [rel, materializeCiphertext_eq, Ciphertext.body_sub, keySwitchWith, t, tensorMul,
         ciToRLWE, coeffs_sub, Pi.sub_apply, coeffs_zero, Pi.zero_apply]
-      rw [mul_mid_eq_zero m hb1 hb2 (ciPackPow_mid m _) (ciPackPow_mid m _), hkb_mid]
+      have hmid := ciPack_coeffs_mid (R := ZMod q) (Nat.two_pow_pos m).ne'
+      rw [mul_mid_eq_zero m hb1 hb2 (hmid _) (hmid _), hkb_mid]
       simp)
 
+private theorem ciKSK_full {m q ℓ b : ℕ} {s : Fin (2 ^ m) → ℤ}
+    {sNew : Negacyclic (ZMod q) (2 ^ (m + 1))}
+    {ksk : KeySwitchKey (2 ^ (m + 1)) q ℓ} {e_ksk : Fin ℓ → Negacyclic ℤ (2 ^ (m + 1))}
+    (hksk : IsKSK b (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) sNew ksk e_ksk)
+    (hksk_ci : ∀ j : Fin ℓ,
+      IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (ksk.entries j).mask ∧
+      (ksk.entries j).mask.coeffs
+        ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0)
+    (he_ci : ∀ j, IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (e_ksk j))
+    (hnew_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) sNew)
+    (hnew_mid : sNew.coeffs ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0)
+    (j : Fin ℓ) :
+    IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (ksk.entries j).mask ∧
+    IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (ksk.entries j).body ∧
+    (ksk.entries j).mask.coeffs
+      ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0 ∧
+    (ksk.entries j).body.coeffs
+      ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0 := by
+  let hd := pow_ne_zero (m + 1) two_ne_zero
+  let sP : Negacyclic (ZMod q) (2 ^ (m + 1)) := castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)
+  have hsc : IsConjInvariant hd sP :=
+    isConjInvariant_castPoly (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
+  have hsm : sP.coeffs ⟨2 ^ m, by rw [pow_succ]; omega⟩ = 0 := by
+    change (Int.castRingHom (ZMod q)) ((ciPack (2 ^ m) s).coeffs ⟨2 ^ m, by omega⟩) = 0
+    rw [ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s, map_zero]
+  have hbe : (ksk.entries j).body =
+      (2 ^ (j.val * b) : ZMod q) • sNew + castPoly (e_ksk j) + (ksk.entries j).mask * sP :=
+    eq_add_of_sub_eq (hksk j)
+  have hem : (e_ksk j).coeffs ⟨2 ^ m, by rw [pow_succ]; omega⟩ = 0 := by
+    have hc := (isConjInvariant_iff_coeffs hd _).mp (he_ci j)
+      ⟨2 ^ m, by rw [pow_succ]; omega⟩ (Nat.two_pow_pos m).ne'
+    have hfin : (⟨2 ^ (m + 1) - 2 ^ m, by rw [pow_succ]; omega⟩ : Fin (2 ^ (m + 1))) =
+        ⟨2 ^ m, by rw [pow_succ]; omega⟩ := Fin.ext (by dsimp only; rw [pow_succ]; omega)
+    rw [hfin] at hc
+    omega
+  refine ⟨(hksk_ci j).1, hbe ▸ isConjInvariant_add (isConjInvariant_add
+      (isConjInvariant_smul _ hnew_ci) (isConjInvariant_castPoly (he_ci j)))
+      (isConjInvariant_mul (hksk_ci j).1 hsc), (hksk_ci j).2, ?_⟩
+  rw [hbe, coeffs_add, coeffs_add, coeffs_smul, Pi.add_apply, Pi.add_apply, Pi.smul_apply,
+    smul_eq_mul, mul_mid_eq_zero m (hksk_ci j).1 hsc (hksk_ci j).2 hsm, hnew_mid,
+    show (castPoly (q := q) (e_ksk j)).coeffs ⟨2 ^ m, by rw [pow_succ]; omega⟩ = 0 by
+      simp [castPoly, hem]]
+  simp
+
 /-- Phase and canonical-embedding error bound for compact multiplication, relinearization, and
-rescaling (`ciMulRescale`), requiring conjugate-invariant relinearization key entries with
-vanishing middle coefficient so the intermediate ciphertext packs losslessly even for even `q`. -/
+rescaling (`ciMulRescale`), requiring conjugate-invariant relinearization key masks and error
+polynomials (key body invariance and vanishing middle coefficient follow from `hrlk`). -/
 theorem ciMulRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (b ℓ B_ksk B_s : ℕ)
-    (hq : q ≤ 2 ^ (ℓ * b)) {Δ₁ Δ' M₁ M₂ E₁ E₂ : ℝ} (hΔ₁ : 0 < Δ₁)
+    (hq : q ≤ 2 ^ (ℓ * b)) {Δ₁ Δ' M₁ M₂ E₁ E₂ : ℝ} (hΔ₁ : 0 ≤ Δ₁)
     (hstep : Δ' = ((q' : ℝ) / (q : ℝ)) * Δ₁ ^ 2)
-    (s : Fin (2 ^ m) → ℤ) (hs : ∀ i : Fin (2 ^ (m + 1)), |(ciPackPow m s).coeffs i| ≤ B_s)
+    (s : Fin (2 ^ m) → ℤ) (hs : ∀ i : Fin (2 ^ m), |s i| ≤ B_s)
     (rlk : KeySwitchKey (2 ^ (m + 1)) q ℓ)
     (e_rlk : Fin ℓ → Negacyclic ℤ (2 ^ (m + 1)))
-    (hrlk : IsKSK b (castPoly (q := q) (ciPackPow m s)) ((castPoly (q := q) (ciPackPow m s)) ^ 2)
-      rlk e_rlk)
+    (hrlk : IsKSK b (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s))
+      ((castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) ^ 2) rlk e_rlk)
     (hrlk_ci : ∀ j : Fin ℓ,
       IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (rlk.entries j).mask ∧
-      IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (rlk.entries j).body ∧
-      (rlk.entries j).mask.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 ∧
-      (rlk.entries j).body.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0)
+      (rlk.entries j).mask.coeffs ⟨2 ^ m, by rw [pow_succ]; have := Nat.two_pow_pos m; omega⟩ = 0)
     (he_rlk : ∀ j i, |(e_rlk j).coeffs i| ≤ B_ksk)
     (he_rlk_ci : ∀ j, IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (e_rlk j))
     (ct₁ ct₂ : CICiphertext m q) (v₁ v₂ : Negacyclic ℤ (2 ^ (m + 1)))
     (z₁ z₂ : Fin (2 ^ (m + 1) / 2) → ℂ)
-    (hph₁ : (ciToRLWE ct₁).phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) v₁)
-    (hph₂ : (ciToRLWE ct₂).phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) v₂)
+    (hph₁ : (ciToRLWE ct₁).phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) v₁)
+    (hph₂ : (ciToRLWE ct₂).phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) v₂)
     (hv₁_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) v₁)
     (hv₂_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) v₂)
     (hM₁ : ∀ j, ‖z₁ j‖ ≤ M₁) (hM₂ : ∀ j, ‖z₂ j‖ ≤ M₂)
@@ -1153,70 +1142,73 @@ theorem ciMulRescale_phase_and_error_le {m q q' : ℕ} [NeZero q] (b ℓ B_ksk B
     ∃ v' : Negacyclic ℤ (2 ^ (m + 1)),
       IsConjInvariant hd v' ∧
       (ciToRLWE (ciMulRescale q q' b ℓ rlk ct₁ ct₂)).phase
-        (castPoly (q := q') (ciPackPow m s)) = castPoly (q := q') v' ∧
+        (castPoly (d := 2 ^ (m + 1)) (q := q') (ciPack (2 ^ m) s)) = castPoly (q := q') v' ∧
       ∀ j, ‖embedInt hd v' j - (Δ' : ℂ) * (z₁ j * z₂ j)‖ ≤
         ((q' : ℝ) / (q : ℝ)) *
           (Δ₁ * M₁ * E₂ + Δ₁ * M₂ * E₁ + E₁ * E₂ +
             dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) +
           (dR / 2) * (1 + dR * (B_s : ℝ)) := by
   let hd := pow_ne_zero (m + 1) two_ne_zero
-  let sP := ciPackPow m s
+  let sP : Negacyclic ℤ (2 ^ (m + 1)) := ciPack (2 ^ m) s
+  let sQ : Negacyclic (ZMod q) (2 ^ (m + 1)) := castPoly sP
+  have hci := isConjInvariant_ciPack (R := ZMod q) (Nat.two_pow_pos m).ne'
+  have hmid := ciPack_coeffs_mid (R := ZMod q) (Nat.two_pow_pos m).ne'
+  have hsc := isConjInvariant_castPoly (q := q) (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
+  have hsm : sQ.coeffs ⟨2 ^ m, by rw [pow_succ]; omega⟩ = 0 := by
+    change (Int.castRingHom (ZMod q)) ((ciPack (2 ^ m) s).coeffs ⟨2 ^ m, by omega⟩) = 0
+    rw [ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s, map_zero]
   let t := tensorMul (ciToRLWE ct₁) (ciToRLWE ct₂)
-  let c2 : Fin (2 ^ m) → ZMod q :=
-    (Vector.ofFn fun i : Fin (2 ^ m) => t.c2.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get
-  let u := ciDecomp b ℓ c2
-  let rel := materializeCiphertext (⟨-t.c1, t.c0⟩ - keySwitchWith rlk u ⟨t.c2, 0⟩)
-  let relCI : CICiphertext m q :=
-    ⟨(Vector.ofFn fun i : Fin (2 ^ m) => rel.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get,
-     (Vector.ofFn fun i : Fin (2 ^ m) => rel.body.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get⟩
-  have ⟨hkm_ci, hkb_ci, hkm_mid, hkb_mid, hsw_ph, hks_emb⟩ :=
-    ciKeySwitch_spec b B_ksk hq rlk e_rlk (castPoly (q := q) sP) ((castPoly (q := q) sP) ^ 2)
-      hrlk hrlk_ci he_rlk ⟨t.c2, 0⟩
-      (isConjInvariant_mul (isConjInvariant_ciPackPow m _) (isConjInvariant_ciPackPow m _))
-      (mul_mid_eq_zero m (isConjInvariant_ciPackPow m _) (isConjInvariant_ciPackPow m _)
-        (ciPackPow_mid m _) (ciPackPow_mid m _))
-  have hrelCI_eq := ciToRLWE_unpack_relin ct₁ ct₂ rlk u hkm_ci hkb_ci hkm_mid hkb_mid
-  have hrel_ph : (ciToRLWE relCI).phase (castPoly (q := q) sP) =
-      castPoly (q := q) (v₁ * v₂ + u ⬝ᵥ e_rlk) := by
-    have htp := phase_tensorMul (castPoly (q := q) sP) (ciToRLWE ct₁) (ciToRLWE ct₂)
+  let u := ciDecomp b ℓ (ciUnpack (2 ^ m) t.c2)
+  let rel : Ciphertext (2 ^ (m + 1)) q :=
+    materializeCiphertext (⟨-t.c1, t.c0⟩ - keySwitchWith rlk u ⟨t.c2, 0⟩)
+  let relCI : CICiphertext m q := ⟨ciUnpack (2 ^ m) rel.mask, ciUnpack (2 ^ m) rel.body⟩
+  have ⟨hkm_ci, hkb_ci, hkm_mid, hkb_mid, hsw_ph, hks_emb⟩ := ciKeySwitch_spec b B_ksk hq rlk
+    e_rlk sQ (sQ ^ 2) hrlk (ciKSK_full hrlk hrlk_ci he_rlk_ci (sq sQ ▸ isConjInvariant_mul hsc hsc)
+      (sq sQ ▸ mul_mid_eq_zero m hsc hsc hsm hsm)) he_rlk ⟨t.c2, 0⟩
+    (isConjInvariant_mul (hci _) (hci _)) (mul_mid_eq_zero m (hci _) (hci _) (hmid _) (hmid _))
+  have hrel_ph : (ciToRLWE relCI).phase sQ = castPoly (q := q) (v₁ * v₂ + u ⬝ᵥ e_rlk) := by
+    have htp := phase_tensorMul sQ (ciToRLWE ct₁) (ciToRLWE ct₂)
     rw [hph₁, hph₂, ← map_mul] at htp
-    rw [hrelCI_eq, materializeCiphertext_eq, Ciphertext.phase_sub, hsw_ph]
+    rw [show ciToRLWE relCI = rel from
+      ciToRLWE_unpack_relin ct₁ ct₂ rlk u hkm_ci hkb_ci hkm_mid hkb_mid]
+    dsimp only [rel]
+    rw [materializeCiphertext_eq, Ciphertext.phase_sub, hsw_ph]
     simp only [Ciphertext.phase, QuadCiphertext.phase, map_add] at htp ⊢
     linear_combination htp
-  obtain ⟨v', e_rs, hv'_ci, hrs_ph, hrs_eq, _, hrs_emb⟩ :=
-    ciRescale_phase_and_error_le (q' := q') s relCI (v₁ * v₂ + u ⬝ᵥ e_rlk)
-      (isConjInvariant_add (isConjInvariant_mul hv₁_ci hv₂_ci) <| by
-        rw [IsConjInvariant, dotProduct, map_sum]
-        exact Finset.sum_congr rfl fun j _ =>
-          isConjInvariant_mul (Eq.mpr (congrArg (IsConjInvariant hd) (ciDecomp_apply b ℓ c2 j))
-            (isConjInvariant_ciPackPow m _)) (he_rlk_ci j)) hrel_ph
+  obtain ⟨v', e_rs, hv'_ci, hrs_ph, hrs_eq, _, hrs_emb⟩ := ciRescale_phase_and_error_le
+    (q' := q') s relCI (v₁ * v₂ + u ⬝ᵥ e_rlk)
+    (isConjInvariant_add (isConjInvariant_mul hv₁_ci hv₂_ci) <| by
+      rw [IsConjInvariant, dotProduct, map_sum]
+      exact Finset.sum_congr rfl fun j _ => isConjInvariant_mul
+        (Eq.mpr (congrArg (IsConjInvariant hd) (ciDecomp_apply b ℓ _ j))
+          (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' _)) (he_rlk_ci j)) hrel_ph
   rw [show ciMulRescale q q' b ℓ rlk ct₁ ct₂ = ciRescale q q' relCI by
-    dsimp only [ciMulRescale]
-    rw [show (Vector.ofFn (ciDecomp b ℓ c2)).get = u from
-      funext fun j => Vector.getElem_ofFn j.isLt]]
+    dsimp only [ciMulRescale, relCI, rel]
+    rw [show (Vector.ofFn (ciDecomp b ℓ (ciUnpack (2 ^ m)
+      (tensorMul (ciToRLWE ct₁) (ciToRLWE ct₂)).c2))).get = u from
+        funext fun j => Vector.getElem_ofFn j.isLt]
+    rfl]
   refine ⟨v', hv'_ci, hrs_ph, fun j => ?_⟩
-  have hrat_nn : 0 ≤ (q' : ℝ) / (q : ℝ) := by positivity
-  have hsum_s : ∑ l : Fin (2 ^ (m + 1)), |(sP.coeffs l : ℝ)| ≤
-      ((2 ^ (m + 1) : ℕ) : ℝ) * (B_s : ℝ) :=
-    (Finset.sum_le_sum fun l _ => (by exact_mod_cast hs l : |(sP.coeffs l : ℝ)| ≤ (B_s : ℝ)))
-      |>.trans_eq (by simp [Finset.sum_const, nsmul_eq_mul])
-  rw [show embedInt hd v' j - (Δ' : ℂ) * (z₁ j * z₂ j) =
-      (((q' : ℝ) / (q : ℝ) : ℝ) : ℂ) * (embedInt hd v₁ j * embedInt hd v₂ j +
-        embedInt hd (u ⬝ᵥ e_rlk) j - ((Δ₁ : ℂ) * z₁ j) * ((Δ₁ : ℂ) * z₂ j)) +
-        canonicalEmbed (2 ^ (m + 1)) hd (mapPoly Complex.ofRealHom e_rs) j by
+  have hsum_s : ∑ l : Fin (2 ^ (m + 1)), |(sP.coeffs l : ℝ)| ≤ (2 ^ (m + 1) : ℕ) * (B_s : ℝ) :=
+    (Finset.sum_le_sum (g := fun _ => (B_s : ℝ)) fun l _ => by
+      exact_mod_cast (abs_ciPack_coeffs_le s B_s hs
+        ⟨l.val, by rw [← pow_succ]; exact l.isLt⟩)).trans_eq (by simp)
+  rw [show embedInt hd v' j - (Δ' : ℂ) * (z₁ j * z₂ j) = (((q' : ℝ) / q : ℝ) : ℂ) *
+      (embedInt hd v₁ j * embedInt hd v₂ j + embedInt hd (u ⬝ᵥ e_rlk) j -
+        ((Δ₁ : ℂ) * z₁ j) * ((Δ₁ : ℂ) * z₂ j)) +
+      canonicalEmbed (2 ^ (m + 1)) hd (mapPoly Complex.ofRealHom e_rs) j by
     simp only [embedInt_eq_canonicalEmbedReal, canonicalEmbedReal_apply, hrs_eq, map_add,
       mapPoly_smul, Complex.ofRealHom_eq_coe, canonicalEmbed_smul, Pi.add_apply, Pi.smul_apply,
       smul_eq_mul, map_mul, Pi.mul_apply,
-      (by exact_mod_cast hstep : (Δ' : ℂ) = (((q' : ℝ) / (q : ℝ) : ℝ) : ℂ) * (Δ₁ : ℂ) ^ 2)]; ring]
+      (by exact_mod_cast hstep : (Δ' : ℂ) = (((q' : ℝ) / q : ℝ) : ℂ) * (Δ₁ : ℂ) ^ 2)]
+    ring]
   refine (norm_add_le _ _).trans (add_le_add ?_ ((hrs_emb j).trans
     (by nlinarith [Nat.cast_nonneg (α := ℝ) (2 ^ (m + 1))])))
-  rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg hrat_nn]
-  exact mul_le_mul_of_nonneg_left (norm_mul_approx_add_le
-    (by rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ₁]
-        exact mul_le_mul_of_nonneg_left (hM₁ j) hΔ₁.le)
-    (by rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ₁]
-        exact mul_le_mul_of_nonneg_left (hM₂ j) hΔ₁.le)
-    (hE₁ j) (hE₂ j) (hks_emb j)) hrat_nn
+  simpa [abs_of_nonneg (by positivity : 0 ≤ (q' : ℝ) / q)] using mul_le_mul_of_nonneg_left
+    (norm_mul_approx_add_le
+      (by simpa [abs_of_nonneg hΔ₁] using mul_le_mul_of_nonneg_left (hM₁ j) hΔ₁)
+      (by simpa [abs_of_nonneg hΔ₁] using mul_le_mul_of_nonneg_left (hM₂ j) hΔ₁)
+      (hE₁ j) (hE₂ j) (hks_emb j)) (by positivity)
 
 /-- Phase and canonical-embedding error bound for compact slot rotation `ciRotate`: rotates the
 `2 ^ m` real slots by `+r mod 2 ^ m`, preserves exact ciphertext `IsConjInvariant`, and incurs
@@ -1224,8 +1216,9 @@ purely additive key-switching noise `d * ℓ * d * (2 ^ b - 1) * B_ksk`. -/
 theorem ciRotate_phase_and_error_le {m q : ℕ} [NeZero q] (b ℓ r B_ksk : ℕ)
     (hq : q ≤ 2 ^ (ℓ * b)) (s : Fin (2 ^ m) → ℤ)
     (rk : KeySwitchKey (2 ^ (m + 1)) q ℓ) (e_rk : Fin ℓ → Negacyclic ℤ (2 ^ (m + 1)))
-    (hrk : IsKSK b (castPoly (q := q) (ciPackPow m s))
-      (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly (q := q) (ciPackPow m s))) rk e_rk)
+    (hrk : IsKSK b (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s))
+      (galoisAutomorph (5 ^ r) (Odd.pow odd_five)
+        (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s))) rk e_rk)
     (hrk_ci : ∀ j : Fin ℓ,
       IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (rk.entries j).mask ∧
       IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (rk.entries j).body ∧
@@ -1233,12 +1226,14 @@ theorem ciRotate_phase_and_error_le {m q : ℕ} [NeZero q] (b ℓ r B_ksk : ℕ)
       (rk.entries j).body.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0)
     (he_rk : ∀ j i, |(e_rk j).coeffs i| ≤ B_ksk)
     (ct : CICiphertext m q) (msg err : Negacyclic ℤ (2 ^ (m + 1))) {B : ℝ}
-    (hph : (ciToRLWE ct).phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) (msg + err))
+    (hph : (ciToRLWE ct).phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) (msg + err))
     (hB : ∀ j, ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) err j‖ ≤ B) :
     let hd := pow_ne_zero (m + 1) two_ne_zero
     let dR : ℝ := (2 ^ (m + 1) : ℕ)
     ∃ e_rot : Negacyclic ℤ (2 ^ (m + 1)),
-      (ciToRLWE (ciRotate b ℓ r rk ct)).phase (castPoly (q := q) (ciPackPow m s)) =
+      (ciToRLWE (ciRotate b ℓ r rk ct)).phase
+        (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
         castPoly (q := q) (galoisAutomorph (5 ^ r) (Odd.pow odd_five) msg + e_rot) ∧
       (∀ j : Fin (2 ^ (m + 1) / 2),
         embedInt hd (galoisAutomorph (5 ^ r) (Odd.pow odd_five) msg) j =
@@ -1247,28 +1242,29 @@ theorem ciRotate_phase_and_error_le {m q : ℕ} [NeZero q] (b ℓ r B_ksk : ℕ)
       (∀ j, ‖embedInt hd e_rot j‖ ≤
         B + dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) := by
   let hd := pow_ne_zero (m + 1) two_ne_zero
-  let sP := ciPackPow m s
+  let sP : Negacyclic ℤ (2 ^ (m + 1)) := ciPack (2 ^ m) s
   let aut := (ciToRLWE ct).mapAut (5 ^ r) (Odd.pow odd_five)
-  let a : Fin (2 ^ m) → ZMod q :=
-    (Vector.ofFn fun i : Fin (2 ^ m) => aut.mask.coeffs ⟨i.val, by rw [pow_succ']; omega⟩).get
+  let a := ciUnpack (2 ^ m) aut.mask
   let u := ciDecomp b ℓ a
   let sw := keySwitchWith rk u aut
   have haut_b : IsConjInvariant hd aut.body := by
     simp only [aut, ciToRLWE, Ciphertext.mapAut]
-    exact isConjInvariant_galoisAutomorph _ _ (isConjInvariant_ciPackPow m ct.body)
+    exact isConjInvariant_galoisAutomorph _ _
+      (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' ct.body)
   have haut_bm :
       aut.body.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
     simp only [aut, ciToRLWE, Ciphertext.mapAut]
-    exact automorph_mid_eq_zero m _ _ (ciPackPow_mid m ct.body)
+    exact automorph_mid_eq_zero m _ _ (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' ct.body)
   have ⟨hkm_ci, hkb_ci, hkm_mid, hkb_mid, hks_ph, hks_emb⟩ :=
     ciKeySwitch_spec b B_ksk hq rk e_rk (castPoly (q := q) sP)
       (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly (q := q) sP)) hrk hrk_ci he_rk aut
       (by
         simp only [aut, ciToRLWE, Ciphertext.mapAut]
-        exact isConjInvariant_galoisAutomorph _ _ (isConjInvariant_ciPackPow m ct.mask))
+        exact isConjInvariant_galoisAutomorph _ _
+          (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' ct.mask))
       (by
         simp only [aut, ciToRLWE, Ciphertext.mapAut]
-        exact automorph_mid_eq_zero m _ _ (ciPackPow_mid m ct.mask))
+        exact automorph_mid_eq_zero m _ _ (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' ct.mask))
   have haut_eq : (ciToRLWE ct).mapAut (Nat.powMod 5 r (2 * 2 ^ (m + 1)))
       (odd_powMod_five (m + 1) r) = aut := by
     apply Ciphertext.ext <;> exact galoisAutomorph_powMod_five r _
@@ -1304,13 +1300,15 @@ under a conjugate-invariant secret `s` with phase `msg + err`, `stdToCI ct` pack
 `2 * (embedInt msg j).re` (i.e. `Re(z_j)` at scale `2 * Δ`) with error at most `2 * B`. -/
 theorem stdToCI_phase_and_error_le {m q : ℕ} (s : Fin (2 ^ m) → ℤ)
     (ct : Ciphertext (2 ^ (m + 1)) q) (msg err : Negacyclic ℤ (2 ^ (m + 1))) {B : ℝ}
-    (hph : ct.phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) (msg + err))
+    (hph : ct.phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) (msg + err))
     (hB : ∀ j, ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) err j‖ ≤ B) :
     let hd := pow_ne_zero (m + 1) two_ne_zero
     let g := 2 * 2 ^ (m + 1) - 1
     let hg := odd_two_mul_sub_one hd
     IsConjInvariant hd (msg + galoisAutomorph g hg msg) ∧
-    (ciToRLWE (stdToCI ct)).phase (castPoly (q := q) (ciPackPow m s)) =
+    (ciToRLWE (stdToCI ct)).phase
+      (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
       castPoly (q := q) ((msg + galoisAutomorph g hg msg) + (err + galoisAutomorph g hg err)) ∧
     (∀ j, embedInt hd (msg + galoisAutomorph g hg msg) j =
       (2 * (embedInt hd msg j).re : ℂ)) ∧
@@ -1320,10 +1318,12 @@ theorem stdToCI_phase_and_error_le {m q : ℕ} (s : Fin (2 ^ m) → ℤ)
   let hg := odd_two_mul_sub_one hd
   refine ⟨isConjInvariant_add_conj m msg, ?_, fun j => ?_, fun j => ?_⟩
   · rw [ciToRLWE_stdToCI ct, Ciphertext.phase_add]
-    have hfix : galoisAutomorph g hg (castPoly (q := q) (ciPackPow m s)) =
-        castPoly (q := q) (ciPackPow m s) :=
-      isConjInvariant_castPoly (isConjInvariant_ciPackPow m s)
-    have hma := Ciphertext.phase_mapAut g hg (castPoly (q := q) (ciPackPow m s)) ct
+    have hfix : galoisAutomorph g hg
+        (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+        castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s) :=
+      isConjInvariant_castPoly (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
+    have hma := Ciphertext.phase_mapAut g hg
+      (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) ct
     rw [hfix] at hma
     rw [hma, hph, ← mapPoly_galoisAutomorph]
     change castPoly (msg + err) + castPoly (galoisAutomorph g hg (msg + err)) = _
@@ -1348,9 +1348,13 @@ theorem stdToCIHalf_phase {m q : ℕ} (s : Fin (2 ^ m) → ℤ)
     let hd := pow_ne_zero (m + 1) two_ne_zero
     let g := 2 * 2 ^ (m + 1) - 1
     let hg := odd_two_mul_sub_one hd
-    (ciToRLWE (stdToCIHalf ct)).phase (castPoly (q := q) (ciPackPow m s)) =
-      (2 : ZMod q)⁻¹ • (ct.phase (castPoly (q := q) (ciPackPow m s)) +
-        galoisAutomorph g hg (ct.phase (castPoly (q := q) (ciPackPow m s)))) := by
+    (ciToRLWE (stdToCIHalf ct)).phase
+      (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      (2 : ZMod q)⁻¹ • (ct.phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) +
+        galoisAutomorph g hg (ct.phase
+          (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)))) := by
+  let sQ : Negacyclic (ZMod q) (2 ^ (m + 1)) :=
+    castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)
   have hm : (stdToCIHalf ct).mask = (2 : ZMod q)⁻¹ • (stdToCI ct).mask :=
     funext fun i => Vector.getElem_ofFn i.isLt
   have hb : (stdToCIHalf ct).body = (2 : ZMod q)⁻¹ • (stdToCI ct).body :=
@@ -1358,16 +1362,21 @@ theorem stdToCIHalf_phase {m q : ℕ} (s : Fin (2 ^ m) → ℤ)
   have hci : ciToRLWE (stdToCIHalf ct) =
       ⟨(2 : ZMod q)⁻¹ • (ciToRLWE (stdToCI ct)).mask,
        (2 : ZMod q)⁻¹ • (ciToRLWE (stdToCI ct)).body⟩ := by
-    simp only [ciToRLWE, hm, hb, ciPackPow_smul]
-  rw [hci, Ciphertext.phase, smul_mul_assoc, ← smul_sub, ← Ciphertext.phase, ciToRLWE_stdToCI ct,
-    Ciphertext.phase_add]
+    apply Ciphertext.ext
+    · dsimp only [ciToRLWE]
+      rw [hm]
+      exact ciPack_smul (2 ^ m) (2 : ZMod q)⁻¹ (stdToCI ct).mask
+    · dsimp only [ciToRLWE]
+      rw [hb]
+      exact ciPack_smul (2 ^ m) (2 : ZMod q)⁻¹ (stdToCI ct).body
+  change (ciToRLWE (stdToCIHalf ct)).phase sQ = _
+  rw [hci, Ciphertext.phase, smul_mul_assoc, ← smul_sub, ← Ciphertext.phase,
+    ciToRLWE_stdToCI ct, Ciphertext.phase_add]
   have hfix : galoisAutomorph (2 * 2 ^ (m + 1) - 1)
-      (odd_two_mul_sub_one (pow_ne_zero (m + 1) two_ne_zero))
-      (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) (ciPackPow m s) :=
-    isConjInvariant_castPoly (isConjInvariant_ciPackPow m s)
+      (odd_two_mul_sub_one (pow_ne_zero (m + 1) two_ne_zero)) sQ = sQ :=
+    isConjInvariant_castPoly (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
   have hma := Ciphertext.phase_mapAut (2 * 2 ^ (m + 1) - 1)
-    (odd_two_mul_sub_one (pow_ne_zero (m + 1) two_ne_zero))
-    (castPoly (q := q) (ciPackPow m s)) ct
+    (odd_two_mul_sub_one (pow_ne_zero (m + 1) two_ne_zero)) sQ ct
   rw [hfix] at hma
   rw [hma]
 
@@ -1377,13 +1386,15 @@ with complex embedding error `≤ B`. -/
 theorem stdToCIHalf_phase_and_error_le {m q : ℕ} (hq : Odd q) (s : Fin (2 ^ m) → ℤ)
     (ct : Ciphertext (2 ^ (m + 1)) q) (v w : Negacyclic ℤ (2 ^ (m + 1))) {Δ B : ℝ}
     (z : Fin (2 ^ (m + 1) / 2) → ℂ)
-    (hph : ct.phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) v)
+    (hph : ct.phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) v)
     (h2w : v + galoisAutomorph (2 * 2 ^ (m + 1) - 1)
       (odd_two_mul_sub_one (pow_ne_zero (m + 1) two_ne_zero)) v = (2 : ℤ) • w)
     (hE : ∀ j, ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) v j - (Δ : ℂ) * z j‖ ≤ B) :
     let hd := pow_ne_zero (m + 1) two_ne_zero
     IsConjInvariant hd w ∧
-    (ciToRLWE (stdToCIHalf ct)).phase (castPoly (q := q) (ciPackPow m s)) =
+    (ciToRLWE (stdToCIHalf ct)).phase
+      (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
       castPoly (q := q) w ∧
     ∀ j, ‖embedInt hd w j - (Δ : ℂ) * ((z j).re : ℂ)‖ ≤ B := by
   let hd := pow_ne_zero (m + 1) two_ne_zero
@@ -1397,8 +1408,10 @@ theorem stdToCIHalf_phase_and_error_le {m q : ℕ} (hq : Odd q) (s : Fin (2 ^ m)
     exact ZMod.inv_mul_of_unit 2
       ((ZMod.isUnit_iff_coprime 2 (2 * k + 1)).mpr (Nat.coprime_two_left.mpr ⟨k, rfl⟩))
   refine ⟨hw_ci, ?_, fun j => ?_⟩
-  · rw [stdToCIHalf_phase s ct, hph, ← mapPoly_galoisAutomorph, ← map_add, h2w,
-      castPoly, mapPoly_smul, smul_smul, show (Int.castRingHom (ZMod q)) 2 = (2 : ZMod q) by simp,
+  · rw [stdToCIHalf_phase s ct, hph]
+    dsimp only [castPoly]
+    rw [← mapPoly_galoisAutomorph, ← map_add, h2w,
+      mapPoly_smul, smul_smul, show (Int.castRingHom (ZMod q)) 2 = (2 : ZMod q) by simp,
       hunit, one_smul]
   · rw [two_zsmul] at h2w
     have hsum := congrArg (fun p => embedInt hd p j) h2w
@@ -1423,61 +1436,77 @@ theorem stdToCIHalf_phase_and_error_le {m q : ℕ} (hq : Odd q) (s : Fin (2 ^ m)
 `CKKS.decrypt_approx_error_le`. -/
 theorem ciDecrypt_error_le {m q : ℕ} {Δ B : ℝ} (hΔ : 0 < Δ) (s : Fin (2 ^ m) → ℤ)
     (ct : CICiphertext m q) (v : Negacyclic ℤ (2 ^ (m + 1))) (target : Fin (2 ^ m) → ℝ)
-    (hph : (ciToRLWE ct).phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) v)
+    (hph : (ciToRLWE ct).phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) v)
     (hnowrap : ∀ i, |(v.coeffs i : ℝ)| < (q : ℝ) / 2)
-    (herr : ∀ j : Fin (2 ^ m),
-      ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) v
-          ⟨j.val, by rw [pow_succ', Nat.mul_div_right _ (by decide)]; exact j.isLt⟩ -
-        (Δ : ℂ) * (target j : ℂ)‖ ≤ B)
-    (j : Fin (2 ^ m)) :
+    (j : Fin (2 ^ m))
+    (herr : ‖embedInt (pow_ne_zero (m + 1) two_ne_zero) v
+        ⟨j.val, by rw [pow_succ', Nat.mul_div_right _ (by decide)]; exact j.isLt⟩ -
+      (Δ : ℂ) * (target j : ℂ)‖ ≤ B) :
     |ciDecrypt m Δ s ct j - target j| ≤ B / Δ := by
   let hd := pow_ne_zero (m + 1) two_ne_zero
   let j' : Fin (2 ^ (m + 1) / 2) :=
     ⟨j.val, Nat.lt_of_lt_of_eq j.isLt (two_pow_succ_div_two m).symm⟩
-  let tgtC : Fin (2 ^ (m + 1) / 2) → ℂ := fun k =>
-    (target ⟨k.val, Nat.lt_of_lt_of_eq k.isLt (two_pow_succ_div_two m)⟩ : ℂ)
-  have hdec := decrypt_approx_error_le hd hΔ (castPoly (q := q) (ciPackPow m s)) (ciToRLWE ct) v
-    tgtC hph hnowrap (fun k => herr ⟨k.val, Nat.lt_of_lt_of_eq k.isLt (two_pow_succ_div_two m)⟩) j'
-  have hre : (decrypt hd Δ (castPoly (q := q) (ciPackPow m s)) (ciToRLWE ct) j' - tgtC j').re =
-      ciDecrypt m Δ s ct j - target j := by simp [ciDecrypt, tgtC, j']
+  let sQ : Negacyclic (ZMod q) (2 ^ (m + 1)) :=
+    castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)
+  have hph' : (ciToRLWE ct).phase sQ = castPoly (q := q) v := hph
+  have hdec : ‖decrypt hd Δ sQ (ciToRLWE ct) j' - (target j : ℂ)‖ ≤ B / Δ := by
+    rw [decrypt_apply, hph', centerLiftPoly_castPoly_eq_of_real hnowrap]
+    exact norm_decode_sub_le hd hΔ v (fun _ => (target j : ℂ)) j' herr
+  have hre : (decrypt hd Δ sQ (ciToRLWE ct) j' - (target j : ℂ)).re =
+      ciDecrypt m Δ s ct j - target j := by
+    simp [ciDecrypt, sQ, j']
   rw [← hre]
   exact (Complex.abs_re_le_norm _).trans hdec
 
 /-! ### 4. Closed Concrete Witnesses -/
 
-private theorem ciPackPow_phase_eq {m q : ℕ} (s : Fin (2 ^ m) → ℤ) (a : Fin (2 ^ m) → ZMod q)
+private theorem ciPack_phase_eq {m q : ℕ} (s : Fin (2 ^ m) → ℤ) (a : Fin (2 ^ m) → ZMod q)
     (msg e : Negacyclic ℤ (2 ^ (m + 1)))
     (hm_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) msg)
     (he_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) e)
     (hmm : msg.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0)
     (hem : e.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0)
     (ct : CICiphertext m q)
-    (hct : ct = ⟨a, fun i =>
-      (ciPackPow m a * castPoly (q := q) (ciPackPow m s) + castPoly (q := q) (msg + e)).coeffs
+    (hct :
+      let aP : Negacyclic (ZMod q) (2 ^ (m + 1)) := ciPack (2 ^ m) a
+      let sP : Negacyclic (ZMod q) (2 ^ (m + 1)) :=
+        castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)
+      ct = ⟨a, fun i => (aP * sP + castPoly (q := q) (msg + e)).coeffs
         ⟨i.val, by rw [pow_succ']; omega⟩⟩) :
-    (ciToRLWE ct).phase (castPoly (q := q) (ciPackPow m s)) = castPoly (q := q) (msg + e) := by
+    (ciToRLWE ct).phase (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s)) =
+      castPoly (q := q) (msg + e) := by
   subst hct
-  let sP : Negacyclic (ZMod q) (2 ^ (m + 1)) := castPoly (ciPackPow m s)
-  let b := ciPackPow m a * sP + castPoly (msg + e)
-  have hs_ci := isConjInvariant_castPoly (q := q) (isConjInvariant_ciPackPow m s)
+  let aP : Negacyclic (ZMod q) (2 ^ (m + 1)) := ciPack (2 ^ m) a
+  let sP : Negacyclic (ZMod q) (2 ^ (m + 1)) :=
+    castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)
+  let b : Negacyclic (ZMod q) (2 ^ (m + 1)) := aP * sP + castPoly (msg + e)
+  have ha_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) aP :=
+    isConjInvariant_ciPack (R := ZMod q) (Nat.two_pow_pos m).ne' a
+  have ha_mid : aP.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 :=
+    ciPack_coeffs_mid (R := ZMod q) (Nat.two_pow_pos m).ne' a
+  have hs_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) sP :=
+    isConjInvariant_castPoly (q := q) (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
   have hs_mid : sP.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
-    simp [sP, castPoly]
+    change (Int.castRingHom (ZMod q))
+      ((ciPack (2 ^ m) s).coeffs ⟨2 ^ m, by have := Nat.two_pow_pos m; omega⟩) = 0
+    rw [ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s, map_zero]
   have hb_ci : IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) b :=
-    isConjInvariant_add (isConjInvariant_mul (isConjInvariant_ciPackPow m a) hs_ci)
+    isConjInvariant_add (isConjInvariant_mul ha_ci hs_ci)
       (isConjInvariant_castPoly (isConjInvariant_add hm_ci he_ci))
   have hb_mid : b.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
     simp only [b, coeffs_add, Pi.add_apply]
-    have hmul : (ciPackPow m a * sP).coeffs
-        ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 :=
-      mul_mid_eq_zero m (isConjInvariant_ciPackPow m a) hs_ci (ciPackPow_mid m a) hs_mid
-    rw [hmul, show (castPoly (q := q) (msg + e)).coeffs
+    rw [mul_mid_eq_zero m ha_ci hs_ci ha_mid hs_mid,
+      show (castPoly (q := q) (msg + e)).coeffs
         ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 by
-      simp [castPoly, hmm, hem], add_zero]
-  simp only [ciToRLWE, Ciphertext.phase]
-  have hpack : ciPackPow m (fun i : Fin (2 ^ m) => b.coeffs ⟨i.val, by omega⟩) = b :=
-    ciPackPow_ciUnpackPow m hb_ci hb_mid
-  change ciPackPow m (fun i : Fin (2 ^ m) => b.coeffs ⟨i.val, by omega⟩) - ciPackPow m a * sP = _
-  rw [hpack, add_sub_cancel_left]
+        simp [castPoly, hmm, hem], add_zero]
+  have hpack : (ciPack (2 ^ m) (ciUnpack (2 ^ m) b) : Negacyclic (ZMod q) (2 ^ (m + 1))) =
+      b := ciPack_ciUnpack_of_mid (Nat.two_pow_pos m).ne' hb_ci hb_mid
+  have hfun : (fun i : Fin (2 ^ m) => b.coeffs ⟨i.val, by rw [pow_succ']; omega⟩) =
+      ciUnpack (2 ^ m) b := funext fun i => (ciUnpack_apply (2 ^ m) b i).symm
+  dsimp only [ciToRLWE, Ciphertext.phase]
+  rw [hfun, show (ciPack (2 ^ m) (ciUnpack (2 ^ m) b) : Negacyclic (ZMod q) (2 ^ (m + 1))) = b
+    from hpack, add_sub_cancel_left]
 
 private theorem norm_embedInt_ciEncode_add_le {m : ℕ} (Δ : ℝ) (x : Fin (2 ^ m) → ℝ)
     (e : Negacyclic ℤ (2 ^ (m + 1))) {B : ℝ}
@@ -1512,15 +1541,15 @@ private example :
     let Δ : ℝ := 2048
     let q : ℕ := 2 ^ 28
     let s : Fin 4 → ℤ := ![1, 0, 1, 0]
-    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPackPow 2 s)
+    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPack 4 s)
     let a₁ : Fin 4 → ZMod q := ![1, 1, 0, 0]
     let a₂ : Fin 4 → ZMod q := ![0, 1, 1, 0]
-    let e₁ : Negacyclic ℤ 8 := ciPackPow 2 ![1, 0, 0, 0]
-    let e₂ : Negacyclic ℤ 8 := ciPackPow 2 ![0, 1, 0, 0]
+    let e₁ : Negacyclic ℤ 8 := ciPack 4 ![1, 0, 0, 0]
+    let e₂ : Negacyclic ℤ 8 := ciPack 4 ![0, 1, 0, 0]
     let m₁ := ciEncode 2 Δ x₁
     let m₂ := ciEncode 2 Δ x₂
-    let b₁ := ciPackPow 2 a₁ * sP + castPoly (m₁ + e₁)
-    let b₂ := ciPackPow 2 a₂ * sP + castPoly (m₂ + e₂)
+    let b₁ := ciPack 4 a₁ * sP + castPoly (m₁ + e₁)
+    let b₂ := ciPack 4 a₂ * sP + castPoly (m₂ + e₂)
     let ct₁ : CICiphertext 2 q := ⟨a₁, fun i => b₁.coeffs ⟨i.val, by omega⟩⟩
     let ct₂ : CICiphertext 2 q := ⟨a₂, fun i => b₂.coeffs ⟨i.val, by omega⟩⟩
     IsConjInvariant (pow_ne_zero 3 two_ne_zero) m₁ ∧
@@ -1534,12 +1563,12 @@ private example :
       ‖embedInt (pow_ne_zero 3 two_ne_zero) e j‖ ≤ 8 := by
     simpa using norm_embedInt_le (pow_ne_zero 3 two_ne_zero) e (B := 1)
       (fun i => by exact_mod_cast he i) j
-  have hph₁ := ciPackPow_phase_eq s a₁ m₁ e₁ (isConjInvariant_ciEncode 2 Δ x₁)
-    (isConjInvariant_ciPackPow 2 ![1, 0, 0, 0]) (ciEncode_mid 2 Δ x₁)
-    (ciPackPow_mid 2 ![1, 0, 0, 0]) ct₁ rfl
-  have hph₂ := ciPackPow_phase_eq s a₂ m₂ e₂ (isConjInvariant_ciEncode 2 Δ x₂)
-    (isConjInvariant_ciPackPow 2 ![0, 1, 0, 0]) (ciEncode_mid 2 Δ x₂)
-    (ciPackPow_mid 2 ![0, 1, 0, 0]) ct₂ rfl
+  have hph₁ := ciPack_phase_eq s a₁ m₁ e₁ (isConjInvariant_ciEncode 2 Δ x₁)
+    (isConjInvariant_ciPack (by decide) ![1, 0, 0, 0]) (ciEncode_mid 2 Δ x₁)
+    (ciPack_coeffs_mid (by decide) ![1, 0, 0, 0]) ct₁ rfl
+  have hph₂ := ciPack_phase_eq s a₂ m₂ e₂ (isConjInvariant_ciEncode 2 Δ x₂)
+    (isConjInvariant_ciPack (by decide) ![0, 1, 0, 0]) (ciEncode_mid 2 Δ x₂)
+    (ciPack_coeffs_mid (by decide) ![0, 1, 0, 0]) ct₂ rfl
   refine ⟨isConjInvariant_ciEncode 2 Δ x₁,
     fun j => (isConjInvariant_iff_embedInt_im_eq_zero m₁).mp (isConjInvariant_ciEncode 2 Δ x₁) _,
     fun j => ?_⟩
@@ -1568,7 +1597,7 @@ private example :
   generalize ct₁ = c₁ at hadd_ph ⊢
   generalize ct₂ = c₂ at hadd_ph ⊢
   have hdec := ciDecrypt_error_le (m := 2) (q := q) (B := 23) (by norm_num [Δ]) s₀ (ciAdd c₁ c₂)
-    ((m₁ + m₂) + (e₁ + e₂)) (fun k => x₁ k + x₂ k) hadd_ph hnw (fun k => hE ⟨k.val, by omega⟩) j
+    ((m₁ + m₂) + (e₁ + e₂)) (fun k => x₁ k + x₂ k) hadd_ph hnw j (hE ⟨j.val, by omega⟩)
   exact hdec.trans_lt (by norm_num [Δ])
 
 -- W1b: Non-degenerate `m = 2` compact multiplication, relinearization, and rescaling
@@ -1580,49 +1609,36 @@ private example :
     let q : ℕ := 2 ^ 28
     let q' : ℕ := 2 ^ 17
     let s : Fin 4 → ℤ := ![1, 0, 1, 0]
-    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPackPow 2 s)
+    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPack 4 s)
     let a₁ : Fin 4 → ZMod q := ![1, 1, 0, 0]
     let a₂ : Fin 4 → ZMod q := ![0, 1, 1, 0]
-    let e₁ : Negacyclic ℤ 8 := ciPackPow 2 ![1, 0, 0, 0]
-    let e₂ : Negacyclic ℤ 8 := ciPackPow 2 ![0, 1, 0, 0]
+    let e₁ : Negacyclic ℤ 8 := ciPack 4 ![1, 0, 0, 0]
+    let e₂ : Negacyclic ℤ 8 := ciPack 4 ![0, 1, 0, 0]
     let m₁ := ciEncode 2 Δ x₁
     let m₂ := ciEncode 2 Δ x₂
-    let b₁ := ciPackPow 2 a₁ * sP + castPoly (m₁ + e₁)
-    let b₂ := ciPackPow 2 a₂ * sP + castPoly (m₂ + e₂)
+    let b₁ := ciPack 4 a₁ * sP + castPoly (m₁ + e₁)
+    let b₂ := ciPack 4 a₂ * sP + castPoly (m₂ + e₂)
     let ct₁ : CICiphertext 2 q := ⟨a₁, fun i => b₁.coeffs ⟨i.val, by omega⟩⟩
     let ct₂ : CICiphertext 2 q := ⟨a₂, fun i => b₂.coeffs ⟨i.val, by omega⟩⟩
     let rlk := kskEncrypt 1 (ℓ := 28) sP (sP ^ 2)
-      (fun _ => ciPackPow 2 ![1, 0, 0, 0]) (fun _ => e₁)
+      (fun _ => ciPack 4 ![1, 0, 0, 0]) (fun _ => e₁)
     ∀ j : Fin 4, |ciDecrypt 2 Δ s (ciMulRescale q q' 1 28 rlk ct₁ ct₂) j - (x₁ j * x₂ j)| < 1 := by
   intro x₁ x₂ Δ q q' s sP a₁ a₂ e₁ e₂ m₁ m₂ b₁ b₂ ct₁ ct₂ rlk j
   let hd := pow_ne_zero 3 two_ne_zero
-  have hs1 : ∀ i, |(ciPackPow 2 s).coeffs i| ≤ (1 : ℕ) := fun i => by fin_cases i <;> simp [s]
+  have hs1 (i : Fin 4) : |s i| ≤ (1 : ℕ) := by fin_cases i <;> simp [s]
   have he_bd (i : Fin 8) : |e₁.coeffs i| ≤ (1 : ℕ) ∧ |e₂.coeffs i| ≤ (1 : ℕ) := by
     fin_cases i <;> simp [e₁, e₂]
   have he_emb (e : Negacyclic ℤ 8) (h : ∀ i, |e.coeffs i| ≤ (1 : ℕ)) (k : Fin (2 ^ 3 / 2)) :
       ‖embedInt hd e k‖ ≤ 8 := by simpa using norm_embedInt_le hd e (B := 1) (by exact_mod_cast h) k
-  have he₁_ci : IsConjInvariant hd e₁ := isConjInvariant_ciPackPow 2 _
-  have hs_ci : IsConjInvariant hd sP := isConjInvariant_castPoly (isConjInvariant_ciPackPow 2 s)
-  have hs_mid : sP.coeffs ⟨4, by omega⟩ = 0 := by simp [sP, castPoly]
-  have hrlk_ci : ∀ k : Fin 28, IsConjInvariant hd (rlk.entries k).mask ∧
-      IsConjInvariant hd (rlk.entries k).body ∧ (rlk.entries k).mask.coeffs ⟨4, by omega⟩ = 0 ∧
-      (rlk.entries k).body.coeffs ⟨4, by omega⟩ = 0 := fun k => by
-    dsimp only [rlk, kskEncrypt]
-    refine ⟨isConjInvariant_ciPackPow 2 _, isConjInvariant_add (isConjInvariant_add
-      (isConjInvariant_mul (isConjInvariant_ciPackPow 2 _) hs_ci)
-      (isConjInvariant_smul _ (sq sP ▸ isConjInvariant_mul hs_ci hs_ci)))
-      (isConjInvariant_castPoly he₁_ci), ciPackPow_mid 2 _, ?_⟩
-    simp only [coeffs_add, coeffs_smul, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-    rw [show (⟨4, by omega⟩ : Fin 8) = ⟨2 ^ 2, by decide⟩ from rfl,
-      mul_mid_eq_zero 2 (isConjInvariant_ciPackPow 2 _) hs_ci (ciPackPow_mid 2 _) hs_mid,
-      show (sP ^ 2).coeffs ⟨2 ^ 2, by decide⟩ = 0 from
-        sq sP ▸ mul_mid_eq_zero 2 hs_ci hs_ci hs_mid hs_mid,
-      show (castPoly (q := q) e₁).coeffs ⟨2 ^ 2, by decide⟩ = 0 by simp [castPoly, e₁],
-      mul_zero, add_zero, add_zero]
-  have hph₁ := ciPackPow_phase_eq s a₁ m₁ e₁ (isConjInvariant_ciEncode 2 Δ x₁) he₁_ci
-    (ciEncode_mid 2 Δ x₁) (ciPackPow_mid 2 ![1, 0, 0, 0]) ct₁ rfl
-  have hph₂ := ciPackPow_phase_eq s a₂ m₂ e₂ (isConjInvariant_ciEncode 2 Δ x₂)
-    (isConjInvariant_ciPackPow 2 _) (ciEncode_mid 2 Δ x₂) (ciPackPow_mid 2 ![0, 1, 0, 0]) ct₂ rfl
+  have he₁_ci : IsConjInvariant hd e₁ := isConjInvariant_ciPack (by decide) _
+  have hrlk_ci (k : Fin 28) : IsConjInvariant hd (rlk.entries k).mask ∧
+      (rlk.entries k).mask.coeffs ⟨4, by omega⟩ = 0 :=
+    ⟨isConjInvariant_ciPack (by decide) _, ciPack_coeffs_mid (by decide) _⟩
+  have hph₁ := ciPack_phase_eq s a₁ m₁ e₁ (isConjInvariant_ciEncode 2 Δ x₁) he₁_ci
+    (ciEncode_mid 2 Δ x₁) (ciPack_coeffs_mid (by decide) ![1, 0, 0, 0]) ct₁ rfl
+  have hph₂ := ciPack_phase_eq s a₂ m₂ e₂ (isConjInvariant_ciEncode 2 Δ x₂)
+    (isConjInvariant_ciPack (by decide) _) (ciEncode_mid 2 Δ x₂)
+    (ciPack_coeffs_mid (by decide) ![0, 1, 0, 0]) ct₂ rfl
   have hE_of (x : Fin 4 → ℝ) (e : Negacyclic ℤ 8) (he : ∀ i, |e.coeffs i| ≤ (1 : ℕ)) k :=
     (norm_embedInt_ciEncode_add_le (m := 2) Δ x e (B := 8) (he_emb e he) k).trans
       (by norm_num : _ ≤ (23 / 2 : ℝ))
@@ -1632,7 +1648,7 @@ private example :
     (fun _ => he₁_ci) ct₁ ct₂ (m₁ + e₁) (m₂ + e₂) (fun k => (x₁ ⟨k.val, by omega⟩ : ℂ))
     (fun k => (x₂ ⟨k.val, by omega⟩ : ℂ)) hph₁ hph₂
     (isConjInvariant_add (isConjInvariant_ciEncode 2 Δ x₁) he₁_ci)
-    (isConjInvariant_add (isConjInvariant_ciEncode 2 Δ x₂) (isConjInvariant_ciPackPow 2 _))
+    (isConjInvariant_add (isConjInvariant_ciEncode 2 Δ x₂) (isConjInvariant_ciPack (by decide) _))
     (M₁ := 3) (M₂ := 3) (E₁ := 23 / 2) (E₂ := 23 / 2)
     (fun k => by rw [Complex.norm_real, Real.norm_eq_abs]; fin_cases k <;> norm_num [x₁])
     (fun k => by rw [Complex.norm_real, Real.norm_eq_abs]; fin_cases k <;> norm_num [x₂])
@@ -1650,8 +1666,8 @@ private example :
   generalize ct₂ = c₂ at hv'_ph ⊢
   generalize rlk = rlk' at hv'_ph ⊢
   exact (ciDecrypt_error_le (m := 2) (q := q') (B := 106) (by norm_num [Δ]) s₀
-    (ciMulRescale q q' 1 28 rlk' c₁ c₂) v' (fun k => x₁ k * x₂ k) hv'_ph hnw
-    (fun k => hE ⟨k.val, by omega⟩) j).trans_lt (by norm_num [Δ])
+    (ciMulRescale q q' 1 28 rlk' c₁ c₂) v' (fun k => x₁ k * x₂ k) hv'_ph hnw j
+    (hE ⟨j.val, by omega⟩)).trans_lt (by norm_num [Δ])
 
 -- W1c: Non-degenerate `m = 2` cyclic real-slot rotation `ciRotate` (`r = 1`), error `< 1`.
 private example :
@@ -1659,14 +1675,14 @@ private example :
     let Δ : ℝ := 2048
     let q : ℕ := 2 ^ 28
     let s : Fin 4 → ℤ := ![1, 0, 1, 0]
-    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPackPow 2 s)
+    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPack 4 s)
     let a : Fin 4 → ZMod q := ![1, 1, 0, 0]
-    let e : Negacyclic ℤ 8 := ciPackPow 2 ![1, 0, 0, 0]
+    let e : Negacyclic ℤ 8 := ciPack 4 ![1, 0, 0, 0]
     let m := ciEncode 2 Δ x
-    let b := ciPackPow 2 a * sP + castPoly (m + e)
+    let b := ciPack 4 a * sP + castPoly (m + e)
     let ct : CICiphertext 2 q := ⟨a, fun i => b.coeffs ⟨i.val, by omega⟩⟩
     let rk := kskEncrypt 1 (ℓ := 28) sP (galoisAutomorph (5 ^ 1) (Odd.pow odd_five) sP)
-      (fun _ => ciPackPow 2 ![1, 0, 0, 0]) (fun _ => e)
+      (fun _ => ciPack 4 ![1, 0, 0, 0]) (fun _ => e)
     ∀ j : Fin 4, |ciDecrypt 2 Δ s (ciRotate 1 28 1 rk ct) j -
       x ⟨(j.val + 1) % 4, Nat.mod_lt _ (by decide)⟩| < 1 := by
   intro x Δ q s sP a e m b ct rk j
@@ -1674,28 +1690,16 @@ private example :
   have he_emb (k : Fin (2 ^ 3 / 2)) : ‖embedInt (pow_ne_zero 3 two_ne_zero) e k‖ ≤ 8 := by
     simpa using norm_embedInt_le (pow_ne_zero 3 two_ne_zero) e (B := 1)
       (fun i => by exact_mod_cast he_bd i) k
-  have hs_ci := isConjInvariant_castPoly (q := q) (isConjInvariant_ciPackPow 2 s)
+  have hs_ci := isConjInvariant_castPoly (q := q) (isConjInvariant_ciPack (by decide) s)
   have hs_mid : sP.coeffs ⟨4, by omega⟩ = 0 := by simp [sP, castPoly]
-  have hrk_ci : ∀ k : Fin 28,
-      IsConjInvariant (pow_ne_zero 3 two_ne_zero) (rk.entries k).mask ∧
-      IsConjInvariant (pow_ne_zero 3 two_ne_zero) (rk.entries k).body ∧
-      (rk.entries k).mask.coeffs ⟨4, by omega⟩ = 0 ∧
-      (rk.entries k).body.coeffs ⟨4, by omega⟩ = 0 := fun k => by
-    refine ⟨isConjInvariant_ciPackPow 2 _,
-      isConjInvariant_add (isConjInvariant_add (isConjInvariant_mul (isConjInvariant_ciPackPow 2 _)
-        hs_ci) (isConjInvariant_smul _ (isConjInvariant_galoisAutomorph _ _ hs_ci)))
-        (isConjInvariant_castPoly (isConjInvariant_ciPackPow 2 ![1, 0, 0, 0])),
-      ciPackPow_mid 2 _, ?_⟩
-    simp only [rk, kskEncrypt, coeffs_add, coeffs_smul, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
-    rw [show (ciPackPow 2 (![1, 0, 0, 0] : Fin 4 → ZMod q) * sP).coeffs ⟨4, by omega⟩ = 0 from
-        mul_mid_eq_zero 2 (isConjInvariant_ciPackPow 2 _) hs_ci (ciPackPow_mid 2 _) hs_mid,
-      show (galoisAutomorph (5 ^ 1) (Odd.pow odd_five) sP).coeffs ⟨4, by omega⟩ = 0 from
-        automorph_mid_eq_zero 2 _ _ hs_mid,
-      show (castPoly (q := q) e).coeffs ⟨4, by omega⟩ = 0 by
-        simp [castPoly, e], mul_zero, add_zero, add_zero]
-  have hph := ciPackPow_phase_eq s a m e (isConjInvariant_ciEncode 2 Δ x)
-    (isConjInvariant_ciPackPow 2 ![1, 0, 0, 0]) (ciEncode_mid 2 Δ x)
-    (ciPackPow_mid 2 ![1, 0, 0, 0]) ct rfl
+  have hrk_ci := ciKSK_full (m := 2) (q := q) (s := s) (ksk := rk) (e_ksk := fun _ => e)
+    (isKSK_kskEncrypt 1 sP (galoisAutomorph (5 ^ 1) (Odd.pow odd_five) sP) _ _)
+    (fun _ => ⟨isConjInvariant_ciPack (by decide) _, ciPack_coeffs_mid (by decide) _⟩)
+    (fun _ => isConjInvariant_ciPack (by decide) _)
+    (isConjInvariant_galoisAutomorph _ _ hs_ci) (automorph_mid_eq_zero 2 _ _ hs_mid)
+  have hph := ciPack_phase_eq s a m e (isConjInvariant_ciEncode 2 Δ x)
+    (isConjInvariant_ciPack (by decide) ![1, 0, 0, 0]) (ciEncode_mid 2 Δ x)
+    (ciPack_coeffs_mid (by decide) ![1, 0, 0, 0]) ct rfl
   obtain ⟨e_rot, hrot_ph, hrot_msg, hrot_bd⟩ := ciRotate_phase_and_error_le (m := 2) (q := q)
     (B := 8) 1 28 1 1
     (by decide) s rk (fun _ => e) (isKSK_kskEncrypt 1 sP _ _ _) hrk_ci (fun _ => he_bd)
@@ -1724,8 +1728,8 @@ private example :
   generalize rk = rk' at hrot_ph ⊢
   have hdec := ciDecrypt_error_le (m := 2) (q := q) (B := 1804) (by norm_num [Δ]) s₀
     (ciRotate 1 28 1 rk' c) (galoisAutomorph (5 ^ 1) (Odd.pow odd_five) m + e_rot)
-    (fun k => x ⟨(k.val + 1) % 4, Nat.mod_lt _ (by decide)⟩) hrot_ph hnw
-    (fun k => hE ⟨k.val, by omega⟩) j
+    (fun k => x ⟨(k.val + 1) % 4, Nat.mod_lt _ (by decide)⟩) hrot_ph hnw j
+    (hE ⟨j.val, by omega⟩)
   exact hdec.trans_lt (by norm_num [Δ])
 
 -- W1d: Non-degenerate `m = 2` zero-noise `stdToCI` on a standard ciphertext with nonzero
@@ -1736,7 +1740,7 @@ private example :
     let Δ : ℝ := 2048
     let q : ℕ := 2 ^ 28
     let s : Fin 4 → ℤ := ![1, 0, 1, 0]
-    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPackPow 2 s)
+    let sP : Negacyclic (ZMod q) 8 := castPoly (ciPack 4 s)
     let ctStd : Ciphertext 8 q := ⟨1, sP + castPoly (encode (m := 3) (by omega) Δ z + 1)⟩
     ∀ j : Fin 4, |ciDecrypt 2 (2 * Δ) s (stdToCI ctStd) j - (z ⟨j.val, by omega⟩).re| < 1 := by
   intro z Δ q s sP ctStd j
@@ -1748,7 +1752,11 @@ private example :
   let hg := odd_two_mul_sub_one (pow_ne_zero 3 two_ne_zero)
   let mz := encode (m := 3) (by omega) Δ z
   obtain ⟨_, hstd_ph, hstd_msg, hstd_err⟩ := stdToCI_phase_and_error_le s ctStd mz 1
-    (by dsimp only [ctStd, Ciphertext.phase]; rw [one_mul, add_sub_cancel_left]) h1_bd
+    (by
+      dsimp only [ctStd, sP, Ciphertext.phase]
+      rw [one_mul, show castPoly (d := 2 ^ 3) (q := q) (ciPack 4 s) =
+        castPoly (d := 2 ^ 3) (q := q) (ciPack (2 ^ 2) s) from rfl, add_sub_cancel_left])
+    h1_bd
   have hE (k : Fin (2 ^ 3 / 2)) :
       ‖embedInt (pow_ne_zero 3 two_ne_zero)
           ((mz + galoisAutomorph g hg mz) + (1 + galoisAutomorph g hg 1)) k -
@@ -1784,7 +1792,7 @@ private example :
   generalize ctStd = c₀ at hstd_ph ⊢
   have hdec := ciDecrypt_error_le (m := 2) (q := q) (Δ := 2 * Δ) (B := 24) (by norm_num [Δ]) s₀
     (stdToCI c₀) ((mz + galoisAutomorph g hg mz) + (1 + galoisAutomorph g hg 1))
-    (fun k => (z ⟨k.val, by omega⟩).re) hstd_ph hnw (fun k => hE ⟨k.val, by omega⟩) j
+    (fun k => (z ⟨k.val, by omega⟩).re) hstd_ph hnw j (hE ⟨j.val, by omega⟩)
   exact hdec.trans_lt (by norm_num [Δ])
 
 -- W2: Closed boundary witness at `m = 0` (degree `2`, `1` real slot `![3]`), `stdToCIHalf` at odd
@@ -1793,33 +1801,34 @@ private example :
     let hd := pow_ne_zero 1 two_ne_zero
     let x : Fin 1 → ℝ := ![3]
     let s : Fin 1 → ℤ := ![1]
-    let p : Negacyclic (ZMod 17) (2 * 1) := ciPack 1 ![5]
+    let p : Negacyclic (ZMod 17) (1 * 2) := ciPack 1 ![5]
     let v : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![4, 3]
-    let w : Negacyclic ℤ (2 ^ 1) := ciPackPow 0 ![4]
+    let w : Negacyclic ℤ (2 ^ 1) := ciPack 1 ![4]
     let ct : Ciphertext (2 ^ 1) 17 :=
-      ⟨1, castPoly (q := 17) (ciPackPow 0 s) + castPoly (q := 17) v⟩
+      ⟨1, castPoly (d := 2 ^ 1) (q := 17) (ciPack 1 s) + castPoly (q := 17) v⟩
     IsConjInvariant hd (ciEncode 0 8 x) ∧
     |ciDecode 0 8 (ciEncode 0 8 x) 0 - x 0| ≤ 1 / 16 ∧
     IsConjInvariant hd w ∧
-    (ciToRLWE (stdToCIHalf ct)).phase (castPoly (q := 17) (ciPackPow 0 s)) =
+    (ciToRLWE (stdToCIHalf ct)).phase (castPoly (d := 2 ^ 1) (q := 17) (ciPack 1 s)) =
       castPoly (q := 17) w ∧
     (∀ j, ‖embedInt hd w j - ((2 : ℝ) : ℂ) * (((3 / 2 : ℝ) : ℂ))‖ ≤ 11) ∧
     ciPack 1 (ciUnpack 1 p) = p ∧
     ciUnpack 1 (ciPack 1 s) = s := by
   intro hd x s p v w ct
-  have hph : ct.phase (castPoly (q := 17) (ciPackPow 0 s)) = castPoly (q := 17) v := by
+  have hph : ct.phase (castPoly (d := 2 ^ 1) (q := 17) (ciPack 1 s)) =
+      castPoly (q := 17) v := by
     dsimp only [ct, Ciphertext.phase]
     rw [one_mul, add_sub_cancel_left]
   have h2w : v + galoisAutomorph (2 * 2 ^ 1 - 1) (odd_two_mul_sub_one hd) v = (2 : ℤ) • w := by
     ext i
     rw [coeffs_add, Pi.add_apply, coeffs_smul, Pi.smul_apply, smul_eq_mul]
     fin_cases i
-    · simpa [v, w, ciPackPow_coeffs] using congrArg (fun r => v.coeffs ⟨0, by decide⟩ + r)
+    · simpa [v, w, ciPack_coeffs] using congrArg (fun r => v.coeffs ⟨0, by decide⟩ + r)
         (coeffs_galoisAutomorph (odd_two_mul_sub_one hd) (coprime_two_mul_sub_one hd) v
           ⟨0, by decide⟩)
     · rw [show (⟨1, by decide⟩ : Fin (2 ^ 1)) = ⟨2 ^ 1 - 1, by decide⟩ from rfl,
         coeffs_galoisAutomorph_conj hd v ⟨1, by decide⟩ (by decide)]
-      simp [v, w, ciPackPow_coeffs]
+      simp [v, w, ciPack_coeffs]
   have hE (j : Fin (2 ^ 1 / 2)) :
       ‖embedInt hd v j - ((2 : ℝ) : ℂ) * ((3 / 2 : ℝ) : ℂ)‖ ≤ 11 := by
     have hv_bd : ‖embedInt hd v j‖ ≤ 8 :=
