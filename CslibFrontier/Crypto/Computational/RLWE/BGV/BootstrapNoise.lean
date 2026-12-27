@@ -27,47 +27,55 @@ import Mathlib.Tactic.Ring
 # Probabilistic Decoding-Error Game and Sub-Gaussian Bounds for BGV Bootstrapping
 
 Extends `CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean` with a key-sampling law, a
-probabilistic decoding-error game, generic four-tail union bounds, sub-Gaussian coefficient tail
-specialization, and exact `= 1` modular wrap-around shift sharpness for full-polynomial BGV
-bootstrapping (background: [BrakerskiGentryVaikuntanathan2014], [Gentry2009],
-[GentryHaleviSmart2012b], [Hoeffding1963], [Vershynin2018]):
+generic lifting-polynomial probabilistic decoding-error game (`bgvBootstrapWithDecodeErrorGame`),
+four-tail union bounds, sub-Gaussian coefficient tail specialization, and exact `= 1` modular
+wrap-around shift sharpness for full-polynomial BGV bootstrapping, together with the Beigel–Tarui
+specialization `bgvBootstrapDecodeErrorGame` (background: [BrakerskiGentryVaikuntanathan2014],
+[Gentry2009], [GentryHaleviSmart2012b], [Hoeffding1963], [Vershynin2018]):
 
-1. **Key sampling and decoding-error game** (`bgvBootstrapKeyLaw`,
-   `bgvBootstrapDecodeErrorGame`): samples the base-`2 ^ b` `p ^ (e + r)`-scaled relinearization
-   key via `RLWE.kskLaw` and the `d` per-coefficient bootstrapping ciphertexts via
-   `Probability.PMF.pi` and `BGV.encryptLaw` (with uniform masks and independent integer error
-   laws, conditional on the secrets `(s_in, s_out)`), pairs them with a sampled input ciphertext
-   encrypting `m` modulo `p ^ e` via `BGV.encryptLaw`, runs `bgvBootstrap`, and checks whether
+1. **Key sampling and decoding-error games** (`bgvBootstrapKeyLaw`,
+   `bgvBootstrapWithDecodeErrorGame`, `bgvBootstrapDecodeErrorGame`): samples the base-`2 ^ b`
+   `p ^ (e + r)`-scaled relinearization key via `RLWE.kskLaw` and the `d` per-coefficient
+   bootstrapping ciphertexts via `Probability.PMF.pi` and `BGV.encryptLaw` (with uniform masks and
+   independent integer error laws, conditional on the secrets `(s_in, s_out)`), pairs them with a
+   sampled input ciphertext encrypting `m` modulo `p ^ e` via `BGV.encryptLaw`, runs
+   `bgvBootstrapWith liftPoly` (or `bgvBootstrap`), and checks whether
    `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `m`.
 2. **Generic four-tail union bound and sub-Gaussian specialization**
-   (`succProbability_bgvBootstrapDecodeErrorGame_le`,
-   `succProbability_bgvBootstrapDecodeErrorGame_le_of_subgaussian`): bounds the failure
-   probability by `δ_s + δ_in + ksLen * δ_rlk + d * δ_bk` via `bgvBootstrap_decrypt_eq` under the
-   quotient margin `hmargin` and `2 * bgvBootstrapNoise ... < Q`, and specializes to independent
-   sub-Gaussian integer coefficient laws via
-   `Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian`.
+   (`succProbability_bgvBootstrapWithDecodeErrorGame_le`,
+   `succProbability_bgvBootstrapWithDecodeErrorGame_le_of_subgaussian`, and Beigel–Tarui
+   specializations): bounds the failure probability by `δ_s + δ_in + ksLen * δ_rlk + d * δ_bk` via
+   `bgvBootstrapWith_decrypt_eq` under the quotient margin `hmargin` and
+   `2 * bgvBootstrapNoiseWith ... < Q`, and specializes to independent sub-Gaussian integer
+   coefficient laws via `RLWE.toOuterMeasure_polyOfCoeffLaw_le`.
 3. **Exact `= 1` modular wrap-around sharpness**
-   (`succProbability_bgvBootstrapDecodeErrorGame_shift_eq_one`): shifting any bounded input error
-   law by `((q_in / p ^ e : ℕ) : ℤ) • (1 : Negacyclic ℤ d)` when `¬ p ^ e ∣ q_in` and `[NeZero d]`
-   causes `bgvBootstrap` to recover `m - ((q_in % p ^ e : ℕ) : ZMod (p ^ e)) • 1 ≠ m` on every
-   supported draw, forcing failure probability exactly `1`.
+   (`succProbability_bgvBootstrapWithDecodeErrorGame_shift_eq_one` and Beigel–Tarui
+   specialization): shifting any bounded input error law by
+   `((q_in / p ^ e : ℕ) : ℤ) • (1 : Negacyclic ℤ d)` when `¬ p ^ e ∣ q_in` and `[NeZero d]`
+   causes `bgvBootstrapWith liftPoly` to recover
+   `m - ((q_in % p ^ e : ℕ) : ZMod (p ^ e)) • 1 ≠ m` on every supported draw, forcing failure
+   probability exactly `1`.
 
 ## Scope
 
 * Complements `CslibFrontier/Crypto/Computational/RLWE/BGV/Bootstrap.lean` (deterministic
-  full-polynomial BGV bootstrapping and worst-case `ℓ_∞` noise bound `bgvBootstrapNoise`),
+  full-polynomial BGV bootstrapping and worst-case `ℓ_∞` noise bounds `bgvBootstrapNoiseWith` and
+  `bgvBootstrapNoise`), `CslibFrontier/Crypto/Computational/RLWE/BGV/BootstrapChenHanNoise.lean`
+  (Chen–Han optimal lifting-polynomial instantiation),
   `CslibFrontier/Crypto/Computational/RLWE/BGV/Concrete.lean` (concrete single-ciphertext and
   leveled BGV failure bounds without bootstrapping), and
   `CslibFrontier/Crypto/Computational/RLWE/BGV/RNS.lean` (deterministic pure-RNS BGV without
   bootstrapping).
 * Both self-bootstrapping (`secretOutLaw = PMF.pure`) and key-switching bootstrapping (arbitrary
   `secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d)`) are covered; because
-  `bgvBootstrap_decrypt_eq` places no `ℓ_∞` bound on `s_out`, no tail bound on `secretOutLaw` is
-  needed. Conditional on `(s_in, s_out)`, the masks and integer errors of `rlk`, `bk`, and `ct_in`
-  are sampled independently.
+  `bgvBootstrapWith_decrypt_eq` places no `ℓ_∞` bound on `s_out`, no tail bound on `secretOutLaw`
+  is needed. Conditional on `(s_in, s_out)`, the masks and integer errors of `rlk`, `bk`, and
+  `ct_in` are sampled independently.
 * Noise propagation feeds entrywise `ℓ_∞` tails into the deterministic worst-case margin `hmargin`
   (unsatisfiable when `r = 0`, or when `p = 2` and `r = 1`, whenever `0 < q₀` or `1 ≤ e`) and
-  `bgvBootstrapNoise` envelope.
+  `bgvBootstrapNoiseWith` envelope. The generic `*With` theorems assume only `2 ≤ p`, deriving
+  `0 < q₀` from `hmargin` when `e ≥ 1` while `e = 0` is trivial in `ZMod 1`; the Beigel–Tarui
+  specializations instantiate `liftPoly := BFV.digitLiftPoly p` under `p.Prime`.
 * Sub-Gaussian theorems require no positivity side condition on `σ_s, σ_in, σ_rlk, σ_bk : ℝ≥0`:
   at `σ = 0`, Lean's division-by-zero convention yields `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`,
   giving a valid (trivial) upper bound matching `HasSubgaussianMGF`.
@@ -81,18 +89,27 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapKeyLaw`: joint sampling law of the `p ^ (e + r)`-scaled
   relinearization key and `d` per-coefficient bootstrapping ciphertexts via `RLWE.kskLaw` and
   `BGV.encryptLaw`.
-* `Cslib.Crypto.RLWE.BGV.bgvBootstrapDecodeErrorGame`: probabilistic decoding-error game running
-  `bgvBootstrap` and `BGV.decrypt` on sampled secrets, bootstrapping keys, and input ciphertext.
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapWithDecodeErrorGame`: generic probabilistic decoding-error
+  game running `bgvBootstrapWith liftPoly` and `BGV.decrypt` on sampled secrets, bootstrapping
+  keys, and input ciphertext.
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapDecodeErrorGame`: Beigel–Tarui specialization running
+  `bgvBootstrap`.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapDecodeErrorGame_le`: four-tail union bound
-  `δ_s + δ_in + ksLen * δ_rlk + d * δ_bk` on `bgvBootstrapDecodeErrorGame`.
-* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapDecodeErrorGame_le_of_subgaussian`:
-  exponential sub-Gaussian tail specialization for independent coefficient error laws.
-* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapDecodeErrorGame_shift_eq_one`: exact `= 1`
-  modular wrap-around sharpness under input error shift
+* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapWithDecodeErrorGame_le`: generic four-tail
+  union bound `δ_s + δ_in + ksLen * δ_rlk + d * δ_bk` on `bgvBootstrapWithDecodeErrorGame`.
+* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapWithDecodeErrorGame_le_of_subgaussian`:
+  generic exponential sub-Gaussian tail specialization for independent coefficient error laws.
+* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapWithDecodeErrorGame_shift_eq_one`: generic
+  exact `= 1` modular wrap-around sharpness under input error shift
   `((q_in / p ^ e : ℕ) : ℤ) • (1 : Negacyclic ℤ d)`.
+* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapDecodeErrorGame_le`: four-tail union bound
+  on `bgvBootstrapDecodeErrorGame`.
+* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapDecodeErrorGame_le_of_subgaussian`:
+  exponential sub-Gaussian tail specialization for `bgvBootstrapDecodeErrorGame`.
+* `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapDecodeErrorGame_shift_eq_one`: exact `= 1`
+  modular wrap-around sharpness for `bgvBootstrapDecodeErrorGame`.
 
 ## References
 
@@ -143,6 +160,27 @@ with integer errors from `bkErrLaw`. -/
       ((s_in.coeffs j : ZMod (p ^ (e + r))) • (1 : Negacyclic (ZMod (p ^ (e + r))) d))
   return (rlk, bk)
 
+/-- Generic probabilistic decoding-error game for full-polynomial BGV bootstrapping parameterized
+by a lifting-polynomial family `liftPoly : ℕ → Polynomial ℤ`: samples `s_in` from `secretInLaw`,
+`s_out` from `secretOutLaw s_in` (supporting both self-bootstrapping via `PMF.pure` and
+key-switching bootstrapping via an independent law), keys `(rlk, bk)` from `bgvBootstrapKeyLaw`, and
+a BGV ciphertext `ct_in` encrypting `m` modulo `p ^ e` under `castPoly s_in` via `BGV.encryptLaw`
+with integer error from `inErrLaw`; runs `bgvBootstrapWith liftPoly` and returns `true` iff
+`BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `m`. -/
+@[expose] noncomputable def bgvBootstrapWithDecodeErrorGame
+    (liftPoly : ℕ → Polynomial ℤ) {d : ℕ} (q_in q₀ Q : ℕ)
+    [NeZero q_in] [NeZero Q] (p e r b ksLen : ℕ)
+    (secretInLaw : PMF (Negacyclic ℤ d))
+    (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d))
+    (inErrLaw rlkErrLaw bkErrLaw : PMF (Negacyclic ℤ d))
+    (m : Negacyclic (ZMod (p ^ e)) d) : Game := do
+  let s_in ← secretInLaw
+  let s_out ← secretOutLaw s_in
+  let (rlk, bk) ← bgvBootstrapKeyLaw Q p e r b ksLen s_in s_out rlkErrLaw bkErrLaw
+  let ct_in ← encryptLaw (t := p ^ e) (inErrLaw.map (castPoly (q := q_in))) (castPoly s_in) m
+  let ct_out := bgvBootstrapWith liftPoly (q₀ := q₀) p e r b ksLen rlk bk ct_in
+  return decide (decrypt (p ^ e) (castPoly s_out) ct_out ≠ m)
+
 /-- Probabilistic decoding-error game for full-polynomial BGV bootstrapping: samples `s_in` from
 `secretInLaw`, `s_out` from `secretOutLaw s_in` (supporting both self-bootstrapping via `PMF.pure`
 and key-switching bootstrapping via an independent law), keys `(rlk, bk)` from
@@ -165,7 +203,7 @@ returns `true` iff `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `m`. -/
 /-! ### 2. Shared Private Tail, Margin, and Sub-Gaussian Helpers -/
 
 private theorem pos_q₀_of_hmargin {d q_in q₀ p e r B_s B_v : ℕ} [NeZero q_in]
-    (hp : p.Prime) (he : 0 < e)
+    (hp : 2 ≤ p) (he : 0 < e)
     (hmargin :
       2 * (p ^ r : ℤ) * ((2 * (q₀ : ℤ) * (B_v : ℤ) +
         (q_in : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * B_s)) / (2 * (q_in : ℤ))) +
@@ -174,7 +212,7 @@ private theorem pos_q₀_of_hmargin {d q_in q₀ p e r B_s B_v : ℕ} [NeZero q_
   refine Nat.pos_of_ne_zero fun h0 => ?_
   subst h0
   have hpe : (2 : ℤ) ≤ (p ^ e : ℤ) := by
-    exact_mod_cast hp.two_le.trans (Nat.le_self_pow he.ne' p)
+    exact_mod_cast hp.trans (Nat.le_self_pow he.ne' p)
   have hqin : (0 : ℤ) < (q_in : ℤ) := Nat.cast_pos.mpr (NeZero.pos q_in)
   have h1 : (1 : ℤ) ≤ 1 + (d : ℤ) * B_s := by
     linarith [mul_nonneg (Int.natCast_nonneg d) (Int.natCast_nonneg B_s)]
@@ -182,7 +220,7 @@ private theorem pos_q₀_of_hmargin {d q_in q₀ p e r B_s B_v : ℕ} [NeZero q_
   have hnum : 2 * (q_in : ℤ) ≤ (q_in : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * B_s) := by nlinarith
   have hdiv : (1 : ℤ) ≤ ((q_in : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * B_s)) / (2 * (q_in : ℤ)) :=
     Int.le_ediv_of_mul_le (by positivity) (by linarith)
-  have hpr : (0 : ℤ) < (p ^ r : ℤ) := pow_pos (Nat.cast_pos.mpr hp.pos) r
+  have hpr : (0 : ℤ) < (p ^ r : ℤ) := pow_pos (by omega) r
   simp only [Nat.cast_zero, mul_zero, zero_mul, zero_add, add_zero] at hmargin
   nlinarith
 
@@ -280,6 +318,72 @@ private theorem toOuterMeasure_bgvBootstrapGame_bind_le
 
 /-! ### 3. Four-Tail Union Bound, Sub-Gaussian Specialization, and Wrap-Around Sharpness -/
 
+/-- Generic four-tail union bound for `bgvBootstrapWithDecodeErrorGame`: under `2 ≤ p`, a valid
+lifting-polynomial family `(liftPoly, degBd)`, `q₀ ≡ q_in [MOD p ^ e]`, `Nat.Coprime p Q`,
+`Q ≤ 2 ^ (ksLen * b)`, the scaled quotient margin `hmargin`, and
+`2 * bgvBootstrapNoiseWith ... < Q`, the decoding-failure probability is at most
+`δ_s + δ_in + ksLen * δ_rlk + d * δ_bk` (deriving `0 < q₀` from `hmargin` when `e ≥ 1`, while
+`e = 0` is trivial in `ZMod 1`). -/
+theorem succProbability_bgvBootstrapWithDecodeErrorGame_le
+    {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q_in q₀ Q p e r b ksLen B_s B_in kskBd B_bk : ℕ} [NeZero q_in] [NeZero Q]
+    (hp : 2 ≤ p)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hmod : q₀ ≡ q_in [MOD p ^ e]) (hcop : Nat.Coprime p Q)
+    (hQ_len : Q ≤ 2 ^ (ksLen * b))
+    (secretInLaw : PMF (Negacyclic ℤ d))
+    (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d))
+    (inErrLaw rlkErrLaw bkErrLaw : PMF (Negacyclic ℤ d))
+    (m : Negacyclic (ZMod (p ^ e)) d)
+    (hmargin :
+      2 * (p ^ r : ℤ) * ((2 * (q₀ : ℤ) * ((p ^ e / 2 + p ^ e * B_in : ℕ) : ℤ) +
+        (q_in : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * B_s)) / (2 * (q_in : ℤ))) +
+        (q₀ : ℤ) * (1 + (d : ℤ) * B_s) ≤
+        2 * (q₀ : ℤ) * ((p ^ r - 1) / 2 : ℕ))
+    (hQ : 2 * bgvBootstrapNoiseWith degBd d p e r b ksLen kskBd B_bk q₀ < Q)
+    (δ_s δ_in δ_rlk δ_bk : ℝ≥0)
+    (hs : secretInLaw.toOuterMeasure {s | ¬ ∀ k, |s.coeffs k| ≤ (B_s : ℤ)} ≤ δ_s)
+    (hin : inErrLaw.toOuterMeasure {e_in | ¬ ∀ k, |e_in.coeffs k| ≤ (B_in : ℤ)} ≤ δ_in)
+    (hrlk : rlkErrLaw.toOuterMeasure {e_k | ¬ ∀ k, |e_k.coeffs k| ≤ (kskBd : ℤ)} ≤ δ_rlk)
+    (hbk : bkErrLaw.toOuterMeasure {e_b | ¬ ∀ k, |e_b.coeffs k| ≤ (B_bk : ℤ)} ≤ δ_bk) :
+    (bgvBootstrapWithDecodeErrorGame liftPoly q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
+      inErrLaw rlkErrLaw bkErrLaw m).succProbability ≤
+      δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (d : ℝ≥0) * δ_bk := by
+  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
+  simp only [bgvBootstrapWithDecodeErrorGame, encryptLaw_map_castPoly]
+  simp only [pmf_norm]
+  refine toOuterMeasure_bgvBootstrapGame_bind_le (Q := Q) (p := p) (e := e) (r := r) (b := b)
+    (ksLen := ksLen) secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw {true}
+    δ_s δ_in δ_rlk δ_bk hs hin hrlk hbk
+    (fun s_in s_out rlk bk a e_in =>
+      decide (decrypt (p ^ e) (castPoly s_out)
+        (bgvBootstrapWith liftPoly (q₀ := q₀) p e r b ksLen rlk bk
+          (encrypt (p ^ e) (castPoly s_in) a e_in m)) ≠ m))
+    fun s_in s_out rlk bk a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩ he_in => by
+      have hdec : decrypt (p ^ e) (castPoly s_out)
+          (bgvBootstrapWith liftPoly (q₀ := q₀) p e r b ksLen rlk bk
+            (encrypt (p ^ e) (castPoly s_in) a e_in m)) = m := by
+        cases e with
+        | zero =>
+          have : Subsingleton (ZMod (p ^ 0)) := by
+            rw [pow_zero]
+            infer_instance
+          ext k
+          exact Subsingleton.elim _ _
+        | succ e' =>
+          have : NeZero (p ^ (e' + 1)) := ⟨pow_ne_zero _ (by omega)⟩
+          exact bgvBootstrapWith_decrypt_eq (NeZero.pos q_in)
+            (pos_q₀_of_hmargin hp (Nat.succ_pos e') hmargin) hp hlift hdeg hmod
+            (fun _ => hcop) (fun _ => hQ_len) s_in s_out hs_in
+            rlk e_rlk (fun _ => hrlk_ok) (fun _ => he_rlk) bk e_bk hbk_ok he_bk
+            (encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
+            (centerLiftPoly m + ((p ^ (e' + 1) : ℕ) : ℤ) • e_in) m
+            (phase_encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
+            (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
+            (abs_encrypt_phase_le m he_in) (hmargin_of_linf hs_in hmargin) hQ
+      simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not, hdec]
+
 /-- Four-tail union bound for `bgvBootstrapDecodeErrorGame`: under prime `p`,
 `q₀ ≡ q_in [MOD p ^ e]`, `Nat.Coprime p Q`, `Q ≤ 2 ^ (ksLen * b)`, the scaled quotient margin
 `hmargin`, and `2 * bgvBootstrapNoise ... < Q`, the decoding-failure probability is at most
@@ -306,39 +410,70 @@ theorem succProbability_bgvBootstrapDecodeErrorGame_le
     (hbk : bkErrLaw.toOuterMeasure {e_b | ¬ ∀ k, |e_b.coeffs k| ≤ (B_bk : ℤ)} ≤ δ_bk) :
     (bgvBootstrapDecodeErrorGame q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
       inErrLaw rlkErrLaw bkErrLaw m).succProbability ≤
-      δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (d : ℝ≥0) * δ_bk := by
-  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
-  simp only [bgvBootstrapDecodeErrorGame, encryptLaw_map_castPoly]
-  simp only [pmf_norm]
-  refine toOuterMeasure_bgvBootstrapGame_bind_le (Q := Q) (p := p) (e := e) (r := r) (b := b)
-    (ksLen := ksLen) secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw {true}
-    δ_s δ_in δ_rlk δ_bk hs hin hrlk hbk
-    (fun s_in s_out rlk bk a e_in =>
-      decide (decrypt (p ^ e) (castPoly s_out)
-        (bgvBootstrap (q₀ := q₀) p e r b ksLen rlk bk
-          (encrypt (p ^ e) (castPoly s_in) a e_in m)) ≠ m))
-    fun s_in s_out rlk bk a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩ he_in => by
-      have hdec : decrypt (p ^ e) (castPoly s_out)
-          (bgvBootstrap (q₀ := q₀) p e r b ksLen rlk bk
-            (encrypt (p ^ e) (castPoly s_in) a e_in m)) = m := by
-        cases e with
-        | zero =>
-          have : Subsingleton (ZMod (p ^ 0)) := by
-            rw [pow_zero]
-            infer_instance
-          ext k
-          exact Subsingleton.elim _ _
-        | succ e' =>
-          have : NeZero (p ^ (e' + 1)) := ⟨pow_ne_zero _ hp.ne_zero⟩
-          exact bgvBootstrap_decrypt_eq (NeZero.pos q_in)
-            (pos_q₀_of_hmargin hp (Nat.succ_pos e') hmargin) hp hmod hcop hQ_len s_in s_out hs_in
-            rlk e_rlk hrlk_ok he_rlk bk e_bk hbk_ok he_bk
-            (encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
-            (centerLiftPoly m + ((p ^ (e' + 1) : ℕ) : ℤ) • e_in) m
-            (phase_encrypt (p ^ (e' + 1)) (castPoly s_in) a e_in m)
-            (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
-            (abs_encrypt_phase_le m he_in) (hmargin_of_linf hs_in hmargin) hQ
-      simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not, hdec]
+      δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (d : ℝ≥0) * δ_bk :=
+  succProbability_bgvBootstrapWithDecodeErrorGame_le hp.two_le
+    (fun ℓ _ x => BFV.eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => BFV.natDegree_digitLiftPoly_le p ℓ)
+    hmod hcop hQ_len secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw m hmargin
+    (by rwa [← bgvBootstrapNoise_eq_with]) δ_s δ_in δ_rlk δ_bk hs hin hrlk hbk
+
+/-- Generic sub-Gaussian tail specialization for `bgvBootstrapWithDecodeErrorGame`: when `s_in`,
+`e_in`, and each entry of `rlk` and `bk` draw `d` independent sub-Gaussian integer coefficients with
+variance proxies `σ_s ^ 2, σ_in ^ 2, σ_rlk ^ 2, σ_bk ^ 2`, failure probability is at most the
+weighted sum of the four exponential coefficient tails. -/
+theorem succProbability_bgvBootstrapWithDecodeErrorGame_le_of_subgaussian
+    {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q_in q₀ Q p e r b ksLen B_s B_in kskBd B_bk : ℕ} [NeZero q_in] [NeZero Q]
+    {Ω_s Ω_in Ω_rlk Ω_bk : Type*}
+    [Finite Ω_s] [Finite Ω_in] [Finite Ω_rlk] [Finite Ω_bk]
+    [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
+    [MeasurableSpace Ω_in] [MeasurableSingletonClass Ω_in]
+    [MeasurableSpace Ω_rlk] [MeasurableSingletonClass Ω_rlk]
+    [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
+    (hp : 2 ≤ p)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hmod : q₀ ≡ q_in [MOD p ^ e]) (hcop : Nat.Coprime p Q)
+    (hQ_len : Q ≤ 2 ^ (ksLen * b))
+    (μ_s : Fin d → PMF Ω_s) (val_s : Ω_s → ℤ) (σ_s : ℝ≥0)
+    (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d))
+    (μ_in : Fin d → PMF Ω_in) (val_in : Ω_in → ℤ) (σ_in : ℝ≥0)
+    (μ_rlk : Fin d → PMF Ω_rlk) (val_rlk : Ω_rlk → ℤ) (σ_rlk : ℝ≥0)
+    (μ_bk : Fin d → PMF Ω_bk) (val_bk : Ω_bk → ℤ) (σ_bk : ℝ≥0)
+    (hsub_s : ∀ k : Fin d, HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s k).toMeasure)
+    (hsub_in : ∀ k : Fin d,
+      HasSubgaussianMGF (fun x => (val_in x : ℝ)) (σ_in ^ 2) (μ_in k).toMeasure)
+    (hsub_rlk : ∀ k : Fin d,
+      HasSubgaussianMGF (fun x => (val_rlk x : ℝ)) (σ_rlk ^ 2) (μ_rlk k).toMeasure)
+    (hsub_bk : ∀ k : Fin d,
+      HasSubgaussianMGF (fun x => (val_bk x : ℝ)) (σ_bk ^ 2) (μ_bk k).toMeasure)
+    (m : Negacyclic (ZMod (p ^ e)) d)
+    (hmargin :
+      2 * (p ^ r : ℤ) * ((2 * (q₀ : ℤ) * ((p ^ e / 2 + p ^ e * B_in : ℕ) : ℤ) +
+        (q_in : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * B_s)) / (2 * (q_in : ℤ))) +
+        (q₀ : ℤ) * (1 + (d : ℤ) * B_s) ≤
+        2 * (q₀ : ℤ) * ((p ^ r - 1) / 2 : ℕ))
+    (hQ : 2 * bgvBootstrapNoiseWith degBd d p e r b ksLen kskBd B_bk q₀ < Q) :
+    (bgvBootstrapWithDecodeErrorGame liftPoly q_in q₀ Q p e r b ksLen
+      ((Probability.PMF.pi μ_s).map fun ω => Negacyclic.ofCoeffs fun k => val_s (ω k))
+      secretOutLaw
+      ((Probability.PMF.pi μ_in).map fun ω => Negacyclic.ofCoeffs fun k => val_in (ω k))
+      ((Probability.PMF.pi μ_rlk).map fun ω => Negacyclic.ofCoeffs fun k => val_rlk (ω k))
+      ((Probability.PMF.pi μ_bk).map fun ω => Negacyclic.ofCoeffs fun k => val_bk (ω k))
+      m).succProbability ≤
+      Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B_s + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_s : ℝ) ^ 2)))) +
+      Real.toNNReal ((d : ℝ) *
+        (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_in : ℝ) ^ 2)))) +
+      (ksLen : ℝ≥0) * Real.toNNReal ((d : ℝ) *
+        (2 * Real.exp (-((kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2)))) +
+      (d : ℝ≥0) * Real.toNNReal ((d : ℝ) *
+        (2 * Real.exp (-((B_bk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_bk : ℝ) ^ 2)))) :=
+  succProbability_bgvBootstrapWithDecodeErrorGame_le hp hlift hdeg hmod hcop hQ_len _
+    secretOutLaw _ _ _ m hmargin hQ _ _ _ _
+    (toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s hsub_s)
+    (toOuterMeasure_polyOfCoeffLaw_le μ_in val_in σ_in B_in hsub_in)
+    (toOuterMeasure_polyOfCoeffLaw_le μ_rlk val_rlk σ_rlk kskBd hsub_rlk)
+    (toOuterMeasure_polyOfCoeffLaw_le μ_bk val_bk σ_bk B_bk hsub_bk)
 
 /-- Sub-Gaussian tail specialization for `bgvBootstrapDecodeErrorGame`: when `s_in`, `e_in`, and
 each entry of `rlk` and `bk` draw `d` independent sub-Gaussian integer coefficients with variance
@@ -387,12 +522,78 @@ theorem succProbability_bgvBootstrapDecodeErrorGame_le_of_subgaussian
         (2 * Real.exp (-((kskBd + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_rlk : ℝ) ^ 2)))) +
       (d : ℝ≥0) * Real.toNNReal ((d : ℝ) *
         (2 * Real.exp (-((B_bk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_bk : ℝ) ^ 2)))) :=
-  succProbability_bgvBootstrapDecodeErrorGame_le hp hmod hcop hQ_len _ secretOutLaw _ _ _ m
-    hmargin hQ _ _ _ _
-    (toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s hsub_s)
-    (toOuterMeasure_polyOfCoeffLaw_le μ_in val_in σ_in B_in hsub_in)
-    (toOuterMeasure_polyOfCoeffLaw_le μ_rlk val_rlk σ_rlk kskBd hsub_rlk)
-    (toOuterMeasure_polyOfCoeffLaw_le μ_bk val_bk σ_bk B_bk hsub_bk)
+  succProbability_bgvBootstrapWithDecodeErrorGame_le_of_subgaussian hp.two_le
+    (fun ℓ _ x => BFV.eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => BFV.natDegree_digitLiftPoly_le p ℓ)
+    hmod hcop hQ_len μ_s val_s σ_s secretOutLaw μ_in val_in σ_in μ_rlk val_rlk σ_rlk
+    μ_bk val_bk σ_bk hsub_s hsub_in hsub_rlk hsub_bk m hmargin
+    (by rwa [← bgvBootstrapNoise_eq_with])
+
+/-- Generic exact `= 1` modular wrap-around sharpness for `bgvBootstrapWithDecodeErrorGame`:
+shifting any bounded input error law by `((q_in / p ^ e : ℕ) : ℤ) • (1 : Negacyclic ℤ d)` when
+`¬ p ^ e ∣ q_in` and `[NeZero d]` causes the input ciphertext to wrap modulo `q_in` to
+`m - ((q_in % p ^ e : ℕ) : ZMod (p ^ e)) • 1 ≠ m`, so `bgvBootstrapWith liftPoly` recovers that
+wrong plaintext on every supported draw and failure probability is `1`. -/
+theorem succProbability_bgvBootstrapWithDecodeErrorGame_shift_eq_one
+    {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
+    {d q_in q₀ Q p e r b ksLen B_s B_in kskBd B_bk : ℕ} [NeZero d] [NeZero q_in] [NeZero Q]
+    (hp : 2 ≤ p)
+    (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
+    (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
+    (hmod : q₀ ≡ q_in [MOD p ^ e]) (hcop : Nat.Coprime p Q)
+    (hQ_len : Q ≤ 2 ^ (ksLen * b)) (hdvd : ¬ p ^ e ∣ q_in)
+    (secretInLaw : PMF (Negacyclic ℤ d))
+    (secretOutLaw : Negacyclic ℤ d → PMF (Negacyclic ℤ d))
+    (inErrLaw rlkErrLaw bkErrLaw : PMF (Negacyclic ℤ d))
+    (m : Negacyclic (ZMod (p ^ e)) d)
+    (hmargin :
+      2 * (p ^ r : ℤ) *
+        ((2 * (q₀ : ℤ) * ((p ^ e / 2 + p ^ e * B_in + q_in % p ^ e : ℕ) : ℤ) +
+          (q_in : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * B_s)) / (2 * (q_in : ℤ))) +
+        (q₀ : ℤ) * (1 + (d : ℤ) * B_s) ≤
+        2 * (q₀ : ℤ) * ((p ^ r - 1) / 2 : ℕ))
+    (hQ : 2 * bgvBootstrapNoiseWith degBd d p e r b ksLen kskBd B_bk q₀ < Q)
+    (hs : secretInLaw.toOuterMeasure {s | ¬ ∀ k, |s.coeffs k| ≤ (B_s : ℤ)} ≤ 0)
+    (hin : inErrLaw.toOuterMeasure {e_in | ¬ ∀ k, |e_in.coeffs k| ≤ (B_in : ℤ)} ≤ 0)
+    (hrlk : rlkErrLaw.toOuterMeasure {e_k | ¬ ∀ k, |e_k.coeffs k| ≤ (kskBd : ℤ)} ≤ 0)
+    (hbk : bkErrLaw.toOuterMeasure {e_b | ¬ ∀ k, |e_b.coeffs k| ≤ (B_bk : ℤ)} ≤ 0) :
+    let e_shift : Negacyclic ℤ d := ((q_in / p ^ e : ℕ) : ℤ) • (1 : Negacyclic ℤ d)
+    (bgvBootstrapWithDecodeErrorGame liftPoly q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
+      (inErrLaw.map (· + e_shift)) rlkErrLaw bkErrLaw m).succProbability = 1 := by
+  intro e_shift
+  have he_pos : 0 < e := Nat.pos_of_ne_zero fun h0 => hdvd (by simp [h0])
+  have hq₀ : 0 < q₀ := pos_q₀_of_hmargin hp he_pos hmargin
+  have : NeZero (p ^ e) := ⟨pow_ne_zero e (by omega)⟩
+  have hle : (bgvBootstrapWithDecodeErrorGame liftPoly q_in q₀ Q p e r b ksLen secretInLaw
+      secretOutLaw (inErrLaw.map (· + e_shift)) rlkErrLaw bkErrLaw m).toOuterMeasure {false} ≤
+      0 := by
+    simp only [bgvBootstrapWithDecodeErrorGame, encryptLaw_map_castPoly]
+    simp only [pmf_norm]
+    refine (toOuterMeasure_bgvBootstrapGame_bind_le (Q := Q) (p := p) (e := e) (r := r) (b := b)
+      (ksLen := ksLen) secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw {false}
+      0 0 0 0 hs hin hrlk hbk
+      (fun s_in s_out rlk bk a e_in =>
+        decide (decrypt (p ^ e) (castPoly s_out)
+          (bgvBootstrapWith liftPoly (q₀ := q₀) p e r b ksLen rlk bk
+            (encrypt (p ^ e) (castPoly s_in) a (e_in + e_shift) m)) ≠ m))
+      fun s_in s_out rlk bk a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩
+          he_in => by
+        obtain ⟨hph, hm', hw⟩ := phase_encrypt_add_shift (castPoly (q := q_in) s_in) a e_in 1 he_in
+          (fun k' => by
+            rw [Negacyclic.coeffs_one]
+            split_ifs <;> simp) m
+        rw [map_one] at hm'
+        have hdec := bgvBootstrapWith_decrypt_eq (NeZero.pos q_in) hq₀ hp hlift hdeg hmod
+          (fun _ => hcop) (fun _ => hQ_len) s_in s_out hs_in rlk e_rlk (fun _ => hrlk_ok)
+          (fun _ => he_rlk) bk e_bk hbk_ok he_bk
+          (encrypt (p ^ e) (castPoly s_in) a (e_in + e_shift) m) _
+          (m - (q_in : ZMod (p ^ e)) • 1) hph hm' hw (hmargin_of_linf hs_in hmargin) hQ
+        have hne : m - (q_in : ZMod (p ^ e)) • 1 ≠ m :=
+          sub_natSmul_ne_self_of_not_dvd m 1 ⟨0, NeZero.pos d⟩
+            (by simp only [Negacyclic.coeffs_one, ↓reduceIte]) hdvd
+        simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not, hdec]
+        exact hne).trans (by simp)
+  exact Game.succProbability_eq_one_of_toOuterMeasure_false_zero hle
 
 /-- Exact `= 1` modular wrap-around sharpness for `bgvBootstrapDecodeErrorGame`: shifting any
 bounded input error law by `((q_in / p ^ e : ℕ) : ℤ) • (1 : Negacyclic ℤ d)` when `¬ p ^ e ∣ q_in`
@@ -420,39 +621,12 @@ theorem succProbability_bgvBootstrapDecodeErrorGame_shift_eq_one
     (hbk : bkErrLaw.toOuterMeasure {e_b | ¬ ∀ k, |e_b.coeffs k| ≤ (B_bk : ℤ)} ≤ 0) :
     let e_shift : Negacyclic ℤ d := ((q_in / p ^ e : ℕ) : ℤ) • (1 : Negacyclic ℤ d)
     (bgvBootstrapDecodeErrorGame q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
-      (inErrLaw.map (· + e_shift)) rlkErrLaw bkErrLaw m).succProbability = 1 := by
-  intro e_shift
-  have he_pos : 0 < e := Nat.pos_of_ne_zero fun h0 => hdvd (by simp [h0])
-  have hq₀ : 0 < q₀ := pos_q₀_of_hmargin hp he_pos hmargin
-  have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
-  have hle : (bgvBootstrapDecodeErrorGame q_in q₀ Q p e r b ksLen secretInLaw secretOutLaw
-      (inErrLaw.map (· + e_shift)) rlkErrLaw bkErrLaw m).toOuterMeasure {false} ≤ 0 := by
-    simp only [bgvBootstrapDecodeErrorGame, encryptLaw_map_castPoly]
-    simp only [pmf_norm]
-    refine (toOuterMeasure_bgvBootstrapGame_bind_le (Q := Q) (p := p) (e := e) (r := r) (b := b)
-      (ksLen := ksLen) secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw {false}
-      0 0 0 0 hs hin hrlk hbk
-      (fun s_in s_out rlk bk a e_in =>
-        decide (decrypt (p ^ e) (castPoly s_out)
-          (bgvBootstrap (q₀ := q₀) p e r b ksLen rlk bk
-            (encrypt (p ^ e) (castPoly s_in) a (e_in + e_shift) m)) ≠ m))
-      fun s_in s_out rlk bk a e_in hs_in ⟨e_rlk, hrlk_ok, he_rlk⟩ ⟨e_bk, hbk_ok, he_bk⟩
-          he_in => by
-        obtain ⟨hph, hm', hw⟩ := phase_encrypt_add_shift (castPoly (q := q_in) s_in) a e_in 1 he_in
-          (fun k' => by
-            rw [Negacyclic.coeffs_one]
-            split_ifs <;> simp) m
-        rw [map_one] at hm'
-        have hdec := bgvBootstrap_decrypt_eq (NeZero.pos q_in) hq₀ hp hmod hcop hQ_len s_in s_out
-          hs_in rlk e_rlk hrlk_ok he_rlk bk e_bk hbk_ok he_bk
-          (encrypt (p ^ e) (castPoly s_in) a (e_in + e_shift) m) _
-          (m - (q_in : ZMod (p ^ e)) • 1) hph hm' hw (hmargin_of_linf hs_in hmargin) hQ
-        have hne : m - (q_in : ZMod (p ^ e)) • 1 ≠ m :=
-          sub_natSmul_ne_self_of_not_dvd m 1 ⟨0, NeZero.pos d⟩
-            (by simp only [Negacyclic.coeffs_one, ↓reduceIte]) hdvd
-        simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not, hdec]
-        exact hne).trans (by simp)
-  exact Game.succProbability_eq_one_of_toOuterMeasure_false_zero hle
+      (inErrLaw.map (· + e_shift)) rlkErrLaw bkErrLaw m).succProbability = 1 :=
+  succProbability_bgvBootstrapWithDecodeErrorGame_shift_eq_one hp.two_le
+    (fun ℓ _ x => BFV.eval_digitLiftPoly_modEq hp ℓ x)
+    (fun ℓ _ => BFV.natDegree_digitLiftPoly_le p ℓ)
+    hmod hcop hQ_len hdvd secretInLaw secretOutLaw inErrLaw rlkErrLaw bkErrLaw m hmargin
+    (by rwa [← bgvBootstrapNoise_eq_with]) hs hin hrlk hbk
 
 /-! ### 4. Concrete Non-Degenerate `< 1` and `= 1` Witnesses -/
 
@@ -482,34 +656,17 @@ private theorem witness_hQ_ok : 2 * bgvBootstrapNoise 2 2 1 3 32 96 5 3 99 < 2 ^
   have h2add {a b : ℕ} (h : a < b) : 2 ^ a + 2 ^ a ≤ 2 ^ b :=
     (show 2 ^ a + 2 ^ a = 2 ^ (a + 1) by rw [pow_succ, mul_two]) ▸
       Nat.pow_le_pow_right (by decide) h
-  have hstep : ∀ {T B m a n k kT : ℕ}, T ≤ 16 → T / 2 = 2 ^ kT →
-      a + (n - 1) * (m + 1) = k → B < 2 ^ m → m + kT + 1 < a → 46 ≤ m + kT + 1 → m < k →
-      (B + bgvHornerNoise 2 T 16 32 96 5 B n) / 2 < 2 ^ k := by
-    intro T B m a n k kT hT hkT hidx hB ha h46 hmk
-    set C := 16 * 96 * 2 * (2 ^ 32 - 1) * 5 + T / 2
-    have hKT : C ≤ 2 ^ 46 :=
-      (Nat.add_le_add (by simp : 16 * 96 * 2 * (2 ^ 32 - 1) * 5 ≤ 16 * 96 * 2 * 2 ^ 32 * 5)
-        (by omega : T / 2 ≤ 8)).trans (by norm_num)
-    have h1 : 2 * B * (T / 2) + C ≤ 2 ^ a := by
-      have ha' : 2 * 2 ^ m * 2 ^ kT + 2 ^ 46 ≤ 2 ^ a := by
-        rw [show 2 * 2 ^ m * 2 ^ kT = 2 ^ (m + kT + 1) by rw [mul_assoc, ← pow_add, ← pow_succ']]
-        exact (Nat.add_le_add_left (Nat.pow_le_pow_right (by decide) h46) _).trans (h2add ha)
-      rw [← hkT] at ha'
-      exact (Nat.add_le_add (Nat.mul_le_mul_right _
-        (Nat.mul_le_mul_left 2 (Nat.le_of_lt hB))) hKT).trans ha'
-    have h2 : 2 * B + 1 ≤ 2 ^ (m + 1) :=
-      (Nat.succ_le_of_lt (Nat.mul_lt_mul_of_pos_left hB (by decide))).trans (by rw [← pow_succ'])
-    have hH := bgvHornerNoise_le_pow (d := 2) (T := T) (T_max := 16) (b := 32) (ksLen := 96)
-      (kskBd := 5) (B := B) (a := a) (c := m + 1) h1 h2 n
-    exact Nat.div_lt_of_lt_mul (by
-      linarith [Nat.add_lt_add_of_lt_of_le
-        (hB.trans (Nat.pow_lt_pow_right (show 1 < 2 by decide) hmk)) (hidx ▸ hH)])
+  have hKT {T : ℕ} (hT : T / 2 ≤ 8) : 16 * 96 * 2 * (2 ^ 32 - 1) * 5 + T / 2 ≤ 2 ^ 46 :=
+    (Nat.add_le_add (by simp : 16 * 96 * 2 * (2 ^ 32 - 1) * 5 ≤ 16 * 96 * 2 * 2 ^ 32 * 5) hT).trans
+      (by norm_num)
   have hB1 : (904 + bgvHornerNoise 2 16 16 32 96 5 904 8) / 2 < 2 ^ 122 := by
     norm_num [bgvHornerNoise]
-  have hstep1 := hstep (T := 8) (m := 122) (a := 126) (n := 6) (k := 741) (kT := 2)
-    (by decide) (by decide) (by decide) hB1 (by decide) (by decide) (by decide)
-  have hstep2 := hstep (T := 4) (m := 741) (a := 744) (n := 4) (k := 2970) (kT := 1)
-    (by decide) (by decide) (by decide) hstep1 (by decide) (by decide) (by decide)
+  have hstep1 := bgvHornerNoise_div_two_lt_pow (d := 2) (T := 8) (T_max := 16) (b := 32)
+    (ksLen := 96) (kskBd := 5) (m := 122) (a := 126) (n := 6) (k := 741) (kT := 2) (kd := 1)
+    (kKT := 46) (by decide) (by decide) (hKT (by decide)) (by decide) hB1 (by decide) (by decide)
+  have hstep2 := bgvHornerNoise_div_two_lt_pow (d := 2) (T := 4) (T_max := 16) (b := 32)
+    (ksLen := 96) (kskBd := 5) (m := 741) (a := 744) (n := 4) (k := 2970) (kT := 1) (kd := 1)
+    (kKT := 46) (by decide) (by decide) (hKT (by decide)) (by decide) hstep1 (by decide) (by decide)
   have h113 : 113 ≤ 2 ^ 2970 :=
     (by decide : 113 ≤ 2 ^ 7).trans (pow_le_pow_right₀ (by decide) (by decide : 7 ≤ 2970))
   have hfin : 2 * bgvBootstrapNoise 2 2 1 3 32 96 5 3 99 ≤ 2 ^ 2973 :=

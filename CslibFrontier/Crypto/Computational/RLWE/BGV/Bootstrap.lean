@@ -7,11 +7,11 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Computational.RLWE.BFV.DigitExtract
 public import CslibFrontier.Crypto.Computational.RLWE.BGV
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Polynomial.Degree.Defs
 
-import CslibFrontier.Crypto.Computational.RLWE.BFV.DigitExtract
 import CslibFrontier.Foundations.Data.Polynomial.CoeffList
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -79,17 +79,19 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BGV.bgvDigitExtractNoiseWith`,
   `Cslib.Crypto.RLWE.BGV.bgvDigitExtractNoise`: generic and Beigel–Tarui computable `ℓ_∞` noise
   bounds for `r`-step BGV digit extraction with a single `T_max`-scaled relinearization key.
-* `Cslib.Crypto.RLWE.BGV.bgvDigitExtractWith`, `Cslib.Crypto.RLWE.BGV.bgvDigitExtract`: unexposed
-  generic and Beigel–Tarui `r`-step BGV lowest-digit stripping via `bgvDivPlain`.
+* `Cslib.Crypto.RLWE.BGV.bgvDigitExtractWith`: unexposed generic `r`-step BGV lowest-digit
+  stripping via `bgvDivPlain`; `Cslib.Crypto.RLWE.BGV.bgvDigitExtract` is its exposed
+  Beigel–Tarui specialization.
 * `Cslib.Crypto.RLWE.BGV.bgvHomLinearPhaseNoise`, `Cslib.Crypto.RLWE.BGV.bgvHomLinearPhase`:
   computable `ℓ_∞` noise bound and homomorphic linear-phase evaluator modulo `T` against `bk`.
-* `Cslib.Crypto.RLWE.BGV.bgvBootstrapCoeffWith`, `Cslib.Crypto.RLWE.BGV.bgvBootstrapCoeff`:
-  unexposed generic and Beigel–Tarui single-coefficient quotient-extraction steps for index `i`.
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapCoeffWith`: unexposed generic single-coefficient
+  quotient-extraction step for index `i`; `Cslib.Crypto.RLWE.BGV.bgvBootstrapCoeff` is its
+  exposed Beigel–Tarui specialization.
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapNoiseWith`, `Cslib.Crypto.RLWE.BGV.bgvBootstrapNoise`:
   generic and Beigel–Tarui computable `ℓ_∞` noise bounds for full-polynomial bootstrapping.
-* `Cslib.Crypto.RLWE.BGV.bgvBootstrapWith`, `Cslib.Crypto.RLWE.BGV.bgvBootstrap`: unexposed
-  generic and Beigel–Tarui full-polynomial BGV bootstrapping via modulus switching, scaled
-  quotient extraction, and monomial repacking.
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapWith`: unexposed generic full-polynomial BGV bootstrapping
+  via modulus switching, scaled quotient extraction, and monomial repacking;
+  `Cslib.Crypto.RLWE.BGV.bgvBootstrap` is its exposed Beigel–Tarui specialization.
 
 ## Main results
 
@@ -489,9 +491,9 @@ noncomputable def bgvDigitExtractWith (liftPoly : ℕ → Polynomial ℤ) {d Q :
     (p e b ksLen : ℕ) (rlk : KeySwitchKey d Q ksLen) (ct : Ciphertext d Q) :
     bgvDigitExtractWith liftPoly p e b ksLen rlk 0 ct = ct := by rfl
 
-/-- Unexposed `r`-step BGV digit extraction: repeatedly evaluates `BFV.digitLiftPoly` via Horner's
+/-- `r`-step BGV digit extraction: repeatedly evaluates `BFV.digitLiftPoly` via Horner's
 rule, subtracts the lowest base-`p` digit, and divides by `p` via `bgvDivPlain`. -/
-noncomputable def bgvDigitExtract {d Q : ℕ} (p e b ksLen : ℕ)
+@[expose] noncomputable def bgvDigitExtract {d Q : ℕ} (p e b ksLen : ℕ)
     (rlk : KeySwitchKey d Q ksLen) : ℕ → Ciphertext d Q → Ciphertext d Q :=
   bgvDigitExtractWith (BFV.digitLiftPoly p) p e b ksLen rlk
 
@@ -712,7 +714,7 @@ noncomputable def bgvBootstrapCoeffWith (liftPoly : ℕ → Polynomial ℤ) {d Q
 
 /-- Single-coefficient BGV bootstrapping step for index `i` instantiated with
 `BFV.digitLiftPoly`. -/
-noncomputable def bgvBootstrapCoeff {d Q : ℕ} (p e r b ksLen q₀ : ℕ)
+@[expose] noncomputable def bgvBootstrapCoeff {d Q : ℕ} (p e r b ksLen q₀ : ℕ)
     (rlk : KeySwitchKey d Q ksLen) (bk : Fin d → Ciphertext d Q)
     (a_ms b_ms a_sc b_sc : Negacyclic ℤ d) (i : Fin d) : Ciphertext d Q :=
   bgvBootstrapCoeffWith (BFV.digitLiftPoly p) p e r b ksLen q₀ rlk bk a_ms b_ms a_sc b_sc i
@@ -887,7 +889,7 @@ noncomputable def bgvBootstrapWith (liftPoly : ℕ → Polynomial ℤ) {d q_in q
     body := ∑ i : Fin d, (term i).body }
 
 /-- Full-polynomial BGV bootstrapping instantiated with `BFV.digitLiftPoly`. -/
-noncomputable def bgvBootstrap {d q_in q₀ Q : ℕ} (p e r b ksLen : ℕ)
+@[expose] noncomputable def bgvBootstrap {d q_in q₀ Q : ℕ} (p e r b ksLen : ℕ)
     (rlk : KeySwitchKey d Q ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
   bgvBootstrapWith (q₀ := q₀) (BFV.digitLiftPoly p) p e r b ksLen rlk bk ct_in

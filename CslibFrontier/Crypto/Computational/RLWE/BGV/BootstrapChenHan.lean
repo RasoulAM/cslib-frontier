@@ -8,9 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Bootstrap
+public import CslibFrontier.Foundations.Data.Polynomial.ChenHan
 public import CslibFrontier.Init
 
-import CslibFrontier.Foundations.Data.Polynomial.ChenHan
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -48,12 +48,12 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHan`: unexposed `r`-step BGV digit extraction
-  instantiated with `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
+* `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHan`: `r`-step BGV digit extraction instantiated with
+  `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
 * `Cslib.Crypto.RLWE.BGV.bgvDigitExtractChenHanNoise`: computable worst-case `ℓ_∞` noise bound
   for `bgvDigitExtractChenHan` at the optimal degree `(ℓ - 1) * (p - 1) + 1`.
-* `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHan`: unexposed full-polynomial BGV bootstrapping
-  instantiated with `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
+* `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHan`: full-polynomial BGV bootstrapping instantiated with
+  `Cslib.ForMathlib.Polynomial.chenHanLiftPoly`.
 * `Cslib.Crypto.RLWE.BGV.bgvBootstrapChenHanNoise`: computable worst-case `ℓ_∞` noise bound for
   `bgvBootstrapChenHan` at the optimal degree `(ℓ - 1) * (p - 1) + 1`.
 
@@ -87,9 +87,9 @@ open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial
 
 /-! ### 1. Chen–Han Optimal-Degree BGV Digit Extraction -/
 
-/-- Unexposed `r`-step BGV digit extraction instantiated with the optimal-degree Chen–Han lifting
-polynomials `chenHanLiftPoly p`. -/
-noncomputable def bgvDigitExtractChenHan {d Q : ℕ} (p e b ksLen : ℕ)
+/-- `r`-step BGV digit extraction instantiated with the optimal-degree Chen–Han lifting polynomials
+`chenHanLiftPoly p`. -/
+@[expose] noncomputable def bgvDigitExtractChenHan {d Q : ℕ} (p e b ksLen : ℕ)
     (rlk : KeySwitchKey d Q ksLen) : ℕ → Ciphertext d Q → Ciphertext d Q :=
   bgvDigitExtractWith (chenHanLiftPoly p) p e b ksLen rlk
 
@@ -168,8 +168,8 @@ theorem bgvDigitExtractChenHanNoise_le_beigelTarui {d p e T_max b ksLen kskBd : 
 
 /-! ### 2. Chen–Han Optimal-Degree Full-Polynomial BGV Bootstrapping -/
 
-/-- Unexposed full-polynomial BGV bootstrapping instantiated with `chenHanLiftPoly p`. -/
-noncomputable def bgvBootstrapChenHan {d q_in q₀ Q : ℕ} (p e r b ksLen : ℕ)
+/-- Full-polynomial BGV bootstrapping instantiated with `chenHanLiftPoly p`. -/
+@[expose] noncomputable def bgvBootstrapChenHan {d q_in q₀ Q : ℕ} (p e r b ksLen : ℕ)
     (rlk : KeySwitchKey d Q ksLen) (bk : Fin d → Ciphertext d Q)
     (ct_in : Ciphertext d q_in) : Ciphertext d Q :=
   bgvBootstrapWith (q₀ := q₀) (chenHanLiftPoly p) p e r b ksLen rlk bk ct_in
