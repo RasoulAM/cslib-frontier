@@ -30,7 +30,8 @@ away from zero.
 * `Cslib.BitString.tribesSize_gap` and
   `Cslib.BitString.tribes_length_gap` give explicit bounds on the deficits.
 * `Cslib.BitString.tendsto_tribes_length_ratio` gives the ratio of consecutive input lengths.
-* `Cslib.BitString.tendsto_tribes_length_div_log_mul_inv_pow` and
+* `Cslib.BitString.tendsto_log_tribes_length_div`,
+  `Cslib.BitString.tendsto_tribes_length_div_log_mul_inv_pow` and
   `Cslib.BitString.tendsto_tribes_width_sub`
   relate the width to the input length.
 * `Cslib.BitString.tribes_bias_le` bounds the bias in terms of the input length.
@@ -148,7 +149,8 @@ theorem tendsto_tribes_length_ratio :
   simp only [Pi.div_apply, Function.comp_apply, pow_succ, inv_pow]
   field_simp
 
-private theorem tendsto_log_tribes_length_div :
+/-- The natural logarithm of the Tribes input length divided by its width tends to `ln 2`. -/
+theorem tendsto_log_tribes_length_div :
     Tendsto (fun w : ℕ => log (tribesSize w * w : ℝ) / w) atTop (𝓝 (log 2)) := by
   have h₁ := (tendsto_tribesSize_mul_inv_pow.log
     (log_pos (by norm_num : (1 : ℝ) < 2)).ne').div_atTop tendsto_natCast_atTop_atTop
