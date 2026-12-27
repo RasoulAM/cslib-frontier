@@ -125,10 +125,11 @@ choose `m ← chooseMsg n pk`, encrypt `m`, and succeed iff `decrypt sk ct ≠ s
     return decide (decryptWord keys.2 ct ≠ some bits)
 
 /-- Concrete single-bit decryption-error bound (`9 / 2 ^ n`) for `keyGen gen` whenever `gen n`
-outputs moduli whose prime factors each have at least `n` bits (`n ≤ d.p.size ∧ n ≤ d.q.size`, so
-`N = d.p * d.q` has at least `2 * n - 1` bits for `n ≥ 1`), holding uniformly over any resource
+outputs Blum moduli whose prime factors each have at least `n` bits (`n ≤ d.p.size ∧ n ≤ d.q.size`,
+so `N = d.p * d.q` has at least `2 * n - 1` bits for `n ≥ 1`), holding uniformly over any resource
 predicate `Within`. -/
 theorem succWithin_cksDecryptErrorGame {gen : ℕ → ProbComp ModulusDesc}
+    (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     {Resource : Type*} (Within : ℕ → Resource → (ℕ → List Bool → ProbComp Bool) → Prop) :
     Game.SuccWithin (cksDecryptErrorGame gen) Within (fun n _ => (9 : ℝ≥0) / 2 ^ n) := by
@@ -141,13 +142,15 @@ theorem succWithin_cksDecryptErrorGame {gen : ℕ → ProbComp ModulusDesc}
     (ProbComp.eval (encrypt n keys.1 m)).map (fun ct => decide (decrypt keys.2 ct ≠ some m)) from
       rfl,
     Game.succProbability_map_le_iff_toOuterMeasure_le]
-  simpa only [decide_eq_true_eq] using toOuterMeasure_decrypt_encrypt_keyGen_ne_le (hsize n) hkeys m
+  simpa only [decide_eq_true_eq] using
+    toOuterMeasure_decrypt_encrypt_keyGen_ne_le (hblum n) (hsize n) hkeys m
 
 /-- Concrete multi-bit decryption-error bound (`maxLen n * (9 / 2 ^ n)`) for `keyGen gen` when
-`gen n` outputs moduli whose prime factors each have at least `n` bits
+`gen n` outputs Blum moduli whose prime factors each have at least `n` bits
 (`n ≤ d.p.size ∧ n ≤ d.q.size`, so `N = d.p * d.q` has at least `2 * n - 1` bits for `n ≥ 1`) and
 admissible `chooseWord` runs return words of length at most `maxLen n`. -/
 theorem succWithin_cksWordDecryptErrorGame {gen : ℕ → ProbComp ModulusDesc}
+    (hblum : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
     (hsize : ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     {Resource : Type*} (maxLen : ℕ → ℕ)
     (Within : ℕ → Resource → (ℕ → List Bool → ProbComp (List Bool)) → Prop)
@@ -166,7 +169,8 @@ theorem succWithin_cksWordDecryptErrorGame {gen : ℕ → ProbComp ModulusDesc}
       (fun ct => decide (decryptWord keys.2 ct ≠ some bits)) from rfl,
     Game.succProbability_map_le_iff_toOuterMeasure_le]
   simp only [decide_eq_true_eq]
-  refine (toOuterMeasure_decryptWord_encryptWord_keyGen_ne_le (hsize n) hkeys bits).trans ?_
+  refine (toOuterMeasure_decryptWord_encryptWord_keyGen_ne_le (hblum n) (hsize n) hkeys
+    bits).trans ?_
   rw [ENNReal.coe_mul, ENNReal.coe_natCast]
   exact mul_le_mul_of_nonneg_right
     (Nat.cast_le.mpr (hlen n r chooseWord hw keys hkeys bits hbits)) (by positivity)
@@ -436,31 +440,20 @@ private theorem exists_factoringAdversary_key {gen : ℕ → ProbComp ModulusDes
       ∀ ct, ((extractKey (encProd encNat encNat (factorN (ofBits (undelimit keys.1))))
           (ofBits (dropDelimited keys.1))).bind fun sk => decrypt sk ct) =
         decrypt (secretKey (d.p * d.q) usePos' rUnit'.val.val) ct := by
-  obtain ⟨d, hd, usePos, rUnit, aUnit, -, haEq, -, rfl⟩ := exists_keyGen_support hkeys
-  have haMem : aUnit ∈ jacobiPosSet d.p d.q := by
-    have hsq : rUnit ^ 2 ∈ quadResidueSet d.p d.q :=
-      Finset.mem_filter.mpr ⟨Finset.mem_univ _, ⟨rUnit, pow_two rUnit⟩⟩
-    rw [haEq]
-    cases usePos
-    · exact (jacobiPosSet_eq_disjoint_union d.p d.q).1 ▸ Finset.mem_union_right _
-        (neg_mem_positiveNonresidues_of_mem_quadResidueSet d.p d.q (hblum d hd) hsq)
-    · exact (jacobiPosSet_eq_disjoint_union d.p d.q).1 ▸ Finset.mem_union_left _ hsq
-  obtain ⟨hrVal, hrSq⟩ := extractKeyNat_correct d (hblum d hd) haMem
+  obtain ⟨d, hd, usePos, rUnit, aUnit, -, -, hrSq, rfl⟩ := exists_keyGen_support hkeys
+  have haMem : aUnit ∈ jacobiPosSet d.p d.q :=
+    mem_jacobiPosSet_of_isBlumModulus_of_sq_eq d (hblum d hd) usePos hrSq
+  obtain ⟨hrVal, hrSq'⟩ := extractKeyNat_correct d (hblum d hd) haMem
   refine ⟨d, hd, isQuadResidueNat d.p d.q aUnit.val.val, aUnit,
     (if isQuadResidueNat d.p d.q aUnit.val.val then blumSqrt d.p d.q aUnit
       else blumSqrt d.p d.q (-aUnit)), rfl, ?_, fun ct => ?_⟩
-  · have hval := congrArg Units.val hrSq
+  · have hval := congrArg Units.val hrSq'
     cases h : isQuadResidueNat d.p d.q aUnit.val.val <;>
       simp only [h, ↓reduceIte, Bool.false_eq_true, Units.val_pow_eq_pow_val,
         Units.val_neg] at hval ⊢ <;>
       exact hval
   · obtain ⟨h1, h2, hmul⟩ := hfac d hd
-    have hcomm : extractKeyNat d.q d.p aUnit.val.val = extractKeyNat d.p d.q aUnit.val.val := by
-      simp only [extractKeyNat, Bool.and_comm (decide (d.q % 4 = 3)),
-        show isQuadResidueNat d.q d.p aUnit.val.val = isQuadResidueNat d.p d.q aUnit.val.val from
-          Bool.and_comm _ _,
-        decide_eq_true d.ne_pq.symm, decide_eq_true d.ne_pq, mul_comm d.q d.p,
-        mul_comm (d.q - 1) (d.p - 1)]
+    have hcomm := extractKeyNat_comm d.q d.p aUnit.val.val
     simp only [publicKey, extractKey, undelimit_encProd, dropDelimited_encProd, ofBits_encNat]
     rcases mul_eq_mul_primes_cases d.prime_p d.prime_q h1 h2 hmul with ⟨hp, hq⟩ | ⟨hp, hq⟩
     · simp only [show factorN (d.p * d.q) = (d.p, d.q) from Prod.ext hp hq,
@@ -539,7 +532,9 @@ theorem advantage_factoringAdversary_ge {gen : ℕ → ProbComp ModulusDesc}
       rw [ite_self]
       exact (MeasureTheory.measure_mono
         (μ := (ProbComp.eval (encrypt n (publicKey (d.p * d.q) a.val.val) bit)).toOuterMeasure)
-        hsub).trans (toOuterMeasure_decrypt_encrypt_ne_le d usePos hrSq bit n (hsize d hd))
+        hsub).trans (toOuterMeasure_decrypt_encrypt_ne_le d usePos
+          (mem_jacobiPosSet_of_isBlumModulus_of_sq_eq d (hblum d hd) usePos hrSq)
+          hrSq bit n (hsize d hd))
     ).trans_eq (by ring)
 
 /-- Any concrete resource predicate `Within` admitting `factoringAdversary factorN` at `(n, r)`
@@ -767,11 +762,12 @@ theorem not_indcpa_of_factoringOracle {gen : ℕ → ProbComp ModulusDesc}
     (isPPT_factoringAdversary hfacPoly)).add (negligible_const_div_two_pow 2)) fun n => ?_
   have hle := one_sub_le_advantage_factoringAdversary_of (hblum n) (hfac n)
     (ε₀ := (1 : ℝ≥0) / 2 ^ n) (ε₁ := (2 : ℝ≥0) / 3 + 1 / 2 ^ n) fun bit d hd usePos a _ hrSq => by
+      have ha := mem_jacobiPosSet_of_isBlumModulus_of_sq_eq d (hblum n d hd) usePos hrSq
       cases bit
-      · exact (closeTo_encrypt_idealEncrypt d a false n _).trans_eq <| by
+      · exact (closeTo_encrypt_idealEncrypt d ha false n _).trans_eq <| by
           rw [toOuterMeasure_decrypt_idealEncryptPair_false_eq_zero d usePos hrSq, zero_add]
           rfl
-      · exact (closeTo_encrypt_idealEncrypt d a true n _).trans
+      · exact (closeTo_encrypt_idealEncrypt d ha true n _).trans
           ((add_le_add (toOuterMeasure_decrypt_idealEncryptPair_true_ne_le_two_thirds d
             (hblum n d hd) usePos hrSq) le_rfl).trans_eq
             (by simp only [↓reduceIte, ENNReal.coe_add]))
