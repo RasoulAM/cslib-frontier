@@ -44,9 +44,10 @@ programmable bootstrapping (`treeSelectLWE` and `treePBS`, background:
    uniform-mask encryptions of `B` input values `vals` and selector `μ_q`, and evaluation keys from
    `treePBSEvalKeyLaw`, runs `treeSelectLWE`, and checks `ZMod.modulusSwitch p` against `outMsg`.
    Proves `succProbability_treeSelectFailureGame_le` (preserving the disjoint-block `1 * B_in`
-   noise bound from `treeSelectNoiseBound`), its sub-Gaussian specialization
+   noise bound from `treeSelectNoiseBound` and constraining only the selected coordinate
+   `inErrLaws idx`), its sub-Gaussian specialization
    `succProbability_treeSelectFailureGame_le_of_subgaussian`, and shifted-selector exact `= 1`
-   failure `succProbability_treeSelectFailureGame_eq_one`.
+   failure `succProbability_treeSelectFailureGame_eq_one` (constraining only `inErrLaws idx'`).
 3. **End-to-end `Tree-PBS` failure game (`treePBSFailureGame`)**: samples `(s_in, S)`, `k` fresh
    uniform-mask digit ciphertexts encrypting `μ_q i + e_dig i`, and evaluation keys from
    `treePBSEvalKeyLaw`, runs `treePBS`, and checks `ZMod.modulusSwitch p` against `outMsg`. Proves
@@ -107,12 +108,13 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.toOuterMeasure_treePBSEvalKeyLaw_bind_le`: guarded three-family union
   bound for continuations sampling `(bk, ksk, pfks)` from `treePBSEvalKeyLaw`.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_treeSelectFailureGame_le`: union bound for
-  `treeSelectFailureGame` with `W < n`-guarded `s_in` tail and `n ≠ 0`-guarded bootstrapping-key
-  tail.
+  `treeSelectFailureGame` constraining only `inErrLaws idx`, with `W < n`-guarded `s_in` tail and
+  `n ≠ 0`-guarded bootstrapping-key tail.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_treeSelectFailureGame_le_of_subgaussian`: independent
   sub-Gaussian key-tail specialization of `succProbability_treeSelectFailureGame_le`.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_treeSelectFailureGame_eq_one`: exact `= 1` failure when a
-  shifted selector selects an alternate entry `idx'` decoding to `outMsg' ≠ outMsg`.
+  shifted selector selects an alternate entry `idx'` decoding to `outMsg' ≠ outMsg` (constraining
+  only `inErrLaws idx'`).
 * `Cslib.Crypto.RLWE.TFHE.succProbability_treePBSFailureGame_le`: union bound for
   `treePBSFailureGame` guarded on `k ≠ 0`, `W < n`, `n ≠ 0`, `n ≠ 0 ∨ 2 ≤ k`, and `2 ≤ k`.
 * `Cslib.Crypto.RLWE.TFHE.succProbability_treePBSFailureGame_le_of_subgaussian`: independent
@@ -444,9 +446,9 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
       |(δ : ℚ)| ≤ tol + (2 * d : ℚ) / q * B_sel + (1 + (W : ℚ)) / 2 →
       idx.val * (d / B) ≤ (m + (δ : ZMod (2 * d))).val ∧
         (m + (δ : ZMod (2 * d))).val < (idx.val + 1) * (d / B))
-    (δ_sIn δ_sel δ_bk δ_ks : ℝ≥0) (δ_in δ_pf : Fin B → ℝ≥0) (ev : Set Bool) (pred : ZMod q → Bool)
+    (δ_sIn δ_sel δ_bk δ_ks δ_in : ℝ≥0) (δ_pf : Fin B → ℝ≥0) (ev : Set Bool) (pred : ZMod q → Bool)
     (hsIn : W < n → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
-    (hin : ∀ j : Fin B, (inErrLaws j).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤ δ_in j)
+    (hin : (inErrLaws idx).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤ δ_in)
     (hsel : selErrLaw.toOuterMeasure {e | ¬ |e - shift| ≤ (B_sel : ℤ)} ≤ δ_sel)
     (hbk : n ≠ 0 → bkErrLaw.toOuterMeasure
       {err | ¬ ∀ i j r,
@@ -473,17 +475,18 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
       let ct_sel := lweEncrypt (binarySecret q s_in) a_sel ((μ_q + e_sel : ℤ) : ZMod q)
       let ct_out := treeSelectLWE b_g b_ks b_pf ek.bk ek.ksk ek.pfks cts ct_sel
       pure (pred (ct_out.phase (binarySecret q s_in)))).toOuterMeasure ev) ≤
-      ↑((if W < n then δ_sIn else 0) + (∑ j : Fin B, δ_in j) + δ_sel +
+      ↑((if W < n then δ_sIn else 0) + δ_in + δ_sel +
         (if n ≠ 0 then δ_bk else 0) + δ_ks + ∑ j : Fin B, δ_pf j) := by
   let δ_ek : ℝ≥0 := (if n ≠ 0 then δ_bk else 0) + δ_ks + ∑ j : Fin B, δ_pf j
-  have hin_all := toOuterMeasure_piFin_not_forall_le inErrLaws
-    (fun _ e => |e| ≤ (B_in : ℤ)) δ_in hin
+  have hin_idx : (PMF.piFin inErrLaws).toOuterMeasure {e | ¬ |e idx| ≤ (B_in : ℤ)} ≤ δ_in :=
+    (PMF.toOuterMeasure_map_apply (fun e => e idx) (PMF.piFin inErrLaws) _).symm.trans_le
+      ((PMF.piFin_map_eval inErrLaws idx).symm ▸ hin)
   refine (ThresholdFHE.toOuterMeasure_guard_bind_le sInLaw _ (¬ W < n)
-      (fun s => BitString.weight s ≤ W) δ_sIn ((∑ j : Fin B, δ_in j) + (δ_sel + δ_ek)) ev
+      (fun s => BitString.weight s ≤ W) δ_sIn (δ_in + (δ_sel + δ_ek)) ev
       (fun h => hsIn (not_not.mp h)) fun s_in hs_in =>
     PMF.toOuterMeasure_bind_le sRLWELaw _ ev fun S =>
     PMF.toOuterMeasure_bind_le _ _ ev fun a_cts =>
-    ThresholdFHE.toOuterMeasure_bind_tail_le _ _ _ ev hin_all
+    ThresholdFHE.toOuterMeasure_bind_tail_le _ _ _ ev hin_idx
       (err := δ_sel + δ_ek) fun e_cts he_cts =>
     PMF.toOuterMeasure_bind_le _ _ ev fun a_sel =>
     ThresholdFHE.toOuterMeasure_bind_tail_le selErrLaw _ _ ev hsel
@@ -502,15 +505,15 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
     obtain ⟨e_out, hph, hbd⟩ := treeSelectLWE_correct b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in
       hq_g hq_ks hq_pf S s_in bk e₀ e₁ hbk0 he₀ he₁ ksk e_ksk hksk0 he_ksk pfks e_m e_b hpf0 hem
       heb (fun j => lweEncrypt (binarySecret q s_in) (a_cts j) (vals j + (e_cts j : ZMod q)))
-      vals e_cts (fun _ => phase_lweEncrypt _ _ _) he_cts
+      (fun j => if j = idx then vals idx else vals j + (e_cts j : ZMod q))
+      (fun j => if j = idx then e_cts idx else 0)
+      (fun j => by by_cases hj : j = idx <;> simp [hj, phase_lweEncrypt])
+      (fun j => by by_cases hj : j = idx <;> simp [hj, he_cts])
       (lweEncrypt (binarySecret q s_in) a_sel ((μ_q + e_sel : ℤ) : ZMod q))
       idx m (μ_q + e_sel) (tol + (2 * d : ℚ) / q * B_sel) (phase_lweEncrypt _ _ _)
       (by
-        have hrew : ((μ_q + e_sel : ℤ) : ℚ) =
-            ((μ_q + shift : ℤ) : ℚ) + ((e_sel - shift : ℤ) : ℚ) := by
-          push_cast
-          ring
-        rw [hrew]
+        rw [show ((μ_q + e_sel : ℤ) : ℚ) = ((μ_q + shift : ℤ) : ℚ) + ((e_sel - shift : ℤ) : ℚ)
+          from by exact_mod_cast (by ring : (μ_q + e_sel : ℤ) = (μ_q + shift) + (e_sel - shift))]
         exact selector_tol_add_err (μ_q + shift) (e_sel - shift) B_sel m tol
           (by simpa only [Int.cast_add] using htol) he_sel)
       fun δ hδ => hflat δ (hδ.trans (add_le_add le_rfl (div_le_div_of_nonneg_right
@@ -520,7 +523,8 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
             else (BitString.weight_le_length s_in).trans (not_lt.mp hW)
           exact_mod_cast hW_s)) (by norm_num))))
     rw [PMF.toOuterMeasure_pure_apply, ite_eq_right (by
-      simpa only [Int.cast_add] using hclean _ e_out hph hbd)]
+      simpa only [↓reduceIte, Int.cast_add] using
+        hclean _ e_out (by simpa only [↓reduceIte, Int.cast_add] using hph) hbd)]
   · have hif : (if ¬ W < n then 0 else δ_sIn) = if W < n then δ_sIn else 0 := by
       by_cases hW : W < n <;> simp [hW]
     congr 1
@@ -529,8 +533,9 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
     ring
 
 /-- Union bound on `treeSelectFailureGame`: preserves the disjoint-block `1 * B_in` noise term in
-`treeSelectNoiseBound`, derives `NeZero q` from `hbudget`, guards `hsIn` and `δ_sIn` on `W < n`,
-and guards `hq_g`, `hbk`, and `δ_bk` on `n ≠ 0`. -/
+`treeSelectNoiseBound`, constrains only the selected input-error law `inErrLaws idx`, derives
+`NeZero q` from `hbudget`, guards `hsIn` and `δ_sIn` on `W < n`, and guards `hq_g`, `hbk`, and
+`δ_bk` on `n ≠ 0`. -/
 theorem succProbability_treeSelectFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B p : ℕ}
     [NeZero d] [NeZero p]
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel W : ℕ)
@@ -553,9 +558,9 @@ theorem succProbability_treeSelectFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B p
     (hbudget :
       2 * p * treeSelectNoiseBound n d B b_pf ℓ_pf B_pfks b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks
         B_in + 2 * (p - 1) * (q % p) < q)
-    (δ_sIn δ_sel δ_bk δ_ks : ℝ≥0) (δ_in δ_pf : Fin B → ℝ≥0)
+    (δ_sIn δ_in δ_sel δ_bk δ_ks : ℝ≥0) (δ_pf : Fin B → ℝ≥0)
     (hsIn : W < n → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
-    (hin : ∀ j : Fin B, (inErrLaws j).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤ δ_in j)
+    (hin : (inErrLaws idx).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤ δ_in)
     (hsel : selErrLaw.toOuterMeasure {e | ¬ |e| ≤ (B_sel : ℤ)} ≤ δ_sel)
     (hbk : n ≠ 0 → bkErrLaw.toOuterMeasure
       {err | ¬ ∀ i j r,
@@ -567,7 +572,7 @@ theorem succProbability_treeSelectFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B p
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
     (treeSelectFailureGame q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw
       kskErrLaw pfksErrLaws vals μ_q outMsg).succProbability ≤
-      (if W < n then δ_sIn else 0) + (∑ j : Fin B, δ_in j) + δ_sel +
+      (if W < n then δ_sIn else 0) + δ_in + δ_sel +
         (if n ≠ 0 then δ_bk else 0) + δ_ks + ∑ j : Fin B, δ_pf j := by
   let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
@@ -583,8 +588,9 @@ theorem succProbability_treeSelectFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B p
       simp [hdec]
 
 /-- Exact `= 1` failure of `treeSelectFailureGame` under a shifted selector-error distribution:
-when all laws are supported on their bounds and selector errors shifted by `shift : ℤ` select an
-alternate entry `idx'` encoding `outMsg' ≠ outMsg`, the decoding-failure probability is `1`. -/
+when the selected input error `inErrLaws idx'` and all selector and key laws are supported on
+their bounds and selector errors shifted by `shift : ℤ` select an alternate entry `idx'` encoding
+`outMsg' ≠ outMsg`, the decoding-failure probability is `1`. -/
 theorem succProbability_treeSelectFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf B p : ℕ}
     [NeZero d] [NeZero p]
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel' W : ℕ)
@@ -608,7 +614,7 @@ theorem succProbability_treeSelectFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf
       2 * p * treeSelectNoiseBound n d B b_pf ℓ_pf B_pfks b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks
         B_in + 2 * (p - 1) * (q % p) < q)
     (hsIn_supp : W < n → ∀ s ∈ sInLaw.support, BitString.weight s ≤ W)
-    (hin_supp : ∀ j : Fin B, ∀ e ∈ (inErrLaws j).support, |e| ≤ (B_in : ℤ))
+    (hin_supp : ∀ e ∈ (inErrLaws idx').support, |e| ≤ (B_in : ℤ))
     (hsel_supp : ∀ e ∈ selErrLaw.support, |e - shift| ≤ (B_sel' : ℤ))
     (hbk_supp : n ≠ 0 → ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ B_rgsw ∧ |(err.2 i j).coeffs r| ≤ B_rgsw)
@@ -623,10 +629,10 @@ theorem succProbability_treeSelectFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf
   unfold treeSelectFailureGame
   refine (toOuterMeasure_treeSelect_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel' W
     sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw kskErrLaw pfksErrLaws hq_g hq_ks hq_pf vals idx'
-    m' shift μ_q tol' htol' hflat' 0 0 0 0 (fun _ => 0) (fun _ => 0) {false}
+    m' shift μ_q tol' htol' hflat' 0 0 0 0 0 (fun _ => 0) {false}
     (fun ph => decide (ZMod.modulusSwitch p ph ≠ outMsg))
     (fun hW => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hsIn_supp hW))
-    (fun j => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hin_supp j))
+    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hin_supp)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hsel_supp)
     (fun hn => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hbk_supp hn))
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hks_supp)
@@ -638,8 +644,9 @@ theorem succProbability_treeSelectFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf
       simp [hdec, hne]).trans_eq (by simp)
 
 /-- Independent sub-Gaussian key-tail specialization of `succProbability_treeSelectFailureGame_le`,
-reusing `bkErrLawOfCoeff_tail_subgaussian_le`, `kskErrLaw_tail_subgaussian_le`, and
-`pfksErrLaw_tail_subgaussian_le` (with no positivity assumption on `σ_bk`, `σ_ks`, or `σ_pf`). -/
+constraining only `inErrLaws idx` and reusing `bkErrLawOfCoeff_tail_subgaussian_le`,
+`kskErrLaw_tail_subgaussian_le`, and `pfksErrLaw_tail_subgaussian_le` (with no positivity assumption
+on `σ_bk`, `σ_ks`, or `σ_pf`). -/
 theorem succProbability_treeSelectFailureGame_le_of_subgaussian
     {n d q ℓ_br ℓ_ks ℓ_pf B p : ℕ} [NeZero d] [NeZero p]
     {Ω_bk Ω_ks Ω_pf : Type*}
@@ -670,16 +677,16 @@ theorem succProbability_treeSelectFailureGame_le_of_subgaussian
     (hbudget :
       2 * p * treeSelectNoiseBound n d B b_pf ℓ_pf B_pfks b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks
         B_in + 2 * (p - 1) * (q % p) < q)
-    (δ_sIn δ_sel : ℝ≥0) (δ_in : Fin B → ℝ≥0)
+    (δ_sIn δ_in δ_sel : ℝ≥0)
     (hsIn : W < n → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
-    (hin : ∀ j : Fin B, (inErrLaws j).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤ δ_in j)
+    (hin : (inErrLaws idx).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤ δ_in)
     (hsel : selErrLaw.toOuterMeasure {e | ¬ |e| ≤ (B_sel : ℤ)} ≤ δ_sel) :
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
     (treeSelectFailureGame q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw
       (bkErrLawOfCoeff val_bk μ_bk)
       ((PMF.pi μ_ks).map fun ω j r => val_ks (ω (j, r)))
       (fun j => pfksErrLawOfCoeff val_pf (μ_pf j)) vals μ_q outMsg).succProbability ≤
-      (if W < n then δ_sIn else 0) + (∑ j : Fin B, δ_in j) + δ_sel +
+      (if W < n then δ_sIn else 0) + δ_in + δ_sel +
         (if n ≠ 0 then Real.toNNReal ((2 * n * ℓ_br * d : ℝ) *
           (2 * Real.exp (-((B_rgsw + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_bk : ℝ) ^ 2)))) else 0) +
         Real.toNNReal ((d * ℓ_ks : ℝ) *
@@ -688,7 +695,7 @@ theorem succProbability_treeSelectFailureGame_le_of_subgaussian
           (2 * Real.exp (-((B_pfks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pf : ℝ) ^ 2)))) := by
   have h := succProbability_treeSelectFailureGame_le b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel
     W sInLaw sRLWELaw inErrLaws selErrLaw _ _ _ hq_g hq_ks hq_pf vals idx m μ_q tol outMsg htol
-    hflat hval hbudget δ_sIn δ_sel _ _ δ_in
+    hflat hval hbudget δ_sIn δ_in δ_sel _ _
     (fun _ => Real.toNNReal (((n + 1) * ℓ_pf * d : ℝ) *
       (2 * Real.exp (-((B_pfks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pf : ℝ) ^ 2)))))
     hsIn hin hsel
@@ -1077,27 +1084,23 @@ private theorem modulusSwitch_halfStep_add_eq_one {p E B_out : ℕ} {e : ℤ}
     (hp : 0 < p) (hB : B_out < E) (he : |e| ≤ (B_out : ℤ)) :
     ZMod.modulusSwitch p (((E + B_out : ℕ) + e : ℤ) : ZMod (2 * p * E)) = 1 := by
   have hE : 0 < E := Nat.zero_lt_of_lt hB
-  by_cases hB0 : B_out = 0
-  · subst hB0
-    have he0 : e = 0 := abs_nonpos_iff.mp he
-    simpa only [add_zero, he0] using ZMod.modulusSwitch_halfStep_eq_one hp hE
-  · have hq_pos : 0 < 2 * p * E := Nat.mul_pos (Nat.mul_pos two_pos hp) hE
-    rw [ZMod.modulusSwitch_intCast hq_pos.ne', ZMod.round_scale_eq_div hq_pos]
-    have hlo : -B_out ≤ e := (abs_le.mp he).1
-    have hhi : e ≤ B_out := (abs_le.mp he).2
-    have hdiv : (2 * (p : ℤ) * ((E + B_out : ℕ) + e) + (2 * p * E : ℕ)) /
-        (2 * (2 * p * E : ℕ)) = 1 := by
-      have hden : (0 : ℤ) < 2 * (2 * p * E : ℕ) := by positivity
-      have hnum : 2 * (p : ℤ) * ((E + B_out : ℕ) + e) + (2 * p * E : ℕ) =
-          2 * (p : ℤ) * ((B_out : ℤ) + e) + 1 * (2 * (2 * p * E : ℕ)) := by
-        push_cast
-        ring
-      have hge : 0 ≤ 2 * (p : ℤ) * ((B_out : ℤ) + e) := by nlinarith
-      have hlt : 2 * (p : ℤ) * ((B_out : ℤ) + e) < 2 * (2 * p * E : ℕ) := by
-        push_cast
-        nlinarith
-      rw [hnum, Int.add_mul_ediv_right _ _ hden.ne', Int.ediv_eq_zero_of_lt hge hlt, zero_add]
-    rw [hdiv, Int.cast_one]
+  have hq_pos : 0 < 2 * p * E := Nat.mul_pos (Nat.mul_pos two_pos hp) hE
+  rw [ZMod.modulusSwitch_intCast hq_pos.ne', ZMod.round_scale_eq_div hq_pos]
+  have hlo : -B_out ≤ e := (abs_le.mp he).1
+  have hhi : e ≤ B_out := (abs_le.mp he).2
+  have hdiv : (2 * (p : ℤ) * ((E + B_out : ℕ) + e) + (2 * p * E : ℕ)) /
+      (2 * (2 * p * E : ℕ)) = 1 := by
+    have hden : (0 : ℤ) < 2 * (2 * p * E : ℕ) := by positivity
+    have hnum : 2 * (p : ℤ) * ((E + B_out : ℕ) + e) + (2 * p * E : ℕ) =
+        2 * (p : ℤ) * ((B_out : ℤ) + e) + 1 * (2 * (2 * p * E : ℕ)) := by
+      push_cast
+      ring
+    have hge : 0 ≤ 2 * (p : ℤ) * ((B_out : ℤ) + e) := by nlinarith
+    have hlt : 2 * (p : ℤ) * ((B_out : ℤ) + e) < 2 * (2 * p * E : ℕ) := by
+      push_cast
+      nlinarith
+    rw [hnum, Int.add_mul_ediv_right _ _ hden.ne', Int.ediv_eq_zero_of_lt hge hlt, zero_add]
+  rw [hdiv, Int.cast_one]
 
 /-- Exact `= 1` rounding-boundary failure of `treePBSFailureGame`: at `q = 2 * p * E` (`1 < p`),
 when `B_out = treePBSNoiseBound ... k < E` and `table idx = ((E + B_out : ℕ) : ZMod q)`,
@@ -1424,13 +1427,56 @@ private example :
     (by
       simp only [treeSelectNoiseBound, pbsNoiseBound, tpbsQ]
       norm_num)
-    (fun h => by omega) (fun _ _ => tpbsCoin_supp)
+    (fun h => by omega) (fun _ => tpbsCoin_supp)
     (fun _ he => by
       obtain ⟨e0, he0, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp he
       have heq : e0 - (4 * (tpbsQ / 16 : ℕ) : ℤ) - -(4 * (tpbsQ / 16 : ℕ) : ℤ) = e0 := by ring
       rw [heq]
       exact tpbsCoin_supp he0)
     (fun _ _ => tpbsBk_supp) (fun _ => tpbsKsk_supp) (fun _ _ => tpbsPfks_supp)
+
+-- W1e: Closed non-degenerate sub-Gaussian `succProbability < 1` witness for
+-- `treeSelectFailureGame` at EVEN `q = 2 ^ 20, B = 2, d = 8, n = 2, p = 4` (`idx = 1`), with
+-- unselected input-error law `PMF.pure 1000000` (far above `B_in = 1`).
+private example :
+    (¬ |(1000000 : ℤ)| ≤ (1 : ℤ)) ∧
+    (treeSelectFailureGame (p := 4) tpbsQ 2 2 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+      ![PMF.pure 1000000, tpbsCoin] tpbsCoin
+      (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
+      ![((2 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ), ((3 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ)]
+      (6 * (tpbsQ / 16 : ℕ) : ℤ) (3 : ZMod 4)).succProbability < 1 := by
+  have hle := succProbability_treeSelectFailureGame_le_of_subgaussian
+    (n := 2) (d := 8) (q := tpbsQ) (ℓ_br := 10) (ℓ_ks := 10) (ℓ_pf := 10) (B := 2) (p := 4)
+    2 2 2 15 15 15 1 1 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    ![PMF.pure 1000000, tpbsCoin] tpbsCoin
+    tpbsStep (fun _ _ => PMF.uniformOfFintype Bool) 1
+    tpbsStep (fun _ => PMF.uniformOfFintype Bool) 1
+    tpbsStep (fun _ _ => PMF.uniformOfFintype Bool) 1
+    (fun _ _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
+    (fun _ => PMF.hasSubgaussianMGF_fairBoolCoin)
+    (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
+    (fun _ => by norm_num [tpbsQ]) (by norm_num [tpbsQ]) (by norm_num [tpbsQ])
+    ![((2 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ), ((3 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ)]
+    1 6 (6 * (tpbsQ / 16 : ℕ) : ℤ) 0 (3 : ZMod 4)
+    (by
+      rw [show (6 : ZMod (2 * 8)).val = 6 by decide]
+      norm_num [tpbsQ])
+    (fun δ hδ => tpbsFlat_one δ (by
+      push_cast at hδ ⊢
+      exact hδ))
+    (by
+      rw [show (3 : ZMod 4).val = 3 by decide]
+      simp [tpbsQ])
+    (by
+      simp only [treeSelectNoiseBound, pbsNoiseBound, tpbsQ]
+      norm_num)
+    0 0 0
+    (fun h => by omega)
+    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ => tpbsCoin_supp)
+    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ => tpbsCoin_supp)
+  simp only [ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, lt_self_iff_false,
+    ↓reduceIte, zero_add] at hle
+  exact ⟨by norm_num, hle.trans_lt (by simpa only [Nat.cast_ofNat] using tpbsTail_lt_one)⟩
 
 -- W2: Boundary witnesses for `k = 0` (`B = 0, n = 0, b = ℓ = 0, q = 16`) and `k = 1, n = 0`
 -- (`b = ℓ = 0, q = 2 ^ 16`, `σ = 0`, `δ_sIn = 1` testing the `W < n` guard). The `σ = 0`
