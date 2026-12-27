@@ -58,6 +58,10 @@ negative witnesses; the isolation levels (`IsReadCommitted`, `IsSnapshotIsolatio
   strict non-overlapping transaction precedence.
 * `Cslib.Distributed.Transactions.TxnHistory.WellFormed`: structural and version-order
   well-formedness predicate.
+* `Cslib.Distributed.Transactions.TxnHistory.checkTraceWF`,
+  `Cslib.Distributed.Transactions.TxnHistory.checkReadYourOwnWrites`,
+  `Cslib.Distributed.Transactions.TxnHistory.checkReadYourOwnWritesImpl`: decidable finite-trace
+  well-formedness and read-your-own-writes checkers, with a single-pass compiled implementation.
 
 ## Main results
 
@@ -77,6 +81,8 @@ negative witnesses; the isolation levels (`IsReadCommitted`, `IsSnapshotIsolatio
   unique final written value.
 * `Cslib.Distributed.Transactions.TxnHistory.ReadYourOwnWrites.of_check`: decidable checker bridge
   for intra-transaction read-your-own-writes consistency.
+* `Cslib.Distributed.Transactions.TxnHistory.checkReadYourOwnWrites_eq_checkReadYourOwnWritesImpl`:
+  proved `@[csimp]` replacement of `checkReadYourOwnWrites` by `checkReadYourOwnWritesImpl`.
 
 ## References
 
@@ -628,6 +634,200 @@ theorem WellFormed.of_checkTraceWF_fin {n : ℕ} [DecidableEq K] [DecidableEq V]
           else true
         | _ => true
     | _ => true
+
+/-- Lookup of the latest value written by transaction `t` to key `k` in the active `(t, k)` table
+maintained by `checkReadYourOwnWritesImpl`. -/
+private def rywLookup [DecidableEq T] [DecidableEq K]
+    (writes : Array ((T × K) × V)) (t : T) (k : K) : Option V :=
+  (writes.find? fun entry => entry.1 == (t, k)).map Prod.snd
+
+/-- Update or insert the latest value `v` written by transaction `t` to key `k` in `writes`,
+keeping at most one entry per distinct `(t, k)` pair. -/
+private def rywUpdate [DecidableEq T] [DecidableEq K]
+    (writes : Array ((T × K) × V)) (t : T) (k : K) (v : V) : Array ((T × K) × V) :=
+  let tk := (t, k)
+  match writes.findIdx? (fun entry => entry.1 == tk) with
+  | some idx => writes.setIfInBounds idx (tk, v)
+  | none => writes.push (tk, v)
+
+/-- Tail-recursive left-to-right scan for `checkReadYourOwnWritesImpl`, exiting immediately on the
+first stale self-read while updating `writes` in place. -/
+private def rywLoop [DecidableEq T] [DecidableEq K] [DecidableEq V]
+    (writes : Array ((T × K) × V)) : List (TxnEvent T K V) → Bool
+  | [] => true
+  | .read t k ver v :: rest =>
+    match rywLookup writes t k with
+    | none => rywLoop writes rest
+    | some vPrev => decide (ver = .written t) && (v == vPrev) && rywLoop writes rest
+  | .write t k v :: rest => rywLoop (rywUpdate writes t k v) rest
+  | .commit _ :: rest | .abort _ :: rest => rywLoop writes rest
+
+/-- Single-pass compiled implementation of `checkReadYourOwnWrites`, scanning `ev` left-to-right
+while tracking the latest value written per `(transaction, key)` pair in a flat `Array` and
+short-circuiting on failure. -/
+def checkReadYourOwnWritesImpl [DecidableEq T] [DecidableEq K] [DecidableEq V]
+    (ev : List (TxnEvent T K V)) : Bool :=
+  rywLoop #[] ev
+
+private theorem find?_set_of_findIdx? [DecidableEq T] [DecidableEq K]
+    (xs : List ((T × K) × V)) (tk tk' : T × K) (v : V) {idx : ℕ}
+    (hidx : xs.findIdx? (fun entry => entry.1 == tk) = some idx) :
+    ((xs.set idx (tk, v)).find? fun entry => entry.1 == tk').map Prod.snd =
+      if tk' = tk then some v else (xs.find? fun entry => entry.1 == tk').map Prod.snd := by
+  induction xs generalizing idx with
+  | nil => simp at hidx
+  | cons hd tl ih =>
+    simp only [List.findIdx?_cons] at hidx
+    split at hidx
+    · cases hidx
+      grind
+    · obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp hidx
+      have := ih hj
+      grind
+
+private theorem rywLookup_rywUpdate [DecidableEq T] [DecidableEq K]
+    (writes : Array ((T × K) × V)) (t t' : T) (k k' : K) (v : V) :
+    rywLookup (rywUpdate writes t k v) t' k' =
+      if t' = t ∧ k' = k then some v else rywLookup writes t' k' := by
+  rcases writes with ⟨xs⟩
+  simp only [rywLookup, rywUpdate, ← Array.find?_toList, List.findIdx?_toArray]
+  cases hidx : xs.findIdx? (fun entry => entry.1 == (t, k)) with
+  | some idx =>
+    simp only [Array.toList_setIfInBounds, find?_set_of_findIdx? _ _ _ _ hidx, Prod.mk.injEq]
+  | none =>
+    have hnone : xs.find? (fun entry => entry.1 == (t, k)) = none :=
+      List.find?_eq_none.mpr fun x hx => by simpa using List.findIdx?_eq_none_iff.mp hidx x hx
+    simp only [Array.toList_push, List.find?_append, List.find?_cons, List.find?_nil]
+    grind
+
+private def RYWKeyInv (ev : List (TxnEvent T K V)) (r : ℕ) (t : T) (k : K) :
+    Option V → Prop
+  | none => ∀ w < r, ∀ vw, ev[w]? ≠ some (.write t k vw)
+  | some vPrev =>
+    ∃ wLast < r, ev[wLast]? = some (.write t k vPrev) ∧
+      ∀ w < r, ∀ vw, ev[w]? = some (.write t k vw) → w ≤ wLast
+
+private def RYWTableInv [DecidableEq T] [DecidableEq K]
+    (ev : List (TxnEvent T K V)) (r : ℕ) (writes : Array ((T × K) × V)) : Prop :=
+  ∀ (t : T) (k : K), RYWKeyInv ev r t k (rywLookup writes t k)
+
+private theorem rywKeyInv_succ_of_ne {ev : List (TxnEvent T K V)} {r : ℕ} {t : T} {k : K}
+    {opt : Option V} (hinv : RYWKeyInv ev r t k opt)
+    (hnow : ∀ vw, ev[r]? ≠ some (.write t k vw)) :
+    RYWKeyInv ev (r + 1) t k opt := by
+  cases opt with
+  | none => grind [RYWKeyInv]
+  | some vPrev =>
+    obtain ⟨wLast, hlt, hev, hmax⟩ := hinv
+    exact ⟨wLast, Nat.lt_succ_of_lt hlt, hev, fun w hw vw h =>
+      (Nat.lt_succ_iff_lt_or_eq.mp hw).elim (hmax w · vw h) fun heq => (hnow vw (heq ▸ h)).elim⟩
+
+private def checkRYWPos [DecidableEq T] [DecidableEq K] [DecidableEq V]
+    (ev : List (TxnEvent T K V)) (r : ℕ) : Bool :=
+  match ev[r]? with
+  | some (.read t k ver v) =>
+    (List.range r).all fun w =>
+      match ev[w]? with
+      | some (.write tw kw _) =>
+        if tw == t && kw == k then
+          decide (ver = .written t) &&
+          (List.range r).any fun w' =>
+            decide (w ≤ w') && (ev[w']? == some (.write t k v)) &&
+            (List.range r).all fun w'' =>
+              if w' < w'' then
+                match ev[w'']? with
+                | some (.write tw'' kw'' _) => !(tw'' == t && kw'' == k)
+                | _ => true
+              else true
+        else true
+      | _ => true
+  | _ => true
+
+private theorem rywOuterMatch_eq_true [DecidableEq T] [DecidableEq K]
+    (opt : Option (TxnEvent T K V)) (t : T) (k : K) (b : Bool) :
+    (match opt with
+      | some (.write tw kw _) => if tw == t && kw == k then b else true
+      | _ => true) = true ↔ (∀ vw, opt = some (.write t k vw) → b = true) := by
+  rcases opt with _ | (⟨_, _, _, _⟩ | ⟨tw, kw, vw⟩ | _ | _) <;>
+    simp [or_iff_not_imp_left, and_imp]
+
+private theorem rywInnerMatch_eq_true [DecidableEq T] [DecidableEq K]
+    (opt : Option (TxnEvent T K V)) (t : T) (k : K) (w' w'' : ℕ) :
+    (if w' < w'' then
+      match opt with
+      | some (.write tw'' kw'' _) => !(tw'' == t && kw'' == k)
+      | _ => true
+    else true) = true ↔ (w' < w'' → ∀ vw, opt ≠ some (.write t k vw)) := by
+  rcases opt with _ | (⟨_, _, _, _⟩ | ⟨tw, kw, vw⟩ | _ | _) <;>
+    simp [or_iff_not_imp_left]
+
+private theorem rywRead_eq_checkRYWPos [DecidableEq T] [DecidableEq K] [DecidableEq V]
+    {ev : List (TxnEvent T K V)} {r : ℕ} {writes : Array ((T × K) × V)}
+    (hinv : RYWTableInv ev r writes) {t : T} {k : K} {ver : Version T} {v : V}
+    (hr : ev[r]? = some (.read t k ver v)) :
+    (match rywLookup writes t k with
+      | none => true
+      | some vPrev => decide (ver = .written t) && (v == vPrev)) = checkRYWPos ev r := by
+  simp only [checkRYWPos, hr]
+  rcases hlook : rywLookup writes t k with _ | vPrev
+  · have htk := hlook ▸ hinv t k
+    exact (List.all_eq_true.mpr fun w hw => (rywOuterMatch_eq_true _ _ _ _).mpr fun vw hev =>
+      (htk w (List.mem_range.mp hw) vw hev).elim).symm
+  · obtain ⟨wLast, hwLast_lt, hwLast_ev, hwLast_max⟩ := hlook ▸ hinv t k
+    refine Bool.eq_iff_iff.mpr ⟨fun h => ?_, fun h => ?_⟩
+    · rcases (by simpa using h : ver = .written t ∧ v = vPrev) with ⟨rfl, rfl⟩
+      refine List.all_eq_true.mpr fun w hw => (rywOuterMatch_eq_true _ _ _ _).mpr fun vw hxw => ?_
+      simp only [decide_true, Bool.true_and, List.any_eq_true, List.mem_range, Bool.and_eq_true,
+        decide_eq_true_eq, beq_iff_eq, List.all_eq_true]
+      refine ⟨wLast, hwLast_lt, ⟨hwLast_max w (List.mem_range.mp hw) vw hxw, hwLast_ev⟩,
+        fun w'' hw'' => (rywInnerMatch_eq_true _ _ _ _ _).mpr fun hgt vw'' hxw'' =>
+          Nat.not_le_of_gt hgt (hwLast_max w'' hw'' vw'' hxw'')⟩
+    · have hw' := (rywOuterMatch_eq_true _ _ _ _).mp
+        (List.all_eq_true.mp h wLast (List.mem_range.mpr hwLast_lt)) vPrev hwLast_ev
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, List.mem_range,
+        beq_iff_eq] at hw'
+      obtain ⟨w', hw'_lt, ⟨hw'_ge, hw'_ev⟩, _⟩ := hw'.2
+      have : w' = wLast := Nat.le_antisymm (hwLast_max w' hw'_lt v hw'_ev) hw'_ge
+      grind
+
+private theorem rywLoop_drop [DecidableEq T] [DecidableEq K] [DecidableEq V]
+    (ev : List (TxnEvent T K V)) (rest : List (TxnEvent T K V)) (r : ℕ)
+    (writes : Array ((T × K) × V)) (hdrop : ev.drop r = rest)
+    (hinv : RYWTableInv ev r writes) :
+    rywLoop writes rest = (List.range' r (ev.length - r)).all (checkRYWPos ev) := by
+  induction rest generalizing r writes with
+  | nil => simp [rywLoop, Nat.sub_eq_zero_of_le (List.drop_eq_nil_iff.mp hdrop)]
+  | cons e rest ih =>
+    have her : ev[r]? = some e := by simpa [List.head?_drop] using congrArg List.head? hdrop
+    have hr : r < ev.length := (List.getElem?_eq_some_iff.mp her).1
+    have hdrop' : ev.drop (r + 1) = rest := by simpa [List.tail_drop] using congrArg List.tail hdrop
+    rw [show ev.length - r = (ev.length - (r + 1)) + 1 by omega, List.range'_succ, List.all_cons]
+    cases e with
+    | read t k ver v =>
+      rw [← rywRead_eq_checkRYWPos hinv her, ← ih (r + 1) writes hdrop' (fun t' k' =>
+        rywKeyInv_succ_of_ne (hinv t' k') fun _ h => by cases her.symm.trans h)]
+      simp only [rywLoop]
+      cases rywLookup writes t k <;> simp
+    | write t₀ k₀ v₀ =>
+      simp only [rywLoop, checkRYWPos, her, Bool.true_and]
+      refine ih (r + 1) (rywUpdate writes t₀ k₀ v₀) hdrop' fun t k => ?_
+      rw [rywLookup_rywUpdate]
+      split_ifs with h
+      · exact ⟨r, Nat.lt_succ_self r, h.1 ▸ h.2 ▸ her, fun _ hw _ _ => Nat.lt_succ_iff.mp hw⟩
+      · exact rywKeyInv_succ_of_ne (hinv t k) fun _ hev => by grind
+    | commit _ | abort _ =>
+      simp only [rywLoop, checkRYWPos, her, Bool.true_and]
+      exact ih (r + 1) writes hdrop' fun t' k' =>
+        rywKeyInv_succ_of_ne (hinv t' k') fun _ h => by cases her.symm.trans h
+
+/-- Proved `@[csimp]` replacement of `checkReadYourOwnWrites` by the single-pass implementation
+`checkReadYourOwnWritesImpl`. -/
+@[csimp] theorem checkReadYourOwnWrites_eq_checkReadYourOwnWritesImpl :
+    @checkReadYourOwnWrites = @checkReadYourOwnWritesImpl := by
+  funext T K V _ _ _ ev
+  have h := (rywLoop_drop ev ev 0 #[] rfl fun _ _ _ hw => absurd hw (Nat.not_lt_zero _)).symm
+  rw [Nat.sub_zero, ← List.range_eq_range'] at h
+  exact h
 
 /-- Any finite trace passing `checkReadYourOwnWrites` satisfies `ReadYourOwnWrites`. -/
 theorem ReadYourOwnWrites.of_check [DecidableEq T] [DecidableEq K] [DecidableEq V]
