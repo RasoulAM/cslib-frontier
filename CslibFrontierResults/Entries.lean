@@ -3714,11 +3714,13 @@ register_result "immerman-vardi" where
     table shapes and universes below two are rejected."
 
 register_result "gradel-so-horn-captures-p" where
-  title := "Grädel: SO∃-Horn captures polynomial time on ordered structures with successor"
+  title := "Grädel (BIT-proviso form): SO∃-Horn with canonical numeric symbols captures P on \
+    ordered structures"
   topic := "descriptive complexity"
+  original := true
   sources := [
-    { paper := Gradel2007, theorem := "Theorems 3.2.17–3.2.18 and Exercise 3.2.20",
-      locator := "Section 3.2.3, pp. 147–148" },
+    { paper := Gradel2007, theorem := "Theorems 3.2.17-3.2.18 and Exercise 3.2.20 (background)",
+      locator := "Section 3.2.3, pp. 147-148" },
     { paper := Gradel1992, theorem := unverified, locator := unverified }
   ]
   theorems := [
@@ -3726,13 +3728,15 @@ register_result "gradel-so-horn-captures-p" where
     Cslib.Logic.FO.Ordered.HornDefinable.encodedLanguage_mem_P,
     Cslib.Logic.FO.Ordered.HornDefinable.of_encodedLanguage_mem_P
   ]
-  scope := "Queries over a finite relational vocabulary on canonically ordered structures Fin n \
-    with n ≥ 2. HornDefinable asks for one SO∃-Horn sentence with quantifier-free guards over \
-    language (succLanguage L), supplying primitive non-wrapping successor alongside the \
-    canonical numeric symbols (order, BIT, 0, 1 and max); hornDefinable_iff_exists_sentence \
-    identifies this fragment with arbitrary first-order guards over language L. A query is \
-    HornDefinable iff its language is in native P under encStructure; malformed table shapes \
-    and universes below two are rejected."
+  scope := "BIT-proviso formulation for queries over a finite relational vocabulary on canonically \
+    ordered structures Fin n with n ≥ 2. HornDefinable asks for one SO∃-Horn sentence with \
+    quantifier-free guards over language (succLanguage L), retaining primitive non-wrapping \
+    successor alongside the canonical numeric symbols (order, BIT, 0, 1 and max); \
+    hornDefinable_iff_exists_sentence identifies this fragment with arbitrary first-order guards \
+    over language L (which also retain built-in BIT). A query is HornDefinable iff its language \
+    is in native P under encStructure; malformed table shapes and universes below two are \
+    rejected. The BIT-free endpoints of Gradel2007 (Theorem 3.2.18 over FO[<] without BIT and \
+    Exercise 3.2.20 over {succ, 0, max} without BIT) and Gradel1992 remain open."
 
 register_result "fo-tc-nl" where
   title := "FO(TC) is contained in NL on ordered structures"
