@@ -11,8 +11,7 @@ public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatis
 public import CslibFrontier.Computability.Complexity.Problems.MaxTwoSAT
 public import CslibFrontier.Computability.Complexity.Problems.NAEThreeSAT
 public import CslibFrontier.Computability.Complexity.Problems.PlanarPositiveOneInThreeSAT
-import CslibFrontier.Computability.Complexity.Problems.SAT.PolyTime
-import Mathlib.Tactic.Ring
+import CslibFrontier.Computability.Complexity.FineGrained.SATWidthGuard
 
 /-!
 # SH lower bounds for SAT variants
@@ -58,126 +57,7 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL PromiseProblem Turing.MultiTapeTM
 
-/-! ### Width guard and exponent transfer -/
-
-/-- Keep formulas of width at most three; replace wider ones by the empty clause. -/
-private def widthGuard (φ : CNF ℕ) : CNF ℕ :=
-  if φ.all (fun c => decide (c.length ≤ 3)) then φ else [[]]
-
-private theorem computableInPolyTime_widthGuard :
-    ComputableInPolyTime widthGuard encCNF encCNF :=
-  ComputableInPolyTime.ite' (computableInPolyTime_all_length_le 3) ComputableInPolyTime.id'
-    (ComputableInPolyTime.const _)
-
-private theorem width_widthGuard (φ : CNF ℕ) : ∀ c ∈ widthGuard φ, c.length ≤ 3 := by
-  unfold widthGuard
-  split_ifs with hw
-  · simpa using hw
-  · simp
-
-private theorem length_widthGuard_le (φ : CNF ℕ) : (widthGuard φ).length ≤ φ.length := by
-  unfold widthGuard
-  split_ifs with hw
-  · exact le_rfl
-  · rcases φ with _ | ⟨c, φ⟩
-    · simp at hw
-    · simp
-
-private theorem not_mem_ThreeSAT_nil : ([[]] : CNF ℕ) ∉ ThreeSAT :=
-  fun ⟨_, _, hσ⟩ => Bool.false_ne_true hσ
-
-private theorem mem_ThreeSAT_widthGuard_iff (φ : CNF ℕ) :
-    widthGuard φ ∈ ThreeSAT ↔ φ ∈ ThreeSAT := by
-  unfold widthGuard
-  split_ifs with hw
-  · rfl
-  · exact iff_of_false not_mem_ThreeSAT_nil
-      fun h => hw (by simpa only [List.all_eq_true, decide_eq_true_eq] using h.1)
-
-private theorem sharpThreeSAT_widthGuard (φ : CNF ℕ) :
-    SharpThreeSAT (widthGuard φ) = SharpThreeSAT φ := by
-  unfold widthGuard
-  split_ifs with hw
-  · rfl
-  · have h0 : SharpThreeSAT ([[]] : CNF ℕ) = 0 :=
-      Nat.eq_zero_of_not_pos (mt SharpThreeSAT.mem_ThreeSAT_iff.mpr not_mem_ThreeSAT_nil)
-    rw [h0]
-    simp [SharpThreeSAT, hw]
-
-/-- A bound polynomial in the guarded clause count gives the real-power size bound of the
-fixed-width formulations. -/
-private theorem size_le_rpow {d K m : ℕ} (φ : CNF ℕ)
-    (h : m ≤ K * ((widthGuard φ).length + 1) ^ d) :
-    (m + 1 : ℝ) ≤ (K + 1 : ℝ) * ((φ.numVars + φ.length : ℕ) + 1 : ℝ) ^ (d : ℝ) := by
-  rw [Real.rpow_natCast]
-  have hlen : (widthGuard φ).length + 1 ≤ φ.numVars + φ.length + 1 := by
-    have := length_widthGuard_le φ
-    omega
-  have hpow : ((widthGuard φ).length + 1) ^ d ≤ (φ.numVars + φ.length + 1) ^ d :=
-    Nat.pow_le_pow_left hlen d
-  have hone : 1 ≤ (φ.numVars + φ.length + 1) ^ d := Nat.one_le_pow _ _ (by omega)
-  have hn : m + 1 ≤ (K + 1) * (φ.numVars + φ.length + 1) ^ d :=
-    calc m + 1 ≤ K * (φ.numVars + φ.length + 1) ^ d + (φ.numVars + φ.length + 1) ^ d :=
-          Nat.add_le_add (h.trans (Nat.mul_le_mul_left K hpow)) hone
-      _ = _ := by ring
-  exact_mod_cast hn
-
-variable {β : Type} {enc : β ↪ List Bool} {μ : β → ℕ} {f : CNF ℕ → β} {d K : ℕ} {p : ℝ}
-
-private theorem SH.not_decidable_of_widthGuard (h : SH) {B : Set β} (hd : 0 < d) (hp : 0 < p)
-    (hdp : d * p < 1) (hf : ComputableInPolyTime f encCNF enc)
-    (hmem : ∀ φ, φ ∈ ThreeSAT ↔ f φ ∈ B)
-    (hsize : ∀ φ, (∀ c ∈ φ, c.length ≤ 3) → μ (f φ) ≤ K * (φ.length + 1) ^ d) :
-    ¬DecidableInPowerExpTime B enc μ p := by
-  intro solver
-  apply (SH_iff_KSAT (k := 3) le_rfl).mp h (d * p) (mul_pos (Nat.cast_pos.mpr hd) hp) hdp
-  rw [KSAT_three]
-  exact solver.of_polyTime_reduction (hf.comp computableInPolyTime_widthGuard)
-    (fun φ => (mem_ThreeSAT_widthGuard_iff φ).symm.trans (hmem _)) (K := K)
-    (fun φ => size_le_rpow φ (hsize _ (width_widthGuard φ))) (Nat.cast_nonneg d) hp.le
-
-private theorem rSH.not_solves_of_widthGuard (h : rSH) {B : Set β} (hd : 0 < d) (hp : 0 < p)
-    (hdp : d * p < 1) (hf : ComputableInPolyTime f encCNF enc)
-    (hmem : ∀ φ, φ ∈ ThreeSAT ↔ f φ ∈ B)
-    (hsize : ∀ φ, (∀ c ∈ φ, c.length ≤ 3) → μ (f φ) ≤ K * (φ.length + 1) ^ d) :
-    ¬SolvesWithErrorInPowerExpTime (ofSet B) enc ErrorModel.bounded μ p := by
-  intro solver
-  apply (rSH_iff_KSAT (k := 3) le_rfl).mp h (d * p) (mul_pos (Nat.cast_pos.mpr hd) hp) hdp
-  rw [KSAT_three]
-  have hmem' (φ : CNF ℕ) : φ ∈ ThreeSAT ↔ f (widthGuard φ) ∈ B :=
-    (mem_ThreeSAT_widthGuard_iff φ).symm.trans (hmem _)
-  exact solver.of_polyTime_promiseReduction (A := ofSet ThreeSAT)
-    (hf.comp computableInPolyTime_widthGuard) (fun φ hφ => (hmem' φ).mp hφ)
-    (fun φ hφ => mt (hmem' φ).mpr hφ) (K := K)
-    (fun φ => size_le_rpow φ (hsize _ (width_widthGuard φ))) (Nat.cast_nonneg d) hp.le
-
-private theorem comp_widthGuard_eq {F : β → ℕ} (hcount : ∀ φ, F (f φ) = SharpThreeSAT φ) :
-    F ∘ (f ∘ widthGuard) = SharpKSAT 3 :=
-  funext fun φ => (hcount _).trans (sharpThreeSAT_widthGuard φ)
-
-private theorem SharpSH.not_computable_of_widthGuard (h : SharpSH) {F : β → ℕ} (hd : 0 < d)
-    (hp : 0 < p) (hdp : d * p < 1) (hf : ComputableInPolyTime f encCNF enc)
-    (hcount : ∀ φ, F (f φ) = SharpThreeSAT φ)
-    (hsize : ∀ φ, (∀ c ∈ φ, c.length ≤ 3) → μ (f φ) ≤ K * (φ.length + 1) ^ d) :
-    ¬ComputableInPowerExpTime F enc encNat μ p := by
-  intro solver
-  apply (SharpSH_iff_SharpKSAT (k := 3) le_rfl).mp h (d * p)
-    (mul_pos (Nat.cast_pos.mpr hd) hp) hdp
-  rw [← comp_widthGuard_eq hcount]
-  exact solver.comp_polyTime (hf.comp computableInPolyTime_widthGuard) (K := K)
-    (fun φ => size_le_rpow φ (hsize _ (width_widthGuard φ))) (Nat.cast_nonneg d) hp.le
-
-private theorem rSharpSH.not_computes_of_widthGuard (h : rSharpSH) {F : β → ℕ} (hd : 0 < d)
-    (hp : 0 < p) (hdp : d * p < 1) (hf : ComputableInPolyTime f encCNF enc)
-    (hcount : ∀ φ, F (f φ) = SharpThreeSAT φ)
-    (hsize : ∀ φ, (∀ c ∈ φ, c.length ≤ 3) → μ (f φ) ≤ K * (φ.length + 1) ^ d) :
-    ¬ComputesWithErrorInPowerExpTime F enc encNat (1 / 3) μ p := by
-  intro solver
-  apply (rSharpSH_iff_SharpKSAT (k := 3) le_rfl).mp h (d * p)
-    (mul_pos (Nat.cast_pos.mpr hd) hp) hdp
-  rw [← comp_widthGuard_eq hcount]
-  exact solver.of_polyTime_reduction (hf.comp computableInPolyTime_widthGuard) (K := K)
-    (fun φ => size_le_rpow φ (hsize _ (width_widthGuard φ))) (Nat.cast_nonneg d) hp.le
+variable {p : ℝ}
 
 /-! ### Exact-three SAT and MAX 2-SAT -/
 
@@ -424,19 +304,6 @@ private theorem sharpPlanarPositiveOneInExactThreeSATThree_toPlanar (φ : CNF �
     ite_eq_left ⟨_, isPlanarOrthogonalDrawing_toDrawnPlanarPositiveOneInExactThreeSATThree φ⟩,
     sharpPositiveOneInExactThreeSATThree_toPlanarPositiveOneInExactThreeSATThree]
 
-private theorem numVars_toPlanarPositiveOneInExactThreeSATThree_le {φ : CNF ℕ}
-    (hw : ∀ c ∈ φ, c.length ≤ 3) :
-    (toPlanarPositiveOneInExactThreeSATThree φ).numVars ≤ 1987440000 * (φ.length + 1) ^ 2 := by
-  have hs : φ.length + φ.vars.length + 1 ≤ 4 * (φ.length + 1) := by
-    have := CNF.length_vars_le_mul_length hw
-    omega
-  calc _ ≤ _ := CNF.numVars_le_length_vars _
-    _ ≤ 124215000 * (φ.length + φ.vars.length + 1) ^ 2 :=
-        (size_toPlanarPositiveOneInExactThreeSATThree φ).2
-    _ ≤ 124215000 * (4 * (φ.length + 1)) ^ 2 :=
-        Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hs 2)
-    _ = _ := by ring
-
 /-- Under #SH, planar positive exact-one counting with three distinct variables per clause and
 at most three occurrences per variable admits no fixed power below one half in occurring
 variables. -/
@@ -460,16 +327,6 @@ theorem rSharpSH.not_computesWithErrorInPowerExpTime_sharpPlanarPositiveOneInExa
     computableInPolyTime_toPlanarPositiveOneInExactThreeSATThree
     sharpPlanarPositiveOneInExactThreeSATThree_toPlanar
     fun _ => numVars_toPlanarPositiveOneInExactThreeSATThree_le
-
-private theorem numVars_toPlanarThreeSAT_le {φ : CNF ℕ} (hw : ∀ c ∈ φ, c.length ≤ 3) :
-    (toPlanarThreeSAT φ).numVars ≤ 7840000 * (φ.length + 1) ^ 2 := by
-  have hs : φ.length + φ.vars.length + 1 ≤ 4 * (φ.length + 1) := by
-    have := CNF.length_vars_le_mul_length hw
-    omega
-  calc _ ≤ _ := CNF.numVars_le_length_vars _
-    _ ≤ 490000 * (φ.length + φ.vars.length + 1) ^ 2 := (toDrawnPlanarThreeSAT_costs φ).2.1
-    _ ≤ 490000 * (4 * (φ.length + 1)) ^ 2 := Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hs 2)
-    _ = _ := by ring
 
 /-- Under #SH, planar 3SAT-3 model counting admits no fixed power below one half in occurring
 variables. -/
