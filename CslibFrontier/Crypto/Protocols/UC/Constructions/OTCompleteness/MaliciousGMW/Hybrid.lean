@@ -29,7 +29,8 @@ laws used by `Simulation.lean` and `Completeness.lean`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.queriesSatisfy_maliciousGMWAuthHybridHandle`,
+* `Cslib.Crypto.Protocols.UC.gmwHybridBudget_eq`,
+  `Cslib.Crypto.Protocols.UC.queriesSatisfy_maliciousGMWAuthHybridHandle`,
   `Cslib.Crypto.Protocols.UC.isQueryBounded_maliciousGMWAuthHybridHandle`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuthHybrid_polyBounded`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuthProtocol_polyBounded`: query and budget bounds.
@@ -197,6 +198,14 @@ private theorem isQueryBounded_pollOpenList {n : ℕ} (i : Fin n) (ws : List ℕ
 def gmwHybridBudget (n wIn wOut : ℕ)
     (C : Circuit Boolean.signature (n * wIn) (n * wOut)) : ℕ :=
   max ((gmwWireSpec n wIn wOut C).length + (gmwOpenSpec n wIn wOut C).length) (wOut + 1)
+
+/-- `gmwHybridBudget` expands to
+`max ((gmwWireSpec n wIn wOut C).length + n * (wOut + 1)) (wOut + 1)`. -/
+theorem gmwHybridBudget_eq (n wIn wOut : ℕ)
+    (C : Circuit Boolean.signature (n * wIn) (n * wOut)) :
+    gmwHybridBudget n wIn wOut C =
+      max ((gmwWireSpec n wIn wOut C).length + n * (wOut + 1)) (wOut + 1) := by
+  simp [gmwHybridBudget, gmwOpenSpec, gmwPartyOpenWires_eq]
 
 /-- Every activation of `maliciousGMWAuthHybridHandle` issues at most `gmwHybridBudget n wIn wOut C`
 oracle queries. -/
