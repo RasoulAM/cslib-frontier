@@ -143,69 +143,6 @@ open scoped NNReal ENNReal
 
 /-! ### 1. Shared Private Helpers -/
 
-private theorem lt_two_pow_of_testBit_eq_false : ∀ {m n : ℕ},
-    (∀ j, m ≤ j → n.testBit j = false) → n < 2 ^ m
-  | 0, n, h => by
-    have h0 : n = 0 := Nat.eq_of_testBit_eq fun j => by
-      simpa only [Nat.zero_testBit] using h j (Nat.zero_le j)
-    simp [h0]
-  | m + 1, n, h => by
-    have ih := lt_two_pow_of_testBit_eq_false (m := m) (n := n / 2) fun j hj => by
-      simpa only [Nat.testBit_succ] using h (j + 1) (Nat.succ_le_succ hj)
-    have := Nat.div_add_mod n 2
-    have := Nat.mod_lt n two_pos
-    rw [pow_succ']
-    omega
-
-private theorem toOuterMeasure_singleSubgaussian_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
-    {Ω_in Ω_bk Ω_pm Ω_pb Ω_ks : Type*}
-    [Finite Ω_in] [MeasurableSpace Ω_in] [MeasurableSingletonClass Ω_in]
-    [Fintype Ω_bk] [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
-    [Finite Ω_pm] [MeasurableSpace Ω_pm] [MeasurableSingletonClass Ω_pm]
-    [Finite Ω_pb] [MeasurableSpace Ω_pb] [MeasurableSingletonClass Ω_pb]
-    [Finite Ω_ks] [MeasurableSpace Ω_ks] [MeasurableSingletonClass Ω_ks]
-    (B_in B_br B_pf B_ks : ℕ) (val_in : Ω_in → ℤ) (μ_A : Fin k → PMF Ω_in) (σ_in : ℝ≥0)
-    (val_bk : Ω_bk → ℤ) (μ_bk : Fin n → RGSWCoeffIdx d ℓ_br → PMF Ω_bk) (σ_bk : ℝ≥0)
-    (val_pm : Ω_pm → ℤ) (μ_pm : Fin (d + 1) × Fin ℓ_pf × Fin d → PMF Ω_pm) (σ_pm : ℝ≥0)
-    (val_pb : Ω_pb → ℤ) (μ_pb : Fin (d + 1) × Fin ℓ_pf × Fin d → PMF Ω_pb) (σ_pb : ℝ≥0)
-    (val_ks : Ω_ks → ℤ) (μ_ks : Fin d × Fin ℓ_ks → PMF Ω_ks) (σ_ks : ℝ≥0)
-    (hsub_A : k ≠ 0 → ∀ i, HasSubgaussianMGF (fun x => (val_in x : ℝ)) (σ_in ^ 2) (μ_A i).toMeasure)
-    (hsub_bk : k ≠ 0 → ∀ i idx,
-      HasSubgaussianMGF (fun x => (val_bk x : ℝ)) (σ_bk ^ 2) (μ_bk i idx).toMeasure)
-    (hsub_pm : k ≠ 0 → ∀ idx,
-      HasSubgaussianMGF (fun x => (val_pm x : ℝ)) (σ_pm ^ 2) (μ_pm idx).toMeasure)
-    (hsub_pb : k ≠ 0 → ∀ idx,
-      HasSubgaussianMGF (fun x => (val_pb x : ℝ)) (σ_pb ^ 2) (μ_pb idx).toMeasure)
-    (hsub_ks : k ≠ 0 → ∀ jr,
-      HasSubgaussianMGF (fun x => (val_ks x : ℝ)) (σ_ks ^ 2) (μ_ks jr).toMeasure) :
-    let δ_in := Real.toNNReal ((k : ℝ) *
-      (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_in : ℝ) ^ 2))))
-    let δ_bk := Real.toNNReal ((2 * n * ℓ_br * d : ℝ) *
-      (2 * Real.exp (-((B_br + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_bk : ℝ) ^ 2))))
-    let δ_pm := Real.toNNReal (((d + 1) * ℓ_pf * d : ℝ) *
-      (2 * Real.exp (-((B_pf + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pm : ℝ) ^ 2))))
-    let δ_pb := Real.toNNReal (((d + 1) * ℓ_pf * d : ℝ) *
-      (2 * Real.exp (-((B_pf + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pb : ℝ) ^ 2))))
-    let δ_ks := Real.toNNReal ((d * ℓ_ks : ℝ) *
-      (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2))))
-    (k ≠ 0 → ((PMF.pi μ_A).map fun ω i => val_in (ω i)).toOuterMeasure
-      {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} ≤ δ_in) ∧
-    (k ≠ 0 → (bkErrLawOfCoeff val_bk μ_bk).toOuterMeasure
-      {err | ¬ ∀ i j r, |(err.1 i j).coeffs r| ≤ B_br ∧ |(err.2 i j).coeffs r| ≤ B_br} ≤ δ_bk) ∧
-    (k ≠ 0 → (pfksErrLawOfCoeff val_pm μ_pm).toOuterMeasure
-      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
-        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pm) ∧
-    (k ≠ 0 → (pfksErrLawOfCoeff val_pb μ_pb).toOuterMeasure
-      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
-        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pb) ∧
-    (k ≠ 0 → ((PMF.pi μ_ks).map fun ω j r => val_ks (ω (j, r))).toOuterMeasure
-      {err | ¬ ∀ j r, |err j r| ≤ (B_ks : ℤ)} ≤ δ_ks) := by
-  let _ := q
-  obtain ⟨hA, -, hbk, hpm, hpb, hks⟩ := radixSubgaussian_tails B_in B_br B_pf B_ks
-    val_in μ_A μ_A σ_in val_bk μ_bk σ_bk val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
-    hsub_A hsub_A hsub_bk hsub_pm hsub_pb hsub_ks
-  exact ⟨hA, hbk, hpm, hpb, hks⟩
-
 private theorem toOuterMeasure_radixSingleNoCin_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
     [NeZero q] (B b_br b_ks b_pf W B_S B_br B_pf B_ks : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic ℤ d)) (aErrLaw : PMF (Fin k → ℤ))
@@ -345,7 +282,7 @@ limb fails to decode to `2 ^ w - 1 - a i`. Short-circuits only on `k = 0` (not `
         (((N / B ^ i.val) % B : ℕ) : ZMod (2 * B))))
 
 /-- Tail union bound on `tfheRadixBitNotDecodeErrorGame`: requires no bootstrapping keys,
-divisibility, or `Odd q`, and guards every premise sharply on `k ≠ 0 →`. -/
+divisibility, or `Odd q`, and guards the remaining premises on `k ≠ 0 →`. -/
 theorem succProbability_tfheRadixBitNotDecodeErrorGame_le {n q k : ℕ} [NeZero q]
     (w B_in : ℕ) (sInLaw : PMF (Fin n → Bool)) (aErrLaw : PMF (Fin k → ℤ)) (a : Fin k → ℕ)
     (ha_lt : ∀ i, a i < 2 ^ w) (hbudget : k ≠ 0 →
@@ -542,7 +479,7 @@ limb fails to match the canonical base-`2 ^ w` digits of `natOp a_val b_val` und
 no separate `hmargin` premise. -/
 theorem succProbability_tfheRadixBitOpDecodeErrorGame_le {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ}
     [NeZero d] [NeZero q] (w : ℕ) (bitLUT : ℕ → ℕ) (natOp : ℕ → ℕ → ℕ) (f : Bool → Bool → Bool)
-    (hLUT : w ≠ 0 → k ≠ 0 → ∀ u ≤ 2, bitLUT u ≤ 1) (hf0 : w ≠ 0 → k ≠ 0 → f false false = false)
+    (hLUT : w ≠ 0 → k ≠ 0 → ∀ u ≤ 2, bitLUT u ≤ 1)
     (hmatch : w ≠ 0 → k ≠ 0 → ∀ x y : ℕ,
       (bitLUT (x % 2 + y % 2) == 1) = f (decide (x % 2 = 1)) (decide (y % 2 = 1)))
     (hnat : w ≠ 0 → k ≠ 0 → ∀ x y j, (natOp x y).testBit j = f (x.testBit j) (y.testBit j))
@@ -614,10 +551,12 @@ theorem succProbability_tfheRadixBitOpDecodeErrorGame_le {n d q ℓ_br ℓ_ks �
         (lt_of_lt_of_le (ha_lt hw i) (Nat.le_mul_of_pos_left _ two_pos)) (not_not.mp he_A i))
       (fun i => encryptsLimb_of_lweEncrypt
         (lt_of_lt_of_le (hb_lt hw i) (Nat.le_mul_of_pos_left _ two_pos)) (not_not.mp he_B i))
+    have hf0 : f false false = false := by
+      simpa [Nat.testBit_lt_two_pow Nat.lt_two_pow_self] using (hnat hw hk 0 0 (natOp 0 0)).symm
     have hval : Nat.ofDigits (2 ^ w) (List.ofFn res) =
         natOp (Nat.ofDigits (2 ^ w) (List.ofFn a)) (Nat.ofDigits (2 ^ w) (List.ofFn b)) :=
       Nat.eq_of_testBit_eq fun j => (hnat hw hk _ _ j).symm ▸
-        Cslib.ForMathlib.Nat.ofDigits_bitOp_eq a b res (ha_lt hw) (hb_lt hw) hres_lt f (hf0 hw hk)
+        Cslib.ForMathlib.Nat.ofDigits_bitOp_eq a b res (ha_lt hw) (hb_lt hw) hres_lt f hf0
           (fun i t ht => by
             rw [hres_bit i t ht, Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]
             exact hmatch hw hk (a i / 2 ^ t) (b i / 2 ^ t)) j
@@ -635,7 +574,7 @@ theorem succProbability_tfheRadixBitOpDecodeErrorGame_le_of_subgaussian
     [Finite Ω_pb] [MeasurableSpace Ω_pb] [MeasurableSingletonClass Ω_pb]
     [Finite Ω_ks] [MeasurableSpace Ω_ks] [MeasurableSingletonClass Ω_ks]
     (w : ℕ) (bitLUT : ℕ → ℕ) (natOp : ℕ → ℕ → ℕ) (f : Bool → Bool → Bool)
-    (hLUT : w ≠ 0 → k ≠ 0 → ∀ u ≤ 2, bitLUT u ≤ 1) (hf0 : w ≠ 0 → k ≠ 0 → f false false = false)
+    (hLUT : w ≠ 0 → k ≠ 0 → ∀ u ≤ 2, bitLUT u ≤ 1)
     (hmatch : w ≠ 0 → k ≠ 0 → ∀ x y : ℕ,
       (bitLUT (x % 2 + y % 2) == 1) = f (decide (x % 2 = 1)) (decide (y % 2 = 1)))
     (hnat : w ≠ 0 → k ≠ 0 → ∀ x y j, (natOp x y).testBit j = f (x.testBit j) (y.testBit j))
@@ -691,7 +630,7 @@ theorem succProbability_tfheRadixBitOpDecodeErrorGame_le_of_subgaussian
     obtain ⟨hA', hB', hbk', hpm', hpb', hks'⟩ := radixSubgaussian_tails B_in B_br B_pf B_ks
       val_in μ_A μ_B σ_in val_bk μ_bk σ_bk val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
       (hsub_A hw) (hsub_B hw) (hsub_bk hw) (hsub_pm hw) (hsub_pb hw) (hsub_ks hw)
-    refine (succProbability_tfheRadixBitOpDecodeErrorGame_le w bitLUT natOp f hLUT hf0 hmatch hnat
+    refine (succProbability_tfheRadixBitOpDecodeErrorGame_le w bitLUT natOp f hLUT hmatch hnat
       B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ _ a b
       ha_lt hb_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin δ_sIn δ_S _ _ _ _ _ _
       hsIn hS (fun _ => hA') (fun _ => hB') (fun _ => hbk') (fun _ => hpm') (fun _ => hpb')
@@ -705,7 +644,7 @@ theorem succProbability_tfheRadixBitOpDecodeErrorGame_le_of_subgaussian
 theorem succProbability_tfheRadixBitOpDecodeErrorGame_shift_eq_one
     {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q] (hk : k ≠ 0)
     (w : ℕ) (bitLUT : ℕ → ℕ) (natOp : ℕ → ℕ → ℕ) (f : Bool → Bool → Bool)
-    (hLUT : ∀ u ≤ 2, bitLUT u ≤ 1) (hf0 : f false false = false) (hmatch : ∀ x y : ℕ,
+    (hLUT : ∀ u ≤ 2, bitLUT u ≤ 1) (hmatch : ∀ x y : ℕ,
       (bitLUT (x % 2 + y % 2) == 1) = f (decide (x % 2 = 1)) (decide (y % 2 = 1)))
     (hnat : ∀ x y j, (natOp x y).testBit j = f (x.testBit j) (y.testBit j))
     (B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks : ℕ)
@@ -742,17 +681,14 @@ theorem succProbability_tfheRadixBitOpDecodeErrorGame_shift_eq_one
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 := by
   intro i0
   have hw : w ≠ 0 := fun h0 => by
-    simp only [h0, pow_zero] at ha0
-    omega
+    exact absurd ha0 (by simp [h0])
   have hwk : ¬ (w = 0 ∨ k = 0) := not_or.mpr ⟨hw, hk⟩
   have hmargin := margin_of_flat_margin
     (by simpa using Nat.pow_le_pow_right two_pos (Nat.pos_of_ne_zero hw))
     ((Nat.le_mul_of_pos_left _ two_pos).trans (le_max_right B_in _)) hflat_margin
   have hbud := budget_of_flat_margin
     ((Nat.le_mul_of_pos_left _ two_pos).trans (le_max_right B_in _)) hflat_margin
-  unfold tfheRadixBitOpDecodeErrorGame
-  dsimp only
-  rw [ite_eq_right hwk]
+  simp only [tfheRadixBitOpDecodeErrorGame, hwk, ↓reduceIte]
   refine succProbability_radixPairErrorGame_shift_eq_one (q := q) (k := k) hk (2 ^ w) B_in b_br
     b_ks b_pf W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw
     pfksBodyErrLaw kskErrLaw a b
@@ -771,6 +707,8 @@ theorem succProbability_tfheRadixBitOpDecodeErrorGame_shift_eq_one
     (fun _ _ => validFDPBSKeys_of_parts hq_odd hq_br hq_ks hq_pf hq_out hW hS' hcbk hksk hmargin)
     (fun _ _ => hfw) bitLUT hLUT _ _ a' b hA_enc (fun i => encryptsLimb_of_lweEncrypt
       (lt_of_lt_of_le (hb_lt i) (Nat.le_mul_of_pos_left _ two_pos)) (he_B i))
+  have hf0 : f false false = false := by
+    simpa [Nat.testBit_lt_two_pow Nat.lt_two_pow_self] using (hnat 0 0 (natOp 0 0)).symm
   have hval' : Nat.ofDigits (2 ^ w) (List.ofFn res') =
       natOp (Nat.ofDigits (2 ^ w) (List.ofFn a')) (Nat.ofDigits (2 ^ w) (List.ofFn b)) :=
     Nat.eq_of_testBit_eq fun j => (hnat _ _ j).symm ▸
@@ -780,12 +718,17 @@ theorem succProbability_tfheRadixBitOpDecodeErrorGame_shift_eq_one
           exact hmatch (a' i / 2 ^ t) (b i / 2 ^ t)) j
   have hN_lt : natOp (Nat.ofDigits (2 ^ w) (List.ofFn a))
       (Nat.ofDigits (2 ^ w) (List.ofFn b)) < (2 ^ w) ^ k := by
-    rw [← pow_mul]
-    refine lt_two_pow_of_testBit_eq_false fun j hj => ?_
-    rw [hnat, Nat.testBit_lt_two_pow ((pow_mul 2 w k ▸ Nat.ofDigits_ofFn_lt a ha_lt).trans_le
-        (Nat.pow_le_pow_right two_pos hj)),
-      Nat.testBit_lt_two_pow ((pow_mul 2 w k ▸ Nat.ofDigits_ofFn_lt b hb_lt).trans_le
-        (Nat.pow_le_pow_right two_pos hj)), hf0]
+    let N0 := natOp (Nat.ofDigits (2 ^ w) (List.ofFn a)) (Nat.ofDigits (2 ^ w) (List.ofFn b))
+    have hmod : N0 % 2 ^ (w * k) = N0 := Nat.eq_of_testBit_eq fun j => by
+      rw [Nat.testBit_mod_two_pow]
+      by_cases hj : j < w * k
+      · simp [hj]
+      · simp [N0, hj, hnat, hf0,
+          Nat.testBit_lt_two_pow ((pow_mul 2 w k ▸ Nat.ofDigits_ofFn_lt a ha_lt).trans_le
+            (Nat.pow_le_pow_right two_pos (not_lt.mp hj))),
+          Nat.testBit_lt_two_pow ((pow_mul 2 w k ▸ Nat.ofDigits_ofFn_lt b hb_lt).trans_le
+            (Nat.pow_le_pow_right two_pos (not_lt.mp hj)))]
+    exact (pow_mul 2 w k).symm ▸ (hmod ▸ Nat.mod_lt N0 (Nat.two_pow_pos _) : N0 < 2 ^ (w * k))
   simp only [decide_eq_true_eq]
   intro hall
   have hid := ofDigits_eq_of_decode_eq hres'_lt hN_lt
@@ -852,7 +795,7 @@ theorem succProbability_tfheRadixBitAndDecodeErrorGame_le :
       aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability ≤
       if w = 0 ∨ k = 0 then 0 else δ_sIn + δ_S + δ_A + δ_B + δ_bk + δ_pm + δ_pb + δ_ksk :=
   succProbability_tfheRadixBitOpDecodeErrorGame_le w (fun u => if u = 2 then 1 else 0) (· &&& ·) and
-    (fun _ _ _ _ => by split_ifs <;> omega) (fun _ _ => rfl) (fun _ _ => bitAnd_match)
+    (fun _ _ _ _ => by split_ifs <;> omega) (fun _ _ => bitAnd_match)
     (fun _ _ => Nat.testBit_and) B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw
     sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b ha_lt hb_lt hBd
     hq_odd hq_br hq_ks hq_pf hq_out hflat_margin δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk hsIn hS hA
@@ -864,7 +807,7 @@ theorem succProbability_tfheRadixBitOrDecodeErrorGame_le :
       aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability ≤
       if w = 0 ∨ k = 0 then 0 else δ_sIn + δ_S + δ_A + δ_B + δ_bk + δ_pm + δ_pb + δ_ksk :=
   succProbability_tfheRadixBitOpDecodeErrorGame_le w (fun u => if 1 ≤ u then 1 else 0) (· ||| ·) or
-    (fun _ _ _ _ => by split_ifs <;> omega) (fun _ _ => rfl) (fun _ _ => bitOr_match)
+    (fun _ _ _ _ => by split_ifs <;> omega) (fun _ _ => bitOr_match)
     (fun _ _ => Nat.testBit_or) B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw
     sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b ha_lt hb_lt hBd
     hq_odd hq_br hq_ks hq_pf hq_out hflat_margin δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk hsIn hS hA
@@ -876,7 +819,7 @@ theorem succProbability_tfheRadixBitXorDecodeErrorGame_le :
       aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability ≤
       if w = 0 ∨ k = 0 then 0 else δ_sIn + δ_S + δ_A + δ_B + δ_bk + δ_pm + δ_pb + δ_ksk :=
   succProbability_tfheRadixBitOpDecodeErrorGame_le w (fun u => if u = 1 then 1 else 0) (· ^^^ ·) xor
-    (fun _ _ _ _ => by split_ifs <;> omega) (fun _ _ => rfl) (fun _ _ => bitXor_match)
+    (fun _ _ _ _ => by split_ifs <;> omega) (fun _ _ => bitXor_match)
     (fun _ _ => Nat.testBit_xor) B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw
     sRLWELaw aErrLaw bErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b ha_lt hb_lt hBd
     hq_odd hq_br hq_ks hq_pf hq_out hflat_margin δ_sIn δ_S δ_A δ_B δ_bk δ_pm δ_pb δ_ksk hsIn hS hA
@@ -945,7 +888,7 @@ theorem succProbability_tfheRadixBitAndDecodeErrorGame_le_of_subgaussian :
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
   succProbability_tfheRadixBitOpDecodeErrorGame_le_of_subgaussian w
     (fun u => if u = 2 then 1 else 0) (· &&& ·) and (fun _ _ _ _ => by split_ifs <;> omega)
-    (fun _ _ => rfl) (fun _ _ => bitAnd_match) (fun _ _ => Nat.testBit_and) B_in b_br b_ks b_pf
+    (fun _ _ => bitAnd_match) (fun _ _ => Nat.testBit_and) B_in b_br b_ks b_pf
     b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw val_in μ_A μ_B σ_in val_bk μ_bk σ_bk val_pm
     μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks a b
     ha_lt hb_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin δ_sIn δ_S hsIn hS
@@ -971,7 +914,7 @@ theorem succProbability_tfheRadixBitOrDecodeErrorGame_le_of_subgaussian :
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
   succProbability_tfheRadixBitOpDecodeErrorGame_le_of_subgaussian w
     (fun u => if 1 ≤ u then 1 else 0) (· ||| ·) or (fun _ _ _ _ => by split_ifs <;> omega)
-    (fun _ _ => rfl) (fun _ _ => bitOr_match) (fun _ _ => Nat.testBit_or) B_in b_br b_ks b_pf
+    (fun _ _ => bitOr_match) (fun _ _ => Nat.testBit_or) B_in b_br b_ks b_pf
     b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw val_in μ_A μ_B σ_in val_bk μ_bk σ_bk val_pm
     μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks a b
     ha_lt hb_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin δ_sIn δ_S hsIn hS
@@ -997,7 +940,7 @@ theorem succProbability_tfheRadixBitXorDecodeErrorGame_le_of_subgaussian :
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
   succProbability_tfheRadixBitOpDecodeErrorGame_le_of_subgaussian w
     (fun u => if u = 1 then 1 else 0) (· ^^^ ·) xor (fun _ _ _ _ => by split_ifs <;> omega)
-    (fun _ _ => rfl) (fun _ _ => bitXor_match) (fun _ _ => Nat.testBit_xor) B_in b_br b_ks b_pf
+    (fun _ _ => bitXor_match) (fun _ _ => Nat.testBit_xor) B_in b_br b_ks b_pf
     b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw val_in μ_A μ_B σ_in val_bk μ_bk σ_bk val_pm
     μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks hsub_A hsub_B hsub_bk hsub_pm hsub_pb hsub_ks a b
     ha_lt hb_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin δ_sIn δ_S hsIn hS
@@ -1042,7 +985,7 @@ theorem succProbability_tfheRadixBitAndDecodeErrorGame_shift_eq_one
       (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * 2 ^ w) : ℕ) : ℤ))) bErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 :=
   succProbability_tfheRadixBitOpDecodeErrorGame_shift_eq_one hk w (fun u => if u = 2 then 1 else 0)
-    (· &&& ·) and (fun _ _ => by split_ifs <;> omega) rfl bitAnd_match Nat.testBit_and B_in b_br
+    (· &&& ·) and (fun _ _ => by split_ifs <;> omega) bitAnd_match Nat.testBit_and B_in b_br
     b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw
     pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b ha_lt hb_lt ha0 hflip hBd hq_odd hq_br hq_ks hq_pf
     hq_out hflat_margin hsIn_supp hS_supp hA_supp hB_supp hbk_supp hpm_supp hpb_supp hks_supp
@@ -1073,7 +1016,7 @@ theorem succProbability_tfheRadixBitOrDecodeErrorGame_shift_eq_one
       (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * 2 ^ w) : ℕ) : ℤ))) bErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 :=
   succProbability_tfheRadixBitOpDecodeErrorGame_shift_eq_one hk w (fun u => if 1 ≤ u then 1 else 0)
-    (· ||| ·) or (fun _ _ => by split_ifs <;> omega) rfl bitOr_match Nat.testBit_or B_in b_br
+    (· ||| ·) or (fun _ _ => by split_ifs <;> omega) bitOr_match Nat.testBit_or B_in b_br
     b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw
     pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b ha_lt hb_lt ha0 hflip hBd hq_odd hq_br hq_ks hq_pf
     hq_out hflat_margin hsIn_supp hS_supp hA_supp hB_supp hbk_supp hpm_supp hpb_supp hks_supp
@@ -1103,7 +1046,7 @@ theorem succProbability_tfheRadixBitXorDecodeErrorGame_shift_eq_one
       (aErrLaw.map fun e => Function.update e i0 (e i0 + ((q / (2 * 2 ^ w) : ℕ) : ℤ))) bErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b).succProbability = 1 :=
   succProbability_tfheRadixBitOpDecodeErrorGame_shift_eq_one hk w (fun u => if u = 1 then 1 else 0)
-    (· ^^^ ·) xor (fun _ _ => by split_ifs <;> omega) rfl bitXor_match Nat.testBit_xor B_in b_br
+    (· ^^^ ·) xor (fun _ _ => by split_ifs <;> omega) bitXor_match Nat.testBit_xor B_in b_br
     b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw aErrLaw bErrLaw bkErrLaw
     pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a b ha_lt hb_lt ha0 (fun h => by
       have := congrArg (· ^^^ Nat.ofDigits (2 ^ w) (List.ofFn b)) h
@@ -1349,30 +1292,30 @@ variable {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q]
   (pfksMaskErrLaw pfksBodyErrLaw :
     PMF ((Fin d → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
   (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ)) (a : Fin k → ℕ)
-  (ha_lt : s < w * k → ∀ i, a i < 2 ^ w) (hBd : s < w * k → 2 ^ w ∣ d)
-  (hq_odd : s < w * k → Odd q) (hq_br : s < w * k → q ≤ 2 ^ (ℓ_br * b_br))
-  (hq_ks : s < w * k → q ≤ 2 ^ (ℓ_ks * b_ks)) (hq_pf : s < w * k → q ≤ 2 ^ (ℓ_pf * b_pf))
-  (hq_out : s < w * k → q ≤ 2 ^ (ℓ_out * b_out)) (hflat_margin : s < w * k →
-    let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-      b_out ℓ_out
-    2 * (2 * d * max B_in (2 * B_fd) + (2 * 2 ^ w - 1) * (d / 2 ^ w) * (q % (2 * 2 ^ w))) +
-      q * (1 + W) < q * (d / 2 ^ w)) (δ_sIn δ_S δ_A δ_bk δ_pm δ_pb δ_ksk : ℝ≥0)
-  (hsIn : s < w * k → sInLaw.toOuterMeasure {s' | ¬ BitString.weight s' ≤ W} ≤ δ_sIn)
-  (hS : s < w * k → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
-  (hA : s < w * k → aErrLaw.toOuterMeasure {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} ≤ δ_A)
-  (hbk : s < w * k → bkErrLaw.toOuterMeasure
-    {err | ¬ ∀ i j r, |(err.1 i j).coeffs r| ≤ B_br ∧ |(err.2 i j).coeffs r| ≤ B_br} ≤ δ_bk)
-  (hpm : s < w * k → pfksMaskErrLaw.toOuterMeasure
-    {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
-      ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pm) (hpb : s < w * k → pfksBodyErrLaw.toOuterMeasure
-    {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
-      ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pb)
-  (hks : s < w * k → kskErrLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (B_ks : ℤ)} ≤ δ_ksk)
-include ha_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin hsIn hS hA hbk hpm hpb hks
 
 /-- Tail union bound on `tfheRadixShlDecodeErrorGame`, guarding every hypothesis sharply on
 `s < w * k →`. -/
-theorem succProbability_tfheRadixShlDecodeErrorGame_le :
+theorem succProbability_tfheRadixShlDecodeErrorGame_le
+    (ha_lt : s < w * k → ∀ i, a i < 2 ^ w) (hBd : s < w * k → 2 ^ w ∣ d)
+    (hq_odd : s < w * k → Odd q) (hq_br : s < w * k → q ≤ 2 ^ (ℓ_br * b_br))
+    (hq_ks : s < w * k → q ≤ 2 ^ (ℓ_ks * b_ks)) (hq_pf : s < w * k → q ≤ 2 ^ (ℓ_pf * b_pf))
+    (hq_out : s < w * k → q ≤ 2 ^ (ℓ_out * b_out)) (hflat_margin : s < w * k →
+      let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+        b_out ℓ_out
+      2 * (2 * d * max B_in (2 * B_fd) + (2 * 2 ^ w - 1) * (d / 2 ^ w) * (q % (2 * 2 ^ w))) +
+        q * (1 + W) < q * (d / 2 ^ w)) (δ_sIn δ_S δ_A δ_bk δ_pm δ_pb δ_ksk : ℝ≥0)
+    (hsIn : s < w * k → sInLaw.toOuterMeasure {s' | ¬ BitString.weight s' ≤ W} ≤ δ_sIn)
+    (hS : s < w * k → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
+    (hA : s < w * k → aErrLaw.toOuterMeasure {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} ≤ δ_A)
+    (hbk : s < w * k → bkErrLaw.toOuterMeasure
+      {err | ¬ ∀ i j r, |(err.1 i j).coeffs r| ≤ B_br ∧ |(err.2 i j).coeffs r| ≤ B_br} ≤ δ_bk)
+    (hpm : s < w * k → pfksMaskErrLaw.toOuterMeasure
+      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
+        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pm)
+    (hpb : s < w * k → pfksBodyErrLaw.toOuterMeasure
+      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
+        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pb)
+    (hks : s < w * k → kskErrLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (B_ks : ℤ)} ≤ δ_ksk) :
     (tfheRadixShlDecodeErrorGame q w s b_br b_ks b_pf b_out ℓ_out sInLaw sRLWELaw aErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a).succProbability ≤
       if w * k ≤ s then 0 else δ_sIn + δ_S + δ_A + δ_bk + δ_pm + δ_pb + δ_ksk := by
@@ -1391,11 +1334,30 @@ theorem succProbability_tfheRadixShlDecodeErrorGame_le :
           (fun _ => hBd hlt) s_in cbk ksk (fun _ => hval) (fun _ => hfw) ctA a (ha_lt hlt) hA_enc)
       δ_sIn δ_S δ_A δ_bk δ_pm δ_pb δ_ksk hsIn hS hA hbk hpm hpb hks
 
-omit ha_lt in
 /-- Tail union bound on `tfheRadixShrDecodeErrorGame`, guarding `ha_lt` on `w ≠ 0 →` (so full-width
 shifts `w * k ≤ s` with `w ≠ 0 ∧ k ≠ 0` prove `0` honestly without short-circuiting) and all other
 premises sharply on `s < w * k →`. -/
-theorem succProbability_tfheRadixShrDecodeErrorGame_le (ha_lt : w ≠ 0 → ∀ i, a i < 2 ^ w) :
+theorem succProbability_tfheRadixShrDecodeErrorGame_le
+    (ha_lt : w ≠ 0 → ∀ i, a i < 2 ^ w) (hBd : s < w * k → 2 ^ w ∣ d)
+    (hq_odd : s < w * k → Odd q) (hq_br : s < w * k → q ≤ 2 ^ (ℓ_br * b_br))
+    (hq_ks : s < w * k → q ≤ 2 ^ (ℓ_ks * b_ks)) (hq_pf : s < w * k → q ≤ 2 ^ (ℓ_pf * b_pf))
+    (hq_out : s < w * k → q ≤ 2 ^ (ℓ_out * b_out)) (hflat_margin : s < w * k →
+      let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+        b_out ℓ_out
+      2 * (2 * d * max B_in (2 * B_fd) + (2 * 2 ^ w - 1) * (d / 2 ^ w) * (q % (2 * 2 ^ w))) +
+        q * (1 + W) < q * (d / 2 ^ w)) (δ_sIn δ_S δ_A δ_bk δ_pm δ_pb δ_ksk : ℝ≥0)
+    (hsIn : s < w * k → sInLaw.toOuterMeasure {s' | ¬ BitString.weight s' ≤ W} ≤ δ_sIn)
+    (hS : s < w * k → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
+    (hA : s < w * k → aErrLaw.toOuterMeasure {e | ¬ ∀ i, |e i| ≤ (B_in : ℤ)} ≤ δ_A)
+    (hbk : s < w * k → bkErrLaw.toOuterMeasure
+      {err | ¬ ∀ i j r, |(err.1 i j).coeffs r| ≤ B_br ∧ |(err.2 i j).coeffs r| ≤ B_br} ≤ δ_bk)
+    (hpm : s < w * k → pfksMaskErrLaw.toOuterMeasure
+      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
+        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pm)
+    (hpb : s < w * k → pfksBodyErrLaw.toOuterMeasure
+      {err | ¬ ((∀ i j r, |(err.1 i j).coeffs r| ≤ B_pf) ∧
+        ∀ j r, |(err.2 j).coeffs r| ≤ B_pf)} ≤ δ_pb)
+    (hks : s < w * k → kskErrLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (B_ks : ℤ)} ≤ δ_ksk) :
     (tfheRadixShrDecodeErrorGame q w s b_br b_ks b_pf b_out ℓ_out sInLaw sRLWELaw aErrLaw
       bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw a).succProbability ≤
       if w * k ≤ s then 0 else δ_sIn + δ_S + δ_A + δ_bk + δ_pm + δ_pb + δ_ksk := by
@@ -1406,7 +1368,7 @@ theorem succProbability_tfheRadixShrDecodeErrorGame_le (ha_lt : w ≠ 0 → ∀ 
     · obtain ⟨hw, hk⟩ := not_or.mp hwk0
       have hN0 : Nat.ofDigits (2 ^ w) (List.ofFn a) / 2 ^ s = 0 :=
         Nat.div_eq_of_lt (lt_of_lt_of_le (Nat.ofDigits_ofFn_lt a (ha_lt hw))
-          (by rw [← pow_mul]; exact Nat.pow_le_pow_right two_pos hswk))
+          ((pow_mul 2 w k).symm ▸ Nat.pow_le_pow_right two_pos hswk))
       simp only [tfheRadixShrDecodeErrorGame, hw, hk, or_self, ↓reduceIte, hswk, pmf_norm]
       refine PMF.toOuterMeasure_bind_le _ _ _ fun _ => PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
         PMF.toOuterMeasure_bind_le _ _ _ fun _ => PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
@@ -1451,21 +1413,12 @@ variable {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero d] [NeZero q]
     HasSubgaussianMGF (fun x => (val_pb x : ℝ)) (σ_pb ^ 2) (μ_pb idx).toMeasure)
   (hsub_ks : s < w * k → ∀ jr,
     HasSubgaussianMGF (fun x => (val_ks x : ℝ)) (σ_ks ^ 2) (μ_ks jr).toMeasure)
-  (a : Fin k → ℕ) (ha_lt : s < w * k → ∀ i, a i < 2 ^ w) (hBd : s < w * k → 2 ^ w ∣ d)
-  (hq_odd : s < w * k → Odd q) (hq_br : s < w * k → q ≤ 2 ^ (ℓ_br * b_br))
-  (hq_ks : s < w * k → q ≤ 2 ^ (ℓ_ks * b_ks)) (hq_pf : s < w * k → q ≤ 2 ^ (ℓ_pf * b_pf))
-  (hq_out : s < w * k → q ≤ 2 ^ (ℓ_out * b_out)) (hflat_margin : s < w * k →
-    let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
-      b_out ℓ_out
-    2 * (2 * d * max B_in (2 * B_fd) + (2 * 2 ^ w - 1) * (d / 2 ^ w) * (q % (2 * 2 ^ w))) +
-      q * (1 + W) < q * (d / 2 ^ w)) (δ_sIn δ_S : ℝ≥0)
-  (hsIn : s < w * k → sInLaw.toOuterMeasure {s' | ¬ BitString.weight s' ≤ W} ≤ δ_sIn)
-  (hS : s < w * k → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S)
-include hsub_A hsub_bk hsub_pm hsub_pb hsub_ks ha_lt hBd hq_odd hq_br hq_ks hq_pf hq_out
-  hflat_margin hsIn hS
+  (a : Fin k → ℕ)
+include hsub_A hsub_bk hsub_pm hsub_pb hsub_ks
 
-omit [NeZero d] [NeZero q] ha_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin hsIn hS in
+omit [NeZero d] [NeZero q] in
 private theorem succProbability_radixShift_le_of_sub (g : Game)
+    (δ_sIn δ_S : ℝ≥0)
     (hg0 : w * k ≤ s → g.succProbability ≤ 0)
     (hgle : ∀ (δ_A δ_bk δ_pm δ_pb δ_ksk : ℝ≥0),
       (s < w * k → ((PMF.pi μ_A).map fun ω i => val_in (ω i)).toOuterMeasure
@@ -1494,9 +1447,9 @@ private theorem succProbability_radixShift_le_of_sub (g : Game)
   by_cases hswk : w * k ≤ s
   · simpa only [hswk, ↓reduceIte] using hg0 hswk
   · have hlt : s < w * k := Nat.lt_of_not_ge hswk
-    obtain ⟨hA', hbk', hpm', hpb', hks'⟩ := toOuterMeasure_singleSubgaussian_le (q := 0)
-      B_in B_br B_pf B_ks val_in μ_A σ_in val_bk μ_bk σ_bk val_pm μ_pm σ_pm val_pb μ_pb σ_pb
-      val_ks μ_ks σ_ks (fun _ => hsub_A hlt) (fun _ => hsub_bk hlt) (fun _ => hsub_pm hlt)
+    obtain ⟨hA', -, hbk', hpm', hpb', hks'⟩ := radixSubgaussian_tails B_in B_br B_pf B_ks
+      val_in μ_A μ_A σ_in val_bk μ_bk σ_bk val_pm μ_pm σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks
+      (fun _ => hsub_A hlt) (fun _ => hsub_A hlt) (fun _ => hsub_bk hlt) (fun _ => hsub_pm hlt)
       (fun _ => hsub_pb hlt) (fun _ => hsub_ks hlt)
     exact hgle _ _ _ _ _ (fun _ => hA' (hk_of_lt_mul hlt)) (fun _ => hbk' (hk_of_lt_mul hlt))
       (fun _ => hpm' (hk_of_lt_mul hlt)) (fun _ => hpb' (hk_of_lt_mul hlt))
@@ -1504,7 +1457,17 @@ private theorem succProbability_radixShift_le_of_sub (g : Game)
 
 /-- Independent sub-Gaussian specialization of `succProbability_tfheRadixShlDecodeErrorGame_le`,
 allowing `σ_* = 0` without positivity hypotheses. -/
-theorem succProbability_tfheRadixShlDecodeErrorGame_le_of_subgaussian :
+theorem succProbability_tfheRadixShlDecodeErrorGame_le_of_subgaussian
+    (ha_lt : s < w * k → ∀ i, a i < 2 ^ w) (hBd : s < w * k → 2 ^ w ∣ d)
+    (hq_odd : s < w * k → Odd q) (hq_br : s < w * k → q ≤ 2 ^ (ℓ_br * b_br))
+    (hq_ks : s < w * k → q ≤ 2 ^ (ℓ_ks * b_ks)) (hq_pf : s < w * k → q ≤ 2 ^ (ℓ_pf * b_pf))
+    (hq_out : s < w * k → q ≤ 2 ^ (ℓ_out * b_out)) (hflat_margin : s < w * k →
+      let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+        b_out ℓ_out
+      2 * (2 * d * max B_in (2 * B_fd) + (2 * 2 ^ w - 1) * (d / 2 ^ w) * (q % (2 * 2 ^ w))) +
+        q * (1 + W) < q * (d / 2 ^ w)) (δ_sIn δ_S : ℝ≥0)
+    (hsIn : s < w * k → sInLaw.toOuterMeasure {s' | ¬ BitString.weight s' ≤ W} ≤ δ_sIn)
+    (hS : s < w * k → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S) :
     (tfheRadixShlDecodeErrorGame q w s b_br b_ks b_pf b_out ℓ_out sInLaw sRLWELaw
       ((PMF.pi μ_A).map fun ω i => val_in (ω i)) (bkErrLawOfCoeff val_bk μ_bk)
       (pfksErrLawOfCoeff val_pm μ_pm) (pfksErrLawOfCoeff val_pb μ_pb)
@@ -1522,18 +1485,26 @@ theorem succProbability_tfheRadixShlDecodeErrorGame_le_of_subgaussian :
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
   succProbability_radixShift_le_of_sub (n := n) (d := d) (ℓ_br := ℓ_br) (ℓ_ks := ℓ_ks)
     (ℓ_pf := ℓ_pf) (k := k) w s B_in B_br B_pf B_ks val_in μ_A σ_in val_bk μ_bk σ_bk val_pm μ_pm
-    σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks hsub_A hsub_bk hsub_pm hsub_pb hsub_ks δ_sIn δ_S _
+    σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks hsub_A hsub_bk hsub_pm hsub_pb hsub_ks _ δ_sIn δ_S
     (fun h => by simp [tfheRadixShlDecodeErrorGame, h, Game.succProbability_pure_false])
     fun _ _ _ _ _ hA hbk hpm hpb hks =>
       succProbability_tfheRadixShlDecodeErrorGame_le w s B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br
         B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ a ha_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin
         δ_sIn δ_S _ _ _ _ _ hsIn hS hA hbk hpm hpb hks
 
-omit ha_lt in
 /-- Independent sub-Gaussian specialization of `succProbability_tfheRadixShrDecodeErrorGame_le`,
 allowing `σ_* = 0` without positivity hypotheses. -/
 theorem succProbability_tfheRadixShrDecodeErrorGame_le_of_subgaussian
-    (ha_lt : w ≠ 0 → ∀ i, a i < 2 ^ w) :
+    (ha_lt : w ≠ 0 → ∀ i, a i < 2 ^ w) (hBd : s < w * k → 2 ^ w ∣ d)
+    (hq_odd : s < w * k → Odd q) (hq_br : s < w * k → q ≤ 2 ^ (ℓ_br * b_br))
+    (hq_ks : s < w * k → q ≤ 2 ^ (ℓ_ks * b_ks)) (hq_pf : s < w * k → q ≤ 2 ^ (ℓ_pf * b_pf))
+    (hq_out : s < w * k → q ≤ 2 ^ (ℓ_out * b_out)) (hflat_margin : s < w * k →
+      let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
+        b_out ℓ_out
+      2 * (2 * d * max B_in (2 * B_fd) + (2 * 2 ^ w - 1) * (d / 2 ^ w) * (q % (2 * 2 ^ w))) +
+        q * (1 + W) < q * (d / 2 ^ w)) (δ_sIn δ_S : ℝ≥0)
+    (hsIn : s < w * k → sInLaw.toOuterMeasure {s' | ¬ BitString.weight s' ≤ W} ≤ δ_sIn)
+    (hS : s < w * k → sRLWELaw.toOuterMeasure {S | ¬ ∀ r, |S.coeffs r| ≤ (B_S : ℤ)} ≤ δ_S) :
     (tfheRadixShrDecodeErrorGame q w s b_br b_ks b_pf b_out ℓ_out sInLaw sRLWELaw
       ((PMF.pi μ_A).map fun ω i => val_in (ω i)) (bkErrLawOfCoeff val_bk μ_bk)
       (pfksErrLawOfCoeff val_pm μ_pm) (pfksErrLawOfCoeff val_pb μ_pb)
@@ -1551,16 +1522,16 @@ theorem succProbability_tfheRadixShrDecodeErrorGame_le_of_subgaussian
           (2 * Real.exp (-((B_ks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) :=
   succProbability_radixShift_le_of_sub (n := n) (d := d) (ℓ_br := ℓ_br) (ℓ_ks := ℓ_ks)
     (ℓ_pf := ℓ_pf) (k := k) w s B_in B_br B_pf B_ks val_in μ_A σ_in val_bk μ_bk σ_bk val_pm μ_pm
-    σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks hsub_A hsub_bk hsub_pm hsub_pb hsub_ks δ_sIn δ_S _
+    σ_pm val_pb μ_pb σ_pb val_ks μ_ks σ_ks hsub_A hsub_bk hsub_pm hsub_pb hsub_ks _ δ_sIn δ_S
     (fun hswk => by
       simpa only [hswk, ↓reduceIte] using succProbability_tfheRadixShrDecodeErrorGame_le w s B_in
-        b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ a hBd hq_odd
-        hq_br hq_ks hq_pf hq_out hflat_margin 0 0 0 0 0 0 0 (by omega) (by omega) (by omega)
-        (by omega) (by omega) (by omega) (by omega) ha_lt)
+        b_br b_ks b_pf b_out ℓ_out W B_S B_br B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ a ha_lt hBd
+        hq_odd hq_br hq_ks hq_pf hq_out hflat_margin 0 0 0 0 0 0 0 (by omega) (by omega) (by omega)
+        (by omega) (by omega) (by omega) (by omega))
     fun _ _ _ _ _ hA hbk hpm hpb hks =>
       succProbability_tfheRadixShrDecodeErrorGame_le w s B_in b_br b_ks b_pf b_out ℓ_out W B_S B_br
-        B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ a hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin
-        δ_sIn δ_S _ _ _ _ _ hsIn hS hA hbk hpm hpb hks ha_lt
+        B_pf B_ks sInLaw sRLWELaw _ _ _ _ _ a ha_lt hBd hq_odd hq_br hq_ks hq_pf hq_out hflat_margin
+        δ_sIn δ_S _ _ _ _ _ hsIn hS hA hbk hpm hpb hks
 end ShiftSub
 
 section ShiftEqOne
@@ -1920,10 +1891,10 @@ private example :
     2 1 5 1 1 1 1 35 1 1 5 5 5 witBW_sInLaw witBW_sRLWELaw witBW_rad (fun _ => witBW_u) 1
     witBW_rad (fun _ _ => witBW_u) 1 witBW_rad (fun _ => witBW_u) 1 witBW_rad (fun _ => witBW_u) 1
     witBW_rad (fun _ => witBW_u) 1 (fun _ _ => witBW_hsub) (fun _ _ _ => witBW_hsub)
-    (fun _ _ => witBW_hsub) (fun _ _ => witBW_hsub) (fun _ _ => witBW_hsub) ![1, 1] (by decide)
-    (fun _ => witBW_odd) (by decide) (by decide) (by decide) (by decide) (by decide) 0 0
-    (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
-    (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hS) (by decide)
+    (fun _ _ => witBW_hsub) (fun _ _ => witBW_hsub) (fun _ _ => witBW_hsub) ![1, 1]
+    (fun _ => by decide) (by decide) (fun _ => witBW_odd) (by decide) (by decide) (by decide)
+    (by decide) (by decide) 0 0 (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
+    (fun _ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hS)
   have heq := succProbability_tfheRadixShrDecodeErrorGame_shift_eq_one
     (n := 2) (d := 16) (q := 34359738367) (ℓ_br := 35) (ℓ_ks := 35) (ℓ_pf := 35) (k := 2)
     (w := 2) (s := 1) (by decide) 5 1 1 1 1 35 1 1 5 5 5 witBW_sInLaw witBW_sRLWELaw
@@ -1993,8 +1964,8 @@ private example (sInLaw : PMF (Fin 2 → Bool)) (sRLWELaw : PMF (Negacyclic ℤ 
   · simpa only [Nat.reduceMul, le_refl, ↓reduceIte] using
       succProbability_tfheRadixShrDecodeErrorGame_le (k := 2) (d := 3) (q := 4) 2 4 0 0 0 0 1 1 0
         0 0 0 0 sInLaw sRLWELaw aErrLaw2 bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw ![3, 3]
-        (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) 100 100 100
-        100 100 100 100 (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-        (fun _ => by decide)
+        (fun _ => by decide) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+        (by omega) 100 100 100 100 100 100 100 (by omega) (by omega) (by omega) (by omega)
+        (by omega) (by omega) (by omega)
 
 end Cslib.Crypto.RLWE.TFHE
