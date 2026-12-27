@@ -69,7 +69,7 @@ value selection in leveled CKKS on top of
 * `ckksSlotArgmaxSelect` takes an arbitrary output level `ℓ` and `m - 1` level-`ℓ` rotation keys
   (`sumKeys`) for `totalSumsCt`, distinct from the `m - 1` max-tree rotation keys (`rotk`).
 * The concrete `m = 3` (`4`-slot, 2-rotation-step, `i* = 1`) leveled witness instantiating all
-  three decryption theorems lives in `CslibFrontierTests/Crypto/CKKS.lean`
+  three decryption theorems lives in `CslibFrontierTests.Crypto.CKKS`
   (`section SlotArgmaxWitnesses`, reusing `Pow2ErrCfg 3`). The inline witness below demonstrates
   tie failure, exact-max unshifted failure, and an undershoot false positive at `m = 3, k = 0`
   when `ε_max > γ / 2`.

@@ -4350,42 +4350,40 @@ private example :
   have hnw {ℓ : ℕ} {E : ℝ} (hE : E ≤ (2 : ℝ) ^ 142) :
       argmaxWitParams.Δ ℓ * 2 + E < (argmaxWitParams.q ℓ : ℝ) / 2 := by
     have h0 : argmaxWitParams.Δ ℓ * 2 + E < (argmaxWitParams.q 0 : ℝ) / 2 :=
-      pow2_nowrap argmaxCfg (m_val := 2) (E := E) (by norm_num [argmaxCfg]; linarith)
+      pow2_nowrap argmaxCfg (m_val := 2) (E := E) (by
+        dsimp only [argmaxCfg]
+        have hnum : (2 : ℝ) ^ 160 * 2 + (2 : ℝ) ^ 142 < (2 : ℝ) ^ 180 / 2 := by norm_num
+        linarith)
     have hq : (argmaxWitParams.q 0 : ℝ) ≤ (argmaxWitParams.q ℓ : ℝ) := by
       exact_mod_cast Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 180 ≤ 180 + 160 * ℓ)
     linarith
   have hdiv {ℓ : ℕ} {E : ℝ} (hE : E ≤ (2 : ℝ) ^ 142) : E / argmaxWitParams.Δ ℓ ≤ 1 / 1000 :=
     (div_le_iff₀ (argmaxWitParams.Δ_pos ℓ)).2 (hE.trans (by norm_num [argmaxWitParams]))
   refine ⟨fun j => ?_, fun j => ?_, fun j => ?_⟩
-  · have hnw1 : argmaxWitParams.Δ (0 + 1 + 3 * (7 + 2 + 1)) * (1 / 2) + ckksSlotMaxErr
-        argmaxWitParams (5 + 2) (0 + 1 + 3 * (7 + 2 + 1)) (2 ^ 24) <
-        (argmaxWitParams.q (0 + 1 + 3 * (7 + 2 + 1)) : ℝ) / 2 := by
-      linarith [hnw (ℓ := 0 + 1 + 3 * (7 + 2 + 1)) hEmax_le,
-        show argmaxWitParams.Δ (0 + 1 + 3 * (7 + 2 + 1)) = (2 : ℝ) ^ 160 from rfl]
-    have hb := decrypt_ckksSlotMax_error_le argmaxWitParams argmaxWitKey rlk 5 2
+  · have hb := decrypt_ckksSlotMax_error_le argmaxWitParams argmaxWitKey rlk 5 2
       (0 + 1 + 3 * (7 + 2 + 1)) rotk (fun _ => hrlk) hrotk ct_x _ argmaxWitX
-      (phase_encrypt _ _ _ _) hx hEx hnw1 (δ := 1 / 8) (fun _ => by norm_num) j
+      (phase_encrypt _ _ _ _) hx hEx
+      (by linarith [hnw (ℓ := 31) hEmax_le, show argmaxWitParams.Δ 31 = (2 : ℝ) ^ 160 from rfl])
+      (δ := 1 / 8) (fun _ => by norm_num) j
     rw [le_antisymm (Finset.sup'_le _ _ fun i _ => by fin_cases i <;> norm_num [argmaxWitX])
         ((show (3 / 8 : ℝ) = argmaxWitX ⟨1, by decide⟩ from rfl).trans_le
           (Finset.le_sup' argmaxWitX (Finset.mem_univ _))),
       show ((3 / 8 : ℝ) : ℂ) = 3 / 8 by norm_num] at hb
     exact lt_of_le_of_lt (hb.trans (add_le_add (hdiv hEmax_le) le_rfl)) (by norm_num)
-  · have hnw2 : argmaxWitParams.Δ (0 + 1) + ckksSlotArgmaxErr argmaxWitParams (5 + 2) (7 + 2)
-        (0 + 1) (2 ^ 24) < (argmaxWitParams.q (0 + 1) : ℝ) / 2 := by
-      linarith [hnw (ℓ := 0 + 1) harg', show argmaxWitParams.Δ (0 + 1) = (2 : ℝ) ^ 160 from rfl]
-    exact lt_of_le_of_lt ((decrypt_ckksSlotArgmax_error_le argmaxWitParams argmaxWitKey rlk 5 2 7 2
+  · exact lt_of_le_of_lt ((decrypt_ckksSlotArgmax_error_le argmaxWitParams argmaxWitKey rlk 5 2 7 2
       (0 + 1) (3 / 8) rotk hrlk hrotk ct_x _ argmaxWitX ⟨1, by decide⟩ (phase_encrypt _ _ _ _)
-      (fun _ => hx) hsep (fun h => by omega) hEx hnw2 (δ_max := 1 / 8) (fun _ => by norm_num)
-      (by norm_num) j).trans (add_le_add (hdiv harg') le_rfl)) (by norm_num)
-  · have hnw3 : argmaxWitParams.Δ 0 * (((2 ^ 3 / 2 : ℕ) : ℝ) * (1 / 2)) +
-        ckksSlotArgmaxSelectErr argmaxWitParams (5 + 2) (7 + 2) 0 (1 / 2) (2 ^ 24) 12 <
-        (argmaxWitParams.q 0 : ℝ) / 2 := by
-      simpa only [show ((2 ^ 3 / 2 : ℕ) : ℝ) * (1 / 2) = 2 by norm_num] using hnw (ℓ := 0) hEsel
-    have hb := decrypt_ckksSlotArgmaxSelect_error_le argmaxWitParams argmaxWitKey rlk 5 2 7 2 0
+      (fun _ => hx) hsep (fun h => by omega) hEx
+      (by linarith [hnw (ℓ := 1) harg', show argmaxWitParams.Δ 1 = (2 : ℝ) ^ 160 from rfl])
+      (δ_max := 1 / 8) (fun _ => by norm_num) (by norm_num) j).trans
+      (add_le_add (hdiv harg') le_rfl)) (by norm_num)
+  · have hb := decrypt_ckksSlotArgmaxSelect_error_le argmaxWitParams argmaxWitKey rlk 5 2 7 2 0
       (3 / 8) rotk sumKeys (fun _ _ => argmaxWitNoise) hrlk hrotk
       (fun _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ => hn₁) ct_x ct_v _ _ argmaxWitX argmaxWitV
       ⟨1, by decide⟩ (phase_encrypt _ _ _ _) (phase_encrypt _ _ _ _) (fun _ => hx) hv hsep
-      (fun h => by omega) hEx hEv hnw3 (δ_max := 1 / 8) (fun _ => by norm_num) (by norm_num) j
+      (fun h => by omega) hEx hEv
+      (by simpa only [show ((2 ^ 3 / 2 : ℕ) : ℝ) * (1 / 2) = 2 by norm_num]
+        using hnw (ℓ := 0) hEsel)
+      (δ_max := 1 / 8) (fun _ => by norm_num) (by norm_num) j
     rw [show argmaxWitV ⟨1, by decide⟩ = 1 / 2 from rfl,
       show ((1 / 2 : ℝ) : ℂ) = 1 / 2 by norm_num] at hb
     exact lt_of_le_of_lt (hb.trans (add_le_add (hdiv hEsel) le_rfl)) (by norm_num)
