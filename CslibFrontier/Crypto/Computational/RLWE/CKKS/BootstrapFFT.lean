@@ -37,15 +37,14 @@ evaluation (`slotToCoeffFFT`, `coeffToSlotHalfFFT`) and exact canonical-embeddin
    `fftStageMat m s` (`s : Fin (m - 1)`) followed by bit-reversal `Cslib.Radix.bitRev (m - 1)` on
    the coefficient index (reused from `CslibFrontier/Foundations/Data/Nat/Radix/Reversal.lean`).
 3. **Exact row and cyclic-diagonal sparsity:** each `fftStageMat m s` and its conjugate transpose
-   have at most `2` nonzero entries per row, exact `ℓ₁` row norm `2`, and cyclic-diagonal support
-   contained in `fftStageDiags m s = {0, step, (h - step) % h}` of cardinality at most `3`
-   (`2` at `s = 0`).
+   have exact row support cardinality `2` (`fftStageMat_row_support_card_eq_two`), exact `ℓ₁` row
+   norm `2`, and cyclic-diagonal support contained in `fftStageDiags m s = {0, step, h - step}` of
+   cardinality at most `3` (`2` at `s = 0`).
 4. **Homomorphic FFT evaluation:** `fftStageEval`, `slotToCoeffFFT`, and `coeffToSlotHalfFFT` are
    computable ciphertext transforms chaining `m - 1` materialized calls to `sparseDiagLinear`
    over `fftStageDiags m s` (at most `3` rotations per stage; no asymptotic runtime claim is
    proved), with explicit recursive error bounds `fftStageErr` driven by
-   `sparseDiagLinear_twoScale_phase_and_error_le` (delegating directly to
-   `CKKS.sparseDiagLinear_phase_and_error_le`).
+   `CKKS.sparseDiagLinear_phase_and_error_le` via a private two-scale helper.
 
 ## Scope
 
@@ -75,10 +74,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.CKKS.iRoot`: `(root (2 ^ m) 0) ^ (2 ^ m / 2)` (equals `Complex.I` under the
   unexposed definition of `root`).
-* `Cslib.Crypto.RLWE.CKKS.stageMatGen`, `Cslib.Crypto.RLWE.CKKS.fftGenFold`: generic radix-2
-  butterfly stage matrix and ordered product of size `2 ^ r` over arbitrary `ζ : Fin (2 ^ r) → ℂ`.
 * `Cslib.Crypto.RLWE.CKKS.fftStageMat`: the `s`-th radix-2 butterfly matrix of size `h × h`.
-* `Cslib.Crypto.RLWE.CKKS.fftStageDiags`: cyclic-diagonal offset set `{0, step, (h - step) % h}`.
+* `Cslib.Crypto.RLWE.CKKS.fftStageDiags`: cyclic-diagonal offset set `{0, step, h - step}`.
 * `Cslib.Crypto.RLWE.CKKS.fftStageProd`, `Cslib.Crypto.RLWE.CKKS.fftStageConjProd`: ordered
   products of the `m - 1` forward and conjugate-transpose butterfly stages.
 * `Cslib.Crypto.RLWE.CKKS.fftStageEval`: computable fold of `sparseDiagLinear` over butterfly
@@ -99,21 +96,15 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.fftStageDiags_card_le_three`,
   `Cslib.Crypto.RLWE.CKKS.fftStageMat_eq_zero_of_notMem_diags`,
   `Cslib.Crypto.RLWE.CKKS.fftStageMat_conjTranspose_eq_zero_of_notMem_diags`,
-  `Cslib.Crypto.RLWE.CKKS.fftStageMat_row_support_card_le_two`,
+  `Cslib.Crypto.RLWE.CKKS.fftStageMat_row_support_card_eq_two`,
   `Cslib.Crypto.RLWE.CKKS.fftStageMat_row_l1_eq_two`,
   `Cslib.Crypto.RLWE.CKKS.fftStageMat_conjTranspose_row_l1_eq_two`: exact sparsity and `ℓ₁`
   row-norm theorems.
-* `Cslib.Crypto.RLWE.CKKS.stageMatGen_succ_eq_fromBlocks`,
-  `Cslib.Crypto.RLWE.CKKS.stageMatGen_zero_mul_apply`,
-  `Cslib.Crypto.RLWE.CKKS.fftGenFold_succ`, `Cslib.Crypto.RLWE.CKKS.vanderMat_eq_fftGenFold`:
-  generic Cooley–Tukey radix-2 stage decomposition, butterfly step action, splitting recurrence,
-  and Vandermonde factorization over any half-period anti-symmetric `ζ : Fin (2 ^ r) → ℂ`.
 * `Cslib.Crypto.RLWE.CKKS.slotToCoeffMat_false_eq_fftStageProd`,
   `Cslib.Crypto.RLWE.CKKS.slotToCoeffMat_false_conjTranspose_eq_fftStageConjProd`,
   `Cslib.Crypto.RLWE.CKKS.coeffToSlot_canonicalEmbedReal_fft`: exact butterfly factorizations and
   `CoeffToSlot` inversion in bit-reversed order.
-* `Cslib.Crypto.RLWE.CKKS.sparseDiagLinear_twoScale_phase_and_error_le`,
-  `Cslib.Crypto.RLWE.CKKS.fftStageEval_phase_and_error_le`,
+* `Cslib.Crypto.RLWE.CKKS.fftStageEval_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.slotToCoeffFFT_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.coeffToSlotHalfFFT_phase_and_error_le`: homomorphic phase and
   canonical-embedding approximation error bounds.
@@ -158,20 +149,13 @@ theorem iRoot_sq {m : ℕ} (hm : 1 ≤ m) : iRoot m hm ^ 2 = -1 := by
 
 /-- `iRoot m hm` is purely imaginary: `star (iRoot m hm) = -iRoot m hm`. -/
 theorem star_iRoot {m : ℕ} (hm : 1 ≤ m) : star (iRoot m hm) = -iRoot m hm := by
-  have hd : 2 ^ m ≠ 0 := pow_ne_zero m two_ne_zero
-  have h2 : 2 * (2 ^ m / 2) = 2 ^ m := Nat.mul_div_cancel' (dvd_pow_self 2 (by omega))
-  have hmul : (2 * 2 ^ m - 1) * (2 ^ m / 2) = 2 ^ m * (2 ^ m - 1) + 2 ^ m / 2 := by
-    have hsub : 2 * 2 ^ m - 1 = 2 * (2 ^ m - 1) + 1 := by
-      have : 1 ≤ 2 ^ m := Nat.one_le_pow _ _ two_pos
-      omega
-    rw [hsub, add_mul, one_mul, mul_assoc, mul_comm (2 ^ m - 1), ← mul_assoc, h2]
-  have hodd : Odd (2 ^ m - 1) :=
-    ⟨2 ^ (m - 1) - 1, by
-      have hpos : 1 ≤ 2 ^ (m - 1) := Nat.one_le_pow _ _ two_pos
-      have hh : 2 ^ m / 2 = 2 ^ (m - 1) := pow_one 2 ▸ Nat.pow_div hm two_pos
-      omega⟩
-  rw [iRoot, star_pow, star_root_eq_pow hd, ← pow_mul, hmul, pow_add, pow_mul, root_pow_d hd,
-    hodd.neg_one_pow, neg_one_mul]
+  have hmul : star (iRoot m hm) * iRoot m hm = 1 := by
+    rw [Complex.star_def, ← Complex.normSq_eq_conj_mul_self, Complex.normSq_eq_norm_sq,
+      show ‖iRoot m hm‖ = 1 by simp [iRoot, norm_root]]
+    norm_num
+  have h := congrArg (· * iRoot m hm) hmul
+  simp only [mul_assoc, ← sq, iRoot_sq hm, mul_neg_one, one_mul] at h
+  exact neg_eq_iff_eq_neg.mp h
 
 /-- `iRoot m hm` lies on the unit circle. -/
 @[simp] theorem norm_iRoot {m : ℕ} (hm : 1 ≤ m) : ‖iRoot m hm‖ = 1 := by
@@ -269,7 +253,7 @@ private theorem stage_step_lt_halfDim {m : ℕ} (s : Fin (m - 1)) :
   rw [show 2 ^ m / 2 = 2 ^ (m - 1) from pow_one 2 ▸ Nat.pow_div (by omega) two_pos]
   exact Nat.pow_lt_pow_right one_lt_two (by omega)
 
-/-- Cyclic-diagonal offset set `{0, step, (h - step) % h}` supporting `fftStageMat m s` and
+/-- Cyclic-diagonal offset set `{0, step, h - step}` supporting `fftStageMat m s` and
 `(fftStageMat m s)ᴴ`. -/
 @[expose] def fftStageDiags (m : ℕ) (s : Fin (m - 1)) : Finset (Fin (2 ^ m / 2)) :=
   have hs := s.isLt
@@ -279,7 +263,7 @@ private theorem stage_step_lt_halfDim {m : ℕ} (s : Fin (m - 1)) :
       (Nat.div_eq_of_eq_mul_right two_pos (by
         rw [← pow_succ', show m - 1 + 1 = m by omega])).symm
   {⟨0, hh⟩, ⟨2 ^ (m - 2 - s.val), hstep⟩,
-    ⟨(2 ^ m / 2 - 2 ^ (m - 2 - s.val)) % (2 ^ m / 2), Nat.mod_lt _ hh⟩}
+    ⟨2 ^ m / 2 - 2 ^ (m - 2 - s.val), Nat.sub_lt hh (pow_pos two_pos _)⟩}
 
 /-- Ordered product `F_0 * F_1 * ... * F_{m - 2}` of the forward butterfly stages. -/
 @[expose] noncomputable def fftStageProd (m : ℕ) :
@@ -298,10 +282,10 @@ theorem fftStageDiags_card_le_three (m : ℕ) (s : Fin (m - 1)) :
   exact (Finset.card_insert_le _ _).trans (Nat.succ_le_succ
     ((Finset.card_insert_le _ _).trans (Nat.succ_le_succ (Finset.card_singleton _).le)))
 
-private theorem fin_sub_mem_diags {h step : ℕ} (hstep : step < h)
+private theorem fin_sub_mem_diags {h step : ℕ} (hpos : 0 < step) (hstep : step < h)
     {j i : Fin h} (hdiff : i.val = j.val ∨ i.val = j.val + step ∨ i.val + step = j.val) :
     i - j ∈ ({⟨0, Nat.zero_lt_of_lt hstep⟩, ⟨step, hstep⟩,
-      ⟨(h - step) % h, Nat.mod_lt _ (Nat.zero_lt_of_lt hstep)⟩} : Finset (Fin h)) := by
+      ⟨h - step, Nat.sub_lt (Nat.zero_lt_of_lt hstep) hpos⟩} : Finset (Fin h)) := by
   have hsub : (i - j).val = (h - j.val + i.val) % h := Fin.sub_def i j ▸ rfl
   rcases hdiff with h0 | h1 | h2
   · exact Finset.mem_insert.mpr (Or.inl (Fin.ext (by
@@ -311,7 +295,8 @@ private theorem fin_sub_mem_diags {h step : ℕ} (hstep : step < h)
         Nat.add_mod_right, Nat.mod_eq_of_lt hstep])))))
   · exact Finset.mem_insert.mpr (Or.inr (Finset.mem_insert.mpr (Or.inr
       (Finset.mem_singleton.mpr (Fin.ext (by
-        rw [hsub, show h - j.val + i.val = h - step by omega]))))))
+        rw [hsub, show h - j.val + i.val = h - step by omega,
+          Nat.mod_eq_of_lt (Nat.sub_lt (Nat.zero_lt_of_lt hstep) hpos)]))))))
 
 private theorem fftStageMat_eq_zero_of_ne {m : ℕ} (s : Fin (m - 1))
     {j i : Fin (2 ^ m / 2)}
@@ -326,7 +311,7 @@ private theorem notMem_diags_of_ne {m : ℕ} (s : Fin (m - 1)) {j k : Fin (2 ^ m
     (hdiff : (j + k).val = j.val ∨ (j + k).val = j.val + 2 ^ (m - 2 - s.val) ∨
       (j + k).val + 2 ^ (m - 2 - s.val) = j.val) : False := by
   have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt j.pos⟩
-  have hmem := fin_sub_mem_diags (stage_step_lt_halfDim s) hdiff
+  have hmem := fin_sub_mem_diags (pow_pos two_pos _) (stage_step_lt_halfDim s) hdiff
   rw [add_sub_cancel_left] at hmem
   exact hk hmem
 
@@ -481,16 +466,22 @@ private theorem fftStageMat_col_pair {m : ℕ} (s : Fin (m - 1)) (i : Fin (2 ^ m
       · exact (hb (Fin.ext h4.symm)).elim
       · rfl
 
-/-- Every row of `fftStageMat m s` has at most `2` nonzero entries. -/
-theorem fftStageMat_row_support_card_le_two (m : ℕ) (s : Fin (m - 1)) (j : Fin (2 ^ m / 2)) :
-    (Finset.univ.filter fun i => fftStageMat m s j i ≠ 0).card ≤ 2 := by
-  obtain ⟨a, b, -, -, -, hzero⟩ := fftStageMat_row_pair s j
-  refine (Finset.card_le_card (t := {a, b}) fun i hi => ?_).trans
-    ((Finset.card_insert_le _ _).trans (by simp))
-  simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hi
-  by_contra hnot
-  simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hnot
-  exact hi (hzero i hnot.1 hnot.2)
+/-- Every row of `fftStageMat m s` has exact support cardinality `2`. -/
+theorem fftStageMat_row_support_card_eq_two (m : ℕ) (s : Fin (m - 1)) (j : Fin (2 ^ m / 2)) :
+    (Finset.univ.filter fun i => fftStageMat m s j i ≠ 0).card = 2 := by
+  obtain ⟨a, b, hab, ha, hb, hzero⟩ := fftStageMat_row_pair s j
+  have hfilt : (Finset.univ.filter fun i => fftStageMat m s j i ≠ 0) = {a, b} := by
+    ext i
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert,
+      Finset.mem_singleton]
+    refine ⟨fun hi => ?_, fun h => ?_⟩
+    · by_contra hnot
+      push Not at hnot
+      exact hi (hzero i hnot.1 hnot.2)
+    · rcases h with rfl | rfl
+      · exact norm_ne_zero_iff.mp (by simp [ha])
+      · exact norm_ne_zero_iff.mp (by simp [hb])
+  rw [hfilt, Finset.card_pair hab]
 
 /-- Every row of `fftStageMat m s` has exact `ℓ₁` norm `2`. -/
 theorem fftStageMat_row_l1_eq_two (m : ℕ) (s : Fin (m - 1)) (j : Fin (2 ^ m / 2)) :
@@ -524,9 +515,7 @@ private theorem fromBlocks_foldl_mul {n : ℕ} {α : Type*} (l : List α)
     simp only [List.foldl_cons, ih, Matrix.fromBlocks_multiply, Matrix.mul_zero, Matrix.zero_mul,
       add_zero, zero_add]
 
-/-- Generic `s`-th radix-2 Cooley–Tukey butterfly stage matrix of size `2 ^ r × 2 ^ r` over an
-arbitrary evaluation vector `ζ : Fin (2 ^ r) → ℂ`, with half-stride `2 ^ (r - 1 - s)`. -/
-@[expose] noncomputable def stageMatGen (r s : ℕ) (ζ : Fin (2 ^ r) → ℂ) :
+private noncomputable def stageMatGen (r s : ℕ) (ζ : Fin (2 ^ r) → ℂ) :
     Matrix (Fin (2 ^ r)) (Fin (2 ^ r)) ℂ :=
   let step := 2 ^ (r - 1 - s)
   Matrix.of fun j i =>
@@ -542,8 +531,7 @@ arbitrary evaluation vector `ζ : Fin (2 ^ r) → ℂ`, with half-stride `2 ^ (r
       else if i.val = j.val then -w
       else 0
 
-/-- Ordered product `B_0 * B_1 * ... * B_{r - 1}` of generic radix-2 butterfly stages over `ζ`. -/
-@[expose] noncomputable def fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ) :
+private noncomputable def fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ) :
     Matrix (Fin (2 ^ r)) (Fin (2 ^ r)) ℂ :=
   (List.finRange r).foldl (fun acc s => acc * stageMatGen r s.val ζ) 1
 
@@ -574,9 +562,7 @@ private theorem stageMatGen_zero_eq {r : ℕ} (ζ : Fin (2 ^ (r + 1)) → ℂ)
       rw [Nat.mod_eq_sub_mod (by omega : 2 ^ r ≤ j.val), Nat.mod_eq_of_lt (by omega)]
     simp [hj, show ¬ (j.val / 2 ^ r) % 2 = 0 from fun h => hj (hpar.mp h), hm]
 
-/-- **Block-diagonal decomposition of shifted butterfly stages**: stage `s + 1` of size
-`2 ^ (r + 1)` splits into two copies of stage `s` of size `2 ^ r` over `ζ' x = (ζ x) ^ 2`. -/
-theorem stageMatGen_succ_eq_fromBlocks {r s : ℕ} (hs : s < r) (ζ : Fin (2 ^ (r + 1)) → ℂ) :
+private theorem stageMatGen_succ_eq_fromBlocks {r s : ℕ} (hs : s < r) (ζ : Fin (2 ^ (r + 1)) → ℂ) :
     let e : Fin (2 ^ r) ⊕ Fin (2 ^ r) ≃ Fin (2 ^ (r + 1)) :=
       finSumFinEquiv.trans (finCongr (by rw [← two_mul, ← pow_succ']))
     let ζ' : Fin (2 ^ r) → ℂ := fun x =>
@@ -630,9 +616,7 @@ theorem stageMatGen_succ_eq_fromBlocks {r s : ℕ} (hs : s < r) (ζ : Fin (2 ^ (
         show 2 ^ r + k.val + 2 ^ (r - 1 - s) = 2 ^ r + i.val ↔
           k.val + 2 ^ (r - 1 - s) = i.val by omega]
 
-/-- **Recursive Cooley–Tukey radix-2 butterfly splitting identity**: `fftGenFold (r + 1) ζ` factors
-into stage `0` times a block-diagonal copy of `fftGenFold r ζ'` where `ζ' x = (ζ x) ^ 2`. -/
-theorem fftGenFold_succ (r : ℕ) (ζ : Fin (2 ^ (r + 1)) → ℂ) :
+private theorem fftGenFold_succ (r : ℕ) (ζ : Fin (2 ^ (r + 1)) → ℂ) :
     let e : Fin (2 ^ r) ⊕ Fin (2 ^ r) ≃ Fin (2 ^ (r + 1)) :=
       finSumFinEquiv.trans (finCongr (by rw [← two_mul, ← pow_succ']))
     let ζ' : Fin (2 ^ r) → ℂ := fun x =>
@@ -671,17 +655,15 @@ theorem fftGenFold_succ (r : ℕ) (ζ : Fin (2 ^ (r + 1)) → ℂ) :
     simp [Matrix.reindex_apply, Matrix.one_apply]
   rwa [hone, mul_one] at h1
 
-/-- **Stage-`0` butterfly step formula**: left-multiplying any matrix `D` by
-`stageMatGen (r + 1) 0 ζ` computes the radix-2 Cooley–Tukey combination across offset `2 ^ r`. -/
-theorem stageMatGen_zero_mul_apply {r : ℕ} (ζ : Fin (2 ^ (r + 1)) → ℂ)
+private theorem stageMatGen_zero_mul_apply {r : ℕ} (ζ : Fin (2 ^ (r + 1)) → ℂ)
     (D : Matrix (Fin (2 ^ (r + 1))) (Fin (2 ^ (r + 1))) ℂ)
-    (j br : Fin (2 ^ (r + 1))) :
-    (stageMatGen (r + 1) 0 ζ * D) j br =
+    (j k : Fin (2 ^ (r + 1))) :
+    (stageMatGen (r + 1) 0 ζ * D) j k =
       if hj : j.val < 2 ^ r then
-        D j br + ζ j * D ⟨j.val + 2 ^ r, lt_of_lt_of_eq (by omega) (pow_succ' 2 r).symm⟩ br
+        D j k + ζ j * D ⟨j.val + 2 ^ r, lt_of_lt_of_eq (by omega) (pow_succ' 2 r).symm⟩ k
       else
-        D ⟨j.val - 2 ^ r, by omega⟩ br -
-          ζ ⟨j.val - 2 ^ r, by omega⟩ * D j br := by
+        D ⟨j.val - 2 ^ r, by omega⟩ k -
+          ζ ⟨j.val - 2 ^ r, by omega⟩ * D j k := by
   have hj_lt : j.val < 2 * 2 ^ r := lt_of_lt_of_eq j.isLt (pow_succ' 2 r)
   rw [Matrix.mul_apply]
   split_ifs with hj
@@ -712,40 +694,19 @@ theorem stageMatGen_zero_mul_apply {r : ℕ} (ζ : Fin (2 ^ (r + 1)) → ℂ)
       Finset.sum_pair hne, stageMatGen_zero_eq, stageMatGen_zero_eq]
     simp [hj, show j.val - 2 ^ r + 2 ^ r = j.val by omega, sub_eq_add_neg]
 
-private theorem fromBlocks_fftGenFold_apply {r : ℕ} (ζ : Fin (2 ^ (r + 1)) → ℂ)
-    (hanti : ∀ s : ℕ, s < r + 1 → ∀ j : Fin (2 ^ (r + 1)),
-      ∀ (hj : j.val + 2 ^ (r + 1 - 1 - s) < 2 ^ (r + 1)),
-        (ζ ⟨j.val + 2 ^ (r + 1 - 1 - s), hj⟩) ^ (2 ^ s) = -(ζ j) ^ (2 ^ s))
-    (ih : ∀ (ζ' : Fin (2 ^ r) → ℂ),
-      (∀ s : ℕ, s < r → ∀ j : Fin (2 ^ r), ∀ (hj : j.val + 2 ^ (r - 1 - s) < 2 ^ r),
-        (ζ' ⟨j.val + 2 ^ (r - 1 - s), hj⟩) ^ (2 ^ s) = -(ζ' j) ^ (2 ^ s)) →
-      ∀ j k : Fin (2 ^ r),
-        (ζ' j) ^ k.val =
-          fftGenFold r ζ' j ⟨Cslib.Radix.bitRev r k.val, Cslib.Radix.bitRev_lt r k.val⟩)
-    (idx k : Fin (2 ^ (r + 1))) :
+private theorem fromBlocks_reindex_bitRev_apply {r : ℕ}
+    (M : Matrix (Fin (2 ^ r)) (Fin (2 ^ r)) ℂ) (idx k : Fin (2 ^ (r + 1))) :
     let e : Fin (2 ^ r) ⊕ Fin (2 ^ r) ≃ Fin (2 ^ (r + 1)) :=
       finSumFinEquiv.trans (finCongr (by rw [← two_mul, ← pow_succ']))
-    let ζ' : Fin (2 ^ r) → ℂ := fun x =>
-      (ζ ⟨x.val, lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩) ^ 2
-    Matrix.reindex e e (Matrix.fromBlocks (fftGenFold r ζ') 0 0 (fftGenFold r ζ')) idx
+    Matrix.reindex e e (Matrix.fromBlocks M 0 0 M) idx
         ⟨Cslib.Radix.bitRev (r + 1) k.val, Cslib.Radix.bitRev_lt _ _⟩ =
       if (idx.val < 2 ^ r ↔ k.val % 2 = 0) then
-        (ζ ⟨idx.val % 2 ^ r, lt_of_lt_of_le (Nat.mod_lt _ (pow_pos two_pos r))
-          (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩) ^ (2 * (k.val / 2))
+        M ⟨idx.val % 2 ^ r, Nat.mod_lt _ (pow_pos two_pos r)⟩
+          ⟨Cslib.Radix.bitRev r (k.val / 2), Cslib.Radix.bitRev_lt r (k.val / 2)⟩
       else 0 := by
-  intro e ζ'
-  have hanti' : ∀ s < r, ∀ x : Fin (2 ^ r), ∀ hx : x.val + 2 ^ (r - 1 - s) < 2 ^ r,
-      (ζ' ⟨x.val + 2 ^ (r - 1 - s), hx⟩) ^ (2 ^ s) = -(ζ' x) ^ (2 ^ s) := fun s hs x hx => by
-    have hh := hanti (s + 1) (by omega) ⟨x.val, lt_of_lt_of_le x.isLt
-      (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩
-      (lt_of_lt_of_le (by rwa [show r + 1 - 1 - (s + 1) = r - 1 - s by omega])
-        (Nat.pow_le_pow_right two_pos (Nat.le_succ r)))
-    dsimp only [ζ']
-    rw [← pow_mul, ← pow_mul, ← pow_succ']
-    simpa only [show r + 1 - 1 - (s + 1) = r - 1 - s by omega] using hh
+  intro e
   have hbr_eq := Cslib.Radix.bitRev_succ r k.val
   have hbr_lt := Cslib.Radix.bitRev_lt r (k.val / 2)
-  have hhalf_k : k.val / 2 < 2 ^ r := Nat.div_lt_of_lt_mul (lt_of_lt_of_eq k.isLt (pow_succ' 2 r))
   have hsub_lt (x : Fin (2 ^ (r + 1))) (h : ¬ x.val < 2 ^ r) : x.val - 2 ^ r < 2 ^ r := by
     have := x.isLt
     have := pow_succ' 2 r
@@ -766,10 +727,8 @@ private theorem fromBlocks_fftGenFold_apply {r : ℕ} (ζ : Fin (2 ^ (r + 1)) �
   · have hbr0 : Cslib.Radix.bitRev (r + 1) k.val = Cslib.Radix.bitRev r (k.val / 2) := by
       rw [hbr_eq, hp, zero_mul, zero_add]
     have hb : Cslib.Radix.bitRev (r + 1) k.val < 2 ^ r := hbr0.symm ▸ hbr_lt
-    simp only [hi, hb, hp, iff_self, ↓reduceDIte, ↓reduceIte, Matrix.fromBlocks_apply₁₁,
-      Nat.mod_eq_of_lt hi, show (⟨Cslib.Radix.bitRev (r + 1) k.val, hb⟩ : Fin (2 ^ r)) =
-        ⟨_, hbr_lt⟩ from Fin.ext hbr0]
-    rw [← ih ζ' hanti' ⟨idx.val, hi⟩ ⟨k.val / 2, hhalf_k⟩, ← pow_mul]
+    simp [hi, hb, hp, Nat.mod_eq_of_lt hi, show (⟨Cslib.Radix.bitRev (r + 1) k.val, hb⟩ :
+      Fin (2 ^ r)) = ⟨_, hbr_lt⟩ from Fin.ext hbr0]
   · have hnb : ¬ Cslib.Radix.bitRev (r + 1) k.val < 2 ^ r := by
       rw [hbr_eq, hp, one_mul]
       omega
@@ -784,16 +743,11 @@ private theorem fromBlocks_fftGenFold_apply {r : ℕ} (ζ : Fin (2 ^ (r + 1)) �
       Nat.not_lt.mpr (hbr1 ▸ Nat.le_add_right _ _)
     have hmod_ge : idx.val % 2 ^ r = idx.val - 2 ^ r := by
       rw [Nat.mod_eq_sub_mod (Nat.le_of_not_lt hi), Nat.mod_eq_of_lt (hsub_lt idx hi)]
-    simp only [hi, hnb, hp, one_ne_zero, iff_self, ↓reduceDIte, ↓reduceIte,
-      Matrix.fromBlocks_apply₂₂, hmod_ge,
-      show (⟨Cslib.Radix.bitRev (r + 1) k.val - 2 ^ r,
-          hsub_lt ⟨_, Cslib.Radix.bitRev_lt _ _⟩ hnb⟩ : Fin (2 ^ r)) =
+    simp [hi, hnb, hp, hmod_ge, show (⟨Cslib.Radix.bitRev (r + 1) k.val - 2 ^ r,
+      hsub_lt ⟨_, Cslib.Radix.bitRev_lt _ _⟩ hnb⟩ : Fin (2 ^ r)) =
         ⟨_, hbr_lt⟩ from Fin.ext (by rw [Fin.val_mk, hbr1, Nat.add_sub_cancel_left])]
-    rw [← ih ζ' hanti' ⟨idx.val - 2 ^ r, hsub_lt idx hi⟩ ⟨k.val / 2, hhalf_k⟩, ← pow_mul]
 
-/-- **Generic radix-2 Cooley–Tukey Vandermonde factorization**: for any `r : ℕ` and any half-period
-anti-symmetric vector `ζ : Fin (2 ^ r) → ℂ`, `(ζ j) ^ k = fftGenFold r ζ j (bitRev r k)`. -/
-theorem vanderMat_eq_fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ)
+private theorem vanderMat_eq_fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ)
     (hanti : ∀ s : ℕ, s < r → ∀ j : Fin (2 ^ r),
       ∀ (hj : j.val + 2 ^ (r - 1 - s) < 2 ^ r),
         (ζ ⟨j.val + 2 ^ (r - 1 - s), hj⟩) ^ (2 ^ s) = -(ζ j) ^ (2 ^ s))
@@ -805,10 +759,27 @@ theorem vanderMat_eq_fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ)
     rw [show k.val = 0 by omega]
     simp [fftGenFold, Fin.eq_zero j]
   | succ r ih =>
-    have hD := fromBlocks_fftGenFold_apply ζ hanti ih
+    let ζ' : Fin (2 ^ r) → ℂ := fun x =>
+      (ζ ⟨x.val, lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩) ^ 2
+    have hanti' : ∀ s < r, ∀ x : Fin (2 ^ r), ∀ hx : x.val + 2 ^ (r - 1 - s) < 2 ^ r,
+        (ζ' ⟨x.val + 2 ^ (r - 1 - s), hx⟩) ^ (2 ^ s) = -(ζ' x) ^ (2 ^ s) := fun s hs x hx => by
+      have hidx : r + 1 - 1 - (s + 1) = r - 1 - s := by omega
+      have hh := hanti (s + 1) (by omega) ⟨x.val, lt_of_lt_of_le x.isLt
+        (Nat.pow_le_pow_right two_pos (Nat.le_succ r))⟩
+        (lt_of_lt_of_le (by rwa [hidx]) (Nat.pow_le_pow_right two_pos (Nat.le_succ r)))
+      dsimp only [ζ']
+      rw [← pow_mul, ← pow_mul, ← pow_succ']
+      simpa only [hidx] using hh
+    have hhalf_k : k.val / 2 < 2 ^ r := Nat.div_lt_of_lt_mul (lt_of_lt_of_eq k.isLt (pow_succ' 2 r))
+    have hD (idx : Fin (2 ^ (r + 1))) :=
+      (fromBlocks_reindex_bitRev_apply (fftGenFold r ζ') idx k).trans <|
+        if_congr Iff.rfl
+          ((ih ζ' hanti' ⟨idx.val % 2 ^ r, Nat.mod_lt _ (pow_pos two_pos r)⟩
+            ⟨k.val / 2, hhalf_k⟩).symm.trans (pow_mul _ 2 _).symm)
+          rfl
     rw [fftGenFold_succ r ζ, stageMatGen_zero_mul_apply]
     split_ifs with hj
-    · rw [hD j k, hD ⟨j.val + 2 ^ r, _⟩ k]
+    · rw [hD j, hD ⟨j.val + 2 ^ r, _⟩]
       simp only [hj, true_iff, show ¬ j.val + 2 ^ r < 2 ^ r by omega, false_iff,
         Nat.mod_eq_of_lt hj, Nat.add_mod_right]
       rcases Nat.mod_two_eq_zero_or_one k.val with hk0 | hk1
@@ -824,7 +795,7 @@ theorem vanderMat_eq_fftGenFold (r : ℕ) (ζ : Fin (2 ^ r) → ℂ)
           hanti 0 (Nat.succ_pos r) ⟨j.val - 2 ^ r, by omega⟩ (by
             simp only [Nat.add_sub_cancel, Nat.sub_zero]
             omega)
-      rw [hD ⟨j.val - 2 ^ r, by omega⟩ k, hD j k]
+      rw [hD ⟨j.val - 2 ^ r, by omega⟩, hD j]
       simp only [hlo, true_iff, hj, false_iff, Nat.mod_eq_of_lt hlo,
         Nat.mod_eq_sub_mod (Nat.le_of_not_lt hj)]
       have hsq : (ζ j) ^ 2 = (ζ ⟨j.val - 2 ^ r, by omega⟩) ^ 2 := by
@@ -954,10 +925,7 @@ theorem coeffToSlot_canonicalEmbedReal_fft {m : ℕ} (hm : 1 ≤ m) (hi : Bool)
 
 /-! ### 4. Computable Sparse-Diagonal FFT Evaluation and Error Bounds -/
 
-/-- Two-scale phase and canonical-embedding error bound for `sparseDiagLinear`: delegates directly
-to `CKKS.sparseDiagLinear_phase_and_error_le` by rescaling `z` (and replacing `M` with `0` when
-`Δ_d = 0`), allowing separate input and diagonal scales across butterfly stages. -/
-theorem sparseDiagLinear_twoScale_phase_and_error_le {m q : ℕ} (b ℓ B_ksk : ℕ)
+private theorem sparseDiagLinear_twoScale_phase_and_error_le {m q : ℕ} (b ℓ B_ksk : ℕ)
     (S : Finset (Fin (2 ^ m / 2)))
     (hq_pos : S.Nonempty → 0 < q) (hq : S.Nonempty → q ≤ 2 ^ (ℓ * b))
     (s : Negacyclic (ZMod q) (2 ^ m))
@@ -997,44 +965,38 @@ theorem sparseDiagLinear_twoScale_phase_and_error_le {m q : ℕ} (b ℓ B_ksk : 
     have : NeZero (2 ^ m / 2) := ⟨Nat.ne_of_gt j.pos⟩
     have hM0 i : M j i = 0 := by simpa using hzero j (i - j) (Finset.notMem_empty _)
     simpa [Matrix.mulVec, dotProduct, hM0, sparseDiagLinearErr] using hbd j
-  · rcases (hΔ_d hSne).eq_or_lt with h0 | hpos
-    · have h0' : Δ_d = 0 := h0.symm
-      obtain ⟨v_out, hph_out, hbd⟩ := sparseDiagLinear_phase_and_error_le b ℓ B_ksk S
-        hq_pos hq s rotPow hrk diagPt 0 (Δ₁ := 1) (M_z := Δ_in * M_z) (E_in := E_in)
-        (ε_diag := ε_diag) (fun _ => zero_le_one) (fun _ _ _ => rfl)
-        (fun k hk j => by simpa [h0'] using happrox k hk j) ct v (fun j => (Δ_in : ℂ) * z j) hph
-        (fun _ j => by
-          simpa [abs_of_nonneg (hΔ_in hSne)] using
-            mul_le_mul_of_nonneg_left (hM_z hSne j) (hΔ_in hSne))
-        (fun _ j => by simpa only [Complex.ofReal_one, one_mul] using hE_in hSne j)
-      refine ⟨v_out, hph_out, fun j => ?_⟩
-      simpa [h0', sparseDiagLinearErr, B_ks, dR] using hbd j
-    · obtain ⟨v_out, hph_out, hbd⟩ := sparseDiagLinear_phase_and_error_le b ℓ B_ksk S
-        hq_pos hq s rotPow hrk diagPt M (Δ₁ := Δ_d) (M_z := (Δ_in / Δ_d) * M_z) (E_in := E_in)
-        (ε_diag := ε_diag) (fun _ => hpos.le) hzero happrox ct v
-        (fun j => ((Δ_in / Δ_d : ℝ) : ℂ) * z j) hph
-        (fun _ j => by
-          have hnn : 0 ≤ Δ_in / Δ_d := div_nonneg (hΔ_in hSne) hpos.le
-          simpa [abs_of_nonneg hnn, abs_of_nonneg (hΔ_in hSne), abs_of_pos hpos] using
-            mul_le_mul_of_nonneg_left (hM_z hSne j) hnn)
-        (fun _ j => by
-          have hsc : (Δ_d : ℂ) * (((Δ_in / Δ_d : ℝ) : ℂ) * z j) = (Δ_in : ℂ) * z j := by
-            rw [← mul_assoc, ← Complex.ofReal_mul, mul_div_cancel₀ Δ_in hpos.ne']
-          simpa only [hsc] using hE_in hSne j)
-      refine ⟨v_out, hph_out, fun j => ?_⟩
-      have hlhs : ((Δ_d ^ 2 : ℝ) : ℂ) * M.mulVec (fun i => ((Δ_in / Δ_d : ℝ) : ℂ) * z i) j =
-          ((Δ_in * Δ_d : ℝ) : ℂ) * M.mulVec z j := by
-        change ((Δ_d ^ 2 : ℝ) : ℂ) * M.mulVec (((Δ_in / Δ_d : ℝ) : ℂ) • z) j = _
-        rw [Matrix.mulVec_smul, Pi.smul_apply, smul_eq_mul, ← mul_assoc, ← Complex.ofReal_mul]
-        congr 2
-        field_simp [hpos.ne']
-      have hrhs : sparseDiagLinearErr m b ℓ B_ksk S.card Δ_d (∑ i, ‖M j i‖)
-            ((Δ_in / Δ_d) * M_z) E_in ε_diag =
-          (∑ i, ‖M j i‖) * Δ_d * (E_in + B_ks) +
-            (S.card : ℝ) * ε_diag * (Δ_in * M_z + E_in + B_ks) := by
-        rw [sparseDiagLinearErr, ← mul_assoc Δ_d, mul_div_cancel₀ Δ_in hpos.ne']
-        ring
-      simpa only [hlhs, hrhs] using hbd j
+  rcases (hΔ_d hSne).eq_or_lt with h0 | hpos
+  · subst h0
+    obtain ⟨v_out, hph_out, hbd⟩ := sparseDiagLinear_phase_and_error_le b ℓ B_ksk S
+      hq_pos hq s rotPow hrk diagPt 0 (Δ₁ := 1) (M_z := Δ_in * M_z) (E_in := E_in)
+      (ε_diag := ε_diag) (fun _ => zero_le_one) (fun _ _ _ => rfl)
+      (fun k hk j => by simpa using happrox k hk j) ct v (fun j => (Δ_in : ℂ) * z j) hph
+      (fun _ j => by simpa [abs_of_nonneg (hΔ_in hSne)] using
+        mul_le_mul_of_nonneg_left (hM_z hSne j) (hΔ_in hSne))
+      (fun _ j => by simpa only [Complex.ofReal_one, one_mul] using hE_in hSne j)
+    exact ⟨v_out, hph_out, fun j => by simpa [sparseDiagLinearErr, B_ks, dR] using hbd j⟩
+  obtain ⟨v_out, hph_out, hbd⟩ := sparseDiagLinear_phase_and_error_le b ℓ B_ksk S
+    hq_pos hq s rotPow hrk diagPt M (Δ₁ := Δ_d) (M_z := (Δ_in / Δ_d) * M_z) (E_in := E_in)
+    (ε_diag := ε_diag) (fun _ => hpos.le) hzero happrox ct v
+    (fun j => ((Δ_in / Δ_d : ℝ) : ℂ) * z j) hph
+    (fun _ j => by
+      simpa [abs_of_nonneg (hΔ_in hSne), abs_of_pos hpos] using
+        mul_le_mul_of_nonneg_left (hM_z hSne j) (div_nonneg (hΔ_in hSne) hpos.le))
+    (fun _ j => by
+      simpa only [← mul_assoc, ← Complex.ofReal_mul, mul_div_cancel₀ Δ_in hpos.ne']
+        using hE_in hSne j)
+  refine ⟨v_out, hph_out, fun j => ?_⟩
+  have hlhs : ((Δ_d ^ 2 : ℝ) : ℂ) * M.mulVec (fun i => ((Δ_in / Δ_d : ℝ) : ℂ) * z i) j =
+      ((Δ_in * Δ_d : ℝ) : ℂ) * M.mulVec z j := by
+    change ((Δ_d ^ 2 : ℝ) : ℂ) * M.mulVec (((Δ_in / Δ_d : ℝ) : ℂ) • z) j = _
+    rw [Matrix.mulVec_smul, Pi.smul_apply, smul_eq_mul, ← mul_assoc, ← Complex.ofReal_mul]
+    exact congrArg (· * M.mulVec z j) (congrArg Complex.ofReal (by field_simp [hpos.ne']))
+  have hrhs : sparseDiagLinearErr m b ℓ B_ksk S.card Δ_d (∑ i, ‖M j i‖)
+      ((Δ_in / Δ_d) * M_z) E_in ε_diag = (∑ i, ‖M j i‖) * Δ_d * (E_in + B_ks) +
+        (S.card : ℝ) * ε_diag * (Δ_in * M_z + E_in + B_ks) := by
+    rw [sparseDiagLinearErr, ← mul_assoc Δ_d, mul_div_cancel₀ Δ_in hpos.ne']
+    ring
+  simpa only [hlhs, hrhs] using hbd j
 
 /-- Computable evaluation of a list of sparse butterfly stages via `sparseDiagLinear`,
 materializing the accumulator after each stage to avoid nested closure blowup. -/
