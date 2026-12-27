@@ -13,13 +13,14 @@ public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Encoding
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.FHEWBlindRotate
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
-public import CslibFrontier.Probability.IID.Fintype
+public import CslibFrontier.Probability.IID
 public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
+import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.SubGaussian
@@ -73,8 +74,9 @@ integer/modular LWE secrets (background: [DucasMicciancio2015], [MicciancioPolya
 * **Boundary behavior:** neither `apBlindRotateFailureGame` nor `apPBSFailureGame` short-circuits
   to `PMF.pure false` on non-zero-error regimes (`n = 0`, `r = 0`, `B_r ≤ 1`, or `p = 1`).
   `apBlindRotateFailureGame` carries no `[NeZero d]` and no secret-key tail `δ_s`, guarding
-  `hq_g`, `hB_out`, `hbk`, and `hsub_bk` on `d ≠ 0 →` and active digits (with `hq_g` and `hB_out`
-  additionally guarded on `apActiveDigits B_r r a ≠ 0 →`).
+  `hq_g`, `hbk`, and `hsub_bk` on `d ≠ 0 →` and active digits (with `hq_g` additionally guarded on
+  `apActiveDigits B_r r a ≠ 0 →`; `centerLiftPoly` is bounded unconditionally under `[NeZero q]`
+  via `ZMod.abs_valMinAbs_intCast_le`).
   `apPBSFailureGame` inherits `[NeZero d] [NeZero q]` from `apPBS`; its upper bounds guard all
   premises on `p ≠ 1 →` and guard `hq_g`, `hq_ks`, `hs`, `hbk`, `hksk`, `hsub_bk`, `hsub_ks`,
   `hbk_supp`, and `hksk_supp` on `n ≠ 0 →` (under `[NeZero d]`, `hpow` forces `r ≠ 0 ∧ 1 < B_r`
@@ -195,14 +197,6 @@ from `outMsg`. -/
 
 /-! ### 2. Active-Digit Peeling Helpers -/
 
-private theorem foldl_congr_step {α : Type*} {m : ℕ} (f g : α → Fin m → α) (init : α)
-    (h : ∀ x j, f x j = g x j) : Fin.foldl m f init = Fin.foldl m g init := by
-  induction m with
-  | zero => rfl
-  | succ k ih =>
-    rw [Fin.foldl_succ_last, Fin.foldl_succ_last, h]
-    exact congrArg (g · (Fin.last k)) (ih _ _ fun x j => h x j.castSucc)
-
 private theorem apBlindRotateAcc_congr_active {n d q ℓ B_r r : ℕ} (b_g : ℕ)
     (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d)) (acc₀ : Ciphertext d q)
     (bk₁ bk₂ : APBootKey n d q ℓ B_r r)
@@ -214,25 +208,17 @@ private theorem apBlindRotateAcc_congr_active {n d q ℓ B_r r : ℕ} (b_g : ℕ
         Nat.sub_lt_sub_right (Nat.succ_le_of_lt hu.1) hu.2⟩) :
     apBlindRotateAcc b_g bk₁ a b acc₀ = apBlindRotateAcc b_g bk₂ a b acc₀ := by
   unfold apBlindRotateAcc
-  refine foldl_congr_step _ _ _ fun acc i => foldl_congr_step _ _ _ fun acc' j => ?_
+  refine congrArg (fun f => Fin.foldl n f _) (funext fun acc => funext fun i =>
+    congrArg (fun g => Fin.foldl r g _) (funext fun acc' => funext fun j => ?_))
   by_cases hu : 0 < Radix.digit B_r (a i).val j.val ∧ Radix.digit B_r (a i).val j.val < B_r
   · simp only [hu, h i j hu]
   · simp only [hu, ↓reduceDIte]
 
-private theorem apActiveDigits_eq_zero_of_trivial {n d B_r r : ℕ} (a : Fin n → ZMod (2 * d))
-    (h : n = 0 ∨ r = 0 ∨ B_r ≤ 1) : apActiveDigits B_r r a = 0 := by
-  rcases h with rfl | rfl | hB
-  · simp [apActiveDigits]
-  · simp [apActiveDigits]
-  · refine Finset.sum_eq_zero fun i _ => Finset.sum_eq_zero fun j _ => ?_
-    dsimp only
-    rw [ite_eq_right (by omega)]
-
-private theorem apActive_params_of_ne_zero {n d B_r r : ℕ} {a : Fin n → ZMod (2 * d)}
-    (hne : apActiveDigits B_r r a ≠ 0) : n ≠ 0 ∧ r ≠ 0 ∧ 1 < B_r :=
-  ⟨fun h => hne (apActiveDigits_eq_zero_of_trivial _ (Or.inl h)),
-    fun h => hne (apActiveDigits_eq_zero_of_trivial _ (Or.inr (Or.inl h))),
-    by_contra fun h => hne (apActiveDigits_eq_zero_of_trivial _ (Or.inr (Or.inr (by omega))))⟩
+private theorem ne_zero_of_apActiveDigits_ne_zero {n d B_r r : ℕ} {a : Fin n → ZMod (2 * d)}
+    (hne : apActiveDigits B_r r a ≠ 0) : n ≠ 0 := by
+  intro h
+  subst h
+  simp [apActiveDigits] at hne
 
 private theorem apPBSNoiseBound_active_le {n d B_r r : ℕ} (a : Fin n → ZMod (2 * d))
     (b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks : ℕ) :
@@ -432,12 +418,11 @@ private theorem sum_active_le_mul {n d B_r r : ℕ} (a : Fin n → ZMod (2 * d))
   simp only [apActiveDigits, Nat.cast_sum, Finset.sum_mul, Nat.cast_ite, Nat.cast_one,
     Nat.cast_zero, ite_mul, one_mul, zero_mul]
 
-private theorem abs_centerLift_of_bound {n d q ℓ B_r r : ℕ} (b_g B_rgsw B_out : ℕ)
+private theorem abs_centerLift_of_bound {n d q ℓ B_r r : ℕ} [NeZero q] (b_g B_rgsw B_out : ℕ)
     (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d)) (tv : Negacyclic (ZMod q) d)
     (hpow : (∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r)
     (hq_pos : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → 0 < q)
     (hq_g : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → q ≤ 2 ^ (ℓ * b_g))
-    (hB_out : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → 2 * B_out < q)
     (hbr_bd : apActiveDigits B_r r a * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw) ≤ B_out)
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → ZMod (2 * d))
     (bk : APBootKey n d q ℓ B_r r)
@@ -456,35 +441,23 @@ private theorem abs_centerLift_of_bound {n d q ℓ B_r r : ℕ} (b_g B_rgsw B_ou
       |(centerLiftPoly ((apBlindRotate b_g bk a b tv).phase S -
         negacyclicMonomial (2 * d - (b - a ⬝ᵥ s_in).val) * tv)).coeffs idx| := by
   rintro ⟨idx, hlt⟩
-  have hd : d ≠ 0 := fun h0 => (h0 ▸ idx).elim0
   obtain ⟨e_br, hph, hbd⟩ := phase_apBlindRotate b_g B_rgsw a b hpow hq_pos hq_g S s_in bk'
     e₀ e₁ (fun _ => hbk') (fun _ => he₀) (fun _ => he₁) tv
   have hdiff : (apBlindRotate b_g bk a b tv).phase S -
       negacyclicMonomial (2 * d - (b - a ⬝ᵥ s_in).val) * tv = castPoly e_br := by
     rw [apBlindRotate, apBlindRotateAcc_congr_active b_g a b ⟨0, tv⟩ bk bk' hcongr,
       ← apBlindRotate, hph, add_sub_cancel_left]
-  rw [hdiff] at hlt
-  by_cases hact : apActiveDigits B_r r a = 0
-  · have hzero : e_br = 0 := Negacyclic.ext (funext fun k =>
-      abs_nonpos_iff.mp (by simpa only [hact, Nat.cast_zero, zero_mul] using hbd k))
-    rw [hzero, map_zero] at hlt
-    have h0 : |(centerLiftPoly (0 : Negacyclic (ZMod q) d)).coeffs idx| = 0 := by
-      simp [coeffs_centerLiftPoly]
-    rw [h0] at hlt
-    exact absurd hlt (not_lt_of_ge (Int.natCast_nonneg B_out))
-  · have he_le (k : Fin d) : |e_br.coeffs k| ≤ (B_out : ℤ) :=
-      (hbd k).trans (by exact_mod_cast hbr_bd)
-    have hcl : centerLiftPoly (castPoly (q := q) e_br) = e_br :=
-      centerLiftPoly_castPoly_eq fun k => lt_of_le_of_lt
-        (mul_le_mul_of_nonneg_left (he_le k) zero_le_two) (by exact_mod_cast hB_out hd hact)
-    rw [hcl] at hlt
-    exact (not_lt_of_ge (he_le idx)) hlt
+  rw [hdiff, coeffs_centerLiftPoly] at hlt
+  simp only [coeffs_mapPoly, Int.coe_castRingHom] at hlt
+  exact (not_lt_of_ge ((ZMod.abs_valMinAbs_intCast_le _).trans
+    ((hbd idx).trans (by exact_mod_cast hbr_bd)))) hlt
 
 /-! ### 3. Main Theorems: Active-Digit Union Bounds, Sub-Gaussian Tails, and Shift Failure -/
 
 /-- **Active-digit tail union bound for `apBlindRotateFailureGame`**: charges strictly the
 `apActiveDigits B_r r a` active entries read by `apBlindRotate`, with no secret-key tail `δ_s`, no
-`[NeZero d]`, and `hq_g`, `hB_out`, `hbk` guarded on `d ≠ 0 → apActiveDigits B_r r a ≠ 0 →`. -/
+`[NeZero d]`, no `2 * B_out < q` restriction, and `hq_g`, `hbk` guarded on
+`d ≠ 0 → apActiveDigits B_r r a ≠ 0 →` (and `d ≠ 0 →` active entries for `hbk`). -/
 theorem succProbability_apBlindRotateFailureGame_le {n d q ℓ B_r r : ℕ} [NeZero q]
     (b_g B_rgsw B_out : ℕ) (a : Fin n → ZMod (2 * d)) (b : ZMod (2 * d))
     (tv : Negacyclic (ZMod q) d)
@@ -494,7 +467,6 @@ theorem succProbability_apBlindRotateFailureGame_le {n d q ℓ B_r r : ℕ} [NeZ
     (δ_bk : Fin n → Fin r → Fin (B_r - 1) → ℝ≥0)
     (hpow : (∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r)
     (hq_g : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → q ≤ 2 ^ (ℓ * b_g))
-    (hB_out : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → 2 * B_out < q)
     (hbr_bd : apActiveDigits B_r r a * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw) ≤ B_out)
     (hbk : d ≠ 0 → ∀ (i : Fin n) (j : Fin r) (hu : 0 < Radix.digit B_r (a i).val j.val ∧
         Radix.digit B_r (a i).val j.val < B_r),
@@ -527,7 +499,7 @@ theorem succProbability_apBlindRotateFailureGame_le {n d q ℓ B_r r : ℕ} [NeZ
       _ (hbk hd) fun bk ⟨bk', e₀, e₁, hcongr, hbk', he₀, he₁⟩ => by
         rw [show (pure _ : PMF Bool) = PMF.pure _ from rfl, PMF.toOuterMeasure_pure_apply,
           decide_eq_false (abs_centerLift_of_bound b_g B_rgsw B_out a b tv hpow
-            (fun _ _ => NeZero.pos q) hq_g hB_out hbr_bd S s_in bk bk' e₀ e₁ hcongr hbk'
+            (fun _ _ => NeZero.pos q) hq_g hbr_bd S s_in bk bk' e₀ e₁ hcongr hbk'
             he₀ he₁)]
         simp).trans_eq (by rw [ENNReal.coe_zero, add_zero])
 
@@ -550,7 +522,6 @@ theorem succProbability_apBlindRotateFailureGame_le_of_subgaussian {n d q ℓ B_
           Nat.sub_lt_sub_right (Nat.succ_le_of_lt hu.1) hu.2⟩ idx).toMeasure)
     (hpow : (∃ i, a i ≠ 0) → 2 * d ≤ B_r ^ r)
     (hq_g : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → q ≤ 2 ^ (ℓ * b_g))
-    (hB_out : d ≠ 0 → apActiveDigits B_r r a ≠ 0 → 2 * B_out < q)
     (hbr_bd : apActiveDigits B_r r a * (2 * ℓ * d * (2 ^ b_g - 1) * B_rgsw) ≤ B_out) :
     (apBlindRotateFailureGame b_g B_out a b tv sInLaw sRLWELaw
       (fun i j u => (Probability.PMF.pi (μ_bk i j u)).map fun ω =>
@@ -560,7 +531,7 @@ theorem succProbability_apBlindRotateFailureGame_le_of_subgaussian {n d q ℓ B_
   let δ_e : ℝ≥0 := Real.toNNReal ((2 * ℓ * d : ℝ) *
     (2 * Real.exp (-((B_rgsw + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_bk : ℝ) ^ 2))))
   refine (succProbability_apBlindRotateFailureGame_le b_g B_rgsw B_out a b tv sInLaw sRLWELaw _
-    (fun _ _ _ => δ_e) hpow hq_g hB_out hbr_bd fun hd i j hu =>
+    (fun _ _ _ => δ_e) hpow hq_g hbr_bd fun hd i j hu =>
       rgswErrLaw_subgaussian_tail_le val_bk _ σ_bk B_rgsw (hsub_bk hd i j hu)).trans ?_
   split_ifs
   · have hsum : (∑ i : Fin n, ∑ j : Fin r,
@@ -728,14 +699,14 @@ private theorem apPBS_phase_of_congr {n d q ℓ_br ℓ_ks B_r r : ℕ} [NeZero d
     b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks
   rw [apPBS_congr_active b_g b_ks ct_in f bk bk' ksk hcongr]
   obtain ⟨μ_ms, e_out, _, hms_bd, hph, hbd⟩ := apPBS_phase b_g b_ks B_rgsw B_lweks ct_in hpow
-    (fun h => hq_g (apActive_params_of_ne_zero h).1)
-    (fun h => hq_ks (apActive_params_of_ne_zero h).1)
+    (fun h => hq_g (ne_zero_of_apActiveDigits_ne_zero h))
+    (fun h => hq_ks (ne_zero_of_apActiveDigits_ne_zero h))
     S s_in bk' e₀ e₁
-    (fun h => (hbk' (apActive_params_of_ne_zero h).1).1)
-    (fun h => (hbk' (apActive_params_of_ne_zero h).1).2.1)
-    (fun h => (hbk' (apActive_params_of_ne_zero h).1).2.2)
-    ksk e_ksk (fun h => (hksk (apActive_params_of_ne_zero h).1).1)
-    (fun h => (hksk (apActive_params_of_ne_zero h).1).2) f hf μ_q hct
+    (fun h => (hbk' (ne_zero_of_apActiveDigits_ne_zero h)).1)
+    (fun h => (hbk' (ne_zero_of_apActiveDigits_ne_zero h)).2.1)
+    (fun h => (hbk' (ne_zero_of_apActiveDigits_ne_zero h)).2.2)
+    ksk e_ksk (fun h => (hksk (ne_zero_of_apActiveDigits_ne_zero h)).1)
+    (fun h => (hksk (ne_zero_of_apActiveDigits_ne_zero h)).2) f hf μ_q hct
   exact ⟨μ_ms, e_out, hms_bd, hph, hbd.trans (Int.ofNat_le.mpr hmono)⟩
 
 private theorem apPBS_decode_of_congr {n d q ℓ_br ℓ_ks B_r r p : ℕ} [NeZero d] [NeZero p]
@@ -776,14 +747,14 @@ private theorem apPBS_decode_of_congr {n d q ℓ_br ℓ_ks B_r r p : ℕ} [NeZer
     b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks
   rw [apPBS_congr_active b_g b_ks ct_in f bk bk' ksk hcongr]
   exact apPBS_decode_correct b_g b_ks B_rgsw B_lweks ct_in hpow
-    (fun h => hq_g (apActive_params_of_ne_zero h).1)
-    (fun h => hq_ks (apActive_params_of_ne_zero h).1)
+    (fun h => hq_g (ne_zero_of_apActiveDigits_ne_zero h))
+    (fun h => hq_ks (ne_zero_of_apActiveDigits_ne_zero h))
     S s_in bk' e₀ e₁
-    (fun h => (hbk' (apActive_params_of_ne_zero h).1).1)
-    (fun h => (hbk' (apActive_params_of_ne_zero h).1).2.1)
-    (fun h => (hbk' (apActive_params_of_ne_zero h).1).2.2)
-    ksk e_ksk (fun h => (hksk (apActive_params_of_ne_zero h).1).1)
-    (fun h => (hksk (apActive_params_of_ne_zero h).1).2) f hf m μ_q tol outMsg
+    (fun h => (hbk' (ne_zero_of_apActiveDigits_ne_zero h)).1)
+    (fun h => (hbk' (ne_zero_of_apActiveDigits_ne_zero h)).2.1)
+    (fun h => (hbk' (ne_zero_of_apActiveDigits_ne_zero h)).2.2)
+    ksk e_ksk (fun h => (hksk (ne_zero_of_apActiveDigits_ne_zero h)).1)
+    (fun h => (hksk (ne_zero_of_apActiveDigits_ne_zero h)).2) f hf m μ_q tol outMsg
     hct htol hflat hfm ((Nat.add_le_add_right (Nat.mul_le_mul_left _ hmono) _).trans_lt hbudget)
 
 /-- **Tail union bound for `apPBSFailureGame`**: collapses to `0` at `p = 1`, bounds active
@@ -1074,8 +1045,7 @@ private example :
       (PMF.uniformOfFintype (Negacyclic (ZMod fhewNWitQ) 6)) coin
       (fun _ _ _ _ => PMF.uniformOfFintype Bool) 1
       (fun _ _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
-      (fun _ => by norm_num) (fun _ _ => by norm_num [fhewNWitQ])
-      (fun _ _ => by norm_num [fhewNWitQ]) (by
+      (fun _ => by norm_num) (fun _ _ => by norm_num [fhewNWitQ]) (by
         rw [hact]
         norm_num)
     refine lt_of_le_of_lt hle ?_
@@ -1241,7 +1211,7 @@ private example :
       (fun x => if x then 1 else -1) (fun i => i.elim0) 0
       (fun _ i => i.elim0)
       (fun ⟨i, _⟩ => i.elim0) (fun _ h => (h (by simp [apActiveDigits])).elim)
-      (fun _ h => (h (by simp [apActiveDigits])).elim) (by simp [apActiveDigits])
+      (by simp [apActiveDigits])
     have heq : (fun (i : Fin 0) (j : Fin 0) (u : Fin (0 - 1)) =>
         (Probability.PMF.pi (Fin.elim0 (α := Fin 0 → Fin (0 - 1) → RGSWCoeffIdx 6 0 → PMF Bool)
           i j u)).map fun ω =>
