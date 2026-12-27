@@ -918,7 +918,7 @@ private example :
       (fun _ => le_rfl) (fun _ => hs) (fun _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ => he)
       (fun _ _ => isKSK_kskEncrypt _ _ _ _ _) (fun _ _ => isKSK_kskEncrypt _ _ _ _ _)
       (fun _ _ _ => he) (fun _ _ _ => he) ct u e (phase_encrypt 17 _ a e _) he
-      (fun _ r c => by fin_cases r <;> fin_cases c <;> decide) bfvStage17_lt row col
+      bfvStage17_lt row (fun _ c => by fin_cases row <;> fin_cases c <;> decide) col
   exact ⟨(bfvWit_mod : q % 17 = 2).symm ▸ (by decide : 2 ≠ 0), fun col =>
     ⟨(hsort 0 col).trans (by fin_cases col <;> decide),
      (hsort 1 col).trans (by fin_cases col <;> decide)⟩⟩

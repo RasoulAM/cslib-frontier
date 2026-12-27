@@ -1387,7 +1387,7 @@ private theorem witBGV_sort_ok {q : ℕ} (hq : q = 2 ^ (2 ^ 19)) :
       (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_nat, CharP.cast_eq_zero, zero_smul,
         add_zero])
       (fun i => (abs_encrypt_phase_le (B_e := 1) _ he i).trans (by norm_num))
-      (fun _ r c => by fin_cases r <;> fin_cases c <;> decide) hdec row col
+      hdec row (fun _ c => by fin_cases row <;> fin_cases c <;> decide) col
   have h0 : dec 0 = ![1, 3, 5, 7] := funext fun c => (hsort 0 c).trans (by fin_cases c <;> decide)
   have h1 : dec 1 = ![0, 2, 4, 6] := funext fun c => (hsort 1 c).trans (by fin_cases c <;> decide)
   exact ⟨fun col => ⟨congrFun h0 col, congrFun h1 col⟩,
