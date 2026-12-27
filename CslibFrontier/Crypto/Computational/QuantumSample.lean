@@ -14,11 +14,15 @@ public import CslibFrontier.Crypto.Protocols.UC.Quantum.Execution
 # Quantum tests of classical samples with classical advice
 
 The sample is drawn once. A deterministic polynomial-time function of its encoding
-and advice prepares the encoded reply to every read. The bridge theorem requires
-the tester to start in the all-zero state and run a single strict oracle-PPT
-program. Both its auxiliary input and the preprocessing advice may be arbitrary
-polynomial-length strings, fixed independently of the sample. No oracle for either
-distribution is supplied.
+and advice prepares the encoded reply to every read. The tester runs one strict
+oracle-PPT program. Its auxiliary input and the preprocessing advice may be
+arbitrary polynomial-length strings fixed independently of the sample. Neither
+distribution is supplied as an oracle.
+
+In `QuantumSampleBridge`, `HasPolyTimeView.exists_closed_test` specializes to
+the all-zero initial state. `HasPolyTimeView.exists_advised_closed_test` allows
+one polynomial-width quantum advice state fixed independently of the sample.
+The same state evolves throughout the run.
 
 This definition uses the quantum UC word-machine model. On every well-formed
 input the preprocessing equation must hold for every request, including requests

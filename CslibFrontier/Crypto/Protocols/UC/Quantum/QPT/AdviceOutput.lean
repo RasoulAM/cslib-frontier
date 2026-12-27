@@ -29,6 +29,10 @@ function of the auxiliary word. One width schedule works for all words. The stat
 on additional work wires is zero. `DepQEnvironmentOn.IsQPTWithFullRegister` allows
 arbitrary initial states on an entire polynomially bounded register layout.
 
+## Main results
+
+`QuantumAdvice.Placed.exists_closed_run` identifies the output of a native closed run
+with that of its lowering on a device above any prescribed size threshold.
 For a closed device, `IsQPTWithAdvice` bounds the additional workspace by a polynomial.
 `exists_advised_output` gives one such polynomial for every advice family supplied to a
 fixed program. `DepQEnvironmentOn.IsQPTWithAdvice.closed` applies this result to a
@@ -85,7 +89,7 @@ The equality involves only states, independently of all programs and observation
 /-- Compare a closed native run with its lowering on a device above any given threshold.
 The threshold need only exist for the proof. The uniform program's polynomial address
 bound controls its actual register size. -/
-private theorem Placed.exists_closed_run {V β : Type} [Wires V] {κ : ℕ} {a : QuantumAdvice}
+theorem Placed.exists_closed_run {V β : Type} [Wires V] {κ : ℕ} {a : QuantumAdvice}
     {pos : WirePos V} {s : DeviceState (Wires.card V) Unit Unit} (h : a.Placed κ pos s)
     (prog : ProbOracleComp (QPorts V (fun _ : Empty => Empty) OracleSpec.empty) β)
     (helem : OracleComp.QueriesSatisfy IsElementaryReq prog) (b : ℕ) :
