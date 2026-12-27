@@ -198,6 +198,16 @@ Locally inspected against the arXiv:1908.03724v1 PDF (18 pages, SHA-256 `c637a28
 [HermiteConstant.lean](../CslibFrontier/Foundations/Analysis/Lattice/HermiteConstant.lean), [SlideReductionBlocks.lean](../CslibFrontier/Algorithms/LatticeReduction/SlideReductionBlocks.lean), [SlideReductionLift.lean](../CslibFrontier/Algorithms/LatticeReduction/SlideReductionLift.lean), and [SlideReduction.lean](../CslibFrontier/Algorithms/LatticeReduction/SlideReduction.lean) formalize Hermite's constant (`hermiteConstant`), Fact 2.1, Lemma 2.2, Gama–Nguyen Theorem 1 / Appendix A Equations (7)–(9) (`IsSlideReduced.isHSVPReduced`, `IsSlideReduced.isSVPReduced`), Theorems 3.2 and 4.2 (`IsSmallSlideReduced.minimum_projBlock_le`, `IsGenSlideReduced.isHSVPReduced`, conditional `IsGenSlideReduced.isSVPReduced_of_lt`), the noncomputable real-space `BlockSVPOracle` slide-reduction algorithm (`slideReduce`), polynomial dual-swap and integral-Gram round bounds (`slideSwapCount_le`, `slideReduce_isSlideReduced_of_integral`, outer round count only), arbitrary-lattice termination (`slideReduce_exists_isSlideReduced`), exact rank-`k` oracle existence (`exactBlockSVPOracle`), and Mordell's inequality (`mordell_inequality`).
 The `1/3`-LLL dual-block bit-size clause in DSVP (§2.3, page 8 — omitted from `IsDualSVPReduced`, `IsSlideReduced`, and `slideReduce_isSlideReduced_of_integral`), DBKZ Algorithm 1/Theorem 2.3 (pages 9–10), sublinear round count Theorem 3.3 (page 12), explicit bit-size/Word-RAM runtime bounds, and the full Algorithm 3 DBKZ-head schedule for non-divisible ranks (Theorem 4.3, page 15) remain out of scope.
 
+<a id="aggarwalvitter1988"></a>
+## aggarwalvitter1988
+
+Alok Aggarwal and Jeffrey Scott Vitter.
+"The Input/Output Complexity of Sorting and Related Problems."
+*Communications of the ACM* 31(9), 1116-1127, September 1988. https://doi.org/10.1145/48529.48535 (bibliography key `AggarwalVitter1988`).
+Checked firsthand against the open-access preliminary report INRIA Rapports de Recherche No. 725 (September 1987, https://inria.hal.science/inria-00075827v1/document , SHA-256 `8bc5ba54e5bc7f82e8ea4fd634f88d3fc9adbee78ae7eae8b6a20e4efb4d3058`), Section 1 (p. 3: parameters `N, M, B, P` with `1 <= B <= M < N` and `1 <= P <= floor(M / B)` for contiguous `B`-record disk transfers) and Section 2 (p. 4: internal memory `x[1..M]` and secondary storage `x[M+1..]`).
+The published *Communications of the ACM* PDF (pp. 1116-1127) is paywalled and was not inspected directly in this pass.
+[ExternalMemory/Defs.lean](../CslibFrontier/Computability/ExternalMemory/Defs.lean), [ExternalMemory/WordRAM.lean](../CslibFrontier/Computability/ExternalMemory/WordRAM.lean), [ExternalMemory/Scan.lean](../CslibFrontier/Computability/ExternalMemory/Scan.lean), [ExternalMemory/Oracle.lean](../CslibFrontier/Computability/ExternalMemory/Oracle.lean), [ExternalMemory/BTree.lean](../CslibFrontier/Computability/ExternalMemory/BTree.lean), and [ExternalMemory/BPlusTree.lean](../CslibFrontier/Computability/ExternalMemory/BPlusTree.lean) specialize the two-level hierarchy to single-block (`P = 1`) fixed-block (`addr / B`) demand-paging miss counts without dirty eviction write-back charges, unaligned `B`-record transfers, or explicit-DAM internal-memory record repacking; external sorting upper and lower bounds remain open.
+
 <a id="aharonov2003"></a>
 ## aharonov2003
 
@@ -1370,6 +1380,15 @@ The flat analogue does not formalize Lemma 32's full oracle reduction or its con
 Eric T. Bax.
 “Inclusion and Exclusion Algorithm for the Hamiltonian Path Problem.”
 *Information Processing Letters* 47(4), 203–207, 1993. https://doi.org/10.1016/0020-0190(93)90033-6 . Bibliographic metadata checked via DOI/DBLP on 2026-11-11; the article body (paywalled) was not inspected, so the manual cites it for the inclusion–exclusion walk-counting algorithm without a theorem or page locator.
+
+<a id="bayermccreight1972"></a>
+## bayermccreight1972
+
+Rudolf Bayer and Edward M. McCreight.
+"Organization and Maintenance of Large Ordered Indexes."
+*Acta Informatica* 1(3), 173-189, 1972. https://doi.org/10.1007/BF00288683 (bibliography key `BayerMcCreight1972`).
+Bibliographic metadata and DOI checked against `references.bib`; the paywalled publisher PDF was not inspected directly and no internal theorem numbers are claimed.
+Cited in [ExternalMemory/BTree.lean](../CslibFrontier/Computability/ExternalMemory/BTree.lean) for historical attribution of B-trees.
 
 <a id="bbbv1997"></a>
 ## bbbv1997
@@ -3850,6 +3869,15 @@ Richard Cole and Uzi Vishkin.
 *Information and Control* 70(1), 32–53, 1986. https://doi.org/10.1016/S0019-9958(86)80023-7 . Bibliographic metadata checked via DOI record on 2026-11-22 UTC; the journal PDF was not directly inspected, so internal section and theorem numbers are not claimed.
 Credited for the `(pos, bit)` lowest-differing-bit color-reduction step (`cvColor`, `cvBound`) formalized on oriented cycles in [OrientedCycle/ColeVishkin.lean](../CslibFrontier/Computability/Distributed/OrientedCycle/ColeVishkin.lean) and lifted across `Δ` functional out-edge orientations on general bounded-degree graphs in [LocalGraph/Coloring.lean](../CslibFrontier/Computability/Distributed/LocalGraph/Coloring.lean) (`deltaPlusOneColoring`, step toward [#7505](https://github.com/cslib-community/cslib-frontier/issues/7505)).
 
+<a id="comer1979"></a>
+## comer1979
+
+Douglas Comer.
+"The Ubiquitous B-Tree."
+*ACM Computing Surveys* 11(2), 121-137, June 1979. https://doi.org/10.1145/356770.356776 (bibliography key `Comer1979`).
+Bibliographic metadata and DOI checked against `references.bib`; the published journal PDF is paywalled and was not inspected directly, while Section 3 ("B-Tree Variants", "B+-Trees", Figure 13, pp. 129-130) is corroborated by secondary academic literature for index-descent plus linked-leaf sequential traversal.
+Cited in [BPlusTree/NodeAccess/Query.lean](../CslibFrontier/DataStructure/BPlusTree/NodeAccess/Query.lean), [BPlusTree/NodeAccess/Range.lean](../CslibFrontier/DataStructure/BPlusTree/NodeAccess/Range.lean), and [ExternalMemory/BPlusTree.lean](../CslibFrontier/Computability/ExternalMemory/BPlusTree.lean), whose formal `PFunctor.FreeM` page-read query-trace bounds are marked as original to this repository.
+
 <a id="complexitylib"></a>
 ## complexitylib
 
@@ -5461,6 +5489,15 @@ The formalization deliberately extends the result to finite measures by using th
 Also inspected §5.1, Theorems 5.2 and 5.3 (pp. 75–79, threshold for the appearance of a fixed small subgraph `H` in `G(n, p)`).
 [SubgraphThreshold.lean](../CslibFrontier/Foundations/Probability/Combinatorics/BinomialRandomGraph/SubgraphThreshold.lean) formalizes both halves using the equivalent (not proved in Lean) per-subgraph copy-count conditions `n ^ v(J) * p(n) ^ e(J) → 0` and `n ^ v(J) * p(n) ^ e(J) → ∞` rather than the rational-exponent form `p(n) * n ^ (1 / m(H))`.
 The publisher's ISBN and DOI are from catalogue records.
+
+<a id="frigoleisersonprokopramachandran1999"></a>
+## frigoleisersonprokopramachandran1999
+
+Matteo Frigo, Charles E. Leiserson, Harald Prokop, and Sridhar Ramachandran.
+"Cache-Oblivious Algorithms."
+*Proceedings of the 40th Annual Symposium on Foundations of Computer Science (FOCS 1999)*, 285-297, IEEE Computer Society, 1999. https://doi.org/10.1109/SFFCS.1999.814600 (bibliography key `FrigoLeisersonProkopRamachandran1999`).
+Bibliographic metadata and DOI checked against `references.bib`; the IEEE Xplore proceedings PDF is paywalled and was not inspected directly, while Section 1 (Figure 1, two-level ideal cache) and Section 6 ("Theoretical justifications for the ideal-cache model", Lemma 12 on `2x` resource-augmented LRU/FIFO simulation, Corollary 13 on regularity, Lemmas 14-16, and Theorem 17) are corroborated by secondary MIT course notes.
+[ExternalMemory/Defs.lean](../CslibFrontier/Computability/ExternalMemory/Defs.lean), [ExternalMemory/WordRAM.lean](../CslibFrontier/Computability/ExternalMemory/WordRAM.lean), and [ExternalMemory/Scan.lean](../CslibFrontier/Computability/ExternalMemory/Scan.lean) cite Section 1 Figure 1 for the two-level `(M, B)` ideal-cache demand-paging setup, and [ExternalMemory/IdealCache.lean](../CslibFrontier/Computability/ExternalMemory/IdealCache.lean) formalizes only the intermediate LRU `(2M, B)` vs. `(M, B)` miss-competitiveness step (`lruIOCost_doubleMem_empty_le`, `lruIOCost_doubleMem_le` via [sleatortarjan85](#sleatortarjan85) Theorem 6), leaving FIFO resource augmentation, regularity (Corollary 13), multilevel LRU inclusion (Lemmas 14-15), 2-universal associativity hashing (Lemma 16), and Theorem 17 open.
 
 <a id="fulkerson1956"></a>
 ## fulkerson1956
@@ -13143,7 +13180,8 @@ Daniel D. Sleator, Robert E. Tarjan.
 “Amortized Efficiency of List Update and Paging Rules.”
 *Communications of the ACM* 28(2), 202–208, 1985. https://doi.org/10.1145/2786.2793 ; author PDF https://www.cs.cmu.edu/~sleator/papers/amortized-efficiency.pdf (SHA-256 `c5669e50994bf823e0d6c1b001707feb105dd9bc5c3909f8f693d93df872096a`).
 Paging scope and equal-capacity specialization checked against source and local mapping; Section 4 ("Paging", pp. 206–208) rechecked against the author PDF on 2026-11-24 UTC for the FIFO rule definition (p. 207), equal-capacity FIFO `k`-competitiveness (p. 208, formalized in `CslibFrontier/DataStructure/Paging/FIFO.lean` via `lruPotential`), and the LIFO alternating counterexample for `n_MIN ≥ 2` (p. 208, formalized in `CslibFrontier/DataStructure/Paging/FIFO.lean`).
-Unequal-capacity resource augmentation (`n_MIN < n_A`) and the LFU counterexample (p. 208) remain open.
+Unequal-capacity resource augmentation (`1 <= n_MIN <= n_LRU`, Theorem 6 on pp. 207-208 and the p. 208 empty-cache remark) is formalized for LRU in [Paging/ResourceAugmentation.lean](../CslibFrontier/DataStructure/Paging/ResourceAugmentation.lean) (`lruFaults_resource_augmented`, `lruStrategy_resource_augmented`, `lruFaults_empty_resource_augmented`) and lifted to `(2M, B)` vs. `(M, B)` external-memory configurations in [ExternalMemory/IdealCache.lean](../CslibFrontier/Computability/ExternalMemory/IdealCache.lean) (`lruIOCost_resource_augmented`, `lruIOCost_empty_resource_augmented`, `lruIOCost_doubleMem_empty_le`).
+FIFO unequal-capacity resource augmentation (`n_MIN < n_FIFO`) and the LFU counterexample (p. 208) remain open.
 The list-update cost model of Section 2, Theorem 1 (`C_MF(s) ≤ 2C_A(s) + X_A(s) − F_A(s) − m`) and the remark after its proof (different initial lists, plus the initial inversion count) were checked against the author PDF on 2026-11-07 UTC.
 
 <a id="sleatortarjan85b"></a>

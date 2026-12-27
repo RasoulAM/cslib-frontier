@@ -39,12 +39,12 @@ upper bounds** rather than full bounded-internal-memory I/O realizations:
     every `(M, B)` configuration and initial cache `s₀`.
   * Given any caller-supplied contiguous word placement `addr words : H → ℕ` reading
     `[addr h, addr h + words h)` per queried handle with abstract per-handle word-size bound
-    `words h ≤ c * B`, empty-cache `lruIOCost` (and hence `idealIOCost`) on `wordLayoutBlockTrace`
-    for any `M ≥ B` is at most `c * countQueries s prog` when nodes are block-aligned
-    (`B ∣ addr h`), and at most `(c + 1) * countQueries s prog` in general. Note that `layout`,
-    `addr`, and `words` are abstract caller-supplied parameters rather than derived from a concrete
-    Word-RAM page serialization (in particular, the parametric theorems admit degenerate choices
-    such as `layout := fun _ => []` or `words := fun _ => 0`).
+    `words h ≤ c * B`, `lruIOCost` from any initial cache `s₀` (and hence `idealIOCost`) on
+    `wordLayoutBlockTrace` for any `M ≥ B` is at most `c * countQueries s prog` when nodes are
+    block-aligned (`B ∣ addr h`), and at most `(c + 1) * countQueries s prog` in general. Note that
+    `layout`, `addr`, and `words` are abstract caller-supplied parameters rather than derived from a
+    concrete Word-RAM page serialization (in particular, the parametric theorems admit degenerate
+    choices such as `layout := fun _ => []` or `words := fun _ => 0`).
 
 ## Main definitions
 
@@ -62,9 +62,9 @@ upper bounds** rather than full bounded-internal-memory I/O realizations:
 * `Cslib.ExternalMemory.length_queryTrace`: `(queryTrace oracle p).length = countQueries oracle p`.
 * `Cslib.ExternalMemory.lruIOCost_oracleBlockTrace_le`: `≤ c * countQueries` LRU query-trace
   miss-count bound for caller-supplied `c`-block layouts.
-* `Cslib.ExternalMemory.lruIOCost_wordLayoutBlockTrace_empty_le_of_dvd`,
-  `Cslib.ExternalMemory.lruIOCost_wordLayoutBlockTrace_empty_le`: empty-cache word-layout
-  query-trace miss-count bounds (aligned `c * countQueries`, unaligned `(c + 1) * countQueries`).
+* `Cslib.ExternalMemory.lruIOCost_wordLayoutBlockTrace_le_of_dvd`,
+  `Cslib.ExternalMemory.lruIOCost_wordLayoutBlockTrace_le`: warm-cache word-layout query-trace
+  miss-count bounds (aligned `c * countQueries`, unaligned `(c + 1) * countQueries`).
 
 ## References
 
@@ -178,12 +178,13 @@ private theorem ceilDiv_mul_le {B c w : ℕ} (hB : 0 < B) (hw : w ≤ c * B) :
   rw [Nat.mul_comm] at hw
   omega
 
-private theorem lruIOCost_wordLayoutBlockTrace_empty_le_of_bound {H V γ : Type} (P : Params)
-    (s : H → V) (addr words : H → ℕ) {k : ℕ}
+private theorem lruIOCost_wordLayoutBlockTrace_le_of_bound {H V γ : Type} (P : Params)
+    (s₀ : LRUState P) (s : H → V) (addr words : H → ℕ) {k : ℕ}
     (hk : ∀ h, lruFaults 1 [] (contiguousBlocks P.blockSize (addr h) (words h)) ≤ k)
     (prog : (PFunctor.mk H fun _ => V).FreeM γ) :
-    lruIOCost P ∅ (wordLayoutBlockTrace P.blockSize s addr words prog) ≤
+    lruIOCost P s₀ (wordLayoutBlockTrace P.blockSize s addr words prog) ≤
       k * countQueries s prog := by
+  refine (lruIOCost_le_empty P s₀ _).trans ?_
   rw [lruIOCost_empty, wordLayoutBlockTrace, oracleBlockTrace]
   refine (lruFaults_empty_mono_cap P.cacheBlocks_pos _).trans ?_
   refine (lruFaults_one_flatMap_le _ _).trans ?_
@@ -192,33 +193,33 @@ private theorem lruIOCost_wordLayoutBlockTrace_empty_le_of_bound {H V γ : Type}
 
 /-- Word-layout block-aligned query-trace miss-count bound: if every handle starts at a `B`-aligned
 word address (`P.blockSize ∣ addr h`) and has abstract caller-supplied word size `words h ≤ c * B`,
-then for any `M ≥ B`, LRU from an empty initial cache `∅` (and hence the ideal cache) incurs at
-most `c * countQueries s prog` misses on `wordLayoutBlockTrace` (`PFunctor.FreeM` continuation
-memory is not charged against `P.memSize`, and output writes are not charged). -/
-theorem lruIOCost_wordLayoutBlockTrace_empty_le_of_dvd {H V γ : Type} (P : Params) (s : H → V)
-    (addr words : H → ℕ) {c : ℕ} (hdvd : ∀ h, P.blockSize ∣ addr h)
+then for any `M ≥ B` and any initial cache `s₀`, LRU (and hence the ideal cache) incurs at most
+`c * countQueries s prog` misses on `wordLayoutBlockTrace` (`PFunctor.FreeM` continuation memory is
+not charged against `P.memSize`, and output writes are not charged). -/
+theorem lruIOCost_wordLayoutBlockTrace_le_of_dvd {H V γ : Type} (P : Params) (s₀ : LRUState P)
+    (s : H → V) (addr words : H → ℕ) {c : ℕ} (hdvd : ∀ h, P.blockSize ∣ addr h)
     (hwords : ∀ h, words h ≤ c * P.blockSize) (prog : (PFunctor.mk H fun _ => V).FreeM γ) :
-    lruIOCost P ∅ (wordLayoutBlockTrace P.blockSize s addr words prog) ≤
+    lruIOCost P s₀ (wordLayoutBlockTrace P.blockSize s addr words prog) ≤
       c * countQueries s prog := by
-  refine lruIOCost_wordLayoutBlockTrace_empty_le_of_bound P s addr words (fun h => ?_) prog
+  refine lruIOCost_wordLayoutBlockTrace_le_of_bound P s₀ s addr words (fun h => ?_) prog
   let P1 : Params := ⟨P.blockSize, P.blockSize, P.blockSize_pos, le_rfl⟩
-  have h1 := lruIOCost_empty_contiguousBlocks_of_dvd P1 (hdvd h) (words h)
+  have h1 := lruIOCost_contiguousBlocks_le_of_dvd P1 ∅ (hdvd h) (words h)
   rw [lruIOCost_empty, show P1.cacheBlocks = 1 from Nat.div_self P.blockSize_pos] at h1
-  exact h1.le.trans (ceilDiv_mul_le P.blockSize_pos (hwords h))
+  exact h1.trans (ceilDiv_mul_le P.blockSize_pos (hwords h))
 
 /-- Word-layout unaligned query-trace miss-count bound: if every handle has abstract caller-supplied
-word size `words h ≤ c * B` without requiring block alignment, LRU from an empty initial cache `∅`
-(and hence the ideal cache) incurs at most `(c + 1) * countQueries s prog` misses on
+word size `words h ≤ c * B` without requiring block alignment, LRU from any initial cache `s₀` (and
+hence the ideal cache) incurs at most `(c + 1) * countQueries s prog` misses on
 `wordLayoutBlockTrace` (`PFunctor.FreeM` continuation memory is not charged against `P.memSize`,
 and output writes are not charged). -/
-theorem lruIOCost_wordLayoutBlockTrace_empty_le {H V γ : Type} (P : Params) (s : H → V)
-    (addr words : H → ℕ) {c : ℕ} (hwords : ∀ h, words h ≤ c * P.blockSize)
+theorem lruIOCost_wordLayoutBlockTrace_le {H V γ : Type} (P : Params) (s₀ : LRUState P)
+    (s : H → V) (addr words : H → ℕ) {c : ℕ} (hwords : ∀ h, words h ≤ c * P.blockSize)
     (prog : (PFunctor.mk H fun _ => V).FreeM γ) :
-    lruIOCost P ∅ (wordLayoutBlockTrace P.blockSize s addr words prog) ≤
+    lruIOCost P s₀ (wordLayoutBlockTrace P.blockSize s addr words prog) ≤
       (c + 1) * countQueries s prog := by
-  refine lruIOCost_wordLayoutBlockTrace_empty_le_of_bound P s addr words (fun h => ?_) prog
+  refine lruIOCost_wordLayoutBlockTrace_le_of_bound P s₀ s addr words (fun h => ?_) prog
   let P1 : Params := ⟨P.blockSize, P.blockSize, P.blockSize_pos, le_rfl⟩
-  have h1 := lruIOCost_empty_contiguousBlocks_le P1 (addr h) (words h)
+  have h1 := lruIOCost_contiguousBlocks_le P1 ∅ (addr h) (words h)
   rw [lruIOCost_empty, show P1.cacheBlocks = 1 from Nat.div_self P.blockSize_pos] at h1
   exact h1.trans (Nat.add_le_add_right (ceilDiv_mul_le P.blockSize_pos (hwords h)) 1)
 

@@ -52,8 +52,9 @@ fast-memory capacities (`1 ≤ h ≤ k`), proving:
   computable LRU.
 * `Cslib.DataStructure.Paging.lruRun_take`, `lruFaults_mono_cap`, `lruFaults_empty_mono_cap`:
   LRU stack (inclusion) property and monotonicity in cache capacity.
-* `Cslib.DataStructure.Paging.lruFaults_one_eq_length_destutter`, `lruFaults_one_flatMap_le`:
-  run-compressed fault count at capacity `1`.
+* `Cslib.DataStructure.Paging.lruFaults_le_empty`,
+  `Cslib.DataStructure.Paging.lruFaults_one_eq_length_destutter`, `lruFaults_one_flatMap_le`:
+  warm-vs-cold initial-cache monotonicity and run-compressed fault count at capacity `1`.
 * `Cslib.DataStructure.Paging.card_sdiff_le_scheduleCost`: cold-miss lower bound for any valid
   offline schedule.
 * `Cslib.DataStructure.Paging.lruFaults_resource_augmented`,
@@ -301,20 +302,43 @@ theorem lruFaults_one_eq_length_destutter (reqs : List α) :
     simp only [lruFaults_cons, List.not_mem_nil, ↓reduceIte, lruNext, List.take_succ_cons,
       List.take_zero, List.destutter_cons', ← lruFaults_one_singleton a l, Nat.add_comm]
 
-private theorem lruFaults_one_le_empty {q : List α} (hq : q.length ≤ 1) (reqs : List α) :
-    lruFaults 1 q reqs ≤ lruFaults 1 [] reqs := by
-  cases reqs with
+private theorem lruNext_isPrefix (k : Nat) {q₁ q₂ : List α} (h : q₁ <+: q₂) (p : α) :
+    lruNext k q₁ p <+: lruNext k q₂ p := by
+  obtain ⟨suf, hsuf⟩ := h
+  subst hsuf
+  by_cases hp₁ : p ∈ q₁
+  · have hp₂ : p ∈ q₁ ++ suf := List.mem_append_left suf hp₁
+    simp only [lruNext, hp₁, hp₂, ↓reduceIte, List.erase_append_left suf hp₁]
+    exact ⟨suf, rfl⟩
+  · by_cases hps : p ∈ suf
+    · have hp₂ : p ∈ q₁ ++ suf := List.mem_append_right q₁ hps
+      simp only [lruNext, hp₁, hp₂, ↓reduceIte, List.erase_append_right suf hp₁]
+      exact ⟨(p :: q₁).drop k ++ suf.erase p,
+        by rw [← List.append_assoc, List.take_append_drop]; rfl⟩
+    · have hp₂ : p ∉ q₁ ++ suf := by simp [hp₁, hps]
+      simp only [lruNext, hp₁, hp₂, ↓reduceIte, ← List.cons_append, List.take_append]
+      exact ⟨suf.take (k - (p :: q₁).length), rfl⟩
+
+private theorem lruFaults_anti_prefix (k : Nat) {q₁ q₂ : List α} (h : q₁ <+: q₂) (reqs : List α) :
+    lruFaults k q₂ reqs ≤ lruFaults k q₁ reqs := by
+  induction reqs generalizing q₁ q₂ with
   | nil => exact le_rfl
-  | cons p ps =>
-    have hnext : lruNext 1 q p = [p] := by
-      rcases q with _ | ⟨a, _ | _⟩
-      · simp [lruNext]
-      · by_cases hpa : p = a <;> simp [lruNext, hpa]
-      · simp at hq
-    have hnext0 : lruNext 1 [] p = [p] := by simp [lruNext]
-    rw [lruFaults_cons, lruFaults_cons, hnext, hnext0]
-    simp only [List.not_mem_nil, ↓reduceIte]
-    split_ifs <;> omega
+  | cons p ps ih =>
+    simp only [lruFaults_cons]
+    have hstep : (if p ∈ q₂ then 0 else 1) ≤ (if p ∈ q₁ then 0 else 1) := by
+      by_cases h1 : p ∈ q₁
+      · have h2 : p ∈ q₂ := by
+          obtain ⟨suf, hsuf⟩ := h
+          exact hsuf ▸ List.mem_append_left suf h1
+        simp [h1, h2]
+      · split_ifs <;> omega
+    exact Nat.add_le_add hstep (ih (lruNext_isPrefix k h p))
+
+/-- Pre-loading an LRU recency list never increases total page faults relative to starting from an
+empty cache `[]`. -/
+theorem lruFaults_le_empty (k : Nat) (q reqs : List α) :
+    lruFaults k q reqs ≤ lruFaults k [] reqs :=
+  lruFaults_anti_prefix k ⟨q, List.nil_append q⟩ reqs
 
 /-- Capacity-`1` LRU faults are subadditive across `List.flatMap`. -/
 theorem lruFaults_one_flatMap_le {β : Type*} (xs : List β) (f : β → List α) :
@@ -323,8 +347,7 @@ theorem lruFaults_one_flatMap_le {β : Type*} (xs : List β) (f : β → List α
   | nil => simp
   | cons x xs ih =>
     simp only [List.flatMap_cons, lruFaults_append, List.map_cons, List.sum_cons]
-    have hlen : (lruRun 1 [] (f x)).length ≤ 1 := length_lruRun_le (Nat.zero_le 1) (f x)
-    exact Nat.add_le_add_left ((lruFaults_one_le_empty hlen _).trans ih) _
+    exact Nat.add_le_add_left ((lruFaults_le_empty 1 _ _).trans ih) _
 
 /-! ### LRU distinct-page prefix invariant and phase decomposition -/
 

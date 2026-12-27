@@ -59,14 +59,17 @@ associativity-hashing, or multilevel-hierarchy claims.
   `idealIOCost`.
 * `idealIOCost_le_length`, `card_sdiff_le_idealIOCost`, `card_toFinset_le_idealIOCost_empty`:
   upper length bound and cold-miss lower bound.
-* `idealIOCost_anti_init`, `idealIOCost_mono_cacheBlocks`, `idealIOCost_append_le`: monotonicity in
-  initial cache and cache capacity, and concatenation subadditivity.
-* `lruIOCost_empty_le_length_destutter`: run-compressed I/O upper bound valid for every `M ≥ B`.
+* `idealIOCost_anti_init`, `idealIOCost_mono_cacheBlocks`, `idealIOCost_append_le`,
+  `lruIOCost_le_empty`: monotonicity in initial cache and cache capacity, and concatenation
+  subadditivity.
+* `lruIOCost_le_length_destutter`: run-compressed I/O upper bound valid for every `M ≥ B` and
+  every initial LRU state.
 * `lruIOCost_empty_of_pairwise_le`, `idealIOCost_empty_of_pairwise_le`: exact optimality of LRU
   (and exact equality with distinct-block count) on monotone non-decreasing block sequences.
-* `card_toFinset_contiguousBlocks_eq_of_pos`, `lruIOCost_empty_contiguousBlocks_le`,
-  `lruIOCost_empty_contiguousBlocks_of_dvd`: at most `⌈len / B⌉ + 1` transfers for a contiguous
-  scan and exactly `⌈len / B⌉` for a block-aligned scan.
+* `card_toFinset_contiguousBlocks_eq_of_pos`, `lruIOCost_contiguousBlocks_le`,
+  `lruIOCost_contiguousBlocks_le_of_dvd`, `lruIOCost_empty_contiguousBlocks_of_dvd`: at most
+  `⌈len / B⌉ + 1` transfers for a contiguous scan and at most `⌈len / B⌉` (with equality from
+  `∅`) for a block-aligned scan.
 
 ## References
 
@@ -138,8 +141,12 @@ abbrev pagingProblem (P : Params) : Problem :=
 
 end Params
 
+attribute [scoped grind =] Params.cacheBlocks Params.doubleMem
+
+scoped grind_pattern Params.cacheBlocks_pos => P.cacheBlocks
+
 /-- Block index containing word address `addr` for block size `blockSize` (`addr / blockSize`). -/
-@[expose] def blockOf (blockSize addr : ℕ) : ℕ :=
+@[expose, scoped grind =] def blockOf (blockSize addr : ℕ) : ℕ :=
   addr / blockSize
 
 /-- Sequence of block indices visited by scanning the `len` consecutive word addresses
@@ -171,6 +178,11 @@ structure LRUState (P : Params) where
 instance (P : Params) : EmptyCollection (LRUState P) :=
   ⟨⟨[], List.nodup_nil, Nat.zero_le _⟩⟩
 
+/-- The empty LRU state has empty recency list `[]`. -/
+@[simp, scoped grind =]
+theorem LRUState.recency_empty (P : Params) : (∅ : LRUState P).recency = [] :=
+  rfl
+
 /-- Block transfers incurred by LRU from the supplied recency order. -/
 @[expose] def lruIOCost (P : Params) (s₀ : LRUState P) (reqs : List ℕ) : ℕ :=
   lruFaults P.cacheBlocks s₀.recency reqs
@@ -178,6 +190,12 @@ instance (P : Params) : EmptyCollection (LRUState P) :=
 /-- Cold-start transfer count. -/
 theorem lruIOCost_empty (P : Params) (reqs : List ℕ) :
     lruIOCost P ∅ reqs = lruFaults P.cacheBlocks [] reqs :=
+  rfl
+
+/-- Serving an empty block-request sequence incurs zero LRU block transfers. -/
+@[simp, scoped grind =]
+theorem lruIOCost_nil (P : Params) (s₀ : LRUState P) :
+    lruIOCost P s₀ [] = 0 :=
   rfl
 
 /-! ### Attainment, optimality, and basic properties of `idealIOCost` -/
@@ -359,12 +377,20 @@ theorem idealIOCost_append_le (P : Params) (s₀ : Finset ℕ) (reqs₁ reqs₂ 
   · rw [(idealIOCost_eq_top_iff P s₀ reqs₁).mpr hs₀, top_add]
     exact le_top
 
+/-- Warm-starting LRU from any valid `s₀ : LRUState P` never increases block transfers relative to
+cold-starting from `∅`. -/
+theorem lruIOCost_le_empty (P : Params) (s₀ : LRUState P) (reqs : List ℕ) :
+    lruIOCost P s₀ reqs ≤ lruIOCost P ∅ reqs :=
+  lruFaults_le_empty P.cacheBlocks s₀.recency reqs
+
 /-! ### Run-compression, monotone sequences, and contiguous scans -/
 
-/-- Even with arbitrary `M ≥ B` (as small as a single block), empty-cache LRU incurs at most
-`(reqs.destutter (· ≠ ·)).length` I/Os by collapsing consecutive identical block accesses. -/
-theorem lruIOCost_empty_le_length_destutter (P : Params) (reqs : List ℕ) :
-    lruIOCost P ∅ reqs ≤ (reqs.destutter (· ≠ ·)).length := by
+/-- Even with arbitrary `M ≥ B` (as small as a single block) and any initial cache `s₀`, LRU incurs
+at most `(reqs.destutter (· ≠ ·)).length` I/Os by collapsing consecutive identical block
+accesses. -/
+theorem lruIOCost_le_length_destutter (P : Params) (s₀ : LRUState P) (reqs : List ℕ) :
+    lruIOCost P s₀ reqs ≤ (reqs.destutter (· ≠ ·)).length := by
+  refine (lruIOCost_le_empty P s₀ reqs).trans ?_
   rw [lruIOCost_empty, ← lruFaults_one_eq_length_destutter]
   exact lruFaults_empty_mono_cap P.cacheBlocks_pos reqs
 
@@ -396,7 +422,7 @@ theorem lruIOCost_empty_of_pairwise_le (P : Params) {reqs : List ℕ}
     (h : reqs.Pairwise (· ≤ ·)) :
     lruIOCost P ∅ reqs = reqs.toFinset.card := by
   have hle : lruIOCost P ∅ reqs ≤ reqs.toFinset.card := by
-    refine (lruIOCost_empty_le_length_destutter P reqs).trans ?_
+    refine (lruIOCost_le_length_destutter P ∅ reqs).trans ?_
     rw [← List.toFinset_card_of_nodup (nodup_destutter_ne_of_pairwise_le h)]
     exact Finset.card_le_card fun x hx =>
       List.mem_toFinset.mpr
@@ -498,11 +524,12 @@ theorem card_toFinset_contiguousBlocks_of_dvd {blockSize base len : ℕ} (hB : 0
     have h2 : m + 1 + blockSize - 1 = m + blockSize := by omega
     rw [h2, Nat.add_div_right m hB]
 
-/-- Empty-cache LRU I/O count for a contiguous scan of `len` words is at most `⌈len / B⌉ + 1`
-(for any `P : Params`, even a single-block cache). -/
-theorem lruIOCost_empty_contiguousBlocks_le (P : Params) (base len : ℕ) :
-    lruIOCost P ∅ (contiguousBlocks P.blockSize base len) ≤
+/-- LRU I/O count from any initial cache `s₀` for a contiguous scan of `len` words is at most
+`⌈len / B⌉ + 1` (for any `P : Params`, even a single-block cache). -/
+theorem lruIOCost_contiguousBlocks_le (P : Params) (s₀ : LRUState P) (base len : ℕ) :
+    lruIOCost P s₀ (contiguousBlocks P.blockSize base len) ≤
       (len + P.blockSize - 1) / P.blockSize + 1 := by
+  refine (lruIOCost_le_empty P s₀ _).trans ?_
   rw [lruIOCost_empty_of_pairwise_le P (pairwise_le_contiguousBlocks P.blockSize base len)]
   exact card_toFinset_contiguousBlocks_le P.blockSize_pos
 
@@ -514,5 +541,13 @@ theorem lruIOCost_empty_contiguousBlocks_of_dvd (P : Params) {base : ℕ}
       (len + P.blockSize - 1) / P.blockSize := by
   rw [lruIOCost_empty_of_pairwise_le P (pairwise_le_contiguousBlocks P.blockSize base len)]
   exact card_toFinset_contiguousBlocks_of_dvd P.blockSize_pos hdvd
+
+/-- LRU I/O count from any initial cache `s₀` for a block-aligned contiguous scan
+(`P.blockSize ∣ base`) is at most `⌈len / B⌉`. -/
+theorem lruIOCost_contiguousBlocks_le_of_dvd (P : Params) (s₀ : LRUState P) {base : ℕ}
+    (hdvd : P.blockSize ∣ base) (len : ℕ) :
+    lruIOCost P s₀ (contiguousBlocks P.blockSize base len) ≤
+      (len + P.blockSize - 1) / P.blockSize :=
+  (lruIOCost_le_empty P s₀ _).trans_eq (lruIOCost_empty_contiguousBlocks_of_dvd P hdvd len)
 
 end Cslib.ExternalMemory

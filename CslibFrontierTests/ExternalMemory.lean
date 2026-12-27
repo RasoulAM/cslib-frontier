@@ -26,8 +26,16 @@ Kernel-checked boundary witnesses and concrete evaluations for:
    (`M = B = 4`) external-memory I/O (`3 = ⌈6 / 4⌉ + 1`) certification of `Scan.scanProgram`.
 4. Concrete `eval`, `queryTrace`, `rangeVisits`, `IsWF`, `DenotesRanked`, and exact `lruIOCost`
    evaluations for B-tree `lookupR`, `minR`, `maxR`, `rankR`, and `rangeR` on a well-formed
-   minimum-degree `t = 3` B-tree under both single-block and block-aligned word layouts.
-5. Boundary witnesses for `idealIOCost : ℕ∞`: an oversized initial cache (`cacheBlocks = 1`,
+   minimum-degree `t = 3` B-tree under single-block, 4-word, and realistic 18-word (`6 * t`)
+   aligned and warm-cache word layouts, plus a height-2 `t = 6`, `N = 35` full-range boundary
+   counterexample where 1-block parent-rereading incurs `12 > 11` misses (strictly exceeding
+   `Cslib.ExternalMemory.rangeR_lruIOCost_le_log`'s RHS bound `11`) versus `7 <= 11` at
+   `cacheBlocks = 2`.
+5. Tall-cache threshold counterexample (`B = 4` column scan of a `4 x 4` row-major tile):
+   `M = B^2 = 16` (`cacheBlocks = 4`) achieves `lruIOCost = idealIOCost = 4`, whereas one block
+   below tall-cache at `M = 12 < B^2` (`cacheBlocks = 3`) thrashes to `lruIOCost = 16` and
+   `idealIOCost = 8`.
+6. Boundary witnesses for `idealIOCost : ℕ∞`: an oversized initial cache (`cacheBlocks = 1`,
    `s₀ = {0, 1}`) evaluates to `⊤` on both nonempty request lists and `[]`, contrasted with a
    valid initial cache `s₀ = {0}` yielding finite costs `0` (on `[]` and hits) and `1` (on a miss).
 -/
@@ -39,6 +47,7 @@ namespace CslibFrontierTests.ExternalMemory
 open PFunctor.FreeM Cslib.DataStructure Cslib.DataStructure.Online Cslib.DataStructure.Paging
 open Cslib.DataStructure.BTree Cslib.DataStructure.BTree.NodeAccess
 open Cslib.WordRAM Cslib.ExternalMemory Cslib.ExternalMemory.Scan
+open scoped Cslib.ExternalMemory
 
 /-! ### Block mapping and aligned vs unaligned scan boundaries -/
 
@@ -58,6 +67,19 @@ example :
 def paramsNonDiv : Params := ⟨5, 3, by decide, by decide⟩
 
 example : blockOf 4 3 = 0 ∧ blockOf 4 4 = 1 ∧ blockOf 4 8 = 2 := by decide
+
+/-- Automation check exercising `@[simp] lruIOCost_nil`, `@[simp] LRUState.recency_empty`, and
+`scoped grind` rules on `Params.cacheBlocks`, `Params.doubleMem`, `Params.cacheBlocks_pos`, and
+`blockOf`. -/
+example (P : Params) (s₀ : LRUState P) :
+    lruIOCost P s₀ [] = 0 ∧
+      (∅ : LRUState P).recency = [] ∧
+      P.cacheBlocks = P.memSize / P.blockSize ∧
+      0 < P.cacheBlocks ∧
+      P.doubleMem.blockSize = P.blockSize ∧
+      blockOf 4 11 = 11 / 4 ∧
+      lruIOCost paramsOneBlock ∅ [0, 0, 1] = 2 := by
+  refine ⟨by simp, by simp, by grind, by grind, by grind, by grind, by decide⟩
 
 example : contiguousBlocks 4 3 6 = [0, 1, 1, 1, 1, 2] := by decide
 
@@ -133,6 +155,124 @@ example :
   · rw [lruIOCost_empty]; decide
   · exact le_trans (ENat.natCast_le_natCast.mpr (by decide : 3 ≤ cycleReqs.toFinset.card))
       (card_toFinset_le_idealIOCost_empty paramsNonDiv cycleReqs)
+
+/-! ### Tall-cache threshold counterexample (`M = B^2` vs `M < B^2` on a `4 x 4` tile) -/
+
+/-- Tall-cache hierarchy at `B = 4` (`M = B^2 = 16`, `cacheBlocks = 4 = B`). -/
+private def paramsTall4 : Params := ⟨16, 4, by decide, by decide⟩
+
+/-- One block below the tall-cache threshold at `B = 4` (`M = 12 < B^2`,
+`cacheBlocks = 3 = B - 1`). -/
+private def paramsShort4 : Params := ⟨12, 4, by decide, by decide⟩
+
+/-- Column-by-column scan of a `4 x 4` row-major tile (`B = 4`), cycling through row blocks `0..3`
+four times (`16` word reads). -/
+private def tileColReqs : List ℕ :=
+  [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]
+
+/-- Optimal 8-miss offline schedule for `paramsShort4` (`cacheBlocks = 3`) on `tileColReqs`. -/
+private def tileColOptStates : List (Finset ℕ) :=
+  [ {0}, {0, 1}, {0, 1, 2}, {0, 1, 3},
+    {0, 1, 3}, {0, 1, 3}, {0, 2, 3}, {0, 2, 3},
+    {0, 2, 3}, {1, 2, 3}, {1, 2, 3}, {1, 2, 3},
+    {0, 1, 2}, {0, 1, 2}, {0, 1, 2}, {0, 1, 3} ]
+
+private theorem validSchedule_tileColOptStates :
+    paramsShort4.pagingProblem.ValidSchedule ∅ tileColReqs tileColOptStates := by
+  iterate 16 refine ⟨⟨by decide, by decide, by decide, by decide⟩, ?_⟩
+  trivial
+
+private theorem mem_finalState_snoc {k : ℕ} {s : Finset ℕ} {xs : List ℕ} {q : ℕ}
+    {ss : List (Finset ℕ)} (hv : (problem ℕ k).ValidSchedule s (xs ++ [q]) ss) :
+    q ∈ (problem ℕ k).finalState s ss := by
+  obtain ⟨ss₁, ss₂, rfl, _, hv₂, _⟩ := validSchedule_split hv
+  cases ss₂ with
+  | nil => cases hv₂
+  | cons s' rest =>
+    cases rest with
+    | nil =>
+      rw [Problem.finalState_append]
+      exact hv₂.1.2.2.1
+    | cons _ _ => cases hv₂.2
+
+private theorem one_le_scheduleCost_of_mem_notMem {s : Finset ℕ} {p : ℕ} {ws : List ℕ}
+    {ss : List (Finset ℕ)} (hs : s.card ≤ 3) (hps : p ∈ s) (hpw : p ∉ ws.toFinset)
+    (hcard : ws.toFinset.card = 3) (hv : (problem ℕ 3).ValidSchedule s ws ss) :
+    1 ≤ (problem ℕ 3).scheduleCost s ws ss := by
+  have hopt := card_sdiff_le_scheduleCost hv
+  have hsub : (insert p ws.toFinset).card ≤ (ws.toFinset \ s).card + s.card := by
+    have h1 : insert p ws.toFinset ⊆ (ws.toFinset \ s) ∪ s := fun x hx => by
+      rcases Finset.mem_insert.mp hx with rfl | hxw
+      · exact Finset.mem_union_right _ hps
+      · by_cases hxs : x ∈ s
+        · exact Finset.mem_union_right _ hxs
+        · exact Finset.mem_union_left _ (Finset.mem_sdiff.mpr ⟨hxw, hxs⟩)
+    exact (Finset.card_le_card h1).trans (Finset.card_union_le _ _)
+  rw [Finset.card_insert_of_notMem hpw, hcard] at hsub
+  omega
+
+private theorem peel_phase3 {s : Finset ℕ} {p a b c : ℕ} {ys : List ℕ}
+    {ss : List (Finset ℕ)} (hs : s.card ≤ 3) (hps : p ∈ s)
+    (hpw : p ∉ ([a, b, c] : List ℕ).toFinset)
+    (hcard : ([a, b, c] : List ℕ).toFinset.card = 3)
+    (hv : (problem ℕ 3).ValidSchedule s ([a, b, c] ++ ys) ss) :
+    ∃ s' ss', s'.card ≤ 3 ∧ c ∈ s' ∧ (problem ℕ 3).ValidSchedule s' ys ss' ∧
+      1 + (problem ℕ 3).scheduleCost s' ys ss' ≤
+        (problem ℕ 3).scheduleCost s ([a, b, c] ++ ys) ss := by
+  obtain ⟨ss₁, ss₂, _, hv₁, hv₂, hcost⟩ := validSchedule_split hv
+  refine ⟨_, ss₂, validCache_finalState hs hv₁,
+    mem_finalState_snoc (xs := [a, b]) hv₁, hv₂, ?_⟩
+  have h1 := one_le_scheduleCost_of_mem_notMem hs hps hpw hcard hv₁
+  omega
+
+private theorem eight_le_scheduleCost_tileColReqs {states : List (Finset ℕ)}
+    (hv : paramsShort4.pagingProblem.ValidSchedule ∅ tileColReqs states) :
+    8 ≤ paramsShort4.pagingProblem.scheduleCost ∅ tileColReqs states := by
+  change (problem ℕ 3).ValidSchedule ∅
+    ([0, 1, 2, 3] ++ ([0, 1, 2] ++ ([3, 0, 1] ++ ([2, 3, 0] ++ [1, 2, 3])))) states at hv
+  obtain ⟨ss₀, ss₁, _, hv₀, hv₁, hcost₀⟩ := validSchedule_split hv
+  have h0 : 4 ≤ (problem ℕ 3).scheduleCost ∅ [0, 1, 2, 3] ss₀ :=
+    le_trans (by decide : 4 ≤ ([0, 1, 2, 3] : List ℕ).toFinset.card)
+      (by simpa only [Finset.sdiff_empty] using card_sdiff_le_scheduleCost hv₀)
+  have hs₁ : ((problem ℕ 3).finalState ∅ ss₀).card ≤ 3 :=
+    validCache_finalState (validCache_empty 3) hv₀
+  have hm₁ : 3 ∈ (problem ℕ 3).finalState ∅ ss₀ :=
+    mem_finalState_snoc (xs := [0, 1, 2]) hv₀
+  obtain ⟨s₂, ss₂, hs₂, hm₂, hv₂, h1⟩ := peel_phase3 hs₁ hm₁ (by decide) (by decide) hv₁
+  obtain ⟨s₃, ss₃, hs₃, hm₃, hv₃, h2⟩ := peel_phase3 hs₂ hm₂ (by decide) (by decide) hv₂
+  obtain ⟨s₄, ss₄, hs₄, hm₄, hv₄, h3⟩ := peel_phase3 hs₃ hm₃ (by decide) (by decide) hv₃
+  have h4 := one_le_scheduleCost_of_mem_notMem hs₄ hm₄ (by decide) (by decide) hv₄
+  change 8 ≤ (problem ℕ 3).scheduleCost ∅
+    ([0, 1, 2, 3] ++ ([0, 1, 2] ++ ([3, 0, 1] ++ ([2, 3, 0] ++ [1, 2, 3])))) states
+  omega
+
+/-- **Tall-cache boundary witness (`M = B^2` vs `M < B^2` at `B = 4`):**
+scanning a `4 x 4` row-major tile column-by-column incurs `lruIOCost = idealIOCost = 4` (`1` miss
+per row block) when `M = B^2 = 16` (`cacheBlocks = 4`), whereas dropping by one block to
+`M = 12 < B^2` (`cacheBlocks = 3`) thrashes LRU to `16` misses (`4x` blowup, `1` miss per word) and
+forces even clairvoyant replacement to incur `idealIOCost = 8` (`2x` blowup). -/
+example :
+    lruIOCost paramsTall4 ∅ tileColReqs = 4 ∧
+      idealIOCost paramsTall4 ∅ tileColReqs = 4 ∧
+      lruIOCost paramsShort4 ∅ tileColReqs = 16 ∧
+      idealIOCost paramsShort4 ∅ tileColReqs = 8 := by
+  have hlru_tall : lruIOCost paramsTall4 ∅ tileColReqs = 4 := by decide
+  have hid_tall : idealIOCost paramsTall4 ∅ tileColReqs = 4 := by
+    refine le_antisymm ?_ ?_
+    · exact (idealIOCost_le_lruIOCost paramsTall4 ∅ tileColReqs).trans_eq
+        (congrArg Nat.cast hlru_tall)
+    · exact le_trans (ENat.natCast_le_natCast.mpr (by decide : 4 ≤ tileColReqs.toFinset.card))
+        (card_toFinset_le_idealIOCost_empty paramsTall4 tileColReqs)
+  have hlru_short : lruIOCost paramsShort4 ∅ tileColReqs = 16 := by decide
+  have hid_short : idealIOCost paramsShort4 ∅ tileColReqs = 8 := by
+    refine le_antisymm ?_ ?_
+    · exact (idealIOCost_le_of_validSchedule (validCache_empty _)
+        validSchedule_tileColOptStates).trans (ENat.natCast_le_natCast.mpr (by decide))
+    · obtain ⟨states, hv, hcost⟩ :=
+        exists_validSchedule_idealIOCost paramsShort4 (validCache_empty _) tileColReqs
+      rw [← hcost]
+      exact ENat.natCast_le_natCast.mpr (eight_le_scheduleCost_tileColReqs hv)
+  exact ⟨hlru_tall, hid_tall, hlru_short, hid_short⟩
 
 /-! ### Certified Word-RAM linear scan witness -/
 
@@ -293,7 +433,150 @@ example :
         (oracleBlockTrace btree3Store (fun h => [h]) (rangeR 2 2 9 (some 0))) = 4 ∧
       lruIOCost paramsOneBlock ∅ [0, 1, 0, 2, 0, 3] = 6 ∧
       lruIOCost paramsTwoBlocks ∅ [0, 1, 0, 2, 0, 3] = 4 := by
-  refine ⟨by decide, ?_, ?_, ?_⟩ <;> (rw [lruIOCost_empty]; decide)
+  exact ⟨by decide, by decide, by decide, by decide⟩
+
+/-! ### Realistic 18-word (`6 * t`) node-stride word layout and warm-cache composition -/
+
+/-- Single-block cache at realistic `t = 3` Word-RAM arena stride (`B = 6 * 3 = 18` words, matching
+`BTree.WordRAM.nodeStride 3 = 18`). -/
+private def paramsNode18 : Params := ⟨18, 18, by decide, by decide⟩
+
+/-- Two-block cache at 18-word node stride (`M = 36, B = 18`, `cacheBlocks = 2`). -/
+private def paramsTwoNodes18 : Params := ⟨36, 18, by decide, by decide⟩
+
+/-- Realistic 18-word (`6 * t` at `t = 3`) `wordLayoutBlockTrace` evaluation and warm-cache
+bounds:
+* aligned `addr h = 18 * h`, `words h = 18` incurs `4` misses from `∅` on `paramsNode18`, and drops
+  to `2` misses (`<= 4`) on `paramsTwoNodes18` when warm-started with root and child blocks `[0, 1]`
+  (exercising `rangeR_wordLayout_lruIOCost_le_log` and `lruIOCost_le_empty`),
+* unaligned `addr h = 18 * h + 6`, `words h = 18` satisfies `lruIOCost_wordLayoutBlockTrace_le`
+  from a warm cache (`<= (1 + 1) * 4 = 8`),
+* warm-cache `lruIOCost_le_length_destutter`, `lruIOCost_contiguousBlocks_le`,
+  `lruIOCost_contiguousBlocks_le_of_dvd`, and fuel-truncated `lookupR_lruIOCost_le_log` at
+  `fuel = 0` (`< sampleBTree3.height`) all hold cleanly. -/
+example :
+    lruIOCost paramsNode18 ∅
+        (wordLayoutBlockTrace 18 btree3Store (fun h => 18 * h) (fun _ => 18)
+          (rangeR 2 2 9 (some 0))) = 4 ∧
+      lruIOCost paramsTwoNodes18 ⟨[0, 1], by decide, by decide⟩
+        (wordLayoutBlockTrace 18 btree3Store (fun h => 18 * h) (fun _ => 18)
+          (rangeR 2 2 9 (some 0))) = 2 ∧
+      lruIOCost paramsTwoNodes18 ⟨[0, 1], by decide, by decide⟩
+        (wordLayoutBlockTrace 18 btree3Store (fun h => 18 * h) (fun _ => 18)
+          (rangeR 2 2 9 (some 0))) ≤
+        1 * (2 * (Nat.log 3 ((sampleBTree3.size + 1) / 2) + 1) +
+          (BTree.range 2 9 sampleBTree3).length / (3 - 1)) ∧
+      lruIOCost paramsTwoNodes18 ⟨[0, 1], by decide, by decide⟩
+        (wordLayoutBlockTrace 18 btree3Store (fun h => 18 * h + 6) (fun _ => 18)
+          (rangeR 2 2 9 (some 0))) ≤
+        (1 + 1) * countQueries btree3Store (rangeR 2 2 9 (some 0)) ∧
+      lruIOCost paramsTwoBlocks ⟨[1, 2], by decide, by decide⟩ [1, 1, 2, 2, 3, 3] ≤
+        (([1, 1, 2, 2, 3, 3] : List ℕ).destutter (· ≠ ·)).length ∧
+      lruIOCost paramsTwoBlocks ⟨[1, 2], by decide, by decide⟩ (contiguousBlocks 4 3 6) ≤
+        (6 + 4 - 1) / 4 + 1 ∧
+      lruIOCost paramsTwoBlocks ⟨[2, 3], by decide, by decide⟩ (contiguousBlocks 4 8 6) ≤
+        (6 + 4 - 1) / 4 ∧
+      lruIOCost paramsOneBlock ∅
+        (oracleBlockTrace btree3Store (fun h => [h]) (lookupR 0 6 (some 0))) ≤
+        1 * (Nat.log 3 ((sampleBTree3.size + 1) / 2) + 1) := by
+  have hwf : IsWF 3 sampleBTree3 := by decide
+  have hd : Denotes btree3Store (some 0) sampleBTree3 := denotesRanked_btree3.toDenotes
+  exact ⟨by decide, by decide,
+    rangeR_wordLayout_lruIOCost_le_log paramsTwoNodes18 _ hwf hd
+      (fun h => ⟨h, rfl⟩) (fun _ => by decide) 2 9,
+    lruIOCost_wordLayoutBlockTrace_le paramsTwoNodes18 _ btree3Store
+      (fun h => 18 * h + 6) (fun _ => 18) (c := 1) (fun _ => by decide) _,
+    lruIOCost_le_length_destutter paramsTwoBlocks _ _,
+    lruIOCost_contiguousBlocks_le paramsTwoBlocks _ 3 6,
+    lruIOCost_contiguousBlocks_le_of_dvd paramsTwoBlocks _ (by decide) 6,
+    lookupR_lruIOCost_le_log paramsOneBlock ∅ hwf hd (c := 1) (fun _ => le_rfl) 6⟩
+
+/-! ### Height-2 `t = 6` parent-reread counterexample violating `rangeR_lruIOCost_le_log` -/
+
+private def leaf5 (a : ℕ) : BTree ℕ Unit :=
+  .node .leaf
+    [(a, (), .leaf), (a + 1, (), .leaf), (a + 2, (), .leaf),
+     (a + 3, (), .leaf), (a + 4, (), .leaf)]
+
+/-- Well-formed height-2 B-tree of minimum degree `t = 6` with `5` root keys and `6` leaf children
+holding `5 = t - 1` keys each (`size = 35`). -/
+private def sampleBTree6 : BTree ℕ Unit :=
+  .node (leaf5 1)
+    [ (6, (), leaf5 7),
+      (12, (), leaf5 13),
+      (18, (), leaf5 19),
+      (24, (), leaf5 25),
+      (30, (), leaf5 31) ]
+
+private def leaf5View (a : ℕ) : NodeView ℕ Unit ℕ :=
+  ⟨none, [⟨a, (), none⟩, ⟨a + 1, (), none⟩, ⟨a + 2, (), none⟩,
+    ⟨a + 3, (), none⟩, ⟨a + 4, (), none⟩]⟩
+
+private def btree6Store : Store ℕ Unit ℕ
+  | 0 => ⟨some 1, [⟨6, (), some 2⟩, ⟨12, (), some 3⟩, ⟨18, (), some 4⟩,
+    ⟨24, (), some 5⟩, ⟨30, (), some 6⟩]⟩
+  | 1 => leaf5View 1
+  | 2 => leaf5View 7
+  | 3 => leaf5View 13
+  | 4 => leaf5View 19
+  | 5 => leaf5View 25
+  | 6 => leaf5View 31
+  | _ => ⟨none, []⟩
+
+private theorem denotes_leaf5 {h a : ℕ} (heq : btree6Store h = leaf5View a) :
+    Denotes btree6Store (some h) (leaf5 a) := by
+  simp only [leaf5, leaf5View, denotes_some_node_iff, heq, denotesRest_cons_cons_iff,
+    denotesRest_nil_nil, denotes_none_leaf, and_self]
+
+private theorem denotes_btree6 : Denotes btree6Store (some 0) sampleBTree6 := by
+  rw [sampleBTree6, denotes_some_node_iff]
+  change Denotes btree6Store (some 1) (leaf5 1) ∧
+    DenotesRest btree6Store
+      [⟨6, (), some 2⟩, ⟨12, (), some 3⟩, ⟨18, (), some 4⟩, ⟨24, (), some 5⟩, ⟨30, (), some 6⟩] _
+  simp only [denotesRest_cons_cons_iff, denotesRest_nil_nil, true_and, and_true]
+  exact ⟨denotes_leaf5 rfl, denotes_leaf5 rfl, denotes_leaf5 rfl,
+    denotes_leaf5 rfl, denotes_leaf5 rfl, denotes_leaf5 rfl⟩
+
+/-- Parent-re-reading block trace on `sampleBTree6` when a true 1-block bounded-register machine
+cannot retain root page `0` across child visits `1..6`. -/
+private def parentRereadTrace6 : List ℕ :=
+  [0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6]
+
+/-- **Bound-violating 1-block parent-reread boundary witness (`t = 6, N = 35, K = 35`):**
+`Cslib.ExternalMemory.rangeR_lruIOCost_le_log` at `c = 1` bounds `oracleBlockTrace` misses on
+`sampleBTree6` by `1 * (2 * (Nat.log 6 18 + 1) + 35 / 5) = 11` (attaining `7` misses because root
+`0` is held in the uncharged `PFunctor.FreeM` continuation). By contrast, a 1-block
+bounded-register machine that must re-read root `0` between child visits (`parentRereadTrace6`)
+incurs `12 > 11` misses on `paramsOneBlock` (`cacheBlocks = 1`), strictly violating the
+`oracleBlockTrace` bound unless either `cacheBlocks >= 2` (`7 <= 11` misses on `paramsTwoBlocks`)
+or horizontal leaf links eliminate parent re-reads (`7` misses on `[0, 1, 2, 3, 4, 5, 6]`). -/
+example :
+    IsWF 6 sampleBTree6 ∧
+      Denotes btree6Store (some 0) sampleBTree6 ∧
+      sampleBTree6.size = 35 ∧
+      1 * (2 * (Nat.log 6 ((sampleBTree6.size + 1) / 2) + 1) +
+        (BTree.range 1 35 sampleBTree6).length / (6 - 1)) = 11 ∧
+      queryTrace btree6Store (rangeR 2 1 35 (some 0)) = [0, 1, 2, 3, 4, 5, 6] ∧
+      lruIOCost paramsOneBlock ∅
+        (oracleBlockTrace btree6Store (fun h => [h]) (rangeR 2 1 35 (some 0))) = 7 ∧
+      lruIOCost paramsOneBlock ∅ parentRereadTrace6 = 12 ∧
+      1 * (2 * (Nat.log 6 ((sampleBTree6.size + 1) / 2) + 1) +
+        (BTree.range 1 35 sampleBTree6).length / (6 - 1)) <
+        lruIOCost paramsOneBlock ∅ parentRereadTrace6 ∧
+      lruIOCost paramsTwoBlocks ∅ parentRereadTrace6 = 7 := by
+  have hf : sampleBTree6.height ≤ 2 := by decide
+  have hlen : (BTree.range 1 35 sampleBTree6).length = 35 := by
+    rw [← eval_rangeR denotes_btree6 hf 1 35]
+    decide
+  have hsz : sampleBTree6.size = 35 := by decide
+  have hrhs :
+      1 * (2 * (Nat.log 6 ((sampleBTree6.size + 1) / 2) + 1) +
+        (BTree.range 1 35 sampleBTree6).length / (6 - 1)) = 11 := by
+    rw [hsz, hlen]
+    decide
+  refine ⟨by decide, denotes_btree6, hsz, hrhs, by decide, by decide, by decide, ?_, by decide⟩
+  rw [hrhs]
+  decide
 
 /-! ### Oversized initial cache boundary (`idealIOCost = ⊤`) vs. valid cache -/
 

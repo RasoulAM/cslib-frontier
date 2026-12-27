@@ -103,6 +103,7 @@ increments `idx`. Takes 4 instructions and emits 1 read probe. -/
   (List.range length).map fun j => Probe.read (baseAddr + j) (mem (baseAddr + j))
 
 /-- The block sequence of `scanTrace` is precisely `contiguousBlocks`. -/
+@[simp]
 theorem traceBlocks_scanTrace (blockSize : ℕ) (mem : ℕ → ℕ) (baseAddr length : ℕ) :
     traceBlocks blockSize (scanTrace mem baseAddr length) =
       contiguousBlocks blockSize baseAddr length := by
@@ -237,7 +238,7 @@ theorem scanProgram_spec {w : ℕ} (x : Data 7)
   rw [traceBlocks_scanTrace]
   have hmono := pairwise_le_contiguousBlocks P.blockSize (x.regs base) (x.regs len)
   exact ⟨by rw [idealIOCost_empty_of_pairwise_le P hmono, lruIOCost_empty_of_pairwise_le P hmono],
-    lruIOCost_empty_contiguousBlocks_le P (x.regs base) (x.regs len),
+    lruIOCost_contiguousBlocks_le P ∅ (x.regs base) (x.regs len),
     fun hdvd => lruIOCost_empty_contiguousBlocks_of_dvd P hdvd (x.regs len)⟩
 
 end Cslib.ExternalMemory.Scan
