@@ -3618,7 +3618,7 @@ Ka Wong Chong, Yijie Han and Tak Wah Lam.
 "Concurrent threads and optimal parallel minimum spanning trees algorithm."
 *Journal of the ACM* 48(2), 297–323, 2001 (bibliography key `ChongHanLam2001`).
 DOI: [10.1145/375827.375847](https://doi.org/10.1145/375827.375847).
-§2 (pp. 300–302), §3.2 (pp. 303–304), §3.3 (pp. 304–305), §4 (pp. 305–307), §5 (pp. 307–317) and the Appendix (pp. 320–321) of the journal version were checked against the development below.
+§2 (pp. 300–302), §3.2 (pp. 303–304), §3.3 (pp. 304–305), §4 (pp. 305–307), §5 (pp. 307–317), the proof of Lemma 6.1 (p. 318) and the Appendix (pp. 320–321) of the journal version were checked against the development below.
 [LightestLeavingEdge.lean](../CslibFrontier/Foundations/Combinatorics/Multigraph/LightestLeavingEdge.lean) formalizes their graph statements: Lemmas 2.1 and 2.2 (p. 300), the stages of procedure Iterative-MST and their invariant (p. 301), Lemma 2.3 (p. 302) and the Claim of the Appendix (p. 320).
 The results are stated for multigraphs that need not be connected, Lemma 2.3 for a vertex subset of a tree where the paper has a connected subtree, and the Claim both for connections in the graph and for connections by the tree's own edges.
 [Requirements.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Requirements.lean) formalizes §4: the requirements R1 to R5 on the lists of a thread (pp. 305 and 307), Lemma 4.1 (p. 306), the summary that lists of length one report a stage (p. 307), and the lists of Phase 0 (p. 305).
@@ -3630,7 +3630,9 @@ The length bound of step 1(b) is a parameter that is at least the paper's bound,
 [CircularLists.lean](../CslibFrontier/Foundations/Combinatorics/Multigraph/CircularLists.lean) formalizes the merging of §3.3 (p. 304, Figure 3 on p. 305) for lists given as the cycles of a permutation of entries: if every edge of a forest and its mate exchange their successors, the resulting lists are those of the trees of the forest.
 It states the merge for lists that may have been merged before, and for finitely many stored entries.
 The paper states the merge by an example, without proof, and credits the technique to Tarjan and Vishkin [1985] (p. 304).
-Not formalized: the running times stated in §2 (p. 301), the supersteps at which the phases of §3.2 run, the pointers and the `O(1)` time of the merging of §3.3 with its remark on missing mates, and the time and processor bounds of §6.
+[Stored.lean](../CslibFrontier/Algorithms/Lean/ChongHanLam/Stored.lean) applies it to the lists of a thread, kept as circular lists of entries (the circular linked lists of §4, p. 305): the merging of step 1(a) of procedure Thread i (p. 317) is one such exchange when the merged edges close no circuit, and the entries that survive a phase, each linked to the next larger survivor of its merged list, are the lists after the phase.
+The order in which the survivors are linked is a choice of this development; the paper leaves the relinking to standard list techniques (proof of Lemma 6.1, p. 318).
+Not formalized: the running times stated in §2 (p. 301), the supersteps at which the phases of §3.2 run, the pointers and the `O(1)` time of the merging of §3.3 with its remark on missing mates, that the edges merged in a phase close no circuit, and the time and processor bounds of §6.
 Cited in [SpanningForestAndPRAM.lean](../CslibFrontier/Computability/Circuit/Boolean/UniformNC/SpanningForestAndPRAM.lean) as context for the intermediate `O(log n)`-round parallel pointer-jumping forest-flattening step (Chong–Han–Lam's `O(log n)`-time `EREW` PRAM optimal MST algorithm is not formalized there).
 
 <a id="choukumarsolomon2019"></a>
@@ -10484,6 +10486,19 @@ For Tribes the maximal choice of the number of tribes bounds this cost by the or
 Thus the balanced function has at most twice each original influence, at most `12 ln(n)/n` for width at least two by [TribesInfluence](../CslibFrontier/Foundations/BooleanAnalysis/TribesInfluence.lean).
 Width one gives a one-bit function, for which the exact balance and factor-two comparison still apply.
 Separately, [KKL](../CslibFrontier/Foundations/BooleanAnalysis/KahnKalaiLinial.lean) and [equality of influences under transitive symmetry](../CslibFrontier/Foundations/BooleanAnalysis/TransitiveSymmetric.lean) give total influence at least `Var[f] ln(n)/4` on every nonempty cube of dimension `n`.
+§4.2, pp. 96–97, Definition 4.11 and Propositions 4.12–4.13.
+[TribesAsymptotics](../CslibFrontier/Foundations/BooleanAnalysis/TribesAsymptotics.lean) takes the maximal tribe count `s = tribesSize w` from [Tribes](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean) and writes the input length as `n = s w`.
+At every width, including zero, the deficit of `s` from `(ln 2) 2^w` lies between `1/4` and `1 + ln 2`, so the deficit of the length from `(ln 2) w 2^w` lies between `w/4` and `(1 + ln 2) w`.
+As the width tends to infinity, the ratio of successive lengths tends to two, `w − log₂ n + log₂(ln n)` tends to zero and `n/(2^w ln n)` tends to one.
+For every positive width the true probability lies between `1/2 − ln(n)/n` and `1/2`.
+At width one it is exactly `1/2`.
+The constants in these bounds are ours.
+The exact formulas from [TribesInfluence](../CslibFrontier/Foundations/BooleanAnalysis/TribesInfluence.lean) then give the sharp equivalents `ln(n)/n` uniformly over coordinates and `ln n` for total influence.
+§4.6, p. 109, Exercise 4.14.
+[Propositional/Tribes](../CslibFrontier/Logics/Propositional/Tribes.lean) proves the exact CNF size `w^s` of [Tribes](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean) for arbitrary width `w` and tribe count `s`, counting clauses as in Definition 4.4.
+Each choice of one variable per tribe gives a false input by setting just those variables to false.
+The pointwise OR of two distinct such inputs satisfies Tribes, so the [subcube bound](../CslibFrontier/Logics/Propositional/DNF/Separation.lean) applied to the negated CNF forces distinct clauses.
+The matching upper bound uses one clause of positive literals per choice.
 §4.2, p. 97, Proposition 4.14: indexing coefficients by the intersections of `T` with the tribes, `Tribes_{w,s}` (with `−1` as True) has coefficient `2(1 − 2^(−w))^s − 1` on the empty set and `2(−1)^(k+|T|) 2^(−kw) (1 − 2^(−w))^(s−k)` when `T` meets `k > 0` tribes; its proof is Exercise 4.6 (§4.6, p. 108).
 [Tribes](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean) proves both cases (`fourierCoeff_signVal_tribes_empty`, `fourierCoeff_signVal_tribes_of_ne_empty`) for `tribes` read as signs, whose `true` is the book's True.
 §2.6, p. 61, Exercise 2.2 (majority, AND, OR, `±χᵢ` and `±1` are linear threshold functions), Exercise 2.5 (`f` is unate in the `i`th direction if it is monotone or antimonotone in that direction, and unate if unate in all directions; (a) `|f̂(i)| ≤ Infᵢ[f]` with equality if and only if `f` is unate in the `i`th direction) and Exercise 2.6 (linear threshold functions are unate); p. 63, Exercise 2.23 (`I[f] ≤ √n` for monotone `f` by Cauchy–Schwarz and Parseval, extended to unate `f`); §5.5, p. 130, Peres's Theorem (`NS_δ[f] ≤ O(√δ)` for every linear threshold function) and Definition 5.34 (a class is uniformly noise-stable if some `ε : [0, 1/2] → [0, 1]` with `ε(δ) → 0` as `δ → 0⁺` bounds `NS_δ[f]` for every member); p. 131, Theorem 5.35 (for `δ ∈ (0, 1/2]`, a class closed under negation and identification of input variables whose members on `n` bits have `I[f] ≤ A(n)` has `NS_δ[f] ≤ A(m)/m` with `m = ⌊1/δ⌋`) and its proof through `g_{z,π}(w) = f(z ∘ w_π)`; p. 132, the proof of Peres's Theorem and Remark 5.36 (its first sentence: the proof gives `1/√⌊1/δ⌋`; its second: this is at most `√(3/2) √δ` on `(0, 1/2]` and `√δ + O(δ^{3/2})` for small `δ`).
@@ -10591,6 +10606,14 @@ In [DNF/Width](../CslibFrontier/Logics/Propositional/DNF/Width.lean) the CNF cas
 The library's terms may repeat a literal or contain both signs of a variable, so the theorems also state that the narrow formula has no repeated literal in any term or clause, that each term of the narrow DNF is consistent (`Term.consistent`) and that no clause of the narrow CNF is a tautology (`CNF.isTautClause`): Definition 4.1's restriction, carried to clauses by Definition 4.4.
 Its width, the length of its terms, is then the book's number of literals.
 The base 2 of `log` comes from the book's List of Notation (p. xvi), not from Proposition 4.9 itself.
+§4.6, pp. 108–109, Exercise 4.13(a–c), with §1.7, p. 34, Exercise 1.1(p).
+[Circuit/Boolean/CompleteQuadratic](../CslibFrontier/Computability/Circuit/Boolean/CompleteQuadratic.lean) gives AND, parity and the complete quadratic function on any positive number of inputs.
+The parity of the number of pairs of true bits changes exactly when the new bit and the previous parity are both true.
+One AND gate and two four-gate XOR circuits update the three wires per additional input.
+The parity XOR already computes the AND of the old parity and the new input, so the quadratic update reuses that wire.
+The first bit supplies both AND and parity, and its conjunction with its negation initializes the quadratic wire.
+Selecting any one output gives at most `10n - 7` nodes including the inputs.
+The gate count equals the nonconstant cost, so every gate is a binary AND or OR or a unary NOT.
 §9.5, p. 264, Corollary 9.25 (`Inf_i^{(ρ)}[f] ≤ Inf_i[f]^{2/(1+ρ)}` for `f : {−1, 1}ⁿ → {−1, 1}`, `0 ≤ ρ ≤ 1` and all `i`), introduced as the generalization of Corollary 9.12 obtained from the `(p, 2)`-Hypercontractivity Theorem; Corollary 9.12 (recorded on 2026-11-20) is its case `ρ = 1/3`.
 [StableInfluenceBound](../CslibFrontier/Foundations/BooleanAnalysis/StableInfluenceBound.lean) proves Corollary 9.25 as `stableInfluence_signVal_le_influence_rpow`; [KahnKalaiLinial](../CslibFrontier/Foundations/BooleanAnalysis/KahnKalaiLinial.lean) uses the case `ρ = 1/3`, which is not stated separately.
 §9.7, p. 276, Exercise 9.33 (a nonconstant monotone `f` has some `S ≠ ∅` with `f̂(S)² ≥ exp(−O(I[f]/Var[f]))`, with the hint that `|S| ≤ 1` is possible by the KKL Edge-Isoperimetric Theorem of §9.6, p. 267, and Proposition 2.21 of §2.2, p. 48, `Infᵢ[f] = f̂(i)` for monotone `f`).

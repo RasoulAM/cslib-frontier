@@ -24,8 +24,8 @@ component-wise equivalences between flat canonical predicates and projected `cor
 (without assuming `Memory.WellFormed` on the backing memory map), together with single-node-slot,
 non-workspace, and whole-bitstream `TreeMemRep` framing lemmas.
 
-Where shared flat congruence lemmas already restrict read widths (`MinimapTransRep.congr`,
-`extractPerm_congr`, `rootForestPot_eq_of_hdr_dir`), transfers reuse them directly; for the
+Where shared flat congruence lemmas already restrict read widths (`Layout.tabs_prefix_congr_w`,
+`rootForestPot_eq_of_hdr_dir`), transfers reuse them directly; for the
 remaining predicates whose flat congruence lemmas quantify over arbitrary read widths (which can
 observe bits above `w` in non-well-formed backing words), each transfer proves its own width-`≤ w`
 read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` supplied by
@@ -120,11 +120,6 @@ private theorem readBitsAt_prepend_zero (t : AddressSpace) {r off k w : ℕ}
       rw [Nat.zero_mul, ite_eq_right (Nat.not_lt_zero _)]
   rw [readBitsAt_packWords _ hkw, hz]
   exact (readBits_prepend_toBits (AddressSpace.empty 1) t r).2 hge
-
-private theorem readBitsAt_shift_base (sb off k w : ℕ) (mem : ℕ → ℕ) :
-    readBitsAt 0 off k w (fun a => mem (sb + a)) = readBitsAt sb off k w mem := by
-  dsimp only [readBitsAt, readBitSlice]
-  rw [Nat.zero_add, Nat.add_assoc]
 
 private theorem shiftLeft_add_div_mod {q cb v : ℕ} (hv : v < 2 ^ cb) :
     ((q <<< cb) + v) / 2 ^ cb = q ∧ ((q <<< cb) + v) % 2 ^ cb = v := by
@@ -890,109 +885,6 @@ private theorem dfsTabRep_congr_base {P : TreeSchedule} {w sb₁ cb₁ scb₁ sb
   dsimp only [mk, mkCanonicalDfsEnv, mkCanonicalScalars]
   rw [hrd h3 M hM id3]
   exact ⟨hw, ht, fun st u₃ q₃ hsm => hspec st u₃ q₃ (sub3Matches_of_base hsm)⟩
-
-private theorem minimapTransRep_congr_w {P : TreeSchedule} {w sb₁ sb₂ : ℕ}
-    {scheme : DynamicMatching.Scheme (leafU P) (leafN P)} {m₁ m₂ : ℕ → ℕ}
-    (heq : ∀ off k, k ≤ w →
-      mmLookupEndOff (canonicalMinimapEnv P 0 0) ≤ off → off + k ≤ chooseTabOffOf P →
-      readBitsAt sb₂ off k w m₂ = readBitsAt sb₁ off k w m₁)
-    (htr : MinimapTransRep (canonicalMinimapEnv P w sb₁) (canonicalMinimapReplaceLayout P)
-      scheme m₁) :
-    MinimapTransRep (canonicalMinimapEnv P w sb₂) (canonicalMinimapReplaceLayout P)
-      scheme m₂ := by
-  have hsh (sb : ℕ) (m : ℕ → ℕ) :
-      MinimapTransRep (canonicalMinimapEnv P w 0) (canonicalMinimapReplaceLayout P) scheme
-        (fun a => m (sb + a)) ↔
-      MinimapTransRep (canonicalMinimapEnv P w sb) (canonicalMinimapReplaceLayout P) scheme m := by
-    have hrs (off k : ℕ) := readBitsAt_shift_base sb off k w m
-    constructor <;> rintro ⟨⟨h1, h2, h3, -, -, -⟩, hp, hte⟩ <;>
-      refine ⟨⟨h1, h2, h3, rfl, rfl, rfl⟩, hp, ?_⟩ <;>
-      dsimp only [canonicalMinimapEnv] at hte ⊢ <;> simp only [hrs] at hte ⊢ <;> exact hte
-  exact (hsh sb₂ m₂).mp (((hsh sb₁ m₁).mpr htr).congr fun off k hk ha hb =>
-    (readBitsAt_shift_base sb₂ off k w m₂).trans
-      ((heq off k hk ha hb).trans (readBitsAt_shift_base sb₁ off k w m₁).symm))
-
-private theorem extractPerm_shift_base (sb bo eb w m : ℕ) (mem : ℕ → ℕ) :
-    extractPerm 0 bo eb w m (fun a => mem (sb + a)) = extractPerm sb bo eb w m mem := by
-  by_cases hex : ∃ σ, IsPermSlice sb bo eb w m σ mem
-  · obtain ⟨σ, hσ⟩ := hex
-    rw [extractPerm_of_isPermSlice hσ]
-    exact extractPerm_of_isPermSlice fun k => (readBitsAt_shift_base sb _ _ w mem).trans (hσ k)
-  · rw [extractPerm, extractPerm, dite_eq_right hex, dite_eq_right]
-    exact fun ⟨σ, hσ⟩ => hex ⟨σ, fun k => (readBitsAt_shift_base sb _ _ w mem).symm.trans (hσ k)⟩
-
-private theorem tabs_prefix_congr_w {w sb₁ sb₂ : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
-    {scheme : DynamicMatching.Scheme
-      (2 ^ (canonicalSchedule h).idBits (canonicalSchedule h).depth)
-      ((canonicalSchedule h).nLow (canonicalSchedule h).depth)}
-    {m₁ m₂ : ℕ → ℕ}
-    (heq : ∀ off k, k ≤ w → schemeBitOffOf (canonicalSchedule h) ≤ off →
-      off + k ≤ elemTabOffOf (canonicalSchedule h) →
-      readBitsAt sb₂ off k w m₂ = readBitsAt sb₁ off k w m₁) :
-    let P := canonicalSchedule h
-    let rl := canonicalMinimapReplaceLayout P
-    (extractScheme sb₁ (schemeBitOffOf P) (schemeElemBitsOf P) w (leafU P) (leafN P) m₁ = scheme ∧
-      MinimapTablesRep (canonicalMinimapEnv P w sb₁) (leafX P) scheme m₁ ∧
-      MinimapTransRep (canonicalMinimapEnv P w sb₁) rl scheme m₁ ∧
-      ChooseTabRep (canonicalMinimapEnv P w sb₁) rl (chooseTabOffOf P) m₁) →
-    (extractScheme sb₂ (schemeBitOffOf P) (schemeElemBitsOf P) w (leafU P) (leafN P) m₂ = scheme ∧
-      MinimapTablesRep (canonicalMinimapEnv P w sb₂) (leafX P) scheme m₂ ∧
-      MinimapTransRep (canonicalMinimapEnv P w sb₂) rl scheme m₂ ∧
-      ChooseTabRep (canonicalMinimapEnv P w sb₂) rl (chooseTabOffOf P) m₂) := by
-  intro P rl ⟨a1, a2, a3, a4⟩
-  let e0 := canonicalMinimapEnv P 0 0
-  have hord : schemeBitOffOf P ≤ mmTabBitOffOf P ∧ mmTabBitOffOf P ≤ mmLookupEndOff e0 ∧
-      mmLookupEndOff e0 ≤ chooseTabOffOf P ∧ chooseTabOffOf P ≤ elemTabOffOf P := by
-    dsimp only [elemTabOffOf, chooseTabOffOf, mmTablesEndOff, mmRelocOff, mmTransMetaOff,
-      mmLookupEndOff, mmSubTabOff, mmTabBitOffOf, e0, canonicalMinimapEnv,
-      canonicalMinimapReplaceLayout]
-    omega
-  obtain ⟨c0, c1, c2, c3⟩ := hord
-  change ∀ off k, k ≤ w → schemeBitOffOf P ≤ off → off + k ≤ elemTabOffOf P → _ at heq
-  have hmv := canonicalMinimapEnv_valid h hU sb₂
-  have hrv := canonicalMinimapReplaceLayout_valid h hU 0
-  have hse_w : schemeElemBitsOf P ≤ w := by
-    have h2 := (two_mul_two_pow_idBits_lt_univ h (Nat.one_le_of_lt P.two_le_depth) le_rfl).trans_le
-      hU
-    rw [← Nat.pow_succ'] at h2
-    exact ((Nat.pow_lt_pow_iff_right Nat.one_lt_two).mp h2).le
-  refine ⟨Eq.trans (funext fun a => ?_) a1,
-    ⟨hmv, fun i hi => Eq.trans ?_ (a2.powK_eq i hi),
-      fun si u => Eq.trans ?_ (a2.subTab_eq si u)⟩,
-    minimapTransRep_congr_w (fun _ _ hk ha hb => heq _ _ hk ((c0.trans c1).trans ha) (hb.trans c3))
-      a3,
-    ⟨fun m hm j hj => Eq.trans ?_ (a4.choose_eq m hm j hj)⟩⟩
-  · dsimp only [extractScheme]
-    rw [← extractPerm_shift_base sb₂, ← extractPerm_shift_base sb₁]
-    refine extractPerm_congr fun k => ?_
-    have hk := StrideOmega.mul_add_le_of_lt (s := schemeElemBitsOf P) k.isLt
-    have ha := StrideOmega.mul_add_le_of_lt
-      (s := (leafU P + leafN P) * schemeElemBitsOf P) a.isLt
-    rw [readBitsAt_shift_base sb₂ _ _ w m₂, readBitsAt_shift_base sb₁ _ _ w m₁]
-    exact heq _ (schemeElemBitsOf P) hse_w (by omega) (by
-      dsimp only [mmTabBitOffOf] at c1
-      omega)
-  · have hs := StrideOmega.mul_add_le_of_lt (s := leafHdrBits P)
-      (show i < leafN P + 1 from Nat.lt_succ_of_le hi)
-    exact heq _ (leafHdrBits P) hmv.hdrBits_le_w (by
-      dsimp only [canonicalMinimapEnv]
-      omega) (by
-      dsimp only [mmLookupEndOff, mmSubTabOff, e0, canonicalMinimapEnv] at c2 ⊢
-      omega)
-  · have hs := StrideOmega.mul_add_le_of_lt (s := leafSubEntryBitsOf P)
-      (mul_add_lt_mul_bound si.isLt u.isLt)
-    exact heq _ (leafSubEntryBitsOf P) hmv.subEntryBits_le_w (by
-      dsimp only [canonicalMinimapEnv]
-      omega) (by
-      dsimp only [mmLookupEndOff, mmSubTabOff, e0, canonicalMinimapEnv] at c2 hs ⊢
-      omega)
-  · have hs := StrideOmega.mul_add_le_of_lt (s := leafSubBitsOf P)
-      (mul_add_lt_mul_bound (show m < leafU P + 1 from Nat.lt_succ_of_le hm)
-        (show j < leafN P + 1 from Nat.lt_succ_of_le hj))
-    exact heq _ (leafSubBitsOf P) hrv.subBits_le_w (by omega) (by
-      dsimp only [elemTabOffOf, rl, canonicalMinimapReplaceLayout, canonicalMinimapEnv]
-      omega)
 
 private theorem staticTabsRep_core_iff {w fr base : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)

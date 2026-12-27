@@ -9,9 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.SecretSharing.AsmuthBloom
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete statistical privacy and threshold sharpness for Asmuth–Bloom and Mignotte sharing
@@ -175,20 +176,12 @@ theorem advantage_asmuthBloomShareGame_reconstructTest (params : ∀ κ, AsmuthB
     (hU : (params κ).threshold ≤ (U κ).card) (hne : s₁ κ ≠ s₀ κ) :
     Game.advantage (asmuthBloomShareGame params U s₀ (asmuthBloomReconstructTest params U s₀) κ)
       (asmuthBloomShareGame params U s₁ (asmuthBloomReconstructTest params U s₀) κ) = 1 := by
-  have hcollapse : ∀ s : ZMod (params κ).secretMod,
-      (asmuthBloomShareDist (params κ) (U κ) s).bind
-        (fun v => (asmuthBloomReconstructTest params U s₀ κ v).eval) =
-        PMF.pure (decide (s = s₀ κ)) := fun s => by
-    have : Nonempty (Fin (params κ).liftBound) := ⟨⟨0, (params κ).liftBound_pos⟩⟩
-    rw [asmuthBloomShareDist_eq, PMF.bind_map]
-    conv_lhs =>
-      arg 2
-      ext α
-      dsimp only [Function.comp_def, asmuthBloomReconstructTest]
-      rw [ProbComp.eval_pure, asmuthBloomReconstruct_asmuthBloomShare (params κ) (U κ) hU s α]
-    exact PMF.bind_const _ _
-  rw [asmuthBloomShareGame, asmuthBloomShareGame, hcollapse, hcollapse, decide_eq_true_eq.mpr rfl,
-    decide_eq_false_iff_not.mpr hne, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  have : Nonempty (Fin (params κ).liftBound) := ⟨⟨0, (params κ).liftBound_pos⟩⟩
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [asmuthBloomShareGame, asmuthBloomShareDist_eq, asmuthBloomReconstructTest]
+    simp [asmuthBloomReconstruct_asmuthBloomShare (params κ) (U κ) hU]
+  · supp_cases hb [asmuthBloomShareGame, asmuthBloomShareDist_eq, asmuthBloomReconstructTest]
+    simp [asmuthBloomReconstruct_asmuthBloomShare (params κ) (U κ) hU, hne]
 
 /-- The uniform-secret prediction game on coalition `U κ`: a uniform secret `s` is shared, and the
 adversary `A κ` wins when its guess equals `s`. -/
@@ -336,15 +329,11 @@ theorem advantage_mignotteSingleShareGame_consecutive (mp : (κ : ℕ) → Migno
           (mignotteSingleShareTest mp i (fun k => (mp k).topProd + 1)) κ)
         (mignotteSingleShareGame mp i (fun k => (mp k).topProd + 2)
           (mignotteSingleShareTest mp i (fun k => (mp k).topProd + 1)) κ) = 1 := by
-  refine ⟨⟨Nat.lt_succ_self _, by omega⟩, ⟨by omega, by omega⟩, ?_⟩
-  have hne := mignotteShare_add_one_ne_add_two (mp κ) (i κ) (mp κ).topProd
-  have h₀ : mignotteSingleShareGame mp i (fun k => (mp k).topProd + 1)
-      (mignotteSingleShareTest mp i (fun k => (mp k).topProd + 1)) κ = PMF.pure true := by
-    simp [mignotteSingleShareGame, mignotteSingleShareTest]
-  have h₁ : mignotteSingleShareGame mp i (fun k => (mp k).topProd + 2)
-      (mignotteSingleShareTest mp i (fun k => (mp k).topProd + 1)) κ = PMF.pure false := by
-    simp [mignotteSingleShareGame, mignotteSingleShareTest, hne]
-  rw [h₀, h₁, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine ⟨⟨Nat.lt_succ_self _, by omega⟩, ⟨by omega, by omega⟩,
+    Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_⟩
+  · simpa [mignotteSingleShareGame, mignotteSingleShareTest] using hb
+  · simpa [mignotteSingleShareGame, mignotteSingleShareTest,
+      mignotteShare_add_one_ne_add_two] using hb
 
 end Mignotte
 

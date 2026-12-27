@@ -19,29 +19,37 @@ import Mathlib.Tactic.Ring
 /-!
 # Multicast Cost Sharing: Randomized Communication, Cut-Link, and Round Lower Bounds
 
-This module completes the distributed complexity lower bounds for multicast cost sharing from
+This module formalizes two-party bridge-cut communication lower bounds and synchronous round lower
+bounds for multicast cost sharing, providing core steps toward
 [FeigenbaumPapadimitriouShenker2001] and [FeigenbaumSchapiraShenker2007], Chapter 14
-(§14.2.2, Theorems 14.1–14.2, pp. 369–370), building on
+(Section 14.2.2, Theorems 14.1-14.2, pp. 369-370), building on
 `CslibFrontier/GameTheory/Cooperative/MulticastCostSharing.lean` and
 `CslibFrontier/Computability/Communication/Disjointness.lean`:
 
-1. **Theorem 14.1 (randomized and deterministic `Ω(|P|)` communication over linearly many links
-   for `SH`)** ([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369):
+1. **Two-party cut-function communication lower bounds for `SH` (steps toward Theorem 14.1)**
+   ([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369):
    - On the fixed multicast tree `disjointnessMulticast n m` (`|V| = m + 2`, `|P| = 3 n`
      receivers, single cost-`1` trunk link `(0, 1)` followed by a bridge of `m` zero-cost links
-     `1 — 2 — … — (m + 1)`), Alice's `n` receivers reside at node `1` (upstream of all `m` bridge
-     links) and Bob's `2 n` receivers reside at node `m + 1` (downstream of all `m` bridge links).
+     `1 - 2 - ... - (m + 1)`), Alice's `n` receivers reside at node `1` (upstream of all `m`
+     bridge links) and Bob's `2 n` receivers reside at node `m + 1` (downstream of all `m` bridge
+     links).
    - Under `disjointnessBidProfile n x y` (`u = 1 / (3 k)` if bit `k` is `true`, else
      `1 / (3 k + 1)`), a receiver at the bottom node is served by `shMechanism` **if and only if**
-     `x` and `y` are NOT disjoint (`mem_disjointnessMulticast_shMechanism_serviced_iff`).
+     `x` and `y` are NOT disjoint (`mem_disjointnessMulticast_shMechanism_serviced_iff`). Hence
+     the cut function `disjointnessShBit n m hn` equals `!disjointness` for every `m` (including
+     the degenerate boundary `m = 0`, where `disjointnessBridgeLinks 0 = ∅` and all receivers sit
+     at node `1`).
    - By reduction from set disjointness (`Cslib.Communication.disjointness`), **every** public-coin
      randomized (`PublicCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced`), private-coin
      randomized (`PrivateCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced`), arbitrary
      bounded-error `ε ≤ 1 / 2`
      (`PublicCoin.le_of_ecomplexityFun_disjointnessMulticast_shServiced_le`), and deterministic
-     (`Protocol.le_ecomplexityFun_disjointnessMulticast_shServiced`) two-party protocol across any
-     of the `m` bridge cuts requires `Ω(n) = Ω(|P|)` bits. Setting `m = n` gives `n = |P| / 3`
-     (linearly many) separating bridge links (`disjointnessBridgeLinks_card`).
+     (`Protocol.le_ecomplexityFun_disjointnessMulticast_shServiced`) two-party protocol computing
+     `disjointnessShBit n m hn` requires `Ω(n) = Ω(|P|)` bits. Separately, for `m ≥ 1`, all `m`
+     bridge links strictly separate Alice's upstream receivers from Bob's downstream receivers
+     (`disjointnessBridgeLinks_card`, `disjointnessBridgeLinks_separates`), giving `n = |P| / 3`
+     separating links at `m = n`. A distributed tree-protocol cut-simulation reduction and the
+     simultaneous multi-link `Ω(n * m)` total-bit lower bound of Theorem 14.1 remain open.
 2. **Theorem 14.2 (marginal cut-link bid dependence and `Ω(diam(T))`-round lower bound for
    `MC`)** ([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 370):
    - **Cut-link bid dependence**: on a single cost-`1` trunk link with an upstream receiver and a
@@ -83,9 +91,11 @@ This module completes the distributed complexity lower bounds for multicast cost
 * `Cslib.GameTheory.PublicCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced`,
   `Cslib.GameTheory.PrivateCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced`,
   `Cslib.GameTheory.PublicCoin.le_of_ecomplexityFun_disjointnessMulticast_shServiced_le`,
-  `Cslib.GameTheory.Protocol.le_ecomplexityFun_disjointnessMulticast_shServiced`: **Theorem 14.1**
-  randomized (public-coin and private-coin) and deterministic `Ω(|P|)` communication lower bounds
-  for `SH`.
+  `Cslib.GameTheory.Protocol.le_ecomplexityFun_disjointnessMulticast_shServiced`: two-party
+  cut-function randomized (public-coin and private-coin) and deterministic `Ω(|P|)` communication
+  lower bounds on `disjointnessShBit` (steps toward **Theorem 14.1**; the distributed
+  tree-protocol cut-simulation reduction and simultaneous multi-link `Ω(n * m)` total-bit bound
+  remain open).
 * `Cslib.GameTheory.mc_requires_upward_info`, `Cslib.GameTheory.mc_requires_downward_info`:
   marginal `MC` service-bit dependence on the remote receiver's bid across cut link `(1, 2)` of
   `twoLinkMC` (cut-link dependence steps motivating **Theorem 14.2**; an asynchronous
@@ -113,7 +123,7 @@ namespace Cslib.GameTheory
 
 open Finset Cslib.Communication
 
-/-! ## 1. Theorem 14.1: Randomized `Ω(|P|)` lower bound over linearly many links for `SH` -/
+/-! ## 1. Two-party cut-function communication lower bounds for `SH` (steps toward Theorem 14.1) -/
 
 section ShapleyDisjointness
 
@@ -472,11 +482,13 @@ private theorem publicCoin_ecomplexityFun_not_le {X Y : Type*} (ε : ℝ) (f : X
     exact PublicCoin.depth_le_depth hp
   exact (PublicCoin.ecomplexity_le_depth hsol).trans hdepth
 
-/-- **Theorem 14.1 (public-coin randomized `Ω(|P|)` communication lower bound for `SH`)**
-([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369): any public-coin
-randomized two-party protocol with error `1 / 3` across any of the `m` bridge links of
-`disjointnessMulticast n m` (`|P| = 3 n` receivers) computing whether Bob's bottom receiver is
-served by `shMechanism` requires `Ω(n) = Ω(|P|)` bits (`n ≤ 2 ^ 16 * R + 2 ^ 12`). -/
+/-- **Two-party cut-function public-coin `Ω(|P|)` lower bound for `SH` (step toward Theorem 14.1)**
+([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369): formalizes the
+two-party communication lower bound `n ≤ 2 ^ 16 * R + 2 ^ 12` (non-vacuous for `n > 2 ^ 12`) for
+error-`1 / 3` public-coin protocols computing `disjointnessShBit n m hn` (`= !disjointness` for
+all `m`). Paired separately with `disjointnessBridgeLinks_separates` for `m ≥ 1`; the distributed
+tree-protocol cut-simulation reduction and simultaneous multi-link `Ω(n * m)` total-bit bound of
+Theorem 14.1 remain open. -/
 theorem PublicCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced {n m : ℕ} (hn : 0 < n) :
     (n : ℕ∞) ≤ 2 ^ 16 * PublicCoin.ecomplexityFun (1 / 3) (disjointnessShBit n m hn) + 2 ^ 12 := by
   have hfun : (fun x y : BitString n => !disjointnessShBit n m hn x y) = disjointness := by
@@ -488,19 +500,25 @@ theorem PublicCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced {n m :
     exact publicCoin_ecomplexityFun_not_le (1 / 3) (disjointnessShBit n m hn)
   exact (PublicCoin.le_mul_ecomplexityFun_disjointness_add n).trans (by gcongr)
 
-/-- **Theorem 14.1 (private-coin randomized `Ω(|P|)` communication lower bound for `SH`)**
-([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369): any private-coin
-randomized two-party protocol with error `1 / 3` across any of the `m` bridge links of
-`disjointnessMulticast n m` requires `Ω(n) = Ω(|P|)` bits (`n ≤ 2 ^ 16 * R + 2 ^ 12`). -/
+/-- **Two-party cut-function private-coin `Ω(|P|)` lower bound for `SH` (step toward Theorem
+14.1)** ([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369):
+formalizes the two-party communication lower bound `n ≤ 2 ^ 16 * R + 2 ^ 12` (non-vacuous for
+`n > 2 ^ 12`) for error-`1 / 3` private-coin protocols computing `disjointnessShBit n m hn`.
+Paired separately with `disjointnessBridgeLinks_separates` for `m ≥ 1`; the distributed
+tree-protocol cut-simulation reduction and simultaneous multi-link `Ω(n * m)` total-bit bound of
+Theorem 14.1 remain open. -/
 theorem PrivateCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced {n m : ℕ} (hn : 0 < n) :
     (n : ℕ∞) ≤ 2 ^ 16 * PrivateCoin.ecomplexityFun (1 / 3) (disjointnessShBit n m hn) + 2 ^ 12 :=
   (PublicCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced hn).trans
     (by gcongr; exact PublicCoin.ecomplexityFun_le_privateCoin)
 
-/-- **Theorem 14.1 (arbitrary bounded-error `ε ≤ 1 / 2` public-coin lower bound for `SH`)**
-([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369): if a public-coin
-protocol computes `disjointnessShBit n m hn` with error `ε ≤ 1 / 2` and cost at most `c`, then
-`n ≤ 2 ^ 10 * r * c + 2 ^ 12` for every `r` with `(4 * ε * (1 - ε)) ^ r ≤ 1 / 64`. -/
+/-- **Two-party cut-function bounded-error `ε ≤ 1 / 2` lower bound for `SH` (step toward Theorem
+14.1)** ([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369):
+formalizes the two-party communication lower bound `n ≤ 2 ^ 10 * r * c + 2 ^ 12` whenever a
+public-coin protocol computes `disjointnessShBit n m hn` with error `ε ≤ 1 / 2` and cost at most
+`c` and `(4 * ε * (1 - ε)) ^ r ≤ 1 / 64`. Paired separately with `disjointnessBridgeLinks_separates`
+for `m ≥ 1`; the distributed tree-protocol cut-simulation reduction and simultaneous multi-link
+`Ω(n * m)` total-bit bound of Theorem 14.1 remain open. -/
 theorem PublicCoin.le_of_ecomplexityFun_disjointnessMulticast_shServiced_le
     {n m c r : ℕ} (hn : 0 < n) {ε : ℝ} (hε : ε ≤ 1 / 2)
     (hr : (4 * ε * (1 - ε)) ^ r ≤ 1 / 64)
@@ -513,9 +531,12 @@ theorem PublicCoin.le_of_ecomplexityFun_disjointnessMulticast_shServiced_le
   rw [← hfun]
   exact (publicCoin_ecomplexityFun_not_le ε (disjointnessShBit n m hn)).trans hc
 
-/-- **Theorem 14.1 (deterministic `(n + 1)`-bit lower bound across every bridge link of
-`disjointnessMulticast n m`)** ([FeigenbaumPapadimitriouShenker2001];
-[FeigenbaumSchapiraShenker2007], p. 369). -/
+/-- **Two-party cut-function deterministic `(n + 1)`-bit lower bound for `SH` (step toward Theorem
+14.1)** ([FeigenbaumPapadimitriouShenker2001]; [FeigenbaumSchapiraShenker2007], p. 369):
+formalizes the deterministic two-party communication lower bound `(n + 1 : ℕ∞) ≤ ecomplexityFun`
+for `disjointnessShBit n m hn`. Paired separately with `disjointnessBridgeLinks_separates` for
+`m ≥ 1`; the distributed tree-protocol cut-simulation reduction and simultaneous multi-link
+`Ω(n * m)` total-bit bound of Theorem 14.1 remain open. -/
 theorem Protocol.le_ecomplexityFun_disjointnessMulticast_shServiced {n m : ℕ} (hn : 0 < n) :
     (n + 1 : ℕ∞) ≤ Protocol.ecomplexityFun (disjointnessShBit n m hn) := by
   have hfun : disjointnessShBit n m hn = fun x y : BitString n => !disjointness x y :=

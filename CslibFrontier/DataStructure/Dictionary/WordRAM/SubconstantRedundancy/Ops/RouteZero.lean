@@ -45,8 +45,7 @@ Section 5.1 and Section 5.6). Connects the `Ops.RouteZeroProg` Word-RAM programs
 
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.canonical_seedBound`:
   canonical per-node hash seed bounds inside `workTmpHdrOffOf`, `layoutTotalBits`, and `U`.
-* `canonical_descBase_le`, `canonical_scratchSafe_sub`: canonical descriptor-table end bound inside
-  `forestBitOffOf` and trinomial scratch containment inside
+* `canonical_scratchSafe_sub`: trinomial scratch containment inside
   `Set.Ico base (base + scratchWords P w)`.
 * `buildPrimZeroOne_raw_spec`, `buildPrimZeroOne_canonical_spec`: canonical recovery of
   `mkPrimZeroOneParams` from `LevelDescTableRep` and from `TreeMemRep`.
@@ -113,17 +112,6 @@ theorem canonical_seedBound {U V n R p_min q_min p_max q_max : ℕ}
   ⟨tl.dl.univ, tl.dl.branchBits0, descEnvOf tl⟩
 
 /-! ## Section 2: Canonical Level-`0 ↔ 1` Recovery (`buildPrimZeroOne_canonical_spec`) -/
-
-/-- The canonical level-descriptor table fits inside the pre-forest prefix `forestBitOffOf P`. -/
-theorem canonical_descBase_le {U V n R p_min q_min p_max q_max : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max) :
-    let P := canonicalSchedule h
-    descBaseOffOf P + (P.depth + 1) * (24 * descFieldBits P) ≤ forestBitOffOf P := by
-  refine le_trans ?_ (workTmpHdrOff_le_forestBitOff (canonicalSchedule h))
-  dsimp only [workTmpHdrOffOf, leafSpillHdrBaseOffOf, leafSub2BaseOffOf, sub3BaseOffOf,
-    metaRegionOffOf, waitRegionOffOf, altSeedRegionOffOf, seedRegionOffOf, dfsTabOffOf,
-    dfsScratchOffOf]
-  omega
 
 /-- `TreeMemRep`-free canonical `buildPrimZeroOneGenProg` specification over
 `canonicalTreeLayout h w base`: proves `BuildZeroOneStepPre` and `Memory.FramedTriple` (`cost ≤ 96`,

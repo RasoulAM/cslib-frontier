@@ -9,8 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.BGN
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -228,21 +227,6 @@ end SubgroupTransfer
 
 section NonVacuity
 
-private theorem eval_bgnEvalDNFGame_ne_count (k : ℕ → ℕ) (G GT : ℕ → Type*)
-    [∀ n, NeZero (k n)] [∀ n, AddCommGroup (G n)] [∀ n, Module (ZMod (k n)) (G n)]
-    [∀ n, AddCommGroup (GT n)] [∀ n, Module (ZMod (k n)) (GT n)] [∀ n, DecidableEq (GT n)]
-    (P : ∀ n, Params (k n) (G n) (GT n)) {ι : ℕ → Type*}
-    (φ : ∀ n, List (Clause (ι n))) (x : ∀ n, ι n → Bool) (ρ : ∀ n, ι n → ZMod (k n))
-    (target : ℕ → ℕ) {n : ℕ} (hgT : Function.Injective fun z : ZMod (k n) => z • (P n).gT) :
-    bgnEvalDNFGame k G GT P φ x ρ
-      (fun (_ : Unit) j c => PMF.pure (decide (((P j).decryptT c).map Fin.val = some (target j))))
-      () n =
-      PMF.pure (decide (satisfiedCount (φ n) (x n) % (P n).q₂ = target n)) := by
-  rw [bgnEvalDNFGame, (P n).map_evalDNF, PMF.bind_map]
-  dsimp only [Function.comp_def]
-  exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => by
-    simp only [(P n).decryptT_encT hgT, Option.some.injEq]
-
 /-- **Distinct satisfied-count witness (`satisfiedCount % q₂`):** when `(P n).gT` has order `k n`
 and `satisfiedCount (φ₁ n) (x₁ n) % (P n).q₂ ≠ satisfiedCount (φ₂ n) (x₂ n) % (P n).q₂`,
 decryption via `P.decryptT` distinguishes `bgnEvalDNFGame` with exact advantage `1`, refuting
@@ -266,12 +250,11 @@ theorem advantage_bgnEvalDNFGame_ne_count (k : ℕ → ℕ) (G GT : ℕ → Type
         (fun (_ : Unit) j c =>
           PMF.pure (decide (((P j).decryptT c).map Fin.val =
             some (satisfiedCount (φ₁ j) (x₁ j) % (P j).q₂)))) () n) = 1 := by
-  rw [eval_bgnEvalDNFGame_ne_count k G GT P φ₁ x₁ ρ₁
-      (fun j => satisfiedCount (φ₁ j) (x₁ j) % (P j).q₂) hgT,
-    eval_bgnEvalDNFGame_ne_count k G GT P φ₂ x₂ ρ₂
-      (fun j => satisfiedCount (φ₁ j) (x₁ j) % (P j).q₂) hgT,
-    decide_eq_true rfl, decide_eq_false hne.symm,
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (by simp [bgnEvalDNFGame, (P n).map_evalDNF, (P n).decryptT_encT hgT,
+      -Option.map_eq_some_iff])
+    (by simp [bgnEvalDNFGame, (P n).map_evalDNF, (P n).decryptT_encT hgT,
+      -Option.map_eq_some_iff, hne.symm])
 
 /-- **Trivial-blinding witness (`h = 0`):** when `(P n).h = 0` (e.g. `a = 0`, or `q₂ • g = 0`),
 `P.enc m r = m • P.g` deterministically, so two plaintexts with `(m₀ n) • g ≠ (m₁ n) • g` are
@@ -287,17 +270,9 @@ theorem advantage_bgnEncGame_trivial_blinding (k : ℕ → ℕ) (G GT : ℕ → 
         (fun (_ : Unit) j c => PMF.pure (decide (c = m₀ j • (P j).g))) () n)
       (bgnEncGame k G GT P m₁
         (fun (_ : Unit) j c => PMF.pure (decide (c = m₀ j • (P j).g))) () n) = 1 := by
-  have henc : ∀ m r : ZMod (k n), (P n).enc m r = m • (P n).g := fun m r => by
-    simp [Params.enc, hh0]
-  have heval (m : ∀ j, ZMod (k j)) :
-      bgnEncGame k G GT P m
-        (fun (_ : Unit) j c => PMF.pure (decide (c = m₀ j • (P j).g))) () n =
-        PMF.pure (decide (m n • (P n).g = m₀ n • (P n).g)) := by
-    rw [bgnEncGame, PMF.bind_map]
-    dsimp only [Function.comp_def]
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => by rw [henc]
-  rw [heval m₀, heval m₁, decide_eq_true rfl, decide_eq_false hne.symm,
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (by simp [bgnEncGame, Params.enc, hh0])
+    (by simp [bgnEncGame, Params.enc, hh0, hne.symm])
 
 end NonVacuity
 

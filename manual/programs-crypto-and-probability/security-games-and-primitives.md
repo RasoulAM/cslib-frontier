@@ -842,21 +842,27 @@ first-stage, product-norm and hint-weight rejection, checks counter-stepped firs
 exhaustion, and checks both the compressed/uncompressed attempt bridge and compressed-verification
 correctness on a nonvacuous valid one-coefficient instance.
 
-The SLH-DSA address-domain layer from FIPS 205 ([fips205][fips205]) is in
-[`SLHDSA/Address.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Primitives/SLHDSA/Address.lean), with checked
-layouts in [`SLHDSAAddress.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Crypto/SLHDSAAddress.lean).
+The SLH-DSA shared Table 2 parameter layer and address-domain layer from FIPS 205
+([fips205][fips205]) are in
+[`SLHDSA/Parameters.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/Parameters.lean)
+and
+[`SLHDSA/Address.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/Address.lean),
+with checked layouts in
+[`SLHDSAAddress.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontierTests/Crypto/SLHDSAAddress.lean)
+and adversarial boundary checks in
+[`AdversarialVectors/PQC.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontierTests/Crypto/AdversarialVectors/PQC.lean).
 `Address.toBits` serializes the common layer and tree fields, the seven-valued address type and the
 three type-dependent words as the standard's canonical 32-byte big-endian address;
 `Address.toBytes` exposes the same layout as a typed `FixedBytes 32` value.
 `Address.setTypeAndClear` preserves the common fields while clearing all final 12 bytes, and the
 seven typed constructors satisfy the padding, fixed-layer and fixed-height requirements in
-Figures 3–9. `Address.toCompressedBits` is literally the byte-slice projection of Figure 18 used
+Figures 3-9. `Address.toCompressedBits` is literally the byte-slice projection of Figure 18 used
 by the SHA2 parameter sets, and `Address.toCompressedBytes` gives its typed 22-byte form. The
 compressed projection is injective under `Address.FitsCompressed`, which records that the
 one-byte layer and eight-byte tree fields do not overflow. The unrestricted compressed format is
-not injective, and the checked client exhibits the discarded high tree word. This module does not
-define the FIPS 205 hash instantiations, WOTS+, XMSS, FORS, the hypertree, signing or verification,
-nor does it prove classical or quantum security.
+not injective, and the checked client exhibits the discarded high tree word. The downstream
+SLH-DSA hash-call, WOTS+, XMSS, and hypertree verification modules built on this layer are
+summarized below.
 
 FIPS 202 SHA3-512, SHAKE256 and SHAKE128 ([fips202][fips202]) are implemented in
 [`Hash/Keccak.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Primitives/Hash/Keccak.lean) and
@@ -904,10 +910,13 @@ Equal-length byte lists and their `bytesToBitsBE` serializations have the same l
 The implementation follows the standard's byte-aligned padding, message schedule, compression and
 digest conversion, but no independent functional-correctness theorem is claimed. The
 [ordinary-import client](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Crypto/SHA2.lean) checks NIST's official
-one- and two-block SHA-256 and SHA-512 examples and both padding boundaries. This is reusable
-executable infrastructure: it does not yet package FIPS 205's `F`, `H`, `T_l`, `PRF`, `PRF_msg` or
-`H_msg` calls, and establishes neither asymptotic security nor concrete candidate-parameter
-advantage, query, machine-resource or program-size bounds.
+one- and two-block SHA-256 and SHA-512 examples and both padding boundaries. This is reusable executable infrastructure consumed by
+[`SLHDSA/HashCalls.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/HashCalls.lean)
+and
+[`SLHDSA/MessageCalls.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/MessageCalls.lean)
+to package FIPS 205's `PRF`, `F`, `H`, `T_l`, `PRF_msg` and `H_msg` calls; `SHA2.lean` itself
+establishes neither asymptotic security nor concrete candidate-parameter advantage, query,
+machine-resource or program-size bounds.
 
 Falcon's current checked layer ([falcon2020][falcon2020]) is deliberately narrower than a security
 theorem. Import
@@ -962,18 +971,38 @@ FFT/NTT correctness, the rest of the adaptive Gaussian trapdoor sampler and its 
 termination and rejection analysis, average-case NTRU-SIS, ROM/QROM reductions, certified
 efficiency, and reconciliation with the still-developing FIPS 206 remain separate obligations.
 
-The source-faithful SLH-DSA WOTS+ digit preprocessing from FIPS 205 is in
-[`SLHDSA/WOTS/Digits.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Primitives/SLHDSA/WOTS/Digits.lean), with
-edge checks in [`SLHDSAWOTSDigits.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Crypto/SLHDSAWOTSDigits.lean)
-[fips205][fips205]. `base2b` is Algorithm 4's big-endian byte-to-base conversion. For the three
-standard values `n = 16, 24, 32`, `WOTS.digits` implements the common first seven lines of
-`wots_sign` and `wots_pkFromSig`: the `2n` base-16 message digits followed by the three complement
-checksum digits, including the specified four-bit left shift and two-byte encoding. The client now
-uses the same `Byte` and `bytesToBitsBE` boundary as SHA-2 rather than a parallel serialization.
-This milestone
-does not define the WOTS+ hash chain, key generation, signing, public-key reconstruction, concrete
-FIPS 205 hash instantiations, or any security reduction; those remain obligations under the NIST
-post-quantum portfolio roadmap item.
+The source-faithful SLH-DSA hash-call, WOTS+, XMSS, and hypertree verification stack from FIPS 205
+([fips205][fips205]) spans nine modules under `CslibFrontier/Crypto/Primitives/SLHDSA/`:
+[`Parameters.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/Parameters.lean)
+(Table 2 parameters `n, h, d, h', a, k` and Section 9 digest lengths `m`),
+[`Address.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/Address.lean)
+(canonical 32-byte `ADRS` and compressed 22-byte `ADRS^c`),
+[`HashCalls.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/HashCalls.lean)
+(addressed `PRF`, `F`, `H`, `T_l`, and `ValidTInput` across SHAKE256 and SHA-256/SHA-512),
+[`MessageCalls.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/MessageCalls.lean)
+(`PRF_msg`, `H_msg`, and `.small`/`.fast` prefix consistency `hMessage_small_eq_take_fast`),
+[`WOTS/Digits.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/WOTS/Digits.lean)
+(Algorithm 4 `base2b`, message digits, and complement checksum `WOTS.digits`),
+[`WOTS/Chain.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/WOTS/Chain.lean)
+(Algorithm 5 `WOTS.chain` and segment composition `chain_add`),
+[`WOTS/PublicKeyFromSignature.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/WOTS/PublicKeyFromSignature.lean)
+(Algorithm 8 `WOTS.wotsPkFromSig`),
+[`XMSS/PublicKeyFromSignature.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/XMSS/PublicKeyFromSignature.lean)
+(Algorithm 11 `XMSS.xmssPkFromSig` and abstract Algorithm 9/10 Merkle tree-root recovery
+`xmssPkFromSig_eq_treeRoot`), and
+[`Hypertree/Verify.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontier/Crypto/Primitives/SLHDSA/Hypertree/Verify.lean)
+(Section 7.1 Figure 13 `(h + d * len) * n`-byte signature equivalence `signatureBytesEquiv` with
+exact byte-offset theorems and Algorithm 13 `htVerify` with `htVerify_eq_true_of_validPath`).
+Checked clients and adversarial boundary witnesses live in
+[`SLHDSAAddress.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontierTests/Crypto/SLHDSAAddress.lean),
+[`SLHDSAMessageCalls.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontierTests/Crypto/SLHDSAMessageCalls.lean),
+[`SLHDSAHypertreeVerify.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontierTests/Crypto/SLHDSAHypertreeVerify.lean),
+and
+[`AdversarialVectors/PQC.lean`](https://github.com/cslib-community/cslib-frontier/blob/e3fb36b9c475c2a9768727aa65b6f4abf5409624/CslibFrontierTests/Crypto/AdversarialVectors/PQC.lean).
+WOTS+ key generation and signing (Algorithms 6-7) and WOTS+ verification completeness, concrete
+XMSS and hypertree signing (Algorithms 9, 10, 12), FORS (Algorithms 14-17), top-level SLH-DSA
+keygen/sign/verify (Algorithms 18-25), and classical/QROM security reductions remain open under the
+NIST post-quantum portfolio roadmap item.
 
 These are implications from hardness assumptions. They do not prove that a concrete OWF, DDH group, LWE family or SIS parameter choice is hard. `DecisionLWE` runs the fixed-instance experiments `LWE.realExperiment` and `LWE.randomExperiment` over `ZMod (2 ^ w)`: a typed distinguisher receives a uniform matrix `A` and either `A t + e`, with independent errors and one shared uniform secret, or an independent uniform vector. For other secret and error laws over any finite commutative ring, `LWE.advantage` is the distance between `LWE.realGame` and `LWE.randomGame`. The distinguisher's machine reads only the row-major binary word of `[b | A]`, and `decisionLWE_iff_encoded` shows that this is the word-level assumption on the serialized public matrix `[B*t+e | B]` (checked in [`CslibFrontierTests/Crypto/DecisionLWE.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Crypto/DecisionLWE.lean)); in [`SIS/Module.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Computational/SIS/Module.lean), `expandModuleMatrix` and `flattenPolyVec` embed negacyclic `ModuleSIS` and `ModuleLWE` instances over `ℤ_q[X]/(X^n+1)` into unstructured `(d * n) × (k * n)` matrices over `ℤ_q` (checked with concrete evaluations and nonvacuity proofs in [`CslibFrontierTests/Crypto/ModuleSIS.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Crypto/ModuleSIS.lean)); [`LWE/Module.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Computational/LWE/Module.lean) states decision Module-LWE as the typed games `ModuleLWE.realGame` and `ModuleLWE.randomGame` for any secret and error laws, whose advantage `ModuleLWE.advantage` is the LWE advantage over the ring `Negacyclic (ZMod q) n` (`ModuleLWE.advantage_eq_lweAdvantage`), and the assumption `DecisionModuleLWEWith` takes an explicit secret law and error law, as the CRYSTALS-Kyber and CRYSTALS-Dilithium submissions state Module-LWE with short secrets, and is the word-level assumption by `decisionModuleLWEWith_iff_encoded`; it is meaningful only for a parameter family that grows with the security parameter, and `DecisionModuleLWE` is its uniform-secret case (checked in [`CslibFrontierTests/Crypto/DecisionModuleLWE.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Crypto/DecisionModuleLWE.lean)); and [`SIS/ModuleEncryption.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontier/Crypto/Computational/SIS/ModuleEncryption.lean) builds Module-LWE public-key encryption (`moduleLWEKeyGen`, `moduleLWEEncrypt`, `moduleLWEDecrypt`), bounded-noise decryption correctness (`moduleLWEDecrypt_moduleLWEEncrypt_eq`), and two-hop public-key/ciphertext reductions to `ModuleLWE.sampleLaw` (`advantage_realEncryptionView_uniform_le`, `advantage_realEncryptionView_msg_le`, checked in [`CslibFrontierTests/Crypto/ModuleEncryption.lean`](https://github.com/cslib-community/cslib-frontier/blob/13929006ffbd7ee8f4bb368a5bfa72638d53101d/CslibFrontierTests/Crypto/ModuleEncryption.lean)); no worst-case lattice reduction is asserted there.
 

@@ -16,7 +16,7 @@ import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -672,34 +672,16 @@ private theorem ddhRandomGame_bbsDDHDistinguisher_eq (F : PrimeOrderGroupFamily)
       (bbsDDHDistinguisher F valid adversary false) n =
     F.ddhRandomGame (fun k => PMF.pure (d k))
       (bbsDDHDistinguisher F valid adversary true) n := by
-  let q := F.order (d n)
-  let U := PMF.uniformOfFintype (ZMod q)
-  have hside (bit : Bool) :
-      F.ddhRandomGame (fun k => PMF.pure (d k))
-        (bbsDDHDistinguisher F valid adversary bit) n =
-      U.bind fun α => U.bind fun γ =>
-        (ProbComp.eval (bbsPreMkPk F n (d n) (α • F.generator (d n)))).bind fun pk =>
-          (ProbComp.eval (adversary.choose n pk)).bind fun choice =>
-            if valid n pk choice.msg₀ choice.msg₁ then
-              U.bind fun y => ProbComp.eval (adversary.guess n choice.state
-                (encProd encBits encBits (F.encode (d n) (γ • F.generator (d n)),
-                  F.encode (d n) (y • F.generator (d n)))))
-            else PMF.pure false := by
-    trans U.bind fun α => U.bind fun γ =>
-        (ProbComp.eval (bbsPreMkPk F n (d n) (α • F.generator (d n)))).bind fun pk =>
-          U.bind fun β => runCPAOnGame valid bit adversary pk n fun m => PMF.pure (encProd encBits
-            encBits (F.encode (d n) (γ • F.generator (d n)),
-              F.add (d n, m, F.encode (d n) (β • F.generator (d n)))))
-    · simp only [PrimeOrderGroupFamily.ddhRandomGame_eq, Game.withSetup_pure,
-        eval_ddhRandomExperiment, bbsDDHDistinguisher, pmf_norm, eval_runCPAOnReduction, U]
-      pmf_swap
-    · peel_binds α γ pk
-      have : Fact q.Prime := ⟨F.prime_order (d n)⟩
-      simpa only [one_mul, PMF.pure_bind] using
-        runCPAOnGame_bind_uniform_hide F (d n) adversary pk n (hsound n pk)
-          (c := (1 : ZMod q)) one_ne_zero (fun c₂ => PMF.pure (encProd encBits encBits
-            (F.encode (d n) (γ • F.generator (d n)), c₂))) bit
-  rw [hside false, hside true]
+  have : Fact (F.order (d n)).Prime := ⟨F.prime_order (d n)⟩
+  simp only [PrimeOrderGroupFamily.ddhRandomGame_eq, Game.withSetup_pure,
+    eval_ddhRandomExperiment, bbsDDHDistinguisher, rhl_inline, eval_runCPAOnReduction]
+  rhl_swap left b after pk
+  rhl_swap right b after pk
+  peel_binds α γ pk
+  have hhide (bit : Bool) := runCPAOnGame_bind_uniform_hide F (d n) adversary pk n (hsound n pk)
+    (c := (1 : ZMod (F.order (d n)))) one_ne_zero (fun c₂ => PMF.pure (encProd encBits encBits
+      (F.encode (d n) (γ • F.generator (d n)), c₂))) bit
+  simpa only [one_mul] using (hhide false).trans (hhide true).symm
 
 private noncomputable def bbsPreKernel (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (valid : ℕ → List Bool → List Bool → List Bool → Bool)
@@ -742,13 +724,12 @@ private theorem advantage_bbsPre_ddhReal_le (F : PrimeOrderGroupFamily) (d : ℕ
   have hideal : F.ddhRealGame (fun k => PMF.pure (d k))
       (bbsDDHDistinguisher F valid adversary bit) n =
       U.bind fun α => S.bind fun rkRaw => U.bind fun β => K α (α * rkRaw) rkRaw β := by
-    trans U.bind fun α => U.bind fun β => S.bind fun rkRaw => K α (α * rkRaw) rkRaw β
-    · simp only [PrimeOrderGroupFamily.ddhRealGame_eq, Game.withSetup_pure, eval_ddhRealExperiment,
-        bbsDDHDistinguisher, bbsPreMkPk, pmf_norm, eval_runCPAOnReduction, F.smul_encode, K,
-        bbsPreKernel, ZMod.val_natCast, ZMod.natCast_mod, U, S]
-      peel_binds α β rkRaw
-      rw [smul_smul, mul_comm (rkRaw : ZMod q) α]
-    · pmf_swap
+    simp only [PrimeOrderGroupFamily.ddhRealGame_eq, Game.withSetup_pure, eval_ddhRealExperiment,
+      bbsDDHDistinguisher, bbsPreMkPk, rhl_inline, eval_runCPAOnReduction, F.smul_encode, K,
+      bbsPreKernel, ZMod.val_natCast, ZMod.natCast_mod, U, S]
+    rhl_swap right β before rkRaw
+    peel_binds α β rkRaw
+    rw [smul_smul, mul_comm (rkRaw : ZMod q) α]
   rw [hgame, hideal]
   game_trans [SN.bind fun a => S.bind fun rkRaw => S.bind fun r => K a (a * rkRaw) rkRaw r,
       SN.bind fun a => S.bind fun rkRaw => U.bind fun β => K a (a * rkRaw) rkRaw β] using
@@ -1256,9 +1237,8 @@ private theorem advantage_dbdhRandomGame_afghL1_le (P : PairingGroupFamily)
       (P.dbdhRandomGame (fun k => PMF.pure (d k))
         (afghL1DBDHDistinguisher P valid adversary true) n) ≤
       (P.G₀.order (d n) : ℝ≥0)⁻¹ := by
-  let q := P.G₀.order (d n)
-  let U := PMF.uniformOfFintype (ZMod q)
-  let outer : PMF (ZMod q × List Bool) :=
+  let U := PMF.uniformOfFintype (ZMod (P.G₀.order (d n)))
+  let outer : PMF (ZMod (P.G₀.order (d n)) × List Bool) :=
     U.bind fun α => U.bind fun δ =>
       (ProbComp.eval (afghL1PreMkPk P n (d n) (α • P.G₀.generator (d n)))).bind fun pk =>
         PMF.pure (δ, pk)
@@ -1269,9 +1249,10 @@ private theorem advantage_dbdhRandomGame_afghL1_le (P : PairingGroupFamily)
           (P.GT.encode (d n) (x.1 • P.GT.generator (d n)),
             P.GT.toFamily.add (d n, m, P.GT.encode (d n) ((β * γ) • P.GT.generator (d n))))) := by
     simp only [PairingGroupFamily.dbdhRandomGame, Game.withSetup_pure, eval_dbdhRandomExperiment,
-      afghL1DBDHDistinguisher, outer, pmf_norm, eval_runCPAOnReduction,
+      afghL1DBDHDistinguisher, outer, rhl_inline, eval_runCPAOnReduction,
       P.pairEncoded_smul_generator_smul_generator, U]
-    pmf_swap
+    rhl_swap left b to_front
+    rhl_swap left c after pk
   rw [hside false, hside true]
   exact advantage_uniform_hide_ne_zero_le P.GT.toFamily (d n) outer Prod.snd
     (fun _ x c₂ => PMF.pure (encProd encBits encBits
@@ -1459,20 +1440,15 @@ private theorem advantage_invDbdhRandomGame_afghL2_le (P : PairingGroupFamily)
     outer.bind fun pk => U.bind fun δ => runCPAOnGame valid bit adversary pk n (ct r δ)
   have hbit (bit : Bool) : Game.advantage (invDbdhRandomGame P (fun k => PMF.pure (d k))
       (afghL2InvDBDHDistinguisher P valid adversary bit) n) (U.bind (V bit)) ≤ 1 / 2 ^ n := by
-    have hrand : invDbdhRandomGame P (fun k => PMF.pure (d k))
-        (afghL2InvDBDHDistinguisher P valid adversary bit) n =
-        (ProbComp.eval (P.G₀.sampleExp n (d n))).bind fun r => V bit r := by
-      simp only [invDbdhRandomGame, PMF.pure_bind, invDbdhRandomExperiment,
-        afghL2InvDBDHDistinguisher, pmf_norm, eval_runCPAOnReduction, P.G₀.smul_encode,
-        P.GT.smul_encode, PrimeOrderGroupFamily.Companion.toFamily, smul_smul, V, outer, ct, U]
-      trans U.bind fun α => U.bind fun δ =>
-          (ProbComp.eval (afghL2PreMkPk P n (d n) (α • P.G₀.generator (d n)))).bind fun pk =>
-            (ProbComp.eval (P.G₀.sampleExp n (d n))).bind fun r =>
-              runCPAOnGame valid bit adversary pk n (ct r δ)
-      · peel_binds α δ pk
-        exact runCPAOnGame_bind_right valid bit adversary pk n _ _
-      · pmf_swap
-    exact hrand ▸ P.G₀.advantage_bind_sampleExp_le n (d n) (V bit)
+    refine le_of_eq_of_le (congrArg (Game.advantage · _) ?_)
+      (P.G₀.advantage_bind_sampleExp_le n (d n) (V bit))
+    simp only [invDbdhRandomGame, invDbdhRandomExperiment, afghL2InvDBDHDistinguisher, rhl_inline,
+      eval_runCPAOnReduction, P.G₀.smul_encode, P.GT.smul_encode,
+      PrimeOrderGroupFamily.Companion.toFamily, smul_smul, V, outer, ct, U]
+    rhl_swap right δ before pk
+    rhl_swap right s after pk
+    peel_binds α δ pk
+    exact runCPAOnGame_bind_right valid bit adversary pk n _ _
   have hunif : Game.advantage (U.bind (V false)) (U.bind (V true)) ≤ (q : ℝ≥0)⁻¹ :=
     advantage_uniform_hide_ne_zero_le P.GT.toFamily (d n) outer id (fun (r : ZMod q) _ c₂ =>
       PMF.pure (encProd encBits encBits (P.G₀.encode (d n) (r • P.G₀.generator (d n)), c₂)))
@@ -1580,13 +1556,11 @@ private theorem advantage_afghL2Pre_to_mkPk_le (P : PairingGroupFamily) (d : ℕ
         AFGH.eval_afghEncrypt₂Encoded d n ((a : ZMod q) • P.G₀.generator (d n)) m]
   have hend : (SN.bind fun a => S.bind fun r => afghL2EncGame P d valid adversary bit n a r) =
       SN.bind fun a => S.bind fun rkRaw => K a (a * rkRaw) rkRaw := by
-    simp only [afghL2EncGame, afghL2PreMkPk, pmf_norm, P.G₀.smul_encode, ZMod.natCast_mod, K,
-      afghL2PreKernel, SN, S]
-    peel_binds a
-    simp_rw [show ∀ rkRaw : ℕ, ((a : ZMod q) * rkRaw) • P.G₀.generator (d n) =
-        (rkRaw : ZMod q) • ((a : ZMod q) • P.G₀.generator (d n)) from
-        fun _ => by rw [mul_comm, mul_smul]]
-    pmf_swap
+    simp only [afghL2EncGame, afghL2PreMkPk, rhl_inline, P.G₀.smul_encode, ZMod.natCast_mod, K,
+      afghL2PreKernel, SN, S, smul_smul]
+    rhl_swap left rkRaw before r
+    peel_binds a rkRaw r
+    rw [mul_comm (rkRaw : ZMod q) a]
   exact hgame.symm ▸ hend.symm ▸ advantage_rekey_bundle_sim_le P.G₀ n (d n) K
 
 /-- Multi-bit level-2 encryption for `AFGH` under `afghLevel2PreKeyGen`'s fixed two-party public

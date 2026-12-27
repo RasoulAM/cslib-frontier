@@ -19,6 +19,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
 import CslibFrontier.Computability.Probabilistic.Sampling.BitString
 import CslibFrontier.Foundations.Data.List.OfFnInsertNth
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.FieldTheory.Finite.Basic
@@ -678,51 +679,19 @@ theorem isisGame_sisToIsisSolver_eq (q k m γ : ℕ) [NeZero q] (hq : Nat.Prime 
   have : Nonempty {z : ℤ // z ∈ nonzeroInterval γ} :=
     let ⟨z, hz⟩ := nonzeroInterval_nonempty hγ0
     ⟨⟨z, hz⟩⟩
-  let unifJ := PMF.uniformOfFintype (Fin (m + 1))
-  let unifZ := PMF.uniformOfFintype {z : ℤ // z ∈ nonzeroInterval γ}
-  let unifM := PMF.uniformOfFintype (Matrix (Fin k) (Fin (m + 1)) (ZMod q))
-  calc isisGame q k m isShort_m (sisToIsisSolver q k m γ hq hγ0 hγq B_sis)
-      = unifJ.bind fun j => unifZ.bind fun z =>
-          (PMF.uniformOfFintype (Matrix (Fin k) (Fin m) (ZMod q))).bind fun A =>
-            (PMF.uniformOfFintype (Fin k → ZMod q)).bind fun t =>
-              let u := -(isUnit_zmod_of_mem_nonzeroInterval hq hγq z.property).unit
-              ((B_sis (insertColEquiv j u (A, t))).eval.map j.removeNth).map fun x =>
-                decide (A *ᵥ (Int.cast ∘ x) = t) && isShort_m x := by
-          simp only [isisGame, sisToIsisSolver, ProbComp.eval_bind, ProbComp.eval_uniform,
-            ProbComp.eval_map, PMF.map_bind]
-          dsimp only [unifJ, unifZ]
-          conv_lhs =>
-            arg 2; ext A; rw [PMF.bind_comm]; arg 2; ext j; rw [PMF.bind_comm]
-          rw [PMF.bind_comm]
-          exact congrArg unifJ.bind (funext fun _ => PMF.bind_comm _ _ _)
-    _ = unifJ.bind fun j => unifZ.bind fun z =>
-          unifM.bind fun M => (B_sis M).eval.map fun x =>
-            sisToIsisMatch q k m γ hq hγq isShort_m j z M x := by
-          refine congrArg unifJ.bind (funext fun j => congrArg unifZ.bind (funext fun z => ?_))
-          let u : (ZMod q)ˣ := -(isUnit_zmod_of_mem_nonzeroInterval hq hγq z.property).unit
-          dsimp only [unifM]
-          rw [uniform_insertCol_law (q := q) (k := k) (m := m) j u, PMF.bind_map, PMF.bind_bind]
-          refine congrArg (PMF.uniformOfFintype _).bind (funext fun A => ?_)
-          rw [PMF.bind_map]
-          refine congrArg (PMF.uniformOfFintype _).bind (funext fun t => ?_)
-          simp only [PMF.map_comp, Function.comp_def]
-          refine congrArg (fun f => (B_sis (insertColEquiv j u (A, t))).eval.map f)
-            (funext fun x => ?_)
-          simp only [sisToIsisMatch]
-          congr 1
-          exact decide_eq_decide.mpr (insertColEquiv_mulVec_iff j u A t x)
-    _ = unifM.bind fun M => (B_sis M).eval.bind fun x =>
-          unifJ.bind fun j => unifZ.map fun z =>
-            sisToIsisMatch q k m γ hq hγq isShort_m j z M x := by
-          trans (unifJ.bind fun j => unifM.bind fun M => (B_sis M).eval.bind fun x =>
-              unifZ.map fun z => sisToIsisMatch q k m γ hq hγq isShort_m j z M x)
-          · refine congrArg unifJ.bind (funext fun j => ?_)
-            rw [PMF.bind_comm]
-            refine congrArg unifM.bind (funext fun M => ?_)
-            simp_rw [← PMF.bind_pure_comp]
-            exact PMF.bind_comm _ _ _
-          · rw [PMF.bind_comm]
-            exact congrArg unifM.bind (funext fun M => PMF.bind_comm _ _ _)
+  rhl_swap right j to_front
+  rhl_swap right z after j
+  simp only [isisGame, sisToIsisSolver, ProbComp.eval_uniform, PMF.map, rhl_inline]
+  rhl_swap left j to_front
+  rhl_swap left z after j
+  refine congrArg (PMF.bind _) (funext fun j => congrArg (PMF.bind _) (funext fun z => ?_))
+  let u : (ZMod q)ˣ := -(isUnit_zmod_of_mem_nonzeroInterval hq hγq z.property).unit
+  rw [uniform_insertCol_law (q := q) (k := k) (m := m) j u]
+  simp only [rhl_inline, sisToIsisMatch]
+  refine congrArg (PMF.bind _) (funext fun A => congrArg (PMF.bind _) (funext fun t =>
+    congrArg (PMF.bind _) (funext fun x => ?_)))
+  exact congrArg (fun b => PMF.pure (b && _))
+    (decide_eq_decide.mpr (insertColEquiv_mulVec_iff j u A t x))
 
 /-- **SIS ≤ `2 γ (m + 1)` · ISIS reduction** ([JacksonMiller2026], Lemma 14, second inequality,
 p. 24, Eqs. (137)-(142)): over prime modulus `q`, if every valid SIS solution has coordinates in

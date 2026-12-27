@@ -27,6 +27,8 @@ Word-RAM realization step extending `...RootStorage.Query` toward `#5349` ([LiLi
 
 ## Main results
 
+* `RootStorage.validRootSlice_delete_spec`: preserves `ValidRootSlice` across `btreeDelete` when
+  `insCount ≤ 2 * P.tableCap 1`, updating `mapFn` to `Function.update mapFn q none`.
 * `RootStorage.memoryCost_readRootKeyQuotGenProg`, `RootStorage.realizesBounded_readRootKeyQuotGen`,
   `RootStorage.readRootKeyQuot_framedTriple`: exact `memoryCost = 4`, `RealizesBounded .exact`
   (`work = 0`), and read-only `Memory.FramedTriple` for `readRootKeyQuotGenProg`.
@@ -110,7 +112,9 @@ private theorem validRootSlice_update_spec {q newVal : ℕ}
         (congrArg (2 ^ RootForestEnv.valLaneBits ·) hfe ▸ hval)
       ⟨T', ha_eq, hrt', hpot', hT'⟩
 
-private theorem validRootSlice_delete_spec {q : ℕ}
+/-- Deleting a key `q < 2 ^ fpBits` from a canonical level-1 B+-tree slice preserves
+`ValidRootSlice` at the same `insCount ≤ 2 * P.tableCap 1` and updates `mapFn q` to `none`. -/
+theorem validRootSlice_delete_spec {q : ℕ}
     (hfe : fe = canonicalRootForestEnv h fe.w fe.streamBase fe.forestBitOff)
     (hins : insCount ≤ 2 * (canonicalSchedule h).tableCap 1)
     (hv : ValidRootSlice (canonicalSchedule h) insCount sl mapFn)
@@ -145,9 +149,7 @@ private theorem slice_disj_forest {fe : RootForestEnv} {w u₁ : ℕ} {mem₁ me
       readBitsAt fe.streamBase off width w mem₁) : forestDisj fe w mem₁ mem₂ :=
   let ⟨_, _, hkq, hqp, hppv, hsum, _⟩ := rootOff_le fe
   fun _ _ hd => hdis _ _ (hd.imp (·.trans ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)))
-    (((Nat.add_assoc (rootSlicesOff fe) _ _ ▸ Nat.add_le_add_left
-      (Cslib.Tactic.StrideOmega.mul_add_le_of_lt (s := oneSliceBits fe) hu)
-      (rootSlicesOff fe)).trans (hkq.trans (hqp.trans (hppv.trans
+    (((rootSlice_end_le_key hu).trans (hkq.trans (hqp.trans (hppv.trans
         ((Nat.le_add_right _ _).trans hsum.le))))).trans ·))
 
 private theorem pool_disj_forest {fe : RootForestEnv} {w : ℕ} {mem₁ mem₂ : ℕ → ℕ}
@@ -166,9 +168,7 @@ private theorem slice_disj_pool_pot {V w u₁ : ℕ} {fe : RootForestEnv} {count
     RootPoolRep V (rootPoolEnv fe) counts vals mem₂ ∧
     rootPoolPot (rootPoolEnv fe) counts mem₂ = rootPoolPot (rootPoolEnv fe) counts mem₁ :=
   have hf := rootPool_frame_of_ge (V := V) fun _ _ ho => hew ▸ hdis _ _ (Or.inr <|
-    ((Nat.add_assoc (rootSlicesOff fe) _ _ ▸ Nat.add_le_add_left
-      (Cslib.Tactic.StrideOmega.mul_add_le_of_lt (s := oneSliceBits fe) hu)
-      (rootSlicesOff fe)).trans
+    ((rootSlice_end_le_key hu).trans
         ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _))).trans ho)
   ⟨hf.1 _ _ hpool, hf.2 _⟩
 
@@ -935,12 +935,8 @@ private theorem rootDeleteHit_framedTriple {w totalBits u₁ k idx : ℕ} {fe : 
     (hoth4 (2 * u) (by omega) (by omega)).trans ((hD.2.1 u hu').1.trans (hhdr2 u hu').1)
   have hri4 u (h : u < fe.numRoots) : readRootInsCount fe s4.mem u = readRootInsCount fe s.mem u :=
     (hoth4 (2 * u + 1) (by omega) (by omega)).trans ((hD.2.1 u h).2.trans (hhdr2 u h).2)
-  have hcnt4 : rootCountsOf fe s4.mem = hitCounts fe s.mem u₁ count := funext fun u => by
-    rcases eq_or_ne u u₁ with rfl | hne
-    · simpa only [rootCountsOf, hu, ↓reduceIte, readRootCount, rootCountOff, hitCounts,
-        Function.update_self, count] using hrc4
-    · simpa only [rootCountsOf, readRootCount, rootCountOff, hitCounts,
-        Function.update_of_ne hne] using ite_congr rfl (fun hu' => hrc4_oth u hu' hne) fun _ => rfl
+  have hcnt4 : rootCountsOf fe s4.mem = hitCounts fe s.mem u₁ count :=
+    rootCountsOf_update hu hrc4 hrc4_oth
   have := rootOff_le fe
   obtain ⟨hcore4, hmap4_oth, hmap4_u, hquot4⟩ := rootDeleteHit_core_rep hcore hu hmap rfl hidx_cnt
     (rootCount_le_tc hcore hu) hrc4 hrc4_oth hri4 (hcnt4 ▸ hH.2.2.1 _ _ hpool3) (fun u hu' i hi' =>

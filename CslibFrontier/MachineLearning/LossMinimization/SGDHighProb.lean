@@ -34,7 +34,7 @@ samplewise logarithmic regret `ρ² (1 + log T) / (2 α)` (`OnlineLearning.OCO.o
 `𝔼_S L_D ((1 / T) ∑ t, x t) ≤ L_D u + ρ² (1 + log T) / (2 α T)` with no separate diameter
 hypothesis (`integral_trueRisk_sgd_average_le_log`). This is the online-to-batch specialization of
 [Hazan2022, Theorem 3.3] and the per-example, uniformly-bounded-subgradient special case of
-[ShalevShwartzBenDavid2014, Section 14.4.4, Theorem 14.11] (locator unverified), which assumes only
+[ShalevShwartzBenDavid2014, Section 14.4.4, Theorem 14.11, p. 195], which assumes only
 population strong convexity of `L_D` and a second-moment bound `𝔼[‖v_t‖²] ≤ ρ²`.
 
 ## High-probability bounds
@@ -76,8 +76,8 @@ Running-time bounds for stochastic gradient descent are not treated here (tracke
 * [D. A. Freedman, *On tail probabilities for martingales*][Freedman1975]
 * [E. Hazan, *Introduction to Online Convex Optimization*, 2nd ed.][Hazan2022], Theorem 3.3
 * [S. Shalev-Shwartz, S. Ben-David, *Understanding Machine Learning: From Theory to
-  Algorithms*][ShalevShwartzBenDavid2014], Section 14.3, Theorem 14.8 and Section 14.4.4,
-  Theorem 14.11 (locators unverified)
+  Algorithms*][ShalevShwartzBenDavid2014], Section 14.3, Theorem 14.8, p. 192, and Section 14.4.4,
+  Theorem 14.11, p. 195
 -/
 
 public section
@@ -172,8 +172,8 @@ in norm by `ρ` (`∀ z, ∀ x ∈ K, ‖g x z‖ ≤ ρ`) and `ℓ x₀` is `D`
 step sizes `η t = 1 / (α (t + 1))` satisfies
 `𝔼_S L_D ((1 / T) ∑ t, x t) ≤ L_D u + ρ² (1 + log T) / (2 α T)`
 for every comparator `u ∈ K`, with no separate diameter assumption. Relative to
-[ShalevShwartzBenDavid2014, Section 14.4.4, Theorem 14.11] (locator unverified)—which assumes only
-population strong convexity of `L_D` and a second-moment bound `𝔼[‖v_t‖²] ≤ ρ²`—this theorem
+[ShalevShwartzBenDavid2014, Section 14.4.4, Theorem 14.11, p. 195], which assumes only
+population strong convexity of `L_D` and a second-moment bound `𝔼[‖v_t‖²] ≤ ρ²`, this theorem
 strengthens the hypotheses to per-example `α`-strong convexity and the uniform pointwise bound
 `‖g x z‖ ≤ ρ` (which forces `diam K ≤ 2 ρ / α`). -/
 theorem integral_trueRisk_sgd_average_le_log {T : ℕ} (hT : 0 < T) {D : Measure Z}
@@ -206,7 +206,7 @@ theorem integral_trueRisk_sgd_average_le_log {T : ℕ} (hT : 0 < T) {D : Measure
 /-- **High-probability convex Lipschitz SGD under a uniform excess-loss bound**: combines the
 martingale online-to-batch conversion of [CesaBianchiConconiGentile2004, Section II, Proposition 1]
 with the fixed-step convex Lipschitz regret bound behind
-[ShalevShwartzBenDavid2014, Section 14.3, Theorem 14.8] (locator unverified). If `ℓ · z` has
+[ShalevShwartzBenDavid2014, Section 14.3, Theorem 14.8, p. 192]. If `ℓ · z` has
 subgradients `g x z` of norm at most `ρ > 0` on `K`, `‖x₀ - u‖ ≤ B` (`B > 0`), `ℓ x₀` is
 `D`-integrable, and `|ℓ w z - ℓ u z| ≤ c` on `K`, then with step size `B / (ρ √T)` and
 `δ ∈ (0, 1]`, with probability at least `1 - δ`,
@@ -355,8 +355,44 @@ theorem measureReal_trueRisk_sgd_average_gt_le_log_bernstein {T : ℕ} (hT : 0 <
       (fun _ _ hts S z => sgd_update_of_le proj _ g x₀ S hts z) hvar'
       (fun S => sgd_regret_le_log hT hP hα hgρ hsc hx₀ hu S) hδ hδ1
 
-/-! ### Non-vacuity witness -/
+/-! ### Non-vacuity and boundary witnesses -/
 
+private theorem sgdHighProb_witness_penalties_lt_half :
+    2 ^ 2 * (1 + log (400 : ℕ)) / (2 * 1 * (400 : ℕ)) < (1 / 2 : ℝ) ∧
+    1 * 2 / √((400 : ℕ) : ℝ) +
+        1 * 2 * √(2 * log (1 / (1 / 10 : ℝ)) / (400 : ℕ)) < 1 / 2 ∧
+    2 ^ 2 * (1 + log (400 : ℕ)) / (2 * 1 * (400 : ℕ)) +
+        √(2 * 1 * log (1 / (1 / 10 : ℝ)) / (400 : ℕ)) +
+        2 * 2 ^ 2 * log (1 / (1 / 10 : ℝ)) / (3 * 1 * (400 : ℕ)) < 1 / 2 := by
+  have hlog {x : ℝ} {n : ℕ} (hx : 0 < x) (h : x ≤ (3 / 2 : ℝ) ^ n) : log x ≤ n / 2 := by
+    nlinarith [Real.log_le_sub_one_of_pos (show (0 : ℝ) < 3 / 2 by norm_num),
+      (Real.log_le_log hx h).trans_eq (Real.log_pow _ n), Nat.cast_nonneg (α := ℝ) n]
+  have hlog10 := hlog (x := 1 / (1 / 10 : ℝ)) (n := 6) (by norm_num) (by norm_num)
+  have hlog400 := hlog (x := ((400 : ℕ) : ℝ)) (n := 16) (by norm_num) (by norm_num)
+  have hsqrt400 : √((400 : ℕ) : ℝ) = 20 := by
+    rw [show ((400 : ℕ) : ℝ) = (20 : ℝ) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+  rw [hsqrt400]
+  simp only [Nat.cast_ofNat, mul_one] at hlog10 hlog400 ⊢
+  have hsqrt_pen : √(2 * log (1 / (1 / 10 : ℝ)) / 400) ≤ 3 / 20 :=
+    (Real.sqrt_le_sqrt (by linarith)).trans_eq (Real.sqrt_sq (by norm_num))
+  exact ⟨by linarith, by linarith, by linarith⟩
+
+omit [MeasurableSpace Z] [MeasurableSpace E] [BorelSpace E] [SecondCountableTopology E] in
+private theorem sgd_const_eq_self {T : ℕ} {proj : E → E} {η : ℕ → ℝ} {g : E → Z → E}
+    {x₀ : E} {z : Z} (hproj : proj x₀ = x₀) (hg : g x₀ z = 0) (t : ℕ) :
+    sgd proj η g x₀ (fun _ : Fin T => z) t = x₀ := by
+  simp only [sgd_def]
+  induction t with
+  | zero => exact ogd_zero ..
+  | succ t ih =>
+    rw [ogd_succ, ih]
+    simp only [hg, dite_eq_ite, ite_self, smul_zero, sub_zero, hproj]
+
+-- At `T = 400` on `K = [-1, 1]`, `trueRisk ℓ D x = (x ^ 2 + 1) / 2 ∈ [1 / 2, 1]` has minimum
+-- `trueRisk ℓ D 0 = 1 / 2` and maximum `1` at `x = ±1`, and all three excess-risk penalties are
+-- strictly less than `1 / 2` (`sgdHighProb_witness_penalties_lt_half`), so every bound sits
+-- strictly below `max_{x ∈ [-1, 1]} trueRisk ℓ D x = 1` and `S = fun _ => true` lies in both
+-- bad events (making both non-empty).
 private example :
     let val : Bool → ℝ := fun b => if b then 1 else -1
     let D : Measure Bool := (1 / 2 : ENNReal) • Measure.dirac true +
@@ -364,76 +400,89 @@ private example :
     let proj : ℝ → ℝ := fun x => max (-1) (min 1 x)
     let ℓ : ℝ → Bool → ℝ := fun x b => (x - val b) ^ 2 / 2
     let g : ℝ → Bool → ℝ := fun x b => x - val b
-    (∫ S : Fin 100 → Bool, trueRisk ℓ D ((100 : ℝ)⁻¹ • ∑ t : Fin 100,
+    let bad₁ : Set (Fin 400 → Bool) :=
+      {S | trueRisk ℓ D 0 + 1 * 2 / √((400 : ℕ) : ℝ) +
+          1 * 2 * √(2 * log (1 / (1 / 10 : ℝ)) / (400 : ℕ)) <
+        trueRisk ℓ D ((400 : ℝ)⁻¹ • ∑ t : Fin 400,
+          sgd proj (fun _ => 1 / (2 * √((400 : ℕ) : ℝ))) g 1 S t)}
+    let bad₂ : Set (Fin 400 → Bool) :=
+      {S | trueRisk ℓ D 0 + 2 ^ 2 * (1 + log (400 : ℕ)) / (2 * 1 * (400 : ℕ)) +
+          √(2 * 1 * log (1 / (1 / 10 : ℝ)) / (400 : ℕ)) +
+          2 * 2 ^ 2 * log (1 / (1 / 10 : ℝ)) / (3 * 1 * (400 : ℕ)) <
+        trueRisk ℓ D ((400 : ℝ)⁻¹ • ∑ t : Fin 400,
+          sgd proj (fun t => 1 / (1 * ((t : ℝ) + 1))) g 1 S t)}
+    (2 ^ 2 * (1 + log (400 : ℕ)) / (2 * 1 * (400 : ℕ)) < (1 / 2 : ℝ)) ∧
+    (1 * 2 / √((400 : ℕ) : ℝ) +
+      1 * 2 * √(2 * log (1 / (1 / 10 : ℝ)) / (400 : ℕ)) < 1 / 2) ∧
+    (2 ^ 2 * (1 + log (400 : ℕ)) / (2 * 1 * (400 : ℕ)) +
+      √(2 * 1 * log (1 / (1 / 10 : ℝ)) / (400 : ℕ)) +
+      2 * 2 ^ 2 * log (1 / (1 / 10 : ℝ)) / (3 * 1 * (400 : ℕ)) < 1 / 2) ∧
+    ((fun _ => true) ∈ bad₁ ∧ (fun _ => true) ∈ bad₂) ∧
+    (∫ S : Fin 400 → Bool, trueRisk ℓ D ((400 : ℝ)⁻¹ • ∑ t : Fin 400,
         sgd proj (fun t => 1 / (1 * ((t : ℝ) + 1))) g 1 S t) ∂Measure.pi (fun _ => D) ≤
-      trueRisk ℓ D 0 + 2 ^ 2 * (1 + log (100 : ℕ)) / (2 * 1 * (100 : ℕ))) ∧
-    ((Measure.pi fun _ : Fin 100 => D).real
-      {S | trueRisk ℓ D 0 + 1 * 2 / √((100 : ℕ) : ℝ) +
-          1 * 2 * √(2 * log (1 / (1 / 10 : ℝ)) / (100 : ℕ)) <
-        trueRisk ℓ D ((100 : ℝ)⁻¹ • ∑ t : Fin 100,
-          sgd proj (fun _ => 1 / (2 * √((100 : ℕ) : ℝ))) g 1 S t)} ≤ 1 / 10) ∧
-    ((Measure.pi fun _ : Fin 100 => D).real
-      {S | trueRisk ℓ D 0 + 2 ^ 2 * (1 + log (100 : ℕ)) / (2 * 1 * (100 : ℕ)) +
-          √(2 * 1 * log (1 / (1 / 10 : ℝ)) / (100 : ℕ)) +
-          2 * 2 ^ 2 * log (1 / (1 / 10 : ℝ)) / (3 * 1 * (100 : ℕ)) <
-        trueRisk ℓ D ((100 : ℝ)⁻¹ • ∑ t : Fin 100,
-          sgd proj (fun t => 1 / (1 * ((t : ℝ) + 1))) g 1 S t)} ≤ 1 / 10) := by
-  intro val D proj ℓ g
-  have hD : IsProbabilityMeasure D := ⟨by
-    simp only [D, FunLike.coe_add, Pi.add_apply, FunLike.coe_smul, Pi.smul_apply,
-      Measure.dirac_apply' _ MeasurableSet.univ, Set.indicator_univ, Pi.one_apply, smul_eq_mul,
-      mul_one]
-    rw [← ENNReal.add_div, one_add_one_eq_two, ENNReal.div_self (by norm_num) (by norm_num)]⟩
+      trueRisk ℓ D 0 + 2 ^ 2 * (1 + log (400 : ℕ)) / (2 * 1 * (400 : ℕ))) ∧
+    ((Measure.pi fun _ : Fin 400 => D).real bad₁ ≤ 1 / 10) ∧
+    ((Measure.pi fun _ : Fin 400 => D).real bad₂ ≤ 1 / 10) := by
+  intro val D proj ℓ g bad₁ bad₂
+  obtain ⟨hpen1, hpen2, hpen3⟩ := sgdHighProb_witness_penalties_lt_half
+  have hD : IsProbabilityMeasure D := ⟨by simp [D, ENNReal.inv_two_add_inv_two]⟩
   have hP : IsPythagoreanProjection (Set.Icc (-1 : ℝ) 1) proj :=
-    ⟨fun y => ⟨le_max_left _ _, max_le (by norm_num) (min_le_left _ _)⟩, fun y z hz => by
-      simp only [proj, Real.norm_eq_abs]
-      rcases le_total y 1 with hy1 | hy1
-      · rw [min_eq_right hy1]
-        rcases le_total (-1) y with hy0 | hy0
-        · rw [max_eq_right hy0]
-        · rw [max_eq_left hy0, abs_of_nonpos (by linarith [hz.1]),
-            abs_of_nonpos (by linarith [hz.1])]
-          linarith
-      · rw [min_eq_left hy1, max_eq_right (by norm_num : (-1 : ℝ) ≤ 1),
-          abs_of_nonneg (by linarith [hz.2]), abs_of_nonneg (by linarith [hz.2])]
-        linarith⟩
+    ⟨fun y => ⟨le_max_left _ _, max_le (by norm_num) (min_le_left _ _)⟩,
+      fun y z hz => by grind [Real.norm_eq_abs, hz.1, hz.2]⟩
   have hproj : Measurable proj := measurable_const.max (measurable_const.min measurable_id)
-  have hℓ : Measurable (Function.uncurry ℓ) :=
-    ((measurable_fst.sub ((measurable_of_finite val).comp measurable_snd)).pow_const 2).div_const 2
   have hgm : Measurable (Function.uncurry g) :=
     measurable_fst.sub ((measurable_of_finite val).comp measurable_snd)
+  have hℓ : Measurable (Function.uncurry ℓ) := (hgm.pow_const 2).div_const 2
   have hsc : ∀ b, ∀ x ∈ Set.Icc (-1 : ℝ) 1, ∀ y ∈ Set.Icc (-1 : ℝ) 1,
-      ℓ x b + ⟪g x b, y - x⟫ + 1 / 2 * ‖y - x‖ ^ 2 ≤ ℓ y b := fun b x _ y _ => by
+      ℓ x b + ⟪g x b, y - x⟫ + 1 / 2 * ‖y - x‖ ^ 2 ≤ ℓ y b := fun b x _ y _ => le_of_eq <| by
     simp only [ℓ, g, RCLike.inner_apply, conj_trivial, Real.norm_eq_abs, sq_abs]
-    linarith [show (x - val b) ^ 2 / 2 + (y - x) * (x - val b) + 1 / 2 * (y - x) ^ 2 =
-      (y - val b) ^ 2 / 2 by ring]
+    ring
   have hgρ : ∀ b, ∀ x ∈ Set.Icc (-1 : ℝ) 1, ‖g x b‖ ≤ 2 := fun b x hx => by
-    cases b <;> simp only [g, val, Bool.false_eq_true, ↓reduceIte, Real.norm_eq_abs, abs_le] <;>
-      constructor <;> linarith [hx.1, hx.2]
-  have hvar : ∀ w ∈ Set.Icc (-1 : ℝ) 1,
-      ∫ b, ((ℓ w b - ℓ 0 b) - (trueRisk ℓ D w - trueRisk ℓ D 0)) ^ 2 ∂D ≤ 1 := fun w hw => by
-    have : IsFiniteMeasure ((1 / 2 : ENNReal) • Measure.dirac true) := ⟨by simp⟩
-    have : IsFiniteMeasure ((1 / 2 : ENNReal) • Measure.dirac false) := ⟨by simp⟩
-    have htr (v : ℝ) : trueRisk ℓ D v = (v ^ 2 + 1) / 2 := by
-      rw [trueRisk_def, integral_add_measure Integrable.of_finite Integrable.of_finite,
-        integral_smul_measure, integral_smul_measure, integral_dirac, integral_dirac]
-      simp only [ℓ, val, ENNReal.toReal_div, ENNReal.toReal_one, ENNReal.toReal_ofNat, smul_eq_mul,
-        Bool.false_eq_true, ↓reduceIte]
-      ring
-    rw [htr w, htr 0]
-    refine (integral_mono Integrable.of_finite (integrable_const (1 : ℝ)) fun b => ?_).trans_eq
-      (by rw [integral_const, probReal_univ, smul_eq_mul, mul_one])
-    cases b <;> simp only [ℓ, val, Bool.false_eq_true, ↓reduceIte] <;> nlinarith [hw.1, hw.2]
-  exact ⟨integral_trueRisk_sgd_average_le_log (by norm_num) (convex_Icc (-1) 1) hP hproj hℓ hgm
-      zero_lt_one hsc hgρ ⟨by norm_num, le_rfl⟩ Integrable.of_finite ⟨by norm_num, by norm_num⟩,
-    measureReal_trueRisk_sgd_average_gt_le (by norm_num) (convex_Icc (-1) 1) hP hproj hℓ hgm
-      (fun b _ hx _ hy => subgrad_of_strongConvex zero_lt_one hsc b hx hy) (by norm_num) hgρ
-      ⟨by norm_num, le_rfl⟩ Integrable.of_finite ⟨by norm_num, by norm_num⟩ zero_lt_one
-      (fun x hx => by
-        rw [sub_zero, Real.norm_eq_abs, abs_le]
-        exact hx) (by norm_num) (by norm_num),
-    measureReal_trueRisk_sgd_average_gt_le_log_bernstein (by norm_num) (convex_Icc (-1) 1) hP
-      hproj hℓ hgm zero_lt_one hsc hgρ ⟨by norm_num, le_rfl⟩ Integrable.of_finite
-      ⟨by norm_num, by norm_num⟩ hvar (by norm_num) (by norm_num)⟩
+    cases b <;> grind [Real.norm_eq_abs, hx.1, hx.2]
+  have htr (v : ℝ) : trueRisk ℓ D v = (v ^ 2 + 1) / 2 := by
+    rw [trueRisk_def, integral_fintype Integrable.of_finite, Fintype.sum_bool]
+    have hdm (b : Bool) : D.real {b} = 1 / 2 := by cases b <;> simp [Measure.real, D]
+    simp only [hdm, ℓ, val, Bool.false_eq_true, ↓reduceIte, smul_eq_mul]
+    ring
+  have hsgd_true (η : ℕ → ℝ) :
+      (400 : ℝ)⁻¹ • ∑ t : Fin 400, sgd proj η g 1 (fun _ : Fin 400 => true) t = 1 := by
+    simp [sgd_const_eq_self (T := 400) (proj := proj) (η := η) (g := g)
+      (by norm_num [proj] : proj 1 = 1) (by norm_num [g, val] : g 1 true = 0)]
+  have hK : Convex ℝ (Set.Icc (-1 : ℝ) 1) := convex_Icc (-1) 1
+  have ⟨h1, h0⟩ : (1 : ℝ) ∈ Set.Icc (-1) 1 ∧ (0 : ℝ) ∈ Set.Icc (-1) 1 := by norm_num
+  refine ⟨hpen1, hpen2, hpen3,
+    ⟨by simp only [bad₁, Set.mem_ofPred_eq, hsgd_true, htr]; linarith,
+     by simp only [bad₂, Set.mem_ofPred_eq, hsgd_true, htr]; linarith⟩,
+    integral_trueRisk_sgd_average_le_log (by norm_num) hK hP hproj hℓ hgm zero_lt_one hsc hgρ h1
+      Integrable.of_finite h0,
+    measureReal_trueRisk_sgd_average_gt_le (by norm_num) hK hP hproj hℓ hgm
+      (fun b _ hx _ hy => subgrad_of_strongConvex zero_lt_one hsc b hx hy) (by norm_num) hgρ h1
+      Integrable.of_finite h0 zero_lt_one
+      (fun x hx => by simpa [Real.norm_eq_abs] using abs_le.mpr hx) (by norm_num) (by norm_num),
+    measureReal_trueRisk_sgd_average_gt_le_log_bernstein (by norm_num) hK hP hproj hℓ hgm
+      zero_lt_one hsc hgρ h1 Integrable.of_finite h0 (fun w hw => ?_) (by norm_num) (by norm_num)⟩
+  rw [htr w, htr 0]
+  refine (integral_mono Integrable.of_finite (integrable_const (1 : ℝ)) fun b => ?_).trans_eq
+    (by rw [integral_const, probReal_univ, smul_eq_mul, mul_one])
+  cases b <;> simp only [ℓ, val, Bool.false_eq_true, ↓reduceIte] <;> nlinarith [hw.1, hw.2]
+
+-- Boundary witness: combining `1`-strong convexity (`α = 1`) with a uniform subgradient bound
+-- `‖g x‖ ≤ 2` (`ρ = 2`) forces `Metric.diam K ≤ 4` (`2 ρ / α = 4`), so no loss on the unbounded
+-- domain `K = Set.univ : Set ℝ` can satisfy both hypotheses simultaneously.
+private example :
+    (∀ (K : Set ℝ) (f g : ℝ → ℝ),
+      (∀ x ∈ K, ∀ y ∈ K, f x + ⟪g x, y - x⟫ + (1 : ℝ) / 2 * ‖y - x‖ ^ 2 ≤ f y) →
+      (∀ x ∈ K, ‖g x‖ ≤ 2) → Metric.diam K ≤ 4) ∧
+    ¬ ∃ (f g : ℝ → ℝ),
+      (∀ x ∈ (Set.univ : Set ℝ), ∀ y ∈ (Set.univ : Set ℝ),
+        f x + ⟪g x, y - x⟫ + (1 : ℝ) / 2 * ‖y - x‖ ^ 2 ≤ f y) ∧
+      (∀ x ∈ (Set.univ : Set ℝ), ‖g x‖ ≤ 2) := by
+  refine ⟨fun K f g hsc hg => Metric.diam_le_of_forall_dist_le (by norm_num) fun x hx y hy => ?_,
+    fun ⟨f, g, hsc, hg⟩ => ?_⟩
+  · rw [dist_eq_norm]
+    exact (norm_sub_le_of_strongConvex (K := K) zero_lt_one hg hsc hx hy).trans_eq (by norm_num)
+  · have hle := norm_sub_le_of_strongConvex (K := (Set.univ : Set ℝ)) zero_lt_one hg hsc
+      (Set.mem_univ (5 : ℝ)) (Set.mem_univ (0 : ℝ))
+    norm_num at hle
 
 end Cslib.MachineLearning

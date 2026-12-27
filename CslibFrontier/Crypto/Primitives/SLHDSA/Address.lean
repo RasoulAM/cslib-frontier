@@ -113,6 +113,8 @@ def toNat : AddressType → ℕ
 theorem toNat_lt_256 (t : AddressType) : t.toNat < 2 ^ 8 := by
   cases t <;> decide
 
+scoped grind_pattern toNat_lt_256 => t.toNat
+
 /-- The type code as a four-byte address word. -/
 def word (t : AddressType) : AddressWord :=
   ⟨t.toNat, Nat.lt_trans t.toNat_lt_256 (by decide)⟩
@@ -128,11 +130,12 @@ end AddressType
 def addressWordBits (x : AddressWord) : List Bool := binaryWord 32 x
 
 /-- A serialized four-byte address word has 32 bits. -/
-@[simp] theorem length_addressWordBits (x : AddressWord) : (addressWordBits x).length = 32 :=
+@[simp, scoped grind =] theorem length_addressWordBits (x : AddressWord) :
+    (addressWordBits x).length = 32 :=
   length_binaryWord x.isLt
 
 /-- Reading a serialized four-byte address word recovers its unsigned value. -/
-@[simp] theorem binaryValue_addressWordBits (x : AddressWord) :
+@[simp, scoped grind =] theorem binaryValue_addressWordBits (x : AddressWord) :
     binaryValue (addressWordBits x) = x :=
   binaryValue_binaryWord 32 x
 
@@ -140,11 +143,12 @@ def addressWordBits (x : AddressWord) : List Bool := binaryWord 32 x
 def treeAddressBits (x : TreeAddress) : List Bool := binaryWord 96 x
 
 /-- A serialized tree address has 96 bits. -/
-@[simp] theorem length_treeAddressBits (x : TreeAddress) : (treeAddressBits x).length = 96 :=
+@[simp, scoped grind =] theorem length_treeAddressBits (x : TreeAddress) :
+    (treeAddressBits x).length = 96 :=
   length_binaryWord x.isLt
 
 /-- Reading a serialized tree address recovers its unsigned value. -/
-@[simp] theorem binaryValue_treeAddressBits (x : TreeAddress) :
+@[simp, scoped grind =] theorem binaryValue_treeAddressBits (x : TreeAddress) :
     binaryValue (treeAddressBits x) = x :=
   binaryValue_binaryWord 96 x
 
@@ -170,7 +174,7 @@ structure Address where
 
 namespace Address
 
-/-- Two addresses are equal when all seven semantic fields agree. -/
+/-- Two addresses are equal when all six semantic fields agree. -/
 @[ext] theorem ext {a b : Address}
     (hlayer : a.layerAddress = b.layerAddress)
     (htree : a.treeAddress = b.treeAddress)
@@ -184,7 +188,7 @@ namespace Address
 def typeBits (t : AddressType) : List Bool := addressWordBits t.word
 
 /-- A serialized address type occupies one four-byte word. -/
-@[simp] theorem length_typeBits (t : AddressType) : (typeBits t).length = 32 := by
+@[simp, scoped grind =] theorem length_typeBits (t : AddressType) : (typeBits t).length = 32 := by
   simp [typeBits]
 
 /-- The canonical 32-byte encoding of an address (FIPS 205, Figure 2 and Table 1). -/
@@ -195,7 +199,7 @@ def toBits (a : Address) : List Bool :=
   addressWordBits a.word5 ++ addressWordBits a.word6 ++ addressWordBits a.word7
 
 /-- A canonical SLH-DSA address encoding is exactly 32 bytes. -/
-@[simp] theorem length_toBits (a : Address) : a.toBits.length = 256 := by
+@[simp, scoped grind =] theorem length_toBits (a : Address) : a.toBits.length = 256 := by
   simp [toBits, typeBits]
 
 /-- The canonical address as exactly 32 big-endian bytes. -/
@@ -240,7 +244,8 @@ def toCompressedBits (a : Address) : List Bool :=
   addressWordBits a.word5 ++ addressWordBits a.word6 ++ addressWordBits a.word7
 
 /-- A SHA2 compressed address encoding is exactly 22 bytes. -/
-@[simp] theorem length_toCompressedBits (a : Address) : a.toCompressedBits.length = 176 := by
+@[simp, scoped grind =] theorem length_toCompressedBits (a : Address) :
+    a.toCompressedBits.length = 176 := by
   simp [toCompressedBits]
 
 /-- The compressed SHA2 address as exactly 22 big-endian bytes. -/

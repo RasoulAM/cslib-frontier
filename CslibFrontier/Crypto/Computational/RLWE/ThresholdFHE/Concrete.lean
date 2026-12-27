@@ -20,11 +20,13 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Probabilistic.Repeat
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Decryption Margin, Finite-Control Transfers, and PPT Breaks for Threshold RLWE FHE
@@ -188,22 +190,15 @@ private theorem succProbability_thresholdDecode_le_of_clean {d B_e B_sm : ℕ} {
     (htail : errLaw.toOuterMeasure {e | ¬ ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ)} ≤ δ_e) :
     Game.succProbability (errLaw.bind fun e =>
       (piFintype fun _ : E => polyUniformPMF d B_sm).map fun e_sm => fail e e_sm) ≤ δ_e := by
-  have houter : (errLaw.bind fun e =>
-      (piFintype fun _ : E => polyUniformPMF d B_sm).map fun e_sm =>
-        fail e e_sm).toOuterMeasure {true} ≤ (δ_e : ℝ≥0∞) := by
-    refine (PMF.toOuterMeasure_bind_le_add errLaw _ {e | ¬ ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ)}
-      {true} 0 fun e _ he => ?_).trans (by simpa only [add_zero] using htail)
-    have hfalse : ((piFintype fun _ : E => polyUniformPMF d B_sm).map fun e_sm =>
-        fail e e_sm) = PMF.pure false := by
-      rw [← PMF.bind_pure_comp]
-      refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun e_sm hsm => ?_
-      have hsm' : ∀ i : E, ∀ k : Fin d, |(e_sm i).coeffs k| ≤ (B_sm : ℤ) := fun i k =>
-        (mem_support_polyUniformPMF d B_sm _).mp ((mem_support_piFintype_iff _ _).mp hsm i) k
-      simp [hclean e (not_not.mp he) e_sm hsm']
-    rw [hfalse]
-    simp
-  rw [PMF.toOuterMeasure_apply_singleton] at houter
-  exact (ENNReal.toNNReal_mono ENNReal.coe_ne_top houter).trans_eq (ENNReal.toNNReal_coe δ_e)
+  refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
+  refine (PMF.toOuterMeasure_bind_le_add errLaw _ {e | ¬ ∀ k : Fin d, |e.coeffs k| ≤ (B_e : ℤ)}
+    {true} 0 fun e _ he => ?_).trans (by simpa only [add_zero] using htail)
+  rw [PMF.toOuterMeasure_apply_singleton, ← Game.coe_succProbability_ennreal,
+    Game.succProbability_eq_zero_of_support, ENNReal.coe_zero]
+  intro b hb
+  supp_cases hb with ⟨e_sm, hsm, rfl⟩
+  exact hclean e (not_not.mp he) e_sm fun i k =>
+    (mem_support_polyUniformPMF d B_sm _).mp ((mem_support_piFintype_iff _ _).mp hsm i) k
 
 /-- Tail-probability upper bound for `bfvThresholdDecodeErrorGame`: whenever
 `2 * (t * (B_e + S.card * B_sm) + (q % t) * (t - 1)) < q` and `Pr[‖e‖_∞ > B_e] ≤ δ_e`, decoding
@@ -356,40 +351,35 @@ theorem succProbability_bfvThresholdDecodeErrorGame_shift_eq_one {d t q B_sm : �
     (bfvThresholdDecodeErrorGame S B_sm s s_share a (PMF.pure e_shift) m).succProbability = 1 := by
   have : NeZero t := ⟨by omega⟩
   intro e_shift
-  have hfail : bfvThresholdDecodeErrorGame S B_sm s s_share a (PMF.pure e_shift) m =
-      PMF.pure true := by
-    unfold bfvThresholdDecodeErrorGame
-    rw [PMF.pure_bind, ← PMF.bind_pure_comp]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun e_sm hsm => ?_
-    let oneT : Negacyclic (ZMod t) d := Negacyclic.ofCoeffs fun _ => (1 : ZMod t)
-    have hplain_one : BFV.plainLift oneT = Negacyclic.ofCoeffs fun _ => (1 : ℤ) := by
-      have : Fact (1 < t) := ⟨ht⟩
-      ext k
-      rw [BFV.coeffs_plainLift, Negacyclic.coeffs_ofCoeffs, ZMod.val_one]
-      rfl
-    have hphase : (BFV.encrypt t s a e_shift m).phase s =
-        castPoly ((BFV.delta q t : ℤ) • BFV.plainLift (m + oneT) + (0 : Negacyclic ℤ d)) := by
-      have hsh := (BFV.phase_encrypt_add_shift (B := 0) s a 0 (by simp) m oneT).1
-      rw [hplain_one, zero_add] at hsh
-      simpa only [Nat.mod_eq_zero_of_dvd htq, Nat.cast_zero, zero_smul, sub_zero] using hsh
-    have hsm' : ∀ i ∈ S, ∀ k : Fin d,
-        |(if h : i ∈ S then e_sm ⟨i, h⟩ else 0).coeffs k| ≤ (B_sm : ℤ) := fun i hi k => by
-      simp only [hi, ↓reduceDIte]
-      exact (mem_support_polyUniformPMF d B_sm _).mp
-        ((mem_support_piFintype_iff _ _).mp hsm ⟨i, hi⟩) k
-    have hdec := bfv_decrypt_correct_of_sum (B_e := 0) S s s_share hs
-      (BFV.encrypt t s a e_shift m) (m + oneT) 0 (fun i => if h : i ∈ S then e_sm ⟨i, h⟩ else 0)
-      hphase (fun _ => by simp) hsm'
-      (by simpa only [zero_add, Nat.mod_eq_zero_of_dvd htq, zero_mul, add_zero] using hmargin)
-    have hne : m + oneT ≠ m := by
-      intro h
-      have h0 := congrArg (fun p : Negacyclic (ZMod t) d => p.coeffs ⟨0, NeZero.pos d⟩) h
-      simp only [Negacyclic.coeffs_add, Pi.add_apply, oneT, add_eq_left,
-        ZMod.one_eq_zero_iff] at h0
-      exact ht.ne' h0
-    simp [hdec, hne]
-  rw [hfail]
-  simp [Game.succProbability]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [bfvThresholdDecodeErrorGame] with ⟨e_sm, hsm, rfl⟩
+  let oneT : Negacyclic (ZMod t) d := Negacyclic.ofCoeffs fun _ => (1 : ZMod t)
+  have hplain_one : BFV.plainLift oneT = Negacyclic.ofCoeffs fun _ => (1 : ℤ) := by
+    have : Fact (1 < t) := ⟨ht⟩
+    ext k
+    rw [BFV.coeffs_plainLift, Negacyclic.coeffs_ofCoeffs, ZMod.val_one]
+    rfl
+  have hphase : (BFV.encrypt t s a e_shift m).phase s =
+      castPoly ((BFV.delta q t : ℤ) • BFV.plainLift (m + oneT) + (0 : Negacyclic ℤ d)) := by
+    have hsh := (BFV.phase_encrypt_add_shift (B := 0) s a 0 (by simp) m oneT).1
+    rw [hplain_one, zero_add] at hsh
+    simpa only [Nat.mod_eq_zero_of_dvd htq, Nat.cast_zero, zero_smul, sub_zero] using hsh
+  have hsm' : ∀ i ∈ S, ∀ k : Fin d,
+      |(if h : i ∈ S then e_sm ⟨i, h⟩ else 0).coeffs k| ≤ (B_sm : ℤ) := fun i hi k => by
+    simp only [hi, ↓reduceDIte]
+    exact (mem_support_polyUniformPMF d B_sm _).mp
+      ((mem_support_piFintype_iff _ _).mp hsm ⟨i, hi⟩) k
+  have hdec := bfv_decrypt_correct_of_sum (B_e := 0) S s s_share hs
+    (BFV.encrypt t s a e_shift m) (m + oneT) 0 (fun i => if h : i ∈ S then e_sm ⟨i, h⟩ else 0)
+    hphase (fun _ => by simp) hsm'
+    (by simpa only [zero_add, Nat.mod_eq_zero_of_dvd htq, zero_mul, add_zero] using hmargin)
+  have hne : m + oneT ≠ m := by
+    intro h
+    have h0 := congrArg (fun p : Negacyclic (ZMod t) d => p.coeffs ⟨0, NeZero.pos d⟩) h
+    simp only [Negacyclic.coeffs_add, Pi.add_apply, oneT, add_eq_left,
+      ZMod.one_eq_zero_iff] at h0
+    exact ht.ne' h0
+  simp [hdec, hne]
 
 /-! ### Section 2: Canonical Word Encodings, Finite-Control Transfers, and Asymptotic Security -/
 
@@ -1085,38 +1075,24 @@ theorem advantage_zeroSmudgingWordDistinguisher_eq_one (d q n : ℕ → ℕ) [�
     · intro hall x hx
       obtain ⟨idx, rfl⟩ := List.mem_ofFn.mp hx
       simp [coalitionSharesEquiv, hall]
-  have hproj (a : (i : C κ) → Negacyclic (ZMod (q κ)) (d κ))
-      (μ : Fin 1 → PMF (↥(Finset.univ \ C κ) → Negacyclic (ZMod (q κ)) (d κ))) :
-      ((PMF.piFin μ).map (a, ·)).map pred = (μ 0).map rowPred := by
-    rw [PMF.map_comp, show pred ∘ (a, ·) = rowPred ∘ (fun f => f 0) from rfl,
-      ← PMF.map_comp, PMF.piFin_map_eval]
-  have hreal : (multiAdditiveReal (scale κ) 0 (s κ) (cts κ) (C κ)).map pred = PMF.pure true := by
-    unfold multiAdditiveReal
-    rw [PMF.map_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-    rw [hproj, PMF.map_comp, ← PMF.bind_pure_comp]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun e_sm hsm =>
-      congrArg PMF.pure (decide_eq_true_eq.mpr fun i k => ?_)
-    have h0 : e_sm i = 0 := Negacyclic.ext (funext fun j => abs_nonpos_iff.mp
+  have hzero {e_sm : ↥(Finset.univ \ C κ) → Negacyclic ℤ (d κ)}
+      (hsm : e_sm ∈ (piFintype fun _ : ↥(Finset.univ \ C κ) => polyUniformPMF (d κ) 0).support)
+      (i : ↥(Finset.univ \ C κ)) : e_sm i = 0 :=
+    Negacyclic.ext (funext fun j => abs_nonpos_iff.mp
       ((mem_support_polyUniformPMF (d κ) 0 _).mp ((mem_support_piFintype_iff _ _).mp hsm i) j))
-    simp [cts, partialScaled, h0]
-  have hsim : (multiAdditiveSim (scale κ) 0 (cts κ) (fun _ => target_pub κ) (C κ) (hC κ)).map
-      pred = PMF.pure false := by
-    unfold multiAdditiveSim
-    simp only [PMF.map_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-    rw [hproj, PMF.map_comp, ← PMF.bind_pure_comp]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun e_sm hsm =>
-      congrArg PMF.pure (decide_eq_false fun hall => hne (Negacyclic.ext (funext fun k => ?_)))
-    have h0 : e_sm ⟨canonicalHonest (C κ) (hC κ), canonicalHonest_mem_sdiff (C κ) (hC κ)⟩ = 0 :=
-      Negacyclic.ext (funext fun j => abs_nonpos_iff.mp
-        ((mem_support_polyUniformPMF (d κ) 0 _).mp ((mem_support_piFintype_iff _ _).mp hsm _) j))
-    simpa [cts, h0] using
-      hall ⟨canonicalHonest (C κ) (hC κ), canonicalHonest_mem_sdiff (C κ) (hC κ)⟩ k
   dsimp only [multiAdditiveRealEnsemble, multiAdditiveSimEnsemble]
-  rw [hdist, hdist, hreal, hsim]
-  simp [Game.advantage, Game.succProbability]
+  rw [hdist, hdist]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [multiAdditiveReal] with ⟨_, ⟨_, _, rows, hrows, rfl⟩, rfl⟩
+    obtain ⟨e_sm, hsm, hrow⟩ := (PMF.mem_support_map_iff _ _ _).mp
+      ((PMF.mem_support_piFin_iff _ _).mp hrows 0)
+    exact decide_eq_true fun i k => by simp [← hrow, cts, partialScaled, hzero hsm i]
+  · supp_cases hb [multiAdditiveSim] with ⟨_, ⟨_, _, rows, hrows, rfl⟩, rfl⟩
+    obtain ⟨e_sm, hsm, hrow⟩ := (PMF.mem_support_map_iff _ _ _).mp
+      ((PMF.mem_support_piFin_iff _ _).mp hrows 0)
+    exact decide_eq_false fun hall => hne (Negacyclic.ext (funext fun k => by
+      simpa [← hrow, cts, hzero hsm] using
+        hall ⟨canonicalHonest (C κ) (hC κ), canonicalHonest_mem_sdiff (C κ) (hC κ)⟩ k))
 
 /-- Zero smudging (`B_sm = 0`) at `Q = 1, ct.mask = 0` with `castPoly (scale κ • e κ) ≠ 0`
 holding infinitely often refutes asymptotic `ComputationallyIndistinguishable` for
@@ -1357,24 +1333,14 @@ theorem bfv_fullCorrupt_advantage_eq_one {d t q n B_e : ℕ} [NeZero t] [NeZero 
         ((corruptShareCtLaw secretLaw (errLaw.map (castPoly (q := q)))
           (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m₁)) Finset.univ).map test) = 1 := by
   intro test
-  have heval (m : Negacyclic (ZMod t) d) :
-      (corruptShareCtLaw secretLaw (errLaw.map (castPoly (q := q)))
-          (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m)) Finset.univ).map test =
-        PMF.pure (decide (m = m₁)) := by
-    unfold corruptShareCtLaw
-    simp only [pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun shares hsh =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e he => ?_
-    have hsum : ∑ i : (Finset.univ : Finset (Fin n)), shares i.val = s := by
-      rw [Finset.sum_coe_sort (Finset.univ : Finset (Fin n)) shares]
-      exact ProbComp.sum_sampleAdditiveShares s hsh
-    dsimp only [test]
-    simp only [Finset.sum_coe_sort] at hsum ⊢
-    rw [hsum, bfv_decrypt_shift_eq s a m e (herr e he) hmargin]
-  rw [heval m₀, heval m₁]
-  simp [Game.advantage, Game.succProbability, hne]
+  have hsupp (m : Negacyclic (ZMod t) d) :
+      ∀ b ∈ ((corruptShareCtLaw secretLaw (errLaw.map (castPoly (q := q)))
+        (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m)) Finset.univ).map test).support,
+        b = decide (m = m₁) := fun b hb => by
+    supp_cases hb [corruptShareCtLaw] with ⟨_, ⟨s, _, shares, hsh, a, _, ⟨e, he, rfl⟩, rfl⟩, rfl⟩
+    simp only [test, Finset.sum_coe_sort, ProbComp.sum_sampleAdditiveShares s hsh,
+      bfv_decrypt_shift_eq s a m e (herr e he) hmargin]
+  exact Game.advantage_eq_one_of_support (by simp [hne]) (hsupp m₀) (hsupp m₁)
 
 /-- Typed full-corruption break (`C = Finset.univ`) for threshold BGV: holding all `n` additive
 shares reconstructs `s = ∑ i, s_i` and distinguishes `m₀ ≠ m₁` with exact `Game.advantage = 1`. -/
@@ -1392,25 +1358,17 @@ theorem bgv_fullCorrupt_advantage_eq_one {d t q n B_e : ℕ} [NeZero t] [NeZero 
         ((corruptShareCtLaw secretLaw (errLaw.map fun e => castPoly (q := q) ((t : ℤ) • e))
           (castPoly (centerLiftPoly m₁)) Finset.univ).map test) = 1 := by
   intro test
-  have heval (m : Negacyclic (ZMod t) d) :
-      (corruptShareCtLaw secretLaw (errLaw.map fun e => castPoly (q := q) ((t : ℤ) • e))
-          (castPoly (centerLiftPoly m)) Finset.univ).map test =
-        PMF.pure (decide (m = m₁)) := by
-    unfold corruptShareCtLaw
-    simp only [pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun shares hsh =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e he => ?_
-    have hsum : ∑ i : Fin n, shares i = s := ProbComp.sum_sampleAdditiveShares s hsh
+  have hsupp (m : Negacyclic (ZMod t) d) :
+      ∀ b ∈ ((corruptShareCtLaw secretLaw (errLaw.map fun e => castPoly (q := q) ((t : ℤ) • e))
+        (castPoly (centerLiftPoly m)) Finset.univ).map test).support,
+        b = decide (m = m₁) := fun b hb => by
+    supp_cases hb [corruptShareCtLaw] with ⟨_, ⟨s, _, shares, hsh, a, _, ⟨e, he, rfl⟩, rfl⟩, rfl⟩
     have hct : (⟨a, a * s + castPoly ((t : ℤ) • e) + castPoly (centerLiftPoly m)⟩ :
         Ciphertext d q) = BGV.encrypt t s a e m := by
       simp only [BGV.encrypt, BGV.encryptMod, BGV.castPoly_smul_nat]
-    dsimp only [test]
-    simp only [Finset.sum_coe_sort]
-    rw [hsum, hct, BGV.decrypt_encrypt s a e m (herr e he) hmargin]
-  rw [heval m₀, heval m₁]
-  simp [Game.advantage, Game.succProbability, hne]
+    simp only [test, Finset.sum_coe_sort, ProbComp.sum_sampleAdditiveShares s hsh, hct,
+      BGV.decrypt_encrypt s a e m (herr e he) hmargin]
+  exact Game.advantage_eq_one_of_support (by simp [hne]) (hsupp m₀) (hsupp m₁)
 
 /-- Typed authorized-coalition break (`A.authorized C`) for general monotone access structures:
 any authorized corrupt coalition reconstructs `s` via `replicatedEffectiveShare` and breaks BFV
@@ -1432,25 +1390,18 @@ theorem bfv_authorizedCorrupt_advantage_eq_one {Party : Type*} [Fintype Party] [
         ((replicatedCorruptShareCtLaw A hempty secretLaw (errLaw.map (castPoly (q := q)))
           (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m₁)) C).map test) = 1 := by
   intro test
-  have heval (m : Negacyclic (ZMod t) d) :
-      (replicatedCorruptShareCtLaw A hempty secretLaw (errLaw.map (castPoly (q := q)))
-          (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m)) C).map test =
-        PMF.pure (decide (m = m₁)) := by
-    unfold replicatedCorruptShareCtLaw
-    simp only [pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun e he => ?_
-    have hsum : ∑ i : C, replicatedEffectiveShare A C hC i.val
-        ((replicatedAccessScheme A (Negacyclic (ZMod q) d) hempty).share r s i.val) = s := by
-      rw [Finset.sum_coe_sort C (fun i => replicatedEffectiveShare A C hC i
-        ((replicatedAccessScheme A (Negacyclic (ZMod q) d) hempty).share r s i))]
-      exact sum_replicatedEffectiveShare A hempty C hC r s
+  have hsupp (m : Negacyclic (ZMod t) d) :
+      ∀ b ∈ ((replicatedCorruptShareCtLaw A hempty secretLaw (errLaw.map (castPoly (q := q)))
+        (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m)) C).map test).support,
+        b = decide (m = m₁) := fun b hb => by
+    supp_cases hb [replicatedCorruptShareCtLaw]
+      with ⟨_, ⟨s, _, r, a, _, ⟨e, he, rfl⟩, rfl⟩, rfl⟩
     dsimp only [test]
-    rw [hsum, bfv_decrypt_shift_eq s a m e (herr e he) hmargin]
-  rw [heval m₀, heval m₁]
-  simp [Game.advantage, Game.succProbability, hne]
+    rw [Finset.sum_coe_sort C (fun i => replicatedEffectiveShare A C hC i
+        ((replicatedAccessScheme A (Negacyclic (ZMod q) d) hempty).share r s i)),
+      sum_replicatedEffectiveShare A hempty C hC r s,
+      bfv_decrypt_shift_eq s a m e (herr e he) hmargin]
+  exact Game.advantage_eq_one_of_support (by simp [hne]) (hsupp m₀) (hsupp m₁)
 
 /-- Concrete word-level PPT distinguisher for full corruption (`n = 1, d = 1, C = Finset.univ`) at
 zero error: decodes the corrupt secret share `s`, mask `a`, and body `b`, and returns
@@ -1502,18 +1453,16 @@ theorem advantage_fullCorruptWordDistinguisher_eq_one (q : ℕ → ℕ) [∀ κ,
             (fun _ => Finset.univ) κ)
           (fullCorruptWordDistinguisher q κ)) = 1 := by
   intro zeroErr
-  have heval (m : Negacyclic (ZMod (q κ)) 1) :
-      distinguishingGame
-          ((corruptShareCtLaw (polyLaw (secret κ)) (polyLaw (zeroErr κ)) m
-              (Finset.univ : Finset (Fin 1))).map
-            fun p => encodeCorruptShareAndCt (Finset.univ : Finset (Fin 1)) p.1 p.2)
-          (fullCorruptWordDistinguisher q κ) =
-        PMF.pure (decide (m ≠ 0)) := by
-    unfold distinguishingGame Game.withSetup corruptShareCtLaw polyLaw
-    simp only [zeroErr, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun shares hsh =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => ?_
+  have hsupp (m : Negacyclic (ZMod (q κ)) 1) :
+      ∀ b ∈ (distinguishingGame
+        ((corruptShareCtLaw (polyLaw (secret κ)) (polyLaw (zeroErr κ)) m
+            (Finset.univ : Finset (Fin 1))).map
+          fun p => encodeCorruptShareAndCt (Finset.univ : Finset (Fin 1)) p.1 p.2)
+        (fullCorruptWordDistinguisher q κ)).support,
+        b = decide (m ≠ 0) := fun b hb => by
+    supp_cases hb [distinguishingGame, Game.withSetup, corruptShareCtLaw, polyLaw, zeroErr,
+      fullCorruptWordDistinguisher]
+      with ⟨_, ⟨_, ⟨_, ⟨s, _, rfl⟩, shares, hsh, a, _, rfl, rfl⟩, rfl⟩, rfl⟩
     have hs0 : shares 0 = Negacyclic.ofCoeffs (s 0) := by
       simpa only [Fin.sum_univ_one] using
         ProbComp.sum_sampleAdditiveShares (Negacyclic.ofCoeffs (s 0)) hsh
@@ -1535,17 +1484,14 @@ theorem advantage_fullCorruptWordDistinguisher_eq_one (q : ℕ → ℕ) [∀ κ,
         { coeffs := (0 : Fin 1 → Fin 1 → ZMod (q κ)) 0 } + m).coeffs 0 =
         a.coeffs 0 * s 0 0 + m.coeffs 0 := by
       simp only [Negacyclic.coeffs_add, Pi.add_apply, hmul0, Pi.zero_apply, add_zero]
-    simp only [fullCorruptWordDistinguisher, ProbComp.eval_pure, encodeCorruptShareAndCt,
-      Decoder.decode_enc]
+    simp only [encodeCorruptShareAndCt, Decoder.decode_enc]
     rw [hsVal, hct.1, hct.2, hbody0, ← ZMod.val_mul]
-    refine congrArg PMF.pure (Bool.eq_iff_iff.mpr ?_)
+    refine Bool.eq_iff_iff.mpr ?_
     simp only [decide_eq_true_eq]
     refine ⟨fun hneq hm0 => hneq (by simp [hm0]), fun hmneq heq => hmneq ?_⟩
     ext i; rw [Fin.eq_zero i]
     exact add_left_cancel ((ZMod.val_injective (q κ) heq).trans (add_zero _).symm)
-  unfold corruptShareCtEnsemble
-  rw [heval 0, heval (m₁ κ)]
-  simp [Game.advantage, Game.succProbability, hm₁]
+  exact Game.advantage_eq_one_of_support (by simp [hm₁]) (hsupp 0) (hsupp (m₁ κ))
 
 /-- Full corruption (`n = 1, d = 1, C = Finset.univ`) at zero error (`PMF.pure 0`) with
 `m₁ κ ≠ 0` holding infinitely often refutes asymptotic `ComputationallyIndistinguishable` for

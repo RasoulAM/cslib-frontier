@@ -40,6 +40,8 @@ operation to a `Recipe.PostfixOp`, and evaluates the program with `Recipe.evalOp
 
 ## Main results
 
+* `Recipe.hidden_decodeCompactRecipe_le`: a decoded recipe has hidden width at most
+  `root ^ 10` per operation of the head.
 * `Recipe.computableInPolyTime_runCompactRegs`: capped register programs are polynomial-time.
 * `Recipe.computableInPolyTime_decodeCompactRecipe`: decoding a compact head is polynomial-time
   in the unary fuel `root`, the encoded head and the halo bits.
@@ -506,6 +508,53 @@ def decodeCompactRecipe (cat : CompactCatalog) (root : ℕ) (head : CompactHead)
   let bound := root ^ 10
   let regs := runCompactRegs bound halo head.1
   evalOps (head.2.map (CompactOp.materialize cat bound regs))
+
+/-! ### Hidden width of a decoded recipe -/
+
+/-- Running postfix operations whose stage leaves have hidden width at most `H` on a stack gives a
+top recipe of hidden width at most the total hidden width of the stack plus `H` per
+operation. -/
+private theorem hidden_foldl_step_le (H : ℕ) :
+    ∀ (stack : List LocalRecipe) (ops : List PostfixOp),
+      (∀ op ∈ ops, match op with
+        | .shrink D => D.recipe.hidden ≤ H
+        | .refresh D => D.recipe.hidden ≤ H
+        | _ => True) →
+      ((ops.foldl PostfixOp.step stack).headD .empty).hidden ≤
+        (stack.map (·.hidden)).sum + ops.length * H
+  | stack, [], _ => by
+    simpa using
+      (Nat.le_add_right _ _).trans_eq (LocalRecipe.sum_map_headD_tail (·.hidden) rfl stack)
+  | stack, op :: ops, hops => by
+    obtain ⟨hop, hops⟩ := List.forall_mem_cons.mp hops
+    rw [List.foldl_cons, List.length_cons, Nat.add_mul, Nat.one_mul]
+    refine (hidden_foldl_step_le H _ ops hops).trans ?_
+    have := LocalRecipe.sum_map_headD_tail (·.hidden) rfl stack
+    cases op <;>
+      simp only [PostfixOp.step, List.map_cons, List.sum_cons, LocalRecipe.identity,
+        LocalRecipe.rekey]
+    case' shrink D | refresh D =>
+      have : D.recipe.hidden ≤ H := hop
+    case' append lower route =>
+      have := LocalRecipe.sum_split_append (·.hidden) rfl stack lower
+      have := LocalRecipe.compose_hidden_le (stack.headD .empty) (stack.tail.take lower).reverse
+        route
+    all_goals omega
+
+/-- **The hidden width of a decoded recipe.** The recipe that `decodeCompactRecipe` decodes from a
+head has hidden width at most `head.2.length * root ^ 10`: a stage leaf has hidden width at most
+`root ^ 10`, and a composition at most the sum of the hidden widths of its parts. -/
+theorem hidden_decodeCompactRecipe_le (cat : CompactCatalog) (root : ℕ) (head : CompactHead)
+    (halo : List Bool) :
+    (decodeCompactRecipe cat root head halo).hidden ≤ head.2.length * root ^ 10 := by
+  simpa only [decodeCompactRecipe, evalOps, List.length_map, List.map_nil, List.sum_nil,
+    Nat.zero_add] using hidden_foldl_step_le (root ^ 10) []
+    (head.2.map (CompactOp.materialize cat (root ^ 10) (runCompactRegs (root ^ 10) halo head.1)))
+    fun op hop => by
+      obtain ⟨cop, _, rfl⟩ := List.mem_map.mp hop
+      cases cop with
+      | shrink s | refresh s => exact min_le_left ..
+      | identity | rekey | append => trivial
 
 /-! ### Polynomial-time materialization and decoding -/
 

@@ -14,9 +14,8 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.ModPoly
 public import CslibFrontier.Crypto.Computational.DodisYampolskiyVRF.ShiftedPoly
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Finite
 import CslibFrontier.Computability.Probabilistic.Oracle.RunState
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Foundations.Data.ZMod.NatCast
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -50,9 +49,9 @@ its simulated oracle view and challenge match the uniformized VRF experiment up 
   public base to `r • f(α) • g₀` (`δ = r * f(α)`), answers each query `xq ≠ xGuess` using the
   quotient polynomial `f(X) / (X + xq - xGuess)`, and derives the real challenge from
   `r * f(0) • α⁻¹ • gT + r • pair (f_tail(α) • g₀) g₁`.
-- **Oracle bisimulation:** `runState_dyVrfOracle_bisim` factors the comparison between the
-  history-recording `dyVrfOracle` and the single-bit aborting `dyVrfSimOracle` through an
-  intermediate flag-tracking oracle and `ProbOracleComp.IdenticalUntilBad`.
+- **Oracle bisimulation:** `runState_dyVrfOracle_bisim` couples the history-recording `dyVrfOracle`
+  and the single-bit aborting `dyVrfSimOracle` directly up to the target-query abort event via
+  `Game.PRHL.rhl_runState_until`.
 - **Exposed and shared simulator internals:** The bit-level simulator subroutines
   (`Detail.dyVrfSim*`) and `Detail.qDbdhiCore` carry `@[expose]` inside `Detail` so
   `dyVrfToQDBDHIDistinguisher` (with `dyVrfToQDBDHIDistinguisher_eq_pure_false_of_not_bounds`) and
@@ -596,67 +595,40 @@ private lemma runState_dyVrfOracle_bisim {α : Type} (P : PairingGroupFamily) (B
       (fun res => f (res.1, decide (xGuess ∈ res.2))) =
     (ProbComp.eval
       ((prog.runState (dyVrfSimOracle P B d xGuess r powersWords)).run false)).bind f := by
-  let oReal : Unit × List Bool → StateT (List ℕ) PMF (List Bool) :=
-    fun q s => ProbComp.eval (dyVrfOracle P B d sk pk q s)
-  let oSim : Unit × List Bool → StateT Bool PMF (List Bool) :=
-    fun q s => ProbComp.eval (dyVrfSimOracle P B d xGuess r powersWords q s)
-  let oFlag : Unit × List Bool → StateT Bool PMF (List Bool)
-    | (_, reqBits), aborted =>
-      let xq := ofBits reqBits
-      if xq < B then
-        let ans := match dyWordEvalWithProof P d sk pk xq with
-          | some out => encWordEvalOutput out
-          | none => []
-        PMF.pure (ans, decide (xGuess = xq) || aborted)
-      else
-        PMF.pure ([], aborted)
-  -- Phase 1: project the query-history list onto the single abort bit `decide (xGuess ∈ queried)`.
-  have hmap :
-      (ProbOracleComp.runWith oReal prog []).map (fun (a, q) => (a, decide (xGuess ∈ q))) =
-        ProbOracleComp.runWith oFlag prog false := by
-    simpa only [List.not_mem_nil, decide_false] using
-      ProbOracleComp.runWith_map_state oReal oFlag (fun q => decide (xGuess ∈ q))
-        (fun ⟨_, reqBits⟩ queried => by
-          dsimp only [oReal, oFlag, dyVrfOracle]
-          by_cases hlt : ofBits reqBits < B
-          · have hltq : ofBits reqBits < P.G₀.order d := lt_of_lt_of_le hlt hBq
-            simp only [hlt, hltq, decide_true, Bool.and_self, ↓reduceIte]
-            cases dyWordEvalWithProof P d sk pk (ofBits reqBits) <;>
-              simp [List.mem_cons, Bool.decide_or]
-          · simp [hlt])
-        prog []
-  -- Phase 2: couple the flag-tracking oracle with `dyVrfSimOracle` up to the abort event.
-  have hiub : ProbOracleComp.IdenticalUntilBad oFlag oSim (· = true) := by
-    refine ProbOracleComp.identicalUntilBad_iff.mpr ⟨?_, ?_, ?_⟩
-    · rintro ⟨_, reqBits⟩ s hs a s' hs'
-      obtain rfl := Bool.eq_false_iff.mpr hs
-      obtain rfl := Bool.eq_false_iff.mpr hs'
-      dsimp only [oFlag, oSim, dyVrfSimOracle]
-      by_cases hlt : ofBits reqBits < B
-      · by_cases heq : ofBits reqBits = xGuess
-        · rw [heq] at hlt ⊢
-          simp [hlt]
-        · have hne' : xGuess ≠ ofBits reqBits := Ne.symm heq
-          have hr := hreply (ofBits reqBits) hlt heq
-          simp [-encWordEvalOutput_apply, hlt, heq, hne', hr]
-      · simp [hlt]
-    · rintro ⟨_, reqBits⟩ s rfl x hx
-      dsimp only [oFlag] at hx
-      split_ifs at hx <;> simp_all
-    · rintro ⟨_, reqBits⟩ s rfl x hx
-      dsimp only [oSim, dyVrfSimOracle] at hx
-      split_ifs at hx <;> simp_all
-  -- Phase 3: transfer the bind via `hmap` and match non-aborted outcomes pointwise.
-  rw [ProbOracleComp.eval_runState, ProbOracleComp.eval_runState]
-  change (ProbOracleComp.runWith oReal prog []).bind
-    (f ∘ fun (a, q) => (a, decide (xGuess ∈ q))) = _
-  rw [← PMF.bind_map, hmap]
-  apply Cslib.Probability.PMF.ext_bool
-  rw [PMF.bind_apply, PMF.bind_apply]
-  refine tsum_congr fun ⟨a, b⟩ => ?_
-  cases b
-  · rw [hiub.run_apply prog false a false Bool.false_ne_true]
-  · simp [hf a]
+  refine Game.PRHL.coupled_eq_iff.mp (Game.PRHL.rhl_bind (Game.PRHL.rhl_runState_until
+    (fun q b => xGuess ∉ q ∧ b = false) (fun q b => xGuess ∈ q ∧ b = true)
+    ?_ ?_ ?_ prog (Or.inl ⟨List.not_mem_nil, rfl⟩)) ?_)
+  · rintro ⟨_, reqBits⟩ queried _ ⟨hq, rfl⟩
+    dsimp only [StateT.run, dyVrfOracle, dyVrfSimOracle]
+    by_cases hlt : ofBits reqBits < B
+    · have hltq : ofBits reqBits < P.G₀.order d := lt_of_lt_of_le hlt hBq
+      simp only [hlt, hltq, decide_true, Bool.and_self, ↓reduceIte]
+      by_cases heq : ofBits reqBits = xGuess
+      · simp only [heq, beq_self_eq_true, ↓reduceIte]
+        cases dyWordEvalWithProof P d sk pk xGuess <;>
+          simp only [ProbComp.eval_pure] <;>
+          exact Game.PRHL.rhl_pure (Or.inr ⟨List.mem_cons_self, rfl⟩)
+      · have hr := hreply (ofBits reqBits) hlt heq
+        simp only [beq_false_of_ne heq, Bool.false_eq_true, ↓reduceIte]
+        cases hval : dyWordEvalWithProof P d sk pk (ofBits reqBits) <;>
+          rw [hval] at hr <;>
+          simp only [ProbComp.eval_pure] <;>
+          exact Game.PRHL.rhl_pure
+            (Or.inl ⟨hr, List.not_mem_cons_of_ne_of_not_mem (Ne.symm heq) hq, rfl⟩)
+    · simp only [hlt, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+        ProbComp.eval_pure]
+      exact Game.PRHL.rhl_pure (Or.inl ⟨rfl, hq, rfl⟩)
+  · rintro ⟨_, reqBits⟩ queried _ ⟨hq, hb⟩ z hz
+    dsimp only [StateT.run, dyVrfOracle] at hz
+    split_ifs at hz
+    · split at hz <;> simp_all
+    · simp_all
+  · rintro ⟨_, reqBits⟩ _ _ ⟨hq, rfl⟩ z hz
+    dsimp only [StateT.run, dyVrfSimOracle] at hz
+    split_ifs at hz <;> simp_all
+  · rintro ⟨a₁, q⟩ ⟨a₂, b⟩ (⟨rfl, hq, rfl⟩ | ⟨hq, rfl⟩)
+    · simpa only [decide_eq_false hq] using Game.PRHL.rhl_rnd_eq (f (a₁, false))
+    · simpa only [decide_eq_true hq, hf] using Game.PRHL.rhl_rnd_eq (PMF.pure false)
 
 /-! ### Shifted-polynomial algebra and single-guess simulation coupling -/
 

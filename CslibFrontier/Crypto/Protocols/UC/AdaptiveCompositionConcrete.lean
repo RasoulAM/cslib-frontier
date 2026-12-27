@@ -10,10 +10,10 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveConcrete
 public import CslibFrontier.Crypto.Protocols.UC.CompositionConcrete
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.MachineClosenessConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
-import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Languages.Probabilistic.ZeroCoin
 import CslibFrontier.Probability.PMF.Bind
 
@@ -415,16 +415,14 @@ theorem orRepeatAdaptiveHybrid_isBounded (k : ℕ) (mem : PartyMemory) (κ : ℕ
     ((orRepeatAdaptiveHybrid k mem).machine κ).IsBounded k := by
   refine ⟨(OracleComp.IsCostBounded.pure () 0).mono (Nat.zero_le k), fun q _ => ?_⟩
   rcases q with p | u
-  · dsimp only [orRepeatAdaptiveHybrid, StateT.run]
-    have hread : OracleComp.IsQueryBounded readUnitAdaptivePartyBit 1 :=
-      (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _)
-    have hfold : OracleComp.IsQueryBounded
-        ((List.finRange k).foldlM (fun acc _ => (fun b => acc || b) <$> readUnitAdaptivePartyBit)
-          false) ((List.finRange k).length * 1) :=
-      OracleComp.IsCostBounded.foldlM
-        (fun _ _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr hread) false _
-    rw [List.length_finRange, Nat.mul_one] at hfold
-    exact (OracleComp.isCostBounded_map_iff _ _ _).mpr hfold
+  · refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
+    simpa [Game.AttackExec.compileFrom] using
+      (Game.AttackExec.mk false fun (_ : Fin k) acc =>
+        (fun b => acc || b) <$> readUnitAdaptivePartyBit).compileFrom_isCostBounded
+        (cost := fun _ => 1) (fun _ => 1) (List.finRange k)
+        (fun _ _ _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr <|
+          (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _))
+        false
   · exact (OracleComp.IsCostBounded.pure _ 0).mono (Nat.zero_le k)
 
 private def coinStepAdaptiveProto (coin : ProbComp Bool) (mem : PartyMemory) :
@@ -978,23 +976,6 @@ private theorem eval_adaptiveExec_compose_orRepeat_countStep
         rfl)]
   exact foldlM_pmf_countStep step (List.finRange k) false 0
 
-private theorem eval_adaptiveExec_compose_orRepeat_falseCount
-    (mode : CorruptionMode) {k : ℕ} (memρ memσ : PartyMemory)
-    (S : AdaptiveAdversary 1 Unit Bool
-      (Unit ⊕ RoutedNetQ 1 Unit Unit) (Unit ⊕ RoutedNetR Bool Unit)
-      (AdaptiveHybridView Unit Unit)
-      (AdaptiveNetQ 1 Unit (Unit ⊕ RoutedNetQ 1 Unit Unit))
-      (AdaptiveNetR Bool (Unit ⊕ RoutedNetR Bool Unit) (AdaptiveHybridView Unit Unit)))
-    (κ : ℕ) :
-    (adaptiveExec mode (composeAdaptive (orRepeatAdaptiveHybrid k memρ)
-        (falseCountAdaptiveProto memσ)) S askOnceEnv.toAdaptive κ []).eval =
-      PMF.pure false := by
-  by_cases h0 : 0 ∈ S.initial κ
-  · exact eval_adaptiveExec_compose_orRepeat_of_mem mode memρ (falseCountAdaptiveProto memσ)
-      (falseCountAdaptiveProto_viewStable memσ) S κ h0
-  · rw [falseCountAdaptiveProto, eval_adaptiveExec_compose_orRepeat_countStep mode _ memρ memσ
-        S κ h0, foldl_falseCount_fst]
-
 /-- **Exact adaptive absorbed-budget break (`= 1`)**: for `1 ≤ k`, `mode`, `memρ`, `memσ`, and
 ANY (possibly unbounded) adaptive simulator `S`, `1`-call `askOnceEnv.toAdaptive` distinguishes
 `composeAdaptive (orRepeatAdaptiveHybrid k memρ) (thresholdAdaptiveProto k memσ)` from
@@ -1016,28 +997,20 @@ theorem adaptiveAdvantage_compose_threshold_eq_one (mode : CorruptionMode) {k : 
           (composeAdaptive (orRepeatAdaptiveHybrid k memρ) (falseCountAdaptiveProto memσ))
           S ⟨askOnceEnv.toAdaptive, []⟩ κ) =
       1 := by
-  have hreal :
-      adaptiveWorld mode
-          (composeAdaptive (orRepeatAdaptiveHybrid k memρ) (thresholdAdaptiveProto k memσ))
-          (adaptiveDummyAdversary (fun _ => ∅) _ _) ⟨askOnceEnv.toAdaptive, []⟩ κ =
-        PMF.pure true := by
-    rw [adaptiveWorld, thresholdAdaptiveProto,
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · rw [adaptiveWorld, thresholdAdaptiveProto,
       eval_adaptiveExec_compose_orRepeat_countStep mode _ memρ memσ
         (adaptiveDummyAdversary (fun _ => ∅) _ _) κ (Finset.notMem_empty 0),
-      foldl_threshold_fst, Bool.false_or, List.length_finRange, Nat.zero_add]
-    have hne : (List.finRange k).isEmpty = false := by
-      cases k with
-      | zero => omega
-      | succ k' => simp [List.finRange_succ]
-    simp [hne]
-  have hideal :
-      adaptiveWorld mode
-          (composeAdaptive (orRepeatAdaptiveHybrid k memρ) (falseCountAdaptiveProto memσ))
-          S ⟨askOnceEnv.toAdaptive, []⟩ κ =
-        PMF.pure false :=
-    eval_adaptiveExec_compose_orRepeat_falseCount mode memρ memσ S κ
-  rw [hreal, hideal, Game.advantage_pure_false]
-  simp [Game.succProbability]
+      foldl_threshold_fst, List.length_finRange,
+      List.isEmpty_eq_false_iff.mpr (by simp [List.finRange, Nat.ne_of_gt hk])] at hb
+    simpa using hb
+  · by_cases h0 : 0 ∈ S.initial κ
+    · simpa only [adaptiveWorld, eval_adaptiveExec_compose_orRepeat_of_mem mode memρ
+        (falseCountAdaptiveProto memσ) (falseCountAdaptiveProto_viewStable memσ) S κ h0,
+        PMF.mem_support_pure_iff] using hb
+    · simpa only [adaptiveWorld, falseCountAdaptiveProto,
+        eval_adaptiveExec_compose_orRepeat_countStep mode _ memρ memσ S κ h0,
+        foldl_falseCount_fst, PMF.mem_support_pure_iff] using hb
 
 /-- **Linear `≥ k` lower bound on the absorbed budget at `qZ = 1`**: by
 `thresholdAdaptiveProto_dummy_indistinguishableWithin`, `thresholdAdaptiveProto k memσ` has error

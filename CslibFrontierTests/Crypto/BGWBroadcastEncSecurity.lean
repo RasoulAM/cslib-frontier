@@ -34,7 +34,9 @@ An ordinary `module` client of `CslibFrontier.Crypto.Computational.BGWBroadcastE
 4. **Concrete finite-control bounds, two-stage overheads, and refutations:** exercises
    `bgwConcreteSlack_lt_one` (`n = 4`), `StaticAdversary.IsPPT.exists_withinStaticControl`,
    `WithinStaticControl`, `bgwReductionControlProfile`, `polynomiallyBounded_bgwReductionSteps`,
-   `exists_withinBDHEControl_bdheAdversary`, `bgw_indistinguishableWithin_of_control`,
+   `exists_withinBDHEControl_bdheAdversary`, `bgw_indistinguishableWithin_of_control` (including a
+   hoisted `(kGlue, sGlue, c, d)` witness across tape-thresholded `ε_K` at `n = 4` and its
+   `K ≤ W.tapes` / `n = 3` boundary),
    `decisionBDHEHard_of_controlWithin`, `staticIndCpa_of_controlWithin`, `bgwDLogAdversary`
    (`primePairing`, `d7`, `n = 4` advantage `≥ 89 / 112` plus both fixed `1 / 4` and
    profile-dependent negligible `ε` refutations), and `bgwIdentityTest` (`d7`, `n = 5` advantage
@@ -265,7 +267,69 @@ example (setup : ℕ → PMF primePairing.G₀.Desc)
   let hpoly : PolynomiallyBounded fun m => m + 2 := by fun_prop
   ⟨decisionBDHEHard_of_controlWithin hBDHE hneg,
     staticIndCpa_of_controlWithin hℓ (hBDHE _ hpoly hℓ) (hneg _ hpoly hℓ),
-    bgw_indistinguishableWithin_of_control primePairing hℓ (hBDHE _ hpoly hℓ)⟩
+    let ⟨kGlue, sGlue, c, d, hc, hd, hconc⟩ :=
+      bgw_indistinguishableWithin_of_control primePairing
+    ⟨kGlue, sGlue, c, d, hc, hd, hconc hℓ (hBDHE _ hpoly hℓ)⟩⟩
+
+-- Positive hoisted-quantifier witness: `bgw_indistinguishableWithin_of_control P` fixes a single
+-- `P`-only `(kGlue, sGlue, c, d)` before `ℓ`, `setup`, `B`, `K`, and `δ` are chosen, reusing one
+-- extracted tuple across the tape-thresholded error surface `ε_K` whenever
+-- `B.choose.tapes + B.guess.tapes + kGlue < K` at `n = 4` (where `bgwConcreteSlack 4 = 9 / 16 < 1`
+-- and `δ < 7 / 16` yields a non-trivial `< 1` BGW advantage bound).
+open scoped Classical in
+example (P : PairingGroupFamily) :
+    ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
+      ∀ {ℓ : ℕ → ℕ}, (∀ m, 1 ≤ ℓ m) →
+        ∀ (setup : ℕ → PMF P.G₀.Desc) (B : Encryption.StageControlProfile)
+          (K : ℕ) (δ : ℝ≥0),
+          PolynomiallyBounded B.choose.profile →
+          PolynomiallyBounded B.guess.profile →
+          B.choose.tapes + B.guess.tapes + kGlue < K →
+          δ < 7 / 16 →
+          let W := bgwReductionControlProfile kGlue sGlue c d B
+          let ε_K : ℕ → ControlTime.ControlProfile → ℝ≥0 := fun k b =>
+            if k = 4 ∧ b.tapes < K ∧ b.states ≤ W.states ∧
+                ∀ m, b.profile m ≤ W.profile m then δ else 1
+          Game.IndistinguishableWithin (bdheRealGame P ℓ setup)
+              (bdheRandomGame P ℓ setup) (WithinBDHEControl P) ε_K →
+            PolynomiallyBounded W.profile ∧
+              ∀ A : StaticAdversary P, WithinStaticControl P 4 B A →
+                Game.advantage (bgwRealGame P ℓ setup A 4)
+                    (bgwRandomGame P ℓ setup A 4) ≤
+                  δ + bgwConcreteSlack 4 ∧
+                Game.advantage (bgwRealGame P ℓ setup A 4)
+                    (bgwRandomGame P ℓ setup A 4) < 1 := by
+  obtain ⟨kGlue, sGlue, c, d, hc, hd, hconc⟩ := bgw_indistinguishableWithin_of_control P
+  refine ⟨kGlue, sGlue, c, d, hc, hd, ?_⟩
+  intro ℓ hℓ setup B K δ hBc hBg hK hδ W ε_K hBDHE
+  refine ⟨polynomiallyBounded_bgwReductionSteps c d hBc hBg, fun A hA => ?_⟩
+  have hle := hconc hℓ hBDHE 4 B A hA
+  change Game.advantage _ _ ≤ ε_K 4 W + bgwConcreteSlack 4 at hle
+  have hε : ε_K 4 W = δ :=
+    ite_eq_left_iff.mpr fun h => absurd ⟨rfl, hK, le_rfl, fun _ => le_rfl⟩ h
+  rw [hε] at hle
+  have hlt : δ + bgwConcreteSlack 4 < 1 := NNReal.coe_lt_coe.mp <| by
+    have hδ' := NNReal.coe_lt_coe.mpr hδ
+    unfold bgwConcreteSlack
+    push_cast at hδ' ⊢
+    norm_num at hδ' ⊢
+    linarith
+  exact ⟨hle, hle.trans_lt hlt⟩
+
+-- Boundary witness for `bgwConcreteSlack_lt_one` (`n = 3` gives `9 / 8 ≥ 1`) and for the
+-- tape-threshold cutoff (`K ≤ W.tapes`, including the unhoisted choice `kGlue = K`, collapses the
+-- thresholded bound to `1 + bgwConcreteSlack n ≥ 1`).
+example (kGlue sGlue c d K n : ℕ) (B : Encryption.StageControlProfile) (δ : ℝ≥0)
+    (hK : K ≤ B.choose.tapes + B.guess.tapes + kGlue) :
+    (1 : ℝ≥0) ≤ bgwConcreteSlack 3 ∧
+      (1 : ℝ≥0) ≤
+        (if (bgwReductionControlProfile kGlue sGlue c d B).tapes < K then δ else 1) +
+          bgwConcreteSlack n := by
+  refine ⟨NNReal.coe_le_coe.mp (by unfold bgwConcreteSlack; push_cast; norm_num), ?_⟩
+  have hnot : ¬ (bgwReductionControlProfile kGlue sGlue c d B).tapes < K :=
+    not_lt.mpr hK
+  rw [ite_eq_right_iff.mpr fun h => absurd h hnot]
+  exact le_self_add
 
 example :
     let εDep : ℕ → Encryption.StageControlProfile → ℝ≥0 := fun k B =>

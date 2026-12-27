@@ -8,6 +8,7 @@ import CslibFrontierGuide.FirstSteps
 import CslibFrontierGuide.Probability
 import CslibFrontierGuide.NPCompleteness
 import CslibFrontierGuide.ComplexityClasses
+import CslibFrontierGuide.QuantumComputing
 import CslibFrontierGuide.Cryptography
 import CslibFrontierGuide.UniversalComposability
 import CslibFrontierGuide.DifferentialPrivacy
@@ -46,7 +47,8 @@ of bits, distributions, independent samples and averages. The other chapters fol
 * *Computational complexity and cryptography:* *NP-Completeness* (encodings, polynomial time,
   Cook–Levin, reductions, Schaefer's dichotomy and a full `Clique` proof), *Complexity Beyond NP*
   (space classes, Savitch, Immerman–Szelepcsényi, Reingold, randomized classes, Shamir's
-  `IP = PSPACE` and Dinur's PCP theorem), *Probabilistic Programs and Cryptography*
+  `IP = PSPACE` and Dinur's PCP theorem), *Quantum Computing* (qubits, circuits, interference,
+  entanglement and the Deutsch–Jozsa algorithm), *Probabilistic Programs and Cryptography*
   (`ProbComp`, `ppt`, security games, explicit reductions and the assumptions inventory),
   *Universal Composability* (interactive machines, ideal functionalities, dummy adversary and
   composition, strict-PPT emulation, global setup and auditing UC theorems), and *Differential
@@ -92,6 +94,8 @@ type, docstring and source. Other entry points:
 {include 1 CslibFrontierGuide.NPCompleteness}
 
 {include 1 CslibFrontierGuide.ComplexityClasses}
+
+{include 1 CslibFrontierGuide.QuantumComputing}
 
 {include 1 CslibFrontierGuide.Cryptography}
 

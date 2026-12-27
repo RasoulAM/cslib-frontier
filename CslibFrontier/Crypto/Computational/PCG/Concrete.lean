@@ -9,9 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Computational.Control
 public import CslibFrontier.Crypto.Computational.PCG
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete finite-control PCG security, reductions, and degenerate separations
@@ -264,25 +265,17 @@ theorem advantage_emptyPCG_realCorrelation_eq_one {M : ℕ → ℕ}
           (emptyPairDist false n))
         (distinguishingGame ((subfieldVOLECorrelation M hM).dist n)
           (emptyPairDist false n)) = 1 := by
-  have hL : distinguishingGame ((PCG.emptyPCG (subfieldVOLECorrelation M hM)).realCorrelation n)
-      (emptyPairDist false n) = PMF.pure true := by
-    simp only [distinguishingGame_eq_bind, PCG.realCorrelation, PCG.emptyPCG, ProbComp.eval_pure,
-      PMF.pure_map, PMF.monad_bind_eq_bind, PMF.pure_bind, emptyPairDist, Decoder.decode_enc,
-      Bool.false_eq_true, ↓reduceIte, List.length_nil, beq_self_eq_true]
-  have hR : distinguishingGame ((subfieldVOLECorrelation M hM).dist n)
-      (emptyPairDist false n) = PMF.pure false := by
-    simp only [distinguishingGame_eq_bind, CorrelationGenerator.dist,
-      subfieldVOLECorrelation_sample, ProbComp.eval_bind, BitString.eval_sampleList,
-      ProbComp.eval_pure, PMF.monad_bind_eq_bind, PMF.map_bind, PMF.pure_map, PMF.bind_bind,
-      PMF.pure_bind, emptyPairDist, Decoder.decode_enc, Bool.false_eq_true, ↓reduceIte]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun u hu => ?_
-    have hu_len : u.length = M n := BitString.length_of_mem_support_uniformList hu
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun v _ => ?_
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-    have hfalse : (u.length + v.length == 0) = false := by simp [hu_len]; omega
-    simp [hfalse]
-  rw [hL, hR]
-  norm_num [Game.advantage, Game.succProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [distinguishingGame_eq_bind, PCG.realCorrelation, PCG.emptyPCG, emptyPairDist,
+      Decoder.decode_enc]
+    rfl
+  · supp_cases hb [distinguishingGame_eq_bind, CorrelationGenerator.dist,
+      subfieldVOLECorrelation_sample, BitString.eval_sampleList, emptyPairDist]
+      with ⟨_, ⟨_, ⟨u, hu, _, _, _, _, rfl⟩, rfl⟩, rfl⟩
+    have := BitString.length_of_mem_support_uniformList hu
+    simp only [Decoder.decode_enc, Bool.false_eq_true, ↓reduceIte, List.length_append,
+      beq_eq_false_iff_ne, ne_eq]
+    omega
 
 /-- `emptyPCG` separates `realView false` from `idealView false` on `subfieldVOLECorrelation` with
 exact advantage `1` whenever `1 ≤ n`. -/
@@ -293,25 +286,16 @@ theorem advantage_emptyPCG_realView_false_eq_one {M : ℕ → ℕ}
           (emptyPairDist true n))
         (distinguishingGame ((PCG.emptyPCG (subfieldVOLECorrelation M hM)).idealView false n)
           (emptyPairDist true n)) = 1 := by
-  have hL : distinguishingGame ((PCG.emptyPCG (subfieldVOLECorrelation M hM)).realView false n)
-      (emptyPairDist true n) = PMF.pure true := by
-    simp only [distinguishingGame_eq_bind, PCG.realView, PCG.emptyPCG, ProbComp.eval_pure,
-      PMF.pure_map, PMF.monad_bind_eq_bind, PMF.pure_bind, emptyPairDist, Decoder.decode_enc,
-      Bool.false_eq_true, ↓reduceIte, List.length_nil, beq_self_eq_true]
-  have hR : distinguishingGame ((PCG.emptyPCG (subfieldVOLECorrelation M hM)).idealView false n)
-      (emptyPairDist true n) = PMF.pure false := by
-    simp only [distinguishingGame_eq_bind, PCG.idealView, subfieldVOLECorrelation_rsample,
-      PCG.emptyPCG, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, BitString.eval_sampleList,
-      ProbComp.eval_pure, PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind, emptyPairDist,
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [distinguishingGame_eq_bind, PCG.realView, PCG.emptyPCG, emptyPairDist,
       Decoder.decode_enc]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun delta hd => ?_
-    have hd_len : delta.length = n := BitString.length_of_mem_support_uniformList hd
-    have hfalse : (delta.length + M n * n == 0) = false := by
-      simp only [hd_len, beq_eq_false_iff_ne, ne_eq]
-      omega
-    simp [hfalse]
-  rw [hL, hR]
-  norm_num [Game.advantage, Game.succProbability]
+    rfl
+  · supp_cases hb [distinguishingGame_eq_bind, PCG.idealView, subfieldVOLECorrelation_rsample,
+      PCG.emptyPCG, Bool.false_eq_true, ↓reduceIte, BitString.eval_sampleList, emptyPairDist]
+      with ⟨_, ⟨_, ⟨delta, hd, rfl⟩, rfl⟩, rfl⟩
+    have := BitString.length_of_mem_support_uniformList hd
+    simp only [Decoder.decode_enc, List.length_append, beq_eq_false_iff_ne, ne_eq]
+    omega
 
 /-- `emptyPCG` separates `realView true` from `idealView true` on `subfieldVOLECorrelation` with
 exact advantage `1` at every `n` satisfying `1 ≤ M n`. -/
@@ -322,24 +306,16 @@ theorem advantage_emptyPCG_realView_true_eq_one {M : ℕ → ℕ}
           (emptyPairDist true n))
         (distinguishingGame ((PCG.emptyPCG (subfieldVOLECorrelation M hM)).idealView true n)
           (emptyPairDist true n)) = 1 := by
-  have hL : distinguishingGame ((PCG.emptyPCG (subfieldVOLECorrelation M hM)).realView true n)
-      (emptyPairDist true n) = PMF.pure true := by
-    simp only [distinguishingGame_eq_bind, PCG.realView, PCG.emptyPCG, ProbComp.eval_pure,
-      PMF.pure_map, PMF.monad_bind_eq_bind, PMF.pure_bind, emptyPairDist, Decoder.decode_enc,
-      ↓reduceIte, List.length_nil, beq_self_eq_true]
-  have hR : distinguishingGame ((PCG.emptyPCG (subfieldVOLECorrelation M hM)).idealView true n)
-      (emptyPairDist true n) = PMF.pure false := by
-    simp only [distinguishingGame_eq_bind, PCG.idealView, subfieldVOLECorrelation_rsample,
-      PCG.emptyPCG, ↓reduceIte, ProbComp.eval_bind, BitString.eval_sampleList, ProbComp.eval_pure,
-      PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind, emptyPairDist, Decoder.decode_enc]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun u hu => ?_
-    have hu_len : u.length = M n := BitString.length_of_mem_support_uniformList hu
-    have hfalse : (u.length + M n * n == 0) = false := by
-      simp only [hu_len, beq_eq_false_iff_ne, ne_eq]
-      omega
-    simp [hfalse]
-  rw [hL, hR]
-  norm_num [Game.advantage, Game.succProbability]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [distinguishingGame_eq_bind, PCG.realView, PCG.emptyPCG, emptyPairDist,
+      Decoder.decode_enc]
+    rfl
+  · supp_cases hb [distinguishingGame_eq_bind, PCG.idealView, subfieldVOLECorrelation_rsample,
+      PCG.emptyPCG, ↓reduceIte, BitString.eval_sampleList, emptyPairDist]
+      with ⟨_, ⟨_, ⟨u, hu, rfl⟩, rfl⟩, rfl⟩
+    have := BitString.length_of_mem_support_uniformList hu
+    simp only [Decoder.decode_enc, List.length_append, beq_eq_false_iff_ne, ne_eq]
+    omega
 
 /-- Concrete refutation of `PCG.Correct` for `PCG.emptyPCG (subfieldVOLECorrelation M hM)` at
 every bound `ε n₀ r₀ < 1`, whenever `1 ≤ M n₀` and `Within n₀ r₀ (emptyPairDist false)`. -/

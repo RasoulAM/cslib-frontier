@@ -47,9 +47,21 @@ trivial homomorphism is the unique homomorphism `K →* Γ`, then `Z¹(Y; Γ) = 
   `monodromyHom : amalgamKernel H →* Γ` satisfying `φ.IsCoboundary ↔ ∀ k, ρ k = 1`.
 * `Cslib.HighDimExpander.cosetComplex_isCoboundary_of_trivial_hom`: if `1` is the only
   group homomorphism `amalgamKernel H →* Γ`, then `Z¹(cosetComplex H; Γ) = B¹(cosetComplex H; Γ)`.
+
+## Scope
+
+`cosetComplex` and the amalgam monodromy criterion formalize the coset-complex definition and
+`1`-cocycle monodromy kernel associated with [KaufmanOppenheim2018] (Sections 1-2, Def. 2.2).
+The subgroup geometry axioms `(A1)-(A3)`, explicit `EL_{n+1}(R)` matrix constructions, and
+spectral expansion proofs of [KaufmanOppenheim2018] (Thm. 1.3) are outside this module's scope.
+
+## References
+
+* [KaufmanOppenheim2018]: T. Kaufman and I. Oppenheim, *High dimensional expanders and coset
+  geometries* (arXiv:1710.05304v4), Sections 1-2, Thm. 1.3, and Def. 2.2.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.HighDimExpander
 
@@ -64,7 +76,7 @@ of left cosets. -/
 abbrev CosetVertex : Type _ := Σ i : Fin r₀, G ⧸ H i
 
 /-- The vertex `(i, g H_i)` of type `i` assigned to `g ∈ G`. -/
-def cosetVert (i : Fin r₀) (g : G) : CosetVertex H := ⟨i, (g : G ⧸ H i)⟩
+@[expose] def cosetVert (i : Fin r₀) (g : G) : CosetVertex H := ⟨i, (g : G ⧸ H i)⟩
 
 /-- Equal right-translation inside the subgroup preserves the coset vertex `(i, g H_i)`. -/
 theorem cosetVert_mul_mem {i : Fin r₀} {g h : G} (hh : h ∈ H i) :
@@ -73,7 +85,8 @@ theorem cosetVert_mul_mem {i : Fin r₀} {g h : G} (hh : h ∈ H i) :
     simpa only [mul_inv_rev, mul_assoc, inv_mul_cancel, mul_one] using (H i).inv_mem hh
 
 /-- The top-level chamber `Δ(g) = {(i, g H_i) : i ∈ Fin r₀}` of a coset complex. -/
-noncomputable def cosetChamber [DecidableEq (CosetVertex H)] (g : G) : Finset (CosetVertex H) :=
+@[expose] noncomputable def cosetChamber [DecidableEq (CosetVertex H)] (g : G) :
+    Finset (CosetVertex H) :=
   univ.image (fun i : Fin r₀ => cosetVert H i g)
 
 /-- Injectivity of `i ↦ cosetVert H i g`. -/
@@ -81,6 +94,7 @@ theorem cosetVert_injective (g : G) : Function.Injective (fun i : Fin r₀ => co
   fun _ _ heq => congrArg Sigma.fst heq
 
 /-- Every chamber `Δ(g)` has cardinality `r₀`. -/
+@[simp, scoped grind =]
 theorem card_cosetChamber [DecidableEq (CosetVertex H)] (g : G) :
     (cosetChamber H g).card = r₀ := by
   rw [cosetChamber, card_image_of_injective _ (cosetVert_injective H g),
@@ -108,6 +122,7 @@ noncomputable def cosetComplex [Fintype G] [DecidableEq (CosetVertex H)] :
     exact ⟨cosetChamber H g, ⟨g, rfl⟩, Subset.rfl⟩
 
 /-- A `Finset` belongs to `(cosetComplex H).faces` iff it is contained in `Δ(g)` for some `g`. -/
+@[simp, scoped grind =]
 theorem mem_cosetComplex_faces [Fintype G] [DecidableEq (CosetVertex H)]
     {s : Finset (CosetVertex H)} :
     s ∈ (cosetComplex H).faces ↔ ∃ g : G, s ⊆ cosetChamber H g := by
@@ -133,16 +148,16 @@ variable {r₀ : ℕ} {G : Type*} [Group G] (H : Fin r₀ → Subgroup G)
 
 /-- Generating relations identifying pairwise intersections `H i ⊓ H j` in the indexed free
 product `Monoid.CoprodI (fun i => H i)`. -/
-def amalgamRelSet : Set (Monoid.CoprodI (fun i : Fin r₀ => H i)) :=
+@[expose] def amalgamRelSet : Set (Monoid.CoprodI (fun i : Fin r₀ => H i)) :=
   {x | ∃ (i j : Fin r₀) (h : G) (hi : h ∈ H i) (hj : h ∈ H j),
     x = Monoid.CoprodI.of ⟨h, hi⟩ * (Monoid.CoprodI.of ⟨h, hj⟩)⁻¹}
 
 /-- Normal subgroup of pairwise-intersection amalgam relations inside the free product. -/
-def amalgamNormal : Subgroup (Monoid.CoprodI (fun i : Fin r₀ => H i)) :=
+@[expose] def amalgamNormal : Subgroup (Monoid.CoprodI (fun i : Fin r₀ => H i)) :=
   Subgroup.normalClosure (amalgamRelSet H)
 
 /-- `amalgamNormal H` is a normal subgroup of the indexed free product. -/
-instance amalgamNormal_inst : (amalgamNormal H).Normal :=
+@[expose] instance amalgamNormal_inst : (amalgamNormal H).Normal :=
   inferInstanceAs (Subgroup.normalClosure (amalgamRelSet H)).Normal
 
 /-- Amalgamated free product `G̃` of `H 0, ..., H (r₀ - 1)` along their pairwise intersections. -/
@@ -150,7 +165,7 @@ abbrev AmalgamGroup : Type _ :=
   Monoid.CoprodI (fun i : Fin r₀ => H i) ⧸ amalgamNormal H
 
 /-- Canonical inclusion homomorphism `H i →* AmalgamGroup H`. -/
-def amalgamOf (i : Fin r₀) : H i →* AmalgamGroup H :=
+@[expose] def amalgamOf (i : Fin r₀) : H i →* AmalgamGroup H :=
   (QuotientGroup.mk' (amalgamNormal H)).comp
     (Monoid.CoprodI.of (M := fun j : Fin r₀ => H j) (i := i))
 
@@ -179,6 +194,7 @@ noncomputable def amalgamLift {N : Type*} [Group N] (f : ∀ i : Fin r₀, H i �
       Monoid.CoprodI.lift_of, hcompat i j h hi hj, mul_inv_cancel]
 
 /-- Evaluation of `amalgamLift` on `amalgamOf`. -/
+@[simp, scoped grind =]
 theorem amalgamLift_of {N : Type*} [Group N] (f : ∀ i : Fin r₀, H i →* N)
     (hcompat : ∀ (i j : Fin r₀) (h : G) (hi : h ∈ H i) (hj : h ∈ H j),
       f i ⟨h, hi⟩ = f j ⟨h, hj⟩) (i : Fin r₀) (h : H i) :
@@ -191,6 +207,7 @@ noncomputable def amalgamProj : AmalgamGroup H →* G :=
   amalgamLift H (fun i => (H i).subtype) fun _ _ _ _ _ => rfl
 
 /-- On generators `amalgamOf H i h`, `amalgamProj` returns `h.val`. -/
+@[simp, scoped grind =]
 theorem amalgamProj_of (i : Fin r₀) (h : H i) : amalgamProj H (amalgamOf H i h) = h.val :=
   amalgamLift_of H _ _ i h
 
@@ -202,7 +219,7 @@ theorem amalgamProj_surjective (hgen : ⨆ i : Fin r₀, H i = ⊤) :
   exact ⟨amalgamOf H i ⟨g, hg⟩, amalgamProj_of H i ⟨g, hg⟩⟩
 
 /-- The amalgam monodromy kernel `K = ker(π : AmalgamGroup H →* G)`. -/
-noncomputable def amalgamKernel : Subgroup (AmalgamGroup H) :=
+@[expose] noncomputable def amalgamKernel : Subgroup (AmalgamGroup H) :=
   (amalgamProj H).ker
 
 /-- Structural induction on `AmalgamGroup H` via generators `amalgamOf H i h`. -/
@@ -225,7 +242,7 @@ variable {r₀ : ℕ} {G : Type*} [Group G] [Fintype G]
   {Γ : Type*} [Group Γ]
 
 /-- Diagonal extension `φ̂(x, y)` equal to `1` when `x = y` and `φ(x, y)` otherwise. -/
-def phiHat (φ : Cochain1 (cosetComplex H) Γ) (x y : CosetVertex H) : Γ :=
+private def phiHat (φ : Cochain1 (cosetComplex H) Γ) (x y : CosetVertex H) : Γ :=
   if x = y then 1 else φ.val x y
 
 /-- Inversion identity `φ̂(y, x) = φ̂(x, y)⁻¹` on any chamber `Δ(g)`. -/
@@ -261,7 +278,7 @@ private theorem phiHat_mul {φ : Cochain1 (cosetComplex H) Γ} (hcoc : φ.IsCocy
   exact mul_inv_eq_one.mp hf
 
 /-- Local parallel-transport transition `ω_i(g, h) = φ̂(u₀(g), u_i(g)) * φ̂(u_i(g), u₀(gh))`. -/
-def transElem (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
+private def transElem (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
     (i : Fin r₀) (g : G) (h : G) : Γ :=
   phiHat φ (cosetVert H ⟨0, hr₀⟩ g) (cosetVert H i g) *
     phiHat φ (cosetVert H i g) (cosetVert H ⟨0, hr₀⟩ (g * h))
@@ -273,14 +290,14 @@ private theorem cosetVert_mem_chamber (i : Fin r₀) (g : G) :
   mem_image.mpr ⟨i, mem_univ i, rfl⟩
 
 /-- Identity (1): `ω_i(g, 1) = 1`. -/
-theorem transElem_one (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
+private theorem transElem_one (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
     (i : Fin r₀) (g : G) : transElem hr₀ φ i g 1 = 1 := by
   unfold transElem
   rw [mul_one, phiHat_inv (cosetVert_mem_chamber ⟨0, hr₀⟩ g) (cosetVert_mem_chamber i g),
     mul_inv_cancel]
 
 /-- Identity (2): cocycle identity `ω_i(g, h₁) * ω_i(gh₁, h₂) = ω_i(g, h₁h₂)` for `h₁ ∈ H i`. -/
-theorem transElem_mul (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
+private theorem transElem_mul (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
     (i : Fin r₀) (g : G) {h₁ : G} (hh₁ : h₁ ∈ H i) (h₂ : G) :
     transElem hr₀ φ i g h₁ * transElem hr₀ φ i (g * h₁) h₂ =
       transElem hr₀ φ i g (h₁ * h₂) := by
@@ -293,7 +310,7 @@ theorem transElem_mul (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
   rw [← mul_assoc (phiHat φ (cosetVert H i g) _), hcan, one_mul]
 
 /-- Identity (3): compatibility `ω_i(g, h) = ω_j(g, h)` on `h ∈ H i ⊓ H j`. -/
-theorem transElem_compat (hr₀ : 1 ≤ r₀) {φ : Cochain1 (cosetComplex H) Γ}
+private theorem transElem_compat (hr₀ : 1 ≤ r₀) {φ : Cochain1 (cosetComplex H) Γ}
     (hcoc : φ.IsCocycle) (i j : Fin r₀) (g : G) {h : G} (hi : h ∈ H i) (hj : h ∈ H j) :
     transElem hr₀ φ i g h = transElem hr₀ φ j g h := by
   have h1 := (phiHat_mul hcoc (cosetVert_mem_chamber ⟨0, hr₀⟩ g) (cosetVert_mem_chamber j g)
@@ -311,7 +328,7 @@ theorem transElem_compat (hr₀ : 1 ≤ r₀) {φ : Cochain1 (cosetComplex H) Γ
   rw [← mul_assoc (phiHat φ (cosetVert H j g) _), hcan, one_mul]
 
 /-- Right action bijection `α_i(h) ∈ Sym(G × Γ)ᵐᵒᵖ` lifting `g ↦ g * h`. -/
-def transPerm (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
+private def transPerm (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
     (i : Fin r₀) (h : H i) : (Equiv.Perm (G × Γ))ᵐᵒᵖ :=
   MulOpposite.op
     { toFun := fun p => (p.1 * h.val, p.2 * transElem hr₀ φ i p.1 h.val)
@@ -325,7 +342,7 @@ def transPerm (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ)
           transElem_one, mul_one] }
 
 /-- Group homomorphism `H i →* Sym(G × Γ)ᵐᵒᵖ`. -/
-def transHom (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ) (i : Fin r₀) :
+private def transHom (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ) (i : Fin r₀) :
     H i →* (Equiv.Perm (G × Γ))ᵐᵒᵖ where
   toFun := transPerm hr₀ φ i
   map_one' := by
@@ -343,7 +360,7 @@ def transHom (hr₀ : 1 ≤ r₀) (φ : Cochain1 (cosetComplex H) Γ) (i : Fin r
       rw [transElem_mul hr₀ φ i g h₁.property h₂.val]
 
 /-- Integrated amalgam parallel-transport action `α : AmalgamGroup H →* Sym(G × Γ)ᵐᵒᵖ`. -/
-noncomputable def amalgamAction (hr₀ : 1 ≤ r₀) {φ : Cochain1 (cosetComplex H) Γ}
+private noncomputable def amalgamAction (hr₀ : 1 ≤ r₀) {φ : Cochain1 (cosetComplex H) Γ}
     (hcoc : φ.IsCocycle) : AmalgamGroup H →* (Equiv.Perm (G × Γ))ᵐᵒᵖ :=
   amalgamLift H (fun i => transHom hr₀ φ i) fun i j h hi hj => by
     apply MulOpposite.unop_injective; ext ⟨g, γ⟩
@@ -386,7 +403,7 @@ private theorem amalgamAction_snd_mul (hr₀ : 1 ≤ r₀) {φ : Cochain1 (coset
 
 /-- Core monodromy formula: for `k ∈ ker(π)`, `F(k * x) = F(k) * F(x)` where
 `F(x) := (α(x)(1, 1)).2`. -/
-theorem transportMap_mul_ker (hr₀ : 1 ≤ r₀) {φ : Cochain1 (cosetComplex H) Γ}
+private theorem transportMap_mul_ker (hr₀ : 1 ≤ r₀) {φ : Cochain1 (cosetComplex H) Γ}
     (hcoc : φ.IsCocycle) {k : AmalgamGroup H} (hk : amalgamProj H k = 1) (x : AmalgamGroup H) :
     ((MulOpposite.unop (amalgamAction hr₀ hcoc (k * x))) (1, 1)).2 =
       ((MulOpposite.unop (amalgamAction hr₀ hcoc k)) (1, 1)).2 *

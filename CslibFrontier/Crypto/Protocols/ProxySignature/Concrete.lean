@@ -11,11 +11,12 @@ public import CslibFrontier.Crypto.Computational.DiffieHellman.Finite
 public import CslibFrontier.Crypto.Protocols.ProxySignature
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Game.Experiment
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Algebraic Games, Pointwise Supplied-Fork Bounds, and Rogue-Signer Witness for Proxy Signatures
@@ -272,17 +273,6 @@ theorem verifyAuthorizedProxySig_sign {q : ℕ} [NeZero q] (S : Setup q)
   rw [verifyAuthorizedProxySig, Bool.and_eq_true, decide_eq_true_eq]
   exact ⟨rfl, hsig⟩
 
-/-! ### Private constant-bind helper -/
-
-private theorem bind_eval_eq_pure {α β : Type} (d : PMF α) (c : α → ProbComp β)
-    (p : α → β → Bool) (b : Bool)
-    (h : ∀ a ∈ d.support, ∀ x ∈ (ProbComp.eval (c a)).support, p a x = b) :
-    (d.bind fun a => ProbComp.eval (do let x ← c a; return p a x)) = PMF.pure b := by
-  refine PMF.bind_eq_pure_of_forall_mem_support fun a ha => ?_
-  rw [ProbComp.eval_bind]
-  exact PMF.bind_eq_pure_of_forall_mem_support fun x hx => by
-    simp [ProbComp.eval_pure, h a ha x hx]
-
 /-! ### Paired cross-proxy fixed-delegation reuse and retained-warrant replay -/
 
 /-- Adversary family attempting to reuse an honest delegation `del` bound to `pkP` under a
@@ -377,16 +367,10 @@ theorem proxyHijack_succWithin {q : ℕ → ℕ} [∀ n, Fact (q n).Prime]
     {Resource : Type*} (Within : ℕ → Resource → HijackAdversary S → Prop) :
     Game.SuccWithin (proxyHijackGame S paramDist) Within (fun _ _ => 0) := by
   intro n _ A _
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  unfold proxyHijackGame proxyHijackGameWith Game.withSetup
-  dsimp only
-  refine bind_eval_eq_pure (paramDist n)
-    (fun p => A n (p.skO • (S n).g) p.pkP
-      (delegate (S n).g (S n).Hw p.skO p.warrant p.pkP p.nonceK))
-    _ false fun p _ sub _ => ?_
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [proxyHijackGame_eq, Game.withSetup] with ⟨p, _, sub, _, rfl⟩
   rw [decide_eq_false_iff_not]
   rintro ⟨hhash, hpkO, _, hwin⟩
-  simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq] at hhash
   have hdel : verifyDelegation (S n).g (S n).Hw (p.skO • (S n).g) p.pkP
       (delegate (S n).g (S n).Hw p.skO p.warrant p.pkP p.nonceK) = true :=
     verifyDelegation_delegate (S n).g (S n).Hw rfl p.warrant p.pkP p.nonceK
@@ -414,16 +398,9 @@ theorem succProbability_proxyHijackCollision_sameKey_eq_zero {q : ℕ → ℕ} [
         (delegate (S n).g (S n).Hw p.skO p.warrant p.pkP p.nonceK))).support,
       sub.skE • (S n).g = p.pkP) :
     Game.succProbability (proxyHijackCollisionGame S paramDist A n) = 0 := by
-  rw [Game.succProbability_eq_zero_iff]
-  unfold proxyHijackCollisionGame proxyHijackGameWith Game.withSetup
-  dsimp only
-  refine bind_eval_eq_pure (paramDist n)
-    (fun p => A n (p.skO • (S n).g) p.pkP
-      (delegate (S n).g (S n).Hw p.skO p.warrant p.pkP p.nonceK))
-    _ false fun p hmem sub hsub => ?_
-  rw [decide_eq_false_iff_not]
-  rintro ⟨_, _, hne, _⟩
-  exact hne (hsame p hmem sub hsub)
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [proxyHijackCollisionGame_eq, Game.withSetup] with ⟨p, hmem, sub, hsub, rfl⟩
+  exact decide_eq_false fun ⟨_, hne, _⟩ => hne (hsame p hmem sub hsub)
 
 /-- When `pkO ≠ 0`, `skEChoice n • g ≠ p.pkP`, and `Hw` collides on `(skEChoice n • g, p.pkP)` at
 parameter `n`, `hijackCollisionAttacker` wins `proxyHijackCollisionGame` with exact probability `1`
@@ -437,23 +414,16 @@ theorem succProbability_proxyHijackCollision_eq_one {q : ℕ → ℕ} [∀ n, Ne
           (S n).Hw p.warrant p.pkP (p.nonceK • (S n).g)) :
     Game.succProbability (proxyHijackCollisionGame S paramDist
       (hijackCollisionAttacker S skEChoice mChoice rChoice) n) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  unfold proxyHijackCollisionGame proxyHijackGameWith Game.withSetup
-  dsimp only
-  refine bind_eval_eq_pure (paramDist n)
-    (fun p => hijackCollisionAttacker S skEChoice mChoice rChoice n (p.skO • (S n).g)
-      p.pkP (delegate (S n).g (S n).Hw p.skO p.warrant p.pkP p.nonceK))
-    _ true fun p hmem res hres => ?_
-  simp only [hijackCollisionAttacker, ProbComp.eval_pure,
-    PMF.mem_support_pure_iff] at hres
-  subst hres
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [proxyHijackCollisionGame_eq, Game.withSetup, hijackCollisionAttacker]
+    with ⟨p, hmem, rfl⟩
   obtain ⟨hpkO, hne, hcoll⟩ := hsupp p hmem
   have hdel : verifyDelegation (S n).g (S n).Hw (p.skO • (S n).g) (skEChoice n • (S n).g)
       (delegate (S n).g (S n).Hw p.skO p.warrant p.pkP p.nonceK) = true := by
     have hbase := verifyDelegation_delegate (S n).g (S n).Hw
       (rfl : p.skO • (S n).g = p.skO • (S n).g) p.warrant p.pkP p.nonceK
     simpa only [verifyDelegation, delegate, hcoll] using hbase
-  exact decide_eq_true ⟨by simp, hpkO, hne, Or.inl hdel⟩
+  exact decide_eq_true ⟨hpkO, hne, Or.inl hdel⟩
 
 /-- Adversary family attempting to replay an issued `ProxySig` (retaining `inst.sig.warrant`) under
 a different expected warrant `sub.wTarget ≠ inst.wIssued`. -/
@@ -536,13 +506,11 @@ theorem proxyWarrantBind_succWithin {q : ℕ → ℕ} [∀ n, NeZero (q n)]
     {Resource : Type*} (Within : ℕ → Resource → WarrantReuseAdversary S → Prop) :
     Game.SuccWithin (proxyWarrantBindGame S instDist) Within (fun _ _ => 0) := by
   intro n _ A _
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  unfold proxyWarrantBindGame proxyWarrantReplayGameWith Game.withSetup
-  dsimp only
-  refine bind_eval_eq_pure (instDist n) (fun inst => A n inst) _ false fun inst _ sub _ => ?_
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [proxyWarrantBindGame_eq, Game.withSetup] with ⟨inst, _, sub, _, rfl⟩
   rw [decide_eq_false_iff_not]
   rintro ⟨hw, hne, hauth⟩
-  simp only [ite_true, verifyAuthorizedProxySig, Bool.and_eq_true, decide_eq_true_eq] at hauth
+  simp only [verifyAuthorizedProxySig, Bool.and_eq_true, decide_eq_true_eq] at hauth
   exact hne (hauth.1.symm.trans hw)
 
 /-- Explicit retained-warrant replay attacker that replays `inst.sig` on the issued message
@@ -562,15 +530,10 @@ theorem succProbability_proxyWarrantDrop_eq_one {q : ℕ → ℕ} [∀ n, NeZero
         verifyProxySig (S n).g (S n).Hw (S n).Hm inst.pkO inst.pkP inst.mIssued inst.sig = true) :
     Game.succProbability
       (proxyWarrantDropGame S instDist (warrantDropAttacker S wTargetChoice) n) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  unfold proxyWarrantDropGame proxyWarrantReplayGameWith Game.withSetup
-  dsimp only
-  refine bind_eval_eq_pure (instDist n) (fun inst => warrantDropAttacker S wTargetChoice n inst)
-    _ true fun inst hmem sub hsub => ?_
-  simp only [warrantDropAttacker, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hsub
-  subst hsub
-  obtain ⟨hw, hne, hsig⟩ := hsupp inst hmem
-  exact decide_eq_true ⟨hw, hne, by simp [hsig]⟩
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [proxyWarrantDropGame_eq, Game.withSetup, warrantDropAttacker]
+    with ⟨inst, hmem, rfl⟩
+  exact decide_eq_true (hsupp inst hmem)
 
 /-! ### Supplied-fork conditional transfers (`Game.SuccWithin.of_reduction`) -/
 
@@ -830,14 +793,8 @@ theorem succProbability_origSignerRogue_eq_one {q : ℕ → ℕ} [∀ n, NeZero 
     (hsupp : ∀ inst ∈ (instDist n).support, inst.pkO = inst.aux • (S n).g) :
     Game.succProbability (proxyAcceptGame S (fun n => ZMod (q n)) instDist
       (origSignerRogueAttacker S wChoice mChoice kChoice rChoice) n) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  unfold proxyAcceptGame Game.withSetup
-  dsimp only
-  refine bind_eval_eq_pure (instDist n)
-    (fun inst => origSignerRogueAttacker S wChoice mChoice kChoice rChoice n inst)
-    _ true fun inst hmem res hres => ?_
-  simp only [origSignerRogueAttacker, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hres
-  subst hres
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [proxyAcceptGame, Game.withSetup, origSignerRogueAttacker] with ⟨inst, hmem, rfl⟩
   exact verify_origSignerRogueAttacker (S n) (hsupp inst hmem) _ _ _ _
 
 end Cslib.Crypto.Protocols.ProxySignature

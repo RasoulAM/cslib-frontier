@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 91 | 0 | 25 | 0 | 20 | **66.9%** | 60.7% |
-| Theorem | 309 | 9 | 2.9% | 300 | 159 | 5 | 55 | 0 | 81 | **54.7%** | 53.1% |
+| Theorem | 309 | 9 | 2.9% | 300 | 161 | 5 | 53 | 0 | 81 | **55.3%** | 53.7% |
 | Lemma | 142 | 76 | 53.5% | 66 | 38 | 0 | 12 | 0 | 16 | **57.6%** | 26.8% |
-| Exercise | 440 | 115 | 26.1% | 325 | 108 | 3 | 30 | 0 | 184 | **34.2%** | 25.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **396** | **8** | **122** | **0** | **301** | **48.9%** | **38.8%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 110 | 3 | 29 | 0 | 183 | **34.8%** | 25.7% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **400** | **8** | **119** | **0** | **300** | **49.3%** | **39.2%** |
 
 ### Rationale for non-reusable items
 
@@ -34,7 +34,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 32 | 1 | 8 | 5 | **71.7%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 36 | 1 | 5 | 4 | **80.4%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
@@ -340,7 +340,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **75 covered** (100.0% of f
 
 ## Chapter 4: DNF formulas and small-depth circuits
 
-Audited 57 items (46 formalizable, 11 not reusable): **33 covered** (71.7% of formalizable; 32 direct, 1 source corrected), 8 partial, 5 not located.
+Audited 57 items (46 formalizable, 11 not reusable): **37 covered** (80.4% of formalizable; 36 direct, 1 source corrected), 5 partial, 4 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -356,8 +356,8 @@ Audited 57 items (46 formalizable, 11 not reusable): **33 covered** (71.7% of fo
 | 4 §4.1 (Mansour), Mansour's Conjecture | Theorem | 96 | **Not reusable.** Major open conjecture in Boolean function analysis (no proof known); cannot be formalized as a theorem. |
 | 4.10, Fact 4.10 (Acceptance probability of Tribes_{w,s}) | Lemma | 96 | **Covered.** `Cslib.BitString.expect_bitVal_tribes` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean). |
 | 4.11, Definition 4.11 (Balanced Tribes_n) | Definition | 96 | **Covered.** `Cslib.BitString.tribesSize`, `Cslib.BitString.one_div_two_le_pow_tribesSize`, and `Cslib.BitString.pow_tribesSize_add_one_lt_one_div_two` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean). |
-| 4.12, Proposition 4.12 (Asymptotic parameters of Tribes_n) | Theorem | 97 | **Partial.** `Cslib.BitString.tribesSize_lt_two_pow`, `Cslib.BitString.two_pow_sub_one_le_tribesSize`, and `Cslib.BitString.abs_expect_bitVal_tribes_sub_half_le` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean) give explicit non-asymptotic bounds; the exact `ln 2` asymptotics `s = ln(2) 2^w - Θ(1)` and `Pr = 1/2 - O(log n / n)` are not formalized. |
-| 4.13, Proposition 4.13 (Influences and total influence of Tribes_n) | Theorem | 97 | **Partial.** `Cslib.BitString.influence_tribes`, `Cslib.BitString.totalInfluence_tribes`, `Cslib.BitString.influence_tribes_le`, and `Cslib.BitString.log_div_le_influence_tribes` in [TribesInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesInfluence.lean) give the exact formulas and non-asymptotic `Θ(log n / n)` bounds; the sharp `(1 ± o(1)) ln n / n` asymptotic constant is not formalized. |
+| 4.12, Proposition 4.12 (Asymptotic parameters of Tribes_n) | Theorem | 97 | **Covered.** [TribesAsymptotics.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesAsymptotics.lean) bounds `(ln 2) 2^w − s` between `1/4` and `1 + ln 2` at every width, with length deficit between `w/4` and `(1 + ln 2) w`. It proves the consecutive-length ratio, the additive width asymptotic and `n/(2^w ln n) → 1`. At every positive width the true probability lies between `1/2 − ln(n)/n` and `1/2`. |
+| 4.13, Proposition 4.13 (Influences and total influence of Tribes_n) | Theorem | 97 | **Covered.** `eventually_influence_tribes_div_log` and `tendsto_totalInfluence_tribes_div_log` in [TribesAsymptotics.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesAsymptotics.lean) prove the sharp leading constant one for all coordinates uniformly and for total influence. |
 | 4 §4.2 (KKL preview), Kahn–Kalai–Linial (KKL) Theorem (preview statement) | Theorem | 97 | **Not reusable.** Forward preview of the KKL Theorem, which is proved and tracked in full in Chapter 9 (§9.6, p. 265); excluded here to avoid double-counting. |
 | 4.14, Proposition 4.14 (Exact Fourier coefficients of Tribes_{w,s}) | Theorem | 97 | **Covered.** `Cslib.BitString.fourierCoeff_signVal_tribes_empty` and `Cslib.BitString.fourierCoeff_signVal_tribes_of_ne_empty` in [Tribes.lean](../CslibFrontier/Foundations/BooleanAnalysis/Tribes.lean) (registered `odonnell-tribes-fourier-coefficients`). |
 | 4.15, Definition 4.15 (δ-random subset and δ-random restriction) | Definition | 98 | **Covered.** `rpWeight` in [PartialAssignment/RandomRestriction.lean](../CslibFrontier/Foundations/Data/BitString/PartialAssignment/RandomRestriction.lean) uses independent weights δ, (1−δ)/2 and (1−δ)/2. `sum_rpWeight_mul_eq_sum_expect` in [BooleanAnalysis/RandomRestriction.lean](../CslibFrontier/Foundations/BooleanAnalysis/RandomRestriction.lean) proves equivalence to choosing a δ-random subset first and fixing its complement uniformly. |
@@ -393,8 +393,8 @@ Audited 57 items (46 formalizable, 11 not reusable): **33 covered** (71.7% of fo
 | Ex. 4.10, Tighten the constant factor on log s in Theorem 4.20 | Exercise | 108 | **Not reusable.** Open-ended constant-optimization exercise without a single pinned target theorem statement. |
 | Ex. 4.11, Prove Lemma 4.23 | Exercise | 108 | **Not reusable.** Proof-completion exercise duplicating Lemma 4.23 with no separate reusable statement. |
 | Ex. 4.12, Exact DNF/CNF size 2^{n-1} for parity and depth-d upper bound | Exercise | 108 | **Partial.** Part (b) lower bound `2^{n-1}` is covered by `Cslib.Logic.PL.DNF.two_pow_le_length_of_eval_eq_parity` and `Cslib.Logic.PL.CNF.two_pow_le_length_of_eval_eq_parity` in [Logics/Propositional/Parity.lean](../CslibFrontier/Logics/Propositional/Parity.lean); part (a) upper bound and parts (c)–(d) circuit bounds are not all packaged here. |
-| Ex. 4.13, Standard fan-in-2 De Morgan circuits and parity size O(n) | Exercise | 108 | **Partial.** Part (b) linear-size fan-in-2 circuit for parity is covered by `Cslib.Circuits.Boolean.exists_computes_parity` and `Cslib.Circuits.Boolean.complexity_parity_le` in [Circuit/Boolean/Parity.lean](../CslibFrontier/Computability/Circuit/Boolean/Parity.lean); remaining circuit-conversion subparts are not packaged. |
-| Ex. 4.14, CNF size lower bound w^s for Tribes_{w,s} | Exercise | 109 | **Not located.** Exponential CNF size lower bound `w^s` for `Tribes_{w,s}` is not located. |
+| Ex. 4.13, Standard fan-in-2 De Morgan circuits and parity size O(n) | Exercise | 108 | **Covered.** `Cslib.Circuits.Boolean.exists_computes_and_parity_completeQuadratic` in [Circuit/Boolean/CompleteQuadratic.lean](../CslibFrontier/Computability/Circuit/Boolean/CompleteQuadratic.lean) gives (a) AND, (b) parity and (c) the complete quadratic function on `n > 0` bits using at most `10n − 7` nodes including inputs and no constant gates. |
+| Ex. 4.14, CNF size lower bound w^s for Tribes_{w,s} | Exercise | 109 | **Covered.** `CNF.isLeast_length_of_eval_eq_tribes` in [Propositional/Tribes.lean](../CslibFrontier/Logics/Propositional/Tribes.lean) gives the exact minimum of `w^s` clauses, using one false input per choice of a variable in each tribe and a matching positive CNF. |
 | Ex. 4.15, Tribes_n is Ω(1)-far from every (3/4)n-junta | Exercise | 109 | **Covered.** `Cslib.BitString.one_div_256_le_hammingDist_tribes_div` in [TribesJunta.lean](../CslibFrontier/Foundations/BooleanAnalysis/TribesJunta.lean) proves distance at least `1/256` from every `(3/4)n`-junta. |
 | Ex. 4.16, Transitive-symmetric function with Var ≥ Ω(1) has I[f] ≥ Ω(log n) | Exercise | 109 | **Covered.** `expect_sub_expect_sq_mul_log_card_div_le_totalInfluence` in [BalancedInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/BalancedInfluence.lean) combines KKL and equality of the coordinate influences to give `I[f] ≥ Var[f] ln(n)/4`. |
 | Ex. 4.17, Sharp total influence bound I[f] ≤ w for width-w CNF/DNF | Exercise | 109 | **Not located.** Decision-tree / permutation argument proving `I[f] ≤ w` is not located. |

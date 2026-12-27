@@ -14,8 +14,6 @@ public import CslibFrontier.Foundations.Combinatorics.HighDimExpander.SwapWalk
 public import CslibFrontier.Init
 public import Mathlib.GroupTheory.Perm.Basic
 public import Mathlib.Logic.Relation
-import Mathlib.Data.Finset.Card
-import Mathlib.Data.Fintype.Card
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -24,7 +22,7 @@ import Mathlib.Tactic.Linarith
 For any connected finite pure `d`-uniform abstract simplicial
 complex `X` (`d ≥ 3`, matching `2`-dimensional faces `X[3]`) and integer `M ≥ 2`:
 
-1. **Covering–cocycle equivalence:** `Z¹(X; Equiv.Perm (Fin r)) = B¹(X; Equiv.Perm (Fin r))` for
+1. **Covering-cocycle equivalence:** `Z¹(X; Equiv.Perm (Fin r)) = B¹(X; Equiv.Perm (Fin r))` for
    all `r ≤ M` if and only if `X` admits no connected unramified `m`-sheeted simplicial covering for
    any `2 ≤ m ≤ M`. Specifically, every connected unramified `m`-sheeted covering (`m ≥ 2`) produces
    an explicit non-coboundary cocycle `ψ ∈ Z¹(X; Sym_m) \ B¹(X; Sym_m)`.
@@ -32,10 +30,10 @@ complex `X` (`d ≥ 3`, matching `2`-dimensional faces `X[3]`) and integer `M �
    (`2 ≤ m ≤ M`) with small-defect cosystolic expansion (`wt(δφ) < η₀ → dist(φ, Z¹) ≤ κ⁻¹ wt(δφ)`)
    upgrades it to full global `1`-coboundary expansion `h¹(X; Sym_r) ≥ min κ η₀`.
 3. **End-to-end corollary:** Chaining local-to-global cosystolic expansion (`LocalToGlobal`) with
-   covering–cocycle collapse yields explicit positive global `1`-coboundary expansion
-   `h¹(X; Sym_r) ≥ min (C₀⁻¹) (δ₀(β₀))` on any connected two-sided `λ`-HDX (`d ≥ 4`,
-   `λ ≤ λ_cosys(β₀)`) with expanding vertex links and no connected unramified `m`-sheeted coverings
-   (`2 ≤ m ≤ M`).
+   covering-cocycle collapse yields explicit positive global `1`-coboundary expansion
+   `h¹(X; Sym_r) ≥ min (C₀⁻¹) (δ₀(β₀))` on any two-sided `λ`-HDX (`d ≥ 4`, `λ ≤ λ_cosys(β₀)`) with
+   expanding vertex links and no connected unramified `m`-sheeted coverings (`2 ≤ m ≤ M`), deriving
+   `1`-skeleton connectedness automatically via `IsTwoSidedHDX.isConnected_of_lt_one`.
 
 ## Main definitions
 
@@ -49,6 +47,8 @@ complex `X` (`d ≥ 3`, matching `2`-dimensional faces `X[3]`) and integer `M �
 
 ## Main results
 
+* `Cslib.HighDimExpander.WeightedPureComplex.IsTwoSidedHDX.isConnected_of_lt_one`: every two-sided
+  `λ`-HDX with `2 ≤ d` and `λ < 1` has a connected `1`-skeleton.
 * `Cslib.HighDimExpander.isCoboundary_of_no_connected_covering`: no connected coverings implies
   every `Sym_r` `1`-cocycle is a `1`-coboundary.
 * `Cslib.HighDimExpander.exists_nonCoboundary_cocycle_of_covering`: every connected `m`-sheeted
@@ -58,6 +58,24 @@ complex `X` (`d ≥ 3`, matching `2`-dimensional faces `X[3]`) and integer `M �
   collapse for `Sym_r` (`r ≤ M`).
 * `Cslib.HighDimExpander.hasCoboundaryExpansion_perm_of_local_and_no_covering`: combined
   local-to-global + no-covering global coboundary expansion theorem.
+
+## Scope
+
+The coboundary-expansion theorems here use the discrete `0-1` edge metric of [DinurMeshulam2019]
+and [DiksteinDinur2024], rather than the normalized permutation Hamming metric on `Sym(n)` of
+[ChapmanLubotzky2024I] (Section 5.2, footnote 20). The covering-cocycle correspondence and
+cohomology-vanishing collapse correspond to [DinurMeshulam2019] (Thm. 3-4) and
+[ChapmanLubotzky2024I] (Section 5.5 Fact 5.10, Section 6.1).
+
+## References
+
+* [ChapmanLubotzky2024I]: M. Chapman and A. Lubotzky, *Stability of Homomorphisms, Coverings and
+  Cocycles I: Equivalence* (arXiv:2310.17474v2), Section 5.2 footnote 20, Section 5.5 Fact 5.10,
+  and Section 6.1.
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), Section 2.1.
+* [DinurMeshulam2019]: I. Dinur and R. Meshulam, *Near Coverings and Cosystolic Expansion*
+  (arXiv:1909.08507v1), Thm. 3 and Thm. 4.
 -/
 
 open scoped BigOperators
@@ -65,14 +83,14 @@ open Finset
 
 namespace Cslib.HighDimExpander
 
-@[expose] public section
+public section
 
 section CoveringDef
 
 variable {α β : Type*} [DecidableEq α] [DecidableEq β]
 
 /-- The `1`-skeleton adjacency relation on `X`: vertices `u, v` are adjacent iff `{u, v} ∈ X[2]`. -/
-def PureComplex.edgeAdj {d : ℕ} (X : PureComplex α d) (u v : α) : Prop :=
+@[expose] def PureComplex.edgeAdj {d : ℕ} (X : PureComplex α d) (u v : α) : Prop :=
   ({u, v} : Finset α) ∈ X.level 2
 
 /-- Symmetry of `edgeAdj`. -/
@@ -92,17 +110,73 @@ theorem PureComplex.edgeAdj_mem_left {d : ℕ} (X : PureComplex α d) {u v : α}
     (singleton_subset_iff.mpr (mem_insert_self u {v})))
 
 /-- A pure `d`-uniform simplicial complex is connected if its `1`-skeleton graph is connected. -/
-def PureComplex.IsConnected {d : ℕ} (X : PureComplex α d) : Prop :=
+@[expose] def PureComplex.IsConnected {d : ℕ} (X : PureComplex α d) : Prop :=
   ∀ u ∈ X.verts, ∀ v ∈ X.verts, Relation.ReflTransGen X.edgeAdj u v
 
-/-- A pure `d`-uniform simplicial complex with `1 ≤ d` has nonempty vertex set. -/
-private theorem verts_nonempty_of_pos {d : ℕ} (X : PureComplex α d) (hd : 1 ≤ d) :
-    X.verts.Nonempty := by
-  obtain ⟨τ, hτ⟩ := X.nonempty_top
-  have hcard : 0 < τ.card := by rw [(PureComplex.mem_level.mp hτ).2]; omega
-  obtain ⟨v, hv⟩ := card_pos.mp hcard
-  exact ⟨v, X.mem_verts_iff.mpr (X.down_closed (PureComplex.mem_level.mp hτ).1
-    (singleton_subset_iff.mpr hv))⟩
+/-- **Two-sided local spectral expansion implies `1`-skeleton connectivity:**
+for any weighted pure `d`-uniform complex (`2 ≤ d`) that is a two-sided `λ`-HDX with `λ < 1`,
+the underlying `1`-skeleton is connected. -/
+theorem WeightedPureComplex.IsTwoSidedHDX.isConnected_of_lt_one {d : ℕ}
+    {W : WeightedPureComplex α d} {lam : ℝ}
+    (hW : W.IsTwoSidedHDX lam) (hd : 2 ≤ d) (hlam : lam < 1) :
+    W.complex.IsConnected := by
+  classical
+  intro u₀ hu₀ v₀ hv₀
+  by_contra hnot
+  set C : Finset (Finset α) := (W.complex.level 1).filter
+    (fun s => ∃ x, s = {x} ∧ Relation.ReflTransGen W.complex.edgeAdj u₀ x)
+  have hCsub : C ⊆ W.complex.level 1 := filter_subset _ _
+  have hu0L : ({u₀} : Finset α) ∈ W.complex.level 1 :=
+    PureComplex.mem_level.mpr ⟨W.complex.mem_verts_iff.mp hu₀, card_singleton u₀⟩
+  have hv0L : ({v₀} : Finset α) ∈ W.complex.level 1 :=
+    PureComplex.mem_level.mpr ⟨W.complex.mem_verts_iff.mp hv₀, card_singleton v₀⟩
+  have hu0C : ({u₀} : Finset α) ∈ C :=
+    mem_filter.mpr ⟨hu0L, u₀, rfl, Relation.ReflTransGen.refl⟩
+  have hv0C : ({v₀} : Finset α) ∉ C := by
+    intro hmem
+    obtain ⟨_, x, hx, hreach⟩ := mem_filter.mp hmem
+    exact hnot (singleton_injective hx ▸ hreach)
+  set p := ∑ s ∈ C, W.weight 1 s
+  have hp_pos : 0 < p :=
+    lt_of_lt_of_le (W.weight_pos hu0L)
+      (single_le_sum (fun s _ => W.weight_nonneg 1 s) hu0C)
+  have hp_lt : p < 1 := by
+    have hsub : insert ({v₀} : Finset α) C ⊆ W.complex.level 1 := insert_subset hv0L hCsub
+    have hle : W.weight 1 {v₀} + p ≤ 1 := by
+      rw [← sum_insert hv0C, ← W.sum_weight_eq_one (r := 1) (by omega)]
+      exact sum_le_sum_of_subset_of_nonneg hsub fun s _ _ => W.weight_nonneg 1 s
+    linarith [W.weight_pos hv0L]
+  set f : Finset α → ℝ := fun s => (if s ∈ C then 1 else 0) - p
+  have hsum1 := W.sum_weight_eq_one (r := 1) (by omega)
+  have hmean : wmean (W.complex.level 1) (W.weight 1) f = 0 := by
+    have hm : wmean (W.complex.level 1) (W.weight 1)
+        (fun s => if s ∈ C then (1 : ℝ) else 0) = p := by
+      simp only [wmean, mul_ite, mul_one, mul_zero, sum_ite_mem, inter_eq_right.mpr hCsub, p]
+    simpa only [hm] using wmean_sub_wmean hsum1 (fun s => if s ∈ C then (1 : ℝ) else 0)
+  have hfixed : ∀ s ∈ W.complex.level 1, W.swapWalk 1 1 f s = f s := by
+    intro s hs
+    obtain ⟨x, rfl⟩ := card_eq_one.mp (PureComplex.mem_level.mp hs).2
+    have hconst : ∀ t ∈ W.complex.linkLevel {x} 1, f t = f {x} := fun t ht => by
+      obtain ⟨y, rfl⟩ := card_eq_one.mp (PureComplex.mem_linkLevel.mp ht).2.2.2
+      have hxy : W.complex.edgeAdj x y := by
+        change ({x, y} : Finset α) ∈ W.complex.level 2
+        exact (singleton_union x {y}) ▸ W.complex.union_mem_level_of_mem_linkLevel hs ht
+      have hiff : ({y} : Finset α) ∈ C ↔ ({x} : Finset α) ∈ C := by
+        simp only [C, mem_filter, singleton_inj, exists_eq_left', hs,
+          W.complex.linkLevel_subset_level {x} 1 ht, true_and]
+        exact ⟨fun h => h.tail (W.complex.edgeAdj_symm hxy), fun h => h.tail hxy⟩
+      simp only [f, hiff]
+    unfold WeightedPureComplex.swapWalk
+    rw [sum_congr rfl fun t ht => by rw [hconst t ht], ← sum_mul,
+      W.sum_condWeight_eq_one (r := 1) (t := 1) hd hs, one_mul]
+  have hnorm_eq : wnormSq (W.complex.level 1) (W.weight 1) (W.swapWalk 1 1 f) =
+      wnormSq (W.complex.level 1) (W.weight 1) f :=
+    sum_congr rfl fun s hs => by rw [hfixed s hs]
+  have hspec := W.swapWalk_one_one_normSq_le hW hd hmean
+  rw [hnorm_eq, wnormSq_indicator_sub_mean hCsub hsum1] at hspec
+  have hprod : 0 < p * (1 - p) := mul_pos hp_pos (sub_pos.mpr hp_lt)
+  have hlam2 : 1 ≤ lam ^ 2 := by nlinarith
+  nlinarith [hW.1]
 
 /-- `UnramifiedCovering X Xtilde m p` witnesses that `(Xtilde, p)` is an unramified `m`-sheeted
 simplicial covering of the pure `d`-uniform complex `X` via vertex map `p : β → α`:
@@ -136,8 +210,8 @@ theorem UnramifiedCovering.card_image {d : ℕ} {X : PureComplex α d}
 
 /-- Absence of connected unramified `m`-sheeted simplicial coverings in the universe of `α`
 for all `2 ≤ m ≤ M`. -/
-def NoConnectedCovering.{u} {α : Type u} [DecidableEq α] {d : ℕ} (X : PureComplex α d) (M : ℕ) :
-    Prop :=
+@[expose] def NoConnectedCovering.{u} {α : Type u} [DecidableEq α] {d : ℕ}
+    (X : PureComplex α d) (M : ℕ) : Prop :=
   ∀ (m : ℕ), 2 ≤ m → m ≤ M →
     ∀ {γ : Type u} [DecidableEq γ] (Xtilde : PureComplex γ d) (p : γ → α),
       UnramifiedCovering X Xtilde m p → ¬ Xtilde.IsConnected
@@ -149,7 +223,7 @@ section LiftConstruction
 variable {α : Type*} [DecidableEq α] {d r : ℕ}
 
 /-- Compatibility predicate for a lifted simplex `s ⊆ V(X) × Fin r` under `ψ ∈ Z¹(X; Sym_r)`. -/
-def isFlatLift (X : PureComplex α d) (ψ : Cochain1 X (Equiv.Perm (Fin r)))
+@[expose] def isFlatLift (X : PureComplex α d) (ψ : Cochain1 X (Equiv.Perm (Fin r)))
     (s : Finset (α × Fin r)) : Prop :=
   s.image Prod.fst ∈ X.faces ∧ Set.InjOn Prod.fst (s : Set (α × Fin r)) ∧
     ∀ x ∈ s, ∀ y ∈ s, x ≠ y → ψ.val x.1 y.1 y.2 = x.2
@@ -178,8 +252,8 @@ private theorem cocycle_perm_mul {X : PureComplex α d} {ψ : Cochain1 X (Equiv.
   exact this.trans hinv.symm
 
 /-- Explicit unique lifted simplex of `F ∈ X.faces` anchored at `(v, s₀) ∈ α × Fin r`. -/
-def liftFace {X : PureComplex α d} (ψ : Cochain1 X (Equiv.Perm (Fin r))) (v : α) (s₀ : Fin r)
-    (F : Finset α) : Finset (α × Fin r) :=
+@[expose] def liftFace {X : PureComplex α d} (ψ : Cochain1 X (Equiv.Perm (Fin r))) (v : α)
+    (s₀ : Fin r) (F : Finset α) : Finset (α × Fin r) :=
   F.image (fun u => (u, if u = v then s₀ else ψ.val u v s₀))
 
 /-- Symmetry of the reflexive-transitive closure of a symmetric relation. -/
@@ -191,6 +265,7 @@ private theorem reflTransGen_symm {γ : Type*} {R : γ → γ → Prop}
   | tail _ hbc ih => exact (Relation.ReflTransGen.single (hsym _ _ hbc)).trans ih
 
 /-- Projection of `liftFace` equals `F`. -/
+@[simp, scoped grind =]
 theorem liftFace_image_fst {X : PureComplex α d} (ψ : Cochain1 X (Equiv.Perm (Fin r)))
     (v : α) (s₀ : Fin r) (F : Finset α) : (liftFace ψ v s₀ F).image Prod.fst = F := by
   ext u; simp only [liftFace, mem_image]
@@ -321,6 +396,7 @@ noncomputable def liftComplex (X : PureComplex α d) (hd : 1 ≤ d) (hr : 1 ≤ 
           · rw [not_nonempty_iff_eq_empty.mp hemp]; exact empty_subset _ }
 
 /-- Membership characterization for `liftComplex`. -/
+@[simp, scoped grind =]
 theorem mem_liftComplex_faces {X : PureComplex α d} (hd : 1 ≤ d) (hr : 1 ≤ r)
     {ψ : Cochain1 X (Equiv.Perm (Fin r))} (hcoc : ψ.IsCocycle) {s : Finset (α × Fin r)} :
     s ∈ (liftComplex X hd hr hcoc).faces ↔ isFlatLift X ψ s := by
@@ -332,6 +408,7 @@ theorem mem_liftComplex_faces {X : PureComplex α d} (hd : 1 ≤ d) (hr : 1 ≤ 
     (singleton_subset_iff.mpr (mem_image.mpr ⟨x, hx, rfl⟩))), mem_univ _⟩
 
 /-- The vertex set of `liftComplex` is precisely `X.verts × Fin r`. -/
+@[scoped grind =]
 theorem mem_liftComplex_verts {X : PureComplex α d} (hd : 1 ≤ d) (hr : 1 ≤ r)
     {ψ : Cochain1 X (Equiv.Perm (Fin r))} (hcoc : ψ.IsCocycle) {w : α × Fin r} :
     w ∈ (liftComplex X hd hr hcoc).verts ↔ w.1 ∈ X.verts := by
@@ -591,7 +668,7 @@ theorem isCoboundary_of_no_connected_covering {X : PureComplex α d} (hd : 1 ≤
   by_cases hr0 : r = 0
   · subst hr0; refine ⟨fun _ => 1, fun {u v} _ => Subsingleton.elim _ _⟩
   have hr : 1 ≤ r := Nat.pos_of_ne_zero hr0
-  obtain ⟨v₀, hv₀⟩ := verts_nonempty_of_pos X hd
+  obtain ⟨v₀, hv₀⟩ := X.verts_nonempty hd
   let Xt := liftComplex X hd hr hcoc
   have hex : ∀ (v : α), v ∈ X.verts → ∀ (s₀ : Fin r),
       ∃! t : Fin r, Relation.ReflTransGen Xt.edgeAdj (v₀, s₀) (v, t) := fun v hv s₀ => by
@@ -860,7 +937,7 @@ private theorem coveringCochain_not_isCoboundary {X : PureComplex α d} (hd : 1 
       have hs_v : (triv u hu s).val = y :=
         congrArg Subtype.val ((triv u hu).apply_symm_apply ⟨y, hyV, rfl⟩)
       rw [← hs_val, hs_v]⟩
-  obtain ⟨v₀, hv₀⟩ := verts_nonempty_of_pos X hd
+  obtain ⟨v₀, hv₀⟩ := X.verts_nonempty hd
   let w₀ := (triv v₀ hv₀ (τ v₀ ⟨0, by omega⟩)).val
   let w₁ := (triv v₀ hv₀ (τ v₀ ⟨1, by omega⟩)).val
   have hreach_fn : ∀ {z : β}, Relation.ReflTransGen Xtilde.edgeAdj w₀ z → sheet z := by
@@ -954,25 +1031,25 @@ theorem hasCoboundaryExpansion_of_noConnectedCovering (W : WeightedPureComplex �
       _ ≤ W.defectWeight φ := by linarith
 
 /-- **End-to-end global coboundary expansion corollary:**
-On any connected finite pure `d`-uniform (`d ≥ 4`) two-sided `λ`-HDX whose vertex links satisfy
+On any finite pure `d`-uniform (`d ≥ 4`) two-sided `λ`-HDX whose vertex links satisfy
 `1`-coboundary expansion `h¹(X_v; Sym_r) ≥ β₀ > 0`, with `λ ≤ cosysSpectralBound β₀`, and which
 admits no connected unramified `m`-sheeted simplicial covering for `2 ≤ m ≤ M`, every `r ≤ M`
-enjoys global `1`-coboundary expansion with constant `min cosysDistFactor⁻¹ (cosysThreshold β₀)`. -/
+enjoys global `1`-coboundary expansion with constant `min cosysDistFactor⁻¹ (cosysThreshold β₀)`.
+Connectivity of the `1`-skeleton is deduced automatically from `hW` and `hlam`. -/
 theorem hasCoboundaryExpansion_perm_of_local_and_no_covering (W : WeightedPureComplex α d)
-    (hd : 4 ≤ d) (hconn : W.complex.IsConnected) {M r : ℕ} (hrM : r ≤ M)
+    (hd : 4 ≤ d) {M r : ℕ} (hrM : r ≤ M)
     (hno : NoConnectedCovering W.complex M) {lam β₀ : ℝ} (hβ₀ : 0 < β₀)
     (hW : W.IsTwoSidedHDX lam) (hlam : lam ≤ cosysSpectralBound β₀)
     (hlocal : ∀ (v : α) (hv : ({v} : Finset α) ∈ W.complex.level 1),
       (W.link 1 {v} hv).HasCoboundaryExpansion (Equiv.Perm (Fin r)) β₀) :
     W.HasCoboundaryExpansion (Equiv.Perm (Fin r))
       (min cosysDistFactor⁻¹ (cosysThreshold β₀)) := by
-  have hκ : 0 < cosysDistFactor⁻¹ := inv_pos.mpr cosysDistFactor_pos
-  have hη₀ : 0 < cosysThreshold β₀ := by
-    unfold cosysThreshold cosysAlpha; linarith
-  refine hasCoboundaryExpansion_of_noConnectedCovering W (by omega) hconn hrM hno hκ hη₀ ?_
-  intro φ hsmall
-  simpa only [inv_inv] using
-    W.exists_cocycle_close_of_local_coboundary_expansion hd hβ₀ hW hlam hlocal hsmall
+  have hlam_lt : lam < 1 := by
+    have h1 : lam ≤ 1 / 100000000000 := hlam.trans (min_le_left _ _)
+    linarith
+  have hconn : W.complex.IsConnected := hW.isConnected_of_lt_one (by omega) hlam_lt
+  exact W.hasCoboundaryExpansion_of_h1_trivial hd hβ₀ hW hlam hlocal
+    (fun _ hcoc => isCoboundary_of_no_connected_covering (by omega) hconn hrM hno hcoc)
 
 end CosystolicCollapse
 

@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Circuit.Boolean.Combinators
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Crypto.Primitives.PRG.Game
 import CslibFrontier.Probability.StatisticalDistance.Event
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -105,16 +106,6 @@ section Generic
 variable (secret : PMF Secret) (coins : PMF Coins) (leak : Secret → Coins → Noise → View)
   (attacker : View → Output) (win : Secret → Output → Bool)
 
-/-- The experiment as an average, over the secret and the coins, of a deterministic test of the
-noise. -/
-private theorem leakageGame_eq_bind (noise : PMF Noise) :
-    leakageGame secret coins leak attacker win noise = secret.bind fun s => coins.bind fun c =>
-      noise.bind fun r => PMF.pure (win s (attacker (leak s c r))) := by
-  simp only [leakageGame, monad_bind_eq_bind, monad_pure_eq_pure]
-  rw [PMF.bind_comm noise secret]
-  congr 1 with s : 1
-  exact PMF.bind_comm _ _ _
-
 /-- **Generator hop.** If every reduction obtained by fixing the secret and the coins (in their
 supports) is admissible, generator output and uniform noise give success probabilities within
 `Adv_G`. -/
@@ -125,12 +116,12 @@ private theorem advantage_leakageGame_le_of_secure {Seed : Type} [Fintype Seed] 
       Admissible fun r => PMF.pure (win s (attacker (leak s c r)))) :
     Game.advantage (leakageGame secret coins leak attacker win G.outputDist)
       (leakageGame secret coins leak attacker win (uniformOfFintype Noise)) ≤ ε := by
-  rw [leakageGame_eq_bind, leakageGame_eq_bind]
+  unfold leakageGame
+  rhl_swap left r after c
+  rhl_swap right r after c
   refine Game.advantage_bind_le_of_support _ _ _ fun s hs => ?_
   refine Game.advantage_bind_le_of_support _ _ _ fun c hc => ?_
-  have h := hG _ (hreduction s hs c hc)
-  rw [Generator.advantage_eq_game] at h
-  exact_mod_cast h
+  exact NNReal.coe_le_coe.mp (Generator.advantage_eq_game G _ ▸ hG _ (hreduction s hs c hc))
 
 /-- **Seed hop.** The experiment is a randomized function of the seed, so replacing the uniform
 seed by any seed law changes its success probability by at most their statistical distance. -/
@@ -222,13 +213,8 @@ private theorem leakageGame_add (secret : PMF Secret) (coins : PMF Coins)
           let x ← mask
           return (c, x))
         (fun s cx r => leak s cx.1 (cx.2 + r)) attacker win noise := by
-  simp only [leakageGame, monad_bind_eq_bind, monad_pure_eq_pure, PMF.bind_bind,
-    PMF.pure_bind]
-  rw [PMF.bind_comm mask noise]
-  congr 1 with r : 1
-  rw [PMF.bind_comm mask secret]
-  congr 1 with s : 1
-  exact PMF.bind_comm _ _ _
+  simp only [leakageGame, rhl_inline]
+  rhl_swap left x after c
 
 /-- **The XOR combiner**, as a two-sided bound. The hybrid reduction still holds when the noise
 is `x + G(seed)` for a mask `x` drawn independently of the seed from any law `mask`: a physical

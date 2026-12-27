@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.ThresholdRSA
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.NatDegree
+import CslibFrontier.Tactic.SuppCases
 import Mathlib.FieldTheory.Finite.Basic
 
 /-!
@@ -424,21 +425,11 @@ private theorem advantage_eq_one_of_comb
   have hcomb (d : ZMod (m k)) (a : Fin (t k) → ZMod (m k)) :
       comb k (fun i => if hi : i ∈ S k then shares k d a ⟨i, hi⟩ else 1) = target k d :=
     (hcongr _ _ fun i hi => by simp [hi, hfull d a i hi]).trans (heval d a)
-  have h0 :
-      ((PMF.uniformOfFintype (Fin (t k) → ZMod (m k))).bind fun a =>
-        ProbComp.eval
-          (let fullSigs : Fin (n k) → G k :=
-            fun i => if hi : i ∈ S k then shares k (d₀ k) a ⟨i, hi⟩ else 1
-           pure (decide (comb k fullSigs = target k (d₀ k))))) = PMF.pure true :=
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => by simp [hcomb (d₀ k) a]
-  have h1 :
-      ((PMF.uniformOfFintype (Fin (t k) → ZMod (m k))).bind fun a =>
-        ProbComp.eval
-          (let fullSigs : Fin (n k) → G k :=
-            fun i => if hi : i ∈ S k then shares k (d₁ k) a ⟨i, hi⟩ else 1
-           pure (decide (comb k fullSigs = target k (d₀ k))))) = PMF.pure false :=
-    Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => by simp [hcomb (d₁ k) a, hne]
-  rw [h0, h1, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb with ⟨a, rfl⟩
+    simp [hcomb (d₀ k) a]
+  · supp_cases hb with ⟨a, rfl⟩
+    simp [hcomb (d₁ k) a, hne]
 
 /-- **Exact `= 1` threshold-exceedance privacy break on `shoupPartialSigPrivacyGame`**: whenever
 `t k < (S k).card` and combined group elements are distinct
@@ -531,11 +522,8 @@ theorem shoupCoalitionSelectFail_succWithin
     Game.SuccWithin (shoupCoalitionSelectFailGame (t := t) (e := e) xGen dShare)
       Within (fun _ _ => 0) := by
   intro k _ A _
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  dsimp only [shoupCoalitionSelectFailGame]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun x _ => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => ?_
-  refine Probability.PMF.map_eq_pure_iff.mpr fun S _ => ?_
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [shoupCoalitionSelectFailGame] with ⟨x, _, a, S, _, rfl⟩
   exact decide_eq_false_iff_not.mpr fun ⟨htS, hne⟩ =>
     hne (thresholdRSA_shoup_zmodUnits (hm k) (hed k) (he k) x
       (thresholdPolyLift_degree_lt htS (dShare k) a) (by rw [thresholdPolyLift_eval_zero]))
@@ -575,12 +563,9 @@ theorem succProbability_shoupExceedRootForgeGame_eq_one
     Game.succProbability
       (shoupExceedRootForgeGame (t := t) (e := e) xGen S dShare
         (shoupThresholdForger (e := e) S) k) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [shoupExceedRootForgeGame, shoupThresholdForger]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun x _ => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => ?_
-  simp only [ProbComp.eval_pure, PMF.pure_map]
-  refine congrArg PMF.pure (decide_eq_true_eq.mpr ?_)
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [shoupExceedRootForgeGame, shoupThresholdForger] with ⟨x, _, a, rfl⟩
+  refine decide_eq_true ?_
   have hcomb :
       combineShoup (n k) (S k) (fun i =>
         if hi : i ∈ S k then shoupCoalitionShares x (dShare k) a (S k) ⟨i, hi⟩ else 1) =
@@ -654,12 +639,9 @@ theorem succProbability_shoupCorruptShareFailGame_eq_one
     Game.succProbability
       (shoupCorruptShareFailGame (t := t) (e := e) xGen S dShare
         (corruptShareAttacker i₀ err) k) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [shoupCorruptShareFailGame, corruptShareAttacker]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun x _ => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun a _ => ?_
-  simp only [ProbComp.eval_pure, PMF.pure_map]
-  refine congrArg PMF.pure (decide_eq_true_eq.mpr ?_)
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [shoupCorruptShareFailGame, corruptShareAttacker] with ⟨x, _, a, rfl⟩
+  refine decide_eq_true ?_
   rcases hm with ⟨q, hq⟩
   have hx4m : x ^ (4 * m k) = 1 := by
     rw [hq, pow_mul, ZMod.pow_totient, one_pow]

@@ -19,12 +19,12 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Crypto.Computational.OneWayToSignature
+import CslibFrontier.Crypto.Game.MultiGuess
+import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.UniformNat
-import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -486,40 +486,24 @@ theorem succProbability_indexedEufCmaGame_le
           (ProbComp.eval (S.eufOneTimeGame (oneTimeForger S H depth bound adversary) n)) +
         Game.succProbability (ProbComp.eval (collisionGame H (fun _ _ => true)
           (collisionFinder S H depth hH hlen hcap adversary) n)) := by
-  set X := realExp S H depth hH hlen hcap adversary n with hX
-  have hsupp : ∀ t ∈ X.support, t.1.length = n ∧ t.2.1.length = 2 ^ depth n := by
-    intro t ht
-    supp_cases ht [X, realExp] with ⟨k, hk, keys, hkeys, r, _, rfl⟩
-    exact ⟨BitString.length_of_mem_support_uniformList hk,
-      ((ProbComp.mem_support_replicate_iff _ _ _).mp hkeys).1⟩
-  have hsplit : ProbComp.eval ((scheme S H depth hH hlen hcap).indexedEufCmaGame adversary n) true ≤
-      ProbComp.eval (collisionGame H (fun _ _ => true)
-          (collisionFinder S H depth hH hlen hcap adversary) n) true +
-        ∑ i ∈ Finset.range (2 ^ depth n),
-          ProbComp.eval (S.eufOneTimeGame (oneTimeForgerAt S H depth bound adversary i) n)
-            true := by
-    rw [eval_indexedEufCmaGame_eq hH hlen hcap adversary n,
-      eval_collisionGame_eq hH hlen hcap adversary n]
-    refine (PMF.map_true_le_add X ?_).trans
-      (add_le_add le_rfl ((PMF.map_any_range_true_le_sum X (2 ^ depth n)
-        (fun i t => otsWin S H n i t.1 t.2.1 t.2.2)).trans ?_))
-    · intro t ht hwin
-      obtain ⟨hk, hkeys⟩ := hsupp t ht
-      rw [Bool.and_assoc, Bool.and_eq_true] at hwin
-      exact win_cases hlen hk hkeys t.2.2 hwin.2
-    · refine Finset.sum_le_sum fun i hi => ?_
-      rw [map_otsWin_realExp hH hlen hcap hbound adversary (Finset.mem_range.mp hi)]
-  have havg : ((2 ^ depth n : ℕ) : ℝ≥0∞) *
-        ProbComp.eval (S.eufOneTimeGame (oneTimeForger S H depth bound adversary) n) true =
-      ∑ i ∈ Finset.range (2 ^ depth n),
-        ProbComp.eval (S.eufOneTimeGame (oneTimeForgerAt S H depth bound adversary i) n) true := by
-    rw [eval_eufOneTimeGame_oneTimeForger, PMF.bind_apply, tsum_fintype]
-    simp only [PMF.uniformOfFintype_apply, Fintype.card_fin]
-    rw [← Finset.mul_sum, ← mul_assoc, ENNReal.mul_inv_cancel (by simp) (by simp), one_mul,
-      ← Fin.sum_univ_eq_sum_range (fun i => ProbComp.eval
-        (S.eufOneTimeGame (oneTimeForgerAt S H depth bound adversary i) n) true)]
-  rw [← havg] at hsplit
-  ennreal_to_nnreal [Game.succProbability, Nat.cast_pow, Nat.cast_ofNat, add_comm] using hsplit
+  set X := realExp S H depth hH hlen hcap adversary n
+  rw [eval_indexedEufCmaGame_eq hH hlen hcap adversary n,
+    eval_collisionGame_eq hH hlen hcap adversary n,
+    eval_eufOneTimeGame_oneTimeForger, add_comm]
+  refine (Game.succProbability_bind_pure_le_add X
+    (g₂ := fun t => (List.range (2 ^ depth n)).any fun i => otsWin S H n i t.1 t.2.1 t.2.2)
+    fun t ht hwin => ?_).trans (add_le_add le_rfl ?_)
+  · supp_cases ht [X, realExp] with ⟨k, hk, keys, hkeys, r, _, rfl⟩
+    rw [Bool.and_assoc, Bool.and_eq_true] at hwin
+    exact win_cases hlen (BitString.length_of_mem_support_uniformList hk)
+      ((ProbComp.mem_support_replicate_iff _ _ _).mp hkeys).1 r hwin.2
+  · rw [show (2 : ℝ≥0) ^ depth n = ((2 ^ depth n : ℕ) : ℝ≥0) by simp]
+    exact Game.succProbability_map_le_mul_uniform_of_exists (k := 2 ^ depth n) (N := 2 ^ depth n)
+      le_rfl X (fun i t => otsWin S H n i t.1 t.2.1 t.2.2)
+      (fun i => ProbComp.eval (S.eufOneTimeGame (oneTimeForgerAt S H depth bound adversary i) n))
+      (fun _ _ h => by simpa only [List.any_eq_true, List.mem_range] using h)
+      (fun i hi => le_of_eq <| congrArg Game.succProbability
+        (map_otsWin_realExp hH hlen hcap hbound adversary hi))
 
 /-! ### Efficiency of the reductions -/
 

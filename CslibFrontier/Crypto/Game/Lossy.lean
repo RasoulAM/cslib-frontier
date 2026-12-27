@@ -21,7 +21,7 @@ import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -430,27 +430,8 @@ private noncomputable def ltdfUniformMaskGame {σ : Type} [Nonempty X] [Fintype 
     (A : TwoStage (LtdfPublicKey PK Seed) (MessagePair M) (LtdfCiphertext Y M) Bool σ)
     (pk : PK) (bit : Bool) : Game :=
   (uniformMapSeededUniform (F.eval pk) (ProbComp.eval seed)).bind fun ⟨y, s, u⟩ =>
-    (ProbComp.eval (A.choose ⟨pk, s⟩)).bind fun ⟨pair, st⟩ =>
-      ProbComp.eval (A.guess st ⟨y, u + pair.select bit⟩)
-
-/-- For a fixed key `pk`, the one-sided LR experiment under `seed` and exact `$ᵗ X` equals running
-the randomized postprocessing test on `uniformMapSeededHash (F.eval pk) (ProbComp.eval seed) hash`.
--/
-private theorem ltdfLrForKey_eq_bind_uniformMapSeededHash {σ : Type} [Nonempty X] [Add M]
-    (F : LossyTrapdoorFunction PK SK X Y) (seed : ProbComp Seed) (hash : Seed → X → M)
-    (A : TwoStage (LtdfPublicKey PK Seed) (MessagePair M) (LtdfCiphertext Y M) Bool σ)
-    (pk : PK) (bit : Bool) :
-    ((ProbComp.eval seed).bind fun s =>
-        ProbComp.eval (lrExperiment (fun _ _ _ => true)
-          (fun pub m => do
-            let x ← $ᵗ X
-            return ⟨F.eval pub.pk x, hash pub.seed x + m⟩)
-          A bit ⟨pk, s⟩)) =
-      (uniformMapSeededHash (F.eval pk) (ProbComp.eval seed) hash).bind fun ⟨y, s, z⟩ =>
-        (ProbComp.eval (A.choose ⟨pk, s⟩)).bind fun ⟨pair, st⟩ =>
-          ProbComp.eval (A.guess st ⟨y, z + pair.select bit⟩) := by
-  simp only [uniformMapSeededHash, eval_lrExperiment, ProbComp.eval_uniform, pmf_norm, ↓reduceIte]
-  pmf_swap
+    (ProbComp.eval (A.choose ⟨pk, s⟩)).bind fun choice =>
+      ProbComp.eval (A.guess choice.2 ⟨y, u + choice.1.select bit⟩)
 
 /-- In the uniform-mask ideal hybrid, adding `pair.select bit` on the right of a fresh uniform mask
 `u : M` yields a distribution completely independent of `bit`. -/
@@ -459,16 +440,16 @@ private theorem ltdfUniformMaskGame_false_eq_true {σ : Type} [Nonempty X] [Fint
     (A : TwoStage (LtdfPublicKey PK Seed) (MessagePair M) (LtdfCiphertext Y M) Bool σ)
     (pk : PK) :
     ltdfUniformMaskGame F seed A pk false = ltdfUniformMaskGame F seed A pk true := by
-  have hshift (bit : Bool) :
-      ltdfUniformMaskGame F seed A pk bit =
-        (PMF.uniformOfFintype X).bind fun x =>
-          (ProbComp.eval seed).bind fun s =>
-            (ProbComp.eval (A.choose ⟨pk, s⟩)).bind fun ⟨pair, st⟩ =>
-              (PMF.uniformOfFintype M).bind fun u =>
-                ProbComp.eval (A.guess st ⟨F.eval pk x, u⟩) := by
+  have hshift (bit : Bool) : ltdfUniformMaskGame F seed A pk bit =
+      (PMF.uniformOfFintype X).bind fun x => (ProbComp.eval seed).bind fun s =>
+        (ProbComp.eval (A.choose ⟨pk, s⟩)).bind fun choice =>
+          (PMF.uniformOfFintype M).bind fun u =>
+            ProbComp.eval (A.guess choice.2 ⟨F.eval pk x, u⟩) := by
     simp only [ltdfUniformMaskGame, uniformMapSeededUniform, pmf_norm]
-    pmf_swap with x s pair_st
-    relabel_uniform (· + pair_st.1.select bit)
+    refine congrArg _ (funext fun x => congrArg _ (funext fun s => ?_))
+    rhl_swap left choice to_front
+    refine congrArg _ (funext fun choice => ?_)
+    relabel_uniform (· + choice.1.select bit)
   rw [hshift false, hshift true]
 
 /-- Replacing `sampleX` with exact `$ᵗ X` inside `ltdfLossyLrExperiment` shifts the experiment by
@@ -511,8 +492,11 @@ private theorem ltdfLossyLrExperiment_uniform_advantage_le {σ : Type} [Nonempty
               A bit ⟨pk, s⟩))
           (ltdfUniformMaskGame F seed A pk bit) : ℝ) ≤
         Real.sqrt ((Fintype.card M : ℝ) * F.lossyImageBound / Fintype.card X) / 2 := by
-    rw [ltdfLrForKey_eq_bind_uniformMapSeededHash]
-    exact F.advantage_lossy_eval_hash_bind_le pk_mem hhash _
+    refine (le_of_eq (congrArg (fun g => (Game.advantage g _ : ℝ)) ?_)).trans
+      (F.advantage_lossy_eval_hash_bind_le pk_mem hhash _)
+    simp only [uniformMapSeededHash, eval_lrExperiment, ProbComp.eval_uniform, rhl_inline,
+      ↓reduceIte]
+    rhl_swap left c to_front
   game_trans [ltdfUniformMaskGame F seed A pk false, ltdfUniformMaskGame F seed A pk true]
     using [hhop false, ltdfUniformMaskGame_false_eq_true F seed A pk, hhop true]
 
@@ -568,39 +552,28 @@ theorem ltdfPKE_cpaExperiment_advantage_le {σ : Type} [Nonempty X]
         (F.keyIndExperimentLossy (ltdfIndCpaReduction F seed hash sampleX A)) +
       2 * (δ : ℝ) +
       Real.sqrt ((Fintype.card M : ℝ) * F.lossyImageBound / Fintype.card X) := by
-  have hinj :
-      ((PMF.uniformOfFintype Bool).bind fun bit =>
-          (ProbComp.eval
-            ((ltdfPKE F seed hash sampleX).cpaExperiment (fun _ _ _ => true) A bit)).map
-            (fun guess => guess ^^ bit)) =
-        ProbComp.eval (F.keyIndExperimentInj (ltdfIndCpaReduction F seed hash sampleX A)) := by
-    simp only [PKE.cpaExperiment, ltdfPKE, LossyTrapdoorFunction.keyIndExperimentInj,
-      ltdfIndCpaReduction, ProbComp.eval_uniform, pmf_norm]
-    pmf_swap
-  have hlossy :
-      ((PMF.uniformOfFintype Bool).bind fun bit =>
-          (ProbComp.eval (ltdfLossyLrExperiment F seed hash sampleX A bit)).map
-            (fun guess => guess ^^ bit)) =
-        ProbComp.eval (F.keyIndExperimentLossy (ltdfIndCpaReduction F seed hash sampleX A)) := by
-    simp only [ltdfLossyLrExperiment, LossyTrapdoorFunction.keyIndExperimentLossy,
-      ltdfIndCpaReduction, ProbComp.eval_uniform, pmf_norm]
-    pmf_swap
-  have htwo := Game.advantage_le_two_mul_uniform_bool_xor
-    (fun bit => ProbComp.eval
-      ((ltdfPKE F seed hash sampleX).cpaExperiment (fun _ _ _ => true) A bit))
-    (fun bit => ProbComp.eval (ltdfLossyLrExperiment F seed hash sampleX A bit))
-  rw [hinj, hlossy] at htwo
-  have htwoR :
-      (Experiment.advantage
+  have htwo :
+      Experiment.advantage
           ((ltdfPKE F seed hash sampleX).cpaExperiment (fun _ _ _ => true) A false)
-          ((ltdfPKE F seed hash sampleX).cpaExperiment (fun _ _ _ => true) A true) : ℝ) ≤
+          ((ltdfPKE F seed hash sampleX).cpaExperiment (fun _ _ _ => true) A true) ≤
         2 * Experiment.advantage
           (F.keyIndExperimentInj (ltdfIndCpaReduction F seed hash sampleX A))
           (F.keyIndExperimentLossy (ltdfIndCpaReduction F seed hash sampleX A)) +
         Experiment.advantage
           (ltdfLossyLrExperiment F seed hash sampleX A false)
           (ltdfLossyLrExperiment F seed hash sampleX A true) := by
-    exact_mod_cast htwo
+    refine (Game.advantage_le_two_mul_uniform_bool_xor
+      (fun bit => ProbComp.eval
+        ((ltdfPKE F seed hash sampleX).cpaExperiment (fun _ _ _ => true) A bit))
+      (fun bit => ProbComp.eval (ltdfLossyLrExperiment F seed hash sampleX A bit))).trans_eq
+      (congrArg (2 * · + _) (Eq.symm ?_))
+    simp only [Experiment.advantage, PKE.cpaExperiment, ltdfPKE, ltdfLossyLrExperiment,
+      LossyTrapdoorFunction.keyIndExperimentInj, LossyTrapdoorFunction.keyIndExperimentLossy,
+      ltdfIndCpaReduction, ProbComp.eval_uniform, rhl_inline, ← PMF.bind_pure_comp]
+    rhl_swap left bit to_front
+    rhl_swap right bit to_front
+  have htwoR := NNReal.coe_le_coe.mpr htwo
+  simp only [NNReal.coe_add, NNReal.coe_mul, NNReal.coe_ofNat] at htwoR
   linarith [ltdfLossyLrExperiment_advantage_le F seed hash sampleX hhash hclose A]
 
 /-! #### Canonical `Commitment.Scheme` from any `LossyTrapdoorFunction` -/
@@ -1181,20 +1154,16 @@ theorem succProbability_adaptiveExperiment_eq (R : AdaptiveToSelective Tag) :
   have htrue :
       ProbComp.eval R.selectiveGuessExperiment true =
         (Fintype.card Tag : ENNReal)⁻¹ * ProbComp.eval R.adaptiveExperiment true := by
-    have hcomm :
-        ProbComp.eval R.selectiveGuessExperiment =
-          (ProbComp.eval R.adaptive).bind fun out =>
-            (PMF.uniformOfFintype Tag).map fun guess =>
-              decide (out.target = guess) && out.output := by
-      rw [eval_selectiveGuessExperiment_eq_adaptive]
-      pmf_swap
-    rw [hcomm, PMF.bind_apply, adaptiveExperiment, ProbComp.eval_map, PMF.map_apply,
+    rw [eval_selectiveGuessExperiment_eq_adaptive]
+    rhl_swap left out to_front
+    rw [PMF.bind_apply, adaptiveExperiment, ProbComp.eval_map, PMF.map_apply,
       ← ENNReal.tsum_mul_left]
     refine tsum_congr fun out => ?_
     cases hb : out.output
-    · simp [PMF.map_apply]
-    · simp only [Bool.and_true, ↓reduceIte, PMF.map_apply, tsum_fintype, PMF.uniformOfFintype_apply,
-        true_eq_decide_iff]
+    · simp only [Bool.and_false, PMF.bind_const, PMF.pure_apply, reduceCtorEq, ↓reduceIte,
+        mul_zero]
+    · simp only [Bool.and_true, ↓reduceIte, PMF.bind_apply, PMF.pure_apply, tsum_fintype,
+        PMF.uniformOfFintype_apply, true_eq_decide_iff]
       rw [Finset.sum_eq_single out.target]
       · simp [mul_comm]
       · intro t _ ht
@@ -1230,13 +1199,6 @@ private theorem coe_succProbability_selectiveCoinExperiment (R : AdaptiveToSelec
       (Experiment.succProbability R.adaptiveExperiment : ℝ) / Fintype.card Tag +
         (1 - (Fintype.card Tag : ℝ)⁻¹) / 2 := by
   have hcard0 : (Fintype.card Tag : ℝ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
-  have hcomm :
-      ProbComp.eval R.selectiveCoinExperiment =
-        (ProbComp.eval R.adaptive).bind fun out =>
-          (PMF.uniformOfFintype Tag).bind fun guess =>
-            if out.target = guess then PMF.pure out.output else PMF.uniformOfFintype Bool := by
-    rw [eval_selectiveCoinExperiment_eq_adaptive]
-    pmf_swap
   have hinner (out : AdaptiveOutcome Tag) :
       ((PMF.uniformOfFintype Tag).bind fun guess =>
           if out.target = guess then PMF.pure out.output else PMF.uniformOfFintype Bool) true =
@@ -1259,7 +1221,9 @@ private theorem coe_succProbability_selectiveCoinExperiment (R : AdaptiveToSelec
       ProbComp.eval R.selectiveCoinExperiment true =
         (Fintype.card Tag : ENNReal)⁻¹ * ProbComp.eval R.adaptiveExperiment true +
           ((Fintype.card Tag - 1 : ℕ) : ENNReal) * ((Fintype.card Tag : ENNReal)⁻¹ * 2⁻¹) := by
-    rw [hcomm, PMF.bind_apply, adaptiveExperiment, ProbComp.eval_map, PMF.map, PMF.bind_apply]
+    rw [eval_selectiveCoinExperiment_eq_adaptive]
+    rhl_swap left out to_front
+    rw [PMF.bind_apply, adaptiveExperiment, ProbComp.eval_map, PMF.map, PMF.bind_apply]
     simp_rw [hinner, mul_add, tsum_add, mul_left_comm _ (Fintype.card Tag : ENNReal)⁻¹,
       ENNReal.tsum_mul_left, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul, Function.comp_def]
   have htrueR := congrArg ENNReal.toReal htrue

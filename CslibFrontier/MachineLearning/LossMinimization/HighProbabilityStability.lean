@@ -144,7 +144,9 @@ theorem IsUniformlyStable.isReplaceOneStable [MeasurableSpace Z] {ℓ : W → Z 
 
 /-- **RLM rules with a strongly convex regularizer are uniformly stable**: if `R` is `σ`-strongly
 convex on `K` with `σ > 0` and every loss is convex and `ρ`-Lipschitz on `K`, then replacing one
-of `m > 0` examples changes the loss on every example by at most `2 ρ² / (σ m)`. -/
+of `m > 0` examples changes the loss on every example by at most `2 ρ² / (σ m)`. The hypothesis
+`0 < m` is an explicit domain guard preventing Lean's `x / 0 = 0` division-by-zero junk value from
+collapsing the stability rate `2 ρ² / (σ m)` to `0` on vacuous `Fin 0` samples. -/
 theorem IsRLM.isUniformlyStable [NormedAddCommGroup E] [NormedSpace ℝ E] {ℓ : E → Z → ℝ}
     {R : E → ℝ} {K : Set E} {m : ℕ} (_hm : 0 < m) {A : (Fin m → Z) → E} (hA : IsRLM ℓ R K A)
     {σ : ℝ} (hσ : 0 < σ) (hR : StrongConvexOn K σ R) (hconv : ∀ z, ConvexOn ℝ K fun w => ℓ w z)
@@ -230,7 +232,9 @@ private theorem measurable_trueRisk_comp {ℓ : W → Z → ℝ} (D : Measure Z)
 /-- **High-probability concentration of the true risk** of a uniformly stable rule above its mean:
 for `m > 0` i.i.d. examples from `D` and `δ ∈ (0, 1]`, with probability at least `1 - δ`,
 `L_D(A S) ≤ 𝔼_{S'}[L_D(A S')] + m β √(ln (1 / δ) / (2 m))`. No boundedness of the loss is
-required beyond pointwise `D`-integrability. -/
+required beyond pointwise `D`-integrability. The hypothesis `δ ≤ 1` is an explicit domain guard
+ensuring `0 ≤ log (1 / δ)` so `Real.sqrt` is not evaluated on negative arguments (where Lean's
+`Real.sqrt` returns the junk value `0`). -/
 theorem IsUniformlyStable.measureReal_trueRisk_gt_le {ℓ : W → Z → ℝ} {m : ℕ}
     {A : (Fin m → Z) → W} {β : ℝ} (hA : IsUniformlyStable ℓ A β) (D : Measure Z)
     [IsProbabilityMeasure D] (hm : 0 < m)
@@ -250,7 +254,9 @@ theorem IsUniformlyStable.measureReal_trueRisk_gt_le {ℓ : W → Z → ℝ} {m 
   `L_D(A S) ≤ L_S(A S) + β + (2 m β + (b - a)) √(ln (1 / δ) / (2 m))`.
 
 Under leave-one-out uniform stability `β_loo` [BousquetElisseeff2002, Definition 6], `β ≤ 2 β_loo`
-and the bound becomes `L_S(A S) + 2 β_loo + (4 m β_loo + (b - a)) √(ln (1 / δ) / (2 m))`. -/
+and the bound becomes `L_S(A S) + 2 β_loo + (4 m β_loo + (b - a)) √(ln (1 / δ) / (2 m))`. The
+hypothesis `δ ≤ 1` is an explicit domain guard ensuring `0 ≤ log (1 / δ)` so `Real.sqrt` is not
+evaluated on negative arguments (where Lean's `Real.sqrt` returns the junk value `0`). -/
 theorem IsUniformlyStable.measureReal_trueRisk_sub_empiricalRisk_gt_le {ℓ : W → Z → ℝ} {m : ℕ}
     {A : (Fin m → Z) → W} {β : ℝ} (hA : IsUniformlyStable ℓ A β) (D : Measure Z)
     [IsProbabilityMeasure D] (hm : 0 < m)

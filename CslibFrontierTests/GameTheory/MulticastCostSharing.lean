@@ -34,10 +34,13 @@ Checked examples and non-vacuity witnesses for
      `NoPositiveTransfers` + `1`-budget balance + welfare maximization for `|A| ≥ 2`, `C > 0`.
    - Concrete `Fin 3` harmonic bound `(H_3 - 1) * 6 = 5` (both upper bound and tight lower bound).
    - Boundary witnesses: `|A| = 1` (`Fin 1`, `H_1 - 1 = 0`, zero welfare loss for `SH`) and `C = 0`.
-3. **Disjointness cut communication lower bound (`disjointnessMulticast 3 3`)**:
+3. **Disjointness cut-function communication lower bound and boundaries**:
    - Concrete `{0, 1}`-cost, `O(log n)`-bit-bid deterministic `(4 : ℕ∞)` lower bound, `3`
      separating bridge links, and disjoint vs. intersecting separation on
      `disjointnessMulticast 3 3`.
+   - Non-vacuous randomized evaluation at `n = 2 ^ 17 > 2 ^ 12`, `m = 1` (forcing `≥ 2` bits
+     for both public-coin and private-coin protocols alongside bridge-link separation) and the
+     `m = 0` boundary witness (`disjointnessBridgeLinks 0 = ∅`).
 -/
 
 set_option linter.privateModule false
@@ -457,9 +460,8 @@ example (b : Fin 4 → ℝ) (hb : ∀ i, 0 ≤ b i) (R : Finset (Fin 4)) :
 
 /-! ## 3. Disjointness cut communication lower bound witnesses (`disjointnessMulticast 3 3`) -/
 
-/-- Concrete deterministic `(n + 1) = 4`-bit lower bound, unit-cost Shapley share, rational bid
-magnitude, and `3`-bridge-link check on `disjointnessMulticast 3 3` (Theorem 14.1 deterministic
-witness without super-exponential edge costs). -/
+/-- Concrete deterministic `(n + 1) = 4`-bit two-party cut-function lower bound, unit-cost
+Shapley share, rational bid magnitude, and `3`-bridge-link check on `disjointnessMulticast 3 3`. -/
 example :
     (disjointnessMulticast 3 3).shShare {Sum.inl 0} (Sum.inl 0) = 1 ∧
     disjointnessBidProfile 3 (fun _ => true) (fun _ => false) (Sum.inl 2) = 1 / 9 ∧
@@ -491,6 +493,54 @@ example :
     ?_, (mem_disjointnessMulticast_shMechanism_serviced_iff (by decide) x₁ y₁).mpr hdisj1, ?_⟩
   · rw [disjointnessShBit_eq_not_disjointness, hdisj0]; rfl
   · rw [disjointnessShBit_eq_not_disjointness, hdisj1]; rfl
+
+/-- Positive non-vacuous evaluation at `n = 2 ^ 17 > 2 ^ 12` and `m = 1`: the public-coin and
+private-coin two-party cut-function bounds force at least `2` bits of communication alongside a
+separating bridge link in `disjointnessBridgeLinks 1`. -/
+example :
+    (disjointnessBridgeLinks 1).card = 1 ∧
+    (∃ v ∈ disjointnessBridgeLinks 1,
+      (∀ i : Fin (2 ^ 17),
+        (disjointnessMulticast (2 ^ 17) 1).loc (Sum.inl i) ∉
+          (disjointnessMulticast (2 ^ 17) 1).tree.subtreeNodes v) ∧
+      (∀ p : Fin (2 ^ 17) × Bool,
+        (disjointnessMulticast (2 ^ 17) 1).loc (Sum.inr p) ∈
+          (disjointnessMulticast (2 ^ 17) 1).tree.subtreeNodes v)) ∧
+    (2 : ℕ∞) ≤ Cslib.Communication.PublicCoin.ecomplexityFun (1 / 3)
+      (disjointnessShBit (2 ^ 17) 1 (by decide)) ∧
+    (2 : ℕ∞) ≤ Cslib.Communication.PrivateCoin.ecomplexityFun (1 / 3)
+      (disjointnessShBit (2 ^ 17) 1 (by decide)) := by
+  have hpub : (2 : ℕ∞) ≤ Cslib.Communication.PublicCoin.ecomplexityFun (1 / 3)
+      (disjointnessShBit (2 ^ 17) 1 (by decide)) := by
+    have h := Cslib.GameTheory.PublicCoin.le_mul_ecomplexityFun_disjointnessMulticast_shServiced
+      (n := 2 ^ 17) (m := 1) (by decide)
+    cases hR : Cslib.Communication.PublicCoin.ecomplexityFun (1 / 3)
+        (disjointnessShBit (2 ^ 17) 1 (by decide)) with
+    | top => exact le_top
+    | coe c =>
+      rw [hR] at h
+      norm_cast at h ⊢
+      omega
+  have hne : (disjointnessBridgeLinks 1).Nonempty :=
+    Finset.card_pos.mp (by rw [disjointnessBridgeLinks_card]; decide)
+  obtain ⟨v, hv⟩ := hne
+  exact ⟨disjointnessBridgeLinks_card 1,
+    ⟨v, hv, disjointnessBridgeLinks_separates (2 ^ 17) 1 hv⟩,
+    hpub, hpub.trans Cslib.Communication.PublicCoin.ecomplexityFun_le_privateCoin⟩
+
+/-- Boundary witness at `m = 0`: `disjointnessBridgeLinks 0 = ∅` (no bridge link separates the
+receiver halves), while the two-party cut function `disjointnessShBit 3 0 _` still equals
+`!disjointness` and satisfies the `(4 : ℕ∞)` deterministic two-party lower bound. -/
+example :
+    disjointnessBridgeLinks 0 = ∅ ∧
+    (∀ x y : Cslib.BitString 3,
+      disjointnessShBit 3 0 (by decide) x y = !Cslib.Communication.disjointness x y) ∧
+    (4 : ℕ∞) ≤ Cslib.Communication.Protocol.ecomplexityFun
+      (disjointnessShBit 3 0 (by decide)) :=
+  ⟨Finset.card_eq_zero.mp (disjointnessBridgeLinks_card 0),
+    disjointnessShBit_eq_not_disjointness (by decide),
+    Cslib.GameTheory.Protocol.le_ecomplexityFun_disjointnessMulticast_shServiced
+      (n := 3) (m := 0) (by decide)⟩
 
 /-! ## 4. Two-link, synchronous protocol, and two-branch lower-bound constructions -/
 

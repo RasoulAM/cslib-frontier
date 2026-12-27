@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.CompositionConcrete
 public import CslibFrontier.Crypto.Protocols.UC.EmulationConcrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Polynomial
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
-import CslibFrontier.Tactic.UniformRelabel
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete dummy-adversary bridges and multiplicative call-budget sharpness
@@ -232,35 +233,6 @@ private theorem runFrom_repeatQuery_netThresh (N m k κ s : ℕ) :
       corruptRouter_netThresh_runFrom_repeatQuery, ih (s + k),
       show s + k + m * k = s + (m + 1) * k by ring]
 
-private theorem eval_exec_netThreshProto_stepAndPoll (m k κ : ℕ) (z : List Bool) :
-    (exec (netThreshProto (m * k)) (repeatNetAdv k) ∅ (stepAndPollEnv m) κ z).eval =
-      PMF.pure true := by
-  rw [exec, Machine.eval_run_eq_bind_closeEval]
-  have hinit : (execMachine (netThreshProto (m * k)) (repeatNetAdv k) κ ∅).init.eval =
-      PMF.pure (((), (0 : ℕ)) :
-        (execMachine (netThreshProto (m * k)) (repeatNetAdv k) κ ∅).State) := by
-    simp [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
-      repeatNetAdv, netThreshProto]
-  have hp : ((netThreshProto (m * k) κ ∅).handle (.inl (0, ()))).run (m * k) =
-      pure (some true, m * k) := by
-    change (pure (some (decide (m * k ≤ m * k)), m * k) : ProbOracleComp OracleSpec.empty _) = _
-    simp
-  dsimp only [stepAndPollEnv, queryParty]
-  uc_norm! [hinit, runFrom_repeatQuery_netThresh, Nat.zero_add,
-    execMachine_handle_inl_of_notMem _ _ _ _ (Finset.notMem_empty 0), hp]
-
-private theorem eval_exec_falseStep_stepAndPoll (m κ : ℕ) (z : List Bool)
-    (S : ExecAdversary 1 Unit Bool Unit Unit Unit Unit) :
-    (exec falseStepProto S ∅ (stepAndPollEnv m) κ z).eval = PMF.pure false := by
-  rw [exec, Machine.eval_run_eq_bind_closeEval]
-  drop_uniform with s
-  dsimp only [stepAndPollEnv, queryParty]
-  uc_norm
-  drop_uniform with x
-  have hfalse : ((falseStepProto κ ∅).handle (.inl (0, ()))).run x.2.2 =
-      (fun b => (some b, ())) <$> ProbOracleComp.sample (pure false) := rfl
-  uc_norm! [execMachine_handle_inl_of_notMem _ _ _ _ (Finset.notMem_empty 0), hfalse]
-
 /-- Exact `= 1` multiplicative call-budget separation: for all `m, k : ℕ` and every (possibly
 unbounded) simulator `S`, the `k`-bounded adversary `repeatNetAdv k` and `(m + 1)`-call
 environment `stepAndPollEnv m` distinguish `netThreshProto (m * k)` from `falseStepProto` with
@@ -270,9 +242,25 @@ theorem advantage_netThreshProto_stepAndPoll_eq_one (m k : ℕ)
     (S : ExecAdversary 1 Unit Bool Unit Unit Unit Unit) (κ : ℕ) (z : List Bool) :
     advantage (netThreshProto (m * k)) falseStepProto
       (repeatNetAdv k) S ∅ (stepAndPollEnv m) κ z = 1 := by
-  rw [advantage, eval_exec_netThreshProto_stepAndPoll, eval_exec_falseStep_stepAndPoll,
-    Game.advantage_pure_false, Game.succProbability]
-  simp
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · have hinit : (execMachine (netThreshProto (m * k)) (repeatNetAdv k) κ ∅).init.eval =
+        PMF.pure (((), (0 : ℕ)) :
+          (execMachine (netThreshProto (m * k)) (repeatNetAdv k) κ ∅).State) := by
+      simp [execMachine, Machine.comp, liftAdversary, Machine.liftRight, corruptRouter,
+        repeatNetAdv, netThreshProto]
+    have hp : ((netThreshProto (m * k) κ ∅).handle (.inl (0, ()))).run (m * k) =
+        pure (some true, m * k) := by
+      change (pure (some (decide (m * k ≤ m * k)), m * k) : ProbOracleComp OracleSpec.empty _) = _
+      simp
+    uc_norm! [exec, Machine.eval_run_eq_bind_closeEval, stepAndPollEnv, queryParty, hinit,
+      runFrom_repeatQuery_netThresh, Nat.zero_add,
+      execMachine_handle_inl_of_notMem _ _ _ _ (Finset.notMem_empty 0), hp] at hb
+    simpa using hb
+  · uc_norm [exec, Machine.eval_run_eq_bind_closeEval, stepAndPollEnv, queryParty] at hb
+    supp_cases hb with ⟨_, _, ⟨_, _, ⟨⟩⟩, _, hb⟩
+    uc_norm! [execMachine_handle_inl_of_notMem _ _ _ _ (Finset.notMem_empty 0)] at hb
+    uc_norm [falseStepProto, StateT.run] at hb
+    simpa using hb
 
 end Sharpness
 

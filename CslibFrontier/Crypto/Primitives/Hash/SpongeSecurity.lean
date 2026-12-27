@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Primitives.Hash.Sponge
 public import CslibFrontier.Languages.Probabilistic.Oracle
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Languages.Probabilistic.RandomPermutation
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.FailureEvent
 import CslibFrontier.Languages.Probabilistic.Oracle.CoinFixing
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
@@ -285,39 +286,16 @@ section AbsorbOracle
 
 variable {R C : Type} [AddGroup R]
 
-private def absorbQueryFrom (y : R × C) :
-    List R → ProbOracleComp (PermOracleSpec (R × C)) (R × C)
-  | [] => pure y
-  | m :: ms => do
-    let y' ← ProbOracleComp.query (spec := PermOracleSpec (R × C)) (.forward (y.1 + m, y.2))
-    absorbQueryFrom y' ms
+private def absorbQueryFrom (y : R × C) (ms : List R) :
+    ProbOracleComp (PermOracleSpec (R × C)) (R × C) :=
+  ms.foldlM (fun acc m => ProbOracleComp.query (.forward (acc.1 + m, acc.2))) y
 
 private lemma isQueryBounded_absorbQueryFrom (y : R × C) (ms : List R) :
     (absorbQueryFrom y ms).IsQueryBounded ms.length := by
-  induction ms generalizing y with
-  | nil => exact IsCostBounded.pure y 0
-  | cons m ms ih =>
-    change IsCostBounded (Sum.elim (fun _ => 0) (fun _ => 1))
-      (ProbOracleComp.query (spec := PermOracleSpec (R × C)) (.forward (y.1 + m, y.2)) >>=
-        fun y' => absorbQueryFrom y' ms) (ms.length + 1)
-    exact ProbOracleComp.isCostBounded_query_bind ih
-
-private lemma interpret_evalPerm_absorbQueryFrom (π : Equiv.Perm (R × C)) (y : R × C)
-    (ms : List R) :
-    OracleComp.interpret
-        (OracleComp.sumHandler ProbComp.unifOracle (fun q => PMF.pure (evalPerm π q)))
-        (absorbQueryFrom y ms) =
-      PMF.pure (ms.foldl (absorbStep π) y) := by
-  induction ms generalizing y with
-  | nil => simp [absorbQueryFrom]
-  | cons m ms ih =>
-    change (OracleComp.interpret
-        (OracleComp.sumHandler ProbComp.unifOracle (fun q => PMF.pure (evalPerm π q)))
-        (ProbOracleComp.query (.forward (y.1 + m, y.2)) >>= fun y' =>
-          absorbQueryFrom y' ms)) = _
-    rw [OracleComp.interpret_bind, ProbOracleComp.interpret_query,
-      Probability.PMF.monad_bind_eq_bind, PMF.pure_bind, ih]
-    rfl
+  refine (Game.AttackExec.compileFrom_isCostBounded (spec := PermOracleSpec (R × C))
+    ⟨y, fun m acc => ProbOracleComp.query (.forward (acc.1 + m, acc.2))⟩
+    (fun _ => 1) ms (fun _ _ _ => ProbOracleComp.IsQueryBounded.query _) y).mono ?_
+  simp
 
 variable [Zero C]
 
@@ -335,11 +313,6 @@ def withAbsorbEval (A : ProbOracleComp (PermOracleSpec (R × C)) (List R × List
   let _ ← absorbQuery ms₂
   return (ms₁, ms₂)
 
-/-- `absorbQuery ms` makes at most `ms.length` external permutation queries. -/
-private lemma isQueryBounded_absorbQuery (ms : List R) :
-    (absorbQuery (C := C) ms).IsQueryBounded ms.length :=
-  isQueryBounded_absorbQueryFrom (C := C) 0 ms
-
 /-- If `A` makes at most `qA` external queries and every output pair `(ms₁, ms₂) ∈ A.support` has
 total block length `ms₁.length + ms₂.length ≤ L`, then `withAbsorbEval A` makes at most `qA + L`
 external queries. -/
@@ -350,8 +323,8 @@ theorem isQueryBounded_withAbsorbEval_of_length_le
     (withAbsorbEval A).IsQueryBounded (qA + L) := by
   unfold withAbsorbEval
   refine hA.bind_on_support fun ⟨ms₁, ms₂⟩ hsupp => ?_
-  have h1 := isQueryBounded_absorbQuery (C := C) ms₁
-  have h2 := isQueryBounded_absorbQuery (C := C) ms₂
+  have h1 := isQueryBounded_absorbQueryFrom (C := C) 0 ms₁
+  have h2 := isQueryBounded_absorbQueryFrom (C := C) 0 ms₂
   exact (h1.bind fun _ => h2.bind_pure).mono (hL ms₁ ms₂ hsupp)
 
 private lemma interpret_evalPerm_withAbsorbEval (π : Equiv.Perm (R × C))
@@ -361,11 +334,13 @@ private lemma interpret_evalPerm_withAbsorbEval (π : Equiv.Perm (R × C))
         (withAbsorbEval A) =
       OracleComp.interpret
         (OracleComp.sumHandler ProbComp.unifOracle (fun q => PMF.pure (evalPerm π q))) A := by
-  unfold withAbsorbEval absorbQuery
+  unfold withAbsorbEval
   rw [OracleComp.interpret_bind, Probability.PMF.monad_bind_eq_bind]
   conv_rhs => rw [← PMF.bind_pure (OracleComp.interpret _ A)]
   refine congrArg _ (funext fun ⟨ms₁, ms₂⟩ => ?_)
-  simp [interpret_evalPerm_absorbQueryFrom]
+  simp only [OracleComp.interpret_bind, OracleComp.interpret_pure,
+    Probability.PMF.monad_bind_eq_bind, PMF.bind_const]
+  rfl
 
 variable [Fintype R] [Fintype C] [DecidableEq R] [DecidableEq C]
 
@@ -1183,9 +1158,9 @@ theorem isQueryBounded_withHashAbsorbEval_of_length_le {r c qA L : ℕ}
   rw [bind_assoc]
   refine hA.bind_on_support fun ⟨m₁, m₂⟩ hsupp => ?_
   rw [pure_bind]
-  have h1 := isQueryBounded_absorbQuery (R := BitString r) (C := BitString c)
+  have h1 := isQueryBounded_absorbQueryFrom (R := BitString r) (C := BitString c) 0
     (toBlocks r (pad10star r m₁))
-  have h2 := isQueryBounded_absorbQuery (R := BitString r) (C := BitString c)
+  have h2 := isQueryBounded_absorbQueryFrom (R := BitString r) (C := BitString c) 0
     (toBlocks r (pad10star r m₂))
   exact (h1.bind fun _ => h2.bind_pure).mono (hL m₁ m₂ hsupp)
 

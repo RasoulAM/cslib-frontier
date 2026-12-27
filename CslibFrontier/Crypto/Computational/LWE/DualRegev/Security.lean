@@ -18,6 +18,7 @@ import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Generated-key dual-Regev IND-CPA security from decision LWE
@@ -785,32 +786,19 @@ private theorem distinguishingGame_realEnsemble (n m w η : ℕ → ℕ)
           adversary bit security).map fun guess => guess ^^ bit) := by
   simp only [distinguishingGame_eq_bind, lweDistinguisher, LWE.realEnsemble, LWE.publicMatrixLaw,
     LWE.publicMatrix, Encryption.publicKeyGame, Encryption.publicKeyGameOn, ↓reduceIte,
-    uniformPublicKeyWord, pmf_norm,
-    lweExtractPublicKey_toBinary, lweExtractChallenge_toBinary,
-    eval_encryptSerialized_serializePublicKey, encrypt, ProbComp.eval_bind, ProbComp.eval_pure,
+    uniformPublicKeyWord, PMF.map, rhl_inline, lweExtractPublicKey_toBinary,
+    lweExtractChallenge_toBinary, eval_encryptSerialized_serializePublicKey, encrypt,
     LWE.eval_sampleVector, ProbComp.eval_uniform]
   rw [PMF.pi_fin_succ (m security) (LWE.noiseLaw (w security) (η security)),
     ← LWE.eval_errorVector_mod (m security) (w security) (η security)]
-  simp only [LWE.noiseLaw, pmf_norm, Fin.cons_zero, Fin.cons_succ]
+  simp only [LWE.noiseLaw, PMF.map, rhl_inline, Fin.cons_zero, Fin.cons_succ]
   rw [← uniform_split_publicKey (m := m security) (n := n security) (w := w security)]
-  simp only [pmf_norm]
-  rw [PMF.bind_comm (PMF.uniformOfFintype Bool),
-    PMF.bind_comm (PMF.uniformOfFintype (Fin (n security) → ZMod (2 ^ w security)))]
-  refine congrArg (PMF.bind _) (funext fun B => ?_)
-  set μx :=
-    ProbComp.eval (OracleComp.replicateFin (m security) (sampleCenteredBinomial (η security)))
-  set μx₀ := ProbComp.eval (sampleCenteredBinomial (η security))
-  set ch := ProbComp.eval (adversary.choose security
-    (serializePublicKey ⟨fun i j => B i.succ j, fun j => B 0 j⟩))
-  simp_rw [PMF.bind_comm (PMF.uniformOfFintype Bool) ch, PMF.bind_comm μx ch, PMF.bind_comm μx₀ ch,
-    PMF.bind_comm (PMF.uniformOfFintype (Fin (n security) → ZMod (2 ^ w security))) ch]
-  refine congrArg (PMF.bind ch) (funext fun choice => ?_)
-  simp_rw [PMF.bind_comm μx (PMF.uniformOfFintype Bool),
-    PMF.bind_comm μx₀ (PMF.uniformOfFintype Bool),
-    PMF.bind_comm (PMF.uniformOfFintype (Fin (n security) → ZMod (2 ^ w security)))
-      (PMF.uniformOfFintype Bool)]
-  exact congrArg (PMF.bind _) (funext fun bit =>
-    congrArg (PMF.bind _) (funext fun s => PMF.bind_comm μx₀ μx _))
+  simp only [rhl_inline]
+  rhl_swap left bit to_front
+  rhl_swap left publicPart after bit
+  rhl_swap left choice after publicPart
+  rhl_swap right x₀ after s
+  rfl
 
 private theorem distinguishingGame_uniformEnsemble (n m w : ℕ → ℕ)
     (adversary : Encryption.Adversary) (security : ℕ) :
@@ -820,17 +808,13 @@ private theorem distinguishingGame_uniformEnsemble (n m w : ℕ → ℕ)
         (idealCipherGame (n security) (m security) (w security) adversary security).map
           fun guess => guess ^^ bit) := by
   simp only [distinguishingGame_eq_bind, lweDistinguisher, LWE.uniformEnsemble, idealCipherGame,
-    pmf_norm, lweExtractPublicKey_toBinary, lweExtractChallenge_toBinary, ProbComp.eval_uniform]
+    rhl_inline, lweExtractPublicKey_toBinary, lweExtractChallenge_toBinary, ProbComp.eval_uniform]
   rw [← uniform_split_lweMatrix]
-  simp only [pmf_norm, _root_.Matrix.of_apply, Fin.cons_zero, Fin.cons_succ]
-  rw [PMF.bind_comm (PMF.uniformOfFintype Bool)]
-  refine congrArg (PMF.bind _) (funext fun pk => ?_)
-  let ch := ProbComp.eval (adversary.choose security (serializePublicKey pk))
-  rw [PMF.bind_comm (PMF.uniformOfFintype (Ciphertext (m security) (w security))) ch,
-    PMF.bind_comm (PMF.uniformOfFintype Bool) ch]
-  refine congrArg (PMF.bind ch) (funext fun choice => ?_)
-  rw [PMF.bind_comm (PMF.uniformOfFintype (Ciphertext (m security) (w security)))]
-  refine congrArg (PMF.bind _) (funext fun bit => ?_)
+  simp only [rhl_inline, _root_.Matrix.of_apply, Fin.cons_zero, Fin.cons_succ]
+  rhl_swap left bit to_front
+  rhl_swap left choice after pk
+  refine congrArg (PMF.bind _) (funext fun bit => congrArg (PMF.bind _) (funext fun pk =>
+    congrArg (PMF.bind _) (funext fun choice => ?_)))
   let pad := LWE.encodeBit (w security) (if bit then choice.msg₁ else choice.msg₀)
   exact PMF.uniformOfFintype_bind_equiv
     ({ toFun := fun c => ⟨c.vector, c.scalar + pad⟩, invFun := fun c => ⟨c.vector, c.scalar - pad⟩,

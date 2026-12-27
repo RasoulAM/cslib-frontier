@@ -16,10 +16,11 @@ import Mathlib.Tactic.Ring
 /-!
 # Exact Sharpness of Generalized Hamming Balls for `L`-List DS Dimension
 
-Establishes exact combinatorial identities and sharpness witnesses for the generalized Hamming
-ball `listHammingBall m q d L = {f : Fin m → Fin q | |{i | L ≤ f i}| ≤ d}` in the `L`-list
-Daniely–Shalev-Shwartz (DS) framework ([DanielyShalevShwartz2014];
-[BrukhimCarmonDinurMoranYehudayoff2022]; Charikar and Pabst 2023).
+Original library sharpness analysis establishing exact combinatorial identities and witnesses for
+the generalized Hamming ball
+`listHammingBall m q d L = {f : Fin m → Fin q | |{i | L ≤ f i}| ≤ d}` in the `L`-list
+Daniely-Shalev-Shwartz (DS) framework ([DanielyShalevShwartz2014];
+[BrukhimCarmonDinurMoranYehudayoff2022]; [CharikarPabbaraju2023]).
 
 ## Main results
 
@@ -30,15 +31,16 @@ Daniely–Shalev-Shwartz (DS) framework ([DanielyShalevShwartz2014];
   uniform `q`-ary list-DS growth bound with equality.
 - `excess_listHammingBall`: exact `L`-list one-inclusion hypergraph excess
   `∑_{r ≤ d} r * C(m, r) * (q - L) ^ r * L ^ (m - r)` of `listHammingBall m q d L`.
-- `listHammingBall_exact_sharpness` (**Theorem 9**): `listHammingBall m q d L` has exact
-  `L`-list DS dimension `d`, attains the exact growth and excess identities, and for `1 ≤ d`
-  and `L + d * L * 2 ^ m ≤ q` forces at least `d` leave-one-out mistakes under every
-  deterministic `L`-list orientation.
+- `listHammingBall_exact_sharpness`: `listHammingBall m q d L` has exact `L`-list DS dimension
+  `d`, attains the exact growth and excess identities, and for `1 ≤ d` and `L + d * L * 2 ^ m ≤ q`
+  forces at least `d` leave-one-out mistakes under every deterministic `L`-list orientation.
 
 ## References
 
 * [N. Brukhim, D. Carmon, I. Dinur, S. Moran, A. Yehudayoff, *A Characterization of Multiclass
   Learnability*][BrukhimCarmonDinurMoranYehudayoff2022]
+* [M. Charikar, C. Pabbaraju, *A Characterization of List
+  Learnability*][CharikarPabbaraju2023]
 * [A. Daniely, S. Shalev-Shwartz, *Optimal Learners for Multiclass
   Problems*][DanielyShalevShwartz2014]
 -/
@@ -332,10 +334,10 @@ private theorem mul_card_lt_excess_listHammingBall {m q d L : ℕ}
     (∑ r ∈ Finset.range d, r * term r) + d * term d
   omega
 
-/-- **Theorem 9 (Exact Sharpness & Non-Vacuity Witness — Generalized Hamming Ball):**
-For all `m, q, d, L : ℕ` with `1 ≤ L < q` and `d ≤ m`, `listHammingBall m q d L` has exact
-`L`-list DS dimension `d`, attains the uniform `q`-ary list-DS growth bound with exact equality,
-has exact excess `∑_{r ≤ d} r * C(m, r) * (q - L)^r * L^(m - r)`, and for `1 ≤ d` and
+/-- **Exact Sharpness & Non-Vacuity Witness (Generalized Hamming Ball):** For all
+`m, q, d, L : ℕ` with `1 ≤ L < q` and `d ≤ m`, `listHammingBall m q d L` has exact `L`-list DS
+dimension `d`, attains the uniform `q`-ary list-DS growth bound with exact equality, has exact
+excess `∑_{r ≤ d} r * C(m, r) * (q - L)^r * L^(m - r)`, and for `1 ≤ d` and
 `L + d * L * 2 ^ m ≤ q` forces at least `d` leave-one-out mistakes under every deterministic
 `L`-list orientation. -/
 theorem listHammingBall_exact_sharpness (m q d L : ℕ) (hL : 1 ≤ L) (hLq : L < q) (hdm : d ≤ m) :

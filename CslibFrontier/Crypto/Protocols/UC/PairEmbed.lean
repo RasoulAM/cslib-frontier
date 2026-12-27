@@ -59,7 +59,10 @@ lifts to an `n`-party dummy simulator with the same call budget and exact execut
 * `Cslib.Crypto.Protocols.UC.Protocol.embedPair_handle_inl_of_ne`: inert parties (`i ≠ p0`,
   `i ≠ p1`) return `pure none` without modifying state.
 * `Cslib.Crypto.Protocols.UC.Protocol.PolyBounded.embedPair`,
-  `Cslib.Crypto.Protocols.UC.IdealFunctionality.embedPair_polyBounded`: exact budget preservation.
+  `Cslib.Crypto.Protocols.UC.IdealFunctionality.embedPair_polyBounded`,
+  `Cslib.Crypto.Protocols.UC.embedDummySim_polyBounded`: exact budget preservation.
+* `Cslib.Crypto.Protocols.UC.restrictPairEnv_isQueryBounded`: environment query-bound
+  preservation under `restrictPairEnv`.
 * `Cslib.Crypto.Protocols.UC.exec_embedPair_dummy`,
   `Cslib.Crypto.Protocols.UC.runFrom_corruptRouter_embedPair_liftRouted`,
   `Cslib.Crypto.Protocols.UC.exec_embedPair_sim`: exact dummy-adversary and lifted-simulator
@@ -478,14 +481,18 @@ private theorem embedDummySim_isBounded
     | some j => exact hlift (hM.2 (.inl (j, x)) s)
   · exact hlift (hM.2 (.inr nq) s)
 
-private theorem embedDummySim_polyBounded
+/-- Pairwise dummy-simulator lifting preserves any polynomial call budget on a two-party
+simulator. -/
+theorem embedDummySim_polyBounded
     {S_D : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
       (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)}
     {pD : Polynomial ℕ} (hS : S_D.PolyBounded pD) :
     (embedDummySim p0 p1 hne S_D).PolyBounded pD := fun κ C =>
   embedDummySim_isBounded p0 p1 hne (hS κ (pairCorrupt p0 p1 hne C))
 
-private theorem restrictPairEnv_isQueryBounded
+/-- Restricting an `n`-party environment via `restrictPairEnv` preserves per-activation query
+bounds. -/
+theorem restrictPairEnv_isQueryBounded
     {Z : Environment n In Out (RoutedNetQ n In NQ) (RoutedNetR Out NR)}
     {κ qZ : ℕ} {z : List Bool} (hZ : OracleComp.IsQueryBounded (Z κ z) qZ) :
     OracleComp.IsQueryBounded (restrictPairEnv p0 p1 hne Z κ z) qZ := by

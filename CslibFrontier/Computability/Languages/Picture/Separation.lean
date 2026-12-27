@@ -18,12 +18,16 @@ import Mathlib.Data.Fintype.Pigeonhole
 This module proves the foundational separation and non-closure theorems of two-dimensional
 language theory [Giammarresi and Restivo][GiammarresiRestivo1997]:
 
-* **Strict inclusion `LOC ⊊ REC`**: the language `evenCols α` of nonempty pictures with an even
-  number of columns is recognizable over any finite alphabet (`isRecognizable_evenCols`) but is
-  not local over any nonempty alphabet (`not_isLocalLanguage_evenCols`), since every `2 × 2`
-  window of a `1 × 3` constant picture already occurs in the `1 × 4` constant picture; projecting
-  `evenCols Unit` onto any symbol yields `LOC ⊊ REC` over any nonempty alphabet without requiring
-  finiteness (`exists_isRecognizable_not_isLocalLanguage`).
+* **Separating `REC` from `LOC` (`REC ⊈ LOC`, and `LOC ⊊ REC` over finite alphabets)**: the
+  language `evenCols α` of nonempty pictures with an even number of columns is recognizable over
+  any finite alphabet (`isRecognizable_evenCols`) but is not local over any nonempty alphabet
+  (`not_isLocalLanguage_evenCols`), since every `2 × 2` window of a `1 × 3` constant picture
+  already occurs in the `1 × 4` constant picture; projecting `evenCols Unit` onto any symbol
+  yields `REC ⊈ LOC` over any nonempty alphabet without requiring finiteness
+  (`exists_isRecognizable_not_isLocalLanguage`). Paired with `IsRecognizable.of_local` over any
+  finite nonempty alphabet this gives strict inclusion `LOC ⊊ REC`; over an infinite alphabet `α`,
+  `Set.univ` is local (`isLocalLanguage_univ`) but not recognizable (`isRecognizable_univ_iff`),
+  so `LOC` and `REC` are incomparable.
 * **Non-closure of `LOC` under union**: over any alphabet with at least two distinct symbols,
   the union of two local languages (`a b*` and `b* a` of height `1`) is not local
   (`exists_isLocalLanguage_not_isLocalLanguage_union`).
@@ -47,7 +51,9 @@ language theory [Giammarresi and Restivo][GiammarresiRestivo1997]:
 ## Main results
 
 * `Cslib.Picture.isRecognizable_evenCols`, `Cslib.Picture.not_isLocalLanguage_evenCols`,
-  `Cslib.Picture.exists_isRecognizable_not_isLocalLanguage`: strict inclusion `LOC ⊊ REC`.
+  `Cslib.Picture.exists_isRecognizable_not_isLocalLanguage`: `REC ⊈ LOC` over any nonempty
+  alphabet, yielding strict inclusion `LOC ⊊ REC` over finite nonempty alphabets (while `LOC` and
+  `REC` are incomparable over infinite alphabets).
 * `Cslib.Picture.exists_isLocalLanguage_not_isLocalLanguage_union`: `LOC` is not closed under
   union.
 * `Cslib.Picture.isRecognizable_squares`: the language of nonempty squares belongs to `REC`.
@@ -73,7 +79,7 @@ namespace Cslib.Picture
 
 variable {α : Type u}
 
-/-! ### Strict inclusion `LOC ⊊ REC` via even-width pictures -/
+/-! ### `REC ⊈ LOC` (and `LOC ⊊ REC` over finite alphabets) via even-width pictures -/
 
 /-- The language of nonempty pictures with an even number of columns. -/
 @[expose] def evenCols (α : Type u) : Set (Picture α) :=
@@ -153,7 +159,10 @@ theorem not_isLocalLanguage_evenCols (α : Type u) [Nonempty α] :
       simp only [const_cols] at hk
       omega
 
-/-- Strict inclusion `LOC ⊊ REC` over any nonempty alphabet [GiammarresiRestivo1997]. -/
+/-- `REC ⊈ LOC` over any nonempty alphabet [GiammarresiRestivo1997]. Combined with
+`IsRecognizable.of_local`, this gives strict inclusion `LOC ⊊ REC` over any finite nonempty
+alphabet; over an infinite alphabet, `LOC` and `REC` are incomparable since `Set.univ` is local
+(`isLocalLanguage_univ`) but not recognizable (`isRecognizable_univ_iff`). -/
 theorem exists_isRecognizable_not_isLocalLanguage (α : Type u) [Nonempty α] :
     ∃ L : Set (Picture α), IsRecognizable L ∧ ¬ IsLocalLanguage L := by
   let a : α := Classical.arbitrary α
@@ -165,6 +174,16 @@ theorem exists_isRecognizable_not_isLocalLanguage (α : Type u) [Nonempty α] :
   rintro ⟨q, ⟨_, ⟨k, hk⟩⟩, hq⟩
   have h3 : q.cols = 3 := congrArg Picture.cols hq
   omega
+
+private example :
+    ({L : Set (Picture Bool) | IsLocalLanguage L} ⊂
+      {L : Set (Picture Bool) | IsRecognizable L}) ∧
+    (IsLocalLanguage (Set.univ : Set (Picture ℕ)) ∧
+      ¬ IsRecognizable (Set.univ : Set (Picture ℕ))) := by
+  refine ⟨⟨fun _ h => IsRecognizable.of_local h, fun h => ?_⟩,
+    isLocalLanguage_univ, fun h => @not_finite ℕ inferInstance (isRecognizable_univ_iff.1 h)⟩
+  obtain ⟨L, hrec, hnotloc⟩ := exists_isRecognizable_not_isLocalLanguage Bool
+  exact hnotloc (h hrec)
 
 /-! ### Non-closure of `LOC` under union -/
 

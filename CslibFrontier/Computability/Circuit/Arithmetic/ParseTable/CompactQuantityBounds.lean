@@ -7,7 +7,7 @@ Authors: Vincent Liew
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompactHaloQuantities
+public import CslibFrontier.Computability.Circuit.Arithmetic.ParseTable.CompactDepartureWidths
 
 /-!
 # Bounded instructions of the halo program
@@ -27,6 +27,13 @@ parameters, capped by `M` (`ShrinkVertexHistory.emitStepWidth_bounded`,
 `RefreshNumbering.emitRestoredArcWidth_bounded`). The constants of the tables are collected in
 `qtyConstBound`, and the list lengths in `qtyListBound`.
 
+The local decoder then appends the departure widths of a terminal position `x`
+(`BlockTables.VertexIteration.appendDepartureWidths`, `CompactDepartureWidths`). With no blocks a
+departure width is a width of the input network, a binary constant, capped by `B`; otherwise it is
+the width after the refresh of the last block, which reads only registers of halo quantities of
+`x`, the refresh's constants `T.resolution * T.power` and `T.power`, and lists of at most as many
+registers as a refresh region has ties.
+
 ## Main definitions
 
 * `qtyConstBound`: the bound on the constants of the tables read by a stage width.
@@ -39,6 +46,8 @@ parameters, capped by `M` (`ShrinkVertexHistory.emitStepWidth_bounded`,
 * `BlockTables.VertexIteration.emitPosWidth_bounded`: the instructions of a stage width are
   bounded when the registers of its dependencies are.
 * `BlockTables.VertexIteration.compileQuantities_bounded`: the halo program is bounded.
+* `BlockTables.VertexIteration.appendDepartureWidths_bounded`: appending the departure widths
+  keeps a program bounded.
 -/
 
 public section
@@ -85,6 +94,31 @@ the ties of a refresh region. -/
 def qtyListBound {K D : Type} [Fintype D] (T : BlockTables K D) : ℕ :=
   max (maxStageDeg T.degrees) (max (2 ^ T.port) (tieEnum (2 ^ T.port)).length)
 
+section Refresh
+
+variable {K D : Type} [Fintype D] (T : BlockTables K D)
+
+/-- The refresh's `resolution * power` is at most `qtyConstBound T`. -/
+theorem resolution_mul_power_le_qtyConstBound : T.resolution * T.power ≤ qtyConstBound T := by
+  unfold qtyConstBound
+  omega
+
+/-- The refresh's `power` is at most `qtyConstBound T`. -/
+theorem power_le_qtyConstBound : T.power ≤ qtyConstBound T := by
+  unfold qtyConstBound
+  omega
+
+/-- The number of ties of a refresh region is at most `qtyListBound T`. -/
+theorem length_tieEnum_le_qtyListBound : (tieEnum (2 ^ T.port)).length ≤ qtyListBound T := by
+  unfold qtyListBound
+  omega
+
+end Refresh
+
+/-- There are at least `n` refresh ties of `n` ports. -/
+private theorem le_length_tieEnum (n : ℕ) : n ≤ (tieEnum n).length := by
+  simpa [tieEnum] using (Nat.le_mul_self n).trans (Nat.le_mul_of_pos_left _ two_pos)
+
 /-- A word of a tape of `k` blocks with public widths from `Wd` under growth `growth` has at most
 `stageBits growth Wd + k * ⌈log₂ (growth + 1)⌉` bits. -/
 private theorem BlockTables.length_wordBits_le {K D : Type} [Fintype D] (T : BlockTables K D)
@@ -104,6 +138,40 @@ namespace BlockTables
 variable {K D : Type} [Fintype D] {T : BlockTables K D} (e : D ≃ Fin (Fintype.card D)) {r : ℕ}
 
 /-! ### Stage widths -/
+
+/-- The instructions of a width at stage `(b + 1, 0)`, the output of a refresh, are bounded when
+the registers of its dependencies are at most `M`, `prog.length ≤ M`, `T.resolution * T.power ≤ M`,
+`T.power ≤ M` and the ties of a refresh region are at most `L'`. -/
+private theorem VertexIteration.emitPosWidth_bounded_zero :
+    ∀ {k n : ℕ} {L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r k)}
+      {F : Level (T.outputBases k n) (2 ^ T.degrees.headD T.port) r}
+      (history : VertexIteration T r k L F) (b a : ℕ) (qMap : T.HaloQuantity r k n → ℕ)
+      (prog : List CompactReg) {M L' B : ℕ},
+      (∀ g ∈ prog, g.Bounded M L' B) → (∀ p ∈ history.deps e (.width (b + 1) 0 a), qMap p ≤ M) →
+      prog.length ≤ M → T.resolution * T.power ≤ M → T.power ≤ M →
+      (tieEnum (2 ^ T.port)).length ≤ L' →
+      ∀ g ∈ (history.emitPosWidth e (b + 1) 0 a qMap prog).2, g.Bounded M L' B
+  | 0, _, _, _, .nil _, _, _, _, _, _, _, _, hp, _, _, _, _, _ =>
+    emitReg_bounded hp (Nat.zero_le _)
+  | k + 1, n, _, _, .cons (hn := hn) (nl := nl) block rest, b, a, qMap, prog, M, L', B, hp, hq,
+      hlen, hres, hpow, hties => by
+    change ∀ g ∈ (if b = 0 ∧ 0 = 0 then _ else
+      emitPosWidth e rest b 0 a (fun q' => qMap q'.lift) prog).2, _
+    split_ifs with hbs
+    · obtain ⟨rfl, -⟩ := hbs
+      simp only [VertexIteration.deps, and_self, ite_true, refreshDeps] at hq
+      split
+      · exact emitReg_bounded hp (Nat.zero_le _)
+      · rename_i arc harc
+        simp only [harc] at hq
+        obtain ⟨widths, payload⟩ := (forall_refreshKeys e).mp hq
+        exact RefreshNumbering.emitRestoredArcWidth_bounded block.middle T.graph hn nl T.slots
+          T.resolution T.power arc _ _ prog hp widths (fun dir _ => payload _ dir)
+          (max_le ((le_length_tieEnum _).trans hties) hties)
+          (max_le hlen (max_le hres hpow))
+    · obtain ⟨b, rfl⟩ := Nat.exists_eq_succ_of_ne_zero fun h => hbs ⟨h, rfl⟩
+      exact emitPosWidth_bounded_zero rest b a _ prog hp
+        (fun p hp' => hq _ (lift_mem_deps e hbs hp')) hlen hres hpow hties
 
 /-- **The instructions of a stage width are bounded.** Appending `emitPosWidth` to a program
 `prog` of bounded instructions keeps it bounded, when the registers of the dependencies of the
@@ -128,25 +196,18 @@ theorem VertexIteration.emitPosWidth_bounded :
     have := quarter_le_maxStageDeg (List.mem_of_getElem? hj)
     exact ⟨by omega, by omega,
       fun first _ e => (keptCount_le_maxStageKept hj first e).trans (by omega)⟩
-  | k + 1, n, _, _, .cons (hn := hn) (nl := nl) block rest, b + 1, s, a, qMap, prog, M, L', B, hp,
-      hq, hlen, hM, hL => by
-    change ∀ g ∈ (if b = 0 ∧ s = 0 then _ else
-      emitPosWidth e rest b s a (fun q' => qMap q'.lift) prog).2, _
-    split_ifs with hbs
-    · obtain ⟨rfl, rfl⟩ := hbs
-      simp only [VertexIteration.deps, and_self, ite_true, refreshDeps] at hq
-      split
-      · exact emitReg_bounded hp (Nat.zero_le _)
-      · rename_i arc harc
-        simp only [harc] at hq
-        obtain ⟨widths, payload⟩ := (forall_refreshKeys e).mp hq
-        unfold qtyConstBound at hM
-        unfold qtyListBound at hL
-        exact RefreshNumbering.emitRestoredArcWidth_bounded block.middle T.graph hn nl T.slots
-          T.resolution T.power arc _ _ prog hp widths
-          (fun dir _ => payload _ dir) (by omega) (by omega)
-    · exact emitPosWidth_bounded rest b s a _ prog hp (fun p hp' => hq _ (lift_mem_deps e hbs hp'))
-        hlen hM hL
+  | _ + 1, _, _, _, .cons block rest, b + 1, 0, a, qMap, prog, _, _, _, hp, hq, hlen, hM, hL =>
+    emitPosWidth_bounded_zero e (.cons block rest) b a qMap prog hp hq
+      (Nat.le_of_add_right_le hlen) ((resolution_mul_power_le_qtyConstBound T).trans hM)
+      ((power_le_qtyConstBound T).trans hM) ((length_tieEnum_le_qtyListBound T).trans hL)
+  | k + 1, n, _, _, .cons block rest, b + 1, s + 1, a, qMap, prog, M, L', B, hp, hq, hlen, hM,
+      hL => by
+    change ∀ g ∈ (if b = 0 ∧ s + 1 = 0 then _ else
+      emitPosWidth e rest b (s + 1) a (fun q' => qMap q'.lift) prog).2, _
+    have hbs : ¬ (b = 0 ∧ s + 1 = 0) := fun h => Nat.succ_ne_zero s h.2
+    rw [ite_eq_right hbs]
+    exact emitPosWidth_bounded rest b (s + 1) a _ prog hp
+      (fun p hp' => hq _ (lift_mem_deps e hbs hp')) hlen hM hL
 
 /-! ### The halo program -/
 
@@ -233,6 +294,75 @@ theorem VertexIteration.compileQuantities_bounded
     (fun _ => Nat.zero_lt_one) (List.forall_mem_singleton.mpr (Nat.zero_le _)) hlen
 
 end QuantityList
+
+/-! ### The departure widths -/
+
+section Departures
+
+variable {k n : ℕ} {L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r k)}
+  {F : Level (T.outputBases k n) (2 ^ T.degrees.headD T.port) r}
+  (history : VertexIteration T r k L F) (N : L.Network K)
+  (x : Fin (T.outputBases k n) × BitString r) (qMap : T.HaloQuantity r k n → ℕ) {M L' B : ℕ}
+  (hN : ∀ a, (N.width a).size ≤ B) (hq : ∀ q ∈ history.quantities e ∅ {x}, qMap q ≤ M)
+  (hres : T.resolution * T.power ≤ M) (hpow : T.power ≤ M)
+  (hties : (tieEnum (2 ^ T.port)).length ≤ L')
+
+include hN hq hres hpow hties in
+/-- Emitting the width of one departure arc after a bounded program `p` with `p.length ≤ M` keeps
+it bounded. -/
+private theorem VertexIteration.emitDepartureArc_bounded (d : Fin (2 ^ T.degrees.headD T.port))
+    {p : List CompactReg} (hp : ∀ g ∈ p, g.Bounded M L' B) (hlen : p.length ≤ M) :
+    ∀ g ∈ (history.emitDepartureArc e N x qMap d p).2, g.Bounded M L' B := by
+  cases history with
+  | nil => exact emitReg_bounded hp (hN _)
+  | cons block rest =>
+    exact emitPosWidth_bounded_zero e (.cons block rest) _ _ qMap p hp
+      (fun q hq' => hq q (deps_departure_mem_quantities e (.cons block rest) x d hq')) hlen hres
+      hpow hties
+
+include hN hq hres hpow hties in
+/-- Emitting the departure widths of the ports `ds` after a bounded program `p` keeps it bounded,
+and every returned register is at most `M`, when the extended program has at most `M`
+instructions. -/
+private theorem VertexIteration.emitDepartureArcs_bounded :
+    ∀ (ds : List (Fin (2 ^ T.degrees.headD T.port))) {p : List CompactReg},
+      (∀ g ∈ p, g.Bounded M L' B) →
+      (history.emitDepartureArcs e N x qMap ds p).1.length ≤ M →
+      (∀ g ∈ (history.emitDepartureArcs e N x qMap ds p).1, g.Bounded M L' B) ∧
+        ∀ i ∈ (history.emitDepartureArcs e N x qMap ds p).2, i ≤ M
+  | [], _, hp, _ => ⟨hp, fun _ h => nomatch h⟩
+  | d :: ds, p, hp, hlen => by
+    rw [emitDepartureArcs_cons] at hlen ⊢
+    dsimp only at hlen ⊢
+    have first := (history.emitDepartureArc_prefix e N x qMap d p).length_le
+    have valid := history.emitDepartureArc_lt e N x qMap d p
+    have tail := (history.emitDepartureArcs_prefix e N x qMap ds
+      (history.emitDepartureArc e N x qMap d p).2).length_le
+    obtain ⟨bounded, small⟩ := emitDepartureArcs_bounded ds
+      (history.emitDepartureArc_bounded e N x qMap hN hq hres hpow hties d hp (by omega)) hlen
+    exact ⟨bounded, List.forall_mem_cons.mpr ⟨by omega, small⟩⟩
+
+include hN hq hres hpow hties in
+/-- **The departure widths are bounded.** Appending the departure widths of `x` to a program `prog`
+of bounded instructions keeps it bounded, when the extended program has at most
+`M + 2 ^ T.degrees.headD T.port` instructions (at most `M` before the copies of the departure
+registers), the register `qMap q` of every halo quantity `q` of `x` is at most `M`, the refresh
+constants `T.resolution * T.power` and `T.power` are at most `M`, the ties of a refresh region are
+at most `L'`, and every width of `N` has at most `B` bits. -/
+theorem VertexIteration.appendDepartureWidths_bounded {prog : List CompactReg}
+    (hp : ∀ g ∈ prog, g.Bounded M L' B)
+    (hlen : (history.appendDepartureWidths e N x qMap prog).length ≤
+      M + 2 ^ T.degrees.headD T.port) :
+    ∀ g ∈ history.appendDepartureWidths e N x qMap prog, g.Bounded M L' B := by
+  obtain ⟨bounded, small⟩ := history.emitDepartureArcs_bounded e N x qMap hN hq hres hpow hties
+    (List.finRange _) hp (by
+      simpa only [appendDepartureWidths, List.length_append, List.length_map,
+        length_emitDepartureArcs_snd, List.length_finRange, Nat.add_le_add_iff_right] using hlen)
+  have hone : 1 ≤ L' := (Nat.one_le_two_pow.trans (le_length_tieEnum _)).trans hties
+  exact List.forall_mem_append.mpr ⟨bounded, List.forall_mem_map.mpr fun i hi =>
+    ⟨hone, List.forall_mem_singleton.mpr (small i hi)⟩⟩
+
+end Departures
 
 end BlockTables
 

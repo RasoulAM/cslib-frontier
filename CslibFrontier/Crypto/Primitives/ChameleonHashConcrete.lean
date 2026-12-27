@@ -12,6 +12,8 @@ public import CslibFrontier.Crypto.Computational.DiscreteLog.Concrete
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Primitives.ChameleonHash
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
@@ -676,11 +678,8 @@ theorem succProbability_dlWordKeyCollisionGame_trapdoorCollider_eq_one (d : F.De
     refine ⟨⟨by omega, by rfl⟩, ⟨by omega, by rfl⟩,
       ⟨by omega, by decide⟩, ⟨by omega, by rw [hr]⟩, Or.inl (by decide), ?_⟩
     simpa [h0, h1, hr] using hhash
-  have hgame :
-      F.dlWordKeyCollisionGame d pk (F.dlWordTrapdoorCollider d sk) n = PMF.pure true := by
-    simp only [dlWordKeyCollisionGame, dlWordTrapdoorCollider, pmf_norm]
-    exact congrArg PMF.pure hcoll
-  simp [hgame, Game.succProbability]
+  exact Game.succProbability_eq_one_of_support (by
+    simp [dlWordKeyCollisionGame, dlWordTrapdoorCollider, pmf_norm, hcoll])
 
 /-- Computable distinguisher probing `ValidKey` on `dlChameleonHash`: requests messages `⟨0, 1⟩`
 and tests whether the returned hash equals `(F.dlChameleonHash d).hash pk 1 r'`. -/
@@ -730,16 +729,10 @@ theorem advantage_trapdoor_dlInvalidKeyDistinguisher_eq_one (d : F.Desc)
         (F.dlInvalidKeyDistinguisher d) n)
       ((F.dlChameleonHash d).trapdoorIdealGame (fun _ => PMF.pure (pk, sk))
         (F.dlInvalidKeyDistinguisher d) n) = 1 := by
-  have hreal :
-      (F.dlChameleonHash d).trapdoorRealGame (fun _ => PMF.pure (pk, sk))
-        (F.dlInvalidKeyDistinguisher d) n = PMF.pure false := by
-    simp [ChameleonHash.trapdoorRealGame, dlInvalidKeyDistinguisher,
-      F.dl_hash_zero_ne_forge_one d hbad, pmf_norm]
-  have hideal :
-      (F.dlChameleonHash d).trapdoorIdealGame (fun _ => PMF.pure (pk, sk))
-        (F.dlInvalidKeyDistinguisher d) n = PMF.pure true := by
-    simp [ChameleonHash.trapdoorIdealGame, dlInvalidKeyDistinguisher, pmf_norm]
-  simp [hreal, hideal, Game.advantage, Game.succProbability]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true
+    (by simp [ChameleonHash.trapdoorRealGame, dlInvalidKeyDistinguisher,
+      F.dl_hash_zero_ne_forge_one d hbad, pmf_norm])
+    (by simp [ChameleonHash.trapdoorIdealGame, dlInvalidKeyDistinguisher, pmf_norm])
 
 end PrimeOrderGroupFamily
 

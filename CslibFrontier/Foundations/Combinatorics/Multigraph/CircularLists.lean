@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Combinatorics.Multigraph.MinimumSpanningForest
-public import Mathlib.GroupTheory.Perm.Cycle.Basic
+public import CslibFrontier.Foundations.GroupTheory.Perm.CycleOrder
 import CslibFrontier.Foundations.GroupTheory.Perm.CycleSurgery
 
 /-!
@@ -19,6 +19,10 @@ entries, each an end of an edge. Here the entries are any type `δ`, `pt d` is t
 an entry is stored at, and a permutation `next` gives each entry its successor.
 `IsListing ends G pt D next` says that two stored entries are in one list exactly when
 the edges `G` join their vertices.
+
+For finitely many stored entries of an ordered type, a map that sends every entry to the
+next larger entry whose vertex `G` joins to its own, and the largest such entry to the
+least, gives such lists (`IsListing.exists_of_isCyclicSucc`).
 
 Two lists, one of them finite, are joined by exchanging the successors of one entry of
 each: `next * swap a b` (`IsListing.mul_swap`). For further edges `T`, stored at both
@@ -37,6 +41,7 @@ Vishkin), and the Euler tour of a forest is the case `G = ∅`.
 
 ## Main results
 
+* `Cslib.Multigraph.IsListing.exists_of_isCyclicSucc`: lists from a cyclic successor.
 * `Cslib.Multigraph.IsListing.mul_swap`: joining two lists.
 * `Cslib.Multigraph.IsListing.mul`: merging along a forest.
 
@@ -67,6 +72,35 @@ structure IsListing (ends : E → Sym2 V) (G : Set E) (pt : δ → V) (D : Set �
 namespace IsListing
 
 variable {G T : Set E} {pt : δ → V} {D : Set δ} {next θ : Perm δ} {edge : δ → E}
+
+/-- **Lists from a cyclic successor.** Let finitely many entries of an ordered type be
+stored, and let `S` relate every entry to itself and two different entries exactly when
+both are stored and `G` joins their vertices. A map that sends each entry to the next
+larger entry of its class, and the largest to the least, is a permutation, and it gives
+the lists for `G`. For `G = ∅` these are the lists of the stored entries at each vertex. -/
+theorem exists_of_isCyclicSucc [PartialOrder δ] (hD : D.Finite) {S : δ → δ → Prop}
+    {nxt : δ → δ} (h : CycleOrder.IsCyclicSucc S nxt)
+    (hS : ∀ d d', S d d' ↔ d = d' ∨ d ∈ D ∧ d' ∈ D ∧ Joins ends G (pt d) (pt d')) :
+    ∃ next : Perm δ, ⇑next = nxt ∧ IsListing ends G pt D next := by
+  have hJ := Joins.equivalence (ends := ends) (S := G)
+  have hequiv : Equivalence S := by
+    refine ⟨fun d => (hS d d).2 (.inl rfl), fun {d d'} hdd => ?_, fun {a b c} hab hbc => ?_⟩
+    · rcases (hS d d').1 hdd with rfl | ⟨hd, hd', hj⟩
+      exacts [hdd, (hS d' d).2 (.inr ⟨hd', hd, hJ.symm hj⟩)]
+    · rcases (hS a b).1 hab with rfl | ⟨ha, -, hj⟩
+      · exact hbc
+      rcases (hS b c).1 hbc with rfl | ⟨-, hc, hj'⟩
+      exacts [hab, (hS a c).2 (.inr ⟨ha, hc, hJ.trans hj hj'⟩)]
+  have hfin (d : δ) : {d' | S d d'}.Finite := (hD.insert d).subset fun d' hdd =>
+    ((hS d d').1 hdd).elim (fun heq => .inl heq.symm) fun hmem => .inr hmem.2.1
+  obtain ⟨next, rfl, hnext⟩ := h.exists_perm hequiv hfin
+  refine ⟨next, rfl, fun d => ?_, fun {d d'} hd hd' => ?_⟩
+  · rcases (hS _ _).1 ((hnext d (next d)).1 ⟨1, zpow_one next ▸ rfl⟩) with heq | ⟨hd, hd', -⟩
+    · rw [← heq]
+    · exact iff_of_true hd' hd
+  · rw [hnext, hS]
+    exact ⟨fun hs => hs.elim (fun heq => heq ▸ hJ.refl _) fun hs => hs.2.2,
+      fun hj => .inr ⟨hd, hd', hj⟩⟩
 
 /-- A stored entry of finitely many returns to itself: its list is finite. -/
 private theorem mem_periodicPts (h : IsListing ends G pt D next) (hD : D.Finite) {d : δ}

@@ -33,9 +33,12 @@ span-program namespace because `normalForm` is its only client; it moves to
 
 The three algorithms are total. Outside their domains they return what elimination returns:
 `recombination_eq_zero_of_not_accepts`, `nullVector_eq_zero_of_accepts` and
-`not_accepts_normalForm_of_accepts`. The circuit-size bounds, one field-gate circuit for each
-shape of program, are in `CslibFrontier.Computability.Circuit.SpanProgram.EliminationSynthesis`;
-the identities of Theorem 22.14 for the shares and the secret are in
+`not_accepts_normalForm_of_accepts`. Uniform multi-tape Turing-machine bit-operation
+polynomial-time certificates for word-level `Lin` and `P_L` are in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`; per-shape fan-in-2
+arbitrary-gate circuit bounds (`fullInterpretation (k := 2)`, nontrivial only for bounded finite
+fields) are in `CslibFrontier.Computability.Circuit.SpanProgram.EliminationSynthesis`; the
+identities of Theorem 22.14 for the shares and the secret are in
 `CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.LinearEquivalence`.
 
 ## Main definitions
@@ -233,8 +236,13 @@ zero, for members and non-members alike, and the program accepts no coalition
 /-- The zero column of Theorem 22.14(b)(ii), a step toward [BonehShoup2023], Theorem 22.14
 (p. 981), not that theorem: in `P.normalForm s`, the left-most column of the matrix of every
 member of `s` is zero. This holds for every `s`. Theorem 22.14(b) also says that `P_L` is
-efficiently computable; the only bound is `Cslib.Circuits.Synthesis.full_normalForm`, one
-field-gate circuit for each shape of program (#5293). -/
+efficiently computable; uniform multi-tape TM bit-operation polynomial-time certificates for
+word-level `P_L` are supplied in
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`
+(`computableInPolyTime_normalFormWord` / `computableInPolyTime_normalFormWord_zmodBin`),
+superseding the per-shape fan-in-2 arbitrary-gate circuit bound
+`Cslib.Circuits.Synthesis.full_normalForm` (only end-to-end strict-PPT integration of
+Theorem 22.14 remains open in #5293). -/
 theorem normalForm_matrix_zero (P : MonotoneSpanProgram F (Fin N)) {s : Finset (Fin N)}
     {i : Fin N} (hi : i ∈ s) (row : Fin (P.rowDim i)) :
     (P.normalForm s).matrix i row 0 = 0 := by

@@ -263,7 +263,7 @@ rows `F`: one sparse product. -/
 @[expose] def isEquilibriumSparse (N : ℕ) (F : List (List (ℕ × ℚ))) (b z₀ : List ℚ) : Bool :=
   Nat.ble z₀.length N && eqSparse (sparseMul F (colSparse z₀)) (colSparse (b.map fun x => -x))
 
-private theorem realOfSparse_colSparse (N : ℕ) (v : List ℚ) (i : Fin N) :
+theorem realOfSparse_colSparse (N : ℕ) (v : List ℚ) (i : Fin N) :
     realOfSparse N 1 (colSparse v) i 0 = realOfList N v i := by
   simp only [realOfSparse, map_apply, ofSparse_apply, colSparse, realOfList, ofList_apply]
   rcases Nat.lt_or_ge (i : ℕ) v.length with hi | hi

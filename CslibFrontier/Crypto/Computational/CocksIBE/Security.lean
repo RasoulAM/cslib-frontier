@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.Encryption.Bitwise
 public import CslibFrontier.Foundations.Data.Nat.ChineseRemainder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.ChineseRemainder
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Jacobi
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Sqrt
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Pair.Projections
 import CslibFrontier.Crypto.Computational.Encryption.PublicKeyReplacement
@@ -44,11 +45,14 @@ tracked in `#5293`:
 
 * **Keys and Blum-root extraction (`encSecretKey`, `publicKey`, `secretKey`, `extractKeyNat`,
   `extractKey`, `sampleNontrivialUnit`, `keyGen`)**: `extractKey` validates canonical
-  `encProd encNat encNat` master-key framing, Blum prime congruences `p % 4 = 3` and `q % 4 = 3`
-  with `p ≠ q`, canonical residue range `0 < a < p * q`, coprimality `Nat.gcd a (p * q) = 1`, and
-  `jacobiSym (a : ℤ) (p * q) = 1`, extracting `some (secretKey (p * q) usePos r)` for any identity
-  residue `a ∈ jacobiPosSet d.p d.q` and returning `none` on malformed or non-unit inputs in
-  deterministic polynomial time (`computableInPolyTime_extractKey`, `extractKeyNat_correct`,
+  `encProd encNat encNat` master-key framing, Blum congruences `p % 4 = 3` and `q % 4 = 3`,
+  coprimality `Nat.gcd p q = 1`, non-square modulus `(p * q).sqrt * (p * q).sqrt ≠ p * q`,
+  canonical residue range `0 < a < p * q`, coprimality `Nat.gcd a (p * q) = 1`,
+  `jacobiSym (a : ℤ) (p * q) = 1`, and modular square-root verification `r * r % (p * q) = target`,
+  extracting `some (secretKey (p * q) usePos r)` for any identity residue
+  `a ∈ jacobiPosSet d.p d.q` and returning `none` on malformed, composite-unrooted, or non-unit
+  inputs in deterministic polynomial time (`computableInPolyTime_extractKey`,
+  `extractKeyNat_comm`, `extractKeyNat_correct`, `extractKeyNat_sound`,
   `extractKeyNat_eq_none_iff`, `extractKey_eq_none_iff`). For
   the single-identity public-key game (`Encryption.INDCPA`), `keyGen gen` draws `d ← gen n`, a
   fair sign bit `usePos`, and a CRT unit `r ← sampleNontrivialUnit n d.p d.q` excluding all four
@@ -57,7 +61,11 @@ tracked in `#5293`:
   (`isPPTOn_keyGen`, `closeTo_sampleNontrivialUnit`, `exists_keyGen_support`).
 * **Encryption and decryption (`isValidPublicKey`, `isValidSecretKey`, `encryptBitNat`,
   `encryptPairNat`, `encrypt`, `decrypt`, `encryptWord`, `decryptWord`)**: `encrypt n pk m`
-  validates canonical public-key framing and unit residue range via `isValidPublicKey pk`, samples
+  validates canonical public-key framing, odd non-square modulus (`1 < N`, `N % 2 = 1`,
+  `N.sqrt * N.sqrt ≠ N`), unit residue range (`0 < a < N`, `Nat.gcd a N = 1`), and `+1` Jacobi
+  symbol (`jacobiSym (a : ℤ) N = 1`) via `isValidPublicKey pk` (`isValidPublicKey_eq_true_iff`,
+  `isValidPublicKey_publicKey_sq_eq_false`,
+  `exists_ne_nil_mem_support_encrypt_of_isValidPublicKey`), samples
   two independent optional masks `t₁, t₂ ← sampleJacobiSign m n N`, and encodes
   `(t₁ + a * t₁⁻¹ mod N, t₂ - a * t₂⁻¹ mod N)` when both trials succeed, failing closed to `[]` on
   invalid public keys or sampling exhaustion (eliminating the wrong-sign `1` fallback ciphertext
@@ -127,8 +135,20 @@ tracked in `#5293`:
 ## Main results
 
 * `Cslib.Crypto.CocksIBE.computableInPolyTime_extractKey`,
-  `Cslib.Crypto.CocksIBE.extractKeyNat_correct`: polynomial-time Blum-root key extraction and
-  correctness on `jacobiPosSet d.p d.q`.
+  `Cslib.Crypto.CocksIBE.extractKeyNat_comm`,
+  `Cslib.Crypto.CocksIBE.extractKeyNat_correct`,
+  `Cslib.Crypto.CocksIBE.decrypt_encrypt_ne_some_not_of_sq_eq`,
+  `Cslib.Crypto.CocksIBE.extractKeyNat_sound`: polynomial-time Blum-root key extraction, factor
+  symmetry, correctness on `jacobiPosSet d.p d.q`, and universal root/decryption soundness.
+* `Cslib.Crypto.CocksIBE.isValidPublicKey_eq_true_iff`,
+  `Cslib.Crypto.CocksIBE.isValidPublicKey_publicKey_sq_eq_false`,
+  `Cslib.Crypto.CocksIBE.exists_coprime_jacobiSym_neg_one_of_not_sq`,
+  `Cslib.Crypto.CocksIBE.some_mem_support_sampleJacobiSign`,
+  `Cslib.Crypto.CocksIBE.exists_ne_nil_mem_support_encrypt_of_isValidPublicKey`,
+  `Cslib.Crypto.CocksIBE.mem_jacobiPosSet_of_isBlumModulus_of_sq_eq`: public-key validation
+  characterization, square-modulus rejection, `-1`-Jacobi unit existence on odd non-square moduli,
+  non-empty encryption support on all valid public keys, and `+1`-Jacobi membership of signed Blum
+  squares.
 * `Cslib.Crypto.CocksIBE.isPPTOn_keyGen`, `Cslib.Crypto.CocksIBE.isPPTOn_encrypt`,
   `Cslib.Crypto.CocksIBE.computableInPolyTime_decrypt`,
   `Cslib.Crypto.CocksIBE.isPPTOn_encryptWord`,
@@ -158,8 +178,8 @@ tracked in `#5293`:
 * [J. Katz, Y. Lindell, *Introduction to Modern Cryptography*][KatzLindell2020], Section 15.4
   (Quadratic residuosity assumption).
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], Section 11.2
-  (Attack Game 11.1 and Definition 11.2 for semantic security, pp. 436-437) and Section 11.3.2
-  (Attack Game 11.2, Definition 11.4, and Theorem 11.1 for CPA security, p. 439).
+  (Attack Game 11.1 and Definition 11.2 for semantic security, pp. 436-438) and Section 11.3.2
+  (Attack Game 11.2, Definition 11.4, and Theorem 11.1 for CPA security, pp. 439-440).
 -/
 
 public section
@@ -175,12 +195,22 @@ private instance (d : ModulusDesc) : NeZero (d.p * d.q) :=
 private instance (d : ModulusDesc) : Fact (1 < d.p * d.q) :=
   ⟨d.one_lt_mul⟩
 
-private theorem val_neg_unit (d : ModulusDesc) (u : (ZMod (d.p * d.q))ˣ) :
-    (-u.val).val = (d.p * d.q - u.val.val % (d.p * d.q)) % (d.p * d.q) := by
-  have : NeZero (u.val : ZMod (d.p * d.q)) := ⟨u.ne_zero⟩
-  have hpos : 0 < u.val.val := Nat.pos_of_ne_zero fun h => u.ne_zero ((ZMod.val_eq_zero _).mp h)
-  rw [ZMod.val_neg_of_ne_zero, Nat.mod_eq_of_lt u.val.val_lt,
-    Nat.mod_eq_of_lt (Nat.sub_lt (Nat.pos_of_ne_zero (NeZero.ne _)) hpos)]
+private theorem val_neg_zmod {N : ℕ} [NeZero N] (x : ZMod N) :
+    (-x).val = (N - x.val % N) % N := by
+  by_cases hx : x = 0
+  · simp only [hx, neg_zero, ZMod.val_zero, Nat.zero_mod, Nat.sub_zero, Nat.mod_self]
+  · have : NeZero x := ⟨hx⟩
+    have hpos : 0 < x.val := Nat.pos_of_ne_zero fun h => hx ((ZMod.val_eq_zero x).mp h)
+    rw [ZMod.val_neg_of_ne_zero, Nat.mod_eq_of_lt x.val_lt,
+      Nat.mod_eq_of_lt (Nat.sub_lt (Nat.pos_of_ne_zero (NeZero.ne N)) hpos)]
+
+private theorem encBool_beq_true (b : Bool) : (encBool b == [true]) = b := by
+  cases b <;> rfl
+
+private theorem val_add_two_mul_mod {N : ℕ} [NeZero N] (x : ZMod N) (r : ℕ) :
+    (x.val + 2 * r) % N = (x + 2 * (r : ZMod N)).val := by
+  rw [← ZMod.val_natCast_of_lt (Nat.mod_lt _ (Nat.pos_of_ne_zero (NeZero.ne N)))]
+  simp only [ZMod.natCast_mod, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, ZMod.natCast_zmod_val]
 
 attribute [local fun_prop] computableInPolyTime_powMod computableInPolyTime_isQuadResidueNat
   computableInPolyTime_modulusDesc_p computableInPolyTime_modulusDesc_q
@@ -201,20 +231,36 @@ abbrev encSecretKey : ℕ × Bool × ℕ ↪ List Bool :=
 @[expose] def secretKey (N : ℕ) (usePos : Bool) (r : ℕ) : List Bool :=
   encSecretKey (N, usePos, r)
 
-/-- Arithmetic Blum-root key extraction for distinct Blum-congruent factors `(p, q)`
-(`p % 4 = 3`, `q % 4 = 3`, `p ≠ q`) and canonical `+1`-Jacobi unit residue `a`
-(`0 < a < p * q`, `Nat.gcd a (p * q) = 1`, `jacobiSym (a : ℤ) (p * q) = 1`): returns
-`some (true, blumSqrt(a))` when `isQuadResidueNat p q a = true`,
-`some (false, blumSqrt(-a mod (p * q)))` when `isQuadResidueNat p q a = false`, and `none`
-when `(p, q, a)` fails any domain guard. -/
+private theorem mul_primes_not_sq (d : ModulusDesc) :
+    (d.p * d.q).sqrt * (d.p * d.q).sqrt ≠ d.p * d.q := by
+  set k := (d.p * d.q).sqrt
+  intro hsq
+  obtain ⟨c, hc⟩ := (d.prime_p.dvd_mul.mp (hsq ▸ dvd_mul_right d.p d.q)).elim id id
+  rw [hc] at hsq
+  have hq_eq : d.p * (c * c) = d.q :=
+    Nat.eq_of_mul_eq_mul_left d.prime_p.pos (by linear_combination hsq)
+  rcases (Nat.dvd_prime d.prime_q).mp ⟨c * c, hq_eq.symm⟩ with hp1 | hpq
+  · exact d.prime_p.ne_one hp1
+  · exact d.ne_pq hpq
+
+/-- Arithmetic Blum-root key extraction for coprime Blum-congruent factors `(p, q)`
+(`p % 4 = 3`, `q % 4 = 3`, `Nat.gcd p q = 1`, `(p * q).sqrt * (p * q).sqrt ≠ p * q`) and
+canonical `+1`-Jacobi unit residue `a` (`0 < a < p * q`, `Nat.gcd a (p * q) = 1`,
+`jacobiSym (a : ℤ) (p * q) = 1`): computes `usePos := isQuadResidueNat p q a`,
+`target := if usePos then a else p * q - a`, and `r := powMod (p * q) target e`, returning
+`some (usePos, r)` when `r * r % (p * q) = target` and `none` when `(p, q, a)` fails any domain
+or modular-root guard. -/
 @[expose] def extractKeyNat (p q a : ℕ) : Option (Bool × ℕ) :=
   let N := p * q
-  if decide (p % 4 = 3) && decide (q % 4 = 3) && decide (p ≠ q) &&
+  let usePos := isQuadResidueNat p q a
+  let target := if usePos then a else N - a
+  let e := ((p - 1) * (q - 1) + 4) / 8
+  let r := powMod N target e
+  if decide (p % 4 = 3) && decide (q % 4 = 3) && decide (Nat.gcd p q = 1) &&
+      decide (N.sqrt * N.sqrt ≠ N) &&
       decide (0 < a) && decide (a < N) && decide (Nat.gcd a N = 1) &&
-      decide (jacobiSym (a : ℤ) N = 1) then
-    let e := ((p - 1) * (q - 1) + 4) / 8
-    some (if isQuadResidueNat p q a then (true, powMod N a e)
-      else (false, powMod N (N - a % N) e))
+      decide (jacobiSym (a : ℤ) N = 1) && decide (r * r % N = target) then
+    some (usePos, r)
   else
     none
 
@@ -256,12 +302,27 @@ theorem computableInPolyTime_extractKey :
       (by realize_ppt [secretKey, encSecretKey]))
     (.const none)
 
+/-- `extractKeyNat` is symmetric in the factor order `(p, q)`. -/
+theorem extractKeyNat_comm (p q a : ℕ) :
+    extractKeyNat p q a = extractKeyNat q p a := by
+  have hqr : isQuadResidueNat p q a = isQuadResidueNat q p a := Bool.and_comm _ _
+  dsimp only [extractKeyNat]
+  simp only [hqr, mul_comm p q, mul_comm (p - 1) (q - 1), Nat.gcd_comm p q]
+  congr 1
+  rcases decide (p % 4 = 3) <;> rcases decide (q % 4 = 3) <;> rfl
+
 /-- Exact rejection characterization for arithmetic Blum-root extraction `extractKeyNat`. -/
 theorem extractKeyNat_eq_none_iff {p q a : ℕ} :
     extractKeyNat p q a = none ↔
-      ¬ (p % 4 = 3 ∧ q % 4 = 3 ∧ p ≠ q ∧ 0 < a ∧ a < p * q ∧
-        Nat.Coprime a (p * q) ∧ jacobiSym (a : ℤ) (p * q) = 1) := by
-  rw [extractKeyNat, ite_eq_right_iff, Nat.coprime_iff_gcd_eq_one]
+      ¬ (p % 4 = 3 ∧ q % 4 = 3 ∧ Nat.Coprime p q ∧
+        (p * q).sqrt * (p * q).sqrt ≠ p * q ∧ 0 < a ∧ a < p * q ∧
+        Nat.Coprime a (p * q) ∧ jacobiSym (a : ℤ) (p * q) = 1 ∧
+        let usePos := isQuadResidueNat p q a
+        let target := if usePos then a else p * q - a
+        let r := powMod (p * q) target (((p - 1) * (q - 1) + 4) / 8)
+        r * r % (p * q) = target) := by
+  dsimp only [extractKeyNat]
+  rw [ite_eq_right_iff, Nat.coprime_iff_gcd_eq_one, Nat.coprime_iff_gcd_eq_one]
   simp only [reduceCtorEq, imp_false, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
 /-- Exact rejection characterization for word-level Blum-root extraction `extractKey`. -/
@@ -292,14 +353,17 @@ theorem extractKeyNat_correct (d : ModulusDesc) (hblum : IsBlumModulus d.p d.q)
   have ha_pos : 0 < a.val.val := Nat.pos_of_ne_zero fun h => a.ne_zero ((ZMod.val_eq_zero _).mp h)
   have hjac : jacobiSym (a.val.val : ℤ) (d.p * d.q) = 1 :=
     jacobiSymbol_eq_jacobiSym d.p d.q a ▸ (Finset.mem_filter.mp ha).2
-  have hguard :
-      (decide (d.p % 4 = 3) && decide (d.q % 4 = 3) && decide (d.p ≠ d.q) &&
+  have hcop_pq : Nat.gcd d.p d.q = 1 :=
+    Nat.coprime_iff_gcd_eq_one.mp ((Nat.coprime_primes d.prime_p d.prime_q).mpr d.ne_pq)
+  have hbase :
+      (decide (d.p % 4 = 3) && decide (d.q % 4 = 3) && decide (Nat.gcd d.p d.q = 1) &&
+        decide ((d.p * d.q).sqrt * (d.p * d.q).sqrt ≠ d.p * d.q) &&
         decide (0 < a.val.val) && decide (a.val.val < d.p * d.q) &&
         decide (Nat.gcd a.val.val (d.p * d.q) = 1) &&
         decide (jacobiSym (a.val.val : ℤ) (d.p * d.q) = 1)) = true := by
     simp only [Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨⟨⟨⟨⟨hblum.1.2, hblum.2.1.2⟩, d.ne_pq⟩, ha_pos⟩, a.val.val_lt⟩,
-      ZMod.val_coe_unit_coprime a⟩, hjac⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨hblum.1.2, hblum.2.1.2⟩, hcop_pq⟩, mul_primes_not_sq d⟩, ha_pos⟩,
+      a.val.val_lt⟩, ZMod.val_coe_unit_coprime a⟩, hjac⟩
   have heq_qr := isQuadResidueNat_unit_eq d a
   have hpow (u : (ZMod (d.p * d.q))ˣ) :
       powMod (d.p * d.q) u.val.val (((d.p - 1) * (d.q - 1) + 4) / 8) =
@@ -308,23 +372,27 @@ theorem extractKeyNat_correct (d : ModulusDesc) (hblum : IsBlumModulus d.p d.q)
       ← ZMod.val_natCast_of_lt (a := u.val.val ^ _ % _) (Nat.mod_lt _ hposN)]
     congr 1
     rw [ZMod.natCast_mod, Nat.cast_pow, ZMod.natCast_zmod_val, Units.val_pow_eq_pow_val]
+  have hsq_val (u : (ZMod (d.p * d.q))ˣ) (hu : blumSqrt d.p d.q u ^ 2 = u) :
+      (blumSqrt d.p d.q u).val.val * (blumSqrt d.p d.q u).val.val % (d.p * d.q) = u.val.val := by
+    rw [← ZMod.val_mul, ← Units.val_mul, ← pow_two, hu]
   dsimp only
   by_cases hqr : a ∈ quadResidueSet d.p d.q
   · have htest : isQuadResidueNat d.p d.q a.val.val = true :=
       heq_qr.trans (decide_eq_true (Finset.mem_filter.mp hqr).2)
     have hbs := blumSqrt_sq d.p d.q hblum hqr
-    simp only [extractKeyNat, hguard, htest, ↓reduceIte, hpow a, hbs.1, and_self]
+    simp only [extractKeyNat, hbase, htest, ↓reduceIte, hpow a, hsq_val a hbs.1, decide_true,
+      Bool.and_self, hbs.1, and_self]
   · have hnsq : ¬ IsSquare a := fun h => hqr (Finset.mem_filter.mpr ⟨Finset.mem_univ _, h⟩)
     have htest : isQuadResidueNat d.p d.q a.val.val = false := heq_qr.trans (decide_eq_false hnsq)
     have ha_nr : a ∈ positiveNonresidues d.p d.q :=
       (Finset.mem_union.mp ((jacobiPosSet_eq_disjoint_union d.p d.q).1 ▸ ha)).resolve_left hqr
     have hbs := blumSqrt_sq d.p d.q hblum
       (neg_mem_quadResidueSet_of_mem_positiveNonresidues d.p d.q hblum ha_nr)
-    have hval_neg : d.p * d.q - a.val.val % (d.p * d.q) = (-a).val.val := by
+    have hval_neg : d.p * d.q - a.val.val = (-a).val.val := by
       have : NeZero (a.val : ZMod (d.p * d.q)) := ⟨a.ne_zero⟩
-      rw [Units.val_neg, ZMod.val_neg_of_ne_zero, Nat.mod_eq_of_lt a.val.val_lt]
-    simp only [extractKeyNat, hguard, htest, Bool.false_eq_true, ↓reduceIte, hval_neg, hpow (-a),
-      hbs.1, and_self]
+      rw [Units.val_neg, ZMod.val_neg_of_ne_zero]
+    simp only [extractKeyNat, hbase, htest, Bool.false_eq_true, ↓reduceIte, hval_neg, hpow (-a),
+      hsq_val (-a) hbs.1, decide_true, Bool.and_self, hbs.1, and_self]
 
 /-- Sample a unit modulo `p * q` via CRT without clamping non-units to `1` and excluding all four
 square roots of `1` (`r ^ 2 ≡ 1 [MOD p * q]`, in particular `r = 1` and `r = p * q - 1`): draw
@@ -415,7 +483,7 @@ private theorem signedSq_nat_eq (d : ModulusDesc) (usePos : Bool) (u : (ZMod (d.
   rw [hsq]
   cases usePos
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [Units.val_neg, val_neg_unit d (u ^ 2), Nat.mod_eq_of_lt (u ^ 2).val.val_lt]
+    rw [Units.val_neg, val_neg_zmod, Nat.mod_eq_of_lt (u ^ 2).val.val_lt]
   · rfl
 
 private theorem exists_nontrivial_unit_of_mem_support_sampleNontrivialUnit (d : ModulusDesc)
@@ -625,35 +693,68 @@ encryptBitNat N ((N - a % N) % N) t₂)`. -/
   (encryptBitNat N a t₁, encryptBitNat N ((N - a % N) % N) t₂)
 
 /-- Decidable canonical validation of a single-identity Cocks public key `pk = publicKey N a`:
-checks canonical `encProd encNat encNat` framing, odd modulus `1 < N`, residue range
-`0 < a < N`, and coprimality `Nat.gcd a N = 1`. -/
+checks canonical `encProd encNat encNat` framing, odd non-square modulus (`1 < N`, `N % 2 = 1`,
+`N.sqrt * N.sqrt ≠ N`), unit residue range (`0 < a < N`, `Nat.gcd a N = 1`), and `+1` Jacobi
+symbol (`jacobiSym (a : ℤ) N = 1`). -/
 @[expose] def isValidPublicKey (pk : List Bool) : Bool :=
   let N := ofBits (undelimit pk)
   let a := ofBits (dropDelimited pk)
   (pk == publicKey N a) && decide (1 < N) && decide (N % 2 = 1) &&
-    decide (0 < a) && decide (a < N) && decide (Nat.gcd a N = 1)
+    decide (N.sqrt * N.sqrt ≠ N) &&
+    decide (0 < a) && decide (a < N) && decide (Nat.gcd a N = 1) &&
+    decide (jacobiSym (a : ℤ) N = 1)
 
-private theorem isValidPublicKey_publicKey_unit (d : ModulusDesc) (a : (ZMod (d.p * d.q))ˣ) :
+/-- Exact acceptance characterization for canonical public-key validation `isValidPublicKey`. -/
+theorem isValidPublicKey_eq_true_iff {pk : List Bool} :
+    isValidPublicKey pk = true ↔
+      let N := ofBits (undelimit pk)
+      let a := ofBits (dropDelimited pk)
+      pk = publicKey N a ∧ 1 < N ∧ N % 2 = 1 ∧ N.sqrt * N.sqrt ≠ N ∧
+        0 < a ∧ a < N ∧ Nat.Coprime a N ∧ jacobiSym (a : ℤ) N = 1 := by
+  dsimp only [isValidPublicKey]
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Nat.coprime_iff_gcd_eq_one,
+    and_assoc]
+
+/-- Every square modulus `M * M` is rejected by `isValidPublicKey`. -/
+@[simp] theorem isValidPublicKey_publicKey_sq_eq_false (M a : ℕ) :
+    isValidPublicKey (publicKey (M * M) a) = false := by
+  simp only [isValidPublicKey, publicKey, undelimit_encProd, dropDelimited_encProd, ofBits_encNat,
+    Nat.sqrt_eq, ne_eq, not_true_eq_false, decide_false, Bool.and_false, Bool.false_and]
+
+private theorem isValidPublicKey_publicKey_unit (d : ModulusDesc) {a : (ZMod (d.p * d.q))ˣ}
+    (ha : a ∈ jacobiPosSet d.p d.q) :
     isValidPublicKey (publicKey (d.p * d.q) a.val.val) = true := by
   have hpos : 0 < a.val.val := Nat.pos_of_ne_zero fun h => a.ne_zero ((ZMod.val_eq_zero _).mp h)
   have hp_odd := Nat.odd_iff.mp (d.prime_p.odd_of_ne_two (by have := d.two_lt_p; omega))
   have hq_odd := Nat.odd_iff.mp (d.prime_q.odd_of_ne_two (by have := d.two_lt_q; omega))
+  have hjac : jacobiSym (a.val.val : ℤ) (d.p * d.q) = 1 :=
+    jacobiSymbol_eq_jacobiSym d.p d.q a ▸ (Finset.mem_filter.mp ha).2
   simp only [isValidPublicKey, publicKey, undelimit_encProd, dropDelimited_encProd, ofBits_encNat,
     beq_self_eq_true, Bool.and_eq_true, decide_eq_true_eq, true_and]
-  exact ⟨⟨⟨⟨d.one_lt_mul, by rw [Nat.mul_mod, hp_odd, hq_odd]⟩, hpos⟩, a.val.val_lt⟩,
-    ZMod.val_coe_unit_coprime a⟩
+  exact ⟨⟨⟨⟨⟨⟨d.one_lt_mul, by rw [Nat.mul_mod, hp_odd, hq_odd]⟩, mul_primes_not_sq d⟩, hpos⟩,
+    a.val.val_lt⟩, ZMod.val_coe_unit_coprime a⟩, hjac⟩
 
 private theorem computableInPolyTime_isValidPublicKey :
     ComputableInPolyTime isValidPublicKey encBits encBool := by
   have _ := @ComputableInPolyTime.binary_gcd'
+  have hN : ComputableInPolyTime (fun pk : List Bool => ofBits (undelimit pk)) encBits encNat := by
+    realize_ppt
+  have ha : ComputableInPolyTime (fun pk : List Bool => ofBits (dropDelimited pk))
+      encBits encNat := by
+    realize_ppt
+  have _ : ComputableInPolyTime
+      (fun pk : List Bool => jacobiSym (ofBits (dropDelimited pk) : ℤ) (ofBits (undelimit pk)))
+      encBits encIntBin :=
+    ComputableInPolyTime.binary_jacobiSym' ha hN
   realize_ppt [isValidPublicKey, publicKey]
 
 attribute [local fun_prop] computableInPolyTime_isValidPublicKey
 
 /-- Probabilistic Cocks 1-bit encryption under `pk = publicKey N a`: validate canonical public-key
-framing and unit-residue range via `isValidPublicKey pk`, sample two independent optional masks
-`t₁, t₂ ← sampleJacobiSign m n N`, and return `encProd encNat encNat (encryptPairNat N a t₁ t₂)`
-when both trials succeed, failing closed to `[]` on invalid keys or trial exhaustion. -/
+framing, odd non-square modulus, unit-residue range, and `+1` Jacobi symbol via
+`isValidPublicKey pk`, sample two independent optional masks `t₁, t₂ ← sampleJacobiSign m n N`, and
+return `encProd encNat encNat (encryptPairNat N a t₁ t₂)` when both trials succeed, failing closed
+to `[]` on invalid keys or trial exhaustion. -/
 @[expose] noncomputable def encrypt (n : ℕ) (pk : List Bool) (m : Bool) : ProbComp (List Bool) :=
   if isValidPublicKey pk then do
     let N := ofBits (undelimit pk)
@@ -684,9 +785,9 @@ private theorem isValidSecretKey_secretKey_unit (d : ModulusDesc) (usePos : Bool
   have hpos : 0 < r.val.val := Nat.pos_of_ne_zero fun h => r.ne_zero ((ZMod.val_eq_zero _).mp h)
   have hp_odd := Nat.odd_iff.mp (d.prime_p.odd_of_ne_two (by have := d.two_lt_p; omega))
   have hq_odd := Nat.odd_iff.mp (d.prime_q.odd_of_ne_two (by have := d.two_lt_q; omega))
-  have hbool : (encBool usePos == [true]) = usePos := by cases usePos <;> rfl
   simp only [isValidSecretKey, secretKey, encSecretKey, undelimit_encProd, dropDelimited_encProd,
-    ofBits_encNat, hbool, beq_self_eq_true, Bool.and_eq_true, decide_eq_true_eq, true_and]
+    ofBits_encNat, encBool_beq_true, beq_self_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+    true_and]
   exact ⟨⟨⟨⟨d.one_lt_mul, by rw [Nat.mul_mod, hp_odd, hq_odd]⟩, hpos⟩, r.val.val_lt⟩,
     ZMod.val_coe_unit_coprime r⟩
 
@@ -846,20 +947,276 @@ theorem computableInPolyTime_decryptWord :
 
 /-! ### Ideal encryption closeness and CRT-boundary decryption-error analysis -/
 
-/-- When `t : (ZMod (d.p * d.q))ˣ`, `encryptBitNat` computes `(encryptBit a t.val).val`. -/
-theorem encryptBitNat_eq_encryptBit_val (d : ModulusDesc) (a : ZMod (d.p * d.q))
-    (t : (ZMod (d.p * d.q))ˣ) :
-    encryptBitNat (d.p * d.q) a.val t.val.val = (encryptBit a t).val := by
-  have hpos : 0 < d.p * d.q := Nat.pos_of_ne_zero (NeZero.ne (d.p * d.q))
-  have hinv : (BinaryGcd.modInv t.val.val (d.p * d.q) : ZMod (d.p * d.q)) =
-      (t⁻¹ : (ZMod (d.p * d.q))ˣ) := by
+private theorem exists_jacobi_neg_of_coprime_prime {p K : ℕ} (hp : p.Prime) (hp2 : 2 < p)
+    (hK : 0 < K) (hcop : p.Coprime K) :
+    ∃ t < p * K, t.Coprime (p * K) ∧ jacobiSym (t : ℤ) (p * K) = -1 := by
+  have ⟨_, _, _⟩ : Fact p.Prime ∧ NeZero p ∧ NeZero K := ⟨⟨hp⟩, ⟨hp.ne_zero⟩, ⟨hK.ne'⟩⟩
+  have hs := (ZMod.card_units_eq_totient p).trans (Nat.totient_prime hp) ▸
+    two_mul_card_squares_units p hp2
+  obtain ⟨u, hu⟩ := Finset.card_pos.mp ((card_nonsquares_units p hp2).symm ▸
+    (by omega : 0 < (Finset.univ.filter fun u : (ZMod p)ˣ => IsSquare u).card))
+  let v := (unitsChineseRemainder hcop).symm (u, 1)
+  have hv1 : ((v.val.val : ℤ) : ZMod p) = (u : ZMod p) := by
+    rw [Int.cast_natCast, natCast_val_eq_unitsChineseRemainder_fst hcop v,
+      MulEquiv.apply_symm_apply]
+  have hjK : jacobiSym (v.val.val : ℤ) K = 1 := by
+    rcases Nat.eq_or_lt_of_le (Nat.one_le_iff_ne_zero.mpr hK.ne') with h1 | hK1
+    · exact h1 ▸ jacobiSym.one_right (v.val.val : ℤ)
+    · have : Fact (1 < K) := ⟨hK1⟩
+      rw [jacobiSym.mod_left, ← Int.natCast_emod, ← ZMod.val_natCast K,
+        natCast_val_eq_unitsChineseRemainder_snd hcop v, MulEquiv.apply_symm_apply,
+        Units.val_one, ZMod.val_one, Nat.cast_one, jacobiSym.one_left]
+  refine ⟨v.val.val, v.val.val_lt, ZMod.val_coe_unit_coprime v, ?_⟩
+  rw [jacobiSym.mul_right, ZMod.nonsquare_iff_jacobiSym_eq_neg_one.mpr
+    (hv1 ▸ Units.isSquare_coe_iff.not.mpr (Finset.mem_filter.mp hu).2), hjK, mul_one]
+
+private theorem exists_jacobi_neg_of_sq_mul {p M t₀ : ℕ} (hp : p.Prime) (hp2 : 2 < p)
+    (hM : 0 < M) (ht₀ : t₀ < M) (hcop : t₀.Coprime M) (hjac : jacobiSym (t₀ : ℤ) M = -1) :
+    ∃ t < p * (p * M), t.Coprime (p * (p * M)) ∧ jacobiSym (t : ℤ) (p * (p * M)) = -1 := by
+  let t := if p ∣ t₀ then t₀ + M else t₀
+  have htM : t % M = t₀ := by
+    by_cases hd : p ∣ t₀ <;> simp only [t, hd, ↓reduceIte, Nat.add_mod_right, Nat.mod_eq_of_lt ht₀]
+  have hcopP : t.Coprime p := (hp.coprime_iff_not_dvd.mpr <| by
+    by_cases hd : p ∣ t₀ <;> simp only [t, hd, ↓reduceIte]
+    · exact fun h => hp.not_dvd_one (hcop.gcd_eq_one ▸ Nat.dvd_gcd hd ((Nat.dvd_add_right hd).mp h))
+    · exact not_false).symm
+  have h9 : 9 * M ≤ p * (p * M) := (mul_assoc p p M).symm ▸ Nat.mul_le_mul_right M (by nlinarith)
+  refine ⟨t, by by_cases hd : p ∣ t₀ <;> simp only [t, hd, ↓reduceIte] <;> omega,
+    hcopP.mul_right (hcopP.mul_right (Nat.coprime_iff_gcd_eq_one.mpr
+      (by rw [Nat.gcd_comm, Nat.gcd_rec, htM, hcop.gcd_eq_one]))), ?_⟩
+  rw [jacobiSym.mul_right' _ hp.ne_zero (Nat.mul_ne_zero hp.ne_zero hM.ne'),
+    jacobiSym.mul_right' _ hp.ne_zero hM.ne', ← mul_assoc, ← sq,
+    jacobiSym.sq_one ((Int.gcd_natCast_natCast t p).trans hcopP), one_mul,
+    jacobiSym.mod_left, ← Int.natCast_emod, htM, hjac]
+
+/-- Every odd non-square modulus `N` (`N % 2 = 1`, `N.sqrt * N.sqrt ≠ N`) admits a coprime
+residue `t < N` with `jacobiSym (t : ℤ) N = -1`. -/
+theorem exists_coprime_jacobiSym_neg_one_of_not_sq {N : ℕ}
+    (hodd : N % 2 = 1) (hnsq : N.sqrt * N.sqrt ≠ N) :
+    ∃ t < N, t.Coprime N ∧ jacobiSym (t : ℤ) N = -1 := by
+  induction N using Nat.strongRecOn with | ind N ih =>
+  have hN1 : 1 < N := lt_of_le_of_ne (by omega) fun h =>
+    absurd (h ▸ (by decide : (1 : ℕ).sqrt * (1 : ℕ).sqrt = 1)) hnsq
+  let p := N.minFac
+  have hp : p.Prime := Nat.minFac_prime (Nat.ne_of_gt hN1)
+  have hN : p * (N / p) = N := Nat.mul_div_cancel' (Nat.minFac_dvd N)
+  have hp2 : 2 < p := lt_of_le_of_ne hp.two_le
+    ((Nat.odd_iff.mpr hodd).ne_two_of_dvd_nat (Nat.minFac_dvd N)).symm
+  by_cases hpK : p ∣ N / p
+  · obtain ⟨M, hM⟩ := hpK
+    rw [hM] at hN
+    have hM0 : 0 < M := Nat.pos_of_ne_zero fun h0 =>
+      absurd (by simp only [← hN, h0, mul_zero] : N = 0) (by omega)
+    have hModd : M % 2 = 1 :=
+      Nat.odd_iff.mp (Nat.odd_mul.mp (Nat.odd_mul.mp (hN ▸ Nat.odd_iff.mpr hodd)).2).2
+    have hMnsq : M.sqrt * M.sqrt ≠ M := fun h => hnsq (by
+      rw [show N = (p * M.sqrt) * (p * M.sqrt) by linear_combination hN.symm - p * p * h,
+        Nat.sqrt_eq])
+    have h9 : 9 * M ≤ N := hN ▸ (mul_assoc p p M).symm ▸ Nat.mul_le_mul_right M (by nlinarith)
+    obtain ⟨t₀, ht₀, hcop₀, hjac₀⟩ := ih M (by omega) hModd hMnsq
+    simpa only [hN] using exists_jacobi_neg_of_sq_mul hp hp2 hM0 ht₀ hcop₀ hjac₀
+  · have hK0 : 0 < N / p := by nlinarith
+    simpa only [hN] using
+      exists_jacobi_neg_of_coprime_prime hp hp2 hK0 (hp.coprime_iff_not_dvd.mpr hpK)
+
+/-- Every residue `t` satisfying `isJacobiSign N m t = true` appears as `some t` in the support of
+`sampleJacobiSign m n N` at every security parameter `n`. -/
+theorem some_mem_support_sampleJacobiSign {m : Bool} {N t : ℕ}
+    (hpred : isJacobiSign N m t = true) (n : ℕ) :
+    some t ∈ (ProbComp.eval (sampleJacobiSign m n N)).support := by
+  have ht : t < N := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hpred).1).1 |>
+    of_decide_eq_true
+  have ht_pow : t < 2 ^ (encNat N).length := by
+    rw [encNat_apply, Nat.size_eq_bits_len]
+    exact lt_trans ht (Nat.lt_size_self N)
+  have hsingle : some t ∈
+      (natPredRejectionSpec (encNat N).length (isJacobiSign N m)).singleLaw.support := by
+    change some t ∈ ((BitString.uniformList (encNat N).length).map
+      ((fun v => if isJacobiSign N m v then some v else none) ∘ BitString.binaryValue)).support
+    rw [← PMF.map_comp, BitString.uniformList_binaryValue, PMF.map_comp, PMF.mem_support_map_iff]
+    exact ⟨⟨t, ht_pow⟩, PMF.mem_support_uniformOfFintype _,
+      by simp only [Function.comp_apply, hpred, ↓reduceIte]⟩
+  rw [sampleJacobiSign, ProbComp.eval_sampleSeededTrials,
+    show 6 * (n + 1) = (6 * n + 5) + 1 by omega, BlockRejectionSpec.runTrials_succ,
+    PMF.mem_support_bind_iff]
+  exact ⟨some t, hsingle, by simp only [PMF.mem_support_pure_iff]⟩
+
+/-- For every valid public key (`isValidPublicKey pk = true`), plaintext bit `m`, and security
+parameter `n`, `encrypt n pk m` has at least one non-empty ciphertext in its support (so
+`ProbComp.eval (encrypt n pk m) ≠ PMF.pure []` for both `m = false` and `m = true`). -/
+theorem exists_ne_nil_mem_support_encrypt_of_isValidPublicKey {pk : List Bool}
+    (hpk : isValidPublicKey pk = true) (n : ℕ) (m : Bool) :
+    ∃ ct ∈ (ProbComp.eval (encrypt n pk m)).support, ct ≠ [] := by
+  obtain ⟨_, hN1, hodd, hnsq, _, _, _, _⟩ := isValidPublicKey_eq_true_iff.mp hpk
+  set N := ofBits (undelimit pk)
+  set a := ofBits (dropDelimited pk)
+  have hex : ∃ t, isJacobiSign N m t = true := by
+    cases m
+    · refine ⟨1, ?_⟩
+      simp only [isJacobiSign, expectedSign, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+        decide_eq_true_eq]
+      exact ⟨⟨hN1, Nat.gcd_one_left N⟩, jacobiSym.one_left N⟩
+    · obtain ⟨t, ht_lt, ht_cop, ht_jac⟩ :=
+        exists_coprime_jacobiSym_neg_one_of_not_sq hodd hnsq
+      refine ⟨t, ?_⟩
+      simp only [isJacobiSign, expectedSign, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨ht_lt, ht_cop⟩, ht_jac⟩
+  obtain ⟨t, ht_pred⟩ := hex
+  have hsupp := some_mem_support_sampleJacobiSign ht_pred n
+  refine ⟨encProd encNat encNat (encryptPairNat N a t t), ?_, ?_⟩
+  · simp only [encrypt, hpk, ↓reduceIte, ProbComp.eval_bind, PMF.mem_support_bind_iff]
+    refine ⟨some t, hsupp, some t, hsupp, ?_⟩
+    simp only [Option.isSome_some, Bool.and_self, ↓reduceIte, Option.getD_some,
+      ProbComp.eval_pure, PMF.mem_support_pure_iff]
+    rfl
+  · intro hnil
+    have hlen := congrArg List.length hnil
+    simp only [length_encProd, List.length_nil] at hlen
+    omega
+
+private theorem encryptBitNat_eq_encryptBit_val_zmod {N : ℕ} [NeZero N] (a : ZMod N)
+    (t : (ZMod N)ˣ) :
+    encryptBitNat N a.val t.val.val = (encryptBit a t).val := by
+  have hpos : 0 < N := Nat.pos_of_ne_zero (NeZero.ne N)
+  have hinv : (BinaryGcd.modInv t.val.val N : ZMod N) = (t⁻¹ : (ZMod N)ˣ) := by
     rw [BinaryGcd.modInv_eq_zmod_inv_val hpos (ZMod.val_coe_unit_coprime t),
       ZMod.natCast_zmod_val, ZMod.natCast_zmod_val,
-      ZMod.inv_eq_of_mul_eq_one (d.p * d.q) t.val ↑t⁻¹ (Units.mul_inv t)]
+      ZMod.inv_eq_of_mul_eq_one N t.val ↑t⁻¹ (Units.mul_inv t)]
   rw [encryptBitNat, ← ZMod.val_natCast_of_lt (a := (t.val.val + _) % _) (Nat.mod_lt _ hpos)]
   congr 1
   simp only [ZMod.natCast_mod, Nat.cast_add, Nat.cast_mul, ZMod.natCast_zmod_val, hinv,
     encryptBit]
+
+/-- When `t : (ZMod (d.p * d.q))ˣ`, `encryptBitNat` computes `(encryptBit a t.val).val`. -/
+theorem encryptBitNat_eq_encryptBit_val (d : ModulusDesc) (a : ZMod (d.p * d.q))
+    (t : (ZMod (d.p * d.q))ˣ) :
+    encryptBitNat (d.p * d.q) a.val t.val.val = (encryptBit a t).val :=
+  encryptBitNat_eq_encryptBit_val_zmod a t
+
+/-- Over any `N, a, r : ℕ` and `usePos : Bool` satisfying
+`(r : ZMod N) ^ 2 = if usePos then (a : ZMod N) else -(a : ZMod N)`, every ciphertext in
+`(ProbComp.eval (encrypt n (publicKey N a) m)).support` either decrypts under
+`secretKey N usePos r` to `some m` or rejects with `none` (never flipping `m` to `some (!m)`). -/
+theorem decrypt_encrypt_ne_some_not_of_sq_eq {N a r : ℕ} {usePos : Bool}
+    (hrSq : (r : ZMod N) ^ 2 = if usePos then (a : ZMod N) else -(a : ZMod N))
+    (n : ℕ) (m : Bool) {ct : List Bool}
+    (hct : ct ∈ (ProbComp.eval (encrypt n (publicKey N a) m)).support) :
+    decrypt (secretKey N usePos r) ct ≠ some (!m) := by
+  intro hdec
+  have hne_nil : ct ≠ [] := by
+    rintro rfl
+    simp only [decrypt, show ([] == encProd encNat encNat (ofBits (undelimit []),
+      ofBits (dropDelimited []))) = false from rfl, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at hdec
+  unfold encrypt at hct
+  split_ifs at hct with hpk
+  · have hval := isValidPublicKey_eq_true_iff.mp hpk
+    simp only [publicKey, undelimit_encProd, dropDelimited_encProd, ofBits_encNat,
+      ProbComp.eval_bind, PMF.mem_support_bind_iff] at hval hct
+    obtain ⟨-, hN1, -, -, -, haN, -, -⟩ := hval
+    have : NeZero N := ⟨Nat.ne_zero_of_lt hN1⟩
+    obtain ⟨t₁, ht₁, t₂, ht₂, hbody⟩ := hct
+    split_ifs at hbody with hsome
+    · obtain ⟨⟨u₁, rfl⟩, ⟨u₂, rfl⟩⟩ := ((Bool.and_eq_true _ _).mp hsome).imp
+        Option.isSome_iff_exists.mp Option.isSome_iff_exists.mp
+      simp only [Option.getD_some, ProbComp.eval_pure, PMF.mem_support_pure_iff] at hbody
+      subst hbody
+      let u := if usePos then u₁ else u₂
+      have hu : isJacobiSign N m u = true :=
+        isJacobiSign_of_some_mem_support_sampleJacobiSign
+          (by cases usePos <;> dsimp only [u] <;> assumption)
+      simp only [isJacobiSign, Bool.and_eq_true, decide_eq_true_eq] at hu
+      let tUnit : (ZMod N)ˣ := ZMod.unitOfCoprime u (Nat.coprime_iff_gcd_eq_one.mpr hu.1.2)
+      have ht_val : tUnit.val.val = u := by
+        rw [ZMod.coe_unitOfCoprime, ZMod.val_natCast_of_lt hu.1.1]
+      let targetZ : ZMod N := if usePos then (a : ZMod N) else -(a : ZMod N)
+      have hc_sel : (if usePos then encryptBitNat N a u₁
+          else encryptBitNat N ((N - a % N) % N) u₂) = (encryptBit targetZ tUnit).val := by
+        rw [← encryptBitNat_eq_encryptBit_val_zmod targetZ tUnit, ht_val]
+        cases usePos <;> simp only [targetZ, u, Bool.false_eq_true, ↓reduceIte, val_neg_zmod,
+          ZMod.val_natCast_of_lt haN]
+      dsimp only [decrypt] at hdec
+      simp only [secretKey, encSecretKey, encryptPairNat, undelimit_encProd, dropDelimited_encProd,
+        ofBits_encNat, encBool_beq_true, hc_sel] at hdec
+      split_ifs at hdec with hg
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
+      have hs_eq := val_add_two_mul_mod (encryptBit targetZ tUnit) r
+      have hs_unit : IsUnit (1 + (r : ZMod N) * (tUnit⁻¹ : (ZMod N)ˣ)) := by
+        have hu_s : IsUnit (encryptBit targetZ tUnit + 2 * (r : ZMod N)) := by
+          rw [← ZMod.natCast_zmod_val (encryptBit targetZ tUnit + 2 * (r : ZMod N)), ← hs_eq,
+            ZMod.isUnit_iff_coprime]
+          exact Nat.coprime_iff_gcd_eq_one.mpr hg.2
+        rw [encryptBit_add_two_mul hrSq] at hu_s
+        exact (isUnit_pow_iff (by decide : 2 ≠ 0)).mp (isUnit_of_mul_isUnit_right hu_s)
+      rw [hs_eq, jacobiSym_encryptBit_add hrSq hs_unit, ht_val, hu.2] at hdec
+      cases m <;> exact absurd (Option.some.inj hdec) (by decide)
+    · simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hbody
+      exact hne_nil hbody
+  · simp only [ProbComp.eval_pure, PMF.mem_support_pure_iff] at hct
+    exact hne_nil hct
+
+/-- Universal soundness of `extractKeyNat` (independent of factor primality): whenever
+`extractKeyNat p q a = some (usePos, r)`, `publicKey (p * q) a` passes `isValidPublicKey`,
+`secretKey (p * q) usePos r` passes `isValidSecretKey`, `(r : ZMod (p * q)) ^ 2` equals
+`if usePos then a else -a`, and every ciphertext in `(ProbComp.eval (encrypt n (publicKey
+(p * q) a) m)).support` either decrypts to `some m` or rejects with `none` (never flipping `m`
+to `some (!m)`). -/
+theorem extractKeyNat_sound {p q a : ℕ} {usePos : Bool} {r : ℕ}
+    (hext : extractKeyNat p q a = some (usePos, r)) :
+    isValidPublicKey (publicKey (p * q) a) = true ∧
+    isValidSecretKey (secretKey (p * q) usePos r) = true ∧
+    ((r : ZMod (p * q)) ^ 2 =
+      if usePos then (a : ZMod (p * q)) else -(a : ZMod (p * q))) ∧
+    ∀ (n : ℕ) (m : Bool) {ct : List Bool},
+      ct ∈ (ProbComp.eval (encrypt n (publicKey (p * q) a) m)).support →
+      decrypt (secretKey (p * q) usePos r) ct ≠ some (!m) := by
+  have hne : extractKeyNat p q a ≠ none := fun hn => Option.some_ne_none _ (hext.symm.trans hn)
+  obtain ⟨hp4, hq4, _, hnsq, ha0, haN, hcopA, hjac, hroot⟩ :=
+    not_not.mp (mt extractKeyNat_eq_none_iff.mpr hne)
+  dsimp only at hroot
+  have hite : ∀ {α : Type} (c : Bool) (x y : α),
+      (if c then some x else none) = some y → x = y := by
+    rintro _ (_ | _) _ _ h
+    · simp only [Bool.false_eq_true, ↓reduceIte, reduceCtorEq] at h
+    · exact Option.some.inj h
+  obtain ⟨huse, hr_def⟩ := Prod.mk.inj (hite _ _ _ hext)
+  rw [huse] at hr_def hroot
+  rw [hr_def] at hroot
+  set N := p * q
+  have hN1 : 1 < N := by nlinarith
+  have hp2 : p % 2 = 1 := by omega
+  have hq2 : q % 2 = 1 := by omega
+  have hodd : N % 2 = 1 := by
+    dsimp only [N]
+    rw [Nat.mul_mod, hp2, hq2]
+  have hrSq : (r : ZMod N) ^ 2 = if usePos then (a : ZMod N) else -(a : ZMod N) := by
+    have hcast := congrArg (fun k : ℕ => (k : ZMod N)) hroot
+    rw [ZMod.natCast_mod, Nat.cast_mul, ← pow_two] at hcast
+    refine hcast.trans ?_
+    cases usePos
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [Nat.cast_sub haN.le, ZMod.natCast_self, zero_sub]
+    · rfl
+  have hr_cop : r.Coprime N := (ZMod.isUnit_iff_coprime r N).mp <|
+    (isUnit_pow_iff (by decide : 2 ≠ 0)).mp <| by
+      rw [hrSq]
+      cases usePos
+      · exact ((ZMod.isUnit_iff_coprime a N).mpr hcopA).neg
+      · exact (ZMod.isUnit_iff_coprime a N).mpr hcopA
+  have hr_lt : r < N := by
+    rw [← hr_def, powMod_of_ne_zero (Nat.ne_zero_of_lt hN1)]
+    exact Nat.mod_lt _ (Nat.zero_lt_of_lt hN1)
+  have hr_pos : 0 < r := Nat.pos_of_ne_zero fun h0 => by
+    rw [h0, Nat.coprime_zero_left] at hr_cop
+    omega
+  refine ⟨?_, ?_, hrSq, decrypt_encrypt_ne_some_not_of_sq_eq hrSq⟩
+  · simp only [isValidPublicKey, publicKey, undelimit_encProd, dropDelimited_encProd, ofBits_encNat,
+      beq_self_eq_true, Bool.and_eq_true, decide_eq_true_eq, true_and]
+    exact ⟨⟨⟨⟨⟨⟨hN1, hodd⟩, hnsq⟩, ha0⟩, haN⟩, hcopA.gcd_eq_one⟩, hjac⟩
+  · simp only [isValidSecretKey, secretKey, encSecretKey, undelimit_encProd, dropDelimited_encProd,
+      ofBits_encNat, encBool_beq_true, beq_self_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+      true_and]
+    exact ⟨⟨⟨⟨hN1, hodd⟩, hr_pos⟩, hr_lt⟩, hr_cop.gcd_eq_one⟩
 
 private theorem closeTo_encryptBitNat_idealEncryptBit (d : ModulusDesc) (m : Bool) (n : ℕ)
     (x : ZMod (d.p * d.q)) :
@@ -916,18 +1273,45 @@ private theorem closeTo_sampleJacobiSign_pair (d : ModulusDesc)
     CloseTo.bind (closeTo_encryptBitNat_idealEncryptBit d m₁ n x₁) fun c₁ _ =>
       (closeTo_encryptBitNat_idealEncryptBit d m₂ n x₂).map (encryptPairOpt c₁)
 
+/-- Over a Blum modulus `d`, any unit `a` satisfying `r ^ 2 = if usePos then a else -a` lies in
+`jacobiPosSet d.p d.q`. -/
+theorem mem_jacobiPosSet_of_isBlumModulus_of_sq_eq (d : ModulusDesc)
+    (hblum : IsBlumModulus d.p d.q) (usePos : Bool)
+    {a : (ZMod (d.p * d.q))ˣ} {r : ZMod (d.p * d.q)}
+    (hr : r ^ 2 = if usePos then (a : ZMod (d.p * d.q)) else -a) :
+    a ∈ jacobiPosSet d.p d.q := by
+  have hr_unit : IsUnit r := (isUnit_pow_iff (by decide : 2 ≠ 0)).mp <| by
+    rw [hr]; cases usePos
+    · exact a.isUnit.neg
+    · exact a.isUnit
+  have hsq : hr_unit.unit ^ 2 ∈ quadResidueSet d.p d.q :=
+    Finset.mem_filter.mpr ⟨Finset.mem_univ _, ⟨hr_unit.unit, pow_two _⟩⟩
+  cases usePos
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hr
+    have ha_eq : a = -(hr_unit.unit ^ 2) := Units.ext <| by
+      rw [Units.val_neg, Units.val_pow_eq_pow_val, IsUnit.unit_spec, hr, neg_neg]
+    rw [ha_eq]
+    exact (jacobiPosSet_eq_disjoint_union d.p d.q).1 ▸ Finset.mem_union_right _
+      (neg_mem_positiveNonresidues_of_mem_quadResidueSet d.p d.q hblum hsq)
+  · simp only [↓reduceIte] at hr
+    have ha_eq : a = hr_unit.unit ^ 2 := Units.ext <| by
+      rw [Units.val_pow_eq_pow_val, IsUnit.unit_spec, hr]
+    rw [ha_eq]
+    exact quadResidueSet_subset_jacobiPosSet d.p d.q hsq
+
 /-- Replacing probabilistic `encrypt n (publicKey N a.val.val) m` by the ideal law
-`idealEncryptPair d a.val m` changes distributions by at most `1 / 2 ^ n` in `CloseTo`. -/
-theorem closeTo_encrypt_idealEncrypt (d : ModulusDesc) (a : (ZMod (d.p * d.q))ˣ)
-    (m : Bool) (n : ℕ) :
+`idealEncryptPair d a.val m` changes distributions by at most `1 / 2 ^ n` in `CloseTo` whenever
+`a ∈ jacobiPosSet d.p d.q`. -/
+theorem closeTo_encrypt_idealEncrypt (d : ModulusDesc) {a : (ZMod (d.p * d.q))ˣ}
+    (ha : a ∈ jacobiPosSet d.p d.q) (m : Bool) (n : ℕ) :
     CloseTo (ProbComp.eval (encrypt n (publicKey (d.p * d.q) a.val.val) m))
       ((idealEncryptPair d a.val m).map fun p => encProd encNat encNat (p.1.val, p.2.val))
       ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   let finish : Option (ℕ × ℕ) → List Bool := fun o => o.elim [] (encProd encNat encNat)
   have hmap := (closeTo_sampleJacobiSign_pair d m m n a.val (-a.val)).map finish
-  rw [encrypt, isValidPublicKey_publicKey_unit]
+  rw [encrypt, isValidPublicKey_publicKey_unit d ha]
   simpa only [↓reduceIte, encryptPairNat, publicKey, undelimit_encProd, dropDelimited_encProd,
-    ofBits_encNat, ← val_neg_unit d a, idealEncryptPair, finish, pmf_norm, PMF.map,
+    ofBits_encNat, ← val_neg_zmod a.val, idealEncryptPair, finish, pmf_norm, PMF.map,
     PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, Function.comp_def, Option.elim_some,
     apply_ite ProbComp.eval, ProbComp.eval_pure, ← apply_ite PMF.pure,
     ite_isSome_eq_elim_encryptPairOpt (encryptBitNat (d.p * d.q) a.val.val)
@@ -942,7 +1326,6 @@ private theorem decrypt_branch_of_unit (d : ModulusDesc) (usePos : Bool)
     decrypt (secretKey (d.p * d.q) usePos r.val)
       (encProd encNat encNat (if usePos then ((encryptBit (a : ZMod (d.p * d.q)) t).val, other)
         else (other, (encryptBit (-(a : ZMod (d.p * d.q))) t).val))) = some m := by
-  have hpos : 0 < d.p * d.q := Nat.pos_of_ne_zero (NeZero.ne (d.p * d.q))
   have hr_unit : IsUnit r := (isUnit_pow_iff (by decide : 2 ≠ 0)).mp <| by
     rw [hr]
     cases usePos
@@ -950,13 +1333,10 @@ private theorem decrypt_branch_of_unit (d : ModulusDesc) (usePos : Bool)
     · exact a.isUnit
   have hvsk : isValidSecretKey (secretKey (d.p * d.q) usePos r.val) = true := by
     simpa only [IsUnit.unit_spec] using isValidSecretKey_secretKey_unit d usePos hr_unit.unit
-  have hbool : (encBool usePos == [true]) = usePos := by cases usePos <;> rfl
   let target : ZMod (d.p * d.q) := if usePos then (a : ZMod (d.p * d.q)) else -a
   have hval_eq : (((encryptBit target t).val + 2 * r.val) % (d.p * d.q)) =
       (encryptBit target t + 2 * r).val := by
-    rw [← ZMod.val_natCast_of_lt (Nat.mod_lt _ hpos)]
-    simp only [ZMod.natCast_mod, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat,
-      ZMod.natCast_zmod_val]
+    simpa only [ZMod.natCast_zmod_val] using val_add_two_mul_mod (encryptBit target t) r.val
   have hcop : (encryptBit target t + 2 * r).val.gcd (d.p * d.q) = 1 := by
     rw [← Nat.coprime_iff_gcd_eq_one, ← ZMod.isUnit_iff_coprime, ZMod.natCast_zmod_val,
       encryptBit_add_two_mul hr]
@@ -967,7 +1347,7 @@ private theorem decrypt_branch_of_unit (d : ModulusDesc) (usePos : Bool)
   simp only [decrypt, hvsk, Bool.true_and]
   cases usePos <;>
     simp only [secretKey, encSecretKey, Bool.false_eq_true, ↓reduceIte, undelimit_encProd,
-      dropDelimited_encProd, ofBits_encNat, hbool, beq_self_eq_true,
+      dropDelimited_encProd, ofBits_encNat, encBool_beq_true, beq_self_eq_true,
       decide_eq_true (ZMod.val_lt _), decide_eq_true hother, Bool.and_self] <;>
     simp only [target, Bool.false_eq_true, ↓reduceIte] at hval_eq hcop hjac <;>
     simp only [hval_eq, hcop, hjac, decide_true, Bool.and_self, ↓reduceIte]
@@ -1127,15 +1507,16 @@ private theorem toOuterMeasure_decrypt_idealEncryptPair_ne_le (d : ModulusDesc) 
       Subtype.val_injective.injOn).trans (card_nonunit_one_add_mul_inv_le d r)
 
 /-- Probabilistic Cocks 1-bit encryption fails decryption with probability at most `9 / 2 ^ n`
-when `n ≤ d.p.size ∧ n ≤ d.q.size` and `r ^ 2 = if usePos then a else -a`. -/
+when `a ∈ jacobiPosSet d.p d.q`, `n ≤ d.p.size ∧ n ≤ d.q.size`, and
+`r ^ 2 = if usePos then a else -a`. -/
 theorem toOuterMeasure_decrypt_encrypt_ne_le (d : ModulusDesc) (usePos : Bool)
-    {a : (ZMod (d.p * d.q))ˣ} {r : ZMod (d.p * d.q)}
+    {a : (ZMod (d.p * d.q))ˣ} (ha : a ∈ jacobiPosSet d.p d.q) {r : ZMod (d.p * d.q)}
     (hr : r ^ 2 = if usePos then (a : ZMod (d.p * d.q)) else -a) (m : Bool) (n : ℕ)
     (hsize : n ≤ d.p.size ∧ n ≤ d.q.size) :
     (ProbComp.eval (encrypt n (publicKey (d.p * d.q) a.val.val) m)).toOuterMeasure
         {ct | decrypt (secretKey (d.p * d.q) usePos r.val) ct ≠ some m} ≤
       ((9 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
-  have hclose := closeTo_encrypt_idealEncrypt d a m n
+  have hclose := closeTo_encrypt_idealEncrypt d ha m n
     {ct | decrypt (secretKey (d.p * d.q) usePos r.val) ct ≠ some m}
   have hideal := toOuterMeasure_decrypt_idealEncryptPair_ne_le d usePos hr m n hsize
   have hadd : ((8 / 2 ^ n : ℝ≥0) : ℝ≥0∞) + ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) =
@@ -1168,11 +1549,12 @@ theorem exists_keyGen_support {gen : ℕ → ProbComp ModulusDesc} {n : ℕ}
   refine ⟨d, hd, usePos, rUnit, aUnit, hnt, rfl, hrSq, ?_⟩
   rw [← haVal, ← hrVal]
 
-/-- Over any key pair `(pk, sk)` in the support of `keyGen gen n` arising from moduli whose prime
-factors each have at least `n` bits (`n ≤ d.p.size ∧ n ≤ d.q.size`, so `N = d.p * d.q` has at least
-`2 * n - 1` bits for `n ≥ 1`), `encrypt n pk m` fails decryption under `sk` with probability at
-most `9 / 2 ^ n`. -/
+/-- Over any key pair `(pk, sk)` in the support of `keyGen gen n` arising from Blum moduli whose
+prime factors each have at least `n` bits (`n ≤ d.p.size ∧ n ≤ d.q.size`, so `N = d.p * d.q` has at
+least `2 * n - 1` bits for `n ≥ 1`), `encrypt n pk m` fails decryption under `sk` with probability
+at most `9 / 2 ^ n`. -/
 theorem toOuterMeasure_decrypt_encrypt_keyGen_ne_le {gen : ℕ → ProbComp ModulusDesc} {n : ℕ}
+    (hblum : ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
     (hsize : ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     {keys : List Bool × List Bool} (hkeys : keys ∈ (ProbComp.eval (keyGen gen n)).support)
     (m : Bool) :
@@ -1180,7 +1562,9 @@ theorem toOuterMeasure_decrypt_encrypt_keyGen_ne_le {gen : ℕ → ProbComp Modu
       ((9 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   obtain ⟨d, hd, usePos, rUnit, aUnit, -, -, hrSq, rfl⟩ := exists_keyGen_support hkeys
   dsimp only
-  exact toOuterMeasure_decrypt_encrypt_ne_le d usePos (r := rUnit.val) hrSq m n (hsize d hd)
+  exact toOuterMeasure_decrypt_encrypt_ne_le d usePos
+    (mem_jacobiPosSet_of_isBlumModulus_of_sq_eq d (hblum d hd) usePos hrSq)
+    (r := rUnit.val) hrSq m n (hsize d hd)
 
 /-- Extracted-key decryption error bound: for any Blum modulus `d` whose prime factors each have at
 least `n` bits (`n ≤ d.p.size ∧ n ≤ d.q.size`, so `N = d.p * d.q` has at least `2 * n - 1` bits for
@@ -1212,7 +1596,7 @@ theorem toOuterMeasure_decrypt_extractKey_encrypt_ne_le (d : ModulusDesc)
         Units.val_neg] at hval ⊢ <;>
       exact hval
   simp only [hex, Option.bind_some]
-  exact toOuterMeasure_decrypt_encrypt_ne_le d _ hrSq' m n hsize
+  exact toOuterMeasure_decrypt_encrypt_ne_le d _ ha hrSq' m n hsize
 
 private theorem toOuterMeasure_decryptWord_ne_some_le {n : ℕ} {pk sk : List Bool} {ε : ℝ≥0∞}
     (herr : ∀ b : Bool,
@@ -1244,12 +1628,13 @@ private theorem toOuterMeasure_decryptWord_ne_some_le {n : ℕ} {pk sk : List Bo
     simp only [List.length_cons, Nat.cast_add, Nat.cast_one, add_mul, one_mul, add_comm]
 
 /-- Multi-bit decryption error bound for `keyGen gen`: over any key pair `(pk, sk)` in the
-support of `keyGen gen n` arising from moduli whose prime factors each have at least `n` bits
+support of `keyGen gen n` arising from Blum moduli whose prime factors each have at least `n` bits
 (`n ≤ d.p.size ∧ n ≤ d.q.size`, so `N = d.p * d.q` has at least `2 * n - 1` bits for `n ≥ 1`),
 encrypting `bits` with `encryptWord` and decrypting with `decryptWord` fails with probability at
 most `bits.length * (9 / 2 ^ n)`. -/
 theorem toOuterMeasure_decryptWord_encryptWord_keyGen_ne_le {gen : ℕ → ProbComp ModulusDesc}
-    {n : ℕ} (hsize : ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
+    {n : ℕ} (hblum : ∀ d ∈ (ProbComp.eval (gen n)).support, IsBlumModulus d.p d.q)
+    (hsize : ∀ d ∈ (ProbComp.eval (gen n)).support, n ≤ d.p.size ∧ n ≤ d.q.size)
     {keys : List Bool × List Bool} (hkeys : keys ∈ (ProbComp.eval (keyGen gen n)).support)
     (bits : List Bool) :
     (ProbComp.eval (encryptWord n keys.1 bits)).toOuterMeasure
@@ -1262,7 +1647,7 @@ theorem toOuterMeasure_decryptWord_encryptWord_keyGen_ne_le {gen : ℕ → ProbC
   simp only [encryptWord, Encryption.bitwiseEncrypt, ProbComp.eval_map,
     PMF.toOuterMeasure_map_apply, Set.preimage_ofPred_eq, decryptWord_encList hsk]
   exact toOuterMeasure_decryptWord_ne_some_le
-    (toOuterMeasure_decrypt_encrypt_keyGen_ne_le hsize hkeys) bits
+    (toOuterMeasure_decrypt_encrypt_keyGen_ne_le hblum hsize hkeys) bits
 
 /-! ### Quadratic residuosity reduction, concrete bound, and single-identity PKE security -/
 
@@ -1411,7 +1796,7 @@ private theorem advantage_qrChallenge_qr_le (adversary : Encryption.Adversary)
   have hstep1 : Game.advantage
       (ProbComp.eval (qrChallenge adversary n (d.p * d.q) y.val.val usePos m st)) idealLhs ≤
       (1 / 2 ^ n : ℝ≥0) := by
-    simpa only [qrChallenge, idealLhs, pmf_norm, ← val_neg_unit d y, k, mkCT, Function.comp_def,
+    simpa only [qrChallenge, idealLhs, pmf_norm, ← val_neg_zmod y.val, k, mkCT, Function.comp_def,
       ite_isSome_eq_elim_encryptPairOpt (encryptBitNat (d.p * d.q) y.val.val)
         (encryptBitNat (d.p * d.q) (-y.val).val)
         (fun p => encProd encNat encNat (if usePos then p else (p.2, p.1))) []] using
@@ -1434,9 +1819,13 @@ private theorem advantage_qrChallenge_qr_le (adversary : Encryption.Adversary)
       ((ProbComp.eval (encrypt n (publicKey (d.p * d.q)
         (if usePos then y else -y : (ZMod (d.p * d.q))ˣ).val.val) m)).bind k) ≤
       (1 / 2 ^ n : ℝ≥0) := by
+    have hmem : (if usePos then y else -y) ∈ jacobiPosSet d.p d.q := by
+      cases usePos
+      · exact (jacobiPosSet_eq_disjoint_union d.p d.q).1 ▸ Finset.mem_union_right _
+          (neg_mem_positiveNonresidues_of_mem_quadResidueSet d.p d.q hblum hy)
+      · exact quadResidueSet_subset_jacobiPosSet d.p d.q hy
     rw [heq_ideal, Game.advantage_comm]
-    exact Game.advantage_bind_le_of_closeTo
-      (closeTo_encrypt_idealEncrypt d (if usePos then y else -y) m n) k
+    exact Game.advantage_bind_le_of_closeTo (closeTo_encrypt_idealEncrypt d hmem m n) k
   game_trans using [hstep1, hstep2]
 
 private theorem advantage_qrMix_true_idealPublicKey_le {setup : ℕ → PMF ModulusDesc} {n : ℕ}
@@ -1467,7 +1856,7 @@ private theorem advantage_qrMix_true_idealPublicKey_le {setup : ℕ → PMF Modu
   have hsgn : (if usePos then y.val.val.val else (d.p * d.q - y.val.val.val % (d.p * d.q)) %
       (d.p * d.q)) = (if usePos then y.val else -y.val : (ZMod (d.p * d.q))ˣ).val.val := by
     cases usePos
-    · simp only [Bool.false_eq_true, ↓reduceIte, Units.val_neg]; exact (val_neg_unit d y.val).symm
+    · simp only [Bool.false_eq_true, ↓reduceIte, Units.val_neg]; exact (val_neg_zmod y.val.val).symm
     · rfl
   rw [hsgn]
   peel_binds choice
@@ -1573,14 +1962,17 @@ theorem wordINDCPA_cocksPKE {gen : ℕ → ProbComp ModulusDesc}
 
 /-! ### Inline positive and negative boundary witnesses (`N = 21 = 3 * 7`) -/
 
-/-- Positive witness at `N = 21`: `extractKey` extracts canonical Blum secret keys for `a = 4`
-(`QR_21`) and `a = 5` (`QNR_21^{+1}`), and `decrypt` / `decryptWord` recover `some true`,
-`some false`, `some []`, and `some [true, false]` on valid dual-branch and empty ciphertexts. -/
+/-- Positive witness at `N = 21`: `publicKey 21 4` (`QR_21`) and `publicKey 21 5` (`QNR_21^{+1}`)
+pass `isValidPublicKey`, `extractKey` extracts canonical Blum secret keys for `a = 4` and `a = 5`,
+and `decrypt` / `decryptWord` recover `some true`, `some false`, `some []`, and
+`some [true, false]` on valid dual-branch and empty ciphertexts. -/
 private example :
     let msk := encProd encNat encNat (3, 7)
     let sk16 := secretKey 21 true 16
     let ctT := encProd encNat encNat (2, 18)
     let ctF := encProd encNat encNat (5, 18)
+    isValidPublicKey (publicKey 21 4) = true ∧
+    isValidPublicKey (publicKey 21 5) = true ∧
     extractKey msk 4 = some sk16 ∧
     extractKey msk 5 = some (secretKey 21 false 4) ∧
     decrypt sk16 ctT = some true ∧
@@ -1589,20 +1981,29 @@ private example :
     decryptWord sk16 (encList encBits [ctT, ctF]) = some [true, false] := by
   decide +kernel
 
-/-- Negative boundary witness at `N = 21`: `extractKey` rejects non-units (`0`, `3`, `21`),
-`-1`-Jacobi residue `2`, non-Blum factors `(5, 13)`, and malformed `msk`, while `decrypt` and
-`decryptWord` reject zero/prime-factor non-units, out-of-range active or unused branches, and
-malformed or invalid secret keys (including on the empty ciphertext `[]`) or malformed ciphertext
-framing with `none`. -/
+/-- Negative boundary witness at `N = 9`, `N = 21`, `N = 45`, and `N = 105`: `isValidPublicKey`
+rejects odd-square public keys (`publicKey 9 2`) and `-1`-Jacobi public keys (`publicKey 21 2`),
+`extractKey` / `extractKeyNat` reject non-units (`0`, `3`, `21`), `-1`-Jacobi residue `2`,
+non-Blum factors `(5, 13)`, composite unrooted Blum-congruent factors `(15, 7)` at `a = 2`,
+non-coprime factors `(3, 15)` at `a = 1` and `(3, 27)` at `a = 2`, and malformed `msk`, while
+`decrypt` and `decryptWord` reject zero/prime-factor non-units, out-of-range active or unused
+branches, and malformed or invalid secret keys (including on the empty ciphertext `[]`) or
+malformed ciphertext framing with `none`. -/
 private example :
     let msk := encProd encNat encNat (3, 7)
     let sk16 := secretKey 21 true 16
     let sk2 := secretKey 21 true 2
+    isValidPublicKey (publicKey 9 2) = false ∧
+    isValidPublicKey (publicKey 21 2) = false ∧
     extractKey msk 0 = none ∧
     extractKey msk 3 = none ∧
     extractKey msk 2 = none ∧
     extractKey msk 21 = none ∧
     extractKey (encProd encNat encNat (5, 13)) 4 = none ∧
+    extractKey (encProd encNat encNat (15, 7)) 2 = none ∧
+    extractKeyNat 15 7 2 = none ∧
+    extractKeyNat 3 15 1 = none ∧
+    extractKeyNat 3 27 2 = none ∧
     extractKey [] 4 = none ∧
     decrypt sk2 (encProd encNat encNat (17, 1)) = none ∧
     decrypt sk2 (encProd encNat encNat (20, 20)) = none ∧

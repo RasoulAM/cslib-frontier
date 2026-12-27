@@ -61,9 +61,13 @@ def count : SecurityBytes → ℕ
 theorem count_pos (p : SecurityBytes) : 0 < p.count := by
   cases p <;> decide
 
+scoped grind_pattern count_pos => p.count
+
 /-- Every standardized value of `n` is at most 32 bytes. -/
 theorem count_le_32 (p : SecurityBytes) : p.count ≤ 32 := by
   cases p <;> decide
+
+scoped grind_pattern count_le_32 => p.count
 
 end SecurityBytes
 
@@ -133,6 +137,7 @@ def digestBytes (p : SecurityBytes) (shape : ParameterShape) : ℕ :=
     (forsTrees p shape * forsHeight p shape) ⌈/⌉ 8
 
 /-- Table 2's `h'` values partition the total hypertree height into `d` equal layers. -/
+@[scoped grind =]
 theorem totalHeight_eq_layers_mul_xmssHeight (p : SecurityBytes) (shape : ParameterShape) :
     totalHeight p shape = layers p shape * xmssHeight p shape := by
   cases p <;> cases shape <;> decide
@@ -143,20 +148,36 @@ theorem two_pow_xmssHeight_le (p : SecurityBytes) (shape : ParameterShape) :
     2 ^ xmssHeight p shape ≤ 2 ^ 32 := by
   cases p <;> cases shape <;> decide
 
+scoped grind_pattern two_pow_xmssHeight_le => xmssHeight p shape
+
 /-- Every standardized SLH-DSA parameter set has at least one hypertree layer. -/
 theorem layers_pos (p : SecurityBytes) (shape : ParameterShape) :
     0 < layers p shape := by
   cases p <;> cases shape <;> decide
+
+scoped grind_pattern layers_pos => layers p shape
 
 /-- Every standardized hypertree layer count fits in the one-byte compressed SHA2 layer field. -/
 theorem layers_lt_256 (p : SecurityBytes) (shape : ParameterShape) :
     layers p shape < 2 ^ 8 := by
   cases p <;> cases shape <;> decide
 
+scoped grind_pattern layers_lt_256 => layers p shape
+
 /-- Every standardized bottom-layer tree index fits in the 64-bit compressed SHA2 tree field. -/
 theorem totalHeight_sub_xmssHeight_le_64 (p : SecurityBytes) (shape : ParameterShape) :
     totalHeight p shape - xmssHeight p shape ≤ 64 := by
   cases p <;> cases shape <;> decide
+
+scoped grind_pattern totalHeight_sub_xmssHeight_le_64 => totalHeight p shape, xmssHeight p shape
+
+/-- For every security level, the `.small` message digest is no longer than the `.fast` message
+digest. -/
+theorem digestBytes_small_le_fast (p : SecurityBytes) :
+    digestBytes p .small ≤ digestBytes p .fast := by
+  cases p <;> decide
+
+scoped grind_pattern digestBytes_small_le_fast => digestBytes p .small
 
 end ParameterShape
 

@@ -10,6 +10,7 @@ module
 import CslibFrontier.Algorithms.WordRAM.HeldKarp
 meta import CslibFrontier.Algorithms.Lean.TSP.HeldKarp
 import CslibFrontier.Computability.Complexity.Problems.TSP.Christofides
+meta import CslibFrontier.Computability.Complexity.Problems.TSP.Christofides
 import CslibFrontier.Computability.Complexity.Problems.TSP.HeldKarp
 
 /-! Worked TSP tests: MST 2-approximation (metric and non-metric counterexample), Christofides
@@ -176,6 +177,35 @@ example : christofidesTour [[5]] = [0] ∧
 example : Turing.MultiTapeTM.ComputableInPolyTime christofidesTour
     encDistMatrix (Turing.MultiTapeTM.encList Turing.MultiTapeTM.encNat) := by
   fun_prop
+
+example : christofidesTourImpl [] = [] ∧
+    christofidesTourImpl [[5]] = [0] ∧
+    (christofidesTourImpl [[], []]).Perm [0, 1] ∧
+    (christofidesTourImpl star).Perm [0, 1, 2, 3] ∧
+    2 * tourLength line4 (christofidesTourImpl line4) ≤ 3 * tourLength line4 [0, 1, 2, 3] := by
+  rw [← christofidesTour_eq_christofidesTourImpl]
+  refine ⟨by decide +kernel, List.Perm.eq_singleton (christofidesTour_perm [[5]]),
+    christofidesTour_perm [[], []], christofidesTour_perm star, ?_⟩
+  exact two_mul_tourLength_christofidesTour_le_three_mul ⟨by decide, by decide⟩ (by decide)
+
+private meta def lineMetric (n : ℕ) : List (List ℕ) :=
+  (List.range n).map fun i =>
+    (List.range n).map fun j => if i ≥ j then i - j else j - i
+
+private meta def starMetric (n : ℕ) : List (List ℕ) :=
+  (List.range n).map fun i =>
+    (List.range n).map fun j => if i == j then 0 else if i == 0 || j == 0 then 2 else 3
+
+/-- info: ([], [0], [1, 0], 16, 30, true, 16, 46, true) -/
+#guard_msgs in
+#eval
+  let d16 := lineMetric 16
+  let t16 := christofidesTour d16
+  let s16 := starMetric 16
+  let ts16 := christofidesTour s16
+  (christofidesTour [], christofidesTour [[5]], christofidesTour [[], []],
+   t16.length, tourLength d16 t16, t16 == christofidesTourImpl d16,
+   ts16.length, tourLength s16 ts16, ts16 == christofidesTourImpl s16)
 
 end Christofides
 

@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Languages.Electrical.SupplyFloor
 import CslibFrontier.Foundations.Analysis.ODE.CoupledComparison
-import CslibFrontier.Foundations.Analysis.ODE.LinearLyapunov
 import Mathlib.Analysis.Calculus.Deriv.Prod
 import Mathlib.Data.List.GetD
 
@@ -137,7 +136,7 @@ from node `p` to node `q`. -/
 variable {cert c p q L} {u : List ℚ}
 
 /-- An accepted certificate meets the conditions on the circuit, the rest state and the voltage. -/
-private theorem supports_of_check (h : cert.check c p q L u = true) :
+theorem supports_of_check (h : cert.check c p q L u = true) :
     cert.sum.Supports c p q L u := by
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, h₁⟩, h₂⟩, h₃⟩, h₄⟩, h₅⟩, h₆⟩, h₇⟩, h₈⟩, -⟩, -⟩ := h
@@ -146,21 +145,21 @@ private theorem supports_of_check (h : cert.check c p q L u = true) :
 /-! ### The forms and their coupling -/
 
 /-- The matrix of the form `i`. -/
-private noncomputable abbrev form (cert : SupplyRegionCert) (i : Fin cert.forms.length) :
+noncomputable abbrev form (cert : SupplyRegionCert) (i : Fin cert.forms.length) :
     Matrix (Fin cert.dec.k) (Fin cert.dec.k) ℝ := realOfRows cert.dec.k cert.dec.k cert.forms[i].P
 
 /-- The coupling of the forms, as a matrix. -/
-private noncomputable abbrev coupling (cert : SupplyRegionCert) :
+noncomputable abbrev coupling (cert : SupplyRegionCert) :
     Matrix (Fin cert.forms.length) (Fin cert.forms.length) ℝ :=
   of fun i j => (cert.forms[i].coupling.getD j 0 : ℝ)
 
 /-- The rates of the forms: `V' ≤ rates V + 2 β d²`. -/
-private noncomputable abbrev rates (cert : SupplyRegionCert) :
+noncomputable abbrev rates (cert : SupplyRegionCert) :
     Matrix (Fin cert.forms.length) (Fin cert.forms.length) ℝ :=
   (2 : ℝ) • (cert.coupling - diagonal fun i => (cert.forms[i].rate : ℝ))
 
 /-- The values of the forms at the state `y` about the rest state. -/
-private noncomputable abbrev value (cert : SupplyRegionCert) (y : Fin cert.dec.k → ℝ) :
+noncomputable abbrev value (cert : SupplyRegionCert) (y : Fin cert.dec.k → ℝ) :
     Fin cert.forms.length → ℝ := fun i => y ⬝ᵥ (cert.form i *ᵥ y)
 
 private theorem ofLists_combination (k : ℕ) : ∀ (ws : List ℚ) (fs : List SupplyForm),
@@ -232,6 +231,14 @@ private theorem map_ofLists_formRows (f : SupplyForm) :
   ext (i | i) (j | j) <;>
     simp [formRows, realOfRows, ofLists_rowsMap₂, ofLists_apply, ofList_apply, getD_combination]
 
+/-- Each form lists a coupling to every form. -/
+theorem length_coupling (h : cert.check c p q L u = true) (i : Fin cert.forms.length) :
+    cert.forms[i].coupling.length = cert.forms.length := by
+  simp only [check, Bool.and_eq_true] at h
+  have hf := List.all_eq_true.1 h.2 _ (List.getElem_mem i.is_lt)
+  simp only [checkForm, Bool.and_eq_true, decide_eq_true_eq] at hf
+  exact hf.1.1.1.1.1
+
 /-- What `checkForm` gives for the form `i`. -/
 private theorem form_facts (h : cert.check c p q L u = true) (i : Fin cert.forms.length) :
     (∀ j, 0 ≤ cert.coupling i j) ∧ (0 : ℝ) < cert.forms[i].gain ∧
@@ -259,7 +266,7 @@ private theorem rates_apply (i j : Fin cert.forms.length) : cert.rates i j =
     2 * (cert.coupling i j - if i = j then (cert.forms[i].rate : ℝ) else 0) := rfl
 
 /-- The coupling of different forms is not negative. -/
-private theorem rates_nonneg (h : cert.check c p q L u = true) (i j : Fin cert.forms.length)
+theorem rates_nonneg (h : cert.check c p q L u = true) (i j : Fin cert.forms.length)
     (hij : i ≠ j) : 0 ≤ cert.rates i j := by
   have := (form_facts h i).1 j
   rw [rates_apply, ite_eq_right hij, sub_zero]
@@ -281,7 +288,7 @@ private theorem sum_rates_neg (h : cert.check c p q L u = true) (i : Fin cert.fo
 
 /-- **The rate of the forms** at the state `y` under a load current `d`, in units of half its range
 about the middle. -/
-private theorem value_rate_le (h : cert.check c p q L u = true) (y : Fin cert.dec.k → ℝ)
+theorem value_rate_le (h : cert.check c p q L u = true) (y : Fin cert.dec.k → ℝ)
     (d : Fin 1 → ℝ) (i : Fin cert.forms.length) :
     (cert.sum.A *ᵥ y + (cert.sum.model c L).toSystem.B *ᵥ d) ⬝ᵥ (cert.form i *ᵥ y) +
         y ⬝ᵥ (cert.form i *ᵥ (cert.sum.A *ᵥ y + (cert.sum.model c L).toSystem.B *ᵥ d)) ≤
@@ -342,7 +349,7 @@ private theorem value_le_one (h : cert.check c p q L u = true)
   linarith
 
 /-- The region is kept by every load within its limits. -/
-private theorem keeps (h : cert.check c p q L u = true) (hD : cert.sum.IsLoop c p q L v D x₀) :
+theorem keeps (h : cert.check c p q L u = true) (hD : cert.sum.IsLoop c p q L v D x₀) :
     SupplyFloorCert.Keeps (cert := cert.sum) c p q L v D x₀ {y | cert.value y ≤ 1} := by
   intro w φ i a b hab hφ hw y h₀
   have hS := supports_of_check h

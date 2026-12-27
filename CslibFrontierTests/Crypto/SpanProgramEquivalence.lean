@@ -11,7 +11,7 @@ import CslibFrontier.Computability.Circuit.SpanProgram.EliminationSynthesis
 import CslibFrontier.Crypto.Protocols.SecretSharing.AccessStructure.LinearEquivalence
 import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Algebra.Field.ZMod
-import Mathlib.Data.Fin.VecNotation
+import Mathlib.Data.Rat.Denumerable
 
 set_option linter.privateModule false
 
@@ -434,6 +434,101 @@ example :
   refine (h.mono Set.Subset.rfl ?_ (by norm_num [kernelVecCost])).exists_circuit_outputs
   rintro _ ⟨o, rfl⟩
   exact ⟨⟨⟨(finProdFinEquiv.symm o).1, 0⟩, (finProdFinEquiv.symm o).2⟩, rfl⟩
+
+/-! ### Infinite-field pairing collapse of `fullInterpretation (k := 2)` -/
+
+private noncomputable def ratPairEquiv : ℚ × ℚ ≃ ℚ :=
+  (Denumerable.eqv (ℚ × ℚ)).trans (Denumerable.eqv ℚ).symm
+
+private noncomputable def ratPack : (m : ℕ) → (Fin m → ℚ) → ℚ
+  | 0, _ => 0
+  | m + 1, x => ratPairEquiv (ratPack m (fun i => x i.castSucc), x (Fin.last m))
+
+private theorem ratPack_injective (m : ℕ) : Function.Injective (ratPack m) := by
+  induction m with
+  | zero =>
+    intro x y _
+    funext i
+    exact i.elim0
+  | succ m ih =>
+    intro x y h
+    have hpair := ratPairEquiv.injective h
+    have hinit := ih (congrArg Prod.fst hpair)
+    have hlast := congrArg Prod.snd hpair
+    funext i
+    refine Fin.lastCases hlast (fun j => congrFun hinit j) i
+
+private theorem ratPack_eq_chainValue (m : ℕ) :
+    ∀ k (hk : k ≤ m) (x : Fin m → ℚ),
+      Synthesis.chainValue (0 : ℚ) (fun _ a b => ratPairEquiv (a, b))
+        (fun i => if h : i < m then fun y => y ⟨i, h⟩ else fun _ => 0) k x =
+        ratPack k (fun i : Fin k => x ⟨i.val, lt_of_lt_of_le i.isLt hk⟩) := by
+  intro k
+  induction k with
+  | zero =>
+    intro _ _
+    rfl
+  | succ k ih =>
+    intro hk x
+    have hlt : k < m := Nat.lt_of_succ_le hk
+    simp only [Synthesis.chainValue, ratPack, dite_eq_left hlt,
+      ih (Nat.le_of_succ_le hk) x]
+    rfl
+
+/-- **Infinite-field pairing collapse witness:** over `ℚ`, `fullInterpretation (k := 2)` computes
+any `t` arbitrary functions `f : Fin t → (Fin m → ℚ) → ℚ` of `m` input wires in linear size
+`m + 1 + t` by packing all `m` inputs into one `ℚ` wire via `ℚ × ℚ ≃ ℚ` (`Synthesis.full_chain`)
+and decoding each output with a single `Synthesis.full_unary` gate. -/
+theorem fullInterpretation_rat_pairing_collapse {m t : ℕ}
+    (f : Fin t → (Fin m → ℚ) → ℚ) :
+    Synthesis (fullInterpretation (k := 2)) (inputs m) (Set.range f) (m + 1 + t) := by
+  classical
+  let g : ℕ → (Fin m → ℚ) → ℚ := fun i => if h : i < m then fun x => x ⟨i, h⟩ else fun _ => 0
+  have hchain : Synthesis (fullInterpretation (k := 2)) (inputs m) {ratPack m} (m + 1) := by
+    refine (Synthesis.full_chain (s := inputs m) (0 : ℚ) (fun _ a b => ratPairEquiv (a, b)) g m
+      (fun i hi => by
+        simp only [g, dite_eq_left hi]
+        exact ⟨⟨i, hi⟩, rfl⟩)).mono Set.Subset.rfl ?_ le_rfl
+    refine Set.singleton_subset_iff.mpr ⟨Fin.last m, funext fun x => ?_⟩
+    exact ratPack_eq_chainValue m m le_rfl x
+  let dec : Fin t → ℚ → ℚ := fun j q =>
+    if h : ∃ x : Fin m → ℚ, ratPack m x = q then f j (Classical.choose h) else 0
+  have hdec : Synthesis (fullInterpretation (k := 2)) (inputs m ∪ {ratPack m}) (Set.range f) t := by
+    have hfam := Synthesis.family (I := fullInterpretation (k := 2))
+      (s := inputs m ∪ {ratPack m}) (fun j : Fin t => fun x => dec j (ratPack m x))
+      (fun _ => 1) (fun j => Synthesis.full_unary (dec j) (Set.mem_union_right _ rfl))
+    refine hfam.mono Set.Subset.rfl ?_ (by simp)
+    rintro _ ⟨j, rfl⟩
+    refine ⟨j, funext fun x => ?_⟩
+    have hex : ∃ y : Fin m → ℚ, ratPack m y = ratPack m x := ⟨x, rfl⟩
+    simp only [dec, dite_eq_left hex]
+    rw [ratPack_injective m (Classical.choose_spec hex)]
+  exact (hchain.trans hdec).mono Set.Subset.rfl Set.Subset.rfl le_rfl
+
+/-- For every program shape (`r` rows, `d = tailDim + 1 ≥ 1` columns), the linear `ℚ`-pairing size
+strictly beats all three cubic `kernelVecCost` bounds of `EliminationSynthesis` (with gaps `≥ 65`,
+`≥ 30`, and `≥ 31`), and at the 3-party, 1-row, 2-column shape any `3` functions of `9` rational
+inputs admit a `fullInterpretation (k := 2)` circuit of size at most `13 < 611`. -/
+theorem fullInterpretation_rat_collapse_beats_kernelVecCost (r tailDim : ℕ)
+    (f : Fin 3 → (Fin (6 + 3) → ℚ) → ℚ) :
+    let d := tailDim + 1
+    r * (d + 1) + 1 + r + 65 ≤ kernelVecCost d (r + 1) + r * (d + 1) + 2 ∧
+    r * (d + 1) + 1 + d + 30 ≤ kernelVecCost r d + r * d ∧
+    r * (d + 1) + 1 + r * d + 31 ≤ kernelVecCost r d + r * (3 * d + 1) ∧
+    ∃ c : Circuit _ (6 + 3) 3,
+      c.Computes (fullInterpretation (k := 2)) (fun x j => f j x) ∧ c.size ≤ 13 := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · unfold kernelVecCost
+    have h1 : r * (tailDim + 2) ≤ r * (tailDim + 2) ^ 2 :=
+      Nat.mul_le_mul_left r (Nat.le_self_pow (by decide) _)
+    nlinarith
+  · unfold kernelVecCost
+    have h1 : r * (tailDim + 2) ≤ r * (tailDim + 2) ^ 2 :=
+      Nat.mul_le_mul_left r (Nat.le_self_pow (by decide) _)
+    nlinarith
+  · unfold kernelVecCost
+    nlinarith
+  · exact (fullInterpretation_rat_pairing_collapse f).exists_circuit_outputs
 
 /-! ### The hypotheses are needed -/
 

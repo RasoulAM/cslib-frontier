@@ -13,12 +13,12 @@ import CslibFrontier.Probability.SubGaussian
 import Mathlib.Probability.Moments.Variance
 
 /-!
-# PAC-Bayes bounds for countable hypothesis spaces
+# McAllester's PAC-Bayes bound and its Occam corollary
 
 A prior `P` over hypotheses, fixed before the sample, controls the generalization gap of every
 posterior `Q` at once, through the Kullback–Leibler divergence `KL(Q ‖ P)` [McAllester1999].
-Hypotheses are indexed by a countable type `ι`, and `ℓ i z ∈ [0, 1]` is the loss of the
-hypothesis `i` on the example `z`; the true and empirical risks are `L_D(i) = trueRisk ℓ D i` and
+For any measurable hypothesis space `ι` (or a countable index with measurable singletons) and
+loss `ℓ i z ∈ [0, 1]`, the true and empirical risks are `L_D(i) = trueRisk ℓ D i` and
 `L_S(i) = empiricalRisk ℓ S i` (`Cslib.MachineLearning.trueRisk`,
 `Cslib.MachineLearning.empiricalRisk`). Under `m ≥ 2` i.i.d. examples `S` from `D` and for every
 `δ > 0`, with probability at least `1 - δ` every probability measure `Q` on `ι` with
@@ -36,8 +36,10 @@ on the sample. The proof follows the source: the change-of-measure inequality
 one-hypothesis exponential moment bound the sample average of the right side; Markov's inequality
 finishes. The exponential moment comes from Hoeffding's lemma
 (`Cslib.Probability.hasSubgaussianMGF_integral_sub_sum_div`) and is at most `√m`, sharper than the
-source's `m` (its Exercise 31.1), so `measure_pi_exists_integral_risk_gt` proves the bound with
-`log (√m / δ)` and `measure_pi_exists_integral_risk_gt_log_div` derives the source's form.
+source's `m` (its Exercise 31.1), so `measure_pi_exists_integral_risk_gt_of_measurable` proves the
+bound with `log (√m / δ)` on any measurable hypothesis space (specializing to countable hypothesis
+spaces in `measure_pi_exists_integral_risk_gt`), and `measure_pi_exists_integral_risk_gt_log_div`
+derives the source's `log (m / δ)` form on countable spaces.
 
 Taking point-mass posteriors gives the Occam bound of [ShalevShwartzBenDavid2014, Exercise 31.2]:
 every hypothesis `i` with `P {i} > 0` satisfies
@@ -45,10 +47,16 @@ every hypothesis `i` with `P {i} > 0` satisfies
 `KL(δ_i ‖ P) = log (1 / P {i})` (`Cslib.Probability.toReal_klDiv_dirac`). For the uniform prior
 on a finite class this is the bound with `log |H|` of the exercise.
 
-Differences from the source: the hypothesis space is countable with measurable singletons (the
-source also allows densities); `δ < 1` is not needed; posteriors with infinite divergence are
-excluded, for which the source's bound is vacuous; each `ℓ i` must be measurable. The divergence
-is Mathlib's `klDiv`, in nats as in the source.
+Differences from the source: `measure_pi_exists_integral_risk_gt_of_measurable` holds on arbitrary
+measurable hypothesis spaces (including continuous priors with densities) under joint measurability
+`Measurable (Function.uncurry ℓ)`, whereas `measure_pi_exists_integral_risk_gt`,
+`measure_pi_exists_integral_risk_gt_log_div`, and `measure_pi_exists_risk_gt` assume a countable
+index with measurable singletons and per-hypothesis measurability (`∀ i, Measurable (ℓ i)`);
+`δ < 1` is not needed; posteriors with infinite divergence are excluded, for which the source's
+bound is vacuous. The divergence is Mathlib's `klDiv`, in nats as in the source. See
+`CslibFrontier.MachineLearning.PACBayes.KL` and `Inversion` for the `PAC-Bayes-kl` bound and its
+Pinsker and fast-rate inversions, and `CslibFrontier.MachineLearning.PACBayes.Catoni` for Catoni,
+linear PAC-Bayes-Hoeffding, and Gibbs posterior oracle bounds on general measurable spaces.
 
 ## Main results
 

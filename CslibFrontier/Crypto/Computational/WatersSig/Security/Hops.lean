@@ -12,13 +12,14 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.CoinT
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
+import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.Presample
 import CslibFrontier.Probability.PMF.DensityBounds
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
-import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Waters (2005) Signatures: Game Hops and Abort-Free Simulation Reduction
@@ -82,35 +83,28 @@ private theorem pmf_bind_le_mul_bind_four {A B C Ω : Type}
     pmf_swap]
   exact Probability.PMF.bind_apply_le_mul_bind_apply_on_support μ h
 
+private def watersEmit (n : ℕ) (req : Unit × List Bool) (_ : List Bool) : List (List Bool) :=
+  if req.2.length == n then [req.2] else []
+
 private theorem runWith_realOnline_props {α : Type} (n : ℕ)
-    (ansLaw : List Bool → PMF (List Bool)) (prog : FunctionOracleComp Unit α)
+    (reply : Unit × List Bool → PMF (List Bool)) (prog : FunctionOracleComp Unit α)
     {N : ℕ} (hbound : prog.IsQueryBounded N) {res : α} {queried : List (List Bool)}
-    (hmem : (res, queried) ∈ (ProbOracleComp.runWith (fun req q =>
-      if req.2.length == n then (ansLaw req.2).map (fun ans => (ans, req.2 :: q))
-      else PMF.pure ([], q)) prog []).support) :
+    (hmem : (res, queried) ∈
+      (ProbOracleComp.runWith (OracleComp.traceHandler reply (watersEmit n)) prog []).support) :
     (∀ M ∈ queried, M.length = n) ∧ queried.length ≤ N := by
-  have hlen : ∀ M ∈ queried, M.length = n := by
-    refine ProbOracleComp.runWith_invariant _ (fun q => ∀ M ∈ q, M.length = n) ?_ prog []
-      (fun _ h => False.elim (List.not_mem_nil h)) res queried hmem
-    intro req q hq ans q' h1
-    split_ifs at h1 with hlenReq
-    · supp_cases h1
-      intro M hM
-      rcases List.mem_cons.mp hM with rfl | hM'
-      · exact beq_iff_eq.mp hlenReq
-      · exact hq M hM'
-    · supp_cases h1
-      exact hq
-  have hcount : queried.length ≤ N := by
-    rw [ProbOracleComp.runWith_eq_run_interpret] at hmem
-    refine (OracleComp.IsCostBounded.measure_le hbound _ List.length
-      (fun x q ans q' hx => ?_) hmem).trans_eq (by simp)
-    rcases x with j | req
-    · supp_cases hx [OracleComp.sumHandler, StateT.lift]
-      simp
-    · simp only [OracleComp.sumHandler] at hx
-      split_ifs at hx <;> supp_cases hx <;> simp
-  exact ⟨hlen, hcount⟩
+  refine ⟨ProbOracleComp.runWith_invariant _ (fun q => ∀ M ∈ q, M.length = n)
+    (fun req q hq _ _ h1 => ?_) prog [] (fun _ h => (List.not_mem_nil h).elim) res queried hmem,
+    by
+      simpa using ProbOracleComp.length_le_of_mem_support_runWith_traceHandler hbound reply
+        (watersEmit n) (fun req _ => by
+          dsimp only [watersEmit]
+          split_ifs <;> simp) hmem⟩
+  obtain ⟨_, -, heq⟩ := (PMF.mem_support_map_iff _ _ _).mp h1
+  obtain ⟨-, rfl⟩ := Prod.mk.inj heq
+  dsimp only [watersEmit]
+  split_ifs with hlenReq
+  · exact fun M hM => (List.mem_cons.mp hM).elim (fun h => h ▸ beq_iff_eq.mp hlenReq) (hq M)
+  · exact hq
 
 private def watersWinPred (P : DecodablePairingGroupFamily) (description : ℕ → P.G₀.Desc)
     (n : ℕ) (pkWord : List Bool) (out : (List Bool × List Bool) × List (List Bool)) : Bool :=
@@ -127,11 +121,10 @@ private def watersGoodWin (P : DecodablePairingGroupFamily) (description : ℕ �
 private noncomputable def watersRealOracle (P : DecodablePairingGroupFamily) (d : P.G₀.Desc)
     (n : ℕ) (α β : ZMod (P.G₀.order d)) (u' : P.G₀.Carrier d) (us : List (P.G₀.Carrier d)) :
     Unit × List Bool → StateT (List (List Bool)) PMF (List Bool) :=
-  fun req q =>
+  OracleComp.traceHandler (fun req =>
     if req.2.length == n then
-      (PMF.uniformOfFintype (ZMod (P.G₀.order d))).map fun r =>
-        (watersRealSigWord P d α β u' us req.2 r, req.2 :: q)
-    else PMF.pure ([], q)
+      (PMF.uniformOfFintype (ZMod (P.G₀.order d))).map (watersRealSigWord P d α β u' us req.2)
+    else PMF.pure []) (watersEmit n)
 
 private noncomputable def watersRealIdealRun (P : DecodablePairingGroupFamily)
     (description : ℕ → P.G₀.Desc)
@@ -263,10 +256,13 @@ private theorem eufCmaRun_bank_le (P : DecodablePairingGroupFamily)
         ((BitString.mem_support_uniformList_iff.mp coins_mem).le.trans hcoins))
   have hstep : ∀ req q, CloseTo (oExp req q) (watersRealOracle P d n a b u' us req q)
       (1 / 2 ^ n : ℝ≥0) := fun req q => by
-    dsimp only [oExp, watersRealOracle]
+    simp only [oExp, watersRealOracle, OracleComp.traceHandler_apply, watersEmit,
+      PMF.monad_map_eq_map]
     split_ifs
-    · exact (P.G₀.closeTo_uniform_sampleExp n d).symm.map _
-    · exact (CloseTo.refl _).mono zero_le
+    · simpa only [PMF.map_comp, Function.comp_def, List.singleton_append] using
+        (P.G₀.closeTo_uniform_sampleExp n d).symm.map
+          fun r => (watersRealSigWord P d a b u' us req.2 r, req.2 :: q)
+    · simpa only [PMF.pure_map, List.nil_append] using (CloseTo.refl _).mono zero_le
   have hbound : (Q : ℝ≥0∞) * ((1 / 2 ^ n : ℝ≥0) : ℝ≥0∞) = (((Q : ℝ≥0) / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
     rw [← ENNReal.coe_natCast Q, ← ENNReal.coe_mul, mul_one_div]
   exact Game.advantage_bind_le_of_closeTo
@@ -350,11 +346,11 @@ theorem eufCmaGame_waters_le_realIdeal (P : DecodablePairingGroupFamily)
 private noncomputable def WatersEmbed.simOracle {P : DecodablePairingGroupFamily} {d : P.G₀.Desc}
     {n K m : ℕ} (E : WatersEmbed P d n K m) (coins : List Bool) :
     Unit × List Bool → StateT (List (List Bool)) PMF (List Bool) :=
-  fun req q =>
+  OracleComp.traceHandler (fun req =>
     if req.2.length == n then
       (PMF.uniformOfFintype (ZMod (P.G₀.order d))).map fun ρ =>
-        (watersSimReplyWord P (E.caller coins []) req.2 ρ.val, req.2 :: q)
-    else PMF.pure ([], q)
+        watersSimReplyWord P (E.caller coins []) req.2 ρ.val
+    else PMF.pure []) (watersEmit n)
 
 private noncomputable def WatersEmbed.simStep {P : DecodablePairingGroupFamily} {d : P.G₀.Desc}
     {n K m : ℕ} (E : WatersEmbed P d n K m) (coins : List Bool) (r : ℕ) :
@@ -376,40 +372,19 @@ private theorem WatersEmbed.identicalUntilBad_sim_real {P : DecodablePairingGrou
       (fun q => ∃ M ∈ q, watersF m E.k.val E.x'.val E.xsL M = 0) := by
   let p := P.G₀.order d
   have : NeZero p := ⟨(P.G₀.prime_order d).pos.ne'⟩
-  let shift (msg : List Bool) : ZMod p :=
-    E.α * (watersF m E.k.val E.x'.val E.xsL msg : ZMod p)⁻¹
-  refine
-    { agree := fun req q _ ans q' hq' => ?_
-      absorb_first := fun req q ⟨M, hM, hF⟩ _ hx => by
-        dsimp only [WatersEmbed.simOracle] at hx
-        split_ifs at hx <;> supp_cases hx
-        · exact ⟨M, List.mem_cons_of_mem _ hM, hF⟩
-        · exact ⟨M, hM, hF⟩
-      absorb_second := fun req q ⟨M, hM, hF⟩ _ hx => by
-        dsimp only [watersRealOracle] at hx
-        split_ifs at hx <;> supp_cases hx
-        · exact ⟨M, List.mem_cons_of_mem _ hM, hF⟩
-        · exact ⟨M, hM, hF⟩ }
+  refine OracleComp.identicalUntilBad_traceHandler _ _ (watersEmit n) _
+    (fun hsub ⟨M, hM, hF⟩ => ⟨M, hsub hM, hF⟩) fun req ans hbad => ?_
   by_cases hlen : req.2.length == n
-  · by_cases hf : watersF m E.k.val E.x'.val E.xsL req.2 = 0
-    · rw [(PMF.apply_eq_zero_iff _ _).mpr fun hm => hq' ⟨req.2, by
-            dsimp only [WatersEmbed.simOracle] at hm
-            simp only [hlen, ↓reduceIte] at hm
-            supp_cases hm
-            exact List.mem_cons_self, hf⟩,
-        (PMF.apply_eq_zero_iff _ _).mpr fun hm => hq' ⟨req.2, by
-            dsimp only [watersRealOracle] at hm
-            simp only [hlen, ↓reduceIte] at hm
-            supp_cases hm
-            exact List.mem_cons_self, hf⟩]
-    · dsimp only [WatersEmbed.simOracle, watersRealOracle]
-      simp only [hlen, ↓reduceIte, ← PMF.bind_pure_comp]
-      exact congrArg (fun ν : PMF _ => ν (ans, q'))
-        ((PMF.uniformOfFintype_bind_equiv (Equiv.addRight (shift req.2)) fun ρ =>
-          PMF.pure (watersSimReplyWord P (E.caller coins []) req.2 ρ.val, req.2 :: q)).symm.trans
-          (congrArg (PMF.bind _) (funext fun r => congrArg PMF.pure <| Prod.ext
-            (E.watersSimReplyWord_eq_realSig hOrd hnK coins [] req.2 hf r) rfl)))
-  · simp only [WatersEmbed.simOracle, watersRealOracle, hlen, Bool.false_eq_true, ↓reduceIte]
+  · have hf : watersF m E.k.val E.x'.val E.xsL req.2 ≠ 0 := fun h0 =>
+      hbad ⟨req.2, by simp [watersEmit, hlen], h0⟩
+    let shift : ZMod p := E.α * (watersF m E.k.val E.x'.val E.xsL req.2 : ZMod p)⁻¹
+    simp only [hlen, ↓reduceIte, ← PMF.bind_pure_comp]
+    exact congrArg (fun ν : PMF _ => ν ans)
+      ((PMF.uniformOfFintype_bind_equiv (Equiv.addRight shift) fun ρ =>
+        PMF.pure (watersSimReplyWord P (E.caller coins []) req.2 ρ.val)).symm.trans
+        (congrArg (PMF.bind _) (funext fun r => congrArg PMF.pure
+          (E.watersSimReplyWord_eq_realSig hOrd hnK coins [] req.2 hf r))))
+  · simp only [hlen, Bool.false_eq_true, ↓reduceIte]
 
 private theorem WatersEmbed.goodRealRun_le_simNoLog {P : DecodablePairingGroupFamily}
     (description : ℕ → P.G₀.Desc) {kPT : ℕ} {Control : Type}
@@ -430,7 +405,8 @@ private theorem WatersEmbed.goodRealRun_le_simNoLog {P : DecodablePairingGroupFa
     have : NeZero (P.G₀.order (description n)) := ⟨(P.G₀.prime_order _).pos.ne'⟩
     have hst := ProbOracleComp.runWith_map_state (E.simOracle coins) (E.simOracleNoLog coins)
       (fun _ => ()) (fun req q => by
-        dsimp only [WatersEmbed.simOracle, WatersEmbed.simOracleNoLog, WatersEmbed.simStep]
+        simp only [WatersEmbed.simOracle, WatersEmbed.simOracleNoLog, WatersEmbed.simStep,
+          OracleComp.traceHandler_apply, PMF.monad_map_eq_map]
         split_ifs
         · simp only [pmf_norm, ← PMF.bind_pure_comp]
           refine congrArg (PMF.bind _) (funext fun ρ => ?_)
@@ -616,19 +592,7 @@ private theorem realIdealInner_le_goodSum (P : DecodablePairingGroupFamily)
       (OracleComp.isCostBounded_map_iff _ _ _).mpr
         (isCostBounded_runCoins_word machine n pkWord coins
           ((BitString.mem_support_uniformList_iff.mp hcs).le.trans hcoinsLen))
-    let ansLaw (M : List Bool) : PMF (List Bool) :=
-      (PMF.uniformOfFintype (ZMod p)).map
-        (watersRealSigWord P d α β (γ • g) (List.ofFn fun i => γs i • g) M)
-    have hoRealEq : watersRealOracle P (description n) n α β (γ • P.G₀.generator (description n))
-        (List.ofFn fun i => γs i • P.G₀.generator (description n)) =
-        fun req q => if req.2.length == n then
-          (ansLaw req.2).map fun ans => (ans, req.2 :: q) else PMF.pure ([], q) := by
-      funext req q
-      dsimp only [watersRealOracle, ansLaw, d, g]
-      split_ifs <;> simp only [pmf_norm]
-      rfl
-    rw [hoRealEq] at hsup
-    have hprops := runWith_realOnline_props n ansLaw (prog coins) hcost hsup
+    have hprops := runWith_realOnline_props n _ (prog coins) hcost hsup
     obtain ⟨⟨hlen, hnot⟩, _⟩ : (msg.length = n ∧ ¬queried.contains msg = true) ∧
         watersVerify P description pkWord msg sig = true := by
       simpa [watersWinPred, Bool.and_eq_true] using hwin

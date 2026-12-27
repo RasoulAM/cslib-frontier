@@ -22,8 +22,11 @@ expansion formalization on finite pure `d`-uniform weighted simplicial complexes
   bounds (`bianchi_vote_eq`, `bad_triangle_of_unique_bad_edge`, `bianchi_edge_link_bound`).
 * `CslibFrontier.Foundations.Combinatorics.HighDimExpander.LocalToGlobal.CosystolicExpansion`:
   Step 3 light-vertex amplification (`light_vertex_amplification`), Step 4 heavy-vertex mass
-  suppression, and the main local-to-global `1`-cosystolic and `1`-coboundary expansion theorems
-  (`exists_cocycle_close_of_local_coboundary_expansion`, `coboundaryDist_le_of_h1_trivial`).
+  suppression, `HasCosystolicExpansion`, and both small-defect and unconditional full-range
+  local-to-global `1`-cosystolic and `1`-coboundary expansion theorems
+  (`exists_cocycle_close_of_local_coboundary_expansion`,
+  `hasCosystolicExpansion_of_local_coboundary_expansion`, `coboundaryDist_le_of_h1_trivial`,
+  `hasCoboundaryExpansion_of_h1_trivial`).
 
 ## Main definitions
 
@@ -35,6 +38,8 @@ expansion formalization on finite pure `d`-uniform weighted simplicial complexes
 * `Cslib.HighDimExpander.WeightedPureComplex.IsLocallyMinimal`: slack local-optimality structure
   combining single-edge flip optimality (`edgeVoteWeight_le`) and heavy-vertex star decoding
   optimality (`star_decoding_gt`).
+* `Cslib.HighDimExpander.WeightedPureComplex.HasCosystolicExpansion`: unconditional global
+  `1`-cocycle expansion predicate (`∀ φ, ∃ ψ, ψ.IsCocycle ∧ β * dist(φ, ψ) ≤ wt(δφ)`).
 
 ## Main results
 
@@ -45,9 +50,19 @@ expansion formalization on finite pure `d`-uniform weighted simplicial complexes
 * `Cslib.HighDimExpander.WeightedPureComplex.light_vertex_amplification`: `ν_v ≥ (11/10) μ_v` for
   every light vertex (`μ_v < α`).
 * `Cslib.HighDimExpander.WeightedPureComplex.exists_cocycle_close_of_local_coboundary_expansion`:
-  the full small-defect non-abelian local-to-global `1`-cosystolic expansion theorem.
-* `Cslib.HighDimExpander.WeightedPureComplex.coboundaryDist_le_of_h1_trivial`: specialization to
-  `1`-coboundary expansion when `Z¹(X; Γ) = B¹(X; Γ)`.
+  small-defect non-abelian local-to-global `1`-cosystolic expansion theorem.
+* `Cslib.HighDimExpander.WeightedPureComplex.hasCosystolicExpansion_of_local_coboundary_expansion`:
+  unconditional full-range `1`-cosystolic expansion for arbitrary group `Γ`.
+* `Cslib.HighDimExpander.WeightedPureComplex.coboundaryDist_le_of_h1_trivial`: small-defect
+  specialization to `1`-coboundary expansion when `Z¹(X; Γ) = B¹(X; Γ)`.
+* `Cslib.HighDimExpander.WeightedPureComplex.hasCoboundaryExpansion_of_h1_trivial`: unconditional
+  full-range `1`-coboundary expansion for arbitrary group `Γ` when `Z¹(X; Γ) = B¹(X; Γ)`.
+
+## Scope
+
+This stack proves a self-contained two-sided `k = 1` cocycle-expansion theorem (matching the
+cocycle-expansion definition in [DiksteinDinur2024], Section 2.1, without the large-cosystole
+lower bound of [EvraKaufman2016] and [KaufmanMass2022]).
 
 ## Implementation notes
 
@@ -55,4 +70,14 @@ Internal vertex-link counting and `T₀` double-counting infrastructure lives in
 `CslibFrontier.Foundations.Combinatorics.HighDimExpander.LocalToGlobal.LinkCounting`, which is
 imported privately by `CosystolicExpansion` so downstream clients see only the public
 local-to-global API.
+
+## References
+
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), Section 2.1, Thm. 1.2, Thm. 3.1,
+  and Rem. 3.12.
+* [EvraKaufman2016]: S. Evra and T. Kaufman, *Bounded Degree Cosystolic Expanders of Every
+  Dimension* (arXiv:1510.00839v3).
+* [KaufmanMass2022]: T. Kaufman and D. Mass, *Unique-Neighbor-Like Expansion and
+  Group-Independent Cosystolic Expansion* (arXiv:2211.09482v1).
 -/

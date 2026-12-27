@@ -256,7 +256,7 @@ private theorem invariant_of_check (h : cert.check c p q L u = true) :
     simp [ofLists_apply, ofList_apply, Fin.eq_zero]
 
 /-- The input matrix of `model` is the column of the load current, in units of half its range. -/
-private theorem model_B_mulVec (d : ℝ) :
+theorem model_B_mulVec (d : ℝ) :
     (cert.model c L).toSystem.B *ᵥ (fun _ => d) =
       ((L.peak - L.minCurrent) / 2 * d) •
         realOfList cert.dec.k (ClampCert.clampColumn c cert.real) := by
@@ -527,16 +527,15 @@ private theorem lipschitzWith_law (hL : L.check = true) :
   rw [sq]
   exact mul_le_mul (le_max_right _ _) (le_max_right _ _) hF.le ha.le
 
-/-- A trajectory from every start for the law of a constant power, continued below the floor. -/
-private theorem Supports.exists_continued (h : cert.Supports c p q L u) (φ₀ : Fin c.nodes → ℝ)
+/-- **A trajectory from every start** for a load current that is a Lipschitz function `W` of the
+voltage. -/
+theorem Supports.exists_lipschitzLoad (h : cert.Supports c p q L u) {W : ℝ → ℝ} {K : ℝ≥0}
+    (hK : LipschitzWith K W) (φ₀ : Fin c.nodes → ℝ)
     (i₀ : Fin (c.withClamp p q).branches.length → ℝ) :
     ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
-      ∀ t, w t = L.maxCurrent +
-        L.maxPower / max (potential (φ t) p - potential (φ t) q) L.floor := by
+      ∀ t, w t = W (potential (φ t) p - potential (φ t) q) := by
   obtain ⟨D, x₀, -, hD⟩ := h.exists_isLoop
-  obtain ⟨K, hK⟩ := lipschitzWith_law h.load
-  set W := fun v : ℝ => (L.maxCurrent : ℝ) + L.maxPower / max v L.floor
   let l := realOfList cert.dec.k (ClampCert.clampRow c p q cert.dec)
   let b := realOfList cert.dec.k (ClampCert.clampColumn c cert.real)
   let V (x : Fin cert.dec.k → ℝ) : ℝ := (c.nodeVoltage cert.rest p q : ℚ) - l ⬝ᵥ (x - x₀)
@@ -561,6 +560,16 @@ private theorem Supports.exists_continued (h : cert.Supports c p q L u) (φ₀ :
     (w := fun t => W (V (x t))) (c := c) h.circuit hsol fun _ _ => rfl,
     ClampCert.stored_reconstruct D φ₀ i₀ _ (by rw [hx₀]), fun t =>
       congrArg W (hD (x t) _).2.symm⟩
+
+/-- A trajectory from every start for the law of a constant power, continued below the floor. -/
+theorem Supports.exists_continued (h : cert.Supports c p q L u) (φ₀ : Fin c.nodes → ℝ)
+    (i₀ : Fin (c.withClamp p q).branches.length → ℝ) :
+    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+      (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
+      ∀ t, w t = L.maxCurrent +
+        L.maxPower / max (potential (φ t) p - potential (φ t) q) L.floor :=
+  let ⟨_, hK⟩ := lipschitzWith_law h.load
+  h.exists_lipschitzLoad hK φ₀ i₀
 
 /-- A trajectory with the load at its full current and power, from every start at rest of a supply
 that holds up. -/

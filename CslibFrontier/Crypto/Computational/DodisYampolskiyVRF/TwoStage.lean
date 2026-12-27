@@ -17,7 +17,7 @@ import CslibFrontier.Crypto.Game.FourHop
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -750,29 +750,14 @@ theorem advantage_dyAdaptive_avgSelective_qDBDHI_le_of_μLaw (P : PairingGroupFa
             (dyAdaptiveToQDBDHI P d D hDne A μLaw) n) ≤
       (D.card : ℝ≥0) / (P.G₀.order d : ℝ≥0) + δ := by
   let _ : Nonempty D := Finset.nonempty_coe_sort.mpr hDne
-  have hcomm :
-      (if isRandom then
-        P.qDbdhiRandomGame (fun _ => Q) (fun _ => PMF.pure d)
-          (dyAdaptiveToQDBDHI P d D hDne A μLaw) n
-      else
-        P.qDbdhiRealGame (fun _ => Q) (fun _ => PMF.pure d)
-          (dyAdaptiveToQDBDHI P d D hDne A μLaw) n) =
-      (PMF.uniformOfFintype D).bind fun xStar =>
-        if isRandom then
-          P.qDbdhiRandomGame (fun _ => Q) (fun _ => PMF.pure d)
-            (dySelectiveToQDBDHI P d D xStar (VRF.adaptiveToSelective xStar A) μLaw) n
-        else
-          P.qDbdhiRealGame (fun _ => Q) (fun _ => PMF.pure d)
-            (dySelectiveToQDBDHI P d D xStar (VRF.adaptiveToSelective xStar A) μLaw) n := by
-    cases isRandom <;> (
-      simp only [Bool.false_eq_true, ↓reduceIte, qDbdhiRealGame, qDbdhiRandomGame,
-        dyAdaptiveToQDBDHI, PMF.monad_bind_eq_bind, PMF.pure_bind, ProbComp.eval_bind,
-        ProbComp.eval_uniform]
-      pmf_swap)
-  rw [hcomm]
-  exact Game.advantage_bind_le_nnreal (PMF.uniformOfFintype D) _ _ fun xStar =>
-    advantage_dySelective_qDBDHI_le_of_μLaw P d D xStar hD isRandom
-      (VRF.adaptiveToSelective xStar A) μLaw hμ n
+  refine le_of_eq_of_le (congrArg (Game.advantage _) ?_)
+    (Game.advantage_bind_le_nnreal (PMF.uniformOfFintype D) _ _ fun xStar =>
+      advantage_dySelective_qDBDHI_le_of_μLaw P d D xStar hD isRandom
+        (VRF.adaptiveToSelective xStar A) μLaw hμ n)
+  cases isRandom <;> (
+    simp only [Bool.false_eq_true, ↓reduceIte, qDbdhiRealGame, qDbdhiRandomGame,
+      dyAdaptiveToQDBDHI, rhl_inline, ProbComp.eval_uniform]
+    rhl_swap left xStar to_front)
 
 /-- **Fixed-group typed two-stage adaptive advantage bound for Dodis–Yampolskiy VRF against
 asymmetric `Q`-DBDHI** (after [DodisYampolskiy2005]): a concrete per-group typed inequality whose

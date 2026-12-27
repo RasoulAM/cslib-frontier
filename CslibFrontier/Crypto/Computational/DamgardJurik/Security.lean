@@ -24,6 +24,7 @@ import CslibFrontier.Foundations.Data.Nat.Totient
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Data.Nat.Prime.Factorial
@@ -978,60 +979,22 @@ private theorem advantage_dcrWorld_sdcrToDcr_le (setup : ℕ → PMF Desc) (s : 
       ((ProbComp.eval (ProbComp.sampleUniformInterval (s n) n)).bind fun j? =>
         j?.elim (PMF.pure false) fun j => hybridGame setup (s n) D n (j + shift)) ≤
       1 / 2 ^ n := by
-  let run (d : Desc) (j w : ℕ) : Game :=
-    (unitLaw d).bind fun y =>
-      ProbComp.eval (D n (d.modulus,
-        powMod (d.modulus ^ (s n + 1)) (y : ZMod (d.modulus ^ 2)).val (d.modulus ^ j) *
-          powMod (d.modulus ^ (s n + 1)) (1 + d.modulus) (w * d.modulus ^ (j + 1)) %
-            d.modulus ^ (s n + 1)))
-  let sampled (d : Desc) (j : ℕ) : Game :=
-    (ProbComp.eval (ProbComp.sampleModNat
-      (n + (encNat (d.modulus ^ (s n - (j + 1)))).length)
-      (d.modulus ^ (s n - (j + 1))))).bind (run d j)
-  have hinner (d : Desc) :
-      ((unitLaw d).bind fun y =>
-        ProbComp.eval (sdcrToDcr s D n (d.modulus, (y : ZMod (d.modulus ^ 2)).val))) =
-      (ProbComp.eval (ProbComp.sampleUniformInterval (s n) n)).bind fun j? =>
-        j?.elim (PMF.pure false) (sampled d) := by
-    unfold sdcrToDcr
-    simp only [ProbComp.eval_bind]
-    rw [PMF.bind_comm]
-    refine congrArg (PMF.bind _) (funext fun j? => ?_)
-    cases j? with
-    | none => simp [PMF.bind_const]
-    | some j =>
-      simp only [Option.isSome_some, ↓reduceIte, Option.getD_some, Option.elim_some,
-        ProbComp.eval_bind, sampled, run]
-      exact PMF.bind_comm _ _ _
-  have hcomm :
-      ((setup n).bind fun d => (unitLaw d).bind fun y =>
-        ProbComp.eval (sdcrToDcr s D n (d.modulus, (y : ZMod (d.modulus ^ 2)).val))) =
-      (ProbComp.eval (ProbComp.sampleUniformInterval (s n) n)).bind fun j? =>
-        j?.elim (PMF.pure false) fun j => (setup n).bind (sampled · j) := by
-    simp_rw [hinner]
-    rw [PMF.bind_comm]
-    refine congrArg (PMF.bind _) (funext fun j? => ?_)
-    cases j? <;> simp [PMF.bind_const]
-  rw [hcomm]
+  simp only [sdcrToDcr, rhl_inline]
+  rhl_swap left j? to_front
   refine Game.advantage_bind_le_of_support _ _ _ fun j? hj? => ?_
   cases j? with
-  | none => simp
+  | none => simp [PMF.bind_const]
   | some j =>
     have hj : j < s n := ProbComp.lt_of_mem_support_sampleUniformInterval hj?
-    simp only [Option.elim_some, hybridGame]
+    simp only [Option.isSome_some, ↓reduceIte, Option.getD_some, Option.elim_some, hybridGame,
+      rhl_inline]
     refine Game.advantage_bind_le_of_support _ _ _ fun d _ => ?_
     have : NeZero (d.modulus ^ (s n - (j + 1))) := ⟨pow_ne_zero _ (NeZero.ne _)⟩
-    rw [← hlift d hj, PMF.bind_bind]
-    have hrew : ((unitLaw d).bind fun y =>
-        ((PMF.uniformOfFintype (ZMod (d.modulus ^ (s n - (j + 1))))).map
-          (fun w => liftStep d (s n) j y w)).bind fun u =>
-          ProbComp.eval (D n (d.modulus, (u : ZMod (d.modulus ^ (s n + 1))).val))) =
-        (PMF.uniformOfFintype (ZMod (d.modulus ^ (s n - (j + 1))))).bind fun w =>
-          run d j w.val := by
-      simp_rw [PMF.bind_map, Function.comp_def, ← sdcrToDcr_arith_eq_liftStep]
-      exact PMF.bind_comm _ _ _
-    rw [hrew]
-    exact Game.advantage_sampleModNat_zmod_le (d.modulus ^ (s n - (j + 1))) n (run d j)
+    rw [← hlift d hj]
+    simp only [rhl_inline, ← sdcrToDcr_arith_eq_liftStep]
+    rhl_swap left w to_front
+    rhl_swap right x to_front
+    exact Game.advantage_sampleModNat_zmod_le (d.modulus ^ (s n - (j + 1))) n _
 
 /-- Concrete hybrid bound reducing word-level generalized `s`-DCR to standard `DCR`:
 the `s`-DCR advantage of `D` at parameter `n` is at most `s n` times the standard DCR advantage of

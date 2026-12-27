@@ -62,6 +62,9 @@ or `cap`.
   `multiHComSimWord n cap` over `(multiHComIdealNetPort n, multiHComRealNetPort n)`.
 * `Cslib.Crypto.Protocols.UC.length_multiHComSimWord_reply_le`: state-independent linear encoded
   reply-length bound `2 * |q| + 16` for every supported activation of `multiHComSimWord n cap`.
+* `Cslib.Crypto.Protocols.UC.adversaryRequestCostBounded_multiHComSimWord`: per-activation
+  ideal-network `requestCost` bound `8 * |q| + 32` for `multiHComSimWord n cap` across all
+  `cap : ℕ → ℕ`.
 * `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_multiHComSimWord`:
   `multiHComSimWord n cap` is `SteadyAdversaryAdmissible` against `multiHComIdealNetPort n`.
 * `Cslib.Crypto.Protocols.UC.isPPT_compSim_multiHComSimWord`: uniform strict-PPT certificate for
@@ -72,8 +75,10 @@ or `cap`.
 
 ## Scope and guarantees
 
-All certificates hold for a fixed constant party count `n ≥ 1` (not a function of `κ`) and any
-`cap : ℕ → ℕ` computable in polynomial time from unary `κ` to binary `encNat`, in this library's
+`length_multiHComSimWord_reply_le` and `adversaryRequestCostBounded_multiHComSimWord` hold for
+every fixed constant party count `n ≥ 1` (not a function of `κ`) and every `cap : ℕ → ℕ` (no
+computability or growth assumption on `cap` is required); the uniform strict-PPT and admissibility
+certificates additionally require `ComputableInPolyTime cap encUnary encNat`, in this library's
 static-corruption, pull-based word-port UC model (`WordInterface.lean`, `PPT.lean`,
 `CslibFrontier/Crypto/Protocols/UC/PPT/Composition.lean`). `isPPT_compSim_multiHComSimWord`
 restricts general real-world adversaries to `SteadyAdversaryAdmissible` (#5293). This module does
@@ -717,6 +722,33 @@ theorem length_multiHComSimWord_reply_le (n : ℕ) [NeZero n] (cap : ℕ → ℕ
       2 * ((multiHComRealNetPort n).query q).length + 16 :=
   (bounds_handleSimWord κ (cap κ) C q s y hy).1
 
+private theorem sends_multiHComSimWord (n : ℕ) [NeZero n] (cap : ℕ → ℕ) :
+    ∃ budget : PPTParam n → List Bool → ℕ,
+      ComputableInPolyTime (fun x : PPTParam n × List Bool => budget x.1 x.2)
+        (encProd (encPPTParam n) encBits) encUnary ∧
+      ∀ (p : PPTParam n) (req : List Bool)
+        (s : (multiHComSimWord n cap p.secParam p.corrupted).State),
+        OracleComp.IsCostBounded (WordInterface.net (multiHComIdealNetPort n)).requestCost
+          (((multiHComSimWord n cap p.secParam p.corrupted).handle
+            ((multiHComRealNetPort n).queryDecoder.decode req)).run s)
+          (budget p req) := by
+  let rPort := multiHComRealNetPort n
+  refine ⟨fun _ w => 8 * (rPort.query (rPort.queryDecoder.decode w)).length + 32, ?_,
+    fun p w s => isCostBounded_handleSimWord p.secParam (cap p.secParam) p.corrupted
+      (rPort.queryDecoder.decode w) s⟩
+  have hr := rPort.queryDecoder.computableInPolyTime.encoding_comp
+  realize_ppt
+
+/-- `multiHComSimWord n cap` has per-activation ideal-network `requestCost` at most
+`8 * |q| + 32`, independently of `cap`, `κ`, `C`, and state, so `AdversaryRequestCostBounded`
+holds for every fixed `n ≥ 1` and every capacity schedule `cap : ℕ → ℕ` (no computability or growth
+assumption on `cap` is required). -/
+theorem adversaryRequestCostBounded_multiHComSimWord (n : ℕ) [NeZero n] (cap : ℕ → ℕ) :
+    AdversaryRequestCostBounded (multiHComIdealNetPort n) (multiHComRealNetPort n)
+      (multiHComSimWord n cap) :=
+  let ⟨budget, hbudget, hsends⟩ := sends_multiHComSimWord n cap
+  ⟨budget, hbudget.polyBounded, hsends⟩
+
 /-- `multiHComSimWord n cap` is itself `SteadyAdversaryAdmissible` as an adversary attacking
 `multiHComIdealNetPort n` under control port `multiHComRealNetPort n`, for every fixed `n ≥ 1`
 whenever `cap` is computable in polynomial time from unary `κ` to binary `encNat`, so it can be
@@ -724,14 +756,9 @@ composed beneath the simulator of an outer protocol calling `fMultiHComWord n ca
 theorem steadyAdversaryAdmissible_multiHComSimWord (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encNat) :
     SteadyAdversaryAdmissible (multiHComIdealNetPort n) (multiHComRealNetPort n)
-      (multiHComSimWord n cap) := by
-  let rPort := multiHComRealNetPort n
-  refine ⟨⟨multiHComSimWordCert n hcap, fun _ _ _ => le_rfl⟩,
-    fun _ w => 8 * (rPort.query (rPort.queryDecoder.decode w)).length + 32,
-    ?_, fun p w s => isCostBounded_handleSimWord p.secParam (cap p.secParam) p.corrupted
-      (rPort.queryDecoder.decode w) s⟩
-  have hr := rPort.queryDecoder.computableInPolyTime.encoding_comp
-  realize_ppt
+      (multiHComSimWord n cap) where
+  steady := ⟨multiHComSimWordCert n hcap, fun _ _ _ => le_rfl⟩
+  sends := sends_multiHComSimWord n cap
 
 /-- Composing `multiHComSimWord n cap` with any `SteadyAdversaryAdmissible` real-world adversary `A`
 yields a uniform strict-PPT ideal-world adversary `compSim (multiHComSimWord n cap) A` over

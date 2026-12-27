@@ -24,7 +24,7 @@ import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Probability.Uniform.Translate
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -760,22 +760,18 @@ private theorem eval_sampleSecretKey_bind_fiber {d : F.Desc} (α ρ : ZMod (F.or
       (PMF.uniformOfFintype (ZMod (F.order d))).bind fun ξ =>
       (PMF.uniformOfFintype (ZMod (F.order d))).bind fun τ₂ =>
         f (fiberKey α ρ δ₁ δ₂ ξ τ₂) := by
-  simp only [sampleSecretKey, ProbComp.eval_uniform, pmf_norm,
+  simp only [sampleSecretKey, ProbComp.eval_uniform, rhl_inline,
     fiberKey, projHash2FiberChangeEquiv_apply]
   rw [← Cslib.Probability.PMF.uniformOfFintype_bind_bind_sub_right _ (fun x₂ => α * x₂)]
+  peel_binds δ₁
   conv_lhs =>
-    enter [2, δ₁, 2, x₂]
+    enter [2, x₂]
     rw [← Cslib.Probability.PMF.uniformOfFintype_bind_bind_sub_right _ (fun τ₂ => α * τ₂)]
-  trans (PMF.uniformOfFintype (ZMod (F.order d))).bind fun δ₁ =>
-    (PMF.uniformOfFintype (ZMod (F.order d))).bind fun δ₂ =>
-    (PMF.uniformOfFintype (ZMod (F.order d))).bind fun x₂ =>
-    (PMF.uniformOfFintype (ZMod (F.order d))).bind fun τ₂ =>
-      f { x₁ := δ₁ - α * x₂, x₂ := x₂, y₁ := δ₂ - α * τ₂, y₂ := τ₂ }
-  · pmf_swap
-  · pmf_swap with δ₁ δ₂
-    exact (Cslib.Probability.PMF.uniformOfFintype_bind_bind_sub_right
-      (PMF.uniformOfFintype (ZMod (F.order d))) (fun τ₂ => ρ * τ₂)
-      fun a y => f { x₁ := δ₁ - α * a, x₂ := a, y₁ := δ₂ - α * y, y₂ := y }).symm
+  rhl_swap left x to_front
+  peel_binds δ₂
+  exact (Cslib.Probability.PMF.uniformOfFintype_bind_bind_sub_right
+    (PMF.uniformOfFintype (ZMod (F.order d))) (fun τ₂ => ρ * τ₂)
+    fun a y => f { x₁ := δ₁ - α * a, x₂ := a, y₁ := δ₂ - α * y, y₂ := y }).symm
 
 private theorem advantage_bind_sampleSecretKeyProb_le (F : PrimeOrderGroupFamily)
     (n : ℕ) (d : F.Desc) (k : SecretKey F d → Game) :
@@ -1074,34 +1070,12 @@ private theorem advantage_exactRand_le {d : F.Desc}
     fun γ hγ => ?_).trans_eq (one_div _)
   set ρ := tagFn (β • F.generator d) (γ • F.generator d)
   rw [eval_sampleSecretKey_bind_fiber α ρ, eval_sampleSecretKey_bind_fiber α 0]
-  have hfiber (δ₁ δ₂ : ZMod (F.order d)) :
-      ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun ξ =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun τ₂ =>
-          ProbComp.eval (A ⟨⟨α • F.generator d, δ₁ • F.generator d, δ₂ • F.generator d⟩,
-            ⟨β • F.generator d, γ • F.generator d⟩,
-            decaps tagFn (fiberKey α ρ δ₁ δ₂ ξ τ₂) ⟨β • F.generator d, γ • F.generator d⟩⟩)) =
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun ζ =>
-          ProbComp.eval (A ⟨⟨α • F.generator d, δ₁ • F.generator d, δ₂ • F.generator d⟩,
-            ⟨β • F.generator d, γ • F.generator d⟩, ζ • F.generator d⟩) := by
-    trans (PMF.uniformOfFintype (ZMod (F.order d))).bind fun τ₂ =>
-      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun ξ =>
-        ProbComp.eval (A ⟨⟨α • F.generator d, δ₁ • F.generator d, δ₂ • F.generator d⟩,
-          ⟨β • F.generator d, γ • F.generator d⟩,
-          decaps tagFn (fiberKey α ρ δ₁ δ₂ ξ τ₂) ⟨β • F.generator d, γ • F.generator d⟩⟩)
-    · pmf_swap
-    · have hinner (τ₂ : ZMod (F.order d)) :
-          ((PMF.uniformOfFintype (ZMod (F.order d))).bind fun ξ =>
-            ProbComp.eval (A ⟨⟨α • F.generator d, δ₁ • F.generator d, δ₂ • F.generator d⟩,
-              ⟨β • F.generator d, γ • F.generator d⟩,
-              decaps tagFn (fiberKey α ρ δ₁ δ₂ ξ τ₂) ⟨β • F.generator d, γ • F.generator d⟩⟩)) =
-            (PMF.uniformOfFintype (ZMod (F.order d))).bind fun ζ =>
-              ProbComp.eval (A ⟨⟨α • F.generator d, δ₁ • F.generator d, δ₂ • F.generator d⟩,
-                ⟨β • F.generator d, γ • F.generator d⟩, ζ • F.generator d⟩) :=
-        uniform_decaps_fiberKey_of_ne tagFn hγ δ₁ δ₂ τ₂ fun k =>
-          ProbComp.eval (A ⟨⟨α • F.generator d, δ₁ • F.generator d, δ₂ • F.generator d⟩,
-            ⟨β • F.generator d, γ • F.generator d⟩, k⟩)
-      simp only [hinner, PMF.bind_const]
-  simp only [publicKey_fiberKey, PMF.bind_const, hfiber]
+  simp only [publicKey_fiberKey, PMF.bind_const]
+  peel_binds δ₁ δ₂
+  rhl_swap left τ₂ to_front
+  simp only [ρ, uniform_decaps_fiberKey_of_ne tagFn hγ δ₁ δ₂ _ fun k =>
+    ProbComp.eval (A ⟨⟨α • F.generator d, δ₁ • F.generator d, δ₂ • F.generator d⟩,
+      ⟨β • F.generator d, γ • F.generator d⟩, k⟩), PMF.bind_const]
 
 private theorem advantage_ddhRandom_kdCPAToDDH_rand_le
     (tagFn : ∀ d : F.Desc, F.Carrier d → F.Carrier d → ZMod (F.order d))
@@ -1156,49 +1130,25 @@ theorem advantage_kdKEM_cpaExperiment_le
       ≤ ddhAdvantage (F.order d) (F.generator d) (kdCPAToDDH F tagFn A n d) +
           ddhAdvantage (F.order d) (F.generator d) (kdCPAToDDHRand F A n d) +
           (F.order d : ℝ≥0)⁻¹ + 18 / 2 ^ n := by
-  let u := PMF.uniformOfFintype (ZMod (F.order d))
   have hL : Game.advantage
       (ProbComp.eval ((kdKEM F d (tagFn d)).cpaExperiment
         ((fun ζ : ZMod (F.order d) => ζ • F.generator d) <$> ($ᵗ ZMod (F.order d))) (A n d) false))
       (ProbComp.eval (ddhRealExperiment (F.order d) (F.generator d) (kdCPAToDDH F tagFn A n d)))
       ≤ 4 / 2 ^ n := by
-    let exactL : Game := u.bind fun α => u.bind fun β =>
-      (ProbComp.eval (sampleSecretKey F d)).bind fun sk =>
-        ProbComp.eval (A n d ⟨publicKey sk (α • F.generator d),
-          ⟨β • F.generator d, (α * β) • F.generator d⟩,
-          decaps (tagFn d) sk ⟨β • F.generator d, (α * β) • F.generator d⟩⟩)
-    have hEqL : ProbComp.eval ((kdKEM F d (tagFn d)).cpaExperiment
-        ((fun ζ : ZMod (F.order d) => ζ • F.generator d) <$> ($ᵗ ZMod (F.order d)))
-        (A n d) false) = exactL := by
-      simp only [KEM.cpaExperiment, kdKEM, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_uniform,
-        pmf_norm, exactL, u]
-      pmf_swap with α β sk
-      rw [← decaps_encaps (tagFn d) sk (α • F.generator d) β, encapsCt_publicKey_smul]
-    rw [hEqL, Game.advantage_comm]
-    simp only [ddhRealExperiment, kdCPAToDDH, ProbComp.eval_bind, ProbComp.eval_uniform, exactL, u]
+    rw [Game.advantage_comm]
+    simp only [KEM.cpaExperiment, kdKEM, ddhRealExperiment, kdCPAToDDH, Bool.false_eq_true,
+      ↓reduceIte, ProbComp.eval_uniform, rhl_inline, ← decaps_encaps, encapsCt_publicKey_smul]
+    rhl_swap right r before sk
     peel_binds α β
-    exact advantage_bind_sampleSecretKeyProb_le F n d fun sk =>
-      ProbComp.eval (A n d ⟨publicKey sk (α • F.generator d),
-        ⟨β • F.generator d, (α * β) • F.generator d⟩,
-        decaps (tagFn d) sk ⟨β • F.generator d, (α * β) • F.generator d⟩⟩)
+    exact advantage_bind_sampleSecretKeyProb_le F n d _
   have hR : Game.advantage
       (ProbComp.eval (ddhRealExperiment (F.order d) (F.generator d) (kdCPAToDDHRand F A n d)))
       (ProbComp.eval ((kdKEM F d (tagFn d)).cpaExperiment
         ((fun ζ : ZMod (F.order d) => ζ • F.generator d) <$> ($ᵗ ZMod (F.order d))) (A n d) true))
       ≤ 5 / 2 ^ n := by
-    let exactR : Game := u.bind fun α => u.bind fun β =>
-      (ProbComp.eval (sampleSecretKey F d)).bind fun sk =>
-        u.bind fun ζ => ProbComp.eval (A n d ⟨publicKey sk (α • F.generator d),
-          ⟨β • F.generator d, (α * β) • F.generator d⟩, ζ • F.generator d⟩)
-    have hEqR : ProbComp.eval ((kdKEM F d (tagFn d)).cpaExperiment
-        ((fun ζ : ZMod (F.order d) => ζ • F.generator d) <$> ($ᵗ ZMod (F.order d)))
-        (A n d) true) = exactR := by
-      simp only [KEM.cpaExperiment, kdKEM, ↓reduceIte, ProbComp.eval_uniform, pmf_norm, exactR, u]
-      pmf_swap with α sk r ζ
-      rw [encapsCt_publicKey_smul]
-    rw [hEqR]
-    simp only [ddhRealExperiment, kdCPAToDDHRand, ProbComp.eval_bind, ProbComp.eval_uniform,
-      exactR, u]
+    simp only [KEM.cpaExperiment, kdKEM, ddhRealExperiment, kdCPAToDDHRand, ↓reduceIte,
+      ProbComp.eval_uniform, rhl_inline, encapsCt_publicKey_smul]
+    rhl_swap right r before sk
     peel_binds α β
     exact advantage_bind_sampleSecretKeyProb_key_le F n d fun sk ζ =>
       ProbComp.eval (A n d ⟨publicKey sk (α • F.generator d),
@@ -1362,12 +1312,8 @@ private theorem advantage_bind_kdHardenedDraws_approx_le (F : PrimeOrderGroupFam
           (ProbComp.eval (sampleSecretKeyProb F n d)).bind fun sk => k α sk β) ≤
       4 / 2 ^ n := by
     rw [Game.advantage_comm]
-    have hswap : exact = (PMF.uniformOfFintype (ZMod (F.order d))).bind fun α =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun β =>
-          (ProbComp.eval (sampleSecretKey F d)).bind fun sk => k α sk β := by
-      dsimp only [exact]
-      pmf_swap
-    rw [hswap]
+    dsimp only [exact]
+    rhl_swap right β before sk
     peel_binds α β
     exact advantage_bind_sampleSecretKeyProb_le F n d fun sk => k α sk β
   game_trans [exact] using [advantage_bind_kdHardenedDraws_le F n d k, hddh]
@@ -1511,18 +1457,18 @@ private theorem advantage_ddhReal_kdCPAToDDHRand_kdfReal_le
         ((add_le_add (Game.advantage_bind_le_nnreal u _ _ fun β =>
             F.advantage_bind_sampleExp_le n (d n) (body α sk β))
           ((Game.advantage_comm _ _).trans_le (le_of_eq_of_le
-            (congrArg (Game.advantage _) (by pmf_swap))
+            (congrArg (Game.advantage _) (by rhl_swap left ζ to_front))
             (Game.advantage_bind_le_nnreal u _ _ fun ζ =>
               F.advantage_bind_sampleExp_le n (d n) fun β => body α sk β ζ)))).trans_eq
           (by ring)))
   · simp only [PrimeOrderGroupFamily.ddhRealGame_eq, Game.withSetup, eval_ddhRealExperiment,
       kdCPAToDDHRand, sampleSecretKeyProb, pmf_norm, body, g, s, u]
-    pmf_swap
+    rhl_swap right sk after β
   · simp only [PrimeOrderGroupFamily.kdfRealGame, kdRandToKDF, PMF.monad_bind_eq_bind,
       PMF.pure_bind, PMF.bind_const, ProbComp.eval_bind, wordToChallengeAdv, body, g, s, u]
-    pmf_swap with α sk ζ r
-    simp only [encodePublicKey_eq_encode, Ciphertext.toWords, F.smul_encode, smul_smul,
-      mul_comm (r : ZMod (F.order (d n)))]
+    rhl_swap right sk after ζ
+    peel_binds α ζ sk r
+    simp only [encodePublicKey_eq_encode, Ciphertext.toWords, F.smul_encode, smul_smul, mul_comm α]
 
 private theorem advantage_kdfIdeal_eval_kemIdeal_le (keyLen : ℕ → ℕ)
     (tagNat : F.Desc × List Bool × List Bool → ℕ)
@@ -1551,13 +1497,12 @@ private theorem advantage_kdfIdeal_eval_kemIdeal_le (keyLen : ℕ → ℕ)
       (advantage_bind_kdHardenedDraws_le F n (d n) fun α sk β =>
         p.bind fun pad => body α pad sk β)))).trans_eq (by ring))
   · simp only [PrimeOrderGroupFamily.kdfIdealGame, kdRandToKDF, sampleSecretKeyProb,
-      PMF.monad_bind_eq_bind, PMF.pure_bind, PMF.bind_const, pmf_norm, wordToChallengeAdv,
-      body, g, p, u]
+      PMF.bind_const, pmf_norm, wordToChallengeAdv, body, g, p, u]
     peel_binds α pad sk r
     simp only [F.smul_encode, encodePublicKey_eq_encode, Ciphertext.toWords, smul_smul,
       mul_comm (r : ZMod (F.order (d n)))]
   · dsimp only [exact]
-    pmf_swap
+    rhl_swap left pad before sk
   · simp only [Encryption.kemIdealGame, Encryption.kemIdealGameWith, Encryption.kemRealGameWith,
       ProbComp.eval_bind, Cslib.BitString.eval_sampleList, wordToChallengeAdv, body, g, p]
     exact eval_kdKeyGenProb_bind_kdEncapsProb F tagNat H d n fun pk _ ct =>

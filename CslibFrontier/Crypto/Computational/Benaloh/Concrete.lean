@@ -9,8 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.Benaloh
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Crypto.Game.AttackReplay
 
 /-!
 # Concrete Privacy and `r`-th Residuosity Transfer for Benaloh Encryption
@@ -177,19 +176,9 @@ theorem advantage_benalohEncGame_ne_mod (P : ℕ → BenalohParams) (m₀ m₁ :
       (benalohEncGame P m₁
         (fun (_ : Unit) j c => PMF.pure (decide ((P j).decrypt c = some (m₀ j % (P j).r)))) () n) =
       1 := by
-  have heval (m : ℕ → ℕ) :
-      benalohEncGame P m
-        (fun (_ : Unit) j c => PMF.pure (decide ((P j).decrypt c = some (m₀ j % (P j).r)))) () n =
-        PMF.pure (decide (m n % (P n).r = m₀ n % (P n).r)) := by
-    rw [benalohEncGame, BenalohParams.encryptDist, PMF.bind_map]
-    dsimp only [Function.comp_def]
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun u _ => by
-      simp only [(P n).decrypt_encrypt_mod, Option.some.injEq]
-  have hL := heval m₀
-  have hR := heval m₁
-  simp only [decide_true] at hL
-  simp only [hne.symm, decide_false] at hR
-  rw [hL, hR, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (by simp [benalohEncGame, BenalohParams.encryptDist, (P n).decrypt_encrypt_mod])
+    (by simp [benalohEncGame, BenalohParams.encryptDist, (P n).decrypt_encrypt_mod, hne.symm])
 
 /-- **Ciphertext-decryption consistency witness (`decrypt c ≠ some m`):** if `(P n).decrypt
 (c n) ≠ some (m n)`, re-randomizing `c n` preserves its own decryption class and is distinguished
@@ -205,21 +194,9 @@ theorem advantage_benalohRerandomize_ne_dec (P : ℕ → BenalohParams)
           PMF.pure (decide ((P n).decrypt z = some (m n))))
       (benalohEncGame P m
         (fun (_ : Unit) j z => PMF.pure (decide ((P j).decrypt z = some (m j)))) () n) = 1 := by
-  have hL : ((PMF.uniformOfFintype (ZMod (P n).modulus)ˣ).map
-        fun v => c n * v ^ (P n).r).bind
-      (fun z => PMF.pure (decide ((P n).decrypt z = some (m n)))) = PMF.pure false := by
-    rw [PMF.bind_map]
-    dsimp only [Function.comp_def]
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun v _ => by
-      simp [(P n).decrypt_rerandomize, hne]
-  have hR : benalohEncGame P m
-      (fun _ j z => PMF.pure (decide ((P j).decrypt z = some (m j)))) () n =
-      PMF.pure true := by
-    rw [benalohEncGame, BenalohParams.encryptDist, PMF.bind_map]
-    dsimp only [Function.comp_def]
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun u _ => by
-      simp [(P n).decrypt_encrypt hm]
-  rw [hL, hR, Game.advantage_pure_of_ne Bool.false_ne_true]
+  exact Game.advantage_eq_one_of_support Bool.false_ne_true
+    (by simp [(P n).decrypt_rerandomize, hne])
+    (by simp [benalohEncGame, BenalohParams.encryptDist, (P n).decrypt_encrypt hm])
 
 end NonVacuity
 

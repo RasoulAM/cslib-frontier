@@ -53,15 +53,18 @@ certificates for Tassa's Birkhoff-interpolation hierarchical secret-sharing sche
   `birkhoffPrimeBound (tailDim + 1) B < p` (`birkhoffReconstructNat_eq_mod_of_polya`), with a
   uniform multi-tape Turing-machine polynomial-time certificate
   (`computableInPolyTime_birkhoffReconstructNat`) over standard binary inputs `(p, k, entries)`.
-* **Arbitrary-field elimination combiner and field-gate circuit bound:** over any `[Field F]
-  [DecidableEq F]`, `birkhoffReconstruct` combines shares via `MonotoneSpanProgram.recombination`
-  (no `Classical.choose`), recovering `secret` for every accepted coalition and, in characteristic
-  `p > birkhoffPrimeBound (tailDim + 1) B`, for every Pólya-satisfying coalition with pairwise
-  distinct `(pt, level)` pairs, `pt i ≤ B`, and monotone levels
-  (`birkhoffReconstruct_linearShare_of_accepts`, `birkhoffReconstruct_linearShare_of_polya`), with a
-  per-shape `fullInterpretation (k := 2)` field-gate circuit bound via
-  `Cslib.Circuits.Synthesis.full_recombination` (`full_birkhoffReconstruct`; cf. #5293 for uniform
-  bit-operation bounds over arbitrary encoded fields).
+* **Arbitrary-field elimination combiner and per-shape arbitrary-gate circuit bound:** over any
+  `[Field F] [DecidableEq F]`, `birkhoffReconstruct` combines shares via
+  `MonotoneSpanProgram.recombination` (no `Classical.choose`), recovering `secret` for every
+  accepted coalition and, in characteristic `p > birkhoffPrimeBound (tailDim + 1) B`, for every
+  Pólya-satisfying coalition with pairwise distinct `(pt, level)` pairs, `pt i ≤ B`, and monotone
+  levels (`birkhoffReconstruct_linearShare_of_accepts`, `birkhoffReconstruct_linearShare_of_polya`),
+  with a per-shape `fullInterpretation (k := 2)` fan-in-2 arbitrary-gate circuit bound via
+  `Cslib.Circuits.Synthesis.full_recombination` (`full_birkhoffReconstruct`; collapses via pairing
+  on infinite fields and is nontrivial only for bounded finite fields, while uniform bit-operation
+  polynomial-time word recombination over arbitrary `FieldOps.IsPolyTime` is provided by
+  `CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime`, with end-to-end
+  strict-PPT integration of Theorem 22.14 tracked in #5293).
 * **Citations:** Plain-prose references only (no registered cited headline or verified
   primary-source section/theorem locators claimed here).
 
@@ -99,7 +102,7 @@ certificates for Tassa's Birkhoff-interpolation hierarchical secret-sharing sche
   uniform multi-tape TM polynomial-time certificate for binary-encoded `ZMod p` reconstruction.
 * `Cslib.Crypto.Protocols.SecretSharing.Hierarchical.birkhoffReconstruct_linearShare_of_accepts`,
   `Cslib.Crypto.Protocols.SecretSharing.Hierarchical.full_birkhoffReconstruct`: arbitrary-field
-  elimination reconstruction correctness and per-shape field-gate circuit bound.
+  elimination reconstruction correctness and per-shape fan-in-2 arbitrary-gate circuit bound.
 
 ## References
 
@@ -551,13 +554,17 @@ theorem birkhoffReconstruct_linearShare_of_polya {F : Type*} [Field F] [Decidabl
   birkhoffReconstruct_linearShare_of_accepts
     (accepts_birkhoffMSP_charP_of_polya (F := F) hinj hB hmono hp hpolya) k secret
 
-/-- Per-shape field-gate circuit bound for `birkhoffReconstruct` (cf. #5293; uniform bit-operation
-Gaussian elimination over arbitrary encoded fields remains open there, while `ZMod p` is covered
-uniformly by `computableInPolyTime_birkhoffReconstructNat`): for fixed `(N, tailDim, pt, level)`,
-given coalition indicators `χ i ∈ src` (nonzero iff `i ∈ S`) and party shares `sh i ∈ src`,
-`birkhoffReconstruct` is computed by a `fullInterpretation (k := 2)` circuit (each gate computes an
-arbitrary function of at most two field elements) of at most
-`kernelVecCost (tailDim + 1) (N + 1) + N * (2 * tailDim + 6) + 3` field gates. -/
+/-- Per-shape fan-in-2 arbitrary-gate circuit bound (`fullInterpretation (k := 2)`) for
+`birkhoffReconstruct`: for fixed `(N, tailDim, pt, level)`, given coalition indicators `χ i ∈ src`
+(nonzero iff `i ∈ S`) and party shares `sh i ∈ src`, `birkhoffReconstruct` is computed by a
+`fullInterpretation (k := 2)` circuit (each gate computes any arbitrary function of at most two
+elements of `F`) of at most `kernelVecCost (tailDim + 1) (N + 1) + N * (2 * tailDim + 6) + 3`
+gates. Because `fullInterpretation (k := 2)` collapses via pairing on infinite fields and admits
+arbitrary `|F| ^ 2`-entry gates on large finite fields, this bound is nontrivial only for bounded
+finite fields; for uniform bit-operation polynomial-time certificates, see
+`computableInPolyTime_birkhoffReconstructNat` (for `ZMod p`) and
+`CslibFrontier.Computability.Circuit.SpanProgram.EliminationPolyTime` (for arbitrary
+`FieldOps.IsPolyTime`, with end-to-end strict-PPT integration of Theorem 22.14 open in #5293). -/
 theorem full_birkhoffReconstruct {F : Type*} [Field F] [DecidableEq F] {N N' : ℕ}
     {src : Set ((Fin N' → F) → F)} (tailDim : ℕ) (pt : Fin N → F) (level : Fin N → ℕ)
     (χ sh : Fin N → (Fin N' → F) → F) (hχ : ∀ i, χ i ∈ src) (hsh : ∀ i, sh i ∈ src) :

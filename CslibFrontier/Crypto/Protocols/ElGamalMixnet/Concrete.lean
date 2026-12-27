@@ -9,8 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.ElGamalMixnet
-import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete and Query-Bounded Privacy of ElGamal Re-Encryption Mix-Nets
@@ -202,27 +202,16 @@ theorem advantage_reEncGame_zeroGen (q : ℕ → ℕ) (G : ℕ → Type*) (g₁ 
         (fun (_ : Unit) _ ct => PMF.pure (decide (ct = ⟨0, 0⟩))) () n)
       (reEncGame q G (fun _ => 0) (fun _ => 0) (fun k => ⟨g₁ k, 0⟩)
         (fun (_ : Unit) _ ct => PMF.pure (decide (ct = ⟨0, 0⟩))) () n) = 1 := by
-  have heval (ct : ∀ k, Ciphertext (G k)) :
-      reEncGame q G (fun _ => 0) (fun _ => 0) ct
-        (fun (_ : Unit) _ z => PMF.pure (decide (z = ⟨0, 0⟩))) () n =
-        PMF.pure (decide (ct n = ⟨0, 0⟩)) := by
-    have hre : reEncDist (q n) (0 : G n) 0 (ct n) = PMF.pure (ct n) := by
-      have hfun : (fun r : ZMod (q n) => reEnc (0 : G n) 0 r (ct n)) =
-          Function.const _ (ct n) := by
-        funext r
-        change ct n + ⟨r • (0 : G n), r • (0 : G n) + (0 : G n)⟩ = ct n
-        have hz : (⟨r • (0 : G n), r • (0 : G n) + (0 : G n)⟩ : Ciphertext (G n)) = 0 := by
-          simp only [smul_zero, add_zero]
-          rfl
-        rw [hz, add_zero]
-      rw [reEncDist, hfun, PMF.map_const]
-    rw [reEncGame, hre, PMF.pure_bind]
-  have hL := heval (fun _ => ⟨0, 0⟩)
-  have hR := heval (fun k => ⟨g₁ k, 0⟩)
-  have hne : (⟨g₁ n, 0⟩ : Ciphertext (G n)) ≠ ⟨0, 0⟩ := fun h => hg₁ (congrArg Ciphertext.c₁ h)
-  simp only [decide_true] at hL
-  simp only [hne, decide_false] at hR
-  rw [hL, hR, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  have hre (ct : Ciphertext (G n)) (r : ZMod (q n)) : reEnc (0 : G n) 0 r ct = ct := by
+    have hz : (⟨r • (0 : G n), r • (0 : G n) + (0 : G n)⟩ : Ciphertext (G n)) = 0 := by
+      simp only [smul_zero, add_zero]
+      rfl
+    exact (congrArg (ct + ·) hz).trans (add_zero ct)
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [reEncGame, reEncDist]
+    simp [hre]
+  · supp_cases hb [reEncGame, reEncDist]
+    simp [hre, hg₁]
 
 /-- **Equal-plaintext necessity witness (`dec sk ct₀ ≠ dec sk ct₁`):** decrypting with `sk`
 distinguishes re-encryptions of ciphertexts with unequal plaintexts with exact advantage `1`,
@@ -238,18 +227,11 @@ theorem advantage_reEncGame_ne_dec (q : ℕ → ℕ) (G : ℕ → Type*) (g : �
       (reEncGame q G g (fun k => sk k • g k) ct₁
         (fun (_ : Unit) k ct => PMF.pure (decide (dec (sk k) ct = dec (sk k) (ct₀ k)))) () n) =
       1 := by
-  have heval (ct : ∀ k, Ciphertext (G k)) :
-      reEncGame q G g (fun k => sk k • g k) ct
-        (fun (_ : Unit) k z => PMF.pure (decide (dec (sk k) z = dec (sk k) (ct₀ k)))) () n =
-        PMF.pure (decide (dec (sk n) (ct n) = dec (sk n) (ct₀ n))) := by
-    rw [reEncGame, reEncDist, PMF.bind_map]
-    dsimp only [Function.comp_def]
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => by rw [dec_reEnc]
-  have hL := heval ct₀
-  have hR := heval ct₁
-  simp only [decide_true] at hL
-  simp only [hne.symm, decide_false] at hR
-  rw [hL, hR, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [reEncGame, reEncDist]
+    simp [dec_reEnc]
+  · supp_cases hb [reEncGame, reEncDist]
+    simp [dec_reEnc, hne.symm]
 
 end NonVacuity
 

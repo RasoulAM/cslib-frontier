@@ -10,12 +10,13 @@ module
 public import CslibFrontier.Crypto.Computational.ChouOrlandiOT.Security.Hybrid
 public import CslibFrontier.Crypto.Computational.DiffieHellman.SquareDH
 import CslibFrontier.Computability.Probabilistic.Oracle.SubstitutionGrowth
+import CslibFrontier.Crypto.Game.MultiGuess
 import CslibFrontier.Crypto.Game.Order -- shake: keep
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.UntilBad.Flag -- shake: keep
 import CslibFrontier.Probability.BitString.List -- shake: keep
 import CslibFrontier.Probability.PMF.Bind -- shake: keep
-import CslibFrontier.Probability.PMF.Expect -- shake: keep
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.EncLen
@@ -661,27 +662,6 @@ private theorem coTrackedHandler_antiMono {msgLen : ℕ} {d : F.Desc} {a : ZMod 
     rcases hmem with ⟨⟨_, _, _⟩, _, he⟩; cases he
     exact hok.mono (fun _ _ h => h) fun e he => by split_ifs <;> simp [he]
 
-private theorem runWith_coTracked_antiMono {msgLen : ℕ} {d : F.Desc} {a : ZMod (F.order d)}
-    (ha : a ≠ 0) {m0 m1 : List Bool} {idx0 idx1 : ℕ} {α : Type}
-    (prog : FunctionOracleComp Bool α) {st : COTrackedState} (hst : COTrackedInv F d a st)
-    {r : α} {st' : COTrackedState}
-    (hmem : (r, st') ∈
-      (ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
-        prog st).support)
-    (hok : COPairOk idx0 idx1 st') : COPairOk idx0 idx1 st := by
-  induction prog using ProbOracleComp.induction generalizing st with
-  | pure x =>
-    simp only [ProbOracleComp.runWith_pure, PMF.mem_support_pure_iff] at hmem
-    cases hmem; exact hok
-  | sample_bind m k ih =>
-    rw [ProbOracleComp.runWith_sample_bind, PMF.mem_support_bind_iff] at hmem
-    rcases hmem with ⟨x, _, hx⟩; exact ih x hst hx
-  | query_bind req k ih =>
-    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.mem_support_bind_iff] at hmem
-    rcases hmem with ⟨⟨r0, st0⟩, hr0, hrest⟩
-    exact F.coTrackedHandler_antiMono req hst hr0
-      (ih r0 (F.coTrackedHandler_inv_preserve ha req hst hr0) hrest)
-
 private theorem coBad_exists_pair {d : F.Desc} {a : ZMod (F.order d)} {st : COTrackedState}
     (hst : COTrackedInv F d a st) (hbad : coBad st.sim) :
     ∃ k0 k1 idx0 idx1, idx0 < st.step ∧ idx1 < st.step ∧
@@ -806,12 +786,6 @@ private theorem coCutMatch_init (idx0 idx1 : ℕ) :
     ⟨by simp [coTrackedInit], by simp [coTrackedInit], by simp [COCutState.init]⟩,
     ⟨by simp [coTrackedInit], by simp [coTrackedInit], by simp [COCutState.init]⟩⟩
 
-private theorem tsum_map_le_map {α β γ : Type*} (μ : PMF α) (ft : α → β) (fc : α → γ)
-    (f : β → ENNReal) (g : γ → ENNReal) (h : ∀ x ∈ μ.support, f (ft x) ≤ g (fc x)) :
-    (∑' b, (μ.map ft) b * f b) ≤ (∑' c, (μ.map fc) c * g c) := by
-  rw [Cslib.Probability.PMF.tsum_map_mul, Cslib.Probability.PMF.tsum_map_mul]
-  exact PMF.tsum_mul_mono_support μ h
-
 private theorem COCutMatch.step_succ {idx0 idx1 : ℕ} {t : COTrackedState} {c : COCutState}
     (hm : COCutMatch idx0 idx1 t c) :
     COCutMatch idx0 idx1 { t with step := t.step + 1 } { c with step := c.step + 1 } :=
@@ -841,28 +815,28 @@ private theorem coCutMatch_roFresh {d : F.Desc} {a : ZMod (F.order d)}
 
 private def COStepCoupled (F : DecodablePrimeOrderGroupFamily) (msgLen : ℕ) (d : F.Desc)
     (a : ZMod (F.order d)) (m0 m1 : List Bool) (idx0 idx1 : ℕ)
-    [DecidablePred (COPairOk idx0 idx1)] (st : COTrackedState) (c : COCutState)
-    (req : Bool × List Bool) : Prop :=
-  ∀ (f : List Bool × COTrackedState → ENNReal) (g : List Bool × COCutState → ENNReal),
-    (∀ r t' c', COTrackedInv F d a t' → COPairOk idx0 idx1 t' →
-      COCutMatch idx0 idx1 t' c' → f (r, t') ≤ g (r, c')) →
-    (∑' p, F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st p *
-        (if COPairOk idx0 idx1 p.2 then f p else 0)) ≤
-      (∑' q, ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
-        idx0 idx1 m0 m1 req c) q * g q)
+    (st : COTrackedState) (c : COCutState) (req : Bool × List Bool) : Prop :=
+  Game.PRHL.Coupled
+    (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st)
+    (ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d)) idx0 idx1 m0 m1 req c))
+    (fun z₁ z₂ =>
+      (z₁.1 = z₂.1 ∧ COTrackedInv F d a z₁.2 ∧ COCutMatch idx0 idx1 z₁.2 z₂.2) ∨
+        (COTrackedInv F d a z₁.2 ∧ ¬ COPairOk idx0 idx1 z₁.2))
 
 end
 
 section Coupling
 
 variable {msgLen : ℕ} {d : F.Desc} {a : ZMod (F.order d)} {m0 m1 : List Bool} {idx0 idx1 : ℕ}
-  [DecidablePred (COPairOk idx0 idx1)] {st : COTrackedState} {c : COCutState}
+  {st : COTrackedState} {c : COCutState}
 
-private theorem coStepCoupled_of_notOk {req : Bool × List Bool}
+private theorem coStepCoupled_of_notOk (ha : a ≠ 0) {req : Bool × List Bool}
+    (hst : COTrackedInv F d a st)
     (hnot : ∀ p ∈ (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st).support,
       ¬ COPairOk idx0 idx1 p.2) :
-    COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c req := fun _ _ _ =>
-  (PMF.tsum_mul_eq_const_of_support _ (c := 0) fun p hp => by simp [hnot p hp]).le.trans bot_le
+    COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c req :=
+  Game.PRHL.rhl_prod fun p hp _ _ =>
+    Or.inr ⟨F.coTrackedHandler_inv_preserve ha req hst hp, hnot p hp⟩
 
 private theorem coStepCoupled_of_map (ha : a ≠ 0) {req : Bool × List Bool}
     (hst : COTrackedInv F d a st) {γ : Type*} (ρ : PMF γ)
@@ -872,16 +846,16 @@ private theorem coStepCoupled_of_map (ha : a ≠ 0) {req : Bool × List Bool}
         idx0 idx1 m0 m1 req c) = ρ.map fc)
     (hm : ∀ x ∈ ρ.support, COPairOk idx0 idx1 (ft x).2 →
       (fc x).1 = (ft x).1 ∧ COCutMatch idx0 idx1 (ft x).2 (fc x).2) :
-    COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c req := fun f g hstep => by
+    COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c req := by
+  dsimp only [COStepCoupled]
   rw [htr, hcu]
-  refine tsum_map_le_map ρ ft fc _ g fun x hx => ?_
-  split_ifs with hok
-  · have hmem := htr ▸ (PMF.mem_support_map_iff _ _ _).mpr ⟨x, hx, rfl⟩
-    obtain ⟨h1, h2⟩ := hm x hx hok
-    have hs := hstep (ft x).1 (ft x).2 (fc x).2
-      (F.coTrackedHandler_inv_preserve ha req hst hmem) hok h2
-    rw [Prod.mk.eta, ← h1, Prod.mk.eta] at hs; exact hs
-  · exact bot_le
+  refine Game.PRHL.rhl_bind_same ρ fun x hx => Game.PRHL.rhl_pure ?_
+  have hinv := F.coTrackedHandler_inv_preserve ha req hst
+    (htr ▸ (PMF.mem_support_map_iff _ _ _).mpr ⟨x, hx, rfl⟩)
+  by_cases hok : COPairOk idx0 idx1 (ft x).2
+  · obtain ⟨h1, h2⟩ := hm x hx hok
+    exact Or.inl ⟨h1.symm, hinv, h2⟩
+  · exact Or.inr ⟨hinv, hok⟩
 
 private theorem coStepCoupled_of_pure (ha : a ≠ 0) {req : Bool × List Bool}
     (hst : COTrackedInv F d a st) (ans : List Bool) (t' : COTrackedState) (c' : COCutState)
@@ -1008,7 +982,7 @@ private theorem coTracked_coCut_step_ro_le (ha : a ≠ 0) {w : List Bool}
         have hnotOk (h : ∀ p, (w, st.step) ∈ p.roSteps → p.otTarget = some (k0, k1) →
             ¬COPairOk idx0 idx1 p) :
             COStepCoupled F msgLen d a m0 m1 idx0 idx1 st c (true, w) :=
-          F.coStepCoupled_of_notOk fun p hp => h p.2 (hmem_ro p hp).1 (hmem_ro p hp).2
+          F.coStepCoupled_of_notOk ha hst fun p hp => h p.2 (hmem_ro p hp).1 (hmem_ro p hp).2
         by_cases hwk0 : w = k0
         · subst hwk0
           by_cases hs0 : st.step = idx0
@@ -1107,7 +1081,7 @@ private theorem coTracked_coCut_step_ot_active_le (ha : a ≠ 0) {w : List Bool}
         { c with step := c.step + 1, otUsed := true, otQueried := true } htr
         (by simp [coCutStep, coCutOTStep, hm.otUsedEq ▸ huf, his, hans0, hans1, hl0, hl1])
         fun _ => hmatch
-  · refine F.coStepCoupled_of_notOk fun p hp hok => hokp ?_
+  · refine F.coStepCoupled_of_notOk ha hst fun p hp hok => hokp ?_
     simp only [coTrackedHandler, Bool.false_eq_true, ↓reduceIte, PMF.mem_support_map_iff] at hp
     rcases hp with ⟨⟨_, _, _⟩, _, he⟩
     cases he
@@ -1148,133 +1122,40 @@ end Coupling
 public section
 
 private theorem runWith_coTracked_le_coCut {msgLen : ℕ} {d : F.Desc} {a : ZMod (F.order d)}
-    (ha : a ≠ 0) {m0 m1 : List Bool} {idx0 idx1 : ℕ}
-    (hneIdx : idx0 ≠ idx1) (hm0 : m0.length = msgLen) (hm1 : m1.length = msgLen)
-    {α : Type} (prog : FunctionOracleComp Bool α)
-    (P : α × COTrackedState → Prop) (Q : α × COCutState → Prop)
-    (hPQ : ∀ r t' c', COTrackedInv F d a t' → COPairOk idx0 idx1 t' →
-      COCutMatch idx0 idx1 t' c' → P (r, t') → Q (r, c'))
-    {st : COTrackedState} {c : COCutState}
-    (hst : COTrackedInv F d a st) (hm : COCutMatch idx0 idx1 st c) :
-    (ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
-        prog st).toOuterMeasure {x | P x ∧ COPairOk idx0 idx1 x.2} ≤
-      (ProbOracleComp.runWith (fun req st =>
+    (ha : a ≠ 0) {m0 m1 : List Bool} (hm0 : m0.length = msgLen) (hm1 : m1.length = msgLen)
+    (prog : FunctionOracleComp Bool Bool) (idx0 idx1 : ℕ)
+    [DecidablePred fun x : Bool × COTrackedState => coBad x.2.sim ∧ COPairOk idx0 idx1 x.2] :
+    ((ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
+        prog coTrackedInit).map fun x => decide (coBad x.2.sim ∧ COPairOk idx0 idx1 x.2)) true ≤
+      ((ProbOracleComp.runWith (fun req st =>
         ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
-          idx0 idx1 m0 m1 req st)) prog c).toOuterMeasure
-        {y | Q y} := by
-  classical
-  induction prog using ProbOracleComp.induction generalizing st c with
-  | pure x =>
-    simp only [ProbOracleComp.runWith_pure, PMF.toOuterMeasure_pure_apply, Set.mem_ofPred_eq]
-    split_ifs with h1 h2
-    · exact le_rfl
-    · exact (h2 (hPQ x st c hst h1.2 hm h1.1)).elim
-    all_goals exact bot_le
-  | sample_bind m k ih =>
-    rw [ProbOracleComp.runWith_sample_bind, ProbOracleComp.runWith_sample_bind]
-    simp only [PMF.toOuterMeasure_bind_apply]
-    exact PMF.tsum_mul_mono_support _ fun x _ => ih x hst hm
-  | query_bind req k ih =>
-    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, ProbOracleComp.runWith_query]
-    simp only [PMF.toOuterMeasure_bind_apply]
-    let f : List Bool × COTrackedState → ENNReal := fun p =>
-      (ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
-        (k p.1) p.2).toOuterMeasure {x | P x ∧ COPairOk idx0 idx1 x.2}
-    have hzero : (∑' p, F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st p * f p) ≤
-        ∑' p, F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1 req st p *
-          (if COPairOk idx0 idx1 p.2 then f p else 0) :=
-      PMF.tsum_mul_mono_support _ fun p hp => by
-        split_ifs with hok
-        · exact le_rfl
-        · rw [nonpos_iff_eq_zero, PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
-          rintro ⟨r', s'⟩ hsupp ⟨_, hok'⟩
-          exact hok (F.runWith_coTracked_antiMono ha (k p.1)
-            (F.coTrackedHandler_inv_preserve ha req hst hp) hsupp hok')
-    let g : List Bool × COCutState → ENNReal := fun q =>
-      (ProbOracleComp.runWith (fun req st =>
-        ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
-          idx0 idx1 m0 m1 req st)) (k q.1) q.2).toOuterMeasure
-        {y | Q y}
-    refine hzero.trans ?_
-    rcases req with ⟨_ | _, w⟩
-    · exact F.coTracked_coCut_step_ot_le ha hm0 hm1 hst hm f g
-        fun r _ _ hinv' _ hm' => ih r hinv' hm'
-    · exact F.coTracked_coCut_step_ro_le ha hneIdx hm0 hm1 hst hm f g
-        fun r _ _ hinv' _ hm' => ih r hinv' hm'
+          idx0 idx1 m0 m1 req st)) prog COCutState.init).map fun out =>
+        decide (F.coCutTarget d out.2 = F.encode d ((a * a) • F.generator d))) true := by
+  by_cases hne : idx0 = idx1
+  · exact Game.PRHL.rhl_map_true_le (Game.PRHL.rhl_prod fun _ _ _ _ => trivial)
+      fun _ _ _ h => ((of_decide_eq_true h).2.ne hne).elim
+  · refine Game.PRHL.rhl_map_true_le (Game.PRHL.rhl_runWith_until
+      (fun t c => COTrackedInv F d a t ∧ COCutMatch idx0 idx1 t c)
+      (fun t _ => COTrackedInv F d a t ∧ ¬ COPairOk idx0 idx1 t)
+      ?_
+      (fun req _ _ ⟨hinv, hno⟩ _ hz =>
+        ⟨F.coTrackedHandler_inv_preserve ha req hinv hz,
+          fun h => hno (F.coTrackedHandler_antiMono req hinv hz h)⟩)
+      (fun _ _ _ hJ _ _ => hJ) prog
+      (Or.inl ⟨F.coTrackedInv_init d a, coCutMatch_init idx0 idx1⟩)) ?_
+    · rintro ⟨_ | _, _⟩ _ _ ⟨hinv, hmc⟩
+      · exact F.coTracked_coCut_step_ot_le ha hm0 hm1 hinv hmc
+      · exact F.coTracked_coCut_step_ro_le ha hne hm0 hm1 hinv hmc
+    · rintro _ _ (⟨_, hinv', hm'⟩ | ⟨_, hno⟩) h1
+      · obtain ⟨hbad', hok'⟩ := of_decide_eq_true h1
+        obtain ⟨k0, k1, _, _, _, _, ht', he0, he1, hsub, hmem0, hmem1, _⟩ :=
+          F.coBad_exists_pair hinv' hbad'
+        have hcap0 := hm'.slot0.capEq k0 ((hok'.idxOfKey0 k0 k1 ht' _ hmem0 rfl) ▸ hmem0)
+        have hcap1 := hm'.slot1.capEq k1 ((hok'.idxOfKey1 k0 k1 ht' _ hmem1 rfl) ▸ hmem1)
+        simp [coCutTarget, hcap0, hcap1, he0, he1, hsub]
+      · exact (hno (of_decide_eq_true h1).2).elim
 
 /-! ### Extraction probability bound and `coZeroEventGame` -/
-
-private theorem coTracked_toOuterMeasure_bad_le_sum {msgLen : ℕ} {d : F.Desc}
-    {a : ZMod (F.order d)} (ha : a ≠ 0) {m0 m1 : List Bool} {prog : FunctionOracleComp Bool Bool}
-    {Q : ℕ} (hQ : prog.IsQueryBounded Q) :
-    let μ := ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
-      prog coTrackedInit
-    μ.toOuterMeasure {x | coBad x.2.sim} ≤
-      ∑ i0 : Fin (Probability.dyadicSize Q), ∑ i1 : Fin (Probability.dyadicSize Q),
-        μ.toOuterMeasure {x | coBad x.2.sim ∧ COPairOk i0.val i1.val x.2} := by
-  classical
-  intro μ
-  have h1 : μ.toOuterMeasure {x | coBad x.2.sim} ≤
-      ∑' x, ∑' j0 : Fin (Probability.dyadicSize Q), ∑' j1 : Fin (Probability.dyadicSize Q),
-        Set.indicator {x | coBad x.2.sim ∧ COPairOk j0.val j1.val x.2} μ x := by
-    simp only [PMF.toOuterMeasure_apply, tsum_fintype]
-    refine tsum_le_tsum fun x => ?_
-    by_cases hx : x ∈ μ.support
-    · by_cases hbad : coBad x.2.sim
-      · have hinv := ProbOracleComp.runWith_invariant _ (COTrackedInv F d a)
-          (fun q _ hs _ _ hm => F.coTrackedHandler_inv_preserve ha q hs hm)
-          prog coTrackedInit (F.coTrackedInv_init d a) x.1 x.2 hx
-        obtain ⟨_, _, i0, i1, hi0, hi1, _, _, _, _, _, _, hok⟩ := F.coBad_exists_pair hinv hbad
-        have hstep : x.2.step ≤ Q := by simpa [coTrackedInit] using F.coTracked_step_le hQ hx
-        have hi0' : i0 < Probability.dyadicSize Q :=
-          (lt_of_lt_of_le hi0 hstep).trans (Probability.lt_dyadicSize Q)
-        have hi1' : i1 < Probability.dyadicSize Q :=
-          (lt_of_lt_of_le hi1 hstep).trans (Probability.lt_dyadicSize Q)
-        rw [Set.indicator_of_mem (hbad : x ∈ {x | coBad x.2.sim})]
-        refine Finset.single_le_sum (fun _ _ => Finset.sum_nonneg fun _ _ => bot_le)
-          (Finset.mem_univ ⟨i0, hi0'⟩) |>.trans' ?_
-        have hx01 : x ∈ {x | coBad x.2.sim ∧ COPairOk i0 i1 x.2} := ⟨hbad, hok⟩
-        exact Finset.single_le_sum (fun _ _ => bot_le) (Finset.mem_univ ⟨i1, hi1'⟩) |>.trans'
-          (by simp [Set.indicator_of_mem hx01])
-      · simp [Set.indicator_of_notMem (show x ∉ {x | coBad x.2.sim} from hbad)]
-    · simp [Set.indicator, (PMF.apply_eq_zero_iff μ x).mpr hx]
-  refine h1.trans_eq ?_
-  rw [tsum_comm]
-  refine (tsum_congr fun _ => tsum_comm).trans ?_
-  simp only [tsum_fintype, PMF.toOuterMeasure_apply]
-
-private theorem eval_sampleDyadicPair_eq {Q : ℕ} (g : ℕ → ℕ → ProbComp Bool) :
-    ((Probability.dyadicSize Q : ENNReal) ^ 2) *
-      ProbComp.eval (do
-        let i0 ← ProbComp.sampleDyadicIndex Q
-        let i1 ← ProbComp.sampleDyadicIndex Q
-        g i0 i1) true =
-      ∑ i0 : Fin (Probability.dyadicSize Q), ∑ i1 : Fin (Probability.dyadicSize Q),
-        ProbComp.eval (g i0.val i1.val) true := by
-  have hne0 : (Probability.dyadicSize Q : ENNReal) ≠ 0 := by
-    exact_mod_cast (Probability.dyadicSize_pos Q).ne'
-  have hcancel :
-      (Probability.dyadicSize Q : ENNReal) * (Probability.dyadicSize Q : ENNReal)⁻¹ = 1 :=
-    ENNReal.mul_inv_cancel hne0 (ENNReal.natCast_ne_top _)
-  simp only [ProbComp.eval_bind, ProbComp.eval_sampleDyadicIndex, PMF.bind_map,
-    PMF.bind_apply, PMF.uniformOfFintype_apply, Fintype.card_fin, tsum_fintype, Function.comp_def,
-    sq, Finset.mul_sum, ← mul_assoc, mul_assoc _ _ (Probability.dyadicSize Q : ENNReal)⁻¹, hcancel,
-    mul_one, one_mul]
-
-private theorem eval_run_interpret_decide_eq {α State : Type}
-    (h : Bool × List Bool → State → ProbComp (List Bool × State))
-    (prog : FunctionOracleComp Bool α) (s : State) (P : α × State → Prop) [DecidablePred P] :
-    ProbComp.eval (do
-      let out ← (OracleComp.interpret
-        (OracleComp.sumHandler (fun m => StateT.lift (ProbComp.unifFin m)) h) prog).run s
-      pure (decide (P out))) true =
-    (ProbOracleComp.runWith (fun req x => ProbComp.eval (h req x)) prog s).toOuterMeasure
-      {y | P y} := by
-  classical
-  rw [ProbComp.eval_bind, ProbOracleComp.eval_run_interpret_eq_runWith,
-    PMF.toOuterMeasure_apply, PMF.bind_apply]
-  exact tsum_congr fun y => by by_cases hy : P y <;> simp [Set.indicator, hy]
 
 private theorem prob_coTracked_win_le_coCut {msgLen : ℕ} {d : F.Desc} {a : ZMod (F.order d)}
     (ha : a ≠ 0) {m0 m1 : List Bool} (hm0 : m0.length = msgLen) (hm1 : m1.length = msgLen)
@@ -1291,28 +1172,48 @@ private theorem prob_coTracked_win_le_coCut {msgLen : ℕ} {d : F.Desc} {a : ZMo
               COCutState.init
           pure (decide (F.coCutTarget d out.2 = F.encode d ((a * a) • F.generator d)))) true := by
   classical
+  let N := Probability.dyadicSize Q
   let μ := ProbOracleComp.runWith (F.coTrackedHandler msgLen d (F.coKeysOfExp d a) m0 m1)
     prog coTrackedInit
-  rw [map_coBadBool_eq_toOuterMeasure μ (fun x => x.2.sim), eval_sampleDyadicPair_eq]
-  refine (F.coTracked_toOuterMeasure_bad_le_sum ha hQ).trans ?_
-  refine Finset.sum_le_sum fun i0 _ => Finset.sum_le_sum fun i1 _ => ?_
-  rw [eval_run_interpret_decide_eq]
-  by_cases hne : i0.val = i1.val
-  · have h0 : μ.toOuterMeasure {x | coBad x.2.sim ∧ COPairOk i0.val i1.val x.2} = 0 := by
-      rw [PMF.toOuterMeasure_apply_eq_zero_iff, Set.disjoint_left]
-      rintro _ _ ⟨_, hok⟩; exact hok.ne hne
-    rw [h0]; exact bot_le
-  · refine F.runWith_coTracked_le_coCut ha hne hm0 hm1 prog (fun x => coBad x.2.sim)
-      (fun y => F.coCutTarget d y.2 = F.encode d ((a * a) • F.generator d))
-      (fun r t' c' hinv' hok' hm' hbad' => ?_) (F.coTrackedInv_init d a)
-      (coCutMatch_init i0.val i1.val)
-    obtain ⟨k0, k1, _, _, _, _, ht', he0, he1, hsub, hmem0, hmem1, _⟩ :=
-      F.coBad_exists_pair hinv' hbad'
-    have hcap0 : c'.cap0 = some k0 :=
-      hm'.slot0.capEq k0 ((hok'.idxOfKey0 k0 k1 ht' _ hmem0 rfl) ▸ hmem0)
-    have hcap1 : c'.cap1 = some k1 :=
-      hm'.slot1.capEq k1 ((hok'.idxOfKey1 k0 k1 ht' _ hmem1 rfl) ▸ hmem1)
-    simp [coCutTarget, hcap0, hcap1, he0, he1, hsub]
+  let slot0 (i0 : ℕ) (x : Bool × COTrackedState) : Bool :=
+    decide (∃ i1 < Q, coBad x.2.sim ∧ COPairOk i0 i1 x.2)
+  let trial (i0 i1 : ℕ) : Game :=
+    (ProbOracleComp.runWith (fun req st =>
+      ProbComp.eval (F.coCutStep msgLen d (F.encode d (a • F.generator d))
+        i0 i1 m0 m1 req st)) prog COCutState.init).map fun out =>
+      decide (F.coCutTarget d out.2 = F.encode d ((a * a) • F.generator d))
+  have h0 : (μ.map fun x => coBadBool x.2.sim) true ≤
+      (N : ENNReal) * ((PMF.uniformOfFintype (Fin N)).bind fun i => μ.map (slot0 i.val)) true := by
+    simpa only [ENNReal.coe_mul, ENNReal.coe_natCast, Game.coe_succProbability_ennreal] using
+      ENNReal.coe_le_coe.mpr (Game.succProbability_map_le_mul_uniform_of_exists
+        (Probability.lt_dyadicSize Q).le μ slot0 (fun i0 => μ.map (slot0 i0))
+        (fun x hx hw => by
+          have hbad := (coBad_iff_coBadBool _).mpr hw
+          have hinv := ProbOracleComp.runWith_invariant _ (COTrackedInv F d a)
+            (fun q _ hs _ _ hm => F.coTrackedHandler_inv_preserve ha q hs hm)
+            prog coTrackedInit (F.coTrackedInv_init d a) x.1 x.2 hx
+          obtain ⟨_, _, i0, i1, hi0, hi1, _, _, _, _, _, _, hok⟩ := F.coBad_exists_pair hinv hbad
+          have hstep : x.2.step ≤ Q := by simpa [coTrackedInit] using F.coTracked_step_le hQ hx
+          exact ⟨i0, hi0.trans_le hstep, decide_eq_true ⟨i1, hi1.trans_le hstep, hbad, hok⟩⟩)
+        fun _ _ => le_rfl)
+  have h1 (i0 : ℕ) : (μ.map (slot0 i0)) true ≤
+      (N : ENNReal) * ((PMF.uniformOfFintype (Fin N)).bind fun i1 => trial i0 i1.val) true := by
+    simpa only [ENNReal.coe_mul, ENNReal.coe_natCast, Game.coe_succProbability_ennreal] using
+      ENNReal.coe_le_coe.mpr (Game.succProbability_map_le_mul_uniform_of_exists
+        (Probability.lt_dyadicSize Q).le μ
+        (fun i1 x => decide (coBad x.2.sim ∧ COPairOk i0 i1 x.2)) (trial i0)
+        (fun _ _ hw => by simpa [slot0] using hw)
+        fun i1 _ => Game.succProbability_mono (F.runWith_coTracked_le_coCut ha hm0 hm1 prog i0 i1))
+  simp only [ProbComp.eval_bind, ProbComp.eval_sampleDyadicIndex,
+    ProbOracleComp.eval_run_interpret_eq_runWith, ProbComp.eval_pure, PMF.bind_map,
+    Function.comp_def]
+  refine h0.trans ((mul_le_mul_of_nonneg_left ?_ zero_le).trans_eq (by rw [sq, mul_assoc]))
+  change ((PMF.uniformOfFintype (Fin N)).bind fun i0 => μ.map (slot0 i0.val)) true ≤
+    (N : ENNReal) * ((PMF.uniformOfFintype (Fin N)).bind fun i0 =>
+      (PMF.uniformOfFintype (Fin N)).bind fun i1 => trial i0.val i1.val) true
+  rw [PMF.bind_apply, PMF.bind_apply, ← ENNReal.tsum_mul_left]
+  exact tsum_le_tsum fun i0 =>
+    (mul_le_mul_of_nonneg_left (h1 i0.val) zero_le).trans_eq (mul_left_comm _ _ _)
 
 /-- Event game testing whether the uniformly sampled group exponent equals `0`. -/
 noncomputable def coZeroEventGame (setup : ℕ → PMF F.Desc) (n : ℕ) : Game :=

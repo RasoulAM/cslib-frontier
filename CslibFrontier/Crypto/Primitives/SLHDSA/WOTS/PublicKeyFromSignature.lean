@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Primitives.SLHDSA.WOTS.Chain
+import Mathlib.Data.List.OfFn
 
 /-!
 # FIPS 205 WOTS+ public-key reconstruction
@@ -56,14 +57,17 @@ key-pair word from the WOTS hash address. -/
 @[expose] def publicKeyAddress (address : Address) : Address :=
   (address.setTypeAndClear .wotsPK).setKeyPairAddress address.word5
 
-@[simp] theorem publicKeyAddress_type (address : Address) :
+/-- Algorithm 8 sets the address type to `WOTS_PK`. -/
+@[simp, scoped grind =] theorem publicKeyAddress_type (address : Address) :
     (publicKeyAddress address).addressType = .wotsPK :=
   rfl
 
-@[simp] theorem publicKeyAddress_keyPair (address : Address) :
+/-- Algorithm 8 preserves the key-pair word from the WOTS hash address. -/
+@[simp, scoped grind =] theorem publicKeyAddress_keyPair (address : Address) :
     (publicKeyAddress address).word5 = address.word5 :=
   rfl
 
+/-- Algorithm 8 clears words 6 and 7 in the `WOTS_PK` compression address. -/
 @[simp] theorem publicKeyAddress_padding (address : Address) :
     (publicKeyAddress address).word6 = 0 ∧ (publicKeyAddress address).word7 = 0 :=
   ⟨rfl, rfl⟩
@@ -87,18 +91,37 @@ theorem chainEndNodes_eq_chain (family : HashFamily) {p : SecurityBytes} (sig : 
           omega) :=
   (rfl)
 
-/-- The `len` chain ends concatenated as the exact `len * n` byte input to `T_len`. -/
+/-- The `len` chain ends concatenated as the exact `len * n` byte input to `T_len`. Execution
+materializes each chain end once before concatenating its bytes. -/
 def publicKeyInput (family : HashFamily) {p : SecurityBytes} (sig : Signature p) (M : Message p)
     (publicSeed : NBytes p) (address : Address) : LBlocksBytes p (len p) :=
-  blocksEquiv.symm (chainEndNodes family sig M publicSeed address)
+  FixedBytes.ofListExact
+    (List.ofFn fun i => (chainEndNodes family sig M publicSeed address i).toList).flatten
+    (by
+      change (List.ofFn fun i =>
+        List.ofFn (chainEndNodes family sig M publicSeed address i)).flatten.length =
+        len p * p.count
+      rw [← ofFn_blocksEquiv_symm, List.length_ofFn])
+
+/-- The materialized compression input agrees identically with `blocksEquiv.symm` applied to the
+chain end array. -/
+theorem publicKeyInput_eq_blocksEquiv_symm (family : HashFamily) {p : SecurityBytes}
+    (sig : Signature p) (M : Message p) (publicSeed : NBytes p) (address : Address) :
+    publicKeyInput family sig M publicSeed address =
+      blocksEquiv.symm (chainEndNodes family sig M publicSeed address) := by
+  apply List.ofFn_injective
+  change (publicKeyInput family sig M publicSeed address).toList =
+    List.ofFn (blocksEquiv.symm (chainEndNodes family sig M publicSeed address))
+  rw [publicKeyInput, FixedBytes.toList_ofListExact, ofFn_blocksEquiv_symm]
+  rfl
 
 /-- Canonical block order: byte `j` of compression block `i` is byte `j` of chain end `i`. -/
-@[simp] theorem publicKeyInput_apply (family : HashFamily) {p : SecurityBytes}
+@[simp, scoped grind =] theorem publicKeyInput_apply (family : HashFamily) {p : SecurityBytes}
     (sig : Signature p) (M : Message p) (publicSeed : NBytes p) (address : Address)
     (i : Fin (len p)) (j : Fin p.count) :
     publicKeyInput family sig M publicSeed address (finProdFinEquiv (i, j)) =
       chainEndNodes family sig M publicSeed address i j := by
-  simp only [publicKeyInput, blocksEquiv_symm_apply, Equiv.symm_apply_apply]
+  rw [publicKeyInput_eq_blocksEquiv_symm, blocksEquiv_symm_apply, Equiv.symm_apply_apply]
 
 /-- FIPS 205 Algorithm 8 (`wots_pkFromSig`): one `T_len` call over the chain ends, under the
 `WOTS_PK` address. -/
@@ -114,5 +137,95 @@ theorem wotsPkFromSig_eq (family : HashFamily) {p : SecurityBytes} (sig : Signat
       tL family (len p) publicSeed (publicKeyAddress address)
         (publicKeyInput family sig M publicSeed address) :=
   (rfl)
+
+/-- Materialized `Vector` evaluator for one chain end of `chainEndNodes`. -/
+@[noinline] def chainEndNodesVec (family : HashFamily) {p : SecurityBytes} (sig : Signature p)
+    (M : Message p) (publicSeed : NBytes p) (address : Address) (i : Fin (len p)) :
+    Vector Byte p.count :=
+  chainVec family (sig i) (digits M i).val (w - 1 - (digits M i).val) publicSeed
+    (address.setChainAddress ⟨i, i.isLt.trans_le ((len_le_67 p).trans (by decide))⟩) (by
+      have hi := (digits M i).isLt
+      omega)
+
+/-- Materialized `Vector`-backed compiler implementation of `chainEndNodes`. -/
+@[expose, macro_inline] def chainEndNodesImpl (family : HashFamily) {p : SecurityBytes}
+    (sig : Signature p) (M : Message p) (publicSeed : NBytes p) (address : Address)
+    (i : Fin (len p)) : NBytes p :=
+  have v := chainEndNodesVec family sig M publicSeed address i
+  fun j => v[j.val]
+
+/-- Proved compiler replacement of `chainEndNodes` by `chainEndNodesImpl`. -/
+@[csimp] theorem chainEndNodes_eq_chainEndNodesImpl : @chainEndNodes = @chainEndNodesImpl := by
+  funext family p sig M publicSeed address i
+  rw [chainEndNodes_eq_chain, chain_eq_chainImpl]
+  rfl
+
+/-- Materialized `Vector` evaluator for `publicKeyInput`, running each WOTS+ chain once. -/
+@[noinline] def publicKeyInputVec (family : HashFamily) {p : SecurityBytes} (sig : Signature p)
+    (M : Message p) (publicSeed : NBytes p) (address : Address) :
+    Vector Byte (len p * p.count) :=
+  let chunks : List (List Byte) := List.ofFn fun i : Fin (len p) =>
+    (chainEndNodesVec family sig M publicSeed address i).toList
+  ⟨chunks.flatten.toArray, by
+    have hlen : chunks.flatten.length = len p * p.count := by
+      have hfn : chunks = List.ofFn fun i : Fin (len p) =>
+          List.ofFn (chainEndNodes family sig M publicSeed address i) := by
+        refine List.ofFn_inj.2 (funext fun i => ?_)
+        rw [chainEndNodes_eq_chainEndNodesImpl]
+        refine List.ext_getElem (by simp) fun j hj _ => ?_
+        simp [chainEndNodesImpl]
+      rw [hfn, ← ofFn_blocksEquiv_symm, List.length_ofFn]
+    simpa using hlen⟩
+
+/-- Materialized `Vector`-backed compiler implementation of `publicKeyInput`. -/
+@[expose, macro_inline] def publicKeyInputImpl (family : HashFamily) {p : SecurityBytes}
+    (sig : Signature p) (M : Message p) (publicSeed : NBytes p) (address : Address) :
+    LBlocksBytes p (len p) :=
+  have v := publicKeyInputVec family sig M publicSeed address
+  fun k => v[k.val]
+
+/-- Proved compiler replacement of `publicKeyInput` by `publicKeyInputImpl`. -/
+@[csimp] theorem publicKeyInput_eq_publicKeyInputImpl :
+    @publicKeyInput = @publicKeyInputImpl := by
+  funext family p sig M publicSeed address
+  apply List.ofFn_injective
+  change (publicKeyInput family sig M publicSeed address).toList =
+    List.ofFn (publicKeyInputImpl family sig M publicSeed address)
+  rw [publicKeyInput, FixedBytes.toList_ofListExact]
+  have hchunks :
+      (List.ofFn fun i : Fin (len p) =>
+        (chainEndNodes family sig M publicSeed address i).toList) =
+      (List.ofFn fun i : Fin (len p) =>
+        (chainEndNodesVec family sig M publicSeed address i).toList) := by
+    refine List.ofFn_inj.2 (funext fun i => ?_)
+    rw [chainEndNodes_eq_chainEndNodesImpl]
+    refine List.ext_getElem (by simp) fun j hj _ => ?_
+    simp [FixedBytes.toList, chainEndNodesImpl]
+  rw [hchunks]
+  refine List.ext_getElem (by
+    have hsz := (publicKeyInputVec family sig M publicSeed address).size_toArray
+    simpa [publicKeyInputVec] using hsz) fun j hj _ => ?_
+  simp [publicKeyInputImpl, publicKeyInputVec]
+
+/-- Materialized `Vector` evaluator for `wotsPkFromSig`, running each chain and `T_len` once. -/
+@[noinline] def wotsPkFromSigVec (family : HashFamily) {p : SecurityBytes} (sig : Signature p)
+    (M : Message p) (publicSeed : NBytes p) (address : Address) : Vector Byte p.count :=
+  let inp := publicKeyInputVec family sig M publicSeed address
+  tLVec family (len p) publicSeed (publicKeyAddress address) (fun k => inp[k.val])
+
+/-- Materialized `Vector`-backed compiler implementation of `wotsPkFromSig`. -/
+@[expose, macro_inline] def wotsPkFromSigImpl (family : HashFamily) {p : SecurityBytes}
+    (sig : Signature p) (M : Message p) (publicSeed : NBytes p) (address : Address) : NBytes p :=
+  have v := wotsPkFromSigVec family sig M publicSeed address
+  fun i => v[i.val]
+
+/-- Proved compiler replacement of `wotsPkFromSig` by `wotsPkFromSigImpl`. -/
+@[csimp] theorem wotsPkFromSig_eq_wotsPkFromSigImpl : @wotsPkFromSig = @wotsPkFromSigImpl := by
+  funext family p sig M publicSeed address
+  rw [wotsPkFromSig_eq, publicKeyInput_eq_publicKeyInputImpl]
+  have ht := congrFun (congrFun (congrFun (congrFun (congrFun (congrFun tL_eq_tLImpl family) p)
+    (len p)) publicSeed) (publicKeyAddress address))
+    (publicKeyInputImpl family sig M publicSeed address)
+  simpa only [tLImpl, wotsPkFromSigImpl, wotsPkFromSigVec, publicKeyInputImpl] using ht
 
 end Cslib.Crypto.SLHDSA.WOTS

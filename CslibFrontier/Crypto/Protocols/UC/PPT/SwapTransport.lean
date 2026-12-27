@@ -56,6 +56,8 @@ assumptions (no equivalence with interactive Turing machine UC [Canetti2020] is 
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_embedDummySim_swap`:
+  `embedDummySim 1 0 _` preserves `SteadyAdversaryAdmissible`.
 * `Cslib.Crypto.Protocols.UC.pairSwapAdv_isPPT`: `pairSwapAdv` preserves uniform strict PPT.
 * `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_pairSwapAdv`: `pairSwapAdv` preserves
   `SteadyAdversaryAdmissible`.
@@ -153,6 +155,26 @@ private theorem swapRoutedBits_query {In Out NQ NR : Type}
     rw [remapPartyWord_swap_query, pairEmb_swap_eq]
   · rfl
 
+private theorem swapRoutedBits_decode {In Out NQ NR : Type}
+    (inPort : WordPort In Out) (subNet : WordPort NQ NR) (w : List Bool) :
+    ((WordPort.party inPort).sum subNet).queryDecoder.decode (swapRoutedBits inPort () w) =
+      embedRoutedNetQ (1 : Fin 2) (0 : Fin 2) (by decide)
+        (((WordPort.party inPort).sum subNet).queryDecoder.decode w) := by
+  have hrem (u : List Bool) :
+      (WordPort.party (n := 2) inPort).queryDecoder.decode
+          (remapPartyWord inPort (1 : Fin 2) (0 : Fin 2) (by decide) u) =
+        (pairEmb (1 : Fin 2) (0 : Fin 2) (by decide)
+            ((WordPort.party (n := 2) inPort).queryDecoder.decode u).1,
+          ((WordPort.party (n := 2) inPort).queryDecoder.decode u).2) := by
+    rw [decode_remap_party inPort (pairIndex_swap_eq _), pairEmb_swap_eq]
+  rcases w with _ | ⟨b, u⟩
+  · simpa only [swapRoutedBits, WordPort.sum, Decoder.sum, List.headD_nil, List.tail_nil,
+      Bool.false_eq_true, ↓reduceIte, List.headD_cons, List.tail_cons, embedRoutedNetQ] using
+      congrArg Sum.inl (hrem [])
+  · cases b <;>
+      simp only [swapRoutedBits, WordPort.sum, Decoder.sum, List.headD_cons, List.tail_cons,
+        Bool.false_eq_true, ↓reduceIte, embedRoutedNetQ, hrem]
+
 private def swapPartyPortMap {In Out : Type} (inPort : WordPort In Out) :
     (WordInterface.net (WordPort.party (n := 2) inPort)).PortMap
       (WordInterface.net (WordPort.party (n := 2) inPort)) where
@@ -243,6 +265,21 @@ private def pairSwapMachine {In Out AdvQ AdvR NQ NR : Type} (qMap : AdvQ → Adv
           (fun qOut => ProbOracleComp.query
             (embedRoutedNetQ (1 : Fin 2) (0 : Fin 2) (by decide) qOut))
           ((M₀.handle (qMap q)).run s) }
+
+private theorem embedDummySim_swap_eq {In Out NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (S₀ : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
+      (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)) :
+    embedDummySim (1 : Fin 2) (0 : Fin 2) (by decide) S₀ =
+      pairSwapMachine (embedRoutedNetQ (1 : Fin 2) (0 : Fin 2) (by decide)) S₀ := by
+  funext κ C
+  dsimp only [embedDummySim, pairSwapMachine]
+  congr 1
+  funext q s
+  rcases q with ⟨i, x⟩ | q
+  · dsimp only [embedRoutedNetQ]
+    rw [pairIndex_swap_eq, pairEmb_swap_eq]
+    exact liftRoutedProgram_eq_simulate _ _ _ _
+  · exact liftRoutedProgram_eq_simulate _ _ _ _
 
 private def pairSwapMachineCert {In Out AdvQ AdvR NQ NR : Type}
     (inPort : WordPort In Out) (netOut : WordPort NQ NR) (ctrl : WordPort AdvQ AdvR)
@@ -346,6 +383,41 @@ theorem steadyAdversaryAdmissible_pairSwapAdv {In Out Q R NQ NR : Type}
     exact ⟨fun p req => 2 * budget (pairParam (1 : Fin 2) (0 : Fin 2) (by decide) p) req,
       by realize_ppt, fun p req s => isCostBounded_simulate_swap inPort netOut
         (hsends (pairParam (1 : Fin 2) (0 : Fin 2) (by decide) p) req s)⟩
+
+/-- `embedDummySim (1 : Fin 2) (0 : Fin 2) _` preserves `SteadyAdversaryAdmissible` over any party
+port `WordPort.party inPort`. -/
+theorem steadyAdversaryAdmissible_embedDummySim_swap {In Out NQ₁ NR₁ NQ₂ NR₂ : Type}
+    (inPort : WordPort In Out) {netOut : WordPort NQ₂ NR₂} {netIn : WordPort NQ₁ NR₁}
+    {S₀ : Adversary 2 (RoutedNetQ 2 In NQ₁) (RoutedNetR Out NR₁)
+      (RoutedNetQ 2 In NQ₂) (RoutedNetR Out NR₂)}
+    (hS₀ : SteadyAdversaryAdmissible ((WordPort.party inPort).sum netOut)
+      ((WordPort.party inPort).sum netIn) S₀) :
+    SteadyAdversaryAdmissible ((WordPort.party inPort).sum netOut)
+      ((WordPort.party inPort).sum netIn)
+      (embedDummySim (1 : Fin 2) (0 : Fin 2) (by decide) S₀) := by
+  obtain ⟨⟨cert₀, hsteady⟩, budget, hbudget, hsends⟩ := hS₀
+  have hw : ComputableInPolyTime (swapRoutedBits inPort ()) encBits encBits := by
+    have := computable_swapRoutedBits inPort
+    realize_ppt
+  rw [embedDummySim_swap_eq]
+  refine ⟨⟨pairSwapMachineCert inPort netOut ((WordPort.party inPort).sum netIn)
+      (embedRoutedNetQ (1 : Fin 2) (0 : Fin 2) (by decide)) (swapRoutedBits inPort ()) hw
+      (swapRoutedBits_decode inPort netIn) cert₀,
+    fun p b req => hsteady (pairParam (1 : Fin 2) (0 : Fin 2) (by decide) p) b _⟩,
+    fun p req => 2 * budget (pairParam (1 : Fin 2) (0 : Fin 2) (by decide) p)
+      (swapRoutedBits inPort () req), ?_, fun p req s => ?_⟩
+  · have hpb : ComputableInPolyTime
+        (fun x : PPTParam 2 × List Bool =>
+          (pairParam (1 : Fin 2) (0 : Fin 2) (by decide) x.1, swapRoutedBits inPort () x.2))
+        (encProd (encPPTParam 2) encBits) (encProd (encPPTParam 2) encBits) :=
+      ((computable_pairParam (1 : Fin 2) (0 : Fin 2) (by decide)).comp (.fst _ _)).prod
+        (hw.comp (.snd _ _))
+    have := hbudget.comp hpb
+    realize_ppt
+  · have h := hsends (pairParam (1 : Fin 2) (0 : Fin 2) (by decide) p)
+      (swapRoutedBits inPort () req) s
+    rw [swapRoutedBits_decode] at h
+    exact isCostBounded_simulate_swap inPort netOut h
 
 /-! ### 4. Exact execution equivalences via `PairEmbed` and `Machine.link_simulate_left` -/
 

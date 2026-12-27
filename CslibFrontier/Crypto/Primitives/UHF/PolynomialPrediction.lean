@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Crypto.Primitives.UHF.PairwiseUnpredictability
 public import CslibFrontier.Probability.HashFamily.Polynomial
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Tactic.RealizePPT
 
@@ -158,19 +159,14 @@ theorem not_indistinguishable_xpolyPredictionGame (setup : ℕ → ProbComp ℕ)
       (TwoStage.IsPPT encNat encXpolyMessage encNat
         (encPredictionGuess encXpolyMessage encNat) encNat) := by
   intro h
-  have hnegl := h (fun _ => xpolyPredictionUniform) isPPT_xpolyPredictionUniform
-  have hwin (n : ℕ) :
-      xpolyPredictionGame setup ℓ (fun _ => xpolyPredictionUniform) n true = 1 := by
-    simp only [xpolyPredictionGame, Game.withSetup, PMF.bind_apply]
-    have hterm (p : ℕ) : ProbComp.eval (setup n) p *
-        ProbComp.eval (xpolyPredictionExperiment p (ℓ n) xpolyPredictionUniform) true =
-        ProbComp.eval (setup n) p := by
-      by_cases hp : ProbComp.eval (setup n) p = 0
-      · simp [hp]
-      · have : Fact p.Prime := ⟨hsetup n p ((PMF.mem_support_iff _ _).mpr hp)⟩
-        rw [eval_xpolyPredictionExperiment_xpolyPredictionUniform (hℓ n),
-          eval_predictionExperiment_xpolyHash (hℓ n), mul_one]
-    simp only [hterm, PMF.tsum_coe]
-  exact not_negligible_const one_ne_zero (by simpa [Game.succProbability, hwin] using hnegl)
+  refine not_negligible_const one_ne_zero ?_
+  convert h (fun _ => xpolyPredictionUniform) isPPT_xpolyPredictionUniform using 1
+  funext n
+  refine (Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun _ hb => ?_) (by simp)).symm
+  obtain ⟨p, hp, hb⟩ := (PMF.mem_support_bind_iff _ _ _).mp hb
+  have : Fact p.Prime := ⟨hsetup n p hp⟩
+  rw [eval_xpolyPredictionExperiment_xpolyPredictionUniform (hℓ n),
+    (PMF.apply_eq_one_iff _ _).mp (eval_predictionExperiment_xpolyHash (hℓ n))] at hb
+  exact hb
 
 end Cslib.Crypto.UHF
