@@ -59,9 +59,10 @@ register_result "imbe-harmonic-fit" where
 register_result "imbe-pitch-error" where
   title := "The pitch error function of the Project 25 IMBE vocoder"
   topic := "signal processing"
+  original := true
   sources := [
     { paper := TIA102BABA,
-      theorem := "The error function, equations (5) to (8)",
+      theorem := "The error function, equations (5) to (8) (definitions)",
       locator := "Section 5.1.1, p. 12" }
   ]
   theorems := [

@@ -56,9 +56,11 @@ register_result "imbe-bit-allocation" where
 register_result "imbe-pitch-tracking" where
   title := "Pitch tracking in the Project 25 IMBE encoder"
   topic := "signal processing"
+  original := true
   sources := [
     { paper := TIA102BABA,
-      theorem := "The initial pitch estimate, equations (10) to (23) and Flow Charts 2 to 4",
+      theorem := "The initial pitch estimate, equations (10) to (23) and Flow Charts 2 to 4 \
+        (definitions)",
       locator := "Sections 5.1.2 to 5.1.4, pp. 12-16; Annex K, pp. 99-103" }
   ]
   theorems := [
@@ -100,7 +102,8 @@ register_result "imbe-pitch-refinement" where
   original := true
   sources := [
     { paper := TIA102BABA,
-      theorem := "The pitch refinement, equations (24) to (30) and Flow Chart 12",
+      theorem := "The pitch refinement, equations (24) to (30) and Flow Chart 12 \
+        (definitions)",
       locator := "Section 5.1.5, pp. 16-17; Annex K, pp. 117-118" }
   ]
   theorems := [
@@ -435,13 +438,14 @@ register_result "imbe-adaptive-smoothing" where
 register_result "imbe-closed-loop" where
   title := "The errors of the Project 25 IMBE amplitude coder do not build up over the frames"
   topic := "signal processing"
+  original := true
   sources := [
     { paper := TIA102BABA,
       theorem := "The coder of the spectral amplitudes with prediction from the decoded frame \
-        before, equations (52) to (57) and (75) to (79)",
+        before, equations (52) to (57) and (75) to (79) (definitions)",
       locator := "Sections 6.3 and 6.4, pp. 26-35" },
     { paper := GershoGray1992,
-      theorem := "Theorem 7.3.1, applied to this coder",
+      theorem := "Theorem 7.3.1 (background; the first corollary is its case for this coder)",
       locator := "Section 7.3, p. 209" }
   ]
   theorems := [
@@ -461,15 +465,17 @@ register_result "imbe-closed-loop" where
     https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126339414 \
     It then checked the changed statements and the scope at commit 35302b7f1273. Record: \
     https://github.com/cslib-community/cslib-frontier/pull/23376#issuecomment-8126356916"
-  scope := "The standard describes the coder; the error bounds are not in it. The theorem bounds \
-    the energy of the error of the decoded logarithms of the amplitudes, in every frame whose \
-    prediction residuals are within the ranges of the quantizers. The bound depends on the step \
-    sizes and on the coefficients without bits in this frame, and there is no condition on the \
-    other frames. The number of harmonics is at least six and may change in every frame. Frame \
-    zero is the state before the first coded frame. The standard starts it with all amplitudes one \
-    and 30 harmonics; here it is arbitrary. The last corollary adds an error that dies out if the \
-    decoder starts with other amplitudes than the encoder. All values are real numbers. Channel \
-    errors, the repetition of frames and the coding of the number of harmonics are not included."
+  scope := "The standard describes the coder; the error bounds are not in it. The first \
+    corollary is the case of Theorem 7.3.1 of Gersho and Gray for this coder; the theorem itself \
+    has the entry predictive-quantization. The theorem bounds the energy of the error of the \
+    decoded logarithms of the amplitudes, in every frame whose prediction residuals are within \
+    the ranges of the quantizers. The bound depends on the step sizes and on the coefficients \
+    without bits in this frame, and there is no condition on the other frames. The number of \
+    harmonics is at least six and may change in every frame. Frame zero is the state before the \
+    first coded frame. The standard starts it with all amplitudes one and 30 harmonics; here it \
+    is arbitrary. The last corollary adds an error that dies out if the decoder starts with \
+    other amplitudes than the encoder. All values are real numbers. Channel errors, the \
+    repetition of frames and the coding of the number of harmonics are not included."
 
 register_result "imbe-amplitude-enhancement" where
   title := "The amplitude enhancement of the Project 25 IMBE decoder keeps the energy"
