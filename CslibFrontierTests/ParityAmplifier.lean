@@ -8,12 +8,9 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Plain
 import CslibFrontier.Computability.PolyTime.ParityFactorEval
-import CslibFrontier.Foundations.Data.Polynomial.ParityAmplifier
 import CslibFrontier.Logics.Propositional.CNF.ParityTests
-import Mathlib.Data.Rat.Defs
-import Mathlib.Tactic.FinCases
+meta import CslibFrontier.Computability.PolyTime.ParityFactorEval.Univariate
 
 /-!
 # Tests for Beigel–Tarui parity amplifiers, factor-jet evaluation, and greedy parity tests
@@ -24,6 +21,7 @@ greedy parity-test counting and execution.
 -/
 
 set_option linter.privateModule false
+set_option linter.hashCommand false
 
 namespace CslibFrontierTests.ParityAmplifier
 
@@ -174,6 +172,78 @@ example :
       divModByH (parityPolyCoeffs 2) =
         { quot := [-1, 2, 0, 0, 0, 0, 0], remConst := 1, remLin := -1 } := by
   decide
+
+-- Boundary, short/long, negative-coefficient, and inequality witnesses for `mulZJet`/`powZJet`.
+example :
+    mulZJet 0 [1, 2, 3] [4, 5] = [] ∧
+      mulZJet 1 [] [3] = [0] ∧
+      mulZJet 1 [3, 5] [-7, 9] = [-21] ∧
+      mulZJet 4 [] [1, 2, 3] = [0, 0, 0, 0] ∧
+      mulZJet 5 [1, -2, 3] [4, 0, -5, 6, 7, 8] = [4, -8, 7, 16, -20] ∧
+      mulZJet 6 [-3, 2, -1] [5, -4] = [-15, 22, -13, 4, 0, 0] ∧
+      powZJet 0 [1, 2] 0 = [] ∧
+      powZJet 0 [1, 2] 5 = [] ∧
+      powZJet 1 [] 0 = [1] ∧
+      powZJet 1 [] 3 = [0] ∧
+      powZJet 1 [-3, 5] 0 = [1] ∧
+      powZJet 1 [-3, 5] 1 = [-3] ∧
+      powZJet 1 [-3, 5] 5 = [-243] ∧
+      powZJet 4 [] 0 = [1, 0, 0, 0] ∧
+      powZJet 4 [] 1 = [0, 0, 0, 0] ∧
+      powZJet 4 [1, -1] 0 = [1, 0, 0, 0] ∧
+      powZJet 4 [1, -1] 1 = [1, -1, 0, 0] ∧
+      powZJet 4 [1, -1] 5 = [1, -5, 10, -10] ∧
+      powZJet 5 [2, -3, 1] 7 = [128, -1344, 6496, -19152, 38472] ∧
+      powZJet 3 [1, 2, 3, 4, 5] 1 = [1, 2, 3] ∧
+      powZJet 3 [1, 2, 3, 4, 5] 4 = [1, 8, 36] ∧
+      powZJet 4 [] 0 ≠ [] ∧
+      powZJet 4 [1, -1] 1 ≠ [1, -1] ∧
+      mulZJet 3 [1, 2, 3, 4] [1, 1] ≠ polyMul [1, 2, 3, 4] [1, 1] := by
+  decide
+
+-- Exact equality of `mulZJetImpl` and `powZJetImpl` with the mathematical specs on concrete inputs.
+example :
+    mulZJetImpl 5 [1, -2, 3] [4, 0, -5, 6, 7, 8] = [4, -8, 7, 16, -20] ∧
+      powZJetImpl 4 [] 0 = [1, 0, 0, 0] ∧
+      powZJetImpl 4 [1, -1] 1 = [1, -1, 0, 0] ∧
+      powZJetImpl 5 [2, -3, 1] 7 = [128, -1344, 6496, -19152, 38472] := by
+  rw [← mulZJet_eq_mulZJetImpl, ← powZJet_eq_powZJetImpl]
+  decide
+
+-- Compiled `@[csimp]` runtime checks: boundary cases, higher-order partial applications,
+-- large-exponent repeated squaring, and `O(J^2)` jet/polynomial multiplication.
+#guard
+  mulZJet 0 [1, 2, 3] [4, 5] == [] &&
+    mulZJet 1 [3, 5] [-7, 9] == [-21] &&
+    mulZJet 5 [1, -2, 3] [4, 0, -5, 6, 7, 8] == mulZJetImpl 5 [1, -2, 3] [4, 0, -5, 6, 7, 8] &&
+    mulZJet 6 [-3, 2, -1] [5, -4] == [-15, 22, -13, 4, 0, 0]
+#guard
+  powZJet 0 [1, 2, 3] 1000000 == [] &&
+    powZJet 1 [-1, 7] 1000000 == [1] &&
+    powZJet 1 [-1, 7] 1000001 == [-1] &&
+    powZJet 4 [] 0 == [1, 0, 0, 0] &&
+    powZJet 4 [] 1 == [0, 0, 0, 0] &&
+    powZJet 3 [1, 1] 100000 == [1, 100000, 4999950000] &&
+    powZJet 3 [1, -1] 1000000 == [1, -1000000, 499999500000] &&
+    powZJet 5 [2, -3, 1] 7 == powZJetImpl 5 [2, -3, 1] 7
+#guard
+  let mulU := mulZJet 5 [1, -2, 3]
+  let powU := powZJet 4 [1, -1]
+  [[], [1], [4, 0, -5, 6, 7, 8]].map mulU ==
+      [[0, 0, 0, 0, 0], [1, -2, 3, 0, 0], [4, -8, 7, 16, -20]] &&
+    [0, 1, 2, 5].map powU ==
+      [[1, 0, 0, 0], [1, -1, 0, 0], [1, -2, 1, 0], [1, -5, 10, -10]]
+#guard
+  let u := List.replicate 800 (1 : ℤ)
+  let prod := mulZJet 800 u u
+  prod.length == 800 && prod.getLastD 0 == 800
+#guard
+  let y := List.replicate 800 (1 : ℤ)
+  let scaled := polyMul [2] y
+  let half := List.replicate 400 (1 : ℤ)
+  let sq := polyMul half half
+  scaled.length == 801 && scaled.headD 0 == 2 && scaled.getD 799 0 == 2 &&
+    scaled.getLastD 0 == 0 && sq.length == 800 && sq.getD 399 0 == 400 && sq.getLastD 0 == 0
 
 end FactorEval
 

@@ -40,6 +40,8 @@ coefficient lists (`Cslib.polyAdd`, `Cslib.cauchyCoeff`, `Cslib.mulZJet`, `Cslib
   division by `Y^2 - Y` and its `enc_structure` binary-integer encoding.
 * `Cslib.polyAdd`, `Cslib.cauchyCoeff`, `Cslib.mulZJet`, `Cslib.polyMul`, `Cslib.truncZJet`,
   `Cslib.powZJet`, `Cslib.divModByH`: executable univariate polynomial and 1D `z`-jet operations.
+* `Cslib.mulZJetImpl`, `Cslib.powZJetImpl`: array-backed `O(J^2)` and repeated-squaring
+  `O(J^2 log (s + 1))` compiler implementations of `mulZJet` and `powZJet`.
 
 ## Main results
 
@@ -57,6 +59,8 @@ coefficient lists (`Cslib.polyAdd`, `Cslib.cauchyCoeff`, `Cslib.mulZJet`, `Cslib
   `Cslib.computableInPolyTime_divModByH`, `Cslib.computableInPolyTime_truncZJet`,
   `Cslib.computableInPolyTime_powZJet`, `Cslib.singleton_intBin_polytime`: plain polynomial-time
   certificates.
+* `Cslib.mulZJet_eq_mulZJetImpl`, `Cslib.powZJet_eq_powZJetImpl`: proved `@[csimp]` compiler
+  replacements for `mulZJet` and `powZJet`.
 
 ## References
 
@@ -161,6 +165,128 @@ theorem polyNorm1_take_reverse_le_two_pow_encList (l : List ℤ) (i : ℕ) :
 
 /-- 1D truncated `z`-jet Cauchy product `(u · v) mod z^J` of length `J`. -/
 @[expose] def mulZJet (J : ℕ) (u v : List ℤ) : List ℤ := mulJet J u v
+
+private def cauchyArrLoop (ua va : Array ℤ) (k hi : ℕ) (hhiU : hi ≤ ua.size)
+    (hhiK : hi ≤ k + 1) (i : ℕ) (hiLo : k + 1 - va.size ≤ i) (acc : ℤ) : ℤ :=
+  if h : i < hi then
+    cauchyArrLoop ua va k hi hhiU hhiK (i + 1) (by omega)
+      (acc + ua[i]'(by omega) * va[k - i]'(by omega))
+  else
+    acc
+termination_by hi - i
+
+private def cauchyArr (ua va : Array ℤ) (k : ℕ) : ℤ :=
+  cauchyArrLoop ua va k (min (k + 1) ua.size) (Nat.min_le_right _ _) (Nat.min_le_left _ _)
+    (k + 1 - va.size) le_rfl 0
+
+private def mulZJetArrLoop (J : ℕ) (ua va : Array ℤ) (k : ℕ) (acc : Array ℤ) : Array ℤ :=
+  if k < J then
+    mulZJetArrLoop J ua va (k + 1) (acc.push (cauchyArr ua va k))
+  else
+    acc
+termination_by J - k
+
+private def mulZJetArr (J : ℕ) (ua va : Array ℤ) : Array ℤ :=
+  mulZJetArrLoop J ua va 0 (Array.emptyWithCapacity J)
+
+/-- `O(J^2)` array-backed compiler implementation of `mulZJet`. -/
+def mulZJetImpl (J : ℕ) (u v : List ℤ) : List ℤ :=
+  if J = 0 then [] else (mulZJetArr J (u.take J).toArray (v.take J).toArray).toList
+
+private lemma cauchyArrLoop_eq (ua va : Array ℤ) (k hi : ℕ) (hhiU : hi ≤ ua.size)
+    (hhiK : hi ≤ k + 1) (i : ℕ) (hiLo : k + 1 - va.size ≤ i) (acc : ℤ) :
+    cauchyArrLoop ua va k hi hhiU hhiK i hiLo acc =
+      acc + ((List.range' i (hi - i)).map fun j =>
+        ua.toList.getD j 0 * va.toList.getD (k - j) 0).sum := by
+  unfold cauchyArrLoop
+  split_ifs with h
+  · have hsub : hi - i = (hi - (i + 1)) + 1 := by omega
+    have hu : ua[i]'(by omega) = ua.toList.getD i 0 := by
+      rw [← Array.getElem_toList,
+        ← List.getD_eq_getElem _ _ (by simp only [Array.length_toList]; omega)]
+    have hv : va[k - i]'(by omega) = va.toList.getD (k - i) 0 := by
+      rw [← Array.getElem_toList,
+        ← List.getD_eq_getElem _ _ (by simp only [Array.length_toList]; omega)]
+    rw [cauchyArrLoop_eq ua va k hi hhiU hhiK (i + 1) (by omega), hsub, List.range'_succ,
+      List.map_cons, List.sum_cons, hu, hv, add_assoc]
+  · have hsub : hi - i = 0 := by omega
+    simp only [hsub, List.range'_zero, List.map_nil, List.sum_nil, add_zero]
+termination_by hi - i
+
+private lemma cauchyArr_eq_cauchyCoeff (ua va : Array ℤ) (k : ℕ) :
+    cauchyArr ua va k = ForMathlib.Polynomial.CoeffList.cauchyCoeff ua.toList va.toList k := by
+  set lo := k + 1 - va.size
+  set hi := min (k + 1) ua.size
+  set f : ℕ → ℤ := fun j => ua.toList.getD j 0 * va.toList.getD (k - j) 0
+  have hzero_lo : ((List.range' 0 (min lo hi)).map f).sum = 0 := by
+    apply List.sum_eq_zero
+    intro _ hx
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
+    rw [List.mem_range'] at hj
+    have hv : va.toList.getD (k - j) 0 = 0 :=
+      List.getD_eq_default _ _ (by simp only [Array.length_toList]; omega)
+    simp only [f, hv, mul_zero]
+  have hzero_hi : ((List.range' hi (k + 1 - hi)).map f).sum = 0 := by
+    apply List.sum_eq_zero
+    intro _ hx
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
+    rw [List.mem_range'] at hj
+    have hu : ua.toList.getD j 0 = 0 :=
+      List.getD_eq_default _ _ (by simp only [Array.length_toList]; omega)
+    simp only [f, hu, zero_mul]
+  have hmid : List.range' (min lo hi) (hi - min lo hi) = List.range' lo (hi - lo) := by
+    by_cases hle : lo ≤ hi
+    · rw [Nat.min_eq_left hle]
+    · simp only [Nat.min_eq_right (Nat.le_of_not_le hle), Nat.sub_self,
+        show hi - lo = 0 by omega, List.range'_zero]
+  have hsplit : List.range (k + 1) =
+      List.range' 0 (min lo hi) ++ List.range' lo (hi - lo) ++ List.range' hi (k + 1 - hi) := by
+    rw [List.range_eq_range',
+      show k + 1 = (min lo hi + (hi - min lo hi)) + (k + 1 - hi) by omega,
+      ← List.range'_append_1, ← List.range'_append_1, Nat.zero_add, Nat.zero_add,
+      show min lo hi + (hi - min lo hi) = hi by omega, Nat.add_sub_cancel_left, hmid]
+  rw [cauchyArr, cauchyArrLoop_eq, zero_add, ForMathlib.Polynomial.CoeffList.cauchyCoeff, hsplit]
+  simp only [List.map_append, List.sum_append, hzero_lo, hzero_hi, zero_add, add_zero, f, lo, hi]
+
+private lemma toList_mulZJetArrLoop (J : ℕ) (ua va : Array ℤ) (k : ℕ) (acc : Array ℤ) :
+    (mulZJetArrLoop J ua va k acc).toList =
+      acc.toList ++
+        (List.range' k (J - k)).map
+          (ForMathlib.Polynomial.CoeffList.cauchyCoeff ua.toList va.toList) := by
+  unfold mulZJetArrLoop
+  split_ifs with h
+  · have hsub : J - k = (J - (k + 1)) + 1 := by omega
+    rw [toList_mulZJetArrLoop J ua va (k + 1), Array.toList_push, cauchyArr_eq_cauchyCoeff, hsub,
+      List.range'_succ, List.map_cons, List.append_assoc, List.singleton_append]
+  · have hsub : J - k = 0 := by omega
+    simp only [hsub, List.range'_zero, List.map_nil, List.append_nil]
+termination_by J - k
+
+private lemma toList_mulZJetArr (J : ℕ) (ua va : Array ℤ) :
+    (mulZJetArr J ua va).toList = mulZJet J ua.toList va.toList := by
+  rw [mulZJetArr, toList_mulZJetArrLoop, Array.emptyWithCapacity_eq, Array.toList_empty,
+    List.nil_append, Nat.sub_zero, ← List.range_eq_range', mulZJet, mulJet]
+
+/-- Proved compiler replacement of `mulZJet` by the `O(J^2)` array-backed `mulZJetImpl`. -/
+@[csimp] theorem mulZJet_eq_mulZJetImpl : @mulZJet = @mulZJetImpl := by
+  funext J u v
+  rw [mulZJetImpl]
+  by_cases hJ : J = 0
+  · subst hJ
+    simp only [↓reduceIte, mulZJet, mulJet, List.range_zero, List.map_nil]
+  · rw [ite_eq_right hJ, toList_mulZJetArr, List.toList_toArray, List.toList_toArray,
+      mulZJet, mulJet]
+    refine List.map_congr_left fun k hk => ?_
+    rw [List.mem_range] at hk
+    simp only [ForMathlib.Polynomial.CoeffList.cauchyCoeff]
+    congr 1
+    refine List.map_congr_left fun i hi => ?_
+    rw [List.mem_range] at hi
+    have hu : (u.take J).getD i 0 = u.getD i 0 := by
+      simpa only [List.drop_zero, zero_add] using List.getD_take_drop u 0 (by omega) 0
+    have hv : (v.take J).getD (k - i) 0 = v.getD (k - i) 0 := by
+      simpa only [List.drop_zero, zero_add] using List.getD_take_drop v 0 (by omega) 0
+    rw [hu, hv]
 
 /-- Multiplication of univariate integer polynomials represented by low-first coefficient lists. -/
 @[expose] def polyMul (p q : List ℤ) : List ℤ := mulZJet (p.length + q.length) p q
@@ -551,5 +677,113 @@ attribute [local fun_prop] length_list'
   omega
 
 end PolyTime
+
+/-! ### Repeated-squaring `@[csimp]` implementation of `powZJet` -/
+
+private def oneJetArr : ℕ → Array ℤ
+  | 0 => #[]
+  | J + 1 => (Array.replicate (J + 1) (0 : ℤ)).set 0 1 (by rw [Array.size_replicate]; omega)
+
+private def powZJetArrLoop (J : ℕ) (base acc : Array ℤ) : ℕ → Array ℤ
+  | 0 => acc
+  | s + 1 =>
+    let s' := s + 1
+    let acc' := if s' % 2 = 1 then mulZJetArr J base acc else acc
+    if s' / 2 = 0 then
+      acc'
+    else
+      powZJetArrLoop J (mulZJetArr J base base) acc' (s' / 2)
+termination_by s => s
+
+/-- `O(J^2 log (s + 1))` repeated-squaring compiler implementation of `powZJet`. -/
+def powZJetImpl (J : ℕ) (u : List ℤ) (s : ℕ) : List ℤ :=
+  if J = 0 then [] else (powZJetArrLoop J (u.take J).toArray (oneJetArr J) s).toList
+
+private lemma coeff_pow_eq_below {P Q : ℤ[X]} {J : ℕ}
+    (h : ∀ i < J, P.coeff i = Q.coeff i) (n : ℕ) :
+    ∀ j < J, (P ^ n).coeff j = (Q ^ n).coeff j := by
+  induction n with
+  | zero =>
+    intro _ _
+    simp only [pow_zero]
+  | succ n ih =>
+    intro j hj
+    rw [pow_succ', pow_succ']
+    exact coeff_eq_below_mul h ih j hj
+
+private lemma size_and_coeff_powZJetArrLoop (J : ℕ) (base acc : Array ℤ)
+    (hacc : acc.size = J) (s : ℕ) :
+    (powZJetArrLoop J base acc s).size = J ∧
+      ∀ j < J, (ofCoeffList (powZJetArrLoop J base acc s).toList).coeff j =
+        (ofCoeffList base.toList ^ s * ofCoeffList acc.toList).coeff j := by
+  match s with
+  | 0 =>
+    rw [powZJetArrLoop]
+    refine ⟨hacc, fun _ _ => ?_⟩
+    simp only [pow_zero, one_mul]
+  | s + 1 =>
+    set s' := s + 1
+    set acc' := if s' % 2 = 1 then mulZJetArr J base acc else acc
+    have hacc'_size : acc'.size = J := by
+      dsimp only [acc']
+      split_ifs
+      · rw [← Array.length_toList, toList_mulZJetArr, length_mulZJet]
+      · exact hacc
+    have hacc'_coeff : ∀ j < J, (ofCoeffList acc'.toList).coeff j =
+        (ofCoeffList base.toList ^ (s' % 2) * ofCoeffList acc.toList).coeff j := by
+      intro j hj
+      dsimp only [acc']
+      split_ifs with hodd
+      · rw [toList_mulZJetArr, coeff_ofCoeffList_mulZJet hj, hodd, pow_one]
+      · have heven : s' % 2 = 0 := by omega
+        rw [heven, pow_zero, one_mul]
+    rw [powZJetArrLoop]
+    dsimp only
+    by_cases hdiv : s' / 2 = 0
+    · rw [ite_eq_left hdiv]
+      have hs1 : s' % 2 = 1 := by omega
+      have hs_eq : s' = 1 := by omega
+      refine ⟨hacc'_size, fun j hj => ?_⟩
+      have h := hacc'_coeff j hj
+      rw [hs1, pow_one] at h
+      rw [hs_eq, pow_one]
+      exact h
+    · rw [ite_eq_right hdiv]
+      obtain ⟨hsz, hcf⟩ := size_and_coeff_powZJetArrLoop J (mulZJetArr J base base) acc'
+        hacc'_size (s' / 2)
+      refine ⟨hsz, fun j hj => ?_⟩
+      rw [hcf j hj]
+      have hsq : ∀ i < J, (ofCoeffList (mulZJetArr J base base).toList).coeff i =
+          (ofCoeffList base.toList ^ 2).coeff i := fun i hi => by
+        rw [toList_mulZJetArr, coeff_ofCoeffList_mulZJet hi, pow_two]
+      have hmul := coeff_eq_below_mul (coeff_pow_eq_below hsq (s' / 2)) hacc'_coeff j hj
+      rw [hmul, ← pow_mul, ← mul_assoc, ← pow_add, Nat.div_add_mod s' 2]
+termination_by s
+
+private lemma ofCoeffList_oneJetArr_succ (J : ℕ) :
+    ofCoeffList (oneJetArr (J + 1)).toList = 1 := by
+  rw [oneJetArr, Array.toList_set, Array.toList_replicate, List.replicate_succ, List.set_cons_zero,
+    ofCoeffList_cons, ofCoeffList_replicate_zero, mul_zero, add_zero, map_one]
+
+/-- Proved compiler replacement of `powZJet` by repeated squaring `powZJetImpl`. -/
+@[csimp] theorem powZJet_eq_powZJetImpl : @powZJet = @powZJetImpl := by
+  funext J u s
+  rw [powZJetImpl]
+  cases J with
+  | zero =>
+    simp only [↓reduceIte]
+    exact List.eq_nil_of_length_eq_zero (length_powZJet 0 u s)
+  | succ J =>
+    rw [ite_eq_right (Nat.succ_ne_zero J)]
+    have hone_size : (oneJetArr (J + 1)).size = J + 1 := by
+      simp only [oneJetArr, Array.size_set, Array.size_replicate]
+    obtain ⟨hsz, hcf⟩ := size_and_coeff_powZJetArrLoop (J + 1) (u.take (J + 1)).toArray
+      (oneJetArr (J + 1)) hone_size s
+    refine List.ext_getElem (by rw [length_powZJet, Array.length_toList, hsz]) fun j hj _ => ?_
+    rw [length_powZJet] at hj
+    rw [← List.getD_eq_getElem _ 0 (by rw [length_powZJet]; exact hj),
+      ← List.getD_eq_getElem _ 0 (by rw [Array.length_toList, hsz]; exact hj),
+      getD_powZJet_of_lt hj, ← coeff_ofCoeffList, hcf j hj, List.toList_toArray,
+      ofCoeffList_oneJetArr_succ, mul_one]
 
 end Cslib
