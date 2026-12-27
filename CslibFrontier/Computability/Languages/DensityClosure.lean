@@ -21,8 +21,10 @@ and the suffixes of `L₁` have density `Θ(nᵏ)` (parts (a)–(c)); `L₁ ∪ 
 `Θ(n^max(k,l))` (d); `L₁ ∩ L₂` has density `O(n^min(k,l))` (e); `L₁ L₂` has density `O(n^(k+l))`
 (f); and a morphic image of `L₁` has density `O(nᵏ)` (g). Part (f) is misprinted: `a*` and `b*`
 have density `Θ(1)` but `a* b*` has density `n + 1`, so the bound proved here is `O(n^(k+l+1))`.
-For part (h), on `(1/m)(L₁) = {x₁ | x₁ ⋯ x_m ∈ L₁, |x₁| = ⋯ = |x_m|}`, only the upper bound
-`O(nᵏ)` is proved.
+For part (h), on `(1/m)(L₁) = {x₁ | x₁ ⋯ x_m ∈ L₁, |x₁| = ⋯ = |x_m|}`, the upper bound `O(nᵏ)`
+is proved. The lower bound `Ω(nᵏ)` is false when `Θ` is read with its lower bound holding
+infinitely often (as Theorem 3.10 must be read): `(1/2)(a (aa)*)` is empty. With `Θ` read at every
+large length, it is proved here for `k = 0` and not formalized for `k ≥ 1`.
 
 Each `Θ` statement is split into its two halves. For (a)–(c) the upper bound needs regularity and
 Theorem 3.6, as in the chapter's proof of (a): the prefixes (suffixes) of `x y₁* z₁ ⋯ y_m* z_m` lie
@@ -43,6 +45,9 @@ again through Theorem 3.6.
   the printed `O(n^(k+l))` is false.
 * `Cslib.ForMathlib.Language.IsRegular.exists_density_image_le`: Theorem 3.8 (g).
 * `Cslib.ForMathlib.Language.density_fractionalPart_le`: the upper bound of Theorem 3.8 (h).
+* `Cslib.ForMathlib.Language.exists_isRegular_density_odd_eq_one_fractionalPart_eq_zero`,
+  `Cslib.ForMathlib.Language.one_le_density_fractionalPart`: the lower bound of Theorem 3.8 (h)
+  fails under the infinitely-often reading of `Θ`, and holds for `k = 0` under the strict reading.
 
 ## References
 
@@ -328,6 +333,54 @@ theorem density_fractionalPart_le [Finite α] {L : _root_.Language α} {C k m : 
     _ ≤ C * (m * n + 1) ^ k := hL _
     _ ≤ C * (m * (n + 1)) ^ k := Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by nlinarith) _)
     _ = C * m ^ k * (n + 1) ^ k := by rw [mul_pow, mul_assoc]
+
+/-- The words of length `m n` of `L` split into a word of `(1/m)(L)` of length `n` and a suffix of
+`L` of length `(m - 1) n`. -/
+theorem density_mul_le_density_fractionalPart_mul [Finite α] (L : _root_.Language α) {m : ℕ}
+    (hm : 1 ≤ m) (n : ℕ) :
+    density L (m * n) ≤ density (fractionalPart 1 m L) n * density (suffixes L) ((m - 1) * n) := by
+  refine (Set.ncard_le_ncard (fun w hw => ?_) ((finite_setOf_mem_length_eq _ n).image2 (· ++ ·)
+    (finite_setOf_mem_length_eq _ _))).trans
+    (Set.ncard_image2_le (finite_setOf_mem_length_eq _ n) (finite_setOf_mem_length_eq _ _))
+  obtain ⟨hwL, hw⟩ := hw
+  have hlen : (w.drop n).length = (m - 1) * n := by rw [List.length_drop, hw, Nat.sub_mul, one_mul]
+  have htake : (w.take n).length = 1 * n := by
+    rw [List.length_take, hw, one_mul]; exact min_eq_left (Nat.le_mul_of_pos_left n hm)
+  exact ⟨w.take n, ⟨mem_fractionalPart.2 ⟨n, htake, w.drop n, hlen, by simpa using hwL⟩,
+    by simpa using htake⟩, w.drop n, ⟨mem_suffixes.2 ⟨w.take n, by simpa using hwL⟩, hlen⟩,
+    List.take_append_drop n w⟩
+
+/-- **Theorem 3.8 (h), lower bound for `k = 0`** [Yu1997, §3.5, p. 81]: with `Θ(1)` read at every
+large length, if `L` has a word of every length `n ≥ N`, then so has `(1/m)(L)`. -/
+theorem one_le_density_fractionalPart [Finite α] {L : _root_.Language α} {m N : ℕ} (hm : 1 ≤ m)
+    (hL : ∀ n, N ≤ n → 1 ≤ density L n) {n : ℕ} (hn : N ≤ n) :
+    1 ≤ density (fractionalPart 1 m L) n := by
+  have h := (hL (m * n) (hn.trans (Nat.le_mul_of_pos_left n hm))).trans
+    (density_mul_le_density_fractionalPart_mul L hm n)
+  exact Nat.pos_of_ne_zero fun h0 => by simp [h0] at h
+
+/-- **Theorem 3.8 (h), lower bound, source corrected** [Yu1997, §3.5, p. 81]: the printed
+`Θ(nᵏ)` for `(1/m)(L₁)` fails when `ρ_{L₁}(n) = Θ(nᵏ)` is read with the lower bound holding
+infinitely often. Theorem 3.10 requires this reading, and so does the closing sentence of p. 82
+("either `ρ_R(n) = Θ(f(n))` for a polynomial `f`, or `ρ_R(n)` is of the order `2^Θ(n)`"), which
+already fails for `(aa)*` under the strict reading. `a (aa)*` has density at most `1`, equal to `1`
+at every odd length, so it is `Θ(1)` in that reading, but `(1/2)(a (aa)*)` is empty. -/
+theorem exists_isRegular_density_odd_eq_one_fractionalPart_eq_zero :
+    ∃ L : _root_.Language Unit, L.IsRegular ∧ (∀ n, density L n ≤ 1) ∧
+      (∀ t, density L (2 * t + 1) = 1) ∧ fractionalPart 1 2 L = 0 := by
+  refine ⟨starChain [()] [([(), ()], [])], isRegular_starChain _ _,
+    fun n => by simpa using density_starChain_le [()] [([(), ()], [])] n, fun t => ?_, ?_⟩
+  · refine le_antisymm (by simpa using density_starChain_le [()] [([(), ()], [])] (2 * t + 1))
+      ((Set.ncard_pos (finite_setOf_mem_length_eq _ _)).2 ⟨[()] ++ wordPow [(), ()] t,
+        mem_starChain_cons.2 ⟨t, [], rfl, by simp⟩, by simp [wordPow_length]; ring⟩)
+  · ext w
+    simp only [mem_fractionalPart, _root_.Language.notMem_zero, iff_false]
+    rintro ⟨l, hl, x, hx, hwx⟩
+    obtain ⟨e, v, hv, h⟩ := mem_starChain_cons.1 hwx
+    have hv : v = [] := hv
+    have := congrArg List.length h
+    simp [wordPow_length, hv] at this hl hx
+    omega
 
 /-- The image of `x y₁* z₁ ⋯ y_m* z_m` under a morphism is a language of the same form. -/
 private theorem image_starChain {β : Type*} (f : _root_.Language.Hom α β) (x : List α)
