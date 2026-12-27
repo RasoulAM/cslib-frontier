@@ -26,7 +26,7 @@ coefficient packing and direct CRT-slot packing (background:
 1. **Function-independent key bundle** (`PubFuncKSKey`, `IsPubFuncKSK`, `pubFuncKSKeyEncrypt`,
    `isPubFuncKSK_pubFuncKSKeyEncrypt`): stores `n` base-`2 ^ b` RLWE key-switching keys encrypting
    `s_in i • 1` under `S`, reusable across arbitrary public `ZMod q`-linear maps and arities `p`.
-2. **Materialized public functional key-switching** (`pubFuncKSNoiseBound`, `pubFuncKeySwitch`,
+2. **Materialized public functional key-switching** (`pubFuncKeySwitch`,
    `pubFuncKeySwitch_phase_and_noise_le`, `pubFuncKeySwitchLinear`): pre-aggregates
    `∑ k, (cts k).mask i • f k` and `∑ k, (cts k).body • f k` via `materializePoly` and folds
    `keySwitch` with `materializeCiphertext` into an RLWE ciphertext of phase
@@ -50,8 +50,8 @@ reductions, no circular-security assumptions, and no runtime claims. Compared wi
 to a fixed secret target polynomial using `n + 1` keys), `PubFuncKSKey` uses `n` keys independent
 of the public map `f`; compared with automorphism-based tree packing (which uses `m` automorphism
 keys, tree depth `m`, and message gain `2 ^ m`), `lwePackPubFuncKS` uses zero automorphism keys
-and unit message gain, while `pubFuncKSNoiseBound` tracks only the key-switching error (any input
-ciphertext noise propagates linearly through `∑ k, e_in k • f k`).
+and unit message gain, while `n * ℓ * d * (2 ^ b - 1) * B_ks` tracks only the key-switching error
+(any input ciphertext noise propagates linearly through `∑ k, e_in k • f k`).
 `pubFuncKeySwitch_phase_and_noise_le`, `pubFuncKeySwitchLinear`, and
 `lwePackPubFuncKS_phase_and_noise_le` guard `hq_pos`, `hq_decomp`, `hpksk`, and `he` on
 `n ≠ 0 → p ≠ 0 →` (no unguarded `[NeZero q]`), and `lwePackPubFuncKS_decode_correct` guards
@@ -68,9 +68,9 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.PubFuncKSKey`, `Cslib.Crypto.RLWE.TFHE.IsPubFuncKSK`,
   `Cslib.Crypto.RLWE.TFHE.pubFuncKSKeyEncrypt`: function-independent `n`-key bundle, validity
   predicate, and constructor built on `Cslib.Crypto.RLWE.kskEncrypt`.
-* `Cslib.Crypto.RLWE.TFHE.pubFuncKSNoiseBound`, `Cslib.Crypto.RLWE.TFHE.pubFuncKeySwitch`:
-  `p`-independent key-switching `ℓ_∞` noise bound and materialized multi-input public functional
-  key-switching operator.
+* `Cslib.Crypto.RLWE.TFHE.pubFuncKeySwitch`: materialized multi-input public functional
+  key-switching operator with `p`-independent key-switching `ℓ_∞` noise bound
+  `n * ℓ * d * (2 ^ b - 1) * B_ks`.
 * `Cslib.Crypto.RLWE.TFHE.lwePackPubFuncKS`: horizontal `LWE → RLWE` coefficient packing using
   `negacyclicMonomial`.
 * `Cslib.Crypto.RLWE.TFHE.slotBasisPoly`, `Cslib.Crypto.RLWE.TFHE.lwePackSlotsPubFuncKS`:
@@ -82,12 +82,15 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.pubFuncKeySwitch_phase_and_noise_le`: phase identity and `p`-independent
   `ℓ_∞` noise bound for `pubFuncKeySwitch`, guarded on `n ≠ 0 → p ≠ 0 →`.
 * `Cslib.Crypto.RLWE.TFHE.pubFuncKeySwitchLinear`: specialization to any `ZMod q`-linear map
-  `L : (Fin p → ZMod q) →ₗ[ZMod q] Negacyclic (ZMod q) d`.
+  `L : (Fin p → ZMod q) →ₗ[ZMod q] Negacyclic (ZMod q) d` (inherits joint satisfiability from
+  `pubFuncKeySwitch_phase_and_noise_le`).
 * `Cslib.Crypto.RLWE.TFHE.lwePackPubFuncKS_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.TFHE.lwePackPubFuncKS_decode_correct`: phase identity, noise bound, and
-  coefficientwise `ZMod.modulusSwitch` recovery for horizontal coefficient packing.
+  coefficientwise `ZMod.modulusSwitch` recovery for horizontal coefficient packing (handles
+  general `q % t`).
 * `Cslib.Crypto.RLWE.TFHE.bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS`: end-to-end BFV
-  `SlotBatching.batchEquiv` SIMD decryption correctness for `lwePackSlotsPubFuncKS` when `t ∣ q`.
+  `SlotBatching.batchEquiv` SIMD decryption correctness for `lwePackSlotsPubFuncKS`, restricted to
+  `t ∣ q` (unlike `lwePackPubFuncKS_decode_correct`).
 
 ## References
 
@@ -143,11 +146,6 @@ theorem isPubFuncKSK_pubFuncKSKeyEncrypt {n d q ℓ : ℕ} (b : ℕ) (S : Negacy
   fun i => isKSK_kskEncrypt b S (s_in i • 1) (a i) (e i)
 
 /-! ### 2. Materialized Public Functional Key-Switching -/
-
-/-- Worst-case `ℓ_∞` key-switching noise bound `n * ℓ * d * (2 ^ b - 1) * B_ks` for
-`pubFuncKeySwitch` (independent of the input arity `p`). -/
-@[expose] def pubFuncKSNoiseBound (n d b ℓ B_ks : ℕ) : ℕ :=
-  n * ℓ * d * (2 ^ b - 1) * B_ks
 
 /-- Multi-input public functional key-switching (`PubFuncKS`): pre-aggregates
 `b̃ = ∑ k, (cts k).body • f k` and `ã_i = ∑ k, (cts k).mask i • f k` using `materializePoly` and
@@ -226,14 +224,14 @@ theorem pubFuncKeySwitch_phase_and_noise_le {n d q ℓ p B_ks : ℕ} (b : ℕ)
     ∃ e_out : Negacyclic ℤ d,
       (pubFuncKeySwitch b pksk cts f).phase S =
         (∑ k : Fin p, (cts k).phase s_in • f k) + castPoly e_out ∧
-      ∀ r : Fin d, |e_out.coeffs r| ≤ pubFuncKSNoiseBound n d b ℓ B_ks := by
+      ∀ r : Fin d, |e_out.coeffs r| ≤ ((n * ℓ * d * (2 ^ b - 1) * B_ks : ℕ) : ℤ) := by
   have hcts_vec : (Vector.ofFn fun k => materializeLWECt (cts k)).get = cts :=
     funext fun k => (Vector.getElem_ofFn k.isLt).trans (materializeLWECt_eq (cts k))
   have hf_vec : (Vector.ofFn fun k => materializePoly (f k)).get = f :=
     funext fun k => (Vector.getElem_ofFn k.isLt).trans (materializePoly_eq (f k))
   by_cases hn : n = 0
   · subst hn
-    refine ⟨0, ?_, fun _ => by simp [pubFuncKSNoiseBound]⟩
+    refine ⟨0, ?_, fun _ => by simp⟩
     simp only [pubFuncKeySwitch, hcts_vec, Fin.foldl_zero, Ciphertext.phase, LWECiphertext.phase,
       materializePoly_eq, dotProduct, Finset.univ_eq_empty, Finset.sum_empty, sub_zero, zero_mul,
       map_zero, add_zero]
@@ -264,7 +262,7 @@ theorem pubFuncKeySwitch_phase_and_noise_le {n d q ℓ p B_ks : ℕ} (b : ℕ)
   have : NeZero q := ⟨(hq_pos hn hp).ne'⟩
   obtain ⟨e_out, hph, hbd⟩ := phase_foldl_pubFuncKS b (hq_decomp hn hp) S s_in pksk e
     (hpksk hn hp) (he hn hp) cts f n le_rfl
-  refine ⟨e_out, ?_, fun r => (hbd r).trans_eq (by simp only [pubFuncKSNoiseBound]; ring_nf)⟩
+  refine ⟨e_out, ?_, fun r => (hbd r).trans_eq (congrArg Nat.cast (by ring))⟩
   have hlin : (∑ k : Fin p, (cts k).body • f k) -
       (∑ i : Fin n, s_in i • ∑ k : Fin p, (cts k).mask i • f k) =
       ∑ k : Fin p, (cts k).phase s_in • f k := by
@@ -289,7 +287,7 @@ theorem pubFuncKeySwitchLinear {n d q ℓ p B_ks : ℕ} (b : ℕ)
     ∃ e_out : Negacyclic ℤ d,
       (pubFuncKeySwitch b pksk cts (fun k => L (Pi.single k 1))).phase S =
         L (fun k => (cts k).phase s_in) + castPoly e_out ∧
-      ∀ r : Fin d, |e_out.coeffs r| ≤ pubFuncKSNoiseBound n d b ℓ B_ks := by
+      ∀ r : Fin d, |e_out.coeffs r| ≤ ((n * ℓ * d * (2 ^ b - 1) * B_ks : ℕ) : ℤ) := by
   obtain ⟨e_out, hph, hbd⟩ := pubFuncKeySwitch_phase_and_noise_le b hq_pos hq_decomp S s_in
     pksk e hpksk he cts (fun k => L (Pi.single k 1))
   refine ⟨e_out, ?_, hbd⟩
@@ -297,8 +295,7 @@ theorem pubFuncKeySwitchLinear {n d q ℓ p B_ks : ℕ} (b : ℕ)
       L (fun k => (cts k).phase s_in) := by
     simp only [← map_smul, ← map_sum]
     congr 1
-    funext j
-    simp [Pi.single_apply]
+    exact (pi_eq_sum_univ' (fun k => (cts k).phase s_in)).symm
   rwa [hsum] at hph
 
 /-! ### 3. Application 1: Horizontal LWE-to-RLWE Coefficient Packing -/
@@ -324,7 +321,7 @@ theorem lwePackPubFuncKS_phase_and_noise_le {n d q ℓ p B_ks : ℕ} (b : ℕ) (
         ((lwePackPubFuncKS b pksk cts).phase S).coeffs r =
           (if hr : r.val < p then (cts ⟨r.val, hr⟩).phase s_in else 0) +
             (castPoly e_out).coeffs r) ∧
-      ∀ r : Fin d, |e_out.coeffs r| ≤ pubFuncKSNoiseBound n d b ℓ B_ks := by
+      ∀ r : Fin d, |e_out.coeffs r| ≤ ((n * ℓ * d * (2 ^ b - 1) * B_ks : ℕ) : ℤ) := by
   obtain ⟨e_out, hph, hbd⟩ := pubFuncKeySwitch_phase_and_noise_le b hq_pos hq_decomp S s_in
     pksk e hpksk he cts (fun k => negacyclicMonomial k.val)
   refine ⟨e_out, fun r => ?_, hbd⟩
@@ -363,7 +360,7 @@ theorem lwePackPubFuncKS_decode_correct {n d q ℓ p t B_ks B_in : ℕ} [NeZero 
     (hphase_in : ∀ k : Fin p,
       (cts k).phase s_in = ((((q / t : ℕ) : ℤ) * ((μ k).val : ℤ) + e_in k : ℤ) : ZMod q))
     (he_in : ∀ k : Fin p, |e_in k| ≤ B_in)
-    (hdec : 2 * (t * (B_in + pubFuncKSNoiseBound n d b ℓ B_ks) + (q % t) * (t - 1)) < q)
+    (hdec : 2 * (t * (B_in + n * ℓ * d * (2 ^ b - 1) * B_ks) + (q % t) * (t - 1)) < q)
     (r : Fin d) :
     ZMod.modulusSwitch t (((lwePackPubFuncKS b pksk cts).phase S).coeffs r) =
       if hr : r.val < p then μ ⟨r.val, hr⟩ else 0 := by
@@ -373,11 +370,8 @@ theorem lwePackPubFuncKS_decode_correct {n d q ℓ p t B_ks B_in : ℕ} [NeZero 
   rw [hph r, coeffs_mapPoly, Int.coe_castRingHom]
   by_cases hlt : r.val < p
   · rw [dite_eq_left hlt, dite_eq_left hlt, hphase_in ⟨r.val, hlt⟩]
-    have hM : |((μ ⟨r.val, hlt⟩).val : ℤ)| ≤ (t - 1 : ℕ) := by
-      rw [abs_of_nonneg (Int.natCast_nonneg _)]
-      exact Int.ofNat_le.mpr (Nat.le_sub_one_of_lt (ZMod.val_lt _))
     have hE : |e_in ⟨r.val, hlt⟩ + e_out.coeffs r| ≤
-        ((B_in + pubFuncKSNoiseBound n d b ℓ B_ks : ℕ) : ℤ) := by
+        ((B_in + n * ℓ * d * (2 ^ b - 1) * B_ks : ℕ) : ℤ) := by
       push_cast
       exact (abs_add_le _ _).trans (add_le_add (he_in ⟨r.val, hlt⟩) (hbd r))
     have hsum : ((((q / t : ℕ) : ℤ) * ((μ ⟨r.val, hlt⟩).val : ℤ) + e_in ⟨r.val, hlt⟩ : ℤ) :
@@ -386,11 +380,11 @@ theorem lwePackPubFuncKS_decode_correct {n d q ℓ p t B_ks B_in : ℕ} [NeZero 
           (e_in ⟨r.val, hlt⟩ + e_out.coeffs r) : ℤ) : ZMod q) := by
       push_cast
       ring
-    rw [hsum, ZMod.modulusSwitch_scale_add_eq hM hE hdec, Int.cast_natCast, ZMod.natCast_zmod_val]
+    rw [hsum]
+    exact Cslib.ForMathlib.ZMod.modulusSwitch_scale_add_val_eq hE (by linarith [hdec])
   · rw [dite_eq_right hlt, dite_eq_right hlt, zero_add]
-    have hE : |e_out.coeffs r| ≤ ((B_in + pubFuncKSNoiseBound n d b ℓ B_ks : ℕ) : ℤ) := by
-      push_cast
-      linarith [hbd r]
+    have hE : |e_out.coeffs r| ≤ ((B_in + n * ℓ * d * (2 ^ b - 1) * B_ks : ℕ) : ℤ) :=
+      (hbd r).trans (Int.ofNat_le.mpr (Nat.le_add_left _ _))
     have h0 : (e_out.coeffs r : ZMod q) =
         ((((q / t : ℕ) : ℤ) * (0 : ℤ) + e_out.coeffs r : ℤ) : ZMod q) := by simp
     rw [h0, ZMod.modulusSwitch_scale_add_eq (by simp : |(0 : ℤ)| ≤ (t - 1 : ℕ)) hE hdec,
@@ -399,7 +393,8 @@ theorem lwePackPubFuncKS_decode_correct {n d q ℓ p t B_ks B_in : ℕ} [NeZero 
 /-! ### 4. Application 2: Direct LWE-to-CRT-Slot Packing -/
 
 /-- Centered integer lift of the `SlotBatching.batchEquiv` indicator polynomial for slot
-`(row, col)` (every coefficient has magnitude at most `t / 2`). -/
+`(row, col)` (for `t ≠ 0`, every coefficient has magnitude at most `t / 2`). Public so that
+`lwePackSlotsPubFuncKS`'s `@[expose]` body elaborates downstream. -/
 @[expose] def slotBasisPoly {m t : ℕ} (ζ : ZMod t) (row : Fin 2) (col : Fin (2 ^ m / 2)) :
     Negacyclic ℤ (2 ^ m) :=
   let target := slotIndex m row col
@@ -485,7 +480,7 @@ theorem bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS {m n t q ℓ B_ks B_in : �
       (cts row col).phase s_in =
         (((BFV.delta q t : ℤ) * ((u row col).val : ℤ) + e_in row col : ℤ) : ZMod q))
     (he_in : ∀ row col, |e_in row col| ≤ B_in)
-    (hdec : 2 * (t * (2 ^ m * (t / 2) * B_in + pubFuncKSNoiseBound n (2 ^ m) b ℓ B_ks)) < q) :
+    (hdec : 2 * (t * (2 ^ m * (t / 2) * B_in + n * ℓ * 2 ^ m * (2 ^ b - 1) * B_ks)) < q) :
     batchEquiv hm ζ hprim
         (BFV.decrypt t S (lwePackSlotsPubFuncKS hm ζ b pksk cts)) = u := by
   have hq_pos : 0 < q := Nat.zero_lt_of_lt hdec
@@ -532,7 +527,7 @@ theorem bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS {m n t q ℓ B_ks B_in : �
           (Int.natCast_nonneg _)
       · simp [Nat.cast_mul, mul_assoc]
     have hv_tot : |v_tot.coeffs r| ≤
-        ((2 ^ m * (t / 2) * B_in + pubFuncKSNoiseBound n (2 ^ m) b ℓ B_ks : ℕ) : ℤ) := by
+        ((2 ^ m * (t / 2) * B_in + n * ℓ * 2 ^ m * (2 ^ b - 1) * B_ks : ℕ) : ℤ) := by
       rw [show v_tot = _ from rfl, Negacyclic.coeffs_add, Pi.add_apply]
       push_cast
       exact (abs_add_le _ _).trans (add_le_add hv_in (hbd_ks r))
@@ -618,9 +613,9 @@ private example :
       _ _ _ hph_in he_in (by decide)
 
 -- Witness W2: degenerate boundaries (`n = 0, p = 1, q = 0`, `n = 1, p = 0, q = 0`, and `n = 0` /
--- `p = 0` with `q = 2 ^ 16, b = 0, ℓ = 0`), plus a counterexample at `n = 1, p = 1, q = 2 ^ 16,
--- b = 0, ℓ = 0` showing `hq_decomp` is necessary when `n ≠ 0 ∧ p ≠ 0`, and `lwePackSlotsPubFuncKS`
--- at `n = 0, m = 1, t = 5, q = 5 * 2 ^ 4, b = 0, ℓ = 0`.
+-- `p = 0` with `q = 2 ^ 16, b = 0, ℓ = 0`), counterexamples at `n = 1, p = 1, b = 0, ℓ = 0`
+-- showing `hq_pos` (`q = 0`) and `hq_decomp` (`q = 2 ^ 16`) are necessary when `n ≠ 0 ∧ p ≠ 0`,
+-- and `lwePackSlotsPubFuncKS` at `n = 0, m = 1, t = 5, q = 5 * 2 ^ 4, b = 0, ℓ = 0`.
 private example (pksk₀ : PubFuncKSKey 0 1 0 0) (pksk₁ : PubFuncKSKey 1 1 0 0)
     (pksk₀' : PubFuncKSKey 0 1 (2 ^ 16) 0) (pksk₁' : PubFuncKSKey 1 1 (2 ^ 16) 0)
     (pkskS : PubFuncKSKey 0 (2 ^ 1) (5 * 2 ^ 4) 0)
@@ -640,10 +635,15 @@ private example (pksk₀ : PubFuncKSKey 0 1 0 0) (pksk₁ : PubFuncKSKey 1 1 0 0
     (∃ e_out, (pubFuncKeySwitch 0 pksk₁' cts₀' f₀').phase 0 =
         (∑ k, (cts₀' k).phase 0 • f₀' k) + castPoly e_out) ∧
     ¬ (∃ e_out : Negacyclic ℤ 1,
+        (pubFuncKeySwitch (p := 1) 0 pksk₁ (fun _ => ⟨![1], 0⟩) (fun _ => 1)).phase 1 =
+          (∑ k : Fin 1, (⟨![1], 0⟩ : LWECiphertext 1 0).phase ![1] • (1 : Negacyclic _ 1)) +
+            castPoly e_out ∧
+        ∀ r : Fin 1, |e_out.coeffs r| ≤ ((1 * 0 * 1 * (2 ^ 0 - 1) * 0 : ℕ) : ℤ)) ∧
+    ¬ (∃ e_out : Negacyclic ℤ 1,
         (pubFuncKeySwitch (p := 1) 0 pksk₁' (fun _ => ⟨![1], 0⟩) (fun _ => 1)).phase 1 =
           (∑ k : Fin 1, (⟨![1], 0⟩ : LWECiphertext 1 (2 ^ 16)).phase ![1] • (1 : Negacyclic _ 1)) +
             castPoly e_out ∧
-        ∀ r : Fin 1, |e_out.coeffs r| ≤ pubFuncKSNoiseBound 1 1 0 0 0) ∧
+        ∀ r : Fin 1, |e_out.coeffs r| ≤ ((1 * 0 * 1 * (2 ^ 0 - 1) * 0 : ℕ) : ℤ)) ∧
     batchEquiv (m := 1) le_rfl 2 hprim
       (BFV.decrypt 5 0
         (lwePackSlotsPubFuncKS le_rfl (2 : ZMod 5) 0 pkskS
@@ -652,7 +652,28 @@ private example (pksk₀ : PubFuncKSKey 0 1 0 0) (pksk₁ : PubFuncKSKey 1 1 0 0
   let : Fact (Nat.Prime 5) := ⟨by decide⟩
   have hprim : IsPrimitiveRoot (2 : ZMod 5) (2 * 2 ^ 1) :=
     negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) rfl
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  have hce (q : ℕ) (hne : (0 : ZMod q) ≠ -1) (pk : PubFuncKSKey 1 1 q 0) :
+      ¬ (∃ e_out : Negacyclic ℤ 1,
+        (pubFuncKeySwitch (p := 1) 0 pk (fun _ => ⟨![1], 0⟩) (fun _ => 1)).phase 1 =
+          (∑ k : Fin 1, (⟨![1], 0⟩ : LWECiphertext 1 q).phase ![1] • (1 : Negacyclic _ 1)) +
+            castPoly e_out ∧
+        ∀ r : Fin 1, |e_out.coeffs r| ≤ ((1 * 0 * 1 * (2 ^ 0 - 1) * 0 : ℕ) : ℤ)) := by
+    rintro ⟨e_out, hph, hbd⟩
+    have he0 : e_out.coeffs 0 = 0 := abs_nonpos_iff.mp (by simpa using hbd 0)
+    have h0 := congrArg (fun p => p.coeffs 0) hph
+    have hks0 : keySwitch 0 0 (pk.keys 0) ⟨1, 0⟩ = 0 := by ext <;> simp [keySwitch, keySwitchWith]
+    have hg : ∀ {α : Type} (g : Fin 1 → α), (Vector.ofFn g).get 0 = g 0 := fun _ =>
+      Vector.getElem_ofFn (by decide)
+    have hlhs : (pubFuncKeySwitch (p := 1) 0 pk (fun _ => ⟨![1], 0⟩) (fun _ => 1)).phase 1 = 0 := by
+      simp [pubFuncKeySwitch, Fin.foldl_succ, hg, hks0, materializeLWECt_eq, materializePoly_eq,
+        materializeCiphertext_eq, Ciphertext.phase]
+    rw [hlhs] at h0
+    simp only [Fin.sum_univ_one, LWECiphertext.phase, dotProduct, Matrix.cons_val_zero, mul_one,
+      zero_sub, neg_smul, one_smul, Negacyclic.coeffs_zero, Negacyclic.coeffs_add,
+      Negacyclic.coeffs_neg, Negacyclic.coeffs_one, Pi.add_apply, Pi.neg_apply, coeffs_mapPoly,
+      Int.coe_castRingHom, he0, Int.cast_zero, add_zero, ↓reduceIte, Fin.val_zero] at h0
+    exact hne h0
+  refine ⟨?_, ?_, ?_, ?_, hce 0 (by decide) pksk₁, hce (2 ^ 16) (by decide) pksk₁', ?_⟩
   · obtain ⟨e, h, _⟩ := pubFuncKeySwitch_phase_and_noise_le (B_ks := 0) 0
       (fun hn _ => absurd rfl hn) (fun hn _ => absurd rfl hn) 0 Fin.elim0 pksk₀
       (fun _ => Fin.elim0) (fun hn _ => absurd rfl hn) (fun hn _ => absurd rfl hn) cts₁ f₁
@@ -669,26 +690,6 @@ private example (pksk₀ : PubFuncKSKey 0 1 0 0) (pksk₁ : PubFuncKSKey 1 1 0 0
       (fun _ hp => absurd rfl hp) (fun _ hp => absurd rfl hp) 0 0 pksk₁'
       (fun _ => Fin.elim0) (fun _ hp => absurd rfl hp) (fun _ hp => absurd rfl hp) cts₀' f₀'
     exact ⟨e, h⟩
-  · rintro ⟨e_out, hph, hbd⟩
-    have he0 : e_out.coeffs 0 = 0 := by
-      have := hbd 0
-      simp only [pubFuncKSNoiseBound, mul_zero, zero_mul, Nat.cast_zero] at this
-      exact abs_nonpos_iff.mp this
-    have h0 := congrArg (fun p => p.coeffs 0) hph
-    have hks0 : keySwitch 0 0 (pksk₁'.keys 0) ⟨1, 0⟩ = 0 := by
-      ext <;> simp [keySwitch, keySwitchWith]
-    have hlhs : (pubFuncKeySwitch (p := 1) 0 pksk₁' (fun _ => ⟨![1], 0⟩) (fun _ => 1)).phase 1 =
-        0 := by
-      have hg : ∀ {α : Type} (g : Fin 1 → α), (Vector.ofFn g).get 0 = g 0 := fun _ =>
-        Vector.getElem_ofFn (by decide)
-      simp [pubFuncKeySwitch, Fin.foldl_succ, hg, hks0, materializeLWECt_eq, materializePoly_eq,
-        materializeCiphertext_eq, Ciphertext.phase]
-    rw [hlhs] at h0
-    simp only [Fin.sum_univ_one, LWECiphertext.phase, dotProduct, Matrix.cons_val_zero, mul_one,
-      zero_sub, neg_smul, one_smul, Negacyclic.coeffs_zero, Negacyclic.coeffs_add,
-      Negacyclic.coeffs_neg, Negacyclic.coeffs_one, Pi.add_apply, Pi.neg_apply, coeffs_mapPoly,
-      Int.coe_castRingHom, he0, Int.cast_zero, add_zero, ↓reduceIte, Fin.val_zero] at h0
-    exact absurd h0 (by decide)
   · exact bfv_batchEquiv_decrypt_lwePackSlotsPubFuncKS (B_ks := 0) (B_in := 0) le_rfl 2 hprim
       (dvd_mul_right 5 _) 0 (fun hn => absurd rfl hn) 0 Fin.elim0 pkskS (fun _ => Fin.elim0)
       (fun hn => absurd rfl hn) (fun hn => absurd rfl hn) _ (fun _ _ => 2) (fun _ _ => 0)
