@@ -21,6 +21,7 @@ import CslibFrontier.Foundations.BooleanAnalysis.Symmetrization
 import CslibFrontier.Foundations.Data.MvPolynomial.HessianChainRule
 import CslibFrontier.Foundations.Data.MvPolynomial.IndividualDegreeEval
 import CslibFrontier.Foundations.Data.MvPolynomial.PolynomialEvaluationBounds
+import CslibFrontier.Foundations.Data.Polynomial.Chebyshev
 import CslibFrontier.Foundations.Data.Polynomial.CoeffNorm1
 import CslibFrontier.Tactic.FinIndex
 import CslibFrontier.Tactic.NatDegree
@@ -268,35 +269,13 @@ private theorem abs_coeff_T_le (r k : ℕ) :
       ((Polynomial.natAbs_coeff_le_coeffNorm1 _ k).trans (coeffNorm1_T_le r))
 
 /-- Every real polynomial of degree at most `k` is a real linear combination of `T_0, …, T_k`. -/
-private theorem exists_chebyshev_expansion_poly :
-    ∀ k : ℕ, ∀ p : ℝ[X], p.natDegree ≤ k →
-      ∃ w : ℕ → ℝ, p = ∑ r ∈ range (k + 1), C (w r) * Polynomial.Chebyshev.T ℝ r
-  | 0, p, hp =>
-    ⟨fun _ => p.coeff 0, by simpa using Polynomial.eq_C_of_natDegree_le_zero hp⟩
-  | k + 1, p, hp => by
-    have hTdeg : (Polynomial.Chebyshev.T ℝ (k + 1 : ℕ)).natDegree = k + 1 := by
-      rw [Polynomial.Chebyshev.natDegree_T, Int.natAbs_natCast]
-    have hTlc : (Polynomial.Chebyshev.T ℝ (k + 1 : ℕ)).coeff (k + 1) ≠ 0 := by
-      have hlc := Polynomial.Chebyshev.leadingCoeff_T (R := ℝ) ((k + 1 : ℕ) : ℤ)
-      rw [Polynomial.leadingCoeff, hTdeg] at hlc
-      rw [hlc]
-      positivity
-    let a : ℝ := p.coeff (k + 1) / (Polynomial.Chebyshev.T ℝ (k + 1 : ℕ)).coeff (k + 1)
-    let q : ℝ[X] := p - C a * Polynomial.Chebyshev.T ℝ (k + 1 : ℕ)
-    have hq_deg : q.natDegree ≤ k :=
-      Polynomial.natDegree_le_iff_coeff_eq_zero.mpr fun j hj => by
-        simp only [q, coeff_sub, coeff_C_mul]
-        rcases eq_or_lt_of_le (Nat.succ_le_of_lt hj) with rfl | hgt
-        · rw [div_mul_cancel₀ _ hTlc, sub_self]
-        · rw [Polynomial.coeff_eq_zero_of_natDegree_lt (hp.trans_lt hgt),
-            Polynomial.coeff_eq_zero_of_natDegree_lt (by omega :
-              (Polynomial.Chebyshev.T ℝ (k + 1 : ℕ)).natDegree < j), mul_zero, sub_self]
-    obtain ⟨w, hw⟩ := exists_chebyshev_expansion_poly k q hq_deg
-    refine ⟨Function.update w (k + 1) a, ?_⟩
-    rw [Finset.sum_range_succ, Function.update_self,
-      sum_congr rfl fun r hr => by rw [Function.update_of_ne (mem_range.mp hr).ne], ← hw]
-    dsimp only [q]
-    ring
+private theorem exists_chebyshev_expansion_poly (k : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ k) :
+    ∃ w : ℕ → ℝ, p = ∑ r ∈ range (k + 1), C (w r) * Polynomial.Chebyshev.T ℝ r := by
+  obtain ⟨c, hc⟩ := Cslib.ForMathlib.Polynomial.Chebyshev.exists_chebSum_of_coeff_eq_zero
+    (k + 1) p (fun n hn => Polynomial.coeff_eq_zero_of_natDegree_lt (hp.trans_lt hn))
+  refine ⟨fun r => if h : r < k + 1 then c ⟨r, h⟩ else 0, ?_⟩
+  rw [← hc, ← Fin.sum_univ_eq_sum_range]
+  exact Finset.sum_congr rfl fun i _ => by simp [i.isLt, Polynomial.smul_eq_C_mul]
 
 /-- Every monomial `X ^ k` is a real linear combination of Chebyshev polynomials `T_0, …, T_k`. -/
 private theorem exists_chebyshev_expansion_pow (k : ℕ) :

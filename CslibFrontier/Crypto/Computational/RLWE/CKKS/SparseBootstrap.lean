@@ -22,21 +22,19 @@ motivated by [BossuatMouchetTroncosoPastorizaHubaux2021] on top of the four-stag
 `CslibFrontier/Crypto/Computational/RLWE/CKKS/Bootstrap.lean` (background:
 [CheonHanKimKimSong2018]):
 
-1. **Tight `ℓ₁` quotient bound** (`modRaise_phase_and_quot_l1_bound`): refines
-   `ModRaise.modRaise_phase_and_quot_l1_le` under `∑ l, |s.coeffs l| ≤ h_sp` and `2 * B_v < q₀` to
-   `|I.coeffs i| ≤ (h_sp + 1) / 2`, improving `(d * B_s + 1) / 2` whenever
-   `h_sp + 1 + h_sp % 2 ≤ d * B_s`.
-2. **Sparse-secret encapsulation** (`SparseEncapKeys`, `ValidSparseEncapKeys`, `sparseEncapNoise`,
+1. **Sparse-secret encapsulation** (`SparseEncapKeys`, `ValidSparseEncapKeys`, `sparseEncapNoise`,
    `sparseEncapsulate`, `sparseEncapsulate_phase_and_quot_le`): switches `ct_in` from `s_dense` to
-   `s_sparse` at `q₀`, raises to `Q` via `modRaise`, and switches back to `s_dense` at `Q` (calling
+   `s_sparse` at `q₀`, raises to `Q` via `modRaise` (reusing
+   `ModRaise.modRaise_phase_and_quot_l1_bound`), and switches back to `s_dense` at `Q` (calling
    `materializeCiphertext` after each step). Only `2 * (B_v + B_d2s) < q₀` is required because the
    `s_sparse → s_dense` error `e_s2d` is added after `modRaise`.
-3. **End-to-end sparse bootstrapping and level saving** (`ckksSparseBootstrap`,
+2. **End-to-end sparse bootstrapping and level saving** (`ckksSparseBootstrap`,
    `ckksSparseBootstrapErr`, `ckksSparseBootstrap_phase_and_error_le`,
    `decrypt_ckksSparseBootstrap_error_le`, `sparseBootstrap_level_saving`): feeds
-   `sparseEncapsulate` into `ckksBootstrapFromRaised` and proves that shrinking the range bound so
-   that `2 ^ k * B_range_sp + (2 ^ k - 1) * q₀ / 4 ≤ B_range_dense` (`k ≤ r`) yields a
-   same-degree affine-shifted Chebyshev approximation achieving the same `ε_approx` with `r - k`
+   `sparseEncapsulate` into `ckksBootstrapFromRaised` and proves (via
+   `Cslib.ForMathlib.Polynomial.Chebyshev.exists_chebSum_of_coeff_eq_zero`) that shrinking the
+   range bound so that `2 ^ k * B_range_sp + (2 ^ k - 1) * q₀ / 4 ≤ B_range_dense` (`k ≤ r`) yields
+   a same-degree affine-shifted Chebyshev approximation achieving the same `ε_approx` with `r - k`
    double-angle steps (top level `L_top_sp = ℓ_out + (r - k) + b + s + 1 = L_top_dense - k`).
    Because `ckksEvalMod` carries an internal `-π / 2` phase shift, reducing `r` to `r - k`
    requires the affine shift `y ↦ α * y + β` rather than reusing the unshifted polynomial `c`.
@@ -74,8 +72,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.CKKS.modRaise_phase_and_quot_l1_bound`: `ℓ₁`-secret wrap-around bound
-  `|I.coeffs i| ≤ (h_sp + 1) / 2` under `2 * B_v < q₀`.
 * `Cslib.Crypto.RLWE.CKKS.sparseEncapsulate_phase_and_quot_le`: raised phase
   `castPoly ((v_in + e_encap) + q₀ • I)` with `|e_encap.coeffs i| ≤ B_d2s + B_s2d` and
   `|I.coeffs i| ≤ (h_sp + 1) / 2` under `2 * (B_v + B_d2s) < q₀`.
@@ -106,33 +102,7 @@ namespace Cslib.Crypto.RLWE.CKKS
 
 open Cslib Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.Chebyshev Polynomial.Chebyshev
 
-/-! ### 1. Tight `ℓ₁` Modulus-Raising Quotient Bound -/
-
-/-- **`ℓ₁` modulus-raising quotient bound**: if `∑ l, |s.coeffs l| ≤ h_sp`,
-`∀ i, |v.coeffs i| ≤ B_v`, and `2 * B_v < q₀`, then `modRaise q₀ Q ct` has phase
-`castPoly (v + q₀ • I)` with `|I.coeffs i| ≤ (h_sp + 1) / 2`. -/
-theorem modRaise_phase_and_quot_l1_bound {d q₀ Q h_sp B_v : ℕ} (hBv : 2 * B_v < q₀)
-    (s v : Negacyclic ℤ d) (ct : Ciphertext d q₀)
-    (hs : ∑ l : Fin d, |s.coeffs l| ≤ h_sp) (hv : ∀ i : Fin d, |v.coeffs i| ≤ B_v)
-    (hph : ct.phase (castPoly s) = castPoly v) :
-    ∃ I : Negacyclic ℤ d,
-      (modRaise q₀ Q ct).phase (castPoly s) = castPoly (v + (q₀ : ℤ) • I) ∧
-      ∀ i : Fin d, |I.coeffs i| ≤ (((h_sp + 1) / 2 : ℕ) : ℤ) := by
-  obtain ⟨I, hphase, hbd⟩ := modRaise_phase_and_quot_l1_le s v ct hph
-  refine ⟨I, hphase, fun i => ?_⟩
-  have h1 := hbd i
-  have h2 := hv i
-  have hmul : ((q₀ / 2 : ℕ) : ℤ) * (∑ l : Fin d, |s.coeffs l|) ≤
-      ((q₀ / 2 : ℕ) : ℤ) * (h_sp : ℤ) :=
-    mul_le_mul_of_nonneg_left hs (Int.natCast_nonneg (q₀ / 2))
-  have htwo : (q₀ : ℤ) * (2 * |I.coeffs i|) < (q₀ : ℤ) * ((h_sp : ℤ) + 2) := by
-    have : 2 * ((q₀ / 2 : ℕ) : ℤ) ≤ (q₀ : ℤ) := by omega
-    have : 2 * (B_v : ℤ) + 1 ≤ (q₀ : ℤ) := by omega
-    nlinarith
-  have hle : 2 * |I.coeffs i| ≤ (h_sp : ℤ) + 1 := by nlinarith
-  omega
-
-/-! ### 2. Sparse-Secret Encapsulation (`dense → sparse → modRaise → dense`) -/
+/-! ### 1. Sparse-Secret Encapsulation (`dense → sparse → modRaise → dense`) -/
 
 /-- Key-switching keys for sparse-secret encapsulation across modulus raising from `q₀` to `Q`:
 `d2s` switches `s_dense → s_sparse` at `q₀`, and `s2d` switches `s_sparse → s_dense` at `Q`. -/
@@ -230,7 +200,7 @@ theorem sparseEncapsulate_phase_and_quot_le {m q₀ Q h_sp B_v : ℕ} [NeZero Q]
       abs_neg] at ht ⊢
     omega
 
-/-! ### 3. End-to-End Sparse Bootstrapping and Level-Saving Advantage -/
+/-! ### 2. End-to-End Sparse Bootstrapping and Level-Saving Advantage -/
 
 /-- End-to-end sparse-secret-encapsulated CKKS bootstrapping: applies `sparseEncapsulate` from
 `q₀` to `P.q (ℓ_out + r + b + s + 1)` and feeds the result into `ckksBootstrapFromRaised`
@@ -360,34 +330,6 @@ theorem decrypt_ckksSparseBootstrap_error_le {m b s r ℓ_out q₀ B_v h_sp : �
   exact decrypt_approx_of_refreshed_error_le hΔ_out hΔ_msg s_dense _ v_in v_out z hph_out hv_in hz
     hE_out hnowrap j
 
-private theorem exists_chebSum_of_coeff_eq_zero :
-    ∀ (N : ℕ) (p : Polynomial ℝ), (∀ n ≥ N, p.coeff n = 0) →
-      ∃ c : Fin N → ℝ, ∑ i : Fin N, c i • T ℝ (i.val : ℤ) = p
-  | 0, p, hp => ⟨Fin.elim0, by ext n; simp [hp n (Nat.zero_le n)]⟩
-  | N + 1, p, hp => by
-      have hdeg : (T ℝ (N : ℤ)).natDegree = N := by rw [natDegree_T, Int.natAbs_natCast]
-      have hlc : (T ℝ (N : ℤ)).coeff N ≠ 0 := by
-        rw [congrArg (T ℝ (N : ℤ)).coeff hdeg.symm]
-        refine Polynomial.leadingCoeff_ne_zero.mpr fun h0 => ?_
-        cases N with
-        | zero => simp at h0
-        | succ m =>
-          rw [h0, Polynomial.natDegree_zero] at hdeg
-          exact Nat.succ_ne_zero m hdeg.symm
-      let a := p.coeff N / (T ℝ (N : ℤ)).coeff N
-      let q := p - a • T ℝ (N : ℤ)
-      have hq : ∀ n ≥ N, q.coeff n = 0 := fun n hn => by
-        simp only [q, Polynomial.coeff_sub, AddMonoidAlgebra.coeff_smul_apply, smul_eq_mul]
-        rcases eq_or_lt_of_le hn with rfl | hlt
-        · simp [a, div_mul_cancel₀ _ hlc]
-        · rw [hp n hlt, Polynomial.coeff_eq_zero_of_natDegree_lt (hdeg.trans_lt hlt), mul_zero,
-            sub_zero]
-      obtain ⟨c', hc'⟩ := exists_chebSum_of_coeff_eq_zero N q hq
-      refine ⟨Fin.snoc c' a, ?_⟩
-      rw [Fin.sum_univ_castSucc]
-      simp only [Fin.snoc_castSucc, Fin.snoc_last, Fin.val_castSucc, Fin.val_last, hc', q]
-      abel
-
 /-- **Level-saving advantage of sparse-secret bootstrapping**: given any dense `r`-step Chebyshev
 approximation `c` at range `B_range_dense` achieving `ε_approx`, and any `k ≤ r` with
 `2 ^ k * B_range_sp + (2 ^ k - 1) * q₀ / 4 ≤ B_range_dense`, there exists a same-degree
@@ -491,7 +433,7 @@ theorem sparseBootstrap_level_saving {m b s r k ℓ_out q₀ B_v h_sp : ℕ} (hk
     ek hek keys hkeys diags c_sp hBsp hΔ_out hK hdiags happrox_sp ct_in v_in hv_in hph_in
   exact ⟨c_sp, v_out, hshift, happrox_sp, hph_out, hE_out⟩
 
-/-! ### 4. Boundary Witness -/
+/-! ### 3. Boundary Witness -/
 
 -- Closed zero-binder degenerate boundary (`m = 0`, `h_sp = 0`, zero noise, `q₀ = Q = 1`).
 private example :

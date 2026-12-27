@@ -59,9 +59,10 @@ homomorphic encryption scheme [CheonKimKimSong2017] on `Negacyclic (ZMod q) (2 ^
 ## Main results
 
 * `Cslib.Crypto.RLWE.CKKS.modRaise_phase_and_quot_l1_le`,
+  `Cslib.Crypto.RLWE.CKKS.modRaise_phase_and_quot_l1_bound`,
   `Cslib.Crypto.RLWE.CKKS.modRaise_phase_and_quot_linf_le`: exact raised phase `v + q₀ • I` with
-  the `ℓ₁`-secret quotient bound and the `ℓ_∞` bound `|I_i| ≤ (d * B_s + 1) / 2` when
-  `2 * B_v < q₀`.
+  the `ℓ₁`-secret quotient bound, its `(h_sp + 1) / 2` consequence under `∑ l, |s_l| ≤ h_sp` and
+  `2 * B_v < q₀`, and the `ℓ_∞` specialization `|I_i| ≤ (d * B_s + 1) / 2`.
 * `Cslib.Crypto.RLWE.CKKS.conjugate_phase_and_error_le`: phase `τ_{2d - 1} msg + e_conj` and
   additive key-switching error bound for `conjugate`.
 * `Cslib.Crypto.RLWE.CKKS.canonicalEmbedReal_eq_slotToCoeff`,
@@ -134,6 +135,30 @@ theorem modRaise_phase_and_quot_l1_le {d q₀ Q : ℕ}
     have htri₂ := abs_sub (bInt.coeffs i) ((aInt * s).coeffs i)
     nlinarith
 
+/-- **`ℓ₁` modulus-raising quotient bound**: if `∑ l, |s.coeffs l| ≤ h_sp`,
+`∀ i, |v.coeffs i| ≤ B_v`, and `2 * B_v < q₀`, then `modRaise q₀ Q ct` has phase
+`castPoly (v + q₀ • I)` with `|I.coeffs i| ≤ (h_sp + 1) / 2`. -/
+theorem modRaise_phase_and_quot_l1_bound {d q₀ Q h_sp B_v : ℕ} (hBv : 2 * B_v < q₀)
+    (s v : Negacyclic ℤ d) (ct : Ciphertext d q₀)
+    (hs : ∑ l : Fin d, |s.coeffs l| ≤ h_sp) (hv : ∀ i : Fin d, |v.coeffs i| ≤ B_v)
+    (hph : ct.phase (castPoly s) = castPoly v) :
+    ∃ I : Negacyclic ℤ d,
+      (modRaise q₀ Q ct).phase (castPoly s) = castPoly (v + (q₀ : ℤ) • I) ∧
+      ∀ i : Fin d, |I.coeffs i| ≤ (((h_sp + 1) / 2 : ℕ) : ℤ) := by
+  obtain ⟨I, hphase, hbd⟩ := modRaise_phase_and_quot_l1_le s v ct hph
+  refine ⟨I, hphase, fun i => ?_⟩
+  have h1 := hbd i
+  have h2 := hv i
+  have hmul : ((q₀ / 2 : ℕ) : ℤ) * (∑ l : Fin d, |s.coeffs l|) ≤
+      ((q₀ / 2 : ℕ) : ℤ) * (h_sp : ℤ) :=
+    mul_le_mul_of_nonneg_left hs (Int.natCast_nonneg (q₀ / 2))
+  have htwo : (q₀ : ℤ) * (2 * |I.coeffs i|) < (q₀ : ℤ) * ((h_sp : ℤ) + 2) := by
+    have : 2 * ((q₀ / 2 : ℕ) : ℤ) ≤ (q₀ : ℤ) := by omega
+    have : 2 * (B_v : ℤ) + 1 ≤ (q₀ : ℤ) := by omega
+    nlinarith
+  have hle : 2 * |I.coeffs i| ≤ (h_sp : ℤ) + 1 := by nlinarith
+  omega
+
 /-- **`ℓ_∞` modulus-raising quotient bound**: when `‖s‖_∞ ≤ B_s`, `‖v‖_∞ ≤ B_v`, and
 `2 * B_v < q₀`, the wrap-around polynomial `I` satisfies `|I_i| ≤ (d * B_s + 1) / 2` (in particular
 `|I_i| ≤ (d + 1) / 2` for ternary secrets `B_s = 1`). -/
@@ -143,24 +168,9 @@ theorem modRaise_phase_and_quot_linf_le {d q₀ Q B_s B_v : ℕ} (hBv : 2 * B_v 
     (hph : ct.phase (castPoly s) = castPoly v) :
     ∃ I : Negacyclic ℤ d,
       (modRaise q₀ Q ct).phase (castPoly s) = castPoly (v + (q₀ : ℤ) • I) ∧
-      ∀ i : Fin d, |I.coeffs i| ≤ (((d * B_s + 1) / 2 : ℕ) : ℤ) := by
-  obtain ⟨I, hphase, hbd⟩ := modRaise_phase_and_quot_l1_le s v ct hph
-  refine ⟨I, hphase, fun i => ?_⟩
-  have hsum : ∑ l : Fin d, |s.coeffs l| ≤ (d : ℤ) * (B_s : ℤ) :=
-    (Finset.sum_le_sum fun l _ => hs l).trans_eq (by simp)
-  have h1 := hbd i
-  have h2 := hv i
-  have hmul : ((q₀ / 2 : ℕ) : ℤ) * (∑ l : Fin d, |s.coeffs l|) ≤
-      ((q₀ / 2 : ℕ) : ℤ) * ((d : ℤ) * (B_s : ℤ)) :=
-    mul_le_mul_of_nonneg_left hsum (Int.natCast_nonneg (q₀ / 2))
-  have hqhalf : 2 * ((q₀ / 2 : ℕ) : ℤ) ≤ (q₀ : ℤ) := by omega
-  have hqBv : 2 * (B_v : ℤ) + 1 ≤ (q₀ : ℤ) := by omega
-  have hdb : 0 ≤ (d : ℤ) * (B_s : ℤ) := by positivity
-  have htwo : (q₀ : ℤ) * (2 * |I.coeffs i|) < (q₀ : ℤ) * ((d : ℤ) * (B_s : ℤ) + 2) := by
-    nlinarith
-  have hle : 2 * |I.coeffs i| ≤ (d : ℤ) * (B_s : ℤ) + 1 := by nlinarith
-  have hdiv : ((d : ℤ) * (B_s : ℤ) + 1) / 2 = (((d * B_s + 1) / 2 : ℕ) : ℤ) := by omega
-  omega
+      ∀ i : Fin d, |I.coeffs i| ≤ (((d * B_s + 1) / 2 : ℕ) : ℤ) :=
+  modRaise_phase_and_quot_l1_bound hBv s v ct
+    ((Finset.sum_le_sum fun l _ => hs l).trans_eq (by simp)) hv hph
 
 /-! ### 2. Key-Switching Parameter Bundle and Complex Conjugation -/
 

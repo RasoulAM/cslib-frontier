@@ -393,12 +393,13 @@ example :
     keys hkeys diags _ (B_range_dense := 2 ^ 82) (B_range_sp := B_sp) (Δ_out := 2 ^ 140)
     (by norm_num [B_sp]) (by norm_num [B_sp, q₀]) (by positivity) hK hdiags
     (spWit_cheb (1 / 2 ^ 15 * Real.pi) (-(1 / 2 ^ 19) * Real.pi) (2 ^ 82) 18 (by positivity)
-      (by linarith [Real.pi_pos]) (by linarith [Real.pi_lt_four]) fun _ => by norm_num; ring)
+      (by linarith [Real.pi_pos]) (by linarith [Real.pi_lt_four])
+      fun _ => by simpa only [Nat.cast_pow, Nat.cast_ofNat] using (by ring : _))
     ct_in v_in hvin (phase_encrypt _ _ _ _)
   have hE := spWit_err_lt P hb hks hsec hΔ hlen hratP
   have hq₁ : (2 : ℝ) ^ 212 < P.q 1 := by
     exact_mod_cast (hq 1).symm ▸ Nat.pow_lt_pow_right (m := 212) (by decide) (by decide)
-  have hnf : ((2 : ℝ) ^ 140 * (4 * 2 ^ 68) + 2 ^ 205 < 2 ^ 212 / 2) ∧
+  have hnf : ((2 : ℝ) ^ 140 * ((2 ^ 2 : ℕ) * (2 ^ 68 : ℕ)) + 2 ^ 205 < 2 ^ 212 / 2) ∧
       ((6 : ℝ) / 2 ^ 67 + 2 ^ 205 / (2 ^ 140 * 2 ^ 67) < 1 / 3) := by norm_num
   refine ⟨by decide, by exact_mod_cast (by norm_num : (2 : ℝ) ^ 80 < 2 ^ 212).trans hq₁,
     by omega, ⟨c_sp, hsave⟩, fun j => (decrypt_ckksSparseBootstrap_error_le (b := 1) (s := 1)
@@ -406,8 +407,8 @@ example :
       diags _ (by norm_num [B_sp]) (by positivity) (by positivity) hK hdiags
       (spWit_cheb (7 / 2 ^ 18 * Real.pi) (-(1 / 2 ^ 18) * Real.pi) B_sp 17 (by positivity)
         (by linarith [Real.pi_pos]) (by linarith [Real.pi_lt_four])
-        fun _ => by norm_num [B_sp]; ring) ct_in v_in z hvin (phase_encrypt _ _ _ _) hz
-      (by push_cast; linarith [hnf.1, hq₁]) j).trans_lt
+        fun _ => by simpa only [B_sp, Nat.cast_pow, Nat.cast_ofNat] using (by ring : _))
+      ct_in v_in z hvin (phase_encrypt _ _ _ _) hz (by linarith [hnf.1, hq₁]) j).trans_lt
     (by linarith [hnf.2, div_lt_div_of_pos_right hE (by positivity : 0 < (2 : ℝ) ^ 140 * 2 ^ 67)])⟩
 
 end SparseBootstrapWitnesses
