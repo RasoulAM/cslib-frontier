@@ -135,7 +135,6 @@ theorem shift_iterate_apply (k : ℕ) (x : ℤ → α) (i : ℤ) : shift^[k] x i
     push_cast
     ring_nf
 
-
 /-- The σ-algebra of the letters before position `i`. -/
 @[instance_reducible] def pastSigma (i : ℤ) : MeasurableSpace (ℤ → α) :=
   MeasurableSpace.comap (fun x (j : Set.Iio i) => x j) MeasurableSpace.pi
@@ -212,7 +211,8 @@ private lemma integrable_neg_logb_condProbPast :
   rw [condProbPast_def]
   exact integrable_neg_logb_condProbObs (pastSigma_le 0) (measurable_pi_apply 0)
 
-private lemma ae_condProbPast_pos (i : ℤ) : ∀ᵐ x ∂S.twoSided, 0 < S.condProbPast i x := by
+/-- Almost surely, the observed letter has positive conditional probability given the past. -/
+theorem ae_condProbPast_pos (i : ℤ) : ∀ᵐ x ∂S.twoSided, 0 < S.condProbPast i x := by
   rw [condProbPast_def]
   exact ae_condProbObs_pos (pastSigma_le i) (measurable_pi_apply i)
 

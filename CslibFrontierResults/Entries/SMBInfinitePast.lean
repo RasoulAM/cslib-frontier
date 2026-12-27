@@ -30,7 +30,8 @@ register_result "smb-infinite-past" where
     Cslib.Probability.ae_condProbObs_pos
   ]
   review := .recorded
-  scope := "Second half only, (16.188); the first half, (16.187), is smb-markov-approximation. The \
+  scope := "Second half only, (16.188); the first half, (16.187), is smb-markov-approximation, \
+    and shannon-mcmillan-breiman combines both into the theorem. The \
     process is the two-sided process of a stationary source on a finite alphabet \
     (StationarySource.twoSided, stationary-source-two-sided), indexed by ℤ. Ergodic is \
     mathlib's Ergodic for the left shift and stationarity is mathlib's MeasurePreserving, \

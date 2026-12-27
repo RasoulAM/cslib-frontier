@@ -25,8 +25,9 @@ register_result "smb-markov-approximation" where
     Cslib.Probability.StationarySource.ae_tendsto_neg_logb_markovApprox
   ]
   review := .recorded
-  scope := "First half only, (16.187). The second half, (16.188), conditions on the infinite past \
-    and is not stated. The process is the source's (p. 644): a probability space with an \
+  scope := "First half only, (16.187). The second half, (16.188), which conditions on the \
+    infinite past, is smb-infinite-past, and shannon-mcmillan-breiman applies both to the \
+    two-sided process. The process is the source's (p. 644): a probability space with an \
     ergodic measure-preserving T and a measurable X with finitely many values (the \
     source's finite alphabet), Xₙ = X ∘ Tⁿ for n ≥ 0. Stationary and ergodic are mathlib's \
     MeasurePreserving and Ergodic, stated with preimages: P(T⁻¹A) = P(A), and every \
