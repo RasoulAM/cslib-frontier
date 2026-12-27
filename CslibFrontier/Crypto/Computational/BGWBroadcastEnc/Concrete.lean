@@ -303,23 +303,24 @@ theorem exists_withinBDHEControl_bdheAdversary (P : PairingGroupFamily) :
     (by dsimp [bgwReductionControlProfile]; omega)
     (by dsimp [bgwReductionControlProfile]; omega) fun _ => le_rfl
 
-/-- Concrete finite-control security transfer for word-level BGW broadcast encryption: any concrete
-`WithinBDHEControl` bound `εBDHE` on `bdheRealGame`/`bdheRandomGame` yields
-`Game.IndistinguishableWithin` for `bgwRealGame`/`bgwRandomGame` under `WithinStaticControl` with
-adversary-independent machine overheads `(kGlue, sGlue, c, d)` and loss
-`εBDHE n (bgwReductionControlProfile kGlue sGlue c d B) + bgwConcreteSlack n`. -/
-theorem bgw_indistinguishableWithin_of_control
-    (P : PairingGroupFamily) {ℓ : ℕ → ℕ} (hℓ : ∀ n, 1 ≤ ℓ n)
-    {setup : ℕ → PMF P.G₀.Desc} {εBDHE : ℕ → ControlProfile → ℝ≥0}
-    (hBDHE : Game.IndistinguishableWithin (bdheRealGame P ℓ setup)
-      (bdheRandomGame P ℓ setup) (WithinBDHEControl P) εBDHE) :
+/-- Concrete finite-control security transfer for word-level BGW broadcast encryption: for any
+`PairingGroupFamily P`, fixed machine overheads `(kGlue, sGlue, c, d)` depending only on `P`
+(independent of `ℓ`, `setup`, `εBDHE`, `n`, `B`, and `A`) lift any concrete
+`WithinBDHEControl` bound `εBDHE` on `bdheRealGame`/`bdheRandomGame` (whenever `∀ n, 1 ≤ ℓ n`)
+to `Game.IndistinguishableWithin` for `bgwRealGame`/`bgwRandomGame` under `WithinStaticControl`
+with loss `εBDHE n (bgwReductionControlProfile kGlue sGlue c d B) + bgwConcreteSlack n`. -/
+theorem bgw_indistinguishableWithin_of_control (P : PairingGroupFamily) :
     ∃ kGlue sGlue c d : ℕ, 1 ≤ c ∧ 1 ≤ d ∧
-      Game.IndistinguishableWithin (bgwRealGame P ℓ setup) (bgwRandomGame P ℓ setup)
-        (WithinStaticControl P)
-        (fun n B => εBDHE n (bgwReductionControlProfile kGlue sGlue c d B) +
-          bgwConcreteSlack n) := by
+      ∀ {ℓ : ℕ → ℕ}, (∀ n, 1 ≤ ℓ n) →
+        ∀ {setup : ℕ → PMF P.G₀.Desc} {εBDHE : ℕ → ControlProfile → ℝ≥0},
+          Game.IndistinguishableWithin (bdheRealGame P ℓ setup)
+            (bdheRandomGame P ℓ setup) (WithinBDHEControl P) εBDHE →
+          Game.IndistinguishableWithin (bgwRealGame P ℓ setup) (bgwRandomGame P ℓ setup)
+            (WithinStaticControl P)
+            (fun n B => εBDHE n (bgwReductionControlProfile kGlue sGlue c d B) +
+              bgwConcreteSlack n) := by
   obtain ⟨kGlue, sGlue, c, d, hc, hd, hctrl⟩ := exists_withinBDHEControl_bdheAdversary P
-  refine ⟨kGlue, sGlue, c, d, hc, hd, fun n B A hA => ?_⟩
+  refine ⟨kGlue, sGlue, c, d, hc, hd, fun {ℓ} hℓ {setup εBDHE} hBDHE n B A hA => ?_⟩
   have hred := advantage_bgwGame_le P ℓ n (hℓ n) setup A
   have hbd := hBDHE n (bgwReductionControlProfile kGlue sGlue c d B) (bdheAdversary P A)
     (hctrl n B A hA)
@@ -336,12 +337,12 @@ theorem staticIndCpa_of_controlWithin {P : PairingGroupFamily} {ℓ : ℕ → �
     (hneg : ∀ B : ControlProfile, PolynomiallyBounded B.profile →
       Negligible fun n => εBDHE n B) :
     StaticINDCPA P ℓ setup := by
-  obtain ⟨kGlue, sGlue, c, d, _, _, hconc⟩ := bgw_indistinguishableWithin_of_control P hℓ hBDHE
+  obtain ⟨kGlue, sGlue, c, d, _, _, hconc⟩ := bgw_indistinguishableWithin_of_control P
   intro A hA
   obtain ⟨B, hBc, hBg, hB⟩ := hA.exists_withinStaticControl
   have _ := hneg (bgwReductionControlProfile kGlue sGlue c d B)
     (polynomiallyBounded_bgwReductionSteps c d hBc hBg)
-  negligible [bgwConcreteSlack] using fun n => hconc n B A (hB n)
+  negligible [bgwConcreteSlack] using fun n => hconc hℓ hBDHE n B A (hB n)
 
 /-! ### Pairing discrete-log refutation (`bgwDLogAdversary`) -/
 
