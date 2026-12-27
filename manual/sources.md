@@ -10530,6 +10530,14 @@ The depth-two embeddings of DNFs and CNFs with distinct variables per term or cl
 For a layered circuit of size `s`, compilation emits exactly `s + 1` AND/OR gates including the output, plus `n` negations, one per input.
 Negations are free in AND/OR cost and depth, and AND/OR depth is at most the original depth.
 The separate observation on converting general circuits to layers with factor-`2d` overhead is outside these definitions.
+§4.5, pp. 104–106, Lemma 4.28.
+[RestrictionComposition](../CslibFrontier/Computability/Circuit/Boolean/RestrictionComposition.lean) proves that two independent restrictions compose by multiplying their free probabilities.
+[Unbounded/DepthReduction](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/DepthReduction.lean) applies Håstad’s Switching Lemma to each second-layer gate at free probability `1/(10w)`.
+For every later layer, replace the preceding shallow trees by normal forms and flatten their outer gates into the current layer.
+Each new restriction has free probability `1/(10ℓ)` for `ℓ = log₂(2s/ε)`.
+The union bound over interior gates costs at most `ε/2`.
+The output contributes at most another `ε/2` at threshold `log₂(2/ε)`.
+If size or width is zero the circuit is constant and the event is empty.
 §4.1, pp. 93–94, Definitions 4.1, 4.3 and 4.4, Proposition 4.5, and §4.6, p. 107, Exercises 4.1–4.3.
 [DNF/Complexity](../CslibFrontier/Logics/Propositional/DNF/Complexity.lean) measures size by list length and width by the maximum term length, zero for the empty list.
 Each minimum is attained with distinct variables within every term.
