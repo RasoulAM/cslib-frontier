@@ -45,6 +45,15 @@ SNOVA specification explicitly says that no general reductionist security proof 
 * `Cslib.Crypto.SNOVA.salt_toList_of_decodeSignature_eq_some`: Algorithm 20 extracts the exact
   final 16 bytes of the signature as the salt.
 
+## Implementation notes
+
+* **Materialized `Array` compiler implementations**: `decodeCoefficients`,
+  `legalExternalEncoding`, `decodeSignature`, `shake256XOF`, and `reorderVerificationHash` carry
+  proved `@[csimp]` implementations backed by `Array` indexing. `shake256XOFImpl` evaluates
+  `Keccak.shake256` once per `(input, outputBytes)` call through the polymorphic arity-2 barrier
+  `withShake256Array`, preventing LCNF arity lifting from re-running the Keccak sponge on every
+  output-byte index.
+
 ## References
 
 * [Lih-Chung Wang et al., *SNOVA: Proposal for NIST PQC: Additional Digital Signature Schemes*,
@@ -237,6 +246,51 @@ groups and any shortened final group. -/
   exact sum_range_min_sub_mul P.encoding.elementsPerGroup
     P.encoding.elementsPerGroup_pos _ count rfl
 
+/-- Read at most `Nb` consecutive little-endian bytes starting at `base` from `arr` as a natural
+number. -/
+private def groupValAt (arr : Array Byte) (base Nb : ℕ) : ℕ :=
+  (List.range (min Nb (arr.size - base))).foldr
+    (fun j acc => (arr.getD (base + j) 0).val + 256 * acc) 0
+
+private theorem groupValAt_toArray (encoded : List Byte) (base Nb : ℕ) :
+    groupValAt encoded.toArray base Nb =
+      ((encoded.drop base).take Nb).foldr (fun byte acc => byte.val + 256 * acc) 0 := by
+  have hslice :
+      (encoded.drop base).take Nb =
+        (List.range (min Nb (encoded.toArray.size - base))).map
+          (fun j => encoded.toArray.getD (base + j) 0) := by
+    refine List.ext_getElem ?_ fun j hj₁ _ => ?_
+    · simp only [List.length_take, List.length_drop, List.length_map, List.length_range,
+        List.size_toArray]
+    · simp only [List.length_take, List.length_drop] at hj₁
+      have hlt : base + j < encoded.length := by omega
+      simp only [List.getElem_take, List.getElem_drop, List.getElem_map, List.getElem_range,
+        Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getElem?_eq_getElem hlt,
+        Option.getD_some]
+  rw [hslice, List.foldr_map]
+  rfl
+
+/-- Compiler implementation of `decodeCoefficients` backed by `Array` indexing, avoiding repeated
+`List.drop` traversals across groups. -/
+def decodeCoefficientsImpl (P : VerificationParams) (count : ℕ)
+    (encoded : List Byte) : List (FieldElement P) :=
+  let arr := encoded.toArray
+  let Nq := P.encoding.elementsPerGroup
+  let Nb := P.encoding.bytesPerGroup
+  let groupCount := (count + Nq - 1) / Nq
+  (List.range groupCount).flatMap fun group =>
+    let digits := min Nq (count - group * Nq)
+    let groupVal := groupValAt arr (group * Nb) Nb
+    (List.range digits).map fun i =>
+      ⟨groupVal / P.encoding.modulus ^ i % P.encoding.modulus,
+        Nat.mod_lt _ (Encoding.modulus_pos P.encoding)⟩
+
+/-- Proved compiler replacement of `decodeCoefficients` by `decodeCoefficientsImpl`. -/
+@[csimp] theorem decodeCoefficients_eq_decodeCoefficientsImpl :
+    @decodeCoefficients = @decodeCoefficientsImpl := by
+  funext P count encoded
+  simp only [decodeCoefficients, decodeCoefficientsImpl, groupValAt_toArray]
+
 /-- Whether an external byte string is the exact source length and every group has zero quotient
 after all requested base-`q` digits have been removed. This is Algorithm 2's public-key/signature
 legality check. -/
@@ -251,6 +305,28 @@ legality check. -/
       let groupBytes := (encoded.drop (group * Nb)).take Nb
       let groupVal := groupBytes.foldr (fun byte acc => byte.val + 256 * acc) 0
       groupVal / encoding.modulus ^ digits == 0
+
+/-- Compiler implementation of `legalExternalEncoding` backed by `Array` indexing, avoiding
+repeated `List.drop` traversals across groups. -/
+def legalExternalEncodingImpl (encoding : Encoding) (count : ℕ)
+    (encoded : List Byte) : Bool :=
+  if encoded.length == encodedByteCount encoding count then
+    let arr := encoded.toArray
+    let Nq := encoding.elementsPerGroup
+    let Nb := encoding.bytesPerGroup
+    let groupCount := (count + Nq - 1) / Nq
+    (List.range groupCount).all fun group =>
+      let digits := min Nq (count - group * Nq)
+      groupValAt arr (group * Nb) Nb / encoding.modulus ^ digits == 0
+  else
+    false
+
+/-- Proved compiler replacement of `legalExternalEncoding` by `legalExternalEncodingImpl`. -/
+@[csimp] theorem legalExternalEncoding_eq_legalExternalEncodingImpl :
+    @legalExternalEncoding = @legalExternalEncodingImpl := by
+  funext encoding count encoded
+  simp only [legalExternalEncoding, legalExternalEncodingImpl, groupValAt_toArray]
+  cases encoded.length == encodedByteCount encoding count <;> rfl
 
 /-- Decode an externally supplied public-key or signature coefficient string, rejecting a wrong
 length or nonzero unused quotient as required by Algorithm 2. -/
@@ -302,6 +378,43 @@ final 16 bytes become the salt. -/
   else
     none
 
+/-- Compiler implementation of `decodeSignature` backed by `Array` indexing for both the decoded
+coefficient matrices and the 16-byte salt. -/
+def decodeSignatureImpl (P : VerificationParams)
+    (signature : List Byte) : Option (DecodedSignature P) :=
+  if signature.length = P.signatureBytes then
+    match decodeExternal P P.signatureCoefficientCount
+        (signature.take P.signaturePayloadBytes) with
+    | none => none
+    | some coefficients =>
+        let coeffArr := coefficients.toArray
+        let saltArr := (signature.drop P.signaturePayloadBytes).toArray
+        some {
+          matrices := fun i i1 j1 =>
+            coeffArr.getD (i.val * P.l * P.r + i1.val * P.r + j1.val) 0
+          salt := fun i => saltArr.getD i.val 0
+        }
+  else
+    none
+
+/-- Proved compiler replacement of `decodeSignature` by `decodeSignatureImpl`. -/
+@[csimp] theorem decodeSignature_eq_decodeSignatureImpl :
+    @decodeSignature = @decodeSignatureImpl := by
+  funext P signature
+  simp only [decodeSignature, decodeSignatureImpl]
+  split
+  · cases decodeExternal P P.signatureCoefficientCount (signature.take P.signaturePayloadBytes) with
+    | none => rfl
+    | some coefficients =>
+      refine congrArg some ?_
+      congr 1
+      · funext i i1 j1
+        simp only [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
+      · funext i
+        simp only [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getElem?_drop,
+          List.getD_eq_getElem?_getD]
+  · rfl
+
 /-- A successfully decoded Algorithm 20 signature extracts the exact final 16 bytes of the
 encoded signature as its salt. -/
 theorem salt_toList_of_decodeSignature_eq_some {P : VerificationParams}
@@ -339,6 +452,25 @@ abbrev XOF := (input : List Byte) → (outputBytes : ℕ) → FixedBytes outputB
 @[expose] def shake256XOF : XOF := fun input outputBytes i =>
   (Keccak.shake256 input outputBytes).getD i.val 0
 
+/-- Evaluate `Keccak.shake256` once into an `Array` and pass it to a continuation at polymorphic
+return type `γ outputBytes`, preventing Lean's compiler from arity-lifting `shake256XOFImpl` over
+output-byte indices. -/
+@[noinline] def withShake256Array {γ : ℕ → Type*}
+    (k : (n : ℕ) → Array Byte → γ n) (input : List Byte) (outputBytes : ℕ) : γ outputBytes :=
+  k outputBytes (Keccak.shake256 input outputBytes).toArray
+
+/-- Compiler implementation of `shake256XOF` that materializes `Keccak.shake256` into an `Array`
+once per `(input, outputBytes)` call instead of recomputing the sponge on each output byte. -/
+@[expose, macro_inline] def shake256XOFImpl : XOF :=
+  withShake256Array (γ := FixedBytes) (fun _ arr i => arr.getD i.val 0)
+
+/-- Proved compiler replacement of `shake256XOF` by `shake256XOFImpl`. -/
+@[csimp] theorem shake256XOF_eq_shake256XOFImpl :
+    @shake256XOF = @shake256XOFImpl := by
+  funext input outputBytes i
+  simp only [shake256XOF, shake256XOFImpl, withShake256Array,
+    Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
+
 /-- The typed `shake256XOF` adapter agrees byte-for-byte with `Keccak.shake256`. -/
 @[simp] theorem toList_shake256XOF (input : List Byte) (outputBytes : ℕ) :
     (shake256XOF input outputBytes).toList = Keccak.shake256 input outputBytes := by
@@ -368,6 +500,22 @@ digest, then the 16-byte salt. -/
     (List.range P.l).flatMap fun i1 =>
       (List.range P.r).map fun j1 =>
         decoded.getD (i * P.r * P.l + j1 * P.l + i1) 0
+
+/-- Compiler implementation of `reorderVerificationHash` backed by `Array` indexing. -/
+def reorderVerificationHashImpl (P : VerificationParams)
+    (decoded : List (FieldElement P)) : List (FieldElement P) :=
+  let arr := decoded.toArray
+  (List.range P.o).flatMap fun i =>
+    (List.range P.l).flatMap fun i1 =>
+      (List.range P.r).map fun j1 =>
+        arr.getD (i * P.r * P.l + j1 * P.l + i1) 0
+
+/-- Proved compiler replacement of `reorderVerificationHash` by `reorderVerificationHashImpl`. -/
+@[csimp] theorem reorderVerificationHash_eq_reorderVerificationHashImpl :
+    @reorderVerificationHash = @reorderVerificationHashImpl := by
+  funext P decoded
+  simp only [reorderVerificationHash, reorderVerificationHashImpl,
+    Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
 
 private theorem length_flatMap_range_const {α : Type*} (n c : ℕ) (f : ℕ → List α)
     (hf : ∀ i, (f i).length = c) :
