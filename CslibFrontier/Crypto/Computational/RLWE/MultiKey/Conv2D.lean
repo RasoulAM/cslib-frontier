@@ -66,7 +66,8 @@ BFV, and CKKS, reusing `SlotBatching.pack2D`, `SlotBatching.conv2DZeroPad`,
 * Contrast with `CslibFrontier/Crypto/Computational/RLWE/SlotBatching/Conv2D.lean` and
   `CslibFrontier/Crypto/Computational/RLWE/CKKS/Conv2D.lean` (single-key packed 2D convolution),
   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BSGSLinear.lean` (multi-key BSGS linear
-  transforms), and `MultiKey.mkSparseDiagLinear` (`MultiKey/MatMul.lean`, `η = 1`, indexed by
+  transforms), and `MultiKey.mkSparseDiagLinear`
+  (`CslibFrontier/Crypto/Computational/RLWE/MultiKey/MatMul.lean`, `η = 1`, indexed by
   `Finset (Fin (2 ^ m / 2))` rather than arbitrary `H, W` and 2D `Fin kH → Fin kW` masks/keys).
 * Multi-channel strided layers, circular convolution, probabilistic noise tails, RNS variants,
   and computational RLWE security reductions are out of scope.
