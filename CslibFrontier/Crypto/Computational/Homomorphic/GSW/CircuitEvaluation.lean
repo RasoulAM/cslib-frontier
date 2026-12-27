@@ -87,14 +87,14 @@ open scoped _root_.Matrix
 /-- Recompose one ciphertext row, then take its inner product with `(1,-t)`. -/
 def decryptionPhase {n w : ℕ} (t : Fin n → ZMod (2 ^ w)) (C : Ciphertext n w)
     (row : Fin (n + 1) × Fin w) : ZMod (2 ^ w) :=
-  recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) C) row 0 -
-    ∑ j : Fin n, recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) C) row j.succ * t j
+  recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) C.matrix) row 0 -
+    ∑ j : Fin n, recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) C.matrix) row j.succ * t j
 
 /-- Row recomposition preserves the original multiplication by the expanded secret. -/
 theorem decryptionPhase_eq_mulVec {n w : ℕ} (t : Fin n → ZMod (2 ^ w))
     (C : Ciphertext n w) (row : Fin (n + 1) × Fin w) :
     decryptionPhase t C row =
-      (bitMatrix (ZMod (2 ^ w)) C *ᵥ powersOfTwo w (LWE.secretVector t)) row := by
+      (bitMatrix (ZMod (2 ^ w)) C.matrix *ᵥ powersOfTwo w (LWE.secretVector t)) row := by
   rw [← recomposeMatrix_mulVec]
   simp [decryptionPhase, Matrix.mulVec, dotProduct, LWE.secretVector, Fin.sum_univ_succ,
     sub_eq_add_neg]
@@ -178,7 +178,7 @@ theorem decodeCiphertext_apply (n w : ℕ) (word : List Bool)
 theorem binaryEntry_eq_recompose_decodeCiphertext (n w : ℕ) (word : List Bool)
     (i : Fin (n + 1)) (k : Fin w) (j : Fin (n + 1)) :
     (Cslib.Matrix.binaryEntry (n + 1) w word (i.val * w + k.val) j.val : ZMod (2 ^ w)) =
-      recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w word)) (i, k) j := by
+      recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w word).matrix) (i, k) j := by
   unfold Cslib.Matrix.binaryEntry
   have hbound : (i.val * w + k.val) * (n + 1) + j.val < ((n + 1) * w) * (n + 1) := by
     simpa [finProdFinEquiv, Nat.add_comm, Nat.mul_comm] using
@@ -220,9 +220,9 @@ theorem decryptSerialized_eq (n w : ℕ) (secret ciphertext : List Bool) :
   rw [decryptSerialized_eq, LWE.decode_serializeSecret, decode_serializeCiphertext]
 
 private theorem nand_eq_decomposeMatrix {n w : ℕ} (left right : Ciphertext n w) :
-    nand left right = decomposeMatrix w
-      (gadgetMatrix n w - bitMatrix (ZMod (2 ^ w)) left *
-        recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) right)) := by
+    nand left right = ⟨decomposeMatrix w
+      (gadgetMatrix n w - bitMatrix (ZMod (2 ^ w)) left.matrix *
+        recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) right.matrix))⟩ := by
   rw [nand, flattenMatrix, recomposeMatrix_sub, recomposeMatrix_mul]
   rfl
 
@@ -230,16 +230,16 @@ private theorem nand_eq_decomposeMatrix {n w : ℕ} (left right : Ciphertext n w
 theorem nandEntry_eq (n w : ℕ) (left right : List Bool)
     (i : Fin (n + 1)) (k : Fin w) (j : Fin (n + 1)) :
     nandEntry n w left right i.val k.val j.val =
-      ((gadgetMatrix n w - bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w left) *
-        recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w right)))
+      ((gadgetMatrix n w - bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w left).matrix *
+        recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w right).matrix))
           (i, k) j).val := by
   let value : ℤ := ((if i.val = j.val then 2 ^ k.val else 0 : ℕ) : ℤ) -
     ((∑ r : Fin ((n + 1) * w),
       if left.getD ((i.val * w + k.val) * ((n + 1) * w) + r.val) false then
         Cslib.Matrix.binaryEntry (n + 1) w right r.val j.val else 0 : ℕ) : ℤ)
   have hcast : (value : ZMod (2 ^ w)) =
-      (gadgetMatrix n w - bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w left) *
-        recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w right)))
+      (gadgetMatrix n w - bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w left).matrix *
+        recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (decodeCiphertext n w right).matrix))
           (i, k) j := by
     simp only [value, Int.cast_sub, Int.cast_sum, Int.cast_natCast, Nat.cast_sum,
       _root_.Matrix.sub_apply, _root_.Matrix.mul_apply, gadgetMatrix_apply]
@@ -287,7 +287,7 @@ theorem nandSerialized_hasError {n w : ℕ} (secret left right : List Bool) (μ�
     (hleft : HasError (LWE.decodeSecret n w secret) (decodeCiphertext n w left) μ₁ error₁)
     (hright : HasError (LWE.decodeSecret n w secret) (decodeCiphertext n w right) μ₂ error₂) :
     HasError (LWE.decodeSecret n w secret) (decodeCiphertext n w (nandSerialized n w left right))
-      (!(μ₁ && μ₂)) (nandError (decodeCiphertext n w left) μ₂ error₁ error₂) := by
+      (!(μ₁ && μ₂)) (nandError (decodeCiphertext n w left).matrix μ₂ error₁ error₂) := by
   rw [decode_nandSerialized]
   exact nand_hasError _ _ _ _ _ _ _ hleft hright
 
@@ -439,7 +439,7 @@ open Circuits Circuits.Boolean BitString
 
 /-- The noiseless ciphertext `Flatten(μ · I_N)` of a public bit. -/
 def constCiphertext (n w : ℕ) (μ : Bool) : Ciphertext n w :=
-  flattenMatrix w ((μ.toNat : ZMod (2 ^ w)) • 1)
+  ⟨flattenMatrix w ((μ.toNat : ZMod (2 ^ w)) • 1)⟩
 
 /-- A noiseless constant satisfies the GSW equation with zero error, under every secret. -/
 theorem constCiphertext_hasError {n w : ℕ} (t : Fin n → ZMod (2 ^ w)) (μ : Bool) :
@@ -451,7 +451,7 @@ theorem constCiphertext_hasError {n w : ℕ} (t : Fin n → ZMod (2 ^ w)) (μ : 
 
 /-- The constant is the bit decomposition of `μ • G`. -/
 theorem constCiphertext_eq_decomposeMatrix (n w : ℕ) (μ : Bool) :
-    constCiphertext n w μ = decomposeMatrix w ((μ.toNat : ZMod (2 ^ w)) • gadgetMatrix n w) := by
+    constCiphertext n w μ = ⟨decomposeMatrix w ((μ.toNat : ZMod (2 ^ w)) • gadgetMatrix n w)⟩ := by
   rw [constCiphertext, flattenMatrix, recomposeMatrix_smul]; rfl
 
 /-- Write all bits of `Flatten(μ · I_N)` in the ciphertext order of `serializeCiphertext`. -/

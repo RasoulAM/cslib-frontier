@@ -31,8 +31,8 @@ private def coins : Matrix (Fin 2 × Fin 6) (Fin 1) Bool := fun _ _ => true
 private def ciphertext (μ : Bool) : Ciphertext 1 6 :=
   encryptWithCoins (LWE.publicMatrixInt publicPart secret error) μ coins
 
-private def ciphertextFast (μ : Bool) : Ciphertext 1 6 := fun (r, k) (j, b) =>
-  ((if μ && r == j then 1 <<< k.val else 0) + if j == 0 then 16 else 3).testBit b.val
+private def ciphertextFast (μ : Bool) : Ciphertext 1 6 := ⟨fun (r, k) (j, b) =>
+  ((if μ && r == j then 1 <<< k.val else 0) + if j == 0 then 16 else 3).testBit b.val⟩
 
 private theorem ciphertext_eq (μ : Bool) : ciphertext μ = ciphertextFast μ := by
   rw [ciphertext, encryptWithCoins_eq_decomposeMatrix]
@@ -50,7 +50,7 @@ example : (LWE.publicMatrixInt publicPart secret error 0 0).val = 16 ∧
 
 -- Actual fresh products at the selected coordinate are the encoded bits plus one.
 example : [false, true].map (fun μ =>
-    ((bitMatrix (ZMod (2 ^ 6)) (ciphertext μ) *ᵥ
+    ((bitMatrix (ZMod (2 ^ 6)) (ciphertext μ).matrix *ᵥ
       powersOfTwo 6 (LWE.secretVector secret)) (0, 5)).val) = [1, 33] := by
   simp only [ciphertext_eq]; decide +kernel
 
@@ -63,21 +63,21 @@ example (μ : Bool) : decrypt secret (ciphertext μ) = μ :=
 
 -- This table is computed from the actual matrix NAND and flattening algorithms.
 example : inputs.map (fun (μ₁, μ₂) =>
-    ((bitMatrix (ZMod (2 ^ 6)) (nand (ciphertext μ₁) (ciphertext μ₂)) *ᵥ
+    ((bitMatrix (ZMod (2 ^ 6)) (nand (ciphertext μ₁) (ciphertext μ₂)).matrix *ᵥ
       powersOfTwo 6 (LWE.secretVector secret)) (0, 5)).val) = [29, 28, 28, 59] := by
   simp only [ciphertext_eq]; decide +kernel
 
 -- The true/true result has negative error -5; its canonical residue wraps to 59.
 example : inputs.map (fun (μ₁, μ₂) =>
-    nandError (ciphertext μ₁) μ₂ (encryptionError coins error)
+    nandError (ciphertext μ₁).matrix μ₂ (encryptionError coins error)
       (encryptionError coins error) (0, 5)) = [-3, -4, -4, -5] := by
   simp only [ciphertext_eq]; decide +kernel
 
 -- The generic coarse bound is 1 + 12 * 1 = 13 < 2^6 / 4 at every coordinate for all four inputs.
 example (μ₁ μ₂ : Bool) (i : Fin 2 × Fin 6) :
-    (nandError (ciphertext μ₁) μ₂ (encryptionError coins error)
+    (nandError (ciphertext μ₁).matrix μ₂ (encryptionError coins error)
       (encryptionError coins error) i).natAbs ≤ 13 := by
-  simpa using nandError_natAbs_le (ciphertext μ₁) μ₂
+  simpa using nandError_natAbs_le (ciphertext μ₁).matrix μ₂
     (encryptionError coins error) (encryptionError coins error)
     (bound₁ := 1) (bound₂ := 1) (by decide +kernel) (by decide +kernel) i
 
@@ -92,7 +92,7 @@ example (μ₁ μ₂ : Bool) :
 -- Negative fresh noise wraps zero to 63 and moves the encoded one to 31.
 example : [false, true].map (fun μ =>
     ((bitMatrix (ZMod (2 ^ 6))
-      (encryptWithCoins (LWE.publicMatrixInt publicPart secret (fun _ => -1)) μ coins) *ᵥ
+      (encryptWithCoins (LWE.publicMatrixInt publicPart secret (fun _ => -1)) μ coins).matrix *ᵥ
         powersOfTwo 6 (LWE.secretVector secret)) (0, 5)).val) = [63, 31] := by
   simp only [encryptWithCoins_eq_decomposeMatrix]; decide +kernel
 

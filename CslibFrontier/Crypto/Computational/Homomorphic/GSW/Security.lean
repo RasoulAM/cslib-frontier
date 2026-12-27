@@ -110,14 +110,14 @@ noncomputable def idealGame : PMF Bool := do
   let choice ← choose A
   let U ← PMF.uniformOfFintype
     (Matrix (Fin (n + 1) × Fin w) (Fin (n + 1)) (ZMod (2 ^ w)))
-  guess choice.2 (decomposeMatrix w U)
+  guess choice.2 ⟨decomposeMatrix w U⟩
 
 private noncomputable def shiftedGuess (bit : Bool)
     (A : Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w)))
     (M : Matrix (Fin (n + 1) × Fin w) (Fin (n + 1)) (ZMod (2 ^ w))) : PMF Bool := do
   let choice ← choose A
   let μ := if bit then choice.1.2 else choice.1.1
-  guess choice.2 (decomposeMatrix w ((μ.toNat : ZMod (2 ^ w)) • gadgetMatrix n w + M))
+  guess choice.2 ⟨decomposeMatrix w ((μ.toNat : ZMod (2 ^ w)) • gadgetMatrix n w + M)⟩
 
 /-- The entire adaptive experiment is close to one common ideal game. No efficiency or finite
 state assumption is imposed on either adversarial stage. -/
@@ -139,7 +139,7 @@ theorem dist_uniformPublicGame_ideal_le (bit : Bool) :
     congr 1 with A : 1
     conv_rhs => rw [PMF.bind_comm]
     congr 1 with choice : 1
-    have h := congrArg (fun law => law.bind (guess choice.2))
+    have h := congrArg (fun law => law.bind fun M => guess choice.2 ⟨M⟩)
       (uniform_decomposeMatrix_add
         (((if bit then choice.1.2 else choice.1.1).toNat : ZMod (2 ^ w)) • gadgetMatrix n w))
     simpa only [PMF.bind_map, Function.comp_def] using h.symm

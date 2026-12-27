@@ -530,9 +530,9 @@ example :
     simp [eval_encryptSerialized, hinv]
   have hdec0 : decryptSerialized 1 2 skPk.2 [] = false := by
     rw [decryptSerialized_eq]
-    have hc0 : decodeCiphertext 1 2 [] = 0 := by decide +kernel
+    have hc0 : decodeCiphertext 1 2 [] = ⟨0⟩ := by decide +kernel
     rw [hc0]
-    have hp : decryptionPhase (LWE.decodeSecret 1 2 skPk.2) 0 (0, ⟨1, by decide⟩) = 0 := by
+    have hp : decryptionPhase (LWE.decodeSecret 1 2 skPk.2) ⟨0⟩ (0, ⟨1, by decide⟩) = 0 := by
       simp [decryptionPhase, recomposeMatrix, bitCompose, show (0 : Bool) = false from rfl]
     rw [decrypt_eq_decode_decryptionPhase (by decide), hp]
     decide +kernel

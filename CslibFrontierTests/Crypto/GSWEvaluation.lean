@@ -26,7 +26,7 @@ namespace CslibFrontierTests.GSWDecryption
 open Cslib.Crypto Cslib.Crypto.Homomorphic.GSW
 
 private def rawCiphertext (w : ℕ) (a b : ZMod (2 ^ w)) : Ciphertext 1 w :=
-  fun _ j => (if j.1 = 0 then a else b).val.testBit j.2.val
+  ⟨fun _ j => (if j.1 = 0 then a else b).val.testBit j.2.val⟩
 
 -- The selected row's recomposed entries are the chosen a,b, so its phase is a-b*t.
 example : ([0, 1, 2, 3, 4, 5, 6, 7] : List (ZMod (2 ^ 3))).map

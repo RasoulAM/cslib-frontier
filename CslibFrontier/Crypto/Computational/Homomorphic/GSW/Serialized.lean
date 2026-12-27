@@ -295,12 +295,12 @@ open scoped BigOperators
 /-- Ciphertext coordinates `(i, k)` are ordered by `i * w + k`, in rows and columns. -/
 def serializeCiphertext {n w : ℕ} (C : Ciphertext n w) : List Bool :=
   List.ofFn (blocksEquiv.symm fun i => blocksEquiv.symm fun k =>
-    blocksEquiv.symm fun j => fun l => C (i, k) (j, l))
+    blocksEquiv.symm fun j => fun l => C.matrix (i, k) (j, l))
 
 /-- Total ciphertext decoding uses the declared dimensions and pads absent bits with `false`. -/
 def decodeCiphertext (n w : ℕ) (word : List Bool) : Ciphertext n w :=
-  fun i j => block (block (block
-    (ofList ((n + 1) * (w * ((n + 1) * w))) word) i.1) i.2) j.1 j.2
+  ⟨fun i j => block (block (block
+    (ofList ((n + 1) * (w * ((n + 1) * w))) word) i.1) i.2) j.1 j.2⟩
 
 /-- Canonical ciphertext words retain every bit. -/
 @[simp] theorem decode_serializeCiphertext {n w : ℕ} (C : Ciphertext n w) :
