@@ -10,6 +10,7 @@ module
 import CslibFrontier.Languages.Electrical.NetlistBoxCompleteness
 import CslibFrontier.Languages.Electrical.NetlistBoxCriterion
 import CslibFrontier.Tactic.DecideParse
+import CslibFrontier.Languages.Electrical.StableStart
 
 /-! # Tests for the stability certificate of a circuit with component ranges
 
@@ -754,6 +755,12 @@ theorem rlcText_parse : parse rlcText = .ok rlcParsed := by
 
 /-- **The subdivided certificate is accepted.** -/
 theorem rlcBox_check : rlcCert.check rlcBox rlcParsed = true := by decide +kernel
+
+/-- **From every start**, that is, for every charge of the capacitor and every flux of the inductor,
+every instance has a trajectory. -/
+example {θ : List ℚ} (hθ : rlcBox.Admits θ) : let c := (rlcBox.substitute θ rlcParsed).netlist
+    ∀ φ₀ i₀, ∃ φ i, c.IsTrajectoryOn 0 φ i (Set.Ici 0) ∧ c.stored (φ 0) (i 0) = c.stored φ₀ i₀ :=
+  NetlistBoxCert.exists_trajectory_of_check rlcBox_check hθ
 
 /-! ### Completeness for a given reduction -/
 
