@@ -7,6 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Computational.RLWE.Automorphism
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.IID
@@ -16,7 +17,7 @@ import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.EventCalculus
 
 /-!
-# Scheme-Agnostic Multi-Key RLWE Relinearization-Key Law and Outer-Measure Bind Bounds
+# Scheme-Agnostic Multi-Key RLWE Key Laws and Outer-Measure Bind Bounds
 
 Shared low-fan-out probabilistic helpers for `n`-party CRS-based multi-key RLWE decoding-error
 games over `Negacyclic (ZMod q) d`, independent of the plaintext encoding (BFV, CKKS, etc.)

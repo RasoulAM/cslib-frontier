@@ -67,7 +67,7 @@ BFV, BGV, and CKKS (background: [AsharovJainLopezAltTromerVaikuntanathanWichs201
   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Automorphism.lean`,
   `galoisAutomorph_injective` from `CslibFrontier/Crypto/Computational/RLWE/Automorphism.lean`,
   `Negacyclic.abs_one_coeffs_le` from `CslibFrontier/Foundations/Algebra/Negacyclic.lean`,
-  `mkAutKeysLaw`, `mem_support_iid_polyUniform`, and `toOuterMeasure_mkSingleEnc_bind_le` from
+  `mkAutKeysLaw` and `toOuterMeasure_mkSingleEnc_bind_le` from
   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Noise.lean`,
   `ThresholdFHE.toOuterMeasure_bind_tail_le`, `ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp`
   from `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Noise.lean`, and

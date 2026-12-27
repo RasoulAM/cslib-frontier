@@ -88,8 +88,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.MultiKey.mkTotalSumsCt_phase_and_noise_le`: unified `η`-scaled phase and
   `ℓ_∞` noise bound for `mkTotalSumsCt`.
-* `Cslib.Crypto.RLWE.MultiKey.mkTotalSum_phase_and_noise_le`: unified `η`-scaled phase and `ℓ_∞`
-  noise bound for `mkTotalSum` (`1 ≤ m`).
+* `Cslib.Crypto.RLWE.MultiKey.mkTotalSum_bgvDecrypt_eq`,
+  `Cslib.Crypto.RLWE.MultiKey.mkTotalSum_bfvDecrypt_eq`: raw-message BGV and BFV 1-round smudged
+  decryption correctness for `mkTotalSum` (without requiring `t.Prime` or a primitive root `ζ`).
 * `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkRowSum_bgvDecrypt`,
   `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkTotalSum_bgvDecrypt`,
   `Cslib.Crypto.RLWE.MultiKey.batchEquiv_mkRowSum_bfvDecrypt`,
@@ -236,7 +237,7 @@ this adds an identity-automorphism key switch to the input (matching `SlotBatchi
 
 /-- Unified `η`-scaled phase and `ℓ_∞` noise bound for `mkTotalSum` (`1 ≤ m`): composes
 `mkTotalSumsCt_phase_and_noise_le` (`k = m - 1`) with the conjugation swap key switch. -/
-theorem mkTotalSum_phase_and_noise_le {n m q : ℕ} (hm : 1 ≤ m)
+private theorem mkTotalSum_phase_and_noise_le {n m q : ℕ} (hm : 1 ≤ m)
     (b ℓ η B_ksk B_in : ℕ) (hq_pos : n ≠ 0 → 0 < q) (hq_decomp : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
     (rotKeys : Fin (m - 1) → Fin n → KeySwitchKey (2 ^ m) q ℓ)
@@ -324,6 +325,59 @@ theorem batchEquiv_mkRowSum_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 �
   rw [hdec_eq, totalSumsPoly_eq_sum, SlotBatching.batchEquiv_rowSum_poly hm ζ hprim,
     RingEquiv.apply_symm_apply]
 
+/-- Raw-message multi-key BGV 1-round smudged decryption of `mkTotalSum`: recovers
+`m_rs + τ_{2 * 2 ^ m - 1}(m_rs)` (for `m_rs = totalSumsPoly m (m - 1) m_msg`) without requiring
+`t.Prime` or a primitive root `ζ`. Guards `hq_decomp` by `n ≠ 0 →` and derives `0 < q` from
+`hdec`. -/
+theorem mkTotalSum_bgvDecrypt_eq {n m t q : ℕ} (hm : 1 ≤ m)
+    (b ℓ B_ksk B_v B_sm : ℕ) (hq_decomp : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
+    (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
+    (rotKeys : Fin (m - 1) → Fin n → KeySwitchKey (2 ^ m) q ℓ)
+    (e_rot : Fin (m - 1) → Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))
+    (hrot : ∀ r i, IsKSK b (s i)
+      (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m)) (odd_powMod_five m (2 ^ r.val)) (s i))
+      (rotKeys r i) (fun j => (t : ℤ) • e_rot r i j))
+    (he_rot : ∀ r i j l, |(e_rot r i j).coeffs l| ≤ B_ksk)
+    (swapKey : Fin n → KeySwitchKey (2 ^ m) q ℓ)
+    (e_swap : Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))
+    (hswap : ∀ i, IsKSK b (s i)
+      (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (s i))
+      (swapKey i) (fun j => (t : ℤ) • e_swap i j))
+    (he_swap : ∀ i j l, |(e_swap i j).coeffs l| ≤ B_ksk)
+    (ct : MKCiphertext n (2 ^ m) q) (v : Negacyclic ℤ (2 ^ m))
+    (m_msg : Negacyclic (ZMod t) (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m))
+    (hph : ct.phase s = castPoly v) (hmu : castPoly (q := t) v = m_msg)
+    (hv : ∀ l : Fin (2 ^ m), |v.coeffs l| ≤ B_v) (hsm : ∀ i l, |(e_sm i).coeffs l| ≤ B_sm)
+    (hdec : 2 * (2 ^ m * B_v +
+      t * ((2 ^ m - 1) * mkAutomorphNoiseBound n (2 ^ m) b ℓ B_ksk) +
+      t * n * B_sm) < q) :
+    let m_rs := totalSumsPoly m (m - 1) m_msg
+    let ct' := mkTotalSum b ℓ rotKeys swapKey ct
+    bgvDecrypt t ct' (fun i => mkPartial t ct' i (s i) (e_sm i)) =
+      m_rs + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) m_rs := by
+  let g_sw := 2 * 2 ^ m - 1
+  have hodd_sw : Odd g_sw := odd_two_mul_two_pow_sub_one m
+  obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkTotalSum_phase_and_noise_le hm b ℓ t B_ksk 0
+    (fun _ => by omega) hq_decomp s rotKeys e_rot hrot he_rot swapKey e_swap hswap he_swap ct
+    (castPoly v) 0 (by simpa only [smul_zero, map_zero, add_zero] using hph) (fun _ => by simp)
+  let v_rs := totalSumsPoly m (m - 1) v
+  let m_rs := totalSumsPoly m (m - 1) m_msg
+  exact bgvDecrypt_correct s (mkTotalSum b ℓ rotKeys swapKey ct)
+    (v_rs + galoisAutomorph g_sw hodd_sw v_rs + (t : ℤ) • e_ks)
+    (m_rs + galoisAutomorph g_sw hodd_sw m_rs) e_sm
+    (by
+      rw [hph_out, map_add, map_add, mapPoly_totalSumsPoly, mapPoly_galoisAutomorph,
+        mapPoly_totalSumsPoly])
+    (by
+      rw [map_add, map_add, mapPoly_totalSumsPoly, hmu, mapPoly_galoisAutomorph,
+        mapPoly_totalSumsPoly, hmu, castPoly_smul_self, add_zero])
+    (fun l => Negacyclic.abs_add_coeffs_le
+      (fun r => (SlotBatching.abs_add_swap_le (abs_totalSumsPoly_le (m - 1) hv) r).trans_eq
+        (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm])))
+      (BGV.abs_natSmul_coeffs_le (t := t)
+        fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l)
+    hsm hdec
+
 /-- Multi-key BGV 1-round smudged decryption of `mkTotalSum`: every slot across both rows recovers
 `∑ row : Fin 2, ∑ c : Fin (2 ^ m / 2), u row c`. Guards `hq_decomp` by `n ≠ 0 →` and derives
 `0 < q` from `hdec`. -/
@@ -356,32 +410,10 @@ theorem batchEquiv_mkTotalSum_bgvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 
     SlotBatching.batchEquiv hm ζ hprim
         (bgvDecrypt t ct' fun i => mkPartial t ct' i (s i) (e_sm i)) row col =
       ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), u r c := by
-  let g_sw := 2 * 2 ^ m - 1
-  have hodd_sw : Odd g_sw := odd_two_mul_two_pow_sub_one m
-  obtain ⟨e_ks, hph_out, hbd_ks⟩ := mkTotalSum_phase_and_noise_le hm b ℓ t B_ksk 0
-    (fun _ => by omega) hq_decomp s rotKeys e_rot hrot he_rot swapKey e_swap hswap he_swap ct
-    (castPoly v) 0 (by simpa only [smul_zero, map_zero, add_zero] using hph) (fun _ => by simp)
-  let v_rs := totalSumsPoly m (m - 1) v
-  let v_tot := v_rs + galoisAutomorph g_sw hodd_sw v_rs
-  let m_rs := totalSumsPoly m (m - 1) ((SlotBatching.batchEquiv hm ζ hprim).symm u)
-  have hdec_eq := bgvDecrypt_correct s (mkTotalSum b ℓ rotKeys swapKey ct)
-    (v_tot + (t : ℤ) • e_ks) (m_rs + galoisAutomorph g_sw hodd_sw m_rs) e_sm
-    (by
-      rw [hph_out, map_add, map_add, mapPoly_totalSumsPoly, mapPoly_galoisAutomorph]
-      simp only [v_rs, g_sw, mapPoly_totalSumsPoly])
-    (by
-      rw [map_add, map_add, mapPoly_totalSumsPoly, hmu, mapPoly_galoisAutomorph,
-        mapPoly_totalSumsPoly, hmu, castPoly_smul_self, add_zero])
-    (fun l => Negacyclic.abs_add_coeffs_le
-      (fun r => (SlotBatching.abs_add_swap_le (abs_totalSumsPoly_le (m - 1) hv) r).trans_eq
-        (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm])))
-      (BGV.abs_natSmul_coeffs_le (t := t)
-        fun r => by simpa only [mkTotalSumsNoiseBound, mul_zero, zero_add] using hbd_ks r) l)
-    hsm hdec
   dsimp only
-  rw [hdec_eq]
-  dsimp only [m_rs]
-  rw [totalSumsPoly_eq_sum, SlotBatching.batchEquiv_totalSum_poly hm ζ hprim]
+  rw [mkTotalSum_bgvDecrypt_eq hm b ℓ B_ksk B_v B_sm hq_decomp s rotKeys e_rot hrot he_rot
+    swapKey e_swap hswap he_swap ct v _ e_sm hph hmu hv hsm hdec,
+    totalSumsPoly_eq_sum, SlotBatching.batchEquiv_totalSum_poly hm ζ hprim]
   simp only [RingEquiv.apply_symm_apply]
 
 /-- Multi-key BFV 1-round smudged decryption of the row sum `mkTotalSumsCt b ℓ rotKeys ct`: routes
@@ -432,6 +464,64 @@ theorem batchEquiv_mkRowSum_bfvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 �
     totalSumsPoly_eq_sum, SlotBatching.batchEquiv_rowSum_poly hm ζ hprim,
     RingEquiv.apply_symm_apply]
 
+/-- Raw-message multi-key BFV 1-round smudged decryption of `mkTotalSum`: routes directly through
+`bfvDecrypt_correct_int` (no extra `q % t` carry inside `t * (...)`) and recovers
+`m_rs + τ_{2 * 2 ^ m - 1}(m_rs)` (for `m_rs = totalSumsPoly m (m - 1) m_msg`) without requiring
+`t.Prime` or a primitive root `ζ`. Guards `hq_decomp` by `n ≠ 0 →` and derives `0 < q` from
+`hdec`. -/
+theorem mkTotalSum_bfvDecrypt_eq {n m t q : ℕ} [NeZero t] (hm : 1 ≤ m)
+    (b ℓ B_ksk B_v B_sm : ℕ) (hq_decomp : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
+    (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
+    (rotKeys : Fin (m - 1) → Fin n → KeySwitchKey (2 ^ m) q ℓ)
+    (e_rot : Fin (m - 1) → Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))
+    (hrot : ∀ r i, IsKSK b (s i)
+      (galoisAutomorph (Nat.powMod 5 (2 ^ r.val) (2 * 2 ^ m)) (odd_powMod_five m (2 ^ r.val)) (s i))
+      (rotKeys r i) (e_rot r i))
+    (he_rot : ∀ r i j l, |(e_rot r i j).coeffs l| ≤ B_ksk)
+    (swapKey : Fin n → KeySwitchKey (2 ^ m) q ℓ)
+    (e_swap : Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))
+    (hswap : ∀ i, IsKSK b (s i)
+      (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) (s i))
+      (swapKey i) (e_swap i))
+    (he_swap : ∀ i j l, |(e_swap i j).coeffs l| ≤ B_ksk)
+    (ct : MKCiphertext n (2 ^ m) q) (m_msg : Negacyclic (ZMod t) (2 ^ m))
+    (v : Negacyclic ℤ (2 ^ m)) (e_sm : Fin n → Negacyclic ℤ (2 ^ m))
+    (hph : ct.phase s = castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m_msg + v))
+    (hv : ∀ l : Fin (2 ^ m), |v.coeffs l| ≤ B_v) (hsm : ∀ i l, |(e_sm i).coeffs l| ≤ B_sm)
+    (hdec : 2 * (t * (mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk B_v m + n * B_sm) +
+      (q % t) * (2 ^ m * (t - 1))) < q) :
+    let m_rs := totalSumsPoly m (m - 1) m_msg
+    let ct' := mkTotalSum b ℓ rotKeys swapKey ct
+    bfvDecrypt t ct' (fun i => mkPartial 1 ct' i (s i) (e_sm i)) =
+      m_rs + galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) m_rs := by
+  let g_sw := 2 * 2 ^ m - 1
+  have hodd_sw : Odd g_sw := odd_two_mul_two_pow_sub_one m
+  let m_rs_i := totalSumsPoly m (m - 1) (BFV.plainLift m_msg)
+  let m_int := m_rs_i + galoisAutomorph g_sw hodd_sw m_rs_i
+  obtain ⟨e_out, hph_out, hbd_out⟩ := mkTotalSum_phase_and_noise_le hm b ℓ 1 B_ksk B_v
+    (fun _ => by omega) hq_decomp s rotKeys e_rot
+    (by simpa only [Nat.cast_one, one_smul] using hrot) he_rot swapKey e_swap
+    (by simpa only [Nat.cast_one, one_smul] using hswap) he_swap ct
+    (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m_msg)) v
+    (by simpa only [map_add, Nat.cast_one, one_smul] using hph) hv
+  have hdec' := bfvDecrypt_correct_int (B_m := 2 ^ m * (t - 1))
+    (B_v := mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk B_v m) s
+    (mkTotalSum b ℓ rotKeys swapKey ct) m_int e_out e_sm
+    (by
+      simp only [hph_out, ← mapPoly_totalSumsPoly, ← mapPoly_galoisAutomorph, map_add,
+        Nat.cast_one, one_smul, m_int]
+      rw [show totalSumsPoly m (m - 1) ((BFV.delta q t : ℤ) • BFV.plainLift m_msg) =
+          (BFV.delta q t : ℤ) • m_rs_i by
+        simp only [totalSumsPoly_eq_sum, m_rs_i, Finset.smul_sum, galoisAutomorph_smul],
+        galoisAutomorph_smul, ← map_add, ← smul_add])
+    (fun l => (SlotBatching.abs_add_swap_le
+      (abs_totalSumsPoly_le (m - 1) (BFV.abs_plainLift_le m_msg)) l).trans_eq
+      (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm])))
+    hbd_out hsm hdec
+  dsimp only
+  rw [hdec', map_add, mapPoly_totalSumsPoly, mapPoly_galoisAutomorph,
+    mapPoly_totalSumsPoly, BFV.castPoly_plainLift]
+
 /-- Multi-key BFV 1-round smudged decryption of `mkTotalSum`: routes directly through
 `bfvDecrypt_correct_int` (no extra `q % t` carry inside `t * (...)`). Guards `hq_decomp` by
 `n ≠ 0 →` and derives `0 < q` from `hdec`. -/
@@ -463,36 +553,11 @@ theorem batchEquiv_mkTotalSum_bfvDecrypt {n m t q : ℕ} [Fact t.Prime] (hm : 1 
     SlotBatching.batchEquiv hm ζ hprim
         (bfvDecrypt t ct' fun i => mkPartial 1 ct' i (s i) (e_sm i)) row col =
       ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), u r c := by
-  let g_sw := 2 * 2 ^ m - 1
-  have hodd_sw : Odd g_sw := odd_two_mul_two_pow_sub_one m
-  let m0 := (SlotBatching.batchEquiv hm ζ hprim).symm u
-  let m_rs := totalSumsPoly m (m - 1) (BFV.plainLift m0)
-  let m_int := m_rs + galoisAutomorph g_sw hodd_sw m_rs
-  obtain ⟨e_out, hph_out, hbd_out⟩ := mkTotalSum_phase_and_noise_le hm b ℓ 1 B_ksk B_v
-    (fun _ => by omega) hq_decomp s rotKeys e_rot
-    (by simpa only [Nat.cast_one, one_smul] using hrot) he_rot swapKey e_swap
-    (by simpa only [Nat.cast_one, one_smul] using hswap) he_swap ct
-    (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift m0)) v
-    (by simpa only [map_add, Nat.cast_one, one_smul] using hph) hv
-  let ct' := mkTotalSum b ℓ rotKeys swapKey ct
-  have hdec' := bfvDecrypt_correct_int (B_m := 2 ^ m * (t - 1))
-    (B_v := mkTotalSumsNoiseBound n (2 ^ m) b ℓ B_ksk B_v m) s ct' m_int e_out e_sm
-    (by
-      simp only [ct', hph_out, ← mapPoly_totalSumsPoly, ← mapPoly_galoisAutomorph, map_add,
-        Nat.cast_one, one_smul, m_int]
-      rw [show totalSumsPoly m (m - 1) ((BFV.delta q t : ℤ) • BFV.plainLift m0) =
-          (BFV.delta q t : ℤ) • m_rs by
-        simp only [totalSumsPoly_eq_sum, m_rs, Finset.smul_sum, galoisAutomorph_smul],
-        galoisAutomorph_smul, ← map_add, ← smul_add])
-    (fun l => (SlotBatching.abs_add_swap_le
-      (abs_totalSumsPoly_le (m - 1) (BFV.abs_plainLift_le m0)) l).trans_eq
-      (congrArg Nat.cast (by rw [← mul_assoc, ← pow_succ', Nat.sub_add_cancel hm])))
-    hbd_out hsm hdec
   dsimp only
-  rw [hdec', map_add, mapPoly_totalSumsPoly, mapPoly_galoisAutomorph,
-    mapPoly_totalSumsPoly, BFV.castPoly_plainLift, totalSumsPoly_eq_sum,
-    SlotBatching.batchEquiv_totalSum_poly hm ζ hprim]
-  simp only [m0, RingEquiv.apply_symm_apply]
+  rw [mkTotalSum_bfvDecrypt_eq hm b ℓ B_ksk B_v B_sm hq_decomp s rotKeys e_rot hrot he_rot
+    swapKey e_swap hswap he_swap ct _ v e_sm hph hv hsm hdec,
+    totalSumsPoly_eq_sum, SlotBatching.batchEquiv_totalSum_poly hm ζ hprim]
+  simp only [RingEquiv.apply_symm_apply]
 
 /-! ### 3. Multi-Key Packed CKKS Approximate Slot Total Sums -/
 
