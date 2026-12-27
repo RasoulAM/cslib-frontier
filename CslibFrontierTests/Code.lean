@@ -960,6 +960,53 @@ example : (fun a => layers[0] false a * lastTag.backward 1 (layers.drop 1) a) tr
 example : ∑ s, lastTag.forward (Pi.single false 1) layers s = 14 ∧
     lastTag.backward 1 layers false = 14 := by decide +kernel
 
+-- Symbolic step equations reduce empty and single-layer recursions on arbitrary weights.
+example (g f : Bool → ℤ) (w : Bool → Bool → ℤ) :
+    lastTag.forward g [] = g ∧
+    lastTag.backward f [] false = f false ∧
+    lastTag.forward g [w] true = (g true * w true true + g false * w false true) ∧
+    lastTag.backward f [w] false = (w false true * f true + w false false * f false) := by
+  simp [lastTag]
+
+-- Reachable-layer tabulation in `backward` works on infinite state types without `[Fintype σ]`
+-- and shares suffixes across `2 ^ 32` paths in 32 layers.
+private def parityNat : Encoder ℕ Bool Bool where
+  tr s a := if a then (s + 1) % 2 else s % 2
+  label _ a := a
+
+run_cmd do
+  let ws : List (ℕ → Bool → ℤ) := List.replicate 32 (fun _ a => if a then 2 else 1)
+  unless parityNat.backward (fun _ => 1) ws 0 = 3 ^ 32 do
+    throwError "expected 3 ^ 32 total weight across 32 binary trellis layers on Nat states"
+
+-- Asymmetric state-dependent 32-layer trellis (`2 ^ 32` paths): tabulated `forward` and `backward`
+-- agree on the full partition sum and on interior BCJR tag marginals at step 15.
+private def parityFin : Encoder (Fin 2) Bool Bool where
+  tr s a := if a then s + 1 else s
+  label _ a := a
+
+private def asymLayer : Fin 2 → Bool → ℤ
+  | 0, false => 1
+  | 0, true => 3
+  | 1, false => 5
+  | 1, true => 2
+
+run_cmd do
+  let ws := List.replicate 32 asymLayer
+  let fwdAll := parityFin.forward (fun s => if s = 0 then 1 else 0) ws
+  let totalFwd := fwdAll 0 + fwdAll 1
+  let totalBwd := parityFin.backward (fun _ => 1) ws 0
+  let fwd15 := parityFin.forward (fun s => if s = 0 then 1 else 0) (ws.take 15)
+  let bwd16 := parityFin.backward (fun _ => 1) (ws.drop 16)
+  let margFalse :=
+    fwd15 0 * asymLayer 0 false * bwd16 (parityFin.tr 0 false) +
+      fwd15 1 * asymLayer 1 false * bwd16 (parityFin.tr 1 false)
+  let margTrue :=
+    fwd15 0 * asymLayer 0 true * bwd16 (parityFin.tr 0 true) +
+      fwd15 1 * asymLayer 1 true * bwd16 (parityFin.tr 1 true)
+  unless totalFwd = totalBwd ∧ margFalse + margTrue = totalBwd ∧ margFalse ≠ margTrue do
+    throwError "expected 32-layer tabulated forward and backward marginals to agree"
+
 end ForwardBackward
 
 section SteinerSystem

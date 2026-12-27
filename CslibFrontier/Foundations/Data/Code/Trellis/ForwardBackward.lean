@@ -61,39 +61,143 @@ def pathWeight : σ → List (σ → α → R) → List α → R
 
 variable [Fintype α]
 
-/-- The backward recursion: the total weight of the ways to continue from a state to the end,
-starting from the final weights `f`. -/
-def backward (f : σ → R) : List (σ → α → R) → σ → R
+private def backwardRec (f : σ → R) : List (σ → α → R) → σ → R
   | [], s => f s
-  | w :: ws, s => ∑ a, w s a * backward f ws (G.tr s a)
+  | w :: ws, s => ∑ a, w s a * backwardRec f ws (G.tr s a)
+
+/-- The backward recursion: the total weight of the ways to continue from a state to the end,
+starting from the final weights `f`. Each time layer tabulates the states reachable from the start
+state so shared suffixes are evaluated once. -/
+def backward [DecidableEq σ] (f : σ → R) (ws : List (σ → α → R)) (s : σ) : R :=
+  let res :=
+    ws.foldl
+      (fun (p : Finset σ × List ((σ → α → R) × Finset σ)) w =>
+        (p.1.biUnion fun u => Finset.univ.image (G.tr u), (w, p.1) :: p.2))
+      ({s}, [])
+  let tbl :=
+    res.2.foldl
+      (fun (next : Multiset (σ × R)) p =>
+        p.2.val.map fun u =>
+          (u, ∑ a, p.1 u a * (next.map fun q => if q.1 = G.tr u a then q.2 else 0).sum))
+      (res.1.val.map fun u => (u, f u))
+  (tbl.map fun q => if q.1 = s then q.2 else 0).sum
+
+private theorem sum_map_ite_eq [DecidableEq σ] (S : Finset σ) (h : σ → R) (v : σ) :
+    ((S.val.map fun u => (u, h u)).map fun q => if q.1 = v then q.2 else 0).sum =
+      if v ∈ S then h v else 0 := by
+  rw [Multiset.map_map]
+  exact Finset.sum_ite_eq' S v h
+
+private theorem backward_foldl_eq [DecidableEq σ] (f : σ → R) :
+    ∀ (ws : List (σ → α → R)) (S : Finset σ) (acc : List ((σ → α → R) × Finset σ)),
+      let res :=
+        ws.foldl
+          (fun (p : Finset σ × List ((σ → α → R) × Finset σ)) w =>
+            (p.1.biUnion fun u => Finset.univ.image (G.tr u), (w, p.1) :: p.2))
+          (S, acc)
+      res.2.foldl
+        (fun (next : Multiset (σ × R)) p =>
+          p.2.val.map fun u =>
+            (u, ∑ a, p.1 u a * (next.map fun q => if q.1 = G.tr u a then q.2 else 0).sum))
+        (res.1.val.map fun u => (u, f u)) =
+      acc.foldl
+        (fun (next : Multiset (σ × R)) p =>
+          p.2.val.map fun u =>
+            (u, ∑ a, p.1 u a * (next.map fun q => if q.1 = G.tr u a then q.2 else 0).sum))
+        (S.val.map fun u => (u, G.backwardRec f ws u))
+  | [], _, _ => rfl
+  | w :: ws, S, acc => by
+    simp only [List.foldl_cons]
+    rw [backward_foldl_eq f ws]
+    simp only [List.foldl_cons]
+    refine congrArg (acc.foldl _) (Multiset.map_congr rfl fun u hu => congrArg (u, ·) ?_)
+    refine Finset.sum_congr rfl fun a _ => congrArg (w u a * ·) ?_
+    have hmem : G.tr u a ∈ S.biUnion fun v => Finset.univ.image (G.tr v) :=
+      Finset.mem_biUnion.mpr ⟨u, hu, Finset.mem_image_of_mem _ (Finset.mem_univ a)⟩
+    simp only [sum_map_ite_eq, hmem, ↓reduceIte]
+
+private theorem backward_eq_backwardRec [DecidableEq σ] (f : σ → R)
+    (ws : List (σ → α → R)) (s : σ) :
+    G.backward f ws s = G.backwardRec f ws s := by
+  simp only [backward, backward_foldl_eq, List.foldl_nil, sum_map_ite_eq, Finset.mem_singleton,
+    ↓reduceIte]
+
+/-- Over an empty weight list, the backward recursion returns the final weight. -/
+@[simp] theorem backward_nil [DecidableEq σ] (f : σ → R) (s : σ) :
+    G.backward f [] s = f s := by
+  simp [backward_eq_backwardRec, backwardRec]
+
+/-- One step of the backward recursion sums branch weights times destination continuations. -/
+@[simp] theorem backward_cons [DecidableEq σ] (f : σ → R) (w : σ → α → R)
+    (ws : List (σ → α → R)) (s : σ) :
+    G.backward f (w :: ws) s = ∑ a, w s a * G.backward f ws (G.tr s a) := by
+  simp [backward_eq_backwardRec, backwardRec]
 
 variable [Fintype σ] [DecidableEq σ]
 
 /-- The forward recursion: the total weight of the ways to reach a state, starting from the initial
-weights `g`. -/
-def forward (g : σ → R) (ws : List (σ → α → R)) : σ → R :=
-  ws.foldl (fun g w t => ∑ s, ∑ a, if G.tr s a = t then g s * w s a else 0) g
+weights `g`. Each time layer is tabulated across the state space so shared prefixes are evaluated
+once. -/
+@[macro_inline] def forward (g : σ → R) (ws : List (σ → α → R)) : σ → R :=
+  let tbl : Multiset (σ × R) :=
+    ws.foldl
+      (fun prev w =>
+        (Finset.univ : Finset σ).val.map fun t =>
+          (t, (prev.map fun p => ∑ a, if G.tr p.1 a = t then p.2 * w p.1 a else 0).sum))
+      ((Finset.univ : Finset σ).val.map fun u => (u, g u))
+  fun t => (tbl.map fun p => if p.1 = t then p.2 else 0).sum
 
-omit [Fintype σ] [DecidableEq σ] in
+private theorem forward_foldl_eq :
+    ∀ (ws : List (σ → α → R)) (g : σ → R),
+      ws.foldl
+        (fun (prev : Multiset (σ × R)) w =>
+          (Finset.univ : Finset σ).val.map fun t =>
+            (t, (prev.map fun p => ∑ a, if G.tr p.1 a = t then p.2 * w p.1 a else 0).sum))
+        ((Finset.univ : Finset σ).val.map fun u => (u, g u)) =
+      (Finset.univ : Finset σ).val.map fun u =>
+        (u, ws.foldl (fun g w t => ∑ s, ∑ a, if G.tr s a = t then g s * w s a else 0) g u)
+  | [], _ => rfl
+  | w :: ws, g => by
+    simp only [List.foldl_cons, Multiset.map_map]
+    exact forward_foldl_eq ws _
+
+private theorem forward_eq_foldl (g : σ → R) (ws : List (σ → α → R)) :
+    G.forward g ws =
+      ws.foldl (fun g w t => ∑ s, ∑ a, if G.tr s a = t then g s * w s a else 0) g := by
+  funext t
+  simp only [forward, forward_foldl_eq, sum_map_ite_eq, Finset.mem_univ, ↓reduceIte]
+
+/-- Over an empty weight list, the forward recursion returns the initial weights. -/
+@[simp] theorem forward_nil (g : σ → R) :
+    G.forward g [] = g := by
+  simp [forward_eq_foldl]
+
+/-- One step of the forward recursion updates the state weights by one layer of transitions. -/
+@[simp] theorem forward_cons (g : σ → R) (w : σ → α → R) (ws : List (σ → α → R)) :
+    G.forward g (w :: ws) =
+      G.forward (fun t => ∑ s, ∑ a, if G.tr s a = t then g s * w s a else 0) ws := by
+  simp [forward_eq_foldl]
+
+omit [Fintype σ] in
 /-- The backward recursion sums the weights of all paths. -/
 theorem backward_ofFn (f : σ → R) : ∀ {n : ℕ} (w : Fin n → σ → α → R) (s : σ),
     G.backward f (List.ofFn w) s =
       ∑ u : Fin n → α, G.pathWeight s (List.ofFn w) (List.ofFn u) * f (G.mtr s (List.ofFn u))
-  | 0, w, s => by simp [backward, pathWeight]
+  | 0, w, s => by simp [pathWeight]
   | n + 1, w, s => by
     rw [← (Fin.consEquiv fun _ => α).sum_comp, Fintype.sum_prod_type]
     change _ = ∑ a, ∑ u : Fin n → α, G.pathWeight s (List.ofFn w) (List.ofFn (Fin.cons a u)) *
       f (G.mtr s (List.ofFn (Fin.cons a u : Fin (n + 1) → α)))
-    simp [backward, pathWeight, backward_ofFn, Finset.mul_sum, mul_assoc, FLTS.mtr]
+    simp [pathWeight, backward_ofFn, Finset.mul_sum, mul_assoc, FLTS.mtr]
 
 /-- Moving a layer from the backward to the forward recursion does not change the total. -/
 private theorem sum_mul_backward_append (f g : σ → R) (ws vs : List (σ → α → R)) :
     ∑ s, g s * G.backward f (ws ++ vs) s = ∑ s, G.forward g ws s * G.backward f vs s := by
   induction ws generalizing g with
-  | nil => rfl
+  | nil => simp
   | cons w ws ih =>
-    rw [forward, List.foldl_cons, ← forward, ← ih]
-    simp only [List.cons_append, backward, Finset.mul_sum, Finset.sum_mul, ite_mul, zero_mul]
+    rw [forward_cons, ← ih]
+    simp only [List.cons_append, backward_cons, Finset.mul_sum, Finset.sum_mul, ite_mul, zero_mul]
     symm
     rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun (s : σ) _ => ?_
@@ -136,6 +240,6 @@ theorem sum_pathWeight_eq_forward_backward [DecidableEq α] (g f : σ → R) {n 
         simp only [backward_ofFn, v, pathWeight_update, ite_mul, zero_mul, Finset.sum_filter]
     _ = _ := by
         rw [hv, sum_mul_backward_append]
-        simp [backward, v, mul_assoc]
+        simp [v, mul_assoc]
 
 end Cslib.Code.Trellis.Encoder
