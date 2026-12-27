@@ -72,6 +72,8 @@ No `CslibFrontierResults/` entry is claimed.
   for `ckksDoubleAngle`.
 * `Cslib.Crypto.RLWE.CKKS.ckksEvalMod`: homomorphic modular reduction composing `ckksChebBSGS` and
   `ckksDoubleAngle` from `ℓ_out + r + b + s + 1` down to `ℓ_out`.
+* `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaised`: post-raise stages (`CoeffToSlot → EvalMod →
+  SlotToCoeff`) refreshing a raised ciphertext from `P.q L_top` down to `P.q ℓ_out`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrap`: full four-stage CKKS bootstrapping pipeline from `q₀` to
   `P.q ℓ_out`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapErr`: exposed total worst-case canonical-embedding error
@@ -85,8 +87,13 @@ No `CslibFrontierResults/` entry is claimed.
   `doubleAngleErr` under a uniform per-step growth factor `α ≥ 1`.
 * `Cslib.Crypto.RLWE.CKKS.ckksEvalMod_phase_and_error_le`: exact integer phase and slotwise error
   bound for `ckksEvalMod`, mapping `(a_i j + q₀ * q_i j) / B_range` to `sin (2 * π * a_i j / q₀)`.
+* `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaised_phase_and_error_le`: exact integer phase and
+  slotwise error bound (`ckksBootstrapErr`) for `ckksBootstrapFromRaised` relative to
+  `Δ_out * embedInt hd v_eff`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrap_phase_and_error_le`: exact integer phase and slotwise error
   bound (`ckksBootstrapErr`) for `ckksBootstrap` relative to `Δ_out * embedInt hd v_in`.
+* `Cslib.Crypto.RLWE.CKKS.decrypt_approx_of_refreshed_error_le`: reusable approximate decryption
+  error bound for any refreshed ciphertext within `E_boot` of `Δ_out * embedInt hd v_in`.
 * `Cslib.Crypto.RLWE.CKKS.decrypt_ckksBootstrap_error_le`: end-to-end decryption error bound
   `E_msg / Δ_msg + ckksBootstrapErr / (Δ_out * Δ_msg)` under the no-wrap guard at level `ℓ_out`.
 
@@ -369,6 +376,20 @@ theorem ckksEvalMod_phase_and_error_le {m b s r ℓ_out q₀ : ℕ} (hq₀ : 0 <
 
 /-! ### Full Four-Stage `ckksBootstrap` -/
 
+/-- Runs the `CoeffToSlot → EvalMod → SlotToCoeff` stages on an already-raised ciphertext
+`ct_raised` at level `L_top = ℓ_out + r + b + s + 1`, refreshing it down to level `ℓ_out`
+(`m = 0` is a degenerate `0`-slot ring). -/
+noncomputable def ckksBootstrapFromRaised {m b s r ℓ_out : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec} (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_raised : Ciphertext (2 ^ m) (P.q (ℓ_out + r + b + s + 1))) :
+    Ciphertext (2 ^ m) (P.q ℓ_out) :=
+  let ctLo := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s false) ct_raised
+  let ctHi := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s true) ct_raised
+  let ctLo_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctLo
+  let ctHi_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctHi
+  slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_ev ctHi_ev
+
 /-- Full four-stage CKKS bootstrapping (`ModRaise → CoeffToSlot → EvalMod → SlotToCoeff`),
 refreshing `ct_in` from modulus `q₀` to `P.q ℓ_out` across `L_top = ℓ_out + r + b + s + 1` down to
 `ℓ_out`. Binds `ct_raised := modRaise q₀ (P.q L_top) ct_in` once (`m = 0` is a degenerate `0`-slot
@@ -377,12 +398,7 @@ noncomputable def ckksBootstrap {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams 
     {ksC2s ksS2c : KeySwitchSpec} (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
     (ct_in : Ciphertext (2 ^ m) q₀) : Ciphertext (2 ^ m) (P.q ℓ_out) :=
-  let ct_raised := modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in
-  let ctLo := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s false) ct_raised
-  let ctHi := coeffToSlotHalf ksC2s.b keys.rotC2s keys.ckC2s (diags.diagC2s true) ct_raised
-  let ctLo_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctLo
-  let ctHi_ev := ckksEvalMod P keys.rlk b s r ℓ_out c ctHi
-  slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_ev ctHi_ev
+  ckksBootstrapFromRaised P keys diags c (modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in)
 
 /-- Total worst-case canonical-embedding error bound for `ckksBootstrap` relative to
 `Δ_out * embedInt hd v_in` at level `ℓ_out` (meaningful for `1 ≤ m`). -/
@@ -410,10 +426,10 @@ private theorem norm_slotToCoeffMat_mulVec_sub_le (m : ℕ) (hi : Bool)
     ‖(slotToCoeffMat m hi).mulVec u j - (slotToCoeffMat m hi).mulVec v j‖ ≤
       ((2 ^ m / 2 : ℕ) : ℝ) * E := by
   simp only [Matrix.mulVec, dotProduct, ← Finset.sum_sub_distrib, ← mul_sub]
-  refine (norm_sum_le _ _).trans ((Finset.sum_le_sum (g := fun _ => E) fun k _ => ?_).trans_eq ?_)
-  · rw [norm_mul, slotToCoeffMat, Matrix.of_apply, norm_pow, norm_root, one_pow, one_mul]
-    exact hE k
-  · simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  refine (norm_sum_le _ _).trans ((Finset.sum_le_sum (g := fun _ => E) fun k _ => ?_).trans_eq
+    (by simp [nsmul_eq_mul]))
+  rw [norm_mul, slotToCoeffMat, Matrix.of_apply, norm_pow, norm_root, one_pow, one_mul]
+  exact hE k
 
 private def halfIdx (m : ℕ) (hi : Bool) (j : Fin (2 ^ m / 2)) : Fin (2 ^ m) :=
   ⟨(if hi then 2 ^ m / 2 else 0) + j.val, by have := j.isLt; cases hi <;> dsimp <;> omega⟩
@@ -456,48 +472,37 @@ private theorem half_c2s_evalMod_phase_and_error_le {m b s r ℓ_out q₀ : ℕ}
           (P.Δ ℓ_out : ℂ) * sinSlot m q₀ v_in hi j‖ ≤
         doubleAngleErr P r ℓ_out
           (ckksChebBSGSErr P b s (ℓ_out + r) E_c2s c + P.Δ (ℓ_out + r) * ε_approx) := by
-  intro L dR h B_ks E_c2s
-  let hd := pow_ne_zero m two_ne_zero
+  let L := ℓ_out + r + b + s + 1
   have : NeZero (P.q L) := ⟨(P.q_pos L).ne'⟩
-  obtain ⟨v_c, hph_c, hE_c⟩ := coeffToSlot_phase_and_error_le hi ksC2s
-    (castPoly (q := P.q L) s_key) rot ck hrot hck diag _ (B_err := 0) hdiag ct_mr
-    (v_in + (q₀ : ℤ) • I) 0 (by simpa only [add_zero] using hph_mr)
-    (norm_embedInt_le hd _ hv_mr) (fun _ => by simp)
-  have hnorm (j : Fin (2 ^ m / 2)) :
-      |((v_in.coeffs (halfIdx m hi j) : ℝ) + (q₀ : ℝ) * (I.coeffs (halfIdx m hi j) : ℝ)) /
-        B_range| ≤ 1 := by
-    rw [abs_div, abs_of_pos hBr, div_le_one hBr]
-    simpa only [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
-      smul_eq_mul, Int.cast_add, Int.cast_mul, Int.cast_natCast] using hv_mr (halfIdx m hi j)
-  have hE' (j : Fin (2 ^ m / 2)) : ‖embedInt hd v_c j - (P.Δ L : ℂ) *
-      ((((v_in.coeffs (halfIdx m hi j) : ℝ) + (q₀ : ℝ) * (I.coeffs (halfIdx m hi j) : ℝ)) /
-        B_range : ℝ) : ℂ)‖ ≤ E_c2s := by
-    have heq : ((P.Δ L / (((2 ^ m : ℕ) : ℝ) * B_range) : ℝ) : ℂ) * ((2 ^ m : ℕ) : ℂ) *
-          halfCoeffs hi (mapPoly (Int.castRingHom ℝ) (v_in + (q₀ : ℤ) • I)) j =
-        (P.Δ L : ℂ) * ((((v_in.coeffs (halfIdx m hi j) : ℝ) +
-          (q₀ : ℝ) * (I.coeffs (halfIdx m hi j) : ℝ)) / B_range : ℝ) : ℂ) := by
-      simp only [halfCoeffs, halfIdx, coeffs_mapPoly, eq_intCast, Negacyclic.coeffs_add,
-        Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, Int.cast_add,
-        Int.cast_mul, Int.cast_natCast, Complex.ofReal_div, Complex.ofReal_mul,
-        Complex.ofReal_natCast, Complex.ofReal_add, Complex.ofReal_intCast]
-      have hdC : ((2 ^ m : ℕ) : ℂ) ≠ 0 := Nat.cast_ne_zero.mpr hd
-      have hBC : (B_range : ℂ) ≠ 0 := Complex.ofReal_ne_zero.mpr hBr.ne'
-      field_simp [hdC, hBC]
-    simpa only [heq, zero_add, L, dR, h, B_ks, E_c2s] using hE_c j
-  exact ckksEvalMod_phase_and_error_le hq₀ P s_key rlk hrlk c hBr _ v_c
-    (fun j => v_in.coeffs (halfIdx m hi j)) (fun j => I.coeffs (halfIdx m hi j)) hph_c hnorm hE'
-    happrox
+  obtain ⟨v_c, hph_c, hE_c⟩ := coeffToSlot_phase_and_error_le hi ksC2s (castPoly s_key) rot ck
+    hrot hck diag _ (B_err := 0) hdiag ct_mr (v_in + (q₀ : ℤ) • I) 0
+    (by simpa only [add_zero] using hph_mr) (norm_embedInt_le (pow_ne_zero m two_ne_zero) _ hv_mr)
+    (fun _ => by simp)
+  refine ckksEvalMod_phase_and_error_le hq₀ P s_key rlk hrlk c hBr _ v_c
+    (fun j => v_in.coeffs (halfIdx m hi j)) (fun j => I.coeffs (halfIdx m hi j)) hph_c
+    (fun j => by
+      rw [abs_div, abs_of_pos hBr, div_le_one hBr]
+      simpa only [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
+        smul_eq_mul, Int.cast_add, Int.cast_mul, Int.cast_natCast] using hv_mr (halfIdx m hi j))
+    (fun j => by
+      have heq : ((P.Δ L / (((2 ^ m : ℕ) : ℝ) * B_range) : ℝ) : ℂ) * ((2 ^ m : ℕ) : ℂ) *
+            halfCoeffs hi (mapPoly (Int.castRingHom ℝ) (v_in + (q₀ : ℤ) • I)) j = (P.Δ L : ℂ) *
+          ((((v_in.coeffs (halfIdx m hi j) : ℝ) + (q₀ : ℝ) * (I.coeffs (halfIdx m hi j) : ℝ)) /
+            B_range : ℝ) : ℂ) := by
+        simp only [halfCoeffs, halfIdx, coeffs_mapPoly, eq_intCast, Negacyclic.coeffs_add,
+          Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, Int.cast_add,
+          Int.cast_mul, Int.cast_natCast, Complex.ofReal_div, Complex.ofReal_mul,
+          Complex.ofReal_natCast, Complex.ofReal_add, Complex.ofReal_intCast]
+        field_simp [Nat.cast_ne_zero.mpr (pow_ne_zero m two_ne_zero), hBr.ne']
+      simpa only [L, heq, zero_add] using hE_c j) happrox
 
 private theorem norm_embedInt_le_of_approx_sin {m q₀ : ℕ} (hi : Bool)
-    (v_in v : Negacyclic ℤ (2 ^ m))
-    {Δ E : ℝ} (hΔ : 0 < Δ)
+    (v_in v : Negacyclic ℤ (2 ^ m)) {Δ E : ℝ} (hΔ : 0 < Δ)
     (hv : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) v j - (Δ : ℂ) * sinSlot m q₀ v_in hi j‖ ≤ E)
     (j : Fin (2 ^ m / 2)) : ‖embedInt (pow_ne_zero m two_ne_zero) v j‖ ≤ Δ + E := by
   have hs : ‖(Δ : ℂ) * sinSlot m q₀ v_in hi j‖ ≤ Δ := by
-    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ]
-    have h1 : ‖sinSlot m q₀ v_in hi j‖ ≤ 1 := by
-      simpa only [sinSlot, Complex.norm_real, Real.norm_eq_abs] using Real.abs_sin_le_one _
-    linarith [mul_le_mul_of_nonneg_left h1 hΔ.le]
+    simpa only [norm_mul, sinSlot, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ, mul_one]
+      using mul_le_mul_of_nonneg_left (Real.abs_sin_le_one _) hΔ.le
   linarith [norm_sub_norm_le (embedInt (pow_ne_zero m two_ne_zero) v j)
     ((Δ : ℂ) * sinSlot m q₀ v_in hi j), hv j]
 
@@ -519,8 +524,7 @@ private theorem slotToCoeff_scaledSin_sub_eq {m q₀ : ℕ} (v_in : Negacyclic �
     Complex.ofReal_sub, halfCoeffs, scaledSin_apply, mul_add, Finset.mul_sum, sub_mul, mul_sub,
     Finset.sum_sub_distrib] at hreal ⊢
   rw [hreal]
-  congr 1
-  congr 1 <;> refine Finset.sum_congr rfl fun k _ => ?_ <;>
+  congr 2 <;> refine Finset.sum_congr rfl fun k _ => ?_ <;>
     simp only [sinSlot, halfIdx, Complex.ofReal_mul, ← mul_assoc,
       mul_left_comm _ (slotToCoeffMat m _ j k), hsc]
 
@@ -530,25 +534,96 @@ private theorem norm_scaledSin_err_le {m q₀ B_v : ℕ} (hq₀ : 0 < q₀) (v_i
         ((scaledSin (q₀ : ℝ) (v_in.coeffs i : ℝ) - (v_in.coeffs i : ℝ) : ℝ) : ℂ)) j‖ ≤
       ((2 ^ m : ℕ) : ℝ) * ((2 * Real.pi ^ 2 / (3 * (q₀ : ℝ) ^ 2)) * (B_v : ℝ) ^ 3) := by
   refine norm_canonicalEmbed_le (2 ^ m) (pow_ne_zero m two_ne_zero) _ (fun i => ?_) j
-  simp only [Complex.norm_real, Real.norm_eq_abs]
   have h1 := scaled_sine_mod_approx_le (Nat.cast_ne_zero.mpr hq₀.ne') (v_in.coeffs i : ℝ) 0
   simp only [Int.cast_zero, zero_mul, sub_zero] at h1
-  have h2 : |(v_in.coeffs i : ℝ)| ≤ B_v := by exact_mod_cast hv_in i
-  exact h1.trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (abs_nonneg _) h2 3) (by positivity))
+  simpa only [Complex.norm_real, Real.norm_eq_abs] using h1.trans (mul_le_mul_of_nonneg_left
+    (pow_le_pow_left₀ (abs_nonneg _) (by exact_mod_cast hv_in i) 3) (by positivity))
 
 private theorem norm_add_smul_int_le {m q₀ B_v B_s : ℕ} {B_range : ℝ}
     (v_in I : Negacyclic ℤ (2 ^ m))
     (hK : (B_v : ℝ) + (q₀ : ℝ) * (B_s : ℝ) ≤ B_range)
     (hv : ∀ i, |v_in.coeffs i| ≤ B_v) (hI : ∀ i, |I.coeffs i| ≤ B_s) (i : Fin (2 ^ m)) :
     |((v_in + (q₀ : ℤ) • I).coeffs i : ℝ)| ≤ B_range := by
-  have h1 : |(v_in.coeffs i : ℝ)| ≤ B_v := by exact_mod_cast hv i
-  have h2 : |(I.coeffs i : ℝ)| ≤ B_s := by exact_mod_cast hI i
   simp only [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_smul, Pi.smul_apply,
     smul_eq_mul, Int.cast_add, Int.cast_mul, Int.cast_natCast]
-  have h3 := mul_le_mul_of_nonneg_left h2 (Nat.cast_nonneg (α := ℝ) q₀)
-  have h4 : |(q₀ : ℝ) * (I.coeffs i : ℝ)| = (q₀ : ℝ) * |(I.coeffs i : ℝ)| := by
-    rw [abs_mul, abs_of_nonneg (Nat.cast_nonneg (α := ℝ) q₀)]
-  linarith [abs_add_le (v_in.coeffs i : ℝ) ((q₀ : ℝ) * I.coeffs i)]
+  have h0 := abs_add_le (v_in.coeffs i : ℝ) ((q₀ : ℝ) * (I.coeffs i : ℝ))
+  rw [abs_mul (q₀ : ℝ), show |(q₀ : ℝ)| = q₀ from abs_of_nonneg (Nat.cast_nonneg q₀)] at h0
+  nlinarith [show |(v_in.coeffs i : ℝ)| ≤ B_v by exact_mod_cast hv i,
+    show |(I.coeffs i : ℝ)| ≤ B_s by exact_mod_cast hI i]
+
+/-- Phase and canonical-embedding error bound for `ckksBootstrapFromRaised`: given any raised
+ciphertext with phase `castPoly (v_eff + q₀ • I)` (`|v_eff_i| ≤ B_v`, `|I_i| ≤ K`,
+`B_v + q₀ * K ≤ B_range`), outputs an encryption of `v_out` at level `ℓ_out` within
+`ckksBootstrapErr` of `Δ_out * embedInt hd v_eff`. -/
+theorem ckksBootstrapFromRaised_phase_and_error_le {m b s r ℓ_out q₀ B_v K : ℕ} (hq₀ : 0 < q₀)
+    (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec} (s_key : Negacyclic ℤ (2 ^ m))
+    (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (hkeys : ValidBootstrapKeys s_key keys)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    {B_range Δ_out ε_c2s ε_s2c ε_approx : ℝ} (hBr : 0 < B_range) (hΔ_out : 0 ≤ Δ_out)
+    (hK : (B_v : ℝ) + (q₀ : ℝ) * (K : ℝ) ≤ B_range)
+    (hdiags : ValidBootstrapDiags
+      (P.Δ (ℓ_out + r + b + s + 1) / (((2 ^ m : ℕ) : ℝ) * B_range))
+      (Δ_out * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ ℓ_out) ε_c2s ε_s2c diags)
+    (happrox : ∀ y : ℝ, |y| ≤ 1 →
+      |chebSum c y - Real.cos ((2 * Real.pi * (B_range * y) / (q₀ : ℝ) - Real.pi / 2) / 2 ^ r)| ≤
+        ε_approx)
+    (ct_raised : Ciphertext (2 ^ m) (P.q (ℓ_out + r + b + s + 1)))
+    (v_eff I : Negacyclic ℤ (2 ^ m))
+    (hv_eff : ∀ i : Fin (2 ^ m), |v_eff.coeffs i| ≤ B_v)
+    (hI : ∀ i : Fin (2 ^ m), |I.coeffs i| ≤ K)
+    (hph_mr : ct_raised.phase (castPoly (q := P.q (ℓ_out + r + b + s + 1)) s_key) =
+      castPoly (q := P.q (ℓ_out + r + b + s + 1)) (v_eff + (q₀ : ℤ) • I)) :
+    ∃ v_out : Negacyclic ℤ (2 ^ m),
+      (ckksBootstrapFromRaised P keys diags c ct_raised).phase (castPoly (q := P.q ℓ_out) s_key) =
+        castPoly (q := P.q ℓ_out) v_out ∧
+      ∀ j : Fin (2 ^ m / 2),
+        ‖embedInt (pow_ne_zero m two_ne_zero) v_out j -
+            (Δ_out : ℂ) * embedInt (pow_ne_zero m two_ne_zero) v_eff j‖ ≤
+          ckksBootstrapErr P b s r ℓ_out q₀ B_v ksC2s ksS2c c B_range Δ_out ε_c2s ε_s2c
+            ε_approx := by
+  let hd := pow_ne_zero m two_ne_zero
+  have : NeZero (P.q ℓ_out) := ⟨(P.q_pos ℓ_out).ne'⟩
+  have hv_mr := norm_add_smul_int_le v_eff I hK hv_eff hI
+  have hhalf hi := half_c2s_evalMod_phase_and_error_le hi hq₀ P s_key keys.rlk hkeys.1 keys.rotC2s
+    keys.ckC2s hkeys.2.1 hkeys.2.2.1 (diags.diagC2s hi) c hBr (hdiags.1 _) happrox ct_raised v_eff
+    I hph_mr hv_mr
+  obtain ⟨vLo, hphLo, hELo⟩ := hhalf false
+  obtain ⟨vHi, hphHi, hEHi⟩ := hhalf true
+  let Δ_s2c := Δ_out * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ ℓ_out
+  obtain ⟨v_out, hph_out, hE_out⟩ := slotToCoeff_phase_and_error_le ksS2c (castPoly s_key)
+    keys.rotS2c hkeys.2.2.2 (diags.diagS2c false) (diags.diagS2c true) Δ_s2c (B_errLo := 0)
+    (B_errHi := 0) (hdiags.2 false) (hdiags.2 true) _ _ vLo 0 vHi 0 (by simpa only [add_zero] using
+      hphLo) (by simpa only [add_zero] using hphHi) (norm_embedInt_le_of_approx_sin false v_eff vLo
+      (P.Δ_pos ℓ_out) hELo) (norm_embedInt_le_of_approx_sin true v_eff vHi (P.Δ_pos ℓ_out) hEHi)
+    (fun _ => by simp) (fun _ => by simp)
+  refine ⟨v_out, hph_out, fun j => ?_⟩
+  have hΔs : 0 ≤ Δ_s2c := div_nonneg
+    (mul_nonneg hΔ_out (div_nonneg (Nat.cast_nonneg q₀) Real.two_pi_pos.le)) (P.Δ_pos ℓ_out).le
+  set d := embedInt hd v_out j - (Δ_s2c : ℂ) * ((slotToCoeffMat m false).mulVec (embedInt hd vLo)
+    + (slotToCoeffMat m true).mulVec (embedInt hd vHi)) j
+  set u := fun hi => (slotToCoeffMat m hi).mulVec (embedInt hd (if hi then vHi else vLo)) j -
+    (slotToCoeffMat m hi).mulVec (fun k => (P.Δ ℓ_out : ℂ) * sinSlot m q₀ v_eff hi k) j
+  set e := canonicalEmbed (2 ^ m) hd (Negacyclic.ofCoeffs fun i =>
+    ((scaledSin (q₀ : ℝ) (v_eff.coeffs i : ℝ) - (v_eff.coeffs i : ℝ) : ℝ) : ℂ)) j
+  have hsp : embedInt hd v_out j - (Δ_out : ℂ) * embedInt hd v_eff j =
+      d + ((Δ_s2c : ℂ) * (u false + u true) + (Δ_out : ℂ) * e) := by
+    rw [← slotToCoeff_scaledSin_sub_eq v_eff (P.Δ_pos ℓ_out).ne' j]
+    simp only [d, u, Bool.false_eq_true, ↓reduceIte, Pi.add_apply]
+    ring
+  have h3 : ‖(Δ_s2c : ℂ) * (u false + u true)‖ ≤ Δ_s2c * (‖u false‖ + ‖u true‖) := by
+    simpa [norm_mul, abs_of_nonneg hΔs] using mul_le_mul_of_nonneg_left (norm_add_le _ _) hΔs
+  have hEo := hE_out j
+  rw [hsp]
+  simp only [ckksBootstrapErr, zero_add, show Δ_s2c = Δ_out * ((q₀ : ℝ) / (2 * Real.pi)) /
+    P.Δ ℓ_out from rfl] at hEo h3 ⊢
+  nlinarith [h3, show ‖(Δ_out : ℂ) * e‖ = Δ_out * ‖e‖ by simp [abs_of_nonneg hΔ_out],
+    show ‖u false‖ ≤ _ by simpa only [u, Bool.false_eq_true, ↓reduceIte] using
+      norm_slotToCoeffMat_mulVec_sub_le m false (embedInt hd vLo) _ hELo j,
+    show ‖u true‖ ≤ _ by simpa only [u, ↓reduceIte] using
+      norm_slotToCoeffMat_mulVec_sub_le m true (embedInt hd vHi) _ hEHi j,
+    norm_scaledSin_err_le hq₀ v_eff hv_eff j, norm_add_le d ((Δ_s2c : ℂ) * (u false + u true) +
+      (Δ_out : ℂ) * e), norm_add_le ((Δ_s2c : ℂ) * (u false + u true)) ((Δ_out : ℂ) * e)]
 
 /-- End-to-end phase and canonical-embedding error bound for `ckksBootstrap`: maps an encryption of
 `v_in` (`‖v_in‖_∞ ≤ B_v`, `2 * B_v < q₀`) at modulus `q₀` to an encryption of `v_out` at modulus
@@ -577,61 +652,60 @@ theorem ckksBootstrap_phase_and_error_le {m b s r ℓ_out q₀ B_v : ℕ} (hBv :
             (Δ_out : ℂ) * embedInt (pow_ne_zero m two_ne_zero) v_in j‖ ≤
           ckksBootstrapErr P b s r ℓ_out q₀ B_v ksC2s ksS2c c B_range Δ_out ε_c2s ε_s2c
             ε_approx := by
-  let hd := pow_ne_zero m two_ne_zero
-  let L := ℓ_out + r + b + s + 1
   have hq₀ : 0 < q₀ := by omega
-  have : NeZero (P.q L) := ⟨(P.q_pos L).ne'⟩
-  have : NeZero (P.q ℓ_out) := ⟨(P.q_pos ℓ_out).ne'⟩
-  obtain ⟨I, hph_mr, hI⟩ := modRaise_phase_and_quot_linf_le (Q := P.q L) hBv s_key v_in ct_in
-    hkeys.1.secret_le hv_in hph_in
-  have hv_mr := norm_add_smul_int_le v_in I hK hv_in hI
-  obtain ⟨vLo, hphLo, hELo⟩ := half_c2s_evalMod_phase_and_error_le false hq₀ P s_key keys.rlk
-    hkeys.1 keys.rotC2s keys.ckC2s hkeys.2.1 hkeys.2.2.1 (diags.diagC2s false) c hBr (hdiags.1 _)
-    happrox (modRaise q₀ (P.q L) ct_in) v_in I hph_mr hv_mr
-  obtain ⟨vHi, hphHi, hEHi⟩ := half_c2s_evalMod_phase_and_error_le true hq₀ P s_key keys.rlk
-    hkeys.1 keys.rotC2s keys.ckC2s hkeys.2.1 hkeys.2.2.1 (diags.diagC2s true) c hBr (hdiags.1 _)
-    happrox (modRaise q₀ (P.q L) ct_in) v_in I hph_mr hv_mr
-  let Δ_s2c := Δ_out * ((q₀ : ℝ) / (2 * Real.pi)) / P.Δ ℓ_out
-  obtain ⟨v_out, hph_out, hE_out⟩ := slotToCoeff_phase_and_error_le ksS2c
-    (castPoly (q := P.q ℓ_out) s_key) keys.rotS2c hkeys.2.2.2 (diags.diagS2c false)
-    (diags.diagS2c true) Δ_s2c (B_errLo := 0) (B_errHi := 0) (hdiags.2 false) (hdiags.2 true)
-    _ _ vLo 0 vHi 0 (by simpa only [add_zero] using hphLo) (by simpa only [add_zero] using hphHi)
-    (norm_embedInt_le_of_approx_sin false v_in vLo (P.Δ_pos ℓ_out) hELo)
-    (norm_embedInt_le_of_approx_sin true v_in vHi (P.Δ_pos ℓ_out) hEHi)
-    (fun _ => by simp) (fun _ => by simp)
-  refine ⟨v_out, hph_out, fun j => ?_⟩
-  have hΔs : 0 < Δ_s2c :=
-    div_pos (mul_pos hΔ_out (div_pos (Nat.cast_pos.mpr hq₀) Real.two_pi_pos)) (P.Δ_pos ℓ_out)
-  set a := (slotToCoeffMat m false).mulVec (embedInt hd vLo) j -
-    (slotToCoeffMat m false).mulVec (fun k => (P.Δ ℓ_out : ℂ) * sinSlot m q₀ v_in false k) j
-  set b' := (slotToCoeffMat m true).mulVec (embedInt hd vHi) j -
-    (slotToCoeffMat m true).mulVec (fun k => (P.Δ ℓ_out : ℂ) * sinSlot m q₀ v_in true k) j
-  set e := canonicalEmbed (2 ^ m) hd (Negacyclic.ofCoeffs fun i =>
-    ((scaledSin (q₀ : ℝ) (v_in.coeffs i : ℝ) - (v_in.coeffs i : ℝ) : ℝ) : ℂ)) j
-  have hsp : embedInt hd v_out j - (Δ_out : ℂ) * embedInt hd v_in j =
-      (embedInt hd v_out j - (Δ_s2c : ℂ) * ((slotToCoeffMat m false).mulVec (embedInt hd vLo) +
-        (slotToCoeffMat m true).mulVec (embedInt hd vHi)) j) +
-      ((Δ_s2c : ℂ) * (a + b') + (Δ_out : ℂ) * e) := by
-    rw [← slotToCoeff_scaledSin_sub_eq v_in (P.Δ_pos ℓ_out).ne' j]
-    simp only [a, b', Pi.add_apply]
-    ring
-  rw [hsp]
-  have hpL := norm_slotToCoeffMat_mulVec_sub_le m false (embedInt hd vLo) _ hELo j
-  have hpH := norm_slotToCoeffMat_mulVec_sub_le m true (embedInt hd vHi) _ hEHi j
-  have hs := norm_scaledSin_err_le hq₀ v_in hv_in j
-  have h3 : ‖(Δ_s2c : ℂ) * (a + b')‖ ≤ Δ_s2c * (‖a‖ + ‖b'‖) := by
-    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔs]
-    exact mul_le_mul_of_nonneg_left (norm_add_le a b') hΔs.le
-  have h4 : ‖(Δ_out : ℂ) * e‖ ≤ Δ_out * ‖e‖ := by
-    rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ_out]
-  have htri1 := norm_add_le (embedInt hd v_out j - (Δ_s2c : ℂ) *
-    ((slotToCoeffMat m false).mulVec (embedInt hd vLo) +
-      (slotToCoeffMat m true).mulVec (embedInt hd vHi)) j)
-    ((Δ_s2c : ℂ) * (a + b') + (Δ_out : ℂ) * e)
-  have htri2 := norm_add_le ((Δ_s2c : ℂ) * (a + b')) ((Δ_out : ℂ) * e)
-  have hEo := hE_out j
-  simp only [ckksBootstrapErr, zero_add] at hEo ⊢
-  nlinarith
+  obtain ⟨I, hph_mr, hI⟩ := modRaise_phase_and_quot_linf_le (Q := P.q (ℓ_out + r + b + s + 1)) hBv
+    s_key v_in ct_in hkeys.1.secret_le hv_in hph_in
+  exact ckksBootstrapFromRaised_phase_and_error_le hq₀ P s_key keys hkeys diags c hBr hΔ_out.le hK
+    hdiags happrox (modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in) v_in I hv_in hI hph_mr
+
+/-- Approximate decryption error bound for any refreshed ciphertext `ct` whose phase `v_out`
+approximates `Δ_out * embedInt hd v_in` within `E_boot`, where `v_in` encodes `z` at scale `Δ_msg`
+within `E_msg` (existence of `j : Fin (2 ^ m / 2)` implies `1 ≤ m`). -/
+theorem decrypt_approx_of_refreshed_error_le {m q B_v : ℕ}
+    {Δ_out Δ_msg E_msg E_boot : ℝ} (hΔ_out : 0 < Δ_out) (hΔ_msg : 0 < Δ_msg)
+    (s_key : Negacyclic ℤ (2 ^ m)) (ct : Ciphertext (2 ^ m) q)
+    (v_in v_out : Negacyclic ℤ (2 ^ m)) (z : Fin (2 ^ m / 2) → ℂ)
+    (hph_out : ct.phase (castPoly (q := q) s_key) = castPoly (q := q) v_out)
+    (hv_in : ∀ i : Fin (2 ^ m), |v_in.coeffs i| ≤ B_v)
+    (hz : ∀ j : Fin (2 ^ m / 2),
+      ‖embedInt (pow_ne_zero m two_ne_zero) v_in j - (Δ_msg : ℂ) * z j‖ ≤ E_msg)
+    (hE_out : ∀ j : Fin (2 ^ m / 2),
+      ‖embedInt (pow_ne_zero m two_ne_zero) v_out j -
+        (Δ_out : ℂ) * embedInt (pow_ne_zero m two_ne_zero) v_in j‖ ≤ E_boot)
+    (hnowrap : Δ_out * (((2 ^ m : ℕ) : ℝ) * (B_v : ℝ)) + E_boot < (q : ℝ) / 2)
+    (j : Fin (2 ^ m / 2)) :
+    ‖decrypt (pow_ne_zero m two_ne_zero) (Δ_out * Δ_msg) (castPoly (q := q) s_key) ct j - z j‖ ≤
+      E_msg / Δ_msg + E_boot / (Δ_out * Δ_msg) := by
+  let hd := pow_ne_zero m two_ne_zero
+  have hm : 1 ≤ m := by
+    have := j.isLt
+    by_contra h
+    simp [show m = 0 by omega] at this
+  have hnw : ∀ i : Fin (2 ^ m), |(v_out.coeffs i : ℝ)| < (q : ℝ) / 2 := fun i =>
+    (abs_coeffs_int_le_of_embedInt hm v_out (fun k => by
+      have h2 := norm_embedInt_le hd v_in (B := (B_v : ℝ)) (fun l => by
+        simpa only [Int.cast_abs, Int.cast_natCast] using (Int.cast_le (R := ℝ)).mpr (hv_in l)) k
+      have h3 : ‖(Δ_out : ℂ) * embedInt hd v_in k‖ ≤ Δ_out * (((2 ^ m : ℕ) : ℝ) * (B_v : ℝ)) := by
+        rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ_out]
+        exact mul_le_mul_of_nonneg_left h2 hΔ_out.le
+      linarith [norm_sub_norm_le (embedInt hd v_out k) ((Δ_out : ℂ) * embedInt hd v_in k),
+        hE_out k]) i).trans_lt hnowrap
+  have herr (k : Fin (2 ^ m / 2)) :
+      ‖embedInt hd v_out k - ((Δ_out * Δ_msg : ℝ) : ℂ) * z k‖ ≤ Δ_out * E_msg + E_boot := by
+    have hsp : embedInt hd v_out k - ((Δ_out * Δ_msg : ℝ) : ℂ) * z k =
+        (Δ_out : ℂ) * (embedInt hd v_in k - (Δ_msg : ℂ) * z k) +
+          (embedInt hd v_out k - (Δ_out : ℂ) * embedInt hd v_in k) := by
+      push_cast
+      ring
+    have h1 : ‖(Δ_out : ℂ) * (embedInt hd v_in k - (Δ_msg : ℂ) * z k)‖ ≤ Δ_out * E_msg := by
+      rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ_out]
+      exact mul_le_mul_of_nonneg_left (hz k) hΔ_out.le
+    rw [hsp]
+    linarith [norm_add_le ((Δ_out : ℂ) * (embedInt hd v_in k - (Δ_msg : ℂ) * z k))
+      (embedInt hd v_out k - (Δ_out : ℂ) * embedInt hd v_in k), hE_out k]
+  refine (decrypt_approx_error_le hd (mul_pos hΔ_out hΔ_msg) _ _ v_out z hph_out hnw herr
+    j).trans_eq ?_
+  field_simp [hΔ_out.ne', hΔ_msg.ne']
 
 /-- End-to-end decryption error bound for `ckksBootstrap`: if `v_in` encodes `z` at scale `Δ_msg`
 within `E_msg` and `Δ_out * (2 ^ m * B_v) + ckksBootstrapErr < P.q ℓ_out / 2`, then decrypting at
@@ -666,41 +740,10 @@ theorem decrypt_ckksBootstrap_error_le {m b s r ℓ_out q₀ B_v : ℕ} (hBv : 2
       E_msg / Δ_msg +
         ckksBootstrapErr P b s r ℓ_out q₀ B_v ksC2s ksS2c c B_range Δ_out ε_c2s ε_s2c ε_approx /
           (Δ_out * Δ_msg) := by
-  let hd := pow_ne_zero m two_ne_zero
-  have hm : 1 ≤ m := by
-    have := j.isLt
-    by_contra h
-    simp [show m = 0 by omega] at this
   obtain ⟨v_out, hph_out, hE_out⟩ := ckksBootstrap_phase_and_error_le hBv P s_key keys hkeys diags
     c hBr hΔ_out hK hdiags happrox ct_in v_in hv_in hph_in
-  have hnw : ∀ i : Fin (2 ^ m), |(v_out.coeffs i : ℝ)| < (P.q ℓ_out : ℝ) / 2 := fun i =>
-    (abs_coeffs_int_le_of_embedInt hm v_out (fun k => by
-      have h1 := hE_out k
-      have h2 := norm_embedInt_le hd v_in (B := (B_v : ℝ)) (fun l => by
-        simpa only [Int.cast_abs, Int.cast_natCast] using (Int.cast_le (R := ℝ)).mpr (hv_in l)) k
-      have h3 : ‖(Δ_out : ℂ) * embedInt hd v_in k‖ ≤ Δ_out * (((2 ^ m : ℕ) : ℝ) * (B_v : ℝ)) := by
-        rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ_out]
-        exact mul_le_mul_of_nonneg_left h2 hΔ_out.le
-      linarith [norm_sub_norm_le (embedInt hd v_out k) ((Δ_out : ℂ) * embedInt hd v_in k)])
-      i).trans_lt hnowrap
-  have herr (k : Fin (2 ^ m / 2)) :
-      ‖embedInt hd v_out k - ((Δ_out * Δ_msg : ℝ) : ℂ) * z k‖ ≤
-        Δ_out * E_msg +
-          ckksBootstrapErr P b s r ℓ_out q₀ B_v ksC2s ksS2c c B_range Δ_out ε_c2s ε_s2c
-            ε_approx := by
-    have hsp : embedInt hd v_out k - ((Δ_out * Δ_msg : ℝ) : ℂ) * z k =
-        (Δ_out : ℂ) * (embedInt hd v_in k - (Δ_msg : ℂ) * z k) +
-          (embedInt hd v_out k - (Δ_out : ℂ) * embedInt hd v_in k) := by
-      push_cast; ring
-    rw [hsp]
-    have h1 : ‖(Δ_out : ℂ) * (embedInt hd v_in k - (Δ_msg : ℂ) * z k)‖ ≤ Δ_out * E_msg := by
-      rw [norm_mul, Complex.norm_real, Real.norm_eq_abs, abs_of_pos hΔ_out]
-      exact mul_le_mul_of_nonneg_left (hz k) hΔ_out.le
-    linarith [norm_add_le ((Δ_out : ℂ) * (embedInt hd v_in k - (Δ_msg : ℂ) * z k))
-      (embedInt hd v_out k - (Δ_out : ℂ) * embedInt hd v_in k), hE_out k]
-  refine (decrypt_approx_error_le hd (mul_pos hΔ_out hΔ_msg) _ _ v_out z hph_out hnw herr
-    j).trans_eq ?_
-  field_simp [hΔ_out.ne', hΔ_msg.ne']
+  exact decrypt_approx_of_refreshed_error_le hΔ_out hΔ_msg s_key _ v_in v_out z hph_out hv_in hz
+    hE_out hnowrap j
 
 /-! ### Boundary and Joint-Satisfiability Witnesses -/
 

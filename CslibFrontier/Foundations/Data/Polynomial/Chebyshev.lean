@@ -46,6 +46,9 @@ Properties of the Chebyshev polynomials `T_n` of the first kind (`Polynomial.Che
 * `Cslib.ForMathlib.Polynomial.Chebyshev.chebSum_split`: exact splitting identity
   `chebSum c x = (Polynomial.Chebyshev.T R M).eval x * chebSum (chebQuot M c) x +
   chebSum (chebRem M c) x`.
+* `Cslib.ForMathlib.Polynomial.Chebyshev.exists_chebSum_of_coeff_eq_zero`: every polynomial over a
+  field `R` with `2 ≠ 0` and vanishing coefficients from degree `N` onward is a linear combination
+  of `T_0, …, T_{N - 1}`.
 -/
 
 public section
@@ -168,5 +171,37 @@ theorem chebSum_split {R : Type*} [CommRing R] {M : ℕ} (c : Fin (2 * M) → R)
       Finset.sum_sub_distrib, hrev]
     simp only [Fin.val_zero, Fin.val_succ, add_zero, Nat.cast_zero]
     ring
+
+/-- Every polynomial over a field `R` with `2 ≠ 0` whose coefficients vanish at all degrees
+`n ≥ N` is a linear combination of the Chebyshev polynomials `T_0, …, T_{N - 1}`. -/
+theorem exists_chebSum_of_coeff_eq_zero {R : Type*} [Field R] [NeZero (2 : R)] :
+    ∀ (N : ℕ) (p : Polynomial R), (∀ n ≥ N, p.coeff n = 0) →
+      ∃ c : Fin N → R, ∑ i : Fin N, c i • T R (i.val : ℤ) = p
+  | 0, p, hp => ⟨Fin.elim0, by
+      ext n
+      simp [hp n (Nat.zero_le n)]⟩
+  | N + 1, p, hp => by
+      have hdeg : (T R (N : ℤ)).natDegree = N := by rw [natDegree_T, Int.natAbs_natCast]
+      have hlc : (T R (N : ℤ)).coeff N ≠ 0 := by
+        rw [congrArg (T R (N : ℤ)).coeff hdeg.symm]
+        refine Polynomial.leadingCoeff_ne_zero.mpr fun h0 => ?_
+        cases N with
+        | zero => simp at h0
+        | succ m =>
+          rw [h0, Polynomial.natDegree_zero] at hdeg
+          exact Nat.succ_ne_zero m hdeg.symm
+      let a := p.coeff N / (T R (N : ℤ)).coeff N
+      let q := p - a • T R (N : ℤ)
+      have hq : ∀ n ≥ N, q.coeff n = 0 := fun n hn => by
+        simp only [q, Polynomial.coeff_sub, AddMonoidAlgebra.coeff_smul_apply, smul_eq_mul]
+        rcases eq_or_lt_of_le hn with rfl | hlt
+        · simp [a, div_mul_cancel₀ _ hlc]
+        · rw [hp n hlt, Polynomial.coeff_eq_zero_of_natDegree_lt (hdeg.trans_lt hlt), mul_zero,
+            sub_zero]
+      obtain ⟨c', hc'⟩ := exists_chebSum_of_coeff_eq_zero N q hq
+      refine ⟨Fin.snoc c' a, ?_⟩
+      rw [Fin.sum_univ_castSucc]
+      simp only [Fin.snoc_castSucc, Fin.snoc_last, Fin.val_castSucc, Fin.val_last, hc', q]
+      abel
 
 end Cslib.ForMathlib.Polynomial.Chebyshev
