@@ -210,6 +210,13 @@ private def testDHKEM : DHKEMParams 7 (ZMod 7) where
   decode_encode x := by
     have hx : x.val < 7 := x.val_lt
     simp [hx]
+  encode_of_decode bs x h := by
+    match bs with
+    | [b] =>
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+      obtain ⟨hb, rfl⟩ := h
+      simp [ZMod.val_natCast_of_lt hb]
+    | [] | _ :: _ :: _ => cases h
   encodeShared x := [⟨x.val, by have := x.val_lt; omega⟩]
   kdf := toyByteKdf
   nSecret := 4
@@ -272,8 +279,8 @@ private theorem concrete_dhkem_ohttp_and_chunked_roundTrips :
   · exact ohttp_roundTrip testDHKEM testSuite (by decide) taggedByteAead_correct (by decide)
       testHdr rfl (OHTTPHeader.matchesSuite_ofSuite _ _ _) skR7 skE7 (asciiBytes "GET /ohttp")
       [0x01, 0x23, 0x45, 0x67] (asciiBytes "200 OK") (by decide)
-  · exact chunkedOHTTP_roundTrip testDHKEM testSuite (by decide) taggedByteAead_correct testHdr
-      skR7 skE7 [asciiBytes "HDR", asciiBytes "BODY1", asciiBytes "END"]
+  · exact chunkedOHTTP_roundTrip testDHKEM testSuite (by decide) taggedByteAead_correct (by decide)
+      testHdr skR7 skE7 [asciiBytes "HDR", asciiBytes "BODY1", asciiBytes "END"]
       [0x01, 0x23, 0x45, 0x67] [asciiBytes "200", asciiBytes "DATA", asciiBytes "FIN"]
       (by decide) (by decide) (by decide) (by decide) (by decide)
 
@@ -357,6 +364,114 @@ private example :
     encapsulateRequest testDHKEM testSuite badKemHdr (testDHKEM.pkOfSk skR7) reqMsg skE7 = none ∧
     encapsulateRequest badDHKEM testSuite testHdr (badDHKEM.pkOfSk skR7) reqMsg skE7 = none := by
   decide
+
+/-- Negative/regression witnesses for RFC 9180 Sections 5.2, 7.1.2, and 7.3 and RFC 9458 Sections
+4.1, 4.3, and 4.4: Export-only `aead_id = 0xFFFF` (with `(nK = 0, nN = 0)`, `(nK = 0, nN = 1)`,
+or positive lengths), non-`0xFFFF` zero-key (`nK = 0`) suites, and zero-nonce (`nN = 0`) suites
+are rejected across `HPKEContext.{seal, open}`, `sealBase`/`openBase`, `sealAuth`/`openAuth`,
+`deriveResponseKeys`, `encapsulateRequest`/`decapsulateRequest`,
+`encapsulateResponse`/`decapsulateResponse`, and Chunked OHTTP request/response APIs, while
+RFC 9180 Export-only `hpkeContextExport` remains supported. -/
+private example (ctx : HPKEContext)
+    (enc response forged : List Byte) :
+    let exportOnly00 : HPKESuiteParams :=
+      { testSuite with
+        aeadId := hpkeExportOnlyAeadId, aeadId_lt := by decide
+        nK := 0, nK_lt := by decide, nK_le := by decide
+        nN := 0, nN_lt := by decide, nN_le := by decide }
+    let exportOnly01 : HPKESuiteParams :=
+      { testSuite with
+        aeadId := hpkeExportOnlyAeadId, aeadId_lt := by decide
+        nK := 0, nK_lt := by decide, nK_le := by decide
+        nN := 1, nN_lt := by decide, nN_le := by decide }
+    let exportOnly44 : HPKESuiteParams :=
+      { testSuite with aeadId := hpkeExportOnlyAeadId, aeadId_lt := by decide }
+    let zeroKey01 : HPKESuiteParams :=
+      { testSuite with
+        nK := 0, nK_lt := by decide, nK_le := by decide
+        nN := 1, nN_lt := by decide, nN_le := by decide }
+    let zeroNonce40 : HPKESuiteParams :=
+      { testSuite with nN := 0, nN_lt := by decide, nN_le := by decide }
+    let hdr01 : OHTTPHeader := OHTTPHeader.ofSuite 1 (by decide) exportOnly01
+    let hdrZeroKey : OHTTPHeader := OHTTPHeader.ofSuite 1 (by decide) zeroKey01
+    let req01 : EncapsulatedRequest := ⟨hdr01.toBytes, [0x05], [0x01]⟩
+    let reqZeroKey : EncapsulatedRequest := ⟨hdrZeroKey.toBytes, [0x05], [0x01]⟩
+    let chunkReq01 : EncapsulatedChunkedRequest := ⟨hdr01.toBytes, [0x05], [[0x01]]⟩
+    let forgedResp : EncapsulatedResponse := ⟨[], exportOnly00.aead.encrypt [] forged [] []⟩
+    deriveResponseKeys exportOnly00 ctx enc [] ohttpResponseLabel = none ∧
+    encapsulateResponse exportOnly00 ctx enc [] response = none ∧
+    decapsulateResponse exportOnly00 ctx enc forgedResp = none ∧
+    (hpkeContextExport exportOnly00 ctx ohttpResponseLabel 4).isSome = true ∧
+    ctx.seal exportOnly01 [] response = none ∧
+    ctx.open exportOnly01 [] response = none ∧
+    sealBase testDHKEM exportOnly01 (testDHKEM.pkOfSk skR7) [] [] response skE7 = none ∧
+    openBase testDHKEM exportOnly01 (testDHKEM.pkOfSk skE7) skR7 [] [] response = none ∧
+    sealAuth testDHKEM exportOnly01 (testDHKEM.pkOfSk skR7) [] [] response skR7 skE7 = none ∧
+    openAuth testDHKEM exportOnly01 (testDHKEM.pkOfSk skE7) skR7 [] [] response
+      (testDHKEM.pkOfSk skR7) = none ∧
+    encapsulateRequest testDHKEM exportOnly01 hdr01 (testDHKEM.pkOfSk skR7) response skE7 = none ∧
+    decapsulateRequest testDHKEM exportOnly01 hdr01 skR7 req01 = none ∧
+    encapsulateChunkedRequest testDHKEM exportOnly01 hdr01 (testDHKEM.pkOfSk skR7) [response]
+      skE7 = none ∧
+    decapsulateChunkedRequest testDHKEM exportOnly01 hdr01 skR7 chunkReq01 = none ∧
+    encapsulateRequest testDHKEM zeroKey01 hdrZeroKey (testDHKEM.pkOfSk skR7) response skE7 =
+      none ∧
+    decapsulateRequest testDHKEM zeroKey01 hdrZeroKey skR7 reqZeroKey = none ∧
+    deriveResponseKeys exportOnly44 ctx enc [0x01, 0x02, 0x03, 0x04] ohttpResponseLabel = none ∧
+    deriveResponseKeys zeroNonce40 ctx enc [0x01, 0x02, 0x03, 0x04] ohttpResponseLabel = none := by
+  intro exportOnly00 exportOnly01 exportOnly44 zeroKey01 zeroNonce40 hdr01 hdrZeroKey req01
+    reqZeroKey chunkReq01 forgedResp
+  have h00 : exportOnly00.supportsAead = false := by decide
+  have h01 : exportOnly01.supportsAead = false := by decide
+  have h44 : exportOnly44.supportsAead = false := by decide
+  have hzk : zeroKey01.supportsAead = false := by decide
+  have hzn : zeroNonce40.supportsAead = false := by decide
+  refine ⟨deriveResponseKeys_eq_none_of_not_supportsAead _ _ _ _ _ h00,
+    encapsulateResponse_eq_none_of_not_supportsAead _ _ _ _ _ h00,
+    decapsulateResponse_eq_none_of_not_supportsAead _ _ _ _ h00,
+    (hpkeContextExport_isSome_iff.mpr ⟨by decide, by decide⟩),
+    hpkeContext_seal_eq_none_of_not_supportsAead _ _ _ _ h01,
+    hpkeContext_open_eq_none_of_not_supportsAead _ _ _ _ h01,
+    ?_, ?_, ?_, ?_,
+    encapsulateRequest_eq_none_of_not_supportsAead _ _ _ _ _ _ h01,
+    decapsulateRequest_eq_none_of_not_supportsAead _ _ _ _ _ h01,
+    ?_, ?_,
+    encapsulateRequest_eq_none_of_not_supportsAead _ _ _ _ _ _ hzk,
+    decapsulateRequest_eq_none_of_not_supportsAead _ _ _ _ _ hzk,
+    deriveResponseKeys_eq_none_of_not_supportsAead _ _ _ _ _ h44,
+    deriveResponseKeys_eq_none_of_not_supportsAead _ _ _ _ _ hzn⟩
+  · simp [sealBase, hpkeContext_seal_eq_none_of_not_supportsAead _ _ _ _ h01]
+  · simp [openBase, hpkeContext_open_eq_none_of_not_supportsAead _ _ _ _ h01]
+  · simp [sealAuth, hpkeContext_seal_eq_none_of_not_supportsAead _ _ _ _ h01]
+  · simp [openAuth, hpkeContext_open_eq_none_of_not_supportsAead _ _ _ _ h01]
+  · simp [encapsulateChunkedRequest, sealHPKEChunks,
+      hpkeContext_seal_eq_none_of_not_supportsAead _ _ _ _ h01]
+  · simp [decapsulateChunkedRequest, h01]
+
+/-- Canonical `DHKEMParams` public-key deserialization witness (RFC 9180, Section 7.1.2):
+no `DHKEMParams 7 (ZMod 7)` with canonical encoding `[0x03]` for `3 : ZMod 7` can also accept a
+padded alias `[0x00, 0x03]` in `decode`; concretely `testDHKEM` rejects `[0x00, 0x03]` in `decode`
+and `encap`, and every accepted wire public key satisfies Base and Auth `DHKEM` completeness via
+`dhkem_decap_encap_of_decode` and `dhkem_authDecap_authEncap_of_decode`. -/
+private example :
+    (∀ p : DHKEMParams 7 (ZMod 7), p.encode (3 : ZMod 7) = [0x03] →
+      p.decode [0x00, 0x03] ≠ some (3 : ZMod 7)) ∧
+    testDHKEM.decode [0x00, 0x03] = none ∧
+    testDHKEM.encap [0x00, 0x03] skE7 = none ∧
+    (∀ pkR, testDHKEM.decode pkR = some (skR7 • testDHKEM.g) →
+      ∃ out, testDHKEM.encap pkR skE7 = some out ∧
+        testDHKEM.decap out.enc skR7 = some out.sharedSecret) ∧
+    (∀ pkR pkS, testDHKEM.decode pkR = some (skR7 • testDHKEM.g) →
+      testDHKEM.decode pkS = some (skE7 • testDHKEM.g) →
+      ∃ out, testDHKEM.authEncap pkR skE7 skE7 = some out ∧
+        testDHKEM.authDecap out.enc skR7 pkS = some out.sharedSecret) := by
+  refine ⟨fun p henc hdec => ?_, by decide, by decide,
+    fun pkR hpkR => dhkem_decap_encap_of_decode testDHKEM (by decide) skR7 skE7 hpkR,
+    fun pkR pkS hpkR hpkS =>
+      dhkem_authDecap_authEncap_of_decode testDHKEM (by decide) skR7 skE7 skE7 hpkR hpkS⟩
+  have hcanon : [0x00, 0x03] = [0x03] := by
+    simpa [henc] using p.decode_eq_some_iff.mp hdec
+  exact absurd hcanon (by decide)
 
 /-- Kernel-checked truncation contrast: truncating a 2-chunk Chunked OHTTP stream `[ct₀, ct₁]` to
 its 1-chunk prefix `[ct₀]` is **rejected** (`none`) under `chunkedOHTTPConfig` (which binds
