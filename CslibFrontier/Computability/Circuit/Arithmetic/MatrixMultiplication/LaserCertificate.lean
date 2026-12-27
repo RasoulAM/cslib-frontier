@@ -7,23 +7,25 @@ Authors: Dev Pratap Singh
 module
 -- upstream: candidate
 
-public import CslibFrontier.Computability.Circuit.Arithmetic.MatrixMultiplication.LaserMethod
-import CslibFrontier.Foundations.LinearAlgebra.Tensor.ValueProduct
+public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Value
+public import Mathlib.Algebra.Order.Field.Rat
+import CslibFrontier.Computability.Circuit.Arithmetic.MatrixMultiplication.Laser.Symmetrize
 import CslibFrontier.Tactic.LinarithCast
 
 /-!
 # Rational certificates for the zero-penalty laser method
 
-One application of `Cslib.Circuits.Arithmetic.MatrixMultiplication.LaserMethodZeroPenalty` to
-a tensor `T` whose labels all lie in `Fin (m + 1)`, with nonzero blocks on the level triples
-`(i, j, k)` with `i + j + k = m` selected by a Boolean predicate `inS` (so the labels are tight),
-is checked here from rational data (`Cslib.Circuits.Arithmetic.MatrixMultiplication.NodeCert`):
+One application of the zero-penalty laser method
+(`Cslib.Circuits.Arithmetic.MatrixMultiplication.laserMethodZeroPenalty`) to a tensor `T`
+whose labels all lie in `Fin (m + 1)`, with nonzero blocks on the level triples `(i, j, k)` with
+`i + j + k = m` selected by a Boolean predicate `inS` (so the labels are tight), is checked here
+from rational data (`Cslib.Circuits.Arithmetic.MatrixMultiplication.NodeCert`):
 
 * the distribution is the product form `P(i, j, k) = f₀(i) f₁(j) f₂(k)` on the selected
   triples, with positive rational factors whose products sum to `1` over these triples, so that
   it has zero penalty (the case `α = β` of the penalty formula in [Singh][Singh2026WRate], §5,
   paragraph "Higher powers"), and the laser method applies through
-  `leLogValue_of_productWeights_of_laserMethodZeroPenalty`;
+  `Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_of_productWeights`;
 * block values are lower bounds of the form `(a + b log 2 + c log(999/1000)) / log 2`
   (`Cslib.Circuits.Arithmetic.MatrixMultiplication.coeffValue`), with rational `a, b, c`;
 * each marginal entropy term `-M log M` is bounded below with `log M ≤ log y + M / y - 1`
@@ -32,7 +34,7 @@ is checked here from rational data (`Cslib.Circuits.Arithmetic.MatrixMultiplicat
 
 The resulting conditions (`Cslib.Circuits.Arithmetic.MatrixMultiplication.NodeCert.Valid`) are
 finitely many rational equalities and inequalities, decided by evaluation, and
-`Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_of_nodeCert_of_laserMethodZeroPenalty`
+`Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_of_nodeCert`
 turns them into a value bound for `T`.
 
 ## Main definitions
@@ -43,15 +45,15 @@ turns them into a value bound for `T`.
 
 ## Main results
 
-* `Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_of_nodeCert_of_laserMethodZeroPenalty`:
-  a valid certificate gives a value bound, assuming `LaserMethodZeroPenalty K`.
+* `Cslib.Circuits.Arithmetic.MatrixMultiplication.leLogValue_of_nodeCert`:
+  a valid certificate gives a value bound.
 * `Cslib.Circuits.Arithmetic.MatrixMultiplication.coeffValue_edgeCoeff_le`: the lower bound for
   `ρ / 3 · log₂ N` at `ρ = 9 / 4`.
 
 ## References
 
-* [F. Le Gall, *Powers of tensors and fast matrix multiplication*][LeGall2014], Theorem 4.1
-  and §5
+* [F. Le Gall, *Powers of tensors and fast matrix multiplication*][LeGall2014], arXiv:1401.7714v1,
+  Theorem 4.1 and §5
 * [D. P. Singh, *The rate of conversion of W-tensors into matrix
   multiplication*][Singh2026WRate], §5
 -/
@@ -377,18 +379,15 @@ private theorem val_coord {m : ℕ} (ℓ : ℕ) (s : Fin (m + 1) × Fin (m + 1) 
   simp only [coord, NodeCert.sel]
   split_ifs <;> rfl
 
-/-- **A valid certificate gives a value bound, assuming** the zero-penalty laser method
-`LaserMethodZeroPenalty K`, which the library does not prove: for a tensor with labels in
-`Fin (m + 1)` whose nonzero blocks are among the selected triples summing to `m`, and lower bounds
+/-- **A valid certificate gives a value bound**: for a tensor with labels in `Fin (m + 1)` whose
+nonzero blocks are among the selected triples summing to `m`, and lower bounds
 `coeffValue (cv s)` on the values of those blocks, a valid certificate gives the lower bound
 `coeffValue c.val` on the value of `T`, by the zero-penalty laser method
-(`leLogValue_of_productWeights_of_laserMethodZeroPenalty`). The labels are a tight decomposition
-of `T`, since every nonzero block lies on a level triple summing to `m`. -/
-theorem leLogValue_of_nodeCert_of_laserMethodZeroPenalty {K : Type*} [CommRing K]
-    (hlaser : LaserMethodZeroPenalty K)
-    {ρ : ℝ} (hρ2 : 2 ≤ ρ) (hρ3 : ρ ≤ 3) {X Y Z : Type} [Fintype X] [Fintype Y] [Fintype Z]
-    (T : Tensor K X Y Z) {m : ℕ} (lx : X → Fin (m + 1)) (ly : Y → Fin (m + 1))
-    (lz : Z → Fin (m + 1)) (inS : ℕ → ℕ → ℕ → Bool)
+(`leLogValue_of_productWeights`). The labels are a tight decomposition of `T`, since every nonzero
+block lies on a level triple summing to `m`. -/
+theorem leLogValue_of_nodeCert {K : Type*} [CommRing K] {ρ : ℝ} {X Y Z : Type*}
+    [Fintype X] [Fintype Y] [Fintype Z] (T : Tensor K X Y Z) {m : ℕ} (lx : X → Fin (m + 1))
+    (ly : Y → Fin (m + 1)) (lz : Z → Fin (m + 1)) (inS : ℕ → ℕ → ℕ → Bool)
     (c : NodeCert) (cv : ℕ → ℕ → ℕ → LogCoeff)
     (hsupp : ∀ i j k : Fin (m + 1), levelBlock lx ly lz (i, j, k) T ≠ 0 →
       ((i : ℕ) + j + k = m ∧ inS i j k = true))
@@ -398,19 +397,13 @@ theorem leLogValue_of_nodeCert_of_laserMethodZeroPenalty {K : Type*} [CommRing K
   -- the levels of a nonzero coefficient sum to `m`, so the labels are tight
   have htight : IsTight lx ly lz T := IsTight.of_levels_eq fun _ _ _ hxyz =>
     (hsupp _ _ _ (levelBlock_ne_zero_of_apply_ne_zero hxyz)).1
-  rcases subsingleton_or_nontrivial K with _ | _
-  · exact LeLogValue.of_subsingleton _ _ _
-  -- a selected block has a value bound, so it is nonzero
-  replace hsupp : ∀ i j k : Fin (m + 1), levelBlock lx ly lz (i, j, k) T ≠ 0 ↔
-      ((i : ℕ) + j + k = m ∧ inS i j k = true) := fun i j k =>
-    ⟨hsupp i j k, fun h => (hval i j k h.1 h.2).ne_zero⟩
   obtain ⟨hp, hsum, hmg, hle⟩ := hc
-  refine (leLogValue_of_productWeights_of_laserMethodZeroPenalty hlaser htight
+  refine (leLogValue_of_productWeights htight
     (S := {s | (s.1 : ℕ) + s.2.1 + s.2.2 = m ∧ inS s.1 s.2.1 s.2.2 = true})
-    (fun s => (hsupp s.1 s.2.1 s.2.2).symm)
-    ⟨certWeight_nonneg hp, (sum_fin_eq_simplexSum m (c.wt inS)).trans (by simp [hsum])⟩
+    (fun s => hsupp s.1 s.2.1 s.2.2)
+    ((sum_fin_eq_simplexSum m (c.wt inS)).trans (by simp [hsum]))
     (fun s hs => by
-      simp only [certWeight, NodeCert.wt]
+      simp only [NodeCert.wt]
       split_ifs <;> simp_all)
     (f := fun i => (c.f₀.getD i 1 : ℝ)) (g := fun i => (c.f₁.getD i 1 : ℝ))
     (h := fun i => (c.f₂.getD i 1 : ℝ))
@@ -418,12 +411,12 @@ theorem leLogValue_of_nodeCert_of_laserMethodZeroPenalty {K : Type*} [CommRing K
       obtain ⟨p₀, p₁, p₂⟩ := hp i i.isLt j j.isLt k k.isLt hs.1 hs.2
       exact ⟨by exact_mod_cast p₀, by exact_mod_cast p₁, by exact_mod_cast p₂⟩)
     (fun i j k hs => by
-      simp only [certWeight, hs.1, NodeCert.wt, hs.2, ↓reduceIte]
+      simp only [hs.1, NodeCert.wt, hs.2, ↓reduceIte]
       push_cast
       ring)
     (sum_ite_certWeight (hmg 0 (by norm_num)) (val_coord 0))
     (sum_ite_certWeight (hmg 1 (by norm_num)) (val_coord 1))
-    (sum_ite_certWeight (hmg 2 (by norm_num)) (val_coord 2)) hρ2 hρ3
+    (sum_ite_certWeight (hmg 2 (by norm_num)) (val_coord 2))
     (v := fun s => coeffValue (cv s.1 s.2.1 s.2.2))
     (fun s hs => hval _ _ _ hs.1 hs.2)).mono (coeffValue_val_le hle
       (H := fun ℓ => ∑ b : Fin (m + 1), Real.negMulLog (c.mg ℓ b))

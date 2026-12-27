@@ -98,6 +98,12 @@ omit [Fintype α] in
 def occurrenceCount {k : ℕ} (x : Fin k → α) (b : α) : ℕ := #{i | x i = b}
 
 omit [Fintype α] in
+/-- The occurrence count is the number of positions carrying the value. -/
+theorem occurrenceCount_eq_card {k : ℕ} (x : Fin k → α) (b : α) :
+    occurrenceCount x b = #{i | x i = b} := by
+  rw [occurrenceCount]
+
+omit [Fintype α] in
 /-- The occurrence count is a sum of indicators. -/
 theorem occurrenceCount_eq_sum {k : ℕ} (x : Fin k → α) (b : α) :
     (occurrenceCount x b : ℝ) = ∑ i, if x i = b then 1 else 0 := by

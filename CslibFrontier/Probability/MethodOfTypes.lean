@@ -276,6 +276,11 @@ noncomputable def roundCount {Ω : Type*} [Fintype Ω] [DecidableEq Ω]
   else
     Nat.floor ((N : ℝ) * (P ω).toReal)
 
+/-- Off the distinguished symbol, the rounded count is the floor of `N P(ω)`. -/
+theorem roundCount_of_ne {Ω : Type*} [Fintype Ω] [DecidableEq Ω] (P : PMF Ω) {ω₀ ω : Ω}
+    (hω : ω ≠ ω₀) (N : ℕ) : roundCount P ω₀ N ω = Nat.floor ((N : ℝ) * (P ω).toReal) := by
+  simp [roundCount, hω]
+
 /-- The rounded symbol counts sum to `N`. -/
 theorem roundCount_sum {Ω : Type*} [Fintype Ω] [DecidableEq Ω]
     (P : PMF Ω) (ω₀ : Ω) (N : ℕ) : ∑ ω : Ω, roundCount P ω₀ N ω = N := by
