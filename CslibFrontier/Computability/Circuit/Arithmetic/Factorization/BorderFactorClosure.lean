@@ -81,16 +81,14 @@ private lemma six_pow_mul_le {R c a k : ℕ} (hR6 : 6 ≤ R) (hc : c ≤ 6 ^ k) 
 
 private lemma mul_pow_add_le {R m c d e a b k : ℕ} (hR6 : 6 ≤ R) (ha : 1 ≤ a)
     (hm : m ≤ R ^ b) (hd : d ≤ 6) (he : e ≤ 6) (hc : c + 2 ≤ 6 ^ k) :
-    m * (c * R ^ a + d) + e ≤ R ^ (a + b + k) := by
+    m * (c * R ^ a + d) + e ≤ R ^ (a + b + k) :=
   have hRa : 6 ≤ R ^ a := hR6.trans (Nat.le_self_pow (by omega) R)
-  have hRab : 6 ≤ R ^ (a + b) :=
-    hRa.trans (Nat.pow_le_pow_right (by omega) (Nat.le_add_right a b))
-  have h1 : c * R ^ a + d ≤ (c + 1) * R ^ a := by
-    rw [add_mul, one_mul]
-    omega
-  exact ((Nat.add_le_add (Nat.mul_le_mul hm h1) (he.trans hRab)).trans_eq
+  ((Nat.add_le_add
+    (Nat.mul_le_mul hm ((Nat.add_le_add_left (hd.trans hRa) _).trans_eq
+      (show c * R ^ a + R ^ a = (c + 1) * R ^ a by ring)))
+    (he.trans (hRa.trans (Nat.pow_le_pow_right (by omega) (Nat.le_add_right a b))))).trans_eq
     (by rw [mul_left_comm, ← pow_add, add_comm b a, ← Nat.add_one_mul])).trans
-      (six_pow_mul_le hR6 hc)
+    (six_pow_mul_le hR6 hc)
 
 private lemma approximates_C_scalar {K σ : Type*} [CommRing K] (c : K) :
     Approximates (MvPolynomial.C (HahnSeries.C c) : MvPolynomial σ K⸨X⸩) (MvPolynomial.C c) := by
@@ -109,33 +107,29 @@ private theorem exists_active_fin_factor {F : Type*} [CommRing F] [IsDomain F] {
   let S_vars : Finset σ := univ.image x₀
   let eS : Fin #S_vars ≃ S_vars := S_vars.equivFin.symm
   let x : Fin #S_vars → σ := fun i => (eS i).val
-  have hx_inj : Function.Injective x := fun i j hij => eS.injective (Subtype.ext hij)
-  let idx : Fin n₀ → Fin #S_vars := fun k => eS.symm ⟨x₀ k, mem_image_of_mem x₀ (mem_univ k)⟩
-  let c : Circuit (arithSignature F) #S_vars 1 := c₀.mapInputs idx
+  have hx_inj : Function.Injective x := fun _ _ h => eS.injective (Subtype.ext h)
+  let c : Circuit (arithSignature F) #S_vars 1 :=
+    c₀.mapInputs fun k => eS.symm ⟨x₀ k, mem_image_of_mem x₀ (mem_univ k)⟩
   have hren_f : MvPolynomial.rename x (c.polynomial 0) = f := by
     rw [Circuit.polynomial, Circuit.eval_mapInputs, ← Circuit.rename_polynomial, rename_rename,
-      show x ∘ idx = x₀ from funext fun k => by simp [x, idx], hcf₀]
-  obtain ⟨u, hfu⟩ := hdvd
-  have hg_vars : (g.vars : Set σ) ⊆ Set.range x := fun w hw => by
+      show x ∘ _ = x₀ from funext fun _ => by simp [x], hcf₀]
+  obtain ⟨g_fin, hren_g⟩ := exists_rename_eq_of_vars_subset_range g x hx_inj fun w hw => by
+    obtain ⟨u, hfu⟩ := hdvd
     have hwf : w ∈ f.vars := by
       rw [Finset.mem_coe, mem_vars_iff_degreeOf_ne_zero] at hw
       rw [mem_vars_iff_degreeOf_ne_zero, hfu, degreeOf_mul_eq (left_ne_zero_of_mul (hfu ▸ hf0))
         (right_ne_zero_of_mul (hfu ▸ hf0))]
       omega
     exact ⟨_, (mem_vars_rename x (c.polynomial 0) (hren_f.symm ▸ hwf)).choose_spec.2⟩
-  obtain ⟨g_fin, hren_g⟩ := exists_rename_eq_of_vars_subset_range g x hx_inj hg_vars
-  have hdvd_fin : g_fin ∣ c.polynomial 0 := by
-    have h := map_dvd (killCompl hx_inj) ⟨u, hfu⟩
-    rwa [← hren_g, ← hren_f, killCompl_rename_app, killCompl_rename_app] at h
-  have hg_fin_deg : g_fin.totalDegree ≤ d := by
-    refine le_trans ?_ hd
-    rw [← hren_g, MvPolynomial.totalDegree, MvPolynomial.totalDegree,
-      MvPolynomial.support_rename_of_injective hx_inj, Finset.sup_image]
-    exact Finset.sup_le fun m hm => le_sup_of_le hm (Finsupp.degree_mapDomain x m).ge
-  refine ⟨#S_vars, x, c, g_fin, ?_, hren_f, hren_g,
-    fun h0 => hf0 (by rw [← hren_f, h0, map_zero]), hdvd_fin, hg_fin_deg⟩
-  rw [Circuit.mapInputs_size]
-  exact (Nat.add_le_add_right (card_image_le.trans (by simp)) _).trans hn₀
+  exact ⟨#S_vars, x, c, g_fin,
+    (Circuit.mapInputs_size _ _).symm ▸
+      (Nat.add_le_add_right (card_image_le.trans (by simp)) _).trans hn₀,
+    hren_f, hren_g, fun h0 => hf0 (by rw [← hren_f, h0, map_zero]),
+    by simpa only [← hren_g, ← hren_f, killCompl_rename_app] using map_dvd (killCompl hx_inj) hdvd,
+    le_trans (by
+      rw [← hren_g, MvPolynomial.totalDegree, MvPolynomial.totalDegree,
+        MvPolynomial.support_rename_of_injective hx_inj, Finset.sup_image]
+      exact Finset.sup_le fun m hm => le_sup_of_le hm (Finsupp.degree_mapDomain x m).ge) hd⟩
 
 end Helpers
 
@@ -149,33 +143,28 @@ private theorem computedWithin_preproc_and_deriv {F : Type*} [CommRing F] {n s :
   let U := MvPolynomial (Fin (n + 1)) F
   let I : Interpretation (arithSignature F) U := arithInterpretationWith F MvPolynomial.C
   let aff (i : Fin n) : (Fin (n + 1) → U) → U :=
-    fun z => z i.castSucc + MvPolynomial.C (a i) * z (Fin.last n) + MvPolynomial.C (b i)
-  have hconst (v : F) :=
+    fun z => z i.castSucc + C (a i) * z (Fin.last n) + C (b i)
+  let hconst (v : F) :=
     Synthesis.arith_const (R := U) (constant := MvPolynomial.C) (s := inputs (n + 1)) v
-  have haff (i : Fin n) : Synthesis I (inputs (n + 1)) {aff i} 5 :=
-    (Synthesis.combine (result := aff i)
-      (Synthesis.combine
-        (result := fun z => z i.castSucc + MvPolynomial.C (a i) * z (Fin.last n))
-        (Synthesis.of_mem (Set.mem_range_self i.castSucc))
-        (Synthesis.combine (result := fun z => MvPolynomial.C (a i) * z (Fin.last n))
-          (hconst (a i)) (Synthesis.of_mem (Set.mem_range_self (Fin.last n)))
-          (Synthesis.arith_mul (.inl rfl) (.inr rfl)))
-        (Synthesis.arith_add (.inl rfl) (.inr rfl)))
-      (hconst (b i)) (Synthesis.arith_add (.inl rfl) (.inr rfl))).mono le_rfl le_rfl (by omega)
   obtain ⟨d_pre, hd_comp, hd_size⟩ :=
-    (Synthesis.family aff (fun _ => 5) haff).exists_circuit_outputs
-  let c_Pf : Circuit (arithSignature F) (n + 1) 1 := c.comp d_pre
-  have hcPf_poly : c_Pf.polynomial 0 = preprocPoly a b (c.polynomial 0) := by
+    (Synthesis.family aff (fun _ => 5) fun i => (Synthesis.combine (result := aff i)
+      (Synthesis.combine (result := fun z => z i.castSucc + C (a i) * z (Fin.last n))
+        (Synthesis.of_mem (Set.mem_range_self i.castSucc))
+        (Synthesis.combine (result := fun z => C (a i) * z (Fin.last n))
+          (hconst (a i)) (Synthesis.of_mem (Set.mem_range_self (Fin.last n)))
+          (Synthesis.arith_mul (Or.inl rfl) (Or.inr rfl)))
+        (Synthesis.arith_add (Or.inl rfl) (Or.inr rfl)))
+      (hconst (b i)) (Synthesis.arith_add (Or.inl rfl) (Or.inr rfl))).mono
+      le_rfl le_rfl (by omega)).exists_circuit_outputs
+  have hcPf_poly : (c.comp d_pre).polynomial 0 = preprocPoly a b (c.polynomial 0) := by
     rw [Circuit.polynomial, Circuit.eval_comp, hd_comp, ← Circuit.aeval_polynomial_mvPolynomial]
     rfl
-  have hcPf_size : c_Pf.size ≤ 5 * s := by
-    rw [Circuit.size_comp]
-    simp only [sum_const, card_univ, Fintype.card_fin, smul_eq_mul] at hd_size
-    omega
-  obtain ⟨c_grad, hcg_size, -, hcg0, hcg_der⟩ := c_Pf.exists_gradient 0
-  have hcw (out : Fin (n + 2)) : ComputedWithin (c_grad.polynomial out) (26 * s + 3) :=
+  have hds : d_pre.size ≤ 5 * n := by simpa [mul_comm] using hd_size
+  have : (c.comp d_pre).size ≤ 5 * s := (Circuit.size_comp c d_pre).le.trans (by omega)
+  obtain ⟨c_grad, hcg_size, -, hcg0, hcg_der⟩ := (c.comp d_pre).exists_gradient 0
+  let hcw (out : Fin (n + 2)) : ComputedWithin (c_grad.polynomial out) (26 * s + 3) :=
     ⟨n + 1, id, ⟨c_grad.program, fun _ => c_grad.outputs out⟩,
-      show n + 1 + c_grad.size ≤ 26 * s + 3 from by omega, AlgHom.congr_fun rename_id _⟩
+      (by omega : n + 1 + c_grad.size ≤ 26 * s + 3), AlgHom.congr_fun rename_id _⟩
   exact ⟨(hcg0.trans hcPf_poly) ▸ hcw 0,
     ((hcg_der (Fin.last n)).trans (congrArg _ hcPf_poly)) ▸ hcw (Fin.last n).succ⟩
 
@@ -220,14 +209,13 @@ private theorem computedWithin_eval_blow_DN {F E : Type*} [CommRing F] [Field E]
     ComputedWithin (evalLaurentLastTwo α_i β_j D_poly) (130 * s + 17) ∧
     ComputedWithin (evalLaurentLastTwo α_i β_j N_poly) (130 * s + 19) := by
   have heval_aff (P : MvPolynomial (Fin (n + 1)) F) (hP : ComputedWithin P (26 * s + 3)) :
-      ComputedWithin
-        (evalLaurentLastTwo α_i β_j
-          (blowPoly (MvPolynomial.shift (Fin.lastCases α fun _ : Fin n => (0 : E)) P)))
-        (130 * s + 15) := by
-    rw [evalLaurentLastTwo_blow_eq_affine]
-    refine (ComputedWithin.of_isAffineProjection (hP.map _) ⟨_, fun k => ?_, rfl⟩).mono (by omega)
-    exact Fin.lastCases (Or.inl ⟨HahnSeries.single 1 β_j + HahnSeries.C α, Fin.lastCases_last⟩)
-      (fun i => Or.inr ⟨i, HahnSeries.single 2 (α_i * β_j), 0, by simp⟩) k
+      ComputedWithin (evalLaurentLastTwo α_i β_j
+        (blowPoly (MvPolynomial.shift (Fin.lastCases α fun _ : Fin n => (0 : E)) P)))
+        (130 * s + 15) :=
+    evalLaurentLastTwo_blow_eq_affine α α_i β_j P ▸
+      (ComputedWithin.of_isAffineProjection (hP.map _) ⟨_, fun k => Fin.lastCases
+        (Or.inl ⟨HahnSeries.single 1 β_j + HahnSeries.C α, Fin.lastCases_last⟩)
+        (fun i => Or.inr ⟨i, HahnSeries.single 2 (α_i * β_j), 0, by simp⟩) k, rfl⟩).mono (by omega)
   have hy_eval (m : ℕ) : evalLaurentLastTwo α_i β_j
       (X (Fin.last (n + 1)) ^ m : MvPolynomial (Fin (n + 2)) E) =
       MvPolynomial.C (HahnSeries.single (m : ℤ) (β_j ^ m)) := by
@@ -239,19 +227,19 @@ private theorem computedWithin_eval_blow_DN {F E : Type*} [CommRing F] [Field E]
     rw [map_mul, hy_eval e, ← mul_assoc, ← map_mul, HahnSeries.single_mul_single, neg_add_cancel,
       inv_mul_cancel₀ (pow_ne_zero e hβ)]
     simp [HahnSeries.single_zero_one]
-  refine ⟨((hcancel D_poly).trans (by rw [← hD_poly])) ▸
-      ((computedWithin_C _).mul (heval_aff P_f hPf_cw)).mono (by omega), ?_⟩
-  rw [hcancel N_poly, ← hN_poly, map_mul, hy_eval 2, MvPolynomial.pderiv_shift, ← mul_assoc,
-    ← map_mul]
-  exact ((computedWithin_C _).mul (heval_aff (MvPolynomial.pderiv (Fin.last n) P_f) hdPf_cw)).mono
-    (by omega)
+  exact ⟨((hcancel D_poly).trans (by rw [← hD_poly])) ▸
+      ((computedWithin_C _).mul (heval_aff P_f hPf_cw)).mono (by omega), by
+    rw [hcancel N_poly, ← hN_poly, map_mul, hy_eval 2, MvPolynomial.pderiv_shift, ← mul_assoc,
+      ← map_mul]
+    exact ((computedWithin_C _).mul (heval_aff (MvPolynomial.pderiv (Fin.last n) P_f) hdPf_cw)).mono
+      (by omega)⟩
 
 private lemma border_hterm_arith {s R : ℕ} (hsR : s ≤ R) (hR6 : 6 ≤ R) :
     1 + (1 + (130 * s + 19) + 1 + (2 * R * (2 * R * (130 * R + 1) + 2) + 1) + 1) + 1 ≤
       800 * R ^ 3 := by
-  have hR2 : 6 * R ≤ R ^ 2 := by rw [sq]; exact Nat.mul_le_mul_right R hR6
-  have hR3 : 6 * R ^ 2 ≤ R ^ 3 := (Nat.mul_le_mul_right (R ^ 2) hR6).trans_eq (pow_succ' R 2).symm
-  nlinarith
+  have : 2 * R * (2 * R * (130 * R + 1) + 2) = 520 * R ^ 3 + 4 * R ^ 2 + 4 * R := by ring
+  linarith [Nat.pow_le_pow_right (by omega : 1 ≤ R) (by omega : 2 ≤ 3),
+    Nat.le_self_pow (n := 3) (by decide) R]
 
 private theorem border_approx_hensel_root {F E : Type*} [Field F] [CharZero F]
     [Field E] [Algebra F E] {n s d e : ℕ} (he1 : 1 ≤ e)
@@ -268,89 +256,78 @@ private theorem border_approx_hensel_root {F E : Type*} [Field F] [CharZero F]
   have _ : CharZero E := charZero_of_injective_algebraMap (algebraMap F E).injective
   obtain ⟨Q_ps, hψ0, _, hfac_ps⟩ := mvPoly_taylor_factor_pow hfac hsep hcop hroot
   set ψ : MvPowerSeries (Fin n) E := mvHenselRoot P_h α - MvPowerSeries.C α
-  have hsh_eq : MvPolynomial.shift (Fin.lastCases α fun _ : Fin n => (0 : E)) P_f =
-      aeval (Fin.lastCases (X (Fin.last n) + C α) fun i => X i.castSucc)
-        (MvPolynomial.map (algebraMap F E) P_f) := by
-    rw [← MvPolynomial.shift_map (Fin.lastCases α fun _ : Fin n => (0 : E)) P_f, MvPolynomial.shift]
-    exact congrArg (fun g => aeval g _) (funext (Fin.lastCases (by simp) fun _ => by simp))
   obtain ⟨D_poly, N_poly, hD_poly, hN_poly, hH_extract⟩ :=
     blowup_furstenberg_extract (Nat.cast_ne_zero.mpr (by omega) : (e : E) ≠ 0)
       (P_sh := MvPolynomial.shift (Fin.lastCases α fun _ : Fin n => (0 : E)) P_f) hψ0 hfac_ps.1
-      (hsh_eq.symm ▸ hfac_ps.2)
+      ((show MvPolynomial.shift (Fin.lastCases α fun _ : Fin n => (0 : E)) P_f =
+          aeval (Fin.lastCases (X (Fin.last n) + C α) fun i => X i.castSucc)
+            (MvPolynomial.map (algebraMap F E) P_f) from
+          (MvPolynomial.shift_map ..).symm.trans (congrArg (aeval · _)
+            (funext (Fin.lastCases (by simp) fun _ => by simp)))).symm ▸ hfac_ps.2)
   set γ : E := MvPowerSeries.constantCoeff Q_ps
-  set R_poly : MvPolynomial (Fin (n + 2)) E := 1 - MvPolynomial.C γ⁻¹ * D_poly
+  set R_poly : MvPolynomial (Fin (n + 2)) E := 1 - C γ⁻¹ * D_poly
   let nodes₁ (r : ℕ) : Fin (r + 1) ↪ E :=
-    ⟨fun i => (i.val : E), fun i j h => Fin.ext (Nat.cast_injective h)⟩
+    ⟨(·.val), fun _ _ h => Fin.ext (Nat.cast_injective h)⟩
   let nodes₂ (r : ℕ) : Fin (r + 1) ↪ E :=
-    ⟨fun j => (j.val + 1 : E), fun i j h => Fin.ext (Nat.cast_injective (add_right_cancel h))⟩
+    ⟨fun j => j.val + 1, fun _ _ h => Fin.ext (Nat.cast_injective (add_right_cancel h))⟩
   let H_poly (r : ℕ) : MvPolynomial (Fin (n + 2)) E :=
-    MvPolynomial.C ((e : E) * γ)⁻¹ * N_poly * ∑ k ∈ range (2 * r + 1), R_poly ^ k
-  let Q_r (r : ℕ) : MvPolynomial (Fin n) E⸨X⸩ :=
-    ∑ ij : Fin (r + 1) × Fin (r + 1),
-      MvPolynomial.C (HahnSeries.single (-(2 * r : ℤ))
+    C ((e : E) * γ)⁻¹ * N_poly * ∑ k ∈ range (2 * r + 1), R_poly ^ k
+  refine ⟨C (HahnSeries.C α) + ∑ r ∈ Icc 1 d, ∑ ij : Fin (r + 1) × Fin (r + 1),
+      C (HahnSeries.single (-(2 * r : ℤ))
         (borderInterpWeight (nodes₁ r) ij.1 * borderInterpWeight (nodes₂ r) ij.2)) *
-      evalLaurentLastTwo (nodes₁ r ij.1) (nodes₂ r ij.2) (H_poly r)
-  let Q_E : MvPolynomial (Fin n) E⸨X⸩ := MvPolynomial.C (HahnSeries.C α) + ∑ r ∈ Icc 1 d, Q_r r
-  have hQ_E_approx : Approximates Q_E (MvPowerSeries.truncTotal (d + 1) (mvHenselRoot P_h α)) := by
-    have hsum_target : MvPolynomial.C α + ∑ r ∈ Icc 1 d, bivarLastCoeff r r (H_poly r) =
-        MvPowerSeries.truncTotal (d + 1) (mvHenselRoot P_h α) := by
-      ext u
-      rw [AddMonoidAlgebra.coeff_add, add_apply, coeff_C, MvPolynomial.coeff_sum,
-        sum_congr rfl fun r _ => hH_extract r u, Finset.sum_ite_eq,
-        MvPowerSeries.coeff_truncTotal_eq_ite]
-      rcases eq_or_ne u 0 with rfl | hu0
-      · simpa using (sub_eq_zero.mp (by simpa [ψ] using hψ0)).symm
-      · have hdeg_pos : 1 ≤ u.degree :=
-          Nat.pos_of_ne_zero (mt (Finsupp.degree_eq_zero_iff u).mp hu0)
-        by_cases hud : u.degree ≤ d <;> simp [mem_Icc, hdeg_pos, hud,
-          ψ, MvPowerSeries.coeff_C, hu0]
-    rw [← hsum_target]
-    exact (approximates_C_scalar α).add (Approximates.sum (Icc 1 d) fun r _ =>
-      approximates_bivarBorderInterp (nodes₁ r) (nodes₂ r) (H_poly r))
-  have hQ_E_cw : ComputedWithin Q_E ((s + d + 6) ^ 11) := by
-    generalize hR_eq : s + d + 6 = R
+      evalLaurentLastTwo (nodes₁ r ij.1) (nodes₂ r ij.2) (H_poly r), ?_, ?_⟩
+  · suffices C α + ∑ r ∈ Icc 1 d, bivarLastCoeff r r (H_poly r) =
+        MvPowerSeries.truncTotal (d + 1) (mvHenselRoot P_h α) from
+      this ▸ (approximates_C_scalar α).add (Approximates.sum (Icc 1 d) fun r _ =>
+        approximates_bivarBorderInterp (nodes₁ r) (nodes₂ r) (H_poly r))
+    ext u
+    rw [AddMonoidAlgebra.coeff_add, add_apply, coeff_C, MvPolynomial.coeff_sum,
+      sum_congr rfl fun r _ => hH_extract r u, Finset.sum_ite_eq,
+      MvPowerSeries.coeff_truncTotal_eq_ite]
+    rcases eq_or_ne u 0 with rfl | hu0
+    · simpa using (sub_eq_zero.mp (by simpa [ψ] using hψ0)).symm
+    · have hdeg_pos : 1 ≤ u.degree := Nat.pos_of_ne_zero (mt (Finsupp.degree_eq_zero_iff u).mp hu0)
+      by_cases hud : u.degree ≤ d <;> simp [mem_Icc, hdeg_pos, hud, ψ, MvPowerSeries.coeff_C, hu0]
+  · generalize hR_eq : s + d + 6 = R
     have hR6 : 6 ≤ R := by omega
-    have hQr_cw : ∀ r ∈ Icc 1 d, ComputedWithin (Q_r r) (R ^ 9) := fun r hr => by
-      have hrd : r ≤ d := (mem_Icc.mp hr).2
-      refine (ComputedWithin.sum (s := 800 * R ^ 3) univ fun ij _ => ?_).mono ?_
-      · let ev := evalLaurentLastTwo (n := n) (nodes₁ r ij.1) (nodes₂ r ij.2)
-        obtain ⟨hD, hN⟩ := computedWithin_eval_blow_DN hPf_cw hdPf_cw hD_poly hN_poly
-          (nodes₁ r ij.1) (nodes₂ r ij.2)
-          (show ((ij.2.val : E) + 1) ≠ 0 by exact_mod_cast Nat.succ_ne_zero ij.2.val)
-        have hR_ev : ComputedWithin (ev R_poly) (130 * R) := by
-          rw [show ev R_poly = MvPolynomial.C 1 + MvPolynomial.C (HahnSeries.C (-γ⁻¹)) *
-              ev D_poly by
-            simp only [ev, R_poly, sub_eq_add_neg, map_add, map_one, map_neg, map_mul,
-              evalLaurentLastTwo_C]
-            exact congrArg (1 + ·) (neg_mul (MvPolynomial.C (HahnSeries.C γ⁻¹)) (ev D_poly)).symm]
-          exact ((computedWithin_C _).add ((computedWithin_C _).mul hD)).mono (by omega)
-        have hsum_ev : ComputedWithin (∑ k ∈ range (2 * r + 1), ev R_poly ^ k)
-            (2 * R * (2 * R * (130 * R + 1) + 2) + 1) :=
-          (ComputedWithin.sum (range (2 * r + 1)) fun k hk => by
-            simpa only [prod_const, card_range] using
-              (ComputedWithin.prod (range k) (f := fun _ => ev R_poly) fun _ _ => hR_ev).mono <| by
-                rw [card_range]
-                exact Nat.add_le_add_right (Nat.mul_le_mul_right _
-                  ((mem_range.mp hk).le.trans (by omega : 2 * r + 1 ≤ 2 * R))) 1).mono <| by
-            rw [card_range]
-            exact Nat.add_le_add_right (Nat.mul_le_mul_right _ (by omega : 2 * r + 1 ≤ 2 * R)) 1
-        change ComputedWithin (_ * ev (H_poly r)) (800 * R ^ 3)
-        rw [show ev (H_poly r) = MvPolynomial.C (HahnSeries.C ((e : E) * γ)⁻¹) * ev N_poly *
-            ∑ k ∈ range (2 * r + 1), ev R_poly ^ k by
-              simp only [ev, H_poly, map_mul, map_sum, map_pow, evalLaurentLastTwo_C]]
-        exact ((computedWithin_C _).mul (((computedWithin_C _).mul hN).mul hsum_ev)).mono
-          (border_hterm_arith (by omega) hR6)
-      · simp only [card_univ, Fintype.card_prod, Fintype.card_fin]
-        exact mul_pow_add_le (b := 2) (k := 4) hR6 (by omega)
-          ((Nat.mul_le_mul (by omega) (by omega)).trans_eq (sq R).symm) (by omega) (by omega)
-          (by norm_num)
-    exact ((computedWithin_C _).add (ComputedWithin.sum (Icc 1 d) hQr_cw)).mono <|
+    refine ((computedWithin_C _).add
+      (ComputedWithin.sum (Icc 1 d) (s := R ^ 9) fun r hr => ?_)).mono <|
       (show 1 + (#(Icc 1 d) * (R ^ 9 + 1) + 1) + 1 = #(Icc 1 d) * (R ^ 9 + 1) + 3 by omega) ▸ by
         simpa only [one_mul] using mul_pow_add_le (c := 1) (d := 1) (e := 3) (a := 9) (b := 1)
           (k := 1) hR6 (by omega)
           ((Nat.card_Icc 1 d).trans_le ((by omega : d + 1 - 1 ≤ R).trans_eq (pow_one R).symm))
           (by omega) (by omega) (by norm_num)
-  exact ⟨Q_E, hQ_E_approx, hQ_E_cw⟩
+    have hrd : r ≤ d := (mem_Icc.mp hr).2
+    refine (ComputedWithin.sum (s := 800 * R ^ 3) univ fun ij _ => ?_).mono ?_
+    · let ev := evalLaurentLastTwo (n := n) (nodes₁ r ij.1) (nodes₂ r ij.2)
+      obtain ⟨hD, hN⟩ := computedWithin_eval_blow_DN hPf_cw hdPf_cw hD_poly hN_poly
+        (nodes₁ r ij.1) (nodes₂ r ij.2)
+        (show (ij.2.val : E) + 1 ≠ 0 from by exact_mod_cast Nat.succ_ne_zero ij.2.val)
+      have hR_ev : ComputedWithin (ev R_poly) (130 * R) :=
+        (show ev R_poly = C 1 + C (HahnSeries.C (-γ⁻¹)) * ev D_poly by
+          simp only [ev, R_poly, sub_eq_add_neg, map_add, map_one, map_neg, map_mul,
+            evalLaurentLastTwo_C]
+          ring).symm ▸
+          ((computedWithin_C _).add ((computedWithin_C _).mul hD)).mono (by omega)
+      have hsum_ev : ComputedWithin (∑ k ∈ range (2 * r + 1), ev R_poly ^ k)
+          (2 * R * (2 * R * (130 * R + 1) + 2) + 1) :=
+        (ComputedWithin.sum (range (2 * r + 1)) fun k hk => by
+          simpa only [prod_const, card_range] using
+            (ComputedWithin.prod (range k) (f := fun _ => ev R_poly) fun _ _ => hR_ev).mono <| by
+              simpa only [card_range] using Nat.add_le_add_right (Nat.mul_le_mul_right _
+                ((mem_range.mp hk).le.trans (by omega : 2 * r + 1 ≤ 2 * R))) 1).mono <| by
+          simpa only [card_range] using
+            Nat.add_le_add_right (Nat.mul_le_mul_right _ (by omega : 2 * r + 1 ≤ 2 * R)) 1
+      change ComputedWithin (_ * ev (H_poly r)) (800 * R ^ 3)
+      rw [show ev (H_poly r) = C (HahnSeries.C ((e : E) * γ)⁻¹) * ev N_poly *
+          ∑ k ∈ range (2 * r + 1), ev R_poly ^ k by
+            simp only [ev, H_poly, map_mul, map_sum, map_pow, evalLaurentLastTwo_C]]
+      exact ((computedWithin_C _).mul (((computedWithin_C _).mul hN).mul hsum_ev)).mono
+        (border_hterm_arith (by omega) hR6)
+    · simp only [card_univ, Fintype.card_prod, Fintype.card_fin]
+      exact mul_pow_add_le (b := 2) (k := 4) hR6 (by omega)
+        ((Nat.mul_le_mul (by omega) (by omega)).trans_eq (sq R).symm) (by omega) (by omega)
+        (by norm_num)
 
 private theorem exists_fin_roots_of_monic_map {F L : Type*} [CommRing F] [Field L]
     [IsAlgClosed L] [Algebra F L] {μ : Polynomial F} (hμ_mon : μ.Monic) :
@@ -397,68 +374,53 @@ private theorem aw_prod_truncTotal_mvHenselRoot {F L : Type u} [Field F] [CharZe
   have _ : Fact (Irreducible μ) := ⟨hμ_irr⟩
   intro E d_u B P_E g_P a_P h_P hchar_aw
   let α : E := AdjoinRoot.root μ
-  let ι : F →+* L := algebraMap F L
-  let φ : MvPolynomial (Fin n) F →ₐ[F] MvPolynomial (Fin n) L :=
-    MvPolynomial.mapAlgHom (Algebra.ofId F L)
+  let φ := MvPolynomial.mapAlgHom (σ := Fin n) (Algebra.ofId F L)
   let a_fn (r : ℕ) := if hr : r < d_u + 1 then a_P ⟨r, hr⟩ else 0
   let g_fn (s : ℕ) := if hs : s < d_u + 1 then g_P ⟨s, hs⟩ else 0
   let h_fn (s : ℕ) := if hs : s < d_u + 1 then h_P ⟨s, hs⟩ else 0
   rw [aeval_awInputs_awUniversal]
-  have hprod_C : (∏ i : Fin d_u, (Polynomial.X - Polynomial.C (MvPolynomial.C (β i)) :
-      Polynomial (MvPolynomial (Fin n) L))) = Polynomial.map MvPolynomial.C (μ.map ι) := by
-    rw [hμ_split, Polynomial.map_prod]
-    exact prod_congr rfl fun i _ => by simp
+  have hprod_C : (∏ i : Fin d_u, (Polynomial.X - Polynomial.C (C (β i)) :
+      Polynomial (MvPolynomial (Fin n) L))) = Polynomial.map C (μ.map (algebraMap F L)) :=
+    (prod_congr rfl fun _ _ => by simp).trans (hμ_split ▸ (Polynomial.map_prod _ _ _).symm)
   have ha_top : φ (a_fn d_u) = 1 := by
     simp [φ, a_fn, a_P, show μ.coeff d_u = 1 from hμ_mon.coeff_natDegree]
-  have ha_cond (r : ℕ) (hr : r ≤ d_u) : φ (a_fn r) = (Polynomial.C (φ (a_fn d_u)) *
-      ∏ i : Fin d_u, (Polynomial.X - Polynomial.C (C (β i)))).coeff r := by
-    simp only [a_fn, dite_eq_left (Nat.lt_succ_of_le hr), ha_top, φ, a_P,
-      MvPolynomial.mapAlgHom_apply, MvPolynomial.map_C, map_one, one_mul, hprod_C,
-      Polynomial.coeff_map, ι]
-    rfl
-  have hu_cond (i : Fin d_u) : ∑ s ∈ range (d_u + 1), φ (h_fn s) * C (β i) ^ s = 1 := by
-    rw [Finset.sum_eq_single_of_mem 0 (mem_range.2 (Nat.succ_pos _)) fun s _ hs0 => by
-      simp [φ, h_fn, h_P, hs0]]
-    simp [φ, h_fn, h_P]
+  have hu_cond (i : Fin d_u) : ∑ s ∈ range (d_u + 1), φ (h_fn s) * C (β i) ^ s = 1 :=
+    (Finset.sum_eq_single_of_mem 0 (mem_range.2 (Nat.succ_pos _)) fun _ _ hs0 => by
+      simp [φ, h_fn, h_P, hs0]).trans (by simp [φ, h_fn, h_P])
   have haw := (coeff_awPhiPoly_map F φ (Nat.cast_ne_zero.mpr (Nat.factorial_ne_zero d_u))
     (a := a_fn) (g := g_fn) (h := h_fn) (fun i => C (β i)) (fun _ => 1)
-    ha_cond fun i => by rw [mul_one, hu_cond i]).2 d_u
-  have hden1 : φ (a_fn d_u) ^ (d_u * d_u) *
-      ∏ i : Fin d_u, ∑ s ∈ range (d_u + 1), φ (h_fn s) * C (β i) ^ s = 1 := by
-    rw [ha_top, one_pow, one_mul]
-    exact prod_eq_one fun i _ => hu_cond i
-  have hval_i (i : Fin d_u) : (∑ s ∈ range (d_u + 1), φ (g_fn s) * MvPolynomial.C (β i) ^ s) *
-      1 = MvPowerSeries.truncTotal (d + 1) (mvHenselRoot P_h (β i)) := by
-    have hα_root : Polynomial.aeval (β i) μ = 0 := by
-      rw [Polynomial.aeval_def, ← Polynomial.eval_map, hμ_split, Polynomial.eval_prod]
-      exact Finset.prod_eq_zero (mem_univ i) (by simp)
-    let lift_i : E →ₐ[F] L := AdjoinRoot.liftAlgHom μ (Algebra.ofId F L) (β i)
-      (by simpa [Polynomial.aeval_def] using hα_root)
-    have hlift_α : lift_i α = β i :=
-      AdjoinRoot.liftAlgHom_root (p := μ) (Algebra.ofId F L) (β i) _
-    rw [mul_one, ← hlift_α, ← mvHenselRoot_map_algHom P_h lift_i α]
-    ext u
-    rw [MvPolynomial.coeff_sum, Finset.sum_range_succ, show g_fn d_u = 0 by simp [g_fn, g_P],
-      map_zero, zero_mul, AddMonoidAlgebra.coeff_zero, zero_apply, add_zero,
-      ← Fin.sum_univ_eq_sum_range, MvPowerSeries.coeff_truncTotal_eq_ite, MvPowerSeries.coeff_map]
-    have hPE : lift_i (P_E.coeff u) =
-        if u.degree < d + 1 then lift_i.toRingHom ((mvHenselRoot P_h α).coeff u) else 0 := by
-      rw [MvPowerSeries.coeff_truncTotal_eq_ite]
-      split_ifs <;> simp [α]
-    rw [← hPE, ← B.sum_repr (P_E.coeff u), map_sum]
-    refine sum_congr rfl fun j _ => ?_
-    rw [map_smul, Algebra.smul_def,
-      show B j = α ^ (j : ℕ) by simp [B, α, AdjoinRoot.powerBasis'_gen], map_pow, hlift_α,
-      ← C_pow, mul_comm, coeff_C_mul, mul_comm]
-    simp only [φ, g_fn, g_P, MvPolynomial.mapAlgHom_apply, dite_eq_left (Nat.lt_succ_of_lt j.isLt),
-      dite_eq_left j.isLt, MvPolynomial.coeff_map, coeff_mapLinear]
-    rfl
+    (fun r hr => by
+      simp only [a_fn, dite_eq_left (Nat.lt_succ_of_le hr), ha_top, φ, a_P,
+        MvPolynomial.mapAlgHom_apply, MvPolynomial.map_C, map_one, one_mul, hprod_C,
+        Polynomial.coeff_map]
+      rfl)
+    fun i => by rw [mul_one, hu_cond i]).2 d_u
   change φ _ = _
-  rw [haw, hden1, one_mul, Finset.esymm_map_val,
-    show powersetCard d_u (univ : Finset (Fin d_u)) = {univ} by
+  rw [haw, show φ (a_fn d_u) ^ (d_u * d_u) *
+      ∏ i : Fin d_u, ∑ s ∈ range (d_u + 1), φ (h_fn s) * C (β i) ^ s = 1 by
+        simpa only [ha_top, one_pow, one_mul] using prod_eq_one fun i _ => hu_cond i,
+    one_mul, Finset.esymm_map_val, show powersetCard d_u (univ : Finset (Fin d_u)) = {univ} by
       simpa only [card_univ, Fintype.card_fin] using powersetCard_self (univ : Finset (Fin d_u)),
     sum_singleton]
-  exact prod_congr rfl fun i _ => hval_i i
+  refine prod_congr rfl fun i _ => ?_
+  let lift_i : E →ₐ[F] L := AdjoinRoot.liftAlgHom μ (Algebra.ofId F L) (β i) (by
+    rw [← Polynomial.eval_map, show (Algebra.ofId F L : F →+* L) = algebraMap F L from rfl,
+      hμ_split, Polynomial.eval_prod]
+    exact Finset.prod_eq_zero (mem_univ i) (by simp))
+  have hlift_α : lift_i α = β i := AdjoinRoot.liftAlgHom_root (p := μ) (Algebra.ofId F L) (β i) _
+  rw [mul_one, ← hlift_α, ← mvHenselRoot_map_algHom P_h lift_i α]
+  ext u
+  rw [MvPolynomial.coeff_sum, Finset.sum_range_succ, show g_fn d_u = 0 by simp [g_fn, g_P],
+    map_zero, zero_mul, AddMonoidAlgebra.coeff_zero, zero_apply, add_zero,
+    ← Fin.sum_univ_eq_sum_range, MvPowerSeries.coeff_truncTotal_eq_ite, MvPowerSeries.coeff_map,
+    AlgHom.toRingHom_eq_coe, RingHom.coe_coe, ← map_zero lift_i, ← apply_ite lift_i,
+    ← MvPowerSeries.coeff_truncTotal_eq_ite, ← B.sum_repr (P_E.coeff u), map_sum]
+  refine sum_congr rfl fun j _ => ?_
+  rw [map_smul, Algebra.smul_def, show B j = α ^ (j : ℕ) by simp [B, α, AdjoinRoot.powerBasis'_gen],
+    map_pow, hlift_α, ← C_pow, mul_comm, coeff_C_mul, mul_comm]
+  simp only [φ, g_fn, g_P, MvPolynomial.mapAlgHom_apply, dite_eq_left (Nat.lt_succ_of_lt j.isLt),
+    dite_eq_left j.isLt, MvPolynomial.coeff_map, coeff_mapLinear]
+  rfl
 
 private theorem border_approx_irred_factor_of_mu {F : Type u} [Field F] [CharZero F]
     {n s d e : ℕ} (he1 : 1 ≤ e)
@@ -486,80 +448,67 @@ private theorem border_approx_irred_factor_of_mu {F : Type u} [Field F] [CharZer
   let d_u := μ.natDegree
   let B : Module.Basis (Fin d_u) F E :=
     (AdjoinRoot.powerBasis' hμ_mon).basis.reindex (finCongr (AdjoinRoot.powerBasis'_dim hμ_mon))
-  have hroot_E : ((specZeroPoly P_h).map (algebraMap F E)).eval (AdjoinRoot.root μ) = 0 := by
-    obtain ⟨v, hv⟩ := hμ_dvd
-    rw [hv, Polynomial.map_mul, Polynomial.eval_mul, Polynomial.eval_map, ← Polynomial.aeval_def,
-      AdjoinRoot.aeval_eq, AdjoinRoot.mk_self, zero_mul]
   obtain ⟨Q_E, hQ_E_approx, hQ_E_cw⟩ :=
-    border_approx_hensel_root (E := E) he1 hfac hsep hcop hPf_cw hdPf_cw hroot_E
-  set P_E : MvPolynomial (Fin n) E :=
-    MvPowerSeries.truncTotal (d + 1) (mvHenselRoot P_h (AdjoinRoot.root μ))
-  let g_Q (s_idx : Fin (d_u + 1)) : MvPolynomial (Fin n) F⸨X⸩ :=
-    if hs : s_idx.val < d_u then
+    border_approx_hensel_root (E := E) (α := AdjoinRoot.root μ) he1 hfac hsep hcop hPf_cw hdPf_cw
+      (let ⟨_, hv⟩ := hμ_dvd
+       by rw [hv, Polynomial.map_mul, Polynomial.eval_mul, Polynomial.eval_map,
+           ← Polynomial.aeval_def, AdjoinRoot.aeval_eq, AdjoinRoot.mk_self, zero_mul])
+  let g_Q (s : Fin (d_u + 1)) : MvPolynomial (Fin n) F⸨X⸩ :=
+    if hs : s.val < d_u then
       mapLinear (Cslib.RingTheory.LaurentSeries.mapLinear (B.coord ⟨_, hs⟩)) Q_E
     else 0
-  let g_P (s_idx : Fin (d_u + 1)) :=
-    if hs : s_idx.val < d_u then mapLinear (B.coord ⟨_, hs⟩) P_E else 0
-  let a_Q (r : Fin (d_u + 1)) : MvPolynomial (Fin n) F⸨X⸩ := C (HahnSeries.C (μ.coeff r.val))
-  let a_P (r : Fin (d_u + 1)) : MvPolynomial (Fin n) F := C (μ.coeff r.val)
-  let h_Q (s : Fin (d_u + 1)) : MvPolynomial (Fin n) F⸨X⸩ :=
-    C (HahnSeries.C (if s.val = 0 then (1 : F) else 0))
-  let h_P (s : Fin (d_u + 1)) : MvPolynomial (Fin n) F := C (if s.val = 0 then (1 : F) else 0)
+  let g_P (s : Fin (d_u + 1)) := if hs : s.val < d_u then
+    mapLinear (B.coord ⟨_, hs⟩)
+      (MvPowerSeries.truncTotal (d + 1) (mvHenselRoot P_h (AdjoinRoot.root μ))) else 0
   let hchar_aw := CharZeroOrGt.of_charZero F (max (d_u ^ 2) (d_u ^ 2 * d_u + d_u))
   let F_aw := awUniversalFormula d_u d_u hchar_aw d_u
-  let Q_u : MvPolynomial (Fin n) F⸨X⸩ :=
-    aeval (awInputs a_Q g_Q h_Q) (MvPolynomial.map (HahnSeries.C : F →+* F⸨X⸩) F_aw.polynomial)
-  let Φ_u : MvPolynomial (Fin n) F := aeval (awInputs a_P g_P h_P) F_aw.polynomial
-  have hQ_u_approx : Approximates Q_u Φ_u :=
+  refine ⟨aeval (awInputs (fun r => C (HahnSeries.C (μ.coeff r.val))) g_Q
+        (fun s => C (HahnSeries.C (if s.val = 0 then (1 : F) else 0))))
+      (MvPolynomial.map (HahnSeries.C : F →+* F⸨X⸩) F_aw.polynomial),
+    aeval (awInputs (fun r => C (μ.coeff r.val)) g_P
+        (fun s => C (if s.val = 0 then (1 : F) else 0))) F_aw.polynomial,
     (approximates_map_C F_aw.polynomial).aeval <|
-      Fin.addCases (Fin.addCases
-        (fun _ => (awInputs_left_left a_Q g_Q h_Q _).symm ▸
-          (awInputs_left_left a_P g_P h_P _).symm ▸ approximates_C_scalar _)
-        fun s_idx => by
+      Fin.addCases (Fin.addCases (fun _ => by simpa using approximates_C_scalar _) fun s => by
           simp only [awInputs_left_right, g_Q, g_P]
-          split_ifs with hs
+          split_ifs
           · exact approximates_mapMvLinear _ hQ_E_approx
           · simpa using approximates_C_scalar (σ := Fin n) (0 : F))
-        fun _ => (awInputs_right a_Q g_Q h_Q _).symm ▸
-          (awInputs_right a_P g_P h_P _).symm ▸ approximates_C_scalar _
-  have hQ_u_cw : ComputedWithin Q_u ((s + d + 6) ^ 47) := by
-    generalize hR_eq : s + d + 6 = R
+        fun s => by
+          simpa only [awInputs_right] using
+            approximates_C_scalar (if s.val = 0 then (1 : F) else 0),
+    ?_, ?_, fun _ _ _ β => aw_prod_truncTotal_mvHenselRoot hμ_mon hμ_irr β⟩
+  · generalize hR_eq : s + d + 6 = R
     have ⟨hR6, hdu_R⟩ : 6 ≤ R ∧ d_u ≤ R := by omega
     have hC16 (c : F⸨X⸩) : ComputedWithin (C c : MvPolynomial (Fin n) F⸨X⸩) (R ^ 16) :=
       (computedWithin_C c).mono (Nat.one_le_pow 16 R (by omega))
-    have hS_in : ∀ k, ComputedWithin (awInputs a_Q g_Q h_Q k) (R ^ 16) :=
-      Fin.addCases (Fin.addCases (fun _ => (awInputs_left_left a_Q g_Q h_Q _).symm ▸ hC16 _)
+    refine (computedWithin_aeval_spFormula (HahnSeries.C : F →+* F⸨X⸩) F_aw _
+      (Fin.addCases (Fin.addCases (fun _ => by simpa only [awInputs_left_left] using hC16 _)
         fun s_idx => by
           simp only [awInputs_left_right, g_Q]
           split_ifs with hs
-          · refine (computedWithin_coord_descent B (hR_eq ▸ hQ_E_cw) ⟨s_idx.val, hs⟩).mono ?_
-            have h2 : d_u * (4 * d_u ^ 2 + 2) + 1 ≤ R ^ 5 :=
-              (Nat.add_le_add_right (Nat.mul_le_mul_left d_u (Nat.add_le_add_right
-                (Nat.mul_le_mul_left 4 (Nat.pow_le_pow_left hdu_R 2)) 2)) 1).trans <|
-                mul_pow_add_le (a := 2) (b := 1) (k := 2) hR6 (by omega)
-                  (by simpa using hdu_R) (by omega) (by omega) (by norm_num)
-            exact (Nat.mul_le_mul_left _ h2).trans_eq (pow_add R 11 5).symm
+          · exact (computedWithin_coord_descent B (hR_eq ▸ hQ_E_cw) ⟨s_idx.val, hs⟩).mono <|
+              (Nat.mul_le_mul_left _ <| (Nat.add_le_add_right (Nat.mul_le_mul_left d_u
+                (Nat.add_le_add_right (Nat.mul_le_mul_left 4 (Nat.pow_le_pow_left hdu_R 2)) 2))
+                1).trans <| mul_pow_add_le (a := 2) (b := 1) (k := 2) hR6 (by omega)
+                  (by simpa using hdu_R) (by omega) (by omega) (by norm_num)).trans_eq
+                (pow_add R 11 5).symm
           · simpa using hC16 0)
-        fun _ => (awInputs_right a_Q g_Q h_Q _).symm ▸ hC16 _
-    refine (computedWithin_aeval_spFormula (HahnSeries.C : F →+* F⸨X⸩) F_aw _ hS_in).mono ?_
-    have hnc_Faw : 5 * F_aw.nodeCount ≤ R ^ 27 :=
-      ((Nat.mul_le_mul_left 5 (nodeCount_awUniversalFormula_le d_u d_u hchar_aw d_u)).trans <|
-        Nat.mul_le_mul_left 5 (Nat.mul_le_mul_left 4 (Nat.pow_le_pow_left (by omega) 18))).trans <|
-        (show 5 * (4 * (2 * R) ^ 18) = (5 * 4 * 2 ^ 18) * R ^ 18 by
-          rw [mul_pow, ← mul_assoc, ← mul_assoc]).trans_le <|
-          six_pow_mul_le (k := 9) hR6 (by norm_num)
-    exact (Nat.sub_le _ _).trans <| by
+        fun _ => by simpa only [awInputs_right] using hC16 _)).mono <| (Nat.sub_le _ _).trans <| by
       simpa using mul_pow_add_le (c := 1) (d := 1) (e := 0) (a := 16) (b := 27) (k := 4)
-        hR6 (by omega) hnc_Faw (by omega) (by omega) (by norm_num)
-  have hΦ_deg : Φ_u.totalDegree ≤ d_u * d := by
-    obtain ⟨β, hμ_prod⟩ := exists_fin_roots_of_monic_map (L := AlgebraicClosure F) hμ_mon
+        hR6 (by omega)
+        (((Nat.mul_le_mul_left 5 (nodeCount_awUniversalFormula_le d_u d_u hchar_aw d_u)).trans <|
+          Nat.mul_le_mul_left 5 (Nat.mul_le_mul_left 4
+            (Nat.pow_le_pow_left (by omega) 18))).trans <|
+          (show 5 * (4 * (2 * R) ^ 18) = (5 * 4 * 2 ^ 18) * R ^ 18 by
+            rw [mul_pow, ← mul_assoc, ← mul_assoc]).trans_le <|
+            six_pow_mul_le (k := 9) hR6 (by norm_num))
+        (by omega) (by omega) (by norm_num)
+  · obtain ⟨β, hμ_prod⟩ := exists_fin_roots_of_monic_map (L := AlgebraicClosure F) hμ_mon
     rw [← totalDegree_map_of_injective (algebraMap F (AlgebraicClosure F)).injective,
       aw_prod_truncTotal_mvHenselRoot hμ_mon hμ_irr β hμ_prod]
     exact (MvPolynomial.totalDegree_finsetProd_le_card_mul (s := univ) fun _ _ =>
       Nat.lt_succ_iff.mp (MvPowerSeries.totalDegree_truncTotal_lt _ (Nat.succ_ne_zero d))).trans_eq
-      (by simp [d_u])
-  exact ⟨Q_u, Φ_u, hQ_u_approx, hQ_u_cw, hΦ_deg,
-    fun _ _ _ β => aw_prod_truncTotal_mvHenselRoot hμ_mon hμ_irr β⟩
+      (by simp)
 
 private theorem exists_monic_irred_factorization {F : Type*} [Field F]
     {p : Polynomial F} (hp_mon : p.Monic) :
@@ -567,30 +516,27 @@ private theorem exists_monic_irred_factorization {F : Type*} [Field F]
       r_fac ≤ p.natDegree ∧ p = ∏ u : Fin r_fac, μ u ∧
       ∀ u : Fin r_fac, (μ u).Monic ∧ Irreducible (μ u) ∧ (μ u).natDegree ≤ p.natDegree := by
   classical
-  let facs := UniqueFactorizationMonoid.normalizedFactors p
-  let L_fac := facs.toList
-  let μ : Fin L_fac.length → Polynomial F := L_fac.get
-  have hμ_mon_irr (u : Fin L_fac.length) : (μ u).Monic ∧ Irreducible (μ u) := by
-    have hmem : μ u ∈ facs := Multiset.mem_toList.mp (List.get_mem _ _)
+  set L_fac := (UniqueFactorizationMonoid.normalizedFactors p).toList
+  have hμ (u : Fin L_fac.length) : (L_fac.get u).Monic ∧ Irreducible (L_fac.get u) :=
+    have hmem := Multiset.mem_toList.mp (List.get_mem L_fac u)
     have hirr := UniqueFactorizationMonoid.irreducible_of_normalized_factor _ hmem
-    exact ⟨(UniqueFactorizationMonoid.normalize_normalized_factor _ hmem) ▸
+    ⟨(UniqueFactorizationMonoid.normalize_normalized_factor _ hmem) ▸
       Polynomial.monic_normalize hirr.ne_zero, hirr⟩
-  have hprod_eq : p = ∏ u : Fin L_fac.length, μ u := by
-    have hp : Associated (∏ u : Fin L_fac.length, μ u) p := by
-      have hfacs : Associated facs.prod p :=
-        UniqueFactorizationMonoid.prod_normalizedFactors hp_mon.ne_zero
-      rwa [show facs = ↑L_fac from (Multiset.coe_toList _).symm, Multiset.prod_coe,
-        ← List.ofFn_get L_fac, Fin.prod_ofFn] at hfacs
-    exact Polynomial.eq_of_monic_of_associated hp_mon
-      (Polynomial.monic_prod_of_monic _ _ fun u _ => (hμ_mon_irr u).1) hp.symm
-  have hr_le : L_fac.length ≤ p.natDegree := by
-    rw [hprod_eq, Polynomial.natDegree_prod_of_monic _ _ fun u _ => (hμ_mon_irr u).1]
-    exact (by simp : L_fac.length = ∑ _u : Fin L_fac.length, 1).trans_le <|
-      sum_le_sum fun u _ => (hμ_mon_irr u).2.natDegree_pos
-  refine ⟨L_fac.length, μ, hr_le, hprod_eq, fun u => ⟨(hμ_mon_irr u).1, (hμ_mon_irr u).2, ?_⟩⟩
-  rw [hprod_eq]
-  exact Polynomial.natDegree_le_of_dvd (Finset.dvd_prod_of_mem _ (mem_univ u))
-    (hprod_eq ▸ hp_mon.ne_zero)
+  have hprod_eq : p = ∏ u : Fin L_fac.length, L_fac.get u :=
+    Polynomial.eq_of_monic_of_associated hp_mon
+      (Polynomial.monic_prod_of_monic _ _ fun u _ => (hμ u).1)
+      ((by
+        have hfacs := UniqueFactorizationMonoid.prod_normalizedFactors hp_mon.ne_zero
+        rwa [← Multiset.coe_toList (UniqueFactorizationMonoid.normalizedFactors p),
+          Multiset.prod_coe, ← List.ofFn_get (UniqueFactorizationMonoid.normalizedFactors p).toList,
+          Fin.prod_ofFn] at hfacs : Associated (∏ u : Fin L_fac.length, L_fac.get u) p).symm)
+  exact ⟨L_fac.length, L_fac.get, (by simp : L_fac.length = ∑ _u : Fin L_fac.length, 1).trans_le <|
+      (sum_le_sum fun u _ => (hμ u).2.natDegree_pos).trans_eq <|
+        (Polynomial.natDegree_prod_of_monic _ _ fun u _ => (hμ u).1).symm.trans
+          (congrArg Polynomial.natDegree hprod_eq.symm),
+    hprod_eq, fun u => ⟨(hμ u).1, (hμ u).2,
+      hprod_eq.symm ▸ Polynomial.natDegree_le_of_dvd (Finset.dvd_prod_of_mem _ (mem_univ u))
+        (hprod_eq ▸ hp_mon.ne_zero)⟩⟩
 
 private theorem reconstruct_irred_from_mu_prod {F : Type u} [Field F]
     {n d r_fac : ℕ} {a b : Fin n → F} {c_m : F} (hc_m : c_m ≠ 0)
@@ -617,31 +563,27 @@ private theorem reconstruct_irred_from_mu_prod {F : Type u} [Field F]
   set P_h := MvPolynomial.C c_m⁻¹ * preprocPoly a b h
   let L := AlgebraicClosure F
   let ι : F →+* L := algebraMap F L
-  have hΦ_L : MvPolynomial.map ι (∏ u : Fin r_fac, Φ_u u) =
-      ∏ γ ∈ ((specZeroPoly P_h).map ι).roots.toFinset,
-        MvPowerSeries.truncTotal (d + 1) (mvHenselRoot P_h γ) := by
-    choose β_u hβ_u using fun u => exists_fin_roots_of_monic_map (L := L) (hμ_mon u)
-    have hroots_eq : ((specZeroPoly P_h).map ι).roots =
-        ∑ u : Fin r_fac, ∑ i : Fin (μ u).natDegree, ({β_u u i} : Multiset L) := by
-      rw [show (specZeroPoly P_h).map ι = ∏ u : Fin r_fac, ∏ i : Fin (μ u).natDegree,
-          ((Polynomial.X : Polynomial L) - Polynomial.C (β_u u i)) by
-          rw [hspec_prod, Polynomial.map_prod]
-          exact prod_congr rfl fun u _ => hβ_u u,
-        Polynomial.roots_prod _ _ (prod_ne_zero_iff.mpr fun _ _ => prod_ne_zero_iff.mpr fun _ _ =>
-          Polynomial.X_sub_C_ne_zero _)]
-      refine sum_congr rfl fun u _ => ?_
-      rw [Polynomial.roots_prod _ _ (prod_ne_zero_iff.mpr fun _ _ => Polynomial.X_sub_C_ne_zero _)]
-      exact sum_congr rfl fun i _ => Polynomial.roots_X_sub_C _
-    rw [map_prod, prod_congr rfl fun u _ => hΦu_spec u L (β_u u) (hβ_u u)]
-    symm
-    rw [Finset.prod_eq_multiset_prod, Multiset.toFinset_val,
-      Multiset.dedup_eq_self.mpr (Polynomial.nodup_roots hspec_sep.map), hroots_eq]
-    change (Multiset.mapAddMonoidHom _ _).prod = _
-    rw [map_sum, Multiset.prod_sum]
-    exact prod_congr rfl fun u _ => by simp [map_sum, Multiset.prod_sum]
   simpa only [inv_one, mul_one] using shift_neg_truncateTotalDegree_of_map_eq_prod_mvHenselRoot
-    (L := L) hmd hc_m one_ne_zero hPh_mon hspec_sep hspec_deg
-    (by rw [map_one, map_one, one_mul]; exact hΦ_L)
+    (L := L) hmd hc_m one_ne_zero hPh_mon hspec_sep hspec_deg (by
+      choose β_u hβ_u using fun u => exists_fin_roots_of_monic_map (L := L) (hμ_mon u)
+      have hroots_eq : ((specZeroPoly P_h).map ι).roots =
+          ∑ u : Fin r_fac, ∑ i : Fin (μ u).natDegree, ({β_u u i} : Multiset L) := by
+        rw [show (specZeroPoly P_h).map ι = ∏ u : Fin r_fac, ∏ i : Fin (μ u).natDegree,
+            ((Polynomial.X : Polynomial L) - Polynomial.C (β_u u i)) from
+            (hspec_prod ▸ Polynomial.map_prod _ _ _).trans (prod_congr rfl fun u _ => hβ_u u),
+          Polynomial.roots_prod _ _ (prod_ne_zero_iff.mpr fun _ _ => prod_ne_zero_iff.mpr fun _ _ =>
+            Polynomial.X_sub_C_ne_zero _)]
+        exact sum_congr rfl fun u _ => (Polynomial.roots_prod _ _
+          (prod_ne_zero_iff.mpr fun _ _ => Polynomial.X_sub_C_ne_zero _)).trans
+          (sum_congr rfl fun i _ => Polynomial.roots_X_sub_C _)
+      rw [map_one, map_one, one_mul, map_prod,
+        prod_congr rfl fun u _ => hΦu_spec u L (β_u u) (hβ_u u)]
+      symm
+      rw [Finset.prod_eq_multiset_prod, Multiset.toFinset_val,
+        Multiset.dedup_eq_self.mpr (Polynomial.nodup_roots hspec_sep.map)]
+      change (Multiset.mapAddMonoidHom _ ((specZeroPoly P_h).map ι).roots).prod = _
+      rw [hroots_eq, map_sum, Multiset.prod_sum]
+      exact prod_congr rfl fun u _ => by simp [map_sum, Multiset.prod_sum, P_h])
 
 private theorem border_approx_irred_factor {F : Type u} [Field F] [CharZero F]
     {n s d : ℕ} {c_fin : Circuit (arithSignature F) n 1}
@@ -656,80 +598,65 @@ private theorem border_approx_irred_factor {F : Type u} [Field F] [CharZero F]
     (isUnit_iff_totalDegree_eq_zero_of_ne_zero hh_irr.ne_zero).not.mp hh_irr.not_isUnit
   generalize hR_eq : s + d + 6 = R
   have hR6 : 6 ≤ R := by omega
-  set m := h.totalDegree
   obtain ⟨e, q, he1, -, -, hndvd, hf_fac⟩ :=
     exists_pow_mul_not_dvd_of_irreducible hh_irr hf_fin0 hh_dvd_f
-  have hpderiv : ∃ i₀ : Fin n, MvPolynomial.pderiv i₀ h ≠ 0 :=
-    exists_pderiv_ne_zero_of_natCast_ne_zero hm1 fun k hk1 _ => Nat.cast_ne_zero.mpr (by omega)
   obtain ⟨a, b, c_m, _, hc_m, hPh_mon, _, _, hspec_mon, hspec_deg, hspec_sep, _, hcop⟩ :=
-    exists_valid_preproc_infinite hh_irr hndvd hpderiv
-  set P_f := preprocPoly a b (c_fin.polynomial 0)
-  set P_h := MvPolynomial.C c_m⁻¹ * preprocPoly a b h
-  set P_q := MvPolynomial.C (c_m ^ e) * preprocPoly a b q
-  have hP_fac : P_f = P_h ^ e * P_q := by
-    dsimp only [P_f, P_h, P_q]
-    rw [hf_fac, map_mul, map_pow, mul_pow, ← C_pow, ← mul_assoc,
-      mul_right_comm (MvPolynomial.C (c_m⁻¹ ^ e)), ← C_mul, ← mul_pow,
-      inv_mul_cancel₀ hc_m, one_pow, map_one, one_mul]
-  have hcop_Pq : IsCoprime (specZeroPoly P_h) (specZeroPoly P_q) := by
-    rw [show specZeroPoly P_q = Polynomial.C (c_m ^ e) * specZeroPoly (preprocPoly a b q) by
-      simp [P_q, specZeroPoly]]
-    exact (isCoprime_mul_unit_left_right (Polynomial.isUnit_C.mpr (pow_ne_zero e hc_m).isUnit)
-      _ _).mpr hcop
+    exists_valid_preproc_infinite hh_irr hndvd
+      (exists_pderiv_ne_zero_of_natCast_ne_zero hm1 fun _ hk1 _ => Nat.cast_ne_zero.mpr (by omega))
+  set P_h := C c_m⁻¹ * preprocPoly a b h
+  set P_q := C (c_m ^ e) * preprocPoly a b q
+  have hP_fac : preprocPoly a b (c_fin.polynomial 0) = P_h ^ e * P_q := by
+    dsimp only [P_h, P_q]
+    rw [hf_fac, map_mul, map_pow, mul_pow, ← C_pow, ← mul_assoc, mul_right_comm (C (c_m⁻¹ ^ e)),
+      ← C_mul, ← mul_pow, inv_mul_cancel₀ hc_m, one_pow, map_one, one_mul]
+  have hcop_Pq : IsCoprime (specZeroPoly P_h) (specZeroPoly P_q) :=
+    (show specZeroPoly P_q = Polynomial.C (c_m ^ e) * specZeroPoly (preprocPoly a b q) by
+      simp [P_q, specZeroPoly]) ▸ (isCoprime_mul_unit_left_right
+        (Polynomial.isUnit_C.mpr (pow_ne_zero e hc_m).isUnit) _ _).mpr hcop
   obtain ⟨hPf_cw, hdPf_cw⟩ := computedWithin_preproc_and_deriv a b c_fin hs_fin
   obtain ⟨r_fac, μ, hr_le, hspec_prod, hμ_props⟩ := exists_monic_irred_factorization hspec_mon
-  rw [hspec_deg] at hr_le
   choose Q_u Φ_u hQu_approx hQu_cw hΦu_deg hΦu_spec using fun u : Fin r_fac =>
-    border_approx_irred_factor_of_mu he1 hP_fac hspec_sep hcop_Pq hPf_cw hdPf_cw
-      (hμ_props u).1 (hμ_props u).2.1 (hspec_prod ▸ Finset.dvd_prod_of_mem μ (mem_univ u))
+    border_approx_irred_factor_of_mu he1 hP_fac hspec_sep hcop_Pq hPf_cw hdPf_cw (hμ_props u).1
+      (hμ_props u).2.1 (hspec_prod ▸ Finset.dvd_prod_of_mem μ (mem_univ u))
       ((hspec_deg ▸ (hμ_props u).2.2).trans hmd)
-  let Q_all : MvPolynomial (Fin n) F⸨X⸩ := ∏ u : Fin r_fac, Q_u u
-  let Φ_all : MvPolynomial (Fin n) F := ∏ u : Fin r_fac, Φ_u u
-  have hQall_approx : Approximates Q_all Φ_all := Approximates.prod univ fun u _ => hQu_approx u
-  have hQall_cw : ComputedWithin Q_all (R ^ 49) :=
+  have hQall_cw : ComputedWithin (∏ u : Fin r_fac, Q_u u) (R ^ 49) :=
     (ComputedWithin.prod univ fun u _ => hR_eq ▸ hQu_cw u).mono <| by
       rw [card_univ, Fintype.card_fin]
       simpa only [one_mul] using mul_pow_add_le (c := 1) (d := 1) (e := 1) (a := 47) (b := 1)
         (k := 1) hR6 (by omega) ((by omega : r_fac ≤ R).trans_eq (pow_one R).symm) (by omega)
         (by omega) (by norm_num)
-  have hΦall_deg : Φ_all.totalDegree ≤ d ^ 2 :=
+  have hΦall_deg : (∏ u : Fin r_fac, Φ_u u).totalDegree ≤ d ^ 2 :=
     ((MvPolynomial.totalDegree_finsetProd _ _).trans <|
       (sum_le_sum fun u _ => hΦu_deg u).trans_eq <| by
         rw [← Finset.sum_mul, ← Polynomial.natDegree_prod_of_monic _ _ fun u _ => (hμ_props u).1,
-          ← hspec_prod, hspec_deg]).trans <| by
-      rw [sq]
-      exact Nat.mul_le_mul_right d hmd
+          ← hspec_prod, hspec_deg]).trans (sq d ▸ Nat.mul_le_mul_right d hmd)
   let nodes_tr : Fin (d ^ 2 + 1) ↪ F :=
-    ⟨fun i => (i.val : F), fun i j h => Fin.ext (Nat.cast_injective h)⟩
-  let w_tr (k : Fin (d ^ 2 + 1)) : F :=
-    ∑ r ∈ range (d + 1), (Lagrange.basis univ nodes_tr k).coeff r
-  let Q_tr : MvPolynomial (Fin n) F⸨X⸩ :=
-    ∑ k : Fin (d ^ 2 + 1), MvPolynomial.C (HahnSeries.C (w_tr k)) *
-      aeval (fun i : Fin n => MvPolynomial.C (HahnSeries.C (nodes_tr k)) * X i) Q_all
-  have hQtr_approx : Approximates Q_tr (truncateTotalDegree d Φ_all) := by
-    have htr_eq := subsetLowPart_eq_sum_lagrange_scale nodes_tr univ (fun s hs => by
-      rw [subsetDegree_univ]
-      exact (le_totalDegree hs).trans hΦall_deg) d
-    simp only [subsetLowPart_univ, mem_univ, ↓reduceIte] at htr_eq
-    rw [htr_eq]
-    exact Approximates.sum univ fun k _ => (approximates_C_scalar (w_tr k)).mul <|
-      hQall_approx.aeval fun i => (approximates_C_scalar (nodes_tr k)).mul <| by
-        simpa only [MvPolynomial.map_X] using approximates_map_C (X i : MvPolynomial (Fin n) F)
-  have hQtr_cw : ComputedWithin Q_tr (R ^ 53) := by
-    refine (ComputedWithin.sum univ fun k _ => ((computedWithin_C _).mul
-      (ComputedWithin.of_isAffineProjection hQall_cw
-        ⟨_, fun i => Or.inr ⟨i, (HahnSeries.C (nodes_tr k) : F⸨X⸩), 0, by simp⟩, rfl⟩)).mono
-      (by omega : 1 + 5 * R ^ 49 + 1 ≤ 5 * R ^ 49 + 2)).mono ?_
-    rw [card_univ, Fintype.card_fin]
-    exact mul_pow_add_le (c := 5) (d := 3) (e := 1) (a := 49) (b := 2) (k := 2) hR6 (by omega)
-      (by nlinarith) (by omega) (by omega) (by norm_num)
+    ⟨(·.val), fun _ _ h => Fin.ext (Nat.cast_injective h)⟩
   refine (ApproximatedWithin.of_isAffineProjection
-    ⟨C (HahnSeries.C ((-1 : F) ^ m * c_m)) * Q_tr,
-      (approximates_C_scalar _).mul hQtr_approx,
-      ((computedWithin_C _).mul hQtr_cw).mono <|
-        (show 1 + R ^ 53 + 1 ≤ 2 * R ^ 53 by
-          have : 2 ≤ R ^ 53 := (by omega : 2 ≤ R).trans (Nat.le_self_pow (by decide) R)
-          omega).trans (six_pow_mul_le (k := 1) hR6 (by norm_num))⟩
+    ⟨C (HahnSeries.C ((-1 : F) ^ h.totalDegree * c_m)) * ∑ k : Fin (d ^ 2 + 1),
+        C (HahnSeries.C (∑ r ∈ range (d + 1), (Lagrange.basis univ nodes_tr k).coeff r)) *
+          aeval (fun i : Fin n => C (HahnSeries.C (nodes_tr k)) * X i) (∏ u, Q_u u),
+      (approximates_C_scalar _).mul (by
+        have htr_eq := subsetLowPart_eq_sum_lagrange_scale nodes_tr univ (fun s hs =>
+          (subsetDegree_univ s).trans_le ((le_totalDegree hs).trans hΦall_deg)) d
+        simp only [subsetLowPart_univ, mem_univ, ↓reduceIte] at htr_eq
+        exact htr_eq.symm ▸ Approximates.sum univ fun k _ => (approximates_C_scalar _).mul <|
+          (Approximates.prod univ fun u _ => hQu_approx u).aeval fun i =>
+            (approximates_C_scalar _).mul <| by
+              simpa only [MvPolynomial.map_X] using
+                approximates_map_C (X i : MvPolynomial (Fin n) F)),
+      ((computedWithin_C _).mul ((ComputedWithin.sum univ fun k _ => ((computedWithin_C _).mul
+        (ComputedWithin.of_isAffineProjection hQall_cw
+          ⟨_, fun i => Or.inr ⟨i, (HahnSeries.C (nodes_tr k) : F⸨X⸩), 0, by simp⟩, rfl⟩)).mono
+        (by omega : 1 + 5 * R ^ 49 + 1 ≤ 5 * R ^ 49 + 2)).mono <| by
+        rw [card_univ, Fintype.card_fin]
+        exact mul_pow_add_le (c := 5) (d := 3) (e := 1) (a := 49) (b := 2) (k := 2) hR6 (by omega)
+          ((Nat.add_le_add_left (by omega : 1 ≤ 2 * d + 1) (d ^ 2)).trans
+            ((show d ^ 2 + (2 * d + 1) = (d + 1) ^ 2 by ring) ▸ Nat.pow_le_pow_left (by omega) 2))
+          (by omega) (by omega) (by norm_num))).mono <|
+        (by
+          have := (by omega : 2 ≤ R).trans (Nat.le_self_pow (n := 53) (by decide) R)
+          omega : 1 + R ^ 53 + 1 ≤ 2 * R ^ 53).trans (six_pow_mul_le (k := 1) hR6 (by norm_num))⟩
     ⟨fun i => X i + C (-b i), fun i => Or.inr ⟨i, 1, -b i, by simp⟩,
       reconstruct_irred_from_mu_prod hc_m hmd hPh_mon hspec_deg hspec_sep hspec_prod
         (fun u => (hμ_props u).1) hΦu_spec⟩).mono
@@ -751,75 +678,61 @@ theorem approximatedWithin_of_dvd {F : Type u} [Field F] [CharZero F] {σ : Type
   have hg_fin0 : g_fin ≠ 0 := fun h0 => hf_fin0 (zero_dvd_iff.mp (h0 ▸ hdvd_fin))
   obtain ⟨c_g, k_irr, hs, _, hk_le, hg_eq, hhs⟩ := exists_prod_irreducible_of_ne_zero hg_fin0
   have hk_d : k_irr ≤ d := hk_le.trans hg_fin_deg
-  choose Q_j hQj_approx hQj_cw using fun j : Fin k_irr => by
-    obtain ⟨hh_irr, _, hh_dvd_g⟩ := hhs j
-    exact border_approx_irred_factor hs_fin hf_fin0 hh_irr
-      ((MvPolynomial.totalDegree_le_of_dvd_of_isDomain hh_dvd_g hg_fin0).trans hg_fin_deg)
-      (hh_dvd_g.trans hdvd_fin)
-  let Q_fin : MvPolynomial (Fin n) F⸨X⸩ :=
-    MvPolynomial.C (HahnSeries.C c_g) * ∏ j : Fin k_irr, Q_j j
-  have hQfin_approx : Approximates Q_fin g_fin :=
-    hg_eq ▸ (approximates_C_scalar c_g).mul (Approximates.prod univ fun j _ => hQj_approx j)
-  have hQfin_cw : ComputedWithin Q_fin (borderFactorCost s d) := by
-    rw [borderFactorCost]
-    generalize hR_eq : s + d + 6 = R
-    have hR6 : 6 ≤ R := by omega
-    refine ((computedWithin_C _).mul (ComputedWithin.prod univ fun j _ =>
-      hR_eq ▸ hQj_cw j)).mono ?_
-    rw [card_univ, Fintype.card_fin]
-    exact (show 1 + (k_irr * (R ^ 76 + 1) + 1) + 1 = k_irr * (R ^ 76 + 1) + 3 by omega) ▸ by
-      simpa only [one_mul] using mul_pow_add_le (c := 1) (d := 1) (e := 3) (a := 76) (b := 1)
-        (k := 3) hR6 (by omega) ((by omega : k_irr ≤ R).trans_eq (pow_one R).symm)
-        (by omega) (by omega) (by norm_num)
-  refine ⟨MvPolynomial.rename x Q_fin, ?_, hQfin_cw.rename x⟩
-  rw [← hren_g, MvPolynomial.rename_eq_aeval, MvPolynomial.rename_eq_aeval]
-  exact hQfin_approx.aeval fun i => by
-    simpa only [Function.comp_apply, MvPolynomial.map_X] using
-      approximates_map_C (X (x i) : MvPolynomial σ F)
+  choose Q_j hQj_approx hQj_cw using fun j : Fin k_irr =>
+    border_approx_irred_factor hs_fin hf_fin0 (hhs j).1
+      ((MvPolynomial.totalDegree_le_of_dvd_of_isDomain (hhs j).2.2 hg_fin0).trans hg_fin_deg)
+      ((hhs j).2.2.trans hdvd_fin)
+  exact ⟨MvPolynomial.rename x (C (HahnSeries.C c_g) * ∏ j : Fin k_irr, Q_j j), by
+      rw [← hren_g, MvPolynomial.rename_eq_aeval, MvPolynomial.rename_eq_aeval]
+      exact (hg_eq ▸ (approximates_C_scalar c_g).mul (Approximates.prod univ fun j _ =>
+        hQj_approx j)).aeval fun i => by
+          simpa only [Function.comp_apply, MvPolynomial.map_X] using
+            approximates_map_C (X (x i) : MvPolynomial σ F),
+    (by
+      rw [borderFactorCost]
+      generalize hR_eq : s + d + 6 = R
+      refine ((computedWithin_C _).mul (ComputedWithin.prod univ fun j _ =>
+        hR_eq ▸ hQj_cw j)).mono ?_
+      rw [card_univ, Fintype.card_fin]
+      exact (show 1 + (k_irr * (R ^ 76 + 1) + 1) + 1 = k_irr * (R ^ 76 + 1) + 3 by omega) ▸ by
+        simpa only [one_mul] using mul_pow_add_le (c := 1) (d := 1) (e := 3) (a := 76) (b := 1)
+          (k := 3) (by omega) (by omega) ((by omega : k_irr ≤ R).trans_eq (pow_one R).symm)
+          (by omega) (by omega) (by norm_num) :
+      ComputedWithin (C (HahnSeries.C c_g) * ∏ j : Fin k_irr, Q_j j)
+        (borderFactorCost s d)).rename x⟩
 
 end BorderClosureMain
 
 section SanityChecks
 
+private lemma computedWithin_X0_sub_X1 :
+    ComputedWithin (MvPolynomial.X 0 - MvPolynomial.X 1 : MvPolynomial (Fin 2) ℚ) 5 :=
+  (show (MvPolynomial.X 0 - MvPolynomial.X 1 : MvPolynomial (Fin 2) ℚ) =
+      MvPolynomial.X 0 + MvPolynomial.C (-1) * MvPolynomial.X 1 by
+    simp only [map_neg, map_one, neg_one_mul, sub_eq_add_neg]).symm ▸
+    ((computedWithin_X 0).add ((computedWithin_C (-1)).mul (computedWithin_X 1))).mono (by omega)
+
 /-- Concrete ground witness: simple factor `g = X 0 - X 1` of `f = (X 0 - X 1) * (X 0 + X 1)` over
 `ℚ`, where `f` is computed within `9` nodes. -/
 private example :
     ApproximatedWithin (MvPolynomial.X 0 - MvPolynomial.X 1 : MvPolynomial (Fin 2) ℚ)
-      (borderFactorCost 9 1) := by
-  let g : MvPolynomial (Fin 2) ℚ := MvPolynomial.X 0 - MvPolynomial.X 1
-  let h : MvPolynomial (Fin 2) ℚ := MvPolynomial.X 0 + MvPolynomial.X 1
-  have hg0 : g ≠ 0 := fun h0 => by
-    have := congrArg (MvPolynomial.eval (![1, 0] : Fin 2 → ℚ)) h0
-    norm_num [g] at this
-  have hh0 : h ≠ 0 := fun h0 => by
-    have := congrArg (MvPolynomial.eval (![1, 0] : Fin 2 → ℚ)) h0
-    norm_num [h] at this
-  have hdeg : g.totalDegree ≤ 1 := by total_degree
-  have hg_cw : ComputedWithin g 5 := by
-    rw [show g = MvPolynomial.X 0 + MvPolynomial.C (-1) * MvPolynomial.X 1 by
-      simp only [g, map_neg, map_one, neg_one_mul, sub_eq_add_neg]]
-    exact ((computedWithin_X 0).add ((computedWithin_C (-1)).mul (computedWithin_X 1))).mono
-      (by omega)
-  have hf : ComputedWithin (g * h) 9 :=
-    (hg_cw.mul ((computedWithin_X 0).add (computedWithin_X 1))).mono (by omega)
-  exact approximatedWithin_of_dvd (mul_ne_zero hg0 hh0) hdeg (dvd_mul_right g h) hf
+      (borderFactorCost 9 1) :=
+  approximatedWithin_of_dvd
+    (mul_ne_zero (fun h0 => by simpa using congrArg (MvPolynomial.eval (![1, 0] : Fin 2 → ℚ)) h0)
+      (fun h0 => by simpa using congrArg (MvPolynomial.eval (![1, 0] : Fin 2 → ℚ)) h0))
+    (by total_degree) (dvd_mul_right _ _)
+    ((computedWithin_X0_sub_X1.mul ((computedWithin_X 0).add (computedWithin_X 1))).mono (by omega))
 
 /-- Concrete multiplicity-`2` ground witness: repeated factor `g = X 0 - X 1` of
 `f = (X 0 - X 1) ^ 2` over `ℚ`, where `f` is computed within `11` nodes. -/
 private example :
     ApproximatedWithin (MvPolynomial.X 0 - MvPolynomial.X 1 : MvPolynomial (Fin 2) ℚ)
-      (borderFactorCost 11 1) := by
-  let g : MvPolynomial (Fin 2) ℚ := MvPolynomial.X 0 - MvPolynomial.X 1
-  have hg0 : g ≠ 0 := fun h0 => by
-    have := congrArg (MvPolynomial.eval (![1, 0] : Fin 2 → ℚ)) h0
-    norm_num [g] at this
-  have hg_cw : ComputedWithin g 5 := by
-    rw [show g = MvPolynomial.X 0 + MvPolynomial.C (-1) * MvPolynomial.X 1 by
-      simp only [g, map_neg, map_one, neg_one_mul, sub_eq_add_neg]]
-    exact ((computedWithin_X 0).add ((computedWithin_C (-1)).mul (computedWithin_X 1))).mono
-      (by omega)
-  exact approximatedWithin_of_dvd (pow_ne_zero 2 hg0) (by total_degree) (dvd_pow_self g two_ne_zero)
-    (sq g ▸ (hg_cw.mul hg_cw).mono (by omega))
+      (borderFactorCost 11 1) :=
+  approximatedWithin_of_dvd
+    (pow_ne_zero 2 fun h0 => by simpa using congrArg (MvPolynomial.eval (![1, 0] : Fin 2 → ℚ)) h0)
+    (by total_degree) (dvd_pow_self _ two_ne_zero)
+    (sq (MvPolynomial.X 0 - MvPolynomial.X 1 : MvPolynomial (Fin 2) ℚ) ▸
+      (computedWithin_X0_sub_X1.mul computedWithin_X0_sub_X1).mono (by omega))
 
 end SanityChecks
 
