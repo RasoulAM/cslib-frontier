@@ -15,25 +15,27 @@ import Mathlib.Tactic.Positivity
 /-!
 # Universal `(L + 1)`-Pseudo-Cube Expected-Error Lower Bound
 
-Establishes the information-theoretic expected `L`-list error lower bound for any concept class
-`L`-DS-shattering a finite set `W` of cardinality at least `2` ([DanielyShalevShwartz2014];
-[BrukhimCarmonDinurMoranYehudayoff2022]; Charikar and Pabst 2023). By placing mass
-`1 - (|W| - 1) / (2 m)` on a base point `w₀ ∈ W` and spreading the remaining mass uniformly over
-`W \ {w₀}`, averaging over the witnessing `(L + 1)`-pseudo-cube and applying Bernoulli's
-inequality (`one_add_mul_le_pow`) yields expected `L`-list error at least
+Original library proof of the information-theoretic expected `L`-list error lower bound for any
+concept class `L`-DS-shattering a finite set `W` of cardinality at least `2`
+([DanielyShalevShwartz2014]; [BrukhimCarmonDinurMoranYehudayoff2022]; [CharikarPabbaraju2023]). By
+placing mass `1 - (|W| - 1) / (2 m)` on a base point `w₀ ∈ W` and spreading the remaining mass
+uniformly over `W \ {w₀}`, averaging over the witnessing `(L + 1)`-pseudo-cube and applying
+Bernoulli's inequality (`one_add_mul_le_pow`) yields expected `L`-list error at least
 `(|W| - 1) / (4 (L + 1) m)`.
 
 ## Main results
 
-- `listPseudoCube_expectedError_lowerBound` (**Theorem 10**): if `ListDSShatters L C W` with
-  `2 ≤ W.card`, `1 ≤ m`, and `W.card - 1 ≤ 2 * m`, then every deterministic `L`-list learner
-  `A` incurs `discreteExpectedListError p A c ≥ (W.card - 1) / (4 * (L + 1) * m)` for some
-  discrete distribution `p : PMF α` with `p.support ⊆ (W : Set α)` and target `c ∈ C`.
+- `listPseudoCube_expectedError_lowerBound`: if `ListDSShatters L C W` with `2 ≤ W.card`, `1 ≤ m`,
+  and `W.card - 1 ≤ 2 * m`, then every deterministic `L`-list learner `A` incurs
+  `discreteExpectedListError p A c ≥ (W.card - 1) / (4 * (L + 1) * m)` for some discrete
+  distribution `p : PMF α` with `p.support ⊆ (W : Set α)` and target `c ∈ C`.
 
 ## References
 
 * [N. Brukhim, D. Carmon, I. Dinur, S. Moran, A. Yehudayoff, *A Characterization of Multiclass
   Learnability*][BrukhimCarmonDinurMoranYehudayoff2022]
+* [M. Charikar, C. Pabbaraju, *A Characterization of List
+  Learnability*][CharikarPabbaraju2023]
 * [A. Daniely, S. Shalev-Shwartz, *Optimal Learners for Multiclass
   Problems*][DanielyShalevShwartz2014]
 -/
@@ -198,11 +200,11 @@ private theorem sum_discreteExpectedListError_ge_unseen {α β : Type*} [Decidab
     mul_nonneg ENNReal.toReal_nonneg (Finset.sum_nonneg fun _ _ =>
       mul_nonneg (Finset.prod_nonneg fun _ _ => ENNReal.toReal_nonneg) (by positivity))
 
-/-- **Theorem 10 (Universal `(L + 1)`-Pseudo-Cube Expected-Error Lower Bound):** If `C`
-`L`-DS-shatters a finite set `W` with `2 ≤ W.card`, then for every `m ≥ 1` with
-`W.card - 1 ≤ 2 * m` and every deterministic `L`-list learner `A`, there exist a discrete
-probability distribution `p : PMF α` with `p.support ⊆ (W : Set α)` and a target `c ∈ C` with
-expected `L`-list error at least `(W.card - 1) / (4 (L + 1) m)`. -/
+/-- **Universal `(L + 1)`-Pseudo-Cube Expected-Error Lower Bound:** If `C` `L`-DS-shatters a
+finite set `W` with `2 ≤ W.card`, then for every `m ≥ 1` with `W.card - 1 ≤ 2 * m` and every
+deterministic `L`-list learner `A`, there exist a discrete probability distribution `p : PMF α`
+with `p.support ⊆ (W : Set α)` and a target `c ∈ C` with expected `L`-list error at least
+`(W.card - 1) / (4 (L + 1) m)`. -/
 theorem listPseudoCube_expectedError_lowerBound {α β : Type*} {L m : ℕ}
     {C : ConceptClass α β} {W : Finset α} (hW : ListDSShatters L C W) (hW2 : 2 ≤ W.card)
     (hm1 : 1 ≤ m) (hmd : W.card - 1 ≤ 2 * m)

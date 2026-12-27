@@ -21,24 +21,27 @@ import Mathlib.LinearAlgebra.Quotient.Basic
 /-!
 # Sharp `L`-List One-Inclusion Hypergraph Excess Bound
 
-Resolves the Daniely–Shalev-Shwartz one-inclusion hypergraph density conjecture
-[DanielyShalevShwartz2014] for all list sizes `L ≥ 1` and arbitrary label spaces `β` with sharp
-constant `d`: quotienting `ℚ ^ C` by the constant subspace `ℚ · 1` and double-counting
-Vandermonde-junta basis supports yields `listOneInclusionExcess L C ≤ d * (C.card - 1)`.
+Original library proof resolving the Daniely-Shalev-Shwartz one-inclusion hypergraph density
+conjecture [DanielyShalevShwartz2014] for all list sizes `L ≥ 1` ([CharikarPabbaraju2023]) and
+arbitrary label spaces `β` with sharp constant `d`: quotienting `ℚ ^ C` by the constant subspace
+`ℚ · 1` and double-counting Vandermonde-junta basis supports yields
+`listOneInclusionExcess L C ≤ d * (C.card - 1)`.
 
 ## Main results
 
-- `listOneInclusionExcess_le` (**Theorem 4**): for every finite class `C : Finset (ι → β)` with
+- `listOneInclusionExcess_le`: for every finite class `C : Finset (ι → β)` with
   `HasListDSDimLe L d (↑C)` (`L ≥ 1`), `listOneInclusionExcess L C ≤ d * (C.card - 1)`.
 
 ## References
 
 * [N. Brukhim, D. Carmon, I. Dinur, S. Moran, A. Yehudayoff, *A Characterization of Multiclass
   Learnability*][BrukhimCarmonDinurMoranYehudayoff2022]
+* [M. Charikar, C. Pabbaraju, *A Characterization of List
+  Learnability*][CharikarPabbaraju2023]
 * [A. Daniely, S. Shalev-Shwartz, *Optimal Learners for Multiclass
   Problems*][DanielyShalevShwartz2014]
 * [D. Haussler, *Sphere Packing Numbers for Subsets of the Boolean `n`-Cube with Bounded
-  Vapnik–Chervonenkis Dimension*][Haussler1995]
+  Vapnik-Chervonenkis Dimension*][Haussler1995]
 -/
 
 public section
@@ -237,7 +240,7 @@ private theorem finrank_quot_coordSpan_le {ι β : Type*} [Fintype ι] [Decidabl
     exact hmem_pi (M₁.mkQ x) (by rw [hBq_span]; trivial)
   simpa only [Fintype.card_coe] using finrank_le_card_of_span_range_eq_top g hspanQ
 
-/-- **Theorem 4 (Exact `L`-List One-Inclusion Hypergraph Excess Bound):** For every finite class
+/-- **Exact `L`-List One-Inclusion Hypergraph Excess Bound:** For every finite class
 `C : Finset (ι → β)` with `HasListDSDimLe L d (↑C)` (`L ≥ 1`),
 `listOneInclusionExcess L C ≤ d * (C.card - 1)`. -/
 theorem listOneInclusionExcess_le {ι β : Type*} [Fintype ι]

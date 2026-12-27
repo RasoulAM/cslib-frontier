@@ -16,35 +16,36 @@ import Mathlib.Tactic.Ring
 /-!
 # List Sample Compression Bounds on List-DS Dimension
 
-Establishes universal alphabet-free upper bounds on the `L`-list Daniely–Shalev-Shwartz (DS)
-dimension ([DanielyShalevShwartz2014]; [BrukhimCarmonDinurMoranYehudayoff2022]; Charikar and
-Pabst 2023) of concept classes admitting unordered or unlabeled `L'`-list sample compression
-schemes, generalizing the Floyd–Warmuth bound [FloydWarmuth1995] to arbitrary (possibly infinite)
-label spaces and list hypotheses, together with a sharp size-1 `L`-list compression witness
-attaining `DS_L = L + 1`.
+Original library development establishing universal alphabet-free upper bounds on the `L`-list
+Daniely-Shalev-Shwartz (DS) dimension ([DanielyShalevShwartz2014];
+[BrukhimCarmonDinurMoranYehudayoff2022]; [CharikarPabbaraju2023]) of concept classes admitting
+unordered or unlabeled `L'`-list sample compression schemes, generalizing the Floyd-Warmuth bound
+[FloydWarmuth1995] to arbitrary (possibly infinite) label spaces and list hypotheses, together
+with a sharp size-1 `L`-list compression witness attaining `DS_L = L + 1`.
 
 ## Main results
 
-- `listPseudoCube_fiber_slicing` (**Theorem 11**): fiber-slicing inequality
+- `listPseudoCube_fiber_slicing`: fiber-slicing inequality
   `|P|_S| * (L + 1) ^ (|ι| - |S|) ≤ |P|` for every `(L + 1)`-pseudo-cube `P` and subset `S ⊆ ι`.
-- `listCompression_ds_bound` (**Theorem 12**): universal alphabet-free unordered `(L', k, B)`-list
-  compression bound on `L`-DS-shattered sets.
-- `unlabeledListCompression_ds_bound` (**Theorem 13**): universal unlabeled `(L', k, B)`-list
-  compression bound on `L`-DS-shattered sets.
-- `dsDim_le_of_unlabeledCompression` (**Corollary 14**) and
-  `dsDim_le_of_unlabeledListCompression`: generalized Floyd–Warmuth theorem showing that an
-  unlabeled single-label size-`k` compression scheme with zero side information forces
-  `dsDim C ≤ k` over arbitrary label spaces.
-- `cyclicShift_listCompression_sharpness` (**Theorem 15**): explicit size-1 `L`-list compression
-  witness on `Fin (L + 1) → Fin (L + 1)` attaining `DS_L = L + 1`.
+- `listCompression_ds_bound`: universal alphabet-free unordered `(L', k, B)`-list compression
+  bound on `L`-DS-shattered sets.
+- `unlabeledListCompression_ds_bound`: universal unlabeled `(L', k, B)`-list compression bound on
+  `L`-DS-shattered sets.
+- `dsDim_le_of_unlabeledCompression` and `dsDim_le_of_unlabeledListCompression`: generalized
+  Floyd-Warmuth theorem showing that an unlabeled single-label size-`k` compression scheme with
+  zero side information forces `dsDim C ≤ k` over arbitrary label spaces.
+- `cyclicShift_listCompression_sharpness`: explicit size-1 `L`-list compression witness on
+  `Fin (L + 1) → Fin (L + 1)` attaining `DS_L = L + 1`.
 
 ## References
 
 * [N. Brukhim, D. Carmon, I. Dinur, S. Moran, A. Yehudayoff, *A Characterization of Multiclass
   Learnability*][BrukhimCarmonDinurMoranYehudayoff2022]
+* [M. Charikar, C. Pabbaraju, *A Characterization of List
+  Learnability*][CharikarPabbaraju2023]
 * [A. Daniely, S. Shalev-Shwartz, *Optimal Learners for Multiclass
   Problems*][DanielyShalevShwartz2014]
-* [S. Floyd, M. K. Warmuth, *Sample Compression, Learnability, and the Vapnik–Chervonenkis
+* [S. Floyd, M. K. Warmuth, *Sample Compression, Learnability, and the Vapnik-Chervonenkis
   Dimension*][FloydWarmuth1995]
 -/
 
@@ -63,8 +64,8 @@ private theorem injOn_restrict_compl {ι β : Type*} [Fintype ι] [DecidableEq �
     · exact (congrFun ((hσ f₁ hf₁).trans (hσ f₂ hf₂).symm) ⟨i, hiS⟩)
     · exact congrFun hEq ⟨i, Finset.mem_compl.mpr hiS⟩
 
-/-- **Theorem 11 (Fiber-Slicing Inequality for `(L + 1)`-Pseudo-Cubes):** For every finite `ι`,
-arbitrary `β`, `(L + 1)`-pseudo-cube `P : Finset (ι → β)`, and subset `S : Finset ι`,
+/-- **Fiber-Slicing Inequality for `(L + 1)`-Pseudo-Cubes:** For every finite `ι`, arbitrary `β`,
+`(L + 1)`-pseudo-cube `P : Finset (ι → β)`, and subset `S : Finset ι`,
 `|P.image (fun f (x : S) => f x.val)| * (L + 1) ^ (Fintype.card ι - S.card) ≤ P.card`. -/
 theorem listPseudoCube_fiber_slicing {ι β : Type*} [Fintype ι] [DecidableEq β]
     {L : ℕ} (P : Finset (ι → β)) (hP : IsListPseudoCube L P) (S : Finset ι) :
@@ -182,9 +183,9 @@ private theorem exists_restrict_subset {α : Type*} [DecidableEq α] {W S₀ : F
   exact ⟨S, hlift, (Finset.card_image_of_injective S Subtype.val_injective).symm.trans
     (congrArg Finset.card hlift)⟩
 
-/-- **Theorem 12 (Universal Alphabet-Free `L'`-List Sample Compression Bound on `DS_L`):**
-If `C : ConceptClass α β` admits an unordered `(L', k, B)`-list sample compression scheme and
-`C` `L`-DS-shatters `W`, then
+/-- **Universal Alphabet-Free `L'`-List Sample Compression Bound on `DS_L`:** If
+`C : ConceptClass α β` admits an unordered `(L', k, B)`-list sample compression scheme and `C`
+`L`-DS-shatters `W`, then
 `(L + 1) ^ W.card ≤ B * ∑_{r ≤ k} C(W.card, r) * (L') ^ (W.card - r) * (L + 1) ^ r`. -/
 theorem listCompression_ds_bound {α β : Type*} [DecidableEq α] [DecidableEq β]
     {C : ConceptClass α β} {L' L k B : ℕ}
@@ -226,8 +227,8 @@ theorem listCompression_ds_bound {α β : Type*} [DecidableEq α] [DecidableEq �
           sum_ring [Finset.sum_product, Fintype.card_fin]
     _ = _ := by rw [hsum_subK]
 
-/-- **Theorem 13 (Universal Unlabeled `L'`-List Compression Bound on `DS_L`):** If `C` admits an
-unlabeled `(L', k, B)`-list sample compression scheme and `L`-DS-shatters `W`, then
+/-- **Universal Unlabeled `L'`-List Compression Bound on `DS_L`:** If `C` admits an unlabeled
+`(L', k, B)`-list sample compression scheme and `L`-DS-shatters `W`, then
 `(L + 1) ^ W.card ≤ B * L' ^ W.card * ∑_{r ≤ k} C(W.card, r)`. -/
 theorem unlabeledListCompression_ds_bound {α β : Type*} {C : ConceptClass α β} {L' L k B : ℕ}
     (κ : UnlabeledListCompressionScheme C L' k B)
@@ -271,10 +272,9 @@ theorem unlabeledListCompression_ds_bound {α β : Type*} {C : ConceptClass α �
           rw [hsubK_card]
           ring
 
-/-- **Corollary 14 (Generalized Floyd–Warmuth Theorem for Infinite-Label DS Dimension):**
-Every concept class `C : ConceptClass α β` admitting an unlabeled single-label size-`k`
-compression scheme with zero side information (`L' = 1, B = 1`) satisfies
-`HasListDSDimLe 1 k C` [FloydWarmuth1995]. -/
+/-- **Generalized Floyd-Warmuth Theorem for Infinite-Label DS Dimension:** Every concept class
+`C : ConceptClass α β` admitting an unlabeled single-label size-`k` compression scheme with zero
+side information (`L' = 1, B = 1`) satisfies `HasListDSDimLe 1 k C` [FloydWarmuth1995]. -/
 theorem dsDim_le_of_unlabeledCompression {α β : Type*} {C : ConceptClass α β} {k : ℕ}
     (κ : UnlabeledListCompressionScheme C 1 k 1) :
     HasListDSDimLe 1 k C := fun W hW => by
@@ -284,8 +284,8 @@ theorem dsDim_le_of_unlabeledCompression {α β : Type*} {C : ConceptClass α β
   have hlt := sum_range_choose_lt_two_pow (by omega : k < W.card)
   omega
 
-/-- Canonical `dsDim` form of Corollary 14: an unlabeled single-label size-`k` compression scheme
-with zero side information forces `dsDim C ≤ k` [FloydWarmuth1995]. -/
+/-- Canonical `dsDim` form of `dsDim_le_of_unlabeledCompression`: an unlabeled single-label
+size-`k` compression scheme with zero side information forces `dsDim C ≤ k` [FloydWarmuth1995]. -/
 theorem dsDim_le_of_unlabeledListCompression {α β : Type*} {C : ConceptClass α β} {k : ℕ}
     (κ : UnlabeledListCompressionScheme C 1 k 1) :
     dsDim C ≤ k :=
@@ -345,9 +345,9 @@ private theorem cyclicShift_forbid_exists (L : ℕ) {U : Finset (Fin (L + 1))} (
       exact fun hEq => hlt
         (lt_of_le_of_ne (Finset.min'_le Uy j (Finset.mem_filter.mpr ⟨hjU, hEq⟩)) (Ne.symm hjt))
 
-/-- **Theorem 15 (Explicit Size-1 `L`-List Compression Witness Attaining `DS_L = L + 1`):**
-For every `L ≥ 1`, the full `(L + 1)`-cube on `Fin (L + 1)` both `L`-DS-shatters `Finset.univ`
-and admits an explicit deterministic zero-side-information size-1 `L`-list compression scheme. -/
+/-- **Explicit Size-1 `L`-List Compression Witness Attaining `DS_L = L + 1`:** For every `L ≥ 1`,
+the full `(L + 1)`-cube on `Fin (L + 1)` both `L`-DS-shatters `Finset.univ` and admits an
+explicit deterministic zero-side-information size-1 `L`-list compression scheme. -/
 theorem cyclicShift_listCompression_sharpness (L : ℕ) (hL : 1 ≤ L) :
     ListDSShatters L (Set.univ : ConceptClass (Fin (L + 1)) (Fin (L + 1))) Finset.univ ∧
     Nonempty (UnorderedListCompressionScheme

@@ -19,10 +19,10 @@ import Mathlib.LinearAlgebra.Vandermonde
 /-!
 # Vandermonde Zero-Marginal Duality for List-DS Dimension
 
-Proves the Vandermonde zero-marginal vanishing theorem over any field `K` and arbitrary label
-type `β`, and derives the Vandermonde-junta spanning theorem (`span_vjGen_eq_top`) that drives
-both the exact non-uniform Sauer–Shelah–DS growth bound and the sharp `L`-list one-inclusion
-hypergraph excess bound.
+Original library development proving the Vandermonde zero-marginal vanishing theorem over any
+field `K` and arbitrary label type `β`, and deriving the Vandermonde-junta spanning theorem
+(`span_vjGen_eq_top`) that drives both the exact non-uniform Sauer-Shelah-DS growth bound and the
+sharp `L`-list one-inclusion hypergraph excess bound.
 
 ## Main definitions
 
@@ -31,10 +31,9 @@ hypergraph excess bound.
 
 ## Main results
 
-- `zero_vandermonde_marginals_eq_zero` (**Theorem 1**): over any field `K`, if
-  `HasListDSDimLe L d (↑C)` (`L ≥ 1`) and `ψ : β → K` is injective on `activeLabels C`, then any
-  weight `w : C → K` whose degree-`(≤ d, < L)` Vandermonde-junta marginals vanish must satisfy
-  `w = 0`.
+- `zero_vandermonde_marginals_eq_zero`: over any field `K`, if `HasListDSDimLe L d (↑C)`
+  (`L ≥ 1`) and `ψ : β → K` is injective on `activeLabels C`, then any weight `w : C → K` whose
+  degree-`(≤ d, < L)` Vandermonde-junta marginals vanish must satisfy `w = 0`.
 - `span_vjGen_eq_top`: the degree-`(≤ d, < L)` Vandermonde-junta generators span `C → K`.
 - `vandermonde_span_of_inj`: finite Vandermonde polynomial interpolation over any field `K`.
 -/
@@ -244,10 +243,10 @@ private theorem zero_vandermonde_marginals_aux {K : Type*} [Field K] {β : Type*
       rw [Finset.card_univ, hcard] at hle
       exact hmd hle
 
-/-- **Theorem 1 (Vandermonde Zero-Marginal Vanishing Theorem):** Over any field `K` and arbitrary
-label type `β`, if `C : Finset (ι → β)` satisfies `HasListDSDimLe L d (↑C)` (`L ≥ 1`) and
-`ψ : β → K` is injective on `activeLabels C`, then any weight `w : C → K` whose
-degree-`(≤ d, < L)` Vandermonde-junta marginals all vanish must satisfy `w = 0`. -/
+/-- **Vandermonde Zero-Marginal Vanishing Theorem:** Over any field `K` and arbitrary label type
+`β`, if `C : Finset (ι → β)` satisfies `HasListDSDimLe L d (↑C)` (`L ≥ 1`) and `ψ : β → K` is
+injective on `activeLabels C`, then any weight `w : C → K` whose degree-`(≤ d, < L)`
+Vandermonde-junta marginals all vanish must satisfy `w = 0`. -/
 theorem zero_vandermonde_marginals_eq_zero {K : Type*} [Field K] {ι β : Type*}
     [Fintype ι] [DecidableEq ι] [DecidableEq β]
     {L d : ℕ} (hL : 1 ≤ L) {C : Finset (ι → β)} (hC : HasListDSDimLe L d (↑C : ConceptClass ι β))
