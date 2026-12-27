@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 public import CslibFrontier.Algorithms.LinearAlgebra.BareissElimination
+meta import CslibFrontier.Algorithms.LinearAlgebra.BareissElimination
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
 public import CslibFrontier.Computability.PolyTime.LinearAlgebra.RationalElimination
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Bareiss
@@ -15,7 +16,8 @@ public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Bareiss
 /-!
 # Tests for Bareiss–Jordan rational elimination and polynomial-time certificates
 
-Kernel-checked examples (using `rfl` and `decide`, without `native_decide`) exercising:
+Kernel-checked examples (using `rfl` and `decide`, without `native_decide`) and compiled `#guard`
+checks exercising:
 1. Full-rank fractional systems (`clearDenoms`, `ratRref`, `ratRank`, `ratSolve`).
 2. Rank-deficient `2 × 3` and overdetermined `3 × 2` rational matrices, verifying row bases,
    kernel bases, `IsReducedRowEchelon`, `rationalElim_spec`, `rationalElim_entry_bounds`.
@@ -23,7 +25,12 @@ Kernel-checked examples (using `rfl` and `decide`, without `native_decide`) exer
    and ragged/malformed tables (`rationalElim_wellFormed`).
 4. Direct strict-`module` instantiation of `ComputableInPolyTime` certificates from
    `RationalElimination.lean` and `PolyTime/Rat.lean`.
+5. Array-backed `@[csimp]` implementations (`clearDenomsImpl`, `bareissStepImpl`,
+   `bareissElimColsImpl`, `rationalElimImpl`, `augmentRatTableImpl`, `ratSolveImpl`) across
+   `1 × 1`, negative-pivot, singular, rectangular, ragged, higher-order, and `220 × 220` inputs.
 -/
+
+set_option linter.hashCommand false
 
 namespace CslibFrontierTests.BareissElimination
 
@@ -206,6 +213,77 @@ example :
       ComputableInPolyTime (fun p : ℚ × ℚ => p.1 * p.2) (encProd encRat encRat) encRat ∧
       ComputableInPolyTime (fun p : ℚ × ℚ => p.1 / p.2) (encProd encRat encRat) encRat :=
   ⟨ComputableInPolyTime.rat_add, ComputableInPolyTime.rat_mul, ComputableInPolyTime.rat_div⟩
+
+/-! ### 7. Array-backed `@[csimp]` implementations: edge cases and compiled runtime witnesses -/
+
+private def mat1x1Neg : RatTable := ⟨1, 1, [[mkRat (-3) 4]]⟩
+private def mat1x1Zero : RatTable := ⟨1, 1, [[0]]⟩
+private def matNeg3x3 : RatTable :=
+  ⟨3, 3, [[(-2 : ℚ), 1, -3], [4, -5, 1], [-2, 4, -8]]⟩
+private def intRaggedOverwide : IntTable := ⟨2, 2, [[0, 0, 5], [0, 0]]⟩
+private def intRaggedZero : IntTable := ⟨2, 2, []⟩
+
+example :
+    rationalElimImpl mat1x1Neg = rationalElim mat1x1Neg ∧
+      rationalElimImpl mat1x1Zero = rationalElim mat1x1Zero ∧
+      rationalElimImpl matNeg3x3 = rationalElim matNeg3x3 ∧
+      rationalElimImpl matEmptyRows = rationalElim matEmptyRows ∧
+      rationalElimImpl matEmptyCols = rationalElim matEmptyCols ∧
+      rationalElimImpl matRagged = rationalElim matRagged ∧
+      ratRank mat1x1Neg = 1 ∧
+      (ratRref mat1x1Neg).rows = [[(1 : ℚ)]] ∧
+      ratRank mat1x1Zero = 0 ∧
+      ratRank matNeg3x3 = 3 ∧
+      (ratRref matNeg3x3).rows = [[(1 : ℚ), 0, 0], [0, 1, 0], [0, 0, 1]] := by
+  rw [← rationalElim_eq_rationalElimImpl]
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  decide
+
+example :
+    bareissElimColsImpl intRaggedOverwide 3 = bareissElimCols intRaggedOverwide 3 ∧
+      bareissElimColsImpl intRaggedZero 2 = bareissElimCols intRaggedZero 2 ∧
+      (bareissElimCols intRaggedOverwide 3).pivotCols = [2] ∧
+      (bareissElimCols intRaggedOverwide 3).table.rows = [[0, 0], [0, 0]] ∧
+      (bareissElimCols intRaggedZero 2).table = intRaggedZero ∧
+      bareissStepImpl (bareissInit intRaggedOverwide) 2 =
+        bareissStep (bareissInit intRaggedOverwide) 2 ∧
+      clearDenomsImpl matRagged = clearDenoms matRagged ∧
+      augmentRatTableImpl matNeg3x3 [(-1 : ℚ), 2, -3] =
+        augmentRatTable matNeg3x3 [(-1 : ℚ), 2, -3] ∧
+      ratSolveImpl sysUnder2x3 = ratSolve sysUnder2x3 ∧
+      ratSolveImpl sysInconsistent = ratSolve sysInconsistent := by
+  rw [← bareissElimCols_eq_bareissElimColsImpl, ← bareissStep_eq_bareissStepImpl,
+    ← clearDenoms_eq_clearDenomsImpl, ← augmentRatTable_eq_augmentRatTableImpl,
+    ← ratSolve_eq_ratSolveImpl]
+  refine ⟨rfl, rfl, by decide, by decide, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private def mkBidiagRat (n : ℕ) : RatTable :=
+  ⟨n, n, (List.range n).map fun i =>
+    (List.range n).map fun j => if i == j then (2 : ℚ) else if j == i + 1 then 1 else 0⟩
+
+private def mkDenseRat (n : ℕ) : RatTable :=
+  ⟨n, n, (List.range n).map fun i =>
+    (List.range n).map fun j => ((i + 1) * (j + 2) % 13 + (if i == j then 17 else 0) : ℚ)⟩
+
+#guard rationalElim mat1x1Neg == rationalElimImpl mat1x1Neg
+#guard rationalElim matNeg3x3 == rationalElimImpl matNeg3x3
+#guard rationalElim matEmptyRows == rationalElimImpl matEmptyRows
+#guard rationalElim matEmptyCols == rationalElimImpl matEmptyCols
+#guard rationalElim matZero2x3 == rationalElimImpl matZero2x3
+#guard rationalElim matRank1_2x3 == rationalElimImpl matRank1_2x3
+#guard rationalElim matOver3x2 == rationalElimImpl matOver3x2
+#guard rationalElim matRagged == rationalElimImpl matRagged
+#guard bareissElimCols intRaggedOverwide 3 == bareissElimColsImpl intRaggedOverwide 3
+#guard bareissElimCols intRaggedZero 2 == bareissElimColsImpl intRaggedZero 2
+#guard ([matEmptyRows, matEmptyCols, mat1x1Neg, matNeg3x3, matRank1_2x3, matOver3x2].map
+  ratRank) == [0, 0, 1, 3, 1, 2]
+#guard ((List.range 3).foldl bareissStep (bareissInit (clearDenoms matNeg3x3))).pivotCols ==
+  [0, 1, 2]
+#guard (rationalElim (mkBidiagRat 220)).rank == 220
+#guard (ratSolve ⟨mkBidiagRat 220,
+  (List.range 220).map fun i => if i + 1 == 220 then (2 : ℚ) else 3⟩).solution ==
+  some (List.replicate 220 (1 : ℚ))
+#guard (rationalElim (mkDenseRat 80)).rank == 80
 
 public section
 

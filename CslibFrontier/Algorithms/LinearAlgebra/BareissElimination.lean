@@ -41,12 +41,15 @@ equivalent to the minor-scaled Bareiss–Jordan matrix `Matrix.bareissMatrix` fr
 
 * `IntTable`, `RatTable`, `BareissState`, `RationalElimResult`, `LinearSystemInput`,
   `LinearSolveResult`: explicit row-major matrix and elimination records.
-* `clearDenoms`: clears row denominators of a `RatTable` to produce an exact `IntTable`.
-* `bareissStep`, `bareissElimCols`, `bareissElim`: column-by-column fraction-free Bareiss–Jordan
-  integer elimination.
-* `rationalElim`, `ratRref`, `ratRank`, `ratRowBasis`, `ratKernelBasis`, `ratSolve`: rational
-  reduced row echelon form, exact rank, linearly independent row and kernel bases, and canonical
-  linear system solving with certified inconsistency.
+* `clearDenoms`, `clearDenomsImpl`: clears row denominators of a `RatTable` to produce an exact
+  `IntTable`, with a linear-pass `@[csimp]` implementation.
+* `bareissStep`, `bareissStepImpl`, `bareissElimCols`, `bareissElimColsImpl`, `bareissElim`:
+  column-by-column fraction-free Bareiss–Jordan integer elimination, with array-backed `@[csimp]`
+  implementations.
+* `rationalElim`, `rationalElimImpl`, `ratRref`, `ratRank`, `ratRowBasis`, `ratKernelBasis`,
+  `augmentRatTable`, `augmentRatTableImpl`, `ratSolve`, `ratSolveImpl`: rational reduced row
+  echelon form, exact rank, linearly independent row and kernel bases, and canonical linear system
+  solving with certified inconsistency and array-backed `@[csimp]` implementations.
 * `stageEntryBound`: uniform Hadamard/factorial bound on intermediate integer entries and output
   rational numerators and denominators.
 
@@ -63,6 +66,10 @@ equivalent to the minor-scaled Bareiss–Jordan matrix `Matrix.bareissMatrix` fr
 * `bareissInv_entry_bound`, `size_stageEntryBound_le`, `rationalElim_entry_bounds`,
   `ratSolve_entry_bounds`: polynomial Hadamard/factorial entry magnitude and `Nat.size`
   bit-length bounds for all intermediate states and rational outputs.
+* `clearDenoms_eq_clearDenomsImpl`, `bareissStep_eq_bareissStepImpl`,
+  `bareissElimCols_eq_bareissElimColsImpl`, `rationalElim_eq_rationalElimImpl`,
+  `augmentRatTable_eq_augmentRatTableImpl`, `ratSolve_eq_ratSolveImpl`: unconditional `@[csimp]`
+  equivalences linking the list specifications to their array-backed runtime implementations.
 -/
 
 public section
@@ -148,6 +155,63 @@ deriving instance DecidableEq for BareissState, RationalElimResult, LinearSystem
 `IntTable` of identical dimensions. -/
 @[expose] def clearDenoms (M : RatTable) : IntTable :=
   ⟨M.numRows, M.numCols, (List.range M.numRows).map fun i => clearRow (normalizedRatRow M i)⟩
+
+/-- Truncate or zero-pad a row list to exact length `n` in one linear pass. -/
+private def padRow {α : Type*} [Zero α] (n : ℕ) (r : List α) : List α :=
+  let t := r.take n
+  t ++ List.replicate (n - t.length) 0
+
+private theorem padRow_eq_map_range {α : Type*} [Zero α] (n : ℕ) (r : List α) :
+    padRow n r = (List.range n).map fun j => r.getD j 0 := by
+  refine List.ext_getElem (by
+    simp only [padRow, List.length_append, List.length_take, List.length_replicate,
+      List.length_map, List.length_range]
+    omega) fun j _ hj => ?_
+  simp only [padRow, List.getElem_map, List.getElem_range]
+  by_cases hjt : j < (r.take n).length
+  · rw [List.getElem_append_left hjt, List.getElem_take,
+      List.getD_eq_getElem _ _ (by simp only [List.length_take] at hjt; omega)]
+  · rw [List.getElem_append_right (Nat.le_of_not_lt hjt), List.getElem_replicate,
+      List.getD_eq_default _ _ (by
+        simp only [List.length_take, List.length_map, List.length_range] at hjt hj; omega)]
+
+private theorem clearRow_replicate_zero (n : ℕ) :
+    clearRow (List.replicate n (0 : ℚ)) = List.replicate n 0 := by
+  simp only [clearRow, List.map_replicate, Rat.num_zero, zero_mul]
+
+/-- Linear-pass compiled implementation of `clearDenoms`, walking `M.rows` directly without
+repeated linked-list indexing. -/
+def clearDenomsImpl (M : RatTable) : IntTable :=
+  let t := (M.rows.take M.numRows).map fun r => clearRow (padRow M.numCols r)
+  ⟨M.numRows, M.numCols, t ++ List.replicate (M.numRows - t.length) (List.replicate M.numCols 0)⟩
+
+/-- Proved compiler replacement of `clearDenoms` by `clearDenomsImpl`. -/
+@[csimp] theorem clearDenoms_eq_clearDenomsImpl : @clearDenoms = @clearDenomsImpl := by
+  funext M
+  simp only [clearDenoms, clearDenomsImpl]
+  congr 1
+  refine List.ext_getElem (by
+    simp only [List.length_map, List.length_range, List.length_append, List.length_take,
+      List.length_replicate]
+    omega) fun i hi _ => ?_
+  simp only [List.getElem_map, List.getElem_range, normalizedRatRow]
+  by_cases hit : i < ((M.rows.take M.numRows).map fun r => clearRow (padRow M.numCols r)).length
+  · have hi_rows : i < M.rows.length := by
+      simp only [List.length_map, List.length_take] at hit; omega
+    rw [List.getElem_append_left hit, List.getElem_map, List.getElem_take]
+    congr 1
+    rw [padRow_eq_map_range]
+    refine List.map_congr_left fun j _ => ?_
+    simp only [Cslib.RowTable.entry, List.getD_eq_getElem _ _ hi_rows]
+  · have hi_ge : M.rows.length ≤ i := by
+      simp only [List.length_map, List.length_take, List.length_range] at hit hi; omega
+    rw [List.getElem_append_right (Nat.le_of_not_lt hit), List.getElem_replicate,
+      ← clearRow_replicate_zero M.numCols]
+    congr 1
+    refine List.ext_getElem (by
+      simp only [List.length_map, List.length_range, List.length_replicate]) fun j _ _ => ?_
+    simp only [List.getElem_map, List.getElem_replicate,
+      Cslib.RowTable.entry, List.getD_eq_default _ _ hi_ge, List.getD_nil]
 
 /-- Per-row positive integer multiplier produced by `clearDenoms M`. -/
 def rowMultiplier (M : RatTable) (i : Fin M.numRows) : ℕ :=
@@ -243,6 +307,259 @@ theorem clearDenoms_abs_le (M : RatTable) {b : ℕ}
       pivotRows := st.pivotRows ++ [p]
       pivotCols := st.pivotCols ++ [c] }
 
+/-- Entry lookup in a row-major `Array (Array ℤ)`, defaulting to `0` out of bounds. -/
+private def matEntry (mat : Array (Array ℤ)) (r c : ℕ) : ℤ :=
+  (mat.getD r #[]).getD c 0
+
+/-- Convert the first `T.numRows` rows of an `IntTable` into an `Array (Array ℤ)`. -/
+private def tableToMat (T : IntTable) : Array (Array ℤ) :=
+  (T.rows.take T.numRows).toArray.map List.toArray
+
+private theorem matEntry_tableToMat (T : IntTable) {r : ℕ} (hr : r < T.numRows) (c : ℕ) :
+    matEntry (tableToMat T) r c = T.entry r c := by
+  simp only [matEntry, tableToMat, Cslib.RowTable.entry, Array.getD_eq_getD_getElem?,
+    Array.getElem?_map, List.getElem?_toArray, List.getElem?_take, ite_eq_left hr]
+  cases h : T.rows[r]? with
+  | none =>
+    simp only [Option.map_none, Option.getD_none, Array.getElem?_empty,
+      List.getD_eq_getElem?_getD, h, List.getElem?_nil]
+  | some row =>
+    simp only [Option.map_some, Option.getD_some, List.getElem?_toArray,
+      List.getD_eq_getElem?_getD, h]
+
+/-- Build a boolean membership array of size `m` marking every index `< m` appearing in `idxs`. -/
+private def markRows (m : ℕ) (idxs : List ℕ) : Array Bool :=
+  idxs.foldl (fun a r => a.setIfInBounds r true) (Array.replicate m false)
+
+private theorem markRows_foldl_spec (idxs : List ℕ) :
+    ∀ a : Array Bool,
+      (idxs.foldl (fun acc r => acc.setIfInBounds r true) a).size = a.size ∧
+      ∀ r < a.size,
+        (idxs.foldl (fun acc r => acc.setIfInBounds r true) a).getD r false =
+          (a.getD r false || idxs.contains r) := by
+  induction idxs with
+  | nil =>
+    intro a
+    exact ⟨rfl, fun r _ => by simp only [List.foldl_nil, List.contains_nil, Bool.or_false]⟩
+  | cons x xs ih =>
+    intro a
+    simp only [List.foldl_cons]
+    obtain ⟨hsz, hget⟩ := ih (a.setIfInBounds x true)
+    refine ⟨hsz.trans Array.size_setIfInBounds, fun r hr => ?_⟩
+    rw [hget r (by rw [Array.size_setIfInBounds]; exact hr)]
+    rw [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds, List.contains_cons]
+    by_cases hxr : x = r
+    · subst hxr
+      rw [ite_eq_left rfl, ite_eq_left hr, Option.getD_some, Bool.true_or,
+        beq_self_eq_true, Bool.true_or, Bool.or_true]
+    · rw [ite_eq_right hxr, ← Array.getD_eq_getD_getElem?, beq_false_of_ne (Ne.symm hxr),
+        Bool.false_or]
+
+private theorem getD_markRows (m : ℕ) (idxs : List ℕ) {r : ℕ} (hr : r < m) :
+    (markRows m idxs).getD r false = idxs.contains r := by
+  have h := (markRows_foldl_spec idxs (Array.replicate m false)).2 r
+    (by rw [Array.size_replicate]; exact hr)
+  rw [markRows, h, Array.getD_eq_getD_getElem?, Array.getElem?_replicate, ite_eq_left hr,
+    Option.getD_some, Bool.false_or]
+
+/-- Scan rows `r, r + 1, ..., m - 1` for the first unpivoted row with `entry r ≠ 0`. -/
+private def findPivotRowByGo (entry : ℕ → ℤ) (usedRow : Array Bool) (m r : ℕ) : Option ℕ :=
+  if _ : r < m then
+    if !usedRow.getD r false && entry r != 0 then
+      some r
+    else
+      findPivotRowByGo entry usedRow m (r + 1)
+  else
+    none
+termination_by m - r
+
+private theorem findPivotRowByGo_eq_find?_range' (entry : ℕ → ℤ)
+    (usedRow : Array Bool) {m : ℕ} (p : ℕ → Bool)
+    (hp : ∀ r < m, (!usedRow.getD r false && entry r != 0) = p r) :
+    ∀ d r, r + d = m → findPivotRowByGo entry usedRow m r = (List.range' r d).find? p
+  | 0, r, hd => by
+    unfold findPivotRowByGo
+    rw [dite_eq_right (by omega), List.range'_zero, List.find?_nil]
+  | d + 1, r, hd => by
+    unfold findPivotRowByGo
+    have hr : r < m := by omega
+    rw [dite_eq_left hr, hp r hr, List.range'_succ, List.find?_cons]
+    cases p r
+    · exact findPivotRowByGo_eq_find?_range' entry usedRow p hp d (r + 1) (by omega)
+    · rfl
+
+private theorem findPivotRowBy_eq (entry : ℕ → ℤ) (usedRow : Array Bool)
+    {st : BareissState} {m c : ℕ} (hm : st.table.numRows = m)
+    (hused : ∀ r < m, usedRow.getD r false = st.pivotRows.contains r)
+    (hentry : ∀ r < m, entry r = st.table.entry r c) :
+    findPivotRowByGo entry usedRow m 0 = findPivotRow st c := by
+  rw [findPivotRow, hm, List.range_eq_range']
+  refine findPivotRowByGo_eq_find?_range' entry usedRow _ (fun r hr => ?_) m 0 (Nat.zero_add m)
+  rw [hused r hr, hentry r hr]
+  by_cases h0 : st.table.entry r c = 0
+  · simp only [h0, bne_self_eq_false, ne_eq, not_true_eq_false, decide_false]
+  · have hne : (st.table.entry r c != 0) = true := bne_iff_ne.mpr h0
+    simp only [hne, ne_eq, h0, not_false_eq_true, decide_true]
+
+/-- Update one non-pivot row `row` using hoisted pivot row `pivRow` in `O(n)` array reads. -/
+private def updateBareissRow (pivRow row : Array ℤ) (n c : ℕ) (pivVal prevDet : ℤ) : Array ℤ :=
+  let aic := row.getD c 0
+  if aic == 0 then
+    Array.ofFn (n := n) fun j =>
+      let aij := row.getD j.val 0
+      if aij == 0 then 0 else (pivVal * aij) / prevDet
+  else
+    Array.ofFn (n := n) fun j =>
+      let aij := row.getD j.val 0
+      let pj := pivRow.getD j.val 0
+      if pj == 0 then
+        if aij == 0 then 0 else (pivVal * aij) / prevDet
+      else
+        (pivVal * aij - aic * pj) / prevDet
+
+private theorem size_updateBareissRow (pivRow row : Array ℤ) (n c : ℕ) (pivVal prevDet : ℤ) :
+    (updateBareissRow pivRow row n c pivVal prevDet).size = n := by
+  unfold updateBareissRow
+  dsimp only
+  split <;> exact Array.size_ofFn
+
+private theorem getElem_updateBareissRow (pivRow row : Array ℤ) {n c j : ℕ}
+    (pivVal prevDet : ℤ) (hj : j < n) :
+    (updateBareissRow pivRow row n c pivVal prevDet)[j]'(by
+      rw [size_updateBareissRow]; exact hj) =
+      (pivVal * row.getD j 0 - row.getD c 0 * pivRow.getD j 0) / prevDet := by
+  unfold updateBareissRow
+  dsimp only
+  split
+  · rename_i haic
+    have h0 : row.getD c 0 = 0 := beq_iff_eq.mp haic
+    rw [Array.getElem_ofFn]
+    dsimp only
+    split
+    · rename_i haij
+      have hj0 : row.getD j 0 = 0 := beq_iff_eq.mp haij
+      rw [h0, hj0, mul_zero, zero_mul, sub_self, Int.zero_ediv]
+    · rw [h0, zero_mul, sub_zero]
+  · rw [Array.getElem_ofFn]
+    dsimp only
+    split
+    · rename_i hpj
+      have hpj0 : pivRow.getD j 0 = 0 := beq_iff_eq.mp hpj
+      split
+      · rename_i haij
+        have hj0 : row.getD j 0 = 0 := beq_iff_eq.mp haij
+        rw [hpj0, hj0, mul_zero, mul_zero, sub_self, Int.zero_ediv]
+      · rw [hpj0, mul_zero, sub_zero]
+    · rfl
+
+/-- Perform one array-backed Bareiss pivot update on `mat`, producing an exact `m × n` array. -/
+private def bareissPivotMat (mat : Array (Array ℤ)) (m n p c : ℕ) (prevDet : ℤ) :
+    Array (Array ℤ) :=
+  let pivRow := mat.getD p #[]
+  let pivVal := pivRow.getD c 0
+  let normPivRow :=
+    if pivRow.size == n then pivRow else Array.ofFn (n := n) fun j => pivRow.getD j.val 0
+  Array.ofFn (n := m) fun i =>
+    if i.val == p then normPivRow
+    else updateBareissRow pivRow (mat.getD i.val #[]) n c pivVal prevDet
+
+private theorem size_bareissPivotMat (mat : Array (Array ℤ)) (m n p c : ℕ) (prevDet : ℤ) :
+    (bareissPivotMat mat m n p c prevDet).size = m :=
+  Array.size_ofFn
+
+private theorem size_getElem_bareissPivotMat (mat : Array (Array ℤ)) (m n p c : ℕ) (prevDet : ℤ)
+    {i : ℕ} (hi : i < (bareissPivotMat mat m n p c prevDet).size) :
+    (bareissPivotMat mat m n p c prevDet)[i].size = n := by
+  simp only [bareissPivotMat, Array.getElem_ofFn]
+  split
+  · split
+    · rename_i hsz
+      exact beq_iff_eq.mp hsz
+    · exact Array.size_ofFn
+  · exact size_updateBareissRow _ _ _ _ _ _
+
+private theorem matEntry_bareissPivotMat_of_lt (mat : Array (Array ℤ)) {m n p c i j : ℕ}
+    (prevDet : ℤ) (hi : i < m) (hj : j < n) :
+    matEntry (bareissPivotMat mat m n p c prevDet) i j =
+      if i = p then matEntry mat p j
+      else
+        (matEntry mat p c * matEntry mat i j - matEntry mat i c * matEntry mat p j) / prevDet := by
+  simp only [matEntry, bareissPivotMat, Array.getD_eq_getD_getElem?, Array.getElem?_ofFn,
+    dite_eq_left hi, Option.getD_some]
+  by_cases hip : i = p
+  · rw [ite_eq_left hip, beq_iff_eq.mpr hip, ite_eq_left rfl]
+    split
+    · rfl
+    · rw [Array.getElem?_ofFn, dite_eq_left hj, Option.getD_some]
+  · rw [ite_eq_right hip, beq_false_of_ne hip, ite_eq_right Bool.false_ne_true]
+    rw [Array.getElem?_eq_getElem (by rw [size_updateBareissRow]; exact hj), Option.getD_some]
+    simpa only [Array.getD_eq_getD_getElem?] using
+      getElem_updateBareissRow (mat[p]?.getD #[]) (mat[i]?.getD #[]) (c := c)
+        ((mat[p]?.getD #[])[c]?.getD 0) prevDet hj
+
+private theorem matToTable_eq_of_entry {mat : Array (Array ℤ)} {T : IntTable}
+    (hT : T.WellFormed) (hm : mat.size = T.numRows)
+    (hn : ∀ r (hr : r < mat.size), mat[r].size = T.numCols)
+    (hentry : ∀ i < T.numRows, ∀ j < T.numCols, matEntry mat i j = T.entry i j) :
+    (⟨T.numRows, T.numCols, mat.toList.map Array.toList⟩ : IntTable) = T := by
+  have hwf : (⟨T.numRows, T.numCols, mat.toList.map Array.toList⟩ : IntTable).WellFormed := by
+    refine ⟨by simp only [List.length_map, Array.length_toList, hm], fun r hr => ?_⟩
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hr
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+    have hi' : i < mat.size := Array.length_toList ▸ hi
+    simpa only [Array.length_toList, Array.getElem_toList] using hn i hi'
+  refine Cslib.RowTable.eq_of_wellFormed_of_entry_eq hwf hT rfl rfl fun i hi j hj => ?_
+  have hi' : i < mat.size := hm.symm ▸ hi
+  have hj' : j < mat[i].size := (hn i hi').symm ▸ hj
+  have hent : (⟨T.numRows, T.numCols, mat.toList.map Array.toList⟩ : IntTable).entry i j =
+      matEntry mat i j := by
+    simp only [Cslib.RowTable.entry, matEntry, List.getD_eq_getElem?_getD, List.getElem?_map,
+      Array.getElem?_toList, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hi',
+      Option.map_some, Option.getD_some, Array.getElem?_eq_getElem hj']
+  exact hent.trans (hentry i hi j hj)
+
+/-- Array-backed compiled implementation of `bareissStep`, hoisting row lookups out of the inner
+column loop for `O(m * n)` per-step table traversal. -/
+def bareissStepImpl (st : BareissState) (c : ℕ) : BareissState :=
+  let m := st.table.numRows
+  let n := st.table.numCols
+  let mat := tableToMat st.table
+  let usedRow := markRows m st.pivotRows
+  match findPivotRowByGo (fun r => matEntry mat r c) usedRow m 0 with
+  | none => st
+  | some p =>
+    let pivVal := matEntry mat p c
+    let nextMat := bareissPivotMat mat m n p c st.pivotDet
+    { table := ⟨m, n, nextMat.toList.map Array.toList⟩
+      pivotDet := pivVal
+      pivotRows := st.pivotRows ++ [p]
+      pivotCols := st.pivotCols ++ [c] }
+
+/-- Proved compiler replacement of `bareissStep` by `bareissStepImpl`. -/
+@[csimp] theorem bareissStep_eq_bareissStepImpl : @bareissStep = @bareissStepImpl := by
+  funext st c
+  unfold bareissStep bareissStepImpl
+  dsimp only
+  have hfind : findPivotRowByGo (fun r => matEntry (tableToMat st.table) r c)
+      (markRows st.table.numRows st.pivotRows) st.table.numRows 0 = findPivotRow st c :=
+    findPivotRowBy_eq _ _ rfl (fun r hr => getD_markRows _ _ hr)
+      (fun r hr => matEntry_tableToMat _ hr c)
+  rw [hfind]
+  cases h : findPivotRow st c with
+  | none => rfl
+  | some p =>
+    have hp : p < st.table.numRows := List.mem_range.mp (List.mem_of_find?_eq_some h)
+    dsimp only
+    congr 1
+    · refine (matToTable_eq_of_entry (Cslib.RowTable.wellFormed_tabulate _ _ _)
+        (size_bareissPivotMat _ _ _ _ _ _)
+        (fun r hr => size_getElem_bareissPivotMat _ _ _ _ _ _ hr) fun i hi j hj => ?_).symm
+      simp only [Cslib.RowTable.numRows_tabulate, Cslib.RowTable.numCols_tabulate] at hi hj ⊢
+      rw [matEntry_bareissPivotMat_of_lt _ _ hi hj, Cslib.RowTable.entry_tabulate_of_lt _ hi hj,
+        matEntry_tableToMat _ hp c, matEntry_tableToMat _ hp j, matEntry_tableToMat _ hi j,
+        matEntry_tableToMat _ hi c]
+    · exact (matEntry_tableToMat st.table hp c).symm
+
 /-- Initial state of Bareiss–Jordan elimination on an integer table. -/
 @[expose] def bareissInit (T : IntTable) : BareissState :=
   ⟨T, 1, [], []⟩
@@ -250,6 +567,626 @@ theorem clearDenoms_abs_le (M : RatTable) {b : ℕ}
 /-- Run Bareiss–Jordan elimination across columns `0, …, colLimit - 1`. -/
 @[expose] def bareissElimCols (T : IntTable) (colLimit : ℕ) : BareissState :=
   (List.range colLimit).foldl bareissStep (bareissInit T)
+
+/-- Dense row values paired with a sorted list of column indices containing all nonzero entries. -/
+private structure BareissRow where
+  vals : Array ℤ
+  nz : List ℕ
+
+/-- Invariant for a `BareissRow` of exact width `n`. -/
+private def BareissRow.OK (n : ℕ) (r : BareissRow) : Prop :=
+  r.vals.size = n ∧ r.nz.Pairwise (· < ·) ∧ (∀ j ∈ r.nz, j < n) ∧
+    (∀ j < n, j ∉ r.nz → r.vals.getD j 0 = 0)
+
+/-- Strictly increasing merge (deduplicated union) of two sorted column-index lists. -/
+private def mergeSorted : List ℕ → List ℕ → List ℕ
+  | [], ys => ys
+  | xs, [] => xs
+  | x :: xs, y :: ys =>
+    if x < y then x :: mergeSorted xs (y :: ys)
+    else if y < x then y :: mergeSorted (x :: xs) ys
+    else x :: mergeSorted xs ys
+
+private theorem mem_mergeSorted :
+    ∀ (xs ys : List ℕ) (z : ℕ), z ∈ mergeSorted xs ys ↔ z ∈ xs ∨ z ∈ ys
+  | [], ys, z => by simp only [mergeSorted, List.not_mem_nil, false_or]
+  | x :: xs, [], z => by simp only [mergeSorted, List.not_mem_nil, or_false]
+  | x :: xs, y :: ys, z => by
+    unfold mergeSorted
+    split_ifs with hxy hyx
+    · rw [List.mem_cons, mem_mergeSorted xs (y :: ys) z]
+      simp only [List.mem_cons]
+      tauto
+    · rw [List.mem_cons, mem_mergeSorted (x :: xs) ys z, List.mem_cons, List.mem_cons]
+      tauto
+    · have hxeq : x = y := by omega
+      subst hxeq
+      rw [List.mem_cons, mem_mergeSorted xs ys z, List.mem_cons, List.mem_cons]
+      tauto
+
+private theorem pairwise_mergeSorted :
+    ∀ {xs ys : List ℕ}, xs.Pairwise (· < ·) → ys.Pairwise (· < ·) →
+      (mergeSorted xs ys).Pairwise (· < ·)
+  | [], ys, _, hys => by simpa only [mergeSorted] using hys
+  | x :: xs, [], hxs, _ => by simpa only [mergeSorted] using hxs
+  | x :: xs, y :: ys, hxs, hys => by
+    obtain ⟨hx_lt, hxs'⟩ := List.pairwise_cons.mp hxs
+    obtain ⟨hy_lt, hys'⟩ := List.pairwise_cons.mp hys
+    unfold mergeSorted
+    split_ifs with hxy hyx
+    · refine List.pairwise_cons.mpr ⟨fun z hz => ?_, pairwise_mergeSorted hxs' hys⟩
+      rcases (mem_mergeSorted xs (y :: ys) z).mp hz with hzx | hzy
+      · exact hx_lt z hzx
+      · rcases List.mem_cons.mp hzy with rfl | hzy'
+        · exact hxy
+        · exact Nat.lt_trans hxy (hy_lt z hzy')
+    · refine List.pairwise_cons.mpr ⟨fun z hz => ?_, pairwise_mergeSorted hxs hys'⟩
+      rcases (mem_mergeSorted (x :: xs) ys z).mp hz with hzx | hzy
+      · rcases List.mem_cons.mp hzx with rfl | hzx'
+        · exact hyx
+        · exact Nat.lt_trans hyx (hx_lt z hzx')
+      · exact hy_lt z hzy
+    · have hxeq : x = y := by omega
+      subst hxeq
+      refine List.pairwise_cons.mpr ⟨fun z hz => ?_, pairwise_mergeSorted hxs' hys'⟩
+      rcases (mem_mergeSorted xs ys z).mp hz with hzx | hzy
+      · exact hx_lt z hzx
+      · exact hy_lt z hzy
+
+/-- Collect strictly increasing column indices `< k` where `vals` is nonzero, prepending to
+`acc`. -/
+private def collectNzGo (vals : Array ℤ) : ℕ → List ℕ → List ℕ
+  | 0, acc => acc
+  | j + 1, acc => collectNzGo vals j (if vals.getD j 0 == 0 then acc else j :: acc)
+
+private theorem mem_collectNzGo (vals : Array ℤ) :
+    ∀ (k : ℕ) (acc : List ℕ) (x : ℕ),
+      x ∈ collectNzGo vals k acc ↔ (x < k ∧ vals.getD x 0 ≠ 0) ∨ x ∈ acc
+  | 0, acc, x => by simp only [collectNzGo, Nat.not_lt_zero, false_and, false_or]
+  | j + 1, acc, x => by
+    rw [collectNzGo, mem_collectNzGo vals j]
+    split_ifs with h0
+    · have hj0 : vals.getD j 0 = 0 := beq_iff_eq.mp h0
+      constructor
+      · rintro (⟨hx, hne⟩ | hacc)
+        · exact Or.inl ⟨Nat.lt_succ_of_lt hx, hne⟩
+        · exact Or.inr hacc
+      · rintro (⟨hx, hne⟩ | hacc)
+        · rcases Nat.lt_succ_iff_lt_or_eq.mp hx with hlt | rfl
+          · exact Or.inl ⟨hlt, hne⟩
+          · exact absurd hj0 hne
+        · exact Or.inr hacc
+    · have hjne : vals.getD j 0 ≠ 0 := fun h => h0 (beq_iff_eq.mpr h)
+      rw [List.mem_cons]
+      constructor
+      · rintro (⟨hx, hne⟩ | rfl | hacc)
+        · exact Or.inl ⟨Nat.lt_succ_of_lt hx, hne⟩
+        · exact Or.inl ⟨Nat.lt_succ_self x, hjne⟩
+        · exact Or.inr hacc
+      · rintro (⟨hx, hne⟩ | hacc)
+        · rcases Nat.lt_succ_iff_lt_or_eq.mp hx with hlt | rfl
+          · exact Or.inl ⟨hlt, hne⟩
+          · exact Or.inr (Or.inl rfl)
+        · exact Or.inr (Or.inr hacc)
+
+private theorem pairwise_collectNzGo (vals : Array ℤ) :
+    ∀ (k : ℕ) (acc : List ℕ),
+      (∀ x ∈ acc, k ≤ x) → acc.Pairwise (· < ·) → (collectNzGo vals k acc).Pairwise (· < ·)
+  | 0, acc, _, hpw => hpw
+  | j + 1, acc, hge, hpw => by
+    rw [collectNzGo]
+    split_ifs
+    · exact pairwise_collectNzGo vals j acc (fun x hx => Nat.le_of_succ_le (hge x hx)) hpw
+    · refine pairwise_collectNzGo vals j (j :: acc) (fun x hx => ?_)
+        (List.pairwise_cons.mpr ⟨fun x hx => hge x hx, hpw⟩)
+      rcases List.mem_cons.mp hx with rfl | hx'
+      · exact Nat.le_refl x
+      · exact Nat.le_of_succ_le (hge x hx')
+
+private theorem bareissRow_ok_collectNz {vals : Array ℤ} {n : ℕ} (hsz : vals.size = n) :
+    BareissRow.OK n ⟨vals, collectNzGo vals n []⟩ :=
+  ⟨hsz, pairwise_collectNzGo vals n [] (fun _ h => nomatch h) List.Pairwise.nil,
+    (fun j hj => by
+      rcases (mem_collectNzGo vals n [] j).mp hj with ⟨hjn, _⟩ | hnil
+      · exact hjn
+      · exact nomatch hnil),
+    (fun j hj hnot => Classical.byContradiction fun hne =>
+      hnot ((mem_collectNzGo vals n [] j).mpr (Or.inl ⟨hj, hne⟩)))⟩
+
+/-- Tail-recursively update `vals` in place at every column in `cols`, collecting new nonzeros. -/
+private def updateRowColsGo (f : ℕ → ℤ → ℤ) (vals : Array ℤ) (acc : Array ℕ) :
+    List ℕ → BareissRow
+  | [] => ⟨vals, acc.toList⟩
+  | j :: js =>
+    let v := f j (vals.getD j 0)
+    let vals' := vals.setIfInBounds j v
+    let acc' := if v == 0 then acc else acc.push j
+    updateRowColsGo f vals' acc' js
+
+private theorem updateRowColsGo_spec (f : ℕ → ℤ → ℤ) :
+    ∀ (cols : List ℕ) (vals : Array ℤ) (acc : Array ℕ),
+      cols.Pairwise (· < ·) → (∀ j ∈ cols, j < vals.size) →
+      let res := updateRowColsGo f vals acc cols
+      res.vals.size = vals.size ∧
+        (∀ k < vals.size, res.vals.getD k 0 =
+          if k ∈ cols then f k (vals.getD k 0) else vals.getD k 0) ∧
+        res.nz = acc.toList ++ cols.filter (fun j => f j (vals.getD j 0) != 0)
+  | [], vals, acc, _, _ =>
+    ⟨rfl, fun _ _ => by simp only [updateRowColsGo, List.not_mem_nil, ↓reduceIte],
+      by simp only [updateRowColsGo, List.filter_nil, List.append_nil]⟩
+  | j :: js, vals, acc, hpw, hlt => by
+    obtain ⟨hhead, htail⟩ := List.pairwise_cons.mp hpw
+    have hj_lt : j < vals.size := hlt j List.mem_cons_self
+    set v := f j (vals.getD j 0)
+    set vals' := vals.setIfInBounds j v
+    set acc' := if v == 0 then acc else acc.push j
+    have hlt' : ∀ k ∈ js, k < vals'.size := fun k hk => by
+      rw [Array.size_setIfInBounds]; exact hlt k (List.mem_cons_of_mem j hk)
+    have hne_get : ∀ k ∈ js, vals'.getD k 0 = vals.getD k 0 := fun k hk => by
+      have hjk : j ≠ k := Nat.ne_of_lt (hhead k hk)
+      rw [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds, ite_eq_right hjk,
+        ← Array.getD_eq_getD_getElem?]
+    obtain ⟨hsz, hval, hnz⟩ := updateRowColsGo_spec f js vals' acc' htail hlt'
+    refine ⟨hsz.trans Array.size_setIfInBounds, fun k hk => ?_, ?_⟩
+    · rw [updateRowColsGo, hval k (by rw [Array.size_setIfInBounds]; exact hk)]
+      by_cases hkj : k = j
+      · subst hkj
+        have hnot : k ∉ js := fun hm => Nat.lt_irrefl k (hhead k hm)
+        rw [ite_eq_right hnot, ite_eq_left List.mem_cons_self, Array.getD_eq_getD_getElem?,
+          Array.getElem?_setIfInBounds, ite_eq_left rfl, ite_eq_left hk, Option.getD_some]
+      · by_cases hkjs : k ∈ js
+        · rw [ite_eq_left hkjs, ite_eq_left (List.mem_cons_of_mem j hkjs), hne_get k hkjs]
+        · have hnot : k ∉ j :: js := fun hm =>
+            (List.mem_cons.mp hm).elim hkj hkjs
+          rw [ite_eq_right hkjs, ite_eq_right hnot, Array.getD_eq_getD_getElem?,
+            Array.getElem?_setIfInBounds, ite_eq_right (Ne.symm hkj),
+            ← Array.getD_eq_getD_getElem?]
+    · rw [updateRowColsGo, hnz, List.filter_cons]
+      have hflt : js.filter (fun k => f k (vals'.getD k 0) != 0) =
+          js.filter (fun k => f k (vals.getD k 0) != 0) :=
+        List.filter_congr fun k hk => by rw [hne_get k hk]
+      rw [hflt]
+      by_cases hv : v = 0
+      · have h0 : f j (vals.getD j 0) = 0 := hv
+        simp only [acc', hv, h0, beq_self_eq_true, bne_self_eq_false, Bool.false_eq_true,
+          ↓reduceIte]
+      · have hne : (f j (vals.getD j 0) != 0) = true := bne_iff_ne.mpr hv
+        simp only [acc', beq_false_of_ne hv, Bool.false_eq_true, ↓reduceIte, hne,
+          Array.toList_push, List.append_assoc, List.singleton_append]
+
+/-- Update one non-pivot `BareissRow` using hoisted `pivRow`, touching only nonzero columns. -/
+private def updateSparseRow (pivRow r : BareissRow) (c : ℕ) (pivVal prevDet : ℤ) : BareissRow :=
+  let aic := r.vals.getD c 0
+  if aic == 0 then
+    updateRowColsGo (fun _ aij => (pivVal * aij) / prevDet) r.vals #[] r.nz
+  else
+    updateRowColsGo (fun j aij => (pivVal * aij - aic * pivRow.vals.getD j 0) / prevDet)
+      r.vals #[] (mergeSorted r.nz pivRow.nz)
+
+private theorem updateRowCols_ok {n : ℕ} {f : ℕ → ℤ → ℤ} {r : BareissRow} {cols : List ℕ}
+    (hr : r.OK n) (hcpw : cols.Pairwise (· < ·)) (hclt : ∀ j ∈ cols, j < n)
+    (hz : ∀ j < n, j ∉ cols → r.vals.getD j 0 = 0 ∧ f j 0 = 0) :
+    let r' := updateRowColsGo f r.vals #[] cols
+    r'.OK n ∧ ∀ j < n, r'.vals.getD j 0 = f j (r.vals.getD j 0) := by
+  obtain ⟨hrsz, _, _, _⟩ := hr
+  obtain ⟨hsz, hval, hnz⟩ :=
+    updateRowColsGo_spec f cols r.vals #[] hcpw (fun j hj => hrsz.symm ▸ hclt j hj)
+  have hnz' : (updateRowColsGo f r.vals #[] cols).nz =
+      cols.filter (fun j => f j (r.vals.getD j 0) != 0) := by
+    rw [hnz, Array.toList_empty, List.nil_append]
+  refine ⟨⟨hsz.trans hrsz, hnz' ▸ hcpw.filter _,
+    fun j hj => hclt j (List.mem_filter.mp (hnz' ▸ hj)).1,
+    fun j hj hnot => ?_⟩, fun j hj => ?_⟩
+  · rw [hnz', List.mem_filter] at hnot
+    rw [hval j (hrsz.symm ▸ hj)]
+    split_ifs with hmem
+    · exact Classical.byContradiction fun hne => hnot ⟨hmem, bne_iff_ne.mpr hne⟩
+    · exact (hz j hj hmem).1
+  · rw [hval j (hrsz.symm ▸ hj)]
+    split_ifs with hmem
+    · rfl
+    · obtain ⟨hr0, hf0⟩ := hz j hj hmem
+      rw [hr0, hf0]
+
+private theorem updateSparseRow_spec {n c : ℕ} {pivRow r : BareissRow} {pivVal prevDet : ℤ}
+    (hpiv : pivRow.OK n) (hr : r.OK n) :
+    let r' := updateSparseRow pivRow r c pivVal prevDet
+    r'.OK n ∧ ∀ j < n, r'.vals.getD j 0 =
+      (pivVal * r.vals.getD j 0 - r.vals.getD c 0 * pivRow.vals.getD j 0) / prevDet := by
+  have ⟨_, hppw, hplt, hpz⟩ := hpiv
+  have ⟨_, hrpw, hrlt, hrz⟩ := hr
+  unfold updateSparseRow
+  dsimp only
+  split
+  · rename_i haic
+    have haic0 : r.vals.getD c 0 = 0 := beq_iff_eq.mp haic
+    obtain ⟨hok, hval⟩ := updateRowCols_ok (f := fun _ aij => (pivVal * aij) / prevDet)
+      hr hrpw hrlt fun j hj hnot => ⟨hrz j hj hnot, by rw [mul_zero, Int.zero_ediv]⟩
+    exact ⟨hok, fun j hj => by rw [hval j hj, haic0, zero_mul, sub_zero]⟩
+  · refine updateRowCols_ok hr (pairwise_mergeSorted hrpw hppw)
+      (fun j hj => ((mem_mergeSorted r.nz pivRow.nz j).mp hj).elim (hrlt j) (hplt j))
+      fun j hj hnot => ?_
+    have hnr : j ∉ r.nz := fun hm => hnot ((mem_mergeSorted r.nz pivRow.nz j).mpr (Or.inl hm))
+    have hnp : j ∉ pivRow.nz := fun hm => hnot ((mem_mergeSorted r.nz pivRow.nz j).mpr (Or.inr hm))
+    exact ⟨hrz j hj hnr, by rw [hpz j hj hnp, mul_zero, mul_zero, sub_self, Int.zero_ediv]⟩
+
+/-- Update rows `i, i + 1, ..., m - 1` of `cur` in place using hoisted `pivRow`. -/
+private def bareissPivotSparseGo (pivRow : BareissRow) (m p c : ℕ) (pivVal prevDet : ℤ)
+    (i : ℕ) (cur : Array BareissRow) : Array BareissRow :=
+  if _ : i < m then
+    let cur' :=
+      if i == p then cur
+      else cur.modify i fun r => updateSparseRow pivRow r c pivVal prevDet
+    bareissPivotSparseGo pivRow m p c pivVal prevDet (i + 1) cur'
+  else
+    cur
+termination_by m - i
+
+private theorem bareissPivotSparseGo_spec {m n p c : ℕ} {pivRow : BareissRow}
+    {pivVal prevDet : ℤ} {orig : Array BareissRow}
+    (horig_sz : orig.size = m) (hpiv_ok : pivRow.OK n)
+    (horig_ok : ∀ r (hr : r < orig.size), orig[r].OK n) :
+    ∀ d i (cur : Array BareissRow), i + d = m → (hsz : cur.size = m) →
+      (∀ r (hr : r < m), r < i →
+        (cur[r]'(hsz.symm ▸ hr)).OK n ∧
+          ∀ j < n, (cur[r]'(hsz.symm ▸ hr)).vals.getD j 0 =
+            if r = p then (orig[r]'(horig_sz.symm ▸ hr)).vals.getD j 0
+            else (pivVal * (orig[r]'(horig_sz.symm ▸ hr)).vals.getD j 0 -
+              (orig[r]'(horig_sz.symm ▸ hr)).vals.getD c 0 * pivRow.vals.getD j 0) / prevDet) →
+      (∀ r (hr : r < m), i ≤ r → cur[r]'(hsz.symm ▸ hr) = orig[r]'(horig_sz.symm ▸ hr)) →
+      let out := bareissPivotSparseGo pivRow m p c pivVal prevDet i cur
+      ∃ hout_sz : out.size = m,
+        ∀ r (hr : r < m), (out[r]'(hout_sz.symm ▸ hr)).OK n ∧
+          ∀ j < n, (out[r]'(hout_sz.symm ▸ hr)).vals.getD j 0 =
+            if r = p then (orig[r]'(horig_sz.symm ▸ hr)).vals.getD j 0
+            else (pivVal * (orig[r]'(horig_sz.symm ▸ hr)).vals.getD j 0 -
+              (orig[r]'(horig_sz.symm ▸ hr)).vals.getD c 0 * pivRow.vals.getD j 0) / prevDet
+  | 0, i, cur, hd, hsz, hlo, _ => by
+    unfold bareissPivotSparseGo
+    rw [dite_eq_right (by omega)]
+    exact ⟨hsz, fun r hr => hlo r hr (by omega)⟩
+  | d + 1, i, cur, hd, hsz, hlo, hhi => by
+    unfold bareissPivotSparseGo
+    have hi : i < m := by omega
+    rw [dite_eq_left hi]
+    dsimp only
+    set cur' := if i == p then cur
+      else cur.modify i fun r => updateSparseRow pivRow r c pivVal prevDet
+    have hsz' : cur'.size = m := by
+      unfold cur'; split_ifs <;> simp only [Array.size_modify, hsz]
+    refine bareissPivotSparseGo_spec horig_sz hpiv_ok horig_ok d (i + 1) cur' (by omega) hsz'
+      (fun r hr hri => ?_) (fun r hr hri => ?_)
+    · rcases Nat.lt_succ_iff_lt_or_eq.mp hri with hlt | hreq
+      · have heq : cur'[r]'(hsz'.symm ▸ hr) = cur[r]'(hsz.symm ▸ hr) := by
+          unfold cur'; split_ifs
+          · rfl
+          · simp only [Array.getElem_modify, ite_eq_right (Nat.ne_of_lt hlt).symm]
+        rw [heq]; exact hlo r hr hlt
+      · subst hreq
+        by_cases hip : r = p
+        · have heq : cur'[r]'(hsz'.symm ▸ hr) = orig[r]'(horig_sz.symm ▸ hr) := by
+            simp only [cur', beq_iff_eq.mpr hip, ↓reduceIte]
+            exact hhi r hi (Nat.le_refl r)
+          rw [heq]
+          exact ⟨horig_ok r (horig_sz.symm ▸ hr), fun j _ => by rw [ite_eq_left hip]⟩
+        · have hcur_r : cur[r]'(hsz.symm ▸ hr) = orig[r]'(horig_sz.symm ▸ hr) :=
+            hhi r hi (Nat.le_refl r)
+          have heq : cur'[r]'(hsz'.symm ▸ hr) =
+              updateSparseRow pivRow (orig[r]'(horig_sz.symm ▸ hr)) c pivVal prevDet := by
+            simp only [cur', beq_false_of_ne hip, Bool.false_eq_true, ↓reduceIte,
+              Array.getElem_modify_self, hcur_r]
+          rw [heq]
+          obtain ⟨hok, hval⟩ := updateSparseRow_spec (c := c) (pivVal := pivVal)
+            (prevDet := prevDet) hpiv_ok (horig_ok r (horig_sz.symm ▸ hr))
+          exact ⟨hok, fun j hj => by rw [ite_eq_right hip]; exact hval j hj⟩
+    · have heq : cur'[r]'(hsz'.symm ▸ hr) = cur[r]'(hsz.symm ▸ hr) := by
+        unfold cur'; split_ifs
+        · rfl
+        · simp only [Array.getElem_modify, ite_eq_right (by omega : i ≠ r)]
+      rw [heq]; exact hhi r hr (by omega)
+
+/-- Mutable-friendly state maintained across all columns of `bareissElimColsImpl`. -/
+private structure BareissArrState where
+  rawMat : Array (Array ℤ)
+  sparseMat : Array BareissRow
+  pivotDet : ℤ
+  usedRow : Array Bool
+  pivotRows : Array ℕ
+  pivotCols : Array ℕ
+
+/-- Entry lookup in a `BareissArrState`, reading `rawMat` before the first pivot and `sparseMat`
+thereafter. -/
+private def arrStateEntry (ast : BareissArrState) (r c : ℕ) : ℤ :=
+  if ast.pivotRows.isEmpty then matEntry ast.rawMat r c
+  else (ast.sparseMat.getD r ⟨#[], []⟩).vals.getD c 0
+
+/-- One column step on `BareissArrState`, transitioning to sparse-support rows on the first pivot
+and updating nonzero columns in place on every subsequent step. -/
+private def bareissArrStep (m n : ℕ) (ast : BareissArrState) (c : ℕ) : BareissArrState :=
+  if ast.pivotRows.isEmpty then
+    match findPivotRowByGo (fun r => matEntry ast.rawMat r c) ast.usedRow m 0 with
+    | none => ast
+    | some p =>
+      let pivVal := matEntry ast.rawMat p c
+      let nextMat := bareissPivotMat ast.rawMat m n p c ast.pivotDet
+      let nextSparse := nextMat.map fun row => ⟨row, collectNzGo row n []⟩
+      { rawMat := #[]
+        sparseMat := nextSparse
+        pivotDet := pivVal
+        usedRow := ast.usedRow.setIfInBounds p true
+        pivotRows := ast.pivotRows.push p
+        pivotCols := ast.pivotCols.push c }
+  else
+    match findPivotRowByGo (fun r => (ast.sparseMat.getD r ⟨#[], []⟩).vals.getD c 0)
+        ast.usedRow m 0 with
+    | none => ast
+    | some p =>
+      let pivRow := ast.sparseMat.getD p ⟨#[], []⟩
+      let pivVal := pivRow.vals.getD c 0
+      let nextSparse := bareissPivotSparseGo pivRow m p c pivVal ast.pivotDet 0 ast.sparseMat
+      { rawMat := #[]
+        sparseMat := nextSparse
+        pivotDet := pivVal
+        usedRow := ast.usedRow.setIfInBounds p true
+        pivotRows := ast.pivotRows.push p
+        pivotCols := ast.pivotCols.push c }
+
+/-- Loop `bareissArrStep` across columns `c, c + 1, ..., colLimit - 1`. -/
+private def bareissElimColsGo (m n colLimit c : ℕ) (ast : BareissArrState) : BareissArrState :=
+  if _ : c < colLimit then
+    bareissElimColsGo m n colLimit (c + 1) (bareissArrStep m n ast c)
+  else
+    ast
+termination_by colLimit - c
+
+/-- Simulation invariant linking `BareissState` to `BareissArrState` across elimination steps. -/
+private structure BareissArrRel (T : IntTable) (st : BareissState) (ast : BareissArrState) :
+    Prop where
+  dims : st.table.numRows = T.numRows ∧ st.table.numCols = T.numCols
+  pivotDet : ast.pivotDet = st.pivotDet
+  pivotRows : ast.pivotRows.toList = st.pivotRows
+  pivotCols : ast.pivotCols.toList = st.pivotCols
+  usedRow_size : ast.usedRow.size = T.numRows
+  usedRow_eq : ∀ r < T.numRows, ast.usedRow.getD r false = st.pivotRows.contains r
+  entry_eq : ∀ r < T.numRows, ∀ j : ℕ, arrStateEntry ast r j = st.table.entry r j
+  shaped : st.pivotRows ≠ [] →
+    ast.sparseMat.size = T.numRows ∧
+      (∀ r (hr : r < ast.sparseMat.size), ast.sparseMat[r].OK T.numCols) ∧
+      st.table.WellFormed
+  empty_eq : st.pivotRows = [] → st = bareissInit T
+
+private theorem bareissArrRel_init (T : IntTable) :
+    BareissArrRel T (bareissInit T)
+      ⟨tableToMat T, #[], 1, Array.replicate T.numRows false, #[], #[]⟩ where
+  dims := ⟨rfl, rfl⟩
+  pivotDet := rfl
+  pivotRows := rfl
+  pivotCols := rfl
+  usedRow_size := Array.size_replicate
+  usedRow_eq r hr := by
+    rw [Array.getD_eq_getD_getElem?, Array.getElem?_replicate, ite_eq_left hr, Option.getD_some,
+      bareissInit, List.contains_nil]
+  entry_eq r hr j := by
+    simp only [arrStateEntry, Array.isEmpty_empty, ↓reduceIte]
+    exact matEntry_tableToMat T hr j
+  shaped h := absurd rfl h
+  empty_eq _ := rfl
+
+private theorem usedRow_setIfInBounds_eq {used : Array Bool} {rows : List ℕ} {m p r : ℕ}
+    (hsz : used.size = m) (heq : ∀ k < m, used.getD k false = rows.contains k) (hr : r < m) :
+    (used.setIfInBounds p true).getD r false = (rows ++ [p]).contains r := by
+  rw [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds, List.contains_append,
+    List.contains_cons, List.contains_nil, Bool.or_false]
+  by_cases hpr : p = r
+  · subst hpr
+    rw [ite_eq_left rfl, ite_eq_left (hsz.symm ▸ hr), Option.getD_some, beq_self_eq_true,
+      Bool.or_true]
+  · rw [ite_eq_right hpr, ← Array.getD_eq_getD_getElem?, heq r hr,
+      beq_false_of_ne (Ne.symm hpr), Bool.or_false]
+
+private theorem bareissArrRel_mk_pivot {T : IntTable} {st : BareissState} {ast : BareissArrState}
+    (hrel : BareissArrRel T st ast) {c p : ℕ} (hfind : findPivotRow st c = some p)
+    {nextSparse : Array BareissRow} {pivVal : ℤ} (hpiv : pivVal = st.table.entry p c)
+    (hsz : nextSparse.size = T.numRows)
+    (hok : ∀ r (hr : r < nextSparse.size), nextSparse[r].OK T.numCols)
+    (hval : ∀ r (hr : r < T.numRows) (j : ℕ), j < T.numCols →
+      (nextSparse[r]'(hsz.symm ▸ hr)).vals.getD j 0 =
+        if r = p then st.table.entry p j
+        else (st.table.entry p c * st.table.entry r j -
+          st.table.entry r c * st.table.entry p j) / st.pivotDet) :
+    BareissArrRel T (bareissStep st c)
+      ⟨#[], nextSparse, pivVal, ast.usedRow.setIfInBounds p true,
+        ast.pivotRows.push p, ast.pivotCols.push c⟩ := by
+  have hwf_next : (Cslib.RowTable.tabulate st.table.numRows st.table.numCols fun i j =>
+      if i = p then st.table.entry p j
+      else (st.table.entry p c * st.table.entry i j -
+        st.table.entry i c * st.table.entry p j) / st.pivotDet).WellFormed :=
+    Cslib.RowTable.wellFormed_tabulate _ _ _
+  have hne_push : (ast.pivotRows.push p).isEmpty = false :=
+    Bool.eq_false_iff.mpr fun h => by
+      rw [Array.isEmpty_iff_size_eq_zero, Array.size_push] at h
+      exact Nat.succ_ne_zero _ h
+  unfold bareissStep
+  rw [hfind]
+  refine
+    { dims := hrel.dims
+      pivotDet := hpiv
+      pivotRows := by rw [Array.toList_push, hrel.pivotRows]
+      pivotCols := by rw [Array.toList_push, hrel.pivotCols]
+      usedRow_size := Array.size_setIfInBounds.trans hrel.usedRow_size
+      usedRow_eq := fun r hr => usedRow_setIfInBounds_eq hrel.usedRow_size hrel.usedRow_eq hr
+      entry_eq := fun r hr j => ?_
+      shaped := fun _ => ⟨hsz, hok, hwf_next⟩
+      empty_eq := fun hnil =>
+        absurd hnil (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)) }
+  have hr_out : r < nextSparse.size := hsz.symm ▸ hr
+  have hcell : arrStateEntry ⟨#[], nextSparse, pivVal, ast.usedRow.setIfInBounds p true,
+      ast.pivotRows.push p, ast.pivotCols.push c⟩ r j = (nextSparse[r]'hr_out).vals.getD j 0 := by
+    simp only [arrStateEntry, hne_push, Bool.false_eq_true, ↓reduceIte]
+    rw [Array.getD_eq_getD_getElem? (xs := nextSparse), Array.getElem?_eq_getElem hr_out,
+      Option.getD_some]
+  rw [hcell]
+  by_cases hj : j < T.numCols
+  · rw [hval r hr j hj,
+      Cslib.RowTable.entry_tabulate_of_lt _ (hrel.dims.1.symm ▸ hr) (hrel.dims.2.symm ▸ hj)]
+  · have hrow_sz : (nextSparse[r]'hr_out).vals.size = T.numCols := (hok r hr_out).1
+    rw [Array.getD_eq_getD_getElem?,
+      Array.getElem?_eq_none (by rw [hrow_sz]; exact Nat.le_of_not_lt hj), Option.getD_none,
+      hwf_next.entry_eq_zero
+        (by simp only [Cslib.RowTable.numCols_tabulate, hrel.dims.2]; omega)]
+
+private theorem bareissArrRel_step_first {T : IntTable} {st : BareissState} {ast : BareissArrState}
+    (hrel : BareissArrRel T st ast) (hemp : ast.pivotRows.isEmpty = true) (c : ℕ) :
+    BareissArrRel T (bareissStep st c) (bareissArrStep T.numRows T.numCols ast c) := by
+  have hent : ∀ r < T.numRows, ∀ j, matEntry ast.rawMat r j = st.table.entry r j := fun r hr j => by
+    simpa only [arrStateEntry, hemp, ↓reduceIte] using hrel.entry_eq r hr j
+  have hfind := findPivotRowBy_eq (fun r => matEntry ast.rawMat r c) ast.usedRow hrel.dims.1
+    hrel.usedRow_eq (fun r hr => hent r hr c)
+  unfold bareissArrStep
+  rw [ite_eq_left hemp, hfind]
+  cases h : findPivotRow st c with
+  | none => unfold bareissStep; rw [h]; exact hrel
+  | some p =>
+    have hp : p < T.numRows := hrel.dims.1 ▸ List.mem_range.mp (List.mem_of_find?_eq_some h)
+    set nextMat := bareissPivotMat ast.rawMat T.numRows T.numCols p c ast.pivotDet
+    refine bareissArrRel_mk_pivot hrel h (hent p hp c)
+      (by simp only [Array.size_map, size_bareissPivotMat])
+      (fun r hr => by
+        have hr' : r < nextMat.size := by simpa only [Array.size_map] using hr
+        rw [Array.getElem_map]
+        exact bareissRow_ok_collectNz (size_getElem_bareissPivotMat _ _ _ _ _ _ hr'))
+      fun r hr j hj => ?_
+    have hr' : r < nextMat.size := by rw [size_bareissPivotMat]; exact hr
+    rw [Array.getElem_map]
+    have hcell : nextMat[r].getD j 0 = matEntry nextMat r j := by
+      simp only [matEntry, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hr',
+        Option.getD_some]
+    rw [hcell, matEntry_bareissPivotMat_of_lt _ _ hr hj, hent p hp j, hent p hp c, hent r hr j,
+      hent r hr c, hrel.pivotDet]
+
+private theorem bareissArrRel_step_sparse {T : IntTable} {st : BareissState} {ast : BareissArrState}
+    (hrel : BareissArrRel T st ast) (hne : ast.pivotRows.isEmpty = false) (c : ℕ) :
+    BareissArrRel T (bareissStep st c) (bareissArrStep T.numRows T.numCols ast c) := by
+  have hne_list : st.pivotRows ≠ [] := fun hnil => Bool.false_ne_true <| hne.symm.trans <| by
+    rw [Array.isEmpty_iff, ← Array.toList_eq_nil_iff, hrel.pivotRows]; exact hnil
+  obtain ⟨hsp_sz, hsp_ok, _⟩ := hrel.shaped hne_list
+  have hent : ∀ r < T.numRows, ∀ j,
+      (ast.sparseMat.getD r ⟨#[], []⟩).vals.getD j 0 = st.table.entry r j := fun r hr j => by
+    simpa only [arrStateEntry, hne, Bool.false_eq_true, ↓reduceIte] using hrel.entry_eq r hr j
+  have hfind := findPivotRowBy_eq (fun r => (ast.sparseMat.getD r ⟨#[], []⟩).vals.getD c 0)
+    ast.usedRow hrel.dims.1 hrel.usedRow_eq (fun r hr => hent r hr c)
+  unfold bareissArrStep
+  rw [ite_eq_right (by rw [hne]; exact Bool.false_ne_true), hfind]
+  cases h : findPivotRow st c with
+  | none => unfold bareissStep; rw [h]; exact hrel
+  | some p =>
+    have hp : p < T.numRows := hrel.dims.1 ▸ List.mem_range.mp (List.mem_of_find?_eq_some h)
+    have hp_sp : p < ast.sparseMat.size := hsp_sz.symm ▸ hp
+    have hpiv_get : ast.sparseMat.getD p ⟨#[], []⟩ = ast.sparseMat[p] := by
+      rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hp_sp, Option.getD_some]
+    obtain ⟨hout_sz, hout_spec⟩ := bareissPivotSparseGo_spec hsp_sz
+      (hpiv_get ▸ hsp_ok p hp_sp) hsp_ok T.numRows 0 ast.sparseMat (Nat.zero_add T.numRows) hsp_sz
+      (fun _ _ h0 => absurd h0 (Nat.not_lt_zero _)) (fun _ _ _ => rfl)
+    refine bareissArrRel_mk_pivot hrel h (hent p hp c) hout_sz
+      (fun r hr => (hout_spec r (hout_sz ▸ hr)).1) fun r hr j hj => ?_
+    have hr_sp : r < ast.sparseMat.size := hsp_sz.symm ▸ hr
+    have hget_r : ∀ k, (ast.sparseMat[r]'hr_sp).vals.getD k 0 = st.table.entry r k := fun k => by
+      have hg : ast.sparseMat.getD r ⟨#[], []⟩ = ast.sparseMat[r]'hr_sp := by
+        rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hr_sp, Option.getD_some]
+      rw [← hg]; exact hent r hr k
+    rw [(hout_spec r hr).2 j hj, hget_r j, hget_r c, hent p hp j, hent p hp c, hrel.pivotDet]
+    by_cases hrp : r = p
+    · subst hrp; rw [ite_eq_left rfl]
+    · rw [ite_eq_right hrp, ite_eq_right hrp]
+
+private theorem bareissArrRel_step {T : IntTable} {st : BareissState} {ast : BareissArrState}
+    (hrel : BareissArrRel T st ast) (c : ℕ) :
+    BareissArrRel T (bareissStep st c) (bareissArrStep T.numRows T.numCols ast c) := by
+  cases hemp : ast.pivotRows.isEmpty
+  · exact bareissArrRel_step_sparse hrel hemp c
+  · exact bareissArrRel_step_first hrel hemp c
+
+private theorem bareissArrRel_go {T : IntTable} (colLimit : ℕ) :
+    ∀ d c (st : BareissState) (ast : BareissArrState),
+      c + d = colLimit → BareissArrRel T st ast →
+      BareissArrRel T ((List.range' c d).foldl bareissStep st)
+        (bareissElimColsGo T.numRows T.numCols colLimit c ast)
+  | 0, c, st, ast, hd, hrel => by
+    unfold bareissElimColsGo
+    rw [dite_eq_right (by omega), List.range'_zero, List.foldl_nil]
+    exact hrel
+  | d + 1, c, st, ast, hd, hrel => by
+    unfold bareissElimColsGo
+    rw [dite_eq_left (by omega), List.range'_succ, List.foldl_cons]
+    exact bareissArrRel_go colLimit d (c + 1) _ _ (by omega) (bareissArrRel_step hrel c)
+
+/-- Array-backed compiled implementation of `bareissElimCols`, converting `T` once and updating
+only nonzero column supports in place across all `colLimit` steps in `O(m * n * colLimit)` time. -/
+def bareissElimColsImpl (T : IntTable) (colLimit : ℕ) : BareissState :=
+  let m := T.numRows
+  let n := T.numCols
+  let initAst : BareissArrState :=
+    { rawMat := tableToMat T
+      sparseMat := #[]
+      pivotDet := 1
+      usedRow := Array.replicate m false
+      pivotRows := #[]
+      pivotCols := #[] }
+  let finalAst := bareissElimColsGo m n colLimit 0 initAst
+  if finalAst.pivotRows.isEmpty then
+    bareissInit T
+  else
+    { table := ⟨m, n, finalAst.sparseMat.toList.map fun r => r.vals.toList⟩
+      pivotDet := finalAst.pivotDet
+      pivotRows := finalAst.pivotRows.toList
+      pivotCols := finalAst.pivotCols.toList }
+
+/-- Proved compiler replacement of `bareissElimCols` by `bareissElimColsImpl`. -/
+@[csimp] theorem bareissElimCols_eq_bareissElimColsImpl :
+    @bareissElimCols = @bareissElimColsImpl := by
+  funext T colLimit
+  set finalAst := bareissElimColsGo T.numRows T.numCols colLimit 0
+    ⟨tableToMat T, #[], 1, Array.replicate T.numRows false, #[], #[]⟩
+  have hrel : BareissArrRel T (bareissElimCols T colLimit) finalAst := by
+    rw [bareissElimCols, List.range_eq_range']
+    exact bareissArrRel_go colLimit colLimit 0 _ _ (Nat.zero_add colLimit) (bareissArrRel_init T)
+  unfold bareissElimColsImpl
+  dsimp only
+  cases hemp : finalAst.pivotRows.isEmpty
+  · rw [ite_eq_right Bool.false_ne_true]
+    have hne_list : (bareissElimCols T colLimit).pivotRows ≠ [] := fun hnil => by
+      have : finalAst.pivotRows.isEmpty = true := by
+        rw [Array.isEmpty_iff, ← Array.toList_eq_nil_iff, hrel.pivotRows]; exact hnil
+      exact Bool.false_ne_true (hemp.symm.trans this)
+    obtain ⟨hsz, hrow_ok, hwf⟩ := hrel.shaped hne_list
+    have htbl : (⟨T.numRows, T.numCols, finalAst.sparseMat.toList.map fun r => r.vals.toList⟩ :
+        IntTable) = (bareissElimCols T colLimit).table := by
+      have hdims := hrel.dims
+      have htab := matToTable_eq_of_entry (mat := finalAst.sparseMat.map BareissRow.vals) hwf
+        (by rw [Array.size_map]; exact hsz.trans hdims.1.symm)
+        (fun r hr => by
+          have hr' : r < finalAst.sparseMat.size := by simpa only [Array.size_map] using hr
+          rw [Array.getElem_map]
+          exact (hrow_ok r hr').1.trans hdims.2.symm)
+        (fun i hi j _ => by
+          have hi_m : i < T.numRows := hdims.1 ▸ hi
+          have hi_sp : i < finalAst.sparseMat.size := hsz.symm ▸ hi_m
+          have hent := hrel.entry_eq i hi_m j
+          simp only [arrStateEntry, hemp, Bool.false_eq_true, ↓reduceIte,
+            Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hi_sp, Option.getD_some] at hent
+          simpa only [matEntry, Array.getD_eq_getD_getElem?, Array.getElem?_map,
+            Array.getElem?_eq_getElem hi_sp, Option.map_some, Option.getD_some] using hent)
+      simpa only [hdims.1, hdims.2, Array.toList_map, List.map_map, Function.comp_def] using htab
+    cases hst : bareissElimCols T colLimit
+    have hdet := hrel.pivotDet
+    have hpr := hrel.pivotRows
+    have hpc := hrel.pivotCols
+    rw [hst] at htbl hdet hpr hpc
+    dsimp only at hdet hpr hpc
+    rw [htbl, hdet, hpr, hpc]
+  · rw [ite_eq_left rfl]
+    exact hrel.empty_eq (by
+      rw [← hrel.pivotRows, Array.toList_eq_nil_iff, ← Array.isEmpty_iff]; exact hemp)
 
 /-- Run full Bareiss–Jordan elimination across all columns of `T`. -/
 @[expose] def bareissElim (T : IntTable) : BareissState :=
@@ -520,6 +1457,117 @@ pivot/non-pivot columns, and kernel basis. -/
     nonPivotCols := nonPiv
     kernelBasis := nonPiv.map (buildKernelVec st) }
 
+/-- Build a column-to-pivot-row array of size `n` matching the first match in
+`pivotRows.zip pivotCols`. -/
+private def buildPivotColMap (n : ℕ) (pivotRows pivotCols : List ℕ) : Array (Option ℕ) :=
+  (pivotRows.zip pivotCols).reverse.foldl
+    (fun acc pc => acc.setIfInBounds pc.2 (some pc.1)) (Array.replicate n none)
+
+private theorem buildPivotColMap_foldr_spec (pairs : List (ℕ × ℕ)) (n : ℕ) :
+    (pairs.foldr (fun pc acc => acc.setIfInBounds pc.2 (some pc.1))
+        (Array.replicate n none)).size = n ∧
+      ∀ c < n,
+        (pairs.foldr (fun pc acc => acc.setIfInBounds pc.2 (some pc.1))
+          (Array.replicate n none)).getD c none =
+          (pairs.find? (fun pc => pc.2 == c)).map Prod.fst := by
+  induction pairs with
+  | nil =>
+    refine ⟨Array.size_replicate, fun c hc => ?_⟩
+    simp only [List.foldr_nil, Array.getD_eq_getD_getElem?, Array.getElem?_replicate,
+      ite_eq_left hc, Option.getD_some, List.find?_nil, Option.map_none]
+  | cons pc rest ih =>
+    obtain ⟨hsz, hget⟩ := ih
+    refine ⟨Array.size_setIfInBounds.trans hsz, fun c hc => ?_⟩
+    simp only [List.foldr_cons, List.find?_cons]
+    rw [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds]
+    by_cases hpc : pc.2 = c
+    · rw [ite_eq_left hpc, beq_iff_eq.mpr hpc, Option.map_some,
+        ite_eq_left (by rw [hpc, hsz]; exact hc), Option.getD_some]
+    · rw [ite_eq_right hpc, beq_false_of_ne hpc, ← Array.getD_eq_getD_getElem?, hget c hc]
+
+private theorem getD_buildPivotColMap (n : ℕ) (pivotRows pivotCols : List ℕ) {c : ℕ}
+    (hc : c < n) :
+    (buildPivotColMap n pivotRows pivotCols).getD c none =
+      ((pivotRows.zip pivotCols).find? (fun pc => pc.2 == c)).map Prod.fst := by
+  unfold buildPivotColMap
+  rw [List.foldl_reverse]
+  exact (buildPivotColMap_foldr_spec (pivotRows.zip pivotCols) n).2 c hc
+
+/-- Array-backed compiled implementation of `rationalElim`, materializing the eliminated table
+once for `O(1)` RREF and kernel-basis extraction. -/
+def rationalElimImpl (M : RatTable) : RationalElimResult :=
+  let T := clearDenoms M
+  let st := bareissElim T
+  let k := st.pivotRows.length
+  let mat := tableToMat st.table
+  let pivRows := st.pivotRows.map fun r =>
+    let row := mat.getD r #[]
+    (List.range st.table.numCols).map fun j => Rat.divInt (row.getD j 0) st.pivotDet
+  let zeroRows := List.replicate (M.numRows - k) (List.replicate M.numCols (0 : ℚ))
+  let pivColFlag := markRows M.numCols st.pivotCols
+  let nonPiv := (List.range M.numCols).filter fun c => !pivColFlag.getD c false
+  let pivMap := buildPivotColMap st.table.numCols st.pivotRows st.pivotCols
+  let kernelBasis := nonPiv.map fun j =>
+    (List.range st.table.numCols).map fun c =>
+      match pivMap.getD c none with
+      | some p => Rat.divInt (-matEntry mat p j) st.pivotDet
+      | none => if c = j then 1 else 0
+  { rref := ⟨M.numRows, M.numCols, pivRows ++ zeroRows⟩
+    rank := k
+    pivotRows := st.pivotRows
+    pivotCols := st.pivotCols
+    nonPivotCols := nonPiv
+    kernelBasis := kernelBasis }
+
+private theorem match_buildPivotColMap_eq {st : BareissState} {n c j : ℕ} {onNone : ℚ}
+    (hc : c < n) (hrow : ∀ p ∈ st.pivotRows, p < st.table.numRows) (sgn : ℤ) :
+    (match (st.pivotRows.zip st.pivotCols).find? (fun pc => pc.2 == c) with
+      | some (p, _) => Rat.divInt (sgn * st.table.entry p j) st.pivotDet
+      | none => onNone) =
+    (match (buildPivotColMap n st.pivotRows st.pivotCols).getD c none with
+      | some p => Rat.divInt (sgn * matEntry (tableToMat st.table) p j) st.pivotDet
+      | none => onNone) := by
+  rw [getD_buildPivotColMap n st.pivotRows st.pivotCols hc]
+  cases hfind : (st.pivotRows.zip st.pivotCols).find? (fun pc => pc.2 == c) with
+  | none => rfl
+  | some pc =>
+    have hp : pc.1 < st.table.numRows :=
+      hrow pc.1 (List.of_mem_zip (List.mem_of_find?_eq_some hfind)).1
+    simp only [Option.map_some, matEntry_tableToMat st.table hp j]
+
+/-- Proved compiler replacement of `rationalElim` by `rationalElimImpl`. -/
+@[csimp] theorem rationalElim_eq_rationalElimImpl : @rationalElim = @rationalElimImpl := by
+  funext M
+  set st := bareissElim (clearDenoms M)
+  have hinv : BareissInv (clearDenoms M) M.numCols st :=
+    bareissElim_inv (clearDenoms_wellFormed M)
+  have hnonPiv : computeNonPivotCols M.numCols st.pivotCols =
+      (List.range M.numCols).filter fun c => !(markRows M.numCols st.pivotCols).getD c false := by
+    unfold computeNonPivotCols
+    refine List.filter_congr fun c hc => ?_
+    rw [getD_markRows _ _ (List.mem_range.mp hc)]
+  have hpivRows : st.pivotRows.map (scaledIntRow st.table st.pivotDet) =
+      st.pivotRows.map fun r =>
+        let row := (tableToMat st.table).getD r #[]
+        (List.range st.table.numCols).map fun j => Rat.divInt (row.getD j 0) st.pivotDet := by
+    refine List.map_congr_left fun r hr => List.map_congr_left fun j _ => ?_
+    have hr' : r < st.table.numRows := hinv.dims.1.symm ▸ hinv.row_lt r hr
+    exact congrArg (Rat.divInt · st.pivotDet) (matEntry_tableToMat st.table hr' j).symm
+  have hker : ∀ j, buildKernelVec st j =
+      (List.range st.table.numCols).map fun c =>
+        match (buildPivotColMap st.table.numCols st.pivotRows st.pivotCols).getD c none with
+        | some p => Rat.divInt (-matEntry (tableToMat st.table) p j) st.pivotDet
+        | none => if c = j then 1 else 0 := fun j =>
+    List.map_congr_left fun c hc => by
+      simpa only [neg_one_mul] using match_buildPivotColMap_eq (st := st) (j := j)
+        (onNone := if c = j then 1 else 0) (List.mem_range.mp hc)
+        (fun p hp => hinv.dims.1.symm ▸ hinv.row_lt p hp) (-1)
+  unfold rationalElim rationalElimImpl
+  dsimp only
+  rw [hpivRows, hnonPiv]
+  congr 1
+  exact List.map_congr_left fun j _ => hker j
+
 /-- Executable rational reduced row echelon form. -/
 @[expose] def ratRref (M : RatTable) : RatTable :=
   (rationalElim M).rref
@@ -541,6 +1589,28 @@ pivot/non-pivot columns, and kernel basis. -/
   ⟨A.numRows, A.numCols + 1,
     (List.range A.numRows).map fun i => normalizedRatRow A i ++ [b.getD i 0]⟩
 
+/-- Linear-pass compiled implementation of `augmentRatTable` avoiding repeated row lookups. -/
+def augmentRatTableImpl (A : RatTable) (b : List ℚ) : RatTable :=
+  let rowsArr := A.rows.toArray
+  let bArr := b.toArray
+  ⟨A.numRows, A.numCols + 1,
+    (List.range A.numRows).map fun i => padRow A.numCols (rowsArr.getD i []) ++ [bArr.getD i 0]⟩
+
+/-- Proved compiler replacement of `augmentRatTable` by `augmentRatTableImpl`. -/
+@[csimp] theorem augmentRatTable_eq_augmentRatTableImpl :
+    @augmentRatTable = @augmentRatTableImpl := by
+  funext A b
+  unfold augmentRatTable augmentRatTableImpl
+  congr 1
+  refine List.map_congr_left fun i _ => ?_
+  rw [padRow_eq_map_range, normalizedRatRow]
+  have hrow : A.rows.toArray.getD i [] = A.rows.getD i [] := by
+    simp only [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
+  have hb : b.toArray.getD i 0 = b.getD i 0 := by
+    simp only [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getD_eq_getElem?_getD]
+  rw [hrow, hb]
+  rfl
+
 /-- Solve `A x = b` canonically via augmented Bareiss–Jordan elimination. -/
 @[expose] def ratSolve (sys : LinearSystemInput) : LinearSolveResult :=
   let A := sys.matrix
@@ -559,6 +1629,62 @@ pivot/non-pivot columns, and kernel basis. -/
     ⟨some x, st.pivotRows, st.pivotCols⟩
   else
     ⟨none, st.pivotRows, st.pivotCols⟩
+
+/-- Array-backed compiled implementation of `ratSolve`, materializing the eliminated augmented
+table and pivot lookups once for `O(m + n)` consistency checking and solution extraction. -/
+def ratSolveImpl (sys : LinearSystemInput) : LinearSolveResult :=
+  let A := sys.matrix
+  let aug := clearDenoms (augmentRatTable A sys.rhs)
+  let st := bareissElimCols aug A.numCols
+  let mat := tableToMat st.table
+  let usedRow := markRows A.numRows st.pivotRows
+  let consistent :=
+    (List.range A.numRows).all fun r =>
+      usedRow.getD r false || decide (matEntry mat r A.numCols = 0)
+  if consistent then
+    let pivMap := buildPivotColMap A.numCols st.pivotRows st.pivotCols
+    let x :=
+      (List.range A.numCols).map fun c =>
+        match pivMap.getD c none with
+        | some p => Rat.divInt (matEntry mat p A.numCols) st.pivotDet
+        | none => 0
+    ⟨some x, st.pivotRows, st.pivotCols⟩
+  else
+    ⟨none, st.pivotRows, st.pivotCols⟩
+
+/-- Proved compiler replacement of `ratSolve` by `ratSolveImpl`. -/
+@[csimp] theorem ratSolve_eq_ratSolveImpl : @ratSolve = @ratSolveImpl := by
+  funext sys
+  set A := sys.matrix
+  set st := bareissElimCols (clearDenoms (augmentRatTable A sys.rhs)) A.numCols
+  have hinv : BareissInv (clearDenoms (augmentRatTable A sys.rhs)) A.numCols st :=
+    bareissElimCols_inv (clearDenoms_wellFormed _) (Nat.le_succ _)
+  have hcons :
+      ((List.range A.numRows).all fun r =>
+        st.pivotRows.contains r || decide (st.table.entry r A.numCols = 0)) =
+      ((List.range A.numRows).all fun r =>
+        (markRows A.numRows st.pivotRows).getD r false ||
+          decide (matEntry (tableToMat st.table) r A.numCols = 0)) := Bool.eq_iff_iff.2 <| by
+    simp only [List.all_eq_true, List.mem_range]
+    refine forall_congr' fun r => imp_congr_right fun hr_lt => ?_
+    have hr_st : r < st.table.numRows := hinv.dims.1.symm ▸ hr_lt
+    rw [getD_markRows _ _ hr_lt, matEntry_tableToMat st.table hr_st A.numCols]
+  have hx :
+      ((List.range A.numCols).map fun c =>
+        match (st.pivotRows.zip st.pivotCols).find? (fun pc => pc.2 == c) with
+        | some (p, _) => Rat.divInt (st.table.entry p A.numCols) st.pivotDet
+        | none => 0) =
+      ((List.range A.numCols).map fun c =>
+        match (buildPivotColMap A.numCols st.pivotRows st.pivotCols).getD c none with
+        | some p => Rat.divInt (matEntry (tableToMat st.table) p A.numCols) st.pivotDet
+        | none => 0) :=
+    List.map_congr_left fun c hc => by
+      simpa only [one_mul] using match_buildPivotColMap_eq (st := st) (j := A.numCols)
+        (onNone := 0) (List.mem_range.mp hc)
+        (fun p hp => hinv.dims.1.symm ▸ hinv.row_lt p hp) 1
+  unfold ratSolve ratSolveImpl
+  dsimp only
+  rw [hcons, hx]
 
 /-! ### Row-scaling invariance and correctness of `rationalElim` / `ratSolve` -/
 
