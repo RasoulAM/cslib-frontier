@@ -38,13 +38,14 @@ threshold and multi-key FHE decryption with noise smudging
 and `IND-CPA^D` security [LiMicciancio2021].
 
 1. **Parameters, keys, operations, and leveled budget gating** (`MKBGVFloodParams`,
-   `MKBGVPublicKey`, `MKBGVOp`, `MKBGVMeta`, `MKBGVMsg`, `MKBGVLeveledCt`,
+   `MKBGVOp`, `MKBGVMeta`, `MKBGVMsg`, `MKBGVLeveledCt`,
    `mkBGVAdmissibleMeta`, `mkBGVRawStepBudget`, `mkBGVStepBudget`, `mkBGVEvalPlain`,
-   `mkBGVEvalOpCt`): leveled `n`-party BGV across moduli `0, …, L` supporting `add`, `neg`, `mul`
-   (`bgvMul`), and residue-preserving `modSwitch` (`mkBGVModSwitch` from `ℓ + 1` to `ℓ`),
-   materializing every ciphertext output via `materializeMKCiphertext` from
-   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/IndCPAD.lean` and gating admissibility against
-   `P.maxErrBd` and the combined `t`-scaled smudging no-wrap condition
+   `mkBGVEvalOpCt`): reuses `MKLeveledPublicKey` from
+   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/IndCPAD.lean` for leveled `n`-party BGV across
+   moduli `0, …, L` supporting `add`, `neg`, `mul` (`bgvMul`), and residue-preserving `modSwitch`
+   (`mkBGVModSwitch` from `ℓ + 1` to `ℓ`), materializing computable `add`, `neg`, and `modSwitch`
+   outputs via `materializeMKCiphertext` and gating admissibility against `P.maxErrBd` and the
+   combined `t`-scaled smudging no-wrap condition
    `2 * ((t - 1) + t * (errBd + n * P.smudgeBd)) < P.moduli level`.
 2. **Scheme, ideal simulator, and invariants** (`mkBGVScheme`, `mkBGVIdealDec`, `ValidMKBGVKeys`,
    `ValidMKBGVPair`): exposes corrupt coalition `C`'s secret keys and auxiliary randomness alongside
@@ -91,6 +92,15 @@ and `IND-CPA^D` security [LiMicciancio2021].
   Active/malicious corruptions and `C = Finset.univ` are outside scope (full corruption breaks
   flooding with advantage `1`, shown in
   `CslibFrontier/Crypto/Computational/RLWE/MultiKey/Simulation.lean`).
+* `MKBGVFloodParams` requires `Nat.Coprime t (P.moduli ℓ)` at every level `ℓ` (matching
+  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BGV.lean` and
+  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BGVNoise.lean`), preventing noiseless mod-`p`
+  linear relations on honest secrets `s i` from `IsMKRelinKey t` when `p ∣ gcd(t, P.moduli ℓ)`
+  (`p > 1`); both `mkBGVScheme_dec_exact_and_closeTo_ideal` and `indCPADAdvantage_mkBGVScheme_le`
+  pair their conclusions with `uniformOfFintype_map_mul_coprime`.
+* `mkBGVRawStepBudget` clamps `.mul` and `.modSwitch` error tags below by `max P.freshErrBd (...)`,
+  so tags stay at least `P.freshErrBd` (and lower levels satisfying
+  `P.moduli ℓ ≤ 2 * ((t - 1) + t * (P.freshErrBd + n * P.smudgeBd))` remain rejected).
 * `mkBGVUncheckedScheme` omits only the admissibility gate (keeping identical `keyGen`, `enc`,
   `add`, `neg`, `mul`, `modSwitch`, and `dec` semantics) and admits a `1`-decryption-query `k`-fold
   self-addition (`1 ≤ k`) exact advantage-`1` attack for any coalition `C`, including under active
@@ -101,10 +111,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.MultiKey.MKBGVFloodParams`, `Cslib.Crypto.RLWE.MultiKey.MKBGVPublicKey`,
+* `Cslib.Crypto.RLWE.MultiKey.MKBGVFloodParams`,
   `Cslib.Crypto.RLWE.MultiKey.MKBGVOp`, `Cslib.Crypto.RLWE.MultiKey.MKBGVMeta`,
   `Cslib.Crypto.RLWE.MultiKey.MKBGVMsg`, `Cslib.Crypto.RLWE.MultiKey.MKBGVLeveledCt`: leveled
-  `n`-party BGV parameters, public/corrupt key material, operations, metadata, and ciphertexts.
+  `n`-party BGV parameters, operations, metadata, and ciphertexts (reusing
+  `Cslib.Crypto.RLWE.MultiKey.MKLeveledPublicKey`).
 * `Cslib.Crypto.RLWE.MultiKey.mkBGVAdmissibleMeta`,
   `Cslib.Crypto.RLWE.MultiKey.mkBGVRawStepBudget`,
   `Cslib.Crypto.RLWE.MultiKey.mkBGVStepBudget`,
@@ -174,6 +185,8 @@ structure MKBGVFloodParams (n d t L : ℕ) where
   moduli_pos : ∀ ℓ : Fin (L + 1), 0 < moduli ℓ
   /-- Residue preservation `moduli ℓ ≡ moduli (ℓ + 1) [MOD t]` for modulus switching. -/
   moduli_mod : ∀ ℓ : Fin L, moduli ℓ.castSucc ≡ moduli ℓ.succ [MOD t]
+  /-- Coprimality `Nat.Coprime t (moduli ℓ)` at every level, matching `MultiKey/BGV.lean`. -/
+  moduli_coprime : ∀ ℓ : Fin (L + 1), Nat.Coprime t (moduli ℓ)
   /-- Base exponent `b` of the `2 ^ b` key-switching gadget. -/
   b : ℕ
   /-- Number of gadget digits used for relinearization keys. -/
@@ -192,20 +205,6 @@ structure MKBGVFloodParams (n d t L : ℕ) where
   maxErrBd : ℕ
   /-- Per-party uniform box smudging radius applied during combined decryption. -/
   smudgeBd : ℕ
-
-/-- Public key view of the leveled multi-key BGV scheme for corrupt coalition `C`: exposes `C`'s
-secret keys and auxiliary randomness alongside per-level CRS vectors and `MKRelinKey`s. -/
-structure MKBGVPublicKey (n d L ksLen : ℕ) (moduli : Fin (L + 1) → ℕ) (C : Finset (Fin n)) where
-  /-- Secret keys of the corrupt coalition `C`. -/
-  corruptKeys : (i : C) → Negacyclic ℤ d
-  /-- Relinearization auxiliary randomness of the corrupt coalition `C`. -/
-  corruptAux : (i : C) → Negacyclic ℤ d
-  /-- First shared CRS vector per level. -/
-  crsA : ∀ ℓ : Fin (L + 1), Fin ksLen → Negacyclic (ZMod (moduli ℓ)) d
-  /-- Second shared CRS vector per level. -/
-  crsA' : ∀ ℓ : Fin (L + 1), Fin ksLen → Negacyclic (ZMod (moduli ℓ)) d
-  /-- Per-party non-interactive relinearization keys per level. -/
-  rks : ∀ ℓ : Fin (L + 1), Fin n → MKRelinKey d (moduli ℓ) ksLen
 
 /-- Homomorphic operations supported by `mkBGVScheme` and `mkBGVUncheckedScheme`. -/
 inductive MKBGVOp : Type
@@ -272,7 +271,7 @@ bound on `mul`, and residue-preserving modulus-switching quotient bound on `modS
       if u₁.level = u₂.level then
         let vBd := d * ((t - 1) + t * u₁.errBd) * ((t - 1) + t * u₂.errBd)
         let rBd := mkRelinNoiseBound n d P.b P.ksLen P.secretBd P.auxBd P.kskBd P.kskBd P.kskBd
-        some ⟨u₁.level, (vBd + 2 * (t - 1)) / t + rBd⟩
+        some ⟨u₁.level, max P.freshErrBd ((vBd + 2 * (t - 1)) / t + rBd)⟩
       else none
   | .modSwitch, [u] =>
       if h : 0 < u.level.val then
@@ -281,7 +280,7 @@ bound on `mul`, and residue-preserving modulus-switching quotient bound on `modS
         let q' := P.moduli ℓ'
         let vBd := (2 * q' * ((t - 1) + t * u.errBd) +
           q * t * (1 + n * d * P.secretBd) + (2 * q - 1)) / (2 * q)
-        some ⟨ℓ', (vBd + 2 * (t - 1)) / t⟩
+        some ⟨ℓ', max P.freshErrBd ((vBd + 2 * (t - 1)) / t)⟩
       else none
   | _, _ => none
 
@@ -320,9 +319,9 @@ bound on `mul`, and residue-preserving modulus-switching quotient bound on `modS
   | _, _ => none
 
 /-- Homomorphic leveled ciphertext evaluation under `pk`, applying `mkBGVStepBudget` and
-materializing every ciphertext output via `materializeMKCiphertext`. -/
+materializing computable `add`, `neg`, and `modSwitch` outputs via `materializeMKCiphertext`. -/
 @[expose] def mkBGVEvalOpCt {n d t L : ℕ} {C : Finset (Fin n)} (P : MKBGVFloodParams n d t L)
-    (pk : MKBGVPublicKey n d L P.ksLen P.moduli C)
+    (pk : MKLeveledPublicKey n d L P.ksLen P.moduli C)
     (op : MKBGVOp) (inputs : List (Option (MKBGVLeveledCt n d L P.moduli))) :
     Option (MKBGVLeveledCt n d L P.moduli) :=
   match op, inputs with
@@ -344,9 +343,9 @@ materializing every ciphertext output via `materializeMKCiphertext`. -/
       if h : l₁.info.level = l₂.info.level then
         match mkBGVStepBudget P .mul [l₁.info, l₂.info] with
         | some u =>
-            some ⟨⟨l₁.info.level, u.errBd⟩, materializeMKCiphertext
-              (bgvMul P.b (pk.crsA' l₁.info.level) (pk.rks l₁.info.level)
-                l₁.ct (cast (by rw [h]) l₂.ct))⟩
+            some ⟨⟨l₁.info.level, u.errBd⟩,
+              bgvMul P.b (pk.crsA' l₁.info.level) (pk.rks l₁.info.level)
+                l₁.ct (cast (by rw [h]) l₂.ct)⟩
         | none => none
       else none
   | .modSwitch, [some l₁] =>
@@ -369,7 +368,7 @@ randomness alongside per-level CRS vectors and `MKRelinKey`s; `Out` pairs the co
 @[expose] noncomputable def mkBGVScheme {n d t L : ℕ} (P : MKBGVFloodParams n d t L)
     (C : Finset (Fin n)) (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d)) :
     ApproxHEScheme (Option (MKBGVMsg P)) (Option (MKBGVLeveledCt n d L P.moduli))
-      (MKBGVPublicKey n d L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ d)
+      (MKLeveledPublicKey n d L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ d)
       MKBGVOp
       (Option (Σ ℓ : Fin (L + 1), Negacyclic (ZMod (P.moduli ℓ)) d × ((i : C) → Negacyclic ℤ d)))
   where
@@ -394,7 +393,7 @@ randomness alongside per-level CRS vectors and `MKRelinKey`s; `Out` pairs the co
         (PMF.uniformOfFintype (Fin n → Negacyclic (ZMod (P.moduli x.info.level)) d)).bind
           fun a =>
             errorIntLaw.map fun e =>
-              some ⟨x.info, materializeMKCiphertext ⟨a, ∑ i : Fin n, a i * castPoly (s i) +
+              some ⟨x.info, ⟨a, ∑ i : Fin n, a i * castPoly (s i) +
                 castPoly (BFV.plainLift x.msg + (t : ℤ) • e)⟩⟩
   evalPlain := mkBGVEvalPlain P
   evalCt := mkBGVEvalOpCt P
@@ -408,7 +407,7 @@ randomness alongside per-level CRS vectors and `MKRelinKey`s; `Out` pairs the co
 /-- Plaintext-only ideal decryption simulator for `mkBGVScheme`, reusing `mkMultiCombineSim` at
 `Q = 1, η = t`. -/
 @[expose] noncomputable def mkBGVIdealDec {n d t L : ℕ} (P : MKBGVFloodParams n d t L)
-    (C : Finset (Fin n)) (_pk : MKBGVPublicKey n d L P.ksLen P.moduli C)
+    (C : Finset (Fin n)) (_pk : MKLeveledPublicKey n d L P.ksLen P.moduli C)
     (msg : Option (MKBGVMsg P)) :
     PMF (Option (Σ ℓ : Fin (L + 1),
       Negacyclic (ZMod (P.moduli ℓ)) d × ((i : C) → Negacyclic ℤ d))) :=
@@ -421,7 +420,7 @@ randomness alongside per-level CRS vectors and `MKRelinKey`s; `Out` pairs the co
 
 /-- Well-formedness and `ℓ_∞` error-bound invariant for secret vector `s` and public key `pk`. -/
 @[expose] def ValidMKBGVKeys {n d t L : ℕ} {C : Finset (Fin n)} (P : MKBGVFloodParams n d t L)
-    (pk : MKBGVPublicKey n d L P.ksLen P.moduli C) (s : Fin n → Negacyclic ℤ d) : Prop :=
+    (pk : MKLeveledPublicKey n d L P.ksLen P.moduli C) (s : Fin n → Negacyclic ℤ d) : Prop :=
   (∀ i p, |(s i).coeffs p| ≤ (P.secretBd : ℤ)) ∧
   ∃ r : Fin n → Negacyclic ℤ d,
     (∀ i p, |(r i).coeffs p| ≤ (P.auxBd : ℤ)) ∧
@@ -454,7 +453,7 @@ private theorem validMKBGVKeys_of_mem_support {n d t L : ℕ} {C : Finset (Fin n
     (hs : ∀ s ∈ secretLaw.support, ∀ p, |s.coeffs p| ≤ (P.secretBd : ℤ))
     (hr : ∀ r ∈ auxLaw.support, ∀ p, |r.coeffs p| ≤ (P.auxBd : ℤ))
     (hksk : ∀ e ∈ errorIntLaw.support, ∀ p, |e.coeffs p| ≤ (P.kskBd : ℤ))
-    {kp : KeyPair (MKBGVPublicKey n d L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ d)}
+    {kp : KeyPair (MKLeveledPublicKey n d L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ d)}
     (hkp : kp ∈ (mkBGVScheme P C secretLaw auxLaw errorIntLaw).keyGen.support) :
     ValidMKBGVKeys P kp.pk kp.sk := by
   dsimp only [mkBGVScheme] at hkp
@@ -529,7 +528,7 @@ private theorem mkBGVNeg_phase_ok {n d t q b₁ : ℕ} [NeZero t]
       BFV.abs_addWrap_le_one m₁ (-m₁) p, he₁ p]
 
 private theorem mkBGVMul_phase_ok {n d t L : ℕ} {C : Finset (Fin n)} [NeZero t]
-    (P : MKBGVFloodParams n d t L) {pk : MKBGVPublicKey n d L P.ksLen P.moduli C}
+    (P : MKBGVFloodParams n d t L) {pk : MKLeveledPublicKey n d L P.ksLen P.moduli C}
     {s : Fin n → Negacyclic ℤ d} (hpk : ValidMKBGVKeys P pk s)
     (ℓ : Fin (L + 1)) (c₁ c₂ : MKCiphertext n d (P.moduli ℓ))
     (m₁ m₂ : Negacyclic (ZMod t) d) (e₁ e₂ : Negacyclic ℤ d) {b₁ b₂ : ℕ}
@@ -539,9 +538,9 @@ private theorem mkBGVMul_phase_ok {n d t L : ℕ} {C : Finset (Fin n)} [NeZero t
     let vBd := d * ((t - 1) + t * b₁) * ((t - 1) + t * b₂)
     let rBd := mkRelinNoiseBound n d P.b P.ksLen P.secretBd P.auxBd P.kskBd P.kskBd P.kskBd
     ∃ e : Negacyclic ℤ d,
-      (materializeMKCiphertext (bgvMul P.b (pk.crsA' ℓ) (pk.rks ℓ) c₁ c₂)).phase
+      (bgvMul P.b (pk.crsA' ℓ) (pk.rks ℓ) c₁ c₂).phase
         (fun i => castPoly (s i)) = castPoly (BFV.plainLift (m₁ * m₂) + (t : ℤ) • e) ∧
-      ∀ p, |e.coeffs p| ≤ ((vBd + 2 * (t - 1)) / t + rBd : ℕ) := by
+      ∀ p, |e.coeffs p| ≤ (max P.freshErrBd ((vBd + 2 * (t - 1)) / t + rBd) : ℕ) := by
   intro vBd rBd
   let : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
   obtain ⟨hs_bd, r, hr_bd, hrks⟩ := hpk
@@ -554,9 +553,10 @@ private theorem mkBGVMul_phase_ok {n d t L : ℕ} {C : Finset (Fin n)} [NeZero t
     (fun p => by
       simpa only [vBd, Nat.cast_mul] using BGV.abs_negacyclicMul_le_real
         (mkBGVPhase_bound m₁ e₁ he₁).2 (mkBGVPhase_bound m₂ e₂ he₂).2 p)
-  exact ⟨e_p + e_ks, by rw [materializeMKCiphertext_eq, bgvMul, hks_ph, phase_tensorMul,
+  exact ⟨e_p + e_ks, by rw [bgvMul, hks_ph, phase_tensorMul,
     hp₁, hp₂, ← map_mul, ← map_add, he_p, add_assoc, smul_add],
-    fun p => (abs_add_le _ _).trans (add_le_add (he_pbd p) (hks_bd p))⟩
+    fun p => ((abs_add_le _ _).trans (add_le_add (he_pbd p) (hks_bd p))).trans
+      (by exact_mod_cast le_max_right P.freshErrBd ((vBd + 2 * (t - 1)) / t + rBd))⟩
 
 private theorem mkBGVModSwitch_phase_ok {n d t L : ℕ} [NeZero t]
     (P : MKBGVFloodParams n d t L) {s : Fin n → Negacyclic ℤ d}
@@ -573,7 +573,7 @@ private theorem mkBGVModSwitch_phase_ok {n d t L : ℕ} [NeZero t]
     ∃ e : Negacyclic ℤ d,
       (materializeMKCiphertext (mkBGVModSwitch t q q' c₁)).phase
         (fun i => castPoly (s i)) = castPoly (BFV.plainLift m₁ + (t : ℤ) • e) ∧
-      ∀ p, |e.coeffs p| ≤ ((vBd + 2 * (t - 1)) / t : ℕ) := by
+      ∀ p, |e.coeffs p| ≤ (max P.freshErrBd ((vBd + 2 * (t - 1)) / t) : ℕ) := by
   intro ℓ' q q' vBd
   have h2q : 0 < 2 * q := Nat.mul_pos (by decide) (P.moduli_pos ℓ)
   obtain ⟨v', hsw_ph, hsw_cast, hsw_int⟩ := mkBGVModSwitch_phase_and_noise_int P.ht (P.moduli_pos ℓ)
@@ -587,13 +587,14 @@ private theorem mkBGVModSwitch_phase_ok {n d t L : ℕ} [NeZero t]
     fun p => by exact_mod_cast le_of_mul_le_mul_left ((hsw_int p).trans ((add_le_add_left
       (mul_le_mul_of_nonneg_left ((mkBGVPhase_bound m₁ e₁ he₁).1 p) (Int.natCast_nonneg _)) _).trans
         (by exact_mod_cast hceil : _ ≤ (2 * (q : ℤ)) * vBd))) (Int.natCast_pos.mpr h2q)
-  exact ⟨e_v, (congrArg _ (materializeMKCiphertext_eq _)).trans (he_v ▸ hsw_ph), he_vbd⟩
+  exact ⟨e_v, (congrArg _ (materializeMKCiphertext_eq _)).trans (he_v ▸ hsw_ph),
+    fun p => (he_vbd p).trans (by exact_mod_cast le_max_right P.freshErrBd _)⟩
 
 /-! ### 3. Preservation, Exact Decryption, Simulation, and Attack Separation -/
 
 /-- Preservation of `ValidMKBGVPair` across all operations in `MKBGVOp`. -/
 theorem validMKBGVPair_eval {n d t L : ℕ} {C : Finset (Fin n)} (P : MKBGVFloodParams n d t L)
-    {pk : MKBGVPublicKey n d L P.ksLen P.moduli C} {s : Fin n → Negacyclic ℤ d}
+    {pk : MKLeveledPublicKey n d L P.ksLen P.moduli C} {s : Fin n → Negacyclic ℤ d}
     (hpk : ValidMKBGVKeys P pk s) (op : MKBGVOp)
     (ms : List (Option (MKBGVMsg P)))
     (cts : List (Option (MKBGVLeveledCt n d L P.moduli)))
@@ -645,13 +646,14 @@ theorem validMKBGVPair_eval {n d t L : ℕ} {C : Finset (Fin n)} (P : MKBGVFlood
 
 /-- Combined exact BGV decryption and proper-coalition statistical-simulation theorem for
 `mkBGVScheme.dec`: every supported output `⟨lct.info.level, comb, coins⟩` decrypts via
-`BGV.decrypt t 0 ⟨0, comb⟩` to the exact plaintext `x.msg`, and for any proper coalition
-`C ≠ Finset.univ`, real and ideal decryption distributions are `CloseTo` within
-`(d * x.info.errBd) / (2 * P.smudgeBd + 1)` (independent of `n`). -/
+`BGV.decrypt t 0 ⟨0, comb⟩` to the exact plaintext `x.msg`, for any proper coalition
+`C ≠ Finset.univ` real and ideal decryption distributions are `CloseTo` within
+`(d * x.info.errBd) / (2 * P.smudgeBd + 1)` (independent of `n`), and `t`-scaling preserves the
+uniform distribution on `ZMod (P.moduli lct.info.level)`. -/
 theorem mkBGVScheme_dec_exact_and_closeTo_ideal {n d t L : ℕ} (P : MKBGVFloodParams n d t L)
     (C : Finset (Fin n)) (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d))
-    (pk : MKBGVPublicKey n d L P.ksLen P.moduli C) (s : Fin n → Negacyclic ℤ d)
-    (x : MKBGVMsg P) (lct : MKBGVLeveledCt n d L P.moduli) (hinfo : lct.info = x.info)
+    (pk : MKLeveledPublicKey n d L P.ksLen P.moduli C) (s : Fin n → Negacyclic ℤ d)
+    (x : MKBGVMsg P) (lct : MKBGVLeveledCt n d L P.moduli) (hlv : lct.info.level = x.info.level)
     (e_v : Negacyclic ℤ d)
     (hph : lct.ct.phase (fun i => castPoly (s i)) =
       castPoly (BFV.plainLift x.msg + (t : ℤ) • e_v))
@@ -662,9 +664,13 @@ theorem mkBGVScheme_dec_exact_and_closeTo_ideal {n d t L : ℕ} (P : MKBGVFloodP
     (C ≠ Finset.univ →
       CloseTo ((mkBGVScheme P C secretLaw auxLaw errorIntLaw).dec s (some lct))
         (mkBGVIdealDec P C pk (some x))
-        ((((d * x.info.errBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0) : ℝ≥0))) := by
+        ((((d * x.info.errBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0) : ℝ≥0))) ∧
+    (let _ : NeZero (P.moduli lct.info.level) := ⟨(P.moduli_pos lct.info.level).ne'⟩
+     (Probability.PMF.uniformOfFintype (ZMod (P.moduli lct.info.level))).map
+       ((t : ZMod (P.moduli lct.info.level)) * ·) =
+       Probability.PMF.uniformOfFintype (ZMod (P.moduli lct.info.level))) := by
   have : NeZero t := ⟨P.ht.ne'⟩
-  refine ⟨fun y hy => ?_, fun hC => ?_⟩
+  refine ⟨fun y hy => ?_, fun hC => ?_, ?_⟩
   · let f : Negacyclic (ZMod (P.moduli lct.info.level)) d × ((i : C) → Negacyclic ℤ d) →
         Option (Σ ℓ : Fin (L + 1),
           Negacyclic (ZMod (P.moduli ℓ)) d × ((i : C) → Negacyclic ℤ d)) :=
@@ -676,27 +682,34 @@ theorem mkBGVScheme_dec_exact_and_closeTo_ideal {n d t L : ℕ} (P : MKBGVFloodP
     have hq_ok : 2 * (((t - 1) + t * x.info.errBd) + t * n * P.smudgeBd) <
         P.moduli lct.info.level := by
       have hadm := (of_decide_eq_true x.admissible).2.2
-      rw [hinfo]
+      rw [hlv]
       linarith
     exact ⟨_, _, rfl, bgvDecrypt_correct (fun i => castPoly (s i)) lct.ct
       (BFV.plainLift x.msg + (t : ℤ) • e_v) x.msg e_sm hph
       (by rw [map_add, castPoly_smul_self, add_zero, BFV.castPoly_plainLift]) hbd hsm_i hq_ok⟩
   · cases lct with
     | mk info ct =>
-      dsimp only at hinfo hph
-      subst hinfo
-      let f : Negacyclic (ZMod (P.moduli x.info.level)) d × ((i : C) → Negacyclic ℤ d) →
-          Option (Σ ℓ : Fin (L + 1),
-            Negacyclic (ZMod (P.moduli ℓ)) d × ((i : C) → Negacyclic ℤ d)) :=
-        fun p => some ⟨x.info.level, p⟩
-      exact closeTo_mkMultiCombineReal_map_of_ne_univ (η := t) (B_sm := P.smudgeBd)
-        (B_e := x.info.errBd) ct (fun i => castPoly (s i)) (castPoly (BFV.plainLift x.msg)) e_v
-        (by simpa only [map_add] using hph) he C hC f
+      cases info with
+      | mk ℓ eb =>
+        dsimp only at hlv hph
+        subst hlv
+        let f : Negacyclic (ZMod (P.moduli x.info.level)) d × ((i : C) → Negacyclic ℤ d) →
+            Option (Σ ℓ' : Fin (L + 1),
+              Negacyclic (ZMod (P.moduli ℓ')) d × ((i : C) → Negacyclic ℤ d)) :=
+          fun p => some ⟨x.info.level, p⟩
+        exact closeTo_mkMultiCombineReal_map_of_ne_univ (η := t) (B_sm := P.smudgeBd)
+          (B_e := x.info.errBd) ct (fun i => castPoly (s i)) (castPoly (BFV.plainLift x.msg)) e_v
+          (by simpa only [map_add] using hph) he C hC f
+  · let _ : NeZero (P.moduli lct.info.level) := ⟨(P.moduli_pos lct.info.level).ne'⟩
+    exact uniformOfFintype_map_mul_coprime (P.moduli_coprime lct.info.level)
 
 /-- Concrete multi-party `IND-CPA^D` statistical-simulation bound for budget-gated leveled
 Multi-Key BGV: for any proper corrupt coalition `C ≠ Finset.univ` and any `q_D`-decryption-query
 adversary `A`, `indCPADAdvantage` is bounded by `indCPADSimAdvantage` plus
-`2 * q_D * ((d * P.maxErrBd) / (2 * P.smudgeBd + 1))` (independent of `n`). -/
+`2 * q_D * ((d * P.maxErrBd) / (2 * P.smudgeBd + 1))` (independent of `n`), and `t`-scaling
+preserves the uniform distribution on every level ring `ZMod (P.moduli ℓ)`.
+This is a statistical-simulation step, not an end-to-end computational `IND-CPA^D` theorem;
+see `## Scope`. -/
 theorem indCPADAdvantage_mkBGVScheme_le {n d t L : ℕ} (P : MKBGVFloodParams n d t L)
     (C : Finset (Fin n)) (hC : C ≠ Finset.univ)
     (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d))
@@ -705,31 +718,39 @@ theorem indCPADAdvantage_mkBGVScheme_le {n d t L : ℕ} (P : MKBGVFloodParams n 
     (hfresh : ∀ e ∈ errorIntLaw.support, ∀ p, |e.coeffs p| ≤ (P.freshErrBd : ℤ))
     (hksk : ∀ e ∈ errorIntLaw.support, ∀ p, |e.coeffs p| ≤ (P.kskBd : ℤ))
     (A : INDCPADAdversary (Option (MKBGVMsg P)) (Option (MKBGVLeveledCt n d L P.moduli))
-      (MKBGVPublicKey n d L P.ksLen P.moduli C) MKBGVOp
+      (MKLeveledPublicKey n d L P.ksLen P.moduli C) MKBGVOp
       (Option (Σ ℓ : Fin (L + 1),
         Negacyclic (ZMod (P.moduli ℓ)) d × ((i : C) → Negacyclic ℤ d))))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
     indCPADAdvantage (mkBGVScheme P C secretLaw auxLaw errorIntLaw) A ≤
       indCPADSimAdvantage (mkBGVScheme P C secretLaw auxLaw errorIntLaw)
         (mkBGVIdealDec P C) A +
-      2 * (q_D : ℝ≥0) * (((d : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)) := by
-  exact indCPADAdvantage_optionGated_le
+      2 * (q_D : ℝ≥0) * (((d : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)) ∧
+    ∀ ℓ : Fin (L + 1),
+      let _ : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
+      (Probability.PMF.uniformOfFintype (ZMod (P.moduli ℓ))).map
+        ((t : ZMod (P.moduli ℓ)) * ·) =
+        Probability.PMF.uniformOfFintype (ZMod (P.moduli ℓ)) := by
+  refine ⟨indCPADAdvantage_optionGated_le
     (mkBGVScheme P C secretLaw auxLaw errorIntLaw) (mkBGVIdealDec P C)
     (ValidMKBGVKeys P) (ValidMKBGVPair P) (fun x => x.info.errBd) d P.maxErrBd P.smudgeBd
     (fun _ hkp => validMKBGVKeys_of_mem_support P hs hr hksk hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun _ _ x _ hct => by
       let : NeZero (P.moduli x.info.level) := ⟨(P.moduli_pos x.info.level).ne'⟩
-      obtain ⟨a, e, he, rfl⟩ := exists_mem_support_mkUniformEnc errorIntLaw _ hct
-      exact ⟨rfl, e, by rw [materializeMKCiphertext_eq]; simp [MKCiphertext.phase],
+      dsimp only [mkBGVScheme] at hct
+      supp_cases hct with ⟨a, e, he, rfl⟩
+      exact ⟨rfl, e, by simp [MKCiphertext.phase],
         fun p => (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩)
     (fun _ _ op ms cts hpk h => validMKBGVPair_eval P hpk op ms cts h)
     (fun _ _ => CloseTo.refl _)
     (fun pk s x lct hvp => by
       obtain ⟨hinfo, e_v, hph, he⟩ := hvp
       exact (mkBGVScheme_dec_exact_and_closeTo_ideal P C secretLaw auxLaw errorIntLaw
-        pk s x lct hinfo e_v hph he).2 hC)
-    (fun x => (of_decide_eq_true x.admissible).2.1) A hq
+        pk s x lct (congrArg MKBGVMeta.level hinfo) e_v hph he).2.1 hC)
+    (fun x => (of_decide_eq_true x.admissible).2.1) A hq, fun ℓ => ?_⟩
+  let _ : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
+  exact uniformOfFintype_map_mul_coprime (P.moduli_coprime ℓ)
 
 /-! ### 4. Sharpness: Exact `Adv = 1` Unchecked Multi-Key BGV Attack -/
 
@@ -740,7 +761,7 @@ admissibility gate, and `mkMultiCombineReal` decryption at `Q = 1, η = t`. -/
     (C : Finset (Fin n)) (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d)) :
     ApproxHEScheme (Option (Fin (L + 1) × Negacyclic (ZMod t) d))
       (Option (Σ ℓ : Fin (L + 1), MKCiphertext n d (P.moduli ℓ)))
-      (MKBGVPublicKey n d L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ d)
+      (MKLeveledPublicKey n d L P.ksLen P.moduli C) (Fin n → Negacyclic ℤ d)
       MKBGVOp
       (Option (Σ ℓ : Fin (L + 1), Negacyclic (ZMod (P.moduli ℓ)) d × ((i : C) → Negacyclic ℤ d)))
   where
@@ -752,7 +773,7 @@ admissibility gate, and `mkMultiCombineReal` decryption at `Q = 1, η = t`. -/
         let _ : NeZero (P.moduli ℓ) := ⟨(P.moduli_pos ℓ).ne'⟩
         (PMF.uniformOfFintype (Fin n → Negacyclic (ZMod (P.moduli ℓ)) d)).bind fun a =>
           errorIntLaw.map fun e =>
-            some ⟨ℓ, materializeMKCiphertext ⟨a, ∑ i : Fin n, a i * castPoly (s i) +
+            some ⟨ℓ, ⟨a, ∑ i : Fin n, a i * castPoly (s i) +
               castPoly (BFV.plainLift m + (t : ℤ) • e)⟩⟩
   evalPlain op xs :=
     match op, xs with
@@ -772,8 +793,7 @@ admissibility gate, and `mkMultiCombineReal` decryption at `Q = 1, η = t`. -/
         some ⟨ℓ₁, materializeMKCiphertext (MKCiphertext.mulConst (-1) c₁)⟩
     | .mul, [some ⟨ℓ₁, c₁⟩, some ⟨ℓ₂, c₂⟩] =>
         if h : ℓ₁ = ℓ₂ then
-          some ⟨ℓ₁, materializeMKCiphertext
-            (bgvMul P.b (pk.crsA' ℓ₁) (pk.rks ℓ₁) c₁ (cast (by rw [h]) c₂))⟩
+          some ⟨ℓ₁, bgvMul P.b (pk.crsA' ℓ₁) (pk.rks ℓ₁) c₁ (cast (by rw [h]) c₂)⟩
         else none
     | .modSwitch, [some ⟨ℓ₁, c₁⟩] =>
         if h : 0 < ℓ₁.val then
@@ -795,7 +815,7 @@ top level `Fin.last L`, performs `k` sequential self-additions (`msg0 = msg1 = 0
     {C : Finset (Fin n)} (hd : 0 < d) (k : ℕ) :
     INDCPADAdversary (Option (Fin (L + 1) × Negacyclic (ZMod 2) d))
       (Option (Σ ℓ : Fin (L + 1), MKCiphertext n d (moduli ℓ)))
-      (MKBGVPublicKey n d L ksLen moduli C) MKBGVOp
+      (MKLeveledPublicKey n d L ksLen moduli C) MKBGVOp
       (Option (Σ ℓ : Fin (L + 1), Negacyclic (ZMod (moduli ℓ)) d × ((i : C) → Negacyclic ℤ d))) :=
   fun _ => do
     let _ ← ProbOracleComp.query
@@ -817,20 +837,9 @@ theorem decQueryBounded_mkBGVAddWrapAttackAdv {n d L ksLen : ℕ} {moduli : Fin 
   decQueryBounded_mkDoubleLoopAdv (some (Fin.last L, (0 : Negacyclic (ZMod 2) d)))
     (some (Fin.last L, 1)) MKBGVOp.add k _
 
-private def mkBGVDoubleCt {n d q : ℕ} (ct : MKCiphertext n d q) : ℕ → MKCiphertext n d q
-  | 0 => materializeMKCiphertext ct
-  | j + 1 => materializeMKCiphertext ((mkBGVDoubleCt ct j).add (mkBGVDoubleCt ct j))
-
-private theorem phase_mkBGVDoubleCt {n d q : ℕ} (s : Fin n → Negacyclic (ZMod q) d)
-    (ct : MKCiphertext n d q) : ∀ j : ℕ, (mkBGVDoubleCt ct j).phase s = (2 ^ j : ℕ) • ct.phase s
-  | 0 => by simp [mkBGVDoubleCt, materializeMKCiphertext_eq]
-  | j + 1 => by
-    rw [mkBGVDoubleCt, materializeMKCiphertext_eq, MKCiphertext.phase_add,
-      phase_mkBGVDoubleCt s ct j, pow_succ, mul_two, add_smul]
-
 private theorem run_mkBGVDoubleLoop {n d L : ℕ} (P : MKBGVFloodParams n d 2 L)
     (C : Finset (Fin n)) (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d))
-    (pk : MKBGVPublicKey n d L P.ksLen P.moduli C) (sk : Fin n → Negacyclic ℤ d) (b : Bool)
+    (pk : MKLeveledPublicKey n d L P.ksLen P.moduli C) (sk : Fin n → Negacyclic ℤ d) (b : Bool)
     (ct0 : MKCiphertext n d (P.moduli (Fin.last L))) : ∀ j : ℕ,
     ∃ st : INDCPADState (Option (Fin (L + 1) × Negacyclic (ZMod 2) d))
         (Option (Σ ℓ : Fin (L + 1), MKCiphertext n d (P.moduli ℓ))),
@@ -838,16 +847,16 @@ private theorem run_mkBGVDoubleLoop {n d L : ℕ} (P : MKBGVFloodParams n d 2 L)
       (∀ i ≤ j, st.entries[i]? =
         some ⟨some (Fin.last L, 0),
           some (Fin.last L, if i = 0 then 1 else 0),
-          some ⟨Fin.last L, mkBGVDoubleCt ct0 i⟩⟩) ∧
+          some ⟨Fin.last L, mkDoubleCt ct0 i⟩⟩) ∧
       ProbOracleComp.runWith
         (indCPADOracle (mkBGVUncheckedScheme P C secretLaw auxLaw errorIntLaw) pk sk b)
         (mkDoubleLoop MKBGVOp.add j)
         ⟨[⟨some (Fin.last L, 0), some (Fin.last L, 1),
-            some ⟨Fin.last L, materializeMKCiphertext ct0⟩⟩]⟩ = PMF.pure ((), st) := fun j => by
+            some ⟨Fin.last L, ct0⟩⟩]⟩ = PMF.pure ((), st) := fun j => by
   obtain ⟨st, hlen, hget, hrun⟩ := run_mkDoubleLoop_spec
     (mkBGVUncheckedScheme P C secretLaw auxLaw errorIntLaw) pk sk b
     MKBGVOp.add (some (Fin.last L, 0)) (some (Fin.last L, 1))
-    (fun i => some ⟨Fin.last L, mkBGVDoubleCt ct0 i⟩)
+    (fun i => some ⟨Fin.last L, mkDoubleCt ct0 i⟩)
     (by simp [mkBGVUncheckedScheme])
     (by
       have hm1 : (1 : Negacyclic (ZMod 2) d) + 1 = 0 := by
@@ -856,7 +865,7 @@ private theorem run_mkBGVDoubleLoop {n d L : ℕ} (P : MKBGVFloodParams n d 2 L)
           Pi.add_apply, Pi.zero_apply]
         split_ifs <;> decide
       simp [mkBGVUncheckedScheme, hm1])
-    (fun _ => by simp [mkBGVUncheckedScheme, mkBGVDoubleCt]) j
+    (fun _ => by simp [mkBGVUncheckedScheme, mkDoubleCt, materializeMKCiphertext_eq]) j
   exact ⟨st, hlen, fun i hi => by
     simpa only [apply_ite (fun m : Negacyclic (ZMod 2) d => some (Fin.last L, m))] using hget i hi,
     hrun⟩
@@ -879,8 +888,8 @@ private theorem indCPADRealGame_mkBGVUnchecked_attack {n d L : ℕ} (hd : 0 < d)
       let mb : Negacyclic (ZMod 2) d := if b then 1 else 0
       let ct0 : MKCiphertext n d (P.moduli (Fin.last L)) :=
         ⟨a, ∑ i : Fin n, a i * castPoly (s i) + castPoly (BFV.plainLift mb + (2 : ℤ) • e)⟩
-      let comb := mkCombine (mkBGVDoubleCt ct0 k)
-        fun i => mkPartial 2 (mkBGVDoubleCt ct0 k) i (castPoly (s i)) (e_sm i)
+      let comb := mkCombine (mkDoubleCt ct0 k)
+        fun i => mkPartial 2 (mkDoubleCt ct0 k) i (castPoly (s i)) (e_sm i)
       decide (P.moduli (Fin.last L) / 4 < (comb.coeffs ⟨0, hd⟩).valMinAbs.natAbs) = b := by
     intro mb ct0 comb
     have hsum : |(∑ i : Fin n, e_sm i).coeffs ⟨0, hd⟩| ≤ (n * P.smudgeBd : ℕ) := by
@@ -890,7 +899,7 @@ private theorem indCPADRealGame_mkBGVUnchecked_attack {n d L : ℕ} (hd : 0 < d)
     have hph : comb = castPoly (((2 ^ k : ℕ) : ℤ) • (BFV.plainLift mb + (2 : ℤ) • e) -
         (2 : ℤ) • ∑ i : Fin n, e_sm i) := by
       dsimp only [comb]
-      rw [mkCombine_eq, phase_mkBGVDoubleCt,
+      rw [mkCombine_eq, phase_mkDoubleCt,
         show ct0.phase (fun i => castPoly (s i)) = castPoly (BFV.plainLift mb + (2 : ℤ) • e) by
           simp [ct0, MKCiphertext.phase], ← map_nsmul, map_sub]
       simp only [natCast_zsmul, Nat.cast_ofNat]
@@ -901,13 +910,13 @@ private theorem indCPADRealGame_mkBGVUnchecked_attack {n d L : ℕ} (hd : 0 < d)
       Int.coe_castRingHom, Negacyclic.coeffs_sub, Negacyclic.coeffs_add, Negacyclic.coeffs_smul,
       Negacyclic.coeffs_one, Pi.sub_apply, Pi.add_apply, Pi.smul_apply, smul_eq_mul,
       decide_eq_false_iff_not, not_lt, hpair.1, hpair.2, decide_true]
-  have henc (m : Negacyclic (ZMod 2) d) (kp : KeyPair (MKBGVPublicKey n d L P.ksLen P.moduli C)
+  have henc (m : Negacyclic (ZMod 2) d) (kp : KeyPair (MKLeveledPublicKey n d L P.ksLen P.moduli C)
       (Fin n → Negacyclic ℤ d)) :
       (mkBGVUncheckedScheme P C secretLaw auxLaw errorIntLaw).enc kp.pk kp.sk
         (some (Fin.last L, m)) =
       (letI : NeZero (P.moduli (Fin.last L)) := ⟨(P.moduli_pos (Fin.last L)).ne'⟩
        (PMF.uniformOfFintype (Fin n → Negacyclic (ZMod (P.moduli (Fin.last L))) d)).bind fun a =>
-         errorIntLaw.map fun e => some ⟨Fin.last L, materializeMKCiphertext
+         errorIntLaw.map fun e => some ⟨Fin.last L,
            ⟨a, ∑ i : Fin n, a i * castPoly (kp.sk i) + castPoly (BFV.plainLift m + (2 : ℤ) • e)⟩⟩)
       := rfl
   unfold indCPADRealGame mkBGVAddWrapAttackAdv
@@ -961,6 +970,7 @@ private def witBGVParams : MKBGVFloodParams 2 2 3 1 where
   moduli_mod := fun j => by
     fin_cases j
     decide
+  moduli_coprime := fun j => by split_ifs <;> decide
   b := 4
   ksLen := 6
   q_le_gadget := fun j => by split_ifs <;> decide
@@ -978,7 +988,7 @@ private def witBGVMsg2 : MKBGVMsg witBGVParams :=
 
 private theorem witBGV_mul_modSwitch (C : Finset (Fin 2)) (law : PMF (Negacyclic ℤ 2))
     (hC : C ≠ Finset.univ) (s : Fin 2 → Negacyclic ℤ 2)
-    (pk : MKBGVPublicKey 2 2 1 6 witBGVParams.moduli C)
+    (pk : MKLeveledPublicKey 2 2 1 6 witBGVParams.moduli C)
     (ct₁ ct₂ : MKBGVLeveledCt 2 2 1 witBGVParams.moduli)
     (hpk : ValidMKBGVKeys witBGVParams pk s)
     (hvp₁ : ValidMKBGVPair witBGVParams s (some witBGVMsg1) (some ct₁))
@@ -1014,10 +1024,10 @@ private theorem witBGV_mul_modSwitch (C : Finset (Fin 2)) (law : PMF (Negacyclic
     have hℓ : ℓ = 0 := (congrArg MKBGVMeta.level hinfo).trans hlev0
     subst hℓ
     have hdec := mkBGVScheme_dec_exact_and_closeTo_ideal witBGVParams C
-      law law law pk s xs ⟨⟨0, eb⟩, ct⟩ hinfo e_v hph hev
+      law law law pk s xs ⟨⟨0, eb⟩, ct⟩ (congrArg MKBGVMeta.level hinfo) e_v hph hev
     exact ⟨xs, ⟨⟨0, eb⟩, ct⟩, hms, rfl, rfl, fun y hy => by
       obtain ⟨comb, coins, rfl, hd⟩ := hdec.1 y hy
-      exact ⟨comb, coins, rfl, hmsg ▸ hd⟩, hdec.2 hC⟩
+      exact ⟨comb, coins, rfl, hmsg ▸ hd⟩, hdec.2.1 hC⟩
 
 -- Witness W1a (Budget-gated leveled Multi-Key BGV): `n = 2, d = 2, t = 3, L = 1`,
 -- `q 0 = 2 ^ 20 = 1048576, q 1 = 2 ^ 24 = 16777216` (both `≡ 1 mod 3`), `C = {0}`, `b = 4,
@@ -1042,7 +1052,7 @@ private example :
         fVec := fun k =>
           ((kskEncrypt 4 (castPoly (s i)) (castPoly (s i)) (crsA ℓ)
             fun _ => (3 : ℤ) • e).entries k).body }
-    let pk : MKBGVPublicKey 2 2 1 6 witBGVParams.moduli C :=
+    let pk : MKLeveledPublicKey 2 2 1 6 witBGVParams.moduli C :=
       ⟨fun i => s i.val, fun i => s i.val, crsA, crsA, rks⟩
     let ct₁ : MKBGVLeveledCt 2 2 1 witBGVParams.moduli :=
       ⟨⟨Fin.last 1, 1⟩, ⟨a, ∑ i : Fin 2, a i * castPoly (s i) +
@@ -1052,7 +1062,7 @@ private example :
         castPoly (BFV.plainLift witBGVMsg2.msg + (3 : ℤ) • e)⟩⟩
     let A : INDCPADAdversary (Option (MKBGVMsg witBGVParams))
         (Option (MKBGVLeveledCt 2 2 1 witBGVParams.moduli))
-        (MKBGVPublicKey 2 2 1 6 witBGVParams.moduli C) MKBGVOp
+        (MKLeveledPublicKey 2 2 1 6 witBGVParams.moduli C) MKBGVOp
         (Option (Σ ℓ : Fin 2,
           Negacyclic (ZMod (witBGVParams.moduli ℓ)) 2 × ((i : C) → Negacyclic ℤ 2))) :=
       fun _ => do
@@ -1061,8 +1071,10 @@ private example :
         let _ ← ProbOracleComp.query (INDCPADQuery.eval MKBGVOp.mul [0, 1])
         let _ ← ProbOracleComp.query (INDCPADQuery.eval MKBGVOp.modSwitch [2])
         let _ ← ProbOracleComp.query (INDCPADQuery.dec 2)
-        let _ ← ProbOracleComp.query (INDCPADQuery.dec 3)
-        return true
+        let d ← ProbOracleComp.query (INDCPADQuery.dec 3)
+        return match d with
+          | some (some ⟨_, comb, _⟩) => decide (0 < (comb.coeffs 0).val)
+          | _ => false
     mkBGVStepBudget witBGVParams .add [⟨Fin.last 1, 1⟩, ⟨Fin.last 1, 1⟩] =
       some ⟨Fin.last 1, 3⟩ ∧
     mkBGVStepBudget witBGVParams .neg [⟨Fin.last 1, 1⟩] = some ⟨Fin.last 1, 2⟩ ∧
@@ -1148,16 +1160,16 @@ private example :
       ⟨rfl, e, by simp [ct₂, MKCiphertext.phase], he⟩ hms rfl rfl,
     by norm_num [witBGVParams],
     by simpa only [Nat.cast_ofNat] using
-      indCPADAdvantage_mkBGVScheme_le witBGVParams C hC law law law hlaw hlaw hlaw hlaw A hq⟩
+      (indCPADAdvantage_mkBGVScheme_le witBGVParams C hC law law law hlaw hlaw hlaw hlaw A hq).1⟩
 
 -- Witness W1b (Exact `Adv = 1` unchecked leveled Multi-Key BGV attack under active smudging):
 -- `n = 2, d = 2, t = 2, L = 0, q = 127, b = 7, ksLen = 1, freshErrBd = 1, maxErrBd = 1,
--- smudgeBd = 5, C = {0}`, uniform `±1` laws, and `k = 6` self-additions (`2 ^ 6 = 64`,
+-- smudgeBd = 5, C = {0}`, uniform `[-1, 1]` laws, and `k = 6` self-additions (`2 ^ 6 = 64`,
 -- `2 ^ 7 = 128 ≡ 1 mod 127`): fresh encryptions are admissible (`mkBGVAdmissibleMeta = true`),
 -- `add` is rejected, and `mkBGVAddWrapAttackAdv _ 6` wins with exact `indCPADAdvantage = 1`.
 private example :
     let P : MKBGVFloodParams 2 2 2 0 :=
-      ⟨fun _ => 127, by decide, fun _ => by decide, fun j => j.elim0, 7, 1,
+      ⟨fun _ => 127, by decide, fun _ => by decide, fun j => j.elim0, fun _ => by decide, 7, 1,
         fun _ => by decide, 1, 1, 1, 1, 1, 5⟩
     let C : Finset (Fin 2) := {0}
     let law := polyUniformPMF 2 1
@@ -1213,26 +1225,29 @@ private example :
     have hgt : (31 : ℤ) < |z| := lt_abs.mpr (by omega)
     rwa [Int.abs_eq_natAbs, show (31 : ℤ) = ((31 : ℕ) : ℤ) from rfl, Int.ofNat_lt] at hgt
 
--- Witness W2 (`q_D = 0`, `maxErrBd = 0`, `C = ∅`, and rejection boundary): zero decryption queries
--- and zero `maxErrBd` collapse the statistical slack to `0`, while `freshErrBd = 0` remains
--- admissible and `errBd = 1` is rejected.
+-- Witness W2 (`q_D = 0`, `maxErrBd = 0`, `C = ∅`, rejection boundary, and `modSwitch` floor):
+-- zero decryption queries and zero `maxErrBd` collapse the statistical slack to `0`,
+-- `freshErrBd = 0` remains admissible while `errBd = 1` is rejected, and noise-reducing
+-- `modSwitch` clamps to `freshErrBd = 10` instead of rejecting.
 private example :
     let P : MKBGVFloodParams 2 2 3 0 :=
-      ⟨fun _ => 1048576, by decide, fun _ => by decide, fun j => j.elim0, 4, 5,
+      ⟨fun _ => 1048576, by decide, fun _ => by decide, fun j => j.elim0, fun _ => by decide, 4, 5,
         fun _ => by decide, 1, 1, 0, 1, 0, 65536⟩
+    let P10 : MKBGVFloodParams 2 2 3 1 := { witBGVParams with freshErrBd := 10 }
     let C : Finset (Fin 2) := ∅
     let law := polyUniformPMF 2 1
     let law0 := polyUniformPMF 2 0
     let A : INDCPADAdversary (Option (MKBGVMsg P))
         (Option (MKBGVLeveledCt 2 2 0 P.moduli))
-        (MKBGVPublicKey 2 2 0 5 P.moduli C) MKBGVOp
+        (MKLeveledPublicKey 2 2 0 5 P.moduli C) MKBGVOp
         (Option (Σ ℓ : Fin 1, Negacyclic (ZMod (P.moduli ℓ)) 2 × ((i : C) → Negacyclic ℤ 2))) :=
       fun _ => pure true
     mkBGVAdmissibleMeta P ⟨Fin.last 0, 0⟩ = true ∧
     mkBGVAdmissibleMeta P ⟨Fin.last 0, 1⟩ = false ∧
+    mkBGVStepBudget P10 .modSwitch [⟨1, 10⟩] = some ⟨0, 10⟩ ∧
     indCPADAdvantage (mkBGVScheme P C law law law0) A ≤
       indCPADSimAdvantage (mkBGVScheme P C law law law0) (mkBGVIdealDec P C) A + 0 := by
-  intro P C law law0 A
+  intro P P10 C law law0 A
   have hC : C ≠ Finset.univ := by decide
   have hlaw : ∀ p ∈ law.support, ∀ i : Fin 2, |p.coeffs i| ≤ (1 : ℤ) :=
     fun p hp => (mem_support_polyUniformPMF 2 1 p).mp hp
@@ -1241,8 +1256,8 @@ private example :
   have hksk0 : ∀ p ∈ law0.support, ∀ i : Fin 2, |p.coeffs i| ≤ (1 : ℤ) :=
     fun p hp i => (hlaw0 p hp i).trans (by decide)
   have hq : DecQueryBounded A 0 := fun _ => OracleComp.IsCostBounded.pure true 0
-  refine ⟨by decide, by decide, ?_⟩
+  refine ⟨by decide, by decide, by decide, ?_⟩
   simpa only [Nat.cast_zero, mul_zero, zero_mul] using
-    indCPADAdvantage_mkBGVScheme_le P C hC law law law0 hlaw hlaw hlaw0 hksk0 A hq
+    (indCPADAdvantage_mkBGVScheme_le P C hC law law law0 hlaw hlaw hlaw0 hksk0 A hq).1
 
 end Cslib.Crypto.RLWE.MultiKey

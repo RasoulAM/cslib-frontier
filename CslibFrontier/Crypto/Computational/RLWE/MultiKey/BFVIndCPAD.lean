@@ -510,7 +510,8 @@ theorem indCPADAdvantage_mkBFVScheme_le {n d t q : ℕ} (P : MKBFVFloodParams n 
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun _ _ x _ hct => by
       let : NeZero q := ⟨P.hq.ne'⟩
-      obtain ⟨a, e, he, rfl⟩ := exists_mem_support_mkUniformEnc errorIntLaw _ hct
+      dsimp only [mkBFVScheme] at hct
+      supp_cases hct with ⟨a, e, he, rfl⟩
       exact ⟨rfl, e, by simp [MKCiphertext.phase], fun p =>
         (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩)
     (fun _ _ op ms cts hpk h => validMKBFVPair_eval P hpk op ms cts h)
@@ -580,16 +581,6 @@ theorem decQueryBounded_mkBFVAddWrapAttackAdv {n d q ksLen : ℕ} {C : Finset (F
     DecQueryBounded
       (mkBFVAddWrapAttackAdv (n := n) (q := q) (ksLen := ksLen) (C := C) hd k) 1 :=
   decQueryBounded_mkDoubleLoopAdv (0 : Negacyclic (ZMod 2) d) 1 MKBFVOp.add k _
-
-private def mkDoubleCt {n d q : ℕ} (ct : MKCiphertext n d q) : ℕ → MKCiphertext n d q
-  | 0 => ct
-  | j + 1 => (mkDoubleCt ct j).add (mkDoubleCt ct j)
-
-private theorem phase_mkDoubleCt {n d q : ℕ} (s : Fin n → Negacyclic (ZMod q) d)
-    (ct : MKCiphertext n d q) : ∀ j : ℕ, (mkDoubleCt ct j).phase s = (2 ^ j : ℕ) • ct.phase s
-  | 0 => by simp [mkDoubleCt]
-  | j + 1 => by
-    rw [mkDoubleCt, MKCiphertext.phase_add, phase_mkDoubleCt s ct j, pow_succ, mul_two, add_smul]
 
 private theorem run_mkDoubleLoop {n d q : ℕ} (P : MKBFVFloodParams n d 2 q) (C : Finset (Fin n))
     (secretLaw auxLaw errorIntLaw : PMF (Negacyclic ℤ d))

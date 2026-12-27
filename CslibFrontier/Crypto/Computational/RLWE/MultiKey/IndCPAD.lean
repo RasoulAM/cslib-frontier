@@ -26,21 +26,23 @@ multi-key FHE decryption with noise smudging
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], multi-key relinearization
 [ChenChillottiSong2019], and `IND-CPA^D` security [LiMicciancio2021].
 
-1. **Ciphertext materialization** (`materializeMKCiphertext`, `materializeMKCiphertext_eq`):
+1. **Shared public key and ciphertext materialization** (`MKLeveledPublicKey`,
+   `materializeMKCiphertext`, `materializeMKCiphertext_eq`): leveled multi-key public/corrupt key
+   view shared across `MultiKey/CKKSIndCPAD.lean` and `MultiKey/BGVIndCPAD.lean`, plus
    `Vector.ofFn`-backed eager materialization of all mask polynomials and the body of an
    `MKCiphertext`.
 2. **Support extraction and mapped combined-decryption simulation**
    (`exists_isMKRelinKey_of_mem_support`, `exists_isMKRelinKey_of_mem_support_piFin`,
-   `exists_mem_support_mkUniformEnc`, `mem_support_mkMultiCombineReal_map`,
-   `closeTo_mkMultiCombineReal_map_of_ne_univ`): extracts `IsMKRelinKey` error bounds from
-   `PMF.iid`-backed `mkRelinKeysLaw` supports, unpacks uniform-mask encryptions and mapped `Q = 1`
-   `mkMultiCombineReal` outputs, and lifts `mkMultiCombine_closeTo_of_ne_univ` along any output
-   projection.
+   `mem_support_mkMultiCombineReal_map`, `closeTo_mkMultiCombineReal_map_of_ne_univ`): extracts
+   `IsMKRelinKey` error bounds from `PMF.iid`-backed `mkRelinKeysLaw` supports, unpacks mapped
+   `Q = 1` `mkMultiCombineReal` outputs, and lifts `mkMultiCombine_closeTo_of_ne_univ` along any
+   output projection.
 3. **Generic `Option`-gated `IND-CPA^D` adapter and doubling-loop oracle helpers**
-   (`indCPADAdvantage_optionGated_le`, `mkDoubleLoop`, `decQueryBounded_mkDoubleLoopAdv`,
-   `run_mkDoubleLoop_spec`): wraps `indCPADAdvantage_le_sim_add_two_mul` for `Option`-gated
-   noise-flooded schemes and factors the `k`-fold `eval addOp [i, i]` query-bound and `runWith`
-   lemmas used by unchecked add-wrap attacks.
+   (`indCPADAdvantage_optionGated_le`, `mkDoubleCt`, `phase_mkDoubleCt`, `mkDoubleLoop`,
+   `decQueryBounded_mkDoubleLoopAdv`, `run_mkDoubleLoop_spec`): wraps
+   `indCPADAdvantage_le_sim_add_two_mul` for `Option`-gated noise-flooded schemes and factors the
+   `k`-fold ciphertext doubling and `eval addOp [i, i]` oracle helpers used by unchecked add-wrap
+   attacks.
 
 ## Scope
 
@@ -55,8 +57,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
+* `Cslib.Crypto.RLWE.MultiKey.MKLeveledPublicKey`: leveled multi-key public/corrupt key view
+  shared by `MultiKey/CKKSIndCPAD.lean` and `MultiKey/BGVIndCPAD.lean`.
 * `Cslib.Crypto.RLWE.MultiKey.materializeMKCiphertext`: `Vector`-backed eager materialization of
   an `MKCiphertext`.
+* `Cslib.Crypto.RLWE.MultiKey.mkDoubleCt`: `j`-fold self-addition of an `MKCiphertext`.
 * `Cslib.Crypto.RLWE.MultiKey.mkDoubleLoop`: `k`-fold sequential self-addition oracle loop
   querying `eval addOp [i, i]` for `i = 0, …, k - 1`.
 
@@ -67,13 +72,12 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.MultiKey.exists_isMKRelinKey_of_mem_support`,
   `Cslib.Crypto.RLWE.MultiKey.exists_isMKRelinKey_of_mem_support_piFin`: `IsMKRelinKey` error-bound
   extraction from `mkRelinKeysLaw` supports (single-level and `PMF.piFin` leveled forms).
-* `Cslib.Crypto.RLWE.MultiKey.exists_mem_support_mkUniformEnc`: support unpacking for uniform-mask
-  multi-key encryption.
 * `Cslib.Crypto.RLWE.MultiKey.mem_support_mkMultiCombineReal_map`,
   `Cslib.Crypto.RLWE.MultiKey.closeTo_mkMultiCombineReal_map_of_ne_univ`: support unpacking and
   proper-coalition `CloseTo` simulation for mapped `Q = 1` `mkMultiCombineReal`.
 * `Cslib.Crypto.RLWE.MultiKey.indCPADAdvantage_optionGated_le`: generic `Option`-gated `IND-CPA^D`
   statistical-simulation bound.
+* `Cslib.Crypto.RLWE.MultiKey.phase_mkDoubleCt`: `2 ^ j` phase scaling for `mkDoubleCt`.
 * `Cslib.Crypto.RLWE.MultiKey.decQueryBounded_mkDoubleLoopAdv`,
   `Cslib.Crypto.RLWE.MultiKey.run_mkDoubleLoop_spec`: `1`-decryption-query bound and `runWith`
   state characterization for `mkDoubleLoop`-based attacks.
@@ -104,7 +108,22 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.RLWE.CKKSAndTFHE
 open Cslib.Crypto.RLWE.ThresholdFHE Cslib.Probability Cslib.Probability.PMF
 open scoped NNReal
 
-/-! ### 1. Ciphertext Materialization -/
+/-! ### 1. Shared Public Key and Ciphertext Materialization -/
+
+/-- Public key view of a leveled multi-key scheme for corrupt coalition `C`: exposes `C`'s secret
+keys and auxiliary randomness alongside per-level CRS vectors and `MKRelinKey`s. -/
+structure MKLeveledPublicKey (n d L ksLen : ℕ) (moduli : Fin (L + 1) → ℕ)
+    (C : Finset (Fin n)) where
+  /-- Secret keys of the corrupt coalition `C`. -/
+  corruptKeys : (i : C) → Negacyclic ℤ d
+  /-- Relinearization auxiliary randomness of the corrupt coalition `C`. -/
+  corruptAux : (i : C) → Negacyclic ℤ d
+  /-- First shared CRS vector per level. -/
+  crsA : ∀ ℓ : Fin (L + 1), Fin ksLen → Negacyclic (ZMod (moduli ℓ)) d
+  /-- Second shared CRS vector per level. -/
+  crsA' : ∀ ℓ : Fin (L + 1), Fin ksLen → Negacyclic (ZMod (moduli ℓ)) d
+  /-- Per-party non-interactive relinearization keys per level. -/
+  rks : ∀ ℓ : Fin (L + 1), Fin n → MKRelinKey d (moduli ℓ) ksLen
 
 /-- Materialize every mask polynomial and the body of an `MKCiphertext` via `Vector.ofFn` and
 `materializePoly` so compiled homomorphic evaluation never stacks unmemoized closures. -/
@@ -172,16 +191,6 @@ theorem exists_isMKRelinKey_of_mem_support_piFin {n d L b ksLen kskBd : ℕ} (η
   have hℓ := (PMF.mem_support_map_iff (fun v => v ℓ) _ (rks ℓ)).mpr ⟨rks, hrks, rfl⟩
   rw [PMF.piFin_map_eval] at hℓ
   exact exists_isMKRelinKey_of_mem_support η hksk hℓ i
-
-/-- Unpacks an output from the support of a uniform-mask multi-key encryption distribution. -/
-theorem exists_mem_support_mkUniformEnc {α : Type*} {n d q : ℕ} [NeZero q]
-    (errorIntLaw : PMF (Negacyclic ℤ d))
-    (f : (Fin n → Negacyclic (ZMod q) d) → Negacyclic ℤ d → α) {y : α}
-    (hy : y ∈ ((PMF.uniformOfFintype (Fin n → Negacyclic (ZMod q) d)).bind fun a =>
-      errorIntLaw.map fun e => f a e).support) :
-    ∃ a e, e ∈ errorIntLaw.support ∧ y = f a e := by
-  supp_cases hy with ⟨a, e, he, rfl⟩
-  exact ⟨a, e, he, rfl⟩
 
 /-- Any output in the support of a mapped `Q = 1` `mkMultiCombineReal` distribution arises from
 a smudging-noise tuple `e_sm` bounded coefficientwise by `B_sm`. -/
@@ -287,6 +296,20 @@ theorem indCPADAdvantage_optionGated_le {Msg Ct PK SK Op Out : Type} [DecidableE
              simpa only [δ, Nat.cast_mul] using
                div_le_div_of_nonneg_right (Nat.cast_le (α := ℝ≥0).mpr
                  (Nat.mul_le_mul_left d (herr_le x))) zero_le⟩ A hq
+
+/-- `j`-fold self-addition of a multi-key ciphertext (`ct_0 = ct`, `ct_{j+1} = ct_j + ct_j`). -/
+@[expose] def mkDoubleCt {n d q : ℕ} (ct : MKCiphertext n d q) : ℕ → MKCiphertext n d q
+  | 0 => ct
+  | j + 1 =>
+      let prev := mkDoubleCt ct j
+      prev.add prev
+
+/-- Phase scaling of `mkDoubleCt`: `(mkDoubleCt ct j).phase s = (2 ^ j : ℕ) • ct.phase s`. -/
+theorem phase_mkDoubleCt {n d q : ℕ} (s : Fin n → Negacyclic (ZMod q) d)
+    (ct : MKCiphertext n d q) : ∀ j : ℕ, (mkDoubleCt ct j).phase s = (2 ^ j : ℕ) • ct.phase s
+  | 0 => by simp [mkDoubleCt]
+  | j + 1 => by
+    rw [mkDoubleCt, MKCiphertext.phase_add, phase_mkDoubleCt s ct j, pow_succ, mul_two, add_smul]
 
 /-- `k`-fold sequential self-addition oracle loop querying `eval addOp [i, i]` for
 `i = 0, …, k - 1`. -/
