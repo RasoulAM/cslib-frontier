@@ -58,11 +58,16 @@ arbitrary moduli `q` (including even and power-of-two moduli; no `Odd q` require
 * **Sharp boundaries and derived instances:** `pbsManyLUT` short-circuits to an empty/zero
   `Vector` outside `0 < κ ∧ κ ≤ d`. When `κ ≤ d` and `¬ (κ ∣ d)`, `pbsManyLUT` still executes a
   blind rotation, but no theorem here covers that non-dividing case. Under `[NeZero d]` and
-  `hκ : κ ∣ d`, both `κ ≠ 0` and `d / κ ≠ 0` follow automatically. `pbsManyLUT_phase`,
-  `pbsManyLUT_correct`, and `pbsManyLUT_linComb_correct` guard `hq_g` on `n ≠ 0 →` (zero
-  blind-rotate steps at `n = 0`). `pbsManyLUT_decode_correct` requires `[NeZero p]`, guards
-  `hκ : κ ∣ d` and all modulus/key/input/budget premises on `p ≠ 1 →` (since `ZMod 1` is
-  subsingleton), and derives `NeZero q` from `hbudget`.
+  `hκ : κ ∣ d`, both `κ ≠ 0` and `d / κ ≠ 0` follow automatically. `pbsManyLUT_phase` states
+  negacyclicity per output `r` (so callers using only a subset of slots need not constrain unused
+  tables). `pbsManyLUT_phase`, `pbsManyLUT_correct`, and `pbsManyLUT_linComb_correct` guard
+  `hq_g`, `hq_ks`, `hksk`, and `he_ksk` on `n ≠ 0 →` (at `n = 0`, `blindRotate` performs zero
+  steps so `acc.mask = 0`, `lweKeySwitch` reads zero digits of `ksk`, and the output noise is `0`),
+  and `pbsManyLUT_linComb_correct` constrains `fs r` only on nonzero-weight slots `w r ≠ 0`.
+  `pbsManyLUT_decode_correct` requires `[NeZero p]`, guards `hκ : κ ∣ d` and all
+  modulus/key/input/budget premises on `p ≠ 1 →` (since `ZMod 1` is subsingleton) with
+  `hq_g`/`hq_ks`/`hksk`/`he_ksk` further guarded on `n ≠ 0 →`, and derives `NeZero q` from
+  `hbudget`.
 * Probabilistic error games, sub-Gaussian noise tails, and computational security reductions are
   out of scope.
 
@@ -81,7 +86,8 @@ No `CslibFrontierResults/` entry is claimed.
   `manyLUTTestPoly κ fs` by `X^{-(κ * v)}` extracts `fs r v` at coefficient `r` (assuming
   negacyclicity for that single `r`).
 * `Cslib.Crypto.RLWE.TFHE.pbsManyLUT_phase`: joint phase and `TFHE.pbsNoiseBound` guarantee for
-  all `κ` outputs (arbitrary `q > 0`, `hq_g` guarded on `n ≠ 0 →`).
+  each output `r` whose table satisfies `IsNegacyclicLUT` (arbitrary `q > 0`, `hq_g` guarded on
+  `n ≠ 0 →`).
 * `Cslib.Crypto.RLWE.TFHE.pbsManyLUT_correct`: correctness under wrapped mod-`2 * (d / κ)` input
   tolerance and per-LUT flatness.
 * `Cslib.Crypto.RLWE.TFHE.pbsManyLUT_decode_correct`: simultaneous `ZMod.modulusSwitch p` recovery
@@ -89,7 +95,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.pbsManyLUT_one_eq_tfhePBS`: at `κ = 1`, output `0` equals `TFHE.pbs`
   for a single table `f : ZMod (2 * d) → ZMod q`.
 * `Cslib.Crypto.RLWE.TFHE.pbsManyLUT_linComb_correct`: integer linear combination reusing
-  `TFHE.lweLinComb` and `TFHE.phase_lweLinComb`.
+  `TFHE.lweLinComb` and `TFHE.phase_lweLinComb`, constraining only nonzero-weight slots `w r ≠ 0`.
 
 ## References
 
@@ -234,28 +240,29 @@ Works for all moduli `q` (including even and power-of-two moduli). -/
     Vector.ofFn fun _ : Fin κ => ⟨0, 0⟩
 
 /-- Joint phase and worst-case noise theorem for `pbsManyLUT`: for any `q > 0` (no `Odd q`
-requirement) and `κ ∣ d`, every output `r : Fin κ` encrypts `fs r μ_ms` with noise bounded by
-the exact single-PBS bound `TFHE.pbsNoiseBound` (`hq_g` is guarded on `n ≠ 0 →`). -/
+requirement) and `κ ∣ d`, each output `r : Fin κ` whose table `fs r` is negacyclic encrypts
+`fs r μ_ms` with noise bounded by the exact single-PBS bound `TFHE.pbsNoiseBound` (`hq_g`,
+`hq_ks`, `hksk`, and `he_ksk` are guarded on `n ≠ 0 →`, and unused slots require no negacyclicity
+hypothesis). -/
 theorem pbsManyLUT_phase {d q ℓ ℓ_ks n κ : ℕ} [NeZero d] [NeZero q] (hκ : κ ∣ d)
     (b_g b_ks B_rgsw B_lweks : ℕ)
-    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : n ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
     (bk : Fin n → RGSWCiphertext d q ℓ) (e₀ e₁ : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hbk : IsBootstrappingKey b_g S s_in bk e₀ e₁)
     (he₀ : ∀ j₁ j₂ i, |(e₀ j₁ j₂).coeffs i| ≤ B_rgsw)
     (he₁ : ∀ j₁ j₂ i, |(e₁ j₁ j₂).coeffs i| ≤ B_rgsw)
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
-    (hksk : IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
-    (he_ksk : ∀ j r, |e_ksk j r| ≤ B_lweks)
+    (hksk : n ≠ 0 → IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
+    (he_ksk : n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
     (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q)
-    (hfs : ∀ r : Fin κ, IsNegacyclicLUT (d / κ) q (fs r))
     (ct_in : LWECiphertext n q) (μ_q : ℤ)
     (hct : ct_in.phase (binarySecret q s_in) = (μ_q : ZMod q)) :
     ∃ (μ_ms : ℤ) (e_out : Fin κ → ℤ),
       (lweModSwitch (2 * (d / κ)) ct_in).phase (binarySecret (2 * (d / κ)) s_in) =
         (μ_ms : ZMod (2 * (d / κ))) ∧
       |(μ_ms : ℚ) - ((2 * (d / κ) : ℕ) : ℚ) / q * μ_q| ≤ (1 + (BitString.weight s_in : ℚ)) / 2 ∧
-      ∀ r : Fin κ,
+      ∀ r : Fin κ, IsNegacyclicLUT (d / κ) q (fs r) →
         ((pbsManyLUT b_g b_ks κ bk ksk fs ct_in).get r).phase (binarySecret q s_in) =
           fs r (μ_ms : ZMod (2 * (d / κ))) + (e_out r : ZMod q) ∧
         |e_out r| ≤ (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks : ℕ) := by
@@ -270,55 +277,68 @@ theorem pbsManyLUT_phase {d q ℓ ℓ_ks n κ : ℕ} [NeZero d] [NeZero q] (hκ 
     rw [show b_lift - a_lift ⬝ᵥ binarySecret (2 * d) s_in = liftExp hκ (μ_ms : ZMod (2 * (d / κ)))
       by rw [liftExp_dot_binarySecret hκ, ← LWECiphertext.phase, hms_ph], val_liftExp hκ]
   set acc := blindRotate b_g bk a_lift b_lift (manyLUTTestPoly κ fs)
-  obtain ⟨e_br, hbr_ph, hbr_bd⟩ :
-      ∃ e_br : Negacyclic ℤ d,
-        acc.phase S =
-          negacyclicMonomial (2 * d - κ * (μ_ms : ZMod (2 * (d / κ))).val) *
-            manyLUTTestPoly κ fs + castPoly e_br ∧
-        ∀ i : Fin d, |e_br.coeffs i| ≤ n * (2 * ℓ * d * (2 ^ b_g - 1 : ℕ) * B_rgsw) := by
-    by_cases hn : n = 0
-    · subst hn
-      refine ⟨0, ?_, fun _ => by simp⟩
-      simp only [acc, blindRotate_eq, Fin.foldl_zero, Ciphertext.phase, zero_mul, sub_zero,
-        map_zero, add_zero,
-        show b_lift.val = κ * (μ_ms : ZMod (2 * (d / κ))).val by simpa using hlift]
-    · obtain ⟨e_br, hph, hbd⟩ := phase_blindRotate b_g B_rgsw (hq_g hn) S s_in bk e₀ e₁ hbk he₀
-        he₁ a_lift b_lift (manyLUTTestPoly κ fs)
-      exact ⟨e_br, by rwa [hlift] at hph, hbd⟩
   let rIdx (r : Fin κ) : Fin d := ⟨r.val, lt_of_lt_of_le r.isLt hcond.2⟩
-  let ex (r : Fin κ) : LWECiphertext d q :=
-    ⟨rotMatrix acc.mask.coeffs (rIdx r), acc.body.coeffs (rIdx r)⟩
-  refine ⟨μ_ms, fun r => e_br.coeffs (rIdx r) -
-    lweKSNoise b_ks (ex r).mask e_ksk, hms_ph, hms_bd, fun r => ⟨?_, ?_⟩⟩
-  · rw [pbsManyLUT, dite_eq_left hcond]
-    simp only [Vector.get_ofFn, materializeLWECt_eq, materializeCiphertext_eq]
-    rw [phase_lweKeySwitch b_ks hq_ks (binarySecret q s_in) S.coeffs ksk e_ksk hksk,
-      phase_rotExtract]
-    change (acc.phase S).coeffs (rIdx r) -
-        (lweKSNoise b_ks (ex r).mask e_ksk : ZMod q) = _
-    rw [hbr_ph, Negacyclic.coeffs_add, Pi.add_apply,
-      coeffs_negacyclicMonomial_mul_manyLUTTestPoly hκ fs r (hfs r), coeffs_mapPoly,
-      Int.coe_castRingHom, Int.cast_sub]
-    ring
-  · have hks_bd := abs_lweKSNoise_le b_ks B_lweks (ex r).mask e_ksk he_ksk
-    simp only [pbsNoiseBound, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat] at hks_bd ⊢
-    linarith [abs_sub (e_br.coeffs (rIdx r)) (lweKSNoise b_ks (ex r).mask e_ksk),
-      hbr_bd (rIdx r), hks_bd]
+  by_cases hn : n = 0
+  · subst hn
+    refine ⟨μ_ms, fun _ => 0, hms_ph, hms_bd, fun r hfsr => ⟨?_, by simp⟩⟩
+    have hacc : acc = ⟨0, negacyclicMonomial (2 * d - κ * (μ_ms : ZMod (2 * (d / κ))).val) *
+        manyLUTTestPoly κ fs⟩ := by
+      simp only [acc, blindRotate_eq, Fin.foldl_zero, Ciphertext.mulConst,
+        show b_lift.val = κ * (μ_ms : ZMod (2 * (d / κ))).val by simpa using hlift]
+    have hdig (b : ℕ) : Radix.digit (2 ^ b_ks) 0 b = 0 := by
+      induction b with
+      | zero => simp [Radix.digit]
+      | succ i ih => simp [Radix.digit, ih]
+    rw [pbsManyLUT, dite_eq_left hcond]
+    simp only [Vector.get_ofFn, materializeLWECt_eq, materializeCiphertext_eq,
+      LWECiphertext.phase, lweKeySwitch_body, dotProduct, Finset.univ_eq_empty, Finset.sum_empty,
+      sub_zero]
+    change acc.body.coeffs (rIdx r) -
+      ∑ j : Fin d, ∑ r' : Fin ℓ_ks,
+        (Radix.digit (2 ^ b_ks) (rotMatrix acc.mask.coeffs (rIdx r) j).val r'.val : ZMod q) *
+          (ksk.entries j r').body = _
+    rw [hacc]
+    simp only [Negacyclic.coeffs_zero, Pi.zero_apply, rotMatrix, Matrix.of_apply, neg_zero,
+      Int.cast_zero, add_zero]
+    rw [Finset.sum_eq_zero fun j _ => Finset.sum_eq_zero fun r' _ => by
+      split_ifs <;> simp [hdig], sub_zero]
+    exact coeffs_negacyclicMonomial_mul_manyLUTTestPoly hκ fs r hfsr _
+  · obtain ⟨e_br, hbr_ph, hbr_bd⟩ := phase_blindRotate b_g B_rgsw (hq_g hn) S s_in bk e₀ e₁ hbk
+      he₀ he₁ a_lift b_lift (manyLUTTestPoly κ fs)
+    rw [hlift] at hbr_ph
+    let ex (r : Fin κ) : LWECiphertext d q :=
+      ⟨rotMatrix acc.mask.coeffs (rIdx r), acc.body.coeffs (rIdx r)⟩
+    refine ⟨μ_ms, fun r => e_br.coeffs (rIdx r) -
+      lweKSNoise b_ks (ex r).mask e_ksk, hms_ph, hms_bd, fun r hfsr => ⟨?_, ?_⟩⟩
+    · rw [pbsManyLUT, dite_eq_left hcond]
+      simp only [Vector.get_ofFn, materializeLWECt_eq, materializeCiphertext_eq]
+      rw [phase_lweKeySwitch b_ks (hq_ks hn) (binarySecret q s_in) S.coeffs ksk e_ksk (hksk hn),
+        phase_rotExtract]
+      change (acc.phase S).coeffs (rIdx r) -
+          (lweKSNoise b_ks (ex r).mask e_ksk : ZMod q) = _
+      rw [hbr_ph, Negacyclic.coeffs_add, Pi.add_apply,
+        coeffs_negacyclicMonomial_mul_manyLUTTestPoly hκ fs r hfsr, coeffs_mapPoly,
+        Int.coe_castRingHom, Int.cast_sub]
+      ring
+    · have hks_bd := abs_lweKSNoise_le b_ks B_lweks (ex r).mask e_ksk (he_ksk hn)
+      simp only [pbsNoiseBound, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat] at hks_bd ⊢
+      linarith [abs_sub (e_br.coeffs (rIdx r)) (lweKSNoise b_ks (ex r).mask e_ksk),
+        hbr_bd (rIdx r), hks_bd]
 
 /-- End-to-end correctness of `pbsManyLUT`: under wrapped mod-`2 * (d / κ)` input tolerance `tol`
 and per-LUT flatness on `{m + δ | |δ| ≤ tol + (1 + BitString.weight s_in) / 2}`, every output
 `r : Fin κ` encrypts `fs r m` with noise at most `TFHE.pbsNoiseBound` (no `Odd q` requirement). -/
 theorem pbsManyLUT_correct {d q ℓ ℓ_ks n κ : ℕ} [NeZero d] [NeZero q] (hκ : κ ∣ d)
     (b_g b_ks B_rgsw B_lweks : ℕ)
-    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : n ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
     (bk : Fin n → RGSWCiphertext d q ℓ) (e₀ e₁ : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hbk : IsBootstrappingKey b_g S s_in bk e₀ e₁)
     (he₀ : ∀ j₁ j₂ i, |(e₀ j₁ j₂).coeffs i| ≤ B_rgsw)
     (he₁ : ∀ j₁ j₂ i, |(e₁ j₁ j₂).coeffs i| ≤ B_rgsw)
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
-    (hksk : IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
-    (he_ksk : ∀ j r, |e_ksk j r| ≤ B_lweks)
+    (hksk : n ≠ 0 → IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
+    (he_ksk : n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
     (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q)
     (hfs : ∀ r : Fin κ, IsNegacyclicLUT (d / κ) q (fs r))
     (ct_in : LWECiphertext n q) (m : ZMod (2 * (d / κ))) (μ_q : ℤ) (tol : ℚ)
@@ -335,11 +355,11 @@ theorem pbsManyLUT_correct {d q ℓ ℓ_ks n κ : ℕ} [NeZero d] [NeZero q] (h�
   obtain ⟨_, hd'_pos⟩ := div_pos_of_dvd hκ
   let : NeZero (2 * (d / κ)) := ⟨by omega⟩
   obtain ⟨μ_ms, e_out, _, hms_bd, hph⟩ := pbsManyLUT_phase hκ b_g b_ks B_rgsw B_lweks hq_g hq_ks
-    S s_in bk e₀ e₁ hbk he₀ he₁ ksk e_ksk hksk he_ksk fs hfs ct_in μ_q hct
+    S s_in bk e₀ e₁ hbk he₀ he₁ ksk e_ksk hksk he_ksk fs ct_in μ_q hct
   obtain ⟨δ, hδ, hwrap⟩ := exists_offset_mod_eq μ_ms m (((2 * (d / κ) : ℕ) : ℚ) / q * μ_q) tol
     ((1 + (BitString.weight s_in : ℚ)) / 2) hms_bd htol
   refine ⟨e_out, fun r => ?_⟩
-  have hr := hph r
+  have hr := hph r (hfs r)
   rwa [hwrap, hflat r δ hδ] at hr
 
 /-- Simultaneous `ZMod.modulusSwitch p` decoding correctness for all `κ` outputs of `pbsManyLUT`
@@ -347,15 +367,15 @@ for arbitrary moduli `q` (no `Odd q` requirement; premises are guarded on `p ≠
 is derived from `hbudget`). -/
 theorem pbsManyLUT_decode_correct {d q ℓ ℓ_ks n κ p : ℕ} [NeZero d] [NeZero p]
     (hκ : p ≠ 1 → κ ∣ d) (b_g b_ks B_rgsw B_lweks : ℕ)
-    (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : p ≠ 1 → q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_g : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : p ≠ 1 → n ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
     (bk : Fin n → RGSWCiphertext d q ℓ) (e₀ e₁ : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hbk : p ≠ 1 → IsBootstrappingKey b_g S s_in bk e₀ e₁)
     (he₀ : p ≠ 1 → ∀ j₁ j₂ i, |(e₀ j₁ j₂).coeffs i| ≤ B_rgsw)
     (he₁ : p ≠ 1 → ∀ j₁ j₂ i, |(e₁ j₁ j₂).coeffs i| ≤ B_rgsw)
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
-    (hksk : p ≠ 1 → IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
-    (he_ksk : p ≠ 1 → ∀ j r, |e_ksk j r| ≤ B_lweks)
+    (hksk : p ≠ 1 → n ≠ 0 → IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
+    (he_ksk : p ≠ 1 → n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
     (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q)
     (hfs : p ≠ 1 → ∀ r : Fin κ, IsNegacyclicLUT (d / κ) q (fs r))
     (ct_in : LWECiphertext n q) (m : ZMod (2 * (d / κ))) (μ_q : ℤ) (tol : ℚ)
@@ -420,43 +440,56 @@ theorem pbsManyLUT_one_eq_tfhePBS {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks 
   rw [hmask]
 
 /-- Integer linear-combination corollary for `pbsManyLUT`, reusing `TFHE.lweLinComb` and
-`TFHE.phase_lweLinComb` with noise bounded by `(∑ r, (w r).natAbs) * pbsNoiseBound`. -/
+`TFHE.phase_lweLinComb` with noise bounded by `(∑ r, (w r).natAbs) * pbsNoiseBound`, requiring
+negacyclicity and flatness only on nonzero-weight slots `w r ≠ 0`. -/
 theorem pbsManyLUT_linComb_correct {d q ℓ ℓ_ks n κ : ℕ} [NeZero d] [NeZero q] (hκ : κ ∣ d)
     (b_g b_ks B_rgsw B_lweks : ℕ)
-    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : q ≤ 2 ^ (ℓ_ks * b_ks))
+    (hq_g : n ≠ 0 → q ≤ 2 ^ (ℓ * b_g)) (hq_ks : n ≠ 0 → q ≤ 2 ^ (ℓ_ks * b_ks))
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
     (bk : Fin n → RGSWCiphertext d q ℓ) (e₀ e₁ : Fin n → Fin ℓ → Negacyclic ℤ d)
     (hbk : IsBootstrappingKey b_g S s_in bk e₀ e₁)
     (he₀ : ∀ j₁ j₂ i, |(e₀ j₁ j₂).coeffs i| ≤ B_rgsw)
     (he₁ : ∀ j₁ j₂ i, |(e₁ j₁ j₂).coeffs i| ≤ B_rgsw)
     (ksk : LWEKeySwitchKey d n q ℓ_ks) (e_ksk : Fin d → Fin ℓ_ks → ℤ)
-    (hksk : IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
-    (he_ksk : ∀ j r, |e_ksk j r| ≤ B_lweks)
-    (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q)
-    (hfs : ∀ r : Fin κ, IsNegacyclicLUT (d / κ) q (fs r))
-    (w : Fin κ → ℤ) (ct_in : LWECiphertext n q) (m : ZMod (2 * (d / κ))) (μ_q : ℤ) (tol : ℚ)
+    (hksk : n ≠ 0 → IsLWEKeySwitchKey b_ks (binarySecret q s_in) S.coeffs ksk e_ksk)
+    (he_ksk : n ≠ 0 → ∀ j r, |e_ksk j r| ≤ B_lweks)
+    (fs : Fin κ → ZMod (2 * (d / κ)) → ZMod q) (w : Fin κ → ℤ)
+    (hfs : ∀ r : Fin κ, w r ≠ 0 → IsNegacyclicLUT (d / κ) q (fs r))
+    (ct_in : LWECiphertext n q) (m : ZMod (2 * (d / κ))) (μ_q : ℤ) (tol : ℚ)
     (hct : ct_in.phase (binarySecret q s_in) = (μ_q : ZMod q))
     (htol : ∃ k_wrap : ℤ,
       |((2 * (d / κ) : ℕ) : ℚ) / q * μ_q -
         ((m.val : ℚ) + (k_wrap : ℚ) * ((2 * (d / κ) : ℕ) : ℚ))| ≤ tol)
-    (hflat : ∀ (r : Fin κ) (δ : ℤ), |(δ : ℚ)| ≤ tol + (1 + (BitString.weight s_in : ℚ)) / 2 →
+    (hflat : ∀ r : Fin κ, w r ≠ 0 → ∀ δ : ℤ,
+      |(δ : ℚ)| ≤ tol + (1 + (BitString.weight s_in : ℚ)) / 2 →
       fs r (m + (δ : ZMod (2 * (d / κ)))) = fs r m) :
     ∃ e_tot : ℤ,
       (lweLinComb w (pbsManyLUT b_g b_ks κ bk ksk fs ct_in).get).phase (binarySecret q s_in) =
         (∑ r : Fin κ, (w r : ZMod q) * fs r m) + (e_tot : ZMod q) ∧
       |e_tot| ≤
         ((∑ r : Fin κ, (w r).natAbs) * pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks : ℕ) := by
-  obtain ⟨e_out, hcorr⟩ := pbsManyLUT_correct hκ b_g b_ks B_rgsw B_lweks hq_g hq_ks S s_in bk
-    e₀ e₁ hbk he₀ he₁ ksk e_ksk hksk he_ksk fs hfs ct_in m μ_q tol hct htol hflat
+  obtain ⟨_, hd'_pos⟩ := div_pos_of_dvd hκ
+  let : NeZero (2 * (d / κ)) := ⟨by omega⟩
+  obtain ⟨μ_ms, e_out, _, hms_bd, hph⟩ := pbsManyLUT_phase hκ b_g b_ks B_rgsw B_lweks hq_g hq_ks
+    S s_in bk e₀ e₁ hbk he₀ he₁ ksk e_ksk hksk he_ksk fs ct_in μ_q hct
+  obtain ⟨δ, hδ, hwrap⟩ := exists_offset_mod_eq μ_ms m (((2 * (d / κ) : ℕ) : ℚ) / q * μ_q) tol
+    ((1 + (BitString.weight s_in : ℚ)) / 2) hms_bd htol
   refine ⟨∑ r : Fin κ, w r * e_out r, ?_, ?_⟩
   · rw [phase_lweLinComb, Int.cast_sum, ← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun r _ => by rw [(hcorr r).1, mul_add, Int.cast_mul]
+    refine Finset.sum_congr rfl fun r _ => ?_
+    by_cases hr : w r = 0
+    · simp [hr]
+    · obtain ⟨hphr, _⟩ := hph r (hfs r hr)
+      rw [hwrap, hflat r hr δ hδ] at hphr
+      rw [hphr, mul_add, Int.cast_mul]
   · calc |∑ r : Fin κ, w r * e_out r|
         ≤ ∑ r : Fin κ, |w r * e_out r| := Finset.abs_sum_le_sum_abs _ _
       _ ≤ ∑ r : Fin κ, ((w r).natAbs : ℤ) * (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks : ℕ)
           := Finset.sum_le_sum fun r _ => by
-            rw [abs_mul, Int.natCast_natAbs]
-            exact mul_le_mul_of_nonneg_left (hcorr r).2 (abs_nonneg _)
+            by_cases hr : w r = 0
+            · simp [hr]
+            · rw [abs_mul, Int.natCast_natAbs]
+              exact mul_le_mul_of_nonneg_left (hph r (hfs r hr)).2 (abs_nonneg _)
       _ = _ := by rw [← Finset.sum_mul, Nat.cast_mul, Nat.cast_sum]
 
 /-! ### 3. Witnesses -/
@@ -543,8 +576,9 @@ private example :
   obtain ⟨hbk, herr, hksk, hfs, hct, htol, hflat⟩ := witML_setup
   refine ⟨fun ⟨t, ht⟩ => by omega,
     pbsManyLUT_decode_correct (p := 4) (fun _ => by decide) 2 2 1 1 (fun _ _ => by decide)
-      (fun _ => by decide) S s_in bk _ _ (fun _ => hbk) (fun _ => herr) (fun _ => herr) ksk _
-      (fun _ => hksk) (fun _ _ _ => by decide) fs (fun _ => hfs) ct_in 6 (-16385) (1 / 2) ![3, 2]
+      (fun _ _ => by decide) S s_in bk _ _ (fun _ => hbk) (fun _ => herr) (fun _ => herr) ksk _
+      (fun _ _ => hksk) (fun _ _ _ _ => by decide) fs (fun _ => hfs) ct_in 6 (-16385) (1 / 2)
+      ![3, 2]
       (fun _ => hct) (fun _ => htol) (fun _ => hflat) (fun _ => by decide) (fun _ => by decide)⟩
 
 -- Witness W1b: power-of-two modulus `q = 2 ^ 16`, `κ = 2`, weights `w = ![1, 2]`, exercising
@@ -573,36 +607,35 @@ private example :
       |e_tot| ≤ (3 * pbsNoiseBound 2 8 2 8 1 2 8 1 : ℕ) := by
   intro q s_in S err msk bk ksk fs w ct_in
   obtain ⟨hbk, herr, hksk, hfs, hct, htol, hflat⟩ := witML_setup
-  have h := pbsManyLUT_linComb_correct (by decide : 2 ∣ 8) 2 2 1 1 (fun _ => by decide) (by decide)
-    S s_in bk _ _ hbk herr herr ksk _ hksk (fun _ _ => by decide) fs hfs w ct_in 6 (-16385) (1 / 2)
-    hct htol hflat
+  have h := pbsManyLUT_linComb_correct (by decide : 2 ∣ 8) 2 2 1 1 (fun _ => by decide)
+    (fun _ => by decide) S s_in bk _ _ hbk herr herr ksk _ (fun _ => hksk)
+    (fun _ _ _ => by decide) fs w (fun r _ => hfs r)
+    ct_in 6 (-16385) (1 / 2) hct htol (fun r _ => hflat r)
   have hsum : (∑ r : Fin 2, (w r : ZMod q) * fs r 6) = (-5 : ZMod q) * ((q / 4 : ℕ) : ZMod q) := by
     decide
   simpa only [Fin.sum_univ_two, w, Matrix.cons_val_zero, Matrix.cons_val_one, hsum,
     show (1 : ℤ).natAbs + (2 : ℤ).natAbs = 3 from rfl] using h
 
 -- Witness W2: boundary cases — `κ = 1` recovering `TFHE.pbs`, `κ = 0` empty `Vector`,
--- `n = 0` with `b_g = ℓ = 0` (`hq_g` unrequired), and `p = 1` at `q = 1` with `κ = 3 ∤ d = 4`.
+-- `n = 0` with `b_g = ℓ = b_ks = ℓ_ks = 0` (`hq_g`, `hq_ks`, `hksk`, `he_ksk` unrequired),
+-- and `p = 1` at `q = 1` with `κ = 3 ∤ d = 4`.
 private example (bk₁ : Fin 1 → RGSWCiphertext 2 16 4) (ksk₁ : LWEKeySwitchKey 2 1 16 4)
     (f₁ : ZMod (2 * 2) → ZMod 16) (ct₁ : LWECiphertext 1 16)
-    (bk₀ : Fin 0 → RGSWCiphertext 4 16 0) (ksk₀ : LWEKeySwitchKey 4 0 16 4)
-    (e_ksk₀ : Fin 4 → Fin 4 → ℤ) (fs₀ : Fin 2 → ZMod (2 * (4 / 2)) → ZMod 16)
+    (bk₀ : Fin 0 → RGSWCiphertext 4 16 0) (ksk₀ : LWEKeySwitchKey 4 0 16 0)
+    (fs₀ : Fin 2 → ZMod (2 * (4 / 2)) → ZMod 16)
     (bk_p1 : Fin 2 → RGSWCiphertext 4 1 0) (ksk_p1 : LWEKeySwitchKey 4 2 1 0)
     (fs_p1 : Fin 3 → ZMod (2 * (4 / 3)) → ZMod 1) (ct_p1 : LWECiphertext 2 1) :
     ((pbsManyLUT 2 2 1 bk₁ ksk₁ (fun _ x => f₁ (x.val : ZMod (2 * 2))) ct₁).get
         ⟨0, Nat.one_pos⟩ = pbs 2 2 bk₁ ksk₁ f₁ ct₁) ∧
     (pbsManyLUT 2 2 0 bk₁ ksk₁ (fun r => r.elim0) ct₁ = Vector.ofFn fun _ : Fin 0 => ⟨0, 0⟩) ∧
-    (∀ (S : Negacyclic (ZMod 16) 4) (ct₀ : LWECiphertext 0 16),
-      (∀ r, IsNegacyclicLUT (4 / 2) 16 (fs₀ r)) →
-      IsLWEKeySwitchKey 2 (binarySecret 16 Fin.elim0) S.coeffs ksk₀ e_ksk₀ →
-      (∀ j r, |e_ksk₀ j r| ≤ (0 : ℕ)) →
+    (Negacyclic (ZMod 16) 4 → ∀ (ct₀ : LWECiphertext 0 16),
       ∃ (μ_ms : ℤ) (e_out : Fin 2 → ℤ),
         (lweModSwitch (2 * (4 / 2)) ct₀).phase (binarySecret (2 * (4 / 2)) Fin.elim0) =
           (μ_ms : ZMod (2 * (4 / 2))) ∧
-        ∀ r : Fin 2,
-          ((pbsManyLUT 0 2 2 bk₀ ksk₀ fs₀ ct₀).get r).phase (binarySecret 16 Fin.elim0) =
-            fs₀ r (μ_ms : ZMod (2 * (4 / 2))) + (e_out r : ZMod 16) ∧
-          |e_out r| ≤ (pbsNoiseBound 0 4 0 0 0 2 4 0 : ℕ)) ∧
+      ∀ r : Fin 2, IsNegacyclicLUT (4 / 2) 16 (fs₀ r) →
+        ((pbsManyLUT 0 0 2 bk₀ ksk₀ fs₀ ct₀).get r).phase (binarySecret 16 Fin.elim0) =
+          fs₀ r (μ_ms : ZMod (2 * (4 / 2))) + (e_out r : ZMod 16) ∧
+        |e_out r| ≤ (pbsNoiseBound 0 4 0 0 0 0 0 0 : ℕ)) ∧
     ¬ (3 ∣ 4) ∧
     (∀ (s_in : Fin 2 → Bool) (outMsg : Fin 3 → ZMod 1) (r : Fin 3),
       ZMod.modulusSwitch 1
@@ -615,10 +648,11 @@ private example (bk₁ : Fin 1 → RGSWCiphertext 2 16 4) (ksk₁ : LWEKeySwitch
       (fun j r => r.elim0) (fun h => (h rfl).elim) (fun h => (h rfl).elim) fs_p1
       (fun h => (h rfl).elim) ct_p1 0 0 0 outMsg (fun h => (h rfl).elim) (fun h => (h rfl).elim)
       (fun h => (h rfl).elim) (fun h => (h rfl).elim) (fun h => (h rfl).elim)⟩
-  intro S ct₀ hfs₀ hksk₀ he₀
-  obtain ⟨μ_ms, e_out, hms, _, hph⟩ := pbsManyLUT_phase (by decide : 2 ∣ 4) 0 2 0 0
-    (fun h => (h rfl).elim) (by decide) S Fin.elim0 bk₀ (fun i => i.elim0) (fun i => i.elim0)
-    (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) ksk₀ e_ksk₀ hksk₀ he₀ fs₀ hfs₀
+  intro S ct₀
+  obtain ⟨μ_ms, e_out, hms, _, hph⟩ := pbsManyLUT_phase (by decide : 2 ∣ 4) 0 0 0 0
+    (fun h => (h rfl).elim) (fun h => (h rfl).elim) S Fin.elim0 bk₀ (fun i => i.elim0)
+    (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) ksk₀
+    (fun _ r => r.elim0) (fun h => (h rfl).elim) (fun h => (h rfl).elim) fs₀
     ct₀ (ct₀.phase (binarySecret 16 Fin.elim0)).val (by simp)
   exact ⟨μ_ms, e_out, hms, hph⟩
 
