@@ -23,7 +23,7 @@ public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Languages.Probabilistic.Vector.Perm
 import CslibFrontier.Probability.PMF.DensityBounds
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -445,18 +445,13 @@ private theorem multiKeyVqForgeExperiment_mass_eq_mul_single {K M Tag : Type} [I
     (multiKeyVqForgeExperiment keyGen sign verify A).eval true = ((count + 1 : ℕ) : ℝ≥0∞) *
       (vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign sign) (fun () => verify)
         (fun () => multiKeyVqToSingleForger keyGen sign verify A)).eval true := by
-  have hLaw :
-      (vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign sign) (fun () => verify)
-        (fun () => multiKeyVqToSingleForger keyGen sign verify A)).eval =
-        (ProbComp.unifFin count).eval.bind
-          (fun slot => (multiKeyVqFirstWinExperiment keyGen sign verify A).eval.map
-            (fun winner => decide (winner = some slot))) := by
-    simp only [← eval_vqForgeExperiment_firstWinSlotForger, multiKeyVqToSingleForger,
-      vqForgeExperimentWithFreshness, pmf_norm, ProbOracleComp.eval_runState,
-      ProbOracleComp.runWith_sample_bind]
-    exact PMF.bind_comm _ _ _
-  rw [multiKeyVqForgeExperiment_eq_mul_firstWinGuess, hLaw]
-  simp only [pmf_norm, ← PMF.bind_pure_comp]
+  rw [multiKeyVqForgeExperiment_eq_mul_firstWinGuess]
+  have hslot (slot) : (multiKeyVqFirstWinExperiment keyGen sign verify A).eval.bind
+      (fun winner => PMF.pure (decide (winner = some slot))) = _ :=
+    (eval_vqForgeExperiment_firstWinSlotForger slot keyGen sign verify A).symm
+  simp only [hslot, multiKeyVqToSingleForger, vqForgeExperimentWithFreshness,
+    ProbOracleComp.eval_runState, ProbOracleComp.runWith_sample_bind, pmf_norm]
+  rhl_swap left x to_front
 
 /-- Finite fixed-count probability law for the first-win wrapper of [BonehShoup2023],
 Exercise 6.3(b), printed pp. 246–247. Lean answers all verification queries and credits only fresh
@@ -519,16 +514,16 @@ theorem eval_vqForgeExperiment_multiKeyVqToSingleDyadicForger {K M Tag : Type} [
             (fun winner => decide (winner = some ⟨guess.val, valid⟩))
         else
           PMF.pure false := by
-  simp only [multiKeyVqToSingleDyadicForger, vqForgeExperimentWithFreshness, pmf_norm,
+  simp only [multiKeyVqToSingleDyadicForger, vqForgeExperimentWithFreshness, ProbComp.eval_bind,
     ProbOracleComp.eval_runState, ProbOracleComp.runWith_sample_bind,
-    ProbComp.eval_sampleDyadicIndex]
-  pmf_swap with guess
+    ProbComp.eval_sampleDyadicIndex, PMF.bind_map, Function.comp_def]
+  rhl_swap left x to_front
+  refine congrArg _ (funext fun guess => ?_)
   by_cases valid : guess.val < count + 1
-  · simp only [valid, dite_true]
-    rw [← eval_vqForgeExperiment_firstWinSlotForger ⟨guess.val, valid⟩]
-    simp only [vqForgeExperimentWithFreshness, pmf_norm,
-      ProbOracleComp.eval_runState, ProbOracleComp.runWith_sample_bind]
-  · simp [valid, pmf_norm]
+  · simp only [valid, dite_true, ← eval_vqForgeExperiment_firstWinSlotForger ⟨guess.val, valid⟩,
+      vqForgeExperimentWithFreshness, pmf_norm, ProbOracleComp.eval_runState,
+      ProbOracleComp.runWith_sample_bind]
+  · simp only [valid, dite_false, ProbOracleComp.runWith_pure, pmf_norm, PMF.bind_const]
 
 /-- The fair-coin first-win reduction has exact loss `Probability.dyadicSize count`, where
 `count + 1` is the number of keys. The padded range has size between `count + 1` and
@@ -620,22 +615,17 @@ theorem multiKeyVqForgeExperimentWithSetup_le_mul_single {K M Tag : Type} [Inhab
       (maxKeys : ℝ) *
         Pr[vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign sign) (fun () => verify)
           (fun () => multiKeyVqToSingleForgerWithSetup keyGen sign verify setup)] := by
-  let reduced := vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign sign) (fun () => verify)
-    (fun () => multiKeyVqToSingleForgerWithSetup keyGen sign verify setup)
-  have hLaw :
-      reduced.eval =
-        setup.eval.bind fun choice =>
-          (vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign sign) (fun () => verify)
-            (fun () => multiKeyVqToSingleForger keyGen sign verify choice.forger)).eval := by
-    simp only [reduced, multiKeyVqToSingleForgerWithSetup, vqForgeExperimentWithFreshness, pmf_norm,
-      ProbOracleComp.eval_runState, ProbOracleComp.runWith_sample_bind]
-    exact PMF.bind_comm _ _ _
   have hmass : (multiKeyVqForgeExperimentWithSetup keyGen sign verify setup).eval true ≤
-      (maxKeys : ℝ≥0∞) * reduced.eval true := by
-    rw [hLaw, multiKeyVqForgeExperimentWithSetup, ProbComp.eval_bind]
+      (maxKeys : ℝ≥0∞) * (vqForgeExperiment (((), ·) <$> keyGen) (Signer.ofSign sign)
+        (fun () => verify)
+        (fun () => multiKeyVqToSingleForgerWithSetup keyGen sign verify setup)).eval true := by
+    simp only [multiKeyVqForgeExperimentWithSetup, multiKeyVqToSingleForgerWithSetup,
+      vqForgeExperimentWithFreshness, rhl_inline]
+    rhl_swap right choice to_front
     refine Probability.PMF.bind_apply_le_mul_bind_apply_on_support _ fun choice hchoice => ?_
-    exact (multiKeyVqForgeExperiment_mass_eq_mul_single keyGen sign verify choice.forger).le.trans
-      (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr (hKeys choice hchoice)) zero_le)
+    have h := (multiKeyVqForgeExperiment_mass_eq_mul_single keyGen sign verify choice.forger).le
+    simp only [vqForgeExperimentWithFreshness, pmf_norm] at h
+    exact h.trans (mul_le_mul_of_nonneg_right (Nat.cast_le.mpr (hKeys choice hchoice)) zero_le)
   ennreal_to_real using hmass
 
 end Cslib.Crypto

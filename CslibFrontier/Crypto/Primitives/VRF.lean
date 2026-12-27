@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Verifiable Random Functions (Micali–Rabin–Vadhan Interface & Guessing Reduction)
@@ -183,29 +183,19 @@ private theorem eval_runLogged_guard_eq_runGuard [DecidableEq X] {R α : Type} (
         (fun ⟨a, log⟩ => if forbid ∈ log then PMF.pure none else PMF.pure (some a)) =
       if forbid ∈ qs then PMF.pure none
       else ProbComp.eval (runGuard forbid (fun x => pure (O x.val)) prog) := by
+  dsimp only [runLogged]
   induction prog using ProbOracleComp.induction generalizing qs with
-  | pure a =>
-    simp only [runLogged, ProbOracleComp.runState_pure, StateT.run_pure, runGuard_pure,
-      ProbComp.eval_pure, PMF.pure_bind]
+  | pure a => simp only [runGuard_pure, rhl_inline]
   | sample_bind n cont ih =>
-    simp only [runLogged, ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
-      StateT.run_bind, StateT.run_lift, bind_assoc, pure_bind] at ih ⊢
-    rw [runGuard_sample_unifFin_bind, ProbComp.eval_bind, PMF.bind_bind]
+    simp only [rhl_inline]
+    rw [runGuard_sample_unifFin_bind]
     split_ifs with hqs
-    · trans (ProbComp.eval (ProbComp.unifFin n)).bind fun _ => PMF.pure none
-      · congr 1
-        funext i
-        simp only [ih i qs, hqs, ↓reduceIte]
-      · exact PMF.bind_const _ _
-    · rw [ProbComp.eval_bind]
-      congr 1
-      funext i
-      simp only [ih i qs, hqs, ↓reduceIte]
+    · simp only [ih, hqs, ↓reduceIte, PMF.bind_const]
+    · simp only [ih, hqs, ↓reduceIte, ProbComp.eval_bind]
   | query_bind x cont ih =>
-    simp only [runLogged, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-      StateT.run_bind] at ih ⊢
+    simp only [rhl_inline]
     dsimp only [StateT.run] at ih ⊢
-    rw [pure_bind, runGuard_query_bind]
+    rw [ProbComp.eval_pure, PMF.pure_bind, runGuard_query_bind]
     dsimp only
     rw [ih (O x) (x :: qs)]
     by_cases hqs : forbid ∈ qs
@@ -381,7 +371,7 @@ private theorem eval_adaptive_at_eq_selective [DecidableEq X] [Fintype Y] [Nonem
       (if isRandom then PMF.uniformOfFintype Y else PMF.pure (vrf.eval sk xStar).1).bind
         fun yStar =>
           (ProbComp.eval (runLogged (vrf.eval sk) (A.phase2 yStar st) qs₁)).bind
-            fun ⟨b, qs₂⟩ => PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs₂))) =
+            fun res₂ => PMF.pure (res₂.1 && decide (xStar = xGuess) && decide (xStar ∉ res₂.2))) =
       (if isRandom then PMF.uniformOfFintype Y else PMF.pure (vrf.eval sk xGuess).1).bind
         fun yStar =>
           ProbComp.eval (runWithout xGuess (fun x => pure (vrf.eval sk x.val))
@@ -398,8 +388,8 @@ private theorem eval_adaptive_at_eq_selective [DecidableEq X] [Fintype Y] [Nonem
     · simp only [bind_filter_ne_eq_pure_false hx]
   | true =>
     simp only [↓reduceIte]
-    pmf_swap with yStar
-    exact eval_adaptive_at_fixedY vrf pk sk xGuess yStar A
+    rhl_swap left yStar to_front
+    exact congrArg _ (funext fun yStar => eval_adaptive_at_fixedY vrf pk sk xGuess yStar A)
 
 /-- Exact probability identity for the guessing reduction: the adaptive game acceptance probability
 equals `|X|` times the acceptance probability of the uniform-target selective game. -/
@@ -428,22 +418,8 @@ theorem adaptiveGame_eq_card_mul_avg_selectiveGame [DecidableEq X] [Fintype X] [
           fun y => ProbComp.eval (f y) := fun x f => by
     cases isRandom <;> simp
   simp only [hif, ProbComp.eval_bind, ProbComp.eval_pure]
-  have hsel : ∀ xGuess : X,
-      ((if isRandom then PMF.uniformOfFintype Y else PMF.pure (vrf.eval sk xGuess).1).bind
-        fun yStar => ProbComp.eval (runWithout xGuess (fun x => pure (vrf.eval sk x.val))
-          (adaptiveToSelective xGuess A pk yStar))) = _ :=
-    fun xGuess => (eval_adaptive_at_eq_selective vrf isRandom pk sk xGuess A).symm
-  simp_rw [hsel]
-  rw [show ((PMF.uniformOfFintype X).bind fun xGuess =>
-      (ProbComp.eval (runLogged (vrf.eval sk) (A.phase1 pk) [])).bind fun ⟨⟨xStar, st⟩, qs₁⟩ =>
-        (if isRandom then PMF.uniformOfFintype Y else PMF.pure (vrf.eval sk xStar).1).bind
-          fun yStar => (ProbComp.eval (runLogged (vrf.eval sk) (A.phase2 yStar st) qs₁)).bind
-            fun ⟨b, qs₂⟩ => PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs₂))) =
-      (ProbComp.eval (runLogged (vrf.eval sk) (A.phase1 pk) [])).bind fun ⟨⟨xStar, st⟩, qs₁⟩ =>
-        (if isRandom then PMF.uniformOfFintype Y else PMF.pure (vrf.eval sk xStar).1).bind
-          fun yStar => (ProbComp.eval (runLogged (vrf.eval sk) (A.phase2 yStar st) qs₁)).bind
-            fun ⟨b, qs₂⟩ => (PMF.uniformOfFintype X).bind fun xGuess =>
-              PMF.pure (b && decide (xStar = xGuess) && decide (xStar ∉ qs₂)) by pmf_swap]
+  simp_rw [← eval_adaptive_at_eq_selective]
+  rhl_swap left a after res₂
   refine mul_bind_apply_eq _ _ _ _ _ fun ⟨⟨xStar, st⟩, qs₁⟩ =>
     mul_bind_apply_eq _ _ _ _ _ fun yStar =>
       mul_bind_apply_eq _ _ _ _ _ fun ⟨b, qs₂⟩ => ?_

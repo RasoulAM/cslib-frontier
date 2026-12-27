@@ -118,6 +118,7 @@ private theorem InCGRound.trans {V : Type*} {Γ Δ : Set (Ineq V)} {r₁ r₂ : 
   | weaken b hb _ ih => exact ih.weaken b hb
   | smul c _ ih => exact ih.smul c
   | add _ _ ih1 ih2 => exact ih1.add ih2
+  | exactDiv c hc hdvd hb _ ih => exact ih.exactDiv c hc hdvd hb
   | div c hc hdvd _ ih => exact ih.div c hc hdvd
 
 private theorem InCGRound.mono_set {V : Type*} {Γ Δ : Set (Ineq V)} {r : ℕ} {I : Ineq V}
@@ -133,6 +134,15 @@ private theorem InCGRound.sum {V ι : Type*} {Γ : Set (Ineq V)} {r : ℕ} (s : 
   | @insert a s ha ih =>
     rw [sum_insert ha]
     exact (hf a (mem_insert_self a s)).add (ih fun i hi => hf i (mem_insert_of_mem hi))
+
+private theorem mul_bound_le_lhs_exactDiv {V : Type*} {I : Ineq V} {c : ℕ} {D : ℤ} {σ : V → Bool}
+    (hc : 0 < c) (hdvd : ∀ v, (c : ℤ) ∣ I.coeff v) (hb : (c : ℤ) ∣ I.bound)
+    (h : D * I.bound ≤ I.lhs σ) : D * (I.div c).bound ≤ (I.div c).lhs σ := by
+  have hlhs := Ineq.lhs_of_coeff_eq_smul σ (Ineq.smul_coeff_div hdvd).symm
+  have hbound : (c : ℤ) * (I.div c).bound = I.bound := by
+    rw [Ineq.bound_div, mul_neg, Int.mul_ediv_cancel' hb.neg_right, neg_neg]
+  exact le_of_mul_le_mul_left (by rw [mul_left_comm, hbound, ← hlhs]; exact h)
+    (Int.natCast_pos.2 hc)
 
 private theorem inCGRound_zero_mul_bound_le_lhs_true {V : Type*} {Γ : Set (Ineq V)}
     {D : ℤ} (hD : 1 ≤ D) (hΓ : ∀ E ∈ Γ, D * E.bound ≤ E.lhs fun _ => true)
@@ -155,6 +165,7 @@ private theorem inCGRound_zero_mul_bound_le_lhs_true {V : Type*} {Γ : Set (Ineq
   | add _ _ ih1 ih2 =>
     simp only [Ineq.bound_add, Ineq.lhs_add]
     linarith [ih1 hr, ih2 hr]
+  | exactDiv _ hc hdvd hb _ ih => exact mul_bound_le_lhs_exactDiv hc hdvd hb (ih hr)
   | lift _ | div _ _ _ _ => cases hr
 
 private theorem DerivableInSize.mono_set {V : Type*} {Γ Δ : Set (Ineq V)} {I : Ineq V} {s : ℕ}
@@ -423,6 +434,8 @@ theorem InCGRound.relabel {V W : Type*} (f : V → W) {Γ : Set (Ineq V)} {r : �
   | @weaken _ I₀ b hb _ ih => exact InCGRound.weaken b (I := I₀.relabel f) hb ih
   | smul c _ ih => exact Ineq.relabel_nsmul f c _ ▸ ih.smul c
   | add _ _ ih1 ih2 => exact Ineq.relabel_add f _ _ ▸ ih1.add ih2
+  | exactDiv c hc hdvd hb _ ih =>
+    exact Ineq.relabel_div_of_dvd f hdvd ▸ ih.exactDiv c hc (Ineq.dvd_coeff_relabel f hdvd) hb
   | div c hc hdvd _ ih =>
     exact Ineq.relabel_div_of_dvd f hdvd ▸ ih.div c hc (Ineq.dvd_coeff_relabel f hdvd)
 
@@ -550,6 +563,7 @@ private theorem inCGRound_edgeCliqueSys_invariant {n r : ℕ} {I : Ineq (Fin n)}
   | add _ _ ih1 ih2 =>
     simp only [Ineq.bound_add, Ineq.lhs_add]
     linarith
+  | exactDiv _ hc hdvd hb _ ih => exact mul_bound_le_lhs_exactDiv hc hdvd hb ih
   | @div r₀ I₀ c hc hdvd h₀ ih =>
     set b' : ℤ := (I₀.div c).bound
     set S' : ℤ := (I₀.div c).lhs fun _ => true

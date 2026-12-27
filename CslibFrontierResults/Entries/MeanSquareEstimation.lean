@@ -83,3 +83,36 @@ register_result "random-walk-prediction" where
     least mean squared error among all measurable functions of the walk up to now. Not included: \
     a separate statement on the best linear prediction, which the source also asks for; the last \
     value is linear in the observations."
+
+register_result "mean-square-estimation-errors" where
+  title := "The mean squared errors of the best linear and affine estimates"
+  topic := "signal processing"
+  sources := [
+    { paper := GershoGray1992,
+      theorem := "Problems 4.1 to 4.3",
+      locator := "Section 4.11, pp. 125-126" }
+  ]
+  theorems := [
+    Cslib.Probability.linearError_eq_sub_integral,
+    Cslib.Probability.linearError_eq_trace,
+    Cslib.Probability.affineError_eq_trace,
+    Cslib.Probability.affineError_lt_linearError_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
+    authoring fleet, not human review), in a context separate from the code review, checked all \
+    registered statements, the definitions and the entry at commit 6116e2febd (before a rebase) \
+    against the page images of Problems 4.1 to 4.3. Record: \
+    https://github.com/cslib-community/cslib-frontier/pull/23242#issuecomment-8118321363"
+  scope := "Random vectors with finite second moments. The mean squared error of a best linear \
+    estimate is the mean square of the vector minus the mean square of the estimate. The source \
+    states this for vectors with mean zero, where these are variances; here the means are \
+    arbitrary and mean squares take the place of the variances, which also answers the first \
+    question of Problem 4.3. The errors of best linear and affine estimates have formulas in the \
+    matrices of second moments and of covariances, also if these are singular; Problems 4.1 and \
+    4.3 ask for expressions and do not state them. The formula with covariances is stated for a \
+    finite measure. On a probability space a best affine estimate is strictly better than a best \
+    linear one exactly if the best linear estimate has a mean error that is not zero. Problem \
+    4.3, for an X whose mean is not zero, asks to prove that the affine error is strictly \
+    smaller. This fails if the best linear estimate has mean error zero, for example for Y = X \
+    with mean one, where both errors are zero."

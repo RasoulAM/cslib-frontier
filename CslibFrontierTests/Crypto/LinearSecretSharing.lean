@@ -574,8 +574,10 @@ namespace CslibFrontierTests.Crypto.WordEliminationPolyTime
 
 open Cslib Cslib.Circuits Turing.MultiTapeTM
 
+local instance : Fact (Nat.Prime 3) := ⟨by decide⟩
 local instance : Fact (Nat.Prime 5) := ⟨by decide⟩
 
+private abbrev ops3 : FieldOps ℕ := FieldOps.zmodBinOps 3
 private abbrev ops5 : FieldOps ℕ := FieldOps.zmodBinOps 5
 
 private def opsMod5 : FieldOps ℕ where
@@ -619,6 +621,10 @@ private theorem word_elimination_exec_checks :
       [ [1, 1, 0, 0, 0], [1, 0, 0, 1, 0], [0, 0, 1, 0, 0],
         [0, 4, 4, 0, 0], [0, 0, 0, 0, 1], [0, 0, 0, 0, 0] ] ∧
     example22_3Word.recombinationWord opsMod5 [0, 1, 2] = [[1, 0], [1], [1, 0], [0]] ∧
+    example22_3Word.recombinationWord? opsMod5 [0, 1, 2] = some [[1, 0], [1], [1, 0], [0]] ∧
+    example22_3Word.recombinationWord? opsMod5 [] = none ∧
+    example22_3Word.recombinationWord? opsMod5 [0, 2] = none ∧
+    example22_3Word.recombinationWord? opsMod5 [0, 1, 2, 99] = none ∧
     example22_3Word.nullVectorWord opsMod5 [0, 2] = [1, 4, 1, 4, 0] ∧
     (example22_3Word.normalFormWord opsMod5 [0, 2]).partyRows =
       [ [[0, 1, 0, 0, 0], [0, 0, 0, 1, 0]]
@@ -660,6 +666,23 @@ private theorem example22_3Word_recombination_correct :
   exact ⟨hrec.1, hrec.2, fun row hrow x hx =>
     WordMSP.mem_lt_recombinationWord (by decide) example22_3Word [0, 1, 2] hrow hx⟩
 
+example :
+    example22_3Word.recombinationWord? ops5 [0, 1, 2] =
+      some (example22_3Word.recombinationWord ops5 [0, 1, 2]) ∧
+    example22_3Word.recombinationWord? ops5 [] = none ∧
+    example22_3Word.recombinationWord? ops5 [0, 2] = none ∧
+    example22_3Word.recombinationWord? ops5 [0, 1, 2, 99] = none := by
+  have hlaw := FieldOps.zmodBinOps_lawful (p := 5)
+  refine ⟨(WordMSP.recombinationWord?_eq_some_iff hlaw example22_3Word_represents [0, 1, 2]
+      ({0, 1, 2} : Finset (Fin 4)) (fun i => by fin_cases i <;> decide)).2
+      ⟨by decide, CslibFrontierTests.LinearSecretSharing.example22_3_accepts_012⟩,
+    WordMSP.recombinationWord?_eq_none_of_nil ops5 example22_3Word,
+    (WordMSP.recombinationWord?_eq_none_iff hlaw example22_3Word_represents [0, 2]
+      ({0, 2} : Finset (Fin 4)) (fun i => by fin_cases i <;> decide)).2
+      (Or.inr CslibFrontierTests.LinearSecretSharing.example22_3_not_accepts_02),
+    WordMSP.recombinationWord?_eq_none_of_mem_ge ops5 example22_3Word (i := 99) (by simp)
+      (by decide)⟩
+
 private theorem example22_3Word_nullVector_normalForm_correct :
     WordMSP.RepresentsMSP ops5 ((↑) : ℕ → ZMod 5)
       (example22_3Word.normalFormWord ops5 [0, 2])
@@ -677,11 +700,13 @@ private theorem example22_3Word_nullVector_normalForm_correct :
 private theorem word_elimination_zmodBin_polytime :
     ComputableInPolyTime
       (fun x : (ℕ × WordMSP ℕ) × List ℕ =>
-        ((x.1.2.recombinationWord (FieldOps.zmodBinOps x.1.1) x.2,
+        (((x.1.2.recombinationWord (FieldOps.zmodBinOps x.1.1) x.2,
+           x.1.2.recombinationWord? (FieldOps.zmodBinOps x.1.1) x.2),
           x.1.2.nullVectorWord (FieldOps.zmodBinOps x.1.1) x.2),
          x.1.2.normalFormWord (FieldOps.zmodBinOps x.1.1) x.2))
       (encProd (encProd encNat (encWordMSP ℕ encNat)) (encList encNat))
-      (encProd (encProd (encWordMatrix encNat) (encList encNat)) (encWordMSP ℕ encNat)) := by
+      (encProd (encProd (encProd (encWordMatrix encNat) (encOption (encWordMatrix encNat)))
+        (encList encNat)) (encWordMSP ℕ encNat)) := by
   open ComputableInPolyTime in
   have hq : ComputableInPolyTime (fun x : (ℕ × WordMSP ℕ) × List ℕ => x.1.1)
       (encProd (encProd encNat (encWordMSP ℕ encNat)) (encList encNat)) encNat :=
@@ -692,7 +717,8 @@ private theorem word_elimination_zmodBin_polytime :
   have hc : ComputableInPolyTime (fun x : (ℕ × WordMSP ℕ) × List ℕ => x.2)
       (encProd (encProd encNat (encWordMSP ℕ encNat)) (encList encNat)) (encList encNat) :=
     snd _ _
-  exact ((WordMSP.computableInPolyTime_recombinationWord_zmodBin hq hw hc).prod
+  exact (((WordMSP.computableInPolyTime_recombinationWord_zmodBin hq hw hc).prod
+      (WordMSP.computableInPolyTime_recombinationWord?_zmodBin hq hw hc)).prod
     (WordMSP.computableInPolyTime_nullVectorWord_zmodBin hq hw hc)).prod
     (WordMSP.computableInPolyTime_normalFormWord_zmodBin hq hw hc)
 
@@ -701,8 +727,17 @@ section WordLSSSPolyTimeTests
 open Cslib.Crypto.Protocols.SecretSharing Cslib.Probability Cslib.Probability.PMF
 open scoped ENNReal
 
+private def φ22 : ThresholdFormula (Fin 2) :=
+  .threshold 2 [.leaf 0, .leaf 1]
+
 private def φ23 : ThresholdFormula (Fin 3) :=
   .threshold 2 [.leaf 0, .leaf 1, .leaf 2]
+
+private def φ24 : ThresholdFormula (Fin 4) :=
+  .threshold 2 [.leaf 0, .leaf 1, .leaf 2, .leaf 3]
+
+private def φ35 : ThresholdFormula (Fin 5) :=
+  .threshold 3 [.leaf 0, .leaf 1, .leaf 2, .leaf 3, .leaf 4]
 
 private def φNested : ThresholdFormula (Fin 3) :=
   .threshold 2 [.leaf 0, .threshold 1 [.leaf 1, .leaf 2]]
@@ -711,9 +746,16 @@ private example :
     linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2 =
       [[3, 0], [2], [2, 4], [3]] ∧
     linearCombineWord opsMod5 example22_3Word [0, 1, 2]
-      (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) = 2 ∧
+      (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) = some 2 ∧
     linearCombineWord opsMod5 example22_3Word [0, 2, 3]
-      (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) = 2 ∧
+      (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) = some 2 ∧
+    linearCombineWord opsMod5 example22_3Word []
+      (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) = none ∧
+    linearCombineWord opsMod5 example22_3Word [0, 2]
+      (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) = none ∧
+    linearCombineWord opsMod5 example22_3Word [0, 1, 2, 99]
+      (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) = none ∧
+    linearCombineWord opsMod5 example22_3Word [0, 1, 2] [] = none ∧
     maskShares [0, 2] (linearShareWithKey opsMod5 example22_3Word [1, 2, 3, 4] 2) =
       [[3, 0], [], [2, 4], []] := by
   decide
@@ -722,10 +764,11 @@ private example :
     linearShareWithKey ops5 example22_3Word [1, 2, 3, 4] 2 =
       [[3, 0], [2], [2, 4], [3]] ∧
     linearCombineWord ops5 example22_3Word [0, 1, 2]
-      (linearShareWithKey ops5 example22_3Word [1, 2, 3, 4] 2) = 2 := by
-  unfold ops5 linearShareWithKey linearCombineWord WordMSP.recombinationWord
-    WordMSP.stackWord FieldOps.vecMulSolveWord FieldOps.kernelVecAtWord FieldOps.kernelBasisWord
-    FieldOps.kernelStep FieldOps.dot FieldOps.zmodBinOps FieldOps.zmodOps BinaryGcd.modInv
+      (linearShareWithKey ops5 example22_3Word [1, 2, 3, 4] 2) = some 2 := by
+  unfold ops5 linearShareWithKey linearCombineWord WordMSP.recombinationWord?
+    WordMSP.recombinationWord WordMSP.stackWord FieldOps.vecMulSolveWord FieldOps.kernelVecAtWord
+    FieldOps.kernelBasisWord FieldOps.kernelStep FieldOps.dot FieldOps.zmodBinOps FieldOps.zmodOps
+    BinaryGcd.modInv
   decide
 
 private def φ23Raw : ThresholdFormula ℕ :=
@@ -758,18 +801,18 @@ private theorem φNestedRaw_toPostorder :
       , { isGate := true, arg1 := 2, arg2 := 2 } ] := rfl
 
 private theorem compileThresholdWord_ops5_entry {N : ℕ} (φ : ThresholdFormula (Fin N))
+    {w : WordMSP ℕ} (hwEq : compileThresholdWord ops5 N φ.toNat = some w)
     {p r c : ℕ} (hp : p < N)
     (hr : r < (φ.toMonotoneSpanProgram
       (fun i : Fin φ.maxFanin => ((ops5.node (i.val + 1) : ℕ) : ZMod 5)) le_rfl).rowDim ⟨p, hp⟩)
     (hc : c < (φ.toMonotoneSpanProgram
       (fun i : Fin φ.maxFanin => ((ops5.node (i.val + 1) : ℕ) : ZMod 5)) le_rfl).tailDim + 1) :
-    ((((compileThresholdWord ops5 N φ.toNat).partyRows.getD p []).getD r []).getD c 0) =
+    (((w.partyRows.getD p []).getD r []).getD c 0) =
       ((φ.toMonotoneSpanProgram
         (fun i : Fin φ.maxFanin => ((ops5.node (i.val + 1) : ℕ) : ZMod 5))
         le_rfl).matrix ⟨p, hp⟩ ⟨r, hr⟩ ⟨c, hc⟩).val := by
-  let w := compileThresholdWord ops5 N φ.toNat
-  have hw := representsMSP_compileThresholdWord (FieldOps.zmodBinOps_ringLawful (p := 5)) φ
-  have hlt_all := allLt_compileThresholdWord (N := N) (by decide : 0 < 5) φ.toNat
+  have hw := representsMSP_compileThresholdWord (FieldOps.zmodBinOps_ringLawful (p := 5)) φ hwEq
+  have hlt_all := allLt_compileThresholdWord φ.toNat hwEq
   have hlt_entry : ((w.partyRows.getD p []).getD r []).getD c 0 < 5 := by
     have hgetD : ∀ {β : Type} (l : List β) (i : ℕ) (d : β) {P : β → Prop},
         (∀ x ∈ l, P x) → P d → P (l.getD i d) := by
@@ -785,12 +828,12 @@ private theorem compileThresholdWord_ops5_entry {N : ℕ} (φ : ThresholdFormula
   exact (ZMod.val_natCast_of_lt hlt_entry).symm.trans (congrArg ZMod.val hcast)
 
 private theorem thresholdCombineWord_ops5_linearShareWithKey {N : ℕ} (φ : ThresholdFormula (Fin N))
-    (hvalid : φ.IsValid) (hq : φ.maxFanin < 5) (coal : List ℕ) (s : Finset (Fin N))
-    (hcoal : ∀ i : Fin N, i.val ∈ coal ↔ i ∈ s) (hs : φ.eval s = true)
-    (k : List ℕ) (secret : ℕ) :
-    thresholdCombineWord ops5 N φ.toNat coal
-        (linearShareWithKey ops5 (compileThresholdWord ops5 N φ.toNat) k secret) =
-      secret % 5 := by
+    (hvalid : φ.IsValid) (hq : φ.maxFanin < 5) {w : WordMSP ℕ}
+    (hwEq : compileThresholdWord ops5 N φ.toNat = some w)
+    (coal : List ℕ) (s : Finset (Fin N)) (hcoal : ∀ i : Fin N, i.val ∈ coal ↔ i ∈ s)
+    (hcoal_lt : ∀ i ∈ coal, i < N) (hs : φ.eval s = true) (k : List ℕ) (secret : ℕ) :
+    thresholdCombineWord ops5 N φ.toNat coal (linearShareWithKey ops5 w k secret) =
+      some (secret % 5) := by
   have hz := FieldOps.zmodBinOps_lawful (p := 5)
   have hinj : Function.Injective
       (fun i : Fin φ.maxFanin => ((ops5.node (i.val + 1) : ℕ) : ZMod 5)) := fun i j hij =>
@@ -802,13 +845,20 @@ private theorem thresholdCombineWord_ops5_linearShareWithKey {N : ℕ} (φ : Thr
       (Finset.mem_range.2 (by omega)) (hi0.trans hz.toField_node_zero.symm)
     omega
   have hacc := (ThresholdFormula.accepts_toMonotoneSpanProgram_iff hinj hnz φ hvalid le_rfl s).2 hs
-  have hcast := toField_linearCombineWord_linearShareWithKey hz
-    (representsMSP_compileThresholdWord hz.toRingLawful φ) coal s hcoal hacc k secret
-  have hlt : linearCombineWord ops5 (compileThresholdWord ops5 N φ.toNat) coal
-      (linearShareWithKey ops5 (compileThresholdWord ops5 N φ.toNat) k secret) < 5 :=
-    FieldOps.zmodBinOps_norm_lt (by decide) _
-  dsimp only [thresholdCombineWord]
-  simpa [ZMod.val_natCast_of_lt hlt, ZMod.val_natCast] using congrArg ZMod.val hcast
+  obtain ⟨v, hv, hcast⟩ := toField_linearCombineWord_linearShareWithKey hz
+    (representsMSP_compileThresholdWord hz.toRingLawful φ hwEq) coal s hcoal hcoal_lt hacc k secret
+  have hlt : v < 5 := by
+    dsimp only [linearCombineWord] at hv
+    split_ifs at hv
+    cases hrec : w.recombinationWord? ops5 coal with
+    | none => simp [hrec] at hv
+    | some _ =>
+      simp only [hrec, Option.map_some, Option.some.injEq] at hv
+      rw [← hv]
+      exact FieldOps.zmodBinOps_norm_lt (by decide) _
+  have heq : v = secret % 5 := by
+    simpa [ZMod.val_natCast_of_lt hlt, ZMod.val_natCast] using congrArg ZMod.val hcast
+  simp [thresholdCombineWord, hwEq, hv, heq]
 
 private example :
     φ23.toNat = φ23Raw ∧
@@ -824,85 +874,180 @@ private example :
       , { isGate := false, arg1 := 2, arg2 := 0 }
       , { isGate := true, arg1 := 1, arg2 := 2 }
       , { isGate := true, arg1 := 2, arg2 := 2 } ] ∧
-    (compileThresholdWord ops5 3 φ23.toNat).tailDim = 1 ∧
-    (compileThresholdWord ops5 3 φ23.toNat).partyRows.length = 3 ∧
-    ((((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD 0 []).getD 0 []).getD 0 0,
-     (((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD 0 []).getD 0 []).getD 1 0,
-     (((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD 1 []).getD 0 []).getD 0 0,
-     (((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD 1 []).getD 0 []).getD 1 0,
-     (((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD 2 []).getD 0 []).getD 0 0,
-     (((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD 2 []).getD 0 []).getD 1 0) =
-      (1, 1, 1, 2, 1, 3) ∧
-    thresholdCombineWord ops5 3 φ23.toNat [0, 2]
-      (linearShareWithKey ops5 (compileThresholdWord ops5 3 φ23.toNat) [4] 3) = 3 ∧
-    thresholdCombineWord ops5 3 φ23.toNat [1, 2]
-      (linearShareWithKey ops5 (compileThresholdWord ops5 3 φ23.toNat) [4] 3) = 3 ∧
-    (compileThresholdWord ops5 3 φNested.toNat).tailDim = 1 ∧
-    (compileThresholdWord ops5 3 φNested.toNat).partyRows.length = 3 ∧
-    ((((compileThresholdWord ops5 3 φNested.toNat).partyRows.getD 0 []).getD 0 []).getD 0 0,
-     (((compileThresholdWord ops5 3 φNested.toNat).partyRows.getD 0 []).getD 0 []).getD 1 0,
-     (((compileThresholdWord ops5 3 φNested.toNat).partyRows.getD 1 []).getD 0 []).getD 0 0,
-     (((compileThresholdWord ops5 3 φNested.toNat).partyRows.getD 1 []).getD 0 []).getD 1 0,
-     (((compileThresholdWord ops5 3 φNested.toNat).partyRows.getD 2 []).getD 0 []).getD 0 0,
-     (((compileThresholdWord ops5 3 φNested.toNat).partyRows.getD 2 []).getD 0 []).getD 1 0) =
-      (1, 1, 1, 2, 1, 2) ∧
-    thresholdCombineWord ops5 3 φNested.toNat [0, 2]
-      (linearShareWithKey ops5 (compileThresholdWord ops5 3 φNested.toNat) [3] 4) = 4 := by
-  have hw23 := representsMSP_compileThresholdWord (FieldOps.zmodBinOps_ringLawful (p := 5)) φ23
-  have hwN := representsMSP_compileThresholdWord (FieldOps.zmodBinOps_ringLawful (p := 5)) φNested
+    (∃ w23, compileThresholdWord ops5 3 φ23.toNat = some w23 ∧
+      w23.tailDim = 1 ∧ w23.partyRows.length = 3 ∧
+      (((w23.partyRows.getD 0 []).getD 0 []).getD 0 0,
+       ((w23.partyRows.getD 0 []).getD 0 []).getD 1 0,
+       ((w23.partyRows.getD 1 []).getD 0 []).getD 0 0,
+       ((w23.partyRows.getD 1 []).getD 0 []).getD 1 0,
+       ((w23.partyRows.getD 2 []).getD 0 []).getD 0 0,
+       ((w23.partyRows.getD 2 []).getD 0 []).getD 1 0) = (1, 1, 1, 2, 1, 3) ∧
+      thresholdCombineWord ops5 3 φ23.toNat [0, 2] (linearShareWithKey ops5 w23 [4] 3) = some 3 ∧
+      thresholdCombineWord ops5 3 φ23.toNat [1, 2] (linearShareWithKey ops5 w23 [4] 3) = some 3) ∧
+    (∃ wN, compileThresholdWord ops5 3 φNested.toNat = some wN ∧
+      wN.tailDim = 1 ∧ wN.partyRows.length = 3 ∧
+      (((wN.partyRows.getD 0 []).getD 0 []).getD 0 0,
+       ((wN.partyRows.getD 0 []).getD 0 []).getD 1 0,
+       ((wN.partyRows.getD 1 []).getD 0 []).getD 0 0,
+       ((wN.partyRows.getD 1 []).getD 0 []).getD 1 0,
+       ((wN.partyRows.getD 2 []).getD 0 []).getD 0 0,
+       ((wN.partyRows.getD 2 []).getD 0 []).getD 1 0) = (1, 1, 1, 2, 1, 2) ∧
+      thresholdCombineWord ops5 3 φNested.toNat [0, 2] (linearShareWithKey ops5 wN [3] 4) =
+        some 4) := by
   have hvalid23 : φ23.IsValid := by unfold φ23 ThresholdFormula.IsValid; decide
   have hvalidN : φNested.IsValid := by unfold φNested ThresholdFormula.IsValid; decide
+  obtain ⟨w23, hw23Eq⟩ := Option.isSome_iff_exists.1
+    (compileThresholdWord_isSome_of_lawful (FieldOps.zmodBinOps_lawful (p := 5)) φ23 hvalid23
+      (by decide))
+  obtain ⟨wN, hwNEq⟩ := Option.isSome_iff_exists.1
+    (compileThresholdWord_isSome_of_lawful (FieldOps.zmodBinOps_lawful (p := 5)) φNested hvalidN
+      (by decide))
+  have hw23 := representsMSP_compileThresholdWord (FieldOps.zmodBinOps_ringLawful (p := 5)) φ23
+    hw23Eq
+  have hwN := representsMSP_compileThresholdWord (FieldOps.zmodBinOps_ringLawful (p := 5)) φNested
+    hwNEq
   refine ⟨φ23_toNat, φ23Raw_toPostorder, φNested_toNat, φNestedRaw_toPostorder,
-    hw23.tailDim_eq, hw23.partyRows_length, ?_,
-    thresholdCombineWord_ops5_linearShareWithKey φ23 hvalid23 (by decide) [0, 2] {0, 2}
-      (fun i => by fin_cases i <;> decide) (by decide) [4] 3,
-    thresholdCombineWord_ops5_linearShareWithKey φ23 hvalid23 (by decide) [1, 2] {1, 2}
-      (fun i => by fin_cases i <;> decide) (by decide) [4] 3,
-    hwN.tailDim_eq, hwN.partyRows_length, ?_,
-    thresholdCombineWord_ops5_linearShareWithKey φNested hvalidN (by decide) [0, 2] {0, 2}
-      (fun i => by fin_cases i <;> decide) (by decide) [3] 4⟩
-  · simp (disch := decide) only [compileThresholdWord_ops5_entry φ23]
+    ⟨w23, hw23Eq, hw23.tailDim_eq, hw23.partyRows_length, ?_,
+      thresholdCombineWord_ops5_linearShareWithKey φ23 hvalid23 (by decide) hw23Eq [0, 2] {0, 2}
+        (fun i => by fin_cases i <;> decide) (by decide) (by decide) [4] 3,
+      thresholdCombineWord_ops5_linearShareWithKey φ23 hvalid23 (by decide) hw23Eq [1, 2] {1, 2}
+        (fun i => by fin_cases i <;> decide) (by decide) (by decide) [4] 3⟩,
+    ⟨wN, hwNEq, hwN.tailDim_eq, hwN.partyRows_length, ?_,
+      thresholdCombineWord_ops5_linearShareWithKey φNested hvalidN (by decide) hwNEq [0, 2] {0, 2}
+        (fun i => by fin_cases i <;> decide) (by decide) (by decide) [3] 4⟩⟩
+  · simp (disch := decide) only [compileThresholdWord_ops5_entry φ23 hw23Eq]
     decide
-  · simp (disch := decide) only [compileThresholdWord_ops5_entry φNested]
+  · simp (disch := decide) only [compileThresholdWord_ops5_entry φNested hwNEq]
     decide
 
 private example :
-    ((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD 0 []).length = 1 ∧
-    (∑ p : Fin 3, ((compileThresholdWord ops5 3 φ23.toNat).partyRows.getD p.val []).length) =
-      3 ∧
-    (compileThresholdWord ops5 3 φ23.toNat).tailDim + 1 ≤ 3 ∧
-    (compileThresholdWord ops5 3 φ23.toNat).AllLt 5 ∧
+    (∃ w23, compileThresholdWord ops5 3 φ23.toNat = some w23 ∧
+      (w23.partyRows.getD 0 []).length = 1 ∧
+      (∑ p : Fin 3, (w23.partyRows.getD p.val []).length) = 3 ∧
+      w23.tailDim + 1 ≤ 3 ∧
+      w23.AllLt 5) ∧
+    none ∉ (ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 4)).support ∧
     CloseTo
-      ((ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 1)).map (maskShares [0]))
-      ((ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 4)).map (maskShares [0]))
+      ((ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 1)).map (Option.map (maskShares [0])))
+      ((ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 4)).map (Option.map (maskShares [0])))
       (2 * (2 : ℝ≥0∞)⁻¹ ^ 3) ∧
-    ∀ sh ∈ (ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 4)).support,
-      thresholdCombineWord ops5 3 φ23.toNat [0, 2] sh = 4 % 5 := by
-  have hvalid : φ23.IsValid := by
-    unfold φ23 ThresholdFormula.IsValid
-    decide
-  have hq : φ23.maxFanin < 5 := by decide
-  refine ⟨rowDim_compileThresholdWord ops5 φ23 0,
-    sum_rowDim_compileThresholdWord ops5 φ23,
-    tailDim_compileThresholdWord_add_one_le ops5 φ23 hvalid,
-    allLt_compileThresholdWord (by decide) φ23.toNat,
-    closeTo_view_thresholdShareWord_of_not_authorized φ23 hvalid hq [0] {0}
-      (fun i => by fin_cases i <;> decide) (by decide) 1 4,
-    fun sh hsh => thresholdCombineWord_thresholdShareWord_eq_mod φ23 hvalid hq [0, 2] {0, 2}
-      (fun i => by fin_cases i <;> decide) (by decide) 4 hsh⟩
+    (∀ sh, some sh ∈ (ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 4)).support →
+      thresholdCombineWord ops5 3 φ23.toNat [0, 2] sh = some 4) ∧
+    none ∉ (ProbComp.eval (thresholdShareWord 3 3 2 φ22.toNat 2)).support ∧
+    (∀ sh, some sh ∈ (ProbComp.eval (thresholdShareWord 3 3 2 φ22.toNat 2)).support →
+      thresholdCombineWord ops3 2 φ22.toNat [0, 1] sh = some 2) ∧
+    none ∉ (ProbComp.eval (thresholdShareWord 3 5 4 φ24.toNat 3)).support ∧
+    (∀ sh, some sh ∈ (ProbComp.eval (thresholdShareWord 3 5 4 φ24.toNat 3)).support →
+      thresholdCombineWord ops5 4 φ24.toNat [0, 3] sh = some 3) := by
+  have hvalid23 : φ23.IsValid := by unfold φ23 ThresholdFormula.IsValid; decide
+  have hvalid22 : φ22.IsValid := by unfold φ22 ThresholdFormula.IsValid; decide
+  have hvalid24 : φ24.IsValid := by unfold φ24 ThresholdFormula.IsValid; decide
+  obtain ⟨w23, hw23Eq⟩ := Option.isSome_iff_exists.1
+    (compileThresholdWord_isSome_of_lawful (FieldOps.zmodBinOps_lawful (p := 5)) φ23 hvalid23
+      (by decide))
+  refine ⟨⟨w23, hw23Eq, rowDim_compileThresholdWord ops5 φ23 hw23Eq 0,
+      sum_rowDim_compileThresholdWord ops5 φ23 hw23Eq,
+      tailDim_compileThresholdWord_add_one_le ops5 φ23 hw23Eq,
+      allLt_compileThresholdWord φ23.toNat hw23Eq⟩,
+    (none_notMem_support_thresholdShareWord_iff 3 5 3 φ23 4).2
+      ⟨hvalid23, by decide, by decide, by decide⟩,
+    closeTo_view_thresholdShareWord_of_not_authorized φ23 [0] {0}
+      (fun i => by fin_cases i <;> decide) (by decide) (by decide) (by decide),
+    fun sh hsh => thresholdCombineWord_thresholdShareWord_eq_some φ23 [0, 2] {0, 2}
+      (fun i => by fin_cases i <;> decide) (by decide) (by decide) 4 hsh,
+    (none_notMem_support_thresholdShareWord_iff 3 3 2 φ22 2).2
+      ⟨hvalid22, by decide, by decide, by decide⟩,
+    fun sh hsh => thresholdCombineWord_thresholdShareWord_eq_some φ22 [0, 1] {0, 1}
+      (fun i => by fin_cases i <;> decide) (by decide) (by decide) 2 hsh,
+    (none_notMem_support_thresholdShareWord_iff 3 5 4 φ24 3).2
+      ⟨hvalid24, by decide, by decide, by decide⟩,
+    fun sh hsh => thresholdCombineWord_thresholdShareWord_eq_some φ24 [0, 3] {0, 3}
+      (fun i => by fin_cases i <;> decide) (by decide) (by decide) 3 hsh⟩
+
+-- Negative regressions over `ZMod 3` (`2`-of-`3`, `2`-of-`4`) and `ZMod 5` (`3`-of-`5`, invalid
+-- gates, out-of-range secrets, empty/unauthorized/out-of-range coalitions):
+private example (sh : List (List ℕ)) :
+    let φBadLow : ThresholdFormula (Fin 3) := .threshold 0 [.leaf 0, .leaf 1]
+    let φBadHigh : ThresholdFormula (Fin 2) := .threshold 3 [.leaf 0, .leaf 1]
+    let φDict5 : ThresholdFormula (Fin 5) := .leaf 4
+    compileThresholdWord ops3 3 φ23.toNat = none ∧
+    compileThresholdWord ops3 4 φ24.toNat = none ∧
+    compileThresholdWord ops5 5 φ35.toNat = none ∧
+    compileThresholdWord ops5 3 φBadLow.toNat = none ∧
+    compileThresholdWord ops5 2 φBadHigh.toNat = none ∧
+    compileThresholdWord (FieldOps.zmodBinOps 1) 2 φ22.toNat = none ∧
+    thresholdShareWord 4 3 3 φ23.toNat 2 = pure none ∧
+    thresholdShareWord 4 3 4 φ24.toNat 2 = pure none ∧
+    thresholdShareWord 4 5 5 φ35.toNat 4 = pure none ∧
+    thresholdShareWord 4 5 3 φ23.toNat 5 = pure none ∧
+    thresholdShareWord 4 5 3 φBadLow.toNat 2 = pure none ∧
+    thresholdCombineWord ops3 3 φ23.toNat [2] sh = none ∧
+    thresholdCombineWord ops3 4 φ24.toNat [0, 3] sh = none ∧
+    thresholdCombineWord ops5 5 φ35.toNat [4] sh = none ∧
+    thresholdCombineWord ops5 5 φDict5.toNat [0, 1, 2, 3, 99] sh = none ∧
+    thresholdCombineWord ops5 3 φ23.toNat [0] sh = none ∧
+    linearCombineWord ops5 example22_3Word [] sh = none ∧
+    linearCombineWord ops5 example22_3Word [99] sh = none ∧
+    linearCombineWord ops5 example22_3Word [0, 2] sh = none := by
+  intro φBadLow φBadHigh φDict5
+  have hlaw5 := FieldOps.zmodBinOps_lawful (p := 5)
+  have h23_3 : compileThresholdWord ops3 3 φ23.toNat = none :=
+    (compileThresholdWord_zmodBin_eq_none_iff 3 3 φ23).2 (Or.inr (Or.inr (by decide)))
+  have h24_3 : compileThresholdWord ops3 4 φ24.toNat = none :=
+    (compileThresholdWord_zmodBin_eq_none_iff 3 4 φ24).2 (Or.inr (Or.inr (by decide)))
+  have h35_5 : compileThresholdWord ops5 5 φ35.toNat = none :=
+    (compileThresholdWord_zmodBin_eq_none_iff 5 5 φ35).2 (Or.inr (Or.inr (by decide)))
+  refine ⟨h23_3, h24_3, h35_5,
+    (compileThresholdWord_zmodBin_eq_none_iff 5 3 φBadLow).2
+      (Or.inl (by unfold φBadLow ThresholdFormula.IsValid; decide)),
+    (compileThresholdWord_zmodBin_eq_none_iff 5 2 φBadHigh).2
+      (Or.inl (by unfold φBadHigh ThresholdFormula.IsValid; decide)),
+    (compileThresholdWord_zmodBin_eq_none_iff 1 2 φ22).2 (Or.inr (Or.inl (by decide))),
+    (thresholdShareWord_eq_pure_none_iff 4 3 3 φ23 2).2 (Or.inr (Or.inr (Or.inl (by decide)))),
+    (thresholdShareWord_eq_pure_none_iff 4 3 4 φ24 2).2 (Or.inr (Or.inr (Or.inl (by decide)))),
+    (thresholdShareWord_eq_pure_none_iff 4 5 5 φ35 4).2 (Or.inr (Or.inr (Or.inl (by decide)))),
+    (thresholdShareWord_eq_pure_none_iff 4 5 3 φ23 5).2 (Or.inr (Or.inr (Or.inr (by decide)))),
+    (thresholdShareWord_eq_pure_none_iff 4 5 3 φBadLow 2).2
+      (Or.inl (by unfold φBadLow ThresholdFormula.IsValid; decide)),
+    by simp [thresholdCombineWord, h23_3],
+    by simp [thresholdCombineWord, h24_3],
+    by simp [thresholdCombineWord, h35_5],
+    thresholdCombineWord_eq_none_of_not_authorized φDict5 [0, 1, 2, 3, 99] {0, 1, 2, 3}
+      (fun i => by fin_cases i <;> decide) (by decide) sh,
+    thresholdCombineWord_eq_none_of_not_authorized φ23 [0] {0}
+      (fun i => by fin_cases i <;> decide) (by decide) sh,
+    linearCombineWord_eq_none_of_nil ops5 example22_3Word sh,
+    linearCombineWord_eq_none_of_mem_ge ops5 example22_3Word (i := 99) (by simp) (by decide) sh,
+    linearCombineWord_eq_none_of_not_accepts hlaw5 example22_3Word_represents [0, 2] {0, 2}
+      (fun i => by fin_cases i <;> decide)
+      CslibFrontierTests.LinearSecretSharing.example22_3_not_accepts_02 sh⟩
 
 private example :
+    CloseTo
+      (((linearUniformAccessScheme (φ23.toMonotoneSpanProgram
+          (fun i : Fin φ23.maxFanin => ((ops5.node (i.val + 1) : ℕ) : ZMod 5))
+          le_rfl)).shareDist
+        (uniformOfFintype (LinearKey (φ23.toMonotoneSpanProgram
+          (fun i : Fin φ23.maxFanin => ((ops5.node (i.val + 1) : ℕ) : ZMod 5))
+          le_rfl)))
+        (3 : ZMod 5)).map
+          (some ∘ encodeShares (φ23.toMonotoneSpanProgram
+            (fun i : Fin φ23.maxFanin => ((ops5.node (i.val + 1) : ℕ) : ZMod 5))
+            le_rfl) ZMod.val))
+      (ProbComp.eval (thresholdShareWord 3 5 3 φ23.toNat 3)) ((2 : ℝ≥0∞)⁻¹ ^ 3) ∧
     IsPPTOn (encProd (encProd (encProd encUnary encNat) (encProd encUnary encThresholdFormula))
-      encNat) (encWordMatrix encNat)
+      encNat) (encOption (encWordMatrix encNat))
       (fun x : ((ℕ × ℕ) × (ℕ × ThresholdFormula ℕ)) × ℕ =>
         thresholdShareWord x.1.1.1 x.1.1.2 x.1.2.1 x.1.2.2 x.2) ∧
     ComputableInPolyTime
       (fun x : ((ℕ × ℕ) × (ThresholdFormula ℕ × List ℕ)) × List (List ℕ) =>
         thresholdCombineWord (FieldOps.zmodBinOps x.1.1.1) x.1.1.2 x.1.2.1 x.1.2.2 x.2)
       (encProd (encProd (encProd encNat encUnary) (encProd encThresholdFormula (encList encNat)))
-        (encWordMatrix encNat)) encNat := by
+        (encWordMatrix encNat)) (encOption encNat) := by
   open ComputableInPolyTime in
-  refine ⟨isPPTOn_thresholdShareWord ((fst _ _).comp ((fst _ _).comp (fst _ _)))
+  have hvalid23 : φ23.IsValid := by unfold φ23 ThresholdFormula.IsValid; decide
+  refine ⟨closeTo_thresholdShareWord_linearUniformAccessScheme φ23 hvalid23 (by decide) (by decide),
+    isPPTOn_thresholdShareWord ((fst _ _).comp ((fst _ _).comp (fst _ _)))
       ((snd _ _).comp ((fst _ _).comp (fst _ _))) ((fst _ _).comp ((snd _ _).comp (fst _ _)))
       ((snd _ _).comp ((snd _ _).comp (fst _ _))) (snd _ _),
     computableInPolyTime_thresholdCombineWord_zmodBin ((fst _ _).comp ((fst _ _).comp (fst _ _)))

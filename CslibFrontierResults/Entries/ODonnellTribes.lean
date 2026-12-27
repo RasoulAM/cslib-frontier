@@ -8,9 +8,10 @@ module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
 import CslibFrontier.Foundations.BooleanAnalysis.Tribes
+import CslibFrontier.Logics.Propositional.Tribes
 
 /-!
-# Collected results: the Fourier coefficients of Tribes
+# Collected results: Fourier coefficients and CNF size of Tribes
 -/
 
 register_result "odonnell-tribes-fourier-coefficients" where
@@ -29,3 +30,16 @@ register_result "odonnell-tribes-fourier-coefficients" where
     coefficient on ∅ is 2 (1 - 2^(-w))^s - 1, and on T ≠ ∅ (equivalently k > 0) it is \
     2 (-1)^(k + #T) 2^(-k w) (1 - 2^(-w))^(s - k). These are the book's two cases, with no \
     restriction on w or s."
+
+register_result "odonnell-tribes-cnf-size" where
+  title := "Exact CNF size of Tribes"
+  topic := "analysis of Boolean functions"
+  sources := [
+    { paper := ODonnell2014, theorem := "Exercise 4.14",
+      locator := "arXiv:2105.10386v1, §4.6, printed p. 109, using Tribes on p. 96" }
+  ]
+  theorems := [Cslib.Logic.PL.CNF.isLeast_length_of_eval_eq_tribes]
+  scope := "For every width w and tribe count s, the least number of clauses in a CNF \
+    computing the disjunction of s disjoint conjunctions of w variables is w^s. The lower \
+    bound permits either literal polarity and unrestricted clause lengths. The matching \
+    construction uses one positive literal from each tribe in every clause."

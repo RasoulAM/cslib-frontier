@@ -15,7 +15,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.QueryCount.Congr
 import CslibFrontier.Languages.Probabilistic.RandomOracle.LazyRO
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Multi-key lazy-cache pseudorandom functions over arbitrary domains
@@ -340,18 +340,8 @@ private lemma eval_redSlot_ideal (keyGen : ProbComp Key) (eval : Key → In → 
       (hybridExp keyGen eval P (s + 1)).eval := by
   rw [eval_hybridExp_eq_fun]
   let O := memoize (m := ProbComp) (Key := In) fun _ => ProbComp.uniform Out
-  have hrun : (prfExperiment keyGen eval (redSlotProg keyGen eval s P) true).eval =
-      (ProbOracleComp.runWith (fun qry st =>
-        ((fun ⟨⟨r, s'⟩, t'⟩ => (r, s', t')) <$>
-          (((redHandler keyGen eval s qry).run st.1).runState O).run st.2).eval)
-        P (⟨[], []⟩, [])).map Prod.fst := by
-    simp only [prfExperiment, ↓reduceIte, redSlotProg, ProbOracleComp.runState_bind,
-      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure,
-      ProbOracleComp.runState_simulateState, ProbComp.eval_map, ProbComp.eval_bind,
-      ProbOracleComp.eval_runState, ProbComp.eval_pure, PMF.map_bind, PMF.bind_map,
-      PMF.pure_map, Function.comp_def]
-    rfl
-  rw [hrun]
+  simp only [prfExperiment, ↓reduceIte, redSlotProg, ProbOracleComp.runState_simulateState,
+    ProbOracleComp.eval_runState, rhl_inline]
   have hstep : ∀ qry st,
       (((fun ⟨⟨r, s'⟩, t'⟩ => (r, s', t')) <$>
         (((redHandler keyGen eval s qry).run st.1).runState O).run st.2).eval).map
@@ -366,16 +356,11 @@ private lemma eval_redSlot_ideal (keyGen : ProbComp Key) (eval : Key → In → 
           qry.slot qry.input st (Function.update_of_ne (Nat.ne_of_lt hlt) _ _)
           (fun _ => Function.update_comm (Nat.ne_of_lt hlt) _ _ _)
     · subst heq
-      have hbody : ((ProbOracleComp.query qry.input >>= fun y => pure (y, st)).runState O).run
-          tbl = O qry.input tbl >>= fun r => pure ((r.1, st), r.2) := by
-        simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-          ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure]
-        rfl
       change (((fun ⟨⟨r, s'⟩, t'⟩ => (r, s', t')) <$>
           (((ProbOracleComp.query qry.input >>= fun y => pure (y, st)).runState O).run
             tbl)).eval).map _ = _
-      rw [hbody]
-      simp only [O, memoize, funEvalIdeal, Function.update_self]
+      simp only [rhl_inline]
+      simp only [StateT.run, O, memoize, funEvalIdeal, Function.update_self]
       cases tbl.lookup qry.input with
       | some y => simp only [pmf_norm]
       | none => simp only [pmf_norm, ProbComp.eval_uniform, Function.update_idem]
@@ -388,6 +373,7 @@ private lemma eval_redSlot_ideal (keyGen : ProbComp Key) (eval : Key → In → 
   simp only [reprIdealFun, Oracle.Table.ofList_nil, List.lookup_nil, Option.getD_none,
     Function.update_eq_self] at hmap
   rw [← hmap, PMF.map_comp]
+  simp only [O, ProbComp.eval_map, ProbOracleComp.eval_runState, Function.comp_def]
   rfl
 
 private noncomputable def keyROPkg (eval : Key → In → Out) (s : ℕ) :
@@ -421,13 +407,10 @@ private lemma eval_keyROPkg_eq_fun (keyGen : ProbComp Key) (eval : Key → In �
         (((keyROPkg eval s).handle qry cs).runState O).run t)).map _ = _
       simp only [keyROPkg, funHybridOracle]
       split_ifs
-      · simp only [ProbOracleComp.runState_map, ProbOracleComp.runState_sample, StateT.run_map,
-          StateT.run_lift, funEvalIdeal, memoize]
+      · simp only [rhl_inline, funEvalIdeal, memoize]
         cases (cs qry.slot).lookup qry.input <;>
           simp [pmf_norm, ProbComp.eval_uniform, Function.update_eq_self]
-        rfl
-      · simp only [ProbOracleComp.runState_map, ProbOracleComp.runState_query, StateT.run_map,
-          hO, RandomOracle.run_roLazy_get, funEvalReal]
+      · simp only [rhl_inline, hO, RandomOracle.run_roLazy_get, funEvalReal]
         cases t.get qry.slot <;> simp [pmf_norm]
         rfl)
     P (fun _ => [], t₀)
@@ -442,15 +425,8 @@ private lemma eval_redSlot_real_fixed (keyGen : ProbComp Key) (eval : Key → In
     ((redSlotProg keyGen eval s P).run fun x => pure (eval k x)).eval =
       (ProbOracleComp.runWith (funHybridOracle keyGen eval s) P
         ⟨(∅ : Oracle.Table ℕ Key).set s k, fun _ => []⟩).map Prod.fst := by
-  have hrun : ((redSlotProg keyGen eval s P).run fun x => pure (eval k x)).eval =
-      (ProbOracleComp.runWith (fun qry st =>
-        (((redHandler keyGen eval s qry).run st).run fun x => pure (eval k x)).eval)
-        P ⟨[], []⟩).map Prod.fst := by
-    simp only [redSlotProg, ProbOracleComp.run_bind, ProbOracleComp.run_pure,
-      ProbOracleComp.run_simulateState, ProbComp.eval_bind, ProbOracleComp.eval_runState,
-      ProbComp.eval_pure]
-    rfl
-  rw [hrun]
+  simp only [redSlotProg, ProbOracleComp.run_simulateState, ProbOracleComp.eval_runState,
+    rhl_inline]
   have hstep : ∀ qry st,
       ((((redHandler keyGen eval s qry).run st).run fun x => pure (eval k x)).eval).map
           (fun (a, st') => (a, reprRealFun s k st')) =
@@ -462,8 +438,7 @@ private lemma eval_redSlot_real_fixed (keyGen : ProbComp Key) (eval : Key → In
       exact evalIdealSlot_map_funState (fun ks => (Oracle.Table.ofList ks).set s k)
         id qry.slot qry.input st rfl (fun _ => rfl)
     · subst heq
-      simp only [ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbOracleComp.run_pure,
-        funEvalReal, Oracle.Table.get_set_self, pmf_norm]
+      simp only [funEvalReal, Oracle.Table.get_set_self, rhl_inline]
     · simp only [ProbOracleComp.run_sample]
       exact evalRealSlot_map_funState keyGen eval (fun t => t.set s k)
         (fun cs i => (cs.lookup i).getD []) qry.slot qry.input st
@@ -495,22 +470,19 @@ private lemma eval_multiKeyPrfReduction_eq_uniform (keyGen : ProbComp Key) (eval
     (prfExperiment keyGen eval (multiKeyPrfReduction keyGen eval (q + 1) P) b).eval =
       (PMF.uniformOfFintype (Fin (q + 1))).bind fun s =>
         (hybridExp keyGen eval P (if b then s.val + 1 else s.val)).eval := by
-  have hred : multiKeyPrfReduction keyGen eval (q + 1) P =
-      ProbOracleComp.sample (ProbComp.unifFin q) >>= fun s =>
-        redSlotProg keyGen eval s.val P := rfl
-  rw [hred]
+  rw [show multiKeyPrfReduction keyGen eval (q + 1) P =
+      ProbOracleComp.sample (ProbComp.unifFin q) >>= fun slotStar =>
+        redSlotProg keyGen eval slotStar.val P from rfl]
   cases b with
   | false =>
-    simp only [prfExperiment, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.run_bind,
-      ProbOracleComp.run_sample, ProbComp.eval_bind, ProbComp.eval_unifFin]
-    pmf_swap with s
+    simp only [prfExperiment, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_unifFin, rhl_inline]
+    rhl_swap left slotStar to_front
+    refine congrArg _ (funext fun s => ?_)
     simpa only [prfExperiment, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind] using
       eval_redSlot_real keyGen eval s.val P
   | true =>
-    simp only [prfExperiment, ↓reduceIte, ProbOracleComp.runState_bind,
-      ProbOracleComp.runState_sample, StateT.run_bind, StateT.run_lift, pmf_norm,
-      ProbComp.eval_unifFin]
-    congr 1 with s : 1
+    simp only [prfExperiment, ↓reduceIte, ProbComp.eval_unifFin, rhl_inline]
+    refine congrArg _ (funext fun s => ?_)
     simpa only [prfExperiment, ↓reduceIte, ProbComp.eval_map] using
       eval_redSlot_ideal keyGen eval s.val P
 
@@ -601,17 +573,13 @@ private example :
   have hadv2 : Experiment.advantage (multiKeyPrfExperiment (pure ()) evalZero P2 false)
       (multiKeyPrfExperiment (pure ()) evalZero P2 true) = 3 / 4 := by
     have hreal : (multiKeyPrfExperiment (pure ()) evalZero P2 false).eval = PMF.pure true := by
-      simp only [multiKeyPrfExperiment, Bool.false_eq_true, ↓reduceIte, P2,
-        ProbOracleComp.runState_bind, ProbOracleComp.runState_query, ProbOracleComp.runState_pure,
-        StateT.run_bind, StateT.run_pure]
+      simp only [multiKeyPrfExperiment, Bool.false_eq_true, ↓reduceIte, P2, rhl_inline]
       simp only [StateT.run, evalRealSlot, evalZero, List.lookup_nil, List.lookup_cons,
         show (1 == 0) = false by decide, Bool.not_false, Bool.and_true, pmf_norm]
     have hideal : (multiKeyPrfExperiment (pure ()) evalZero P2 true).eval =
         (PMF.uniformOfFintype Bool).bind fun a =>
           (PMF.uniformOfFintype Bool).map fun b => !a && !b := by
-      simp only [multiKeyPrfExperiment, ↓reduceIte, P2, ProbOracleComp.runState_bind,
-        ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
-        StateT.run_pure]
+      simp only [multiKeyPrfExperiment, ↓reduceIte, P2, rhl_inline]
       simp only [StateT.run, evalIdealSlot, List.lookup_nil, Option.getD_none, List.filter_nil,
         List.lookup_cons, show (1 == 0) = false by decide, pmf_norm, ProbComp.eval_uniform]
       rfl

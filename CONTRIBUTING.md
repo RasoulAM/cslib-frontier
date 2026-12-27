@@ -653,6 +653,12 @@ not a decision.
   relativized `evaln` and the jump), not by competing with it; the module docstring records the
   design differences. The prefix-based `evaln`, the use principle and `KleenePost` / `KleenePostJump`
   are what that PR lacks.
+* **Pointwise ergodic theorem.** Upstream `Foundations/Dynamics/BirkhoffSum/Pointwise` by
+  reconciling with
+  [mathlib4#42078](https://github.com/leanprover-community/mathlib4/pull/42078) (pointwise ergodic
+  theorem for normed spaces), not by competing with it; the module docstring records the
+  differences. `L¹` convergence, finite (rather than probability) measures and the ergodic
+  corollary are what that PR lacks.
 * **Withdrawn submissions.** The redos of
   [#1099](https://github.com/leanprover/cslib/pull/1099)–[#1101](https://github.com/leanprover/cslib/pull/1101)
   (`Circuit/Boolean/{PPoly,MachineSimulation,PolynomialTime}`) should answer the review requests

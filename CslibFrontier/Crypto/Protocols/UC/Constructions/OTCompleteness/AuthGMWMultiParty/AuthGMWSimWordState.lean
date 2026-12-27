@@ -21,7 +21,8 @@ against `fAuthGMW n cap` (#1212) into a uniform strict-PPT certificate. The cert
 the total state codec `authGMWSimWordStateDecoder n`, the polynomial-time initial state, the
 oracle-PPT handler, and the additive reply-length and encoded-state growth bounds of the
 `AuthGMWSimWordState` submodules. Composition with any `SteadyAdversaryAdmissible` real-world
-adversary is then uniform strict PPT as well.
+adversary is then uniform strict PPT as well, and `authGMWSimWord n cap` itself satisfies
+`SteadyAdversaryAdmissible` for outer protocol compositions.
 
 Importing this module also provides the exact execution equivalences
 `eval_exec_authGMWSimWord_eq` and `eval_exec_fAuthGMWWord_authGMWSimWord_eq` with the abstract
@@ -39,6 +40,8 @@ simulator `authGMWSim n cap`.
 * `Cslib.Crypto.Protocols.UC.authGMWSimWord_isPPT`: `authGMWSimWord n cap` is uniform strict PPT
   over `authGMWIdealNetPort n` and `authGMWRealNetPort n` whenever `cap` is polynomial-time
   computable from unary `κ` to binary `encNat`.
+* `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_authGMWSimWord`: `authGMWSimWord n cap` is
+  `SteadyAdversaryAdmissible` against `authGMWIdealNetPort n` and `authGMWRealNetPort n`.
 * `Cslib.Crypto.Protocols.UC.isPPT_compSim_authGMWSimWord`: composing it with any
   `SteadyAdversaryAdmissible` real-world adversary over `authGMWRealNetPort n` is uniform strict
   PPT.
@@ -122,6 +125,22 @@ theorem authGMWSimWord_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (authGMWSimWord n cap).IsPPT (authGMWIdealNetPort n) (authGMWRealNetPort n) :=
   ⟨authGMWSimWordCertificate n hcap⟩
 
+/-- `authGMWSimWord n cap` is `SteadyAdversaryAdmissible` against `authGMWIdealNetPort n` for
+every fixed `n ≥ 1` whenever `cap` is computable in polynomial time from unary `κ` to binary
+`encNat`. -/
+theorem steadyAdversaryAdmissible_authGMWSimWord (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
+    (hcap : ComputableInPolyTime cap encUnary encNat) :
+    SteadyAdversaryAdmissible (authGMWIdealNetPort n) (authGMWRealNetPort n)
+      (authGMWSimWord n cap) where
+  steady := ⟨authGMWSimWordCertificate n hcap, fun _ _ _ => le_rfl⟩
+  sends :=
+    ⟨fun _ w => simCostBound n ((authGMWRealNetPort n).queryDecoder.decode w),
+      by
+        have hq := (authGMWRealNetPort n).queryDecoder.computableInPolyTime.encoding_comp
+        realize_ppt [simCostBound],
+      fun p w s => isCostBounded_authGMWSimWord cap p.secParam p.corrupted
+        ((authGMWRealNetPort n).queryDecoder.decode w) s⟩
+
 /-- Composing `authGMWSimWord n cap` with any `SteadyAdversaryAdmissible` real-world adversary `A`
 over `authGMWRealNetPort n` yields a uniform strict-PPT ideal-world adversary
 `compSim (authGMWSimWord n cap) A` over `authGMWIdealNetPort n` and `control`. -/
@@ -137,15 +156,18 @@ theorem isPPT_compSim_authGMWSimWord (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
     (computable_simStepFactor n hcap) fun p q s y hy =>
       authGMWSimWordCertificate_step_le n hcap p.secParam p.corrupted p.replyBound q s y hy
 
--- Non-vacuity: the identity capacity meets the hypothesis of `authGMWSimWord_isPPT` and
--- `isPPT_compSim_authGMWSimWord` (instantiated at the dummy adversary), including the boundary
--- `n = 1` without pairwise sessions.
+-- Non-vacuity: the identity capacity meets the hypothesis of `authGMWSimWord_isPPT`,
+-- `steadyAdversaryAdmissible_authGMWSimWord`, and `isPPT_compSim_authGMWSimWord` (instantiated at
+-- the dummy adversary), including the boundary `n = 1` without pairwise sessions.
 private example :
     (authGMWSimWord 1 fun κ => κ).IsPPT (authGMWIdealNetPort 1) (authGMWRealNetPort 1) ∧
+      SteadyAdversaryAdmissible (authGMWIdealNetPort 1) (authGMWRealNetPort 1)
+        (authGMWSimWord 1 fun κ => κ) ∧
       (compSim (authGMWSimWord 3 fun κ => κ)
         (dummyAdversary 3 (AuthGMWRealQ 3) (AuthGMWRealR 3))).IsPPT
         (authGMWIdealNetPort 3) (authGMWRealNetPort 3) :=
   ⟨authGMWSimWord_isPPT 1 ComputableInPolyTime.unary_to_binary,
+    steadyAdversaryAdmissible_authGMWSimWord 1 ComputableInPolyTime.unary_to_binary,
     isPPT_compSim_authGMWSimWord 3 ComputableInPolyTime.unary_to_binary
       (steadyAdversaryAdmissible_dummy 3 (authGMWRealNetPort 3))⟩
 

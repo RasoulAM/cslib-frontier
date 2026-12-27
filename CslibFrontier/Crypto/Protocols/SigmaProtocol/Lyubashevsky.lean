@@ -25,7 +25,7 @@ import CslibFrontier.Probability.PMF.Option.Bind
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformBound
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -758,20 +758,9 @@ private theorem intBox_shift_lookup_le {Ω M D : Type} [DecidableEq M]
   have hc : CloseTo real ideal
       (ENNReal.ofReal (Real.sqrt ((q : ℝ) ^ n / ((2 * r + 1 : ℕ) : ℝ) ^ m) / 2)) :=
     closeTo_of_dist_le_ofReal (dist_intBox_mulVec_le n m q r hr)
-  have hreal : real.bind test = (do
-      let A ← PMF.uniformOfFintype (Matrix (Fin n) (Fin m) (ZMod q))
-      let h ← H A
-      let y ← uniformOfFinset (intBox (Fin m) r) (intBox_nonempty r)
-      return (cache h).lookup (msg h, A *ᵥ (Int.cast ∘ y) - shift A h) |>.isSome) := by
-    pmf_swap
-  have hideal : ideal.bind test = (do
-      let A ← PMF.uniformOfFintype (Matrix (Fin n) (Fin m) (ZMod q))
-      let h ← H A
-      let w ← PMF.uniformOfFintype (Fin n → ZMod q)
-      return (cache h).lookup (msg h, w - shift A h) |>.isSome) := by
-    pmf_swap
   have hi : (ideal.bind test) true ≤ Q / (q : ℝ≥0∞) ^ n := by
-    rw [hideal]
+    simp only [ideal, test, rhl_inline]
+    rhl_swap left h after A
     apply bind_apply_le_on_support
     intro A _
     apply bind_apply_le_on_support
@@ -779,9 +768,10 @@ private theorem intBox_shift_lookup_le {Ω M D : Type} [DecidableEq M]
     refine (uniform_shift_lookup_le (msg h) (cache h) (shift A h)).trans ?_
     gcongr
     exact_mod_cast hcache A h hh
+  rhl_swap left y before h
   have h := (hc.bind_left test) {true}
-  rw [PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_apply_singleton, hreal] at h
-  exact h.trans (add_le_add hi le_rfl)
+  rw [PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_apply_singleton] at h
+  simpa only [real, test, rhl_inline, PMF.map] using h.trans (add_le_add hi le_rfl)
 
 /-- A fresh honest commitment hits a previously chosen cache with this average-key bound.
 The event includes attempts whose later response aborts. The history may depend arbitrarily on

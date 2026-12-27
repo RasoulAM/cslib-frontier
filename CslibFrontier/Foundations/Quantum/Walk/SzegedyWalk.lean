@@ -3088,19 +3088,199 @@ theorem exists_reversible_quadratic_gap_separation (C : ℝ) :
     exists_reversible_szegedyWalk_quadratic_separation C
   ⟨P, π, hrev, hpos, hposG, hgap, hC⟩
 
-/-- Sharpness of `absSpectralGap` vs `spectralGap` for `szegedyWalk` on `Bool` (`spectralGap = 2`,
-`absSpectralGap = 0`, and a `(-1)`-eigenvector of `szegedyStep P`). -/
+private theorem szegedyEigenvecPos_mem_orthogonal_busyOrth {V : Type*} [Fintype V] [DecidableEq V]
+    (P : MarkovChain V) (w : V → ℂ) (θ : ℝ) :
+    WithLp.toLp 2 (szegedyEigenvecPos P w θ) ∈ (busyOrth P)ᗮ :=
+  (Submodule.mem_orthogonal _ _).mpr fun φ hφ => by
+    have ⟨hA, hB⟩ : Matrix.toEuclideanLin (szegedyIsometryA P)ᴴ φ = 0 ∧
+        Matrix.toEuclideanLin (szegedyIsometryB P)ᴴ φ = 0 := Submodule.mem_inf.mp hφ
+    rw [szegedyEigenvecPos, WithLp.toLp_sub, WithLp.toLp_smul, ← toEuclideanLin_eq_toLp,
+      ← toEuclideanLin_eq_toLp, ← inner_conj_symm, inner_sub_left, inner_smul_left,
+      toEuclideanLin_inner_adjoint_aux, toEuclideanLin_inner_adjoint_aux, hA, hB,
+      inner_zero_right, mul_zero, sub_zero, map_zero]
+
+/-- Bipartite active-subspace collapse for `szegedyWalk` on `Bool`: `spectralGap = 2` and
+`absSpectralGap = 0`, with a nonzero active-subspace `(-1)`-eigenvector of `szegedyStep P`
+(in the range of `szegedyIsometryA P`, hence orthogonal to `busyOrth P`) that maps to a
+`1`-eigenvector of `szegedyWalk P`. For a `lam ≠ 1` eigenvalue witnessing sharpness against
+`spectralGap`, see `exists_reversible_szegedyWalk_near_bipartite_sharpness`. -/
 theorem exists_reversible_spectralGap_pos_absSpectralGap_zero :
     ∃ (P : MarkovChain Bool) (π : PMF Bool) (ψ : Bool × Bool → ℂ),
       P.IsReversible π ∧ (∀ x : Bool, π x ≠ 0) ∧
       P.spectralGap π = 2 ∧ P.absSpectralGap π = 0 ∧ ψ ≠ 0 ∧
+      (∃ v : Bool → ℂ, ψ = (szegedyIsometryA P).mulVec v) ∧
+      WithLp.toLp 2 ψ ∈ (busyOrth P)ᗮ ∧
       (szegedyStep P).mulVec ψ = (-1 : ℂ) • ψ ∧ (szegedyWalk P).mulVec ψ = (1 : ℂ) • ψ := by
-  obtain ⟨_, hψ, hstep, hwalk⟩ := szegedyForward_eigen_neg_one (quadSepChain 1 zero_le_one le_rfl)
+  let P := quadSepChain 1 zero_le_one le_rfl
+  obtain ⟨_, hψ, hstep, hwalk⟩ := szegedyForward_eigen_neg_one P
     (fun h => one_ne_zero (congrFun h true))
     (by simpa only [show (1 : ℝ) - 2 * 1 = -1 by norm_num] using
       discriminant_quadSepChain_mulVec_alt 1 zero_le_one le_rfl)
-  exact ⟨_, uniformBool, _, isReversible_quadSepChain 1 zero_le_one le_rfl, uniformBool_ne_zero,
-    by norm_num [spectralGap_quadSepChain], by norm_num [absSpectralGap_quadSepChain],
-    hψ, by simpa using hstep, by simpa using hwalk⟩
+  refine ⟨P, uniformBool, _, isReversible_quadSepChain 1 zero_le_one le_rfl, uniformBool_ne_zero,
+    by norm_num [P, spectralGap_quadSepChain], by norm_num [P, absSpectralGap_quadSepChain],
+    hψ, ⟨Complex.ofReal ∘ quadSepAltVec, rfl⟩,
+    (Submodule.mem_orthogonal _ _).mpr fun φ hφ => ?_,
+    by simpa using hstep, by simpa using hwalk⟩
+  have hA : Matrix.toEuclideanLin (szegedyIsometryA P)ᴴ φ = 0 := (Submodule.mem_inf.mp hφ).1
+  rw [← toEuclideanLin_eq_toLp, ← inner_conj_symm, toEuclideanLin_inner_adjoint_aux, hA,
+    inner_zero_right, map_zero]
+
+/-- Near-bipartite `lam ≠ 1` sharpness of `absSpectralGap` vs `spectralGap` for `szegedyWalk` on
+`Bool`: for every `c > 0`, there exists a reversible chain with `1 < P.spectralGap π`,
+`0 < P.absSpectralGap π`, and a nonzero active-subspace eigenvector `ψ` of `szegedyWalk P` with
+eigenvalue `lam ≠ 1` violating both `c * √(P.spectralGap π)` and the `spectralGap`-substituted
+amplification bounds `2 * √(2 * P.spectralGap π)` and `2 * √(P.spectralGap π)`. -/
+theorem exists_reversible_szegedyWalk_near_bipartite_sharpness {c : ℝ} (hc : 0 < c) :
+    ∃ (P : MarkovChain Bool) (π : PMF Bool) (lam : ℂ) (ψ : Bool × Bool → ℂ),
+      P.IsReversible π ∧ (∀ x : Bool, π x ≠ 0) ∧
+      1 < P.spectralGap π ∧ 0 < P.absSpectralGap π ∧
+      ψ ≠ 0 ∧ WithLp.toLp 2 ψ ∈ (busyOrth P)ᗮ ∧
+      (szegedyWalk P).mulVec ψ = lam • ψ ∧ lam ≠ 1 ∧
+      |lam.arg| < c * Real.sqrt (P.spectralGap π) ∧
+      ‖lam - 1‖ < c * Real.sqrt (P.spectralGap π) ∧
+      |lam.arg| < 2 * Real.sqrt (2 * P.spectralGap π) ∧
+      ‖lam - 1‖ < 2 * Real.sqrt (P.spectralGap π) := by
+  let M : ℝ := 4 * Real.pi / c + 2 * Real.pi + 2
+  have hM_pos : 0 < M := by positivity
+  have hM_gt2 : 2 < M := by linarith [show 0 < 4 * Real.pi / c + 2 * Real.pi by positivity]
+  let ε : ℝ := 1 / M ^ 2
+  have hε0 : 0 < ε := by positivity
+  have hε_lt : ε < 1 / 4 := (div_lt_div_iff₀ (by positivity) (by norm_num)).mpr (by nlinarith)
+  let P := quadSepChain (1 - ε) (by linarith) (by linarith)
+  set μ : ℝ := 2 * ε - 1
+  obtain ⟨hψ, _, _, _, _, _, _, hwalk, _⟩ := szegedyForward_interior P
+    (fun h => one_ne_zero (congrFun h true))
+    (by simpa only [show 1 - 2 * (1 - ε) = μ by ring] using
+      discriminant_quadSepChain_mulVec_alt (1 - ε) (by linarith) (by linarith))
+    (abs_lt.mpr ⟨by linarith, by linarith⟩)
+  have hgap : P.spectralGap uniformBool = 2 * (1 - ε) := spectralGap_quadSepChain _ _ _
+  have habs : P.absSpectralGap uniformBool = 2 * ε := by
+    rw [absSpectralGap_quadSepChain, show 1 - 2 * (1 - ε) = -(1 - 2 * ε) by ring, abs_neg,
+      abs_of_nonneg (by linarith)]
+    ring
+  have hnorm : ‖Complex.exp (2 * Complex.I * (Real.arccos μ : ℂ)) - 1‖ =
+      2 * Real.sqrt (1 - μ ^ 2) := norm_exp_two_I_mul_arccos_sub_one μ
+  have h1m : 1 - μ ^ 2 = 4 * ε * (1 - ε) := by ring
+  have hsqrt4ε : Real.sqrt (4 * ε) = 2 / M := by
+    have h4ε : 4 * ε = (2 / M) ^ 2 := by
+      dsimp only [ε]
+      rw [div_pow, mul_one_div]
+      norm_num
+    rw [h4ε, Real.sqrt_sq (by positivity)]
+  have harg_le : |(Complex.exp (2 * Complex.I * (Real.arccos μ : ℂ))).arg| ≤ 2 * Real.pi / M := by
+    rw [abs_arg_exp_two_I_mul_arccos, show μ = -(1 - 2 * ε) by ring, Real.arccos_neg,
+      min_eq_right (by
+        linarith [Real.arccos_zero ▸ Real.arccos_le_arccos (show (0 : ℝ) ≤ 1 - 2 * ε by linarith)])]
+    have harc := arccos_one_sub_le_pi_div_two_mul_sqrt (by linarith : 0 ≤ 2 * ε)
+      (by linarith : 2 * ε ≤ 1)
+    rw [show 2 * (2 * ε) = 4 * ε by ring, hsqrt4ε] at harc
+    have hmul : 2 * ((Real.pi / 2) * (2 / M)) = 2 * Real.pi / M := by ring
+    linarith
+  have hnorm_le : ‖Complex.exp (2 * Complex.I * (Real.arccos μ : ℂ)) - 1‖ ≤ 2 * Real.pi / M := by
+    rw [hnorm, h1m]
+    have hsq := (Real.sqrt_le_sqrt (by nlinarith : 4 * ε * (1 - ε) ≤ 4 * ε)).trans_eq hsqrt4ε
+    have hle : 2 * (2 / M) ≤ 2 * Real.pi / M := by
+      rw [← mul_div_assoc]
+      exact div_le_div_of_nonneg_right (by linarith [Real.two_le_pi]) hM_pos.le
+    linarith
+  have h2piM_lt_c : 2 * Real.pi / M < c := (div_lt_iff₀ hM_pos).mpr <| by
+    have hcM : c * M = 4 * Real.pi + c * (2 * Real.pi + 2) := by
+      dsimp only [M]
+      field_simp [hc.ne']
+      ring
+    nlinarith [Real.pi_pos]
+  have h2piM_lt_one : 2 * Real.pi / M < 1 :=
+    (div_lt_one hM_pos).mpr (by linarith [show 0 < 4 * Real.pi / c by positivity])
+  have hsqrt_gap_gt1 : 1 < Real.sqrt (P.spectralGap uniformBool) :=
+    Real.sqrt_one ▸ Real.sqrt_lt_sqrt zero_le_one (by linarith)
+  have hsqrt_2gap_gt1 : 1 < Real.sqrt (2 * P.spectralGap uniformBool) :=
+    Real.sqrt_one ▸ Real.sqrt_lt_sqrt zero_le_one (by linarith)
+  exact ⟨P, uniformBool, _, _, isReversible_quadSepChain _ _ _, uniformBool_ne_zero,
+    by linarith, by linarith, hψ, szegedyEigenvecPos_mem_orthogonal_busyOrth P _ _,
+    hwalk, fun h1 => (mul_pos two_pos (Real.sqrt_pos.mpr (by nlinarith : 0 < 4 * ε * (1 - ε)))).ne
+      (by rwa [h1, sub_self, norm_zero, h1m] at hnorm),
+    by nlinarith, by nlinarith, by linarith, by linarith⟩
+
+private example :
+    let P_half := quadSepChain (1 / 2) (by norm_num) (by norm_num)
+    let P_bip := quadSepChain 1 zero_le_one le_rfl
+    (¬ ∃ (v : Bool → ℂ), (szegedyIsometryA P_half).mulVec v ≠ 0 ∧
+      (szegedyStep P_half).mulVec ((szegedyIsometryA P_half).mulVec v) =
+        (-1 : ℂ) • ((szegedyIsometryA P_half).mulVec v)) ∧
+    (∃ (v : Bool → ℂ), (szegedyIsometryA P_bip).mulVec v ≠ 0 ∧
+      (szegedyStep P_bip).mulVec ((szegedyIsometryA P_bip).mulVec v) =
+        (-1 : ℂ) • ((szegedyIsometryA P_bip).mulVec v)) := by
+  intro P_half P_bip
+  refine ⟨?_, ?_⟩
+  · rintro ⟨v, hne, heig⟩
+    have hDv := (szegedyStep_eigenvector_discriminant_eq P_half (by norm_num) heig).2
+    simp only [Matrix.mulVec_mulVec, szegedy_simps, Matrix.one_mulVec, Complex.neg_re,
+      Complex.one_re, Complex.ofReal_neg, Complex.ofReal_one, neg_one_smul] at hDv
+    have hD_entry (x y : Bool) : discriminantC P_half x y = (2⁻¹ : ℂ) := by
+      have hsq : Real.sqrt (1 / 4 : ℝ) = 1 / 2 := by
+        rw [show (1 / 4 : ℝ) = (1 / 2) ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+      cases x <;> cases y <;>
+        simp only [discriminantC_apply, P_half, quadSepChain_toReal, ↓reduceIte,
+          Bool.false_eq_true, Bool.true_eq_false] <;>
+        norm_num [hsq]
+    have hf := congrFun hDv false
+    have ht := congrFun hDv true
+    simp only [Matrix.mulVec, dotProduct, Fintype.sum_bool, hD_entry, Pi.neg_apply] at hf ht
+    have hv0 : v = 0 := funext fun b => by
+      simp only [Pi.zero_apply]
+      cases b
+      · linear_combination (3 / 4 : ℂ) * hf - (1 / 4 : ℂ) * ht
+      · linear_combination -(1 / 4 : ℂ) * hf + (3 / 4 : ℂ) * ht
+    exact hne (by simp [hv0])
+  · obtain ⟨_, hψ, hstep, _⟩ := szegedyForward_eigen_neg_one P_bip
+      (fun h => one_ne_zero (congrFun h true))
+      (by simpa only [show (1 : ℝ) - 2 * 1 = -1 by norm_num] using
+        discriminant_quadSepChain_mulVec_alt 1 zero_le_one le_rfl)
+    exact ⟨Complex.ofReal ∘ quadSepAltVec, hψ, by simpa using hstep⟩
+
+private example :
+    let P := quadSepChain (3 / 4) (by norm_num) (by norm_num)
+    P.spectralGap uniformBool = 3 / 2 ∧ P.absSpectralGap uniformBool = 1 / 2 ∧
+      ∃ (lam : ℂ) (ψ : Bool × Bool → ℂ),
+        ψ ≠ 0 ∧ WithLp.toLp 2 ψ ∈ (busyOrth P)ᗮ ∧
+        (szegedyWalk P).mulVec ψ = lam • ψ ∧ lam ≠ 1 ∧
+        |lam.arg| < 2 * Real.sqrt (2 * P.spectralGap uniformBool) ∧
+        ‖lam - 1‖ < 2 * Real.sqrt (P.spectralGap uniformBool) := by
+  intro P
+  have hgap : P.spectralGap uniformBool = 3 / 2 := by
+    norm_num [P, spectralGap_quadSepChain]
+  have habs : P.absSpectralGap uniformBool = 1 / 2 := by
+    norm_num [P, absSpectralGap_quadSepChain]
+  obtain ⟨hψ, _, _, _, _, _, _, hwalk, _⟩ := szegedyForward_interior P
+    (fun h => one_ne_zero (congrFun h true))
+    (by simpa only [show (1 : ℝ) - 2 * (3 / 4) = -(1 / 2) by norm_num] using
+      discriminant_quadSepChain_mulVec_alt (3 / 4) (by norm_num) (by norm_num))
+    (by norm_num)
+  have hnorm : ‖Complex.exp (2 * Complex.I * (Real.arccos (-(1 / 2 : ℝ)) : ℂ)) - 1‖ =
+      Real.sqrt 3 := by
+    rw [norm_exp_two_I_mul_arccos_sub_one,
+      show (1 : ℝ) - (-(1 / 2)) ^ 2 = 3 / 4 by norm_num, Real.sqrt_div (by norm_num),
+      show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq zero_le_two]
+    ring
+  have harg : |(Complex.exp (2 * Complex.I * (Real.arccos (-(1 / 2 : ℝ)) : ℂ))).arg| =
+      2 * Real.pi / 3 := by
+    have harc : Real.arccos (1 / 2 : ℝ) = Real.pi / 3 := by
+      rw [← Real.cos_pi_div_three, Real.arccos_cos (by positivity) (by linarith [Real.pi_pos])]
+    rw [abs_arg_exp_two_I_mul_arccos, Real.arccos_neg, harc,
+      min_eq_right (by linarith [Real.pi_pos])]
+    ring
+  refine ⟨hgap, habs, _, _, hψ, szegedyEigenvecPos_mem_orthogonal_busyOrth P _ _, hwalk,
+    fun h1 => (Real.sqrt_pos.mpr (by norm_num : (0 : ℝ) < 3)).ne
+      (by rwa [h1, sub_self, norm_zero] at hnorm), ?_, ?_⟩
+  · rw [harg, hgap, show 2 * (3 / 2 : ℝ) = 3 by norm_num]
+    have hpi : Real.pi ≤ 4 := Real.pi_le_four
+    have hsqrt3 : (3 / 2 : ℝ) < Real.sqrt 3 := (Real.lt_sqrt (by norm_num)).mpr (by norm_num)
+    linarith
+  · rw [hnorm, hgap]
+    have hlt : Real.sqrt 3 < Real.sqrt (4 * (3 / 2 : ℝ)) :=
+      Real.sqrt_lt_sqrt (by norm_num) (by norm_num)
+    rw [Real.sqrt_mul (by norm_num), show (4 : ℝ) = 2 ^ 2 by norm_num,
+      Real.sqrt_sq zero_le_two] at hlt
+    exact hlt
 
 end Cslib.Quantum

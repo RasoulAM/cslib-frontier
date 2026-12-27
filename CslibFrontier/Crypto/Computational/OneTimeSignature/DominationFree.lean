@@ -32,10 +32,12 @@ digits `radixDigits d n0 m`, computes the complement checksum
 When `d * n0 < (d + 1) ^ n1` and `f : M → ℕ` injects `M` into `{x | x < (d + 1) ^ n0}`, the
 resulting encoding is domination-free (`winternitzDigits_dominationFree`).
 
-We also provide an executable list form `winternitzDigitList` together with its `List.ofFn`
-characterization (`winternitzDigitList_eq_ofFn`), length and entry agreements
-(`winternitzDigitList_length`, `getElem_winternitzDigitList`), and a polynomial-time certificate
-`winternitzDigitList_polyTime` in binary `d, m` and unary `n0, n1`.
+We also provide an executable list form `winternitzDigitList` computed by iterative base-`(d + 1)`
+division together with its `List.ofFn` characterization (`winternitzDigitList_eq_ofFn`), length and
+entry agreements (`winternitzDigitList_length`, `getElem_winternitzDigitList`), a polynomial-time
+certificate `winternitzDigitList_polyTime` in binary `d, m` and unary `n0, n1`, and proved
+`@[csimp]` compiler replacements (`radixDigitsImpl`, `winternitzDigitsImpl`) that avoid computing
+unnecessary bignum powers `(d + 1) ^ i` and recomputing checksums on message coordinates.
 
 ## Main definitions
 
@@ -172,9 +174,51 @@ theorem winternitzDigits_dominationFree {M : Type*} {d n0 n1 : ℕ}
     (fun m => sum_radixDigits_add_sum_sub d n0 (f m))
     (fun m m' h => le_of_radixDigits_le (hlt m) (hlt m') h)
 
+-- Tail-recursive helper extracting `width` little-endian base-`base` digits by repeated division,
+-- stopping once `cur = 0` and padding the remaining coordinates with zeros.
+private def radixDigitListLoop (base : ℕ) : ℕ → ℕ → List ℕ → List ℕ
+  | 0, _, acc => acc.reverse
+  | width + 1, cur, acc =>
+    if cur = 0 then
+      acc.reverseAux (List.replicate (width + 1) 0)
+    else
+      let q := cur / base
+      let r := cur % base
+      radixDigitListLoop base width q (r :: acc)
+
 -- Executable list of `width` little-endian base-`(d + 1)` digits of `x`.
 private def radixDigitList (d width x : ℕ) : List ℕ :=
-  (List.range width).map (fun i => (x / (d + 1) ^ i) % (d + 1))
+  if d = 0 then List.replicate width 0
+  else radixDigitListLoop (d + 1) width x []
+
+private theorem radixDigitListLoop_eq (base : ℕ) :
+    ∀ (width cur : ℕ) (acc : List ℕ),
+      radixDigitListLoop base width cur acc =
+        acc.reverse ++ (List.range width).map fun i => (cur / base ^ i) % base
+  | 0, _, acc => by simp [radixDigitListLoop]
+  | width + 1, cur, acc => by
+    unfold radixDigitListLoop
+    split_ifs with h0
+    · subst h0
+      rw [List.reverseAux_eq]
+      congr 1
+      refine List.ext_getElem (by simp) fun i hi _ => ?_
+      simp [Nat.zero_div, Nat.zero_mod]
+    · dsimp only
+      rw [radixDigitListLoop_eq base width (cur / base) (cur % base :: acc),
+        List.reverse_cons, List.append_assoc, List.singleton_append]
+      congr 1
+      rw [List.range_succ_eq_map, List.map_cons, List.map_map]
+      simp [Nat.div_div_eq_div_mul, Nat.pow_succ']
+
+private theorem radixDigitList_eq_map_range (d width x : ℕ) :
+    radixDigitList d width x = (List.range width).map fun i => (x / (d + 1) ^ i) % (d + 1) := by
+  unfold radixDigitList
+  split_ifs with hd
+  · subst hd
+    refine List.ext_getElem (by simp) fun i hi _ => ?_
+    simp [Nat.mod_one]
+  · simpa using radixDigitListLoop_eq (d + 1) width x []
 
 /-- Executable list of `n0 + n1` Winternitz message-and-checksum digits for `m`. -/
 def winternitzDigitList (d n0 n1 m : ℕ) : List ℕ :=
@@ -183,14 +227,14 @@ def winternitzDigitList (d n0 n1 m : ℕ) : List ℕ :=
 
 private theorem radixDigitList_length (d width x : ℕ) :
     (radixDigitList d width x).length = width := by
-  simp [radixDigitList]
+  simp [radixDigitList_eq_map_range]
 
 private theorem sum_radixDigitList_eq (d n0 m : ℕ) :
     (radixDigitList d n0 m).sum = ∑ i : Fin n0, (radixDigits d n0 m i).val := by
   rw [← List.sum_ofFn]
   congr 1
-  refine List.ext_getElem (by simp [radixDigitList]) fun _ _ _ => ?_
-  simp [radixDigitList, radixDigits]
+  refine List.ext_getElem (by simp [radixDigitList_length]) fun _ _ _ => ?_
+  simp [radixDigitList_eq_map_range, radixDigits]
 
 private theorem checksum_eq_sub_sum_radixDigitList (d n0 m : ℕ) :
     ∑ i : Fin n0, (d - (radixDigits d n0 m i).val) =
@@ -198,6 +242,126 @@ private theorem checksum_eq_sub_sum_radixDigitList (d n0 m : ℕ) :
   have := sum_radixDigits_add_sum_sub d n0 m
   rw [sum_radixDigitList_eq]
   lia
+
+-- Tail-recursive digit sum of the first `width` base-`base` digits of `cur`, stopping once
+-- `cur = 0`.
+private def sumRadixDigitsLoop (base : ℕ) : ℕ → ℕ → ℕ → ℕ
+  | 0, _, acc => acc
+  | width + 1, cur, acc =>
+    if cur = 0 then acc
+    else
+      let q := cur / base
+      let r := cur % base
+      sumRadixDigitsLoop base width q (acc + r)
+
+-- Sum of the first `width` base-`(d + 1)` digits of `x` computed by iterative division.
+private def sumRadixDigits (d width x : ℕ) : ℕ :=
+  if d = 0 then 0
+  else sumRadixDigitsLoop (d + 1) width x 0
+
+private theorem sumRadixDigitsLoop_eq (base : ℕ) :
+    ∀ (width cur : ℕ) (acc : List ℕ),
+      sumRadixDigitsLoop base width cur acc.sum = (radixDigitListLoop base width cur acc).sum
+  | 0, _, acc => by simp [sumRadixDigitsLoop, radixDigitListLoop]
+  | width + 1, cur, acc => by
+    unfold sumRadixDigitsLoop radixDigitListLoop
+    split_ifs with h0
+    · simp [List.reverseAux_eq]
+    · dsimp only
+      rw [Nat.add_comm acc.sum (cur % base)]
+      exact sumRadixDigitsLoop_eq base width (cur / base) (cur % base :: acc)
+
+private theorem sumRadixDigits_eq (d width x : ℕ) :
+    sumRadixDigits d width x = (radixDigitList d width x).sum := by
+  unfold sumRadixDigits radixDigitList
+  split_ifs with hd
+  · simp
+  · simpa using sumRadixDigitsLoop_eq (d + 1) width x []
+
+-- Single base-`(d + 1)` digit of `x` at index `i`, avoiding `(d + 1) ^ i` when `d = 0`, `x = 0`,
+-- `i = 0`, or `x.log2 < i * (d + 1).log2`.
+private def radixDigitAt (d i x : ℕ) : Fin (d + 1) :=
+  if d = 0 then
+    ⟨0, Nat.succ_pos d⟩
+  else if x = 0 then
+    ⟨0, Nat.succ_pos d⟩
+  else if i = 0 then
+    ⟨x % (d + 1), Nat.mod_lt _ (Nat.succ_pos d)⟩
+  else if x.log2 < i * (d + 1).log2 then
+    ⟨0, Nat.succ_pos d⟩
+  else
+    ⟨(x / (d + 1) ^ i) % (d + 1), Nat.mod_lt _ (Nat.succ_pos d)⟩
+
+private theorem radixDigitAt_eq (d i x : ℕ) :
+    radixDigitAt d i x = ⟨(x / (d + 1) ^ i) % (d + 1), Nat.mod_lt _ (Nat.succ_pos d)⟩ := by
+  unfold radixDigitAt
+  split_ifs with hd hx hi hlt
+  · subst hd; simp [Nat.mod_one]
+  · subst hx; simp
+  · subst hi; simp
+  · have h1 : x < 2 ^ (i * (d + 1).log2) := (Nat.log2_lt hx).mp hlt
+    have h2 : 2 ^ (d + 1).log2 ≤ d + 1 := (Nat.le_log2 (Nat.succ_ne_zero d)).mp le_rfl
+    have h3 : 2 ^ (i * (d + 1).log2) ≤ (d + 1) ^ i := by
+      rw [Nat.mul_comm, Nat.pow_mul]
+      exact Nat.pow_le_pow_left h2 i
+    simp [Nat.div_eq_of_lt (h1.trans_le h3)]
+  · rfl
+
+/-- Compiler implementation of `radixDigits` that short-circuits zero and out-of-range bit lengths
+before forming `(d + 1) ^ i`. -/
+def radixDigitsImpl (d width x : ℕ) (i : Fin width) : Fin (d + 1) :=
+  radixDigitAt d i.val x
+
+/-- Proved compiler replacement of `radixDigits` by `radixDigitsImpl`. -/
+@[csimp] theorem radixDigits_eq_radixDigitsImpl : @radixDigits = @radixDigitsImpl := by
+  funext d width x i
+  exact (radixDigitAt_eq d i.val x).symm
+
+/-- Compiler implementation of `winternitzDigits` that evaluates message coordinates without
+computing the checksum and computes the checksum by iterative division without bignum powers. -/
+def winternitzDigitsImpl (d n0 n1 m : ℕ) (i : Fin (n0 + n1)) : Fin (d + 1) :=
+  if i.val < n0 then
+    radixDigitAt d i.val m
+  else
+    radixDigitAt d (i.val - n0) (d * n0 - sumRadixDigits d n0 m)
+
+/-- Proved compiler replacement of `winternitzDigits` by `winternitzDigitsImpl`. -/
+@[csimp] theorem winternitzDigits_eq_winternitzDigitsImpl :
+    @winternitzDigits = @winternitzDigitsImpl := by
+  funext d n0 n1 m i
+  unfold winternitzDigitsImpl
+  dsimp only [winternitzDigits]
+  split_ifs with h0
+  · have hidx : i = Fin.castAdd n1 ⟨i.val, h0⟩ := rfl
+    rw [hidx, Fin.append_left, radixDigitAt_eq]
+    rfl
+  · have hidx : i = Fin.natAdd n0 ⟨i.val - n0, by lia⟩ :=
+      Fin.ext (Nat.add_sub_of_le (Nat.le_of_not_lt h0)).symm
+    rw [hidx, Fin.append_right, checksum_eq_sub_sum_radixDigitList, ← sumRadixDigits_eq,
+      radixDigitAt_eq]
+    simp [radixDigits]
+
+-- Positive kernel witnesses exercising `winternitzDigitList` and `winternitzDigitsImpl` directly,
+-- including the large-width zero-message regime (`n0 = 7000`, `15 * 7000 = 0x19a28`).
+private example : winternitzDigitList 15 4 3 0x1234 = [4, 3, 2, 1, 2, 3, 0] ∧
+    winternitzDigitsImpl 15 7000 20 0 ⟨6999, by decide⟩ = 0 ∧
+    winternitzDigitsImpl 15 7000 20 0 ⟨7000, by decide⟩ = ⟨8, by decide⟩ ∧
+    winternitzDigitsImpl 15 7000 20 0 ⟨7004, by decide⟩ = ⟨1, by decide⟩ ∧
+    winternitzDigitsImpl 15 7000 20 0 ⟨7005, by decide⟩ = 0 := by
+  decide
+
+-- Boundary and negative kernel witnesses: `d = 0`, `n0 = 0`, `n1 = 0`, bit-length short-circuit
+-- threshold (`15` vs `16` at base `16`), and mod-`(d + 1) ^ n0` truncation collision (`22 ≡ 6`).
+private example : winternitzDigitList 0 3 2 42 = [0, 0, 0, 0, 0] ∧
+    radixDigitsImpl 0 4 42 2 = 0 ∧
+    winternitzDigitsImpl 0 5 3 42 ⟨6, by decide⟩ = 0 ∧
+    winternitzDigitList 15 0 3 42 = [0, 0, 0] ∧
+    winternitzDigitList 15 3 0 0x123 = [3, 2, 1] ∧
+    radixDigitsImpl 15 2 15 1 = 0 ∧
+    radixDigitsImpl 15 2 16 1 ≠ 0 ∧
+    winternitzDigitList 3 2 2 22 = winternitzDigitList 3 2 2 6 ∧
+    winternitzDigitList 3 2 2 6 ≠ winternitzDigitList 3 2 2 7 := by
+  decide
 
 /-- Length of `winternitzDigitList d n0 n1 m`. -/
 theorem winternitzDigitList_length (d n0 n1 m : ℕ) :
@@ -218,12 +382,12 @@ theorem getElem_winternitzDigitList (d n0 n1 m : ℕ) (i : ℕ)
   · rw [List.getElem_append_left (by simpa [radixDigitList_length] using h0)]
     have hidx : (⟨i, hi'⟩ : Fin (n0 + n1)) = Fin.castAdd n1 ⟨i, h0⟩ := rfl
     rw [hidx, Fin.append_left]
-    simp [radixDigitList, radixDigits]
+    simp [radixDigitList_eq_map_range, radixDigits]
   · rw [List.getElem_append_right (by simpa [radixDigitList_length] using Nat.le_of_not_lt h0)]
     have hidx : (⟨i, hi'⟩ : Fin (n0 + n1)) = Fin.natAdd n0 ⟨i - n0, by lia⟩ :=
       Fin.ext (Nat.add_sub_of_le (Nat.le_of_not_lt h0)).symm
     rw [hidx, Fin.append_right, checksum_eq_sub_sum_radixDigitList]
-    simp [radixDigitList, radixDigits]
+    simp [radixDigitList_eq_map_range, radixDigits]
 
 /-- `winternitzDigitList d n0 n1 m` as `List.ofFn` of `winternitzDigits d n0 n1 m`. -/
 theorem winternitzDigitList_eq_ofFn (d n0 n1 m : ℕ) :
@@ -234,10 +398,14 @@ theorem winternitzDigitList_eq_ofFn (d n0 n1 m : ℕ) :
 private theorem radixDigitList_polyTime :
     ComputableInPolyTime (fun p : ℕ × ℕ × ℕ => radixDigitList p.1 p.2.1 p.2.2)
       (encProd encNat (encProd encUnary encNat)) (encList encNat) := by
+  have heq : (fun p : ℕ × ℕ × ℕ => radixDigitList p.1 p.2.1 p.2.2) =
+      fun p : ℕ × ℕ × ℕ => (List.range p.2.1).map fun i => (p.2.2 / (p.1 + 1) ^ i) % (p.1 + 1) :=
+    funext fun p => radixDigitList_eq_map_range p.1 p.2.1 p.2.2
+  rw [heq]
   have _ : ComputableInPolyTime (fun q : (ℕ × ℕ × ℕ) × ℕ => (q.1.1 + 1) ^ q.2)
       (encProd (encProd encNat (encProd encUnary encNat)) encUnary) encNat :=
     ComputableInPolyTime.binary_pow' (by realize_ppt) (by realize_ppt)
-  realize_ppt [radixDigitList]
+  realize_ppt
 
 /-- `winternitzDigitList` is computable in polynomial time when `d` and `m` are encoded in
 binary (`encNat`) and the digit counts `n0` and `n1` are encoded in unary (`encUnary`). -/

@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
 public import CslibFrontier.Languages.Probabilistic.UntilBad.Flag
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
@@ -60,6 +61,9 @@ resulting `μ.bind` acceptance-probability difference and `Game.advantage` by `Q
   a witness-finding game (`runFinderOracle`).
 * `Cslib.Crypto.Game.advantage_uniform_bind_of_eq_of_ne`: single-exceptional-point advantage bound
   `1 / q` for two `ZMod q`-indexed game families.
+* `Cslib.Crypto.Game.advantage_uniformOfFintype_bind_ite_le`: overriding a single point of a
+  uniform finite setup law cannot exceed a bound already attained by extremal `±1` gap witnesses at
+  that point.
 
 ## References
 
@@ -330,6 +334,56 @@ theorem advantage_uniform_bind_of_eq_of_ne {q : ℕ} [NeZero q] (x₀ : ZMod q)
   simp only [Game.succProbability, err, PMF.bind_apply, PMF.pure_apply, true_eq_decide_iff,
     mul_ite, mul_one, mul_zero, tsum_ite_eq, PMF.uniformOfFintype_apply, ZMod.card,
     ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast, one_div]
+
+/-- Overriding a single point `z` of a uniform setup law with arbitrary outcomes `u₀, u₁` cannot
+exceed any bound `B` that already holds for game pairs attaining both extremal gaps `±1` at `z`
+while matching `(g₀, g₁)` off `z`. -/
+theorem advantage_uniformOfFintype_bind_ite_le {α : Type*} [Fintype α] [Nonempty α] [DecidableEq α]
+    (z : α) (u₀ u₁ : Game) (g₀ g₁ : α → Game) {B : ℝ}
+    (hsign : ∀ sign : Bool, ∃ h₀ h₁ : α → Game,
+      (∀ a, a ≠ z → h₀ a = g₀ a ∧ h₁ a = g₁ a) ∧
+      (h₀ z true).toReal - (h₁ z true).toReal = (if sign then 1 else -1) ∧
+      (Game.advantage ((PMF.uniformOfFintype α).bind h₀)
+        ((PMF.uniformOfFintype α).bind h₁) : ℝ) ≤ B) :
+    (Game.advantage
+      ((PMF.uniformOfFintype α).bind fun a => if a = z then u₀ else g₀ a)
+      ((PMF.uniformOfFintype α).bind fun a => if a = z then u₁ else g₁ a) : ℝ) ≤ B := by
+  have hbind (f : α → Game) :
+      (((PMF.uniformOfFintype α).bind f) true).toReal =
+        (Fintype.card α : ℝ)⁻¹ * ∑ a : α, (f a true).toReal := by
+    rw [PMF.bind_apply_toReal]
+    simp only [PMF.uniformOfFintype_apply, ENNReal.toReal_inv, ENNReal.toReal_natCast,
+      ← Finset.mul_sum]
+  have hcard : (0 : ℝ) ≤ (Fintype.card α : ℝ)⁻¹ := by positivity
+  let S : ℝ := ∑ a ∈ Finset.univ.erase z, ((g₀ a true).toReal - (g₁ a true).toReal)
+  obtain ⟨h₀, h₁, hoff, hz, hB⟩ := hsign (decide (0 ≤ S))
+  refine le_trans ?_ hB
+  simp only [Game.coe_advantage, Game.succProbability, ENNReal.coe_toNNReal_eq_toReal, hbind,
+    ← mul_sub, abs_mul, abs_of_nonneg hcard, ← Finset.sum_sub_distrib]
+  refine mul_le_mul_of_nonneg_left ?_ hcard
+  rw [← Finset.add_sum_erase Finset.univ _ (Finset.mem_univ z),
+    ← Finset.add_sum_erase Finset.univ (fun a => (h₀ a true).toReal - (h₁ a true).toReal)
+      (Finset.mem_univ z)]
+  have hsum_eq : (∑ a ∈ Finset.univ.erase z,
+      (((if a = z then u₀ else g₀ a) true).toReal -
+        ((if a = z then u₁ else g₁ a) true).toReal)) = S :=
+    Finset.sum_congr rfl fun a ha => by
+      simp only [Finset.ne_of_mem_erase ha, ↓reduceIte]
+  have hsum_h : (∑ a ∈ Finset.univ.erase z, ((h₀ a true).toReal - (h₁ a true).toReal)) = S :=
+    Finset.sum_congr rfl fun a ha => by
+      obtain ⟨h0a, h1a⟩ := hoff a (Finset.ne_of_mem_erase ha)
+      rw [h0a, h1a]
+  simp only [↓reduceIte, hsum_eq, hsum_h, hz]
+  have hu₀ : 0 ≤ (u₀ true).toReal ∧ (u₀ true).toReal ≤ 1 :=
+    ⟨ENNReal.toReal_nonneg, Probability.PMF.toReal_apply_le_one u₀ true⟩
+  have hu₁ : 0 ≤ (u₁ true).toReal ∧ (u₁ true).toReal ≤ 1 :=
+    ⟨ENNReal.toReal_nonneg, Probability.PMF.toReal_apply_le_one u₁ true⟩
+  by_cases hS : 0 ≤ S
+  · simp only [hS, decide_true, ↓reduceIte, abs_of_nonneg (by linarith : (0 : ℝ) ≤ 1 + S), abs_le]
+    exact ⟨by linarith, by linarith⟩
+  · simp only [hS, decide_false, Bool.false_eq_true, ↓reduceIte,
+      abs_of_nonpos (by linarith : -1 + S ≤ 0), abs_le]
+    exact ⟨by linarith, by linarith⟩
 
 /-- Stateful oracle handler that replies with `o₂ request.2` and updates its `Option (List Bool)`
 state to `some (extract request.2)` whenever `isBad request.2` holds. -/

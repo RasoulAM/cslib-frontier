@@ -210,6 +210,30 @@ example : (winternitzDigitList 3 2 2 6)[2]'(by simp [winternitzDigitList_length]
   rw [getElem_winternitzDigitList]
   decide
 
+-- Iterative division and `@[csimp]` compiler replacements: positive multi-digit, boundary, and
+-- negative/separation witnesses through the public interface.
+example : winternitzDigitList 15 4 3 0x1234 = [4, 3, 2, 1, 2, 3, 0] ∧
+    radixDigitsImpl 15 4 0x1234 = radixDigits 15 4 0x1234 ∧
+    winternitzDigitsImpl 3 2 2 6 = winternitzDigits 3 2 2 6 := by
+  refine ⟨by rw [winternitzDigitList_eq_ofFn]; decide, ?_, ?_⟩
+  · rw [← radixDigits_eq_radixDigitsImpl]
+  · rw [← winternitzDigits_eq_winternitzDigitsImpl]
+
+example : winternitzDigitList 0 3 2 42 = [0, 0, 0, 0, 0] ∧
+    radixDigitsImpl 0 4 42 2 = 0 ∧
+    winternitzDigitsImpl 0 5 3 42 ⟨6, by decide⟩ = 0 ∧
+    winternitzDigitList 15 0 3 42 = [0, 0, 0] ∧
+    winternitzDigitList 15 3 0 0x123 = [3, 2, 1] := by
+  simp only [winternitzDigitList_eq_ofFn, ← radixDigits_eq_radixDigitsImpl,
+    ← winternitzDigits_eq_winternitzDigitsImpl]
+  decide
+
+example : radixDigitsImpl 15 2 15 1 = 0 ∧ radixDigitsImpl 15 2 16 1 ≠ 0 ∧
+    winternitzDigitList 3 2 2 22 = winternitzDigitList 3 2 2 6 ∧
+    winternitzDigitList 3 2 2 6 ≠ winternitzDigitList 3 2 2 7 := by
+  simp only [winternitzDigitList_eq_ofFn, ← radixDigits_eq_radixDigitsImpl]
+  decide
+
 -- Caller of `winternitzDigitList_polyTime` at fixed `d = 15`, `n0 = 64`, `n1 = 3`.
 example : ComputableInPolyTime (fun m : ℕ => winternitzDigitList 15 64 3 m) encNat
     (encList encNat) :=

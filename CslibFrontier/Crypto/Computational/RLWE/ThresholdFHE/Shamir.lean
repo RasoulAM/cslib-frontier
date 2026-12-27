@@ -65,8 +65,9 @@ BonehGennaroGoldfederJainKimRasmussenSahai2018].
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeAbsSum`: sum `∑ i ∈ S, |lagrangeInt n S i|` of
-  absolute cleared Lagrange weights.
+* `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeAbsSum`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeQuot`: sum `∑ i ∈ S, |lagrangeInt n S i|` of
+  absolute cleared Lagrange weights and exact integer cofactor of `lagrangeInt n S i` in `(n!)^2`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirShare`: coefficientwise `(k + 1)`-of-`n` Shamir sharing
   over `Negacyclic (ZMod q) d` at evaluation points `1, …, n`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirPartial`: coalition-independent partial decryption scaling
@@ -82,8 +83,10 @@ BonehGennaroGoldfederJainKimRasmussenSahai2018].
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.abs_lagrangeInt_le`: upper bound
-  `|ThresholdRSA.lagrangeInt n S i| ≤ (n!) ^ 2` on cleared integer Lagrange weights.
+* `Cslib.Crypto.RLWE.ThresholdFHE.abs_lagrangeInt_le`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.lagrangeInt_mul_lagrangeQuot`,
+  `Cslib.Crypto.RLWE.ThresholdFHE.abs_lagrangeQuot_le`: upper bounds and exact `(n!)^2` cofactor
+  identity for cleared integer Lagrange weights.
 * `Cslib.Crypto.RLWE.ThresholdFHE.sum_lagrangeInt_smul_shamirShare`: integer-Lagrange
   reconstruction of `shamirShare` gives `(n!) • s` for every `S` with `k + 1 ≤ S.card`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.shamirCombine_scaled_eq`: exact combined phase identity yielding
@@ -262,6 +265,36 @@ theorem lagrangeAbsSum_le (n : ℕ) (S : Finset (Fin n)) :
     lagrangeAbsSum n S ≤ S.card * Nat.factorial n ^ 2 :=
   (Finset.sum_le_sum fun i _ => Int.ofNat_le.mp
     ((Int.abs_eq_natAbs _).symm.trans_le (abs_lagrangeInt_le n S i))).trans_eq (by simp)
+
+/-- Integer Lagrange quotient `(n! / lagrangeNum n S i) * lagrangeDenom n S i`, the exact integer
+cofactor of `lagrangeInt n S i` in `(n!) ^ 2`. -/
+@[expose] def lagrangeQuot (n : ℕ) (S : Finset (Fin n)) (i : Fin n) : ℤ :=
+  ((Nat.factorial n : ℤ) / ThresholdRSA.lagrangeNum n S i) * ThresholdRSA.lagrangeDenom n S i
+
+/-- Unconditional exact integer identity `lagrangeInt n S i * lagrangeQuot n S i = (n!) ^ 2`. -/
+theorem lagrangeInt_mul_lagrangeQuot (n : ℕ) (S : Finset (Fin n)) (i : Fin n) :
+    ThresholdRSA.lagrangeInt n S i * lagrangeQuot n S i = (Nat.factorial n : ℤ) ^ 2 := by
+  set F : ℤ := ((Nat.factorial n : ℕ) : ℤ)
+  set D := ThresholdRSA.lagrangeDenom n S i
+  set N := ThresholdRSA.lagrangeNum n S i
+  have hD : F / D * D = F := Int.ediv_mul_cancel (ThresholdRSA.lagrangeDenom_dvd_delta n S i)
+  have hN : F / N * N = F := Int.ediv_mul_cancel (lagrangeNum_dvd_factorial n S i)
+  calc ThresholdRSA.lagrangeInt n S i * lagrangeQuot n S i = (F / D * D) * (F / N * N) := by
+        rw [ThresholdRSA.lagrangeInt, lagrangeQuot]
+        ring
+    _ = F ^ 2 := by rw [hD, hN, sq]
+
+/-- Upper bound `|lagrangeQuot n S i| ≤ (n!) ^ 2`. -/
+theorem abs_lagrangeQuot_le (n : ℕ) (S : Finset (Fin n)) (i : Fin n) :
+    |lagrangeQuot n S i| ≤ ((Nat.factorial n ^ 2 : ℕ) : ℤ) := by
+  have hden : |ThresholdRSA.lagrangeDenom n S i| ≤ (Nat.factorial n : ℤ) :=
+    Int.le_of_dvd (Int.natCast_pos.mpr (Nat.factorial_pos n))
+      (by simpa only [Int.abs_eq_natAbs, Int.natAbs_dvd] using
+        ThresholdRSA.lagrangeDenom_dvd_delta n S i)
+  have hquo : |(Nat.factorial n : ℤ) / ThresholdRSA.lagrangeNum n S i| ≤ (Nat.factorial n : ℤ) :=
+    (Int.abs_ediv_le_abs _ _).trans (by simp)
+  rw [lagrangeQuot, abs_mul, Nat.cast_pow, sq]
+  exact mul_le_mul hquo hden (abs_nonneg _) (Int.natCast_nonneg _)
 
 /-- Coefficientwise bound on a Lagrange-weighted sum of `B_sm`-bounded polynomials. -/
 theorem abs_sum_lagrangeInt_smul_coeffs_le {d n B_sm : ℕ} (S : Finset (Fin n))

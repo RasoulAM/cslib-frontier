@@ -14,18 +14,14 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.CircuitEvaluati
 public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Security
 public import CslibFrontier.Crypto.Computational.Homomorphic.Leveled.Bootstrapping
 import CslibFrontier.Computability.Circuit.Boolean.Encoding.PolyTime
-import CslibFrontier.Computability.Circuit.Boolean.Layered.Compile.PolyTime
 import CslibFrontier.Computability.Circuit.Boolean.Modular.InnerProduct.PolyTime
 import CslibFrontier.Computability.Circuit.Boolean.Modular.Subtract.PolyTime
 import CslibFrontier.Computability.Circuit.Boolean.Simps
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.Range
-import CslibFrontier.Crypto.Computational.Homomorphic.Circuit.PolyTime
 import CslibFrontier.Foundations.Data.BitString.Binary
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Foundations.Data.Nat.Bits
 import CslibFrontier.Tactic.NatLog
 import CslibFrontier.Tactic.RealizePPT
-import Mathlib.Data.List.GetD
 
 /-!
 # Decryption circuits, bootstrappability, and fully homomorphic encryption from GSW
@@ -540,17 +536,23 @@ noncomputable def scheme : Scheme where
     pure (evaluateCircuit (dimension security) (width security) C inputs)
   permitted security C := 2 * C.2.depth ≤ depthBudget security
 
+private theorem samples_pos (security : ℕ) : 0 < samples security :=
+  Nat.add_pos_left (Nat.mul_pos (Nat.succ_pos _) (width_pos security)) _
+
 /-- Encryption and evaluation of every permitted circuit are perfectly correct. -/
 theorem correct : scheme.Correct where
   decrypt_encrypt security keys hkeys μ ciphertext hciphertext := by
     simp only [scheme] at hkeys hciphertext ⊢
-    exact keyGenSerialized_encrypt_correct (width_pos security)
+    exact keyGenSerialized_encrypt_correct
+      (show 0 < dimension security from Nat.succ_pos security) (samples_pos security)
+      (width_pos security)
       (by simpa only [Nat.mul_assoc, modulus] using fresh_margin security) hkeys μ hciphertext
   decrypt_evaluate security keys hkeys C hC bits inputs hbits hinputs ciphertext hciphertext := by
     simp only [scheme, Scheme.FreshInputs, ProbComp.eval_pure, PMF.mem_support_pure_iff] at *
     subst hciphertext
-    exact (evaluateCircuit_correct (width_pos security) hkeys C (noise_margin_of_le hC)
-      hbits hinputs).2
+    exact (evaluateCircuit_correct
+      (show 0 < dimension security from Nat.succ_pos security) (samples_pos security)
+      (width_pos security) hkeys C (noise_margin_of_le hC) hbits hinputs).2
 
 /-- Secret keys, fresh ciphertexts and evaluation outputs have fixed widths. -/
 theorem fixedWidth : scheme.FixedWidth secretWidth ciphertextWidth where
@@ -560,12 +562,17 @@ theorem fixedWidth : scheme.FixedWidth secretWidth ciphertextWidth where
     exact LWE.length_serializeSecret _
   encrypt_length security keys hkeys μ ciphertext hciphertext := by
     simp only [scheme] at hkeys hciphertext
-    exact (boundedError_encryptSerialized hkeys μ hciphertext).1.trans (pow_two _)
+    exact (boundedError_encryptSerialized
+      (show 0 < dimension security from Nat.succ_pos security) (samples_pos security)
+      hkeys μ hciphertext).1.trans (pow_two _)
   evaluate_length security keys hkeys C _ bits inputs hbits hinputs ciphertext hciphertext := by
     simp only [scheme, Scheme.FreshInputs, ProbComp.eval_pure, PMF.mem_support_pure_iff] at *
     subst hciphertext
     exact (boundedError_evaluateCircuit C hbits
-      (hinputs.imp fun μ c hc => boundedError_encryptSerialized hkeys μ hc)).1.trans (pow_two _)
+      (hinputs.imp fun μ c hc =>
+        boundedError_encryptSerialized
+          (show 0 < dimension security from Nat.succ_pos security) (samples_pos security)
+          hkeys μ hc)).1.trans (pow_two _)
 
 /-- The actual raw-input GSW decryption circuits, secret bits first. -/
 def decryptionCircuits : DecryptionCircuits scheme secretWidth ciphertextWidth where

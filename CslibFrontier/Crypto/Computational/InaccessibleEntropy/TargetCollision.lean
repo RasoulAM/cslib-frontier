@@ -91,7 +91,7 @@ Section 5.1, Theorem 5.1, STEPS 4–5, Lemmas 5.6 and 5.7, pp. 29–32):
 
 ## Main results
 
-* `Cslib.Crypto.rompelKeyLen_le`, `Cslib.Crypto.ShrinkingCollisionGrid.rompelCompression_keyLen_le`:
+* `Cslib.Crypto.rompelKeyLen_le`, `Cslib.Crypto.ShrinkingGridData.rompelCompression_keyLen_le`:
   explicit `O(|y| log t)` key-length bound `(Nat.log 2 (rompelCascadeSteps G n) + 2) * G.inLen n`
   for `rompelCompression G`.
 * `Cslib.Crypto.exists_rompelCascadeInput_collision`: deterministic extraction of a step collision
@@ -134,48 +134,48 @@ open scoped NNReal ENNReal
 /-- Number of `G.shrinkLen n`-bit cascade steps `((2 * G.gridCount n - 1) * G.outLen n +
 G.shrinkLen n - 1) / G.shrinkLen n` used by each candidate in `rompelCompression G`
 (`[HHRVW2020]`, Section 5.1.5, STEP 5(ii), p. 32). -/
-def rompelCascadeSteps (G : ShrinkingCollisionGrid) (n : ℕ) : ℕ :=
+def rompelCascadeSteps (G : ShrinkingGridData) (n : ℕ) : ℕ :=
   ((2 * G.gridCount n - 1) * G.outLen n + G.shrinkLen n - 1) / G.shrinkLen n
 
 /-- Output (and half-input) block width `G.gridCount n * G.outLen n` of `rompelCompression G`
 (`[HHRVW2020]`, Section 5.1.5, STEP 5(iii), p. 32). -/
 @[expose]
-def rompelBlockLen (G : ShrinkingCollisionGrid) (n : ℕ) : ℕ :=
+def rompelBlockLen (G : ShrinkingGridData) (n : ℕ) : ℕ :=
   G.gridCount n * G.outLen n
 
 /-- Shared Shoup `O(|y| log t)` key bit-length
 `G.inLen n + (Nat.log 2 (rompelCascadeSteps G n) + 1) * G.outLen n` of `rompelCompression G`
 (`[Shoup2000]`; `[HHRVW2020]`, Section 5.1.4, Lemma 5.7, p. 30). -/
 @[expose]
-def rompelKeyLen (G : ShrinkingCollisionGrid) (n : ℕ) : ℕ :=
+def rompelKeyLen (G : ShrinkingGridData) (n : ℕ) : ℕ :=
   shoupComposeKeyLen G.inLen G.outLen (rompelCascadeSteps G) n
 
-theorem rompelKeyLen_eq (G : ShrinkingCollisionGrid) (n : ℕ) :
+theorem rompelKeyLen_eq (G : ShrinkingGridData) (n : ℕ) :
     rompelKeyLen G n = G.inLen n + (Nat.log 2 (rompelCascadeSteps G n) + 1) * G.outLen n :=
   rfl
 
 /-- **`[HHRVW2020]` Lemma 5.7 `O(|y| log t)` key-length bound**:
 `rompelKeyLen G n ≤ (Nat.log 2 (rompelCascadeSteps G n) + 2) * G.inLen n`. -/
-theorem rompelKeyLen_le (G : ShrinkingCollisionGrid) (n : ℕ) :
+theorem rompelKeyLen_le (G : ShrinkingGridData) (n : ℕ) :
     rompelKeyLen G n ≤ (Nat.log 2 (rompelCascadeSteps G n) + 2) * G.inLen n :=
   shoupComposeKeyLen_le (by have := G.outLen_add_shrink n; omega)
 
-theorem rompelCascadeSteps_pos (G : ShrinkingCollisionGrid) (n : ℕ) :
+theorem rompelCascadeSteps_pos (G : ShrinkingGridData) (n : ℕ) :
     1 ≤ rompelCascadeSteps G n := by
   have hk := G.gridCount_pos n
   have hout := G.le_outLen n
   have hmul : 0 < (2 * G.gridCount n - 1) * G.outLen n := Nat.mul_pos (by omega) (by omega)
   exact Nat.div_pos (by omega) (G.shrinkLen_pos n)
 
-private theorem outLen_le_rompelBlockLen (G : ShrinkingCollisionGrid) (n : ℕ) :
+private theorem outLen_le_rompelBlockLen (G : ShrinkingGridData) (n : ℕ) :
     G.outLen n ≤ rompelBlockLen G n :=
   Nat.le_mul_of_pos_left _ (G.gridCount_pos n)
 
-private theorem outLen_le_two_mul_rompelBlockLen (G : ShrinkingCollisionGrid) (n : ℕ) :
+private theorem outLen_le_two_mul_rompelBlockLen (G : ShrinkingGridData) (n : ℕ) :
     G.outLen n ≤ 2 * rompelBlockLen G n :=
   (outLen_le_rompelBlockLen G n).trans (Nat.le_mul_of_pos_left _ zero_lt_two)
 
-theorem two_mul_rompelBlockLen_le (G : ShrinkingCollisionGrid) (n : ℕ) :
+theorem two_mul_rompelBlockLen_le (G : ShrinkingGridData) (n : ℕ) :
     2 * rompelBlockLen G n ≤ G.outLen n + rompelCascadeSteps G n * G.shrinkLen n := by
   have hk := G.gridCount_pos n
   have hdiv := Nat.lt_div_mul_add
@@ -185,27 +185,27 @@ theorem two_mul_rompelBlockLen_le (G : ShrinkingCollisionGrid) (n : ℕ) :
   unfold rompelCascadeSteps
   omega
 
-theorem le_rompelBlockLen (G : ShrinkingCollisionGrid) (n : ℕ) :
+theorem le_rompelBlockLen (G : ShrinkingGridData) (n : ℕ) :
     n ≤ rompelBlockLen G n :=
   (Nat.le_succ n).trans ((G.le_outLen n).trans (outLen_le_rompelBlockLen G n))
 
-attribute [local fun_prop] ShrinkingCollisionGrid.polyTime_inLen
-  ShrinkingCollisionGrid.polyTime_outLen
-  ShrinkingCollisionGrid.polyTime_shrinkLen
-  ShrinkingCollisionGrid.polyTime_gridCount
+attribute [local fun_prop] ShrinkingGridData.polyTime_inLen
+  ShrinkingGridData.polyTime_outLen
+  ShrinkingGridData.polyTime_shrinkLen
+  ShrinkingGridData.polyTime_gridCount
 
 @[fun_prop]
-theorem computableInPolyTime_rompelCascadeSteps (G : ShrinkingCollisionGrid) :
+theorem computableInPolyTime_rompelCascadeSteps (G : ShrinkingGridData) :
     ComputableInPolyTime (rompelCascadeSteps G) encUnary encUnary := by
   unfold rompelCascadeSteps; fun_prop
 
 @[fun_prop]
-theorem computableInPolyTime_rompelBlockLen (G : ShrinkingCollisionGrid) :
+theorem computableInPolyTime_rompelBlockLen (G : ShrinkingGridData) :
     ComputableInPolyTime (rompelBlockLen G) encUnary encUnary := by
   unfold rompelBlockLen; fun_prop
 
 @[fun_prop]
-theorem computableInPolyTime_rompelKeyLen (G : ShrinkingCollisionGrid) :
+theorem computableInPolyTime_rompelKeyLen (G : ShrinkingGridData) :
     ComputableInPolyTime (rompelKeyLen G) encUnary encUnary :=
   computableInPolyTime_shoupComposeKeyLen G.polyTime_inLen G.polyTime_outLen
     (computableInPolyTime_rompelCascadeSteps G) (ComputableInPolyTime.id' (encIn := encUnary))
@@ -214,16 +214,16 @@ theorem computableInPolyTime_rompelKeyLen (G : ShrinkingCollisionGrid) :
 pp. 29–30; Section 5.1.5, STEP 4, p. 31): masks `w` by `y` at width `G.inLen n` and evaluates
 candidate `q` of `G` (`G.outLen n + G.shrinkLen n = G.inLen n`). -/
 @[expose]
-def rompelShiftedStep (G : ShrinkingCollisionGrid) (n q : ℕ) (y w : List Bool) : List Bool :=
+def rompelShiftedStep (G : ShrinkingGridData) (n q : ℕ) (y w : List Bool) : List Bool :=
   G.evalGrid n q (BitString.listXor (G.inLen n) [w, y])
 
 @[simp]
-theorem length_rompelShiftedStep (G : ShrinkingCollisionGrid) (n q : ℕ) (y w : List Bool) :
+theorem length_rompelShiftedStep (G : ShrinkingGridData) (n q : ℕ) (y w : List Bool) :
     (rompelShiftedStep G n q y w).length = G.outLen n :=
   G.length_evalGrid n q _
 
 @[fun_prop]
-theorem computableInPolyTime_rompelShiftedStep (G : ShrinkingCollisionGrid)
+theorem computableInPolyTime_rompelShiftedStep (G : ShrinkingGridData)
     {γ : Type} {encIn : γ ↪ List Bool}
     {n q : γ → ℕ} {y w : γ → List Bool}
     (hn : ComputableInPolyTime n encIn encUnary)
@@ -241,17 +241,17 @@ theorem computableInPolyTime_rompelShiftedStep (G : ShrinkingCollisionGrid)
 /-- Candidate-`q` `2 * rompelBlockLen G n → G.outLen n` Shoup XOR-masking cascade evaluator under
 compact key `K` (`y := BitString.listRow (G.inLen n) 0 K`, `masks := K.drop (G.inLen n)`). -/
 @[expose]
-def rompelCandidateEval (G : ShrinkingCollisionGrid) (n q : ℕ) (K x : List Bool) : List Bool :=
+def rompelCandidateEval (G : ShrinkingGridData) (n q : ℕ) (K x : List Bool) : List Bool :=
   shoupComposeEval G.inLen G.outLen G.shrinkLen (rompelCascadeSteps G)
     (fun m y w => rompelShiftedStep G m q y w) n K x
 
 @[simp]
-theorem length_rompelCandidateEval (G : ShrinkingCollisionGrid) (n q : ℕ) (K x : List Bool) :
+theorem length_rompelCandidateEval (G : ShrinkingGridData) (n q : ℕ) (K x : List Bool) :
     (rompelCandidateEval G n q K x).length = G.outLen n :=
   length_shoupComposeEval fun _ _ _ _ => length_rompelShiftedStep G n q _ _
 
 @[fun_prop]
-theorem computableInPolyTime_rompelCandidateEval (G : ShrinkingCollisionGrid)
+theorem computableInPolyTime_rompelCandidateEval (G : ShrinkingGridData)
     {γ : Type} {encIn : γ ↪ List Bool}
     {n q : γ → ℕ} {K x : γ → List Bool}
     (hn : ComputableInPolyTime n encIn encUnary)
@@ -268,20 +268,20 @@ theorem computableInPolyTime_rompelCandidateEval (G : ShrinkingCollisionGrid)
 `rompelShiftedStep G n q (BitString.listRow (G.inLen n) 0 K)` during
 `rompelCandidateEval G n q K x`. -/
 @[expose]
-def rompelCascadeInput (G : ShrinkingCollisionGrid) (n q i : ℕ) (K x : List Bool) : List Bool :=
+def rompelCascadeInput (G : ShrinkingGridData) (n q i : ℕ) (K x : List Bool) : List Bool :=
   let y := BitString.listRow (G.inLen n) 0 K
   let masks := K.drop (G.inLen n)
   shoupStepInput (G.outLen n) (G.shrinkLen n) masks x i
     (shoupState (G.outLen n) (G.shrinkLen n) (rompelShiftedStep G n q y) masks x (i - 1))
 
 @[simp]
-theorem length_rompelCascadeInput (G : ShrinkingCollisionGrid) (n q i : ℕ)
+theorem length_rompelCascadeInput (G : ShrinkingGridData) (n q i : ℕ)
     (K x : List Bool) :
     (rompelCascadeInput G n q i K x).length = G.inLen n :=
   (length_shoupStepInput ..).trans (G.outLen_add_shrink n)
 
 @[fun_prop]
-theorem computableInPolyTime_rompelCascadeInput (G : ShrinkingCollisionGrid)
+theorem computableInPolyTime_rompelCascadeInput (G : ShrinkingGridData)
     {γ : Type} {encIn : γ ↪ List Bool}
     {n q i : γ → ℕ} {K x : γ → List Bool}
     (hn : ComputableInPolyTime n encIn encUnary)
@@ -303,7 +303,7 @@ Lemma 5.7, p. 30)**: if two distinct `2 * rompelBlockLen G n`-bit inputs `x₀ �
 `rompelCandidateEval G n q K`, there exists a step `1 ≤ i ≤ rompelCascadeSteps G n` where their
 `G.inLen n`-bit step inputs `rompelCascadeInput G n q i K` are distinct yet collide under
 `rompelShiftedStep G n q (BitString.listRow (G.inLen n) 0 K)`. -/
-theorem exists_rompelCascadeInput_collision (G : ShrinkingCollisionGrid)
+theorem exists_rompelCascadeInput_collision (G : ShrinkingGridData)
     {n q : ℕ} {K x₀ x₁ : List Bool}
     (hx₀ : x₀.length = 2 * rompelBlockLen G n)
     (hx₁ : x₁.length = 2 * rompelBlockLen G n)
@@ -327,15 +327,15 @@ theorem exists_rompelCascadeInput_collision (G : ShrinkingCollisionGrid)
 STEP 5(iii), p. 32): evaluates `rompelCandidateEval G n q K x` for every `0 ≤ q < G.gridCount n`
 under the shared key sequence `K` and concatenates the `G.outLen n`-bit digests into a
 `rompelBlockLen G n`-bit block. -/
-def rompelCompressionEval (G : ShrinkingCollisionGrid) (n : ℕ) (K x : List Bool) : List Bool :=
+def rompelCompressionEval (G : ShrinkingGridData) (n : ℕ) (K x : List Bool) : List Bool :=
   (List.range (G.gridCount n)).flatMap fun q => rompelCandidateEval G n q K x
 
 @[simp]
-theorem length_rompelCompressionEval (G : ShrinkingCollisionGrid) (n : ℕ) (K x : List Bool) :
+theorem length_rompelCompressionEval (G : ShrinkingGridData) (n : ℕ) (K x : List Bool) :
     (rompelCompressionEval G n K x).length = rompelBlockLen G n := by
   simp [rompelCompressionEval, rompelBlockLen]
 
-theorem listRow_rompelCompressionEval (G : ShrinkingCollisionGrid) {n : ℕ} (K x : List Bool)
+theorem listRow_rompelCompressionEval (G : ShrinkingGridData) {n : ℕ} (K x : List Bool)
     {q : ℕ} (hq : q < G.gridCount n) :
     BitString.listRow (G.outLen n) q (rompelCompressionEval G n K x) =
       rompelCandidateEval G n q K x := by
@@ -345,7 +345,7 @@ theorem listRow_rompelCompressionEval (G : ShrinkingCollisionGrid) {n : ℕ} (K 
   simpa only [rompelCompressionEval, List.append_nil, List.getElem_range] using h
 
 @[fun_prop]
-theorem computableInPolyTime_rompelCompressionEval (G : ShrinkingCollisionGrid) :
+theorem computableInPolyTime_rompelCompressionEval (G : ShrinkingGridData) :
     ComputableInPolyTime
       (fun ⟨n, K, x⟩ => rompelCompressionEval G n K x)
       (encProd encUnary (encProd encBits encBits)) encBits := by
@@ -356,7 +356,7 @@ theorem computableInPolyTime_rompelCompressionEval (G : ShrinkingCollisionGrid) 
 `2 * rompelBlockLen G n`-bit blocks to `rompelBlockLen G n`-bit blocks under shared
 `O(|y| log t)` Shoup XOR-masking keys (`rompelKeyLen G n`). -/
 @[expose]
-def rompelCompression (G : ShrinkingCollisionGrid) : KeyedCompressionFamily where
+def rompelCompression (G : ShrinkingGridData) : KeyedCompressionFamily where
   keyLen := rompelKeyLen G
   blockLen := rompelBlockLen G
   eval := rompelCompressionEval G
@@ -368,8 +368,8 @@ def rompelCompression (G : ShrinkingCollisionGrid) : KeyedCompressionFamily wher
 
 /-- **`[HHRVW2020]` Lemma 5.7 `O(|y| log t)` key-length bound** directly on
 `(rompelCompression G).keyLen`. -/
-theorem ShrinkingCollisionGrid.rompelCompression_keyLen_le
-    (G : ShrinkingCollisionGrid) (n : ℕ) :
+theorem ShrinkingGridData.rompelCompression_keyLen_le
+    (G : ShrinkingGridData) (n : ℕ) :
     (rompelCompression G).keyLen n ≤ (Nat.log 2 (rompelCascadeSteps G n) + 2) * G.inLen n :=
   rompelKeyLen_le G n
 
@@ -388,7 +388,7 @@ candidate guess `qGuess`, runs `shoupComposeChoose` to obtain the planted `G.inL
 target `choice.1` and encoded Shoup state `choice.2`, shifts the challenge `zWord` to form
 `yStar = listXor (G.inLen n) [zWord, choice.1]`, runs `shoupComposeFindWith` on
 `rompelShiftedStep G n q` at key `yStar`, and unmasks the returned step input via `w₁ ⊕ yStar`. -/
-noncomputable def rompelCompressionInverter (G : ShrinkingCollisionGrid)
+noncomputable def rompelCompressionInverter (G : ShrinkingGridData)
     (adversary : TargetCollisionFinder) (n : ℕ) (zWord : List Bool) : ProbComp (List Bool) := do
   let qGuess ← sampleDyadicIndex (G.gridCount n)
   let choice ← shoupComposeChoose G.outLen G.shrinkLen (rompelCascadeSteps G) adversary n
@@ -400,7 +400,7 @@ noncomputable def rompelCompressionInverter (G : ShrinkingCollisionGrid)
 
 /-- `rompelCompressionInverter G adversary` is uniformly strict PPT whenever `adversary` is
 strict PPT. -/
-theorem isPPT_rompelCompressionInverter (G : ShrinkingCollisionGrid)
+theorem isPPT_rompelCompressionInverter (G : ShrinkingGridData)
     {adversary : TargetCollisionFinder} (ha : adversary.IsPPT) :
     IsPPT encBits (rompelCompressionInverter G adversary) := by
   have := isPPTOn_shoupComposeChoose G.polyTime_outLen G.polyTime_shrinkLen
@@ -414,13 +414,13 @@ theorem isPPT_rompelCompressionInverter (G : ShrinkingCollisionGrid)
       (fun _ _ w _ _ => length_rompelShiftedStep G _ _ _ w) ?_ ?_ ha.find <;> realize_ppt
   realize_ppt [rompelCompressionInverter, clampIdx]
 
-/-- **Concrete security bound for `rompelCompression G`**: at every candidate index
-`qStar < G.gridCount n`, the target-collision success probability of `adversary` against
-`rompelCompression G` is at most `dyadicSize (G.gridCount n) * dyadicSize (rompelCascadeSteps G n)`
-times the random-collision success probability of `rompelCompressionInverter G adversary` against
-candidate `qStar`. -/
+/-- **Concrete security bound for `rompelCompression G`**: for any hardness-free
+`ShrinkingGridData` `G` and every candidate index `qStar < G.gridCount n`, the target-collision
+success probability of `adversary` against `rompelCompression G` is at most
+`dyadicSize (G.gridCount n) * dyadicSize (rompelCascadeSteps G n)` times the random-collision
+success probability of `rompelCompressionInverter G adversary` against candidate `qStar`. -/
 theorem succProbability_targetCollisionGame_rompelCompression_le
-    (G : ShrinkingCollisionGrid) (adversary : TargetCollisionFinder)
+    (G : ShrinkingGridData) (adversary : TargetCollisionFinder)
     {n qStar : ℕ} (hqStar : qStar < G.gridCount n) :
     Game.succProbability
       (ProbComp.eval
@@ -541,7 +541,7 @@ Section 5.1, Theorem 5.1, p. 26): hashes arbitrary-length bit strings `List Bool
 `rompelBlockLen G n`-bit digests via `(rompelCompression G).treeHash` (inheriting `uowhfTreeHash`'s
 `(n + 1)`-level binary tree and `< 2 ^ n` finite-parameter tree capacity). -/
 @[expose]
-def rompelHash (G : ShrinkingCollisionGrid) : KeyedHashFamily :=
+def rompelHash (G : ShrinkingGridData) : KeyedHashFamily :=
   (rompelCompression G).treeHash
 
 /-- `rompelHash G` is unrestrictedly target collision-resistant on all `List Bool`. -/

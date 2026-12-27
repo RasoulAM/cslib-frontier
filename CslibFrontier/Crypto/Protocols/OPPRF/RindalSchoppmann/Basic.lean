@@ -11,10 +11,9 @@ public import CslibFrontier.Crypto.Primitives.OKVS.Seeded
 public import CslibFrontier.Crypto.Protocols.MPC.RandomOracle
 public import CslibFrontier.Crypto.Protocols.OPPRF.OKVS
 public import CslibFrontier.Crypto.Protocols.VOLE.PSI
-import CslibFrontier.Languages.Probabilistic.Norm -- shake: keep
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -493,15 +492,10 @@ theorem runWith_memoize_rsOpprfSenderRunProg_false_eq
         (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cm =>
           (ProbOracleComp.runWith (Cslib.memoize dist) (tail cm) c').map Prod.fst := by
     intro α p k c' hk
-    calc ((ProbOracleComp.runWith (Cslib.memoize dist) p c').bind k)
-        = (ProbOracleComp.runWith (Cslib.memoize dist) p c').bind fun r =>
-            (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cm =>
-              (ProbOracleComp.runWith (Cslib.memoize dist) (tail cm) r.2).map Prod.fst :=
-          congrArg (PMF.bind _) (funext fun r => hk r)
-      _ = (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cm =>
-            (ProbOracleComp.runWith (Cslib.memoize dist) (tail cm) c').map Prod.fst := by
-          pmf_swap with cm
-          exact RandomOracle.runWith_memoize_discard_prog dist p (tail cm) c'
+    rw [funext hk]
+    rhl_swap left cm to_front
+    exact congrArg (PMF.bind _) (funext fun cm =>
+      RandomOracle.runWith_memoize_discard_prog dist p (tail cm) c')
   refine hdrop _ _ _ fun _ => hdrop _ _ _ fun _ => hdrop _ _ _ fun _ => hdrop _ _ _ fun _ => ?_
   rw [ProbOracleComp.runWith_sample, ProbComp.eval_uniform, PMF.bind_map]
   refine congrArg (PMF.bind _) (funext fun cosetMask => ?_)
@@ -528,61 +522,33 @@ private theorem rsOpprf_sender_false_eq_sim
         ((rsOpprfSimSender C nS mBase mProg baseSeedComp progSeedComp).sim sIn PUnit.unit
           PUnit.unit) []) D := by
   intro dist
-  simp only [Game.runOracleDistinguisher, PMF.bind_bind]
+  simp only [Game.runOracleDistinguisher, rsOpprfSimSender, ProbOracleComp.runWith_sample,
+    PMF.bind_map]
+  simp only [ProbComp.eval_uniform, hbaseSeed, hprogSeed, rhl_inline]
   simp_rw [runWith_memoize_rsOpprfSenderRunProg_false_eq]
-  rw [PMF.bind_comm (voleIdealDist F mBase)]
-  have hsim :
-      (baseOkvs.seedDist.bind fun seedBase =>
-        (voleIdealDist F mBase).bind fun c =>
-          progOkvs.seedDist.bind fun seedProg =>
-            (ProbOracleComp.runWith (Cslib.memoize dist)
-              (((List.finRange nR).map fun j => RsOpprfQuery.okvsVal (rIn j)).mapM
-                fun q => ProbOracleComp.query (spec := fun _ : RsOpprfQuery K F => F) q) []).bind
-              fun rc =>
-                (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cosetMask =>
-                  (ProbOracleComp.runWith (Cslib.memoize dist)
-                    (D ⟨sIn, c.receiverView, seedBase, seedProg,
-                      some (voleReceiverMessage c ((baseOkvs.detEncode seedBase rIn
-                        fun j => rc.1.getD j.val 0).getD 0)), cosetMask⟩) rc.2).map Prod.fst) =
-      (baseOkvs.seedDist.bind fun seedBase =>
-        progOkvs.seedDist.bind fun seedProg =>
-          (PMF.uniformOfFintype ((F × (Fin mBase → F)) × (Fin mBase → F))).bind fun swa =>
-            (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cosetMask =>
-              (ProbOracleComp.runWith (Cslib.memoize dist)
-                (D ⟨sIn, swa.1, seedBase, seedProg, some swa.2, cosetMask⟩) []).map Prod.fst) := by
-    refine congrArg (PMF.bind _) (funext fun seedBase => ?_)
-    rw [PMF.bind_comm (voleIdealDist F mBase)]
-    refine congrArg (PMF.bind _) (funext fun seedProg => ?_)
-    rw [PMF.bind_comm (voleIdealDist F mBase)]
-    have hbody : ∀ rc : List F × List (RsOpprfQuery K F × F),
-        ((voleIdealDist F mBase).bind fun c =>
-          (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cosetMask =>
-            (ProbOracleComp.runWith (Cslib.memoize dist)
-              (D ⟨sIn, c.receiverView, seedBase, seedProg,
-                some (voleReceiverMessage c ((baseOkvs.detEncode seedBase rIn
-                  fun j => rc.1.getD j.val 0).getD 0)), cosetMask⟩) rc.2).map Prod.fst) =
-        (PMF.uniformOfFintype ((F × (Fin mBase → F)) × (Fin mBase → F))).bind fun swa =>
-          (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cosetMask =>
-            (ProbOracleComp.runWith (Cslib.memoize dist)
-              (D ⟨sIn, swa.1, seedBase, seedProg, some swa.2, cosetMask⟩) rc.2).map Prod.fst :=
-      fun rc => by
-        rw [← voleIdealDist_map_psiSenderView
-          ((baseOkvs.detEncode seedBase rIn fun j => rc.1.getD j.val 0).getD 0), PMF.bind_map]
-        rfl
-    simp_rw [hbody]
-    rw [PMF.bind_comm]
-    refine congrArg (PMF.bind _) (funext fun swa => ?_)
-    pmf_swap with cosetMask
-    have hdisc := RandomOracle.runWith_memoize_discard_prog dist
-      (((List.finRange nR).map fun j => RsOpprfQuery.okvsVal (rIn j)).mapM
-        fun q => ProbOracleComp.query (spec := fun _ : RsOpprfQuery K F => F) q)
-      (D ⟨sIn, swa.1, seedBase, seedProg, some swa.2, cosetMask⟩) []
-    simpa only [ProbOracleComp.runWith_bind, PMF.map_bind] using hdisc
-  rw [hsim]
-  simp only [rsOpprfSimSender, ProbOracleComp.runWith_sample, ProbComp.eval_uniform,
-    hbaseSeed, hprogSeed, pmf_norm]
-  pmf_swap with seedBase
-  pmf_swap with seedProg
+  rhl_swap left c after rc
+  rhl_swap right seedProg to_front
+  rhl_swap right seedBase to_front
+  refine congrArg (PMF.bind _) (funext fun seedBase =>
+    congrArg (PMF.bind _) (funext fun seedProg => ?_))
+  have hbody : ∀ rc : List F × List (RsOpprfQuery K F × F),
+      ((voleIdealDist F mBase).bind fun c =>
+        (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cosetMask =>
+          (ProbOracleComp.runWith (Cslib.memoize dist)
+            (D ⟨sIn, c.receiverView, seedBase, seedProg,
+              some (voleReceiverMessage c ((baseOkvs.detEncode seedBase rIn
+                fun j => rc.1.getD j.val 0).getD 0)), cosetMask⟩) rc.2).map Prod.fst) =
+      (PMF.uniformOfFintype ((F × (Fin mBase → F)) × (Fin mBase → F))).bind fun swa =>
+        (PMF.uniformOfFintype (Fin C → Fin mProg → F)).bind fun cosetMask =>
+          (ProbOracleComp.runWith (Cslib.memoize dist)
+            (D ⟨sIn, swa.1, seedBase, seedProg, some swa.2, cosetMask⟩) rc.2).map Prod.fst :=
+    fun rc => by
+      rw [← voleIdealDist_map_psiSenderView
+        ((baseOkvs.detEncode seedBase rIn fun j => rc.1.getD j.val 0).getD 0), PMF.bind_map]
+      rfl
+  simp_rw [hbody]
+  rhl_swap left rc after cosetMask
+  simp_rw [RandomOracle.runWith_memoize_discard_prog dist]
   have hprod : (PMF.uniformOfFintype ((F × (Fin mBase → F)) × (Fin mBase → F))) =
       (PMF.uniformOfFintype F).bind fun delta =>
         (PMF.uniformOfFintype (Fin mBase → F)).bind fun w =>
@@ -590,7 +556,7 @@ private theorem rsOpprf_sender_false_eq_sim
     simp only [PMF.uniformOfFintype_bind_map]
     relabel_uniform (Equiv.prodAssoc F (Fin mBase → F) (Fin mBase → F)).symm with p
   rw [hprod]
-  simp only [pmf_norm, Function.comp_def]
+  simp only [rhl_inline]
 
 /-- Marginal semi-honest corrupt-sender (receiver privacy) NPROM bound: for every injective receiver
 query tuple `rIn` and every distinguisher `D` (regardless of query budget `qD`), the corrupt
@@ -629,12 +595,10 @@ theorem rsOpprf_ideal_receiver_marginal_privacy_nprom_bound
       PMF.map_bind, PMF.pure_map, ↓reduceIte]
     rfl
   have hclose : CloseTo (hReal true) (hReal false) baseOkvs.failBound := by
-    have hcomm : ∀ b : Bool, hReal b = baseOkvs.seedDist.bind fun seedBase =>
-        (voleIdealDist F mBase).bind fun c => progOkvs.seedDist.bind fun seedProg =>
-          ProbOracleComp.runWith (Cslib.memoize dist)
-            (rsOpprfSenderRunProg (mProg := mProg) baseOkvs sIn rIn c seedBase seedProg b) [] :=
-      fun _ => by dsimp only [hReal]; pmf_swap
-    rw [hcomm true, hcomm false, ← add_zero baseOkvs.failBound]
+    dsimp only [hReal]
+    rhl_swap left seedBase to_front
+    rhl_swap right seedBase to_front
+    rw [← add_zero baseOkvs.failBound]
     refine baseOkvs.closeTo_seedDist_bind_le_failBound rIn hrInj _ _ 0 fun seedBase hok => ?_
     have heq :
         ((voleIdealDist F mBase).bind fun c => progOkvs.seedDist.bind fun seedProg =>

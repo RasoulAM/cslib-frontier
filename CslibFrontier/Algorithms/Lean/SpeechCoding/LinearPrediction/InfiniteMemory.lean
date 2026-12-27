@@ -308,11 +308,8 @@ theorem filter_eq_innovation (h : HasAutocorrelation x r) {A : ℝ[X]} (h0 : A.c
     (hw : ∀ m < n, ⟪filter x m A, filter x n A⟫_ℝ = 0) :
     filter x n A = LinearPrediction.innovation ℝ x n := by
   have hi (i j : ℤ) : ⟪filter x i A, filter x j A⟫_ℝ =
-      ∑ k ∈ Finset.range (A.natDegree + 1), A.coeff k * filter r (i - j + k) A := by
-    rw [filter_eq_sum_range x j A.natDegree.lt_succ_self, inner_sum]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    rw [inner_smul_right, ← h.inner_filter i]
-    congr 3; ring
+      ∑ k ∈ Finset.range (A.natDegree + 1), A.coeff k * filter r (i - j + k) A :=
+    h.inner_filter_filter i j A A A.natDegree.lt_succ_self
   have hw' {i j : ℤ} (hij : i < j) : ⟪filter x i A, filter x j A⟫_ℝ = 0 := by
     have := hw (n - (j - i)) (by lia)
     rwa [hi, show n - (j - i) - n = i - j by ring, ← hi] at this

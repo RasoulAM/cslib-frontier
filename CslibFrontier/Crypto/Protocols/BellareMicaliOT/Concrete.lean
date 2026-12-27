@@ -9,7 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Protocols.BellareMicaliOT
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete receiver-privacy bounds and degeneracy refutations for DH OT
@@ -72,12 +73,6 @@ open scoped NNReal
 
 /-! ### Bellare–Micali receiver privacy -/
 
-private theorem eval_withSetup_map_const {M' M : Type} (d : PMF M') (f : M' → M) (p : M → Bool)
-    {σ' : Bool} (hp : ∀ x, p (f x) = σ') :
-    Game.withSetup (d.map f) (fun msg => pure (p msg)) = PMF.pure σ' := by
-  rw [Game.withSetup, PMF.bind_map]
-  simp only [Function.comp_def, ProbComp.eval_pure, hp, PMF.bind_const]
-
 section BellareMicali
 
 variable {q : ℕ} {G : Type} [AddCommGroup G] [Module (ZMod q) G] [NeZero q]
@@ -114,22 +109,15 @@ theorem bmReceiver_advantage_eq_one_of_not_smul {g u : G} (hu : ¬ ∃ c : ZMod 
     (n : ℕ) :
     Game.advantage (bmReceiverGame (q := q) g u false (bmNotSmulDistinguisher (q := q) g) n)
       (bmReceiverGame (q := q) g u true (bmNotSmulDistinguisher (q := q) g) n) = 1 := by
-  let p : G × G → Bool := fun msg => decide (∃ b : ZMod q, msg.1 = b • g)
-  have hfalse : bmReceiverGame (q := q) g u false (bmNotSmulDistinguisher (q := q) g) n =
-      PMF.pure true :=
-    eval_withSetup_map_const _ _ p fun b => by
-      dsimp [p, ddhOTReceiverMsg]
-      exact decide_eq_true ⟨b, rfl⟩
-  have htrue : bmReceiverGame (q := q) g u true (bmNotSmulDistinguisher (q := q) g) n =
-      PMF.pure false :=
-    eval_withSetup_map_const _ _ p fun b' => by
-      rw [decide_eq_false_iff_not]
-      rintro ⟨b, hb⟩
-      apply hu
-      refine ⟨b + b', ?_⟩
-      change u - b' • g = b • g at hb
-      rw [add_smul, ← hb, sub_add_cancel]
-  rw [hfalse, htrue, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun r hr => ?_) (fun r hr => ?_)
+  · supp_cases hr [bmReceiverGame, Game.withSetup, bmNotSmulDistinguisher, ddhOTReceiverMsg]
+      with ⟨_, ⟨b, rfl⟩, rfl⟩
+    exact decide_eq_true ⟨b, rfl⟩
+  · supp_cases hr [bmReceiverGame, Game.withSetup, bmNotSmulDistinguisher, ddhOTReceiverMsg]
+      with ⟨_, ⟨b', rfl⟩, rfl⟩
+    refine decide_eq_false fun ⟨b, hb⟩ => hu ⟨b + b', ?_⟩
+    change u - b' • g = b • g at hb
+    rw [add_smul, ← hb, sub_add_cancel]
 
 end BellareMicali
 
@@ -169,15 +157,12 @@ theorem coReceiver_advantage_eq_one_of_not_smul [Fact q.Prime] {g A : G} {c c' :
     (hc : c ≠ c') (hA : ¬ ∃ t : ZMod q, A = t • g) (n : ℕ) :
     Game.advantage (coReceiverGame g A c (coNotSmulDistinguisher g A c) n)
       (coReceiverGame g A c' (coNotSmulDistinguisher g A c) n) = 1 := by
-  let p : G → Bool := fun B => decide (∃ k : ZMod q, B = coReceiverMsg g A c k)
-  have h1 : coReceiverGame g A c (coNotSmulDistinguisher g A c) n = PMF.pure true :=
-    eval_withSetup_map_const _ _ p fun k => decide_eq_true ⟨k, rfl⟩
-  have h2 : coReceiverGame g A c' (coNotSmulDistinguisher g A c) n = PMF.pure false :=
-    eval_withSetup_map_const _ _ p fun k' => by
-      rw [decide_eq_false_iff_not]
-      rintro ⟨k, hk⟩
-      exact hA ((exists_coReceiverMsg_eq_iff g A hc).mp ⟨k, k', hk.symm⟩)
-  rw [h1, h2, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun r hr => ?_) (fun r hr => ?_)
+  · supp_cases hr [coReceiverGame, Game.withSetup, coNotSmulDistinguisher] with ⟨_, ⟨k, rfl⟩, rfl⟩
+    exact decide_eq_true ⟨k, rfl⟩
+  · supp_cases hr [coReceiverGame, Game.withSetup, coNotSmulDistinguisher] with ⟨_, ⟨k', rfl⟩, rfl⟩
+    exact decide_eq_false fun ⟨k, hk⟩ =>
+      hA ((exists_coReceiverMsg_eq_iff g A hc).mp ⟨k, k', hk.symm⟩)
 
 open scoped Classical in
 /-- Algebraic zero-test distinguisher `decide (B = 0)` separating choices `0` and `1` when
@@ -191,12 +176,9 @@ choices `0` and `1` with exact advantage `1`. -/
 theorem coReceiver_advantage_eq_one_zeroGen {A : G} (hA : A ≠ 0) (n : ℕ) :
     Game.advantage (coReceiverGame (q := q) (0 : G) A 0 coZeroGenDistinguisher n)
       (coReceiverGame (q := q) (0 : G) A 1 coZeroGenDistinguisher n) = 1 := by
-  let p : G → Bool := fun B => decide (B = 0)
-  have h0 : coReceiverGame (q := q) (0 : G) A 0 coZeroGenDistinguisher n = PMF.pure true :=
-    eval_withSetup_map_const _ _ p fun _ => by simp [p, coReceiverMsg]
-  have h1 : coReceiverGame (q := q) (0 : G) A 1 coZeroGenDistinguisher n = PMF.pure false :=
-    eval_withSetup_map_const _ _ p fun _ => by simp [p, coReceiverMsg, hA]
-  rw [h0, h1, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun r hr => ?_) (fun r hr => ?_)
+  · simpa [coReceiverGame, Game.withSetup, coZeroGenDistinguisher, coReceiverMsg] using hr
+  · simpa [coReceiverGame, Game.withSetup, coZeroGenDistinguisher, coReceiverMsg, hA] using hr
 
 end ChouOrlandi
 

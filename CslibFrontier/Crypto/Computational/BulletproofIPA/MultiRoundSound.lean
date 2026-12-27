@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Computational.BulletproofIPA.Scheme.TreeExtra
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Commands
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
 import CslibFrontier.Crypto.Computational.DiscreteLog.WordArithmetic
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Order
@@ -22,6 +23,7 @@ import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -1200,25 +1202,14 @@ have order at most `7` (there are at most `(7 - 1) / 2 = 3 < 4` nonzero squares 
 theorem ipaKExtractSuccGame_eq_zero_of_order_le_seven (setup : ℕ → PMF F.Desc) {k₀ : ℕ}
     (hk₀ : 1 ≤ k₀) (P : F.IPAKProver) (n : ℕ) (hq : ∀ d ∈ (setup n).support, F.order d ≤ 7) :
     Game.succProbability (F.ipaKExtractSuccGame setup k₀ P n) = 0 := by
-  classical
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' hk₀
-  rw [Game.succProbability_eq_iff_apply_true_eq, ENNReal.coe_zero]
-  simp only [ipaKExtractSuccGame, ipaKTreeExtract, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind]
-  refine le_antisymm (Probability.PMF.bind_apply_le_on_support _ fun d hd =>
-    Probability.PMF.bind_apply_le_on_support _ fun _ _ =>
-      Probability.PMF.bind_apply_le_on_support _ fun _ _ => ?_) zero_le
-  dsimp only [ipaKForkSubtree]
-  simp only [ProbComp.eval_bind, PMF.bind_bind]
-  refine Probability.PMF.bind_apply_le_on_support _ fun _ _ =>
-    Probability.PMF.bind_apply_le_on_support _ fun xs _ => ?_
-  rw [allFourSquaresDistinct_false_of_le_seven (F.prime_order d) (hq d hd) xs]
-  simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, PMF.pure_bind, PMF.pure_apply]
-  split_ifs with h
-  · rcases of_decide_eq_true h.symm with ⟨_, _, _, _, hnone, _⟩
-    simp only [Option.elim_none] at hnone
-    cases hnone
-  · exact le_rfl
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [ipaKExtractSuccGame, ipaKTreeExtract]
+    with ⟨d, hd, _, _, _, ⟨_, _, treeOpt, htree, rfl⟩, rfl⟩
+  simp only [ipaKForkSubtree, allFourSquaresDistinct_false_of_le_seven (F.prime_order d) (hq d hd),
+    Bool.false_eq_true, ↓reduceIte] at htree
+  supp_cases htree
+  simp
 
 end InteractiveKRoundProver
 

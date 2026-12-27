@@ -1,0 +1,47 @@
+/-
+Copyright (c) 2026 Maya Kaczorowski. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Maya Kaczorowski
+-/
+
+module
+-- upstream: local-only (result registry collection)
+import CslibFrontierResults.Registry
+import CslibFrontier.Probability.Entropy.NoGap
+
+/-!
+# Collected results: the no-gap lemma of the Shannon–McMillan–Breiman theorem
+-/
+
+register_result "smb-no-gap-lemma" where
+  title := "Conditional entropy given a growing past decreases to the entropy given the whole past"
+  topic := "probability"
+  sources := [
+    { paper := CoverThomas2006, theorem := "Lemma 16.8.2",
+      locator := "§16.8, p. 647, first half (Hₖ ↘ H∞); proof (16.193)–(16.196)" }
+  ]
+  theorems := [
+    Cslib.Probability.antitone_tendsto_condEntropy_past
+  ]
+  corollaries := [
+    Cslib.Probability.condEntropy_le_of_le,
+    Cslib.Probability.tendsto_condEntropy_iSup,
+    Cslib.Probability.condEntropy_antitone
+  ]
+  review := .recorded
+  scope := "First half only, Hₖ ↘ H∞. The second half, H = H∞, is not stated: it needs a two-sided \
+    stationary process on a probability space, with a bridge identifying its Hₖ with the \
+    conditional entropies of a StationarySource (Rate.lean), neither of which \
+    cslib-frontier has yet. The source's finite-alphabet stationary ergodic process is \
+    generalized: X₀ is any measurable random variable with finitely many values, its past \
+    X₋₁, X₋₂, … is any sequence of measurable maps into any measurable space, and the \
+    measure is any finite measure; neither stationarity nor ergodicity is used. Hₖ and H∞ \
+    are defined in the form (16.194)–(16.195), E ∑ₓ −p(x | past) log₂ p(x | past), with \
+    p(x | past) the conditional expectation (condExp) of the indicator of {X₀ = x}; the \
+    source defines them as E[−log p(X₀ | past)] ((16.175), (16.178)) and equates the two \
+    forms in (16.194) and (16.196), which is not proved here. The source takes Hₖ ↘ from \
+    stationarity and 'conditioning does not increase entropy'; here the decrease is proved \
+    directly by conditional Jensen for the concave −p log p, for any nested σ-algebras. \
+    The limit is the source's proof: Lévy's upward theorem (mathlib's tendsto_ae_condExp), \
+    then bounded (here dominated) convergence. The monotonicity and the limit along any \
+    filtration are stated separately, as corollaries."

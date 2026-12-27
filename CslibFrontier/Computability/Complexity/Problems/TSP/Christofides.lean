@@ -38,6 +38,8 @@ tours use `encList encNat`.
 ## Main definitions
 
 * `Cslib.Complexity.TSP.christofidesTour`: Christofides' `3/2`-approximation tour of the cities.
+* `Cslib.Complexity.TSP.christofidesTourImpl`: array-backed compiled implementation of
+  `christofidesTour`.
 
 ## Main results
 
@@ -503,5 +505,93 @@ theorem computableInPolyTime_christofidesTour :
   exact funext flatChristofidesTour_eq ▸ hflat
 
 end PolyTime
+
+/-! ### Array-backed compiled implementation for `@[csimp]` -/
+
+section Compiled
+
+open Cslib.Algorithms.Lean.Euler Cslib.Algorithms.Lean.Kruskal Cslib.Complexity.Matching
+  Cslib.DataStructure.DisjointSet
+
+private def fastCompleteEdges (D : List (List ℕ)) : List (WeightedEdge D.length ℕ) :=
+  let rows := (D.map List.toArray).toArray
+  (List.finRange D.length).flatMap fun i =>
+    (List.finRange D.length).map fun j => ⟨i, j, (rows[i.val]?.bind (·[j.val]?)).getD 0⟩
+
+private theorem fastCompleteEdges_eq (D : List (List ℕ)) :
+    fastCompleteEdges D = completeEdges (finDist D) := by
+  simp only [fastCompleteEdges, completeEdges, finDist, dist, List.getElem?_toArray,
+    List.getElem?_map, List.getD_eq_getElem?_getD]
+  refine congrArg (List.flatMap · _) (funext fun i => congrArg (List.map · _) (funext fun j => ?_))
+  cases D[i.val]? <;> simp
+
+private structure FastKruskalState (n : ℕ) where
+  comp : Vector (Fin n) n
+  revEdges : List (WeightedEdge n ℕ)
+
+private def fastKruskalStep {n : ℕ} (s : FastKruskalState n) (e : WeightedEdge n ℕ) :
+    FastKruskalState n :=
+  let cu := s.comp[e.u.val]
+  let cv := s.comp[e.v.val]
+  if cu == cv then s
+  else ⟨s.comp.map fun c => if c == cu then cv else c, e :: s.revEdges⟩
+
+private def fastKruskalEdges (D : List (List ℕ)) : List (WeightedEdge D.length ℕ) :=
+  ((sortEdges (fastCompleteEdges D)).foldl fastKruskalStep
+    ⟨Vector.ofFn id, []⟩).revEdges.reverse
+
+private def RepFastVec {n : ℕ} (p : Partition n) (comp : Vector (Fin n) n) : Prop :=
+  ∀ a b : Fin n, (comp[a.val] == comp[b.val]) = p.rel a b
+
+private theorem repFastVec_ofFn (n : ℕ) :
+    RepFastVec (Partition.discrete n) (Vector.ofFn id) := fun a b => by
+  simp [Partition.rel_discrete]
+
+private theorem repFastVec_merge {n : ℕ} {p : Partition n} {comp : Vector (Fin n) n}
+    (h : RepFastVec p comp) (x y : Fin n) :
+    RepFastVec (p.merge x y) (comp.map fun c => if c == comp[x.val] then comp[y.val] else c) :=
+  fun a b => by
+    simp only [Vector.getElem_map, Partition.rel_merge, ← h a b, ← h a x, ← h y b, ← h a y,
+      ← h x b]
+    grind
+
+private theorem foldl_fastKruskalStep {n : ℕ} {p : Partition n} {comp : Vector (Fin n) n}
+    (h : RepFastVec p comp) (revAcc : List (WeightedEdge n ℕ)) (es : List (WeightedEdge n ℕ)) :
+    (es.foldl fastKruskalStep ⟨comp, revAcc⟩).revEdges.reverse =
+      revAcc.reverse ++ kruskalScan p es := by
+  induction es generalizing p comp revAcc with
+  | nil => simp
+  | cons e es ih =>
+    simp only [List.foldl_cons, fastKruskalStep, h e.u e.v, kruskalScan_cons]
+    cases p.rel e.u e.v
+    · simpa only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, List.reverse_cons,
+        List.append_assoc, List.singleton_append] using
+        ih (repFastVec_merge h e.u e.v) (e :: revAcc)
+    · simpa only [↓reduceIte, Bool.not_true, Bool.false_eq_true] using ih h revAcc
+
+private theorem fastKruskalEdges_eq (D : List (List ℕ)) :
+    fastKruskalEdges D = kruskalEdges (completeEdges (finDist D)) := by
+  rw [fastKruskalEdges, fastCompleteEdges_eq, kruskalEdges,
+    foldl_fastKruskalStep (repFastVec_ofFn D.length) [] _, List.reverse_nil, List.nil_append]
+
+/-- Array-backed compiled implementation of `christofidesTour`: materializes the distance matrix
+and Kruskal component vector in arrays, computes Kruskal's minimum spanning tree endpoints once,
+matches its odd-degree vertices via `edmondsMatchingOn`, and shortcuts Hierholzer's Euler
+circuit. -/
+def christofidesTourImpl (D : List (List ℕ)) : List ℕ :=
+  if D.isEmpty then []
+  else
+    let T := (fastKruskalEdges D).map fun e => (e.u.val, e.v.val)
+    let O := (List.range D.length).filter fun x => oddDegreeBool T x
+    (eulerCircuit (T ++ edmondsMatchingOn D O) 0).dedup
+
+/-- Proved compiler replacement of `christofidesTour` by `christofidesTourImpl`. -/
+@[csimp] theorem christofidesTour_eq_christofidesTourImpl :
+    @christofidesTour = @christofidesTourImpl := by
+  funext D
+  simp only [← flatChristofidesTour_eq, christofidesTourImpl, flatChristofidesTour,
+    flatOddVertices, kruskalEndpoints, fastKruskalEdges_eq]
+
+end Compiled
 
 end Cslib.Complexity.TSP

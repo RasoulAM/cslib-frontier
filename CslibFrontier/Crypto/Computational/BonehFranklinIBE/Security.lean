@@ -15,11 +15,11 @@ public import CslibFrontier.Languages.Probabilistic.RandomOracle
 import CslibFrontier.Computability.Probabilistic.Oracle.RunState
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
+import CslibFrontier.Crypto.Game.StatefulPRHL
 import CslibFrontier.Foundations.Data.Nat.PolynomialBound.Exponential
 import CslibFrontier.Languages.Probabilistic.Memoize.CloseTo
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.CloseTo
-import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Terminal
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop.ROReprogram
 import CslibFrontier.Tactic.Negligible
@@ -697,50 +697,28 @@ private theorem idealSim_prog_eq_realROM_prog (P : PairingGroupFamily) (d : P.G�
         (fun x => x.1 && !x.2.extractedTarget) =
       (ProbOracleComp.runWith (realROMOracle P d α idStar) prog
         (embedSimState P d idStar w₁ s)).map (fun y => y.1 && !y.2.2) := by
-  let O₁ := idealSimOracle P d (α • P.G₁.generator d) w₁ idStar
-  let O₂ := realROMOracle P d α idStar
-  have habs₁ : ∀ q st, st.extractedTarget = true →
-      ∀ a s', (a, s') ∈ (O₁ q st).support → s'.extractedTarget = true := fun q st hst _ _ hx =>
-    idealSimOracle_bad_absorb P d (α • P.G₁.generator d) w₁ idStar q st hst hx
-  have habs₂ : ∀ q st, st.2 = true → ∀ a s', (a, s') ∈ (O₂ q st).support → s'.2 = true :=
-    fun q st hst _ _ hy => realROMOracle_bad_absorb P d α idStar q st hst hy
-  induction prog using ProbOracleComp.induction with
-  | pure a => intro s; simp [embedSimState]
-  | sample_bind n cont ih =>
-    intro s
-    simp only [ProbOracleComp.runWith_sample_bind, PMF.map_bind]
-    congr 1 with i : 1; exact ih i s
-  | query_bind req cont ih =>
-    intro s
-    rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.map_bind,
-      ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, PMF.map_bind]
+  intro s
+  refine Game.PRHL.coupled_eq_iff.mp (Game.PRHL.rhl_bind (Game.PRHL.rhl_runWith_until
+    (fun s₁ s₂ => s₂ = embedSimState P d idStar w₁ s₁)
+    (fun s₁ s₂ => s₁.extractedTarget = true ∧ s₂.2 = true)
+    (fun req s₁ s₂ hs => ?_)
+    (fun q s₁ _ ⟨h₁, h₂⟩ _ hx =>
+      ⟨idealSimOracle_bad_absorb P d (α • P.G₁.generator d) w₁ idStar q s₁ h₁ hx, h₂⟩)
+    (fun q _ s₂ ⟨h₁, h₂⟩ _ hy =>
+      ⟨h₁, realROMOracle_bad_absorb P d α idStar q s₂ h₂ hy⟩)
+    prog (Or.inl rfl)) ?_)
+  · subst hs
     by_cases hkill : (req.1 && (req.2 == idStar)) = true
     · simp only [Bool.and_eq_true, beq_iff_eq] at hkill
-      have h1 : ((O₁ req s).bind fun x =>
-          (ProbOracleComp.runWith O₁ (cont x.1) x.2).map
-            fun z => z.1 && !z.2.extractedTarget) = PMF.pure false := by
-        simp only [O₁, idealSimOracle, hkill.1, hkill.2, beq_self_eq_true, ↓reduceIte,
-          PMF.pure_bind]
-        exact ProbOracleComp.map_runWith_eq_pure_false_of_bad O₁ IdealSimState.extractedTarget habs₁
-          (cont []) ⟨s.cache, true⟩ rfl
-      have h2 : ((O₂ req (embedSimState P d idStar w₁ s)).bind fun y =>
-          (ProbOracleComp.runWith O₂ (cont y.1) y.2).map fun z => z.1 && !z.2.2) =
-          PMF.pure false := by
-        simp only [O₂, realROMOracle, RandomOracle.answer, embedSimState, hkill.1, hkill.2,
-          Function.update_self, beq_self_eq_true, Bool.or_true, ↓reduceIte, PMF.pure_map,
-          PMF.pure_bind]
-        exact ProbOracleComp.map_runWith_eq_pure_false_of_bad O₂ Prod.snd habs₂ (cont _) _ rfl
-      exact h1.trans h2.symm
-    · have hst' := idealSimOracle_step_embed P d α w₁ idStar req s
-        (Bool.eq_false_iff.mpr hkill)
-      have hcongr := congrArg (fun μ => μ.bind fun t : List Bool × RealROMState P d =>
-        (ProbOracleComp.runWith O₂ (cont t.1) t.2).map fun z => z.1 && !z.2.2) hst'
-      simp only [PMF.bind_map, Function.comp_def] at hcongr
-      trans ((O₁ req s).bind fun x =>
-          (ProbOracleComp.runWith O₂ (cont x.1) (embedSimState P d idStar w₁ x.2)).map
-            fun z => z.1 && !z.2.2)
-      · congr 1 with x : 1; exact ih x.1 x.2
-      · exact hcongr
+      simp only [idealSimOracle, realROMOracle, RandomOracle.answer, embedSimState, hkill.1,
+        hkill.2, Function.update_self, beq_self_eq_true, Bool.or_true, ↓reduceIte, PMF.pure_map]
+      exact Game.PRHL.rhl_pure (Or.inr ⟨rfl, rfl⟩)
+    · exact Game.PRHL.Coupled.of_map_eq
+        (idealSimOracle_step_embed P d α w₁ idStar req s₁ (Bool.eq_false_iff.mpr hkill))
+        fun _ _ => Or.inl ⟨rfl, rfl⟩
+  · rintro z₁ z₂ (⟨h, he⟩ | ⟨h₁, h₂⟩)
+    · exact Game.PRHL.rhl_pure (by simp [h, he, embedSimState])
+    · exact Game.PRHL.rhl_pure (by simp [h₁, h₂])
 
 /-- Two-stage selective-ID execution against an arbitrary oracle `O` (with bad-extraction flag
 `bad`) on fixed master key `u₀` and challenge ciphertext `(v₀, m_bit + z)`. -/

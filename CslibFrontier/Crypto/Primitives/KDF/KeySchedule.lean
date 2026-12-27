@@ -18,7 +18,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Probability.Product -- shake: keep
 import CslibFrontier.Tactic.GameHop.HybridStep
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -767,23 +767,19 @@ private theorem eval_realExperiment_extractFirstReduction (i : Fin n)
     ProbComp.eval (PRF.realExperiment kdf.extract (extractFirstReduction kdf spec D i)) =
       hybridGame kdf spec D i.val := by
   have hsub : n - i.val = (n - (i.val + 1)) + 1 := by omega
-  have hsalt : spec.hybridSaltComp i.val = ProbComp.uniform Out :=
-    hybridSaltComp_eq_uniform_of_mode_first spec i hmode
-  simp only [PRF.realExperiment, extractFirstReduction, hybridGame, hsub, hsalt, runRealStages,
-    i.isLt, ↓reduceDIte, hmode, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_query, pmf_norm, ProbComp.eval_uniform]
-  pmf_swap
+  simp only [PRF.realExperiment, extractFirstReduction, hybridGame, hsub,
+    hybridSaltComp_eq_uniform_of_mode_first spec i hmode, runRealStages, i.isLt, ↓reduceDIte,
+    hmode, rhl_inline, ProbComp.eval_uniform]
+  rhl_swap left initOuts to_front
 
 omit [DecidableEq Out] [Fintype Info] [DecidableEq Info] in
 private theorem eval_idealExperiment_extractFirstReduction (i : Fin n) :
     ProbComp.eval (PRF.idealExperiment (extractFirstReduction kdf spec D i)) =
       hybridMidGame kdf spec D i := by
-  simp only [PRF.idealExperiment, extractFirstReduction, hybridMidGame, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbOracleComp.run_query, pmf_norm, ProbComp.eval_uniform]
-  pmf_swap with initOuts
-  have heval := PMF.uniformOfFintype_pi_map_eval (ι := IKM) (π := fun _ => PRK) (spec.fixedIkm i)
-  rw [← heval, PMF.bind_map]
-  rfl
+  simp only [PRF.idealExperiment, extractFirstReduction, hybridMidGame, rhl_inline,
+    ProbComp.eval_uniform,
+    ← PMF.uniformOfFintype_pi_map_eval (ι := IKM) (π := fun _ => PRK) (spec.fixedIkm i)]
+  rhl_swap left initOuts to_front
 
 omit [DecidableEq Out] [DecidableEq IKM] [Fintype PRK] [Nonempty PRK] [Fintype Info]
   [DecidableEq Info] in
@@ -794,41 +790,28 @@ private theorem eval_realExperiment_extractSecondReduction (i : Fin n)
       hybridGame kdf spec D i.val := by
   have hsub : n - i.val = (n - (i.val + 1)) + 1 := by omega
   simp only [PRF.realExperiment, extractSecondReduction, hybridGame, hsub, runRealStages, i.isLt,
-    ↓reduceDIte, hmode, Function.swap, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_query, pmf_norm, ProbComp.eval_uniform]
-  pmf_swap
+    ↓reduceDIte, hmode, Function.swap, rhl_inline, ProbComp.eval_uniform]
+  rhl_swap left key after salt
 
 omit [DecidableEq IKM] [Fintype Info] [DecidableEq Info] in
 private theorem eval_idealExperiment_extractSecondReduction (i : Fin n) :
     ProbComp.eval (PRF.idealExperiment (extractSecondReduction kdf spec D i)) =
       hybridMidGame kdf spec D i := by
-  simp only [PRF.idealExperiment, extractSecondReduction, hybridMidGame, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbOracleComp.run_query, pmf_norm, ProbComp.eval_uniform]
-  pmf_swap with initOuts
-  rw [PMF.bind_comm]
-  let cont (prk : PRK) : Game :=
-    (ProbComp.eval
-      (runRealStages kdf spec (i.val + 1) (n - (i.val + 1)) (kdf.expand prk (spec.chainTag i))
-        (Function.update initOuts i fun j => kdf.expand prk (spec.exportTag i j)))).bind
-      fun outs => ProbComp.eval (D outs)
-  have hpoint (salt : Out) :
-      ((PMF.uniformOfFintype (Out → PRK)).bind fun f => cont (f salt)) =
-        (PMF.uniformOfFintype PRK).bind cont := by
-    rw [← PMF.uniformOfFintype_pi_map_eval (ι := Out) (π := fun _ => PRK) salt, PMF.bind_map]
-    rfl
-  change ((ProbComp.eval (spec.hybridSaltComp i.val)).bind fun salt =>
-      (PMF.uniformOfFintype (Out → PRK)).bind fun f => cont (f salt)) =
-    (PMF.uniformOfFintype PRK).bind cont
-  simp only [hpoint, PMF.bind_const]
+  simp only [PRF.idealExperiment, extractSecondReduction, hybridMidGame, rhl_inline,
+    ProbComp.eval_uniform]
+  rhl_swap left f after salt
+  refine congrArg _ (funext fun initOuts => ?_)
+  drop_uniform with salt
+  simp only [← PMF.uniformOfFintype_pi_map_eval (ι := Out) (π := fun _ => PRK) salt,
+    PMF.bind_map, Function.comp_def]
 
 omit [DecidableEq Out] [DecidableEq IKM] [Fintype Info] [DecidableEq Info] in
 private theorem eval_realExperiment_expandReduction (i : Fin n) :
     ProbComp.eval (PRF.realExperiment kdf.expand (expandReduction kdf spec D i)) =
       hybridMidGame kdf spec D i := by
-  simp only [PRF.realExperiment, expandReduction, hybridMidGame, ProbOracleComp.run_bind,
-    ProbOracleComp.run_sample, ProbOracleComp.run_pi_query, ProbOracleComp.run_query, pmf_norm,
-    ProbComp.eval_uniform]
-  pmf_swap
+  simp only [PRF.realExperiment, expandReduction, hybridMidGame, ProbOracleComp.run_pi_query,
+    rhl_inline, ProbComp.eval_uniform]
+  rhl_swap left initOuts to_front
 
 omit [DecidableEq Out] [DecidableEq IKM] [Fintype PRK] [Nonempty PRK] in
 private theorem eval_idealExperiment_expandReduction (i : Fin n)
@@ -852,21 +835,18 @@ private theorem eval_idealExperiment_expandReduction (i : Fin n)
       (PMF.uniformOfFintype Out).bind fun nextSalt =>
         (PMF.uniformOfFintype (Fin m → Out)).bind fun stageOuts =>
           suffix nextSalt (Function.update initOuts i stageOuts) := by
-    trans ((PMF.uniformOfFintype (Info → Out)).map (fun f o => f (emb o))).bind fun g =>
-        suffix (g none) (Function.update initOuts i fun j => g (some j))
-    · rw [PMF.bind_map]
-      rfl
-    · rw [hsplit, PMF.bind_bind]
-      exact congrArg _ (funext fun _ => PMF.bind_map _ _ _)
+    simpa only [rhl_inline, emb, Function.Embedding.coeFn_mk, KeyScheduleSpec.stageTag,
+      Option.elim_none, Option.elim_some] using congrArg (·.bind fun g =>
+      suffix (g none) (Function.update initOuts i fun j => g (some j))) hsplit
   simp only [PRF.idealExperiment, expandReduction, hybridGame, KeyScheduleSpec.hybridSaltComp,
-    Nat.succ_ne_zero, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
-    ProbOracleComp.run_pi_query, ProbOracleComp.run_query, pmf_norm, ProbComp.eval_uniform]
-  pmf_hoist (PMF.uniformOfFintype (Fin n → Fin m → Out))
+    Nat.succ_ne_zero, ↓reduceIte, ProbOracleComp.run_pi_query, rhl_inline, ProbComp.eval_uniform]
+  rhl_swap left initOuts to_front
   refine (congrArg _ (funext hstep)).trans ?_
-  pmf_hoist (PMF.uniformOfFintype Out)
-  pmf_swap with nextSalt
-  pmf_hoist (PMF.uniformOfFintype (Fin m → Out))
-  exact (PMF.bind_uniformOfFintype_update i (suffix nextSalt)).symm
+  rhl_swap left nextSalt to_front
+  rhl_swap right salt to_front
+  rhl_swap left stageOuts after nextSalt
+  exact congrArg _ (funext fun nextSalt =>
+    (PMF.bind_uniformOfFintype_update i (suffix nextSalt)).symm)
 
 private theorem hybridGame_step_le (hTags : spec.StageTagsInjective) (i : Fin n) :
     Game.advantage (hybridGame kdf spec D i.val) (hybridGame kdf spec D (i.val + 1)) ≤

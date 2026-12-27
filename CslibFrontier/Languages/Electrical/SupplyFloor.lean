@@ -204,19 +204,38 @@ from node `p` to node `q`. -/
 
 variable {cert c p q L} {u : List ℚ}
 
+/-- **The conditions of `check` on the circuit and the rest state**, without those that make the
+ellipsoid invariant (`rate`, `lmi`). Other certificates of `Netlist.HoldsUp` share them. -/
+structure Supports (cert : SupplyFloorCert) (c : Netlist) (p q : ℕ) (L : SupplyLoad)
+    (u : List ℚ) : Prop where
+  circuit : (c.withClamp p q).check = true
+  load : L.check = true
+  dec : cert.dec.check (c.withClamp p q).size (c.withClamp p q).eSparse
+    (c.withClamp p q).fSparse = true
+  real : cert.real.check cert.dec (c.withClamp p q).size (c.withClamp p q).eSparse
+    (c.withClamp p q).fSparse (c.withClamp p q).gSparse = true
+  resistance : ClampCert.resistance c p q cert.dec cert.real = 0
+  rest : c.isSteadyAt p q u ((L.minCurrent + L.peak) / 2) cert.rest = true
+  floor_lt : L.floor < c.nodeVoltage cert.rest p q
+  margin : cert.margin.checkPosDef (cert.dec.k + 1) (cert.marginRows c p q L) = true
+
+private theorem supports_of_check (h : cert.check c p q L u = true) : cert.Supports c p q L u := by
+  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, h₁⟩, h₂⟩, h₃⟩, h₄⟩, h₅⟩, -⟩, h₆⟩, h₇⟩, h₈⟩, -⟩ := h
+  exact ⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇, h₈⟩
+
 /-! ### The matrix conditions -/
 
 /-- The state matrix of the certificate. -/
-private noncomputable abbrev A (cert : SupplyFloorCert) :
+noncomputable abbrev A (cert : SupplyFloorCert) :
     Matrix (Fin cert.dec.k) (Fin cert.dec.k) ℝ := realOfRows cert.dec.k cert.dec.k cert.dec.A
 
 /-- The quadratic form of the ellipsoid. -/
-private noncomputable abbrev form (cert : SupplyFloorCert) :
+noncomputable abbrev form (cert : SupplyFloorCert) :
     Matrix (Fin cert.dec.k) (Fin cert.dec.k) ℝ := (ofLists cert.dec.k cert.dec.k cert.P).map (↑)
 
-private theorem posDef_of_check (h : cert.check c p q L u = true) : cert.form.PosDef := by
-  simp only [check, Bool.and_eq_true] at h
-  have hS := (cert.margin.posDef_of_checkPosDef h.1.2).submatrix finSumFinEquiv.injective
+theorem Supports.posDef (h : cert.Supports c p q L u) : cert.form.PosDef := by
+  have hS := (cert.margin.posDef_of_checkPosDef h.margin).submatrix finSumFinEquiv.injective
   rw [submatrix_map, marginRows, submatrix_ofLists_ofFn, fromBlocks_map] at hS
   exact hS.submatrix Sum.inl_injective
 
@@ -237,7 +256,7 @@ private theorem invariant_of_check (h : cert.check c p q L u = true) :
     simp [ofLists_apply, ofList_apply, Fin.eq_zero]
 
 /-- The input matrix of `model` is the column of the load current, in units of half its range. -/
-private theorem model_B_mulVec (d : ℝ) :
+theorem model_B_mulVec (d : ℝ) :
     (cert.model c L).toSystem.B *ᵥ (fun _ => d) =
       ((L.peak - L.minCurrent) / 2 * d) •
         realOfList cert.dec.k (ClampCert.clampColumn c cert.real) := by
@@ -247,14 +266,13 @@ private theorem model_B_mulVec (d : ℝ) :
   ring
 
 /-- **On the ellipsoid the voltage is above the floor.** -/
-private theorem floor_lt_of_form_le (h : cert.check c p q L u = true) {y : Fin cert.dec.k → ℝ}
+theorem Supports.floor_lt_of_form_le (h : cert.Supports c p q L u) {y : Fin cert.dec.k → ℝ}
     (hy : y ⬝ᵥ (cert.form *ᵥ y) ≤ 1) :
     (L.floor : ℝ) < (c.nodeVoltage cert.rest p q : ℚ) -
       realOfList cert.dec.k (ClampCert.clampRow c p q cert.dec) ⬝ᵥ y := by
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
   have hs : (0 : ℝ) < (c.nodeVoltage cert.rest p q : ℚ) - L.floor :=
-    sub_pos.2 (Rat.cast_lt.2 h.1.1.2)
-  have hS := (cert.margin.posDef_of_checkPosDef h.1.2).submatrix finSumFinEquiv.injective
+    sub_pos.2 (Rat.cast_lt.2 h.floor_lt)
+  have hS := (cert.margin.posDef_of_checkPosDef h.margin).submatrix finSumFinEquiv.injective
   rw [submatrix_map, marginRows, submatrix_ofLists_ofFn, fromBlocks_map] at hS
   set s : ℝ := (c.nodeVoltage cert.rest p q : ℚ) - L.floor
   set l := realOfList cert.dec.k (ClampCert.clampRow c p q cert.dec)
@@ -291,7 +309,7 @@ private theorem floor_lt_of_form_le (h : cert.check c p q L u = true) {y : Fin c
 /-- **The loaded circuit in the coordinates of a decoupling** `D`, about the state `x₀` of the rest
 state with the middle load current: `x' = A (x - x₀) + (w - w₀) b`, and the voltage of the load is
 `v₀ - l ⬝ᵥ (x - x₀)`. -/
-private def IsLoop (cert : SupplyFloorCert) (c : Netlist) (p q : ℕ) (L : SupplyLoad)
+@[expose] def IsLoop (cert : SupplyFloorCert) (c : Netlist) (p q : ℕ) (L : SupplyLoad)
     (u : Fin c.inputs → ℝ)
     (D : (c.withClamp p q).mna.IndexOneDecoupling (Fin cert.dec.k) (Fin cert.dec.r))
     (x₀ : Fin cert.dec.k → ℝ) : Prop :=
@@ -304,17 +322,21 @@ private def IsLoop (cert : SupplyFloorCert) (c : Netlist) (p q : ℕ) (L : Suppl
       (c.nodeVoltage cert.rest p q : ℚ) -
         realOfList cert.dec.k (ClampCert.clampRow c p q cert.dec) ⬝ᵥ (x - x₀)
 
-private theorem exists_isLoop (h : cert.check c p q L u = true) :
-    ∃ D x₀, cert.IsLoop c p q L (fun j => (u.getD j 0 : ℝ)) D x₀ := by
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, hd⟩, he⟩, hr⟩, -⟩, hz⟩, -⟩, -⟩, -⟩ := h
-  obtain ⟨D, f, e, hA, hD⟩ := ClampCert.exists_loop_of_decoupling hd he
-  obtain ⟨hrec, hst⟩ := ClampCert.eq_reconstruct_of_const D (Netlist.isSolutionOn_of_isSteadyAt hz)
+theorem Supports.exists_isLoop (h : cert.Supports c p q L u) :
+    ∃ D x₀, x₀ = realOfSparse cert.dec.k (c.withClamp p q).size cert.dec.Uᵢ *ᵥ
+        realOfList (c.withClamp p q).size cert.rest ∧
+      cert.IsLoop c p q L (fun j => (u.getD j 0 : ℝ)) D x₀ := by
+  have hr := h.resistance
+  obtain ⟨D, f, e, hQ, hA, hD⟩ := ClampCert.exists_loop_of_decoupling h.dec h.real
+  obtain ⟨hrec, hst⟩ := ClampCert.eq_reconstruct_of_const D
+    (Netlist.isSolutionOn_of_isSteadyAt h.rest)
   have hv := Netlist.nodeVoltage_cast (c := c.withClamp p q) cert.rest p q
-  set x₀ := D.Q₁' *ᵥ realOfList (c.withClamp p q).size cert.rest
+  rw [hQ] at hrec hst
+  set x₀ := realOfSparse cert.dec.k (c.withClamp p q).size cert.dec.Uᵢ *ᵥ
+    realOfList (c.withClamp p q).size cert.rest
   rw [(hD x₀ _ _).1] at hst
   rw [hrec, (hD x₀ _ _).2, hr, Rat.cast_zero, zero_mul, add_zero] at hv
-  refine ⟨D, x₀, fun x w => ⟨?_, ?_⟩⟩
+  refine ⟨D, x₀, rfl, fun x w => ⟨?_, ?_⟩⟩
   · rw [(hD x _ w).1, ← sub_zero (D.A *ᵥ x + _ + _), ← hst, show cert.A = D.A from hA.symm,
       mulVec_sub, sub_smul]
     push_cast
@@ -324,7 +346,7 @@ private theorem exists_isLoop (h : cert.check c p q L u = true) :
     ring
 
 /-- The state is a function of the charges and fluxes. -/
-private theorem state_congr {κ ρ : Type*} [Fintype κ] [Fintype ρ] [DecidableEq κ] [DecidableEq ρ]
+theorem state_congr {κ ρ : Type*} [Fintype κ] [Fintype ρ] [DecidableEq κ] [DecidableEq ρ]
     {c : Netlist} (D : c.mna.IndexOneDecoupling κ ρ) {φ φ' : Fin c.nodes → ℝ}
     {i i' : Fin c.branches.length → ℝ} (h : c.stored φ i = c.stored φ' i') :
     D.Q₁' *ᵥ (Fin.append φ i : Fin c.size → ℝ) = D.Q₁' *ᵥ (Fin.append φ' i' : Fin c.size → ℝ) := by
@@ -332,7 +354,7 @@ private theorem state_congr {κ ρ : Type*} [Fintype κ] [Fintype ρ] [Decidable
     h]
 
 /-- A load current in the range is a disturbance of norm at most `1` about the middle. -/
-private theorem exists_disturbance {w : ℝ} (hw : w ∈ Icc (L.minCurrent : ℝ) L.peak) :
+theorem exists_disturbance {w : ℝ} (hw : w ∈ Icc (L.minCurrent : ℝ) L.peak) :
     ∃ d : Fin 1 → ℝ, d ⬝ᵥ d ≤ 1 ∧ (w - (L.minCurrent + L.peak) / 2) •
       realOfList cert.dec.k (ClampCert.clampColumn c cert.real) =
         (cert.model c L).toSystem.B *ᵥ d := by
@@ -349,7 +371,7 @@ private theorem exists_disturbance {w : ℝ} (hw : w ∈ Icc (L.minCurrent : ℝ
 
 /-- While the voltage is not below the floor, the current of a load within its limits is at most
 its peak. -/
-private theorem mem_Icc_of_admits (hL : L.check = true) {v w : ℝ} (h : L.Admits v w)
+theorem mem_Icc_of_admits (hL : L.check = true) {v w : ℝ} (h : L.Admits v w)
     (hv : L.floor ≤ v) : w ∈ Icc (L.minCurrent : ℝ) L.peak := by
   simp only [SupplyLoad.check, Bool.and_eq_true, decide_eq_true_eq] at hL
   refine ⟨(h hv).1, (h hv).2.trans ?_⟩
@@ -365,7 +387,7 @@ variable {v : Fin c.inputs → ℝ}
   {x₀ : Fin cert.dec.k → ℝ}
 
 /-- The state equation and the voltage of a trajectory. -/
-private theorem IsLoop.hasDerivWithinAt (hD : cert.IsLoop c p q L v D x₀)
+theorem IsLoop.hasDerivWithinAt (hD : cert.IsLoop c p q L v D x₀)
     (hc : (c.withClamp p q).check = true) {w : ℝ → ℝ} {φ : ℝ → Fin c.nodes → ℝ}
     {i : ℝ → Fin (c.withClamp p q).branches.length → ℝ} {s : Set ℝ} (hs : UniqueDiffOn ℝ s)
     (h : c.IsLoadedTrajectoryOn p q v w φ i s) {t : ℝ} (ht : t ∈ s) :
@@ -390,28 +412,55 @@ private theorem IsLoop.form_le_one (hD : cert.IsLoop c p q L v D x₀)
   intro y
   obtain ⟨w, hw, φ₁, i₁, h₁, hs⟩ := h₀
   have hM := invariant_of_check h
+  have hc := (supports_of_check h).circuit
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨d, hd, hdb⟩ := exists_disturbance (cert := cert) (c := c) hw
   refine Cslib.ForMathlib.LTISystem.dotProduct_mulVec_le_one_of_rest
     (Rat.cast_pos.2 h.1.1.1.1.2) hM hd ?_
   rw [← hdb, ← (hD _ w).1, state_congr (c := c.withClamp p q) D hs]
-  exact (ClampCert.eq_reconstruct_of_const D (Netlist.IsTrajectoryOn.isSolutionOn
-    h.1.1.1.1.1.1.1.1.1.2 h₁)).2
+  exact (ClampCert.eq_reconstruct_of_const D (Netlist.IsTrajectoryOn.isSolutionOn hc h₁)).2
+
+variable (c p q L v D x₀) in
+/-- **A set `S` of states** (about `x₀`) **that no load within its limits can leave**, and on
+which the voltage is above the floor. -/
+@[expose] def Keeps (S : Set (Fin cert.dec.k → ℝ)) : Prop :=
+  ∀ ⦃w : ℝ → ℝ⦄ ⦃φ : ℝ → Fin c.nodes → ℝ⦄ ⦃i : ℝ → Fin (c.withClamp p q).branches.length → ℝ⦄
+    ⦃a b : ℝ⦄, a < b → c.IsLoadedTrajectoryOn p q v w φ i (Icc a b) →
+    (∀ t ∈ Icc a b, L.Admits (potential (φ t) p - potential (φ t) q) (w t)) →
+    let y := fun t => D.Q₁' *ᵥ (Fin.append (φ t) (i t) : Fin (c.withClamp p q).size → ℝ) - x₀
+    y a ∈ S → ∀ t ∈ Icc a b, y t ∈ S ∧ L.floor < potential (φ t) p - potential (φ t) q
+
+/-- **A chain of intervals**: from a state in such a set, the voltage stays above the floor for a
+load that jumps at the times `τ k`. -/
+theorem Keeps.floor_lt {S : Set (Fin cert.dec.k → ℝ)} (hS : Keeps c p q L v D x₀ S) {τ : ℕ → ℝ}
+    {w : ℕ → ℝ → ℝ} {φ : ℕ → ℝ → Fin c.nodes → ℝ}
+    {i : ℕ → ℝ → Fin (c.withClamp p q).branches.length → ℝ} (hτ : StrictMono τ)
+    (h₀ : D.Q₁' *ᵥ (Fin.append (φ 0 (τ 0)) (i 0 (τ 0)) : Fin (c.withClamp p q).size → ℝ) - x₀ ∈ S)
+    (hφ : ∀ k, c.IsLoadedTrajectoryOn p q v (w k) (φ k) (i k) (Icc (τ k) (τ (k + 1))))
+    (hs : ∀ k, (c.withClamp p q).stored (φ (k + 1) (τ (k + 1))) (i (k + 1) (τ (k + 1))) =
+      (c.withClamp p q).stored (φ k (τ (k + 1))) (i k (τ (k + 1))))
+    (hw : ∀ k, ∀ t ∈ Icc (τ k) (τ (k + 1)),
+      L.Admits (potential (φ k t) p - potential (φ k t) q) (w k t)) :
+    ∀ k, ∀ t ∈ Icc (τ k) (τ (k + 1)), L.floor < potential (φ k t) p - potential (φ k t) q := by
+  have hstart (k : ℕ) : D.Q₁' *ᵥ
+      (Fin.append (φ k (τ k)) (i k (τ k)) : Fin (c.withClamp p q).size → ℝ) - x₀ ∈ S := by
+    induction k with
+    | zero => exact h₀
+    | succ k ih =>
+      rw [state_congr (c := c.withClamp p q) D (hs k)]
+      exact (hS (hτ k.lt_succ_self) (hφ k) (hw k) ih _ (right_mem_Icc.2 (hτ k.lt_succ_self).le)).1
+  exact fun k t ht => (hS (hτ k.lt_succ_self) (hφ k) (hw k) (hstart k) t ht).2
 
 /-- **One interval**: a trajectory that starts in the ellipsoid stays there, above the floor. -/
-private theorem IsLoop.stays (hD : cert.IsLoop c p q L v D x₀) (h : cert.check c p q L u = true)
-    {w : ℝ → ℝ} {φ : ℝ → Fin c.nodes → ℝ} {i : ℝ → Fin (c.withClamp p q).branches.length → ℝ}
-    {a b : ℝ} (hab : a < b) (hφ : c.IsLoadedTrajectoryOn p q v w φ i (Icc a b))
-    (hw : ∀ t ∈ Icc a b, L.Admits (potential (φ t) p - potential (φ t) q) (w t)) :
-    let y := fun t => D.Q₁' *ᵥ (Fin.append (φ t) (i t) : Fin (c.withClamp p q).size → ℝ) - x₀
-    y a ⬝ᵥ (cert.form *ᵥ y a) ≤ 1 → ∀ t ∈ Icc a b, y t ⬝ᵥ (cert.form *ᵥ y t) ≤ 1 ∧
-      L.floor < potential (φ t) p - potential (φ t) q := by
-  intro y h₀
+private theorem IsLoop.keeps (hD : cert.IsLoop c p q L v D x₀) (h : cert.check c p q L u = true) :
+    Keeps c p q L v D x₀ {y | y ⬝ᵥ (cert.form *ᵥ y) ≤ 1} := by
+  intro w φ i a b hab hφ hw y h₀
   have hM := invariant_of_check h
-  have hfl {y : Fin cert.dec.k → ℝ} := floor_lt_of_form_le (y := y) h
+  have hS := supports_of_check h
+  have hfl {y : Fin cert.dec.k → ℝ} := hS.floor_lt_of_form_le (y := y)
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
   have hstate {t} (ht : t ∈ Icc a b) :=
-    hD.hasDerivWithinAt h.1.1.1.1.1.1.1.1.1.2 (uniqueDiffOn_Icc hab) hφ ht
+    hD.hasDerivWithinAt hS.circuit (uniqueDiffOn_Icc hab) hφ ht
   have hstay {t} (ht : t ∈ Icc a b) : y t ⬝ᵥ (cert.form *ᵥ y t) ≤ 1 := by
     refine Cslib.ForMathlib.LTISystem.dotProduct_mulVec_le_one_of_mem_Icc
       (Rat.cast_nonneg.2 h.1.1.1.1.2.le) hM
@@ -421,7 +470,7 @@ private theorem IsLoop.stays (hD : cert.IsLoop c p q L v D x₀) (h : cert.check
         (continuous_const.sub (continuous_const.dotProduct continuous_id)))
       (fun _ => hfl) (fun t ht => (hstate ht).1) (fun t ht hU => ?_) h₀ ht
     obtain ⟨d, hd, hdb⟩ := exists_disturbance (cert := cert) (c := c)
-      (mem_Icc_of_admits h.1.1.1.1.1.1.1.1.2 (hw t ht) (by rw [(hstate ht).2]; exact hU.le))
+      (mem_Icc_of_admits hS.load (hw t ht) (by rw [(hstate ht).2]; exact hU.le))
     exact ⟨d, hd, by rw [← hdb]⟩
   exact fun t ht => ⟨hstay ht, by rw [(hstate ht).2]; exact hfl (hstay ht)⟩
 
@@ -432,37 +481,34 @@ whatever the load depends on and however it varies, from every start at rest. -/
 theorem holdsUp_of_check (h : cert.check c p q L u = true) :
     c.HoldsUp p q L fun j => (u.getD j 0 : ℝ) := by
   intro τ w φ i hτ h₀ hφ hs hw
-  obtain ⟨D, x₀, hD⟩ := exists_isLoop h
-  have hstay (k : ℕ) := hD.stays h (hτ k.lt_succ_self) (hφ k) (hw k)
-  have hstart (k : ℕ) :
-      let y := D.Q₁' *ᵥ
-        (Fin.append (φ k (τ k)) (i k (τ k)) : Fin (c.withClamp p q).size → ℝ) - x₀
-      y ⬝ᵥ (cert.form *ᵥ y) ≤ 1 := by
-    induction k with
-    | zero => exact hD.form_le_one h h₀
-    | succ k ih =>
-      rw [state_congr (c := c.withClamp p q) D (hs k)]
-      exact (hstay k ih _ (right_mem_Icc.2 (hτ k.lt_succ_self).le)).1
-  exact fun k t ht => (hstay k (hstart k) t ht).2
+  obtain ⟨D, x₀, -, hD⟩ := (supports_of_check h).exists_isLoop
+  exact (hD.keeps h).floor_lt hτ (hD.form_le_one h h₀) hφ hs hw
 
 /-! ### The claim is not vacuous -/
+
+/-- There is a rest state for every constant load current if the state matrix is onto. -/
+theorem Supports.exists_rest (h : cert.Supports c p q L u) (hA : ∀ y, ∃ x, cert.A *ᵥ x = y)
+    (w : ℝ) :
+    ∃ φ₁ i₁, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) (fun _ => w) (fun _ => φ₁)
+      (fun _ => i₁) (Ici 0) := by
+  obtain ⟨D, x₀, -, hD⟩ := h.exists_isLoop
+  obtain ⟨y, hy⟩ := hA (-((w - (L.minCurrent + L.peak) / 2) •
+    realOfList cert.dec.k (ClampCert.clampColumn c cert.real)))
+  refine ⟨_, _, ClampCert.isClampedTrajectoryOn_of_isSolutionOn (g := fun _ _ => w)
+    (w := fun _ => w) h.circuit (D.isSolutionOn_reconstruct (x := fun _ => y + x₀)
+      (u := fun _ => ClampCert.clampInput c p q _ w) fun t _ =>
+        (hasDerivWithinAt_const t _ _).congr_deriv ?_) fun _ _ => rfl⟩
+  rw [(hD _ w).1, add_sub_cancel_right, hy, neg_add_cancel]
 
 /-- **There is a rest state for every constant load current.** -/
 theorem exists_rest (h : cert.check c p q L u = true) (w : ℝ) :
     ∃ φ₁ i₁, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) (fun _ => w) (fun _ => φ₁)
       (fun _ => i₁) (Ici 0) := by
-  obtain ⟨D, x₀, hD⟩ := exists_isLoop h
-  have hP := posDef_of_check h
-  have hM := invariant_of_check h
+  refine (supports_of_check h).exists_rest
+    (Cslib.ForMathlib.LTISystem.exists_mulVec_eq_of_disturbance (Rat.cast_pos.2 ?_)
+      (supports_of_check h).posDef (invariant_of_check h)) w
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨y, hy⟩ := Cslib.ForMathlib.LTISystem.exists_mulVec_eq_of_disturbance
-    (Rat.cast_pos.2 h.1.1.1.1.2) hP hM (-((w - (L.minCurrent + L.peak) / 2) •
-      realOfList cert.dec.k (ClampCert.clampColumn c cert.real)))
-  refine ⟨_, _, ClampCert.isClampedTrajectoryOn_of_isSolutionOn (g := fun _ _ => w)
-    (w := fun _ => w) h.1.1.1.1.1.1.1.1.1.2 (D.isSolutionOn_reconstruct (x := fun _ => y + x₀)
-      (u := fun _ => ClampCert.clampInput c p q _ w) fun t _ =>
-        (hasDerivWithinAt_const t _ _).congr_deriv ?_) fun _ _ => rfl⟩
-  rw [(hD _ w).1, add_sub_cancel_right, hy, neg_add_cancel]
+  exact h.1.1.1.1.2
 
 /-- The law of a constant power, continued below the floor, is Lipschitz. -/
 private theorem lipschitzWith_law (hL : L.check = true) :
@@ -481,18 +527,15 @@ private theorem lipschitzWith_law (hL : L.check = true) :
   rw [sq]
   exact mul_le_mul (le_max_right _ _) (le_max_right _ _) hF.le ha.le
 
-/-- A trajectory from every start for the law of a constant power, continued below the floor. -/
-private theorem exists_continued (h : cert.check c p q L u = true) (φ₀ : Fin c.nodes → ℝ)
+/-- **A trajectory from every start** for a load current that is a Lipschitz function `W` of the
+voltage. -/
+theorem Supports.exists_lipschitzLoad (h : cert.Supports c p q L u) {W : ℝ → ℝ} {K : ℝ≥0}
+    (hK : LipschitzWith K W) (φ₀ : Fin c.nodes → ℝ)
     (i₀ : Fin (c.withClamp p q).branches.length → ℝ) :
     ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
-      ∀ t, w t = L.maxCurrent +
-        L.maxPower / max (potential (φ t) p - potential (φ t) q) L.floor := by
-  obtain ⟨D, x₀, hD⟩ := exists_isLoop h
-  obtain ⟨K, hK⟩ := lipschitzWith_law (L := L) (by
-    simp only [check, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.2)
-  set W := fun v : ℝ => (L.maxCurrent : ℝ) + L.maxPower / max v L.floor
+      ∀ t, w t = W (potential (φ t) p - potential (φ t) q) := by
+  obtain ⟨D, x₀, -, hD⟩ := h.exists_isLoop
   let l := realOfList cert.dec.k (ClampCert.clampRow c p q cert.dec)
   let b := realOfList cert.dec.k (ClampCert.clampColumn c cert.real)
   let V (x : Fin cert.dec.k → ℝ) : ℝ := (c.nodeVoltage cert.rest p q : ℚ) - l ⬝ᵥ (x - x₀)
@@ -514,11 +557,41 @@ private theorem exists_continued (h : cert.check c p q L u = true) (φ₀ : Fin 
     (u := fun t => ClampCert.clampInput c p q (fun j => (u.getD j 0 : ℝ)) (W (V (x t))))
     fun t _ => (hx t).hasDerivWithinAt.congr_deriv (hD (x t) _).1.symm
   refine ⟨_, _, _, ClampCert.isClampedTrajectoryOn_of_isSolutionOn (g := fun t _ => W (V (x t)))
-    (w := fun t => W (V (x t))) (c := c) (by
-      simp only [check, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.2) hsol fun _ _ => rfl,
+    (w := fun t => W (V (x t))) (c := c) h.circuit hsol fun _ _ => rfl,
     ClampCert.stored_reconstruct D φ₀ i₀ _ (by rw [hx₀]), fun t =>
       congrArg W (hD (x t) _).2.symm⟩
+
+/-- A trajectory from every start for the law of a constant power, continued below the floor. -/
+theorem Supports.exists_continued (h : cert.Supports c p q L u) (φ₀ : Fin c.nodes → ℝ)
+    (i₀ : Fin (c.withClamp p q).branches.length → ℝ) :
+    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+      (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
+      ∀ t, w t = L.maxCurrent +
+        L.maxPower / max (potential (φ t) p - potential (φ t) q) L.floor :=
+  let ⟨_, hK⟩ := lipschitzWith_law h.load
+  h.exists_lipschitzLoad hK φ₀ i₀
+
+/-- A trajectory with the load at its full current and power, from every start at rest of a supply
+that holds up. -/
+theorem Supports.exists_constantPower (h : cert.Supports c p q L u)
+    (hup : c.HoldsUp p q L fun j => (u.getD j 0 : ℝ)) {φ₀ : Fin c.nodes → ℝ}
+    {i₀ : Fin (c.withClamp p q).branches.length → ℝ}
+    (h₀ : c.IsRestStart p q L (fun j => (u.getD j 0 : ℝ)) φ₀ i₀) :
+    ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
+      (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
+      ∀ t ≥ 0, w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) := by
+  obtain ⟨w, φ, i, hφ, hs, hw⟩ := h.exists_continued φ₀ i₀
+  have hL := h.load
+  simp only [SupplyLoad.check, Bool.and_eq_true, decide_eq_true_eq] at hL
+  obtain ⟨w₀, hw₀, φ₁, i₁, h₁, hs₁⟩ := h₀
+  have hfl := hup.floor_lt ⟨w₀, hw₀, φ₁, i₁, h₁, hs.trans hs₁⟩ hφ
+    fun t _ hv => by
+      have hP : (0 : ℝ) ≤ L.maxPower := Rat.cast_nonneg.2 hL.1.2
+      have hF : (0 : ℝ) < L.floor := Rat.cast_pos.2 hL.1.1
+      rw [hw t, max_eq_left hv]
+      exact ⟨(Rat.cast_le.2 hL.2).trans (le_add_of_nonneg_right (div_nonneg hP (hF.le.trans hv))),
+        le_rfl⟩
+  exact ⟨w, φ, i, hφ, hs, fun t ht => by rw [hw t, max_eq_left (hfl t ht).le]⟩
 
 /-- **A load that draws its full current and power.** From every start at rest there is a trajectory
 on `[0, ∞)` whose load current is `maxCurrent + maxPower / v` at all times, for the voltage `v` at
@@ -528,21 +601,8 @@ theorem exists_constantPower (h : cert.check c p q L u = true) {φ₀ : Fin c.no
     (h₀ : c.IsRestStart p q L (fun j => (u.getD j 0 : ℝ)) φ₀ i₀) :
     ∃ w φ i, c.IsLoadedTrajectoryOn p q (fun j => (u.getD j 0 : ℝ)) w φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ ∧
-      ∀ t ≥ 0, w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) := by
-  obtain ⟨w, φ, i, hφ, hs, hw⟩ := exists_continued h φ₀ i₀
-  have hL : L.check = true := by
-    simp only [check, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.2
-  simp only [SupplyLoad.check, Bool.and_eq_true, decide_eq_true_eq] at hL
-  obtain ⟨w₀, hw₀, φ₁, i₁, h₁, hs₁⟩ := h₀
-  have hfl := (holdsUp_of_check h).floor_lt ⟨w₀, hw₀, φ₁, i₁, h₁, hs.trans hs₁⟩ hφ
-    fun t _ hv => by
-      have hP : (0 : ℝ) ≤ L.maxPower := Rat.cast_nonneg.2 hL.1.2
-      have hF : (0 : ℝ) < L.floor := Rat.cast_pos.2 hL.1.1
-      rw [hw t, max_eq_left hv]
-      exact ⟨(Rat.cast_le.2 hL.2).trans (le_add_of_nonneg_right (div_nonneg hP (hF.le.trans hv))),
-        le_rfl⟩
-  exact ⟨w, φ, i, hφ, hs, fun t ht => by rw [hw t, max_eq_left (hfl t ht).le]⟩
+      ∀ t ≥ 0, w t = L.maxCurrent + L.maxPower / (potential (φ t) p - potential (φ t) q) :=
+  (supports_of_check h).exists_constantPower (holdsUp_of_check h) h₀
 
 end SupplyFloorCert
 

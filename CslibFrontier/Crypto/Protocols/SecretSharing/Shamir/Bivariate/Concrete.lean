@@ -9,7 +9,9 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Bivariate
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security Games and Attacks for Symmetric Bivariate Shamir Sharing
@@ -177,21 +179,6 @@ private theorem eval_zero_ofSecret_eq_reconstruct {F Party : Type*} [Field F] [F
   rw [hsh]
   exact reconstruct_share_eq_secret params _ s hT
 
-private theorem symBivarViewGame_reconstruct_eq_pure [∀ n, DecidableEq (F n)]
-    (params : ∀ n, Params (F n) (Party n)) (T : ∀ n, Finset (Party n))
-    (s₀ s : ∀ n, F n) {n : ℕ} (hT : (params n).threshold + 1 ≤ (T n).card) :
-    symBivarViewGame params T s (symBivarReconstructDistinguisher params T s₀) n =
-      PMF.pure (decide (s n = s₀ n)) := by
-  simp only [symBivarViewGame, symBivarReconstructDistinguisher, ProbComp.eval_pure]
-  have hfun :
-      (fun r : SymBivarRandomness (F n) (params n).threshold =>
-        PMF.pure (decide (reconstruct (params n) (T n)
-          (fun i => ((ofSecret (s n) r).rowPoly ((params n).point i)).eval 0) = s₀ n))) =
-        fun _ => PMF.pure (decide (s n = s₀ n)) := by
-    funext r
-    rw [eval_zero_ofSecret_eq_reconstruct (params n) hT (s n) r]
-  rw [hfun, PMF.bind_const]
-
 /-- **Threshold sharpness break (`= 1` advantage):** `symBivarReconstructDistinguisher` achieves
 exact advantage `1` whenever `(params n).threshold + 1 ≤ (T n).card` and `s₀ n ≠ s₁ n`. -/
 theorem advantage_symBivarReconstruct [∀ n, DecidableEq (F n)]
@@ -201,9 +188,11 @@ theorem advantage_symBivarReconstruct [∀ n, DecidableEq (F n)]
     Game.advantage
       (symBivarViewGame params T s₀ (symBivarReconstructDistinguisher params T s₀) n)
       (symBivarViewGame params T s₁ (symBivarReconstructDistinguisher params T s₀) n) = 1 := by
-  rw [symBivarViewGame_reconstruct_eq_pure params T s₀ s₀ hT,
-    symBivarViewGame_reconstruct_eq_pure params T s₀ s₁ hT,
-    decide_eq_true rfl, decide_eq_false hne.symm, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [symBivarViewGame, symBivarReconstructDistinguisher] with ⟨r, rfl⟩
+    simp [eval_zero_ofSecret_eq_reconstruct (params n) hT (s₀ n) r]
+  · supp_cases hb [symBivarViewGame, symBivarReconstructDistinguisher] with ⟨r, rfl⟩
+    simp [eval_zero_ofSecret_eq_reconstruct (params n) hT (s₁ n) r, hne.symm]
 
 end PrivacyGames
 
@@ -265,29 +254,24 @@ theorem bivarConsistency_succWithin {Resource : Type*}
     Game.SuccWithin (bivarConsistencyGame params H) Within (fun _ _ => 0) := by
   intro n _ A _
   classical
-  have hfalse : ∀ attempt, bivarConsistencyWin (params n) (H n) true attempt = false := by
-    rintro ⟨rows, target, claimedRow⟩
-    unfold bivarConsistencyWin
-    rw [decide_eq_false_iff_not]
-    rintro ⟨hdeg, hcons, hcheck, hagree, hfail⟩
-    have hgdeg : claimedRow.natDegree ≤ (params n).threshold := hcheck.resolve_left (by decide)
-    obtain ⟨P, hP, huniq⟩ := existsUnique_of_pairwiseConsistent (params n).threshold
-      ((params n).point_injective.injOn) (hH n) rows hdeg hcons
-    have hProw : P.rowPoly ((params n).point target) =
-        _root_.Lagrange.interpolate (H n) (params n).point
-          (fun i => (rows i).eval ((params n).point target)) :=
-      rowPoly_eq_lagrange_interpolate P ((params n).point_injective.injOn) (hH n) rows hP target
-    have hg_lt : claimedRow.degree < (H n).card :=
-      _root_.Polynomial.degree_le_natDegree.trans_lt
-        (WithBot.coe_lt_coe.mpr (lt_of_le_of_lt hgdeg (hH n)))
-    have hg_eq : P.rowPoly ((params n).point target) = claimedRow := by
-      rw [hProw, _root_.Lagrange.eq_interpolate ((params n).point_injective.injOn) hg_lt]
-      exact (_root_.Lagrange.interpolate_eq_of_values_eq_on _ _ hagree).symm
-    exact hfail ⟨P, ⟨hP, hg_eq⟩, fun Q hQ => huniq Q hQ.1⟩
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  change PMF.map (bivarConsistencyWin (params n) (H n) true) (ProbComp.eval (A n)) = PMF.pure false
-  rw [show bivarConsistencyWin (params n) (H n) true = Function.const _ false from funext hfalse,
-    PMF.map_const]
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [bivarConsistencyGame] with ⟨⟨rows, target, claimedRow⟩, _, rfl⟩
+  rw [bivarConsistencyWin, decide_eq_false_iff_not]
+  rintro ⟨hdeg, hcons, hcheck, hagree, hfail⟩
+  have hgdeg : claimedRow.natDegree ≤ (params n).threshold := hcheck.resolve_left (by decide)
+  obtain ⟨P, hP, huniq⟩ := existsUnique_of_pairwiseConsistent (params n).threshold
+    ((params n).point_injective.injOn) (hH n) rows hdeg hcons
+  have hProw : P.rowPoly ((params n).point target) =
+      _root_.Lagrange.interpolate (H n) (params n).point
+        (fun i => (rows i).eval ((params n).point target)) :=
+    rowPoly_eq_lagrange_interpolate P ((params n).point_injective.injOn) (hH n) rows hP target
+  have hg_lt : claimedRow.degree < (H n).card :=
+    _root_.Polynomial.degree_le_natDegree.trans_lt
+      (WithBot.coe_lt_coe.mpr (lt_of_le_of_lt hgdeg (hH n)))
+  have hg_eq : P.rowPoly ((params n).point target) = claimedRow := by
+    rw [hProw, _root_.Lagrange.eq_interpolate ((params n).point_injective.injOn) hg_lt]
+    exact (_root_.Lagrange.interpolate_eq_of_values_eq_on _ _ hagree).symm
+  exact hfail ⟨P, ⟨hP, hg_eq⟩, fun Q hQ => huniq Q hQ.1⟩
 
 /-- Consistency game with the degree-`≤ t` check on `attempt.claimedRow` omitted. -/
 @[expose] noncomputable def bivarUncheckedDegreeGame (params : ∀ n, Params (F n) (Party n))
@@ -311,21 +295,15 @@ theorem succProbability_bivarUncheckedDegree
     Game.succProbability
       (bivarUncheckedDegreeGame params H (bivarUncheckedDegreeAttacker params H k) n) = 1 := by
   classical
-  have heval_true :
-      bivarConsistencyWin (params n) (H n) false
-        ⟨0, k n, _root_.Lagrange.nodal (H n) (params n).point⟩ = true := by
-    unfold bivarConsistencyWin
-    rw [decide_eq_true_iff]
-    refine ⟨fun _ _ => by simp, fun _ _ _ _ => by simp, Or.inl rfl, ?_, ?_⟩
-    · intro i hi
-      simp [_root_.Lagrange.eval_nodal_at_node hi]
-    · rintro ⟨P, ⟨_, hProw⟩, _⟩
-      have hdeg := P.natDegree_rowPoly_le ((params n).point (k n))
-      rw [hProw, _root_.Lagrange.natDegree_nodal] at hdeg
-      omega
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [bivarUncheckedDegreeGame, bivarUncheckedDegreeAttacker]
-  rw [ProbComp.eval_pure, PMF.pure_map, heval_true]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [bivarUncheckedDegreeGame, bivarUncheckedDegreeAttacker] with rfl
+  rw [bivarConsistencyWin, decide_eq_true_iff]
+  refine ⟨fun _ _ => by simp, fun _ _ _ _ => by simp, Or.inl rfl,
+    fun i hi => by simp [_root_.Lagrange.eval_nodal_at_node hi], ?_⟩
+  rintro ⟨P, ⟨_, hProw⟩, _⟩
+  have hdeg := P.natDegree_rowPoly_le ((params n).point (k n))
+  rw [hProw, _root_.Lagrange.natDegree_nodal] at hdeg
+  omega
 
 /-- Adversary outputting two symmetric bivariate polynomials to test global binding on `H`. -/
 abbrev BivarEquivocationAdversary (params : ∀ n, Params (F n) (Party n)) :=
@@ -357,23 +335,16 @@ theorem bivarGlobalBinding_succWithin {Resource : Type*}
     Game.SuccWithin (bivarEquivocationGame params H) Within (fun _ _ => 0) := by
   intro n _ A _
   classical
-  have hfalse : ∀ P₁₂, bivarEquivocationWin (params n) (H n) P₁₂ = false := by
-    rintro ⟨P₁, P₂⟩
-    unfold bivarEquivocationWin
-    rw [decide_eq_false_iff_not]
-    rintro ⟨hagree, hne⟩
-    obtain ⟨P, _, huniq⟩ := existsUnique_of_pairwiseConsistent (params n).threshold
-      ((params n).point_injective.injOn) (hH n)
-      (fun i => P₁.rowPoly ((params n).point i))
-      (fun i _ => P₁.natDegree_rowPoly_le _)
-      (fun i _ j _ => P₁.pairwise_consistent _ _)
-    have h1 : P₁ = P := huniq P₁ fun _ _ => rfl
-    have h2 : P₂ = P := huniq P₂ fun i hi => (hagree i hi).symm
-    exact hne (by rw [h1, h2])
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  change PMF.map (bivarEquivocationWin (params n) (H n)) (ProbComp.eval (A n)) = PMF.pure false
-  rw [show bivarEquivocationWin (params n) (H n) = Function.const _ false from funext hfalse,
-    PMF.map_const]
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [bivarEquivocationGame] with ⟨⟨P₁, P₂⟩, _, rfl⟩
+  rw [bivarEquivocationWin, decide_eq_false_iff_not]
+  rintro ⟨hagree, hne⟩
+  obtain ⟨P, _, huniq⟩ := existsUnique_of_pairwiseConsistent (params n).threshold
+    ((params n).point_injective.injOn) (hH n)
+    (fun i => P₁.rowPoly ((params n).point i))
+    (fun i _ => P₁.natDegree_rowPoly_le _)
+    (fun i _ j _ => P₁.pairwise_consistent _ _)
+  exact hne (by rw [huniq P₁ fun _ _ => rfl, huniq P₂ fun i hi => (hagree i hi).symm])
 
 /-- Explicit small-set equivocation attacker returning `(0, vanishSym (params n) (H n))`. -/
 @[expose] noncomputable def bivarSmallSetEquivocationAttacker (params : ∀ n, Params (F n) (Party n))
@@ -389,17 +360,12 @@ theorem succProbability_bivarEquivocation_smallSet
     Game.succProbability
       (bivarEquivocationGame params H (bivarSmallSetEquivocationAttacker params H) n) = 1 := by
   classical
-  have heval_true :
-      bivarEquivocationWin (params n) (H n) (0, vanishSym (params n) (H n)) = true := by
-    unfold bivarEquivocationWin
-    rw [decide_eq_true_iff]
-    refine ⟨fun i hi => ?_, ?_⟩
-    · rw [rowPoly_zero, rowPoly_vanishSym (params n) hH hi]
-    · rw [secret_zero, secret_vanishSym]
-      exact zero_ne_one
-  rw [Game.succProbability_eq_one_iff]
-  dsimp only [bivarEquivocationGame, bivarSmallSetEquivocationAttacker]
-  rw [ProbComp.eval_pure, PMF.pure_map, heval_true]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [bivarEquivocationGame, bivarSmallSetEquivocationAttacker] with rfl
+  rw [bivarEquivocationWin, decide_eq_true_iff]
+  refine ⟨fun i hi => by rw [rowPoly_zero, rowPoly_vanishSym (params n) hH hi], ?_⟩
+  rw [secret_zero, secret_vanishSym]
+  exact zero_ne_one
 
 end ConsistencyGames
 

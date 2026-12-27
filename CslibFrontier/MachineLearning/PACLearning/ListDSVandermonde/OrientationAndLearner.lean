@@ -16,30 +16,33 @@ import Mathlib.Tactic.Positivity
 /-!
 # Deterministic `L`-List One-Inclusion Orientations and Optimal Learners
 
-Combines the sharp `L`-list one-inclusion hypergraph excess bound (`listOneInclusionExcess_le`),
-the capacitated bipartite subgraph theorem
-(`Cslib.Algorithms.Lean.MaxFlow.exists_capacitated_subgraph_iff`), and Tychonoff
-compactness on `V → Finset W` to resolve the multiclass and `L`-list one-inclusion hypergraph
-orientation conjecture ([DanielyShalevShwartz2014]; [BrukhimCarmonDinurMoranYehudayoff2022];
-Charikar and Pabst 2023) over arbitrary (possibly uncountable) domains and label spaces.
+Original library construction combining the sharp `L`-list one-inclusion hypergraph excess bound
+(`listOneInclusionExcess_le`), the capacitated bipartite subgraph theorem
+(`Cslib.Algorithms.Lean.MaxFlow.exists_capacitated_subgraph_iff`), and Tychonoff compactness on
+`V → Finset W` to resolve the multiclass and `L`-list one-inclusion hypergraph orientation
+conjecture ([DanielyShalevShwartz2014]; [BrukhimCarmonDinurMoranYehudayoff2022];
+[CharikarPabbaraju2023]) over arbitrary (possibly uncountable) domains and label spaces.
 
 ## Main results
 
-- `exists_finite_listOneInclusionOrientation` (**Theorem 5**): every finite `C : Finset (ι → β)`
-  with `HasListDSDimLe L d (↑C)` (`L ≥ 1`) admits a deterministic `L`-list orientation with
-  maximum out-degree at most `d`.
-- `exists_transfinite_listOneInclusionOrientation` (**Theorem 6**): Tychonoff compactness lifts
-  Theorem 5 to arbitrary (possibly uncountable) `α`, `β`, and `C : ConceptClass α β`.
-- `exists_listOneInclusionLearner_leaveOneOut` (**Theorem 7**): deterministic sample-consistent
-  `L`-list learner incurring at most `d` leave-one-out mistakes on every `(m + 1)`-tuple.
-- `exists_listOneInclusionLearner_expectedError_le` (**Corollary 8**): deterministic `L`-list
-  learner achieving expected `L`-list error at most `d / (m + 1)` on every discrete probability
-  distribution `p : PMF α`.
+- `exists_finite_listOneInclusionOrientation`: every finite `C : Finset (ι → β)` with
+  `HasListDSDimLe L d (↑C)` (`L ≥ 1`) admits a deterministic `L`-list orientation with maximum
+  out-degree at most `d`.
+- `exists_transfinite_listOneInclusionOrientation`: Tychonoff compactness lifts
+  `exists_finite_listOneInclusionOrientation` to arbitrary (possibly uncountable) `α`, `β`, and
+  `C : ConceptClass α β`.
+- `exists_listOneInclusionLearner_leaveOneOut`: deterministic sample-consistent `L`-list learner
+  incurring at most `d` leave-one-out mistakes on every `(m + 1)`-tuple.
+- `exists_listOneInclusionLearner_expectedError_le`: deterministic `L`-list learner achieving
+  expected `L`-list error at most `d / (m + 1)` on every discrete probability distribution
+  `p : PMF α`.
 
 ## References
 
 * [N. Brukhim, D. Carmon, I. Dinur, S. Moran, A. Yehudayoff, *A Characterization of Multiclass
   Learnability*][BrukhimCarmonDinurMoranYehudayoff2022]
+* [M. Charikar, C. Pabbaraju, *A Characterization of List
+  Learnability*][CharikarPabbaraju2023]
 * [A. Daniely, S. Shalev-Shwartz, *Optimal Learners for Multiclass
   Problems*][DanielyShalevShwartz2014]
 * [D. Haussler, N. Littlestone, M. K. Warmuth, *Predicting `{0, 1}`-Functions on Randomly Drawn
@@ -180,9 +183,9 @@ private theorem orientation_hall_condition {ι β : Type*} [Fintype ι] [Decidab
   set S_min := ∑ e : E, min L (U.filter fun v => (e, v) ∈ G).card
   omega
 
-/-- **Theorem 5 (Exact Finite Deterministic `L`-List One-Inclusion Orientation):** Every finite
-class `C : Finset (ι → β)` with `HasListDSDimLe L d (↑C)` (`L ≥ 1`) admits a deterministic
-`L`-list orientation of its one-inclusion hypergraph with maximum out-degree at most `d`. -/
+/-- **Exact Finite Deterministic `L`-List One-Inclusion Orientation:** Every finite class
+`C : Finset (ι → β)` with `HasListDSDimLe L d (↑C)` (`L ≥ 1`) admits a deterministic `L`-list
+orientation of its one-inclusion hypergraph with maximum out-degree at most `d`. -/
 theorem exists_finite_listOneInclusionOrientation {ι β : Type*} [Fintype ι] [DecidableEq β]
     {L d : ℕ} (hL : 1 ≤ L)
     (C : Finset (ι → β)) (hC : HasListDSDimLe L d (↑C : ConceptClass ι β)) :
@@ -280,8 +283,8 @@ private theorem compact_orientation_closed_nonempty {α β : Type*} [DecidableEq
       rcases Finset.mem_filter.mp hvF with ⟨_, hdrop, hxI⟩
       simpa only [hdrop] using (Finset.mem_filter.mp hxI).2).trans (hϕcard x u)
 
-/-- **Theorem 6 (Transfinite `L`-List One-Inclusion Orientation via Tychonoff Compactness):**
-For arbitrary (possibly uncountable) domain `α` and label space `β`, `L ≥ 1`, any concept class
+/-- **Transfinite `L`-List One-Inclusion Orientation via Tychonoff Compactness:** For arbitrary
+(possibly uncountable) domain `α` and label space `β`, `L ≥ 1`, any concept class
 `C : ConceptClass α β` with `HasListDSDimLe L d C`, and any finite `W : Finset α`, there exists a
 deterministic `L`-list orientation on `W` incurring at most `d` leave-one-out mistakes on every
 `c ∈ C`. -/
@@ -382,11 +385,10 @@ private theorem orientToLearner_apply_unseen {α β : Type*} [DecidableEq α] {m
     · rcases Finset.mem_image.mp hImg with ⟨j, _, hj⟩
       exact (hy ⟨j, hj⟩).elim
 
-/-- **Theorem 7 (Optimal Deterministic `L`-List One-Inclusion Learner):** For arbitrary `α, β`,
-`L ≥ 1`, `C : ConceptClass α β` with `HasListDSDimLe L d C`, and any sample size `m : ℕ`, there
-exists a deterministic `L`-list learner `A` that is consistent on every realizable `m`-sample and
-incurs at most `d` leave-one-out mistakes on every `(m + 1)`-tuple of instances (including
-repetitions). -/
+/-- **Optimal Deterministic `L`-List One-Inclusion Learner:** For arbitrary `α, β`, `L ≥ 1`,
+`C : ConceptClass α β` with `HasListDSDimLe L d C`, and any sample size `m : ℕ`, there exists a
+deterministic `L`-list learner `A` that is consistent on every realizable `m`-sample and incurs
+at most `d` leave-one-out mistakes on every `(m + 1)`-tuple of instances (including repetitions). -/
 theorem exists_listOneInclusionLearner_leaveOneOut {α β : Type*} [DecidableEq β]
     {L d : ℕ} (hL : 1 ≤ L) (C : ConceptClass α β) (hC : HasListDSDimLe L d C) (m : ℕ) :
     ∃ A : LabeledSample α β m → α → Finset β,
@@ -428,10 +430,10 @@ theorem exists_listOneInclusionLearner_leaveOneOut {α β : Type*} [DecidableEq 
       orientToLearner_apply_unseen ϕ c x k (huniq k hk) ▸ (Finset.mem_filter.mp hk).2⟩).trans
     (hϕout W c hcC)
 
-/-- **Corollary 8 (Exact Expected `L`-List Error Upper Bound `≤ d / (m + 1)`):** For arbitrary
-`α, β`, `L ≥ 1`, `C : ConceptClass α β` with `HasListDSDimLe L d C`, and any sample size `m : ℕ`,
-there exists a deterministic `L`-list learner `A` whose expected `L`-list error is at most
-`d / (m + 1)` for every target `c ∈ C` and every discrete probability distribution `p : PMF α`. -/
+/-- **Exact Expected `L`-List Error Upper Bound `≤ d / (m + 1)`:** For arbitrary `α, β`, `L ≥ 1`,
+`C : ConceptClass α β` with `HasListDSDimLe L d C`, and any sample size `m : ℕ`, there exists a
+deterministic `L`-list learner `A` whose expected `L`-list error is at most `d / (m + 1)` for
+every target `c ∈ C` and every discrete probability distribution `p : PMF α`. -/
 theorem exists_listOneInclusionLearner_expectedError_le {α β : Type*}
     {L d : ℕ} (hL : 1 ≤ L) (C : ConceptClass α β) (hC : HasListDSDimLe L d C) (m : ℕ) :
     ∃ A : LabeledSample α β m → α → Finset β,

@@ -24,7 +24,7 @@ import CslibFrontier.Crypto.Computational.RLWE.SearchToDecision.Encoding
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -404,9 +404,8 @@ theorem eval_keyGen (κ : ℕ) :
       return (encodeCiphertext (keyGenDet (F.η κ) (decodePolyResidues (F.d κ) (F.q κ) s)
         (decodePolyResidues (F.d κ) (F.q κ) aL) (decodePolyResidues (F.d κ) (F.q κ) e)),
         encList encNat s) := by
-  unfold keyGen
-  simp only [pmf_norm, eval_samplePKWord]
-  pmf_swap
+  simp only [keyGen, rhl_inline, eval_samplePKWord]
+  rhl_swap left aL to_front
 
 /-- Encryption under an encoded public key is `encryptDet` applied to the sampled polynomials. -/
 theorem eval_encrypt (κ : ℕ) (pk : Ciphertext (F.d κ) (F.q κ)) (msg : List Bool) :
@@ -527,17 +526,10 @@ private theorem idealPk_eq (κ : ℕ) (hcop : Nat.Coprime (F.η κ) (F.q κ)) :
   rw [idealPk, ModuleLWE.realEnsemble, ModuleLWE.sampleLaw, secretLaw, pkErrorLaw, rankOneLaw,
     rankOneLaw]
   unfold idealPKWord
-  simp only [pmf_norm, Function.comp_def, scaleShiftWord_nil_encodeSample]
-  rw [PMF.bind_comm]
+  simp only [PMF.map, rhl_inline, scaleShiftWord_nil_encodeSample]
+  rhl_swap left a to_front
   symm
-  trans (PMF.uniformOfFintype (Matrix (Fin 1) (Fin 1) (Fin (F.d κ) → ZMod (F.q κ)))).bind fun A =>
-      (ProbComp.eval (F.sampleS κ)).bind fun s => (ProbComp.eval (F.sampleEPk κ)).bind fun e =>
-        PMF.pure (ModuleLWE.encodeSample
-          ((F.η κ : ZMod (F.q κ)) • A,
-            (F.η κ : ZMod (F.q κ)) • ModuleLWE.sample A
-              (fun _ => (decodePolyResidues (F.d κ) (F.q κ) s).coeffs)
-              (fun _ => (decodePolyResidues (F.d κ) (F.q κ) e).coeffs)))
-  · pmf_swap
+  rhl_swap left A to_front
   relabel_uniform ((matPolyEquiv (F.d κ) (F.q κ)).trans (MulAction.toPerm u))
   refine congrArg _ (funext fun s => congrArg _ (funext fun e => congrArg PMF.pure ?_))
   rw [encodeSample_one]
@@ -614,20 +606,10 @@ private theorem realCt_eq (κ : ℕ) (hcop : Nat.Coprime (F.η κ) (F.q κ)) :
   let u := ZMod.unitOfCoprime (F.η κ) hcop
   rw [realCt, uniformEnsemble_one, ModuleLWE.realEnsemble, ModuleLWE.sampleLaw, ephemLaw,
     encErrorLaw, rankOneLaw]
-  simp only [pmf_norm, Function.comp_def, F.eval_encrypt, Decoder.decode_enc,
+  simp only [PMF.map, rhl_inline, F.eval_encrypt, Decoder.decode_enc,
     decodePolyResidues_nil, scaleShiftWord_nil_encodeSample]
   symm
-  trans (PMF.uniformOfFintype (Matrix (Fin 2) (Fin 1) (Fin (F.d κ) → ZMod (F.q κ)))).bind fun A =>
-      (ProbComp.eval (F.sampleU κ)).bind fun u' =>
-        (ProbComp.eval (F.sampleE0 κ)).bind fun e₀ =>
-          (ProbComp.eval (F.sampleE1 κ)).bind fun e₁ =>
-            PMF.pure (reframeTwoWord (F.d κ) (F.q κ) (ModuleLWE.encodeSample
-              ((F.η κ : ZMod (F.q κ)) • A,
-                (F.η κ : ZMod (F.q κ)) • ModuleLWE.sample A
-                  (fun _ => (decodePolyResidues (F.d κ) (F.q κ) u').coeffs)
-                  ![(decodePolyResidues (F.d κ) (F.q κ) e₀).coeffs,
-                    (decodePolyResidues (F.d κ) (F.q κ) e₁).coeffs])))
-  · pmf_swap
+  rhl_swap left A to_front
   relabel_uniform ((matTwoEquiv (F.d κ) (F.q κ)).trans
     ((MulAction.toPerm u).prodCongr (MulAction.toPerm u)))
   refine congrArg _ (funext fun u' =>
@@ -718,10 +700,10 @@ private theorem publicKeyGame_realCt (adversary : Encryption.AdversaryOf (List B
       Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
         F.encrypt adversary bit κ := by
   simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, realCt, uniformEnsemble_one,
-    pmf_norm, Function.comp_def, hybridAdversary, hybridEncrypt, splitWord_encProd, ↓reduceIte]
+    rhl_inline, hybridAdversary, hybridEncrypt, splitWord_encProd, ↓reduceIte]
   refine congrArg _ (funext fun p => ?_)
-  pmf_swap
-  rename_i choice
+  rhl_swap left choice to_front
+  refine congrArg _ (funext fun choice => ?_)
   rw [← F.encrypt_map_shiftWord κ ⟨p.1, p.2⟩ (if bit then choice.msg₁ else choice.msg₀),
     PMF.bind_map]
   rfl
@@ -926,8 +908,8 @@ theorem indCPAOf_withAuxKey_of_keyIndistinguishable {F : Family}
         Encryption.publicKeyGame (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ)
           F.encrypt folded bit κ := by
     simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, samplePair, folded,
-      encryptWithAuxKey, pmf_norm, Decoder.decode_enc, ↓reduceIte]
-    pmf_swap
+      encryptWithAuxKey, rhl_inline, Decoder.decode_enc, ↓reduceIte]
+    rhl_swap right aux to_front
   have h₁ := hkey_ind _ (Encryption.isPPT_keyDistinguisher
     (isPPTOn_encryptWithAuxKey hd hq hη hU hE0 hE1) hadversary)
   have h₂ := F.uniformPK_advantage_negligible hd hq hη hcop henc folded hfolded

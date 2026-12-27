@@ -93,6 +93,9 @@ branch.
 * `Cslib.DataStructure.Memory.FramedTriple.iterate_state_potential`: bounded iteration amortized
   by a potential `Φ k a t` of the step index, loop value and state, for a total of
   `Φ 0 a₀ s + B * n`; each step's postcondition bounds its cost by the potential drop.
+* `Cslib.DataStructure.Memory.FramedTriple.iterate_with_potential`: bounded iteration combining a
+  worst-case step bound `c` (total `c * n`) with a telescoped potential bound retaining the final
+  potential `Φ n a t`.
 * `Cslib.DataStructure.Memory.FramedTriple.iterate_potential`: the same with a potential `Φ` of the
   step index only, for a total of `Φ 0 + B * n`.
 * `Cslib.DataStructure.Memory.FramedTriple.call`, `Cslib.DataStructure.Memory.FramedTriple.call_eq`,
@@ -257,6 +260,40 @@ theorem iterate_state_potential {δ σ : Type} {body : δ × σ → Prog σ}
       exact ⟨hs, hv, by omega, hm', hi', hm.trans hm'⟩)
     a₀ s ⟨h₀, Modifies.refl S s⟩
   exact ⟨hsafe, framedTriple_iff_realization.mpr ⟨hv, by omega, hm, hpost _ _ hi hm'⟩⟩
+
+/-- **Bounded iteration with a worst-case step bound and a residual potential.** As
+`FramedTriple.iterate`, each of the `n` steps meets a framed triple of worst-case cost `c` whose
+postcondition gives the next invariant together with
+`memoryCost (body (d, a)) t + Φ (k + 1) a' t' ≤ Φ k a t + B`. The loop meets `iterationSafe` and a
+framed triple of cost `c * n`, and `hpost` also receives the telescoped potential bound retaining
+the final potential `Φ n a t` (unlike `iterate_state_potential`, which drops it). -/
+theorem iterate_with_potential {δ σ : Type} {body : δ × σ → Prog σ}
+    {safe : ℕ → δ × σ → State → Prop} {d : δ} {n B : ℕ} {a₀ : σ} {Q : σ → State → Prop}
+    (Φ : ℕ → σ → State → ℕ) (inv : ℕ → σ → State → Prop) (h₀ : inv 0 a₀ s)
+    (hstep : ∀ k < n, ∀ a t, inv k a t → Memory.Modifies S s t →
+      safe w (d, a) t ∧ FramedTriple w t (body (d, a)) c S fun a' t' =>
+        inv (k + 1) a' t' ∧ memoryCost (body (d, a)) t + Φ (k + 1) a' t' ≤ Φ k a t + B)
+    (hpost : ∀ a t, inv n a t → Memory.Modifies S s t →
+      memoryCost (Realization.iterate body d n a₀) s + Φ n a t ≤ Φ 0 a₀ s + B * n → Q a t) :
+    iterationSafe body safe w d n a₀ s ∧
+      FramedTriple w s (Realization.iterate body d n a₀) (c * n) S Q := by
+  induction n generalizing a₀ s inv Φ Q with
+  | zero =>
+    refine ⟨trivial, FramedTriple.pure (hpost a₀ s h₀ (Modifies.refl S s) ?_)⟩
+    simp only [Realization.iterate, memoryCost_pure, Nat.mul_zero, Nat.add_zero, Nat.zero_add,
+      le_refl]
+  | succ n ih =>
+    obtain ⟨hs₁, hft₁⟩ := hstep 0 (Nat.zero_lt_succ n) a₀ s h₀ (Modifies.refl S s)
+    obtain ⟨a₁, s₁, hr₁, hst₁, heq₁, hm₁, hi₁, hpot₁⟩ := hft₁.exists_eq
+    obtain ⟨hs₂, hft₂⟩ := ih (fun k => Φ (k + 1)) (fun k => inv (k + 1)) hi₁
+      (fun k hk a t hi hm => hstep (k + 1) (Nat.succ_lt_succ hk) a t hi (hm₁.trans hm))
+      (fun a t hi hm (hpot₂ : memoryCost _ _ + Φ (n + 1) a t ≤ Φ (0 + 1) a₁ s₁ + B * n) =>
+        hpost a t hi (hm₁.trans hm) (by
+          rw [Realization.iterate, memoryCost_bind', hr₁, hst₁, Nat.mul_succ]
+          omega))
+    refine ⟨⟨hs₁, by rwa [hr₁, hst₁]⟩, ?_⟩
+    exact (heq₁.call_eq (k := fun a => Realization.iterate body d n a) Set.Subset.rfl hft₂).mono
+      (by rw [Nat.mul_succ, Nat.add_comm]) fun _ _ => id
 
 /-- **Bounded iteration amortized by a potential of the step index.** As
 `FramedTriple.iterate`, but step `k` meets a framed triple of some cost `c'` with

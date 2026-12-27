@@ -25,10 +25,11 @@ derivation to obtain exact rank `n` (with `n = 0` hitting `0 ≥ 1` at round `0`
 
 1. **Chvátal–Gomory round hierarchy (`InCGRound Γ r I`):** round `0` contains `Γ`, the `0-1` box
    axioms `Ineq.nonneg v` (`xᵥ ≥ 0`) and `Ineq.leOne v` (`-xᵥ ≥ -1`), and `0`; every round is
-   closed under nonnegative integer scaling (`c • I`), addition (`I + J`), and bound weakening
-   (`b ≤ I.bound`); and rounded division `I.div c` (`c > 0`, `∀ v, (c : ℤ) ∣ I.coeff v`) advances
-   from round `r` to round `r + 1`. Every `s`-line canonical `CuttingPlanes.IsProof Γ ls` embeds
-   into round `s` (`IsProof.inCGRound`).
+   closed under nonnegative integer scaling (`c • I`), addition (`I + J`), bound weakening
+   (`b ≤ I.bound`), and exact division `I.div c` (`c > 0`, `∀ v, (c : ℤ) ∣ I.coeff v`,
+   `(c : ℤ) ∣ I.bound`, i.e., nonnegative rational scaling without rounding); and rounded division
+   `I.div c` (`c > 0`, `∀ v, (c : ℤ) ∣ I.coeff v`) advances from round `r` to round `r + 1`. Every
+   `s`-line canonical `CuttingPlanes.IsProof Γ ls` embeds into round `s` (`IsProof.inCGRound`).
 2. **Scaled half-cube corner system (`halfCubeCornerSys n`):** the `2 ^ n` inequalities
    `cornerIneq a` (`∑ᵢ (if aᵢ then -2 else 2) xᵢ ≥ 1 - 2 |{i | aᵢ}|`) cutting off every Boolean
    corner `a : Fin n → Bool` while preserving every half-integral point with at least one `1/2`
@@ -75,7 +76,8 @@ open Finset
 - Round `0` contains hypotheses `I ∈ Γ`, Boolean box axioms `Ineq.nonneg v` and `Ineq.leOne v`, and
   `0`.
 - Every round `r` is closed under bound weakening (`b ≤ I.bound`), nonnegative scaling (`c • I`),
-  and addition (`I + J`).
+  addition (`I + J`), and exact division `I.div c` (`0 < c`, `∀ v, (c : ℤ) ∣ I.coeff v`,
+  `(c : ℤ) ∣ I.bound`, equivalently nonnegative rational scaling without rounding).
 - Round `r → r + 1` adds cumulative lifting (`lift`) and Chvátal–Gomory rounded division `I.div c`
   (`0 < c`, `∀ v, (c : ℤ) ∣ I.coeff v`). -/
 public inductive InCGRound {V : Type*} (Γ : Set (Ineq V)) : ℕ → Ineq V → Prop where
@@ -89,6 +91,8 @@ public inductive InCGRound {V : Type*} (Γ : Set (Ineq V)) : ℕ → Ineq V → 
   | smul {r : ℕ} {I : Ineq V} (c : ℕ) (h : InCGRound Γ r I) : InCGRound Γ r (c • I)
   | add {r : ℕ} {I J : Ineq V} (hI : InCGRound Γ r I) (hJ : InCGRound Γ r J) :
       InCGRound Γ r (I + J)
+  | exactDiv {r : ℕ} {I : Ineq V} (c : ℕ) (hc : 0 < c) (hdvd : ∀ v, (c : ℤ) ∣ I.coeff v)
+      (hb : (c : ℤ) ∣ I.bound) (h : InCGRound Γ r I) : InCGRound Γ r (I.div c)
   | div {r : ℕ} {I : Ineq V} (c : ℕ) (hc : 0 < c) (hdvd : ∀ v, (c : ℤ) ∣ I.coeff v)
       (h : InCGRound Γ r I) : InCGRound Γ (r + 1) (I.div c)
 
@@ -114,6 +118,7 @@ public theorem InCGRound.holds {V : Type*} {Γ : Set (Ineq V)} {r : ℕ} {I : In
     exact hb.trans ih
   | smul c _ ih => exact ih.nsmul c
   | add _ _ ih1 ih2 => exact ih1.add ih2
+  | exactDiv _ _ hdvd _ _ ih => exact ih.div hdvd
   | div _ _ hdvd _ ih => exact ih.div hdvd
 
 /-- Every line of a canonical `CuttingPlanes.IsProof Γ ls` lies in Chvátal–Gomory round
@@ -346,6 +351,23 @@ private theorem satHalf_add {n : ℕ} {I J : Ineq (Fin n)} {h : Fin n → Fin 3}
     Finset.sum_add_distrib] at h1 h2 ⊢
   omega
 
+private theorem evalTwo_eq_mul_div {n : ℕ} {I : Ineq (Fin n)} {c : ℕ}
+    (hdvd : ∀ i : Fin n, (c : ℤ) ∣ I.coeff i) (h : Fin n → Fin 3) :
+    evalTwo I h = (c : ℤ) * evalTwo (I.div c) h := by
+  rw [evalTwo, evalTwo, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [← mul_assoc, Ineq.coeff_div, Int.mul_ediv_cancel' (hdvd i)]
+
+private theorem satHalf_exactDiv {n : ℕ} {I : Ineq (Fin n)} {c : ℕ} (hc : 0 < c)
+    (hdvd : ∀ i : Fin n, (c : ℤ) ∣ I.coeff i) (hb : (c : ℤ) ∣ I.bound) {h : Fin n → Fin 3}
+    (h1 : satHalf I h) :
+    satHalf (I.div c) h := by
+  have hev := evalTwo_eq_mul_div hdvd h
+  have hbound : (c : ℤ) * (I.div c).bound = I.bound := by
+    rw [Ineq.bound_div, mul_neg, Int.mul_ediv_cancel' hb.neg_right, neg_neg]
+  unfold satHalf at h1 ⊢
+  exact le_of_mul_le_mul_left (by linarith) (Int.natCast_pos.2 hc)
+
 /-- Single-step half-integral survival across Chvátal–Gomory rounded division `I₀.div c`. -/
 private theorem satHalf_div_of_flip {n : ℕ} {I₀ : Ineq (Fin n)} {c : ℕ} (hc : 0 < c)
     (hdvd : ∀ i : Fin n, (c : ℤ) ∣ I₀.coeff i) {h : Fin n → Fin 3}
@@ -353,10 +375,7 @@ private theorem satHalf_div_of_flip {n : ℕ} {I₀ : Ineq (Fin n)} {c : ℕ} (h
     (hFlip : ∀ (i₀ : Fin n) (v : Fin 3),
       (h i₀ : ℕ) = 1 → (v : ℕ) ≠ 1 → satHalf I₀ (Function.update h i₀ v)) :
     satHalf (I₀.div c) h := by
-  have hev (h' : Fin n → Fin 3) : evalTwo I₀ h' = (c : ℤ) * evalTwo (I₀.div c) h' := by
-    rw [evalTwo, evalTwo, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [← mul_assoc, Ineq.coeff_div, Int.mul_ediv_cancel' (hdvd i)]
+  have hev := evalTwo_eq_mul_div hdvd
   by_cases hex : ∃ i₀ : Fin n, (h i₀ : ℕ) = 1 ∧ (I₀.div c).coeff i₀ ≠ 0
   · obtain ⟨i₀, hi1, hune⟩ := hex
     let v : Fin 3 := if 0 < (I₀.div c).coeff i₀ then 0 else 2
@@ -404,6 +423,7 @@ private theorem inCGRound_halfCube_satHalf {n r : ℕ} {I : Ineq (Fin n)}
   | weaken _ hb _ ih => exact fun h hh => satHalf_weaken hb (ih h hh)
   | smul c _ ih => exact fun h hh => satHalf_nsmul c (ih h hh)
   | add _ _ ih1 ih2 => exact fun h hh => satHalf_add (ih1 h hh) (ih2 h hh)
+  | exactDiv _ hc hdvd hb _ ih => exact fun h hh => satHalf_exactDiv hc hdvd hb (ih h hh)
   | div c hc hdvd _ ih =>
     intro h hh
     refine satHalf_div_of_flip hc hdvd (ih h (by omega)) fun i₀ v hi1 hv => ?_
@@ -450,6 +470,7 @@ private theorem inCGRound_zero_satHalf_of_hyp {n : ℕ} {Γ : Set (Ineq (Fin n))
   | weaken _ hb _ ih => exact satHalf_weaken hb (ih hr)
   | smul c _ ih => exact satHalf_nsmul c (ih hr)
   | add _ _ ih1 ih2 => exact satHalf_add (ih1 hr) (ih2 hr)
+  | exactDiv _ hc hdvd hb _ ih => exact satHalf_exactDiv hc hdvd hb (ih hr)
   | lift _ | div _ _ _ _ _ => cases hr
 
 /-- For every `k : ℕ`, the exponential-weight two-variable inequality

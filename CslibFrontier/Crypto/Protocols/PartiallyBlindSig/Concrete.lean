@@ -10,10 +10,10 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.PartiallyBlindSig
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Support
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security Bounds and Sharpness Attacks for Abe–Okamoto Partially Blind Signatures
@@ -196,34 +196,6 @@ private theorem verify_sessionDist_support {G M : Type*} {q : ℕ} [NeZero q]
   rcases (PMF.mem_support_map_iff _ _ _).mp ho with ⟨bc, -, rfl⟩
   exact verify_userOutcome H g (sk • g) z m _ _ (viewValid_honest g z sk sc) bc
 
-/-- In `partialBlindnessGame`, `infoMismatchAttack` always obtains `sig₀` under `(z₀, m₀)` and
-outputs `true` with probability `1`; in `partialBlindnessSwappedGame`, if no `z₁`-valid signature
-on `m₀` also verifies under `z₀`, it outputs `false` with probability `1`. -/
-private theorem partialBlindnessGame_infoMismatchAttack_eq
-    {G M : ℕ → Type*} {q : ℕ → ℕ} [∀ κ, NeZero (q κ)]
-    [∀ κ, AddCommGroup (G κ)] [∀ κ, Module (ZMod (q κ)) (G κ)]
-    (H : ∀ κ, G κ → G κ → G κ → M κ → ZMod (q κ)) (g : ∀ κ, G κ)
-    (sk : ∀ κ, ZMod (q κ)) (sc₀ sc₁ : ∀ κ, SignerCoins (q κ))
-    (z₀ z₁ : ∀ κ, G κ) (m₀ m₁ : ∀ κ, M κ) (κ : ℕ)
-    (hsep : ∀ sig : Signature (q κ),
-      verify (H κ) (g κ) (sk κ • g κ) (z₁ κ) (m₀ κ) sig →
-      ¬ verify (H κ) (g κ) (sk κ • g κ) (z₀ κ) (m₀ κ) sig) :
-    partialBlindnessGame H g (fun κ => sk κ • g κ)
-        (infoMismatchAttack H g sk sc₀ sc₁ z₀ z₁ m₀ m₁) κ = PMF.pure true ∧
-      partialBlindnessSwappedGame H g (fun κ => sk κ • g κ)
-        (infoMismatchAttack H g sk sc₀ sc₁ z₀ z₁ m₀ m₁) κ = PMF.pure false := by
-  constructor
-  · simp only [partialBlindnessGame, twoSessionDist, infoMismatchAttack, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun o₀ ho₀ => ?_
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ =>
-      congrArg PMF.pure (decide_eq_true
-        (verify_sessionDist_support (H κ) (g κ) (z₀ κ) (sk κ) (sc₀ κ) (m₀ κ) ho₀))
-  · simp only [partialBlindnessSwappedGame, twoSessionDistSwapped, infoMismatchAttack, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun o₀ _ => ?_
-    exact Probability.PMF.bind_eq_pure_of_forall_mem_support fun o₁ ho₁ =>
-      congrArg PMF.pure (decide_eq_false (hsep _
-        (verify_sessionDist_support (H κ) (g κ) (z₁ κ) (sk κ) (sc₁ κ) (m₀ κ) ho₁)))
-
 /-- Exact advantage-`1` info-mismatch linking attack: whenever `(z₀ κ, z₁ κ)` separate verification
 on `m₀ κ`, even honest signing attains distinguishing advantage `1` in `partialBlindnessGame`. -/
 theorem advantage_partialBlindnessGame_infoMismatchAttack
@@ -240,9 +212,15 @@ theorem advantage_partialBlindnessGame_infoMismatchAttack
         (infoMismatchAttack H g sk sc₀ sc₁ z₀ z₁ m₀ m₁) κ)
       (partialBlindnessSwappedGame H g (fun κ => sk κ • g κ)
         (infoMismatchAttack H g sk sc₀ sc₁ z₀ z₁ m₀ m₁) κ) = 1 := by
-  obtain ⟨ht, hf⟩ :=
-    partialBlindnessGame_infoMismatchAttack_eq H g sk sc₀ sc₁ z₀ z₁ m₀ m₁ κ hsep
-  rw [ht, hf, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [partialBlindnessGame, twoSessionDist, infoMismatchAttack]
+      with ⟨_, ⟨o₀, ho₀, _, _, rfl⟩, rfl⟩
+    exact decide_eq_true
+      (verify_sessionDist_support (H κ) (g κ) (z₀ κ) (sk κ) (sc₀ κ) (m₀ κ) ho₀)
+  · supp_cases hb [partialBlindnessSwappedGame, twoSessionDistSwapped, infoMismatchAttack]
+      with ⟨_, ⟨_, _, o₁, ho₁, rfl⟩, rfl⟩
+    exact decide_eq_false (hsep _
+      (verify_sessionDist_support (H κ) (g κ) (z₁ κ) (sk κ) (sc₁ κ) (m₀ κ) ho₁))
 
 end PartialBlindnessConcrete
 
@@ -293,9 +271,8 @@ theorem sessionVerifyFailure_succWithin
       ∀ e, ViewValid (g κ) (pk κ) (adv.z κ) (adv.cm κ) e (adv.S κ e)) :
     Game.SuccWithin (sessionVerifyFailureGame H g pk) Within (fun _ _ => 0) := by
   intro κ r adv hW
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  rw [sessionVerifyFailureGame, sessionDist, PMF.map_comp, Probability.PMF.map_eq_pure_iff]
-  intro bc _
+  refine (Game.succProbability_eq_zero_of_support fun b hb => ?_).le
+  supp_cases hb [sessionVerifyFailureGame, sessionDist] with ⟨_, ⟨bc, rfl⟩, rfl⟩
   simp [verify_userOutcome (H κ) (g κ) (pk κ) (adv.z κ) (adv.m κ) (adv.cm κ) (adv.S κ)
     (hValid κ r adv hW) bc]
 
@@ -309,21 +286,19 @@ preserving `commitA_eq` and `commitB_eq` under `pk = sk • g` while violating `
   cm _ := ⟨0, 0⟩
   S κ e := ⟨-(e + 1) * sk κ, e + 1, 0, 0⟩
 
-/-- For every hash oracle `H`, group element `g`, secret scalar `sk`, tag `z`, and message `m`,
-`invalidChalSplitAttack` satisfies `reconCommit = blindCommit` identically while shifting the
-reconstructed challenge by `+ 1`, causing verification failure with probability `1` whenever
-`(1 : ZMod (q κ)) ≠ 0`. -/
-private theorem sessionVerifyFailureGame_invalidChalSplitAttack_eq_pure_true
+/-- Exact probability-`1` session verification failure for `invalidChalSplitAttack` across any hash
+oracle `H` whenever `(1 : ZMod (q κ)) ≠ 0`. -/
+theorem succProbability_sessionVerifyFailureGame_invalidChalSplitAttack
     {G M : ℕ → Type*} {q : ℕ → ℕ} [∀ κ, NeZero (q κ)]
     [∀ κ, AddCommGroup (G κ)] [∀ κ, Module (ZMod (q κ)) (G κ)]
     (H : ∀ κ, G κ → G κ → G κ → M κ → ZMod (q κ)) (g : ∀ κ, G κ)
     (sk : ∀ κ, ZMod (q κ)) (z : ∀ κ, G κ) (m : ∀ κ, M κ) (κ : ℕ)
     (hone : (1 : ZMod (q κ)) ≠ 0) :
-    sessionVerifyFailureGame H g (fun κ => sk κ • g κ)
-      (invalidChalSplitAttack q sk z m) κ = PMF.pure true := by
-  rw [sessionVerifyFailureGame, sessionDist, PMF.map_comp, Probability.PMF.map_eq_pure_iff]
-  intro bc _
-  simp only [Function.comp_def, Bool.not_eq_true', decide_eq_false_iff_not]
+    Game.succProbability (sessionVerifyFailureGame H g (fun κ => sk κ • g κ)
+      (invalidChalSplitAttack q sk z m) κ) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [sessionVerifyFailureGame, sessionDist] with ⟨_, ⟨bc, rfl⟩, rfl⟩
+  rw [Bool.not_eq_true', decide_eq_false_iff_not]
   dsimp only [invalidChalSplitAttack]
   have hrec : reconCommit (g κ) (sk κ • g κ) (z κ)
       (userOutcome (H κ) (g κ) (sk κ • g κ) (z κ) (m κ) ⟨0, 0⟩
@@ -346,19 +321,6 @@ private theorem sessionVerifyFailureGame_invalidChalSplitAttack_eq_pure_true
       = (hval - bc.t₂ - bc.t₄ + 1 + bc.t₂ + (0 + bc.t₄)) - hval := by ring
     _ = hval - hval := by rw [heq]
     _ = 0 := sub_self hval)
-
-/-- Exact probability-`1` session verification failure for `invalidChalSplitAttack` across any hash
-oracle `H` whenever `(1 : ZMod (q κ)) ≠ 0`. -/
-theorem succProbability_sessionVerifyFailureGame_invalidChalSplitAttack
-    {G M : ℕ → Type*} {q : ℕ → ℕ} [∀ κ, NeZero (q κ)]
-    [∀ κ, AddCommGroup (G κ)] [∀ κ, Module (ZMod (q κ)) (G κ)]
-    (H : ∀ κ, G κ → G κ → G κ → M κ → ZMod (q κ)) (g : ∀ κ, G κ)
-    (sk : ∀ κ, ZMod (q κ)) (z : ∀ κ, G κ) (m : ∀ κ, M κ) (κ : ℕ)
-    (hone : (1 : ZMod (q κ)) ≠ 0) :
-    Game.succProbability (sessionVerifyFailureGame H g (fun κ => sk κ • g κ)
-      (invalidChalSplitAttack q sk z m) κ) = 1 :=
-  Game.succProbability_eq_one_iff.mpr
-    (sessionVerifyFailureGame_invalidChalSplitAttack_eq_pure_true H g sk z m κ hone)
 
 end SessionVerificationSoundness
 
@@ -522,21 +484,6 @@ requiring no discrete logarithm of `pk κ`. -/
     ForkAdversary q where
   fork κ := PMF.pure (⟨0, 0, d κ, 0⟩, ⟨0, 0, 0, 1⟩)
 
-/-- Whenever `z κ = d κ • g κ` and `(1 : ZMod (q κ)) ≠ 0`, `knownInfoTrapdoorFork q d` produces a
-valid OR-branch fork in `forkGame` with exact probability `1` for every `pk κ` (no primality of
-`q κ` required). -/
-private theorem forkGame_knownInfoTrapdoorFork_eq_pure_true
-    {G : ℕ → Type*} {q : ℕ → ℕ}
-    [∀ κ, AddCommGroup (G κ)] [∀ κ, Module (ZMod (q κ)) (G κ)]
-    (g pk z : ∀ κ, G κ) (d : ∀ κ, ZMod (q κ)) {κ : ℕ}
-    (hone : (1 : ZMod (q κ)) ≠ 0) (hz : z κ = d κ • g κ) :
-    forkGame g pk z (knownInfoTrapdoorFork q d) κ = PMF.pure true := by
-  have hne : (0 : ZMod (q κ)) ≠ 1 := hone.symm
-  have hrecon : reconCommit (g κ) (pk κ) (z κ) (⟨0, 0, d κ, 0⟩ : Signature (q κ)) =
-      reconCommit (g κ) (pk κ) (z κ) (⟨0, 0, 0, 1⟩ : Signature (q κ)) := by
-    ext <;> simp [reconCommit, hz]
-  simp [forkGame, knownInfoTrapdoorFork, hrecon, hne]
-
 /-- Exact probability-`1` trapdoor-info fork success in `forkGame` whenever `(1 : ZMod (q κ)) ≠ 0`
 and `z κ = d κ • g κ`. -/
 theorem succProbability_forkGame_knownInfoTrapdoorFork
@@ -544,22 +491,12 @@ theorem succProbability_forkGame_knownInfoTrapdoorFork
     [∀ κ, AddCommGroup (G κ)] [∀ κ, Module (ZMod (q κ)) (G κ)]
     (g pk z : ∀ κ, G κ) (d : ∀ κ, ZMod (q κ)) {κ : ℕ}
     (hone : (1 : ZMod (q κ)) ≠ 0) (hz : z κ = d κ • g κ) :
-    Game.succProbability (forkGame g pk z (knownInfoTrapdoorFork q d) κ) = 1 :=
-  Game.succProbability_eq_one_iff.mpr
-    (forkGame_knownInfoTrapdoorFork_eq_pure_true g pk z d hone hz)
-
-/-- Under `[∀ κ, Fact (q κ).Prime]` and `z κ = d κ • g κ`, `knownInfoTrapdoorFork q d` succeeds in
-`extractedZDlogGame` with probability `1` and `extractDlog` recovers `d κ`. -/
-private theorem extractedZDlogGame_knownInfoTrapdoorFork_eq_pure_true
-    {G : ℕ → Type*} {q : ℕ → ℕ} [∀ κ, Fact (q κ).Prime]
-    [∀ κ, AddCommGroup (G κ)] [∀ κ, Module (ZMod (q κ)) (G κ)]
-    (g z : ∀ κ, G κ) (d : ∀ κ, ZMod (q κ)) {κ : ℕ} (hz : z κ = d κ • g κ) :
-    extractedZDlogGame g z (knownInfoTrapdoorFork q d) κ = PMF.pure true ∧
-      extractDlog (d κ) (0 : ZMod (q κ)) 0 1 = d κ := by
-  have hne : (0 : ZMod (q κ)) ≠ 1 := zero_ne_one
-  have hex : extractDlog (d κ) (0 : ZMod (q κ)) 0 1 = d κ := by simp [extractDlog]
-  refine ⟨?_, hex⟩
-  simp [extractedZDlogGame, knownInfoTrapdoorFork, hne, hex, hz]
+    Game.succProbability (forkGame g pk z (knownInfoTrapdoorFork q d) κ) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  have hrecon : reconCommit (g κ) (pk κ) (z κ) (⟨0, 0, d κ, 0⟩ : Signature (q κ)) =
+      reconCommit (g κ) (pk κ) (z κ) (⟨0, 0, 0, 1⟩ : Signature (q κ)) := by
+    ext <;> simp [reconCommit, hz]
+  simpa [forkGame, knownInfoTrapdoorFork, hrecon, hone.symm] using hb
 
 /-- Exact probability-`1` info-branch extraction in `extractedZDlogGame` for
 `knownInfoTrapdoorFork q d` when `z κ = d κ • g κ`. -/
@@ -567,9 +504,9 @@ theorem succProbability_extractedZDlogGame_knownInfoTrapdoorFork
     {G : ℕ → Type*} {q : ℕ → ℕ} [∀ κ, Fact (q κ).Prime]
     [∀ κ, AddCommGroup (G κ)] [∀ κ, Module (ZMod (q κ)) (G κ)]
     (g z : ∀ κ, G κ) (d : ∀ κ, ZMod (q κ)) {κ : ℕ} (hz : z κ = d κ • g κ) :
-    Game.succProbability (extractedZDlogGame g z (knownInfoTrapdoorFork q d) κ) = 1 :=
-  Game.succProbability_eq_one_iff.mpr
-    (extractedZDlogGame_knownInfoTrapdoorFork_eq_pure_true g z d hz).1
+    Game.succProbability (extractedZDlogGame g z (knownInfoTrapdoorFork q d) κ) = 1 := by
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  simpa [extractedZDlogGame, knownInfoTrapdoorFork, extractDlog, hz] using hb
 
 end SpecialSoundnessConcrete
 

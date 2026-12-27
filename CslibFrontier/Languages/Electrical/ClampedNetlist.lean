@@ -289,6 +289,7 @@ private theorem exists_decoupling
     (he : cert.real.check cert.dec (c.withClamp p q).size (c.withClamp p q).eSparse
       (c.withClamp p q).fSparse (c.withClamp p q).gSparse = true) :
     ∃ D : (c.withClamp p q).mna.IndexOneDecoupling (Fin cert.dec.k) (Fin cert.dec.r),
+      D.Q₁' = realOfSparse cert.dec.k (c.withClamp p q).size cert.dec.Uᵢ ∧
       D.A = (cert.system c p q).A ∧
       (∀ w, D.B *ᵥ Pi.single (Fin.last c.inputs) w = (cert.system c p q).B *ᵥ fun _ => w) ∧
       realOfRows 1 (c.withClamp p q).size ((c.withClamp p q).probeRows [.voltage q p]) * D.Q₁ =
@@ -303,7 +304,8 @@ private theorem exists_decoupling
   have hB := congrArg LTISystem.B hS
   have hC := congrArg LTISystem.C hS
   have hD := congrArg LTISystem.D hS
-  refine ⟨_, hA, fun w => (congrArg (· *ᵥ _) hB).trans (mulVec_single_last _ _), hC.trans ?_,
+  refine ⟨_, SparseDecouplingCert.Q₁'_toDecoupling Netlist.mna_E_eq Netlist.mna_F_eq hd, hA,
+    fun w => (congrArg (· *ᵥ _) hB).trans (mulVec_single_last _ _), hC.trans ?_,
     fun w => (congrArg (· *ᵥ _) hD).trans (mulVec_single_last _ _)⟩
   ext a b
   simp [system, model, clampRow, resistance, RatLTI.toSystem, ofSparse_apply, ofLists_apply,
@@ -321,7 +323,7 @@ private theorem isSolutionOn_system (h : cert.check c p q = true) :
               ((c.withClamp p q).probeRows [.voltage q p]) *ᵥ δ t =
             (cert.system c p q).C *ᵥ (D.Q₁' *ᵥ δ t) + (cert.system c p q).D *ᵥ fun _ => w t := by
   obtain ⟨hd, he⟩ := decoupling_of_check h
-  obtain ⟨D, hA, hB, hC, hD⟩ := exists_decoupling hd he
+  obtain ⟨D, -, hA, hB, hC, hD⟩ := exists_decoupling hd he
   refine ⟨D, fun {w δ} hδ => ?_⟩
   have h₀ : (c.withClamp p q).mna.deviation.IsEquilibrium 0 := by
     simp [DescriptorSystem.IsEquilibrium, DescriptorSystem.deviation]
@@ -439,6 +441,7 @@ private theorem exists_loop
       (c.withClamp p q).fSparse (c.withClamp p q).gSparse = true) :
     ∃ (D : (c.withClamp p q).mna.IndexOneDecoupling (Fin cert.dec.k) (Fin cert.dec.r))
       (f : (Fin c.inputs → ℝ) → Fin cert.dec.k → ℝ) (e : (Fin c.inputs → ℝ) → ℝ),
+      D.Q₁' = realOfSparse cert.dec.k (c.withClamp p q).size cert.dec.Uᵢ ∧
       D.A = (cert.system c p q).A ∧ Continuous f ∧ Continuous e ∧
       ∀ (x : Fin cert.dec.k → ℝ) (v : Fin c.inputs → ℝ) (w : ℝ),
         D.A *ᵥ x + D.B *ᵥ clampInput c p q v w + D.c =
@@ -446,11 +449,11 @@ private theorem exists_loop
         potential (fun j => D.reconstruct x (clampInput c p q v w) (Fin.castAdd _ j)) p -
           potential (fun j => D.reconstruct x (clampInput c p q v w) (Fin.castAdd _ j)) q =
           e v - ((cert.system c p q).C *ᵥ x + (cert.system c p q).D *ᵥ fun _ => w) 0 := by
-  obtain ⟨D, hA, hB, hC, hD⟩ := exists_decoupling hd he
+  obtain ⟨D, hQ, hA, hB, hC, hD⟩ := exists_decoupling hd he
   set H := realOfRows 1 (c.withClamp p q).size ((c.withClamp p q).probeRows [.voltage q p])
   refine ⟨D, fun v => D.B *ᵥ clampInput c p q v 0 + D.c,
     fun v => (H *ᵥ (D.Q₂ *ᵥ (D.P₂ *ᵥ ((c.withClamp p q).mna.G *ᵥ clampInput c p q v 0 +
-      (c.withClamp p q).mna.b)))) 0, hA,
+      (c.withClamp p q).mna.b)))) 0, hQ, hA,
     (continuous_const.matrix_mulVec continuous_clampInput).add continuous_const, ?_,
     fun x v w => ⟨?_, ?_⟩⟩
   · exact (continuous_apply 0).comp (continuous_const.matrix_mulVec (continuous_const.matrix_mulVec
@@ -468,7 +471,7 @@ private theorem exists_loop
 decoupling `D`, inputs `v` and the clamp current `w`, the state equation is `x' = A x + w b + f v`,
 and the voltage of the clamp is `e v - (l ⬝ᵥ x + r w)`, with the checked matrix `A`, the lists
 `b` and `l` of `clampColumn` and `clampRow`, and the resistance `r` that the clamp sees at once
-(`resistance`). -/
+(`resistance`). The state is the matrix of the first rows of `dec.Uᵢ` times the unknowns. -/
 theorem exists_loop_of_decoupling {dec : SparseDecouplingCert} {real : SparseRealizationCert}
     (hd : dec.check (c.withClamp p q).size (c.withClamp p q).eSparse
       (c.withClamp p q).fSparse = true)
@@ -476,6 +479,7 @@ theorem exists_loop_of_decoupling {dec : SparseDecouplingCert} {real : SparseRea
       (c.withClamp p q).fSparse (c.withClamp p q).gSparse = true) :
     ∃ (D : (c.withClamp p q).mna.IndexOneDecoupling (Fin dec.k) (Fin dec.r))
       (f : (Fin c.inputs → ℝ) → Fin dec.k → ℝ) (e : (Fin c.inputs → ℝ) → ℝ),
+      D.Q₁' = realOfSparse dec.k (c.withClamp p q).size dec.Uᵢ ∧
       D.A = realOfRows dec.k dec.k dec.A ∧
       ∀ (x : Fin dec.k → ℝ) (v : Fin c.inputs → ℝ) (w : ℝ),
         D.A *ᵥ x + D.B *ᵥ clampInput c p q v w + D.c =
@@ -484,8 +488,8 @@ theorem exists_loop_of_decoupling {dec : SparseDecouplingCert} {real : SparseRea
           potential (fun j => D.reconstruct x (clampInput c p q v w) (Fin.castAdd _ j)) q =
           e v - (realOfList dec.k (clampRow c p q dec) ⬝ᵥ x + resistance c p q dec real * w) := by
   let cert : ClampCert := ⟨dec, real, 0, ⟨[], ⟨[], []⟩, ⟨[], []⟩⟩⟩
-  obtain ⟨D, f, e, hA, -, -, hD⟩ := exists_loop (cert := cert) hd he
-  refine ⟨D, f, e, hA, fun x v w => ⟨?_, ?_⟩⟩
+  obtain ⟨D, f, e, hQ, hA, -, -, hD⟩ := exists_loop (cert := cert) hd he
+  refine ⟨D, f, e, hQ, hA, fun x v w => ⟨?_, ?_⟩⟩
   · rw [(hD x v w).1, hA]
     congr 2
     ext i
@@ -551,7 +555,8 @@ theorem exists_isClampedTrajectoryOn (h : cert.check c p q = true)
     ∃ φ i, c.IsClampedTrajectoryOn p q g u φ i (Ici 0) ∧
       (c.withClamp p q).stored (φ 0) (i 0) = (c.withClamp p q).stored φ₀ i₀ := by
   obtain ⟨hc, hα, hP, hM⟩ := facts_of_check h
-  obtain ⟨D, f, e, -, hf, he, hD⟩ := exists_loop (decoupling_of_check h).1 (decoupling_of_check h).2
+  obtain ⟨D, f, e, -, -, hf, he, hD⟩ :=
+    exists_loop (decoupling_of_check h).1 (decoupling_of_check h).2
   obtain ⟨x, w, hx₀, -, hx⟩ := Cslib.ForMathlib.LTISystem.exists_isSolution_monotoneFeedback
     hg hP (Cslib.ForMathlib.LTISystem.posSemidef_neg_positiveRealMatrix_of_add_smul_one
       (Rat.cast_nonneg.2 hα.le) hP.posSemidef hM)
@@ -625,7 +630,8 @@ theorem exists_steady (h : cert.check c p q = true) {g : ℝ → ℝ} (hg : Mono
           (𝓝 ((c.withClamp p q).stored φ₀ i₀)) := by
   obtain ⟨hc, hα, hP, hM⟩ := facts_of_check h
   obtain ⟨-, M, hset⟩ := settlesWithClamp_of_check h
-  obtain ⟨D, f, e, -, -, -, hD⟩ := exists_loop (decoupling_of_check h).1 (decoupling_of_check h).2
+  obtain ⟨D, f, e, -, -, -, -, hD⟩ :=
+    exists_loop (decoupling_of_check h).1 (decoupling_of_check h).2
   obtain ⟨x, w, hx, hw⟩ := Cslib.ForMathlib.LTISystem.exists_steady_monotoneFeedback
     hg hgc hP (Rat.cast_pos.2 hα) hM (f u) (e u)
   have H := isClampedTrajectoryOn_of_isSolutionOn (g := fun _ => g) (u := fun _ => u)

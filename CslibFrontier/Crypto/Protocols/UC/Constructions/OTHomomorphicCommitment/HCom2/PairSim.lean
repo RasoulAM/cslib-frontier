@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.Core
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
+import CslibFrontier.Crypto.Protocols.UC.PPT.MultiSessionSim
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -24,8 +25,9 @@ hybrid argument for `hCom2Hybrid` that `UC.MultiSession` leaves untimed (#1212):
 * `Cslib.Crypto.Protocols.UC.absorbMultiHybrid_hCom2Hybrid_isPPT`,
   `Cslib.Crypto.Protocols.UC.absorbMultiHybrid_hCom2Hybrid_isCostBounded`: `absorbMultiHybrid C
   hCom2Hybrid` preserves uniform strict-PPT environments and does not increase their request cost.
-* `Cslib.Crypto.Protocols.UC.hCom2_multiHybridSim_isPPT`: `multiHybridSim S` is uniform strict PPT
-  whenever both per-session simulators `S 0` and `S 1` are.
+* `Cslib.Crypto.Protocols.UC.hCom2_multiHybridSim_isPPT`,
+  `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_hCom2_multiHybridSim`: `multiHybridSim S`
+  preserves uniform strict PPT and `SteadyAdversaryAdmissible`.
 
 ## References
 
@@ -608,6 +610,59 @@ theorem hCom2_multiHybridSim_isPPT {NQ NR : Type} (subNet : WordPort NQ NR)
   obtain ⟨d0⟩ := hS 0
   obtain ⟨d1⟩ := hS 1
   exact ⟨pairSimCert subNet S fun | ⟨0, _⟩ => d0 | ⟨1, _⟩ => d1⟩
+
+/-- The two-session simulator `multiHybridSim S` for `hCom2Hybrid` is `SteadyAdversaryAdmissible`
+over any subroutine network port `subNet` whenever both `S 0` and `S 1` are. -/
+theorem steadyAdversaryAdmissible_hCom2_multiHybridSim {NQ NR : Type} (subNet : WordPort NQ NR)
+    (S : Fin 2 → ExecAdversary 2 HComInput HComOutput HComBackdoor (Option HComOutput)
+      (RoutedNetQ 2 HComInput NQ) (RoutedNetR HComOutput NR))
+    (hS : ∀ j : Fin 2, SteadyAdversaryAdmissible (WordPort.sum hcomPartyPort hcomBackPort)
+      (WordPort.sum hcomPartyPort subNet) (S j)) :
+    SteadyAdversaryAdmissible hCom2RealNetPort (hCom2RealNetPortOf subNet) (multiHybridSim S) := by
+  obtain ⟨⟨d0, hs0⟩, b0, hb0, c0⟩ := hS 0
+  obtain ⟨⟨d1, hs1⟩, b1, hb1, c1⟩ := hS 1
+  let K := max (Encoding.delimit (encFinEnum (Fin 2) 0)).length
+    (Encoding.delimit (encFinEnum (Fin 2) 1)).length + 2
+  refine ⟨⟨pairSimCert subNet S (fun | 0 => d0 | 1 => d1), fun p b w => Nat.add_le_add_right
+      (Nat.mul_le_mul_left 2 (Nat.add_le_add
+        (hs0 (pairShiftParam p) (b + pairCNone) _)
+        (hs1 (pairShiftParam p) (b + pairCNone) _))) 4⟩,
+    fun p w => (b0 p (Encoding.dropDelimited w.tail) + b1 p (Encoding.dropDelimited w.tail)) * K +
+      ((hcomPartyPort.query (hcomPartyPort.queryDecoder.decode w.tail)).length + 2),
+    ?_, fun p w s => ?_⟩
+  · have _ := hcomPartyPort.queryDecoder.computableInPolyTime.encoding_comp
+    realize_ppt
+  · dsimp only
+    cases hq : (hCom2RealNetPortOf subNet).queryDecoder.decode w with
+    | inl qInl =>
+      have hq' : qInl = hcomPartyPort.queryDecoder.decode w.tail := by
+        cases w with
+        | nil => exact Sum.inl.inj hq.symm
+        | cons b t => cases b <;> first | exact Sum.inl.inj hq.symm | cases hq
+      rw [hq', pairSim_handle_inl (S := S)]
+      exact ((OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query
+        (cost := (WordInterface.net hCom2RealNetPort).requestCost) (.inr (.inl _)))).mono
+        (Nat.le_add_left _ _)
+    | inr qNet =>
+      rcases qNet with e | ⟨j, rq⟩
+      · exact Empty.elim e
+      · dsimp only [multiHybridSim, pkgMultiHybridSim, pkgMultiHybridSimMachine, StateT.run]
+        refine (isCostBounded_liftPkgMultiSubNet (multiReplyPkg 2 HComOutput (Option HComOutput)) j
+          (WordPort.sum hcomPartyPort hcomBackPort) hCom2RealNetPort K (fun q => ?_)
+          (B := b0 p _ + b1 p _) ?_).mono (Nat.le_add_right _ _)
+        · have hreq := congrArg List.length ((pairPortMap j).wordMap_request q)
+          simp only [pairPortMap, WordInterface.net, List.length_cons, List.length_append] at hreq
+          have hKj : 1 + (Encoding.delimit (encFinEnum (Fin 2) j)).length + 1 ≤ K := by
+            fin_cases j <;> [exact Nat.add_le_add_right (le_max_left _ _) 2;
+              exact Nat.add_le_add_right (le_max_right _ _) 2]
+          rw [Nat.succ_mul]
+          exact (Nat.add_le_add_right (Nat.le_mul_of_pos_right _ (show 0 < K by omega)) K).trans'
+            (by omega)
+        · refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
+          rw [pairSim_sub_decode subNet hq]
+          fin_cases j
+          · exact (c0 p _ (s 0)).mono (Nat.le_add_right _ _)
+          · exact (c1 p _ (s 1)).mono (Nat.le_add_left _ _)
 
 end ComposeTwoSessions
 

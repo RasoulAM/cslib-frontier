@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Primitives.Masking.Basic
 public import CslibFrontier.Crypto.Primitives.Masking.Composition
 
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Tactic.FinsetCard
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -963,44 +964,12 @@ theorem brokenMul_attack_advantage_one (F : Type*) [CommRing F] [Fintype F] [Dec
       (((encodeSecret d (0 : F)).bind fun a =>
         (encodeSecret d (1 : F)).bind ((brokenMul F d).observe O_int O_out a)).map D) = 1 := by
   intro O_int O_out D
-  have heval : ∀ s : F,
-      (((encodeSecret d s).bind fun a =>
-        (encodeSecret d (1 : F)).bind ((brokenMul F d).observe O_int O_out a)).map D) =
-        PMF.pure (decide (s = 1)) := by
-    intro s
-    have hinner : ∀ a b : Sharing F d,
-        ((brokenMul F d).observe O_int O_out a b).map D =
-          PMF.pure (decide (decode a * decode b = 1)) := by
-      intro a b
-      simp only [BinaryGadget.observe, brokenMul, PMF.map_comp]
-      have hconst : (D ∘ GadgetTrace.observe O_int O_out ∘ fun out : Sharing F d =>
-          ⟨fun | .inA i => a i | .inB i => b i | .unmaskedProd => decode a * decode b, out⟩) =
-          Function.const _ (decide (decode a * decode b = 1)) := by
-        funext out
-        rfl
-      rw [hconst, PMF.map_const]
-    simp only [PMF.map_bind, hinner]
-    have hstep : ∀ a ∈ (encodeSecret d s).support,
-        (encodeSecret d (1 : F)).bind (fun b => PMF.pure (decide (decode a * decode b = 1))) =
-          PMF.pure (decide (s = 1)) := by
-      intro a ha
-      have hda : decode a = s := decode_encodeSecret ha
-      have hcongr : (encodeSecret d (1 : F)).bind
-            (fun b => PMF.pure (decide (decode a * decode b = 1))) =
-          (encodeSecret d (1 : F)).bind (fun _ => PMF.pure (decide (s = 1))) := by
-        rw [← PMF.bindOnSupport_eq_bind, ← PMF.bindOnSupport_eq_bind]
-        congr 1 with b hb : 2
-        rw [hda, decode_encodeSecret hb, mul_one]
-      rw [hcongr, PMF.bind_const]
-    rw [← PMF.bindOnSupport_eq_bind]
-    have hconst' : (encodeSecret d s).bindOnSupport (fun a _ =>
-          (encodeSecret d (1 : F)).bind (fun b => PMF.pure (decide (decode a * decode b = 1)))) =
-        (encodeSecret d s).bindOnSupport (fun _ _ => PMF.pure (decide (s = 1))) := by
-      congr 1 with a ha : 2
-      exact hstep a ha
-    rw [hconst', PMF.bindOnSupport_eq_bind, PMF.bind_const]
-  rw [heval 1, heval 0]
-  simp [Game.advantage, Game.succProbability, one_ne_zero.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_
+  all_goals
+    intro _ hr
+    supp_cases hr [BinaryGadget.observe, brokenMul] with
+      ⟨_, ⟨a, ha, b, hb, _, ⟨_, _, rfl⟩, rfl⟩, rfl⟩
+    simp [D, GadgetTrace.observe, decode_encodeSecret ha, decode_encodeSecret hb]
 
 /-- Over any nontrivial finite commutative ring `F`, `brokenMul` is not `t`-probing secure for
 any `t ≥ 1`. -/

@@ -14,7 +14,6 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -317,17 +316,7 @@ private lemma qDbdhiAtDesc_sampleExp_slice (P : PairingGroupFamily) (degree B : 
             qDbdhiCore P degree B A n d isReal xGuess
               (if r₀.val = 0 then 1 else r₀.val) α β) ≤ 1 / 2 ^ n := by
   let q := P.G₀.order d
-  have hcomm :
-      ((PMF.uniformOfFintype (ZMod q)).bind fun r₀ =>
-        (PMF.uniformOfFintype (ZMod q)).bind fun α =>
-          (PMF.uniformOfFintype (ZMod q)).bind fun β =>
-            qDbdhiCore P degree B A n d isReal xGuess (if r₀.val = 0 then 1 else r₀.val) α β) =
-      (PMF.uniformOfFintype (ZMod q)).bind fun α =>
-        (PMF.uniformOfFintype (ZMod q)).bind fun β =>
-          (PMF.uniformOfFintype (ZMod q)).bind fun r₀ =>
-            qDbdhiCore P degree B A n d isReal xGuess (if r₀.val = 0 then 1 else r₀.val) α β := by
-    pmf_swap
-  rw [hcomm]
+  rhl_swap right r₀ after β
   peel_binds α β
   have heqL :
       ((ProbComp.eval (P.G₀.sampleExp n d)).bind fun rRaw =>
@@ -345,25 +334,10 @@ private lemma qDbdhiAtDesc_sampleExp_advantage_le (P : PairingGroupFamily) (degr
     (A : VRFAdversary P) (n : ℕ) (d : P.G₀.Desc) (isReal : Bool) :
     Game.advantage (qDbdhiAtDesc P degree B A n d isReal)
       (qDbdhiAtDescUnifR P degree B A n d isReal) ≤ 1 / 2 ^ n := by
-  let q := P.G₀.order d
   dsimp only [qDbdhiAtDesc, qDbdhiAtDescUnifR]
   by_cases hcond : (0 < B n && B n ≤ P.G₀.order d) = true
   · simp only [hcond, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have hcommL :
-        ((PMF.uniformOfFintype (ZMod q)).bind fun α =>
-          (PMF.uniformOfFintype (ZMod q)).bind fun β =>
-            (ProbComp.eval (ProbComp.sampleDyadicIndex (B n - 1))).bind fun xGuess =>
-              if !(xGuess < B n) then PMF.pure false
-              else (ProbComp.eval (P.G₀.sampleExp n d)).bind fun rRaw =>
-                qDbdhiCore P degree B A n d isReal xGuess (if rRaw = 0 then 1 else rRaw) α β) =
-        (ProbComp.eval (ProbComp.sampleDyadicIndex (B n - 1))).bind fun xGuess =>
-          (PMF.uniformOfFintype (ZMod q)).bind fun α =>
-            (PMF.uniformOfFintype (ZMod q)).bind fun β =>
-              if !(xGuess < B n) then PMF.pure false
-              else (ProbComp.eval (P.G₀.sampleExp n d)).bind fun rRaw =>
-                qDbdhiCore P degree B A n d isReal xGuess (if rRaw = 0 then 1 else rRaw) α β := by
-      pmf_swap
-    rw [hcommL]
+    rhl_swap left xGuess to_front
     peel_binds xGuess
     by_cases hx : xGuess < B n
     · simp only [hx, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]

@@ -48,26 +48,33 @@ BFV/BGV) and packed CKKS linear transforms
   `r = 0`. Correctness of `bsgsDiag` requires at most `n₁ - 1` distinct nonzero-shift baby-step
   keys and `n₂ - 1` distinct nonzero-shift giant-step keys (matching
   `SlotBatching.bsgsDiag_phase_and_noise_le` and `CKKS.bsgsDiag_phase_and_error_le`; the array
-  entries at index `0` are passed to `rotStep` and ignored by its `r = 0` branch), though the
-  unmemoized `let baby` lambda and split `⟨∑ ... .mask, ∑ ... .body⟩` sums recompute under direct
-  evaluation; no asymptotic runtime claim or compiled benchmark certificate is made.
+  entries at index `0` are passed to `rotStep` and ignored by its `r = 0` branch). Compiled
+  execution replaces `rotStep` and `bsgsDiag` via `@[csimp]` with `Vector`-materialized
+  implementations (`rotStepImpl`, `bsgsDiagImpl`) that tabulate rotated ciphertexts, gadget digits,
+  key-switching entries, baby steps, diagonal products, inner sums, and giant steps once instead of
+  stacking unmemoized coefficient closures; no asymptotic runtime theorem or compiled benchmark
+  certificate is claimed.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.rotStep`: rotate a ciphertext by `τ_{5 ^ r}` (skipping key switching at
-  `r = 0` and reducing the exponent via `Nat.powMod`).
-* `Cslib.Crypto.RLWE.bsgsDiag`: scheme-agnostic baby-step / giant-step homomorphic diagonal
-  transform with `n₁` baby steps and `n₂` giant steps.
+* `Cslib.Crypto.RLWE.rotStep`, `Cslib.Crypto.RLWE.rotStepImpl`: rotate a ciphertext by `τ_{5 ^ r}`
+  (skipping key switching at `r = 0` and reducing the exponent via `Nat.powMod`) and its
+  `Vector`-materialized `@[csimp]` compiler implementation.
+* `Cslib.Crypto.RLWE.bsgsDiag`, `Cslib.Crypto.RLWE.bsgsDiagImpl`: scheme-agnostic baby-step /
+  giant-step homomorphic diagonal transform with `n₁` baby steps and `n₂` giant steps and its
+  `Vector`-materialized `@[csimp]` compiler implementation.
 * `Cslib.Crypto.RLWE.bsgsPoly`: plaintext BSGS diagonal polynomial action over a commutative ring.
 * `Cslib.Crypto.RLWE.totalSumsPoly`: `k`-step doubling rotation sum on `Negacyclic R (2 ^ m)`.
 * `Cslib.Crypto.RLWE.totalSumsCt`: `k`-step materialized homomorphic rotation-and-add doubling.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.rotStep_of_ne_zero`: equivalence of `rotStep` at `r ≠ 0` with unreduced
-  `automorphKeySwitch` at exponent `5 ^ r`.
+* `Cslib.Crypto.RLWE.rotStep_of_ne_zero`, `Cslib.Crypto.RLWE.rotStep_eq_rotStepImpl`,
+  `Cslib.Crypto.RLWE.bsgsDiag_eq_bsgsDiagImpl`: equivalence of `rotStep` at `r ≠ 0` with unreduced
+  `automorphKeySwitch` at exponent `5 ^ r` and `@[csimp]` compiler replacements for `rotStep` and
+  `bsgsDiag`.
 * `Cslib.Crypto.RLWE.mapPoly_bsgsPoly`: ring-homomorphism commutation of `mapPoly` with `bsgsPoly`.
 * `Cslib.Crypto.RLWE.bsgsPoly_add`, `Cslib.Crypto.RLWE.bsgsPoly_zsmul`: additivity and `ℤ`-linearity
   of `bsgsPoly` in its input polynomial.
@@ -118,6 +125,28 @@ theorem rotStep_of_ne_zero {m q : ℕ} (b ℓ : ℕ) {r : ℕ} (hr : r ≠ 0)
   simp only [rotStep, hr, ↓reduceIte, automorphKeySwitch, Ciphertext.mapAut,
     galoisAutomorph_powMod_five]
 
+/-- Materialized `Vector`-backed compiler implementation of `rotStep`: tabulates the input
+ciphertext, rotated ciphertext, base-`2 ^ b` gadget digits, key-switching key entries, and output
+ciphertext once so compiled evaluation does not stack unmemoized coefficient closures. -/
+def rotStepImpl {m q : ℕ} (b ℓ r : ℕ) (ksk : KeySwitchKey (2 ^ m) q ℓ)
+    (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
+  if r = 0 then materializeCiphertext ct
+  else
+    let ctAut := materializeCiphertext
+      ((materializeCiphertext ct).mapAut (Nat.powMod 5 r (2 * 2 ^ m)) (odd_powMod_five m r))
+    let digits : Vector (Negacyclic ℤ (2 ^ m)) ℓ :=
+      Vector.ofFn fun j => materializePoly (polyDecomp b ℓ ctAut.mask j)
+    let entries : Vector (Ciphertext (2 ^ m) q) ℓ :=
+      Vector.ofFn fun j => materializeCiphertext (ksk.entries j)
+    materializeCiphertext
+      (keySwitchWith ⟨fun j => entries[j.val]⟩ (fun j => digits[j.val]) ctAut)
+
+/-- Compiled code replaces `rotStep` with `rotStepImpl`. -/
+@[csimp] theorem rotStep_eq_rotStepImpl : @rotStep = @rotStepImpl := by
+  funext m q b ℓ r ksk ct
+  simp only [rotStep, rotStepImpl, automorphKeySwitch, keySwitch, materializeCiphertext_eq,
+    materializePoly_eq, Vector.getElem_ofFn, Fin.eta]
+
 /-- Baby-step / giant-step homomorphic diagonal transform with `n₁` baby steps `τ_{5 ^ j}` and
 `n₂` giant steps `τ_{5 ^ (i * n₁)}`, using pre-rotated integer plaintext diagonals `diagPt`. -/
 @[expose] def bsgsDiag {m q : ℕ} (b ℓ n₁ n₂ : ℕ)
@@ -131,6 +160,36 @@ theorem rotStep_of_ne_zero {m q : ℕ} (b ℓ : ℕ) {r : ℕ} (hr : r ≠ 0)
      ∑ j : Fin n₁, ((baby j).mulConst (castPoly (diagPt i j))).body⟩
   ⟨∑ i : Fin n₂, (rotStep b ℓ (i.val * n₁) (giantKeys i) (inner i)).mask,
    ∑ i : Fin n₂, (rotStep b ℓ (i.val * n₁) (giantKeys i) (inner i)).body⟩
+
+/-- Materialized `Vector`-backed compiler implementation of `bsgsDiag`: tabulates all `n₁` baby
+steps, each pre-rotated diagonal product and inner sum, each of the `n₂` giant steps, and the final
+output ciphertext into `Vector`-backed buffers once. -/
+def bsgsDiagImpl {m q : ℕ} (b ℓ n₁ n₂ : ℕ)
+    (babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ)
+    (giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ)
+    (diagPt : Fin n₂ → Fin n₁ → Negacyclic ℤ (2 ^ m))
+    (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
+  let ctMat := materializeCiphertext ct
+  let baby : Vector (Ciphertext (2 ^ m) q) n₁ :=
+    Vector.ofFn fun j => rotStepImpl b ℓ j.val (babyKeys j) ctMat
+  let giants : Vector (Ciphertext (2 ^ m) q) n₂ :=
+    Vector.ofFn fun i =>
+      let terms : Vector (Ciphertext (2 ^ m) q) n₁ :=
+        Vector.ofFn fun j =>
+          let d := materializePoly (castPoly (q := q) (diagPt i j))
+          materializeCiphertext (baby[j.val].mulConst d)
+      let inner := materializeCiphertext
+        ⟨∑ j : Fin n₁, terms[j.val].mask, ∑ j : Fin n₁, terms[j.val].body⟩
+      rotStepImpl b ℓ (i.val * n₁) (giantKeys i) inner
+  materializeCiphertext
+    ⟨∑ i : Fin n₂, giants[i.val].mask, ∑ i : Fin n₂, giants[i.val].body⟩
+
+/-- Compiled code replaces `bsgsDiag` with `bsgsDiagImpl`, avoiding quartic closure re-evaluation
+of baby steps and inner sums during compiled execution. -/
+@[csimp] theorem bsgsDiag_eq_bsgsDiagImpl : @bsgsDiag = @bsgsDiagImpl := by
+  funext m q b ℓ n₁ n₂ babyKeys giantKeys diagPt ct
+  simp only [bsgsDiag, bsgsDiagImpl, ← rotStep_eq_rotStepImpl, materializeCiphertext_eq,
+    materializePoly_eq, Vector.getElem_ofFn, Fin.eta]
 
 /-- Plaintext BSGS diagonal polynomial action `∑ i, ∑ j, τ_{5 ^ (i * n₁)}(d i j) *
 τ_{5 ^ (i * n₁ + j)}(p)` over a commutative ring `R`, reducing exponents modulo `2 * 2 ^ m` via
@@ -447,5 +506,71 @@ theorem totalSumsCt_phase_and_noise_le {m q : ℕ} (b ℓ η B_ksk B_in k : ℕ)
     abel
   · simp only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add]
     exact (abs_sub _ _).trans (add_le_add (abs_totalSumsPoly_le k he_in i) (hbd_ks i))
+
+/-! ### Positive, Boundary, and Negative Witnesses -/
+
+-- Positive witness: at `m = 2` (`d = 4`), `q = 5`, `b = 3, ℓ = 1` (`5 ≤ 2 ^ 3`), `n₁ = 2, n₂ = 1`
+-- with nontrivial Galois rotation `τ_5 (X) = -X`, `bsgsDiagImpl` agrees with `bsgsDiag` and its
+-- decryption phase matches `castPoly (bsgsPoly diagPt v)`.
+private example :
+    let s : Negacyclic (ZMod 5) (2 ^ 2) := Negacyclic.ofCoeffs ![0, 1, 0, 0]
+    let a : Negacyclic (ZMod 5) (2 ^ 2) := Negacyclic.ofCoeffs ![0, 1, 0, 0]
+    let v : Negacyclic ℤ (2 ^ 2) := Negacyclic.ofCoeffs ![1, 2, 0, 0]
+    let ct : Ciphertext (2 ^ 2) 5 := ⟨a, a * s + castPoly v⟩
+    let bKeys : Fin 2 → KeySwitchKey (2 ^ 2) 5 1 := fun j =>
+      kskEncrypt 3 s (galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) s) (fun _ => a) (fun _ => 0)
+    let gKeys : Fin 1 → KeySwitchKey (2 ^ 2) 5 1 := fun _ => ⟨fun _ => 0⟩
+    let diag : Fin 1 → Fin 2 → Negacyclic ℤ (2 ^ 2) := fun _ j =>
+      if j.val = 0 then 1 else Negacyclic.ofCoeffs ![2, 0, 0, 0]
+    bsgsDiagImpl 3 1 2 1 bKeys gKeys diag ct = bsgsDiag 3 1 2 1 bKeys gKeys diag ct ∧
+      (bsgsDiagImpl 3 1 2 1 bKeys gKeys diag ct).phase s =
+        castPoly (q := 5) (bsgsPoly diag v) := by
+  intro s a v ct bKeys gKeys diag
+  refine ⟨by rw [← bsgsDiag_eq_bsgsDiagImpl], ?_⟩
+  rw [← bsgsDiag_eq_bsgsDiagImpl]
+  have hph : ct.phase s = castPoly v := by simp [ct, Ciphertext.phase]
+  have h1 : (rotStep 3 1 1 (bKeys 1) ct).phase s =
+      castPoly (galoisAutomorph (5 ^ 1) (Odd.pow odd_five) v) := by
+    obtain ⟨e, hp, -⟩ := rotStep_phase_and_noise_le (b := 3) (ℓ := 1) (η := 0) (B_ksk := 0) 1
+      (fun _ => by decide) (fun _ => by decide) s (bKeys 1) ct v hph
+      (fun _ => ⟨fun _ => 0,
+        by simpa only [bKeys, Fin.val_one, Nat.cast_zero, zero_smul] using
+            isKSK_kskEncrypt 3 s _ (fun _ => a) (fun _ => 0),
+        fun _ _ => by simp⟩)
+    simpa only [Nat.cast_zero, zero_smul, add_zero] using hp
+  simp only [bsgsDiag, bsgsPoly_eq_nested, Fin.sum_univ_one, Fin.sum_univ_two, Fin.val_zero,
+    Fin.val_one, zero_mul, rotStep_zero, pow_zero, galoisAutomorph_one, Ciphertext.phase,
+    add_mul, sub_add_eq_sub_sub, map_add, map_mul]
+  have h0 : (ct.mulConst (castPoly (diag 0 0))).phase s = castPoly (diag 0 0) * castPoly v := by
+    rw [Ciphertext.phase_mulConst, hph]
+  have h1' : ((rotStep 3 1 1 (bKeys 1) ct).mulConst (castPoly (diag 0 1))).phase s =
+      castPoly (diag 0 1) * castPoly (galoisAutomorph (5 ^ 1) (Odd.pow odd_five) v) := by
+    rw [Ciphertext.phase_mulConst, h1]
+  simp only [Ciphertext.phase] at h0 h1'
+  linear_combination h0 + h1'
+
+-- Boundary and negative witness: empty `n₁ = 0` or `n₂ = 0` yields `0`, `rotStepImpl` at `r = 0`
+-- ignores dummy keys, and replacing a nonzero baby-step key with `0` breaks `bsgsDiagImpl`'s phase.
+private example :
+    let s : Negacyclic (ZMod 5) (2 ^ 2) := Negacyclic.ofCoeffs ![0, 1, 0, 0]
+    let ct : Ciphertext (2 ^ 2) 5 := ⟨s, s * s + 1⟩
+    let zeroKeys : Fin 2 → KeySwitchKey (2 ^ 2) 5 1 := fun _ => ⟨fun _ => 0⟩
+    let diag : Fin 1 → Fin 2 → Negacyclic ℤ (2 ^ 2) := fun _ j => if j.val = 0 then 0 else 1
+    rotStepImpl 3 1 0 ⟨fun _ => 0⟩ ct = ct ∧
+      bsgsDiagImpl 3 1 0 1 Fin.elim0 (fun _ => ⟨fun _ => 0⟩) (fun _ => Fin.elim0) ct = 0 ∧
+      (bsgsDiagImpl 3 1 2 1 zeroKeys (fun _ => ⟨fun _ => 0⟩) diag ct).phase s ≠
+        castPoly (q := 5) (bsgsPoly diag 1) := by
+  intro s ct zeroKeys diag
+  refine ⟨by rw [← rotStep_eq_rotStepImpl, rotStep_zero],
+    by rw [← bsgsDiag_eq_bsgsDiagImpl]; simp [bsgsDiag]; rfl, ?_⟩
+  rw [← bsgsDiag_eq_bsgsDiagImpl]
+  intro h
+  have hc := congrArg (fun p => p.coeffs 2) h
+  simp only [bsgsDiag, bsgsPoly, diag, ct, zeroKeys, s, Fin.sum_univ_one, Fin.sum_univ_two,
+    Fin.val_zero, Fin.val_one, zero_mul, ↓reduceIte, one_ne_zero, map_zero, map_one,
+    Ciphertext.mulConst, one_mul, zero_add, Ciphertext.phase, rotStep, automorphKeySwitch,
+    keySwitch, keySwitchWith, Ciphertext.mapAut] at hc
+  revert hc
+  decide
 
 end Cslib.Crypto.RLWE

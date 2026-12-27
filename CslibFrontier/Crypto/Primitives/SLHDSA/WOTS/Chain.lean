@@ -60,8 +60,8 @@ def chain (family : HashFamily) {p : SecurityBytes} (X : NBytes p) (i s : ℕ)
         (chain family X i s publicSeed address (by omega))
 
 /-- A zero-step chain is the identity, including at a nonzero valid start index. -/
-@[simp] theorem chain_zero (family : HashFamily) {p : SecurityBytes} (X : NBytes p) (i : ℕ)
-    (publicSeed : NBytes p) (address : Address) (hrange : i + 0 < w) :
+@[simp, scoped grind =] theorem chain_zero (family : HashFamily) {p : SecurityBytes}
+    (X : NBytes p) (i : ℕ) (publicSeed : NBytes p) (address : Address) (hrange : i + 0 < w) :
     chain family X i 0 publicSeed address hrange = X :=
   (rfl)
 
@@ -87,5 +87,41 @@ theorem chain_add (family : HashFamily) {p : SecurityBytes} (X : NBytes p) (i s 
       rw [chain_succ, ih (by omega)]
       refine Eq.trans ?_ (chain_succ family X i (s + t) publicSeed address hrange).symm
       simp only [Nat.add_assoc]
+
+/-- Materialized `Vector` evaluator for `chain`, executing each step's `F` hash call once. -/
+@[noinline] def chainVec (family : HashFamily) {p : SecurityBytes} (X : NBytes p) (i s : ℕ)
+    (publicSeed : NBytes p) (address : Address) (hrange : i + s < w) : Vector Byte p.count :=
+  match s with
+  | 0 => Vector.ofFn X
+  | s + 1 =>
+      let prev := chainVec family X i s publicSeed address (by omega)
+      prfVec family publicSeed (fun j => prev[j.val])
+        (address.setHashAddress ⟨i + s, (show i + s < w by omega).trans (by decide)⟩)
+
+/-- Materialized `Vector`-backed compiler implementation of `chain`. -/
+@[expose, macro_inline] def chainImpl (family : HashFamily) {p : SecurityBytes} (X : NBytes p)
+    (i s : ℕ) (publicSeed : NBytes p) (address : Address) (hrange : i + s < w) : NBytes p :=
+  have v := chainVec family X i s publicSeed address hrange
+  fun j => v[j.val]
+
+private theorem chainVec_get_eq_chain (family : HashFamily) {p : SecurityBytes} (X : NBytes p)
+    (i s : ℕ) (publicSeed : NBytes p) (address : Address) (hrange : i + s < w) :
+    (fun j : Fin p.count => (chainVec family X i s publicSeed address hrange)[j.val]) =
+      chain family X i s publicSeed address hrange := by
+  induction s with
+  | zero =>
+      funext j
+      simp [chainVec]
+  | succ s ih =>
+      rw [chain_succ, ← ih (by omega)]
+      have hf := congrFun (congrFun (congrFun (congrFun (congrFun f_eq_fImpl family) p)
+        publicSeed) (address.setHashAddress ⟨i + s, (show i + s < w by omega).trans (by decide)⟩))
+        (fun j : Fin p.count => (chainVec family X i s publicSeed address (by omega))[j.val])
+      simpa only [chainVec, fImpl] using hf.symm
+
+/-- Proved compiler replacement of `chain` by `chainImpl`. -/
+@[csimp] theorem chain_eq_chainImpl : @chain = @chainImpl := by
+  funext family p X i s publicSeed address hrange
+  exact (chainVec_get_eq_chain family X i s publicSeed address hrange).symm
 
 end Cslib.Crypto.SLHDSA.WOTS

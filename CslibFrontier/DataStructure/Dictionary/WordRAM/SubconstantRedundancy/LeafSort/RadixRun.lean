@@ -11,7 +11,7 @@ public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundan
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.ItemBuf
 import CslibFrontier.Computability.WordRAM.Realization.ForRange
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
-import CslibFrontier.Computability.WordRAM.Realization.NatLog
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.PairRadix
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.LoopGeom
 import CslibFrontier.Tactic.StrideOmega
@@ -23,7 +23,7 @@ Original packed Word-RAM implementation of the in-place per-leaf compressed-ID s
 subtree reconstruction in `#5349` ([LiLiangYuZhou2024], Section 5.5; Algorithm 4 in the paper
 specifies the reconstruction steps and aggregate cost without fixing this radix sorter). Given a
 contiguous `ItemBufEnv` buffer slice ordered nondecreasingly by leaf index `f3 = nodeAt depth`,
-`sortLeavesByIdGenProg (tl, len)` scans maximal runs sharing the same leaf `f3` and sorts each run
+`sortLeavesByIdGenProg inp` scans maximal runs sharing the same leaf `f3` and sorts each run
 of length `> 1` in place by compressed leaf ID `f0 = idAt depth`:
 
 1. **In-place single-slice sorter (`§1`)**: packs `(f0, k)` pairs into the scratch bitstream via
@@ -33,15 +33,20 @@ of length `> 1` in place by compressed leaf ID `f0 = idAt depth`:
 2. **Multi-run buffer scanner (`§2`)**: scans the `len`-item buffer in a single pass, flushing
    each maximal constant-`f3` run through the slice sorter for total cost
    `≤ 252 * len + |image nodeOf (range len)| * (40 * 2 ^ radBits)`.
-3. **Canonical `TreeLayout` driver (`§3`)**: exports `sortLeavesByIdGenProg`, `SortLeavesByIdPre`,
-   and `SortLeavesByIdPost`. Recovers `P.idBits P.depth = Nat.log 2 tl.mm.uLeaf` with zero memory
-   accesses via `natLog2Prog`, delegates to the multi-run sorter, certifies
-   `RealizesBounded .exact` (`¬ReadsWidth`, register work `Nat.log 2 tl.mm.uLeaf + 2`), and proves
-   `sortLeavesById_spec`
-   with lexicographic `(nodeAt, idAt)` ordering and deterministic `memoryCost ≤ 1130 * S_sum`.
+3. **Canonical compact driver (`§3`)**: exports `SortLeavesByIdInput`, `encSortLeavesByIdInput`,
+   `SortLeavesByIdInput.ofLayout`, `sortLeavesByIdGenProg`, `SortLeavesByIdPre`, and
+   `SortLeavesByIdPost`. Takes the `10`-word input (including explicit `idBits`, omitting
+   `TreeLayout`'s universe and value bounds so every encoded word fits in `w` bits at `U = 2 ^ w`),
+   delegates to the multi-run sorter, certifies `RealizesBounded .exact` (`¬ReadsWidth`,
+   `work = 0`), and proves the pre-forest `Memory.FramedTriple` `sortLeavesById_spec` under
+   `U ≤ 2 ^ w` (no `V ≤ 2 ^ w`) with lexicographic `(nodeAt, idAt)` ordering and deterministic
+   `memoryCost ≤ 1130 * S_sum`.
 
 ## Main definitions
 
+* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.SortLeavesByIdInput`,
+  `encSortLeavesByIdInput`, `SortLeavesByIdInput.ofLayout`: `10`-word runtime input record, its
+  faithful register encoding, and projection from `TreeLayout`.
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.sortLeavesByIdGenProg`:
   parameter-free (`¬ReadsWidth`) Word-RAM program sorting every leaf run in `workSubtreeItemsOff`
   in place by compressed leaf ID `f0`.
@@ -51,10 +56,10 @@ of length `> 1` in place by compressed leaf ID `f0 = idAt depth`:
 ## Main results
 
 * `LeafSort.realizesBounded_sortLeavesByIdGen`: frontier-bounded `RealizesBounded .exact`
-  realization certificate (`¬ReadsWidth`, register work `Nat.log 2 tl.mm.uLeaf + 2`).
+  realization certificate (`¬ReadsWidth`, `work = 0`).
 * `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.sortLeavesById_spec`:
-  end-to-end `canonicalTreeLayout h w base` correctness, bitstream frame, and `1130 * S_sum`
-  cost bound.
+  end-to-end pre-forest `Memory.FramedTriple` on `canonicalTreeLayout h w base` establishing
+  correctness, bitstream frame, and the `1130 * S_sum` cost bound under `U ≤ 2 ^ w`.
 
 ## References
 
@@ -861,52 +866,92 @@ private theorem sortLeafRuns_spec {w tb cap : ℕ} {e : LeafSortEnv} {nodeOf : �
       fun _ _ => rfl, fun _ => rfl, fun _ => rfl,
       fun i₁ i₂ _ _ _ => by rw [show i₁ = i₂ from Fin.ext (by omega)]⟩
 
-/-! ## Section 3: Canonical `TreeLayout` Driver and Specification -/
+/-! ## Section 3: Canonical Compact Driver and Specification -/
 
-private def mkLeafSortEnv (tl : TreeLayout) (len : ℕ) : LeafSortEnv :=
-  let fb := tl.dfs.descFieldBits
-  let ib := Nat.log 2 tl.mm.uLeaf
+/-- Compact `10`-word runtime input for `sortLeavesByIdGenProg`, carrying `idBits` explicitly and
+omitting `TreeLayout`'s universe and value bounds so every encoded word fits in `w` bits at the weak
+boundary `U = 2 ^ w` without any `V` bound. -/
+structure SortLeavesByIdInput where
+  /-- Machine word width `w`. -/
+  w : ℕ
+  /-- Base word address of the unified bitstream. -/
+  streamBase : ℕ
+  /-- Starting bit offset of the packed subtree-item buffer. -/
+  itemsBitOff : ℕ
+  /-- Uniform item-buffer field bit width (`descFieldBits`). -/
+  descFieldBits : ℕ
+  /-- Primary radix-sort pair-array bit offset. -/
+  arrBitOff : ℕ
+  /-- Ping-pong pair-array and inverse-target bit offset. -/
+  tmpBitOff : ℕ
+  /-- Radix bucket-counter bit offset. -/
+  cntBitOff : ℕ
+  /-- Pointer and radix-counter bit width. -/
+  ptrBits : ℕ
+  /-- Compressed leaf-ID bit width (`P.idBits P.depth`). -/
+  idBits : ℕ
+  /-- Total number of item records in the buffer. -/
+  len : ℕ
+  deriving DecidableEq
+
+/-- Faithful `10`-word register encoding of `SortLeavesByIdInput`. -/
+word_enc_structure encSortLeavesByIdInput : SortLeavesByIdInput where
+  w : wordWords, streamBase : wordWords, itemsBitOff : wordWords, descFieldBits : wordWords,
+  arrBitOff : wordWords, tmpBitOff : wordWords, cntBitOff : wordWords, ptrBits : wordWords,
+  idBits : wordWords, len : wordWords
+
+instance : WordEncoding SortLeavesByIdInput := ⟨10, encSortLeavesByIdInput⟩
+
+/-- Project a `SortLeavesByIdInput` from `tl : TreeLayout`, leaf-ID bit width `idBits`, and item
+count `len`. -/
+@[expose] def SortLeavesByIdInput.ofLayout (tl : TreeLayout) (idBits len : ℕ) :
+    SortLeavesByIdInput :=
+  ⟨tl.mm.w, tl.mm.streamBase, tl.wl.workSubtreeItemsOff, tl.dfs.descFieldBits,
+    tl.wl.workRadixArrOff, tl.wl.workRadixTmpOff, tl.wl.workRadixCntOff, tl.fe.ptrBits,
+    idBits, len⟩
+
+private def mkLeafSortEnv (inp : SortLeavesByIdInput) : LeafSortEnv :=
+  let fb := inp.descFieldBits
   let buf : ItemBufEnv :=
-    { w := tl.mm.w, streamBase := tl.mm.streamBase,
-      itemsBitOff := tl.wl.workSubtreeItemsOff, fieldBits := fb, stride := 6 * fb + 1 }
-  { buf := buf, arrBitOff := tl.wl.workRadixArrOff, tmpBitOff := tl.wl.workRadixTmpOff,
-    cntBitOff := tl.wl.workRadixCntOff, idBits := ib, radBits := (ib + 3) / 4,
-    ptrBits := tl.fe.ptrBits, len := len }
+    { w := inp.w, streamBase := inp.streamBase,
+      itemsBitOff := inp.itemsBitOff, fieldBits := fb, stride := 6 * fb + 1 }
+  { buf := buf, arrBitOff := inp.arrBitOff, tmpBitOff := inp.tmpBitOff,
+    cntBitOff := inp.cntBitOff, idBits := inp.idBits, radBits := (inp.idBits + 3) / 4,
+    ptrBits := inp.ptrBits, len := inp.len }
 
 /-- Parameter-free (`¬ReadsWidth`) Word-RAM program sorting every leaf run in
-`workSubtreeItemsOff[0 .. len - 1]` in place by compressed leaf ID `f0`. -/
-def sortLeavesByIdGenProg : TreeLayout × ℕ → Memory.Prog Unit
-  | (tl, len) =>
-    if 1 < len then do
-      let ib ← natLog2Prog tl.mm.uLeaf
-      let fb := tl.dfs.descFieldBits
-      let buf : ItemBufEnv :=
-        { w := tl.mm.w, streamBase := tl.mm.streamBase,
-          itemsBitOff := tl.wl.workSubtreeItemsOff, fieldBits := fb, stride := 6 * fb + 1 }
-      let e : LeafSortEnv :=
-        { buf := buf, arrBitOff := tl.wl.workRadixArrOff, tmpBitOff := tl.wl.workRadixTmpOff,
-          cntBitOff := tl.wl.workRadixCntOff, idBits := ib, radBits := (ib + 3) / 4,
-          ptrBits := tl.fe.ptrBits, len := len }
-      sortLeafRunsGenProg e
-    else pure ()
+`inp.itemsBitOff[0 .. inp.len - 1]` in place by compressed leaf ID `f0`. -/
+def sortLeavesByIdGenProg (inp : SortLeavesByIdInput) : Memory.Prog Unit :=
+  if 1 < inp.len then
+    let fb := inp.descFieldBits
+    let buf : ItemBufEnv :=
+      { w := inp.w, streamBase := inp.streamBase,
+        itemsBitOff := inp.itemsBitOff, fieldBits := fb, stride := 6 * fb + 1 }
+    let e : LeafSortEnv :=
+      { buf := buf, arrBitOff := inp.arrBitOff, tmpBitOff := inp.tmpBitOff,
+        cntBitOff := inp.cntBitOff, idBits := inp.idBits, radBits := (inp.idBits + 3) / 4,
+        ptrBits := inp.ptrBits, len := inp.len }
+    sortLeafRunsGenProg e
+  else pure ()
 
-private structure SortLeavesByIdBranchPre (w : ℕ) (tl : TreeLayout) (len : ℕ)
+private structure SortLeavesByIdBranchPre (w : ℕ) (inp : SortLeavesByIdInput)
     (s₀ : Memory.State) : Prop where
   six_lt_two_pow : 6 < 2 ^ w
-  fits_stride : Fits w (6 * tl.dfs.descFieldBits + 1)
-  fits_idBits_add_three : Fits w (Nat.log 2 tl.mm.uLeaf + 3)
-  runs_pre : SortLeafRunsPre w (mkLeafSortEnv tl len) s₀
+  fits_stride : Fits w (6 * inp.descFieldBits + 1)
+  fits_idBits_add_three : Fits w (inp.idBits + 3)
+  runs_pre : SortLeafRunsPre w (mkLeafSortEnv inp) s₀
 
-private structure SortLeavesByIdPreBody (w : ℕ) (tl : TreeLayout) (len : ℕ)
+private structure SortLeavesByIdPreBody (w : ℕ) (inp : SortLeavesByIdInput)
     (s₀ : Memory.State) : Prop where
   one_lt_two_pow : 1 < 2 ^ w
-  if_gt : 1 < len → SortLeavesByIdBranchPre w tl len s₀
+  if_gt : 1 < inp.len → SortLeavesByIdBranchPre w inp s₀
 
 /-- Safety domain for `sortLeavesByIdGenProg`. -/
-def SortLeavesByIdPre (w : ℕ) : TreeLayout × ℕ → Memory.State → Prop
-  | (tl, len), s₀ => SortLeavesByIdPreBody w tl len s₀
+def SortLeavesByIdPre (w : ℕ) (inp : SortLeavesByIdInput) (s₀ : Memory.State) : Prop :=
+  SortLeavesByIdPreBody w inp s₀
 
-/-- Postcondition of `sortLeavesByIdGenProg (canonicalTreeLayout h w base, len)`. -/
+/-- Postcondition of `sortLeavesByIdGenProg` on
+`SortLeavesByIdInput.ofLayout (canonicalTreeLayout h w base) (P.idBits P.depth) len`. -/
 structure SortLeavesByIdPost
     {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max)
@@ -917,10 +962,6 @@ structure SortLeavesByIdPost
   frontier_eq : s'.frontier = s₀.frontier
   /-- Post-state remains `w`-bit word well-formed. -/
   wf : Memory.WellFormed w s'
-  /-- Words below `streamBase` are untouched. -/
-  low_addr_eq : ∀ a < (canonicalTreeLayout h w base).mm.streamBase, s'.mem a = s₀.mem a
-  /-- Words at or above `s₀.frontier` are untouched. -/
-  high_addr_eq : ∀ a, s₀.frontier ≤ a → s'.mem a = s₀.mem a
   /-- Bitstream regions outside `[workRadixArrOffOf P, workBucketCntOffOf P)` are preserved. -/
   outside_eq :
     ∀ off wd,
@@ -947,26 +988,18 @@ structure SortLeavesByIdPost
           (g.idAt P.depth (Nat.one_le_of_lt P.two_le_depth) le_rfl (xk (τ k₁))).val ≤
             (g.idAt P.depth (Nat.one_le_of_lt P.two_le_depth) le_rfl (xk (τ k₂))).val))
 
-/-- Parameter-free (`¬ReadsWidth`) frontier-bounded `RealizesBounded .exact` certificate for
-`sortLeavesByIdGenProg` (register work `Nat.log 2 tl.mm.uLeaf + 2`, `memoryCost` untouched). -/
+/-- Parameter-free (`¬ReadsWidth`, `work = 0`) frontier-bounded `RealizesBounded .exact`
+certificate for `sortLeavesByIdGenProg`. -/
 theorem realizesBounded_sortLeavesByIdGen :
     RealizesBounded .exact sortLeavesByIdGenProg WordEncoding.encode WordEncoding.encode
-      SortLeavesByIdPre (fun (tl, _) _ => Nat.log 2 tl.mm.uLeaf + 2) := by
-  realize [realizesBounded_natLog2Prog, realizesBounded_sortLeafRunsGen] cases ⟨tl, len⟩
-  all_goals (
-    obtain ⟨_, _, _, hst, hres⟩ :=
-      framedTriple_iff_realization.mp (natLog2Prog_spec w tl.mm.uLeaf s)
-    rw [clientState_width, clientResult_width, hst, hres] at *
-    dsimp only [SortLeavesByIdPre, mkLeafSortEnv] at *
-    try split_ifs at *
-    all_goals (
-      first
-        | exact (h.if_gt (by omega)).runs_pre
-        | (have := h.one_lt_two_pow
-           try (
-             have hb := h.if_gt (by omega)
-             obtain ⟨h6, hfs, hfi, _⟩ := hb)
-           first | fits | omega)))
+      SortLeavesByIdPre (fun _ _ => 0) := by
+  realize [realizesBounded_sortLeafRunsGen]
+  all_goals
+    obtain ⟨h1, hif⟩ := h
+    first
+    | exact h1
+    | (obtain ⟨h6, hfs, hfi, hrun⟩ := hif (by omega)
+       first | exact hrun | decide | fits)
 
 private theorem card_image_le_subtreeCount {P : TreeSchedule} {g : P.SeedAssignment}
     {lvl0 subRoot len : ℕ} (hlvl0_d : lvl0 ≤ P.depth) (hu₀ : subRoot < P.numNodes lvl0)
@@ -986,15 +1019,17 @@ private theorem card_image_le_subtreeCount {P : TreeSchedule} {g : P.SeedAssignm
 
 private theorem sortLeavesById_env_valid {U V n R p_min q_min p_max q_max w base len : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max} {s₀ : Memory.State}
-    (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w) (hfr : base + totalSpaceWords h w ≤ s₀.frontier)
+    (hU : U ≤ 2 ^ w)
+    (hfr : (canonicalTreeLayout h w base).mm.streamBase +
+      packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier)
     (hlen_wm : len ≤ workMaxSubtreeItems (canonicalSchedule h)) :
     let P := canonicalSchedule h
-    let e := mkLeafSortEnv (canonicalTreeLayout h w base) len
-    6 < 2 ^ w ∧ Fits w (6 * descFieldBits P + 1) ∧ Fits w (e.idBits + 3) ∧
-    e.idBits = P.idBits P.depth ∧ e.radBits = (P.idBits P.depth + 3) / 4 ∧
+    let e := mkLeafSortEnv
+      (SortLeavesByIdInput.ofLayout (canonicalTreeLayout h w base) (P.idBits P.depth) len)
+    6 < 2 ^ w ∧ Fits w (6 * descFieldBits P + 1) ∧ Fits w (P.idBits P.depth + 3) ∧
     e.cntBitOff + 2 ^ e.radBits * e.ptrBits ≤ e.buf.itemsBitOff ∧
-    ItemBufValid w (layoutTotalBits h) (workMaxSubtreeItems P) e.buf s₀ ∧
-    PairRadixValid w (layoutTotalBits h) (e.slice 0 e.len).toRadix s₀ := by
+    ItemBufValid w (forestBitOffOf P) (workMaxSubtreeItems P) e.buf s₀ ∧
+    PairRadixValid w (forestBitOffOf P) (e.slice 0 e.len).toRadix s₀ := by
   intro P e
   obtain ⟨hfb1, hfbw⟩ := canonical_descFieldBits_bounds h hU
   obtain ⟨hpb1, hpbw⟩ := canonical_ptrBits_bounds h hU
@@ -1002,24 +1037,16 @@ private theorem sortLeavesById_env_valid {U V n R p_min q_min p_max q_max w base
   have h16w : 16 * w < 2 ^ w :=
     (Nat.mul_le_mul_right w (Nat.mul_le_mul_left 8 h.two_le_n)).trans_lt
       (validRegime_eight_mul_n_mul_w_lt_two_pow h hU)
-  obtain ⟨_, hfit_tb, _⟩ := fits_layoutTotalBits_and_space h hU hV
+  obtain ⟨_, _, hfbo_lt⟩ := forestBitOff_slack_and_lt h
+  have hfit_fbo : Fits w (forestBitOffOf P) := hfbo_lt.trans_le hU
   obtain ⟨_, _, hrp_f⟩ := workRadixArr_le_forest P
-  have hwbc_le : workBucketCntOffOf P ≤ layoutTotalBits h :=
-    ((Nat.le_add_right _ _).trans hrp_f).trans (forestBitOff_lt_layoutTotalBits h).le
-  have hfr_s : (canonicalTreeLayout h w base).mm.streamBase +
-      packedWords (layoutTotalBits h) 1 w ≤ s₀.frontier :=
-    (canonical_streamBase_add_eq h).trans_le hfr
-  have hib : e.idBits = P.idBits P.depth := Nat.log_pow Nat.one_lt_two _
-  have hrb : e.radBits = (P.idBits P.depth + 3) / 4 := congrArg (fun x => (x + 3) / 4) hib
+  have hwbc_le : workBucketCntOffOf P ≤ forestBitOffOf P := (Nat.le_add_right _ _).trans hrp_f
   obtain ⟨h4r, hat, htc, hcnt_it⟩ := canonical_leaf_radix_workspace h hlen_wm
-  dsimp only [P] at hid_fb hib ⊢
-  refine ⟨by omega, by fits, by fits, hib, hrb, hrb.symm ▸ hcnt_it,
-    ⟨rfl, hfb1, hfbw, rfl, hwbc_le, hfit_tb, hfr_s⟩, ?_⟩
-  dsimp only [LeafSortEnv.slice, LeafSortSliceEnv.toRadix]
-  rw [hib, hrb]
-  exact ⟨rfl, hid_fb.trans hfbw, hpbw, h4r, hpb1, hpbw,
-    hlen_wm.trans_lt (canonical_workMax_lt_two_pow_ptrBits h), hat, htc,
-    hcnt_it.trans ((Nat.le_add_right _ _).trans hwbc_le), hfit_tb, hfr_s⟩
+  dsimp only [P] at hid_fb ⊢
+  exact ⟨by omega, by fits, by fits, hcnt_it, ⟨rfl, hfb1, hfbw, rfl, hwbc_le, hfit_fbo, hfr⟩,
+    ⟨rfl, hid_fb.trans hfbw, hpbw, h4r, hpb1, hpbw,
+      hlen_wm.trans_lt (canonical_workMax_lt_two_pow_ptrBits h), hat, htc,
+      hcnt_it.trans ((Nat.le_add_right _ _).trans hwbc_le), hfit_fbo, hfr⟩⟩
 
 private theorem sortLeavesById_cost_le {P : TreeSchedule} {lvl0 len radBits cost : ℕ}
     {nodeOf : ℕ → ℕ} (hlvl0_d : lvl0 ≤ P.depth) (hlen_hi : len ≤ 2 * P.nFloor lvl0)
@@ -1040,8 +1067,9 @@ private theorem sortLeavesById_cost_le {P : TreeSchedule} {lvl0 len radBits cost
       (Nat.mul_left_comm _ _ _)
   omega
 
-/-- End-to-end specification of `sortLeavesByIdGenProg` on `canonicalTreeLayout h w base`:
-establishes `SortLeavesByIdPre`, `ValidHistory`, `memoryCost ≤ 1130 * S_sum`, and
+/-- End-to-end pre-forest `Memory.FramedTriple` specification of `sortLeavesByIdGenProg` on
+`SortLeavesByIdInput.ofLayout (canonicalTreeLayout h w base) (P.idBits P.depth) len` under
+`U ≤ 2 ^ w` (no `V ≤ 2 ^ w`), establishing `SortLeavesByIdPre`, cost `≤ 1130 * S_sum`, and
 `SortLeavesByIdPost`. -/
 theorem sortLeavesById_spec
     {U V n R p_min q_min p_max q_max w base lvl0 subRoot len : ℕ}
@@ -1049,8 +1077,9 @@ theorem sortLeavesById_spec
     {g : (canonicalSchedule h).SeedAssignment}
     {xk : Fin len → Fin (canonicalSchedule h).paddedUniv}
     {s₀ : Memory.State}
-    (hU : U ≤ 2 ^ w) (hV : V ≤ 2 ^ w)
-    (hfr : base + totalSpaceWords h w ≤ s₀.frontier)
+    (hU : U ≤ 2 ^ w)
+    (hfr : (canonicalTreeLayout h w base).mm.streamBase +
+      packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s₀.frontier)
     (hwf₀ : Memory.WellFormed w s₀)
     (hlvl0_d : lvl0 ≤ (canonicalSchedule h).depth)
     (hu₀ : subRoot < (canonicalSchedule h).numNodes lvl0)
@@ -1075,72 +1104,62 @@ theorem sortLeavesById_spec
           (g.nodeAt P.depth le_rfl (xk k)).val) :
     let P := canonicalSchedule h
     let tl := canonicalTreeLayout h w base
-    let prog := sortLeavesByIdGenProg (tl, len)
-    let s' := (Memory.spec 0).clientState s₀ prog
+    let inp := SortLeavesByIdInput.ofLayout tl (P.idBits P.depth) len
     let S_sum := ∑ j ∈ Finset.Icc lvl0 P.depth, subtreeCount P lvl0 j * P.nFloor j
-    SortLeavesByIdPre w (tl, len) s₀ ∧
-    (Memory.spec w).ValidHistory s₀ ((Memory.spec w).clientHistory s₀ prog) ∧
-    memoryCost prog s₀ ≤ 1130 * S_sum ∧
-    SortLeavesByIdPost h w base len g xk s₀ s' := by
-  intro P tl prog s' S_sum
-  obtain ⟨h6w, hfit_st, hfit_ib, hib, hrb, hcnt_buf, hbuf_v, hrv⟩ :=
-    sortLeavesById_env_valid hU hV hfr hlen_wm
-  let e := mkLeafSortEnv tl len
+    SortLeavesByIdPre w inp s₀ ∧
+    Memory.FramedTriple w s₀ (sortLeavesByIdGenProg inp) (1130 * S_sum)
+      (Set.Ico tl.mm.streamBase (tl.mm.streamBase + packedWords (forestBitOffOf P) 1 w))
+      (fun _ s' => SortLeavesByIdPost h w base len g xk s₀ s') := by
+  intro P tl inp S_sum
+  obtain ⟨h6w, hfit_st, hfit_ib, hcnt_buf, hbuf_v, hrv⟩ :=
+    sortLeavesById_env_valid hU hfr hlen_wm
+  let e := mkLeafSortEnv inp
   by_cases hgt : 1 < len
   · let nodeOf (i : ℕ) := if hi : i < len then (g.nodeAt P.depth le_rfl (xk ⟨i, hi⟩)).val else 0
     have hnv (i : Fin len) : nodeOf i.val = (g.nodeAt _ le_rfl (xk i)).val := dite_eq_left i.isLt
     obtain ⟨hr_pre, hr_ft⟩ := sortLeafRuns_spec (e := e) (nodeOf := nodeOf)
       ⟨hwf₀, hbuf_v, hrv, lt_trans (by decide) h6w, hlen_wm, hcnt_buf,
-        fun i => hib.symm ▸ (hbuf₀ i).1.symm ▸ (g.idAt P.depth _ le_rfl (xk i)).isLt,
+        fun i => lt_of_eq_of_lt (hbuf₀ i).1 (g.idAt P.depth _ le_rfl (xk i)).isLt,
         fun i => (hbuf₀ i).2.trans (hnv i).symm,
         fun i₁ i₂ h12 => (hnv i₁).symm ▸ (hnv i₂).symm ▸ hxk_mono i₁ i₂ h12⟩
-    have hft : Memory.FramedTriple w s₀ prog (2 * len + leafRunPot e nodeOf len)
-        (Set.Ico tl.mm.streamBase (tl.mm.streamBase + packedWords (layoutTotalBits h) 1 w))
-        fun () t => LeafRunsPost w e nodeOf s₀ e.len t := by
-      dsimp only [prog, sortLeavesByIdGenProg]
-      rw [ite_eq_left hgt, ← Nat.zero_add (2 * len + leafRunPot e nodeOf len)]
-      exact (natLog2Prog_spec w tl.mm.uLeaf s₀).call (Set.empty_subset _)
-        fun _ _ ⟨hst, hres⟩ _ => hst.symm ▸ hres.symm ▸ hr_ft
-    obtain ⟨hvh, hcost, hfr', hchg, hwf', hout', τ, _, hτ_node, hτ_mem, hτ_sort⟩ :=
-      hft.realization_of_frontier_eq
-    dsimp only [e, mkLeafSortEnv] at τ hτ_node hτ_mem hτ_sort
-    refine ⟨⟨lt_trans (by decide) h6w, fun _ => ⟨h6w, hfit_st, hfit_ib, hr_pre⟩⟩, hvh,
-      sortLeavesById_cost_le (radBits := e.radBits) hlvl0_d hlen_hi
-        (card_image_le_subtreeCount hlvl0_d hu₀ hxk_node nodeOf hnv)
-        (hrb.symm ▸ (canonical_idBits_depth_le_one h).two_pow_radBits_le) hcost,
-      hfr', hwf', fun a ha => by_contra fun hn => absurd (hchg a hn).1 (not_le_of_gt ha),
-      fun a ha => by_contra fun hn =>
-        absurd ((hchg a hn).2.trans_le hrv.stream_le_frontier) (not_lt_of_ge ha),
-      fun o d hd => hout' o d (hd.elim Or.inl fun h2 =>
+    have hcost_le := sortLeavesById_cost_le (radBits := e.radBits) hlvl0_d hlen_hi
+      (card_image_le_subtreeCount hlvl0_d hu₀ hxk_node nodeOf hnv)
+      (canonical_idBits_depth_le_one h).two_pow_radBits_le le_rfl
+    refine ⟨⟨lt_trans (by decide) h6w, fun _ => ⟨h6w, hfit_st, hfit_ib, hr_pre⟩⟩, ?_⟩
+    dsimp only [sortLeavesByIdGenProg, inp, SortLeavesByIdInput.ofLayout]
+    rw [ite_eq_left hgt]
+    refine hr_ft.mono hcost_le fun ⟨⟩ _ ⟨hfr', hwf', hout', τ, _, hτ_node, hτ_mem, hτ_sort⟩ => ?_
+    dsimp only [e, mkLeafSortEnv, inp, SortLeavesByIdInput.ofLayout] at τ hτ_node hτ_mem hτ_sort
+    refine ⟨hfr', hwf', fun o d hd => hout' o d (hd.elim Or.inl fun h2 =>
         Or.inr ((workSubtreeItemsOffOf_add_mul_le_workBucketCntOffOf P hlen_wm).trans h2)),
       τ, hτ_mem, fun k₁ k₂ h12 => ?_⟩
     rw [(hnv (τ k₁)).symm.trans (hτ_node k₁), (hnv (τ k₂)).symm.trans (hτ_node k₂)]
     exact (lt_or_eq_of_le ((hnv k₁).symm ▸ (hnv k₂).symm ▸ hxk_mono k₁ k₂ h12)).elim Or.inl
       fun heq => Or.inr ⟨heq, (hbuf₀ (τ k₁)).1 ▸ (hbuf₀ (τ k₂)).1 ▸
         hτ_sort k₁ k₂ h12 k₂.isLt heq⟩
-  · have hprog_p : prog = pure () := by simp only [prog, sortLeavesByIdGenProg, ite_eq_right hgt]
-    have hs' : s' = s₀ := congrArg (fun p => (Memory.spec 0).clientState s₀ p) hprog_p
-    exact ⟨⟨lt_trans (by decide) h6w, fun h => absurd h hgt⟩, hprog_p ▸ trivial,
-      hprog_p ▸ (memoryCost_pure () s₀).symm ▸ Nat.zero_le _, hs' ▸ rfl, hs' ▸ hwf₀,
-      fun _ _ => hs' ▸ rfl, fun _ _ => hs' ▸ rfl, fun _ _ _ => hs' ▸ rfl,
-      Equiv.refl _, fun _ => hs' ▸ rfl, fun k₁ k₂ _ =>
+  · refine ⟨⟨lt_trans (by decide) h6w, fun h => absurd h hgt⟩, ?_⟩
+    dsimp only [sortLeavesByIdGenProg, inp, SortLeavesByIdInput.ofLayout]
+    rw [ite_eq_right hgt]
+    exact Memory.FramedTriple.pure ⟨rfl, hwf₀, fun _ _ _ => rfl,
+      Equiv.refl _, fun _ => rfl, fun k₁ k₂ _ =>
         (show k₁ = k₂ from Fin.ext (by omega)) ▸ Or.inr ⟨rfl, le_rfl⟩⟩
 
 /-! ## Section 4: Non-Vacuity Witness -/
 
 private example :
+    let inp : SortLeavesByIdInput := ⟨8, 0, 24, 1, 0, 9, 18, 2, 1, 3⟩
     let e : LeafSortEnv := ⟨⟨8, 0, 24, 1, 7⟩, 0, 9, 18, 1, 1, 2, 3⟩
     let s₀ : Memory.State :=
       ⟨fun a => if a = 3 then 1 else if a = 4 then 64 else if a = 5 then 2 else 0, 8⟩
     ∃ s₁ : Memory.State,
       RealizesBounded .exact sortLeavesByIdGenProg WordEncoding.encode WordEncoding.encode
-        SortLeavesByIdPre (fun (tl, _) _ => Nat.log 2 tl.mm.uLeaf + 2) ∧
-      SortLeafRunsPre 8 e s₀ ∧
-      s₁ = (Memory.spec 0).clientState s₀ (sortLeafRunsGenProg e) ∧
+        SortLeavesByIdPre (fun _ _ => 0) ∧
+      SortLeavesByIdPre 8 inp s₀ ∧
+      s₁ = (Memory.spec 0).clientState s₀ (sortLeavesByIdGenProg inp) ∧
       (readItemTuple e.buf s₁.mem 0).f0 = 0 ∧ (readItemTuple e.buf s₁.mem 0).f3 = 0 ∧
       (readItemTuple e.buf s₁.mem 1).f0 = 1 ∧ (readItemTuple e.buf s₁.mem 1).f3 = 0 ∧
       (readItemTuple e.buf s₁.mem 2).f0 = 1 ∧ (readItemTuple e.buf s₁.mem 2).f3 = 1 := by
-  intro e s₀
+  intro inp e s₀
   let nodeOf (i : ℕ) : ℕ := if i < 2 then 0 else 1
   have hwf : Memory.WellFormed 8 s₀ := ⟨by decide, fun a => by
     dsimp only [s₀]
@@ -1188,10 +1207,15 @@ private example :
     (hτ_mem ⟨1, by decide⟩).trans (congrArg (readItemTuple e.buf s₀.mem) h01.2)
   have hm2 : readItemTuple e.buf s₁.mem 2 = readItemTuple e.buf s₀.mem 2 :=
     (hτ_mem ⟨2, by decide⟩).trans (congrArg (readItemTuple e.buf s₀.mem) hτ_bds.1)
-  exact ⟨s₁, realizesBounded_sortLeavesByIdGen, hpre, hs₁.symm,
+  dsimp only [inp]
+  refine ⟨s₁, realizesBounded_sortLeavesByIdGen,
+    ⟨by decide, fun _ => ⟨by decide, by decide, by decide, hpre⟩⟩, ?_,
     (congrArg ItemTuple.f0 hm0).trans hf0_1, (congrArg ItemTuple.f3 hm0).trans hf3_1,
     (congrArg ItemTuple.f0 hm1).trans hf0_0, (congrArg ItemTuple.f3 hm1).trans hf3_0,
     (congrArg ItemTuple.f0 hm2).trans hf0_2, (congrArg ItemTuple.f3 hm2).trans hf3_2⟩
+  dsimp only [sortLeavesByIdGenProg]
+  rw [ite_eq_left (by decide : 1 < 3)]
+  exact hs₁.symm
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort
 

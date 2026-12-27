@@ -1,0 +1,293 @@
+/-
+Copyright (c) 2026 Evelyn Mitchell. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Evelyn Mitchell
+-/
+import VersoManual
+import CslibFrontier.Computability.Circuit.Quantum.Basic
+import CslibFrontier.Computability.QueryComplexity.Quantum.DeutschJozsa
+
+open Verso.Genre Manual
+open Verso.Genre.Manual.InlineLean
+
+set_option pp.rawOnError true
+set_option verso.code.warnLineLength 80
+
+#doc (Manual) "Quantum Computing" =>
+%%%
+tag := "quantum-computing"
+%%%
+
+A quantum computer gives random answers, like a program that flips coins. But it combines its
+possible outcomes in a way that no coin flips can: two ways to reach the same outcome can cancel
+each other, so that the outcome never happens. Quantum algorithms are designed so that the wrong
+answers cancel.
+
+This chapter introduces quantum states, gates and circuits, and ends with an algorithm that needs
+fewer looks at its input than any deterministic one. No knowledge of physics is needed. We use
+vectors and matrices of complex numbers, and the bit strings and distributions from the chapter
+{ref "bit-strings-and-probability"}[Bit Strings and Probability].
+
+```
+import CslibFrontier.Computability.Circuit.Quantum.Basic
+import CslibFrontier.Computability.QueryComplexity.Quantum.DeutschJozsa
+
+open Cslib Cslib.Quantum Cslib.QueryComplexity Cslib.BitString
+```
+
+```lean -show
+open Cslib Cslib.Quantum Cslib.QueryComplexity Cslib.BitString
+```
+
+# Qubits and Measurement
+%%%
+tag := "quantum-qubits"
+%%%
+
+A register of `n` ordinary bits holds one string. A register of `n` quantum bits, or _qubits_, holds
+a vector with one complex number for each of the `2 ^ n` strings. In the library this is
+{name}`Qubits` `n`. The number `ψ.ofLp y` that the vector `ψ` has at the string `y` is the
+_amplitude_ of `y`. A _state_ of the register is a vector of length one.
+
+The simplest states are the _basis states_. The state {name}`ket` `x`, written `|x⟩` in textbooks,
+has amplitude `1` at `x` and `0` everywhere else:
+
+```lean
+example (n : ℕ) (x y : Fin n → Bool) :
+    (ket x).ofLp y = if y = x then 1 else 0 :=
+  ket_apply x y
+```
+
+We cannot look at the amplitudes directly. We can only _measure_ the register, which gives a random
+string: `y` comes out with probability `‖ψ.ofLp y‖ ^ 2`, the squared absolute value of its
+amplitude. These probabilities add up to `1` because the state has length one:
+
+```lean
+example (n : ℕ) (ψ : Qubits n) (hψ : ‖ψ‖ = 1) :
+    ∑ y, ‖ψ.ofLp y‖ ^ 2 = 1 := by
+  rw [← EuclideanSpace.norm_sq_eq, hψ, one_pow]
+```
+
+So a measurement is a probability distribution on strings, a {name}`PMF`. The library calls it
+{name}`Cslib.Quantum.measure`. It takes the state and a proof that its length is one. Measuring a
+basis state always gives its string:
+
+```lean
+example (n : ℕ) (x : Fin n → Bool) :
+    Quantum.measure (ket x) (norm_ket x) x = 1 := by
+  simp
+```
+
+# Gates and Circuits
+%%%
+tag := "quantum-gates"
+%%%
+
+A computation changes the state in small steps, called _gates_. A {name}`Gate` `k` is a matrix that
+acts on `k` qubits. It has to be _unitary_, which means that it keeps the length of every vector, so
+that states stay states. In particular every gate can be undone.
+
+Ordinary reversible operations on bits are gates. {name}`Gate.not` flips a bit, and
+{name}`Gate.cnot`, the _controlled NOT_, flips its second bit exactly when the first one is `true`.
+The _Hadamard gate_ {name}`Gate.hadamard` has no ordinary counterpart. All its entries are
+`1 / √2`, except that the one from `true` to `true` has a minus sign:
+
+```lean
+example (y x : Fin 1 → Bool) :
+    Gate.hadamard.val y x =
+      (if y 0 && x 0 then -1 else 1) * ((√2)⁻¹ : ℝ) :=
+  Gate.hadamard_apply y x
+```
+
+A {name}`PlacedGate` `n` is a gate together with the qubits it acts on, in order, inside a register
+of `n` qubits. The other qubits are left alone. A {name}`Circuit` `n` is a list of placed gates,
+applied from first to last. Here is the Hadamard gate on the only qubit of a register:
+
+```lean
+noncomputable def h₀ : PlacedGate 1 :=
+  ⟨1, Gate.hadamard, ⟨![0], by decide⟩⟩
+```
+
+{name}`Circuit.run` `C x` is the final state of the circuit `C` when it starts in `ket x`, and
+{name}`Circuit.measure` `C x` is the result of measuring that state. With one Hadamard gate, the
+amplitudes of `false` and `true` are both `1 / √2`, so we get a fair coin:
+
+```lean
+example (y : Fin 1 → Bool) :
+    Circuit.measure [h₀] ![false] y = 1 / 2 := by
+  simp [Circuit.run, PlacedGate.eval_ket_apply,
+    PlacedGate.matrix_apply, h₀, Gate.hadamard_apply]
+```
+
+What happens with two Hadamard gates? If the first one were an ordinary coin flip, its result would
+be random, and nothing done to a random bit could tell us how the register started. But two Hadamard
+gates bring back the state from the beginning:
+
+```lean
+theorem hadamard_twice (x : Fin 1 → Bool) :
+    Circuit.run [h₀, h₀] x = ket x := by
+  -- Both gates act on the same qubit, so their matrices multiply.
+  simp only [Circuit.run, Circuit.eval_cons, Circuit.eval_nil,
+    PlacedGate.eval, ← unitaryEquiv_mul, PlacedGate.matrix, h₀,
+    ← map_mul]
+  -- The Hadamard matrix is its own inverse.
+  rw [Gate.hadamard_mul_self, map_one, unitaryEquiv_one]
+```
+
+To see why, start with `false`. After the first gate, both amplitudes are `1 / √2`. The second gate
+can reach `true` in two ways: from `false`, which contributes `1 / 2`, and from `true`, which
+contributes `-1 / 2` because of the minus sign. They cancel, so `true` never comes out. For `false`,
+the two contributions are both `1 / 2` and add up to `1`. This is called _interference_.
+Probabilities cannot do this, because they are never negative.
+
+# An Entangled Pair
+%%%
+tag := "quantum-entanglement"
+%%%
+
+With two qubits, there is another surprise. Put a Hadamard gate on qubit `0`, and then a controlled
+NOT that flips qubit `1` if qubit `0` is `true`:
+
+```lean
+noncomputable def bellPair : Circuit 2 :=
+  [⟨1, Gate.hadamard, ⟨![0], by decide⟩⟩,
+   ⟨2, Gate.cnot, ⟨![0, 1], by decide⟩⟩]
+```
+
+The first gate gives `00` and `10` the amplitude `1 / √2`. The second one turns `10` into `11`. So
+the final state has amplitude `1 / √2` at the two strings with equal bits, and `0` at the others:
+
+```lean
+theorem bellPair_amplitude (y : Fin 2 → Bool) :
+    (Circuit.run bellPair ![false, false]).ofLp y =
+      if y 0 = y 1 then ((√2)⁻¹ : ℝ) else 0 := by
+  simp only [Circuit.run, bellPair, Circuit.eval_cons,
+    Circuit.eval_nil]
+  -- The controlled NOT only moves amplitudes between strings.
+  rw [PlacedGate.eval_apply_of_involutive
+    (f := fun x => Function.update x 1 (x 1 ^^ x 0))]
+  · -- What remains is the Hadamard gate on qubit `0`.
+    rw [PlacedGate.eval_ket_apply, PlacedGate.matrix_apply]
+    rcases h0 : y 0 <;> rcases y 1 <;>
+      simp [Gate.hadamard_apply, Fin.forall_fin_two, h0]
+  · -- Flipping twice changes nothing.
+    intro x
+    funext i
+    fin_cases i <;> simp
+  · -- On basis states, the gate flips bit `1` if bit `0` is `true`.
+    intro x
+    simp only [Gate.cnot, Gate.ofInvolutive,
+      PlacedGate.eval_ofPerm_ket]
+    congr 1 with j : 1
+    fin_cases j
+    · exact splitEquiv_symm_apply_wire ⟨![0, 1], _⟩ _ _ 0
+    · exact splitEquiv_symm_apply_wire ⟨![0, 1], _⟩ _ _ 1
+```
+
+Squaring the amplitudes gives the probabilities. The result is `00` or `11`, each with probability
+`1 / 2`:
+
+```lean
+example (y : Fin 2 → Bool) :
+    Circuit.measure bellPair ![false, false] y =
+      if y 0 = y 1 then 1 / 2 else 0 := by
+  rw [Circuit.measure_apply, bellPair_amplitude]
+  split_ifs <;> simp
+```
+
+Each qubit alone looks like a fair coin, but the two results always agree. This state is called a
+_Bell pair_, and its qubits are _entangled_: the state cannot be described by giving one state for
+each qubit. If it could, the amplitude of a string would be a product of one number for each bit.
+The proof looks at three strings. The amplitude of `01` is `0`, so one of its two factors is `0`.
+But one of these factors also appears in the amplitude of `00`, the other one in that of `11`, and
+neither of those is `0`:
+
+```lean
+example : ¬∃ a b : Bool → ℂ, ∀ y : Fin 2 → Bool,
+    (Circuit.run bellPair ![false, false]).ofLp y =
+      a (y 0) * b (y 1) := by
+  rintro ⟨a, b, h⟩
+  have h00 := h ![false, false]
+  have h11 := h ![true, true]
+  have h01 := h ![false, true]
+  simp [bellPair_amplitude] at h00 h11 h01
+  rcases h01 with ha | hb
+  · simp [ha] at h00
+  · simp [hb] at h11
+```
+
+Entangled pairs are a resource. With one pair and two ordinary bits, for example, the state of a
+qubit can be sent to someone else. This is _teleportation_, and the library proves it correct in
+the module [`Teleportation`][teleportation].
+
+# Asking Fewer Questions
+%%%
+tag := "quantum-queries"
+%%%
+
+Interference can save work. In the _Deutsch–Jozsa problem_, the input is a long string `x` of
+`N = 2 ^ n` bits, with `n` at least `1`. We are promised that `x` is either _constant_, with all
+bits equal, or _balanced_, with exactly as many `true` bits as `false` ones, and we want to know
+which. The library writes {name}`IsBalanced` `x` for the second case:
+
+```lean
+example : IsBalanced ![false, true, true, false] := by decide
+
+example : ¬IsBalanced ![true, true, true, true] := by decide
+```
+
+The cost is the number of _queries_, which are looks at single bits of `x`. A deterministic
+algorithm may see `2 ^ (n - 1)` equal bits, which is half of the input, and still not know the
+answer. So it needs one query more than that in the worst case.
+
+A quantum algorithm can make a query for all positions at once. Its register holds a position `i`
+and a control bit, and a query multiplies the amplitude by `-1` if the control bit and `x i` are
+both `true`. This is {name}`phaseOracle` `x`. We number the positions by the strings of `n` bits, so
+that a position is stored in `n` qubits, and position `0` is the one with only `false` bits. The
+algorithm makes a single query:
+
+1. Start at position `0` with control bit `true`, and apply a Hadamard gate to each qubit of the
+   position. Now all positions have the same amplitude.
+2. Make the query. This puts a minus sign on the positions where `x` is `true`.
+3. Apply the Hadamard gates again, and measure the position.
+
+After step 3, the amplitude of position `0` is the average of the signs from step 2. If `x` is
+constant, all signs are equal, the average is `1` or `-1`, and the result is always `0`. If `x` is
+balanced, the signs cancel, and the result is never `0`.
+
+In Lean, `e` is the numbering of the positions, and `e.symm 0` is position `0`. The algorithm is
+called {name}`bernsteinVazirani`, because it also solves another problem with that name. In the
+theorems, `run` gives the state after `1` query, and {name}`regProb` the probability of measuring a
+given position:
+
+```lean
+example {N n : ℕ} (e : Fin N ≃ (Fin n → Bool)) (c : Bool) :
+    regProb (run (bernsteinVazirani e) (bernsteinVaziraniInit e)
+      (fun _ => c) 1) (e.symm 0) = 1 :=
+  regProb_run_bernsteinVazirani_zero_of_const e c
+
+example {N n : ℕ} (e : Fin N ≃ (Fin n → Bool))
+    {x : Fin N → Bool} (hx : IsBalanced x) :
+    regProb (run (bernsteinVazirani e) (bernsteinVaziraniInit e)
+      x 1) (e.symm 0) = 0 :=
+  regProb_run_bernsteinVazirani_zero_of_isBalanced e hx
+```
+
+For the deterministic side, {name}`SolvesDeutschJozsa` `F` says that the function `F` answers `true`
+on constant inputs and `false` on balanced ones, and `DecisionTree.complexity F` is the number of
+queries needed to compute `F` in the worst case:
+
+```lean
+example {N n : ℕ} (e : Fin N ≃ (Fin n → Bool)) (hn : 0 < n)
+    {F : (Fin N → Bool) → Bool} (hF : SolvesDeutschJozsa F) :
+    2 ^ (n - 1) + 1 ≤ DecisionTree.complexity F := by
+  simpa using (deutschJozsa_separation e (by simpa)).2.2 F hF
+```
+
+So one quantum query does the work of `2 ^ (n - 1) + 1` ordinary ones. The comparison is only fair
+if no mistakes are allowed. An algorithm that flips coins can look at a few random positions and be
+right most of the time. The library also has problems where quantum algorithms beat those, such as
+Simon's problem, in the module [`Simon`][simon].
+
+[teleportation]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/Circuit/Quantum/Teleportation.lean
+[simon]: https://github.com/cslib-community/cslib-frontier/blob/main/CslibFrontier/Computability/QueryComplexity/Quantum/Simon.lean

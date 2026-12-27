@@ -151,7 +151,8 @@ assumptions. No equivalence with interactive Turing machine UC [Canetti2020] is 
 ## References
 
 * [D. Boneh, V. Shoup, *A Graduate Course in Applied Cryptography*][BonehShoup2023], v0.6, §23.5.7
-  (p. 1056): ideal 1-out-of-2 oblivious transfer interface.
+  (printed pp. 1056-1061; 1-out-of-2 OT interface introduced on p. 1056): ideal 1-out-of-2
+  oblivious transfer interface.
 * [R. Canetti, *Universally Composable Security*][Canetti2020], Section 4: UC realization in the
   hybrid model, adapted here to this library's static-corruption pull-based word-port framework.
 * [R. Canetti, M. Fischlin, *Universally Composable Commitments*][CanettiFischlin2001], Figure 2:

@@ -13,6 +13,8 @@ import CslibFrontier.MachineLearning.PACLearning.Compression.MistakeBound
 import CslibFrontier.MachineLearning.PACLearning.Compression.MoranYehudayoff
 import CslibFrontier.MachineLearning.PACLearning.Compression.Order
 import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.ExpectedErrorLowerBound
+import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.HammingBallSharpness
+import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.HypergraphExcess
 import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.OrientationAndLearner
 import CslibFrontier.MachineLearning.PACLearning.ListDSVandermonde.SampleCompression
 
@@ -485,5 +487,68 @@ example :
   exact ⟨p, c, hsupp, h2, hge⟩
 
 end ListExpectedError
+
+section ListDSWitnesses
+
+-- Sharpness witness for `listOneInclusionExcess_le` and `listHammingBall_exact_sharpness`:
+-- `listHammingBall 2 3 1 1` has size `5`, exact `DS_1 = 1`, and excess `4 = 1 * (5 - 1)`.
+example :
+    let B := listHammingBall 2 3 1 1
+    B.card = 5 ∧
+    HasListDSDimLe 1 1 (↑B : ConceptClass (Fin 2) (Fin 3)) ∧
+    dsDim (↑B : ConceptClass (Fin 2) (Fin 3)) = 1 ∧
+    listOneInclusionExcess 1 B = 4 ∧
+    listOneInclusionExcess 1 B = 1 * (B.card - 1) := by
+  intro B
+  obtain ⟨hds, ⟨W, hWcard, hWsh⟩, hcard, hex, _⟩ :=
+    listHammingBall_exact_sharpness 2 3 1 1 (by decide) (by decide) (by decide)
+  have hcard5 : B.card = 5 := hcard.trans (by decide)
+  have hex4 : listOneInclusionExcess 1 B = 4 := hex.trans (by decide)
+  have hle : listOneInclusionExcess 1 B ≤ 1 * (B.card - 1) :=
+    listOneInclusionExcess_le (by decide) B hds
+  have hds_eq : dsDim (↑B : ConceptClass (Fin 2) (Fin 3)) = 1 := by
+    have hge : (1 : ℕ∞) ≤ dsDim (↑B : ConceptClass (Fin 2) (Fin 3)) := by
+      have hsh := (listDSShatters_one_iff_dsShatters.mp hWsh).card_le_dsDim
+      simpa only [hWcard, Nat.cast_one] using hsh
+    exact le_antisymm (hasListDSDimLe_one_iff_dsDim_le.mp hds) hge
+  exact ⟨hcard5, hds, hds_eq, hex4, le_antisymm hle (by omega)⟩
+
+-- `L = 0` boundary counterexample on the 2-element class `Finset.univ : Finset (Fin 1 → Bool)`:
+-- `0`-list shattering holds on `Finset.univ` (so `¬ HasListDSDimLe 0 0`), and even though
+-- `HasListDSDimLe 0 1` holds on `Fin 1`, `listOneInclusionExcess 0 C = 2 > 1 * (2 - 1)`,
+-- witnessing why `1 ≤ L` is essential in `listOneInclusionExcess_le`.
+example :
+    let C : Finset (Fin 1 → Bool) := Finset.univ
+    C.card = 2 ∧
+    ¬ HasListDSDimLe 0 0 (↑C : ConceptClass (Fin 1) Bool) ∧
+    HasListDSDimLe 0 1 (↑C : ConceptClass (Fin 1) Bool) ∧
+    listOneInclusionExcess 0 C = 2 ∧
+    1 * (C.card - 1) < listOneInclusionExcess 0 C := by
+  intro C
+  have hcard : C.card = 2 := by decide
+  have hnot0 : ¬ HasListDSDimLe 0 0 (↑C : ConceptClass (Fin 1) Bool) := by
+    intro hle
+    have hsh : ListDSShatters 0 (↑C : ConceptClass (Fin 1) Bool) Finset.univ :=
+      ⟨Finset.univ, isListPseudoCube_univ (L := 0) (by decide), fun f _ =>
+        ⟨fun i => f ⟨i, Finset.mem_univ i⟩, Finset.mem_coe.mpr (Finset.mem_univ _), fun _ => rfl⟩⟩
+    have h1 := hle Finset.univ hsh
+    simp only [Finset.card_univ, Fintype.card_fin] at h1
+    omega
+  have hds1 : HasListDSDimLe 0 1 (↑C : ConceptClass (Fin 1) Bool) := fun W _ =>
+    (Finset.card_le_univ W).trans (by decide)
+  have hex : listOneInclusionExcess 0 C = 2 := by
+    classical
+    let u₀ : {j : Fin 1 // j ≠ 0} → Bool := dropCoord 0 (fun _ => false)
+    have hconst : ∀ c : Fin 1 → Bool, dropCoord (0 : Fin 1) c = u₀ :=
+      fun _ => funext fun ⟨j, hj⟩ => (hj (Fin.eq_zero j)).elim
+    have himg : C.image (dropCoord (0 : Fin 1)) = {u₀} := by
+      ext u
+      simp only [C, Finset.mem_image, Finset.mem_univ, true_and, Finset.mem_singleton, hconst]
+      exact ⟨fun ⟨_, hu⟩ => hu.symm, fun hu => ⟨fun _ => false, hu.symm⟩⟩
+    rw [listOneInclusionExcess_eq, Fin.sum_univ_one, himg, Finset.sum_singleton,
+      Finset.filter_true_of_mem fun c _ => hconst c, hcard]
+  exact ⟨hcard, hnot0, hds1, hex, by omega⟩
+
+end ListDSWitnesses
 
 end CslibFrontierTests.SampleCompression

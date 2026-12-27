@@ -243,5 +243,73 @@ example :
       ¬ InCGRound {I₀} 0 I₁ := by
   simpa using exists_ineq_semantic_not_inCGRound_zero 0
 
+/-- Positive exact-division witness: `2 • (x₀ + x₁ ≥ 1)` derives `x₀ + x₁ ≥ 1` in round `0` via
+`InCGRound.exactDiv` with no rounding step. -/
+example :
+    let I : Ineq (Fin 2) := Ineq.nonneg 0 + Ineq.nonneg 1 + Ineq.contra
+    InCGRound ({2 • I} : Set (Ineq (Fin 2))) 0 I := by
+  intro I
+  have hcoeff : (2 • I).coeff = ((2 : ℕ) : ℤ) • I.coeff := by
+    simp [two_smul]
+  have hdiv : (2 • I).div 2 = I := by
+    refine Ineq.div_eq_of hcoeff ?_ ?_ <;>
+    · simp only [Ineq.bound_nsmul, nsmul_eq_mul]
+      omega
+  have hcg : InCGRound ({2 • I} : Set (Ineq (Fin 2))) 0 ((2 • I).div 2) := by
+    refine (InCGRound.hyp rfl).exactDiv 2 (by decide) (fun v => ?_) ?_
+    · rw [hcoeff, smul_apply, smul_eq_mul]
+      exact dvd_mul_right _ _
+    · simp only [Ineq.bound_nsmul, nsmul_eq_mul]
+      exact dvd_mul_right _ _
+  rwa [hdiv] at hcg
+
+/-- Negative round-`0` witness: `2 x₀ + x₁ ≥ 2` does not derive `x₀ ≥ 1` in round `0` even with
+same-round exact division, since `(1/2, 1)` satisfies `2 x₀ + x₁ ≥ 2` but violates `x₀ ≥ 1`. -/
+example :
+    let I₀ : Ineq (Fin 2) := 2 • Ineq.nonneg 0 + Ineq.nonneg 1 + 2 • Ineq.contra
+    let I₁ : Ineq (Fin 2) := Ineq.nonneg 0 + Ineq.contra
+    ¬ InCGRound ({I₀} : Set (Ineq (Fin 2))) 0 I₁ := by
+  intro I₀ I₁ h0
+  have hinv : ∀ {r : ℕ} {J : Ineq (Fin 2)},
+      InCGRound ({I₀} : Set (Ineq (Fin 2))) r J → r = 0 →
+      2 * J.bound ≤ J.coeff 0 + 2 * J.coeff 1 := by
+    intro r J hJ hr
+    induction hJ with
+    | hyp hm =>
+      rw [Set.mem_singleton_iff.1 hm]
+      simp [I₀]
+    | nonneg v =>
+      fin_cases v <;> simp
+    | leOne v =>
+      fin_cases v <;> simp
+    | zero => simp
+    | weaken _ hb _ ih =>
+      have := ih hr
+      dsimp only
+      omega
+    | smul c _ ih =>
+      have hmul := Int.mul_le_mul_of_nonneg_left (ih hr) (Int.natCast_nonneg c)
+      simp only [Ineq.bound_nsmul, Ineq.coeff_nsmul, smul_apply, nsmul_eq_mul]
+      rw [Int.mul_left_comm, Int.mul_add, Int.mul_left_comm (c : ℤ) 2] at hmul
+      exact hmul
+    | add _ _ ih1 ih2 =>
+      have := ih1 hr
+      have := ih2 hr
+      simp only [Ineq.bound_add, Ineq.coeff_add, add_apply]
+      omega
+    | @exactDiv _ J₀ c hc hdvd hb _ ih =>
+      have h0' : (c : ℤ) * (J₀.div c).coeff 0 = J₀.coeff 0 := Int.mul_ediv_cancel' (hdvd 0)
+      have h1' : (c : ℤ) * (J₀.div c).coeff 1 = J₀.coeff 1 := Int.mul_ediv_cancel' (hdvd 1)
+      have hb' : (c : ℤ) * (J₀.div c).bound = J₀.bound := by
+        rw [Ineq.bound_div, Int.mul_neg, Int.mul_ediv_cancel' hb.neg_right, Int.neg_neg]
+      have hmul : (c : ℤ) * (2 * (J₀.div c).bound) ≤
+          (c : ℤ) * ((J₀.div c).coeff 0 + 2 * (J₀.div c).coeff 1) := by
+        rw [Int.mul_left_comm, hb', Int.mul_add, h0', Int.mul_left_comm, h1']
+        exact ih hr
+      exact Int.le_of_mul_le_mul_left hmul (Int.natCast_pos.2 hc)
+    | lift _ | div _ _ _ _ _ => cases hr
+  have hsat := hinv h0 rfl
+  simp [I₁] at hsat
+
 end CslibFrontierTests.Logics.Propositional.CuttingPlanes.ChvatalRank
 end

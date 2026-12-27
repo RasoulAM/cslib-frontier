@@ -9,16 +9,22 @@ module
 
 import CslibFrontier.Crypto.Primitives.SLHDSA.MessageCalls
 import CslibFrontier.Crypto.Primitives.SLHDSA.HashCalls
+import CslibFrontier.Crypto.Primitives.SLHDSA.XMSS.PublicKeyFromSignature
 meta import CslibFrontier.Crypto.Primitives.SLHDSA.HashCalls
 meta import CslibFrontier.Crypto.Primitives.SLHDSA.MessageCalls
+meta import CslibFrontier.Crypto.Primitives.SLHDSA.XMSS.PublicKeyFromSignature
 
 /-!
-# SLH-DSA message-call clients
+# SLH-DSA message-call, WOTS+, and XMSS concrete clients
 
-These clients exercise the exact FIPS 205 `PRF_msg` and `H_msg` byte packages for every distinct
-dispatch and all six digest lengths. Expected outputs were independently computed from Sections
-11.1--11.2.2 with Python's standard-library SHAKE256, SHA-256, SHA-512, and HMAC functions plus a
-direct MGF1 loop. They are packaging fixtures, not NIST validation vectors or security evidence.
+These clients exercise the exact FIPS 205 `PRF_msg`, `H_msg`, `PRF`, `F`, `H`, and `T_l` byte
+packages for every distinct dispatch and all six digest lengths, together with concrete
+`SLH-DSA-128f` (`n = 16`, `h' = 3`, `len = 35`) evaluations of multi-step `WOTS.chain`,
+`WOTS.wotsPkFromSig`, `XMSS.treeRoot`, `XMSS.xmssPkFromSig`, and 1-bit tamper counterexamples
+under both `.shake` and `.sha2`. Expected outputs were independently computed from FIPS 205
+Sections 5, 6, and 11.1--11.2.2 with Python's standard-library SHAKE256, SHA-256, SHA-512, and
+HMAC functions plus a direct MGF1 loop. They are concrete packaging and algorithm fixtures, not
+official NIST ACVP validation vectors or security evidence.
 -/
 
 set_option linter.privateModule false
@@ -349,5 +355,142 @@ private def sha2T32 : List Byte :=
 #guard (tL .sha2 3 (publicSeed .bytes32) tAddress (message3 .bytes32)).toList == sha2T32
 
 end SLHDSAHashCallTests
+
+namespace SLHDSAWOTSXMSSTests
+
+open Cslib.Crypto Cslib.Crypto.SLHDSA
+
+set_option linter.hashCommand false
+
+private def sequence (start n : ℕ) : FixedBytes n := fun i =>
+  ⟨(start + i.val) % 256, Nat.mod_lt _ (by decide)⟩
+
+private def flipFirstBit {n : ℕ} (x : FixedBytes n) : FixedBytes n := fun i =>
+  if i.val = 0 then ⟨(x i).val ^^^ 1, Nat.xor_lt_two_pow (x i).isLt (by decide)⟩ else x i
+
+private def pkSeed16 : NBytes .bytes16 := sequence 0x20 16
+
+/-! ### Concrete 5-step `WOTS.chain` witnesses (`SLH-DSA-128f`, `.shake` and `.sha2`) -/
+
+private def chainAdrs : Address :=
+  Address.wotsHash 3 0x0102030405060708 5 7 0
+
+private def chainStart : NBytes .bytes16 := sequence 0x90 16
+
+private def expectedChain5Shake : List Byte :=
+  [0x75, 0xaf, 0xf6, 0x53, 0xaa, 0x15, 0x4d, 0xe1,
+    0x9d, 0xed, 0x22, 0x0d, 0x53, 0x02, 0xb2, 0xe7]
+
+private def expectedChain5Sha2 : List Byte :=
+  [0x31, 0xd1, 0x5a, 0xfd, 0x13, 0xbc, 0x2c, 0xd0,
+    0xd6, 0xf1, 0x64, 0x68, 0x9d, 0xfe, 0x95, 0xee]
+
+#guard (WOTS.chain .shake chainStart 2 5 pkSeed16 chainAdrs (by decide)).toList ==
+  expectedChain5Shake
+#guard (WOTS.chain .sha2 chainStart 2 5 pkSeed16 chainAdrs (by decide)).toList ==
+  expectedChain5Sha2
+
+-- Flipping 1 bit in the chain input changes the 5-step output under both hash families.
+#guard (WOTS.chain .shake (flipFirstBit chainStart) 2 5 pkSeed16 chainAdrs (by decide)).toList !=
+  expectedChain5Shake
+#guard (WOTS.chain .sha2 (flipFirstBit chainStart) 2 5 pkSeed16 chainAdrs (by decide)).toList !=
+  expectedChain5Sha2
+
+/-! ### Concrete `WOTS.wotsPkFromSig` and `XMSS.xmssPkFromSig` witnesses (`h' = 3`) -/
+
+/-- `M = [0xff, ..., 0xff, 0xfe]` has message digits `[15, ..., 15, 14]` and checksum `1`
+(checksum digits `[0, 0, 1]`), exercising `45` `F` calls and `1` `T_35` call. -/
+private def wotsMsg : WOTS.Message .bytes16 := fun i =>
+  if i.val = 15 then 0xfe else 0xff
+
+private def wotsMsgTampered : WOTS.Message .bytes16 := fun i =>
+  if i.val = 15 then 0xff else wotsMsg i
+
+private def wotsSig : WOTS.Signature .bytes16 := fun i =>
+  sequence ((0x30 + 7 * i.val) % 256) 16
+
+private def wotsSigTampered : WOTS.Signature .bytes16 := fun i =>
+  if i.val = 0 then flipFirstBit (wotsSig i) else wotsSig i
+
+private def xmssAdrs : Address :=
+  Address.wotsHash 3 0x0102030405060708 0 0 0
+
+private def leafIdx5 : XMSS.LeafIndex .bytes16 .fast := ⟨5, by decide⟩
+
+private def expectedWotsPkShake : List Byte :=
+  [0x80, 0x88, 0xdf, 0x08, 0x5a, 0xa3, 0x37, 0x93,
+    0x82, 0x8e, 0xe9, 0xc5, 0xfc, 0xda, 0x38, 0x91]
+
+private def expectedWotsPkSha2 : List Byte :=
+  [0x7c, 0x9c, 0xbd, 0x44, 0x50, 0xe7, 0x68, 0xaf,
+    0x30, 0xe7, 0x7c, 0x72, 0x49, 0xde, 0xc9, 0x83]
+
+private def expectedXmssRootShake : List Byte :=
+  [0xd1, 0xc7, 0x83, 0xe3, 0x73, 0x5c, 0x35, 0x82,
+    0xc9, 0x56, 0x8e, 0x46, 0x1d, 0x89, 0xf1, 0x2e]
+
+private def expectedXmssRootSha2 : List Byte :=
+  [0x55, 0x0b, 0x6b, 0xa7, 0x41, 0x70, 0xf2, 0x7a,
+    0x6d, 0xd1, 0x07, 0x94, 0x79, 0x53, 0x37, 0x22]
+
+private def xmssLeaves (wotsPk : NBytes .bytes16) :
+    XMSS.LeafIndex .bytes16 .fast → NBytes .bytes16 :=
+  fun l => if l = leafIdx5 then wotsPk else sequence ((0x50 + 0x10 * l.val) % 256) 16
+
+private def xmssSig (family : HashFamily)
+    (leaves : XMSS.LeafIndex .bytes16 .fast → NBytes .bytes16) :
+    XMSS.Signature .bytes16 .fast :=
+  { wots := wotsSig
+    authentication := XMSS.siblingPath family leaves pkSeed16 xmssAdrs leafIdx5 }
+
+private def xmssSigTamperedWots (sig : XMSS.Signature .bytes16 .fast) :
+    XMSS.Signature .bytes16 .fast :=
+  { sig with wots := wotsSigTampered }
+
+private def xmssSigTamperedAuth (sig : XMSS.Signature .bytes16 .fast) :
+    XMSS.Signature .bytes16 .fast :=
+  { sig with
+    authentication := fun j =>
+      if j.val = 0 then flipFirstBit (sig.authentication j) else sig.authentication j }
+
+-- Passing concrete `WOTS.wotsPkFromSig`, `XMSS.treeRoot`, and `XMSS.xmssPkFromSig` at
+-- leaf `5 = 0b101` (`h' = 3`) plus 1-bit tamper counterexamples on `sig.wots 0`,
+-- `sig.authentication 0`, and `M` (`.shake`).
+#guard
+  let wotsPk := WOTS.wotsPkFromSig .shake wotsSig wotsMsg pkSeed16
+    (Address.wotsHash 3 0x0102030405060708 5 0 0)
+  let leaves := xmssLeaves wotsPk
+  let sig := xmssSig .shake leaves
+  wotsPk.toList == expectedWotsPkShake &&
+  (XMSS.treeRoot .shake leaves pkSeed16 xmssAdrs).toList == expectedXmssRootShake &&
+  (XMSS.xmssPkFromSig .shake leafIdx5 sig wotsMsg pkSeed16 xmssAdrs).toList ==
+    expectedXmssRootShake &&
+  (XMSS.xmssPkFromSig .shake leafIdx5 (xmssSigTamperedWots sig) wotsMsg pkSeed16 xmssAdrs).toList !=
+    expectedXmssRootShake &&
+  (XMSS.authenticationNode .shake leafIdx5 (xmssSigTamperedAuth sig).authentication pkSeed16
+    xmssAdrs wotsPk 3 (by decide)).toList != expectedXmssRootShake &&
+  (XMSS.xmssPkFromSig .shake leafIdx5 sig wotsMsgTampered pkSeed16 xmssAdrs).toList !=
+    expectedXmssRootShake
+
+-- Passing concrete `WOTS.wotsPkFromSig`, `XMSS.treeRoot`, and `XMSS.xmssPkFromSig` at
+-- leaf `5 = 0b101` (`h' = 3`) plus 1-bit tamper counterexamples on `sig.wots 0`,
+-- `sig.authentication 0`, and `M` (`.sha2`).
+#guard
+  let wotsPk := WOTS.wotsPkFromSig .sha2 wotsSig wotsMsg pkSeed16
+    (Address.wotsHash 3 0x0102030405060708 5 0 0)
+  let leaves := xmssLeaves wotsPk
+  let sig := xmssSig .sha2 leaves
+  wotsPk.toList == expectedWotsPkSha2 &&
+  (XMSS.treeRoot .sha2 leaves pkSeed16 xmssAdrs).toList == expectedXmssRootSha2 &&
+  (XMSS.xmssPkFromSig .sha2 leafIdx5 sig wotsMsg pkSeed16 xmssAdrs).toList ==
+    expectedXmssRootSha2 &&
+  (XMSS.xmssPkFromSig .sha2 leafIdx5 (xmssSigTamperedWots sig) wotsMsg pkSeed16 xmssAdrs).toList !=
+    expectedXmssRootSha2 &&
+  (XMSS.xmssPkFromSig .sha2 leafIdx5 (xmssSigTamperedAuth sig) wotsMsg pkSeed16 xmssAdrs).toList !=
+    expectedXmssRootSha2 &&
+  (XMSS.xmssPkFromSig .sha2 leafIdx5 sig wotsMsgTampered pkSeed16 xmssAdrs).toList !=
+    expectedXmssRootSha2
+
+end SLHDSAWOTSXMSSTests
 
 end

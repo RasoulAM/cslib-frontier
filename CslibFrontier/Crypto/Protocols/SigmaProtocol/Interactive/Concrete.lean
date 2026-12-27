@@ -9,13 +9,14 @@ module
 
 public import CslibFrontier.Computability.Interactive.Sequential
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Interactive
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.Linear
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Pointwise
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security and Attacks for Interactive Sigma Protocols
@@ -148,17 +149,13 @@ theorem succProbability_interactiveHVZKRealGame_accept_eq_one {R : X → Y → P
     {x : X} {y : Y} (hxy : R x y) (n : ℕ) :
     Game.succProbability (P.interactiveHVZKRealGame sampleCommit y x
       (P.interactiveAcceptDistinguisher y) n) = 1 := by
-  have hgame :
-      P.interactiveHVZKRealGame sampleCommit y x (P.interactiveAcceptDistinguisher y) n =
-        PMF.pure true := by
-    rw [P.interactiveHVZKRealGame_eq_bind sampleCommit y x _ n,
-      P.map_transcript_eval_toInteractiveReduction_run hcommit y x, PMF.bind_map]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun tcz htcz => ?_
-    have hacc : P.verify y tcz.1 tcz.2.1 tcz.2.2 = true :=
-      h.accepts_of_mem_support_conversation hxy htcz
-    simp [interactiveAcceptDistinguisher, ProbComp.eval_pure, hacc,
-      commitOfTranscript, challengeOfTranscript, responseOfTranscript, transcriptOfConversation]
-  simp [hgame, Game.succProbability]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [P.interactiveHVZKRealGame_eq_bind,
+    P.map_transcript_eval_toInteractiveReduction_run hcommit, interactiveAcceptDistinguisher] with
+    ⟨_, ⟨⟨t, c, z⟩, htcz, rfl⟩, rfl⟩
+  have hacc : P.verify y t c z = true := h.accepts_of_mem_support_conversation hxy htcz
+  simp [hacc, commitOfTranscript, challengeOfTranscript, responseOfTranscript,
+    transcriptOfConversation]
 
 /-- If `simComp y c` always emits rejecting transcripts for every `c`, then
 `P.interactiveAcceptDistinguisher y` separates real from simulated transcripts with exact
@@ -174,20 +171,14 @@ theorem advantage_interactiveHVZK_accept_rejecting_sim_eq_one {R : X → Y → P
         (P.interactiveHVZKRealGame sampleCommit y x (P.interactiveAcceptDistinguisher y) n)
         (P.interactiveHVZKSimGame simComp y (P.interactiveAcceptDistinguisher y) n) =
       1 := by
-  have hsim :
-      P.interactiveHVZKSimGame simComp y (P.interactiveAcceptDistinguisher y) n =
-        PMF.pure false := by
-    simp only [interactiveHVZKSimGame, P.eval_interactiveSim, PMF.monad_bind_eq_bind, pmf_norm]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun c _ =>
-      Probability.PMF.bind_eq_pure_of_forall_mem_support fun tz htz => ?_
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_)
+    (fun b hb => ?_)
+  · simpa [Game.succProbability_eq_one_iff.mp
+      (P.succProbability_interactiveHVZKRealGame_accept_eq_one h hcommit hxy n)] using hb
+  · supp_cases hb [interactiveHVZKSimGame, P.eval_interactiveSim, interactiveAcceptDistinguisher]
+      with ⟨_, ⟨c, tz, htz, rfl⟩, rfl⟩
     have hno : P.verify y tz.1 c tz.2 = false := Bool.eq_false_iff.mpr (hrej c tz htz)
-    simp [interactiveAcceptDistinguisher, ProbComp.eval_pure, hno]
-  have hreal1 := P.succProbability_interactiveHVZKRealGame_accept_eq_one h hcommit hxy n
-  have hsim0 :
-      Game.succProbability
-        (P.interactiveHVZKSimGame simComp y (P.interactiveAcceptDistinguisher y) n) = 0 := by
-    simp [hsim, Game.succProbability]
-  rw [Game.advantage_eq_tsub_of_le (hsim0 ▸ zero_le), hreal1, hsim0, tsub_zero]
+    simp [hno]
 
 end Distinguishers
 
@@ -410,18 +401,12 @@ theorem succProbability_soundGame_honest {R : X → Y → Prop}
     rw [← PMF.map_bind, ← plainLaw_bind,
       P.plainLaw_toInteractiveProver_runStrategy hcommit y x, PMF.map_comp]
     rfl
-  have hgame :
-      P.soundGame y (fun _ => P.toInteractiveProver sampleCommit y x >>= fun st =>
-          ProverStrategy.bindLeaf P.interactiveSpec st fun _ _ => pure ()) n = PMF.pure true := by
-    rw [soundGame, World.plain_eval_execute, hlaw]
-    simp only [PMF.map_comp, Function.comp_def]
-    rw [Probability.PMF.map_eq_pure_iff]
-    intro tcz htcz
-    have hacc : P.verify y tcz.1 tcz.2.1 tcz.2.2 = true :=
-      h.accepts_of_mem_support_conversation hxy htcz
-    simp [toInteractiveVerifier_outputOn, commitOfTranscript, challengeOfTranscript,
-      responseOfTranscript, transcriptOfConversation, hacc]
-  simp [hgame, Game.succProbability]
+  refine Game.succProbability_eq_one_of_support fun b hb => ?_
+  supp_cases hb [soundGame, World.plain_eval_execute, hlaw] with
+    ⟨_, ⟨_, ⟨⟨t, c, z⟩, htcz, rfl⟩, rfl⟩, rfl⟩
+  have hacc : P.verify y t c z = true := h.accepts_of_mem_support_conversation hxy htcz
+  simp [toInteractiveVerifier_outputOn, commitOfTranscript, challengeOfTranscript,
+    responseOfTranscript, transcriptOfConversation, hacc]
 
 end InteractiveSoundness
 

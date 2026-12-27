@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Parameters
 public import CslibFrontier.Crypto.Computational.Homomorphic.GSW.Serialized
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Crypto.Game.Statistical
-import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Crypto.Game.UntilBad
 import CslibFrontier.Probability.BitString.SubsetSum.Matrix
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.Negligible
@@ -28,7 +28,11 @@ family `DepthParameters` (`t = 1 + clog 2 (λ + 2)`, `w = 16384 * t^2`, `N = (n 
 `m = N + 2λ`, `L = 512 * t`), and instantiates IND-CPA security for both `Parameters` and
 `DepthParameters`.
 
-Every runtime premise concerns the actual serialized program on its complete input. This is
+Every runtime premise concerns the actual serialized program on its complete input. Because
+`LWE.keyGenSerialized` clamps the degenerate all-zero public word via `LWE.clampPublicWord` and
+`encryptSerialized` rejects malformed or all-zero public words with `[]`, `lweDistinguisher`
+pre-composes `Encryption.keyDistinguisher` with `LWE.clampPublicWord` so concrete and asymptotic
+single-challenge IND-CPA reductions remain exact. This is
 ordinary single-challenge public-key security against uniform classical strict PPT adversaries;
 it does not establish circular security, a quantum worst-case lattice reduction, or
 bootstrappability.
@@ -181,12 +185,15 @@ open scoped NNReal
 noncomputable def hidingError (n m w : ℕ) : ℝ≥0 :=
   ((n + 1) * w : ℕ) * NNReal.sqrt ((2 : ℝ≥0) ^ ((n + 1) * w) / 2 ^ m)
 
-/-- The reduction uses the actual serialized encryption algorithm, including total decoding of
-arbitrary challenge words. Its hidden fair bit is not supplied to either adversary stage. -/
+/-- The reduction pre-composes `Encryption.keyDistinguisher` for `encryptSerialized` with
+`LWE.clampPublicWord` to match the nonzero-clamped public-key marginal of `LWE.keyGenSerialized`.
+Its hidden fair bit is not supplied to either adversary stage. -/
 noncomputable def lweDistinguisher (n m w : ℕ → ℕ)
     (adversary : Encryption.Adversary) : Distinguisher :=
-  Encryption.keyDistinguisher
-    (fun security => encryptSerialized (n security) (m security) (w security)) adversary
+  fun security pk =>
+    Encryption.keyDistinguisher
+      (fun security => encryptSerialized (n security) (m security) (w security))
+      adversary security (LWE.clampPublicWord (n security) (m security) (w security) pk)
 
 /-- Efficient parameter functions instantiate the actual reduction's uniform native certificate. -/
 theorem isPPT_lweDistinguisher {n m w : ℕ → ℕ} {adversary : Encryption.Adversary}
@@ -194,25 +201,13 @@ theorem isPPT_lweDistinguisher {n m w : ℕ → ℕ} {adversary : Encryption.Adv
     (hm : ComputableInPolyTime m encUnary encUnary)
     (hw : ComputableInPolyTime w encUnary encUnary)
     (hadversary : adversary.IsPPT) : IsPPT encBool (lweDistinguisher n m w adversary) := by
-  apply Encryption.isPPT_keyDistinguisher ?_ hadversary
-  exact isPPTOn_encryptSerialized (hn.comp (by fun_prop)) (hm.comp (by fun_prop))
-    (hw.comp (by fun_prop)) (by fun_prop) (by fun_prop)
-
-/-- In the uniform-matrix experiment, serialized message selection, encryption and guessing
-agree with the typed adaptive hiding game, including the full saved word. -/
-theorem publicKeyGame_uniformEnsemble (n m w : ℕ → ℕ)
-    (adversary : Encryption.Adversary) (bit : Bool) (security : ℕ) :
-    Encryption.publicKeyGame (LWE.uniformEnsemble n m w security)
-      (fun k => encryptSerialized (n k) (m k) (w k)) adversary bit security =
-        uniformPublicGame (n := n security) (m := m security) (w := w security)
-          (fun A => (ProbComp.eval (adversary.choose security (LWE.serializePublicMatrix A))).map
-            fun c => ((c.msg₀, c.msg₁), c.state))
-          (fun state ciphertext =>
-            ProbComp.eval (adversary.guess security state (serializeCiphertext ciphertext)))
-          bit := by
-  simp only [pmf_norm, Encryption.publicKeyGame, Encryption.publicKeyGameOn, ↓reduceIte,
-    LWE.uniformEnsemble, uniformPublicGame, eval_encryptSerialized, Matrix.ofBinary_toBinary,
-    encrypt, eval_sampleCoins, LWE.serializePublicMatrix]
+  have hkd : IsPPT encBool (Encryption.keyDistinguisher
+      (fun security => encryptSerialized (n security) (m security) (w security)) adversary) :=
+    Encryption.isPPT_keyDistinguisher (by fun_prop) hadversary
+  exact hkd.on.preprocess
+    (prepare := fun p : ℕ × List Bool =>
+      (p.1, LWE.clampPublicWord (n p.1) (m p.1) (w p.1) p.2))
+    (by fun_prop)
 
 /-- The uniform public-matrix hiding game has `ℝ≥0` `Game.advantage` at most `hidingError`. -/
 theorem advantage_uniformPublicGame_le {n m w : ℕ} {State : Type}
@@ -228,6 +223,84 @@ theorem advantage_uniformPublicGame_le {n m w : ℕ} {State : Type}
     NNReal.coe_ofNat, Nat.mul_comm] using
       uniformPublicGame_advantage_le (n := n) (m := m) (w := w) choose guess
 
+private theorem validPublicWord_eq_false_of_zero {n m w : ℕ} (h : m = 0 ∨ w = 0)
+    (pk : List Bool) : LWE.validPublicWord n m w pk = false := by
+  have hlen : m * (n + 1) * w = 0 := by
+    rcases h with rfl | rfl <;> simp
+  unfold LWE.validPublicWord
+  rw [hlen]
+  cases pk <;> rfl
+
+private theorem advantage_publicKeyGame_eq_zero_of_zero {n m w : ℕ → ℕ}
+    (keys : PMF (List Bool)) (adversary : Encryption.Adversary) {security : ℕ}
+    (h : m security = 0 ∨ w security = 0) :
+    Game.advantage
+      (Encryption.publicKeyGame keys
+        (fun k => encryptSerialized (n k) (m k) (w k)) adversary false security)
+      (Encryption.publicKeyGame keys
+        (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security) = 0 := by
+  have heq : Encryption.publicKeyGame keys
+        (fun k => encryptSerialized (n k) (m k) (w k)) adversary false security =
+      Encryption.publicKeyGame keys
+        (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security := by
+    simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, ↓reduceIte,
+      eval_encryptSerialized, validPublicWord_eq_false_of_zero h, Bool.false_eq_true]
+  rw [heq, Game.advantage_self]
+
+private noncomputable def matrixFiber {n m w : ℕ} (adversary : Encryption.Adversary)
+    (security : ℕ) (bit : Bool) (A : Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w))) : PMF Bool := do
+  let choice ← (ProbComp.eval (adversary.choose security (LWE.serializePublicMatrix A))).map
+    fun c => ((c.msg₀, c.msg₁), c.state)
+  let ((m₀, m₁), state) := choice
+  let R ← PMF.uniformOfFintype (Matrix (Fin (n + 1) × Fin w) (Fin m) Bool)
+  ProbComp.eval
+    (adversary.guess security state
+      (serializeCiphertext (encryptWithCoins A (if bit then m₁ else m₀) R)))
+
+private theorem publicKeyGame_pure_serializePublicMatrix_of_ne_zero {n m w : ℕ → ℕ}
+    (adversary : Encryption.Adversary) (bit : Bool) (security : ℕ)
+    {A : Matrix (Fin (m security)) (Fin (n security + 1)) (ZMod (2 ^ w security))} (hA : A ≠ 0) :
+    Encryption.publicKeyGame (PMF.pure (LWE.serializePublicMatrix A))
+      (fun k => encryptSerialized (n k) (m k) (w k)) adversary bit security =
+        matrixFiber adversary security bit A := by
+  simp only [pmf_norm, Encryption.publicKeyGame, Encryption.publicKeyGameOn, ↓reduceIte,
+    matrixFiber, eval_encryptSerialized_serializePublicMatrix, hA, encrypt, eval_sampleCoins]
+
+private theorem advantage_matrixFiber_ite_zero_le {n m w : ℕ} (hw : 0 < w)
+    (u₀ u₁ : PMF Bool) (adversary : Encryption.Adversary) (security : ℕ) :
+    Game.advantage
+      ((PMF.uniformOfFintype (Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w)))).bind
+        fun A => if A = 0 then u₀ else matrixFiber adversary security false A)
+      ((PMF.uniformOfFintype (Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w)))).bind
+        fun A => if A = 0 then u₁ else matrixFiber adversary security true A) ≤
+          hidingError n m w := by
+  apply NNReal.coe_le_coe.mp
+  refine Game.advantage_uniformOfFintype_bind_ite_le 0 u₀ u₁
+    (matrixFiber adversary security false) (matrixFiber adversary security true) fun sign => ?_
+  let choose' (A : Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w))) :
+      PMF ((Bool × Bool) × (List Bool ⊕ Unit)) :=
+    if A = 0 then PMF.pure ((false, true), Sum.inr ())
+    else (ProbComp.eval (adversary.choose security (LWE.serializePublicMatrix A))).map
+      fun c => ((c.msg₀, c.msg₁), Sum.inl c.state)
+  let guess' : List Bool ⊕ Unit → Ciphertext n w → PMF Bool
+    | Sum.inl st, C => ProbComp.eval (adversary.guess security st (serializeCiphertext C))
+    | Sum.inr (), C => PMF.pure (if sign then !decrypt 0 C else decrypt 0 C)
+  let h (bit : Bool) (A : Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w))) : PMF Bool := do
+    let choice ← choose' A
+    let ((m₀, m₁), state) := choice
+    let R ← PMF.uniformOfFintype (Matrix (Fin (n + 1) × Fin w) (Fin m) Bool)
+    guess' state (encryptWithCoins A (if bit then m₁ else m₀) R)
+  have hdec (bit : Bool) (R : Matrix (Fin (n + 1) × Fin w) (Fin m) Bool) :
+      decrypt (0 : Fin n → ZMod (2 ^ w))
+        (encryptWithCoins (0 : Matrix (Fin m) (Fin (n + 1)) (ZMod (2 ^ w))) bit R) = bit := by
+    rw [← LWE.publicMatrixInt_zero n m w]
+    exact decrypt_encryptWithCoins 0 0 0 bit R hw (fun _ => Nat.zero_le 0) (by simp)
+  refine ⟨h false, h true, fun A hA => ?_, ?_, ?_⟩
+  · constructor <;> simp only [h, choose', guess', hA, ↓reduceIte, matrixFiber, pmf_norm]
+  · simp only [h, choose', guess', ↓reduceIte, pmf_norm, hdec, PMF.bind_const]
+    cases sign <;> norm_num
+  · exact NNReal.coe_le_coe.mpr (advantage_uniformPublicGame_le choose' guess')
+
 /-- The uniform public-key word gives the typed hiding theorem's full adaptive bound. -/
 theorem advantage_uniformEnsemble_le (n m w : ℕ → ℕ)
     (adversary : Encryption.Adversary) (security : ℕ) :
@@ -237,8 +310,82 @@ theorem advantage_uniformEnsemble_le (n m w : ℕ → ℕ)
       (Encryption.publicKeyGame (LWE.uniformEnsemble n m w security)
         (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security) ≤
           hidingError (n security) (m security) (w security) := by
-  rw [publicKeyGame_uniformEnsemble, publicKeyGame_uniformEnsemble]
-  exact advantage_uniformPublicGame_le _ _
+  by_cases h0 : m security = 0 ∨ w security = 0
+  · rw [advantage_publicKeyGame_eq_zero_of_zero _ adversary h0]
+    exact zero_le
+  · obtain ⟨_, hw0⟩ := not_or.mp h0
+    have hw : 0 < w security := Nat.pos_of_ne_zero hw0
+    let uRej : PMF Bool :=
+      (ProbComp.eval (adversary.choose security
+        (LWE.serializePublicMatrix
+          (0 : Matrix (Fin (m security)) (Fin (n security + 1)) (ZMod (2 ^ w security)))))).bind
+        fun c => ProbComp.eval (adversary.guess security c.state [])
+    have hgame (bit : Bool) :
+        Encryption.publicKeyGame (LWE.uniformEnsemble n m w security)
+          (fun k => encryptSerialized (n k) (m k) (w k)) adversary bit security =
+        (PMF.uniformOfFintype
+          (Matrix (Fin (m security)) (Fin (n security + 1)) (ZMod (2 ^ w security)))).bind
+          fun A => if A = 0 then uRej else matrixFiber adversary security bit A := by
+      simp only [LWE.uniformEnsemble, Encryption.publicKeyGame, Encryption.publicKeyGameOn,
+        PMF.monad_bind_eq_bind, PMF.bind_map]
+      refine congrArg (PMF.bind _) (funext fun A => ?_)
+      by_cases hA : A = 0
+      · subst hA
+        simp only [uRej, ↓reduceIte, Function.comp_apply, LWE.serializePublicMatrix,
+          eval_encryptSerialized, LWE.validPublicWord_toBinary, ne_eq,
+          not_true_eq_false, decide_false, Bool.false_eq_true, pmf_norm]
+      · simpa only [hA, ↓reduceIte, Function.comp_apply, LWE.serializePublicMatrix,
+          Encryption.publicKeyGame, Encryption.publicKeyGameOn, PMF.monad_bind_eq_bind,
+          PMF.pure_bind] using
+          publicKeyGame_pure_serializePublicMatrix_of_ne_zero adversary bit security hA
+    rw [hgame false, hgame true]
+    exact advantage_matrixFiber_ite_zero_le hw uRej uRej adversary security
+
+private theorem advantage_clampedUniformEnsemble_le (n m w : ℕ → ℕ)
+    (adversary : Encryption.Adversary) (security : ℕ) :
+    Game.advantage
+      (Encryption.publicKeyGame
+        ((LWE.uniformEnsemble n m w security).map
+          (LWE.clampPublicWord (n security) (m security) (w security)))
+        (fun k => encryptSerialized (n k) (m k) (w k)) adversary false security)
+      (Encryption.publicKeyGame
+        ((LWE.uniformEnsemble n m w security).map
+          (LWE.clampPublicWord (n security) (m security) (w security)))
+        (fun k => encryptSerialized (n k) (m k) (w k)) adversary true security) ≤
+          hidingError (n security) (m security) (w security) := by
+  by_cases h0 : m security = 0 ∨ w security = 0
+  · rw [advantage_publicKeyGame_eq_zero_of_zero _ adversary h0]
+    exact zero_le
+  · obtain ⟨hm0, hw0⟩ := not_or.mp h0
+    have hm : 0 < m security := Nat.pos_of_ne_zero hm0
+    have hw : 0 < w security := Nat.pos_of_ne_zero hw0
+    let F := LWE.clampPublicMatrix (n security) (m security) (w security) 0
+    have hgame (bit : Bool) :
+        Encryption.publicKeyGame
+          ((LWE.uniformEnsemble n m w security).map
+            (LWE.clampPublicWord (n security) (m security) (w security)))
+          (fun k => encryptSerialized (n k) (m k) (w k)) adversary bit security =
+        (PMF.uniformOfFintype
+          (Matrix (Fin (m security)) (Fin (n security + 1)) (ZMod (2 ^ w security)))).bind
+          fun A => if A = 0 then matrixFiber adversary security bit F
+            else matrixFiber adversary security bit A := by
+      simp only [LWE.uniformEnsemble, PMF.map_comp, Encryption.publicKeyGame,
+        Encryption.publicKeyGameOn, PMF.monad_bind_eq_bind, PMF.bind_map]
+      refine congrArg (PMF.bind _) (funext fun A => ?_)
+      have hne := LWE.clampPublicMatrix_ne_zero hm hw A
+      have hfib := publicKeyGame_pure_serializePublicMatrix_of_ne_zero
+        (n := n) (m := m) (w := w) adversary bit security hne
+      simp only [Encryption.publicKeyGame, Encryption.publicKeyGameOn, PMF.monad_bind_eq_bind,
+        PMF.pure_bind, LWE.serializePublicMatrix] at hfib
+      simp only [Function.comp_apply, LWE.clampPublicWord_toBinary, hfib]
+      by_cases hA : A = 0
+      · subst hA
+        simp only [↓reduceIte, F]
+      · simp only [hA, ↓reduceIte, LWE.clampPublicMatrix]
+    rw [hgame false, hgame true]
+    exact advantage_matrixFiber_ite_zero_le hw
+      (matrixFiber adversary security false F) (matrixFiber adversary security true F)
+      adversary security
 
 /-- One uniform reduction bounds actual chosen-message advantage by twice its exact decision-LWE
 advantage plus the shared-public-matrix statistical error. No efficiency is needed for this law. -/
@@ -252,11 +399,15 @@ theorem advantage_game_le (n m w η : ℕ → ℕ)
         (distinguishingGame (LWE.uniformEnsemble n m w security)
           (lweDistinguisher n m w adversary security)) +
             hidingError (n security) (m security) (w security) := by
-  simp only [Encryption.advantage, Encryption.eval_game_eq_publicKeyGame,
-    LWE.eval_keyGenSerialized_publicWord]
-  exact (Encryption.advantage_publicKeyGame_le _ (LWE.uniformEnsemble n m w security)
-    _ adversary security).trans
-      (add_le_add le_rfl (advantage_uniformEnsemble_le n m w adversary security))
+  rw [Encryption.advantage, Encryption.eval_game_eq_publicKeyGame,
+    Encryption.eval_game_eq_publicKeyGame, LWE.eval_keyGenSerialized_publicWord]
+  refine (Encryption.advantage_publicKeyGame_le _
+    ((LWE.uniformEnsemble n m w security).map
+      (LWE.clampPublicWord (n security) (m security) (w security)))
+    _ adversary security).trans ?_
+  simpa only [distinguishingGame, Game.withSetup, PMF.bind_map, Function.comp_def,
+    lweDistinguisher] using
+    add_le_add le_rfl (advantage_clampedUniformEnsemble_le n m w adversary security)
 
 open Filter in
 /-- The actual encryption scheme is IND-CPA secure under its exact decision-LWE assumption,

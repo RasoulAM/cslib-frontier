@@ -47,12 +47,15 @@ products (`ckksInnerProduct`), and BGV packed inner products (`bgvInnerProduct`)
    `pure false`, skips rotation-key sampling at `m = 1` while still sampling the relinearization
    key used by `mulRelin`, and bounds all error sources against `decrypt_ckksInnerProduct_error_le`.
 3. **BGV packed inner-product game** (`bgvInnerProductDecodeErrorGame`,
+   `succProbability_bgvInnerProductDecodeErrorGame_of_not_coprime`,
    `succProbability_bgvInnerProductDecodeErrorGame_le`,
    `succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian`,
-   `succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one`): samples `t`-scaled
+   `succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one`): enforces `Nat.Coprime t q`
+   (failing closed with `PMF.pure true` when `¬ Nat.Coprime t q`); when coprime, samples `t`-scaled
    relinearization, active rotation (`Fin (m - 1)`, skipped at `m = 1`), and row-swap keys via
    `kskLaw`, encrypts both inputs via `BGV.encrypt`, and proves exact `= 1` failure under a
-   `⌊q / t⌋ • u` error shift via `BGV.phase_encrypt_add_shift`.
+   `⌊q / t⌋ • u` error shift via `BGV.phase_encrypt_add_shift` (and by the fail-closed guard when
+   `¬ Nat.Coprime t q`).
 
 ## Scope
 
@@ -68,6 +71,16 @@ products (`ckksInnerProduct`), and BGV packed inner products (`bgvInnerProduct`)
   `hm : 1 ≤ m`). At `m = 1`, `Fin (m - 1)` is empty so `Probability.PMF.pi` has trivial singleton
   support; the two CKKS games guard rotation-key modulus coverage on `1 < m →`, while BGV keeps
   `hq : q ≤ 2 ^ (ℓ * b)` unguarded because `rlk` and `swapKey` share modulus `q`.
+* **BGV modulus coprimality (`Nat.Coprime t q`)**: BGV (`η = t`) requires `Nat.Coprime t q`. When
+  prime `t` divides `q`, projecting mod `t` annihilates all `(t : ℤ) • e` noise in `kskLaw` and
+  `BGV.encrypt` (allowing passive two-limb key-switching elimination to expose `s mod t` and all
+  SIMD slots) and collapses `(q : ZMod t) = 0` so `⌊q / t⌋ • u` shifts leave `BGV.encrypt`
+  invariant. `bgvInnerProductDecodeErrorGame` therefore guards execution on `Nat.Coprime t q` and
+  returns `PMF.pure true` (`succProbability = 1`) whenever `¬ Nat.Coprime t q`; the upper-bound
+  theorems (`_le`, `_le_of_subgaussian`) require `hcop : Nat.Coprime t q`, while `_shift_eq_one`
+  requires only that the slot inner product of `castPoly u` with `B` is nonzero in `ZMod t` and
+  holds unconditionally (by modular wrap-around when `Nat.Coprime t q` and by the fail-closed guard
+  otherwise).
 * Sub-Gaussian variance proxies `σ_* : ℝ≥0` impose no positivity guard; at `σ = 0`, Lean's
   division yields `2 * exp 0 = 2`.
 * Variance-based error propagation, computational RLWE / circular security, and runtime bounds are
@@ -96,11 +109,12 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.succProbability_ckksInnerProductDecodeErrorGame_shift_eq_one`: general-law
   tail bound, sub-Gaussian specialization, and exact `= 1` noise-shift sharpness for CKKS packed
   inner products.
-* `Cslib.Crypto.RLWE.succProbability_bgvInnerProductDecodeErrorGame_le`,
+* `Cslib.Crypto.RLWE.succProbability_bgvInnerProductDecodeErrorGame_of_not_coprime`,
+  `Cslib.Crypto.RLWE.succProbability_bgvInnerProductDecodeErrorGame_le`,
   `Cslib.Crypto.RLWE.succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian`,
-  `Cslib.Crypto.RLWE.succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one`: general-law tail
-  bound, sub-Gaussian specialization, and exact `= 1` `⌊q / t⌋ • u` error-shift sharpness for BGV
-  packed inner products.
+  `Cslib.Crypto.RLWE.succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one`: fail-closed
+  rejection on non-coprime `(t, q)`, general-law tail bound, sub-Gaussian specialization, and exact
+  `= 1` `⌊q / t⌋ • u` error-shift sharpness for BGV packed inner products.
 
 ## References
 
@@ -649,37 +663,53 @@ theorem succProbability_ckksInnerProductDecodeErrorGame_shift_eq_one {m q q' : �
 /-! ### 4. BGV Packed Inner-Product Decoding-Error Game -/
 
 /-- Exact all-slot decoding-error game for `bgvInnerProduct` under `BGV.decrypt` and
-`SlotBatching.batchEquiv`: samples secret `s`, `t`-scaled relinearization key, active rotation keys
-(`Fin (m - 1)`, skipped at `m = 1`), row-swap key, uniform masks, and integer errors `e₁, e₂`;
-encrypts via `BGV.encrypt` and returns `true` iff some slot differs from
-`∑ r, ∑ c, A r c * B r c`. -/
+`SlotBatching.batchEquiv`: enforces `Nat.Coprime t q` (returning `PMF.pure true` otherwise); when
+coprime, samples secret `s`, `t`-scaled relinearization key, active rotation keys (`Fin (m - 1)`,
+skipped at `m = 1`), row-swap key, uniform masks, and integer errors `e₁, e₂`; encrypts via
+`BGV.encrypt` and returns `true` iff some slot differs from `∑ r, ∑ c, A r c * B r c`. -/
 @[expose] noncomputable def bgvInnerProductDecodeErrorGame {m t q : ℕ} [Fact t.Prime] [NeZero q]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m)) (b ℓ : ℕ)
     (sLaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
     (errLaw₁ errLaw₂ rlkErrLaw swapErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rotErrLaw : Fin (m - 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (A B : Fin 2 → Fin (2 ^ m / 2) → ZMod t) : Game := do
-  let s ← sLaw
-  let rlk ← kskLaw ℓ b (rlkErrLaw.map fun e => castPoly (q := q) ((t : ℤ) • e)) s (s ^ 2)
-  let rotKeys ← Probability.PMF.pi fun r : Fin (m - 1) =>
-    kskLaw ℓ b ((rotErrLaw r).map fun e => castPoly (q := q) ((t : ℤ) • e)) s
-      (galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) s)
-  let swapKey ← kskLaw ℓ b (swapErrLaw.map fun e => castPoly (q := q) ((t : ℤ) • e)) s
-    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) s)
-  let a₁ ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
-  let e₁ ← errLaw₁
-  let a₂ ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
-  let e₂ ← errLaw₂
-  let ct₁ := BGV.encrypt t s a₁ e₁ ((SlotBatching.batchEquiv hm ζ hprim).symm A)
-  let ct₂ := BGV.encrypt t s a₂ e₂ ((SlotBatching.batchEquiv hm ζ hprim).symm B)
-  let out := bgvInnerProduct b ℓ rlk rotKeys swapKey ct₁ ct₂
-  pure (decide (∃ (row : Fin 2) (col : Fin (2 ^ m / 2)),
-    SlotBatching.batchEquiv hm ζ hprim (BGV.decrypt t s out) row col ≠
-      ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), A r c * B r c))
+    (A B : Fin 2 → Fin (2 ^ m / 2) → ZMod t) : Game :=
+  if Nat.Coprime t q then do
+    let s ← sLaw
+    let rlk ← kskLaw ℓ b (rlkErrLaw.map fun e => castPoly (q := q) ((t : ℤ) • e)) s (s ^ 2)
+    let rotKeys ← Probability.PMF.pi fun r : Fin (m - 1) =>
+      kskLaw ℓ b ((rotErrLaw r).map fun e => castPoly (q := q) ((t : ℤ) • e)) s
+        (galoisAutomorph (5 ^ (2 ^ r.val)) (Odd.pow odd_five) s)
+    let swapKey ← kskLaw ℓ b (swapErrLaw.map fun e => castPoly (q := q) ((t : ℤ) • e)) s
+      (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) s)
+    let a₁ ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
+    let e₁ ← errLaw₁
+    let a₂ ← PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))
+    let e₂ ← errLaw₂
+    let ct₁ := BGV.encrypt t s a₁ e₁ ((SlotBatching.batchEquiv hm ζ hprim).symm A)
+    let ct₂ := BGV.encrypt t s a₂ e₂ ((SlotBatching.batchEquiv hm ζ hprim).symm B)
+    let out := bgvInnerProduct b ℓ rlk rotKeys swapKey ct₁ ct₂
+    pure (decide (∃ (row : Fin 2) (col : Fin (2 ^ m / 2)),
+      SlotBatching.batchEquiv hm ζ hprim (BGV.decrypt t s out) row col ≠
+        ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), A r c * B r c))
+  else
+    PMF.pure true
+
+/-- When `¬ Nat.Coprime t q`, `bgvInnerProductDecodeErrorGame` rejects the non-coprime BGV moduli
+with exact failure probability `1`. -/
+theorem succProbability_bgvInnerProductDecodeErrorGame_of_not_coprime {m t q : ℕ}
+    [Fact t.Prime] [NeZero q] (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
+    (b ℓ : ℕ) (hncop : ¬ Nat.Coprime t q)
+    (sLaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
+    (errLaw₁ errLaw₂ rlkErrLaw swapErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rotErrLaw : Fin (m - 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (A B : Fin 2 → Fin (2 ^ m / 2) → ZMod t) :
+    (bgvInnerProductDecodeErrorGame hm ζ hprim b ℓ sLaw errLaw₁ errLaw₂ rlkErrLaw swapErrLaw
+      rotErrLaw A B).succProbability = 1 := by
+  rw [bgvInnerProductDecodeErrorGame, ite_eq_right hncop, Game.succProbability_pure_true]
 
 private theorem bgv_toOuterMeasure_core {m t q : ℕ} [Fact t.Prime] [NeZero q]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
-    (b ℓ B_ksk B_e2 B₁ B₂ : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
+    (b ℓ B_ksk B_e2 B₁ B₂ : ℕ) (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b))
     (sLaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
     (errLaw₁ errLaw₂ rlkErrLaw swapErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rotErrLaw : Fin (m - 1) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -713,7 +743,7 @@ private theorem bgv_toOuterMeasure_core {m t q : ℕ} [Fact t.Prime] [NeZero q]
       ((δ_1 + δ_2 + (ℓ : ℝ≥0) * δ_rlk + (∑ r : Fin (m - 1), (ℓ : ℝ≥0) * δ_rot r) +
         (ℓ : ℝ≥0) * δ_swap : ℝ≥0) : ENNReal) := by
   let S_rot : ℝ≥0 := ∑ r : Fin (m - 1), (ℓ : ℝ≥0) * δ_rot r
-  rw [bgvInnerProductDecodeErrorGame]
+  rw [bgvInnerProductDecodeErrorGame, ite_eq_left hcop]
   simp only [pmf_norm]
   refine Probability.PMF.toOuterMeasure_bind_le sLaw _ _ fun s => ?_
   refine (toOuterMeasure_scaledKskLaw_bind_le (q := q) (ℓ := ℓ) (b := b) (B := B_ksk) t rlkErrLaw
@@ -755,10 +785,10 @@ private theorem bgv_toOuterMeasure_core {m t q : ℕ} [Fact t.Prime] [NeZero q]
   rw [hdp]
   exact hev
 
-/-- General five-source tail bound for `bgvInnerProductDecodeErrorGame`. -/
+/-- General five-source tail bound for `bgvInnerProductDecodeErrorGame` under `Nat.Coprime t q`. -/
 theorem succProbability_bgvInnerProductDecodeErrorGame_le {m t q : ℕ} [Fact t.Prime] [NeZero q]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
-    (b ℓ B_ksk B_e1 B_e2 : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
+    (b ℓ B_ksk B_e1 B_e2 : ℕ) (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b))
     (sLaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
     (errLaw₁ errLaw₂ rlkErrLaw swapErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rotErrLaw : Fin (m - 1) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -779,7 +809,7 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_le {m t q : ℕ} [Fact t.
         (ℓ : ℝ≥0) * δ_swap :=
   Game.succProbability_le_of_toOuterMeasure_true_le <|
     bgv_toOuterMeasure_core hm ζ hprim b ℓ B_ksk B_e2 (t / 2 + t * B_e1) (t / 2 + t * B_e2)
-      hq sLaw errLaw₁ errLaw₂ rlkErrLaw swapErrLaw rotErrLaw A B
+      hcop hq sLaw errLaw₁ errLaw₂ rlkErrLaw swapErrLaw rotErrLaw A B
       ((SlotBatching.batchEquiv hm ζ hprim).symm A) ((SlotBatching.batchEquiv hm ζ hprim).symm B)
       (fun e => ∀ i, |e.coeffs i| ≤ (B_e1 : ℤ))
       {true} δ_1 δ_2 δ_rlk δ_swap δ_rot
@@ -792,8 +822,9 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_le {m t q : ℕ} [Fact t.
         simp only [Set.mem_singleton_iff, decide_eq_true_eq, RingEquiv.apply_symm_apply, ne_eq,
           not_true_eq_false, exists_false, not_false_eq_true])
 
-/-- Sub-Gaussian specialization for `bgvInnerProductDecodeErrorGame` across both input errors and
-relinearization, rotation, and row-swap key-switching errors (zero-proxy convention on `σ_*`). -/
+/-- Sub-Gaussian specialization for `bgvInnerProductDecodeErrorGame` under `Nat.Coprime t q` across
+both input errors and relinearization, rotation, and row-swap key-switching errors (zero-proxy
+convention on `σ_*`). -/
 theorem succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian
     {m t q B_ksk B_e1 B_e2 : ℕ} [Fact t.Prime] [NeZero q]
     {Ω_1 Ω_2 Ω_rlk Ω_rot Ω_swap : Type*}
@@ -803,7 +834,7 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian
     [Finite Ω_rot] [MeasurableSpace Ω_rot] [MeasurableSingletonClass Ω_rot]
     [Finite Ω_swap] [MeasurableSpace Ω_swap] [MeasurableSingletonClass Ω_swap]
     (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
-    (b ℓ : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
+    (b ℓ : ℕ) (hcop : Nat.Coprime t q) (hq : q ≤ 2 ^ (ℓ * b))
     (sLaw : PMF (Negacyclic (ZMod q) (2 ^ m)))
     (val_1 : Ω_1 → ℤ) (μ_1 : Fin (2 ^ m) → PMF Ω_1) (σ_1 : ℝ≥0)
     (val_2 : Ω_2 → ℤ) (μ_2 : Fin (2 ^ m) → PMF Ω_2) (σ_2 : ℝ≥0)
@@ -842,7 +873,7 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian
         Real.toNNReal (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_swap : ℝ) ^ 2))) := by
   simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, Nat.cast_mul,
     mul_assoc] using
-    succProbability_bgvInnerProductDecodeErrorGame_le hm ζ hprim b ℓ B_ksk B_e1 B_e2 hq sLaw
+    succProbability_bgvInnerProductDecodeErrorGame_le hm ζ hprim b ℓ B_ksk B_e1 B_e2 hcop hq sLaw
       _ _ _ _ _ A B hdec _ _ _ _ _
       (CKKS.toOuterMeasure_polyOfCoeffLaw_mul_le val_1 μ_1 σ_1 B_e1 hsub_1)
       (CKKS.toOuterMeasure_polyOfCoeffLaw_mul_le val_2 μ_2 σ_2 B_e2 hsub_2)
@@ -852,10 +883,11 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian
       (CKKS.toOuterMeasure_polyOfCoeffLaw_mul_le val_swap μ_swap σ_swap B_ksk hsub_swap)
 
 /-- Exact `= 1` `⌊q / t⌋ • u` error-shift sharpness for `bgvInnerProductDecodeErrorGame`: shifting
-`errLaw₁` by `⌊q / t⌋ • u` (with `‖u‖_∞ ≤ 1`) shifts the plaintext polynomial (before
-`SlotBatching.batchEquiv`) to `m₁ - (q : ZMod t) • castPoly u` via `BGV.phase_encrypt_add_shift`,
-forcing decoding failure with probability `1` whenever the shifted inner product differs from
-`∑ r, ∑ c, A r c * B r c`. -/
+`errLaw₁` by `⌊q / t⌋ • u` (with `‖u‖_∞ ≤ 1` and nonzero slot inner product of `castPoly u` with
+`B` over `ZMod t`) yields failure probability `1` unconditionally (when `Nat.Coprime t q`,
+`BGV.phase_encrypt_add_shift` shifts the decoded inner product by
+`-(q : ZMod t) * ∑ r, ∑ c, batchEquiv (castPoly u) r c * B r c ≠ 0`; when `¬ Nat.Coprime t q`, the
+game fails closed to `PMF.pure true`). -/
 theorem succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one {m t q : ℕ}
     [Fact t.Prime] [NeZero q] (hm : 1 ≤ m) (ζ : ZMod t) (hprim : IsPrimitiveRoot ζ (2 * 2 ^ m))
     (b ℓ B_ksk B_e1 B_e2 : ℕ) (hq : q ≤ 2 ^ (ℓ * b))
@@ -865,10 +897,8 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one {m t q : ℕ
     (A B : Fin 2 → Fin (2 ^ m / 2) → ZMod t) (u : Negacyclic ℤ (2 ^ m))
     (hu : ∀ i, |u.coeffs i| ≤ 1)
     (hne :
-      let m₁' := (SlotBatching.batchEquiv hm ζ hprim).symm A - (q : ZMod t) • castPoly u
       (∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2),
-        SlotBatching.batchEquiv hm ζ hprim m₁' r c * B r c) ≠
-      ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), A r c * B r c)
+        SlotBatching.batchEquiv hm ζ hprim (castPoly (q := t) u) r c * B r c) ≠ 0)
     (hdec :
       let B_ks := ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk
       let B_mul := 2 ^ m * (t / 2 + t * B_e1 + q % t) * (t / 2 + t * B_e2) + t * B_ks
@@ -881,29 +911,51 @@ theorem succProbability_bgvInnerProductDecodeErrorGame_shift_eq_one {m t q : ℕ
     (bgvInnerProductDecodeErrorGame hm ζ hprim b ℓ sLaw
       (errLaw₁.map (· + ((q / t : ℕ) : ℤ) • u)) errLaw₂ rlkErrLaw swapErrLaw
       rotErrLaw A B).succProbability = 1 := by
-  let m₁' := (SlotBatching.batchEquiv hm ζ hprim).symm A - (q : ZMod t) • castPoly u
-  let m₂ := (SlotBatching.batchEquiv hm ζ hprim).symm B
-  refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
-  simpa only [mul_zero, Finset.sum_const_zero, add_zero, ENNReal.coe_zero] using
-    bgv_toOuterMeasure_core hm ζ hprim b ℓ B_ksk B_e2
-      (t / 2 + t * B_e1 + q % t) (t / 2 + t * B_e2) hq sLaw
-      (errLaw₁.map (· + ((q / t : ℕ) : ℤ) • u)) errLaw₂ rlkErrLaw swapErrLaw rotErrLaw A B
-      m₁' m₂ (fun e => ∀ i, |(e - ((q / t : ℕ) : ℤ) • u).coeffs i| ≤ (B_e1 : ℤ))
-      {false} 0 0 0 0 (fun _ => 0)
-      (fun s a₁ a₂ e₁ e₂ h1 h2 => by
-        obtain ⟨hp1, hm1, hv1⟩ := BGV.phase_encrypt_add_shift s a₁
-          (e₁ - ((q / t : ℕ) : ℤ) • u) u h1 hu ((SlotBatching.batchEquiv hm ζ hprim).symm A)
-        exact ⟨_, _, by simpa only [sub_add_cancel] using hp1, BGV.phase_encrypt .., hm1,
-          by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero],
-          hv1, BGV.abs_encrypt_phase_le _ h2⟩)
-      hdec (ThresholdFHE.toOuterMeasure_shift_le_zero errLaw₁ (((q / t : ℕ) : ℤ) • u) he₁)
-      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp he₂)
-      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hrlk)
-      (fun r => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrot r))
-      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hswap)
-      (by
-        simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, m₂, RingEquiv.apply_symm_apply]
-        exact not_not.mpr ⟨0, ⟨0, halfDim_pos hm⟩, hne⟩)
+  by_cases hcop : Nat.Coprime t q
+  · let m₁' := (SlotBatching.batchEquiv hm ζ hprim).symm A - (q : ZMod t) • castPoly u
+    let m₂ := (SlotBatching.batchEquiv hm ζ hprim).symm B
+    have hne' :
+        (∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2),
+          SlotBatching.batchEquiv hm ζ hprim m₁' r c * B r c) ≠
+        ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), A r c * B r c := by
+      have hlin :
+          (∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2),
+            SlotBatching.batchEquiv hm ζ hprim m₁' r c * B r c) =
+          (∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2), A r c * B r c) -
+            (q : ZMod t) * ∑ r : Fin 2, ∑ c : Fin (2 ^ m / 2),
+              SlotBatching.batchEquiv hm ζ hprim (castPoly (q := t) u) r c * B r c := by
+        simp only [m₁', Nat.cast_smul_eq_nsmul, nsmul_eq_mul, map_sub, map_mul, map_natCast,
+          RingEquiv.apply_symm_apply, Pi.sub_apply, Pi.mul_apply, Pi.natCast_apply, sub_mul,
+          mul_assoc, Finset.sum_sub_distrib, Finset.mul_sum]
+      rw [hlin, ne_eq, sub_eq_self]
+      intro h0
+      have hu := congrArg ((((ZMod.unitOfCoprime q hcop.symm)⁻¹ : (ZMod t)ˣ) : ZMod t) * ·) h0
+      rw [← mul_assoc, ← ZMod.coe_unitOfCoprime q hcop.symm, ← Units.val_mul, inv_mul_cancel,
+        Units.val_one, one_mul, mul_zero] at hu
+      exact hne hu
+    refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
+    simpa only [mul_zero, Finset.sum_const_zero, add_zero, ENNReal.coe_zero] using
+      bgv_toOuterMeasure_core hm ζ hprim b ℓ B_ksk B_e2
+        (t / 2 + t * B_e1 + q % t) (t / 2 + t * B_e2) hcop hq sLaw
+        (errLaw₁.map (· + ((q / t : ℕ) : ℤ) • u)) errLaw₂ rlkErrLaw swapErrLaw rotErrLaw A B
+        m₁' m₂ (fun e => ∀ i, |(e - ((q / t : ℕ) : ℤ) • u).coeffs i| ≤ (B_e1 : ℤ))
+        {false} 0 0 0 0 (fun _ => 0)
+        (fun s a₁ a₂ e₁ e₂ h1 h2 => by
+          obtain ⟨hp1, hm1, hv1⟩ := BGV.phase_encrypt_add_shift s a₁
+            (e₁ - ((q / t : ℕ) : ℤ) • u) u h1 hu ((SlotBatching.batchEquiv hm ζ hprim).symm A)
+          exact ⟨_, _, by simpa only [sub_add_cancel] using hp1, BGV.phase_encrypt .., hm1,
+            by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero],
+            hv1, BGV.abs_encrypt_phase_le _ h2⟩)
+        hdec (ThresholdFHE.toOuterMeasure_shift_le_zero errLaw₁ (((q / t : ℕ) : ℤ) • u) he₁)
+        (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp he₂)
+        (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hrlk)
+        (fun r => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrot r))
+        (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hswap)
+        (by
+          simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, m₂, RingEquiv.apply_symm_apply]
+          exact not_not.mpr ⟨0, ⟨0, halfDim_pos hm⟩, hne'⟩)
+  · exact succProbability_bgvInnerProductDecodeErrorGame_of_not_coprime hm ζ hprim b ℓ hcop
+      sLaw _ errLaw₂ rlkErrLaw swapErrLaw rotErrLaw A B
 
 /-! ### 5. Closed Non-Degenerate and Boundary Witnesses -/
 
@@ -1092,37 +1144,27 @@ private example :
   · rw [ckksInnerProductDecodeErrorGame, dite_eq_left rfl]
     exact Game.succProbability_pure_false
 
--- Closed exact BGV `2 × 2` CRT packed inner product at `m = 2, d = 4, t = 17, ζ = 2`
+-- Closed exact BGV `2 × 2` CRT packed inner product at coprime `m = 2, d = 4, t = 17, ζ = 2`
 -- (`q = 2 ^ 24, b = 1, ℓ = 24`) on non-constant `A = ![![1, 2], ![3, 0]]`,
--- `B = ![![2, 1], ![1, 4]]`
--- (distinct row sums `4, 3`, grand inner product `7 ≠ 0`): sub-Gaussian `< 1`, exact `= 1` under
--- `⌊q / 17⌋ • 1` error shift (`q % 17 = 1`), and `m = 1, t = 5, k = 0` rotation-free boundary.
+-- `B = ![![2, 1], ![1, 4]]` (distinct row sums `4, 3`, grand inner product `7 ≠ 0`): sub-Gaussian
+-- `< 1` and exact `= 1` under `⌊q / 17⌋ • 1` error shift.
 private example :
     have : Fact (Nat.Prime 17) := ⟨by decide⟩
-    have : Fact (Nat.Prime 5) := ⟨by decide⟩
     let hprim17 : IsPrimitiveRoot (2 : ZMod 17) (2 * 2 ^ 2) :=
       negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide)
-    let hprim5 : IsPrimitiveRoot (2 : ZMod 5) (2 * 2 ^ 1) :=
-      negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by rfl)
     let A : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := ![![1, 2], ![3, 0]]
     let B : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := ![![2, 1], ![1, 4]]
-    let A₁ : Fin 2 → Fin (2 ^ 1 / 2) → ZMod 5 := ![![1], ![2]]
-    let B₁ : Fin 2 → Fin (2 ^ 1 / 2) → ZMod 5 := ![![2], ![1]]
     let law := witTSCoinLaw (2 ^ 2)
     let rot : Fin (2 - 1) → PMF (Negacyclic ℤ (2 ^ 2)) := fun _ => law
     let sLaw : PMF (Negacyclic (ZMod (2 ^ 24)) (2 ^ 2)) := law.map castPoly
-    let sLaw1 : PMF (Negacyclic (ZMod (2 ^ 20)) (2 ^ 1)) :=
-      PMF.pure (castPoly (Negacyclic.ofCoeffs ![0, 1]))
-    (∑ c : Fin (2 ^ 2 / 2), A 0 c * B 0 c) ≠ (∑ c : Fin (2 ^ 2 / 2), A 1 c * B 1 c) ∧
+    Nat.Coprime 17 (2 ^ 24) ∧
+      (∑ c : Fin (2 ^ 2 / 2), A 0 c * B 0 c) ≠ (∑ c : Fin (2 ^ 2 / 2), A 1 c * B 1 c) ∧
       (bgvInnerProductDecodeErrorGame (q := 2 ^ 24) (by decide) 2 hprim17 1 24 sLaw law law law
         law rot A B).succProbability < 1 ∧
       (bgvInnerProductDecodeErrorGame (q := 2 ^ 24) (by decide) 2 hprim17 1 24 sLaw
         (law.map (· + ((2 ^ 24 / 17 : ℕ) : ℤ) • (1 : Negacyclic ℤ (2 ^ 2)))) law law law rot
-        A B).succProbability = 1 ∧
-      (bgvInnerProductDecodeErrorGame (q := 2 ^ 20) (by decide) 2 hprim5 1 20 sLaw1
-        (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) Fin.elim0 A₁ B₁).succProbability =
-        0 := by
-  intro _ _ hprim17 hprim5 A B A₁ B₁ law rot sLaw sLaw1
+        A B).succProbability = 1 := by
+  intro _ hprim17 A B law rot sLaw
   have hsub : ∀ i : Fin (2 ^ 2),
       HasSubgaussianMGF (fun x => (witTSCoinVal x : ℝ)) ((1 : ℝ≥0) ^ 2)
         (PMF.uniformOfFintype Bool).toMeasure :=
@@ -1130,7 +1172,7 @@ private example :
   have hlt : (bgvInnerProductDecodeErrorGame (q := 2 ^ 24) (by decide) 2 hprim17 1 24 sLaw law law
       law law rot A B).succProbability < 1 := by
     refine lt_of_le_of_lt (succProbability_bgvInnerProductDecodeErrorGame_le_of_subgaussian
-      (B_ksk := 7) (B_e1 := 7) (B_e2 := 7) (by decide) 2 hprim17 1 24 (by decide) sLaw
+      (B_ksk := 7) (B_e1 := 7) (B_e2 := 7) (by decide) 2 hprim17 1 24 (by decide) (by decide) sLaw
       witTSCoinVal _ 1 witTSCoinVal _ 1 witTSCoinVal _ 1 witTSCoinVal _ 1 witTSCoinVal _ 1 A B
       (by norm_num) hsub hsub hsub (fun _ => hsub) hsub) ?_
     simpa only [← add_mul, ← Nat.cast_add] using
@@ -1143,28 +1185,63 @@ private example :
       (B_ksk := 7) (B_e1 := 7) (B_e2 := 7) (by decide) 2 hprim17 1 24 (by decide) sLaw
       law law law law rot A B 1 Negacyclic.abs_one_coeffs_le
       (by
-        dsimp only
-        rw [map_sub, RingEquiv.apply_symm_apply, show castPoly (q := 17) (1 : Negacyclic ℤ 4) = 1
-          from map_one _, show ((2 ^ 24 : ℕ) : ZMod 17) = 1 by decide, one_smul]
-        simp only [Pi.sub_apply, map_one, Pi.one_apply, A, B]
+        rw [show castPoly (q := 17) (1 : Negacyclic ℤ 4) = 1 from map_one _]
+        simp only [map_one, Pi.one_apply, one_mul, B]
         decide)
       (by norm_num) witTSCoinLaw_supp witTSCoinLaw_supp witTSCoinLaw_supp
       (fun _ => witTSCoinLaw_supp) witTSCoinLaw_supp
+  exact ⟨by decide, by decide, hlt, heq⟩
+
+-- Coprime `m = 1, t = 5, k = 0` rotation-free boundary (`succProbability = 0`).
+private example :
+    have : Fact (Nat.Prime 5) := ⟨by decide⟩
+    let hprim5 : IsPrimitiveRoot (2 : ZMod 5) (2 * 2 ^ 1) :=
+      negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by rfl)
+    let A₁ : Fin 2 → Fin (2 ^ 1 / 2) → ZMod 5 := ![![1], ![2]]
+    let B₁ : Fin 2 → Fin (2 ^ 1 / 2) → ZMod 5 := ![![2], ![1]]
+    let sLaw1 : PMF (Negacyclic (ZMod (2 ^ 20)) (2 ^ 1)) :=
+      PMF.pure (castPoly (Negacyclic.ofCoeffs ![0, 1]))
+    (bgvInnerProductDecodeErrorGame (q := 2 ^ 20) (by decide) 2 hprim5 1 20 sLaw1
+      (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) Fin.elim0 A₁ B₁).succProbability =
+      0 := by
+  intro _ hprim5 A₁ B₁ sLaw1
   have hp : (PMF.pure (1 : Negacyclic ℤ 2)).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤
       (0 : ℝ≥0) :=
     ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun _ h =>
       (PMF.mem_support_pure_iff _ _).mp h ▸ Negacyclic.abs_one_coeffs_le
-  have h0 : (bgvInnerProductDecodeErrorGame (q := 2 ^ 20) (by decide) 2 hprim5 1 20 sLaw1
-      (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) Fin.elim0 A₁ B₁).succProbability = 0 :=
-    le_antisymm
-      (by
-        simpa only [mul_zero, Finset.sum_eq_zero (fun (r : Fin (1 - 1)) _ => r.elim0),
-          add_zero] using
-          succProbability_bgvInnerProductDecodeErrorGame_le
-            (B_ksk := 1) (B_e1 := 1) (B_e2 := 1) (by decide) 2 hprim5 1 20 (by decide) sLaw1
-            (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) Fin.elim0 A₁ B₁ (by norm_num)
-            0 0 0 0 Fin.elim0 hp hp hp (fun r => r.elim0) hp)
-      (by simp)
-  exact ⟨by decide, hlt, heq, h0⟩
+  exact le_antisymm (by
+    simpa only [mul_zero, Finset.sum_eq_zero (fun (r : Fin (1 - 1)) _ => r.elim0), add_zero] using
+      succProbability_bgvInnerProductDecodeErrorGame_le (B_ksk := 1) (B_e1 := 1) (B_e2 := 1)
+        (by decide) 2 hprim5 1 20 (by decide) (by decide) sLaw1
+        (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) (PMF.pure 1) Fin.elim0 A₁ B₁ (by norm_num)
+        0 0 0 0 Fin.elim0 hp hp hp (fun r => r.elim0) hp) (by simp)
+
+-- Negative boundary witness: when `t = 17` divides `q = 17 * 2 ^ 16` (`¬ Nat.Coprime 17 q`),
+-- `bgvInnerProductDecodeErrorGame` fails closed with exact `succProbability = 1` (both unshifted
+-- and under a `⌊q / 17⌋ • 1` error shift) instead of certifying `< 1` or `= 0`.
+private example :
+    have : Fact (Nat.Prime 17) := ⟨by decide⟩
+    let q : ℕ := 17 * 2 ^ 16
+    have : NeZero q := ⟨by norm_num [q]⟩
+    let hprim17 : IsPrimitiveRoot (2 : ZMod 17) (2 * 2 ^ 2) :=
+      negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide)
+    let A : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := ![![1, 2], ![3, 0]]
+    let B : Fin 2 → Fin (2 ^ 2 / 2) → ZMod 17 := ![![2, 1], ![1, 4]]
+    let law := witTSCoinLaw (2 ^ 2)
+    let rot : Fin (2 - 1) → PMF (Negacyclic ℤ (2 ^ 2)) := fun _ => law
+    let sLaw : PMF (Negacyclic (ZMod q) (2 ^ 2)) := law.map castPoly
+    ¬ Nat.Coprime 17 q ∧
+      (bgvInnerProductDecodeErrorGame (q := q) (by decide) 2 hprim17 1 21 sLaw law law law law
+        rot A B).succProbability = 1 ∧
+      (bgvInnerProductDecodeErrorGame (q := q) (by decide) 2 hprim17 1 21 sLaw
+        (law.map (· + ((q / 17 : ℕ) : ℤ) • (1 : Negacyclic ℤ (2 ^ 2)))) law law law rot
+        A B).succProbability = 1 := by
+  intro _ q _ hprim17 A B law rot sLaw
+  have hncop : ¬ Nat.Coprime 17 q := by decide
+  exact ⟨hncop,
+    succProbability_bgvInnerProductDecodeErrorGame_of_not_coprime (by decide) 2 hprim17 1 21
+      hncop sLaw law law law law rot A B,
+    succProbability_bgvInnerProductDecodeErrorGame_of_not_coprime (by decide) 2 hprim17 1 21
+      hncop sLaw _ law law law rot A B⟩
 
 end Cslib.Crypto.RLWE

@@ -81,8 +81,9 @@ assumptions (no equivalence with interactive Turing machine UC [Canetti2020] is 
   `fHComWord`, the wrapped `hCom2Hybrid`, arbitrary `composeFamily hCom2Hybrid π` compositions,
   and `hCom2WordProtocol cap`.
 * `Cslib.Crypto.Protocols.UC.hCom2Sim_isPPT`,
-  `Cslib.Crypto.Protocols.UC.isPPT_compSim_hCom2Sim`: uniform strict-PPT certificates for the
-  stateless simulator `hCom2Sim` and `compSim hCom2Sim A`.
+  `Cslib.Crypto.Protocols.UC.isPPT_compSim_hCom2Sim`,
+  `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_hCom2Sim`: uniform strict-PPT and
+  steady-admissibility certificates for the stateless simulator `hCom2Sim` and `compSim hCom2Sim A`.
 * `Cslib.Crypto.Protocols.UC.eval_exec_hCom2Word_dummy_eq`,
   `Cslib.Crypto.Protocols.UC.eval_exec_hCom2Word_compSim_eq`,
   `Cslib.Crypto.Protocols.UC.advantage_hCom2Word_compSim_eq_zero`: exact `0`-error execution
@@ -606,6 +607,56 @@ theorem isPPT_compSim_hCom2Sim {Q R : Type} {control : WordPort Q R}
     (compSim hCom2Sim A).IsPPT hCom2IdealNetPort control :=
   Machine.IsPPTFamily.comp_of_replyBounded_subsingleton hA hCom2Sim_isPPT hCom2Sim_isReplyBounded
     fun _ _ => ⟨fun _ _ => rfl⟩
+
+/-- `hCom2Sim` is `SteadyAdversaryAdmissible` over `hCom2IdealNetPort` and `hCom2RealNetPort`:
+its `Unit` state has zero growth, and each activation issues at most one ideal query whose length
+is bounded linearly in the incoming routed request. -/
+theorem steadyAdversaryAdmissible_hCom2Sim :
+    SteadyAdversaryAdmissible hCom2IdealNetPort hCom2RealNetPort hCom2Sim where
+  steady :=
+    let ⟨c⟩ := hCom2Sim_isPPT
+    c.exists_steady_of_subsingleton fun _ _ => inferInstanceAs (Subsingleton Unit)
+  sends := by
+    refine ⟨fun _ w => (hCom2RealNetPort.query
+        (hCom2RealNetPort.queryDecoder.decode w)).length +
+        (encHCom2Backdoor ⟨0, .abort⟩).length + (encFinEnum (Fin 2) 0).length +
+        (encFinEnum (Fin 2) 1).length + 8, ?_, fun _ w ⟨⟩ => ?_⟩
+    · have _ := hCom2RealNetPort.queryDecoder.computableInPolyTime.encoding_comp
+      realize_ppt
+    · dsimp only
+      generalize hCom2RealNetPort.queryDecoder.decode w = q
+      have hback (s : Fin 2) (bq : HComBackdoor) :
+          (hCom2IdealNetPort.query (.inr ⟨s, bq⟩)).length ≤
+            (hCom2RealNetPort.query (.inr (.sub s (.inr bq)))).length + 1 := by
+        change (true :: (Encoding.delimit (encFinEnum (Fin 2) s) ++ encHComBackdoor bq)).length ≤
+          (true :: (Encoding.delimit (encFinEnum (Fin 2) s) ++
+            (true :: encHComBackdoor bq))).length + 1
+        simp only [List.length_cons, List.length_append]
+        omega
+      rcases q with _ | ⟨⟨⟩⟩ | ⟨s, ⟨i, x⟩ | bq⟩
+      · exact .pure _ _
+      · dsimp only [hCom2Sim, StateT.run]
+        split_ifs
+        · refine ((OracleComp.IsCostBounded.query (cost :=
+              (WordInterface.net hCom2IdealNetPort).requestCost) (.inr (.inl (i, x)))).bind
+              fun r => by cases r <;> exact .pure _ 0).mono ?_
+          change (false :: hcomPartyPort.query (i, x)).length + 1 ≤ _
+          have hsub : (hcomPartyPort.query (i, x)).length ≤
+              (hCom2RealNetPort.query (.inr (.sub s (.inl (i, x))))).length := by
+            change _ ≤ (true :: (Encoding.delimit (encFinEnum (Fin 2) s) ++
+              (false :: hcomPartyPort.query (i, x)))).length
+            simp only [List.length_cons, List.length_append]
+            omega
+          simp only [List.length_cons]
+          omega
+        · exact .pure _ _
+      · dsimp only [hCom2Sim, StateT.run]
+        refine ((OracleComp.IsCostBounded.query (cost :=
+            (WordInterface.net hCom2IdealNetPort).requestCost) (.inr (.inr ⟨s, bq⟩))).bind
+            fun r => by cases r <;> exact .pure _ 0).mono ?_
+        have hb := hback s bq
+        change (hCom2IdealNetPort.query (.inr ⟨s, bq⟩)).length + 1 ≤ _
+        omega
 
 /-! ### 4. Exact zero-error UC execution equivalences -/
 

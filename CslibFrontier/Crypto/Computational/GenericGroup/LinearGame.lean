@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Game
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Languages.Probabilistic.Oracle.CoinFixing
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.QueryCount.Scale
 import CslibFrontier.Languages.Probabilistic.RandomOracle.ImageCollision
@@ -257,9 +258,10 @@ The core bound follows the book's Games 1 and 2. A *key* `(a, b) : (ι → ZMod 
 for the linear form `∑ i, a i X i + b`, and a table records (key, label) pairs. Two primitive
 queries act on a table: `fwd K` asks for the label of the key `K`, and `inv ℓ` for the key of the
 label `ℓ`; a group query is at most three of them (`toPrim`). The *real* handler (`realStep`)
-answers as a lazily sampled permutation of values at `x`. The *symbolic* handler (`symStep`) gives
-fresh labels to fresh keys and new constants to unknown labels; it looks at `x` only to raise a
-flag when two distinct keys agree at `x`. The two handlers agree until the flag is raised. -/
+answers as a lazily sampled permutation of values at `x`. The *symbolic* handler (`symOracle`,
+latched with `symBad`) gives fresh labels to fresh keys and new constants to unknown labels; it
+looks at `x` only to raise a flag when two distinct keys agree at `x`. The two handlers agree until
+the flag is raised. -/
 
 /-- The value of the linear form `K = (a, b)`, that is `∑ i, a i X i + b`, at `x`. -/
 private def ev (x : ι → ZMod q) (K : (ι → ZMod q) × ZMod q) : ZMod q := ∑ i, K.1 i * x i + K.2
@@ -382,25 +384,16 @@ private theorem unusedDomain_rep (x : ι → ZMod q) (tab : Tab ι q) :
 
 /-! #### The two handlers -/
 
-/-- One step of the symbolic handler, with its flag. A known key or label gets its entry. A new
-key gets a uniform unused label; a new label gets a uniform new constant form. The flag records
-that the new key agrees at `x` with a key already in the table. -/
-private noncomputable def symStep (x : ι → ZMod q) :
-    (p : Prim ι q) → Tab ι q → PMF (PrimSpec ι q p × (Tab ι q × Bool))
-  | .fwd K, tab =>
-    match tab.lookup K with
-    | some ℓ => PMF.pure (ℓ, tab, false)
-    | none => (draw (freshLabels tab)).map fun ℓ =>
-        (ℓ, (K, ℓ) :: tab, ((rep x tab).lookup (ev x K)).isSome)
-  | .inv ℓ, tab =>
-    match keyOf tab ℓ with
-    | some K => PMF.pure (K, tab, false)
-    | none => (draw (freshConsts tab)).map fun b =>
-        (((0 : ι → ZMod q), b), ((0, b), ℓ) :: tab, decide (Clash x tab (0, b)))
+/-- Whether one step of `symOracle` inserts a new key agreeing at `x` with an existing key in the
+table. -/
+private def symBad (x : ι → ZMod q) (tab : Tab ι q) :
+    (p : Prim ι q) → PrimSpec ι q p → Tab ι q → Bool
+  | .fwd K, _, _ => (tab.lookup K).isNone && ((rep x tab).lookup (ev x K)).isSome
+  | .inv ℓ, K, _ => (keyOf tab ℓ).isNone && decide (Clash x tab K)
 
-/-- One step of the real handler, with its flag. It differs from `symStep` only where the flag is
-raised: a new key whose value at `x` is already taken gets that value's label, and a new constant
-whose value is already taken is redrawn among the unused values. -/
+/-- One step of the real handler, with its flag. It differs from `withLatch symOracle (symBad x)`
+only where the flag is raised: a new key whose value at `x` is already taken gets that value's
+label, and a new constant whose value is already taken is redrawn among the unused values. -/
 private noncomputable def realStep (x : ι → ZMod q) :
     (p : Prim ι q) → Tab ι q → PMF (PrimSpec ι q p × (Tab ι q × Bool))
   | .fwd K, tab =>
@@ -483,64 +476,48 @@ private theorem consistent_of_mem_support_realStep {x : ι → ZMod q} {tab : Ta
       (realStep_inv_map hcon ℓ ▸ (PMF.support_map _ _).symm ▸ Set.mem_image_of_mem _ hy)
 
 omit [DecidableEq ι] in
-/-- The real and symbolic steps give every outcome with a lowered flag the same probability. -/
+/-- The real and latched symbolic steps give every unflagged outcome the same probability. -/
 private theorem realStep_agree (x : ι → ZMod q) (p : Prim ι q) (tab : Tab ι q)
     (a : PrimSpec ι q p) (tab' : Tab ι q) :
-    realStep x p tab (a, (tab', false)) = symStep x p tab (a, (tab', false)) := by
+    withBadFlag (realStep x) p (tab, false) (a, (tab', false)) =
+      withLatch symOracle (symBad x) p (tab, false) (a, (tab', false)) := by
+  rw [withBadFlag_false, withLatch_apply]
   cases p with
   | fwd K =>
     rcases h₁ : tab.lookup K with _ | ℓ
-    · rcases h₂ : (rep x tab).lookup (ev x K) with _ | ℓ <;> simp [realStep, symStep, h₁, h₂]
-    · simp only [realStep, symStep, h₁]
+    · rcases h₂ : (rep x tab).lookup (ev x K) with _ | ℓ <;>
+        simp [realStep, symOracle, symBad, h₁, h₂, pmf_norm]
+    · simp [realStep, symOracle, symBad, h₁, pmf_norm]
   | inv ℓ =>
     rcases h : keyOf tab ℓ with _ | K
-    · simp only [realStep, symStep, h]
-      rw [PMF.bind_apply, ← PMF.bind_pure_comp _ (draw (freshConsts tab)), PMF.bind_apply]
+    · simp only [realStep, symOracle, symBad, h, Option.isNone_none, Bool.true_and, Bool.false_or,
+        pmf_norm, PMF.bind_apply]
       exact tsum_congr fun b => congrArg _ (by by_cases hcl : Clash x tab (0, b) <;> simp [hcl])
-    · simp only [realStep, symStep, h]
+    · simp [realStep, symOracle, symBad, h, pmf_norm]
 
 omit [DecidableEq ι] in
-/-- Dropping the flag of the symbolic step leaves `symOracle`. -/
-private theorem symStep_map_fst (x : ι → ZMod q) (p : Prim ι q) (tab : Tab ι q) :
-    (symStep x p tab).map (Prod.map id Prod.fst) = symOracle p tab := by
-  cases p with
-  | fwd K => rcases h : tab.lookup K with _ | ℓ <;> simp [symStep, symOracle, h, pmf_norm]
-  | inv ℓ => rcases h : keyOf tab ℓ with _ | K <;> simp [symStep, symOracle, h, pmf_norm]
-
-omit [DecidableEq ι] in
-/-- The symbolic step only adds to the table, and raises its flag only when the new table has two
-distinct keys that agree at `x`. -/
-private theorem symStep_support {x : ι → ZMod q} {tab : Tab ι q} (p : Prim ι q)
-    {y : PrimSpec ι q p × (Tab ι q × Bool)} (hy : y ∈ (symStep x p tab).support) :
-    (∀ e ∈ tab, e ∈ y.2.1) ∧ (y.2.2 = true → HasImageCollision (ev x) y.2.1) := by
-  cases p with
-  | fwd K =>
-    rcases h₁ : tab.lookup K with _ | ℓ
-    · supp_cases hy [symStep, h₁] with ⟨ℓ, -, rfl⟩
-      refine ⟨fun _ => .tail _, fun hf => ?_⟩
-      obtain ⟨_, hm⟩ := Option.isSome_iff_exists.mp hf
-      obtain ⟨e, he, heq⟩ := List.mem_map.mp (List.mem_of_lookup_eq_some hm)
-      exact ⟨e, .tail _ he, (K, ℓ), .head _,
-        (bne_iff_ne.mp (List.lookup_eq_none_iff.mp h₁ e he)).symm, (Prod.mk.inj heq).1⟩
-    · supp_cases hy [symStep, h₁]
-      exact ⟨fun _ => id, by simp⟩
-  | inv ℓ =>
-    rcases h : keyOf tab ℓ with _ | K
-    · supp_cases hy [symStep, h] with ⟨b, -, rfl⟩
-      exact ⟨fun _ => .tail _, fun hf => let ⟨e, he, hne, heq⟩ := of_decide_eq_true hf
-        ⟨e, .tail _ he, ((0, b), ℓ), .head _, hne, heq⟩⟩
-    · supp_cases hy [symStep, h]
-      exact ⟨fun _ => id, by simp⟩
-
-omit [DecidableEq ι] in
-/-- A raised flag of the symbolic handler means that two distinct keys agree at `x`. -/
+/-- A raised flag of the latched symbolic handler means that two distinct keys agree at `x`. -/
 private theorem symFlag_preserve (x : ι → ZMod q) (p : Prim ι q) (s : Tab ι q × Bool)
     (hs : s.2 = true → HasImageCollision (ev x) s.1) (a : PrimSpec ι q p) (s' : Tab ι q × Bool)
-    (h : (a, s') ∈ (withBadFlag (symStep x) p s).support) :
-    s'.2 = true → HasImageCollision (ev x) s'.1 := by
-  supp_cases h [withBadFlag, Prod.map, id] with ⟨y, hy, -, rfl⟩
-  obtain ⟨hsub, hflag⟩ := symStep_support p hy
-  exact fun hb => (Bool.or_eq_true_iff.mp hb).elim (fun h => (hs h).mono hsub) hflag
+    (h : (a, s') ∈ (withLatch symOracle (symBad x) p s).support) (hb : s'.2 = true) :
+    HasImageCollision (ev x) s'.1 := by
+  rcases s' with ⟨tab', b'⟩
+  obtain ⟨hm, rfl⟩ := mem_support_withLatch_iff.mp h
+  cases p with
+  | fwd K =>
+    rcases h₁ : s.1.lookup K with _ | ℓ <;> supp_cases hm [symOracle, h₁]
+    · refine (Bool.or_eq_true_iff.mp hb).elim (fun h => (hs h).mono fun _ => .tail _) fun hf => ?_
+      obtain ⟨_, hlu⟩ : ∃ ℓ, (ev x K, ℓ) ∈ rep x s.1 := by simpa [symBad, h₁] using hf
+      obtain ⟨e, he, heq⟩ := List.mem_map.mp hlu
+      exact ⟨e, .tail _ he, (K, _), .head _,
+        (bne_iff_ne.mp (List.lookup_eq_none_iff.mp h₁ e he)).symm, (Prod.mk.inj heq).1⟩
+    · exact hs ((Bool.or_eq_true_iff.mp hb).resolve_right (by simp [symBad, h₁]))
+  | inv ℓ =>
+    rcases h₁ : keyOf s.1 ℓ with _ | K <;> supp_cases hm [symOracle, h₁]
+    · refine (Bool.or_eq_true_iff.mp hb).elim (fun h => (hs h).mono fun _ => .tail _) fun hf => ?_
+      obtain ⟨e, he, hne, heq⟩ := of_decide_eq_true (by simpa [symBad, h₁] using hf)
+      exact ⟨e, .tail _ he, ((0, _), ℓ), .head _, hne, heq⟩
+    · exact hs ((Bool.or_eq_true_iff.mp hb).resolve_right (by simp [symBad, h₁]))
 
 omit [DecidableEq ι] in
 /-- The symbolic step adds at most one entry. -/
@@ -815,14 +792,14 @@ private theorem real_sym_le (x : ι → ZMod q) (W : (ι → ZMod q) → γ → 
       fun y => PMF.pure (decide (HasImageCollision (ev x) y.2))
     realG true ≤ symG true + errG true ∧ symG true ≤ realG true + errG true := by
   dsimp only
-  have hiub := OracleComp.identicalUntilBad_withBadFlag (realStep x) (symStep x) (realStep_agree x)
-  have hfst := OracleComp.run_interpret_withBadFlag_map_fst (symStep x) symOracle
-    (symStep_map_fst x) (primGame D) [] false
-  rw [← hfst, PMF.bind_map, PMF.bind_map]
+  have hiub := OracleComp.IdenticalUntilBad.of_flag (isFlagMonotone_withBadFlag (realStep x))
+    (isFlagMonotone_withLatch symOracle (symBad x)) (realStep_agree x)
+  rw [← OracleComp.run_interpret_withLatch_map_fst symOracle (symBad x) (primGame D) [] false,
+    PMF.bind_map, PMF.bind_map]
   have hbad := (PMF.toOuterMeasure_mono
-    ((OracleComp.interpret (withBadFlag (symStep x)) (primGame D)).run ([], false))
+    ((OracleComp.interpret (withLatch symOracle (symBad x)) (primGame D)).run ([], false))
     (s := {y | FlagBad y.2}) (t := {y | HasImageCollision (ev x) y.2.1})
-    fun y hy => OracleComp.run_interpret_invariant (withBadFlag (symStep x))
+    fun y hy => OracleComp.run_interpret_invariant (withLatch symOracle (symBad x))
       (fun s => s.2 = true → HasImageCollision (ev x) s.1) (symFlag_preserve x)
       (primGame D) ([], false) (by simp) y.1 y.2 hy.2 hy.1).trans_eq
     (PMF.bind_pure_decide_apply_true _ _).symm

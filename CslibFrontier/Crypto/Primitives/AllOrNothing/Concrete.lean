@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Primitives.AllOrNothing
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Subsingleton
@@ -272,17 +273,11 @@ theorem not_indistinguishableWithin_aontObsGame_of_fullInv {Resource : Type*}
     (hk : 0 < k n) (hO : ∀ i, i ∈ O n)
     (hWithin : Within n r₀ (fullInvObsAdversary M O hO hk)) (hε : ε n r₀ < 1) :
     ¬ Game.IndistinguishableWithin (aontObsGame M O false) (aontObsGame M O true) Within ε := by
-  let adv := fullInvObsAdversary M O hO hk
-  have hfalse : aontObsGame M O false adv n = PMF.pure false := by
-    simp only [aontObsGame, adv, fullInvObsAdversary, dite_true, Bool.cond_false, PMF.pure_bind]
-    drop_uniform with rVec
-    simp only [invert_transform hdet, Pi.zero_apply, zero_ne_one, decide_false]
-  have htrue : aontObsGame M O true adv n = PMF.pure true := by
-    simp only [aontObsGame, adv, fullInvObsAdversary, dite_true, Bool.cond_true, PMF.pure_bind]
-    drop_uniform with rVec
-    simp only [invert_transform hdet, decide_true]
-  refine Game.IndistinguishableWithin.not_of_lt n r₀ adv hWithin ?_
-  simpa only [hfalse, htrue, Game.advantage_pure_of_ne Bool.false_ne_true] using hε
+  refine Game.IndistinguishableWithin.not_of_lt n r₀ _ hWithin ?_
+  rw [Game.advantage_eq_one_of_support Bool.false_ne_true
+    (by simp [aontObsGame, fullInvObsAdversary, invert_transform hdet])
+    (by simp [aontObsGame, fullInvObsAdversary, invert_transform hdet])]
+  exact hε
 
 end PartialObservation
 

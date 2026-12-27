@@ -15,6 +15,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Membership
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import Mathlib.Data.List.GetD
+import Std.Data.HashSet
 
 /-!
 # Set Cover
@@ -39,8 +40,10 @@ Karp's set-system problems).
 
 * `Cslib.Complexity.SetSystem`, `Cslib.Complexity.encSetSystem`: finite set systems and their
   binary-labeled encoding.
-* `Cslib.Complexity.SetSystem.IsCover`, `Cslib.Complexity.SetSystem.optCoverSize`: covering
-  predicates and minimum cover cardinality on coverable set systems.
+* `Cslib.Complexity.SetSystem.IsCover`, `Cslib.Complexity.SetSystem.isCoverList`,
+  `Cslib.Complexity.SetSystem.isCoverListImpl`, `Cslib.Complexity.SetSystem.optCoverSize`:
+  covering predicates, the executable index-list cover check and its hash-set compiler
+  implementation, and minimum cover cardinality on coverable set systems.
 * `Cslib.Complexity.SetCoverInstance`, `Cslib.Complexity.encSetCover`,
   `Cslib.Complexity.SetCover`: unweighted Set Cover instances, their encoding, and the decision
   problem.
@@ -51,6 +54,8 @@ Karp's set-system problems).
 
 ## Main results
 
+* `Cslib.Complexity.SetSystem.isCoverList_eq_isCoverListImpl`: proved `@[csimp]` compiler
+  replacement of `SetSystem.isCoverList` by `SetSystem.isCoverListImpl`.
 * `Cslib.Complexity.SetCover_mem_NP`, `Cslib.Complexity.WeightedSetCover_mem_NP`: membership in
   `NP`.
 * `Cslib.Complexity.SetSystem.greedyIndices_isCover`,
@@ -142,6 +147,76 @@ theorem coverableBool_eq_true_iff (S : SetSystem) : S.coverableBool = true ↔ S
 @[expose] def isCoverList (S : SetSystem) (I : List ℕ) : Bool :=
   I.all (fun i => decide (i < S.sets.length)) &&
     S.ground.all fun u => I.any fun i => decide (u ∈ S.sets.getD i [])
+
+private def buildCovered (arr : Array (List ℕ)) :
+    List ℕ → Std.HashSet ℕ → Std.HashSet ℕ → Std.HashSet ℕ
+  | [], _, covered => covered
+  | i :: is, seen, covered =>
+    if seen.contains i then
+      buildCovered arr is seen covered
+    else
+      let elems := if h : i < arr.size then arr[i] else []
+      buildCovered arr is (seen.insert i) (covered.insertMany elems)
+
+private theorem getElem_or_nil_eq_getD (xs : List (List ℕ)) (i : ℕ) :
+    (if h : i < xs.toArray.size then (xs.toArray)[i]'h else []) = xs.getD i [] := by
+  split_ifs with ha
+  · have h : i < xs.length := by simpa using ha
+    simpa using (List.getD_eq_getElem xs [] h).symm
+  · have h : xs.length ≤ i := Nat.le_of_not_lt (by simpa using ha)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none h, Option.getD_none]
+
+private theorem contains_buildCovered (arr : Array (List ℕ)) :
+    ∀ (I : List ℕ) (seen covered : Std.HashSet ℕ),
+      (∀ j v, seen.contains j = true →
+        v ∈ (if h : j < arr.size then arr[j] else []) → covered.contains v = true) →
+      ∀ u, (buildCovered arr I seen covered).contains u =
+        (covered.contains u ||
+          I.any fun i => decide (u ∈ if h : i < arr.size then arr[i] else []))
+  | [], _, covered, _, u => by simp [buildCovered]
+  | i :: is, seen, covered, hinv, u => by
+    simp only [buildCovered]
+    by_cases hseen : seen.contains i = true
+    · simp only [hseen, ↓reduceIte, List.any_cons]
+      rw [contains_buildCovered arr is seen covered hinv u]
+      cases hu : decide (u ∈ if h : i < arr.size then arr[i] else [])
+      · simp
+      · simp [hinv i u hseen (of_decide_eq_true hu)]
+    · have hinv' : ∀ j v, (seen.insert i).contains j = true →
+          v ∈ (if h : j < arr.size then arr[j] else []) →
+          (covered.insertMany (if h : i < arr.size then arr[i] else [])).contains v = true := by
+        intro j v hj hv
+        rw [Std.HashSet.contains_insertMany_list]
+        rw [Std.HashSet.contains_insert] at hj
+        rcases Bool.or_eq_true_iff.1 hj with hij | hj'
+        · obtain rfl : i = j := beq_iff_eq.1 hij
+          exact Bool.or_eq_true_iff.2 (.inr (decide_eq_true hv))
+        · exact Bool.or_eq_true_iff.2 (.inl (hinv j v hj' hv))
+      have hc : (if h : i < arr.size then arr[i] else []).contains u =
+          decide (u ∈ if h : i < arr.size then arr[i] else []) :=
+        Bool.eq_iff_iff.2 (List.contains_iff_mem.trans decide_eq_true_iff.symm)
+      simp only [hseen, Bool.false_eq_true, ↓reduceIte]
+      rw [contains_buildCovered arr is _ _ hinv' u, Std.HashSet.contains_insertMany_list,
+        hc, List.any_cons, Bool.or_assoc]
+
+/-- Hash-set compiler implementation of `SetSystem.isCoverList`: converts `S.sets` to an `Array`
+once, inserts the elements of `arr[i]` for deduplicated in-bounds indices `i ∈ I` into a
+`Std.HashSet ℕ`, and tests `S.ground.all covered.contains`. -/
+protected def isCoverListImpl (S : SetSystem) (I : List ℕ) : Bool :=
+  let arr := S.sets.toArray
+  I.all (fun i => decide (i < arr.size)) &&
+    let covered := buildCovered arr I ∅ ∅
+    S.ground.all covered.contains
+
+/-- Proved compiler replacement of `SetSystem.isCoverList` by `SetSystem.isCoverListImpl`. -/
+@[csimp] theorem isCoverList_eq_isCoverListImpl :
+    @isCoverList = @SetSystem.isCoverListImpl := by
+  funext S I
+  simp only [isCoverList, SetSystem.isCoverListImpl, List.size_toArray]
+  congr 1
+  refine congrArg S.ground.all (funext fun u => ?_)
+  have hcov := contains_buildCovered S.sets.toArray I ∅ ∅ (by simp) u
+  simpa only [Std.HashSet.contains_empty, Bool.false_or, getElem_or_nil_eq_getD] using hcov.symm
 
 theorem isCoverList_eq_true_iff (S : SetSystem) (I : List ℕ) :
     S.isCoverList I = true ↔

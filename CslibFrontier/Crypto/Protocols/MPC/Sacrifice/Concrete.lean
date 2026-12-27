@@ -10,12 +10,14 @@ module
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.SPDZCircuit.Triples
 public import CslibFrontier.Crypto.Protocols.MPC.Sacrifice
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.MPC.SPDZCircuit.Active
 import CslibFrontier.Foundations.Data.Fin.NeZero
 import CslibFrontier.Languages.Probabilistic.Notation
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security for Beaver Triple Sacrificing
@@ -215,15 +217,11 @@ theorem succProbability_sacrificeAdaptiveTripleGame_cheat (q : ℕ → ℕ) [∀
     (a b c : ∀ n, ZMod (q n)) (n : ℕ) :
     Game.succProbability
         (sacrificeAdaptiveTripleGame q a b c (sacrificeAdaptiveCheatAdv q a b c) n) = 1 := by
-  have hall : ∀ t : ZMod (q n),
-      decide (tau t (a n) (b n) (c n) 0 0 (t * (c n - a n * b n)) = 0) = true := by
-    intro t
-    refine decide_eq_true ?_
-    rw [sacrificeTau_eq]
-    ring
-  simp only [Game.succProbability_eq_one_iff, sacrificeAdaptiveTripleGame,
-    sacrificeAdaptiveCheatAdv, ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-    PMF.pure_bind, hall, PMF.bind_const]
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  supp_cases hout [sacrificeAdaptiveTripleGame, sacrificeAdaptiveCheatAdv]
+  refine decide_eq_true ?_
+  rw [sacrificeTau_eq]
+  ring
 
 /-! ### 2. Opening uniformity and transcript simulation privacy (`Game.IndistinguishableWithin`) -/
 
@@ -290,22 +288,16 @@ theorem advantage_sacrificeTranscriptGame_cheat (q : ℕ → ℕ) [∀ n, NeZero
     Game.advantage
       (sacrificeTranscriptRealGame q a b c t (sacrificeTranscriptTauDistinguisher q) n)
       (sacrificeTranscriptSimGame q (sacrificeTranscriptTauDistinguisher q) n) = 1 := by
-  have hne0 : t n * (c n - a n * b n) ≠ 0 :=
-    mul_ne_zero ht (sub_ne_zero.mpr (Ne.symm habc))
-  have hreal : sacrificeTranscriptRealGame q a b c t (sacrificeTranscriptTauDistinguisher q) n =
-      PMF.pure false := by
-    have htau : ∀ fg : ZMod (q n) × ZMod (q n),
-        decide (tau (t n) (a n) (b n) (c n) fg.1 fg.2 (fg.1 * fg.2) = 0) = false := fun fg =>
-      decide_eq_false (by rw [sacrificeTau_eq]; simpa only [sub_self, sub_zero] using hne0)
-    simp only [sacrificeTranscriptRealGame, sacrificeTranscriptTauDistinguisher,
-      ProbComp.eval_bind, eval_sacrificeTranscriptGame, PMF.bind_map, Function.comp_def,
-      ProbComp.eval_pure, htau, PMF.bind_const]
-  have hsim : sacrificeTranscriptSimGame q (sacrificeTranscriptTauDistinguisher q) n =
-      PMF.pure true := by
-    simp only [sacrificeTranscriptSimGame, sacrificeTranscriptTauDistinguisher, ProbComp.eval_bind,
-      eval_sacrificeTranscriptSim, PMF.bind_map, Function.comp_def, ProbComp.eval_pure,
-      decide_true, PMF.bind_const]
-  rw [hreal, hsim, Game.advantage_pure_of_ne Bool.false_ne_true]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true (fun out hout => ?_)
+    (fun out hout => ?_)
+  · supp_cases hout [sacrificeTranscriptRealGame, sacrificeTranscriptTauDistinguisher,
+      eval_sacrificeTranscriptGame]
+    refine decide_eq_false ?_
+    rw [sacrificeTau_eq, sub_self, sub_zero]
+    exact mul_ne_zero ht (sub_ne_zero.mpr habc.symm)
+  · supp_cases hout [sacrificeTranscriptSimGame, sacrificeTranscriptTauDistinguisher,
+      eval_sacrificeTranscriptSim]
+    exact decide_eq_true rfl
 
 /-! ### 3. SPDZ MAC-authenticated sacrifice check with coalition views and batch `MACCheck` -/
 
@@ -741,19 +733,11 @@ theorem succProbability_authSacrificeGame_fullCoalition (q : ℕ → ℕ) [∀ n
     Game.succProbability
         (authSacrificeGame q (fun _ => 1) (fun _ => Finset.univ) a b c f g h
           (authSacrificeKeyExposureAdv q) n) = 1 := by
-  simp only [Game.succProbability_eq_one_iff, authSacrificeGame, authSacrificeKeyExposureAdv,
-    authSacrificeCheckExec, execSacrificePred, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure, PMF.pure_bind]
-  refine bind_eq_const_of_support _ _ _ fun alpha _ =>
-    bind_eq_const_of_support _ _ _ fun keyShares hk =>
-    bind_eq_const_of_support _ _ _ fun sh hsh =>
-    bind_eq_const_of_support _ _ _ fun t _ =>
-    bind_eq_const_of_support _ _ _ fun weights _ => ?_
-  have hkey : keyShares 0 = alpha := by
-    simpa using (ProbComp.mem_support_sampleAdditiveShares_iff alpha keyShares).mp hk
-  have hkeySum : (∑ i : Fin 1, keyShares i) = alpha :=
-    (ProbComp.mem_support_sampleAdditiveShares_iff alpha keyShares).mp hk
-  simp only [ProbComp.eval_sampleEach, PMF.mem_support_pi_iff] at hsh
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  supp_cases hout [authSacrificeGame, authSacrificeKeyExposureAdv, authSacrificeCheckExec,
+    execSacrificePred, ProbComp.mem_support_sampleAdditiveShares_iff, ProbComp.eval_sampleEach,
+    PMF.mem_support_pi_iff] with ⟨alpha, keyShares, hkeySum, sh, hsh, t, weights, rfl⟩
+  have hkey : keyShares 0 = alpha := by simpa using hkeySum
   have hV : ∀ k : Fin 6, (sh k).Valid alpha := fun k =>
     (mem_support_sampleAuthShare alpha (![a n, b n, c n, f n, g n, h n] k) (hsh k)).1
   set sRho := t • sh 0 - sh 3
@@ -776,6 +760,6 @@ theorem succProbability_authSacrificeGame_fullCoalition (q : ℕ → ℕ) [∀ n
         alpha * (weights 2 * -sTau.secret) = 0) = true := by
     refine decide_eq_true ⟨add_neg_cancel _, hmac.mpr ?_⟩
     simp [linearCombAddHom_apply, Fin.sum_univ_three]
-  simpa only [Finset.restrict, AuthTriple.restrict, hkey, hTau0] using congrArg PMF.pure hok
+  simpa only [Finset.restrict, AuthTriple.restrict, hkey, hTau0] using hok
 
 end Cslib.Crypto.Protocols.MPC.Sacrifice

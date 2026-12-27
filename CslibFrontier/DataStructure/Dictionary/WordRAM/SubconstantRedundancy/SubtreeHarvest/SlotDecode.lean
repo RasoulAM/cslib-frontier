@@ -141,19 +141,12 @@ theorem valLowBitsOf_le_w {U V n R p_min q_min p_max q_max w : ℕ}
   rw [canonicalSchedule_valBound h]
   exact Nat.clog_le_of_le_pow hV
 
-private theorem leafN_le_nFloor (P : TreeSchedule) : leafN P ≤ P.nFloor P.depth := by
-  rw [leafN, TreeSchedule.nLow,
-    ite_eq_right (Nat.ne_of_gt (Nat.zero_lt_two.trans_le P.two_le_depth))]
-  exact Nat.sub_le _ _
-
 private theorem two_mul_leafN_lt_univ {U V n R p_min q_min p_max q_max : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) :
     2 * leafN (canonicalSchedule h) < U := by
   let P := canonicalSchedule h
   have h1d : 1 ≤ P.depth := Nat.one_le_of_lt P.two_le_depth
-  have hnl_id : leafN P ≤ 2 ^ P.idBits P.depth :=
-    (leafN_le_nFloor P).trans
-      ((Nat.le_add_right _ _).trans (P.nHigh_le_two_pow_idBits P.depth h1d le_rfl))
+  have hnl_id : leafN P ≤ 2 ^ P.idBits P.depth := (P.nLow_le h1d le_rfl).2
   exact (Nat.mul_le_mul_left 2 hnl_id).trans_lt (two_mul_two_pow_idBits_lt_univ h h1d le_rfl)
 
 /-- Every value `val < V` has high part `val >>> valLowBitsOf h < 2 ^ descFieldBits P`, so it fits
@@ -734,7 +727,7 @@ theorem canonical_slotCode_parts_lt_shiftBits
       have hnfj : P.nFloor j ≤ P.nFloor ℓ₀ := P.nFloor_antitone h0j hlt.le
       omega
   · have hnl : leafN P ≤ P.nFloor ℓ₀ :=
-      (leafN_le_nFloor P).trans (P.nFloor_antitone hℓ₀ le_rfl)
+      (P.nLow_le (Nat.one_le_of_lt P.two_le_depth) le_rfl).1.trans (P.nFloor_antitone hℓ₀ le_rfl)
     omega
   · have hnh : P.nHigh ℓ₀ = P.nFloor ℓ₀ + P.delta ℓ₀ := by
       rw [TreeSchedule.nHigh, ite_eq_right (by omega : ℓ₀ ≠ 0)]
@@ -1223,7 +1216,7 @@ theorem validActiveSlotCode_and_bounds_of_canonical
     obtain ⟨hidx, hhi⟩ := leafSlot_bounds h hu hsl
     have htb := lt_of_eq_of_lt (congrArg (· + valLowBitsOf h) hoff) hhi
     have hprod : P.numNodes P.depth * leafN P ≤ n :=
-      (Nat.mul_le_mul_left _ (leafN_le_nFloor P)).trans
+      (Nat.mul_le_mul_left _ (P.nLow_le (Nat.one_le_of_lt P.two_le_depth) le_rfl).1).trans
         ((P.numNodes_mul_nFloor_le_cap le_rfl).trans_eq (canonicalSchedule_cap h))
     obtain ⟨hs_eq, hr_eq, hℓ_eq⟩ := slotCode_packSlotCode (qB := dec.shiftBits) (ℓ := dec.depth)
       (hr.trans (hparts.subtreeCount_lt P.depth hℓ₀ le_rfl)) (hsl.trans hparts.leafN_lt)

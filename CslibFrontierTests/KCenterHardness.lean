@@ -9,17 +9,20 @@ module
 
 import CslibFrontier.Algorithms.Lean.KCenter.Gonzalez
 import CslibFrontier.Computability.PCP.Approximation.KCenter
+meta import CslibFrontier.Computability.PCP.Approximation.KCenter
 
 /-!
 # Hardness of approximating metric k-center: boundary and layout checks
 
-Checks `domMatrix` normalization and `IsInstance` rejection cases, the `encKCenter` tuple-layout
-guard, `decideDominatingSet` boundaries (`k = 0`, `k > |V|`, out-of-range centers, `ρ = 2`
-rejection), and non-vacuity of the hardness hypotheses via `exactCenters` (`ρ = 1`) and
-`gonzalezCenters` (`ρ = 2`).
+Checks `domMatrix` and `domMatrixImpl` normalization (including compiled `#guard` regression
+checks on boundary and `135`-vertex dense and duplicated-vertex path graphs), `IsInstance`
+rejection cases, the `encKCenter` tuple-layout guard, `decideDominatingSet` boundaries (`k = 0`,
+`k > |V|`, out-of-range centers, `ρ = 2` rejection), and non-vacuity of the hardness hypotheses via
+`exactCenters` (`ρ = 1`) and `gonzalezCenters` (`ρ = 2`).
 -/
 
 set_option linter.privateModule false
+set_option linter.hashCommand false
 
 namespace CslibFrontierTests.KCenterHardness
 
@@ -31,6 +34,40 @@ example :
     path3.distinctVertices = [10, 20, 30] ∧
     domMatrix path3 = [[0, 1, 2], [1, 0, 1], [2, 1, 0]] := by
   decide
+
+example (G : Graph) : domMatrix G = domMatrixImpl G := congrFun domMatrix_eq_domMatrixImpl G
+
+example : domMatrixImpl path3 = [[0, 1, 2], [1, 0, 1], [2, 1, 0]] := by
+  rw [← domMatrix_eq_domMatrixImpl]
+  decide
+
+-- Non-contiguous duplicate vertices (`[40, 10, 30, 20]` in first-occurrence order), self-loop,
+-- parallel opposite-direction edges, and an edge to an undeclared vertex.
+private def messyGraph : Graph :=
+  ⟨[40, 10, 40, 30, 10, 20, 30], [(20, 40), (40, 40), (10, 99), (40, 20), (30, 10)]⟩
+
+example : domMatrix messyGraph =
+    [[0, 2, 2, 1], [2, 0, 1, 2], [2, 1, 0, 2], [1, 2, 2, 0]] := by
+  decide
+
+#guard domMatrix ⟨[], [(0, 1), (1, 0)]⟩ == []
+#guard domMatrixImpl ⟨[], [(0, 1), (1, 0)]⟩ == []
+#guard domMatrix ⟨[7, 7], [(7, 7), (7, 9)]⟩ == [[0]]
+#guard domMatrixImpl messyGraph == [[0, 2, 2, 1], [2, 0, 1, 2], [2, 1, 0, 2], [1, 2, 2, 0]]
+#guard domMatrix messyGraph == domMatrixImpl messyGraph
+
+private def completeGraph135 : Graph :=
+  ⟨List.range 135,
+    (List.range 135).flatMap fun i => (List.range (135 - i - 1)).map fun d => (i, i + 1 + d)⟩
+
+private def dupPathGraph135 : Graph :=
+  ⟨List.range 135 ++ (List.range 135).reverse, (List.range 134).map fun i => (i + 1, i)⟩
+
+#guard (domMatrix completeGraph135).length == 135
+#guard ((domMatrix completeGraph135).map List.sum).sum == 135 * 134
+#guard (domMatrix dupPathGraph135).length == 135
+#guard ((domMatrix dupPathGraph135).map List.sum).sum ==
+  2 * 134 + 2 * (135 * 135 - 135 - 2 * 134)
 
 -- Triangle-inequality failure, nonzero diagonal, and ragged matrix are rejected by `IsInstance`.
 example : ¬ IsInstance [[0, 1, 5], [1, 0, 1], [5, 1, 0]] := fun h => by

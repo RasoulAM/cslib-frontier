@@ -56,8 +56,15 @@ register_result "gsw-serialized-ind-cpa-from-lwe" where
     error: for general polynomial-time schedules (n, m, w, η) eventually satisfying the leftover-\
     hash margin (n λ + 1) * w λ + 2 * λ ≤ m λ (indCPA_of_decisionLWE), for the concrete numerical \
     family Parameters (n = η = λ + 1, w = 16 + 8 ⌈log₂(λ + 1)⌉), and for the logarithmic-depth \
-    family DepthParameters (modulus 2^(16384 * t^2) with t = 1 + ⌈log₂(λ + 2)⌉). Does not assert \
-    circular security or worst-case lattice reductions."
+    family DepthParameters (modulus 2^(16384 * t^2) with t = 1 + ⌈log₂(λ + 2)⌉). Beyond the \
+    typed source, LWE.keyGenSerialized applies a distributional A = 0 clamp to a fixed publicly \
+    known zero-error fallback key pair (LWE.clampPublicWord n m w [], e_0) in positive \
+    dimensions (non-confidential on that single A = 0 event, with GSW.lweDistinguisher \
+    pre-composing Encryption.keyDistinguisher with LWE.clampPublicWord), while \
+    GSW.encryptSerialized enforces the wire and nonzero check LWE.validPublicWord (exact bit \
+    length m * (n + 1) * w and at least one true bit, rejecting empty, wrong-length, and \
+    all-zero public-key words with [] without excluding nonzero matrices with a zero column). \
+    Does not assert circular security or worst-case lattice reductions."
 
 section
 open Cslib.Crypto.Homomorphic.GSW.DepthParameters
@@ -83,12 +90,17 @@ register_result "gsw-bootstrappable-leveled-and-fhe" where
   scope := "Constructs uniformly polynomial-time-generated logarithmic-depth GSW decryption \
     circuits fitting DepthParameters.depthBudget (quasi-polynomial modulus 2^(16384 * t^2) with \
     t = 1 + ⌈log₂(λ + 2)⌉, centered-binomial noise LWE.noiseLaw (width λ) (noise λ) with \
-    dimension λ = noise λ = λ + 1, and two-copy NAND augmentation), certifies \
-    Scheme.Bootstrappable, and instantiates Gentry's bootstrapping to obtain IND-CPA leveled FHE \
-    under DecisionLWE alone (exists_leveled_of_decisionLWE) and IND-CPA (not circular-secure) \
-    fixed-key FHE under DecisionLWE plus one-key Encryption.CircularSecure on the base GSW \
-    scheme (fullyHomomorphic_of_decisionLWE_of_circularSecure). Does not assert circular \
-    security of the bootstrapped scheme, circuit privacy, or worst-case lattice reductions."
+    dimension λ = noise λ = λ + 1, and two-copy NAND augmentation) over the serialized base \
+    scheme (where LWE.keyGenSerialized applies a distributional A = 0 clamp to the fixed \
+    publicly known zero-error fallback key pair (LWE.clampPublicWord _ _ _ [], e_0) and \
+    GSW.encryptSerialized enforces the wire and nonzero check LWE.validPublicWord for exact \
+    length and at least one true bit, rejecting empty, wrong-length, or all-zero words with \
+    []), certifies Scheme.Bootstrappable, \
+    and instantiates Gentry's bootstrapping to obtain IND-CPA leveled FHE under DecisionLWE alone \
+    (exists_leveled_of_decisionLWE) and IND-CPA (not circular-secure) fixed-key FHE under \
+    DecisionLWE plus one-key Encryption.CircularSecure on the base GSW scheme \
+    (fullyHomomorphic_of_decisionLWE_of_circularSecure). Does not assert circular security of the \
+    bootstrapped scheme, circuit privacy, or worst-case lattice reductions."
 
 end
 
@@ -173,13 +185,18 @@ register_result "regev-pke-ind-cpa-and-lor-cpa-from-lwe" where
     (composite for w ≥ 2, vs. Regev 2009 Section 5's prime p) with centered-binomial noise \
     LWE.noiseLaw (w k) (η k) (rather than Regev 2009's rounded Gaussian Ψ̄_α or Peikert 2016's \
     arbitrary error law χ; matching dual-regev-pke-ind-cpa-from-lwe below) and leftover-hash \
-    margin (n + 1) * w + 2 * λ ≤ m: as library-hardening wire checks beyond the typed sources, \
-    encryptSerialized enforces 0 < m, 0 < w, and publicWord.length = m * (n + 1) * w (rejecting \
-    empty or non-canonically sized public-key words with pure []), and decryptSerialized returns \
-    Option Bool (enforcing 0 < w, secretWord.length = n * w, and ciphertextWord.length = \
-    (n + 1) * w). Proves concrete and asymptotic single-challenge IND-CPA (loss 2 plus \
-    hidingError = √(2^((n+1)*w) / 2^m)) and adaptive Q-query left-or-right IND-CPA from \
-    DecisionLWE with centered-binomial noise LWE.noiseLaw (w k) (η k) via certified uniform \
+    margin (n + 1) * w + 2 * λ ≤ m: beyond the typed sources, LWE.keyGenSerialized applies a \
+    distributional A = 0 clamp to the fixed publicly known zero-error fallback key pair \
+    (LWE.clampPublicWord n m w [], e_0) for 0 < n (adding 0 < n to generated-key decryption \
+    correctness, while Regev.lweDistinguisher, Regev.lorDistinguisherSerialized, and \
+    Regev.lorLweDistinguisher pre-compose with LWE.clampPublicWord). Separately, as wire-length \
+    checks, Regev.encryptSerialized enforces 0 < m, 0 < w, and publicWord.length = \
+    m * (n + 1) * w (rejecting empty or wrong-length words with pure [], while still accepting \
+    canonical-length all-zero public-key words), and decryptSerialized returns Option Bool \
+    (enforcing 0 < w, secretWord.length = n * w, and ciphertextWord.length = (n + 1) * w). \
+    Proves concrete and asymptotic single-challenge IND-CPA \
+    (loss 2 plus hidingError = √(2^((n+1)*w) / 2^m)) and adaptive Q-query left-or-right IND-CPA \
+    from DecisionLWE with centered-binomial noise LWE.noiseLaw (w k) (η k) via certified uniform \
     strict-PPT reductions: lorGameSerialized_advantage_le bounds by the sum of the false and \
     true distinguisher advantages plus Q * hidingError, while \
     lorGameSerialized_advantage_le_two_mul gives the single-distinguisher factor-2 bound."

@@ -14,9 +14,12 @@ import CslibFrontier.Crypto.Computational.BGWBroadcastEnc
 import CslibFrontier.Crypto.Computational.Benaloh
 import CslibFrontier.Crypto.Computational.CocksIBE.Concrete
 import CslibFrontier.Crypto.Computational.OkamotoUchiyama.Concrete
+import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Protocols.BurmesterDesmedt
 import CslibFrontier.Crypto.Protocols.CatalanoFioreVC.Concrete
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
+import CslibFrontier.Probability.PMF.Uniform
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -580,7 +583,9 @@ theorem blum21_failure_boundaries_decide :
 /-- Concrete Blum-root key extraction (`extractKeyNat` and `extractKey`) for quadratic residue `4`,
 `+1`-nonresidue `5`, and quadratic residue `16` modulo `21 = 3 * 7`, together with `none`
 rejection on non-unit `0`, prime factor `3`, `-1`-Jacobi residue `2`, out-of-range `21`, non-Blum
-factors `(5, 13)`, and malformed `msk` words. -/
+factors `(5, 13)`, composite unrooted Blum-congruent factors `(15, 7)` and `(7, 15)` at `a = 2`,
+non-coprime factors `(3, 15)` at `a = 1` (non-square `45`, isolating `Nat.gcd 3 15 ≠ 1`) and
+`(3, 27)`, and malformed `msk` words. -/
 theorem extractKeyNat_21_witnesses :
     extractKeyNat 3 7 4 = some (true, 16) ∧ 16 ^ 2 % 21 = 4 ∧
     extractKeyNat 3 7 5 = some (false, 4) ∧ 4 ^ 2 % 21 = (21 - 5) % 21 ∧
@@ -590,6 +595,10 @@ theorem extractKeyNat_21_witnesses :
     extractKeyNat 3 7 2 = none ∧
     extractKeyNat 3 7 21 = none ∧
     extractKeyNat 5 13 4 = none ∧
+    extractKeyNat 15 7 2 = none ∧
+    extractKeyNat 7 15 2 = none ∧
+    extractKeyNat 3 15 1 = none ∧
+    extractKeyNat 3 27 2 = none ∧
     extractKey [] 4 = none ∧
     extractKey [true] 4 = none := by
   decide +kernel
@@ -679,7 +688,7 @@ theorem decrypt_and_decryptWord_rejection_boundaries_21 :
 section Concrete
 
 open Cslib Cslib.Crypto Cslib.Probability Turing.MultiTapeTM
-open scoped NNReal
+open scoped NNReal ENNReal
 
 private def d437 : ModulusDesc :=
   ⟨19, 23, by norm_num, by norm_num, by decide, by decide, by decide⟩
@@ -861,43 +870,33 @@ example :
   have h10_pred : isJacobiSign 21 true 10 = true := by
     simp only [isJacobiSign, expectedSign, Bool.and_eq_true, decide_eq_true_eq, ↓reduceIte]
     exact ⟨⟨by decide, by decide⟩, by decide +kernel⟩
-  have h10_supp : some 10 ∈ (ProbComp.eval (sampleJacobiSign true 5 21)).support := by
-    rw [sampleJacobiSign, ProbComp.eval_sampleSeededTrials,
-      Probability.BlockRejectionSpec.runTrials, PMF.mem_support_map_iff]
-    obtain ⟨u, hu⟩ := BitString.exists_binaryValue_eq (by decide : 10 < 2 ^ (encNat 21).length)
-    let w := List.ofFn u ++ List.replicate (35 * (encNat 21).length) false
-    have hwlen : w.length = 6 * (5 + 1) * (encNat 21).length := by
-      simp only [w, List.length_append, List.length_ofFn, List.length_replicate]; omega
-    refine ⟨w, BitString.mem_support_uniformList_iff.mpr hwlen, ?_⟩
-    have htake : w.take (encNat 21).length = List.ofFn u := by
-      rw [List.take_append_of_le_length (by rw [List.length_ofFn]),
-        List.take_of_length_le (by rw [List.length_ofFn])]
-    rw [show 6 * (5 + 1) = 35 + 1 by decide, Probability.BlockRejectionSpec.decodeTrials_succ]
-    dsimp only [Probability.natPredRejectionSpec]
-    rw [htake, hu, h10_pred]
-    rfl
+  have h10_supp : some 10 ∈ (ProbComp.eval (sampleJacobiSign true 5 21)).support :=
+    some_mem_support_sampleJacobiSign h10_pred 5
   have hsep : ProbComp.eval (encrypt 5 (publicKey 21 4 ++ [false]) true) ≠
       ProbComp.eval (encrypt 5 (publicKey 21 4) true) := by
     intro heq
     have hct : encProd encNat encNat (encryptPairNat 21 4 10 10) ∈
         (ProbComp.eval (encrypt 5 (publicKey 21 4) true)).support := by
-      rw [encrypt, show isValidPublicKey (publicKey 21 4) = true by decide]
+      rw [encrypt, show isValidPublicKey (publicKey 21 4) = true by decide +kernel]
       simp only [↓reduceIte, publicKey, undelimit_encProd, dropDelimited_encProd, ofBits_encNat,
         ProbComp.eval_bind, PMF.mem_support_bind_iff]
       refine ⟨some 10, h10_supp, some 10, h10_supp, ?_⟩
       simp only [Option.isSome_some, Bool.and_self, ↓reduceIte, Option.getD_some,
         ProbComp.eval_pure, PMF.mem_support_pure_iff]
     rw [← heq, show encrypt 5 (publicKey 21 4 ++ [false]) true = pure [] by
-        simp only [encrypt, show isValidPublicKey (publicKey 21 4 ++ [false]) = false by decide,
+        simp only [encrypt,
+          show isValidPublicKey (publicKey 21 4 ++ [false]) = false by decide +kernel,
           Bool.false_eq_true, ↓reduceIte],
       ProbComp.eval_pure, PMF.mem_support_pure_iff] at hct
     have hlen := congrArg List.length hct
     simp only [length_encProd, List.length_nil] at hlen
     omega
-  exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-    by simp only [encrypt, show isValidPublicKey [] = false by decide, Bool.false_eq_true,
+  exact ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel,
+    by simp only [encrypt, show isValidPublicKey [] = false by decide +kernel, Bool.false_eq_true,
       ↓reduceIte],
-    by simp only [encrypt, show isValidPublicKey (publicKey 21 4 ++ [false]) = false by decide,
+    by simp only [encrypt,
+      show isValidPublicKey (publicKey 21 4 ++ [false]) = false by decide +kernel,
       Bool.false_eq_true, ↓reduceIte],
     h10_supp, hsep⟩
 
@@ -1023,6 +1022,104 @@ example :
     have hlen := congrArg List.length hmem
     simp only [length_encProd, List.length_nil] at hlen
     omega
+
+/-- Positive and negative public-key, encryption-support, and Blum-root extraction boundary
+witnesses: (1) valid `+1`-Jacobi keys `publicKey 21 4` and `publicKey 21 5` emit non-empty
+ciphertexts for both `m = false` and `m = true` at every `n : ℕ`; (2) square moduli `M * M` (e.g.
+`publicKey 9 2`) fail `isValidPublicKey` and evaluate `encrypt n (publicKey 9 2) m` to `pure []`
+for both `m = false` and `m = true` (blocking the `List.isEmpty` plaintext-bit leak);
+(3) `-1`-Jacobi residue `publicKey 21 2` is rejected by both `isValidPublicKey` and `extractKey`;
+and (4) composite Blum-congruent `(15, 7)` rejects unrooted `a = 2` with `none`, while rooted
+`a = 1` satisfies `extractKeyNat_sound` without flipping decrypted bits. -/
+example :
+    (∀ (n : ℕ) (m : Bool),
+      ∃ ct ∈ (ProbComp.eval (encrypt n (publicKey 21 4) m)).support, ct ≠ []) ∧
+    (∀ (n : ℕ) (m : Bool),
+      ∃ ct ∈ (ProbComp.eval (encrypt n (publicKey 21 5) m)).support, ct ≠ []) ∧
+    (∀ (M a n : ℕ) (m : Bool), encrypt n (publicKey (M * M) a) m = pure []) ∧
+    (∀ n : ℕ, ProbComp.eval (encrypt n (publicKey 9 2) true) = PMF.pure [] ∧
+      ProbComp.eval (encrypt n (publicKey 9 2) false) = PMF.pure []) ∧
+    isValidPublicKey (publicKey 21 2) = false ∧
+    extractKey (encProd encNat encNat (3, 7)) 2 = none ∧
+    extractKey (encProd encNat encNat (15, 7)) 2 = none ∧
+    (∀ (n : ℕ) (m : Bool) (ct : List Bool),
+      ct ∈ (ProbComp.eval (encrypt n (publicKey 105 1) m)).support →
+      decrypt (secretKey 105 true 1) ct ≠ some (!m)) := by
+  have hpk4 : isValidPublicKey (publicKey 21 4) = true := by decide +kernel
+  have hpk5 : isValidPublicKey (publicKey 21 5) = true := by decide +kernel
+  have hsq (M a n : ℕ) (m : Bool) : encrypt n (publicKey (M * M) a) m = pure [] := by
+    rw [encrypt, isValidPublicKey_publicKey_sq_eq_false]; rfl
+  have hext105 : extractKeyNat 15 7 1 = some (true, 1) := by decide +kernel
+  refine ⟨exists_ne_nil_mem_support_encrypt_of_isValidPublicKey hpk4,
+    exists_ne_nil_mem_support_encrypt_of_isValidPublicKey hpk5, hsq,
+    fun n => ⟨by rw [hsq 3 2 n true, ProbComp.eval_pure],
+      by rw [hsq 3 2 n false, ProbComp.eval_pure]⟩,
+    by decide +kernel, by decide +kernel, by decide +kernel,
+    fun n m ct hct => (extractKeyNat_sound hext105).2.2.2 n m hct⟩
+
+/-- Positive concrete `keyGen` and `cksDecryptErrorGame` decryption-error bounds: at `n = 5` on
+Blum modulus `d437` (`19 * 23 = 437`), `(publicKey 437 346, secretKey 437 true 116)` is a valid
+key pair in `keyGen` support (`116 ^ 2 % 437 = 346`), single-bit and word decryption failures are
+bounded by `9 / 32 < 1` and `bits.length * (9 / 32)`, and `cksDecryptErrorGame` on
+`fun _ => pure d437` has success probability at most `9 / 32 < 1` at `n = 5` for every
+`chooseMsg`. -/
+example :
+    (publicKey 437 346, secretKey 437 true 116) ∈
+      (ProbComp.eval (keyGen (fun _ => pure d437) 5)).support ∧
+    isValidPublicKey (publicKey 437 346) = true ∧
+    isValidSecretKey (secretKey 437 true 116) = true ∧
+    (∀ keys ∈ (ProbComp.eval (keyGen (fun _ => pure d437) 5)).support, ∀ m : Bool,
+      (ProbComp.eval (encrypt 5 keys.1 m)).toOuterMeasure {ct | decrypt keys.2 ct ≠ some m} ≤
+        ((9 / 32 : ℝ≥0) : ℝ≥0∞)) ∧
+    (∀ keys ∈ (ProbComp.eval (keyGen (fun _ => pure d437) 5)).support, ∀ bits : List Bool,
+      (ProbComp.eval (encryptWord 5 keys.1 bits)).toOuterMeasure
+        {ct | decryptWord keys.2 ct ≠ some bits} ≤
+        (bits.length : ℝ≥0∞) * ((9 / 32 : ℝ≥0) : ℝ≥0∞)) ∧
+    (∀ chooseMsg : ℕ → List Bool → ProbComp Bool,
+      (cksDecryptErrorGame (fun _ => pure d437) chooseMsg 5).succProbability ≤ (9 : ℝ≥0) / 32) ∧
+    (9 : ℝ≥0) / 32 < 1 := by
+  have hmod (w m v : ℕ) (hv : v < 2 ^ w) (hm : v < m) :
+      v ∈ (ProbComp.eval (ProbComp.sampleModNat w m)).support := by
+    rw [ProbComp.eval_sampleModNat, PMF.mem_support_map_iff]
+    exact ⟨⟨v, hv⟩, Cslib.Probability.PMF.mem_support_uniformOfFintype _, Nat.mod_eq_of_lt hm⟩
+  have hsupp : (publicKey 437 346, secretKey 437 true 116) ∈
+      (ProbComp.eval (keyGen (fun _ => pure d437) 5)).support := by
+    simp only [keyGen, sampleNontrivialUnit, d437, ProbComp.eval_bind, ProbComp.eval_pure,
+      ProbComp.eval_uniform, PMF.pure_bind, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff]
+    refine ⟨true, Cslib.Probability.PMF.mem_support_uniformOfFintype _, 116,
+      ⟨1, hmod _ _ 1 (Nat.one_lt_two_pow (by omega)) (by decide),
+       0, hmod _ _ 0 (by positivity) (by decide), ?_⟩,
+      by decide +kernel⟩
+    have hif : ((1 + 1 == 1 || 1 + 1 == 19 - 1) && (0 + 1 == 1 || 0 + 1 == 23 - 1)) = false := rfl
+    simp only [hif, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure, PMF.mem_support_pure_iff]
+    decide +kernel
+  have hblum : ∀ d ∈ (ProbComp.eval ((fun _ => pure d437) 5)).support, IsBlumModulus d.p d.q := by
+    intro d hd
+    simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hd
+    exact hd ▸ d437_blum
+  have hsize : ∀ d ∈ (ProbComp.eval ((fun _ => pure d437) 5)).support,
+      5 ≤ d.p.size ∧ 5 ≤ d.q.size := by
+    intro d hd
+    simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hd
+    rw [hd]; dsimp [d437]; decide
+  have h32 : (9 / 2 ^ 5 : ℝ≥0) = 9 / 32 := by norm_num
+  have herr (keys : List Bool × List Bool)
+      (hkeys : keys ∈ (ProbComp.eval (keyGen (fun _ => pure d437) 5)).support) (m : Bool) :
+      (ProbComp.eval (encrypt 5 keys.1 m)).toOuterMeasure {ct | decrypt keys.2 ct ≠ some m} ≤
+        ((9 / 32 : ℝ≥0) : ℝ≥0∞) := by
+    simpa only [h32] using toOuterMeasure_decrypt_encrypt_keyGen_ne_le hblum hsize hkeys m
+  refine ⟨hsupp, by decide +kernel, by decide +kernel, herr, fun keys hkeys bits => ?_,
+    fun chooseMsg => ?_, by norm_num⟩
+  · simpa only [h32] using
+      toOuterMeasure_decryptWord_encryptWord_keyGen_ne_le hblum hsize hkeys bits
+  · simp only [cksDecryptErrorGame, ProbComp.eval_bind, ProbComp.eval_pure]
+    refine Game.succProbability_bind_le_of_support _ _ fun keys hkeys =>
+      Game.succProbability_bind_le_of_support _ _ fun m _ => ?_
+    rw [show ((ProbComp.eval (encrypt 5 keys.1 m)).bind fun ct =>
+        PMF.pure (decide (decrypt keys.2 ct ≠ some m))) =
+      (ProbComp.eval (encrypt 5 keys.1 m)).map (fun ct => decide (decrypt keys.2 ct ≠ some m))
+      from rfl, Game.succProbability_map_le_iff_toOuterMeasure_le]
+    simpa only [decide_eq_true_eq] using herr keys hkeys m
 
 end Concrete
 

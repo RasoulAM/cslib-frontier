@@ -46,9 +46,9 @@ every referenced host port to lie outside `F.resize`).
 
 ## Main results
 
-* `ModifiesStore.mono`, `ModifiesStore.trans`, `ModifiesStore.toBits_eq`: footprint monotonicity,
-  sequential composition, and exact `toBits` equality of untouched non-resized ports (without
-  requiring store boundedness).
+* `ModifiesStore.refl`, `ModifiesStore.mono`, `ModifiesStore.trans`, `ModifiesStore.toBits_eq`:
+  reflexivity, footprint monotonicity, sequential composition, and exact `toBits` equality of
+  untouched non-resized ports (without requiring store boundedness).
 * `ModifiesStore.of_memory_modifies_bits`: lifts flat `Memory.Modifies` on
   `[sb, sb + packedWords tot 1 w)` and single-bit `readBitSlice` equality over the full padded
   window `o < packedWords tot 1 w * w` into `ModifiesStore` on `ofMemStore w fr`.
@@ -156,6 +156,14 @@ structure ModifiesStore {I : Type*} (F : StoreFootprint I)
   bounded : s.Bounded → s'.Bounded
   /-- Every bit outside `F.bits t` agrees after flattening with `toBits`. -/
   bit_eq : ∀ t i, i ∉ F.bits t → (s' t).toBits.mem i = (s t).toBits.mem i
+
+/-- Every store satisfies `ModifiesStore F s s` for any footprint `F`. -/
+theorem ModifiesStore.refl {I : Type*} (F : StoreFootprint I) (s : AddressSpaceStore I) :
+    ModifiesStore F s s where
+  width_eq _ := rfl
+  frontier_eq _ _ := rfl
+  bounded := id
+  bit_eq _ _ _ := rfl
 
 /-- Widen a `ModifiesStore` footprint pointwise in writable bits and resizable ports. -/
 theorem ModifiesStore.mono {I : Type*} {F G : StoreFootprint I} {s s' : AddressSpaceStore I}

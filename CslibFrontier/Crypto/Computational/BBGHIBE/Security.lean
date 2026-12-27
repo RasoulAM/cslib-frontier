@@ -160,29 +160,32 @@ key generation rejects (`none`). -/
     else pure []
 
 /-- Word-level selective-ID IND-sID-CPA experiment for BBG '05 over
-`Encryption.SelectiveIBEAdversaryOf (List Bool)`: the adversary commits to `targetWord` before
-setup, interacts with `bbgWordRealKeyOracle` before and after receiving the challenge ciphertext
-for `m_bit`, and rejects (`false`) on invalid target identities or messages failing `isElemT`. -/
-@[expose] noncomputable def bbgWordSelectiveExperiment (depth : ℕ → ℕ)
+`Encryption.SelectiveIBEAdversaryOf (List Bool)` and a `BiDecodablePairingGroupFamily`: the
+adversary commits to `targetWord` before setup, interacts with `bbgWordRealKeyOracle` before and
+after receiving the challenge ciphertext for `m_bit`, and rejects (`false`) on invalid target
+identities or messages failing `isElemT`. -/
+@[expose] noncomputable def bbgWordSelectiveExperiment (P : BiDecodablePairingGroupFamily)
+    (depth : ℕ → ℕ)
     (gen : ℕ → ProbComp P.G₀.Desc) (isElemT : P.G₀.Desc × List Bool → Bool)
     (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) (bit : Bool) (n : ℕ) :
     ProbComp Bool := do
   let (targetWord, st₀) ← A.target n
-  let (mpk, msk) ← bbgWordSetup P depth gen n
+  let (mpk, msk) ← bbgWordSetup P.toPairingGroupFamily depth gen n
   (decodeValidBBGID (P.G₀.order mpk.desc) (depth n) targetWord).elim (return false)
     fun targetID => do
-      let oracle := bbgWordRealKeyOracle P n msk targetID
-      let out₁ ← (A.choose n st₀ (encBBGWordMPK P mpk)).run oracle
+      let oracle := bbgWordRealKeyOracle P.toPairingGroupFamily n msk targetID
+      let out₁ ← (A.choose n st₀ (encBBGWordMPK P.toPairingGroupFamily mpk)).run oracle
       if isElemT (mpk.desc, out₁.msg₀) && isElemT (mpk.desc, out₁.msg₁) then do
-        let ctOpt ← bbgWordEncrypt P n mpk targetID (if bit then out₁.msg₁ else out₁.msg₀)
+        let ctOpt ← bbgWordEncrypt P isElemT n mpk targetID
+          (if bit then out₁.msg₁ else out₁.msg₀)
         ctOpt.elim (return false) fun ct =>
           (A.guess n out₁.state (encBBGWordCT ct)).run oracle
       else return false
 
 /-- Asymptotic word-level selective-ID IND-sID-CPA security of BBG '05 HIBE against uniform
 strict (oracle) PPT selective adversaries (`Encryption.SelectiveIBEAdversaryOf.IsPPT encBits`). -/
-@[expose] def BBGWordSelectiveSecure (depth : ℕ → ℕ) (gen : ℕ → ProbComp P.G₀.Desc)
-    (isElemT : P.G₀.Desc × List Bool → Bool) : Prop :=
+@[expose] def BBGWordSelectiveSecure (P : BiDecodablePairingGroupFamily) (depth : ℕ → ℕ)
+    (gen : ℕ → ProbComp P.G₀.Desc) (isElemT : P.G₀.Desc × List Bool → Bool) : Prop :=
   Game.Indistinguishable
     (fun A n => ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT A false n))
     (fun A n => ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT A true n))
@@ -1078,7 +1081,8 @@ theorem bbgWordCT_length_le {d : P.G₀.Desc} {EL : ℕ}
   have := hET c₂
   enc_len [encBBGWordCT_apply]
 
-private theorem eval_bbgWordSelectiveExperiment_eq {depth : ℕ → ℕ}
+private theorem eval_bbgWordSelectiveExperiment_eq (P : BiDecodablePairingGroupFamily)
+    {depth : ℕ → ℕ}
     (gen : ℕ → ProbComp P.G₀.Desc) (isElemT : P.G₀.Desc × List Bool → Bool)
     (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) (bit : Bool) (n : ℕ) :
     ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT A bit n) =
@@ -1089,56 +1093,56 @@ private theorem eval_bbgWordSelectiveExperiment_eq {depth : ℕ → ℕ}
               (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).bind fun δ =>
                 (ProbComp.eval (OracleComp.replicate (depth n) (P.G₀.sampleNonzeroExp n d))).bind
                   fun hs =>
-                    let msk : BBGMSK P d (depth n) :=
+                    let msk : BBGMSK P.toPairingGroupFamily d (depth n) :=
                       ⟨α, β, δ, fun i : Fin (depth n) => (hs.getD i.val 0 : ZMod (P.G₀.order d))⟩
-                    bbgExp P isElemT A d (bbgRealOracleZ P n msk targetID) n t.2
-                      (encBBGWordMPK P (bbgWordMPKOfTyped P (bbgMPKOf P msk)))
+                    bbgExp P.toPairingGroupFamily isElemT A d
+                      (bbgRealOracleZ P.toPairingGroupFamily n msk targetID) n t.2
+                      (encBBGWordMPK P.toPairingGroupFamily
+                        (bbgWordMPKOfTyped P.toPairingGroupFamily
+                          (bbgMPKOf P.toPairingGroupFamily msk)))
                       (decide (bbgIdSum msk.δ msk.h (targetID.map Nat.cast) ≠ 0))
                       (fun m => (ProbComp.eval (P.G₀.sampleNonzeroExp n d)).map fun s : ℕ =>
-                        bbgWordCTOfScalar P msk targetID s m) bit := by
+                        bbgWordCTOfScalar P.toPairingGroupFamily msk targetID s m) bit := by
   simp only [bbgWordSelectiveExperiment, bbgWordSetup, ProbComp.eval_bind, ProbComp.eval_pure,
     PMF.bind_bind, PMF.pure_bind,
-    show ∀ d α β δ hs, (bbgWordMPKOf P d α β δ hs).desc = d from fun _ _ _ _ _ => rfl]
+    show ∀ d α β δ hs, (bbgWordMPKOf _ d α β δ hs).desc = d from fun _ _ _ _ _ => rfl]
   pmf_swap with d t
   cases hdec : decodeValidBBGID (P.G₀.order d) (depth n) t.1 with
   | none => simp [ProbComp.eval_pure, PMF.bind_const]
   | some targetID =>
-    have hdecV {l w ids} (h : decodeValidBBGID (P.G₀.order d) l w = some ids) :=
-      bbgValidIDNat_eq_true_iff.mpr (decodeValidBBGID_eq_some_iff.mp h).2
-    have htV := hdecV hdec
     simp only [Option.elim_some, ProbComp.eval_bind, apply_ite ProbComp.eval, ProbComp.eval_pure]
-    generalize depth n = ℓ at htV ⊢
+    generalize depth n = ℓ at hdec ⊢
+    have hdecV {w ids} (h : decodeValidBBGID (P.G₀.order d) ℓ w = some ids) :=
+      bbgValidIDNat_eq_true_iff.mpr (decodeValidBBGID_eq_some_iff.mp h).2
     peel_binds α β δ hs
     obtain ⟨rfl, hall⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hs_mem
     have hnz {r} (hr) := P.G₀.mem_support_sampleNonzeroExp n d (r := r) hr
-    have hmskV : bbgValidMSK P ⟨d, α, β, δ, hs⟩ = true :=
-      (bbgValidMSK_eq_true_iff P).mpr ⟨hnz α_mem, hnz β_mem, hnz δ_mem, fun _ h => hnz (hall _ h)⟩
-    let msk : BBGMSK P d hs.length := ⟨α, β, δ, fun i => (hs.getD i.val 0 : ZMod (P.G₀.order d))⟩
-    have hmskEq : bbgTypedMSKOf P ⟨d, α, β, δ, hs⟩ = msk :=
+    have hmskV : bbgValidMSK _ ⟨d, α, β, δ, hs⟩ = true := (bbgValidMSK_eq_true_iff _).mpr
+      ⟨hnz α_mem, hnz β_mem, hnz δ_mem, fun _ h => hnz (hall _ h)⟩
+    let msk : BBGMSK _ d hs.length := ⟨α, β, δ, fun i => (hs.getD i.val 0 : ZMod _)⟩
+    have hmskEq : bbgTypedMSKOf P.toPairingGroupFamily ⟨d, α, β, δ, hs⟩ = msk :=
       congrArg (BBGMSK.mk _ _ _) (funext fun i => by simp [List.getD_eq_getElem?_getD, i.isLt])
-    have horEq (req) : ProbComp.eval (bbgWordRealKeyOracle P n ⟨d, α, β, δ, hs⟩ targetID req) =
-        ProbComp.eval (bbgRealOracleZ P n msk targetID req) := by
+    have horEq (req) : ProbComp.eval (bbgWordRealKeyOracle _ n ⟨d, α, β, δ, hs⟩ targetID req) =
+        ProbComp.eval (bbgRealOracleZ _ n msk targetID req) := by
       unfold bbgWordRealKeyOracle bbgRealOracleZ
       cases hq : decodeValidBBGID (P.G₀.order d) hs.length req.2 with
       | none => rfl
       | some ids =>
-        dsimp only [Option.elim_some]
-        split_ifs
-        · simp only [ProbComp.eval_map]
-          exact PMF.map_congr_on_support _ _ _ fun r hr => by
-            rw [bbgWordSecretKey_eq_of_valid P _ _ r hmskV (hdecV hq) (hnz hr), hmskEq]
-            split_ifs <;> rfl
-        · rfl
-    have hmpkEq := hmskEq ▸ bbgWordMPKOf_eq P d α β δ hs
+        simp only [Option.elim_some, apply_ite ProbComp.eval, ProbComp.eval_map]
+        refine ite_congr rfl (fun _ => PMF.map_congr_on_support _ _ _ fun r hr => ?_) fun _ => rfl
+        rw [bbgWordSecretKey_eq_of_valid _ _ _ r hmskV (hdecV hq) (hnz hr), hmskEq]
+        split_ifs <;> rfl
+    have hmpkEq := hmskEq ▸ bbgWordMPKOf_eq P.toPairingGroupFamily d α β δ hs
     simp only [bbgExp, ProbOracleComp.eval_run, funext horEq, hmpkEq]
     peel_binds out₁
     by_cases hv : (isElemT (d, out₁.msg₀) && isElemT (d, out₁.msg₁)) = true
     · simp only [hv, Bool.true_and, ↓reduceIte, ← hmpkEq, bbgWordEncrypt, ProbComp.eval_map,
-        PMF.bind_map, Function.comp_def, show (bbgWordMPKOf P d α β δ hs).desc = d from rfl]
-      rw [PMF.bind_congr_on_support _ _ _ fun s hs' => congrArg (ProbComp.eval <| Option.elim · _ _)
-        (hmskEq ▸ bbgWordEncryptDet_eq_of_valid P _ targetID s _ hmskV htV (hnz hs'))]
-      by_cases hsum : bbgIdSum (δ : ZMod (P.G₀.order d))
-          (fun i : Fin hs.length => (hs.getD i.val 0 : ZMod _)) (targetID.map Nat.cast) = 0 <;>
+        PMF.bind_map, Function.comp_def, show (bbgWordMPKOf _ d α β δ hs).desc = d from rfl]
+      rw [PMF.bind_congr_on_support _ _ _ fun s hs' =>
+        congrArg (ProbComp.eval <| Option.elim · _ _)
+          (hmskEq ▸ bbgWordEncryptDet_eq_of_valid P isElemT _ targetID s _ hmskV (hdecV hdec)
+            (hnz hs') (by cases bit <;> simp_all))]
+      by_cases hsum : bbgIdSum msk.δ msk.h (targetID.map Nat.cast) = 0 <;>
         simp only [ProbOracleComp.eval_run, funext horEq, bbgWordCTOfScalar, msk, hsum, ne_eq,
           not_true_eq_false, not_false_eq_true, ↓reduceIte, Option.elim_some, Option.elim_none,
           ProbComp.eval_pure, PMF.bind_const, decide_eq_true_eq]
@@ -1206,23 +1210,27 @@ stay within `Q₁` and `Q₂` queries respectively, the advantage between the se
 `BGWBroadcastEnc.bdheRealGame` of `bbgWordSelectiveToBDHE` is at most
 `(6 + 2 * depth n + 2 * (Q₁ + Q₂)) / 2 ^ n + (4 + depth n + (Q₁ + Q₂)) * E[1 / q]`. -/
 -- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
-theorem advantage_bbgWord_bdheReal_le {depth : ℕ → ℕ}
+theorem advantage_bbgWord_bdheReal_le (P : BiDecodablePairingGroupFamily) {depth : ℕ → ℕ}
     {gen : ℕ → ProbComp P.G₀.Desc} {isElemT : P.G₀.Desc × List Bool → Bool}
     (hTsound : ∀ d w, isElemT (d, w) = true → w ∈ Set.range (P.GT.encode d))
     (A : Encryption.SelectiveIBEAdversaryOf (List Bool)) (n : ℕ) (hdepth_pos : 1 ≤ depth n)
     (bit : Bool) (Q₁ Q₂ : ℕ)
     (hQ₁ : ∀ d ∈ (ProbComp.eval (gen n)).support,
       ∀ t ∈ (ProbComp.eval (A.target n)).support,
-      ∀ msk : BBGMSK P d (depth n),
+      ∀ msk : BBGMSK P.toPairingGroupFamily d (depth n),
         (A.choose n t.2
-          (encBBGWordMPK P (bbgWordMPKOfTyped P (bbgMPKOf P msk)))).IsQueryBounded Q₁)
+          (encBBGWordMPK P.toPairingGroupFamily
+            (bbgWordMPKOfTyped P.toPairingGroupFamily
+              (bbgMPKOf P.toPairingGroupFamily msk)))).IsQueryBounded Q₁)
     (hQ₂ : ∀ d ∈ (ProbComp.eval (gen n)).support,
       ∀ t ∈ (ProbComp.eval (A.target n)).support,
-      ∀ (msk : BBGMSK P d (depth n))
+      ∀ (msk : BBGMSK P.toPairingGroupFamily d (depth n))
         (O : Unit × List Bool → StateT Unit PMF (List Bool))
         (out₁ : Encryption.ChoiceOut (List Bool)),
         (out₁, ()) ∈ (ProbOracleComp.runWith O (A.choose n t.2
-          (encBBGWordMPK P (bbgWordMPKOfTyped P (bbgMPKOf P msk)))) ()).support →
+          (encBBGWordMPK P.toPairingGroupFamily
+            (bbgWordMPKOfTyped P.toPairingGroupFamily
+              (bbgMPKOf P.toPairingGroupFamily msk)))) ()).support →
         isElemT (d, out₁.msg₀) = true → isElemT (d, out₁.msg₁) = true →
         ∀ (c₀ c₁ : P.G₁.Carrier d) (c₂ : P.GT.Carrier d),
           (A.guess n out₁.state
@@ -1230,21 +1238,21 @@ theorem advantage_bbgWord_bdheReal_le {depth : ℕ → ℕ}
             Q₂) :
     Game.advantage
       (ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT A bit n))
-      (BGWBroadcastEnc.bdheRealGame P depth (fun n => ProbComp.eval (gen n))
-        (bbgWordSelectiveToBDHE P isElemT A bit) n) ≤
+      (BGWBroadcastEnc.bdheRealGame P.toPairingGroupFamily depth (fun n => ProbComp.eval (gen n))
+        (bbgWordSelectiveToBDHE P.toPairingGroupFamily isElemT A bit) n) ≤
       ((6 + 2 * depth n + 2 * (Q₁ + Q₂) : ℕ) : ℝ≥0) / 2 ^ n +
         ((4 + depth n + (Q₁ + Q₂) : ℕ) : ℝ≥0) *
           (∑' d, ProbComp.eval (gen n) d * (P.G₀.order d : ℝ≥0∞)⁻¹).toNNReal := by
   rw [eval_bbgWordSelectiveExperiment_eq,
-    bdheRealGame_bbgWordSelectiveToBDHE_eq P gen isElemT A bit n hdepth_pos]
+    bdheRealGame_bbgWordSelectiveToBDHE_eq P.toPairingGroupFamily gen isElemT A bit n hdepth_pos]
   refine P.G₀.advantage_bind_le_add_mul_expected_inv_order _ _ _ _ _ fun d d_mem => ?_
   rw [← Game.closeTo_iff_advantage_le]
   peel_binds t
   cases decodeValidBBGID (P.G₀.order d) (depth n) t.1 with
   | none => exact (CloseTo.refl _).mono zero_le
   | some targetID =>
-    refine closeTo_bbgWord_target_core P isElemT A bit n d t.2 targetID (Q₂ := Q₂)
-      (hQ₁ d d_mem t t_mem) fun msk O out₁ hout hv s => ?_
+    refine closeTo_bbgWord_target_core P.toPairingGroupFamily isElemT A bit n d t.2 targetID
+      (Q₂ := Q₂) (hQ₁ d d_mem t t_mem) fun msk O out₁ hout hv s => ?_
     obtain ⟨x, hx⟩ := hTsound d (if bit then out₁.msg₁ else out₁.msg₀) (by cases bit <;> simp_all)
     have hmem := (PMF.mem_support_map_iff (·, ()) _ (out₁, ())).2 ⟨out₁, hout, rfl⟩
     rw [ProbOracleComp.eval_run, ← OracleComp.evalWith_eq_interpret,
@@ -1252,8 +1260,11 @@ theorem advantage_bbgWord_bdheReal_le {depth : ℕ → ℕ}
     simpa only [bbgWordCTOfScalar, PrimeOrderGroupFamily.Companion.toFamily, ← hx,
       P.GT.add_encode] using
       hQ₂ d d_mem t t_mem msk _ out₁ hmem (by simp_all) (by simp_all)
-        (s • P.G₁.generator d) (s • bbgHash₁ P (bbgMPKOf P msk) (targetID.map Nat.cast))
-        (s • P.pair d (bbgMPKOf P msk).g₂ (bbgMPKOf P msk).u₁ + x)
+        (s • P.G₁.generator d)
+        (s • bbgHash₁ P.toPairingGroupFamily (bbgMPKOf P.toPairingGroupFamily msk)
+          (targetID.map Nat.cast))
+        (s • P.pair d (bbgMPKOf P.toPairingGroupFamily msk).g₂
+          (bbgMPKOf P.toPairingGroupFamily msk).u₁ + x)
 
 /-- **Concrete selective-ID reduction bound for word-level BBG '05 HIBE**: an intermediate
 selective-ID step targeting the novel asymmetric `BGWBroadcastEnc.DecisionBDHEHard` games (not
@@ -1261,10 +1272,11 @@ the cited [BonehBoyenGoh2005] symmetric `ℓ`-BDHE or adaptive-ID theorem; remai
 `#5293` and `#5739`). For a PPT selective adversary `A`, a group generator `gen` with support-scoped
 polynomially bounded descriptor length, and a polynomially bounded positive depth schedule `depth`,
 the selective advantage of `A` against `bbgWordSelectiveExperiment` is at most the sum of the two
-`BGWBroadcastEnc.DecisionBDHEHard` advantages of `bbgWordSelectiveToBDHE P isElemT A false` and
-`… true`, plus `2 * p n / 2 ^ n` and `2 * p n * E[1 / q]` for a polynomially bounded `p`. -/
+`BGWBroadcastEnc.DecisionBDHEHard` advantages of `bbgWordSelectiveToBDHE P.toPairingGroupFamily
+isElemT A false` and `… true`, plus `2 * p n / 2 ^ n` and `2 * p n * E[1 / q]` for a polynomially
+bounded `p`. -/
 -- game-spelling: exempt[ennreal-in-signature] (matches Order.lean expected-inv-order spelling)
-theorem exists_advantage_bbgWordHIBE_le {depth : ℕ → ℕ}
+theorem exists_advantage_bbgWordHIBE_le (P : BiDecodablePairingGroupFamily) {depth : ℕ → ℕ}
     (hdepth_pos : ∀ n, 1 ≤ depth n) (hdepth_poly : PolynomiallyBounded depth)
     {gen : ℕ → ProbComp P.G₀.Desc}
     (hgen : ∃ c k, ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
@@ -1277,15 +1289,19 @@ theorem exists_advantage_bbgWordHIBE_le {depth : ℕ → ℕ}
         (ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT A false n))
         (ProbComp.eval (bbgWordSelectiveExperiment P depth gen isElemT A true n)) ≤
       Game.advantage
-          (BGWBroadcastEnc.bdheRealGame P depth (fun n => ProbComp.eval (gen n))
-            (bbgWordSelectiveToBDHE P isElemT A false) n)
-          (BGWBroadcastEnc.bdheRandomGame P depth (fun n => ProbComp.eval (gen n))
-            (bbgWordSelectiveToBDHE P isElemT A false) n) +
+          (BGWBroadcastEnc.bdheRealGame P.toPairingGroupFamily depth
+            (fun n => ProbComp.eval (gen n))
+            (bbgWordSelectiveToBDHE P.toPairingGroupFamily isElemT A false) n)
+          (BGWBroadcastEnc.bdheRandomGame P.toPairingGroupFamily depth
+            (fun n => ProbComp.eval (gen n))
+            (bbgWordSelectiveToBDHE P.toPairingGroupFamily isElemT A false) n) +
         Game.advantage
-          (BGWBroadcastEnc.bdheRealGame P depth (fun n => ProbComp.eval (gen n))
-            (bbgWordSelectiveToBDHE P isElemT A true) n)
-          (BGWBroadcastEnc.bdheRandomGame P depth (fun n => ProbComp.eval (gen n))
-            (bbgWordSelectiveToBDHE P isElemT A true) n) +
+          (BGWBroadcastEnc.bdheRealGame P.toPairingGroupFamily depth
+            (fun n => ProbComp.eval (gen n))
+            (bbgWordSelectiveToBDHE P.toPairingGroupFamily isElemT A true) n)
+          (BGWBroadcastEnc.bdheRandomGame P.toPairingGroupFamily depth
+            (fun n => ProbComp.eval (gen n))
+            (bbgWordSelectiveToBDHE P.toPairingGroupFamily isElemT A true) n) +
         (((p n : ℝ≥0) / 2 ^ n +
             (p n : ℝ≥0) * (∑' d, ProbComp.eval (gen n) d * (P.G₀.order d : ℝ≥0∞)⁻¹).toNNReal) +
           ((p n : ℝ≥0) / 2 ^ n +
@@ -1312,8 +1328,10 @@ theorem exists_advantage_bbgWordHIBE_le {depth : ℕ → ℕ}
     exact ⟨hG n d hd, fun x => (hE₀ d x).trans ((hm c₀ k₀).trans (by dsimp only [E, LD]; omega)),
       fun x => (hE₁ d x).trans ((hm cE kE).trans (by dsimp only [E, LD]; omega)),
       fun x => (hET d x).trans ((hm cF kF).trans (by dsimp only [E, LD]; omega))⟩
-  have hmpk {d} (hd : d ∈ (ProbComp.eval (gen n)).support) (msk : BBGMSK P d (depth n)) :=
-    (bbgWordMPKOfTyped_length_le P (hEL hd).1 (hEL hd).2.1 (hEL hd).2.2.1 (bbgMPKOf P msk)).trans
+  have hmpk {d} (hd : d ∈ (ProbComp.eval (gen n)).support)
+      (msk : BBGMSK P.toPairingGroupFamily d (depth n)) :=
+    (bbgWordMPKOfTyped_length_le P.toPairingGroupFamily (hEL hd).1 (hEL hd).2.1 (hEL hd).2.2.1
+      (bbgMPKOf P.toPairingGroupFamily msk)).trans
       (by
         dsimp only [MpkL]
         gcongr : _ ≤ MpkL n)
@@ -1322,7 +1340,7 @@ theorem exists_advantage_bbgWordHIBE_le {depth : ℕ → ℕ}
       (fun d hd t ht msk => (hQ n n le_rfl t ht _ (hmpk hd msk)).1)
       fun d hd t ht msk O out₁ hmem _ _ c₀ c₁ c₂ =>
         (hQ n n le_rfl t ht _ (hmpk hd msk)).2 () O out₁ () hmem _
-          (bbgWordCT_length_le P (hEL hd).2.2.1 (hEL hd).2.2.2 c₀ c₁ c₂)).trans
+          (bbgWordCT_length_le P.toPairingGroupFamily (hEL hd).2.2.1 (hEL hd).2.2.2 c₀ c₁ c₂)).trans
       (add_le_add
         (by gcongr : _ ≤ ((6 + 2 * Dp n + 2 * (Q₁ n + Q₂ n) : ℕ) : ℝ≥0) / 2 ^ n)
         (mul_le_mul_of_nonneg_right
@@ -1330,41 +1348,49 @@ theorem exists_advantage_bbgWordHIBE_le {depth : ℕ → ℕ}
               ((6 + 2 * Dp n + 2 * (Q₁ n + Q₂ n) : ℕ) : ℝ≥0) by exact_mod_cast (by omega))
           zero_le))
   let S n := ProbComp.eval (gen n)
-  let R b := BGWBroadcastEnc.bdheRealGame P depth S (bbgWordSelectiveToBDHE P isElemT A b) n
-  let W b := BGWBroadcastEnc.bdheRandomGame P depth S (bbgWordSelectiveToBDHE P isElemT A b) n
+  let R b := BGWBroadcastEnc.bdheRealGame P.toPairingGroupFamily depth S
+    (bbgWordSelectiveToBDHE P.toPairingGroupFamily isElemT A b) n
+  let W b := BGWBroadcastEnc.bdheRandomGame P.toPairingGroupFamily depth S
+    (bbgWordSelectiveToBDHE P.toPairingGroupFamily isElemT A b) n
   game_trans [R false, W false, W true, R true] using
-    [hle false, le_rfl, bdheRandomGame_bbgWordSelectiveToBDHE_false_eq_true P isElemT hTsound A S n,
+    [hle false, le_rfl,
+      bdheRandomGame_bbgWordSelectiveToBDHE_false_eq_true P.toPairingGroupFamily isElemT hTsound
+        A S n,
       le_rfl, hle true]
 
 /-- Intermediate selective-ID IND-sID-CPA security step for word-level BBG '05 HIBE under the novel
-asymmetric `BGWBroadcastEnc.DecisionBDHEHard` assumption — this is **not** the cited
-[BonehBoyenGoh2005] theorem (which uses symmetric `ℓ`-BDHE; symmetric-pairing reduction and
-adaptive-ID security remain open under `#5293` and `#5739`). For a group generator `gen` with
-support-scoped polynomially bounded descriptor length and a positive polynomially bounded depth
-schedule `depth` under which `BGWBroadcastEnc.DecisionBDHEHard P (fun n => ProbComp.eval (gen n))`
-holds, and a polynomial-time `G_T` membership test `isElemT` admitting only encoded `G_T` elements,
-`bbgWordSelectiveExperiment` is asymptotically IND-sID-CPA secure against all uniform strict
-(oracle) PPT selective adversaries. -/
-theorem bbgWordHIBE_selective_of_decisionBDHEHard {depth : ℕ → ℕ}
+asymmetric `BGWBroadcastEnc.DecisionBDHEHard` assumption (this is **not** the cited
+[BonehBoyenGoh2005] theorem, which uses symmetric `ℓ`-BDHE; symmetric-pairing reduction and
+adaptive-ID security remain open under `#5293` and `#5739`). For a `BiDecodablePairingGroupFamily`,
+a group generator `gen` with support-scoped polynomially bounded descriptor length, a positive
+polynomially bounded depth schedule `depth` under which `BGWBroadcastEnc.DecisionBDHEHard
+P.toPairingGroupFamily (fun n => ProbComp.eval (gen n))` holds, and a polynomial-time `G_T`
+membership test `isElemT` admitting only encoded `G_T` elements, `bbgWordSelectiveExperiment` is
+asymptotically IND-sID-CPA secure against all uniform strict (oracle) PPT selective adversaries. -/
+theorem bbgWordHIBE_selective_of_decisionBDHEHard (P : BiDecodablePairingGroupFamily)
+    {depth : ℕ → ℕ}
     (hdepth_pos : ∀ n, 1 ≤ depth n) (hdepth_poly : PolynomiallyBounded depth)
     {gen : ℕ → ProbComp P.G₀.Desc}
     (hgen : ∃ c k, ∀ n, ∀ d ∈ (ProbComp.eval (gen n)).support,
       (P.G₀.encDesc d).length ≤ c * (n + 1) ^ k)
-    (hBDHE : BGWBroadcastEnc.DecisionBDHEHard P fun n => ProbComp.eval (gen n))
+    (hBDHE : BGWBroadcastEnc.DecisionBDHEHard P.toPairingGroupFamily fun n =>
+      ProbComp.eval (gen n))
     {isElemT : P.G₀.Desc × List Bool → Bool}
     (hT : ComputableInPolyTime isElemT (encProd P.G₀.encDesc encBits) encBool)
     (hTsound : ∀ d w, isElemT (d, w) = true → w ∈ Set.range (P.GT.encode d)) :
     BBGWordSelectiveSecure P depth gen isElemT := by
   intro A hA
   obtain ⟨p, hp, hle⟩ := exists_advantage_bbgWordHIBE_le P hdepth_pos hdepth_poly hgen hTsound hA
-  have := hBDHE depth hdepth_poly hdepth_pos _ (isPPT_bbgWordSelectiveToBDHE P hT hA false)
-  have := hBDHE depth hdepth_poly hdepth_pos _ (isPPT_bbgWordSelectiveToBDHE P hT hA true)
+  have := hBDHE depth hdepth_poly hdepth_pos _
+    (isPPT_bbgWordSelectiveToBDHE P.toPairingGroupFamily hT hA false)
+  have := hBDHE depth hdepth_poly hdepth_pos _
+    (isPPT_bbgWordSelectiveToBDHE P.toPairingGroupFamily hT hA true)
   have hinv : Negligible fun n =>
       (∑' d, ProbComp.eval (gen n) d * (P.G₀.order d : ℝ≥0∞)⁻¹).toNNReal :=
     negligible_of_le
       ((hBDHE depth hdepth_poly hdepth_pos _
-        (BGWBroadcastEnc.isPPT_bdheZeroDistinguisher P)).const_mul 2)
-      (BGWBroadcastEnc.expected_inv_order_le_two_mul_advantage_bdhe P depth
+        (BGWBroadcastEnc.isPPT_bdheZeroDistinguisher P.toPairingGroupFamily)).const_mul 2)
+      (BGWBroadcastEnc.expected_inv_order_le_two_mul_advantage_bdhe P.toPairingGroupFamily depth
         (fun n => ProbComp.eval (gen n)))
   negligible using hle
 

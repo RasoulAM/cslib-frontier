@@ -9,7 +9,8 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Packed
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security Games and Attacks for Packed Shamir Secret Sharing
@@ -114,22 +115,6 @@ theorem packedPrivacy_indistinguishableWithin {Resource : Type*}
     PackedViewAdversary F Party U :=
   fun n v => pure (decide (packReconstruct (params n) (U n) v = s₀ n))
 
-private theorem packedShareViewGame_reconstruct_eq_pure [∀ n, DecidableEq (F n)]
-    (params : ∀ n, PackedParams (F n) (SecretIdx n) (Party n))
-    (U : ∀ n, Finset (Party n)) (s₀ s : ∀ n, SecretIdx n → F n)
-    {n : ℕ} (hU : (params n).degree + 1 ≤ (U n).card) :
-    packedShareViewGame params U s (packedReconstructDistinguisher params U s₀) n =
-      PMF.pure (decide (s n = s₀ n)) := by
-  simp only [packedShareViewGame, packedReconstructDistinguisher, ProbComp.eval_pure]
-  have hfun :
-      (fun r : PackedRandomness (params n) =>
-        PMF.pure (decide (packReconstruct (params n) (U n)
-          (fun i => packShare (params n) r (s n) i) = s₀ n))) =
-        fun _ => PMF.pure (decide (s n = s₀ n)) := by
-    funext r
-    rw [packReconstruct_packShare_eq (params n) r (s n) hU]
-  rw [hfun, PMF.bind_const]
-
 /-- **Sharp `(d + 1)`-share full-vector break (`= 1` advantage):** whenever
 `(params n).degree + 1 ≤ (U n).card` and `s₀ n ≠ s₁ n`, `packedReconstructDistinguisher` achieves
 exact distinguishing advantage `1`. -/
@@ -140,9 +125,11 @@ theorem advantage_packedReconstruct [∀ n, DecidableEq (F n)]
     Game.advantage
       (packedShareViewGame params U s₀ (packedReconstructDistinguisher params U s₀) n)
       (packedShareViewGame params U s₁ (packedReconstructDistinguisher params U s₀) n) = 1 := by
-  rw [packedShareViewGame_reconstruct_eq_pure params U s₀ s₀ hU,
-    packedShareViewGame_reconstruct_eq_pure params U s₀ s₁ hU, decide_eq_true rfl,
-    decide_eq_false hne.symm, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [packedShareViewGame, packedReconstructDistinguisher] with ⟨r, rfl⟩
+    simp [packReconstruct_packShare_eq (params n) r (s₀ n) hU]
+  · supp_cases hb [packedShareViewGame, packedReconstructDistinguisher] with ⟨r, rfl⟩
+    simp [packReconstruct_packShare_eq (params n) r (s₁ n) hU, hne.symm]
 
 /-- Secret-side linear functional determined by `U`'s shares at `secretPoint j₀` when
 `params.paddingDim < U.card` (`t < U.card` for tight `t + ℓ = d + 1`). -/
@@ -202,28 +189,6 @@ theorem rampGapShareEval_packShare {F SecretIdx Party : Type*} [Field F]
       (decide (rampGapShareEval (params n) (j₀ n) (U n) v =
         rampGapSecretEval (params n) (j₀ n) (U n) (s₀ n)))
 
-private theorem packedShareViewGame_rampGap_eq_pure
-    [∀ n, DecidableEq (SecretIdx n)] [∀ n, DecidableEq (Party n)] [∀ n, DecidableEq (F n)]
-    (params : ∀ n, PackedParams (F n) (SecretIdx n) (Party n))
-    (j₀ : ∀ n, SecretIdx n) (U : ∀ n, Finset (Party n)) (s₀ s : ∀ n, SecretIdx n → F n)
-    {n : ℕ} (hU : (params n).paddingDim < (U n).card) :
-    packedShareViewGame params U s (packedRampGapDistinguisher params j₀ U s₀) n =
-      PMF.pure
-        (decide (rampGapSecretEval (params n) (j₀ n) (U n) (s n) =
-          rampGapSecretEval (params n) (j₀ n) (U n) (s₀ n))) := by
-  simp only [packedShareViewGame, packedRampGapDistinguisher, ProbComp.eval_pure]
-  have hfun :
-      (fun r : PackedRandomness (params n) =>
-        PMF.pure (decide (rampGapShareEval (params n) (j₀ n) (U n)
-            (fun i => packShare (params n) r (s n) i) =
-          rampGapSecretEval (params n) (j₀ n) (U n) (s₀ n)))) =
-        fun _ =>
-          PMF.pure (decide (rampGapSecretEval (params n) (j₀ n) (U n) (s n) =
-            rampGapSecretEval (params n) (j₀ n) (U n) (s₀ n))) := by
-    funext r
-    rw [rampGapShareEval_packShare (params n) (j₀ n) (U n) hU r (s n)]
-  rw [hfun, PMF.bind_const]
-
 /-- **Sharp `(paddingDim + 1)`-share / ramp-gap break (`= 1` advantage):** whenever
 `(params n).paddingDim < (U n).card` (in particular `(params n).privacyThreshold < (U n).card`
 when `t + ℓ = d + 1`) and `rampGapSecretEval` separates `s₀ n` and `s₁ n`,
@@ -238,9 +203,11 @@ theorem advantage_packedRampGap
     Game.advantage
       (packedShareViewGame params U s₀ (packedRampGapDistinguisher params j₀ U s₀) n)
       (packedShareViewGame params U s₁ (packedRampGapDistinguisher params j₀ U s₀) n) = 1 := by
-  rw [packedShareViewGame_rampGap_eq_pure params j₀ U s₀ s₀ hU,
-    packedShareViewGame_rampGap_eq_pure params j₀ U s₀ s₁ hU, decide_eq_true rfl,
-    decide_eq_false hne.symm, Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [packedShareViewGame, packedRampGapDistinguisher] with ⟨r, rfl⟩
+    simp [rampGapShareEval_packShare (params n) (j₀ n) (U n) hU r (s₀ n)]
+  · supp_cases hb [packedShareViewGame, packedRampGapDistinguisher] with ⟨r, rfl⟩
+    simp [rampGapShareEval_packShare (params n) (j₀ n) (U n) hU r (s₁ n), hne.symm]
 
 /-- Single-coordinate specialization of `advantage_packedRampGap`: for any parameters (tight or
 non-tight) with `(params n).paddingDim < (U n).card`, any two secret vectors differing solely at

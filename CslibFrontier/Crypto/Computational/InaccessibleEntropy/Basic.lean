@@ -14,7 +14,6 @@ public import CslibFrontier.Foundations.Data.BitString.List
 public import CslibFrontier.Languages.Probabilistic.BitString
 public import CslibFrontier.Probability.Entropy
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Logb
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -57,10 +56,10 @@ $L(X)$ (`le_conditionalEntropy_sub_accessibleSetExpectation`, `[HHRVW2020]`, Sec
 * `Cslib.Crypto.accessibleSetExpectation`: $\mathbb{E}_{X \leftarrow \alpha}[\log_2 |L(X)|]$.
 * `Cslib.Crypto.accessibleEscapeGame`, `Cslib.Crypto.IsAccessibleEntropyWitness`: security
   experiment and witness predicate for escaping `accSet`.
-* `Cslib.Crypto.AdversaryInaccessibleEntropyFamily`,
-  `Cslib.Crypto.InaccessibleEntropyFamily`: uniform polynomial-time function families with a
-  $1 / \mathrm{denom}(n)$ inaccessible-entropy gap against adversary-dependent (Definition 3.9) and
-  adversary-independent accessible sets.
+* `Cslib.Crypto.FixedWidthGapFamilyData`, `Cslib.Crypto.AdversaryInaccessibleEntropyFamily`,
+  `Cslib.Crypto.InaccessibleEntropyFamily`: hardness-free polynomial-time fixed-width function
+  family data, and extensions carrying a $1 / \mathrm{denom}(n)$ inaccessible-entropy gap against
+  adversary-dependent (Definition 3.9) and adversary-independent accessible sets.
 
 ## Main results
 
@@ -336,11 +335,12 @@ p. 15). -/
     Game.succProbability (ProbComp.eval
       (accessibleEscapeGame evalWord inLen accSet A n)))
 
-/-- **`[HHRVW2020]`, Section 3.2, Definition 3.9 (p. 15)**: a uniform polynomial-time fixed-width
-function family whose accessible average max-entropy is eventually at most
-$H(Z \mid F_0(Z)) - 1 / \mathrm{denom}(n)$ against **adversary-dependent** accessible preimage sets
-($\forall$ uniform strict-PPT collision-finder $A$, $\exists L_A$). -/
-structure AdversaryInaccessibleEntropyFamily where
+/-- Hardness-free uniform polynomial-time fixed-width function family paired with a positive
+polynomial-time entropy-gap denominator `denom : ℕ → ℕ`. Separates the syntactic and plain
+polynomial-time interface from the asymptotic inaccessible-entropy security fields in
+`AdversaryInaccessibleEntropyFamily` and `InaccessibleEntropyFamily`, so concrete amplification
+schedules and bounds apply without assuming asymptotic hardness. -/
+structure FixedWidthGapFamilyData where
   /-- Input bit width $n_0(n)$ at security parameter $n$. -/
   inLen : ℕ → ℕ
   /-- Output bit width $m_0(n)$ at security parameter $n$. -/
@@ -367,6 +367,12 @@ structure AdversaryInaccessibleEntropyFamily where
     Turing.MultiTapeTM.encBits
   /-- Fixed output width `outLen n` on `(inLen n)`-bit inputs. -/
   length_evalWord : ∀ n z, z.length = inLen n → (evalWord n z).length = outLen n
+
+/-- **`[HHRVW2020]`, Section 3.2, Definition 3.9 (p. 15)**: a uniform polynomial-time fixed-width
+function family whose accessible average max-entropy is eventually at most
+$H(Z \mid F_0(Z)) - 1 / \mathrm{denom}(n)$ against **adversary-dependent** accessible preimage sets
+($\forall$ uniform strict-PPT collision-finder $A$, $\exists L_A$). -/
+structure AdversaryInaccessibleEntropyFamily extends FixedWidthGapFamilyData where
   /-- Definition 3.9 ($\forall A, \exists L_A$): every uniform strict-PPT collision finder admits a
   witnessing accessible-set family. -/
   exists_accessibleSet_of_collisionFinder :
@@ -375,6 +381,9 @@ structure AdversaryInaccessibleEntropyFamily where
       IsWordCollisionFinder inLen evalWord A →
       ∃ accSet : (n : ℕ) → BitString (inLen n) → Finset (BitString (inLen n)),
         IsAccessibleEntropyWitness inLen outLen denom evalWord A accSet
+
+instance : CoeOut AdversaryInaccessibleEntropyFamily FixedWidthGapFamilyData :=
+  ⟨AdversaryInaccessibleEntropyFamily.toFixedWidthGapFamilyData⟩
 
 /-- Sanitization lifts Definition 3.9 from strict-PPT collision finders to arbitrary uniform
 strict-PPT adversaries. -/
@@ -396,35 +405,9 @@ theorem AdversaryInaccessibleEntropyFamily.exists_accessibleSet
 accessible-set family `accSet n` exhibiting an eventual `1 / denom n` gap between real conditional
 Shannon entropy $H(Z \mid F(Z))$ and $\mathbb{E}[\log_2 |L(Z)|]$ against all uniform strict-PPT
 adversaries (cf. `[HHRVW2020]`, Section 3.2, Definition 3.9, p. 15). -/
-structure InaccessibleEntropyFamily where
-  /-- Input bit width $n_0(n)$ at security parameter $n$. -/
-  inLen : ℕ → ℕ
-  /-- Output bit width $m_0(n)$ at security parameter $n$. -/
-  outLen : ℕ → ℕ
-  /-- Inverse entropy-gap denominator $D(n) \ge 1$. -/
-  denom : ℕ → ℕ
-  /-- Word-level evaluator $(n, z) \mapsto F_0(n, z)$. -/
-  evalWord : ℕ → List Bool → List Bool
+structure InaccessibleEntropyFamily extends FixedWidthGapFamilyData where
   /-- Accessible preimage subset $L_0(n, z) \subseteq F_0(n)^{-1}(F_0(n, z))$ for each input $z$. -/
   accSet : (n : ℕ) → BitString (inLen n) → Finset (BitString (inLen n))
-  /-- Plain polynomial-time unary input-length certificate. -/
-  polyTime_inLen : Turing.MultiTapeTM.ComputableInPolyTime inLen
-    Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encUnary
-  /-- Plain polynomial-time unary output-length certificate. -/
-  polyTime_outLen : Turing.MultiTapeTM.ComputableInPolyTime outLen
-    Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encUnary
-  /-- Plain polynomial-time unary gap-denominator certificate. -/
-  polyTime_denom : Turing.MultiTapeTM.ComputableInPolyTime denom
-    Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encUnary
-  /-- Positive gap denominator at every security parameter. -/
-  denom_pos : ∀ n, 1 ≤ denom n
-  /-- Plain polynomial-time word-evaluation certificate. -/
-  polyTime_evalWord : Turing.MultiTapeTM.ComputableInPolyTime
-    (fun p : ℕ × List Bool => evalWord p.1 p.2)
-    (Cslib.Encoding.encProd Turing.MultiTapeTM.encUnary Turing.MultiTapeTM.encBits)
-    Turing.MultiTapeTM.encBits
-  /-- Fixed output width `outLen n` on `(inLen n)`-bit inputs. -/
-  length_evalWord : ∀ n z, z.length = inLen n → (evalWord n z).length = outLen n
   /-- Reflexivity $z \in L_0(n, z)$ at every input. -/
   self_mem_accSet : ∀ n z, z ∈ accSet n z
   /-- Inclusion $L_0(n, z) \subseteq F_0(n)^{-1}(F_0(n, z))$ at every input. -/
@@ -447,21 +430,15 @@ structure InaccessibleEntropyFamily where
         Game.succProbability (ProbComp.eval
           (accessibleEscapeGame evalWord inLen accSet A n)))
 
+instance : CoeOut InaccessibleEntropyFamily FixedWidthGapFamilyData :=
+  ⟨InaccessibleEntropyFamily.toFixedWidthGapFamilyData⟩
+
 /-- Every `InaccessibleEntropyFamily` ($\exists L\;\forall A$) satisfies Definition 3.9's
 adversary-dependent specification `AdversaryInaccessibleEntropyFamily` ($\forall A\;\exists L_A$),
 witnessed by the fixed family `F.accSet` for every adversary. -/
 def InaccessibleEntropyFamily.toAdversaryInaccessibleEntropyFamily
     (F : InaccessibleEntropyFamily) : AdversaryInaccessibleEntropyFamily where
-  inLen := F.inLen
-  outLen := F.outLen
-  denom := F.denom
-  evalWord := F.evalWord
-  polyTime_inLen := F.polyTime_inLen
-  polyTime_outLen := F.polyTime_outLen
-  polyTime_denom := F.polyTime_denom
-  denom_pos := F.denom_pos
-  polyTime_evalWord := F.polyTime_evalWord
-  length_evalWord := F.length_evalWord
+  toFixedWidthGapFamilyData := F.toFixedWidthGapFamilyData
   exists_accessibleSet_of_collisionFinder A hA _ :=
     ⟨F.accSet, F.self_mem_accSet, F.accSet_subset_fiber, F.eventually_entropy_gap,
       F.escape_negligible A hA⟩

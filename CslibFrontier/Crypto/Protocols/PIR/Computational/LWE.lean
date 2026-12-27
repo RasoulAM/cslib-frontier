@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.Basic
 
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
@@ -466,14 +465,15 @@ theorem map_addScaleToCol0_uniformEnsemble (n m w B : ℕ → ℕ) (κ j : ℕ) 
   rw [hcomp, ← PMF.map_comp, map_shiftCol0Matrix_uniform]
 
 /-- Executable distributional equivalence for `lweBlockMatrixCPIR.query`: sampling via
-`LWE.keyGenSerialized` and applying `addScaleToCol0` gives the exact same `(state, query)` law. -/
-theorem eval_query_lweBlockMatrixCPIR_eq_keyGenSerialized (n w η : ℕ → ℕ) (r c B κ : ℕ)
+`LWE.samplePairSerialized` and applying `addScaleToCol0` gives the exact same `(state, query)`
+law. -/
+theorem eval_query_lweBlockMatrixCPIR_eq_samplePairSerialized (n w η : ℕ → ℕ) (r c B κ : ℕ)
     (idx : Fin r × Fin c) :
     ProbComp.eval ((lweBlockMatrixCPIR n w η r c B).query κ idx) =
       ProbComp.eval (do
-        let keys ← LWE.keyGenSerialized (n κ) c (w κ) (η κ)
+        let keys ← LWE.samplePairSerialized (n κ) c (w κ) (η κ)
         return (keys.2, addScaleToCol0 (n κ) c (w κ) B idx.2.val keys.1)) := by
-  simp only [pmf_norm, LWE.eval_keyGenSerialized, LWE.keyGen, LWE.serializePublicMatrix,
+  simp only [pmf_norm, LWE.eval_samplePairSerialized, LWE.samplePair, LWE.serializePublicMatrix,
     LWE.publicMatrixInt, LWE.publicMatrix_eq_augmentedMatrix, lweBlockMatrixCPIR]
   congr 1 with inputs
   simp only [addScaleToCol0_toBinary_augmentedMatrix]
@@ -486,8 +486,8 @@ theorem eval_serverQuery_lweBlockMatrixCPIR (n w η : ℕ → ℕ) (r c B κ : �
       (LWE.realEnsemble n (fun _ => c) w (fun k => LWE.noiseLaw (w k) (η k)) κ).map
         (addScaleToCol0 (n κ) c (w κ) B idx.2.val) := by
   rw [SingleServerCPIR.serverQuery_eq, ProbComp.eval_map,
-    eval_query_lweBlockMatrixCPIR_eq_keyGenSerialized,
-    ← LWE.eval_keyGenSerialized_publicWord n (fun _ => c) w η κ]
+    eval_query_lweBlockMatrixCPIR_eq_samplePairSerialized,
+    ← LWE.eval_samplePairSerialized_publicWord n (fun _ => c) w η κ]
   simp only [pmf_norm, Function.comp_def]
   rfl
 

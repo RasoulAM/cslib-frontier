@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Ports
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.ExecBranch
-import CslibFrontier.Computability.WordRAM.AddressSpace.LiftRand
 import CslibFrontier.Computability.WordRAM.AddressSpace.MapPort
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.CoreStep
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.ExecLoop
 
 /-!
@@ -30,11 +30,11 @@ static `base = 0` configuration and `coreRadixBases` words from read-only `CoreP
    (so `Fits w (x.addressSpaces .core).frontier` is not required), derives
    `c.len ≤ workMaxSubtreeItems P` and `RadixScratchValid` internally from
    `ancestorsGood_invariants_pos`, `nHigh_le_workMax`, and `coreRadixBases_valid`, and lifts
-   `exists_sampleSubtreeSeeds_code` onto `CorePort.core` via `Code.ofCode` and
-   `CodeExecDist.of_execCodeDistBounded`. Preserves the relaxed level-`1` window
-   `[nLow 1 - 2 * delta 1, nHigh 1]`, the `c.lvl0 = 1 → P.nLow 1 ≤ c.len`-guarded
+   `exists_sampleSubtreeSeeds_code` onto `CorePort.core` via `Layout.loadCfg_step`,
+   `Layout.CoreStep.setOp`, `Code.ofCode`, and `Layout.liftRandCore`. Preserves the relaxed
+   level-`1` window `[nLow 1 - 2 * delta 1, nHigh 1]`, the `c.lvl0 = 1 → P.nLow 1 ≤ c.len`-guarded
    `subtreeSeedDensity` law, `Data.Bounded`, `¬ReadsWidth`, and all-address memory framing
-   (combining `SampleSubtreeSeedsPost.mem_frame` with `ExecCodeDistBounded.mem_eq_of_ge`).
+   (combining `SampleSubtreeSeedsPost.mem_frame` with `liftRandCore`'s tail-preservation bound).
 2. **Flat distributional emitter (`exists_sampleSubtreeSeeds_flat`)**: embeds the `coreSig`
    emitter into `physSig` along `CorePort.toPhys`, lowers it via `Layout.compilePhysToFlat` and
    `compilePhysToFlat_execDist`, and prepends the `3`-step `loadCfgWidthCode` prologue (requiring
@@ -86,9 +86,7 @@ open Cslib.WordRAM.AddressSpace
   (CodeExecDist CodeExecPeak HasPackHeaderAt ofMem_bounded)
 open Cslib.WordRAM.AddressSpace.Code
   (readsWidth_mapPort readsWidth_ofCode readsWidth_op readsWidth_rand readsWidth_seq)
-open Cslib.WordRAM.AddressSpace.Data
-  (embedWordRAM_addressSpaces_ne embedWordRAM_addressSpaces_self embedWordRAM_frontier
-    embedWordRAM_width)
+open Cslib.WordRAM.AddressSpace.Data (embedWordRAM_addressSpaces_self)
 open Cslib.WordRAM.RegisterReduce (exactAdditiveSimExact)
 open Cslib.DataStructure.Dictionary.SubconstantRedundancy
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ClmulTabProg
@@ -240,74 +238,62 @@ private theorem samplePrologue_exec {U V n R p_min q_min p_max q_max r nTmp w : 
     (hx : x.Bounded w) (hcfg : CfgRep h w (x.addressSpaces .cfg))
     (hin : x.regs ∘ src = WordEncoding.encode a) :
     ∃ x₁ : AddressSpace.Data CorePort r,
-      CodeExecPeak w (samplePrologue tmp) x
-        (fun z pk => z = x₁ ∧ ∀ t, pk t ≤ (x.addressSpaces t).frontier) 41 ∧
-      x₁.Bounded w ∧ x₁.addressSpaces = x.addressSpaces ∧
+      CoreStep w (coreWords h w) tmp (samplePrologue tmp) x x₁ 41 ∧
+      x₁.addressSpaces = x.addressSpaces ∧
       x₁.regs (tmp ⟨0, by omega⟩) = coreWords h w ∧
       x₁.regs ∘ sampleSrc24 src tmp = WordEncoding.encode
         (⟨a.lvl0, a.rootNode, a.len, a.useAlt,
-          toSubtreeLoopCfg (canonicalTreeLayout h w 0), coreRadixBases h w⟩ : SubtreeSampleInput) ∧
-      ∀ j, (∀ i : Fin (21 + nTmp), tmp i ≠ j) → x₁.regs j = x.regs j := by
-  have hslt : ∀ i : Fin 20, sampleCfgSlots i < cfgWords := by decide
-  have hcf : cfgWords < 2 ^ w :=
-    (physPrefixLens_le_fullSpaceWords h w ⟨0, by decide⟩).trans_lt (fits_fullSpaceWords h hU hV).2
-  obtain ⟨y, hy, hys, hyout, hyfr⟩ := emitCfgWords_exec (w := w) 20 sampleCfgSlots
-    (fun i => tmp ⟨i.val, by omega⟩) x (fun _ _ he => Fin.ext (Fin.mk.inj (htmp he)))
-    (fun i => (hslt i).trans hcf) (fun i => ⟨(hslt i).trans_le hcfg.1,
-      (hcfg.2 _ (hslt i)).le.trans_lt (canonicalCfgWord_fits h hU hV _)⟩)
+          toSubtreeLoopCfg (canonicalTreeLayout h w 0), coreRadixBases h w⟩ :
+            SubtreeSampleInput) := by
+  obtain ⟨y, hy, hys, hyout⟩ := loadCfg_step (L := coreWords h w) h hU hV sampleCfgSlots
+    (by decide) htmp (by omega) hx hcfg
   let i20 : Fin (21 + nTmp) := ⟨20, by omega⟩
-  have hfr (t : CorePort) := congrArg AddressSpace.frontier (congrFun hys t)
-  have hstep : CodeExecPeak w (samplePrologue tmp) x
-      (fun z pk => z = y.set (tmp i20) 0 ∧ ∀ t, pk t ≤ (x.addressSpaces t).frontier) 41 :=
-    (hy.seq_eq_same (fun t => (hfr t).ge) (CodeExecPeak.const (d := tmp i20) (fits_zero w))).mono
-      (fun _ _ ⟨hz, hp⟩ => ⟨hz, fun t => ((hp t).trans (hfr t)).le⟩) le_rfl
-  obtain ⟨_, _, ⟨rfl, _⟩, hbd⟩ := (hstep.post_bounded hx).exists_post
-  have hkeep (j : Fin r) (hj : ∀ i, tmp i ≠ j) : (y.set (tmp i20) 0).regs j = x.regs j :=
-    (Function.update_of_ne (hj i20).symm _ _).trans (hyfr j fun i => hj ⟨i.val, by omega⟩)
+  have hstep := hy.setOp i20 (CodeExecPeak.const (d := tmp i20) (fits_zero w))
   have ht (i : Fin 20) : (y.set (tmp i20) 0).regs (tmp ⟨i.val, by omega⟩) =
-      canonicalCfgWord h w (sampleCfgSlots i) := (Function.update_of_ne (fun he =>
-      Nat.ne_of_lt i.isLt (Fin.mk.inj (htmp he))) _ _).trans ((hyout i).trans (hcfg.2 _ (hslt i)))
+      canonicalCfgWord h w (sampleCfgSlots i) :=
+    (Function.update_of_ne (htmp.ne (Fin.ne_of_val_ne i.isLt.ne)) _ _).trans (hyout i)
+  have h20 : (y.set (tmp i20) 0).regs (tmp i20) = 0 := Function.update_self (tmp i20) 0 _
   let inp : SubtreeSampleInput := ⟨a.lvl0, a.rootNode, a.len, a.useAlt,
     toSubtreeLoopCfg (canonicalTreeLayout h w 0), coreRadixBases h w⟩
   have ha {i : Fin 4} {v u} (h1 : encSampleSubtreeArgs a i = v) (h2 : u = v) :=
-    (((hkeep (src i) fun j => (hdisj i j).symm).trans (congrFun hin i)).trans h1).trans h2.symm
+    (((hstep.regs_eq (src i) fun j => (hdisj i j).symm).trans (congrFun hin i)).trans h1).trans
+      h2.symm
   have hc {k : Fin 24} {j : Fin 17} {v} (h1 : encSubtreeLoopCfg inp.cfg j = v)
       (hk : k = Fin.castAdd 3 (Fin.natAdd 4 j)) : v = encSubtreeSampleInput inp k :=
     hk ▸ ((encSubtreeSampleInput_cfg inp j).trans h1).symm
-  have hs {k : Fin 24} {j : Fin 7} {v} (h1 : encSharedEvalScalars inp.cfg.sc j = v)
-      (hk : k = Fin.castAdd 13 (Fin.natAdd 4 j)) : v = encSubtreeSampleInput inp k :=
-    hc ((encSubtreeLoopCfg_sc inp.cfg j).trans h1) hk
+  have hsc := encSharedEvalScalars_of_cfg h
+    (fun j => (y.set (tmp i20) 0).regs (sampleSrc24 src tmp (Fin.natAdd 4 (Fin.castAdd 13 j))))
+    (ht 1) (ht 2) (ht 3) h20 (ht 4) (ht 5) (ht 6)
   have hr {k : Fin 24} {j : Fin 3} {v} (h1 : encRadixScratchBases inp.rsBases j = v)
       (hk : k = Fin.natAdd 21 j) : v = encSubtreeSampleInput inp k :=
     hk ▸ ((encSubtreeSampleInput_rsBases inp j).trans h1).symm
-  refine ⟨y.set (tmp i20) 0, hstep, hbd, hys, ht 0, ?_, hkeep⟩
+  have htail : ∀ k : Fin 20, (y.set (tmp i20) 0).regs (sampleSrc24 src tmp (Fin.natAdd 4 k)) =
+      encSubtreeSampleInput inp (Fin.natAdd 4 k) :=
+    Fin.addCases (m := 7) (n := 13)
+      (fun j => (hsc j).trans (hc (encSubtreeLoopCfg_sc inp.cfg j) rfl))
+      (fun
+        | ⟨0, _⟩ => (ht 7).trans (hc (encSubtreeLoopCfg_coord_7 _) rfl)
+        | ⟨1, _⟩ => (ht 8).trans (hc (encSubtreeLoopCfg_coord_8 _) rfl)
+        | ⟨2, _⟩ => (ht 9).trans (hc (encSubtreeLoopCfg_coord_9 _) rfl)
+        | ⟨3, _⟩ => (ht 10).trans (hc (encSubtreeLoopCfg_coord_10 _) rfl)
+        | ⟨4, _⟩ => (ht 11).trans (hc (encSubtreeLoopCfg_coord_11 _) rfl)
+        | ⟨5, _⟩ => (ht 12).trans (hc (encSubtreeLoopCfg_coord_12 _) rfl)
+        | ⟨6, _⟩ => (ht 13).trans (hc (encSubtreeLoopCfg_coord_13 _) rfl)
+        | ⟨7, _⟩ => (ht 14).trans (hc (encSubtreeLoopCfg_coord_14 _) rfl)
+        | ⟨8, _⟩ => (ht 15).trans (hc (encSubtreeLoopCfg_coord_15 _) rfl)
+        | ⟨9, _⟩ => (ht 16).trans (hc (encSubtreeLoopCfg_coord_16 _) rfl)
+        | ⟨10, _⟩ => (ht 17).trans (hr (encRadixScratchBases_coord_0 _) rfl)
+        | ⟨11, _⟩ => (ht 18).trans (hr (encRadixScratchBases_coord_1 _) rfl)
+        | ⟨12, _⟩ => (ht 19).trans (hr (encRadixScratchBases_coord_2 _) rfl)
+        | ⟨m + 13, hi⟩ => absurd hi (Nat.not_lt_of_ge (Nat.le_add_left 13 m)))
+  refine ⟨y.set (tmp i20) 0, hstep, hys, ht 0, ?_⟩
   change (y.set (tmp i20) 0).regs ∘ sampleSrc24 src tmp = encSubtreeSampleInput inp
-  exact funext fun i : Fin 24 => match i with
-    | ⟨0, _⟩ => ha (encSampleSubtreeArgs_coord_0 a) (encSubtreeSampleInput_coord_0 inp)
-    | ⟨1, _⟩ => ha (encSampleSubtreeArgs_coord_1 a) (encSubtreeSampleInput_coord_1 inp)
-    | ⟨2, _⟩ => ha (encSampleSubtreeArgs_coord_2 a) (encSubtreeSampleInput_coord_2 inp)
-    | ⟨3, _⟩ => ha (encSampleSubtreeArgs_coord_3 a) (encSubtreeSampleInput_coord_3 inp)
-    | ⟨4, _⟩ => (ht 1).trans (hs (encSharedEvalScalars_coord_0 _) rfl)
-    | ⟨5, _⟩ => (ht 2).trans (hs (encSharedEvalScalars_coord_1 _) rfl)
-    | ⟨6, _⟩ => ((ht 3).trans (Nat.zero_add _).symm).trans (hs (encSharedEvalScalars_coord_2 _) rfl)
-    | ⟨7, _⟩ => (Function.update_self (tmp i20) 0 _).trans (hs (encSharedEvalScalars_coord_3 _) rfl)
-    | ⟨8, _⟩ => (ht 4).trans (hs (encSharedEvalScalars_coord_4 _) rfl)
-    | ⟨9, _⟩ => (ht 5).trans (hs (encSharedEvalScalars_coord_5 _) rfl)
-    | ⟨10, _⟩ => (ht 6).trans (hs (encSharedEvalScalars_coord_6 _) rfl)
-    | ⟨11, _⟩ => (ht 7).trans (hc (encSubtreeLoopCfg_coord_7 _) rfl)
-    | ⟨12, _⟩ => (ht 8).trans (hc (encSubtreeLoopCfg_coord_8 _) rfl)
-    | ⟨13, _⟩ => (ht 9).trans (hc (encSubtreeLoopCfg_coord_9 _) rfl)
-    | ⟨14, _⟩ => (ht 10).trans (hc (encSubtreeLoopCfg_coord_10 _) rfl)
-    | ⟨15, _⟩ => (ht 11).trans (hc (encSubtreeLoopCfg_coord_11 _) rfl)
-    | ⟨16, _⟩ => (ht 12).trans (hc (encSubtreeLoopCfg_coord_12 _) rfl)
-    | ⟨17, _⟩ => (ht 13).trans (hc (encSubtreeLoopCfg_coord_13 _) rfl)
-    | ⟨18, _⟩ => (ht 14).trans (hc (encSubtreeLoopCfg_coord_14 _) rfl)
-    | ⟨19, _⟩ => (ht 15).trans (hc (encSubtreeLoopCfg_coord_15 _) rfl)
-    | ⟨20, _⟩ => (ht 16).trans (hc (encSubtreeLoopCfg_coord_16 _) rfl)
-    | ⟨21, _⟩ => (ht 17).trans (hr (encRadixScratchBases_coord_0 _) rfl)
-    | ⟨22, _⟩ => (ht 18).trans (hr (encRadixScratchBases_coord_1 _) rfl)
-    | ⟨23, _⟩ => (ht 19).trans (hr (encRadixScratchBases_coord_2 _) rfl)
-    | ⟨m + 24, hi⟩ => absurd hi (Nat.not_lt_of_ge (Nat.le_add_left 24 m))
+  exact funext (Fin.addCases (m := 4) (n := 20)
+    (fun
+      | ⟨0, _⟩ => ha (encSampleSubtreeArgs_coord_0 a) (encSubtreeSampleInput_coord_0 inp)
+      | ⟨1, _⟩ => ha (encSampleSubtreeArgs_coord_1 a) (encSubtreeSampleInput_coord_1 inp)
+      | ⟨2, _⟩ => ha (encSampleSubtreeArgs_coord_2 a) (encSubtreeSampleInput_coord_2 inp)
+      | ⟨3, _⟩ => ha (encSampleSubtreeArgs_coord_3 a) (encSubtreeSampleInput_coord_3 inp)) htail)
 
 private theorem sampleCorePre_to_seedsPre {U V n R p_min q_min p_max q_max r : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max} {c : SubtreeLoopCtx h}
@@ -328,9 +314,7 @@ private theorem sampleCorePre_to_seedsPre {U V n R p_min q_min p_max q_max r : �
     · obtain ⟨-, hbds, -⟩ := (c.seeds mem₀).ancestorsGood_invariants_pos c.S c.lvl0 hl0_le c.u₀ hanc
       exact ((Finset.card_fin c.len).symm.trans ((Finset.card_image_of_injective _ hinj).symm.trans
         (congrArg Finset.card himg))).le.trans (hbds (by omega)).2
-  have hsp : 0 + totalSpaceWords h c.w ≤ coreWords h c.w := by
-    dsimp only [coreWords]
-    omega
+  have hsp := (canonical_coreForestGeom h hU).sp_le_cw
   exact ⟨⟨hU, hV, ((congrArg (· + _) hb0).le.trans hsp).trans_eq hfr.symm, by rwa [hb0]⟩,
     hl0_pos, hl0_le, hlvl1, hinj, hbd, by rwa [hb0, hm], by rwa [hb0, hm],
     Eq.mpr (congrArg (fun b => RadixScratchValid h c.w b c.lvl0 c.len (x₁.regs fr)
@@ -382,37 +366,31 @@ theorem exists_sampleSubtreeSeeds_core :
     .seq (samplePrologue tmp) (AddressSpace.Code.ofCode .core rfl
       (emit₀ (tmp ⟨0, by omega⟩) (sampleSrc24 src tmp) (fun j => tmp ⟨21 + j.val, by omega⟩))),
     fun {r} src tmp htmp hdisj => ?_⟩
-  have htne {a b : Fin (21 + nTmp)} (hne : a.val ≠ b.val) : tmp a ≠ tmp b :=
-    fun he => hne (congrArg Fin.val (htmp he))
   have hsne (i : Fin 24) (k : Fin (21 + nTmp)) (hk : k.val = 0 ∨ 21 ≤ k.val) :
       sampleSrc24 src tmp i ≠ tmp k := by
     dsimp only [sampleSrc24]
-    split_ifs <;> first | exact hdisj _ _ | exact htne (by
+    split_ifs <;> first | exact hdisj _ _ | exact htmp.ne (Fin.ne_of_val_ne (by
       dsimp only
-      omega)
+      omega))
   obtain ⟨hnw, hrun⟩ := hEmit (tmp ⟨0, by omega⟩) (sampleSrc24 src tmp)
     (fun j => tmp ⟨21 + j.val, by omega⟩)
-    ⟨fun _ _ he => Fin.ext (Nat.add_left_cancel (congrArg Fin.val (htmp he))),
+    ⟨slice_inj (off := 21) htmp le_rfl,
       fun i j => hsne i ⟨21 + j.val, by omega⟩ (Or.inr (Nat.le_add_right _ _)),
-      fun j => htne (show 21 + j.val ≠ 0 by omega), fun i => hsne i ⟨0, by omega⟩ (Or.inl rfl)⟩
-  refine ⟨mt (readsWidth_seq ..).mp (not_or.mpr ⟨mt (readsWidth_seq ..).mp (not_or.mpr
-      ⟨emitCfgWords_not_readsWidth _ _ _, mt (readsWidth_op _).mp id⟩),
-      mt (readsWidth_ofCode ..).mp hnw⟩),
+      fun j => htmp.ne (Fin.ne_of_val_ne (show 21 + j.val ≠ 0 by omega)),
+      fun i => hsne i ⟨0, by omega⟩ (Or.inl rfl)⟩
+  refine ⟨nrw_seq (nrw_seq (emitCfgWords_not_readsWidth _ _ _) (mt (readsWidth_op _).mp id))
+      (mt (readsWidth_ofCode ..).mp hnw),
     fun {_ _ _ _ _ _ _ _ h} c x hx hcfg hwidth hfr_ge hin hpre => ?_⟩
-  obtain ⟨x₁, hstep, hx₁_bd, hx₁s, hfr_eq, hsrc_eq, hkeep⟩ := samplePrologue_exec h hpre.u_le
+  obtain ⟨x₁, hstep, hx₁s, hfr_eq, hsrc_eq⟩ := samplePrologue_exec h hpre.u_le
     hpre.v_le htmp hdisj ⟨c.lvl0, c.u₀.val, c.len, c.useAlt⟩ x hx hcfg hin
-  have hx₁m : (x₁.toWordRAMData .core).mem = (x.addressSpaces .core).mem :=
+  have hx₁m : (x₁.toWordRAMData CorePort.core).mem = (x.addressSpaces .core).mem :=
     congrArg (fun s => (s .core).mem) hx₁s
-  have hx₁w := (congrArg (fun s => (s .core).width) hx₁s).trans hwidth
-  have hx₁f := hx₁_bd.toWordRAMData hx₁w.le
-  obtain ⟨μ₀, hex, hlaw, hsup⟩ := hrun c (coreRadixBases h c.w) (x₁.toWordRAMData .core)
+  have hx₁f := hstep.bounded.toWordRAMData (hstep.width_eq.trans hwidth).le
+  obtain ⟨μ₀, hex, hlaw, hsup⟩ := hrun c (coreRadixBases h c.w) (x₁.toWordRAMData CorePort.core)
     (sampleCorePre_to_seedsPre hpre hx₁f hx₁m hfr_eq hsrc_eq)
-  have hex' := hex.mono_bound (L₂ := coreWords h c.w) hfr_eq.le
-  have hcore := ((CodeExecDist.of_codeExecPeak hstep).seq_pure
-    (CodeExecDist.of_execCodeDistBounded (σ := coreSig) (t := .core) (ht := rfl) (x := x₁)
-      (fun t => (congrArg (fun s => (s t).frontier) hx₁s).le) (fun _ => hx₁w.ge)
-      (hfr_ge.trans_eq (congrArg (fun s => (s .core).frontier) hx₁s.symm))
-      (fun _ => hx₁_bd.1) (fun a _ => hx₁f.2 a) hex')).mono (Nat.cast_add 41 _).symm.le
+  obtain ⟨hcore, hfrm⟩ := liftRandCore hwidth (hfr_eq.le.trans hfr_ge) hstep hfr_eq.le hex
+    fun y hy i hi =>
+      (hsup y hy).regs_eq i (hi ⟨0, by omega⟩).symm fun j => hi ⟨21 + j.val, by omega⟩
   refine ⟨μ₀.map (x₁.embedWordRAM .core), hcore, fun hG g => ?_, fun z hz => ?_⟩
   · have hf : (fun z : AddressSpace.Data CorePort r => c.seeds (z.addressSpaces CorePort.core).mem)
         ∘ x₁.embedWordRAM CorePort.core = fun y => c.seeds y.mem := funext fun y =>
@@ -421,21 +399,19 @@ theorem exists_sampleSubtreeSeeds_core :
     rw [PMF.map_comp, hf]
     exact (hlaw hG g).trans (congrArg (fun m => subtreeSeedDensity (canonicalSchedule h)
       (canonicalSchedule_concentrationReady h) c.S c.lvl0 c.u₀ (c.seeds m) g) hx₁m)
-  · obtain ⟨y, hy, rfl⟩ := (PMF.mem_support_map_iff ..).mp hz
-    obtain ⟨-, -, hregs, hcl', hdesc', hmf, hbf, hso, hsg, hbuf⟩ := hsup y hy
-    have htail := hex'.mem_eq_of_ge y hy
-    refine ⟨hcore.post_bounded hx _ hz,
-      (embedWordRAM_addressSpaces_ne (by decide) x₁ y).trans (congrFun hx₁s .cfg),
-      (embedWordRAM_width .core x₁ y .core).trans hx₁w,
-      (embedWordRAM_frontier .core x₁ y .core).trans (congrArg (fun s => (s .core).frontier) hx₁s),
-      fun i hi => (hregs i (hi ⟨0, by omega⟩).symm fun j => hi ⟨21 + j.val, by omega⟩).trans
-        (hkeep i hi), ?_⟩
-    rw [congrArg AddressSpace.mem (embedWordRAM_addressSpaces_self .core x₁ y)]
+  · obtain ⟨hbd, hce, hwe, hfe, hre, hte⟩ := hfrm z hz
+    obtain ⟨y, hy, rfl⟩ := (PMF.mem_support_map_iff ..).mp hz
+    obtain ⟨-, -, -, hcl', hdesc', hmf, hbf, hso, hsg, hbuf⟩ := hsup y hy
+    have hzm : ((x₁.embedWordRAM CorePort.core y).addressSpaces .core).mem = y.mem :=
+      congrArg AddressSpace.mem (embedWordRAM_addressSpaces_self CorePort.core x₁ y)
+    have htail (a : ℕ) (ha : coreWords h c.w ≤ a) : y.mem a = (x.addressSpaces .core).mem a :=
+      (congrFun hzm a).symm.trans (hte a ha)
+    refine ⟨hbd, hce, hwe, hfe, hre, ?_⟩
+    rw [hzm]
     exact ⟨by rwa [hpre.base_eq] at hcl', by rwa [hpre.base_eq] at hdesc',
-      fun a ha => ((Nat.lt_or_ge a (coreWords h c.w)).elim
-        (fun hlt => hmf a (hlt.trans_eq hfr_eq.symm) ha) (htail a)).trans (congrFun hx₁m a),
-      fun a ha => (htail a ha).trans (congrFun hx₁m a),
-      by rwa [hpre.base_eq, hx₁m] at hbf, by rwa [hx₁m] at hso, hsg,
+      fun a ha => (Nat.lt_or_ge a (coreWords h c.w)).elim
+        (fun hlt => (hmf a (hlt.trans_eq hfr_eq.symm) ha).trans (congrFun hx₁m a)) (htail a),
+      htail, by rwa [hpre.base_eq, hx₁m] at hbf, by rwa [hx₁m] at hso, hsg,
       by rwa [hpre.base_eq] at hbuf⟩
 
 /-- Parameter-free, width-free (`¬ReadsWidth`) flat `Cslib.WordRAM.Code .exact` emitter for

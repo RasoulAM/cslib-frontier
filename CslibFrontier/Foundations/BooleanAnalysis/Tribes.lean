@@ -31,12 +31,13 @@ O'Donnell takes `s` largest with this probability at most `1 / 2`
 bounds are ours. For such `s` we show that the probability is within `2 ^ (-w)` of `1 / 2`
 (`Cslib.BitString.abs_expect_bitVal_tribes_sub_half_le`); this explicit bound is ours. O'Donnell's
 asymptotic statements, that then `2 ^ w = (n / ln n) (1 + o(1))` for `n = s w` with bias
-`1 / 2 - O(log n / n)` [O'Donnell, Proposition 4.12][ODonnell2014], are not formalized. The
+`1 / 2 - O(log n / n)` [O'Donnell, Proposition 4.12][ODonnell2014], are proved in
+`CslibFrontier.Foundations.BooleanAnalysis.TribesAsymptotics`. The
 influences of Tribes [O'Donnell, Proposition 4.13][ODonnell2014] are computed exactly, and bounded
 by explicit multiples of `log n / n`, in
 `CslibFrontier.Foundations.BooleanAnalysis.TribesInfluence`,
 from the independence of the tribes (`Cslib.BitString.expect_prod_tribe`); the asymptotic form
-`(ln n / n) (1 ± o(1))` of that proposition is not formalized.
+`(ln n / n) (1 ± o(1))` of that proposition is also proved in the asymptotics module.
 
 The same independence gives the Fourier coefficients of Tribes, read as signs. A character splits
 over the tribes, by the parts `Tⱼ` of `T` in the tribes (`Cslib.BitString.tribePart`), and each

@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.Circuit.SpanProgram.Elimination
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List.PrefixSums
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Computability.PolyTime.FieldOps.Kernel
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Foundations.Data.List.FlatMapPositions
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
@@ -28,6 +29,8 @@ word-level implementations over any `FieldOps.IsPolyTime` (and over binary `ZMod
 * `Cslib.Circuits.WordMSP`, `Cslib.Circuits.encWordMSP`: binary-compatible word representation of
   monotone span programs (`tailDim` in unary matching the explicit column count).
 * `Cslib.Circuits.WordMSP.recombinationWord` (step toward `Lin`),
+  `Cslib.Circuits.WordMSP.recombinationWord?` (validated `Option` wrapper verifying nontrivial
+  `ops`, in-range party indices, and the target equation `∑ λ_i M_i = e₁`),
   `Cslib.Circuits.WordMSP.nullVectorWord`, and `Cslib.Circuits.WordMSP.normalFormWord` (step
   toward `P_L`): proved via `FieldOps.kernelVecAtWord` and `FieldOps.vecMulSolveWord`
   (`CslibFrontier/Computability/PolyTime/FieldOps/Kernel.lean`) to represent
@@ -93,6 +96,26 @@ otherwise). -/
   let target := ops.one :: List.replicate w.tailDim ops.zero
   let sol := ops.vecMulSolveWord (w.tailDim + 1) (w.stackWord ops coal) target
   (w.partyRows.map List.length).splitLengths sol
+
+/-- Validated word-level recombination algorithm (`WordMSP.recombinationWord`, step toward `Lin` in
+[BonehShoup2023], Theorem 22.14(a), p. 981): returns `some (w.recombinationWord ops coal)` when
+`ops` is nontrivial (`ops.norm ops.one ≠ ops.norm ops.zero`), every index in `coal` is in range
+(`< w.partyRows.length`), and the resulting weights combine the coalition's rows to `e₁`, and
+`none` otherwise. -/
+@[expose] def recombinationWord? [DecidableEq α] (ops : FieldOps α) (w : WordMSP α)
+    (coal : List ℕ) : Option (List (List α)) :=
+  let recomb := w.recombinationWord ops coal
+  let idxs := (List.range w.partyRows.length).filter fun i => decide (i ∈ coal)
+  if decide (ops.norm ops.one ≠ ops.norm ops.zero) &&
+      coal.all (fun i => decide (i < w.partyRows.length)) &&
+      (List.range (w.tailDim + 1)).all (fun c =>
+        let colSum := idxs.foldl (fun acc i =>
+          ops.add acc (ops.dot (recomb.getD i [])
+            ((w.partyRows.getD i []).map fun row => row.getD c ops.zero))) ops.zero
+        decide (ops.norm colSum = ops.norm (if c = 0 then ops.one else ops.zero))) then
+    some recomb
+  else
+    none
 
 /-- Word-level kernel vector extraction (`MonotoneSpanProgram.nullVector`) with first entry `1`
 when `coal` is unauthorized and `0` when authorized. -/
@@ -237,6 +260,139 @@ theorem toField_recombinationWord {α : Type} {F : Type*} [Field F] [DecidableEq
     P.target (stackWord_matrix_entry h.toRing_zero hw coal s hcoal) (fun c => ?_) _
   refine Fin.cases (by simp [target, MonotoneSpanProgram.target, h.toRing_one])
     (fun c' => by simp [target, MonotoneSpanProgram.target, Fin.succ_ne_zero, h.toRing_zero]) c
+
+/-- For any ring-lawful `ops` and coalition `s : Finset (Fin N)` represented by `coal`, folding
+`ops.add` over the filtered party indices `(List.range N).filter (· ∈ coal)` maps under `toRing`
+to the finite sum over `p : s`. -/
+theorem toRing_foldl_coal_eq_sum {α : Type} {R : Type*} [CommRing R]
+    {ops : FieldOps α} {toRing : α → R} {N : ℕ} (h : ops.RingLawful toRing)
+    (coal : List ℕ) (s : Finset (Fin N)) (hcoal : ∀ i : Fin N, i.val ∈ coal ↔ i ∈ s)
+    (term : ℕ → α) (f : s → R)
+    (hfg : ∀ (p : s), toRing (term p.val.val) = f p) :
+    toRing (((List.range N).filter fun i => decide (i ∈ coal)).foldl
+      (fun acc i => ops.add acc (term i)) ops.zero) = ∑ p : s, f p := by
+  rw [← List.foldl_hom toRing (g₂ := fun acc i => acc + toRing (term i))
+      (fun a i => (h.toRing_add a (term i)).symm),
+    h.toRing_zero, ← List.foldl_map (f := fun i => toRing (term i)) (g := (· + ·)),
+    ← List.sum_eq_foldl, ← List.sum_toFinset _ ((List.nodup_range).filter _)]
+  let idxs := (List.range N).filter fun i => decide (i ∈ coal)
+  have hmem (i : ℕ) : i ∈ idxs ↔ ∃ hi : i < N, (⟨i, hi⟩ : Fin N) ∈ s := by
+    simp only [idxs, List.mem_filter, List.mem_range, decide_eq_true_eq]
+    exact ⟨fun ⟨hi, hc⟩ => ⟨hi, (hcoal ⟨i, hi⟩).1 hc⟩,
+      fun ⟨hi, hs'⟩ => ⟨hi, (hcoal ⟨i, hi⟩).2 hs'⟩⟩
+  exact Finset.sum_bij
+    (fun i hi => ⟨⟨i, ((hmem i).1 (List.mem_toFinset.1 hi)).1⟩,
+      ((hmem i).1 (List.mem_toFinset.1 hi)).2⟩)
+    (fun _ _ => Finset.mem_univ _)
+    (fun _ _ _ _ heq => by simpa using congrArg (fun x : s => x.val.val) heq)
+    (fun p _ => ⟨p.val.val,
+      List.mem_toFinset.2 ((hmem p.val.val).2 ⟨p.val.isLt, p.property⟩), rfl⟩)
+    (fun i hi => hfg ⟨⟨i, ((hmem i).1 (List.mem_toFinset.1 hi)).1⟩,
+      ((hmem i).1 (List.mem_toFinset.1 hi)).2⟩)
+
+/-- `recombinationWord?` unconditionally rejects the empty coalition `[]`. -/
+theorem recombinationWord?_eq_none_of_nil {α : Type} [DecidableEq α] (ops : FieldOps α)
+    (w : WordMSP α) :
+    w.recombinationWord? ops [] = none := by
+  unfold recombinationWord?
+  have hfilt : ((List.range w.partyRows.length).filter fun i => decide (i ∈ ([] : List ℕ))) =
+      [] := by
+    rw [List.filter_eq_nil_iff]
+    intro i _
+    simp
+  rw [hfilt]
+  by_cases h01 : ops.norm ops.one = ops.norm ops.zero
+  · simp [h01]
+  · have hfalse : ((List.range (w.tailDim + 1)).all fun c =>
+        decide (ops.norm ops.zero = ops.norm (if c = 0 then ops.one else ops.zero))) = false := by
+      rw [List.all_eq_false]
+      exact ⟨0, List.mem_range.2 (Nat.zero_lt_succ _), by simp [Ne.symm h01]⟩
+    simp [h01, hfalse]
+
+/-- `recombinationWord?` unconditionally rejects any coalition containing an out-of-range party
+index `i ≥ w.partyRows.length`. -/
+theorem recombinationWord?_eq_none_of_mem_ge {α : Type} [DecidableEq α] (ops : FieldOps α)
+    (w : WordMSP α) {coal : List ℕ} {i : ℕ} (hi : i ∈ coal) (hge : w.partyRows.length ≤ i) :
+    w.recombinationWord? ops coal = none := by
+  have hall : coal.all (fun j => decide (j < w.partyRows.length)) = false := by
+    rw [List.all_eq_false]
+    exact ⟨i, hi, by simp [Nat.not_lt.2 hge]⟩
+  simp [recombinationWord?, hall]
+
+/-- Exact acceptance characterization of `recombinationWord?` over any lawful `ops`:
+`w.recombinationWord? ops coal` returns `some (w.recombinationWord ops coal)` iff every party
+index in `coal` is strictly below `N` and `P.Accepts s`. -/
+theorem recombinationWord?_eq_some_iff {α : Type} {F : Type*} [Field F] [DecidableEq α]
+    {ops : FieldOps α} {toField : α → F} {q N : ℕ}
+    (h : ops.Lawful toField q) {w : WordMSP α} {P : MonotoneSpanProgram F (Fin N)}
+    (hw : RepresentsMSP ops toField w P) (coal : List ℕ) (s : Finset (Fin N))
+    (hcoal : ∀ i : Fin N, i.val ∈ coal ↔ i ∈ s) :
+    w.recombinationWord? ops coal = some (w.recombinationWord ops coal) ↔
+      (∀ i ∈ coal, i < N) ∧ P.Accepts s := by
+  classical
+  have hrec := toField_recombinationWord h hw coal s hcoal
+  have h01 : ops.norm ops.one ≠ ops.norm ops.zero := fun heq =>
+    one_ne_zero (h.toRing_one ▸ h.toRing_zero ▸ (h.norm_eq_iff _ _).1 heq)
+  have hcol (c : Fin (P.tailDim + 1)) :
+      toField (((List.range w.partyRows.length).filter fun i => decide (i ∈ coal)).foldl
+        (fun acc i => ops.add acc (ops.dot ((w.recombinationWord ops coal).getD i [])
+          ((w.partyRows.getD i []).map fun row => row.getD c.val ops.zero))) ops.zero) =
+        (∑ p : s, P.recombination s p.val ᵥ* P.matrix p.val) c := by
+    rw [hw.partyRows_length, Finset.sum_apply]
+    refine toRing_foldl_coal_eq_sum h.toRingLawful coal s hcoal _ _ fun p => ?_
+    have hmin : min ((w.recombinationWord ops coal).getD p.val.val []).length
+        ((w.partyRows.getD p.val.val []).map fun row => row.getD c.val ops.zero).length ≤
+          P.rowDim p.val := by
+      rw [(hrec.2 p.val).1, List.length_map, hw.rowDim_eq p.val, min_self]
+    rw [h.toRingLawful.toRing_dot _ _ hmin, Matrix.vecMul]
+    refine congrArg₂ dotProduct (funext fun r => (hrec.2 p.val).2 r) (funext fun r => ?_)
+    have hr : r.val < (w.partyRows.getD p.val.val []).length := (hw.rowDim_eq p.val).symm ▸ r.isLt
+    rw [List.getD_eq_getElem _ _ (by rw [List.length_map]; exact hr), List.getElem_map,
+      ← List.getD_eq_getElem _ [] hr, hw.entry_eq p.val r c]
+  have htarget (c : Fin (P.tailDim + 1)) :
+      toField (if c.val = 0 then ops.one else ops.zero) = P.target c := by
+    refine Fin.cases (by simp [MonotoneSpanProgram.target, h.toRing_one])
+      (fun c' => by simp [MonotoneSpanProgram.target, Fin.succ_ne_zero, h.toRing_zero]) c
+  have hcond :
+      (decide (ops.norm ops.one ≠ ops.norm ops.zero) &&
+        coal.all (fun i => decide (i < w.partyRows.length)) &&
+        (List.range (w.tailDim + 1)).all (fun c =>
+          decide (ops.norm (((List.range w.partyRows.length).filter
+              fun i => decide (i ∈ coal)).foldl
+            (fun acc i => ops.add acc (ops.dot ((w.recombinationWord ops coal).getD i [])
+              ((w.partyRows.getD i []).map fun row => row.getD c ops.zero))) ops.zero) =
+            ops.norm (if c = 0 then ops.one else ops.zero)))) = true ↔
+        (∀ i ∈ coal, i < N) ∧ P.Accepts s := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range, and_assoc]
+    rw [hw.partyRows_length, hw.tailDim_eq]
+    refine ⟨fun ⟨_, hlt, hall⟩ => ⟨hlt, (P.accepts_iff_exists_vecMul s).2
+        ⟨fun p => P.recombination s p.val, funext fun c => ?_⟩⟩,
+      fun ⟨hlt, hacc⟩ => ⟨h01, hlt, fun c hc => ?_⟩⟩
+    · rw [← hcol c, ← htarget c, ← h.norm_eq_iff, hw.partyRows_length]
+      exact hall c.val c.isLt
+    · rw [← hw.partyRows_length, h.norm_eq_iff, hcol ⟨c, hc⟩, htarget ⟨c, hc⟩,
+        P.sum_vecMul_recombination hacc]
+  dsimp only [recombinationWord?]
+  split_ifs with hv
+  · simpa only [true_iff] using hcond.1 hv
+  · simp only [false_iff]
+    exact fun hc => hv (hcond.2 hc)
+
+/-- Exact rejection characterization of `recombinationWord?` over any lawful `ops`:
+`w.recombinationWord? ops coal = none` iff `coal` has an out-of-range index or `¬ P.Accepts s`. -/
+theorem recombinationWord?_eq_none_iff {α : Type} {F : Type*} [Field F] [DecidableEq α]
+    {ops : FieldOps α} {toField : α → F} {q N : ℕ}
+    (h : ops.Lawful toField q) {w : WordMSP α} {P : MonotoneSpanProgram F (Fin N)}
+    (hw : RepresentsMSP ops toField w P) (coal : List ℕ) (s : Finset (Fin N))
+    (hcoal : ∀ i : Fin N, i.val ∈ coal ↔ i ∈ s) :
+    w.recombinationWord? ops coal = none ↔ (∃ i ∈ coal, N ≤ i) ∨ ¬ P.Accepts s := by
+  have hiff := recombinationWord?_eq_some_iff h hw coal s hcoal
+  dsimp only [recombinationWord?] at hiff ⊢
+  split_ifs at hiff ⊢
+  · simp only [false_iff, not_or, not_exists, not_and, not_le, not_not]
+    exact hiff.1 rfl
+  · simp only [false_iff] at hiff
+    simpa only [true_iff, not_and_or, not_forall, exists_prop, not_lt] using hiff
 
 /-- **Correctness of word-level `nullVector`**: `w.nullVectorWord ops coal` matches
 `P.nullVector s` entrywise. -/
@@ -399,6 +555,89 @@ theorem computableInPolyTime_recombinationWord_zmodBin {γ : Type} {encIn : γ �
     ComputableInPolyTime (fun x => (w x).recombinationWord (FieldOps.zmodBinOps (q x)) (coal x))
       encIn (encWordMatrix encNat) :=
   computableInPolyTime_recombinationWord FieldOps.zmodBinOps_isPolyTime hq hw hcoal
+
+/-- Uniform polynomial-time certificate for validated `WordMSP.recombinationWord?` over any
+`FieldOps.IsPolyTime`. -/
+theorem computableInPolyTime_recombinationWord? {π α γ : Type} {ops : π → FieldOps α}
+    {encπ : π ↪ List Bool} {encα : α ↪ List Bool} {encIn : γ ↪ List Bool} [DecidableEq α]
+    (h : FieldOps.IsPolyTime ops encπ encα)
+    {s : γ → π} {w : γ → WordMSP α} {coal : γ → List ℕ}
+    (hs : ComputableInPolyTime s encIn encπ)
+    (hw : ComputableInPolyTime w encIn (encWordMSP α encα))
+    (hcoal : ComputableInPolyTime coal encIn (encList encNat)) :
+    ComputableInPolyTime (fun x => (w x).recombinationWord? (ops (s x)) (coal x))
+      encIn (encOption (encWordMatrix encα)) := by
+  obtain ⟨B, hB, _, hadd_le, _, _⟩ := h.elemBound
+  let recomb (x : γ) := (w x).recombinationWord (ops (s x)) (coal x)
+  have hrecomb : ComputableInPolyTime recomb encIn (encList (encList encα)) :=
+    computableInPolyTime_recombinationWord h hs hw hcoal
+  let E := encProd encIn encUnary
+  let B' (p : γ × ℕ) := B (s p.1) + (encα (ops (s p.1)).zero).length
+  have hsE : ComputableInPolyTime (fun p : γ × ℕ => s p.1) E encπ := hs.comp (fst encIn encUnary)
+  let stepFn (p : γ × ℕ) (acc : α) (i : ℕ) : α := (ops (s p.1)).add acc
+    ((ops (s p.1)).dot ((recomb p.1).getD i [])
+      (((w p.1).partyRows.getD i []).map fun row => row.getD p.2 (ops (s p.1)).zero))
+  have hcolVec : ComputableInPolyTime (fun q : ((γ × ℕ) × α) × ℕ =>
+      ((w q.1.1.1).partyRows.getD q.2 []).map fun row => row.getD q.1.1.2 (ops (s q.1.1.1)).zero)
+      (encProd (encProd E encα) encUnary) (encList encα) :=
+    mapWithInput (by dsimp only [E]; realize_ppt) (listGetD_dyn (snd _ _)
+      ((snd encIn encUnary).comp ((fst _ _).comp ((fst _ _).comp (fst _ _))))
+      (h.zero (hsE.comp ((fst _ _).comp ((fst _ _).comp (fst _ _))))))
+  have hstep : ComputableInPolyTime (fun q : ((γ × ℕ) × α) × ℕ => stepFn q.1.1 q.1.2 q.2)
+      (encProd (encProd E encα) encUnary) encα :=
+    h.add (hsE.comp ((fst _ _).comp (fst _ _))) ((snd _ _).comp (fst _ _))
+      (h.dot (hsE.comp ((fst _ _).comp (fst _ _))) (listGetD_dyn
+        (hrecomb.comp ((fst encIn encUnary).comp ((fst E encα).comp (fst _ _))))
+        (snd _ _) (const [])) hcolVec)
+  let colSum (x : γ) (c : ℕ) : α :=
+    ((List.range (w x).partyRows.length).filter fun i => decide (i ∈ coal x)).foldl
+      (stepFn (x, c)) (ops (s x)).zero
+  have hcolSum : ComputableInPolyTime (fun p : γ × ℕ => colSum p.1 p.2) E encα :=
+    (foldlWith_spec (encA := encUnary) (encL := encList encUnary) (encB := encα) (par := id)
+      (list := fun p : γ × ℕ =>
+        (List.range (w p.1).partyRows.length).filter fun i => decide (i ∈ coal p.1))
+      (init := fun p : γ × ℕ => (ops (s p.1)).zero) (step := stepFn) id'
+      (by dsimp only [E]; realize_ppt) (h.zero hsE) hstep
+      (fun p _ acc => (encα acc).length ≤ B' p) (fun _ => Nat.le_add_left _ _)
+      (fun p _ _ _ _ _ => (hadd_le (s p.1) _ _).trans (Nat.le_add_right _ _))
+      (size := B') (by
+        have := hB.comp hsE.polyBounded_length
+        have := (h.zero hsE).polyBounded_length
+        growth_poly)
+      (fun _ _ _ _ hacc => hacc)).1
+  have hrhs : ComputableInPolyTime
+      (fun p : γ × ℕ => if p.2 = 0 then (ops (s p.1)).one else (ops (s p.1)).zero) E encα := by
+    simpa only [decide_eq_true_eq] using
+      ComputableInPolyTime.ite (decide_eq' (snd encIn encUnary) (const 0)) (h.one hsE) (h.zero hsE)
+  have h01 : ComputableInPolyTime
+      (fun x => decide ((ops (s x)).norm (ops (s x)).one ≠ (ops (s x)).norm (ops (s x)).zero))
+      encIn encBool :=
+    (bool_not.comp (decide_eq' (h.norm hs (h.one hs)) (h.norm hs (h.zero hs)))).of_enc_eq
+      fun x => by simp [encBool_apply]
+  have hlt := allWithInput (test := fun x i => decide (i < (w x).partyRows.length)) hcoal
+    (binary_lt.comp ((snd encIn encNat).prod (unary_to_binary.comp (by realize_ppt :
+      ComputableInPolyTime (fun p : γ × ℕ => (w p.1).partyRows.length)
+        (encProd encIn encNat) encUnary))))
+  have hall := allWithInput (test := fun x c => decide ((ops (s x)).norm (colSum x c) =
+      (ops (s x)).norm (if c = 0 then (ops (s x)).one else (ops (s x)).zero)))
+    (by realize_ppt :
+      ComputableInPolyTime (fun x => List.range ((w x).tailDim + 1)) encIn (encList encUnary))
+    (decide_eq' (h.norm hsE hcolSum) (h.norm hsE hrhs))
+  simpa only [recombinationWord?, colSum, stepFn, recomb, Function.comp_def] using
+    ComputableInPolyTime.ite ((h01.bool_and' hlt).bool_and' hall)
+      ((optionSome (encWordMatrix encα)).comp hrecomb) (const none)
+
+/-- Uniform binary polynomial-time certificate for `WordMSP.recombinationWord?`
+over `FieldOps.zmodBinOps`. -/
+@[fun_prop]
+theorem computableInPolyTime_recombinationWord?_zmodBin {γ : Type} {encIn : γ ↪ List Bool}
+    {q : γ → ℕ} {w : γ → WordMSP ℕ} {coal : γ → List ℕ}
+    (hq : ComputableInPolyTime q encIn encNat)
+    (hw : ComputableInPolyTime w encIn (encWordMSP ℕ encNat))
+    (hcoal : ComputableInPolyTime coal encIn (encList encNat)) :
+    ComputableInPolyTime (fun x => (w x).recombinationWord? (FieldOps.zmodBinOps (q x)) (coal x))
+      encIn (encOption (encWordMatrix encNat)) :=
+  computableInPolyTime_recombinationWord? FieldOps.zmodBinOps_isPolyTime hq hw hcoal
 
 /-- Uniform polynomial-time certificate for `WordMSP.nullVectorWord` over any
 `FieldOps.IsPolyTime`. -/

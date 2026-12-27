@@ -10,11 +10,6 @@ module
 public import CslibFrontier.Foundations.Combinatorics.HighDimExpander.Basic
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Group.Defs
-import Mathlib.Algebra.BigOperators.Ring.Finset
-import Mathlib.Algebra.Group.Basic
-import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Data.Finset.Card
-import Mathlib.Order.ConditionallyCompleteLattice.Basic
 import Mathlib.Tactic.Linarith
 
 /-!
@@ -48,9 +43,34 @@ All definitions work for an arbitrary group `Γ` (finite or infinite, abelian or
   nearest coboundary `g : α → Γ` attaining `coboundaryDist W φ`.
 * `Cslib.HighDimExpander.WeightedPureComplex.sum_edgeDefect_eq`,
   `sum_vertexStarDefect_eq`, `sum_vertexLinkDefect_eq`: marginal identities averaging to `wt(δφ)`.
+* `Cslib.HighDimExpander.WeightedPureComplex.complete_hasCoboundaryExpansion`: for `3 ≤ d ≤ |s|`
+  and any group `Γ`, the uniform complete complex `K_s^(d)` has `1`-coboundary expansion
+  `|s| / (|s| - 2)`.
+* `Cslib.HighDimExpander.WeightedPureComplex.complete_isCocycle_isCoboundary`: every `1`-cocycle
+  on `K_s^(d)` (`3 ≤ d ≤ |s|`) is a `1`-coboundary.
+
+## Conventions and scope
+
+`cochainDist` uses the **discrete (0-1) edge Hamming distance** `μ_2({e : φ₁(e) ≠ φ₂(e)})`,
+matching [DinurMeshulam2019] and [DiksteinDinur2024] (Section 2.1). This differs from the
+normalized permutation Hamming metric on `Sym(n)` used in [ChapmanLubotzky2024I] (Section 5.2,
+footnote 20). Only `1`-cochains (`k = 1`) are formalized here; higher-degree abelian cochains
+(`k ≥ 2`) are outside this module's scope.
+
+## References
+
+* [ChapmanLubotzky2024I]: M. Chapman and A. Lubotzky, *Stability of Homomorphisms, Coverings and
+  Cocycles I: Equivalence* (arXiv:2310.17474v2), Section 5.2 footnote 20.
+* [ChapmanLubotzky2024II]: M. Chapman and A. Lubotzky, *Stability of Homomorphisms, Coverings and
+  Cocycles II: Examples, Applications and Open problems* (arXiv:2311.06706v3), Section 3.1 and
+  Thm. 1.6.
+* [DiksteinDinur2024]: Y. Dikstein and I. Dinur, *Coboundary and cosystolic expansion without
+  dependence on dimension or degree* (arXiv:2304.01608v3), Section 2.1.
+* [DinurMeshulam2019]: I. Dinur and R. Meshulam, *Near Coverings and Cosystolic Expansion*
+  (arXiv:1909.08507v1), discrete-metric non-abelian `1`-cochains.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.HighDimExpander
 
@@ -129,17 +149,28 @@ theorem val_eq_iff_swap {φ₁ φ₂ : Cochain1 X Γ} {u v : α}
   rw [φ₁.inv_symm he, φ₂.inv_symm he, inv_inj]
 
 /-- The `1`-coboundary `δ_X g ∈ C¹(X; Γ)` defined by `(δ_X g)(u, v) = g(u)⁻¹ * g(v)`. -/
-def coboundary (X : PureComplex α d) (g : α → Γ) : Cochain1 X Γ where
+@[expose] def coboundary (X : PureComplex α d) (g : α → Γ) : Cochain1 X Γ where
   val u v := (g u)⁻¹ * g v
   inv_symm _ := by simp only [mul_inv_rev, inv_inv]
 
+/-- Value of a coboundary `δ_X g` on an oriented pair `(u, v)`. -/
+@[simp, scoped grind =]
+theorem coboundary_val (X : PureComplex α d) (g : α → Γ) (u v : α) :
+    (coboundary X g).val u v = (g u)⁻¹ * g v := rfl
+
 /-- The trivial `1`-cochain assigning `1` to every oriented edge. -/
-def trivial (X : PureComplex α d) : Cochain1 X Γ :=
+@[expose] def trivial (X : PureComplex α d) : Cochain1 X Γ :=
   coboundary X (fun _ => 1)
+
+/-- Value of `Cochain1.trivial` on an oriented pair `(u, v)`. -/
+@[simp, scoped grind =]
+theorem trivial_val (X : PureComplex α d) (u v : α) :
+    (trivial X (Γ := Γ)).val u v = 1 := by
+  simp only [trivial, coboundary_val, inv_one, mul_one]
 
 /-- `IsFlatTriangle φ t` means `φ(u, v) * φ(v, w) * φ(w, u) = 1` for every presentation
 `t = {u, v, w}` of a triangle `t ∈ X.level 3`. -/
-def IsFlatTriangle (φ : Cochain1 X Γ) (t : Finset α) : Prop :=
+@[expose] def IsFlatTriangle (φ : Cochain1 X Γ) (t : Finset α) : Prop :=
   ∀ u v w : α, t = {u, v, w} → u ≠ v → v ≠ w → u ≠ w →
     φ.val u v * φ.val v w * φ.val w u = 1
 
@@ -177,11 +208,11 @@ theorem isFlatTriangle_iff_triple (φ : Cochain1 X Γ) {u v w : α}
   exact ⟨fun h => h u v w rfl huv hvw huw, φ.isFlatTriangle_of_triple ht⟩
 
 /-- Predicate for `1`-cocycles (`Z¹(X; Γ)`): all triangles of `X` are flat. -/
-def IsCocycle (φ : Cochain1 X Γ) : Prop :=
+@[expose] def IsCocycle (φ : Cochain1 X Γ) : Prop :=
   ∀ t ∈ X.level 3, φ.IsFlatTriangle t
 
 /-- Predicate for `1`-coboundaries (`B¹(X; Γ)`): agrees on all edges with some `δ_X g`. -/
-def IsCoboundary (φ : Cochain1 X Γ) : Prop :=
+@[expose] def IsCoboundary (φ : Cochain1 X Γ) : Prop :=
   ∃ g : α → Γ, ∀ {u v : α}, ({u, v} : Finset α) ∈ X.level 2 → φ.val u v = (g u)⁻¹ * g v
 
 /-- Equivalence between left-inverse coboundary `g(u)⁻¹ * g(v)` and right-inverse
@@ -208,15 +239,20 @@ theorem isCoboundary_isCocycle {φ : Cochain1 X Γ} (h : φ.IsCoboundary) : φ.I
     _ = 1 := by simp only [mul_inv_cancel, mul_one, inv_mul_cancel]
 
 /-- Restrict a `1`-cochain `φ` on `X` to the link complex `X.link r τ hτ`. -/
-def restrictLink (φ : Cochain1 X Γ) {r : ℕ} {τ : Finset α} (hτ : τ ∈ X.level r) :
+@[expose] def restrictLink (φ : Cochain1 X Γ) {r : ℕ} {τ : Finset α} (hτ : τ ∈ X.level r) :
     Cochain1 (X.link r τ hτ) Γ where
   val := φ.val
   inv_symm he := φ.inv_symm (X.linkLevel_subset_level τ 2 he)
 
+/-- Restriction to a link preserves oriented edge values. -/
+@[simp, scoped grind =]
+theorem restrictLink_val (φ : Cochain1 X Γ) {r : ℕ} {τ : Finset α} (hτ : τ ∈ X.level r)
+    (u v : α) : (φ.restrictLink hτ).val u v = φ.val u v := rfl
+
+open Classical in
 /-- Unoriented disagreement set between two `1`-cochains. -/
-noncomputable def diffEdges (φ₁ φ₂ : Cochain1 X Γ) : Finset (Finset α) := by
-  classical
-  exact X.level 2 |>.filter fun e => ∃ u v, e = {u, v} ∧ φ₁.val u v ≠ φ₂.val u v
+@[expose] noncomputable def diffEdges (φ₁ φ₂ : Cochain1 X Γ) : Finset (Finset α) :=
+  X.level 2 |>.filter fun e => ∃ u v, e = {u, v} ∧ φ₁.val u v ≠ φ₂.val u v
 
 /-- Membership characterization for `diffEdges` independent of orientation. -/
 theorem mem_diffEdges_pair {φ₁ φ₂ : Cochain1 X Γ} {u v : α}
@@ -238,12 +274,13 @@ theorem mem_diffEdges_pair {φ₁ φ₂ : Cochain1 X Γ} {u v : α}
   · intro hne
     exact ⟨he, u, v, rfl, hne⟩
 
+open Classical in
 /-- `Finset` of bad (non-flat) triangles of `φ` in `X.level 3`. -/
-noncomputable def badTriangles (φ : Cochain1 X Γ) : Finset (Finset α) := by
-  classical
-  exact (X.level 3).filter (fun t => ¬ φ.IsFlatTriangle t)
+@[expose] noncomputable def badTriangles (φ : Cochain1 X Γ) : Finset (Finset α) :=
+  (X.level 3).filter (fun t => ¬ φ.IsFlatTriangle t)
 
 /-- A triangle `t ∈ X.level 3` lies in `badTriangles φ` iff `¬ φ.IsFlatTriangle t`. -/
+@[simp, scoped grind =]
 theorem mem_badTriangles {φ : Cochain1 X Γ} {t : Finset α} :
     t ∈ φ.badTriangles ↔ t ∈ X.level 3 ∧ ¬ φ.IsFlatTriangle t := by
   classical
@@ -268,7 +305,7 @@ theorem mem_badTriangles_insert_iff (φ : Cochain1 X Γ) {v u w : α}
       using h1
 
 /-- Replacing the edge `(u, w)` with `γ` preserves antisymmetry. -/
-def flipEdge (φ : Cochain1 X Γ) (u w : α) (huw : u ≠ w) (γ : Γ) : Cochain1 X Γ where
+@[expose] def flipEdge (φ : Cochain1 X Γ) (u w : α) (huw : u ≠ w) (γ : Γ) : Cochain1 X Γ where
   val a b :=
     if a = u ∧ b = w then γ
     else if a = w ∧ b = u then γ⁻¹
@@ -284,7 +321,7 @@ def flipEdge (φ : Cochain1 X Γ) (u w : α) (huw : u ≠ w) (γ : Γ) : Cochain
         exact φ.inv_symm hab
 
 /-- Replacing all edges incident to vertex `v` by `g' : α → Γ` (`φ'(v, u) = g' u`). -/
-def updateStar (φ : Cochain1 X Γ) (v : α) (g' : α → Γ) : Cochain1 X Γ where
+@[expose] def updateStar (φ : Cochain1 X Γ) (v : α) (g' : α → Γ) : Cochain1 X Γ where
   val a b :=
     if a = v ∧ b ≠ v then g' b
     else if b = v ∧ a ≠ v then (g' a)⁻¹
@@ -319,12 +356,12 @@ namespace WeightedPureComplex
 variable {α : Type*} [DecidableEq α] {d : ℕ} {Γ : Type*} [Group Γ]
 
 /-- Edge Hamming distance `dist_X(φ₁, φ₂) = μ_2({e ∈ X(2) : φ₁(e) ≠ φ₂(e)})`. -/
-noncomputable def cochainDist (W : WeightedPureComplex α d)
+@[expose] noncomputable def cochainDist (W : WeightedPureComplex α d)
     (φ₁ φ₂ : Cochain1 W.complex Γ) : ℝ :=
   ∑ e ∈ φ₁.diffEdges φ₂, W.weight 2 e
 
 /-- Total defect weight `wt_X(δφ) = μ_3(badTriangles φ)`. -/
-noncomputable def defectWeight (W : WeightedPureComplex α d)
+@[expose] noncomputable def defectWeight (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) : ℝ :=
   ∑ t ∈ φ.badTriangles, W.weight 3 t
 
@@ -366,6 +403,7 @@ theorem cochainDist_comm (W : WeightedPureComplex α d) (φ₁ φ₂ : Cochain1 
   ext e; simp only [Cochain1.diffEdges, mem_filter, ne_comm]
 
 /-- `cochainDist φ φ = 0`. -/
+@[simp, scoped grind =]
 theorem cochainDist_self (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ) :
     W.cochainDist φ φ = 0 := by
   classical
@@ -476,9 +514,15 @@ theorem coboundaryDist_le_one (W : WeightedPureComplex α d) (hd : 2 ≤ d)
 
 /-- Non-abelian `1`-coboundary expansion at least `β`: `β * dist(φ, B¹) ≤ wt(δφ)` for all
 `φ ∈ C¹(X; Γ)`. Equivalent to `inf_{φ ∉ B¹} wt(δφ) / dist(φ, B¹) ≥ β`. -/
-def HasCoboundaryExpansion (W : WeightedPureComplex α d) (Γ : Type*) [Group Γ]
+@[expose] def HasCoboundaryExpansion (W : WeightedPureComplex α d) (Γ : Type*) [Group Γ]
     (β : ℝ) : Prop :=
   ∀ φ : Cochain1 W.complex Γ, β * W.coboundaryDist φ ≤ W.defectWeight φ
+
+/-- Monotonicity of `HasCoboundaryExpansion` in the expansion constant `β`. -/
+theorem HasCoboundaryExpansion.mono {W : WeightedPureComplex α d} {β₁ β₂ : ℝ}
+    (h : W.HasCoboundaryExpansion Γ β₂) (hle : β₁ ≤ β₂) :
+    W.HasCoboundaryExpansion Γ β₁ := fun φ =>
+  (mul_le_mul_of_nonneg_right hle (W.coboundaryDist_nonneg φ)).trans (h φ)
 
 /-- Quotient equivalence for `HasCoboundaryExpansion`. -/
 theorem hasCoboundaryExpansion_iff_ratio (W : WeightedPureComplex α d) (Γ : Type*) [Group Γ]
@@ -503,20 +547,20 @@ theorem hasCoboundaryExpansion_iff_ratio (W : WeightedPureComplex α d) (Γ : Ty
 
 /-- Local triangle defect rate `ρ_φ(e) = Pr_{z ∼ μ_{e,1}}[e ∪ {z} ∈ T_bad(φ)]` around an edge
 `e ∈ X.level 2`. -/
-noncomputable def edgeDefect (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ)
+@[expose] noncomputable def edgeDefect (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ)
     (e : Finset α) : ℝ :=
   ∑ z ∈ W.complex.linkLevel e 1,
     W.condWeight 2 e 1 z * (if e ∪ z ∈ φ.badTriangles then (1 : ℝ) else 0)
 
 /-- Vertex-star defect rate `μ_v(φ) = Pr_{e ∼ μ_{{v}, 2}}[{v} ∪ e ∈ T_bad(φ)]`. -/
-noncomputable def vertexStarDefect (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ)
-    (v : α) : ℝ :=
+@[expose] noncomputable def vertexStarDefect (W : WeightedPureComplex α d)
+    (φ : Cochain1 W.complex Γ) (v : α) : ℝ :=
   ∑ e ∈ W.complex.linkLevel {v} 2,
     W.condWeight 1 {v} 2 e * (if {v} ∪ e ∈ φ.badTriangles then (1 : ℝ) else 0)
 
 /-- Vertex-link defect rate `ν_v(φ) = Pr_{t ∼ μ_{{v}, 3}}[t ∈ T_bad(φ)]`. -/
-noncomputable def vertexLinkDefect (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ)
-    (v : α) : ℝ :=
+@[expose] noncomputable def vertexLinkDefect (W : WeightedPureComplex α d)
+    (φ : Cochain1 W.complex Γ) (v : α) : ℝ :=
   ∑ t ∈ W.complex.linkLevel {v} 3,
     W.condWeight 1 {v} 3 t * (if t ∈ φ.badTriangles then (1 : ℝ) else 0)
 
@@ -582,19 +626,27 @@ theorem sum_vertexLinkDefect_eq (W : WeightedPureComplex α d) (hd : 4 ≤ d)
   rw [W.sum_marginal_link (r := 1) (t := 3) hd
     (fun t => if t ∈ φ.badTriangles then (1 : ℝ) else 0), ← W.defectWeight_eq_sum_ind φ]
 
+/-- Average of `vertexStarDefect` over `X.verts` equals `defectWeight W φ`. -/
+theorem sum_verts_vertexStarDefect_eq (W : WeightedPureComplex α d) (φ : Cochain1 W.complex Γ) :
+    ∑ v ∈ W.complex.verts, W.weight 1 {v} * W.vertexStarDefect φ v = W.defectWeight φ :=
+  (W.complex.sum_verts_eq_sum_level_one (fun s => W.weight 1 s *
+    ∑ e ∈ W.complex.linkLevel s 2,
+      W.condWeight 1 s 2 e * (if s ∪ e ∈ φ.badTriangles then (1 : ℝ) else 0))).trans
+    (W.sum_vertexStarDefect_eq φ)
+
 private theorem sum_condWeight_ind_eq_link_sum (W : WeightedPureComplex α d) {k : ℕ}
-    (hk : 1 + k ≤ d) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
+    {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1)
     (P : Finset α → Prop) [DecidablePred P] (S : Finset (Finset α))
     (hset : S = (W.complex.linkLevel {v} k).filter P) :
     ∑ x ∈ W.complex.linkLevel {v} k, W.condWeight 1 {v} k x * (if P x then (1 : ℝ) else 0) =
       ∑ x ∈ S, (W.link 1 {v} hv).weight k x := by
   rw [hset, sum_filter]
   refine sum_congr rfl fun x _ => ?_
-  rw [W.link_weight_eq hv hk]
+  rw [W.link_weight_eq hv]
   split_ifs <;> simp
 
 /-- Link identity: `μ_v(φ) = dist_{X_v}(φ|_{X_v}, δ_{X_v}(φ(v, ·)))`. -/
-theorem vertexStarDefect_eq_link_cochainDist (W : WeightedPureComplex α d) (hd : 3 ≤ d)
+theorem vertexStarDefect_eq_link_cochainDist (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1) :
     W.vertexStarDefect φ v =
       (W.link 1 {v} hv).cochainDist (φ.restrictLink hv)
@@ -628,11 +680,11 @@ theorem vertexStarDefect_eq_link_cochainDist (W : WeightedPureComplex α d) (hd 
       have hR : e ∉ (W.complex.linkLevel {v} 2).filter
           (fun e => {v} ∪ e ∈ φ.badTriangles) := fun hm => he (mem_filter.mp hm).1
       simp only [hL, hR]
-  exact W.sum_condWeight_ind_eq_link_sum (k := 2) hd hv
+  exact W.sum_condWeight_ind_eq_link_sum (k := 2) hv
     (fun e => {v} ∪ e ∈ φ.badTriangles) _ hset
 
 /-- Link identity: `ν_v(φ) = wt_{X_v}(δ(φ|_{X_v}))`. -/
-theorem vertexLinkDefect_eq_link_defectWeight (W : WeightedPureComplex α d) (hd : 4 ≤ d)
+theorem vertexLinkDefect_eq_link_defectWeight (W : WeightedPureComplex α d)
     (φ : Cochain1 W.complex Γ) {v : α} (hv : ({v} : Finset α) ∈ W.complex.level 1) :
     W.vertexLinkDefect φ v = (W.link 1 {v} hv).defectWeight (φ.restrictLink hv) := by
   unfold vertexLinkDefect defectWeight
@@ -645,8 +697,133 @@ theorem vertexLinkDefect_eq_link_defectWeight (W : WeightedPureComplex α d) (hd
     constructor
     · rintro ⟨ht, hnf⟩; exact ⟨ht, W.complex.linkLevel_subset_level _ 3 ht, hnf⟩
     · rintro ⟨ht, _, hnf⟩; exact ⟨ht, hnf⟩
-  exact W.sum_condWeight_ind_eq_link_sum (k := 3) hd hv
+  exact W.sum_condWeight_ind_eq_link_sum (k := 3) hv
     (fun t => t ∈ φ.badTriangles) _ hset
+
+section CompleteComplexCoboundary
+
+/-- On a complete complex (`3 ≤ d ≤ |s|`), the cone coboundary `g_v(u) = φ(v, u)` (`g_v(v) = 1`)
+disagrees with `φ` on precisely the link edges `e ∈ X_{v}(2)` whose cone `{v} ∪ e` is bad. -/
+private theorem complete_cone_diffEdges (s : Finset α) {d : ℕ} (hd3 : 3 ≤ d) (hd : d ≤ s.card)
+    (φ : Cochain1 (PureComplex.complete s d hd) Γ) {v : α} (hv : v ∈ s) :
+    let X := PureComplex.complete s d hd
+    let g : α → Γ := fun u => if u = v then 1 else φ.val v u
+    φ.diffEdges (Cochain1.coboundary X g) =
+      (X.linkLevel {v} 2).filter (fun e => {v} ∪ e ∈ φ.badTriangles) := by
+  intro X g
+  have hvL : ({v} : Finset α) ∈ X.level 1 :=
+    (PureComplex.complete_level s hd (by omega : 1 ≤ d)).symm ▸
+      mem_powersetCard.mpr ⟨singleton_subset_iff.mpr hv, card_singleton v⟩
+  ext e
+  by_cases he : e ∈ X.level 2
+  · obtain ⟨u, w, huw, rfl⟩ := card_eq_two.mp (PureComplex.mem_level.mp he).2
+    have heS : ({u, w} : Finset α) ⊆ s :=
+      ((PureComplex.mem_complete_faces s hd).mp (PureComplex.mem_level.mp he).1).1
+    rw [Cochain1.mem_diffEdges_pair he, mem_filter, PureComplex.complete_linkLevel s hd hvL hd3]
+    by_cases hvm : v ∈ ({u, w} : Finset α)
+    · have hnot : ({u, w} : Finset α) ∉ (s \ {v}).powersetCard 2 := fun h =>
+        (mem_sdiff.mp ((mem_powersetCard.mp h).1 hvm)).2 (mem_singleton_self v)
+      rcases mem_insert.mp hvm with rfl | hvw
+      · simp [g, huw.symm, hnot]
+      · obtain rfl := mem_singleton.mp hvw
+        simp [g, huw, hnot, ← φ.inv_symm (pair_comm u v ▸ he)]
+    · have hmem : ({u, w} : Finset α) ∈ (s \ {v}).powersetCard 2 :=
+        mem_powersetCard.mpr
+          ⟨subset_sdiff.mpr ⟨heS, disjoint_singleton_right.mpr hvm⟩, card_pair huw⟩
+      have hvuw : ({v, u, w} : Finset α) ∈ X.level 3 :=
+        (PureComplex.complete_level s hd hd3).symm ▸ mem_powersetCard.mpr
+          ⟨insert_subset hv heS, by rw [card_insert_of_notMem hvm, card_pair huw]⟩
+      have huv : u ≠ v := fun h => hvm (h ▸ mem_insert_self u {w})
+      have hwv : w ≠ v := fun h => hvm (h ▸ mem_insert_of_mem (mem_singleton_self w))
+      simp only [g, Cochain1.coboundary_val, huv, hwv, ↓reduceIte, hmem, true_and, singleton_union]
+      exact (φ.mem_badTriangles_insert_iff hvuw).symm
+  · exact iff_of_false (by intro hm; classical exact he (mem_filter.mp hm).1)
+      fun hm => he (X.linkLevel_subset_level {v} 2 (mem_filter.mp hm).1)
+
+/-- Cone-potential edge distance on a uniform complete complex equals
+`((|s| - 2) / |s|) * vertexStarDefect φ v`. -/
+private theorem complete_cone_cochainDist (s : Finset α) {d : ℕ} (hd3 : 3 ≤ d) (hd : d ≤ s.card)
+    (φ : Cochain1 (PureComplex.complete s d hd) Γ) {v : α} (hv : v ∈ s) :
+    let X := PureComplex.complete s d hd
+    let W := WeightedPureComplex.uniform X
+    let g : α → Γ := fun u => if u = v then 1 else φ.val v u
+    W.cochainDist φ (Cochain1.coboundary X g) =
+      (((s.card - 2 : ℕ) : ℝ) / (s.card : ℝ)) * W.vertexStarDefect φ v := by
+  intro X W g
+  have hvL : ({v} : Finset α) ∈ X.level 1 :=
+    (PureComplex.complete_level s hd (by omega : 1 ≤ d)).symm ▸
+      mem_powersetCard.mpr ⟨singleton_subset_iff.mpr hv, card_singleton v⟩
+  have hlink2 : X.linkLevel {v} 2 = (s \ {v}).powersetCard 2 :=
+    PureComplex.complete_linkLevel s hd hvL hd3
+  have hratio : (s.card.choose 2 : ℝ)⁻¹ =
+      (((s.card - 2 : ℕ) : ℝ) / (s.card : ℝ)) * ((s.card - 1).choose 2 : ℝ)⁻¹ := by
+    have hch :=
+      choose_mul_choose_real (d := s.card) (m := s.card - 1) (r := 2) (by omega) (by omega)
+    rw [show s.card - 1 - 2 = s.card - 2 - 1 by omega,
+      Nat.choose_symm_of_eq_add (show s.card = (s.card - 1) + 1 by omega),
+      Nat.choose_symm_of_eq_add (show s.card - 2 = (s.card - 2 - 1) + 1 by omega),
+      Nat.choose_one_right, Nat.choose_one_right] at hch
+    have h1 : (s.card : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+    have h2 : (s.card.choose 2 : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
+    have h3 : ((s.card - 1).choose 2 : ℝ) ≠ 0 :=
+      Nat.cast_ne_zero.mpr (Nat.choose_pos (by omega)).ne'
+    field_simp; linarith
+  change ∑ e ∈ φ.diffEdges (Cochain1.coboundary X g), W.weight 2 e =
+    (((s.card - 2 : ℕ) : ℝ) / (s.card : ℝ)) * ∑ e ∈ X.linkLevel {v} 2,
+      W.condWeight 1 {v} 2 e * (if {v} ∪ e ∈ φ.badTriangles then (1 : ℝ) else 0)
+  rw [complete_cone_diffEdges s hd3 hd φ hv, sum_filter, mul_sum]
+  refine sum_congr rfl fun e he => ?_
+  rw [uniform_complete_weight s hd (by omega : 2 ≤ d)
+      ((PureComplex.complete_level s hd (by omega : 2 ≤ d)) ▸ X.linkLevel_subset_level {v} 2 he),
+    uniform_complete_condWeight s hd hd3 (mem_powersetCard.mpr ⟨singleton_subset_iff.mpr hv,
+      card_singleton v⟩) (hlink2 ▸ he), hratio]
+  split_ifs <;> ring
+
+/-- **Complete complexes are `1`-coboundary expanders for every group `Γ`:**
+for `3 ≤ d ≤ |s|`, the uniform `d`-uniform complete complex on `s` has non-abelian `1`-coboundary
+expansion at least `|s| / (|s| - 2) > 1`. -/
+theorem complete_hasCoboundaryExpansion (s : Finset α) {d : ℕ} (hd3 : 3 ≤ d) (hd : d ≤ s.card)
+    (Γ : Type*) [Group Γ] :
+    (WeightedPureComplex.uniform (PureComplex.complete s d hd)).HasCoboundaryExpansion Γ
+      ((s.card : ℝ) / ((s.card - 2 : ℕ) : ℝ)) := by
+  let X := PureComplex.complete s d hd
+  let W := WeightedPureComplex.uniform X
+  intro φ
+  have havg : W.coboundaryDist φ ≤ (((s.card - 2 : ℕ) : ℝ) / (s.card : ℝ)) * W.defectWeight φ := by
+    calc W.coboundaryDist φ
+        = ∑ v ∈ W.complex.verts, W.weight 1 {v} * W.coboundaryDist φ := by
+            rw [← sum_mul, W.complex.sum_verts_eq_sum_level_one (W.weight 1),
+              W.sum_weight_eq_one (by omega : 1 ≤ d), one_mul]
+      _ ≤ ∑ v ∈ W.complex.verts, W.weight 1 {v} *
+            ((((s.card - 2 : ℕ) : ℝ) / (s.card : ℝ)) * W.vertexStarDefect φ v) :=
+          sum_le_sum fun v hv => mul_le_mul_of_nonneg_left
+            ((W.coboundaryDist_le φ (fun u => if u = v then 1 else φ.val v u)).trans_eq
+              (complete_cone_cochainDist s hd3 hd φ
+                (PureComplex.complete_verts s (by omega) hd ▸ hv)))
+            (W.weight_nonneg 1 {v})
+      _ = (((s.card - 2 : ℕ) : ℝ) / (s.card : ℝ)) * W.defectWeight φ := by
+          rw [← W.sum_verts_vertexStarDefect_eq φ, mul_sum]
+          exact sum_congr rfl fun _ _ => by ring
+  have h1 : (0 : ℝ) < (s.card : ℝ) := Nat.cast_pos.mpr (by omega)
+  have h2 : (0 : ℝ) < ((s.card - 2 : ℕ) : ℝ) := Nat.cast_pos.mpr (by omega)
+  have hmul := mul_le_mul_of_nonneg_left havg (div_pos h1 h2).le
+  rwa [← mul_assoc, div_mul_div_cancel₀ h2.ne', div_self h1.ne', one_mul] at hmul
+
+/-- Every `1`-cocycle on a complete complex `PureComplex.complete s d hd` (`3 ≤ d ≤ |s|`) is a
+`1`-coboundary for any group `Γ`. -/
+theorem complete_isCocycle_isCoboundary (s : Finset α) {d : ℕ} (hd3 : 3 ≤ d) (hd : d ≤ s.card)
+    {φ : Cochain1 (PureComplex.complete s d hd) Γ} (hcoc : φ.IsCocycle) :
+    φ.IsCoboundary := by
+  let W := WeightedPureComplex.uniform (PureComplex.complete s d hd)
+  have hbd := complete_hasCoboundaryExpansion s hd3 hd Γ φ
+  rw [(W.defectWeight_eq_zero_iff φ).mpr hcoc] at hbd
+  have hpos : (0 : ℝ) < (s.card : ℝ) / ((s.card - 2 : ℕ) : ℝ) :=
+    div_pos (Nat.cast_pos.mpr (by omega)) (Nat.cast_pos.mpr (by omega))
+  have h0 : W.coboundaryDist φ = 0 :=
+    le_antisymm (nonpos_of_mul_nonpos_right hbd hpos) (W.coboundaryDist_nonneg φ)
+  exact (W.coboundaryDist_eq_zero_iff φ).mp h0
+
+end CompleteComplexCoboundary
 
 end WeightedPureComplex
 

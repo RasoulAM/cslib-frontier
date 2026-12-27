@@ -11,6 +11,8 @@ public import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
 public import CslibFrontier.Crypto.Computational.AggregateMAC.Scheme
 public import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.EraseDupsBy
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Data.BitString.List.Injectivity
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
@@ -22,6 +24,7 @@ import CslibFrontier.Probability.Product.Resample
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizeOraclePPT
+import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -1117,15 +1120,9 @@ theorem aggMac_dup_forgery_succProbability (family : List Bool → List Bool →
               key))
           (pure ⟨[msg, msg], List.replicate msg.length false⟩)).run []
         pure (aggMacVerifyWord family n key attempt))) = 0 := by
-  refine ⟨by simp [hasOddFreshEntry], ?_⟩
-  simp only [OracleComp.interpret_pure, StateT.run_pure, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.pure_bind, BitString.eval_sampleList]
-  have hfalse : ∀ key : List Bool,
-      aggMacVerifyWord family n key ⟨[msg, msg], List.replicate msg.length false⟩ = false := by
-    intro key
-    simp [aggMacVerifyWord, aggMacVerifyWith]
-  simp_rw [hfalse, PMF.bind_const]
-  simp [Game.succProbability]
+  refine ⟨by simp [hasOddFreshEntry], Game.succProbability_eq_zero_of_support fun b hb => ?_⟩
+  supp_cases hb [OracleComp.interpret_pure, StateT.run_pure]
+  simp [aggMacVerifyWord, aggMacVerifyWith]
 
 /-- Querying `m₁` alone and outputting `[m₁, m₂, m₂]` with `m₁`'s tag is rejected both by
 `hasOddFreshEntry [m₁] [m₁, m₂, m₂]` (`= false`) and by `aggMacVerifyWord`'s `Nodup` check
@@ -1145,16 +1142,10 @@ theorem aggMac_xor_cancel_forgery (family : List Bool → List Bool → List Boo
     by_cases h : m₂ = m₁
     · subst h; simp [hasOddFreshEntry]
     · simp [hasOddFreshEntry, h, Ne.symm h]
-  refine ⟨hfresh, ?_⟩
-  simp only [OracleComp.interpret_bind, ProbOracleComp.interpret_query,
-    OracleComp.interpret_pure, StateT.run_bind, StateT.run_pure, ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind, BitString.eval_sampleList]
-  have hfalse : ∀ (key t₁ : List Bool),
-      aggMacVerifyWord family n key ⟨[m₁, m₂, m₂], t₁⟩ = false := by
-    intro key t₁
-    simp [aggMacVerifyWord, aggMacVerifyWith]
-  simp_rw [hfalse, PMF.bind_const]
-  simp [Game.succProbability]
+  refine ⟨hfresh, Game.succProbability_eq_zero_of_support fun b hb => ?_⟩
+  supp_cases hb [OracleComp.interpret_bind, ProbOracleComp.interpret_query,
+    OracleComp.interpret_pure, StateT.run_bind, StateT.run_pure]
+  simp [aggMacVerifyWord, aggMacVerifyWith]
 
 /-- Querying distinct `n`-bit messages `m₁ ≠ m₂` individually lets any forger assemble a valid
 aggregate MAC for the duplicate-free batch `[m₁, m₂]` with probability `1` (`0 < n` follows from
@@ -1179,39 +1170,24 @@ theorem aggMac_subset_xor_forgery (family : List Bool → List Bool → List Boo
   have hn : 0 < n := Nat.pos_of_ne_zero fun h0 => hne <|
     (List.length_eq_zero_iff.mp (hm₁.trans h0)).trans
       (List.length_eq_zero_iff.mp (hm₂.trans h0)).symm
-  refine ⟨by simp [hasOddFreshEntry], ?_⟩
+  refine ⟨by simp [hasOddFreshEntry], Game.succProbability_eq_one_of_support fun b hb => ?_⟩
   simp only [OracleComp.interpret_bind, ProbOracleComp.interpret_query,
-    OracleComp.interpret_pure, StateT.run_bind, StateT.run_pure]
-  dsimp only [StateT.run, macSigningOracleOn, macChannelSigningOracleOn]
-  simp only [beq_iff_eq.mpr hm₁, beq_iff_eq.mpr hm₂, ↓reduceIte, pure_bind,
-    ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList]
-  have hnodup : [m₁, m₂].Nodup := by simp [hne]
-  have hconst : ((BitString.uniformList n).bind fun key =>
-      PMF.pure (aggMacVerifyWord family n key
-        ⟨[m₁, m₂],
-          Cslib.BitString.listXor n [prfOracle family n key m₁, prfOracle family n key m₂]⟩)) =
-      PMF.pure true :=
-    (PMF.bind_congr_on_support _ _ _ fun key hkey => congrArg PMF.pure <|
-      aggMacVerifyWord_combine_tags hn (BitString.length_of_mem_support_uniformList hkey)
-        (List.cons_ne_nil _ _) hnodup fun m hm => by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-          rcases hm with rfl | rfl <;> assumption).trans (PMF.bind_const _ _)
-  rw [hconst]
-  simp [Game.succProbability]
+    OracleComp.interpret_pure, StateT.run_bind, StateT.run_pure] at hb
+  dsimp only [StateT.run, macSigningOracleOn, macChannelSigningOracleOn] at hb
+  supp_cases hb [beq_iff_eq.mpr hm₁, beq_iff_eq.mpr hm₂, ↓reduceIte,
+    BitString.eval_sampleList] with ⟨key, hkey, rfl⟩
+  exact aggMacVerifyWord_combine_tags hn (BitString.length_of_mem_support_uniformList hkey)
+    (List.cons_ne_nil _ _) (by simp [hne]) fun m hm => by
+      rcases List.mem_pair.mp hm with rfl | rfl <;> assumption
 
 /-- At degenerate tag width `n = 0`, `aggMacVerifyWord` rejects every candidate forgery, so
 `aggMacEufCmaGame` has exact success probability `0` for every function family and forger. -/
 theorem aggMac_zero_width_boundary (family : List Bool → List Bool → List Bool)
     (adversary : AggMacForger) :
     Game.succProbability (ProbComp.eval (aggMacEufCmaGame family adversary 0)) = 0 := by
-  have hfalse : ∀ (key : List Bool) (attempt : AggMacForgery (List Bool)),
-      aggMacVerifyWord family 0 key attempt = false := by
-    intro key attempt
-    simp [aggMacVerifyWord, aggMacVerifyWith]
-  have hev : ProbComp.eval (aggMacEufCmaGame family adversary 0) = PMF.pure false := by
-    simp only [aggMacEufCmaGame, ProbComp.eval_bind, ProbComp.eval_pure]
-    simp_rw [hfalse, Bool.false_and, PMF.bind_const]
-  simp [hev, Game.succProbability]
+  refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+  supp_cases hb [aggMacEufCmaGame]
+  simp [aggMacVerifyWord, aggMacVerifyWith]
 
 private theorem listXor_singleton_zero (n : ℕ) :
     Cslib.BitString.listXor n [List.replicate n false] = List.replicate n false := by
@@ -1245,26 +1221,16 @@ private theorem not_negligible_constZero_singleton {α : Type} [DecidableEq α]
       pure (verify n keys && hasOddFreshEntry [] [entry n])))) := by
   have hwin : ∀ n, 0 < n → Game.succProbability (ProbComp.eval (do
       let keys ← BitString.sampleList (keyLen n)
-      pure (verify n keys && hasOddFreshEntry [] [entry n]))) = 1 := by
-    intro n hn
-    simp only [ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList]
-    have h1 : ∀ keys ∈ (BitString.uniformList (keyLen n)).support,
-        verify n keys && hasOddFreshEntry [] [entry n] = true := by
-      intro keys hkeys
-      have hk := BitString.length_of_mem_support_uniformList hkeys
-      have hkl := hkeyLen n keys hk
-      have hxor : Cslib.BitString.listXor n
-          [prfOracle (fun key _ => List.replicate key.length false) n
-            (extractKey n keys) (List.replicate n false)] = List.replicate n false := by
-        simpa only [prfOracle, List.length_replicate, ↓reduceIte, hkl] using
-          listXor_singleton_zero n
-      simp [hverify n hn keys hk, hxor, hasOddFreshEntry]
-    have hconst : ((BitString.uniformList (keyLen n)).bind fun keys =>
-        PMF.pure (verify n keys && hasOddFreshEntry [] [entry n])) = PMF.pure true :=
-      (PMF.bind_congr_on_support _ _ _ fun keys hkeys =>
-        congrArg PMF.pure (h1 keys hkeys)).trans (PMF.bind_const _ _)
-    rw [hconst]
-    simp [Game.succProbability]
+      pure (verify n keys && hasOddFreshEntry [] [entry n]))) = 1 := fun n hn => by
+    refine Game.succProbability_eq_one_of_support fun b hb => ?_
+    supp_cases hb [BitString.eval_sampleList] with ⟨keys, hkeys, rfl⟩
+    have hk := BitString.length_of_mem_support_uniformList hkeys
+    have hxor : Cslib.BitString.listXor n
+        [prfOracle (fun key _ => List.replicate key.length false) n
+          (extractKey n keys) (List.replicate n false)] = List.replicate n false := by
+      simpa only [prfOracle, List.length_replicate, ↓reduceIte, hkeyLen n keys hk] using
+        listXor_singleton_zero n
+    simp [hverify n hn keys hk, hxor, hasOddFreshEntry]
   intro hneg
   exact not_negligible_const one_ne_zero <|
     negligible_of_eventually_le hneg <|
@@ -1324,28 +1290,12 @@ theorem aggMacMultiEufCma_zero (family : List Bool → List Bool → List Bool) 
     AggMacMultiEUFCMA family 0 := by
   intro adversary _
   have hzero : ∀ n, Game.succProbability
-      (ProbComp.eval (aggMacMultiEufCmaGame family 0 adversary n)) = 0 := by
-    intro n
-    have hfalse : ∀ x : AggMacForgery (Entry (Fin 0) (List Bool)) ×
-        List (Entry (Fin 0) (List Bool)),
-        hasOddFreshEntry x.2 x.1.batch = false := by
-      rintro ⟨⟨batch, _⟩, _⟩
-      cases batch with
-      | nil => simp [hasOddFreshEntry]
-      | cons e _ => exact Fin.elim0 e.key
-    have hev : ProbComp.eval (aggMacMultiEufCmaGame family 0 adversary n) = PMF.pure false := by
-      simp only [aggMacMultiEufCmaGame, ProbComp.eval_bind, ProbComp.eval_pure]
-      have hinner : ∀ keys : List Bool,
-          (ProbComp.eval ((OracleComp.interpret
-            (OracleComp.sumHandler (fun k => StateT.lift (ProbComp.unifFin k))
-              (aggMacMultiSigningOracle family n keys))
-            (adversary n [])).run [])).bind
-              (fun x => PMF.pure (aggMacMultiVerifyWord family n keys x.1 &&
-                hasOddFreshEntry x.2 x.1.batch)) = PMF.pure false := by
-        intro keys
-        simp_rw [hfalse, Bool.and_false, PMF.bind_const]
-      simp_rw [hinner, PMF.bind_const]
-    simp [hev, Game.succProbability]
+      (ProbComp.eval (aggMacMultiEufCmaGame family 0 adversary n)) = 0 := fun n => by
+    refine Game.succProbability_eq_zero_of_support fun b hb => ?_
+    supp_cases hb [aggMacMultiEufCmaGame] with ⟨_, _, ⟨⟨batch, _⟩, _⟩, _, rfl⟩
+    cases batch with
+    | nil => simp [hasOddFreshEntry]
+    | cons e _ => exact Fin.elim0 e.key
   simp [hzero, negligible_zero]
 
 end Cslib.Crypto.AggregateMAC

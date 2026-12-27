@@ -9,10 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveConcrete
 public import CslibFrontier.Crypto.Protocols.UC.AdaptiveToStatic
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.UC.EmulationConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
-import CslibFrontier.Tactic.UniformRelabel
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Call Budgets, Static-UC Transfers, and `= 1` Separation for `AdaptiveToStatic`
@@ -346,24 +346,6 @@ private theorem statusProbe_isQueryBounded (C₀ : Finset (Fin n)) (κ : ℕ) (z
   (OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind (m := 0) fun _ =>
     OracleComp.IsCostBounded.pure (cost := fun _ => 1) _ 0
 
-private theorem eval_static_status_probe_eq_pure {NetQ NetR View : Type}
-    (P : AdaptiveProtocol n In Out NetQ NetR View)
-    (A : AdaptiveAdversary n In Out NetQ NetR View AdvQ AdvR)
-    (C₀ : Finset (Fin n)) (κ : ℕ) (z : List Bool) :
-    (adaptiveExec .static P A (statusProbe C₀) κ z).eval =
-      PMF.pure (decide (A.initial κ = C₀)) := by
-  refine (congrArg Machine.closeEval
-    (sample_adaptiveExecMachine_init .static P A κ _)).trans ?_
-  rw [Machine.closeEval_bind]
-  drop_uniform with s
-  rw [Machine.closeEval_bind]
-  drop_uniform with sA
-  refine (congrArg (fun x => Machine.closeEval (Prod.fst <$> x))
-    (Machine.runFrom_query_bind_of_pure (adaptiveExecMachine .static P A κ)
-      (adaptiveExecMachine_handle_inl_status .static P A κ sA _)
-      (fun (C : Finset (Fin n)) => pure (decide (C = C₀))))).trans ?_
-  uc_norm [Machine.closeEval_pure, PMF.pure_bind]
-
 private theorem initial_eq_of_static_status_lt_one
     {P : AdaptiveProtocol n In Out NetQ₁ NetR₁ View₁}
     {Q : AdaptiveProtocol n In Out NetQ₂ NetR₂ View₂}
@@ -373,11 +355,18 @@ private theorem initial_eq_of_static_status_lt_one
     (hstat : adaptiveAdvantage .static P Q A S (statusProbe (A.initial κ)) κ [] ≤ b) :
     S.initial κ = A.initial κ := by
   by_contra hne
-  rw [adaptiveAdvantage, eval_static_status_probe_eq_pure,
-    eval_static_status_probe_eq_pure] at hstat
-  have h1 : Game.advantage (PMF.pure true) (PMF.pure false) = 1 :=
-    Game.advantage_pure_of_ne (by decide)
-  simp only [decide_true, decide_eq_false hne, h1] at hstat
+  have hprobe {NQ NR V : Type} (R : AdaptiveProtocol n In Out NQ NR V)
+      (B : AdaptiveAdversary n In Out NQ NR V AdvQ AdvR) :
+      ∀ out ∈ (adaptiveExec .static R B (statusProbe (A.initial κ)) κ []).eval.support,
+        out = decide (B.initial κ = A.initial κ) := fun out hout => by
+    rw [show (adaptiveExec .static R B (statusProbe (A.initial κ)) κ []).eval = _ from
+      congrArg Machine.closeEval (sample_adaptiveExecMachine_init .static R B κ _)] at hout
+    supp_cases hout [Machine.closeEval_bind] with ⟨_, _, sB, _, hout⟩
+    uc_norm! [statusProbe, adaptiveExecMachine_handle_inl_status .static R B κ sB] at hout
+    simpa using hout
+  rw [adaptiveAdvantage, Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun out hout => by simpa using hprobe P A out hout)
+    (fun out hout => by simpa [hne] using hprobe Q S out hout)] at hstat
   exact not_le_of_gt hb hstat
 
 /-- Shared reduction behind the two `Unit`-view transfers: if `S` simulates `ofStatic A C` against
@@ -602,33 +591,6 @@ private theorem adaptiveEmulatesWithin_static_adaptLeak :
       rw [adaptiveAdvantage, adaptiveExec_static_adaptLeak_eq]
       exact (Game.advantage_self _).le⟩
 
-private theorem eval_adaptiveExec_adaptLeak_real (κ : ℕ) (z : List Bool) :
-    (adaptiveExec .adaptive adaptLeakReal (adaptiveDummyAdversary (fun _ => ∅) Unit Unit)
-      adaptLeakEnv κ z).eval = PMF.pure true := by
-  rw [adaptiveExec_dummyAdversary, Machine.eval_run_eq_bind_closeEval]
-  have h10 : (1 : Fin 2) ≠ 0 := by decide
-  uc_norm [adaptiveRouter, adaptLeakReal, AdaptiveProtocol.applyInitialCorruptions,
-    AdaptiveProtocol.corruptionReport, AdaptiveProtocol.recordSnapshot, adaptLeakEnv,
-    Finset.mem_insert, Finset.notMem_empty, or_self, h10, ↓reduceIte, StateT.run,
-    Machine.closeEval_pure, PMF.pure_bind, List.finRange_succ, List.finRange_zero]
-
-private theorem eval_adaptiveExec_adaptLeak_ideal
-    (S : AdaptiveAdversary 2 Unit Bool Unit Unit Unit
-      (AdaptiveNetQ 2 Unit Unit) (AdaptiveNetR Bool Unit Unit))
-    (κ : ℕ) (z : List Bool) :
-    (adaptiveExec .adaptive adaptLeakIdeal S adaptLeakEnv κ z).eval = PMF.pure false := by
-  rw [adaptiveExec, Machine.eval_run_eq_bind_closeEval]
-  drop_uniform with s
-  rw [adaptLeakEnv, Machine.runFrom_bind, Machine.closeEval_bind, PMF.map_bind]
-  drop_uniform with x
-  rw [Machine.runFrom_bind, Machine.closeEval_bind, PMF.map_bind]
-  drop_uniform with p
-  rcases p with ⟨_, sS, rs⟩
-  uc_norm! [adaptiveExecMachine_handle_inl_party]
-  by_cases h1 : (1 : Fin 2) ∈ rs.corrupted <;>
-    uc_norm [adaptLeakIdeal, StateT.run, h1, show (1 : Fin 2) ≠ 0 by decide, ↓reduceIte,
-      Machine.closeEval_pure, PMF.pure_bind]
-
 /-- **Exact `= 1` adaptive-vs-static separation for `Unit`-view `.erasing` protocols:** there
 exist `2`-party `.erasing` protocols `P, Q` with `View := Unit` and a deterministic `3`-call
 adaptive environment `Z` such that `P` emulates `Q` with `0` error and overhead `Polynomial.X` in
@@ -656,10 +618,22 @@ theorem exists_unitErasing_static_eq_adaptive_advantage_one :
     adaptiveEmulatesWithin_static_adaptLeak,
     adaptiveEmulatesWithin_to_static_emulatesWithin_of_unitErasing rfl
       adaptiveEmulatesWithin_static_adaptLeak,
-    adaptLeakEnv_withinCalls, fun S κ z => ?_⟩
-  rw [adaptiveWorld, adaptiveWorld, eval_adaptiveExec_adaptLeak_real,
-    eval_adaptiveExec_adaptLeak_ideal]
-  exact Game.advantage_pure_of_ne (by decide)
+    adaptLeakEnv_withinCalls, fun S κ z =>
+      Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)⟩
+  · rw [adaptiveWorld, adaptiveExec_dummyAdversary, Machine.eval_run_eq_bind_closeEval] at hb
+    uc_norm [adaptiveRouter, adaptLeakReal, AdaptiveProtocol.applyInitialCorruptions,
+      AdaptiveProtocol.corruptionReport, AdaptiveProtocol.recordSnapshot, adaptLeakEnv,
+      Finset.mem_insert, Finset.notMem_empty, or_self, show (1 : Fin 2) ≠ 0 by decide, ↓reduceIte,
+      StateT.run, List.finRange_succ, List.finRange_zero] at hb
+    simpa using hb
+  · uc_norm [adaptiveWorld, adaptiveExec, Machine.eval_run_eq_bind_closeEval, adaptLeakEnv] at hb
+    supp_cases hb with ⟨_, _, _, _, ⟨_, _, rs⟩, _, ⟨out, _⟩, hout, rfl⟩
+    uc_norm! [adaptiveExecMachine_handle_inl_party] at hout
+    by_cases h1 : (1 : Fin 2) ∈ rs.corrupted <;>
+      · uc_norm [adaptLeakIdeal, StateT.run, h1, show (1 : Fin 2) ≠ 0 by decide,
+          ↓reduceIte] at hout
+        supp_cases hout
+        rfl
 
 end SharpAdaptiveSeparation
 

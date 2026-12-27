@@ -47,7 +47,9 @@ names are separate metadata (`Cslib.SQL.Column`).
 namespace Cslib.SQL
 
 /-- A row of an `n`-column table, by position. It is an `abbrev`, so rows are functions: `![…]`,
-`Fin.append` and `Fin.cons` build them, and they inherit decidable equality. -/
+`Fin.append` and `Fin.cons` build small literal rows and inherit decidable equality. Because nested
+`![…]` / `Fin.cons` chains have exponential `O(2^n)` lookup cost on wide tuples, prefer flat
+`Vector`-backed rows (such as `fun i => v[i]`) for programmatic construction. -/
 abbrev Row (n : ℕ) := Fin n → Datum
 
 namespace Row

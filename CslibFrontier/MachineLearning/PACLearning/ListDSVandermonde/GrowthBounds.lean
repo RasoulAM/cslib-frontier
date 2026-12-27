@@ -20,23 +20,25 @@ import Mathlib.Tactic.Ring
 /-!
 # Exact Non-Uniform and Uniform `q`-Ary List-DS Growth Bounds
 
-Derives the sharp non-uniform and uniform `q`-ary generalized Sauer–Shelah–DS growth bounds from
-the Vandermonde-junta spanning theorem (`span_vjGen_eq_top`), generalizing Sauer–Shelah–Perles
-(`L = 1, q = 2`) and strictly sharpening Natarajan's lemma [Natarajan1989] for `L`-list DS
-dimension ([DanielyShalevShwartz2014]; [BrukhimCarmonDinurMoranYehudayoff2022]; Charikar and
-Pabst 2023).
+Original library derivation of the sharp non-uniform and uniform `q`-ary generalized
+Sauer-Shelah-DS growth bounds from the Vandermonde-junta spanning theorem (`span_vjGen_eq_top`),
+generalizing Sauer-Shelah-Perles (`L = 1, q = 2`) and strictly sharpening Natarajan's lemma
+[Natarajan1989] for `L`-list DS dimension ([DanielyShalevShwartz2014];
+[BrukhimCarmonDinurMoranYehudayoff2022]; [CharikarPabbaraju2023]).
 
 ## Main results
 
-- `card_le_listDS_sauer_nonuniform` (**Theorem 2**):
+- `card_le_listDS_sauer_nonuniform`:
   `C.card ≤ ∑_{|A| ≤ d} (∏_{i ∈ A} (|V_i| - L)) * (∏_{j ∈ Aᶜ} min(|V_j|, L))`.
-- `card_le_listDS_sauer_uniform` (**Corollary 3**):
+- `card_le_listDS_sauer_uniform`:
   `C.card ≤ ∑_{r ≤ d} C(|ι|, r) * (|β| - L) ^ r * L ^ (|ι| - r)`.
 
 ## References
 
 * [N. Brukhim, D. Carmon, I. Dinur, S. Moran, A. Yehudayoff, *A Characterization of Multiclass
   Learnability*][BrukhimCarmonDinurMoranYehudayoff2022]
+* [M. Charikar, C. Pabbaraju, *A Characterization of List
+  Learnability*][CharikarPabbaraju2023]
 * [A. Daniely, S. Shalev-Shwartz, *Optimal Learners for Multiclass
   Problems*][DanielyShalevShwartz2014]
 * [B. K. Natarajan, *On Learning Sets and Functions*][Natarajan1989]
@@ -253,8 +255,8 @@ private theorem prod_coord_mem_reduced_span {K : Type*} [Field K] {ι β : Type*
   exact Submodule.sum_mem M fun f _ =>
     Submodule.smul_mem M _ (reduced_factor_mem_span C ψ B M hM hA f)
 
-/-- **Theorem 2 (Exact Non-Uniform `L`-List Generalized Sauer–Shelah–DS Bound):** For any finite
-`ι`, arbitrary label type `β`, `L ≥ 1`, and finite `C : Finset (ι → β)` with `HasListDSDimLe L d`,
+/-- **Exact Non-Uniform `L`-List Generalized Sauer-Shelah-DS Bound:** For any finite `ι`,
+arbitrary label type `β`, `L ≥ 1`, and finite `C : Finset (ι → β)` with `HasListDSDimLe L d`,
 `|C| ≤ ∑_{|A| ≤ d} (∏_{i ∈ A} (|V_i| - L)) * (∏_{j ∈ Aᶜ} min(|V_j|, L))`. -/
 theorem card_le_listDS_sauer_nonuniform {ι β : Type*} [Fintype ι] [DecidableEq ι] [DecidableEq β]
     {L d : ℕ} (hL : 1 ≤ L) (C : Finset (ι → β))
@@ -319,8 +321,8 @@ theorem card_le_listDS_sauer_nonuniform {ι β : Type*} [Fintype ι] [DecidableE
       · exact Finset.prod_coe_sort Aᶜ (fun j => min (coordLabels C j).card L)
   exact hcard_idx ▸ hfinrank
 
-/-- **Corollary 3 (Exact Uniform `q`-Ary `L`-List Growth Bound):** Over a finite label type `β`,
-for `L ≥ 1` and `HasListDSDimLe L d (↑C)`,
+/-- **Exact Uniform `q`-Ary `L`-List Growth Bound:** Over a finite label type `β`, for `L ≥ 1`
+and `HasListDSDimLe L d (↑C)`,
 `|C| ≤ ∑_{r ≤ d} C(|ι|, r) * (|β| - L) ^ r * L ^ (|ι| - r)`. -/
 theorem card_le_listDS_sauer_uniform {ι β : Type*} [Fintype ι] [Fintype β]
     {L d : ℕ} (hL : 1 ≤ L)

@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Data.BitString.Basic
 public import CslibFrontier.Languages.Probabilistic.Oracle.Interaction
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Languages.Probabilistic.QueryCount
+import CslibFrontier.Languages.Probabilistic.Oracle.Latch
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Combinators
@@ -128,52 +129,24 @@ noncomputable def freshStep (x : BitString n) : StateT (FlagState n) PMF (BitStr
   fun s => (PMF.uniformOfFintype (BitString n)).map fun u =>
     (u, ((x, u) :: s.1, s.2 || (s.1.lookup x).isSome))
 
-private theorem lazyStep_map_fst (x : BitString n) (c : List (BitString n × BitString n))
-    (b : Bool) :
-    (lazyStep x (c, b)).map (Prod.map id Prod.fst) =
-      memoize (fun _ => PMF.uniformOfFintype (BitString n)) x c := by
-  unfold lazyStep
+private theorem lazyStep_eq_withLatch :
+    lazyStep (n := n) = OracleComp.withLatch
+      (memoize fun _ => PMF.uniformOfFintype (BitString n))
+      (fun c x _ _ => (c.lookup x).isSome) := by
+  funext x ⟨c, b⟩
   cases h : c.lookup x with
-  | some y =>
-    rw [memoize_of_some _ _ _ _ h]
-    simp only [PMF.pure_map, Probability.PMF.monad_pure_eq_pure, Prod.map_apply, id_eq]
-  | none =>
-    rw [memoize_of_none _ _ _ h]
-    simp only [PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind,
-      Probability.PMF.monad_bind_eq_bind, Probability.PMF.monad_pure_eq_pure,
-      Prod.map_apply, id_eq]
-
-private theorem runWith_memoize_eq {α : Type}
-    (program : ProbOracleComp (fun _ : BitString n => BitString n) α) :
-    (ProbOracleComp.runWith (memoize fun _ => PMF.uniformOfFintype (BitString n)) program
-      []).map Prod.fst =
-      (ProbOracleComp.runWith lazyStep program ([], false)).map Prod.fst := by
-  rw [← ProbOracleComp.runWith_map_fst lazyStep
-    (memoize fun _ => PMF.uniformOfFintype (BitString n)) lazyStep_map_fst program [] false,
-    PMF.map_comp]
-  exact congrArg (fun f => PMF.map f _) (funext fun ⟨_, _⟩ => rfl)
-
-private theorem identicalUntilBad_lazyStep_freshStep :
-    ProbOracleComp.IdenticalUntilBad (lazyStep (n := n)) (freshStep (n := n))
-      OracleComp.FlagBad := by
-  refine ProbOracleComp.IdenticalUntilBad.of_flag (fun x c z hz => ?_) (fun x c z hz => ?_)
-    fun x c a c' => ?_
-  · simp only [lazyStep] at hz
-    split at hz <;> grind [PMF.mem_support_pure_iff, PMF.mem_support_map_iff]
-  · grind [freshStep, PMF.mem_support_map_iff]
-  · simp only [lazyStep, freshStep, Bool.false_or]
-    cases c.lookup x with
-    | none => simp only [Option.isSome_none]
-    | some y =>
-      simp only [Option.isSome_some]
-      rw [(PMF.apply_eq_zero_iff _ _).2 (by simp), (PMF.apply_eq_zero_iff _ _).2 (by simp)]
+  | some y => simp [lazyStep, h, memoize_of_some _ _ _ _ h, pmf_norm]
+  | none => simp [lazyStep, h, memoize_of_none _ _ _ h, pmf_norm, PMF.map]
 
 /-- `PRF.idealExperiment` against a uniform random function on `BitString n` equals the output of
 `ProbOracleComp.runWith lazyStep program ([], false)`. -/
 theorem idealExperiment_eq_runWith_lazyStep (program : PRF.Adversary (BitString n) (BitString n)) :
     ProbComp.eval (PRF.idealExperiment program) =
       (ProbOracleComp.runWith lazyStep program ([], false)).map Prod.fst := by
-  rw [← runWith_memoize_eq, PRF.eval_idealExperiment_eq_runWith_memoize]
+  rw [PRF.eval_idealExperiment_eq_runWith_memoize, lazyStep_eq_withLatch,
+    ← ProbOracleComp.runWith_withLatch_map_fst _ (fun c x _ _ => (c.lookup x).isSome)
+      program [] false, PMF.map_comp]
+  rfl
 
 /-- The advantage between `lazyStep` and `freshStep` is bounded by the probability of raising the
 repetition flag under `freshStep`. -/
@@ -182,7 +155,16 @@ theorem advantage_lazy_fresh_le (program : PRF.Adversary (BitString n) (BitStrin
         ((ProbOracleComp.runWith freshStep program ([], false)).map Prod.fst) : ℝ) ≤
       ((ProbOracleComp.runWith freshStep program ([], false)).toOuterMeasure
         {x | x.2.repeated = true}).toReal := by
-  until_bad using identicalUntilBad_lazyStep_freshStep
+  have hfresh : freshStep (n := n) = OracleComp.withLatch
+      (fun x c => (PMF.uniformOfFintype (BitString n)).map fun u => (u, (x, u) :: c))
+      (fun c x _ _ => (c.lookup x).isSome) := by
+    funext x ⟨c, b⟩
+    simp [freshStep, pmf_norm]
+  rw [lazyStep_eq_withLatch, hfresh]
+  until_bad
+  exact (ProbOracleComp.identicalUntilBad_withLatch _ _ _ fun x c _ _ h => by
+    have hnone := Option.isNone_iff_eq_none.mp (Option.isSome_eq_false_iff.mp h)
+    simp [memoize_of_none _ _ _ hnone, pmf_norm, PMF.map]).toOracleComp
 
 /-- The advantage between `PRF.idealExperiment` and fresh independent sampling `freshStep` is
 bounded by the probability of raising the repetition flag under `freshStep`. -/

@@ -10,18 +10,17 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.MachineLearning.PACLearning.DSDimension
 public import CslibFrontier.Probability.IID
-public import Mathlib.Combinatorics.SimpleGraph.Acyclic
 import CslibFrontier.Probability.IID.Fintype
 import CslibFrontier.Probability.PMF.ToMeasure
 
 /-!
 # List-DS Dimension, Vandermonde Duality, and Multiclass Compression Definitions
 
-Core definitions and foundational bridges for `L`-list Daniely–Shalev-Shwartz (DS) dimension
-([DanielyShalevShwartz2014]; [BrukhimCarmonDinurMoranYehudayoff2022]; Charikar and Pabst 2023),
-one-inclusion hypergraph excess, discrete expected `L`-list error, generalized Hamming balls,
-unordered and unlabeled list sample compression schemes, and the 5-concept `DS = 1` tree-embedding
-obstruction.
+Core definitions and foundational bridges for `L`-list Daniely-Shalev-Shwartz (DS) dimension
+([DanielyShalevShwartz2014]; [BrukhimCarmonDinurMoranYehudayoff2022]; [CharikarPabbaraju2023]),
+one-inclusion hypergraph excess, discrete expected `L`-list error, generalized Hamming balls, and
+unordered and unlabeled list sample compression schemes. The Vandermonde zero-marginal duality
+development across `ListDSVandermonde` is original to this library.
 
 ## Main definitions
 
@@ -33,7 +32,6 @@ obstruction.
   distribution `p : PMF α`.
 - `listHammingBall m q d L`: generalized Hamming ball `B_{d, L}(m, q)`.
 - `UnorderedListCompressionScheme`, `UnlabeledListCompressionScheme`: list compression schemes.
-- `dsOneObstruction`, `IsSubtreeSet`: 5-concept `DS = 1` obstruction and induced subtree sets.
 
 ## Main results
 
@@ -52,6 +50,8 @@ obstruction.
 
 * [N. Brukhim, D. Carmon, I. Dinur, S. Moran, A. Yehudayoff, *A Characterization of Multiclass
   Learnability*][BrukhimCarmonDinurMoranYehudayoff2022]
+* [M. Charikar, C. Pabbaraju, *A Characterization of List
+  Learnability*][CharikarPabbaraju2023]
 * [A. Daniely, S. Shalev-Shwartz, *Optimal Learners for Multiclass
   Problems*][DanielyShalevShwartz2014]
 -/
@@ -252,18 +252,9 @@ structure UnlabeledListCompressionScheme {α β : Type*} (C : ConceptClass α β
     ∃ (S : Finset α) (t : Fin B), S ⊆ U ∧ S.card ≤ k ∧
       ∀ x ∈ U, c x ∈ reconstruct S t x
 
-/-- Explicit 5-concept multiclass `DS = 1` obstruction against Buneman tree-embedding. -/
-@[expose] def dsOneObstruction : Finset (Fin 3 → Fin 3) :=
-  { ![0, 0, 1], ![0, 1, 0], ![2, 1, 2], ![2, 2, 1], ![2, 2, 2] }
-
-/-- A subset `S : Set V` is induced-connected in a simple graph `T` if every two vertices in `S`
-are joined by a walk in `T` whose support stays inside `S`. -/
-@[expose] def IsSubtreeSet {V : Type*} (T : SimpleGraph V) (S : Set V) : Prop :=
-  ∀ u ∈ S, ∀ v ∈ S, ∃ p : T.Walk u v, ∀ w ∈ p.support, w ∈ S
-
 /-! ### Bridges to canonical `DSDimension` definitions (`L = 1`) -/
 
-/-- A `1`-list pseudo-cube is precisely a Daniely–Shalev-Shwartz pseudo-cube (`IsPseudoCube`). -/
+/-- A `1`-list pseudo-cube is precisely a Daniely-Shalev-Shwartz pseudo-cube (`IsPseudoCube`). -/
 theorem isListPseudoCube_one_iff_isPseudoCube {ι β : Type*} {P : Finset (ι → β)} :
     IsListPseudoCube 1 P ↔ IsPseudoCube P := by
   classical
