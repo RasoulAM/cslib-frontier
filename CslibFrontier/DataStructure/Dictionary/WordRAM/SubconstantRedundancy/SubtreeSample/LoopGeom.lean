@@ -31,9 +31,10 @@ hash-seed slices toward `#5349` ([LiLiangYuZhou2024], Section 5.5, Algorithm 4).
 
 ## Main results
 
-* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.inSubtree_iff_range`:
-  arithmetic characterization of `P.InSubtree ℓ₀ u₀ j v` as the contiguous node interval
-  `[subtreeBase P ℓ₀ u₀.val j, subtreeBase P ℓ₀ u₀.val j + subtreeCount P ℓ₀ j)`.
+* `Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample.inSubtree_iff_range`,
+  `inSubtree_of_rel`: arithmetic characterization of `P.InSubtree ℓ₀ u₀ j v` as the contiguous node
+  interval `[subtreeBase P ℓ₀ u₀.val j, subtreeBase P ℓ₀ u₀.val j + subtreeCount P ℓ₀ j)`, and the
+  descendant-node witness for any relative index `rel < subtreeCount P ℓ₀ j`.
 * `extractAllSeeds_eq_of_treeMemRep`, `extractAllSeeds_congr_reads`: at `useAlt = 0`,
   `extractAllSeeds` recovers `st.seeds` from `TreeMemRep`, and `extractAllSeeds` depends only on
   bitstream reads inside the active seed region at any word width.
@@ -130,6 +131,15 @@ theorem inSubtree_iff_range (P : TreeSchedule) {ℓ₀ j : ℕ} (u₀ : Fin (P.n
   dsimp only [TreeSchedule.InSubtree, subtreeBase]
   exact ⟨fun ⟨h, ha⟩ => ⟨h, (heqv h).mp ha⟩,
     fun ⟨h, hlo, hhi⟩ => ⟨h, (heqv h).mpr ⟨hlo, hhi⟩⟩⟩
+
+/-- Every relative index `rel < subtreeCount P ℓ₀ j` gives a descendant node of `(ℓ₀, u₀)`. -/
+theorem inSubtree_of_rel {P : TreeSchedule} {ℓ₀ j rel : ℕ} (h0j : ℓ₀ ≤ j)
+    (u₀ : Fin (P.numNodes ℓ₀)) (hrel : rel < subtreeCount P ℓ₀ j) :
+    ∃ hv : subtreeBase P ℓ₀ u₀.val j + rel < P.numNodes j,
+      P.InSubtree ℓ₀ u₀ j ⟨subtreeBase P ℓ₀ u₀.val j + rel, hv⟩ :=
+  let hv := (Nat.add_lt_add_left hrel _).trans_le (subtreeBase_add_count_le P h0j u₀)
+  ⟨hv, (inSubtree_iff_range P u₀ ⟨_, hv⟩).mpr
+    ⟨h0j, Nat.le_add_right _ _, Nat.add_lt_add_left hrel _⟩⟩
 
 /-- Total floor capacity across a subtree (`subtreeCount P ℓ₀ j * P.nFloor j`) is bounded by
 `P.nFloor ℓ₀`. -/

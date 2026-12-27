@@ -41,7 +41,7 @@ reusable loop-prefix invariant, and upward coordinate step-and-emit primitive
 ## Main results
 
 * `NodeStoreSem.exists_of_mem_dom`, `NodeStoreSem.slot_key_succ_iff`,
-  `NodeStoreSem.node_key_end_iff`, `harvest_nodeAt_of_inSubtree`, `harvest_inSubtree_of_rel`,
+  `NodeStoreSem.node_key_end_iff`, `harvest_nodeAt_of_inSubtree`,
   `harvest_nodeAt_range`: domain-witness, slot-prefix induction, and subtree-routing helpers.
 * `harvest_eleven_le_w`, `canonical_harvestItemBounds`, `harvest_decodeSlotOff_root_eq`,
   `harvest_decodeSlotOff_inner_eq`, `HarvestedRecOk.mono_active`,
@@ -116,15 +116,6 @@ theorem harvest_nodeAt_of_inSubtree {P : TreeSchedule} {seeds : P.SeedAssignment
     seeds.nodeAt ℓ₀ (h0j.trans hjd) x = u₀ := by
   obtain ⟨_, ha⟩ := hin
   rw [← seeds.ancestorAt_nodeAt h0j hjd x, hx, ha]
-
-/-- Every relative index `rel < subtreeCount P ℓ₀ j` gives a descendant node of `(ℓ₀, u₀)`. -/
-theorem harvest_inSubtree_of_rel {P : TreeSchedule} {ℓ₀ j rel : ℕ} (h0j : ℓ₀ ≤ j)
-    (u₀ : Fin (P.numNodes ℓ₀)) (hrel : rel < subtreeCount P ℓ₀ j) :
-    ∃ hv : subtreeBase P ℓ₀ u₀.val j + rel < P.numNodes j,
-      P.InSubtree ℓ₀ u₀ j ⟨subtreeBase P ℓ₀ u₀.val j + rel, hv⟩ :=
-  let hv := (Nat.add_lt_add_left hrel _).trans_le (subtreeBase_add_count_le P h0j u₀)
-  ⟨hv, (inSubtree_iff_range P u₀ ⟨_, hv⟩).mpr
-    ⟨h0j, Nat.le_add_right _ _, Nat.add_lt_add_left hrel _⟩⟩
 
 /-- A key routed to `u₀` at `ℓ₀` lands in `[subtreeBase, subtreeBase + subtreeCount)` at `j`. -/
 theorem harvest_nodeAt_range {P : TreeSchedule} {seeds : P.SeedAssignment} {ℓ₀ j : ℕ}

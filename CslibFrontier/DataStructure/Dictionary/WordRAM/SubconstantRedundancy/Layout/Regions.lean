@@ -47,8 +47,9 @@ slot-code decoding targets a single region.
   offsets `[schemeBitOffOf, elemTabOffOf]` and containment of the `LevelDesc` table inside `tabs`,
   and ordering of `rootPoolValOff`, `payloadBaseOffOf`, `leafSlotsBaseOffOf`, and
   `layoutTotalBits h - 1` inside `valStore`.
-* `CoreRegion.toFin_injective`, `coreStreamCut_mono`: injectivity of `CoreRegion.toFin` and
-  monotonicity of `coreStreamCut`.
+* `CoreRegion.toFin_injective`, `coreStreamCut_mono`, `coreStreamCut_le_layoutTotalBits`:
+  injectivity of `CoreRegion.toFin`, monotonicity of `coreStreamCut`, and its upper bound
+  `layoutTotalBits h`.
 * `coreLayout_span_clmul`, `coreLayout_span_stream`: exact offset and length of `CoreRegion.clmul`
   and of every bitstream region with `2 ≤ r.toFin.val < 26`.
 * `readBits_core_stream`: evaluates `AddressSpace.readBits` on any projected `coreStreamCut` region
@@ -259,6 +260,11 @@ theorem coreStreamCut_mono (h : ValidRegime U V n R p_min q_min p_max q_max)
     {i j : ℕ} (hij : i ≤ j) : coreStreamCut h i ≤ coreStreamCut h j :=
   monotone_nat_of_le_succ (coreStreamCut_step h) hij
 
+/-- Every `coreStreamCut h` point is at most `layoutTotalBits h`. -/
+theorem coreStreamCut_le_layoutTotalBits (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (k : ℕ) : coreStreamCut h k ≤ layoutTotalBits h :=
+  (coreStreamCut_mono h (Nat.le_add_right k 26)).trans (Nat.sub_le _ 1)
+
 private abbrev coreLens (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ)
     (i : Fin 27) : ℕ :=
   let P := canonicalSchedule h
@@ -446,8 +452,7 @@ theorem readBits_core_stream {w fr base off k : ℕ}
     set g := coreStreamCut h r.toFin.val + off
     have hpos : (sb + g / w) * w + g % w = sb * w + g := by
       rw [Nat.add_mul, Nat.add_assoc, Nat.mul_comm (g / w) w, Nat.div_add_mod]
-    have htot : g + k ≤ layoutTotalBits h :=
-      (hhi.trans (coreStreamCut_mono h (by omega : r.toFin.val + 1 ≤ 26))).trans (Nat.sub_le _ 1)
+    have htot : g + k ≤ layoutTotalBits h := hhi.trans (coreStreamCut_le_layoutTotalBits h _)
     have hpw : layoutTotalBits h ≤ packedWords (layoutTotalBits h) 1 w * w := by
       have hm := mul_le_w_mul_packedWords (layoutTotalBits h) 1 w hw
       rw [Nat.mul_one, Nat.mul_comm w] at hm

@@ -393,9 +393,9 @@ structure ExtEntry where
   jExt : ℕ
   /-- Logical slot index `sExt` inside that ancestor's storage table. -/
   sExt : ℕ
-  /-- Flag recording whether the external slot previously held a level-1 key ID. -/
+  /-- Occupancy flag (`1` for every previously occupied external slot, `0` for a fresh slot). -/
   hasOld : ℕ
-  /-- Previous level-1 key ID stored when `hasOld = 1`. -/
+  /-- Previous level-1 key ID, read only when `jExt = 1` and `hasOld = 1`. -/
   oldId1 : ℕ
   deriving DecidableEq
 
@@ -1025,10 +1025,13 @@ private theorem mirrorSub3Seed_exec_ge3 {w totalBits : ℕ} {a : MirrorSub3Args}
 
 /-- Raw canonical specification for `mirrorSub3SeedGenProg` on any node `(ℓ, u)` (`ℓ ≤ depth`,
 covering both inner and leaf levels, with `ℓ < 3` a no-op), without `TreeMemRep` or
-`ClmulTabRep`. -/
+`ClmulTabRep`. Parameterized by an arbitrary `sp : LeafSpillover.LeafSpillParams` because
+`mirrorSub3SeedGenProg` never reads `env.sp`, allowing callers at `V = 2 ^ w` to pass a
+zero-filled placeholder. -/
 theorem mirrorSub3Seed_raw_spec
     {U V n R p_min q_min p_max q_max w base ℓ : ℕ}
     {h : ValidRegime U V n R p_min q_min p_max q_max} {s : Memory.State}
+    (sp : LeafSpillover.LeafSpillParams)
     (hU : U ≤ 2 ^ w)
     (hfr : (canonicalTreeLayout h w base).mm.streamBase +
       packedWords (forestBitOffOf (canonicalSchedule h)) 1 w ≤ s.frontier)
@@ -1044,7 +1047,7 @@ theorem mirrorSub3Seed_raw_spec
           (canonicalLayoutOffsets (canonicalSchedule h)) (canonicalSchedule h).cap ℓ) :
     let P := canonicalSchedule h
     let tl := canonicalTreeLayout h w base
-    let arg : MirrorSub3Args := ⟨nodeSubEnvOf tl, ℓ, u.val⟩
+    let arg : MirrorSub3Args := ⟨⟨tl.leafStageEnv, sp, innerParamsOf tl⟩, ℓ, u.val⟩
     MirrorSub3SeedPre w arg s ∧
     Memory.FramedTriple w s (mirrorSub3SeedGenProg arg) 54
       (Set.Ico tl.mm.streamBase (tl.mm.streamBase + packedWords (forestBitOffOf P) 1 w))
@@ -1661,10 +1664,10 @@ private example :
       (a := ⟨tl.mm.streamBase, tl.dfs.descBaseOff, tl.dfs.descFieldBits, 2 * L, 2, 0, 3⟩)
       rfl hctx.fb_le_w hdesc hctx.desc_le_fbo hctx.fit_fbo hfr (Nat.le_succ 2) h3d
       (P.numNodes_pos 2),
-    mirrorSub3Seed_raw_spec hU hfr hwf P.two_le_depth ⟨0, P.numNodes_pos 2⟩
+    mirrorSub3Seed_raw_spec tl.sp hU hfr hwf P.two_le_depth ⟨0, P.numNodes_pos 2⟩
       (fun h3 => absurd h3 (by decide)),
-    mirrorSub3Seed_raw_spec hU hfr hwf h3d ⟨0, P.numNodes_pos 3⟩ (fun _ => hdesc 3 h3d),
-    mirrorSub3Seed_raw_spec hU hfr hwf le_rfl ⟨0, P.numNodes_pos P.depth⟩
+    mirrorSub3Seed_raw_spec tl.sp hU hfr hwf h3d ⟨0, P.numNodes_pos 3⟩ (fun _ => hdesc 3 h3d),
+    mirrorSub3Seed_raw_spec tl.sp hU hfr hwf le_rfl ⟨0, P.numNodes_pos P.depth⟩
       (fun _ => hdesc P.depth le_rfl),
     clearWaitRange_raw_spec hU hfr hwf hdesc le_rfl P.two_le_depth (P.numNodes_pos 2),
     pass1InitLeafWait_raw_spec hU hfr hwf hdesc P.two_le_depth (P.numNodes_pos 2) hctx.wm_pos⟩

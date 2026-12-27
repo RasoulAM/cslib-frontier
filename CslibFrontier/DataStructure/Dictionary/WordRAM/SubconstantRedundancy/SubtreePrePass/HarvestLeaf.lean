@@ -1500,7 +1500,7 @@ private theorem harvestLeaf_node_step {rel emitIdx : ℕ} {t : Memory.State}
       (ctx.lNodeInv rootU1 stageVals (rel + 1)) := by
   intro P env
   let tl := canonicalTreeLayout h w base
-  obtain ⟨hv, hin⟩ := harvest_inSubtree_of_rel hℓ₀ u₀ hrel
+  obtain ⟨hv, hin⟩ := inSubtree_of_rel hℓ₀ u₀ hrel
   let u := subtreeBase P ℓ₀ u₀.val P.depth + rel
   let v : Fin (P.numNodes P.depth) := ⟨u, hv⟩
   let ln := st.leaves v
