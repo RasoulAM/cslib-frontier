@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Noise
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Simulation
 public import CslibFrontier.Init
 
+import CslibFrontier.Crypto.Computational.RLWE.MultiKey.IndCPAD
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FinCases
@@ -436,23 +437,8 @@ private theorem validMKKeys_of_mem_support {n m L : ℕ} {C : Finset (Fin n)}
   dsimp only [mkCKKSLeveledScheme] at hkp
   supp_cases hkp with ⟨s, hs_mem, r, hr_mem, crsA, _, crsA', _, rks, hrks_mem, rfl⟩
   rw [PMF.mem_support_piFin_iff] at hs_mem hr_mem
-  refine ⟨fun i => hs (s i) (hs_mem i), r, fun i => hr (r i) (hr_mem i), fun ℓ i => ?_⟩
-  have hℓ : rks ℓ ∈ (mkRelinKeysLaw 1 P.b (crsA ℓ) (crsA' ℓ) s r
-      (PMF.iid (PMF.iid errorIntLaw P.ksLen) n) (PMF.iid (PMF.iid errorIntLaw P.ksLen) n)
-      (PMF.iid (PMF.iid errorIntLaw P.ksLen) n)).support := by
-    have hm := (PMF.mem_support_map_iff (fun v => v ℓ) _ (rks ℓ)).mpr ⟨rks, hrks_mem, rfl⟩
-    rwa [PMF.piFin_map_eval] at hm
-  dsimp only [mkRelinKeysLaw] at hℓ
-  supp_cases hℓ with ⟨eb, heb, ed, hed, ef, hef, hrk⟩
-  have hbd {M : Fin n → Fin P.ksLen → Negacyclic ℤ (2 ^ m)}
-      (hM : M ∈ (PMF.iid (PMF.iid errorIntLaw P.ksLen) n).support) (k : Fin P.ksLen) :
-      ∀ p, |(M i k).coeffs p| ≤ (P.kskBd : ℤ) :=
-    hksk _ ((PMF.mem_support_iid_iff _ _).mp ((PMF.mem_support_iid_iff _ _).mp hM i) k)
-  refine ⟨eb i, ed i, ef i, ?_, hbd heb, hbd hed, hbd hef⟩
-  dsimp only
-  rw [hrk]
-  exact isMKRelinKey_of_kskEncrypt 1 P.b (crsA ℓ) (crsA' ℓ) (castPoly (s i)) (castPoly (r i))
-    (eb i) (ed i) (ef i)
+  exact ⟨fun i => hs (s i) (hs_mem i), r, fun i => hr (r i) (hr_mem i), fun ℓ i =>
+    exists_isMKRelinKey_of_mem_support_piFin 1 hksk hrks_mem ℓ i⟩
 
 /-! ### 3. Coefficientwise Phase Bounds, Correctness, and IND-CPA^D Simulation -/
 
@@ -728,49 +714,23 @@ theorem indCPADAdvantage_mkCKKSLeveledScheme_le {n m L : ℕ} (P : MKCKKSFloodPa
       indCPADSimAdvantage (mkCKKSLeveledScheme P C secretLaw auxLaw errorIntLaw)
         (mkCKKSLeveledIdealDec P C) A +
       2 * (q_D : ℝ≥0) * (((2 ^ m : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)) := by
-  let δ : ℝ≥0 := ((2 ^ m : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)
-  exact indCPADAdvantage_le_sim_add_two_mul
+  simpa only [Nat.cast_pow, Nat.cast_ofNat] using indCPADAdvantage_optionGated_le
     (mkCKKSLeveledScheme P C secretLaw auxLaw errorIntLaw) (mkCKKSLeveledIdealDec P C)
-    (fun pk s b st => ValidMKKeys P pk s ∧
-      ∀ entry ∈ st.entries, ValidMKPair P s (if b then entry.msg1 else entry.msg0) entry.ct) δ
-    ⟨fun _ kp hkp => ⟨validMKKeys_of_mem_support P hs hr hksk hkp, fun _ hm => by simp at hm⟩,
-     fun b kp _ st m₀ m₁ ct hst hct => ⟨hst.1, fun entry hmem =>
-       (List.mem_append.mp hmem).elim (hst.2 entry) fun h => by
-         rw [List.mem_singleton.mp h]
-         match hm : (if b then m₁ else m₀) with
-         | none =>
-           rw [hm] at hct
-           exact (PMF.mem_support_pure_iff _ _).mp hct ▸ trivial
-         | some x =>
-           rw [hm] at hct
-           dsimp only [mkCKKSLeveledScheme] at hct
-           supp_cases hct with ⟨a, e, he, rfl⟩
-           exact ⟨rfl, e, by simp [MKCiphertext.phase], fun p =>
-             (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩⟩,
-     fun b kp _ st op idxs es hst hmap => ⟨hst.1, fun entry hmem =>
-       (List.mem_append.mp hmem).elim (hst.2 entry) fun h => by
-         rw [List.mem_singleton.mp h]
-         dsimp only [mkCKKSLeveledScheme]
-         rw [show (if b then mkEvalPlain P op (es.map INDCPADEntry.msg1)
-             else mkEvalPlain P op (es.map INDCPADEntry.msg0)) =
-             mkEvalPlain P op (es.map fun e => if b then e.msg1 else e.msg0) by cases b <;> rfl]
-         exact validMKPair_eval P hst.1 op _ _ (List.forall₂_map_left_iff.mpr
-           (List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr fun e he =>
-             hst.2 e (mem_of_mapM_getElem? hmap e he))))⟩,
-     fun b kp _ st idx entry hst hidx heq => by
-       have hvp := hst.2 entry (List.mem_of_getElem? hidx)
-       rw [show (if b then entry.msg1 else entry.msg0) = entry.msg0 by cases b <;> simp [heq]]
-         at hvp
-       match hm : entry.msg0, hc : entry.ct with
-       | none, none => exact (CloseTo.refl _).mono zero_le
-       | some _, none | none, some _ => exact (hm ▸ hc ▸ hvp).elim
-       | some x, some lct =>
-         obtain ⟨hlv, e, hph, he⟩ := hm ▸ hc ▸ hvp
-         exact (closeTo_mkCKKSLeveledDec_ideal P C hC secretLaw auxLaw errorIntLaw kp.pk kp.sk x
-           lct (congrArg TrackedMeta.level hlv) e hph he).mono <| ENNReal.coe_le_coe.mpr <| by
-           simpa only [δ, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] using
-             div_le_div_of_nonneg_right (Nat.cast_le (α := ℝ≥0).mpr
-               (Nat.mul_le_mul_left (2 ^ m) (of_decide_eq_true x.admissible).2.1)) zero_le⟩ A hq
+    (ValidMKKeys P) (ValidMKPair P) (fun x => x.info.errBd) (2 ^ m) P.maxErrBd P.smudgeBd
+    (fun _ hkp => validMKKeys_of_mem_support P hs hr hksk hkp)
+    (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
+    (fun _ _ x _ hct => by
+      let : NeZero (P.moduli x.info.level) := ⟨(P.moduli_pos x.info.level).ne'⟩
+      obtain ⟨a, e, he, rfl⟩ := exists_mem_support_mkUniformEnc errorIntLaw _ hct
+      exact ⟨rfl, e, by simp [MKCiphertext.phase], fun p =>
+        (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩)
+    (fun _ _ op ms cts hpk h => validMKPair_eval P hpk op ms cts h)
+    (fun _ _ => CloseTo.refl _)
+    (fun pk s x lct hvp => by
+      obtain ⟨hlv, e, hph, he⟩ := hvp
+      exact closeTo_mkCKKSLeveledDec_ideal P C hC secretLaw auxLaw errorIntLaw pk s x lct
+        (congrArg TrackedMeta.level hlv) e hph he)
+    (fun x => (of_decide_eq_true x.admissible).2.1) A hq
 
 /-! ### 4. Concrete Non-Vacuous and Boundary Witnesses -/
 

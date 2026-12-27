@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Noise
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Simulation
 public import CslibFrontier.Init
 
+import CslibFrontier.Crypto.Computational.RLWE.MultiKey.IndCPAD
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.FinCases
@@ -364,18 +365,9 @@ private theorem validMKBFVKeys_of_mem_support {n d t q : ℕ} {C : Finset (Fin n
     ValidMKBFVKeys P kp.pk kp.sk := by
   dsimp only [mkBFVScheme] at hkp
   supp_cases hkp with ⟨s, hs_mem, r, hr_mem, crsA, crsA', rks, hrks, rfl⟩
-  dsimp only [mkRelinKeysLaw] at hrks
-  supp_cases hrks with ⟨eb, heb, ed, hed, ef, hef, rfl⟩
   rw [PMF.mem_support_piFin_iff] at hs_mem hr_mem
-  refine ⟨fun i => hs (s i) (hs_mem i), r, fun i => hr (r i) (hr_mem i), fun i => ?_⟩
-  have hbd {M : Fin n → Fin P.ksLen → Negacyclic ℤ d}
-      (hM : M ∈ (PMF.iid (PMF.iid errorIntLaw P.ksLen) n).support) (k : Fin P.ksLen) :
-      ∀ p, |(M i k).coeffs p| ≤ (P.kskBd : ℤ) :=
-    hksk _ ((PMF.mem_support_iid_iff _ _).mp ((PMF.mem_support_iid_iff _ _).mp hM i) k)
-  exact ⟨eb i, ed i, ef i,
-    isMKRelinKey_of_kskEncrypt 1 P.b crsA crsA' (castPoly (s i)) (castPoly (r i))
-      (eb i) (ed i) (ef i),
-    hbd heb, hbd hed, hbd hef⟩
+  exact ⟨fun i => hs (s i) (hs_mem i), r, fun i => hr (r i) (hr_mem i), fun i =>
+    exists_isMKRelinKey_of_mem_support 1 hksk hrks i⟩
 
 private theorem mkBFVNeg_phase_and_noise_le {n d t q B : ℕ} [NeZero t]
     (s : Fin n → Negacyclic (ZMod q) d) (ct : MKCiphertext n d q)
@@ -483,21 +475,13 @@ theorem mkBFVScheme_dec_exact_and_closeTo_ideal {n d t q : ℕ} (P : MKBFVFloodP
         ((((d * x.errBd : ℕ) : ℝ≥0) / (2 * P.smudgeBd + 1 : ℝ≥0) : ℝ≥0))) := by
   have : NeZero t := ⟨P.ht.ne'⟩
   refine ⟨fun y hy => ?_, fun hC => ?_⟩
-  · dsimp only [mkBFVScheme, mkMultiCombineReal, PMF.piFin] at hy
-    supp_cases hy with ⟨view, hview, rfl⟩
-    obtain ⟨_, ⟨e_sm, hsm, rfl⟩, rfl⟩ := hview
-    have hsm_i (i : Fin n) (p : Fin d) : |(e_sm i).coeffs p| ≤ (P.smudgeBd : ℤ) :=
-      (mem_support_polyUniformPMF _ _ _).mp ((mem_support_piFintype_iff _ _).mp hsm i) p
+  · obtain ⟨e_sm, hsm_i, rfl⟩ := mem_support_mkMultiCombineReal_map lct
+      (fun i => castPoly (s i)) C some hy
     exact ⟨_, _, rfl, bfvDecrypt_correct (fun i => castPoly (s i)) lct x.msg v e_sm hph hv hsm_i
       (of_decide_eq_true x.admissible).2.2⟩
-  · have hclose := (mkMultiCombine_closeTo_of_ne_univ (n := n) (Q := 1)
-      (B_sm := P.smudgeBd) 1 (fun _ => lct) (fun i => castPoly (s i))
-      (fun _ => castPoly ((BFV.delta q t : ℤ) • BFV.plainLift x.msg))
-      (fun _ => v) (fun _ => x.errBd)
-      (fun _ => by simpa only [Nat.cast_one, one_smul, map_add] using hph)
-      (fun _ => hv) C hC).map fun view => some (view 0)
-    simpa only [mkBFVScheme, mkBFVIdealDec, _root_.PMF.map_comp,
-      Function.comp_def, Fin.sum_univ_one] using hclose
+  · exact closeTo_mkMultiCombineReal_map_of_ne_univ (η := 1) (B_sm := P.smudgeBd) (B_e := x.errBd)
+      lct (fun i => castPoly (s i)) (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift x.msg)) v
+      (by simpa only [Nat.cast_one, one_smul, map_add] using hph) hv C hC some
 
 /-- Concrete multi-party `IND-CPA^D` statistical-simulation bound for budget-gated Multi-Key BFV:
 for any proper corrupt coalition `C ≠ Finset.univ` and any `q_D`-decryption-query adversary `A`,
@@ -519,50 +503,23 @@ theorem indCPADAdvantage_mkBFVScheme_le {n d t q : ℕ} (P : MKBFVFloodParams n 
       indCPADSimAdvantage (mkBFVScheme P C secretLaw auxLaw errorIntLaw)
         (mkBFVIdealDec P C) A +
       2 * (q_D : ℝ≥0) * (((d : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)) := by
-  let δ : ℝ≥0 := ((d : ℝ≥0) * P.maxErrBd) / (2 * P.smudgeBd + 1 : ℝ≥0)
-  exact indCPADAdvantage_le_sim_add_two_mul
+  exact indCPADAdvantage_optionGated_le
     (mkBFVScheme P C secretLaw auxLaw errorIntLaw) (mkBFVIdealDec P C)
-    (fun pk s b st => ValidMKBFVKeys P pk s ∧
-      ∀ entry ∈ st.entries, ValidMKBFVPair P s (if b then entry.msg1 else entry.msg0) entry.ct) δ
-    ⟨fun _ kp hkp => ⟨validMKBFVKeys_of_mem_support P hs hr hksk hkp, fun _ hm => by simp at hm⟩,
-     fun b kp _ st m₀ m₁ ct hst hct => ⟨hst.1, fun entry hmem =>
-       (List.mem_append.mp hmem).elim (hst.2 entry) fun h => by
-         rw [List.mem_singleton.mp h]
-         match hm : (if b then m₁ else m₀) with
-         | none =>
-           rw [hm] at hct
-           exact (PMF.mem_support_pure_iff _ _).mp hct ▸ trivial
-         | some x =>
-           rw [hm] at hct
-           dsimp only [mkBFVScheme] at hct
-           supp_cases hct with ⟨a, e, he, rfl⟩
-           exact ⟨rfl, e, by simp [MKCiphertext.phase], fun p =>
-             (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩⟩,
-     fun b kp _ st op idxs es hst hmap => ⟨hst.1, fun entry hmem =>
-       (List.mem_append.mp hmem).elim (hst.2 entry) fun h => by
-         rw [List.mem_singleton.mp h]
-         dsimp only [mkBFVScheme]
-         rw [show (if b then mkBFVEvalPlain P op (es.map INDCPADEntry.msg1)
-             else mkBFVEvalPlain P op (es.map INDCPADEntry.msg0)) =
-             mkBFVEvalPlain P op (es.map fun e => if b then e.msg1 else e.msg0) by
-               cases b <;> rfl]
-         exact validMKBFVPair_eval P hst.1 op _ _ (List.forall₂_map_left_iff.mpr
-           (List.forall₂_map_right_iff.mpr (List.forall₂_same.mpr fun e he =>
-             hst.2 e (mem_of_mapM_getElem? hmap e he))))⟩,
-     fun b kp _ st idx entry hst hidx heq => by
-       have hvp := hst.2 entry (List.mem_of_getElem? hidx)
-       rw [show (if b then entry.msg1 else entry.msg0) = entry.msg0 by cases b <;> simp [heq]]
-         at hvp
-       match hm : entry.msg0, hc : entry.ct with
-       | none, none => exact (CloseTo.refl _).mono zero_le
-       | some _, none | none, some _ => exact (hm ▸ hc ▸ hvp).elim
-       | some x, some (eb, lct) =>
-         obtain ⟨_, v, hph, hv⟩ := hm ▸ hc ▸ hvp
-         exact ((mkBFVScheme_dec_exact_and_closeTo_ideal P C secretLaw auxLaw errorIntLaw
-           kp.pk kp.sk x eb lct v hph hv).2 hC).mono <| ENNReal.coe_le_coe.mpr <| by
-           simpa only [δ, Nat.cast_mul] using
-             div_le_div_of_nonneg_right (Nat.cast_le (α := ℝ≥0).mpr
-               (Nat.mul_le_mul_left d (of_decide_eq_true x.admissible).2.1)) zero_le⟩ A hq
+    (ValidMKBFVKeys P) (ValidMKBFVPair P) MKBFVMsg.errBd d P.maxErrBd P.smudgeBd
+    (fun _ hkp => validMKBFVKeys_of_mem_support P hs hr hksk hkp)
+    (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
+    (fun _ _ x _ hct => by
+      let : NeZero q := ⟨P.hq.ne'⟩
+      obtain ⟨a, e, he, rfl⟩ := exists_mem_support_mkUniformEnc errorIntLaw _ hct
+      exact ⟨rfl, e, by simp [MKCiphertext.phase], fun p =>
+        (hfresh e he p).trans (Int.ofNat_le.mpr (of_decide_eq_true x.admissible).1)⟩)
+    (fun _ _ op ms cts hpk h => validMKBFVPair_eval P hpk op ms cts h)
+    (fun _ _ => CloseTo.refl _)
+    (fun pk s x bc hvp => by
+      obtain ⟨_, v, hph, hv⟩ := hvp
+      exact (mkBFVScheme_dec_exact_and_closeTo_ideal P C secretLaw auxLaw errorIntLaw
+        pk s x bc.1 bc.2 v hph hv).2 hC)
+    (fun x => (of_decide_eq_true x.admissible).2.1) A hq
 
 /-! ### 4. Sharpness: Exact `Adv = 1` Unchecked Multi-Key BFV Attack -/
 
@@ -621,25 +578,8 @@ performs `k` sequential self-additions (`ct_{j+1} = ct_j + ct_j`, so `msg0 = msg
 theorem decQueryBounded_mkBFVAddWrapAttackAdv {n d q ksLen : ℕ} {C : Finset (Fin n)}
     (hd : 0 < d) (k : ℕ) :
     DecQueryBounded
-      (mkBFVAddWrapAttackAdv (n := n) (q := q) (ksLen := ksLen) (C := C) hd k) 1 := fun _ => by
-  unfold mkBFVAddWrapAttackAdv
-  have hloop (j : ℕ) : OracleComp.IsCostBounded (Sum.elim (fun _ => 0) decQueryCost)
-      (Nat.rec (motive := fun _ => ProbOracleComp (indCPADSpec (Negacyclic (ZMod 2) d)
-          (MKCiphertext n d q) MKBFVOp (Negacyclic (ZMod q) d × ((i : C) → Negacyclic ℤ d))) Unit)
-        (pure ()) (fun i acc => acc.bind fun _ =>
-          (ProbOracleComp.query (INDCPADQuery.eval MKBFVOp.add [i, i])).bind fun _ =>
-            pure ()) j) 0 := by
-    induction j with
-    | zero => exact OracleComp.IsCostBounded.pure () 0
-    | succ j ih =>
-      exact ih.bind fun _ =>
-        (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.eval _ _)).bind fun _ =>
-          OracleComp.IsCostBounded.pure () 0
-  simpa only [decQueryCost_enc, decQueryCost_dec, add_zero, zero_add] using
-    (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.enc _ _)).bind fun _ =>
-    (hloop k).bind fun _ =>
-    (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.dec _)).bind fun _ =>
-    OracleComp.IsCostBounded.pure _ 0
+      (mkBFVAddWrapAttackAdv (n := n) (q := q) (ksLen := ksLen) (C := C) hd k) 1 :=
+  decQueryBounded_mkDoubleLoopAdv (0 : Negacyclic (ZMod 2) d) 1 MKBFVOp.add k _
 
 private def mkDoubleCt {n d q : ℕ} (ct : MKCiphertext n d q) : ℕ → MKCiphertext n d q
   | 0 => ct
@@ -667,35 +607,16 @@ private theorem run_mkDoubleLoop {n d q : ℕ} (P : MKBFVFloodParams n d 2 q) (C
           (pure ()) (fun i acc => acc.bind fun _ =>
             (ProbOracleComp.query (INDCPADQuery.eval MKBFVOp.add [i, i])).bind fun _ =>
               pure ()) j)
-        ⟨[⟨0, 1, ct0⟩]⟩ = PMF.pure ((), st)
-  | 0 => ⟨⟨[⟨0, 1, ct0⟩]⟩, rfl, fun i hi => by
-      obtain rfl : i = 0 := Nat.le_zero.mp hi
-      rfl, ProbOracleComp.runWith_pure _ _ _⟩
-  | j + 1 => by
-    obtain ⟨st, hlen, hget, hrun⟩ :=
-      run_mkDoubleLoop P C secretLaw auxLaw errorIntLaw pk sk b ct0 j
-    have hj := hget j le_rfl
-    have hm1 : (if j = 0 then (1 : Negacyclic (ZMod 2) d) else 0) +
-        (if j = 0 then 1 else 0) = 0 := by
-      cases j with
-      | zero =>
-        ext i
-        simp only [↓reduceIte, Negacyclic.coeffs_add, Negacyclic.coeffs_one,
-          Negacyclic.coeffs_zero, Pi.add_apply, Pi.zero_apply]
-        split_ifs <;> decide
-      | succ _ => simp
-    refine ⟨⟨st.entries ++ [⟨0, 0, mkDoubleCt ct0 (j + 1)⟩]⟩, by simp [hlen], fun i hi => ?_, ?_⟩
-    · rcases Nat.eq_or_lt_of_le hi with rfl | hlt
-      · simp [hlen]
-      · rw [List.getElem?_append_left (by omega : i < st.entries.length)]
-        exact hget i (Nat.lt_succ_iff.mp hlt)
-    · change ProbOracleComp.runWith _ (Bind.bind _ fun _ =>
-          Bind.bind (ProbOracleComp.query _) fun _ => pure ()) _ = _
-      rw [ProbOracleComp.runWith_bind, hrun]
-      simp only [PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-        ProbOracleComp.runWith_pure, indCPADOracle, mkBFVUncheckedScheme, List.mapM_cons,
-        List.mapM_nil, Option.bind_eq_bind, Option.bind_some, Option.pure_def, hj,
-        List.map_cons, List.map_nil, add_zero, hm1, mkDoubleCt]
+        ⟨[⟨0, 1, ct0⟩]⟩ = PMF.pure ((), st) :=
+  run_mkDoubleLoop_spec (mkBFVUncheckedScheme P C secretLaw auxLaw errorIntLaw) pk sk b
+    MKBFVOp.add 0 1 (mkDoubleCt ct0) (by simp [mkBFVUncheckedScheme])
+    (by
+      change (1 : Negacyclic (ZMod 2) d) + 1 = 0
+      ext i
+      simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_one, Negacyclic.coeffs_zero,
+        Pi.add_apply, Pi.zero_apply]
+      split_ifs <;> decide)
+    (fun _ => rfl)
 
 private theorem indCPADRealGame_mkBFVUnchecked_attack {n d q : ℕ} (hd : 0 < d) (k : ℕ)
     (hk : 1 ≤ k) (P : MKBFVFloodParams n d 2 q) (C : Finset (Fin n))
