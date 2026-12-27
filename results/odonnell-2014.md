@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
-| Theorem | 309 | 9 | 2.9% | 300 | 161 | 5 | 53 | 0 | 81 | **55.3%** | 53.7% |
+| Theorem | 309 | 9 | 2.9% | 300 | 162 | 5 | 52 | 0 | 81 | **55.7%** | 54.0% |
 | Lemma | 142 | 76 | 53.5% | 66 | 39 | 0 | 11 | 0 | 16 | **59.1%** | 27.5% |
 | Exercise | 440 | 115 | 26.1% | 325 | 111 | 3 | 28 | 0 | 183 | **35.1%** | 25.9% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **404** | **8** | **115** | **0** | **300** | **49.8%** | **39.6%** |
+| **All** | **1041** | **214** | **20.6%** | **827** | **405** | **8** | **114** | **0** | **300** | **49.9%** | **39.7%** |
 
 ### Rationale for non-reusable items
 
@@ -34,7 +34,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 1 | Boolean functions and the Fourier expansion | 64 | 9 (14.1%) | 55 | 55 | 0 | 0 | 0 | **100.0%** |
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
-| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 40 | 1 | 1 | 4 | **89.1%** |
+| Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 41 | 1 | 0 | 4 | **91.3%** |
 | Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 23 | 1 | 5 | 38 | **35.8%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
@@ -340,7 +340,7 @@ Audited 88 items (75 formalizable, 13 not reusable): **75 covered** (100.0% of f
 
 ## Chapter 4: DNF formulas and small-depth circuits
 
-Audited 57 items (46 formalizable, 11 not reusable): **41 covered** (89.1% of formalizable; 40 direct, 1 source corrected), 1 partial, 4 not located.
+Audited 57 items (46 formalizable, 11 not reusable): **42 covered** (91.3% of formalizable; 41 direct, 1 source corrected), 0 partial, 4 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -379,7 +379,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **41 covered** (89.1% of fo
 | 4 §4.5 (LMN), LMN Theorem | Theorem | 106 | **Covered.** `sum_fourierCoeff_sq_le_of_andOrCost` in [Unbounded/MultiSwitchingHastadTal.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/MultiSwitchingHastadTal.lean) applies Tal's bound with AND/OR count M = s + 1. For fixed d, s > 1 and 0 < ε ≤ 1/2, degree `O_d((log s)^(d−1) log(1/ε))` suffices. |
 | 4.29, Remark 4.29 (Håstad's sharper LMN degree bound) | Lemma | 106 | **Not reusable.** Bibliographic remark quoting Håstad's refined exponent `O(log(s/ε))^{d-2} log(s) log(1/ε)` without proof in the book. |
 | 4.30, Theorem 4.30 (Depth-d size-s circuit has total influence O(log s)^{d-1}) | Theorem | 106 | **Covered.** `totalInfluence_le_of_computes_of_depthWith_le` in [Unbounded/AverageSensitivity.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/AverageSensitivity.lean) (registered as `boppana-ac0-average-sensitivity`) bounds influence by an explicit `O_d((log(s + 5))^(d−1))` with AND/OR gate count s + 1 including the output and free negations. |
-| 4.31, Theorem 4.31 (Quasipolynomial learning of AC^0 from random examples) | Theorem | 106 | **Partial.** `Cslib.MachineLearning.UniformLearning.lowDegreeLearner_learns_circuitClass` and `Cslib.MachineLearning.UniformLearning.lowDegreeLearner_learns_lmnDegree` in [UniformLearning/AC0.lean](../CslibFrontier/MachineLearning/UniformLearning/AC0.lean) certify sample complexity with degree exponent `d + 1` and without certified machine running time. |
+| 4.31, Theorem 4.31 (Quasipolynomial learning of AC^0 from random examples) | Theorem | 106 | **Covered.** [UniformLearning/AC0Time.lean](../CslibFrontier/MachineLearning/UniformLearning/AC0Time.lean) proves `learns_ac0Votes` and `ac0Votes_time`. For fixed AND/OR depth bound `d ≥ 1`, `0 < ε ≤ 1/2` and `n^b` bounding both cost and `4d/ε`, a multi-tape machine learns from uniform labeled examples with error at most `ε` and failure at most `1/10` in time `n^(K ⌈log₂ n⌉^d)` for a constant `K` depending only on `d,b`. |
 | 4.32, Corollary 4.32 (Exponential AC^0 lower bound for approximating parity) | Theorem | 107 | **Covered.** `exists_two_pow_lt_cost_of_agree_parity` in [Unbounded/MultiSwitchingHastadTal.lean](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/MultiSwitchingHastadTal.lean) gives size at least `2^k` even excluding the output for every k ≥ 1 with `K k^(d−1) ≤ n`, where K depends only on the depth and the positive advantage over 1/2. |
 | Ex. 4.1, Every n-bit Boolean function has a DNF of size ≤ 2^n and width ≤ n | Exercise | 107 | **Covered.** `DNF.exists_bounded` in [Complexity.lean](../CslibFrontier/Logics/Propositional/DNF/Complexity.lean) gives both size and width bounds on the same DNF with distinct variables per term. |
 | Ex. 4.2, Switching ANDs and ORs converts a CNF for f into a DNF for f† | Exercise | 107 | **Covered.** `CNF.eval_as_dnf` in [Complexity.lean](../CslibFrontier/Logics/Propositional/DNF/Complexity.lean) reads the identical list of literals with the connectives swapped and proves the dual evaluation formula. |

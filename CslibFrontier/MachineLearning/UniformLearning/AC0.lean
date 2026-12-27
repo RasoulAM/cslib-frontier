@@ -19,12 +19,11 @@ import Mathlib.Tactic.Positivity
 This module formalizes the sample-complexity (statistical uniform-learning) step on the
 noncomputable `UniformLearning.lowDegreeLearner`, with degree exponent `d + 1` inherited from the
 library's fixed-size switching-lemma Fourier bound
-(`Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_computes_of_depth_le`), toward
-[LinialMansourNisan1993] and [O'Donnell, Section 4.5, Theorem 4.31][ODonnell2014]; both
-quasipolynomial machine running-time certification and the sharper source degree exponents
-(`O(log (g / ε)) ^ d` in [LinialMansourNisan1993] and `O(log (g / ε)) ^ (d - 1) · log (1 / ε)` in
-[O'Donnell, Theorem 4.31][ODonnell2014]) stay open on
-[#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).
+(`Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_computes_of_depth_le`), following
+[LinialMansourNisan1993] and [O'Donnell, Section 4.5, Theorem 4.31][ODonnell2014].
+The companion module `CslibFrontier.MachineLearning.UniformLearning.AC0Time` uses
+Tal's Fourier bound and the multi-tape Low-Degree Algorithm to achieve the source
+running time at AND/OR depth `d`.
 
 By `Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_computes_of_depth_le`, a function in
 `UniformLearning.circuitClass n d g` (computed by a circuit of negations and unbounded fan-in
@@ -37,8 +36,7 @@ gives the sample bound `UniformLearning.lowDegreeLearner_learns_circuitClass`. S
 with `m ≥ (4 N / ε) log (2 N / δ)` uniform random examples for `N ≤ (n + 1) ^ t` the number of sets
 of at most `t` coordinates (`BitString.card_filter_card_le_le_pow`).
 
-**Scope and deviations** (tracked on
-[#2131](https://github.com/cslib-community/cslib-frontier/issues/2131)).
+**Scope of the statistical bound.**
 `Circuit.depth` counts every gate on a path, negations included, and the upstream Fourier bound
 `Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_computes` applies `d` fixed-size restriction
 stages each keeping a `1 / (16 s + 1)` fraction of free bits together with a hypergeometric
@@ -52,16 +50,14 @@ error and the confidence are certified here, not machine running time.
 * `Cslib.MachineLearning.UniformLearning.circuitClass`: Boolean functions computed by unbounded
   fan-in AND/OR/NOT circuits of all-gate depth at most `d` and size at most `g`.
 * `Cslib.MachineLearning.UniformLearning.lmnDegree`: closed-form degree bound with exponent `d + 1`
-  for the sample-complexity step on `circuitClass n d g` (sharper exponents open on
-  [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131)).
+  for the sample-complexity step on `circuitClass n d g`.
 
 ## Main results
 
 * `Cslib.MachineLearning.UniformLearning.lowDegreeLearner_learns_circuitClass`,
   `Cslib.MachineLearning.UniformLearning.lowDegreeLearner_learns_lmnDegree`: sample-complexity
   steps on `lowDegreeLearner` with degree exponent `d + 1` toward [LinialMansourNisan1993] and
-  [O'Donnell, Theorem 4.31][ODonnell2014] (running time and sharper exponents open on
-  [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131)).
+  [O'Donnell, Theorem 4.31][ODonnell2014].
 
 ## References
 
@@ -88,16 +84,12 @@ and disjunctions of all-gate depth (`Circuit.depth`, counting negations) at most
 /-- Sample-complexity (statistical uniform-learning) step on the noncomputable `lowDegreeLearner`,
 with degree exponent `d + 1` inherited from the library's switching-lemma Fourier bound
 `Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_computes_of_depth_le`, toward
-[LinialMansourNisan1993] and [O'Donnell, Theorem 4.31][ODonnell2014]; quasipolynomial machine
-running-time certification and the sharper source degree exponents (`O(log (g / ε)) ^ d` in
-[LinialMansourNisan1993] and `O(log (g / ε)) ^ (d - 1) · log (1 / ε)` in
-[O'Donnell, Theorem 4.31][ODonnell2014]) are not proved here and stay open on
-[#2131](https://github.com/cslib-community/cslib-frontier/issues/2131). Let `s ≥ 2` with
-`4 g ≤ ε 2 ^ s`, let `t + 1 ≥ 2 max 8 (2 s) (16 s + 1) ^ d`, and let `N` be the number of sets of
-at most `t` of the `n` coordinates. From `m ≥ (4 N / ε) log (2 N / δ)` uniform random examples,
-`lowDegreeLearner` of degree `t` learns `circuitClass n d g` (where `C.depth ≤ d` counts negations)
-with error `ε` and confidence `1 - δ`; only the number of examples, the error and the confidence
-are certified. -/
+[LinialMansourNisan1993] and [O'Donnell, Theorem 4.31][ODonnell2014].
+Let `s ≥ 2` with `4 g ≤ ε 2 ^ s`, let `t + 1 ≥ 2 max 8 (2 s) (16 s + 1) ^ d`, and let `N` be the
+number of sets of at most `t` of the `n` coordinates. From `m ≥ (4 N / ε) log (2 N / δ)` uniform
+random examples, `lowDegreeLearner` of degree `t` learns `circuitClass n d g` (where `C.depth ≤ d`
+counts negations) with error `ε` and confidence `1 - δ`. This theorem certifies the number of
+examples, the error and the confidence. -/
 theorem lowDegreeLearner_learns_circuitClass {d g s t m : ℕ} {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
     (hs : 2 ≤ s) (hsg : 4 * (g : ℝ) ≤ ε * 2 ^ s)
     (ht : 2 * max 8 (2 * s) * (16 * s + 1) ^ d ≤ t + 1)
@@ -114,8 +106,7 @@ sample-complexity step on `circuitClass n d g`, inherited from
 `Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_computes_of_depth_le`; for fixed `d` this has
 exponent `d + 1` (`O(log (g / ε)) ^ (d + 1)`), weaker than `O(log (g / ε)) ^ d` in
 [LinialMansourNisan1993] and `O(log (g / ε)) ^ (d - 1) · log (1 / ε)` in
-[O'Donnell, Section 4.5][ODonnell2014] (tracked on
-[#2131](https://github.com/cslib-community/cslib-frontier/issues/2131)). -/
+[O'Donnell, Section 4.5][ODonnell2014]. -/
 @[expose] noncomputable def lmnDegree (d g : ℕ) (ε : ℝ) : ℕ :=
   let s := max 2 (Nat.clog 2 ⌈4 * g / ε⌉₊)
   2 * max 8 (2 * s) * (16 * s + 1) ^ d - 1
@@ -123,13 +114,11 @@ exponent `d + 1` (`O(log (g / ε)) ^ (d + 1)`), weaker than `O(log (g / ε)) ^ d
 /-- Closed-form-degree sample-complexity (statistical uniform-learning) step on the noncomputable
 `lowDegreeLearner` at `t = lmnDegree d g ε` (with degree exponent `d + 1` inherited from
 `Circuits.Boolean.Unbounded.sum_fourierCoeff_sq_le_of_computes_of_depth_le`) toward
-[LinialMansourNisan1993] and [O'Donnell, Theorem 4.31][ODonnell2014]; quasipolynomial machine
-running-time certification and the sharper source degree exponents stay open on
-[#2131](https://github.com/cslib-community/cslib-frontier/issues/2131). From
-`m ≥ (4 N / ε) log (2 N / δ)` uniform random examples, where `N ≤ (n + 1) ^ t` is the number of
+[LinialMansourNisan1993] and [O'Donnell, Theorem 4.31][ODonnell2014].
+From `m ≥ (4 N / ε) log (2 N / δ)` uniform random examples, where `N ≤ (n + 1) ^ t` is the number of
 sets of at most `t` of the `n` coordinates, `lowDegreeLearner` learns `circuitClass n d g` (with
-negations counted in `d`) with error `ε` and confidence `1 - δ`; only the number of examples, the
-error and the confidence are certified. -/
+negations counted in `d`) with error `ε` and confidence `1 - δ`. This theorem certifies the number
+of examples, the error and the confidence. -/
 theorem lowDegreeLearner_learns_lmnDegree {d g m : ℕ} {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
     (hm : 4 * #{S : Finset (Fin n) | #S ≤ lmnDegree d g ε} / ε *
       Real.log (2 * #{S : Finset (Fin n) | #S ≤ lmnDegree d g ε} / δ) ≤ m) :

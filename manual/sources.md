@@ -10667,6 +10667,11 @@ Its AND/OR depth is at most the number of layers above the literals.
 The bounds below hold for general unbounded circuits with these resources, without requiring alternation or layering.
 [Unbounded/MultiSwitchingHastadTal](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/MultiSwitchingHastadTal.lean) applies Tal's tail estimate with `r = ⌈log₂(2d/ε)⌉` to give error at most `ε`.
 For fixed `d ≥ 2`, `s > 1` and `0 < ε ≤ 1/2`, the resulting degree is `O_d((log s)^(d−1) log(1/ε))`, which suffices for the LMN Theorem.
+For Theorem 4.31 (p. 106), [UniformLearning/AC0Time](../CslibFrontier/MachineLearning/UniformLearning/AC0Time.lean) uses one fixed exponent `b` with `M ≤ n^b` and `4d/ε ≤ n^b`.
+Any polynomial bounds on size and inverse error admit such an exponent for sufficiently large `n` at fixed depth.
+The multi-tape machine computes `t = 272 (340b)^(d−1) b ⌈log₂ n⌉^d` from the sample width and trains the [Low-Degree Algorithm](../CslibFrontier/MachineLearning/UniformLearning/LowDegreeTime.lean) at degree `min(t,n)`.
+On a batch of `n^(4t+b+10)` independent uniform labeled examples it outputs signed parity votes in time at most `n^(K ⌈log₂ n⌉^d)`, where `K` depends only on `d,b`.
+The decoded De Morgan circuit has error at most `ε` with probability at least `9/10` for `0 < ε ≤ 1/2`.
 [Unbounded/AverageSensitivity](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/AverageSensitivity.lean) already proves Theorem 4.30 with an explicit bound of order `(log(M + 4))^(d−1)` at fixed depth.
 For Corollary 4.32, agreement at least `1/2 + ε` implies absolute parity correlation at least `2ε`.
 Choosing a natural `r` with `d/2^r < 2ε`, Håstad's correlation bound in MultiSwitchingHastadTal forces `M > 2^k` for every integer `k ≥ 1` with `68 · 340^(d−1) · max(1,r) · k^(d−1) ≤ n`.
