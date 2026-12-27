@@ -124,6 +124,8 @@ private theorem slot_eq_finProd {H W h : ℕ} (hHW : H * W = h) (j : Fin h) :
   apply Fin.ext
   exact (Nat.mod_add_div j.val W).symm
 
+/-! ### 1. Exact Complex-Slot Plaintext 2D Convolution Identity -/
+
 /-- Kernel-weighted `ℓ_∞` magnitude bound for single-channel `SlotBatching.conv2DZeroPad`. -/
 theorem norm_conv2DZeroPad_le {H W kH kW : ℕ}
     (kernel : Fin kH → Fin kW → ℂ) (img : Fin H → Fin W → ℂ) {B_x : ℝ}
@@ -142,8 +144,6 @@ theorem norm_conv2DZeroPad_le {H W kH kW : ℕ}
     exact mul_le_mul_of_nonneg_left (himg _ _) (norm_nonneg _)
   · rw [dite_eq_right h, norm_zero]
     split_ifs <;> positivity
-
-/-! ### 1. Exact Complex-Slot Plaintext 2D Convolution Identity -/
 
 /-- Exact complex-slot plaintext 2D convolution identity: applying `canonicalEmbed` to
 `SlotBatching.conv2DPlainPoly` on an encoded `H × W` image recovers `SlotBatching.conv2DZeroPad`

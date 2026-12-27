@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.RLWE.CKKS.Conv2D
 public import CslibFrontier.Crypto.Computational.RLWE.MultiKey.BSGSLinear
 public import CslibFrontier.Init
 
+import CslibFrontier.Foundations.Algebra.BigOperators.Fin
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.StatisticalDistance.Product
 import Mathlib.Tactic.FinCases
@@ -38,7 +39,7 @@ BFV, and CKKS, reusing `SlotBatching.pack2D`, `SlotBatching.conv2DZeroPad`,
 [CheonKimKimSong2017], [FanVercauteren2012], [GentryHaleviSmart2012], [SmartVercauteren2014]):
 
 1. **Materialized multi-key 2D convolution (`mkSlotConv2D`, `mkSlotConv2DNoise`,
-   `mkSlotConv2D_phase_and_noise_le`)**: short-circuits empty kernels
+   `mkSlotConv2D_phase_and_noise_le`)**: short-circuits empty kernels or empty grids
    (`slotConv2DActiveCount H W kH kW = 0`), materializes the input ciphertext once, iterates over
    the `min kH H * min kW W` active offsets using `MultiKey.mkRotStep` (skipping key switching at
    offset `(0, 0)`) and `MKCiphertext.mulConst`, and tabulates the output masks and body via
@@ -63,9 +64,10 @@ BFV, and CKKS, reusing `SlotBatching.pack2D`, `SlotBatching.conv2DZeroPad`,
   covers the combined `mkCombine` output plus `C`'s smudging coins rather than individual honest
   partial shares. No asymptotic runtime certificate is claimed.
 * Contrast with `CslibFrontier/Crypto/Computational/RLWE/SlotBatching/Conv2D.lean` and
-  `CslibFrontier/Crypto/Computational/RLWE/CKKS/Conv2D.lean` (single-key packed 2D convolution)
-  and `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BSGSLinear.lean` (multi-key BSGS linear
-  transforms).
+  `CslibFrontier/Crypto/Computational/RLWE/CKKS/Conv2D.lean` (single-key packed 2D convolution),
+  `CslibFrontier/Crypto/Computational/RLWE/MultiKey/BSGSLinear.lean` (multi-key BSGS linear
+  transforms), and `MultiKey.mkSparseDiagLinear` (`MultiKey/MatMul.lean`, `η = 1`, indexed by
+  `Finset (Fin (2 ^ m / 2))` rather than arbitrary `H, W` and 2D `Fin kH → Fin kW` masks/keys).
 * Multi-channel strided layers, circular convolution, probabilistic noise tails, RNS variants,
   and computational RLWE security reductions are out of scope.
 
@@ -130,10 +132,10 @@ open scoped NNReal
   (slotConv2DActiveCount H W kH kW - 1) * (d * B_mask * mkAutomorphNoiseBound n d b ℓ B_ksk)
 
 /-- Depth-0 materialized multi-key zero-padded 2D cross-correlation on packed ciphertexts:
-short-circuits empty kernels (`slotConv2DActiveCount H W kH kW = 0`), materializes the input
-ciphertext once, iterates over the `min kH H * min kW W` active offsets via `mkRotStep` (skipping
-key switching at offset `(0, 0)`) and `MKCiphertext.mulConst`, and tabulates output masks and
-body via `Vector` and `RLWE.materializePoly`. -/
+short-circuits empty kernels or empty grids (`slotConv2DActiveCount H W kH kW = 0`), materializes
+the input ciphertext once, iterates over the `min kH H * min kW W` active offsets via `mkRotStep`
+(skipping key switching at offset `(0, 0)`) and `MKCiphertext.mulConst`, and tabulates output
+masks and body via `Vector` and `RLWE.materializePoly`. -/
 @[expose] def mkSlotConv2D {n m q kH kW : ℕ} (b ℓ H W : ℕ)
     (rotKeys : Fin kH → Fin kW → Fin n → KeySwitchKey (2 ^ m) q ℓ)
     (mask : Fin kH → Fin kW → Negacyclic ℤ (2 ^ m))
@@ -177,13 +179,8 @@ private theorem sum_active_eq_sum_fin {M : Type*} [AddCommMonoid M] (H W kH kW :
   have hmin {K B : ℕ} (h : Fin K → M) :
       (∑ i : Fin (min K B), h ⟨i.val, lt_of_lt_of_le i.isLt (min_le_left _ _)⟩) =
         ∑ i : Fin K, if i.val < B then h i else 0 := by
-    rw [← Finset.sum_filter]
-    exact Finset.sum_nbij (fun i => ⟨i.val, lt_of_lt_of_le i.isLt (min_le_left _ _)⟩)
-      (fun i _ => Finset.mem_filter.mpr
-        ⟨Finset.mem_univ _, lt_of_lt_of_le i.isLt (min_le_right _ _)⟩)
-      (fun _ _ _ _ heq => Fin.ext (by simpa only [Fin.val_mk] using congrArg Fin.val heq))
-      (fun i hi => ⟨⟨i.val, lt_min i.isLt (Finset.mem_filter.mp hi).2⟩, Finset.mem_univ _, rfl⟩)
-      (fun _ _ => rfl)
+    rw [← Fin.sum_ite_lt_eq_sum_fin (min_le_left K B) h]
+    exact Finset.sum_congr rfl fun i _ => if_congr (by simp [lt_min_iff, i.isLt]) rfl rfl
   rw [show (∑ idx : Fin (min kH H * min kW W),
       f ⟨idx.val / min kW W, _⟩ ⟨idx.val % min kW W, _⟩) =
       ∑ dr : Fin (min kH H), ∑ dc : Fin (min kW W),
@@ -449,7 +446,7 @@ at output scale `Δ_m * Δ_x`, reusing `CKKS.ckksConv2DApproxErrBound`. -/
 /-- Slotwise 1-round smudged multi-key CKKS decryption error bound for `mkSlotConv2D`: reuses
 `CKKS.embedInt_conv2DPlainPoly_approx_le`, `CKKS.norm_conv2DZeroPad_le`,
 `CKKS.ckksConv2DApproxErrBound`, and `MultiKey.mkCKKSDecrypt_approx_error_le` with `hmask_bd`
-guarded on `n ≠ 0 →` and no redundant `hm`, `hB_x`, `hE_m`, or `hE_in`. -/
+guarded on `n ≠ 0 →`. -/
 theorem mkSlotConv2D_ckksDecrypt_error_le {n m q b ℓ B_ksk B_mask B_sm H W kH kW : ℕ}
     (hHW : H * W = 2 ^ m / 2)
     (hq_decomp : n ≠ 0 → 1 < slotConv2DActiveCount H W kH kW → q ≤ 2 ^ (ℓ * b))
@@ -502,19 +499,14 @@ theorem mkSlotConv2D_ckksDecrypt_error_le {n m q b ℓ B_ksk B_mask B_sm H W kH 
   obtain ⟨hmain, htarget, hq_pos⟩ : (∀ l, ‖embedInt hd (conv2DPlainPoly H W mask v_in) l -
         ((Δ_m * Δ_x : ℝ) : ℂ) * target l‖ ≤ Δ_m * K_norm * E_in +
           (slotConv2DActiveCount H W kH kW : ℝ) * (Δ_x * B_x * E_m + E_m * E_in)) ∧
-      (∀ l, ‖target l‖ ≤ K_norm * B_x) ∧ 0 < q := by
+      (∀ l, ‖target l‖ ≤ K_norm * B_x) ∧ (1 < slotConv2DActiveCount H W kH kW → 0 < q) := by
     by_cases h0 : slotConv2DActiveCount H W kH kW = 0
     · have ht0 (l : Fin (2 ^ m / 2)) : target l = 0 :=
         conv2DZeroPad_eq_zero_of_active_zero (fun _ => kernel) (fun _ => img) h0 0 _ _
       have hK0 : K_norm = 0 := Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ =>
         ite_eq_right fun ⟨h1, h2⟩ => Nat.mul_ne_zero (by omega) (by omega) h0
-      rw [show (∑ dr : Fin kH, ∑ dc : Fin kW,
-          if dr.val < H ∧ dc.val < W then ‖kernel dr dc‖ else 0) = 0 from hK0] at hnowrap
-      simp only [h0, Nat.cast_zero, zero_mul, mul_zero, add_zero, zero_add] at hnowrap
       exact ⟨fun l => by simp [conv2DPlainPoly_eq_zero_of_active_zero mask v_in h0, ht0, hK0, h0],
-        fun l => by simp [ht0, hK0],
-        Nat.cast_pos.mp (by linarith [(by positivity : (0 : ℝ) ≤ (mkSlotConv2DNoise n (2 ^ m) b ℓ
-          B_ksk B_mask H W kH kW : ℝ) + (n : ℝ) * (B_sm : ℝ)).trans_lt hnowrap] : (0 : ℝ) < q)⟩
+        fun l => by simp [ht0, hK0], fun h1 => by omega⟩
     · have h0' := Nat.mul_ne_zero_iff.mp h0
       have hBx : 0 ≤ B_x := (norm_nonneg _).trans (himg h0 ⟨0, by omega⟩ ⟨0, by omega⟩)
       have hEm : 0 ≤ E_m := (norm_nonneg _).trans
@@ -523,11 +515,11 @@ theorem mkSlotConv2D_ckksDecrypt_error_le {n m q b ℓ B_ksk B_mask B_sm H W kH 
       exact ⟨embedInt_conv2DPlainPoly_approx_le hHW mask v_in kernel img hΔ_m.le hΔ_x.le
           hmask_approx (hvin h0) (himg h0),
         fun l => norm_conv2DZeroPad_le kernel img (himg h0) _ _,
-        Nat.cast_pos.mp (by linarith [(by positivity : (0 : ℝ) ≤ (Δ_m * Δ_x) * (K_norm * B_x) +
-          (Δ_m * K_norm * E_in + (slotConv2DActiveCount H W kH kW : ℝ) *
+        fun _ => Nat.cast_pos.mp (by linarith [(by positivity : (0 : ℝ) ≤ (Δ_m * Δ_x) *
+          (K_norm * B_x) + (Δ_m * K_norm * E_in + (slotConv2DActiveCount H W kH kW : ℝ) *
             (Δ_x * B_x * E_m + E_m * E_in) + (mkSlotConv2DNoise n (2 ^ m) b ℓ B_ksk B_mask H W
             kH kW : ℝ)) + (n : ℝ) * (B_sm : ℝ)).trans_lt hnowrap] : (0 : ℝ) < q)⟩
-  obtain ⟨e_ks, hph_out, he_ks⟩ := mkSlotConv2D_phase_and_noise_le (η := 1) (fun _ _ => hq_pos)
+  obtain ⟨e_ks, hph_out, he_ks⟩ := mkSlotConv2D_phase_and_noise_le (η := 1) (fun _ => hq_pos)
     hq_decomp s rotKeys e_ksk
     (fun dr dc h1 h2 p => by simpa only [Nat.cast_one, one_zsmul] using hksk dr dc h1 h2 p)
     he_ksk mask hmask_bd ct v_in hph
@@ -557,7 +549,9 @@ theorem mkSlotConv2D_ckksDecrypt_error_le {n m q b ℓ B_ksk B_mask B_sm H W kH 
 coalition `C ≠ Finset.univ` and `Q` ciphertexts with phases `castPoly (w r + η • e_in r)` and
 `‖e_in r‖_∞ ≤ B_in r`, the combined transcripts stay within `CloseTo` distance
 `∑ r, (2 ^ m * (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * B_in r) +
-mkSlotConv2DNoise ...)) / (2 * B_sm + 1)`. Handles `Q = 0` directly via `CloseTo.piFin_sum`. -/
+mkSlotConv2DNoise ...)) / (2 * B_sm + 1)`. Here `mkMultiCombineSim` is parameterized by the
+unreduced target phase `castPoly (conv2DPlainPoly H W mask (w r))`. Handles `Q = 0` directly via
+`CloseTo.piFin_sum`. -/
 theorem mkSlotConv2D_multiCombine_closeTo_of_ne_univ {n m q Q H W kH kW B_sm : ℕ}
     (b ℓ η B_ksk B_mask : ℕ)
     (hq_pos : Q ≠ 0 → n ≠ 0 → 1 < slotConv2DActiveCount H W kH kW → 0 < q)
@@ -600,8 +594,7 @@ theorem mkSlotConv2D_multiCombine_closeTo_of_ne_univ {n m q Q H W kH kW B_sm : �
       (fun r => slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * B_in r) +
         mkSlotConv2DNoise n (2 ^ m) b ℓ B_ksk B_mask H W kH kW)
       (fun r => by
-        rw [hph_out r, show w r + (η : ℤ) • e_in r = (η : ℤ) • e_in r + w r from add_comm _ _,
-          conv2DPlainPoly_add, conv2DPlainPoly_zsmul, ← map_add]
+        rw [hph_out r, conv2DPlainPoly_add, conv2DPlainPoly_zsmul, ← map_add]
         congr 1
         rw [smul_add]
         abel)
@@ -641,15 +634,9 @@ private def witC2DKerZ : Fin 2 → Fin 2 → Fin 2 → ZMod 17
   | 0, 0, 0 => 1 | 0, 0, 1 => 2 | 0, 1, 0 => -1 | 0, 1, 1 => 1
   | 1, 0, 0 => 2 | 1, 0, 1 => 1 | 1, 1, 0 => 0 | 1, 1, 1 => 3
 
-private theorem witC2DOne_bd (l : Fin 8) : |(1 : Negacyclic ℤ 8).coeffs l| ≤ (1 : ℕ) := by
-  fin_cases l <;> decide
-
-private theorem witC2DSm_bd (p : Fin 2) (l : Fin 8) :
-    |((![1, -1] : Fin 2 → Negacyclic ℤ 8) p).coeffs l| ≤ (1 : ℕ) := by
-  fin_cases p <;> fin_cases l <;> decide
-
 -- W1a: Non-degenerate 2-party (`s 0 ≠ s 1`) packed BGV and BFV `2 × 2` zero-padded 2D
--- convolution (`m = 3, d = 8, H = W = kH = kW = 2, t = 17, ζ = 3, q = 2 ^ 30, q % 17 = 13 ≠ 0`).
+-- convolution (`m = 3, d = 8, H = W = kH = kW = 2, t = 17, ζ = 3, q = 2 ^ 30, q % 17 = 13 ≠ 0`,
+-- non-canceling smudging coins `![1, 1]`).
 private example :
     have : Fact (Nat.Prime 17) := ⟨by decide⟩
     let hprim : IsPrimitiveRoot (3 : ZMod 17) (2 * 2 ^ 3) :=
@@ -668,17 +655,15 @@ private example :
     let outF := mkSlotConv2D 1 30 2 2 (witC2DRotKeys q 1 30 1) mask ctF
     q % 17 ≠ 0 ∧ witC2DSecrets q 0 ≠ witC2DSecrets q 1 ∧
       (∀ row r c, batchEquiv (m := 3) (by decide) 3 hprim
-        (bgvDecrypt 17 outG fun p => mkPartial 17 outG p (witC2DSecrets q p)
-          ((![1, -1] : Fin 2 → Negacyclic ℤ 8) p)) row
+        (bgvDecrypt 17 outG fun p => mkPartial 17 outG p (witC2DSecrets q p) 1) row
         (Fin.cast hHW (finProdFinEquiv (r, c))) = conv2DZeroPad witC2DKerZ witC2DImgZ row r c) ∧
       (∀ row r c, batchEquiv (m := 3) (by decide) 3 hprim
-        (bfvDecrypt 17 outF fun p => mkPartial 1 outF p (witC2DSecrets q p)
-          ((![1, -1] : Fin 2 → Negacyclic ℤ 8) p)) row
+        (bfvDecrypt 17 outF fun p => mkPartial 1 outF p (witC2DSecrets q p) 1) row
         (Fin.cast hHW (finProdFinEquiv (r, c))) = conv2DZeroPad witC2DKerZ witC2DImgZ row r c) := by
   intro _ hprim hHW q mA mask ctG ctF outG outF
   have hvG_bd (l : Fin 8) :
       |(centerLiftPoly mA + (17 : ℤ) • (1 : Negacyclic ℤ 8)).coeffs l| ≤ (25 : ℕ) :=
-    (BGV.abs_encrypt_phase_le mA witC2DOne_bd l).trans (by decide)
+    (BGV.abs_encrypt_phase_le mA Negacyclic.abs_one_coeffs_le l).trans (by decide)
   have hphG : ctG.phase (witC2DSecrets q) = castPoly (centerLiftPoly mA + (17 : ℤ) • 1) := by
     simp only [ctG, MKCiphertext.phase, add_sub_cancel_right]
     rfl
@@ -692,23 +677,26 @@ private example :
     rfl
   refine ⟨by decide, by decide,
     fun row r c => batchEquiv_mkSlotConv2D_bgvDecrypt (m := 3) (t := 17) (q := q)
-      (b := 1) (ℓ := 30) (B_ksk := 1) (by decide) 3 hprim hHW (fun _ _ => by decide)
+      (b := 1) (ℓ := 30) (B_ksk := 1) (B_sm := 1) (by decide) 3 hprim hHW (fun _ _ => by decide)
       (witC2DSecrets q) _ (fun _ _ _ _ => 1)
-      (fun _ _ _ _ _ => isKSK_kskEncrypt 1 _ _ _ _) (fun _ _ _ _ _ _ => witC2DOne_bd)
-      witC2DKerZ witC2DImgZ ctG _ ![1, -1] (fun _ => hphG) (fun _ => hmG) (fun _ => hvG_bd)
-      witC2DSm_bd (by decide) row r c,
+      (fun _ _ _ _ _ => isKSK_kskEncrypt 1 _ _ _ _)
+      (fun _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le)
+      witC2DKerZ witC2DImgZ ctG _ (fun _ => 1) (fun _ => hphG) (fun _ => hmG) (fun _ => hvG_bd)
+      (fun _ => Negacyclic.abs_one_coeffs_le) (by decide) row r c,
     fun row r c => batchEquiv_mkSlotConv2D_bfvDecrypt (m := 3) (t := 17) (q := q)
-      (b := 1) (ℓ := 30) (B_ksk := 1) (by decide) 3 hprim hHW (fun _ _ => by decide)
-      (witC2DSecrets q) _ (fun _ _ _ _ => 1)
+      (b := 1) (ℓ := 30) (B_ksk := 1) (B_v := 1) (B_sm := 1) (by decide) 3 hprim hHW
+      (fun _ _ => by decide) (witC2DSecrets q) _ (fun _ _ _ _ => 1)
       (fun _ _ _ _ _ => by
         simpa only [witC2DRotKeys, Nat.cast_one, one_smul] using isKSK_kskEncrypt 1 _ _ _ _)
-      (fun _ _ _ _ _ _ => witC2DOne_bd) witC2DKerZ witC2DImgZ ctF 1 ![1, -1]
-      (fun _ => hphF) (fun _ => witC2DOne_bd) witC2DSm_bd (by decide) row r c⟩
+      (fun _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le) witC2DKerZ witC2DImgZ ctF 1 (fun _ => 1)
+      (fun _ => hphF) (fun _ => Negacyclic.abs_one_coeffs_le)
+      (fun _ => Negacyclic.abs_one_coeffs_le) (by decide) row r c⟩
 
 -- W1b: Non-degenerate 2-party (`s 0 ≠ s 1`) packed CKKS `2 × 2` zero-padded 2D convolution
--- (`m = 3, d = 8, q = 2 ^ 70, b = 1, ℓ = 70, Δ_m = Δ_x = 10 ^ 8, B_sm = 1`) with error `< 1 / 100`
--- across all 4 distinct outputs `[[6, -2], [11, 4]]`, plus `Q = 1` proper-coalition (`C = {0}`)
--- smudging simulation with `ε < 1`.
+-- (`m = 3, d = 8, q = 2 ^ 70, b = 1, ℓ = 70, Δ_m = Δ_x = 10 ^ 8`) with error `< 1 / 100` at
+-- `B_sm = 1` (non-canceling smudging coins `fun _ => 1`) across all 4 distinct outputs
+-- `[[6, -2], [11, 4]]`, plus `Q = 1` proper-coalition (`C = {0}`) smudging simulation at
+-- `B_sm = 10 ^ 14` with `ε < 1`.
 private example :
     let hHW : 2 * 2 = 2 ^ 3 / 2 := by decide
     let q : ℕ := 2 ^ 70
@@ -723,7 +711,7 @@ private example :
       mkSlotConv2DNoise 2 8 1 70 1 200000004 2 2 2 2) : ℕ) : ℝ≥0) /
       (2 * 100000000000000 + 1 : ℝ≥0) : ℝ≥0)
     (∀ r c, ‖mkCKKSDecrypt (pow_ne_zero 3 two_ne_zero) (Δ * Δ) out
-      (fun p => mkPartial 1 out p (witC2DSecrets q p) ((![1, -1] : Fin 2 → Negacyclic ℤ 8) p))
+      (fun p => mkPartial 1 out p (witC2DSecrets q p) 1)
       (Fin.cast hHW (finProdFinEquiv (r, c))) - witC2DExpC r c‖ < 1 / 100) ∧
     ε < 1 ∧
     CloseTo (mkMultiCombineReal 1 100000000000000 (fun _ : Fin 1 => out) (witC2DSecrets q) {0})
@@ -760,19 +748,23 @@ private example :
     mkSlotConv2D_multiCombine_closeTo_of_ne_univ (n := 2) (m := 3) (q := q) (Q := 1)
       (B_sm := 100000000000000) 1 70 1 1 200000004 (fun _ _ _ => by norm_num [q])
       (fun _ _ _ => by norm_num [q]) (witC2DSecrets q) _ (fun _ _ _ _ => 1)
-      (fun _ => by simpa only [Nat.cast_one, one_smul] using hrot) (fun _ _ _ _ _ _ _ =>
-        witC2DOne_bd) mask (fun _ => hmb) (fun _ => ct) (fun _ => mIn) (fun _ => 1) (fun _ => 1)
-      (fun _ _ => by simpa only [Nat.cast_one, one_smul] using hph) (fun _ _ => witC2DOne_bd)
+      (fun _ => by simpa only [Nat.cast_one, one_smul] using hrot)
+      (fun _ _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le)
+      mask (fun _ => hmb) (fun _ => ct) (fun _ => mIn) (fun _ => 1) (fun _ => 1)
+      (fun _ _ => by simpa only [Nat.cast_one, one_smul] using hph)
+      (fun _ _ => Negacyclic.abs_one_coeffs_le)
       {0} (fun _ => by decide)⟩
   have hdec := mkSlotConv2D_ckksDecrypt_error_le (n := 2) (m := 3) (q := q) (b := 1) (ℓ := 70)
     (B_ksk := 1) (B_mask := 200000004) (B_sm := 1) (H := 2) (W := 2) (kH := 2) (kW := 2)
     (B_x := 4) (E_m := 4) (E_in := 12) hHW (fun _ _ => by norm_num [q]) (witC2DSecrets q) _
-    (fun _ _ _ _ => 1) hrot (fun _ _ _ _ _ _ => witC2DOne_bd) mask
+    (fun _ _ _ _ => 1) hrot (fun _ _ _ _ _ _ => Negacyclic.abs_one_coeffs_le) mask
     (fun _ dr dc h1 _ => hmb dr dc h1)
-    witC2DKernelC witC2DImgC (by norm_num [Δ]) (by norm_num [Δ]) hma ct (mIn + 1) ![1, -1]
+    witC2DKernelC witC2DImgC (by norm_num [Δ]) (by norm_num [Δ]) hma ct (mIn + 1) (fun _ => 1)
     (fun _ => hph) (fun _ j => (norm_embedInt_encode_add_sub_le_of_coeff_le (m := 3) (by decide) Δ
-      _ 1 (B := 1) (fun i => by exact_mod_cast witC2DOne_bd i) j).trans (by norm_num))
-    (fun _ r c => by fin_cases r <;> fin_cases c <;> norm_num [witC2DImgC]) witC2DSm_bd
+      _ 1 (B := 1) (fun i => by exact_mod_cast Negacyclic.abs_one_coeffs_le i) j).trans
+        (by norm_num))
+    (fun _ r c => by fin_cases r <;> fin_cases c <;> norm_num [witC2DImgC])
+    (fun _ => Negacyclic.abs_one_coeffs_le)
     (by
       rw [hK]
       norm_num [q, Δ, slotConv2DActiveCount, mkSlotConv2DNoise, mkAutomorphNoiseBound])
@@ -844,21 +836,23 @@ private example
     by simpa using hQ0⟩
 
 -- W3: Closed negative full-corruption witness (`n = 2, C = Finset.univ, Q = 1, B_sm = 100, d = 8,
--- q = 409`, `1 × 1` kernel with `mask = 2` and nonzero error `1`) running real `mkSlotConv2D`:
--- the `CloseTo` theorem RHS is `128 / 201 < 1` (and `2 * (2 * B_sm) = 400 < 409`), yet knowing
--- both smudging coins recovers the plaintext identically, yielding exact `Game.advantage = 1`.
+-- q = 409`, `1 × 1` kernel with `mask = 2`, `w = 1`, and nonzero error `1`) running real
+-- `mkSlotConv2D`: the `CloseTo` theorem RHS is `128 / 201 < 1` (and `2 * (2 * B_sm) = 400 < 409`),
+-- yet exposed smudging coins unmask the noise-shifted phase (`4`) versus the ideal target (`2`),
+-- yielding exact `Game.advantage = 1` against `mkMultiCombineSim`.
 private example :
     let q : ℕ := 409
     let B_sm : ℕ := 100
     let s := witC2DSecrets q
     let rotK : Fin 1 → Fin 1 → Fin 2 → KeySwitchKey 8 q 0 := fun _ _ _ => ⟨Fin.elim0⟩
-    let mkCt (msg : ZMod q) : MKCiphertext 2 8 q :=
+    let ct : MKCiphertext 2 8 q :=
       ⟨witC2DMasks q,
-        castPoly (Negacyclic.ofCoeffs ![1, 0, 0, 0, 0, 0, 0, 0] : Negacyclic ℤ 8) +
-          Negacyclic.ofCoeffs ![msg, 0, 0, 0, 0, 0, 0, 0] +
-          ∑ p : Fin 2, witC2DMasks q p * s p⟩
-    let out (msg : ZMod q) : MKCiphertext 2 8 q :=
-      mkSlotConv2D (n := 2) (m := 3) (q := q) 0 0 2 2 rotK (fun _ _ => (2 : ℤ) • 1) (mkCt msg)
+        castPoly ((1 : Negacyclic ℤ 8) + 1) + ∑ p : Fin 2, witC2DMasks q p * s p⟩
+    let out : MKCiphertext 2 8 q :=
+      mkSlotConv2D (n := 2) (m := 3) (q := q) 0 0 2 2 rotK (fun _ _ => (2 : ℤ) • 1) ct
+    let target : Negacyclic (ZMod q) 8 :=
+      castPoly (conv2DPlainPoly (m := 3) (kH := 1) (kW := 1) 2 2
+        (fun _ _ => (2 : ℤ) • 1) (1 : Negacyclic ℤ 8))
     let ε : ℝ≥0 := ∑ _r : Fin 1, (((8 * (slotConv2DActiveCount 2 2 1 1 * (8 * 2 * 1) +
       mkSlotConv2DNoise 2 8 0 0 0 2 2 2 1 1) : ℕ) : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0) : ℝ≥0)
     let adv : MultiCombineView 2 8 q 1 Finset.univ → Bool := fun view =>
@@ -866,45 +860,57 @@ private example :
       let e1 := (view 0).2 ⟨1, Finset.mem_univ _⟩
       decide (((view 0).1 + castPoly (e0 + e1)).coeffs 0 = 4)
     ε < 1 ∧ Game.advantage
-      ((mkMultiCombineReal (n := 2) (d := 8) (q := q) 1 B_sm (fun _ : Fin 1 => out 1) s
+      ((mkMultiCombineReal (n := 2) (d := 8) (q := q) 1 B_sm (fun _ : Fin 1 => out) s
         Finset.univ).map adv)
-      ((mkMultiCombineReal (n := 2) (d := 8) (q := q) 1 B_sm (fun _ : Fin 1 => out 0) s
+      ((mkMultiCombineSim (n := 2) (d := 8) (q := q) 1 B_sm (fun _ : Fin 1 => target)
         Finset.univ).map adv) = 1 := by
-  intro q B_sm s rotK mkCt out ε adv
-  have hrun (msg : ZMod q) (b : Bool) (hb : decide ((2 : ZMod q) * (msg + 1) = 4) = b) :
-      (mkMultiCombineReal 1 B_sm (fun _ : Fin 1 => out msg) s Finset.univ).map adv = PMF.pure b :=
-    by
+  intro q B_sm s rotK ct out target ε adv
+  have hreal : (mkMultiCombineReal 1 B_sm (fun _ : Fin 1 => out) s Finset.univ).map adv =
+      PMF.pure true := by
     rw [mkMultiCombineReal, PMF.map_eq_pure_iff]
     intro view hview
     have hv0 := (Probability.PMF.mem_support_piFin_iff _ _).mp hview 0
     rw [PMF.support_map] at hv0
     obtain ⟨e_sm, -, hveq⟩ := hv0
-    have hph : (out msg).phase s =
-        (2 : ZMod q) • (Negacyclic.ofCoeffs ![msg, 0, 0, 0, 0, 0, 0, 0] + 1) := by
-      have hct : (mkCt msg).phase s = Negacyclic.ofCoeffs ![msg, 0, 0, 0, 0, 0, 0, 0] + 1 := by
-        have hone : (Negacyclic.ofCoeffs ![1, 0, 0, 0, 0, 0, 0, 0] : Negacyclic ℤ 8) = 1 := by
-          decide
-        simp only [mkCt, MKCiphertext.phase, add_sub_cancel_right, hone, map_one, add_comm]
+    have hph : out.phase s = (4 : Negacyclic (ZMod q) 8) := by
+      have hct : ct.phase s = (2 : Negacyclic (ZMod q) 8) := by
+        simp only [ct, MKCiphertext.phase, add_sub_cancel_right, one_add_one_eq_two,
+          castPoly, map_ofNat]
       have hs := phase_mkSlotConv2D_sum (n := 2) (m := 3) (q := q) 0 0 2 2 s rotK
-        (fun _ _ => (2 : ℤ) • 1) (mkCt msg)
+        (fun _ _ => (2 : ℤ) • 1) ct
       rw [Fin.sum_univ_one, Fin.sum_univ_one] at hs
       simp only [Fin.val_zero, zero_mul, add_zero, show 0 < 2 by decide, and_self, ↓reduceIte,
-        mkRotStep_zero, MKCiphertext.phase_mulConst, hct] at hs
-      exact hs.trans (by rw [map_zsmul, map_one, two_zsmul, add_mul, one_mul, ← two_smul (ZMod q)])
+        mkRotStep_zero, MKCiphertext.phase_mulConst, hct, two_zsmul] at hs
+      exact hs.trans (by
+        simp only [one_add_one_eq_two, castPoly, map_ofNat]
+        norm_num)
     have hcomb : ((view 0).1 + castPoly ((view 0).2 ⟨0, Finset.mem_univ _⟩ +
-        (view 0).2 ⟨1, Finset.mem_univ _⟩)).coeffs 0 = (2 : ZMod q) * (msg + 1) := by
+        (view 0).2 ⟨1, Finset.mem_univ _⟩)).coeffs 0 = (4 : ZMod q) := by
       dsimp only at hveq
-      rw [← hveq, mkCombine_eq, hph, Nat.cast_one, one_zsmul, Fin.sum_univ_two, sub_add_cancel,
-        two_smul]
-      simp only [Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_one, Fin.val_zero,
-        ↓reduceIte, Matrix.cons_val_zero]
-      ring
-    exact (show adv view = decide (((view 0).1 + castPoly ((view 0).2 ⟨0, Finset.mem_univ _⟩ +
-      (view 0).2 ⟨1, Finset.mem_univ _⟩)).coeffs 0 = (4 : ZMod q)) from rfl).trans
-      ((congrArg (fun x : ZMod q => decide (x = 4)) hcomb).trans hb)
+      rw [← hveq, mkCombine_eq, hph, Nat.cast_one, one_zsmul, Fin.sum_univ_two, sub_add_cancel]
+      norm_num [Negacyclic.coeffs_ofNat]
+    exact (congrArg (fun x : ZMod q => decide (x = 4)) hcomb).trans (by decide)
+  have hsim : (mkMultiCombineSim (n := 2) (d := 8) (q := q) 1 B_sm (fun _ : Fin 1 => target)
+      Finset.univ).map adv = PMF.pure false := by
+    rw [mkMultiCombineSim, PMF.map_eq_pure_iff]
+    intro view hview
+    have hv0 := (Probability.PMF.mem_support_piFin_iff _ _).mp hview 0
+    rw [PMF.support_map] at hv0
+    obtain ⟨e_sm, -, hveq⟩ := hv0
+    have htg : target = (2 : Negacyclic (ZMod q) 8) := by
+      dsimp only [target, conv2DPlainPoly]
+      rw [Fin.sum_univ_one, Fin.sum_univ_one]
+      simp only [Fin.val_zero, zero_mul, add_zero, show 0 < 2 by decide, and_self, ↓reduceIte,
+        map_one, mul_one, two_zsmul, one_add_one_eq_two, castPoly, map_ofNat]
+    have hcomb : ((view 0).1 + castPoly ((view 0).2 ⟨0, Finset.mem_univ _⟩ +
+        (view 0).2 ⟨1, Finset.mem_univ _⟩)).coeffs 0 = (2 : ZMod q) := by
+      dsimp only at hveq
+      rw [← hveq, htg, Nat.cast_one, one_zsmul, Fin.sum_univ_two, sub_add_cancel]
+      norm_num [Negacyclic.coeffs_ofNat]
+    exact (congrArg (fun x : ZMod q => decide (x = 4)) hcomb).trans (by decide)
   refine ⟨by norm_num [ε, B_sm, slotConv2DActiveCount, mkSlotConv2DNoise,
     mkAutomorphNoiseBound], ?_⟩
-  rw [hrun 1 true (by decide), hrun 0 false (by decide)]
+  rw [hreal, hsim]
   simp [Game.advantage, Game.succProbability]
 
 end Cslib.Crypto.RLWE.MultiKey

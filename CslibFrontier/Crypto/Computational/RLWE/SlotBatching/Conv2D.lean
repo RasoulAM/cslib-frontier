@@ -446,11 +446,6 @@ theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
     (hw : slotConv2DActiveCount H W kH kW ≠ 0 → ∀ i, |w.coeffs i| ≤ B_w) (i : Fin (2 ^ m)) :
     |(conv2DPlainPoly H W mask w).coeffs i| ≤
       (slotConv2DActiveCount H W kH kW * (2 ^ m * B_mask * B_w) : ℕ) := by
-  by_cases hact0 : slotConv2DActiveCount H W kH kW = 0
-  · have hp0 : conv2DPlainPoly H W mask w = 0 :=
-      Finset.sum_eq_zero fun _ _ => Finset.sum_eq_zero fun _ _ =>
-        ite_eq_right fun ⟨h1, h2⟩ => Nat.mul_ne_zero (by omega) (by omega) hact0
-    simp [hp0, hact0]
   rw [conv2DPlainPoly, ← Nat.cast_id (n := slotConv2DActiveCount H W kH kW),
     ← sum_active_const, Nat.cast_sum]
   refine Negacyclic.abs_sum_coeffs_le Finset.univ _ i fun dr _ => ?_
@@ -460,6 +455,8 @@ theorem abs_conv2DPlainPoly_le {m kH kW B_mask B_w : ℕ} (H W : ℕ)
   · simp only [hact, and_self, ↓reduceIte]
     have hcop : Nat.Coprime (5 ^ (dr.val * W + dc.val)) (2 ^ m) :=
       (Nat.coprime_two_right.mpr (Odd.pow odd_five)).pow_right m
+    have hact0 : slotConv2DActiveCount H W kH kW ≠ 0 :=
+      Nat.mul_ne_zero (by omega) (by omega)
     exact Negacyclic.abs_mul_coeffs_le (hmask dr dc hact)
       (fun k => abs_galoisAutomorph_le (Odd.pow odd_five) hcop (hw hact0) k) i
   · simp [hact]
