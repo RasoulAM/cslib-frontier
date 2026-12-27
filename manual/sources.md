@@ -10520,6 +10520,15 @@ The Lean bucket-weight bounds apply to real `f` with `|f| ≤ 1` and arbitrary `
 The machine implementations and running-time bounds remain open on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131).
 Theorems 6.42 and 6.43 are not formalized.
 The Derandomized BLR Test, p. 159, and Theorem 6.44, p. 159 (proof to p. 160), with Remark 6.45, p. 159: [DerandomizedBLR](../CslibFrontier/Foundations/BooleanAnalysis/DerandomizedBLR.lean) defines the acceptance probability `derandomizedBLRAcceptance` for `y` drawn from a distribution, states the theorem for every `θ` with `|θ| ≤ |2 acc − 1|`, which covers the book's exact acceptance `1/2 + θ/2` of either sign and acceptance at least `1/2 + θ/2` for `θ ≥ 0`, and also in a spectral form for `θ = 2 acc − 1`; the bound `δ + ε / (2 (1 − 2δ))` for Remark 6.45's "nearly `δ`-close provided `ε ≪ δ`" is not in the book.
+§4.5, pp. 103–104, Definitions 4.26 and 4.27.
+[Unbounded/Alternating](../CslibFrontier/Computability/Circuit/Boolean/Unbounded/Alternating.lean) represents the `2n` inputs by pairs of a variable and a polarity.
+The layers alternate AND and OR, read only the previous layer and end with one output at depth at least two.
+The first layer reads each variable at most once per gate across both polarities.
+Size excludes the inputs and output, and width is the maximum first-layer fan-in, zero for an empty layer.
+The depth-two embeddings of DNFs and CNFs with distinct variables per term or clause preserve both measures and evaluation.
+For a layered circuit of size `s`, compilation emits exactly `s + 1` AND/OR gates including the output, plus `n` negations, one per input.
+Negations are free in AND/OR cost and depth, and AND/OR depth is at most the original depth.
+The separate observation on converting general circuits to layers with factor-`2d` overhead is outside these definitions.
 §4.1, pp. 93–94, Definitions 4.1, 4.3 and 4.4, Proposition 4.5, and §4.6, p. 107, Exercises 4.1–4.3.
 [DNF/Complexity](../CslibFrontier/Logics/Propositional/DNF/Complexity.lean) measures size by list length and width by the maximum term length, zero for the empty list.
 Each minimum is attained with distinct variables within every term.
