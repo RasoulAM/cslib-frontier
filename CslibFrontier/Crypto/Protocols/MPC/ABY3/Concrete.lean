@@ -12,15 +12,15 @@ public import CslibFrontier.Crypto.Protocols.MPC.Advantage.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Conversions
 public import CslibFrontier.Crypto.Protocols.MPC.ABY3.Truncation
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
-import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bool
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete-Security Bounds, Perturbation Stability, and Sharpness for ABY3
@@ -764,15 +764,11 @@ theorem advantage_trunc2TwoParty_eq_one {R : Type} [AddCommGroup R] [Fintype R] 
     Game.advantage
       (trunc2TwoPartyRealGame x₀ i j (trunc2TwoPartyDist R i j (reconstruct x₀)) n)
       (trunc2TwoPartyRealGame x₁ i j (trunc2TwoPartyDist R i j (reconstruct x₀)) n) = 1 := by
-  have hev : ∀ (m : ℕ) (x : RSS3Share R),
-      trunc2TwoPartyRealGame x i j (trunc2TwoPartyDist R i j (reconstruct x₀)) m =
-        PMF.pure (decide (reconstruct x = reconstruct x₀)) := fun _ x => by
-    simp only [trunc2TwoPartyRealGame, trunc2TwoPartyDist, PMF.bind_map, Function.comp_def,
-      ProbComp.eval_pure]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun r _ => ?_
-    rw [reconstructTwo_partyHold r hij, add_sub_cancel_right]
-  rw [hev n x₀, hev n x₁, decide_eq_true rfl, decide_eq_false hne.symm]
-  exact Game.advantage_pure_of_ne (by decide)
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · supp_cases hb [trunc2TwoPartyRealGame, trunc2TwoPartyDist]
+    simp [reconstructTwo_partyHold _ hij]
+  · supp_cases hb [trunc2TwoPartyRealGame, trunc2TwoPartyDist]
+    simp [reconstructTwo_partyHold _ hij, hne.symm]
 
 /-- Explicit `2`-of-`3` (`I = {1, 2}`) distinguisher for `b2yProtocol` that combines `P₁`'s
 garbled-table ciphertext with `P₂`'s one-time pad on the flipped selection bit
@@ -811,22 +807,17 @@ theorem advantage_b2yTwoParty_eq_one {k : ℕ} {L : Type} [AddCommGroup L] [Fint
     Game.advantage
       (jointRealGame (b2yProtocol k L) noOracleWorld ({1, 2} : Finset (Fin 3)) inp₀ D n)
       (jointRealGame (b2yProtocol k L) noOracleWorld ({1, 2} : Finset (Fin 3)) inp₁ D n) = 1 := by
-  intro inp₀ inp₁ D
-  have hev : ∀ (lbl : Fin k → Bool → L),
-      jointRealGame (b2yProtocol k L) noOracleWorld ({1, 2} : Finset (Fin 3))
-        (b2yPartyIn b lbl perm) D n =
-        PMF.pure (decide (lbl j₀ (!(reconstruct b j₀)) = lbl₀ j₀ (!(reconstruct b j₀)))) := by
-    intro lbl
-    dsimp only [jointRealGame, D]
-    rw [Protocol.realJoint, Protocol.evalWith_eq, PMF.bind_map, PMF.bind_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-    rw [stepsEvalWith_noOracle_eq_pure, PMF.pure_map, PMF.pure_bind]
-    have hbit : b 1 j₀ + (b 0 j₀ + !(b 2 j₀)) = !(reconstruct b j₀) := by
-      change b 1 j₀ + (b 0 j₀ + !(b 2 j₀)) = !(b 0 j₀ + b 1 j₀ + b 2 j₀)
-      cases b 0 j₀ <;> cases b 1 j₀ <;> cases b 2 j₀ <;> rfl
-    simp [b2yTwoPartyDist, b2yProtocol, stepsExecDet, b2yPartyIn, partyHold, hbit]
-  rw [hev lbl₀, hev lbl₁, decide_eq_true rfl, decide_eq_false hne.symm]
-  exact Game.advantage_pure_of_ne (by decide)
+  have hbit : b 1 j₀ + (b 0 j₀ + !(b 2 j₀)) = !(reconstruct b j₀) := by
+    change b 1 j₀ + (b 0 j₀ + !(b 2 j₀)) = !(b 0 j₀ + b 1 j₀ + b 2 j₀)
+    cases b 0 j₀ <;> cases b 1 j₀ <;> cases b 2 j₀ <;> rfl
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun c hc => ?_) fun c hc => ?_
+  · supp_cases hc [jointRealGame, Protocol.realJoint, Protocol.evalWith_eq,
+      stepsEvalWith_noOracle_eq_pure, PMF.pure_map] with ⟨_, ⟨_, ⟨_, _, rfl⟩, rfl⟩, hc⟩
+    simpa [b2yTwoPartyDist, b2yProtocol, stepsExecDet, b2yPartyIn, partyHold, hbit] using hc
+  · supp_cases hc [jointRealGame, Protocol.realJoint, Protocol.evalWith_eq,
+      stepsEvalWith_noOracle_eq_pure, PMF.pure_map] with ⟨_, ⟨_, ⟨_, _, rfl⟩, rfl⟩, hc⟩
+    simpa [b2yTwoPartyDist, b2yProtocol, stepsExecDet, b2yPartyIn, partyHold, hbit,
+      hne.symm] using hc
 
 /-- Explicit single-party (`P₁`) distinguisher on `PartyView ... 1` recovering `b 0 j₀` from an
 unmasked (`pad = 0`) OT ciphertext `(ct j₀ false).2 + perm j₀ + b 1 j₀`. -/
@@ -855,20 +846,18 @@ theorem advantage_b2yZeroPad_garblerOne_eq_one {k : ℕ} {L : Type} [AddCommGrou
   intro zeroPad D
   let c0 : (j : Fin 3) → B2YCoins k L j := fun j => match j with | 0 => 0 | 1 => () | 2 => ()
   have hpi : ProbComp.eval (OracleComp.pi zeroPad) = PMF.pure c0 := by
-    have hz : zeroPad = fun j => pure (c0 j) := by ext j; fin_cases j <;> rfl
-    rw [hz]
-    exact ProbComp.eval_pi_pure c0
-  have hev : ∀ b : RSS3Share (BitString k),
-      b2yPartyViewGame k L zeroPad 1 (b2yPartyIn b lbl perm) D n =
-        PMF.pure (decide (b 0 j₀ = b₀ 0 j₀)) := fun b => by
-    dsimp only [b2yPartyViewGame, D]
-    rw [Protocol.evalWith_eq, PMF.bind_map, hpi, PMF.pure_bind, stepsEvalWith_noOracle_eq_pure,
-      PMF.pure_map, PMF.pure_bind]
-    have hxor : (perm j₀ + (b 1 j₀ + (b 0 j₀ + false))) + perm j₀ + b 1 j₀ = b 0 j₀ := by
-      cases b 0 j₀ <;> cases b 1 j₀ <;> cases perm j₀ <;> rfl
-    simp [b2yZeroPadDist, b2yProtocol, stepsExecDet, b2yPartyIn, partyHold, c0, hxor]
-  rw [hev b₀, hev b₁, decide_eq_true rfl, decide_eq_false hne.symm]
-  exact Game.advantage_pure_of_ne (by decide)
+    rw [show zeroPad = fun j => pure (c0 j) from funext fun j => by fin_cases j <;> rfl,
+      ProbComp.eval_pi_pure]
+  have hxor (x y : Bool) : (perm j₀ + (y + (x + false))) + perm j₀ + y = x := by
+    cases x <;> cases y <;> cases perm j₀ <;> rfl
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun c hc => ?_) fun c hc => ?_
+  · simp only [b2yPartyViewGame, D, Protocol.evalWith_eq, hpi, stepsEvalWith_noOracle_eq_pure,
+      PMF.pure_bind, PMF.pure_map] at hc
+    simpa [b2yZeroPadDist, b2yProtocol, stepsExecDet, b2yPartyIn, partyHold, c0, hxor] using hc
+  · simp only [b2yPartyViewGame, D, Protocol.evalWith_eq, hpi, stepsEvalWith_noOracle_eq_pure,
+      PMF.pure_bind, PMF.pure_map] at hc
+    simpa [b2yZeroPadDist, b2yProtocol, stepsExecDet, b2yPartyIn, partyHold, c0, hxor,
+      hne.symm] using hc
 
 /-- Evaluator (`I = {2}`) output-color distinguisher reading `(r.2 2 j₀).2` against `target`,
 witnessing secret leakage when `perm = 0` is fixed instead of uniformly sampled. -/
@@ -889,22 +878,18 @@ theorem advantage_b2yFixedZeroPerm_evaluator_eq_one {k : ℕ} {L : Type} [AddCom
     Game.advantage
       (b2ySetupRealGame k L (pure (lbl, 0)) ({2} : Finset (Fin 3)) b₀ D n)
       (b2ySetupRealGame k L (pure (lbl, 0)) ({2} : Finset (Fin 3)) b₁ D n) = 1 := by
-  intro D
-  have hev : ∀ b : RSS3Share (BitString k),
-      b2ySetupRealGame k L (pure (lbl, 0)) ({2} : Finset (Fin 3)) b D n =
-        PMF.pure (decide (reconstruct b j₀ = reconstruct b₀ j₀)) := fun b => by
-    dsimp only [b2ySetupRealGame, D]
-    rw [ProbComp.eval_pure, PMF.pure_bind, Protocol.realJoint, Protocol.evalWith_eq,
-      PMF.bind_map, PMF.bind_bind]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-    rw [stepsEvalWith_noOracle_eq_pure, PMF.pure_map, PMF.pure_bind]
-    have hbit : b 1 j₀ + (b 0 j₀ + b 2 j₀) = reconstruct b j₀ := by
-      change b 1 j₀ + (b 0 j₀ + b 2 j₀) = b 0 j₀ + b 1 j₀ + b 2 j₀
-      abel
-    simp [b2yEvaluatorColorDist, b2yProtocol, stepsExecDet, Protocol.outputOfView, Steps.outputAt,
-      b2yPartyIn, partyHold, hbit]
-  rw [hev b₀, hev b₁, decide_eq_true rfl, decide_eq_false hne.symm]
-  exact Game.advantage_pure_of_ne (by decide)
+  have hbit (b : RSS3Share (BitString k)) : b 1 j₀ + (b 0 j₀ + b 2 j₀) = reconstruct b j₀ := by
+    change b 1 j₀ + (b 0 j₀ + b 2 j₀) = b 0 j₀ + b 1 j₀ + b 2 j₀
+    abel
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun c hc => ?_) fun c hc => ?_
+  · supp_cases hc [b2ySetupRealGame, Protocol.realJoint, Protocol.evalWith_eq,
+      stepsEvalWith_noOracle_eq_pure, b2yEvaluatorColorDist]
+    simp [b2yProtocol, stepsExecDet, Protocol.outputOfView, Steps.outputAt, b2yPartyIn,
+      partyHold, hbit]
+  · supp_cases hc [b2ySetupRealGame, Protocol.realJoint, Protocol.evalWith_eq,
+      stepsEvalWith_noOracle_eq_pure, b2yEvaluatorColorDist]
+    simp [b2yProtocol, stepsExecDet, Protocol.outputOfView, Steps.outputAt, b2yPartyIn,
+      partyHold, hbit, hne.symm]
 
 /-- Distinguisher for degenerate zero-mask `Trunc2` (`rShare = 0`), reading the opened secret
 `v.2` directly against `target`. -/
@@ -920,14 +905,10 @@ theorem advantage_trunc2ZeroMask_eq_one {R : Type} [AddCommGroup R] [DecidableEq
       (trunc2ViewNoisyRealGame x₀ i (PMF.pure 0) (trunc2ZeroMaskDist R (reconstruct x₀)) n)
       (trunc2ViewNoisyRealGame x₁ i (PMF.pure 0) (trunc2ZeroMaskDist R (reconstruct x₀)) n) =
       1 := by
-  have hev : ∀ (x : RSS3Share R),
-      trunc2ViewNoisyRealGame x i (PMF.pure 0) (trunc2ZeroMaskDist R (reconstruct x₀)) n =
-        PMF.pure (decide (reconstruct x = reconstruct x₀)) := fun x => by
-    simp only [trunc2ViewNoisyRealGame, trunc2ZeroMaskDist, PMF.pure_map, PMF.pure_bind,
-      ProbComp.eval_pure, reconstruct, Pi.zero_apply, add_zero]
-    rfl
-  rw [hev x₀, hev x₁, decide_eq_true rfl, decide_eq_false hne.symm]
-  exact Game.advantage_pure_of_ne (by decide)
+  have h0 : reconstruct (0 : RSS3Share R) = 0 := by simp [reconstruct]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) fun b hb => ?_
+  · simpa [trunc2ViewNoisyRealGame, trunc2ZeroMaskDist, h0] using hb
+  · simpa [trunc2ViewNoisyRealGame, trunc2ZeroMaskDist, h0, hne.symm] using hb
 
 /-- Explicit single-party (`P₂`) distinguisher for `b2aProtocol`, checking whether `(r.2 2).2`
 (`P₂`'s second output component in `r.2`, equal to the reshared element `z₀` received from `P₀`)
