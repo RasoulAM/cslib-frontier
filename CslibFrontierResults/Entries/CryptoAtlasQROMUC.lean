@@ -572,9 +572,11 @@ register_result "uc-pvw-dual-mode-ddh-ot-realization" where
     corruption sets in this library's pull-based, uniform strict-PPT word-port UC model (no ITM UC \
     equivalence claimed). Runs over a `DecodablePrimeOrderGroupFamily` `F` with deterministic \
     polytime setup `fun n => PMF.pure (d n)` (`ComputableInPolyTime d encUnary F.encDesc`), DDH \
-    for that setup, an authenticated `0 ↔ 1` channel, `F.isElem` validation on corrupt receiver \
-    keys, total decryption (`pvwDecrypt`), explicit abort (`OTOutput.aborted`), and approximate \
-    exponent sampling (`sampleExp`). For arbitrary strict-PPT adversaries `pvwOTSource` restricts \
+    for that setup, an authenticated `0 ↔ 1` channel, `pvwValidRecvMsg` (`F.isElem`) validation \
+    on corrupt receiver keys, `pvwValidSendMsg` (`F.isElem` and non-identity `c != encode 0`) \
+    validation on corrupt sender ciphertexts, `pvwDecrypt`, explicit abort (`OTOutput.aborted`), \
+    and approximate nonzero party exponent sampling (`sampleNonzeroExp`) with fair-coin CRS \
+    sampling (`sampleExp`). For arbitrary strict-PPT adversaries `pvwOTSource` restricts \
     testers via `Computational.AdversaryCap` (unrestricted—every strict-PPT environment—only for \
     `dummyAdversary` via `pvwOTSource_tests_dummy`). No `Protocol.IsPPT` certificate is proved for \
     `pvwOTProtocol` (strict-PPT certificates cover `pvwOTSim`, `compSim`, and \

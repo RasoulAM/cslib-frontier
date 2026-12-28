@@ -15,17 +15,17 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Tactic.GameHop
 
 /-!
-# CRS-Hybrid 1-out-of-2 Oblivious Transfer: Fair-Coin (`sampleExp`) Protocol and Concrete DDH Bounds
+# CRS-Hybrid 1-out-of-2 Oblivious Transfer: Fair-Coin Protocol and Concrete DDH Bounds
 
 This module assembles the honest-run completeness and abort correctness for both the ideal-sampling
-protocol `pvwOTProtocolIdeal` and the fair-coin (`PrimeOrderGroupFamily.sampleExp`) sanitized
-protocol `pvwOTProtocol`, the statistical switching bridge (`advantage_pvwOTProtocol_ideal_le`),
-and the unified concrete four-corruption advantage bound (`advantage_pvwOT_dummy_sampled_le`) for
-shifted-key variant of the dual-mode DDH cryptosystem of [PeikertVaikuntanathanWaters2008]
-(Sections 3–5; locator not verified) against `fot Bool` with simulators `pvwOTSimIdeal` and
-`pvwOTSim` and the dummy adversary across all four static corruption sets in the
-single-session local $\mathcal{F}_{\mathrm{crs}}$-hybrid UC port model
-(`CslibFrontier.Crypto.Protocols.UC.Execution`, #8377 / #5293). Strict-PPT (`IsPPT`)
+protocol `pvwOTProtocolIdeal` and the fair-coin (`PrimeOrderGroupFamily.sampleNonzeroExp` /
+`PrimeOrderGroupFamily.sampleExp`) sanitized protocol `pvwOTProtocol`, the statistical switching
+bridge (`advantage_pvwOTProtocol_ideal_le`), and the unified concrete four-corruption advantage
+bound (`advantage_pvwOT_dummy_sampled_le`) for a shifted-key variant of the dual-mode DDH
+cryptosystem of [PeikertVaikuntanathanWaters2008] (Sections 3-5; locator not verified) against
+`fot Bool` with simulators `pvwOTSimIdeal` and `pvwOTSim` and the dummy adversary across all four
+static corruption sets in the single-session local $\mathcal{F}_{\mathrm{crs}}$-hybrid UC port
+model (`CslibFrontier.Crypto.Protocols.UC.Execution`, #8377 / #5293). Strict-PPT (`IsPPT`)
 certificates and asymptotic `Computational.EmulatesOn` composition are proved in
 `CslibFrontier/Crypto/Protocols/UC/Constructions/UCObliviousTransfer/Certificates.lean` and
 `CslibFrontier/Crypto/Protocols/UC/Constructions/UCObliviousTransfer/Realize.lean`.
@@ -44,15 +44,17 @@ certificates and asymptotic `Computational.EmulatesOn` composition are proved in
   `DDHDistinguisher.IsPPT` hypothesis is assumed; strict-PPT certificates for `pvwOTSim` and
   `pvwDDHDistinguisherSampled` and asymptotic `Computational.EmulatesOn` composition are proved in
   `Certificates.lean` and `Realize.lean` (#8377 / #5293).
-  Alongside `pvwOTProtocolIdeal`, the fair-coin (`PrimeOrderGroupFamily.sampleExp`) sanitized
-  protocol `pvwOTProtocol` satisfies exact probability-1 completeness and abort correctness, and
-  `advantage_pvwOTProtocol_ideal_le` bounds its distinguishing distance from `pvwOTProtocolIdeal`
-  by `(2 + (if 1 ∈ C then 0 else 1) + (if 0 ∈ C then 0 else 4)) / 2 ^ κ` (`7 / 2 ^ κ`, `3 / 2 ^ κ`,
+  Alongside `pvwOTProtocolIdeal`, the fair-coin (`PrimeOrderGroupFamily.sampleNonzeroExp` /
+  `PrimeOrderGroupFamily.sampleExp`) sanitized protocol `pvwOTProtocol` satisfies exact
+  probability-1 completeness and abort correctness, and `advantage_pvwOTProtocol_ideal_le` bounds
+  its distinguishing distance from `pvwOTProtocolIdeal` by
+  `(2 + (if 1 ∈ C then 0 else 1) + (if 0 ∈ C then 0 else 4)) / 2 ^ κ` (`7 / 2 ^ κ`, `3 / 2 ^ κ`,
   `6 / 2 ^ κ`, `2 / 2 ^ κ` on `∅`, `{0}`, `{1}`, `{0, 1}`).
 * **Authenticated channels and validation:** Honest-party messages on `1 → 0` (`deliverPK`) and
-  `0 → 1` (`deliverCT`) are delivered authentically. Corrupted-receiver keys are validated with
-  `DecodablePrimeOrderGroupFamily.isElem` on both coordinates; honest receiver `1` applies total
-  word decryption without validating sender ciphertexts and never aborts on malformed words.
+  `0 → 1` (`deliverCT`) are delivered authentically. Corrupted-receiver keys (`1 ∈ C`) are
+  validated with `pvwValidRecvMsg` (`DecodablePrimeOrderGroupFamily.isElem` on both coordinates),
+  and corrupted-sender ciphertexts (`0 ∈ C`) are validated with `pvwValidSendMsg` (`isElem` on all
+  four words and non-identity `c != encode 0` on both branches).
 * **Explicit abort:** `PVWNetQ.abort` mirrors `fot`'s explicit `OTBackdoor.abort` / `.aborted`.
 
 ## Main definitions
@@ -60,15 +62,17 @@ certificates and asymptotic `Computational.EmulatesOn` composition are proved in
 * `Cslib.Crypto.Protocols.UC.honestPVWOTEnv`: canonical 7-step honest-execution environment.
 * `Cslib.Crypto.Protocols.UC.abortPVWOTEnv`: canonical abort-execution environment.
 * `Cslib.Crypto.Protocols.UC.pvwBothHonestMachineSampled`,
-  `Cslib.Crypto.Protocols.UC.pvwDDHDistinguisherSampled`: fair-coin (`sampleExp`) both-honest
-  machine and DDH distinguisher (re-exported from `HonestSender.lean`).
+  `Cslib.Crypto.Protocols.UC.pvwDDHDistinguisherSampled`: fair-coin
+  (`sampleNonzeroExp` / `sampleExp`) both-honest machine and DDH distinguisher (re-exported from
+  `HonestSender.lean`).
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.eval_exec_pvwOT_honest_complete_ideal`,
   `Cslib.Crypto.Protocols.UC.eval_exec_pvwOT_honest_complete`: honest-run completeness with
-  probability `1` for both `pvwOTProtocolIdeal` and the fair-coin (`sampleExp`) sanitized protocol
-  `pvwOTProtocol` for every `msgs : OTMessages Bool`, `b : Bool`, `κ`, and `z`.
+  probability `1` for both `pvwOTProtocolIdeal` and the fair-coin
+  (`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol` for every
+  `msgs : OTMessages Bool`, `b : Bool`, `κ`, and `z`.
 * `Cslib.Crypto.Protocols.UC.eval_exec_pvwOT_abort_complete_ideal`,
   `Cslib.Crypto.Protocols.UC.eval_exec_pvwOT_abort_complete`: on the canonical abort schedule
   `abortPVWOTEnv` (`send`, `choose`, `abort`, `query`, `C = ∅`, honest receiver), `PVWNetQ.abort`
@@ -77,8 +81,8 @@ certificates and asymptotic `Computational.EmulatesOn` composition are proved in
   (re-exported from `Sampling.lean`) between `pvwOTProtocol` and `pvwOTProtocolIdeal`, equal to
   `7 / 2 ^ κ` (`∅`), `3 / 2 ^ κ` (`{0}`), `6 / 2 ^ κ` (`{1}`), or `2 / 2 ^ κ` (`{0, 1}`).
 * `Cslib.Crypto.Protocols.UC.advantage_pvwOT_dummy_sampled_le`: unified 4-corruption concrete
-  advantage bound for the fair-coin (`sampleExp`) protocol `pvwOTProtocol` and simulator `pvwOTSim`
-  against `dummyAdversary` under `pvwDDHDistinguisherSampled`.
+  advantage bound for the fair-coin (`sampleNonzeroExp` / `sampleExp`) protocol `pvwOTProtocol`
+  and simulator `pvwOTSim` against `dummyAdversary` under `pvwDDHDistinguisherSampled`.
 
 ## References
 
@@ -139,18 +143,18 @@ private theorem runFrom_fixedCRS_honest (F : DecodablePrimeOrderGroupFamily) (de
   let M := pvwFixedCRSMachine F desc crs ∅
   change Machine.closeEval (M.link (honestPVWOTEnv msgs b 0 [])) = _
   simp only [Machine.link, honestPVWOTEnv, Machine.runFrom_bind, Machine.runFrom_query,
-    Machine.runFrom_pure, M, pvwFixedCRSMachine, pvwSampleEncPair, Finset.notMem_empty, h10,
+    Machine.runFrom_pure, M, pvwFixedCRSMachine, pvwSampleEncPairNonzero, Finset.notMem_empty, h10,
     ↓reduceIte, StateT.run, pure_bind, bind_assoc, Machine.closeEval_bind, Machine.closeEval_sample,
     Machine.closeEval_pure, Machine.closeEval_map, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.bind_bind, PMF.pure_bind, Option.map_some, beq_self_eq_true, Bool.or_true, PMF.map_bind,
+    PMF.bind_bind, PMF.pure_bind, Option.map_some, beq_self_eq_true, PMF.map_bind,
     PMF.pure_map]
   have hconst : ∀ r s₀ t₀ s₁ t₁ : ℕ,
       PMF.pure (decide (some (OTOutput.delivered (pvwDecrypt F.toPrimeOrderGroupFamily desc b r
-        (pvwEncryptPair F.toPrimeOrderGroupFamily desc crs
+        (pvwEncryptPairNonzero F.toPrimeOrderGroupFamily desc crs
           (pvwChoosePK F.toPrimeOrderGroupFamily desc crs b r) s₀ t₀ s₁ t₁ msgs))) =
         some (.delivered (msgs.select b)))) = PMF.pure true := fun r s₀ t₀ s₁ t₁ => by
-    rw [pvw_decrypt_correct F.toPrimeOrderGroupFamily desc α y (α * y) b r s₀ t₀ s₁ t₁ msgs,
-      decide_eq_true rfl]
+    rw [pvwDecrypt_encryptPairNonzero_correct F.toPrimeOrderGroupFamily desc α y (α * y) b r
+      s₀ t₀ s₁ t₁ msgs, decide_eq_true rfl]
   simp only [hconst, PMF.bind_const]
 
 private theorem runFrom_fixedCRSSampled_honest (F : DecodablePrimeOrderGroupFamily) (desc : F.Desc)
@@ -162,16 +166,16 @@ private theorem runFrom_fixedCRSSampled_honest (F : DecodablePrimeOrderGroupFami
   change Machine.closeEval ((pvwFixedCRSMachineSampled F desc
     (crsOfExponents F.toPrimeOrderGroupFamily desc α y (α * y)) κ ∅).link
     (honestPVWOTEnv msgs b 0 [])) = _
-  uc_norm [Machine.link, honestPVWOTEnv, pvwFixedCRSMachineSampled, pvwStep, Finset.notMem_empty,
-    h10, ↓reduceIte, StateT.run, sanitizePVWState, clampCRS_crsOfExponents, Option.map_none,
-    Option.map_some, pvwClampRecvMsg_idem, pvwClampSendMsg_idem, beq_self_eq_true, Bool.or_true,
-    Nat.mod_mod]
+  uc_norm [Machine.link, honestPVWOTEnv, pvwFixedCRSMachineSampled, pvwStep,
+    pvwSampleEncPairSampled, Finset.notMem_empty, h10, ↓reduceIte, StateT.run, sanitizePVWState,
+    clampCRS_crsOfExponents, Option.map_none, Option.map_some, pvwClampRecvMsg_idem,
+    pvwClampSendMsg_idem, beq_self_eq_true, Bool.or_true, Nat.mod_mod]
   have hconst : ∀ r s₀ t₀ s₁ t₁ : ℕ,
       let crs := crsOfExponents F.toPrimeOrderGroupFamily desc α y (α * y)
       let pk := pvwClampRecvMsg (F.toPrimeOrderGroupFamily.elemLenBound desc)
         (pvwChoosePK F.toPrimeOrderGroupFamily desc crs b (r % F.order desc))
       let ct := pvwClampSendMsg (F.toPrimeOrderGroupFamily.elemLenBound desc)
-        (pvwEncryptPair F.toPrimeOrderGroupFamily desc crs pk s₀ t₀ s₁ t₁ msgs)
+        (pvwEncryptPairNonzero F.toPrimeOrderGroupFamily desc crs pk s₀ t₀ s₁ t₁ msgs)
       PMF.pure (decide (some (OTOutput.delivered
         (pvwDecrypt F.toPrimeOrderGroupFamily desc b (r % F.order desc) ct)) =
         some (.delivered (msgs.select b)))) = PMF.pure true := fun r s₀ t₀ s₁ t₁ => by
@@ -179,19 +183,19 @@ private theorem runFrom_fixedCRSSampled_honest (F : DecodablePrimeOrderGroupFami
     have hpk := pvwClampRecvMsg_choosePK_ofExponents F.toPrimeOrderGroupFamily desc α y (α * y) b
       (r % F.order desc)
     have hct : pvwClampSendMsg (F.toPrimeOrderGroupFamily.elemLenBound desc)
-        (pvwEncryptPair F.toPrimeOrderGroupFamily desc crs
+        (pvwEncryptPairNonzero F.toPrimeOrderGroupFamily desc crs
           (pvwChoosePK F.toPrimeOrderGroupFamily desc crs b (r % F.order desc))
           s₀ t₀ s₁ t₁ msgs) =
-        pvwEncryptPair F.toPrimeOrderGroupFamily desc crs
+        pvwEncryptPairNonzero F.toPrimeOrderGroupFamily desc crs
           (pvwChoosePK F.toPrimeOrderGroupFamily desc crs b (r % F.order desc))
           s₀ t₀ s₁ t₁ msgs := by
       rw [pvwChoosePK_crsOfExponents]
       cases b <;>
-        exact pvwClampSendMsg_encryptPair_encode F.toPrimeOrderGroupFamily desc α y (α * y) _ _
-          s₀ t₀ s₁ t₁ msgs
+        exact pvwClampSendMsg_encryptPairNonzero_encode F.toPrimeOrderGroupFamily desc α y (α * y)
+          _ _ s₀ t₀ s₁ t₁ msgs
     dsimp only
-    rw [hpk, hct, pvw_decrypt_correct F.toPrimeOrderGroupFamily desc α y (α * y) b
-      (r % F.order desc) s₀ t₀ s₁ t₁ msgs, decide_eq_true rfl]
+    rw [hpk, hct, pvwDecrypt_encryptPairNonzero_correct F.toPrimeOrderGroupFamily desc α y (α * y)
+      b (r % F.order desc) s₀ t₀ s₁ t₁ msgs, decide_eq_true rfl]
   simp only [hconst, PMF.bind_const]
 
 /-- Library construction (no cited result; ideal-sampling concrete step towards
@@ -213,11 +217,11 @@ theorem eval_exec_pvwOT_honest_complete_ideal (F : DecodablePrimeOrderGroupFamil
     fun α y => runFrom_fixedCRS_honest F (d κ) α y msgs b
   simp only [h, PMF.bind_const]
 
-/-- Library construction (no cited result): honest-run completeness of the fair-coin (`sampleExp`)
-sanitized protocol `pvwOTProtocol` in the static-corruption, pull-based `fcrs`-hybrid port model
-(#8377 / #5293). With `C = ∅` and the dummy adversary relaying `pk` and `ct`, honest receiver `1`
-recovers `some (.delivered (msgs.select b))` with exact probability `1` for every `msgs`, `b`, `κ`,
-and `z`. -/
+/-- Library construction (no cited result): honest-run completeness of the fair-coin
+(`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol` in the static-corruption,
+pull-based `fcrs`-hybrid port model (#8377 / #5293). With `C = ∅` and the dummy adversary relaying
+`pk` and `ct`, honest receiver `1` recovers `some (.delivered (msgs.select b))` with exact
+probability `1` for every `msgs`, `b`, `κ`, and `z`. -/
 theorem eval_exec_pvwOT_honest_complete (F : DecodablePrimeOrderGroupFamily)
     (d : ℕ → F.Desc) (msgs : OTMessages Bool) (b : Bool) (κ : ℕ) (z : List Bool) :
     (exec (pvwOTProtocol F d) (dummyAdversary 2 _ _) ∅ (honestPVWOTEnv msgs b) κ z).eval =
@@ -254,9 +258,9 @@ theorem eval_exec_pvwOT_abort_complete_ideal (F : DecodablePrimeOrderGroupFamily
   simp only [h, PMF.bind_const]
 
 /-- Library construction (no cited result): explicit abort correctness of the fair-coin
-(`sampleExp`) sanitized protocol `pvwOTProtocol` in the static-corruption, pull-based `fcrs`-hybrid
-port model (#8377 / #5293). Running `abortPVWOTEnv` (`send`, `choose`, `abort`, `query`, `C = ∅`,
-honest receiver) yields `some .aborted` with exact probability `1`. -/
+(`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol` in the static-corruption,
+pull-based `fcrs`-hybrid port model (#8377 / #5293). Running `abortPVWOTEnv` (`send`, `choose`,
+`abort`, `query`, `C = ∅`, honest receiver) yields `some .aborted` with exact probability `1`. -/
 theorem eval_exec_pvwOT_abort_complete (F : DecodablePrimeOrderGroupFamily)
     (d : ℕ → F.Desc) (msgs : OTMessages Bool) (b : Bool) (κ : ℕ) (z : List Bool) :
     (exec (pvwOTProtocol F d) (dummyAdversary 2 _ _) ∅ (abortPVWOTEnv msgs b) κ z).eval =
@@ -284,7 +288,7 @@ private theorem advantage_pvwOT_corruptSender_only_sampled_le (F : DecodablePrim
         (exec (pvwOTProtocol F d) (dummyAdversary 2 _ _) C Z κ z).eval)
       ((draw κ).eval.bind fun z =>
         (exec (fot Bool).toProtocol (pvwOTSim F d) C Z κ z).eval) ≤
-      (6 : ℝ≥0) / 2 ^ κ := by
+      (F.order (d κ) : ℝ≥0)⁻¹ + (6 : ℝ≥0) / 2 ^ κ := by
   have hp : Game.advantage
       ((draw κ).eval.bind fun z =>
         (exec (pvwOTProtocol F d) (dummyAdversary 2 _ _) C Z κ z).eval)
@@ -292,18 +296,17 @@ private theorem advantage_pvwOT_corruptSender_only_sampled_le (F : DecodablePrim
         (exec (pvwOTProtocolIdeal F d) (dummyAdversary 2 _ _) C Z κ z).eval) ≤
       (3 : ℝ≥0) / 2 ^ κ :=
     Game.advantage_bind_le_nnreal (draw κ).eval _ _ fun z =>
-      (advantage_pvwOTProtocol_ideal_le F d C Z κ z).trans_eq (by simp [h0, h1]; norm_num)
+      (advantage_pvwOTProtocol_ideal_le F d C Z κ z).trans_eq (by
+        simp only [h0, h1, ↓reduceIte]
+        norm_num)
   have hid : Game.advantage
       ((draw κ).eval.bind fun z =>
         (exec (pvwOTProtocolIdeal F d) (dummyAdversary 2 _ _) C Z κ z).eval)
       ((draw κ).eval.bind fun z =>
-        (exec (fot Bool).toProtocol (pvwOTSimIdeal F d) C Z κ z).eval) ≤ 0 := by
-    have heq : ((draw κ).eval.bind fun z =>
-          (exec (pvwOTProtocolIdeal F d) (dummyAdversary 2 _ _) C Z κ z).eval) =
-        ((draw κ).eval.bind fun z =>
-          (exec (fot Bool).toProtocol (pvwOTSimIdeal F d) C Z κ z).eval) :=
-      congrArg _ (funext fun z => eval_exec_pvwOT_corruptSender_ideal F d h0 Z κ z)
-    rw [heq, Game.advantage_self]
+        (exec (fot Bool).toProtocol (pvwOTSimIdeal F d) C Z κ z).eval) ≤
+      (F.order (d κ) : ℝ≥0)⁻¹ :=
+    Game.advantage_bind_le_nnreal (draw κ).eval _ _ fun z =>
+      (advantage_pvwOT_corruptSender_ideal_le F d h0 Z κ z).trans_eq (by simp [h1])
   have hs : Game.advantage
       ((draw κ).eval.bind fun z =>
         (exec (fot Bool).toProtocol (pvwOTSimIdeal F d) C Z κ z).eval)
@@ -312,14 +315,16 @@ private theorem advantage_pvwOT_corruptSender_only_sampled_le (F : DecodablePrim
       (3 : ℝ≥0) / 2 ^ κ :=
     Game.advantage_bind_le_nnreal (draw κ).eval _ _ fun z =>
       (Game.closeTo_iff_advantage_le.mp
-        (closeTo_eval_exec_pvwOTSim_ideal F d C Z κ z).symm).trans_eq (by simp [h0, h1]; norm_num)
+        (closeTo_eval_exec_pvwOTSim_ideal F d C Z κ z).symm).trans_eq (by
+          simp only [h0, h1, ↓reduceIte]
+          norm_num)
   game_trans using [hp, hid, hs]
 
-/-- Unified four-corruption concrete distinguishing advantage bound for the fair-coin (`sampleExp`)
-sanitized protocol `pvwOTProtocol` against `fot Bool` with simulator `pvwOTSim` for the dummy
-adversary under any auxiliary-input sampler `draw` (#8377 / #5293). The bound is `0` on
-`C = {0, 1}`, `6 / 2 ^ κ` on `C = {0}`, and `ddhAdv(pvwDDHDistinguisherSampled) + q⁻¹ + 25 / 2 ^ κ`
-whenever `0 ∉ C` (`21 / 2 ^ κ ≤ 25 / 2 ^ κ` on `C = {1}`, `25 / 2 ^ κ` on `C = ∅`). -/
+/-- Unified four-corruption concrete distinguishing advantage bound for the fair-coin
+(`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol` against `fot Bool` with
+simulator `pvwOTSim` for the dummy adversary under any auxiliary-input sampler `draw`
+(#8377 / #5293). The bound is `0` on `C = {0, 1}`, `(F.order (d κ))⁻¹ + 6 / 2 ^ κ` on `C = {0}`,
+and `ddhAdv(pvwDDHDistinguisherSampled) + 6 * (F.order (d κ))⁻¹ + 25 / 2 ^ κ` whenever `0 ∉ C`. -/
 theorem advantage_pvwOT_dummy_sampled_le (F : DecodablePrimeOrderGroupFamily)
     (d : ℕ → F.Desc) (C : Finset (Fin 2)) (Z : PVWEnvironment)
     (draw : ℕ → ProbComp (List Bool)) (κ : ℕ) :
@@ -329,14 +334,14 @@ theorem advantage_pvwOT_dummy_sampled_le (F : DecodablePrimeOrderGroupFamily)
       ((draw κ).eval.bind fun z =>
         (exec (fot Bool).toProtocol (pvwOTSim F d) C Z κ z).eval) ≤
       if (0 : Fin 2) ∈ C then
-        if (1 : Fin 2) ∈ C then 0 else (6 : ℝ≥0) / 2 ^ κ
+        if (1 : Fin 2) ∈ C then 0 else (F.order (d κ) : ℝ≥0)⁻¹ + (6 : ℝ≥0) / 2 ^ κ
       else
         Game.advantage
           (F.toPrimeOrderGroupFamily.ddhRealGame (fun n => PMF.pure (d n))
             (pvwDDHDistinguisherSampled F C Z draw) κ)
           (F.toPrimeOrderGroupFamily.ddhRandomGame (fun n => PMF.pure (d n))
             (pvwDDHDistinguisherSampled F C Z draw) κ) +
-        (F.order (d κ) : ℝ≥0)⁻¹ +
+        6 * (F.order (d κ) : ℝ≥0)⁻¹ +
         (25 : ℝ≥0) / 2 ^ κ := by
   by_cases h0 : (0 : Fin 2) ∈ C
   · by_cases h1 : (1 : Fin 2) ∈ C

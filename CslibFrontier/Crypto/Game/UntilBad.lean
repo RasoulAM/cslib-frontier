@@ -59,8 +59,9 @@ resulting `μ.bind` acceptance-probability difference and `Game.advantage` by `Q
   `ProbOracleComp` and specialized to `FunctionOracleComp Unit`).
 * `Cslib.Crypto.Game.runStatelessOracle_le_runFinderOracle`: stateless-oracle until-bad bound into
   a witness-finding game (`runFinderOracle`).
-* `Cslib.Crypto.Game.advantage_uniform_bind_of_eq_of_ne`: single-exceptional-point advantage bound
-  `1 / q` for two `ZMod q`-indexed game families.
+* `Cslib.Crypto.Game.advantage_uniform_bind_of_eq_of_ne`,
+  `Cslib.Crypto.Game.advantage_uniform_bind_le_of_ne`: single-exceptional-point advantage bounds
+  (`1 / q` and `q⁻¹ + ε`) for two `ZMod q`-indexed game families.
 * `Cslib.Crypto.Game.advantage_uniformOfFintype_bind_ite_le`: overriding a single point of a
   uniform finite setup law cannot exceed a bound already attained by extremal `±1` gap witnesses at
   that point.
@@ -334,6 +335,25 @@ theorem advantage_uniform_bind_of_eq_of_ne {q : ℕ} [NeZero q] (x₀ : ZMod q)
   simp only [Game.succProbability, err, PMF.bind_apply, PMF.pure_apply, true_eq_decide_iff,
     mul_ite, mul_one, mul_zero, tsum_ite_eq, PMF.uniformOfFintype_apply, ZMod.card,
     ENNReal.toNNReal_inv, ENNReal.toNNReal_natCast, one_div]
+
+/-- Two `ZMod q`-indexed game families whose `Game.advantage` is at most `ε` outside a single
+exceptional point `x₀` have `Game.advantage` at most `(q : ℝ≥0)⁻¹ + ε` under
+`PMF.uniformOfFintype (ZMod q)`. -/
+theorem advantage_uniform_bind_le_of_ne {q : ℕ} [NeZero q] (x₀ : ZMod q)
+    (g₁ g₂ : ZMod q → Game) (ε : ℝ≥0) (hne : ∀ x ≠ x₀, Game.advantage (g₁ x) (g₂ x) ≤ ε) :
+    Game.advantage
+      ((PMF.uniformOfFintype (ZMod q)).bind g₁)
+      ((PMF.uniformOfFintype (ZMod q)).bind g₂) ≤ (q : ℝ≥0)⁻¹ + ε := by
+  let mid : ZMod q → Game := fun x => if x = x₀ then g₂ x else g₁ x
+  have h1 : Game.advantage ((PMF.uniformOfFintype (ZMod q)).bind g₁)
+      ((PMF.uniformOfFintype (ZMod q)).bind mid) ≤ (q : ℝ≥0)⁻¹ :=
+    (advantage_uniform_bind_of_eq_of_ne x₀ g₁ mid fun x hx => by simp [mid, hx]).trans_eq
+      (one_div _)
+  have h2 : Game.advantage ((PMF.uniformOfFintype (ZMod q)).bind mid)
+      ((PMF.uniformOfFintype (ZMod q)).bind g₂) ≤ ε :=
+    advantage_bind_le_nnreal _ mid g₂ fun x => by
+      by_cases hx : x = x₀ <;> simp [mid, hx, hne]
+  exact (advantage_triangle _ _ _).trans (add_le_add h1 h2)
 
 /-- Overriding a single point `z` of a uniform setup law with arbitrary outcomes `u₀, u₁` cannot
 exceed any bound `B` that already holds for game pairs attaining both extremal gaps `±1` at `z`
