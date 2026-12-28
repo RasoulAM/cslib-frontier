@@ -881,29 +881,37 @@ private theorem Below.neg (h : N.Below x z) (hN : N.WellFormed) (hω : N.IsSitua
     obtain ⟨b, hb, h₂⟩ := key h
     exact ⟨a + b, by grind, hd.le_add h₁ h₂⟩
 
-private theorem nonnegDist_nonneg : 0 ≤ N.nonnegDist ks x y := by
+public theorem nonnegDist_nonneg : 0 ≤ N.nonnegDist ks x y := by
   cases h : N.nonnegDist ks x y with
   | top => exact le_top
   | coe w =>
     obtain ⟨b, hb, hw⟩ := exists_walk_of_nonnegDist h.le
     exact_mod_cast hw.nonneg.trans hb
 
-private theorem nonnegDist_le_add (hks : ∀ v, v ∈ ks) :
-    N.nonnegDist ks x y ≤ N.nonnegPart x z + N.nonnegDist ks z y := by
+public theorem nonnegDist_triangle (hz : z ∈ ks) :
+    N.nonnegDist ks x y ≤ N.nonnegDist ks x z + N.nonnegDist ks z y := by
   by_cases hxy : x = y
   · rw [nonnegDist, ite_eq_left hxy]
-    exact add_nonneg (zero_le_nonnegPart _ _) nonnegDist_nonneg
-  have := Finite.of_injective (fun v => (⟨v, hks v⟩ : {v // v ∈ ks})) fun _ _ h => by simpa using h
-  have := Fintype.ofFinite V
-  obtain ⟨d, hd⟩ := (exists_isFeasiblePotential_iff_close_eq_inr (D := N.nonnegPart) hks).mp
-    ⟨fun _ => 0, isFeasiblePotential_distanceGraph_iff.mpr fun i j => by
-      simpa using zero_le_nonnegPart i j⟩
+    exact add_nonneg nonnegDist_nonneg nonnegDist_nonneg
+  by_cases hxz : x = z
+  · simp [hxz, nonnegDist]
   by_cases hzy : z = y
-  · subst hzy
-    simpa [nonnegDist, hxy, hd] using le_of_close_eq_inr hd x z
-  · simp only [nonnegDist, hxy, hzy, hd, ite_false]
-    exact (le_add_of_close_eq_inr hd (hks z) x y).trans
-      (add_le_add_left (le_of_close_eq_inr hd x z) _)
+  · simp [hzy, nonnegDist]
+  simp only [nonnegDist, hxy, hxz, hzy, ite_false]
+  cases hd : close N.nonnegPart ks with
+  | inl => simp
+  | inr d => exact le_add_of_close_eq_inr hd hz x y
+
+public theorem nonnegDist_le_nonnegPart : N.nonnegDist ks x y ≤ N.nonnegPart x y := by
+  unfold nonnegDist
+  split_ifs
+  · exact zero_le_nonnegPart x y
+  cases h : close N.nonnegPart ks with
+  | inl =>
+    obtain ⟨_, _, hneg⟩ := exists_isWalk_walkWeight_neg_of_close_eq_inl h
+    refine absurd (walkWeight_nonneg_of_forall fun a _ => ?_) hneg.not_ge
+    exact_mod_cast (zero_le_nonnegPart _ _).trans_eq (coe_distanceGraph_weight N.nonnegPart a).symm
+  | inr d => exact le_of_close_eq_inr h x y
 
 /-- Durations that show for one starting point `x` that nothing is shorter. Compared with the worst
 durations `ω`, the links in `L` are at their least, and the others may only be longer, but not if a
@@ -974,10 +982,10 @@ private theorem Probe.forward (P : N.Probe ω ω' L x) (hN : N.WellFormed) (hks 
     have h₆ : c + b ≤ f := by exact_mod_cast h₃.trans h₄
     have h₇ := h₂ (hv ▸ by exact_mod_cast (by grind : b ≤ v))
       (hv ▸ by exact_mod_cast (by grind : v ≤ f))
-    exact WithTop.coe_add c b ▸ (nonnegDist_le_add hks (z := z)).trans (add_le_add
-      (by
+    exact WithTop.coe_add c b ▸ (nonnegDist_triangle (hks z)).trans (add_le_add
+      (nonnegDist_le_nonnegPart.trans (by
         rw [nonnegPart, ite_eq_left ((projection_nonneg_iff good.upper).mpr sg)]
-        exact g₂ h₄) h₇)
+        exact g₂ h₄)) h₇)
 
 /-- The negative half of a vee-path. -/
 private theorem Probe.descend (P : N.Probe ω ω' L x) (hN : N.WellFormed)

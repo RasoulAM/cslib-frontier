@@ -62,4 +62,13 @@ theorem decodeDist_encodeDist (d : WithTop ℤ) : decodeDist (encodeDist d) = d 
 theorem encodeDist_injective : Function.Injective encodeDist :=
   Function.LeftInverse.injective decodeDist_encodeDist
 
+/-- Half the code of a finite nonnegative number is the number. -/
+theorem encodeDist_div_two {v : WithTop ℤ} (h : 0 ≤ v) (hv : v ≠ ⊤) :
+    encodeDist v / 2 = (v.untopD 0).toNat := by
+  cases v with
+  | top => exact absurd rfl hv
+  | coe z =>
+    have := WithTop.coe_nonneg.mp h
+    exact (encode_div_two z).trans (by simp; omega)
+
 end Cslib.WordRAM.Signed

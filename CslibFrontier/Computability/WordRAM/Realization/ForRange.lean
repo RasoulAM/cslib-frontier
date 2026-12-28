@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.WordRAM.Realization.LoopFrame
+public import Mathlib.Algebra.BigOperators.Fin
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.Computability.WordRAM.Realization.Wire
 
@@ -37,6 +38,9 @@ All constructions and specifications are original Word-RAM realization infrastru
   specification for `forRangeProg` with uniform per-step cost `c` and modifies-region `S`.
 * `Cslib.WordRAM.Realization.forRangeProg_framed_triple`: framed triple specification for
   `forRangeProg` without a realization safety predicate (for stateless loops).
+* `Cslib.WordRAM.Realization.forRangeProg_framed_triple_sum`: the same with a cost for each step.
+* `Cslib.WordRAM.Realization.forRangeProg_framed_budget`: paired safety and framed triple when a
+  budget pays for the steps.
 * `Cslib.WordRAM.Realization.realizes_forRangeProg`,
   `Cslib.WordRAM.Realization.realizesBounded_forRangeProg`: uniform `Realizes .exact` and
   frontier-bounded `RealizesBounded .exact` (`work = 0`) certificates for `forRangeProg` over
@@ -116,6 +120,53 @@ theorem forRangeProg_framed_triple {Env : Type} {body : Env × ℕ → Memory.Pr
     Memory.FramedTriple w s (forRangeProg body env n) (c * n) S fun () t => Q t :=
   (forRangeProg_framed (bodySafe := fun _ _ _ => True) inv h₀
     (fun k hk t hi hm => ⟨trivial, hstep k hk t hi hm⟩) hpost).2
+
+/-- As `forRangeProg_framed_triple`, but the steps can have different costs. -/
+theorem forRangeProg_framed_triple_sum {Env : Type} {body : Env × ℕ → Memory.Prog Unit}
+    {w : ℕ} {S : Set ℕ} {env : Env} {n : ℕ} {s : Memory.State} {Q : Memory.State → Prop}
+    (cost : Fin n → ℕ) (inv : ℕ → Memory.State → Prop) (h₀ : inv 0 s)
+    (hstep : ∀ (k : Fin n) t, inv k t → Memory.Modifies S s t →
+      Memory.FramedTriple w t (body (env, k)) (cost k) S fun () t' => inv (k + 1) t')
+    (hpost : ∀ t, inv n t → Memory.Modifies S s t → Q t) :
+    Memory.FramedTriple w s (forRangeProg body env n) (∑ k, cost k) S fun () t => Q t := by
+  have hloop := (Memory.FramedTriple.iterate_sum (w := w) (s := s) (S := S)
+    (body := forRangeStep body) (safe := fun _ _ _ => True) (d := env) (n := n) (a₀ := 0)
+    (Q := fun _ t => Q t) (fun k => if hk : k < n then cost ⟨k, hk⟩ else 0)
+    (fun k idx t => idx = k ∧ inv k t) ⟨rfl, h₀⟩
+    (fun k hk idx t ⟨hidx, hinv⟩ hmod => by
+      subst hidx
+      refine ⟨trivial, (Memory.FramedTriple.call (hstep ⟨idx, hk⟩ t hinv hmod) subset_rfl
+        fun _ _ h _ => .pure (c := 0) ⟨rfl, h⟩).mono (by simp [hk]) fun _ _ => id⟩)
+    fun _ t h hmod => hpost t h.2 hmod).2
+  rw [Finset.sum_range] at hloop
+  exact (Memory.FramedTriple.call hloop subset_rfl fun _ _ h _ => .pure (c := 0) h).mono (by simp)
+    fun _ _ => id
+
+/-- As `forRangeProg_framed`, but the steps are paid for by a budget: `inv k β t` says that `β` of
+it is left before step `k`. Every step can also use `B` operations that are not in the budget. -/
+theorem forRangeProg_framed_budget {Env : Type} {body : Env × ℕ → Memory.Prog Unit}
+    {bodySafe : ℕ → Env × ℕ → Memory.State → Prop}
+    {w B β : ℕ} {S : Set ℕ} {env : Env} {n : ℕ} {s : Memory.State} {Q : Memory.State → Prop}
+    (inv : ℕ → ℕ → Memory.State → Prop) (h₀ : inv 0 β s)
+    (hstep : ∀ k < n, ∀ β t, inv k β t → Memory.Modifies S s t → bodySafe w (env, k) t ∧
+      ∃ c, Memory.FramedTriple w t (body (env, k)) c S fun () t' =>
+        ∃ β', c + β' ≤ β + B ∧ inv (k + 1) β' t')
+    (hpost : ∀ β t, inv n β t → Memory.Modifies S s t → Q t) :
+    forRangeSafe body bodySafe w env n s ∧
+      Memory.FramedTriple w s (forRangeProg body env n) (β + B * n) S fun () t => Q t := by
+  obtain ⟨hsafe, hloop⟩ := Memory.FramedTriple.iterate_state_potential (w := w) (s := s) (S := S)
+    (body := forRangeStep body) (safe := bodySafe) (d := env) (n := n) (B := B)
+    (a₀ := 0) (Q := fun _ t => Q t) (fun k _ t => sInf {β | inv k β t})
+    (fun k idx t => idx = k ∧ {β | inv k β t}.Nonempty) ⟨rfl, β, h₀⟩
+    (fun k hk idx t ⟨hidx, hinv⟩ hmod => by
+      subst hidx
+      obtain ⟨hs, c, hc⟩ := hstep idx hk _ t (Nat.sInf_mem hinv) hmod
+      refine ⟨hs, c, (Memory.FramedTriple.call hc subset_rfl fun _ _ ⟨β', hle, h⟩ _ =>
+        .pure (c := 0) ⟨⟨rfl, β', h⟩, ?_⟩).mono (by omega) fun _ _ => id⟩
+      exact (Nat.add_le_add_left (Nat.sInf_le h) c).trans hle)
+    fun _ t ⟨_, _, h⟩ hmod => hpost _ t h hmod
+  exact ⟨hsafe, (Memory.FramedTriple.call hloop subset_rfl fun _ _ h _ => .pure (c := 0) h).mono
+    (Nat.add_le_add_right (Nat.sInf_le h₀) _) fun _ _ => id⟩
 
 private theorem realizes_forRangeStep {Env : Type} [WordEncoding Env]
     {body : Env × ℕ → Memory.Prog Unit}

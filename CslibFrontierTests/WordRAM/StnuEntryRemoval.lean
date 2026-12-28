@@ -93,6 +93,9 @@ example : (input (b := 3) (d := 5) (by decide)).encode =
     [3, 1, 1, 1, 20, 1, 1, 10, 1, 1, 1, 0, 1, 2, 6, 1, 1, 1] := by
   decide +kernel
 
+/-- The running time counts the two deadlines, not the link. -/
+example : numEntries (input (b := 3) (d := 5) (by decide)).net = 2 := by decide +kernel
+
 /-- For durations from `1` to `3` only the deadline from `0` is redundant. -/
 example : netWords (input (b := 3) (d := 5) (by decide)).output =
     [1, 1, 1, 1, 1, 10, 1, 1, 1, 1, 1, 1] := by decide +kernel

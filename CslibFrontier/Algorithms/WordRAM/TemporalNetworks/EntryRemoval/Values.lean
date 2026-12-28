@@ -16,9 +16,9 @@ import Mathlib.Tactic.SplitIfs
 /-!
 # The values in the tables of the entry-removal program
 
-This is the part of the correctness proof without a machine: Floyd–Warshall with a zero diagonal
-computes `ExtendedSTNU.nonnegDist`, a round adds one correct row to each table, and all values stay
-in `O(n M)` for `n` time-points and numbers of the network up to `M` (`fw_bound`, `Rounds.next`).
+This is the part of the correctness proof without a machine: a round adds one correct row to each
+table (`Rounds.next`), and all values stay in `O(n M)` for `n` time-points and numbers of the
+network up to `M` (`bd_nonnegDist`).
 -/
 
 @[expose] public section
@@ -97,130 +97,63 @@ theorem pre_all (f : Fin n → WithTop ℤ) : pre f n = Finset.univ.inf f := by
 theorem Bd.pre {b : ℕ} {f : Fin n → WithTop ℤ} (h : ∀ i, Bd b (f i)) (k : ℕ) :
     Bd b (EntryRemoval.pre f k) := bd_finset_inf _ fun i _ => h i
 
-/-! ### Floyd–Warshall -/
+/-- The number of finite entries of a row in `S`. -/
+def countOn (S : Finset (Fin n)) (f : Fin n → WithTop ℤ) : ℕ := (S.filter (f · ≠ ⊤)).card
 
-/-- The distances after the first `k` pivots. -/
-def fw (E : Fin n → Fin n → WithTop ℤ) (k : ℕ) : Fin n → Fin n → WithTop ℤ :=
-  ((List.finRange n).take k).foldl relax E
+/-- The number of finite entries of a row. -/
+abbrev count (f : Fin n → WithTop ℤ) : ℕ := countOn Finset.univ f
 
-@[simp] theorem fw_zero (E : Fin n → Fin n → WithTop ℤ) : fw E 0 = E := rfl
-theorem fw_succ (E : Fin n → Fin n → WithTop ℤ) {k : ℕ} (hk : k < n) :
-    fw E (k + 1) = relax (fw E k) ⟨k, hk⟩ := by
-  unfold fw
-  rw [List.take_add_one, List.foldl_append]
-  simp [hk]
+theorem countOn_insert {S : Finset (Fin n)} {x : Fin n} (hx : x ∉ S) (f : Fin n → WithTop ℤ) :
+    countOn (insert x S) f = countOn S f + if f x = ⊤ then 0 else 1 := by
+  unfold countOn
+  rw [Finset.filter_insert]
+  by_cases h : f x = ⊤
+  · simp [h]
+  · rw [ite_eq_left h, ite_eq_right h, Finset.card_insert_of_notMem (by simp [hx])]
 
-private theorem fw_all (E : Fin n → Fin n → WithTop ℤ) :
-    fw E n = (List.finRange n).foldl relax E := by
-  unfold fw; rw [List.take_of_length_le (by simp)]
+theorem countOn_le (S : Finset (Fin n)) (f : Fin n → WithTop ℤ) : countOn S f ≤ n :=
+  (Finset.card_le_univ _).trans (Fintype.card_fin n).le
 
-private theorem relax_nonneg {E : Fin n → Fin n → WithTop ℤ} (h : ∀ x y, 0 ≤ E x y)
-    (k x y : Fin n) : 0 ≤ relax E k x y := le_min (h x y) (add_nonneg (h x k) (h k y))
+theorem sum_count_le {p : ℕ} (E : Fin p → Fin n → WithTop ℤ) : ∑ i, count (E i) ≤ p * n :=
+  (Finset.sum_le_card_nsmul _ _ n fun _ _ => countOn_le _ _).trans_eq (by simp)
 
-private theorem close_eq_foldl {E : Fin n → Fin n → WithTop ℤ} (h : ∀ x y, 0 ≤ E x y)
-    (ks : List (Fin n)) :
-    close E ks = .inr (ks.foldl relax E) := by
-  induction ks generalizing E with
-  | nil => rfl
-  | cons k ks ih =>
-    have := ih (relax_nonneg h k)
-    unfold close at this ⊢
-    rw [closeWith, ite_eq_right (not_lt.mpr (h k k)), this]; rfl
+/-- The cost of a loop over a row that does more for finite entries. -/
+theorem sum_count (f : Fin n → WithTop ℤ) (c d : ℕ) :
+    ∑ z, (c + if f z = ⊤ then 0 else d) = c * n + d * count f := by
+  rw [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul,
+    mul_comm n]
+  congr 1
+  simp only [← ite_not (f _ = ⊤)]
+  rw [← Finset.sum_filter, Finset.sum_const, smul_eq_mul, mul_comm, count, countOn]
 
-private theorem relax_zeroDiag {E : Fin n → Fin n → WithTop ℤ} (h : ∀ x y, 0 ≤ E x y) (k : Fin n) :
-    relax (zeroDiag E) k = zeroDiag (relax E k) := by
-  have h₀ : ∀ x y, 0 ≤ zeroDiag E x y := fun x y => by unfold zeroDiag; split_ifs <;> simp [h]
-  funext x y
-  by_cases hxy : x = y
-  · subst hxy
-    simp only [relax, zeroDiag, ite_true]
-    exact min_eq_left (add_nonneg (h₀ x k) (h₀ k x))
-  · simp only [relax, zeroDiag, hxy, ite_false]
-    by_cases hxk : x = k
-    · subst hxk
-      simp only [ite_true, hxy, ite_false, zero_add, min_self]
-      exact (min_eq_left (le_add_of_nonneg_left (h x x))).symm
-    · by_cases hky : k = y
-      · subst hky
-        simp only [ite_true, hxk, ite_false, add_zero, min_self]
-        exact (min_eq_left (le_add_of_nonneg_right (h k k))).symm
-      · simp [hxk, hky]
+/-! ### Distances along nonnegative entries -/
 
-private theorem foldl_relax_zeroDiag {E : Fin n → Fin n → WithTop ℤ} (h : ∀ x y, 0 ≤ E x y)
-    (ks : List (Fin n)) : ks.foldl relax (zeroDiag E) = zeroDiag (ks.foldl relax E) := by
-  induction ks generalizing E with
-  | nil => rfl
-  | cons k ks ih => rw [List.foldl_cons, relax_zeroDiag h, ih (relax_nonneg h k)]; rfl
+/-- One more nonnegative entry at the end of a path. -/
+theorem nonnegDist_le_add_nonnegPart (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (x y z : Fin n) :
+    N.nonnegDist (List.finRange n) x y ≤
+      N.nonnegDist (List.finRange n) x z + N.nonnegPart z y :=
+  (ExtendedSTNU.nonnegDist_triangle (List.mem_finRange z)).trans
+    (add_le_add le_rfl ExtendedSTNU.nonnegDist_le_nonnegPart)
 
-section Bound
-variable {E : Fin n → Fin n → WithTop ℤ} (h : ∀ x y, 0 ≤ E x y) (hd : ∀ x, E x x = 0)
-include h
-
-theorem fw_nonneg (k : ℕ) (x y : Fin n) : 0 ≤ fw E k x y := by
-  unfold fw
-  generalize (List.finRange n).take k = ks
-  induction ks generalizing E with
-  | nil => exact h x y
-  | cons k ks ih => exact ih (relax_nonneg h k)
-
-include hd in
-private theorem fw_diag (k : ℕ) (x : Fin n) : fw E k x x = 0 := by
-  induction k with
-  | zero => exact hd x
-  | succ k ih =>
-    by_cases hk : k < n
-    · rw [fw_succ E hk, relax, ih]
-      exact min_eq_left (add_nonneg (fw_nonneg h k _ _) (fw_nonneg h k _ _))
-    · rw [show fw E (k + 1) = fw E k by
-        unfold fw; rw [List.take_of_length_le (by simp; omega),
-          List.take_of_length_le (by simp; omega)]]
-      exact ih
-
-private theorem fw_triangle {k : ℕ} (x y : Fin n) {a : Fin n} (ha : a.val < k) :
-    fw E k x y ≤ fw E k x a + fw E k a y :=
-  le_add_of_close_eq_inr (close_eq_foldl h _) (by
-    rw [List.mem_take_iff_getElem]; exact ⟨a, by simp [ha], by simp⟩) x y
-
-omit h in
-private theorem fw_le (k : ℕ) (x y : Fin n) : fw E k x y ≤ E x y := by
-  unfold fw
-  generalize (List.finRange n).take k = ks
-  induction ks generalizing E with
-  | nil => exact le_rfl
-  | cons k ks ih => exact ih.trans (min_le_left _ _)
-
-omit h in
-/-- What is at a finite distance from `x` is in each set that the finite entries do not leave. -/
-private theorem mem_of_fw_ne_top (S : Finset (Fin n)) {k : ℕ} (hk : k ≤ n) {x y : Fin n}
-    (hx : x ∈ S)
-    (hS : ∀ a ∈ S, a = x ∨ a.val < k → ∀ b, E a b ≠ ⊤ → b ∈ S) (hy : fw E k x y ≠ ⊤) : y ∈ S := by
-  induction k generalizing x y with
-  | zero => exact hS x hx (.inl rfl) y hy
-  | succ k ih =>
-    have ih' := @ih (by omega)
-    by_cases h₁ : fw E k x y ≠ ⊤
-    · exact ih' hx (fun a ha h => hS a ha (h.imp_right (by omega))) h₁
-    · rw [fw_succ E hk, relax, not_not.mp h₁, min_eq_right le_top, WithTop.add_ne_top] at hy
-      have hkS := ih' hx (fun a ha h => hS a ha (h.imp_right (by omega))) hy.1
-      exact ih' hkS (fun a ha h => hS a ha
-        (.inr (by rcases h with rfl | h <;> simp; omega))) hy.2
-
-include hd in
 /-- Finite distances are at most `n` times the greatest finite entry. -/
-private theorem fw_bound {M : ℕ} (hM : ∀ x y, Bd M (E x y)) {k : ℕ} (hk : k ≤ n) (x y : Fin n) :
-    Bd (n * M) (fw E k x y) := by
+theorem bd_nonnegDist {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {M : ℕ}
+    (hM : ∀ x y, Bd M (N.nonnegPart x y)) (x y : Fin n) :
+    Bd (n * M) (N.nonnegDist (List.finRange n) x y) := by
   classical
-  let S : ℕ → Finset (Fin n) := fun t => {y | fw E k x y ≤ ((t * M : ℕ) : ℤ)}
-  have mono : ∀ {s t}, s ≤ t → S s ⊆ S t := fun hst y hy => by
-    simp only [S, Finset.mem_filter, Finset.mem_univ, true_and] at hy ⊢
-    exact hy.trans (by exact_mod_cast Nat.mul_le_mul_right M hst)
+  let D := N.nonnegDist (List.finRange n)
+  let S : ℕ → Finset (Fin n) := fun t => {y | D x y ≤ ((t * M : ℕ) : ℤ)}
+  have mem {t y} : y ∈ S t ↔ D x y ≤ ((t * M : ℕ) : ℤ) := by simp [S]
+  have hx (t) : x ∈ S t := mem.mpr (by
+    simp only [D, ExtendedSTNU.nonnegDist, ite_true]; exact_mod_cast Nat.zero_le _)
+  have mono {s t} (hst : s ≤ t) : S s ⊆ S t := fun y hy =>
+    mem.mpr ((mem.mp hy).trans (by exact_mod_cast Nat.mul_le_mul_right M hst))
   obtain ⟨t, htn, ht⟩ : ∃ t < n, S (t + 1) ⊆ S t := by
     by_contra hcon
     push Not at hcon
     have : ∀ t, t ≤ n → t + 1 ≤ (S t).card := by
       intro t
       induction t with
-      | zero => exact fun _ => Finset.card_pos.mpr ⟨x, by simp [S, fw_diag h hd]⟩
+      | zero => exact fun _ => Finset.card_pos.mpr ⟨x, hx 0⟩
       | succ t ih =>
         intro ht
         have h₁ := ih (by omega)
@@ -230,35 +163,24 @@ private theorem fw_bound {M : ℕ} (hM : ∀ x y, Bd M (E x y)) {k : ℕ} (hk : 
     have h₂ := (S n).card_le_univ
     rw [Fintype.card_fin] at h₂; omega
   intro z hz
-  have h₀ : (0 : WithTop ℤ) ≤ z := hz ▸ fw_nonneg h k x y
-  have hy : y ∈ S t := mem_of_fw_ne_top (S t) hk
-    (mono (Nat.zero_le t) (by simp [S, fw_diag h hd]))
-    (fun a ha hak b hb => ht (by
-      simp only [S, Finset.mem_filter, Finset.mem_univ, true_and] at ha ⊢
-      obtain ⟨e, he⟩ := WithTop.ne_top_iff_exists.mp hb
-      have heM := (hM a b e he.symm).2
-      have h₁ : fw E k a b ≤ (M : ℤ) := (fw_le k a b).trans (he ▸ by exact_mod_cast heM)
-      have h₂ : fw E k x b ≤ fw E k x a + fw E k a b := by
-        rcases hak with rfl | hak
-        · rw [fw_diag h hd, zero_add]
-        · exact fw_triangle h x b hak
-      refine (h₂.trans (add_le_add ha h₁)).trans ?_
-      rw [← WithTop.coe_add, WithTop.coe_le_coe]; push_cast; ring_nf; exact le_rfl))
-    (hz ▸ WithTop.coe_ne_top)
-  simp only [S, Finset.mem_filter, Finset.mem_univ, true_and, hz, WithTop.coe_le_coe] at hy
+  obtain ⟨b, -, hw⟩ := ExtendedSTNU.exists_walk_of_nonnegDist hz.le
+  have key {u v b} (hw : VeeWalk.Walk (fun i j => N.nonnegPart j i) (0 ≤ ·) u v b) :
+      v = x → u ∈ S t := by
+    induction hw with
+    | nil => exact fun h => h ▸ hx t
+    | @cons u a _ c _ hc _ _ ih =>
+      intro h
+      refine ht (mem.mpr ((nonnegDist_le_add_nonnegPart N x u a).trans
+        ((add_le_add (mem.mp (ih h)) (hc.trans_le
+          (WithTop.coe_le_coe.mpr (hM a u c hc).2))).trans_eq ?_)))
+      rw [← WithTop.coe_add]
+      exact congrArg _ (by push_cast; ring)
+  have h₁ := mem.mp (key hw rfl)
+  have h₀ : (0 : WithTop ℤ) ≤ z := hz ▸ ExtendedSTNU.nonnegDist_nonneg
+  simp only [D, hz, WithTop.coe_le_coe] at h₁
   have : t * M ≤ n * M := Nat.mul_le_mul_right M htn.le
   have h₀ : 0 ≤ z := by exact_mod_cast h₀
   constructor <;> omega
-end Bound
-
-/-- Floyd–Warshall with zeros on the diagonal computes `nonnegDist`. -/
-theorem fw_eq_nonnegDist (N : ExtendedSTNU (Fin n) (Fin m) ℤ) :
-    fw (zeroDiag N.nonnegPart) n = N.nonnegDist (List.finRange n) := by
-  have h := ExtendedSTNU.zero_le_nonnegPart (N := N)
-  funext x y
-  rw [fw_all, foldl_relax_zeroDiag h, ExtendedSTNU.nonnegDist,
-    close_eq_foldl h]
-  rfl
 
 /-! ### Rows of the current network -/
 
@@ -306,14 +228,6 @@ theorem bd_negPart (hN : NetBd N M) : Bd M (N.negPart x z) := by
 
 theorem bd_nonnegPart (hN : NetBd N M) : Bd M (N.nonnegPart x z) := by
   unfold ExtendedSTNU.nonnegPart; split_ifs; exacts [bd_projection hN hN.upper, bd_top]
-
-theorem bd_fw (hN : NetBd N M) {k : ℕ} (hk : k ≤ n) (x y : Fin n) :
-    Bd (n * M) (fw (zeroDiag N.nonnegPart) k x y) :=
-  fw_bound (fun x y => by unfold zeroDiag; split_ifs <;> simp [ExtendedSTNU.zero_le_nonnegPart])
-    (by simp [zeroDiag])
-    (fun x y => by
-      unfold zeroDiag; split_ifs
-      exacts [bd_zero, bd_nonnegPart hN]) hk x y
 
 theorem NetBd.without (hN : NetBd N M) (e : Entry (Fin n) (Fin m)) : NetBd (N.without e) M where
   req x z := by simp only [ExtendedSTNU.without]; split_ifs; exacts [bd_top, hN.req x z]
@@ -380,8 +294,8 @@ theorem Rounds.next (hR : Rounds N S T Q b) (hD : N.IsDispatchable) (hN : N.Well
     by_cases h : N.negPart x z = ⊤
     · rw [h, top_add, top_add]
     · rw [hR.wait z (hz z h)]
-  have hnn : ∀ x y, Bd (n * M) (N.nonnegDist (List.finRange n) x y) := fun x y => by
-    rw [← fw_eq_nonnegDist]; exact bd_fw hM le_rfl x y
+  have hnn : ∀ x y, Bd (n * M) (N.nonnegDist (List.finRange n) x y) :=
+    bd_nonnegDist fun _ _ => bd_nonnegPart hM
   constructor
   · intro y hy
     by_cases h : y = x
