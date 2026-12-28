@@ -90,6 +90,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.BFV.hmargin_of_linf`: lifts a uniform `ℓ_∞` secret bound `B_s` into the
+  `ℓ₁`-norm modulus-switching margin required by `bfvBootstrapWith_decrypt_eq`.
 * `Cslib.Crypto.RLWE.BFV.succProbability_bfvBootstrapWithDecodeErrorGame_le`: guarded five-tail
   union bound collapsing to `0` when `d = 0` or `e = 0`.
 * `Cslib.Crypto.RLWE.BFV.succProbability_bfvBootstrapWithDecodeErrorGame_le_of_subgaussian`:
@@ -200,7 +202,10 @@ private theorem succProbability_bfvBootstrapWith_eq_zero_of_subsingleton
     simp [show ∀ x : Negacyclic (ZMod (p ^ e)) d, x = m from fun x => Subsingleton.elim x m]
   simp [Game.succProbability, hpure]
 
-private theorem hmargin_of_linf {d q_in p e r B_s B_in : ℕ} {s_in : Negacyclic ℤ d}
+/-- Lifts a uniform entrywise secret bound `|s_in.coeffs k| ≤ B_s` into the `ℓ₁`-norm
+modulus-switching margin required by `bfvBootstrapWith_decrypt_eq` and
+`bfvPackedBootstrapWith_decrypt_eq`. -/
+theorem hmargin_of_linf {d q_in p e r B_s B_in : ℕ} {s_in : Negacyclic ℤ d}
     (hs : ∀ k, |s_in.coeffs k| ≤ (B_s : ℤ))
     (hmargin :
       (p ^ (e + r) : ℚ) / q_in * B_in +
