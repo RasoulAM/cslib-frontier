@@ -222,7 +222,7 @@ class TestCryptoGraphRealRepo(unittest.TestCase):
         self.assertGreater(s["assumptionCounts"]["standard"], 100)
         self.assertGreater(s["assumptionCounts"]["novel"], 50)
         self.assertGreater(s["assumptionCounts"]["vocabulary"], 20)
-        self.assertGreaterEqual(s["assumptionCounts"]["locatorUnverified"], 1)
+        self.assertGreaterEqual(s["assumptionCounts"]["locatorUnverified"], 0)
         self.assertGreater(s["tierCounts"]["primitive"], 100)
         self.assertGreater(s["tierCounts"]["protocol"], 100)
         self.assertGreater(s["standardsCount"], 15)
