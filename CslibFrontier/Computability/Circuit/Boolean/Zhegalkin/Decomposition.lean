@@ -21,9 +21,10 @@ import Mathlib.Tactic.Abel
 /-!
 # Internal affine decomposition of `{⊕, ∧, 1}`-programs
 
-Internal constant synthesis (`constOne`, `constZero`, `synth_consts`) and causal affine program
+Constant synthesis (`constOne`, `constZero`, `synth_consts`) and causal affine program
 decomposition (`linForm`, `PaddedDecomp`, `exists_paddedDecomp`) consumed privately by
 `Complexity`, `StageParts`, `StageStep`, and `UpperBound`; never re-exported through `Zhegalkin`.
+`Derivative` uses the unpadded representation shared by all wires.
 
 ## Main definitions
 
@@ -32,6 +33,7 @@ decomposition (`linForm`, `PaddedDecomp`, `exists_paddedDecomp`) consumed privat
 
 ## Main results
 
+* `Cslib.Circuits.Boolean.Zhegalkin.exists_trace_eq_linForm`: all wires share one signal vector.
 * `Cslib.Circuits.Boolean.Zhegalkin.synth_consts`, `exists_paddedDecomp`:
   constant synthesis and existence of padded causal decompositions.
 -/
@@ -264,6 +266,14 @@ private theorem exists_progDecomp {n g : ℕ} (p : Program signature n g) :
     | and =>
       have hk : (q.gate ⟨Op.and, wires⟩).cost andCost = q.cost andCost + 1 := by simp
       exact hk ▸ progDecomp_and d wires
+
+/-- The same list of conjunction signals serves every wire, including all output taps.
+The number of signals is the program's AND cost, independent of fanout. -/
+theorem exists_trace_eq_linForm {n g : ℕ} (p : Program signature n g) :
+    ∃ signals : Fin (p.cost andCost) → BooleanFunction n, ∀ w : Wire n g,
+      ∃ c a b, ∀ x, p.trace interpretation x w = linForm c a b signals x := by
+  obtain ⟨d⟩ := exists_progDecomp p
+  exact ⟨d.gFn, fun w => ⟨d.cW w, d.wX w, d.wG w, d.trace_eq w⟩⟩
 
 /-- `M`-padded causal affine decomposition of a `{⊕, ∧, 1}`-circuit computing `f`. -/
 structure PaddedDecomp {n : ℕ} (f : BooleanFunction n) (M k : ℕ) where
