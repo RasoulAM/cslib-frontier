@@ -23,6 +23,8 @@ source-to-sink arcs.
 
 * `Cslib.Complexity.OCT.Blocked` means that deleting a set of columns separates
   the active ports from the target rows. Both ports and targets may be deleted.
+* `Cslib.Complexity.OCT.copyPattern` adds sink-only copies for arbitrary interior and
+  port arcs.
 * `Cslib.Complexity.OCT.forward` and `Cslib.Complexity.OCT.reverse` give the two patterns.
 
 ## Main results
@@ -84,15 +86,34 @@ for sinks. -/
 @[expose] def portLabels (K : Finset W) (c : W → Bool) : Finset (W × Bool) :=
   K.map ⟨fun w => (w, c w), fun _ _ h => congrArg Prod.fst h⟩
 
-/-- Originals and copies admit the same predecessors in the original graph. Only an
-original or a source can lead to a different row. -/
-@[expose] def forward (G : Digraph (PortVertex W H))
-    (v : H ⊕ H) (u : (H ⊕ H) ⊕ (W × Bool)) : Prop :=
+/-- Make sink-only copies of the interior vertices. The original and copy of a
+vertex receive the same interior and port arcs, plus their respective diagonals. -/
+@[expose] def copyPattern (adj : H → H → Prop) (enter : P → H → Prop)
+    (v : H ⊕ H) (u : (H ⊕ H) ⊕ P) : Prop :=
   u = .inl v ∨
   match u with
-  | .inl (.inl a) => G.Adj (.inl a) (.inl (Sum.elim id id v))
+  | .inl (.inl a) => adj a (Sum.elim id id v)
   | .inl (.inr _) => False
-  | .inr p => G.Adj (.inr (.inl p)) (.inl (Sum.elim id id v))
+  | .inr p => enter p (Sum.elim id id v)
+
+/-- On copy columns only the matching diagonal remains. Port columns have no diagonal. -/
+@[simp] theorem copyPattern_iff (adj : H → H → Prop) (enter : P → H → Prop) (v : H ⊕ H)
+    (u : (H ⊕ H) ⊕ P) :
+    copyPattern adj enter v u ↔
+      match u with
+      | .inl (.inl a) => .inl a = v ∨ adj a (Sum.elim id id v)
+      | .inl (.inr a) => .inr a = v
+      | .inr p => enter p (Sum.elim id id v) := by
+  rcases u with (a | a) | p
+  · simp [copyPattern]
+  · simp [copyPattern]
+  · simp [copyPattern]
+
+/-- In the forward port graph, sources enter the interior along the original arcs. -/
+@[expose] def forward (G : Digraph (PortVertex W H))
+    (v : H ⊕ H) (u : (H ⊕ H) ⊕ (W × Bool)) : Prop :=
+  copyPattern (fun a b => G.Adj (.inl a) (.inl b))
+    (fun p b => G.Adj (.inr (.inl p)) (.inl b)) v u
 
 /-- Retain the free diagonal and reverse the arcs within the interior and into sink ports. -/
 @[expose] def reverse (G : Digraph (PortVertex W H)) (v : H) (u : H ⊕ (W × Bool)) : Prop :=
@@ -126,10 +147,6 @@ theorem no_sink [Finite H]
   obtain ⟨w, hw, rfl⟩ := Finset.mem_map.mp hq
   exact fun e => isSeparator_iff_not_reachAvoiding.mp cut _
     (.step (mem_reachable.mp hu) e (by simp)) ⟨w, hw, rfl⟩
-
-private theorem not_deleted {V : Type*} {F : Digraph V} {A X : Set V} {u : V}
-    (h : ReachAvoiding F A X u) : u ∉ X := by
-  cases h <;> assumption
 
 -- Project a blocker back to the original port graph. Deleted copies are charged
 -- separately, since none of them can contribute to blocking an original row.
@@ -205,36 +222,49 @@ theorem Canonical.forward_extra (h : Canonical G K c D) (s : PortShape G)
   have pos := Finset.card_pos.mpr ⟨x, copy ⟨u, back u r, e⟩⟩
   omega
 
+/-- If the surviving originals on a closed source side exclude an undeleted
+vertex, deleting just the original separator rows also blocks that vertex's copy. -/
+theorem blocked_copyPattern {adj : H → H → Prop} {enter : P → H → Prop}
+    {Q : Finset P} {x : H} (R : H → Prop) (hx : x ∉ D) (hv : ¬ R x)
+    (step : ∀ a b, R a → adj a b → b ∉ D → R b)
+    (start : ∀ p ∈ Q, ∀ b, enter p b → b ∉ D → R b) :
+    Blocked (copyPattern adj enter) (D.disjSum {x}) Q ((D.disjSum ∅).disjSum ∅) := by
+  let side : (H ⊕ H) ⊕ P → Prop
+    | .inl (.inl a) => R a ∧ a ∉ D
+    | .inl (.inr a) => a ≠ x
+    | .inr p => p ∈ Q
+  refine blocked_iff.mpr ⟨side, fun _ hp _ => hp, ?_, ?_⟩
+  · intro u v e r hd
+    rcases e with eq | e
+    · exact eq ▸ r
+    have go (live : Sum.elim id id v ∉ D) : R (Sum.elim id id v) := by
+      rcases u with (u | u) | p
+      · exact step u _ r.1 e live
+      · exact e.elim
+      · exact start p r _ e live
+    rcases v with v | v
+    · have hd' : v ∉ D := by simpa using hd
+      exact ⟨go hd', hd'⟩
+    · intro eq
+      subst v
+      exact hv (go hx)
+  · rintro (v | v) hm r
+    · exact r.2 (Finset.inl_mem_disjSum.mp hm)
+    · exact r (by simpa using hm)
+
 /-- An unreachable vertex outside the separator has a copy blocked by the original
 deletion alone. This direction does not require minimality. -/
 theorem forward_blocked [Finite H] {x : H} (hx : x ∉ D)
     (hv : x ∉ reachable G K c D) :
     ∃ Y, Blocked (forward G) (D.disjSum {x}) (portLabels K c) Y ∧
       Y.card < (D.disjSum {x}).card := by
-  let side : (H ⊕ H) ⊕ (W × Bool) → Prop
-    | .inl (.inl a) => a ∈ reachable G K c D
-    | .inl (.inr a) => a ≠ x
-    | .inr p => p ∈ portLabels K c
-  let Y : Finset ((H ⊕ H) ⊕ (W × Bool)) := (D.disjSum ∅).disjSum ∅
-  refine ⟨Y, blocked_iff.mpr ⟨side, fun _ hp _ => hp, ?_, ?_⟩, by simp [Y]⟩
-  · intro u v e r hd
-    rcases e with eq | e
-    · exact eq ▸ r
-    have go (live : Sum.elim id id v ∉ D) : Sum.elim id id v ∈ reachable G K c D := by
-      rcases u with (u | u) | p
-      · exact reachable_step r e live
-      · exact e.elim
-      · obtain ⟨w, hw, rfl⟩ := Finset.mem_map.mp r
-        exact mem_reachable.mpr (.step (.start (v := .inr (.inl (w, c w))) ⟨w, hw, rfl⟩
-          (by simp)) e (by simpa using live))
-    rcases v with v | v
-    · exact go (by simpa [Y] using hd)
-    · intro eq
-      subst v
-      exact hv (go hx)
-  · rintro (v | v) hm r
-    · exact not_deleted (mem_reachable.mp r) ⟨v, Finset.inl_mem_disjSum.mp hm, rfl⟩
-    · exact r (by simpa using hm)
+  refine ⟨(D.disjSum ∅).disjSum ∅, ?_, by simp⟩
+  refine blocked_copyPattern (fun v => v ∈ reachable G K c D) hx hv
+    (fun _ _ r e live => reachable_step r e live) ?_
+  intro p hp b e live
+  obtain ⟨w, hw, rfl⟩ := Finset.mem_map.mp hp
+  exact mem_reachable.mpr (.step (.start (v := .inr (.inl (w, c w))) ⟨w, hw, rfl⟩
+    (by simp)) e (by simpa using live))
 
 /-- Blocking the separator rows from the sink ports in the reverse pattern costs
 at least their count. -/
@@ -265,11 +295,11 @@ theorem Canonical.reverse (h : Canonical G K c D) (s : PortShape G) :
     induction path with
     | start hv _ => exact fun rv => .start hv (free _ rv)
     | step prev e _ ih =>
-      exact fun rv => .step (ih (back _ _ e (not_deleted prev) rv)) e (free _ rv)
+      exact fun rv => .step (ih (back _ _ e prev.notMem rv)) e (free _ rv)
   have sep : G.IsSeparator (sourcePorts K c) (sinkPorts K c) Z := by
     apply isSeparator_iff_not_reachAvoiding.mpr
     rintro _ path ⟨w, hw, rfl⟩
-    have live : Sum.inr (w, !c w) ∉ Y := by simpa [Z] using not_deleted path
+    have live : Sum.inr (w, !c w) ∉ Y := by simpa [Z] using path.notMem
     have r := hq (w, !c w) (Finset.mem_map_of_mem _ hw) live
     exact isSeparator_iff_not_reachAvoiding.mp h.cut _ (transfer _ path r) ⟨w, hw, rfl⟩
   simpa only [Z, Finset.card_disjSum, Finset.card_empty, Nat.zero_add,

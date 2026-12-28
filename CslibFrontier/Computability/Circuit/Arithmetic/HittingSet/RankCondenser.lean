@@ -10,9 +10,12 @@ module
 public import CslibFrontier.Init
 public import Mathlib.Algebra.Polynomial.Degree.Defs
 public import Mathlib.Algebra.Polynomial.Eval.Defs
+public import Mathlib.LinearAlgebra.Dimension.Finrank
 public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
+public import Mathlib.RingTheory.Polynomial.Basic
 import CslibFrontier.Foundations.Data.Finset.Update
 import CslibFrontier.Foundations.Data.Polynomial.CoeffProd
+import CslibFrontier.Foundations.Data.Polynomial.HankelVandermonde
 import CslibFrontier.Tactic.SumRing
 import Mathlib.FieldTheory.Finite.Basic
 import Mathlib.LinearAlgebra.Vandermonde
@@ -48,6 +51,8 @@ characteristic `p` with `q > N` (taking `ω` to be a generator of `𝔽_qˣ`).
 * `Cslib.Circuits.Arithmetic.det_foldedWronskianPolyMatrix_ne_zero`: for any `m` linearly
   independent polynomials `p : Fin m → F[X]` of degree `< N` and any `ω : F` with
   `j ↦ ω ^ j` injective on `Fin N`, the folded Wronskian determinant is nonzero in `F[X]`.
+* `Cslib.Circuits.Arithmetic.card_le_of_foldedWronskian_windows` bounds the number of distinct
+  starts of possibly overlapping geometric windows admitting nonzero vanishing polynomials.
 * `Cslib.Circuits.Arithmetic.isLosslessRankCondenser_foldedWronskianMatrix`: the folded
   Wronskian matrix is a lossless rank condenser over any field with such `ω`.
 * `Cslib.Circuits.Arithmetic.span_eval_foldedWronskian_eq`: over any field extension
@@ -177,6 +182,48 @@ theorem det_foldedWronskianPolyMatrix_ne_zero {N m : ℕ} {ω : F}
         ⟨k, mem_univ k, hpk⟩) hli' (fun i => by
         rcases eq_or_ne i k with rfl | h <;> [exact hpk.trans (hp_deg i); simp [p', h, hp_deg i]])
         rfl
+
+/-- Count distinct starting points of geometric windows on which some nonzero member of
+a polynomial subspace vanishes. The polynomial may vary with the starting point and the
+windows may overlap. Each window has length equal to the dimension of the subspace. -/
+theorem card_le_of_foldedWronskian_windows {ι : Type*} [Fintype ι] {d : ℕ} {ω : F}
+    (hω : Function.Injective (fun j : Fin (d + 1) => ω ^ (j : ℕ)))
+    (V : Submodule F F[X]) (hV : V ≤ degreeLE F d) (x : ι ↪ F)
+    (h : ∀ y, ∃ q ∈ V, q ≠ 0 ∧ ∀ i : Fin (Module.finrank F V),
+      q.eval (ω ^ (i : ℕ) * x y) = 0) :
+    Fintype.card ι ≤ Module.finrank F V * d := by
+  classical
+  have : FiniteDimensional F (degreeLT F (d + 1)) :=
+    (degreeLTEquiv F (d + 1)).symm.finiteDimensional
+  have : FiniteDimensional F V :=
+    Submodule.finiteDimensional_of_le ((degreeLT_succ_eq_degreeLE (R := F)).symm ▸ hV)
+  let B := Module.finBasis F V
+  let p := V.subtype ∘ B
+  let W := foldedWronskianPolyMatrix ω p
+  have hd (i) : (p i).natDegree ≤ d :=
+    natDegree_le_of_degree_le (mem_degreeLE.mp (hV (B i).property))
+  have hn : W.det ≠ 0 := det_foldedWronskianPolyMatrix_ne_zero hω
+    (B.linearIndependent.map' V.subtype (Submodule.ker_subtype V))
+    (fun i => Nat.lt_succ_of_le (hd i))
+  have hb : W.det.natDegree ≤ Module.finrank F V * d := by
+    refine ForMathlib.Polynomial.natDegree_det_le_of_forall W fun i j => ?_
+    exact natDegree_comp_le.trans <| by
+      simpa using Nat.mul_le_mul (hd j) ((natDegree_C_mul_le (ω ^ (i : ℕ)) X).trans natDegree_X_le)
+  by_contra! bad
+  refine hn (W.det.eq_zero_of_natDegree_lt_card_of_eval_eq_zero x.injective ?_ (hb.trans_lt bad))
+  intro y
+  obtain ⟨q, hq, hne, hz⟩ := h y
+  let c := B.repr ⟨q, hq⟩
+  have eq : ∑ j, c j • p j = q := by
+    simpa [-Module.Basis.sum_repr, p, c] using congrArg V.subtype (B.sum_repr ⟨q, hq⟩)
+  change evalRingHom _ _ = _
+  rw [RingHom.map_det, ← Matrix.exists_mulVec_eq_zero_iff]
+  refine ⟨fun j => c j, ?_, ?_⟩
+  · intro h0
+    exact hne (eq.symm.trans (by simp [show ∀ j, c j = 0 from congrFun h0]))
+  funext i
+  simpa [← eq, W, foldedWronskianPolyMatrix, mulVec, dotProduct, eval_finsetSum, smul_eq_C_mul,
+    eval_comp, mul_comm] using hz i
 
 /-- Multiplication of a submatrix of `foldedWronskianMatrix` with `M.map C` equals
 `foldedWronskianPolyMatrix` applied to the column polynomials of `M`. -/

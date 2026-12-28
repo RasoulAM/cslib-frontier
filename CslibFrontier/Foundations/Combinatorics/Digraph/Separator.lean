@@ -26,6 +26,8 @@ arc to that vertex must start on the reachable side of the original separator.
 
 * `Cslib.ForMathlib.Digraph.isSeparator_iff_not_reachAvoiding` characterizes directed
   separators by the absence of reachable targets.
+* `Cslib.ForMathlib.Digraph.isSeparator_flip_iff` exchanges the two terminal sets
+  when reversing the arcs.
 * `Cslib.ForMathlib.Digraph.ReachAvoiding.of_isSeparator` transfers reachability when
   one deletion set blocks access to another.
 * `Cslib.ForMathlib.Digraph.exists_reachable_predecessor` finds an incoming arc to an
@@ -77,6 +79,30 @@ theorem isSeparator_iff_not_reachAvoiding :
   · exact hax hwX
   · obtain ⟨e, _, rfl⟩ := List.mem_map.mp hw
     exact e.property.2 hwX
+
+/-- A reachable endpoint survives the deletion. -/
+theorem ReachAvoiding.notMem (r : ReachAvoiding G A X v) : v ∉ X := by
+  cases r with
+  | start _ hv => exact hv
+  | step _ _ hv => exact hv
+
+/-- No vertex can be reached from both sides of a separator when the target side
+follows arcs backwards. -/
+theorem not_reachAvoiding_flip (h : G.IsSeparator A B X) (r : ReachAvoiding G A X v) :
+    ¬ ReachAvoiding ⟨flip G.Adj⟩ B X v := by
+  intro back
+  induction back with
+  | start hb _ => exact isSeparator_iff_not_reachAvoiding.mp h _ r hb
+  | step prev e _ ih => exact ih (.step r e prev.notMem)
+
+/-- Reversing every arc and swapping the source and target sets preserves separators. -/
+theorem isSeparator_flip_iff :
+    (⟨flip G.Adj⟩ : Digraph V).IsSeparator B A X ↔ G.IsSeparator A B X := by
+  have go {H : Digraph V} {S T : Set V} (h : H.IsSeparator S T X) :
+      (⟨flip H.Adj⟩ : Digraph V).IsSeparator T S X :=
+    isSeparator_iff_not_reachAvoiding.mpr fun _ r hs =>
+      not_reachAvoiding_flip h (.start hs r.notMem) r
+  exact ⟨fun h => go h, go⟩
 
 /-- If deleting `Y` blocks all of `X`, each vertex reached after deleting `Y` is also
 reachable after deleting `X`. The two deletion sets need not be nested. -/
