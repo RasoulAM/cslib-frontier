@@ -43,27 +43,35 @@ namespace Plan
 
 variable (p : Plan) (n b : ℕ)
 
-/-- All addresses used in a batch, independent of the answers to its solves. -/
-abbrev wiring : Wiring (p.jobs n).length (p.rowCount n b) b :=
+/-- Static addresses used in a batch when all references point to earlier jobs. -/
+abbrev wiring : Option (Wiring (p.jobs n).length (p.rowCount n b) b) :=
   network b (p.jobs n) (p.lastIndex n)
 
-/-- Execute this plan at a fixed slot capacity. Both root inference and
-source readback project from this same final memory and usage.
-Inlining lets the caller reuse the wiring when reading the verdict. -/
+/-- An ordered plan always has a validated static wiring. -/
+theorem exists_wiring {p : Plan} {n : ℕ} (b : ℕ) (ord : p.Ordered n 0) :
+    ∃ net, p.wiring n b = some net :=
+  exists_network (p.lastIndex n) (ordered_jobs ord)
+
+/-- Execute this plan at a fixed slot capacity, returning `none` if static routing
+fails. Root inference and source readback bind `p.wiring n b` directly so they can
+reuse the validated wiring when reading the verdict, and relate back to `invoke`
+in proofs. -/
 @[expose, inline] def invoke {rule : WriteRule} (k : Kernel rule (p.rowCount n b)) :
     Option (Result k.memory k.width) :=
-  let net := p.wiring n b
-  (k.batch net).run rule (k.start net (input b (p.jobs n)).get)
+  (p.wiring n b).bind fun net =>
+    (k.batch net).run rule (k.start net (input b (p.jobs n)).get)
 
 theorem finished {p : Plan} {n b : ℕ} {rule : WriteRule} {k : Kernel rule (p.rowCount n b)}
     {out : Result k.memory k.width} (ord : p.Ordered n 0) (ran : p.invoke n b k = some out)
     (Base : Type u) (X : Type v) :
-    k.Finished (p.wiring n b) (input b (p.jobs n)).get Base X out.memory := by
+    ∃ net, p.wiring n b = some net ∧
+      k.Finished net (input b (p.jobs n)).get Base X out.memory := by
+  obtain ⟨net, hw, hrun⟩ := Option.bind_eq_some_iff.mp ran
   have jobs := ordered_jobs ord
-  obtain ⟨other, ok, _, _, done⟩ := Kernel.batch_spec jobs (realizes b (p.lastIndex n) jobs)
-    (k.bounded (p.wiring n b) (input b (p.jobs n)).get Base) X
-  obtain rfl := Option.some.inj (ok.symm.trans ran)
-  exact done
+  obtain ⟨other, ok, _, _, done⟩ := Kernel.batch_spec jobs (realizes jobs hw)
+    (k.bounded net (input b (p.jobs n)).get Base) X
+  obtain rfl := Option.some.inj (ok.symm.trans hrun)
+  exact ⟨net, hw, done⟩
 
 end Plan
 
@@ -71,16 +79,16 @@ end Plan
 and occurs after the dependencies of the root have been resolved. -/
 theorem Kernel.FinalPass.onPlan {rule : WriteRule} {n b : ℕ} {p : Plan}
     {k : Kernel rule (p.rowCount n b)} {mem : Memory k.memory k.width}
-    {Base : Type u}
-    (last : k.FinalPass (p.wiring n b) (input b (p.jobs n)).get Base mem)
-    (ord : p.Ordered n 0) :
+    {Base : Type u} {net : Wiring (p.jobs n).length (p.rowCount n b) b}
+    (hw : p.wiring n b = some net)
+    (last : k.FinalPass net (input b (p.jobs n)).get Base mem) :
     p.levels n ≤ last.round + 1 ∧
       InferenceResult k.solver.layout Base
         (batchRows b (p.jobs n) last.table).get
         last.mid last.waves := by
   constructor
-  · simpa only [Plan.wiring, network_last] using! last.ready
-  · simpa only [Plan.wiring, update_rows b _ (Plan.ordered_jobs ord)] using! last.solved
+  · simpa only [network_last hw] using! last.ready
+  · simpa only [update_rows hw] using! last.solved
 
 namespace Batch
 
@@ -94,46 +102,53 @@ structure Answer where
 variable {rule : WriteRule} (machine : ∀ n, Kernel rule n) (n b : ℕ) (p : Plan)
 
 /-- Run the controller from the compiled rows. The option reflects failure
-of PRAM evaluation itself and is always populated on an ordered plan. -/
+of routing or PRAM evaluation and is always populated on an ordered plan. -/
 @[expose] def run : Option Answer :=
   let k := machine (p.rowCount n b)
-  let net := p.wiring n b
-  (p.invoke n b k).map fun out =>
-    ⟨k.verdict net out.memory, out.usage⟩
+  (p.wiring n b).bind fun net =>
+    ((k.batch net).run rule (k.start net (input b (p.jobs n)).get)).map fun out =>
+      ⟨k.verdict net out.memory, out.usage⟩
 
 /-- Evidence for both the running time and the answer obtained from memory. -/
 @[expose] def Measured (d : ℕ) (answer : Answer) : Prop :=
   let k := machine (p.rowCount n b)
-  let net := p.wiring n b
-  ∃ out, p.invoke n b k = some out ∧
+  ∃ net out, p.wiring n b = some net ∧
+    (k.batch net).run rule (k.start net (input b (p.jobs n)).get) = some out ∧
     answer = ⟨k.verdict net out.memory, out.usage⟩ ∧
     out.usage ≤ k.batchLimit (p.jobs n).length d (p.levels n)
 
 variable {Base : Type u} {X : Type v} {n b p} {d : ℕ} {ans : Answer}
 
-theorem measured (ord : p.Ordered n 0) (X : Type v)
-    (bound : (machine (p.rowCount n b)).Bounded (p.wiring n b) (input b (p.jobs n)).get Base d) :
+theorem measured {net : Wiring (p.jobs n).length (p.rowCount n b) b}
+    (ord : p.Ordered n 0) (hw : p.wiring n b = some net) (X : Type v)
+    (bound : (machine (p.rowCount n b)).Bounded net (input b (p.jobs n)).get Base d) :
     ∃ ans, run machine n b p = some ans ∧ Measured machine n b p d ans ∧
       Concludes (p.jobs n) Base X b (p.lastIndex n) ans.verdict := by
   have ordered := Plan.ordered_jobs ord
-  have real := realizes b (p.lastIndex n) ordered
+  have real := realizes ordered hw
   obtain ⟨out, ran, _, cost, done, _⟩ :=
     Kernel.batch_spec ordered real bound X
-  simp only [network_last] at cost done
-  exact ⟨_, by dsimp only [run, Plan.invoke, Plan.wiring]; rw [ran]; rfl,
-    ⟨out, ran, rfl, cost⟩, done⟩
+  rw [network_last hw] at cost done
+  exact ⟨_, by simp only [run, hw, ran, Option.bind_some, Option.map_some],
+    ⟨net, out, hw, ran, rfl, cost⟩, done⟩
 
 theorem terminates (b : ℕ) (ord : p.Ordered n 0) : (run machine n b p).isSome := by
-  obtain ⟨ans, ok, _⟩ := measured machine ord Unit
-    ((machine _).bounded (p.wiring n b) (input b (p.jobs n)).get Empty)
+  obtain ⟨net, hw⟩ := Plan.exists_wiring b ord
+  obtain ⟨ans, ok, _⟩ := measured machine ord hw Unit
+    ((machine _).bounded net (input b (p.jobs n)).get Empty)
   exact Option.isSome_iff_exists.mpr ⟨ans, ok⟩
 
 variable {machine} {Δ : List (Mono Base X)} {a : Mono Base X} {e : Expr}
 
 theorem concludes (ord : p.Ordered n 0) (done : run machine n b p = some ans)
     (Base : Type u) (X : Type v) : Concludes (p.jobs n) Base X b (p.lastIndex n) ans.verdict := by
-  obtain ⟨out, ran, rfl⟩ := Option.map_eq_some_iff.mp done
-  simpa only [Plan.wiring, network_last] using! (p.finished ord ran Base X).1
+  obtain ⟨net, hw, hmap⟩ := Option.bind_eq_some_iff.mp done
+  obtain ⟨out, hrun, rfl⟩ := Option.map_eq_some_iff.mp hmap
+  have ran : p.invoke n b (machine (p.rowCount n b)) = some out := by
+    simp only [Plan.invoke, hw, hrun, Option.bind_some]
+  obtain ⟨net', hw', fin⟩ := p.finished ord ran Base X
+  obtain rfl := Option.some.inj (hw.symm.trans hw')
+  simpa only [network_last hw] using! fin.1
 
 theorem iff (eq : plan Δ.length e = some p) (done : run machine Δ.length b p = some ans)
     (space : ans.verdict ≠ .exhausted) :

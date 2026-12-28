@@ -7,17 +7,24 @@ Authors: Karn Seth, Samuel Schlesinger
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Finite
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.Dyadic
+import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Repetition
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.SimStep
+import CslibFrontier.Crypto.Protocols.UC.Constructions.SigmaZK.Steps
 import CslibFrontier.Crypto.Protocols.UC.Functionality.NIZKConcrete
 import CslibFrontier.Crypto.Protocols.UC.Functionality.ZeroKnowledgeConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
 import CslibFrontier.Languages.Probabilistic.BitString.UniformBits
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
+import Mathlib.Data.Set.Finite.List
 
 set_option linter.privateModule false
 
@@ -1272,3 +1279,1344 @@ example (κ : ℕ) :
      ((succProbability_nizkLockedNonce_eq_one κ).symm ▸ by norm_num)⟩
 
 end CslibFrontierTests.Crypto.ConcreteFzkMembership
+
+/-!
+## 7. `Profile.execCut` Target Hardening (`#10521`)
+
+Module-mode client tests exercising every public declaration of
+`CslibFrontier/Crypto/Protocols/UC/Constructions/SigmaZK/ExecCut.lean` and
+`SigmaZKInternal.closeEval_sigmaZKProtocol_handle` across arbitrary static corruption sets `C`:
+
+1. **Unbounded `X = List Bool` and `(κ, z)`-scaling non-vacuity**: `(κ + 1)`-fold repeated Sigma
+   protocol over unbounded statements, commitments, challenges, and responses, with an interactive
+   environment `scaleEnv` whose request cost grows without any constant bound in either `κ` or `z`.
+2. **Minimal-hypothesis checks**: non-steady `storeReplyAdv` (fails both
+   `SteadyAdversaryAdmissible` and `SigmaZKAdversaryAdmissible`), non-cost-bounded `relayRespAdv`
+   (satisfies `SigmaZKAdversaryAdmissible`, fails `AdversaryRequestCostBounded` and
+   `SteadyAdversaryAdmissible`), and arbitrary (not assumed computable) relations, verifiers,
+   `PolynomiallyBounded` length bounds, and non-PPT-assumed adversaries.
+3. **Finite-carrier closed real execution**: `boolFinCfg` (`W = X = T = E = Z = Bool`) certified
+   via `SigmaZKInternal.closeEval_sigmaZKProtocol_handle`, exercising
+   `adversaryRequestCostBounded_sigmaZKSim`, `Computational.execCap_of_cost`,
+   `isPPT_exec_of_cost`, and `isPPT_real_exec_sigmaZK_execCut` (without explicit length-bound
+   hypotheses).
+4. **`[Finite X]` boundary separation**: `sigmaZKSim` fails `AdversaryRequestCostBounded` over
+   `X = List Bool`.
+5. **`#10521` echo-doubling separation**: `(doubleAdv, iterEchoEnv)` is admitted by
+   `sigmaZKTargetProfile` and rejected by `sigmaZKExecCutTarget`, and `iterEchoEnv` is rejected by
+   `HasPolyRequestCost` and `sigmaZKExecCutSource`.
+-/
+
+namespace CslibFrontierTests.Crypto.SigmaZKExecCut
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.UC Cslib.Probability
+  Turing.MultiTapeTM
+open scoped NNReal
+
+/-! ### 7.1 Unbounded `X = List Bool` and `(κ, z)`-scaling non-vacuity -/
+
+private noncomputable abbrev predSigma {X : Type} (ok : X → Bool) :
+    SigmaProtocol Bool X Bool Bool Bool where
+  State := Unit
+  commit _ _ := PMF.pure (false, ())
+  respond _ _ _ _ := true
+  verify x t c z := if ok x then (!t && z) else (t == c)
+
+private def listLangDec (x : List Bool) : Bool :=
+  if x.take 1 = [true] then true else false
+
+private def listRel (w : Bool) (x : List Bool) : Prop :=
+  w = true ∧ x.take 1 = [true]
+
+private instance : DecidableRel listRel :=
+  fun w x => inferInstanceAs (Decidable (w = true ∧ x.take 1 = [true]))
+
+private noncomputable abbrev listBaseSigma := predSigma listLangDec
+
+private def listSampleCommit (_ : Bool) (_ : List Bool) : ProbComp (Bool × Unit) :=
+  pure (false, ())
+
+private def listBaseSimComp (x : List Bool) (c : Bool) : ProbComp (Bool × Bool) :=
+  pure (if listLangDec x then false else c, true)
+
+private noncomputable def listBaseSimPMF (x : List Bool) (c : Bool) : PMF (Bool × Bool) :=
+  PMF.pure (if listLangDec x then false else c, true)
+
+private theorem listBase_commitRealized : listBaseSigma.CommitRealizedBy listSampleCommit :=
+  fun _ _ => ProbComp.eval_pure _
+
+private theorem listBase_sound :
+    listBaseSigma.SpecialSoundness listRel (fun _ _ _ _ _ _ => true) := by
+  intro y t c z c' z' hne hy hy'
+  by_cases hx : y.take 1 = [true]
+  · exact ⟨rfl, hx⟩
+  · simp only [SigmaProtocol.Accepts, listLangDec, hx, ↓reduceIte,
+      Bool.false_eq_true, beq_iff_eq] at hy hy'
+    exact absurd (hy.symm.trans hy') hne
+
+private theorem listBase_hvzk : listBaseSigma.SpecialHVZK listRel listBaseSimPMF := by
+  refine ⟨fun y c tz htz => ?_, fun w x hwx c => ?_⟩
+  · obtain rfl := (PMF.mem_support_pure_iff _ _).mp htz
+    by_cases hx : y.take 1 = [true] <;>
+      simp [SigmaProtocol.Accepts, listLangDec, hx]
+  · obtain ⟨rfl, hx⟩ := hwx
+    simp [listBaseSimPMF, SigmaProtocol.transcript, listBaseSigma, predSigma, listLangDec, hx]
+
+private theorem listBase_hver :
+    SigmaProtocol.EfficientVerifier (fun _ : ℕ => listBaseSigma)
+      (sigmaZKEncoding encBits encBool encBool encBool) := by
+  refine ⟨fun p =>
+    let t := Decoder.bool.decode p.2.2.1
+    let c := Decoder.bool.decode p.2.2.2.1
+    let z := Decoder.bool.decode p.2.2.2.2
+    if p.2.1.take 1 = [true] then (!t && z) else (t == c), by realize_ppt, fun _ y t c z => ?_⟩
+  dsimp only
+  simp only [Decoder.decode_enc, listLangDec, encBits_apply]
+  by_cases hx : y.take 1 = [true] <;> simp [hx]
+
+private theorem listBase_hsimPPT :
+    SigmaProtocol.Simulator.IsPPT (sigmaZKEncoding encBits encBool encBool encBool)
+      (fun _ => listBaseSimComp) := by
+  let prog (p : ℕ × List Bool × List Bool) : ProbComp (List Bool × List Bool) :=
+    pure (encBool (if p.2.1.take 1 = [true] then false else Decoder.bool.decode p.2.2),
+      encBool true)
+  have _ := Decoder.bool.computableInPolyTime
+  refine SigmaProtocol.Simulator.IsPPT.of_word (program := prog)
+    (by realize_ppt [prog, SigmaProtocol.encSimulatorWordInput]) fun _ y c => ?_
+  simp only [listBaseSimComp, listLangDec, prog, ProbComp.eval_pure, Decoder.decode_enc,
+    encBits_apply, PMF.pure_map, Prod.map_apply]
+  by_cases hx : y.take 1 = [true] <;> simp [hx]
+
+private abbrev decBoolList : Decoder (encList encBool) := Decoder.list Decoder.bool
+private abbrev ListRepFQ := SigmaZKFullNetQ (List Bool) (List Bool) (List Bool) (List Bool)
+private abbrev ListRepFR := SigmaZKFullNetR (List Bool) (List Bool) (List Bool) (List Bool)
+private abbrev ListRepQ := RoutedNetQ 2 (ZKInput (List Bool) Bool) ListRepFQ
+private abbrev ListRepR := RoutedNetR (ZKOutput (List Bool)) ListRepFR
+private abbrev ListRepAdv :=
+  ExecAdversary 2 (ZKInput (List Bool) Bool) (ZKOutput (List Bool)) ListRepFQ ListRepFR
+    (List Bool) (List Bool)
+private abbrev listPartyPort := zkPartyPort Decoder.bits Decoder.bool
+private abbrev listRawNetPort :=
+  sigmaZKRawNetPort Decoder.bits decBoolList decBoolList decBoolList
+private abbrev listRepNetPort :=
+  sigmaZKRealNetPort Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+
+private noncomputable abbrev listRepCfg :=
+  listRepetitionParams listRel listBaseSigma listSampleCommit
+private abbrev listRepSim := listRepetitionSim false listBaseSimComp
+
+private theorem listRep_isPPT :
+    listRepCfg.IsPPT listRepSim encBits (encList encBool) (encList encBool) (encList encBool) :=
+  listRepetitionParams_isPPT listBaseSigma false listSampleCommit listBaseSimComp listBase_hver
+    (by realize_ppt) listBase_hsimPPT
+
+private theorem listRep_security :
+    SigmaZKSecurity listRepCfg listRepSim (fun _ => 0) (fun κ => ((2 : ℝ≥0)⁻¹) ^ (κ + 1)) :=
+  sigmaZKSecurity_listRepetition listBaseSigma false listSampleCommit listBaseSimComp
+    listBase_commitRealized listBase_sound listBase_hvzk (fun _ _ => ProbComp.eval_pure _)
+
+private theorem negligible_half_pow_succ :
+    Negligible (fun κ => ((2 : ℝ≥0)⁻¹) ^ (κ + 1)) := by
+  simpa [one_div] using negligible_one_div_two_pow.shift 1
+
+private theorem fzkListRel_isPPT :
+    (fzkMembership listRel).toProtocol.IsPPT listPartyPort (zkBackPort Decoder.bits) :=
+  (fzkMembership_isPPT Decoder.bits Decoder.bool listRel
+    (fun w x => w && listLangDec x)
+    (fun w x => by cases w <;> by_cases hx : x.take 1 = [true] <;> simp [listRel, listLangDec, hx])
+    (by realize_ppt [listLangDec])
+    listLangDec
+    (fun x => by by_cases hx : x.take 1 = [true] <;> simp [listRel, listLangDec, hx])
+    (by realize_ppt [listLangDec])).toProtocol
+
+private theorem length_encList_bool (l : List Bool) :
+    (encList encBool l).length = 3 * l.length := by
+  rw [length_encList_of_forall encBool l (k := 1) (fun b _ => by cases b <;> rfl)]
+  omega
+
+private theorem polyBounded_linear (c : ℕ) :
+    Cslib.PolynomiallyBounded (fun n => c * (n + 1)) :=
+  Cslib.polynomiallyBounded_iff_le.mpr ⟨c, 1, fun _ => by simp⟩
+
+private theorem listRep_ch_len (κ : ℕ) (e : List Bool)
+    (he : e ∈ (listRepCfg.sampleChallenge κ).eval.support) :
+    (encList encBool e).length ≤ 3 * (κ + 1) := by
+  dsimp only [listRepCfg, listRepetitionParams] at he
+  rw [ProbComp.eval_replicate_iid, PMF.mem_support_map_iff] at he
+  rcases he with ⟨v, _, rfl⟩
+  simp only [length_encList_bool, List.length_ofFn, le_refl]
+
+private theorem listRep_com_len (κ : ℕ) (w : Bool) (x : List Bool)
+    (ts : List Bool × List Unit) (_ : listRel w x)
+    (hts : ts ∈ (listRepCfg.sampleCommit κ w x).eval.support) :
+    (encList encBool ts.1).length ≤ 3 * (κ + (encBool w).length + (encBits x).length + 1) := by
+  rw [listRep_security.commit_realized κ w x] at hts
+  rcases (PMF.mem_support_map_iff _ _ _).mp hts with ⟨v, _, rfl⟩
+  simp only [length_encList_bool, List.length_map, List.length_ofFn]
+  omega
+
+private theorem listRep_resp_len (κ : ℕ) (w : Bool) (x : List Bool)
+    (ts : List Bool × List Unit) (e : List Bool) (_ : listRel w x)
+    (hts : ts ∈ (listRepCfg.sampleCommit κ w x).eval.support) :
+    (encList encBool ((listRepCfg.proto κ).respond w x ts.2 e)).length ≤
+      3 * (κ + (encBool w).length + (encBits x).length + (encList encBool e).length + 1) := by
+  rw [listRep_security.commit_realized κ w x] at hts
+  rcases (PMF.mem_support_map_iff _ _ _).mp hts with ⟨v, _, rfl⟩
+  simp only [listRepCfg, listRepetitionParams, listRepetition, length_encList_bool,
+    List.length_zipWith, List.length_map, List.length_ofFn]
+  omega
+
+private theorem listRep_sim_len (κ : ℕ) (x e : List Bool) (tz : List Bool × List Bool)
+    (htz : tz ∈ (listRepSim κ x e).eval.support) :
+    (encList encBool tz.1).length + (encList encBool tz.2).length ≤
+      6 * (κ + (encBits x).length + (encList encBool e).length + 1) := by
+  have hmapM : ∀ l : List Bool, l.mapM (listBaseSimComp x) =
+      pure (l.map fun c => (if listLangDec x then false else c, true)) := fun l => by
+    induction l with
+    | nil => rfl
+    | cons _ _ ih => simp [List.mapM_cons, listBaseSimComp, ih]
+  dsimp only [listRepSim, listRepetitionSim] at htz
+  rw [hmapM, pure_bind, ProbComp.eval_pure, PMF.mem_support_pure_iff] at htz
+  subst htz
+  simp only [length_encList_bool, List.length_map, List.length_take, List.length_append,
+    List.length_replicate]
+  omega
+
+private def scaleStmt (κ : ℕ) (z : List Bool) : List Bool :=
+  true :: (encUnary κ ++ z)
+
+private def proveQueryWord (x : List Bool) : List Bool :=
+  listPartyPort.query (0, .prove x true)
+
+@[local fun_prop]
+private theorem computable_encUnary_bits :
+    ComputableInPolyTime (fun κ : ℕ => encUnary κ) encUnary encBits :=
+  .of_eq fun _ => rfl
+
+@[local fun_prop]
+private theorem computable_proveQueryWord :
+    ComputableInPolyTime proveQueryWord encBits encBits := by
+  have h : ComputableInPolyTime (fun x : List Bool => ((0 : Fin 2), some (x, true)))
+      encBits (encProd (encFinEnum (Fin 2)) (encSilentOption (encProd encBits encBool))) := by
+    realize_ppt
+  exact h.encoding_comp.of_enc_eq fun _ => rfl
+
+private theorem length_proveQueryWord (x : List Bool) :
+    (proveQueryWord x).length = 2 * x.length + (2 * (encFinEnum (Fin 2) 0).length + 4) := by
+  enc_len [proveQueryWord, listPartyPort, zkPartyPort, WordPort.party, zkInputPort,
+    Function.Embedding.trans_apply, Equiv.coe_toEmbedding, Equiv.coe_fn_mk]
+
+private def scaleEnv :
+    Environment 2 (ZKInput (List Bool) Bool) (ZKOutput (List Bool)) ListRepQ ListRepR :=
+  fun κ z => do
+    let _ ← queryParty 0 (.prove (scaleStmt κ z) true)
+    let _ ← queryAdv (.inr (.inl .initChallenge))
+    let _ ← queryAdv (.inr (.inl .readCommit))
+    let _ ← queryAdv (.inr (.inl .readResp))
+    let _ ← queryParty 1 .query
+    return true
+
+private theorem scaleEnv_isPPT : scaleEnv.IsPPT listPartyPort listRepNetPort := by
+  let call (e : EnvParam) (ch : Unit ⊕ Unit) (msg : List Bool) :
+      FunctionOracleComp (Unit ⊕ Unit) (List Bool) :=
+    List.take e.replyBound <$> ProbOracleComp.query (ch, msg)
+  let prog (e : EnvParam) : FunctionOracleComp (Unit ⊕ Unit) Bool := do
+    let _ ← call e (.inl ()) (proveQueryWord (scaleStmt e.secParam e.aux))
+    let _ ← call e (.inr ()) (listRepNetPort.query (.inr (.inl .initChallenge)))
+    let _ ← call e (.inr ()) (listRepNetPort.query (.inr (.inl .readCommit)))
+    let _ ← call e (.inr ()) (listRepNetPort.query (.inr (.inl .readResp)))
+    let _ ← call e (.inl ()) (listPartyPort.query (1, .query))
+    return true
+  have hprog : IsOraclePPTOn encEnvParam encBool prog := by realize_ppt [prog, call, scaleStmt]
+  refine hprog.congr fun _ _ _ _ => ?_
+  dsimp only [scaleEnv, queryParty, queryAdv, ProbOracleComp.lowerWith, prog, call, proveQueryWord]
+  simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+    ProbOracleComp.simulate_pure, WordInterface.lowerQuery, WordInterface.exec, WordInterface.sum,
+    WordInterface.net, Sum.elim_inl, Sum.elim_inr, bind_map_left]
+  rfl
+
+private theorem scaleEnv_cost : HasPolyRequestCost listPartyPort listRepNetPort scaleEnv := by
+  let iE := WordInterface.exec listPartyPort listRepNetPort
+  let cRest := (2 * (encFinEnum (Fin 2) 0).length + 7) +
+    iE.requestCost (.inr (.inr (.inr (.inl .initChallenge)))) +
+    iE.requestCost (.inr (.inr (.inr (.inl .readCommit)))) +
+    iE.requestCost (.inr (.inr (.inr (.inl .readResp)))) +
+    iE.requestCost (.inr (.inl (1, .query)))
+  refine ⟨fun p => 2 * (p.1 + p.2.length) + cRest, by realize_ppt, fun κ z => ?_⟩
+  have hp : iE.requestCost (.inr (.inl (0, .prove (scaleStmt κ z) true))) =
+      2 * (κ + z.length) + (2 * (encFinEnum (Fin 2) 0).length + 7) := by
+    change (proveQueryWord (scaleStmt κ z)).length + 1 = _
+    rw [length_proveQueryWord]
+    simp only [scaleStmt, List.length_cons, List.length_append, encUnary_apply,
+      List.length_replicate]
+    omega
+  dsimp only [scaleEnv, queryParty, queryAdv]
+  exact ((OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+    (OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+      (OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+        (OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+          (OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+            OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+
+/-- Definitional checks for `sigmaZKExecCutSource` and `sigmaZKExecCutTarget`, plus non-triviality
+of `listRel`. -/
+theorem sigmaZK_execCut_profile_defeq {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR)
+    (R : Bool → List Bool → Prop) :
+    let src := sigmaZKExecCutSource Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+      control
+    src.Eligible = (sigmaZKSourceProfile Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList control).Eligible ∧
+    src.tester = (fun _ _ Zenv => HasPolyRequestCost listPartyPort control Zenv) ∧
+    sigmaZKExecCutTarget Decoder.bits Decoder.bool control R =
+      Computational.Profile.execCut listPartyPort (zkBackPort Decoder.bits) control
+        (fzkMembership R).toProtocol ∧
+    listRel true [true] ∧ ¬ ∃ w, listRel w [] :=
+  ⟨rfl, rfl, rfl, ⟨rfl, rfl⟩, fun ⟨_, _, h⟩ => by simp at h⟩
+
+/-- `scaleEnv` has a polynomial request-cost bound, yet no constant bound along either `κ` (at
+`z = []`) or `z` (at `κ = 0`). -/
+theorem sigmaZK_execCut_scaleEnv_unbounded :
+    let iE := WordInterface.exec listPartyPort listRepNetPort
+    HasPolyRequestCost listPartyPort listRepNetPort scaleEnv ∧
+    (∀ c, ∃ κ, ¬ OracleComp.IsCostBounded iE.requestCost (scaleEnv κ []) c) ∧
+    (∀ c, ∃ z, ¬ OracleComp.IsCostBounded iE.requestCost (scaleEnv 0 z) c) := by
+  have hlb (κ : ℕ) (z : List Bool) (c : ℕ)
+      (h : OracleComp.IsCostBounded (WordInterface.exec listPartyPort listRepNetPort).requestCost
+        (scaleEnv κ z) c) : κ + z.length + 1 ≤ c := by
+    have h1 := (OracleComp.IsCostBounded.liftBind_iff.mp h).1
+    change (proveQueryWord (scaleStmt κ z)).length + 1 ≤ c at h1
+    rw [length_proveQueryWord] at h1
+    simp only [scaleStmt, List.length_cons, List.length_append, encUnary_apply,
+      List.length_replicate] at h1
+    omega
+  exact ⟨scaleEnv_cost, fun c => ⟨c, fun h => by
+      have := hlb c [] c h
+      simp at this⟩,
+    fun c => ⟨List.replicate c false, fun h => by
+      have := hlb 0 (List.replicate c false) c h
+      simp at this⟩⟩
+
+/-- Positive `(κ, z)`-scaling non-vacuity across every static corruption set `C` over unbounded
+`X = T = E = Z = List Bool`: exercises `sigmaZK_execCut_dummy_witness` (including `.carry`, `.close`
+on the growing sampler `fun κ => pure (encUnary κ)`, and `.isPPT_ideal_exec`),
+`sigmaZK_execCut_witness`, `sigmaZK_emulatesOn_execCut_admissible`,
+`sigmaZK_listRepetition_emulatesOn_execCut_admissible`, `isPPT_ideal_exec_sigmaZK_dummy_execCut`,
+and `isPPT_ideal_exec_sigmaZK_execCut`. -/
+theorem sigmaZK_execCut_positive_nonvacuity (C : Finset (Fin 2)) :
+    let src := sigmaZKExecCutSource Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+      listRepNetPort
+    let tgt := sigmaZKExecCutTarget Decoder.bits Decoder.bool listRepNetPort listRel
+    let dAdv := dummyAdversary 2 ListRepQ ListRepR
+    let draw : ℕ → ProbComp (List Bool) := fun κ => pure (encUnary κ)
+    tgt.Tests listPartyPort listRepNetPort (sigmaZKSim listRepCfg listRepSim) C scaleEnv ∧
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (sigmaZKProtocol listRepCfg) dAdv C scaleEnv) draw κ)
+      (Computational.sampled
+        (exec (fzkMembership listRel).toProtocol (sigmaZKSim listRepCfg listRepSim) C scaleEnv)
+        draw κ)) ∧
+    Computational.Witness listPartyPort listRepNetPort src tgt (sigmaZKProtocol listRepCfg)
+      (fzkMembership listRel).toProtocol dAdv (compSim (sigmaZKSim listRepCfg listRepSim) dAdv) ∧
+    Computational.EmulatesOn listPartyPort listRepNetPort src tgt (sigmaZKProtocol listRepCfg)
+      (fzkMembership listRel).toProtocol ∧
+    IsPPT encBool (fun κ z => exec (fzkMembership listRel).toProtocol
+      (sigmaZKSim listRepCfg listRepSim) C scaleEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (fzkMembership listRel).toProtocol
+      (compSim (sigmaZKSim listRepCfg listRepSim) dAdv) C scaleEnv κ z) := by
+  intro src tgt dAdv draw
+  have hElig : src.Eligible listRepNetPort dAdv :=
+    sigmaZKSourceProfile_eligible_dummy Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList
+  have hZ : src.Tests listPartyPort listRepNetPort dAdv C scaleEnv :=
+    ⟨scaleEnv_isPPT, scaleEnv_cost⟩
+  have hDummy := sigmaZK_execCut_dummy_witness listRepCfg Decoder.bits Decoder.bool decBoolList
+    decBoolList decBoolList listRep_isPPT listRep_security negligible_zero negligible_half_pow_succ
+  have _ : IsPPT encBool (fun κ z => exec (fzkMembership listRel).toProtocol
+      (sigmaZKSim listRepCfg listRepSim) C scaleEnv κ z) :=
+    hDummy.isPPT_ideal_exec rfl (fun hT => hT.2)
+      (WordPort.computable_partyIndex (zkInputPort Decoder.bits Decoder.bool)) fzkListRel_isPPT hZ
+  have _ := sigmaZK_emulatesOn_execCut_admissible listRepCfg Decoder.bits Decoder.bool decBoolList
+    decBoolList decBoolList listRepNetPort listRep_isPPT listRep_security negligible_zero
+    negligible_half_pow_succ
+  have hRepEm := sigmaZK_listRepetition_emulatesOn_execCut_admissible listBaseSigma (by decide)
+    listSampleCommit listBaseSimComp Decoder.bits Decoder.bool Decoder.bool Decoder.bool
+    Decoder.bool
+    listRepNetPort listBase_hver (by realize_ppt) listBase_hsimPPT listBase_commitRealized
+    listBase_sound listBase_hvzk (fun _ _ => ProbComp.eval_pure _)
+  exact ⟨hDummy.carry C scaleEnv hZ,
+    hDummy.close C scaleEnv hZ draw computable_encUnary_bits.isPPTOn,
+    sigmaZK_execCut_witness listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+      listRepNetPort listRep_isPPT listRep_security negligible_zero negligible_half_pow_succ
+      dAdv hElig,
+    hRepEm,
+    isPPT_ideal_exec_sigmaZK_dummy_execCut listRepCfg Decoder.bits Decoder.bool decBoolList
+      decBoolList decBoolList listRep_isPPT fzkListRel_isPPT C scaleEnv_isPPT scaleEnv_cost,
+    isPPT_ideal_exec_sigmaZK_execCut listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList listRepNetPort listRep_isPPT fzkListRel_isPPT hElig.1 hElig.2.sendsBounded C
+      scaleEnv_isPPT scaleEnv_cost⟩
+
+/-- Exercises `execCap_fzkMembership_sigmaZKSim_of_cost`, `protocolCap_sigmaZKProtocol_of_len`, and
+`execCap_sigmaZKProtocol_of_len` on the unbounded repeated instance `listRepCfg` with `scaleEnv`
+across every static corruption set `C`. -/
+theorem sigmaZK_execCut_listRep_caps (C : Finset (Fin 2)) :
+    let dAdv := dummyAdversary 2 ListRepQ ListRepR
+    Computational.ExecCap listPartyPort (zkBackPort Decoder.bits) listRepNetPort
+      (fzkMembership listRel).toProtocol (sigmaZKSim listRepCfg listRepSim) C scaleEnv ∧
+    Computational.ProtocolCap listPartyPort listRawNetPort (sigmaZKProtocol listRepCfg)
+      dAdv C scaleEnv ∧
+    Computational.ExecCap listPartyPort listRawNetPort listRepNetPort (sigmaZKProtocol listRepCfg)
+      dAdv C scaleEnv := by
+  have hElig := sigmaZKSourceProfile_eligible_dummy Decoder.bits Decoder.bool decBoolList
+    decBoolList decBoolList
+  have _ := listRep_isPPT.sim_isPPTOn
+  exact ⟨execCap_fzkMembership_sigmaZKSim_of_cost listRepCfg listRepSim Decoder.bits Decoder.bool
+      decBoolList decBoolList decBoolList (polyBounded_linear 3) (polyBounded_linear 6)
+      listRep_ch_len listRep_sim_len C scaleEnv scaleEnv_cost,
+    protocolCap_sigmaZKProtocol_of_len listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList listRepNetPort (polyBounded_linear 3) (polyBounded_linear 3)
+      (polyBounded_linear 3) listRep_ch_len listRep_com_len listRep_resp_len hElig.2.sendsBounded
+      C scaleEnv scaleEnv_cost,
+    execCap_sigmaZKProtocol_of_len listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList listRepNetPort (polyBounded_linear 3) (polyBounded_linear 3)
+      (polyBounded_linear 3) listRep_ch_len listRep_com_len listRep_resp_len hElig.1
+      hElig.2.sendsBounded C scaleEnv scaleEnv_cost⟩
+
+/-! ### 7.2 Minimal-hypothesis checks: non-steady, non-cost-bounded, and arbitrary parameters -/
+
+private def bitsControlPort : WordPort (List Bool) (List Bool) where
+  query := encBits
+  queryDecoder := Decoder.bits
+  reply := encBits
+  replyDecoder := Decoder.bits
+
+private def bitsScaleEnv :
+    Environment 2 (ZKInput (List Bool) Bool) (ZKOutput (List Bool)) (List Bool) (List Bool) :=
+  fun κ z => do
+    let _ ← queryParty 0 (.prove (scaleStmt κ z) true)
+    let _ ← queryAdv (scaleStmt κ z)
+    return true
+
+private theorem bitsScaleEnv_isPPT : bitsScaleEnv.IsPPT listPartyPort bitsControlPort := by
+  let prog (e : EnvParam) : FunctionOracleComp (Unit ⊕ Unit) Bool := do
+    let _ ← List.take e.replyBound <$>
+      ProbOracleComp.query ((.inl () : Unit ⊕ Unit), proveQueryWord (scaleStmt e.secParam e.aux))
+    let _ ← List.take e.replyBound <$>
+      ProbOracleComp.query ((.inr () : Unit ⊕ Unit), scaleStmt e.secParam e.aux)
+    return true
+  have hprog : IsOraclePPTOn encEnvParam encBool prog := by realize_ppt [prog, scaleStmt]
+  refine hprog.congr fun _ _ _ _ => ?_
+  dsimp only [bitsScaleEnv, queryParty, queryAdv, ProbOracleComp.lowerWith, prog, proveQueryWord]
+  simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+    ProbOracleComp.simulate_pure, WordInterface.lowerQuery, WordInterface.exec, WordInterface.sum,
+    WordInterface.net, Sum.elim_inl, Sum.elim_inr, bind_map_left]
+  rfl
+
+private theorem bitsScaleEnv_cost :
+    HasPolyRequestCost listPartyPort bitsControlPort bitsScaleEnv := by
+  let iE := WordInterface.exec listPartyPort bitsControlPort
+  let c0 := 2 * (encFinEnum (Fin 2) 0).length + 9
+  refine ⟨fun p => 3 * (p.1 + p.2.length) + c0, by realize_ppt, fun κ z => ?_⟩
+  have hp : iE.requestCost (.inr (.inl (0, .prove (scaleStmt κ z) true))) =
+      2 * (κ + z.length) + (2 * (encFinEnum (Fin 2) 0).length + 7) := by
+    change (proveQueryWord (scaleStmt κ z)).length + 1 = _
+    rw [length_proveQueryWord]
+    simp only [scaleStmt, List.length_cons, List.length_append, encUnary_apply,
+      List.length_replicate]
+    omega
+  have ha : iE.requestCost (.inr (.inr (scaleStmt κ z))) = κ + z.length + 2 := by
+    change (scaleStmt κ z).length + 1 = _
+    simp only [scaleStmt, List.length_cons, List.length_append, encUnary_apply,
+      List.length_replicate]
+  dsimp only [bitsScaleEnv, queryParty, queryAdv]
+  exact ((OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+    (OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+      OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+
+private abbrev doubleAdv (NQ NR : Type) : Adversary 2 (List Bool) (List Bool) NQ NR :=
+  fun _ _ => { State := Unit, init := pure (), handle := fun w s => pure (w ++ w, s) }
+
+private theorem doubleAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR) :
+    (doubleAdv NQ NR).IsPPT net bitsControlPort := by
+  refine ⟨{
+    codec := fun _ _ => ⟨encUnit, fun _ => (), fun _ => rfl⟩
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits)
+      (encUnit ())).isPPTOn.congr fun _ => by simp [doubleAdv]
+    handle := by
+      have h : ComputableInPolyTime
+          (fun x : PPTParam 2 × (Unit × List Bool) × List Bool => (x.2.1.2 ++ x.2.1.2, []))
+          (encHandlerCall (encPPTParam 2) (encFinite Unit) encBits) (encProd encBits encBits) := by
+        unfold encHandlerCall
+        realize_ppt
+      exact h.isPPTOn.isOraclePPTOn.congr fun _ _ _ _ => rfl
+    normalize := ComputableInPolyTime.const []
+    growth := fun _ _ => 0
+    growth_poly := PolyBounded.const 0
+    preserve := fun _ _ _ _ hr => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hr
+      exact le_rfl }⟩
+
+private theorem doubleAdv_requestCostBounded {NQ NR : Type} (net : WordPort NQ NR) :
+    AdversaryRequestCostBounded net bitsControlPort (doubleAdv NQ NR) :=
+  ⟨fun _ _ => 0, .const 0, fun _ _ _ => .pure _ 0⟩
+
+private abbrev listRepReadResp : ListRepQ := .inr (.inl .readResp)
+
+private noncomputable def storeReplyAdv : ListRepAdv := fun _ _ =>
+  { State := List Bool
+    init := pure []
+    handle := fun _ s => do
+      let r ← ProbOracleComp.query (spec := netSpec _ _) listRepReadResp
+      return (s, listRepNetPort.reply r) }
+
+private theorem storeReplyAdv_isPPT :
+    storeReplyAdv.IsPPT listRepNetPort bitsControlPort := by
+  let iN := WordInterface.net listRepNetPort
+  let EArg := encHandlerCall (encPPTParam 2)
+    (encFinite (WordInterface.net bitsControlPort).Channel) encBits
+  obtain ⟨bound, hbound_poly, hbound_le⟩ := iN.exists_polyBounded_reply_take (n := 2)
+  obtain ⟨c, d, hcd⟩ := hbound_poly.exists_le
+  have hq : IsOraclePPTOn (Operation := iN.Channel) EArg encBits fun x =>
+      iN.reply listRepReadResp <$> ProbOracleComp.lowerWith iN x.1.replyBound
+        (ProbOracleComp.query (spec := netSpec _ _) listRepReadResp) :=
+    iN.isOraclePPTOn_lowerWith_query (.const (iN.channel listRepReadResp))
+      (.const (iN.request listRepReadResp)) (by
+        unfold EArg encHandlerCall
+        fun_prop)
+  have hmap := hq.map_with (output := encProd encBits encBits) (f := fun x w => (x.2.2, w))
+    (by realize_ppt)
+  have hfst := (ComputableInPolyTime.fst (encPPTParam 2) encBits).polyBounded_length
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+    init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn.congr fun _ => by
+      simp [storeReplyAdv]
+      rfl
+    handle := hmap.of_eq fun _ => by
+      dsimp only [wordHandle, storeReplyAdv, StateT.run, iN]
+      rw [ProbOracleComp.lowerWith_bind]
+      simp only [Functor.map_map, ProbOracleComp.lowerWith_pure]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.bits
+    growth := fun p _ => bound p
+    growth_poly := ((PolyBounded.const c).mul ((hfst.add (.const 1)).pow d)).mono fun x => hcd x.1
+    preserve := fun p _ _ _ hy => by
+      rw [wordHandle] at hy
+      dsimp only [storeReplyAdv, StateT.run] at hy
+      rw [ProbOracleComp.lowerWith_bind] at hy
+      simp only [ProbOracleComp.lowerWith_pure] at hy
+      obtain ⟨z, hz, hyz⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+      obtain ⟨r, hr, hzr⟩ := OracleComp.mem_supportWith_bind_iff.mp hz
+      rw [OracleComp.eq_of_mem_supportWith_pure hzr] at hyz
+      obtain ⟨rfl, rfl⟩ := hyz.symm
+      obtain ⟨u, hu, rfl⟩ :=
+        iN.exists_word_of_mem_support_lowerWith_query p.replyBound listRepReadResp hr
+      have hb := hbound_le p listRepReadResp u
+      rw [List.take_of_length_le hu] at hb
+      exact hb.trans (Nat.le_add_left _ _) }⟩
+
+private theorem not_steadyCert_storeReplyAdv :
+    ¬ ∃ cert : PPTCertificate storeReplyAdv (WordInterface.net listRepNetPort)
+        (WordInterface.net bitsControlPort),
+      ∀ (p : PPTParam 2) (b : ℕ) (req : List Bool),
+        cert.growth ⟨p.secParam, b, p.corrupted⟩ req ≤ cert.growth p req := by
+  rintro ⟨cert, hsteady⟩
+  let r : ℕ → ListRepR := fun k => .inr (.inl (.respMsg (some (List.replicate k true))))
+  have hr_inj : Function.Injective r := fun j k h => by
+    have h' : List.replicate j true = List.replicate k true := by simpa [r] using h
+    simpa using congrArg List.length h'
+  let st : ℕ → List Bool := fun k => (cert.codec 0 ∅).enc (listRepNetPort.reply (r k))
+  let s₀ : (storeReplyAdv 0 ∅).State := ([] : List Bool)
+  let req : (WordInterface.net bitsControlPort).Channel × List Bool := ((), [])
+  let L := ((cert.codec 0 ∅).enc s₀).length + cert.growth ⟨0, 0, ∅⟩ []
+  have hle (k : ℕ) : (st k).length ≤ L := by
+    have hmem : (encBits [], st k) ∈ OracleComp.support
+        (wordHandle storeReplyAdv (WordInterface.net listRepNetPort)
+          (WordInterface.net bitsControlPort) cert.codec ⟨0, (listRepNetPort.reply (r k)).length, ∅⟩
+          req ((cert.codec 0 ∅).enc s₀)) := by
+      rw [wordHandle, WordCodec.decode_enc]
+      dsimp only [storeReplyAdv, StateT.run, s₀]
+      rw [ProbOracleComp.lowerWith_bind]
+      refine OracleComp.mem_supportWith_map_iff.mpr ⟨([], listRepNetPort.reply (r k)),
+        OracleComp.mem_supportWith_bind_iff.mpr ⟨r k,
+          (WordInterface.net listRepNetPort).mem_support_lowerWith_query
+            listRepReadResp (r k) _ le_rfl, ?_⟩, rfl⟩
+      rw [ProbOracleComp.lowerWith_pure]
+      exact Set.mem_singleton _
+    exact (cert.preserve _ req s₀ _ hmem).trans (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ _ []) _)
+  exact Set.infinite_range_of_injective (f := st)
+    (fun _ _ h => hr_inj (listRepNetPort.reply.injective ((cert.codec 0 ∅).enc.injective h)))
+    ((List.finite_length_le Bool L).subset (Set.range_subset_iff.mpr hle))
+
+/-- Non-steady adversary check across every static corruption set `C`: `storeReplyAdv` fails both
+`SteadyAdversaryAdmissible` and `SigmaZKAdversaryAdmissible`, yet satisfies
+`sigmaZKSendsBounded_of_requestCostBounded`, `protocolCap_fzkMembership_compSim_sigmaZKSim`,
+`execCap_fzkMembership_compSim_sigmaZKSim_of_cost`, `execCap_sigmaZKProtocol_of_len`, and
+`isPPT_ideal_exec_sigmaZK_execCut` with the `(κ, z)`-scaling environment `bitsScaleEnv`. -/
+theorem sigmaZK_execCut_nonsteady_storeReply (C : Finset (Fin 2)) :
+    ¬ SteadyAdversaryAdmissible listRepNetPort bitsControlPort storeReplyAdv ∧
+    ¬ SigmaZKAdversaryAdmissible Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+      bitsControlPort storeReplyAdv ∧
+    Computational.ProtocolCap listPartyPort (zkBackPort Decoder.bits)
+      (fzkMembership listRel).toProtocol (compSim (sigmaZKSim listRepCfg listRepSim) storeReplyAdv)
+      C bitsScaleEnv ∧
+    Computational.ExecCap listPartyPort (zkBackPort Decoder.bits) bitsControlPort
+      (fzkMembership listRel).toProtocol (compSim (sigmaZKSim listRepCfg listRepSim) storeReplyAdv)
+      C bitsScaleEnv ∧
+    Computational.ExecCap listPartyPort listRawNetPort bitsControlPort (sigmaZKProtocol listRepCfg)
+      storeReplyAdv C bitsScaleEnv ∧
+    IsPPT encBool (fun κ z => exec (fzkMembership listRel).toProtocol
+      (compSim (sigmaZKSim listRepCfg listRepSim) storeReplyAdv) C bitsScaleEnv κ z) := by
+  have hAcost : AdversaryRequestCostBounded listRepNetPort bitsControlPort storeReplyAdv :=
+    ⟨fun _ _ => (listRepNetPort.query listRepReadResp).length + 1 + 0, .const _,
+      fun _ _ _ => (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0⟩
+  have hAsends := sigmaZKSendsBounded_of_requestCostBounded hAcost
+  exact ⟨fun h => not_steadyCert_storeReplyAdv h.steady,
+    fun h => not_steadyCert_storeReplyAdv h.steady,
+    protocolCap_fzkMembership_compSim_sigmaZKSim listRepCfg listRepSim Decoder.bits Decoder.bool
+      bitsControlPort hAsends C bitsScaleEnv bitsScaleEnv_cost,
+    execCap_fzkMembership_compSim_sigmaZKSim_of_cost listRepCfg listRepSim Decoder.bits Decoder.bool
+      decBoolList decBoolList decBoolList bitsControlPort (polyBounded_linear 3)
+      (polyBounded_linear 6) listRep_ch_len listRep_sim_len storeReplyAdv_isPPT hAsends C
+      bitsScaleEnv bitsScaleEnv_cost,
+    execCap_sigmaZKProtocol_of_len listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList bitsControlPort (polyBounded_linear 3) (polyBounded_linear 3)
+      (polyBounded_linear 3) listRep_ch_len listRep_com_len listRep_resp_len storeReplyAdv_isPPT
+      hAsends C bitsScaleEnv bitsScaleEnv_cost,
+    isPPT_ideal_exec_sigmaZK_execCut listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList bitsControlPort listRep_isPPT fzkListRel_isPPT storeReplyAdv_isPPT hAsends C
+      bitsScaleEnv_isPPT bitsScaleEnv_cost⟩
+
+private def relayRespAdv : ListRepAdv := fun _ _ =>
+  { State := Unit
+    init := pure ()
+    handle := fun _ _ => do
+      let r ← ProbOracleComp.query (spec := netSpec _ _) listRepReadResp
+      let z := match r with | .inr (.inl (.respMsg (some z))) => z | _ => []
+      let _ ← ProbOracleComp.query (spec := netSpec _ _) (.inr (.inl (.deliverResp z)))
+      return ([], ()) }
+
+private theorem relayRespAdv_isPPT :
+    relayRespAdv.IsPPT listRepNetPort bitsControlPort := by
+  let fwd (w : List Bool) : List Bool :=
+    if w.take 5 = [true, false, true, true, true] then [true, false, true, true] ++ w.drop 5
+    else [true, false, true, true]
+  let prog (x : PPTParam 2 × (Unit × List Bool) × List Bool) :
+      FunctionOracleComp Unit (List Bool × List Bool) := do
+    let rw0 ← List.take x.1.replyBound <$>
+      ProbOracleComp.query ((), listRepNetPort.query listRepReadResp)
+    let _ ← List.take x.1.replyBound <$>
+      ProbOracleComp.query ((), fwd (listRepNetPort.reply (listRepNetPort.replyDecoder.decode rw0)))
+    return ([], [])
+  have hprog : IsOraclePPTOn (encHandlerCall (encPPTParam 2) (encFinite Unit) encBits)
+      (encProd encBits encBits) prog := by
+    unfold encHandlerCall
+    realize_ppt [prog, fwd]
+  have hfwd (r : ListRepR) :
+      fwd (listRepNetPort.reply r) = listRepNetPort.query (.inr (.inl (.deliverResp
+        (match r with | .inr (.inl (.respMsg (some z))) => z | _ => [])))) := by
+    rcases r with _ | ((_ | ⟨_, _⟩) | (_ | _) | _) | _ <;> rfl
+  refine ⟨{
+    codec := fun _ _ => ⟨encUnit, fun _ => (), fun _ => rfl⟩
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits)
+      (encUnit ())).isPPTOn.congr fun _ => by
+        simp [relayRespAdv]
+        rfl
+    handle := hprog.of_eq fun x => by
+      simp only [prog, wordHandle, relayRespAdv, StateT.run, ProbOracleComp.lowerWith,
+        ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure,
+        WordInterface.lowerQuery, WordInterface.net, map_eq_bind_pure_comp,
+        bind_assoc, pure_bind, Function.comp_apply, hfwd]
+      rfl
+    normalize := ComputableInPolyTime.const []
+    growth := fun _ _ => 0
+    growth_poly := PolyBounded.const 0
+    preserve := fun _ _ _ _ hr => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hr
+      exact le_rfl }⟩
+
+private theorem not_requestCostBounded_relayRespAdv :
+    ¬ AdversaryRequestCostBounded listRepNetPort bitsControlPort relayRespAdv := by
+  rintro ⟨B, _, hB⟩
+  let p0 : PPTParam 2 := ⟨0, 0, ∅⟩
+  let N := B p0 [] + 1
+  let r : ListRepR := .inr (.inl (.respMsg (some (List.replicate N true))))
+  have hcb := hB p0 [] ()
+  have hcont := (OracleComp.IsCostBounded.liftBind_iff.mp hcb).2 r
+  have h2 := (OracleComp.IsCostBounded.liftBind_iff.mp hcont).1
+  dsimp only [r] at h2
+  have hlen : N ≤ (WordInterface.net listRepNetPort).requestCost
+      (.inr (.inr (.inl (.deliverResp (List.replicate N true))))) := by
+    have hx := length_encList_bool (List.replicate N true)
+    rw [List.length_replicate] at hx
+    dsimp only [WordInterface.net, WordInterface.requestCost, Sum.elim_inr, listRepNetPort,
+      sigmaZKRealNetPort, sigmaZKRawNetPort, sigmaZKNetPort, WordPort.sum]
+    enc_len [Function.Embedding.trans_apply, Equiv.coe_toEmbedding, Equiv.coe_fn_mk,
+      SigmaZKNetQ.equivSum]
+  omega
+
+/-- Non-`AdversaryRequestCostBounded` adversary check across every static corruption set `C`:
+`relayRespAdv` satisfies `SigmaZKAdversaryAdmissible` (hence `SigmaZKSendsBounded` via
+`SigmaZKAdversaryAdmissible.sendsBounded`) while failing `AdversaryRequestCostBounded` and
+`SteadyAdversaryAdmissible`, yet is accepted by `sigmaZK_execCut_witness`,
+`execCap_fzkMembership_compSim_sigmaZKSim_of_cost`, `execCap_sigmaZKProtocol_of_len`, and
+`isPPT_ideal_exec_sigmaZK_execCut`. -/
+theorem sigmaZK_execCut_noncost_relayResp (C : Finset (Fin 2)) :
+    let src := sigmaZKExecCutSource Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+      bitsControlPort
+    let tgt := sigmaZKExecCutTarget Decoder.bits Decoder.bool bitsControlPort listRel
+    ¬ AdversaryRequestCostBounded listRepNetPort bitsControlPort relayRespAdv ∧
+    ¬ SteadyAdversaryAdmissible listRepNetPort bitsControlPort relayRespAdv ∧
+    Computational.Witness listPartyPort bitsControlPort src tgt (sigmaZKProtocol listRepCfg)
+      (fzkMembership listRel).toProtocol relayRespAdv
+      (compSim (sigmaZKSim listRepCfg listRepSim) relayRespAdv) ∧
+    Computational.ExecCap listPartyPort (zkBackPort Decoder.bits) bitsControlPort
+      (fzkMembership listRel).toProtocol (compSim (sigmaZKSim listRepCfg listRepSim) relayRespAdv)
+      C bitsScaleEnv ∧
+    Computational.ExecCap listPartyPort listRawNetPort bitsControlPort (sigmaZKProtocol listRepCfg)
+      relayRespAdv C bitsScaleEnv ∧
+    IsPPT encBool (fun κ z => exec (fzkMembership listRel).toProtocol
+      (compSim (sigmaZKSim listRepCfg listRepSim) relayRespAdv) C bitsScaleEnv κ z) := by
+  obtain ⟨cert⟩ := relayRespAdv_isPPT
+  have hadm : SigmaZKAdversaryAdmissible Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList bitsControlPort relayRespAdv :=
+    ⟨cert.exists_steady_of_subsingleton fun _ _ => inferInstanceAs (Subsingleton Unit),
+      fun _ _ => 0, .const 0, fun _ _ _ _ =>
+        (OracleComp.QueriesSatisfy.query trivial).bind fun _ =>
+          (OracleComp.QueriesSatisfy.query trivial).bind fun _ => .pure _⟩
+  exact ⟨not_requestCostBounded_relayRespAdv,
+    fun h => not_requestCostBounded_relayRespAdv h.requestCostBounded,
+    sigmaZK_execCut_witness listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+      bitsControlPort listRep_isPPT listRep_security negligible_zero negligible_half_pow_succ
+      relayRespAdv ⟨⟨cert⟩, hadm⟩,
+    execCap_fzkMembership_compSim_sigmaZKSim_of_cost listRepCfg listRepSim Decoder.bits Decoder.bool
+      decBoolList decBoolList decBoolList bitsControlPort (polyBounded_linear 3)
+      (polyBounded_linear 6) listRep_ch_len listRep_sim_len ⟨cert⟩ hadm.sendsBounded C
+      bitsScaleEnv bitsScaleEnv_cost,
+    execCap_sigmaZKProtocol_of_len listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList bitsControlPort (polyBounded_linear 3) (polyBounded_linear 3)
+      (polyBounded_linear 3) listRep_ch_len listRep_com_len listRep_resp_len ⟨cert⟩
+      hadm.sendsBounded C bitsScaleEnv bitsScaleEnv_cost,
+    isPPT_ideal_exec_sigmaZK_execCut listRepCfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList bitsControlPort listRep_isPPT fzkListRel_isPPT ⟨cert⟩ hadm.sendsBounded C
+      bitsScaleEnv_isPPT bitsScaleEnv_cost⟩
+
+/-- General `fzkMembership` caps over an arbitrary (not assumed decidable or computable) relation
+`R : Bool → List Bool → Prop` and a non-PPT-assumed ideal adversary `S` across every `C`. -/
+theorem sigmaZK_execCut_arbitrary_fzk_caps (R : Bool → List Bool → Prop)
+    (advBit : List Bool → Bool) (C : Finset (Fin 2)) :
+    let S : FzkMembershipAdversary (List Bool) Bool (List Bool) (List Bool) :=
+      fun _ _ => { State := Unit, init := pure (), handle := fun w s => pure ([advBit w], s) }
+    Computational.ProtocolCap listPartyPort (zkBackPort Decoder.bits)
+      (fzkMembership R).toProtocol S C bitsScaleEnv ∧
+    Computational.ExecCap listPartyPort (zkBackPort Decoder.bits) bitsControlPort
+      (fzkMembership R).toProtocol (doubleAdv _ _) C bitsScaleEnv := by
+  intro S
+  have hScost : AdversaryRequestCostBounded (zkIdealNetPort Decoder.bits Decoder.bool)
+      bitsControlPort S := ⟨fun _ _ => 0, .const 0, fun _ _ _ => .pure _ 0⟩
+  exact ⟨protocolCap_fzkMembership_of_cost R Decoder.bits Decoder.bool C bitsScaleEnv
+      (hasPolyRequestCost_absorbAdversary listPartyPort (zkIdealNetPort Decoder.bits Decoder.bool)
+        bitsControlPort hScost C bitsScaleEnv bitsScaleEnv_cost),
+    execCap_fzkMembership_of_cost R Decoder.bits Decoder.bool bitsControlPort
+      (doubleAdv_isPPT _) (doubleAdv_requestCostBounded _) C bitsScaleEnv bitsScaleEnv_cost⟩
+
+/-- Arbitrary (not assumed computable) parameters, `flag`-gated `PolynomiallyBounded` length bounds,
+and a non-PPT-assumed real adversary `arbAdv` directly witnessing `SigmaZKSendsBounded`, across
+every static corruption set `C`. -/
+theorem sigmaZK_execCut_arbitrary_params (R : Bool → List Bool → Prop) [DecidableRel R]
+    (ver : List Bool → Bool) (flag : ℕ → Bool) (advBit : List Bool → Bool) (C : Finset (Fin 2)) :
+    let cfg : SigmaZKParams Bool (List Bool) (List Bool) (List Bool) (List Bool) :=
+      { rel := R
+        proto := fun κ =>
+          { State := Unit
+            commit := fun _ _ => PMF.pure ([], ())
+            respond := fun _ _ _ _ => if flag κ then List.replicate κ true else []
+            verify := fun x _ _ _ => ver x }
+        sampleCommit := fun κ _ _ => pure (if flag κ then List.replicate κ true else [], ())
+        sampleChallenge := fun κ => pure (if flag κ then List.replicate (2 * κ) true else []) }
+    let sim : ℕ → List Bool → List Bool → ProbComp (List Bool × List Bool) :=
+      fun κ _ _ => pure (if flag κ then List.replicate κ true else [], [])
+    let arbAdv : ListRepAdv := fun κ _ =>
+      { State := Unit
+        init := pure ()
+        handle := fun w _ => do
+          let _ ← ProbOracleComp.query (spec := netSpec _ _)
+            (.inr (.inl (.deliverCommit (if flag κ then List.replicate κ true else []) [])))
+          return ([advBit w], ()) }
+    SigmaZKSendsBounded encBits (encList encBool) (encList encBool) bitsControlPort arbAdv ∧
+    Computational.ExecCap listPartyPort (zkBackPort Decoder.bits) listRepNetPort
+      (fzkMembership R).toProtocol (sigmaZKSim cfg sim) C scaleEnv ∧
+    Computational.ProtocolCap listPartyPort (zkBackPort Decoder.bits)
+      (fzkMembership R).toProtocol (compSim (sigmaZKSim cfg sim) arbAdv) C bitsScaleEnv ∧
+    Computational.ExecCap listPartyPort (zkBackPort Decoder.bits) bitsControlPort
+      (fzkMembership R).toProtocol (compSim (sigmaZKSim cfg sim) (doubleAdv _ _)) C bitsScaleEnv ∧
+    Computational.ProtocolCap listPartyPort listRawNetPort (sigmaZKProtocol cfg)
+      arbAdv C bitsScaleEnv ∧
+    Computational.ExecCap listPartyPort listRawNetPort bitsControlPort (sigmaZKProtocol cfg)
+      (doubleAdv _ _) C bitsScaleEnv := by
+  intro cfg sim arbAdv
+  let b : ℕ → ℕ := fun n => if flag n then 6 * n + 6 else 3 * n + 3
+  have hb : Cslib.PolynomiallyBounded b :=
+    Cslib.polynomiallyBounded_iff_le.mpr ⟨6, 1, fun n => by
+      simp only [b, pow_one]
+      split_ifs <;> omega⟩
+  have hrep : ∀ κ n, κ ≤ n →
+      (encList encBool (if flag κ then List.replicate κ true else [])).length ≤ b n :=
+    fun κ n hκ => by
+      dsimp only [b]
+      split_ifs <;> simp [length_encList_bool] <;> omega
+  have hCh : ∀ κ e, e ∈ (cfg.sampleChallenge κ).eval.support →
+      (encList encBool e).length ≤ b κ := fun κ e he => by
+    obtain rfl := (PMF.mem_support_pure_iff _ _).mp he
+    dsimp only [b]
+    split_ifs <;> simp [length_encList_bool]
+    omega
+  have hCom : ∀ κ w x ts, cfg.rel w x → ts ∈ (cfg.sampleCommit κ w x).eval.support →
+      (encList encBool ts.1).length ≤ b (κ + (encBool w).length + (encBits x).length) :=
+    fun κ _ _ _ _ hts => by
+      obtain rfl := (PMF.mem_support_pure_iff _ _).mp hts
+      exact hrep κ _ (by omega)
+  have hResp : ∀ κ w x ts e, cfg.rel w x → ts ∈ (cfg.sampleCommit κ w x).eval.support →
+      (encList encBool ((cfg.proto κ).respond w x ts.2 e)).length ≤
+        b (κ + (encBool w).length + (encBits x).length + (encList encBool e).length) :=
+    fun κ _ _ _ _ _ _ => hrep κ _ (by omega)
+  have hSim : ∀ κ x e tz, tz ∈ (sim κ x e).eval.support →
+      (encList encBool tz.1).length + (encList encBool tz.2).length ≤
+        b (κ + (encBits x).length + (encList encBool e).length) := fun κ _ _ _ htz => by
+    obtain rfl := (PMF.mem_support_pure_iff _ _).mp htz
+    simpa [length_encList_bool] using hrep κ _ (by omega)
+  have hAsends : SigmaZKSendsBounded encBits (encList encBool) (encList encBool)
+      bitsControlPort arbAdv :=
+    ⟨b, hb, fun κ _ q _ => (OracleComp.QueriesSatisfy.query (by
+      dsimp only [b]
+      split_ifs <;> simp [length_encList_bool] <;> omega)).bind fun _ => .pure _⟩
+  exact ⟨hAsends,
+    execCap_fzkMembership_sigmaZKSim_of_cost cfg sim Decoder.bits Decoder.bool decBoolList
+      decBoolList decBoolList hb hb hCh hSim C scaleEnv scaleEnv_cost,
+    protocolCap_fzkMembership_compSim_sigmaZKSim cfg sim Decoder.bits Decoder.bool bitsControlPort
+      hAsends C bitsScaleEnv bitsScaleEnv_cost,
+    execCap_fzkMembership_compSim_sigmaZKSim_of_cost cfg sim Decoder.bits Decoder.bool decBoolList
+      decBoolList decBoolList bitsControlPort hb hb hCh hSim (doubleAdv_isPPT _)
+      (sigmaZKSendsBounded_of_requestCostBounded (doubleAdv_requestCostBounded listRepNetPort))
+      C bitsScaleEnv bitsScaleEnv_cost,
+    protocolCap_sigmaZKProtocol_of_len cfg Decoder.bits Decoder.bool decBoolList decBoolList
+      decBoolList bitsControlPort hb hb hb hCh hCom hResp hAsends C bitsScaleEnv bitsScaleEnv_cost,
+    execCap_sigmaZKProtocol_of_len cfg Decoder.bits Decoder.bool decBoolList decBoolList decBoolList
+      bitsControlPort hb hb hb hCh hCom hResp (doubleAdv_isPPT _)
+      (sigmaZKSendsBounded_of_requestCostBounded (doubleAdv_requestCostBounded listRepNetPort))
+      C bitsScaleEnv bitsScaleEnv_cost⟩
+
+/-! ### 7.3 Finite-carrier closed real execution and `closeEval_sigmaZKProtocol_handle` -/
+
+private def boolRel (w x : Bool) : Prop := w = true ∧ x = true
+
+private instance : DecidableRel boolRel :=
+  fun w x => inferInstanceAs (Decidable (w = true ∧ x = true))
+
+private noncomputable abbrev boolFinCfg : SigmaZKParams Bool Bool Bool Bool Bool where
+  rel := boolRel
+  proto _ := predSigma id
+  sampleCommit _ _ _ := pure (false, ())
+  sampleChallenge _ := pure true
+
+private instance : DecidableRel boolFinCfg.rel :=
+  fun w x => inferInstanceAs (Decidable (w = true ∧ x = true))
+
+private def boolFinSimComp (_ : ℕ) (x e : Bool) : ProbComp (Bool × Bool) :=
+  pure (if x then false else e, true)
+
+private instance : Finite (ZKInput Bool Bool) :=
+  Finite.of_equiv (Option (Bool × Bool))
+    ⟨fun | none => .query | some (x, w) => .prove x w,
+     fun | .query => none | .prove x w => some (x, w),
+     by rintro (_ | ⟨_, _⟩) <;> rfl, by rintro (_ | _) <;> rfl⟩
+
+private instance : Finite (SigmaZKNetQ Bool Bool Bool) :=
+  Finite.of_equiv _ (SigmaZKNetQ.equivSum (X := Bool) (T := Bool) (Z := Bool)).symm
+
+private instance : Finite (ValComInput Bool) :=
+  Finite.of_equiv _ (ValComInput.equivSum (E := Bool)).symm
+
+private instance : Finite CommitmentBackdoor :=
+  Finite.of_equiv (Option Bool)
+    ⟨fun | none => .query | some false => .deliverCommit | some true => .deliverOpen,
+     fun | .query => none | .deliverCommit => some false | .deliverOpen => some true,
+     by rintro (_ | _ | _) <;> rfl, by rintro (_ | _ | _) <;> rfl⟩
+
+private instance : Finite CommitmentPhase :=
+  Finite.of_equiv (Bool × Bool × Bool)
+    ⟨fun (a, b, c) => ⟨a, b, c⟩, fun p => (p.opened, p.recDelivered, p.openDelivered),
+     fun _ => rfl, fun _ => rfl⟩
+
+private instance : Finite (ValComState Bool) :=
+  Finite.of_equiv _ (SigmaZKInternal.fcomEquiv (E := Bool)).symm
+
+private instance : Finite (ZKVerifierState Bool Bool Bool) :=
+  Finite.of_equiv _ (SigmaZKInternal.verEquiv (X := Bool) (T := Bool) (E := Bool)).symm
+
+private instance : Finite (ZKProverState Bool Bool Bool Unit Bool) :=
+  Finite.of_equiv (Unit ⊕ (Bool × Bool) ⊕ (Bool × Bool × Bool) ⊕ (Bool × Bool × Bool))
+    ⟨fun | .inl () => .idle | .inr (.inl (x, w)) => .ready x w
+         | .inr (.inr (.inl (x, w, t))) => .sentCommit x w t ()
+         | .inr (.inr (.inr (x, t, z))) => .sentResp x t z,
+     fun | .idle => .inl () | .ready x w => .inr (.inl (x, w))
+         | .sentCommit x w t _ => .inr (.inr (.inl (x, w, t)))
+         | .sentResp x t z => .inr (.inr (.inr (x, t, z))),
+     by rintro (_ | _ | _ | _) <;> rfl, by rintro (_ | _ | ⟨_, _, _, ⟨⟩⟩ | _) <;> rfl⟩
+
+private abbrev BoolFinQ := (Fin 2 × ZKInput Bool Bool) ⊕ SigmaZKFullNetQ Bool Bool Bool Bool
+private abbrev BoolFinR := SigmaZKFullNetR Bool Bool Bool Bool
+private abbrev BoolFinRR := RoutedNetR (ZKOutput Bool) BoolFinR
+private abbrev BoolFinState :=
+  (ZKProverState Bool Bool Bool Unit Bool × ZKVerifierState Bool Bool Bool) × ValComState Bool
+private noncomputable instance : Fintype BoolFinState := Fintype.ofFinite BoolFinState
+private abbrev bfP := zkPartyPort Decoder.bool Decoder.bool
+private abbrev bfR := sigmaZKRawNetPort Decoder.bool Decoder.bool Decoder.bool Decoder.bool
+private abbrev bfI := WordInterface.protocol bfP bfR
+private abbrev BfCall := PPTParam 2 × (bfI.Channel × List Bool) × List Bool
+private noncomputable abbrev encBfCall :=
+  encHandlerCall (encPPTParam 2) (encFinite bfI.Channel) encBits
+
+private theorem boolFin_realStep_pure (C : Finset (Fin 2))
+    (q : SigmaZKInternal.ExecQ Bool Bool Bool Bool Bool) (s : BoolFinState) :
+    ∃ v : SigmaZKInternal.ExecSpec Bool Bool Bool Bool Bool q × BoolFinState,
+      ∀ κ, SigmaZKInternal.realStep boolFinCfg κ C q s = PMF.pure v := by
+  rcases s with ⟨⟨p, v⟩, fc⟩
+  obtain ⟨mp, hmp⟩ : ∃ mp : Option (Bool × Bool) × ZKProverState Bool Bool Bool Unit Bool,
+      ∀ κ, SigmaZKInternal.ensureProverCommitPMF boolFinCfg κ p fc = PMF.pure mp := by
+    cases p <;> dsimp only [SigmaZKInternal.ensureProverCommitPMF]
+    case ready =>
+      cases hrv : fc.receiverView <;> simp [ProbComp.eval_pure, PMF.pure_map]
+    all_goals exact ⟨_, fun _ => rfl⟩
+  have her : ∀ κ, SigmaZKInternal.ensureProverRespVal boolFinCfg κ p fc =
+      SigmaZKInternal.ensureProverRespVal boolFinCfg 0 p fc := fun _ => by cases p <;> rfl
+  rcases q with ⟨i, inp⟩ | ⟨_, _⟩ | oq | rq
+  · fin_cases i <;> cases inp <;> cases p <;> rcases v with _ | _ | _ | (_ | _) <;>
+      dsimp only [SigmaZKInternal.realStep, SigmaZKInternal.realStepOf] <;>
+      split_ifs <;> exact ⟨_, fun _ => rfl⟩
+  · exact ⟨(.inl none, ((p, v), fc)), fun _ => rfl⟩
+  · cases oq <;> cases v <;>
+      simp only [SigmaZKInternal.realStep, SigmaZKInternal.realStepOf, hmp, her, boolFinCfg,
+        predSigma, ProbComp.eval_pure, PMF.pure_map] <;>
+      split_ifs <;> exact ⟨_, fun _ => rfl⟩
+  · let res := ValComState.stepRouted 1 C rq fc
+    exact ⟨(.inr (.inr res.1), ((p, v), res.2)), fun _ => rfl⟩
+
+private theorem boolFin_closeEval_pure (C : Finset (Fin 2)) (q : BoolFinQ) (s : BoolFinState) :
+    ∃ v : protocolSpec 2 (ZKInput Bool Bool) (ZKOutput Bool)
+        (SigmaZKFullNetQ Bool Bool Bool Bool) (SigmaZKFullNetR Bool Bool Bool Bool) q ×
+          BoolFinState,
+      ∀ κ, Machine.closeEval (((sigmaZKProtocol boolFinCfg κ C).handle q).run s) = PMF.pure v := by
+  rcases q with ⟨i, inp⟩ | fq
+  · by_cases hi : i ∈ C
+    · refine ⟨(none, s), fun κ => ?_⟩
+      fin_cases i <;> simp only [Fin.zero_eta, Fin.mk_one] at hi <;>
+        simp [sigmaZKProtocol, compose, Machine.comp, hybridWrap, hybridWrapWith, sigmaZKHybrid,
+          liftParty, StateT.run, hi] <;> rfl
+    · obtain ⟨v, hv⟩ := boolFin_realStep_pure C (.inl (i, inp)) s
+      refine ⟨v, fun κ => ?_⟩
+      have hce := SigmaZKInternal.closeEval_sigmaZKProtocol_handle boolFinCfg κ C (.inl (i, inp)) s
+      rw [corruptRouter_handle_inl_of_notMem _ _ hi] at hce
+      exact hce.trans (hv κ)
+  · obtain ⟨⟨r, s'⟩, hv⟩ := boolFin_realStep_pure C (.inr (.inr fq)) s
+    let d (κ : ℕ) : PMF (BoolFinR × BoolFinState) :=
+      Machine.closeEval (((sigmaZKProtocol boolFinCfg κ C).handle (.inr fq)).run s)
+    let inj (z : BoolFinR × BoolFinState) : BoolFinRR × BoolFinState := (.inr z.1, z.2)
+    have hmap (κ : ℕ) : (d κ).map inj = PMF.pure (r, s') := by
+      have hce := SigmaZKInternal.closeEval_sigmaZKProtocol_handle boolFinCfg κ C (.inr (.inr fq)) s
+      rw [corruptRouter_handle_inr_inr] at hce
+      have hrm := StateT.run_map (Sum.inr (α := Option (ZKOutput Bool)))
+        ((sigmaZKProtocol boolFinCfg κ C).handle (.inr fq)) s
+      exact (Machine.closeEval_map _ _).symm.trans
+        ((congrArg Machine.closeEval hrm).symm.trans (hce.trans (hv κ)))
+    obtain ⟨⟨r0, t0⟩, hr0⟩ := (d 0).support_nonempty
+    have hmem : inj (r0, t0) ∈ (PMF.pure (r, s')).support :=
+      hmap 0 ▸ (PMF.mem_support_map_iff _ _ _).mpr ⟨(r0, t0), hr0, rfl⟩
+    obtain rfl : Sum.inr r0 = r := (Prod.mk.inj ((PMF.mem_support_pure_iff _ _).mp hmem)).1
+    let proj : BoolFinRR × BoolFinState → BoolFinR × BoolFinState :=
+      fun | (.inr a, t) => (a, t) | (.inl _, t) => (r0, t)
+    refine ⟨(r0, s'), fun κ => ?_⟩
+    have hp := congrArg (PMF.map proj) (hmap κ)
+    rw [PMF.map_comp, PMF.pure_map] at hp
+    exact (PMF.map_id (d κ)).symm.trans hp
+
+private theorem boolFinProtocol_isPPT : (sigmaZKProtocol boolFinCfg).IsPPT bfP bfR := by
+  let decS := @Decoder.finite BoolFinState _ ⟨((.idle, .idle), .idle)⟩
+  let stepFn C q s := (boolFin_closeEval_pure C q s).choose
+  have hqw : ComputableInPolyTime (fun x : BfCall => x.2.1.2) encBfCall encBits := by
+    realize_ppt [encBfCall, encHandlerCall]
+  have hdq : ComputableInPolyTime (fun x : BfCall => bfI.decodeQuery x.2.1.1 x.2.1.2)
+      encBfCall (encFinite BoolFinQ) := by
+    have hchb := (ComputableInPolyTime.of_finite (encIn := encFinite bfI.Channel)
+      (encOut := encBool) (fun | .inl () => true | .inr () => false)).comp
+      (show ComputableInPolyTime (fun x : BfCall => x.2.1.1) encBfCall _ by
+        realize_ppt [encBfCall, encHandlerCall])
+    have ht := (ComputableInPolyTime.of_finite (encIn := bfP.query) (encOut := encFinite BoolFinQ)
+      Sum.inl).comp (bfP.queryDecoder.computableInPolyTime.comp hqw)
+    have hf := (ComputableInPolyTime.of_finite (encIn := bfR.query) (encOut := encFinite BoolFinQ)
+      Sum.inr).comp (bfR.queryDecoder.computableInPolyTime.comp hqw)
+    exact (hchb.ite ht hf).of_enc_eq fun | ⟨_, ⟨.inl (), _⟩, _⟩ | ⟨_, ⟨.inr (), _⟩, _⟩ => rfl
+  have htag : ComputableInPolyTime (fun x : BfCall => (x.1.corrupted,
+      bfI.decodeQuery x.2.1.1 x.2.1.2, decS.decode x.2.2)) encBfCall (encProd
+      (encFinite (Finset (Fin 2))) (encProd (encFinite BoolFinQ) (encFinite BoolFinState))) :=
+    (by realize_ppt [encBfCall, encHandlerCall] : ComputableInPolyTime _ _ _).prod
+      (hdq.prod (decS.computableInPolyTime.comp (by realize_ppt [encBfCall, encHandlerCall])))
+  have hout := (ComputableInPolyTime.of_finite (encOut := encProd encBits encBits)
+    fun t : Finset (Fin 2) × BoolFinQ × BoolFinState => (bfI.reply t.2.1 (stepFn t.1 t.2.1 t.2.2).1,
+      encFinite BoolFinState (stepFn t.1 t.2.1 t.2.2).2)).comp htag
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder decS
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits)
+      (encFinite BoolFinState ((.idle, .idle), .idle))).isPPTOn.congr fun _ => by
+        simp [sigmaZKProtocol, compose, Machine.comp, hybridWrap, sigmaZKHybrid, fcomVal,
+          corruptRouter, IdealFunctionality.toProtocol, ProbComp.eval_pure]
+        rfl
+    handle := hout.isPPTOn.isOraclePPTOn.congr fun x _ o sO => by
+      dsimp only [wordHandle, Function.comp_apply]
+      rw [ProbOracleComp.sample_pure, ProbOracleComp.runWith_pure, ProbOracleComp.runWith_map,
+        runWith_lowerWith_empty, PMF.map_comp]
+      let q := bfI.decodeQuery x.2.1.1 x.2.1.2
+      have hce := (boolFin_closeEval_pure x.1.corrupted q (decS.decode x.2.2)).choose_spec
+        x.1.secParam
+      exact ((congrArg (PMF.map fun a => ((bfI.reply q a.1, encFinite BoolFinState a.2), sO))
+        hce).trans (PMF.pure_map _ _)).symm
+    normalize := WordCodec.computable_normalize_ofDecoder decS
+    growth := fun _ _ => Finset.univ.sup fun s : BoolFinState => (encFinite BoolFinState s).length
+    growth_poly := PolyBounded.const _
+    preserve := fun _ _ s _ hres => by
+      obtain ⟨r, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
+      exact (Finset.le_sup (f := fun x : BoolFinState => (encFinite BoolFinState x).length)
+        (@Finset.mem_univ BoolFinState _ r.2)).trans
+        (Nat.le_add_left _ ((WordCodec.ofDecoder decS).enc s).length) }⟩
+
+private def execCutBoolFinEnv :
+    Environment 2 (ZKInput Bool Bool) (ZKOutput Bool)
+      (RoutedNetQ 2 (ZKInput Bool Bool) (SigmaZKFullNetQ Bool Bool Bool Bool))
+      (RoutedNetR (ZKOutput Bool) (SigmaZKFullNetR Bool Bool Bool Bool)) :=
+  fun _ _ => do
+    let _ ← queryParty 0 (.prove true true)
+    let _ ← queryParty 1 .query
+    return true
+
+/-- Exercises `adversaryRequestCostBounded_sigmaZKSim`, `Computational.execCap_of_cost`,
+`isPPT_exec_of_cost`, `isPPT_real_exec_sigmaZK_execCut` (with no explicit length-bound hypotheses),
+and `SigmaZKInternal.closeEval_sigmaZKProtocol_handle` on the finite-carrier instance `boolFinCfg`
+across every static corruption set `C`. -/
+theorem sigmaZK_execCut_finite_real_exec (C : Finset (Fin 2)) (κ : ℕ) :
+    let party := zkPartyPort Decoder.bool Decoder.bool
+    let net := sigmaZKRealNetPort Decoder.bool Decoder.bool Decoder.bool Decoder.bool Decoder.bool
+    let raw := sigmaZKRawNetPort Decoder.bool Decoder.bool Decoder.bool Decoder.bool
+    let dAdv := dummyAdversary 2
+      (RoutedNetQ 2 (ZKInput Bool Bool) (SigmaZKFullNetQ Bool Bool Bool Bool))
+      (RoutedNetR (ZKOutput Bool) (SigmaZKFullNetR Bool Bool Bool Bool))
+    AdversaryRequestCostBounded (zkIdealNetPort Decoder.bool Decoder.bool) net
+      (sigmaZKSim boolFinCfg boolFinSimComp) ∧
+    Computational.ExecCap party raw net (sigmaZKProtocol boolFinCfg) dAdv C execCutBoolFinEnv ∧
+    IsPPT encBool (fun k z => exec (sigmaZKProtocol boolFinCfg) dAdv C execCutBoolFinEnv k z) ∧
+    Machine.closeEval (((corruptRouter C (sigmaZKProtocol boolFinCfg κ C)).handle
+        (.inl (0, .prove true true))).run (((.idle, .idle), .idle) : BoolFinState)) =
+      SigmaZKInternal.realStep boolFinCfg κ C (.inl (0, .prove true true))
+        ((.idle, .idle), .idle) := by
+  intro party net raw dAdv
+  have hZ : execCutBoolFinEnv.IsPPT party net := by
+    let prog (e : EnvParam) : FunctionOracleComp (Unit ⊕ Unit) Bool := do
+      let _ ← List.take e.replyBound <$>
+        ProbOracleComp.query ((.inl () : Unit ⊕ Unit), party.query (0, .prove true true))
+      let _ ← List.take e.replyBound <$>
+        ProbOracleComp.query ((.inl () : Unit ⊕ Unit), party.query (1, .query))
+      return true
+    have hprog : IsOraclePPTOn encEnvParam encBool prog := by realize_ppt [prog]
+    refine hprog.congr fun _ _ _ _ => ?_
+    dsimp only [execCutBoolFinEnv, queryParty, ProbOracleComp.lowerWith, prog]
+    simp only [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_query,
+      ProbOracleComp.simulate_pure, WordInterface.lowerQuery, WordInterface.exec, WordInterface.sum,
+      Sum.elim_inl, bind_map_left]
+    rfl
+  have hCost : HasPolyRequestCost party net execCutBoolFinEnv := by
+    let iE := WordInterface.exec party net
+    let c0 := iE.requestCost (.inr (.inl (0, .prove true true))) +
+      iE.requestCost (.inr (.inl (1, .query)))
+    refine ⟨fun _ => c0, .const c0, fun _ _ => ?_⟩
+    dsimp only [execCutBoolFinEnv, queryParty]
+    exact ((OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+      (OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+        OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+  have hAcost := adversaryRequestCostBounded_dummyAdversary 2 net
+  have _ := isPPT_real_exec_sigmaZK_execCut boolFinCfg Decoder.bool Decoder.bool Decoder.bool
+    Decoder.bool Decoder.bool net boolFinProtocol_isPPT (Adversary.isPPT_dummyAdversary 2 _)
+    (sigmaZKSendsBounded_of_requestCostBounded hAcost) C hZ hCost
+  exact ⟨adversaryRequestCostBounded_sigmaZKSim boolFinCfg boolFinSimComp Decoder.bool
+      Decoder.bool Decoder.bool Decoder.bool Decoder.bool,
+    Computational.execCap_of_cost party raw net
+      (WordPort.computable_partyIndex (zkInputPort Decoder.bool Decoder.bool)) boolFinProtocol_isPPT
+      (Adversary.isPPT_dummyAdversary 2 _) hAcost C execCutBoolFinEnv hCost,
+    isPPT_exec_of_cost (WordPort.computable_partyIndex (zkInputPort Decoder.bool Decoder.bool))
+      boolFinProtocol_isPPT (Adversary.isPPT_dummyAdversary 2 _) hAcost C hZ hCost,
+    SigmaZKInternal.closeEval_sigmaZKProtocol_handle boolFinCfg κ C (.inl (0, .prove true true))
+      ((.idle, .idle), .idle)⟩
+
+/-- Also exercises `Computational.execCap_of_cost`, `isPPT_exec_of_cost`, and
+`isPPT_real_exec_sigmaZK_execCut` (without explicit length bounds or `AdversaryRequestCostBounded`)
+with the non-dummy adversary `doubleAdv` and a `(κ, z)`-scaling `bitsControlPort` environment across
+every static corruption set `C`. -/
+theorem sigmaZK_execCut_finite_real_exec_double (C : Finset (Fin 2)) :
+    let Zenv : Environment 2 (ZKInput Bool Bool) (ZKOutput Bool) (List Bool) (List Bool) :=
+      fun κ z => do
+        let _ ← queryAdv (scaleStmt κ z)
+        return true
+    Computational.ExecCap bfP bfR bitsControlPort (sigmaZKProtocol boolFinCfg)
+      (doubleAdv _ _) C Zenv ∧
+    IsPPT encBool (fun k z => exec (sigmaZKProtocol boolFinCfg) (doubleAdv _ _) C Zenv k z) := by
+  intro Zenv
+  let prog (e : EnvParam) : FunctionOracleComp (Unit ⊕ Unit) Bool := do
+    let _ ← List.take e.replyBound <$>
+      ProbOracleComp.query ((.inr () : Unit ⊕ Unit), scaleStmt e.secParam e.aux)
+    return true
+  have hZ : Zenv.IsPPT bfP bitsControlPort :=
+    (show IsOraclePPTOn encEnvParam encBool prog by realize_ppt [prog, scaleStmt]).congr
+      fun _ _ _ _ => by
+        simp only [Zenv, queryAdv, ProbOracleComp.lowerWith, prog, ProbOracleComp.simulate_bind,
+          ProbOracleComp.simulate_query, ProbOracleComp.simulate_pure, WordInterface.lowerQuery,
+          WordInterface.exec, WordInterface.sum, WordInterface.net, Sum.elim_inr, bind_map_left]
+        rfl
+  have hCost : HasPolyRequestCost bfP bitsControlPort Zenv := by
+    let iE := WordInterface.exec bfP bitsControlPort
+    refine ⟨fun p => p.1 + p.2.length + 2, by realize_ppt, fun κ z => ?_⟩
+    have ha : iE.requestCost (.inr (.inr (scaleStmt κ z))) = κ + z.length + 2 := by
+      change (scaleStmt κ z).length + 1 = _
+      simp only [scaleStmt, List.length_cons, List.length_append, encUnary_apply,
+        List.length_replicate]
+    dsimp only [Zenv, queryAdv]
+    exact ((OracleComp.IsCostBounded.query (cost := iE.requestCost) _).bind fun _ =>
+      OracleComp.IsCostBounded.pure _ 0).mono (by omega)
+  have _ := isPPT_exec_of_cost
+    (WordPort.computable_partyIndex (zkInputPort Decoder.bool Decoder.bool)) boolFinProtocol_isPPT
+    (doubleAdv_isPPT _) (doubleAdv_requestCostBounded _) C hZ hCost
+  exact ⟨Computational.execCap_of_cost bfP bfR bitsControlPort
+      (WordPort.computable_partyIndex (zkInputPort Decoder.bool Decoder.bool)) boolFinProtocol_isPPT
+      (doubleAdv_isPPT _) (doubleAdv_requestCostBounded _) C Zenv hCost,
+    isPPT_real_exec_sigmaZK_execCut boolFinCfg Decoder.bool Decoder.bool Decoder.bool Decoder.bool
+      Decoder.bool bitsControlPort boolFinProtocol_isPPT (doubleAdv_isPPT _)
+      ⟨fun _ => 0, Cslib.polynomiallyBounded_iff_le.mpr ⟨0, 0, fun _ => le_rfl⟩,
+        fun _ _ _ _ => .pure _⟩ C hZ hCost⟩
+
+/-! ### 7.4 Boundary separation: `[Finite X]` cannot be dropped from cost bound -/
+
+private noncomputable def listStmtCfg : SigmaZKParams Bool (List Bool) Bool Bool Bool where
+  rel _ _ := True
+  proto _ := ⟨Unit, fun _ _ => PMF.pure (false, ()), fun _ _ _ _ => true, fun _ _ _ _ => true⟩
+  sampleCommit _ _ _ := pure (false, ())
+  sampleChallenge _ := pure true
+
+private def listStmtSim (_ : ℕ) (_ : List Bool) (_ : Bool) : ProbComp (Bool × Bool) :=
+  pure (false, true)
+
+/-- Boundary test: over an infinite statement carrier (`X = List Bool`), `sigmaZKSim` fails
+`AdversaryRequestCostBounded` because `deliverResp` on `{0}` from `.opened e x t` emits
+`corruptProve x` of length `≥ x.length` on a constant-size `deliverResp true` query. -/
+theorem not_adversaryRequestCostBounded_sigmaZKSim_listStmt :
+    ¬ AdversaryRequestCostBounded (zkIdealNetPort Decoder.bits Decoder.bool)
+      (sigmaZKRealNetPort Decoder.bits Decoder.bool Decoder.bool Decoder.bool Decoder.bool)
+      (sigmaZKSim listStmtCfg listStmtSim) := by
+  rintro ⟨B, _, hB⟩
+  let realP := sigmaZKRealNetPort Decoder.bits Decoder.bool Decoder.bool Decoder.bool Decoder.bool
+  let idealN := zkIdealNetPort Decoder.bits Decoder.bool
+  let q : RoutedNetQ 2 (ZKInput (List Bool) Bool) (SigmaZKFullNetQ (List Bool) Bool Bool Bool) :=
+    .inr (.inl (.deliverResp true))
+  let p0 : PPTParam 2 := ⟨0, 0, {0}⟩
+  let N := B p0 (realP.query q) + 1
+  let x : List Bool := List.replicate N true
+  let s : SigmaZKSimState (List Bool) Bool Bool Bool :=
+    { fcom := .active true ⟨true, true, true⟩, verifier := .opened true x true,
+      simTranscript := some (x, false, true), respSent := false }
+  have hcb := hB p0 (realP.query q) s
+  rw [realP.queryDecoder.decode_enc] at hcb
+  have hq : (((sigmaZKSim listStmtCfg listStmtSim 0 {0}).handle q).run s) =
+      PFunctor.FreeM.liftBind (Sum.inr (Sum.inr (.corruptProve x))) (fun _ =>
+        ProbOracleComp.query (.inr (.deliver : ZKBackdoor (List Bool))) >>= fun _ =>
+          pure (.inr (.inl .ack), { s with verifier := .done (some x) })) := by
+    simp [sigmaZKSim, listStmtCfg, StateT.run, q, ProbOracleComp.query, OracleComp.query, s]
+  rw [hq, OracleComp.IsCostBounded.liftBind_iff] at hcb
+  have h1 : (WordInterface.net idealN).requestCost (Sum.inr (.inr (.corruptProve x))) ≤
+      B p0 (realP.query q) := hcb.1
+  have hlen : N ≤ (WordInterface.net idealN).requestCost (Sum.inr (.inr (.corruptProve x))) := by
+    dsimp only [WordInterface.net, WordInterface.requestCost, Sum.elim_inr, idealN, zkIdealNetPort,
+      zkBackPort, WordPort.sum, x]
+    enc_len [Function.Embedding.trans_apply, Equiv.coe_toEmbedding, Equiv.coe_fn_mk,
+      List.length_replicate]
+  omega
+
+/-! ### 7.5 `#10521` echo-doubling separation -/
+
+private abbrev boolIdealDoubleAdv :=
+  doubleAdv (RoutedNetQ 2 (ZKInput Bool Bool) (ZKBackdoor Bool))
+    (RoutedNetR (ZKOutput Bool) (Option Bool))
+
+private def iterEchoStep (w : List Bool) :
+    ProbOracleComp (execSpec 2 (ZKInput Bool Bool) (ZKOutput Bool) (List Bool) (List Bool))
+      (List Bool) :=
+  queryAdv w
+
+private def iterEchoEnv :
+    Environment 2 (ZKInput Bool Bool) (ZKOutput Bool) (List Bool) (List Bool) :=
+  fun κ _ => do
+    let _ ← OracleComp.iterate (2 * κ + 3) iterEchoStep [true]
+    return false
+
+private theorem iterEchoEnv_isPPT :
+    iterEchoEnv.IsPPT (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort := by
+  let iE := WordInterface.exec (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort
+  let stepW (e : EnvParam) (w : List Bool) : FunctionOracleComp iE.Channel (List Bool) :=
+    List.take e.replyBound <$> ProbOracleComp.query ((.inr () : iE.Channel), w)
+  have hstep : IsOraclePPTOn (encProd encEnvParam encBits) encBits
+      (fun pair => stepW pair.1 pair.2) := by realize_ppt [stepW]
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth
+    (count := fun e : EnvParam => 2 * e.secParam + 3) (initial := fun _ : EnvParam => [true])
+    (by realize_ppt [encEnvParam]) (ComputableInPolyTime.const [true]) hstep
+    (growth := fun e : EnvParam => e.replyBound) (by growth_poly [encEnvParam])
+    fun e _ next hnext => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
+      exact (List.length_take_le _ _).trans (Nat.le_add_left _ _)
+  refine (hloop.map (ComputableInPolyTime.const (encOut := encBool) false)).congr
+    fun e _ _ _ => ?_
+  dsimp only [iterEchoEnv, ProbOracleComp.lowerWith]
+  rw [ProbOracleComp.simulate_bind, ProbOracleComp.simulate_pure]
+  have hsim : ProbOracleComp.simulate (iE.lowerQuery e.replyBound)
+      (OracleComp.iterate (2 * e.secParam + 3) iterEchoStep [true]) =
+      OracleComp.iterate (2 * e.secParam + 3) (stepW e) [true] := by
+    induction (2 * e.secParam + 3) with
+    | zero => rfl
+    | succ n ih =>
+      rw [OracleComp.iterate_succ, OracleComp.iterate_succ, ProbOracleComp.simulate_bind, ih]
+      congr 1
+  rw [hsim, map_eq_pure_bind]
+
+private theorem liftDoubleAdv_run (C : Finset (Fin 2)) (κ b : ℕ) {State : Type}
+    (oracle : (WordInterface.exec (zkPartyPort Decoder.bool Decoder.bool)
+      (zkIdealNetPort Decoder.bool Decoder.bool)).Channel × List Bool →
+        StateT State PMF (List Bool))
+    (sO : State) (w : List Bool) :
+    ((w ++ w, ()), sO) ∈ (ProbOracleComp.runWith oracle (ProbOracleComp.lowerWith
+      (WordInterface.exec (zkPartyPort Decoder.bool Decoder.bool)
+        (zkIdealNetPort Decoder.bool Decoder.bool)) b
+      (((liftAdversary (n := 2) (In := ZKInput Bool Bool) (Out := ZKOutput Bool)
+        (boolIdealDoubleAdv κ C)).handle (.inr w)).run ())) sO).support := by
+  have h : (((liftAdversary (n := 2) (In := ZKInput Bool Bool) (Out := ZKOutput Bool)
+      (boolIdealDoubleAdv κ C)).handle (.inr w)).run ()) =
+      (pure (w ++ w, ()) : ProbOracleComp (execSpec 2 (ZKInput Bool Bool) (ZKOutput Bool)
+        (RoutedNetQ 2 (ZKInput Bool Bool) (ZKBackdoor Bool))
+        (RoutedNetR (ZKOutput Bool) (Option Bool)))
+        (execSpec 2 (ZKInput Bool Bool) (ZKOutput Bool) (List Bool) (List Bool) (.inr w) ×
+          (liftAdversary (n := 2) (In := ZKInput Bool Bool) (Out := ZKOutput Bool)
+            (boolIdealDoubleAdv κ C)).State)) := by
+    rw [liftAdversary_handle_inr]
+    exact Machine.liftRightProgram_pure _ _
+  rw [h, ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+  exact (PMF.mem_support_pure_iff _ _).mpr rfl
+
+private theorem repliesFitOn_iterEchoLoop (C : Finset (Fin 2)) (κ b L : ℕ) {State : Type}
+    (oracle : (WordInterface.exec (zkPartyPort Decoder.bool Decoder.bool)
+      (zkIdealNetPort Decoder.bool Decoder.bool)).Channel × List Bool →
+        StateT State PMF (List Bool))
+    (sO : State) (n : ℕ) (w : List Bool)
+    (k : List Bool → ProbOracleComp
+      (execSpec 2 (ZKInput Bool Bool) (ZKOutput Bool) (List Bool) (List Bool)) Bool)
+    (hfit : RepliesFitOn (liftAdversary (boolIdealDoubleAdv κ C))
+      (WordInterface.exec (zkPartyPort Decoder.bool Decoder.bool)
+        (zkIdealNetPort Decoder.bool Decoder.bool))
+      (WordInterface.exec (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort)
+      b L oracle (OracleComp.iterate (n + 1) iterEchoStep w >>= k) () sO) :
+    w.length * 2 ^ (n + 1) ≤ L := by
+  induction n generalizing w sO with
+  | zero =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hfit
+    change RepliesFitOn (liftAdversary (boolIdealDoubleAdv κ C)) _ _ b L oracle
+      (PFunctor.FreeM.liftBind (Sum.inr (.inr w)) fun x =>
+        OracleComp.iterate 0 iterEchoStep x >>= k) () sO at hfit
+    match hfit with
+    | .query fits _ =>
+      have hlen := fits _ (liftDoubleAdv_run C κ b oracle sO w)
+      simp only [WordInterface.exec, WordInterface.sum, WordInterface.net, bitsControlPort,
+        encBits_apply, List.length_append] at hlen
+      omega
+  | succ n ih =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hfit
+    change RepliesFitOn (liftAdversary (boolIdealDoubleAdv κ C)) _ _ b L oracle
+      (PFunctor.FreeM.liftBind (Sum.inr (.inr w)) fun x =>
+        OracleComp.iterate (n + 1) iterEchoStep x >>= k) () sO at hfit
+    match hfit with
+    | .query _ next =>
+      have hrec := ih sO (w ++ w) (next _ (liftDoubleAdv_run C κ b oracle sO w))
+      simp only [List.length_append, Nat.pow_succ] at hrec ⊢
+      nlinarith
+
+/-- Positive control: `sigmaZKTargetProfile` admits `(boolIdealDoubleAdv, iterEchoEnv)`. -/
+theorem sigmaZKTargetProfile_admits_double_iter (C : Finset (Fin 2)) :
+    (sigmaZKTargetProfile Decoder.bool Decoder.bool (List Bool) (List Bool)).Eligible
+      bitsControlPort boolIdealDoubleAdv ∧
+    (sigmaZKTargetProfile Decoder.bool Decoder.bool (List Bool) (List Bool)).Tests
+      (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort boolIdealDoubleAdv C iterEchoEnv :=
+  ⟨⟨doubleAdv_isPPT _, trivial⟩, ⟨iterEchoEnv_isPPT, trivial⟩⟩
+
+/-- Negative separation (`#10521`): `sigmaZKExecCutTarget` rejects
+`(boolIdealDoubleAdv, iterEchoEnv)` across every static corruption set `C`, proving
+`Profile.execCut` strictly strengthens `sigmaZKTargetProfile`. -/
+theorem not_sigmaZKExecCutTarget_double_iter (C : Finset (Fin 2)) :
+    ¬ (sigmaZKExecCutTarget Decoder.bool Decoder.bool bitsControlPort boolRel).Tests
+      (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort boolIdealDoubleAdv C iterEchoEnv := by
+  intro hTests
+  have hCap := ((Computational.Profile.tests_execCut_iff (zkPartyPort Decoder.bool Decoder.bool)
+    (zkBackPort Decoder.bool) bitsControlPort (fzkMembership boolRel).toProtocol
+    boolIdealDoubleAdv C iterEchoEnv).mp hTests).2.1
+  obtain ⟨cap, hcapPoly, hcapFit⟩ := hCap
+  obtain ⟨c, d, hc⟩ := hcapPoly.polyBounded_length.exists_le
+  obtain ⟨N, hN⟩ := Filter.eventually_atTop.mp
+    ((negligible_one_div_two_pow (d + 1)) (Iio_mem_nhds one_pos))
+  let κ := max N (c + 1)
+  have hinit : () ∈ (liftAdversary (n := 2) (In := ZKInput Bool Bool) (Out := ZKOutput Bool)
+      (boolIdealDoubleAdv κ C)).init.eval.support := by
+    dsimp only [boolIdealDoubleAdv, doubleAdv, liftAdversary, Machine.liftRight]
+    simp [ProbComp.eval_pure]
+    rfl
+  have hfit := hcapFit ⟨κ, 0, []⟩ Unit (fun _ => pure []) () () hinit
+  have hpow := repliesFitOn_iterEchoLoop C κ 0 (cap ⟨κ, 0, []⟩) (fun _ => pure []) ()
+    (2 * κ + 2) [true] (fun _ => pure false) hfit
+  have hpoly : cap ⟨κ, 0, []⟩ ≤ c * (2 * κ + 3) ^ d := by
+    have h1 := hc ⟨κ, 0, []⟩
+    have hlen : (encEnvParam ⟨κ, 0, []⟩).length = 2 * κ + 2 := by
+      enc_len [encEnvParam_apply, encEnvParamFields]
+    simp only [encUnary_apply, List.length_replicate, hlen] at h1
+    exact h1
+  have hneg := hN (2 * κ + 3) (by omega)
+  dsimp only at hneg
+  simp only [Set.mem_Iio, one_div] at hneg
+  have hmul : (c : ℝ≥0) * (2 * κ + 3 : ℝ≥0) ^ d < (2 * κ + 3 : ℝ≥0) ^ (d + 1) := by
+    have hc_lt : (c : ℝ≥0) < (2 * κ + 3 : ℝ≥0) := by exact_mod_cast (by omega : c < 2 * κ + 3)
+    have hpow_pos : (0 : ℝ≥0) < (2 * κ + 3 : ℝ≥0) ^ d := pow_pos (by positivity) d
+    simpa [pow_succ'] using mul_lt_mul_of_pos_right hc_lt hpow_pos
+  have htwo : (2 * κ + 3 : ℝ≥0) ^ (d + 1) < (2 : ℝ≥0) ^ (2 * κ + 3) := by
+    rw [← div_eq_mul_inv, div_lt_one (by positivity)] at hneg
+    push_cast at hneg
+    exact hneg
+  have hcmp : (cap ⟨κ, 0, []⟩ : ℝ≥0) < (2 : ℝ≥0) ^ (2 * κ + 3) :=
+    lt_of_le_of_lt (by exact_mod_cast hpoly) (hmul.trans htwo)
+  have hcap_lt : cap ⟨κ, 0, []⟩ < 2 ^ (2 * κ + 3) := by exact_mod_cast hcmp
+  rw [Nat.pow_succ'] at hcap_lt
+  simp only [List.length_singleton, Nat.one_mul] at hpow
+  omega
+
+/-- Corollary (`#10521`): `iterEchoEnv` also fails `HasPolyRequestCost` and is rejected by
+`sigmaZKExecCutSource` for every real adversary `A` and every static corruption set `C`. -/
+theorem not_sigmaZKExecCutSource_iterEchoEnv (C : Finset (Fin 2))
+    (A : ExecAdversary 2 (ZKInput Bool Bool) (ZKOutput Bool)
+      (SigmaZKFullNetQ Bool Bool Bool Bool) (SigmaZKFullNetR Bool Bool Bool Bool)
+      (List Bool) (List Bool)) :
+    ¬ HasPolyRequestCost (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort iterEchoEnv ∧
+    ¬ (sigmaZKExecCutSource Decoder.bool Decoder.bool Decoder.bool Decoder.bool Decoder.bool
+        bitsControlPort).Tests (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort A C
+        iterEchoEnv := by
+  have hno : ¬ HasPolyRequestCost (zkPartyPort Decoder.bool Decoder.bool) bitsControlPort
+      iterEchoEnv := fun hcost =>
+    not_sigmaZKExecCutTarget_double_iter C ⟨iterEchoEnv_isPPT,
+      execCap_fzkMembership_of_cost boolRel Decoder.bool Decoder.bool bitsControlPort
+        (doubleAdv_isPPT _) (doubleAdv_requestCostBounded _) C iterEchoEnv hcost⟩
+  exact ⟨hno, fun hT => hno hT.2⟩
+
+end CslibFrontierTests.Crypto.SigmaZKExecCut

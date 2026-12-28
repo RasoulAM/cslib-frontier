@@ -78,7 +78,9 @@ in compiled code, `CslibFrontier/Crypto/Computational/RLWE/BSGS.lean` replaces `
 `Vector`-materialized `bsgsDiagImpl` via `@[csimp] theorem bsgsDiag_eq_bsgsDiagImpl` (and
 `rotStep` with `rotStepImpl` via `@[csimp] theorem rotStep_eq_rotStepImpl`).
 Hoisting, RNS/NTT execution, probabilistic noise tails, and circular-security reductions are out of
-scope.
+scope. (The joint key-sampling law `bgvPackedBootstrapKeyLaw` lives here for reuse by
+`CslibFrontier/Crypto/Computational/RLWE/BGV/PackedBootstrapNoise.lean` and
+`CslibFrontier/Crypto/Computational/RLWE/BGV/PackedBootstrapINDCPAD.lean`.)
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -93,9 +95,11 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapChenHanNoise`: generic, Beigel–Tarui, and Chen–Han
   computable `ℓ_∞` noise bounds for packed BGV bootstrapping.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapWith`, `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrap`,
-  `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapChenHan`: generic (`bgvPackedBootstrapWith`, unexposed)
+  `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapChenHan`,
+  `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: generic (`bgvPackedBootstrapWith`, unexposed)
   and `@[expose]` Beigel–Tarui (`bgvPackedBootstrap`) and Chen–Han (`bgvPackedBootstrapChenHan`)
-  packed SIMD BGV bootstrapping pipelines sharing one rotation-key tuple across `C2S` and `S2C`.
+  packed SIMD BGV bootstrapping pipelines sharing one rotation-key tuple across `C2S` and `S2C`,
+  plus the joint key-sampling law over `Cslib.Crypto.RLWE.PackedBootstrapKeys`.
 
 ## Main results
 
@@ -736,6 +740,39 @@ noncomputable def bgvPackedBootstrapWith (liftPoly : ℕ → Polynomial ℤ)
     (ct_in : Ciphertext (2 ^ m) q_in) : Ciphertext (2 ^ m) Q :=
   bgvPackedBootstrapWith (q₀ := q₀) (chenHanLiftPoly p) hm hp ζ₀ hζ₀ e r n₁ n₂ b ksLen
     rlk babyKeys giantKeys swapKey bk_s ct_in
+
+/-- Joint sampling law of packed SIMD BGV bootstrapping keys (`PackedBootstrapKeys`) under
+secrets `(s_in, s_out)` at target modulus `Q` and extended plaintext modulus `p ^ (e + r)`:
+samples `rlk`, the active baby-step (`j + 1` for `j : Fin (n₁ - 1)`) and giant-step (`i + 1` for
+`i : Fin (n₂ - 1)`) rotation keys, and `swapKey` via `RLWE.kskLaw` and `Probability.PMF.pi` with
+`p ^ (e + r)`-scaled integer errors (filling unused slot-`0` keys deterministically with
+`⟨fun _ => ⟨0, 0⟩⟩` and ignoring `babyErrLaws 0` / `giantErrLaws 0`), and a single packed
+bootstrapping ciphertext `bk_s` encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out`
+via `BGV.encryptLaw`. -/
+@[expose] noncomputable def bgvPackedBootstrapKeyLaw {m : ℕ} (Q : ℕ) [NeZero Q]
+    (p e r n₁ n₂ b ksLen : ℕ) (s_in s_out : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (babyErrLaws : Fin n₁ → PMF (Negacyclic ℤ (2 ^ m)))
+    (giantErrLaws : Fin n₂ → PMF (Negacyclic ℤ (2 ^ m)))
+    (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
+    PMF (PackedBootstrapKeys m Q n₁ n₂ ksLen) := do
+  let sOut : Negacyclic (ZMod Q) (2 ^ m) := castPoly s_out
+  let scale : ZMod Q := (p ^ (e + r) : ZMod Q)
+  let rlk ← kskLaw ksLen b ((rlkErrLaw.map (castPoly (q := Q))).map (scale • ·)) sOut (sOut ^ 2)
+  let babyAct ← Probability.PMF.pi fun j : Fin (n₁ - 1) =>
+    kskLaw ksLen b (((babyErrLaws ⟨j.val + 1, by omega⟩).map (castPoly (q := Q))).map (scale • ·))
+      sOut (galoisAutomorph (5 ^ (j.val + 1)) (Odd.pow odd_five) sOut)
+  let giantAct ← Probability.PMF.pi fun i : Fin (n₂ - 1) =>
+    kskLaw ksLen b (((giantErrLaws ⟨i.val + 1, by omega⟩).map (castPoly (q := Q))).map (scale • ·))
+      sOut (galoisAutomorph (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) sOut)
+  let swapKey ← kskLaw ksLen b ((swapErrLaw.map (castPoly (q := Q))).map (scale • ·)) sOut
+    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) sOut)
+  let bk_s ← encryptLaw (t := p ^ (e + r)) (bkErrLaw.map (castPoly (q := Q))) sOut
+    (castPoly (q := p ^ (e + r)) s_in)
+  return ⟨rlk,
+    fun j : Fin n₁ => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else babyAct ⟨j.val - 1, by omega⟩,
+    fun i : Fin n₂ => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else giantAct ⟨i.val - 1, by omega⟩,
+    swapKey, bk_s⟩
 
 private theorem packedBootstrap_c2s_slot_eq {m p e r : ℕ} (hm : 1 ≤ m) (hp : Odd p)
     (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (a_sc b_sc s_in I δ v_z' v_c2s : Negacyclic ℤ (2 ^ m))

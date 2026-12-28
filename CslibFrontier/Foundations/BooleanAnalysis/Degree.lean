@@ -38,8 +38,9 @@ set with a nonzero Fourier coefficient (`BitString.totalDegree_le_iff_fourierCoe
 * `Cslib.BitString.chi_mem_lowDegree`, `Cslib.BitString.lowDegree_le_signSpan`,
   `Cslib.BitString.lowDegree_eq_signSpan`: characters of at most `H` coordinates and monomials of
   at most `H` coordinates span the same space when `2` is invertible.
-* `Cslib.BitString.totalDegree_le_iff_mem_lowDegree`: over finitely many coordinates, the total
-  degree is the least `D` with `f ∈ lowDegree R ι D`.
+* `Cslib.BitString.totalDegree_le_iff_mem_lowDegree`,
+  `Cslib.BitString.totalDegree_bitVal_and_le`: over finitely many coordinates, the total degree is
+  the least `D` with `f ∈ lowDegree R ι D`, and conjunction adds degree bounds.
 * `Cslib.BitString.mem_lowDegree_iff_fourierCoeff_eq_zero`: over `ℝ`, low degree is the vanishing
   of the Fourier coefficients on larger sets.
 * `Cslib.BitString.totalDegree_le_iff_fourierCoeff_eq_zero`,
@@ -158,6 +159,19 @@ theorem totalDegree_comp_not (f : (ι → Bool) → R) :
     (totalDegree_le_of_mem_lowDegree <| by
       simpa only [Bool.not_not] using
         comp_not_mem_lowDegree (mem_lowDegree_totalDegree fun x => f fun i => !x i))
+
+/-- The conjunction of two Boolean functions has `R`-multilinear total degree at most the sum of
+their total degrees. -/
+theorem totalDegree_bitVal_and_le {g h : (ι → Bool) → Bool} {dg dh : ℕ}
+    (hg : totalDegree (fun x => bitVal R (g x)) ≤ dg)
+    (hh : totalDegree (fun x => bitVal R (h x)) ≤ dh) :
+    totalDegree (fun x => bitVal R (g x && h x)) ≤ dg + dh := by
+  rw [totalDegree_le_iff_mem_lowDegree] at hg hh ⊢
+  have hmul : (fun x => bitVal R (g x && h x)) =
+      (fun x => bitVal R (g x)) * (fun x => bitVal R (h x)) := funext fun x => by
+    by_cases hgx : g x <;> by_cases hhx : h x <;> simp [hgx, hhx, bitVal]
+  rw [hmul]
+  exact mul_mem_lowDegree hg hh
 
 end Finite
 

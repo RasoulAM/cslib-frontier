@@ -71,16 +71,19 @@ structure LastSolve (rs : List Region) (b : ℕ) (db : Results Base) (X : Type v
   outputs : read = output layout mid
 
 theorem lastSolve [DecidableEq Base] {k : Kernel rule (p.rowCount n b)}
+    {net : Wiring (p.jobs n).length (p.rowCount n b) b}
     {out : Result k.memory k.width} {g : Signature}
-    (eq : plan n e = some p)
+    (eq : plan n e = some p) (hw : p.wiring n b = some net)
     (ran : p.invoke n b k = some out)
-    (done : k.verdict (p.wiring n b) out.memory = .complete g) (X : Type v) :
+    (done : k.verdict net out.memory = .complete g) (X : Type v) :
     Nonempty (LastSolve (p.jobs n) b (Graph.types Base p) X
       (output k.solver.layout out.memory)) := by
   have ord := plan_ordered eq
   have jobs := Plan.ordered_jobs ord
-  obtain ⟨last⟩ := (p.finished ord ran Base X).2 g done
-  obtain ⟨ready, solved⟩ := last.onPlan ord
+  obtain ⟨net', hw', fin⟩ := p.finished ord ran Base X
+  obtain rfl := Option.some.inj (hw.symm.trans hw')
+  obtain ⟨last⟩ := fin.2 g done
+  obtain ⟨ready, solved⟩ := last.onPlan hw
   have inv : Invariant (p.jobs n) (Graph.types Base p) X last.round last.table := by
     apply last.snapshot.invariant jobs
     intro i r get used

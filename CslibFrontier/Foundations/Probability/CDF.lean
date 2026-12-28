@@ -28,6 +28,13 @@ half-line `(-∞, t]` with `cdf ν t = α`. This lets one work with quantiles wi
 * `ProbabilityTheory.cdf_pos`, `ProbabilityTheory.cdf_lt_one`: a strictly increasing cdf takes
   values in `(0, 1)`.
 * `ProbabilityTheory.measureReal_setOf_cdf_le`: the probability integral transform.
+* `Cslib.ForMathlib.ProbabilityTheory.abs_measureReal_sub_le_of_ordConnected`: a uniform cdf
+  error controls interval probabilities, including for laws with atoms.
+
+## References
+
+* For the interval application, see [R. O'Donnell, *Analysis of Boolean Functions*,
+  Exercise 5.16, p. 136][ODonnell2014].
 -/
 
 public section
@@ -104,3 +111,47 @@ theorem measureReal_setOf_cdf_le [NullSingletonClass ν] {α : ℝ} (h0 : 0 ≤ 
   exact monotone_cdf ν (le_csSup hbdd (show cdf ν t₀ ≤ α from ht₀.le))
 
 end ProbabilityTheory
+
+namespace Cslib.ForMathlib.ProbabilityTheory
+
+open _root_.ProbabilityTheory
+
+variable {μ ν : Measure ℝ} [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] {δ : ℝ}
+
+/-- A uniform bound on the difference of cdfs holds on every lower set, including open
+half-lines, even when both laws have atoms. -/
+theorem abs_measureReal_sub_le_of_isLowerSet (h : ∀ x, |cdf μ x - cdf ν x| ≤ δ)
+    {s : Set ℝ} (hs : IsLowerSet s) : |μ.real s - ν.real s| ≤ δ := by
+  rcases s.eq_empty_or_nonempty with rfl | hne
+  · simpa using (abs_nonneg _).trans (h 0)
+  have : Nonempty s := hne.to_subtype
+  have : OrdConnected s := hs.ordConnected
+  have hu : (⋃ x : s, Iic x.val) = s := by
+    refine Subset.antisymm (iUnion_subset fun x _ hy => hs hy x.property) fun y hy => ?_
+    exact mem_iUnion.mpr ⟨⟨y, hy⟩, le_rfl⟩
+  have ht (ρ : Measure ℝ) [IsProbabilityMeasure ρ] :
+      Tendsto (fun x : s => cdf ρ x.val) atTop (𝓝 (ρ.real s)) := by
+    have hm : Monotone (fun x : s => Iic x.val) := fun _ _ hxy => Iic_subset_Iic.mpr hxy
+    have hl := tendsto_measure_iUnion_atTop (μ := ρ) hm
+    rw [hu] at hl
+    simp only [cdf_eq_real]
+    exact (ENNReal.tendsto_toReal (measure_ne_top ρ _)).comp hl
+  exact le_of_tendsto ((ht μ).sub (ht ν)).abs (Eventually.of_forall fun x => h x.val)
+
+/-- A uniform cdf error of `δ` gives error at most `2δ` for any interval, with either
+choice of endpoints. Write the interval as the difference of two lower sets. -/
+theorem abs_measureReal_sub_le_of_ordConnected (h : ∀ x, |cdf μ x - cdf ν x| ≤ δ)
+    {s : Set ℝ} (hs : OrdConnected s) : |μ.real s - ν.real s| ≤ 2 * δ := by
+  let t : Set ℝ := (upperClosure s : Set ℝ)ᶜ
+  have ht : IsLowerSet t := (upperClosure s).upper.compl
+  have he : s = (lowerClosure s : Set ℝ) \ t := by
+    rw [sdiff_eq, show tᶜ = (upperClosure s : Set ℝ) from compl_compl _, inter_comm,
+      hs.upperClosure_inter_lowerClosure]
+  have hm := ht.ordConnected.measurableSet
+  rw [he, measureReal_sdiff' hm, measureReal_sdiff' hm]
+  have h₁ := abs_measureReal_sub_le_of_isLowerSet h ((lowerClosure s).lower.union ht)
+  have h₂ := abs_measureReal_sub_le_of_isLowerSet h ht
+  rw [sub_sub_sub_comm, two_mul]
+  exact (abs_sub _ _).trans (add_le_add h₁ h₂)
+
+end Cslib.ForMathlib.ProbabilityTheory

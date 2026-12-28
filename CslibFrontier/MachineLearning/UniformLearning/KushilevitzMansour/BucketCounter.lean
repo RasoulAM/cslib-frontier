@@ -145,66 +145,119 @@ abbrev Request := List Bool × List Bool × ℕ × ℕ
 /-- The accuracy parameter is unary and the confidence parameter is binary. -/
 abbrev encRequest := encProd encBits (encProd encBits (encProd encUnary encNat))
 
-/-- Set the counter from the precisions and choose between sampling and enumeration. -/
-@[expose] def prepare (p : Request) : BucketCounter :=
+/-- Set the counter from the precisions and choose between sampling and enumeration.
+Returns `none` if the masks have unequal length or either precision parameter is zero. -/
+@[expose] def prepare (p : Request) : Option BucketCounter :=
   let (j, s, a, b) := p
-  let m := b * (2 * a * a)
-  let cap := population j.length
-  ⟨j, s, decide (cap ≤ m), min m cap, min m cap, 0⟩
+  if j.length = s.length ∧ 0 < a ∧ 0 < b then
+    let m := b * (2 * a * a)
+    let cap := population j.length
+    some ⟨j, s, decide (cap ≤ m), min m cap, min m cap, 0⟩
+  else
+    none
 
-/-- Estimate a bucket weight from the two masks and precisions. -/
-@[expose] noncomputable def estimate (p : Request) : FunctionOracleComp Unit BucketCounter :=
-  (prepare p).run
+/-- Estimate a bucket weight from the two masks and precisions, returning `none` on
+mismatched mask lengths or zero precision parameters. -/
+@[expose] noncomputable def estimate (p : Request) :
+    FunctionOracleComp Unit (Option BucketCounter) :=
+  match prepare p with
+  | none => pure none
+  | some s => some <$> s.run
+
+private abbrev encOpt := Cslib.Encoding.encOption encBucketCounter
 
 open ComputableInPolyTime in
-private theorem prepare_poly : ComputableInPolyTime prepare encRequest encBucketCounter := by
-  have hn : ComputableInPolyTime (fun p : Request => p.1.length) encRequest encUnary := by
-    unfold encRequest
-    polytime
-  have hb := binary_two_pow.comp hn
-  have hc := binary_mul.comp (hb.prod (binary_mul.comp (hb.prod hb)))
-  have ha : ComputableInPolyTime (fun p : Request => p.2.2.1) encRequest encUnary := by
-    unfold encRequest
-    polytime
-  have hconf : ComputableInPolyTime (fun p : Request => p.2.2.2) encRequest encNat := by
-    unfold encRequest
-    polytime
-  have hu := unary_to_binary.comp ha
-  have hm := binary_mul.comp (hconf.prod (binary_mul.comp ((binary_mul.comp
-    ((const 2).prod hu)).prod hu)))
-  exact encBucketCounter_mk_polyTime (fst _ _) ((fst _ _).comp (snd _ _))
-    (binary_le' hc hm) (binary_min' hm hc) (binary_min' hm hc) (const 0)
+private theorem toCslibOpt :
+    ComputableInPolyTime (id : Option BucketCounter → Option BucketCounter)
+      (encSilentOption encBucketCounter) encOpt :=
+  (ComputableInPolyTime.ite (optionIsNone id') (const [false])
+    (encoding_comp id')).of_enc_eq fun o => by cases o <;> rfl
 
-/-- One halting oracle machine computes the budget, then runs in time linear
-in the capped count times a polynomial in the maximum state width. -/
+open ComputableInPolyTime in
+private theorem prepare_poly : ComputableInPolyTime prepare encRequest encOpt := by
+  have hb := binary_two_pow.comp (by polytime :
+    ComputableInPolyTime (fun p : Request => p.1.length) encRequest encUnary)
+  have hc := binary_mul.comp (hb.prod (binary_mul.comp (hb.prod hb)))
+  have hconf : ComputableInPolyTime (fun p : Request => p.2.2.2) encRequest encNat := by polytime
+  have hu := unary_to_binary.comp (by polytime :
+    ComputableInPolyTime (fun p : Request => p.2.2.1) encRequest encUnary)
+  have hm := binary_mul.comp
+    (hconf.prod (binary_mul.comp ((binary_mul.comp ((const 2).prod hu)).prod hu)))
+  have hcond := (((by polytime : ComputableInPolyTime
+    (fun p : Request => decide (p.1.length = p.2.1.length) && decide (0 < p.2.2.1))
+    encRequest encBool).bool_and' (binary_lt' (const 0) hconf)).of_enc_eq
+      (g := fun p : Request => decide (p.1.length = p.2.1.length ∧ 0 < p.2.2.1 ∧ 0 < p.2.2.2))
+      fun p => congrArg encBool (by simp only [Bool.decide_and, Bool.and_assoc]))
+  exact toCslibOpt.comp (ite_decide hcond ((optionSome encBucketCounter).comp
+    (encBucketCounter_mk_polyTime (fst _ _) ((fst _ _).comp (snd _ _))
+      (binary_le' hc hm) (binary_min' hm hc) (binary_min' hm hc) (const 0))) (const none))
+
+open ComputableInPolyTime in
+/-- One halting oracle machine validates the request and computes the budget, then runs in time
+linear in the capped count times a polynomial in the maximum state width. -/
 theorem time_estimate :
     ∃ P Q : ℕ → ℕ, PolynomiallyBounded P ∧ PolynomiallyBounded Q ∧
-      ComputesOracleInTimeOn encRequest encBucketCounter
+      ComputesOracleInTimeOn encRequest (Cslib.Encoding.encOption encBucketCounter)
         (fun p => P (encRequest p).length +
-          ((prepare p).remaining + 1) * Q (prepare p).width) estimate := by
-  refine step_ppt.exists_time_iterate_to_zero (remaining := remaining)
-    (size := width) prepare_poly (fun s h => ?_) (by polytime) ?_
-    (fun s i t => t.fixedMask = s.fixedMask ∧ t.parityMask = s.parityMask ∧
-      t.remaining ≤ s.remaining ∧ t.rounds = s.rounds ∧ t.negatives ≤ s.negatives + i)
-    (fun _ => ⟨rfl, rfl, le_rfl, rfl, le_rfl⟩) ?_ ?_
-  · have hh := congrArg List.length h
-    simp [encBucketCounter_apply, encBucketCounterFields] at hh
-  · intro s hs t ht
-    obtain ⟨v, rfl⟩ := step_support s t ht
-    exact Nat.sub_add_cancel hs
-  · intro s i t _ ht u hu
-    obtain ⟨v, rfl⟩ := step_support t u hu
-    refine ⟨ht.1, ht.2.1, (Nat.sub_le _ _).trans ht.2.2.1, ht.2.2.2.1, ?_⟩
-    have h := ht.2.2.2.2
-    unfold tick
-    dsimp only
-    split <;> omega
-  · intro s i t _ ht
-    have hr := length_encNat_mono ht.2.2.1
-    have hv := (length_encNat_mono (show t.negatives ≤ s.negatives + s.remaining by
-      have := ht.2.2.2.2
-      omega)).trans (length_encNat_add_le_add _ _)
-    enc_len [width, encBucketCounter_apply, encBucketCounterFields, ht.1, ht.2.1, ht.2.2.2.1]
+          ((prepare p).elim 0 remaining + 1) * Q ((prepare p).elim 0 width)) estimate := by
+  let stepOpt : Option BucketCounter → FunctionOracleComp Unit (Option BucketCounter) :=
+    fun o => o.elim (pure none) (fun s => some <$> step s)
+  have hfrom : ComputableInPolyTime (id : Option BucketCounter → Option BucketCounter)
+      encOpt (encSilentOption encBucketCounter) :=
+    (ComputableInPolyTime.ite ((by polytime :
+        ComputableInPolyTime (fun w : List Bool => w.headD false) encBits encBool).comp
+      (encoding_comp id')) (encoding_comp id') (const [])).of_enc_eq fun o => by cases o <;> rfl
+  have hstepOpt : IsOraclePPTOn encOpt encOpt stepOpt :=
+    (((IsOraclePPTOn.optionElim (onNone := fun _ => pure none)
+      (onSome := fun _ s => some <$> step s) id' (by realize_ppt)
+      ((step_ppt.preprocess (snd _ _)).map (optionSome encBucketCounter))).preprocess hfrom).map
+      toCslibOpt).of_eq fun _ => by simp [stepOpt]
+  have htest : ComputableInPolyTime
+      (fun o : Option BucketCounter => decide (o.elim 0 remaining = 0)) encOpt encBool :=
+    (((optionElimWithInput (encC := encBool) (body := fun _ s => decide (s.remaining = 0))
+      id' (const true) (by polytime)).comp hfrom).of_enc_eq fun o => by cases o <;> rfl)
+  have hiter (k : ℕ) : ∀ s,
+      OracleComp.iterate k stepOpt (some s) = some <$> OracleComp.iterate k step s := by
+    induction k with
+    | zero => exact fun s => by simp [OracleComp.iterate]
+    | succ k ih =>
+      intro s
+      rw [OracleComp.iterate_succ_bind, OracleComp.iterate_succ_bind]
+      simp only [stepOpt, Option.elim_some, bind_map_left, map_bind, ih]
+  obtain ⟨P, Q, hP, hQ, hcomp⟩ := hstepOpt.exists_time_iterate_to_zero
+    (remaining := fun o => o.elim 0 remaining) (size := fun o => o.elim 0 width + 1)
+    prepare_poly (fun o => by cases o <;> simp [encOpt]) htest
+    (fun | none, hs, _, _ => absurd hs (Nat.not_lt_zero 0)
+         | some s, hs, _, hu => by
+           obtain ⟨t, ht, rfl⟩ := by simpa [stepOpt] using hu
+           obtain ⟨_, rfl⟩ := step_support s t ht
+           exact Nat.sub_add_cancel hs)
+    (fun o i p => match o, p with
+      | none, none => True
+      | some s, some t => t.fixedMask = s.fixedMask ∧ t.parityMask = s.parityMask ∧
+          t.remaining ≤ s.remaining ∧ t.rounds = s.rounds ∧ t.negatives ≤ s.negatives + i
+      | _, _ => False)
+    (fun | none => trivial | some _ => ⟨rfl, rfl, le_rfl, rfl, le_rfl⟩)
+    (fun | none, _, none, hi, _, _, _ => absurd hi (Nat.not_lt_zero _)
+         | none, _, some _, _, ht, _, _ | some _, _, none, _, ht, _, _ => ht.elim
+         | some s, i, some t, _, ht, _, hu => by
+           obtain ⟨w, hw, rfl⟩ := by simpa [stepOpt] using hu
+           obtain ⟨v, rfl⟩ := step_support t w hw
+           exact ⟨ht.1, ht.2.1, (Nat.sub_le _ _).trans ht.2.2.1, ht.2.2.2.1, by
+             cases v <;> simp [tick] <;> omega⟩)
+    (fun | none, _, none, _, _ => by simp [encOpt]
+         | none, _, some _, _, ht | some _, _, none, _, ht => ht.elim
+         | some s, i, some t, hi, ht => by
+           have hr := length_encNat_mono ht.2.2.1
+           have hv := (length_encNat_mono (show t.negatives ≤ s.negatives + s.remaining from
+             ht.2.2.2.2.trans (Nat.add_le_add_left hi _))).trans (length_encNat_add_le_add _ _)
+           simp only [encOpt, Cslib.Encoding.encOption_some, List.length_cons, Option.elim_some]
+           enc_len [width, encBucketCounter_apply, encBucketCounterFields, ht.1, ht.2.1,
+             ht.2.2.2.1])
+  have heq : (fun p => OracleComp.iterate ((prepare p).elim 0 remaining) stepOpt (prepare p)) =
+      estimate := funext fun p => by cases hp : prepare p <;> simp [estimate, hp, run, hiter]
+  rw [heq] at hcomp
+  exact ⟨P, fun n => Q (n + 1), hP, hQ.comp (by fun_prop), hcomp⟩
 
 end BucketCounter
 

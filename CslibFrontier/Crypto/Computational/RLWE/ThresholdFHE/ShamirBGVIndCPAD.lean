@@ -12,8 +12,6 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Foundations.NumberTheory.Primality.Pratt
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.Ring
 
 /-!
 # Single-Honest-Party Statistical Simulation for Shamir Threshold BGV
@@ -374,97 +372,6 @@ optional budget-tagged ciphertext under the dealer secret `s`. -/
   | some _, none => False
   | none, some _ => False
 
-private theorem bgvNeg_err_le {d t q B : ℕ} [NeZero t]
-    (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d)
-    (e : Negacyclic ℤ d) (hph : ct.phase s = castPoly (centerLiftPoly m + (t : ℤ) • e))
-    (he : ∀ l, |e.coeffs l| ≤ (B : ℤ)) :
-    ∃ e' : Negacyclic ℤ d,
-      ((-1 : ZMod q) • ct).phase s = castPoly (centerLiftPoly (-m) + (t : ℤ) • e') ∧
-      ∀ l, |e'.coeffs l| ≤ (B + 1 : ℕ) := by
-  obtain ⟨w, hw, hwb⟩ := bgv_exists_scaled_err (-centerLiftPoly m) (-m)
-    (by rw [map_neg, castPoly_centerLiftPoly]) (B_out := t / 2)
-    (fun l => by simpa only [Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg] using
-      abs_centerLiftPoly_le m l)
-  refine ⟨-e + w, by
-    rw [Ciphertext.phase_smul, hph, neg_one_smul, ← map_neg, neg_add, hw, smul_add, ← smul_neg]
-    exact congrArg castPoly (by abel), fun l => ?_⟩
-  have hw1 : |w.coeffs l| ≤ 1 := (hwb l).trans
-    (by exact_mod_cast Nat.div_le_of_le_mul (by omega : t / 2 + t / 2 ≤ t * 1))
-  simpa only [Negacyclic.coeffs_add, Negacyclic.coeffs_neg, Pi.add_apply, Pi.neg_apply,
-    Nat.cast_add, Nat.cast_one] using
-    (abs_add_le _ _).trans (add_le_add (by simpa only [abs_neg] using he l) hw1)
-
-private theorem bgvAdd_err_le {d t q B₁ B₂ : ℕ} [NeZero t]
-    (s : Negacyclic (ZMod q) d) (c₁ c₂ : Ciphertext d q) (m₁ m₂ : Negacyclic (ZMod t) d)
-    (e₁ e₂ : Negacyclic ℤ d)
-    (hp₁ : c₁.phase s = castPoly (centerLiftPoly m₁ + (t : ℤ) • e₁))
-    (hp₂ : c₂.phase s = castPoly (centerLiftPoly m₂ + (t : ℤ) • e₂))
-    (he₁ : ∀ l, |e₁.coeffs l| ≤ (B₁ : ℤ)) (he₂ : ∀ l, |e₂.coeffs l| ≤ (B₂ : ℤ)) :
-    ∃ e' : Negacyclic ℤ d,
-      (c₁ + c₂).phase s = castPoly (centerLiftPoly (m₁ + m₂) + (t : ℤ) • e') ∧
-      ∀ l, |e'.coeffs l| ≤ (B₁ + B₂ + 1 : ℕ) := by
-  obtain ⟨w, hw, hwb⟩ := bgv_exists_scaled_err (centerLiftPoly m₁ + centerLiftPoly m₂) (m₁ + m₂)
-    (by rw [map_add, castPoly_centerLiftPoly, castPoly_centerLiftPoly]) (B_out := 2 * (t / 2))
-    fun l => by
-      simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_mul, Nat.cast_ofNat, two_mul,
-        Nat.cast_add] using (abs_add_le _ _).trans
-          (add_le_add (abs_centerLiftPoly_le m₁ l) (abs_centerLiftPoly_le m₂ l))
-  refine ⟨e₁ + e₂ + w, by
-    rw [Ciphertext.phase_add, hp₁, hp₂, ← map_add, smul_add, smul_add, show centerLiftPoly m₁ +
-      (t : ℤ) • e₁ + (centerLiftPoly m₂ + (t : ℤ) • e₂) =
-      (centerLiftPoly m₁ + centerLiftPoly m₂) + ((t : ℤ) • e₁ + (t : ℤ) • e₂) by abel, hw]
-    exact congrArg castPoly (by abel), fun l => ?_⟩
-  have hw1 : |w.coeffs l| ≤ 1 := (hwb l).trans (by
-    exact_mod_cast Nat.lt_succ_iff.mp (Nat.div_lt_of_lt_mul (show 2 * (t / 2) + t / 2 < t * 2 by
-      have := NeZero.pos t
-      omega)))
-  simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_one] using
-    (abs_add_le ((e₁ + e₂).coeffs l) (w.coeffs l)).trans
-      (add_le_add ((abs_add_le _ _).trans (add_le_add (he₁ l) (he₂ l))) hw1)
-
-private theorem bgvMul_err_le {d t q b ℓ B_ksk B₁ B₂ : ℕ} [NeZero q] [NeZero t]
-    (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) d) (rlk : KeySwitchKey d q ℓ)
-    (e_rlk : Fin ℓ → Negacyclic ℤ d)
-    (hrlk : IsKSK b s (s ^ 2) rlk fun j => (t : ℤ) • e_rlk j)
-    (herlk : ∀ j l, |(e_rlk j).coeffs l| ≤ (B_ksk : ℤ))
-    (c₁ c₂ : Ciphertext d q) (m₁ m₂ : Negacyclic (ZMod t) d) (e₁ e₂ : Negacyclic ℤ d)
-    (hp₁ : c₁.phase s = castPoly (centerLiftPoly m₁ + (t : ℤ) • e₁))
-    (hp₂ : c₂.phase s = castPoly (centerLiftPoly m₂ + (t : ℤ) • e₂))
-    (he₁ : ∀ l, |e₁.coeffs l| ≤ (B₁ : ℤ)) (he₂ : ∀ l, |e₂.coeffs l| ≤ (B₂ : ℤ)) :
-    ∃ e' : Negacyclic ℤ d,
-      (mulRelin b ℓ rlk c₁ c₂).phase s = castPoly (centerLiftPoly (m₁ * m₂) + (t : ℤ) • e') ∧
-      ∀ l, |e'.coeffs l| ≤ ((d * (t / 2) + 1) / 2 + d * (t / 2) * (B₁ + B₂) +
-        t * d * B₁ * B₂ + ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) := by
-  obtain ⟨hph, _, _⟩ := BGV.mulRelin_phase_and_ksNoise_le b ℓ B_ksk hq s rlk e_rlk hrlk herlk
-    c₁ c₂ (centerLiftPoly m₁ + (t : ℤ) • e₁) (centerLiftPoly m₂ + (t : ℤ) • e₂) m₁ m₂ hp₁ hp₂
-    (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
-    (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
-  obtain ⟨w, hw, hwb⟩ := bgv_exists_scaled_err (centerLiftPoly m₁ * centerLiftPoly m₂) (m₁ * m₂)
-    (by rw [map_mul, castPoly_centerLiftPoly, castPoly_centerLiftPoly])
-    (B_out := d * (t / 2) * (t / 2)) fun l => by
-      simpa only [Nat.cast_mul, mul_assoc] using
-        Negacyclic.abs_mul_coeffs_le (abs_centerLiftPoly_le m₁) (abs_centerLiftPoly_le m₂) l
-  refine ⟨w + centerLiftPoly m₁ * e₂ + centerLiftPoly m₂ * e₁ + (t : ℤ) • (e₁ * e₂) +
-      polyDecomp b ℓ (c₁.mask * c₂.mask) ⬝ᵥ e_rlk, by
-    rw [hph]
-    refine congrArg castPoly ?_
-    simp only [mul_add, add_mul, smul_add, smul_mul_assoc, mul_smul_comm, smul_smul, hw,
-      mul_comm e₁ (centerLiftPoly m₂)]
-    abel_nf, fun l => ?_⟩
-  have hq_nat : (d * (t / 2) * (t / 2) + t / 2) / t ≤ (d * (t / 2) + 1) / 2 := by
-    refine Nat.le_div_iff_mul_le (by decide) |>.mpr (Nat.le_of_mul_le_mul_left ?_ (NeZero.pos t))
-    have hmul := Nat.mul_le_mul_left (d * (t / 2) + 1) (show 2 * (t / 2) ≤ t by omega)
-    nlinarith [Nat.div_mul_le_self (d * (t / 2) * (t / 2) + t / 2) t]
-  have hw_bd := (hwb l).trans (Nat.cast_le.mpr hq_nat)
-  have hsum := (abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add
-    ((abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add hw_bd
-      (Negacyclic.abs_mul_coeffs_le (abs_centerLiftPoly_le m₁) he₂ l)))
-      (Negacyclic.abs_mul_coeffs_le (abs_centerLiftPoly_le m₂) he₁ l)))
-    (BGV.abs_natSmul_coeffs_le (t := t) (Negacyclic.abs_mul_coeffs_le he₁ he₂) l)))
-    (abs_dotProduct_le (abs_polyDecomp_le b ℓ (c₁.mask * c₂.mask)) herlk l))
-  simp only [Negacyclic.coeffs_add, Pi.add_apply] at hsum ⊢
-  exact hsum.trans_eq (by push_cast; ring)
-
 /-! ### 3. Preservation, Exact Decryption, Simulation, and Threshold Sharpness -/
 
 /-- Preservation of `ValidShamirBGVPair` across all operations in `ShamirRLWEOp`. -/
@@ -494,17 +401,19 @@ theorem validShamirBGVPair_eval {d t q k n : ℕ} {C : Finset (Fin n)}
   · rename_i a b
     match a, b, h1 with
     | some x, some (_, c₁), ⟨rfl, e₁, hp₁, he₁⟩ =>
-      cases op <;> first | trivial | exact hstep rfl (bgvNeg_err_le _ c₁ x.msg e₁ hp₁ he₁)
+      cases op <;> first | trivial | exact hstep rfl (BGV.phase_neg_scaled_err_le _ c₁ x.msg e₁ hp₁
+        fun _ => he₁)
     | none, none, _ => cases op <;> trivial
     | some _, none, h1 | none, some _, h1 => exact h1.elim
   · rename_i a₁ b₁ a₂ b₂
     match a₁, b₁, a₂, b₂, h1, h2 with
     | some x₁, some (_, c₁), some x₂, some (_, c₂), ⟨rfl, e₁, hp₁, he₁⟩, ⟨rfl, e₂, hp₂, he₂⟩ =>
       cases op <;> try trivial
-      · exact hstep rfl (bgvAdd_err_le _ c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂ he₁ he₂)
+      · exact hstep rfl (BGV.phase_add_scaled_err_le _ c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂
+          (fun _ => he₁) (fun _ => he₂))
       · obtain ⟨e_rlk, hrlk, herlk⟩ := hpk
-        exact hstep rfl (bgvMul_err_le P.q_le_gadget _ pk.rlk e_rlk hrlk herlk
-          c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂ he₁ he₂)
+        exact hstep rfl (BGV.phase_mul_scaled_err_le P.q_le_gadget _ pk.rlk e_rlk hrlk
+          (fun _ => herlk) c₁ c₂ x₁.msg x₂.msg e₁ e₂ hp₁ hp₂ (fun _ => he₁) (fun _ => he₂))
     | none, none, _, _, _, _ | some _, some _, none, none, _, _ => cases op <;> trivial
     | some _, none, _, _, h1, _ | none, some _, _, _, h1, _ => exact h1.elim
     | _, _, some _, none, _, h2 | _, _, none, some _, _, h2 => exact h2.elim

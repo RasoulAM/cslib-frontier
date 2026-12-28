@@ -218,11 +218,7 @@ structure BootstrapLawBounds {d L p e m : ℕ} (B : BootstrapParams d L p e) (fr
 /-- Computable check of the worst-case `ℓ_∞` modulus-switching quotient margin for
 `BGV.bgvBootstrap` on an input phase bound `B_in`. -/
 @[expose] def bgvBootMarginOk {d L p e : ℕ} (B : BootstrapParams d L p e) (B_in : ℕ) : Bool :=
-  decide (
-    2 * (p ^ B.r : ℤ) * ((2 * (B.q₀ : ℤ) * (B_in : ℤ) +
-      (B.P.q 0 : ℤ) * (p ^ e : ℤ) * (1 + (d : ℤ) * B.P.secretBd)) / (2 * (B.P.q 0 : ℤ))) +
-      (B.q₀ : ℤ) * (1 + (d : ℤ) * B.P.secretBd) ≤
-      2 * (B.q₀ : ℤ) * ((p ^ B.r - 1) / 2 : ℕ))
+  bgvRefreshMarginOk d p e B.r (B.P.q 0) B.q₀ B.P.secretBd B_in
 
 /-- Budget-gated metadata transition for `.bootstrap`: accepts level `0` satisfying
 `bgvBootMarginOk` and returns `⟨Fin.last L, B.bootOutBd⟩` when `bgvBudgetOk (B.P.q L) B.bootOutBd`
@@ -421,62 +417,37 @@ private theorem validBootstrapPair_eval_bootstrap {d L p e m : ℕ} (B : Bootstr
     (hpair : List.Forall₂ (ValidPair B.P s) xs cs) :
     ValidPair B.P s (bgvBootstrapEvalPlain B auts .bootstrap xs)
       (bgvBootstrapEvalCt B auts pk .bootstrap cs) := by
-  match hpair with
-  | .nil => simp [bgvBootstrapEvalPlain, bgvBootstrapEvalCt, ValidPair, ValidTag, bgvEffMsg]
-  | .cons (a := x) _ (.cons (a := x₂) (l₁ := xs') _ _) =>
-    have hnone : bgvBootstrapEvalPlain B auts .bootstrap (x :: x₂ :: xs') = none := by
-      cases ha : bgvEffMsg B.P x <;> cases hb : bgvEffMsg B.P x₂ <;>
-        cases ht : List.mapM (bgvEffMsg B.P) xs' <;>
-        simp [bgvBootstrapEvalPlain, List.mapM_cons, ha, hb, ht]
-    simp only [hnone, bgvBootstrapEvalCt, ValidPair, ValidTag, bgvEffMsg]
-    exact ⟨trivial, trivial⟩
-  | .cons (a := x) (b := c) ⟨htag, hphx⟩ .nil =>
-    cases hx_e : bgvEffMsg B.P x with
-    | none =>
-      cases c with
-      | some _ => simp [ValidTag, hx_e] at htag
-      | none =>
-        simp only [bgvBootstrapEvalPlain, bgvBootstrapEvalCt, List.mapM_cons, hx_e,
-          Option.bind_eq_bind, Option.bind_none, ValidPair, ValidTag]
-        simp [bgvEffMsg]
-    | some y =>
-      cases c with
-      | none => simp [ValidTag, hx_e] at htag
-      | some lc =>
-        simp only [ValidTag, hx_e] at htag hphx
-        obtain ⟨⟨hinfo, _, _⟩, ⟨v_in, hph_in, hm_in, hv_in⟩⟩ := And.intro htag hphx
-        simp only [bgvBootstrapEvalPlain, bgvBootstrapEvalCt, List.mapM_cons, List.mapM_nil,
-          hx_e, Option.pure_def]
-        cases hst : bgvBootstrapStepMeta B y.1 with
-        | none => simp [hst, hinfo ▸ hst, ValidPair, ValidTag, bgvEffMsg]
-        | some u' =>
-          obtain ⟨h0, hm, hok, rfl⟩ := (bgvBootstrapStepMeta_some_iff B).mp hst
-          have h0' : lc.info.level.val = 0 := congrArg (fun u => u.level.val) hinfo ▸ h0
-          simp only [Option.bind_eq_bind, Option.bind_some, hst, hinfo ▸ hst, Option.map_some,
-            h0', Fin.val_last, ↓reduceDIte]
-          obtain ⟨hq₀, hr⟩ := q₀_pos_and_r_ne_zero_of_margin B hm
-          obtain ⟨e_rlk, hrlk, he_rlk⟩ := hk.2.1 hr
-          obtain ⟨e_bk, hbk, he_bk⟩ := hk.2.2 hr
-          obtain ⟨v_out, hph_out, hm_out, hv_out⟩ := bgvBootstrap_phase_and_noise_le
-            (B.P.hq_pos 0 (Nat.zero_le L)) hq₀ B.hp B.hq₀_mod (B.hcop hr) (B.hQ_decomp hr)
-            s s hk.1.1 pk.rlkBoot e_rlk hrlk he_rlk pk.bk e_bk hbk he_bk
-            (h0' ▸ lc.ct) v_in y.2 (cast_ct_phase h0' s lc.ct v_in hph_in) hm_in
-            (by simpa only [congrArg TrackedMeta.noiseBd hinfo] using hv_in)
-            (hmargin_of_linf hk.1.1 (of_decide_eq_true hm))
-          have htop : bgvBudgetOk (B.P.q L) B.P.freshBd = true := bgvEffMsg_top_ok hx_e
-          have hmin : bgvMinNoiseBd B.P (Fin.last L) ≤ B.bootOutBd := by
-            simp [bgvMinNoiseBd, bgvMinNoiseSteps, BootstrapParams.bootOutBd]
-          have hok' : bgvBudgetOk (B.P.q (Fin.last L).val) B.bootOutBd = true := by
-            simpa only [Fin.val_last] using hok
-          have heff : bgvEffMsg B.P (some (⟨Fin.last L, B.bootOutBd⟩, y.2)) =
-              some (⟨Fin.last L, B.bootOutBd⟩, y.2) := by
-            simp only [bgvEffMsg, Option.bind_some,
-              bgvEffMeta_eq_self B.P (u := ⟨Fin.last L, B.bootOutBd⟩) htop hmin hok',
-              Option.map_some]
-          refine ⟨?_, heff.symm ▸ ⟨v_out, hph_out, hm_out, fun k => (hv_out k).trans
-            (Int.ofNat_le.mpr (le_max_right _ _))⟩⟩
-          simp only [ValidTag, heff]
-          exact ⟨trivial, hmin, hok'⟩
+  have hv := validPair_eval_unaryRefresh B.P s (bgvBootstrapStepMeta B)
+    (fun lc => (bgvBootstrapStepMeta B lc.info).bind fun u' =>
+      if h0 : lc.info.level.val = 0 then
+        if hL : u'.level.val = L then
+          some ⟨u', hL.symm ▸ bgvBootstrap (q₀ := B.q₀) p e B.r B.bBoot B.ksLenBoot
+            pk.rlkBoot pk.bk (h0 ▸ lc.ct)⟩
+        else none
+      else none)
+    (fun lc h => by simp [h]) ?_ hpair
+  · rcases hys : xs.mapM (bgvEffMsg B.P) with _ | (_ | ⟨y, _ | ⟨y₂, ys'⟩⟩) <;>
+      cases cs with
+      | nil => simpa [bgvBootstrapEvalPlain, bgvBootstrapEvalCt, hys] using hv
+      | cons c cs' =>
+        cases cs' <;> cases c <;>
+          simpa [bgvBootstrapEvalPlain, bgvBootstrapEvalCt, hys] using hv
+  · intro x y lc u' hx_e hinfo _ _ hst ⟨v_in, hph_in, hm_in, hv_in⟩
+    obtain ⟨h0, hm, hok, rfl⟩ := (bgvBootstrapStepMeta_some_iff B).mp hst
+    have h0' : lc.info.level.val = 0 := congrArg (fun u => u.level.val) hinfo ▸ h0
+    simp only [Option.bind_some, hinfo ▸ hst, h0', Fin.val_last, ↓reduceDIte]
+    obtain ⟨hq₀, hr⟩ := q₀_pos_and_r_ne_zero_of_margin B hm
+    obtain ⟨e_rlk, hrlk, he_rlk⟩ := hk.2.1 hr
+    obtain ⟨e_bk, hbk, he_bk⟩ := hk.2.2 hr
+    obtain ⟨v_out, hph_out, hm_out, hv_out⟩ := bgvBootstrap_phase_and_noise_le
+      (B.P.hq_pos 0 (Nat.zero_le L)) hq₀ B.hp B.hq₀_mod (B.hcop hr) (B.hQ_decomp hr)
+      s s hk.1.1 pk.rlkBoot e_rlk hrlk he_rlk pk.bk e_bk hbk he_bk
+      (h0' ▸ lc.ct) v_in y.2 (cast_ct_phase h0' s lc.ct v_in hph_in) hm_in
+      (by simpa only [congrArg TrackedMeta.noiseBd hinfo] using hv_in)
+      (hmargin_of_linf hk.1.1 (of_decide_eq_true hm))
+    exact validPair_of_topRefresh B.P s
+      (by simp [bgvMinNoiseBd, bgvMinNoiseSteps, BootstrapParams.bootOutBd]) hx_e hok
+      ⟨v_out, hph_out, hm_out, fun k => (hv_out k).trans (Int.ofNat_le.mpr (le_max_right _ _))⟩
 
 /-- Every operation in `BootstrapOp m` (all leveled operations and `.bootstrap`) preserves
 `BGV.ValidPair` under `ValidBootstrapEvalKeys`. -/
@@ -855,7 +826,7 @@ private theorem witBoot_modSwitch_le_four {Q B_in : ℕ} (hQ_pos : 0 < Q)
 private theorem witBoot_margin_le_four {Q : ℕ} (hQ_ge : 129 ≤ Q) (hQ_odd : Q % 2 = 1)
     (hQ_cop : Nat.Coprime 2 Q) (hQ_le : Q ≤ 2 ^ (170 * 16)) {B_in : ℕ} (hB : B_in ≤ 4) :
     bgvBootMarginOk (witBootParamsOf Q hQ_ge hQ_odd hQ_cop hQ_le) B_in = true := by
-  simp only [bgvBootMarginOk, decide_eq_true_eq]
+  simp only [bgvBootMarginOk, bgvRefreshMarginOk, decide_eq_true_eq]
   change 2 * (8 : ℤ) * ((2 * 17 * (B_in : ℤ) + 129 * 2 * (1 + 2 * 1)) / (2 * 129)) +
     17 * (1 + 2 * 1) ≤ 2 * 17 * ((8 - 1) / 2 : ℕ)
   omega

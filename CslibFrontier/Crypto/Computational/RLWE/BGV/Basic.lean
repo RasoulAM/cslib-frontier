@@ -62,6 +62,11 @@ No primary-source internal theorem/section locators or `register_result` entries
   error shift, and non-triviality of the shifted residue when `¬ t ∣ q`.
 * `Cslib.Crypto.RLWE.BGV.add_phase_and_noise_le`, `Cslib.Crypto.RLWE.BGV.add_correct`: phase,
   noise bound, and decryption correctness for ciphertext addition `ct₁ + ct₂`.
+* `Cslib.Crypto.RLWE.BGV.phase_neg_scaled_err_le`,
+  `Cslib.Crypto.RLWE.BGV.phase_add_scaled_err_le`,
+  `Cslib.Crypto.RLWE.BGV.phase_sub_scaled_err_le`,
+  `Cslib.Crypto.RLWE.BGV.phase_mul_scaled_err_le`: `t`-scaled error-polynomial bounds in
+  `centerLiftPoly m + t • e` for negation, addition, subtraction, and relinearized multiplication.
 * `Cslib.Crypto.RLWE.BGV.mul_phase_and_noise_le`,
   `Cslib.Crypto.RLWE.BGV.mul_correct`: phase, sharp `ℓ_∞` noise bound, and decryption correctness
   for homomorphic multiplication with `t`-scaled relinearization.
@@ -249,6 +254,120 @@ theorem add_correct {d t q B₁ B₂ : ℕ} (s : Negacyclic (ZMod q) d)
   let ⟨hph, hmod, hbd⟩ := add_phase_and_noise_le s ct₁ ct₂ v₁ v₂ m₁ m₂ hph₁ hph₂ hm₁ hm₂ hv₁ hv₂
   decrypt_of_phase s _ _ _ hph hmod fun i => two_mul_abs_lt_of_le (hbd i) hq
 
+private theorem castPoly_zsmul_eq_zero_of_cast_eq_zero {d t q : ℕ} (htq : (t : ZMod q) = 0)
+    (e : Negacyclic ℤ d) : castPoly (q := q) ((t : ℤ) • e) = 0 := by
+  rw [castPoly_smul_nat, htq, zero_smul]
+
+private theorem phase_scaled_err_of_cast_eq_zero {d t q B : ℕ} {ph : Negacyclic (ZMod q) d}
+    {m : Negacyclic (ZMod t) d} {u : Negacyclic ℤ d} (htq : (t : ZMod q) = 0)
+    (hph : ph = castPoly u) (hu : castPoly (q := t) u = m) :
+    ∃ e' : Negacyclic ℤ d,
+      ph = castPoly (centerLiftPoly m + (t : ℤ) • e') ∧ ∀ l, |e'.coeffs l| ≤ (B : ℤ) := by
+  refine ⟨0, ?_, fun _ => by simp⟩
+  rw [hph, smul_zero, add_zero]
+  ext i
+  have hm : (u.coeffs i : ZMod t) = (centerLiftPoly m).coeffs i := by
+    have := congrFun (congrArg Negacyclic.coeffs (hu.trans (castPoly_centerLiftPoly m).symm)) i
+    simpa only [Negacyclic.coeffs_mapPoly, Int.coe_castRingHom] using this
+  obtain ⟨k, hk⟩ := (ZMod.intCast_zmod_eq_zero_iff_dvd (u.coeffs i - (centerLiftPoly m).coeffs i)
+    t).mp (by
+      push_cast
+      exact sub_eq_zero.mpr hm)
+  have hsub : ((u.coeffs i - (centerLiftPoly m).coeffs i : ℤ) : ZMod q) = 0 := by
+    rw [hk, Int.cast_mul, Int.cast_natCast, htq, zero_mul]
+  simpa only [Negacyclic.coeffs_mapPoly, Int.coe_castRingHom] using
+    sub_eq_zero.mp (by
+      push_cast at hsub
+      exact hsub)
+
+private theorem abs_carry_le_one {t B : ℕ} [NeZero t] {x : ℤ}
+    (hx : |x| ≤ ((B + t / 2) / t : ℕ)) (hB : B ≤ 2 * (t / 2)) : |x| ≤ 1 :=
+  hx.trans (by
+    have ht := NeZero.pos t
+    exact_mod_cast Nat.lt_succ_iff.mp (Nat.div_lt_of_lt_mul (show B + t / 2 < t * 2 by omega)))
+
+private theorem phase_scaled_err_of_lin {d t q B₀ B : ℕ} {ph : Negacyclic (ZMod q) d}
+    {m : Negacyclic (ZMod t) d} {u e : Negacyclic ℤ d}
+    (hph : ph = castPoly (u + (t : ℤ) • e)) (hu : castPoly (q := t) u = m)
+    (hub : ∀ [NeZero t], ∀ l, |u.coeffs l| ≤ (B₀ : ℤ)) (hB₀ : B₀ ≤ 2 * (t / 2))
+    (he : (t : ZMod q) ≠ 0 → ∀ l, |e.coeffs l| ≤ (B : ℤ)) :
+    ∃ e' : Negacyclic ℤ d,
+      ph = castPoly (centerLiftPoly m + (t : ℤ) • e') ∧ ∀ l, |e'.coeffs l| ≤ (B + 1 : ℕ) := by
+  by_cases htq : (t : ZMod q) = 0
+  · exact phase_scaled_err_of_cast_eq_zero htq
+      (by rw [hph, map_add, castPoly_zsmul_eq_zero_of_cast_eq_zero htq, add_zero]) hu
+  · have : NeZero t := ⟨fun ht => htq (by simp [ht])⟩
+    obtain ⟨w, hw, hwb⟩ := bgv_exists_scaled_err u m hu hub
+    refine ⟨e + w, ?_, fun l => ?_⟩
+    · rw [hph, hw, smul_add]
+      exact congrArg castPoly (by abel)
+    · simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add, Nat.cast_one] using
+        (abs_add_le _ _).trans (add_le_add (he htq l) (abs_carry_le_one (hwb l) hB₀))
+
+/-- Homomorphic negation preserves the `t`-scaled error form `centerLiftPoly m + t • e`, increasing
+the `ℓ_∞` error bound by at most `1` from re-centering modulo `t`. Error bounds are required only
+when `(t : ZMod q) ≠ 0`. -/
+theorem phase_neg_scaled_err_le {d t q B : ℕ}
+    (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d)
+    (e : Negacyclic ℤ d) (hph : ct.phase s = castPoly (centerLiftPoly m + (t : ℤ) • e))
+    (he : (t : ZMod q) ≠ 0 → ∀ l, |e.coeffs l| ≤ (B : ℤ)) :
+    ∃ e' : Negacyclic ℤ d,
+      ((-1 : ZMod q) • ct).phase s = castPoly (centerLiftPoly (-m) + (t : ℤ) • e') ∧
+      ∀ l, |e'.coeffs l| ≤ (B + 1 : ℕ) :=
+  phase_scaled_err_of_lin (u := -centerLiftPoly m) (e := -e) (B₀ := t / 2)
+    (by rw [Ciphertext.phase_smul, hph, neg_one_smul, ← map_neg, neg_add, smul_neg])
+    (by rw [map_neg, castPoly_centerLiftPoly])
+    (fun l => by simpa only [Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg] using
+      abs_centerLiftPoly_le m l) (by omega)
+    (fun htq l => by simpa only [Negacyclic.coeffs_neg, Pi.neg_apply, abs_neg] using he htq l)
+
+/-- Homomorphic addition preserves the `t`-scaled error form `centerLiftPoly m + t • e`, adding
+the `ℓ_∞` error bounds plus at most `1` carry from re-centering modulo `t`. Error bounds are
+required only when `(t : ZMod q) ≠ 0`. -/
+theorem phase_add_scaled_err_le {d t q B₁ B₂ : ℕ}
+    (s : Negacyclic (ZMod q) d) (c₁ c₂ : Ciphertext d q) (m₁ m₂ : Negacyclic (ZMod t) d)
+    (e₁ e₂ : Negacyclic ℤ d)
+    (hp₁ : c₁.phase s = castPoly (centerLiftPoly m₁ + (t : ℤ) • e₁))
+    (hp₂ : c₂.phase s = castPoly (centerLiftPoly m₂ + (t : ℤ) • e₂))
+    (he₁ : (t : ZMod q) ≠ 0 → ∀ l, |e₁.coeffs l| ≤ (B₁ : ℤ))
+    (he₂ : (t : ZMod q) ≠ 0 → ∀ l, |e₂.coeffs l| ≤ (B₂ : ℤ)) :
+    ∃ e' : Negacyclic ℤ d,
+      (c₁ + c₂).phase s = castPoly (centerLiftPoly (m₁ + m₂) + (t : ℤ) • e') ∧
+      ∀ l, |e'.coeffs l| ≤ (B₁ + B₂ + 1 : ℕ) :=
+  phase_scaled_err_of_lin (u := centerLiftPoly m₁ + centerLiftPoly m₂) (e := e₁ + e₂)
+    (B₀ := 2 * (t / 2))
+    (by rw [Ciphertext.phase_add, hp₁, hp₂, ← map_add, add_add_add_comm, smul_add])
+    (by rw [map_add, castPoly_centerLiftPoly, castPoly_centerLiftPoly])
+    (fun l => by simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_mul, Nat.cast_ofNat,
+      two_mul, Nat.cast_add] using
+      (abs_add_le _ _).trans (add_le_add (abs_centerLiftPoly_le m₁ l) (abs_centerLiftPoly_le m₂ l)))
+    le_rfl (fun htq l => by simpa only [Negacyclic.coeffs_add, Pi.add_apply, Nat.cast_add] using
+      (abs_add_le _ _).trans (add_le_add (he₁ htq l) (he₂ htq l)))
+
+/-- Homomorphic subtraction preserves the `t`-scaled error form `centerLiftPoly m + t • e`, adding
+the `ℓ_∞` error bounds plus at most `1` carry from re-centering modulo `t`. Error bounds are
+required only when `(t : ZMod q) ≠ 0`. -/
+theorem phase_sub_scaled_err_le {d t q B₁ B₂ : ℕ}
+    (s : Negacyclic (ZMod q) d) (c₁ c₂ : Ciphertext d q) (m₁ m₂ : Negacyclic (ZMod t) d)
+    (e₁ e₂ : Negacyclic ℤ d)
+    (hp₁ : c₁.phase s = castPoly (centerLiftPoly m₁ + (t : ℤ) • e₁))
+    (hp₂ : c₂.phase s = castPoly (centerLiftPoly m₂ + (t : ℤ) • e₂))
+    (he₁ : (t : ZMod q) ≠ 0 → ∀ l, |e₁.coeffs l| ≤ (B₁ : ℤ))
+    (he₂ : (t : ZMod q) ≠ 0 → ∀ l, |e₂.coeffs l| ≤ (B₂ : ℤ)) :
+    ∃ e' : Negacyclic ℤ d,
+      (c₁ - c₂).phase s = castPoly (centerLiftPoly (m₁ - m₂) + (t : ℤ) • e') ∧
+      ∀ l, |e'.coeffs l| ≤ (B₁ + B₂ + 1 : ℕ) :=
+  phase_scaled_err_of_lin (u := centerLiftPoly m₁ - centerLiftPoly m₂) (e := e₁ - e₂)
+    (B₀ := 2 * (t / 2))
+    (by rw [Ciphertext.phase_sub, hp₁, hp₂, ← map_sub, add_sub_add_comm, smul_sub])
+    (by rw [map_sub, castPoly_centerLiftPoly, castPoly_centerLiftPoly])
+    (fun l => by simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_mul, Nat.cast_ofNat,
+      two_mul, Nat.cast_add] using
+      (abs_sub _ _).trans (add_le_add (abs_centerLiftPoly_le m₁ l) (abs_centerLiftPoly_le m₂ l)))
+    le_rfl fun htq l => by
+      have h := (abs_sub (e₁.coeffs l) (e₂.coeffs l)).trans (add_le_add (he₁ htq l) (he₂ htq l))
+      simpa only [Negacyclic.coeffs_sub, Pi.sub_apply, Nat.cast_add] using h
+
 private theorem ksNoise_bound_comm {x : ℤ} {t ℓ d b B_ksk : ℕ}
     (hx : x ≤ ℓ * d * (2 ^ b - 1 : ℕ) * (t * B_ksk : ℕ)) :
     x ≤ (t * ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) := by
@@ -324,6 +443,78 @@ theorem mul_correct {d t q : ℕ} [NeZero q] (b ℓ B_ksk B₁ B₂ : ℕ)
   let ⟨hph, hmod, hbd⟩ := mul_phase_and_noise_le b ℓ B_ksk B₁ B₂ hq s rlk e_int
     hrlk he ct₁ ct₂ v₁ v₂ m₁ m₂ hph₁ hph₂ hm₁ hm₂ hv₁ hv₂
   decrypt_of_phase s _ _ _ hph hmod fun i => two_mul_abs_lt_of_le (hbd i) hdec
+
+/-- Relinearized homomorphic multiplication preserves the `t`-scaled error form
+`centerLiftPoly m + t • e`, bounding the `ℓ_∞` error by the centered-product carry, cross terms,
+quadratic error term, and relinearization error. Error bounds are required only when
+`(t : ZMod q) ≠ 0`. -/
+theorem phase_mul_scaled_err_le {d t q b ℓ B_ksk B₁ B₂ : ℕ} [NeZero q]
+    (hq : q ≤ 2 ^ (ℓ * b)) (s : Negacyclic (ZMod q) d) (rlk : KeySwitchKey d q ℓ)
+    (e_rlk : Fin ℓ → Negacyclic ℤ d)
+    (hrlk : IsKSK b s (s ^ 2) rlk fun j => (t : ℤ) • e_rlk j)
+    (herlk : (t : ZMod q) ≠ 0 → ∀ j l, |(e_rlk j).coeffs l| ≤ (B_ksk : ℤ))
+    (c₁ c₂ : Ciphertext d q) (m₁ m₂ : Negacyclic (ZMod t) d) (e₁ e₂ : Negacyclic ℤ d)
+    (hp₁ : c₁.phase s = castPoly (centerLiftPoly m₁ + (t : ℤ) • e₁))
+    (hp₂ : c₂.phase s = castPoly (centerLiftPoly m₂ + (t : ℤ) • e₂))
+    (he₁ : (t : ZMod q) ≠ 0 → ∀ l, |e₁.coeffs l| ≤ (B₁ : ℤ))
+    (he₂ : (t : ZMod q) ≠ 0 → ∀ l, |e₂.coeffs l| ≤ (B₂ : ℤ)) :
+    ∃ e' : Negacyclic ℤ d,
+      (mulRelin b ℓ rlk c₁ c₂).phase s = castPoly (centerLiftPoly (m₁ * m₂) + (t : ℤ) • e') ∧
+      ∀ l, |e'.coeffs l| ≤ ((d * (t / 2) + 1) / 2 + d * (t / 2) * (B₁ + B₂) +
+        t * d * B₁ * B₂ + ℓ * d * (2 ^ b - 1) * B_ksk : ℕ) := by
+  by_cases htq : (t : ZMod q) = 0
+  · obtain ⟨hks_ph, _⟩ := relin_phase_and_noise_le b ℓ 0 hq s rlk (fun _ => 0)
+      (fun j => by
+        simpa only [castPoly_zsmul_eq_zero_of_cast_eq_zero htq, map_zero] using hrlk j)
+      (fun _ _ => by simp) (tensorMul c₁ c₂)
+    exact phase_scaled_err_of_cast_eq_zero htq
+      (by
+        simpa only [mulRelin, phase_tensorMul, hp₁, hp₂, map_add,
+          castPoly_zsmul_eq_zero_of_cast_eq_zero htq, add_zero, ← map_mul,
+          show (polyDecomp b ℓ (tensorMul c₁ c₂).c2 ⬝ᵥ fun _ => (0 : Negacyclic ℤ d)) = 0 by simp,
+          map_zero] using hks_ph)
+      (by rw [map_mul, castPoly_centerLiftPoly, castPoly_centerLiftPoly])
+  have : NeZero t := ⟨fun ht => htq (by simp [ht])⟩
+  obtain ⟨hph, _, _⟩ := mulRelin_phase_and_ksNoise_le b ℓ B_ksk hq s rlk e_rlk hrlk (herlk htq)
+    c₁ c₂ (centerLiftPoly m₁ + (t : ℤ) • e₁) (centerLiftPoly m₂ + (t : ℤ) • e₂) m₁ m₂ hp₁ hp₂
+    (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
+    (by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero])
+  obtain ⟨w, hw, hwb⟩ := bgv_exists_scaled_err (centerLiftPoly m₁ * centerLiftPoly m₂) (m₁ * m₂)
+    (by rw [map_mul, castPoly_centerLiftPoly, castPoly_centerLiftPoly])
+    (B_out := d * (t / 2) * (t / 2)) fun l => by
+      simpa only [Negacyclic.coeffs_mul, Nat.cast_mul, mul_assoc] using
+        abs_negacyclicMul_le (abs_centerLiftPoly_le m₁) (abs_centerLiftPoly_le m₂) l
+  refine ⟨w + centerLiftPoly m₁ * e₂ + centerLiftPoly m₂ * e₁ + (t : ℤ) • (e₁ * e₂) +
+      polyDecomp b ℓ (c₁.mask * c₂.mask) ⬝ᵥ e_rlk, by
+    rw [hph]
+    refine congrArg castPoly ?_
+    simp only [mul_add, add_mul, smul_add, smul_mul_assoc, mul_smul_comm, smul_smul, hw,
+      mul_comm e₁ (centerLiftPoly m₂), add_assoc]
+    rw [add_left_comm ((t : ℤ) • (centerLiftPoly m₂ * e₁))], fun l => ?_⟩
+  have hq_nat : (d * (t / 2) * (t / 2) + t / 2) / t ≤ (d * (t / 2) + 1) / 2 := by
+    refine (Nat.le_div_iff_mul_le (by decide)).mpr (Nat.le_of_mul_le_mul_left ?_ (NeZero.pos t))
+    calc t * ((d * (t / 2) * (t / 2) + t / 2) / t * 2)
+        = t * ((d * (t / 2) * (t / 2) + t / 2) / t) * 2 := by ring
+      _ ≤ (d * (t / 2) * (t / 2) + t / 2) * 2 := Nat.mul_le_mul_right 2 (Nat.mul_div_le _ t)
+      _ = (d * (t / 2) + 1) * (2 * (t / 2)) := by ring
+      _ ≤ (d * (t / 2) + 1) * t := Nat.mul_le_mul_left _ (by omega)
+      _ = t * (d * (t / 2) + 1) := by ring
+  have hmul_bd {B₁' B₂' : ℕ} {p₁ p₂ : Negacyclic ℤ d}
+      (hp₁' : ∀ i, |p₁.coeffs i| ≤ (B₁' : ℤ)) (hp₂' : ∀ i, |p₂.coeffs i| ≤ (B₂' : ℤ)) (i : Fin d) :
+      |(p₁ * p₂).coeffs i| ≤ (d * B₁' * B₂' : ℕ) := by
+    simpa only [Negacyclic.coeffs_mul, Nat.cast_mul, mul_assoc] using
+      abs_negacyclicMul_le hp₁' hp₂' i
+  have hw_bd := (hwb l).trans (Nat.cast_le.mpr hq_nat)
+  have hsum := (abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add
+    ((abs_add_le _ _).trans (add_le_add ((abs_add_le _ _).trans (add_le_add hw_bd
+      (hmul_bd (abs_centerLiftPoly_le m₁) (he₂ htq) l)))
+      (hmul_bd (abs_centerLiftPoly_le m₂) (he₁ htq) l)))
+    (abs_natSmul_coeffs_le (t := t) (hmul_bd (he₁ htq) (he₂ htq)) l)))
+    (abs_dotProduct_le (abs_polyDecomp_le b ℓ (c₁.mask * c₂.mask)) (herlk htq) l))
+  simp only [Negacyclic.coeffs_add, Pi.add_apply] at hsum ⊢
+  exact hsum.trans_eq <| by
+    push_cast
+    ring
 
 /-- Exact phase and sharp `ℓ_∞` noise bound for `automorphKeySwitch` under a `t`-scaled
 automorphism key-switching key. -/

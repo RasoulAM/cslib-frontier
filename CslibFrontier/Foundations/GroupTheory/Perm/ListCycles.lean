@@ -192,7 +192,7 @@ namespace Cslib.ForMathlib.Equiv.Perm
 
 open _root_.Equiv _root_.Equiv.Perm
 
-variable {α β : Type*} [Finite α] [Finite β]
+variable {α β : Type*}
 
 /-- The full orbit relation of a disjoint-sum permutation is the original relation in each
 summand, with no orbit joining the two sides. -/

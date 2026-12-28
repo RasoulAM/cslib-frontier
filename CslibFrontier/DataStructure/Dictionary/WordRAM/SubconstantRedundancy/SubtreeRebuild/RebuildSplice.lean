@@ -709,13 +709,9 @@ theorem rebuild_lvl1_full_splice {w padCard opMode c1 : ℕ}
     (hwait_u : ∀ j (h2 : 2 ≤ j) (hjd : j ≤ (canonicalSchedule h).depth)
         (v : Fin ((canonicalSchedule h).numNodes j)),
       (canonicalSchedule h).InSubtree 1 u₁ j v →
-      (st_u.nodeWait j h2 hjd v).dom =
-        ((g_new.activeAt ((canonicalSchedule h).paddedDom d') j hjd v).filter
-          fun x => sl_u x < j).image (g_new.idAt j (Nat.one_le_of_lt h2) hjd) ∧
-      (∀ x ∈ g_new.activeAt ((canonicalSchedule h).paddedDom d') j hjd v, sl_u x < j →
-        (st_u.nodeWait j h2 hjd v).lookup (g_new.idAt j (Nat.one_le_of_lt h2) hjd x) =
-          some (g_new.idAt (j - 1) (Nat.le_sub_of_add_le h2) ((Nat.sub_le _ _).trans hjd) x)) ∧
-      (st_u.nodeWait j h2 hjd v).entries.map (fun p => (p.1.val, p.2.val)) =
+      RebuildWaitSem g_new ((canonicalSchedule h).paddedDom d') sl_u h2 hjd v
+        (st_u.nodeWait j h2 hjd v) ∧
+      waitEntriesOf (canonicalSchedule h) st_u j v.val =
         canonSubtreeWaitEntries (canonicalSchedule h) g_new ((canonicalSchedule h).paddedDom d')
           1 (Nat.one_le_of_lt (canonicalSchedule h).two_le_depth) u₁ j v.val) :
     RebuildSpliceOut h w padCard 1 opMode le_rfl
@@ -745,9 +741,8 @@ theorem rebuild_lvl1_full_splice {w padCard opMode c1 : ℕ}
   have hmod_w := (hpre_mod.mono (preRebuildFp_sub_rootSubtreeWriteFp h u₁) Set.Subset.rfl).trans
     (hreb_mod.mono (rebuildFp_sub_rootSubtreeWriteFp h u₁ opMode) Set.Subset.rfl)
   refine ⟨rebuildSpliceState le_rfl u₁ st (rbpLvl1Parts st_u u₁), _, hsd_eq, rfl, ?_,
-    rbp_lvl1_wf hsd_eq hsd hgood' hpre0 hsl_bd hsem_u hfull_u (fun j h2 hjd v hin =>
-      let ⟨a, c, _⟩ := hwait_u j h2 hjd v hin
-      ⟨a, c⟩),
+    rbp_lvl1_wf hsd_eq hsd hgood' hpre0 hsl_bd hsem_u hfull_u
+      (fun j h2 hjd v hin => (hwait_u j h2 hjd v hin).1),
     rebuildSpliceState_wait le_rfl h1d hsd_eq hkey
       (ite_eq_right (show ¬ (opMode = 2 ∧ 2 ≤ 1) from fun hc => absurd hc.2 (by decide))).symm
       (fun j h2 hlt v hin => ?_) (fun v hin => ?_)
@@ -768,10 +763,10 @@ theorem rebuild_lvl1_full_splice {w padCard opMode c1 : ℕ}
     dsimp only [rebuildSpliceState]
     rw [ite_eq_left (P.ancestorAt_refl u₁).symm]
     exact hru'.rootNode
-  · obtain ⟨_, _, e⟩ := hwait_u j h2 hlt.le v hin
-    rwa [st_u.nodeWait_inner h2 hlt hlt.le] at e
-  · obtain ⟨_, _, e⟩ := hwait_u P.depth P.two_le_depth le_rfl v hin
-    rwa [st_u.nodeWait_depth] at e
+  · obtain ⟨_, e⟩ := hwait_u j h2 hlt.le v hin
+    rwa [waitEntriesOf_eq st_u h2 hlt.le v, st_u.nodeWait_inner h2 hlt hlt.le] at e
+  · obtain ⟨_, e⟩ := hwait_u P.depth P.two_le_depth le_rfl v hin
+    rwa [waitEntriesOf_eq st_u P.two_le_depth le_rfl v, st_u.nodeWait_depth] at e
 
 end Lvl1
 

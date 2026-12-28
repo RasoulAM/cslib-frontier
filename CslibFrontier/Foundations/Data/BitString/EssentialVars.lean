@@ -36,8 +36,9 @@ exactly `S` (`essVars_parityOn`).
 ## Main results
 
 * `Cslib.BitString.mem_essVars_iff`: membership characterization of essential variables.
-* `Cslib.BitString.eq_of_agree_on_essVars`, `Cslib.BitString.dependsOn_essVars`: `f` depends
-  only on its essential variables.
+* `Cslib.BitString.eq_of_agree_on_essVars`, `Cslib.BitString.dependsOn_essVars`,
+  `Cslib.BitString.essVars_subset_of_dependsOn`: `f` depends only on its essential variables, and
+  any variable set determining `f` contains `essVars f`.
 * `Cslib.BitString.eq_const_of_essVars_eq_empty`: functions with no essential variables are
   constant.
 * `Cslib.BitString.essVars_cofactor_subset`: restricting coordinate `k` removes `k` from
@@ -112,6 +113,17 @@ theorem eq_of_agree_on_essVars (f : (ι → Bool) → Bool) {x y : ι → Bool}
 /-- `f` depends only on its essential variable set `essVars f`. -/
 theorem dependsOn_essVars (f : (ι → Bool) → Bool) : DependsOn f (essVars f : Set ι) :=
   fun _ _ h => eq_of_agree_on_essVars f fun j hj => h j hj
+
+/-- If `f` agrees on any two inputs matching on `S`, then all essential variables of `f` lie in
+`S`. -/
+theorem essVars_subset_of_dependsOn {f : (ι → Bool) → Bool} {S : Finset ι}
+    (hdep : ∀ u v : ι → Bool, (∀ i ∈ S, u i = v i) → f u = f v) :
+    essVars f ⊆ S := by
+  intro j hj
+  by_contra hjS
+  obtain ⟨x, hx⟩ := (mem_essVars_iff f j).1 hj
+  exact hx (hdep x (update x j (!x j)) fun i hi => by
+    simp [show i ≠ j from fun h => hjS (h ▸ hi)])
 
 /-- A Boolean function with no essential variables is constant (`false` or `true`). -/
 theorem eq_const_of_essVars_eq_empty (f : (ι → Bool) → Bool) (he : essVars f = ∅) :

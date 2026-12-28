@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Algorithms.Lean.GomoryHu.Construction
+import CslibFrontier.Algorithms.Lean.GomoryHu.OddCut
 import CslibFrontier.Algorithms.WordRAM.GomoryHu
 
 /-!
@@ -25,7 +26,8 @@ set_option linter.privateModule false
 namespace CslibFrontierTests.GomoryHu
 
 open Cslib.WeightedCut Cslib.Algorithms.Lean.GomoryHu
-open Cslib.ForMathlib.SimpleGraph (edgeSide edgeSide_eq_of_forall_adj)
+open Cslib.ForMathlib.SimpleGraph
+  (edgeSide edgeSide_eq_of_forall_adj mem_edgeSide_self notMem_edgeSide_of_isAcyclic)
 
 /-- The weighted graph on `Fin 4` with edges `01:4`, `12:2`, `23:3`, `02:1`, `13:1`. -/
 private def W : Fin 4 → Fin 4 → ℕ := fun u v =>
@@ -168,6 +170,74 @@ example : ¬ IsGomoryHuTree (cutWeight W') (SimpleGraph.pathGraph 4) := by
   decide
 
 /-! ### Edge cases -/
+
+/-- The graph on three vertices whose only edge is `01` of weight one. -/
+private def terminalEdgeWeights : Fin 3 → Fin 3 → ℕ := fun u v =>
+  match u.val, v.val with
+  | 0, 1 => 1
+  | 1, 0 => 1
+  | _, _ => 0
+
+/-- With terminals `0` and `1`, the singleton cut `{0}` bounds the minimum odd-terminal side. -/
+example :
+    let U : Finset (Fin 3) := {0, 1}
+    ∃ (T : SimpleGraph (Fin 3)) (d : T.Dart),
+      IsGomoryHuTree (cutWeight terminalEdgeWeights) T ∧
+      Odd (edgeSide T d.fst d.snd ∩ U).card ∧
+      cutWeight terminalEdgeWeights (edgeSide T d.fst d.snd) ≤ 1 := by
+  dsimp only
+  have hW : IsMultigraph terminalEdgeWeights := by
+    unfold IsMultigraph
+    decide
+  obtain ⟨T, hT⟩ := exists_isGomoryHuTree_cutWeight hW
+  obtain ⟨d, hodd, hmin⟩ := hT.exists_min_odd_edgeSide (U := {0, 1}) (by decide) (by decide)
+  have hsingleton := hmin {0} (by decide)
+  have hweight : cutWeight terminalEdgeWeights {0} = 1 := by decide
+  rw [hweight] at hsingleton
+  exact ⟨T, d, hT, hodd, hsingleton⟩
+
+/-- Evenness alone is insufficient because the empty terminal set admits no odd-terminal cut. -/
+example : ¬ ∃ X : Finset (Fin 3), Odd (X ∩ (∅ : Finset (Fin 3))).card := by
+  simp
+
+/-- The singleton cuts `{0}` and `{1}` have costs zero and one, respectively. -/
+private def asymmetricCutCost (X : Finset (Fin 2)) : ℕ := if 0 ∈ X then 0 else 1
+
+/-- With both vertices as terminals, the minimum odd side uses the dart from `0` to `1`. -/
+example : ∃ d : (SimpleGraph.pathGraph 2).Dart,
+    d.fst = 0 ∧ d.snd = 1 ∧
+      Odd (edgeSide (SimpleGraph.pathGraph 2) d.fst d.snd ∩ Finset.univ).card ∧
+      asymmetricCutCost (edgeSide (SimpleGraph.pathGraph 2) d.fst d.snd) = 0 := by
+  have htree := SimpleGraph.isTree_pathGraph_add_one 1
+  have endpoints : ∀ u v : Fin 2, u ≠ v → ∀ x, x = u ∨ x = v := by decide
+  have separating_eq {u v : Fin 2} (hne : u ≠ v) {X : Finset (Fin 2)}
+      (hu : u ∈ X) (hv : v ∉ X) : X = {u} := by
+    refine Finset.eq_singleton_iff_unique_mem.mpr ⟨hu, fun x hx => ?_⟩
+    rcases endpoints u v hne x with h | rfl
+    · exact h
+    · exact (hv hx).elim
+  have side_eq {u v : Fin 2} (huv : (SimpleGraph.pathGraph 2).Adj u v) :
+      edgeSide (SimpleGraph.pathGraph 2) u v = {u} :=
+    separating_eq huv.ne (mem_edgeSide_self u v) (notMem_edgeSide_of_isAcyclic htree.isAcyclic huv)
+  have hT : IsGomoryHuTree asymmetricCutCost (SimpleGraph.pathGraph 2) := by
+    refine ⟨htree, fun u v huv => ?_⟩
+    rw [side_eq huv]
+    refine ⟨Finset.mem_singleton_self _, ?_, ?_⟩
+    · simpa only [Finset.mem_singleton] using huv.ne.symm
+    · intro X hu hv
+      rw [separating_eq huv.ne hu hv]
+  obtain ⟨d, hodd, hmin⟩ := hT.exists_min_odd_edgeSide (U := Finset.univ) (by decide) (by decide)
+  have hcheap : asymmetricCutCost {0} = 0 := by decide
+  have hbound := hmin {0} (by decide)
+  rw [hcheap] at hbound
+  have hzero := Nat.le_zero.mp hbound
+  have hfst : d.fst = 0 := by
+    by_contra hne
+    simp [side_eq d.adj, asymmetricCutCost, Ne.symm hne] at hzero
+  refine ⟨d, hfst, ?_, hodd, hzero⟩
+  rcases endpoints 0 1 (by decide) d.snd with h | h
+  · exact (d.adj.ne (hfst.trans h.symm)).elim
+  · exact h
 
 /-- The abstract theorem with values in `ℤ` rather than `ℕ`: the integer cut function of `W` is
 symmetric and submodular, so it has a Gomory–Hu tree. -/

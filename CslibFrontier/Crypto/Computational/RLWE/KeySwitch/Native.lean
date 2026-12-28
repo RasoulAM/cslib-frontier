@@ -1,0 +1,722 @@
+/-
+Copyright (c) 2026 Google LLC. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Rasoul Akhavan Mahdavi
+-/
+
+module
+-- upstream: candidate
+
+public import CslibFrontier.Crypto.Computational.RLWE.Automorphism.Native
+public import CslibFrontier.Crypto.Computational.RLWE.RGSW
+public import CslibFrontier.Crypto.Computational.RLWE.Tensor
+import CslibFrontier.Tactic.RealizePPT
+
+/-!
+# Native Residue Arithmetic for RLWE Key-Switching, Relinearization, and RGSW
+
+Provides full-input polynomial-time native `List ℕ` realizations and uniform
+`Turing.MultiTapeTM.ComputableInPolyTime` witnesses for the deterministic RLWE key-switching and
+RGSW operations over `Negacyclic (ZMod q) d`:
+
+1. **Residue representations** (`encCtResidues`, `encQuadCtResidues`, `encKeySwitchKeyResidues`,
+   `encRGSWResidues`, `ctResidues`, `quadCtResidues`, `kskResidues`, `rgswResidues`):
+   pair- and list-framed binary residue encodings for RLWE ciphertexts, quadratic ciphertexts,
+   key-switching keys, and RGSW ciphertexts.
+2. **Base-`2^b` gadget decomposition** (`polyDecompResidues`):
+   exact realization of `fun j => castPoly (polyDecomp b ℓ a j)` with unary degree `d` and gadget
+   length `ℓ`, and binary modulus `q` and digit bit-width `b` (capping the mask exponent at
+   `min v.size b` so no unary encoding of `b` is required).
+3. **Ciphertext arithmetic, key-switching, relinearization, and automorphisms**
+   (`ctAddResidues`, `ctSubResidues`, `ctNegResidues`, `ctMulConstResidues`, `keySwitchResidues`,
+   `ctTensorResidues`, `relinResidues`, `mulRelinResidues`, `automorphKeySwitchResidues`).
+   Key-switching caps the decomposition length at `min ksk.length ℓ` so `ℓ` is binary (`encNat`),
+   and automorphism key-switching reduces `k` modulo `2 * d` (returning `0` when `d = 0`) so `k`
+   is binary (`encNat`).
+4. **RGSW external product and CMux** (`rgswExternalProductResidues`, `rgswCMuxResidues`),
+   capping the mask and body decomposition lengths at `min C.1.length ℓ` and `min C.2.length ℓ` so
+   `ℓ` is binary (`encNat`).
+
+## Scope
+
+This module supplies native residue-list representation arithmetic and uniform polynomial-time
+Turing machine certificates for `polyDecomp`, `Ciphertext` operations, `keySwitch`, `tensorMul`,
+`relin`, `mulRelin`, `automorphKeySwitch`, `rgswExternalProduct`, and `rgswCMux`.
+Rounded rescaling (such as BFV integer multiplication/rescaling), sampling, and hardness or
+security claims belong to separate modules.
+
+No `CslibFrontierResults/` entry is claimed.
+
+## Main definitions
+
+* `Cslib.Crypto.RLWE.encCtResidues`, `Cslib.Crypto.RLWE.encQuadCtResidues`,
+  `Cslib.Crypto.RLWE.encKeySwitchKeyResidues`, `Cslib.Crypto.RLWE.encRGSWResidues`:
+  framed binary residue encodings for ciphertexts, quadratic ciphertexts, key-switching keys, and
+  RGSW ciphertexts.
+* `Cslib.Crypto.RLWE.ctResidues`, `Cslib.Crypto.RLWE.quadCtResidues`,
+  `Cslib.Crypto.RLWE.kskResidues`, `Cslib.Crypto.RLWE.rgswResidues`:
+  canonical residue-list projections of the algebraic records.
+* `Cslib.Crypto.RLWE.polyDecompResidues`: native base-`2^b` gadget decomposition modulo `q`.
+* `Cslib.Crypto.RLWE.ctAddResidues`, `Cslib.Crypto.RLWE.ctSubResidues`,
+  `Cslib.Crypto.RLWE.ctNegResidues`, `Cslib.Crypto.RLWE.ctMulConstResidues`:
+  native RLWE ciphertext arithmetic.
+* `Cslib.Crypto.RLWE.keySwitchResidues`, `Cslib.Crypto.RLWE.ctTensorResidues`,
+  `Cslib.Crypto.RLWE.relinResidues`, `Cslib.Crypto.RLWE.mulRelinResidues`,
+  `Cslib.Crypto.RLWE.automorphKeySwitchResidues`:
+  native key-switching, tensoring, relinearization, and automorphism key-switching.
+* `Cslib.Crypto.RLWE.rgswExternalProductResidues`, `Cslib.Crypto.RLWE.rgswCMuxResidues`:
+  native RGSW external product and homomorphic CMux.
+
+## Main results
+
+* `Cslib.Crypto.RLWE.polyDecompResidues_eq`, `Cslib.Crypto.RLWE.ctAddResidues_eq`,
+  `Cslib.Crypto.RLWE.ctSubResidues_eq`, `Cslib.Crypto.RLWE.ctNegResidues_eq`,
+  `Cslib.Crypto.RLWE.ctMulConstResidues_eq`, `Cslib.Crypto.RLWE.keySwitchResidues_eq`,
+  `Cslib.Crypto.RLWE.ctTensorResidues_eq`, `Cslib.Crypto.RLWE.relinResidues_eq`,
+  `Cslib.Crypto.RLWE.mulRelinResidues_eq`, `Cslib.Crypto.RLWE.automorphKeySwitchResidues_eq`,
+  `Cslib.Crypto.RLWE.rgswExternalProductResidues_eq`, `Cslib.Crypto.RLWE.rgswCMuxResidues_eq`:
+  exact agreement with the corresponding algebraic operations on canonical residue projections.
+* `Cslib.Crypto.RLWE.computableInPolyTime_polyDecompResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_ctAddResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_ctSubResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_ctNegResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_ctMulConstResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_keySwitchResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_ctTensorResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_relinResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_mulRelinResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_automorphKeySwitchResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_rgswExternalProductResidues`,
+  `Cslib.Crypto.RLWE.computableInPolyTime_rgswCMuxResidues`:
+  uniform polynomial-time Turing machine witnesses.
+
+## References
+
+Background references only.
+
+* [Z. Brakerski, C. Gentry, and V. Vaikuntanathan, *(Leveled) Fully Homomorphic Encryption without
+  Bootstrapping*][BrakerskiGentryVaikuntanathan2014], ITCS 2012 / ACM TOCT 6(3), 1–36, 2014.
+* [I. Chillotti, N. Gama, M. Georgieva, and M. Izabachène, *Faster Fully Homomorphic Encryption:
+  Bootstrapping in Less Than 0.1 Seconds*][ChillottiGamaGeorgievaIzabachene2016],
+  ASIACRYPT 2016, LNCS 10031, 3–33, 2016.
+* [C. Gentry, S. Halevi, and N. P. Smart, *Fully Homomorphic Encryption with Polylog
+  Overhead*][GentryHaleviSmart2012], EUROCRYPT 2012, LNCS 7237, 465–482, 2012.
+* [C. Gentry, S. Halevi, and N. P. Smart, *Homomorphic Evaluation of the AES
+  Circuit*][GentryHaleviSmart2012b], CRYPTO 2012, LNCS 7417, 850–867, 2012.
+* [C. Gentry, A. Sahai, and B. Waters, *Homomorphic Encryption from Learning with Errors:
+  Conceptually-Simpler, Asymptotically-Faster, Attribute-Based*][GentrySahaiWaters2013],
+  CRYPTO 2013, LNCS 8042, 75–92, 2013.
+-/
+
+public section
+
+namespace Cslib.Crypto.RLWE
+
+open Cslib Cslib.Crypto Turing.MultiTapeTM
+
+/-! ### Residue-List Encodings and Projections -/
+
+/-- Encoding of an RLWE ciphertext residue pair `(mask, body)`: `encProd` framing two
+`encList encNat` coefficient lists with each residue in binary (`encNat`). -/
+abbrev encCtResidues : (List ℕ × List ℕ) ↪ List Bool :=
+  encProd (encList encNat) (encList encNat)
+
+/-- Encoding of a degree-2 ciphertext residue triple `(c0, (c1, c2))`: right-nested `encProd`
+framing three `encList encNat` coefficient lists with each residue in binary (`encNat`). -/
+abbrev encQuadCtResidues : (List ℕ × List ℕ × List ℕ) ↪ List Bool :=
+  encProd (encList encNat) (encProd (encList encNat) (encList encNat))
+
+/-- Encoding of a key-switching key residue list: `encList` framing `encCtResidues` entries in
+gadget digit order, with each residue in binary (`encNat`). -/
+abbrev encKeySwitchKeyResidues : List (List ℕ × List ℕ) ↪ List Bool :=
+  encList encCtResidues
+
+/-- Encoding of an RGSW ciphertext residue pair `(maskPart, bodyPart)`: `encProd` framing two
+`encKeySwitchKeyResidues` lists, with each residue in binary (`encNat`). -/
+abbrev encRGSWResidues : (List (List ℕ × List ℕ) × List (List ℕ × List ℕ)) ↪ List Bool :=
+  encProd encKeySwitchKeyResidues encKeySwitchKeyResidues
+
+/-- Canonical residue-list pair `(mask, body)` of an RLWE ciphertext. -/
+@[expose] def ctResidues {d q : ℕ} (ct : Ciphertext d q) : List ℕ × List ℕ :=
+  (polyResidues ct.mask.coeffs, polyResidues ct.body.coeffs)
+
+/-- Canonical residue-list triple `(c0, (c1, c2))` of a degree-2 RLWE ciphertext. -/
+@[expose] def quadCtResidues {d q : ℕ} (qct : QuadCiphertext (ZMod q) d) :
+    List ℕ × List ℕ × List ℕ :=
+  (polyResidues qct.c0.coeffs, polyResidues qct.c1.coeffs, polyResidues qct.c2.coeffs)
+
+/-- Canonical residue-list vector of a base-`2^b` key-switching key, in gadget digit order. -/
+@[expose] def kskResidues {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) : List (List ℕ × List ℕ) :=
+  List.ofFn fun j => ctResidues (ksk.entries j)
+
+/-- Canonical residue-list pair `(maskPart, bodyPart)` of an RGSW ciphertext. -/
+@[expose] def rgswResidues {d q ℓ : ℕ} (C : RGSWCiphertext d q ℓ) :
+    List (List ℕ × List ℕ) × List (List ℕ × List ℕ) :=
+  (List.ofFn fun j => ctResidues (C.maskPart j), List.ofFn fun j => ctResidues (C.bodyPart j))
+
+/-! ### Native Residue-List Operations -/
+
+/-- Native base-`2^b` gadget decomposition modulo `q`, outputting `ℓ` residue lists of length
+`d`. Each entry computes `((v >>> (j * b)) % 2 ^ min v.size b) % q` on `v = p.getD i 0 % q`,
+which agrees with `((v / 2 ^ (j * b)) % 2 ^ b) % q` for all `v, b, q, j : ℕ` while keeping `b`
+in binary (`encNat`). -/
+@[expose] def polyDecompResidues (d q b ℓ : ℕ) (p : List ℕ) : List (List ℕ) :=
+  (List.range ℓ).map fun j =>
+    (List.range d).map fun i =>
+      let v := p.getD i 0 % q
+      ((v >>> (j * b)) % 2 ^ min v.size b) % q
+
+/-- Native componentwise RLWE ciphertext addition modulo `q`, truncating each component to the
+shorter input list. -/
+@[expose] def ctAddResidues (q : ℕ) (ct₁ ct₂ : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  (addResidues q ct₁.1 ct₂.1, addResidues q ct₁.2 ct₂.2)
+
+/-- Native componentwise RLWE ciphertext subtraction modulo `q`, truncating each component to the
+shorter input list. -/
+@[expose] def ctSubResidues (q : ℕ) (ct₁ ct₂ : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  (subResidues q ct₁.1 ct₂.1, subResidues q ct₁.2 ct₂.2)
+
+/-- Native componentwise RLWE ciphertext negation modulo `q`, producing length-`d` canonical
+residue lists. -/
+@[expose] def ctNegResidues (d q : ℕ) (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  (subResidues q (List.replicate d 0) (padResidues d q ct.1),
+   subResidues q (List.replicate d 0) (padResidues d q ct.2))
+
+/-- Native componentwise scaling of an RLWE ciphertext by a plaintext polynomial `c` modulo `q`. -/
+@[expose] def ctMulConstResidues (d q : ℕ) (c : List ℕ) (ct : List ℕ × List ℕ) :
+    List ℕ × List ℕ :=
+  (negacyclicMulResidues d q c ct.1, negacyclicMulResidues d q c ct.2)
+
+/-- Native base-`2^b` RLWE key-switching of `ct` under key-switching key `ksk`, producing
+length-`d` canonical residue lists. Caps the digit decomposition length at `min ksk.length ℓ`
+because entries beyond `ksk.length` are dropped by the inner product zip. -/
+@[expose] def keySwitchResidues (d q b ℓ : ℕ) (ksk : List (List ℕ × List ℕ))
+    (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  let u := polyDecompResidues d q b (min ksk.length ℓ) ct.1
+  (subResidues q (List.replicate d 0) (negacyclicInnerResidues d q u (ksk.map Prod.fst)),
+   subResidues q (padResidues d q ct.2) (negacyclicInnerResidues d q u (ksk.map Prod.snd)))
+
+/-- Native modular tensor product `(b₁ * b₂, -(a₁ * b₂ + a₂ * b₁), a₁ * a₂)` of two RLWE
+ciphertexts modulo `q`. -/
+@[expose] def ctTensorResidues (d q : ℕ) (ct₁ ct₂ : List ℕ × List ℕ) :
+    List ℕ × List ℕ × List ℕ :=
+  let c0 := negacyclicMulResidues d q ct₁.2 ct₂.2
+  let c1Pos := addResidues q
+    (negacyclicMulResidues d q ct₁.1 ct₂.2)
+    (negacyclicMulResidues d q ct₂.1 ct₁.2)
+  let c1 := subResidues q (List.replicate d 0) c1Pos
+  let c2 := negacyclicMulResidues d q ct₁.1 ct₂.1
+  (c0, c1, c2)
+
+/-- Native relinearization of a degree-2 ciphertext `(c0, c1, c2)` via `keySwitchResidues`. -/
+@[expose] def relinResidues (d q b ℓ : ℕ) (rlk : List (List ℕ × List ℕ))
+    (qct : List ℕ × List ℕ × List ℕ) : List ℕ × List ℕ :=
+  let (c0, c1, c2) := qct
+  let negC1 := subResidues q (List.replicate d 0) (padResidues d q c1)
+  let ks := keySwitchResidues d q b ℓ rlk (c2, List.replicate d 0)
+  ctSubResidues q (negC1, padResidues d q c0) ks
+
+/-- Native modular homomorphic multiplication: `ctTensorResidues` followed by `relinResidues`. -/
+@[expose] def mulRelinResidues (d q b ℓ : ℕ) (rlk : List (List ℕ × List ℕ))
+    (ct₁ ct₂ : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  relinResidues d q b ℓ rlk (ctTensorResidues d q ct₁ ct₂)
+
+/-- Native Galois automorphism `τ_k` followed by base-`2^b` key-switching. Reduces `k` modulo
+`2 * d` (using `0` when `d = 0`), since `τ_k` depends on `k` only modulo `2 * d`. -/
+@[expose] def automorphKeySwitchResidues (d q b ℓ k : ℕ) (ksk : List (List ℕ × List ℕ))
+    (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  let k' := if d = 0 then 0 else k % (2 * d)
+  keySwitchResidues d q b ℓ ksk
+    (galoisAutomorphResidues d q k' ct.1, galoisAutomorphResidues d q k' ct.2)
+
+/-- Native base-`2^b` RGSW external product `C ⊡ ct` modulo `q`. Caps the mask and body digit
+decomposition lengths at `min C.1.length ℓ` and `min C.2.length ℓ` because trailing digits are
+dropped by the inner product zip. -/
+@[expose] def rgswExternalProductResidues (d q b ℓ : ℕ)
+    (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ))
+    (ct : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  let u₀ := polyDecompResidues d q b (min C.1.length ℓ) ct.1
+  let u₁ := polyDecompResidues d q b (min C.2.length ℓ) ct.2
+  let mask := addResidues q
+    (negacyclicInnerResidues d q u₀ (C.1.map Prod.fst))
+    (negacyclicInnerResidues d q u₁ (C.2.map Prod.fst))
+  let body := addResidues q
+    (negacyclicInnerResidues d q u₀ (C.1.map Prod.snd))
+    (negacyclicInnerResidues d q u₁ (C.2.map Prod.snd))
+  (mask, body)
+
+/-- Native homomorphic CMux gate `ct₀ + C ⊡ (ct₁ - ct₀)` modulo `q`. -/
+@[expose] def rgswCMuxResidues (d q b ℓ : ℕ)
+    (C : List (List ℕ × List ℕ) × List (List ℕ × List ℕ))
+    (ct₀ ct₁ : List ℕ × List ℕ) : List ℕ × List ℕ :=
+  ctAddResidues q ct₀ (rgswExternalProductResidues d q b ℓ C (ctSubResidues q ct₁ ct₀))
+
+/-! ### Exact Semantic Equivalences -/
+
+private theorem negResidues_polyResidues {d q : ℕ} [NeZero q] (f : Fin d → ZMod q) :
+    subResidues q (List.replicate d 0) (polyResidues f) = polyResidues (-f) := by
+  have hzero : List.replicate d 0 = polyResidues (0 : Fin d → ZMod q) := by
+    apply List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
+  rw [hzero, subResidues_polyResidues, zero_sub]
+
+private theorem padResidues_polyResidues {d q : ℕ} [NeZero q] (p : Negacyclic (ZMod q) d) :
+    padResidues d q (polyResidues p.coeffs) = polyResidues p.coeffs := by
+  rw [padResidues_eq_polyResidues, decodePolyResidues_polyResidues, Negacyclic.ofCoeffs_coeffs]
+
+private theorem kskResidues_map_fst {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) :
+    (kskResidues ksk).map Prod.fst = polyVecResidues (fun j => (ksk.entries j).mask.coeffs) := by
+  simp [kskResidues, ctResidues, polyVecResidues, List.map_ofFn, Function.comp_def]
+
+private theorem kskResidues_map_snd {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) :
+    (kskResidues ksk).map Prod.snd = polyVecResidues (fun j => (ksk.entries j).body.coeffs) := by
+  simp [kskResidues, ctResidues, polyVecResidues, List.map_ofFn, Function.comp_def]
+
+private theorem negacyclicInnerResidues_castPoly {d q ℓ : ℕ} [NeZero q]
+    (u : Fin ℓ → Negacyclic ℤ d) (v : Fin ℓ → Negacyclic (ZMod q) d) :
+    negacyclicInnerResidues d q
+        (polyVecResidues fun j => (castPoly (q := q) (u j)).coeffs)
+        (polyVecResidues fun j => (v j).coeffs) =
+      polyResidues (∑ j : Fin ℓ, castPoly (u j) * v j).coeffs := by
+  rw [negacyclicInnerResidues_polyVecResidues]
+  congr 1
+  simp only [innerPoly, Negacyclic.coeffs_sum, Negacyclic.coeffs_mul]
+
+private theorem digit_mod_min_size (v b s : ℕ) :
+    (v >>> s) % 2 ^ min v.size b = (v / 2 ^ s) % 2 ^ b := by
+  rw [Nat.shiftRight_eq_div_pow]
+  rcases le_or_gt v.size b with hle | hgt
+  · rw [Nat.min_eq_left hle]
+    have hv : v / 2 ^ s < 2 ^ v.size := (Nat.div_le_self v _).trans_lt (Nat.lt_size_self v)
+    rw [Nat.mod_eq_of_lt hv, Nat.mod_eq_of_lt (hv.trans_le (Nat.pow_le_pow_right (by omega) hle))]
+  · rw [Nat.min_eq_right hgt.le]
+
+/-- `polyDecompResidues` agrees with `castPoly (polyDecomp b ℓ a j)` on canonical residue lists
+for every modulus `q : ℕ`. -/
+theorem polyDecompResidues_eq {d q : ℕ} (b ℓ : ℕ) (a : Negacyclic (ZMod q) d) :
+    polyDecompResidues d q b ℓ (polyResidues a.coeffs) =
+      polyVecResidues fun j => (castPoly (q := q) (polyDecomp b ℓ a j)).coeffs := by
+  apply List.ext_getElem (by simp [polyDecompResidues, polyVecResidues]) fun j hj _ => ?_
+  have hjℓ : j < ℓ := by simpa [polyDecompResidues] using hj
+  apply List.ext_getElem
+    (by simp [polyDecompResidues, polyVecResidues, polyResidues]) fun i hi _ => ?_
+  have hid : i < d := by simpa [polyDecompResidues] using hi
+  simp only [polyDecompResidues, polyVecResidues, polyResidues, List.getElem_map,
+    List.getElem_range, List.getElem_ofFn, List.getD_eq_getElem?_getD, List.getElem?_ofFn,
+    hid, ↓reduceDIte, Option.getD_some, castPoly, coeffs_mapPoly, Int.coe_castRingHom,
+    coeffs_polyDecomp, Int.cast_natCast, digit_mod_min_size]
+  have hmod : (a.coeffs ⟨i, hid⟩).val % q = (a.coeffs ⟨i, hid⟩).val := by
+    cases q with
+    | zero => exact Nat.mod_zero _
+    | succ q => exact Nat.mod_eq_of_lt (ZMod.val_lt _)
+  rw [hmod]
+  cases q with
+  | zero =>
+    rw [Nat.mod_zero]
+    exact (Int.natAbs_natCast _).symm
+  | succ q => simp [ZMod.val_natCast]
+
+/-- `ctAddResidues` agrees with `Ciphertext` addition on canonical residue lists. -/
+theorem ctAddResidues_eq {d q : ℕ} [NeZero q] (ct₁ ct₂ : Ciphertext d q) :
+    ctAddResidues q (ctResidues ct₁) (ctResidues ct₂) = ctResidues (ct₁ + ct₂) := by
+  simp only [ctAddResidues, ctResidues, addResidues_polyResidues, Ciphertext.mask_add,
+    Ciphertext.body_add, Negacyclic.coeffs_add]
+
+/-- `ctSubResidues` agrees with `Ciphertext` subtraction on canonical residue lists. -/
+theorem ctSubResidues_eq {d q : ℕ} [NeZero q] (ct₁ ct₂ : Ciphertext d q) :
+    ctSubResidues q (ctResidues ct₁) (ctResidues ct₂) = ctResidues (ct₁ - ct₂) := by
+  simp only [ctSubResidues, ctResidues, subResidues_polyResidues, Ciphertext.mask_sub,
+    Ciphertext.body_sub, Negacyclic.coeffs_sub]
+
+/-- `ctNegResidues` agrees with `Ciphertext` negation on canonical residue lists. -/
+theorem ctNegResidues_eq {d q : ℕ} [NeZero q] (ct : Ciphertext d q) :
+    ctNegResidues d q (ctResidues ct) = ctResidues (-ct) := by
+  simp only [ctNegResidues, ctResidues, padResidues_polyResidues, negResidues_polyResidues,
+    Ciphertext.mask_neg, Ciphertext.body_neg, Negacyclic.coeffs_neg]
+
+/-- `ctMulConstResidues` agrees with `Ciphertext.mulConst` on canonical residue lists. -/
+theorem ctMulConstResidues_eq {d q : ℕ} [NeZero q] (c : Negacyclic (ZMod q) d)
+    (ct : Ciphertext d q) :
+    ctMulConstResidues d q (polyResidues c.coeffs) (ctResidues ct) =
+      ctResidues (ct.mulConst c) := by
+  simp only [ctMulConstResidues, ctResidues, Ciphertext.mulConst, polyResidues,
+    negacyclicMulResidues_ofFn (NeZero.pos q), Negacyclic.coeffs_mul]
+
+/-- `keySwitchResidues` agrees with `keySwitch` on canonical residue lists. -/
+theorem keySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (ksk : KeySwitchKey d q ℓ)
+    (ct : Ciphertext d q) :
+    keySwitchResidues d q b ℓ (kskResidues ksk) (ctResidues ct) =
+      ctResidues (keySwitch b ℓ ksk ct) := by
+  have hlen : (kskResidues ksk).length = ℓ := by simp [kskResidues]
+  simp only [keySwitchResidues, hlen, Nat.min_self, ctResidues, polyDecompResidues_eq,
+    kskResidues_map_fst, kskResidues_map_snd, padResidues_polyResidues,
+    negacyclicInnerResidues_castPoly, negResidues_polyResidues, subResidues_polyResidues,
+    keySwitch, keySwitchWith, Negacyclic.coeffs_neg, Negacyclic.coeffs_sub]
+
+/-- `ctTensorResidues` agrees with `tensorMul` on canonical residue lists. -/
+theorem ctTensorResidues_eq {d q : ℕ} [NeZero q] (ct₁ ct₂ : Ciphertext d q) :
+    ctTensorResidues d q (ctResidues ct₁) (ctResidues ct₂) =
+      quadCtResidues (tensorMul ct₁ ct₂) := by
+  have hm (p₁ p₂ : Negacyclic (ZMod q) d) :
+      negacyclicMulResidues d q (polyResidues p₁.coeffs) (polyResidues p₂.coeffs) =
+        polyResidues (p₁ * p₂).coeffs := by
+    simpa only [polyResidues, Negacyclic.coeffs_mul] using
+      negacyclicMulResidues_ofFn (NeZero.pos q) p₁.coeffs p₂.coeffs
+  simp only [ctTensorResidues, ctResidues, quadCtResidues, tensorMul, hm,
+    addResidues_polyResidues, negResidues_polyResidues, Negacyclic.coeffs_add,
+    Negacyclic.coeffs_neg]
+
+/-- `relinResidues` agrees with `relin` on canonical residue lists. -/
+theorem relinResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (qct : QuadCiphertext (ZMod q) d) :
+    relinResidues d q b ℓ (kskResidues rlk) (quadCtResidues qct) =
+      ctResidues (relin b ℓ rlk qct) := by
+  have hzero : List.replicate d 0 = polyResidues (0 : Negacyclic (ZMod q) d).coeffs := by
+    apply List.ext_getElem (by simp [polyResidues]) fun _ _ _ => by simp [polyResidues]
+  have hneg : subResidues q (List.replicate d 0) (padResidues d q (polyResidues qct.c1.coeffs)) =
+      polyResidues (-qct.c1).coeffs := by
+    rw [padResidues_polyResidues, negResidues_polyResidues, Negacyclic.coeffs_neg]
+  have hks := keySwitchResidues_eq b rlk ⟨qct.c2, 0⟩
+  simp only [ctResidues, ← hzero] at hks
+  rw [relinResidues, quadCtResidues, hneg, padResidues_polyResidues, hks, relin]
+  exact ctSubResidues_eq ⟨-qct.c1, qct.c0⟩ (keySwitch b ℓ rlk ⟨qct.c2, 0⟩)
+
+/-- `mulRelinResidues` agrees with `mulRelin` on canonical residue lists. -/
+theorem mulRelinResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (rlk : KeySwitchKey d q ℓ)
+    (ct₁ ct₂ : Ciphertext d q) :
+    mulRelinResidues d q b ℓ (kskResidues rlk) (ctResidues ct₁) (ctResidues ct₂) =
+      ctResidues (mulRelin b ℓ rlk ct₁ ct₂) := by
+  rw [mulRelinResidues, ctTensorResidues_eq, relinResidues_eq, mulRelin]
+
+/-- `automorphKeySwitchResidues` agrees with `automorphKeySwitch` on canonical residue lists. -/
+theorem automorphKeySwitchResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ) (k : ℕ) (hk : Odd k)
+    (ksk : KeySwitchKey d q ℓ) (ct : Ciphertext d q) :
+    automorphKeySwitchResidues d q b ℓ k (kskResidues ksk) (ctResidues ct) =
+      ctResidues (automorphKeySwitch b ℓ k hk ksk ct) := by
+  cases d with
+  | zero =>
+    simp [automorphKeySwitchResidues, keySwitchResidues, ctResidues, polyResidues,
+      padResidues, negacyclicInnerResidues, subResidues]
+  | succ d =>
+    have hk' : Odd (k % (2 * (d + 1))) := by
+      rw [Nat.odd_iff, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 (d + 1))]
+      exact Nat.odd_iff.mp hk
+    have hgal (p : Negacyclic (ZMod q) (d + 1)) :
+        galoisAutomorphResidues (d + 1) q (k % (2 * (d + 1))) (polyResidues p.coeffs) =
+          polyResidues (galoisAutomorph k hk p).coeffs := by
+      rw [galoisAutomorphResidues_polyResidues (k % (2 * (d + 1))) hk',
+        galoisAutomorph_congr hk' hk (Nat.mod_mod k (2 * (d + 1)))]
+    simp only [automorphKeySwitchResidues, Nat.succ_ne_zero, ↓reduceIte, ctResidues, hgal]
+    exact keySwitchResidues_eq b ksk (ct.mapAut k hk)
+
+/-- `rgswExternalProductResidues` agrees with `rgswExternalProduct` on canonical residue lists. -/
+theorem rgswExternalProductResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ)
+    (C : RGSWCiphertext d q ℓ) (ct : Ciphertext d q) :
+    rgswExternalProductResidues d q b ℓ (rgswResidues C) (ctResidues ct) =
+      ctResidues (rgswExternalProduct b ℓ C ct) := by
+  have h1 : (rgswResidues C).1 = kskResidues ⟨C.maskPart⟩ := rfl
+  have h2 : (rgswResidues C).2 = kskResidues ⟨C.bodyPart⟩ := rfl
+  have hlen1 : (kskResidues ⟨C.maskPart⟩).length = ℓ := by simp [kskResidues]
+  have hlen2 : (kskResidues ⟨C.bodyPart⟩).length = ℓ := by simp [kskResidues]
+  simp only [rgswExternalProductResidues, h1, h2, hlen1, hlen2, Nat.min_self, ctResidues,
+    polyDecompResidues_eq, kskResidues_map_fst, kskResidues_map_snd,
+    negacyclicInnerResidues_castPoly, addResidues_polyResidues, rgswExternalProduct_eq,
+    Negacyclic.coeffs_add]
+
+/-- `rgswCMuxResidues` agrees with `rgswCMux` on canonical residue lists. -/
+theorem rgswCMuxResidues_eq {d q ℓ : ℕ} [NeZero q] (b : ℕ)
+    (C : RGSWCiphertext d q ℓ) (ct₀ ct₁ : Ciphertext d q) :
+    rgswCMuxResidues d q b ℓ (rgswResidues C) (ctResidues ct₀) (ctResidues ct₁) =
+      ctResidues (rgswCMux b ℓ C ct₀ ct₁) := by
+  rw [rgswCMuxResidues, ctSubResidues_eq, rgswExternalProductResidues_eq, ctAddResidues_eq,
+    rgswCMux_eq]
+
+/-! ### Uniform Polynomial-Time Turing Machine Witnesses -/
+
+/-- `polyDecompResidues` is computable in polynomial time with unary `d`, `ℓ` and binary `q`,
+`b`. -/
+@[fun_prop]
+theorem computableInPolyTime_polyDecompResidues {α : Type} {enc : α ↪ List Bool}
+    {d q b ℓ : α → ℕ} {p : α → List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encUnary)
+    (hp : ComputableInPolyTime p enc (encList encNat)) :
+    ComputableInPolyTime (fun x => polyDecompResidues (d x) (q x) (b x) (ℓ x) (p x))
+      enc encPolyVecResidues := by
+  unfold polyDecompResidues
+  realize_ppt
+
+/-- `ctAddResidues` is computable in polynomial time with binary `q`. -/
+@[fun_prop]
+theorem computableInPolyTime_ctAddResidues {α : Type} {enc : α ↪ List Bool}
+    {q : α → ℕ} {ct₁ ct₂ : α → List ℕ × List ℕ}
+    (hq : ComputableInPolyTime q enc encNat)
+    (h₁ : ComputableInPolyTime ct₁ enc encCtResidues)
+    (h₂ : ComputableInPolyTime ct₂ enc encCtResidues) :
+    ComputableInPolyTime (fun x => ctAddResidues (q x) (ct₁ x) (ct₂ x)) enc encCtResidues := by
+  realize_ppt [ctAddResidues]
+
+/-- `ctSubResidues` is computable in polynomial time with binary `q`. -/
+@[fun_prop]
+theorem computableInPolyTime_ctSubResidues {α : Type} {enc : α ↪ List Bool}
+    {q : α → ℕ} {ct₁ ct₂ : α → List ℕ × List ℕ}
+    (hq : ComputableInPolyTime q enc encNat)
+    (h₁ : ComputableInPolyTime ct₁ enc encCtResidues)
+    (h₂ : ComputableInPolyTime ct₂ enc encCtResidues) :
+    ComputableInPolyTime (fun x => ctSubResidues (q x) (ct₁ x) (ct₂ x)) enc encCtResidues := by
+  realize_ppt [ctSubResidues]
+
+/-- `ctNegResidues` is computable in polynomial time with unary `d` and binary `q`. -/
+@[fun_prop]
+theorem computableInPolyTime_ctNegResidues {α : Type} {enc : α ↪ List Bool}
+    {d q : α → ℕ} {ct : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hct : ComputableInPolyTime ct enc encCtResidues) :
+    ComputableInPolyTime (fun x => ctNegResidues (d x) (q x) (ct x)) enc encCtResidues := by
+  realize_ppt [ctNegResidues]
+
+/-- `ctMulConstResidues` is computable in polynomial time with unary `d` and binary `q`. -/
+@[fun_prop]
+theorem computableInPolyTime_ctMulConstResidues {α : Type} {enc : α ↪ List Bool}
+    {d q : α → ℕ} {c : α → List ℕ} {ct : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hc : ComputableInPolyTime c enc (encList encNat))
+    (hct : ComputableInPolyTime ct enc encCtResidues) :
+    ComputableInPolyTime (fun x => ctMulConstResidues (d x) (q x) (c x) (ct x))
+      enc encCtResidues := by
+  realize_ppt [ctMulConstResidues]
+
+/-- `keySwitchResidues` is computable in polynomial time with unary `d` and binary `q`, `b`,
+`ℓ`. -/
+@[fun_prop]
+theorem computableInPolyTime_keySwitchResidues {α : Type} {enc : α ↪ List Bool}
+    {d q b ℓ : α → ℕ} {ksk : α → List (List ℕ × List ℕ)} {ct : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hksk : ComputableInPolyTime ksk enc encKeySwitchKeyResidues)
+    (hct : ComputableInPolyTime ct enc encCtResidues) :
+    ComputableInPolyTime (fun x => keySwitchResidues (d x) (q x) (b x) (ℓ x) (ksk x) (ct x))
+      enc encCtResidues := by
+  realize_ppt [keySwitchResidues]
+
+/-- `ctTensorResidues` is computable in polynomial time with unary `d` and binary `q`. -/
+@[fun_prop]
+theorem computableInPolyTime_ctTensorResidues {α : Type} {enc : α ↪ List Bool}
+    {d q : α → ℕ} {ct₁ ct₂ : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (h₁ : ComputableInPolyTime ct₁ enc encCtResidues)
+    (h₂ : ComputableInPolyTime ct₂ enc encCtResidues) :
+    ComputableInPolyTime (fun x => ctTensorResidues (d x) (q x) (ct₁ x) (ct₂ x))
+      enc encQuadCtResidues := by
+  realize_ppt [ctTensorResidues]
+
+/-- `relinResidues` is computable in polynomial time with unary `d` and binary `q`, `b`, `ℓ`. -/
+@[fun_prop]
+theorem computableInPolyTime_relinResidues {α : Type} {enc : α ↪ List Bool}
+    {d q b ℓ : α → ℕ} {rlk : α → List (List ℕ × List ℕ)} {qct : α → List ℕ × List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hrlk : ComputableInPolyTime rlk enc encKeySwitchKeyResidues)
+    (hqct : ComputableInPolyTime qct enc encQuadCtResidues) :
+    ComputableInPolyTime (fun x => relinResidues (d x) (q x) (b x) (ℓ x) (rlk x) (qct x))
+      enc encCtResidues := by
+  realize_ppt [relinResidues]
+
+/-- `mulRelinResidues` is computable in polynomial time with unary `d` and binary `q`, `b`,
+`ℓ`. -/
+@[fun_prop]
+theorem computableInPolyTime_mulRelinResidues {α : Type} {enc : α ↪ List Bool}
+    {d q b ℓ : α → ℕ} {rlk : α → List (List ℕ × List ℕ)} {ct₁ ct₂ : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hrlk : ComputableInPolyTime rlk enc encKeySwitchKeyResidues)
+    (h₁ : ComputableInPolyTime ct₁ enc encCtResidues)
+    (h₂ : ComputableInPolyTime ct₂ enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => mulRelinResidues (d x) (q x) (b x) (ℓ x) (rlk x) (ct₁ x) (ct₂ x))
+      enc encCtResidues := by
+  realize_ppt [mulRelinResidues]
+
+/-- `automorphKeySwitchResidues` is computable in polynomial time with unary `d` and binary `q`,
+`b`, `ℓ`, `k`. -/
+@[fun_prop]
+theorem computableInPolyTime_automorphKeySwitchResidues {α : Type} {enc : α ↪ List Bool}
+    {d q b ℓ k : α → ℕ} {ksk : α → List (List ℕ × List ℕ)} {ct : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hk : ComputableInPolyTime k enc encNat)
+    (hksk : ComputableInPolyTime ksk enc encKeySwitchKeyResidues)
+    (hct : ComputableInPolyTime ct enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => automorphKeySwitchResidues (d x) (q x) (b x) (ℓ x) (k x) (ksk x) (ct x))
+      enc encCtResidues := by
+  have hk' : ComputableInPolyTime
+      (fun x => if d x = 0 then 0 else k x % (2 * d x)) enc encUnary := by
+    have hmin : (fun x => if d x = 0 then 0 else k x % (2 * d x)) =
+        fun x => min (2 * d x) (k x % (2 * d x)) := by
+      funext x
+      by_cases hdx : d x = 0
+      · simp [hdx]
+      · rw [ite_eq_right hdx]
+        exact (Nat.min_eq_right
+          (Nat.mod_lt (k x) (Nat.mul_pos (by decide) (Nat.pos_of_ne_zero hdx))).le).symm
+    rw [hmin]
+    realize_ppt
+  unfold automorphKeySwitchResidues
+  dsimp only
+  realize_ppt
+
+/-- `rgswExternalProductResidues` is computable in polynomial time with unary `d` and binary `q`,
+`b`, `ℓ`. -/
+@[fun_prop]
+theorem computableInPolyTime_rgswExternalProductResidues {α : Type} {enc : α ↪ List Bool}
+    {d q b ℓ : α → ℕ}
+    {C : α → List (List ℕ × List ℕ) × List (List ℕ × List ℕ)}
+    {ct : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hC : ComputableInPolyTime C enc encRGSWResidues)
+    (hct : ComputableInPolyTime ct enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => rgswExternalProductResidues (d x) (q x) (b x) (ℓ x) (C x) (ct x))
+      enc encCtResidues := by
+  realize_ppt [rgswExternalProductResidues]
+
+/-- `rgswCMuxResidues` is computable in polynomial time with unary `d` and binary `q`, `b`,
+`ℓ`. -/
+@[fun_prop]
+theorem computableInPolyTime_rgswCMuxResidues {α : Type} {enc : α ↪ List Bool}
+    {d q b ℓ : α → ℕ}
+    {C : α → List (List ℕ × List ℕ) × List (List ℕ × List ℕ)}
+    {ct₀ ct₁ : α → List ℕ × List ℕ}
+    (hd : ComputableInPolyTime d enc encUnary)
+    (hq : ComputableInPolyTime q enc encNat)
+    (hb : ComputableInPolyTime b enc encNat)
+    (hℓ : ComputableInPolyTime ℓ enc encNat)
+    (hC : ComputableInPolyTime C enc encRGSWResidues)
+    (h₀ : ComputableInPolyTime ct₀ enc encCtResidues)
+    (h₁ : ComputableInPolyTime ct₁ enc encCtResidues) :
+    ComputableInPolyTime
+      (fun x => rgswCMuxResidues (d x) (q x) (b x) (ℓ x) (C x) (ct₀ x) (ct₁ x))
+      enc encCtResidues := by
+  realize_ppt [rgswCMuxResidues]
+
+/-! ### Concrete Nonzero and Boundary Witnesses -/
+
+private def witPoly (a b : ℕ) : Negacyclic (ZMod 13) 2 :=
+  Negacyclic.ofCoeffs ![a, b]
+
+private def witCt₁ : Ciphertext 2 13 := ⟨witPoly 11 7, witPoly 3 5⟩
+private def witCt₂ : Ciphertext 2 13 := ⟨witPoly 2 9, witPoly 4 1⟩
+
+private def witKSK : KeySwitchKey 2 13 2 :=
+  ⟨![⟨witPoly 1 4, witPoly 2 3⟩, ⟨witPoly 5 2, witPoly 6 8⟩]⟩
+
+private def witRGSW : RGSWCiphertext 2 13 2 :=
+  ⟨witKSK.entries, ![⟨witPoly 3 1, witPoly 7 2⟩, ⟨witPoly 4 6, witPoly 9 5⟩]⟩
+
+private example :
+    polyDecompResidues 2 13 2 2 [11, 7] = [[3, 3], [2, 1]] := by
+  decide
+
+private example :
+    polyVecResidues (fun j => (castPoly (q := 13) (polyDecomp 2 2 (witPoly 11 7) j)).coeffs) =
+      [[3, 3], [2, 1]] := by
+  rw [← polyDecompResidues_eq]
+  have h : polyResidues (witPoly 11 7).coeffs = [11, 7] := by decide
+  rw [h]
+  decide
+
+private example :
+    keySwitchResidues 2 13 2 2 (kskResidues witKSK) (ctResidues witCt₁) =
+      ([1, 2], [2, 7]) := by
+  decide
+
+private example :
+    mulRelinResidues 2 13 2 2 (kskResidues witKSK) (ctResidues witCt₁) (ctResidues witCt₂) =
+      ([3, 12], [6, 10]) := by
+  decide
+
+private example :
+    automorphKeySwitchResidues 2 13 2 2 3 (kskResidues witKSK) (ctResidues witCt₁) =
+      ([10, 3], [12, 12]) := by
+  have hgal (p : Negacyclic (ZMod 13) 2) :
+      galoisAutomorphResidues 2 13 3 (polyResidues p.coeffs) =
+        [(p.coeffs 0).val, (-(p.coeffs 1)).val] := by
+    rw [galoisAutomorphResidues_polyResidues 3 (by decide)]
+    apply List.ext_getElem (by simp [polyResidues]) fun i hi _ => ?_
+    have hid : i < 2 := by simpa [polyResidues] using hi
+    interval_cases i
+    · simp only [polyResidues, coeffs_galoisAutomorph_eq_sum, List.getElem_ofFn,
+        List.getElem_cons_zero, Fin.sum_univ_two]
+      norm_num
+    · simp only [polyResidues, coeffs_galoisAutomorph_eq_sum, List.getElem_ofFn,
+        List.getElem_cons_succ, List.getElem_cons_zero, Fin.sum_univ_two]
+      norm_num
+  rw [automorphKeySwitchResidues, ctResidues]
+  dsimp only
+  rw [show (if 2 = 0 then 0 else 3 % (2 * 2)) = 3 by decide, hgal, hgal]
+  decide
+
+private example :
+    rgswExternalProductResidues 2 13 2 2 (rgswResidues witRGSW) (ctResidues witCt₁) =
+      ([1, 8], [2, 7]) := by
+  decide
+
+private example :
+    rgswCMuxResidues 2 13 2 2 (rgswResidues witRGSW) (ctResidues witCt₁) (ctResidues witCt₂) =
+      ([11, 10], [11, 5]) := by
+  decide
+
+private example :
+    polyDecompResidues 2 13 2 0 [11, 7] = [] ∧
+      polyDecompResidues 0 13 2 2 [] = [[], []] ∧
+      polyDecompResidues 2 13 0 2 [11, 7] = [[0, 0], [0, 0]] := by
+  decide
+
+private example :
+    keySwitchResidues 2 13 2 0 (kskResidues (⟨Fin.elim0⟩ : KeySwitchKey 2 13 0))
+        (ctResidues witCt₁) = ([0, 0], [3, 5]) := by
+  decide
+
+private example :
+    rgswExternalProductResidues 2 13 2 0
+        (rgswResidues (⟨Fin.elim0, Fin.elim0⟩ : RGSWCiphertext 2 13 0)) (ctResidues witCt₁) =
+        ([0, 0], [0, 0]) ∧
+      rgswCMuxResidues 2 13 2 0
+        (rgswResidues (⟨Fin.elim0, Fin.elim0⟩ : RGSWCiphertext 2 13 0))
+        (ctResidues witCt₁) (ctResidues witCt₂) = ([11, 7], [3, 5]) := by
+  decide
+
+private def witZeroDimCt : Ciphertext 0 13 :=
+  ⟨Negacyclic.ofCoeffs Fin.elim0, Negacyclic.ofCoeffs Fin.elim0⟩
+
+private def witZeroDimKSK : KeySwitchKey 0 13 2 := ⟨fun _ => witZeroDimCt⟩
+
+private example :
+    mulRelinResidues 0 13 2 2 (kskResidues witZeroDimKSK)
+        (ctResidues witZeroDimCt) (ctResidues witZeroDimCt) = ([], []) ∧
+      automorphKeySwitchResidues 0 13 2 2 3 (kskResidues witZeroDimKSK)
+        (ctResidues witZeroDimCt) = ([], []) := by
+  rw [mulRelinResidues_eq, automorphKeySwitchResidues_eq (hk := by decide)]
+  simp [ctResidues, polyResidues]
+
+private example :
+    keySwitchResidues 2 13 0 2 (kskResidues witKSK) (ctResidues witCt₁) = ([0, 0], [3, 5]) := by
+  decide
+
+end Cslib.Crypto.RLWE

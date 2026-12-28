@@ -10427,7 +10427,34 @@ Read on 2026-11-12: §2.1, p. 43, Definition 2.1 (`Majₙ(x) = sgn(x₁ + ⋯ + 
 [MajorityInfluence](../CslibFrontier/Foundations/BooleanAnalysis/MajorityInfluence.lean) proves the identity (5.2) for every `n` and, from the CLT, the leading term `I[Majₙ]/√n → √(2/π)` of Theorem 2.33 (the book derives the asymptotic from Exercise 2.22, §2.6, pp. 62–63); the `O(n^{−1/2})` error term is not formalized.
 For Theorem 5.16 (§5.2, p. 119), [RegularLinearForm](../CslibFrontier/Foundations/BooleanAnalysis/RegularLinearForm.lean) proves that the expected absolute value of a unit linear form on uniform signs differs from `√(2/π)` by at most `4ε` when all coefficient magnitudes are at most `ε`.
 The proof uses [Mills's ratio](../CslibFrontier/Foundations/Probability/Gaussian/MillsRatio.lean) in the normal Stein equation for the absolute value and [resamples one coordinate](../CslibFrontier/Foundations/BooleanAnalysis/RademacherResampling.lean) at a time.
-The requested tail-integral argument of Exercise 5.31 (p. 137) remains open here.
+For Exercise 5.31 (§5.6, p. 137), [TailIntegration](../CslibFrontier/Probability/BitString/Rademacher/TailIntegration.lean) checks the two tail bounds in (a) by [Rademacher concentration](../CslibFrontier/Probability/BitString/Rademacher/Tail.lean) and the [sub-Gaussian MGF inequality](../CslibFrontier/Probability/SubGaussian.lean).
+For (b), the first absolute moment error is at most `2(30εT + exp(−T²/2))` for every `T ≥ 0`.
+Use the second moments below one and integrate the [signed-weight Berry–Esseen estimate](../CslibFrontier/Foundations/BooleanAnalysis/RademacherBerryEsseen.lean) for larger cutoffs.
+The cutoff `√(2 log(1/ε))` gives (c) with constant `2(30√2 + 1)` for `ε ≤ exp(−1)`.
+Part (d) assumes the supplied nonuniform CDF estimate `C Σ |aᵢ|³/(1 + |t|³)`, needed only for nonnegative thresholds, and deduces error at most `8Cε`.
+[ODonnellTailIntegration](../CslibFrontierResults/Entries/ODonnellTailIntegration.lean) registers (b–d).
+The unconditional proof of Theorem 5.16 above is independent of that nonuniform estimate.
+For Theorem 5.17 (§5.2, p. 121), [RegularStability](../CslibFrontier/Foundations/BooleanAnalysis/RegularStability.lean) proves that a homogeneous sign with unit weights bounded in magnitude by `ε` has noise stability within `1592ε/√(1−ρ²)` of `(2/π) arcsin ρ` for `|ρ| < 1`.
+This includes unbiased thresholds and also allows nonzero mean, with zero rounding to +1.
+Conditioning on the flipped coordinates gives two independent sums.
+[RademacherVariance](../CslibFrontier/Foundations/BooleanAnalysis/RademacherVariance.lean) compares each sum with a Gaussian of prescribed variance, and [RademacherQuadrant](../CslibFrontier/Foundations/BooleanAnalysis/RademacherQuadrant.lean) compares their joint event by integrating one coordinate at a time.
+Averaging the variance errors gives `368ε/√(1−ρ²)` for lower halfspace indicators at any common threshold.
+[ODonnellRegularStability](../CslibFrontierResults/Entries/ODonnellRegularStability.lean) registers the sign theorem.
+For the linear forms in Exercise 5.33 (§5.6, p. 138), the same argument gives a comparison on every measurable convex set in the plane.
+For each mask of flips the two independent sums enter as their sum and difference.
+Each section in these coordinates is an interval, so the one-dimensional comparison for arbitrary endpoints applies twice.
+The joint probability differs from the matching Gaussian probability by at most `488ε/√(1−ρ²)`.
+[CorrelatedSignConvex](../CslibFrontierResults/Entries/CorrelatedSignConvex.lean) registers this as an independent result for the specific sign sums.
+[CorrelatedSignMoments](../CslibFrontier/Foundations/BooleanAnalysis/CorrelatedSignMoments.lean) proves the inverse covariance factorization in (a) and computes the quadratic form in (b).
+For equal and opposite signs respectively, the squared normalized lengths are `2a²/(1 + ρ)` and `2a²/(1 − ρ)`.
+Weighting their three-halves powers by the agreement and disagreement probabilities gives the bound `4ε/√(1 − ρ²)` on the sum of normalized third moments for unit weights of magnitude at most `ε`.
+[ODonnellCorrelatedSignMoments](../CslibFrontierResults/Entries/ODonnellCorrelatedSignMoments.lean) registers (a) and (b).
+[CorrelatedSignReduction](../CslibFrontier/Foundations/BooleanAnalysis/CorrelatedSignReduction.lean) proves the conditional deduction in Exercise 5.33(c) from the finite bivariate case of Theorem 5.38.
+The constant `C` in the convex-set hypothesis includes the dimensional factor `2^(1/4)`.
+A coordinate consists of a fair sign and an independent flip with probability `(1−ρ)/2`.
+The reduction checks centering, the full covariance, the weighted third moment and the product law.
+For homogeneous thresholds, even with ties, the resulting stability error is at most `16Cε/√(1−ρ²)`.
+The general third-moment estimate in Theorem 5.38 remains open.
 For the 2/π Theorem (§5.4, pp. 127–129), [RegularLevelOne](../CslibFrontier/Foundations/BooleanAnalysis/RegularLevelOne.lean) gives (5.16) with error `8ε` for functions valued in `[-1,1]` whose singleton coefficients have magnitude at most `ε`.
 When a Boolean function satisfies the same singleton bound and has degree-one weight at least `2/π − ε`, it disagrees with the sign of its degree-one part on at most a `23√ε` fraction of inputs, taking the sign of zero to be `+1` as on p. 113.
 The proof combines Theorem 5.16 with [Rademacher anti-concentration](../CslibFrontier/Foundations/BooleanAnalysis/RademacherBerryEsseen.lean) on a centered interval.
@@ -10637,6 +10664,11 @@ For `n ≥ 1`, `0 < ε < 1` and `|F| ≥ (1 − ε²/(6n))2ⁿ`, a [Rademacher t
 A union bound gives uniform approximation with failure probability at most `2⁻ⁿ`.
 Taking `ε = 1/2` and all characters of degree at most `n/2 + √(n log(24n)/2)` gives a strict threshold representation with the same guarantee, using the natural logarithm.
 [ODonnellRandomThreshold](../CslibFrontierResults/Entries/ODonnellRandomThreshold.lean) registers all four parts.
+For Exercises 5.16 and 5.17 (§5.6, printed p. 136), [BerryEsseenBounds](../CslibFrontier/Foundations/Probability/BerryEsseenBounds.lean) extends the [Berry–Esseen cdf bound](../CslibFrontier/Foundations/Probability/BerryEsseen.lean) with universal constant 30, taking the normalization from §5.2, p. 119.
+For independent centered summands of total variance one, the error against a standard Gaussian is at most `30γ` on open lower half-lines and `60γ` on every interval, where `γ` sums the third absolute moments.
+The [cdf comparison](../CslibFrontier/Foundations/Probability/CDF.lean) uses continuity of probability from below on lower sets and allows atoms at interval endpoints.
+For independent summands with arbitrary means and total variance `V > 0`, the Gaussian with matching mean and variance gives cdf error at most `30/V^(3/2)` times the sum of the centered third absolute moments.
+The third moments in both exercises may be infinite, in which case the estimate is vacuous.
 §2.6, p. 64, Exercise 2.39 (`NS_δ[f] ≤ 2α` for all `δ ∈ [0, 1]`, for `f : {−1, 1}ⁿ → {−1, 1}` with `α = min(Pr[f = 1], Pr[f = −1])`).
 [Noise](../CslibFrontier/Foundations/BooleanAnalysis/Noise.lean) proves it for every `δ ≤ 1`, with `α` written as the relative Hamming distance to the nearer constant, as for Theorem 2.39 in [EdgeIsoperimetry](../CslibFrontier/Foundations/BooleanAnalysis/EdgeIsoperimetry.lean), and also bounds `NS_δ[f]` by twice the distance to either constant.
 §9.6, p. 270, Corollary 9.32: if `Var[f] ≥ 1/2`, some `S` with `0 < |S| ≤ O(I[f])` has squared Fourier coefficient at least exp(−O(I[f]²)), proved by taking `ε = 1/8` in Friedgut's Junta Theorem (p. 269), whose spectral half comes from the proof of Theorem 9.28 (pp. 268–269); and Remark 9.33: if `Var[f] < 1/2`, the squared empty coefficient is at least `1/2`.

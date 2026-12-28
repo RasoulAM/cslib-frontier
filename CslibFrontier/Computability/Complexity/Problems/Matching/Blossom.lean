@@ -472,11 +472,10 @@ private example :
   have hsym : ∀ a b : Fin D.length, finDist D a b = finDist D b a := by decide
   have hperm := endpoints_edmondsMinPerfectMatching_perm (δ := finDist D) (by decide)
   have hlen : (edmondsMatching D).length = 2 := by
-    have h1 := hperm.length_eq
-    rw [length_endpoints, List.length_finRange] at h1
     simp only [edmondsMatching, List.length_map]
-    have hDlen : D.length = 4 := rfl
-    omega
+    apply Nat.mul_left_cancel (by decide : 0 < 2)
+    change 2 * _ = D.length
+    exact (two_mul_length_eq_of_endpoints_perm hperm).trans List.length_finRange
   have hsum_eq : ((edmondsMatching D).map fun e => dist D e.1 e.2).sum =
       ((edmondsMinPerfectMatching (finDist D)).map fun e => finDist D e.1 e.2).sum := by
     simp [edmondsMatching, finDist, List.map_map, Function.comp_def]

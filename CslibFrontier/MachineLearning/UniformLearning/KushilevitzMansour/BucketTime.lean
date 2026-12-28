@@ -39,17 +39,18 @@ open BitString Finset Cslib.Probability Turing.MultiTapeTM
 
 variable {n m : ℕ}
 
-/-- Supply the two masks and the desired number of samples. At the population
-size switch to exhaustive enumeration and cap the counter. -/
+/-- Supply the two masks and the desired number of samples, floored at one round.
+At the population size switch to exhaustive enumeration and cap the counter. -/
 @[expose] def start (J S : Finset (Fin n)) (m : ℕ) : BucketCounter :=
-  ⟨indicatorList J, indicatorList S, decide (population n ≤ m),
-    min m (population n), min m (population n), 0⟩
+  let k := max 1 m
+  ⟨indicatorList J, indicatorList S, decide (population n ≤ k),
+    min k (population n), min k (population n), 0⟩
 
 /-- The full state including all three binary counts has width linear in dimension,
 independent of the size of the confidence parameter. -/
 theorem width_le (J S : Finset (Fin n)) (m : ℕ) : (start J S m).width ≤ 50 * (n + 1) := by
   have hp : population n = 2 ^ (n + (n + n)) := by simp only [population, pow_add]
-  have h := length_encNat_mono (min_le_right m (population n))
+  have h := length_encNat_mono (min_le_right (max 1 m) (population n))
   rw [hp] at h
   have hb := length_encNat_pow_le 2 (n + (n + n))
   have ht : (encNat 2).length = 2 := by decide
@@ -185,55 +186,78 @@ theorem failure_le (f : BooleanFunction n) (J S : Finset (Fin n))
     (ProbComp.eval ((start J S m).run.run (membershipOracle f))).toOuterMeasure
       {s | ε ≤ |tallyMean s.rounds s.negatives -
         bucketWeight (fun x => signVal (f x)) J S|} ≤ ENNReal.ofReal δ := by
-  by_cases he : population n ≤ m
+  by_cases he : population n ≤ max 1 m
   · have hs : start J S m = initial J S true (population n) (population n) 0 := by
       simp [start, initial, he]
     rw [hs, eval_initial, PMF.toOuterMeasure_map_apply]
     simp [initial, Set.preimage, exhaustive_mean, not_le.mpr hε]
-  · have hs : start J S m = initial J S false m m 0 := by
+  · have hs : start J S m = initial J S false (max 1 m) (max 1 m) 0 := by
       simp [start, initial, min_eq_left (le_of_not_ge he), he]
+    have hm' : 2 / ε ^ 2 * Real.log (2 / δ) ≤ (max 1 m : ℕ) :=
+      hm.trans (Nat.cast_le.mpr (le_max_right 1 m))
     rw [hs, eval_initial, PMF.toOuterMeasure_map_apply]
     simpa only [Set.preimage, Set.mem_ofPred_eq, initial, sample_mean] using
-      uniform_abs_bucketEstimate_sub_ge_le_of_log f J S hε hδ hm
+      uniform_abs_bucketEstimate_sub_ge_le_of_log f J S hε hδ hm'
 
 /-- The request for two given masks uses the same rounded precisions as
-coefficient estimation, encoding the length of the confidence list in binary. -/
+coefficient estimation, flooring the binary confidence count at `1` for positive `δ`
+and encoding non-positive `δ` as `0` so `prepare` rejects it. -/
 @[expose] noncomputable def request (J S : Finset (Fin n)) (ε δ : ℝ) : Request :=
   let p := estimationPrecision ε δ
-  (indicatorList J, indicatorList S, p.1, p.2.length)
+  (indicatorList J, indicatorList S, p.1, if 0 < δ then max 1 p.2.length else 0)
 
-private theorem prepare_request (J S : Finset (Fin n)) (ε δ : ℝ) :
-    prepare (request J S ε δ) = start J S (coefficientRequest (estimationPrecision ε δ)) := by
-  simp only [prepare, request, length_indicatorList, start, coefficientRequest]
-  rfl
+private theorem prepare_request (J S : Finset (Fin n)) {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ) :
+    prepare (request J S ε δ) =
+      some (start J S (max 1 (estimationPrecision ε δ).2.length *
+        (2 * (estimationPrecision ε δ).1 * (estimationPrecision ε δ).1))) := by
+  have ha : 0 < (estimationPrecision ε δ).1 := by
+    simp only [estimationPrecision]
+    exact Nat.ceil_pos.mpr (by positivity)
+  have hb : 0 < max 1 (estimationPrecision ε δ).2.length :=
+    lt_of_lt_of_le Nat.zero_lt_one (le_max_left _ _)
+  have hm : 1 ≤ max 1 (estimationPrecision ε δ).2.length *
+      (2 * (estimationPrecision ε δ).1 * (estimationPrecision ε δ).1) :=
+    Nat.mul_pos hb (Nat.mul_pos (Nat.mul_pos Nat.zero_lt_two ha) ha)
+  simp only [prepare, request, length_indicatorList, ite_eq_left hδ, ha, hb, and_self, ite_true,
+    start, max_eq_right hm]
 
 variable {ε δ : ℝ}
 
 /-- **Proposition 3.40** [O'Donnell, p. 84][ODonnell2014]. With probability at least
-`1 - δ` the negative tally, decoded against the returned number of rounds, estimates
-the weight within `ε`. No sample budget is supplied to the oracle program. -/
+`1 - δ` the returned state is `some s` and its negative tally, decoded against the
+returned number of rounds, estimates the weight within `ε`. No sample budget is supplied
+to the oracle program, and rejected (`none`) outputs count as failures. -/
 theorem estimate_failure_le (f : BooleanFunction n) (J S : Finset (Fin n))
     (hε : 0 < ε) (hδ : 0 < δ) :
     let p := request J S ε δ
     (ProbComp.eval ((estimate p).run (membershipOracle f))).toOuterMeasure
-      {s | ε ≤ |tallyMean s.rounds s.negatives -
-        bucketWeight (fun x => signVal (f x)) J S|} ≤ ENNReal.ofReal δ := by
-  simp only [estimate, prepare_request]
-  exact failure_le f J S hε hδ (le_coefficientRequest hε δ)
+      {o | o.elim True fun s =>
+        ε ≤ |tallyMean s.rounds s.negatives -
+          bucketWeight (fun x => signVal (f x)) J S|} ≤ ENNReal.ofReal δ := by
+  simp only [estimate, prepare_request J S hε hδ, ProbOracleComp.run_map, ProbComp.eval_map,
+    PMF.toOuterMeasure_map_apply]
+  refine failure_le f J S hε hδ ((le_coefficientRequest hε δ).trans ?_)
+  dsimp only [coefficientRequest]
+  gcongr
+  exact le_max_right 1 _
 
 private theorem preparation_le {P : ℕ → ℕ} (hP : PolynomiallyBounded P) :
-    ∃ c d : ℕ, ∀ (n : ℕ) (J S : Finset (Fin n)) (ε δ : ℝ),
+    ∃ c d : ℕ, ∀ (n : ℕ) (J S : Finset (Fin n)) (ε δ : ℝ), 0 < δ → δ ≤ 1 / 2 →
       let p := estimationPrecision ε δ
       P (encRequest (request J S ε δ)).length ≤
         (p.2.length + 1) * (c * (4 * n + 2 * p.1 + 4) ^ d) := by
   obtain ⟨c, d, h⟩ := polynomiallyBounded_iff_le.mp hP
   obtain ⟨k, hk⟩ := ForMathlib.Nat.size_pow_le_const_mul d
-  refine ⟨c * k, d, fun n J S ε δ => (h _).trans ?_⟩
+  refine ⟨c * k, d, fun n J S ε δ hδ hd => (h _).trans ?_⟩
   let p := estimationPrecision ε δ
+  have hp2 : 1 ≤ p.2.length := by
+    simp only [p, estimationPrecision, List.length_replicate]
+    exact Nat.ceil_pos.mpr (Real.log_pos ((one_lt_div hδ).mpr (by linarith)))
   have hl : (encRequest (request J S ε δ)).length + 1 ≤
       (4 * n + 2 * p.1 + 4) * (p.2.length.size + 1) := by
-    simp only [encRequest, request, length_encProd, encBits_apply, length_indicatorList,
-      encUnary_apply, List.length_replicate, length_encNat_eq_size, p]
+    simp only [encRequest, request, ite_eq_left hδ, max_eq_right hp2, length_encProd,
+      encBits_apply, length_indicatorList, encUnary_apply, List.length_replicate,
+      length_encNat_eq_size, p]
     nlinarith
   refine (Nat.mul_le_mul_left c (Nat.pow_le_pow_left hl d)).trans ?_
   rw [mul_pow]
@@ -247,7 +271,7 @@ reading the two masks and the precisions and computing the capped budget.
 The second pays for the loop, including both queries per round. -/
 theorem estimate_time_le :
     ∃ (t : Request → ℕ) (c d k l : ℕ),
-      ComputesOracleInTimeOn encRequest encBucketCounter t estimate ∧
+      ComputesOracleInTimeOn encRequest (Cslib.Encoding.encOption encBucketCounter) t estimate ∧
       ∀ (n : ℕ) (J S : Finset (Fin n)) (ε δ : ℝ), 0 < ε → 0 < δ → δ ≤ 1 / 2 →
         let a := 1 / ε + 1
         (t (request J S ε δ) : ℝ) ≤ 6 * Real.log (1 / δ) *
@@ -259,15 +283,20 @@ theorem estimate_time_le :
   obtain ⟨ha, hb⟩ := estimationPrecision_le hε hδ hd
   have hlog : 0 ≤ 6 * Real.log (1 / δ) := le_trans (by positivity) hb
   let p := estimationPrecision ε δ
+  have hp2 : 1 ≤ p.2.length := by
+    simp only [p, estimationPrecision, List.length_replicate]
+    exact Nat.ceil_pos.mpr (Real.log_pos ((one_lt_div hδ).mpr (by linarith)))
   have hq := (hk (start J S (coefficientRequest p)).width).trans
     (Nat.mul_le_mul_left k (Nat.pow_le_pow_left (Nat.add_le_add_right (width_le J S _) 1) l))
   have hr : (start J S (coefficientRequest p)).remaining + 1 ≤
       (p.2.length + 1) * (2 * p.1 * p.1 + 1) := by
     simp only [start, coefficientRequest]
-    nlinarith [min_le_left (p.2.length * (2 * p.1 * p.1)) (population n)]
+    nlinarith [min_le_left (max 1 (p.2.length * (2 * p.1 * p.1))) (population n),
+      max_le (Nat.le_add_left 1 (p.2.length * (2 * p.1 * p.1))) (Nat.le_succ _)]
   dsimp only
-  rw [prepare_request]
-  refine (Nat.cast_le (α := ℝ) |>.mpr (Nat.add_le_add (hc n J S ε δ)
+  rw [prepare_request J S hε hδ, max_eq_right hp2]
+  simp only [Option.elim_some]
+  refine (Nat.cast_le (α := ℝ) |>.mpr (Nat.add_le_add (hc n J S ε δ hδ hd)
     (Nat.mul_le_mul hr hq))).trans ?_
   rw [mul_assoc (p.2.length + 1), ← mul_add]
   push_cast

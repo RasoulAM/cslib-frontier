@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.BooleanAnalysis.StableInfluence
 public import CslibFrontier.Foundations.Probability.Gaussian.QuadrantFourthDeriv
+import CslibFrontier.Foundations.BooleanAnalysis.NoiseAffine
 import CslibFrontier.Foundations.BooleanAnalysis.Hypercontractivity
 import CslibFrontier.Foundations.Data.Finset.Expect.Bounds
 import CslibFrontier.Foundations.Data.Finset.Variance
@@ -744,14 +745,9 @@ theorem discreteMajorityIsStablest_balanced_poly {ι : Type*} [Fintype ι] [Deci
       exact Finset.expect_congr rfl fun x _ => by ring
     linarith [hinf i]
   have hstab_eq : noiseStability ρ F = 4 * noiseStability ρ f - 1 := by
-    have hF_eq : F = fun x => 2 * f x - 1 :=
-      funext fun x => (by ring : F x = 2 * ((1 + F x) / 2) - 1)
-    rw [hF_eq, noiseStability, noiseStability]
-    simp_rw [noiseOp_sub, noiseOp_const_mul, noiseOp_const]
-    have hstep (x : ι → Bool) : (2 * f x - 1) * (2 * noiseOp ρ f x - 1) =
-        4 * (f x * noiseOp ρ f x) - 2 * f x - 2 * noiseOp ρ f x + 1 := by ring
-    simp only [hstep, expect_add_distrib, expect_sub_distrib, ← mul_expect,
-      Fintype.expect_const, expect_noiseOp, hmean_f]
+    have hF_eq : F = fun x => -1 + 2 * f x :=
+      funext fun x => (by ring : F x = -1 + 2 * ((1 + F x) / 2))
+    rw [hF_eq, noiseStability_affine, hmean_f]
     ring
   have hA := (discreteBorellConst_pos hρ0 hρ1).le
   have hopt := optimize_eta_borell hρ0 hρ1 (c := 2) le_rfl

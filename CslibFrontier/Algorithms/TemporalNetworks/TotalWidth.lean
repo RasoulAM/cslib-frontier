@@ -7,9 +7,9 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
+public import CslibFrontier.Algorithms.Lean.MaxFlow.Transportation
 public import CslibFrontier.Algorithms.TemporalNetworks.WindowNetwork
 import CslibFrontier.Algorithms.ShortestPaths.PotentialAssignment
-import CslibFrontier.Algorithms.ShortestPaths.Closure
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Order.Group.Int -- shake: keep (ordered additive monoid instance on ℤ)
 
@@ -19,17 +19,21 @@ import Mathlib.Algebra.Order.Group.Int -- shake: keep (ordered additive monoid i
 When each event has finite shortest distances to and from the reference, each lower-to-upper
 shortest distance in the endpoint network is finite. Using these distances as assignment costs,
 the least permutation cost is the greatest total width of attained decoupling windows.
+For natural weights on events, the minimum integral transport cost with those weights
+as both margins equals the greatest weighted width of attained windows.
 
 ## Main results
 
 * `exists_perm_isGreatest_totalWidth`: a least-cost permutation with shortest-distance costs
   and an attained greatest total width.
+* `exists_transport_isGreatest_weightedWidth`: a least-cost integral transport plan with
+  shortest-distance costs and an attained greatest weighted width.
 
 ## References
 
 This independent formulation combines the window characterization in
-`CslibFrontier.Algorithms.TemporalNetworks.WindowNetwork` with the assignment theorem in
-`CslibFrontier.Algorithms.ShortestPaths.PotentialAssignment`.
+`CslibFrontier.Algorithms.TemporalNetworks.WindowNetwork` with the assignment and transport
+theorems in `CslibFrontier.Algorithms.ShortestPaths.PotentialAssignment`.
 -/
 
 public section
@@ -38,6 +42,37 @@ namespace Cslib.Algorithms.TemporalNetworks
 
 open Cslib.Algorithms.ShortestPaths
 open scoped BigOperators
+
+private theorem exists_windowNetwork_costs {V ι : Type*} [Finite V] [DecidableEq V]
+    [DecidableEq ι] (owner : Option V → ι) {D d : Option V → Option V → WithTop ℤ}
+    (hd : IsShortestDistanceMatrix D d)
+    (hto : ∀ i, d (some i) none ≠ ⊤) (hfrom : ∀ i, d none (some i) ≠ ⊤) :
+    ∃ e, ∃ c : V → V → ℤ, IsShortestDistanceMatrix (windowNetwork owner D) e ∧
+      ∀ i j, e (some (.inl i)) (some (.inr j)) = ↑(c i j) := by
+  obtain ⟨e, he, hbound⟩ := exists_isShortestDistanceMatrix_windowNetwork owner hd
+  have hfinite (i j : V) : e (some (.inl i)) (some (.inr j)) ≠ ⊤ :=
+    ne_top_of_le_ne_top (WithTop.add_ne_top.mpr ⟨hto i, hfrom j⟩) (hbound i j)
+  choose c hc using fun i j => WithTop.ne_top_iff_exists.mp (hfinite i j)
+  exact ⟨e, c, he, fun i j => (hc i j).symm⟩
+
+private theorem weightedWidths_eq {V ι : Type*} [Fintype V] [DecidableEq V] [DecidableEq ι]
+    (owner : Option V → ι) (D : Option V → Option V → WithTop ℤ) (w : V → ℕ) :
+    {a : ℤ | ∃ C L U, IsDecoupling none owner D C ∧ HasTimeWindows none C L U ∧
+      (∑ i, w i • (U (some i) - L (some i))) = a} =
+      (fun h : Option (V ⊕ V) → ℤ => ∑ i, w i • (h (some (.inr i)) - h (some (.inl i)))) ''
+        {h | (distanceGraph (windowNetwork owner D)).IsFeasiblePotential (fun _ => True) h} := by
+  ext a
+  constructor
+  · rintro ⟨C, L, U, hC, hw, rfl⟩
+    obtain ⟨h, hh, hl, hu⟩ :=
+      (exists_isDecoupling_hasTimeWindows_iff_windowNetwork owner D L U).mp ⟨C, hC, hw⟩
+    exact ⟨h, hh, by simp only [hl, hu, Option.map, sub_sub_sub_cancel_right]⟩
+  · rintro ⟨h, hh, rfl⟩
+    let L (i : Option V) := h (i.map Sum.inl) - h none
+    let U (i : Option V) := h (i.map Sum.inr) - h none
+    obtain ⟨C, hC, hw⟩ := (exists_isDecoupling_hasTimeWindows_iff_windowNetwork owner D L U).mpr
+      ⟨h, hh, fun _ => rfl, fun _ => rfl⟩
+    exact ⟨C, L, U, hC, hw, by simp only [L, U, Option.map, sub_sub_sub_cancel_right]⟩
 
 /-- If each event has finite shortest distances to and from the reference, then the greatest total
 width of attained integer decoupling windows equals the minimum assignment cost from lower
@@ -53,42 +88,51 @@ theorem exists_perm_isGreatest_totalWidth {ι : Type*} [DecidableEq ι] {n : ℕ
       (∀ τ : Equiv.Perm (Fin n), (∑ i, c (i, σ i)) ≤ ∑ i, c (i, τ i)) ∧
       IsGreatest {w : ℤ | ∃ C L U, IsDecoupling none owner D C ∧ HasTimeWindows none C L U ∧
         (∑ i, (U (some i) - L (some i))) = w} (∑ i, c (i, σ i)) := by
-  obtain ⟨e, he, hbound⟩ := exists_isShortestDistanceMatrix_windowNetwork owner hd
-  have hfinite (i j : Fin n) : e (some (.inl i)) (some (.inr j)) ≠ ⊤ :=
-    ne_top_of_le_ne_top (WithTop.add_ne_top.mpr ⟨hto i, hfrom j⟩) (hbound i j)
-  choose cost hcost using fun i j => WithTop.ne_top_iff_exists.mp (hfinite i j)
+  obtain ⟨e, cost, he, hc⟩ := exists_windowNetwork_costs owner hd hto hfrom
   let c : Fin n × Fin n → ℤ := fun p => cost p.1 p.2
-  have hc (i j : Fin n) : e (some (.inl i)) (some (.inr j)) = ↑(c (i, j)) :=
-    (hcost i j).symm
   obtain ⟨σ, hmin, hbest⟩ := he.exists_perm_isGreatest_sum_sub
     (fun i => some (.inl i)) (fun i => some (.inr i)) c hc
-  refine ⟨e, c, σ, he, hc, hmin, ?_, ?_⟩
-  · obtain ⟨h, hh, heq⟩ := hbest.1
-    let L (i : Option (Fin n)) := h (i.map Sum.inl) - h none
-    let U (i : Option (Fin n)) := h (i.map Sum.inr) - h none
-    obtain ⟨C, hC, hw⟩ := (exists_isDecoupling_hasTimeWindows_iff_windowNetwork owner D L U).mpr
-      ⟨h, hh, fun _ => rfl, fun _ => rfl⟩
-    refine ⟨C, L, U, hC, hw, ?_⟩
-    simpa only [L, U, Option.map, sub_sub_sub_cancel_right] using heq
-  · rintro _ ⟨C, L, U, hC, hw, rfl⟩
-    obtain ⟨h, hh, hl, hu⟩ :=
-      (exists_isDecoupling_hasTimeWindows_iff_windowNetwork owner D L U).mp ⟨C, hC, hw⟩
-    exact hbest.2 ⟨h, hh, by simp only [hl, hu, Option.map, sub_sub_sub_cancel_right]⟩
+  refine ⟨e, c, σ, he, hc, hmin, ?_⟩
+  have hwidths := weightedWidths_eq owner D (fun _ => 1)
+  simp only [one_nsmul] at hwidths
+  rw [hwidths]
+  exact hbest
+
+/-- If each event has finite shortest distances to and from the reference, then the greatest
+weighted width of attained integer decoupling windows equals the minimum transport cost from
+lower to upper endpoints, with natural event weights as both margins. -/
+theorem exists_transport_isGreatest_weightedWidth {V ι : Type*} [Fintype V] [DecidableEq V]
+    [DecidableEq ι] (owner : Option V → ι) (w : V → ℕ)
+    {D d : Option V → Option V → WithTop ℤ} (hd : IsShortestDistanceMatrix D d)
+    (hto : ∀ i, d (some i) none ≠ ⊤) (hfrom : ∀ i, d none (some i) ≠ ⊤) :
+    ∃ e, ∃ (c : V → V → ℤ) (X : V → V → ℕ),
+      IsShortestDistanceMatrix (windowNetwork owner D) e ∧
+      (∀ i j, e (some (.inl i)) (some (.inr j)) = ↑(c i j)) ∧
+      Lean.MaxFlow.IsIntegralTransportPlan w w X ∧
+      (∀ Y : V → V → ℕ, Lean.MaxFlow.IsIntegralTransportPlan w w Y →
+        (∑ i, ∑ j, X i j • c i j) ≤ ∑ i, ∑ j, Y i j • c i j) ∧
+      IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none owner D C ∧ HasTimeWindows none C L U ∧
+        (∑ i, w i • (U (some i) - L (some i))) = a} (∑ i, ∑ j, X i j • c i j) := by
+  obtain ⟨e, c, he, hc⟩ := exists_windowNetwork_costs owner hd hto hfrom
+  obtain ⟨X, hX, hmin, hbest⟩ := he.exists_transport_isGreatest_sum_nsmul_sub
+    (fun i => some (.inl i)) (fun i => some (.inr i)) w c hc
+  exact ⟨e, c, X, he, hc, hX, hmin, (weightedWidths_eq owner D w).symm ▸ hbest⟩
+
+private def twoEventCosts (i j : Option (Fin 2)) : WithTop ℤ :=
+  if j = none ∨ i = j then 0 else if i = none then 4 else 1
+
+private theorem twoEventCosts_shortest :
+    IsShortestDistanceMatrix twoEventCosts (zeroDiag twoEventCosts) :=
+  isShortestDistanceMatrix_zeroDiag_of_close_eq_inr (ks := [none, some 0, some 1])
+    (by decide) (close_eq_inr_self (by decide) _)
 
 -- The reference allows [0, 4] at each event. The two cross-owner constraints of weight 1
 -- reduce the greatest total width to 2, attained by [0, 1] at both events.
-private example :
-    let owner : Option (Fin 2) → Option (Fin 2) := id
-    let D (i j : Option (Fin 2)) : WithTop ℤ :=
-      if j = none ∨ i = j then 0 else if i = none then 4 else 1
-    IsGreatest {w : ℤ | ∃ C L U, IsDecoupling none owner D C ∧ HasTimeWindows none C L U ∧
-      (∑ i : Fin 2, (U (some i) - L (some i))) = w} 2 := by
-  intro owner D
-  have hd : IsShortestDistanceMatrix D (zeroDiag D) :=
-    isShortestDistanceMatrix_zeroDiag_of_close_eq_inr (ks := [none, some 0, some 1])
-      (by decide) (close_eq_inr_self (by decide) _)
+private theorem twoEvent_totalWidth :
+    IsGreatest {w : ℤ | ∃ C L U, IsDecoupling none id twoEventCosts C ∧
+      HasTimeWindows none C L U ∧ (∑ i : Fin 2, (U (some i) - L (some i))) = w} 2 := by
   obtain ⟨e, c, σ, he, hc, hmin, hbest⟩ :=
-    exists_perm_isGreatest_totalWidth owner hd (by decide) (by decide)
+    exists_perm_isGreatest_totalWidth id twoEventCosts_shortest (by decide) (by decide)
   have h01 : c (0, 1) ≤ 1 := WithTop.coe_le_coe.mp <| by
     rw [← hc]
     exact (he.le (some (.inl 0)) (some (.inr 1))).trans (by decide)
@@ -102,9 +146,77 @@ private example :
   have hlower : 2 ≤ ∑ i, c (i, σ i) := by
     let L : Option (Fin 2) → ℤ := fun _ => 0
     let U : Option (Fin 2) → ℤ := fun i => if i = none then 0 else 1
-    obtain ⟨C, hC, hw⟩ := (exists_isDecoupling_hasTimeWindows_iff none owner D L U).mpr
+    obtain ⟨C, hC, hw⟩ := (exists_isDecoupling_hasTimeWindows_iff none id twoEventCosts L U).mpr
       (by decide)
     exact hbest.2 ⟨C, L, U, hC, hw, by decide⟩
   rwa [le_antisymm hupper hlower] at hbest
+
+private def twoEventWeights (i : Fin 2) : ℕ := if i = 0 then 2 else 1
+
+-- The weighted optimum is attained by [0, 2] and [1, 1].
+private example :
+    let L : Option (Fin 2) → ℤ := fun i => if i = some 1 then 1 else 0
+    let U : Option (Fin 2) → ℤ := fun i => if i = none then 0 else if i = some 0 then 2 else 1
+    (∃ C, IsDecoupling none id twoEventCosts C ∧ HasTimeWindows none C L U ∧
+      (∑ i, twoEventWeights i • (U (some i) - L (some i))) = 4) ∧
+      IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none id twoEventCosts C ∧
+        HasTimeWindows none C L U ∧
+        (∑ i, twoEventWeights i • (U (some i) - L (some i))) = a} 4 := by
+  intro L U
+  obtain ⟨C, hC, hw⟩ :=
+    (exists_isDecoupling_hasTimeWindows_iff none id twoEventCosts L U).mpr (by decide)
+  refine ⟨⟨C, hC, hw, by decide⟩, ?_⟩
+  obtain ⟨e, c, X, he, hc, hX, hmin, hbest⟩ :=
+    exists_transport_isGreatest_weightedWidth id twoEventWeights twoEventCosts_shortest
+      (by decide) (by decide)
+  have hlo : 4 ≤ ∑ i, ∑ j, X i j • c i j := hbest.2 ⟨C, L, U, hC, hw, by decide⟩
+  obtain ⟨C', L', U', hC', hw', hcost⟩ := hbest.1
+  obtain ⟨_, _, hord, _, hcross⟩ :=
+    (exists_isDecoupling_hasTimeWindows_iff none id twoEventCosts L' U').mp ⟨C', hC', hw'⟩
+  have h01 : U' (some 1) - L' (some 0) ≤ 1 :=
+    WithTop.coe_le_coe.mp (hcross (some 0) (some 1) (by decide))
+  have h10 : U' (some 0) - L' (some 1) ≤ 1 :=
+    WithTop.coe_le_coe.mp (hcross (some 1) (some 0) (by decide))
+  have hw0 : twoEventWeights 0 = 2 := rfl
+  have hw1 : twoEventWeights 1 = 1 := rfl
+  have hhi : (∑ i, ∑ j, X i j • c i j) ≤ 4 := by
+    rw [← hcost]
+    simp only [Fin.sum_univ_two, hw0, hw1, two_nsmul, one_nsmul]
+    have := hord (some 1)
+    omega
+  rwa [le_antisymm hhi hlo] at hbest
+
+private example :
+    ∃ (c : Fin 2 → Fin 2 → ℤ) (X : Fin 2 → Fin 2 → ℕ),
+      Lean.MaxFlow.IsIntegralTransportPlan (fun _ => 1) (fun _ => 1) X ∧
+        (∑ i, ∑ j, X i j • c i j) = 2 := by
+  obtain ⟨_, c, X, _, _, hX, _, hbest⟩ :=
+    exists_transport_isGreatest_weightedWidth id (fun _ => 1) twoEventCosts_shortest
+      (by decide) (by decide)
+  simp only [one_nsmul] at hbest
+  exact ⟨c, X, hX, le_antisymm (twoEvent_totalWidth.2 hbest.1) (hbest.2 twoEvent_totalWidth.1)⟩
+
+private example :
+    ∃ (c : Fin 2 → Fin 2 → ℤ) (X : Fin 2 → Fin 2 → ℕ),
+      Lean.MaxFlow.IsIntegralTransportPlan (fun _ => 0) (fun _ => 0) X ∧
+        (∑ i, ∑ j, X i j • c i j) = 0 := by
+  obtain ⟨_, c, X, _, _, hX, _, hbest⟩ :=
+    exists_transport_isGreatest_weightedWidth id (fun _ => 0) twoEventCosts_shortest
+      (by decide) (by decide)
+  obtain ⟨C, L, U, _, _, hcost⟩ := hbest.1
+  exact ⟨c, X, hX, by simpa only [zero_nsmul, Finset.sum_const_zero] using hcost.symm⟩
+
+private example :
+    let D : Option (Fin 0) → Option (Fin 0) → WithTop ℤ := fun _ _ => 0
+    IsGreatest {a : ℤ | ∃ C L U, IsDecoupling none id D C ∧ HasTimeWindows none C L U ∧
+      (∑ i : Fin 0, (2 : ℕ) • (U (some i) - L (some i))) = a} 0 := by
+  intro D
+  have hd : IsShortestDistanceMatrix D (zeroDiag D) :=
+    isShortestDistanceMatrix_zeroDiag_of_close_eq_inr (ks := [none])
+      (by decide) (close_eq_inr_self (by decide) _)
+  obtain ⟨_, _, _, _, _, _, _, hbest⟩ :=
+    exists_transport_isGreatest_weightedWidth id (fun _ => 2) hd
+      (fun i => i.elim0) (fun i => i.elim0)
+  simpa only [Fin.sum_univ_zero] using hbest
 
 end Cslib.Algorithms.TemporalNetworks

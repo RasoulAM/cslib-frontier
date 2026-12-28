@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.ConnectedEuler
 public import CslibFrontier.Foundations.GroupTheory.Perm.Doubled
 public import CslibFrontier.Foundations.GroupTheory.Perm.Fin
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Data.List.GetD
 
 /-!
@@ -60,7 +61,8 @@ open Equiv
 
 private theorem sameCycle_starRotor {n : ℕ} (i j : Fin n) (b c : Bool) :
     (starRotor n).SameCycle (i, b) (j, c) ↔ b = c ∧ (b = false → i = j) := by
-  refine ⟨fun h => ⟨Perm.sameCycle_one.mp (h.map_of_semiconj (u := Prod.snd) (g := 1) fun _ => rfl),
+  refine ⟨fun h => ⟨Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := Prod.snd)
+      (fun _ => rfl) h,
     fun hf => congrArg Prod.fst (h.eq_of_left (by rw [hf]; rfl))⟩, ?_⟩
   rintro ⟨rfl, h⟩
   cases b

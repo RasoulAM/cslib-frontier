@@ -37,8 +37,9 @@ populated, yielding additive encoded-state growth over arbitrary unbounded carri
   `Cslib.Crypto.Protocols.UC.SigmaZKInternal.simStateWordCodec`: unpadded and pre-padded binary
   state representations and `WordCodec` for `SigmaZKSimState`.
 * `Cslib.Crypto.Protocols.UC.SigmaZKInternal.SimBounds`,
-  `Cslib.Crypto.Protocols.UC.SigmaZKInternal.SimRel`: polynomial parameter caps and transitive
-  multi-step state relation for `sigmaZKSim`.
+  `Cslib.Crypto.Protocols.UC.SigmaZKInternal.SimBounds.ofIsPPT`,
+  `Cslib.Crypto.Protocols.UC.SigmaZKInternal.SimRel`: polynomial parameter caps, strict-PPT
+  extraction, and transitive multi-step state relation for `sigmaZKSim`.
 
 ## Main results
 
@@ -287,6 +288,28 @@ structure SimBounds (cfg : SigmaZKParams W X T E Z) (simComp : ℕ → X → E �
   hx : ∀ w : List Bool,
     ((zkIdealNetPort decX decW).reply ((zkIdealNetPort decX decW).replyDecoder.decode w)).length ≤
       cx * (w.length + 1) ^ dx
+
+/-- Extract `SimBounds` from uniform strict-PPT certificates for `cfg.sampleChallenge` and
+`simComp`. -/
+noncomputable def SimBounds.ofIsPPT {cfg : SigmaZKParams W X T E Z}
+    {simComp : ℕ → X → E → ProbComp (T × Z)} (decX : Decoder encX) (decW : Decoder encW)
+    (hCh : IsPPTOn encUnary encE cfg.sampleChallenge)
+    (hSim : IsPPTOn (encProd encUnary (encProd encX encE)) (encProd encT encZ)
+      (fun p => simComp p.1 p.2.1 p.2.2)) :
+    SimBounds cfg simComp decX decW encT encE encZ :=
+  have hc := hCh.length_le
+  have hs := hSim.length_le
+  have hx :=
+    (zkIdealNetPort decX decW).replyDecoder.computableInPolyTime.polyBounded_length.exists_le
+  { cc := hc.choose
+    dc := hc.choose_spec.choose
+    hc := fun κ e he => by simpa using hc.choose_spec.choose_spec κ e he
+    cs := hs.choose
+    ds := hs.choose_spec.choose
+    hs := fun κ x e tz htz => hs.choose_spec.choose_spec (κ, x, e) tz htz
+    cx := hx.choose
+    dx := hx.choose_spec.choose
+    hx := hx.choose_spec.choose_spec }
 
 variable {cfg : SigmaZKParams W X T E Z} {simComp : ℕ → X → E → ProbComp (T × Z)}
   {decX : Decoder encX} {decW : Decoder encW}

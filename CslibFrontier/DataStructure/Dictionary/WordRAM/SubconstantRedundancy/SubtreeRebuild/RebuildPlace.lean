@@ -21,10 +21,10 @@ import CslibFrontier.Tactic.StrideOmega.Facts
 Original formalization infrastructure toward `#5349` ([LiLiangYuZhou2024], `arXiv:2310.20536v1`,
 Algorithm 4 (`Rehash`) in Section 5.5 and Section 5.6). Classifies every post-Pass-1 item index via
 `unplaced_split_first`, defines the per-item storage-level map `rebuildItemLvl` (spliced onto a base
-map via `Function.extend`), transports relocated low-bit readbacks across `pass3InitSubFp` and
-constructs `Pass3SubCtx`, and assembles `InnerNodeRep`, `LeafNodeRep`, `NodeStoreSem`, inner-table
-fullness, waiting-list semantics, and `canonSubtreeWaitEntries` agreement for every node in
-`P.InSubtree ℓ₀ u₀`.
+map via `Function.extend`), derives relocated
+low-bit readbacks from Pass 2 and constructs `Pass3SubCtx`, and assembles `InnerNodeRep`,
+`LeafNodeRep`, `NodeStoreSem`, inner-table fullness, waiting-list semantics, and
+`canonSubtreeWaitEntries` agreement for every node in `P.InSubtree ℓ₀ u₀`.
 
 ## Main definitions
 
@@ -37,9 +37,11 @@ fullness, waiting-list semantics, and `canonSubtreeWaitEntries` agreement for ev
 ## Main results
 
 * `SubtreeRebuild.rebuild_lc1_info`, `SubtreeRebuild.rebuild_root_slot_surj`,
-  `SubtreeRebuild.rebuild_itemLvl_bounds`, `SubtreeRebuild.rebuild_itemLvl_sub`,
-  `SubtreeRebuild.rebuild_itemLvl_anc`: storage-level, level-1 root-item, and strict-ancestor
-  characterizations from `Pass1Post`.
+  `SubtreeRebuild.rebuild_item_ext_spec`, `SubtreeRebuild.rebuild_itemLvl_bounds`,
+  `SubtreeRebuild.rebuild_itemLvl_sub`, `SubtreeRebuild.rebuild_itemLvl_anc`: storage-level,
+  level-1 root-item, and external-item characterizations from `Pass1Post`.
+* `SubtreeRebuild.rebuild_item_low_of_pass2`, `SubtreeRebuild.rebuild_ext_low_of_pass2`:
+  relocated low-bit readbacks after Pass 2.
 * `SubtreeRebuild.rebuild_mk_p3sub_ctx`, `SubtreeRebuild.rebuild_low_across_init`: relocated
   low-bit transport across `pass3InitSubFp` and `Pass3SubCtx` assembly.
 * `SubtreeRebuild.rebuild_subFp_ge2_empty`, `SubtreeRebuild.rebuild_subFp_disj_hdr`,
@@ -381,6 +383,58 @@ theorem rebuild_root_slot_surj {u₁ : Fin ((canonicalSchedule h).numNodes 1)}
   exact ⟨i, (congrArg (fun t => slotCodeLevel (P.idBits 1 / 4) t.f1) heq).trans hl,
     ((congrArg (fun t => slotCodeSlot (P.idBits 1 / 4) t.f1) heq).trans hsc).trans his⟩
 
+/-- External-item characterization of `Pass1Post` at `2 ≤ ℓ₀ ≤ depth`, supplying `item_ext_iff` and
+`item_ext` for `Pass3AncCtx` on any memory `mem` whose item tuples agree with `s_p1.mem`. -/
+theorem rebuild_item_ext_spec {mem : ℕ → ℕ} (h2 : 2 ≤ ℓ₀)
+    (hxk_img : Finset.univ.image xk = g.activeAt S ℓ₀ hℓ₀ u₀)
+    (hp1 : Pass1Post h w 0 scheme g ℓ₀ hℓ₀ u₀ xk oldCode highVal s₀ c1 s_p1)
+    (hit : ∀ i < len, readItemTuple (canonicalItemBuf h w 0) mem i =
+      readItemTuple (canonicalItemBuf h w 0) s_p1.mem i) :
+    let P := canonicalSchedule h
+    let Uext := rebuildUext g xk h2
+    (∀ i : Fin len, slotCodeLevel (P.idBits ℓ₀ / 4)
+      (readItemTuple (canonicalItemBuf h w 0) mem i.val).f1 = P.depth + 1 ↔ i ∈ Uext) ∧
+    (∀ i ∈ Uext,
+      let t := readItemTuple (canonicalItemBuf h w 0) mem i.val
+      g.nodeAt ℓ₀ hℓ₀ (xk i) = u₀ ∧
+      slotCodeSlot (P.idBits ℓ₀ / 4) t.f1 = Uext.orderedRank i ∧
+      t.f0 = (g.idAt (ℓ₀ - 1) (Nat.le_sub_of_add_le h2) ((Nat.sub_le _ _).trans hℓ₀) (xk i)).val ∧
+      t.f2 = (g.quotAt (ℓ₀ - 1) (Nat.le_sub_of_add_le h2)
+        ((Nat.sub_le _ _).trans hℓ₀) (xk i)).val ∧
+      t.f3 = (g.nodeAt (ℓ₀ - 1) ((Nat.sub_le _ _).trans hℓ₀) (xk i)).val ∧
+      t.f5 = highVal i) := by
+  intro P Uext
+  have h1 := Nat.one_le_of_lt h2
+  have hp := canonical_slotCode_parts_lt_shiftBits h h1 hℓ₀
+  obtain ⟨_, hwc, hext⟩ := hp1.ext_items h2
+  have hdec : ∀ i ∈ Uext,
+      slotCodeSlot (P.idBits ℓ₀ / 4)
+        (packSlotCode (P.idBits ℓ₀ / 4) (P.depth + 1) 0 (Uext.orderedRank i)) =
+        Uext.orderedRank i ∧
+      slotCodeLevel (P.idBits ℓ₀ / 4)
+        (packSlotCode (P.idBits ℓ₀ / 4) (P.depth + 1) 0 (Uext.orderedRank i)) = P.depth + 1 :=
+    fun i hi =>
+      let ⟨hs, _, hl⟩ := slotCode_packSlotCode (ℓ := P.depth + 1) (Nat.two_pow_pos _)
+        (((orderedRank_lt_card hi).trans_le
+          (hwc.trans (Nat.le_add_right _ 2))).trans hp.extBound_lt)
+      ⟨hs, hl⟩
+  refine ⟨fun i => ⟨fun hlc => ?_, fun hi => ?_⟩, fun i hi => ?_⟩
+  · rw [hit i.val i.isLt] at hlc
+    rcases rbs_classify h1 hxk_img hp1 i with
+        ⟨_, _, _, _, _, _, _, hl, _⟩ | ⟨_, _, _, hlt, _, _, _, _, _, _, _, _, _, hl, _⟩ |
+        ⟨hℓ1, _⟩ | ⟨_, hke, _⟩
+    · exact absurd (hl.symm.trans hlc) (Nat.ne_of_lt (Nat.lt_succ_self _))
+    · exact absurd (hl.symm.trans hlc) (Nat.ne_of_lt (Nat.lt_succ_of_lt hlt))
+    · omega
+    · exact hke
+  · rw [hit i.val i.isLt, hext i hi]
+    exact (hdec i hi).2
+  · obtain ⟨_, hnu, _⟩ := xk_nodeAt_inSubtree hxk_img hℓ₀ le_rfl i
+    have ht := (hit i.val i.isLt).trans (hext i hi)
+    exact ⟨hnu, (congrArg (fun t => slotCodeSlot (P.idBits ℓ₀ / 4) t.f1) ht).trans (hdec i hi).1,
+      congrArg ItemTuple.f0 ht, congrArg ItemTuple.f2 ht, congrArg ItemTuple.f3 ht,
+      congrArg ItemTuple.f5 ht⟩
+
 /-- Every item's `rebuildItemLvl` lies in `[1, P.depth]` when `extLvl` maps external ranks into
 `[1, ℓ₀)`. -/
 theorem rebuild_itemLvl_bounds {extLvl : ℕ → ℕ} (h1 : 1 ≤ ℓ₀)
@@ -527,6 +581,111 @@ theorem rebuild_itemLvl_anc {j : ℕ} {extLvl : ℕ → ℕ} (h2 : 2 ≤ ℓ₀)
       readBitsAt tl.mm.streamBase
         (leafSlotsBitOff tl.leafStageEnv tl.sp.memBits it.f3 + sc * tl.sp.memBits) lv w mem =
         (valOf i).val % 2 ^ lv)
+
+/-- Derive `RebuildItemLow` at `m₂` from `Pass1Post` and Pass-2 relocated slot readbacks. -/
+theorem rebuild_item_low_of_pass2 {u₁ opMode : ℕ} {valOf : Fin len → Fin V}
+    {rawVals : ℕ → ℕ → ℕ} {m₁ m₂ : ℕ → ℕ} (h1 : 1 ≤ ℓ₀)
+    (hxk_img : Finset.univ.image xk = g.activeAt S ℓ₀ hℓ₀ u₀)
+    (hp1 : Pass1Post h w 0 scheme g ℓ₀ hℓ₀ u₀ xk oldCode highVal s₀ c1 s_p1)
+    (hdesc₁ : LevelDescTableRep (canonicalSchedule h) (canonicalLayoutOffsets (canonicalSchedule h))
+      (canonicalTreeLayout h w 0).mm.streamBase (canonicalTreeLayout h w 0).dfs.descBaseOff
+      (canonicalTreeLayout h w 0).dfs.descFieldBits w (canonicalSchedule h).cap m₁)
+    (hit₂ : ∀ i < len, readItemTuple (canonicalItemBuf h w 0) m₂ i =
+      readItemTuple (canonicalItemBuf h w 0) s_p1.mem i)
+    (hraw_low : ∀ s, rawVals u₁ s % 2 ^ valLowBitsOf h =
+      readBitsAt (canonicalTreeLayout h w 0).fe.streamBase
+        (decodePoolSlotOff (rootPoolEnv (canonicalTreeLayout h w 0).fe) u₁ s m₁)
+        (valLowBitsOf h) w m₂)
+    (hrel : ∀ i : Fin len,
+      readBitsAt (canonicalTreeLayout h w 0).mm.streamBase
+        (decodeSlotOff (mkCanonicalSlotDecodeCfg h w 0 ℓ₀ u₁ u₀.val) m₁
+          (readItemTuple (canonicalItemBuf h w 0) s_p1.mem i.val).f1)
+        (valLowBitsOf h) w m₂ = (valOf i).val % 2 ^ valLowBitsOf h) :
+    RebuildItemLow h w ℓ₀ u₁ len opMode rawVals valOf m₂ := by
+  intro i _
+  dsimp only
+  have hd2 : 2 ≤ (canonicalSchedule h).depth := (canonicalSchedule h).two_le_depth
+  have hp := canonical_slotCode_parts_lt_shiftBits h h1 hℓ₀
+  have hri := hrel i
+  rw [hit₂ i.val i.isLt]
+  rcases rbs_classify h1 hxk_img hp1 i with
+      ⟨_, _, _, _, hr, hbr, heq, hl, hs⟩ |
+      ⟨j, h2j, h0j, hlt, _, _, _, _, _, hr, hbr, hsl, heq, hl, hs⟩ |
+      ⟨hℓ1, _, hrk, heq, hl, hs⟩ | ⟨_, _, _, _, hl, _⟩
+  · refine ⟨fun h' => absurd (hl.symm.trans h') (Nat.ne_of_gt hd2),
+      fun _ h' => absurd (lt_of_eq_of_lt hl.symm h') (Nat.lt_irrefl _), fun _ => ?_⟩
+    rw [hs, heq]
+    rw [heq] at hri
+    dsimp only [pass1CoordTuple] at hri ⊢
+    rw [decodeSlotOff_leaf_eq m₁ (hr.trans (hp.subtreeCount_lt _ hℓ₀ le_rfl))
+      ((Fin.isLt _).trans hp.leafN_lt), hbr, Nat.add_mul, Nat.mul_assoc, ← Nat.add_assoc] at hri
+    exact hri
+  · refine ⟨fun h' => absurd (hl.symm.trans h') (Nat.ne_of_gt h2j), fun _ _ => ?_,
+      fun h' => absurd (hl.symm.trans h') (Nat.ne_of_lt hlt)⟩
+    rw [hl, hs, heq]
+    rw [heq] at hri
+    dsimp only [pass1CoordTuple] at hri ⊢
+    rw [harvest_decodeSlotOff_inner_eq hdesc₁ h2j hlt
+      (hr.trans (hp.subtreeCount_lt j h0j hlt.le)) (hsl.trans (hp.tableCap_lt j h0j hlt)),
+      hbr] at hri
+    exact hri
+  · subst hℓ1
+    refine ⟨fun _ => ?_, fun h' _ => absurd (h'.trans_eq hl) (by decide),
+      fun h' => absurd (hl.symm.trans h') (Nat.ne_of_lt hd2)⟩
+    rw [hs, hraw_low]
+    rw [heq] at hri
+    dsimp only [pass1CoordTuple] at hri
+    rwa [harvest_decodeSlotOff_root_eq m₁
+      ((hrk.trans_le hp1.rootCnt_le_cap).trans (hp.tableCap_lt 1 le_rfl hd2))] at hri
+  · exact ⟨fun h' => absurd (hl.symm.trans h') (Nat.ne_of_gt (Nat.lt_succ_of_lt hd2)),
+      fun _ h' => absurd (lt_of_eq_of_lt hl.symm h') (Nat.not_lt.mpr (Nat.le_succ _)),
+      fun h' => absurd (hl.symm.trans h') (Nat.ne_of_gt (Nat.lt_succ_self _))⟩
+
+/-- Derive external-item `root_low` and `inner_low` readbacks at `m₂` from `Pass1Post.ext_items`
+and Pass-2 relocated slot readbacks (`2 ≤ ℓ₀ ≤ depth`). -/
+theorem rebuild_ext_low_of_pass2 {u₁ : ℕ} {valOf : Fin len → Fin V}
+    {rawVals : ℕ → ℕ → ℕ} {m₁ m₂ : ℕ → ℕ} (h2 : 2 ≤ ℓ₀)
+    (hp1 : Pass1Post h w 0 scheme g ℓ₀ hℓ₀ u₀ xk oldCode highVal s₀ c1 s_p1)
+    (hdesc₁ : LevelDescTableRep (canonicalSchedule h) (canonicalLayoutOffsets (canonicalSchedule h))
+      (canonicalTreeLayout h w 0).mm.streamBase (canonicalTreeLayout h w 0).dfs.descBaseOff
+      (canonicalTreeLayout h w 0).dfs.descFieldBits w (canonicalSchedule h).cap m₁)
+    (hraw_low : ∀ s, rawVals u₁ s % 2 ^ valLowBitsOf h =
+      readBitsAt (canonicalTreeLayout h w 0).fe.streamBase
+        (decodePoolSlotOff (rootPoolEnv (canonicalTreeLayout h w 0).fe) u₁ s m₁)
+        (valLowBitsOf h) w m₂)
+    (hrel : ∀ i : Fin len,
+      readBitsAt (canonicalTreeLayout h w 0).mm.streamBase
+        (decodeSlotOff (mkCanonicalSlotDecodeCfg h w 0 ℓ₀ u₁ u₀.val) m₁
+          (readItemTuple (canonicalItemBuf h w 0) s_p1.mem i.val).f1)
+        (valLowBitsOf h) w m₂ = (valOf i).val % 2 ^ valLowBitsOf h) :
+    let P := canonicalSchedule h
+    let Uext := rebuildUext g xk h2
+    ∀ i ∈ Uext,
+      let e := readExtEntry (mkCanonicalSlotDecodeCfg h w 0 0 u₁ 0) m₁ (Uext.orderedRank i)
+      (e.jExt = 1 → rawVals u₁ e.sExt % 2 ^ valLowBitsOf h = (valOf i).val % 2 ^ valLowBitsOf h) ∧
+      (2 ≤ e.jExt → ∀ hlt : e.jExt < ℓ₀,
+        let ie := nodeInnerTableEnv h w (canonicalTreeLayout h w 0).mm.streamBase e.jExt
+          (P.ancestorAt hlt.le u₀).val
+        readBitsAt ie.streamBase
+          (ie.payloadBitOff + e.sExt * (ie.quotBits + ie.valBits) + ie.quotBits)
+          (valLowBitsOf h) w m₂ = (valOf i).val % 2 ^ valLowBitsOf h) := by
+  intro _ _ i hi
+  have hp := canonical_slotCode_parts_lt_shiftBits h (Nat.one_le_of_lt h2) hℓ₀
+  obtain ⟨_, hwc, hext⟩ := hp1.ext_items h2
+  have hrq := ((orderedRank_lt_card hi).trans_le
+    (hwc.trans (Nat.le_add_right _ 2))).trans hp.extBound_lt
+  obtain ⟨hd1, hd2⟩ := decodeSlotOff_canonical_ext (w := w) (base := 0)
+    (ℓ₀ := ℓ₀) (rootU1 := u₁) (u₀ := u₀.val) (mem := m₁) h hrq
+  have hri := hrel i
+  rw [hext i hi] at hri
+  dsimp only [pass1CoordTuple] at hri
+  refine ⟨fun hj1 => ?_, fun hj2 hlt => ?_⟩
+  · rw [hraw_low]
+    rwa [hd1 hj1.le] at hri
+  · have hle' : readExtSlotLvl (mkCanonicalSlotDecodeCfg h w 0 ℓ₀ u₁ u₀.val) m₁
+        ((rebuildUext g xk h2).orderedRank i) ≤ ℓ₀ := hlt.le
+    rwa [hd2 hj2 (hlt.le.trans hℓ₀) hdesc₁, Nat.shiftRight_eq_div_pow,
+      ← (canonicalSchedule h).ancestorAt_val hle' u₀] at hri
 
 private theorem rbs_item_inj (h1 : 1 ≤ ℓ₀)
     (hload : SubtreeLoadReady (canonicalSchedule h) g S ℓ₀ hℓ₀ u₀)

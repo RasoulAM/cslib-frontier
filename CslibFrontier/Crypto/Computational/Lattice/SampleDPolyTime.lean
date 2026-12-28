@@ -103,6 +103,8 @@ the `ROADMAP.md` line 45 worst-case to average-case LWE direction (#1213), after
   `Cslib.Crypto.eval_sampleDComp_of_sSq_le_zero`,
   `Cslib.Crypto.getD_eq_zero_of_mem_support_sampleDComp_of_mem_span`: output-length and
   degenerate-input contracts.
+* `Cslib.Crypto.sampleDOneDimErr_nonneg`, `Cslib.Crypto.one_le_sampleDOneDimErr_zero`:
+  nonnegativity and tail-zero vacuity bounds for `sampleDOneDimErr`.
 * `Cslib.Crypto.closeTo_eval_sampleDComp_sampleD`: direct total-variation bridge from `sampleDComp`
   to `Cslib.Algorithms.LatticeReduction.sampleD` with error `n * sampleDOneDimErr ...`.
 * `Cslib.Crypto.closeTo_eval_sampleDComp_discreteGaussian`: total-variation bound against
@@ -879,14 +881,27 @@ private theorem residualCenter_cast {T : IntTable} {m n : ℕ} {B : Matrix (Fin 
   congr 1
   exact Finset.sum_congr rfl fun j _ => by rw [hmat k ⟨start + j.val, by omega⟩]
 
-private theorem sampleDOneDimErr_nonneg (t p mt : ℕ) {ε : ℝ} (hε0 : 0 ≤ ε) (hε : ε ≤ 1 / 2) :
+/-- Nonnegativity of `sampleDOneDimErr` for every `0 <= ε < 1`. -/
+theorem sampleDOneDimErr_nonneg (t p mt : ℕ) {ε : ℝ} (hε0 : 0 ≤ ε) (hε : ε < 1) :
     0 ≤ sampleDOneDimErr t p mt ε := by
   unfold sampleDOneDimErr
-  have h1 : 0 ≤ 1 - 1 / (16 * (2 * (t : ℝ) + 6)) := by
-    rw [sub_nonneg, div_le_one (by positivity)]; linarith
+  have h1 : 0 ≤ 1 - 1 / (16 * (2 * (t : ℝ) + 6)) := Cslib.Probability.sampleZ_rejectBase_nonneg t
   have h3 : 0 < 1 - ε := by linarith
   have h4 : 0 ≤ 1 + ε := by linarith
   positivity
+
+/-- At tail multiplier `0`, the one-dimensional `sampleZ` error bound is at least `1` whenever
+`0 <= ε < 1`. -/
+theorem one_le_sampleDOneDimErr_zero (p mt : ℕ) {ε : ℝ} (hε0 : 0 ≤ ε) (hε : ε < 1) :
+    (1 : ℝ) ≤ sampleDOneDimErr 0 p mt ε := by
+  unfold sampleDOneDimErr
+  have h1 : 0 ≤ (1 - 1 / (16 * (2 * ((0 : ℕ) : ℝ) + 6))) ^ mt :=
+    pow_nonneg (Cslib.Probability.sampleZ_rejectBase_nonneg 0) mt
+  have h2 : 0 ≤ (8 * ((0 : ℕ) : ℝ) + 24) / (2 : ℝ) ^ p := by positivity
+  have h3 : (1 : ℝ) ≤ (1 + ε) / (1 - ε) := (one_le_div (by linarith)).mpr (by linarith)
+  simp only [Nat.cast_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
+    Real.exp_zero, mul_one] at h1 h2 ⊢
+  linarith
 
 private theorem sampleDStep_center_eq (inp : SampleDInput) {m n : ℕ}
     (B : Matrix (Fin m) (Fin n) ℤ) (hrows : inp.basis.numRows = m) (hcols : inp.basis.numCols = n)
@@ -976,16 +991,9 @@ private theorem closeTo_sampleDStep_idealStep (inp : SampleDInput) {m n : ℕ}
         ZLattice.discreteGaussianInt s₁ h₁ c₁ = ZLattice.discreteGaussianInt s₂ h₂ c₂ := by
       rintro _ _ _ _ _ _ rfl rfl; rfl
     exact (hdg _ _ hsqrt_eq hcenter_eq) ▸ hz
-  · have ht0 : inp.tail = 0 := by omega
-    have hge1 : (1 : ℝ) ≤ sampleDOneDimErr inp.tail inp.prec inp.maxTrials ε := by
-      rw [ht0, sampleDOneDimErr]
-      have h1 : 0 ≤ (1 - 1 / (16 * (2 * (0 : ℝ) + 6))) ^ inp.maxTrials :=
-        pow_nonneg (by norm_num) _
-      have h2 : 0 ≤ (8 * (0 : ℝ) + 24) / (2 : ℝ) ^ inp.prec := by positivity
-      have h3 : (1 : ℝ) ≤ (1 + ε) / (1 - ε) := (one_le_div (by linarith)).mpr (by linarith)
-      simp only [Nat.cast_zero, ne_eq, OfNat.ofNat_ne_zero, not_false_eq_true, zero_pow, mul_zero,
-        Real.exp_zero, mul_one] at h1 h2 ⊢
-      linarith
+  · have hge1 : (1 : ℝ) ≤ sampleDOneDimErr inp.tail inp.prec inp.maxTrials ε :=
+      (show inp.tail = 0 by omega) ▸
+        one_le_sampleDOneDimErr_zero inp.prec inp.maxTrials hε0.le (by linarith)
     exact CloseTo.of_one_sub_mul_le fun _ => by
       rw [tsub_eq_zero_of_le (ENNReal.one_le_ofReal.mpr hge1), zero_mul]
       exact zero_le
@@ -1120,7 +1128,7 @@ theorem closeTo_eval_sampleDComp_sampleD (inp : SampleDInput) {m n : ℕ}
   let s := Real.sqrt (inp.sSq : ℝ)
   have hs : 0 < s := Real.sqrt_pos.mpr (by exact_mod_cast hsSq)
   let δ := sampleDOneDimErr inp.tail inp.prec inp.maxTrials ε
-  have hδ0 : 0 ≤ δ := sampleDOneDimErr_nonneg _ _ _ hε0.le hε
+  have hδ0 : 0 ≤ δ := sampleDOneDimErr_nonneg _ _ _ hε0.le (by linarith)
   have hhyb : ∀ (t : ℕ) (ht' : t ≤ n), CloseTo
       (ProbComp.eval (OracleComp.iterate t (sampleDStep (mkSampleDCtx inp)) []))
       (idealIter cols hli s hs cVec t ht') (ENNReal.ofReal ((t : ℝ) * δ)) := by
@@ -1181,7 +1189,7 @@ theorem closeTo_eval_sampleDComp_discreteGaussian (inp : SampleDInput) {m n : �
     ε hε0 (by linarith) hη (WithLp.toLp 2 fun r => (inp.center.getD r.val 0 : ℝ))
   have hcomb := h1.trans h2
   have hδ0 : 0 ≤ sampleDOneDimErr inp.tail inp.prec inp.maxTrials ε :=
-    sampleDOneDimErr_nonneg _ _ _ hε0.le hε
+    sampleDOneDimErr_nonneg _ _ _ hε0.le (by linarith)
   have hle1 : ((1 - ε) / (1 + ε)) ^ n ≤ 1 :=
     pow_le_one₀ (div_nonneg (by linarith) (by linarith))
       ((div_le_one (by linarith)).mpr (by linarith))
@@ -1362,7 +1370,7 @@ private theorem sampleDOneDimErr_ofPrecision_le (n κ : ℕ) :
     _ ≤ (2 : ℝ) ^ c * (2 * (1 / 2 : ℝ) ^ t) :=
           mul_le_mul (by linarith only [hcl_n])
             (sampleDOneDimErr_le_two_mul_half_pow (by omega) hε)
-            (sampleDOneDimErr_nonneg _ _ _ hε0.le hε) (by positivity)
+            (sampleDOneDimErr_nonneg _ _ _ hε0.le (by linarith)) (by positivity)
     _ = (1 / 2 : ℝ) ^ (κ + 1) := by
           rw [show t = c + (κ + 1) + 1 by omega, pow_add, pow_add, pow_one]
           linear_combination (1 / 2 : ℝ) ^ (κ + 1) * hcan

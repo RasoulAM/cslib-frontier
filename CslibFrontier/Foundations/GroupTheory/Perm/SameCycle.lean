@@ -20,8 +20,8 @@ for the cycles of a second permutation, for a function and for a predicate.
 In the other direction, a map that sends every point into its class and whose iterates
 reach each class is a permutation with the classes as its cycles.
 
-For finite types, `Equiv.Perm.SameCycle.map_of_semiconj` is the case of the relation
-pulled back along a semiconjugacy.
+`Equiv.Perm.SameCycle.map_of_semiconj` is the case of the relation pulled back along a
+semiconjugacy.
 
 ## Main results
 

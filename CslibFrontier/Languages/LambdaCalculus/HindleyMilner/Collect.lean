@@ -59,8 +59,12 @@ theorem Inspection.collect_spec (eq : plan n e = some p) (ix : Graph.index n e =
     ∃ labels, out.collect req = some labels ∧ labels.Matches g out.views req ∧
       labels.usage ≤ Kernel.gatherLimit req.length (machine (p.rowCount n b)).memory := by
   have all := readable eq ix ran done
-  obtain ⟨res, invoked, rfl⟩ := Option.map_eq_some_iff.mp ran
-  have finished := p.finished (plan_ordered eq) invoked Empty Unit
+  obtain ⟨net, hw, hmap⟩ := Option.bind_eq_some_iff.mp ran
+  obtain ⟨res, hrun, rfl⟩ := Option.map_eq_some_iff.mp hmap
+  have invoked : p.invoke n b (machine (p.rowCount n b)) = some res := by
+    simp only [Plan.invoke, hw, hrun, Option.bind_some]
+  obtain ⟨net', hw', finished⟩ := p.finished (plan_ordered eq) invoked Empty Unit
+  obtain rfl := Option.some.inj (hw.symm.trans hw')
   obtain ⟨labels, got, cost, matched⟩ := emit_spec finished done (address_count eq loc b) all
   refine ⟨labels, ?_, matched, cost⟩
   dsimp only at done ⊢
@@ -187,7 +191,8 @@ theorem read_binding {labels : Labels} {i j : ℕ}
     obtain ⟨_, got, exactLabels, _⟩ := accepted ok eq done
     obtain rfl := Option.some.inj (collected.symm.trans got)
     rw [exactLabels.read_eq, pos, Option.bind_some]
-    obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp seen.1
+    obtain ⟨_, _, hmap⟩ := Option.bind_eq_some_iff.mp seen.1
+    obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp hmap
     rw [← same]
     exact Batch.read_binding (by simpa [Plan.jobs, (plan_size eq).1] using decl)
 
@@ -206,7 +211,8 @@ theorem read_scheme {Base X : Type*} {Δ : List (Mono Base X)} {s : Scheme Base 
   subst arity
   have decl : j < e.lets := by
     obtain ⟨p, eq⟩ := plan_of_retry (computed ok).1
-    obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp (history ok eq).final.1
+    obtain ⟨_, _, hmap⟩ := Option.bind_eq_some_iff.mp (history ok eq).final.1
+    obtain ⟨_, _, same⟩ := Option.map_eq_some_iff.mp hmap
     rw [← same] at saved
     by_contra! bad
     have hi : ¬j + 1 < (p.jobs n).length := by simp [Plan.jobs, (plan_size eq).1, bad]
@@ -265,8 +271,8 @@ theorem cost {d : ℕ} (depth : p.principalDepth n ≤ d ∨
   have ord := plan_ordered eq
   have bound : DepthBound machine p n 0 last Empty d := by
     rcases depth with small | large
-    · exact fun _ _ _ => (machine _).bounded_of_plan ord small
-    · exact fun _ _ hi _ _ _ _ _ =>
+    · exact fun _ _ _ _ hw => (machine _).bounded_of_plan ord hw small
+    · exact fun _ _ hi _ _ _ _ _ _ _ =>
         Or.inl ((Nat.mul_le_mul_left 3 (rows_mono p n hi)).trans large)
   have total := hist.cost est ord bound
   have charged : r.usage ≤ (retryLimit p n 0 last d time lanes words).thenDo
@@ -280,7 +286,9 @@ theorem cost {d : ℕ} (depth : p.principalDepth n ≤ d ∨
       obtain ⟨_, read, _, transfer⟩ := accepted ok eq done
       rw [usage, read]
       exact Usage.thenDo_mono total transfer
-  have final := est.cost ord (Inspection.ran hist.final.1) (bound last (Nat.zero_le _) le_rfl)
+  obtain ⟨net, hw⟩ := Plan.exists_wiring (capacity last) ord
+  have final := est.cost ord hw (Inspection.ran hist.final.1)
+    (bound last (Nat.zero_le _) le_rfl net hw)
   have count : m ≤ 2 * N := by
     simpa only [(plan_size eq).1] using address_count eq r.index (capacity last)
   refine ⟨charged.1, (work ok eq).trans (Nat.mul_le_mul (est.peak_le ord last) charged.1),

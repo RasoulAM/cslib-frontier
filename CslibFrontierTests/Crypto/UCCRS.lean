@@ -11,9 +11,13 @@ import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup
 import CslibFrontier.Crypto.Protocols.SSP.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.Concrete
-import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.Realize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.DualModeCRS.Concrete
+import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
+import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -1160,3 +1164,595 @@ example :
   exact hnum.trans (tsub_le_tsub_left hle3 _)
 
 end CslibFrontierTests.Crypto.UCDualModeCRSConcrete
+
+/-!
+## Execution-capped emulation tests (`CRSCommitment.ExecCut`, `#10521`)
+
+External strict-`module` checks (ordinary imports only) exercising every public declaration of
+`CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.ExecCut` together with the newly
+public `crsCommitSim_isReplyBounded` and `CRSCommitmentInternal` bounds, across arbitrary static
+corruption sets `C : Finset (Fin 2)`:
+
+1. Port and profile definitional equalities (`crsCommitProtocolNetPort`, `crsCommitExecCutSource`
+   vs `HasPolyRequestCost`, `crsCommitExecCutTarget` vs `Computational.Profile.execCut`).
+2. Scaling `(κ, z)` environment `scaleEnv` whose request cost has no constant bound along either
+   `κ` or `z.length`, and unconditional (no DDH) certificates, caps (including arbitrary unbounded
+   `A` and `Z`), and closed strict-PPT output laws over `UCCRS.constD23`.
+3. DDH-conditional emulation (`crsCommit_execCut_dummy_witness_of_ddh`,
+   `crsCommit_execCut_witness_of_ddh`, `crsCommit_emulatesOn_execCut_of_ddh`,
+   `boundedEmulation_crsCommitProtocol_of_ddh`) with the growing sampler `κ ↦ pure (encUnary κ)`.
+4. Strict-PPT adversary `relayAdv` violating both `AdversaryRequestCostBounded` and
+   `SteadyAdversaryAdmissible`, still admitted by `crsCommitExecCutSource` and covered by both
+   execution caps and both output laws on `pingEnv`.
+5. Echo-doubling separation (`#10521`): `crsCommitTarget` accepts `doubleAdv` (alone and composed
+   with `crsCommitSim`) against `echoEnv`, while `crsCommitExecCutTarget`, `crsCommitSource`, and
+   `crsCommitExecCutSource` reject those tests.
+6. Concrete execution-capped bounds over `UCCRS.constD23` (`order = 11`) evaluated strictly below
+   `1`, including target-profile `carry` on both endpoints.
+-/
+
+namespace CslibFrontierTests.Crypto.UCCRSCommitmentExecCut
+
+open Cslib Cslib.Probability Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.UC
+  Turing.MultiTapeTM
+open scoped NNReal
+
+private abbrev RealQ : Type := RoutedNetQ 2 CommitmentInput CRSCommitFullNetQ
+private abbrev RealR : Type := RoutedNetR CommitmentOutput CRSCommitFullNetR
+private abbrev RealEnv : Type := Environment 2 CommitmentInput CommitmentOutput RealQ RealR
+private abbrev RealAdv (AdvQ AdvR : Type) : Type 1 :=
+  ExecAdversary 2 CommitmentInput CommitmentOutput CRSCommitFullNetQ CRSCommitFullNetR AdvQ AdvR
+private abbrev bitsPort : WordPort (List Bool) (List Bool) := WordPort.ofDecoder .bits .bits
+private abbrev execI : WordInterface (execSpec 2 CommitmentInput CommitmentOutput RealQ RealR) :=
+  WordInterface.exec fcomPartyPort crsCommitRealNetPort
+private abbrev BitsEnv : Type :=
+  Environment 2 CommitmentInput CommitmentOutput (List Bool) (List Bool)
+private abbrev bitsI :
+    WordInterface (execSpec 2 CommitmentInput CommitmentOutput (List Bool) (List Bool)) :=
+  WordInterface.exec fcomPartyPort bitsPort
+
+private theorem computable_constD23 :
+    ComputableInPolyTime UCCRS.constD23 encUnary schnorrGroups.encDesc :=
+  .const UCCRS.d23
+
+/-- Definitional layout checks for the port and both profiles (ordinary imports only). -/
+example {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR) (A : RealAdv AdvQ AdvR)
+    (C : Finset (Fin 2)) (Z : Environment 2 CommitmentInput CommitmentOutput AdvQ AdvR) :
+    WordPort.sum fcomPartyPort crsCommitProtocolNetPort = crsCommitRealNetPort ∧
+      ((crsCommitExecCutSource control).tester A C Z ↔
+        HasPolyRequestCost fcomPartyPort control Z) ∧
+      crsCommitExecCutTarget control =
+        Computational.Profile.execCut fcomPartyPort fcomBackPort control fcom.toProtocol :=
+  ⟨rfl, Iff.rfl, rfl⟩
+
+/-! ### Scaling `(κ, z)` environment and unconditional caps / output laws -/
+
+private def scaleQuery (κ : ℕ) (z : List Bool) : RealQ :=
+  .inr (.inl (.deliverCommit ⟨encUnary κ, z⟩))
+
+private def scaleEnv : RealEnv := fun κ z =>
+  ProbOracleComp.query (.inl (0, .commit true)) >>= fun _ =>
+    ProbOracleComp.query (.inr (scaleQuery κ z)) >>= fun _ => pure true
+
+private theorem computable_scaleQuery {α : Type} {enc : α ↪ List Bool} {κ : α → ℕ}
+    {z : α → List Bool} (hκ : ComputableInPolyTime κ enc encUnary)
+    (hz : ComputableInPolyTime z enc encBits) :
+    ComputableInPolyTime (fun a => execI.request (.inr (scaleQuery (κ a) (z a)))) enc encBits := by
+  have hc : ComputableInPolyTime (fun a => encCRSCommitMsg ⟨encUnary (κ a), z a⟩) enc encBits := by
+    have hu : ComputableInPolyTime (fun a => encUnary (κ a)) enc encBits := hκ.encoding_comp
+    realize_ppt
+  exact (show ComputableInPolyTime
+      (fun a => [true, false, true, false] ++ encCRSCommitMsg ⟨encUnary (κ a), z a⟩) enc encBits by
+    realize_ppt).of_enc_eq fun _ => rfl
+
+private theorem scaleEnv_isPPT : scaleEnv.IsPPT fcomPartyPort crsCommitRealNetPort := by
+  have hκ : ComputableInPolyTime EnvParam.secParam encEnvParam encUnary := by realize_ppt
+  have hz : ComputableInPolyTime EnvParam.aux encEnvParam encBits := by realize_ppt
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  let q0 (_ : EnvParam) : (Fin 2 × CommitmentInput) ⊕ RealQ := .inl (0, .commit true)
+  let q1 (e : EnvParam) : (Fin 2 × CommitmentInput) ⊕ RealQ := .inr (scaleQuery e.secParam e.aux)
+  have h2 := execI.isOraclePPTOn_lowerWith_pure (lim := EnvParam.replyBound) (ea := encEnvParam)
+    (.const (encOut := encBool) true)
+  have h1 := execI.isOraclePPTOn_lowerWith_queryIgnore q1 (.const (Sum.inr () : execI.Channel))
+    (computable_scaleQuery hκ hz) hlim h2
+  exact execI.isOraclePPTOn_lowerWith_queryIgnore q0 (.const (Sum.inl () : execI.Channel))
+    (.const (execI.request (.inl (0, .commit true)))) hlim h1
+
+private theorem scaleEnv_cost : HasPolyRequestCost fcomPartyPort crsCommitRealNetPort scaleEnv := by
+  have hlen : ComputableInPolyTime
+      (fun p : ℕ × List Bool => (execI.request (.inr (scaleQuery p.1 p.2))).length)
+      (encProd encUnary encBits) encUnary :=
+    ComputableInPolyTime.length_bits.comp
+      (computable_scaleQuery (by realize_ppt) (by realize_ppt))
+  refine ⟨fun p => ((execI.request (.inl (0, .commit true))).length + 1) +
+      (((execI.request (.inr (scaleQuery p.1 p.2))).length + 1) + 0), by realize_ppt, ?_⟩
+  exact fun _ _ => (OracleComp.IsCostBounded.query _).bind fun _ =>
+    (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0
+
+/-- Non-vacuity: no constant bounds the request cost of `scaleEnv` in either `κ` or `z.length`. -/
+example (B : ℕ) :
+    ¬ OracleComp.IsCostBounded execI.requestCost (scaleEnv B []) B ∧
+      ¬ OracleComp.IsCostBounded execI.requestCost (scaleEnv 0 (List.replicate B true)) B := by
+  have key (κ : ℕ) (z : List Bool)
+      (h : OracleComp.IsCostBounded execI.requestCost (scaleEnv κ z) B) : κ + z.length < B := by
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h).2 none).mono (Nat.sub_le _ _)
+    have h2 : (execI.request (.inr (scaleQuery κ z))).length + 1 ≤ B :=
+      (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+    change (true :: false :: true :: false :: encCRSCommitMsg ⟨encUnary κ, z⟩).length + 1 ≤ B at h2
+    simp only [List.length_cons, length_encCRSCommitMsg, encUnary_apply,
+      List.length_replicate] at h2
+    omega
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have := key _ _ h
+    omega
+  · have := key _ _ h
+    rw [List.length_replicate] at this
+    omega
+
+/-- Unconditional (no DDH) certificates, caps, and closed output laws over `UCCRS.constD23` across
+every static corruption set `C`, including `protocolCap_crsCommitProtocol`,
+`execCap_crsCommitProtocol_iff`, and `execCap_fcom_crsCommitSim` on arbitrary unbounded `A`, `Z`. -/
+example (C : Finset (Fin 2)) {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR)
+    (A : RealAdv AdvQ AdvR) (Z : Environment 2 CommitmentInput CommitmentOutput AdvQ AdvR)
+    (Z0 : RealEnv) :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    let D := dummyAdversary 2 RealQ RealR
+    Machine.IsReplyBounded (crsCommitSim F d) (WordInterface.net fcomIdealNetPort)
+        (WordInterface.net crsCommitRealNetPort) ∧
+      (crsCommitHybrid F d).IsPPT fcomPartyPort crsCommitRawNetPort
+        (crsPartyPort 2 crsTripleDecoder) ∧
+      (crsCommitProtocol F d).IsPPT fcomPartyPort crsCommitProtocolNetPort ∧
+      Computational.ProtocolCap fcomPartyPort crsCommitProtocolNetPort
+        (crsCommitProtocol F d) A C Z ∧
+      (Computational.ExecCap fcomPartyPort crsCommitProtocolNetPort control
+          (crsCommitProtocol F d) A C Z ↔
+        Computational.AdversaryCap fcomPartyPort crsCommitRealNetPort control A C Z) ∧
+      Computational.ExecCap fcomPartyPort fcomBackPort crsCommitRealNetPort fcom.toProtocol
+        (crsCommitSim F d) C Z0 ∧
+      Computational.ExecCap fcomPartyPort crsCommitProtocolNetPort crsCommitRealNetPort
+        (crsCommitProtocol F d) D C scaleEnv ∧
+      Computational.ExecCap fcomPartyPort fcomBackPort crsCommitRealNetPort fcom.toProtocol
+        (compSim (crsCommitSim F d) D) C scaleEnv ∧
+      IsPPT encBool (exec (crsCommitProtocol F d) D C scaleEnv) ∧
+      IsPPT encBool (exec fcom.toProtocol (compSim (crsCommitSim F d) D) C scaleEnv) := by
+  intro F d D
+  have hB := CRSCommitmentInternal.polynomiallyBounded_elemLenBound F computable_constD23
+  have hD := crsCommitExecCutSource_eligible_dummy
+  have hZ := crsCommitSource_tests_of_execCutSource crsCommitRealNetPort C hD.1
+    ⟨scaleEnv_isPPT, scaleEnv_cost⟩
+  exact ⟨crsCommitSim_isReplyBounded F hB,
+    crsCommitHybrid_isPPT F computable_constD23,
+    crsCommitProtocol_isPPT F computable_constD23,
+    protocolCap_crsCommitProtocol F hB A C Z,
+    execCap_crsCommitProtocol_iff control C F hB,
+    execCap_fcom_crsCommitSim C F hB Z0,
+    execCap_crsCommitProtocol_of_cost _ C F hB hD.1 scaleEnv_cost,
+    execCap_fcom_compSim_crsCommitSim _ C F hB hZ.2.2,
+    isPPT_real_exec_crsCommit_execCut _ C F computable_constD23 hD.1 hZ,
+    isPPT_ideal_exec_crsCommit_execCut _ C F computable_constD23 hD.1 hZ⟩
+
+/-- Minimal-hypothesis check: all six reply-bound and execution-cap theorems apply to an arbitrary
+(not assumed computable) selector `d : ℕ → schnorrGroups.Desc` switching between two distinct
+Schnorr groups (`order = 11` and `order = 5`) along any `sel : ℕ → Bool`, as well as to any
+`PolynomiallyBounded`-only family `(F, d)`, with no `ComputableInPolyTime` premise on `d`. -/
+example (sel : ℕ → Bool) (C : Finset (Fin 2)) (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
+    (hB : Cslib.PolynomiallyBounded fun κ => F.elemLenBound (d κ)) (Z0 : RealEnv) :
+    let d11 : schnorrGroups.Desc :=
+      ⟨11, 5, 4, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+    let dSel : ℕ → schnorrGroups.Desc := fun κ => if sel κ then UCCRS.d23 else d11
+    let D := dummyAdversary 2 RealQ RealR
+    d11 ≠ UCCRS.d23 ∧
+      (encNat (schnorrGroups.order UCCRS.d23)).length ≤
+        schnorrGroups.elemLenBound UCCRS.d23 + 1 ∧
+      Machine.IsReplyBounded (crsCommitSim schnorrGroups dSel)
+        (WordInterface.net fcomIdealNetPort) (WordInterface.net crsCommitRealNetPort) ∧
+      Computational.ProtocolCap fcomPartyPort crsCommitProtocolNetPort
+        (crsCommitProtocol schnorrGroups dSel) D C Z0 ∧
+      Computational.ExecCap fcomPartyPort crsCommitProtocolNetPort crsCommitRealNetPort
+        (crsCommitProtocol schnorrGroups dSel) D C scaleEnv ∧
+      Computational.ExecCap fcomPartyPort fcomBackPort crsCommitRealNetPort fcom.toProtocol
+        (crsCommitSim schnorrGroups dSel) C Z0 ∧
+      Computational.ExecCap fcomPartyPort fcomBackPort crsCommitRealNetPort fcom.toProtocol
+        (compSim (crsCommitSim F d) D) C scaleEnv ∧
+      (Computational.ExecCap fcomPartyPort crsCommitProtocolNetPort crsCommitRealNetPort
+          (crsCommitProtocol F d) D C Z0 ↔
+        Computational.AdversaryCap fcomPartyPort crsCommitRealNetPort crsCommitRealNetPort
+          D C Z0) := by
+  intro d11 dSel D
+  have hSel : Cslib.PolynomiallyBounded fun κ => schnorrGroups.elemLenBound (dSel κ) :=
+    Cslib.PolynomiallyBounded.of_forall_le
+      (max (schnorrGroups.elemLenBound UCCRS.d23) (schnorrGroups.elemLenBound d11)) 0 fun κ => by
+        simp only [dSel, pow_zero, mul_one]
+        cases sel κ <;> simp only [Bool.false_eq_true, ↓reduceIte, le_max_left, le_max_right]
+  have hD := crsCommitExecCutSource_eligible_dummy
+  have hZ := crsCommitSource_tests_of_execCutSource crsCommitRealNetPort C hD.1
+    ⟨scaleEnv_isPPT, scaleEnv_cost⟩
+  exact ⟨fun h => absurd (show (5 : ℕ) = 11 from congrArg schnorrGroups.order h) (by decide),
+    CRSCommitmentInternal.length_encNat_order_le_elemLenBound schnorrGroups UCCRS.d23,
+    crsCommitSim_isReplyBounded schnorrGroups hSel,
+    protocolCap_crsCommitProtocol schnorrGroups hSel D C Z0,
+    execCap_crsCommitProtocol_of_cost _ C schnorrGroups hSel hD.1 scaleEnv_cost,
+    execCap_fcom_crsCommitSim C schnorrGroups hSel Z0,
+    execCap_fcom_compSim_crsCommitSim _ C F hB hZ.2.2,
+    execCap_crsCommitProtocol_iff _ C F hB⟩
+
+/-- DDH-conditional emulation endpoints on `scaleEnv` with growing auxiliary sampler
+`κ ↦ pure (encUnary κ)`, for every group family, setup, and static corruption set `C`. -/
+example (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hd : ComputableInPolyTime d encUnary F.encDesc)
+    (hddh : F.DDH (fun n => PMF.pure (d n))) (C : Finset (Fin 2)) :
+    let D := dummyAdversary 2 RealQ RealR
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (crsCommitProtocol F d) D C scaleEnv) draw κ)
+      (Computational.sampled (exec fcom.toProtocol (crsCommitSim F d) C scaleEnv) draw κ)) ∧
+    (crsCommitExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
+      (crsCommitSim F d) C scaleEnv ∧
+    (crsCommitExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
+      (compSim (crsCommitSim F d) D) C scaleEnv ∧
+    (∃ S, (crsCommitExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
+      S C scaleEnv) ∧
+    ∃ S, IsPPT encBool (fun κ z => exec fcom.toProtocol S C scaleEnv κ z) := by
+  intro D draw
+  have hD := crsCommitExecCutSource_eligible_dummy
+  have hcut : (crsCommitExecCutSource crsCommitRealNetPort).Tests fcomPartyPort
+      crsCommitRealNetPort D C scaleEnv := ⟨scaleEnv_isPPT, scaleEnv_cost⟩
+  have hZ := crsCommitSource_tests_of_execCutSource crsCommitRealNetPort C hD.1 hcut
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq (f := encUnary) (encIn := encUnary) (encOut := encBits)
+      fun _ => rfl).isPPTOn
+  have wd := crsCommit_execCut_dummy_witness_of_ddh F hd hddh
+  obtain ⟨S, w⟩ := crsCommit_emulatesOn_execCut_of_ddh F hd hddh crsCommitRealNetPort D hD
+  obtain ⟨S', _, hlaw⟩ := (boundedEmulation_crsCommitProtocol_of_ddh F hd hddh
+    crsCommitRealNetPort).exists_efficient_exec D hD.1
+  exact ⟨wd.close C _ hZ draw hdraw, wd.carry C _ hZ,
+    (crsCommit_execCut_witness_of_ddh F hd hddh crsCommitRealNetPort hD.1).carry C _ hZ,
+    ⟨S, w.carry C _ hcut⟩,
+    S', (hlaw C _ ⟨hcut.1, (execCap_crsCommitProtocol_iff _ C F
+      (CRSCommitmentInternal.polynomiallyBounded_elemLenBound F hd)).mpr hZ.2.2⟩).2⟩
+
+/-! ### Stateless adversaries and an adversary without request-cost or steadiness bounds -/
+
+private def statelessAdv {NQ NR : Type}
+    (h : List Bool → ProbOracleComp (netSpec NQ NR) (List Bool)) :
+    Adversary 2 (List Bool) (List Bool) NQ NR := fun _ _ =>
+  { State := Unit
+    init := pure ()
+    handle := fun w _ => (·, ()) <$> h w }
+
+private theorem statelessAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR)
+    {h : List Bool → ProbOracleComp (netSpec NQ NR) (List Bool)}
+    (hh : IsOraclePPTOn (Operation := Unit) (encProd (encProd (encPPTParam 2) encUnit) encBits)
+      encBits fun x => ProbOracleComp.lowerWith (WordInterface.net net) x.1.1.replyBound (h x.2)) :
+    (statelessAdv h).IsPPT net bitsPort := by
+  have hbody : IsOraclePPTOn (Operation := Unit)
+      (encProd (encProd (encPPTParam 2) encUnit) bitsPort.query) (encProd bitsPort.reply encUnit)
+      (fun x => ProbOracleComp.lowerWith (WordInterface.net net) x.1.1.replyBound
+        (((statelessAdv h x.1.1.secParam x.1.1.corrupted).handle x.2).run x.1.2)) :=
+    (hh.map (show ComputableInPolyTime (fun w : List Bool => (w, ())) encBits
+      (encProd encBits encUnit) by realize_ppt)).of_eq
+      fun _ => (ProbOracleComp.lowerWith_map _ _ _ _).symm
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.unit
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits)
+      (encUnit ())).isPPTOn
+    handle := (PPTCertificate.ofDecoder_branch (iI := WordInterface.net net)
+      Decoder.unit bitsPort hbody).of_eq fun _ => rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.unit
+    growth := fun _ _ => 0
+    growth_poly := .const 0
+    preserve := fun _ _ _ _ hres => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
+      exact Nat.le_add_right _ _ }⟩
+
+private def doubleAdv (NQ NR : Type) : Adversary 2 (List Bool) (List Bool) NQ NR :=
+  statelessAdv fun w => pure (w ++ w)
+
+private theorem doubleAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR) :
+    (doubleAdv NQ NR).IsPPT net bitsPort :=
+  statelessAdv_isPPT net (net.lowerWith_pure (by realize_ppt))
+
+/-- Reads the CRS backdoor and forwards the entire reply word inside a `deliverCommit` request. -/
+private def relayAdv : RealAdv (List Bool) (List Bool) :=
+  statelessAdv fun _ => queryNet (.inr (.inr (.inr ()))) >>= fun r =>
+    queryNet (.inr (.inl (.deliverCommit ⟨crsCommitRealNetPort.reply r, []⟩))) >>= fun _ => pure []
+
+private theorem relayAdv_isPPT : relayAdv.IsPPT crsCommitRealNetPort bitsPort := by
+  let eX := encProd (encProd (encPPTParam 2) encUnit) encBits
+  have hlim : ComputableInPolyTime (fun x : (PPTParam 2 × Unit) × List Bool => x.1.1.replyBound)
+      eX encUnary := by realize_ppt [eX]
+  have hreq : ComputableInPolyTime
+      (fun z : ((PPTParam 2 × Unit) × List Bool) × RealR =>
+        (.inr (.inl (.deliverCommit ⟨crsCommitRealNetPort.reply z.2, []⟩)) : RealQ))
+      (encProd eX crsCommitRealNetPort.reply) crsCommitRealNetPort.query := by
+    have hr : ComputableInPolyTime
+        (fun z : ((PPTParam 2 × Unit) × List Bool) × RealR => crsCommitRealNetPort.reply z.2)
+        (encProd eX crsCommitRealNetPort.reply) encBits :=
+      (ComputableInPolyTime.snd eX crsCommitRealNetPort.reply).encoding_comp
+    exact (show ComputableInPolyTime (fun z : ((PPTParam 2 × Unit) × List Bool) × RealR =>
+        [true, false, true, false] ++ encCRSCommitMsg ⟨crsCommitRealNetPort.reply z.2, []⟩)
+        (encProd eX crsCommitRealNetPort.reply) encBits by realize_ppt).of_enc_eq fun _ => rfl
+  refine statelessAdv_isPPT _ (crsCommitRealNetPort.lowerWith_bind
+    (crsCommitRealNetPort.isOraclePPTOn_netCall (.const (.inr (.inr (.inr ())) : RealQ)) hlim)
+    (crsCommitRealNetPort.lowerWith_bind
+      (crsCommitRealNetPort.isOraclePPTOn_netCall hreq
+        (hlim.comp (.fst eX crsCommitRealNetPort.reply)))
+      (crsCommitRealNetPort.lowerWith_pure (.const []))))
+
+private def pingEnv : BitsEnv := fun _ z => ProbOracleComp.query (.inr z) >>= fun _ => pure true
+
+private theorem pingEnv_tests (A : RealAdv (List Bool) (List Bool)) (C : Finset (Fin 2)) :
+    (crsCommitExecCutSource bitsPort).Tests fcomPartyPort bitsPort A C pingEnv := by
+  have hz : ComputableInPolyTime EnvParam.aux encEnvParam encBits := by realize_ppt
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  let q (e : EnvParam) : (Fin 2 × CommitmentInput) ⊕ List Bool := .inr e.aux
+  have h1 := bitsI.isOraclePPTOn_lowerWith_pure (lim := EnvParam.replyBound) (ea := encEnvParam)
+    (.const (encOut := encBool) true)
+  exact ⟨bitsI.isOraclePPTOn_lowerWith_queryIgnore q (.const (Sum.inr () : bitsI.Channel))
+      hz hlim h1,
+    fun p => p.2.length + 1, by realize_ppt, fun _ _ =>
+      (OracleComp.IsCostBounded.query (cost := bitsI.requestCost) (Sum.inr (Sum.inr _))).bind
+        fun _ => .pure _ 0⟩
+
+/-- `relayAdv` violates both `AdversaryRequestCostBounded` and `SteadyAdversaryAdmissible`, yet is
+eligible in `crsCommitExecCutSource` and satisfies both execution caps and both output laws on
+`pingEnv` for every corruption set `C`. -/
+example (C : Finset (Fin 2)) :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    ¬ AdversaryRequestCostBounded crsCommitRealNetPort bitsPort relayAdv ∧
+      ¬ SteadyAdversaryAdmissible crsCommitRealNetPort bitsPort relayAdv ∧
+      (crsCommitExecCutSource bitsPort).Eligible bitsPort relayAdv ∧
+      Computational.ExecCap fcomPartyPort crsCommitProtocolNetPort bitsPort
+        (crsCommitProtocol F d) relayAdv C pingEnv ∧
+      Computational.ExecCap fcomPartyPort fcomBackPort bitsPort fcom.toProtocol
+        (compSim (crsCommitSim F d) relayAdv) C pingEnv ∧
+      IsPPT encBool (exec (crsCommitProtocol F d) relayAdv C pingEnv) ∧
+      IsPPT encBool (exec fcom.toProtocol (compSim (crsCommitSim F d) relayAdv) C pingEnv) := by
+  intro F d
+  have hcost : ¬ AdversaryRequestCostBounded crsCommitRealNetPort bitsPort relayAdv := by
+    rintro ⟨budget, _, hsends⟩
+    let B := budget ⟨0, 0, ∅⟩ []
+    let r : RealR := .inr (.inr (.inr ⟨List.replicate B true, [], []⟩))
+    have h0 := (OracleComp.isCostBounded_map_iff _ _ _).mp (hsends ⟨0, 0, ∅⟩ [] ())
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h0).2 r).mono (Nat.sub_le _ _)
+    have h2 : (crsCommitRealNetPort.query
+        (.inr (.inl (.deliverCommit ⟨crsCommitRealNetPort.reply r, []⟩)))).length + 1 ≤ B :=
+      (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+    change (true :: false :: true :: false ::
+      encCRSCommitMsg ⟨crsCommitRealNetPort.reply r, []⟩).length + 1 ≤ B at h2
+    have h3 : B ≤ (crsCommitRealNetPort.reply r).length := by
+      change B ≤ (true :: true :: true :: encCRSTriple ⟨List.replicate B true, [], []⟩).length
+      simp only [List.length_cons, length_encCRSTriple, List.length_replicate]
+      omega
+    simp only [List.length_cons, length_encCRSCommitMsg] at h2
+    omega
+  have hB := CRSCommitmentInternal.polynomiallyBounded_elemLenBound F computable_constD23
+  have hcut := pingEnv_tests relayAdv C
+  have hZ := crsCommitSource_tests_of_execCutSource bitsPort C relayAdv_isPPT hcut
+  exact ⟨hcost, fun h => hcost h.requestCostBounded, ⟨relayAdv_isPPT, trivial⟩,
+    execCap_crsCommitProtocol_of_cost bitsPort C F hB relayAdv_isPPT hcut.2,
+    execCap_fcom_compSim_crsCommitSim bitsPort C F hB hZ.2.2,
+    isPPT_real_exec_crsCommit_execCut bitsPort C F computable_constD23 relayAdv_isPPT hZ,
+    isPPT_ideal_exec_crsCommit_execCut bitsPort C F computable_constD23 relayAdv_isPPT hZ⟩
+
+/-! ### Echo-doubling separation (`#10521`) -/
+
+private def echoLoop : ℕ → List Bool →
+    ProbOracleComp (execSpec 2 CommitmentInput CommitmentOutput (List Bool) (List Bool)) Bool
+  | 0, _ => pure true
+  | k + 1, w => ProbOracleComp.query (.inr w) >>= echoLoop k
+
+private def echoEnv : BitsEnv := fun κ _ => echoLoop (κ + 1) [true]
+
+private theorem echoEnv_isPPT : echoEnv.IsPPT fcomPartyPort bitsPort := by
+  have hiter (k : ℕ) (w : List Bool) :
+      echoLoop k w = (fun _ => true) <$> OracleComp.iterate k
+        (fun u => ProbOracleComp.query (spec := execSpec 2 CommitmentInput CommitmentOutput
+          (List Bool) (List Bool)) (.inr u)) w := by
+    induction k generalizing w with
+    | zero => rfl
+    | succ k ih =>
+      rw [OracleComp.iterate_succ_bind, map_bind]
+      exact congrArg _ (funext ih)
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hq := bitsI.isOraclePPTOn_lowerWith_query
+    (query := fun p : EnvParam × List Bool => Sum.inr p.2)
+    (limit := fun p => p.1.replyBound) (.const (Sum.inr () : bitsI.Channel))
+    (.snd encEnvParam encBits) (hlim.comp (.fst encEnvParam encBits))
+  have hloop : IsOraclePPTOn encEnvParam encBits fun e : EnvParam =>
+      OracleComp.iterate (e.secParam + 1) (fun w => ProbOracleComp.lowerWith bitsI e.replyBound
+        (ProbOracleComp.query (spec := execSpec 2 CommitmentInput CommitmentOutput (List Bool)
+          (List Bool)) (Sum.inr w))) [true] := by
+    refine IsOraclePPTOn.iterateWith_of_bounded_growth (by realize_ppt) (.const [true])
+      (hq.of_eq fun _ => rfl)
+      (by simpa only [encUnary_apply, List.length_replicate] using hlim.polyBounded_length)
+      fun e _ _ hnext => ?_
+    obtain ⟨u, hu, rfl⟩ := bitsI.exists_word_of_mem_support_lowerWith_query e.replyBound _ hnext
+    exact hu.trans (Nat.le_add_left _ _)
+  refine (hloop.map (.const true)).of_eq fun e => ?_
+  rw [echoEnv, hiter, ProbOracleComp.lowerWith, ProbOracleComp.simulate_map,
+    ProbOracleComp.simulate, OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  rfl
+
+private theorem repliesFitOn_query_bind {ιI ιE α State : Type} {I : ιI → Type} {E : ιE → Type}
+    {m : Machine I E} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ}
+    {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)} {q : ιE}
+    {cont : E q → ProbOracleComp E α} {s₀ : m.State} {s : State}
+    (h : RepliesFitOn m iI iE b L oracle (ProbOracleComp.query q >>= cont) s₀ s) {x}
+    (hx : x ∈ (ProbOracleComp.runWith oracle
+      (ProbOracleComp.lowerWith iI b ((m.handle q).run s₀)) s).support) :
+    (iE.reply q x.1.1).length ≤ L ∧ RepliesFitOn m iI iE b L oracle (cont x.1.1) x.1.2 x.2 := by
+  generalize hp : (ProbOracleComp.query q >>= cont) = prog at h
+  cases h with
+  | pure _ _ _ | coin _ => cases hp
+  | query fits next =>
+    cases hp
+    exact ⟨fits x hx, next x hx⟩
+
+private theorem two_pow_le_of_echoLoop {NQ NR : Type} (net : WordPort NQ NR)
+    (M : Machine (netSpec NQ NR) (netSpec (List Bool) (List Bool))) (s : M.State)
+    (hstep : ∀ w, (M.handle w).run s = pure (w ++ w, s)) (L k : ℕ) (w : List Bool)
+    (hfit : RepliesFitOn (liftAdversary M) (WordInterface.exec fcomPartyPort net) bitsI 0 L
+      (fun _ _ => PMF.pure ([], ())) (echoLoop (k + 1) w) s ()) : 2 ^ (k + 1) * w.length ≤ L := by
+  have hinv {w : List Bool} {cont : List Bool → ProbOracleComp (execSpec 2 CommitmentInput
+      CommitmentOutput (List Bool) (List Bool)) Bool}
+      (h : RepliesFitOn (liftAdversary M) (WordInterface.exec fcomPartyPort net) bitsI 0 L
+        (fun _ _ => PMF.pure ([], ())) (ProbOracleComp.query (.inr w) >>= cont) s ()) :
+      (w ++ w).length ≤ L ∧ RepliesFitOn (liftAdversary M)
+        (WordInterface.exec fcomPartyPort net) bitsI 0 L (fun _ _ => PMF.pure ([], ()))
+        (cont (w ++ w)) s () := by
+    have hrun : ((liftAdversary (n := 2) (In := CommitmentInput) (Out := CommitmentOutput)
+        M).handle (.inr w)).run s = pure (w ++ w, s) := by
+      rw [liftAdversary_handle_inr, hstep, Machine.liftRightProgram_pure]
+    have hpure : ProbOracleComp.runWith (State := Unit) (fun _ _ => PMF.pure ([], ()))
+        (ProbOracleComp.lowerWith (WordInterface.exec fcomPartyPort net) 0
+          (pure (w ++ w, s))) () = PMF.pure ((w ++ w, s), ()) := by
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+    have heval := (congrArg (fun p => ProbOracleComp.runWith (State := Unit)
+      (fun _ _ => PMF.pure ([], ())) (ProbOracleComp.lowerWith
+        (WordInterface.exec fcomPartyPort net) 0 p) ()) hrun).trans hpure
+    exact repliesFitOn_query_bind (x := ((w ++ w, s), ())) h
+      (heval.symm ▸ (PMF.mem_support_pure_iff _ _).mpr rfl)
+  induction k generalizing w with
+  | zero =>
+    have h := (hinv hfit).1
+    rw [List.length_append] at h
+    omega
+  | succ k ih =>
+    have h := ih _ (hinv hfit).2
+    rw [List.length_append] at h
+    calc 2 ^ (k + 1 + 1) * w.length = 2 ^ (k + 1) * (w.length + w.length) := by ring
+      _ ≤ L := h
+
+private theorem not_adversaryCap_echoEnv {NQ NR : Type} (net : WordPort NQ NR)
+    (A : Adversary 2 (List Bool) (List Bool) NQ NR) (C : Finset (Fin 2))
+    (hA : ∀ κ, ∃ s ∈ (A κ C).init.eval.support,
+      ∀ w, ((A κ C).handle w).run s = pure (w ++ w, s)) :
+    ¬ Computational.AdversaryCap fcomPartyPort net bitsPort A C echoEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    realize_ppt
+  obtain ⟨c, e, hce⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκ⟩ := (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) e
+    (by norm_num : (1 : ℝ) < 2)).exists
+  have hκ' : c * (κ + 1) ^ e < 2 ^ κ := by exact_mod_cast hκ
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ e := by
+    simpa only [Function.comp_apply, encUnary_apply, List.length_replicate] using hce κ
+  obtain ⟨s, hs, hstep⟩ := hA κ
+  have h := two_pow_le_of_echoLoop net (A κ C) s hstep _ κ [true] (hreach ⟨κ, 0, []⟩ Unit _ () s hs)
+  rw [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-- Separation (`#10521`) for every corruption set `C`: `crsCommitTarget` accepts `doubleAdv`
+(alone and composed with `crsCommitSim`) with `echoEnv`, whereas `crsCommitExecCutTarget`,
+`crsCommitSource`, and `crsCommitExecCutSource` reject those tests. -/
+example (C : Finset (Fin 2)) :
+    let doubleReal := doubleAdv RealQ RealR
+    let doubleSim := doubleAdv (RoutedNetQ 2 CommitmentInput CommitmentBackdoor)
+      (RoutedNetR CommitmentOutput (Option CommitmentOutput))
+    let comp := compSim (crsCommitSim schnorrGroups UCCRS.constD23) doubleReal
+    let T := crsCommitTarget (List Bool) (List Bool)
+    let T' := crsCommitExecCutTarget bitsPort
+    T.Eligible bitsPort doubleSim ∧ T.Tests fcomPartyPort bitsPort doubleSim C echoEnv ∧
+      T.Eligible bitsPort comp ∧ T.Tests fcomPartyPort bitsPort comp C echoEnv ∧
+      ¬ T'.Tests fcomPartyPort bitsPort doubleSim C echoEnv ∧
+      ¬ T'.Tests fcomPartyPort bitsPort comp C echoEnv ∧
+      ¬ (crsCommitSource bitsPort).Tests fcomPartyPort bitsPort doubleReal C echoEnv ∧
+      ¬ (crsCommitExecCutSource bitsPort).Tests fcomPartyPort bitsPort doubleReal C echoEnv := by
+  intro doubleReal doubleSim comp T T'
+  have hdouble {NQ NR : Type} (net : WordPort NQ NR) :=
+    not_adversaryCap_echoEnv net (doubleAdv NQ NR) C fun _ =>
+      ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hcomp := not_adversaryCap_echoEnv fcomIdealNetPort comp C fun κ => by
+    obtain ⟨sS, hsS⟩ :=
+      (crsCommitSim schnorrGroups UCCRS.constD23 κ C).init.eval.support_nonempty
+    refine ⟨((), sS), ?_, fun _ => rfl⟩
+    simp only [comp, compSim, Machine.comp, doubleReal, doubleAdv, statelessAdv,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
+    exact (PMF.mem_support_bind_iff _ _ ((), sS)).mpr
+      ⟨sS, hsS, (PMF.mem_support_pure_iff _ _).mpr rfl⟩
+  have hreal := doubleAdv_isPPT crsCommitRealNetPort
+  have hsrc : ¬ (crsCommitSource bitsPort).Tests fcomPartyPort bitsPort doubleReal C echoEnv :=
+    fun h => hdouble crsCommitRealNetPort h.2.2
+  exact ⟨⟨doubleAdv_isPPT _, trivial⟩, ⟨echoEnv_isPPT, trivial⟩,
+    ⟨isPPT_compSim_crsCommitSim _ computable_constD23 _ hreal, trivial⟩, ⟨echoEnv_isPPT, trivial⟩,
+    fun h => hdouble fcomIdealNetPort h.2.1, fun h => hcomp h.2.1, hsrc,
+    fun h => hsrc (crsCommitSource_tests_of_execCutSource bitsPort C hreal h)⟩
+
+/-! ### Concrete execution-capped endpoints over `UCCRS.constD23` (`order = 11`) -/
+
+private theorem fixedCRSRun_scaleEnv_ddh_zero (C : Finset (Fin 2)) (draw : Computational.Sampler)
+    (κ : ℕ) :
+    Game.advantage
+      (schnorrGroups.ddhRealGame (fun n => PMF.pure (UCCRS.constD23 n))
+        (fixedCRSRun schnorrGroups C scaleEnv draw) κ)
+      (schnorrGroups.ddhRandomGame (fun n => PMF.pure (UCCRS.constD23 n))
+        (fixedCRSRun schnorrGroups C scaleEnv draw) κ) = 0 := by
+  have hrun (M : Machine OracleSpec.empty (execSpec 2 CommitmentInput CommitmentOutput RealQ RealR))
+      (z : List Bool) : (M.run (scaleEnv κ z)).eval = PMF.pure true := by
+    change Machine.closeEval (M.link (scaleEnv κ z)) = PMF.pure true
+    simp only [Machine.link, scaleEnv, Machine.runFrom_bind, Machine.runFrom_query,
+      Machine.runFrom_pure, Machine.closeEval_bind, Machine.closeEval_pure, Machine.closeEval_map,
+      PMF.map_bind, PMF.pure_map, PMF.bind_const]
+  have hconst (h u v : schnorrGroups.Carrier UCCRS.d23) :
+      (fixedCRSRun schnorrGroups C scaleEnv draw κ UCCRS.d23 h u v).eval = PMF.pure true := by
+    simp only [fixedCRSRun, ProbComp.eval_bind, hrun, PMF.bind_const]
+  have hreal : schnorrGroups.ddhRealGame (fun n => PMF.pure (UCCRS.constD23 n))
+      (fixedCRSRun schnorrGroups C scaleEnv draw) κ = PMF.pure true := by
+    simp only [PrimeOrderGroupFamily.ddhRealGame_eq, Game.withSetup_pure, eval_ddhRealExperiment,
+      UCCRS.constD23, hconst, PMF.bind_const]
+  have hrand : schnorrGroups.ddhRandomGame (fun n => PMF.pure (UCCRS.constD23 n))
+      (fixedCRSRun schnorrGroups C scaleEnv draw) κ = PMF.pure true := by
+    simp only [PrimeOrderGroupFamily.ddhRandomGame_eq, Game.withSetup_pure,
+      eval_ddhRandomExperiment, UCCRS.constD23, hconst, PMF.bind_const]
+  rw [hreal, hrand, Game.advantage_self]
+
+/-- Both concrete execution-capped endpoints over `UCCRS.constD23` (`order = 11`) on the 2-query
+scaling environment `scaleEnv` with growing sampler `κ ↦ pure (encUnary κ)`, evaluated strictly
+below `1` (`κ = 3` for the unified witness, `κ = 2` for a corrupt committer), checking both
+`bound` and `carry` into `crsCommitExecCutTarget`. -/
+example :
+    let F := schnorrGroups
+    let d := UCCRS.constD23
+    let D := dummyAdversary 2 (RoutedNetQ 2 CommitmentInput CRSCommitFullNetQ)
+      (RoutedNetR CommitmentOutput CRSCommitFullNetR)
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    let T' := crsCommitExecCutTarget crsCommitRealNetPort
+    max ((11 : ℝ≥0)⁻¹ + 1 / 2 ^ 3) (0 + 7 / 2 ^ 3) < 1 ∧
+      (11 : ℝ≥0)⁻¹ + 1 / 2 ^ 2 < 1 ∧
+      (∀ C, T'.Tests fcomPartyPort crsCommitRealNetPort (compSim (crsCommitSim F d) D) C scaleEnv ∧
+        Game.advantage
+          (Computational.sampled (exec (crsCommitProtocol F d) D C scaleEnv) draw 3)
+          (Computational.sampled (exec fcom.toProtocol
+            (compSim (crsCommitSim F d) D) C scaleEnv) draw 3) ≤
+            max ((11 : ℝ≥0)⁻¹ + 1 / 2 ^ 3) (0 + 7 / 2 ^ 3)) ∧
+      ∃ S, ∀ C, (0 : Fin 2) ∈ C →
+        T'.Tests fcomPartyPort crsCommitRealNetPort S C scaleEnv ∧
+        Game.advantage
+          (Computational.sampled (exec (crsCommitProtocol F d) D C scaleEnv) draw 2)
+          (Computational.sampled (exec fcom.toProtocol S C scaleEnv) draw 2) ≤
+            (11 : ℝ≥0)⁻¹ + 1 / 2 ^ 2 := by
+  intro F d D draw T'
+  have hd : ComputableInPolyTime d encUnary F.encDesc := computable_constD23
+  have hD : (crsCommitSource crsCommitRealNetPort).Eligible crsCommitRealNetPort D :=
+    crsCommitSource_eligible_dummy
+  have w := crsCommit_execCut_concreteWitness_of_ddhAdvantage_le crsCommitRealNetPort (Res := Unit)
+    (fun _ _ _ Z _ => Z = scaleEnv) F hd hD.1 (fun _ _ => 0)
+    fun κ _ C Z dr _ _ hZ => by
+      rw [hZ, absorbAdversary_dummy]
+      exact (fixedCRSRun_scaleEnv_ddh_zero C dr κ).le
+  obtain ⟨S, wS⟩ := crsCommit_execCut_concreteEmulates_corruptCommitter crsCommitRealNetPort
+    (Res := Unit) (fun _ _ _ _ _ => True) F hd D hD
+  refine ⟨max_lt (by norm_num) (by norm_num), by norm_num, fun C => ?_, S, fun C h0 => ?_⟩
+  · have ht := crsCommitSource_tests_dummy C scaleEnv_isPPT
+    refine ⟨(w.carry 3 () C scaleEnv draw ⟨ht, rfl⟩).1,
+      (w.bound 3 () C scaleEnv draw ⟨ht, rfl⟩).trans ?_⟩
+    rw [show F.order (d 3) = 11 from rfl, Nat.cast_ofNat]
+  · have ht := crsCommitSource_tests_dummy C scaleEnv_isPPT
+    refine ⟨(wS.carry 2 () C scaleEnv draw ⟨h0, ht, trivial⟩).1,
+      (wS.bound 2 () C scaleEnv draw ⟨h0, ht, trivial⟩).trans ?_⟩
+    rw [show F.order (d 2) = 11 from rfl, Nat.cast_ofNat]
+
+end CslibFrontierTests.Crypto.UCCRSCommitmentExecCut

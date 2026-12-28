@@ -74,8 +74,9 @@ theorem total (eq : plan n e = some p) :
       Measured machine n (reserve (p.jobs n)) p
         (3 * p.rowCount n (reserve (p.jobs n))) ans := by
   have ord := plan_ordered eq
-  obtain ⟨ans, done, measured, reason⟩ := measured machine ord Unit
-    ((machine _).bounded (p.wiring n (reserve (p.jobs n))) (input _ (p.jobs n)).get Empty)
+  obtain ⟨net, hw⟩ := Plan.exists_wiring (reserve (p.jobs n)) ord
+  obtain ⟨ans, done, measured, reason⟩ := measured machine ord hw Unit
+    ((machine _).bounded net (input _ (p.jobs n)).get Empty)
   exact ⟨ans, by simpa only [execute, eq, Option.bind_eq_bind, Option.bind_some] using! done,
     reason.not_exhausted (Plan.ordered_jobs ord) le_rfl, measured⟩
 

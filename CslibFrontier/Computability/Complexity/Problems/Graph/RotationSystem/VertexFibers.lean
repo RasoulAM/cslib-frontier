@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Dual
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.SetTheory.Cardinal.Finite
 
 /-!
@@ -25,17 +26,12 @@ namespace Cslib.Complexity.Graph.RotationSystem
 
 open Equiv
 
-private theorem sameCycle_vertex_of_step {G : Graph} (f : Perm (Dart G))
-    (hs : ∀ d, (f d).vertex = d.vertex) {a b : Dart G} (h : f.SameCycle a b) :
-    a.vertex = b.vertex :=
-  Perm.sameCycle_one.mp (h.map_of_semiconj (show Function.Semiconj (fun d => d.vertex) f
-    (1 : Perm ℕ) from hs))
-
 private def vertexMap {G : Graph} (f : Perm (Dart G))
     (hs : ∀ d, (f d).vertex = d.vertex) :
     Quotient (Perm.SameCycle.setoid f) → IncidentVertex G :=
   Quotient.lift (fun d => ⟨d.vertex, d, rfl⟩)
-    (fun _ _ h => Subtype.ext (sameCycle_vertex_of_step f hs h))
+    (fun _ _ h => Subtype.ext
+      (Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := Dart.vertex) hs h))
 
 private theorem vertexMap_surjective {G : Graph} (f : Perm (Dart G))
     (hs : ∀ d, (f d).vertex = d.vertex) : Function.Surjective (vertexMap f hs) := by
@@ -61,7 +57,7 @@ that the actual successor preserves endpoints. Neither property is taken as an u
   rotate := f
   sameCycle_iff a b := by
     constructor
-    · exact sameCycle_vertex_of_step f hs
+    · exact Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := Dart.vertex) hs
     · intro hab
       have hi := ((vertexMap_surjective f hs).bijective_of_nat_card_le hc.le).1
       exact Quotient.exact (hi (show vertexMap f hs (Quotient.mk _ a) =

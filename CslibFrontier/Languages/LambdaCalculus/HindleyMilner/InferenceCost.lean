@@ -58,22 +58,23 @@ variable {rule : WriteRule} {machine : ∀ n, Kernel rule n}
 
 theorem minCrcw_estimate : Estimate Kernel.minCrcw 2989 16 145
     (fun m => 7 + Nat.clog 2 (m + 1)) := by
-  rintro n b p d _ ⟨out, run, rfl, cost⟩
+  rintro n b p d _ ⟨_, out, _, run, rfl, cost⟩
   exact Kernel.minCrcw_batch_cost run cost
 
 theorem crew_estimate : Estimate Kernel.crew 302760 252 2400
     (fun m => 9 + 3 * Nat.clog 2 (m + 1)) := by
-  rintro n b p d _ ⟨out, run, rfl, cost⟩
+  rintro n b p d _ ⟨_, out, _, run, rfl, cost⟩
   exact Kernel.crew_batch_cost run cost
 
 variable (est : Estimate machine time lanes words bits)
 
 include est in
-theorem Estimate.cost (ord : p.Ordered n 0) (ran : run machine n b p = some ans)
-    (bound : (machine (p.rowCount n b)).Bounded (p.wiring n b) (input b (p.jobs n)).get Base d) :
+theorem Estimate.cost {net : Wiring (p.jobs n).length (p.rowCount n b) b}
+    (ord : p.Ordered n 0) (hw : p.wiring n b = some net) (ran : run machine n b p = some ans)
+    (bound : (machine (p.rowCount n b)).Bounded net (input b (p.jobs n)).get Base d) :
     (machine (p.rowCount n b)).BatchCost d (p.levels n) time lanes words
       (bits (p.rowCount n b)) ans.usage := by
-  obtain ⟨_, ok, measured, _⟩ := measured machine ord Unit bound
+  obtain ⟨_, ok, measured, _⟩ := measured machine ord hw Unit bound
   obtain rfl := Option.some.inj (ok.symm.trans ran)
   exact est measured
 

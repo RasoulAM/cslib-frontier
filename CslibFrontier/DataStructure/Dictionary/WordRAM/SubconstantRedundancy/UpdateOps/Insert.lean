@@ -520,7 +520,7 @@ theorem insertNormal_spec
     rfl
   refine ⟨?_, hrft.seq Set.subset_union_left ?_⟩
   · refine ⟨h1d, hrp, ?_, ?_⟩ <;> dsimp only [arg] <;> rw [hrz, hrr]
-    · exact rootInsertPre_of_rep hv hr1.rootRep u₁ id₁ (q₁, v) hrc hpool
+    · exact rootInsertPre_of_rep hv hr1.rootRep u₁ id₁ (q₁, v) hrc hrn hpool
     · exact hls
   · rw [hrr]
     refine hift.seq Set.subset_union_right ?_

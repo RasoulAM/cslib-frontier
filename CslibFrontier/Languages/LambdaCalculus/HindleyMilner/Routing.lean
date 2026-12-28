@@ -16,11 +16,16 @@ public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Wiring
 
 The job containing a reference knows which signature it reads. In the
 combined table each copy occupies the same addresses on every pass.
-Routing these addresses requires no information from type inference.
+Routing these addresses requires no information from type inference,
+and rejects any out-of-bounds, self, or forward reference.
 
 ## Main results
 
-* `RoundTable.network` computes the wiring, with the specified output job.
+* `RoundTable.network` computes the validated wiring, with the specified output job.
+* `RoundTable.network_isSome_iff` characterizes when routing succeeds as strict
+  backward-only references.
+* `RoundTable.source_lt_owner` certifies that every wire in a validated network reads
+  from a strictly earlier job than its row owner.
 * `RoundTable.realizes` proves that all snapshots have the correct solver
   input rows and dependencies.
 -/
@@ -115,35 +120,35 @@ private def directory : Directory rs.length (volume b rs) :=
     result_inside j := by
       rw [show roots[j.val] = _ from results_eq b rs j, owners_addr] }
 
-/-- Construct the wires once per job. The references and the block offset
-are shared by all rows of the job. Scoped references never need the
-fallback to the output job. -/
-private def routes :=
-  let offsets := starts b rs
-  let jobs := rs.length
-  column b rs fun j =>
-    let r := rs.get j
-    let ids := r.reads.toArray
-    let offset := offsets.get j
-    let count := copies b r
-    let copy (x : Fin count) : Option (Wire rs.length (volume b rs) b) :=
-      let p := (finProdFinEquiv (m := r.reads.length) (n := b + 1)).symm x
-      let id := ids[p.1.val]'(by simp [ids])
-      have space : offset + (b + 1) * p.1.val + (b + 1) ≤ volume b rs := by
-        have room := Nat.mul_le_mul_left (b + 1) p.1.isLt
-        rw [Nat.mul_succ, Nat.mul_comm (b + 1) r.reads.length] at room
-        have cap : offset + size b r ≤ volume b rs := bound b rs j
-        unfold size at cap
-        omega
-      some { source := if h : id < jobs then ⟨id, h⟩ else last
-             base := offset + (b + 1) * p.1.val
-             index := p.2
-             fits := space }
-    Vector.ofFn (Fin.addCases (m := count) copy (fun _ => none))
-
-private theorem at_term (j : Fin rs.length) (i : Fin (Region.term 0 0 (rs.get j)).nodeCount) :
-    (routes b rs last).get (addr b rs j (i.natAdd (copies b (rs.get j)))) = none := by
-  erw [routes, column_addr, Vector.getElem_ofFn, Fin.addCases_right]
+/-- Construct the wires once per job when every reference points to a strictly
+earlier job, returning `none` on any out-of-bounds, self, or forward reference. -/
+private def routes :
+    Option (Vector (Option (Wire rs.length (volume b rs) b)) (volume b rs)) :=
+  if h : ∀ j : Fin rs.length, ∀ id ∈ (rs.get j).reads, id < j.val then
+    let offsets := starts b rs
+    some <| column b rs fun j =>
+      let r := rs.get j
+      let ids := r.reads.toArray
+      let offset := offsets.get j
+      let count := copies b r
+      let copy (x : Fin count) : Option (Wire rs.length (volume b rs) b) :=
+        let p := (finProdFinEquiv (m := r.reads.length) (n := b + 1)).symm x
+        let id := ids[p.1.val]'(by simp [ids])
+        have id_mem : id ∈ r.reads := by
+          simpa only [id, ids, List.getElem_toArray] using List.getElem_mem p.1.isLt
+        have id_lt : id < rs.length := (h j id id_mem).trans j.isLt
+        have space : offset + (b + 1) * p.1.val + (b + 1) ≤ volume b rs := by
+          have room := Nat.mul_le_mul_left (b + 1) p.1.isLt
+          rw [Nat.mul_succ, Nat.mul_comm (b + 1) r.reads.length] at room
+          have cap : offset + size b r ≤ volume b rs := bound b rs j
+          unfold size at cap
+          omega
+        some { source := ⟨id, id_lt⟩
+               base := offset + (b + 1) * p.1.val
+               index := p.2
+               fits := space }
+      Vector.ofFn (Fin.addCases (m := count) copy (fun _ => none))
+  else none
 
 private theorem cases_row (i : Fin (volume b rs)) :
     (∃ j u k, i = addr b rs j (atUse u k)) ∨
@@ -157,11 +162,25 @@ private theorem cases_row (i : Fin (volume b rs)) :
     exact .inl ⟨j, u, y, rfl⟩
   | right i => exact .inr ⟨j, i, rfl⟩
 
-/-- Compute the wiring from the compiled jobs and the index of the answer. -/
-def network : Wiring rs.length (volume b rs) b where
-  toDirectory := directory b rs
-  route := (routes b rs last).get
-  last := last
+/-- Compute the validated static wiring from the compiled jobs and the index of
+the answer, returning `none` if any job references a non-preceding job index. -/
+def network : Option (Wiring rs.length (volume b rs) b) :=
+  (routes b rs).map fun r =>
+    { toDirectory := directory b rs
+      route := r.get
+      last := last }
+
+/-- Routing succeeds iff every reference in each job points to a strictly earlier job. -/
+theorem network_isSome_iff :
+    (network b rs last).isSome ↔ ∀ j : Fin rs.length, ∀ id ∈ (rs.get j).reads, id < j.val := by
+  unfold network routes
+  by_cases h : ∀ j : Fin rs.length, ∀ id ∈ (rs.get j).reads, id < j.val
+  · rw [dite_eq_left h]
+    simp only [Option.map_some, Option.isSome_some, true_iff]
+    exact h
+  · rw [dite_eq_right h]
+    simp only [Option.map_none, Option.isSome_none, Bool.false_eq_true, false_iff]
+    exact h
 
 /-- The initial table. All reference slots are blank. -/
 def input := join b rs (fun j => template b (rs.get j))
@@ -171,61 +190,110 @@ private theorem relocate_row {n l a : ℕ} (f : Fin n → Fin l) (atRow : Fin a 
     Assembly.relocate f (edges.row atRow i) = edges.row (f ∘ atRow) i := by
   cases eq : edges i <;> simp [Arrows.row, eq, Assembly.relocate]
 
-variable {rs} (ord : Plan.Each (Region.Scoped 0) 0 rs)
-
-include ord in
-private theorem at_call (j : Fin rs.length) (u : Fin (rs.get j).reads.length)
-    (i : Fin (b + 1)) :
-    ∃ w, (routes b rs last).get (addr b rs j (atUse u i)) = some w ∧
-      w.source.val = (rs.get j).reads.get u ∧ w.index = i ∧
-      w.addr = addr b rs j ∘ atUse u := by
-  have h : (rs.get j).Scoped 0 j := by
+/-- Every well-scoped job table admits a validated static wiring. -/
+theorem exists_network {b : ℕ} {rs : List Region} (last : Fin rs.length)
+    (ord : Plan.Each (Region.Scoped 0) 0 rs) :
+    ∃ net, network b rs last = some net := by
+  apply Option.isSome_iff_exists.mp
+  rw [network_isSome_iff]
+  intro j id hid
+  have h : (rs.get j).Scoped 0 j.val := by
     simpa using ord j.val _ (List.getElem?_eq_getElem j.isLt)
-  have lt := (h.read_lt _ (List.get_mem _ u)).trans j.isLt
-  erw [routes, column_addr, Vector.getElem_ofFn]
-  dsimp only [atUse]
-  erw [Fin.addCases_left]
-  simp only [Equiv.symm_apply_apply, List.getElem_toArray, ← List.get_eq_getElem, dite_eq_left lt]
-  refine ⟨_, rfl, rfl, rfl, ?_⟩
-  funext k
-  apply Fin.ext
-  rw [Function.comp_apply, addr_val, atUse_val]
-  exact Nat.add_assoc ..
+  exact h.read_lt id hid
 
-include ord in
-theorem update_rows (table : ℕ → Slot b) :
-    (network b rs last).rows (input b rs).get table =
+private theorem at_term {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (hn : network b rs last = some net)
+    (j : Fin rs.length) (i : Fin (Region.term 0 0 (rs.get j)).nodeCount) :
+    net.route (addr b rs j (i.natAdd (copies b (rs.get j)))) = none := by
+  obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp hn
+  unfold routes at hr
+  split at hr
+  · obtain rfl := Option.some.inj hr.symm
+    dsimp only
+    erw [column_addr, Vector.getElem_ofFn, Fin.addCases_right]
+  · cases hr
+
+private theorem at_call {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (hn : network b rs last = some net)
+    (j : Fin rs.length) (u : Fin (rs.get j).reads.length) (i : Fin (b + 1)) :
+    ∃ w, net.route (addr b rs j (atUse u i)) = some w ∧
+      w.source.val = (rs.get j).reads.get u ∧ w.index = i ∧
+      w.addr = addr b rs j ∘ atUse u ∧ w.source.val < j.val := by
+  obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp hn
+  unfold routes at hr
+  split at hr
+  · rename_i hback
+    obtain rfl := Option.some.inj hr.symm
+    dsimp only [atUse]
+    erw [column_addr, Vector.getElem_ofFn, Fin.addCases_left]
+    simp only [Equiv.symm_apply_apply, List.getElem_toArray, ← List.get_eq_getElem]
+    refine ⟨_, rfl, rfl, rfl, ?_, hback j _ (List.get_mem _ u)⟩
+    funext k
+    apply Fin.ext
+    rw [Function.comp_apply, addr_val, atUse_val]
+    exact Nat.add_assoc ..
+  · cases hr
+
+/-- Every wire in a validated network reads from a strictly earlier job than its row owner. -/
+theorem source_lt_owner {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (hn : network b rs last = some net)
+    {i : Fin (volume b rs)} {w : Wire rs.length (volume b rs) b}
+    (hw : net.route i = some w) :
+    w.source.val < (net.owner i).val := by
+  have hown : net.owner = (owners b rs).get := by
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hn
+    rfl
+  rcases cases_row b rs i with ⟨j, u, k, rfl⟩ | ⟨j, k, rfl⟩
+  · obtain ⟨v, hv, _, _, _, hlt⟩ := at_call hn j u k
+    obtain rfl := Option.some.inj (hw.symm.trans hv)
+    rw [hown, owners_addr]
+    exact hlt
+  · rw [at_term hn] at hw
+    cases hw
+
+/-- Refreshing a validated network's rows at any slot table equals the joined refreshed jobs. -/
+theorem update_rows {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (hn : network b rs last = some net)
+    (table : ℕ → Slot b) :
+    net.rows (input b rs).get table =
       (join b rs (fun j => refresh table (rs.get j))).get := by
   funext i
-  simp only [Wiring.rows, network]
+  unfold Wiring.rows
   rcases cases_row b rs i with ⟨j, u, k, rfl⟩ | ⟨j, k, rfl⟩
-  · obtain ⟨w, get, src, idx, route⟩ := at_call b last ord j u k
+  · obtain ⟨w, get, src, idx, route, _⟩ := at_call hn j u k
     rw [get, join_addr]
     dsimp only
     erw [refresh_use, relocate_row, src, idx, route]
-  · erw [at_term, join_addr]
+  · erw [at_term hn, join_addr]
     dsimp only [input]
     erw [join_addr, refresh_term]
 
-include ord in
-private theorem valid (table : ℕ → Slot b) :
-    ∃ v : Valid rs table ((network b rs last).rows (input b rs).get table),
-      ∀ j, v.result j = (network b rs last).entry j := by
-  rw [update_rows b last ord]
+private theorem valid {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (ord : Plan.Each (Region.Scoped 0) 0 rs)
+    (hn : network b rs last = some net) (table : ℕ → Slot b) :
+    ∃ v : Valid rs table (net.rows (input b rs).get table),
+      ∀ j, v.result j = net.entry j := by
+  obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp hn
+  rw [update_rows (Option.map_eq_some_iff.mpr ⟨r, hr, rfl⟩)]
   obtain ⟨v, ports⟩ := valid_batch b ord table
   refine ⟨v, fun j => ?_⟩
-  rw [ports, jobRoot, Assembly.ports_result, Directory.entry, network]
+  rw [ports, jobRoot, Assembly.ports_result, Directory.entry]
   exact congrArg resultPort (results_eq b rs j).symm
 
-include ord in
-private theorem partition (table : ℕ → Slot b) :
-    RowPartition ((network b rs last).rows (input b rs).get table) (network b rs last).owner := by
-  rw [update_rows b last ord]
+private theorem partition {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (hn : network b rs last = some net)
+    (table : ℕ → Slot b) :
+    RowPartition (net.rows (input b rs).get table) net.owner := by
+  have hown : net.owner = (owners b rs).get := by
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hn
+    rfl
+  rw [update_rows hn]
   let arr := assembly b rs (fun j => refresh table (rs.get j))
-  have eq : arr.owner = some ∘ (network b rs last).owner := by
+  have eq : arr.owner = some ∘ net.owner := by
     funext i
     obtain ⟨⟨j, x⟩, rfl⟩ := (place b rs).surjective i
     have own := arr.owner_addr j x
+    rw [hown]
     exact own.trans (congrArg some (owners_addr b rs j x).symm)
   have h := arr.partition
   rw [eq] at h
@@ -234,30 +302,39 @@ private theorem partition (table : ℕ → Slot b) :
   cases row : (join b rs (fun j => refresh table (rs.get j))).get i <;>
     rw [row] at a <;> simpa only [Function.comp_apply, Option.some.injEq] using! a
 
-include ord in
-theorem realizes : (network b rs last).Realizes rs (input b rs).get := by
-  refine ⟨valid b last ord, partition b last ord, ?_⟩
-  change ∀ j l, l ∈ (rs.get j).reads ↔ ∃ i w, (owners b rs).get i = j ∧
-    (routes b rs last).get i = some w ∧ w.source.val = l
+/-- A validated network on a well-scoped job table realizes all snapshots and dependencies. -/
+theorem realizes {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (ord : Plan.Each (Region.Scoped 0) 0 rs)
+    (hn : network b rs last = some net) :
+    net.Realizes rs (input b rs).get := by
+  have hown : net.owner = (owners b rs).get := by
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hn
+    rfl
+  refine ⟨valid ord hn, partition hn, ?_⟩
   intro j l
   constructor
   · intro read
     obtain ⟨u, rfl⟩ := List.mem_iff_get.mp read
-    obtain ⟨w, get, src, _⟩ := at_call b last ord j u 0
-    exact ⟨_, w, owners_addr b rs j (atUse u 0), get, src⟩
+    obtain ⟨w, get, src, _⟩ := at_call hn j u 0
+    exact ⟨_, w, hown ▸ owners_addr b rs j (atUse u 0), get, src⟩
   · rintro ⟨i, w, job, get, rfl⟩
     rcases cases_row b rs i with ⟨a, u, k, rfl⟩ | ⟨a, k, rfl⟩
-    · rw [owners_addr] at job
+    · rw [hown, owners_addr] at job
       subst a
-      obtain ⟨v, route, src, _⟩ := at_call b last ord j u k
+      obtain ⟨v, route, src, _⟩ := at_call hn j u k
       rw [route] at get
       obtain rfl := Option.some.inj get
       rw [src]
       exact List.get_mem _ _
-    · rw [at_term] at get
+    · rw [at_term hn] at get
       cases get
 
-@[simp] theorem network_last : (network b rs last).last = last := by rfl
+/-- Any constructed network records `last` as its distinguished answer job. -/
+theorem network_last {b : ℕ} {rs : List Region} {last : Fin rs.length}
+    {net : Wiring rs.length (volume b rs) b} (hn : network b rs last = some net) :
+    net.last = last := by
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hn
+  rfl
 
 end RoundTable
 

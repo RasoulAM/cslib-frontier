@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.Star
+import CslibFrontier.Foundations.GroupTheory.Perm.SameCycle
 import Mathlib.Data.Fin.Rev
 import Mathlib.Data.List.GetD
 import Mathlib.Logic.Equiv.Prod
@@ -90,8 +91,8 @@ private def coordinateVertex {n : ℕ} (d : (Fin n × Bool) × Bool) : ℕ :=
 
 private theorem sameCycle_doubleStarRotor {n : ℕ} (x y : (Fin n × Bool) × Bool) :
     (doubleStarRotor n).SameCycle x y ↔ coordinateVertex x = coordinateVertex y := by
-  refine ⟨fun h => Perm.sameCycle_one.mp (h.map_of_semiconj
-    (g := (1 : Perm ℕ)) fun ⟨⟨_, b⟩, s⟩ => by cases b <;> cases s <;> rfl), ?_⟩
+  refine ⟨Cslib.ForMathlib.Equiv.Perm.apply_eq_of_sameCycle (f := coordinateVertex)
+    fun ⟨⟨_, b⟩, s⟩ => by cases b <;> cases s <;> rfl, ?_⟩
   rcases x, y with ⟨⟨⟨i, b⟩, s⟩, ⟨⟨j, c⟩, t⟩⟩
   cases s <;> cases t <;> intro h
   · obtain rfl : i = j := Fin.ext h

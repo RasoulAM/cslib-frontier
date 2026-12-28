@@ -81,12 +81,14 @@ private theorem rowSum_step (p : Plan) (n : ℕ) (lt : i < j) :
 /-- One depth bound for all PRAM invocations from `first` through `last`. -/
 @[expose] def DepthBound (machine : ∀ n, Kernel rule n) (p : Plan) (n first last : ℕ)
     (Base : Type u) (d : ℕ) : Prop :=
-  ∀ j, first ≤ j → j ≤ last → (machine (p.rowCount n (capacity j))).Bounded
-    (p.wiring n (capacity j)) (input _ (p.jobs n)).get Base d
+  ∀ j, first ≤ j → j ≤ last →
+    ∀ net, p.wiring n (capacity j) = some net →
+      (machine (p.rowCount n (capacity j))).Bounded
+        net (input _ (p.jobs n)).get Base d
 
 theorem depthBound (machine : ∀ n, Kernel rule n) (p : Plan) (n i j : ℕ) :
     DepthBound machine p n i j Empty (3 * p.rowCount n (capacity j)) :=
-  fun _ _ le _ _ _ _ _ => Or.inl (Nat.mul_le_mul_left 3 (rows_mono p n le))
+  fun _ _ le _ _ _ _ _ _ _ => Or.inl (Nat.mul_le_mul_left 3 (rows_mono p n le))
 
 private theorem time_mono {d r a : ℕ} (le : i ≤ j) :
     Kernel.batchTime i d r a ≤ Kernel.batchTime j d r a :=
@@ -117,13 +119,15 @@ theorem History.cost (h : History machine n p i res)
     res.used ≤ retryLimit p n i res.last d time lanes words := by
   induction h with
   | @stop i out ran done =>
-    have cost := est.cost ord (Inspection.ran ran) (depth i le_rfl le_rfl)
+    obtain ⟨net, hw⟩ := Plan.exists_wiring (capacity i) ord
+    have cost := est.cost ord hw (Inspection.ran ran) (depth i le_rfl le_rfl net hw)
     dsimp only [retryLimit]
     rw [rowSum_last, show i + 1 - i = 1 by omega, Nat.one_mul]
     exact ⟨cost.span, cost.work, cost.space⟩
   | @grow i out rest ran full hist ih =>
     have lt : i < rest.last := hist.start_le
-    have cost := est.cost ord (Inspection.ran ran) (depth i le_rfl lt.le)
+    obtain ⟨net, hw⟩ := Plan.exists_wiring (capacity i) ord
+    have cost := est.cost ord hw (Inspection.ran ran) (depth i le_rfl lt.le net hw)
     have rows := rows_mono p n lt.le
     dsimp only
     rw [retryLimit_step lt]
@@ -136,7 +140,7 @@ include est ord in
 theorem History.principal_cost (h : History machine n p i res)
     (small : p.principalDepth n ≤ d) :
     res.used ≤ retryLimit p n i res.last d time lanes words :=
-  h.cost est ord (Base := Empty) (fun _ _ _ => (machine _).bounded_of_plan ord small)
+  h.cost est ord (Base := Empty) (fun _ _ _ _ hw => (machine _).bounded_of_plan ord hw small)
 
 include est ord in
 theorem History.cost_any (h : History machine n p i res) :
@@ -150,8 +154,9 @@ whether or not the adaptive driver visits it. -/
 theorem Estimate.hardware (b : ℕ) :
     let rows := p.rowCount n b
     (machine rows).workers ≤ lanes * (rows + 1) ∧ (machine rows).width ≤ bits rows := by
-  obtain ⟨_, _, measured, _⟩ := measured machine ord Unit
-    ((machine _).bounded (p.wiring n b) (input b (p.jobs n)).get Empty)
+  obtain ⟨net, hw⟩ := Plan.exists_wiring b ord
+  obtain ⟨_, _, measured, _⟩ := measured machine ord hw Unit
+    ((machine _).bounded net (input b (p.jobs n)).get Empty)
   have cost := est measured
   exact ⟨cost.processors, cost.width⟩
 

@@ -55,6 +55,9 @@ This module develops two closely related analytic tools for finite Rademacher su
   signed coefficients with `|c r| ≤ τ` (the regular case of the halfspace regularity lemma).
 * `Cslib.BitString.rademacher_berryEsseen`: 1D Berry–Esseen bound via Stein's method for finite
   Rademacher sums (`|Pr[∑ ε_r c_r ≤ z] - Φ(z)| ≤ 30 ∑ c_r³`).
+* `Cslib.BitString.rademacher_berryEsseen_signed`: the same CDF bound with absolute third moments
+  for signed weights. For unit vectors with every absolute weight at most `τ`,
+  `Cslib.BitString.sum_abs_cube_le_of_sum_sq_eq_one` bounds the sum of these moments by `τ`.
 * `Cslib.BitString.rademacher_abs_sub_lt_le_gaussianErf`: centered-interval anti-concentration
   comparing `Pr[|∑ ε_r D_r - θ| < B]` to `gaussianErf (B / √(2 V))`.
 
@@ -305,6 +308,34 @@ theorem rademacher_antiConcentration {ℓ : ℕ} {c : Fin ℓ → ℝ} (hc : ∀
   linarith [hlower.trans hupper]
 
 open Finset in
+private theorem expect_rademacher_abs_coeff {ℓ : ℕ} (c : Fin ℓ → ℝ) (f : ℝ → ℝ) :
+    (𝔼 ε : Fin ℓ → Bool, f (∑ r, signVal (ε r) * c r)) =
+      𝔼 ε : Fin ℓ → Bool, f (∑ r, signVal (ε r) * |c r|) := by
+  let e : (Fin ℓ → Bool) ≃ (Fin ℓ → Bool) :=
+    Function.Involutive.toPerm (fun ε r => xor (ε r) (decide (c r < 0))) fun ε =>
+      funext fun r => by simp
+  have hflip (ε : Fin ℓ → Bool) : ∑ r, signVal (ε r) * c r = ∑ r, signVal (e ε r) * |c r| := by
+    refine sum_congr rfl fun r _ => ?_
+    change signVal (ε r) * c r = signVal (xor (ε r) (decide (c r < 0))) * |c r|
+    rcases lt_or_ge (c r) 0 with h | h
+    · cases ε r <;> simp [signVal, h, abs_of_neg h]
+    · cases ε r <;> simp [signVal, not_lt.2 h, abs_of_nonneg h]
+  exact Fintype.expect_equiv e _ _ fun ε => congrArg f (hflip ε)
+
+open Finset in
+/-- For a unit vector bounded coordinatewise by `τ`, the sum of absolute
+third moments of the corresponding Rademacher summands is at most `τ`. -/
+theorem sum_abs_cube_le_of_sum_sq_eq_one {ι : Type*} [Fintype ι] {c : ι → ℝ} {τ : ℝ}
+    (hsum : ∑ r, c r ^ 2 = 1) (hreg : ∀ r, |c r| ≤ τ) :
+    ∑ r, |c r| ^ 3 ≤ τ := by
+  calc
+    ∑ r, |c r| ^ 3 = ∑ r, |c r| * c r ^ 2 :=
+      sum_congr rfl fun r _ => by rw [pow_succ', sq_abs]
+    _ ≤ ∑ r, τ * c r ^ 2 :=
+      sum_le_sum fun r _ => mul_le_mul_of_nonneg_right (hreg r) (sq_nonneg _)
+    _ = τ := by rw [← mul_sum, hsum, mul_one]
+
+open Finset in
 /-- **Anti-concentration of a regular Rademacher sum.** If `∑ c r ^ 2 = 1` and every `|c r| ≤ τ`,
 the Rademacher sum `∑ ±c r` lies in `[a, b]` with probability at most `(b - a) + 8τ`. Signs of the
 coefficients are absorbed into the Rademacher variables, and `∑ |c r| ^ 3 ≤ τ ∑ c r ^ 2 = τ`
@@ -315,25 +346,9 @@ theorem rademacher_antiConcentration_of_abs_le {ℓ : ℕ} (c : Fin ℓ → ℝ)
     (𝔼 ε : Fin ℓ → Bool,
       if a ≤ ∑ r, signVal (ε r) * c r ∧ ∑ r, signVal (ε r) * c r ≤ b then (1 : ℝ) else 0) ≤
     (b - a) + 8 * τ := by
-  let e : (Fin ℓ → Bool) ≃ (Fin ℓ → Bool) :=
-    Function.Involutive.toPerm (fun ε r => xor (ε r) (decide (c r < 0))) fun ε =>
-      funext fun r => by simp
-  have hflip (ε : Fin ℓ → Bool) : ∑ r, signVal (ε r) * c r = ∑ r, signVal (e ε r) * |c r| := by
-    refine sum_congr rfl fun r _ => ?_
-    change signVal (ε r) * c r = signVal (xor (ε r) (decide (c r < 0))) * |c r|
-    rcases lt_or_ge (c r) 0 with h | h
-    · cases ε r <;> simp [signVal, h, abs_of_neg h]
-    · cases ε r <;> simp [signVal, not_lt.2 h, abs_of_nonneg h]
   have hsum' : ∑ r, |c r| ^ 2 = 1 := by simpa [sq_abs] using hsum
-  have hcube : ∑ r, |c r| ^ 3 ≤ τ :=
-    calc ∑ r, |c r| ^ 3 = ∑ r, |c r| * |c r| ^ 2 := sum_congr rfl fun r _ => by ring
-      _ ≤ ∑ r, τ * |c r| ^ 2 :=
-          sum_le_sum fun r _ => mul_le_mul_of_nonneg_right (hreg r) (sq_nonneg _)
-      _ = τ := by rw [← mul_sum, hsum', mul_one]
-  simp_rw [hflip]
-  rw [Fintype.expect_equiv e _ (fun ε =>
-    if a ≤ ∑ r, signVal (ε r) * |c r| ∧ ∑ r, signVal (ε r) * |c r| ≤ b then (1 : ℝ) else 0)
-    fun _ => rfl]
+  have hcube := sum_abs_cube_le_of_sum_sq_eq_one hsum hreg
+  rw [expect_rademacher_abs_coeff c (fun w => if a ≤ w ∧ w ≤ b then 1 else 0)]
   linarith [rademacher_antiConcentration (c := fun r => |c r|) (fun _ => abs_nonneg _) hsum' hab]
 
 /-! ### Stein equation solution for the indicator `1_{u ≤ z}` -/
@@ -732,6 +747,16 @@ theorem rademacher_berryEsseen {ℓ : ℕ} {c : Fin ℓ → ℝ} (hc : ∀ r, 0 
       abs_sub (cdf (gaussianReal 0 1) (-z) - cdf (gaussianReal 0 1) (-z - η))
         ((𝔼 ε : Fin ℓ → Bool, if W ε ≤ -z - η then (1 : ℝ) else 0) -
           cdf (gaussianReal 0 1) (-z - η))]
+
+/-- **Berry–Esseen for signed coefficients**. Independent signs absorb the signs
+of the coefficients, leaving the absolute third moments in the error bound. -/
+theorem rademacher_berryEsseen_signed {ℓ : ℕ} {c : Fin ℓ → ℝ}
+    (hsum : ∑ r, c r ^ 2 = 1) (z : ℝ) :
+    |(𝔼 ε : Fin ℓ → Bool, if ∑ r, signVal (ε r) * c r ≤ z then (1 : ℝ) else 0) -
+      cdf (gaussianReal 0 1) z| ≤ 30 * ∑ r, |c r| ^ 3 := by
+  rw [expect_rademacher_abs_coeff c (fun w => if w ≤ z then 1 else 0)]
+  exact rademacher_berryEsseen (c := fun r => |c r|) (fun _ => abs_nonneg _)
+    (by simpa only [sq_abs] using hsum) z
 
 /-- Anderson's inequality in CDF/erf form: any interval of half-width `B / σ` has standard
 Gaussian mass at most `gaussianErf (B / (√2 * σ))`. -/

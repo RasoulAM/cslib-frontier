@@ -77,6 +77,9 @@ until their first caller. All definitions and results are original library infra
   history admissibility, unit-charge cost, and pointwise peak frontier across `PFunctor.FreeM.bind`.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientState_ro`: a program never modifies any
   port `t` with `(σ t).canWrite = false`, even without history admissibility.
+* `Cslib.DataStructure.WordRAM.AddressSpace.Store.peak_eq_of_not_canGrow`: a program's peak frontier
+  on any port `t` with `(σ t).canGrow = false` equals `(s t).frontier`, even without history
+  admissibility.
 * `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientResult_weaken`,
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.clientState_weaken`,
   `Cslib.DataStructure.WordRAM.AddressSpace.Store.validHistory_weaken`,
@@ -313,6 +316,40 @@ theorem clientState_ro (w : ℕ) (p : Prog σ α) (s : AddressSpaceStore ι)
     | grow _ hq => exact Function.update_of_ne (hne (AddressSpaceMode.canWrite_of_canGrow hq)) _ _
     | shrink _ hq =>
       exact Function.update_of_ne (hne (AddressSpaceMode.canWrite_of_canShrink hq)) _ _
+
+/-- A store program never raises the frontier of any port whose mode forbids growing, so its peak
+frontier on that port equals the initial frontier, without requiring history admissibility. -/
+theorem peak_eq_of_not_canGrow (p : Prog σ α) (s : AddressSpaceStore ι)
+    {t : ι} (hng : (σ t).canGrow = false) :
+    peak p s t = (s t).frontier := by
+  induction p generalizing s with
+  | pure _ => rfl
+  | liftBind o _ ih =>
+    refine (congrArg (max (s t).frontier) (ih (step s o).2 (step s o).1)).trans
+      (Nat.max_eq_left ?_)
+    cases o with
+    | read _ _ | len _ | width _ => exact le_rfl
+    | grow q hq =>
+      have hne : t ≠ q := by
+        rintro rfl
+        cases hng.symm.trans hq
+      exact le_of_eq (congrArg Cslib.WordRAM.AddressSpace.frontier (Function.update_of_ne hne _ _))
+    | write q _ _ _ =>
+      rcases eq_or_ne t q with rfl | hne
+      · dsimp only [step, Cslib.WordRAM.AddressSpace.write?]
+        rw [Function.update_self]
+        split_ifs <;> exact le_rfl
+      · exact le_of_eq
+          (congrArg Cslib.WordRAM.AddressSpace.frontier (Function.update_of_ne hne _ _))
+    | shrink q _ =>
+      rcases eq_or_ne t q with rfl | hne
+      · dsimp only [step, Cslib.WordRAM.AddressSpace.pop?]
+        rw [Function.update_self]
+        split_ifs
+        · exact Nat.sub_le _ _
+        · exact le_rfl
+      · exact le_of_eq
+          (congrArg Cslib.WordRAM.AddressSpace.frontier (Function.update_of_ne hne _ _))
 
 /-- Capability weakening preserves the returned value of a store program. -/
 theorem clientResult_weaken (hσ : σ₁ ≤ σ₂) (w : ℕ) (p : Prog σ₁ α) (s : AddressSpaceStore ι) :

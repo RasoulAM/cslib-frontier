@@ -60,6 +60,7 @@ namespace Cslib.Algorithms.WordRAM.DynamicMatching.EDCS
 open Cslib.WordRAM
 open Cslib.Algorithms.Lean.MaxFlow
 open Cslib.Algorithms.Lean.MaxFlow.EDCS
+open Cslib.Algorithms.Lean.Matroid (bipartiteEdges mem_bipartiteEdges)
 open Cslib.DataStructure
 
 local macro "edcs_addr" : tactic =>
@@ -311,8 +312,8 @@ structure EpochInv (P : Params) (base : ℕ) (mem : ℕ → ℕ) : Prop where
     (∀ M' : Finset (Fin P.nL × Fin P.nR), IsMatching G₀ M' →
       2 * P.phasesK * P.betaLo * M'.card ≤
         (P.phasesK + 1) * (2 * P.beta + P.betaLo) * M₀.card) ∧
-    memMatching P base mem ⊆ M₀ ∩ edgeSet (memGraph P base mem) ∧
-    M₀.card + (edgeSet (memGraph P base mem) \ edgeSet G₀).card ≤
+    memMatching P base mem ⊆ M₀ ∩ bipartiteEdges (memGraph P base mem) ∧
+    M₀.card + (bipartiteEdges (memGraph P base mem) \ bipartiteEdges G₀).card ≤
       (memMatching P base mem).card + d
 
 /-- Exact integer maintenance potential `K_flip * Φ_EDCS + Φ_scan + Φ_ovQ + Φ_scQ`. -/
@@ -503,21 +504,21 @@ private theorem degRight_memH_eq
 
 private theorem card_edgeSet_memH_eq
     (hp : PoolInv P base mem) (hs : SubgraphInv P base mem) :
-    (edgeSet (memH P base mem)).card = mem (base + sNumH) := by
+    (bipartiteEdges (memH P base mem)).card = mem (base + sNumH) := by
   rw [hs.numH_eq]
   refine Finset.card_bij
     (fun e he =>
-      Classical.choose ((memH_eq_true_iff hs e.fst e.snd).mp (Finset.mem_filter.mp he).2))
+      Classical.choose ((memH_eq_true_iff hs e.fst e.snd).mp (mem_bipartiteEdges.mp he)))
     ?_ ?_ ?_
   · intro ⟨u, v⟩ he
     obtain ⟨hin, _, _⟩ :=
-      Classical.choose_spec ((memH_eq_true_iff hs u v).mp (Finset.mem_filter.mp he).2)
+      Classical.choose_spec ((memH_eq_true_iff hs u v).mp (mem_bipartiteEdges.mp he))
     exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, hin⟩
   · intro ⟨u₁, v₁⟩ h₁ ⟨u₂, v₂⟩ h₂ heq
     obtain ⟨_, hu₁, hv₁⟩ :=
-      Classical.choose_spec ((memH_eq_true_iff hs u₁ v₁).mp (Finset.mem_filter.mp h₁).2)
+      Classical.choose_spec ((memH_eq_true_iff hs u₁ v₁).mp (mem_bipartiteEdges.mp h₁))
     obtain ⟨_, hu₂, hv₂⟩ :=
-      Classical.choose_spec ((memH_eq_true_iff hs u₂ v₂).mp (Finset.mem_filter.mp h₂).2)
+      Classical.choose_spec ((memH_eq_true_iff hs u₂ v₂).mp (mem_bipartiteEdges.mp h₂))
     rw [heq] at hu₁ hv₁
     exact Prod.ext (Fin.ext (hu₁.symm.trans hu₂)) (Fin.ext (hv₁.symm.trans hv₂))
   · intro h hh
@@ -526,12 +527,12 @@ private theorem card_edgeSet_memH_eq
     obtain ⟨hu_lt, hv_lt⟩ := hp.ends_lt h hal
     let u : Fin P.nL := ⟨mem (aUEnd P base + h.val), hu_lt⟩
     let v : Fin P.nR := ⟨mem (aVEnd P base + h.val), hv_lt⟩
-    have hmem : (u, v) ∈ edgeSet (memH P base mem) := by
-      simp only [edgeSet, Finset.mem_filter, Finset.mem_univ, true_and, memH_eq_true_iff hs]
+    have hmem : (u, v) ∈ bipartiteEdges (memH P base mem) := by
+      simp only [mem_bipartiteEdges, memH_eq_true_iff hs]
       exact ⟨h, hin, rfl, rfl⟩
     refine ⟨(u, v), hmem, ?_⟩
     obtain ⟨hin', hu', hv'⟩ :=
-      Classical.choose_spec ((memH_eq_true_iff hs u v).mp (Finset.mem_filter.mp hmem).2)
+      Classical.choose_spec ((memH_eq_true_iff hs u v).mp (mem_bipartiteEdges.mp hmem))
     exact hp.simple _ h (hs.inH_alive _ hin') hal hu' hv'
 
 private theorem sub_le_of_empty_queue {a b g flag len : ℕ} {Q : ℕ → Prop}
@@ -671,7 +672,8 @@ theorem QuiescentInv.numH_le_of_epoch_step
     (hEp0 : ∀ M' : Finset (Fin P.nL × Fin P.nR), IsMatching G₀ M' →
       2 * P.phasesK * P.betaLo * M'.card ≤
         (P.phasesK + 1) * (2 * P.beta + P.betaLo) * M₀.card)
-    (hG_add : (edgeSet (memGraph P base mem) \ edgeSet G₀).card ≤ mem (base + sEpochTau) + 1) :
+    (hG_add : (bipartiteEdges (memGraph P base mem) \ bipartiteEdges G₀).card ≤
+      mem (base + sEpochTau) + 1) :
     mem (base + sNumH) ≤
       P.beta * (P.ratioFactor * P.epochR + 1) * (mem (base + sEpochTau) + 1) := by
   rw [← card_edgeSet_memH_eq hp hs]
@@ -680,7 +682,7 @@ theorem QuiescentInv.numH_le_of_epoch_step
   obtain ⟨⟨hMH_sub, hMH_match⟩, _⟩ := hMH
   have hMH_G : IsMatching (memGraph P base mem) M_H :=
     ⟨fun e he => hEDCS.sub e (hMH_sub e he), hMH_match⟩
-  set M_old := M_H ∩ edgeSet G₀
+  set M_old := M_H ∩ bipartiteEdges G₀
   obtain ⟨hMold_M, hsplit⟩ := isMatching_inter_edgeSet G₀ hMH_G
   have hMH_split : M_H.card ≤ M_old.card + (mem (base + sEpochTau) + 1) :=
     hsplit.trans (Nat.add_le_add_left hG_add _)
@@ -717,7 +719,7 @@ theorem QuiescentInv.numH_le_of_epoch_step
         (mem (base + sEpochTau) + 1) =
         (P.ratioFactor * P.epochR + 1) * (mem (base + sEpochTau) + 1) := by ring
     omega
-  calc (edgeSet (memH P base mem)).card
+  calc (bipartiteEdges (memH P base mem)).card
       ≤ P.beta * M_H.card := hH_le
     _ ≤ P.beta * ((P.ratioFactor * P.epochR + 1) * (mem (base + sEpochTau) + 1)) :=
         Nat.mul_le_mul_left P.beta hMH_le

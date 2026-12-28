@@ -129,7 +129,7 @@ enc_structure encFixedCRSFlat : FixedCRSFlat where
   got : encBool, done : encBool, recMsg : encCRSCommitMsg, bit : encBool
 
 /-- The encoded length of a flat record in terms of its three messages. -/
-@[local grind =] private theorem length_encFixedCRSFlat (g : FixedCRSFlat) :
+@[local grind =] theorem length_encFixedCRSFlat (g : FixedCRSFlat) :
     (encFixedCRSFlat g).length = 2 * (encCRSCommitMsg g.msg).length +
       2 * (encCRSOpenMsg g.opening).length + 2 * (encCRSCommitMsg g.recMsg).length + 16 := by
   simp only [encFixedCRSFlat_apply, encFixedCRSFlatFields, length_encProd, encBool_apply,
@@ -137,7 +137,7 @@ enc_structure encFixedCRSFlat : FixedCRSFlat where
   omega
 
 /-- The flat record of a single-session fixed-CRS state. -/
-def FixedCRSFlat.ofState
+@[expose] def FixedCRSFlat.ofState
     (s : CommitterState CRSCommitMsg CRSOpenMsg × CRSReceiverState) : FixedCRSFlat :=
   { sent := match s.1 with | .idle => false | _ => true
     opened := match s.1 with | .opened _ _ => true | _ => false
@@ -149,7 +149,7 @@ def FixedCRSFlat.ofState
     bit := match s.2 with | .opened b => b | _ => false }
 
 /-- Reply word of the party port after one activation. -/
-private def partyReplyWord (C : Finset (Fin 2)) (iq : Fin 2 × CommitmentInput)
+@[expose] def partyReplyWord (C : Finset (Fin 2)) (iq : Fin 2 × CommitmentInput)
     (got done bit : Bool) : List Bool :=
   fcomPartyPort.reply
     (if iq.1 ∈ C ∨ iq.1 = 0 then none
@@ -158,17 +158,17 @@ private def partyReplyWord (C : Finset (Fin 2)) (iq : Fin 2 × CommitmentInput)
         | _ => none)
 
 /-- Whether a party request makes the honest committer commit. -/
-private def commitNow (C : Finset (Fin 2)) (iq : Fin 2 × CommitmentInput) (sent : Bool) : Bool :=
+@[expose] def commitNow (C : Finset (Fin 2)) (iq : Fin 2 × CommitmentInput) (sent : Bool) : Bool :=
   decide (iq.1 ∉ C ∧ iq.1 = 0) && !sent && (match iq.2 with | .commit _ => true | _ => false)
 
 /-- Whether a party request makes the honest committer open. -/
-private def openNow (C : Finset (Fin 2)) (iq : Fin 2 × CommitmentInput) (sent opened : Bool) :
+@[expose] def openNow (C : Finset (Fin 2)) (iq : Fin 2 × CommitmentInput) (sent opened : Bool) :
     Bool :=
   decide (iq.1 ∉ C ∧ iq.1 = 0) && sent && !opened &&
     (match iq.2 with | .openCom => true | _ => false)
 
 /-- The bit of a commit request (`false` for other requests). -/
-private def commitBit : CommitmentInput → Bool
+@[expose] def commitBit : CommitmentInput → Bool
   | .commit b => b
   | _ => false
 

@@ -61,6 +61,7 @@ meets.
   `Cslib.Complexity.HittingSet.isHitting_eq_true_iff`: the executable test that every subset
   meets the selected elements.
 * `Cslib.Complexity.HittingSet.verifier`: the `NP` verifier.
+* `Cslib.Complexity.VertexCover.edgeSetSystem`: the system of two-element edge subsets.
 * `Cslib.Complexity.VertexCover.toHittingSet`: the reduction from `VertexCover`.
 
 ## Main results
@@ -196,32 +197,51 @@ end HittingSet
 
 namespace VertexCover
 
+/-- The ground list is the declared vertices of `G`. Each edge between distinct declared vertices
+contributes a subset consisting of its two endpoints. -/
+def edgeSetSystem (G : Graph) : SetSystem :=
+  ⟨G.vertices, (properEdges G).map fun e => [e.1, e.2]⟩
+
+/-- Hitting the edge subsets within budget `k` is equivalent to a cover of exactly the capped
+budget. A cover of fewer vertices can be padded up to that cap. -/
+theorem edgeSetSystem_mem_HittingSet_iff (G : Graph) (k : ℕ) :
+    (⟨edgeSetSystem G, k⟩ : HittingSetInstance) ∈ HittingSet ↔
+      (⟨G, min k G.vertices.toFinset.card⟩ : VertexCoverInstance) ∈ VertexCover := by
+  rw [mem_HittingSet_iff, mem_VertexCover_iff_exists_card_le_mk, and_iff_right (min_le_right _ _)]
+  refine exists_congr fun H => and_congr_right fun hground => ?_
+  have hbound : H.card ≤ G.vertices.toFinset.card :=
+    Finset.card_le_card fun v hv => List.mem_toFinset.2 (hground v hv)
+  rw [le_min_iff, and_iff_left hbound, ← covers_properEdges_iff]
+  change (_ ∧ ∀ S ∈ (properEdges G).map (fun e => [e.1, e.2]), ∃ u ∈ H, u ∈ S) ↔ _
+  simp only [List.forall_mem_map, List.mem_cons, List.not_mem_nil, or_false, and_or_left,
+    exists_or, exists_eq_right]
+  exact and_comm
+
+/-- Listing the edge subsets with their ground list is polynomial-time. -/
+@[fun_prop]
+theorem computableInPolyTime_edgeSetSystem :
+    ComputableInPolyTime edgeSetSystem encGraph encSetSystem := by
+  unfold edgeSetSystem
+  fun_prop
+
 /-- **Karp's reduction from `VertexCover`**: keep the declared vertices as the ground list and the
 target, and make every edge `(u, v)` between two distinct declared vertices the subset `[u, v]`, or
 produce a fixed instance with only the empty subset, which no set meets, when the target exceeds
 the number of distinct declared vertices. -/
 def toHittingSet : VertexCoverInstance → HittingSetInstance := fun x =>
   if x.k ≤ x.graph.vertices.toFinset.card then
-    ⟨⟨x.graph.vertices, (properEdges x.graph).map fun e => [e.1, e.2]⟩, x.k⟩
+    ⟨edgeSetSystem x.graph, x.k⟩
   else ⟨⟨[], [[]]⟩, 0⟩
 
 /-- **Vertex covers of `G` are hitting sets of its edges.** -/
 theorem toHittingSet_mem_iff (x : VertexCoverInstance) :
     toHittingSet x ∈ HittingSet ↔ x ∈ VertexCover := by
   obtain ⟨G, k⟩ := x
-  rw [mem_VertexCover_iff_exists_card_le_mk]
   simp only [toHittingSet]
   split_ifs with hk
-  · -- Both sides ask for the same set of at most `k` declared vertices: hitting the subset
-    -- `[u, v]` of every proper edge is covering the graph.
-    rw [mem_HittingSet_iff, and_iff_right hk]
-    refine exists_congr fun H => and_congr_right fun _ => and_comm.trans
-      (and_congr_left fun _ => ?_)
-    rw [← covers_properEdges_iff]
-    change (∀ S ∈ (properEdges G).map (fun e => [e.1, e.2]), ∃ u ∈ H, u ∈ S) ↔ _
-    simp only [List.forall_mem_map, List.mem_cons, List.not_mem_nil, or_false, and_or_left,
-      exists_or, exists_eq_right]
-  · refine iff_of_false ?_ fun h => hk h.1
+  · rw [edgeSetSystem_mem_HittingSet_iff, min_eq_left hk]
+  · rw [mem_VertexCover_iff_exists_card_le_mk]
+    refine iff_of_false ?_ fun h => hk h.1
     rw [mem_HittingSet_iff]
     rintro ⟨H, -, -, hhit⟩
     obtain ⟨u, -, hu⟩ := hhit [] List.mem_cons_self
@@ -251,7 +271,7 @@ theorem length_toHittingSet_le (x : VertexCoverInstance) :
       simp only [List.map_map, Function.comp_def, List.length_cons, List.length_nil, Nat.zero_add,
         Nat.reduceAdd, List.map_const', List.sum_replicate, smul_eq_mul]
       ring
-    simp only [List.length_map, hsum]
+    simp only [edgeSetSystem, List.length_map, hsum]
     omega
   · simp
 
