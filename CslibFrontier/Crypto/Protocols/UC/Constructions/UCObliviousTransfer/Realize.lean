@@ -45,10 +45,10 @@ made. Specifically:
   for `fun n => PMF.pure (d n)`.
 * `pvwOTProtocol` validates receiver keys from a corrupt receiver (`1 ∈ C`) via `pvwValidRecvMsg`
   (`F.isElem`) and ciphertexts from a corrupt sender (`0 ∈ C`) via `pvwValidSendMsg` (`F.isElem`
-  and non-identity `c != encode 0`), uses `pvwDecrypt` and explicit abort (`OTOutput.aborted`),
-  and no `Protocol.IsPPT` certificate is proved for `pvwOTProtocol` (`pvwOTSource` imposes no
-  real-protocol runtime check; strict-PPT certificates are proved for `pvwOTSim`, `compSim`, and
-  `pvwDDHDistinguisherSampled`).
+  and non-identity `c != encode 0`), and uses `pvwDecrypt` and explicit abort (`OTOutput.aborted`).
+  `pvwOTSource` imposes no runtime check on the real protocol. Strict PPT of `pvwOTProtocol` and
+  emulation into an execution-capped target are proved in
+  `CslibFrontier/Crypto/Protocols/UC/Constructions/UCObliviousTransfer/ExecCut.lean`.
 
 ## Main definitions
 
@@ -1063,7 +1063,7 @@ and non-identity `c != encode 0`) validation on corrupt sender ciphertexts, `pvw
 abort (`OTOutput.aborted`), and approximate nonzero party exponent sampling
 (`PrimeOrderGroupFamily.sampleNonzeroExp`) with fair-coin CRS sampling (`sampleExp`), in this
 library's pull-based uniform strict-PPT word model. No equivalence with ITM UC [Canetti2020] is
-claimed, and no `Protocol.IsPPT` certificate is proved for `pvwOTProtocol`.
+claimed.
 
 *Hypotheses.* `hd`: the setup `d` is computable in polynomial time from the unary security
 parameter, because the simulator hard-wires it. `hddh`: DDH for the deterministic setup

@@ -10,7 +10,12 @@ module
 import CslibFrontier.Crypto.Computational.DiscreteLog.SchnorrGroup.Decodable
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Certificates
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Realize
+import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
+import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
+import CslibFrontier.Tactic.RealizePPT
 import CslibFrontierTests.Crypto.Pairing
 import Mathlib.Tactic.NormNum.Prime
 
@@ -34,6 +39,10 @@ Concrete boundary checks exercising
   `2 < q` boundaries: receiver choices never draw `r = 0`, honest sender ciphertexts always satisfy
   `pvwValidSendMsg` (`c ≠ encode 0` on both branches, including at `q = 2`), and cofactor-2 torsion
   and coset-shifted non-subgroup words are rejected on both `deliverPK` and `deliverCT`.
+* Execution caps (`UCObliviousTransfer.ExecCut`): an environment whose requests grow with `κ` and
+  the auxiliary input, a noncomputable two-descriptor selector instantiating all five reply-bound
+  and cap theorems from `PolynomiallyBounded` alone, an adversary without a request-cost bound, and
+  an echo-doubling test that `pvwOTTarget` accepts and `pvwOTExecCutTarget` rejects.
 -/
 
 set_option linter.privateModule false
@@ -594,6 +603,536 @@ example (κ : ℕ) :
   exact ⟨by norm_num, by norm_num, le_antisymm h01 zero_le, h0, h1, hE⟩
 
 end RealizeAndPPT
+
+/-! ### Execution-capped emulation (`UCObliviousTransfer.ExecCut`) -/
+
+section ExecCut
+
+open Turing.MultiTapeTM
+open scoped NNReal
+
+private abbrev bitsPort : WordPort (List Bool) (List Bool) := WordPort.ofDecoder .bits .bits
+
+private abbrev execI : WordInterface PVWExecSpec :=
+  WordInterface.exec fotBoolPartyPort pvwOTRealNetPort
+
+/-- The delivery request of `scaleEnv`: its length grows with both `κ` and the auxiliary input. -/
+private def scaleQuery (κ : ℕ) (z : List Bool) : RoutedNetQ 2 (OTInput Bool) PVWFullNetQ :=
+  .inr (.inl (.deliverPK ⟨encUnary κ, z⟩))
+
+private def scaleEnv : PVWEnvironment := fun κ z =>
+  ProbOracleComp.query (.inl (0, .send sampleMsgs)) >>= fun _ =>
+    ProbOracleComp.query (.inr (scaleQuery κ z)) >>= fun _ => pure true
+
+private theorem computable_scaleQuery {α : Type} {enc : α ↪ List Bool} {κ : α → ℕ}
+    {z : α → List Bool} (hκ : ComputableInPolyTime κ enc encUnary)
+    (hz : ComputableInPolyTime z enc encBits) :
+    ComputableInPolyTime (fun a => execI.request (.inr (scaleQuery (κ a) (z a)))) enc encBits := by
+  have hu : ComputableInPolyTime (fun a => encUnary (κ a)) enc encBits := hκ.encoding_comp
+  have hpk : ComputableInPolyTime (fun a => encPVWRecvMsg ⟨encUnary (κ a), z a⟩) enc encBits :=
+    (encPVWRecvMsg_mk_polyTime hu hz).encoding_comp
+  exact (ComputableInPolyTime.bitsAppend (.const [true, false, true, false]) hpk).of_enc_eq
+    fun _ => rfl
+
+private theorem scaleEnv_isPPT : scaleEnv.IsPPT fotBoolPartyPort pvwOTRealNetPort := by
+  have hκ : ComputableInPolyTime EnvParam.secParam encEnvParam encUnary := by realize_ppt
+  have hz : ComputableInPolyTime EnvParam.aux encEnvParam encBits := by realize_ppt
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  let q0 (_ : EnvParam) : (Fin 2 × OTInput Bool) ⊕ RoutedNetQ 2 (OTInput Bool) PVWFullNetQ :=
+    .inl (0, .send sampleMsgs)
+  let q1 (e : EnvParam) : (Fin 2 × OTInput Bool) ⊕ RoutedNetQ 2 (OTInput Bool) PVWFullNetQ :=
+    .inr (scaleQuery e.secParam e.aux)
+  have h2 := execI.isOraclePPTOn_lowerWith_pure (lim := EnvParam.replyBound) (ea := encEnvParam)
+    (.const (encOut := encBool) true)
+  have h1 := execI.isOraclePPTOn_lowerWith_queryIgnore q1 (.const (Sum.inr () : execI.Channel))
+    (computable_scaleQuery hκ hz) hlim h2
+  have h0 := execI.isOraclePPTOn_lowerWith_queryIgnore q0 (.const (Sum.inl () : execI.Channel))
+    (.const (execI.request (.inl (0, .send sampleMsgs)))) hlim h1
+  exact h0
+
+private theorem scaleEnv_cost :
+    HasPolyRequestCost fotBoolPartyPort pvwOTRealNetPort scaleEnv := by
+  have hlen := ComputableInPolyTime.length_bits.comp
+    (computable_scaleQuery (.fst encUnary encBits) (.snd encUnary encBits))
+  exact ⟨fun p => ((execI.request (.inl (0, .send sampleMsgs))).length + 1) +
+      (((execI.request (.inr (scaleQuery p.1 p.2))).length + 1) + 0),
+    (ComputableInPolyTime.const _).unary_add' ((hlen.unary_add' (.const 1)).unary_add' (.const 0)),
+    fun _ _ => (OracleComp.IsCostBounded.query _).bind fun _ =>
+      (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0⟩
+
+/-- No constant bounds the request cost of `scaleEnv`, along `κ` or along `z`. -/
+private theorem scaleEnv_not_constant (B : ℕ) :
+    ¬ OracleComp.IsCostBounded execI.requestCost (scaleEnv B []) B ∧
+      ¬ OracleComp.IsCostBounded execI.requestCost (scaleEnv 0 (List.replicate B true)) B := by
+  have key (κ : ℕ) (z : List Bool)
+      (h : OracleComp.IsCostBounded execI.requestCost (scaleEnv κ z) B) : κ + z.length < B := by
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h).2 none).mono (Nat.sub_le _ _)
+    have h2 : (execI.request (.inr (scaleQuery κ z))).length + 1 ≤ B :=
+      (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+    change (true :: false :: true :: false :: encPVWRecvMsg ⟨encUnary κ, z⟩).length + 1 ≤ B at h2
+    simp only [List.length_cons, length_encPVWRecvMsg, encUnary_apply, List.length_replicate] at h2
+    omega
+  refine ⟨fun h => ?_, fun h => ?_⟩
+  · have := key _ _ h
+    omega
+  · have := key _ _ h
+    rw [List.length_replicate] at this
+    omega
+
+/-- Caps and output laws without DDH, over the Schnorr group `d23` and all corruption sets, on an
+environment whose requests grow with `κ` and `z`. -/
+example (C : Finset (Fin 2)) :
+    let G := schnorrDecodableGroups
+    let D := dummyAdversary 2 (RoutedNetQ 2 (OTInput Bool) PVWFullNetQ)
+      (RoutedNetR (OTOutput Bool) PVWFullNetR)
+    (pvwOTProtocol G dConst).IsPPT fotBoolPartyPort pvwOTProtocolNetPort ∧
+      Computational.ExecCap fotBoolPartyPort pvwOTProtocolNetPort pvwOTRealNetPort
+        (pvwOTProtocol G dConst) D C scaleEnv ∧
+      Computational.ExecCap fotBoolPartyPort fotBoolBackPort pvwOTRealNetPort
+        (fot Bool).toProtocol (pvwOTSim G dConst) C scaleEnv ∧
+      Computational.ExecCap fotBoolPartyPort fotBoolBackPort pvwOTRealNetPort
+        (fot Bool).toProtocol (compSim (pvwOTSim G dConst) D) C scaleEnv ∧
+      IsPPT encBool (exec (pvwOTProtocol G dConst) D C scaleEnv) ∧
+      IsPPT encBool (exec (fot Bool).toProtocol (compSim (pvwOTSim G dConst) D) C scaleEnv) ∧
+      AdversaryRequestCostBounded fotBoolIdealNetPort pvwOTRealNetPort
+        (compSim (pvwOTSim G dConst) D) := by
+  intro G D
+  have hB : PolynomiallyBounded fun κ => sg.elemLenBound (dConst κ) :=
+    PolynomiallyBounded.of_forall_le (sg.elemLenBound d23) 0 fun _ => by
+      simp only [dConst, pow_zero, mul_one, le_rfl]
+  have hD := pvwOTExecCutSource_eligible_dummy
+  have hZ := pvwOTSource_tests_of_execCutSource pvwOTRealNetPort C hD.1
+    ⟨scaleEnv_isPPT, scaleEnv_cost⟩
+  exact ⟨pvwOTProtocol_isPPT G computable_dConst,
+    execCap_pvwOTProtocol_of_cost _ C G hB hD.1 scaleEnv_cost,
+    execCap_fot_pvwOTSim C G hB scaleEnv,
+    execCap_fot_compSim_pvwOTSim _ C G hB hZ.2.2,
+    isPPT_real_exec_pvwOT_execCut _ C G computable_dConst hD.1 hZ,
+    isPPT_ideal_exec_pvwOT_execCut _ C G computable_dConst hD.1 hZ,
+    (adversaryRequestCostBounded_pvwOTSim G dConst).compSim
+      (adversaryRequestCostBounded_dummyAdversary 2 _)⟩
+
+/-- All five reply-bound and execution-cap theorems require only `PolynomiallyBounded` on
+`elemLenBound (d κ)`, not `ComputableInPolyTime d`: they apply to a classical selector `dSel`
+switching between two distinct Schnorr descriptors `d23` and `d7` according to an arbitrary
+(possibly undecidable) predicate `P : ℕ → Prop`. -/
+example (P : ℕ → Prop) (C : Finset (Fin 2)) (Z : PVWEnvironment) :
+    let G := schnorrDecodableGroups
+    let d7 : G.Desc :=
+      ⟨7, 3, 2, by norm_num, by norm_num, by norm_num, by norm_num, by norm_num⟩
+    let dSel : ℕ → G.Desc := fun κ => @ite _ (P κ) (Classical.propDecidable (P κ)) d23 d7
+    let D := dummyAdversary 2 (RoutedNetQ 2 (OTInput Bool) PVWFullNetQ)
+      (RoutedNetR (OTOutput Bool) PVWFullNetR)
+    d23 ≠ d7 ∧
+      Machine.IsReplyBounded (pvwOTSim G dSel)
+        (WordInterface.net fotBoolIdealNetPort) (WordInterface.net pvwOTRealNetPort) ∧
+      Computational.ProtocolCap fotBoolPartyPort pvwOTProtocolNetPort (pvwOTProtocol G dSel) D C
+        Z ∧
+      Computational.ExecCap fotBoolPartyPort pvwOTProtocolNetPort pvwOTRealNetPort
+        (pvwOTProtocol G dSel) D C scaleEnv ∧
+      Computational.ExecCap fotBoolPartyPort fotBoolBackPort pvwOTRealNetPort (fot Bool).toProtocol
+        (pvwOTSim G dSel) C Z ∧
+      Computational.ExecCap fotBoolPartyPort fotBoolBackPort pvwOTRealNetPort (fot Bool).toProtocol
+        (compSim (pvwOTSim G dSel) D) C scaleEnv := by
+  intro G d7 dSel D
+  have hne : d23 ≠ d7 := by
+    intro h
+    have hp : (23 : ℕ) = 7 := congrArg (·.modulus) h
+    omega
+  have hB : PolynomiallyBounded fun κ => G.toPrimeOrderGroupFamily.elemLenBound (dSel κ) := by
+    refine PolynomiallyBounded.of_forall_le
+      (max (sg.elemLenBound d23) (sg.elemLenBound d7)) 0 fun κ => ?_
+    simp only [dSel, pow_zero, mul_one]
+    split_ifs
+    exacts [le_max_left _ _, le_max_right _ _]
+  have hD := pvwOTExecCutSource_eligible_dummy
+  have hZ := pvwOTSource_tests_of_execCutSource pvwOTRealNetPort C hD.1
+    ⟨scaleEnv_isPPT, scaleEnv_cost⟩
+  exact ⟨hne,
+    pvwOTSim_isReplyBounded G hB,
+    protocolCap_pvwOTProtocol G hB D C Z,
+    execCap_pvwOTProtocol_of_cost _ C G hB hD.1 scaleEnv_cost,
+    execCap_fot_pvwOTSim C G hB Z,
+    execCap_fot_compSim_pvwOTSim _ C G hB hZ.2.2⟩
+
+/-- Under DDH, the three emulation statements apply to `scaleEnv` for every corruption set, with the
+non-constant auxiliary-input sampler `κ ↦ 1^κ`. -/
+example (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hd : ComputableInPolyTime d encUnary F.encDesc)
+    (hddh : F.toPrimeOrderGroupFamily.DDH (fun n => PMF.pure (d n))) (C : Finset (Fin 2)) :
+    let D := dummyAdversary 2 (RoutedNetQ 2 (OTInput Bool) PVWFullNetQ)
+      (RoutedNetR (OTOutput Bool) PVWFullNetR)
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (pvwOTProtocol F d) D C scaleEnv) draw κ)
+      (Computational.sampled (exec (fot Bool).toProtocol (pvwOTSim F d) C scaleEnv) draw κ)) ∧
+    (pvwOTExecCutTarget pvwOTRealNetPort).Tests fotBoolPartyPort pvwOTRealNetPort
+      (compSim (pvwOTSim F d) D) C scaleEnv ∧
+    (∃ S, (pvwOTExecCutTarget pvwOTRealNetPort).Tests fotBoolPartyPort pvwOTRealNetPort S C
+      scaleEnv) ∧
+    ∃ S, IsPPT encBool (fun κ z => exec (fot Bool).toProtocol S C scaleEnv κ z) := by
+  intro D draw
+  have hD := pvwOTExecCutSource_eligible_dummy
+  have hcut : (pvwOTExecCutSource pvwOTRealNetPort).Tests fotBoolPartyPort pvwOTRealNetPort D C
+      scaleEnv := ⟨scaleEnv_isPPT, scaleEnv_cost⟩
+  have hZ := pvwOTSource_tests_of_execCutSource pvwOTRealNetPort C hD.1 hcut
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq (f := encUnary) (encIn := encUnary) (encOut := encBits)
+      fun _ => rfl).isPPTOn
+  obtain ⟨S, w⟩ := pvwOT_emulatesOn_execCut_admissible F hd hddh pvwOTRealNetPort D hD
+  obtain ⟨S', _, hlaw⟩ := (boundedEmulation_pvwOTProtocol F hd hddh
+    pvwOTRealNetPort).exists_efficient_exec D hD.1
+  have hB : PolynomiallyBounded fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ) :=
+    PolyBounded.polynomiallyBounded <| by
+      simpa only [encUnary_apply, List.length_replicate, Function.id_def] using
+        (F.toPrimeOrderGroupFamily.computableInPolyTime_elemLenBound hd).polyBounded_length
+  exact ⟨(pvwOT_execCut_dummy_witness F hd hddh).close C _ hZ draw hdraw,
+    (pvwOT_execCut_admissible_witness F hd hddh pvwOTRealNetPort hD.1).carry C _ hZ,
+    ⟨S, w.carry C _ hcut⟩, S', (hlaw C _ ⟨hcut.1, hZ.2.2,
+      protocolCap_pvwOTProtocol F hB D C scaleEnv⟩).2⟩
+
+/-! #### Stateless adversaries over a bit-string control port -/
+
+/-- The adversary answering every control request `w` by the program `h w`, without state. -/
+private def statelessAdv {NQ NR : Type}
+    (h : List Bool → ProbOracleComp (netSpec NQ NR) (List Bool)) :
+    Adversary 2 (List Bool) (List Bool) NQ NR := fun _ _ =>
+  { State := Unit
+    init := pure ()
+    handle := fun w _ => (·, ()) <$> h w }
+
+private theorem statelessAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR)
+    {h : List Bool → ProbOracleComp (netSpec NQ NR) (List Bool)}
+    (hh : IsOraclePPTOn (Operation := Unit) (encProd (encProd (encPPTParam 2) encUnit) encBits)
+      encBits fun x => ProbOracleComp.lowerWith (WordInterface.net net) x.1.1.replyBound (h x.2)) :
+    (statelessAdv h).IsPPT net bitsPort := by
+  have hbody : IsOraclePPTOn (Operation := Unit)
+      (encProd (encProd (encPPTParam 2) encUnit) bitsPort.query) (encProd bitsPort.reply encUnit)
+      (fun x => ProbOracleComp.lowerWith (WordInterface.net net) x.1.1.replyBound
+        (((statelessAdv h x.1.1.secParam x.1.1.corrupted).handle x.2).run x.1.2)) :=
+    (hh.map (show ComputableInPolyTime (fun w : List Bool => (w, ())) encBits
+      (encProd encBits encUnit) by realize_ppt)).of_eq
+      fun x => (ProbOracleComp.lowerWith_map _ _ _ _).symm
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.unit
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 2) (encOut := encBits)
+      (encUnit ())).isPPTOn
+    handle := (PPTCertificate.ofDecoder_branch (iI := WordInterface.net net)
+      Decoder.unit bitsPort hbody).of_eq fun _ => rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.unit
+    growth := fun _ _ => 0
+    growth_poly := .const 0
+    preserve := fun _ _ _ _ hres => by
+      obtain ⟨y, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
+      exact Nat.le_add_right _ _ }⟩
+
+private def doubleAdv (NQ NR : Type) : Adversary 2 (List Bool) (List Bool) NQ NR :=
+  statelessAdv fun w => pure (w ++ w)
+
+private theorem doubleAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR) :
+    (doubleAdv NQ NR).IsPPT net bitsPort :=
+  statelessAdv_isPPT net (net.lowerWith_pure (by realize_ppt))
+
+/-- Reads the CRS and forwards the whole reply word inside a delivery request. -/
+private def relayAdv :
+    ExecAdversary 2 (OTInput Bool) (OTOutput Bool) PVWFullNetQ PVWFullNetR
+      (List Bool) (List Bool) :=
+  statelessAdv fun _ => queryNet (.inr (.inr (.inr ()))) >>= fun r =>
+    queryNet (.inr (.inl (.deliverPK ⟨pvwOTRealNetPort.reply r, []⟩))) >>= fun _ => pure []
+
+private theorem relayAdv_isPPT : relayAdv.IsPPT pvwOTRealNetPort bitsPort := by
+  let eX := encProd (encProd (encPPTParam 2) encUnit) encBits
+  have hlim : ComputableInPolyTime (fun x : (PPTParam 2 × Unit) × List Bool => x.1.1.replyBound)
+      eX encUnary := by realize_ppt [eX]
+  have hfst := ComputableInPolyTime.fst eX pvwOTRealNetPort.reply
+  have hreq : ComputableInPolyTime
+      (fun z : ((PPTParam 2 × Unit) × List Bool) × RoutedNetR (OTOutput Bool) PVWFullNetR =>
+        (.inr (.inl (.deliverPK ⟨pvwOTRealNetPort.reply z.2, []⟩)) :
+          RoutedNetQ 2 (OTInput Bool) PVWFullNetQ))
+      (encProd eX pvwOTRealNetPort.reply) pvwOTRealNetPort.query := by
+    have hpk := (encPVWRecvMsg_mk_polyTime (ComputableInPolyTime.snd eX
+      pvwOTRealNetPort.reply).encoding_comp (.const [])).encoding_comp
+    exact (ComputableInPolyTime.bitsAppend (.const [true, false, true, false]) hpk).of_enc_eq
+      fun _ => rfl
+  refine statelessAdv_isPPT _ (pvwOTRealNetPort.lowerWith_bind
+    (pvwOTRealNetPort.isOraclePPTOn_netCall
+      (.const (.inr (.inr (.inr ())) : RoutedNetQ 2 (OTInput Bool) PVWFullNetQ)) hlim)
+    (pvwOTRealNetPort.lowerWith_bind
+      (pvwOTRealNetPort.isOraclePPTOn_netCall hreq (hlim.comp hfst))
+      (pvwOTRealNetPort.lowerWith_pure (.const []))))
+
+/-- `relayAdv` has no request-cost bound independent of the replies it reads, so it is excluded both
+by `AdversaryRequestCostBounded` and by `SteadyAdversaryAdmissible`. -/
+private theorem relayAdv_not_costBounded :
+    ¬ AdversaryRequestCostBounded pvwOTRealNetPort bitsPort relayAdv ∧
+      ¬ SteadyAdversaryAdmissible pvwOTRealNetPort bitsPort relayAdv := by
+  have hcost : ¬ AdversaryRequestCostBounded pvwOTRealNetPort bitsPort relayAdv := by
+    rintro ⟨budget, _, hsends⟩
+    let B := budget ⟨0, 0, ∅⟩ []
+    let r : RoutedNetR (OTOutput Bool) PVWFullNetR :=
+      .inr (.inr (.inr ⟨List.replicate B true, [], []⟩))
+    have h0 := (OracleComp.isCostBounded_map_iff _ _ _).mp (hsends ⟨0, 0, ∅⟩ [] ())
+    have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h0).2 r).mono (Nat.sub_le _ _)
+    have h2 : (pvwOTRealNetPort.query
+        (.inr (.inl (.deliverPK ⟨pvwOTRealNetPort.reply r, []⟩)))).length + 1 ≤ B :=
+      (OracleComp.IsCostBounded.liftBind_iff.mp h1).1
+    change (true :: false :: true :: false ::
+      encPVWRecvMsg ⟨pvwOTRealNetPort.reply r, []⟩).length + 1 ≤ B at h2
+    have h3 : B ≤ (pvwOTRealNetPort.reply r).length := by
+      change B ≤ (true :: true :: true :: encCRSTriple ⟨List.replicate B true, [], []⟩).length
+      simp only [List.length_cons, length_encCRSTriple, List.length_replicate]
+      omega
+    simp only [List.length_cons, length_encPVWRecvMsg] at h2
+    omega
+  exact ⟨hcost, fun h => hcost h.requestCostBounded⟩
+
+/-! #### Echo-doubling separation (`#10521`) -/
+
+private abbrev BitsEnv : Type :=
+  Environment 2 (OTInput Bool) (OTOutput Bool) (List Bool) (List Bool)
+
+private abbrev bitsI : WordInterface (execSpec 2 (OTInput Bool) (OTOutput Bool) (List Bool)
+    (List Bool)) := WordInterface.exec fotBoolPartyPort bitsPort
+
+/-- One control request carrying the auxiliary input. -/
+private def pingEnv : BitsEnv := fun _ z => ProbOracleComp.query (.inr z) >>= fun _ => pure true
+
+private theorem pingEnv_tests (A : ExecAdversary 2 (OTInput Bool) (OTOutput Bool) PVWFullNetQ
+    PVWFullNetR (List Bool) (List Bool)) (C : Finset (Fin 2)) :
+    (pvwOTExecCutSource bitsPort).Tests fotBoolPartyPort bitsPort A C pingEnv := by
+  have hz : ComputableInPolyTime EnvParam.aux encEnvParam encBits := by realize_ppt
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  let q (e : EnvParam) : (Fin 2 × OTInput Bool) ⊕ List Bool := .inr e.aux
+  have h1 := bitsI.isOraclePPTOn_lowerWith_pure (lim := EnvParam.replyBound) (ea := encEnvParam)
+    (.const (encOut := encBool) true)
+  have h0 := bitsI.isOraclePPTOn_lowerWith_queryIgnore q (.const (Sum.inr () : bitsI.Channel))
+    hz hlim h1
+  exact ⟨h0,
+    fun p => p.2.length + 1, by realize_ppt, fun _ _ =>
+      (OracleComp.IsCostBounded.query (cost := bitsI.requestCost) (Sum.inr (Sum.inr _))).bind
+        fun _ => .pure _ 0⟩
+
+/-- Feed the last reply back as the next control request, `k` times. -/
+private def echoLoop : ℕ → List Bool →
+    ProbOracleComp (execSpec 2 (OTInput Bool) (OTOutput Bool) (List Bool) (List Bool)) Bool
+  | 0, _ => pure true
+  | k + 1, w => ProbOracleComp.query (.inr w) >>= echoLoop k
+
+private def echoEnv : BitsEnv := fun κ _ => echoLoop (κ + 1) [true]
+
+private theorem echoLoop_eq_iterate (k : ℕ) (w : List Bool) :
+    echoLoop k w = (fun _ => true) <$> OracleComp.iterate k
+      (fun u => ProbOracleComp.query (spec := execSpec 2 (OTInput Bool) (OTOutput Bool)
+        (List Bool) (List Bool)) (.inr u)) w := by
+  induction k generalizing w with
+  | zero => rfl
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, map_bind]
+    exact congrArg _ (funext ih)
+
+private theorem echoEnv_isPPT : echoEnv.IsPPT fotBoolPartyPort bitsPort := by
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by realize_ppt
+  have hq := bitsI.isOraclePPTOn_lowerWith_query
+    (query := fun p : EnvParam × List Bool => Sum.inr p.2)
+    (limit := fun p => p.1.replyBound) (.const (Sum.inr () : bitsI.Channel))
+    (.snd encEnvParam encBits) (hlim.comp (.fst encEnvParam encBits))
+  have hloop : IsOraclePPTOn encEnvParam encBits fun e : EnvParam =>
+      OracleComp.iterate (e.secParam + 1) (fun w => ProbOracleComp.lowerWith bitsI e.replyBound
+        (ProbOracleComp.query (spec := execSpec 2 (OTInput Bool) (OTOutput Bool) (List Bool)
+          (List Bool)) (Sum.inr w))) [true] := by
+    refine IsOraclePPTOn.iterateWith_of_bounded_growth (by realize_ppt) (.const [true])
+      (hq.of_eq fun _ => rfl)
+      (by simpa only [encUnary_apply, List.length_replicate] using hlim.polyBounded_length)
+      fun e _ _ hnext => ?_
+    obtain ⟨u, hu, rfl⟩ := bitsI.exists_word_of_mem_support_lowerWith_query e.replyBound _ hnext
+    exact hu.trans (Nat.le_add_left _ _)
+  refine (hloop.map (.const true)).of_eq fun e => ?_
+  rw [echoEnv, echoLoop_eq_iterate, ProbOracleComp.lowerWith, ProbOracleComp.simulate_map,
+    ProbOracleComp.simulate, OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  rfl
+
+private theorem repliesFitOn_query_bind {ιI ιE α State : Type} {I : ιI → Type} {E : ιE → Type}
+    {m : Machine I E} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ}
+    {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)} {q : ιE}
+    {cont : E q → ProbOracleComp E α} {s₀ : m.State} {s : State}
+    (h : RepliesFitOn m iI iE b L oracle (ProbOracleComp.query q >>= cont) s₀ s) {x}
+    (hx : x ∈ (ProbOracleComp.runWith oracle
+      (ProbOracleComp.lowerWith iI b ((m.handle q).run s₀)) s).support) :
+    (iE.reply q x.1.1).length ≤ L ∧ RepliesFitOn m iI iE b L oracle (cont x.1.1) x.1.2 x.2 := by
+  generalize hp : (ProbOracleComp.query q >>= cont) = prog at h
+  cases h with
+  | pure _ _ _ | coin _ => cases hp
+  | query fits next =>
+    cases hp
+    exact ⟨fits x hx, next x hx⟩
+
+private theorem two_pow_le_of_echoLoop {NQ NR : Type} (net : WordPort NQ NR)
+    (M : Machine (netSpec NQ NR) (netSpec (List Bool) (List Bool))) (s : M.State)
+    (hstep : ∀ w, (M.handle w).run s = pure (w ++ w, s)) (L k : ℕ) (w : List Bool)
+    (hfit : RepliesFitOn (liftAdversary M) (WordInterface.exec fotBoolPartyPort net) bitsI 0 L
+      (fun _ _ => PMF.pure ([], ())) (echoLoop (k + 1) w) s ()) : 2 ^ (k + 1) * w.length ≤ L := by
+  have hinv {w : List Bool} {cont : List Bool → ProbOracleComp (execSpec 2 (OTInput Bool)
+      (OTOutput Bool) (List Bool) (List Bool)) Bool}
+      (h : RepliesFitOn (liftAdversary M) (WordInterface.exec fotBoolPartyPort net) bitsI 0 L
+        (fun _ _ => PMF.pure ([], ())) (ProbOracleComp.query (.inr w) >>= cont) s ()) :
+      (w ++ w).length ≤ L ∧ RepliesFitOn (liftAdversary M)
+        (WordInterface.exec fotBoolPartyPort net) bitsI 0 L (fun _ _ => PMF.pure ([], ()))
+        (cont (w ++ w)) s () := by
+    have hmem : ((w ++ w, s), ()) ∈ (ProbOracleComp.runWith (fun _ _ => PMF.pure ([], ()))
+        (ProbOracleComp.lowerWith (WordInterface.exec fotBoolPartyPort net) 0
+          (((liftAdversary (n := 2) (In := OTInput Bool) (Out := OTOutput Bool) M).handle
+            (.inr w)).run s)) ()).support := by
+      have hrun : ((liftAdversary (n := 2) (In := OTInput Bool) (Out := OTOutput Bool) M).handle
+          (.inr w)).run s = pure (w ++ w, s) := by
+        rw [liftAdversary_handle_inr, hstep, Machine.liftRightProgram_pure]
+      have hpure : ProbOracleComp.runWith (State := Unit) (fun _ _ => PMF.pure ([], ()))
+          (ProbOracleComp.lowerWith (WordInterface.exec fotBoolPartyPort net) 0
+            (pure (w ++ w, s))) () = PMF.pure ((w ++ w, s), ()) := by
+        rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+      have heval := (congrArg (fun p => ProbOracleComp.runWith (State := Unit)
+        (fun _ _ => PMF.pure ([], ())) (ProbOracleComp.lowerWith
+          (WordInterface.exec fotBoolPartyPort net) 0 p) ()) hrun).trans hpure
+      exact heval.symm ▸ (PMF.mem_support_pure_iff _ _).mpr rfl
+    exact repliesFitOn_query_bind h hmem
+  induction k generalizing w with
+  | zero =>
+    have h := (hinv hfit).1
+    rw [List.length_append] at h
+    omega
+  | succ k ih =>
+    have h := ih _ (hinv hfit).2
+    rw [List.length_append] at h
+    calc 2 ^ (k + 1 + 1) * w.length = 2 ^ (k + 1) * (w.length + w.length) := by ring
+      _ ≤ L := h
+
+/-- Any adversary that doubles its control word in some initial state violates the adversary cap
+against `echoEnv`. -/
+private theorem not_adversaryCap_echoEnv {NQ NR : Type} (net : WordPort NQ NR)
+    (A : Adversary 2 (List Bool) (List Bool) NQ NR) (C : Finset (Fin 2))
+    (hA : ∀ κ, ∃ s ∈ (A κ C).init.eval.support, ∀ w, ((A κ C).handle w).run s = pure (w ++ w, s)) :
+    ¬ Computational.AdversaryCap fotBoolPartyPort net bitsPort A C echoEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    realize_ppt
+  obtain ⟨c, e, hce⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκ⟩ := (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) e
+    (by norm_num : (1 : ℝ) < 2)).exists
+  have hκ' : c * (κ + 1) ^ e < 2 ^ κ := by exact_mod_cast hκ
+  have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ e := by
+    simpa only [Function.comp_apply, encUnary_apply, List.length_replicate] using hce κ
+  obtain ⟨s, hs, hstep⟩ := hA κ
+  have h := two_pow_le_of_echoLoop net (A κ C) s hstep _ κ [true] (hreach ⟨κ, 0, []⟩ Unit _ () s hs)
+  rw [List.length_singleton, mul_one, pow_succ] at h
+  omega
+
+/-- Separation for every corruption set: `pvwOTTarget` accepts the doubling simulator, alone or
+composed below `pvwOTSim`, together with `echoEnv`, while `pvwOTExecCutTarget`,
+`pvwOTExecCutSource` and `pvwOTSource` reject these tests. -/
+example (C : Finset (Fin 2)) :
+    let doubleReal := doubleAdv (RoutedNetQ 2 (OTInput Bool) PVWFullNetQ)
+      (RoutedNetR (OTOutput Bool) PVWFullNetR)
+    let doubleSim := doubleAdv (RoutedNetQ 2 (OTInput Bool) OTBackdoor)
+      (RoutedNetR (OTOutput Bool) OTBackdoorReply)
+    let comp := compSim (pvwOTSim schnorrDecodableGroups dConst) doubleReal
+    let T := pvwOTTarget (List Bool) (List Bool)
+    let T' := pvwOTExecCutTarget bitsPort
+    T.Eligible bitsPort doubleSim ∧ T.Tests fotBoolPartyPort bitsPort doubleSim C echoEnv ∧
+      T.Eligible bitsPort comp ∧ T.Tests fotBoolPartyPort bitsPort comp C echoEnv ∧
+      ¬ T'.Tests fotBoolPartyPort bitsPort doubleSim C echoEnv ∧
+      ¬ T'.Tests fotBoolPartyPort bitsPort comp C echoEnv ∧
+      ¬ (pvwOTSource bitsPort).Tests fotBoolPartyPort bitsPort doubleReal C echoEnv ∧
+      ¬ (pvwOTExecCutSource bitsPort).Tests fotBoolPartyPort bitsPort doubleReal C echoEnv := by
+  intro doubleReal doubleSim comp T T'
+  have hdouble {NQ NR : Type} (net : WordPort NQ NR) :=
+    not_adversaryCap_echoEnv net (doubleAdv NQ NR) C fun _ =>
+      ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hcomp := not_adversaryCap_echoEnv fotBoolIdealNetPort comp C fun κ => by
+    obtain ⟨sS, hsS⟩ :=
+      (pvwOTSim schnorrDecodableGroups dConst κ C).init.eval.support_nonempty
+    refine ⟨((), sS), ?_, fun _ => rfl⟩
+    simp only [comp, compSim, Machine.comp, doubleReal, doubleAdv, statelessAdv,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
+    exact (PMF.mem_support_bind_iff _ _ ((), sS)).mpr
+      ⟨sS, hsS, (PMF.mem_support_pure_iff _ _).mpr rfl⟩
+  have hreal := doubleAdv_isPPT pvwOTRealNetPort
+  have hsrc : ¬ (pvwOTSource bitsPort).Tests fotBoolPartyPort bitsPort doubleReal C echoEnv :=
+    fun h => hdouble pvwOTRealNetPort h.2.2
+  exact ⟨⟨doubleAdv_isPPT _, trivial⟩, ⟨echoEnv_isPPT, trivial⟩,
+    ⟨isPPT_compSim_pvwOTSim _ computable_dConst _ hreal, trivial⟩, ⟨echoEnv_isPPT, trivial⟩,
+    fun h => hdouble fotBoolIdealNetPort h.2.1, fun h => hcomp h.2.1, hsrc,
+    fun h => hsrc (pvwOTSource_tests_of_execCutSource bitsPort C hreal h)⟩
+
+/-- The caps and output laws need no request-cost condition on the adversary: they apply to
+`relayAdv`, which satisfies neither `AdversaryRequestCostBounded` nor
+`SteadyAdversaryAdmissible`. -/
+example (C : Finset (Fin 2)) :
+    let G := schnorrDecodableGroups
+    ¬ AdversaryRequestCostBounded pvwOTRealNetPort bitsPort relayAdv ∧
+      ¬ SteadyAdversaryAdmissible pvwOTRealNetPort bitsPort relayAdv ∧
+      (pvwOTExecCutSource bitsPort).Eligible bitsPort relayAdv ∧
+      Computational.ExecCap fotBoolPartyPort fotBoolBackPort bitsPort (fot Bool).toProtocol
+        (compSim (pvwOTSim G dConst) relayAdv) C pingEnv ∧
+      IsPPT encBool (exec (pvwOTProtocol G dConst) relayAdv C pingEnv) ∧
+      IsPPT encBool (exec (fot Bool).toProtocol (compSim (pvwOTSim G dConst) relayAdv) C
+        pingEnv) := by
+  intro G
+  have hB : PolynomiallyBounded fun κ => sg.elemLenBound (dConst κ) :=
+    PolynomiallyBounded.of_forall_le (sg.elemLenBound d23) 0 fun _ => by
+      simp only [dConst, pow_zero, mul_one, le_rfl]
+  have hZ := pvwOTSource_tests_of_execCutSource bitsPort C relayAdv_isPPT (pingEnv_tests relayAdv C)
+  exact ⟨relayAdv_not_costBounded.1, relayAdv_not_costBounded.2, ⟨relayAdv_isPPT, trivial⟩,
+    execCap_fot_compSim_pvwOTSim _ C G hB hZ.2.2,
+    isPPT_real_exec_pvwOT_execCut _ C G computable_dConst relayAdv_isPPT hZ,
+    isPPT_ideal_exec_pvwOT_execCut _ C G computable_dConst relayAdv_isPPT hZ⟩
+
+/-! #### Concrete endpoints -/
+
+/-- Both concrete endpoints at errors below one over `d23` (`q = 11`): with DDH advantage `0` for
+the constant tester `pvwAckEnv` at `κ = 6`, and with a corrupt sender at `κ = 3`. -/
+example :
+    let G := schnorrDecodableGroups
+    let D := dummyAdversary 2 (RoutedNetQ 2 (OTInput Bool) PVWFullNetQ)
+      (RoutedNetR (OTOutput Bool) PVWFullNetR)
+    let draw : Computational.Sampler := fun _ => pure []
+    (0 : ℝ≥0) + 6 * 11⁻¹ + 25 / 2 ^ 6 < 1 ∧ (11 : ℝ≥0)⁻¹ + 6 / 2 ^ 3 < 1 ∧
+      (∀ C, Game.advantage
+        (Computational.sampled (exec (pvwOTProtocol G dConst) D C pvwAckEnv) draw 6)
+        (Computational.sampled (exec (fot Bool).toProtocol
+          (compSim (pvwOTSim G dConst) D) C pvwAckEnv) draw 6) ≤
+          0 + 6 * 11⁻¹ + 25 / 2 ^ 6) ∧
+      (∀ C, (pvwOTExecCutTarget pvwOTRealNetPort).Tests fotBoolPartyPort pvwOTRealNetPort
+        (compSim (pvwOTSim G dConst) D) C pvwAckEnv) ∧
+      ∃ S, (∀ C, (0 : Fin 2) ∈ C → Game.advantage
+        (Computational.sampled (exec (pvwOTProtocol G dConst) D C scaleEnv) draw 3)
+        (Computational.sampled (exec (fot Bool).toProtocol S C scaleEnv) draw 3) ≤
+          11⁻¹ + 6 / 2 ^ 3) ∧
+        ∀ C, (0 : Fin 2) ∈ C → (pvwOTExecCutTarget pvwOTRealNetPort).Tests fotBoolPartyPort
+          pvwOTRealNetPort S C scaleEnv := by
+  intro G D draw
+  have hD := pvwOTSource_eligible_dummy
+  have w := pvwOT_execCut_concreteWitness_of_ddhAdvantage_le pvwOTRealNetPort (Res := Unit)
+    (fun _ _ _ Z _ => Z = pvwAckEnv) G computable_dConst hD.1 (fun _ _ => 0)
+    (fun κ _ C Z dr _ (_ : (pvwOTSource pvwOTRealNetPort).Tests fotBoolPartyPort
+        pvwOTRealNetPort D C Z) hZ => by
+      rw [hZ, absorbAdversary_dummy]
+      exact (ddh_adv_zero_of_const_true (pvwDDHDistinguisherSampled_ack_const C dr) κ).le)
+  obtain ⟨S, wS⟩ := pvwOT_execCut_concreteEmulates_corruptSender pvwOTRealNetPort (Res := Unit)
+    (fun _ _ _ _ _ => True) G computable_dConst D hD
+  exact ⟨by norm_num, by norm_num,
+    fun C => by
+      have h := w.bound 6 () C _ draw ⟨pvwOTSource_tests_dummy C isPPT_pvwAckEnv, rfl⟩
+      rw [show G.order (dConst 6) = 11 from rfl] at h
+      exact_mod_cast h,
+    fun C => (w.carry 6 () C _ draw ⟨pvwOTSource_tests_dummy C isPPT_pvwAckEnv, rfl⟩).1,
+    S, fun C h0 => by
+      have h := wS.bound 3 () C _ draw
+        ⟨h0, pvwOTSource_tests_dummy C scaleEnv_isPPT, trivial⟩
+      rw [show G.order (dConst 3) = 11 from rfl] at h
+      exact_mod_cast h,
+    fun C h0 => (wS.carry 3 () C _ draw
+      ⟨h0, pvwOTSource_tests_dummy C scaleEnv_isPPT, trivial⟩).1⟩
+
+end ExecCut
 
 /-! ### Nonzero party randomness, wire validation, and `q = 2` vs `2 < q` boundaries -/
 

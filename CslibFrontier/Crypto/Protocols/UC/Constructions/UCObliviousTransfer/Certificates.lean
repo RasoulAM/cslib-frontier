@@ -30,12 +30,15 @@ strict-PPT adversary with no admissibility condition on the adversary.
 ## Model boundary
 
 Everything here is stated in this library's static-corruption, pull-based, uniform strict-PPT word
-model; no equivalence with ITM UC [Canetti2020] is claimed. The only hypothesis is that the family
-of group descriptions `d : ℕ → F.Desc` hard-wired into the simulator is computable in polynomial
-time from the unary security parameter.
+model; no equivalence with ITM UC [Canetti2020] is claimed. The strict-PPT certificates assume that
+the family of group descriptions `d : ℕ → F.Desc` hard-wired into the simulator is computable in
+polynomial time from the unary security parameter; `pvwOTSim_isReplyBounded` assumes only that
+`fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ)` is polynomially bounded.
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.pvwOTSim_isReplyBounded`: replies of `pvwOTSim F d` are polynomially
+  bounded from every state.
 * `Cslib.Crypto.Protocols.UC.pvwOTSim_isPPT`: `pvwOTSim F d` is uniform strict PPT.
 * `Cslib.Crypto.Protocols.UC.isPPT_compSim_pvwOTSim`: the composition of `pvwOTSim F d` with every
   strict-PPT adversary is strict PPT.
@@ -167,13 +170,18 @@ private theorem pvwOTSimAt_handle_post (F : DecodablePrimeOrderGroupFamily) (des
 /-! ### Reply-length and state bounds -/
 
 /-- Every encoded reply that `pvwOTSim F d` exports on `pvwOTRealNetPort`, in any activation from
-any state, has length at most `9 * F.elemLenBound (d κ) + 12` bits (#8377, #5293). -/
-private theorem pvwOTSim_isReplyBounded (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
-    (hd : ComputableInPolyTime d encUnary F.encDesc) :
+any state, has length at most `9 * F.elemLenBound (d κ) + 12` bits, provided
+`fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ)` is polynomially bounded (#8377, #5293). -/
+theorem pvwOTSim_isReplyBounded (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
+    (hB : Cslib.PolynomiallyBounded fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ)) :
     Machine.IsReplyBounded (pvwOTSim F d)
       (WordInterface.net fotBoolIdealNetPort) (WordInterface.net pvwOTRealNetPort) :=
   ⟨fun p => 9 * F.toPrimeOrderGroupFamily.elemLenBound (d p.secParam) + 12,
-    ((PolyBounded.const 9).mul (polyBounded_elemLenBound F.toPrimeOrderGroupFamily hd)).add
+    ((PolyBounded.const 9).mul
+      ((PolyBounded.of_polynomiallyBounded id hB).comp
+        (by
+          simpa only [encUnary_apply, List.length_replicate, id_eq] using
+            (encPPTParam_secParam_polyTime 2 .id').polyBounded_length))).add
       (PolyBounded.const 12),
     fun p q s x hx => length_pvwOTRealNetPort_reply_le
       (pvwOTSimAt_handle_post F (d p.secParam) p.secParam p.corrupted q s x
@@ -244,8 +252,12 @@ theorem isPPT_compSim_pvwOTSim (F : DecodablePrimeOrderGroupFamily) {d : ℕ →
     (hA : A.IsPPT pvwOTRealNetPort ctl) :
     (compSim (pvwOTSim F d) A).IsPPT fotBoolIdealNetPort ctl := by
   obtain ⟨certA⟩ := hA
+  have hB : Cslib.PolynomiallyBounded fun κ => F.toPrimeOrderGroupFamily.elemLenBound (d κ) :=
+    PolyBounded.polynomiallyBounded <| by
+      simpa only [encUnary_apply, List.length_replicate, Function.id_def] using
+        (F.toPrimeOrderGroupFamily.computableInPolyTime_elemLenBound hd).polyBounded_length
   exact certA.isPPT_comp_of_replyBounded_boundedState (pvwOTSimCertificate F hd)
-    (pvwOTSim_isReplyBounded F hd) (pvwStateBound F d) (polyBounded_pvwStateBound F hd)
+    (pvwOTSim_isReplyBounded F hB) (pvwStateBound F d) (polyBounded_pvwStateBound F hd)
     fun p q s y hy => (length_encPVWSimState_handle_le F d p q s y hy).trans (le_max_left _ _)
 
 end Cslib.Crypto.Protocols.UC

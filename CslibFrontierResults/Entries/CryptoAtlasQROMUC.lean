@@ -578,9 +578,9 @@ register_result "uc-pvw-dual-mode-ddh-ot-realization" where
     and approximate nonzero party exponent sampling (`sampleNonzeroExp`) with fair-coin CRS \
     sampling (`sampleExp`). For arbitrary strict-PPT adversaries `pvwOTSource` restricts \
     testers via `Computational.AdversaryCap` (unrestricted—every strict-PPT environment—only for \
-    `dummyAdversary` via `pvwOTSource_tests_dummy`). No `Protocol.IsPPT` certificate is proved for \
-    `pvwOTProtocol` (strict-PPT certificates cover `pvwOTSim`, `compSim`, and \
-    `pvwDDHDistinguisherSampled`)."
+    `dummyAdversary` via `pvwOTSource_tests_dummy`). The target profile `pvwOTTarget` imposes no \
+    execution cap; strict PPT of `pvwOTProtocol` and execution-capped emulation are proved in \
+    `UCObliviousTransfer/ExecCut.lean`."
   review := .recorded
 
 register_result "uc-unconditional-string-ot-from-bit-ot" where
