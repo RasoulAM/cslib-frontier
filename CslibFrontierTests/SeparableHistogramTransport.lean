@@ -9,6 +9,7 @@ module
 
 import CslibFrontier.Algorithms.Lean.MaxFlow.SeparableHistogramTransport
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Tactic.NormNum
 
 /-!
@@ -43,8 +44,9 @@ example :
 
 private theorem sum_one : ∑ _a : Fin 2 → Fin 2, 1 = 4 := by decide
 
-private theorem unitPlan_isIntegral : IsIntegralTransportPlan (d := 2) (L := 2)
-    (fun _ => 1) (fun _ => 1) (fun a b => if a = b then 1 else 0) :=
+private theorem unitPlan_isIntegral :
+    IsIntegralTransportPlan (fun _ : Fin 2 → Fin 2 => 1) (fun _ : Fin 2 → Fin 2 => 1)
+      (fun a b => if a = b then 1 else 0) :=
   ⟨by decide, by decide⟩
 
 -- The coupling of the unit histograms with every entry `1 / 4` has cost `6`, so a minimum-cost

@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.MinCostFlow
+public import CslibFrontier.Algorithms.Lean.MaxFlow.Transportation
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import Mathlib.Basic.Real.Basic
-public import Mathlib.Data.Fintype.BigOperators
 public import Mathlib.Data.Fintype.Pi
 public import Mathlib.Data.Fintype.Prod
 import CslibFrontier.Tactic.SumRing
@@ -41,8 +41,6 @@ plans, costs in `[0, ∞]` and uncapacitated arcs; here the arcs have capacity `
 
 ## Main definitions
 
-* `Cslib.Algorithms.Lean.MaxFlow.IsIntegralTransportPlan`: integral transport plans with row sums
-  `p` and column sums `q`.
 * `Cslib.Algorithms.Lean.MaxFlow.separablePairCost`,
   `Cslib.Algorithms.Lean.MaxFlow.separablePlanCost`: the separable cost of a pair of grid points
   and of a plan.
@@ -73,15 +71,6 @@ public section
 namespace Cslib.Algorithms.Lean.MaxFlow
 
 open Finset
-
-/-- An integral transport plan between nonnegative integer histograms `p, q` on `(Fin d → Fin L)`
-is a matrix `M` with row sums `p` and column sums `q`. -/
-structure IsIntegralTransportPlan {d L : ℕ} (p q : (Fin d → Fin L) → ℕ)
-    (M : (Fin d → Fin L) → (Fin d → Fin L) → ℕ) : Prop where
-  /-- Row-sum marginal constraint `∑ b, M a b = p a`. -/
-  row_sum : ∀ a, ∑ b, M a b = p a
-  /-- Column-sum marginal constraint `∑ a, M a b = q b`. -/
-  col_sum : ∀ b, ∑ a, M a b = q b
 
 /-- Additively separable cost `∑ s : Fin d, coordCost s (a s) (b s)` between grid points `a, b`. -/
 @[expose] def separablePairCost {d L : ℕ} (coordCost : Fin d → Fin L → Fin L → ℕ)
@@ -304,21 +293,6 @@ theorem flow_le_supply_on_separableGridCostNetwork {d L k : ℕ} {p q : (Fin d �
     Finset.single_le_sum (f := fun w => ∑ z ∈ Sᶜ, (f w z : ℤ))
       (fun _ _ => Finset.sum_nonneg fun _ _ => Nat.cast_nonneg _) (by simp [S, hu])).trans hcut.le
 
-/-- Two integral marginals of equal total mass have an integral coupling. -/
-private theorem exists_natCoupling {A B : Type*} [Fintype A] [Fintype B]
-    {r : A → ℕ} {c : B → ℕ} (h : ∑ a, r a = ∑ b, c b) :
-    ∃ K : A → B → ℕ, (∀ a, ∑ b, K a b = r a) ∧ ∀ b, ∑ a, K a b = c b := by
-  classical
-  let e : (Σ a, Fin (r a)) ≃ Σ b, Fin (c b) := Fintype.equivOfCardEq (by simpa using h)
-  refine ⟨fun a b => (univ.filter fun x : Fin (r a) => (e ⟨a, x⟩).1 = b).card, fun a => ?_,
-    fun b => ?_⟩
-  · simpa using (Finset.card_eq_sum_card_fiberwise (s := (univ : Finset (Fin (r a))))
-      (t := (univ : Finset B)) (f := fun x => (e ⟨a, x⟩).1) (fun _ _ => by simp)).symm
-  · simp only [Finset.card_filter]
-    rw [← Fintype.sum_sigma' (f := fun a (x : Fin (r a)) => if (e ⟨a, x⟩).1 = b then 1 else 0),
-      e.sum_comp (fun y => if y.1 = b then 1 else 0), Fintype.sum_sigma]
-    simp [apply_ite Finset.card]
-
 private theorem sum_flow_out {d L k : ℕ} {p q : (Fin d → Fin L) → ℕ}
     {coordCost : Fin d → Fin L → Fin L → ℕ} (f : (separableGridCostNetwork k p q coordCost).Flow)
     (s : Fin d) (x : Fin d → Fin L) {A : Type*} [AddCommMonoid A]
@@ -374,16 +348,19 @@ theorem exists_integralPlan_of_flow {d L k : ℕ} {p q : (Fin d → Fin L) → �
       split_ifs at hb ⊢ <;> linarith
     | succ s ih =>
       obtain ⟨W, hrow, hcol, hsupp, hcost⟩ := ih
-      choose K hKrow hKcol using fun x => exists_natCoupling (by
+      choose K hK using fun x => exists_integralTransportPlan (by
         simpa [s.castSucc_lt_last.ne] using (hcol x).trans
           (by simpa [s.castSucc_lt_last.ne] using sum_flow_out f s x fun _ => (1 : ℕ)))
+      have hKrow x := (hK x).row_sum
+      have hKcol x := (hK x).col_sum
       have hKW {x a y} (h : K x a y ≠ 0) : W a x ≠ 0 := fun h0 => h <| Nat.eq_zero_of_le_zero <|
-        (Finset.single_le_sum (f := K x a) (fun _ _ => Nat.zero_le _) (mem_univ y)).trans_eq
-          (hKrow x a ▸ h0)
-      have hKf {x a y} (h : K x a y ≠ 0) {j : Fin d} (hj : j ≠ s) : y j = x j :=
-        eq_update_of_flow_ne_zero f (fun h0 => h <| Nat.eq_zero_of_le_zero <|
-          (Finset.single_le_sum (f := fun a => K x a y) (fun _ _ => Nat.zero_le _)
-            (mem_univ a)).trans_eq (hKcol x y ▸ h0)) ▸ Function.update_of_ne hj ..
+        ((hK x).entry_le_supply a y).trans_eq h0
+      have hKf {x a y} (h : K x a y ≠ 0) {j : Fin d} (hj : j ≠ s) : y j = x j := by
+        have hle : K x a y ≤ f (s.castSucc, x) (s.succ, y) :=
+          IsIntegralTransportPlan.entry_le_supply (M := fun y a => K x a y)
+            ⟨hKcol x, hKrow x⟩ y a
+        exact eq_update_of_flow_ne_zero f
+          (fun h0 => h (Nat.eq_zero_of_le_zero (hle.trans_eq h0))) ▸ Function.update_of_ne hj ..
       refine ⟨fun a y => ∑ x, K x a y,
         fun a => (Finset.sum_comm.trans (Finset.sum_congr rfl fun x _ => hKrow x a)).trans (hrow a),
         fun y => ?_, fun a y h j hj => let ⟨x, _, hx⟩ := Finset.exists_ne_zero_of_sum_ne_zero h

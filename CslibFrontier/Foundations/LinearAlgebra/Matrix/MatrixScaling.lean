@@ -12,6 +12,7 @@ public import Mathlib.Basic.Real.Basic
 public import Mathlib.LinearAlgebra.Matrix.Rank
 
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.Farkas
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.MarginalSums
 import CslibFrontier.Tactic.LinarithCast
 import Mathlib.Analysis.Calculus.LocalExtr.Basic
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
@@ -63,6 +64,7 @@ public section
 namespace Cslib.LinearAlgebra.MatrixScaling
 
 open Finset Matrix
+open Cslib.ForMathlib.Matrix (sum_smul_add_of_row_col_sums)
 open scoped BigOperators
 
 /-! ### Row/column diagonal scaling -/
@@ -420,18 +422,6 @@ private lemma scalingPot_shift {m n : Type*} [Fintype m] [Fintype n]
   field_simp [hnR]
   ring
 
-private lemma sum_balanced_mul_add {m n : Type*} [Fintype m] [Fintype n]
-    {W : Matrix m n ℝ} (hWrow : ∀ i, ∑ j, W i j = 1)
-    (hWcol : ∀ j, ∑ i, W i j = (Fintype.card m : ℝ) / Fintype.card n)
-    (x : m → ℝ) (y : n → ℝ) :
-    ∑ i : m, ∑ j : n, W i j * (x i + y j) =
-      (∑ i : m, x i) + ((Fintype.card m : ℝ) / Fintype.card n) * ∑ j : n, y j := by
-  simp only [mul_add, Finset.sum_add_distrib]
-  congr 1
-  · exact Finset.sum_congr rfl fun i _ => by rw [← Finset.sum_mul, hWrow i, one_mul]
-  · rw [Finset.sum_comm, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun j _ => by rw [← Finset.sum_mul, hWcol j]
-
 private lemma scalingPot_ge_of_balanced {m n : Type*} [Fintype m] [Fintype n]
     {A W : Matrix m n ℝ} (hA : ∀ i j, 0 ≤ A i j)
     (hW0 : ∀ i j, 0 ≤ W i j) (hWsupp : ∀ i j, A i j = 0 → W i j = 0)
@@ -461,8 +451,9 @@ private lemma scalingPot_ge_of_balanced {m n : Type*} [Fintype m] [Fintype n]
         linarith [mul_le_mul_of_nonneg_left hlog hWp.le]
   have hWsum : ∑ i : m, ∑ j : n, W i j = (Fintype.card m : ℝ) := by
     simp only [hWrow, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, mul_one]
-  simp only [Finset.sum_sub_distrib, Finset.sum_add_distrib, hWsum,
-    sum_balanced_mul_add hWrow hWcol x y] at hsum
+  have hmargin := sum_smul_add_of_row_col_sums hWrow hWcol x y
+  simp only [smul_eq_mul, one_mul, ← Finset.mul_sum] at hmargin
+  simp only [Finset.sum_sub_distrib, Finset.sum_add_distrib, hWsum, hmargin] at hsum
   simp only [scalingPot]
   linarith
 
@@ -712,7 +703,9 @@ theorem exists_scaling_of_propertyS {m n : Type*} [Fintype m] [Fintype n]
     have hlog : ∑ i : m, ∑ j : n,
           (if P' i j = 0 then 0 else P' i j * Real.log (P' i j / P i j)) =
         (∑ i : m, x i) + ((Fintype.card m : ℝ) / Fintype.card n) * ∑ j : n, y j := by
-      rw [← sum_balanced_mul_add hP'row hP'col x y]
+      have hmargin := sum_smul_add_of_row_col_sums hP'row hP'col x y
+      simp only [smul_eq_mul, one_mul, ← Finset.mul_sum] at hmargin
+      rw [← hmargin]
       refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
       rw [ite_eq_right (hP'_pos i j).ne', hP' i j,
         show r i * P i j * c j / P i j = r i * c j by field_simp [(hP_pos i j).ne'],
