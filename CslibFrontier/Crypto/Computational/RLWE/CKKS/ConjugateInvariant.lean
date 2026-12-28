@@ -1259,31 +1259,23 @@ theorem ciRotate_phase_and_error_le {m q : ℕ} [NeZero q] (b ℓ r B_ksk : ℕ)
   let a := ciUnpack (2 ^ m) aut.mask
   let u := ciDecomp b ℓ a
   let sw := keySwitchWith rk u aut
-  have haut_b : IsConjInvariant hd aut.body := by
-    simp only [aut, ciToRLWE, Ciphertext.mapAut]
-    exact isConjInvariant_galoisAutomorph _ _
-      (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' ct.body)
-  have haut_bm :
-      aut.body.coeffs ⟨2 ^ m, by rw [pow_succ']; have := Nat.two_pow_pos m; omega⟩ = 0 := by
-    simp only [aut, ciToRLWE, Ciphertext.mapAut]
-    exact automorph_mid_eq_zero m _ _ (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' ct.body)
-  have hsc : IsConjInvariant hd (castPoly (q := q) sP) :=
-    isConjInvariant_castPoly (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
-  have hsm : (castPoly (q := q) sP).coeffs ⟨2 ^ m, by rw [pow_succ]; omega⟩ = 0 :=
-    (congrArg (Int.castRingHom (ZMod q)) (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s)).trans
-      (Int.castRingHom (ZMod q)).map_zero
+  have haut_b : IsConjInvariant hd aut.body :=
+    isConjInvariant_galoisAutomorph _ _ (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' ct.body)
+  have haut_bm : aut.body.coeffs
+      ⟨2 ^ m, Nat.pow_lt_pow_right one_lt_two (Nat.lt_succ_self m)⟩ = 0 :=
+    automorph_mid_eq_zero m _ _ (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' ct.body)
   have ⟨hkm_ci, hkb_ci, hkm_mid, hkb_mid, hks_ph, hks_emb⟩ :=
     ciKeySwitch_spec b B_ksk hq rk e_rk (castPoly (q := q) sP)
       (galoisAutomorph (5 ^ r) (Odd.pow odd_five) (castPoly (q := q) sP)) hrk
-      (ciKSK_full hrk hrk_ci he_rk_ci (isConjInvariant_galoisAutomorph _ _ hsc)
-        (automorph_mid_eq_zero m _ _ hsm)) he_rk aut
-      (by
-        simp only [aut, ciToRLWE, Ciphertext.mapAut]
-        exact isConjInvariant_galoisAutomorph _ _
-          (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' ct.mask))
-      (by
-        simp only [aut, ciToRLWE, Ciphertext.mapAut]
-        exact automorph_mid_eq_zero m _ _ (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' ct.mask))
+      (ciKSK_full hrk hrk_ci he_rk_ci
+        (isConjInvariant_galoisAutomorph _ _
+          (isConjInvariant_castPoly (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)))
+        (automorph_mid_eq_zero m _ _
+          ((congrArg (Int.castRingHom (ZMod q)) (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s)).trans
+            (Int.castRingHom (ZMod q)).map_zero)))
+      he_rk aut
+      (isConjInvariant_galoisAutomorph _ _ (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' ct.mask))
+      (automorph_mid_eq_zero m _ _ (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' ct.mask))
   have haut_eq : (ciToRLWE ct).mapAut (Nat.powMod 5 r (2 * 2 ^ (m + 1)))
       (odd_powMod_five (m + 1) r) = aut := by
     apply Ciphertext.ext <;> exact galoisAutomorph_powMod_five r _
@@ -1293,11 +1285,10 @@ theorem ciRotate_phase_and_error_le {m q : ℕ} [NeZero q] (b ℓ r B_ksk : ℕ)
     rw [haut_eq, show (Vector.ofFn (ciDecomp b ℓ a)).get = u from
       funext fun j => Vector.getElem_ofFn j.isLt]
     simpa only [materializeCiphertext_eq, sw] using
-      ciToRLWE_unpack_eq sw (isConjInvariant_neg hkm_ci)
-        (isConjInvariant_sub haut_b hkb_ci)
-        (by dsimp only [sw, keySwitchWith]; rw [coeffs_neg, Pi.neg_apply, hkm_mid, neg_zero])
-        (by dsimp only [sw, keySwitchWith]; rw [coeffs_sub, Pi.sub_apply, haut_bm, hkb_mid,
-              sub_zero])
+      ciToRLWE_unpack_eq sw (isConjInvariant_neg hkm_ci) (isConjInvariant_sub haut_b hkb_ci)
+        (by simp only [sw, keySwitchWith, coeffs_neg, Pi.neg_apply, u, a, hkm_mid, neg_zero])
+        (by simp only [sw, keySwitchWith, coeffs_sub, Pi.sub_apply, haut_bm, u, a, hkb_mid,
+          sub_zero])
   rw [Ciphertext.phase_mapAut, hph, ← mapPoly_galoisAutomorph, map_add] at hks_ph
   refine ⟨galoisAutomorph (5 ^ r) (Odd.pow odd_five) err - u ⬝ᵥ e_rk, ?_, fun j => ?_, fun j => ?_⟩
   · rw [hsw_eq]
