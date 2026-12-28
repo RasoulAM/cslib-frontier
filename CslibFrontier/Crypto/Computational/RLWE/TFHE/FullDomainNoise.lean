@@ -187,8 +187,8 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_le
   refine toOuterMeasure_circuitBoot_lweKsk_bind_le b_br b_ks b_pf B_S B_br B_pf B_ks sInLaw sRLWELaw
     inErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw _ _ δ_sIn δ_S δ_in δ_bk δ_pm δ_pb
     δ_ksk {true} _ hsIn hS hin hbk hpm hpb hks
-    fun s_in S a_in e_in cbk ksk hs_in hS' he_in
-      ⟨e_br0, e_br1, em0, em1, eb0, eb1, hcbk, he_br0, he_br1, hem0, heb0, hem1, heb1⟩
+    fun s_in S a_in e_in cbk ksk hs_in _ he_in
+      ⟨e_br0, e_br1, _, em1, _, eb1, hcbk, he_br0, he_br1, _, _, hem1, heb1⟩
       ⟨e_ksk, hksk, he_ksk⟩ => ?_
   have hW : BitString.weight s_in ≤ W := not_not.mp hs_in
   have hE : |e_in| ≤ (B_in : ℤ) := not_not.mp he_in
@@ -198,16 +198,23 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_le
       ((((m.val * (q / (2 * d)) : ℕ) : ℤ) + e_in : ℤ) : ZMod q) := by
     rw [phase_lweEncrypt]
     simp only [Int.cast_add, Int.cast_natCast]
-  have hdec := fullDomainPBS_decode_correct b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
-    hq_odd hq_br hq_ks hq_pf hq_out s_in S hS' cbk e_br0 e_br1 em0 em1 eb0 eb1 hcbk
-    he_br0 he_br1 hem0 heb0 hem1 heb1 ksk e_ksk hksk he_ksk f _ m _ _ outMsg hct
+  have hbudget0 : 2 * p * fullDomainPBSNoiseBound
+      n d b_br ℓ_br B_br 0 b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out +
+      2 * (p - 1) * (q % p) < q :=
+    lt_of_le_of_lt (by
+      unfold fullDomainPBSNoiseBound circuitBootNoiseBound
+      gcongr
+      exact Nat.zero_le B_S) hbudget
+  have hdec := fullDomainPBS_decode_correct b_br b_ks b_pf b_out ℓ_out B_br B_ks B_pf
+    hq_odd hq_br hq_ks hq_pf hq_out s_in S cbk e_br0 e_br1 em1 eb1 hcbk.1
+    he_br0 he_br1 hcbk.2.2 (fun _ => hem1) heb1 ksk e_ksk hksk he_ksk f _ m _ _ outMsg hct
     (by simpa only [Int.cast_add, Int.cast_mul, Int.cast_natCast, Nat.cast_mul, Nat.cast_ofNat]
       using htol)
     (fun δ hδ => hflat δ (hδ.trans (add_le_add le_rfl
       (div_le_div_of_nonneg_right (add_le_add le_rfl (Nat.cast_le.mpr hW)) (by norm_num)))))
     (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q (Nat.add_le_add_left hW 1)) _)
       hmargin)
-    hfm hbudget
+    hfm hbudget0
   simp only [Set.mem_singleton_iff, decide_eq_true_eq, not_not]
   exact hdec
 
@@ -337,8 +344,8 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_shift_eq_one
       fun _ hx => not_not.mpr (hpb_supp _ hx)).le
     (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _
       fun _ hx => not_not.mpr (hks_supp _ hx)).le
-    fun s_in S a_in e_in cbk ksk hs_in hS' he_in
-      ⟨e_br0, e_br1, em0, em1, eb0, eb1, hcbk, he_br0, he_br1, hem0, heb0, hem1, heb1⟩
+    fun s_in S a_in e_in cbk ksk hs_in _ he_in
+      ⟨e_br0, e_br1, _, em1, _, eb1, hcbk, he_br0, he_br1, _, _, hem1, heb1⟩
       ⟨e_ksk, hksk, he_ksk⟩ => ?_).trans_eq (by simp)
   obtain ⟨e₀, he₀_bd, rfl⟩ := not_not.mp he_in
   have hW : BitString.weight s_in ≤ W := not_not.mp hs_in
@@ -348,9 +355,17 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_shift_eq_one
       ((((m.val * (q / (2 * d)) : ℕ) : ℤ) + (e₀ + ((q / 2 : ℕ) : ℤ)) : ℤ) : ZMod q) := by
     rw [phase_lweEncrypt]
     simp only [Int.cast_add, Int.cast_natCast]
-  have hdec := fullDomainPBS_decode_correct b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf
-    hq_odd hq_br hq_ks hq_pf hq_out s_in S hS' cbk e_br0 e_br1 em0 em1 eb0 eb1 hcbk
-    he_br0 he_br1 hem0 heb0 hem1 heb1 ksk e_ksk hksk he_ksk f _ (m + (d : ZMod (2 * d))) _ _
+  have hbudget0 : 2 * p * fullDomainPBSNoiseBound
+      n d b_br ℓ_br B_br 0 b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out +
+      2 * (p - 1) * (q % p) < q :=
+    lt_of_le_of_lt (by
+      unfold fullDomainPBSNoiseBound circuitBootNoiseBound
+      gcongr
+      exact Nat.zero_le B_S) hbudget
+  have hdec := fullDomainPBS_decode_correct b_br b_ks b_pf b_out ℓ_out B_br B_ks B_pf
+    hq_odd hq_br hq_ks hq_pf hq_out s_in S cbk e_br0 e_br1 em1 eb1 hcbk.1
+    he_br0 he_br1 hcbk.2.2 (fun _ => hem1) heb1 ksk e_ksk hksk he_ksk f _
+    (m + (d : ZMod (2 * d))) _ _
     outMsg' hct (by
       have hsc := exists_halfModulus_scaled_le (q := q) m he₀_bd
       rw [Nat.odd_iff.mp hq_odd, Nat.cast_one, mul_one] at hsc
@@ -359,7 +374,7 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_shift_eq_one
       (div_le_div_of_nonneg_right (add_le_add le_rfl (Nat.cast_le.mpr hW)) (by norm_num)))))
     (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.mul_le_mul_left q (Nat.add_le_add_left hW 1)) _)
       hmargin)
-    hfm' hbudget
+    hfm' hbudget0
   simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
   rw [hdec]
   exact hne

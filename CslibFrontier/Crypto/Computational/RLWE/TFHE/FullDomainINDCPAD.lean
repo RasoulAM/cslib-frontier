@@ -24,19 +24,19 @@ import Mathlib.Tactic.Ring
 
 Formalizes the single-key arbitrary-depth full-domain programmable-bootstrapping TFHE scheme over
 `ZMod p` (reusing `FullDomainTFHEParams`, `TFHEFullDomainOp`, `tfheFullDomainEvalPlain`,
-`fullDomainTFHEEvalCt`, `ValidFullDomainTFHEBodyKeys`, `ValidFullDomainTFHEPair`, and
-`validFullDomainTFHEPair_eval_of_bodyKeys` from
+`fullDomainTFHEEvalCt`, `ValidFullDomainTFHEKeys`, `ValidFullDomainTFHEPair`, and
+`validFullDomainTFHEPair_eval` from
 `CslibFrontier/Crypto/Computational/RLWE/TFHE/FullDomain.lean`
-and `exists_isCircuitBootKey_lweKsk_of_mem_support` from
+and `circuitBootKeyLaw` and `lweKskLaw` from
 `CslibFrontier/Crypto/Computational/RLWE/TFHE/CircuitBootstrapNoise.lean`), proves exact
 zero-slack `IND-CPA^D = IND-CPA` game-law equivalence for arbitrary (even unbounded) adversaries
 and arbitrary circuit depth, and proves an exact `Adv = 1` 1-decryption-query necessity attack
 when un-bootstrapped LWE addition is permitted without a refresh budget.
 
 1. **Single-key full-domain TFHE scheme** (`FullDomainTFHEPublicKey`, `fullDomainTFHEKeyGen`,
-   `fullDomainTFHEScheme`, `fullDomainTFHEIdealDec`): samples a uniform binary secret `sIn`, RLWE
-   secret `S`, and fresh uniform-mask `cbk` and `ksk` via `circuitBootKeyLaw` and `lweKskLaw`, and
-   decodes `some ct` via exact `ZMod.modulusSwitch p`.
+   `fullDomainTFHEScheme`): samples a uniform binary secret `sIn`, RLWE secret `S`, and fresh
+   uniform-mask `cbk` and `ksk` via `circuitBootKeyLaw` and `lweKskLaw`, and decodes `some ct` via
+   exact `ZMod.modulusSwitch p`.
 2. **Zero-slack `IND-CPA^D = IND-CPA` equivalence** (`ValidFullDomainTFHEState`,
    `fullDomainTFHE_indCPADSmudgingContract`, `indCPADRealGame_fullDomainTFHE_eq_indCPAGame`,
    `indCPADAdvantage_fullDomainTFHE_eq_indCPAAdvantage`,
@@ -79,9 +79,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.TFHE.FullDomainTFHEPublicKey`,
   `Cslib.Crypto.RLWE.TFHE.fullDomainTFHEKeyGen`,
-  `Cslib.Crypto.RLWE.TFHE.fullDomainTFHEScheme`,
-  `Cslib.Crypto.RLWE.TFHE.fullDomainTFHEIdealDec`: public key record, uniform-mask key
-  generator, `ApproxHEScheme` instance, and ideal plaintext simulator.
+  `Cslib.Crypto.RLWE.TFHE.fullDomainTFHEScheme`: public key record, uniform-mask key generator,
+  and `ApproxHEScheme` instance.
 * `Cslib.Crypto.RLWE.TFHE.ValidFullDomainTFHEState`: `IND-CPA^D` table invariant with `p = 1`
   subsingleton guard and minimal `bk`/`pfksBody`/`ksk` evaluation-key invariant.
 * `Cslib.Crypto.RLWE.TFHE.FullDomainUnguardedOp`,
@@ -184,12 +183,6 @@ nearest-integer `ZMod.modulusSwitch p` decryption. -/
     | none => PMF.pure none
     | some lct => PMF.pure (some (ZMod.modulusSwitch p (lct.phase (binarySecret q sIn))))
 
-/-- Plaintext-only ideal decryption simulator returning the input `Option (ZMod p)` directly. -/
-@[expose] noncomputable def fullDomainTFHEIdealDec {d p q n_lwe : ℕ}
-    (P : FullDomainTFHEParams d p q n_lwe) :
-    FullDomainTFHEPublicKey P → Option (ZMod p) → PMF (Option (ZMod p)) :=
-  fun _ msg => PMF.pure msg
-
 /-! ### 2. Zero-Slack `IND-CPA^D = IND-CPA` Equivalence -/
 
 /-- `IND-CPA^D` state invariant for `fullDomainTFHEScheme`: tracks `isSome` agreement when
@@ -202,7 +195,7 @@ plus `ValidFullDomainTFHEPair` on every recorded entry. -/
     (st : INDCPADState (Option (ZMod p)) (Option (LWECiphertext n_lwe q))) : Prop :=
   (p = 1 → ∀ e ∈ st.entries, (if b then e.msg1 else e.msg0).isSome = e.ct.isSome) ∧
   (p ≠ 1 →
-    ValidFullDomainTFHEBodyKeys P pk.cbk pk.ksk sIn ∧
+    ValidFullDomainTFHEKeys P pk.cbk pk.ksk sIn ∧
     ∀ e ∈ st.entries, ValidFullDomainTFHEPair P sIn (if b then e.msg1 else e.msg0) e.ct)
 
 private theorem isSome_fullDomainTFHEEvalCt {d p q n_lwe : ℕ}
@@ -266,7 +259,7 @@ private theorem validState_eval_pres {d p q n_lwe : ℕ}
     · rw [List.mem_singleton.mp h]
       dsimp only
       rw [hmsg]
-      refine validFullDomainTFHEPair_eval_of_bodyKeys P (hst.2 hp1).1 op _ _ ?_
+      refine validFullDomainTFHEPair_eval P (hst.2 hp1).1 op _ _ ?_
       rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
       exact List.forall₂_same.mpr fun x hx => (hst.2 hp1).2 x (hmem x hx)
 
@@ -335,7 +328,7 @@ theorem fullDomainTFHE_indCPADSmudgingContract {d p q n_lwe : ℕ}
     (hks : p ≠ 1 → ∀ err ∈ kskErrLaw.support, ∀ j r, |err j r| ≤ (P.ksBd : ℤ)) :
     INDCPADSmudgingContract
       (fullDomainTFHEScheme P sRLWELaw encErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw)
-      (fullDomainTFHEIdealDec P) (ValidFullDomainTFHEState P) 0 where
+      (fun _ => PMF.pure) (ValidFullDomainTFHEState P) 0 where
   init := fun _ kp hkp => by
     refine ⟨fun _ _ h => (by cases h), fun hp1 => ⟨?_, fun _ h => (by cases h)⟩⟩
     have : NeZero q := ⟨P.hq_odd.pos.ne'⟩
@@ -576,41 +569,45 @@ theorem indCPADAdvantage_fullDomainTFHEUnguarded_eq_one {d q n_lwe : ℕ}
       fullDomainTFHEScheme, fullDomainUnguardedEvalPlain, fullDomainUnguardedEvalCt,
       PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
     refine (Probability.PMF.bind_congr_on_support _ _ _ fun kp _ => ?_).trans (PMF.bind_const _ _)
-    cases b
-    · simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.mapM_cons, List.mapM_nil,
-        List.getElem?_cons_zero, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
-        PMF.pure_bind, ZMod.val_zero, zero_mul, Nat.cast_zero, zero_add,
-        List.cons_append, List.getElem?_cons_succ]
-      refine (Probability.PMF.bind_congr_on_support _ _ _ fun ct hct => ?_).trans
-        (PMF.bind_const _ _)
-      supp_cases hct with ⟨mask, e, he, rfl⟩
-      simp only [List.map_cons, List.map_nil,
-        show some ((0 : ZMod 2) + 0) = some ((1 : ZMod 2) + 1) by decide,
-        ↓reduceIte, PMF.pure_bind]
-      refine congrArg PMF.pure ?_
-      rw [LWECiphertext.phase_add, phase_lweEncrypt,
-        show (e : ZMod q) + (e : ZMod q) = ((2 * e : ℤ) : ZMod q) by
-          simp only [Int.cast_mul, Int.cast_ofNat]
-          ring,
-        hwrap0 e he]
-      simp
-    · simp only [↓reduceIte, List.nil_append, List.mapM_cons, List.mapM_nil,
-        List.getElem?_cons_zero, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
-        PMF.pure_bind, ZMod.val_one, one_mul, List.cons_append, List.getElem?_cons_succ]
-      refine (Probability.PMF.bind_congr_on_support _ _ _ fun ct hct => ?_).trans
-        (PMF.bind_const _ _)
-      supp_cases hct with ⟨mask, e, he, rfl⟩
-      simp only [List.map_cons, List.map_nil,
-        show some ((0 : ZMod 2) + 0) = some ((1 : ZMod 2) + 1) by decide,
-        ↓reduceIte, PMF.pure_bind]
-      refine congrArg PMF.pure ?_
-      rw [LWECiphertext.phase_add, phase_lweEncrypt,
-        show ((q / 2 : ℕ) : ZMod q) + (e : ZMod q) + (((q / 2 : ℕ) : ZMod q) + (e : ZMod q)) =
+    have hcase : ∀ (s : Bool) (ct : LWECiphertext n_lwe q) (e : ℤ), e ∈ encErrLaw.support →
+        ct.phase (binarySecret q kp.sk) =
+          (if s then ((q / 2 : ℕ) : ZMod q) else 0) + (e : ZMod q) →
+        decide (ZMod.modulusSwitch 2 ((ct + ct).phase (binarySecret q kp.sk)) = 0) = s := by
+      intro s ct e he hph
+      rw [LWECiphertext.phase_add, hph]
+      cases s
+      · simp only [Bool.false_eq_true, ↓reduceIte, zero_add]
+        rw [show (e : ZMod q) + (e : ZMod q) = ((2 * e : ℤ) : ZMod q) by push_cast; ring,
+          hwrap0 e he]
+        decide
+      · simp only [↓reduceIte]
+        rw [show ((q / 2 : ℕ) : ZMod q) + (e : ZMod q) + (((q / 2 : ℕ) : ZMod q) + (e : ZMod q)) =
           ((2 * ((q / 2 : ℕ) : ℤ) + 2 * e : ℤ) : ZMod q) by
           simp only [Int.cast_add, Int.cast_mul, Int.cast_natCast, Int.cast_ofNat]
-          ring,
-        hwrap1 e he]
-      simp
+          ring, hwrap1 e he]
+        decide
+    cases b <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.nil_append, List.mapM_cons, List.mapM_nil,
+        List.getElem?_cons_zero, Option.bind_eq_bind, Option.bind_some, Option.pure_def,
+        PMF.pure_bind, ZMod.val_zero, ZMod.val_one, zero_mul, one_mul, Nat.cast_zero, zero_add,
+        List.cons_append, List.getElem?_cons_succ] <;>
+      refine (Probability.PMF.bind_congr_on_support _ _ _ fun ct hct => ?_).trans
+        (PMF.bind_const _ _)
+    · supp_cases hct with ⟨mask, e, he, rfl⟩
+      simp only [List.map_cons, List.map_nil, PMF.pure_bind,
+        show some ((0 : ZMod 2) + 0) = some ((1 : ZMod 2) + 1) by decide, ↓reduceIte]
+      have h := hcase false (lweEncrypt (binarySecret q kp.sk) mask (e : ZMod q)) e he
+        (by simpa only [Bool.false_eq_true, ↓reduceIte, zero_add] using
+          phase_lweEncrypt (binarySecret q kp.sk) mask (e : ZMod q))
+      exact congrArg PMF.pure (by simpa only [Option.some.injEq, decide_eq_false_iff_not] using h)
+    · supp_cases hct with ⟨mask, e, he, rfl⟩
+      simp only [List.map_cons, List.map_nil, PMF.pure_bind,
+        show some ((0 : ZMod 2) + 0) = some ((1 : ZMod 2) + 1) by decide, ↓reduceIte]
+      have h := hcase true
+        (lweEncrypt (binarySecret q kp.sk) mask (((q / 2 : ℕ) : ZMod q) + (e : ZMod q))) e he
+        (by simpa only [↓reduceIte] using
+          phase_lweEncrypt (binarySecret q kp.sk) mask (((q / 2 : ℕ) : ZMod q) + (e : ZMod q)))
+      exact congrArg PMF.pure (by simpa only [Option.some.injEq, decide_eq_true_eq] using h)
   rw [indCPADAdvantage, hreal false, hreal true]
   simp [Game.advantage, Game.succProbability]
 
@@ -743,12 +740,12 @@ private example :
     (witFDBkLaw 1) witFDPfksLaw witFDPfksLaw witFDKskLaw (fun _ => henc_w)
     (fun _ _ => witFDBk_supp) (fun _ => hpb_w) (fun _ _ => witFDKsk_supp)
   have hkeys := ((hc.init false kp hkp).2 (by decide)).1
-  have h0 := validFullDomainTFHEPair_eval_of_bodyKeys P hkeys (.const 1) [] [] List.Forall₂.nil
-  have h1 := validFullDomainTFHEPair_eval_of_bodyKeys P hkeys
+  have h0 := validFullDomainTFHEPair_eval P hkeys (.const 1) [] [] List.Forall₂.nil
+  have h1 := validFullDomainTFHEPair_eval P hkeys
     (.bootUnary fun x => if x = 0 then 1 else 0) _ _ (List.Forall₂.cons h0 List.Forall₂.nil)
-  have h2 := validFullDomainTFHEPair_eval_of_bodyKeys P hkeys .bootAdd _ _
+  have h2 := validFullDomainTFHEPair_eval P hkeys .bootAdd _ _
     (List.Forall₂.cons h0 (List.Forall₂.cons h1 List.Forall₂.nil))
-  have h3 := validFullDomainTFHEPair_eval_of_bodyKeys P hkeys .bootSub _ _
+  have h3 := validFullDomainTFHEPair_eval P hkeys .bootSub _ _
     (List.Forall₂.cons h0 (List.Forall₂.cons h2 List.Forall₂.nil))
   cases hc : fullDomainTFHEEvalCt P kp.pk.cbk kp.pk.ksk .bootSub
       [fullDomainTFHEEvalCt P kp.pk.cbk kp.pk.ksk (.const 1) [],

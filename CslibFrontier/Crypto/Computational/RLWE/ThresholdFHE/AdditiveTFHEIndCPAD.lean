@@ -388,7 +388,6 @@ theorem indCPADAdvantage_tfheAdditiveScheme_le {d p q N n_lwe : ℕ}
     (pfksMaskErrLaw pfksBodyErrLaw : PMF ((Fin d → Fin P.ℓPf → Negacyclic ℤ d) ×
       (Fin P.ℓPf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin P.ℓKs → ℤ))
-    (hS : ∀ S ∈ sRLWELaw.support, ∀ r : Fin d, |S.coeffs r| ≤ P.secretSBd)
     (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.freshErrBd : ℤ))
     (hbk : ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ P.brBd ∧ |(err.2 i j).coeffs r| ≤ P.brBd)
@@ -414,10 +413,11 @@ theorem indCPADAdvantage_tfheAdditiveScheme_le {d p q N n_lwe : ℕ}
     (fun kp hkp => by
       have : NeZero q := ⟨P.hq_odd.pos.ne'⟩
       dsimp only [tfheAdditiveScheme] at hkp
-      supp_cases hkp with ⟨s_in, S, hSm, r, cbk, hcbkm, ksk, hkskm, rfl⟩
-      obtain ⟨e_br0, e_br1, em0, em1, eb0, eb1, e_ksk, hrest⟩ :=
+      supp_cases hkp with ⟨s_in, S, _, r, cbk, hcbkm, ksk, hkskm, rfl⟩
+      obtain ⟨e_br0, e_br1, _, em1, _, eb1, e_ksk, hcbk, h0, h1, _, _, hm1, hb1, hk, hks⟩ :=
         exists_isCircuitBootKey_lweKsk_of_mem_support s_in S hbk hpm hpb hks hcbkm hkskm
-      exact ⟨S, e_br0, e_br1, em0, em1, eb0, eb1, e_ksk, hS S hSm, hrest⟩)
+      exact ⟨S, e_br0, e_br1, em1, eb1, e_ksk, hcbk.1, h0, h1, hcbk.2.2, fun _ => hm1, hb1,
+        hk, hks⟩)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun _ _ m _ _ hct => by
       simp only [tfheAdditiveScheme, PMF.support_bind, PMF.support_map, Set.mem_iUnion,
@@ -656,8 +656,8 @@ private example :
       (castPoly (q := 3 ^ 20) (1 : Negacyclic ℤ 6)).coeffs witAddKSK (fun _ _ => 1) := fun _ _ => by
     simp [witAddKSK, LWECiphertext.phase]
   have hpk : ValidFullDomainTFHEKeys P.toFullDomainTFHEParams pk.cbk pk.ksk ![true] :=
-    ⟨1, _, _, _, _, _, _, _, h1, hcbk, fun _ _ => h1, fun _ _ => h1, fun _ _ => h1, fun _ => h1,
-      fun _ _ => h1, fun _ => h1, hksk, fun _ _ => by decide⟩
+    ⟨1, _, _, _, _, _, hcbk.1, fun _ _ => h1, fun _ _ => h1, hcbk.2.2, fun _ _ _ => h1,
+      fun _ => h1, hksk, fun _ _ => by decide⟩
   have h0 := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk (.const 1) [] []
     List.Forall₂.nil
   have h1p := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk
@@ -694,7 +694,6 @@ private example :
     refine ⟨hnot_p, by decide, ⟨ct, rfl, hdec.1, hdec.2 (by decide)⟩,
       indCPADAdvantage_tfheAdditiveScheme_le P {0} (by decide) sLaw witAddCoin witAddBkLaw
         witAddPfksLaw witAddPfksLaw witAddKskLaw
-        (fun S hS => (mem_support_polyUniformPMF 6 1 S).mp hS)
         (fun _ => witAddCoin_supp) (fun _ => witAddBk_supp)
         (fun _ => witAddPfks_supp) (fun _ => witAddPfks_supp) (fun _ => witAddKsk_supp) A hq,
       by norm_num [P, additiveTFHEWitParams, FullDomainTFHEParams.maxErrBd,
@@ -759,7 +758,6 @@ private example :
       simpa only [Nat.cast_zero, mul_zero, zero_mul] using
         indCPADAdvantage_tfheAdditiveScheme_le P1 ∅ (by decide) sLaw witAddCoin witAddBkLaw
           witAddPfksLaw witAddPfksLaw witAddKskLaw
-          (fun S hS => (mem_support_polyUniformPMF 6 1 S).mp hS)
           (fun _ => witAddCoin_supp) (fun _ => witAddBk_supp)
           (fun _ => witAddPfks_supp) (fun _ => witAddPfks_supp) (fun _ => witAddKsk_supp) A hq⟩
 

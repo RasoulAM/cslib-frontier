@@ -355,16 +355,24 @@ theorem encryptsLimb_fullDomainPBS {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZero d]
     dsimp only [tol]
     gcongr
     exact show v ≤ 2 * B - 1 by omega
-  obtain ⟨S, e_br0, e_br1, em0, em1, eb0, eb1, e_ksk, hS, hcbk, he_br0, he_br1,
-    hem0, heb0, hem1, heb1, hksk, he_ksk⟩ := hkeys.valid
+  obtain ⟨S, e_br0, e_br1, _, em1, _, eb1, e_ksk, _, hcbk, he_br0, he_br1,
+    _, _, hem1, heb1, hksk, he_ksk⟩ := hkeys.valid
   obtain ⟨e_out, hph_out, hbd_out⟩ := fullDomainPBS_correct
-    b_br b_ks b_pf b_out ℓ_out B_br B_S B_ks B_pf hkeys.hq_odd
-    hkeys.hq_br hkeys.hq_ks hkeys.hq_pf hkeys.hq_out s_in S hS cbk
-    e_br0 e_br1 em0 em1 eb0 eb1 hcbk he_br0 he_br1 hem0 heb0 hem1 heb1 ksk e_ksk hksk he_ksk
+    b_br b_ks b_pf b_out ℓ_out B_br B_ks B_pf hkeys.hq_odd
+    hkeys.hq_br hkeys.hq_ks hkeys.hq_pf hkeys.hq_out s_in S cbk
+    e_br0 e_br1 em1 eb1 hcbk.1 he_br0 he_br1 hcbk.2.2 (fun _ => hem1) heb1 ksk e_ksk hksk he_ksk
     (radixLUT (2 * B) d q g) ct mSlot (((v * (q / (2 * B)) : ℕ) : ℤ) + e_in) tol
     (by simpa only [Int.cast_add, Int.cast_natCast] using hph_in) htol hflat hkeys.hmargin
+  have hbd_lift : fullDomainPBSNoiseBound
+      n d b_br ℓ_br B_br 0 b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out ≤
+      fullDomainPBSNoiseBound
+        n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out := by
+    unfold fullDomainPBSNoiseBound circuitBootNoiseBound
+    gcongr
+    exact Nat.zero_le B_S
   rw [h0] at hph_out
-  exact ⟨hgv, e_out, by simpa only [Int.cast_add, Int.cast_natCast] using hph_out, hbd_out⟩
+  exact ⟨hgv, e_out, by simpa only [Int.cast_add, Int.cast_natCast] using hph_out,
+    hbd_out.trans (Int.ofNat_le.mpr hbd_lift)⟩
 
 /-- Derives the `ZMod.modulusSwitch (2 * B)` decoding budget for noise `B_out ≤ B_eff` from the
 `B`-bucket flat-margin inequality (for all `d q B B_eff B_out W : ℕ`, with no divisibility

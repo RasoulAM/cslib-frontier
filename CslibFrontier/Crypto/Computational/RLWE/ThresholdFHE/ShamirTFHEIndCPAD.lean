@@ -479,7 +479,6 @@ theorem indCPADAdvantage_tfheShamirScheme_le {d p q k N n_lwe : ℕ} [Fact q.Pri
     (pfksMaskErrLaw pfksBodyErrLaw : PMF ((Fin d → Fin P.ℓPf → Negacyclic ℤ d) ×
       (Fin P.ℓPf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin P.ℓKs → ℤ))
-    (hS : ∀ S ∈ sRLWELaw.support, ∀ r : Fin d, |S.coeffs r| ≤ P.secretSBd)
     (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.freshErrBd : ℤ))
     (hbk : ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ P.brBd ∧ |(err.2 i j).coeffs r| ≤ P.brBd)
@@ -506,10 +505,11 @@ theorem indCPADAdvantage_tfheShamirScheme_le {d p q k N n_lwe : ℕ} [Fact q.Pri
     (lagrangeQuot N P.S h).natAbs P.maxErrBd (2 * P.smudgeBd + 1 : ℝ≥0)
     (fun kp hkp => by
       dsimp only [tfheShamirScheme] at hkp
-      supp_cases hkp with ⟨s_in, S, hSm, r, cbk, hcbkm, ksk, hkskm, rfl⟩
-      obtain ⟨e_br0, e_br1, em0, em1, eb0, eb1, e_ksk, hrest⟩ :=
+      supp_cases hkp with ⟨s_in, S, _, r, cbk, hcbkm, ksk, hkskm, rfl⟩
+      obtain ⟨e_br0, e_br1, _, em1, _, eb1, e_ksk, hcbk, h0, h1, _, _, hm1, hb1, hk, hks⟩ :=
         exists_isCircuitBootKey_lweKsk_of_mem_support s_in S hbk hpm hpb hks hcbkm hkskm
-      exact ⟨S, e_br0, e_br1, em0, em1, eb0, eb1, e_ksk, hS S hSm, hrest⟩)
+      exact ⟨S, e_br0, e_br1, em1, eb1, e_ksk, hcbk.1, h0, h1, hcbk.2.2, fun _ => hm1, hb1,
+        hk, hks⟩)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun _ _ m _ _ hct => by
       simp only [tfheShamirScheme, PMF.support_bind, PMF.support_map, Set.mem_iUnion,
@@ -541,7 +541,6 @@ theorem indCPADAdvantage_tfheShamirScheme_le_factorial_sq {d p q k N n_lwe : ℕ
     (pfksMaskErrLaw pfksBodyErrLaw : PMF ((Fin d → Fin P.ℓPf → Negacyclic ℤ d) ×
       (Fin P.ℓPf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin P.ℓKs → ℤ))
-    (hS : ∀ S ∈ sRLWELaw.support, ∀ r : Fin d, |S.coeffs r| ≤ P.secretSBd)
     (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.freshErrBd : ℤ))
     (hbk : ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ P.brBd ∧ |(err.2 i j).coeffs r| ≤ P.brBd)
@@ -564,7 +563,7 @@ theorem indCPADAdvantage_tfheShamirScheme_le_factorial_sq {d p q k N n_lwe : ℕ
   have hle : (lagrangeQuot N P.S h).natAbs * P.maxErrBd ≤ Nat.factorial N ^ 2 * P.maxErrBd := by
     simpa only [one_mul] using lagrangeQuot_coeff_bound_le (d := 1) P.S h
   exact (indCPADAdvantage_tfheShamirScheme_le P C h hhS hhC sRLWELaw encErrLaw bkErrLaw
-    pfksMaskErrLaw pfksBodyErrLaw kskErrLaw hS hfresh hbk hpm hpb hks A hq).trans
+    pfksMaskErrLaw pfksBodyErrLaw kskErrLaw hfresh hbk hpm hpb hks A hq).trans
     (add_le_add_right (mul_le_mul_right (div_le_div_of_nonneg_right
       (Nat.cast_le.mpr hle) zero_le) _) _)
 
@@ -776,7 +775,6 @@ private example
         TFHE.pbsNoiseBound, Nat.factorial],
     indCPADAdvantage_tfheShamirScheme_le P {0} 1 (by decide) (by decide) sLaw witTFHECoin
       witTFHEBkLaw witTFHEPfksLaw witTFHEPfksLaw witTFHEKskLaw
-      (fun S hS => (mem_support_polyUniformPMF 6 1 S).mp hS)
       (fun _ => witTFHECoin_supp) (fun _ => witTFHEBk_supp)
       (fun _ => witTFHEPfks_supp) (fun _ => witTFHEPfks_supp) (fun _ => witTFHEKsk_supp) A hA,
     by norm_num [P, shamirTFHEWitParams, hq_val, FullDomainTFHEParams.maxErrBd,
@@ -817,7 +815,6 @@ private example :
   simpa only [Nat.cast_zero, mul_zero, zero_mul] using
     indCPADAdvantage_tfheShamirScheme_le_factorial_sq P ∅ (by decide) sLaw witTFHECoin
       witTFHEBkLaw witTFHEPfksLaw witTFHEPfksLaw witTFHEKskLaw
-      (fun S hS => (mem_support_polyUniformPMF 6 1 S).mp hS)
       (fun _ => witTFHECoin_supp) (fun _ => witTFHEBk_supp)
       (fun _ => witTFHEPfks_supp) (fun _ => witTFHEPfks_supp) (fun _ => witTFHEKsk_supp) A hq
 
