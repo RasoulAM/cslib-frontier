@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Probability.PMF.Expect
 public import Mathlib.Data.Finset.Density
 public import Mathlib.Data.Fintype.Pi
+import CslibFrontier.Probability.PMF.UniformListProd
 
 /-!
 # Uniform sampling and subset sums
@@ -18,7 +19,9 @@ A surjective additive homomorphism between finite groups preserves the uniform d
 In particular, translating a uniform group element by a fixed mask leaves it uniform (the
 one-time pad).
 Consequently, the sum over any nonempty subset of independently uniform group elements is
-uniform, and two distinct nonempty subsets give independent uniform sums.
+uniform, and two distinct nonempty subsets give independent uniform sums. The pair law
+specializes the ordered product law for finite groups in
+`CslibFrontier.Probability.PMF.UniformListProd` via any enumeration of each subset.
 Replacing any one summand by a fresh uniform value also makes the complete sum uniform.
 
 For bitstrings, addition is pointwise XOR. These subset sums are the pairwise independent
@@ -172,25 +175,6 @@ theorem uniformOfFintype_map_monoidHom {G H : Type*} [Group G] [Group H]
   uniformOfFintype_map_of_mul_shift fun c =>
     (hf c).elim fun g hg => ⟨Equiv.mulRight g, fun a => hg ▸ f.map_mul a g⟩
 
-private theorem sumPair_surjective_of_mem_notMem {ι G : Type*}
-    [AddCommGroup G] (s t : Finset ι) {i : ι}
-    (hi : i ∈ s) (hit : i ∉ t) (ht : t.Nonempty) :
-    Function.Surjective (fun masks : ι → G => (∑ j ∈ s, masks j, ∑ j ∈ t, masks j)) := by
-  classical
-  exact fun ⟨a, b⟩ => ht.elim fun j hj => ⟨Pi.single i (a - if j ∈ s then b else 0) + Pi.single j b,
-    by ext <;> simp [Finset.sum_add_distrib, Finset.sum_pi_single', hi, hit, hj]⟩
-
-private theorem sumPair_surjective {ι G : Type*}
-    [AddCommGroup G] (s t : Finset ι)
-    (hs : s.Nonempty) (ht : t.Nonempty) (hst : s ≠ t) :
-    Function.Surjective (fun masks : ι → G => (∑ j ∈ s, masks j, ∑ j ∈ t, masks j)) := by
-  by_cases hsub : s ⊆ t
-  · obtain ⟨i, hit, his⟩ := Finset.not_subset.mp fun h => hst (Finset.Subset.antisymm hsub h)
-    exact fun ⟨a, b⟩ => (sumPair_surjective_of_mem_notMem t s hit his hs (b, a)).imp fun _ =>
-      congrArg Prod.swap
-  · obtain ⟨i, his, hit⟩ := Finset.not_subset.mp hsub
-    exact sumPair_surjective_of_mem_notMem s t his hit ht
-
 /-- A nonempty subset sum of independent uniform group elements is uniform. -/
 theorem uniformOfFintype_map_sum {ι G : Type*}
     [Fintype ι] [DecidableEq ι] [Fintype G] [AddCommGroup G]
@@ -206,9 +190,15 @@ theorem uniformOfFintype_map_sum_pair {ι G : Type*}
     (s t : Finset ι) (hs : s.Nonempty) (ht : t.Nonempty) (hst : s ≠ t) :
     (PMF.uniformOfFintype (ι → G)).map
         (fun masks => (∑ i ∈ s, masks i, ∑ i ∈ t, masks i)) =
-      PMF.uniformOfFintype (G × G) :=
-  uniformOfFintype_map_of_shift fun c => (sumPair_surjective s t hs ht hst c).elim fun δ hδ =>
-    ⟨Equiv.addRight δ, fun _ => by simp [Finset.sum_add_distrib, ← hδ]⟩
+      PMF.uniformOfFintype (G × G) := by
+  have h := uniformOfFintype_map_list_prod_pair (G := Multiplicative G)
+    s.nodup_toList t.nodup_toList
+    (mt Finset.toList_eq_nil.mp hs.ne_empty) (mt Finset.toList_eq_nil.mp ht.ne_empty)
+    (by simpa using hst)
+  rw [← uniformOfFintype_map_equiv ((Equiv.refl ι).arrowCongr Multiplicative.ofAdd)] at h
+  have hp := congrArg (PMF.map (Equiv.prodCongr Multiplicative.toAdd Multiplicative.toAdd)) h
+  rw [PMF.map_comp, PMF.map_comp, uniformOfFintype_map_equiv] at hp
+  simpa [Function.comp_def, prod_map_toList, toAdd_prod] using hp
 
 end PMF
 
