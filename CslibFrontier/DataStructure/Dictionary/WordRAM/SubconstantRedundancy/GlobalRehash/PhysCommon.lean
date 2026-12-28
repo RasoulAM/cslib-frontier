@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.GlobalRehash.ScanCommon
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRehash
+import CslibFrontier.Computability.WordRAM.AddressSpace.CodeMacro.Structured
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.CoreStep
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
@@ -45,7 +46,7 @@ auxiliary bounds reducing migration and resampling costs to `n ^ 2`.
   `PhysRehashFrame.refl`, `PhysRehashFrame.trans`, `PhysRehashFrame.toReady`,
   `PhysRehashFrame.setReg`, `grNe_regSlice`, `grSet_regs_ne`: readiness, frame,
   and register-bank combinators.
-* `liftCoreDist`, `runCoreStorePhys`, `emitCfgWordsPhys_exec`, `exists_rehLvl1`,
+* `liftCoreDist`, `runCoreStorePhys`, `runPhysStore`, `emitCfgWordsPhys_exec`, `exists_rehLvl1`,
   `grEncPrePassArgs_eq`: seven-port execution combinators and level-`1` rehash emitter extraction.
 * `GlobalCoreMeta.of_rehash`, `grPrim1_lift`, `grLiftPrimOne_congr`,
   `grActiveAt_one_map_lift`, `grMem_primSetAt_one_iff`,
@@ -71,7 +72,7 @@ namespace Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.GlobalReh
 
 open Cslib.WordRAM Cslib.WordRAM.Realization Cslib.DataStructure
 open Cslib.WordRAM.Realization.WordEncoding (encode)
-open Cslib.WordRAM.AddressSpace (CodeExecDist CodeExecPeak)
+open Cslib.WordRAM.AddressSpace (CodeExecDist CodeExecPeak codeExecPeak_fixed_eq)
 open Cslib.WordRAM.AddressSpace.Code (readsWidth_mapPort)
 open Cslib.DataStructure.WordRAM.AddressSpace
 open Cslib.DataStructure.Dictionary Cslib.DataStructure.Dictionary.SubconstantRedundancy
@@ -440,6 +441,53 @@ theorem runCoreStorePhys {k l nS C r w c : ℕ} {δ α : Type}
   refine ⟨res, y, hp.mono (fun _ _ hz => hz) (Nat.mul_le_mul_left C (Nat.add_le_add_right hcost 1)),
     hpf, hnc, fun i => (congrFun hreg _).trans (hout i), ?_⟩
   rwa [hco]
+
+/-- Execute a `work = 0` `physSig` `Store.Realizes.Spec` step touching only `.core`,
+`.overflowCnt`, and `.overflowSlots` with step bound `C * (c + 1)`, exact initial-frontier peaks,
+and a full `PhysRehashFrame` (extending the `.core` tail to `[coreWords h w, ∞)` via
+`zero_above`). -/
+theorem runPhysStore {k l nS C r w c : ℕ} {δ α : Type}
+    {p : δ → Store.Prog physSig α} {input : δ ↪ (Fin k → ℕ)} {output : α ↪ (Fin l → ℕ)}
+    {safe : ℕ → δ → AddressSpaceStore PhysPort → Prop}
+    {emit : ∀ {r' : ℕ}, (Fin k → Fin r') → (Fin (l + nS + 1) → Fin r') →
+      AddressSpace.Code physSig .exact r'}
+    {src : Fin k → Fin r} {tmp : Fin (l + nS + 1) → Fin r} {d : δ}
+    {x : AddressSpace.Data PhysPort r}
+    {F : StoreFootprint PhysPort} {Q : α → AddressSpaceStore PhysPort → Prop}
+    (hspec : Store.Realizes.Spec physSig .exact p input output safe (fun _ _ => 0) nS C emit)
+    (htmp : Function.Injective tmp) (hdisj : ∀ i j, src i ≠ tmp j)
+    (hx : PhysRehashReady h w x) (hin : x.regs ∘ src = input d)
+    (hsafe : safe w d x.addressSpaces) (hst : Store.StoreTriple w x.addressSpaces (p d) c F Q)
+    (hoth : ∀ res s', Q res s' → ∀ q : PhysPort,
+      q ≠ .core → q ≠ .overflowCnt → q ≠ .overflowSlots → s' q = x.addressSpaces q)
+    (htl : ∀ res s', Q res s' → ∀ idx, totalSpaceWords h w ≤ idx →
+      idx < (x.addressSpaces .core).frontier →
+      (s' .core).mem idx = (x.addressSpaces .core).mem idx) :
+    ∃ (res : α) (y : AddressSpace.Data PhysPort r),
+      CodeExecPeak w (emit src tmp) x
+        (fun z pk => z = y ∧ ∀ q, pk q = (x.addressSpaces q).frontier) (C * (c + 1)) ∧
+      PhysRehashFrame h w tmp x y ∧
+      (∀ i : Fin l, y.regs (tmp (Fin.castAdd (nS + 1) i)) = output res i) ∧
+      Q res y.addressSpaces := by
+  obtain ⟨hv, hcost, hms, hQ⟩ := Store.storeTriple_iff.mp hst
+  obtain ⟨y, hex, hys, hout, hregs⟩ := (hspec src tmp htmp hdisj).2 w d x hx.bounded hin hsafe hv
+  obtain ⟨y', _, ⟨⟨hy', -⟩, hbd⟩, hfr, hpk, heq⟩ :=
+    codeExecPeak_fixed_eq (fun q => by cases q <;> exact ⟨rfl, rfl⟩) (hex.post_bounded hx.bounded)
+  subst y'
+  rw [← hys] at hms hQ
+  have htw : totalSpaceWords h w ≤ coreWords h w :=
+    (Nat.le_add_right _ _).trans ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _))
+  have htail (idx : ℕ) (hidx : coreWords h w ≤ idx) :
+      (y.addressSpaces .core).mem idx = (x.addressSpaces .core).mem idx :=
+    (lt_or_ge idx (x.addressSpaces .core).frontier).elim
+      (htl _ _ hQ idx (htw.trans hidx))
+      (fun hge => ((hbd.2 .core).zero_above ((hfr .core).trans_le hge)).trans
+        ((hx.bounded.2 .core).zero_above hge).symm)
+  exact ⟨_, y, heq.mono (fun _ _ ⟨hz, hp⟩ => ⟨hz, fun q => (congrFun hp q).trans (hpk q)⟩)
+      (Nat.mul_le_mul_left C (by
+        dsimp only
+        omega)),
+    ⟨hbd, hoth _ _ hQ, hms.width_eq, hfr, hregs, htail⟩, hout, hQ⟩
 
 /-- Load `m` canonical configuration words from `PhysPort.cfg` into `dst` in `2 * m` steps, leaving
 all seven physical ports unchanged. -/

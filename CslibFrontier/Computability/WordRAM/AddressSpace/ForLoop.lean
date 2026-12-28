@@ -12,6 +12,7 @@ public import CslibFrontier.Computability.WordRAM.AddressSpace.CodeDist
 public import CslibFrontier.Computability.WordRAM.Randomized.ForLoop
 import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
 import CslibFrontier.Probability.PMF.Expect
+import Mathlib.Tactic.Ring
 
 /-!
 # Fixed-count randomized `Code.loop` with potential telescoping for address-space word RAMs
@@ -29,8 +30,17 @@ does not acquire a dependency on `CslibFrontier.Computability.WordRAM.Randomized
 rule is universe-polymorphic over both `ι` and `α`, is original infrastructure, and stays
 independent of `CslibFrontier.DataStructure`.
 
+## Main definitions
+
+* `Cslib.WordRAM.AddressSpace.forRangeCode`: fixed-count `0 .. lim - 1` `Code` loop combinator
+  using `Op.exactBin .add`.
+
 ## Main results
 
+* `Cslib.WordRAM.AddressSpace.forRangeCode_not_readsWidth`: width-freedom preservation for
+  `forRangeCode`.
+* `Cslib.WordRAM.AddressSpace.CodeExecDist.forRange_law`: fixed-count `forRangeCode` execution
+  tracking a register-independent observable law `obs` via `CodeExecDist.loop_for_law_potential`.
 * `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_for_law_potential`: fixed-count
   `CodeExecDist` induction for `Code.loop` combining `foldStepPMF` observable-law tracking with
   addition-only `ℝ≥0∞` expected-potential telescoping and step-indexed amortized bounds `B_step`.
@@ -114,6 +124,80 @@ theorem CodeExecDist.loop_for_law_potential {ι α : Type*} [DecidableEq ι]
     · intro z hz
       obtain ⟨y, hy, hzy⟩ := (PMF.mem_support_bind_iff _ _ _).mp hz
       exact match hspec y hy with | ⟨_, _, _, hsup₂⟩ => hsup₂ z hzy
+
+/-- Fixed-count `Code` loop combinator setting `idx := 0`, then repeating `body` followed by
+`idx := idx + one` while `idx < lim`. -/
+def forRangeCode {ι : Type*} {σ : AddressSpaceSig ι} {r : ℕ} (idx lim one : Fin r)
+    (body : Code σ .exact r) : Code σ .exact r :=
+  .seq (.op (.const idx 0))
+    (.loop (.lt idx lim) (.seq body (.op (.exactBin .add idx idx one))))
+
+/-- `forRangeCode` does not read the CPU word width whenever `body` does not. -/
+theorem forRangeCode_not_readsWidth {ι : Type*} {σ : AddressSpaceSig ι} {r : ℕ}
+    (idx lim one : Fin r) {body : Code σ .exact r}
+    (hb : ¬body.ReadsWidth) : ¬(forRangeCode idx lim one body).ReadsWidth := by
+  dsimp only [forRangeCode]
+  simp only [Code.readsWidth_seq, Code.readsWidth_loop, Code.readsWidth_op, not_or]
+  exact ⟨id, hb, fun hr => absurd ((Basis.exact_readsWidth _).mp hr) (by decide)⟩
+
+/-- Fixed-count `forRangeCode` execution tracking a register-independent observable law `obs` via
+`CodeExecDist.loop_for_law_potential`, charging `3 + cnt * (b + 3)` expected steps. -/
+theorem CodeExecDist.forRange_law {ι α : Type*} [DecidableEq ι] {σ : AddressSpaceSig ι}
+    {r w cnt b : ℕ} (idx lim one : Fin r) {body : Code σ .exact r} {x : Data ι r}
+    {pk : ι → ℕ} {I : ℕ → Data ι r → Prop}
+    (obs : AddressSpaceStore ι → α) (stepLaw : ℕ → α → PMF α)
+    (hcnt : Fits w cnt) (hfr : ∀ q, (x.addressSpaces q).frontier ≤ pk q)
+    (h0 : I 0 (x.set idx 0))
+    (hregs : ∀ i ≤ cnt, ∀ z, I i z → z.regs idx = i ∧ z.regs lim = cnt)
+    (hstep : ∀ i < cnt, ∀ z, I i z → ∃ μ₁ : PMF (Data ι r),
+      CodeExecDist w body z pk (b : ℝ≥0∞) μ₁ ∧
+      μ₁.map (fun y => obs y.addressSpaces) = stepLaw i (obs z.addressSpaces) ∧
+      ∀ y ∈ μ₁.support, y.regs idx = i ∧ y.regs one = 1 ∧ I (i + 1) (y.set idx (i + 1))) :
+    ∃ μ : PMF (Data ι r),
+      CodeExecDist w (forRangeCode idx lim one body) x pk ((3 + cnt * (b + 3) : ℕ) : ℝ≥0∞) μ ∧
+      μ.map (fun z => obs z.addressSpaces) = foldStepPMF stepLaw 0 cnt (obs x.addressSpaces) ∧
+      ∀ z ∈ μ.support, I cnt z := by
+  obtain ⟨T, μ, hloop, hT, hlaw, hsup⟩ :=
+    CodeExecDist.loop_for_law_potential (σ := σ) (B := .exact) (w := w) (n := cnt)
+      (cond := .lt idx lim) (body := .seq body (.op (.exactBin .add idx idx one)))
+      (peakBound := pk) (I := I) (Φ := fun _ => 0)
+      (obs := fun z => obs z.addressSpaces) (stepLaw := stepLaw)
+      (B_step := fun _ => ((b + 1 : ℕ) : ℝ≥0∞))
+      (fun i hi z hI => by
+        obtain ⟨hri, hrl⟩ := hregs i hi.le z hI
+        obtain ⟨μ₁, hb, hm, hs⟩ := hstep i hi z hI
+        have hinc (y : Data ι r) (hy : y ∈ μ₁.support) :
+            CodeExecDist w (.op (.exactBin .add idx idx one) : Code σ .exact r)
+              y pk 1 (PMF.pure (y.set idx (i + 1))) := by
+          obtain ⟨hyi, hy1, _⟩ := hs y hy
+          exact (CodeExecDist.of_codeExecPeak_eq
+            (CodeExecPeak.exactBin (f := .add) (d := idx) (i := idx) (j := one) (v := i + 1)
+              (congrArg some (congrArg₂ (· + ·) hyi hy1))
+              (Nat.lt_of_le_of_lt hi hcnt))
+            (hb.post_frontier_le y hy)).mono (le_of_eq Nat.cast_one)
+        refine ⟨show z.regs idx < z.regs lim by omega, (b : ℝ≥0∞) + 1,
+          μ₁.bind (fun y => PMF.pure (y.set idx (i + 1))),
+          hb.seq_const (T₂ := fun _ => 1) hinc (fun _ _ => le_rfl), ?_, ?_, fun u hu => ?_⟩
+        · simp only [mul_zero, tsum_zero, add_zero, zero_add, Nat.cast_add, Nat.cast_one, le_rfl]
+        · rw [PMF.map_bind]
+          simp only [PMF.pure_map, Data.set_addressSpaces]
+          exact (PMF.bind_pure_comp (fun y : Data ι r => obs y.addressSpaces) μ₁).trans hm
+        · obtain ⟨y, hy, huy⟩ := (PMF.mem_support_bind_iff _ _ _).mp hu
+          rw [(PMF.mem_support_pure_iff _ _).mp huy]
+          exact match hs y hy with | ⟨_, _, hI'⟩ => hI')
+      (fun z hI => by
+        obtain ⟨hri, hrl⟩ := hregs cnt le_rfl z hI
+        exact show ¬(z.regs idx < z.regs lim) by omega)
+      cnt 0 (Nat.zero_add cnt) (x.set idx 0) h0 hfr
+  refine ⟨μ, ((CodeExecDist.const_nat idx (fits_zero w) hfr).seq_pure hloop).mono ?_,
+    hlaw, hsup⟩
+  simp only [mul_zero, tsum_zero, add_zero, zero_add, Finset.sum_const, Finset.card_range,
+    nsmul_eq_mul] at hT
+  refine (add_le_add le_rfl hT).trans_eq ?_
+  have hcast : ((1 : ℕ) : ℝ≥0∞) + (2 + (cnt : ℝ≥0∞) * (((b + 1 : ℕ) : ℝ≥0∞) + 2)) =
+      ((1 + (2 + cnt * (b + 1 + 2)) : ℕ) : ℝ≥0∞) := by
+    simp only [Nat.cast_add, Nat.cast_mul, Nat.cast_one, Nat.cast_ofNat]
+  exact hcast.trans (congrArg (fun k : ℕ => (k : ℝ≥0∞)) (by ring))
 
 /-- Closed non-vacuity and boundary witness at `n = 0` (immediate exit) and `n = 2` (two
 `Op.exactBin .add` steps paid for by a decreasing potential `Φ z = n - z.regs 0` with

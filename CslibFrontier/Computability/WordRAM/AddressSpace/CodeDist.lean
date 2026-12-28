@@ -10,6 +10,8 @@ module
 public import CslibFrontier.Computability.WordRAM.AddressSpace.ClockedDist
 public import CslibFrontier.Probability.PMF.LoopExit
 import CslibFrontier.Computability.Program.DistCodeExec
+import CslibFrontier.Computability.WordRAM.AddressSpace.Resize
+import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Expect
 import CslibFrontier.Probability.PMF.SupportTsum
 
@@ -47,9 +49,14 @@ This module is original infrastructure and stays independent of `CslibFrontier.D
 * `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_exit`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loopUntil_exit`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.branch`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.branch_skip_exists`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.of_codeExecPeak_eq`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.const_nat`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const_exists`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_const_exists_law`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_pure`,
+  `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_pure_nat`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.seq_potential`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.loop_bounded`,
   `Cslib.WordRAM.AddressSpace.CodeExecDist.lift_bind`,
@@ -277,6 +284,26 @@ theorem branch (hpos : cond.Holds ⟨x.regs, fun _ => 0⟩ → CodeExecDist w po
   · exact (branch_pos hc (hpos hc)).mono (add_le_add le_rfl one_le_two)
   · exact branch_neg hc (hneg hc)
 
+/-- One-armed existential branching rule for `Code.branch cond pos .skip`, charging at most `T + 2`
+expected steps and leaving `x` unchanged when `cond` is false. -/
+theorem branch_skip_exists {Q : Data ι r → Prop}
+    (hfr : ∀ t, (x.addressSpaces t).frontier ≤ peakBound t)
+    (hpos : cond.Holds ⟨x.regs, fun _ => 0⟩ →
+      ∃ μ : PMF (Data ι r), CodeExecDist w pos x peakBound T μ ∧ ∀ z ∈ μ.support, Q z)
+    (hneg : ¬cond.Holds ⟨x.regs, fun _ => 0⟩ → Q x) :
+    ∃ μ : PMF (Data ι r),
+      CodeExecDist w (.branch cond pos .skip) x peakBound (T + 2) μ ∧
+      ∀ z ∈ μ.support, Q z := by
+  by_cases hc : cond.Holds ⟨x.regs, fun _ => 0⟩
+  · obtain ⟨μ, hex, hQ⟩ := hpos hc
+    exact ⟨μ, (branch_pos hc hex).mono (add_le_add le_rfl one_le_two), hQ⟩
+  · have hsk : CodeExecDist w (.skip : Code σ B r) x peakBound 0 (PMF.pure x) :=
+      (of_codeExecPeak (w := w) (CodeExecPeak.skip ⟨rfl, hfr⟩)).mono Nat.cast_zero.le
+    refine ⟨PMF.pure x, (branch_neg hc hsk).mono ((zero_add (2 : ℝ≥0∞)).le.trans le_add_self),
+      fun z hz => ?_⟩
+    rw [(PMF.mem_support_pure_iff _ _).mp hz]
+    exact hneg hc
+
 /-- Sequential composition when continuation time is uniformly bounded on `μ₁.support`. -/
 theorem seq_const {μ₂ : Data ι r → PMF (Data ι r)} {T₂ : Data ι r → ℝ≥0∞} {B₂ : ℝ≥0∞}
     (h₁ : CodeExecDist w c₁ x peakBound T₁ μ₁)
@@ -303,6 +330,22 @@ theorem seq_const_exists {B₂ : ℝ≥0∞} {Q : Data ι r → PMF (Data ι r) 
   exact ⟨k, h₁.seq_const (T₂ := fun _ => B₂) (B₂ := B₂)
     (fun y hy => (hk y hy).1) (fun _ _ => le_rfl), fun y hy => (hk y hy).2⟩
 
+/-- Lift an exact-frontier `CodeExecPeak` step to a `CodeExecDist` point mass bounded by
+`peakBound`. -/
+theorem of_codeExecPeak_eq {b : ℕ}
+    (hex : CodeExecPeak w c x (fun z p => z = y ∧ ∀ q, p q = (x.addressSpaces q).frontier) b)
+    (hfr : ∀ q, (x.addressSpaces q).frontier ≤ peakBound q) :
+    CodeExecDist w c x peakBound (b : ℝ≥0∞) (PMF.pure y) :=
+  of_codeExecPeak
+    (hex.mono (fun _ _ ⟨hz, hp⟩ => ⟨hz, fun q => (hp q).le.trans (hfr q)⟩) le_rfl)
+
+/-- Write a fitting constant `v` into register `d` as a `1`-step `CodeExecDist` point mass. -/
+theorem const_nat {v : ℕ} (d : Fin r) (hv : Fits w v)
+    (hfr : ∀ q, (x.addressSpaces q).frontier ≤ peakBound q) :
+    CodeExecDist (σ := σ) (B := B) w (.op (.const d v)) x peakBound ((1 : ℕ) : ℝ≥0∞)
+      (PMF.pure (x.set d v)) :=
+  of_codeExecPeak_eq (CodeExecPeak.const (σ := σ) (B := B) (x := x) (d := d) hv) hfr
+
 /-- Sequential composition when the first stage produces a point mass `PMF.pure y`. -/
 theorem seq_pure (h₁ : CodeExecDist w c₁ x peakBound T₁ (PMF.pure y))
     (h₂ : CodeExecDist w c₂ y peakBound T₂ μ) :
@@ -310,6 +353,33 @@ theorem seq_pure (h₁ : CodeExecDist w c₁ x peakBound T₁ (PMF.pure y))
   (h₁.seq (μ₂ := fun _ => μ) (T₂ := fun _ => T₂) fun _ hz =>
     (PMF.mem_support_pure_iff _ _).mp hz ▸ h₂).congr_dist
     (PMF.pure_bind y _) (by simp only [Cslib.Probability.PMF.tsum_pure_mul, le_rfl])
+
+/-- Sequential composition of a deterministic `ℕ`-bounded `CodeExecDist` point mass with a
+continuation. -/
+theorem seq_pure_nat {b₁ b₂ : ℕ}
+    (h₁ : CodeExecDist w c₁ x peakBound (b₁ : ℝ≥0∞) (PMF.pure y))
+    (h₂ : CodeExecDist w c₂ y peakBound (b₂ : ℝ≥0∞) μ) :
+    CodeExecDist w (.seq c₁ c₂) x peakBound ((b₁ + b₂ : ℕ) : ℝ≥0∞) μ :=
+  (h₁.seq_pure h₂).mono (le_of_eq (Nat.cast_add b₁ b₂).symm)
+
+/-- Existential sequential composition for `CodeExecDist` tracking an observable law `obs` with a
+uniform `ℕ` continuation bound. -/
+theorem seq_const_exists_law {b₁ b₂ : ℕ} {α : Type*} (obs : Data ι r → α)
+    (F : Data ι r → PMF α) {Q : Data ι r → Prop}
+    (h₁ : CodeExecDist w c₁ x peakBound (b₁ : ℝ≥0∞) μ₁)
+    (h₂ : ∀ y ∈ μ₁.support, ∃ μ₂ : PMF (Data ι r),
+      CodeExecDist w c₂ y peakBound (b₂ : ℝ≥0∞) μ₂ ∧ μ₂.map obs = F y ∧
+      ∀ z ∈ μ₂.support, Q z) :
+    ∃ μ : PMF (Data ι r),
+      CodeExecDist w (.seq c₁ c₂) x peakBound ((b₁ + b₂ : ℕ) : ℝ≥0∞) μ ∧
+      μ.map obs = μ₁.bind F ∧ ∀ z ∈ μ.support, Q z := by
+  obtain ⟨k, hex, hk⟩ := h₁.seq_const_exists
+    (Q := fun y μ₂ => μ₂.map obs = F y ∧ ∀ z ∈ μ₂.support, Q z) h₂
+  refine ⟨μ₁.bind k, hex.mono (le_of_eq (Nat.cast_add b₁ b₂).symm), ?_, fun z hz => ?_⟩
+  · rw [PMF.map_bind]
+    exact Cslib.Probability.PMF.bind_congr_on_support μ₁ _ F fun y hy => (hk y hy).1
+  · obtain ⟨y, hy, hzy⟩ := (PMF.mem_support_bind_iff _ _ _).mp hz
+    exact (hk y hy).2 z hzy
 
 /-- Sequential composition telescoping an expected-potential bound in `ℝ≥0∞` across `μ₁` without
 subtraction or finiteness premises (including when potentials or step bounds equal `⊤`). -/
