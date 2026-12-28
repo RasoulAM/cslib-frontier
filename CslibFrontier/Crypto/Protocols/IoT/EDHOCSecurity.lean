@@ -45,7 +45,8 @@ certificates in `CslibFrontier.Crypto.Protocols.IoT.EDHOCEfficiency`):
      and learns BOTH long-term signing secret keys `(sk_I, sk_R)` after handshake completion, the
      real session key `PRK_out` alone is indistinguishable from an independent uniform key `uOut`
      up to responder 1-time EUF-CMA, `context_2` CRHF, ephemeral DDH (`ddhAdvantage`), `PRK_2e`
-     KDF (`KeyDerivation.advantage`), and `PRK_2e` Expand PRF (`PRF.advantage`).
+     KDF (`KeyDerivation.advantage`), `PRK_2e` Expand PRF (`PRF.advantage`), and the
+     composite-order zero-divisor DH collapse event (which vanishes on every prime-order group).
 4. **Active Forward-Secret OSCORE Exporter Indistinguishability
    (`edhocSigmaExporterIndExperiment`, `edhocSigma_exporterInd_adv_le`):**
    * Without exposing `PRK_out` or `PRK_exporter`, the exported pair
@@ -209,8 +210,9 @@ three-message RFC 9528 EDHOC SIGMA-I handshake. -/
 structure EDHOCSigmaMitm (G CID Cred EAD PK Sig CT3 St₁ St₂ St₃ : Type) where
   /-- Phase 1: given `(pkI, pkR, msg1_honest)`, deliver `msg1_R` to Responder. -/
   phase1 : PK → PK → EDHOCMsg1 G CID EAD → ProbComp (EDHOCMsg1 G CID EAD × St₁)
-  /-- Phase 2: given `(st₁, msg2_honest)`, deliver `msg2_I` to Initiator. -/
-  phase2 : St₁ → EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) →
+  /-- Phase 2: given `(st₁, optMsg2_honest)`, deliver `msg2_I` to Initiator (`none` if Responder
+  rejected `msg1_R` on zero-share or zero-DH validation). -/
+  phase2 : St₁ → Option (EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD)) →
     ProbComp (EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) × St₂)
   /-- Phase 3: given `(st₂, optMsg3_honest)`, deliver `optMsg3_R` to Responder. -/
   phase3 : St₂ → Option (EDHOCMsg3 CT3) → ProbComp (Option (EDHOCMsg3 CT3) × St₃)
@@ -277,27 +279,29 @@ field (`message_1`, `G_Y`, `C_R`, `ID_CRED_R`, `EAD_2`, `ID_CRED_I`, or `EAD_3`)
   let (pkR, skR) ← S.sigScheme.keyGen
   let x ← $ᵗ ZMod q
   let y ← $ᵗ ZMod q
-  let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← M.phase1 pkI pkR msg1I
-  let (msg2R, stR) ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, st₂) ← M.phase2 st₁ msg2R
-  let th2I := S.hashTH2 msg2I.gY msg1I
-  let prk2eI := S.extractDH th2I (x • msg2I.gY)
-  let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
-  let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (optMsg3R, _) ← M.phase3 st₂ (optInit.map Prod.fst)
-  match optInit, optMsg3R with
-  | some (_, sessI), some msg3R =>
-    match S.resp2 pkI stR msg3R with
-    | some sessR =>
-      let b2I : EDHOCMsg2Binding G CID Cred EAD :=
-        ⟨msg2I.gY, msg1I, pt2I.cR, pt2I.idCredR, pt2I.ead2⟩
-      let b2R : EDHOCMsg2Binding G CID Cred EAD :=
-        ⟨y • S.g, msg1R, p.cR, p.idCredR, p.ead2⟩
-      return decide (b2I ≠ b2R ∨ sessR.peerIdCred ≠ p.idCredI ∨
-        sessR.ead3 ≠ p.ead3 ∨ sessI.ead2 ≠ sessR.ead2)
-    | none => return false
-  | _, _ => return false
+  match S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => return false
+  | some msg1I =>
+    let (msg1R, st₁) ← M.phase1 pkI pkR msg1I
+    let optResp ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← M.phase2 st₁ (optResp.map Prod.fst)
+    let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+    let (optMsg3R, _) ← M.phase3 st₂ (optInit.map Prod.fst)
+    match optResp, optInit, optMsg3R with
+    | some (_, stR), some (_, sessI), some msg3R =>
+      match S.resp2 pkI stR msg3R with
+      | some sessR =>
+        let th2I := S.hashTH2 msg2I.gY msg1I
+        let prk2eI := S.extractDH th2I (x • msg2I.gY)
+        let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
+        let b2I : EDHOCMsg2Binding G CID Cred EAD :=
+          ⟨msg2I.gY, msg1I, pt2I.cR, pt2I.idCredR, pt2I.ead2⟩
+        let b2R : EDHOCMsg2Binding G CID Cred EAD :=
+          ⟨y • S.g, msg1R, p.cR, p.idCredR, p.ead2⟩
+        return decide (b2I ≠ b2R ∨ sessR.peerIdCred ≠ p.idCredI ∨
+          sessR.ead3 ≠ p.ead3 ∨ sessI.ead2 ≠ sessR.ead2)
+      | none => return false
+    | _, _, _ => return false
 
 /-- **Active EDHOC SIGMA-I Forward-Secret `PRK_out` Session-Key Indistinguishability Experiment:**
 honest Initiator and Responder run with active MITM `A`; `A.guess` learns BOTH long-term secret
@@ -311,20 +315,22 @@ key `uOut` (`bit = true`) when Initiator accepts. -/
   let (pkR, skR) ← S.sigScheme.keyGen
   let x ← $ᵗ ZMod q
   let y ← $ᵗ ZMod q
-  let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← A.phase1 pkI pkR msg1I
-  let (msg2R, _) ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, st₂) ← A.phase2 st₁ msg2R
-  let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (_, st₃) ← A.phase3 st₂ (optInit.map Prod.fst)
-  match optInit with
-  | none => A.guess st₃ skI skR none
-  | some (_, sessI) =>
-    if bit then
-      let uOut ← $ᵗ K
-      A.guess st₃ skI skR (some uOut)
-    else
-      A.guess st₃ skI skR (some sessI.prkOut)
+  match S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => return false
+  | some msg1I =>
+    let (msg1R, st₁) ← A.phase1 pkI pkR msg1I
+    let optResp ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← A.phase2 st₁ (optResp.map Prod.fst)
+    let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+    let (_, st₃) ← A.phase3 st₂ (optInit.map Prod.fst)
+    match optInit with
+    | none => A.guess st₃ skI skR none
+    | some (_, sessI) =>
+      if bit then
+        let uOut ← $ᵗ K
+        A.guess st₃ skI skR (some uOut)
+      else
+        A.guess st₃ skI skR (some sessI.prkOut)
 
 /-- **Active EDHOC SIGMA-I Forward-Secret OSCORE Exporter Indistinguishability Experiment:**
 honest Initiator and Responder run with active MITM `A`; `A.guess` learns BOTH long-term secret
@@ -339,21 +345,23 @@ accepts, without exposing `PRK_out` or `PRK_exporter`. -/
   let (pkR, skR) ← S.sigScheme.keyGen
   let x ← $ᵗ ZMod q
   let y ← $ᵗ ZMod q
-  let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← A.phase1 pkI pkR msg1I
-  let (msg2R, _) ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, st₂) ← A.phase2 st₁ msg2R
-  let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (_, st₃) ← A.phase3 st₂ (optInit.map Prod.fst)
-  match optInit with
-  | none => A.guess st₃ skI skR none
-  | some (_, sessI) =>
-    if bit then
-      let uMS ← $ᵗ K
-      let uSalt ← $ᵗ K
-      A.guess st₃ skI skR (some (uMS, uSalt))
-    else
-      A.guess st₃ skI skR (some (sessI.oscoreMasterSecret, sessI.oscoreMasterSalt))
+  match S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => return false
+  | some msg1I =>
+    let (msg1R, st₁) ← A.phase1 pkI pkR msg1I
+    let optResp ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← A.phase2 st₁ (optResp.map Prod.fst)
+    let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+    let (_, st₃) ← A.phase3 st₂ (optInit.map Prod.fst)
+    match optInit with
+    | none => A.guess st₃ skI skR none
+    | some (_, sessI) =>
+      if bit then
+        let uMS ← $ᵗ K
+        let uSalt ← $ᵗ K
+        A.guess st₃ skI skR (some (uMS, uSalt))
+      else
+        A.guess st₃ skI skR (some (sessI.oscoreMasterSecret, sessI.oscoreMasterSalt))
 
 /-- Lift an OSCORE exporter distinguisher (`Option (K × K)`) into a `PRK_out` session-key
 distinguisher (`Option K`) by locally running `PRK_out ↦ PRK_exporter ↦ (ms, salt)`. -/
@@ -368,31 +376,36 @@ distinguisher (`Option K`) by locally running `PRK_out ↦ PRK_exporter ↦ (ms,
       let prkExp := S.expand prkOut .prkExporter S.emptyDigest
       A.guess st₃ skI skR (some (S.exportKey prkExp false, S.exportKey prkExp true))
 
-/-- Post-handshake continuation consuming `(st₃, skI, skR, accepted)` and exported `(ms, salt)`
-for `edhocExporterTail_adv_le`. -/
+/-- Post-handshake continuation consuming `Option (st₃, skI, skR, accepted)` and exported
+`(ms, salt)` for `edhocExporterTail_adv_le` (`none` when `init1` aborted on `x • g = 0`). -/
 @[expose] def edhocSigmaExporterPostCont
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 (K × K) St₁ St₂ St₃)
-    (view : St₃ × SK × SK × Bool) (ms salt : K) : ProbComp Bool :=
-  let (st₃, skI, skR, acc) := view
-  if acc then A.guess st₃ skI skR (some (ms, salt)) else A.guess st₃ skI skR none
+    (view : Option (St₃ × SK × SK × Bool)) (ms salt : K) : ProbComp Bool :=
+  match view with
+  | none => return false
+  | some (st₃, skI, skR, acc) =>
+    if acc then A.guess st₃ skI skR (some (ms, salt)) else A.guess st₃ skI skR none
 
-/-- Computable active-handshake view sampler returning `(st₃, skI, skR, accepted)` for
+/-- Computable active-handshake view sampler returning `some (st₃, skI, skR, accepted)` when
+`init1` succeeds and `none` when `init1` fails on `x • g = 0`, for
 `edhocSigma_exporterInd_adv_le`. -/
 @[expose] def edhocSigmaHandshakeView (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (Madv : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
-    ProbComp (St₃ × SK × SK × Bool) := do
+    ProbComp (Option (St₃ × SK × SK × Bool)) := do
   let (pkI, skI) ← S.sigScheme.keyGen
   let (pkR, skR) ← S.sigScheme.keyGen
   let x ← sampleExp
   let y ← sampleExp
-  let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← Madv.phase1 pkI pkR msg1I
-  let (msg2R, _) ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, st₂) ← Madv.phase2 st₁ msg2R
-  let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (_, st₃) ← Madv.phase3 st₂ (optInit.map Prod.fst)
-  return (st₃, skI, skR, optInit.isSome)
+  match S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => return none
+  | some msg1I =>
+    let (msg1R, st₁) ← Madv.phase1 pkI pkR msg1I
+    let optResp ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← Madv.phase2 st₁ (optResp.map Prod.fst)
+    let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+    let (_, st₃) ← Madv.phase3 st₂ (optInit.map Prod.fst)
+    return some (st₃, skI, skR, optInit.isSome)
 
 /-! ### Explicit Reductions for EDHOC SIGMA-I -/
 
@@ -405,17 +418,22 @@ for `edhocExporterTail_adv_le`. -/
     let (pkI, _) ← ProbOracleComp.sample S.sigScheme.keyGen
     let x ← ProbOracleComp.sample sampleExp
     let y ← ProbOracleComp.sample sampleExp
-    let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-    let (msg1R, st₁) ← ProbOracleComp.sample (M.phase1 pkI pkR msg1I)
+    let msg1Raw : EDHOCMsg1 G CID EAD := ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
+    let (msg1R, st₁) ← ProbOracleComp.sample (M.phase1 pkI pkR msg1Raw)
     let gY := y • S.g
-    let th2R := S.hashTH2 gY msg1R
-    let prk2eR := S.extractDH th2R (y • msg1R.gX)
-    let ctx2R := S.hashCtx2 p.cR p.idCredR th2R p.ead2
-    let mac2R := S.expand prk2eR .mac2 ctx2R
-    let sig2 ← ProbOracleComp.query ⟨.responder, ctx2R, mac2R⟩
-    let (msg2R, _) := S.resp1WithSig y p.cR p.idCredR p.ead2 msg1R sig2
-    let (msg2I, _) ← ProbOracleComp.sample (M.phase2 st₁ msg2R)
-    let th2I := S.hashTH2 msg2I.gY msg1I
+    let gXYR := y • msg1R.gX
+    let optMsg2R ←
+      if x • S.g = 0 ∨ msg1R.gX = 0 ∨ gY = 0 ∨ gXYR = 0 then
+        pure none
+      else do
+        let th2R := S.hashTH2 gY msg1R
+        let prk2eR := S.extractDH th2R gXYR
+        let ctx2R := S.hashCtx2 p.cR p.idCredR th2R p.ead2
+        let mac2R := S.expand prk2eR .mac2 ctx2R
+        let sig2 ← ProbOracleComp.query ⟨.responder, ctx2R, mac2R⟩
+        pure ((S.resp1WithSig y p.cR p.idCredR p.ead2 msg1R sig2).map Prod.fst)
+    let (msg2I, _) ← ProbOracleComp.sample (M.phase2 st₁ optMsg2R)
+    let th2I := S.hashTH2 msg2I.gY msg1Raw
     let prk2eI := S.extractDH th2I (x • msg2I.gY)
     let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
     let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2I pt2I.ead2
@@ -431,34 +449,46 @@ for `edhocExporterTail_adv_le`. -/
     let (pkR, skR) ← ProbOracleComp.sample S.sigScheme.keyGen
     let x ← ProbOracleComp.sample sampleExp
     let y ← ProbOracleComp.sample sampleExp
-    let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-    let (msg1R, st₁) ← ProbOracleComp.sample (M.phase1 pkI pkR msg1I)
-    let (msg2R, stR) ← ProbOracleComp.sample (S.resp1 skR y p.cR p.idCredR p.ead2 msg1R)
-    let (msg2I, st₂) ← ProbOracleComp.sample (M.phase2 st₁ msg2R)
-    let th2I := S.hashTH2 msg2I.gY msg1I
-    let prk2eI := S.extractDH th2I (x • msg2I.gY)
-    let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
-    let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2I pt2I.ead2
-    let mac2I := S.expand prk2eI .mac2 ctx2I
-    let optMsg3I ←
-      if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then do
-        let th3I := S.hashTH3 th2I pt2I
-        let ctx3I := S.hashCtx3 p.idCredI th3I p.ead3
-        let mac3I := S.expand prk2eI .mac3 ctx3I
-        let sig3 ← ProbOracleComp.query ⟨.initiator, ctx3I, mac3I⟩
-        pure ((S.init2WithSig pkR x p.idCredI p.ead3 msg1I msg2I sig3).map Prod.fst)
-      else
-        pure none
-    let (optMsg3R, _) ← ProbOracleComp.sample (M.phase3 st₂ optMsg3I)
-    match optMsg3R with
-    | none => return (⟨.initiator, stR.th3, stR.k3⟩, default)
-    | some msg3R =>
-      match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
-      | none => return (⟨.initiator, stR.th3, stR.k3⟩, default)
-      | some pt3R =>
-        let ctx3R := S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3
-        let mac3R := S.expand stR.prk3e2m .mac3 ctx3R
-        return (⟨.initiator, ctx3R, mac3R⟩, pt3R.sig3)
+    let dummy : EDHOCSignMsg D K × Sig :=
+      (⟨.initiator, S.emptyDigest, S.expand (S.extractDH S.emptyDigest 0) .k3 S.emptyDigest⟩,
+        default)
+    match S.init1 p.method p.suite x p.cI p.ead1 with
+    | none => return dummy
+    | some msg1I =>
+      let (msg1R, st₁) ← ProbOracleComp.sample (M.phase1 pkI pkR msg1I)
+      let optResp ← ProbOracleComp.sample (S.resp1 skR y p.cR p.idCredR p.ead2 msg1R)
+      let (msg2I, st₂) ← ProbOracleComp.sample (M.phase2 st₁ (optResp.map Prod.fst))
+      let optMsg3I ←
+        if msg1I.gX = 0 ∨ msg2I.gY = 0 then
+          pure none
+        else
+          let gXYI := x • msg2I.gY
+          if gXYI = 0 then
+            pure none
+          else
+            let th2I := S.hashTH2 msg2I.gY msg1I
+            let prk2eI := S.extractDH th2I gXYI
+            let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
+            let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2I pt2I.ead2
+            let mac2I := S.expand prk2eI .mac2 ctx2I
+            if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then do
+              let th3I := S.hashTH3 th2I pt2I
+              let ctx3I := S.hashCtx3 p.idCredI th3I p.ead3
+              let mac3I := S.expand prk2eI .mac3 ctx3I
+              let sig3 ← ProbOracleComp.query ⟨.initiator, ctx3I, mac3I⟩
+              pure ((S.init2WithSig pkR x p.idCredI p.ead3 msg1I msg2I sig3).map Prod.fst)
+            else
+              pure none
+      let (optMsg3R, _) ← ProbOracleComp.sample (M.phase3 st₂ optMsg3I)
+      match optResp, optMsg3R with
+      | some (_, stR), some msg3R =>
+        match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
+        | none => return (⟨.initiator, stR.th3, stR.k3⟩, default)
+        | some pt3R =>
+          let ctx3R := S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3
+          let mac3R := S.expand stR.prk3e2m .mac3 ctx3R
+          return (⟨.initiator, ctx3R, mac3R⟩, pt3R.sig3)
+      | _, _ => return dummy
 
 /-- **`context_2` CRHF Collision Finder (`edhocSigmaToMsg2CRHF`)**. -/
 @[expose] def edhocSigmaToMsg2CRHF
@@ -469,15 +499,22 @@ for `edhocExporterTail_adv_le`. -/
   let (pkR, skR) ← S.sigScheme.keyGen
   let x ← sampleExp
   let y ← sampleExp
-  let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← M.phase1 pkI pkR msg1I
-  let (msg2R, _) ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, _) ← M.phase2 st₁ msg2R
-  let th2I := S.hashTH2 msg2I.gY msg1I
-  let prk2eI := S.extractDH th2I (x • msg2I.gY)
-  let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
-  return (⟨msg2I.gY, msg1I, pt2I.cR, pt2I.idCredR, pt2I.ead2⟩,
-    ⟨y • S.g, msg1R, p.cR, p.idCredR, p.ead2⟩)
+  let msg1Raw : EDHOCMsg1 G CID EAD := ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
+  let b2Fallback : EDHOCMsg2Binding G CID Cred EAD := ⟨y • S.g, msg1Raw, p.cR, p.idCredR, p.ead2⟩
+  match S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => return (b2Fallback, b2Fallback)
+  | some msg1I =>
+    let (msg1R, st₁) ← M.phase1 pkI pkR msg1I
+    let optResp ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, _) ← M.phase2 st₁ (optResp.map Prod.fst)
+    match optResp with
+    | none => return (b2Fallback, b2Fallback)
+    | some _ =>
+      let th2I := S.hashTH2 msg2I.gY msg1I
+      let prk2eI := S.extractDH th2I (x • msg2I.gY)
+      let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
+      return (⟨msg2I.gY, msg1I, pt2I.cR, pt2I.idCredR, pt2I.ead2⟩,
+        ⟨y • S.g, msg1R, p.cR, p.idCredR, p.ead2⟩)
 
 /-- **`context_3` CRHF Collision Finder (`edhocSigmaToMsg3CRHF`)**. -/
 @[expose] def edhocSigmaToMsg3CRHF
@@ -488,22 +525,25 @@ for `edhocExporterTail_adv_le`. -/
   let (pkR, skR) ← S.sigScheme.keyGen
   let x ← sampleExp
   let y ← sampleExp
-  let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← M.phase1 pkI pkR msg1I
-  let (msg2R, stR) ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, st₂) ← M.phase2 st₁ msg2R
-  let th2I := S.hashTH2 msg2I.gY msg1I
-  let prk2eI := S.extractDH th2I (x • msg2I.gY)
-  let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
-  let th3I := S.hashTH3 th2I pt2I
-  let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (optMsg3R, _) ← M.phase3 st₂ (optInit.map Prod.fst)
-  match optMsg3R with
-  | none => return (⟨p.idCredI, th3I, p.ead3⟩, ⟨p.idCredI, th3I, p.ead3⟩)
-  | some msg3R =>
-    match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
-    | none => return (⟨p.idCredI, th3I, p.ead3⟩, ⟨p.idCredI, th3I, p.ead3⟩)
-    | some pt3R => return (⟨pt3R.idCredI, stR.th3, pt3R.ead3⟩, ⟨p.idCredI, th3I, p.ead3⟩)
+  let b3Fallback : EDHOCMsg3Binding D Cred EAD := ⟨p.idCredI, S.emptyDigest, p.ead3⟩
+  match S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => return (b3Fallback, b3Fallback)
+  | some msg1I =>
+    let (msg1R, st₁) ← M.phase1 pkI pkR msg1I
+    let optResp ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← M.phase2 st₁ (optResp.map Prod.fst)
+    let th2I := S.hashTH2 msg2I.gY msg1I
+    let prk2eI := S.extractDH th2I (x • msg2I.gY)
+    let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
+    let th3I := S.hashTH3 th2I pt2I
+    let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+    let (optMsg3R, _) ← M.phase3 st₂ (optInit.map Prod.fst)
+    match optResp, optMsg3R with
+    | some (_, stR), some msg3R =>
+      match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
+      | none => return (⟨p.idCredI, th3I, p.ead3⟩, ⟨p.idCredI, th3I, p.ead3⟩)
+      | some pt3R => return (⟨pt3R.idCredI, stR.th3, pt3R.ead3⟩, ⟨p.idCredI, th3I, p.ead3⟩)
+    | _, _ => return (⟨p.idCredI, th3I, p.ead3⟩, ⟨p.idCredI, th3I, p.ead3⟩)
 
 /-- Shared matched-transcript runner for EDHOC SIGMA-I `PRK_out` key-indistinguishability hops. -/
 @[expose] def edhocSigmaMatchedRunner
@@ -511,44 +551,47 @@ for `edhocExporterTail_adv_le`. -/
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃)
     (pkI : PK) (skI : SK) (pkR : PK) (skR : SK) (X Y : G)
     (f : EDHOCLabel × D → K) (optOverride : Option K) : Experiment := do
-  let msg1I : EDHOCMsg1 G CID EAD := ⟨p.method, p.suite, X, p.cI, p.ead1⟩
-  let (msg1R, st₁) ← A.phase1 pkI pkR msg1I
-  if msg1R ≠ msg1I then
+  if X = 0 ∨ Y = 0 then
     return false
   else
-    let th2 := S.hashTH2 Y msg1I
-    let ks2 := f (.keystream2, th2)
-    let ctx2R := S.hashCtx2 p.cR p.idCredR th2 p.ead2
-    let mac2R := f (.mac2, ctx2R)
-    let sig2 ← S.sigScheme.sign skR ⟨.responder, ctx2R, mac2R⟩
-    let pt2R : EDHOCPlaintext2 CID Cred Sig EAD := ⟨p.cR, p.idCredR, sig2, p.ead2⟩
-    let msg2R : EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) := ⟨Y, S.mask2 ks2 pt2R⟩
-    let (msg2I, st₂) ← A.phase2 st₁ msg2R
-    if msg2I.gY ≠ Y then
+    let msg1I : EDHOCMsg1 G CID EAD := ⟨p.method, p.suite, X, p.cI, p.ead1⟩
+    let (msg1R, st₁) ← A.phase1 pkI pkR msg1I
+    if msg1R ≠ msg1I then
       return false
     else
-      let pt2I := S.mask2 ks2 msg2I.ciphertext2
-      let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2
-      let mac2I := f (.mac2, ctx2I)
-      if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then
-        let th3 := S.hashTH3 th2 pt2I
-        let k3 := f (.k3, th3)
-        let iv3 := f (.iv3, th3)
-        let ctx3 := S.hashCtx3 p.idCredI th3 p.ead3
-        let mac3 := f (.mac3, ctx3)
-        let sig3 ← S.sigScheme.sign skI ⟨.initiator, ctx3, mac3⟩
-        let pt3 : EDHOCPlaintext3 Cred Sig EAD := ⟨p.idCredI, sig3, p.ead3⟩
-        let ct3 := S.aead3.encrypt k3 pt3 th3 iv3
-        let (_, st₃) ← A.phase3 st₂ (some ⟨ct3⟩)
-        match optOverride with
-        | some uOut => A.guess st₃ skI skR (some uOut)
-        | none =>
-          let th4 := S.hashTH4 th3 pt3
-          let prkOut := f (.prkOut, th4)
-          A.guess st₃ skI skR (some prkOut)
+      let th2 := S.hashTH2 Y msg1I
+      let ks2 := f (.keystream2, th2)
+      let ctx2R := S.hashCtx2 p.cR p.idCredR th2 p.ead2
+      let mac2R := f (.mac2, ctx2R)
+      let sig2 ← S.sigScheme.sign skR ⟨.responder, ctx2R, mac2R⟩
+      let pt2R : EDHOCPlaintext2 CID Cred Sig EAD := ⟨p.cR, p.idCredR, sig2, p.ead2⟩
+      let msg2R : EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) := ⟨Y, S.mask2 ks2 pt2R⟩
+      let (msg2I, st₂) ← A.phase2 st₁ (some msg2R)
+      if msg2I.gY ≠ Y then
+        return false
       else
-        let (_, st₃) ← A.phase3 st₂ none
-        A.guess st₃ skI skR none
+        let pt2I := S.mask2 ks2 msg2I.ciphertext2
+        let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2
+        let mac2I := f (.mac2, ctx2I)
+        if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then
+          let th3 := S.hashTH3 th2 pt2I
+          let k3 := f (.k3, th3)
+          let iv3 := f (.iv3, th3)
+          let ctx3 := S.hashCtx3 p.idCredI th3 p.ead3
+          let mac3 := f (.mac3, ctx3)
+          let sig3 ← S.sigScheme.sign skI ⟨.initiator, ctx3, mac3⟩
+          let pt3 : EDHOCPlaintext3 Cred Sig EAD := ⟨p.idCredI, sig3, p.ead3⟩
+          let ct3 := S.aead3.encrypt k3 pt3 th3 iv3
+          let (_, st₃) ← A.phase3 st₂ (some ⟨ct3⟩)
+          match optOverride with
+          | some uOut => A.guess st₃ skI skR (some uOut)
+          | none =>
+            let th4 := S.hashTH4 th3 pt3
+            let prkOut := f (.prkOut, th4)
+            A.guess st₃ skI skR (some prkOut)
+        else
+          let (_, st₃) ← A.phase3 st₂ none
+          A.guess st₃ skI skR none
 
 /-- **DDH Reduction (`edhocSigmaToDDH`)** (real-key branch). -/
 @[expose] def edhocSigmaToDDH (p : EDHOCSessionParams CID Cred EAD)
@@ -605,45 +648,48 @@ for `edhocExporterTail_adv_le`. -/
   let y ← ProbOracleComp.sample sampleExp
   let X := x • S.g
   let Y := y • S.g
-  let msg1I : EDHOCMsg1 G CID EAD := ⟨p.method, p.suite, X, p.cI, p.ead1⟩
-  let (msg1R, st₁) ← ProbOracleComp.sample (A.phase1 pkI pkR msg1I)
-  if msg1R ≠ msg1I then
+  if X = 0 ∨ Y = 0 then
     return false
   else
-    let th2 := S.hashTH2 Y msg1I
-    let ks2 ← ProbOracleComp.query (.keystream2, th2)
-    let ctx2R := S.hashCtx2 p.cR p.idCredR th2 p.ead2
-    let mac2R ← ProbOracleComp.query (.mac2, ctx2R)
-    let sig2 ← ProbOracleComp.sample (S.sigScheme.sign skR ⟨.responder, ctx2R, mac2R⟩)
-    let pt2R : EDHOCPlaintext2 CID Cred Sig EAD := ⟨p.cR, p.idCredR, sig2, p.ead2⟩
-    let msg2R : EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) := ⟨Y, S.mask2 ks2 pt2R⟩
-    let (msg2I, st₂) ← ProbOracleComp.sample (A.phase2 st₁ msg2R)
-    if msg2I.gY ≠ Y then
+    let msg1I : EDHOCMsg1 G CID EAD := ⟨p.method, p.suite, X, p.cI, p.ead1⟩
+    let (msg1R, st₁) ← ProbOracleComp.sample (A.phase1 pkI pkR msg1I)
+    if msg1R ≠ msg1I then
       return false
     else
-      let pt2I := S.mask2 ks2 msg2I.ciphertext2
-      let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2
-      let mac2I ← ProbOracleComp.query (.mac2, ctx2I)
-      if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then
-        let th3 := S.hashTH3 th2 pt2I
-        let k3 ← ProbOracleComp.query (.k3, th3)
-        let iv3 ← ProbOracleComp.query (.iv3, th3)
-        let ctx3 := S.hashCtx3 p.idCredI th3 p.ead3
-        let mac3 ← ProbOracleComp.query (.mac3, ctx3)
-        let sig3 ← ProbOracleComp.sample (S.sigScheme.sign skI ⟨.initiator, ctx3, mac3⟩)
-        let pt3 : EDHOCPlaintext3 Cred Sig EAD := ⟨p.idCredI, sig3, p.ead3⟩
-        let ct3 := S.aead3.encrypt k3 pt3 th3 iv3
-        let (_, st₃) ← ProbOracleComp.sample (A.phase3 st₂ (some ⟨ct3⟩))
-        if ideal then
-          let uOut ← ProbOracleComp.sample ($ᵗ K)
-          ProbOracleComp.sample (A.guess st₃ skI skR (some uOut))
-        else
-          let th4 := S.hashTH4 th3 pt3
-          let prkOut ← ProbOracleComp.query (.prkOut, th4)
-          ProbOracleComp.sample (A.guess st₃ skI skR (some prkOut))
+      let th2 := S.hashTH2 Y msg1I
+      let ks2 ← ProbOracleComp.query (.keystream2, th2)
+      let ctx2R := S.hashCtx2 p.cR p.idCredR th2 p.ead2
+      let mac2R ← ProbOracleComp.query (.mac2, ctx2R)
+      let sig2 ← ProbOracleComp.sample (S.sigScheme.sign skR ⟨.responder, ctx2R, mac2R⟩)
+      let pt2R : EDHOCPlaintext2 CID Cred Sig EAD := ⟨p.cR, p.idCredR, sig2, p.ead2⟩
+      let msg2R : EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) := ⟨Y, S.mask2 ks2 pt2R⟩
+      let (msg2I, st₂) ← ProbOracleComp.sample (A.phase2 st₁ (some msg2R))
+      if msg2I.gY ≠ Y then
+        return false
       else
-        let (_, st₃) ← ProbOracleComp.sample (A.phase3 st₂ none)
-        ProbOracleComp.sample (A.guess st₃ skI skR none)
+        let pt2I := S.mask2 ks2 msg2I.ciphertext2
+        let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2
+        let mac2I ← ProbOracleComp.query (.mac2, ctx2I)
+        if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then
+          let th3 := S.hashTH3 th2 pt2I
+          let k3 ← ProbOracleComp.query (.k3, th3)
+          let iv3 ← ProbOracleComp.query (.iv3, th3)
+          let ctx3 := S.hashCtx3 p.idCredI th3 p.ead3
+          let mac3 ← ProbOracleComp.query (.mac3, ctx3)
+          let sig3 ← ProbOracleComp.sample (S.sigScheme.sign skI ⟨.initiator, ctx3, mac3⟩)
+          let pt3 : EDHOCPlaintext3 Cred Sig EAD := ⟨p.idCredI, sig3, p.ead3⟩
+          let ct3 := S.aead3.encrypt k3 pt3 th3 iv3
+          let (_, st₃) ← ProbOracleComp.sample (A.phase3 st₂ (some ⟨ct3⟩))
+          if ideal then
+            let uOut ← ProbOracleComp.sample ($ᵗ K)
+            ProbOracleComp.sample (A.guess st₃ skI skR (some uOut))
+          else
+            let th4 := S.hashTH4 th3 pt3
+            let prkOut ← ProbOracleComp.query (.prkOut, th4)
+            ProbOracleComp.sample (A.guess st₃ skI skR (some prkOut))
+        else
+          let (_, st₃) ← ProbOracleComp.sample (A.phase3 st₂ none)
+          ProbOracleComp.sample (A.guess st₃ skI skR none)
 
 /-- **HKDF-Expand `PRK_2e` PRF Reduction (`edhocSigmaToPRK2ePRF`)** (real `PRK_out` branch). -/
 @[expose] noncomputable def edhocSigmaToPRK2ePRF
@@ -669,7 +715,6 @@ variable {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ : Type} {q : ℕ}
   [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
   [Fintype K] [Nonempty K] [Fintype D] [DecidableEq G] [DecidableEq K] [DecidableEq D]
   [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig]
-  [Inhabited Sig]
   (S : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
 
 private structure FullTrace (G K D CID Cred EAD PK SK Sig CT3 St₃ : Type) where
@@ -680,6 +725,7 @@ private structure FullTrace (G K D CID Cred EAD PK SK Sig CT3 St₃ : Type) wher
   msg1I : EDHOCMsg1 G CID EAD
   msg1R : EDHOCMsg1 G CID EAD
   gYR : G
+  gXY : G
   gYI : G
   pt2I : EDHOCPlaintext2 CID Cred Sig EAD
   ctx2R : D
@@ -689,43 +735,58 @@ private structure FullTrace (G K D CID Cred EAD PK SK Sig CT3 St₃ : Type) wher
   th3I : D
   ctx3I : D
   mac3I : K
-  stR : RespState (q := q) G K D CID Cred EAD
+  optResp : Option (RespState (q := q) G K D CID Cred EAD)
   optInit : Option (EDHOCMsg3 CT3 × EDHOCSession Cred EAD K D)
   optMsg3R : Option (EDHOCMsg3 CT3)
   st₃ : St₃
 
+private def runFullTraceBody (keysI keysR : PK × SK) (x y : ZMod q)
+    (p : EDHOCSessionParams CID Cred EAD)
+    (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
+    ProbComp (Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) := do
+  match S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => return none
+  | some msg1I =>
+    let (msg1R, st₁) ← M.phase1 keysI.1 keysR.1 msg1I
+    let gYR := y • S.g
+    let th2R := S.hashTH2 gYR msg1R
+    let prk2eR := S.extractDH th2R (y • msg1R.gX)
+    let ctx2R := S.hashCtx2 p.cR p.idCredR th2R p.ead2
+    let mac2R := S.expand prk2eR .mac2 ctx2R
+    let optRespPair ← S.resp1 keysR.2 y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← M.phase2 st₁ (optRespPair.map Prod.fst)
+    let th2I := S.hashTH2 msg2I.gY msg1I
+    let prk2eI := S.extractDH th2I (x • msg2I.gY)
+    let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
+    let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2I pt2I.ead2
+    let mac2I := S.expand prk2eI .mac2 ctx2I
+    let th3I := S.hashTH3 th2I pt2I
+    let ctx3I := S.hashCtx3 p.idCredI th3I p.ead3
+    let mac3I := S.expand prk2eI .mac3 ctx3I
+    let optInit ← S.init2 keysR.1 keysI.2 x p.idCredI p.ead3 msg1I msg2I
+    let (optMsg3R, st₃) ← M.phase3 st₂ (optInit.map Prod.fst)
+    return some ⟨keysI.1, keysI.2, keysR.1, keysR.2, msg1I, msg1R, gYR, (x * y) • S.g, msg2I.gY,
+      pt2I, ctx2R, mac2R, ctx2I, mac2I, th3I, ctx3I, mac3I, optRespPair.map Prod.snd, optInit,
+      optMsg3R, st₃⟩
+
+private def runFullTraceAt (x y : ZMod q) (p : EDHOCSessionParams CID Cred EAD)
+    (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
+    ProbComp (Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) := do
+  let keysI ← S.sigScheme.keyGen
+  let keysR ← S.sigScheme.keyGen
+  S.runFullTraceBody keysI keysR x y p M
+
 private def runFullTrace (sampleExp : ProbComp (ZMod q)) (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
-    ProbComp (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) := do
-  let (pkI, skI) ← S.sigScheme.keyGen
-  let (pkR, skR) ← S.sigScheme.keyGen
+    ProbComp (Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) := do
+  let keysI ← S.sigScheme.keyGen
+  let keysR ← S.sigScheme.keyGen
   let x ← sampleExp
   let y ← sampleExp
-  let msg1I := S.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← M.phase1 pkI pkR msg1I
-  let gYR := y • S.g
-  let th2R := S.hashTH2 gYR msg1R
-  let prk2eR := S.extractDH th2R (y • msg1R.gX)
-  let ctx2R := S.hashCtx2 p.cR p.idCredR th2R p.ead2
-  let mac2R := S.expand prk2eR .mac2 ctx2R
-  let sig2 ← S.sigScheme.sign skR ⟨.responder, ctx2R, mac2R⟩
-  let (msg2R, stR) := S.resp1WithSig y p.cR p.idCredR p.ead2 msg1R sig2
-  let (msg2I, st₂) ← M.phase2 st₁ msg2R
-  let th2I := S.hashTH2 msg2I.gY msg1I
-  let prk2eI := S.extractDH th2I (x • msg2I.gY)
-  let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) msg2I.ciphertext2
-  let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2I pt2I.ead2
-  let mac2I := S.expand prk2eI .mac2 ctx2I
-  let th3I := S.hashTH3 th2I pt2I
-  let ctx3I := S.hashCtx3 p.idCredI th3I p.ead3
-  let mac3I := S.expand prk2eI .mac3 ctx3I
-  let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (optMsg3R, st₃) ← M.phase3 st₂ (optInit.map Prod.fst)
-  return ⟨pkI, skI, pkR, skR, msg1I, msg1R, gYR, msg2I.gY, pt2I, ctx2R, mac2R, ctx2I, mac2I,
-    th3I, ctx3I, mac3I, stR, optInit, optMsg3R, st₃⟩
+  S.runFullTraceBody keysI keysR x y p M
 
-omit [Fintype K] [Nonempty K] [Fintype D] [DecidableEq G] [DecidableEq K] [DecidableEq D]
-  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] [Inhabited Sig] in
+omit [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq D]
+  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
 private theorem closeTo_runFullTrace (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (p : EDHOCSessionParams CID Cred EAD)
@@ -737,77 +798,111 @@ private theorem closeTo_runFullTrace (sampleExp : ProbComp (ZMod q)) {δ : ℝ�
   simpa only [two_mul, ENNReal.coe_add] using hExp.bind fun _ _ => hExp.bind_left _
 
 private def traceRespForged
-    (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Bool :=
-  S.sigScheme.verify tr.pkR ⟨.responder, tr.ctx2I, tr.mac2I⟩ tr.pt2I.sig2 &&
-    decide (⟨.responder, tr.ctx2I, tr.mac2I⟩ ≠
-      (⟨.responder, tr.ctx2R, tr.mac2R⟩ : EDHOCSignMsg D K))
+    (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Bool :=
+  match optTr with
+  | none => false
+  | some tr =>
+    S.sigScheme.verify tr.pkR ⟨.responder, tr.ctx2I, tr.mac2I⟩ tr.pt2I.sig2 &&
+      (match tr.optResp with
+      | none => true
+      | some _ =>
+        decide (⟨.responder, tr.ctx2I, tr.mac2I⟩ ≠
+          (⟨.responder, tr.ctx2R, tr.mac2R⟩ : EDHOCSignMsg D K)))
 
 private def traceMsg2Coll (p : EDHOCSessionParams CID Cred EAD)
-    (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Bool :=
-  let b2I : EDHOCMsg2Binding G CID Cred EAD :=
-    ⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩
-  let b2R : EDHOCMsg2Binding G CID Cred EAD :=
-    ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩
-  decide (b2I ≠ b2R ∧ S.msg2BindingHash b2I = S.msg2BindingHash b2R)
+    (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Bool :=
+  match optTr with
+  | none => false
+  | some tr =>
+    match tr.optResp with
+    | none => false
+    | some _ =>
+      let b2I : EDHOCMsg2Binding G CID Cred EAD :=
+        ⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩
+      let b2R : EDHOCMsg2Binding G CID Cred EAD :=
+        ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩
+      decide (b2I ≠ b2R ∧ S.msg2BindingHash b2I = S.msg2BindingHash b2R)
 
 private def traceInitForged
-    (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Bool :=
-  match tr.optMsg3R with
+    (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Bool :=
+  match optTr with
   | none => false
-  | some msg3R =>
-    match S.aead3.decrypt tr.stR.k3 msg3R.ciphertext3 tr.stR.th3 tr.stR.iv3 with
-    | none => false
-    | some pt3R =>
-      let ctx3R := S.hashCtx3 pt3R.idCredI tr.stR.th3 pt3R.ead3
-      let mac3R := S.expand tr.stR.prk3e2m .mac3 ctx3R
-      S.sigScheme.verify tr.pkI ⟨.initiator, ctx3R, mac3R⟩ pt3R.sig3 &&
-        (if tr.optInit.isSome then
-          decide (⟨.initiator, ctx3R, mac3R⟩ ≠
-            (⟨.initiator, tr.ctx3I, tr.mac3I⟩ : EDHOCSignMsg D K))
-        else true)
+  | some tr =>
+    match tr.optResp, tr.optMsg3R with
+    | some stR, some msg3R =>
+      match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
+      | none => false
+      | some pt3R =>
+        let ctx3R := S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3
+        let mac3R := S.expand stR.prk3e2m .mac3 ctx3R
+        S.sigScheme.verify tr.pkI ⟨.initiator, ctx3R, mac3R⟩ pt3R.sig3 &&
+          (if tr.optInit.isSome then
+            decide (⟨.initiator, ctx3R, mac3R⟩ ≠
+              (⟨.initiator, tr.ctx3I, tr.mac3I⟩ : EDHOCSignMsg D K))
+          else true)
+    | _, _ => false
 
 private def traceMsg3Coll (p : EDHOCSessionParams CID Cred EAD)
-    (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Bool :=
-  match tr.optMsg3R with
+    (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Bool :=
+  match optTr with
   | none => false
-  | some msg3R =>
-    match S.aead3.decrypt tr.stR.k3 msg3R.ciphertext3 tr.stR.th3 tr.stR.iv3 with
-    | none => false
-    | some pt3R =>
-      let b3R : EDHOCMsg3Binding D Cred EAD := ⟨pt3R.idCredI, tr.stR.th3, pt3R.ead3⟩
-      let b3I : EDHOCMsg3Binding D Cred EAD := ⟨p.idCredI, tr.th3I, p.ead3⟩
-      decide (b3R ≠ b3I ∧ S.msg3BindingHash b3R = S.msg3BindingHash b3I)
+  | some tr =>
+    match tr.optResp, tr.optMsg3R with
+    | some stR, some msg3R =>
+      match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
+      | none => false
+      | some pt3R =>
+        let b3R : EDHOCMsg3Binding D Cred EAD := ⟨pt3R.idCredI, stR.th3, pt3R.ead3⟩
+        let b3I : EDHOCMsg3Binding D Cred EAD := ⟨p.idCredI, tr.th3I, p.ead3⟩
+        decide (b3R ≠ b3I ∧ S.msg3BindingHash b3R = S.msg3BindingHash b3I)
+    | _, _ => false
 
-omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq G] [DecidableEq K] [DecidableEq D]
-  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] [Inhabited Sig] in
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq D]
+  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
 private theorem trace_support_invariants (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃)
     {tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃}
-    (htr : tr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support) :
+    (htr : some tr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support) :
     tr.ctx2I = S.msg2BindingHash ⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩ ∧
     tr.ctx2R = S.msg2BindingHash ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩ ∧
     tr.ctx3I = S.hashCtx3 p.idCredI tr.th3I p.ead3 ∧
-    tr.stR.ead2 = p.ead2 ∧
+    (∀ stR, tr.optResp = some stR →
+      stR.ead2 = p.ead2 ∧ tr.gYR ≠ 0 ∧ (tr.msg1R = tr.msg1I → tr.gXY ≠ 0)) ∧
     (∀ pairI, tr.optInit = some pairI →
       S.sigScheme.verify tr.pkR ⟨.responder, tr.ctx2I, tr.mac2I⟩ tr.pt2I.sig2 = true ∧
       pairI.2.ead2 = tr.pt2I.ead2) := by
-  simp only [runFullTrace, ProbComp.eval_bind, ProbComp.eval_pure,
-    PMF.mem_support_bind_iff, PMF.support_pure, Set.mem_singleton_iff] at htr
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hopt, _, _, rfl⟩ := htr
-  refine ⟨rfl, rfl, rfl, rfl, fun pairI hEq => ?_⟩
-  simp only [init2] at hopt
-  split_ifs at hopt with hv
+  simp only [runFullTrace, runFullTraceBody, ProbComp.eval_bind, PMF.mem_support_bind_iff] at htr
+  obtain ⟨keysI, _, keysR, _, x, _, y, _, htr⟩ := htr
+  simp only [init1] at htr
+  split_ifs at htr with hx
+  · simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff, reduceCtorEq] at htr
   · simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
-      PMF.support_pure, Set.mem_singleton_iff] at hopt
-    obtain ⟨_, _, hRes⟩ := hopt
-    rw [hRes] at hEq
-    simp only [init2WithSig, hv, ↓reduceIte, Option.some.injEq] at hEq
-    cases hEq
-    exact ⟨hv, rfl⟩
-  · simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hopt
-    rw [hopt] at hEq
-    cases hEq
+      PMF.support_pure, Set.mem_singleton_iff, Option.some.injEq] at htr
+    obtain ⟨p1, _, optRespPair, hresp, p2, _, optInit, hopt, p3, _, rfl⟩ := htr
+    refine ⟨rfl, rfl, rfl, fun stR hSt => ?_, fun pairI hEq => ?_⟩
+    · simp only [resp1] at hresp
+      split_ifs at hresp with h1 h2 <;>
+        simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+          PMF.support_pure, Set.mem_singleton_iff] at hresp
+      all_goals try cases hresp ▸ hSt
+      obtain ⟨sig2, _, hEqR⟩ := hresp
+      rw [hEqR] at hSt
+      simp only [resp1WithSig, h1, h2, ↓reduceIte, Option.map_some, Option.some.injEq] at hSt
+      subst hSt
+      refine ⟨rfl, fun hy => h1 (Or.inr hy), fun hm => ?_⟩
+      rw [congrArg EDHOCMsg1.gX hm] at h2
+      simpa only [smul_smul, mul_comm] using h2
+    · simp only [init2] at hopt
+      split_ifs at hopt with h1 h2 hv <;>
+        simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.mem_support_bind_iff,
+          PMF.support_pure, Set.mem_singleton_iff] at hopt
+      all_goals try cases hopt ▸ hEq
+      obtain ⟨_, _, hRes⟩ := hopt
+      rw [hRes] at hEq
+      simp only [init2WithSig, h1, h2, hv, ↓reduceIte, Option.some.injEq] at hEq
+      cases hEq
+      exact ⟨hv, rfl⟩
 
 private lemma pmf_bind_pure_const {α β : Type} (p : PMF α) (f : α → PMF β)
     (g : α → β → Bool) (c : Bool) (h : ∀ a b, g a b = c) :
@@ -818,220 +913,300 @@ private lemma pmf_bind_pure_const {α β : Type} (p : PMF α) (f : α → PMF β
     rw [hg, PMF.bind_const]
   simp_rw [h1, PMF.bind_const]
 
-omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq G] [DecidableEq CID]
-  [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
-private theorem eval_oneTimeEufCma_respForger (sampleExp : ProbComp (ZMod q))
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq D]
+  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
+private lemma eval_runFullTrace_eq_bind_xy (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
-    (S.sigScheme.oneTimeEufCmaExperiment
-      (S.edhocSigmaToRespSigForger sampleExp p M)).succProbability =
-      Game.succProbability ((ProbComp.eval (S.runFullTrace sampleExp p M)).bind fun tr =>
-        PMF.pure (S.traceRespForged tr)) := by
-  simp only [Signature.Scheme.oneTimeEufCmaExperiment, forgeExperiment,
-    edhocSigmaToRespSigForger, runFullTrace, traceRespForged, Experiment.succProbability,
-    ProbOracleComp.runLogWith, ProbOracleComp.eval_runState, ProbOracleComp.logOracle,
-    ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runWith_bind,
-    ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
-    Signer.oneTime_nil, Signer.ofSign_apply, freshMessage, List.nil_append, List.map_cons,
-    List.map_nil, List.mem_singleton, pmf_norm]
-  congr 1
-  rw [PMF.bind_comm]
-  peel_binds keysI keysR x y p1 sig2 p2
-  symm
-  apply pmf_bind_pure_const
-  intro _ _
-  simp only [ne_eq, decide_not]
+    ProbComp.eval (S.runFullTrace sampleExp p M) =
+      (ProbComp.eval sampleExp).bind fun x =>
+        (ProbComp.eval sampleExp).bind fun y =>
+          ProbComp.eval (S.runFullTraceAt x y p M) := by
+  simp only [runFullTrace, runFullTraceAt, ProbComp.eval_bind]
+  let kg := ProbComp.eval S.sigScheme.keyGen
+  let se := ProbComp.eval sampleExp
+  let b kI kR x y := ProbComp.eval (S.runFullTraceBody kI kR x y p M)
+  change (kg.bind fun kI => kg.bind fun kR => se.bind fun x => se.bind fun y => b kI kR x y) = _
+  calc
+    _ = kg.bind fun kI => se.bind fun x => kg.bind fun kR => se.bind fun y => b kI kR x y := by
+          peel_binds kI; exact PMF.bind_comm _ _ _
+    _ = se.bind fun x => kg.bind fun kI => kg.bind fun kR => se.bind fun y => b kI kR x y :=
+          PMF.bind_comm _ _ _
+    _ = se.bind fun x => kg.bind fun kI => se.bind fun y => kg.bind fun kR => b kI kR x y := by
+          peel_binds x kI; exact PMF.bind_comm _ _ _
+    _ = _ := by peel_binds x; exact PMF.bind_comm _ _ _
 
-omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq Sig]
-  [Inhabited Sig] in
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq D]
+  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
+private lemma eval_runFullTrace_bind {α : Type} (sampleExp : ProbComp (ZMod q))
+    (p : EDHOCSessionParams CID Cred EAD)
+    (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃)
+    (k : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) → PMF α)
+    (f : PK × SK → PK × SK → ZMod q → ZMod q → PMF α)
+    (hNone : ∀ keysI keysR x y, S.init1 p.method p.suite x p.cI p.ead1 = none →
+      f keysI keysR x y = k none)
+    (hSome : ∀ keysI keysR x y msg1I, S.init1 p.method p.suite x p.cI p.ead1 = some msg1I →
+      f keysI keysR x y =
+        (ProbComp.eval (M.phase1 keysI.1 keysR.1 msg1I)).bind fun p1 =>
+          (ProbComp.eval (S.resp1 keysR.2 y p.cR p.idCredR p.ead2 p1.1)).bind fun optResp =>
+            (ProbComp.eval (M.phase2 p1.2 (optResp.map Prod.fst))).bind fun p2 =>
+              (ProbComp.eval (S.init2 keysR.1 keysI.2 x p.idCredI p.ead3 msg1I p2.1)).bind
+                fun optInit =>
+                  (ProbComp.eval (M.phase3 p2.2 (optInit.map Prod.fst))).bind fun p3 =>
+                    let gYR := y • S.g
+                    let th2R := S.hashTH2 gYR p1.1
+                    let ctx2R := S.hashCtx2 p.cR p.idCredR th2R p.ead2
+                    let mac2R := S.expand (S.extractDH th2R (y • p1.1.gX)) .mac2 ctx2R
+                    let th2I := S.hashTH2 p2.1.gY msg1I
+                    let prk2eI := S.extractDH th2I (x • p2.1.gY)
+                    let pt2I := S.mask2 (S.expand prk2eI .keystream2 th2I) p2.1.ciphertext2
+                    let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2I pt2I.ead2
+                    let th3I := S.hashTH3 th2I pt2I
+                    let ctx3I := S.hashCtx3 p.idCredI th3I p.ead3
+                    k (some ⟨keysI.1, keysI.2, keysR.1, keysR.2, msg1I, p1.1, gYR, (x * y) • S.g,
+                      p2.1.gY, pt2I, ctx2R, mac2R, ctx2I, S.expand prk2eI .mac2 ctx2I,
+                      th3I, ctx3I, S.expand prk2eI .mac3 ctx3I, optResp.map Prod.snd,
+                      optInit, p3.1, p3.2⟩)) :
+    ((ProbComp.eval S.sigScheme.keyGen).bind fun keysI =>
+      (ProbComp.eval S.sigScheme.keyGen).bind fun keysR =>
+        (ProbComp.eval sampleExp).bind fun x =>
+          (ProbComp.eval sampleExp).bind fun y => f keysI keysR x y) =
+    (ProbComp.eval (S.runFullTrace sampleExp p M)).bind k := by
+  simp only [runFullTrace, runFullTraceBody, ProbComp.eval_bind, pmf_norm]
+  peel_binds keysI keysR x y
+  cases h : S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => simpa only [ProbComp.eval_pure, pmf_norm] using hNone keysI keysR x y h
+  | some msg1I =>
+    simpa only [ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm] using
+      hSome keysI keysR x y msg1I h
+
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq CID]
+  [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
+private theorem succProb_traceRespForged_le [Inhabited Sig] (sampleExp : ProbComp (ZMod q))
+    (p : EDHOCSessionParams CID Cred EAD)
+    (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
+    Game.succProbability ((ProbComp.eval (S.runFullTrace sampleExp p M)).bind fun tr =>
+      PMF.pure (S.traceRespForged tr)) ≤
+    (S.sigScheme.oneTimeEufCmaExperiment
+      (S.edhocSigmaToRespSigForger sampleExp p M)).succProbability := by
+  simp only [Signature.Scheme.oneTimeEufCmaExperiment, forgeExperiment,
+    edhocSigmaToRespSigForger, runFullTrace, runFullTraceBody, init1, resp1, traceRespForged,
+    Experiment.succProbability, ProbOracleComp.runLogWith, ProbOracleComp.eval_runState,
+    ProbOracleComp.logOracle, ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runWith_bind,
+    ProbOracleComp.runWith_sample, pmf_norm]
+  rw [PMF.bind_comm (ProbComp.eval S.sigScheme.keyGen)]
+  refine Game.succProbability_bind_mono_on_support _ fun keysR _ =>
+    Game.succProbability_bind_mono_on_support _ fun keysI _ =>
+    Game.succProbability_bind_mono_on_support _ fun x _ =>
+    Game.succProbability_bind_mono_on_support _ fun y _ => ?_
+  by_cases hx : x • S.g = 0
+  · simp [hx, Game.succProbability]
+  · simp only [hx, ↓reduceIte, false_or, ProbComp.eval_bind, pmf_norm]
+    refine Game.succProbability_bind_mono_on_support _ fun ⟨msg1R, st₁⟩ _ => ?_
+    by_cases h1 : msg1R.gX = 0 ∨ y • S.g = 0
+    · simp only [h1, h1.imp_right Or.inl, ↓reduceIte, ProbComp.eval_pure,
+        ProbOracleComp.runWith_pure, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+        Option.map_none, freshMessage, List.map_nil, List.not_mem_nil, not_false_eq_true,
+        decide_true, pmf_norm, PMF.bind_const]
+      exact le_rfl
+    · by_cases h2 : y • msg1R.gX = 0
+      · simp only [h1, h2, or_true, ↓reduceIte, ProbComp.eval_pure, ProbOracleComp.runWith_pure,
+          ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, Option.map_none,
+          freshMessage, List.map_nil, List.not_mem_nil, not_false_eq_true, decide_true, pmf_norm,
+          PMF.bind_const]
+        exact le_rfl
+      · obtain ⟨h1a, h1b⟩ := not_or.mp h1
+        simp only [h1a, h1b, h2, or_self, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure,
+          ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query,
+          ProbOracleComp.runWith_pure, Signer.oneTime_nil, Signer.ofSign_apply, freshMessage,
+          List.nil_append, List.map_cons, List.map_nil, List.mem_singleton, resp1WithSig,
+          Option.map_some, pmf_norm, PMF.bind_const, ne_eq, decide_not]
+        exact le_rfl
+
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq Sig] in
 private theorem eval_msg2CRHF (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
     crhfCollisionProb S.msg2BindingHash (S.edhocSigmaToMsg2CRHF sampleExp p M) =
       Game.succProbability ((ProbComp.eval (S.runFullTrace sampleExp p M)).bind fun tr =>
         PMF.pure (S.traceMsg2Coll p tr)) := by
-  simp only [crhfCollisionProb, edhocSigmaToMsg2CRHF, runFullTrace, resp1, traceMsg2Coll,
-    Experiment.succProbability, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
-  congr 1
-  peel_binds keysI keysR x y p1 sig2 p2
-  symm
-  apply pmf_bind_pure_const
-  intro _ _
-  rfl
+  simp only [crhfCollisionProb, edhocSigmaToMsg2CRHF, Experiment.succProbability,
+    ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+  refine congrArg Game.succProbability (S.eval_runFullTrace_bind sampleExp p M _ _
+    (fun _ _ _ _ h => by simp [h, traceMsg2Coll]) fun _ _ _ _ _ h => ?_)
+  simp only [h, ProbComp.eval_bind, pmf_norm]
+  peel_binds p1 optResp p2
+  cases optResp with
+  | none => simp [traceMsg2Coll, PMF.bind_const]
+  | some _ =>
+    simp only [Option.map_some, traceMsg2Coll, ProbComp.eval_pure, pmf_norm]
+    exact (pmf_bind_pure_const _ _ _ _ fun _ _ => rfl).symm
 
-omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq G] [DecidableEq K]
-  [DecidableEq CID] [DecidableEq Sig] [Inhabited Sig] in
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K]
+  [DecidableEq CID] [DecidableEq Sig] in
 private theorem eval_msg3CRHF (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
     crhfCollisionProb S.msg3BindingHash (S.edhocSigmaToMsg3CRHF sampleExp p M) =
       Game.succProbability ((ProbComp.eval (S.runFullTrace sampleExp p M)).bind fun tr =>
         PMF.pure (S.traceMsg3Coll p tr)) := by
-  simp only [crhfCollisionProb, edhocSigmaToMsg3CRHF, runFullTrace, resp1, traceMsg3Coll,
-    Experiment.succProbability, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
-  congr 1
-  peel_binds keysI keysR x y p1 sig2 p2 optInit p3
-  cases p3.1 with
-  | none =>
-    simp only [ProbComp.eval_pure, pmf_norm, ne_eq, not_true_eq_false, false_and, decide_false]
-  | some m3 =>
-    cases hDec : S.aead3.decrypt (S.resp1WithSig y p.cR p.idCredR p.ead2 p1.1 sig2).2.k3
-        m3.ciphertext3 (S.resp1WithSig y p.cR p.idCredR p.ead2 p1.1 sig2).2.th3
-        (S.resp1WithSig y p.cR p.idCredR p.ead2 p1.1 sig2).2.iv3 with
-    | none =>
-      simp only [hDec, ProbComp.eval_pure, pmf_norm, ne_eq, not_true_eq_false, false_and,
-        decide_false]
-    | some pt3R =>
-      simp only [hDec, ProbComp.eval_pure, pmf_norm]
+  simp only [crhfCollisionProb, edhocSigmaToMsg3CRHF, Experiment.succProbability,
+    ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+  refine congrArg Game.succProbability (S.eval_runFullTrace_bind sampleExp p M _ _
+    (fun _ _ _ _ h => by simp [h, traceMsg3Coll]) fun _ _ _ _ _ h => ?_)
+  simp only [h, ProbComp.eval_bind, pmf_norm]
+  peel_binds p1 optResp p2 optInit p3
+  rcases optResp with _ | rp <;> rcases p3 with ⟨_ | m3, _⟩ <;>
+    simp only [Option.map_none, Option.map_some, traceMsg3Coll, ProbComp.eval_pure, pmf_norm,
+      ne_eq, not_true_eq_false, false_and, decide_false]
+  cases S.aead3.decrypt rp.2.k3 m3.ciphertext3 rp.2.th3 rp.2.iv3 <;>
+    simp only [ProbComp.eval_pure, pmf_norm, not_true_eq_false, false_and, decide_false]
 
-omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq G] [DecidableEq CID]
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq CID]
   [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
-private theorem succProb_traceInitForged_le (sampleExp : ProbComp (ZMod q))
+private theorem succProb_traceInitForged_le [Inhabited Sig] (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
     Game.succProbability ((ProbComp.eval (S.runFullTrace sampleExp p M)).bind fun tr =>
       PMF.pure (S.traceInitForged tr)) ≤
     (S.sigScheme.oneTimeEufCmaExperiment
       (S.edhocSigmaToInitSigForger sampleExp p M)).succProbability := by
-  have hStep (pkI : PK) (stR : RespState (q := q) G K D CID Cred EAD)
-      (optM3 : Option (EDHOCMsg3 CT3)) (log : List (EDHOCSignMsg D K × Sig))
-      (o : EDHOCSignMsg D K → List (EDHOCSignMsg D K × Sig) →
-        PMF (Sig × List (EDHOCSignMsg D K × Sig)))
-      (predL : EDHOCSignMsg D K → Bool)
-      (hPred : ∀ m, predL m = decide (m ∉ log.map Prod.fst)) :
-      Game.succProbability (PMF.pure (match optM3 with
-        | none => false
-        | some msg3R => match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
-          | none => false
-          | some pt3R =>
-            let ctx3R := S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3
-            let mac3R := S.expand stR.prk3e2m .mac3 ctx3R
-            S.sigScheme.verify pkI ⟨.initiator, ctx3R, mac3R⟩ pt3R.sig3 &&
-              predL ⟨.initiator, ctx3R, mac3R⟩)) ≤
-      Game.succProbability ((ProbOracleComp.runWith o (match optM3 with
-        | none => pure (⟨.initiator, stR.th3, stR.k3⟩, default)
-        | some msg3R => match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
-          | none => pure (⟨.initiator, stR.th3, stR.k3⟩, default)
-          | some pt3R =>
-            let ctx3R := S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3
-            pure (⟨.initiator, ctx3R, S.expand stR.prk3e2m .mac3 ctx3R⟩, pt3R.sig3)) log).bind
-        fun x => PMF.pure (S.sigScheme.verify pkI x.1.1 x.1.2 &&
-          decide (x.1.1 ∉ x.2.map Prod.fst))) := by
-    cases optM3 with
-    | none => simp [Game.succProbability]
-    | some msg3R =>
-      dsimp only
-      cases S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
-      | none => simp [Game.succProbability]
-      | some pt3R =>
-        simp only [ProbOracleComp.runWith_pure, pmf_norm, hPred]
-        exact le_rfl
   simp only [Signature.Scheme.oneTimeEufCmaExperiment, forgeExperiment,
-    edhocSigmaToInitSigForger, runFullTrace, resp1, init2, traceInitForged,
+    edhocSigmaToInitSigForger, runFullTrace, runFullTraceBody, init2, traceInitForged,
     Experiment.succProbability, ProbOracleComp.runLogWith, ProbOracleComp.eval_runState,
-    ProbOracleComp.logOracle, ProbComp.eval_bind, ProbComp.eval_pure,
-    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, freshMessage, pmf_norm]
+    ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runWith_bind,
+    ProbOracleComp.runWith_sample, freshMessage, pmf_norm]
   refine Game.succProbability_bind_mono_on_support _ fun keysI _ =>
     Game.succProbability_bind_mono_on_support _ fun keysR _ =>
     Game.succProbability_bind_mono_on_support _ fun x _ =>
-    Game.succProbability_bind_mono_on_support _ fun y _ =>
-    Game.succProbability_bind_mono_on_support _ fun p1 _ =>
-    Game.succProbability_bind_mono_on_support _ fun sig2 _ =>
-    Game.succProbability_bind_mono_on_support _ fun p2 _ => ?_
-  split_ifs with hv
-  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runWith_bind,
+    Game.succProbability_bind_mono_on_support _ fun y _ => ?_
+  cases S.init1 p.method p.suite x p.cI p.ead1 with
+  | none => simp [Game.succProbability]
+  | some msg1I =>
+    simp only [ProbComp.eval_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
+      pmf_norm]
+    refine Game.succProbability_bind_mono_on_support _ fun p1 _ =>
+      Game.succProbability_bind_mono_on_support _ fun optResp _ =>
+      Game.succProbability_bind_mono_on_support _ fun p2 _ => ?_
+    rcases optResp with _ | ⟨m2R, stR⟩
+    · simp [Game.succProbability]
+    have hStep (optM3 : Option (EDHOCMsg3 CT3)) (log : List (EDHOCSignMsg D K × Sig))
+        (o : EDHOCSignMsg D K → List (EDHOCSignMsg D K × Sig) → PMF (Sig × List _))
+        (predL : EDHOCSignMsg D K → Bool) (hPred : ∀ m, predL m = decide (m ∉ log.map Prod.fst)) :
+        Game.succProbability (PMF.pure (match some stR, optM3 with
+          | some stR, some m3 => match S.aead3.decrypt stR.k3 m3.ciphertext3 stR.th3 stR.iv3 with
+            | none => false
+            | some pt3R =>
+              let c := S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3
+              S.sigScheme.verify keysI.1 ⟨.initiator, c, S.expand stR.prk3e2m .mac3 c⟩ pt3R.sig3 &&
+                predL ⟨.initiator, c, S.expand stR.prk3e2m .mac3 c⟩
+          | _, _ => false)) ≤
+        Game.succProbability ((ProbOracleComp.runWith o (match some (m2R, stR), optM3 with
+          | some (_, stR), some msg3R =>
+            match S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
+            | none => pure (⟨.initiator, stR.th3, stR.k3⟩, default)
+            | some pt3R =>
+              let c := S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3
+              pure (⟨.initiator, c, S.expand stR.prk3e2m .mac3 c⟩, pt3R.sig3)
+          | _, _ => pure (⟨.initiator, S.emptyDigest,
+              S.expand (S.extractDH S.emptyDigest 0) .k3 S.emptyDigest⟩, default)) log).bind
+          fun x => PMF.pure (S.sigScheme.verify keysI.1 x.1.1 x.1.2 &&
+            decide (x.1.1 ∉ x.2.map Prod.fst))) := by
+      rcases optM3 with _ | msg3R
+      · simp [Game.succProbability]
+      dsimp only
+      cases S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
+      | none => simp [Game.succProbability]
+      | some pt3R => simpa only [ProbOracleComp.runWith_pure, pmf_norm, hPred] using le_rfl
+    split_ifs with h1 h2 hv
+    all_goals try (
+      simp only [ProbComp.eval_pure, ProbOracleComp.runWith_pure, ProbOracleComp.runWith_bind,
+        ProbOracleComp.runWith_sample, Option.map_none, Option.map_some, Option.isSome_none,
+        Bool.false_eq_true, ↓reduceIte, pmf_norm]
+      exact Game.succProbability_bind_mono_on_support _ fun p3 _ =>
+        hStep p3.1 _ _ (fun _ => true) fun _ => by simp)
+    simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runWith_bind,
       ProbOracleComp.runWith_sample, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
-      Signer.oneTime_nil, Signer.ofSign_apply, List.nil_append, init2WithSig, hv, ↓reduceIte,
-      Option.isSome_some, pmf_norm]
-    refine Game.succProbability_bind_mono_on_support _ fun sig3 _ =>
+      ProbOracleComp.logOracle, Signer.oneTime_nil, Signer.ofSign_apply, List.nil_append,
+      init2WithSig, h1, h2, hv, ↓reduceIte, Option.map_some, Option.isSome_some, pmf_norm]
+    exact Game.succProbability_bind_mono_on_support _ fun sig3 _ =>
       Game.succProbability_bind_mono_on_support _ fun p3 _ =>
-        hStep keysI.1 (S.resp1WithSig y p.cR p.idCredR p.ead2 p1.1 sig2).2 p3.1 _ _
-          (fun m => decide (m ≠ _)) fun m => by
-            simp only [List.map_cons, List.map_nil, List.mem_singleton, ne_eq]
-  · simp only [ProbComp.eval_pure, ProbOracleComp.runWith_pure, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_sample, Option.map_none, Option.isSome_none, Bool.false_eq_true,
-      ↓reduceIte, pmf_norm]
-    refine Game.succProbability_bind_mono_on_support _ fun p3 _ =>
-      hStep keysI.1 (S.resp1WithSig y p.cR p.idCredR p.ead2 p1.1 sig2).2 p3.1 _ _
-        (fun _ => true) fun _ => by
-          simp only [List.map_nil, List.not_mem_nil, not_false_eq_true, decide_true]
+        hStep p3.1 _ _ (fun m => decide (m ≠ _)) fun _ => by simp [ne_eq]
 
-omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq Sig] [Inhabited Sig] in
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq Sig] in
 private theorem trace_msg2_bad_of_ne (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃)
     {tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃}
-    (htr : tr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support)
+    (htr : some tr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support)
+    {stR : RespState (q := q) G K D CID Cred EAD} (hResp : tr.optResp = some stR)
     {pairI : EDHOCMsg3 CT3 × EDHOCSession Cred EAD K D} (hInit : tr.optInit = some pairI)
     (hb2 : (⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩ :
       EDHOCMsg2Binding G CID Cred EAD) ≠ ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩) :
-    (S.traceRespForged tr || S.traceMsg2Coll p tr) = true := by
+    (S.traceRespForged (some tr) || S.traceMsg2Coll p (some tr)) = true := by
   obtain ⟨hCtx2I, hCtx2R, _, _, hInv⟩ := S.trace_support_invariants sampleExp p M htr
   obtain ⟨hVer2, _⟩ := hInv pairI hInit
   by_cases hc2 : S.msg2BindingHash ⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩ =
       S.msg2BindingHash ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩
-  · simp only [traceMsg2Coll, hb2, hc2, ne_eq, not_false_eq_true, and_self, decide_true,
+  · simp only [traceMsg2Coll, hResp, hb2, hc2, ne_eq, not_false_eq_true, and_self, decide_true,
       Bool.or_true]
   · have hMsgNe : (⟨.responder, tr.ctx2I, tr.mac2I⟩ : EDHOCSignMsg D K) ≠
         ⟨.responder, tr.ctx2R, tr.mac2R⟩ := fun hEq =>
       hc2 (by
         rw [← hCtx2I, ← hCtx2R]
         exact congrArg EDHOCSignMsg.contextDigest hEq)
-    simp only [traceRespForged, hVer2, decide_eq_true hMsgNe, Bool.true_and, Bool.true_or]
+    simp only [traceRespForged, hResp, hVer2, decide_eq_true hMsgNe, Bool.true_and, Bool.true_or]
 
-omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq Sig] [Inhabited Sig] in
+omit [NeZero q] [Fintype K] [Nonempty K] [Fintype D] [DecidableEq Sig] in
 private theorem consistency_pointwise (sampleExp : ProbComp (ZMod q))
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃)
     {tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃}
-    (htr : tr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support)
+    (htr : some tr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support)
+    {stR : RespState (q := q) G K D CID Cred EAD}
     {pairI : EDHOCMsg3 CT3 × EDHOCSession Cred EAD K D} {msg3R : EDHOCMsg3 CT3}
     {sessR : EDHOCSession Cred EAD K D}
+    (hOptR : tr.optResp = some stR)
     (hInit : tr.optInit = some pairI) (hM3 : tr.optMsg3R = some msg3R)
-    (hResp : S.resp2 tr.pkI tr.stR msg3R = some sessR)
+    (hResp : S.resp2 tr.pkI stR msg3R = some sessR)
     (hDisagree :
       (⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩ :
         EDHOCMsg2Binding G CID Cred EAD) ≠ ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩ ∨
       sessR.peerIdCred ≠ p.idCredI ∨ sessR.ead3 ≠ p.ead3 ∨ pairI.2.ead2 ≠ sessR.ead2) :
-    (S.traceRespForged tr || S.traceMsg2Coll p tr) = true ∨
-    (S.traceInitForged tr || S.traceMsg3Coll p tr) = true := by
-  obtain ⟨_, _, hCtx3I, hEad2R, hInv⟩ := S.trace_support_invariants sampleExp p M htr
-  obtain ⟨_, hEad2I⟩ := hInv pairI hInit
+    (S.traceRespForged (some tr) || S.traceMsg2Coll p (some tr)) = true ∨
+    (S.traceInitForged (some tr) || S.traceMsg3Coll p (some tr)) = true := by
+  obtain ⟨_, _, hCtx3I, hRespInv, hInv⟩ := S.trace_support_invariants sampleExp p M htr
   let b2I : EDHOCMsg2Binding G CID Cred EAD :=
     ⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩
   let b2R : EDHOCMsg2Binding G CID Cred EAD := ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩
   simp only [resp2] at hResp
-  cases hDec : S.aead3.decrypt tr.stR.k3 msg3R.ciphertext3 tr.stR.th3 tr.stR.iv3 with
+  cases hDec : S.aead3.decrypt stR.k3 msg3R.ciphertext3 stR.th3 stR.iv3 with
   | none => simp [hDec] at hResp
   | some pt3R =>
-    simp only [hDec] at hResp
-    split_ifs at hResp with hv3
-    simp only [Option.some.injEq] at hResp
-    subst hResp
+    simp only [hDec, Option.ite_none_right_eq_some, Option.some.injEq] at hResp
+    obtain ⟨hv3, rfl⟩ := hResp
     by_cases hb2 : b2I = b2R
-    · have hEad2 : pairI.2.ead2 = tr.stR.ead2 := by
-        rw [hEad2I, hEad2R]
-        exact congrArg EDHOCMsg2Binding.ead2 hb2
-      have hb3Ne : (⟨pt3R.idCredI, tr.stR.th3, pt3R.ead3⟩ : EDHOCMsg3Binding D Cred EAD) ≠
+    · have hb3Ne : (⟨pt3R.idCredI, stR.th3, pt3R.ead3⟩ : EDHOCMsg3Binding D Cred EAD) ≠
           ⟨p.idCredI, tr.th3I, p.ead3⟩ := fun hEq => by
         rcases hDisagree with h | h | h | h
         · exact h hb2
         · exact h (congrArg EDHOCMsg3Binding.idCredI hEq)
         · exact h (congrArg EDHOCMsg3Binding.ead3 hEq)
-        · exact h hEad2
+        · exact h ((hInv pairI hInit).2.trans
+            ((congrArg EDHOCMsg2Binding.ead2 hb2).trans (hRespInv stR hOptR).1.symm))
       right
-      by_cases hc3 : S.msg3BindingHash ⟨pt3R.idCredI, tr.stR.th3, pt3R.ead3⟩ =
+      by_cases hc3 : S.msg3BindingHash ⟨pt3R.idCredI, stR.th3, pt3R.ead3⟩ =
           S.msg3BindingHash ⟨p.idCredI, tr.th3I, p.ead3⟩
-      · simp only [traceMsg3Coll, hM3, hDec, hb3Ne, hc3, ne_eq, not_false_eq_true, and_self,
-          decide_true, Bool.or_true]
-      · have hMsgNe : (⟨.initiator, S.hashCtx3 pt3R.idCredI tr.stR.th3 pt3R.ead3,
-            S.expand tr.stR.prk3e2m .mac3 (S.hashCtx3 pt3R.idCredI tr.stR.th3 pt3R.ead3)⟩ :
+      · simp only [traceMsg3Coll, hOptR, hM3, hDec, hb3Ne, hc3, ne_eq, not_false_eq_true,
+          and_self, decide_true, Bool.or_true]
+      · have hMsgNe : (⟨.initiator, S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3,
+            S.expand stR.prk3e2m .mac3 (S.hashCtx3 pt3R.idCredI stR.th3 pt3R.ead3)⟩ :
             EDHOCSignMsg D K) ≠ ⟨.initiator, tr.ctx3I, tr.mac3I⟩ := fun hEq =>
           hc3 (by simpa only [msg3BindingHash, hCtx3I] using
             congrArg EDHOCSignMsg.contextDigest hEq)
-        simp only [traceInitForged, hM3, hDec, hInit, Option.isSome_some, ↓reduceIte,
+        simp only [traceInitForged, hOptR, hM3, hDec, hInit, Option.isSome_some, ↓reduceIte,
           hv3, decide_eq_true hMsgNe, Bool.true_and, Bool.true_or]
-    · exact Or.inl (S.trace_msg2_bad_of_ne sampleExp p M htr hInit hb2)
+    · exact Or.inl (S.trace_msg2_bad_of_ne sampleExp p M htr hOptR hInit hb2)
 
 omit [Fintype K] [Nonempty K] [Fintype D] [DecidableEq Sig] in
 /-- **Active EDHOC SIGMA-I Mutual Authentication & Transcript Consistency Reduction:**
@@ -1039,7 +1214,8 @@ for any active MITM `M` and exponent sampler `sampleExp` within `CloseTo δ` of 
 the probability that honest Initiator and Responder both accept while disagreeing on `message_1`,
 `G_Y`, `C_R`, `ID_CRED_R`, `EAD_2`, `ID_CRED_I`, or `EAD_3` is bounded by responder and initiator
 1-time EUF-CMA plus `context_2` and `context_3` collision resistance (plus `2 * δ`). -/
-theorem edhocSigma_transcriptConsistency_adv_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
+theorem edhocSigma_transcriptConsistency_adv_le [Inhabited Sig]
+    (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (p : EDHOCSessionParams CID Cred EAD)
     (M : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
@@ -1051,57 +1227,53 @@ theorem edhocSigma_transcriptConsistency_adv_le (sampleExp : ProbComp (ZMod q)) 
         (S.edhocSigmaToInitSigForger sampleExp p M)).succProbability +
       crhfCollisionProb S.msg3BindingHash (S.edhocSigmaToMsg3CRHF sampleExp p M) +
       2 * δ := by
-  let winPred (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Bool :=
-    match tr.optInit, tr.optMsg3R with
-    | some (_, sessI), some msg3R =>
-      match S.resp2 tr.pkI tr.stR msg3R with
-      | some sessR =>
-        let b2I : EDHOCMsg2Binding G CID Cred EAD :=
-          ⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩
-        let b2R : EDHOCMsg2Binding G CID Cred EAD :=
-          ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩
-        decide (b2I ≠ b2R ∨ sessR.peerIdCred ≠ p.idCredI ∨
-          sessR.ead3 ≠ p.ead3 ∨ sessI.ead2 ≠ sessR.ead2)
-      | none => false
-    | _, _ => false
+  let winPred (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Bool :=
+    match optTr with
+    | none => false
+    | some tr =>
+      match tr.optResp, tr.optInit, tr.optMsg3R with
+      | some stR, some (_, sessI), some msg3R =>
+        match S.resp2 tr.pkI stR msg3R with
+        | some sessR =>
+          let b2I : EDHOCMsg2Binding G CID Cred EAD :=
+            ⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩
+          let b2R : EDHOCMsg2Binding G CID Cred EAD :=
+            ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩
+          decide (b2I ≠ b2R ∨ sessR.peerIdCred ≠ p.idCredI ∨
+            sessR.ead3 ≠ p.ead3 ∨ sessI.ead2 ≠ sessR.ead2)
+        | none => false
+      | _, _, _ => false
   have hExpEq :
       (S.edhocSigmaConsistencyExperiment p M).succProbability =
         Game.succProbability ((ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p M)).bind fun tr =>
           PMF.pure (winPred tr)) := by
-    simp only [edhocSigmaConsistencyExperiment, runFullTrace, resp1, Experiment.succProbability,
-      ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm, winPred]
-    congr 1
-    peel_binds keysI keysR x y p1 sig2 p2 optInit p3
-    rcases optInit with _ | ⟨_, _⟩
-    · simp only [ProbComp.eval_pure]
-    · cases p3.1 with
-      | none => simp only [ProbComp.eval_pure]
-      | some m3 =>
-        cases hResp : S.resp2 keysI.1 (S.resp1WithSig y p.cR p.idCredR p.ead2 p1.1 sig2).2 m3 <;>
-          simp only [hResp, ProbComp.eval_pure]
-  have hShift :
-      Game.succProbability ((ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p M)).bind fun tr =>
-          PMF.pure (winPred tr)) ≤
-        Game.succProbability ((ProbComp.eval (S.runFullTrace sampleExp p M)).bind fun tr =>
-          PMF.pure (winPred tr)) + 2 * δ :=
-    Game.succProbability_le_add_of_advantage_le <|
-      Game.advantage_bind_le_of_closeTo (S.closeTo_runFullTrace sampleExp hExp p M)
-        (fun tr => PMF.pure (winPred tr))
-  have hPoint : ∀ tr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support,
-      winPred tr = true →
-        (S.traceRespForged tr || S.traceMsg2Coll p tr) = true ∨
-        (S.traceInitForged tr || S.traceMsg3Coll p tr) = true := by
-    intro tr htr hwin
-    rcases hInit : tr.optInit with _ | pairI <;> rcases hM3 : tr.optMsg3R with _ | msg3R
-    · simp [winPred, hInit] at hwin
-    · simp [winPred, hInit] at hwin
-    · simp [winPred, hInit, hM3] at hwin
-    · cases hResp : S.resp2 tr.pkI tr.stR msg3R with
-      | none => simp [winPred, hInit, hM3, hResp] at hwin
+    simp only [edhocSigmaConsistencyExperiment, Experiment.succProbability,
+      ProbComp.eval_bind, pmf_norm]
+    refine congrArg Game.succProbability (S.eval_runFullTrace_bind ($ᵗ ZMod q) p M _ _
+      (fun _ _ _ _ h => by simp [h, winPred]) fun _ _ _ _ _ h => ?_)
+    simp only [h, ProbComp.eval_bind, pmf_norm]
+    peel_binds p1 optResp p2 optInit p3
+    rcases optResp with _ | ⟨_, stR⟩ <;> rcases optInit with _ | ⟨_, _⟩ <;>
+      rcases p3 with ⟨_ | m3, _⟩ <;> simp only [winPred, Option.map_none, Option.map_some,
+        ProbComp.eval_pure]
+    cases S.resp2 _ stR m3 <;> simp only [ProbComp.eval_pure]
+  have hPoint : ∀ optTr ∈ (ProbComp.eval (S.runFullTrace sampleExp p M)).support,
+      winPred optTr = true →
+        (S.traceRespForged optTr || S.traceMsg2Coll p optTr) = true ∨
+        (S.traceInitForged optTr || S.traceMsg3Coll p optTr) = true := by
+    rintro (_ | tr) htr hwin
+    · simp [winPred] at hwin
+    · rcases hOptR : tr.optResp with _ | stR
+      · simp [winPred, hOptR] at hwin
+      rcases hInit : tr.optInit with _ | pairI
+      · simp [winPred, hOptR, hInit] at hwin
+      rcases hM3 : tr.optMsg3R with _ | msg3R
+      · simp [winPred, hOptR, hInit, hM3] at hwin
+      cases hResp : S.resp2 tr.pkI stR msg3R with
+      | none => simp [winPred, hOptR, hInit, hM3, hResp] at hwin
       | some sessR =>
-        simp only [winPred, hInit, hM3, hResp, decide_eq_true_eq] at hwin
-        exact S.consistency_pointwise sampleExp p M htr hInit hM3 hResp hwin
-  have hSplit1 := Game.succProbability_bind_pure_le_add _ hPoint
+        simp only [winPred, hOptR, hInit, hM3, hResp, decide_eq_true_eq] at hwin
+        exact S.consistency_pointwise sampleExp p M htr hOptR hInit hM3 hResp hwin
   have hSplit2 := Game.succProbability_bind_pure_le_add
     (ProbComp.eval (S.runFullTrace sampleExp p M))
     (f := fun tr => S.traceRespForged tr || S.traceMsg2Coll p tr)
@@ -1111,19 +1283,20 @@ theorem edhocSigma_transcriptConsistency_adv_le (sampleExp : ProbComp (ZMod q)) 
     (f := fun tr => S.traceInitForged tr || S.traceMsg3Coll p tr)
     (g₁ := S.traceInitForged) (g₂ := S.traceMsg3Coll p) fun _ _ h => Bool.or_eq_true_iff.mp h
   rw [hExpEq]
-  refine hShift.trans ?_
-  rw [S.eval_oneTimeEufCma_respForger sampleExp p M, S.eval_msg2CRHF sampleExp p M,
-    S.eval_msg3CRHF sampleExp p M]
-  have hInitLe := S.succProb_traceInitForged_le sampleExp p M
+  refine (Game.succProbability_le_add_of_advantage_le <| Game.advantage_bind_le_of_closeTo
+    (S.closeTo_runFullTrace sampleExp hExp p M) fun tr => PMF.pure (winPred tr)).trans ?_
+  rw [S.eval_msg2CRHF sampleExp p M, S.eval_msg3CRHF sampleExp p M]
   refine add_le_add ?_ le_rfl
   calc
-    _ ≤ _ + _ := hSplit1
+    _ ≤ _ + _ := Game.succProbability_bind_pure_le_add _ hPoint
     _ ≤ (_ + _) + (_ + _) := add_le_add hSplit2 hSplit3
-    _ ≤ (_ + _) + (_ + _) := add_le_add le_rfl (add_le_add hInitLe le_rfl)
+    _ ≤ (_ + _) + (_ + _) := add_le_add
+      (add_le_add (S.succProb_traceRespForged_le sampleExp p M) le_rfl)
+      (add_le_add (S.succProb_traceInitForged_le sampleExp p M) le_rfl)
     _ = _ := by ring
 
 omit [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype D] [DecidableEq G] [DecidableEq K]
-  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] [Inhabited Sig] in
+  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
 private lemma eval_edhocSigmaToPRK2ePRFAux_tail (ideal : Bool)
     (p : EDHOCSessionParams CID Cred EAD)
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃)
@@ -1211,7 +1384,7 @@ private lemma eval_edhocSigmaToPRK2ePRFAux_tail (ideal : Bool)
       ProbOracleComp.runWith_sample, PMF.map_bind, pmf_norm,
       show (fun x : Bool => x) = id from rfl, PMF.map_id]
 
-omit [NeZero q] [DecidableEq K] [DecidableEq Cred] [DecidableEq Sig] [Inhabited Sig] in
+omit [NeZero q] [DecidableEq K] [DecidableEq Cred] [DecidableEq Sig] in
 private theorem eval_edhocSigmaToPRK2ePRFAux_ideal
     (sampleExp : ProbComp (ZMod q)) (p : EDHOCSessionParams CID Cred EAD)
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃) :
@@ -1220,61 +1393,51 @@ private theorem eval_edhocSigmaToPRK2ePRFAux_ideal
   rw [PRF.eval_idealExperiment_eq_runWith_memoize, PRF.eval_idealExperiment_eq_runWith_memoize]
   simp only [edhocSigmaToPRK2ePRF, edhocSigmaToPRK2ePRFIdeal, edhocSigmaToPRK2ePRFAux,
     ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample, PMF.map_bind, pmf_norm]
-  peel_binds keysI keysR x y p1
-  by_cases h1 : p1.1 = ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
-  · simp only [h1, ne_eq, not_true_eq_false, ↓reduceIte, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, ProbOracleComp.runWith_sample, memoize, List.lookup,
-      edhocLabel_pair_beq_false (by decide : EDHOCLabel.mac2 ≠ EDHOCLabel.keystream2),
+  peel_binds keysI keysR x y
+  by_cases hxy : x • S.g = 0 ∨ y • S.g = 0
+  · simp only [hxy, ↓reduceIte]
+  · simp only [hxy, ↓reduceIte, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
       PMF.map_bind, pmf_norm]
-    peel_binds ks2 mac2R sig2 p2
-    by_cases h2 : p2.1.gY = y • S.g
-    · simp only [h2, not_true_eq_false, ↓reduceIte]
-      set th2 := S.hashTH2 (y • S.g) ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
-      set pt2I := S.mask2 ks2 p2.1.ciphertext2
-      by_cases hCtx : S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2 =
-            S.hashCtx2 p.cR p.idCredR th2 p.ead2
-      · have hBeqPair :
-            ((EDHOCLabel.mac2, S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2) ==
-             (EDHOCLabel.mac2, S.hashCtx2 p.cR p.idCredR th2 p.ead2)) = true := by
-          rw [hCtx, beq_self_eq_true]
-        simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, memoize,
-          List.lookup, hBeqPair, pmf_norm]
-        have hTbl : ∀ e ∈ [((EDHOCLabel.mac2, S.hashCtx2 p.cR p.idCredR th2 p.ead2), mac2R),
-            ((EDHOCLabel.keystream2, th2), ks2)], e.1.1 = .keystream2 ∨ e.1.1 = .mac2 := by
-          simp only [List.mem_cons, List.not_mem_nil, or_false]
-          rintro _ (rfl | rfl) <;> [exact Or.inr rfl; exact Or.inl rfl]
-        have hF := S.eval_edhocSigmaToPRK2ePRFAux_tail false p A keysI keysR th2 pt2I p2.2
-          _ hTbl mac2R
-        have hT := S.eval_edhocSigmaToPRK2ePRFAux_tail true p A keysI keysR th2 pt2I p2.2
-          _ hTbl mac2R
-        simp only [Bool.false_eq_true, ↓reduceIte] at hF hT
-        exact hF.trans hT.symm
-      · have hNePair :
-            (EDHOCLabel.mac2, S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2) ≠
-            (EDHOCLabel.mac2, S.hashCtx2 p.cR p.idCredR th2 p.ead2) :=
-          fun hEq => hCtx (congrArg Prod.snd hEq)
-        simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, memoize,
-          List.lookup, beq_eq_false_iff_ne.mpr hNePair,
-          edhocLabel_pair_beq_false (by decide : EDHOCLabel.mac2 ≠ EDHOCLabel.keystream2),
-          PMF.map_bind, pmf_norm]
-        refine PMF.bind_congr_on_support _ _ _ fun mac2I _ => ?_
-        have hTbl : ∀ e ∈
-            [((EDHOCLabel.mac2, S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2), mac2I),
-            ((EDHOCLabel.mac2, S.hashCtx2 p.cR p.idCredR th2 p.ead2), mac2R),
-            ((EDHOCLabel.keystream2, th2), ks2)], e.1.1 = .keystream2 ∨ e.1.1 = .mac2 := by
-          simp only [List.mem_cons, List.not_mem_nil, or_false]
-          rintro _ (rfl | rfl | rfl) <;> [exact Or.inr rfl; exact Or.inr rfl; exact Or.inl rfl]
-        have hF := S.eval_edhocSigmaToPRK2ePRFAux_tail false p A keysI keysR th2 pt2I p2.2
-          _ hTbl mac2I
-        have hT := S.eval_edhocSigmaToPRK2ePRFAux_tail true p A keysI keysR th2 pt2I p2.2
-          _ hTbl mac2I
-        simp only [Bool.false_eq_true, ↓reduceIte] at hF hT
-        exact hF.trans hT.symm
-    · simp only [h2, not_false_eq_true, ↓reduceIte]
-  · simp only [h1, ne_eq, not_false_eq_true, ↓reduceIte]
+    peel_binds p1
+    by_cases h1 : p1.1 = ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
+    · simp only [h1, ne_eq, not_true_eq_false, ↓reduceIte, ProbOracleComp.runWith_bind,
+        ProbOracleComp.runWith_query, ProbOracleComp.runWith_sample, memoize, List.lookup,
+        edhocLabel_pair_beq_false (by decide : EDHOCLabel.mac2 ≠ EDHOCLabel.keystream2),
+        PMF.map_bind, pmf_norm]
+      peel_binds ks2 mac2R sig2 p2
+      by_cases h2 : p2.1.gY = y • S.g
+      · simp only [h2, not_true_eq_false, ↓reduceIte]
+        set th2 := S.hashTH2 (y • S.g) ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
+        set pt2I := S.mask2 ks2 p2.1.ciphertext2
+        have hDone (cache : List ((EDHOCLabel × D) × K))
+            (hTbl : ∀ e ∈ cache, e.1.1 = .keystream2 ∨ e.1.1 = .mac2) (mac2I : K) := by
+          have hF := S.eval_edhocSigmaToPRK2ePRFAux_tail false p A keysI keysR th2 pt2I p2.2
+            cache hTbl mac2I
+          have hT := S.eval_edhocSigmaToPRK2ePRFAux_tail true p A keysI keysR th2 pt2I p2.2
+            cache hTbl mac2I
+          simp only [Bool.false_eq_true, ↓reduceIte] at hF hT
+          exact hF.trans hT.symm
+        by_cases hCtx : S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2 =
+              S.hashCtx2 p.cR p.idCredR th2 p.ead2
+        · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, memoize,
+            List.lookup, show ((EDHOCLabel.mac2, S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2) ==
+              (EDHOCLabel.mac2, S.hashCtx2 p.cR p.idCredR th2 p.ead2)) = true by
+              rw [hCtx, beq_self_eq_true], pmf_norm]
+          exact hDone _ (by simp) mac2R
+        · have hNePair :
+              (EDHOCLabel.mac2, S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2) ≠
+              (EDHOCLabel.mac2, S.hashCtx2 p.cR p.idCredR th2 p.ead2) :=
+            fun hEq => hCtx (congrArg Prod.snd hEq)
+          simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, memoize,
+            List.lookup, beq_eq_false_iff_ne.mpr hNePair,
+            edhocLabel_pair_beq_false (by decide : EDHOCLabel.mac2 ≠ EDHOCLabel.keystream2),
+            PMF.map_bind, pmf_norm]
+          exact PMF.bind_congr_on_support _ _ _ fun mac2I _ => hDone _ (by simp) mac2I
+      · simp only [h2, not_false_eq_true, ↓reduceIte]
+    · simp only [h1, ne_eq, not_false_eq_true, ↓reduceIte]
 
-omit [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype D] [DecidableEq K]
-  [DecidableEq D] [DecidableEq Cred] [DecidableEq Sig] [Inhabited Sig] in
+omit [NeZero q] [Module (ZMod q) G] [Fintype D] [DecidableEq K]
+  [DecidableEq D] [DecidableEq Cred] [DecidableEq Sig] in
 private theorem eval_edhocSigmaMatchedRunner_leaf (ideal : Bool)
     (p : EDHOCSessionParams CID Cred EAD)
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃)
@@ -1284,84 +1447,117 @@ private theorem eval_edhocSigmaMatchedRunner_leaf (ideal : Bool)
         ProbComp.eval (S.edhocSigmaMatchedRunner p A pkI skI pkR skR X Y f (some uOut))
     else
       ProbComp.eval (S.edhocSigmaMatchedRunner p A pkI skI pkR skR X Y f none)) =
-    (ProbComp.eval (A.phase1 pkI pkR ⟨p.method, p.suite, X, p.cI, p.ead1⟩)).bind fun p1 =>
-      if p1.1 ≠ ⟨p.method, p.suite, X, p.cI, p.ead1⟩ then PMF.pure false
-      else
-        let th2 := S.hashTH2 Y ⟨p.method, p.suite, X, p.cI, p.ead1⟩
-        let ks2 := f (.keystream2, th2)
-        let ctx2R := S.hashCtx2 p.cR p.idCredR th2 p.ead2
-        let mac2R := f (.mac2, ctx2R)
-        (ProbComp.eval (S.sigScheme.sign skR ⟨.responder, ctx2R, mac2R⟩)).bind fun sig2 =>
-          let pt2R : EDHOCPlaintext2 CID Cred Sig EAD := ⟨p.cR, p.idCredR, sig2, p.ead2⟩
-          let msg2R : EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) := ⟨Y, S.mask2 ks2 pt2R⟩
-          (ProbComp.eval (A.phase2 p1.2 msg2R)).bind fun p2 =>
-            if p2.1.gY ≠ Y then PMF.pure false
-            else
-              let pt2I := S.mask2 ks2 p2.1.ciphertext2
-              let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2
-              let mac2I := f (.mac2, ctx2I)
-              if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then
-                let th3 := S.hashTH3 th2 pt2I
-                let k3 := f (.k3, th3)
-                let iv3 := f (.iv3, th3)
-                let ctx3 := S.hashCtx3 p.idCredI th3 p.ead3
-                let mac3 := f (.mac3, ctx3)
-                (ProbComp.eval (S.sigScheme.sign skI ⟨.initiator, ctx3, mac3⟩)).bind fun sig3 =>
-                  let pt3 : EDHOCPlaintext3 Cred Sig EAD := ⟨p.idCredI, sig3, p.ead3⟩
-                  let ct3 := S.aead3.encrypt k3 pt3 th3 iv3
-                  (ProbComp.eval (A.phase3 p2.2 (some ⟨ct3⟩))).bind fun p3 =>
-                    if ideal then
-                      (PMF.uniformOfFintype K).bind fun uOut =>
-                        ProbComp.eval (A.guess p3.2 skI skR (some uOut))
-                    else
-                      let th4 := S.hashTH4 th3 pt3
-                      let prkOut := f (.prkOut, th4)
-                      ProbComp.eval (A.guess p3.2 skI skR (some prkOut))
+    (if X = 0 ∨ Y = 0 then PMF.pure false
+    else
+      (ProbComp.eval (A.phase1 pkI pkR ⟨p.method, p.suite, X, p.cI, p.ead1⟩)).bind fun p1 =>
+        if p1.1 ≠ ⟨p.method, p.suite, X, p.cI, p.ead1⟩ then PMF.pure false
+        else
+          let th2 := S.hashTH2 Y ⟨p.method, p.suite, X, p.cI, p.ead1⟩
+          let ks2 := f (.keystream2, th2)
+          let ctx2R := S.hashCtx2 p.cR p.idCredR th2 p.ead2
+          let mac2R := f (.mac2, ctx2R)
+          (ProbComp.eval (S.sigScheme.sign skR ⟨.responder, ctx2R, mac2R⟩)).bind fun sig2 =>
+            let pt2R : EDHOCPlaintext2 CID Cred Sig EAD := ⟨p.cR, p.idCredR, sig2, p.ead2⟩
+            let msg2R : EDHOCMsg2 G (EDHOCPlaintext2 CID Cred Sig EAD) := ⟨Y, S.mask2 ks2 pt2R⟩
+            (ProbComp.eval (A.phase2 p1.2 (some msg2R))).bind fun p2 =>
+              if p2.1.gY ≠ Y then PMF.pure false
               else
-                (ProbComp.eval (A.phase3 p2.2 none)).bind fun p3 =>
-                  ProbComp.eval (A.guess p3.2 skI skR none) := by
+                let pt2I := S.mask2 ks2 p2.1.ciphertext2
+                let ctx2I := S.hashCtx2 pt2I.cR pt2I.idCredR th2 pt2I.ead2
+                let mac2I := f (.mac2, ctx2I)
+                if S.sigScheme.verify pkR ⟨.responder, ctx2I, mac2I⟩ pt2I.sig2 then
+                  let th3 := S.hashTH3 th2 pt2I
+                  let k3 := f (.k3, th3)
+                  let iv3 := f (.iv3, th3)
+                  let ctx3 := S.hashCtx3 p.idCredI th3 p.ead3
+                  let mac3 := f (.mac3, ctx3)
+                  (ProbComp.eval (S.sigScheme.sign skI ⟨.initiator, ctx3, mac3⟩)).bind fun sig3 =>
+                    let pt3 : EDHOCPlaintext3 Cred Sig EAD := ⟨p.idCredI, sig3, p.ead3⟩
+                    let ct3 := S.aead3.encrypt k3 pt3 th3 iv3
+                    (ProbComp.eval (A.phase3 p2.2 (some ⟨ct3⟩))).bind fun p3 =>
+                      if ideal then
+                        (PMF.uniformOfFintype K).bind fun uOut =>
+                          ProbComp.eval (A.guess p3.2 skI skR (some uOut))
+                      else
+                        let th4 := S.hashTH4 th3 pt3
+                        let prkOut := f (.prkOut, th4)
+                        ProbComp.eval (A.guess p3.2 skI skR (some prkOut))
+                else
+                  (ProbComp.eval (A.phase3 p2.2 none)).bind fun p3 =>
+                    ProbComp.eval (A.guess p3.2 skI skR none)) := by
   cases ideal
-  · simp only [Bool.false_eq_true, ↓reduceIte, edhocSigmaMatchedRunner, ProbComp.eval_bind]
-    peel_binds p1
+  · simp only [Bool.false_eq_true, ↓reduceIte, edhocSigmaMatchedRunner]
     split_ifs
     · simp only [ProbComp.eval_pure]
     · simp only [ProbComp.eval_bind]
-      peel_binds sig2 p2
+      peel_binds p1
       split_ifs
       · simp only [ProbComp.eval_pure]
       · simp only [ProbComp.eval_bind]
-      · simp only [ProbComp.eval_bind]
+        peel_binds sig2 p2
+        split_ifs
+        · simp only [ProbComp.eval_pure]
+        · simp only [ProbComp.eval_bind]
+        · simp only [ProbComp.eval_bind]
   · symm
-    simp only [↓reduceIte, edhocSigmaMatchedRunner, ProbComp.eval_bind]
-    peel_binds p1
+    simp only [↓reduceIte, edhocSigmaMatchedRunner]
     split_ifs
     · simp only [ProbComp.eval_pure, PMF.bind_const]
-    · peel_binds sig2 p2
+    · simp only [ProbComp.eval_bind]
+      peel_binds p1
       split_ifs
       · simp only [ProbComp.eval_pure, PMF.bind_const]
-      · peel_binds sig3 p3
-        rfl
-      · peel_binds p3
-        simp only [PMF.bind_const]
+      · peel_binds sig2 p2
+        split_ifs
+        · simp only [ProbComp.eval_pure, PMF.bind_const]
+        · peel_binds sig3 p3
+          rfl
+        · peel_binds p3
+          simp only [PMF.bind_const]
 
-omit [Fintype D] [DecidableEq K] [DecidableEq D] [DecidableEq Cred] [DecidableEq Sig]
-  [Inhabited Sig] in
-private theorem eval_matched_eq_ddhReal (ideal : Bool) (p : EDHOCSessionParams CID Cred EAD)
-    (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃) :
-    ((ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p A.toEDHOCSigmaMitm)).bind fun tr =>
-      if decide (tr.msg1R = tr.msg1I ∧ tr.gYI = tr.gYR) then
-        match tr.optInit with
-        | none => ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR none)
-        | some (_, sessI) =>
-          if ideal then
-            (PMF.uniformOfFintype K).bind fun uOut =>
-              ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR (some uOut))
-          else
-            ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR (some sessI.prkOut))
+private noncomputable def edhocSigmaKeyIndCont (ideal : Bool)
+    (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃)
+    (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Game :=
+  match optTr with
+  | none => PMF.pure false
+  | some tr =>
+    match tr.optInit with
+    | none => ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR none)
+    | some (_, sessI) =>
+      if ideal then
+        (PMF.uniformOfFintype K).bind fun uOut =>
+          ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR (some uOut))
+      else ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR (some sessI.prkOut))
+
+private def edhocSigmaKeyIndGood
+    (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Bool :=
+  match optTr with
+  | none => false
+  | some tr => decide (tr.msg1R = tr.msg1I ∧ tr.gYI = tr.gYR ∧ tr.gYR ≠ 0 ∧ tr.gXY ≠ 0)
+
+omit [NeZero q] [Fintype D] [DecidableEq K] [DecidableEq D]
+  [DecidableEq Cred] [DecidableEq Sig] in
+private lemma eval_matched_at_eq_pure_false_of_collapse (ideal : Bool)
+    (p : EDHOCSessionParams CID Cred EAD)
+    (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃)
+    (x y : ZMod q) (hx : x • S.g ≠ 0) (hxy : (x * y) • S.g = 0) :
+    ((ProbComp.eval (S.runFullTraceAt x y p A.toEDHOCSigmaMitm)).bind fun tr =>
+      if edhocSigmaKeyIndGood tr then edhocSigmaKeyIndCont ideal A tr else PMF.pure false) =
+    PMF.pure false := by
+  simp only [runFullTraceAt, runFullTraceBody, init1, hx, ↓reduceIte, ProbComp.eval_bind,
+    ProbComp.eval_pure, pmf_norm, edhocSigmaKeyIndGood, hxy, ne_eq, not_true_eq_false, and_false,
+    decide_false, Bool.false_eq_true, PMF.bind_const]
+
+omit [NeZero q] [Fintype D] [DecidableEq K] [DecidableEq D] [DecidableEq Cred] [DecidableEq Sig] in
+private theorem eval_matched_at_eq_ddhReal (ideal : Bool) (p : EDHOCSessionParams CID Cred EAD)
+    (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃)
+    (x y : ZMod q) (hNoCollapse : ¬ (x • S.g ≠ 0 ∧ y • S.g ≠ 0 ∧ (x * y) • S.g = 0)) :
+    ((ProbComp.eval (S.runFullTraceAt x y p A.toEDHOCSigmaMitm)).bind fun optTr =>
+      if edhocSigmaKeyIndGood optTr then edhocSigmaKeyIndCont ideal A optTr
       else PMF.pure false) =
-    ProbComp.eval (ddhRealExperiment q S.g
-      (if ideal then S.edhocSigmaToDDHIdeal p A else S.edhocSigmaToDDH p A)) := by
-  have hRhs : ∀ x y : ZMod q,
+    ProbComp.eval ((if ideal then S.edhocSigmaToDDHIdeal p A else S.edhocSigmaToDDH p A)
+      (x • S.g) (y • S.g) ((x * y) • S.g)) := by
+  have hRhs :
       ProbComp.eval ((if ideal then S.edhocSigmaToDDHIdeal p A else S.edhocSigmaToDDH p A)
         (x • S.g) (y • S.g) ((x * y) • S.g)) =
       (ProbComp.eval S.sigScheme.keyGen).bind fun keysI =>
@@ -1375,42 +1571,48 @@ private theorem eval_matched_eq_ddhReal (ideal : Bool) (p : EDHOCSessionParams C
                 (x • S.g) (y • S.g) f (some uOut))
           else
             ProbComp.eval (S.edhocSigmaMatchedRunner p A keysI.1 keysI.2 keysR.1 keysR.2
-              (x • S.g) (y • S.g) f none) := fun x y => by
+              (x • S.g) (y • S.g) f none) := by
     cases ideal <;>
       simp only [Bool.false_eq_true, ↓reduceIte, edhocSigmaToDDH, edhocSigmaToDDHIdeal,
         ProbComp.eval_bind, ProbComp.eval_uniform]
-  simp only [runFullTrace, ddhRealExperiment, init1, resp1WithSig, ProbComp.eval_bind,
-    ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm, hRhs]
-  peel_binds keysI keysR x y
+  rw [hRhs]
+  simp only [runFullTraceAt, runFullTraceBody, init1, edhocSigmaKeyIndGood, edhocSigmaKeyIndCont,
+    ProbComp.eval_bind, pmf_norm]
+  peel_binds keysI keysR
   rw [S.eval_edhocSigmaMatchedRunner_leaf ideal p A keysI.1 keysI.2 keysR.1 keysR.2
     (x • S.g) (y • S.g)]
-  peel_binds p1
-  by_cases h1 : p1.1 = ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
-  · have hdhR : y • (x • S.g) = (x * y) • S.g := by rw [smul_smul, mul_comm]
-    simp only [h1, ne_eq, not_true_eq_false, ↓reduceIte, hdhR, pmf_norm]
-    peel_binds sig2 p2
-    by_cases h2 : p2.1.gY = y • S.g
-    · have hdhI : x • (y • S.g) = (x * y) • S.g := by rw [smul_smul]
-      simp only [h2, not_true_eq_false, ↓reduceIte, hdhI, and_self, decide_true, init2]
-      cases ideal
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        split_ifs with hv
-        · simp only [init2WithSig, h2, hdhI, hv, ↓reduceIte, Option.map_some,
-            ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
-        · simp only [ProbComp.eval_pure, pmf_norm, Option.map_none]
-      · simp only [↓reduceIte]
-        split_ifs with hv
-        · simp only [init2WithSig, h2, hdhI, hv, ↓reduceIte, Option.map_some, ProbComp.eval_bind,
-            ProbComp.eval_pure, pmf_norm]
-        · simp only [ProbComp.eval_pure, pmf_norm, Option.map_none]
-    · simp only [h2, not_false_eq_true, ↓reduceIte, and_false, decide_false, Bool.false_eq_true]
+  by_cases hx : x • S.g = 0
+  · simp only [hx, true_or, ↓reduceIte, Bool.false_eq_true, ProbComp.eval_pure, pmf_norm]
+  · by_cases hy : y • S.g = 0
+    · simp only [hx, hy, or_true, ↓reduceIte, ne_eq, not_true_eq_false, false_and, and_false,
+        decide_false, Bool.false_eq_true, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
       simp_rw [PMF.bind_const]
-  · simp only [h1, ne_eq, not_false_eq_true, ↓reduceIte, false_and, decide_false,
-      Bool.false_eq_true]
-    simp_rw [PMF.bind_const]
+    · have hxy : (x * y) • S.g ≠ 0 := fun h => hNoCollapse ⟨hx, hy, h⟩
+      have hdhR : y • (x • S.g) = (x * y) • S.g := by rw [smul_smul, mul_comm]
+      have hdhI : x • (y • S.g) = (x * y) • S.g := by rw [smul_smul]
+      simp only [hx, hy, or_self, ↓reduceIte, ProbComp.eval_bind, pmf_norm]
+      peel_binds p1
+      by_cases h1 : p1.1 = ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
+      · simp only [h1, ne_eq, not_true_eq_false, ↓reduceIte, resp1, resp1WithSig, hx, hy, or_self,
+          hdhR, hxy, Option.map_some, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+        peel_binds sig2 p2
+        by_cases h2 : p2.1.gY = y • S.g
+        · simp only [h2, not_true_eq_false, not_false_eq_true, ↓reduceIte, hx, hy, hxy,
+            and_self, decide_true, init2, or_self, hdhI]
+          cases ideal <;> (
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            split_ifs with hv
+            · simp only [init2WithSig, hx, hy, h2, or_self, hdhI, hxy, hv, ↓reduceIte,
+                Option.map_some, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+            · simp only [ProbComp.eval_pure, Option.map_none, pmf_norm])
+        · simp only [h2, not_false_eq_true, ↓reduceIte, and_false, false_and, decide_false,
+            Bool.false_eq_true]
+          simp_rw [PMF.bind_const]
+      · simp only [h1, ne_eq, not_false_eq_true, ↓reduceIte, false_and, decide_false,
+          Bool.false_eq_true]
+        simp_rw [PMF.bind_const]
 
-omit [Fintype D] [DecidableEq K] [DecidableEq D] [DecidableEq Cred] [DecidableEq Sig]
-  [Inhabited Sig] in
+omit [Fintype D] [DecidableEq K] [DecidableEq D] [DecidableEq Cred] [DecidableEq Sig] in
 private theorem edhocSigma_kdfIdeal_to_prfReal_adv_le (ideal : Bool)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
@@ -1428,16 +1630,13 @@ private theorem edhocSigma_kdfIdeal_to_prfReal_adv_le (ideal : Bool)
         (fun k (q : EDHOCLabel × D) => S.expand k q.1 q.2)
         (S.edhocSigmaToPRK2ePRFAux ideal sampleExp p A))) ≤ 2 * δ := by
   intro src
+  let f (xy : G × G) (k : K) : Game := ProbComp.eval
+    (if ideal then S.edhocSigmaToPRK2eKDFIdeal p A xy k else S.edhocSigmaToPRK2eKDF p A xy k)
   have hEq1 :
-      KeyDerivation.idealOutput src (fun (gX, gY, _) => (gX, gY)) (PMF.uniformOfFintype K)
-        (fun xy k => ProbComp.eval
-          (if ideal then S.edhocSigmaToPRK2eKDFIdeal p A xy k
-           else S.edhocSigmaToPRK2eKDF p A xy k)) =
+      KeyDerivation.idealOutput src (fun (gX, gY, _) => (gX, gY)) (PMF.uniformOfFintype K) f =
       (PMF.uniformOfFintype (ZMod q)).bind fun x =>
         (PMF.uniformOfFintype (ZMod q)).bind fun y =>
-          (PMF.uniformOfFintype K).bind fun k =>
-            ProbComp.eval (if ideal then S.edhocSigmaToPRK2eKDFIdeal p A (x • S.g, y • S.g) k
-              else S.edhocSigmaToPRK2eKDF p A (x • S.g, y • S.g) k) := by
+          (PMF.uniformOfFintype K).bind fun k => f (x • S.g, y • S.g) k := by
     simp only [KeyDerivation.idealOutput, src, pmf_norm, PMF.bind_const]
   have hEq2 :
       ProbComp.eval (PRF.realExperiment
@@ -1445,12 +1644,8 @@ private theorem edhocSigma_kdfIdeal_to_prfReal_adv_le (ideal : Bool)
         (S.edhocSigmaToPRK2ePRFAux ideal sampleExp p A)) =
       (ProbComp.eval sampleExp).bind fun x =>
         (ProbComp.eval sampleExp).bind fun y =>
-          (PMF.uniformOfFintype K).bind fun k =>
-            ProbComp.eval (if ideal then S.edhocSigmaToPRK2eKDFIdeal p A (x • S.g, y • S.g) k
-              else S.edhocSigmaToPRK2eKDF p A (x • S.g, y • S.g) k) := by
-    have hKdf : ∀ (x y : ZMod q) (k : K),
-        ProbComp.eval (if ideal then S.edhocSigmaToPRK2eKDFIdeal p A (x • S.g, y • S.g) k
-          else S.edhocSigmaToPRK2eKDF p A (x • S.g, y • S.g) k) =
+          (PMF.uniformOfFintype K).bind fun k => f (x • S.g, y • S.g) k := by
+    have hKdf (x y : ZMod q) (k : K) : f (x • S.g, y • S.g) k =
         (ProbComp.eval S.sigScheme.keyGen).bind fun keysI =>
           (ProbComp.eval S.sigScheme.keyGen).bind fun keysR =>
             if ideal then
@@ -1459,30 +1654,37 @@ private theorem edhocSigma_kdfIdeal_to_prfReal_adv_le (ideal : Bool)
                   (x • S.g) (y • S.g) (fun (lbl, d) => S.expand k lbl d) (some uOut))
             else
               ProbComp.eval (S.edhocSigmaMatchedRunner p A keysI.1 keysI.2 keysR.1 keysR.2
-                (x • S.g) (y • S.g) (fun (lbl, d) => S.expand k lbl d) none) := fun x y k => by
+                (x • S.g) (y • S.g) (fun (lbl, d) => S.expand k lbl d) none) := by
       cases ideal <;>
-        simp only [Bool.false_eq_true, ↓reduceIte, edhocSigmaToPRK2eKDF, edhocSigmaToPRK2eKDFIdeal,
-          ProbComp.eval_bind, ProbComp.eval_uniform]
+        simp only [f, Bool.false_eq_true, ↓reduceIte, edhocSigmaToPRK2eKDF,
+          edhocSigmaToPRK2eKDFIdeal, ProbComp.eval_bind, ProbComp.eval_uniform]
     simp only [PRF.realExperiment, edhocSigmaToPRK2ePRFAux, ProbComp.eval_bind,
       ProbComp.eval_uniform, ProbOracleComp.run_bind, ProbOracleComp.run_sample, pmf_norm, hKdf]
     peel_binds k keysI keysR x y
     rw [S.eval_edhocSigmaMatchedRunner_leaf ideal p A keysI.1 keysI.2 keysR.1 keysR.2
       (x • S.g) (y • S.g)]
-    peel_binds p1
-    by_cases h1 : p1.1 = ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
-    · simp only [h1, ne_eq, not_true_eq_false, ↓reduceIte, ProbOracleComp.run_bind,
-        ProbOracleComp.run_query, ProbOracleComp.run_sample, ProbComp.eval_bind,
-        ProbComp.eval_pure, pmf_norm]
-      peel_binds sig2 p2
-      by_cases h2 : p2.1.gY = y • S.g
-      · simp only [h2, not_true_eq_false, ↓reduceIte, ProbOracleComp.run_bind,
-          ProbOracleComp.run_query, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
-        split_ifs <;>
-          simp only [ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbOracleComp.run_sample,
-            ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm]
-      · simp only [h2, not_false_eq_true, ↓reduceIte, ProbOracleComp.run_pure, ProbComp.eval_pure]
-    · simp only [h1, ne_eq, not_false_eq_true, ↓reduceIte, ProbOracleComp.run_pure,
-        ProbComp.eval_pure]
+    by_cases hxy : x • S.g = 0 ∨ y • S.g = 0
+    · simp only [hxy, ↓reduceIte, ProbOracleComp.run_pure, ProbComp.eval_pure]
+    · simp only [hxy, ↓reduceIte, ProbOracleComp.run_bind, ProbOracleComp.run_sample,
+        ProbComp.eval_bind, pmf_norm]
+      peel_binds p1
+      by_cases h1 : p1.1 = ⟨p.method, p.suite, x • S.g, p.cI, p.ead1⟩
+      · simp only [h1, ne_eq, not_true_eq_false, ↓reduceIte, ProbOracleComp.run_bind,
+          ProbOracleComp.run_query, ProbOracleComp.run_sample, ProbComp.eval_bind,
+          ProbComp.eval_pure, pmf_norm]
+        peel_binds sig2 p2
+        by_cases h2 : p2.1.gY = y • S.g
+        · simp only [h2, not_true_eq_false, ↓reduceIte, ProbOracleComp.run_bind,
+            ProbOracleComp.run_query, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
+          split_ifs <;>
+            simp only [ProbOracleComp.run_bind, ProbOracleComp.run_query,
+              ProbOracleComp.run_sample, ProbComp.eval_bind, ProbComp.eval_uniform,
+              ProbComp.eval_pure, pmf_norm]
+        · simp only [h2, not_false_eq_true, ↓reduceIte, ProbOracleComp.run_pure, ProbComp.eval_pure]
+      · simp only [h1, ne_eq, not_false_eq_true, ↓reduceIte, ProbOracleComp.run_pure,
+          ProbComp.eval_pure]
+  change Game.advantage
+    (KeyDerivation.idealOutput src (fun (gX, gY, _) => (gX, gY)) (PMF.uniformOfFintype K) f) _ ≤ _
   rw [hEq1, hEq2]
   have hc : CloseTo
       ((PMF.uniformOfFintype (ZMod q)).bind fun x =>
@@ -1493,11 +1695,9 @@ private theorem edhocSigma_kdfIdeal_to_prfReal_adv_le (ideal : Bool)
     simpa only [two_mul, ENNReal.coe_add] using hExp.bind fun _ _ => hExp.map _
   simpa only [pmf_norm] using
     Game.advantage_bind_le_of_closeTo hc
-      (fun xy => (PMF.uniformOfFintype K).bind fun k =>
-        ProbComp.eval (if ideal then S.edhocSigmaToPRK2eKDFIdeal p A (xy.1 • S.g, xy.2 • S.g) k
-          else S.edhocSigmaToPRK2eKDF p A (xy.1 • S.g, xy.2 • S.g) k))
+      (fun xy => (PMF.uniformOfFintype K).bind fun k => f (xy.1 • S.g, xy.2 • S.g) k)
 
-omit [DecidableEq K] [DecidableEq Cred] [DecidableEq Sig] [Inhabited Sig] in
+omit [DecidableEq K] [DecidableEq Cred] [DecidableEq Sig] in
 private theorem edhocSigma_matched_adv_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (p : EDHOCSessionParams CID Cred EAD)
@@ -1582,8 +1782,9 @@ omit [DecidableEq Sig] in
 against any active MITM `A` who tampers with `message_1` through `message_3` and learns BOTH
 long-term signing secret keys `(sk_I, sk_R)` after the handshake, distinguishing the real `PRK_out`
 alone from an independent uniform key `uOut` is bounded by responder 1-time EUF-CMA, `context_2`
-CRHF, DDH, `PRK_2e` KDF, `PRK_2e` Expand PRF, and exponent-sampling closeness `6 * δ`. -/
-theorem edhocSigma_keyInd_adv_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
+CRHF, DDH, `PRK_2e` KDF, `PRK_2e` Expand PRF, zero-divisor DH collapse probability (which vanishes
+in every prime-order group), and exponent-sampling closeness `6 * δ`. -/
+theorem edhocSigma_keyInd_adv_le [Inhabited Sig] (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (p : EDHOCSessionParams CID Cred EAD)
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 K St₁ St₂ St₃) :
@@ -1616,69 +1817,73 @@ theorem edhocSigma_keyInd_adv_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
         (PMF.uniformOfFintype K)
         (fun xy k => ProbComp.eval (S.edhocSigmaToPRK2eKDFIdeal p A xy k)) +
       ddhAdvantage q S.g (S.edhocSigmaToDDHIdeal p A) +
+      Experiment.succProbability (do
+        let x ← $ᵗ ZMod q
+        let y ← $ᵗ ZMod q
+        return decide (x • S.g ≠ 0 ∧ y • S.g ≠ 0 ∧ (x * y) • S.g = 0)) +
       6 * δ := by
-  let cont (ideal : Bool) (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Game :=
-    match tr.optInit with
-    | none => ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR none)
-    | some (_, sessI) =>
-      if ideal then
-        (PMF.uniformOfFintype K).bind fun uOut =>
-          ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR (some uOut))
-      else ProbComp.eval (A.guess tr.st₃ tr.skI tr.skR (some sessI.prkOut))
-  let good (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Bool :=
-    decide (tr.msg1R = tr.msg1I ∧ tr.gYI = tr.gYR)
-  let bad (tr : FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃) : Bool :=
-    S.traceRespForged tr || S.traceMsg2Coll p tr
-  have hExpEq (ideal : Bool) :
-      ProbComp.eval (S.edhocSigmaKeyIndExperiment p A ideal) =
-        (ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p A.toEDHOCSigmaMitm)).bind (cont ideal) := by
-    simp only [edhocSigmaKeyIndExperiment, runFullTrace, resp1, ProbComp.eval_bind,
-      ProbComp.eval_pure, ProbComp.eval_uniform, pmf_norm, cont]
-    peel_binds keysI keysR x y p1 sig2 p2 optInit p3
-    cases optInit with
-    | none => rfl
-    | some _ => cases ideal <;> simp only [Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
-        ProbComp.eval_uniform]
-  have hNone : ∀ tr ∈ (ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p A.toEDHOCSigmaMitm)).support,
-      bad tr = false → good tr = false → tr.optInit = none := by
-    intro tr htr hbad hgood
-    cases hInit : tr.optInit with
-    | none => rfl
-    | some pairI =>
-      have hGoodF : ¬ (tr.msg1R = tr.msg1I ∧ tr.gYI = tr.gYR) := by
-        simpa only [good, decide_eq_false_iff_not] using hgood
-      have hb2Ne : (⟨tr.gYI, tr.msg1I, tr.pt2I.cR, tr.pt2I.idCredR, tr.pt2I.ead2⟩ :
-          EDHOCMsg2Binding G CID Cred EAD) ≠ ⟨tr.gYR, tr.msg1R, p.cR, p.idCredR, p.ead2⟩ :=
-        fun hEq => hGoodF
-          ⟨(congrArg EDHOCMsg2Binding.msg1 hEq).symm, congrArg EDHOCMsg2Binding.gY hEq⟩
-      exact absurd (S.trace_msg2_bad_of_ne ($ᵗ ZMod q) p _ htr hInit hb2Ne) (by simp [bad, hbad])
-  have hBadLe :=
-    (Game.succProbability_le_add_of_advantage_le <|
-      Game.advantage_bind_le_of_closeTo (S.closeTo_runFullTrace sampleExp hExp p A.toEDHOCSigmaMitm)
-        (fun tr => PMF.pure (bad tr))).trans <|
-    add_le_add
-      (Game.succProbability_bind_pure_le_add
-        (ProbComp.eval (S.runFullTrace sampleExp p A.toEDHOCSigmaMitm))
-        (f := bad) (g₁ := S.traceRespForged) (g₂ := S.traceMsg2Coll p)
-        fun _ _ h => Bool.or_eq_true_iff.mp h)
-      le_rfl
-  rw [← S.eval_oneTimeEufCma_respForger sampleExp p _, ← S.eval_msg2CRHF sampleExp p _] at hBadLe
-  have hSplit := Game.advantage_bind_split_bad_on_support
-    (ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p A.toEDHOCSigmaMitm)) bad good
-    (cont false) (cont true) fun tr htr hbad hgood => by simp only [cont, hNone tr htr hbad hgood]
-  have hReal := S.eval_matched_eq_ddhReal false p A
-  have hIdeal := S.eval_matched_eq_ddhReal true p A
-  simp only [Bool.false_eq_true, ↓reduceIte] at hReal hIdeal
-  rw [Experiment.advantage, hExpEq false, hExpEq true]
-  refine hSplit.trans ?_
-  dsimp only [cont, good]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  rw [hReal, hIdeal]
-  exact (add_le_add hBadLe (S.edhocSigma_matched_adv_le sampleExp hExp p A)).trans
-    (le_of_eq (by ring))
+  let bad (optTr : Option (FullTrace (q := q) G K D CID Cred EAD PK SK Sig CT3 St₃)) : Bool :=
+    S.traceRespForged optTr || S.traceMsg2Coll p optTr
+  have hExpEq (ideal : Bool) : ProbComp.eval (S.edhocSigmaKeyIndExperiment p A ideal) =
+      (ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p A.toEDHOCSigmaMitm)).bind
+        (edhocSigmaKeyIndCont ideal A) := by
+    simp only [edhocSigmaKeyIndExperiment, ProbComp.eval_bind, pmf_norm]
+    refine S.eval_runFullTrace_bind ($ᵗ ZMod q) p A.toEDHOCSigmaMitm _ _
+      (fun _ _ _ _ h => by simp [h, edhocSigmaKeyIndCont]) fun _ _ _ _ _ h => ?_
+    simp only [h, ProbComp.eval_bind, pmf_norm]
+    peel_binds p1 optResp p2 optInit p3
+    cases optInit <;> cases ideal <;> simp only [edhocSigmaKeyIndCont, Bool.false_eq_true,
+      ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_uniform]
+  have hNone : ∀ optTr ∈ (ProbComp.eval (S.runFullTrace ($ᵗ ZMod q) p A.toEDHOCSigmaMitm)).support,
+      bad optTr = false → edhocSigmaKeyIndGood optTr = false →
+      edhocSigmaKeyIndCont false A optTr = edhocSigmaKeyIndCont true A optTr := by
+    rintro (_ | tr) htr hbad hgood
+    · rfl
+    · rcases hInit : tr.optInit with _ | pairI
+      · simp only [edhocSigmaKeyIndCont, hInit]
+      · obtain ⟨_, _, _, hRespInv, hInv⟩ := S.trace_support_invariants ($ᵗ ZMod q) p _ htr
+        rcases hOptR : tr.optResp with _ | stR
+        · simp [bad, traceRespForged, hOptR, (hInv pairI hInit).1] at hbad
+        · exact absurd (S.trace_msg2_bad_of_ne ($ᵗ ZMod q) p _ htr hOptR hInit fun hEq =>
+            decide_eq_false_iff_not.mp hgood ⟨(congrArg EDHOCMsg2Binding.msg1 hEq).symm,
+              congrArg EDHOCMsg2Binding.gY hEq, (hRespInv stR hOptR).2.1, (hRespInv stR hOptR).2.2
+                (congrArg EDHOCMsg2Binding.msg1 hEq).symm⟩) (by simp [bad, hbad])
+  have hBadLe := (Game.succProbability_le_add_of_advantage_le <|
+    Game.advantage_bind_le_of_closeTo (S.closeTo_runFullTrace sampleExp hExp p A.toEDHOCSigmaMitm)
+      (fun tr => PMF.pure (bad tr))).trans <| add_le_add ((Game.succProbability_bind_pure_le_add _
+        (g₁ := S.traceRespForged) (g₂ := S.traceMsg2Coll p) fun _ _ h => Bool.or_eq_true_iff.mp h)
+      |>.trans (add_le_add (S.succProb_traceRespForged_le sampleExp p _) le_rfl)) le_rfl
+  rw [← S.eval_msg2CRHF sampleExp p _, Experiment.advantage, hExpEq false, hExpEq true] at *
+  refine (Game.advantage_bind_split_bad_on_support _ bad edhocSigmaKeyIndGood _ _ hNone).trans ?_
+  calc _ ≤ _ + (Experiment.succProbability (do
+          let x ← $ᵗ ZMod q
+          let y ← $ᵗ ZMod q
+          return decide (x • S.g ≠ 0 ∧ y • S.g ≠ 0 ∧ (x * y) • S.g = 0)) +
+        Game.advantage (ProbComp.eval (ddhRealExperiment q S.g (S.edhocSigmaToDDH p A)))
+          (ProbComp.eval (ddhRealExperiment q S.g (S.edhocSigmaToDDHIdeal p A)))) :=
+      add_le_add hBadLe ?_
+    _ ≤ _ := (add_le_add le_rfl (add_le_add le_rfl
+      (S.edhocSigma_matched_adv_le sampleExp hExp p A))).trans (le_of_eq (by ring))
+  let μXY : PMF (ZMod q × ZMod q) :=
+    (PMF.uniformOfFintype (ZMod q)).bind fun x => (PMF.uniformOfFintype (ZMod q)).map (x, ·)
+  have hPair (f : ZMod q → ZMod q → Game) : ((PMF.uniformOfFintype (ZMod q)).bind fun x =>
+      (PMF.uniformOfFintype (ZMod q)).bind (f x)) = μXY.bind fun xy => f xy.1 xy.2 := by
+    simp only [μXY, pmf_norm]
+  simp only [Experiment.succProbability, S.eval_runFullTrace_eq_bind_xy, ddhRealExperiment,
+    ProbComp.eval_bind, ProbComp.eval_uniform, pmf_norm, hPair]
+  refine Game.advantage_bind_le_bad_add μXY _ _ _ _ _ fun ⟨x, y⟩ _ => ?_
+  by_cases hCol : x • S.g ≠ 0 ∧ y • S.g ≠ 0 ∧ (x * y) • S.g = 0
+  · simpa only [S.eval_matched_at_eq_pure_false_of_collapse false p A x y hCol.1 hCol.2.2,
+      S.eval_matched_at_eq_pure_false_of_collapse true p A x y hCol.1 hCol.2.2,
+      decide_eq_true hCol, Game.succProbability, PMF.pure_apply_self, ENNReal.toNNReal_one,
+      sub_self, zero_sub, abs_neg, ← Game.coe_advantage, NNReal.coe_one] using
+      NNReal.coe_le_coe.mpr (Game.advantage_le_one _ _)
+  · simpa only [S.eval_matched_at_eq_ddhReal false p A x y hCol,
+      S.eval_matched_at_eq_ddhReal true p A x y hCol, Bool.false_eq_true, ↓reduceIte,
+      sub_self, abs_zero] using NNReal.coe_nonneg _
 
-omit [Fintype K] [Nonempty K] [Fintype D] [DecidableEq G] [DecidableEq K] [DecidableEq D]
-  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] [Inhabited Sig] in
+omit [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq D]
+  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
 /-- Exponent-sampler `CloseTo` transfer for `edhocSigmaHandshakeView`. -/
 theorem closeTo_edhocSigmaHandshakeView (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
@@ -1690,14 +1895,49 @@ theorem closeTo_edhocSigmaHandshakeView (sampleExp : ProbComp (ZMod q)) {δ : �
   peel_binds keysI keysR
   simpa only [two_mul, ENNReal.coe_add] using hExp.bind fun _ _ => hExp.bind_left _
 
+omit [Fintype K] [Nonempty K] [Fintype D] [DecidableEq K] [DecidableEq D]
+  [DecidableEq CID] [DecidableEq Cred] [DecidableEq EAD] [DecidableEq Sig] in
+private lemma eval_edhocSigmaHandshakeView_bind (p : EDHOCSessionParams CID Cred EAD)
+    (Madv : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃)
+    (k : Option (St₃ × SK × SK × Bool) → Game)
+    (gRej gAcc : St₃ → SK → SK → ProbComp Bool)
+    (hNone : k none = PMF.pure false)
+    (hRej : ∀ st₃ skI skR, k (some (st₃, skI, skR, false)) = ProbComp.eval (gRej st₃ skI skR))
+    (hAcc : ∀ st₃ skI skR, k (some (st₃, skI, skR, true)) = ProbComp.eval (gAcc st₃ skI skR)) :
+    ProbComp.eval (do
+      let (pkI, skI) ← S.sigScheme.keyGen
+      let (pkR, skR) ← S.sigScheme.keyGen
+      let x ← $ᵗ ZMod q
+      let y ← $ᵗ ZMod q
+      match S.init1 p.method p.suite x p.cI p.ead1 with
+      | none => return false
+      | some msg1I =>
+        let (msg1R, st₁) ← Madv.phase1 pkI pkR msg1I
+        let optResp ← S.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+        let (msg2I, st₂) ← Madv.phase2 st₁ (optResp.map Prod.fst)
+        let optInit ← S.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+        let (_, st₃) ← Madv.phase3 st₂ (optInit.map Prod.fst)
+        match optInit with
+        | none => gRej st₃ skI skR
+        | some (_, _) => gAcc st₃ skI skR) =
+    (ProbComp.eval (S.edhocSigmaHandshakeView ($ᵗ ZMod q) p Madv)).bind k := by
+  simp only [edhocSigmaHandshakeView, init1, ProbComp.eval_bind, ProbComp.eval_uniform, pmf_norm]
+  peel_binds keysI keysR x y
+  split_ifs
+  · simp only [ProbComp.eval_pure, pmf_norm, hNone]
+  · simp only [ProbComp.eval_bind, pmf_norm]
+    peel_binds p1 r1 p2 optInit p3
+    cases optInit <;> simp only [Option.isSome_none, Option.isSome_some, pmf_norm, hRej, hAcc]
+
 omit [DecidableEq Sig] in
 /-- **Active Forward-Secret OSCORE Exporter Indistinguishability for RFC 9528 EDHOC SIGMA-I:**
 against any active MITM `A` who learns BOTH `(sk_I, sk_R)` after the handshake, distinguishing the
 exported `(OSCORE Master Secret, OSCORE Master Salt)` from two independent uniform keys (without
 exposing `PRK_out` or `PRK_exporter`) composes `edhocSigma_keyInd_adv_le` on
 `edhocSigmaExporterToKeyInd A` with `edhocExporterTail_adv_le` (using `info := fun _ => ()` on
-`PRK_exporter` KDF, plus `4 * δ` for exponent-sampler transfer). -/
-theorem edhocSigma_exporterInd_adv_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
+`PRK_exporter` KDF, plus zero-divisor DH collapse probability and `4 * δ` for exponent-sampler
+transfer). -/
+theorem edhocSigma_exporterInd_adv_le [Inhabited Sig] (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)
     (p : EDHOCSessionParams CID Cred EAD)
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 (K × K) St₁ St₂ St₃) :
@@ -1732,6 +1972,10 @@ theorem edhocSigma_exporterInd_adv_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ�
         (PMF.uniformOfFintype K)
         (fun xy k => ProbComp.eval (S.edhocSigmaToPRK2eKDFIdeal p B xy k)) +
       ddhAdvantage q S.g (S.edhocSigmaToDDHIdeal p B) +
+      Experiment.succProbability (do
+        let x ← $ᵗ ZMod q
+        let y ← $ᵗ ZMod q
+        return decide (x • S.g ≠ 0 ∧ y • S.g ≠ 0 ∧ (x * y) • S.g = 0)) +
       KeyDerivation.advantage (PMF.uniformOfFintype K) (fun _ => ())
         (fun prkOut => S.expand prkOut .prkExporter S.emptyDigest) (PMF.uniformOfFintype K)
         (fun u prkExp => ProbComp.eval (edhocExporterKDFDist S.exportKey V
@@ -1740,37 +1984,49 @@ theorem edhocSigma_exporterInd_adv_le (sampleExp : ProbComp (ZMod q)) {δ : ℝ�
       10 * δ := by
   intro B V
   let V₀ := ProbComp.eval (S.edhocSigmaHandshakeView ($ᵗ ZMod q) p A.toEDHOCSigmaMitm)
-  let kReal : St₃ × SK × SK × Bool → Game := fun v =>
+  let kReal : Option (St₃ × SK × SK × Bool) → Game := fun v =>
     (PMF.uniformOfFintype K).bind fun prkOut =>
       let prkExp := S.expand prkOut .prkExporter S.emptyDigest
       ProbComp.eval (edhocSigmaExporterPostCont A v
         (S.exportKey prkExp false) (S.exportKey prkExp true))
-  let kIdeal : St₃ × SK × SK × Bool → Game := fun v =>
+  let kIdeal : Option (St₃ × SK × SK × Bool) → Game := fun v =>
     (PMF.uniformOfFintype K).bind fun uMS =>
       (PMF.uniformOfFintype K).bind fun uSalt =>
         ProbComp.eval (edhocSigmaExporterPostCont A v uMS uSalt)
   have hFalse : ProbComp.eval (S.edhocSigmaExporterIndExperiment p A false) =
       ProbComp.eval (S.edhocSigmaKeyIndExperiment p B false) := by
     simp only [edhocSigmaExporterIndExperiment, edhocSigmaKeyIndExperiment, B,
-      edhocSigmaExporterToKeyInd, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind, init2]
-    peel_binds keysI keysR x y p1 r1 p2
-    split_ifs with hv <;> simp only [ProbComp.eval_bind, ProbComp.eval_pure, init2WithSig, hv,
-      ↓reduceIte, Option.map_some, Option.map_none, pmf_norm]
+      edhocSigmaExporterToKeyInd, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind]
+    peel_binds keysI keysR x y
+    cases S.init1 p.method p.suite x p.cI p.ead1 with
+    | none => rfl
+    | some msg1I =>
+      simp only [ProbComp.eval_bind, init2]
+      peel_binds p1 r1 p2
+      split_ifs <;> simp_all only [ProbComp.eval_bind, ProbComp.eval_pure, init2WithSig,
+        ↓reduceIte, Option.map_some, Option.map_none, pmf_norm]
   have hMidEq : ProbComp.eval (S.edhocSigmaKeyIndExperiment p B true) = V₀.bind kReal := by
-    simp only [V₀, edhocSigmaKeyIndExperiment, B, edhocSigmaExporterToKeyInd,
-      edhocSigmaHandshakeView, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_uniform,
-      ProbComp.eval_pure, pmf_norm]
-    peel_binds keysI keysR x y p1 r1 p2 optInit p3
-    cases optInit <;> simp only [kReal, edhocSigmaExporterPostCont, Option.isSome_none,
-      Option.isSome_some, Bool.false_eq_true, ↓reduceIte, PMF.bind_const, ProbComp.eval_bind,
-      ProbComp.eval_uniform]
+    simpa only [V₀, edhocSigmaKeyIndExperiment, B, edhocSigmaExporterToKeyInd, ↓reduceIte] using
+      S.eval_edhocSigmaHandshakeView_bind p A.toEDHOCSigmaMitm kReal
+        (fun st₃ skI skR => A.guess st₃ skI skR none)
+        (fun st₃ skI skR => do
+          let uOut ← $ᵗ K
+          let prkExp := S.expand uOut .prkExporter S.emptyDigest
+          A.guess st₃ skI skR (some (S.exportKey prkExp false, S.exportKey prkExp true)))
+        (by simp [kReal, edhocSigmaExporterPostCont, PMF.bind_const])
+        (fun _ _ _ => by simp [kReal, edhocSigmaExporterPostCont, PMF.bind_const])
+        (fun _ _ _ => by simp [kReal, edhocSigmaExporterPostCont])
   have hIdealEq : ProbComp.eval (S.edhocSigmaExporterIndExperiment p A true) = V₀.bind kIdeal := by
-    simp only [V₀, edhocSigmaExporterIndExperiment, edhocSigmaHandshakeView, ↓reduceIte,
-      ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm]
-    peel_binds keysI keysR x y p1 r1 p2 optInit p3
-    cases optInit <;> simp only [kIdeal, edhocSigmaExporterPostCont, Option.isSome_none,
-      Option.isSome_some, Bool.false_eq_true, ↓reduceIte, PMF.bind_const, ProbComp.eval_bind,
-      ProbComp.eval_uniform]
+    simpa only [V₀, edhocSigmaExporterIndExperiment, ↓reduceIte] using
+      S.eval_edhocSigmaHandshakeView_bind p A.toEDHOCSigmaMitm kIdeal
+        (fun st₃ skI skR => A.guess st₃ skI skR none)
+        (fun st₃ skI skR => do
+          let uMS ← $ᵗ K
+          let uSalt ← $ᵗ K
+          A.guess st₃ skI skR (some (uMS, uSalt)))
+        (by simp [kIdeal, edhocSigmaExporterPostCont, PMF.bind_const])
+        (fun _ _ _ => by simp [kIdeal, edhocSigmaExporterPostCont, PMF.bind_const])
+        (fun _ _ _ => by simp [kIdeal, edhocSigmaExporterPostCont])
   have hClose := S.closeTo_edhocSigmaHandshakeView sampleExp hExp p A.toEDHOCSigmaMitm
   rw [Experiment.advantage, hFalse]
   game_trans [ProbComp.eval (S.edhocSigmaKeyIndExperiment p B true),
@@ -1787,21 +2043,22 @@ end EDHOCSigmaScheme
 
 /-- Computable handshake prefix sampler for stateful EDHOC SIGMA-I composition: executes the active
 EDHOC SIGMA-I handshake with exponent sampler `sampleExp` and MITM `Madv`, returning
-`some (st₃, skI, skR)` when Initiator accepts and `none` when Initiator rejects. -/
+`some (st₃, skI, skR)` when Initiator accepts and `none` when Initiator rejects or aborts. -/
 @[expose] def edhocSigmaHandshakeSample
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ : Type} {q : ℕ}
-    [AddCommGroup G] [Module (ZMod q) G]
+    [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
     (sampleExp : ProbComp (ZMod q)) (p : EDHOCSessionParams CID Cred EAD)
     (Madv : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃) :
     ProbComp (Option (St₃ × SK × SK)) := do
-  let (st₃, skI, skR, acc) ← SE.edhocSigmaHandshakeView sampleExp p Madv
-  return if acc then some (st₃, skI, skR) else none
+  match ← SE.edhocSigmaHandshakeView sampleExp p Madv with
+  | none => return none
+  | some (st₃, skI, skR, acc) => if acc then return some (st₃, skI, skR) else return none
 
 /-- Exponent-sampler `CloseTo` transfer for `edhocSigmaHandshakeSample`. -/
 theorem closeTo_edhocSigmaHandshakeSample
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ : Type} {q : ℕ}
-    [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
+    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
     (sampleExp : ProbComp (ZMod q)) {δ : ℝ≥0}
     (hExp : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp) δ)

@@ -553,9 +553,9 @@ private def groupOSCOREZMod7Scheme :
 
 /-- Honest agreement and correctness witnesses across all three typed protocol schemes. -/
 example :
-    (let msg1 := edhocZMod7Scheme.init1 0 2 3 false false
-     let (msg2, stR) := edhocZMod7Scheme.resp1WithSig 5 false false false msg1 true
-     ∃ msg3 sessI sessR,
+    (∃ msg1 msg2 stR msg3 sessI sessR,
+       edhocZMod7Scheme.init1 0 2 3 false false = some msg1 ∧
+       edhocZMod7Scheme.resp1WithSig 5 false false false msg1 true = some (msg2, stR) ∧
        edhocZMod7Scheme.init2WithSig () 3 false false msg1 msg2 true = some (msg3, sessI) ∧
        edhocZMod7Scheme.resp2 () stR msg3 = some sessR ∧
        sessI.oscoreMasterSecret = sessR.oscoreMasterSecret) ∧
@@ -575,12 +575,12 @@ example :
       (groupOSCOREZMod7Scheme.pairwiseEncrypt false false false false false 3
         ((5 : ZMod 7) • groupOSCOREZMod7Scheme.g) 1 true false) false = some true) := by
   refine ⟨?_, ?_, ?_, ?_⟩
-  · obtain ⟨m3, sI, sR, hI, hR, _, _, _, _, _, _, _, _, _, hMS, _⟩ :=
+  · obtain ⟨m1, m2, stR, m3, sI, sR, h1, h2, hI, hR, _, _, _, _, _, _, _, _, _, hMS, _⟩ :=
       edhocZMod7Scheme.edhocSigma_honest_agreement
         (fun k pt => by cases k <;> cases pt <;> simp [edhocZMod7Scheme])
-        (fun _ _ _ _ => rfl) () () 0 2 3 5 false false false false false false false true true
-        rfl rfl
-    exact ⟨m3, sI, sR, hI, hR, hMS⟩
+        (fun _ _ _ _ => rfl) () () 0 2 3 5 (by decide) false false false false false false false
+        true true rfl rfl
+    exact ⟨m1, m2, stR, m3, sI, sR, h1, h2, hI, hR, hMS⟩
   · obtain ⟨m3, sI, sR, hI, hR, _, _, _, _, _, _, _, _, _, hMS, _⟩ :=
       authKEMToyScheme.authKEMEDHOC_honest_agreement
         toyBoolKEM_correct toyBoolKEM_correct toyBoolKEM_correct
@@ -610,7 +610,7 @@ private def toyEDHOCMitm :
     EDHOCSigmaMitm (ZMod 7) Bool Bool Bool Unit Bool (EDHOCPlaintext3 Bool Bool Bool)
       Unit Unit Unit where
   phase1 _ _ m1 := pure (m1, ())
-  phase2 _ m2 := pure (m2, ())
+  phase2 _ om2 := pure (om2.getD ⟨0, ⟨false, false, false, false⟩⟩, ())
   phase3 _ om3 := pure (om3, ())
 
 /-- Non-constant `PRK_out`-only EDHOC forward-secrecy adversary (`CK = Bool`). -/
@@ -734,6 +734,10 @@ example (w : ℕ) :
         (PMF.uniformOfFintype Bool)
         (fun xy k => ProbComp.eval (S.edhocSigmaToPRK2eKDFIdeal p toyEDHOCFSAdv xy k)) +
       ddhAdvantage 7 S.g (S.edhocSigmaToDDHIdeal p toyEDHOCFSAdv) +
+      Experiment.succProbability (do
+        let x ← $ᵗ ZMod 7
+        let y ← $ᵗ ZMod 7
+        return decide (x • S.g ≠ 0 ∧ y • S.g ≠ 0 ∧ (x * y) • S.g = 0)) +
       6 * ((7 : ℝ≥0) / 2 ^ w)) :=
   ⟨edhocZMod7Scheme.edhocSigma_transcriptConsistency_adv_le (zmod7SampleExp w)
       (closeTo_zmod7SampleExp w) toyEDHOCParams toyEDHOCMitm,
@@ -772,6 +776,10 @@ example (w : ℕ) :
         (PMF.uniformOfFintype Bool)
         (fun xy k => ProbComp.eval (S.edhocSigmaToPRK2eKDFIdeal p B xy k)) +
       ddhAdvantage 7 S.g (S.edhocSigmaToDDHIdeal p B) +
+      Experiment.succProbability (do
+        let x ← $ᵗ ZMod 7
+        let y ← $ᵗ ZMod 7
+        return decide (x • S.g ≠ 0 ∧ y • S.g ≠ 0 ∧ (x * y) • S.g = 0)) +
       KeyDerivation.advantage (PMF.uniformOfFintype Bool) (fun _ => ())
         (fun prkOut => S.expand prkOut .prkExporter S.emptyDigest)
         (PMF.uniformOfFintype Bool)
@@ -1499,27 +1507,99 @@ private theorem bool_deterministic_match_adv_eq_half (f : Bool → Bool) :
     simp only [decide_true, PMF.bind_const]
   rw [hL, bool_uniform_match_dist f]; exact adv_pure_true_uniform_bool
 
-private theorem eval_edhocZMod7_init2_bind_const {α : Type}
-    (S : EDHOCSigmaScheme (ZMod 7) 7 Bool Bool Bool Bool Bool Unit Unit Bool
-      (EDHOCPlaintext3 Bool Bool Bool))
-    (f : Option (EDHOCMsg3 (EDHOCPlaintext3 Bool Bool Bool) ×
-      EDHOCSession Bool Bool Bool Bool) → PMF α)
-    (p : PMF α)
-    (hInit : ∀ x y : ZMod 7, ∃ m3 sessI,
-      S.init2 () () x false false (S.init1 0 2 x false false)
-        (S.resp1WithSig y false false false (S.init1 0 2 x false false) true).1 =
-        pure (some (m3, sessI)) ∧ f (some (m3, sessI)) = p) :
-    (PMF.uniformOfFintype (ZMod 7)).bind (fun x =>
-      (PMF.uniformOfFintype (ZMod 7)).bind fun y =>
-        (ProbComp.eval (S.init2 () () x false false (S.init1 0 2 x false false)
-          (S.resp1WithSig y false false false (S.init1 0 2 x false false) true).1)).bind f) =
-        p := by
-  trans ((PMF.uniformOfFintype (ZMod 7)).bind fun _ =>
-      (PMF.uniformOfFintype (ZMod 7)).bind fun _ => p)
-  · refine congrArg (PMF.bind _) (funext fun x => congrArg (PMF.bind _) (funext fun y => ?_))
-    obtain ⟨m3, sessI, hI, hf⟩ := hInit x y
-    rw [hI, ProbComp.eval_pure, PMF.pure_bind, hf]
-  · simp only [PMF.bind_const]
+private theorem eval_zmod7_nonzero_succProb (f : ZMod 7 → ZMod 7 → Game) (c : ℝ≥0∞)
+    (hZero : ∀ x y : ZMod 7, (x = 0 ∨ y = 0) → f x y = PMF.pure false)
+    (hNZ : ∀ x y : ZMod 7, x ≠ 0 → y ≠ 0 → f x y true = c) :
+    ((PMF.uniformOfFintype (ZMod 7)).bind fun x =>
+      (PMF.uniformOfFintype (ZMod 7)).bind fun y => f x y) true = (36 / 49 : ℝ≥0∞) * c := by
+  have hCard : (Finset.univ.erase (0 : ZMod 7)).card = 6 := by decide
+  have h1 : ∀ x : ZMod 7, ((PMF.uniformOfFintype (ZMod 7)).bind fun y => f x y) true =
+      if x = 0 then 0 else (6 / 7 : ℝ≥0∞) * c := fun x => by
+    rw [PMF.bind_apply]
+    simp only [PMF.uniformOfFintype_apply, ZMod.card, Nat.cast_ofNat, tsum_fintype]
+    by_cases hx : x = 0
+    · simp only [hx, ↓reduceIte]
+      refine Finset.sum_eq_zero fun y _ => ?_
+      rw [hZero 0 y (Or.inl rfl), PMF.pure_apply]
+      simp
+    · simp only [hx, ↓reduceIte, ← Finset.mul_sum]
+      have hSum : (∑ y : ZMod 7, f x y true) = 6 * c := by
+        rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : ZMod 7))]
+        have h0 : f x 0 true = 0 := by
+          rw [hZero x 0 (Or.inr rfl), PMF.pure_apply]
+          simp
+        rw [h0, zero_add, Finset.sum_congr rfl (fun y hy => hNZ x y hx (Finset.ne_of_mem_erase hy)),
+          Finset.sum_const, hCard, nsmul_eq_mul, Nat.cast_ofNat]
+      rw [hSum, ← mul_assoc, div_eq_mul_inv, mul_comm (6 : ℝ≥0∞)]
+  rw [PMF.bind_apply]
+  simp only [PMF.uniformOfFintype_apply, ZMod.card, Nat.cast_ofNat, tsum_fintype, h1,
+    ← Finset.mul_sum]
+  rw [← Finset.add_sum_erase _ _ (Finset.mem_univ (0 : ZMod 7))]
+  simp only [↓reduceIte, zero_add]
+  rw [Finset.sum_congr rfl (g := fun _ => (6 / 7 : ℝ≥0∞) * c)
+      (fun x hx => by simp only [Finset.ne_of_mem_erase hx, ↓reduceIte]),
+    Finset.sum_const, hCard, nsmul_eq_mul, Nat.cast_ofNat]
+  rw [div_eq_mul_inv, div_eq_mul_inv]
+  have h49 : (49 : ℝ≥0∞)⁻¹ = 7⁻¹ * 7⁻¹ := by
+    rw [show (49 : ℝ≥0∞) = 7 * 7 by norm_num, ENNReal.mul_inv (Or.inl (by norm_num))
+      (Or.inl ENNReal.ofNat_ne_top)]
+  have h36 : (36 : ℝ≥0∞) = 6 * 6 := by norm_num
+  rw [h49, h36]
+  ring
+
+private theorem adv_zmod7_nonzero_half (f₀ f₁ : ZMod 7 → ZMod 7 → Game)
+    (hZero : ∀ x y : ZMod 7, (x = 0 ∨ y = 0) →
+      f₀ x y = PMF.pure false ∧ f₁ x y = PMF.pure false)
+    (hNZ : ∀ x y : ZMod 7, x ≠ 0 → y ≠ 0 →
+      f₀ x y = PMF.pure true ∧ f₁ x y = PMF.uniformOfFintype Bool) :
+    Game.advantage
+      ((PMF.uniformOfFintype (ZMod 7)).bind fun x =>
+        (PMF.uniformOfFintype (ZMod 7)).bind fun y => f₀ x y)
+      ((PMF.uniformOfFintype (ZMod 7)).bind fun x =>
+        (PMF.uniformOfFintype (ZMod 7)).bind fun y => f₁ x y) = 18 / 49 := by
+  have h0 : ((PMF.uniformOfFintype (ZMod 7)).bind fun x =>
+      (PMF.uniformOfFintype (ZMod 7)).bind fun y => f₀ x y) true = (36 / 49 : ℝ≥0∞) := by
+    simpa only [mul_one] using eval_zmod7_nonzero_succProb f₀ 1 (fun x y h => (hZero x y h).1)
+      (fun x y hx hy => by rw [(hNZ x y hx hy).1]; simp)
+  have h1 : ((PMF.uniformOfFintype (ZMod 7)).bind fun x =>
+      (PMF.uniformOfFintype (ZMod 7)).bind fun y => f₁ x y) true = (18 / 49 : ℝ≥0∞) := by
+    have hHalf : (36 / 49 : ℝ≥0∞) * 2⁻¹ = 18 / 49 := by
+      rw [div_eq_mul_inv, div_eq_mul_inv, mul_right_comm, show (36 : ℝ≥0∞) = 18 * 2 by norm_num,
+        mul_assoc (18 : ℝ≥0∞), ENNReal.mul_inv_cancel (by norm_num) (by norm_num), mul_one]
+    simpa only [hHalf] using eval_zmod7_nonzero_succProb f₁ 2⁻¹ (fun x y h => (hZero x y h).2)
+      (fun x y hx hy => by
+        rw [(hNZ x y hx hy).2, PMF.uniformOfFintype_apply]
+        simp [Fintype.card_bool])
+  apply NNReal.coe_injective
+  rw [Game.coe_advantage]
+  have hs0 : (Game.succProbability ((PMF.uniformOfFintype (ZMod 7)).bind fun x =>
+      (PMF.uniformOfFintype (ZMod 7)).bind fun y => f₀ x y) : ℝ) = 36 / 49 := by
+    simp only [Game.succProbability, h0]
+    rw [ENNReal.toNNReal_div, ENNReal.toNNReal_ofNat, ENNReal.toNNReal_ofNat]
+    norm_num
+  have hs1 : (Game.succProbability ((PMF.uniformOfFintype (ZMod 7)).bind fun x =>
+      (PMF.uniformOfFintype (ZMod 7)).bind fun y => f₁ x y) : ℝ) = 18 / 49 := by
+    simp only [Game.succProbability, h1]
+    rw [ENNReal.toNNReal_div, ENNReal.toNNReal_ofNat, ENNReal.toNNReal_ofNat]
+    norm_num
+  rw [hs0, hs1]
+  norm_num
+
+private theorem zmod7_smul_one_eq_zero (x : ZMod 7) : x • (1 : ZMod 7) = 0 ↔ x = 0 := by
+  simp only [smul_eq_mul, mul_one]
+
+private theorem zmod7_mul_smul_one_ne_zero {x y : ZMod 7} (hx : x ≠ 0) (hy : y ≠ 0) :
+    (x * y) • (1 : ZMod 7) ≠ 0 := by
+  revert x y hx hy
+  decide
+
+private theorem zmod7_zero_pair_cases {x y : ZMod 7} (hxy : x = 0 ∨ y = 0) :
+    x = 0 ∨ (x ≠ 0 ∧ y = 0) := by
+  rcases hxy with rfl | rfl
+  · exact Or.inl rfl
+  · by_cases hx : x = 0
+    · exact Or.inl hx
+    · exact Or.inr ⟨hx, rfl⟩
 
 /-- Negative witness (leaked `info = id` KDF): setting `info = id` on `PRK_out ↦
 PRK_exporter` gives exact KDF distinguishing advantage `1 / 2` on `Bool` and refutes
@@ -1557,59 +1637,51 @@ example :
   exact not_negligible_const (c := (1 / 2 : ℝ≥0)) (by norm_num) hNeg
 
 /-- Negative witness (joint EDHOC exporter leak): exposing `(prkOut, oscoreMasterSecret)`
-jointly in EDHOC against independent uniform `(uOut, uMS)` is broken with exact advantage `1 / 2`.
--/
+jointly in EDHOC against independent uniform `(uOut, uMS)` is broken with exact advantage `18 / 49`
+(`36 / 49` nonzero ephemeral pairs in `ZMod 7 × ZMod 7`, each distinguishing with advantage
+`1 / 2`). -/
 example :
     let derive : Bool → Bool :=
       fun prkOut => edhocZMod7Scheme.expand prkOut .prkExporter edhocZMod7Scheme.emptyDigest
     let jointGame (ideal : Bool) : Experiment := do
       let (_, skI) ← edhocZMod7Scheme.sigScheme.keyGen
       let (pkR, skR) ← edhocZMod7Scheme.sigScheme.keyGen
-      let x ← $ᵗ ZMod 7; let y ← $ᵗ ZMod 7
-      let msg1 := edhocZMod7Scheme.init1 0 2 x false false
-      let (msg2, _) ← edhocZMod7Scheme.resp1 skR y false false false msg1
-      match ← edhocZMod7Scheme.init2 pkR skI x false false msg1 msg2 with
+      let x ← $ᵗ ZMod 7
+      let y ← $ᵗ ZMod 7
+      match edhocZMod7Scheme.init1 0 2 x false false with
       | none => return false
-      | some (_, sessI) =>
-        if ideal then
-          let uOut ← $ᵗ Bool; let uMS ← $ᵗ Bool
-          return decide (uMS = edhocZMod7Scheme.exportKey (derive uOut) false)
-        else
-          return decide (sessI.oscoreMasterSecret =
-            edhocZMod7Scheme.exportKey (derive sessI.prkOut) false)
-    Experiment.advantage (jointGame false) (jointGame true) = 1 / 2 := by
+      | some msg1 =>
+        match ← edhocZMod7Scheme.resp1 skR y false false false msg1 with
+        | none => return false
+        | some (msg2, _) =>
+          match ← edhocZMod7Scheme.init2 pkR skI x false false msg1 msg2 with
+          | none => return false
+          | some (_, sessI) =>
+            if ideal then
+              let uOut ← $ᵗ Bool
+              let uMS ← $ᵗ Bool
+              return decide (uMS = edhocZMod7Scheme.exportKey (derive uOut) false)
+            else
+              return decide (sessI.oscoreMasterSecret =
+                edhocZMod7Scheme.exportKey (derive sessI.prkOut) false)
+    Experiment.advantage (jointGame false) (jointGame true) = 18 / 49 := by
   intro derive jointGame
-  have hKeyGen : edhocZMod7Scheme.sigScheme.keyGen = pure ((), ()) := rfl
-  have hResp1 (x y : ZMod 7) :
-      edhocZMod7Scheme.resp1 () y false false false (edhocZMod7Scheme.init1 0 2 x false false) =
-        pure (edhocZMod7Scheme.resp1WithSig y false false false
-          (edhocZMod7Scheme.init1 0 2 x false false) true) := by
-    simp only [EDHOCSigmaScheme.resp1, edhocZMod7Scheme, toySigScheme, pure_bind]
-  have hStep (x y : ZMod 7) :
-      ∃ m3 sessI, edhocZMod7Scheme.init2 () () x false false
-          (edhocZMod7Scheme.init1 0 2 x false false)
-          (edhocZMod7Scheme.resp1WithSig y false false false
-            (edhocZMod7Scheme.init1 0 2 x false false) true).1 =
-        pure (some (m3, sessI)) ∧
-      sessI.oscoreMasterSecret = edhocZMod7Scheme.exportKey (derive sessI.prkOut) false := by
-    simp only [EDHOCSigmaScheme.init2, EDHOCSigmaScheme.init2WithSig,
-      EDHOCSigmaScheme.resp1WithSig, edhocZMod7Scheme, toySigScheme, ↓reduceIte, pure_bind]
-    exact ⟨_, _, rfl, rfl⟩
-  have hF : ProbComp.eval (jointGame false) = PMF.pure true := by
-    simp only [jointGame, hKeyGen, hResp1, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_uniform, PMF.pure_bind, Bool.false_eq_true, ↓reduceIte]
-    exact eval_edhocZMod7_init2_bind_const edhocZMod7Scheme _ (PMF.pure true) fun x y =>
-      let ⟨m3, sessI, hI, hMS⟩ := hStep x y
-      ⟨m3, sessI, hI, by dsimp only; rw [hMS, decide_eq_true rfl, ProbComp.eval_pure]⟩
-  have hT : ProbComp.eval (jointGame true) = PMF.uniformOfFintype Bool := by
-    simp only [jointGame, hKeyGen, hResp1, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_uniform, PMF.pure_bind, ↓reduceIte]
-    exact eval_edhocZMod7_init2_bind_const edhocZMod7Scheme _ (PMF.uniformOfFintype Bool) fun x y =>
-      let ⟨m3, sessI, hI, _⟩ := hStep x y
-      ⟨m3, sessI, hI, by
-        simpa only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure] using
-          bool_uniform_match_dist (fun u => edhocZMod7Scheme.exportKey (derive u) false)⟩
-  rw [Experiment.advantage, hF, hT]; exact adv_pure_true_uniform_bool
+  rw [Experiment.advantage]
+  simp only [jointGame, edhocZMod7Scheme, toySigScheme, ProbComp.eval_bind, ProbComp.eval_pure,
+    ProbComp.eval_uniform, PMF.pure_bind]
+  refine adv_zmod7_nonzero_half _ _ (fun x y hxy => ?_) (fun x y hx hy => ?_)
+  · rcases zmod7_zero_pair_cases hxy with rfl | ⟨hx, rfl⟩
+    · simp [EDHOCSigmaScheme.init1]
+    · simp [EDHOCSigmaScheme.init1, EDHOCSigmaScheme.resp1, hx]
+  · have hxy := zmod7_mul_smul_one_ne_zero hx hy
+    have hxy' : (y * x) • (1 : ZMod 7) ≠ 0 := by simpa only [mul_comm] using hxy
+    simp only [EDHOCSigmaScheme.init1, EDHOCSigmaScheme.resp1, EDHOCSigmaScheme.resp1WithSig,
+      EDHOCSigmaScheme.init2, EDHOCSigmaScheme.init2WithSig, zmod7_smul_one_eq_zero, hx, hy,
+      or_self, smul_smul, hxy, hxy', ↓reduceIte, pure_bind, ProbComp.eval_pure, Bool.false_eq_true]
+    refine ⟨?_, ?_⟩
+    · simp only [derive, edhocZMod7Scheme, decide_true]
+    · simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure]
+      exact bool_uniform_match_dist (fun u => xor (derive u) false)
 
 /-- Negative witness (joint `AuthKEM-EDHOC` exporter leak): running `authKEMToyScheme`'s handshake
 and exposing `(sessI.prkOut, sessI.oscoreMasterSecret, sessI.oscoreMasterSalt)` jointly against
@@ -1658,45 +1730,29 @@ private def brokenExportAuthKEMScheme :
   { authKEMToyScheme with exportKey := fun _ _ => true }
 
 /-- Direct negative witness for `EDHOCSigmaScheme.edhocSigmaExporterIndExperiment`: a broken
-constant `exportKey` yields exact advantage `1 / 2`. -/
+constant `exportKey` yields exact advantage `18 / 49` (`36 / 49` nonzero ephemeral pairs × `1 / 2`).
+-/
 example :
     Experiment.advantage
       (brokenExportEDHOCScheme.edhocSigmaExporterIndExperiment toyEDHOCParams
         toyEDHOCExporterAdv false)
       (brokenExportEDHOCScheme.edhocSigmaExporterIndExperiment toyEDHOCParams
-        toyEDHOCExporterAdv true) = 1 / 2 := by
-  have hStep (x y : ZMod 7) :
-      ∃ m3 sessI, brokenExportEDHOCScheme.init2 () () x false false
-          (brokenExportEDHOCScheme.init1 0 2 x false false)
-          (brokenExportEDHOCScheme.resp1WithSig y false false false
-            (brokenExportEDHOCScheme.init1 0 2 x false false) true).1 =
-        pure (some (m3, sessI)) ∧ sessI.oscoreMasterSecret = true := by
-    simp only [EDHOCSigmaScheme.init2, EDHOCSigmaScheme.init2WithSig,
-      EDHOCSigmaScheme.resp1WithSig, brokenExportEDHOCScheme, edhocZMod7Scheme, toySigScheme,
-      ↓reduceIte, pure_bind]
-    exact ⟨_, _, rfl, rfl⟩
-  have hF : ProbComp.eval (brokenExportEDHOCScheme.edhocSigmaExporterIndExperiment
-      toyEDHOCParams toyEDHOCExporterAdv false) = PMF.pure true := by
-    simp only [EDHOCSigmaScheme.edhocSigmaExporterIndExperiment, toyEDHOCParams,
-      toyEDHOCExporterAdv, toyEDHOCMitm, brokenExportEDHOCScheme, edhocZMod7Scheme, toySigScheme,
-      EDHOCSigmaScheme.resp1, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-      PMF.pure_bind, Bool.false_eq_true, ↓reduceIte]
-    exact eval_edhocZMod7_init2_bind_const brokenExportEDHOCScheme _ (PMF.pure true) fun x y =>
-      let ⟨m3, sessI, hI, hMS⟩ := hStep x y
-      ⟨m3, sessI, hI, by simp only [hMS, ProbComp.eval_pure]⟩
-  have hT : ProbComp.eval (brokenExportEDHOCScheme.edhocSigmaExporterIndExperiment
-      toyEDHOCParams toyEDHOCExporterAdv true) = PMF.uniformOfFintype Bool := by
-    simp only [EDHOCSigmaScheme.edhocSigmaExporterIndExperiment, toyEDHOCParams,
-      toyEDHOCExporterAdv, toyEDHOCMitm, brokenExportEDHOCScheme, edhocZMod7Scheme, toySigScheme,
-      EDHOCSigmaScheme.resp1, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-      PMF.pure_bind, ↓reduceIte]
-    exact eval_edhocZMod7_init2_bind_const brokenExportEDHOCScheme _
-      (PMF.uniformOfFintype Bool) fun x y =>
-        let ⟨m3, sessI, hI, _⟩ := hStep x y
-        ⟨m3, sessI, hI, by
-          simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure, PMF.bind_const,
-            PMF.bind_pure]⟩
-  rw [Experiment.advantage, hF, hT]; exact adv_pure_true_uniform_bool
+        toyEDHOCExporterAdv true) = 18 / 49 := by
+  rw [Experiment.advantage]
+  simp only [EDHOCSigmaScheme.edhocSigmaExporterIndExperiment, toyEDHOCParams,
+    toyEDHOCExporterAdv, toyEDHOCMitm, brokenExportEDHOCScheme, edhocZMod7Scheme, toySigScheme,
+    ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform, PMF.pure_bind]
+  refine adv_zmod7_nonzero_half _ _ (fun x y hxy => ?_) (fun x y hx hy => ?_)
+  · rcases zmod7_zero_pair_cases hxy with rfl | ⟨hx, rfl⟩
+    · simp [EDHOCSigmaScheme.init1]
+    · simp [EDHOCSigmaScheme.init1, EDHOCSigmaScheme.resp1, EDHOCSigmaScheme.init2, hx]
+  · have hxy := zmod7_mul_smul_one_ne_zero hx hy
+    have hxy' : (y * x) • (1 : ZMod 7) ≠ 0 := by simpa only [mul_comm] using hxy
+    simp only [EDHOCSigmaScheme.init1, EDHOCSigmaScheme.resp1, EDHOCSigmaScheme.resp1WithSig,
+      EDHOCSigmaScheme.init2, EDHOCSigmaScheme.init2WithSig, zmod7_smul_one_eq_zero, hx, hy,
+      or_self, smul_smul, hxy, hxy', ↓reduceIte, pure_bind, Option.map_some, Option.getD_some,
+      ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform, PMF.bind_const, PMF.bind_pure,
+      Bool.false_eq_true, and_self]
 
 /-- Direct negative witnesses for `AuthKEMEDHOCScheme.authKEMExporterIndExperiment` and
 `AuthKEMEDHOCScheme.authKEMRespAuthExporterExperiment`: a broken constant `exportKey` gives exact
@@ -1736,12 +1792,13 @@ private def brokenExpandAuthKEMScheme :
 
 /-- Direct negative witnesses for the three rewritten `PRK_out`-only key-indistinguishability games
 (`edhocSigmaKeyIndExperiment`, `authKEMKeyIndExperiment`, `authKEMRespAuthExperiment`): a broken
-constant `expand` gives exact advantage `1 / 2` in all three games. -/
+constant `expand` gives exact advantage `18 / 49` in EDHOC (`36 / 49` nonzero pairs × `1 / 2`) and
+`1 / 2` in both `AuthKEM-EDHOC` games. -/
 example :
     Experiment.advantage
       (brokenExpandEDHOCScheme.edhocSigmaKeyIndExperiment toyEDHOCParams toyEDHOCFSAdv false)
       (brokenExpandEDHOCScheme.edhocSigmaKeyIndExperiment toyEDHOCParams toyEDHOCFSAdv true) =
-        1 / 2 ∧
+        18 / 49 ∧
     Experiment.advantage
       (brokenExpandAuthKEMScheme.authKEMKeyIndExperiment toyEDHOCParams
         (fun _ k => pure k) false)
@@ -1753,39 +1810,21 @@ example :
       (brokenExpandAuthKEMScheme.authKEMRespAuthExperiment toyEDHOCParams
         (fun _ k => pure k) true) = 1 / 2 := by
   refine ⟨?_, ?_, ?_⟩
-  · have hStep (x y : ZMod 7) :
-        ∃ m3 sessI, brokenExpandEDHOCScheme.init2 () () x false false
-            (brokenExpandEDHOCScheme.init1 0 2 x false false)
-            (brokenExpandEDHOCScheme.resp1WithSig y false false false
-              (brokenExpandEDHOCScheme.init1 0 2 x false false) true).1 =
-          pure (some (m3, sessI)) ∧ sessI.prkOut = true := by
-      simp only [EDHOCSigmaScheme.init2, EDHOCSigmaScheme.init2WithSig,
-        EDHOCSigmaScheme.resp1WithSig, brokenExpandEDHOCScheme, edhocZMod7Scheme, toySigScheme,
-        ↓reduceIte, pure_bind]
-      exact ⟨_, _, rfl, rfl⟩
-    have hF : ProbComp.eval (brokenExpandEDHOCScheme.edhocSigmaKeyIndExperiment
-        toyEDHOCParams toyEDHOCFSAdv false) = PMF.pure true := by
-      simp only [EDHOCSigmaScheme.edhocSigmaKeyIndExperiment, toyEDHOCParams, toyEDHOCFSAdv,
-        toyEDHOCMitm, brokenExpandEDHOCScheme, edhocZMod7Scheme, toySigScheme,
-        EDHOCSigmaScheme.resp1, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-        PMF.pure_bind, Bool.false_eq_true, ↓reduceIte]
-      exact eval_edhocZMod7_init2_bind_const brokenExpandEDHOCScheme _ (PMF.pure true) fun x y =>
-        let ⟨m3, sessI, hI, hOut⟩ := hStep x y
-        ⟨m3, sessI, hI, by simp only [hOut, ProbComp.eval_pure, Option.getD_some]⟩
-    have hT : ProbComp.eval (brokenExpandEDHOCScheme.edhocSigmaKeyIndExperiment
-        toyEDHOCParams toyEDHOCFSAdv true) = PMF.uniformOfFintype Bool := by
-      simp only [EDHOCSigmaScheme.edhocSigmaKeyIndExperiment, toyEDHOCParams, toyEDHOCFSAdv,
-        toyEDHOCMitm, brokenExpandEDHOCScheme, edhocZMod7Scheme, toySigScheme,
-        EDHOCSigmaScheme.resp1, ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform,
-        PMF.pure_bind, ↓reduceIte]
-      exact eval_edhocZMod7_init2_bind_const brokenExpandEDHOCScheme _
-        (PMF.uniformOfFintype Bool) fun x y =>
-          let ⟨m3, sessI, hI, _⟩ := hStep x y
-          ⟨m3, sessI, hI, by
-            simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pure,
-              Option.getD_some, PMF.bind_pure]⟩
-    rw [Experiment.advantage, hF, hT]
-    exact adv_pure_true_uniform_bool
+  · rw [Experiment.advantage]
+    simp only [EDHOCSigmaScheme.edhocSigmaKeyIndExperiment, toyEDHOCParams, toyEDHOCFSAdv,
+      toyEDHOCMitm, brokenExpandEDHOCScheme, edhocZMod7Scheme, toySigScheme, ProbComp.eval_bind,
+      ProbComp.eval_pure, ProbComp.eval_uniform, PMF.pure_bind]
+    refine adv_zmod7_nonzero_half _ _ (fun x y hxy => ?_) (fun x y hx hy => ?_)
+    · rcases zmod7_zero_pair_cases hxy with rfl | ⟨hx, rfl⟩
+      · simp [EDHOCSigmaScheme.init1]
+      · simp [EDHOCSigmaScheme.init1, EDHOCSigmaScheme.resp1, EDHOCSigmaScheme.init2, hx]
+    · have hxy := zmod7_mul_smul_one_ne_zero hx hy
+      have hxy' : (y * x) • (1 : ZMod 7) ≠ 0 := by simpa only [mul_comm] using hxy
+      simp only [EDHOCSigmaScheme.init1, EDHOCSigmaScheme.resp1, EDHOCSigmaScheme.resp1WithSig,
+        EDHOCSigmaScheme.init2, EDHOCSigmaScheme.init2WithSig, zmod7_smul_one_eq_zero, hx, hy,
+        or_self, smul_smul, hxy, hxy', ↓reduceIte, pure_bind, Option.map_some, Option.getD_some,
+        ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform, PMF.bind_pure,
+        Bool.false_eq_true, and_self]
   · rw [Experiment.advantage]
     simp only [AuthKEMEDHOCScheme.authKEMKeyIndExperiment, AuthKEMEDHOCScheme.authKEMRunFromPRK3e2m,
       AuthKEMEDHOCScheme.authKEMFSCont, brokenExpandAuthKEMScheme, authKEMToyScheme, toyBoolKEM,
@@ -1835,5 +1874,44 @@ example :
   rw [Experiment.advantage, hEval false, hEval true, Game.advantage_pure_true,
     Game.failProbability]
   simp
+
+/-! ## 8. EDHOC Zero-DH-Share and Zero-Shared-Secret Fail-Closed Boundary Checks -/
+
+private def edhocZMod6Scheme (g : ZMod 6) :
+    EDHOCSigmaScheme (ZMod 6) 6 Bool Bool Bool Bool Bool Unit Unit Bool
+      (EDHOCPlaintext3 Bool Bool Bool) where
+  g := g
+  sigScheme := toySigScheme (EDHOCSignMsg Bool Bool)
+  hashTH2 gY msg1 := decide (gY = msg1.gX)
+  hashCtx2 cR idR th2 ead2 := xor cR (xor idR (xor th2 ead2))
+  hashTH3 th2 pt2 := xor th2 pt2.cR
+  hashCtx3 idI th3 ead3 := xor idI (xor th3 ead3)
+  hashTH4 th3 pt3 := xor th3 pt3.idCredI
+  extractDH th2 z := xor th2 (decide (z = 1))
+  expand k lbl d := xor k (xor d (decide (lbl.toNat % 2 = 1)))
+  exportKey k b := xor k b
+  emptyDigest := false
+  mask2 k pt2 := ⟨xor k pt2.cR, pt2.idCredR, pt2.sig2, pt2.ead2⟩
+  aead3 := toyEDHOCAEAD3
+
+/-- Kernel-checked boundary cases for zero ephemeral shares and composite-order zero DH shared
+secrets across `init1`, `resp1WithSig`, and `init2WithSig` on `ZMod 7` and `ZMod 6`. -/
+example :
+    (edhocZMod7Scheme.init1 0 2 0 false false).isNone = true ∧
+    ((edhocZMod6Scheme 2).init1 0 2 3 false false).isNone = true ∧
+    (edhocZMod7Scheme.init1 0 2 3 false false).isSome = true ∧
+    (edhocZMod7Scheme.resp1WithSig 5 false false false ⟨0, 2, 0, false, false⟩ true).isNone = true ∧
+    ((edhocZMod6Scheme 2).resp1WithSig 3 false false false ⟨0, 2, 1, false, false⟩ true).isNone =
+      true ∧
+    ((edhocZMod6Scheme 1).resp1WithSig 3 false false false ⟨0, 2, 2, false, false⟩ true).isNone =
+      true ∧
+    (edhocZMod7Scheme.resp1WithSig 5 false false false ⟨0, 2, 3, false, false⟩ true).isSome = true ∧
+    (edhocZMod7Scheme.init2WithSig () 3 false false
+      ⟨0, 2, 0, false, false⟩ ⟨5, ⟨false, false, true, false⟩⟩ true).isNone = true ∧
+    (edhocZMod7Scheme.init2WithSig () 3 false false
+      ⟨0, 2, 3, false, false⟩ ⟨0, ⟨false, false, true, false⟩⟩ true).isNone = true ∧
+    ((edhocZMod6Scheme 1).init2WithSig () 3 false false
+      ⟨0, 2, 3, false, false⟩ ⟨2, ⟨false, false, true, false⟩⟩ true).isNone = true := by
+  decide
 
 end CslibFrontierTests.Crypto.EDHOCGroupOSCORE

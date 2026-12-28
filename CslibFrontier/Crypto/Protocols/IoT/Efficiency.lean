@@ -1179,7 +1179,7 @@ theorem isPPTOn_edhocSigmaOSCOREToFSCPA [DecidableEq SID] [DecidableEq N]
 
 /-- **Strict oracle-PPT certificate for `edhocSigmaOSCOREToMultiSenderCPA`** via `PolyCodec`. -/
 theorem isOraclePPTOn_edhocSigmaOSCOREToMultiSenderCPA
-    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype K] [Nonempty K]
+    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G] [Fintype K] [Nonempty K]
     {SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3}
     {sampleExpE : ProbComp (ZMod q)} (ctxE : EDHOCSigmaEncCtx SE sampleExpE St₁ St₂ St₃)
     (p : EDHOCSessionParams CID Cred EAD)
@@ -1242,7 +1242,7 @@ theorem isPPTOn_edhocSigmaOSCOREToFSIntCtxt
 
 /-- **Strict oracle-PPT certificate for `edhocSigmaOSCOREToMultiSenderIntCtxt`** via `PolyCodec`. -/
 theorem isOraclePPTOn_edhocSigmaOSCOREToMultiSenderIntCtxt
-    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype K] [Nonempty K]
+    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G] [Fintype K] [Nonempty K]
     {SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3}
     {sampleExpE : ProbComp (ZMod q)} (ctxE : EDHOCSigmaEncCtx SE sampleExpE St₁ St₂ St₃)
     (p : EDHOCSessionParams CID Cred EAD)

@@ -720,7 +720,8 @@ EDHOC SIGMA-I handshake with MITM `Madv`, exports `sessI.oscoreMasterSecret` int
 `A st₃ skI skR` (outputting `false` when Initiator rejects). -/
 @[expose] noncomputable def edhocSigmaGroupOSCORECPAExperiment
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ G' M D' CT N SID GID Cred' PK' SK' Sig' : Type}
-    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq SID] [DecidableEq N]
+    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
+    [DecidableEq SID] [DecidableEq N]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
     (SO : GroupOSCOREScheme G' q' K K M D' CT N SID GID Cred' PK' SK' Sig')
     (p : EDHOCSessionParams CID Cred EAD) (gid : GID)
@@ -732,17 +733,19 @@ EDHOC SIGMA-I handshake with MITM `Madv`, exports `sessI.oscoreMasterSecret` int
   let (pkR, skR) ← SE.sigScheme.keyGen
   let x ← $ᵗ ZMod q
   let y ← $ᵗ ZMod q
-  let msg1I := SE.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← Madv.phase1 pkI pkR msg1I
-  let (msg2R, _) ← SE.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, st₂) ← Madv.phase2 st₁ msg2R
-  let optInit ← SE.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (_, st₃) ← Madv.phase3 st₂ (optInit.map Prod.fst)
-  match optInit with
+  match SE.init1 p.method p.suite x p.cI p.ead1 with
   | none => return false
-  | some (_, sessI) =>
-    (SO.groupOSCOREExtendedCipher gid).cpaExperiment (pure sessI.oscoreMasterSecret)
-      valid (validNoncePair validSID validN) (A st₃ skI skR) bit
+  | some msg1I =>
+    let (msg1R, st₁) ← Madv.phase1 pkI pkR msg1I
+    let optResp ← SE.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← Madv.phase2 st₁ (optResp.map Prod.fst)
+    let optInit ← SE.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+    let (_, st₃) ← Madv.phase3 st₂ (optInit.map Prod.fst)
+    match optInit with
+    | none => return false
+    | some (_, sessI) =>
+      (SO.groupOSCOREExtendedCipher gid).cpaExperiment (pure sessI.oscoreMasterSecret)
+        valid (validNoncePair validSID validN) (A st₃ skI skR) bit
 
 /-- Explicit EDHOC SIGMA-I forward-secrecy distinguisher adapter embedding the stateful Group
 OSCORE multi-sender IND-CPA game on the exported `oscoreMasterSecret`. -/
@@ -766,7 +769,7 @@ OSCORE multi-sender IND-CPA game on the exported `oscoreMasterSecret`. -/
 prefix sampler (`edhocSigmaHandshakeSample`) before invoking `A st₃ skI skR`. -/
 @[expose] def edhocSigmaOSCOREToMultiSenderCPA
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ M D' CT N SID : Type}
-    {q : ℕ} [AddCommGroup G] [Module (ZMod q) G]
+    {q : ℕ} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
     (sampleExp : ProbComp (ZMod q)) (p : EDHOCSessionParams CID Cred EAD)
     (Madv : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃)
@@ -779,11 +782,12 @@ prefix sampler (`edhocSigmaHandshakeSample`) before invoking `A st₃ skI skR`. 
 
 private theorem eval_edhocSigmaExporterInd_true_of_post
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ : Type} {q : ℕ}
-    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [Fintype K] [Nonempty K]
+    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G] [Fintype K] [Nonempty K]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
     (p : EDHOCSessionParams CID Cred EAD)
     (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 (K × K) St₁ St₂ St₃)
     (post : Option (St₃ × SK × SK) → Game)
+    (hAbort : post none = PMF.pure false)
     (hNone : ∀ st₃ skI skR, ProbComp.eval (A.guess st₃ skI skR none) = post none)
     (hSome : ∀ st₃ skI skR,
       (PMF.uniformOfFintype K).bind (fun ms =>
@@ -795,12 +799,54 @@ private theorem eval_edhocSigmaExporterInd_true_of_post
         post := by
   simp only [EDHOCSigmaScheme.edhocSigmaExporterIndExperiment, edhocSigmaHandshakeSample,
     EDHOCSigmaScheme.edhocSigmaHandshakeView, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_uniform,
-    ProbComp.eval_pure, pmf_norm]
-  peel_binds keysI keysR x y p1 r1 p2 optInit p3
-  cases optInit with
-  | none => simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hNone]
-  | some _ => simp only [Option.isSome_some, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_uniform,
-      hSome]
+    pmf_norm]
+  peel_binds keysI keysR x y
+  cases SE.init1 p.method p.suite x p.cI p.ead1 with
+  | none => simp only [ProbComp.eval_pure, pmf_norm, hAbort]
+  | some msg1I =>
+    simp only [ProbComp.eval_bind, pmf_norm]
+    peel_binds p1 r1 p2 optInit p3
+    cases optInit with
+    | none => simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_pure,
+        pmf_norm, hNone]
+    | some _ => simp only [Option.isSome_some, ↓reduceIte, ProbComp.eval_bind,
+        ProbComp.eval_uniform, ProbComp.eval_pure, pmf_norm, hSome]
+
+private theorem eval_edhocSigmaExporterInd_false_of_post
+    {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ : Type} {q : ℕ}
+    [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G] [Fintype K] [Nonempty K]
+    (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
+    (p : EDHOCSessionParams CID Cred EAD)
+    (A : EDHOCSigmaFSAdversary G CID Cred EAD PK SK Sig CT3 (K × K) St₁ St₂ St₃)
+    (post : St₃ → SK → SK → K → Experiment)
+    (hNone : ∀ st₃ skI skR, A.guess st₃ skI skR none = pure false)
+    (hSome : ∀ st₃ skI skR ms salt, A.guess st₃ skI skR (some (ms, salt)) = post st₃ skI skR ms) :
+    ProbComp.eval (do
+      let (pkI, skI) ← SE.sigScheme.keyGen
+      let (pkR, skR) ← SE.sigScheme.keyGen
+      let x ← $ᵗ ZMod q
+      let y ← $ᵗ ZMod q
+      match SE.init1 p.method p.suite x p.cI p.ead1 with
+      | none => return false
+      | some msg1I =>
+        let (msg1R, st₁) ← A.phase1 pkI pkR msg1I
+        let optResp ← SE.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+        let (msg2I, st₂) ← A.phase2 st₁ (optResp.map Prod.fst)
+        let optInit ← SE.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+        let (_, st₃) ← A.phase3 st₂ (optInit.map Prod.fst)
+        match optInit with
+        | none => return false
+        | some (_, sessI) => post st₃ skI skR sessI.oscoreMasterSecret) =
+      ProbComp.eval (SE.edhocSigmaExporterIndExperiment p A false) := by
+  simp only [EDHOCSigmaScheme.edhocSigmaExporterIndExperiment, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_bind]
+  peel_binds keysI keysR x y
+  cases SE.init1 p.method p.suite x p.cI p.ead1 with
+  | none => rfl
+  | some msg1I =>
+    simp only [ProbComp.eval_bind]
+    peel_binds p1 r1 p2 optInit p3
+    cases optInit <;> simp only [hNone, hSome]
 
 /-- **End-to-End EDHOC SIGMA-I → Group OSCORE Multi-Sender IND-CPA Composition:**
 replaces the EDHOC-exported `oscoreMasterSecret` with an independent uniform Group OSCORE master
@@ -809,7 +855,7 @@ multi-sender Group OSCORE CPA game (`edhocSigmaOSCOREToMultiSenderCPA`) via
 `groupOSCORE_multiSender_cpa_adv_le` (plus `4 * δ` for exponent-sampler transfer). -/
 theorem edhocSigmaToGroupOSCORE_cpa_adv_le
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ G' M D' CT N SID GID Cred' PK' SK' Sig' : Type}
-    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
+    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     [Fintype K] [Nonempty K] [Fintype SID]
     [DecidableEq SID] [DecidableEq N]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
@@ -860,14 +906,13 @@ theorem edhocSigmaToGroupOSCORE_cpa_adv_le
       | some (st₃, skI, skR) => hA st₃ skI skR
   have hEqReal (b : Bool) :
       ProbComp.eval (edhocSigmaGroupOSCORECPAExperiment SE SO p gid valid validSID validN
-        Madv A b) = ProbComp.eval (SE.edhocSigmaExporterIndExperiment p (F b) false) := by
-    simp only [edhocSigmaGroupOSCORECPAExperiment, EDHOCSigmaScheme.edhocSigmaExporterIndExperiment,
-      F, edhocSigmaOSCOREToFSCPA, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind]
-    peel_binds keysI keysR x y p1 r1 p2 optInit p3
-    cases optInit <;> rfl
+        Madv A b) = ProbComp.eval (SE.edhocSigmaExporterIndExperiment p (F b) false) :=
+    eval_edhocSigmaExporterInd_false_of_post SE p (F b)
+      (fun st₃ skI skR ms => ext.cpaExperiment (pure ms) valid vn (A st₃ skI skR) b)
+      (fun _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
   have hIdealEq (b : Bool) : gIdeal b =
       (ProbComp.eval (edhocSigmaHandshakeSample SE ($ᵗ ZMod q) p Madv)).bind (postCPA b) :=
-    eval_edhocSigmaExporterInd_true_of_post SE p (F b) (postCPA b) (fun _ _ _ => rfl)
+    eval_edhocSigmaExporterInd_true_of_post SE p (F b) (postCPA b) rfl (fun _ _ _ => rfl)
       fun _ _ _ => by
         simp only [F, edhocSigmaOSCOREToFSCPA, postCPA, ext, vn, PMF.bind_const,
           NonceCipher.eval_cpaExperiment, ProbComp.eval_pure, PMF.pure_bind, ProbComp.eval_uniform]
@@ -897,7 +942,7 @@ SIGMA-I with MITM `Madv`, installs `sessI.oscoreMasterSecret` in `SO.groupOSCORE
 and runs the stateful multi-sender Group OSCORE INT-CTXT forger `A st₃ skI skR`. -/
 @[expose] noncomputable def edhocSigmaGroupOSCOREIntCtxtExperiment
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ G' M D' CT N SID GID Cred' PK' SK' Sig' : Type}
-    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
+    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     [DecidableEq CT] [DecidableEq D'] [DecidableEq SID] [DecidableEq N]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
     (SO : GroupOSCOREScheme G' q' K K M D' CT N SID GID Cred' PK' SK' Sig')
@@ -911,17 +956,19 @@ and runs the stateful multi-sender Group OSCORE INT-CTXT forger `A st₃ skI skR
   let (pkR, skR) ← SE.sigScheme.keyGen
   let x ← $ᵗ ZMod q
   let y ← $ᵗ ZMod q
-  let msg1I := SE.init1 p.method p.suite x p.cI p.ead1
-  let (msg1R, st₁) ← Madv.phase1 pkI pkR msg1I
-  let (msg2R, _) ← SE.resp1 skR y p.cR p.idCredR p.ead2 msg1R
-  let (msg2I, st₂) ← Madv.phase2 st₁ msg2R
-  let optInit ← SE.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
-  let (_, st₃) ← Madv.phase3 st₂ (optInit.map Prod.fst)
-  match optInit with
+  match SE.init1 p.method p.suite x p.cI p.ead1 with
   | none => return false
-  | some (_, sessI) =>
-    (SO.groupOSCOREExtendedCipher gid).intCtxtExperiment (pure sessI.oscoreMasterSecret)
-      validMsg (validNoncePair validSID validN) (A st₃ skI skR)
+  | some msg1I =>
+    let (msg1R, st₁) ← Madv.phase1 pkI pkR msg1I
+    let optResp ← SE.resp1 skR y p.cR p.idCredR p.ead2 msg1R
+    let (msg2I, st₂) ← Madv.phase2 st₁ (optResp.map Prod.fst)
+    let optInit ← SE.init2 pkR skI x p.idCredI p.ead3 msg1I msg2I
+    let (_, st₃) ← Madv.phase3 st₂ (optInit.map Prod.fst)
+    match optInit with
+    | none => return false
+    | some (_, sessI) =>
+      (SO.groupOSCOREExtendedCipher gid).intCtxtExperiment (pure sessI.oscoreMasterSecret)
+        validMsg (validNoncePair validSID validN) (A st₃ skI skR)
 
 /-- Explicit EDHOC SIGMA-I FS distinguisher adapter for Group OSCORE INT-CTXT composition. -/
 @[expose] noncomputable def edhocSigmaOSCOREToFSIntCtxt
@@ -946,7 +993,7 @@ and runs the stateful multi-sender Group OSCORE INT-CTXT forger `A st₃ skI skR
 prefix sampler (`edhocSigmaHandshakeSample`) before invoking `A st₃ skI skR`. -/
 @[expose] def edhocSigmaOSCOREToMultiSenderIntCtxt
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ M D' CT N SID : Type}
-    {q : ℕ} [AddCommGroup G] [Module (ZMod q) G]
+    {q : ℕ} [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
     (sampleExp : ProbComp (ZMod q)) (p : EDHOCSessionParams CID Cred EAD)
     (Madv : EDHOCSigmaMitm G CID Cred EAD PK Sig CT3 St₁ St₂ St₃)
@@ -965,7 +1012,7 @@ indistinguishability (`edhocSigmaOSCOREToFSIntCtxt`) plus stateful multi-sender 
 INT-CTXT (`edhocSigmaOSCOREToMultiSenderIntCtxt`) plus `2 * δ` for exponent-sampler transfer. -/
 theorem edhocSigmaToGroupOSCORE_intCtxt_adv_le
     {G K D CID Cred EAD PK SK Sig CT3 St₁ St₂ St₃ G' M D' CT N SID GID Cred' PK' SK' Sig' : Type}
-    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G]
+    {q q' : ℕ} [NeZero q] [AddCommGroup G] [Module (ZMod q) G] [DecidableEq G]
     [Fintype K] [Nonempty K] [Fintype SID]
     [DecidableEq CT] [DecidableEq D'] [DecidableEq SID] [DecidableEq N]
     (SE : EDHOCSigmaScheme G q K D CID Cred EAD PK SK Sig CT3)
@@ -1012,15 +1059,13 @@ theorem edhocSigmaToGroupOSCORE_intCtxt_adv_le
       | some (st₃, skI, skR) => hA st₃ skI skR
   have hEqReal :
       ProbComp.eval (edhocSigmaGroupOSCOREIntCtxtExperiment SE SO p gid validMsg validSID validN
-        Madv A) = gReal := by
-    simp only [edhocSigmaGroupOSCOREIntCtxtExperiment, gReal,
-      EDHOCSigmaScheme.edhocSigmaExporterIndExperiment, F, edhocSigmaOSCOREToFSIntCtxt,
-      Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind]
-    peel_binds keysI keysR x y p1 r1 p2 optInit p3
-    cases optInit <;> rfl
+        Madv A) = gReal :=
+    eval_edhocSigmaExporterInd_false_of_post SE p F
+      (fun st₃ skI skR ms => ext.intCtxtExperiment (pure ms) validMsg vn (A st₃ skI skR))
+      (fun _ _ _ => rfl) (fun _ _ _ _ _ => rfl)
   have hIdealEq : gIdeal =
       (ProbComp.eval (edhocSigmaHandshakeSample SE ($ᵗ ZMod q) p Madv)).bind postIC :=
-    eval_edhocSigmaExporterInd_true_of_post SE p F postIC (fun _ _ _ => rfl) fun _ _ _ => by
+    eval_edhocSigmaExporterInd_true_of_post SE p F postIC rfl (fun _ _ _ => rfl) fun _ _ _ => by
       simp only [F, edhocSigmaOSCOREToFSIntCtxt, postIC, ext, vn, PMF.bind_const,
         NonceCipher.eval_intCtxtExperiment, ProbComp.eval_pure, PMF.pure_bind,
         ProbComp.eval_uniform]
