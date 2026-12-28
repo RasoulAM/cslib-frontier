@@ -113,6 +113,12 @@ example :
   exact ⟨⟨⟨yesCover, hyes⟩, ⟨noCover, hno⟩⟩, ⟨⟨_, hy hyes⟩, ⟨_, hn hno⟩⟩,
     ⟨_, hcy hyes⟩, ⟨_, hcn hno⟩⟩
 
+-- Repeated declarations do not increase mask cardinality, and adjacent selections fail.
+example :
+    let G : Graph := ⟨[0, 0, 1], [(0, 1)]⟩
+    IndependentSet.verifier (⟨G, 1⟩, [true, true, false]) = true ∧
+      IndependentSet.verifier (⟨G, 2⟩, [true, true, true]) = false := by decide
+
 -- Repeated candidate values and repeated subsets keep separate incidence indices.
 example : (⟨[7, 7, 8], [[7], [8], [7]]⟩ : SetSystem).incidenceDual =
     ⟨[0, 1, 2], [[0, 2], [0, 2], [1]]⟩ := rfl

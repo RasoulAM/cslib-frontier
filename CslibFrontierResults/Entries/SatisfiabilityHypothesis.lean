@@ -543,6 +543,24 @@ register_result "sh-gap-independent-set-clique" where
     for 0 < p < 1, where n counts declared vertex entries. The clock includes seed preparation \
     and holds on every seed."
 
+register_result "sh-independent-set-search-approximation" where
+  title := "Independent Set search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Satisfiability to Clique (formula graph background)", locator := "p. 97" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.independentSet_approximation_power_lower_bounds]
+  scope := "For any retained fraction ρ > 1 − 1/(3 · 2^77) and power 0 < p < 1, SH rules out a \
+    deterministic graph-only algorithm returning a vertex mask for an independent set of size at \
+    least ρ times optimum in time 2^O((n + 1)^p) times a polynomial in the encoding length. \
+    Randomized SH gives the same bound with failure probability at most one third. Here n counts \
+    declared vertex entries. The clock includes seed preparation and holds on every seed."
+
 register_result "sh-gap-vertex-cover" where
   title := "Gap Vertex Cover vertex-count lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"

@@ -8,10 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearchPowerTime
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.Problems.IndependentSetCliqueGap
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.PCP.Approximation.IndependentSet
+import CslibFrontier.Foundations.Data.Rat.Approximation
 
 /-!
 # Vertex-count lower bounds for gap Independent Set and Clique
@@ -21,11 +25,21 @@ gives at most three vertices per clause. Complementing the graph preserves the v
 turns an independent set into a clique. Both reductions preserve the gap. A width check sends
 nonpromised wide formulas to the empty graph so the compiler's size bound holds on all inputs.
 
+The Independent Set search bound uses the existing vertex-mask verifier to check the returned
+subset and tests its cardinality against a rational fraction of the decision target.
+
+## Main definitions
+
+* `Cslib.Complexity.ApproximatesIndependentSetInPowerExpTime`: the bound for returning a mask
+  selecting an approximate independent set from the graph alone.
+
 ## Main results
 
 * `Cslib.Complexity.gapIndependentSet_power_lower_bounds` and
   `Cslib.Complexity.gapClique_power_lower_bounds`: deterministic and bounded-error lower bounds
   in the number of declared vertex entries under SH and randomized SH, respectively.
+* `Cslib.Complexity.independentSet_approximation_power_lower_bounds`: the Independent Set search
+  bounds with the same size parameter.
 
 ## References
 
@@ -81,5 +95,91 @@ theorem gapClique_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
   exact gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3)
     (computableInPolyTime_independentSetToClique.comp hf) (hcy.comp hy) (hcn.comp hn)
     (fun φ => (hlen φ).trans (Nat.mul_le_mul_left 3 (Nat.le_succ _))) hp hp'
+
+/-- Given a graph, return a vertex mask selecting an independent set of at least fraction `ρ`
+of the maximum size. The clock measures declared vertex entries, includes seed preparation,
+and allows polynomial overhead in the encoding length. -/
+@[expose] def ApproximatesIndependentSetInPowerExpTime (ρ ε p : ℝ) : Prop :=
+  SearchesWithErrorInPowerExpTime Set.univ
+    (fun (G : Graph) (w : List Bool) => ∃ k,
+      IndependentSet.verifier (⟨G, k⟩, w) = true ∧ ρ * G.indepNum ≤ k)
+    encGraph encBits ε (fun G => G.vertices.length) p
+
+private theorem IndependentSet.validMask {G : Graph} {w : List Bool} {k : ℕ}
+    (h : verifier (⟨G, k⟩, w) = true) :
+    (selectDistinct G.vertices w).length = k ∧ k ≤ G.indepNum := by
+  let l := selectDistinct G.vertices w
+  change (decide (l.length = k) && l.allDistinctPairs (fun u v => !G.adjBool u v)) = true at h
+  obtain ⟨hk, ht⟩ := Bool.and_eq_true_iff.1 h
+  have hlen := of_decide_eq_true hk
+  refine ⟨hlen, Graph.le_indepNum_iff.2 (mem_IndependentSet_iff_mk.2 ⟨l.toFinset, ?_, ?_⟩)⟩
+  · intro v hv
+    exact (mem_selectDistinct.1 (List.mem_toFinset.1 hv)).1
+  · rw [SimpleGraph.isNIndepSet_iff]
+    refine ⟨?_, (List.toFinset_card_of_nodup (nodup_selectDistinct _ _)).trans hlen⟩
+    intro u hu v hv huv
+    rw [List.coe_toFinset] at hu hv
+    simpa only [Bool.not_eq_true', Graph.adjBool_eq_false_iff] using
+      (List.allDistinctPairs_eq_true_iff _ _).1 ht hu hv huv
+
+private theorem ApproximatesIndependentSetInPowerExpTime.solves_gap {s ρ p : ℝ} {E : ErrorModel}
+    (hs : 0 ≤ s) (hgap : s < ρ) (h : ApproximatesIndependentSetInPowerExpTime ρ E.yesErr p) :
+    SolvesWithErrorInPowerExpTime (GapIndependentSet s) encIndependentSetInstance E
+      (fun x => x.graph.vertices.length) p := by
+  obtain ⟨a, b, hb, hlow, hhigh⟩ := exists_nat_div_nat_btwn (hs.trans_lt hgap) hgap
+  let target (x : IndependentSetInstance × List Bool) : IndependentSetInstance :=
+    ⟨x.1.graph, (selectDistinct x.1.graph.vertices x.2).length⟩
+  let test (x : IndependentSetInstance × List Bool) :=
+    IndependentSet.verifier (target x, x.2) && decide (a * x.1.m ≤ b * (target x).m)
+  have htest : ComputableInPolyTime test (encProd encIndependentSetInstance encBits) encBool := by
+    have hselected : ComputableInPolyTime (fun x : IndependentSetInstance × List Bool =>
+        selectDistinct x.1.graph.vertices x.2) (encProd encIndependentSetInstance encBits)
+        (encList encNat) := by fun_prop
+    have hlen := ComputableInPolyTime.length_list_binary' hselected
+    unfold test target
+    fun_prop
+  have hscore (m k : ℕ) : a * m ≤ b * k ↔ (a : ℝ) / b * m ≤ k := by
+    rw [div_mul_eq_mul_div, div_le_iff₀ (Nat.cast_pos.mpr hb), ← Nat.cast_le (α := ℝ)]
+    push_cast
+    rw [mul_comm (b : ℝ)]
+  have hsearch := SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing
+    (μ := fun x : IndependentSetInstance => x.graph.vertices.length)
+    (encIndependentSetInstance_graph_polyTime ComputableInPolyTime.id') (K := 1)
+    (fun _ => by simp) h
+  refine hsearch.solvesWithError (Q := GapIndependentSet s) (fun _ _ => Set.mem_univ _)
+    htest ?_ ?_
+  · intro x hx w ⟨k, hv, hk⟩
+    have htarget : (target (x, w)).m = k := (IndependentSet.validMask hv).1
+    have hyes : (x.m : ℝ) ≤ x.graph.indepNum := PromiseProblem.mem_yes_gapMax.1 hx
+    apply Bool.and_eq_true_iff.2
+    refine ⟨?_, decide_eq_true ((hscore _ _).2 ?_)⟩
+    · change IndependentSet.verifier (⟨x.graph, (target (x, w)).m⟩, w) = true
+      rwa [htarget]
+    · rw [htarget]
+      calc
+        (a : ℝ) / b * x.m ≤ ρ * x.m := mul_le_mul_of_nonneg_right hhigh.le (Nat.cast_nonneg _)
+        _ ≤ ρ * x.graph.indepNum := mul_le_mul_of_nonneg_left hyes (hs.trans hgap.le)
+        _ ≤ k := hk
+  · intro x hx w
+    rw [← Bool.not_eq_true]
+    intro ht
+    obtain ⟨hval, hstrict⟩ := PromiseProblem.mem_no_gapMax.1 hx
+    have hm : (0 : ℝ) < x.m := (Nat.cast_nonneg _).lt_of_ne fun hzero => by
+      simp [← hzero] at hstrict
+    obtain ⟨hw, htest⟩ := Bool.and_eq_true_iff.1 ht
+    have hv := (IndependentSet.validMask hw).2
+    exact (not_le_of_gt (mul_lt_mul_of_pos_right hlow hm))
+      (((hscore _ _).1 (of_decide_eq_true htest)).trans ((Nat.cast_le.mpr hv).trans hval))
+
+/-- Under SH or randomized SH, deterministic or bounded-error algorithms, respectively, cannot
+return an independent set retaining a fraction `ρ > 1 - 1 / (3 * 2 ^ 77)` of the optimum at any
+fixed positive exponent power below one in the number of declared vertex entries. -/
+theorem independentSet_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : 1 - 1 / (3 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesIndependentSetInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesIndependentSetInPowerExpTime ρ (1 / 3) p) := by
+  obtain ⟨hdet, hrand⟩ := gapIndependentSet_power_lower_bounds hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (by norm_num) hρ),
+    fun hSH h => hrand hSH (h.solves_gap (by norm_num) hρ)⟩
 
 end Cslib.Complexity
