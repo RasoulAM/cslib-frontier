@@ -258,6 +258,12 @@ theorem exists_amplitude_value_index (v : Fin 512) :
    43), (35, 42), (34, 46), (33, 38), (32, 39), (31, 7), (30, 15), (29, 14), (28, 30), (27, 22),
    (26, 23), (25, 21), (24, 29), (23, 25), (22, 27), (21, 11), (20, 19)]
 
+/-- All periods of the standard are from 20 to 156 samples. -/
+theorem mem_Icc_of_mem_pitchTable {p : ℕ × BitVec 7} (hp : p ∈ pitchTable) :
+    p.1 ∈ Set.Icc 20 156 := by
+  have key : ∀ p ∈ pitchTable, 20 ≤ p.1 ∧ p.1 ≤ 156 := by decide +kernel
+  exact key p hp
+
 /-- The meaning of a received pitch and voicing code. -/
 inductive Voicing
   /-- The frame is unvoiced. -/
