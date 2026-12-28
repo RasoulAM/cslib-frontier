@@ -26,6 +26,7 @@ between two neighboring harmonics, and they subtract the mean over the harmonics
 ## Main definitions
 
 * `Cslib.interpolate`: linear interpolation of a sequence.
+* `Cslib.extendByZero`: the values of a frame as a sequence, with harmonics numbered from one.
 
 ## Main results
 
@@ -62,5 +63,14 @@ theorem mean_mem_Icc {L : ℕ} (hL : 1 ≤ L) {y : ℕ → ℝ} {a b : ℝ}
   have := (convex_Icc a b).sum_mem (t := Icc 1 L) (w := fun _ => (L : ℝ)⁻¹) (z := y)
     (fun _ _ => by positivity) (by simp [hL₀]) h
   rwa [← smul_sum, smul_eq_mul, mul_comm, ← div_eq_mul_inv] at this
+
+/-- The values of a frame with `L` harmonics, numbered from one, and zero elsewhere. -/
+@[expose] def extendByZero {L : ℕ} (T : Fin L → ℝ) (l : ℕ) : ℝ :=
+  if h : l - 1 < L ∧ l ≠ 0 then T ⟨l - 1, h.1⟩ else 0
+
+/-- The value at the harmonic `l + 1` is the entry number `l`. -/
+@[simp]
+theorem extendByZero_succ {L : ℕ} (T : Fin L → ℝ) (l : Fin L) : extendByZero T (l + 1) = T l := by
+  simp [extendByZero]
 
 end Cslib

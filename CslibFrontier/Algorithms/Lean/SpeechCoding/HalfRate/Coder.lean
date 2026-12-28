@@ -36,6 +36,7 @@ the decoder removes it.
 
 * `Cslib.HalfRate.blockLength_spec`: the table of the block lengths is consistent.
 * `Cslib.HalfRate.reconstruct_averageCoeff`: the decoder undoes the transforms of the encoder.
+* `Cslib.HalfRate.averageCoeff_reconstruct`: the encoder finds the coefficients of the decoder.
 * `Cslib.HalfRate.sum_sq_reconstruct_sub`: the error of the decoded residuals.
 * `Cslib.HalfRate.sum_sq_reconstruct_sub_le`: a bound with the length of the longest block.
 * `Cslib.HalfRate.reconstruct_add_single`: the effect of the element that is not transmitted.
@@ -43,13 +44,14 @@ the decoder removes it.
 ## Implementation notes
 
 The transforms are for any four block lengths of at least two, and the residuals are indexed by the
-block and the place in it. The codebooks of Annexes D to G are not included, so the quantized values
-are arbitrary real numbers. Equation (37) uses the elements `k - 2` of the quantized higher order
-vector from `k = 2`, but these vectors are made from the coefficients from `k = 3` in Section 4.3.2,
-and the second coefficient already comes from the block averages. Here the decoder takes the
-coefficients from the third as the higher order ones, as in the encoder. Equation (37) also stops at
-`k = 4`, while the encoder uses up to four elements of each vector, the coefficients 3 to 6. This
-does not matter here, because the quantized values are arbitrary.
+block and the place in it. The quantized values are arbitrary real numbers. The codebooks of Annexes
+D to G are in `CslibFrontier.Algorithms.Lean.SpeechCoding.HalfRate.Quantizer`. Equation (37) uses
+the elements `k - 2` of the quantized higher order vector from `k = 2`, but these vectors are made
+from the coefficients from `k = 3` in Section 4.3.2, and the second coefficient already comes from
+the block averages. Here the decoder takes the coefficients from the third as the higher order ones,
+as in the encoder. Equation (37) also stops at `k = 4`, while the encoder uses up to four elements
+of each vector, the coefficients 3 to 6. This does not matter here, because the quantized values are
+arbitrary.
 
 ## References
 
@@ -153,6 +155,23 @@ theorem reconstruct_averageCoeff (hJ : ∀ i, 2 ≤ J i) (T : (i : Fin 4) → Fi
     reconstruct (averageCoeff hJ T) (blockCoeff T) = T := by
   funext i
   rw [reconstruct, averageCoeff, idct_dct, decodeCoeff_blockAverages, blockCoeff, idct_dct]
+
+/-- The coefficients of the decoded residuals are those that the decoder used. -/
+theorem blockCoeff_reconstruct (G : Fin 8 → ℝ) (H : (i : Fin 4) → Fin (J i) → ℝ) :
+    blockCoeff (reconstruct G H) = decodeCoeff (idct G) H := by
+  funext i
+  rw [blockCoeff, reconstruct, dct_idct]
+
+/-- The encoder finds the transformed block averages of the decoder. -/
+theorem averageCoeff_reconstruct (hJ : ∀ i, 2 ≤ J i) (G : Fin 8 → ℝ)
+    (H : (i : Fin 4) → Fin (J i) → ℝ) : averageCoeff hJ (reconstruct G H) = G := by
+  have h2 : √2 ≠ 0 := by positivity
+  suffices h : blockAverages hJ (decodeCoeff (idct G) H) = idct G by
+    rw [averageCoeff, blockCoeff_reconstruct, h, dct_idct]
+  funext m
+  obtain ⟨⟨i, b⟩, rfl⟩ := (finProdFinEquiv (m := 4) (n := 2)).surjective m
+  simp only [blockAverages, Equiv.symm_apply_apply, decodeCoeff, pair]
+  fin_cases b <;> simp <;> field_simp <;> ring
 
 private theorem idct_add_single {n : ℕ} (hn : 0 < n) (c : Fin n → ℝ) (r : ℝ) (j : Fin n) :
     idct (c + Pi.single ⟨0, hn⟩ r) j = idct c j + r := by

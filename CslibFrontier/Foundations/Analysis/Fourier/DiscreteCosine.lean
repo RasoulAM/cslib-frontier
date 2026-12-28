@@ -31,6 +31,7 @@ in the first coefficients.
 * `Cslib.DiscreteTime.sum_sq_eq_dct`, `Cslib.DiscreteTime.sum_sq_idct`: Parseval's identity, from a
   signal and from its coefficients.
 * `Cslib.DiscreteTime.sum_dctCos_mul_dctCos`: the cosines are orthogonal.
+* `Cslib.DiscreteTime.abs_idct_le`: a bound on the signal from its coefficients.
 
 ## References
 
@@ -110,6 +111,12 @@ theorem sum_dctCos_mul_dctCos (k l : Fin n) :
 /-- The weights are positive. -/
 theorem dctWeight_pos (k : Fin n) : 0 < dctWeight k := by
   unfold dctWeight; split <;> norm_num
+
+/-- The inverse transform is at most the weighted sum of the absolute values of the coefficients. -/
+theorem abs_idct_le (c : Fin n → ℝ) (j : Fin n) : |idct c j| ≤ ∑ k, dctWeight k * |c k| := by
+  refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun k _ => ?_)
+  rw [abs_mul, abs_mul, abs_of_pos (dctWeight_pos k)]
+  exact mul_le_of_le_one_right (by have := dctWeight_pos k; positivity) (abs_cos_le_one _)
 
 /-- The transform undoes its inverse. -/
 theorem dct_idct (c : Fin n → ℝ) : dct (idct c) = c := by

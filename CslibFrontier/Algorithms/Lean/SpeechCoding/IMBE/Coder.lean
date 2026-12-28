@@ -294,12 +294,13 @@ private theorem sum_sq_reconstruct_sub_le {L : ℕ} (hL : 6 ≤ L) {T : Fin L �
 /-- The code of the first gain: the number of a nearest level. The standard does not say which one
 to take between two levels at the same distance. -/
 noncomputable def quantizeGain (x : ℝ) : Fin 64 :=
-  (exists_min_image univ (fun b => |gainLevel b - x|) univ_nonempty).choose
+  nearestCode {()} (fun b _ => gainLevel b) fun _ => x
 
 /-- No level is nearer than the chosen one. -/
 theorem abs_gainLevel_quantizeGain_sub_le (x : ℝ) (b : Fin 64) :
     |gainLevel (quantizeGain x) - x| ≤ |gainLevel b - x| :=
-  (exists_min_image univ (fun b => |gainLevel b - x|) univ_nonempty).choose_spec.2 b (mem_univ b)
+  sq_le_sq.1 (by simpa [quantizeGain] using
+    sum_sq_nearestCode_le {()} (fun b _ => gainLevel b) (fun _ => x) b)
 
 /-- The levels increase, by at most `0.570964`. -/
 private theorem gainLevel_succ (b : ℕ) (hb : b + 1 < 64) :
