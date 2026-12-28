@@ -13,6 +13,7 @@ public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Analysis.InnerProductSpace.Basic
 public import Mathlib.Analysis.Real.Sqrt
 public import Mathlib.Analysis.SpecialFunctions.Exp
+import CslibFrontier.Foundations.Algebra.LogConvex
 import CslibFrontier.Foundations.Data.BitString.Sign.BigOperators
 import CslibFrontier.Foundations.Probability.Gaussian.ExpSq
 import CslibFrontier.Probability.KWiseIndependent
@@ -29,7 +30,7 @@ moment-generating-function bounds used for random sign projections.
   hypercube moment identities in `CslibFrontier.Foundations.Data.BitString.Sign.BigOperators`. The
   second moment also holds for vector coefficients in a real inner product space:
   `𝔼 ‖∑ i, signVal (x i) • v i‖² = ∑ i, ‖v i‖²`.
-* **Elementary Khintchine `L¹`–`L²` bound.** Two applications of Cauchy–Schwarz give
+* **Elementary Khintchine `L¹`–`L²` bound.** Log-convexity of the absolute moments gives
   `(∑ f²)³ ≤ (∑ |f|)² (∑ f⁴)` (and the same for `𝔼`). Combined with `𝔼 Y² = ∑ a²` and
   `𝔼 Y⁴ ≤ 3 (∑ a²)²`, this yields `√((∑ a²) / 3) ≤ 𝔼 |Y|`.
 * **Exponential moments.** The coordinates factor, so `𝔼 exp (s Y) = ∏ i, cosh (s a i)`. Since
@@ -142,45 +143,23 @@ theorem expect_sum_mul_signVal_pow_four_le (a : ι → ℝ) :
   linarith
 
 omit [Fintype ι] [DecidableEq ι] in
--- Littlewood `(1, 2, 4)` moment interpolation for finite sums:
--- `(∑ x ∈ s, f x ^ 2) ^ 3 ≤ (∑ x ∈ s, |f x|) ^ 2 * ∑ x ∈ s, f x ^ 4`.
-private theorem sum_sq_cube_le_sq_sum_abs_mul_sum_pow_four {α : Type*} (s : Finset α) (f : α → ℝ) :
-    (∑ x ∈ s, f x ^ 2) ^ 3 ≤ (∑ x ∈ s, |f x|) ^ 2 * ∑ x ∈ s, f x ^ 4 := by
-  set S1 := ∑ x ∈ s, |f x|
-  set S2 := ∑ x ∈ s, f x ^ 2
-  set S3 := ∑ x ∈ s, |f x| ^ 3
-  set S4 := ∑ x ∈ s, f x ^ 4
-  have hS2 : 0 ≤ S2 := sum_nonneg fun _ _ => sq_nonneg _
-  rcases hS2.eq_or_lt with h0 | hpos
-  · rw [← h0, zero_pow (by norm_num)]
-    exact mul_nonneg (sq_nonneg _) (sum_nonneg fun _ _ => by positivity)
-  have hcs1 : S2 ^ 2 ≤ S1 * S3 := by
-    have h := sum_mul_sq_le_sq_mul_sq s (fun x => √|f x|) (fun x => |f x| * √|f x|)
-    have hL : ∑ x ∈ s, √|f x| * (|f x| * √|f x|) = S2 := sum_congr rfl fun x _ => by
-      calc √|f x| * (|f x| * √|f x|) = |f x| * (√|f x| * √|f x|) := by ring
-        _ = |f x| * |f x| := by rw [mul_self_sqrt (abs_nonneg _)]
-        _ = f x ^ 2 := by rw [← sq, sq_abs]
-    simpa only [hL, S1, S3, mul_pow, sq_sqrt (abs_nonneg _), pow_succ _ 2] using h
-  have hcs2 : S3 ^ 2 ≤ S2 * S4 := by
-    simpa only [S3, S2, S4, pow_succ' _ 2, sq_abs, pow_mul _ 2 2] using
-      sum_mul_sq_le_sq_mul_sq s (fun x => |f x|) (fun x => f x ^ 2)
-  refine le_of_mul_le_mul_left ?_ hpos
-  calc S2 * S2 ^ 3 = (S2 ^ 2) ^ 2 := by ring
-    _ ≤ (S1 * S3) ^ 2 := pow_le_pow_left₀ (sq_nonneg _) hcs1 2
-    _ = S1 ^ 2 * S3 ^ 2 := by ring
-    _ ≤ S1 ^ 2 * (S2 * S4) := mul_le_mul_of_nonneg_left hcs2 (sq_nonneg _)
-    _ = S2 * (S1 ^ 2 * S4) := by ring
-
-omit [Fintype ι] [DecidableEq ι] in
 -- Littlewood `(1, 2, 4)` moment interpolation for uniform averages:
 -- `(𝔼 x ∈ s, f x ^ 2) ^ 3 ≤ (𝔼 x ∈ s, |f x|) ^ 2 * 𝔼 x ∈ s, f x ^ 4`.
 private theorem expect_sq_cube_le_sq_expect_abs_mul_expect_pow_four {α : Type*} (s : Finset α)
     (f : α → ℝ) :
     (𝔼 x ∈ s, f x ^ 2) ^ 3 ≤ (𝔼 x ∈ s, |f x|) ^ 2 * 𝔼 x ∈ s, f x ^ 4 := by
-  simp only [expect_eq_sum_div_card]
-  rw [div_pow, div_pow, div_mul_div_comm, ← pow_succ]
-  exact div_le_div_of_nonneg_right (sum_sq_cube_le_sq_sum_abs_mul_sum_pow_four s f)
-    (by positivity)
+  let a (n : ℕ) := 𝔼 x ∈ s, |f x| ^ n
+  have h (n : ℕ) : a (n + 1) ^ 2 ≤ a n * a (n + 2) := by
+    simp only [a, expect_eq_sum_div_card, div_pow, div_mul_div_comm, sq (s.card : ℝ)]
+    refine div_le_div_of_nonneg_right ?_ (by positivity)
+    refine sum_sq_le_sum_mul_sum_of_sq_le_mul s (fun _ _ => by positivity)
+      (fun _ _ => by positivity) ?_
+    intro x _
+    rw [← pow_mul, ← pow_add, show (n + 1) * 2 = n + (n + 2) by omega]
+  have h124 := Cslib.ForMathlib.pow_le_pow_mul_pow_of_sq_le_mul (a := a)
+    (by decide : 1 ≤ 2) (by decide : 2 ≤ 4)
+    (fun _ _ _ => expect_nonneg fun _ _ => by positivity) (fun n _ _ => h n)
+  simpa [a, (show Even 4 from ⟨2, rfl⟩).pow_abs] using h124
 
 /-- **Elementary Khintchine `L¹`–`L²` lower bound**: for any real weights `a : ι → ℝ`,
 `√((∑ i, a i ^ 2) / 3) ≤ 𝔼 σ : ι → Bool, |∑ i, a i * signVal (σ i)|`, proved from Littlewood
