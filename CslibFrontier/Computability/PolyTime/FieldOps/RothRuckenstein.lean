@@ -192,7 +192,7 @@ private theorem rows_shiftYStep (ops : FieldOps α) (β : α) {c : List α} {R :
 
 /-- `ops.shiftY Q β` keeps the row count of `Q`, grows rows by at most `Q.length`, and consists of
 `ops.add` outputs. -/
-private theorem rows_shiftY (ops : FieldOps α) (β : α) {P : α → Prop}
+theorem rows_shiftY (ops : FieldOps α) (β : α) {P : α → Prop}
     (hadd : ∀ u v, P (ops.add u v)) {m : ℕ} {Q : List (List α)} (hQ : ∀ r ∈ Q, r.length ≤ m) :
     (ops.shiftY Q β).length = Q.length ∧
       ∀ r ∈ ops.shiftY Q β, r.length ≤ m + Q.length ∧ ∀ a ∈ r, P a := by
@@ -207,7 +207,8 @@ private theorem rows_shiftY (ops : FieldOps α) (β : α) {P : α → Prop}
       (fun r hr => (hrows r hr).1) r hr
     exact ⟨by simpa only [List.length_cons, ← Nat.add_assoc] using h1, h2⟩
 
-private theorem rows_stripX [DecidableEq α] (ops : FieldOps α) (T : List (List α)) {m : ℕ}
+/-- `ops.stripX T` preserves any row-length bound and elementwise predicate on `T`. -/
+theorem rows_stripX [DecidableEq α] (ops : FieldOps α) (T : List (List α)) {m : ℕ}
     {P : α → Prop} (hT : ∀ r ∈ T, r.length ≤ m ∧ ∀ a ∈ r, P a) :
     ∀ r ∈ ops.stripX T, r.length ≤ m ∧ ∀ a ∈ r, P a := by
   simp only [stripX, List.mem_map]
@@ -223,7 +224,8 @@ variable {α : Type} {F : Type*} [Field F] {ops : FieldOps α} {toField : α →
 
 namespace RingLawful
 
-private theorem ofCoeffList_evalZeroPoly (h : ops.RingLawful toField) (Q : List (List α)) :
+/-- `ops.evalZeroPoly Q` decodes to `Cslib.Code.RothRuckenstein.evalZeroPoly` of `Q`. -/
+theorem ofCoeffList_evalZeroPoly (h : ops.RingLawful toField) (Q : List (List α)) :
     ofCoeffList ((ops.evalZeroPoly Q).map toField) =
       Cslib.Code.RothRuckenstein.evalZeroPoly (bivariateOfCoeffs toField Q) := by
   ext j
@@ -282,7 +284,8 @@ private theorem bivariateOfCoeffs_shiftYStep (h : ops.RingLawful toField) (β : 
         List.getElem?_eq_none (Nat.le_succ_of_le hk')]
       simp only [Option.getD_none, List.map_nil, ofCoeffList_nil, mul_zero, add_zero]
 
-private theorem bivariateOfCoeffs_shiftY (h : ops.RingLawful toField) (Q : List (List α))
+/-- `ops.shiftY Q β` decodes to `Cslib.Code.RothRuckenstein.shiftY` of `Q` at `toField β`. -/
+theorem bivariateOfCoeffs_shiftY (h : ops.RingLawful toField) (Q : List (List α))
     (β : α) :
     bivariateOfCoeffs toField (ops.shiftY Q β) =
       Cslib.Code.RothRuckenstein.shiftY (bivariateOfCoeffs toField Q) (toField β) := by
@@ -330,7 +333,8 @@ private theorem rowIsZero_eq_true_iff (h : ops.Lawful toField q) (r : List α) :
     rw [coeff_ofCoeffList, List.getD_eq_getElem _ _ hilt, List.getElem_map, coeff_zero] at hc
     exact (h.isZero_eq_true_iff _).mpr hc
 
-private theorem bivIsZero_eq_true_iff (h : ops.Lawful toField q) (Q : List (List α)) :
+/-- `ops.bivIsZero Q` holds iff `Q` decodes to the zero bivariate polynomial. -/
+theorem bivIsZero_eq_true_iff (h : ops.Lawful toField q) (Q : List (List α)) :
     ops.bivIsZero Q = true ↔ bivariateOfCoeffs toField Q = 0 := by
   rw [bivIsZero, List.all_eq_true]
   constructor
@@ -398,7 +402,8 @@ private theorem xVal_eq (h : ops.Lawful toField q) (Q : List (List α)) :
     obtain ⟨j, hj⟩ := (hany i).mp (by simpa using htr)
     exact hj (Cslib.Code.RothRuckenstein.coeff_coeff_eq_zero_of_lt_xVal j hi)
 
-private theorem bivariateOfCoeffs_stripX (h : ops.Lawful toField q) (Q : List (List α)) :
+/-- `ops.stripX Q` decodes to `Cslib.Code.RothRuckenstein.stripX` of `Q`. -/
+theorem bivariateOfCoeffs_stripX (h : ops.Lawful toField q) (Q : List (List α)) :
     bivariateOfCoeffs toField (ops.stripX Q) =
       Cslib.Code.RothRuckenstein.stripX (bivariateOfCoeffs toField Q) := by
   by_cases hQ : bivariateOfCoeffs toField Q = 0
@@ -485,26 +490,29 @@ theorem rrLevels_map [DecidableEq F] (h : ops.Lawful toField q) (enum : List α)
       · simp only [Bool.false_eq_true, ↓reduceIte, ihb]
       · simp only [↓reduceIte, List.map_cons, Function.comp_apply, hact β, ihb]
 
+/-- Filtering a frontier by `ops.rowIsZero (p.2.getD 0 [])` and projecting prefixes commutes with
+decoding into `F[X][Y]`. -/
+theorem map_filter_rowIsZero_fst [DecidableEq F] (h : ops.Lawful toField q)
+    (L : List (List α × List (List α))) :
+    ((L.filter fun p => ops.rowIsZero (p.2.getD 0 [])).map Prod.fst).map (List.map toField) =
+      ((L.map fun p => (p.1.map toField, bivariateOfCoeffs toField p.2)).filter fun p =>
+        decide (p.2.coeff 0 = 0)).map Prod.fst := by
+  induction L with
+  | nil => rfl
+  | cons p ps ihp =>
+    have heq : ops.rowIsZero (p.2.getD 0 []) =
+        decide ((bivariateOfCoeffs toField p.2).coeff 0 = 0) := by
+      rw [Bool.eq_iff_iff, decide_eq_true_eq, h.rowIsZero_eq_true_iff, coeff_bivariateOfCoeffs]
+    simp only [List.filter_cons, List.map_cons, heq]
+    split_ifs <;> simp only [List.map_cons, ihp]
+
 /-- `ops.rrRoots` maps elementwise to `Cslib.Code.RothRuckenstein.rrRoots`. -/
 theorem rrRoots_map [DecidableEq F] (h : ops.Lawful toField q) (enum : List α)
     (Q : List (List α)) (k : ℕ) :
     (ops.rrRoots enum Q k).map (List.map toField) =
       Cslib.Code.RothRuckenstein.rrRoots (enum.map toField) (bivariateOfCoeffs toField Q) k := by
   rw [rrRoots, Cslib.Code.RothRuckenstein.rrRoots_eq, ← h.rrLevels_map enum Q k]
-  have hfilter : ∀ (L : List (List α × List (List α))),
-      ((L.filter fun p => ops.rowIsZero (p.2.getD 0 [])).map Prod.fst).map (List.map toField) =
-        ((L.map fun p => (p.1.map toField, bivariateOfCoeffs toField p.2)).filter fun p =>
-          decide (p.2.coeff 0 = 0)).map Prod.fst := by
-    intro L
-    induction L with
-    | nil => rfl
-    | cons p ps ihp =>
-      have heq : ops.rowIsZero (p.2.getD 0 []) =
-          decide ((bivariateOfCoeffs toField p.2).coeff 0 = 0) := by
-        rw [Bool.eq_iff_iff, decide_eq_true_eq, h.rowIsZero_eq_true_iff, coeff_bivariateOfCoeffs]
-      simp only [List.filter_cons, List.map_cons, heq]
-      split_ifs <;> simp only [List.map_cons, ihp]
-  exact hfilter _
+  exact h.map_filter_rowIsZero_fst _
 
 /-- Frontier-size bound: at every step `s ≥ 1`,
 `(ops.rrLevels enum Q s).length ≤ (bivariateOfCoeffs toField Q).natDegree`. -/
@@ -614,13 +622,13 @@ variable {α : Type} {encα : α ↪ List Bool}
 
 /-- A table with at most `n` rows, each of at most `m` entries encoding in at most `b` bits,
 encodes in at most `n * (2 * (m * (2 * b + 1)) + 1)` bits. -/
-private theorem length_encCoeffTable_le {T : List (List α)} {n m b : ℕ} (hn : T.length ≤ n)
+theorem length_encCoeffTable_le {T : List (List α)} {n m b : ℕ} (hn : T.length ≤ n)
     (hrows : ∀ r ∈ T, r.length ≤ m ∧ ∀ a ∈ r, (encα a).length ≤ b) :
     (encCoeffTable encα T).length ≤ n * (2 * (m * (2 * b + 1)) + 1) :=
   length_encList_le_mul _ hn fun r hr => length_encList_le_mul _ (hrows r hr).1 (hrows r hr).2
 
 /-- Row count, row lengths, and entry sizes of a table are bounded by its encoded length. -/
-private theorem encCoeffTable_bounds (T : List (List α)) :
+theorem encCoeffTable_bounds (T : List (List α)) :
     T.length ≤ (encCoeffTable encα T).length ∧ ∀ r ∈ T,
       r.length ≤ (encCoeffTable encα T).length ∧
         ∀ a ∈ r, (encα a).length ≤ (encCoeffTable encα T).length := by
@@ -654,32 +662,32 @@ private theorem decide_isZero [DecidableEq α] (h : IsPolyTime ops encπ encα)
 
 attribute [local fun_prop] decide_isZero
 
-private theorem rowIsZero_pt [DecidableEq α] (h : IsPolyTime ops encπ encα)
+/-- Compositional polynomial-time certificate for `FieldOps.rowIsZero`. -/
+@[fun_prop]
+theorem rowIsZero [DecidableEq α] (h : IsPolyTime ops encπ encα)
     {s : γ → π} {r : γ → List α} (hs : ComputableInPolyTime s encIn encπ)
     (hr : ComputableInPolyTime r encIn (encList encα)) :
     ComputableInPolyTime (fun x => (ops (s x)).rowIsZero (r x)) encIn encBool := by
   unfold FieldOps.rowIsZero
   polytime
 
-attribute [local fun_prop] rowIsZero_pt
-
-private theorem bivIsZero_pt [DecidableEq α] (h : IsPolyTime ops encπ encα)
+/-- Compositional polynomial-time certificate for `FieldOps.bivIsZero`. -/
+@[fun_prop]
+theorem bivIsZero [DecidableEq α] (h : IsPolyTime ops encπ encα)
     {s : γ → π} {Q : γ → List (List α)} (hs : ComputableInPolyTime s encIn encπ)
     (hQ : ComputableInPolyTime Q encIn (encCoeffTable encα)) :
     ComputableInPolyTime (fun x => (ops (s x)).bivIsZero (Q x)) encIn encBool := by
   unfold FieldOps.bivIsZero
   polytime
 
-attribute [local fun_prop] bivIsZero_pt
-
-private theorem evalZeroPoly_pt (h : IsPolyTime ops encπ encα)
+/-- Compositional polynomial-time certificate for `FieldOps.evalZeroPoly`. -/
+@[fun_prop]
+theorem evalZeroPoly (h : IsPolyTime ops encπ encα)
     {s : γ → π} {Q : γ → List (List α)} (hs : ComputableInPolyTime s encIn encπ)
     (hQ : ComputableInPolyTime Q encIn (encCoeffTable encα)) :
     ComputableInPolyTime (fun x => (ops (s x)).evalZeroPoly (Q x)) encIn (encList encα) := by
   unfold FieldOps.evalZeroPoly
   polytime
-
-attribute [local fun_prop] evalZeroPoly_pt
 
 private theorem maxRowLen_pt {Q : γ → List (List α)}
     (hQ : ComputableInPolyTime Q encIn (encCoeffTable encα)) :
@@ -705,14 +713,14 @@ private theorem xVal_pt [DecidableEq α] (h : IsPolyTime ops encπ encα)
 
 attribute [local fun_prop] xVal_pt
 
-private theorem stripX_pt [DecidableEq α] (h : IsPolyTime ops encπ encα)
+/-- Compositional polynomial-time certificate for `FieldOps.stripX`. -/
+@[fun_prop]
+theorem stripX [DecidableEq α] (h : IsPolyTime ops encπ encα)
     {s : γ → π} {Q : γ → List (List α)} (hs : ComputableInPolyTime s encIn encπ)
     (hQ : ComputableInPolyTime Q encIn (encCoeffTable encα)) :
     ComputableInPolyTime (fun x => (ops (s x)).stripX (Q x)) encIn (encCoeffTable encα) := by
   unfold FieldOps.stripX
   polytime
-
-attribute [local fun_prop] stripX_pt
 
 private theorem shiftYStep_pt (h : IsPolyTime ops encπ encα)
     {s : γ → π} {β : γ → α} {c : γ → List α} {R : γ → List (List α)}
@@ -726,7 +734,9 @@ private theorem shiftYStep_pt (h : IsPolyTime ops encπ encα)
 
 attribute [local fun_prop] shiftYStep_pt
 
-private theorem shiftY_pt (h : IsPolyTime ops encπ encα)
+/-- Compositional polynomial-time certificate for `FieldOps.shiftY`. -/
+@[fun_prop]
+theorem shiftY (h : IsPolyTime ops encπ encα)
     {s : γ → π} {Q : γ → List (List α)} {β : γ → α}
     (hs : ComputableInPolyTime s encIn encπ)
     (hQ : ComputableInPolyTime Q encIn (encCoeffTable encα))
@@ -753,13 +763,11 @@ private theorem shiftY_pt (h : IsPolyTime ops encπ encα)
     (hQrows r (List.mem_reverse.mp (List.mem_of_mem_take (List.mem_reverse.mp hr)))).1
   have hfold : ((Q x).reverse.take i).foldl (fun R c => (ops (s x)).shiftYStep (β x) c R) [] =
       (ops (s x)).shiftY T (β x) := by
-    simp only [T, shiftY, List.reverse_reverse]
+    simp only [T, FieldOps.shiftY, List.reverse_reverse]
   dsimp only
   rw [hfold]
   exact length_encCoeffTable_le (hlen.trans_le hT) fun r hr =>
     ⟨(hrows r hr).1.trans (Nat.add_le_add_left hT _), (hrows r hr).2⟩
-
-attribute [local fun_prop] shiftY_pt
 
 private theorem rrStep_pt [DecidableEq α] (h : IsPolyTime ops encπ encα)
     {s : γ → π} {enum : γ → List α} {L : γ → List (List α × List (List α))}
@@ -786,7 +794,7 @@ private theorem rrLevels_invariants [DecidableEq α] (ops : FieldOps α) (enum :
     split_ifs at hp
     · exact absurd hp List.not_mem_nil
     · obtain rfl := List.mem_singleton.mp hp
-      exact ⟨by simp, rfl, by simp [stripX], by simpa using rows_stripX ops Q hQ⟩
+      exact ⟨by simp, rfl, by simp [FieldOps.stripX], by simpa using rows_stripX ops Q hQ⟩
   | succ s ih =>
     rw [FieldOps.rrLevels, Function.iterate_succ_apply', ← FieldOps.rrLevels, rrStep] at hp
     simp only [List.mem_flatMap, List.mem_map, List.mem_filter] at hp
@@ -794,7 +802,7 @@ private theorem rrLevels_invariants [DecidableEq α] (ops : FieldOps α) (enum :
     obtain ⟨h1, h2, h3, h4⟩ := ih hprev
     obtain ⟨h5, h6⟩ := rows_shiftY ops β hadd fun r hr => (h4 r hr).1
     refine ⟨fun b hb => (List.mem_append.mp hb).elim (h1 b) fun hb =>
-      List.mem_singleton.mp hb ▸ hβ.1, by simp [h2], by simpa [stripX, h5] using h3,
+      List.mem_singleton.mp hb ▸ hβ.1, by simp [h2], by simpa [FieldOps.stripX, h5] using h3,
       fun r hr => ?_⟩
     obtain ⟨hr1, hr2⟩ := rows_stripX ops _ h6 r hr
     refine ⟨?_, hr2⟩

@@ -335,6 +335,12 @@ theorem rrLevels_succ (enumF : List F) (Q : F[X][Y]) (k : ℕ) :
   · simp [rrLevels, hQ]
   · simp [rrLevels, hQ, Function.iterate_succ_apply', rrStep]
 
+/-- `rrLevels enumF 0 k` is always empty. -/
+@[simp]
+theorem rrLevels_zero_poly (enumF : List F) (k : ℕ) :
+    rrLevels enumF (0 : F[X][Y]) k = [] := by
+  simp [rrLevels]
+
 /-- Roth–Ruckenstein root finder: returns all coefficient lists `cs` of length `k` such that
 `Q(X, Polynomial.ofCoeffList cs) = 0` (when `Q ≠ 0` and `enumF` is exhaustive). -/
 noncomputable def rrRoots (enumF : List F) (Q : F[X][Y]) (k : ℕ) : List (List F) :=
@@ -400,32 +406,39 @@ private theorem rrStep_invariants {enumF : List F} (hnodup : enumF.Nodup)
         List.map_cons, List.sum_cons]
       exact Nat.add_le_add hsum_a hrest_sum
 
+/-- **Breadth-first Roth-Ruckenstein degree invariant** [RothRuckenstein2000]: at every level `s`,
+every frontier node in `rrLevels enumF Q s` has nonzero `X = 0` specialization, and the sum of
+their `Y`-degrees is at most `Q.natDegree`. -/
+theorem rrLevels_degree_inv {enumF : List F} (hnodup : enumF.Nodup) (Q : F[X][Y]) (s : ℕ) :
+    (∀ u ∈ rrLevels enumF Q s, evalZeroPoly u.2 ≠ 0) ∧
+    ((rrLevels enumF Q s).map fun u => (evalZeroPoly u.2).natDegree).sum ≤ Q.natDegree := by
+  by_cases hQ : Q = 0
+  · simp [hQ]
+  · rw [rrLevels, ite_eq_right hQ]
+    induction s with
+    | zero =>
+      simp only [Function.iterate_zero, id_eq, List.mem_singleton, forall_eq, List.map_cons,
+        List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+      exact ⟨evalZeroPoly_stripX_ne_zero hQ,
+        Polynomial.natDegree_map_le.trans (natDegree_stripX_le Q)⟩
+    | succ s ih =>
+      rw [Function.iterate_succ_apply']
+      obtain ⟨h1, _, h3⟩ := rrStep_invariants hnodup _ ih.1
+      exact ⟨h1, h3.trans ih.2⟩
+
 /-- **Breadth-first Roth–Ruckenstein tree-width bound** [RothRuckenstein2000]: at every level
 `s ≥ 1`, the frontier contains at most `Q.natDegree` nodes. -/
 theorem length_rrLevels_le {enumF : List F} (hnodup : enumF.Nodup) (Q : F[X][Y])
     {s : ℕ} (hs : 1 ≤ s) :
     (rrLevels enumF Q s).length ≤ Q.natDegree := by
   by_cases hQ : Q = 0
-  · simp [rrLevels, hQ]
-  · have hinv : ∀ k : ℕ,
-        (∀ p ∈ (rrStep enumF)^[k] [([], stripX Q)], evalZeroPoly p.2 ≠ 0) ∧
-        (((rrStep enumF)^[k] [([], stripX Q)]).map fun p => (evalZeroPoly p.2).natDegree).sum ≤
-          Q.natDegree := by
-      intro k
-      induction k with
-      | zero =>
-        simp only [Function.iterate_zero, id_eq, List.mem_singleton, forall_eq, List.map_cons,
-          List.map_nil, List.sum_cons, List.sum_nil, add_zero]
-        exact ⟨evalZeroPoly_stripX_ne_zero hQ,
-          Polynomial.natDegree_map_le.trans (natDegree_stripX_le Q)⟩
-      | succ k ih =>
-        rw [Function.iterate_succ_apply']
-        obtain ⟨h1, _, h3⟩ := rrStep_invariants hnodup _ ih.1
-        exact ⟨h1, h3.trans ih.2⟩
-    obtain ⟨k, rfl⟩ : ∃ k, s = k + 1 := ⟨s - 1, by omega⟩
-    rw [rrLevels, ite_eq_right hQ, Function.iterate_succ_apply']
-    obtain ⟨_, hlen, _⟩ := rrStep_invariants hnodup _ (hinv k).1
-    exact hlen.trans (hinv k).2
+  · simp [hQ]
+  · obtain ⟨k, rfl⟩ : ∃ k, s = k + 1 := ⟨s - 1, by omega⟩
+    obtain ⟨hne, hsum⟩ := rrLevels_degree_inv hnodup Q k
+    rw [rrLevels, ite_eq_right hQ] at hne hsum ⊢
+    rw [Function.iterate_succ_apply']
+    obtain ⟨_, hlen, _⟩ := rrStep_invariants hnodup _ hne
+    exact hlen.trans hsum
 
 /-- **Roth–Ruckenstein list-size bound** [RothRuckenstein2000]: for every `k : ℕ`,
 `rrRoots enumF Q k` returns at most `Q.natDegree` roots. -/
@@ -577,6 +590,33 @@ theorem mem_rrRoots_iff {enumF : List F} (hfull : ∀ β : F, β ∈ enumF)
     rw [Polynomial.coeff_zero_eq_eval_zero, heval 0, mul_zero, add_zero]
     exact hQeval
   exact ⟨(cs, Q_k), ⟨hmem, hQk0⟩, rfl⟩
+
+private theorem nodup_fst_rrLevels {enumF : List F} (hnodup : enumF.Nodup) (Q : F[X][Y])
+    (s : ℕ) :
+    ((rrLevels enumF Q s).map Prod.fst).Nodup := by
+  by_cases hQ : Q = 0
+  · simp [hQ]
+  · induction s with
+    | zero => simp [rrLevels_zero, hQ]
+    | succ s ih =>
+      rw [rrLevels_succ, List.map_flatMap, List.nodup_flatMap]
+      refine ⟨fun u _ => ?_, ?_⟩
+      · rw [List.map_map]
+        exact (hnodup.filter _).map fun _ _ heq => by simpa using List.append_cancel_left heq
+      · refine (List.pairwise_map.mp ih).imp_of_mem fun {u₁ u₂} hu₁ hu₂ hne x hx₁ hx₂ => ?_
+        dsimp only at hx₁ hx₂
+        rw [List.map_map, List.mem_map] at hx₁ hx₂
+        obtain ⟨_, _, rfl⟩ := hx₁
+        obtain ⟨_, _, heq⟩ := hx₂
+        exact hne (List.append_inj_left heq
+          ((mem_rrLevels_sound hQ s hu₂).1.trans (mem_rrLevels_sound hQ s hu₁).1.symm)).symm
+
+/-- For any duplicate-free candidate list `enumF`, `rrRoots enumF Q k` contains no duplicate
+coefficient lists. -/
+theorem nodup_rrRoots {enumF : List F} (hnodup : enumF.Nodup) (Q : F[X][Y]) (k : ℕ) :
+    (rrRoots enumF Q k).Nodup := by
+  rw [rrRoots_eq]
+  exact (nodup_fst_rrLevels hnodup Q k).sublist (List.Sublist.map _ (List.filter_sublist))
 
 /-! ### Part 3: Rectangular Sudan bivariate interpolation via `kernelVec` -/
 

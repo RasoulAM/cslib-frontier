@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 
 import CslibFrontier.Computability.PolyTime.FieldOps.RothRuckenstein
+import CslibFrontier.Computability.PolyTime.FieldOps.RothRuckensteinCZ
 import CslibFrontier.Foundations.Data.Code.Sudan.Compute
 import Mathlib.Data.ZMod.Basic
 import Mathlib.FieldTheory.Finite.GaloisField
@@ -35,6 +36,11 @@ Exercises `CslibFrontier.Foundations.Data.Code.RothRuckenstein` via ordinary `mo
    (`F_7`, `F_5`, `F_2`), instantiates `Lawful.eval_eq_zero_of_mem_rrRoots`,
    `Lawful.exists_mem_rrRoots_of_eval_eq_zero`, and `Lawful.mem_map_nodeEnum`, and shows each
    hypothesis (`hnodup`, `1 ≤ s`, `hQ`, `hfull`, primality) is needed on a concrete instance.
+8. **Sample-driven Cantor-Zassenhaus `FieldOps` root-finding:** evaluates
+   `Cslib.FieldOps.rrRootsOfSamples` over `zmodBinOps` (`ZMod 2`, `ZMod 5`, `ZMod 7`),
+   instantiates `Lawful.rrRootsOfSamples_charTwo_of_span_eq_top` and
+   `Lawful.eval_eq_zero_of_mem_rrRootsOfSamples`, and checks non-trivial (`< 1`) concrete
+   `zmodBinOpsRRRootsCZ_none_le` failure-probability bounds for `p = 2` and `p = 7`.
 -/
 
 set_option linter.privateModule false
@@ -483,5 +489,129 @@ example : ((zmodBinOps 4).rrLevels (List.range 4) [[], [2]] 3).length = 8 := by
   decide
 
 end FieldOpsTests
+
+/-! ### 8. Sample-driven Cantor-Zassenhaus Roth-Ruckenstein (`FieldOps.RothRuckensteinCZ`) -/
+
+section RothRuckensteinCZTests
+
+open Cslib.FieldOps
+open scoped ENNReal NNReal
+
+-- Characteristic 2 (`ZMod 2`): deterministic `F_2`-basis sample `[1]` recovers roots of
+-- `Y - (1 + X)`, inseparable `(Y - (1 + X)) ^ 2`, and `Y * (Y - (1 + X))`, while non-spanning
+-- `[0]` returns `none` on `Y^2 + Y`.
+example :
+    (zmodBinOps 2).rrRootsOfSamples 2 [1] [[1, 1], [1]] 2 = some [[1, 1]] ∧
+    (zmodBinOps 2).rrRootsOfSamples 2 [1] [[1, 0, 1], [0], [1]] 2 = some [[1, 1]] ∧
+    ((zmodBinOps 2).rrRootsOfSamples 2 [1] [[0], [1, 1], [1]] 2).map
+      (fun rs => decide ([0, 0] ∈ rs ∧ [1, 1] ∈ rs ∧ rs.length = 2)) = some true ∧
+    (zmodBinOps 2).rrRootsOfSamples 2 [0] [[0], [1], [1]] 1 = none := by
+  decide +kernel
+
+-- Over `ZMod 5`: `X * (Y - (2 + 3X)) * (Y - (4 + X))` with separating sample `[0]`, `k = 0`
+-- boundaries, zero table `[[5]]`, and deep-level `none` propagation on
+-- `(Y - (1 + 2X)) * (Y - (1 + 3X)) = [[1, 0, 1], [3], [1]]` (level 1 succeeds with `samples = []`
+-- since `Q(0, Y) = (Y - 1)^2` has one root, level 2 returns `none` with `samples = []`, and
+-- `samples = [2]` recovers both `[1, 2]` and `[1, 3]`).
+example :
+    ((zmodBinOps 5).rrRootsOfSamples 5 [0] [[0, 3, 4, 3], [0, 4, 1], [0, 1]] 2).map
+      (fun rs => decide ([2, 3] ∈ rs ∧ [4, 1] ∈ rs ∧ rs.length = 2)) = some true ∧
+    (zmodBinOps 5).rrRootsOfSamples 5 [] [[1, 2], [3, 4]] 0 = some [] ∧
+    (zmodBinOps 5).rrRootsOfSamples 5 [] [[0], [1]] 0 = some [[]] ∧
+    (zmodBinOps 5).rrRootsOfSamples 5 [] [[5]] 2 = some [] ∧
+    (zmodBinOps 5).rrRootsOfSamples 5 [] [[2], [2], [1]] 1 = none ∧
+    (zmodBinOps 5).rrRootsOfSamples 5 [] [[2], [2], [1]] 2 = none ∧
+    ((zmodBinOps 5).rrLevelsOfSamples 5 [] [[1, 0, 1], [3], [1]] 1).isSome = true ∧
+    (zmodBinOps 5).rrRootsOfSamples 5 [] [[1, 0, 1], [3], [1]] 2 = none ∧
+    ((zmodBinOps 5).rrRootsOfSamples 5 [2] [[1, 0, 1], [3], [1]] 2).map
+      (fun rs => decide ([1, 2] ∈ rs ∧ [1, 3] ∈ rs ∧ rs.length = 2)) = some true := by
+  decide +kernel
+
+-- Over `ZMod 7`: `Y - (1 + 2X)`, unnormalized `[[13, 12], [8]]`, repeated root
+-- `(Y - (1 + 2X)) ^ 2` with empty samples, two-root `(Y - (1 + 2X)) * (Y - (3 + 4X))` with
+-- separating sample `[1]` vs non-splitting `[]`, and zero table `[[0, 7], [7, 0]]`.
+example :
+    (zmodBinOps 7).rrRootsOfSamples 7 [] [[6, 5], [1]] 2 = some [[1, 2]] ∧
+    (zmodBinOps 7).rrRootsOfSamples 7 [] [[13, 12], [8]] 2 = some [[1, 2]] ∧
+    (zmodBinOps 7).rrRootsOfSamples 7 [] [[1, 4, 4], [5, 3], [1]] 2 = some [[1, 2]] ∧
+    (zmodBinOps 7).rrRootsOfSamples 7 [] [[3, 3, 1], [3, 1], [1]] 2 = none ∧
+    ((zmodBinOps 7).rrRootsOfSamples 7 [1] [[3, 3, 1], [3, 1], [1]] 2).map
+      (fun rs => decide ([1, 2] ∈ rs ∧ [3, 4] ∈ rs ∧ rs.length = 2)) = some true ∧
+    (zmodBinOps 7).rrRootsOfSamples 7 [] [[0, 7], [7, 0]] 2 = some [] := by
+  decide +kernel
+
+-- Concrete instantiation of `Lawful.rrRootsOfSamples_charTwo_of_span_eq_top` on `ZMod 2`.
+example :
+    ∃ roots, (zmodBinOps 2).rrRootsOfSamples 2 [1] [[0], [1, 1], [1]] 2 = some roots ∧
+      (roots.map (List.map (Nat.cast : ℕ → ZMod 2))).Nodup ∧
+      (∀ cs ∈ roots, cs.length = 2) ∧
+      ∀ P : (ZMod 2)[X],
+        P ∈ roots.map (fun cs => ofCoeffList (cs.map (Nat.cast : ℕ → ZMod 2))) ↔
+          P.degree < (2 : ℕ) ∧
+            (bivariateOfCoeffs (Nat.cast : ℕ → ZMod 2) [[0], [1, 1], [1]]).eval P = 0 := by
+  have hL := zmodBinOps_lawful (p := 2)
+  have hspan : Submodule.span (ZMod 2) {x : ZMod 2 | ∃ a ∈ ([1] : List ℕ), (a : ZMod 2) = x} = ⊤ :=
+    top_unique fun x _ => by
+      have h1 : (1 : ZMod 2) ∈ Submodule.span (ZMod 2)
+          {y : ZMod 2 | ∃ a ∈ ([1] : List ℕ), (a : ZMod 2) = y} :=
+        Submodule.subset_span ⟨1, List.mem_singleton_self 1, rfl⟩
+      have hsmul := Submodule.smul_mem _ x h1
+      simpa only [smul_eq_mul, mul_one] using hsmul
+  have hQ : bivariateOfCoeffs (Nat.cast : ℕ → ZMod 2) [[0], [1, 1], [1]] ≠ 0 := fun h0 => by
+    have hc : ((bivariateOfCoeffs (Nat.cast : ℕ → ZMod 2) [[0], [1, 1], [1]]).coeff 2).coeff 0 =
+        0 := by
+      rw [h0, coeff_zero, coeff_zero]
+    rw [coeff_coeff_bivariateOfCoeffs (Nat.cast : ℕ → ZMod 2) 0 Nat.cast_zero] at hc
+    revert hc
+    decide
+  simpa [ZMod.card] using hL.rrRootsOfSamples_charTwo_of_span_eq_top (k := 2) hspan hQ
+
+-- Concrete `Lawful.eval_eq_zero_of_mem_rrRootsOfSamples` witness on `ZMod 7` and concrete
+-- non-trivial (`< 1`) `zmodBinOpsRRRootsCZ_none_le` failure bounds for `p = 2` (`rounds = 8`,
+-- `8 * (3 / 4) ^ 8 = 52488 / 65536 < 1`) and `p = 7` (`rounds = 10`,
+-- `8 * (3 / 4) ^ 10 = 472392 / 1048576 < 1`).
+example :
+    letI : Fact (Nat.Prime 7) := ⟨by decide⟩
+    (bivariateOfCoeffs (Nat.cast : ℕ → ZMod 7) [[3, 3, 1], [3, 1], [1]]).eval
+      (ofCoeffList ([1, 2].map (Nat.cast : ℕ → ZMod 7))) = 0 ∧
+    (Cslib.ProbComp.eval (zmodBinOpsRRRootsCZ 2 8 [[0], [1, 1], [1]] 2)).toOuterMeasure {none} ≤
+      (2 * 2 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 8 ∧
+    (2 * 2 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 8 < 1 ∧
+    (Cslib.ProbComp.eval (zmodBinOpsRRRootsCZ 2 8 [[0], [1, 1], [1]] 2)).toOuterMeasure {none} <
+      1 ∧
+    (Cslib.ProbComp.eval (zmodBinOpsRRRootsCZ 7 10 [[3, 3, 1], [3, 1], [1]] 2)).toOuterMeasure
+      {none} ≤ (2 * 2 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 10 ∧
+    (2 * 2 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 10 < 1 ∧
+    (Cslib.ProbComp.eval (zmodBinOpsRRRootsCZ 7 10 [[3, 3, 1], [3, 1], [1]] 2)).toOuterMeasure
+      {none} < 1 := by
+  let : Fact (Nat.Prime 7) := ⟨by decide⟩
+  have hL7 := zmodBinOps_lawful (p := 7)
+  have hsome : ∃ rs, (zmodBinOps 7).rrRootsOfSamples 7 [1] [[3, 3, 1], [3, 1], [1]] 2 = some rs ∧
+      [1, 2] ∈ rs := by
+    refine ⟨((zmodBinOps 7).rrRootsOfSamples 7 [1] [[3, 3, 1], [3, 1], [1]] 2).getD [], ?_, ?_⟩ <;>
+      decide +kernel
+  obtain ⟨rs, hrs, hmem⟩ := hsome
+  have heval := (hL7.eval_eq_zero_of_mem_rrRootsOfSamples (by simpa [ZMod.card] using hrs) hmem).2.2
+  have hdeg2 : (bivariateOfCoeffs (Nat.cast : ℕ → ZMod 2) [[0], [1, 1], [1]]).natDegree ≤ 2 :=
+    natDegree_bivariateOfCoeffs_le _ _
+  have hdeg7 : (bivariateOfCoeffs (Nat.cast : ℕ → ZMod 7) [[3, 3, 1], [3, 1], [1]]).natDegree ≤
+      2 := natDegree_bivariateOfCoeffs_le _ _
+  have hbound2 := zmodBinOpsRRRootsCZ_none_le 8 [[0], [1, 1], [1]] 2 hdeg2
+  have hbound7 := zmodBinOpsRRRootsCZ_none_le 10 [[3, 3, 1], [3, 1], [1]] 2 hdeg7
+  have h34 : (3 : ℝ≥0∞) / 4 = (((3 : ℝ≥0) / 4 : ℝ≥0) : ℝ≥0∞) := by
+    rw [ENNReal.coe_div (by norm_num)]
+    rfl
+  have hlt8 : (2 * 2 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 8 < 1 := by
+    rw [h34]
+    norm_cast
+    norm_num
+  have hlt10 : (2 * 2 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 10 < 1 := by
+    rw [h34]
+    norm_cast
+    norm_num
+  exact ⟨heval, hbound2, hlt8, lt_of_le_of_lt hbound2 hlt8,
+    hbound7, hlt10, lt_of_le_of_lt hbound7 hlt10⟩
+
+end RothRuckensteinCZTests
 
 end CslibFrontierTests.Foundations.Data.Code.RothRuckenstein
