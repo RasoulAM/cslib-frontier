@@ -115,11 +115,15 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.BFV.validPair_enc`, `Cslib.Crypto.RLWE.BFV.validPair_eval`,
-  `Cslib.Crypto.RLWE.BFV.bfvLeveled_dec_eq_some`: preservation of `ValidPair` across fresh
-  encryption and homomorphic evaluation, and exact decryption correctness.
-* `Cslib.Crypto.RLWE.BFV.bfvLeveled_indCPADSmudgingContract`: zero-slack (`δ = 0`)
-  `INDCPADSmudgingContract` for `bfvLeveledScheme`.
+* `Cslib.Crypto.RLWE.BFV.bfvBudgetOk_of_le`, `Cslib.Crypto.RLWE.BFV.validTag_enc`,
+  `Cslib.Crypto.RLWE.BFV.validTag_eval`, `Cslib.Crypto.RLWE.BFV.validPair_enc`,
+  `Cslib.Crypto.RLWE.BFV.validPair_eval`, `Cslib.Crypto.RLWE.BFV.bfvLeveled_dec_eq_some`:
+  monotonicity of `bfvBudgetOk`, preservation of `ValidTag` and `ValidPair` across fresh encryption
+  and homomorphic evaluation, and exact decryption correctness.
+* `Cslib.Crypto.RLWE.BFV.bfvLeveled_indCPADSmudgingContract`,
+  `Cslib.Crypto.RLWE.BFV.bfvLeveled_tagContract`: zero-slack (`δ = 0`)
+  `INDCPADSmudgingContract`s for `bfvLeveledScheme` in the active and degenerate/out-of-budget
+  regimes.
 * `Cslib.Crypto.RLWE.BFV.indCPADRealGame_bfvLeveled_eq_indCPAGame`,
   `Cslib.Crypto.RLWE.BFV.indCPADAdvantage_bfvLeveled_eq_indCPAAdvantage`,
   `Cslib.Crypto.RLWE.BFV.indCPADGuessGame_bfvLeveled_eq_indCPAGuessGame`: exact zero-slack
@@ -178,7 +182,8 @@ structure LeveledLawBounds {d q m : ℕ} (P : LeveledParams q) (freshBd : ℕ)
 @[expose] def bfvBudgetOk (t q B : ℕ) : Bool :=
   decide (2 * (t * B + (q % t) * (t - 1)) < q)
 
-private theorem bfvBudgetOk_of_le {t q B₁ B₂ : ℕ} (h : B₁ ≤ B₂)
+/-- Monotonicity of `bfvBudgetOk`: smaller noise budgets pass whenever larger ones do. -/
+theorem bfvBudgetOk_of_le {t q B₁ B₂ : ℕ} (h : B₁ ≤ B₂)
     (hok : bfvBudgetOk t q B₂ = true) : bfvBudgetOk t q B₁ = true := by
   simp only [bfvBudgetOk, decide_eq_true_eq] at hok ⊢
   have := Nat.mul_le_mul_left t h
@@ -387,7 +392,9 @@ private theorem validEvalKeys_of_keyGen {d q m : ℕ} [NeZero q] (P : LeveledPar
   choose e_aut ha_ksk ha_bd using haut_all
   exact ⟨e_rlk, e_aut, ⟨hs s hs_m, hr_ksk, fun r i => hrlk (e_rlk r) (hr_mem r) i, ha_ksk, ha_bd⟩⟩
 
-private theorem validTag_enc {d t q m : ℕ} [NeZero q] (P : LeveledParams q)
+/-- Fresh encryption preserves `ValidTag` for arbitrary (possibly unbounded) secret and error
+laws. -/
+theorem validTag_enc {d t q m : ℕ} [NeZero q] (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
     {secretLaw errLaw rlkErrLaw : PMF (Negacyclic ℤ d)}
     {autErrLaw : Fin m → PMF (Negacyclic ℤ d)}
@@ -509,7 +516,8 @@ private theorem eval_step_eq {d t q m : ℕ} (P : LeveledParams q)
     · have hd : ds.length ≠ (circuitSignature d t m).Arity op := fun h => hy (hlen.trans h)
       exact Or.inl ⟨by simp [bfvLeveledEvalPlain, hys, hy], by simp [bfvLeveledEvalCt, hds, hd]⟩
 
-private theorem validTag_eval {d t q m : ℕ} (P : LeveledParams q)
+/-- Every supported homomorphic operation preserves `ValidTag` for arbitrary evaluation keys. -/
+theorem validTag_eval {d t q m : ℕ} (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
     (pk : LeveledEvalKeys d q P.ksLen m) (op : CircuitOp d t m)
     {xs : List (Option (ℕ × Negacyclic (ZMod t) d))} {cs : List (Option (ℕ × Ciphertext d q))}
@@ -645,11 +653,13 @@ theorem bfvLeveled_indCPADSmudgingContract {d t q m : ℕ} [NeZero t] [NeZero q]
       rw [bfvLeveled_dec_eq_some P auts freshBd _ _ _ _ hp heff]
       simp [bfvLeveledIdealDecComp, heff, heq, CloseTo.refl]
 
-private theorem bfvLeveled_tagContract {d t q m : ℕ} [NeZero q] (P : LeveledParams q)
+/-- Zero-slack (`δ = 0`) tag-only `INDCPADSmudgingContract` for `bfvLeveledScheme` in the
+degenerate (`d = 0` or `t = 1`) or out-of-budget (`bfvBudgetOk t q freshBd = false`) regimes. -/
+theorem bfvLeveled_tagContract {d t q m : ℕ} [NeZero q] (P : LeveledParams q)
     (auts : Fin m → {k : ℕ // Odd k ∧ k.Coprime d}) (freshBd : ℕ)
     (secretLaw errLaw rlkErrLaw : PMF (Negacyclic ℤ d))
     (autErrLaw : Fin m → PMF (Negacyclic ℤ d))
-    (hdeg : t = 1 ∨ bfvBudgetOk t q freshBd = false) :
+    (hdeg : d ≠ 0 → t = 1 ∨ bfvBudgetOk t q freshBd = false) :
     INDCPADSmudgingContract
       (bfvLeveledScheme (t := t) P auts freshBd secretLaw errLaw rlkErrLaw autErrLaw)
       (fun pk x => (bfvLeveledIdealDecComp freshBd pk x).eval)
@@ -683,11 +693,14 @@ private theorem bfvLeveled_tagContract {d t q m : ℕ} [NeZero q] (P : LeveledPa
     · rcases hct : e.ct with _ | ⟨_, c⟩
       · simp [ValidTag, heff, hct] at hp
       · simp only [ValidTag, heff, hct] at hp
-        rcases hdeg with rfl | hbad
-        · have hsub : decrypt 1 (castPoly kp.sk) c = msg :=
-            Negacyclic.ext (funext fun _ => Subsingleton.elim _ _)
-          simp [bfvLeveledScheme, bfvLeveledIdealDecComp, heff, heq, hsub, CloseTo.refl]
-        · exact absurd (bfvBudgetOk_of_le hp.2.1 hp.2.2) (by simp [hbad])
+        have hsub : decrypt t (castPoly kp.sk) c = msg := by
+          by_cases hd : d = 0
+          · subst hd
+            exact Negacyclic.ext (funext fun i => i.elim0)
+          · rcases hdeg hd with rfl | hbad
+            · exact Negacyclic.ext (funext fun _ => Subsingleton.elim _ _)
+            · exact absurd (bfvBudgetOk_of_le hp.2.1 hp.2.2) (by simp [hbad])
+        simp [bfvLeveledScheme, bfvLeveledIdealDecComp, heff, heq, hsub, CloseTo.refl]
 
 /-- Exact zero-slack `IND-CPA^D` = `IND-CPA` game equivalence: for every (even unbounded)
 adversary `A` and challenge bit `b`, the real `IND-CPA^D` game of `bfvLeveledScheme` equals the
@@ -710,11 +723,13 @@ theorem indCPADRealGame_bfvLeveled_eq_indCPAGame {d t q m : ℕ} [NeZero t] [NeZ
     (indCPADSimGame_eq_indCPAGame_toPassiveAdversary S (bfvLeveledIdealDecComp freshBd) b A)
   by_cases ht1 : t = 1
   · exact indCPADRealGame_eq_indCPADSimGame_of_zero S _ _ b
-      (bfvLeveled_tagContract P auts freshBd secretLaw errLaw rlkErrLaw autErrLaw (.inl ht1)) A
+      (bfvLeveled_tagContract P auts freshBd secretLaw errLaw rlkErrLaw autErrLaw
+        fun _ => .inl ht1) A
   · cases hok : bfvBudgetOk t q freshBd with
     | false =>
       exact indCPADRealGame_eq_indCPADSimGame_of_zero S _ _ b
-        (bfvLeveled_tagContract P auts freshBd secretLaw errLaw rlkErrLaw autErrLaw (.inr hok)) A
+        (bfvLeveled_tagContract P auts freshBd secretLaw errLaw rlkErrLaw autErrLaw
+          fun _ => .inr hok) A
     | true =>
       have hbd := hb ht1 hok
       exact indCPADRealGame_eq_indCPADSimGame_of_zero S _ _ b
