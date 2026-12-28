@@ -10637,6 +10637,11 @@ For `n ≥ 1`, `0 < ε < 1` and `|F| ≥ (1 − ε²/(6n))2ⁿ`, a [Rademacher t
 A union bound gives uniform approximation with failure probability at most `2⁻ⁿ`.
 Taking `ε = 1/2` and all characters of degree at most `n/2 + √(n log(24n)/2)` gives a strict threshold representation with the same guarantee, using the natural logarithm.
 [ODonnellRandomThreshold](../CslibFrontierResults/Entries/ODonnellRandomThreshold.lean) registers all four parts.
+For Exercises 5.16 and 5.17 (§5.6, printed p. 136), [BerryEsseenBounds](../CslibFrontier/Foundations/Probability/BerryEsseenBounds.lean) extends the [Berry–Esseen cdf bound](../CslibFrontier/Foundations/Probability/BerryEsseen.lean) with universal constant 30, taking the normalization from §5.2, p. 119.
+For independent centered summands of total variance one, the error against a standard Gaussian is at most `30γ` on open lower half-lines and `60γ` on every interval, where `γ` sums the third absolute moments.
+The [cdf comparison](../CslibFrontier/Foundations/Probability/CDF.lean) uses continuity of probability from below on lower sets and allows atoms at interval endpoints.
+For independent summands with arbitrary means and total variance `V > 0`, the Gaussian with matching mean and variance gives cdf error at most `30/V^(3/2)` times the sum of the centered third absolute moments.
+The third moments in both exercises may be infinite, in which case the estimate is vacuous.
 §2.6, p. 64, Exercise 2.39 (`NS_δ[f] ≤ 2α` for all `δ ∈ [0, 1]`, for `f : {−1, 1}ⁿ → {−1, 1}` with `α = min(Pr[f = 1], Pr[f = −1])`).
 [Noise](../CslibFrontier/Foundations/BooleanAnalysis/Noise.lean) proves it for every `δ ≤ 1`, with `α` written as the relative Hamming distance to the nearer constant, as for Theorem 2.39 in [EdgeIsoperimetry](../CslibFrontier/Foundations/BooleanAnalysis/EdgeIsoperimetry.lean), and also bounds `NS_δ[f]` by twice the distance to either constant.
 §9.6, p. 270, Corollary 9.32: if `Var[f] ≥ 1/2`, some `S` with `0 < |S| ≤ O(I[f])` has squared Fourier coefficient at least exp(−O(I[f]²)), proved by taking `ε = 1/8` in Friedgut's Junta Theorem (p. 269), whose spectral half comes from the proof of Theorem 9.28 (pp. 268–269); and Remark 9.33: if `Var[f] < 1/2`, the squared empty coefficient is at least `1/2`.
