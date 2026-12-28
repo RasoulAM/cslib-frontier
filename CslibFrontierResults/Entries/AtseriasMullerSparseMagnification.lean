@@ -25,7 +25,14 @@ register_result "atserias-muller-sparse-ne-magnification" where
       locator := "arXiv:2503.24061v1, Section 2, pp. 6–7; q-sparse, Section 1.1, p. 2" }
   ]
   theorems := [Cslib.Magnification.sizeAtTop_of_NE_subset]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Atserias and \
+    Muller (arXiv:2503.24061v1, Section 1.1 p. 2 and Section 2 Theorem 12 pp. 6-7): \
+    sizeAtTop_of_NE_subset faithfully formalizes Theorem 12 (contrapositive form) with exact \
+    quantifiers c, delta > 0, and gamma * (c + 1) < delta, using eventual circuit size SizeAtTop \
+    and constant-absorbing NTIME. Pinned source: https://arxiv.org/pdf/2503.24061v1 \
+    (arXiv:2503.24061v1, 24 pp., SHA-256 d9d62db075e2e5ff)."
   scope := "For real γ and δ with 0 < δ and γ (c + 1) < δ, and every language Q over Bool that \
     has at most sparseBound γ n = ⌊2^(n^γ)⌋ members of each length n ≥ 1 (and at most one of \
     length 0) and lies in NTIME encBits (n ↦ 2^⌊n^γ⌋): if every language of NE encBits has \

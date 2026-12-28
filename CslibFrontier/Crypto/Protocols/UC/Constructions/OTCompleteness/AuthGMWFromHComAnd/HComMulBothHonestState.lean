@@ -1083,8 +1083,8 @@ private theorem BHOTInv.of_update {c κ mId j : ℕ} {sp : MulSpec} {sS sS' : HC
       by simpa [hotEq, hs] using hdelivAt (by simpa [hotEq, hs] using hd)
     else by simpa [hotEq, hs] using h.deliv s (by simpa [hotEq, hs] using hd)
 
-/-- Preserves `BHOTInv` when honest party `0` registers `fitOTMessages`-normalized sender
-messages at `(sp, mId, j)` while extending `p0.otData`. -/
+/-- Preserves `BHOTInv` when honest party `0` registers exact-width sender messages at
+`(sp, mId, j)` while extending `p0.otData`. -/
 theorem BHOTInv.send_honest {c κ mId j : ℕ} {sp : MulSpec} {sS sS' : HComMulSimState}
     (h : BHOTInv c κ sS) (hm : mId < c) (hj : j < mulCheckReps κ)
     {ms₀ : OTMessages (List Bool)}
@@ -1096,24 +1096,29 @@ theorem BHOTInv.send_honest {c κ mId j : ℕ} {sp : MulSpec} {sS sS' : HComMulS
     (hodExt : ∀ m' j', (sS.hyb.p0.otData m' j').isSome = true →
       (sS'.hyb.p0.otData m' j').isSome = true) : BHOTInv c κ sS' :=
   h.of_update _ hot
-    (by cases hs : (sS.ot ⟨sp, mId, j⟩).ot.senderMsgs <;> simp [fotFixedLenInput, hs, h.len])
+    (by
+      simp only [fotFixedLenInput, ↓reduceIte]
+      split_ifs <;> exact h.len ⟨sp, mId, j⟩)
     (fun ms hms => by
-      cases hs : (sS.ot ⟨sp, mId, j⟩).ot.senderMsgs
-      · rw [← (by simpa [multiOTStepIn, fotFixedLenInput, hs] using hms :
-            fitOTMessages (sS.ot ⟨sp, mId, j⟩).msgLen ms₀ = ms), h.len]
-        exact ⟨length_fitOTMessages_m₀ _ _, length_fitOTMessages_m₁ _ _⟩
-      · exact h.msgLen ⟨sp, mId, j⟩ ms (by simpa [multiOTStepIn, fotFixedLenInput, hs] using hms))
+      simp only [fotFixedLenInput, ↓reduceIte] at hms
+      split_ifs at hms with hcond
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+        obtain rfl := Option.some.inj hms
+        rw [h.len] at hcond
+        exact ⟨hcond.1.2, hcond.2⟩
+      · exact h.msgLen ⟨sp, mId, j⟩ ms hms)
     (fun _ => ⟨hm, hj, hq0 ▸ hreqAt, hodAt⟩)
     (fun s m' j' _ hms => let ⟨a, b, c', d⟩ := h.send s m' j' hms
       ⟨a, b, hq0 ▸ c', hodExt m' j' d⟩)
     (fun hrc => hq1 ▸ hch ▸ h.recv sp mId j (by
-      cases hs : (sS.ot ⟨sp, mId, j⟩).ot.senderMsgs <;>
-        simpa [multiOTStepIn, fotFixedLenInput, hs] using hrc))
+      simp only [fotFixedLenInput, ↓reduceIte] at hrc
+      split_ifs at hrc <;> exact hrc))
     (fun s m' j' _ hrc => hq1 ▸ hch ▸ h.recv s m' j' hrc)
     (fun hd => by
-      cases hs : (sS.ot ⟨sp, mId, j⟩).ot.senderMsgs <;>
-        simpa [multiOTStepIn, fotFixedLenInput, hs] using
-          (h.deliv ⟨sp, mId, j⟩ (by simpa [multiOTStepIn, fotFixedLenInput, hs] using hd)).2)
+      simp only [fotFixedLenInput, ↓reduceIte] at hd ⊢
+      split_ifs at hd ⊢
+      · exact ⟨rfl, (h.deliv ⟨sp, mId, j⟩ hd).2⟩
+      · exact h.deliv ⟨sp, mId, j⟩ hd)
 
 /-- Preserves `BHOTInv` when honest party `1` registers receiver choice `b` at `(sp, mId, j)`
 while extending `p1.req` and `p1.choice`. -/

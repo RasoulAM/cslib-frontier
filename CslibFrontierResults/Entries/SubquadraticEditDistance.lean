@@ -28,6 +28,12 @@ register_result "masek-paterson-subquadratic-edit-distance-wordram" where
     Cslib.Algorithms.WordRAM.EditDistance.exists_subquadratic_editDistance_wordRAM
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary source MasekPaterson1980 (JCSS 20(1):18-31, 1980, DOI 10.1016/0022-0000(80)90002-1) is \
+    paywalled (ScienceDirect HTTP 403) and MIT DSpace precursor hdl.handle.net/1721.1/148933 is \
+    gated by AWS WAF human verification. All five registered theorems and Subquadratic/Params.lean \
+    were inspected and show no internal defects. Not yet verified."
   scope := "Fixed finite alphabet Fin σ unit-cost Levenshtein edit distance on a \
     width-blind deterministic Basis.standard Word-RAM (¬ReadsWidth, IsRandFree) under standard \
     O(log(m + n)) admissible word widths (FinAlphabetPair.fixedLogWidth σ m n ≤ w, implying \

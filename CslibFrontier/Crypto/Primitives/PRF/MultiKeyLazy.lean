@@ -372,9 +372,7 @@ private lemma eval_redSlot_ideal (keyGen : ProbComp Key) (eval : Key → In → 
   have hmap := ProbOracleComp.runWith_map_state _ _ (reprIdealFun s) hstep P (⟨[], []⟩, [])
   simp only [reprIdealFun, Oracle.Table.ofList_nil, List.lookup_nil, Option.getD_none,
     Function.update_eq_self] at hmap
-  rw [← hmap, PMF.map_comp]
-  simp only [O, ProbComp.eval_map, ProbOracleComp.eval_runState, Function.comp_def]
-  rfl
+  simp only [← hmap, O, ProbOracleComp.eval_runState, rhl_inline, PMF.map]
 
 private noncomputable def keyROPkg (eval : Key → In → Out) (s : ℕ) :
     OraclePkg (RandomOracle.ROSpec ℕ Key) (fun _ : MultiKeyPrfQuery In => Out)
@@ -409,10 +407,9 @@ private lemma eval_keyROPkg_eq_fun (keyGen : ProbComp Key) (eval : Key → In �
       split_ifs
       · simp only [rhl_inline, funEvalIdeal, memoize]
         cases (cs qry.slot).lookup qry.input <;>
-          simp [pmf_norm, ProbComp.eval_uniform, Function.update_eq_self]
+          simp only [rhl_inline, ProbComp.eval_uniform, Function.update_eq_self]
       · simp only [rhl_inline, hO, RandomOracle.run_roLazy_get, funEvalReal]
-        cases t.get qry.slot <;> simp [pmf_norm]
-        rfl)
+        cases t.get qry.slot <;> simp only [rhl_inline, PMF.map])
     P (fun _ => [], t₀)
   simpa only [PMF.map_comp, Function.comp_def] using congrArg (PMF.map Prod.fst) hmap
 
@@ -456,10 +453,8 @@ private lemma eval_redSlot_real (keyGen : ProbComp Key) (eval : Key → In → O
     RandomOracle.eval_ro_eager_eq_lazy (fun _ => keyGen)
       (ProbOracleComp.query (RandomOracle.ROQuery.sample s) >>= fun _ =>
         (keyROPkg eval s).simulate P (fun _ => [])) ∅
-  simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_query, StateT.run_bind,
-    RandomOracle.run_roEager_sample, RandomOracle.run_roLazy_sample, Oracle.Table.get_empty,
-    bind_assoc, pure_bind, ProbComp.eval_map, ProbComp.eval_bind, PMF.map_bind, PMF.map_comp,
-    Function.comp_def] at hEL
+  simp only [rhl_inline, RandomOracle.run_roEager_sample, RandomOracle.run_roLazy_sample,
+    Oracle.Table.get_empty] at hEL
   simp only [eval_keyROPkg_eq_fun keyGen eval s _ (RandomOracle.roEager_get _),
     eval_keyROPkg_eq_fun keyGen eval s _ (fun _ => rfl)] at hEL
   simpa only [prfExperiment, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,

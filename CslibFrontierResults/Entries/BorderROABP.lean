@@ -62,12 +62,14 @@ register_result "border-roabp-hitting-set-transfers" where
     Cslib.Circuits.Arithmetic.card_anyOrderHittingSet_le
   ]
   review := .recorded
-  reviewNote := "Repaired attribution during agent audit by reviewer-t1-1c-shard5 on 2026-12-11 \
-    at commit 6234d7e3c2 (not human review): replaced misattributed ForbesShpilka2013 with \
-    Shpilka2026 and split from original border debordering. AgrawalGurjarKorwarSaxena2015 \
-    arXiv:1406.7535 (SHA-256 fed685ab, §1 p. 2) was inspected (SICOMP 2015 journal pagination was \
-    not inspected); Shpilka2026 ECCC TR26-314 was not inspected in that pass, so this entry \
-    remains .recorded."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    AgrawalGurjarKorwarSaxena2015 (arXiv:1406.7535v1, SHA-256 fed685ab6775c044) §1 Theorem 1 (p. \
+    2) was retrieved and matches isHittingSet_roabpHittingSet_border with the disclosed \
+    noncomputable cardinality scope, but Shpilka2026 (ECCC TR26-314, sole source for \
+    isHittingSet_anyOrderHittingSet_border_roabp and card_anyOrderHittingSet_le) could not be \
+    retrieved because eccc.weizmann.ac.il returned 'Temporarily unavailable'. Prior attribution \
+    repair at 6234d7e3c2 replaced misattributed ForbesShpilka2013 with Shpilka2026 and split from \
+    border debordering."
   scope := "Over any field F of characteristic zero, transfers the library's exact-ROABP hitting \
     sets roabpHittingSet (AgrawalGurjarKorwarSaxena2015, quasipolynomial cardinality via \
     card_roabpHittingSet_le) and anyOrderHittingSet (Shpilka2026, characteristic zero only, \

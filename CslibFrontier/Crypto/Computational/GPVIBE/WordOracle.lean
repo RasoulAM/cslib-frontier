@@ -26,9 +26,8 @@ import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform.DyadicSum
 import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
-import CslibFrontier.Tactic.UniformRelabel
 
 /-!
 # Computable Bit-Word Reduction and `IsPPT` Realization for `GPVIBE`
@@ -1155,27 +1154,20 @@ theorem gpvIBELWEProb_eq_dyadic_mul_advantage (n m w η q₁ : ℕ → ℕ)
         (ProbComp.eval (ProbComp.sampleDyadicIndex (q₁ κ + 1))).bind fun iStarRaw =>
           if h : iStarRaw < q₁ κ + 1 then law.bind (fun M => stepAdv M ⟨iStarRaw, h⟩)
           else PMF.uniformOfFintype Bool := by
-    have hrhs : ((ProbComp.eval (ProbComp.sampleDyadicIndex (q₁ κ + 1))).bind fun iStarRaw =>
-        if h : iStarRaw < q₁ κ + 1 then law.bind (fun M => stepAdv M ⟨iStarRaw, h⟩)
-        else PMF.uniformOfFintype Bool) =
-        (ProbComp.eval (ProbComp.sampleDyadicIndex (q₁ κ + 1))).bind fun iStarRaw =>
-          law.bind fun M => if h : iStarRaw < q₁ κ + 1 then stepAdv M ⟨iStarRaw, h⟩
-            else PMF.uniformOfFintype Bool := by
-      congr 1 with iStarRaw : 1
-      by_cases h : iStarRaw < q₁ κ + 1
-      · simp [h]
-      · rw [show (if h' : iStarRaw < q₁ κ + 1 then law.bind (fun M => stepAdv M ⟨iStarRaw, h'⟩)
-            else PMF.uniformOfFintype Bool) = PMF.uniformOfFintype Bool from by simp [h]]
-        drop_uniform with M
-        simp [h]
-    rw [hrhs]
-    simp_rw [gpvWordLWEDistinguisherCore_eval_eq]
-    pmf_swap
+    simp only [gpvWordLWEDistinguisherCore_eval_eq]
+    rhl_swap left iStarRaw to_front
+    refine congrArg (PMF.bind _) (funext fun iStarRaw => ?_)
+    by_cases h : iStarRaw < q₁ κ + 1
+    · simp only [h, ↓reduceDIte]
+      rfl
+    · simp only [h, ↓reduceDIte, PMF.bind_const]
   have hadv_unif (law : PMF (_root_.Matrix (Fin (m κ + 1)) (Fin (n κ + 1)) (ZMod (2 ^ w κ)))) :
       law.bind (gpvIBELWEAdv (q₁ κ) D_vec advT) =
         (PMF.uniformOfFintype (Fin (q₁ κ + 1))).bind fun iStar =>
           law.bind (fun M => stepAdv M iStar) := by
-    unfold gpvIBELWEAdv; simp only [PMF.map_bind, stepAdv]; pmf_swap
+    unfold gpvIBELWEAdv
+    simp only [PMF.map_bind, stepAdv]
+    rhl_swap left a to_front
   have hreal : LWE.realGame (PMF.uniformOfFintype (Fin (n κ) → ZMod (2 ^ w κ)))
       (PMF.pi fun _ : Fin (m κ + 1) => LWE.noiseLaw (w κ) (η κ))
       (gpvWordLWEDistinguisher n m w D_prog q₁ adv κ) =

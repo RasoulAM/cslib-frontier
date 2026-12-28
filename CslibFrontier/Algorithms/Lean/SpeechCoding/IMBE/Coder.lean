@@ -11,6 +11,7 @@ public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Tables
 public import CslibFrontier.Foundations.Analysis.Fourier.DiscreteCosine
 public import Mathlib.Data.Rat.Init
 
+import CslibFrontier.Algorithms.Lean.SpeechCoding.TableQuantizer
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -228,7 +229,7 @@ theorem sum_sq_reconstruct_sub {L : ℕ} (hL : 6 ≤ L) (T : Fin L → ℝ) (g :
   have hpos : 0 < blockLength L i := by unfold blockLength; omega
   have hT (j) : T (blockEquiv L ⟨i, j⟩) = idct (blockCoeff T i) j := by rw [blockCoeff, idct_dct]
   simp only [reconstruct_blockEquiv, hT, hsub]
-  rw [sum_sq_eq_dct, dct_idct]
+  rw [sum_sq_idct]
   congr 1
   rw [← sum_filter_add_sum_filter_not univ (fun k : Fin (blockLength L i) => (k : ℕ) = 0)]
   congr 1
@@ -272,7 +273,7 @@ private theorem sum_sq_reconstruct_sub_le {L : ℕ} (hL : 6 ≤ L) {T : Fin L �
           refine sum_le_sum fun i _ => mul_le_mul_of_nonneg_right ?_ (sq_nonneg _)
           exact_mod_cast (by unfold blockLength; omega : blockLength L i ≤ (L + 5) / 6)
       _ = (((L + 5) / 6 : ℕ) : ℝ) * (6 * ∑ m, dctWeight m * (g m - gain hL T m) ^ 2) := by
-          rw [← mul_sum, sum_sq_eq_dct, dct_idct]; norm_num
+          rw [← mul_sum, sum_sq_idct]; norm_num
       _ ≤ _ := by
           have hm (m : Fin 6) : dctWeight m * (g m - gain hL T m) ^ 2 ≤ dctWeight m * δ m ^ 2 :=
             mul_le_mul_of_nonneg_left (sq_le_sq' (abs_le.1 (hg m)).1 (abs_le.1 (hg m)).2)
@@ -293,12 +294,13 @@ private theorem sum_sq_reconstruct_sub_le {L : ℕ} (hL : 6 ≤ L) {T : Fin L �
 /-- The code of the first gain: the number of a nearest level. The standard does not say which one
 to take between two levels at the same distance. -/
 noncomputable def quantizeGain (x : ℝ) : Fin 64 :=
-  (exists_min_image univ (fun b => |gainLevel b - x|) univ_nonempty).choose
+  nearestCode {()} (fun b _ => gainLevel b) fun _ => x
 
 /-- No level is nearer than the chosen one. -/
 theorem abs_gainLevel_quantizeGain_sub_le (x : ℝ) (b : Fin 64) :
     |gainLevel (quantizeGain x) - x| ≤ |gainLevel b - x| :=
-  (exists_min_image univ (fun b => |gainLevel b - x|) univ_nonempty).choose_spec.2 b (mem_univ b)
+  sq_le_sq.1 (by simpa [quantizeGain] using
+    sum_sq_nearestCode_le {()} (fun b _ => gainLevel b) (fun _ => x) b)
 
 /-- The levels increase, by at most `0.570964`. -/
 private theorem gainLevel_succ (b : ℕ) (hb : b + 1 < 64) :
@@ -320,26 +322,18 @@ private theorem gainLevel_succ (b : ℕ) (hb : b + 1 < 64) :
 distance between two levels. -/
 theorem abs_gainLevel_quantizeGain_sub_le_of_mem {x : ℝ} (hlo : gainLevel 0 ≤ x)
     (hhi : x ≤ gainLevel 63) : |gainLevel (quantizeGain x) - x| ≤ 0.285482 := by
-  have key : ∀ n (hn : n < 64), x ≤ gainLevel ⟨n, hn⟩ →
-      ∃ b : Fin 64, |gainLevel b - x| ≤ 0.285482 := by
-    intro n
-    induction n with
-    | zero =>
-      intro hn h
-      refine ⟨0, ?_⟩
-      rw [show gainLevel 0 = x from le_antisymm hlo h]
-      norm_num
-    | succ n ih =>
-      intro hn h
-      by_cases h' : x ≤ gainLevel ⟨n, by omega⟩
-      · exact ih _ h'
-      push Not at h'
-      have h2 := (gainLevel_succ n hn).2
-      by_cases hm : x - gainLevel ⟨n, by omega⟩ ≤ 0.285482
-      · exact ⟨⟨n, by omega⟩, by rw [abs_le]; constructor <;> linarith⟩
-      · exact ⟨⟨n + 1, hn⟩, by rw [abs_le]; constructor <;> linarith⟩
-  obtain ⟨b, hb⟩ := key 63 (by norm_num) hhi
-  exact (abs_gainLevel_quantizeGain_sub_le x b).trans hb
+  obtain ⟨i, hi, h0, h1⟩ :=
+    exists_le_le_succ (f := fun i => ((gainLevels.getD i 0 : ℚ) : ℝ)) (n := 62) hlo hhi
+  have h2 := (gainLevel_succ i (by omega)).2
+  change gainLevel ⟨i, by omega⟩ ≤ x at h0
+  change x ≤ gainLevel ⟨i + 1, by omega⟩ at h1
+  rcases le_total (x - gainLevel ⟨i, by omega⟩) 0.285482 with h | h
+  · refine (abs_gainLevel_quantizeGain_sub_le x ⟨i, by omega⟩).trans ?_
+    rw [abs_le]
+    constructor <;> linarith
+  · refine (abs_gainLevel_quantizeGain_sub_le x ⟨i + 1, by omega⟩).trans ?_
+    rw [abs_le]
+    constructor <;> linarith
 
 /-! ### The coder -/
 
@@ -418,15 +412,10 @@ theorem sum_sq_decode_encode_sub_le {L : ℕ} (hL : 6 ≤ L) (T : Fin L → ℝ)
 
 private theorem dct_one {n : ℕ} (k : Fin n) :
     dct (fun _ => (1 : ℝ)) k = if (k : ℕ) = 0 then 1 else 0 := by
-  have h : (fun _ : Fin n => (1 : ℝ)) = idct (fun k => if (k : ℕ) = 0 then 1 else 0) := by
-    funext j
-    rw [idct, sum_eq_single ⟨0, j.pos⟩]
-    · simp [dctWeight, dctCos]
-    · intro k _ hk
-      have : (k : ℕ) ≠ 0 := fun h => hk (Fin.ext h)
-      simp [this]
-    · simp
-  rw [h, dct_idct]
+  have h : (fun _ : Fin n => (1 : ℝ)) = idct (Pi.single ⟨0, k.pos⟩ 1) :=
+    funext fun j => (idct_single_zero 1 j).symm
+  rw [h, dct_idct, Pi.single_apply]
+  simp only [Fin.ext_iff]
 
 private theorem inRange_zero {B : ℕ} {Δ : ℝ} (h : 0 ≤ Δ) : InRange B Δ 0 := by
   intro _
@@ -439,10 +428,10 @@ private theorem getD_nonneg {l : List ℚ} (h : ∀ q ∈ l, 0 ≤ q) (n : ℕ) 
   · simp
   · simpa using h q (List.mem_of_getElem? hn)
 
-private theorem gainStep_nonneg (L : ℕ) (m : Fin 6) : 0 ≤ gainStep L m :=
+theorem gainStep_nonneg (L : ℕ) (m : Fin 6) : 0 ≤ gainStep L m :=
   mul_nonneg (getD_nonneg (by decide +kernel) _) (getD_nonneg (by decide +kernel) _)
 
-private theorem higherStep_nonneg (L : ℕ) (i : Fin 6) (k : Fin (blockLength L i)) :
+theorem higherStep_nonneg (L : ℕ) (i : Fin 6) (k : Fin (blockLength L i)) :
     0 ≤ higherStep L i k :=
   mul_nonneg (getD_nonneg (by decide +kernel) _) (getD_nonneg (by decide +kernel) _)
 

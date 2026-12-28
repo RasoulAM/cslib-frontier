@@ -198,16 +198,16 @@ sender messages via `fitOTMessages L`. -/
   delivered := ot.deliv.contains sid
   aborted := ot.abort.contains sid
 
-/-- Shared party-port step on `MulOTWordState` at width `L`: when `eagerNorm = true` sender
-messages are normalized via `fitOTMessages L` on `send`, and when `eagerNorm = false` raw messages
-are recorded and normalized lazily on receiver `query`. -/
+/-- Shared party-port step on `MulOTWordState` at width `L`: sender messages are accepted only when
+both `m₀` and `m₁` have exact length `L` (when `eagerNorm = true` they are stored via
+`fitOTMessages L`, and when `eagerNorm = false` they are stored verbatim). -/
 @[expose] def MulOTWordState.stepIn (L : ℕ) (eagerNorm : Bool) (i : Fin 2)
     (req : SubSessionInput MulOTSID (OTInput (List Bool))) (ot : MulOTWordState) :
     Option (OTOutput (List Bool)) × MulOTWordState :=
   if i = 0 then
     match req.input with
     | .send msgs =>
-      if (ot.msgs.lookup req.ssid).isNone then
+      if (ot.msgs.lookup req.ssid).isNone && msgs.m₀.length == L && msgs.m₁.length == L then
         let msgs' := if eagerNorm then fitOTMessages L msgs else msgs
         (none, { ot with msgs := (req.ssid, msgs') :: ot.msgs })
       else (none, ot)
@@ -249,12 +249,6 @@ theorem MulOTWordState.recvOut_eq_receiverOutput (L : ℕ) (ot : MulOTWordState)
       | some b => simp only [Option.map_some, fitOTMessages_select, BitString.listRow_zero]
   · rfl
 
-private theorem fitOTMessages_if_eager (L : ℕ) (eagerNorm : Bool) (msgs : OTMessages (List Bool)) :
-    fitOTMessages L (if eagerNorm then fitOTMessages L msgs else msgs) = fitOTMessages L msgs := by
-  cases eagerNorm
-  · rfl
-  · exact fitOTMessages_eq (length_fitOTMessages_m₀ _ _) (length_fitOTMessages_m₁ _ _)
-
 /-- `MulOTWordState.stepIn` refines `fotFixedLenInput` + `Function.update` under `toSession L` for
 both eager (`eagerNorm = true`) and raw (`eagerNorm = false`) writes. -/
 theorem MulOTWordState.stepIn_toSession (L : ℕ) (eagerNorm : Bool) (i : Fin 2)
@@ -270,15 +264,19 @@ theorem MulOTWordState.stepIn_toSession (L : ℕ) (eagerNorm : Bool) (i : Fin 2)
     | send msgs =>
       have hn : (ot.toSession L req.ssid).ot.senderMsgs.isNone = (ot.msgs.lookup req.ssid).isNone :=
         by simp [MulOTWordState.toSession]
-      rw [hn]
-      by_cases hm : (ot.msgs.lookup req.ssid).isNone = true
+      have hml : (ot.toSession L req.ssid).msgLen = L := rfl
+      rw [hn, hml]
+      by_cases hm : ((ot.msgs.lookup req.ssid).isNone &&
+          msgs.m₀.length == L && msgs.m₁.length == L) = true
       · simp only [hm, ↓reduceIte]
+        simp only [Bool.and_eq_true, beq_iff_eq] at hm
+        obtain ⟨⟨_, hm₀⟩, hm₁⟩ := hm
         refine Prod.ext rfl (funext fun sid' => ?_)
         dsimp only [MulOTWordState.toSession]
         rw [congrFun (lookup_cons_eq_functionUpdate req.ssid _ ot.msgs) sid']
         by_cases hs : sid' = req.ssid
         · subst hs
-          simp only [Function.update_self, Option.map_some, fitOTMessages_if_eager]
+          simp only [Function.update_self, Option.map_some, fitOTMessages_eq hm₀ hm₁, ite_self]
         · simp [Function.update_of_ne hs, MulOTWordState.toSession]
       · simp only [hm, Bool.false_eq_true, ↓reduceIte, Function.update_eq_self]
   · simp only [hi, ↓reduceIte]
@@ -633,7 +631,8 @@ theorem computable_mulOTWord_stepIn {γ : Type} {eg : γ ↪ List Bool}
       (encSum encOTBitsMsgs (encSilentOption encBool)) := .of_eq fun _ => rfl
   let fSend (x : γ) (m : OTMessages (List Bool)) :
       Option (OTOutput (List Bool)) × MulOTWordState :=
-    if decide (i x = 0) && ((ot x).msgs.lookup (req x).ssid).isNone then
+    if decide (i x = 0) && ((ot x).msgs.lookup (req x).ssid).isNone &&
+        m.m₀.length == L x && m.m₁.length == L x then
       let msgs' := if eagerNorm x then fitOTMessages (L x) m else m
       (none, { ot x with msgs := ((req x).ssid, msgs') :: (ot x).msgs })
     else (none, ot x)
@@ -727,12 +726,15 @@ theorem computable_mulOTWord_stepBack {γ : Type} {eg : γ ↪ List Bool}
 /-! ### Checked wire-layout and parameterized OT trace witnesses -/
 
 /- Encoded-word pins for `fotBitsIn`, `mulOTPartyPort`, and `mulOTBackPort`, plus codec
-round-trip and eager vs raw `MulOTWordState` behavior checks. -/
+round-trip and exact-width vs off-width `MulOTWordState` behavior checks. -/
 private example :
     let sid : MulOTSID := ⟨⟨0, 1, 2, 3⟩, 0, 0⟩
-    let msgs : OTMessages (List Bool) := ⟨[true, false, true, true], [true]⟩
-    let otRaw := (({} : MulOTWordState).stepIn 3 false 0 ⟨sid, .send msgs⟩).2
-    let otEager := (({} : MulOTWordState).stepIn 3 true 0 ⟨sid, .send msgs⟩).2
+    let badMsgs : OTMessages (List Bool) := ⟨[true, false, true, true], [true]⟩
+    let msgs : OTMessages (List Bool) := ⟨[true, false, true], [true, false, false]⟩
+    let otRejRaw := (({} : MulOTWordState).stepIn 3 false 0 ⟨sid, .send badMsgs⟩).2
+    let otRejEager := (({} : MulOTWordState).stepIn 3 true 0 ⟨sid, .send badMsgs⟩).2
+    let otRaw := (otRejRaw.stepIn 3 false 0 ⟨sid, .send msgs⟩).2
+    let otEager := (otRejEager.stepIn 3 true 0 ⟨sid, .send msgs⟩).2
     fotBitsIn.queryDecoder.decode (fotBitsIn.query (.send ⟨[true], [false]⟩)) =
         .send ⟨[true], [false]⟩ ∧
       fotBitsIn.query .query = [true] ∧
@@ -742,10 +744,12 @@ private example :
       mulOTPartyPort.reply (some (.delivered [true, false])) = [true, true, true, false] ∧
       mulOTBackPort.reply .ack = [] ∧
       mulOTWordStateDecoder.decode (encMulOTWordState otEager) = otEager ∧
+      otRejRaw.msgs = [] ∧
+      otRejEager.msgs = [] ∧
       otRaw.msgs = [(sid, msgs)] ∧
-      otEager.msgs = [(sid, ⟨[true, false, true], [true, false, false]⟩)] :=
+      otEager.msgs = [(sid, msgs)] :=
   ⟨rfl, by decide, by decide, by decide, by decide, by decide, by decide,
-    mulOTWordStateDecoder.decode_enc _, rfl, rfl⟩
+    mulOTWordStateDecoder.decode_enc _, rfl, rfl, rfl, rfl⟩
 
 end Cslib.Crypto.Protocols.UC
 

@@ -28,7 +28,14 @@ register_result "aaronson-kuperberg-query-advice-tradeoff" where
   theorems := [
     Cslib.Quantum.aaronson_kuperberg_query_advice_tradeoff
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AaronsonKuperberg2007 ToC 3(7) 2007 (DOI 10.4086/toc.2007.v003a007, SHA-256 d6ef3ed5, §3 \
+    Theorem 3.3, printed pp. 135-136 / PDF pp. 7-8). Verified \
+    aaronson_kuperberg_query_advice_tradeoff and helper definitions (UnitaryOracleCircuit, \
+    queryCountAt, plantReflection, phaseState); all 6 points match, and the two-register (a + \
+    m)-bit classical witness and Boolean phase-state strengthening are accurately stated in scope."
   scope := "Quantitative query–witness tradeoff in the unitary-oracle quantum circuit model \
     (for any well-formed UnitaryOracleCircuit): for any T-query circuit receiving an a-bit string \
     s and an m-bit string y, if for every f : (Fin n → Bool) → Bool some pair (s, y) evaluated \
@@ -58,7 +65,14 @@ register_result "aaronson-kuperberg-marked-state-qma-upper-bound" where
     Cslib.Quantum.markedStateVerifier_acceptProb_no_of_not_mem,
     Cslib.Complexity.unitaryMarkedLanguage_mem_QMAWithUnitaryOracle
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Aaronson and \
+    Kuperberg 2007 (Theory of Computing 3(7), \
+    https://theoryofcomputing.org/articles/v003a007/v003a007.pdf, SHA-256 d6ef3ed5, Sec. 2 pp. \
+    133-134 and Sec. 3 Proof of Thm. 1.1 pp. 136-137, PDF pp. 5-6 and 8-9). Verified all five \
+    theorems in MarkedVerifier.lean and opened Reflection/QMAWithUnitaryOracle definitions match \
+    the 1-query exact completeness-1 soundness-0 QMA^U upper bound."
   scope := "Polynomial-time uniform unitary-oracle QMA^U verifier markedStateVerifier for the \
     unary marked-state language unitaryMarkedLanguage U = {1^n | n ≥ 1 ∧ U n ≠ 1} relative to \
     any reflection oracle U (IsReflectionOracle U): makes 0 oracle queries at input length ℓ = 0 \

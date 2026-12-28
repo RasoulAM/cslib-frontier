@@ -115,11 +115,11 @@ private theorem eval_run_corruptRouter_hComProtocol0_eq_eager (cap : ℕ → ℕ
 @[expose] def sendFixedLenSubState (L : ℕ) (r : List Bool) (m0s : List (List Bool)) (k : ℕ)
     (sub : ℕ → FixedLenOTState) : ℕ → FixedLenOTState := fun sid =>
   if sid < k then
-    if (sub sid).ot.senderMsgs.isNone then
-      let m0 := m0s.getD sid []
-      { sub sid with
-        ot := { (sub sid).ot with
-          senderMsgs := some (fitOTMessages (sub sid).msgLen ⟨m0, listXor L [m0, r]⟩) } }
+    let m0 := m0s.getD sid []
+    let m1 := listXor L [m0, r]
+    if (sub sid).ot.senderMsgs.isNone &&
+        m0.length == (sub sid).msgLen && m1.length == (sub sid).msgLen then
+      { sub sid with ot := { (sub sid).ot with senderMsgs := some ⟨m0, m1⟩ } }
     else sub sid
   else sub sid
 
@@ -320,7 +320,19 @@ theorem routedPure_fixedLen_fields {C : Finset (Fin 2)}
     by_cases hi : i ∈ C
     · fin_cases i
       · have h0 : (0 : Fin 2) ∈ C := hi
-        cases x <;> cases sm <;> simp [h0, fotFixedLenInput] <;> tauto
+        cases x with
+        | send msgs =>
+          cases sm with
+          | none =>
+            simp only [h0, fotFixedLenInput, Option.isNone_none, Bool.true_and]
+            split_ifs <;> grind
+          | some _ =>
+            simp only [h0, fotFixedLenInput, ↓reduceIte, Option.isNone_some,
+              Bool.false_and, Bool.false_eq_true]
+            grind
+        | choose _ | query =>
+          simp only [h0, fotFixedLenInput]
+          grind
       · have h1 : (1 : Fin 2) ∈ C := hi
         cases x <;> cases rc' <;> simp [h1, fotFixedLenInput] <;> tauto
     · simp [hi]

@@ -163,16 +163,16 @@ private theorem Shape.small {s : Signature} {τ : Fin s.size → Mono Empty (Fin
     contradiction
   | some pair =>
     obtain ⟨l, r⟩ := pair
-    rw [ok _ _ _ e] at root
+    rw [ok _ .root _ _ e] at root
     obtain ⟨left, right⟩ := Ty.arrow.inj root
-    have leaf (i) (eq : v i = atom) : s.edges i = none := by
+    have leaf (i) (hi : s.Reachable i) (eq : v i = atom) : s.edges i = none := by
       cases edge : s.edges i with
       | none => rfl
       | some pair =>
-        rw [ok _ _ _ edge] at eq
+        rw [ok _ hi _ _ edge] at eq
         contradiction
-    have hl := leaf _ left
-    have hr := leaf _ right
+    have hl := leaf _ (.child .root e (.inl rfl)) left
+    have hr := leaf _ (.child .root e (.inr rfl)) right
     have eq : l = r := by
       by_contra ne
       let σ : Fin s.size → MonoTy := fun i => if i = r then .arrow atom atom else atom

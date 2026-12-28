@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.Problems.Graph.RotationSystem.IntersectionParity
 public import Mathlib.GroupTheory.Perm.List
+import CslibFrontier.Foundations.GroupTheory.Perm.CyclePeriod
 
 /-!
 # Linear ranks and literal directed rotation intervals
@@ -77,10 +78,9 @@ private theorem period_pos (a : Dart G) : 0 < Function.minimalPeriod r.rotate a 
 /-- First-hit ranks fit in one complete vertex cycle, including singleton cycles. -/
 theorem rotationDistance_lt_period {a b : Dart G} (hab : a.vertex = b.vertex) :
     r.rotationDistance a b < Function.minimalPeriod r.rotate a := by
-  refine (r.rotationDistance_le hab ?_).trans_lt
-    (Nat.mod_lt (r.rotationDistance a b) (r.period_pos a))
-  simpa only [← r.rotate.iterate_eq_pow, Function.iterate_mod_minimalPeriod_eq] using
-    r.pow_rotationDistance a b hab
+  obtain ⟨k, hk, hkb⟩ := ForMathlib.Equiv.Perm.SameCycle.exists_iterate_lt_minimalPeriod
+    ((r.sameCycle_iff a b).mpr hab) (r.rotate.injective.mem_periodicPts a)
+  exact (r.rotationDistance_le hab hkb).trans_lt hk
 
 /-- First-hit ranks from a common origin distinguish darts on that vertex cycle. -/
 theorem rotationDistance_eq_iff_eq (o a b : Dart G) (hoa : o.vertex = a.vertex)
@@ -108,12 +108,6 @@ theorem rotationDistance_pow_from (o a : Dart G) (hoa : o.vertex = a.vertex) (k 
   rw [← r.rotationDistance_pow o (r.rotationDistance o a + k), Nat.add_comm _ k, pow_add,
     Equiv.Perm.mul_apply, r.pow_rotationDistance o a hoa]
 
-private theorem period_eq (o a : Dart G) (hoa : o.vertex = a.vertex) :
-    Function.minimalPeriod r.rotate a = Function.minimalPeriod r.rotate o := by
-  simpa only [r.rotate.iterate_eq_pow, r.pow_rotationDistance o a hoa] using
-    Function.minimalPeriod_apply_iterate (r.rotate.injective.mem_periodicPts o)
-      (r.rotationDistance o a)
-
 /-- The directed distance is the difference of the two ranks, with one period
 added when the walk passes through the origin. -/
 theorem rotationDistance_eq_rank_diff {o a b : Dart G}
@@ -125,7 +119,8 @@ theorem rotationDistance_eq_rank_diff {o a b : Dart G}
   have ha := r.rotationDistance_lt_period hoa
   have hb := r.rotationDistance_lt_period hob
   have hp : r.rotationDistance a b < Function.minimalPeriod r.rotate o :=
-    r.period_eq o a hoa ▸ r.rotationDistance_lt_period hab
+    ForMathlib.Equiv.Perm.SameCycle.minimalPeriod_eq ((r.sameCycle_iff o a).mpr hoa) ▸
+      r.rotationDistance_lt_period hab
   have h := r.rotationDistance_pow_from o a hoa (r.rotationDistance a b)
   rw [r.pow_rotationDistance a b hab] at h
   by_cases hlt : r.rotationDistance o a + r.rotationDistance a b < Function.minimalPeriod r.rotate o

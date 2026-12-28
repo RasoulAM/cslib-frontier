@@ -39,6 +39,13 @@ register_result "krajicek-pudlak-optimal-proof-system-np-subsets" where
     Cslib.Complexity.ProofSystem.exists_isOptimal_UNSAT_iff,
     Cslib.Complexity.ProofSystem.exists_isOptimal_UNSAT_of_NP_eq_coNP
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Krajicek and \
+    Pudlak 1989 (JSL 54(3), author scan https://karlin.mff.cuni.cz/~krajicek/scan10.pdf, SHA-256 \
+    b7139873, printed pp. 1063, 1065-1067, 1070-1071, PDF pp. 1, 3-5, 8-9). Verified all 11 \
+    theorems and opened ProofSystem definitions; UNSAT vs TAUT framing and separation of derived \
+    library facts match scope."
   scope := "Direct source correspondences and analogues vs. derived library facts for optimal \
     (IsOptimal) and p-optimal (IsPOptimal) Cook–Reckhow proof systems over sets L with binary \
     encoding enc : α ↪ List Bool. Direct source support: (1) join_simulates_left / \

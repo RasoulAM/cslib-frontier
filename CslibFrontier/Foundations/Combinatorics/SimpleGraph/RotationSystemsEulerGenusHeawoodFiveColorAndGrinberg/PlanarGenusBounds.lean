@@ -344,30 +344,10 @@ private lemma four_le_face_card_of_cliqueFree_three {G : SimpleGraph V} [Decidab
   have hge3 := three_le_face_card_of_connected R hconn hcard O hO
   rcases Finset.mem_image.mp hO with ⟨d, -, rfl⟩
   let σ := faceNext R
-  let p := Function.minimalPeriod σ d
-  have hp_pos : 0 < p :=
-    Function.minimalPeriod_pos_of_mem_periodicPts (σ.injective.mem_periodicPts d)
-  have hsub : permOrbitFinset σ d ⊆ (Finset.range p).image (fun k => σ^[k] d) := fun x hx => by
-    obtain ⟨k, rfl⟩ := (mem_permOrbitFinset_iff σ d x).mp hx
-    exact Finset.mem_image.mpr ⟨k % p, Finset.mem_range.mpr (Nat.mod_lt k hp_pos),
-      Function.IsPeriodicPt.iterate_mod_apply Function.iterate_minimalPeriod k⟩
-  have hp3 : 3 ≤ p := by
-    have := (Finset.card_le_card hsub).trans Finset.card_image_le
-    rw [Finset.card_range] at this
-    dsimp only [σ] at this
-    omega
   by_contra hlt
-  have hp_eq : p = 3 := by
-    by_contra hpne
-    have hsub4 : (Finset.range 4).image (fun k => σ^[k] d) ⊆ permOrbitFinset σ d := fun x hx => by
-      rcases Finset.mem_image.mp hx with ⟨k, -, rfl⟩
-      exact (mem_permOrbitFinset_iff σ d _).mpr ⟨k, rfl⟩
-    have hinj : Set.InjOn (fun k => σ^[k] d) (Finset.range 4 : Set ℕ) :=
-      Function.iterate_injOn_Iio_minimalPeriod.mono fun _ hk =>
-        lt_of_lt_of_le (Finset.mem_range.mp hk) (by omega)
-    have := Finset.card_le_card hsub4
-    rw [Finset.card_image_of_injOn hinj, Finset.card_range] at this
-    dsimp only [σ] at this
+  have hp_eq : Function.minimalPeriod σ d = 3 := by
+    rw [← card_permOrbitFinset]
+    dsimp only [σ]
     omega
   have hd3 : σ^[3] d = d := hp_eq ▸ Function.iterate_minimalPeriod
   have hbc : G.Adj d.snd (σ d).snd := faceNext_fst R d ▸ (σ d).adj

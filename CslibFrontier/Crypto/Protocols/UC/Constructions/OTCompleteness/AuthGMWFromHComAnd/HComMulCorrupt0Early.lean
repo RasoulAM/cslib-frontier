@@ -326,12 +326,20 @@ private theorem c0OTInv_send0 {κ : ℕ} {p1 : MulP1State} {ot : MulOTSID → Fi
     C0OTInv κ p1 ot' ∧ OptExt (fun s => (ot s).ot.senderMsgs) (fun s => (ot' s).ot.senderMsgs) := by
   rcases req with ⟨sid, msgs | _ | _⟩ <;> dsimp only [multiOTStepIn, fotFixedLenInput]
   · cases hn : (ot sid).ot.senderMsgs
-    · simp only [↓reduceIte, Option.isNone_none]
-      refine c0OTInv_update hot sid _ rfl rfl (fun m hm => ?_)
-        (fun _ hm => nomatch hn.symm.trans hm)
-      obtain rfl := Option.some.inj hm
-      simp [hot.msgLen]
-    · simp only [↓reduceIte, Option.isNone_some, Bool.false_eq_true, Function.update_eq_self]
+    · by_cases hl : (msgs.m₀.length == (ot sid).msgLen &&
+          msgs.m₁.length == (ot sid).msgLen) = true
+      · simp only [↓reduceIte, Option.isNone_none, Bool.true_and, hl]
+        simp only [Bool.and_eq_true, beq_iff_eq] at hl
+        refine c0OTInv_update hot sid _ rfl rfl (fun m hm => ?_)
+          (fun _ hm => nomatch hn.symm.trans hm)
+        obtain rfl := Option.some.inj hm
+        rw [hot.msgLen] at hl
+        exact hl
+      · simp only [↓reduceIte, Option.isNone_none, Bool.true_and, hl, Bool.false_eq_true,
+          Function.update_eq_self]
+        exact ⟨hot, OptExt.refl _⟩
+    · simp only [↓reduceIte, Option.isNone_some, Bool.false_and, Bool.false_eq_true,
+        Function.update_eq_self]
       exact ⟨hot, OptExt.refl _⟩
   all_goals
     simp only [↓reduceIte, Function.update_eq_self]

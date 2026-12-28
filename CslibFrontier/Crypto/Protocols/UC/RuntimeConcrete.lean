@@ -15,7 +15,6 @@ import CslibFrontier.Crypto.Protocols.UC.LinkingConcrete
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
-import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -483,28 +482,6 @@ theorem exists_polyFullRuntimeSchedule {n : ℕ} {I O NQ NR Q R : Type}
 
 /-! ### 2. Concrete halting-step to query-bounded reduction -/
 
-private theorem isQueryBounded_ptm_runFrom {k : ℕ} {Control Op : Type} [DecidableEq Op]
-    (M : MultiTapePTM k Bool Control Op) {inp : List Bool} (fuel : ℕ)
-    (cfg : MultiTapeMachine.Config k Bool Control Op inp) :
-    OracleComp.IsQueryBounded (M.runFrom (ProbOracleComp.sample (ProbComp.uniform Bool))
-      (fun op w => ProbOracleComp.query (spec := fun _ : Op × List Bool => List Bool) (op, w))
-      fuel cfg) (2 * fuel) := by
-  induction fuel generalizing cfg with
-  | zero =>
-    rw [MultiTapePTM.runFrom_zero]
-    exact OracleComp.IsCostBounded.pure _ 0
-  | succ f ih =>
-    rw [MultiTapePTM.runFrom_succ]
-    cases cfg.tapes.state with
-    | none => exact OracleComp.IsCostBounded.pure _ _
-    | some ctrl =>
-      refine ((Machine.isQueryBounded_sample (ProbComp.isQueryBounded_uniform Bool)).bind
-        (m := 1 + 2 * f) fun coin => ?_).mono (by omega)
-      cases M.tr ctrl cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.answerSymbols coin with
-      | step _ _ _ => exact (ih _).mono (by omega)
-      | query _ _ => exact ((OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind
-          fun _ => ih _).mono (by omega)
-
 private theorem runWith_simulate_encodeOracle {ι α σ : Type} {E : ι → Type}
     (iface : WordInterface E) (oracle : (q : ι) → StateT σ PMF (E q))
     (prog : FunctionOracleComp iface.Channel α) (s : σ) :
@@ -604,7 +581,7 @@ theorem exists_queryBounded_stageControl_of_withinEnv
   · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr <|
       ProbOracleComp.isQueryBounded_simulate_withSamples (fun _ =>
         (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _))
-        (isQueryBounded_ptm_runFrom M _ _)
+        (Turing.MultiTapePTM.isQueryBounded_ptm_runFrom M _ _)
   · refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
     rw [ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
     exact (M.query_bounds_runOracle b.steps (encEnvParam ⟨κ, rc, z⟩)).1.interpret fun
@@ -675,7 +652,7 @@ theorem exists_queryAndReqBounded_equiv_of_withinEnvControlTime
   · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
       (ProbOracleComp.isQueryBounded_simulate_withSamples
         (fun _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr (OracleComp.IsCostBounded.query _))
-        (isQueryBounded_ptm_runFrom M _ _))
+        (Turing.MultiTapePTM.isQueryBounded_ptm_runFrom M _ _))
   · refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
     rw [ProbOracleComp.simulate, OracleComp.substitute_eq_interpret]
     exact (M.query_bounds_runOracle b.steps (encEnvParam ⟨κ', rc, z⟩)).1.interpret fun

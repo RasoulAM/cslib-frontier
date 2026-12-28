@@ -251,6 +251,24 @@ private theorem odd_representative (hq : Fintype.card F = 2) (α : E) (t i : ℕ
     · exact ⟨j, by omega, rfl⟩
 
 omit [FiniteDimensional F E] in
+/-- The normalized binary BCH code with checks at powers zero through three already
+has the fourth-power check [Roth2006], Problem 5.30. -/
+theorem bchCode_binary_normalized_five_eq_six (hq : Fintype.card F = 2) (n : ℕ) (α : E) :
+    bchCode F n α 0 5 = bchCode F n α 0 6 := by
+  classical
+  have h₄ : minpoly F (α ^ 4) = minpoly F (α ^ 2) := by
+    rw [show α ^ 4 = (α ^ 2) ^ 2 by rw [← pow_mul], minpoly_sq_of_card_two _ hq]
+  have hRoots : (bchRoots α 0 5).image (minpoly F) =
+      (bchRoots α 0 6).image (minpoly F) := by
+    rw [bchRoots, bchRoots,
+      show range (5 - 1) = {0, 1, 2, 3} by decide,
+      show range (6 - 1) = {0, 1, 2, 3, 4} by decide]
+    ext p
+    simp only [image_insert, image_singleton, zero_add, h₄, mem_insert, mem_singleton]
+    tauto
+  simp only [bchCode, rootGenerator_eq_prod, hRoots]
+
+omit [FiniteDimensional F E] in
 /-- The binary code with checks at powers three and four is also the narrow-sense
 code with checks at powers one through four [Roth2006], Problem 5.25.
 The first, second and fourth powers have the same minimal polynomial. -/

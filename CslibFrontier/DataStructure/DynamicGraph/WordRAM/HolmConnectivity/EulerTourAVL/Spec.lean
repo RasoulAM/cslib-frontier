@@ -17,8 +17,8 @@ import Mathlib.Data.List.Chain
 
 Handle-addressed fully dynamic undirected multigraph specification for the Word-RAM formalization
 of Holm, de Lichtenberg, and Thorup's deterministic dynamic connectivity algorithm
-[HolmDeLichtenbergThorup2001] (following dynamic specification conventions in
-[PatrascuDemaine2006]).
+[HolmDeLichtenbergThorup2001] (set in the context of the `Ω(log n)` cell-probe lower bound for
+dynamic connectivity in [PatrascuDemaine2006]).
 
 ## Main definitions
 

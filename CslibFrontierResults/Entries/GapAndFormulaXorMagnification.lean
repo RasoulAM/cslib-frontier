@@ -24,6 +24,16 @@ register_result "chen-et-al-magnification-gapand-formula-xor" where
   ]
   theorems := [Cslib.GapMCSP.not_NQuasiP_subset_NC_one_of_forall_not_gapAndFormulaXorClass]
   corollaries := [Cslib.GapMCSP.gapAndFormulaXorClass_yesSet_of_NQuasiP_subset_NC_one]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CHOPRS2020 \
+    (ITCS 2020, LIPIcs 151:70, Section 3.2.2, Theorem 25, pp. 70:18-70:19; Section 2.1, p. 70:11): \
+    faithful. Quantifiers, NQuasiP vs NC 1, GapAND 1/10 threshold, Formula-XOR leaf size, and \
+    generalization to arbitrary SubexponentiallyBounded s (including 2^(n^(1/3))) match Theorem \
+    25, with minor formal-setting choices clearly documented in scope. Pinned source: \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol151-itcs2020/LIPIcs.ITCS.2020.70/\
+    LIPIcs.ITCS.2020.70.pdf \
+    (LIPIcs 151:70, ITCS 2020, SHA-256 84b1d6b36082fa40)."
   scope := "An implication; nothing is assumed beyond its hypothesis. If every language of \
     NQuasiP (nondeterministic multi-tape time 2^((log n)^O(1)), the source's NQP) is in NC 1 \
     (the library's nonuniform NC¹, equal to polynomial-size formulas), then for every size bound \

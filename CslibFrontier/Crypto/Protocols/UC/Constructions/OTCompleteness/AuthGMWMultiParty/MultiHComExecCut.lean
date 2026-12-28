@@ -75,6 +75,8 @@ interactive Turing machine UC [Canetti2020] is claimed. The remaining restrictio
   on the request cost of the environment.
 * `Cslib.Crypto.Protocols.UC.multiHComExecCutTarget`: the `Computational.Profile.execCut` target for
   `fMultiHComWord n cap`.
+* `Cslib.Crypto.Protocols.UC.multiHComExecCutRuntimeTarget`: the
+  `Computational.RuntimeBudget`-indexed form of `multiHComExecCutTarget` with reply-cap floor `0`.
 
 ## Main results
 
@@ -128,6 +130,15 @@ admits a test only when both links of the untruncated ideal execution carry repl
       (MultiHComBackdoor n) (Option (MultiHComOutput n)) Q R :=
   Computational.Profile.execCut (multiHComPartyPort n) (multiHComBackPort n) control
     (fMultiHComWord n cap).toProtocol
+
+/-- Library definition (no cited definition): `Computational.RuntimeBudget`-indexed form of the
+execution-capped target `multiHComExecCutTarget` with reply-cap floor `0` (#10521). -/
+@[expose] def multiHComExecCutRuntimeTarget (n : ℕ) [NeZero n] (cap : ℕ → ℕ) {Q R : Type}
+    (control : WordPort Q R) :
+    Computational.ConcreteProfile n (MultiHComInput n) (MultiHComOutput n)
+      (MultiHComBackdoor n) (Option (MultiHComOutput n)) Q R Computational.RuntimeBudget :=
+  Computational.ConcreteProfile.ofRuntime (multiHComPartyPort n) control
+    (multiHComExecCutTarget n cap control) (fun _ => 0)
 
 /-! ### Execution caps -/
 

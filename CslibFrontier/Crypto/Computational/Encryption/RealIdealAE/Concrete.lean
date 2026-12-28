@@ -17,6 +17,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # One-encryption-query concrete security and Shannon barrier for real-or-ideal AE
@@ -301,27 +302,14 @@ theorem succProbability_aeIdealGame_aeTwoQueryKeyEnumDist_le (E : SymmetricCiphe
   let pred (ct₁ ct₂ m : List Bool) : Bool := decide (∃ kb : BitString (keyLen n),
     E.decrypt n (List.ofFn kb) ct₁ = some (m.take n) ∧
     E.decrypt n (List.ofFn kb) ct₂ = some (m.drop n))
-  have hswap :
-      ((BitString.uniformList (2 * n)).bind fun m =>
-        (ProbComp.eval (if (m.take n).length == n then do
-            let ct ← E.encrypt n k z; pure (ct, ()) else pure ([], ()))).bind fun a₁ =>
-          (ProbComp.eval (if (m.drop n).length == n then do
-              let ct ← E.encrypt n k z; pure (ct, ()) else pure ([], ()))).bind fun a₂ =>
-            PMF.pure (pred a₁.1 a₂.1 m)) =
-      (ProbComp.eval (E.encrypt n k z)).bind (fun ct₁ =>
-        (ProbComp.eval (E.encrypt n k z)).bind fun ct₂ =>
-          (BitString.uniformList (2 * n)).bind fun m => PMF.pure (pred ct₁ ct₂ m)) := by
-    refine (PMF.bind_congr_on_support _ _
-      (fun m => (ProbComp.eval (E.encrypt n k z)).bind fun ct₁ =>
-        (ProbComp.eval (E.encrypt n k z)).bind fun ct₂ => PMF.pure (pred ct₁ ct₂ m))
-      fun m hm => ?_).trans ?_
-    · have hmLen : m.length = 2 * n := BitString.length_of_mem_support_uniformList hm
-      have htake : (m.take n).length = n := by simp [hmLen]; omega
-      have hdrop : (m.drop n).length = n := by simp [hmLen]; omega
-      simp only [htake, hdrop, beq_self_eq_true, ↓reduceIte, pmf_norm]
-    · rw [PMF.bind_comm]
-      exact congrArg _ (funext fun ct₁ => PMF.bind_comm _ _ _)
-  rw [hswap]
+  rw [PMF.bind_congr_on_support _ _
+    (fun m => (ProbComp.eval (E.encrypt n k z)).bind fun ct₁ =>
+      (ProbComp.eval (E.encrypt n k z)).bind fun ct₂ => PMF.pure (pred ct₁ ct₂ m))
+    fun m hm => by
+      have hmLen : m.length = 2 * n := BitString.length_of_mem_support_uniformList hm
+      simp only [List.length_take, List.length_drop, hmLen, show min n (2 * n) = n by omega,
+        show 2 * n - n = n by omega, beq_self_eq_true, ↓reduceIte, rhl_inline, z, pred]]
+  rhl_swap left m after ct₂
   refine PMF.bind_apply_le_on_support _ fun ct₁ _ =>
     PMF.bind_apply_le_on_support _ fun ct₂ _ => ?_
   let S : Finset (List Bool) := Finset.univ.image fun kb : BitString (keyLen n) =>

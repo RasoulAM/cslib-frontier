@@ -34,6 +34,9 @@ register_result "arrow-debreu-production-equilibrium-existence" where
     ProductionEconomy.exists_isCompetitiveEquilibrium
   ]
   review := .recorded
+  reviewNote := "Source unavailable: ArrowDebreu1954 (Econometrica 22(3):265-290, DOI \
+    10.2307/1907353) is paywalled on JSTOR (OpenAlex is_oa=false); tried Stanford, Cowles, and \
+    EliScholar PDF links with no accessible copy. Not yet verified against primary source."
   scope := "Finite consumer type [Fintype I], finite firm type [Fintype J], and nonempty finite \
     commodity type [Fintype G] [Nonempty G] over ℝ in ProductionEconomy I J G (which encodes \
     nonnegative profit shares summing to 1 per firm). Assumes closed convex production sets \

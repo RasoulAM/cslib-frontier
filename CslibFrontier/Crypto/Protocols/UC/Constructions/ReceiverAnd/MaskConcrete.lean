@@ -9,10 +9,12 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.ReceiverAnd
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Protocols.UC.ComposeStep
 import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
-import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete UC bounds and a boundary counterexample for receiver-output AND
@@ -304,37 +306,31 @@ theorem eval_exec_noRecvMaskSepEnv_ideal
     (S : ExecAdversary 2 (SFEInput Bool) (SFEOutput Bool) OTBackdoor OTBackdoorReply NetQ NetR)
     (κ : ℕ) (z : List Bool) :
     (exec functionality.toProtocol S {0} noRecvMaskSepEnv κ z).eval = PMF.pure false := by
-  let M := execMachine functionality.toProtocol S κ {0}
+  refine Game.succProbability_eq_zero_iff.mp
+    (Game.succProbability_eq_zero_of_support fun b hb => ?_)
   have h1n : (1 : Fin 2) ∉ ({0} : Finset (Fin 2)) := by decide
-  change Machine.closeEval (M.link (noRecvMaskSepEnv κ z)) = PMF.pure false
-  dsimp only [Machine.link, noRecvMaskSepEnv]
-  have hinit : M.init =
-      (S κ {0}).init >>= fun sS => pure ((sS, ({} : SFEState 2 Bool)) : M.State) := rfl
-  uc_norm [hinit]
-  dsimp only [M]
-  refine (PMF.bind_congr_on_support _ _ _ fun sS _ => ?_).trans (PMF.bind_const _ _)
-  refine (PMF.bind_congr_on_support _ _ _ fun ⟨_, sA1, sP1⟩ hx1 => ?_).trans (PMF.bind_const _ _)
-  obtain ⟨s1', hs1', hs1_val⟩ :=
-    (receiverFalseInv_party1_false sP1 (receiverFalseInv_adv_step S κ _ sS {} (Or.inr ⟨rfl, rfl⟩)
-      hx1)).1
-  have hstep1 : Machine.closeEval
-      (((execMachine functionality.toProtocol S κ {0}).handle (.inl (1, .input false))).run
-        ((sA1, sP1) : M.State)) = PMF.pure (none, ((sA1, s1') : M.State)) :=
-    (closeEval_execMachine_ideal_inl functionality S κ {0} 1 (.input false) (sA1, sP1)).trans
-      (by uc_norm [h1n, ↓reduceIte, hs1'])
-  rw [hstep1]
-  refine (PMF.pure_bind _ _).trans
-    ((PMF.bind_congr_on_support _ _ _ fun ⟨_, sA2, sP2⟩ hx2 => ?_).trans (PMF.bind_const _ _))
-  obtain ⟨r2, hr2, hr2_ne⟩ :=
-    (receiverFalseInv_party1_false sP2 (receiverFalseInv_adv_step S κ _ sA1 s1' (Or.inl hs1_val)
-      hx2)).2
-  have hstep2 : Machine.closeEval
-      (((execMachine functionality.toProtocol S κ {0}).handle (.inl (1, .query))).run
-        ((sA2, sP2) : M.State)) = PMF.pure (r2, ((sA2, sP2) : M.State)) :=
-    (closeEval_execMachine_ideal_inl functionality S κ {0} 1 .query (sA2, sP2)).trans
-      (by uc_norm [h1n, ↓reduceIte, hr2])
-  rw [hstep2]
-  exact (PMF.pure_bind _ _).trans (by simp only [hr2_ne, decide_false])
+  have hinit : (execMachine functionality.toProtocol S κ {0}).init =
+      (S κ {0}).init >>= fun sS => pure (sS, ({} : SFEState 2 Bool)) := rfl
+  change b ∈ (Machine.closeEval ((execMachine functionality.toProtocol S κ {0}).link
+    (noRecvMaskSepEnv κ z))).support at hb
+  dsimp only [Machine.link, noRecvMaskSepEnv] at hb
+  uc_norm [hinit] at hb
+  supp_cases hb with ⟨sS, _, ⟨_, st1⟩, hx1, ⟨r1', st1'⟩, hp1,
+    ⟨_, st2⟩, hx2, ⟨r2', st2'⟩, hp2, rfl⟩
+  dsimp only at hp1 hx2 hp2
+  obtain ⟨s1', hs1', hs1_val⟩ := (receiverFalseInv_party1_false st1.2
+    (receiverFalseInv_adv_step S κ _ sS {} (Or.inr ⟨rfl, rfl⟩) hx1)).1
+  have hp1' : (r1', st1') ∈ (PMF.pure ((none : Option (SFEOutput Bool)), (st1.1, s1'))).support :=
+    ((closeEval_execMachine_ideal_inl_of_notMem functionality S κ h1n (.input false) st1).trans
+      (show _ = PMF.pure (none, st1.1, s1') by uc_norm [hs1'])) ▸ hp1
+  supp_cases hp1'
+  obtain ⟨r2, hr2, hr2_ne⟩ := (receiverFalseInv_party1_false st2.2
+    (receiverFalseInv_adv_step S κ _ st1.1 s1' (Or.inl hs1_val) hx2)).2
+  have hp2' : (r2', st2') ∈ (PMF.pure (r2, (st2.1, st2.2))).support :=
+    ((closeEval_execMachine_ideal_inl_of_notMem functionality S κ h1n .query st2).trans
+      (show _ = PMF.pure (r2, st2.1, st2.2) by uc_norm [hr2])) ▸ hp2
+  supp_cases hp2'
+  exact decide_eq_false hr2_ne
 
 /-- Exact concrete distinguishing advantage `1` separating `compose inOTNoRecvMask (fot Bool)` from
 `ReceiverAnd.functionality` against every simulator `S` in `4` deterministic queries. -/
@@ -344,7 +340,7 @@ theorem advantage_noRecvMask_eq_one
     advantage (compose inOTNoRecvMask (fot Bool).toProtocol) functionality.toProtocol
       (dummyAdversary 2 _ _) S {0} noRecvMaskSepEnv κ z = 1 := by
   rw [advantage, eval_exec_noRecvMaskSepEnv_real, eval_exec_noRecvMaskSepEnv_ideal]
-  simp [Game.advantage, Game.succProbability, PMF.pure_apply]
+  exact Game.advantage_pure_of_ne Bool.false_ne_true.symm
 
 /-- Concrete impossibility: `compose inOTNoRecvMask (fot Bool).toProtocol` cannot concretely
 realize `ReceiverAnd.functionality` with any error satisfying `ε 1 (Polynomial.C 4) κ < 1`. -/

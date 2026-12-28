@@ -32,7 +32,7 @@ import CslibFrontier.Foundations.Data.List.OfFnGetD
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.NonsingularInverse
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Tactic.LinarithCast
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
 
@@ -446,10 +446,10 @@ private theorem bind_iid_eval_iterate_qAdicLiftIndexedStep {β : Type} (ν : PMF
         ProbComp.eval (OracleComp.iterate k (qAdicLiftStep O' inp) st)
   | 0, st => by
     rw [show PMF.iid ν 0 = PMF.pure Fin.elim0 from rfl]
-    simp [pmf_norm]
+    simp [rhl_inline]
   | k + 1, st => by
     rw [show PMF.iid ν (k + 1) = ν.bind fun a => (PMF.iid ν k).map (Fin.cons a) from rfl]
-    simp only [pmf_norm, List.ofFn_succ, Fin.cons_zero, Fin.cons_succ,
+    simp only [rhl_inline, List.ofFn_succ, Fin.cons_zero, Fin.cons_succ,
       OracleComp.iterate_succ_bind]
     have hfirst (b : β) (v : Fin k → β) :
         (ProbComp.eval (qAdicLiftIndexedStep
@@ -469,22 +469,13 @@ private theorem bind_iid_eval_iterate_qAdicLiftIndexedStep {β : Type} (ν : PMF
       rw [iterate_qAdicLiftIndexedStep_succ, ProbComp.eval_map, PMF.map_comp]
       simp only [Function.comp_def, List.getD_cons_succ]
     simp_rw [hfirst]
-    have hswap (b : β) :
-        (PMF.iid ν k).bind (fun v =>
-          (ProbComp.eval (O b st.target)).bind fun raw =>
-            (ProbComp.eval (OracleComp.iterate k
-              (qAdicLiftIndexedStep (fun i t => O ((List.ofFn v).getD i fallback) t) inp)
-              (0, qAdicLiftAdvance inp st raw))).map Prod.snd) =
-        (ProbComp.eval (O b st.target)).bind fun raw =>
-          ProbComp.eval (OracleComp.iterate k (qAdicLiftStep O' inp)
-            (qAdicLiftAdvance inp st raw)) := by
-      pmf_swap with raw
-      simpa only [pmf_norm] using
-        bind_iid_eval_iterate_qAdicLiftIndexedStep ν fallback O O' hO inp k
-          (qAdicLiftAdvance inp st raw)
-    simp_rw [hswap]
+    rhl_swap left raw after a
     rw [← PMF.bind_bind, hO st.target]
-    simp [qAdicLiftStep, PMF.bind_map, Function.comp_def]
+    simp only [qAdicLiftStep, rhl_inline]
+    refine congrArg (PMF.bind _) (funext fun raw => ?_)
+    simpa only [rhl_inline] using
+      bind_iid_eval_iterate_qAdicLiftIndexedStep ν fallback O O' hO inp k
+        (qAdicLiftAdvance inp st raw)
 
 /-- Feeding `inp.rounds` independent draws from `ν : PMF β` as per-round inputs to
 `qAdicLiftProbIndexed` yields the exact output distribution of `qAdicLiftProb O'` whenever each

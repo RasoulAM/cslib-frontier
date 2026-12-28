@@ -75,6 +75,16 @@ register_result "chen-et-al-locality-upper-bound-gapand-mcsp" where
   ]
   theorems := [Cslib.GapMCSP.localGapAndXorClass_yesSet,
     Cslib.GapMCSP.localGapAndFormulaClass_yesSet]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CHOPRS2020 \
+    (ITCS 2020, LIPIcs 151:70, Section 5.1.4, Theorem 47 (D1O), p. 70:31; Definition 11, p. 70:12; \
+    Theorem 25, p. 70:18; p. 70:4): faithful. Both the parity and quadratic-formula local GapAND \
+    oracle upper bounds hold for every s = 2^o(n), specializing to s(n) = floor(2^sqrt(n)) with \
+    GapAND 1/10 threshold and per-argument formula leaf count matching the paper. Pinned source: \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol151-itcs2020/LIPIcs.ITCS.2020.70/\
+    LIPIcs.ITCS.2020.70.pdf \
+    (LIPIcs 151:70, ITCS 2020, SHA-256 84b1d6b36082fa40)."
   scope := "Unconditional, nonuniform. For every size bound s = 2^o(n) \
     (SubexponentiallyBounded s), one oracle language and, at each length N, N + 1 oracle gates \
     of fan-in at most ℓ N = N^o(1), reading parities of the input and constants, such that every \

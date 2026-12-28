@@ -251,6 +251,10 @@ register_result "qrom-fiat-shamir-rbr-multi-round-soundness" where
     than `CMS2019` Lemma 4.9's square-root sum; and `PublicCoinIP` carries only `decide` (no \
     separate honest prover / completeness theorem)."
   review := .recorded
+  reviewNote := "Source unavailable: CMS2019 could not be retrieved (tried ePrint 2019/834 and \
+    IACR archive, which returned HTTP 403 automated challenge; TCC 2019 LNCS 11892 \
+    doi:10.1007/978-3-030-36033-7_1 is paywalled; not hosted on EPFL Infoscience). Not yet \
+    verified."
 
 register_result "qrom-bcs-transform-soundness" where
   title := "Adaptive two-channel QROM soundness of the BCS transform from RBR soundness"
@@ -295,6 +299,10 @@ register_result "qrom-bcs-transform-soundness" where
     state-restoration QROM knowledge soundness of BCS remain open in #6042 and #5293, so \
     `bcs_qrom_deterministic_rbr_knowledge_soundness[_expanded]` are excluded here)."
   review := .recorded
+  reviewNote := "Source unavailable: CMS2019 could not be retrieved (tried ePrint 2019/834 and \
+    IACR archive, which returned HTTP 403 automated challenge; TCC 2019 LNCS 11892 \
+    doi:10.1007/978-3-030-36033-7_1 is paywalled; not hosted on EPFL Infoscience). Not yet \
+    verified."
 
 register_result "qrom-adaptive-two-stage-and-multi-proof-reprogramming" where
   title := "q₂-independent online non-query-adaptive two-stage and proof-reply-adaptive \
@@ -564,9 +572,11 @@ register_result "uc-pvw-dual-mode-ddh-ot-realization" where
     corruption sets in this library's pull-based, uniform strict-PPT word-port UC model (no ITM UC \
     equivalence claimed). Runs over a `DecodablePrimeOrderGroupFamily` `F` with deterministic \
     polytime setup `fun n => PMF.pure (d n)` (`ComputableInPolyTime d encUnary F.encDesc`), DDH \
-    for that setup, an authenticated `0 ↔ 1` channel, `F.isElem` validation on corrupt receiver \
-    keys, total decryption (`pvwDecrypt`), explicit abort (`OTOutput.aborted`), and approximate \
-    exponent sampling (`sampleExp`). For arbitrary strict-PPT adversaries `pvwOTSource` restricts \
+    for that setup, an authenticated `0 ↔ 1` channel, `pvwValidRecvMsg` (`F.isElem`) validation \
+    on corrupt receiver keys, `pvwValidSendMsg` (`F.isElem` and non-identity `c != encode 0`) \
+    validation on corrupt sender ciphertexts, `pvwDecrypt`, explicit abort (`OTOutput.aborted`), \
+    and approximate nonzero party exponent sampling (`sampleNonzeroExp`) with fair-coin CRS \
+    sampling (`sampleExp`). For arbitrary strict-PPT adversaries `pvwOTSource` restricts \
     testers via `Computational.AdversaryCap` (unrestricted—every strict-PPT environment—only for \
     `dummyAdversary` via `pvwOTSource_tests_dummy`). No `Protocol.IsPPT` certificate is proved for \
     `pvwOTProtocol` (strict-PPT certificates cover `pvwOTSim`, `compSim`, and \

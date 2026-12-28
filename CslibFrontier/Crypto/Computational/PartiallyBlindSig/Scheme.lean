@@ -42,23 +42,28 @@ This module realizes the Abe–Okamoto partially blind Schnorr-OR signature sche
    unblinding, and verification algorithms certified in `ComputableInPolyTime`, paired with exact
    equivalence lemmas to the typed algebraic operations and four-move completeness.
 3. **Fair-coin `sampleExp` / `sampleNonzeroExp` samplers and interactive ROM execution**: nonzero
-   signer commitment nonce (`sampleNonzeroExp`) and blinding coin (`sampleExp`) samplers, nonzero
-   key and tag generation (`sampleNonzeroExp`), and interactive word-ROM session and verification
-   procedures certified strict PPT / oracle-PPT with explicit statistical-distance bounds
-   (`(F.order d)⁻¹ + 3 / 2 ^ n`, `3 / 2 ^ n` to nonzero units, `4 / 2 ^ n`, `2 / 2 ^ n`).
+   signer commitment nonce (`sampleNonzeroExp`) with randomized nonzero info-branch shift
+   (`pbsShiftSignerCoinsWord`), blinding-coin sampler (`pbsSampleBlindingCoins`) with randomized
+   nonzero two-branch shift (`pbsSampleNonzeroBlindingCoins`, exact uniform on non-identity
+   commitments `(F.Carrier d \ {0})²` with zero bias), nonzero key and tag generation
+   (`sampleNonzeroExp`), and interactive word-ROM session and verification procedures certified
+   strict PPT / oracle-PPT with explicit statistical-distance bounds
+   (`(F.order d)⁻¹ + 3 / 2 ^ n`, `3 / 2 ^ n` to nonzero units, `4 / 2 ^ n`, `6 / 2 ^ n`,
+   `2 / 2 ^ n`).
 4. **Static-info Word-ROM and Native-ROM scheme interface**: word-level Sigma protocol, OR
    witness extractor, injective ROM point embedding, and native static-info scheme bridging
    `wordEufCmaGame` to `FiatShamir.fiatShamir`.
 
-**Scope.** Key generation, tag sampling, and signer real-branch commitment nonces use
-`F.sampleNonzeroExp n d` within statistical distance `2 ^ (-n)` per draw of uniform nonzero
-exponents, while `pbsVerifyWord`, `pbsViewValidWord`, `pbsSignSessionHonest`, `pbsROMVerify`, and
-`pbsStaticInfoEncodedROMScheme` validate canonical non-identity subgroup elements (`pbsKeyValid`),
-canonical nonzero secret scalars (`pbsSecretKeyValid`), canonical response/signature scalars, and
-non-identity real-branch commitments; `pbsStaticInfoNativeROMScheme` models static-tag unblinded
-signing on a shared public tag `z`. Interactive two-session partial blindness and computational
-ROM EUF-CMA security under `F.DiscreteLog` live in
-`CslibFrontier.Crypto.Computational.PartiallyBlindSig.Security`.
+**Scope.** Key generation, tag sampling, signer real-branch commitment nonces, and randomized
+non-identity commitment fallback shifts use `F.sampleNonzeroExp n d` within statistical distance
+`2 ^ (-n)` per draw of uniform nonzero exponents, while
+`DecodablePrimeOrderGroupFamily.pbsVerifyWord`, `pbsViewValidWord`, `pbsSignSessionHonest`,
+`pbsROMVerify`, and `pbsStaticInfoEncodedROMScheme` validate canonical non-identity subgroup
+elements (`pbsKeyValid`), canonical nonzero secret scalars (`pbsSecretKeyValid`), canonical
+response/signature scalars, and non-identity commitments on both OR branches (`cm.a ≠ encode 0` and
+`cm.b ≠ encode 0`); `pbsStaticInfoNativeROMScheme` models static-tag unblinded signing on a shared
+public tag `z`. Interactive two-session partial blindness and computational ROM EUF-CMA security
+under `F.DiscreteLog` live in `CslibFrontier.Crypto.Computational.PartiallyBlindSig.Security`.
 
 ## Main definitions
 
@@ -66,19 +71,20 @@ ROM EUF-CMA security under `F.DiscreteLog` live in
   `PbsSignatureWord`, `PbsSessionInput`, `PbsVerifyInput`, `decoderPbsSignatureWord`, and
   `decodeCanonicalPbsSignatureWord`: bit-level wire types, domain records, `enc_structure`
   encodings, and total/canonical signature decoders.
-* `pbsSignerCommitWord`, `pbsBlindCommitWord`, `pbsShiftBlindingCoinsWord`,
-  `pbsShiftBlindingCoins`, `pbsBlindChallengeWord`, `pbsSignerRespondWord`,
+* `pbsSignerCommitWord`, `pbsShiftSignerCoinsWord`, `pbsShiftSignerCoins`, `pbsBlindCommitWord`,
+  `pbsShiftBlindingCoinsWord`, `pbsShiftBlindingCoins`, `pbsIdealNonzeroBlindingCoins`,
+  `pbsSampleNonzeroBlindingCoins`, `pbsBlindChallengeWord`, `pbsSignerRespondWord`,
   `pbsUnblindWord`, `pbsReconCommitWord`, `pbsSigCanonical`, `pbsRespCanonical`,
-  `pbsSecretKeyValid`, `pbsVerifyWord`: deterministic word-level four-move signature operations,
-  blinding-coin non-identity shift helpers, non-identity commitment checks, and canonical scalar
-  checks.
+  `pbsSecretKeyValid`: deterministic word-level four-move signature operations, unbiased randomized
+  non-identity commitment shift helpers, and canonical scalar checks.
 * `pbsSampleSignerCoins`, `pbsSampleBlindingCoins`, `pbsIdealBlindingCoins`,
   `pbsStaticInfoKeyGen`, `DecodablePrimeOrderGroupFamily.pbsKeyValid`,
+  `DecodablePrimeOrderGroupFamily.pbsVerifyWord`,
   `DecodablePrimeOrderGroupFamily.pbsViewValidWord`,
   `DecodablePrimeOrderGroupFamily.pbsSignSessionHonest`,
   `DecodablePrimeOrderGroupFamily.pbsROMVerify`: native fair-coin samplers and interactive ROM
-  signing/verification protocols (with non-identity subgroup, commitment, and canonical scalar
-  validation).
+  signing/verification protocols (with non-identity subgroup, two-branch commitment, and canonical
+  scalar validation).
 * `pbsWordSigma`, `PbsOrWitnessRel`, `pbsWordSimulate`, `pbsWordExtract`, `pbsHashPointEmbedding`,
   `pbsIdealWitnessKeyGen`, `pbsWordROMScheme`, `pbsDecodedForger`,
   `DecodablePrimeOrderGroupFamily.pbsStaticInfoEncodedROMScheme`,
@@ -87,14 +93,19 @@ ROM EUF-CMA security under `F.DiscreteLog` live in
 
 ## Main results
 
-* `pbsVerifyWord_unblind_honest`, `DecodablePrimeOrderGroupFamily.pbsViewValidWord_honest`,
+* `pbsIdealNonzeroBlindingCoins_apply`, `map_blindCommit_a_pbsIdealNonzeroBlindingCoins_apply`,
+  `map_blindCommit_b_pbsIdealNonzeroBlindingCoins_apply`: exact unbiased uniformity of randomized
+  non-identity blinding coins over `(F.Carrier d \ {0})²`.
+* `DecodablePrimeOrderGroupFamily.pbsVerifyWord_unblind_honest`,
+  `DecodablePrimeOrderGroupFamily.pbsViewValidWord_honest`,
   `DecodablePrimeOrderGroupFamily.pbsSignSessionHonest_complete`,
   `DecodablePrimeOrderGroupFamily.pbsSignSessionHonest_complete_of_mem_support`,
   `DecodablePrimeOrderGroupFamily.pbsStaticInfoNativeROMScheme_correct`:
   four-move deterministic, interactive ROM, and honest-support static-info completeness.
 * `isPPTOn_pbsSampleSignerCoins`, `closeTo_pbsSampleSignerCoins_units`,
   `closeTo_pbsSampleSignerCoins`, `isPPTOn_pbsSampleBlindingCoins`,
-  `closeTo_pbsSampleBlindingCoins`, `isPPTOn_pbsStaticInfoKeyGen`,
+  `closeTo_pbsSampleBlindingCoins`, `isPPTOn_pbsSampleNonzeroBlindingCoins`,
+  `closeTo_pbsSampleNonzeroBlindingCoins`, `isPPTOn_pbsStaticInfoKeyGen`,
   `exists_of_mem_support_pbsStaticInfoKeyGen`,
   `DecodablePrimeOrderGroupFamily.isOraclePPTOn_pbsSignSessionHonest`,
   `DecodablePrimeOrderGroupFamily.isOraclePPTOn_pbsROMVerify`: uniform strict PPT and oracle-PPT
@@ -347,70 +358,490 @@ def toPbsBlindingCoinsWord (d : F.Desc) (bc : BlindingCoins (F.order d)) :
       encIn encPbsCommitPairWord := by
   realize_ppt [pbsBlindCommitWord]
 
-/-- Shift `bc.t₁` by `+ 1 mod F.order d` whenever the blinded real-branch commitment hits the
-group identity `F.encode d 0` (leaving `(t₂, t₃, t₄)` unchanged), ensuring non-identity blinded
-and reconstructed real-branch commitments. -/
-@[expose] def pbsShiftBlindingCoinsWord (d : F.Desc) (pk : List Bool) (cm : PbsCommitPairWord)
-    (bc : PbsBlindingCoinsWord) : PbsBlindingCoinsWord :=
+/-- Shift `sc.s` by a nonzero offset `rs` modulo `F.order d` whenever the signer info-branch
+commitment `s • g + d • z` hits `F.encode d 0` (leaving `sc.u` and `sc.d` unchanged), ensuring
+non-identity info-branch commitments without bias when `rs` is uniform nonzero. -/
+@[expose] def pbsShiftSignerCoinsWord (d : F.Desc) (z : List Bool) (sc : PbsSignerCoinsWord)
+    (rs : List Bool) : PbsSignerCoinsWord :=
+  let g := F.encode d (F.generator d)
+  let b := F.add (d, F.smul (d, ofBits sc.s, g), F.smul (d, ofBits sc.d, z))
+  if b == F.encode d 0 then
+    ⟨sc.u, ((ofBits sc.s + ofBits rs) % F.order d).bits, sc.d⟩
+  else
+    sc
+
+/-- Composition polynomial-time certificate for `pbsShiftSignerCoinsWord`. -/
+@[fun_prop] theorem computableInPolyTime_pbsShiftSignerCoinsWord
+    {α : Type} {encIn : α ↪ List Bool}
+    {d : α → F.Desc} {z : α → List Bool} {sc : α → PbsSignerCoinsWord} {rs : α → List Bool}
+    (hd : ComputableInPolyTime d encIn F.encDesc) (hz : ComputableInPolyTime z encIn encBits)
+    (hsc : ComputableInPolyTime sc encIn encPbsSignerCoinsWord)
+    (hrs : ComputableInPolyTime rs encIn encBits) :
+    ComputableInPolyTime (fun p => F.pbsShiftSignerCoinsWord (d p) (z p) (sc p) (rs p))
+      encIn encPbsSignerCoinsWord := by
+  have hord := F.computableInPolyTime_order
+  realize_ppt [pbsShiftSignerCoinsWord]
+
+/-- Typed counterpart of `pbsShiftSignerCoinsWord`: shifts `sc.s` by `+ rs` in `ZMod (F.order d)`
+whenever `sc.s • g + sc.d • z = 0`. -/
+@[expose] noncomputable def pbsShiftSignerCoins (d : F.Desc) (z : F.Carrier d)
+    (sc : SignerCoins (F.order d)) (rs : ZMod (F.order d)) : SignerCoins (F.order d) :=
+  haveI : DecidableEq (F.Carrier d) := Classical.decEq _
+  if sc.s • F.generator d + sc.d • z = 0 then
+    ⟨sc.u, sc.s + rs, sc.d⟩
+  else
+    sc
+
+/-- `pbsShiftSignerCoins` preserves the real-branch commitment nonce `sc.u`. -/
+@[simp] theorem pbsShiftSignerCoins_u (d : F.Desc) (zv : F.Carrier d)
+    (sc : SignerCoins (F.order d)) (rs : ZMod (F.order d)) :
+    (F.pbsShiftSignerCoins d zv sc rs).u = sc.u := by
+  classical
+  dsimp only [pbsShiftSignerCoins]
+  split_ifs <;> rfl
+
+/-- `pbsShiftSignerCoinsWord` preserves the real-branch commitment nonce word `sc.u`. -/
+@[simp] theorem pbsShiftSignerCoinsWord_u (d : F.Desc) (z : List Bool)
+    (sc : PbsSignerCoinsWord) (rs : List Bool) :
+    (F.pbsShiftSignerCoinsWord d z sc rs).u = sc.u := by
+  dsimp only [pbsShiftSignerCoinsWord]
+  split_ifs <;> rfl
+
+/-- `pbsShiftSignerCoinsWord` commutes with `decodePbsSignerCoins` on encoded group elements. -/
+@[simp] theorem decodePbsSignerCoins_pbsShiftSignerCoinsWord (d : F.Desc) (zv : F.Carrier d)
+    (sc : PbsSignerCoinsWord) (rs : List Bool) :
+    F.decodePbsSignerCoins d (F.pbsShiftSignerCoinsWord d (F.encode d zv) sc rs) =
+      F.pbsShiftSignerCoins d zv (F.decodePbsSignerCoins d sc) (ofBits rs) := by
+  classical
+  simp only [pbsShiftSignerCoinsWord, pbsShiftSignerCoins, F.smul_encode, F.add_encode]
+  by_cases h0 : (ofBits sc.s : ZMod (F.order d)) • F.generator d +
+      (ofBits sc.d : ZMod (F.order d)) • zv = 0
+  · simp [h0, decodePbsSignerCoins, ofBits_bits, ZMod.natCast_mod, Nat.cast_add]
+  · simp [h0, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne h0), decodePbsSignerCoins]
+
+/-- `pbsShiftSignerCoinsWord` on canonical words matches `toPbsSignerCoinsWord` of
+`pbsShiftSignerCoins`. -/
+@[simp] theorem pbsShiftSignerCoinsWord_toWord (d : F.Desc) (zv : F.Carrier d)
+    (sc : SignerCoins (F.order d)) (rs : ZMod (F.order d)) :
+    F.pbsShiftSignerCoinsWord d (F.encode d zv) (F.toPbsSignerCoinsWord d sc) (F.encScalar d rs) =
+      F.toPbsSignerCoinsWord d (F.pbsShiftSignerCoins d zv sc rs) := by
+  classical
+  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
+  simp only [pbsShiftSignerCoinsWord, pbsShiftSignerCoins, toPbsSignerCoinsWord, encScalar,
+    Function.Embedding.coeFn_mk, encNat_apply, ofBits_bits, ZMod.natCast_zmod_val,
+    F.smul_encode, F.add_encode]
+  by_cases h0 : sc.s • F.generator d + sc.d • zv = 0
+  · simp [h0, ← ZMod.val_natCast, Nat.cast_add]
+  · simp [h0, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne h0)]
+
+/-- For any nonzero offset `rs ≠ 0`, `pbsShiftSignerCoins` produces a non-identity info-branch
+signer commitment. -/
+theorem signerCommit_b_pbsShiftSignerCoins_ne_zero (d : F.Desc) (zv : F.Carrier d)
+    (sc : SignerCoins (F.order d)) {rs : ZMod (F.order d)} (hrs : rs ≠ 0) :
+    (signerCommit (F.generator d) zv (F.pbsShiftSignerCoins d zv sc rs)).b ≠ 0 := by
+  classical
+  dsimp only [pbsShiftSignerCoins]
+  split_ifs with h0
+  · have hb : (signerCommit (F.generator d) zv ⟨sc.u, sc.s + rs, sc.d⟩).b =
+        (sc.s • F.generator d + sc.d • zv) + rs • F.generator d := by
+      simp only [signerCommit, add_smul]
+      abel
+    rw [hb, h0, zero_add]
+    exact smul_ne_zero hrs (F.generator_ne_zero d)
+  · simpa only [signerCommit] using h0
+
+/-- Shift `bc.t₁` by a nonzero offset `ra` modulo `F.order d` whenever the blinded real-branch
+commitment hits `F.encode d 0`, and shift `bc.t₃` by a nonzero offset `rb` modulo `F.order d`
+whenever the blinded info-branch commitment hits `F.encode d 0` (leaving `t₂, t₄` unchanged).
+With uniform independent units `(ra, rb)`, this produces an exact unbiased uniform distribution
+over blinding coins yielding non-identity commitments `(a', b') ∈ (F.Carrier d \ {0})²`. -/
+@[expose] def pbsShiftBlindingCoinsWord (d : F.Desc) (pk z : List Bool) (cm : PbsCommitPairWord)
+    (bc : PbsBlindingCoinsWord) (ra rb : List Bool) : PbsBlindingCoinsWord :=
   let g := F.encode d (F.generator d)
   let a' := F.add (d, cm.a, F.add (d, F.smul (d, ofBits bc.t₁, g), F.smul (d, ofBits bc.t₂, pk)))
-  if a' == F.encode d 0 then
-    ⟨((ofBits bc.t₁ + 1) % F.order d).bits, bc.t₂, bc.t₃, bc.t₄⟩
-  else
-    bc
+  let b' := F.add (d, cm.b, F.add (d, F.smul (d, ofBits bc.t₃, g), F.smul (d, ofBits bc.t₄, z)))
+  let t₁' := if a' == F.encode d 0 then ((ofBits bc.t₁ + ofBits ra) % F.order d).bits else bc.t₁
+  let t₃' := if b' == F.encode d 0 then ((ofBits bc.t₃ + ofBits rb) % F.order d).bits else bc.t₃
+  ⟨t₁', bc.t₂, t₃', bc.t₄⟩
 
 /-- Composition polynomial-time certificate for `pbsShiftBlindingCoinsWord`. -/
 @[fun_prop] theorem computableInPolyTime_pbsShiftBlindingCoinsWord
     {α : Type} {encIn : α ↪ List Bool}
-    {d : α → F.Desc} {pk : α → List Bool} {cm : α → PbsCommitPairWord}
-    {bc : α → PbsBlindingCoinsWord}
+    {d : α → F.Desc} {pk z : α → List Bool} {cm : α → PbsCommitPairWord}
+    {bc : α → PbsBlindingCoinsWord} {ra rb : α → List Bool}
     (hd : ComputableInPolyTime d encIn F.encDesc) (hpk : ComputableInPolyTime pk encIn encBits)
+    (hz : ComputableInPolyTime z encIn encBits)
     (hcm : ComputableInPolyTime cm encIn encPbsCommitPairWord)
-    (hbc : ComputableInPolyTime bc encIn encPbsBlindingCoinsWord) :
-    ComputableInPolyTime (fun p => F.pbsShiftBlindingCoinsWord (d p) (pk p) (cm p) (bc p))
+    (hbc : ComputableInPolyTime bc encIn encPbsBlindingCoinsWord)
+    (hra : ComputableInPolyTime ra encIn encBits)
+    (hrb : ComputableInPolyTime rb encIn encBits) :
+    ComputableInPolyTime
+        (fun p => F.pbsShiftBlindingCoinsWord (d p) (pk p) (z p) (cm p) (bc p) (ra p) (rb p))
       encIn encPbsBlindingCoinsWord := by
   have hord := F.computableInPolyTime_order
   realize_ppt [pbsShiftBlindingCoinsWord]
 
-/-- Typed counterpart of `pbsShiftBlindingCoinsWord`: shifts `bc.t₁` by `+ 1` in
-`ZMod (F.order d)` whenever `cm.a + (bc.t₁ • g + bc.t₂ • pk) = 0`. -/
-@[expose] noncomputable def pbsShiftBlindingCoins (d : F.Desc) (pk : F.Carrier d)
-    (cm : CommitPair (F.Carrier d)) (bc : BlindingCoins (F.order d)) :
-    BlindingCoins (F.order d) :=
+/-- Typed counterpart of `pbsShiftBlindingCoinsWord`: shifts `bc.t₁` by `+ ra` when
+`cm.a + (bc.t₁ • g + bc.t₂ • pk) = 0` and shifts `bc.t₃` by `+ rb` when
+`cm.b + (bc.t₃ • g + bc.t₄ • z) = 0`. -/
+@[expose] noncomputable def pbsShiftBlindingCoins (d : F.Desc) (pk z : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (bc : BlindingCoins (F.order d))
+    (ra rb : ZMod (F.order d)) : BlindingCoins (F.order d) :=
   haveI : DecidableEq (F.Carrier d) := Classical.decEq _
-  if cm.a + (bc.t₁ • F.generator d + bc.t₂ • pk) = 0 then
-    ⟨bc.t₁ + 1, bc.t₂, bc.t₃, bc.t₄⟩
-  else
-    bc
+  ⟨if cm.a + (bc.t₁ • F.generator d + bc.t₂ • pk) = 0 then bc.t₁ + ra else bc.t₁,
+   bc.t₂,
+   if cm.b + (bc.t₃ • F.generator d + bc.t₄ • z) = 0 then bc.t₃ + rb else bc.t₃,
+   bc.t₄⟩
 
 /-- `pbsShiftBlindingCoinsWord` commutes with `decodePbsBlindingCoins` on encoded group elements. -/
-@[simp] theorem decodePbsBlindingCoins_pbsShiftBlindingCoinsWord (d : F.Desc) (u : F.Carrier d)
-    (cm : CommitPair (F.Carrier d)) (bc : PbsBlindingCoinsWord) :
+@[simp] theorem decodePbsBlindingCoins_pbsShiftBlindingCoinsWord (d : F.Desc) (u zv : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (bc : PbsBlindingCoinsWord) (ra rb : List Bool) :
     F.decodePbsBlindingCoins d
-        (F.pbsShiftBlindingCoinsWord d (F.encode d u) (F.toPbsCommitPairWord d cm) bc) =
-      F.pbsShiftBlindingCoins d u cm (F.decodePbsBlindingCoins d bc) := by
+        (F.pbsShiftBlindingCoinsWord d (F.encode d u) (F.encode d zv)
+          (F.toPbsCommitPairWord d cm) bc ra rb) =
+      F.pbsShiftBlindingCoins d u zv cm (F.decodePbsBlindingCoins d bc)
+        (ofBits ra) (ofBits rb) := by
   classical
   simp only [pbsShiftBlindingCoinsWord, pbsShiftBlindingCoins, toPbsCommitPairWord,
-    F.smul_encode, F.add_encode]
-  by_cases h0 : cm.a + ((ofBits bc.t₁ : ZMod (F.order d)) • F.generator d +
-      (ofBits bc.t₂ : ZMod (F.order d)) • u) = 0
-  · simp [h0, decodePbsBlindingCoins, ofBits_bits, ZMod.natCast_mod, Nat.cast_add]
-  · simp [h0, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne h0), decodePbsBlindingCoins]
+    decodePbsBlindingCoins, F.smul_encode, F.add_encode]
+  ext
+  · by_cases h0 : cm.a + ((ofBits bc.t₁ : ZMod (F.order d)) • F.generator d +
+        (ofBits bc.t₂ : ZMod (F.order d)) • u) = 0
+    · simp [h0, ofBits_bits, ZMod.natCast_mod, Nat.cast_add]
+    · simp [h0, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne h0)]
+  · rfl
+  · by_cases h0 : cm.b + ((ofBits bc.t₃ : ZMod (F.order d)) • F.generator d +
+        (ofBits bc.t₄ : ZMod (F.order d)) • zv) = 0
+    · simp [h0, ofBits_bits, ZMod.natCast_mod, Nat.cast_add]
+    · simp [h0, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne h0)]
+  · rfl
 
-/-- `pbsShiftBlindingCoins` always produces a non-identity blinded real-branch commitment. -/
-theorem blindCommit_a_pbsShiftBlindingCoins_ne_zero (d : F.Desc) (u zv : F.Carrier d)
-    (cm : CommitPair (F.Carrier d)) (bc : BlindingCoins (F.order d)) :
-    (blindCommit (F.generator d) u zv cm (F.pbsShiftBlindingCoins d u cm bc)).a ≠ 0 := by
+/-- `pbsShiftBlindingCoinsWord` on canonical words matches `toPbsBlindingCoinsWord` of
+`pbsShiftBlindingCoins`. -/
+@[simp] theorem pbsShiftBlindingCoinsWord_toWord (d : F.Desc) (u zv : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (bc : BlindingCoins (F.order d))
+    (ra rb : ZMod (F.order d)) :
+    F.pbsShiftBlindingCoinsWord d (F.encode d u) (F.encode d zv) (F.toPbsCommitPairWord d cm)
+        (F.toPbsBlindingCoinsWord d bc) (F.encScalar d ra) (F.encScalar d rb) =
+      F.toPbsBlindingCoinsWord d (F.pbsShiftBlindingCoins d u zv cm bc ra rb) := by
   classical
-  dsimp only [pbsShiftBlindingCoins]
+  have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
+  simp only [pbsShiftBlindingCoinsWord, pbsShiftBlindingCoins, toPbsCommitPairWord,
+    toPbsBlindingCoinsWord, encScalar, Function.Embedding.coeFn_mk, encNat_apply, ofBits_bits,
+    ZMod.natCast_zmod_val, F.smul_encode, F.add_encode]
+  ext
+  · by_cases h0 : cm.a + (bc.t₁ • F.generator d + bc.t₂ • u) = 0
+    · simp [h0, ← ZMod.val_natCast, Nat.cast_add]
+    · simp [h0, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne h0)]
+  · rfl
+  · by_cases h0 : cm.b + (bc.t₃ • F.generator d + bc.t₄ • zv) = 0
+    · simp [h0, ← ZMod.val_natCast, Nat.cast_add]
+    · simp [h0, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne h0)]
+  · rfl
+
+/-- For any nonzero offset `ra ≠ 0`, `pbsShiftBlindingCoins` produces a non-identity blinded
+real-branch commitment. -/
+theorem blindCommit_a_pbsShiftBlindingCoins_ne_zero (d : F.Desc) (u zv : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (bc : BlindingCoins (F.order d))
+    {ra : ZMod (F.order d)} (hra : ra ≠ 0) (rb : ZMod (F.order d)) :
+    (blindCommit (F.generator d) u zv cm (F.pbsShiftBlindingCoins d u zv cm bc ra rb)).a ≠ 0 := by
+  classical
+  dsimp only [pbsShiftBlindingCoins, blindCommit]
   split_ifs with h0
-  · have ha : (blindCommit (F.generator d) u zv cm ⟨bc.t₁ + 1, bc.t₂, bc.t₃, bc.t₄⟩).a =
-        (cm.a + (bc.t₁ • F.generator d + bc.t₂ • u)) + F.generator d := by
-      simp only [blindCommit, add_smul, one_smul]
+  · have ha : cm.a + (bc.t₁ + ra) • F.generator d + bc.t₂ • u =
+        (cm.a + (bc.t₁ • F.generator d + bc.t₂ • u)) + ra • F.generator d := by
+      rw [add_smul]
       abel
     rw [ha, h0, zero_add]
-    exact F.generator_ne_zero d
-  · simpa only [blindCommit, add_assoc] using h0
+    exact smul_ne_zero hra (F.generator_ne_zero d)
+  · simpa only [add_assoc] using h0
+
+/-- For any nonzero offset `rb ≠ 0`, `pbsShiftBlindingCoins` produces a non-identity blinded
+info-branch commitment. -/
+theorem blindCommit_b_pbsShiftBlindingCoins_ne_zero (d : F.Desc) (u zv : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (bc : BlindingCoins (F.order d))
+    (ra : ZMod (F.order d)) {rb : ZMod (F.order d)} (hrb : rb ≠ 0) :
+    (blindCommit (F.generator d) u zv cm (F.pbsShiftBlindingCoins d u zv cm bc ra rb)).b ≠ 0 := by
+  classical
+  dsimp only [pbsShiftBlindingCoins, blindCommit]
+  split_ifs with h0
+  · have hb : cm.b + (bc.t₃ + rb) • F.generator d + bc.t₄ • zv =
+        (cm.b + (bc.t₃ • F.generator d + bc.t₄ • zv)) + rb • F.generator d := by
+      rw [add_smul]
+      abel
+    rw [hb, h0, zero_add]
+    exact smul_ne_zero hrb (F.generator_ne_zero d)
+  · simpa only [add_assoc] using h0
+
+/-- For prime `q`, replacing a single excluded residue `b` by `b + r` with an independent uniform
+unit `r : (ZMod q)ˣ` maps uniform `(x, r)` to the exact uniform distribution over `ZMod q \ {b}`
+(point mass `(q - 1)⁻¹` for every `y ≠ b` and `0` at `y = b`). -/
+private theorem sum_shiftEq_eq {q : ℕ} [Fact q.Prime] (b y : ZMod q) :
+    ∑ p : ZMod q × (ZMod q)ˣ,
+      (if (if p.1 = b then p.1 + (p.2 : ZMod q) else p.1) = y then
+        (PMF.uniformOfFintype (ZMod q × (ZMod q)ˣ)) p else 0) =
+      if y = b then 0 else ((q - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
+  have hq : 2 ≤ q := (Fact.out : q.Prime).two_le
+  have hq0 : (q : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+  have hqtop : (q : ℝ≥0∞) ≠ ⊤ := ENNReal.natCast_ne_top q
+  simp only [PMF.uniformOfFintype_apply, Fintype.card_prod, ZMod.card, ZMod.card_units,
+    Nat.cast_mul, Fintype.sum_prod_type]
+  by_cases hyb : y = b
+  · subst hyb
+    simp only [↓reduceIte]
+    exact Finset.sum_eq_zero fun x _ => Finset.sum_eq_zero fun r _ => by
+      by_cases hxb : x = y <;> simp [hxb, r.ne_zero]
+  · simp only [hyb, ↓reduceIte]
+    rw [← Finset.add_sum_erase _ _ (Finset.mem_univ b),
+      ← Finset.add_sum_erase _ _ (Finset.mem_erase.mpr ⟨hyb, Finset.mem_univ y⟩),
+      Finset.sum_eq_zero fun x hx => Finset.sum_eq_zero fun _ _ => by
+        simp only [Finset.mem_erase] at hx
+        simp [hx.1, hx.2.1],
+      add_zero]
+    simp only [↓reduceIte, hyb]
+    let r₀ : (ZMod q)ˣ := Units.mk0 (y - b) (sub_ne_zero.mpr hyb)
+    rw [Finset.sum_eq_single r₀ (fun r _ hr => by
+          have hne : b + (r : ZMod q) ≠ y := fun h => hr (Units.ext (by
+            simp only [r₀, Units.val_mk0]
+            exact eq_sub_of_add_eq' h))
+          simp [hne]) (fun h => absurd (Finset.mem_univ r₀) h)]
+    simp only [r₀, Units.val_mk0, add_sub_cancel, ↓reduceIte, Finset.sum_const, Finset.card_univ,
+      ZMod.card_units, nsmul_eq_mul, ← one_add_mul]
+    rw [show (1 : ℝ≥0∞) + ((q - 1 : ℕ) : ℝ≥0∞) = (q : ℝ≥0∞) from by
+        exact_mod_cast (by omega : 1 + (q - 1) = q),
+      ENNReal.mul_inv (Or.inl hq0) (Or.inl hqtop), ← mul_assoc,
+      ENNReal.mul_inv_cancel hq0 hqtop, one_mul]
+
+/-- Single-branch non-identity shift law: shifting uniform `t₁ : ZMod q` by an independent uniform
+unit `r : (ZMod q)ˣ` whenever `a₀ + (t₁ • g + t₂ • h) = 0` equals sampling a uniform unit
+`v : (ZMod q)ˣ` and setting `t₁ := v - α₀ - t₂ * β` (where `α₀ • g = a₀` and `β • g = h`). -/
+private theorem map_shiftBranch_eq (d : F.Desc) [DecidableEq (F.Carrier d)] (a₀ h : F.Carrier d) :
+    (PMF.uniformOfFintype ((ZMod (F.order d) × (ZMod (F.order d))ˣ) × ZMod (F.order d))).map
+      (fun ((t₁, r), t₂) =>
+        (if a₀ + (t₁ • F.generator d + t₂ • h) = 0 then t₁ + (r : ZMod (F.order d)) else t₁, t₂)) =
+      let α₀ := Classical.choose (F.smul_generator_surjective d a₀)
+      let β := Classical.choose (F.smul_generator_surjective d h)
+      (PMF.uniformOfFintype ((ZMod (F.order d))ˣ × ZMod (F.order d))).map
+        fun (v, t₂) => ((v : ZMod (F.order d)) - α₀ - t₂ * β, t₂) := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  let q := F.order d
+  set α₀ := Classical.choose (F.smul_generator_surjective d a₀)
+  set β := Classical.choose (F.smul_generator_surjective d h)
+  have hinner (t₂ : ZMod q) :
+      (PMF.uniformOfFintype (ZMod q × (ZMod q)ˣ)).map (fun p =>
+        if p.1 = -(α₀ + t₂ * β) then p.1 + (p.2 : ZMod q) else p.1) =
+      (PMF.uniformOfFintype (ZMod q)ˣ).map fun v : (ZMod q)ˣ => v.val - α₀ - t₂ * β := by
+    ext y
+    simp only [PMF.map_apply, tsum_fintype, eq_comm (a := y), sum_shiftEq_eq]
+    by_cases hy : -(α₀ + t₂ * β) = y
+    · simp [← hy, sub_sub, sub_eq_iff_eq_add, Units.ne_zero]
+    · simp only [hy, ↓reduceIte]
+      simp [PMF.uniformOfFintype_apply, q, Nat.totient_prime (F.prime_order d),
+        show ∀ v : (ZMod q)ˣ, v.val - α₀ - t₂ * β = y ↔ v = Units.mk0 (y + (α₀ + t₂ * β))
+          (fun hz => hy (eq_neg_of_add_eq_zero_left hz).symm) from fun v => by
+            rw [Units.ext_iff, Units.val_mk0, sub_sub, sub_eq_iff_eq_add]]
+  convert congrArg (fun f : ZMod q → PMF (ZMod q) =>
+    (PMF.uniformOfFintype (ZMod q)).bind fun t₂ => (f t₂).map fun y => (y, t₂))
+      (funext hinner) using 1
+  · relabel_uniform (Equiv.prodComm (ZMod q × (ZMod q)ˣ) (ZMod q)) with p
+    have h0 : a₀ + (p.1.1 • F.generator d + p.2 • h) = 0 ↔ p.1.1 = -(α₀ + p.2 * β) := by
+      have : a₀ + (p.1.1 • F.generator d + p.2 • h) = (p.1.1 + (α₀ + p.2 * β)) • F.generator d := by
+        rw [← Classical.choose_spec (F.smul_generator_surjective d a₀),
+          ← Classical.choose_spec (F.smul_generator_surjective d h), smul_smul, add_smul, add_smul]
+        abel
+      rw [this, smul_eq_zero, or_iff_left (F.generator_ne_zero d), add_eq_zero_iff_eq_neg]
+    simp [h0]
+  · dsimp only
+    relabel_uniform (Equiv.prodComm (ZMod q)ˣ (ZMod q))
+
+/-- Single-branch non-identity shift mass: shifting a uniform `t₁ : ZMod q` by a uniform unit
+`r : (ZMod q)ˣ` whenever `a₀ + (t₁ • g + t₂ • h) = 0` produces exact point mass
+`(q * (q - 1))⁻¹` on every `(y₁, y₂)` with `a₀ + (y₁ • g + y₂ • h) ≠ 0`, and `0` otherwise. -/
+private theorem map_shiftBranch_apply (d : F.Desc) [DecidableEq (F.Carrier d)]
+    (a₀ h : F.Carrier d) (y₁ y₂ : ZMod (F.order d)) :
+    ((PMF.uniformOfFintype ((ZMod (F.order d) × (ZMod (F.order d))ˣ) × ZMod (F.order d))).map
+      fun ((t₁, r), t₂) =>
+        (if a₀ + (t₁ • F.generator d + t₂ • h) = 0 then t₁ + (r : ZMod (F.order d)) else t₁,
+         t₂)) (y₁, y₂) =
+      if a₀ + (y₁ • F.generator d + y₂ • h) = 0 then 0
+      else ((F.order d : ℝ≥0∞) * ((F.order d - 1 : ℕ) : ℝ≥0∞))⁻¹ := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  rw [F.map_shiftBranch_eq d a₀ h, PMF.map_apply, tsum_fintype, Fintype.sum_prod_type_right]
+  set α₀ := Classical.choose (F.smul_generator_surjective d a₀)
+  set β := Classical.choose (F.smul_generator_surjective d h)
+  have h0 : a₀ + (y₁ • F.generator d + y₂ • h) = 0 ↔ y₁ + (α₀ + y₂ * β) = 0 := by
+    have : a₀ + (y₁ • F.generator d + y₂ • h) = (y₁ + (α₀ + y₂ * β)) • F.generator d := by
+      rw [← Classical.choose_spec (F.smul_generator_surjective d a₀),
+        ← Classical.choose_spec (F.smul_generator_surjective d h), smul_smul, add_smul, add_smul]
+      abel
+    rw [this, smul_eq_zero, or_iff_left (F.generator_ne_zero d)]
+  dsimp only
+  rw [Finset.sum_eq_single y₂]
+  · simp only [Prod.mk.injEq, and_true, sub_sub, eq_sub_iff_add_eq]
+    by_cases hs : y₁ + (α₀ + y₂ * β) = 0
+    · simp [h0, hs, eq_comm (a := (0 : ZMod (F.order d))), Units.ne_zero]
+    · simp [h0, hs, PMF.uniformOfFintype_apply, Fintype.card_prod, ZMod.card,
+        Nat.totient_prime (F.prime_order d), mul_comm, show ∀ v : (ZMod (F.order d))ˣ,
+          y₁ + (α₀ + y₂ * β) = v.val ↔ v = Units.mk0 _ hs from fun v => by
+            rw [Units.ext_iff, Units.val_mk0, eq_comm]]
+  · exact fun _ _ hne => Finset.sum_eq_zero fun _ _ => by simp [Ne.symm hne]
+  · exact fun h => absurd (Finset.mem_univ _) h
+
+/-- Ideal uniform distribution on blinding coins yielding non-identity blinded commitments on both
+OR branches, realized by applying `pbsShiftBlindingCoins` to uniform raw blinding coins and
+independent uniform nonzero shift units `(ra, rb)`. -/
+@[expose] noncomputable def pbsIdealNonzeroBlindingCoins (d : F.Desc) (pk z : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) : PMF (BlindingCoins (F.order d)) :=
+  (PMF.uniformOfFintype
+    (BlindingCoins (F.order d) × (ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ)).map
+    fun (bc, ra, rb) =>
+      F.pbsShiftBlindingCoins d pk z cm bc (ra : ZMod (F.order d)) (rb : ZMod (F.order d))
+
+/-- Exact point mass of `pbsIdealNonzeroBlindingCoins`: uniform with mass
+`(q ^ 2 * (q - 1) ^ 2)⁻¹` on every blinding-coin tuple giving `(a', b') ∈ (F.Carrier d \ {0})²`
+and `0` whenever `a' = 0` or `b' = 0` (zero bias toward `F.generator d` or any other element). -/
+theorem pbsIdealNonzeroBlindingCoins_apply (d : F.Desc) (pk z : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (bcStar : BlindingCoins (F.order d)) :
+    F.pbsIdealNonzeroBlindingCoins d pk z cm bcStar =
+      if (blindCommit (F.generator d) pk z cm bcStar).a ≠ 0 ∧
+          (blindCommit (F.generator d) pk z cm bcStar).b ≠ 0 then
+        ((((F.order d : ℝ≥0) ^ 2 * ((F.order d - 1 : ℕ) : ℝ≥0) ^ 2)⁻¹ : ℝ≥0))
+      else 0 := by
+  classical
+  let q := F.order d
+  let T := (ZMod q × (ZMod q)ˣ) × ZMod q
+  let fA : T → ZMod q × ZMod q := fun ((t₁, ra), t₂) =>
+    (if cm.a + (t₁ • F.generator d + t₂ • pk) = 0 then t₁ + (ra : ZMod q) else t₁, t₂)
+  let fB : T → ZMod q × ZMod q := fun ((t₃, rb), t₄) =>
+    (if cm.b + (t₃ • F.generator d + t₄ • z) = 0 then t₃ + (rb : ZMod q) else t₃, t₄)
+  let eIn : (BlindingCoins q × (ZMod q)ˣ × (ZMod q)ˣ) ≃ T × T :=
+    { toFun := fun (bc, ra, rb) => (((bc.t₁, ra), bc.t₂), ((bc.t₃, rb), bc.t₄))
+      invFun := fun (((t₁, ra), t₂), ((t₃, rb), t₄)) => (⟨t₁, t₂, t₃, t₄⟩, ra, rb)
+      left_inv := fun ⟨⟨_, _, _, _⟩, _, _⟩ => rfl
+      right_inv := fun ⟨⟨⟨_, _⟩, _⟩, ⟨⟨_, _⟩, _⟩⟩ => rfl }
+  let eOut : (ZMod q × ZMod q) × (ZMod q × ZMod q) ≃ BlindingCoins q :=
+    { toFun := fun ((t₁, t₂), (t₃, t₄)) => ⟨t₁, t₂, t₃, t₄⟩
+      invFun := fun bc => ((bc.t₁, bc.t₂), (bc.t₃, bc.t₄))
+      left_inv := fun ⟨⟨_, _⟩, ⟨_, _⟩⟩ => rfl
+      right_inv := fun ⟨_, _, _, _⟩ => rfl }
+  have hlaw : F.pbsIdealNonzeroBlindingCoins d pk z cm =
+      (((PMF.uniformOfFintype T).map fA).bind fun a =>
+        ((PMF.uniformOfFintype T).map fB).map fun b => (a, b)).map eOut := by
+    simp only [pbsIdealNonzeroBlindingCoins, PMF.map_bind, PMF.bind_map, PMF.map_comp,
+      Function.comp_def]
+    relabel_uniform eIn with p
+    simp [eIn, eOut, fA, fB, pbsShiftBlindingCoins]
+  rw [hlaw, PMF.map_equiv_apply, PMF.bind_map_prodMk_apply]
+  have hA := F.map_shiftBranch_apply d cm.a pk bcStar.t₁ bcStar.t₂
+  have hB := F.map_shiftBranch_apply d cm.b z bcStar.t₃ bcStar.t₄
+  change ((PMF.uniformOfFintype T).map fA) (bcStar.t₁, bcStar.t₂) *
+      ((PMF.uniformOfFintype T).map fB) (bcStar.t₃, bcStar.t₄) = _
+  rw [hA, hB]
+  have hq0 : (q : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
+  have hqm0 : ((q - 1 : ℕ) : ℝ≥0) ≠ 0 :=
+    Nat.cast_ne_zero.mpr (Nat.sub_pos_of_lt (F.prime_order d).one_lt).ne'
+  simp only [blindCommit, add_assoc]
+  by_cases ha : cm.a + (bcStar.t₁ • F.generator d + bcStar.t₂ • pk) = 0
+  · simp [ha]
+  · by_cases hb : cm.b + (bcStar.t₃ • F.generator d + bcStar.t₄ • z) = 0
+    · simp [ha, hb]
+    · simp only [ha, hb, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
+      rw [← ENNReal.coe_natCast q, ← ENNReal.coe_natCast (q - 1), ← ENNReal.coe_mul,
+        ← ENNReal.coe_inv (mul_ne_zero hq0 hqm0), ← ENNReal.coe_mul]
+      refine congrArg ((↑) : ℝ≥0 → ℝ≥0∞) ?_
+      rw [← mul_inv]
+      congr 1
+      ring
+
+/-- The blinded real-branch commitment induced by `pbsIdealNonzeroBlindingCoins` is exactly uniform
+over `F.Carrier d \ {0}`: every non-identity element (including `F.generator d`) has exact
+probability `(F.order d - 1)⁻¹`, and `0` has probability `0`. -/
+theorem map_blindCommit_a_pbsIdealNonzeroBlindingCoins_apply (d : F.Desc) (pk z : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (target : F.Carrier d) :
+    ((F.pbsIdealNonzeroBlindingCoins d pk z cm).map fun bc =>
+      (blindCommit (F.generator d) pk z cm bc).a) target =
+      if target = 0 then 0 else ((((F.order d - 1 : ℕ) : ℝ≥0)⁻¹ : ℝ≥0)) := by
+  classical
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  let q := F.order d
+  rw [PMF.map_apply, tsum_fintype]
+  by_cases ht : target = 0
+  · subst ht
+    simp only [↓reduceIte]
+    exact Finset.sum_eq_zero fun bc _ => by
+      by_cases h : (blindCommit (F.generator d) pk z cm bc).a = 0
+      · simp [h.symm, F.pbsIdealNonzeroBlindingCoins_apply]
+      · simp [Ne.symm h]
+  · simp only [ht, ↓reduceIte]
+    let e : BlindingCoins q ≃ (ZMod q × ZMod q) × (ZMod q × ZMod q) :=
+      ⟨fun bc => ((bc.t₂, bc.t₁), (bc.t₄, bc.t₃)), fun ((t₂, t₁), (t₄, t₃)) => ⟨t₁, t₂, t₃, t₄⟩,
+        fun ⟨_, _, _, _⟩ => rfl, fun ⟨⟨_, _⟩, ⟨_, _⟩⟩ => rfl⟩
+    let w : ℝ≥0∞ := ((((q : ℝ≥0) ^ 2 * ((q - 1 : ℕ) : ℝ≥0) ^ 2)⁻¹ : ℝ≥0))
+    let fA (t₂ t₁ : ZMod q) : ℝ≥0∞ := if cm.a + t₁ • F.generator d + t₂ • pk = target then 1 else 0
+    let fB (t₄ t₃ : ZMod q) : ℝ≥0∞ := if cm.b + t₃ • F.generator d + t₄ • z ≠ 0 then 1 else 0
+    rw [Fintype.sum_equiv e _ (fun p => fA p.1.1 p.1.2 * (fB p.2.1 p.2.2 * w)) (fun bc => by
+        rw [F.pbsIdealNonzeroBlindingCoins_apply, eq_comm (a := target)]
+        dsimp only [e, Equiv.coe_fn_mk, blindCommit, fA, fB]
+        by_cases ha : cm.a + bc.t₁ • F.generator d + bc.t₂ • pk = target
+        · by_cases hb : cm.b + bc.t₃ • F.generator d + bc.t₄ • z = 0
+          · simp only [ha, hb, ne_eq, not_true_eq_false, and_false, ↓reduceIte, ENNReal.coe_zero,
+              zero_mul, mul_zero]
+          · simp only [ha, hb, ht, ne_eq, not_false_eq_true, and_self, ↓reduceIte, one_mul, w, q]
+        · simp only [ha, ↓reduceIte, zero_mul])]
+    rw [show (∑ p : (ZMod q × ZMod q) × (ZMod q × ZMod q), fA p.1.1 p.1.2 * (fB p.2.1 p.2.2 * w)) =
+        (∑ t₂, ∑ t₁, fA t₂ t₁) * ((∑ t₄, ∑ t₃, fB t₄ t₃) * w) by
+      simp only [Fintype.sum_prod_type, Finset.sum_mul]
+      simp only [Finset.mul_sum]]
+    have hlin (a b : F.Carrier d) :
+        ∃ c : ZMod q, ∀ t : ZMod q, a + t • F.generator d = b ↔ t = c := by
+      obtain ⟨c, hc⟩ := F.smul_generator_surjective d (b - a)
+      refine ⟨c, fun t => ?_⟩
+      have hsub : a + t • F.generator d - b = (t - c) • F.generator d := by
+        rw [sub_smul, show c • F.generator d = b - a from hc]
+        abel
+      rw [← sub_eq_zero, hsub, smul_eq_zero, or_iff_left (F.generator_ne_zero d), sub_eq_zero]
+    have hA (t₂ : ZMod q) : ∑ t₁, fA t₂ t₁ = 1 := by
+      obtain ⟨cT, hcT⟩ := hlin (cm.a + t₂ • pk) target
+      simp [fA, add_right_comm, hcT]
+    have hB (t₄ : ZMod q) : ∑ t₃, fB t₄ t₃ = ((q - 1 : ℕ) : ℝ≥0∞) := by
+      obtain ⟨cB, hcB⟩ := hlin (cm.b + t₄ • z) 0
+      simp only [fB, add_right_comm, hcB, ne_eq, ← Finset.sum_filter, Finset.sum_const,
+        nsmul_eq_mul, mul_one, Finset.filter_ne', Finset.card_erase_of_mem (Finset.mem_univ cB),
+        Finset.card_univ, ZMod.card]
+    simp_rw [hA, hB]
+    simp only [Finset.sum_const, Finset.card_univ, ZMod.card, nsmul_eq_mul, mul_one, w]
+    have hq0 : (q : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
+    have hqm0 : ((q - 1 : ℕ) : ℝ≥0) ≠ 0 :=
+      Nat.cast_ne_zero.mpr (Nat.sub_pos_of_lt (F.prime_order d).one_lt).ne'
+    rw [← ENNReal.coe_natCast q, ← ENNReal.coe_natCast (q - 1), ← ENNReal.coe_mul,
+      ← ENNReal.coe_mul, ← ENNReal.coe_mul]
+    exact congrArg ((↑) : ℝ≥0 → ℝ≥0∞) (by
+      dsimp only [q] at hq0 hqm0 ⊢
+      field_simp)
+
+/-- The blinded info-branch commitment induced by `pbsIdealNonzeroBlindingCoins` is exactly uniform
+over `F.Carrier d \ {0}`: every non-identity element has exact probability `(F.order d - 1)⁻¹`,
+and `0` has probability `0`. -/
+theorem map_blindCommit_b_pbsIdealNonzeroBlindingCoins_apply (d : F.Desc) (pk z : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) (target : F.Carrier d) :
+    ((F.pbsIdealNonzeroBlindingCoins d pk z cm).map fun bc =>
+      (blindCommit (F.generator d) pk z cm bc).b) target =
+      if target = 0 then 0 else ((((F.order d - 1 : ℕ) : ℝ≥0)⁻¹ : ℝ≥0)) := by
+  have hswap :
+      (F.pbsIdealNonzeroBlindingCoins d pk z cm).map
+        (fun bc => (blindCommit (F.generator d) pk z cm bc).b) =
+      (F.pbsIdealNonzeroBlindingCoins d z pk ⟨cm.b, cm.a⟩).map
+        (fun bc => (blindCommit (F.generator d) z pk ⟨cm.b, cm.a⟩ bc).a) := by
+    let e : (BlindingCoins (F.order d) × (ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ) ≃
+        (BlindingCoins (F.order d) × (ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ) :=
+      { toFun := fun (bc, ra, rb) => (⟨bc.t₃, bc.t₄, bc.t₁, bc.t₂⟩, rb, ra)
+        invFun := fun (bc, rb, ra) => (⟨bc.t₃, bc.t₄, bc.t₁, bc.t₂⟩, ra, rb)
+        left_inv := fun ⟨⟨_, _, _, _⟩, _, _⟩ => rfl
+        right_inv := fun ⟨⟨_, _, _, _⟩, _, _⟩ => rfl }
+    simp only [pbsIdealNonzeroBlindingCoins, PMF.map_comp]
+    relabel_uniform e
+  rw [hswap]
+  exact F.map_blindCommit_a_pbsIdealNonzeroBlindingCoins_apply d z pk ⟨cm.b, cm.a⟩ target
 
 /-- Word-level blinded challenge `((eps - t₂ - t₄) mod q).bits`. -/
 @[expose] def pbsBlindChallengeWord (d : F.Desc) (eps : List Bool)
@@ -617,84 +1048,6 @@ theorem pbsSecretKeyValid_eq_true_iff (d : F.Desc) (sk : List Bool) :
     ComputableInPolyTime (fun p => F.pbsSecretKeyValid (d p) (sk p)) encIn encBool := by
   realize_ppt [pbsSecretKeyValid]
 
-/-- Word-level signature verification enforcing non-identity reconstructed real-branch commitment
-`!(F.add (d, F.smul (d, ofBits sig.rho, g), F.smul (d, ofBits sig.omega, pk)) == F.encode d 0)`,
-canonical `< F.order d` binary encodings on all four signature scalars (`pbsSigCanonical`), and
-`(omega + delta) = eps (mod q)` for the digest `eps`. -/
-@[expose] def pbsVerifyWord (d : F.Desc) (pk : List Bool) (sig : PbsSignatureWord)
-    (eps : List Bool) : Bool :=
-  let a := F.add (d, F.smul (d, ofBits sig.rho, F.encode d (F.generator d)),
-    F.smul (d, ofBits sig.omega, pk))
-  !(a == F.encode d 0) &&
-    F.pbsSigCanonical d sig &&
-    ((ofBits sig.omega + ofBits sig.delta) % F.order d == ofBits eps % F.order d)
-
-/-- `pbsVerifyWord` holds iff the reconstructed real-branch commitment is non-identity, `sig`
-satisfies `pbsSigCanonical`, and `omega + delta = eps` in `ZMod (F.order d)`. -/
-theorem pbsVerifyWord_eq_true_iff (d : F.Desc) (pk : List Bool) (sig : PbsSignatureWord)
-    (eps : List Bool) :
-    F.pbsVerifyWord d pk sig eps = true ↔
-      F.add (d, F.smul (d, ofBits sig.rho, F.encode d (F.generator d)),
-          F.smul (d, ofBits sig.omega, pk)) ≠ F.encode d 0 ∧
-        F.pbsSigCanonical d sig = true ∧
-        (F.decodePbsSignature d sig).omega + (F.decodePbsSignature d sig).delta =
-          (ofBits eps : ZMod (F.order d)) := by
-  simp only [pbsVerifyWord, Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne,
-    decodePbsSignature, beq_iff_eq, ← ZMod.natCast_eq_natCast_iff' (c := F.order d),
-    Nat.cast_add, and_assoc]
-
-/-- Composition polynomial-time certificate for `pbsVerifyWord`. -/
-@[fun_prop] theorem computableInPolyTime_pbsVerifyWord {α : Type} {encIn : α ↪ List Bool}
-    {d : α → F.Desc} {pk : α → List Bool} {sig : α → PbsSignatureWord} {eps : α → List Bool}
-    (hd : ComputableInPolyTime d encIn F.encDesc)
-    (hpk : ComputableInPolyTime pk encIn encBits)
-    (hsig : ComputableInPolyTime sig encIn encPbsSignatureWord)
-    (heps : ComputableInPolyTime eps encIn encBits) :
-    ComputableInPolyTime (fun p => F.pbsVerifyWord (d p) (pk p) (sig p) (eps p))
-      encIn encBool := by
-  realize_ppt [pbsVerifyWord]
-
-/-! ### Deterministic completeness -/
-
-/-- Full 4-move word-level completeness: for valid `sk`, canonical `u, zv`, coins `sc, bc` with
-nonzero blinded real-branch commitment, and any digest word `eps`, unblinding recovers `blindCommit`
-and passes `pbsVerifyWord`. -/
-theorem pbsVerifyWord_unblind_honest (d : F.Desc) (sk : List Bool) (u zv : F.Carrier d)
-    (hsk : (ofBits sk : ZMod (F.order d)) • F.generator d = u) (sc : PbsSignerCoinsWord)
-    (bc : PbsBlindingCoinsWord) (eps : List Bool)
-    (ha : (blindCommit (F.generator d) u zv
-      (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc))
-      (F.decodePbsBlindingCoins d bc)).a ≠ 0) :
-    let cm := F.pbsSignerCommitWord d (F.encode d zv) sc
-    let cm' := F.pbsBlindCommitWord d (F.encode d u) (F.encode d zv) cm bc
-    let e := F.pbsBlindChallengeWord d eps bc
-    let resp := F.pbsSignerRespondWord d sk e sc
-    let sig := F.pbsUnblindWord d resp bc
-    F.pbsReconCommitWord d (F.encode d u) (F.encode d zv) sig = cm' ∧
-      F.pbsVerifyWord d (F.encode d u) sig eps = true := by
-  subst hsk
-  have hrecEq : reconCommit (F.generator d) ((ofBits sk : ZMod (F.order d)) • F.generator d) zv
-      (unblind (signerRespond (ofBits sk : ZMod (F.order d)) (F.decodePbsSignerCoins d sc)
-        ((ofBits eps : ZMod (F.order d)) - ofBits bc.t₂ - ofBits bc.t₄))
-        (F.decodePbsBlindingCoins d bc)) =
-      blindCommit (F.generator d) ((ofBits sk : ZMod (F.order d)) • F.generator d) zv
-        (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc))
-        (F.decodePbsBlindingCoins d bc) := by
-    ext <;> simp only [reconCommit, unblind, blindCommit, signerRespond, signerCommit] <;> module
-  have haEq := congrArg CommitPair.a hrecEq
-  simp only [reconCommit] at haEq
-  refine ⟨by
-    simp only [pbsSignerCommitWord_encode, pbsBlindCommitWord_encode, pbsUnblindWord_eq,
-      pbsReconCommitWord_encode, decodePbsSignature_toWord,
-      decodePbsSignerResp_pbsSignerRespondWord, pbsBlindChallengeWord_cast, hrecEq], ?_⟩
-  rw [pbsVerifyWord_eq_true_iff]
-  simp only [pbsUnblindWord_eq, pbsSigCanonical_toWord, decodePbsSignature_toWord,
-    decodePbsSignerResp_pbsSignerRespondWord, pbsBlindChallengeWord_cast, true_and]
-  refine ⟨?_, by simp only [unblind, signerRespond, decodePbsBlindingCoins]; ring⟩
-  simpa only [toPbsSignatureWord, encScalar, Function.Embedding.coeFn_mk, encNat_apply,
-    ofBits_bits, ZMod.natCast_zmod_val, F.smul_encode, F.add_encode, haEq] using
-    (F.encode_injective d).ne ha
-
 /-! ### Fair-coin samplers and native ROM execution -/
 
 /-- Fair-coin sampler of `PbsSignerCoinsWord`: draws nonzero commitment nonce
@@ -794,6 +1147,85 @@ theorem closeTo_pbsSampleBlindingCoins (n : ℕ) (d : F.Desc) :
       Function.Embedding.coeFn_mk, encNat_apply, ZMod.val_natCast, ← PMF.bind_pure_comp]
   · exact_mod_cast (by ring : (4 / 2 ^ n : ℝ≥0) = 1 / 2 ^ n + (1 / 2 ^ n + (1 / 2 ^ n + 1 / 2 ^ n)))
 
+/-- Input record `(secParam, desc, pk, tag, cm)` of `pbsSampleNonzeroBlindingCoins`. -/
+@[ext] structure PbsBlindingInput (F : PrimeOrderGroupFamily) where
+  /-- Security parameter. -/
+  secParam : ℕ
+  /-- Group description. -/
+  desc : F.Desc
+  /-- Signer public key word. -/
+  pk : List Bool
+  /-- Shared public info tag word. -/
+  tag : List Bool
+  /-- Signer commitment pair word. -/
+  cm : PbsCommitPairWord
+
+/-- Encoding of `PbsBlindingInput F`. -/
+enc_structure encPbsBlindingInput (F : PrimeOrderGroupFamily) : PbsBlindingInput F where
+  secParam : encUnary, desc : (F.encDesc), pk : encBits, tag : encBits, cm : encPbsCommitPairWord
+
+/-- Fair-coin strict-PPT sampler of non-identity blinding coins (`4` `sampleExp` draws plus `2`
+`sampleNonzeroExp` shift draws), applying `pbsShiftBlindingCoinsWord` to ensure non-identity
+blinded commitments on both OR branches without bias. -/
+@[expose] noncomputable def pbsSampleNonzeroBlindingCoins (n : ℕ) (d : F.Desc)
+    (pk z : List Bool) (cm : PbsCommitPairWord) : ProbComp PbsBlindingCoinsWord := do
+  let bc ← F.pbsSampleBlindingCoins n d
+  let ra ← F.sampleNonzeroExp n d
+  let rb ← F.sampleNonzeroExp n d
+  return F.pbsShiftBlindingCoinsWord d pk z cm bc (ra % F.order d).bits (rb % F.order d).bits
+
+/-- `pbsSampleNonzeroBlindingCoins` is uniform strict PPT. -/
+theorem isPPTOn_pbsSampleNonzeroBlindingCoins :
+    IsPPTOn (encPbsBlindingInput F) encPbsBlindingCoinsWord
+      (fun p => F.pbsSampleNonzeroBlindingCoins p.secParam p.desc p.pk p.tag p.cm) := by
+  have hs := F.isPPTOn_pbsSampleBlindingCoins
+  have hn := F.isPPTOn_sampleNonzeroExp
+    (n := fun p : PbsBlindingInput F => p.secParam)
+    (d := fun p : PbsBlindingInput F => p.desc) (by fun_prop) (by fun_prop)
+  realize_ppt [pbsSampleNonzeroBlindingCoins]
+
+/-- Every `bc` in `(ProbComp.eval (F.pbsSampleNonzeroBlindingCoins n d (F.encode d u)
+(F.encode d zv) (F.toPbsCommitPairWord d cm))).support` yields non-identity blinded commitments on
+both OR branches. -/
+theorem blindCommit_ne_zero_of_mem_pbsSampleNonzeroBlindingCoins (n : ℕ) (d : F.Desc)
+    (u zv : F.Carrier d) (cm : CommitPair (F.Carrier d)) {bc : PbsBlindingCoinsWord}
+    (hbc : bc ∈ (ProbComp.eval (F.pbsSampleNonzeroBlindingCoins n d (F.encode d u)
+      (F.encode d zv) (F.toPbsCommitPairWord d cm))).support) :
+    (blindCommit (F.generator d) u zv cm (F.decodePbsBlindingCoins d bc)).a ≠ 0 ∧
+      (blindCommit (F.generator d) u zv cm (F.decodePbsBlindingCoins d bc)).b ≠ 0 := by
+  supp_cases hbc [pbsSampleNonzeroBlindingCoins] with ⟨bcRaw, -, ra, hra, rb, hrb, rfl⟩
+  rw [F.decodePbsBlindingCoins_pbsShiftBlindingCoinsWord]
+  have hra0 : (ofBits (ra % F.order d).bits : ZMod (F.order d)) ≠ 0 := by
+    simpa only [ofBits_bits, ZMod.natCast_mod] using
+      F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hra
+  have hrb0 : (ofBits (rb % F.order d).bits : ZMod (F.order d)) ≠ 0 := by
+    simpa only [ofBits_bits, ZMod.natCast_mod] using
+      F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hrb
+  exact ⟨F.blindCommit_a_pbsShiftBlindingCoins_ne_zero d u zv cm _ hra0 _,
+    F.blindCommit_b_pbsShiftBlindingCoins_ne_zero d u zv cm _ _ hrb0⟩
+
+/-- `pbsSampleNonzeroBlindingCoins` is within `6 / 2 ^ n` of `pbsIdealNonzeroBlindingCoins`
+encoded via `toPbsBlindingCoinsWord`. -/
+theorem closeTo_pbsSampleNonzeroBlindingCoins (n : ℕ) (d : F.Desc) (u zv : F.Carrier d)
+    (cm : CommitPair (F.Carrier d)) :
+    CloseTo ((F.pbsIdealNonzeroBlindingCoins d u zv cm).map (F.toPbsBlindingCoinsWord d))
+      (ProbComp.eval (F.pbsSampleNonzeroBlindingCoins n d (F.encode d u) (F.encode d zv)
+        (F.toPbsCommitPairWord d cm)))
+      (6 / 2 ^ n : ℝ≥0) := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  have hbc := F.closeTo_pbsSampleBlindingCoins n d
+  have hu := (F.closeTo_sampleNonzeroExp_units n d).symm
+  convert hbc.bind fun bcW _ => hu.bind fun ra _ => hu.map fun rb =>
+      F.pbsShiftBlindingCoinsWord d (F.encode d u) (F.encode d zv) (F.toPbsCommitPairWord d cm)
+        bcW (F.encScalar d ra) (F.encScalar d rb) using 1
+  · simp only [pbsIdealNonzeroBlindingCoins, pbsIdealBlindingCoins, pmf_norm,
+      Function.comp_def, ← PMF.bind_pure_comp, F.pbsShiftBlindingCoinsWord_toWord]
+    relabel_uniform (Equiv.refl (BlindingCoins (F.order d) × (ZMod (F.order d))ˣ ×
+      (ZMod (F.order d))ˣ))
+  · simp only [pbsSampleNonzeroBlindingCoins, pmf_norm, encScalar, Function.Embedding.coeFn_mk,
+      encNat_apply, ZMod.val_natCast, ← PMF.bind_pure_comp]
+  · exact_mod_cast (by ring : (6 / 2 ^ n : ℝ≥0) = 4 / 2 ^ n + (1 / 2 ^ n + 1 / 2 ^ n))
+
 /-- Static-info key generation: draw independent nonzero secret and public-tag exponents
 `sk ← F.sampleNonzeroExp n d` and `α ← F.sampleNonzeroExp n d`, set
 `pk := F.smul (d, sk, F.encode d (F.generator d))` and
@@ -858,7 +1290,7 @@ private theorem closeTo_pbsStaticInfoKeyGen (n : ℕ) (d : F.Desc) :
 /-! ### Static-info word-ROM and native-ROM schemes -/
 
 /-- Witness-indistinguishable Schnorr-OR Sigma protocol for Abe-Okamoto static-info signatures
-with non-identity real-branch commitments (`t.2.a ≠ 0`). -/
+with non-identity commitments on both OR branches (`t.2.a ≠ 0` and `t.2.b ≠ 0`). -/
 @[expose] noncomputable def pbsWordSigma (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d) :
     SigmaProtocol (ZMod (F.order d) ⊕ ZMod (F.order d)) (F.Carrier d × F.Carrier d)
       (F.Carrier d × CommitPair (F.Carrier d)) (BitString m) PbsSignatureWord where
@@ -866,15 +1298,18 @@ with non-identity real-branch commitments (`t.2.a ≠ 0`). -/
   commit w y :=
     have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
     (PMF.uniformOfFintype
-      ((ZMod (F.order d))ˣ × ZMod (F.order d) × ZMod (F.order d))).map
-      fun (u, s, d') =>
+      ((ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ × ZMod (F.order d))).map
+      fun (u, v, d') =>
         match w with
         | .inl _ =>
-          let sc : SignerCoins (F.order d) := ⟨(u : ZMod (F.order d)), s, d'⟩
+          let α := Classical.choose (F.smul_generator_surjective d y.2)
+          let sc : SignerCoins (F.order d) :=
+            ⟨(u : ZMod (F.order d)), (v : ZMod (F.order d)) - d' * α, d'⟩
           ((y.2, signerCommit (F.generator d) y.2 sc), sc)
         | .inr _ =>
           let x := Classical.choose (F.smul_generator_surjective d y.1)
-          let sc : SignerCoins (F.order d) := ⟨(u : ZMod (F.order d)) - s * x, s, d'⟩
+          let sc : SignerCoins (F.order d) :=
+            ⟨(u : ZMod (F.order d)) - d' * x, d', (v : ZMod (F.order d))⟩
           ((y.2, ⟨sc.u • F.generator d + sc.s • y.1, sc.d • F.generator d⟩), sc)
   respond w _ sc eps :=
     match w with
@@ -888,7 +1323,7 @@ with non-identity real-branch commitments (`t.2.a ≠ 0`). -/
   verify y t eps sigW :=
     let sig := F.decodePbsSignature d sigW
     F.pbsSigCanonical d sigW &&
-      decide (t.1 = y.2 ∧ t.2.a ≠ 0 ∧ reconCommit (F.generator d) y.1 y.2 sig = t.2 ∧
+      decide (t.1 = y.2 ∧ t.2.a ≠ 0 ∧ t.2.b ≠ 0 ∧ reconCommit (F.generator d) y.1 y.2 sig = t.2 ∧
         sig.omega + sig.delta = F.challengeEmbedding d hm eps)
 
 /-- Witness relation `(inl x, (pk, z)) ↦ x•g = pk`, `(inr α, (pk, z)) ↦ α•g = z`. -/
@@ -906,7 +1341,7 @@ theorem pbsWordSigma_accepts_iff (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order 
     (eps : BitString m) (sigW : PbsSignatureWord) :
     (F.pbsWordSigma d hm).Accepts y t eps sigW ↔
       F.pbsSigCanonical d sigW = true ∧
-        t.1 = y.2 ∧ t.2.a ≠ 0 ∧
+        t.1 = y.2 ∧ t.2.a ≠ 0 ∧ t.2.b ≠ 0 ∧
         reconCommit (F.generator d) y.1 y.2 (F.decodePbsSignature d sigW) = t.2 ∧
         (F.decodePbsSignature d sigW).omega + (F.decodePbsSignature d sigW).delta =
           F.challengeEmbedding d hm eps := by
@@ -916,41 +1351,45 @@ theorem pbsWordSigma_accepts_iff (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order 
 theorem pbsWordSigma_complete (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d) :
     (F.pbsWordSigma d hm).Complete (F.PbsOrWitnessRel d) := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  have hshift (y : F.Carrier d) (c : ZMod (F.order d)) (hc : c • F.generator d = y)
+      (u : (ZMod (F.order d))ˣ) (d' : ZMod (F.order d)) :
+      ((u : ZMod (F.order d)) - d' * c) • F.generator d + d' • y =
+        (u : ZMod (F.order d)) • F.generator d := by
+    rw [← hc, ← mul_smul, ← add_smul, sub_add_cancel]
   intro w ⟨pk, z⟩ hw eps tr hmem
-  rcases w with x | α
-  · simp only [SigmaProtocol.transcript, pbsWordSigma, pmf_norm] at hmem
-    rcases (PMF.mem_support_map_iff _ _ _).mp hmem with ⟨⟨u, s, d'⟩, -, rfl⟩
-    dsimp only [PbsOrWitnessRel] at hw
-    subst hw
-    simp only [pbsWordSigma_accepts_iff, pbsSigCanonical_toWord, decodePbsSignature_toWord,
+  rcases w with x | α <;>
+    (simp only [SigmaProtocol.transcript, pbsWordSigma, pmf_norm] at hmem
+     rcases (PMF.mem_support_map_iff _ _ _).mp hmem with ⟨⟨u, v, d'⟩, -, rfl⟩
+     dsimp only [PbsOrWitnessRel] at hw
+     subst hw)
+  · simp only [pbsWordSigma_accepts_iff, pbsSigCanonical_toWord, decodePbsSignature_toWord,
       reconCommit, signerRespond, signerCommit, CommitPair.mk.injEq, sub_add_cancel, true_and,
       and_true]
     exact ⟨smul_ne_zero u.ne_zero (F.generator_ne_zero d),
+      hshift z _ (Classical.choose_spec (F.smul_generator_surjective d z)) v d' ▸
+        smul_ne_zero v.ne_zero (F.generator_ne_zero d),
       by rw [← mul_smul, ← add_smul, sub_add_cancel]⟩
-  · simp only [SigmaProtocol.transcript, pbsWordSigma, pmf_norm] at hmem
-    rcases (PMF.mem_support_map_iff _ _ _).mp hmem with ⟨⟨u, s, d'⟩, -, rfl⟩
-    dsimp only [PbsOrWitnessRel] at hw
-    subst hw
-    set x := Classical.choose (F.smul_generator_surjective d pk)
-    have hx : x • F.generator d = pk := Classical.choose_spec (F.smul_generator_surjective d pk)
-    have hua : ((u : ZMod (F.order d)) - s * x) • F.generator d + s • pk =
-        (u : ZMod (F.order d)) • F.generator d := by
-      rw [← hx, ← mul_smul, ← add_smul, sub_add_cancel]
-    simp only [pbsWordSigma_accepts_iff, pbsSigCanonical_toWord, decodePbsSignature_toWord,
-      reconCommit, CommitPair.mk.injEq, hua, add_sub_cancel, true_and, and_true]
+  · simp only [pbsWordSigma_accepts_iff, pbsSigCanonical_toWord, decodePbsSignature_toWord,
+      reconCommit, CommitPair.mk.injEq,
+      hshift pk _ (Classical.choose_spec (F.smul_generator_surjective d pk)) u d',
+      add_sub_cancel, true_and, and_true]
     exact ⟨smul_ne_zero u.ne_zero (F.generator_ne_zero d),
+      smul_ne_zero v.ne_zero (F.generator_ne_zero d),
       by rw [← mul_smul, ← add_smul, sub_add_cancel]⟩
 
-/-- Witness-free OR simulator for `pbsWordSigma` preserving non-identity `a`-commitments. -/
+/-- Witness-free OR simulator for `pbsWordSigma` preserving non-identity commitments on both OR
+branches (`recon.a ≠ 0` and `recon.b ≠ 0`). -/
 @[expose] noncomputable def pbsWordSimulate (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d)
     (y : F.Carrier d × F.Carrier d) (eps : BitString m) :
     PMF ((F.Carrier d × CommitPair (F.Carrier d)) × PbsSignatureWord) :=
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   let x := Classical.choose (F.smul_generator_surjective d y.1)
-  (PMF.uniformOfFintype ((ZMod (F.order d))ˣ × ZMod (F.order d) × ZMod (F.order d))).map
-    fun (u, omega, sigma) =>
+  let α := Classical.choose (F.smul_generator_surjective d y.2)
+  (PMF.uniformOfFintype ((ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ × ZMod (F.order d))).map
+    fun (u, v, omega) =>
       let rho := (u : ZMod (F.order d)) - omega * x
       let delta := F.challengeEmbedding d hm eps - omega
+      let sigma := (v : ZMod (F.order d)) - delta * α
       let sig : Protocols.PartiallyBlindSig.Signature (F.order d) := ⟨rho, omega, sigma, delta⟩
       ((y.2, reconCommit (F.generator d) y.1 y.2 sig), F.toPbsSignatureWord d sig)
 
@@ -959,20 +1398,27 @@ theorem pbsWordSigma_specialHVZK (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order 
     (F.pbsWordSigma d hm).SpecialHVZK (F.PbsOrWitnessRel d) (F.pbsWordSimulate d hm) where
   accepts y eps tr hmem := by
     have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
-    supp_cases hmem [pbsWordSimulate] with ⟨⟨u, omega, sigma⟩, -, rfl⟩
+    supp_cases hmem [pbsWordSimulate] with ⟨⟨u, v, omega⟩, -, rfl⟩
     set x := Classical.choose (F.smul_generator_surjective d y.1)
     have hx : x • F.generator d = y.1 := Classical.choose_spec (F.smul_generator_surjective d y.1)
+    set α := Classical.choose (F.smul_generator_surjective d y.2)
+    have hα : α • F.generator d = y.2 := Classical.choose_spec (F.smul_generator_surjective d y.2)
     have hua : ((u : ZMod (F.order d)) - omega * x) • F.generator d + omega • y.1 =
         (u : ZMod (F.order d)) • F.generator d := by
       rw [← hx, ← mul_smul, ← add_smul, sub_add_cancel]
+    have hvb : ((v : ZMod (F.order d)) - (F.challengeEmbedding d hm eps - omega) * α) •
+        F.generator d + (F.challengeEmbedding d hm eps - omega) • y.2 =
+        (v : ZMod (F.order d)) • F.generator d := by
+      rw [← hα, ← mul_smul, ← add_smul, sub_add_cancel]
     simp only [pbsWordSigma_accepts_iff, pbsSigCanonical_toWord, decodePbsSignature_toWord,
-      reconCommit, hua, add_sub_cancel, true_and, and_true]
-    exact smul_ne_zero u.ne_zero (F.generator_ne_zero d)
+      reconCommit, hua, hvb, add_sub_cancel, true_and, and_true]
+    exact ⟨smul_ne_zero u.ne_zero (F.generator_ne_zero d),
+      smul_ne_zero v.ne_zero (F.generator_ne_zero d)⟩
   transcript_eq w y hw eps := by
     have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
     rcases y with ⟨pk, z⟩
     set c₀ := F.challengeEmbedding d hm eps
-    let T := (ZMod (F.order d))ˣ × ZMod (F.order d) × ZMod (F.order d)
+    let T := (ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ × ZMod (F.order d)
     simp only [SigmaProtocol.transcript, pbsWordSimulate, pbsWordSigma]
     symm
     rcases w with x | α
@@ -980,21 +1426,22 @@ theorem pbsWordSigma_specialHVZK (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order 
       have hxEq : Classical.choose (F.smul_generator_surjective d pk) = x :=
         F.smul_generator_injective d
           ((Classical.choose_spec (F.smul_generator_surjective d pk)).trans hw.symm)
-      relabel_uniform (⟨fun (u, s, d') => (u, c₀ - d', s),
-        fun (u, c, s) => (u, s, c₀ - c), fun ⟨_, _, _⟩ => by simp only [sub_sub_cancel],
+      relabel_uniform (⟨fun (u, v, d') => (u, v, c₀ - d'),
+        fun (u, v, c) => (u, v, c₀ - c), fun ⟨_, _, _⟩ => by simp only [sub_sub_cancel],
         fun ⟨_, _, _⟩ => by simp only [sub_sub_cancel]⟩ : T ≃ T) with abc
-      rcases abc with ⟨u, s, d'⟩
+      rcases abc with ⟨u, v, d'⟩
       simp only [Equiv.coe_fn_mk, Prod.mk.injEq, CommitPair.mk.injEq,
         signerCommit, reconCommit, signerRespond, c₀, hxEq, sub_sub_cancel, true_and, and_true]
       subst hw
       module
-    · relabel_uniform (⟨fun (u, c, v) => (u, c, v - (c₀ - c) * α),
-        fun (u, c, s) => (u, c, s + (c₀ - c) * α), fun ⟨_, _, _⟩ => by simp only [sub_add_cancel],
-        fun ⟨_, _, _⟩ => by simp only [add_sub_cancel_right]⟩ : T ≃ T) with abc
-      rcases abc with ⟨u, c, v⟩
-      dsimp only [PbsOrWitnessRel] at hw
-      simp only [Equiv.coe_fn_mk, Prod.mk.injEq, CommitPair.mk.injEq,
-        reconCommit, c₀, true_and, and_true]
+    · dsimp only [PbsOrWitnessRel] at hw
+      have hαEq : Classical.choose (F.smul_generator_surjective d z) = α :=
+        F.smul_generator_injective d
+          ((Classical.choose_spec (F.smul_generator_surjective d z)).trans hw.symm)
+      relabel_uniform (Equiv.refl T) with abc
+      rcases abc with ⟨u, v, d'⟩
+      simp only [Equiv.refl_apply, Prod.mk.injEq, CommitPair.mk.injEq,
+        reconCommit, hαEq, true_and, and_true]
       subst hw
       module
 
@@ -1015,8 +1462,8 @@ and `inv_sub_mul_sub_smul_eq_of_smul_add_smul_eq`. -/
 theorem pbsWordSigma_specialSoundness (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d) :
     (F.pbsWordSigma d hm).SpecialSoundness (F.PbsOrWitnessRel d) (F.pbsWordExtract d hm) := by
   intro ⟨pk, z⟩ ⟨z', cm'⟩ eps₁ sigW₁ eps₂ sigW₂ hne hv₁ hv₂
-  obtain ⟨-, rfl, -, hrec₁, hchal₁⟩ := (F.pbsWordSigma_accepts_iff d hm _ _ _ _).mp hv₁
-  obtain ⟨-, -, -, hrec₂, hchal₂⟩ := (F.pbsWordSigma_accepts_iff d hm _ _ _ _).mp hv₂
+  obtain ⟨-, rfl, -, -, hrec₁, hchal₁⟩ := (F.pbsWordSigma_accepts_iff d hm _ _ _ _).mp hv₁
+  obtain ⟨-, -, -, -, hrec₂, hchal₂⟩ := (F.pbsWordSigma_accepts_iff d hm _ _ _ _).mp hv₂
   have hrecon := hrec₁.trans hrec₂.symm
   dsimp only [pbsWordExtract]
   split_ifs with hω
@@ -1025,55 +1472,57 @@ theorem pbsWordSigma_specialSoundness (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.o
       (hchal₁ ▸ hchal₂ ▸ (F.challengeEmbedding d hm).injective.ne hne)).elim
       (fun h => absurd h.1 hω) And.right
 
-/-- Unpredictable commitments for `pbsWordSigma`: `≤ 1 / F.order d` via the `b`-commitment. -/
+/-- Unpredictable commitments for `pbsWordSigma`: `≤ (F.order d - 1)⁻¹` via the `a`-commitment. -/
 theorem pbsWordSigma_commit_map_fst_le (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d)
     (w : ZMod (F.order d) ⊕ ZMod (F.order d)) (y : F.Carrier d × F.Carrier d)
     (t : F.Carrier d × CommitPair (F.Carrier d)) :
-    ((F.pbsWordSigma d hm).commit w y).map Prod.fst t ≤ (F.order d : ℝ≥0∞)⁻¹ := by
+    ((F.pbsWordSigma d hm).commit w y).map Prod.fst t ≤ ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   classical
-  have hsmul (c g : F.Carrier d) :
-      ((PMF.uniformOfFintype (ZMod (F.order d))).map (fun s => s • F.generator d + c)) g ≤
-        (F.order d : ℝ≥0∞)⁻¹ := by
+  have hsmul (g : F.Carrier d) :
+      ((PMF.uniformOfFintype (ZMod (F.order d))ˣ).map
+        (fun u : (ZMod (F.order d))ˣ => (u : ZMod (F.order d)) • F.generator d)) g ≤
+        ((F.order d - 1 : ℕ) : ℝ≥0∞)⁻¹ := by
     rw [PMF.map_apply]
-    rcases em (∃ a : ZMod (F.order d), a • F.generator d + c = g) with ⟨a, rfl⟩ | hg
+    rcases em (∃ a : (ZMod (F.order d))ˣ, (a : ZMod (F.order d)) • F.generator d = g)
+      with ⟨a, rfl⟩ | hg
     · rw [tsum_eq_single a]
-      · simp only [↓reduceIte, PMF.uniformOfFintype_apply, ZMod.card, le_rfl]
+      · simp only [↓reduceIte, PMF.uniformOfFintype_apply, ZMod.card_units, le_rfl]
       · intro b hb
-        simp only [add_left_inj, (F.smul_generator_injective d).eq_iff, hb.symm, ↓reduceIte]
-    · simp only [show ∀ a : ZMod (F.order d), g ≠ a • F.generator d + c from
+        simp only [(F.smul_generator_injective d).eq_iff, Units.val_inj, hb.symm, ↓reduceIte]
+    · simp only [show ∀ a : (ZMod (F.order d))ˣ, g ≠ (a : ZMod (F.order d)) • F.generator d from
         fun a h => hg ⟨a, h.symm⟩, ↓reduceIte, tsum_zero, zero_le]
-  rcases w with _ | _
-  · refine (PMF.le_map_apply _ (fun p => p.2.b) t).trans ?_
-    have hproj :
-        (((F.pbsWordSigma d hm).commit (.inl ‹_›) y).map Prod.fst).map (fun p => p.2.b) =
-          (PMF.uniformOfFintype (ZMod (F.order d))).bind fun d' =>
-            (PMF.uniformOfFintype (ZMod (F.order d))).map fun s =>
-              s • F.generator d + d' • y.2 := by
-      simp only [pbsWordSigma, signerCommit, PMF.map_comp, Function.comp_def]
-      calc
-        _ = ((PMF.uniformOfFintype
-              ((ZMod (F.order d))ˣ × ZMod (F.order d) × ZMod (F.order d))).map Prod.snd).map
-              (fun (s, d') => s • F.generator d + d' • y.2) := by
-            rw [PMF.map_comp]
-            rfl
-        _ = (PMF.uniformOfFintype (ZMod (F.order d) × ZMod (F.order d))).map
-              (fun (s, d') => s • F.generator d + d' • y.2) := by
-            rw [PMF.uniformOfFintype_prod_map_snd]
-        _ = _ := by
-            relabel_uniform (Equiv.prodComm (ZMod (F.order d)) (ZMod (F.order d)))
-    rw [hproj]
-    exact PMF.bind_apply_le_on_support _ fun d' _ => hsmul (d' • y.2) t.2.b
-  · refine (PMF.le_map_apply _ (fun p => p.2.b) t).trans ?_
-    have hproj :
-        (((F.pbsWordSigma d hm).commit (.inr ‹_›) y).map Prod.fst).map (fun p => p.2.b) =
-          (PMF.uniformOfFintype (ZMod (F.order d))).map (fun d' => d' • F.generator d + 0) := by
-      simpa only [pbsWordSigma, add_zero, PMF.map_comp, Function.comp_def] using
-        (PMF.map_comp (f := Prod.snd ∘ Prod.snd) (g := (· • F.generator d))
+  refine (PMF.le_map_apply _ (fun p => p.2.a) t).trans ?_
+  have hproj :
+      (((F.pbsWordSigma d hm).commit w y).map Prod.fst).map (fun p => p.2.a) =
+        (PMF.uniformOfFintype (ZMod (F.order d))ˣ).map
+          (fun u : (ZMod (F.order d))ˣ => (u : ZMod (F.order d)) • F.generator d) := by
+    cases w with
+    | inl _ =>
+      simpa only [pbsWordSigma, signerCommit, PMF.map_comp, Function.comp_def] using
+        (PMF.map_comp (f := Prod.fst) (g := fun u : (ZMod (F.order d))ˣ =>
+            (u : ZMod (F.order d)) • F.generator d)
           (PMF.uniformOfFintype
-            ((ZMod (F.order d))ˣ × ZMod (F.order d) × ZMod (F.order d)))).symm.trans
-          (by simp only [← PMF.map_comp, PMF.uniformOfFintype_prod_map_snd])
-    exact hproj ▸ hsmul 0 t.2.b
+            ((ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ × ZMod (F.order d)))).symm.trans
+          (by rw [PMF.uniformOfFintype_prod_map_fst])
+    | inr _ =>
+      have hx : Classical.choose (F.smul_generator_surjective d y.1) • F.generator d = y.1 :=
+        Classical.choose_spec (F.smul_generator_surjective d y.1)
+      have hfn : (fun p : (ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ × ZMod (F.order d) =>
+          ((p.1 : ZMod (F.order d)) - p.2.2 * Classical.choose (F.smul_generator_surjective d y.1))
+            • F.generator d + p.2.2 • y.1) =
+          (fun u : (ZMod (F.order d))ˣ => (u : ZMod (F.order d)) • F.generator d) ∘ Prod.fst := by
+        funext ⟨u, v, d'⟩
+        dsimp only [Function.comp_def]
+        rw [sub_smul, mul_smul, hx, sub_add_cancel]
+      rw [pbsWordSigma]
+      dsimp only
+      rw [PMF.map_comp, PMF.map_comp]
+      change PMF.map (fun p : (ZMod (F.order d))ˣ × (ZMod (F.order d))ˣ × ZMod (F.order d) =>
+        ((p.1 : ZMod (F.order d)) - p.2.2 * Classical.choose (F.smul_generator_surjective d y.1)) •
+          F.generator d + p.2.2 • y.1) _ = _
+      rw [hfn, ← PMF.map_comp, PMF.uniformOfFintype_prod_map_fst]
+  exact hproj ▸ hsmul t.2.a
 
 /-- Injective ROM hash embedding mapping `(msg, (z, cm'))` to `encPbsHashInput (cm', z, msg)`. -/
 @[expose] def pbsHashPointEmbedding (d : F.Desc) :
@@ -1232,10 +1681,102 @@ theorem pbsKeyValid_eq_true_iff (d : F.Desc) (pk z : List Bool) :
     ComputableInPolyTime (fun p => F.pbsKeyValid (d p) (pk p) (z p)) encIn encBool := by
   realize_ppt [pbsKeyValid]
 
+/-- Word-level signature verification enforcing canonical non-identity subgroup membership on
+`(pk, z)` (`F.pbsKeyValid d pk z`), non-identity reconstructed commitments on both OR branches
+(`!(cm.a == F.encode d 0)` and `!(cm.b == F.encode d 0)`), canonical `< F.order d` binary
+encodings on all four signature scalars (`F.pbsSigCanonical d sig`), and
+`(omega + delta) = eps (mod q)` for the digest `eps`. -/
+@[expose] def pbsVerifyWord (d : F.Desc) (pk z : List Bool) (sig : PbsSignatureWord)
+    (eps : List Bool) : Bool :=
+  let cm := F.pbsReconCommitWord d pk z sig
+  F.pbsKeyValid d pk z &&
+    !(cm.a == F.encode d 0) &&
+    !(cm.b == F.encode d 0) &&
+    F.pbsSigCanonical d sig &&
+    ((ofBits sig.omega + ofBits sig.delta) % F.order d == ofBits eps % F.order d)
+
+/-- `pbsVerifyWord` holds iff `(pk, z)` passes `pbsKeyValid`, both reconstructed commitments are
+non-identity, `sig` satisfies `pbsSigCanonical`, and `omega + delta = eps` in
+`ZMod (F.order d)`. -/
+theorem pbsVerifyWord_eq_true_iff (d : F.Desc) (pk z : List Bool) (sig : PbsSignatureWord)
+    (eps : List Bool) :
+    F.pbsVerifyWord d pk z sig eps = true ↔
+      F.pbsKeyValid d pk z = true ∧
+        (F.pbsReconCommitWord d pk z sig).a ≠ F.encode d 0 ∧
+        (F.pbsReconCommitWord d pk z sig).b ≠ F.encode d 0 ∧
+        F.pbsSigCanonical d sig = true ∧
+        (F.decodePbsSignature d sig).omega + (F.decodePbsSignature d sig).delta =
+          (ofBits eps : ZMod (F.order d)) := by
+  simp only [pbsVerifyWord, Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne,
+    decodePbsSignature, beq_iff_eq, ← ZMod.natCast_eq_natCast_iff' (c := F.order d),
+    Nat.cast_add, and_assoc]
+
+/-- Composition polynomial-time certificate for `pbsVerifyWord`. -/
+@[fun_prop] theorem computableInPolyTime_pbsVerifyWord {α : Type} {encIn : α ↪ List Bool}
+    {d : α → F.Desc} {pk z : α → List Bool} {sig : α → PbsSignatureWord} {eps : α → List Bool}
+    (hd : ComputableInPolyTime d encIn F.encDesc)
+    (hpk : ComputableInPolyTime pk encIn encBits)
+    (hz : ComputableInPolyTime z encIn encBits)
+    (hsig : ComputableInPolyTime sig encIn encPbsSignatureWord)
+    (heps : ComputableInPolyTime eps encIn encBits) :
+    ComputableInPolyTime (fun p => F.pbsVerifyWord (d p) (pk p) (z p) (sig p) (eps p))
+      encIn encBool := by
+  realize_ppt [pbsVerifyWord]
+
+/-- Full 4-move word-level completeness: for valid `sk`, nonzero canonical `u, zv`, coins `sc, bc`
+with nonzero blinded commitments on both branches, and any digest word `eps`, unblinding recovers
+`blindCommit` and passes `pbsVerifyWord`. -/
+theorem pbsVerifyWord_unblind_honest (d : F.Desc) (sk : List Bool) (u zv : F.Carrier d)
+    (hu : u ≠ 0) (hzv : zv ≠ 0)
+    (hsk : (ofBits sk : ZMod (F.order d)) • F.generator d = u) (sc : PbsSignerCoinsWord)
+    (bc : PbsBlindingCoinsWord) (eps : List Bool)
+    (ha : (blindCommit (F.generator d) u zv
+      (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc))
+      (F.decodePbsBlindingCoins d bc)).a ≠ 0)
+    (hb : (blindCommit (F.generator d) u zv
+      (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc))
+      (F.decodePbsBlindingCoins d bc)).b ≠ 0) :
+    let cm := F.pbsSignerCommitWord d (F.encode d zv) sc
+    let cm' := F.pbsBlindCommitWord d (F.encode d u) (F.encode d zv) cm bc
+    let e := F.pbsBlindChallengeWord d eps bc
+    let resp := F.pbsSignerRespondWord d sk e sc
+    let sig := F.pbsUnblindWord d resp bc
+    F.pbsReconCommitWord d (F.encode d u) (F.encode d zv) sig = cm' ∧
+      F.pbsVerifyWord d (F.encode d u) (F.encode d zv) sig eps = true := by
+  subst hsk
+  have hrecEq : reconCommit (F.generator d) ((ofBits sk : ZMod (F.order d)) • F.generator d) zv
+      (unblind (signerRespond (ofBits sk : ZMod (F.order d)) (F.decodePbsSignerCoins d sc)
+        ((ofBits eps : ZMod (F.order d)) - ofBits bc.t₂ - ofBits bc.t₄))
+        (F.decodePbsBlindingCoins d bc)) =
+      blindCommit (F.generator d) ((ofBits sk : ZMod (F.order d)) • F.generator d) zv
+        (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc))
+        (F.decodePbsBlindingCoins d bc) := by
+    ext <;> simp only [reconCommit, unblind, blindCommit, signerRespond, signerCommit] <;> module
+  have hrecWord :
+      F.pbsReconCommitWord d (F.encode d ((ofBits sk : ZMod (F.order d)) • F.generator d))
+        (F.encode d zv)
+        (F.pbsUnblindWord d (F.pbsSignerRespondWord d sk (F.pbsBlindChallengeWord d eps bc) sc)
+          bc) =
+      F.pbsBlindCommitWord d (F.encode d ((ofBits sk : ZMod (F.order d)) • F.generator d))
+        (F.encode d zv) (F.pbsSignerCommitWord d (F.encode d zv) sc) bc := by
+    simp only [pbsSignerCommitWord_encode, pbsBlindCommitWord_encode, pbsUnblindWord_eq,
+      pbsReconCommitWord_encode, decodePbsSignature_toWord,
+      decodePbsSignerResp_pbsSignerRespondWord, pbsBlindChallengeWord_cast, hrecEq]
+  refine ⟨hrecWord, ?_⟩
+  rw [pbsVerifyWord_eq_true_iff, hrecWord, F.pbsSignerCommitWord_encode,
+    F.pbsBlindCommitWord_encode]
+  simp only [F.pbsKeyValid_encode, hu, hzv, ne_eq, not_false_eq_true, decide_true, Bool.and_self,
+    toPbsCommitPairWord, (F.encode_injective d).ne_iff, ha, hb, pbsUnblindWord_eq,
+    pbsSigCanonical_toWord, decodePbsSignature_toWord, decodePbsSignerResp_pbsSignerRespondWord,
+    pbsBlindChallengeWord_cast, true_and]
+  simp only [unblind, signerRespond, decodePbsBlindingCoins]
+  ring
+
 /-- Word-level signer transcript check: validates canonical non-identity subgroup membership
 `F.pbsKeyValid d pk z`, canonical `< F.order d` response scalars `F.pbsRespCanonical d resp`,
-non-identity real-branch commitment `!(cm.a == F.encode d 0)`, and the three Abe-Okamoto
-transcript equations (`a = r•g + c•pk`, `b = s•g + d•z`, `c + d ≡ e mod q`). -/
+non-identity commitments on both OR branches (`!(cm.a == F.encode d 0)` and
+`!(cm.b == F.encode d 0)`), and the three Abe-Okamoto transcript equations (`a = r•g + c•pk`,
+`b = s•g + d•z`, `c + d ≡ e mod q`). -/
 @[expose] def pbsViewValidWord (d : F.Desc) (pk z : List Bool) (cm : PbsCommitPairWord)
     (e : List Bool) (resp : PbsSignerRespWord) : Bool :=
   let g := F.encode d (F.generator d)
@@ -1243,24 +1784,27 @@ transcript equations (`a = r•g + c•pk`, `b = s•g + d•z`, `c + d ≡ e mo
   F.pbsKeyValid d pk z &&
     F.pbsRespCanonical d resp &&
     !(cm.a == F.encode d 0) &&
+    !(cm.b == F.encode d 0) &&
     (cm.a == F.add (d, F.smul (d, ofBits resp.r, g), F.smul (d, ofBits resp.c, pk))) &&
     (cm.b == F.add (d, F.smul (d, ofBits resp.s, g), F.smul (d, ofBits resp.d, z))) &&
     ((ofBits resp.c + ofBits resp.d) % q == ofBits e % q)
 
 /-- `pbsViewValidWord` on encoded group elements holds iff `u ≠ 0`, `zv ≠ 0`, `resp` has canonical
-`< F.order d` scalars, `cm.a ≠ 0`, and `PartiallyBlindSig.ViewValid` holds. -/
+`< F.order d` scalars, `cm.a ≠ 0`, `cm.b ≠ 0`, and `PartiallyBlindSig.ViewValid` holds. -/
 theorem pbsViewValidWord_eq_true_iff (d : F.Desc) (u zv : F.Carrier d)
     (cm : CommitPair (F.Carrier d)) (e : List Bool) (resp : PbsSignerRespWord) :
     F.pbsViewValidWord d (F.encode d u) (F.encode d zv) (F.toPbsCommitPairWord d cm) e resp =
         true ↔
-      u ≠ 0 ∧ zv ≠ 0 ∧ F.pbsRespCanonical d resp = true ∧ cm.a ≠ 0 ∧
+      u ≠ 0 ∧ zv ≠ 0 ∧ F.pbsRespCanonical d resp = true ∧ cm.a ≠ 0 ∧ cm.b ≠ 0 ∧
         ViewValid (F.generator d) u zv cm (ofBits e) (F.decodePbsSignerResp d resp) := by
   simp only [pbsViewValidWord, F.pbsKeyValid_encode, toPbsCommitPairWord, decodePbsSignerResp,
     Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_eq_false_iff_ne, beq_iff_eq,
     F.smul_encode, F.add_encode, (F.encode_injective d).ne_iff, (F.encode_injective d).eq_iff,
     ← ZMod.natCast_eq_natCast_iff' (c := F.order d), Nat.cast_add]
-  exact ⟨fun ⟨⟨⟨⟨⟨⟨hu, hzv⟩, hcan⟩, hca⟩, ha⟩, hb⟩, hc⟩ => ⟨hu, hzv, hcan, hca, ⟨ha, hb, hc⟩⟩,
-    fun ⟨hu, hzv, hcan, hca, ⟨ha, hb, hc⟩⟩ => ⟨⟨⟨⟨⟨⟨hu, hzv⟩, hcan⟩, hca⟩, ha⟩, hb⟩, hc⟩⟩
+  exact ⟨fun ⟨⟨⟨⟨⟨⟨⟨hu, hzv⟩, hcan⟩, hca⟩, hcb⟩, ha⟩, hb⟩, hc⟩ =>
+      ⟨hu, hzv, hcan, hca, hcb, ⟨ha, hb, hc⟩⟩,
+    fun ⟨hu, hzv, hcan, hca, hcb, ⟨ha, hb, hc⟩⟩ =>
+      ⟨⟨⟨⟨⟨⟨⟨hu, hzv⟩, hcan⟩, hca⟩, hcb⟩, ha⟩, hb⟩, hc⟩⟩
 
 /-- Composition polynomial-time certificate for `pbsViewValidWord`. -/
 @[fun_prop] theorem computableInPolyTime_pbsViewValidWord {α : Type} {encIn : α ↪ List Bool}
@@ -1276,36 +1820,39 @@ theorem pbsViewValidWord_eq_true_iff (d : F.Desc) (u zv : F.Carrier d)
   realize_ppt [pbsViewValidWord]
 
 /-- Honest word-level signer commitment and response satisfy `pbsViewValidWord` for any challenge
-word `e` whenever `u ≠ 0`, `zv ≠ 0`, `(ofBits sk : ZMod q) • g = u`, and
-`(ofBits sc.u : ZMod q) ≠ 0`. -/
+word `e` whenever `u ≠ 0`, `zv ≠ 0`, `(ofBits sk : ZMod q) • g = u`, `(ofBits sc.u : ZMod q) ≠ 0`,
+and `(signerCommit g zv (decodePbsSignerCoins d sc)).b ≠ 0`. -/
 theorem pbsViewValidWord_honest (d : F.Desc) (sk : List Bool) (u zv : F.Carrier d)
     (hu : u ≠ 0) (hzv : zv ≠ 0)
     (hsk : (ofBits sk : ZMod (F.order d)) • F.generator d = u) (sc : PbsSignerCoinsWord)
-    (hu0 : (ofBits sc.u : ZMod (F.order d)) ≠ 0) (e : List Bool) :
+    (hu0 : (ofBits sc.u : ZMod (F.order d)) ≠ 0)
+    (hb0 : (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc)).b ≠ 0)
+    (e : List Bool) :
     F.pbsViewValidWord d (F.encode d u) (F.encode d zv)
       (F.pbsSignerCommitWord d (F.encode d zv) sc) e (F.pbsSignerRespondWord d sk e sc) = true := by
   subst hsk
   rw [F.pbsSignerCommitWord_encode, F.pbsViewValidWord_eq_true_iff,
     F.decodePbsSignerResp_pbsSignerRespondWord]
   exact ⟨hu, hzv, F.pbsRespCanonical_pbsSignerRespondWord d sk e sc,
-    smul_ne_zero hu0 (F.generator_ne_zero d),
+    smul_ne_zero hu0 (F.generator_ne_zero d), hb0,
     viewValid_honest (F.generator d) zv (ofBits sk : ZMod (F.order d))
       (F.decodePbsSignerCoins d sc) (ofBits e)⟩
 
 /-- Native strict oracle-PPT four-move Abe-Okamoto signing session in the word ROM. Validates
 `F.pbsKeyValid d pk z`, `F.pbsSecretKeyValid d sk`, and
-`F.smul (d, ofBits sk, F.encode d (F.generator d)) == pk`, shifts `bc.t₁` by `+ 1 mod q` via
-`pbsShiftBlindingCoinsWord` if the blinded real-branch commitment hits `F.encode d 0`, queries the
-hash oracle once on `(cm', z, msg)`, and returns `none` if key/secret-key validation or
-`pbsViewValidWord` fails. -/
+`F.smul (d, ofBits sk, F.encode d (F.generator d)) == pk`, shifts signer info-branch coins via
+`pbsShiftSignerCoinsWord` and samples unbiased non-identity blinding coins via
+`pbsSampleNonzeroBlindingCoins`, queries the hash oracle once on `(cm', z, msg)`, and returns
+`none` if key/secret-key validation or `pbsViewValidWord` fails. -/
 @[expose] noncomputable def pbsSignSessionHonest (n : ℕ) (d : F.Desc) (m : ℕ)
     (pk sk z msg : List Bool) : FunctionOracleComp Unit (Option PbsSignatureWord) :=
   if F.pbsKeyValid d pk z && F.pbsSecretKeyValid d sk &&
       (F.smul (d, ofBits sk, F.encode d (F.generator d)) == pk) then do
-    let sc ← ProbOracleComp.sample (F.pbsSampleSignerCoins n d)
-    let bcRaw ← ProbOracleComp.sample (F.pbsSampleBlindingCoins n d)
+    let scRaw ← ProbOracleComp.sample (F.pbsSampleSignerCoins n d)
+    let rs ← ProbOracleComp.sample (F.sampleNonzeroExp n d)
+    let sc := F.pbsShiftSignerCoinsWord d z scRaw (rs % F.order d).bits
     let cm := F.pbsSignerCommitWord d z sc
-    let bc := F.pbsShiftBlindingCoinsWord d pk cm bcRaw
+    let bc ← ProbOracleComp.sample (F.pbsSampleNonzeroBlindingCoins n d pk z cm)
     let cm' := F.pbsBlindCommitWord d pk z cm bc
     let eps ← List.take m <$> ProbOracleComp.query ((), encPbsHashInput (cm', z, msg))
     let e := F.pbsBlindChallengeWord d eps bc
@@ -1323,18 +1870,22 @@ theorem isOraclePPTOn_pbsSignSessionHonest :
       (fun p => F.pbsSignSessionHonest p.secParam p.desc p.width p.pk p.sk p.tag p.msg) := by
   have hs1 := F.isPPTOn_pbsSampleSignerCoins
   have hs2 := F.isPPTOn_pbsSampleBlindingCoins
-  realize_ppt [pbsSignSessionHonest]
+  have hs3 := F.isPPTOn_sampleNonzeroExp
+    (n := fun p : PbsSessionInput F => p.secParam)
+    (d := fun p : PbsSessionInput F => p.desc) (by fun_prop) (by fun_prop)
+  realize_ppt [pbsSignSessionHonest, pbsSampleNonzeroBlindingCoins]
 
 /-- Native word-ROM verification of a `PbsSignatureWord` against public key `pk`, tag `z`,
 message `msg`, and `m`-bit hash oracle. Validates canonical non-identity subgroup membership
 `F.pbsKeyValid d pk z`, canonical `< F.order d` binary scalar encodings (`pbsSigCanonical`), and
-non-identity reconstructed real-branch commitment before accepting. -/
+non-identity reconstructed commitments on both OR branches before querying the random oracle. -/
 @[expose] def pbsROMVerify (d : F.Desc) (m : ℕ) (pk z msg : List Bool)
     (sig : PbsSignatureWord) : FunctionOracleComp Unit Bool :=
-  if F.pbsKeyValid d pk z && F.pbsSigCanonical d sig then do
-    let cm' := F.pbsReconCommitWord d pk z sig
+  let cm' := F.pbsReconCommitWord d pk z sig
+  if F.pbsKeyValid d pk z && F.pbsSigCanonical d sig &&
+      !(cm'.a == F.encode d 0) && !(cm'.b == F.encode d 0) then do
     let eps ← List.take m <$> ProbOracleComp.query ((), encPbsHashInput (cm', z, msg))
-    return F.pbsVerifyWord d pk sig eps
+    return F.pbsVerifyWord d pk z sig eps
   else
     return false
 
@@ -1368,27 +1919,40 @@ theorem pbsSignSessionHonest_complete (n : ℕ) (d : F.Desc) (m : ℕ) (sk : Lis
   simp only [pbsSignSessionHonest, F.pbsKeyValid_encode, hu, hzv, ne_eq, not_false_eq_true,
     decide_true, hskCan, F.smul_encode, hsk, beq_self_eq_true, Bool.and_self, ↓reduceIte,
     runWith_norm, pmf_norm]
-  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun sc hsc => ?_).trans
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun scRaw hscRaw => ?_).trans
     (PMF.bind_const _ _)
-  have hu0 := F.ofBits_u_ne_zero_of_mem_pbsSampleSignerCoins n d hsc
-  drop_uniform with bcRaw
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun rs hrs => ?_).trans
+    (PMF.bind_const _ _)
+  set sc := F.pbsShiftSignerCoinsWord d (F.encode d zv) scRaw (rs % F.order d).bits
+  have hu0 : (ofBits sc.u : ZMod (F.order d)) ≠ 0 := by
+    simpa only [sc, F.pbsShiftSignerCoinsWord_u] using
+      F.ofBits_u_ne_zero_of_mem_pbsSampleSignerCoins n d hscRaw
+  have hb0 : (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc)).b ≠ 0 := by
+    rw [show F.decodePbsSignerCoins d sc =
+        F.pbsShiftSignerCoins d zv (F.decodePbsSignerCoins d scRaw)
+          (ofBits (rs % F.order d).bits) from F.decodePbsSignerCoins_pbsShiftSignerCoinsWord ..]
+    exact F.signerCommit_b_pbsShiftSignerCoins_ne_zero d zv _ (by
+      simpa only [ofBits_bits, ZMod.natCast_mod] using
+        F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hrs)
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun bc hbc => ?_).trans
+    (PMF.bind_const _ _)
+  obtain ⟨ha, hb⟩ := F.blindCommit_ne_zero_of_mem_pbsSampleNonzeroBlindingCoins n d u zv
+    (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc))
+    (by rwa [← F.pbsSignerCommitWord_encode])
   refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure true) fun ⟨c₀, st₀⟩ hc₀ => ?_).trans
     (PMF.bind_const _ _)
-  have ha : (blindCommit (F.generator d) u zv
-      (signerCommit (F.generator d) zv (F.decodePbsSignerCoins d sc))
-      (F.decodePbsBlindingCoins d (F.pbsShiftBlindingCoinsWord d (F.encode d u)
-        (F.pbsSignerCommitWord d (F.encode d zv) sc) bcRaw))).a ≠ 0 := by
-    rw [F.pbsSignerCommitWord_encode, F.decodePbsBlindingCoins_pbsShiftBlindingCoinsWord]
-    exact F.blindCommit_a_pbsShiftBlindingCoins_ne_zero d u zv _ _
-  obtain ⟨hrec, hver⟩ := F.pbsVerifyWord_unblind_honest d sk u zv hsk sc _ (List.ofFn c₀) ha
-  obtain ⟨-, hcan, -⟩ := (F.pbsVerifyWord_eq_true_iff d _ _ (List.ofFn c₀)).mp hver
+  obtain ⟨hrec, hver⟩ :=
+    F.pbsVerifyWord_unblind_honest d sk u zv hu hzv hsk sc bc (List.ofFn c₀) ha hb
+  obtain ⟨-, hrecA, hrecB, hcan, -⟩ := (F.pbsVerifyWord_eq_true_iff d _ _ _ (List.ofFn c₀)).mp hver
+  rw [hrec] at hrecA hrecB
   have hor := ROMSignature.run_oracle_of_lookup_eq_some
     (@RandomOracle.mem_support_memoize_lookup _ _ instBEqOfDecidableEq _ _ _ _ _ _ hc₀).1
   dsimp only [StateT.run] at hor
   simp only [List.take_of_length_le (by rw [List.length_ofFn] : (List.ofFn c₀).length ≤ m),
-    F.pbsViewValidWord_honest d sk u zv hu hzv hsk sc hu0 _, ↓reduceIte, pbsROMVerify,
-    F.pbsKeyValid_encode, hu, hzv, ne_eq, not_false_eq_true, decide_true, hcan, Bool.and_self,
-    runWith_norm, pmf_norm, hrec, hor, hver]
+    F.pbsViewValidWord_honest d sk u zv hu hzv hsk sc hu0 hb0 _, ↓reduceIte, pbsROMVerify,
+    F.pbsKeyValid_encode, hu, hzv, ne_eq, not_false_eq_true, decide_true, hcan, hrec,
+    beq_eq_false_iff_ne.mpr hrecA, beq_eq_false_iff_ne.mpr hrecB, Bool.not_false, Bool.and_self,
+    runWith_norm, pmf_norm, hor, hver]
 
 /-- Full honest-support completeness of the native four-move signing session followed by
 `pbsROMVerify` for every key pair in `(ProbComp.eval (F.pbsStaticInfoKeyGen n d)).support`. -/
@@ -1416,22 +1980,24 @@ theorem pbsSignSessionHonest_complete_of_mem_support (n : ℕ) (d : F.Desc) (m :
 
 /-- Concrete word-interface static-info scheme with explicit key and signer-coin laws.
 Signing validates canonical key-pair framing, canonical nonzero `F.pbsSecretKeyValid d sk`, and
-non-identity subgroup tag `z`; verification validates canonical key-pair and signature wire framing,
-non-identity subgroup membership `F.pbsKeyValid d pk z`, canonical `< F.order d` binary scalar
-encodings (`pbsSigCanonical`), and non-identity reconstructed real-branch commitment. -/
+non-identity subgroup tag `z`, and shifts signer info-branch coins via `pbsShiftSignerCoinsWord`;
+verification validates canonical key-pair and signature wire framing, non-identity subgroup
+membership `F.pbsKeyValid d pk z`, canonical `< F.order d` binary scalar encodings
+(`pbsSigCanonical`), and non-identity reconstructed commitments on both OR branches. -/
 @[expose] noncomputable def pbsStaticInfoEncodedROMScheme (d : F.Desc) (m : ℕ)
     (keyLaw : PMF (List Bool × List Bool))
-    (coinsLaw : PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d))) :
+    (coinsLaw : PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d))) :
     ROMSignature.Scheme (List Bool) (List Bool) (List Bool) (List Bool) (List Bool)
       (BitString m) where
   keyGen := keyLaw
-  SignCoins := ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)
+  SignCoins := ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)
   signCoins _ _ := coinsLaw
-  sign skz msg := fun (u, s, dv) =>
+  sign skz msg := fun (u, s, dv, rs) =>
     let (sk, z) := (Decoder.bits.pair Decoder.bits).decode skz
     if (encPbsKeyPairWord (sk, z) == skz) && F.pbsSecretKeyValid d sk &&
         F.isElem (d, z) && !(z == F.encode d 0) then
-      let scW := F.toPbsSignerCoinsWord d ⟨u, s, dv⟩
+      let scW := F.pbsShiftSignerCoinsWord d z (F.toPbsSignerCoinsWord d ⟨u, s, dv⟩)
+        (F.encScalar d rs)
       let cmW := F.pbsSignerCommitWord d z scW
       (fun eps =>
         let resp := F.pbsSignerRespondWord d sk (List.ofFn eps) scW
@@ -1442,22 +2008,25 @@ encodings (`pbsSigCanonical`), and non-identity reconstructed real-branch commit
   verify pkz msg sigWord :=
     let (pk, z) := (Decoder.bits.pair Decoder.bits).decode pkz
     let sigW := decoderPbsSignatureWord.decode sigWord
+    let cmW := F.pbsReconCommitWord d pk z sigW
     if (encPbsKeyPairWord (pk, z) == pkz) && (encPbsSignatureWord sigW == sigWord) &&
-        F.pbsKeyValid d pk z && F.pbsSigCanonical d sigW then
-      let cmW := F.pbsReconCommitWord d pk z sigW
-      (fun eps => F.pbsVerifyWord d pk sigW (List.ofFn eps)) <$>
+        F.pbsKeyValid d pk z && F.pbsSigCanonical d sigW &&
+        !(cmW.a == F.encode d 0) && !(cmW.b == F.encode d 0) then
+      (fun eps => F.pbsVerifyWord d pk z sigW (List.ofFn eps)) <$>
         OracleComp.query (encPbsHashInput (cmW, z, msg))
     else
       pure false
 
 /-- **The Abe-Okamoto static-info signature scheme in the ROM** with native `sampleNonzeroExp`
-keygen, public tag generation, and real-branch commitment nonces (`pbsSampleSignerCoins`). -/
+keygen, public tag generation, real-branch commitment nonces (`pbsSampleSignerCoins`), and
+randomized nonzero info-branch fallback shifts (`sampleNonzeroExp`). -/
 @[expose] noncomputable def pbsStaticInfoNativeROMScheme (n : ℕ) (d : F.Desc) (m : ℕ) :
     ROMSignature.Scheme (List Bool) (List Bool) (List Bool) (List Bool) (List Bool)
       (BitString m) :=
   F.pbsStaticInfoEncodedROMScheme d m (ProbComp.eval (F.pbsStaticInfoKeyGen n d))
-    ((ProbComp.eval (F.pbsSampleSignerCoins n d)).map fun sc =>
-      (ofBits sc.u, ofBits sc.s, ofBits sc.d))
+    ((ProbComp.eval (F.pbsSampleSignerCoins n d)).bind fun sc =>
+      (ProbComp.eval (F.sampleNonzeroExp n d)).map fun rs : ℕ =>
+        (ofBits sc.u, ofBits sc.s, ofBits sc.d, (rs : ZMod (F.order d))))
 
 /-- Full honest-support correctness of `pbsStaticInfoNativeROMScheme`: every signature generated
 from any key pair in `pbsStaticInfoKeyGen.support` verifies in the shared random oracle. -/
@@ -1465,12 +2034,13 @@ theorem pbsStaticInfoNativeROMScheme_correct (n : ℕ) (d : F.Desc) (m : ℕ) :
     (F.pbsStaticInfoNativeROMScheme n d m).Correct := by
   intro keys hkeys msg coins hcoins cache sig hsigned cache₁ hverified
   obtain ⟨x, α, hx, -, hxg, hαg, rfl⟩ := F.exists_of_mem_support_pbsStaticInfoKeyGen n d hkeys
-  rcases coins with ⟨u, s, dv⟩
-  dsimp only [pbsStaticInfoNativeROMScheme, pbsStaticInfoEncodedROMScheme] at hsigned hverified
-  obtain ⟨scRaw, hscRaw, hscEq⟩ := (PMF.mem_support_map_iff _ _ (u, s, dv)).mp hcoins
-  have hu0 : u ≠ 0 := by
-    have := F.ofBits_u_ne_zero_of_mem_pbsSampleSignerCoins n d hscRaw
-    rwa [(Prod.mk.inj hscEq).1] at this
+  rcases coins with ⟨u, s, dv, rs⟩
+  dsimp only [pbsStaticInfoNativeROMScheme,
+    pbsStaticInfoEncodedROMScheme] at hcoins hsigned hverified
+  rcases (by simpa only [PMF.mem_support_bind_iff, PMF.mem_support_map_iff, Prod.mk.injEq] using
+    (PMF.mem_support_iff _ _).mpr hcoins) with ⟨scRaw, hscRaw, rsNat, hrsNat, huEq, -, -, hrsEq⟩
+  have hu0 : u ≠ 0 := huEq ▸ F.ofBits_u_ne_zero_of_mem_pbsSampleSignerCoins n d hscRaw
+  have hrs0 : rs ≠ 0 := hrsEq ▸ F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hrsNat
   simp only [Decoder.decode_enc, beq_self_eq_true, F.pbsSecretKeyValid_encScalar, ne_eq, hx,
     not_false_eq_true, decide_true, F.isElem_encode,
     beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne hαg),
@@ -1480,57 +2050,65 @@ theorem pbsStaticInfoNativeROMScheme_correct (n : ℕ) (d : F.Desc) (m : ℕ) :
   have hsk : (ofBits (F.encScalar d x) : ZMod (F.order d)) • F.generator d = x • F.generator d := by
     simp only [encScalar, Function.Embedding.coeFn_mk, encNat_apply, ofBits_bits,
       ZMod.natCast_zmod_val]
-  set scW := F.toPbsSignerCoinsWord d ⟨u, s, dv⟩
+  set scW := F.pbsShiftSignerCoinsWord d (F.encode d (α • F.generator d))
+    (F.toPbsSignerCoinsWord d ⟨u, s, dv⟩) (F.encScalar d rs)
   set resp := F.pbsSignerRespondWord d (F.encScalar d x) (List.ofFn eps) scW
   have hscWu : (ofBits scW.u : ZMod (F.order d)) ≠ 0 := by
-    simpa only [scW, toPbsSignerCoinsWord, encScalar, Function.Embedding.coeFn_mk, encNat_apply,
-      ofBits_bits, ZMod.natCast_zmod_val] using hu0
-  obtain ⟨-, -, -, hcmA, hvv⟩ := (F.pbsViewValidWord_eq_true_iff d _ _ _ _ _).mp <| by
+    simpa only [scW, F.pbsShiftSignerCoinsWord_u, toPbsSignerCoinsWord, encScalar,
+      Function.Embedding.coeFn_mk, encNat_apply, ofBits_bits, ZMod.natCast_zmod_val] using hu0
+  have hscWb : (signerCommit (F.generator d) (α • F.generator d)
+      (F.decodePbsSignerCoins d scW)).b ≠ 0 := by
+    rw [show scW = F.toPbsSignerCoinsWord d
+        (F.pbsShiftSignerCoins d (α • F.generator d) ⟨u, s, dv⟩ rs)
+      from F.pbsShiftSignerCoinsWord_toWord .., F.decodePbsSignerCoins_toWord]
+    exact F.signerCommit_b_pbsShiftSignerCoins_ne_zero d _ _ hrs0
+  obtain ⟨-, -, -, hcmA, hcmB, hvv⟩ := (F.pbsViewValidWord_eq_true_iff d _ _ _ _ _).mp <| by
     simpa only [F.pbsSignerCommitWord_encode] using
-      F.pbsViewValidWord_honest d (F.encScalar d x) (x • F.generator d) (α • F.generator d)
-        hxg hαg hsk scW hscWu (List.ofFn eps)
+      F.pbsViewValidWord_honest d (F.encScalar d x) _ _ hxg hαg hsk scW hscWu hscWb (List.ofFn eps)
   have hrec : F.pbsReconCommitWord d (F.encode d (x • F.generator d))
       (F.encode d (α • F.generator d)) ⟨resp.r, resp.c, resp.s, resp.d⟩ =
       F.pbsSignerCommitWord d (F.encode d (α • F.generator d)) scW := by
     rw [F.pbsReconCommitWord_encode, F.pbsSignerCommitWord_encode]
     exact congrArg (F.toPbsCommitPairWord d)
       (CommitPair.ext hvv.commitA_eq.symm hvv.commitB_eq.symm)
+  have hcmA' : (F.pbsSignerCommitWord d (F.encode d (α • F.generator d)) scW).a ≠ F.encode d 0 := by
+    simpa only [F.pbsSignerCommitWord_encode, toPbsCommitPairWord, (F.encode_injective d).ne_iff]
+      using hcmA
+  have hcmB' : (F.pbsSignerCommitWord d (F.encode d (α • F.generator d)) scW).b ≠ F.encode d 0 := by
+    simpa only [F.pbsSignerCommitWord_encode, toPbsCommitPairWord, (F.encode_injective d).ne_iff]
+      using hcmB
   have hcan : F.pbsSigCanonical d ⟨resp.r, resp.c, resp.s, resp.d⟩ = true :=
     F.pbsSigCanonical_pbsSignerRespondWord d (F.encScalar d x) (List.ofFn eps) scW
-  have hver : F.pbsVerifyWord d (F.encode d (x • F.generator d))
-      ⟨resp.r, resp.c, resp.s, resp.d⟩ (List.ofFn eps) = true :=
-    (F.pbsVerifyWord_eq_true_iff d _ _ _).mpr ⟨by
-      change (F.pbsReconCommitWord d (F.encode d (x • F.generator d))
-        (F.encode d (α • F.generator d)) ⟨resp.r, resp.c, resp.s, resp.d⟩).a ≠ F.encode d 0
-      rw [hrec, F.pbsSignerCommitWord_encode, toPbsCommitPairWord, (F.encode_injective d).ne_iff]
-      exact hcmA, hcan, hvv.chal_eq⟩
   simp only [Decoder.decode_enc, beq_self_eq_true, F.pbsKeyValid_encode, hxg, hαg, ne_eq,
-    not_false_eq_true, decide_true, hcan, Bool.and_self, ↓reduceIte, hrec,
+    not_false_eq_true, decide_true, hcan, hrec, beq_eq_false_iff_ne.mpr hcmA',
+    beq_eq_false_iff_ne.mpr hcmB', Bool.not_false, Bool.and_self, ↓reduceIte,
     OracleComp.interpret_map, OracleComp.interpret_query, StateT.run_map] at hverified
   dsimp only [oracle, StateT.run] at hr
   have hor := ROMSignature.run_oracle_of_lookup_eq_some
     (@RandomOracle.mem_support_memoize_lookup _ _ instBEqOfDecidableEq _ _ _ _ _ _ hr).1
   rw [hor] at hverified
   supp_cases hverified
-  exact hver
+  exact (F.pbsVerifyWord_eq_true_iff d _ _ _ _).mpr
+    ⟨by simp [F.pbsKeyValid_encode, hxg, hαg], hrec ▸ hcmA', hrec ▸ hcmB', hcan, hvv.chal_eq⟩
 
 private theorem pbsStaticInfoEncodedROMScheme_sign_eq {d : F.Desc} {m : ℕ} (hm : 2 ^ m ≤ F.order d)
     (keyLaw : PMF (List Bool × List Bool))
-    (coinsLaw : PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)))
+    (coinsLaw : PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)))
     {x : ZMod (F.order d)} (hx : x ≠ 0) (pk : F.Carrier d) {zv : F.Carrier d} (hzv : zv ≠ 0)
-    (msg : List Bool) (p : ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)) :
+    (msg : List Bool)
+    (p : ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)) :
+    let sc := F.pbsShiftSignerCoins d zv ⟨p.1, p.2.1, p.2.2.1⟩ p.2.2.2
     (F.pbsStaticInfoEncodedROMScheme d m keyLaw coinsLaw).sign
         (encPbsKeyPairWord (F.encScalar d x, F.encode d zv)) msg p =
       (fun s : (F.Carrier d × CommitPair (F.Carrier d)) × PbsSignatureWord =>
           encPbsSignatureWord s.2) <$>
         (F.pbsWordROMScheme d hm).sign (.inl x, (pk, zv)) msg
-          ((zv, signerCommit (F.generator d) zv ⟨p.1, p.2.1, p.2.2⟩), ⟨p.1, p.2.1, p.2.2⟩) := by
-  rcases p with ⟨u, s, dv⟩
-  have hz0 := beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne hzv)
+          ((zv, signerCommit (F.generator d) zv sc), sc) := by
   simp only [pbsStaticInfoEncodedROMScheme, pbsWordROMScheme, fiatShamir, pbsWordSigma,
     pbsHashPointEmbedding, Decoder.decode_enc, beq_self_eq_true, F.pbsSecretKeyValid_encScalar,
-    ne_eq, hx, not_false_eq_true, decide_true, F.isElem_encode, hz0, Bool.not_false, Bool.and_self,
-    ↓reduceIte, pbsSignerCommitWord_encode, decodePbsSignerCoins_toWord, Functor.map_map]
+    decide_eq_true hx, F.isElem_encode, beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne hzv),
+    Bool.not_false, Bool.and_self, ↓reduceIte, Functor.map_map, F.pbsShiftSignerCoinsWord_toWord,
+    pbsSignerCommitWord_encode, decodePbsSignerCoins_toWord]
   refine congrArg (· <$> _) (funext fun eps => congrArg encPbsSignatureWord ?_)
   ext <;> simp [pbsSignerRespondWord, toPbsSignerCoinsWord, toPbsSignatureWord, encScalar,
     encNat_apply, ofBits_bits, ← ZMod.val_natCast, Nat.cast_sub (ZMod.val_lt _).le, signerRespond,
@@ -1538,38 +2116,90 @@ private theorem pbsStaticInfoEncodedROMScheme_sign_eq {d : F.Desc} {m : ℕ} (hm
 
 private theorem runWith_pbsStaticInfoEncodedROMScheme_verify_bind {d : F.Desc} {m : ℕ}
     (hm : 2 ^ m ≤ F.order d) (keyLaw : PMF (List Bool × List Bool))
-    (coinsLaw : PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)))
+    (coinsLaw : PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)))
     {pk zv : F.Carrier d} (hpk : pk ≠ 0) (hzv : zv ≠ 0) (msg rawSig : List Bool)
-    (cache : List (List Bool × BitString m)) (cont : Bool → PMF Bool) :
+    (cache : List (List Bool × BitString m)) (log : List (List Bool)) :
     (runWith (oracle (BitString m))
       ((F.pbsStaticInfoEncodedROMScheme d m keyLaw coinsLaw).verify
         (encPbsKeyPairWord (F.encode d pk, F.encode d zv)) msg rawSig) cache).bind
-        (fun v => cont v.1) =
+        (fun v => PMF.pure (v.1 && !@List.contains (List Bool) instBEqOfDecidableEq log msg)) =
       (runWith (oracle (BitString m))
         ((F.pbsWordROMScheme d hm).verify (pk, zv) msg
           ((zv, reconCommit (F.generator d) pk zv
               (F.decodePbsSignature d (decodeCanonicalPbsSignatureWord rawSig))),
             decodeCanonicalPbsSignatureWord rawSig)) cache).bind
-        (fun v => cont v.1) := by
-  have hcanEq := F.pbsSigCanonical_decodeCanonicalPbsSignatureWord d rawSig
+        (fun v => PMF.pure (v.1 && !@List.contains (List Bool) instBEqOfDecidableEq log msg)) := by
   simp only [pbsStaticInfoEncodedROMScheme, pbsWordROMScheme, fiatShamir, pbsWordSigma,
-    pbsHashPointEmbedding, Decoder.decode_enc, beq_self_eq_true, F.pbsKeyValid_encode, hpk, hzv,
-    ne_eq, not_false_eq_true, decide_true, Bool.true_and, Bool.and_true]
+    Decoder.decode_enc, beq_self_eq_true, F.pbsKeyValid_encode, decide_eq_true hpk, Bool.true_and,
+    decide_eq_true hzv, Bool.and_true, F.pbsSigCanonical_decodeCanonicalPbsSignatureWord]
   cases hok : (encPbsSignatureWord (decoderPbsSignatureWord.decode rawSig) == rawSig) &&
       F.pbsSigCanonical d (decoderPbsSignatureWord.decode rawSig)
-  · simp [hcanEq.trans hok, runWith_norm, pmf_norm]
+  · simp [runWith_norm, pmf_norm]
   · obtain ⟨hframe, hsig⟩ := Bool.and_eq_true_iff.mp hok
-    simp only [↓reduceIte, decodeCanonicalPbsSignatureWord, hframe, F.pbsReconCommitWord_encode]
-    refine congrArg (fun p => (runWith (oracle (BitString m)) p cache).bind fun v => cont v.1)
-      (congrArg (· <$> _) (funext fun eps => Bool.eq_iff_iff.mpr ?_))
-    simp [F.pbsVerifyWord_eq_true_iff, F.smul_encode, F.add_encode, (F.encode_injective d).ne_iff,
-      reconCommit, decodePbsSignature, hsig,
-      show F.challengeEmbedding d hm eps = ofBits (List.ofFn eps) from rfl]
+    simp only [decodeCanonicalPbsSignatureWord, hframe, ↓reduceIte, Bool.true_and,
+      F.pbsReconCommitWord_encode, toPbsCommitPairWord]
+    set cm := reconCommit (F.generator d) pk zv
+      (F.decodePbsSignature d (decoderPbsSignatureWord.decode rawSig))
+    by_cases hab : cm.a ≠ 0 ∧ cm.b ≠ 0
+    · simp only [beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne hab.1), Bool.not_false,
+        beq_eq_false_iff_ne.mpr ((F.encode_injective d).ne hab.2), Bool.and_self, ↓reduceIte]
+      refine congrArg (fun f => (runWith _ (f <$> _) _).bind _) (funext fun eps =>
+        Bool.eq_iff_iff.mpr (by simp [F.pbsVerifyWord_eq_true_iff, F.pbsKeyValid_encode, cm,
+          F.pbsReconCommitWord_encode, toPbsCommitPairWord, (F.encode_injective d).ne_iff, hpk,
+          hzv, hab, hsig, show F.challengeEmbedding d hm eps = ofBits (List.ofFn eps) from rfl]))
+    · rcases not_and_or.mp hab with h | h <;>
+        simp [not_not.mp h, runWith_norm, pmf_norm, PMF.bind_const]
 
+/-- Ideal uniform distribution over signer coins `(u, s, d)` with nonzero `u` paired with an
+independent uniform nonzero info-branch shift unit `rs ∈ (ZMod q)ˣ`. -/
 private noncomputable def pbsIdealNonzeroCoins (d : F.Desc) :
-    PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)) :=
-  (PMF.uniformOfFintype ((ZMod (F.order d))ˣ × ZMod (F.order d) × ZMod (F.order d))).map
-    fun (u, s, dv) => ((u : ZMod (F.order d)), s, dv)
+    PMF (ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d) × ZMod (F.order d)) :=
+  (PMF.uniformOfFintype (ZMod (F.order d))ˣ).bind fun u =>
+    (PMF.uniformOfFintype ((ZMod (F.order d) × (ZMod (F.order d))ˣ) × ZMod (F.order d))).map
+      fun ((s, rs), dv) => ((u : ZMod (F.order d)), s, dv, (rs : ZMod (F.order d)))
+
+/-- Applying `pbsShiftSignerCoins` to `pbsIdealNonzeroCoins` reproduces the `pbsWordROMScheme`
+signing-coin distribution with non-identity commitments on both OR branches. -/
+private theorem pbsWordROMScheme_signCoins_eq (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d)
+    (x : ZMod (F.order d)) (pk zv : F.Carrier d) (msg : List Bool) :
+    (F.pbsWordROMScheme d hm).signCoins (.inl x, (pk, zv)) msg =
+      (F.pbsIdealNonzeroCoins d).map fun (u, s, dv, rs) =>
+        let sc := F.pbsShiftSignerCoins d zv ⟨u, s, dv⟩ rs
+        ((zv, signerCommit (F.generator d) zv sc), sc) := by
+  classical
+  have hsh := F.map_shiftBranch_eq d 0 zv
+  simp only [zero_add, (smul_eq_zero.mp (Classical.choose_spec
+    (F.smul_generator_surjective d 0))).resolve_right (F.generator_ne_zero d), sub_zero] at hsh
+  dsimp only [pbsWordROMScheme, fiatShamir, pbsWordSigma]
+  rw [← PMF.uniformOfFintype_prod, PMF.map_bind, pbsIdealNonzeroCoins, PMF.map_bind]
+  refine congrArg (PMF.bind _) (funext fun u => ?_)
+  have h := congrArg (PMF.map fun (s', dv) => ((zv, signerCommit (F.generator d) zv ⟨↑u, s', dv⟩),
+    (⟨↑u, s', dv⟩ : SignerCoins (F.order d)))) hsh.symm
+  simp only [PMF.map_comp] at h ⊢
+  refine h.trans (congrArg (fun f => PMF.map f _) (funext fun ⟨⟨s, rs⟩, dv⟩ => ?_))
+  simp only [Function.comp_def, pbsShiftSignerCoins]
+  split_ifs <;> rfl
+
+/-- Sampling `(pbsSampleSignerCoins, sampleNonzeroExp)` is within statistical distance `4 / 2 ^ n`
+of `pbsIdealNonzeroCoins`. -/
+private theorem closeTo_pbsSampleSignerAndShiftCoins (n : ℕ) (d : F.Desc) :
+    CloseTo
+      ((ProbComp.eval (F.pbsSampleSignerCoins n d)).bind fun sc =>
+        (ProbComp.eval (F.sampleNonzeroExp n d)).map fun rs : ℕ =>
+          ((ofBits sc.u : ZMod (F.order d)), (ofBits sc.s : ZMod (F.order d)),
+            (ofBits sc.d : ZMod (F.order d)), (rs : ZMod (F.order d))))
+      (F.pbsIdealNonzeroCoins d) (4 / 2 ^ n : ℝ≥0) := by
+  let q := F.order d
+  convert (F.closeTo_pbsSampleSignerCoins_units n d).symm.bind fun w _ =>
+      (F.closeTo_sampleNonzeroExp_units n d).map fun rs =>
+        ((ofBits w.u : ZMod q), (ofBits w.s : ZMod q), (ofBits w.d : ZMod q), rs) using 1
+  · simp only [PMF.map_comp, Function.comp_def]
+  · simp only [pbsIdealNonzeroCoins, pmf_norm, toPbsSignerCoinsWord, encScalar, encNat_apply,
+      Function.Embedding.coeFn_mk, ofBits_bits, ZMod.natCast_zmod_val, ← PMF.bind_pure_comp]
+    relabel_uniform (Equiv.mk (fun p : ((ZMod q)ˣ × ZMod q × ZMod q) × (ZMod q)ˣ =>
+      (p.1.1, ((p.1.2.1, p.2), p.1.2.2))) (fun p => ((p.1, p.2.1.1, p.2.2), p.2.1.2))
+      (fun _ => rfl) (fun _ => rfl))
+  · exact_mod_cast (by ring : (4 / 2 ^ n : ℝ≥0) = 3 / 2 ^ n + 1 / 2 ^ n)
 
 private theorem runWith_pbsDecodedForger (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ F.order d)
     (keyLaw : PMF (List Bool × List Bool))
@@ -1587,48 +2217,37 @@ private theorem runWith_pbsDecodedForger (d : F.Desc) {m : ℕ} (hm : 2 ^ m ≤ 
             ((zv₀, reconCommit (F.generator d) pk₀ zv₀ (F.decodePbsSignature d sigW)), sigW)))
             id) := by
   simp only [pbsDecodedForger, runWith_map, ← OracleComp.substitute_eq_interpret]
-  refine congrArg (PMF.map _) (by
-    rw [OracleComp.runWith_substitute]
-    refine congrArg (fun f => runWith f _ _) (funext fun q => ?_)
-    cases q with
-    | inl msg =>
-      funext st
-      simp only [sumHandler, handler, StateT.run, runWith_norm, pmf_norm]
-      refine (PMF.bind_map ..).trans
-        ((congrArg (PMF.bind _) (funext fun ⟨u, s, dv⟩ => ?_)).trans (PMF.bind_map ..).symm)
-      dsimp only [Function.comp]
-      rw [F.pbsStaticInfoEncodedROMScheme_sign_eq hm keyLaw (F.pbsIdealNonzeroCoins d) hx pk hzv
-        msg ((u : ZMod (F.order d)), s, dv), OracleComp.interpret_map]
-      simp only [Functor.map, StateT.map, pmf_norm]
-      rfl
-    | inr word => simp [sumHandler, handler])
+  refine congrArg (PMF.map _) ((OracleComp.runWith_substitute ..).trans
+    (congrArg (fun f => runWith f _ _) (funext fun q => ?_)))
+  rcases q with msg | word
+  · funext st
+    simp only [sumHandler, handler, ← OracleComp.runWith_eq_run_interpret, runWith_norm, pmf_norm]
+    rw [F.pbsWordROMScheme_signCoins_eq d hm x pk zv msg, PMF.bind_map]
+    refine congrArg (PMF.bind _) (funext fun p => ?_)
+    rw [F.pbsStaticInfoEncodedROMScheme_sign_eq hm keyLaw _ hx pk hzv msg p]
+    simp only [runWith_map, pmf_norm, Prod.map, id_eq]
+    rfl
+  · simp [sumHandler, handler]
 
-/-- Adaptive signing pays `3 / 2 ^ n` sampler error per signing call, retaining cache and log. -/
+/-- Adaptive signing pays `4 / 2 ^ n` sampler error per signing call, retaining cache and log. -/
 private theorem closeTo_runWith_pbsStaticInfoEncodedROMScheme (n : ℕ) (d : F.Desc) (m : ℕ)
-    (keyLaw : PMF (List Bool × List Bool)) (sk : List Bool) {α : Type}
+    (keyLaw₁ keyLaw₂ : PMF (List Bool × List Bool)) (sk : List Bool) {α : Type}
     (program : OracleComp (ForgerSpec (List Bool) (List Bool) (List Bool) (BitString m)) α)
     {Qs : ℕ} (h : IsCostBounded signingCost program Qs)
     (state : List (List Bool × BitString m) × List (List Bool)) :
     CloseTo
-      (runWith (handler (F.pbsStaticInfoEncodedROMScheme d m keyLaw
-        ((ProbComp.eval (F.pbsSampleSignerCoins n d)).map fun sc =>
-          (ofBits sc.u, ofBits sc.s, ofBits sc.d))) sk) program state)
-      (runWith (handler (F.pbsStaticInfoEncodedROMScheme d m keyLaw
+      (runWith (handler (F.pbsStaticInfoEncodedROMScheme d m keyLaw₁
+        ((ProbComp.eval (F.pbsSampleSignerCoins n d)).bind fun sc =>
+          (ProbComp.eval (F.sampleNonzeroExp n d)).map fun rs : ℕ =>
+            (ofBits sc.u, ofBits sc.s, ofBits sc.d, (rs : ZMod (F.order d))))) sk) program state)
+      (runWith (handler (F.pbsStaticInfoEncodedROMScheme d m keyLaw₂
         (F.pbsIdealNonzeroCoins d)) sk)
         program state)
-      (Qs * (3 / 2 ^ n : ℝ≥0)) := by
+      (Qs * (4 / 2 ^ n : ℝ≥0)) := by
   refine Cslib.OracleComp.IsCostBounded.closeTo_runWith h (fun q st => ?_) state
   rcases q with msg | word
-  · have hcoins := (F.closeTo_pbsSampleSignerCoins_units n d).symm.map fun w : PbsSignerCoinsWord =>
-      ((ofBits w.u : ZMod (F.order d)), (ofBits w.s : ZMod (F.order d)),
-        (ofBits w.d : ZMod (F.order d)))
-    simp only [PMF.map_comp, Function.comp_def, toPbsSignerCoinsWord, encScalar, encNat_apply,
-      Function.Embedding.coeFn_mk, ofBits_bits, ZMod.natCast_zmod_val] at hcoins
-    simpa [signingCost, handler, pbsStaticInfoEncodedROMScheme, pbsIdealNonzeroCoins, pmf_norm,
-      OracleComp.runWith_eq_run_interpret] using
-      hcoins.bind_left fun sc => (runWith (oracle (BitString m))
-        ((F.pbsStaticInfoEncodedROMScheme d m keyLaw (F.pbsIdealNonzeroCoins d)).sign sk msg sc)
-          st.1).bind fun signed => PMF.pure (signed.1, (signed.2, msg :: st.2))
+  · simp only [signingCost, handler, pbsStaticInfoEncodedROMScheme, Nat.cast_one, one_mul]
+    exact (F.closeTo_pbsSampleSignerAndShiftCoins n d).bind_left _
   · simp [signingCost, handler]
 
 /-- Statistical distance between `pbsStaticInfoNativeROMScheme` and canonical `pbsWordROMScheme`. -/
@@ -1638,39 +2257,29 @@ theorem closeTo_eufCmaGame_pbsStaticInfoNativeROMScheme (n : ℕ) (d : F.Desc) {
     {Qs Qro : ℕ} (hA : A.CallBounded Qs Qro) :
     CloseTo (eufCmaGame (F.pbsStaticInfoNativeROMScheme n d m) A)
       (eufCmaGame (F.pbsWordROMScheme d hm) (F.pbsDecodedForger d A))
-      ((3 * Qs + 2 : ℕ) * (1 / 2 ^ n : ℝ≥0)) := by
+      ((4 * Qs + 2 : ℕ) * (1 / 2 ^ n : ℝ≥0)) := by
   let S₀ := F.pbsStaticInfoEncodedROMScheme d m (F.pbsStaticInfoIdealKeyGen d)
     (F.pbsIdealNonzeroCoins d)
   have heq : eufCmaGame S₀ A = eufCmaGame (F.pbsWordROMScheme d hm) (F.pbsDecodedForger d A) := by
-    simp only [eufCmaGame, pmf_norm, ← OracleComp.runWith_eq_run_interpret]
-    rw [show S₀.keyGen = F.pbsStaticInfoIdealKeyGen d from rfl,
-      show (F.pbsWordROMScheme d hm).keyGen = (F.pbsIdealWitnessKeyGen d).map fun k => (k.2, k) by
-        simp only [pbsWordROMScheme, fiatShamir]]
-    simp only [PrimeOrderGroupFamily.pbsStaticInfoIdealKeyGen, pbsIdealWitnessKeyGen, pmf_norm]
+    change (F.pbsStaticInfoIdealKeyGen d).bind _ =
+      ((F.pbsIdealWitnessKeyGen d).map fun k => (k.2, k)).bind _
+    simp only [pmf_norm, ← OracleComp.runWith_eq_run_interpret, pbsIdealWitnessKeyGen,
+      PrimeOrderGroupFamily.pbsStaticInfoIdealKeyGen]
     refine congrArg (PMF.bind _) (funext fun x => congrArg (PMF.bind _) (funext fun α =>
       congrArg (PMF.bind _) (funext fun coins => ?_)))
     have hαg := smul_ne_zero α.ne_zero (F.generator_ne_zero d)
     rw [F.runWith_pbsDecodedForger d hm _ A x.ne_zero _ hαg _ _ coins ([], []), PMF.bind_map]
-    refine congrArg (PMF.bind _) (funext fun ⟨⟨msg, rawSig⟩, cache, log⟩ => ?_)
-    simpa only [Function.comp_def, Prod.map, id_eq] using
-      F.runWith_pbsStaticInfoEncodedROMScheme_verify_bind hm _ _
-        (smul_ne_zero x.ne_zero (F.generator_ne_zero d)) hαg msg rawSig cache
-        (fun b => PMF.pure (b && !@List.contains (List Bool) instBEqOfDecidableEq log msg))
+    exact congrArg (PMF.bind _) (funext fun ⟨⟨msg, raw⟩, cache, log⟩ => by
+      simpa only [S₀, Function.comp_def, Prod.map, id_eq] using
+        F.runWith_pbsStaticInfoEncodedROMScheme_verify_bind hm _ _
+          (smul_ne_zero x.ne_zero (F.generator_ne_zero d)) hαg msg raw cache log)
   rw [pbsStaticInfoNativeROMScheme, ← heq]
-  simp only [S₀, eufCmaGame, pbsStaticInfoEncodedROMScheme, pmf_norm,
-    ← OracleComp.runWith_eq_run_interpret]
-  convert (F.toPrimeOrderGroupFamily.closeTo_pbsStaticInfoKeyGen n d).symm.bind
-    (δ := Qs * (3 / 2 ^ n : ℝ≥0)) (fun keys _ => CloseTo.bind_right A.coins fun coins _ =>
-      (F.closeTo_runWith_pbsStaticInfoEncodedROMScheme n d m (F.pbsStaticInfoIdealKeyGen d)
-        keys.2 (A.forge keys.1 coins) (hA keys.1 coins).1 ([], [])).bind_left fun f =>
-          (runWith (oracle (BitString m)) (S₀.verify keys.1 f.1.1 f.1.2) f.2.1).bind fun v =>
-            PMF.pure (v.1 && !@List.contains _ instBEqOfDecidableEq f.2.2 f.1.1)) using 1
-  · refine congrArg (PMF.bind _) (funext fun _ => congrArg (PMF.bind _) (funext fun _ =>
-      congrArg (PMF.bind · _) (congrArg (runWith · _ _) (funext fun q => by cases q <;> rfl))))
-  · rfl
-  · simp only [← ENNReal.coe_natCast, ← ENNReal.coe_mul, ← ENNReal.coe_add, Nat.cast_add,
-      Nat.cast_mul, Nat.cast_ofNat]
-    exact congrArg ((↑) : ℝ≥0 → ℝ≥0∞) (by ring)
+  simp only [S₀, eufCmaGame, ← OracleComp.runWith_eq_run_interpret]
+  refine ((F.closeTo_pbsStaticInfoKeyGen n d).symm.bind (δ := Qs * (4 / 2 ^ n : ℝ≥0)) fun k _ =>
+    CloseTo.bind_right A.coins fun c _ => (F.closeTo_runWith_pbsStaticInfoEncodedROMScheme n d m
+      _ _ k.2 (A.forge k.1 c) (hA k.1 c).1 ([], [])).bind_left _).mono (le_of_eq ?_)
+  exact_mod_cast (by simpa [Nat.cast_add, Nat.cast_mul] using
+    (by ring : (2 / 2 ^ n : ℝ≥0) + Qs * (4 / 2 ^ n) = (4 * Qs + 2) * (1 / 2 ^ n)))
 
 /-- Transport an oracle-PPT native word forger against `pbsStaticInfoNativeROMScheme` to a
 parameter-only query budget and `pbsWordROMScheme`. -/
@@ -1694,7 +2303,7 @@ theorem exists_closeTo_wordEufCmaGame_pbsStaticInfoNativeROMScheme
             (F.pbsStaticInfoNativeROMScheme n (description n) (width n)) (program n))
           (eufCmaGame (F.pbsWordROMScheme (description n) (hwq n))
             (F.pbsDecodedForger (description n) A))
-          ((3 * budget + 2 : ℕ) * (1 / 2 ^ n : ℝ≥0)) := by
+          ((4 * budget + 2 : ℕ) * (1 / 2 ^ n : ℝ≥0)) := by
   obtain ⟨genC, genD, hgenLength⟩ := F.isPPTOn_pbsStaticInfoKeyGen.length_le
   obtain ⟨keyC, keyD, hinputBound⟩ := polynomiallyBounded_iff_le.mp
     (show PolynomiallyBounded fun n =>

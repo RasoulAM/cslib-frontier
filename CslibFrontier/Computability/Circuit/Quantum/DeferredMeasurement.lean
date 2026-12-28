@@ -49,11 +49,13 @@ classically controlled unitary gates—compiles into a purely unitary `PhaseGate
   unchanged.
 * `Cslib.Quantum.DeferredMeasurement.wellFormed_deferOps`: well-formedness on
   `w + deferAncillas ops` qubits.
-* `Cslib.Quantum.DeferredMeasurement.onesProb_deferOps_input`,
+* `Cslib.Quantum.DeferredMeasurement.measureProb_deferOps_input`,
+  `Cslib.Quantum.DeferredMeasurement.measureProb_deferOps`,
+  `Cslib.Quantum.DeferredMeasurement.onesProb_deferOps_input`,
   `Cslib.Quantum.DeferredMeasurement.acceptProb_deferOps_input`,
   `Cslib.Quantum.DeferredMeasurement.onesProb_deferOps`,
-  `Cslib.Quantum.DeferredMeasurement.acceptProb_deferOps`: exact measurement and acceptance
-  probability equivalence on arbitrary computational-basis inputs and on `|0^w⟩`.
+  `Cslib.Quantum.DeferredMeasurement.acceptProb_deferOps`: exact multi-bit marginal measurement
+  and acceptance probability equivalence on arbitrary computational-basis inputs and on `|0^w⟩`.
 -/
 
 public section
@@ -478,16 +480,6 @@ private theorem conjCircuit_append (n : ℕ) (gs₁ gs₂ : List PhaseGateCode)
     (σ : Matrix (Fin n → Bool) (Fin n → Bool) ℂ) :
     conjCircuit n (gs₁ ++ gs₂) σ = conjCircuit n gs₂ (conjCircuit n gs₁ σ) := by
   simp only [conjCircuit, phaseMat_append, conjTranspose_mul, Matrix.mul_assoc]
-
-private theorem runDM_map_unitary_eq_conjCircuit (n : ℕ) (gs : List PhaseGateCode)
-    (σ : Matrix (Fin n → Bool) (Fin n → Bool) ℂ) :
-    ChannelOpCode.runDM n (gs.map ChannelOpCode.unitary) σ = conjCircuit n gs σ := by
-  induction gs generalizing σ with
-  | nil => simp [conjCircuit, phaseMat, Circuit.ofPhaseCodes]
-  | cons g gs ih =>
-    rw [List.map_cons, ChannelOpCode.runDM_cons, ih, show g :: gs = [g] ++ gs from rfl,
-      conjCircuit_append]
-    rfl
 
 /-! ### Untouched wires, `ZeroAbove` preservation, and classical permutations -/
 
@@ -1186,6 +1178,63 @@ private theorem traceAnc_initial (w m : ℕ) {x : List Bool} (hx : x.length ≤ 
   by_cases h1 : x₁ = inputState w x <;> by_cases h2 : x₂ = inputState w x <;>
     simp [traceAnc, pureState_apply, ket_apply, hinput, combine_eq_iff, h1, h2]
 
+/-- **Exact multi-bit deferred measurement principle on arbitrary computational-basis inputs**: for
+any input word `x` fitting into `w` qubits and any outcome event `S` on the original `w` qubits,
+deferring all mid-circuit measurements, resets, and classically controlled gates in a well-formed
+`ChannelOpCode` circuit produces outcomes whose prefix on the original `w` qubits lies in `S` with
+the exact density-matrix probability `(∑ y ∈ S, ChannelOpCode.evalDMOn w ops x y y).re`. -/
+theorem measureProb_deferOps_input {w : ℕ} {ops : List ChannelOpCode}
+    (hwf : ∀ op ∈ ops, op.WellFormed w) {x : List Bool} (hx : x.length ≤ w)
+    (S : Finset (Fin w → Bool)) :
+    measureProb
+        (Circuit.run (Circuit.ofPhaseCodes (w + deferAncillas ops) (deferOps w ops))
+          (inputState (w + deferAncillas ops) x))
+        (Finset.univ.filter fun z => z ∘ Fin.castAdd (deferAncillas ops) ∈ S) =
+      (∑ y ∈ S, ChannelOpCode.evalDMOn w ops x y y).re := by
+  set m := deferAncillas ops
+  set gs := deferOps w ops
+  set σ := conjCircuit (w + m) gs (pureState (ket (inputState (w + m) x)))
+  have hinv : traceAnc w m σ = ChannelOpCode.evalDMOn w ops x := by
+    have h := (conjCircuit_deferOpsAux (w := w) (m := m) (a := w) hwf (le_refl w) (le_refl _)
+      (zeroAbove_initial w m hx)).2
+    rwa [traceAnc_initial w m hx] at h
+  have hdiag (z : Fin (w + m) → Bool) :
+      ((‖(Circuit.run (Circuit.ofPhaseCodes (w + m) gs) (inputState (w + m) x)).ofLp z‖ ^ 2 :
+        ℝ) : ℂ) = σ z z := by
+    simp only [σ, conjCircuit, Matrix.mul_apply, conjTranspose_apply, pureState_apply, ket_apply,
+      phaseMat, Circuit.run, Circuit.eval_ket_apply]
+    rw [Finset.sum_eq_single (inputState (w + m) x)
+      (fun j _ hj => by simp [hj]) (fun h => absurd (Finset.mem_univ _) h),
+      Finset.sum_eq_single (inputState (w + m) x)
+      (fun j _ hj => by simp [hj]) (fun h => absurd (Finset.mem_univ _) h)]
+    simp [Complex.mul_conj, Complex.normSq_eq_norm_sq]
+  have hcomb (u : Fin w → Bool) (anc : Fin m → Bool) : combine u anc ∘ Fin.castAdd m = u :=
+    funext fun i => combine_lt u anc i.isLt
+  have hsum : ((measureProb (Circuit.run (Circuit.ofPhaseCodes (w + m) gs) (inputState (w + m) x))
+      (Finset.univ.filter fun z => z ∘ Fin.castAdd m ∈ S) : ℝ) : ℂ) =
+      ∑ y ∈ S, ChannelOpCode.evalDMOn w ops x y y := by
+    rw [measureProb, Complex.ofReal_sum]
+    simp_rw [hdiag]
+    rw [Finset.sum_filter, sum_combine, ← hinv, ← Finset.univ_inter S, ← Finset.filter_mem_eq_inter,
+      Finset.sum_filter]
+    refine Finset.sum_congr rfl fun u _ => ?_
+    simp only [hcomb]
+    by_cases hu : u ∈ S <;> simp [hu, traceAnc, σ]
+  simpa only [Complex.ofReal_re] using congrArg Complex.re hsum
+
+/-- **Exact multi-bit deferred measurement principle**: deferring all mid-circuit measurements,
+resets, and classically controlled gates in a well-formed `ChannelOpCode` circuit started from
+`|0^w⟩` preserves every multi-bit marginal measurement event on the original `w` qubits
+identically. -/
+theorem measureProb_deferOps {w : ℕ} {ops : List ChannelOpCode}
+    (hwf : ∀ op ∈ ops, op.WellFormed w) (S : Finset (Fin w → Bool)) :
+    measureProb
+        (Circuit.run (Circuit.ofPhaseCodes (w + deferAncillas ops) (deferOps w ops))
+          (inputState (w + deferAncillas ops) []))
+        (Finset.univ.filter fun z => z ∘ Fin.castAdd (deferAncillas ops) ∈ S) =
+      (∑ y ∈ S, ChannelOpCode.evalDM w ops y y).re :=
+  measureProb_deferOps_input hwf (x := []) (Nat.zero_le w) S
+
 /-- **Exact deferred measurement principle on arbitrary computational-basis inputs**: for any input
 word `x` fitting into `w` qubits, deferring all mid-circuit measurements, resets, and classically
 controlled gates in a well-formed `ChannelOpCode` circuit preserves all measurement probabilities
@@ -1195,29 +1244,16 @@ theorem onesProb_deferOps_input {w : ℕ} {ops : List ChannelOpCode}
     {x : List Bool} (hx : x.length ≤ w) :
     PhaseGateCode.onesProb (w + deferAncillas ops) (deferOps w ops) S x =
       ChannelOpCode.onesProbOn w ops S x := by
-  set m := deferAncillas ops
-  set gs := deferOps w ops
-  set σ := conjCircuit (w + m) gs (pureState (ket (inputState (w + m) x)))
-  have hinv : traceAnc w m σ = ChannelOpCode.evalDMOn w ops x := by
-    have h := (conjCircuit_deferOpsAux (w := w) (m := m) (a := w) hwf (le_refl w) (le_refl _)
-      (zeroAbove_initial w m hx)).2
-    rwa [traceAnc_initial w m hx] at h
-  rw [← ChannelOpCode.onesProbOn_map_unitary, ChannelOpCode.onesProbOn, ChannelOpCode.onesProbOn,
-    show ChannelOpCode.evalDMOn (w + m) (gs.map ChannelOpCode.unitary) x = σ from
-      runDM_map_unitary_eq_conjCircuit (w + m) gs _, ← hinv]
-  have hones_iff (u : Fin w → Bool) (anc : Fin m → Bool) :
-      combine u anc ∈ onesAt (w + m) S ↔ u ∈ onesAt w S := by
-    simp only [onesAt, Finset.mem_filter, Finset.mem_univ, true_and]
+  have hset : onesAt (w + deferAncillas ops) S =
+      Finset.univ.filter fun z => z ∘ Fin.castAdd (deferAncillas ops) ∈ onesAt w S := by
+    ext z
+    simp only [onesAt, Finset.mem_filter, Finset.mem_univ, true_and, Function.comp_apply,
+      Fin.castAdd_mk]
     refine forall₂_congr fun j hj => ?_
     have hjw : j < w := hS j hj
-    exact ⟨fun ⟨_, h⟩ => ⟨hjw, by simpa only [combine_lt u anc hjw] using h⟩,
-      fun ⟨_, h⟩ => ⟨by omega, by simpa only [combine_lt u anc hjw] using h⟩⟩
-  congr 1
-  rw [← Finset.univ_inter (onesAt (w + m) S), ← Finset.filter_mem_eq_inter, Finset.sum_filter,
-    sum_combine, ← Finset.univ_inter (onesAt w S), ← Finset.filter_mem_eq_inter, Finset.sum_filter]
-  refine Finset.sum_congr rfl fun u _ => ?_
-  simp only [hones_iff]
-  split_ifs <;> simp [traceAnc, σ]
+    exact ⟨fun ⟨_, h⟩ => ⟨hjw, h⟩, fun ⟨_, h⟩ => ⟨by omega, h⟩⟩
+  rw [PhaseGateCode.onesProb_eq, hset, ChannelOpCode.onesProbOn]
+  exact measureProb_deferOps_input hwf hx (onesAt w S)
 
 /-- **Exact deferred measurement principle**: deferring all mid-circuit measurements, resets, and
 classically controlled gates in a well-formed `ChannelOpCode` circuit preserves all measurement

@@ -16,6 +16,7 @@ import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.InvPol
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Reduction
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Hardness
 import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.Affine
+import CslibFrontier.Computability.Complexity.Problems.CSP.FiniteDomain.CycleConsistency
 import CslibFrontier.Logics.Polymorphism.BooleanClone
 
 /-!
@@ -687,3 +688,274 @@ example :
 
 end CslibFrontierTests.FiniteDomainAffineCSP
 end Section_FiniteDomainAffineCSP
+
+/-! ## Finite-domain cycle-consistency and semilattice CSP boundary witnesses -/
+namespace Section_FiniteDomainCycleConsistency
+namespace CslibFrontierTests.FiniteDomainCycleConsistency
+
+open Cslib.Logic Cslib.Logic.PL Cslib.Complexity Cslib.Complexity.FinCSP Turing.MultiTapeTM
+
+-- 1. Empty `D`, singleton `D`, empty `Rel`, empty relation, and nullary relations satisfy
+-- `exactCSPSAT_mem_P_of_semilattice`.
+example :
+    ExactCSPSAT Empty (fun _ : Unit ↦ 1) (fun _ _ ↦ true) ∈ P (encCSP encUnit encNat) :=
+  exactCSPSAT_mem_P_of_semilattice encUnit _ _ (fun x _ ↦ x)
+    (fun x ↦ x.elim) (fun x ↦ x.elim) (fun x ↦ x.elim) (fun _ a _ ↦ (a 0 0).elim)
+
+example :
+    ExactCSPSAT PUnit (fun _ : Unit ↦ 2) (fun _ _ ↦ true) ∈ P (encCSP encUnit encNat) :=
+  exactCSPSAT_mem_P_of_semilattice encUnit _ _ (fun _ _ ↦ PUnit.unit)
+    (fun _ ↦ rfl) (fun _ _ ↦ rfl) (fun _ _ _ ↦ rfl) (fun _ _ _ ↦ rfl)
+
+example :
+    ExactCSPSAT (Fin 3) Empty.elim (fun r ↦ r.elim) ∈
+      P (encCSP Function.Embedding.ofIsEmpty encNat) :=
+  exactCSPSAT_mem_P_of_semilattice Function.Embedding.ofIsEmpty _ _ min
+    min_self min_comm min_assoc (fun r ↦ r.elim)
+
+example :
+    ExactCSPSAT (Fin 3) (fun _ : Unit ↦ 1) (fun _ _ ↦ false) ∈ P (encCSP encUnit encNat) :=
+  exactCSPSAT_mem_P_of_semilattice encUnit _ _ min
+    min_self min_comm min_assoc (fun _ _ ha ↦ ha 0)
+
+example :
+    ExactCSPSAT (Fin 3) (fun _ : Unit ↦ 0) (fun _ _ ↦ true) ∈ P (encCSP encUnit encNat) ∧
+    ExactCSPSAT (Fin 3) (fun _ : Unit ↦ 0) (fun _ _ ↦ false) ∈ P (encCSP encUnit encNat) :=
+  ⟨exactCSPSAT_mem_P_of_semilattice encUnit _ _ min
+      min_self min_comm min_assoc (fun _ _ _ ↦ rfl),
+   exactCSPSAT_mem_P_of_semilattice encUnit _ _ min
+      min_self min_comm min_assoc (fun _ _ ha ↦ ha 0)⟩
+
+-- 2. Nullary multi-sorted constraints (true vs false) and duplicate scope variables.
+example :
+    let nullaryTrue : MultiSortedCSP := ⟨0, [], [⟨[], [[]]⟩]⟩
+    let nullaryFalse : MultiSortedCSP := ⟨0, [], [⟨[], []⟩]⟩
+    let dupUnsat : MultiSortedCSP := ⟨1, [[0, 1]], [⟨[0, 0], [[0, 1], [1, 0]]⟩]⟩
+    let dupMixed : MultiSortedCSP := ⟨1, [[0, 1]], [⟨[0, 0], [[0, 0], [0, 1], [1, 1]]⟩]⟩
+    (nullaryTrue.cycleConsistentClosure 2).isLocallyNonempty = true ∧
+    (nullaryFalse.cycleConsistentClosure 2).isLocallyNonempty = false ∧
+    (dupUnsat.cycleConsistentClosure 2).isLocallyNonempty = false ∧
+    (dupUnsat.cycleConsistentClosure 2).domains = [[]] ∧
+    ((dupMixed.cycleConsistentClosure 2).constraints.map fun c => (c.scope, c.tuples)) =
+      [([0, 0], [[0, 0], [1, 1]])] := by
+  decide
+
+-- 3. Non-1-consistent pruning: unsupported domain value `1` on variable `0` is removed.
+example :
+    let non1C : MultiSortedCSP := ⟨2, [[0, 1], [0, 1]], [⟨[0, 1], [[0, 0], [0, 1]]⟩]⟩
+    (non1C.cycleConsistentClosure 2).domains = [[0], [0, 1]] ∧
+    (non1C.cycleConsistentClosure 2).isLocallyNonempty = true := by
+  decide
+
+-- 4. 2-coloring of odd cycle K₃ is 1-consistent, NOT cycle-consistent, and pruned to empty.
+private def k3TwoColor : MultiSortedCSP :=
+  ⟨3, [[0, 1], [0, 1], [0, 1]],
+    [⟨[0, 1], [[0, 1], [1, 0]]⟩, ⟨[1, 2], [[0, 1], [1, 0]]⟩, ⟨[2, 0], [[0, 1], [1, 0]]⟩]⟩
+
+example : k3TwoColor.Is1Consistent 2 := by
+  refine ⟨?_, ?_⟩
+  · intro c hc t _
+    simp only [k3TwoColor, List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl | rfl <;>
+    · refine ⟨fun i => ?_, fun i j hij => ?_⟩
+      · fin_cases i
+        · have hlt := (t 0).isLt
+          change (t 0).val ∈ [0, 1]
+          simp only [List.mem_cons, List.not_mem_nil, or_false]
+          omega
+        · have hlt := (t 1).isLt
+          change (t 1).val ∈ [0, 1]
+          simp only [List.mem_cons, List.not_mem_nil, or_false]
+          omega
+      · fin_cases i <;> fin_cases j <;> simp at hij ⊢
+  · intro c hc i a _
+    simp only [k3TwoColor, List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl | rfl <;>
+    · fin_cases i
+      · refine ⟨![a, ⟨1 - a.val, by omega⟩], ?_, rfl⟩
+        change List.ofFn (fun k : Fin 2 => (![a, ⟨1 - a.val, by omega⟩] k).val) ∈ [[0, 1], [1, 0]]
+        fin_cases a <;> decide
+      · refine ⟨![⟨1 - a.val, by omega⟩, a], ?_, rfl⟩
+        change List.ofFn (fun k : Fin 2 => (![⟨1 - a.val, by omega⟩, a] k).val) ∈ [[0, 1], [1, 0]]
+        fin_cases a <;> decide
+
+example : ¬ k3TwoColor.IsCycleConsistent 2 := by
+  intro hcc
+  let c01 : MultiConstraint := ⟨[0, 1], [[0, 1], [1, 0]]⟩
+  let c12 : MultiConstraint := ⟨[1, 2], [[0, 1], [1, 0]]⟩
+  let c20 : MultiConstraint := ⟨[2, 0], [[0, 1], [1, 0]]⟩
+  let p : List PathStep := [⟨c01, 0, 1⟩, ⟨c12, 0, 1⟩, ⟨c20, 0, 1⟩]
+  have hp : k3TwoColor.IsPath 0 0 p :=
+    ⟨1, ⟨by simp [k3TwoColor, c01], ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩,
+      ⟨2, ⟨by simp [k3TwoColor, c12], ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩,
+        ⟨0, ⟨by simp [k3TwoColor, c20], ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩, rfl⟩⟩⟩
+  have hmem := hcc.2 0 (by decide) (0 : Fin 2) (by simp [MultiSortedCSP.domSet, k3TwoColor]) p hp
+  rcases hmem with ⟨b1, ⟨_, _, t1, ht1, h1a, h1b⟩, b2, ⟨_, _, t2, ht2, h2a, h2b⟩,
+    b3, ⟨_, _, t3, ht3, h3a, h3b⟩, h3eq⟩
+  have hstep : ∀ (t : Fin 2 → Fin 2), List.ofFn (fun k => (t k).val) ∈ [[0, 1], [1, 0]] →
+      (t 0).val ≠ (t 1).val := by
+    intro t ht
+    simp only [List.ofFn_succ, List.ofFn_zero, Fin.isValue, Fin.succ_zero_eq_one,
+      List.mem_cons, List.not_mem_nil, or_false, List.cons.injEq, and_true] at ht
+    rcases ht with ⟨h0v, h1v⟩ | ⟨h0v, h1v⟩ <;> omega
+  have hne1 : (t1 0).val ≠ (t1 1).val := hstep t1 ht1
+  have hne2 : (t2 0).val ≠ (t2 1).val := hstep t2 ht2
+  have hne3 : (t3 0).val ≠ (t3 1).val := hstep t3 ht3
+  have h1a' : (t1 0).val = 0 := congrArg Fin.val h1a
+  have h1b' : (t1 1).val = b1.val := congrArg Fin.val h1b
+  have h2a' : (t2 0).val = b1.val := congrArg Fin.val h2a
+  have h2b' : (t2 1).val = b2.val := congrArg Fin.val h2b
+  have h3a' : (t3 0).val = b2.val := congrArg Fin.val h3a
+  have h3b' : (t3 1).val = b3.val := congrArg Fin.val h3b
+  have hb3 : b3.val = 0 := congrArg Fin.val h3eq
+  have hb1lt := b1.isLt
+  have hb2lt := b2.isLt
+  omega
+
+example :
+    (k3TwoColor.cycleConsistentClosure 2).domains = [[], [], []] ∧
+    (k3TwoColor.cycleConsistentClosure 2).isLocallyNonempty = false := by
+  decide
+
+-- 5. Linked vs unlinked cycle-consistent instances:
+-- (a) 2-coloring of C₄ is cycle-consistent and unlinked: `closureRound 2` fixes all domains,
+--     `(0, 0) ∈ linkedRel`, and `(0, 1) ∉ linkedRel` (every closed path has even length).
+private def c4TwoColor : MultiSortedCSP :=
+  ⟨4, [[0, 1], [0, 1], [0, 1], [0, 1]],
+    [⟨[0, 1], [[0, 1], [1, 0]]⟩, ⟨[1, 2], [[0, 1], [1, 0]]⟩,
+     ⟨[2, 3], [[0, 1], [1, 0]]⟩, ⟨[3, 0], [[0, 1], [1, 0]]⟩]⟩
+
+example :
+    (closureRound 2 c4TwoColor).domains = [[0, 1], [0, 1], [0, 1], [0, 1]] ∧
+    (closureRound 2 c4TwoColor).isLocallyNonempty = true := by
+  decide
+
+example :
+    ((0 : Fin 2), (0 : Fin 2)) ∈ c4TwoColor.linkedRel 2 0 ∧
+    ((0 : Fin 2), (1 : Fin 2)) ∉ c4TwoColor.linkedRel 2 0 := by
+  refine ⟨⟨by simp [MultiSortedCSP.domSet, c4TwoColor],
+    by simp [MultiSortedCSP.domSet, c4TwoColor], [], rfl, rfl⟩, ?_⟩
+  rintro ⟨_, _, p, hp, hrel⟩
+  have hinv : ∀ {u v : ℕ} {q : List PathStep} {a b : Fin 2},
+      c4TwoColor.IsPath u v q → (a, b) ∈ pathRel 2 q →
+      (a.val + u) % 2 = (b.val + v) % 2 := by
+    intro u v q
+    induction q generalizing u with
+    | nil =>
+      intro a b hq hr
+      obtain rfl : u = v := hq
+      obtain rfl : a = b := hr
+      rfl
+    | cons s qs ih =>
+      intro a b ⟨z, ⟨hc, ⟨hi, hiu⟩, ⟨hj, hjz⟩⟩, hqs⟩ ⟨c, ⟨hi', hj', t, ht, hta, htc⟩, hrel'⟩
+      rcases s with ⟨con, i, j⟩
+      dsimp only at hc hi hj hiu hjz hi' hj' t ht hta htc
+      have hstep : (a.val + u) % 2 = (c.val + z) % 2 := by
+        simp only [c4TwoColor, List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl | rfl | rfl <;>
+        · have ht' : (t 0).val ≠ (t 1).val := by
+            simp only [MultiConstraint.relSet, Set.mem_ofPred_eq, List.ofFn_succ, List.ofFn_zero,
+              Fin.isValue, Fin.succ_zero_eq_one, List.mem_cons, List.not_mem_nil, or_false,
+              List.cons.injEq, and_true] at ht
+            rcases ht with ⟨h0v, h1v⟩ | ⟨h0v, h1v⟩ <;> omega
+          simp only [List.length_cons, List.length_nil] at hi hj
+          have hi2 : i = 0 ∨ i = 1 := by omega
+          have hj2 : j = 0 ∨ j = 1 := by omega
+          rcases hi2 with rfl | rfl <;> rcases hj2 with rfl | rfl <;>
+          · simp only [List.getElem_cons_zero, List.getElem_cons_succ] at hiu hjz
+            have hta' := congrArg Fin.val hta
+            have htc' := congrArg Fin.val htc
+            dsimp only [Fin.zero_eta, Fin.mk_one] at hta' htc'
+            have h0lt := (t 0).isLt
+            have h1lt := (t 1).isLt
+            omega
+      exact hstep.trans (ih hqs hrel')
+  have hbad := hinv hp hrel
+  omega
+
+-- (b) 3-coloring of K₃ is cycle-consistent and linked: `closureRound 3` fixes all domains and
+--     `(0, 1) ∈ linkedRel 3 0`.
+private def k3ThreeColor : MultiSortedCSP :=
+  let neq3 := [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]]
+  ⟨3, [[0, 1, 2], [0, 1, 2], [0, 1, 2]],
+    [⟨[0, 1], neq3⟩, ⟨[1, 2], neq3⟩, ⟨[2, 0], neq3⟩]⟩
+
+example :
+    (closureRound 3 k3ThreeColor).domains = [[0, 1, 2], [0, 1, 2], [0, 1, 2]] ∧
+    (closureRound 3 k3ThreeColor).isLocallyNonempty = true := by
+  decide
+
+example : ((0 : Fin 3), (1 : Fin 3)) ∈ k3ThreeColor.linkedRel 3 0 := by
+  let neq3 := [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]]
+  let c01 : MultiConstraint := ⟨[0, 1], neq3⟩
+  let c12 : MultiConstraint := ⟨[1, 2], neq3⟩
+  let c20 : MultiConstraint := ⟨[2, 0], neq3⟩
+  refine ⟨by simp [MultiSortedCSP.domSet, k3ThreeColor],
+    by simp [MultiSortedCSP.domSet, k3ThreeColor],
+    [⟨c01, 0, 1⟩, ⟨c12, 0, 1⟩, ⟨c20, 0, 1⟩], ?_, ?_⟩
+  · exact ⟨1, ⟨by simp [k3ThreeColor, c01, neq3], ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩,
+      ⟨2, ⟨by simp [k3ThreeColor, c12, neq3], ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩,
+        ⟨0, ⟨by simp [k3ThreeColor, c20, neq3], ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩, rfl⟩⟩⟩
+  · refine ⟨2, ⟨by decide, by decide, ![0, 2],
+        by change List.ofFn (fun k : Fin 2 => (![(0 : Fin 3), 2] k).val) ∈ neq3; decide, rfl, rfl⟩,
+      0, ⟨by decide, by decide, ![2, 0],
+        by change List.ofFn (fun k : Fin 2 => (![(2 : Fin 3), 0] k).val) ∈ neq3; decide, rfl, rfl⟩,
+      1, ⟨by decide, by decide, ![0, 1],
+        by change List.ofFn (fun k : Fin 2 => (![(0 : Fin 3), 1] k).val) ∈ neq3; decide, rfl, rfl⟩,
+      rfl⟩
+
+-- 6. Concrete nontrivial 3-element semilattice CSP on `Fin 3` with `min` polymorphism:
+--    `false` = binary `a ≤ b`, `true` = unary `a ∈ {1, 2}` (both preserved by `min`).
+private def fin3MinArity : Bool → ℕ
+  | false => 2
+  | true => 1
+
+private def fin3MinSem : Bool → List (Fin 3) → Bool
+  | false, [a, b] => decide (a ≤ b)
+  | true, [a] => decide (1 ≤ a.val)
+  | _, _ => false
+
+private theorem hasPolymorphism_fin3Min :
+    CSP.HasPolymorphism fin3MinArity fin3MinSem (fun x : Fin 2 → Fin 3 ↦ min (x 0) (x 1)) := by
+  intro r a ha
+  cases r with
+  | false =>
+    have hof : ∀ f : Fin (fin3MinArity false) → Fin 3,
+        List.ofFn f = [f ⟨0, by decide⟩, f ⟨1, by decide⟩] := fun _ => rfl
+    have h0 := CSP.mem_relation_iff.mp (ha 0)
+    have h1 := CSP.mem_relation_iff.mp (ha 1)
+    rw [hof] at h0 h1
+    rw [CSP.mem_relation_iff, hof]
+    simp only [fin3MinSem, decide_eq_true_eq] at h0 h1 ⊢
+    exact min_le_min h0 h1
+  | true =>
+    have hof : ∀ f : Fin (fin3MinArity true) → Fin 3,
+        List.ofFn f = [f ⟨0, by decide⟩] := fun _ => rfl
+    have h0 := CSP.mem_relation_iff.mp (ha 0)
+    have h1 := CSP.mem_relation_iff.mp (ha 1)
+    rw [hof] at h0 h1
+    rw [CSP.mem_relation_iff, hof]
+    simp only [fin3MinSem, decide_eq_true_eq] at h0 h1 ⊢
+    exact le_min h0 h1
+
+example :
+    ExactCSPSAT (Fin 3) fin3MinArity fin3MinSem ∈ P (encCSP encBool encNat) :=
+  exactCSPSAT_mem_P_of_semilattice encBool fin3MinArity fin3MinSem min
+    min_self min_comm min_assoc hasPolymorphism_fin3Min
+
+-- Concrete `cycleConsistentClosure 3` evaluation on the 3-element `min` semilattice language
+-- (satisfiable chain `1 ≤ x₀ ≤ x₁` vs unsatisfiable chain `1 ≤ x₀ ≤ x₁ ≤ 0`).
+example :
+    let le3 := [[0, 0], [0, 1], [0, 2], [1, 1], [1, 2], [2, 2]]
+    let satInst : MultiSortedCSP :=
+      ⟨2, [[0, 1, 2], [0, 1, 2]], [⟨[0], [[1], [2]]⟩, ⟨[0, 1], le3⟩]⟩
+    let unsatInst : MultiSortedCSP :=
+      ⟨2, [[0, 1, 2], [0, 1, 2]], [⟨[0], [[1], [2]]⟩, ⟨[0, 1], le3⟩, ⟨[1], [[0]]⟩]⟩
+    (satInst.cycleConsistentClosure 3).domains = [[1, 2], [1, 2]] ∧
+    (satInst.cycleConsistentClosure 3).isLocallyNonempty = true ∧
+    (unsatInst.cycleConsistentClosure 3).domains = [[], []] ∧
+    (unsatInst.cycleConsistentClosure 3).isLocallyNonempty = false := by
+  decide
+
+end CslibFrontierTests.FiniteDomainCycleConsistency
+end Section_FiniteDomainCycleConsistency

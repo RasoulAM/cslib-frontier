@@ -53,6 +53,18 @@ public section
 open MeasureTheory Real Set Filter Topology
 open scoped NNReal
 
+open ProbabilityTheory in
+/-- The standard Gaussian density tends to zero at positive infinity. -/
+theorem Cslib.ForMathlib.ProbabilityTheory.tendsto_gaussianPDFReal_atTop :
+    Tendsto (gaussianPDFReal 0 1) atTop (𝓝 0) := by
+  have h : Tendsto (fun z : ℝ => -(1 / 2) * z ^ 2) atTop atBot :=
+    (tendsto_pow_atTop two_ne_zero).const_mul_atTop_of_neg (by norm_num)
+  have h' := (tendsto_exp_atBot.comp h).const_mul (√(2 * Real.pi))⁻¹
+  rw [mul_zero] at h'
+  refine h'.congr fun z => ?_
+  simp only [gaussianPDFReal_def, Function.comp_apply, NNReal.coe_one, mul_one, sub_zero]
+  rw [show -(1 / 2 : ℝ) * z ^ 2 = -z ^ 2 / 2 by ring]
+
 namespace ProbabilityTheory
 
 /-- Differentiating `p t · exp (t ^ 2 / 2)`. -/
@@ -132,16 +144,9 @@ theorem setIntegral_Ioi_id_gaussianReal (t : ℝ) :
   have hint : Integrable (fun z => z * gaussianPDFReal 0 1 z) := by
     simpa only [id, mul_comm] using (integrable_gaussianReal_iff_integrable_mul_gaussianPDFReal
       one_ne_zero).1 ((memLp_id_gaussianReal 1).integrable le_rfl)
-  -- TODO: use `tendsto_gaussianPDFReal_atTop` (Gaussian isoperimetric function branch) once it
-  -- lands.
   have hlim : Tendsto (fun z => -gaussianPDFReal 0 1 z) atTop (𝓝 0) := by
-    have h : Tendsto (fun z : ℝ => -(1 / 2) * z ^ 2) atTop atBot :=
-      (tendsto_pow_atTop two_ne_zero).const_mul_atTop_of_neg (by norm_num)
-    have h' := ((tendsto_exp_atBot.comp h).const_mul (√(2 * π))⁻¹).neg
-    rw [mul_zero, neg_zero] at h'
-    refine h'.congr fun z => ?_
-    simp only [gaussianPDFReal_def, Function.comp_apply, NNReal.coe_one, mul_one, sub_zero]
-    rw [show -(1 / 2 : ℝ) * z ^ 2 = -z ^ 2 / 2 by ring]
+    simpa only [neg_zero] using
+      Cslib.ForMathlib.ProbabilityTheory.tendsto_gaussianPDFReal_atTop.neg
   rw [← integral_indicator measurableSet_Ioi, integral_gaussianReal_eq_integral_smul one_ne_zero]
   have hind : (fun z => gaussianPDFReal 0 1 z • (Ioi t).indicator (fun z => z) z) =
       (Ioi t).indicator fun z => z * gaussianPDFReal 0 1 z := by

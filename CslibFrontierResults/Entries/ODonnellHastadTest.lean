@@ -26,6 +26,13 @@ register_result "odonnell-mean-bits-fourier-expansion" where
   theorems := [
     Cslib.BitString.sum_meanWeight_mul_eq_sum_fourierCoeff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §1.7, printed p. 35, Exercise 1.4): \
+    sum_meanWeight_mul_eq_sum_fourierCoeff matches Exercise 1.4 over any finite coordinate type \
+    and all real mean vectors mu, specializing to the product distribution on [-1, 1]^n via \
+    meanWeight_nonneg and sum_meanWeight."
   scope := "For a real function f on the cube over any finite coordinate type and any real \
     means μ, Σ_a meanWeight μ a · f a = Σ_S f̂(S) Π_{i ∈ S} μ i, where meanWeight μ a = \
     Π_i (1 + signVal (a i) μ i) / 2 is the probability of a when bit i is an independent sign \
@@ -44,6 +51,13 @@ register_result "odonnell-randomized-assignment-multilinear" where
   theorems := [
     Cslib.Logic.PL.Constraint.satProb_eq_sum_fourierCoeff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §7.5, Exercise 7.20(c), printed p. 199): faithful. \
+    Constraint.satProb_eq_sum_fourierCoeff matches the multilinear expansion of a Boolean \
+    constraint under a randomized assignment, with repeated-scope and real-g extensions clearly \
+    noted."
   scope := "For a constraint of main's CSP Rel V with Boolean truth tables sem and any real \
     g : V → ℝ, Constraint.satProb sem g c, the probability that the relation holds when each \
     position of the scope reads an independent sign of mean g of its variable (true is −1), \
@@ -63,6 +77,13 @@ register_result "odonnell-odd-blr-test" where
     Cslib.BitString.oddBlrAcceptance_eq_sum,
     Cslib.BitString.oddBlrAcceptance_le_of_fourierCoeff_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §7.4, Proposition 7.46, printed p. 193): faithful with \
+    documented source erratum correction. oddBlrAcceptance_eq_sum matches the exact cubic formula, \
+    and oddBlrAcceptance_le_of_fourierCoeff_le adds the required M >= 0 guard (since NAND_2 has \
+    odd coefficients -1/2 and passes with probability 3/8 > 1/4)."
   scope := "For a Boolean function f on the uniform cube over any finite coordinate type, read \
     as signs F with true = −1, the Odd BLR test (uniform x, y and bit b; accept iff \
     f(x) + f(y) + f(x + y + (b, …, b)) = b) accepts with probability \
@@ -84,6 +105,12 @@ register_result "odonnell-hastad-dictator-vs-no-notables" where
     Cslib.Logic.PL.CSP.exists_isDictatorVsNoNotables_e3Lin,
     Cslib.Logic.PL.CSP.isDictatorVsNoNotables_hastadTest
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §7.4, printed p. 192, proof pp. 194-195, Theorem 7.42): \
+    verified IsDictatorVsNoNotables matches Definition 7.37, Remark 7.38, and Exercise 7.22, and \
+    hastadTest realizes the Max-E3-Lin (1/2, 1 - delta) test."
   scope := "For every real 0 < δ < 1/2 some family T n : CSP Bool (Fin n → Bool) over the \
     Max-E3-Lin predicates (paritySem at arity e3LinArity = 3) is a (1/2, 1 − δ) test in the \
     sense of IsDictatorVsNoNotables: Definition 7.37 for testers that are CSP instances over a \

@@ -8,8 +8,19 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.PolyTransfer
-import CslibFrontier.Computability.Complexity.Parameterized.OCT.Determinant
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Unary
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.IntBinary
+public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List
+import CslibFrontier.Computability.Complexity.Parameterized.OCT.MatrixTime
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.FoldBounds
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Prefix
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.List.Append
+import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
+import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.SchurComplement
+import CslibFrontier.Foundations.Data.List.ArgMin
+import Mathlib.Data.List.GetD
 
 /-!
 # Selecting columns by integer polynomial minors
@@ -24,6 +35,9 @@ the comparison at zero. The traversal can repeat entries and breaks ties by list
 
 * `Cslib.Complexity.OCT.Pivot.run_eq` identifies the integer computation with
   valued-field selection for any number of steps, including on a zero matrix.
+* `Cslib.Complexity.OCT.Pivot.exists_computableInPolyTime_run` computes a list
+  representing the selected labels when the candidate codes, crossed entries,
+  step count and degree bound are available in polynomial time.
 
 ## References
 
@@ -57,10 +71,12 @@ private def score (A : ι → ρ → List ℤ) (d : ℕ) (xs : List (ι × ρ)) 
   let M := block A (xs ++ [e])
   OrderDual.toDual ((Determinant.det (Equiv.refl _) d M).findIdx (· != 0))
 
-private def grow (A : ι → ρ → List ℤ) (d : ℕ) (l xs : List (ι × ρ)) :=
-  let w := score A d xs
+private def extend {β : Type*} (d : ℕ) (l xs : List β) (w : β → OrderDual ℕ) : List β :=
   let stop := OrderDual.toDual ((xs.length + 1) * d + 1)
   xs ++ ((l.argmax w).filter (fun e => decide (w e ≠ stop))).toList
+
+private def grow (A : ι → ρ → List ℤ) (d : ℕ) (l xs : List (ι × ρ)) :=
+  extend d l xs (score A d xs)
 
 /-- Select at most `n` labels by appending a pair with earliest nonzero
 coefficient in its bordered minor. The list `l` gives the tie order and
@@ -155,7 +171,7 @@ private theorem grow_eq (rect : ∀ x ∈ l, ∀ y ∈ l, (x.1, y.2) ∈ l)
   have eq := argmax_congr l (score A d xs) (fun e => atZero (c e.1 e.2)) fun x hx y hy =>
     (compare (rep x hx) (rep y hy) ((len x).trans (len y).symm)).trans (by
       rw [val x hx, val y hy, mul_lt_mul_iff_right₀ pos])
-  simp only [grow, eq]
+  simp only [grow, extend, eq]
   cases hm : l.argmax (fun e => atZero (c e.1 e.2)) with
   | none => rfl
   | some p =>
@@ -231,5 +247,179 @@ theorem run_eq (n : ℕ) (rect : ∀ x ∈ l, ∀ y ∈ l, (x.1, y.2) ∈ l)
     rw [List.nil_append, h0, map_one, one_mul]
     exact toRatFunc.map_det _
   simpa [run] using iterate_eq rect hd ha init n
+
+section Computation
+
+open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
+
+variable {α β : Type} {enc : α ↪ List Bool} {code : β ↪ List Bool}
+
+-- The incumbent is either absent or one of the candidates, so its code stays small.
+private lemma best_poly {l : α → List β} {w : α → β → ℕ}
+    (hl : ComputableInPolyTime l enc (encList code))
+    (hw : ComputableInPolyTime (fun p : α × β => w p.1 p.2) (encProd enc code) encUnary) :
+    ComputableInPolyTime (fun x => (l x).argmax fun a => OrderDual.toDual (w x a))
+      enc (encSilentOption code) := by
+  let step (x : α) := List.argAux (fun b c => w x b < w x c)
+  have hs : ComputableInPolyTime (fun p : (α × Option β) × β => step p.1.1 p.1.2 p.2)
+      (encProd (encProd enc (encSilentOption code)) code) (encSilentOption code) := by
+    have he (x : α) (a : Option β) (b : β) : step x a b =
+        a.elim (some b) (fun c => if w x b < w x c then some b else some c) := by
+      cases a <;> rfl
+    simp_rw [he]
+    polytime
+  refine foldlWith_inv (step := step) id' hl (const none) hs
+    (fun x a => ∀ b, a = some b → b ∈ l x) (by simp) ?_
+    (size := fun x => (encList code (l x)).length + 1) (by growth_poly) ?_
+  · rintro x (_ | c) b hb ha
+    · simpa [step, List.argAux] using hb
+    · have hc := ha c rfl
+      by_cases h : w x b < w x c <;> simp [step, List.argAux, h, hb, hc]
+  · exact fun x a ha => length_encOption_le code fun b h => length_le_encList_of_mem code (ha b h)
+
+private def grade (read : β → β → List ℤ) (d : ℕ) (xs : List β) (e : β) : ℕ :=
+  let ys := xs ++ [e]
+  let minorAt (n : ℕ) := Determinant.det (Equiv.refl (Fin n)) d
+    (fun i j => read (ys.getD i e) (ys.getD j e))
+  (minorAt ys.length).findIdx (· != 0)
+
+private lemma grade_poly {xs : α → List β} {e : α → β} {read : α → β → β → List ℤ}
+    {d : α → ℕ} (hd : ComputableInPolyTime d enc encUnary)
+    (hx : ComputableInPolyTime xs enc (encList code)) (he : ComputableInPolyTime e enc code)
+    (hr : ComputableInPolyTime (fun p : α × β × β => read p.1 p.2.1 p.2.2)
+      (encProd enc (encProd code code)) (encList encIntBin)) :
+    ComputableInPolyTime (fun x => grade (read x) (d x) (xs x) (e x)) enc encUnary := by
+  let ys (x : α) := xs x ++ [e x]
+  let cell (x : α) (i j : ℕ) := read x ((ys x).getD i (e x)) ((ys x).getD j (e x))
+  have hy : ComputableInPolyTime ys enc (encList code) := by unfold ys; polytime
+  have hc : ComputableInPolyTime (fun p : TableIndex α => cell p.ctx p.row p.col)
+      (encTableIndex enc) (encList encIntBin) := by
+    apply hr.comp' (g := fun p : TableIndex α =>
+      (p.ctx, (ys p.ctx).getD p.row (e p.ctx), (ys p.ctx).getD p.col (e p.ctx)))
+    polytime
+  have hm := computableInPolyTime_det
+    (fun x => (fun i j => cell x i j : Matrix (Fin (ys x).length) (Fin (ys x).length) (List ℤ)))
+    (fun x => Equiv.refl _) (by polytime) hd (cell := cell) hc (fun _ _ _ => rfl)
+  apply findIdxWithInput (pred := fun _ z => z != 0) hm
+  polytime
+
+omit [DecidableEq ι] [DecidableEq ρ] in
+private lemma grade_eq (key : ι × ρ → β) (read : β → β → List ℤ)
+    (ha : ∀ i ∈ l, ∀ j ∈ l, read (key i) (key j) = A i.1 j.2)
+    (hs : xs ⊆ l) (e : ι × ρ) (he : e ∈ l) :
+    OrderDual.toDual (grade read d (xs.map key) (key e)) = score A d xs e := by
+  have sub : xs ++ [e] ⊆ l := List.append_subset.mpr ⟨hs, by simpa using he⟩
+  unfold grade score
+  rw [show xs.map key ++ [key e] = (xs ++ [e]).map key by simp]
+  simp only [List.getD_map]
+  let M (n : ℕ) : Matrix (Fin n) (Fin n) (List ℤ) :=
+    fun i j => read (key ((xs ++ [e]).getD i e)) (key ((xs ++ [e]).getD j e))
+  refine congrArg (fun n => OrderDual.toDual
+    ((Determinant.det (Equiv.refl _) d (M n)).findIdx (· != 0)))
+    (List.length_map (f := key) (as := xs ++ [e])) |>.trans ?_
+  congr 3
+  funext i j
+  dsimp only [M]
+  rw [List.getD_eq_getElem _ _ i.isLt, List.getD_eq_getElem _ _ j.isLt]
+  exact ha _ (sub (List.getElem_mem _)) _ (sub (List.getElem_mem _))
+
+private lemma extend_map {γ : Type*} (l xs : List γ) (key : γ → β) (w : β → OrderDual ℕ)
+    (f : γ → OrderDual ℕ) (h : ∀ e ∈ l, w (key e) = f e) :
+    extend d (l.map key) (xs.map key) w = (extend d l xs f).map key := by
+  have best : (l.map key).argmax w = (l.argmax f).map key := by
+    change (l.map key).argmin (OrderDual.ofDual ∘ w) = (l.argmin (OrderDual.ofDual ∘ f)).map key
+    rw [← List.argmin_map_equiv]
+    exact congrArg (Option.map key) (List.argmin_congr_mem l l (fun _ he => he)
+      (fun e he => congrArg OrderDual.ofDual (h e he)))
+  simp only [extend, best, List.map_append, List.length_map]
+  cases he : l.argmax f with
+  | none => rfl
+  | some e =>
+    have hm : e ∈ l := List.argmax_mem (by rw [he]; simp)
+    simp only [Option.filter, Option.map_some, h e hm]
+    split <;> rfl
+
+private lemma extend_poly {l xs : α → List β} {w : α → β → ℕ} {d : α → ℕ}
+    (hl : ComputableInPolyTime l enc (encList code)) (hd : ComputableInPolyTime d enc encUnary)
+    (hx : ComputableInPolyTime xs enc (encList code))
+    (hw : ComputableInPolyTime (fun p : α × β => w p.1 p.2) (encProd enc code) encUnary) :
+    ComputableInPolyTime
+      (fun x => extend (d x) (l x) (xs x) (fun b => OrderDual.toDual (w x b)))
+      enc (encList code) := by
+  let best (x : α) := (l x).argmax fun a => OrderDual.toDual (w x a)
+  have hb : ComputableInPolyTime best enc (encSilentOption code) := best_poly hl hw
+  have he (x : α) : extend (d x) (l x) (xs x) (fun b => OrderDual.toDual (w x b)) =
+      (best x).elim (xs x) fun a =>
+        if w x a = ((xs x).length + 1) * d x + 1 then xs x else xs x ++ [a] := by
+    unfold extend
+    cases h : best x with
+    | none => unfold best at h; simp [h]
+    | some a =>
+      unfold best at h
+      rw [h]
+      simp only [Option.filter, Option.elim_some, ne_eq, OrderDual.toDual_inj]
+      split <;> simp_all
+  simp_rw [he]
+  polytime
+
+/-- For a list of coded candidates, compute the sequence of pivot codes with ties
+resolved in input order. A code need only support crossed entry lookup for candidates
+in the list. Labels may depend on the instance, and need no computable equality test.
+The conclusion identifies the set of first coordinates with the result of the scan. -/
+theorem exists_computableInPolyTime_run {I P : α → Type} [∀ x, DecidableEq (I x)]
+    (A : (x : α) → I x → P x → List ℤ) (l : (x : α) → List (I x × P x))
+    (key : ∀ x, I x × P x → β) {d n : α → ℕ}
+    (hn : ComputableInPolyTime n enc encUnary) (hd : ComputableInPolyTime d enc encUnary)
+    (hl : ComputableInPolyTime (fun x => (l x).map (key x)) enc (encList code))
+    {read : α → β → β → List ℤ}
+    (hr : ComputableInPolyTime (fun p : α × β × β => read p.1 p.2.1 p.2.2)
+      (encProd enc (encProd code code)) (encList encIntBin))
+    (ha : ∀ x, ∀ i ∈ l x, ∀ j ∈ l x, read x (key x i) (key x j) = A x i.1 j.2) :
+    ∃ ys : (x : α) → List (I x × P x),
+      ComputableInPolyTime (fun x => (ys x).map (key x)) enc (encList code) ∧
+      ∀ x, ys x ⊆ l x ∧ ((ys x).map Prod.fst).toFinset = run (n x) (d x) (l x) (A x) := by
+  let L (x : α) := (l x).map (key x)
+  let step (x : α) (xs : List β) :=
+    extend (d x) (L x) xs (fun e => OrderDual.toDual (grade (read x) (d x) xs e))
+  have hs : ComputableInPolyTime (fun p : α × List β => step p.1 p.2)
+      (encProd enc (encList code)) (encList code) := by
+    apply extend_poly (w := fun p : α × List β => grade (read p.1) (d p.1) p.2)
+      (hl.comp' (fst _ _)) (hd.comp' (fst _ _)) (snd _ _)
+    apply grade_poly (read := fun p : (α × List β) × β => read p.1.1) (by polytime)
+      (by polytime) (by polytime)
+    exact hr.comp' (g := fun p : ((α × List β) × β) × β × β =>
+      (p.1.1.1, p.2)) (by polytime)
+  have hlen (x : α) (xs : List β) : (encList code (step x xs)).length ≤
+      (encList code xs).length + (2 * (encList code (L x)).length + 1) := by
+    unfold step extend
+    dsimp only
+    cases h : (L x).argmax (fun e => OrderDual.toDual (grade (read x) (d x) xs e)) with
+    | none => simp
+    | some a =>
+      have hm : a ∈ L x := List.argmax_mem (by rw [h]; simp)
+      simp only [Option.filter]
+      split
+      · rw [Option.toList_some, length_encList_append_singleton]
+        exact Nat.add_le_add_left (Nat.add_le_add_right
+          (Nat.mul_le_mul_left 2 (length_le_encList_of_mem code hm)) _) _
+      · simp
+  have hc := iterateWithInput_of_bounded_growth (step := step) hn (const []) hs
+    (growth := fun x => 2 * (encList code (L x)).length + 1) ⟨by growth_poly, hlen⟩
+  let Y (x : α) (i : ℕ) := (grow (A x) (d x) (l x))^[i] []
+  have inv (x : α) (i : ℕ) : Y x i ⊆ l x ∧ (step x)^[i] [] = (Y x i).map (key x) := by
+    induction i with
+    | zero => exact ⟨List.nil_subset _, rfl⟩
+    | succ i ih =>
+      rw [show Y x (i + 1) = grow (A x) (d x) (l x) (Y x i) from
+        Function.iterate_succ_apply' _ _ _, Function.iterate_succ_apply', ih.2]
+      refine ⟨List.append_subset.mpr ⟨ih.1, ?_⟩,
+        extend_map _ _ _ _ _ (grade_eq _ _ (ha x) ih.1)⟩
+      intro a h
+      simp only [Option.mem_toList, Option.filter_eq_some_iff] at h
+      exact List.argmax_mem h.1
+  refine ⟨fun x => Y x (n x), hc.of_enc_eq (fun x => ?_), fun x => ⟨(inv x _).1, rfl⟩⟩
+  exact congrArg (encList code) (inv x _).2.symm
+
+end Computation
 
 end Cslib.Complexity.OCT.Pivot

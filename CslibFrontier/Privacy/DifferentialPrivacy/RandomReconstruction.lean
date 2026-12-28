@@ -43,7 +43,7 @@ The proof follows Dwork and Roth. Two databases `c`, `d` that both fit the answe
 on a common `2 η` fraction of the queries, where `|signDot v c - signDot v d| ≤ 2 α`. The difference
 is `2 ∑ i, signVal (v i) z i` for the disagreement pattern `z : ι → SignType`. If `z` has at least
 `k` nonzero entries, the Erdős–Littlewood–Offord bound
-(`Combinatorics.LittlewoodOfford.card_filter_sum_bool_Ico_le_two_pow_div_sqrt`), applied to
+(`Combinatorics.LittlewoodOfford.card_filter_abs_sum_sign_sub_le`), applied to
 `⌊α⌋₊ + 1` unit windows, bounds the chance that a random query lands in this window by
 `(⌊α⌋₊ + 1) / √(k + 1)`. That is at most `η` once `k ≥ ((⌊α⌋₊ + 1) / η) ^ 2`. Chernoff
 (`Probability.PMF.pi_sum_ge_one_add_mul_of_le_one`) bounds the chance that a fixed such `z`
@@ -187,53 +187,20 @@ private theorem card_ne_zero_diffPattern (c d : ι → Bool) :
   simp only [mem_filter, mem_univ, true_and]
   cases c i <;> cases d i <;> simp
 
-/-- **Anti-concentration** (Erdős–Littlewood–Offord): for a pattern `z` with `k` nonzero
-entries, at most a `(⌊α⌋₊ + 1) / √(k + 1)` fraction of the queries `v` have
-`|∑ i, v_i z_i| ≤ α`. The window `[-α, α]` is covered by `⌊α⌋₊ + 1` unit windows. -/
-private theorem card_abs_sum_le [DecidableEq ι] (z : ι → SignType) (α : ℝ) :
-    (#{v : ι → Bool | |∑ i, signVal (v i) * (z i : ℝ)| ≤ α} : ℝ) ≤
-      (⌊α⌋₊ + 1) * 2 ^ Fintype.card ι / Real.sqrt (#{i | z i ≠ 0} + 1) := by
-  classical
-  set a : ι → ℝ := fun i => (z i : ℝ)
-  set g : (ι → Bool) → ℝ := fun v => ∑ i, a i * (v i).toNat
-  set Z := ∑ i, a i
-  set N := ⌊α⌋₊ + 1
-  set L := (Z - α) / 2
-  have hN : α < N := by
-    simp only [N, Nat.cast_add, Nat.cast_one]
-    exact Nat.lt_floor_add_one α
-  have hsum (v : ι → Bool) : ∑ i, signVal (v i) * a i = Z - 2 * g v := by
-    simp only [Z, g, mul_sum, ← sum_sub_distrib]
-    refine sum_congr rfl fun i _ => ?_
-    cases v i <;> simp only [signVal_false, signVal_true, Bool.toNat_false, Bool.toNat_true,
-      Nat.cast_zero, Nat.cast_one] <;> ring
-  have hsub : (#{v : ι → Bool | |∑ i, signVal (v i) * (z i : ℝ)| ≤ α} : ℝ) ≤
-      #{v : ι → Bool | (L + N) - (∑ _j ∈ range N, (1 : ℝ)) ≤ g v ∧ g v < L + N} := by
-    refine Nat.cast_le.mpr (card_le_card fun v hv => ?_)
-    simp only [mem_filter, mem_univ, true_and] at hv ⊢
-    rw [show ∑ i, signVal (v i) * (z i : ℝ) = Z - 2 * g v from hsum v, abs_le] at hv
-    rw [sum_const, card_range, nsmul_eq_mul, mul_one]
-    simp only [L]
-    constructor <;> linarith [hv.1, hv.2]
-  have hcover := Combinatorics.LittlewoodOfford.card_filter_Ico_sum_le g (range N) (fun _ => 1)
-    (fun _ => 2 ^ Fintype.card ι / Real.sqrt (#{i | z i ≠ 0} + 1))
-    (fun _ _ c => Combinatorics.LittlewoodOfford.card_filter_sum_bool_Ico_le_two_pow_div_sqrt a
-      {i | z i ≠ 0} c fun i hi => by
-        simp only [mem_filter, mem_univ, true_and, a] at hi ⊢
-        revert hi
-        cases z i <;> simp) (L + N)
-  rw [sum_const, card_range, nsmul_eq_mul] at hcover hsub
-  refine hsub.trans (hcover.trans ?_)
-  rw [mul_div_assoc, sum_const, card_range, nsmul_eq_mul]
-  simp only [N, Nat.cast_add, Nat.cast_one, le_refl]
-
 /-- For a pattern with at least `((⌊α⌋₊ + 1) / η) ^ 2` nonzero entries, at most an `η` fraction
 of the queries `v` have `|∑ i, v_i z_i| ≤ α`. -/
 private theorem card_abs_sum_le_mul [DecidableEq ι] (z : ι → SignType) {α η : ℝ}
     (hη : 0 < η) (hz : ((⌊α⌋₊ + 1 : ℝ) / η) ^ 2 ≤ #{i | z i ≠ 0}) :
     (#{v : ι → Bool | |∑ i, signVal (v i) * (z i : ℝ)| ≤ α} : ℝ) ≤
       η * 2 ^ Fintype.card ι := by
-  refine (card_abs_sum_le z α).trans ?_
+  have ha (i : ι) (hi : i ∈ univ.filter fun j => z j ≠ 0) : 1 ≤ |(z i : ℝ)| := by
+    have h := (mem_filter.mp hi).2
+    revert h
+    cases z i <;> simp
+  have h := Combinatorics.LittlewoodOfford.card_filter_abs_sum_sign_sub_le
+    (fun i => (z i : ℝ)) _ 0 α zero_lt_one ha
+  simp only [sub_zero, div_one] at h
+  refine h.trans ?_
   have hsqrt : (⌊α⌋₊ + 1 : ℝ) / η ≤ Real.sqrt (#{i | z i ≠ 0} + 1) :=
     Real.le_sqrt_of_sq_le (by linarith)
   have hpos : 0 < Real.sqrt (#{i | z i ≠ 0} + 1) := Real.sqrt_pos.2 (by positivity)

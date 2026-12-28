@@ -19,6 +19,13 @@ register_result "schramm-steif-revealment" where
       locator := "arXiv:math/0504586v2, Section 1, p. 6; proof in Section 2.2, pp. 13–15" }
   ]
   theorems := [Cslib.QueryComplexity.randomizedDecisionTree_schramm_steif]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    SchrammSteif2010 arXiv:math/0504586v2 (SHA-256 f942d78ab311, Section 1 Theorem 1.8 eq. (1.3) \
+    p. 6 and Section 2.2 pp. 13-15) and Lean declaration randomizedDecisionTree_schramm_steif. All \
+    6 points match for real-valued functions and finite-support zero-error randomized decision \
+    trees."
   scope := "Applies to any real-valued function f : (ι → Bool) → ℝ over a finite decidable \
     index type ι under the uniform measure on ι → Bool, any finite-support zero-error randomized \
     decision tree μ computing f (RandomizedDecisionTree.Computes 0, where RandomizedDecisionTree \
@@ -41,6 +48,14 @@ register_result "osss-inequality-uniform" where
     Cslib.QueryComplexity.decisionTree_osss,
     Cslib.QueryComplexity.randomizedDecisionTree_osss
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ODonnellSaksSchrammServedio2005 dt-influences.pdf (SHA-256 0e6d9ee317bc, Section 1.2 Theorem \
+    1.1 and RDT remark, printed p. 2 / PDF p. 3, verified via rendered page images) and \
+    ODonnell2014 arXiv:2105.10386v1 (SHA-256 624b33577351, Section 8.6 p. 232 and Definition 8.62 \
+    p. 230), plus Lean declarations decisionTree_osss and randomizedDecisionTree_osss. All 6 \
+    points match in the disclosed uniform-cube specialization."
   scope := "Uniform-measure (p = 1/2) specialization of Theorem 1.1 for Boolean functions \
     f : (ι → Bool) → Bool encoded into {1, -1} by BitString.signVal over a finite decidable \
     index type ι; at p = 1/2, BitString.influence i (signVal ∘ f) = Pr[f(x) ≠ f(flip x i)] \
@@ -58,6 +73,12 @@ register_result "benjamini-schramm-wilson-revealment" where
       locator := "arXiv:math/0410282v1, Section 1, p. 2; proof in Section 3, p. 9" }
   ]
   theorems := [Cslib.QueryComplexity.randomizedDecisionTree_bsw]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BenjaminiSchrammWilson2005 arXiv:math/0410282v1 (SHA-256 8908dd8c708b, Section 1 Theorem 2 \
+    part 1 p. 2 and Section 3 p. 9) and Lean declaration randomizedDecisionTree_bsw. All 6 points \
+    match for finite-support randomized decision trees and general Boolean functions."
   scope := "Unconstrained over all Boolean functions f : (ι → Bool) → Bool (not necessarily \
     balanced) and all finite-support randomized decision trees μ : RandomizedDecisionTree ι Bool \
     (Convexity.StdSimplex ℝ (DecisionTree ι Bool)) over a finite decidable index type ι. \

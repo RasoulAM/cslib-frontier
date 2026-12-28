@@ -9,6 +9,9 @@ module
 
 import CslibFrontier.Init
 import CslibFrontier.Algorithms.Algebra.CantorZassenhaus
+import CslibFrontier.Computability.PolyTime.FieldOps.CantorZassenhaus
+import CslibFrontier.Computability.PolyTime.FieldOps.Kernel
+import CslibFrontier.Computability.PolyTime.FieldOps.PolyDiv
 import CslibFrontier.Languages.Probabilistic.Sampling.F4
 import Mathlib.Algebra.Field.ZMod
 
@@ -29,6 +32,14 @@ Ordinary-module client checks for `Cslib.Algorithms.Algebra.CantorZassenhaus`, c
   `findRootsCZ`.
 - Boundary cases: zero-round schedule, already-linear input, irreducible quadratic input, and
   nonzero constant input, together with `findRootsCZ_complete` on concrete inputs.
+- Executable `FieldOps.PolyDiv` witnesses over `FieldOps.zmodBinOps`: `ptrim`, `psub`, `pshift`,
+  `pmul`, `pdivMod`, `pdiv`, `pmod`, `ppowMod`, `pgcd`, and `tracePolyMod` for odd (`p = 5`) and
+  characteristic-2 (`p = 2`) prime fields, including zero/constant-modulus (`m'.length ≤ 1`)
+  guards and unnormalized inputs.
+- Executable `FieldOps.CantorZassenhaus` witnesses over `FieldOps.zmodBinOps` for `p = 2, 5, 7`:
+  deterministic splitting via `czRootsOfSamples`, non-split `none` witnesses, unnormalized and
+  multiplicity/irreducible inputs, boundary cases, and `zmodBinOpsFindRootsCZ_none_le` for both
+  `p = 2` and odd primes.
 -/
 
 set_option linter.privateModule false
@@ -218,5 +229,131 @@ example : (ProbComp.eval (findRootsCZ (F := F4) 5 gEven)).toOuterMeasure
     have hlen : gEven.length = 3 := rfl
     omega
   exact findRootsCZ_complete 5 gEven hne hdeg
+
+/-! ### Executable `FieldOps.PolyDiv` witnesses over `zmodBinOps` -/
+
+section FieldOpsPolyDiv
+
+open Cslib.FieldOps
+
+-- `zmodBinOps 5`: trimming, subtraction, shift, and multiplication with unnormalized inputs.
+example : (zmodBinOps 5).ptrim [7, 10, 5, 0] = [2] := by decide +kernel
+example : (zmodBinOps 5).ptrim [5, 0, 10] = [] := by decide +kernel
+example : (zmodBinOps 5).psub [2, 2, 1] [2, 0, 1] = [0, 2] := by decide +kernel
+example : (zmodBinOps 5).pshift 2 [1, 3] = [0, 0, 1, 3] := by decide +kernel
+example : (zmodBinOps 5).pshift 3 [5, 0] = [] := by decide +kernel
+example : (zmodBinOps 5).pmul [4, 1] [3, 1] = [2, 2, 1] := by decide +kernel
+
+-- `zmodBinOps 5`: Euclidean division, remainder, and zero/constant divisor boundary cases.
+example : (zmodBinOps 5).pdivMod [2, 2, 1] [4, 1] = ([3, 1], []) := by decide +kernel
+example : (zmodBinOps 5).pdiv [0, 0, 0, 1] [2, 0, 1] = [0, 1] := by decide +kernel
+example : (zmodBinOps 5).pmod [0, 0, 0, 1] [2, 0, 1] = [0, 3] := by decide +kernel
+example : (zmodBinOps 5).pdivMod [7, 1, 5] [] = ([], [2, 1]) := by decide +kernel
+example : (zmodBinOps 5).pdivMod [7, 1, 5] [5, 0] = ([], [2, 1]) := by decide +kernel
+example : (zmodBinOps 5).pdivMod [2, 4, 1] [3] = ([4, 3, 2], []) := by decide +kernel
+
+-- `zmodBinOps 5`: binary `ppowMod`, `e = 0`, `e = 1`, and `m'.length ≤ 1` blowup guards.
+example : (zmodBinOps 5).ppowMod [0, 1] 5 [2, 2, 1] = [0, 1] := by decide +kernel
+example : (zmodBinOps 5).ppowMod [0, 1] 2 [2, 2, 1] = [3, 3] := by decide +kernel
+example : (zmodBinOps 5).ppowMod [0, 1] 1 [2, 2, 1] = [0, 1] := by decide +kernel
+example : (zmodBinOps 5).ppowMod [2, 1, 1] 1 [2, 2, 1] = [0, 4] := by decide +kernel
+example : (zmodBinOps 5).ppowMod [0, 1] 0 [2, 2, 1] = [1] := by decide +kernel
+example : (zmodBinOps 5).ppowMod [0, 1] (2 ^ 30) [] = [] := by decide +kernel
+example : (zmodBinOps 5).ppowMod [0, 1] (2 ^ 30) [5, 0] = [] := by decide +kernel
+example : (zmodBinOps 5).ppowMod [0, 1] (2 ^ 30) [3, 5] = [] := by decide +kernel
+
+-- `zmodBinOps 5`: `pgcd` on common factors, coprime inputs, and linear-part extraction.
+example : (zmodBinOps 5).pgcd [2, 2, 1] [4, 1] = [4, 1] := by decide +kernel
+example : ((zmodBinOps 5).pgcd [2, 2, 1] [2, 0, 1]).length = 1 := by decide +kernel
+example :
+    let f := (zmodBinOps 5).pmul [2, 2, 1] [2, 0, 1]
+    let x5 := (zmodBinOps 5).ppowMod [0, 1] 5 f
+    ((zmodBinOps 5).pgcd f ((zmodBinOps 5).psub x5 [0, 1])).length = 3 := by
+  decide +kernel
+
+-- Characteristic-2 (`zmodBinOps 2`): arithmetic, division, GCD, `ppowMod`, and `tracePolyMod`.
+example : (zmodBinOps 2).pmul [1, 1] [1, 1] = [1, 0, 1] := by decide +kernel
+example : (zmodBinOps 2).pdivMod [1, 0, 0, 1] [1, 1] = ([1, 1, 1], []) := by decide +kernel
+example : (zmodBinOps 2).pgcd [1, 0, 1] [1, 0, 0, 1] = [1, 1] := by decide +kernel
+example : (zmodBinOps 2).ppowMod [0, 1] 2 [0, 1, 1] = [0, 1] := by decide +kernel
+example : (zmodBinOps 2).ppowMod [0, 1] (2 ^ 20) [1, 2] = [] := by decide +kernel
+example : (zmodBinOps 2).ppowMod [0, 1] (2 ^ 20) [2, 0] = [] := by decide +kernel
+example : (zmodBinOps 2).tracePolyMod 1 1 [0, 1, 1] = [0, 1] := by decide +kernel
+example : (zmodBinOps 2).tracePolyMod 2 1 [1, 1, 0, 1] = [0, 1, 1] := by decide +kernel
+example : (zmodBinOps 2).tracePolyMod 3 1 [1, 1, 0, 1] = [] := by decide +kernel
+example : (zmodBinOps 2).tracePolyMod 3 1 [1, 0, 1, 1] = [1] := by decide +kernel
+example : (zmodBinOps 2).tracePolyMod 5 1 [] = [] := by decide +kernel
+example : (zmodBinOps 2).tracePolyMod 5 1 [1, 2] = [] := by decide +kernel
+example : (zmodBinOps 2).tracePolyMod 0 1 [1, 1, 0, 1] = [] := by decide +kernel
+
+end FieldOpsPolyDiv
+
+/-! ### Executable `FieldOps.CantorZassenhaus` witnesses over `zmodBinOps` -/
+
+section FieldOpsCantorZassenhaus
+
+open Cslib.FieldOps
+
+-- Characteristic-2 (`p = 2`): `X^2 + X = X(X + 1)` splits with sample `1`, fails (`none`) with `0`
+-- or `[]`, strips multiplicity on `X(X + 1)^2 = X^3 + X`, and handles irreducible/constant/zero.
+example :
+    ((zmodBinOps 2).czRootsOfSamples 2 [1] [0, 1, 1]).map
+      (fun rs => decide (0 ∈ rs ∧ 1 ∈ rs ∧ rs.length = 2)) = some true := by decide +kernel
+example : (zmodBinOps 2).czRootsOfSamples 2 [0] [0, 1, 1] = none := by decide +kernel
+example : (zmodBinOps 2).czRootsOfSamples 2 [] [0, 1, 1] = none := by decide +kernel
+example : (zmodBinOps 2).czRootsOfSamples 2 [1] [1, 1, 1] = some [] := by decide +kernel
+example : (zmodBinOps 2).czRootsOfSamples 2 [0] [] = some [] := by decide +kernel
+example : (zmodBinOps 2).czRootsOfSamples 2 [0] [1] = some [] := by decide +kernel
+example :
+    ((zmodBinOps 2).czRootsOfSamples 2 [1] [0, 1, 0, 1]).map
+      (fun rs => decide (0 ∈ rs ∧ 1 ∈ rs ∧ rs.length = 2)) = some true := by decide +kernel
+
+-- Odd prime `p = 5`: `(X - 1)(X - 2) = [2, 2, 1]` splits with `a = 0`, returns `none` on bad sample
+-- `a = 4`, recovers on `[4, 0]`, strips irreducible `X^2 + 2`, and handles unnormalized inputs.
+example :
+    ((zmodBinOps 5).czRootsOfSamples 5 [0] [2, 2, 1]).map
+      (fun rs => decide (1 ∈ rs ∧ 2 ∈ rs ∧ rs.length = 2)) = some true := by decide +kernel
+example : (zmodBinOps 5).czRootsOfSamples 5 [4] [2, 2, 1] = none := by decide +kernel
+example :
+    ((zmodBinOps 5).czRootsOfSamples 5 [4, 0] [2, 2, 1]).map
+      (fun rs => decide (1 ∈ rs ∧ 2 ∈ rs ∧ rs.length = 2)) = some true := by decide +kernel
+example :
+    ((zmodBinOps 5).czRootsOfSamples 5 [0] ((zmodBinOps 5).pmul [2, 2, 1] [2, 0, 1])).map
+      (fun rs => decide (1 ∈ rs ∧ 2 ∈ rs ∧ rs.length = 2)) = some true := by decide +kernel
+example :
+    ((zmodBinOps 5).czRootsOfSamples 5 [0] [7, 7, 6, 5, 0]).map
+      (fun rs => decide (1 ∈ rs ∧ 2 ∈ rs ∧ rs.length = 2)) = some true := by decide +kernel
+example : (zmodBinOps 5).czRootsOfSamples 5 [] [2, 0, 1] = some [] := by decide +kernel
+
+-- Odd prime `p = 7`: cubic `(X - 1)(X - 3)(X - 5) = X^3 + 5X^2 + 2X + 6 = [6, 2, 5, 1]`.
+-- Any single sample leaves an unsplit factor of degree >= 2 (`none`), while `[0, 1, 2]` extracts
+-- all three roots `1`, `3`, `5`.
+example : (zmodBinOps 7).czRootsOfSamples 7 [0] [6, 2, 5, 1] = none := by decide +kernel
+example : (zmodBinOps 7).czRootsOfSamples 7 [] [6, 2, 5, 1] = none := by decide +kernel
+example :
+    ((zmodBinOps 7).czRootsOfSamples 7 [0, 1, 2] [6, 2, 5, 1]).map
+      (fun rs => decide (1 ∈ rs ∧ 3 ∈ rs ∧ 5 ∈ rs ∧ rs.length = 3)) = some true := by decide +kernel
+
+-- Failure-probability bound `zmodBinOpsFindRootsCZ_none_le` instantiated at `p = 2` and `p = 7`.
+private instance : Fact (Nat.Prime 2) := ⟨by decide⟩
+private instance : Fact (Nat.Prime 7) := ⟨by decide⟩
+
+example : (ProbComp.eval (zmodBinOpsFindRootsCZ 2 6 [0, 1, 1])).toOuterMeasure {none} ≤
+    (2 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 6 := by
+  have hdeg : (ofCoeffList ([0, 1, 1].map (Nat.cast : ℕ → ZMod 2))).natDegree ≤ 2 := by
+    have h := natDegree_ofCoeffList_le ([0, 1, 1].map (Nat.cast : ℕ → ZMod 2))
+    simp only [List.length_map, List.length_cons, List.length_nil] at h
+    omega
+  exact zmodBinOpsFindRootsCZ_none_le 6 [0, 1, 1] hdeg
+
+example : (ProbComp.eval (zmodBinOpsFindRootsCZ 7 10 [6, 2, 5, 1])).toOuterMeasure {none} ≤
+    (3 ^ 2 : ℝ≥0∞) * ((3 : ℝ≥0∞) / 4) ^ 10 := by
+  have hdeg : (ofCoeffList ([6, 2, 5, 1].map (Nat.cast : ℕ → ZMod 7))).natDegree ≤ 3 := by
+    have h := natDegree_ofCoeffList_le ([6, 2, 5, 1].map (Nat.cast : ℕ → ZMod 7))
+    simp only [List.length_map, List.length_cons, List.length_nil] at h
+    omega
+  exact zmodBinOpsFindRootsCZ_none_le 10 [6, 2, 5, 1] hdeg
+
+end FieldOpsCantorZassenhaus
 
 end CslibFrontierTests.CantorZassenhaus

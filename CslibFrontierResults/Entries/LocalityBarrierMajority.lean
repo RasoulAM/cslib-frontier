@@ -26,6 +26,17 @@ register_result "chen-et-al-locality-barrier-majority-oracle-ac0-mod2" where
     Cslib.Circuits.Boolean.Smolensky.eventually_not_computes_majority_of_oracleFanInByLevel,
     Cslib.Circuits.Boolean.Smolensky.exists_lowDegree_approx_modOracle
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CHOPRS2020 \
+    (ITCS 2020, LIPIcs 151:70, Section 5.1.1, Proposition 39 (A3O) and Lemma 41, pp. 70:26-70:27; \
+    Definition 11, p. 70:12; p. 70:34): faithful. Circuit model (unbounded fan-in NOT/AND/OR/MOD_2 \
+    plus single-oracle gates with level-wise fan-in bounds), asymptotic condition (prod O_i)(ln \
+    n)^d = o(sqrt n), explicit O n i >= 1 correction, majority tie convention, and \
+    explicit-parameter Lemma 41 match the source and scope. Pinned source: \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol151-itcs2020/LIPIcs.ITCS.2020.70/\
+    LIPIcs.ITCS.2020.70.pdf \
+    (LIPIcs 151:70, ITCS 2020, SHA-256 84b1d6b36082fa40)."
   scope := "Unconditional. Circuits over NOT, AND, OR and MOD_2 gates of unbounded fan-in and \
     oracle gates of every arity, all answering one language A (modOracleSignature, \
     modOracleInterpretation 2 A); size counts all gates. The level of a gate is its depth for \

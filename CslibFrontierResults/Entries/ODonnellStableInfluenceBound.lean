@@ -22,6 +22,13 @@ register_result "odonnell-stable-influence-le-influence-rpow" where
         p. 255" }
   ]
   theorems := [Cslib.BitString.stableInfluence_signVal_le_influence_rpow]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, SHA-256 624b3357, §9.5, printed p. 264, Corollary 9.25 (and §9.2, \
+    printed p. 255, Corollary 9.12): verified stableInfluence_signVal_le_influence_rpow matches \
+    Corollary 9.25 for all Boolean functions and 0 <= rho <= 1, with Corollary 9.12 as the rho = \
+    1/3 instance."
   scope := "For every f : (ι → Bool) → Bool over a finite coordinate type ι, read as signs \
     F through signVal (false ↦ 1), every coordinate i and every real ρ with 0 ≤ ρ ≤ 1, \
     stableInfluence ρ i F ≤ influence i F ^ (2 / (1 + ρ)), a real power (Corollary 9.25). \

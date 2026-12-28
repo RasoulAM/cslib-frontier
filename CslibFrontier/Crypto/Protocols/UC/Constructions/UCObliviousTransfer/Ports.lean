@@ -50,7 +50,9 @@ word model (`CslibFrontier/Crypto/Protocols/UC/PPT.lean`); no equivalence with I
 * `Cslib.Crypto.Protocols.UC.length_pvwOTRealNetPort_reply_le`: encoded reply-length bound.
 * `Cslib.Crypto.Protocols.UC.computableInPolyTime_pvwOTNetQElim`: polynomial-time query case
   analysis.
-* `Cslib.Crypto.Protocols.UC.computableInPolyTime_pvwEncryptPair`,
+* `Cslib.Crypto.Protocols.UC.computableInPolyTime_pvwEncryptPairNonzero`,
+  `Cslib.Crypto.Protocols.UC.computableInPolyTime_pvwValidRecvMsg`,
+  `Cslib.Crypto.Protocols.UC.computableInPolyTime_pvwValidSendMsg`,
   `Cslib.Crypto.Protocols.UC.computableInPolyTime_pvwDecrypt`,
   `Cslib.Crypto.Protocols.UC.computableInPolyTime_pvwExtractChoice`: polynomial-time certificates
   for the dual-mode word primitives.
@@ -378,10 +380,24 @@ private theorem computableInPolyTime_pvwEncryptBranch (F : PrimeOrderGroupFamily
   exact encPVWCiphertext_mk_polyTime hc
     (hm.ite' (PrimeOrderGroupFamily.computableInPolyTime_add_comp hd hmask hwg) hmask)
 
-/-- Encrypting an OT bit pair under computed `CRSTriple` and receiver key is computable in
-polynomial time. -/
-@[fun_prop] theorem computableInPolyTime_pvwEncryptPair (F : PrimeOrderGroupFamily) {α : Type}
-    {enc : α ↪ List Bool} {d : α → F.Desc} {crs : α → CRSTriple} {pk : α → PVWRecvMsg}
+private theorem computableInPolyTime_pvwEncryptBranchNonzero (F : PrimeOrderGroupFamily)
+    {α : Type} {enc : α ↪ List Bool} {d : α → F.Desc} {crs : α → CRSTriple} {br : α → Bool}
+    {pk : α → PVWRecvMsg} {s t : α → ℕ} {m : α → Bool}
+    (hd : ComputableInPolyTime d enc F.encDesc) (hcrs : ComputableInPolyTime crs enc encCRSTriple)
+    (hbr : ComputableInPolyTime br enc encBool) (hpk : ComputableInPolyTime pk enc encPVWRecvMsg)
+    (hs : ComputableInPolyTime s enc encNat) (ht : ComputableInPolyTime t enc encNat)
+    (hm : ComputableInPolyTime m enc encBool) :
+    ComputableInPolyTime
+      (fun a => pvwEncryptBranchNonzero F (d a) (crs a) (br a) (pk a) (s a) (t a) (m a))
+      enc encPVWCiphertext := by
+  have hct := computableInPolyTime_pvwEncryptBranch F hd hcrs hbr hpk hs ht hm
+  have hct0 := computableInPolyTime_pvwEncryptBranch F hd hcrs hbr hpk (.const 0) ht hm
+  exact ((encPVWCiphertext_c_polyTime hct).beq
+    (PrimeOrderGroupFamily.computableInPolyTime_encode_zero hd)).ite' hct0 hct
+
+/-- Encrypting an OT bit pair via `pvwEncryptPairNonzero` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_pvwEncryptPairNonzero (F : PrimeOrderGroupFamily)
+    {α : Type} {enc : α ↪ List Bool} {d : α → F.Desc} {crs : α → CRSTriple} {pk : α → PVWRecvMsg}
     {s₀ t₀ s₁ t₁ : α → ℕ} {msgs : α → OTMessages Bool}
     (hd : ComputableInPolyTime d enc F.encDesc) (hcrs : ComputableInPolyTime crs enc encCRSTriple)
     (hpk : ComputableInPolyTime pk enc encPVWRecvMsg)
@@ -389,13 +405,43 @@ polynomial time. -/
     (hs₁ : ComputableInPolyTime s₁ enc encNat) (ht₁ : ComputableInPolyTime t₁ enc encNat)
     (hmsgs : ComputableInPolyTime msgs enc encOTBoolMsgs) :
     ComputableInPolyTime
-      (fun a => pvwEncryptPair F (d a) (crs a) (pk a) (s₀ a) (t₀ a) (s₁ a) (t₁ a) (msgs a))
+      (fun a => pvwEncryptPairNonzero F (d a) (crs a) (pk a) (s₀ a) (t₀ a) (s₁ a) (t₁ a) (msgs a))
       enc encPVWSendMsg :=
   encPVWSendMsg_mk_polyTime
-    (computableInPolyTime_pvwEncryptBranch F hd hcrs (.const false) hpk hs₀ ht₀
+    (computableInPolyTime_pvwEncryptBranchNonzero F hd hcrs (.const false) hpk hs₀ ht₀
       (encOTBoolMsgs_m₀_polyTime hmsgs))
-    (computableInPolyTime_pvwEncryptBranch F hd hcrs (.const true) hpk hs₁ ht₁
+    (computableInPolyTime_pvwEncryptBranchNonzero F hd hcrs (.const true) hpk hs₁ ht₁
       (encOTBoolMsgs_m₁_polyTime hmsgs))
+
+/-- Validating a `PVWRecvMsg` with `pvwValidRecvMsg` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_pvwValidRecvMsg (F : DecodablePrimeOrderGroupFamily)
+    {α : Type} {enc : α ↪ List Bool} {d : α → F.Desc} {pk : α → PVWRecvMsg}
+    (hd : ComputableInPolyTime d enc F.encDesc)
+    (hpk : ComputableInPolyTime pk enc encPVWRecvMsg) :
+    ComputableInPolyTime (fun a => pvwValidRecvMsg F (d a) (pk a)) enc encBool :=
+  (F.computableInPolyTime_isElem_app hd (encPVWRecvMsg_a_polyTime hpk)).bool_and'
+    (F.computableInPolyTime_isElem_app hd (encPVWRecvMsg_b_polyTime hpk))
+
+private theorem computableInPolyTime_pvwValidCiphertext (F : DecodablePrimeOrderGroupFamily)
+    {α : Type} {enc : α ↪ List Bool} {d : α → F.Desc} {ct : α → PVWCiphertext}
+    (hd : ComputableInPolyTime d enc F.encDesc)
+    (hct : ComputableInPolyTime ct enc encPVWCiphertext) :
+    ComputableInPolyTime (fun a => pvwValidCiphertext F (d a) (ct a)) enc encBool :=
+  have hc := encPVWCiphertext_c_polyTime hct
+  have hzero := PrimeOrderGroupFamily.computableInPolyTime_encode_zero
+    (F := F.toPrimeOrderGroupFamily) hd
+  ((F.computableInPolyTime_isElem_app hd hc).bool_and'
+    (F.computableInPolyTime_isElem_app hd (encPVWCiphertext_d_polyTime hct))).bool_and'
+    ((ComputableInPolyTime.of_finite (fun b : Bool => !b)).comp (hc.beq hzero))
+
+/-- Validating a `PVWSendMsg` with `pvwValidSendMsg` is computable in polynomial time. -/
+@[fun_prop] theorem computableInPolyTime_pvwValidSendMsg (F : DecodablePrimeOrderGroupFamily)
+    {α : Type} {enc : α ↪ List Bool} {d : α → F.Desc} {ct : α → PVWSendMsg}
+    (hd : ComputableInPolyTime d enc F.encDesc)
+    (hct : ComputableInPolyTime ct enc encPVWSendMsg) :
+    ComputableInPolyTime (fun a => pvwValidSendMsg F (d a) (ct a)) enc encBool :=
+  (computableInPolyTime_pvwValidCiphertext F hd (encPVWSendMsg_ct₀_polyTime hct)).bool_and'
+    (computableInPolyTime_pvwValidCiphertext F hd (encPVWSendMsg_ct₁_polyTime hct))
 
 /-- Decrypting branch `b` of a `PVWSendMsg` with randomness `r` is computable in polynomial time.
 -/

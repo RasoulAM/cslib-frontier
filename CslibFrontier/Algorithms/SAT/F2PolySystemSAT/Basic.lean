@@ -31,8 +31,9 @@ randomized satisfiability algorithm over `GF(2)` ([LokshtanovPaturiTamakiWilliam
    guaranteeing `(∑_{j ≤ min K n₁} C(n₁, j)) * 2 ^ n₂ ≤ 2 ^ n₁` for `K = (n₂ + 3) * d` and
    asymptotic linear lower bounds `n / (6 * d)` (`d ≥ 1`) and `n / (5 * d)` (`d ≥ 2`).
 3. **Word-RAM resource bounds and sub-`2 ^ n` asymptotics (`lptwyWordBound`, `lptwyWordRAMTime`,
-   `lptwyRandCalls`):** explicit and asymptotic exponential saving
-   `lptwyWordRAMTime d reps sys < 2 ^ (n - n / (12 * max d 1))` for polynomial-size systems.
+   `lptwyRandCalls`):** explicit and asymptotic exponential savings
+   `lptwyWordRAMTime d reps sys < 2 ^ (n - n / (5 * d))` for `d ≥ 2` and
+   `< 2 ^ (n - n / (6 * max d 1))` for all `d` on polynomial-size systems with polynomial rounds.
 
 ## Main definitions
 
@@ -91,7 +92,7 @@ variable {n : ℕ}
 
 /-- Evaluate an explicit `𝔽₂` polynomial `p` on `x : BitString n`. -/
 @[expose] def eval (p : F2Poly n) (x : BitString n) : ZMod 2 :=
-  (p.monomials.map fun mono => if mono.all (fun i => x i) then 1 else 0).sum
+  (p.monomials.map fun mono => evalMono mono x).sum
 
 /-- Syntactic degree bound: every monomial of `p` lists at most `d` variables. -/
 @[expose] def degreeBound (p : F2Poly n) (d : ℕ) : Prop :=
@@ -100,6 +101,43 @@ variable {n : ℕ}
 /-- Total number of variable occurrences across all monomials of `p`. -/
 @[expose] def totalLiterals (p : F2Poly n) : ℕ :=
   (p.monomials.map List.length).sum
+
+/-- The empty monomial evaluates to `1`. -/
+@[simp, scoped grind =]
+theorem evalMono_nil (x : BitString n) : evalMono ([] : List (Fin n)) x = 1 := rfl
+
+/-- Consing variable `i` onto a monomial evaluates to `evalMono ms x` when `x i` is `true` and `0`
+otherwise. -/
+@[simp, scoped grind =]
+theorem evalMono_cons (i : Fin n) (ms : List (Fin n)) (x : BitString n) :
+    evalMono (i :: ms) x = if x i then evalMono ms x else 0 := by
+  unfold evalMono
+  cases hx : x i
+  · simp only [List.all_cons, hx, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  · simp only [List.all_cons, hx, Bool.true_and, ↓reduceIte]
+
+/-- The empty polynomial evaluates to `0`. -/
+@[simp, scoped grind =]
+theorem eval_nil (x : BitString n) : (⟨[]⟩ : F2Poly n).eval x = 0 := rfl
+
+/-- Evaluating a cons polynomial adds the leading monomial's value to the tail. -/
+@[simp, scoped grind =]
+theorem eval_cons (mono : List (Fin n)) (ms : List (List (Fin n))) (x : BitString n) :
+    (⟨mono :: ms⟩ : F2Poly n).eval x = evalMono mono x + (⟨ms⟩ : F2Poly n).eval x := rfl
+
+/-- The empty polynomial satisfies every syntactic degree bound. -/
+@[simp]
+theorem degreeBound_nil (d : ℕ) : (⟨[]⟩ : F2Poly n).degreeBound d := by
+  intro _ h
+  cases h
+
+/-- A cons polynomial satisfies `degreeBound d` iff its head has length `≤ d` and its tail
+satisfies `degreeBound d`. -/
+@[simp]
+theorem degreeBound_cons (mono : List (Fin n)) (ms : List (List (Fin n))) (d : ℕ) :
+    (⟨mono :: ms⟩ : F2Poly n).degreeBound d ↔
+      mono.length ≤ d ∧ (⟨ms⟩ : F2Poly n).degreeBound d := by
+  simp only [degreeBound, List.mem_cons, forall_eq_or_imp]
 
 end F2Poly
 
@@ -135,6 +173,28 @@ instance instDecidableIsSatisfiable (sys : F2PolySystem n m) :
 /-- Combined syntactic size of `sys`: `m + totalMonomials + totalLiterals`. -/
 @[expose] def syntaxSize (sys : F2PolySystem n m) : ℕ :=
   m + (∑ i : Fin m, (sys.polys i).monomials.length) + ∑ i : Fin m, (sys.polys i).totalLiterals
+
+/-- Every polynomial system has syntactic size at least its number of equations `m`. -/
+theorem le_syntaxSize (sys : F2PolySystem n m) : m ≤ sys.syntaxSize := by
+  unfold syntaxSize
+  omega
+
+scoped grind_pattern le_syntaxSize => syntaxSize sys
+
+/-- Every empty system (`m = 0`) is vacuously satisfied by every assignment. -/
+@[simp]
+theorem satisfies_zero (sys : F2PolySystem n 0) (x : BitString n) : sys.Satisfies x :=
+  fun i => Fin.elim0 i
+
+/-- Every empty system (`m = 0`) vacuously satisfies every syntactic degree bound. -/
+@[simp]
+theorem degreeBound_zero (sys : F2PolySystem n 0) (d : ℕ) : sys.degreeBound d :=
+  fun i => Fin.elim0 i
+
+/-- Every empty system (`m = 0`) has syntactic size `0`. -/
+@[simp, scoped grind =]
+theorem syntaxSize_zero (sys : F2PolySystem n 0) : sys.syntaxSize = 0 := by
+  simp only [syntaxSize, Finset.univ_eq_empty, Finset.sum_empty, add_zero]
 
 /-- Exact solution-indicator polynomial `∏ i, (1 + P_i(x))` over `ZMod 2`. -/
 @[expose] def solutionIndicator (sys : F2PolySystem n m) (x : BitString n) : ZMod 2 :=
@@ -468,28 +528,98 @@ theorem lptwyWordRAMTime_lt_two_pow {d reps : ℕ} (sys : F2PolySystem n m)
         Nat.mul_lt_mul_of_pos_right hdom (by positivity)
     _ = 2 ^ n := by rw [← pow_add, Nat.add_comm, hsplit]
 
-/-- Uniform `n / (6 * max d 1)` lower bound on `lptwyBlock n d` covering both `d = 0` and
-`d ≥ 1`. -/
-theorem LptwyInternal.lptwyBlock_ge_div_six_mul_max_one {d : ℕ}
-    (hn : 108 * max d 1 + 12 ≤ n) :
-    n / (6 * max d 1) ≤ lptwyBlock n d := by
-  have h1 := lptwyBlock_ge_div_six_mul (n := n) (d := max d 1) (le_max_right d 1) hn
-  rcases Nat.eq_zero_or_pos d with rfl | hdpos
-  · refine h1.trans ?_
-    have hc0 : 18 * 0 + 2 ≤ 2 * n := by omega
-    have hc1 : 18 * 1 + 2 ≤ 2 * n := by omega
-    change lptwyBlock n 1 ≤ lptwyBlock n 0
-    unfold lptwyBlock
-    rw [ite_eq_left hc0, ite_eq_left hc1]
-    exact (Nat.div_le_div_right (by omega : 2 * n - (18 * 1 + 2) ≤ 2 * n - (18 * 0 + 2))).trans
-      (Nat.div_le_div_left (by omega : 6 * 0 + 5 ≤ 6 * 1 + 5) (by decide))
-  · rw [max_eq_left hdpos] at h1 ⊢
-    exact h1
+private theorem lptwyBlock_add_ge {a b d : ℕ} (ha : 18 * d + 2 ≤ 2 * a) :
+    lptwyBlock a d + (2 * b) / (6 * d + 5) ≤ lptwyBlock (a + b) d := by
+  have hab : 18 * d + 2 ≤ 2 * (a + b) := by omega
+  rw [lptwyBlock, ite_eq_left ha, lptwyBlock, ite_eq_left hab]
+  refine (Nat.le_div_iff_mul_le (by omega)).mpr ?_
+  have h1 := Nat.div_mul_le_self (2 * a - (18 * d + 2)) (6 * d + 5)
+  have h2 := Nat.div_mul_le_self (2 * b) (6 * d + 5)
+  rw [Nat.add_mul]
+  omega
+
+private theorem lptwyBlock_anti_right {n d₁ d₂ : ℕ} (h : d₁ ≤ d₂) :
+    lptwyBlock n d₂ ≤ lptwyBlock n d₁ := by
+  unfold lptwyBlock
+  split_ifs with h₂ h₁
+  · exact (Nat.div_le_div_right (by omega : 2 * n - (18 * d₂ + 2) ≤ 2 * n - (18 * d₁ + 2))).trans
+      (Nat.div_le_div_left (by omega : 6 * d₁ + 5 ≤ 6 * d₂ + 5) (by omega))
+  · omega
+  · exact Nat.zero_le _
+  · exact le_rfl
+
+private theorem lptwyBlock_ge_div_add_margin {n d s t : ℕ}
+    (hs : 0 < s) (ht : 0 < t)
+    (ha : (n / 2) / s ≤ lptwyBlock (n / 2) d)
+    (h18 : 18 * d + 2 ≤ 2 * (n / 2))
+    (hfit : (t + 1) * (6 * d + 5) * n + (2 * t * s) * (6 * d + 5) ≤ (2 * t * s) * n) :
+    n / s + n / (2 * t * s) ≤ lptwyBlock n d := by
+  set a := n / 2
+  set b := n - a
+  have hab : a + b = n := Nat.add_sub_of_le (Nat.div_le_self n 2)
+  have hsplit : lptwyBlock a d + (2 * b) / (6 * d + 5) ≤ lptwyBlock n d := by
+    simpa only [hab] using lptwyBlock_add_ge (a := a) (b := b) (d := d) h18
+  have ha_eq : a / s = n / (2 * s) := Nat.div_div_eq_div_mul n 2 s
+  set q₁ := n / (2 * s)
+  set q₂ := n / (2 * t * s)
+  have hdiv : n / s ≤ 2 * q₁ + 1 := by
+    have hlt : n < (q₁ + 1) * (2 * s) := by
+      rw [Nat.mul_comm]
+      exact Nat.lt_mul_div_succ n (by positivity)
+    have hlt' : n / s < 2 * q₁ + 2 := (Nat.div_lt_iff_lt_mul hs).mpr (by linarith)
+    omega
+  have hq_le : q₁ + q₂ + 1 ≤ n / (6 * d + 5) := by
+    refine (Nat.le_div_iff_mul_le (by omega)).mpr ?_
+    have hq₁ : q₁ * (2 * s) ≤ n := Nat.div_mul_le_self n (2 * s)
+    have hq₂ : q₂ * (2 * t * s) ≤ n := Nat.div_mul_le_self n (2 * t * s)
+    have hsum : (2 * t * s) * (q₁ + q₂ + 1) ≤ (t + 1) * n + 2 * t * s := by
+      have h1 : (2 * t * s) * q₁ = t * (q₁ * (2 * s)) := by ring
+      have h2 : (2 * t * s) * q₂ = q₂ * (2 * t * s) := by ring
+      have h3 : t * (q₁ * (2 * s)) ≤ t * n := Nat.mul_le_mul_left t hq₁
+      linarith
+    have hmul : (2 * t * s) * ((q₁ + q₂ + 1) * (6 * d + 5)) ≤ (2 * t * s) * n := by
+      calc (2 * t * s) * ((q₁ + q₂ + 1) * (6 * d + 5))
+          = ((2 * t * s) * (q₁ + q₂ + 1)) * (6 * d + 5) := by ring
+        _ ≤ ((t + 1) * n + 2 * t * s) * (6 * d + 5) := Nat.mul_le_mul_right _ hsum
+        _ = (t + 1) * (6 * d + 5) * n + (2 * t * s) * (6 * d + 5) := by ring
+        _ ≤ (2 * t * s) * n := hfit
+    exact Nat.le_of_mul_le_mul_left hmul (by positivity)
+  have hb_le : n / (6 * d + 5) ≤ (2 * b) / (6 * d + 5) := Nat.div_le_div_right (by omega)
+  omega
+
+/-- Margin lower bound for `d ≥ 2`: `n / (5 * d) + n / (70 * d) ≤ lptwyBlock n d` whenever
+`210 * d + 175 ≤ n`. -/
+theorem LptwyInternal.lptwyBlock_ge_div_five_mul_add_margin {d : ℕ} (hd : 2 ≤ d)
+    (hn : 210 * d + 175 ≤ n) :
+    n / (5 * d) + n / (70 * d) ≤ lptwyBlock n d := by
+  have hmul : 2 * 7 * (5 * d) = 70 * d := by ring
+  rw [← hmul]
+  refine lptwyBlock_ge_div_add_margin (s := 5 * d) (t := 7) (by omega) (by decide)
+    (lptwyBlock_ge_div_five_mul hd (by omega)) (by omega) ?_
+  have hrem : 2 * 7 * (5 * d) * (6 * d + 5) ≤ 2 * d * n := by nlinarith
+  nlinarith
+
+/-- Margin lower bound for all `d : ℕ`:
+`n / (6 * max d 1) + n / (144 * max d 1) ≤ lptwyBlock n d` whenever
+`864 * max d 1 + 720 ≤ n`. -/
+theorem LptwyInternal.lptwyBlock_ge_div_six_mul_add_margin {d : ℕ}
+    (hn : 864 * max d 1 + 720 ≤ n) :
+    n / (6 * max d 1) + n / (144 * max d 1) ≤ lptwyBlock n d := by
+  set d' := max d 1
+  have hd' : 1 ≤ d' := le_max_right d 1
+  have hmul : 2 * 12 * (6 * d') = 144 * d' := by ring
+  refine (?_ : n / (6 * d') + n / (144 * d') ≤ lptwyBlock n d').trans
+    (lptwyBlock_anti_right (le_max_left d 1))
+  rw [← hmul]
+  refine lptwyBlock_ge_div_add_margin (s := 6 * d') (t := 12) (by omega) (by decide)
+    (lptwyBlock_ge_div_six_mul hd' (by omega)) (by omega) ?_
+  have hrem : 2 * 12 * (6 * d') * (6 * d' + 5) ≤ d' * n := by nlinarith
+  nlinarith
 
 /-- Polynomial upper bound on the prefactor multiplying `2 ^ (n - lptwyBlock n d)` in
-`lptwyWordRAMTime` when `m + sys.syntaxSize ≤ A * (n + 1) ^ c`. -/
+`lptwyWordRAMTime` when `sys.syntaxSize ≤ A * (n + 1) ^ c`. -/
 theorem LptwyInternal.lptwyWordRAMTime_overhead_le {d c A reps : ℕ} (sys : F2PolySystem n m)
-    (hn : 3 ≤ n) (hsz : m + sys.syntaxSize ≤ A * (n + 1) ^ c) :
+    (hn : 3 ≤ n) (hsz : sys.syntaxSize ≤ A * (n + 1) ^ c) :
     reps * ((2 * lptwyBlock n d + 1) *
         (50 * (n - lptwyBlock n d) + 20 * sys.syntaxSize +
           20 * (lptwyBlock n d + 3) * m + 15 * (lptwyBlock n d + 3) + 120) +
@@ -497,6 +627,7 @@ theorem LptwyInternal.lptwyWordRAMTime_overhead_le {d c A reps : ℕ} (sys : F2P
       250 * (reps + 1) * (A + 1) * (n + 1) ^ (c + 3) := by
   set n₂ := lptwyBlock n d
   set n₁ := n - n₂
+  have hm_le : m ≤ sys.syntaxSize := sys.le_syntaxSize
   have hn₂_le : n₂ ≤ n := LptwyInternal.lptwyBlock_le n d
   have hpow1 : 1 ≤ (n + 1) ^ c := Nat.one_le_pow c (n + 1) (by omega)
   have hpow2 : (n + 1) ^ c ≤ (n + 1) ^ (c + 2) := Nat.pow_le_pow_right (by omega) (by omega)

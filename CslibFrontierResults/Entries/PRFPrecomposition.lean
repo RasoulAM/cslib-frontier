@@ -41,6 +41,13 @@ register_result "block-wise-to-bit-wise-prf" where
     Cslib.Crypto.PseudorandomFunctionOn.toBitwise,
     Cslib.Crypto.PseudorandomFunctionOn.precompose_injective
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.8, Theorem 6.10 and Figure 6.7, printed pp. 239-240): \
+    verified uniform strict oracle-PPT reduction, exact 10* padding (pad10star), and \
+    nonemptyBlockWordValid domain."
   scope := "The PRF has uniform bit-string keys and fixed-width word replies at each security \
     parameter. It accepts nonempty aligned words of up to ℓ + 1 positive-width bit blocks (no \
     empty-word validity hypothesis is needed because 10* padding always emits at least one block). \

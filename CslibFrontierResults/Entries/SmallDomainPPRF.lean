@@ -26,6 +26,10 @@ register_result "ggm-bin-puncture" where
         proof" }
   ]
   theorems := [Cslib.Crypto.PseudorandomGenerator.ggmBinPuncture]
+  review := .recorded
+  reviewNote := "Source unavailable: GhoshalZhouShiPeng2025 could not be retrieved (tried ePrint \
+    2025/300, which returned HTTP 403 Cloudflare challenge, and paywalled EUROCRYPT 2025 LNCS \
+    15607). Not yet verified."
   scope := "The puncturable PRF is the word-level GGM tree of a deterministic polynomial-time \
     pseudorandom generator whose output has at least 2λ bits, evaluated at the m = 2^ballBits(λ) \
     balls padded with zeros to λ bits; a ball's bin among n = 2^binBits(λ) is read from the \
@@ -53,6 +57,10 @@ register_result "small-domain-pprf" where
   corollaries := [Cslib.Crypto.PseudorandomGenerator.smallDomainPRF_xorFunctionalProgPrivate,
     Cslib.Crypto.PseudorandomGenerator.smallDomainPRF_programmingCorrect,
     Cslib.Crypto.PseudorandomGenerator.smallDomainPRF_pseudorandom]
+  review := .recorded
+  reviewNote := "Source unavailable: GhoshalZhouShiPeng2025 could not be retrieved (tried ePrint \
+    2025/300, which returned HTTP 403 Cloudflare challenge, and paywalled EUROCRYPT 2025 LNCS \
+    15607). Not yet verified."
   scope := "Figure 2 instantiated only with GGM: both the puncturable PRF and the padding PRF \
     are the word-level GGM tree of a deterministic polynomial-time pseudorandom generator whose \
     output has at least 2λ bits, evaluated on inputs padded with zeros to λ bits, rather than \
@@ -80,6 +88,10 @@ register_result "small-domain-pprf-random-sim" where
         (PDF p. 16); proved as \"Theorem 5.2\" in Appendix B.1, printed p. 29 (PDF p. 32)" }
   ]
   theorems := [Cslib.Crypto.PseudorandomGenerator.smallDomainPRF_xorProgPrivate_randomSim]
+  review := .recorded
+  reviewNote := "Source unavailable: GhoshalZhouShiPeng2025 could not be retrieved (tried ePrint \
+    2025/300, which returned HTTP 403 Cloudflare challenge, and paywalled EUROCRYPT 2025 LNCS \
+    15607). Not yet verified."
   scope := "Figure 2 on GGM as in the entry small-domain-pprf (padded inputs, n = 2^binBits(λ) \
     bins and polynomially bounded m = 2^ballBits(λ) balls, with logarithms computable in unary \
     polynomial time), but without the hypothesis m = ω(n log λ), and so without a polynomial \

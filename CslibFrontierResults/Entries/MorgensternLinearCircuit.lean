@@ -37,8 +37,10 @@ register_result "morgenstern-linear-circuit-determinant-bound" where
     Cslib.Circuits.Linear.sylvesterHadamard_morgenstern_vs_valiant_rigidity
   ]
   review := .recorded
-  reviewNote := "Awaiting independent non-author PR review and primary-PDF locator verification \
-    for Morgenstern 1973 (ACM JACM PDF returned HTTP 403 in this pass); not human review."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    Morgenstern1973 (JACM 20(2):305-306, DOI 10.1145/321752.321761) is paywalled and unavailable \
+    for direct verification. All 14 Lean theorem statements and definitions in Morgenstern.lean \
+    were inspected and show no internal Lean defects."
   scope := "Proves Morgenstern's arbitrary-depth determinant/minor upper bound for linear \
     circuits over any [NormedCommRing K] [NormOneClass K] (general product form, bounded-weight \
     fan-in-2 innerSize form for 1 / 2 ≤ M, and unit-modulus multiarySize form for ‖a_i‖ ≤ 1), \

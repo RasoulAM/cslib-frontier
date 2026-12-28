@@ -24,6 +24,13 @@ register_result "odonnell-directed-pivotality" where
     Cslib.BitString.influence_signVal_eq_two_mul_expect_pivotal,
     Cslib.BitString.totalInfluence_signVal_eq_two_mul_expect_pivotal
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6 Exercise 2.10, p. 61): \
+    influence_signVal_eq_two_mul_expect_pivotal and \
+    totalInfluence_signVal_eq_two_mul_expect_pivotal match the directed pivotality identities for \
+    both outputs b verbatim."
   scope := "For every Boolean function on a finite cube and either output b, a uniform input \
     starts at b and leaves b on flipping coordinate i with probability Infᵢ[f]/2. Summing gives \
     I[f] = 2 E[number of b-pivotal coordinates]. The signs +1 and −1 correspond to false and true."
@@ -39,6 +46,12 @@ register_result "odonnell-coordinate-influence-variance" where
     Cslib.BitString.influence_signVal_le_two_mul_min,
     Cslib.BitString.influence_signVal_le_expect_sub_expect_sq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6 Exercise 2.8, p. 61): \
+    influence_signVal_le_two_mul_min and influence_signVal_le_expect_sub_expect_sq prove Inf_i[f] \
+    <= 2*min(Pr[f=1], Pr[f=-1]) <= Var[f] directly without Fourier formulas."
   scope := "On the uniform finite cube, Infᵢ[f] ≤ 2 min(Pr[f = 1], Pr[f = −1]) ≤ Var[f] for \
     every Boolean function read as signs. The two probabilities are the relative Hamming \
     distances to the opposite constants. The proof uses directed pivotality and Proposition 1.15 \

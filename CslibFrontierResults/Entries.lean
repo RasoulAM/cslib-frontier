@@ -178,6 +178,7 @@ import CslibFrontier.Computability.Complexity.Classes.LogSpace.Complement
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.DeterministicTransitiveClosure
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.DeterministicTransitiveClosure.Converse
+import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordered
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.Ordered.Reachability
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.TransitiveClosure
 import CslibFrontier.Computability.Complexity.Classes.LogSpace.FirstOrder.TransitiveClosure.Converse
@@ -541,6 +542,13 @@ register_result "connectivity-evasiveness" where
       locator := "2007 public draft, PDF 228 / printed p. 212" }
   ]
   theorems := [Cslib.BitString.Graph.complexity_connectivity]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 PDF: verified Theorem 11.4 (printed p. 212 / PDF p. 228); \
+    complexity_connectivity matches D(f) = m.choose 2 faithfully for every m. Pinned source: \
+    AroraBarak07: Web draft dated 2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf \
+    (489 pp., SHA-256 da0881782a35bde6)."
   scope := "For every m, the total connectivity function on labelled undirected simple graphs \
     on Fin m has deterministic decision-tree complexity m.choose 2. Each input coordinate \
     represents one unordered pair of distinct vertices; repeated queries are allowed. Mathlib \
@@ -559,6 +567,12 @@ register_result "cook-levin" where
     Cslib.Complexity.CookLevin.SAT_npComplete,
     Cslib.Complexity.CookLevin.UNSAT_coNPComplete
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements SAT_npComplete and UNSAT_coNPComplete (Completeness.lean:52,:56) are internally \
+    clean and non-vacuous, but cited commercial editions AroraBarak09 (CUP 2009) and \
+    Papadimitriou94 (Addison-Wesley 1994) could not be retrieved directly."
   scope := "SAT and UNSAT over CNF formulas with natural-number variables under the explicit \
     framed encoding encCNF. NP uses one native multi-tape polynomial-time verifier with \
     certificates of exact polynomial length; hardness is under total native polynomial-time \
@@ -573,6 +587,15 @@ register_result "tmsat-np-complete" where
       locator := "Web draft 2007-01-08, printed p. 44; PDF p. 60" }
   ]
   theorems := [Cslib.Complexity.TMSAT.npComplete]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (web draft 2007-01-08, theory.cs.princeton.edu/complexity/book.pdf): verified Theorem 2.9 on \
+    printed p. 44 (PDF p. 60). TMSAT.npComplete faithfully matches the source language, unary \
+    encodings of 1^n and 1^t, and NP-completeness. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Arora and Barak, Computational \
+    Complexity: A Modern Approach, web draft dated 2007-01-08 21:59, 489 pp.; SHA-256 \
+    da0881782a35)."
   scope := "Instances (α, x, 1^n, 1^t) as the structure TMSATInstance under encTMSATInstance, \
     with the native machine description, raw input bits and unary n and t. Acceptance is a \
     halted run with output [true] of the universal interpreter for t steps on delimit x ++ u, \
@@ -586,6 +609,14 @@ register_result "truth-table-cnf-size" where
       locator := "Web draft 2007-01-08, printed p. 46; PDF p. 62" }
   ]
   theorems := [Cslib.Logic.PL.CNF.exists_eval_eq_connectiveCount_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Claim 2.14, printed p. 46 / PDF p. 62): \
+    exists_eval_eq_connectiveCount_le faithfully formalizes the l * 2^l AND/OR-symbol CNF upper \
+    bound for every Boolean function on l variables. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 pp., \
+    SHA-256 da0881782a35)."
   scope := "Functions (Fin ℓ → Bool) → Bool and list CNFs over Fin ℓ. The size measure \
     connectiveCount counts binary connectives: k - 1 ORs per clause of k literals and m - 1 \
     ANDs between m clauses. The source's size ℓ·2^ℓ is read as an upper bound."
@@ -598,6 +629,15 @@ register_result "dir-ham-path-any-np-complete" where
       locator := "Web draft 2007-01-08, printed p. 52; PDF p. 68" }
   ]
   theorems := [Cslib.Complexity.DirHamPathAny_npComplete]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (web draft 2007-01-08, theory.cs.princeton.edu/complexity/book.pdf): verified Theorem 2.18 on \
+    printed p. 52 (PDF p. 68). DirHamPathAny_npComplete faithfully matches dHAMPATH \
+    NP-completeness, with empty-graph convention and reduction route documented in scope. Pinned \
+    source: https://theory.cs.princeton.edu/complexity/book.pdf (Arora and Barak, Computational \
+    Complexity: A Modern Approach, web draft dated 2007-01-08 21:59, 489 pp.; SHA-256 \
+    da0881782a35)."
   scope := "Finite listed graphs under encGraph with some Hamiltonian path; graphs without \
     declared vertices are not members. Hardness reduces the designated-endpoint DirHamPath \
     (Sipser's diamond construction) by adding a fresh source and sink, not the draft's \
@@ -611,6 +651,15 @@ register_result "quadeq-np-complete" where
       locator := "Web draft 2007-01-08, printed p. 64; PDF p. 80" }
   ]
   theorems := [Cslib.Complexity.QUADEQ_npComplete]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (web draft 2007-01-08, theory.cs.princeton.edu/complexity/book.pdf): verified Chapter 2 \
+    Exercise 18 on printed p. 64 (PDF p. 80). QUADEQ_npComplete faithfully matches the exercise \
+    statement and SAT-reduction hint. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Arora and Barak, Computational \
+    Complexity: A Modern Approach, web draft dated 2007-01-08 21:59, 489 pp.; SHA-256 \
+    da0881782a35)."
   scope := "Systems of quadratic equations over 𝔽₂ as lists of QuadEquation records under \
     QUADEQ.encoding: each equation lists the monomials u_i u_j with a_ij = 1, repeated \
     monomials cancelling in pairs, with binary natural-number variable labels and no bound on \
@@ -745,6 +794,13 @@ register_result "pcp" where
   theorems := [
     Cslib.Complexity.NP_eq_PCP_log
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: AroraBarak07 \
+    Definition 18.1 and Theorem 18.2 (standalone Ch. 18 pcpchap.pdf, §18.1, p. 18.3) verified \
+    directly and match NP_eq_PCP_log, but first cited source Dinur2007 Theorem 1.1 (Feb 13, 2007 \
+    manuscript, pp. 1-2) could not be retrieved directly due to anti-bot challenges on Weizmann \
+    and ACM DL."
   scope := "NP = PCP(log n, 1) for every injective instance encoding. The verifier's coin \
     count, nonadaptive proof addresses and verdict are each computable in polynomial time; it \
     uses O(log n + 1) random bits and O(1) queries, with perfect completeness and soundness at \
@@ -760,11 +816,18 @@ register_result "goldreich-pcp-effective-length" where
       locator := "r5.pdf; PDF pp. 66–67 / printed pp. 448–449" }
   ]
   theorems := [Cslib.Complexity.exists_proofLocations_adaptive]
-  review := .recorded
-  reviewNote :=
-      "Replaced decision-tree stand-in with adaptive FunctionOracleComp proof-oracle bound; \
-    awaiting independent non-author source check against Goldreich (2007 Draft R5), Exercise 9.15 \
-    (r5.pdf pp. 66–67 / printed pp. 448–449); not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR5 (r5.pdf, Exercise 9.15, PDF pp. 66-67 / printed pp. 448-449): faithful. \
+    Opened exists_proofLocations_adaptive and its unifSpec 1 fair-bit and FunctionOracleComp \
+    adaptive proof-oracle definitions; all 6 points match the adaptive half of Exercise 9.15 with \
+    the sharp (2^q - 1) * 2^r <= 2^(q + r) bound and structural coin/query budgets disclosed in \
+    scope (replaces prior decision-tree stand-in with the adaptive FunctionOracleComp proof-oracle \
+    bound). Pinned source: Goldreich2007DraftR5 April 2007 draft r5.pdf via Wayback Machine \
+    snapshot 20251216033259 \
+    (https://web.archive.org/web/20251216033259if_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r5.pdf, 124 pp., SHA-256 67616fb473bfdbf3)."
   scope := "Sharp bound (2^q(n) - 1) · 2^r(n) ≤ 2^(q(n) + r(n)) on the finite set S of proof \
     locations for an adaptive verifier V : α → FunctionOracleComp Unit Bool against bit-valued \
     proof \
@@ -855,12 +918,24 @@ register_result "fagin" where
   title := "Fagin: logic captures NP"
   topic := "descriptive complexity"
   sources := [
-    { paper := Fagin1974, theorem := unverified, locator := unverified },
-    { paper := Immerman1999, theorem := unverified, locator := unverified }
+    { paper := Immerman1999, theorem := "Proposition 7.6 and Theorem 7.8 (Fagin's Theorem)",
+      locator := "Sections 7.1-7.2, author sample PDF (ch7.pdf), pp. 145-149" }
   ]
   theorems := [
     Cslib.Logic.ESO.definable_iff_isoClosed_and_queryLanguage_mem_NP
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman1999 \
+    (Chapter 7, Proposition 7.6 and Theorem 7.8, sample PDF pp. 145-149 / Springer TOC Section 7.2 \
+    p. 150; Definitions 1.24 and 2.1 in ch0_1_2.pdf): \
+    Cslib.Logic.ESO.definable_iff_isoClosed_and_queryLanguage_mem_NP faithfully formalizes \
+    order-free Fagin's theorem over finite relational vocabularies using unary-cardinality \
+    structure encodings encStructure and native multi-tape NP, extending cleanly to empty \
+    universes, singletons, and nullary relations. Fagin1974 (SIAM-AMS Vol. 7) was not retrieved \
+    and was not directly inspected. Pinned source: Immerman1999 \
+    (https://people.cs.umass.edu/~immerman/book/ch7.pdf, SHA-256 7cd62b24789f; ch0_1_2.pdf, \
+    SHA-256 f59c173a8b12; tableOfContents.pdf, SHA-256 bdf1eeeb40d2)."
   scope := "A class of finite structures over a relational language with a finite vocabulary is \
     existential second-order definable iff it is isomorphism-closed and its query language is \
     in NP under the explicit structure encoding encStructure. No further hypotheses: empty \
@@ -874,6 +949,12 @@ register_result "hoza-min-isolating-weight-generator" where
       locator := "ECCC TR26-323, §1.2, printed and PDF p. 2" }
   ]
   theorems := [Cslib.Reachability.Hoza.generatedWeight_certified]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: ECCC TR26-323 \
+    (Hoza2026NLUL) could not be retrieved because eccc.weizmann.ac.il is returning a maintenance \
+    page and Wayback lacks /download. Lean theorem generatedWeight_certified (Certificate.lean:39) \
+    and all named definitions were inspected and found internally sound."
   scope := "Rectangular layered digraphs on Fin (n + 1) × Fin w with edges advancing one layer. \
     Path weights sum internal vertices. The seed has logarithmic length and gives polynomially \
     bounded natural weights. Some seed min-isolates all reachable pairs in each graph. One finite \
@@ -888,6 +969,12 @@ register_result "hoza-nl-eq-ul" where
       locator := "ECCC TR26-323, 20 November 2026, Section 1" }
   ]
   theorems := [Cslib.Complexity.NL_eq_UL]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: ECCC TR26-323 \
+    (Hoza2026NLUL) could not be retrieved because eccc.weizmann.ac.il is returning a maintenance \
+    page and Wayback lacks /download. Lean theorem NL_eq_UL (Hoza.lean:78) and UL \
+    (Counting.lean:58) were inspected and found internally sound."
   scope := "Unconditional class equality for arbitrary injective binary input encodings. \
     The native multi-tape machines read the original input in place and charge visited work-tape \
     cells on all computation prefixes. A single finite counting machine per language has one \
@@ -903,6 +990,11 @@ register_result "savitch" where
   theorems := [
     Cslib.Complexity.NPSPACE_eq_PSPACE
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: cited sources \
+    Sipser2013 and AroraBarak09 are paywalled commercial textbooks and could not be retrieved \
+    directly; Lean definitions and NPSPACE_eq_PSPACE show no internal defect."
   scope := "Class equality for arbitrary injective encodings. PSPACE is total deterministic \
     decision by one native multi-tape machine in polynomial work space; NPSPACE uses one \
     finite-state nondeterministic machine whose every computation prefix respects a \
@@ -922,6 +1014,12 @@ register_result "savitch-general" where
     Cslib.Complexity.NSPACE_subset_DSPACE_sq,
     Cslib.Complexity.mem_DSPACE_sq_of_recognizesInSpace
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: none of \
+    Savitch1970 (DOI 10.1016/S0022-0000(70)80006-X), Sipser2013 (Theorem 8.5 p. 351), or \
+    AroraBarak09 (Theorem 4.14) could be retrieved for direct verification. Lean theorems in \
+    Nondeterministic/Savitch.lean:60,84 were inspected and found internally sound."
   scope := "NSPACE(s) ⊆ DSPACE(s²) for every s with log₂ n ≤ s(n); no constructibility \
     assumed. One finite-state native nondeterministic machine per problem, work space \
     c₁·s(n) + c₂ along every computation prefix; the recognizer form permits nonterminating \
@@ -940,6 +1038,12 @@ register_result "space-hierarchy" where
     Cslib.Complexity.DSPACE_ssubset_DSPACE,
     Cslib.Complexity.L_ssubset_DSPACE_log2_sq
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: cited sources \
+    StearnsHartmanisLewis1965, Sipser2013, and AroraBarak09 are paywalled and could not be \
+    retrieved directly; Lean statements and SpaceConstructible/DSPACE/L definitions show no \
+    internal defect."
   scope := "DSPACE f ⊂ DSPACE g on binary words for space-constructible g with ⌊log₂ n⌋ ≤ g n \
     when every c·f(n)+c is eventually below g(n): the textbook gap and logarithmic threshold. \
     DSPACE is total deterministic decision by one native multi-tape machine within \
@@ -949,14 +1053,21 @@ register_result "nspace-hierarchy" where
   title := "The nondeterministic space hierarchy"
   topic := "space complexity"
   sources := [
-    { paper := Immerman1988, theorem := "Corollary 4", locator := unverified },
-    { paper := Sipser2013, theorem := unverified, locator := unverified },
-    { paper := Szelepcsenyi1987, theorem := unverified, locator := unverified }
+    { paper := Immerman1988, theorem := "Corollary 4",
+      locator := "Author copy (space.pdf) of SIAM J. Comput. 17(5):935-938 (1988), pp. 4-5" }
   ]
   theorems := [
     Cslib.Complexity.NSPACE_ssubset_NSPACE,
     Cslib.Complexity.NL_ssubset_NSPACE_log2_sq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman1988 \
+    (author copy space.pdf, Corollary 4 pp. 4-5): faithful match for NSPACE_ssubset_NSPACE and \
+    NL_ssubset_NSPACE_log2_sq (with hfg equivalent to f = o(g) under log2 <= g). Secondary sources \
+    Sipser2013 and Szelepcsenyi1987 were not retrieved. Pinned source: \
+    https://people.cs.umass.edu/~immerman/pub/space.pdf (Immerman author copy of SIAM J. Comput. \
+    17(5):935-938, 1988, 7 pp., SHA-256 c4c9cbffb1dd)."
   scope := "NSPACE f ⊂ NSPACE g on binary words for space-constructible g with ⌊log₂ n⌋ ≤ g n \
     when every c·f(n)+c is eventually below g(n), the same hypotheses as the deterministic \
     hierarchy. NSPACE is decision by one finite-state native nondeterministic multi-tape machine \
@@ -968,12 +1079,23 @@ register_result "alternation" where
   title := "Chandra–Kozen–Stockmeyer: AP equals PSPACE"
   topic := "space complexity"
   sources := [
-    { paper := ChandraKozenStockmeyer1981, theorem := unverified, locator := unverified },
-    { paper := Sipser2013, theorem := unverified, locator := unverified }
+    { paper := ChandraKozenStockmeyer1981,
+      theorem := "Corollary 3.6 (with Definition 2.5)",
+      locator := "JACM 28(1), Section 3, printed p. 122 (PDF p. 9); Definition 2.5 printed p. \
+        120 (PDF p. 7)" }
   ]
   theorems := [
     Cslib.Complexity.AP_eq_PSPACE
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChandraKozenStockmeyer1981 (JACM 28(1), Section 3 Corollary 3.6 printed p. 122 / PDF p. 9 and \
+    Definition 2.5 printed p. 120 / PDF p. 7): faithful match for AP_eq_PSPACE with binary \
+    halting-decider model and exclusion of AL = P disclosed in scope. Secondary textbook \
+    Sipser2013 was not retrieved. Pinned source: \
+    https://people.cs.umass.edu/~immerman/cs601/alternation.pdf (Chandra-Kozen-Stockmeyer, JACM \
+    28(1):114-133, January 1981, 20 pp., SHA-256 c3d33bbd4a6b)."
   scope := "One finite-state alternating multi-tape machine per problem (two transition \
     functions as in Arora–Barak, least-fixed-point acceptance), every computation path halting \
     within polynomial time; PSPACE is deterministic polynomial space; arbitrary injective \
@@ -1013,6 +1135,14 @@ register_result "ncl-planar-and-or-pspace-complete" where
     Cslib.Complexity.NCL.PlanarAndOrNCLEdge_pspaceComplete,
     Cslib.Complexity.NCL.PlanarAndOrNCLEdgeToEdge_pspaceComplete
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HearnDemaine2005 (authors' version paper.pdf, Section 3.2 Theorem 9 p. 9, Theorem 5 p. 7, \
+    Corollary 6 p. 8, Sections 2.1-2.2 pp. 2-4): faithful match across all three planar AND/OR NCL \
+    PSPACE-completeness theorems using general encodings with no planar drawing in the input. \
+    Pinned source: https://erikdemaine.org/papers/NCL_TCS/paper.pdf (Hearn-Demaine authors' \
+    version of TCS 343(1-2):72-96, 2005, 19 pp., SHA-256 9097de748ad7)."
   scope := "Configuration-to-configuration, configuration-to-edge and directional edge-to-edge \
     reachability on finite AND/OR multigraphs whose incidence graph has a continuous polygonal \
     embedding. The problems use the general binary graph encodings, admit self-loops and \
@@ -1025,12 +1155,22 @@ register_result "alternation-apspace-exp" where
   title := "Chandra–Kozen–Stockmeyer: APSPACE equals EXP"
   topic := "space complexity"
   sources := [
-    { paper := ChandraKozenStockmeyer1981, theorem := unverified, locator := unverified },
-    { paper := Sipser2013, theorem := unverified, locator := unverified }
+    { paper := ChandraKozenStockmeyer1981,
+      theorem := "Corollary 3.6 (with Definition 2.5)",
+      locator := "JACM 28(1), Section 3, printed p. 122 (PDF p. 9); Definition 2.5 printed p. \
+        120 (PDF p. 7)" }
   ]
   theorems := [
     Cslib.Complexity.APSPACE_eq_EXP
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChandraKozenStockmeyer1981 (JACM 28(1), Section 3 Corollary 3.6 printed p. 122 / PDF p. 9 and \
+    Definition 2.5 printed p. 120 / PDF p. 7): faithful match for APSPACE_eq_EXP with model \
+    conventions disclosed in scope. Secondary textbook Sipser2013 was not retrieved. Pinned \
+    source: https://people.cs.umass.edu/~immerman/cs601/alternation.pdf (Chandra-Kozen-Stockmeyer, \
+    JACM 28(1):114-133, January 1981, 20 pp., SHA-256 c3d33bbd4a6b)."
   scope := "One finite-state alternating multi-tape machine per problem with least-fixed-point \
     acceptance, polynomial work space along every computation prefix and every branch halting; \
     EXP is deterministic decision within c₁·2^(n^d) + c₂ steps, with any space bound; \
@@ -1040,14 +1180,25 @@ register_result "alternation-aspace-dtime" where
   title := "Chandra–Kozen–Stockmeyer: alternating space s is within deterministic time 2^O(s)"
   topic := "space complexity"
   sources := [
-    { paper := ChandraKozenStockmeyer1981, theorem := unverified, locator := "Section 3" },
-    { paper := Sipser2013, theorem := unverified, locator := "Section 10.3" }
+    { paper := ChandraKozenStockmeyer1981,
+      theorem := "Theorem 3.3",
+      locator := "JACM 28(1), Section 3, statement printed p. 122 (PDF p. 9), proof printed p. \
+        124 (PDF p. 11)" }
   ]
   theorems := [
     Turing.MultiTapeATM.RecognizesInSpace.mem_DTIME,
     Cslib.Complexity.exists_mem_DTIME_of_mem_ASPACE,
     Cslib.Complexity.exists_mem_DTIME_of_mem_ASPACE_of_log2_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChandraKozenStockmeyer1981 (JACM 28(1), Section 3 Theorem 3.3 printed p. 122 / PDF p. 9, proof \
+    printed p. 124 / PDF p. 11): faithful match for all three ASPACE-to-DTIME theorems with \
+    all-prefix space convention and exclusion of converse Theorem 3.4 disclosed in scope. \
+    Secondary textbook Sipser2013 was not retrieved. Pinned source: \
+    https://people.cs.umass.edu/~immerman/cs601/alternation.pdf (Chandra-Kozen-Stockmeyer, JACM \
+    28(1):114-133, January 1981, 20 pp., SHA-256 c3d33bbd4a6b)."
   scope := "One finite-state alternating multi-tape machine per problem with least-fixed-point \
     acceptance and work space s(n) (RecognizesInSpace.mem_DTIME, branches need not halt) or \
     c₁·s(n) + c₂ with every branch halting (ASPACE) along every computation prefix; DTIME is \
@@ -1067,6 +1218,12 @@ register_result "nspace-dtime" where
     Cslib.Complexity.exists_mem_DTIME_of_mem_NSPACE_of_log2_le,
     Turing.MultiTapeNTM.RecognizesInSpace.mem_DTIME
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: neither \
+    AroraBarak09 (Section 4.1) nor Sipser2013 (Section 8.4) could be retrieved for direct \
+    verification. Lean statements in DeterministicTime.lean:72,101,111 were inspected and found \
+    internally sound."
   scope := "One finite-state binary nondeterministic multi-tape machine per problem with \
     work space c₁·s(n) + c₂ along every computation prefix; the recognizer form permits \
     nonterminating branches. DTIME is deterministic decision within \
@@ -1078,12 +1235,22 @@ register_result "reingold" where
   title := "Reingold: undirected reachability is in L"
   topic := "space complexity"
   sources := [
-    { paper := Reingold2008, theorem := unverified, locator := unverified },
-    { paper := AroraBarak09, theorem := unverified, locator := unverified }
+    { paper := Reingold2008,
+      theorem := "Theorem 4.1",
+      locator := "Author copy dated May 3, 2008 (sl.pdf) of JACM 55(4) Art. 17 (2008), Section \
+        4, printed and PDF p. 12" }
   ]
   theorems := [
     Cslib.Complexity.USTCON_mem_L
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Reingold2008 \
+    (author copy dated 2008-05-03 sl.pdf, Section 4 Theorem 4.1, p. 12): faithful match for \
+    USTCON_mem_L with encUSTCON adjacency-matrix encoding and exclusion of Theorem 4.2 (SL = L) \
+    disclosed in scope. Secondary textbook AroraBarak09 was not retrieved. Pinned source: \
+    https://omereingold.wordpress.com/wp-content/uploads/2014/10/sl.pdf (Reingold author copy \
+    dated May 3, 2008, of JACM 55(4) Art. 17, 2008, 23 pp., SHA-256 06abf4280421)."
   scope := "Simple undirected graphs encoded by a unary header 1^n 0 1^s 0 1^t 0 and the \
     row-major adjacency matrix (encUSTCON). One native machine halts on and decides every \
     encoded instance of length L within c·(⌊log₂ L⌋ + 1) work cells; malformed inputs are \
@@ -1103,6 +1270,15 @@ register_result "bipartite-in-logspace" where
     Cslib.Complexity.Bipartite.USTCON_logSpaceReducible_compl,
     Cslib.Complexity.Bipartite.mem_L
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Jan 2007 r2.pdf, Exercise 5.16, printed p. 196 / PDF p. 80): faithful \
+    match for all four Bipartite logspace theorems with many-to-one complement formulation and \
+    proof route disclosed in title and scope. Pinned source: \
+    https://web.archive.org/web/20210506123631id_/http://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf \
+    (Goldreich public draft r2.pdf, January 2007, 84 pp., archived copy of live Weizmann URL \
+    returning 503, SHA-256 40c735ae7a67)."
   scope := "Undirected graphs as symmetric loopless adjacency matrices on Fin n, encoded by \
     encUGraph (a unary header 1^n 0 and the row-major matrix); bipartite means Mathlib's \
     SimpleGraph.IsBipartite. The equivalence is under native visited-cell logspace many-one \
@@ -1121,6 +1297,15 @@ register_result "bounded-stcon-in-nl" where
   theorems := [
     Cslib.Complexity.BoundedSTCON.mem_NL
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Jan 2007 r2.pdf, Exercise 5.19, printed p. 197 / PDF p. 81): faithful \
+    match for BoundedSTCON.mem_NL with natural-number bound encoding and native visited-cell NL \
+    disclosed in scope. Pinned source: \
+    https://web.archive.org/web/20210506123631id_/http://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf \
+    (Goldreich public draft r2.pdf, January 2007, 84 pp., archived copy of live Weizmann URL \
+    returning 503, SHA-256 40c735ae7a67)."
   scope := "Directed adjacency-matrix graphs (encSTCON, framed) followed by a natural bound in \
     binary (encBoundedSTCON); walks of at most bound arcs, zero-length walks allowed. Negative \
     integer bounds are outside the encoding (they are always no-instances). Native visited-cell \
@@ -1136,6 +1321,15 @@ register_result "undirected-distance-at-most-nl-complete" where
   theorems := [
     Cslib.Complexity.UDistanceAtMost.logSpaceComplete
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Jan 2007 r2.pdf, Exercise 5.24 at-most variant, printed p. 198 / PDF p. \
+    82): faithful match for UDistanceAtMost.logSpaceComplete with natural-number bound encoding \
+    and native visited-cell NL disclosed in scope. Pinned source: \
+    https://web.archive.org/web/20210506123631id_/http://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf \
+    (Goldreich public draft r2.pdf, January 2007, 84 pp., archived copy of live Weizmann URL \
+    returning 503, SHA-256 40c735ae7a67)."
   scope := "The literal 'at most K' question. Undirected graphs as symmetric loopless adjacency \
     matrices with terminals (encUSTCON), framed and followed by the natural bound K in binary \
     (encUDistance); the language is edist s t ≤ K, equivalently a path of at most K edges. \
@@ -1152,6 +1346,16 @@ register_result "undirected-shortest-distance-nl-complete" where
   theorems := [
     Cslib.Complexity.UDistanceEq.logSpaceComplete
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Jan 2007 r2.pdf, Exercise 5.24 and Exercise 5.27, printed pp. 198-199 / \
+    PDF pp. 82-83): faithful match for UDistanceEq.logSpaceComplete under the shortest-distance \
+    reading, with the difference from literal simple-path length transparently disclosed in title, \
+    source_theorem, and scope. Pinned source: \
+    https://web.archive.org/web/20210506123631id_/http://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf \
+    (Goldreich public draft r2.pdf, January 2007, 84 pp., archived copy of live Weizmann URL \
+    returning 503, SHA-256 40c735ae7a67)."
   scope := "An interpretation, not the literal question: 'a path of length exactly K' is read \
     as 'the distance is K' (edist s t = K), following the exercise title, its NL = coNL \
     guideline and Exercise 5.27. The literal question differs: a triangle with adjacent \
@@ -1171,6 +1375,15 @@ register_result "uconn-in-logspace" where
     Cslib.Complexity.UCONN.logSpaceReducible_USTCON,
     Cslib.Complexity.UCONN_mem_L
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Jan 2007 r2.pdf, Theorem 5.6, printed p. 170 / PDF p. 54): faithful \
+    match for UCONN_mem_L and UCONN.logSpaceReducible_USTCON with Preconnected empty-graph \
+    convention and USTCON proof route disclosed in scope. Pinned source: \
+    https://web.archive.org/web/20210506123631id_/http://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf \
+    (Goldreich public draft r2.pdf, January 2007, 84 pp., archived copy of live Weizmann URL \
+    returning 503, SHA-256 40c735ae7a67)."
   scope := "Undirected graphs as symmetric loopless adjacency matrices on Fin n, encoded by \
     encUGraph (a unary header 1^n 0 and the row-major matrix). Connected means a path between \
     every pair of vertices (Appendix G.1), formalized as SimpleGraph.Preconnected, so the graph \
@@ -1189,6 +1402,18 @@ register_result "strongly-connected-nl-complete" where
       locator := "January 2007 r2.pdf, printed p. 198; PDF p. 82" }
   ]
   theorems := [Cslib.Complexity.StronglyConnected.logSpaceComplete]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (web draft 2007-01-08, Ch. 4 Ex. 4, printed p. 89 / PDF p. 105) and Goldreich2007DraftR2 (Jan \
+    2007 r2.pdf, Ex. 5.23, printed p. 198 / PDF p. 82): faithful match on NL-completeness of \
+    StronglyConnected under native logspace many-one reductions with all encoding and \
+    space-measure conventions disclosed in scope. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Arora-Barak web draft 2007-01-08 21:59, \
+    489 pp., SHA-256 da0881782a35); \
+    https://web.archive.org/web/20210506123631id_/http://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf \
+    (Goldreich public draft r2.pdf, January 2007, 84 pp., archived copy of live Weizmann URL \
+    returning 503, SHA-256 40c735ae7a67)."
   scope := "Digraphs on Fin n with loops allowed, encoded by encDigraph: a unary header 1^n 0 \
     and the row-major adjacency matrix (the encSTCON layout without s and t); the empty digraph \
     is strongly connected. Native visited-cell NL: membership by a logspace conjunctive \
@@ -1201,11 +1426,23 @@ register_result "primes" where
   title := "Agrawal–Kayal–Saxena: PRIMES is in P"
   topic := "algorithms"
   sources := [
-    { paper := AKS2004, theorem := unverified, locator := unverified }
+    { paper := AKS2004,
+      theorem := "Main Theorem (PRIMES is in P), Theorem 4.1, and Theorem 5.1",
+      locator := "Annals of Mathematics 160(2) (2004), §1 p. 781, §4 Algorithm & Theorem 4.1 \
+        pp. 784-785, §5 Theorem 5.1 pp. 789-790" }
   ]
   theorems := [
     Cslib.Complexity.primes_mem_P
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AKS2004 \
+    (Annals of Mathematics 160(2), 2004, pp. 781-793, §4 Theorem 4.1 pp. 784-785 and §5 Theorem \
+    5.1 pp. 789-790). Verified primes_mem_P establishes {n: Nat | n.Prime} in P encNat in the \
+    native deterministic multi-tape TM model with binary encoding, matching the qualitative PRIMES \
+    in P headline. Pinned source: \
+    https://annals.math.princeton.edu/wp-content/uploads/annals-v160-n2-p12.pdf (Agrawal, Kayal, \
+    Saxena, Annals of Mathematics 160(2), 2004, pp. 781-793, SHA-256 cdf418fbe5948a9a)."
   scope := "Naturals in binary, least significant digit first (encNat); native multi-tape P \
     with polynomial time and space. The decider is the AKS algorithm with integer thresholds \
     on the word RAM, simulated by a Turing machine; no exponent is stated."
@@ -1214,12 +1451,22 @@ register_result "immerman-szelepcsenyi" where
   title := "Immerman–Szelepcsényi: nondeterministic space is closed under complement"
   topic := "space complexity"
   sources := [
-    { paper := Immerman1988, theorem := unverified, locator := unverified },
-    { paper := Szelepcsenyi1987, theorem := unverified, locator := unverified }
+    { paper := Immerman1988,
+      theorem := "Theorem 1 (and Remark on non-constructible s)",
+      locator := "Author copy (space.pdf) of SIAM J. Comput. 17(5):935-938 (1988), p. 2 \
+        (Theorem 1) and pp. 3-4 (Remark)" }
   ]
   theorems := [
     Cslib.Complexity.NSPACE_eq_coNSPACE
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman1988 \
+    (author copy space.pdf, Theorem 1 p. 2 and Remark pp. 3-4): faithful match for \
+    NSPACE_eq_coNSPACE with halting all-prefix NSPACE model disclosed in scope. Co-discoverer \
+    paper Szelepcsenyi1987 (EATCS Bulletin 33) was not retrieved. Pinned source: \
+    https://people.cs.umass.edu/~immerman/pub/space.pdf (Immerman author copy of SIAM J. Comput. \
+    17(5):935-938, 1988, 7 pp., SHA-256 c4c9cbffb1dd)."
   scope := "NSPACE(s) = coNSPACE(s) for every s with log₂ n ≤ s(n); no constructibility \
     assumed. One finite-state native machine per problem, work space c₁·s(n) + c₂ along every \
     computation prefix, every branch terminating, arbitrary injective encodings."
@@ -1228,12 +1475,21 @@ register_result "immerman-szelepcsenyi-nl" where
   title := "Immerman–Szelepcsényi: NL equals coNL"
   topic := "space complexity"
   sources := [
-    { paper := Immerman1988, theorem := unverified, locator := unverified },
-    { paper := Szelepcsenyi1987, theorem := unverified, locator := unverified }
+    { paper := Immerman1988,
+      theorem := "Theorem 1 (specialized to s(n) = log n, NL = NSPACE[log n])",
+      locator := "Author copy (space.pdf) of SIAM J. Comput. 17(5):935-938 (1988), p. 2 and p. 4" }
   ]
   theorems := [
     Cslib.Complexity.NL_eq_coNL
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman1988 \
+    (author copy space.pdf, Theorem 1 p. 2 and NL = NSPACE[log n] p. 4): faithful match for \
+    NL_eq_coNL with native halting all-prefix NL model disclosed in scope. Co-discoverer paper \
+    Szelepcsenyi1987 was not retrieved. Pinned source: \
+    https://people.cs.umass.edu/~immerman/pub/space.pdf (Immerman author copy of SIAM J. Comput. \
+    17(5):935-938, 1988, 7 pp., SHA-256 c4c9cbffb1dd)."
   scope := "NL = coNL for the native class NL (one finite-state machine, work space \
     c·(⌊log₂ n⌋ + 1) along every computation prefix, every branch halting) and arbitrary \
     injective encodings: the case s = log₂ of the nondeterministic-space theorem."
@@ -1242,16 +1498,29 @@ register_result "shamir" where
   title := "Shamir: IP equals PSPACE"
   topic := "interactive proofs"
   sources := [
-    { paper := Shamir1992, theorem := unverified, locator := unverified },
-    { paper := Shen1992, theorem := unverified, locator := unverified },
-    { paper := LundFortnowKarloffNisan1992, theorem := unverified, locator := unverified }
+    { paper := Shamir1992, theorem := "Section 1 (IP = PSPACE) and Theorem 6",
+      locator := "JACM 39(4), 1992, Section 1 p. 869 and Section 4 Theorem 6 p. 875" }
   ]
   theorems := [
     Cslib.Complexity.IP_eq_PSPACE
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Shamir1992 \
+    (JACM 39(4), 1992, Section 1 p. 869 and Section 4 Theorem 6 p. 875): faithful match for \
+    IP_eq_PSPACE (private fair-coin strict poly-clock verifier with 2/3 and 1/3 thresholds against \
+    all stateful provers; deterministic poly-space multi-tape TM). Moved \
+    LundFortnowKarloffNisan1992 (which Shamir1992 p. 869 records as proving PH subset IP, not IP = \
+    PSPACE) and Shen1992 (paywalled/unavailable for direct PDF verification) out of sources into \
+    scope and reviewNote. Pinned source: \
+    https://crypto.cs.mcgill.ca/~crepeau/COMP647/2007/TOPIC01/Shamir-IP=PSPACE.pdf (JACM 39(4) \
+    1992, pp. 869-877, 9 pp., SHA-256 \
+    64e55264e8386142cd8821ddccb435579ecd13a50658047d488011145d5a405f)."
   scope := "IP with private fair coins: one oracle-machine verifier under a strict polynomial \
     clock, completeness 2/3 and soundness 1/3 quantified over every stateful prover; PSPACE is \
-    decided by one deterministic machine in polynomial space; arbitrary injective encodings."
+    decided by one deterministic machine in polynomial space; arbitrary injective encodings. \
+    Historical background: Lund-Fortnow-Karloff-Nisan (1992) proved PH ⊆ IP (not IP = PSPACE), and \
+    Shen (1992) gave a simplified proof of IP = PSPACE (not directly inspected)."
 
 register_result "dip-eq-np" where
   title := "Deterministic interactive proofs decide exactly NP"
@@ -1261,6 +1530,13 @@ register_result "dip-eq-np" where
       locator := "web draft 2007-01-08, Section 8.1 (printed p. 148, PDF p. 164)" }
   ]
   theorems := [Cslib.Complexity.dIP_eq_NP]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora & Barak \
+    web draft 2007-01-08 (https://theory.cs.princeton.edu/complexity/book.pdf), §8.1, Definition \
+    8.2 and Theorem 8.3 (printed p. 148, PDF p. 164): dIP = NP matches (correcting the evident `= \
+    1` soundness typo in draft Definition 8.2). Pinned source: Arora & Barak web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf; 489 pp; SHA-256 da0881782a35)."
   scope := "dIP is the coin-free case of the IP model: a deterministic word-query verifier run \
     against every randomized stateful prover, strict oracle PPT (one machine, one polynomial \
     clock), completeness 1 and soundness 0; arbitrary injective encodings."
@@ -1294,6 +1570,13 @@ register_result "arora-barak-perfectly-complete-set-lower-bound" where
         printed p. 152" }
   ]
   theorems := [Cslib.Complexity.exists_perfectlyComplete_verifier_of_card_certifiedSet]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora & Barak \
+    web draft 2007-01-08 (https://theory.cs.princeton.edu/complexity/book.pdf), Chapter 8, \
+    Exercise 3 (printed p. 166, PDF p. 182) and §8.4.1 (printed p. 152, PDF p. 168): perfectly \
+    complete AM[2] set lower bound protocol matches. Pinned source: Arora & Barak web draft \
+    2007-01-08 (https://theory.cs.princeton.edu/complexity/book.pdf; 489 pp; SHA-256 da0881782a35)."
   scope := "Outside check: PR #6400, review 5953960536. One polynomial-time public-coin \
     two-message verifier (Arthur's random string, then Merlin's reply) for the whole input \
     family: with S_a the strings of N(n) bits having a c(n)-bit certificate accepted by a \
@@ -1312,6 +1595,18 @@ register_result "perfect-soundness-ip-subset-np" where
   ]
   theorems := [Cslib.Complexity.IsInteractiveProof.mem_NP,
     Cslib.Complexity.mem_NP_of_exists_pos_acceptProb]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR5 (r5.pdf, Section 9.1 Definition 9.1 and Proposition 9.2, PDF pp. 8-9 / \
+    printed pp. 390-391): faithful. Opened IsInteractiveProof.mem_NP, \
+    mem_NP_of_exists_pos_acceptProb, IsOraclePPTOn, and Prover definitions; all 6 points match and \
+    strictly strengthen Proposition 9.2 by dropping perfect completeness to any positive \
+    completeness c > 0, with coin-and-transcript NP certificate conventions disclosed in scope. \
+    Pinned source: Goldreich2007DraftR5 April 2007 draft r5.pdf via Wayback Machine snapshot \
+    20251216033259 \
+    (https://web.archive.org/web/20251216033259if_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r5.pdf, 124 pp., SHA-256 67616fb473bfdbf3)."
   scope := "Perfect soundness gives NP for every strict oracle-PPT IP verifier with any \
     positive completeness; the source's perfect-completeness assumption is dropped. The \
     certificate is a transcript of at most t messages and replies of at most t bits with the \
@@ -1327,6 +1622,12 @@ register_result "toda" where
   theorems := [
     Cslib.Complexity.PH_subset_PWithSharpPOracle
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: neither cited \
+    primary source (Toda1991, SIAM paywall; AroraBarak09, CUP 2009 published book) could be \
+    retrieved for direct verification. Lean statement PH_subset_PWithSharpPOracle and its \
+    definitions (PH, PWithSharpPOracle) were inspected with no internal defects."
   scope := "PH ⊆ P^#P, where P^#P is one polynomial-time oracle program that is correct against \
     every oracle language answering the bits of some #P function (explicit witness counts). \
     The class does not count queries; the construction asks a single one. PH uses \
@@ -1343,6 +1644,14 @@ register_result "sharp-cycle-fp-p-eq-np" where
     Cslib.Complexity.P_eq_NP_of_computableInPolyTime_SharpCycle,
     Cslib.Complexity.SharpCycle.mem_DirHamCycle_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (2007-01-08 draft, Section 9.1, Theorem 9.4, printed p. 173 / PDF p. 189): verified \
+    IsSimpleCycle, SharpCycle, DirHamCycle, mem_DirHamCycle_iff, and \
+    P_eq_NP_of_computableInPolyTime_SharpCycle; all 6 points match with the disclosed \
+    layer/threshold choices. Pinned source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 PDF pp., SHA-256 da0881782a35)."
   scope := "#CYCLE counts the simple directed cycles (Cycle values: nonempty, no repeated \
     vertex, declared vertices, arcs of the edge list; a self-loop is a cycle of length one) of \
     a graph under encGraph. FP is native polynomial-time computability with binary output \
@@ -1350,29 +1659,55 @@ register_result "sharp-cycle-fp-p-eq-np" where
     draft's n log n + 1 and n^(n^2). P = NP holds for every injective encoding."
 
 register_result "bqp-pp" where
-  title := "Adleman–DeMarrais–Huang: BQP is contained in PP"
+  title := "Adleman-DeMarrais-Huang: BQP is contained in PP"
   topic := "quantum complexity"
   sources := [
-    { paper := AdlemanDeMarraisHuang1997, theorem := unverified, locator := unverified }
+    { paper := AdlemanDeMarraisHuang1997, theorem := "Theorem 6.4 and Lemma 6.10",
+      locator := "SIAM J. Comput. 26(5):1524-1540 (1997), Section 6, Theorem 6.4 p. 1534 and Lemma \
+        6.10 pp. 1538-1539" }
   ]
   theorems := [
     Cslib.Complexity.BQP_subset_PP
   ]
-  scope := "BQP: bounded-error (2/3 versus 1/3) polynomial-time uniform families of circuits \
-    over the fixed gate set {Hadamard, NOT, CNOT, Toffoli}, generated from n in unary, \
-    accepting by measuring qubit 0 from the zero-padded input; PP is native multi-tape strict \
-    majority over certificates. Equivalence to textbook BQP over arbitrary elementary gates \
-    (universality, Solovay–Kitaev) is not formalized."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AdlemanDeMarraisHuang1997 (SIAM J. Comput. 26(5):1524-1540, Oct 1997, Section 6 Theorem 6.4 p. \
+    1534 and Lemma 6.10 pp. 1538-1539): faithful match for BQP_subset_PP in the library's \
+    disclosed uniform {Hadamard, NOT, CNOT, Toffoli} circuit model and native multi-tape \
+    strict-majority PP (proved via BQP subseteq AWPP subseteq PP; QTM-vs-uniform-circuit \
+    formulation and >= 2/3 vs strict > 2/3 threshold convention disclosed in scope). Supersedes \
+    earlier blocked pass on paywalled DOI 10.1137/S0097539795293639 after retrieving the full \
+    17-page published PDF. Pinned source: \
+    https://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.205.8140&rep=rep1&type=pdf (SIAM J. \
+    Comput. 26(5):1524-1540, 1997, 17 pp., SHA-256 \
+    c2d5882653a8731b00981cc8c4fc319faed502f3637f7c291bbeba1d7f148413)."
+  scope := "BQP: bounded-error (2/3 versus 1/3) polynomial-time uniform families of circuits over \
+    the fixed gate set {Hadamard, NOT, CNOT, Toffoli}, generated from n in unary, accepting by \
+    measuring qubit 0 from the zero-padded input; PP is native multi-tape strict majority over \
+    certificates. AdlemanDeMarraisHuang1997 formulates BQP via Quantum Turing Machines \
+    (QTM_{poly(1/eps)} with strict > 2/3 thresholds) rather than uniform circuits; equivalence to \
+    QTM or arbitrary elementary gate sets (universality, Solovay-Kitaev) is not formalized."
 
 register_result "barrington" where
   title := "Barrington: five states capture NC¹"
   topic := "circuit complexity"
   sources := [
-    { paper := Barrington1989, theorem := unverified, locator := unverified }
+    { paper := Barrington1989, theorem := "Section 3, Theorems 1-2 and Corollary",
+      locator := "JCSS 38(1), §3, printed pp. 152-153 (bwbp.pdf, PDF pp. 3-4)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.NC_one_eq_polyLength_perm_five
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Barrington1989 \
+    (bwbp.pdf, JCSS 38(1):150-164, section 3 Theorems 1-2 and Corollary, printed pp. 152-153 / PDF \
+    pp. 3-4): verified NC_one_eq_polyLength_perm_five and opened definitions (NC, PolyLength, \
+    MonoidProgram, MonoidProgram.Decides, Boolean.interpretation); all 6 points match, with \
+    nonuniformity and gate-counted depth accurately scoped. Pinned source: \
+    https://people.cs.umass.edu/~barring/publications/bwbp.pdf (JCSS 38(1):150-164, 1989 author \
+    reprint, SHA-256 06fd3eeccecf8e3e)."
   scope := "Class equality for languages over Bool: nonuniform polynomial-size De Morgan \
     circuits of depth O(log n + 1), every gate counted, versus polynomial-length permutation \
     programs over S₅ with length-dependent acceptance sets. No uniform generator or compiler \
@@ -1382,12 +1717,26 @@ register_result "constant-depth" where
   title := "Håstad: parity resists shallow circuits"
   topic := "circuit complexity"
   sources := [
-    { paper := Hastad1986, theorem := unverified, locator := unverified },
-    { paper := Jukna2012, theorem := unverified, locator := unverified }
+    { paper := Hastad1986, theorem := "Section 4, Theorems 1 and 2",
+      locator := "author manuscript largesmalldepth.pdf, §4, printed p. 10" },
+    { paper := Jukna2012, theorem := "Section 12.3, Theorems 12.2 and 12.3 (Håstad 1986)",
+      locator := "bool-V7.pdf, §12.3, printed pp. 337-338 (PDF pp. 344-345)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Unbounded.two_pow_le_size_of_computes_parity_of_depthWith_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Hastad1986 \
+    (author manuscript largesmalldepth.pdf, section 4 Theorems 1 and 2, p. 10; STOC 1986 \
+    proceedings pagination unverified) and Jukna2012 (bool-V7.pdf, section 12.3 Theorems 12.2 and \
+    12.3, printed pp. 337-338 / PDF pp. 344-345): verified \
+    two_pow_le_size_of_computes_parity_of_depthWith_le and opened definitions \
+    (Unbounded.signature, andOrCost, parity); all 6 points match with sharp 1/(d-1) exponent and \
+    explicit finite constants accurately scoped. Pinned source: \
+    https://www.csc.kth.se/~johanh/largesmalldepth.pdf (Hastad1986 author manuscript, SHA-256 \
+    49bf803332828b09) and https://web.vu.lt/mif/s.jukna/boolean/bool-V7.pdf (Jukna2012, SHA-256 \
+    c8eef12631c393e1)."
   scope := "A circuit of NOT and unbounded fan-in AND/OR gates of AND/OR depth at most d \
     (negations free in depth) computing parity of n bits has at least 2^s gates whenever \
     s ≥ 2 and 17s(16s + 1)^(d - 2) ≤ n (truncated subtraction); size counts every gate, \
@@ -1395,60 +1744,132 @@ register_result "constant-depth" where
     nonuniform."
 
 register_result "constant-depth-mod-p" where
-  title := "Razborov–Smolensky: parity resists shallow circuits with MOD p gates"
+  title := "Razborov-Smolensky: parity resists shallow circuits with MOD p gates"
   topic := "circuit complexity"
   sources := [
-    { paper := Razborov1987, theorem := unverified, locator := unverified },
-    { paper := Smolensky1987, theorem := unverified, locator := unverified }
+    { paper := Smolensky1987,
+      theorem := "Abstract and Theorem 2 (specialized to r = 2, odd prime p, total-gate count)",
+      locator := "STOC 1987, Abstract p. 77, Definitions p. 78, Theorem 2 p. 81 (proof via Lemmas \
+        1-4 and Theorem 1, pp. 79-81)" },
+    { paper := Razborov1987,
+      theorem := "GF(2) polynomial-approximation method (method credit; proves MAJ not in \
+        AC^0[2], not parity vs MOD_p)",
+      locator := "Mat. Zametki 41(4), 1987, Section 2 Theorem 1 and Lemma 1 pp. 600-602; Section 3 \
+        Theorem 4 and Remarks 1-2 p. 606" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Smolensky.two_mul_two_pow_le_size_of_computes_parity
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Smolensky1987 \
+    (STOC 1987 pp. 77-82) and Razborov1987 (Mat. Zametki 41(4):598-607, 1987): faithful match for \
+    two_mul_two_pow_le_size_of_computes_parity against Smolensky1987 Abstract p. 77 and Theorem 2 \
+    p. 81 (specialized to r = 2, odd prime p, total-gate count; Theorem 2's AND/OR-only sharpening \
+    and Razborov1987's GF(2) method credit for MAJ not in AC^0[2] disclosed in scope). Pinned \
+    sources: https://people.cs.umass.edu/~immerman/cs601/Smolensky.pdf (STOC 1987, pp. 77-82, \
+    SHA-256 bd4a02972075e9736d786e2f51861bcd18ed983c9ee7a996543dcda3193c73ae); \
+    https://www.mathnet.ru/php/getFT.phtml?jrnid=mzm&paperid=4883&what=fullt (Mat. Zametki \
+    41(4):598-607, 1987, SHA-256 e92bf4b472db1e8132fc425fc3c9b5f3dfb8f91abe1c47ff26d5e19f59c8baf2)."
   scope := "For an odd prime p, a circuit of NOT, unbounded fan-in AND/OR and MOD_p gates (true \
     when the number of true inputs is nonzero mod p) of depth d computing parity of n bits \
-    satisfies 2·2^ℓ ≤ 5·size whenever ℓ ≥ 1 and 100(((p - 1)ℓ)^d + 1)² ≤ n + 1. Depth and \
-    size count every gate, including NOT and constants; nonuniform."
+    satisfies 2·2^ℓ ≤ 5·size whenever ℓ ≥ 1 and 100(((p - 1)ℓ)^d + 1)² ≤ n + 1. Depth and size \
+    count every gate, including NOT and constants, matching Smolensky1987 Abstract p. 77 \
+    (Smolensky1987 Theorem 2 p. 81 sharpens this to count AND/OR gates alone, allowing arbitrary \
+    NOT and MOD_p gates); nonuniform. Razborov1987 is credited for the GF(2) \
+    polynomial-approximation method (proving MAJ ∉ AC⁰[2] in Theorem 4 and Remark 1 p. 606; Remark \
+    2 credits Smolensky for MOD_q)."
 
 register_result "middle-slice-lower-bound-mod-two" where
   title := "Razborov's rank method: a middle slice is not in AC⁰[2]"
   topic := "circuit complexity"
   sources := [
-    { paper := Razborov1987, theorem := unverified, locator := unverified },
-    { paper := RazborovRudich1997, theorem := unverified, locator := "Section 3.2, p. 27" },
-    { paper := CarmosinoImpagliazzoKabanetsKolokolova2016, theorem := unverified,
-      locator := "p. 10:20" }
+    { paper := Razborov1987,
+      theorem := "Section 3 rank-method lower bound (Theorem 3, Lemmas 2-3; Razborov's hard \
+        functions are Lemma 6 symmetric function and Theorem 4 MAJ)",
+      locator := "Mat. Zametki 41(4), 1987, Section 3, eq. (11), Lemmas 2-3, Theorem 3 pp. \
+        603-604; Lemma 6 pp. 605-606; Theorem 4 and Remark 1 p. 606" },
+    { paper := RazborovRudich1997,
+      theorem := "Section 3.2 abstract rank-property naturalization of Razborov's AC^0[2] lower \
+        bound",
+      locator := "JCSS 55(1), 1997, Section 3.2, pp. 27-28" },
+    { paper := CarmosinoImpagliazzoKabanetsKolokolova2016,
+      theorem := "Section 5.2 explicit p = 2 GF(2) rank property sketch",
+      locator := "CCC 2016, LIPIcs vol. 50, Section 5.2, p. 10:20" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Razborov.middleSlice_notMem_AC0Mod_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Razborov1987 \
+    (Mat. Zametki 41(4):598-607, Section 3 pp. 603-606), RazborovRudich1997 (JCSS 55(1), 1997, \
+    Section 3.2, pp. 27-28), and CarmosinoImpagliazzoKabanetsKolokolova2016 (CCC 2016, LIPIcs vol. \
+    50, Section 5.2, p. 10:20): faithful variant application of Razborov's GF(2) rank method for \
+    middleSlice_notMem_AC0Mod_two, with verified locators and Razborov1987's original hard \
+    functions (Lemma 6 symmetric function and Theorem 4 MAJ(n)) documented in scope. Pinned \
+    sources: https://www.mathnet.ru/php/getFT.phtml?jrnid=mzm&paperid=4883&what=fullt (SHA-256 \
+    e92bf4b472db1e8132fc425fc3c9b5f3dfb8f91abe1c47ff26d5e19f59c8baf2); \
+    https://www.cs.toronto.edu/tss/files/papers/1-s2.0-S002200009791494X-main.pdf (SHA-256 \
+    5866e265ab9aa1fb10fe4d9b41009c81d95dc0d4dc0cc073539f5775a7eb81dc); \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol050-ccc2016/LIPIcs.CCC.2016.10/\
+    LIPIcs.CCC.2016.10.pdf (SHA-256 \
+    e28851e0490cac6b669b47bcf9eabf72907f1e5a9fdc33576499960dc735d482)."
   scope := "No family of circuits of NOT, unbounded fan-in AND/OR and MOD_2 gates of constant \
-    depth and polynomial size decides the language of bit strings of length n with exactly \
-    ⌈n/2⌉ - ⌊√(n + 1)/10⌋ zeros (nonuniform). Proved through a variant of Razborov's GF(2) \
-    rank property (one square matrix, threshold C(n, a)/2). Razborov and Rudich (Section 3.2) \
-    state the property only abstractly; the explicit p = 2 form is the sketch of Carmosino et \
-    al. (p. 10:20). Razborov's original paper was not checked for its hard function. \
-    Membership in P and the separation are middle-slice-mod-two."
+    depth and polynomial size decides the language of bit strings of length n with exactly ⌈n/2⌉ - \
+    ⌊√(n + 1)/10⌋ zeros (nonuniform). Proved through a variant of Razborov's GF(2) rank property \
+    (one square matrix, threshold C(n, a)/2). Razborov (1987, Section 3, eq. (11), Lemmas 2-3, \
+    Theorem 3, pp. 603-604) proves the rank lower bound using an existential symmetric hard \
+    function (Lemma 6, pp. 605-606) and MAJ(n) (Theorem 4 and Remark 1, p. 606) rather than \
+    middleSlice; Razborov and Rudich (Section 3.2, pp. 27-28) state the property abstractly, and \
+    the explicit p = 2 form follows Carmosino et al. (Section 5.2, p. 10:20). Membership in P and \
+    the separation are middle-slice-mod-two."
 
 register_result "middle-slice-mod-two" where
   title := "Razborov's rank method: a middle slice is in P but not in AC⁰[2]"
   topic := "circuit complexity"
   sources := [
-    { paper := Razborov1987, theorem := unverified, locator := unverified },
-    { paper := RazborovRudich1997, theorem := unverified, locator := "Section 3.2, p. 27" },
-    { paper := CarmosinoImpagliazzoKabanetsKolokolova2016, theorem := unverified,
-      locator := "p. 10:20" }
+    { paper := Razborov1987,
+      theorem := "Section 3 rank-method separation P not subset AC^0[2] (Theorem 3; Theorem 4 and \
+        Remark 1 via MAJ)",
+      locator := "Mat. Zametki 41(4), 1987, Section 3, Lemmas 2-3 and Theorem 3 pp. 603-604; Lemma \
+        6 pp. 605-606; Theorem 4 and Remark 1 p. 606" },
+    { paper := RazborovRudich1997,
+      theorem := "Section 3.2 abstract rank-property naturalization of Razborov's AC^0[2] lower \
+        bound",
+      locator := "JCSS 55(1), 1997, Section 3.2, pp. 27-28" },
+    { paper := CarmosinoImpagliazzoKabanetsKolokolova2016,
+      theorem := "Section 5.2 explicit p = 2 GF(2) rank property sketch",
+      locator := "CCC 2016, LIPIcs vol. 50, Section 5.2, p. 10:20" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Razborov.middleSlice_mem_P,
     Cslib.Circuits.Boolean.Razborov.exists_mem_P_notMem_AC0Mod_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Razborov1987 \
+    (Mat. Zametki 41(4):598-607, Section 3 pp. 603-606), RazborovRudich1997 (JCSS 55(1), 1997, \
+    Section 3.2, pp. 27-28), and CarmosinoImpagliazzoKabanetsKolokolova2016 (CCC 2016, LIPIcs vol. \
+    50, Section 5.2, p. 10:20): faithful match for middleSlice_mem_P and \
+    exists_mem_P_notMem_AC0Mod_two, with verified locators and Razborov1987's hard function MAJ(n) \
+    (Theorem 4 and Remark 1, p. 606) distinguished from middleSlice in scope. Pinned sources: \
+    https://www.mathnet.ru/php/getFT.phtml?jrnid=mzm&paperid=4883&what=fullt (SHA-256 \
+    e92bf4b472db1e8132fc425fc3c9b5f3dfb8f91abe1c47ff26d5e19f59c8baf2); \
+    https://www.cs.toronto.edu/tss/files/papers/1-s2.0-S002200009791494X-main.pdf (SHA-256 \
+    5866e265ab9aa1fb10fe4d9b41009c81d95dc0d4dc0cc073539f5775a7eb81dc); \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol050-ccc2016/LIPIcs.CCC.2016.10/\
+    LIPIcs.CCC.2016.10.pdf (SHA-256 \
+    e28851e0490cac6b669b47bcf9eabf72907f1e5a9fdc33576499960dc735d482)."
   scope := "The language of bit strings of length n with exactly ⌈n/2⌉ - ⌊√(n + 1)/10⌋ zeros is \
     decided in polynomial time by a multi-tape Turing machine and is not in AC⁰[2]: no family of \
-    circuits of NOT, unbounded fan-in AND/OR and MOD_2 gates of constant depth and polynomial \
-    size decides it (nonuniform). Proved through a variant of Razborov's GF(2) rank property \
-    (one square matrix, threshold C(n, a)/2); the sources give the abstract property and a \
-    sketch, and Razborov's original paper was not checked for its hard function. The lower bound \
-    itself is the separate entry middle-slice-lower-bound-mod-two."
+    circuits of NOT, unbounded fan-in AND/OR and MOD_2 gates of constant depth and polynomial size \
+    decides it (nonuniform). Proved through a variant of Razborov's GF(2) rank property (one \
+    square matrix, threshold C(n, a)/2); Razborov (1987, Section 3, Theorem 4 and Remark 1, p. \
+    606) witnesses P ⊈ AC⁰[2] via MAJ(n) (and Lemma 6's symmetric function) rather than \
+    middleSlice, while Razborov and Rudich (Section 3.2, pp. 27-28) and Carmosino et al. (Section \
+    5.2, p. 10:20) give the natural-property formulation. The lower bound itself is \
+    middle-slice-lower-bound-mod-two."
 
 register_result "rank-property-natural-ac0-2" where
   title := "Razborov's rank property is a P/poly-natural property useful against AC⁰[2]"
@@ -1479,11 +1900,21 @@ register_result "braverman" where
   title := "Braverman: polylogarithmic independence fools AC⁰"
   topic := "circuit complexity"
   sources := [
-    { paper := Braverman2010, theorem := unverified, locator := unverified }
+    { paper := Braverman2010,
+      theorem := "Main Theorem and Corollary 2 (with fan-in k < m in Lemma 8 proof)",
+      locator := "ECCC TR09-011, §1.2 p. 2 and §2 Lemma 8 p. 5" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Braverman.fools_of_isKWiseIndependent
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Braverman2010 \
+    (ECCC TR09-011 full paper, SHA-256 6f28e9e9a862c923, section 1.2 Main Theorem and Corollary 2, \
+    p. 2, and Lemma 8 fan-in k < m, p. 5; JACM 57(5) published pagination unverified): verified \
+    fools_of_isKWiseIndependent and opened definitions (IsKWiseIndependent, IsKWiseSmallBias, \
+    Fools, Unbounded.signature); all 6 points match, with weaker explicit O(d^2) \
+    exponent/constants and gate-counted depth/size accurately stated in scope."
   scope := "A circuit of NOT and unbounded fan-in AND/OR gates of depth at most d, with at most \
     2^q gates, each of fan-in below 2^q (q ≥ 1), is fooled with error 2^(-q) in expectation by \
     every k-wise independent distribution (vanishing biases on nonempty sets of at most k \
@@ -1504,6 +1935,15 @@ register_result "majority-three-zero-error-expected-cost" where
     Cslib.QueryComplexity.MajorityThree.hardDistribution_lower,
     Cslib.QueryComplexity.MajorityThree.weights_hardDistribution
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Examples 11.14 and 11.18, printed pp. 215-216, PDF pp. \
+    231-232) and Lean declarations zeroErrorComplexity_majority_three, algorithm_expectedCost, \
+    hardDistribution_lower, and weights_hardDistribution. All 6 points match: exact zero-error \
+    expected query complexity 8/3 with matching 6-order algorithm and 6-input hard distribution. \
+    Pinned source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "Total majority on three Boolean coordinates. Existing finite-support zero-error \
     randomized-tree model; cost counts executed queries, including repeats. The uniform \
     six-order short-circuit algorithm has expected cost 2 on constants and 8/3 otherwise. \
@@ -1520,6 +1960,15 @@ register_result "goldreich-majority-randomized-probes" where
   theorems := [
     Cslib.RandomizedDecisionTree.Computes.exists_div_two_add_one_le_three_mul_cost_majority
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR5 r5.pdf (Exercise 10.8, printed p. 498, PDF p. 116) and Lean declaration \
+    Computes.exists_div_two_add_one_le_three_mul_cost_majority. All 6 points match: Omega(n) \
+    worst-case probes for randomized majority with error <= 1/3, with query-model and \
+    Nisan-proof-route notes disclosed in scope. Pinned source: Goldreich2007DraftR5 r5.pdf Apr \
+    2007 draft (https://www.wisdom.weizmann.ac.il/~oded/CC/r5.pdf via Wayback 20251216033259, 124 \
+    pp., SHA-256 67616fb473bf)."
   scope := "Outside check: PR #6397, review 5953955718. For n ≥ 1, every finitely supported \
     mixture of adaptive decision trees computing majority (at least ⌈n/2⌉ ones) on n bits \
     with error ≤ 1/3 on every input has an input x and a tree t it can draw with \
@@ -1541,6 +1990,13 @@ register_result "yao-zero-error-expected-cost" where
     Cslib.QueryComplexity.exists_computes_distributionalCost_eq,
     Cslib.QueryComplexity.exists_distributionalExpectedComplexity_eq_zeroErrorComplexity
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Definitions 11.13, 11.15-11.16 and Theorem 11.17, printed pp. \
+    215-216, PDF pp. 231-232) and Lean declarations in YaoExpected.lean. All 6 points match: R(f) \
+    = Delta(f) with attainment on both sides. Pinned source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "Finite Boolean coordinate space, arbitrary output type, total everywhere-correct \
     deterministic trees and finitely supported randomized trees. Expected executed queries, \
     including repeated queries; free local computation. Numerical equality with the maximum \
@@ -1555,6 +2011,13 @@ register_result "adjacent-pair-sensitivity-separation" where
       locator := "Web draft 2007-01-08, printed p. 218; PDF p. 234" }
   ]
   theorems := [Cslib.BitString.adjacentPairSqrt_measures]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 PDF: verified Chapter 11 Exercise 2 (printed p. 218 / PDF p. 234); \
+    adjacentPairSqrt_measures matches faithfully for all n >= 4. Pinned source: AroraBarak07: Web \
+    draft dated 2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf (489 pp., SHA-256 \
+    da0881782a35bde6)."
   scope := "Every length n ≥ 4, with Nat.sqrt n balanced contiguous blocks of sizes \
     n / k + [i < n % k]; a block accepts exactly two adjacent true bits, overlapping choices \
     included. Native CSLib sensitivity, block sensitivity, certificate complexity and \
@@ -1573,6 +2036,13 @@ register_result "adjacent-pair-block-bounds" where
     Cslib.BitString.sensitivity_adjacentPairBlocks_le,
     Cslib.BitString.sum_half_le_blockSensitivity_adjacentPairBlocks
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 PDF: verified Chapter 11 Exercise 2 (printed p. 218 / PDF p. 234); both \
+    general-block sensitivity and block-sensitivity bounds match faithfully. Pinned source: \
+    AroraBarak07: Web draft dated 2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf \
+    (489 pp., SHA-256 da0881782a35bde6)."
   scope := "Unequal consecutive blocks covering n coordinates, each accepting exactly two \
     adjacent true bits: sensitivity is at most max(3k, M) for k blocks of at most M bits, and \
     the sum over blocks of half their sizes (rounded down) is at most the block sensitivity."
@@ -1587,6 +2057,14 @@ register_result "von-neumann-fair-bit-extraction" where
   theorems := [Cslib.Probability.DDGTree.vonNeumann_generatesWith_coin,
     Cslib.Probability.DDGTree.expectedFlipsWith_coin_vonNeumann,
     Cslib.Probability.DDGTree.exists_generatesWith_coin_iff]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Section 7.4.3 Lemma 7.15, printed p. 124, PDF p. 140) and Lean \
+    declarations vonNeumann_generatesWith_coin, expectedFlipsWith_coin_vonNeumann, and \
+    exists_generatesWith_coin_iff. All 6 points match in the disclosed DDGTree coin-flip model. \
+    Pinned source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "Unbounded coin-reading trees (DDG trees) run on independent flips of a coin of \
     bias 0 < rho < 1: exact fair output and exactly 1/(rho(1-rho)) expected flips. Some tree \
     outputs a fair bit iff 0 < rho < 1. Cost counts coin flips; no Turing-machine runtime."
@@ -1601,6 +2079,15 @@ register_result "or-exact-degree" where
   theorems := [Cslib.BitString.card_le_totalDegree_of_eval_eq_or,
     Cslib.BitString.le_totalDegree_of_eval_eq_or_zmod,
     Cslib.BitString.totalDegree_orPoly]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Ch. 13 Exercise 6 p. 252 / PDF p. 268): \
+    card_le_totalDegree_of_eval_eq_or, le_totalDegree_of_eval_eq_or_zmod, and totalDegree_orPoly \
+    faithfully formalize the exact degree-n lower bound and attainment for OR over ZMod q (q \
+    prime) and any nontrivial commutative ring. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 pp., \
+    SHA-256 da0881782a35)."
   scope := "Every polynomial over a nontrivial commutative ring, multilinear or not, that \
     agrees with OR at the 0/1 points has total degree at least the number of variables; \
     1 - prod (1 - X_i) attains it. The GF(q) corollary is stated over ZMod q with q prime. \
@@ -1614,9 +2101,18 @@ register_result "parity-nc-one" where
       locator := "Web draft 2007-01-08, printed p. 253; PDF p. 269" }
   ]
   theorems := [Cslib.Circuits.Boolean.parity_mem_NC_one]
-  scope := "Nonuniform NC¹: polynomial-size fan-in-two De Morgan circuit families of depth \
-    O(log n), negations free. Proved by an explicit balanced XOR formula of depth \
-    2 ceil(log2 n), not by the Karchmer–Wigderson game the exercise suggests."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Ch. 13 Exercise 7 printed p. 253 / PDF p. 269): parity_mem_NC_one \
+    faithfully formalizes the PARITY half of Exercise 7 in nonuniform NC^1, proved via explicit \
+    balanced XOR formulas and mem_NC_one_iff_formulaDepth_le as documented in scope. Pinned \
+    source: https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 \
+    pp., SHA-256 da0881782a35)."
+  scope := "Nonuniform NC¹: polynomial-size fan-in-two De Morgan circuit families of depth O(log \
+    n) (raw Circuit.depth counts NOT gates, proved equivalent to O(log n) negation-free formula \
+    depth via mem_NC_one_iff_formulaDepth_le). Proved by an explicit balanced XOR formula of depth \
+    2 ceil(log2 n), not by the Karchmer-Wigderson game the exercise suggests."
 
 register_result "formal-complexity-measure-leaf-bound" where
   title := "Formal complexity measures lower-bound constant-free formula leaf size"
@@ -1626,6 +2122,14 @@ register_result "formal-complexity-measure-leaf-bound" where
       locator := "Web draft 2007-01-08, §22.1, printed p. 438; PDF p. 454" }
   ]
   theorems := [Cslib.Circuits.Boolean.FormalComplexityMeasure.le_leafSize]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Section 22.1 Theorem 22.1, printed p. 438 / PDF p. 454): \
+    FormalComplexityMeasure.le_leafSize faithfully formalizes Theorem 22.1 for constant-free De \
+    Morgan formulas under input-leaf size. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 pp., \
+    SHA-256 da0881782a35)."
   scope := "Natural-valued measures subadditive under AND/OR and at most one on each literal. \
     Constant-free De Morgan formulas, with arbitrary negations; input-leaf size. \
     No complement invariance. Constants are excluded because their library leaf cost is zero."
@@ -1638,6 +2142,14 @@ register_result "formal-complexity-measure-quarter-density" where
       locator := "Web draft 2007-01-08, §22.1, printed p. 438; PDF p. 454" }
   ]
   theorems := [Cslib.Circuits.Boolean.FormalComplexityMeasure.card_le_four_mul_card]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Section 22.1 Lemma 22.2, printed p. 438 / PDF p. 454): \
+    FormalComplexityMeasure.card_le_four_mul_card faithfully formalizes Lemma 22.2 using exact \
+    natural-number cardinalities. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 pp., \
+    SHA-256 da0881782a35)."
   scope := "For any fixed arity including zero, if one function has measure at least c, \
     at least one quarter of all truth tables have measure at least c/4. \
     Natural-number cardinalities with denominators cleared; no computational claim. \
@@ -1657,6 +2169,14 @@ register_result "integer-permanent-to-zero-one-permanent" where
     Cslib.Complexity.computableInPolyTime_recoverPermanent,
     Cslib.Complexity.parsimoniousReducible_natPermanent_zeroOnePermanent
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007Draft (r3.pdf, Proposition 6.22, printed p. 226 / PDF p. 24, proof pp. 231-232 / \
+    PDF pp. 29-30): verified intTableToZeroOne, recoverPermanent, permanentModulus, and all five \
+    registered theorems; all 6 points match with the disclosed sum-of-absolute-values modulus. \
+    Pinned source: Goldreich2007Draft r3.pdf (Wayback archive of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r3.pdf, Feb 2007, SHA-256 ca708e9ee6b6)."
   scope := "Dense integer tables (encIntTable, binary sign-magnitude entries) read as n x n \
     matrices with missing entries 0, mapped by a native polynomial-time machine to dense 0/1 \
     tables (encBoolTable); the integer permanent is recovered in polynomial time from the input \
@@ -1677,6 +2197,15 @@ register_result "bpp-proper-subset-ppoly" where
     Cslib.Circuits.Boolean.exists_mem_PPoly_not_isDecidable,
     Cslib.Circuits.Boolean.BPP_ssubset_PPoly
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007Draft (February 2007 draft r3.pdf, Theorem 6.3, PDF p. 9 / printed p. 211): \
+    verified not_countable_PPoly, exists_mem_PPoly_not_isDecidable, BPP_ssubset_PPoly, and opened \
+    definitions (PPoly, BPP, IsDecidable); all 6 points and locator match verbatim. Pinned source: \
+    Goldreich Feb 2007 draft r3.pdf (Wayback archive of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r3.pdf, snapshot 20251216031454, SHA-256 \
+    ca708e9ee6b6d5a2)."
   scope := "Ordinary bit languages with identity encoding encBits: nonuniform polynomial-size \
     De Morgan circuits strictly contain native seeded-verifier BPP. The witness has no native \
     machine decider and is obtained nonconstructively using P-selective sets/countability. \
@@ -1717,6 +2246,14 @@ register_result "arora-barak-ma-eq-np-of-hardness" where
         PDF 302" }
   ]
   theorems := [Cslib.Complexity.MA_eq_NP_of_isAverageCaseHard]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 PDF: verified Chapter 16 Exercise 4 (printed p. 318 / PDF p. 334) and \
+    Definition 16.7 (printed p. 286 / PDF p. 302); MA_eq_NP_of_isAverageCaseHard matches with \
+    strictly weaker eventual De Morgan hardness hypothesis. Pinned source: AroraBarak07: Web draft \
+    dated 2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf (489 pp., SHA-256 \
+    da0881782a35bde6)."
   scope := "Outside check: PR #6276, review 5947521916. MA enc = NP enc for every injective \
     instance encoding, assuming L ∈ E encBits whose slices are eventually IsAverageCaseHard \
     (non-strict, De Morgan gates counted, inputs not) for size 2^⌊n/c⌋, some natural c > 0. \
@@ -1738,6 +2275,15 @@ register_result "one-bit-advice-undecidable" where
     Cslib.Complexity.length_preimage_mem_PWithAdvice_one,
     Cslib.Complexity.exists_mem_PWithAdvice_one_not_isDecidable
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (r2.pdf via Wayback archive, Chapter 3, Theorem 3.7 printed p. 122 / PDF \
+    p. 6): verified length_preimage_mem_PWithAdvice_one and \
+    exists_mem_PWithAdvice_one_not_isDecidable match Theorem 3.7's one-bit advice undecidability \
+    endpoint. Pinned source: \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf (Goldreich, Draft R2, Jan 2007, 84 pp., SHA-256 40c735ae7a67331b)."
   scope := "Native polynomial-time decider on framed advice/input pairs, with exactly one \
     arbitrary advice bit per input length. Some accepted bit language has no native machine \
     decider and has the same membership for all words of equal length. Advice need not be \
@@ -1752,6 +2298,15 @@ register_result "sat-decidable-envelope-sparse-difference" where
       locator := "January 2007 draft r2.pdf, PDF pp. 19–20; printed pp. 135–136" }
   ]
   theorems := [Cslib.Complexity.SAT_mem_P_of_sparse_diff]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (r2.pdf via Wayback archive, Chapter 3, Exercise 3.12 printed pp. 135-136 \
+    / PDF pp. 19-20): verified SAT_mem_P_of_sparse_diff matches Exercise 3.12's statement and \
+    quantifiers cleanly, with prefix-census SPARSE and Fortune proof route accurately disclosed in \
+    scope. Pinned source: \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf (Goldreich, Draft R2, Jan 2007, 84 pp., SHA-256 40c735ae7a67331b)."
   scope := "Native polynomial-time many-one SAT reduction to S under an explicit target \
     encoding; S is contained in a set G in P, and G minus S is sparse in prefix-census form. \
     Concludes SAT in P. G need not be sparse and S need not be decidable. Reuses Fortune \
@@ -1765,6 +2320,13 @@ register_result "boolean-ring-arithmetic-simulation" where
       locator := "Web draft 2007-01-08, printed p. 265; PDF p. 281" }
   ]
   theorems := [Cslib.Circuits.Boolean.exists_ring_simulation]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Ch. 14 Exercise 1 p. 265 / PDF p. 281): exists_ring_simulation \
+    faithfully formalizes the Boolean-to-arithmetic constant-factor simulation (factor 5) \
+    generalized to any ring R. Pinned source: https://theory.cs.princeton.edu/complexity/book.pdf \
+    (Web draft 2007-01-08 21:59, 489 pp., SHA-256 da0881782a35)."
   scope := "Any De Morgan circuit has an arithmetic circuit over any ring with at most \
     five times its gate count, preserving all outputs on zero/one-represented Boolean inputs. \
     Arithmetic uses constant/addition/multiplication gates; constants count and wires are free. \
@@ -1787,6 +2349,17 @@ register_result "exact-advice-strict-hierarchy" where
     Cslib.Complexity.PWithAdvice_pred_ssubset,
     Cslib.Complexity.PWithAdvice_const_ssubset_succ
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (r2.pdf via Wayback archive, pp. 122, 132, 138 / PDF pp. 6, 16, 22) and \
+    GoldreichAdviceHierarchyAddendum (ad-hier.txt via Wayback archive): verified \
+    PWithAdvice_ssubset_of_lt, PWithAdvice_pred_ssubset, and PWithAdvice_const_ssubset_succ \
+    against revised Theorem 4.1 and the exact/no-exception note. Pinned source: \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf (SHA-256 40c735ae7a67331b) and \
+    https://web.archive.org/web/20260907002736id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    ad-hier.txt (SHA-256 26c7cb289cced37c)."
   scope := "Strict pointwise growth and eventual upper truth-table capacity give strict \
     containment of exact-advice classes, with arbitrary noncomputable bounds/advice and a \
     native complete-pair polynomial clock. Includes positive predecessor, every constant \
@@ -1802,6 +2375,14 @@ register_result "constant-advice-strict-subset-ppoly" where
       locator := "January 2007 r2.pdf, PDF p. 6; printed p. 122" }
   ]
   theorems := [Cslib.Circuits.Boolean.PWithAdvice_const_ssubset_PPoly]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (r2.pdf via Wayback archive, Chapter 3, Definition 3.5 printed p. 120 / \
+    PDF p. 4 and Theorem 3.7 plus following paragraph printed p. 122 / PDF p. 6): verified \
+    PWithAdvice_const_ssubset_PPoly for every constant exact-length advice bound k. Pinned source: \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf (Goldreich, Draft R2, Jan 2007, 84 pp., SHA-256 40c735ae7a67331b)."
   scope := "Every constant exact-advice class, including P/1, is strictly contained in \
     P/poly on bit languages. Uses the native full-pair polynomial-time advice class and \
     its existing polynomial-advice/circuit bridge; no uniform advice is claimed."
@@ -1814,6 +2395,14 @@ register_result "finite-carrier-boolean-simulation" where
       locator := "Web draft 2007-01-08, printed p. 265; PDF p. 281" }
   ]
   theorems := [Cslib.Circuits.Circuit.exists_finite_boolean]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Ch. 14 Exercise 1 p. 265 / PDF p. 281): exists_finite_boolean \
+    faithfully formalizes the arithmetic-to-Boolean constant-factor simulation for every fixed \
+    finite nonempty carrier F, with the noncomputable encoding and carrier-size factor disclosed \
+    in scope. Pinned source: https://theory.cs.princeton.edu/complexity/book.pdf (Web draft \
+    2007-01-08 21:59, 489 pp., SHA-256 da0881782a35)."
   scope := "Any arity-at-most-two interpreted circuit over finite nonempty F is simulated \
     on valid encoded inputs by a Boolean circuit with all outputs and at most \
     size * bitBlastCost (Nat.clog 2 (Fintype.card F)) gates: a constant per gate for a fixed \
@@ -1839,6 +2428,18 @@ register_result "exact-advice-length-comparison-qualification" where
     Cslib.Complexity.PWithAdvice_subset_succ,
     Cslib.Complexity.exists_nonmonotone_advice_bounds
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (r2.pdf via Wayback archive, Def. 3.5 p. 120, Ex. 3.3 p. 132, Thm. 4.1 p. \
+    138) and GoldreichAdviceHierarchyAddendum (ad-hier.txt via Wayback archive): verified that \
+    PWithAdvice_subset_of_lt, PWithAdvice_subset_succ, and exists_nonmonotone_advice_bounds \
+    accurately qualify the exact-length advice model without overclaiming a refutation of \
+    positive-gap or revised fixed-gap theorems. Pinned source: \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf (SHA-256 40c735ae7a67331b) and \
+    https://web.archive.org/web/20260907002736id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    ad-hier.txt (SHA-256 26c7cb289cced37c)."
   scope := "Original counterexample for arbitrary exact-length advice: polynomial lower/gap \
     bounds, both draft capacity bounds and an unbounded nonnegative gap do not force class \
     containment. No computability of bounds/advice is claimed. Strict pointwise growth does \
@@ -1857,6 +2458,14 @@ register_result "sensitivity-relevant-coordinates" where
     Cslib.BitString.card_relevant_le_sensitivity_mul_four_pow,
     Cslib.BitString.clog_le_three_mul_sensitivity_of_depends_on_all
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Chapter 11 Exercise 1, printed p. 218, PDF p. 234; Def. 11.19 \
+    printed p. 217) and Lean declarations card_relevant_le_sensitivity_mul_four_pow and \
+    clog_le_three_mul_sensitivity_of_depends_on_all. All 6 points match, with explicit uniform \
+    constants implying s(f) = Omega(log n). Pinned source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "Total Boolean functions on n bits, using native maximum sensitivity. The number \
     of coordinates sensitive at some input is at most s(f)*4^s(f). If every coordinate is \
     relevant, Nat.clog 2 n ≤ 3*s(f), an explicit uniform logarithmic lower bound, including \
@@ -1866,29 +2475,55 @@ register_result "formula-bounds" where
   title := "Formula lower bounds: Khrapchenko's quadratic bound for parity"
   topic := "circuit complexity"
   sources := [
-    { paper := Khrapchenko1971, theorem := unverified, locator := unverified },
-    { paper := Jukna2012, theorem := unverified, locator := unverified }
+    { paper := Jukna2012, theorem := "Theorems 6.27 and 6.28 (Khrapchenko 1971)",
+      locator := "bool-V7.pdf, Section 6.8, printed p. 177 (PDF p. 184)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.sq_le_leafSize_of_computes_parity
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Jukna2012 \
+    (bool-V7.pdf, Section 6.8, Theorems 6.27 and 6.28, printed p. 177 / PDF p. 184): faithful \
+    verbatim match for sq_le_leafSize_of_computes_parity and opened definitions (Formula.leafSize, \
+    Boolean.signature, parity). Moved paywalled/uninspected historical reference Khrapchenko1971 \
+    (Math. Notes 9:21-23 / Mat. Zametki 9(1):35-40) out of sources into scope and reviewNote. \
+    Pinned source: https://web.vu.lt/mif/s.jukna/boolean/bool-V7.pdf (587 pp., SHA-256 \
+    c8eef12631c393e1947a82b088670da8445d1a438e2a1b95de2c51d577f1ded7)."
   scope := "Every De Morgan formula computing parity of n bits has at least n² input leaves, \
-    counted with multiplicity. Formula size only; no general-circuit lower bound."
+    counted with multiplicity (nullary constants contribute 0). Formula leaf size only; no \
+    general-circuit lower bound. Historical attribution: Khrapchenko (1971, Math. Notes 9:21-23 / \
+    Mat. Zametki 9(1):35-40, not directly inspected)."
 
 register_result "formula-bounds-andreev" where
   title := "Formula lower bounds: Andreev's function"
   topic := "circuit complexity"
   sources := [
-    { paper := Andreev1987, theorem := unverified, locator := unverified },
-    { paper := Jukna2012, theorem := unverified, locator := unverified }
+    { paper := Jukna2012, theorem := "Theorem 6.14 (Andreev 1987a)",
+      locator := "bool-V7.pdf, Section 6.4, printed pp. 168-169 (PDF pp. 175-176); L(f) leafsize \
+        in Section 6.1, printed p. 157 (PDF p. 164)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.pow_two_mul_pow_three_le_formulaSize_andreev_sq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Jukna2012 \
+    (bool-V7.pdf Section 6.1 p. 157 and Section 6.4 Theorem 6.14 pp. 168-169 / PDF pp. 175-176; \
+    published Springer TOC.pdf p. xi): faithful match for \
+    pow_two_mul_pow_three_le_formulaSize_andreev_sq (yielding n^(5/2 - o(1))). Moved unreachable \
+    historical paper Andreev1987 (mi.mathnet.ru connection refused) out of sources into scope and \
+    reviewNote. Note: Formula/Andreev.lean:24 docstring still cites Section 6.5 (Nechiporuk's \
+    Theorem) instead of Section 6.4 (line 400 correctly cites Theorem 6.14). Pinned sources: \
+    https://web.vu.lt/mif/s.jukna/boolean/bool-V7.pdf (587 pp., SHA-256 \
+    c8eef12631c393e1947a82b088670da8445d1a438e2a1b95de2c51d577f1ded7); \
+    https://web.vu.lt/mif/s.jukna/boolean/TOC.pdf (SHA-256 \
+    cafcdf29fdfb3a08cbc70ee4b0f16ab41cba4f586743f6d0aae95a43ef7215c2)."
   scope := "Some B exists such that for all b ≥ B and m ≥ ⌊log₂ b⌋ + 2, the minimum De Morgan \
     formula leaf size L of Andreev's function on 2^b + b·m bits (explicit block indexing) \
-    satisfies 2^(2b)·m³ ≤ 144·b²·(⌊log₂ b⌋ + 2)³·L². Finite quantitative bound; no \
-    general-circuit lower bound."
+    satisfies 2^(2b)·m³ ≤ 144·b²·(⌊log₂ b⌋ + 2)³·L², yielding L ≥ N^(5/2 - o(1)). Finite \
+    quantitative bound; no general-circuit lower bound. Historical attribution: Andreev (1987, \
+    Russian original not directly retrieved)."
 
 register_result "constant-depth-arithmetic" where
   title := "Limaye–Srinivasan–Tavenas over any field (after Forbes): constant-depth algebraic \
@@ -1902,6 +2537,14 @@ register_result "constant-depth-arithmetic" where
     Cslib.Circuits.Arithmetic.SPCircuit.eventually_pow_lt_size_of_imm,
     Cslib.Circuits.Arithmetic.SPCircuit.two_rpow_le_of_imm
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked (partially \
+    verified): Forbes2024 (LIPIcs CCC 2024, SHA-256 556b137c2c52b3d3, Cor. 27 p. 31:14 and Thm. 10 \
+    pp. 31:4, 31:8-31:9) was retrieved and confirms any-field set-multilinearization, and Lean \
+    statements/definitions (SPCircuit, IsSimple, imm) show no internal defects. Blocked because \
+    LimayeSrinivasanTavenas2021 (source of the 1/(4^Delta - 1) lower bound and cited §1 footnote 1 \
+    / Thm. 1 / Cor. 4 / Lem. 15) is behind ECCC PoW and HAL Anubis anti-bot gates."
   scope := "Any field, formal polynomials, unbounded fan-in sum and product gates, product gates \
     reading distinct wires, size counting all gates. For constant product-depth Δ and every c, \
     for all large n, IMM of d = ⌊log₂ ⌊log₂ n⌋⌋ generic n × n matrices needs more than n^c \
@@ -1912,12 +2555,26 @@ register_result "cryptography" where
   title := "One-way functions yield pseudorandom generators"
   topic := "cryptography"
   sources := [
-    { paper := HILL1999, theorem := unverified, locator := unverified },
-    { paper := Holenstein2006, theorem := unverified, locator := unverified }
+    { paper := HILL1999,
+      theorem := "Theorem 6.2.2 (OWF-to-PRG direction)",
+      locator := "Section 6.2, printed p. 33 (with Definitions 3.1.1, 3.2.1, 3.3.1, 3.3.3, pp. \
+        12-13)" },
+    { paper := Holenstein2006, theorem := "Corollary 1 (from Theorem 1, Sections 4-5)",
+      locator := "Section 3.2, printed pp. 5-6 (with Definitions 1-2, pp. 3-4)" }
   ]
   theorems := [
     Cslib.Crypto.OneWay.exists_pseudorandomGenerator
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Hastad-Impagliazzo-Levin-Luby (prgfromowf.pdf, Section 6.2 Theorem 6.2.2, printed p. 33, \
+    OWF-to-PRG direction) and Holenstein (Holens06.pdf, Section 3.2 Corollary 1 and Theorem 1, \
+    printed pp. 5-6): OneWay.exists_pseudorandomGenerator and opened definitions (OneWay, \
+    PseudorandomGenerator) match across all 6 points. Pinned source: \
+    https://www.csc.kth.se/~johanh/prgfromowf.pdf (SIAM J. Comput. 1999 author copy, 46 pp., \
+    SHA-256 130039751e9f); https://crypto.ethz.ch/publications/files/Holens06.pdf (TCC 2006 / ETH \
+    Zurich author copy, 19 pp., SHA-256 613a02994ea4)."
   scope := "Every uniform one-way function on bit strings yields a deterministic polynomial-time \
     generator stretching every input by one bit, secure against uniform strict probabilistic \
     polynomial-time distinguishers with negligible advantage. Asymptotic security; no \
@@ -1927,12 +2584,25 @@ register_result "cryptography-prf" where
   title := "One-way functions yield adaptively secure pseudorandom functions"
   topic := "cryptography"
   sources := [
-    { paper := GGM1986, theorem := unverified, locator := unverified },
-    { paper := Holenstein2006, theorem := unverified, locator := unverified }
+    { paper := GGM1986,
+      theorem := "Main Theorem (Theorem 3, Section 3.3: length-doubling PRG yields poly-time PRF \
+        family)",
+      locator := "JACM 33(4), Oct. 1986, Sections 3.1-3.3 (pp. 796-801; Theorem 3 on p. 800)" },
+    { paper := Holenstein2006,
+      theorem := "Theorem 1 and Corollary 1 (uniform one-way function yields PRG)",
+      locator := "TCC 2006 author PDF (Holens06.pdf, 19 pp.), Section 3.1 Definitions 1-2 (pp. \
+        3-4) and Section 3.2 Theorem 1 and Corollary 1 (pp. 5-6)" }
   ]
   theorems := [
     Cslib.Crypto.OneWay.exists_pseudorandomFunction
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against GGM1986 (JACM \
+    33(4), Oct. 1986, pp. 792-807, MIT CSAIL PDF, SHA-256 65bf0c881234, Sections 3.1-3.3 Theorem 3 \
+    pp. 796-801) and Holenstein2006 (https://crypto.ethz.ch/publications/files/Holens06.pdf, TCC \
+    2006 PDF, 19 pp., SHA-256 613a02994ea4, Section 3.2 Theorem 1 and Corollary 1 pp. 5-6): \
+    verified OneWay.exists_pseudorandomFunction in OneWayToPRF.lean."
   scope := "Every uniform one-way function yields a length-preserving keyed family with a \
     deterministic polynomial-time evaluator, indistinguishable from a random function by \
     uniform adaptive oracle PPT adversaries with full stateful oracle semantics (negligible \
@@ -1948,6 +2618,12 @@ register_result "boolean-prf-circuit-lower-bound" where
   theorems := [
     Cslib.Crypto.BooleanPRF.eventually_exists_mem_support_two_mul_sub_two_le_complexity
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: internal Lean \
+    audit of BooleanPRF and eventually_exists_mem_support_two_mul_sub_two_le_complexity in \
+    CircuitLowerBound.lean found no internal defects, but primary source FanLiYang2022 (ECCC \
+    TR21-125 rev. 1) could not be retrieved (ECCC HTTP 503 maintenance; SICOMP paywalled)."
   scope := "For every Boolean function ensemble indistinguishable from a random function by \
     uniform strict oracle-PPT adversaries, every sufficiently large n admits a function in its \
     support of minimum B₂ circuit size at least 2n − 2. This witness belongs to the source's \
@@ -1959,7 +2635,6 @@ register_result "goldreich-levin-hard-core" where
     permutations yield pseudorandom generators"
   topic := "cryptography"
   sources := [
-    { paper := GoldreichLevin1989, theorem := unverified, locator := unverified },
     { paper := Goldreich2007DraftR4, theorem := "Theorem 7.7 and Proposition 8.9",
       locator := "March 2007 draft r4.pdf, PDF pp. 12 and 66; printed pp. 276 and 330" }
   ]
@@ -1971,6 +2646,20 @@ register_result "goldreich-levin-hard-core" where
     Cslib.Crypto.GoldreichLevin.padded_oneWay_of_length_eq,
     Cslib.Crypto.OneWayPermutation.pseudorandomGenerator
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 (r4.pdf, Section 7.1 Definition 7.6 p. 275 and Theorem 7.7 p. 276 / PDF \
+    p. 12; Section 8.2.5.1 Proposition 8.9 p. 330 / PDF p. 66): faithful. Opened all 6 theorems in \
+    GoldreichLevin/HardCore.lean and definitions OneWay, OneWayPermutation, HardCore, \
+    PseudorandomGenerator, paddedFunction, framedPaddedFunction, paddedPredicate, and generator; \
+    all 6 points match with framed vs unframed padding, odd-length spare bit, unary-n predictor \
+    input (stronger than Def. 7.6), and asymptotic security accurately documented in scope. \
+    Historical reference GoldreichLevin1989 (STOC 1989, ACM paywalled) was not directly retrieved \
+    and was moved out of sources into reviewNote. Pinned source: Goldreich2007DraftR4 March 2007 \
+    draft r4.pdf via Wayback Machine snapshot 20251216021812 \
+    (https://web.archive.org/web/20251216021812id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r4.pdf, 118 pp., SHA-256 a98294d7e07c21f9)."
   scope := "For every uniform one-way function f on bit strings, the framed padded function \
     framedPaddedFunction f encodes (f (seed.take half), seed.drop half) via encProd encBits \
     encBits (i.e. delimit (f (seed.take half)) ++ seed.drop half), with at most one spare bit so \
@@ -2076,6 +2765,16 @@ register_result "goldreich-low-degree-extension-individual-degree" where
       locator := "March 2007 draft r4.pdf, PDF p. 43; printed p. 307" }
   ]
   theorems := [Cslib.Code.exists_degreeOf_le_eval_eq_lowDegreeExtension]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 (r4.pdf via Wayback archive, PDF p. 43, printed p. 307, Exercise 7.12; \
+    Weizmann live server returned HTTP 503 maintenance). Verified lowDegreeExtension and \
+    exists_degreeOf_le_eval_eq_lowDegreeExtension; all 6 points match and scope accurately \
+    discloses field generalization and omitted uniqueness/runtime. Pinned source: Goldreich 2007 \
+    draft r4.pdf via Wayback archive \
+    (https://web.archive.org/web/20240227172845/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf, \
+    SHA-256 a98294d7e07c)."
   scope := "Any field F (the source's F is the finite field of its Theorem 7.12 construction) \
     and any finite H embedded in F. For every f : H^m → F there is an m-variate polynomial of \
     degree at most |H| - 1 in each variable that agrees with f on H^m; it is the Lagrange-basis \
@@ -2127,6 +2826,15 @@ register_result "goldreich-circuit-agreement-limit" where
       locator := "March 2007 draft r4.pdf, PDF p. 42; printed p. 306" }
   ]
   theorems := [Cslib.Circuits.Boolean.exists_complexity_le_and_add_le_card_agree]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 (March 2007 draft r4.pdf, Exercise 7.10, PDF p. 42 / printed p. 306): \
+    verified exists_complexity_le_and_add_le_card_agree and opened definitions; all 6 points and \
+    locator match verbatim, with explicit size bound t*(2n+3)+1 and boundary guard 2*t <= 2^n \
+    accurately scoped. Pinned source: Goldreich Mar 2007 draft r4.pdf (Wayback archive of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf, snapshot 20251216021812, SHA-256 \
+    a98294d7e07c21f9)."
   scope := "Circuit complexity as in Cslib.Circuits.complexity, every gate counted; for every \
     f : {0,1}^n → {0,1} and every t with 2 t ≤ 2 ^ n, some function of complexity at most \
     t (2 n + 3) + 1 agrees with f on at least a 1/2 + t/2^n fraction of the inputs. For t = 1 \
@@ -2177,6 +2885,15 @@ register_result "naor-single-bit-commitment" where
         generator convention in Section 2, p. 4." }
   ]
   theorems := [Cslib.Crypto.PseudorandomGenerator.naorCommit_guessing_and_binding]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Naor1991 \
+    (author's Feb 25, 2001 copy, Sections 2-3, pp. 4-6, Theorem 3.1 and Claim 3.1): all six \
+    criteria match (uniform strict-PPT two-stage receiver, exact uniform seed/challenge sampling, \
+    identical naorCommit object for hiding and < 2^(-n) binding, and standard \
+    PseudorandomGenerator assumption). Pinned source: Wayback copy of \
+    https://www.wisdom.weizmann.ac.il/~naor/PAPERS/bit.pdf (author's Feb 25, 2001 copy, 10 pp.; \
+    SHA-256 938b32039291)."
   scope := "The uniform pseudorandom generator supplies the protocol's 3n-bit prefix for n > 0 \
     and emits one bit at zero for strict expansion. Every randomized uniform strict-PPT receiver \
     chooses its own challenge and saved state and has negligible advantage over one half in \
@@ -2184,22 +2901,39 @@ register_result "naor-single-bit-commitment" where
     two accepted openings of the same commitment to opposite bits with probability below 2⁻ⁿ."
 
 register_result "naor-yung-uowhf" where
-  title := "Naor–Yung: one-way permutations yield universal one-way hash functions"
+  title := "Naor-Yung: one-way permutations yield universal one-way hash functions"
   topic := "cryptography"
   sources := [
-    { paper := NaorYung1989, theorem := unverified, locator := "Section 3" },
-    { paper := Goldreich2004, theorem := unverified, locator := "Section 6.4.3.2" }
+    { paper := NaorYung1989,
+      theorem := "Theorem 1, Lemma 2.2, Theorem 2, and Section 2.3 block/tree hashing",
+      locator := "1995 revision uowhf.pdf, Section 2 (Sections 2.1-2.3), pp. 4-8" },
+    { paper := Goldreich2004, theorem := "Theorem 6.4.28",
+      locator := "June 2003 draft of Vol. 2 Ch. 6 (sign.ps), Section 6.4.3.2, printed pp. 556-565 \
+        (PDF pp. 76-85)" }
   ]
   theorems := [
     Cslib.Crypto.OneWayPermutation.targetCollisionResistant_naorYungHash,
     Cslib.Crypto.OneWayPermutation.exists_targetCollisionResistant_keyedHashFamily
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against NaorYung1989 \
+    1995 revision uowhf.pdf (Section 2, Sections 2.1-2.3, Theorems 1-2, pp. 4-8) and Goldreich2004 \
+    June 2003 draft of Vol. 2 Ch. 6 sign.ps (Section 6.4.3.2, Theorem 6.4.28, printed pp. 556-565 \
+    / PDF pp. 76-85): faithful match for both theorems with pivot-deletion quotient and tree-hash \
+    deviations disclosed in scope. Fixed wrong NaorYung1989 locator from Section 3 (which is \
+    signature definitions in uowhf.pdf pp. 8-9) to Section 2 (pp. 4-8); STOC 1989 proceedings PDF \
+    and printed CUP 2004 book were not inspected. Pinned sources: \
+    https://web.archive.org/web/20231130102053id_/https://www.wisdom.weizmann.ac.il/~naor/PAPERS/\
+    uowhf.pdf (SHA-256 c35f1900a21916be2e028d02c9d3004f7590667966d4ed85d63aaa39aa76f0fa); \
+    Goldreich2004 June 2003 draft sign.ps (PS SHA-256 \
+    6f6e6e361fba68a1f3b04b1d47606f649e9bad57c24ed417990f73bdf6b8d687)."
   scope := "Every uniform one-way permutation f on bit strings gives a keyed hash family on all \
     bit strings, with polynomial-time keys, digests and evaluation, that is target \
-    collision-resistant: a uniform strict PPT adversary that commits to a target before seeing \
-    the key finds a distinct colliding input with negligible probability. Each compression step \
-    uses a pivot-deletion quotient instead of the source's universal hash; a binary tree extends \
-    the domain. Asymptotic security; no compact key-length bound."
+    collision-resistant: a uniform strict PPT adversary that commits to a target before seeing the \
+    key finds a distinct colliding input with negligible probability. Each compression step uses a \
+    pivot-deletion quotient instead of the source's universal hash; a binary tree extends the \
+    domain. Asymptotic security; no compact key-length bound."
 
 register_result "inaccessible-entropy-from-owf" where
   title := "Inaccessible average max-entropy from one-way functions"
@@ -2210,6 +2944,15 @@ register_result "inaccessible-entropy-from-owf" where
   theorems := [
     Cslib.Crypto.OneWay.rompelBase_logGap
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Haitner-Harnik-Reingold-Vadhan-Wee (Theory of Computing v16a008, 2020, Section 4.2 Theorem \
+    4.5, p. 21, with Definitions 3.3 p. 12 and 3.9 p. 15): OneWay.rompelBase_logGap and all opened \
+    definitions match across all 6 points, with the affine-hash width, power-of-two prefix \
+    sampling, and fixed-output-length deviations clearly stated in scope. Pinned source: \
+    https://theoryofcomputing.org/articles/v016a008/v016a008.pdf (Theory of Computing v16a008, \
+    2020, 55 pp., SHA-256 ffe91d15315f)."
   scope := "For a uniform one-way function g with fixed output length m(n), the uniform \
     polynomial-time function F₀(x, A, b, r) = (A, b, r, first min(r, n) bits of A g(x) + b, \
     zero-padded) has accessible average max-entropy against uniform strict PPT adversaries \
@@ -2226,36 +2969,59 @@ register_result "rompel-uowhf" where
   title := "Rompel: one-way functions yield universal one-way hash functions"
   topic := "cryptography"
   sources := [
-    { paper := Rompel1990, theorem := unverified, locator := unverified },
-    { paper := HHRVW2020, theorem := "Theorem 5.1", locator := "Section 5.1, p. 26" }
+    { paper := HHRVW2020,
+      theorem := "Definition 3.9, Theorem 4.5, Theorem 5.1, Theorem 5.2, and Lemma 5.7",
+      locator := "Theory of Computing 16(8) (2020), Section 3.3 p. 15, Section 4.2 p. 21, Section \
+        5.1 p. 26, and Section 5.1.5 pp. 30-32" }
   ]
   theorems := [
     Cslib.Crypto.ShrinkingCollisionGrid.targetCollisionResistant_rompelHash,
     Cslib.Crypto.AdversaryInaccessibleEntropyFamily.exists_targetCollisionResistantHash,
     Cslib.Crypto.OneWay.exists_targetCollisionResistant_keyedHashFamily
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against HHRVW2020 \
+    (Theory of Computing 16(8), 2020, Section 3.3 Def. 3.9 p. 15, Section 4.2 Thm. 4.5 p. 21, \
+    Section 5.1 Thms. 5.1-5.2 p. 26, Section 5.1.5 Lemma 5.7 pp. 30-32): faithful match for all \
+    three theorems within the disclosed qualitative polynomial-time scope. Added Theorem 5.2 \
+    (covering the OneWay endpoint) to HHRVW2020 and moved ACM-paywalled historical source \
+    Rompel1990 (STOC 1990, pp. 387-394, DOI 10.1145/100216.100269, not directly inspected) out of \
+    sources into scope and reviewNote. Pinned source: \
+    https://theoryofcomputing.org/articles/v016a008/v016a008.pdf (55 pp., SHA-256 \
+    ffe91d15315fc874a257ed5dd084d26bb75c552d4baf5780f9f23df01b11b543)."
   scope := "Every uniform polynomial-time function family with inaccessible average max-entropy \
-    against adversary-dependent accessible sets (Definition 3.9, \
-    AdversaryInaccessibleEntropyFamily), and hence every uniform one-way function on bit strings, \
-    gives a target collision-resistant keyed hash family on all bit strings against uniform \
-    strict PPT adversaries that commit to a target before seeing the key. `rompelHash` is secure \
-    for every shrinking collision grid; amplification yields `(Nat.log 2 n + 1)`-bit shrinkage, \
-    `rompelCompression` uses Shoup's XOR-masking cascade with one shared `O(|y| log t)` key \
-    across candidates (`rompelCompression_keyLen_le`), and `rompelHash` wraps `rompelCompression` \
-    in the `(n + 1)`-level `KeyedCompressionFamily.treeHash`. Qualitative asymptotic polynomial \
-    scope: dense two-universal matrices in `EntropyReduction` rather than Theorem 5.1's Toeplitz \
-    degree."
+    against adversary-dependent accessible sets (HHRVW2020 Definition 3.9, \
+    AdversaryInaccessibleEntropyFamily), and hence every uniform one-way function on bit strings \
+    (Theorem 5.2), gives a target collision-resistant keyed hash family on all bit strings against \
+    uniform strict PPT adversaries that commit to a target before seeing the key. `rompelHash` is \
+    secure for every shrinking collision grid; amplification yields `(Nat.log 2 n + 1)`-bit \
+    shrinkage, `rompelCompression` uses Shoup's XOR-masking cascade with one shared `O(|y| log t)` \
+    key across candidates (`rompelCompression_keyLen_le`), and `rompelHash` wraps \
+    `rompelCompression` in the `(n + 1)`-level `KeyedCompressionFamily.treeHash`. Qualitative \
+    asymptotic polynomial scope: dense two-universal matrices in `EntropyReduction` rather than \
+    Theorem 5.1's Toeplitz degree. Historical attribution: Rompel (1990, STOC 1990, pp. 387-394, \
+    not directly inspected)."
 
 register_result "resolution" where
   title := "Haken: pigeonhole formulas require long resolution proofs"
   topic := "proof complexity"
   sources := [
-    { paper := Haken1985, theorem := unverified, locator := unverified },
-    { paper := BeamePitassi1996, theorem := unverified, locator := unverified }
+    { paper := BeamePitassi1996, theorem := "Lemma 1 and Theorem 2",
+      locator := "FOCS 1996, Section 2 p. 275 and Section 3 pp. 276-277" }
   ]
   theorems := [
     Cslib.Logic.PL.CNF.two_pow_le_of_refutableInSize_pigeonhole
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BeamePitassi1996 (beame-pitassi.pdf, FOCS 1996, Section 2 p. 275 and Section 3 Lemma 1 and \
+    Theorem 2 pp. 276-277). Opened CNF.pigeonhole, CNF.IsProof, CNF.RefutableInSize, and \
+    two_pow_le_of_refutableInSize_pigeonhole; all 6 checks pass (explicit constant 2^floor(n/24) \
+    for all n vs Beame-Pitassi's 2^(n/20) for large n). Historical source Haken1985 (paywalled) \
+    was not inspected. Pinned source: https://www.cs.toronto.edu/~toni/Papers/beame-pitassi.pdf \
+    (FOCS 1996 pp. 274-282, 9 pp., SHA-256 cb1ba2e9f27a)."
   scope := "Every line-based resolution refutation of the non-onto pigeonhole formula \
     PHP^(n+1)_n has at least 2^⌊n/24⌋ lines, by the Beame–Pitassi bottleneck argument. Proof \
     size is not solver runtime."
@@ -2270,6 +3036,12 @@ register_result "communication" where
   theorems := [
     Cslib.Communication.PublicCoin.le_mul_ecomplexityFun_disjointness_add
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    definitions (disjointness, PublicCoin.ecomplexityFun) and theorem \
+    PublicCoin.le_mul_ecomplexityFun_disjointness_add (Disjointness.lean:622) have no visible \
+    internal defects, but KalyanasundaramSchnitger1992 and Razborov1992 could not be retrieved."
   scope := "n ≤ 2^16·R + 2^12 in ℕ∞, where R is the public-coin complexity of disjointness on \
     n-bit strings with error 1/3: the least, over distributions on binary protocol trees with \
     error at most 1/3 on every input pair, of the largest tree depth in the support (depth \
@@ -2284,6 +3056,12 @@ register_result "communication-tiling-fooling" where
   ]
   theorems := [Cslib.Communication.IsFoolingSet.card_le_partition,
     Cslib.Communication.IsFoolingSet.card_le_tilingNumber]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08: both theorems faithfully formalize Lemma 12.8 (printed p. 224 / PDF p. \
+    240). Pinned source: Arora & Barak web draft 2007-01-08, \
+    https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 da0881782a35."
   scope := "A finite fooling set for one label injects into pieces with that label in every \
     arbitrary finite labelled rectangle partition. Its cardinality bounds the minimum \
     tilingNumber in extended naturals; no protocol-tree realization is assumed."
@@ -2297,6 +3075,13 @@ register_result "communication-tiling-rank" where
   ]
   theorems := [Cslib.Communication.RectanglePartition.rank_communicationMatrix_le,
     Cslib.Communication.rank_communicationMatrix_le_tilingNumber]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08: both theorems faithfully formalize Theorem 12.10 (printed p. 224 / PDF \
+    p. 240), generalized to commutative semirings with StrongRankCondition. Pinned source: Arora & \
+    Barak web draft 2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 \
+    da0881782a35."
   scope := "The zero/one communication matrix over a commutative semiring with the strong \
     rank condition has rank at most the true-labelled pieces of every arbitrary tiling, \
     hence at most the minimum tiling number. Finite columns; fields are included. \
@@ -2313,6 +3098,12 @@ register_result "communication-rank-distinct-rows" where
     Cslib.Communication.ecomplexityFun_le_rank_add_one,
     Cslib.Communication.le_rank_of_injective,
     Cslib.Communication.clog_le_ecomplexityFun_of_injective]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08: all four theorems faithfully match Chapter 12 Exercises 4 (with missing \
+    <= repaired) and 6 (printed p. 232 / PDF p. 248). Pinned source: Arora & Barak web draft \
+    2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 da0881782a35."
   scope := "A zero/one matrix of rank r over a field has at most 2^r distinct rows. Hence \
     C(f) <= rank_K M(f) + 1 for finite inputs and every field K; the printed Exercise 4 lacks \
     its relation symbol, and this is its evident repair. Pairwise distinct rows on n-bit \
@@ -2329,6 +3120,12 @@ register_result "communication-clique-independent-set" where
       locator := "Web draft 2007-01-08; printed p. 232 / PDF p. 248" }
   ]
   theorems := [Cslib.Communication.ecomplexity_clique_indepSet_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08: ecomplexity_clique_indepSet_le faithfully proves the O(log^2 n) upper \
+    bound of Chapter 12 Exercise 8 (printed p. 232 / PDF p. 248). Pinned source: Arora & Barak web \
+    draft 2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 da0881782a35."
   scope := "For every simple graph on a finite vertex type with n vertices, deterministic \
     protocol trees in which Alice holds a clique C and Bob an independent set I and both \
     learn |C ∩ I| (a natural number, at most one) need depth at most 3 (floor(log2 n) + 1)^2, \
@@ -2343,6 +3140,12 @@ register_result "communication-aho-ullman-yannakakis" where
   ]
   theorems := [Cslib.Communication.RectanglePartition.ecomplexityFun_run_le,
     Cslib.Communication.ecomplexityFun_le_eight_mul_log_tilingNumber_sq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08: both theorems faithfully formalize Chapter 12 Exercise 7 (printed p. 232 \
+    / PDF p. 248) with explicit constants. Pinned source: Arora & Barak web draft 2007-01-08, \
+    https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 da0881782a35."
   scope := "A labelled rectangle partition with t pieces gives a deterministic protocol \
     tree of depth at most 2 ceil(log2 t) ceil(log2 (t+1)); hence C(f) <= 8 floor(log2 chi(f))^2 \
     for finite input types and any nonempty output type (the draft: Boolean f on n-bit \
@@ -2357,6 +3160,12 @@ register_result "communication-tiling-discrepancy" where
   ]
   theorems := [Cslib.Communication.one_le_tilingNumber_mul_discrepancy,
     Cslib.Communication.one_div_discrepancy_le_tilingNumber]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08: both theorems faithfully formalize Lemma 12.11 (printed p. 225 / PDF p. \
+    241), generalized to arbitrary finite input PMFs. Pinned source: Arora & Barak web draft \
+    2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 da0881782a35."
   scope := "Any PMF on finite rectangular input sets: one is at most minimum tiling size \
     times discrepancy, and reciprocal discrepancy is at most that finite minimum. \
     Uniform equal bit cubes recover the draft normalization. A PMF excludes empty input \
@@ -2372,6 +3181,12 @@ register_result "communication-inner-product" where
   theorems := [
     Cslib.Communication.PublicCoin.le_two_mul_ecomplexityFun_dotProduct_add_three
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean theorem \
+    PublicCoin.le_two_mul_ecomplexityFun_dotProduct_add_three (Discrepancy.lean:328) has no \
+    visible internal defects, but ChorGoldreich1988 and KushilevitzNisan1997 could not be \
+    retrieved."
   scope := "n ≤ 2·R + 3 in ℕ∞, where R is the public-coin complexity with error 1/3 of the \
     inner product modulo two of n-bit strings (least worst-case tree depth over distributions \
     on protocol trees with per-input error at most 1/3), via the discrepancy method. Stated \
@@ -2387,6 +3202,13 @@ register_result "communication-spectral-discrepancy" where
   theorems := [Cslib.Communication.discrepancy_uniformOfFintype_le_l2_opNorm,
     Cslib.Communication.discrepancy_uniformOfFintype_mul_sqrt_card_le_l2_opNorm,
     Cslib.Communication.discrepancy_bitString_le_l2_opNorm]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08: all three theorems faithfully formalize the corrected Euclidean \
+    operator-norm version of Lemma 12.13 (printed p. 225 / PDF p. 241), with sign convention and \
+    correction clearly disclosed in scope. Pinned source: Arora & Barak web draft 2007-01-08, \
+    https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 da0881782a35."
   scope := "Finite nonempty rectangular input sets and uniform PMF: discrepancy is at most \
     the real sign matrix's Euclidean operator norm divided by sqrt(|X|*|Y|), or by 2^n \
     on equal n-bit cubes. Decidable equality on columns. The sign convention differs by \
@@ -2403,6 +3225,12 @@ register_result "sipser-lautemann" where
   theorems := [
     Cslib.Complexity.BPP_subset_SigmaP_two_inter_PiP_two
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statement BPP_subset_SigmaP_two_inter_PiP_two and opened BPP/SigmaP/PiP definitions have no \
+    internal defects, but both cited primary sources Sipser1983 (ACM DL paywall) and Lautemann1983 \
+    (Elsevier paywall) could not be retrieved directly."
   scope := "BPP ⊆ Σ₂ ∩ Π₂ for arbitrary injective encodings: BPP uses a total native \
     polynomial-time test on fair random strings, correct with probability at least 2/3 on every \
     input; Σ₂ and Π₂ use total native polynomial-time tests with explicit polynomial \
@@ -2419,6 +3247,13 @@ register_result "seedless-extraction-impossibility" where
     Cslib.Probability.exists_minEntropy_map_first_eq_pure,
     Cslib.Probability.not_isExtractor_bitString
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Chapter 16 Exercise 7, printed p. 319, PDF p. 335) and Lean \
+    declarations exists_minEntropy_map_first_eq_pure and not_isExtractor_bitString. All 6 points \
+    match verbatim. Pinned source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "For positive n and m, every deterministic map from n bits to m bits has a finite \
     source of real min-entropy at least n - 1 whose first output bit is constant and whose \
     output distance from uniform is at least 1/2. No efficiency hypothesis. Exercise 12 and \
@@ -2435,6 +3270,12 @@ register_result "chor-goldreich" where
     Cslib.Probability.sum_mul_abs_bias_dotProduct_le,
     Cslib.Probability.exists_minEntropy_bind_dotProduct_eq_pure
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements and opened definitions in Extractor/TwoSource.lean have no internal defects, but \
+    the sole cited primary source ChorGoldreich1988 (SICOMP 17(2):230-261, DOI 10.1137/0217015) is \
+    paywalled and could not be retrieved directly."
   scope := "Bit strings indexed by a finite type of size n and arbitrary independent sources \
     with real min-entropy bounds k₁ and k₂: the inner product modulo two is within statistical \
     distance 2^((n - k₁ - k₂)/2)/2 of a uniform bit; the strong form bounds the average bias \
@@ -2455,6 +3296,15 @@ register_result "schoening" where
     Cslib.Algorithms.WordRAM.Schoening.ampProgram_failure_le_exp,
     Cslib.Algorithms.WordRAM.Schoening.ampTime_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Schoening1999 \
+    (FOCS 1999 scan via Wayback archive of Harvard CS223 copy, §2 The Algorithm, printed pp. \
+    410-411 / PDF pp. 1-2, visually inspected). Verified ampProgram_spec, ampProgram_failure_eq, \
+    ampProgram_failure_le_exp, and ampTime_le match Schoening's k-SAT algorithm, one-sided error \
+    bound exp(-c), and (2(k-1)/k)^n complexity. Pinned source: \
+    https://web.archive.org/web/2023id_/https://www.eecs.harvard.edu/~michaelm/CS223/\
+    schoning99.pdf (FOCS 1999 scan, pp. 410-414, 5 pp., SHA-256 21568bab72125a94)."
   scope := "Section 2 analyzes a 3n-step walk with uniform start and literal choice and gives \
     the exponential time bound up to a polynomial factor. The Lean Word-RAM realization uses \
     one fixed program on k :: c :: encode φ for φ : CNF (Fin n), k ≥ 3, and confidence c : Nat. \
@@ -2540,6 +3390,13 @@ register_result "partial-mcsp-rp-hard" where
     Cslib.PartialMCSP.NP_subset_BPP_of_mem_BPP,
     Cslib.PartialMCSP.NP_subset_coRP_of_mem_coRP
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements and definitions in Partial.lean and PartialHardness/Reduction.lean were inspected \
+    with no internal Lean defects found, but Hirahara2022 (FOCS 2022 Theorem I.2, p. 971 / ECCC \
+    TR22-119) is paywalled on IEEE and anti-bot gated on ECCC with no open-access copy found, so \
+    primary-source correspondence could not be verified directly."
   scope := "Every NP language reduces to PartialMCSP (the partial truth table, then the size \
     threshold in unary, or in binary for rpHard_encBinary) by a polynomial-time randomized \
     many-one reduction with one-sided error: yes maps to yes always, no to no with probability \
@@ -2563,6 +3420,15 @@ register_result "multi-mcsp-np-hard" where
     Cslib.MultiMCSP.NP_subset_BPP_of_mem_BPP,
     Cslib.MultiMCSP.NP_subset_coRP_of_mem_coRP
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    IlangoLoffOliveira2020 (CCC 2020, LIPIcs 169:22, Definition 1, p. 22:3; Theorem 4, p. 22:5; \
+    Section 4.2, pp. 22:20-22:21): faithful. MultiMCSP.Instance, Positive instances, unary \
+    encoding encInstance, constant-free DeMorgan basis vs library basis, and one-sided-error \
+    randomized poly-time many-one NP-hardness match Theorem 4 and Section 4.2. Pinned source: \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol169-ccc2020/LIPIcs.CCC.2020.22/\
+    LIPIcs.CCC.2020.22.pdf (LIPIcs 169:22, CCC 2020, SHA-256 6908820de73e)."
   scope := "Every NP language reduces to Multi-output MCSP (n, m and s in unary, then the m \
     tables) by a polynomial-time randomized many-one reduction with one-sided error: yes maps \
     to yes always, no to no with probability at least 2/3; the reduction lands in Definition \
@@ -2601,14 +3467,30 @@ register_result "gap-mcsp-magnification" where
   title := "Oliveira–Pich–Santhanam: N^(1+ε) lower bounds for Gap-MCSP imply NP ⊄ P/poly"
   topic := "meta-complexity"
   sources := [
-    { paper := OliveiraPichSanthanam2019, theorem := "Theorem 1.4 (ECCC TR18-158 Theorem 4)",
-      locator := unverified }
+    { paper := OliveiraPichSanthanam2019,
+      theorem := "Theorem 1.4 (ToC 2021) / Theorem 4 (CCC 2019), with Definition 2.4 / Definition \
+        9 and Section 4.1 proof (c = 10)",
+      locator := "Theory of Computing 17(11), 2021, Section 1, Theorem 1.4, p. 6; Section 2, \
+        Definition 2.4, p. 11; Section 4.1, pp. 17-18; CCC 2019 (LIPIcs 137:27), Theorem 4, p. \
+        27:5, Definition 9, p. 27:9, Section 4.1, p. 27:14" }
   ]
   theorems := [
     Cslib.MCSP.not_NP_subset_PPoly_of_gapMCSP_hard,
     Cslib.MCSP.P_ne_NP_of_gapMCSP_hard,
     Cslib.MCSP.exists_gapMCSP_separator_of_NP_subset_PPoly
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against OPS2019 (ToC \
+    2021, Section 1, Theorem 1.4, p. 6; Definition 2.4, p. 11; Section 4.1, pp. 17-18; CCC 2019, \
+    Theorem 4, p. 27:5; Definition 9, p. 27:9): faithful. Quantifiers (eps > 0, eventually as beta \
+    -> 0+, infinitely many n), Gap-MCSP strict/non-strict thresholds (<= s1, > s2), constant c = \
+    10, and conclusions NP not subset P/poly and P != NP match Theorem 1.4 verbatim, with the \
+    MMW19 proof route clearly noted in scope. Pinned source: \
+    https://theoryofcomputing.org/articles/v017a011/v017a011.pdf (Theory of Computing 17(11) 2021, \
+    38 pp., SHA-256 81b1ff4ede51); \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol137-ccc2019/LIPIcs.CCC.2019.27/\
+    LIPIcs.CCC.2019.27.pdf (LIPIcs 137:27, CCC 2019, 29 pp., SHA-256 2fe0a527b746)."
   scope := "If for some ε > 0 and every small enough β > 0 (eventually as β → 0⁺), for \
     infinitely many n no Boolean function on 2^n-bit truth tables that accepts every \
     yes-instance and rejects every no-instance of Gap-MCSP[⌊2^(βn)/(10n)⌋₊, ⌊2^(βn)⌋₊] has \
@@ -2631,6 +3513,15 @@ register_result "matrix-multiplication" where
     Cslib.Circuits.Arithmetic.MatrixMultiplication.admissibleExponent_nine_quarters,
     Cslib.Circuits.Arithmetic.MatrixMultiplication.omega_le_nine_quarters
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AmanovVanDenBergZuiddam2026 (arXiv:2610.30054v1, SHA-256 00f5ed823228, §1 Theorem 1.1 p. 2), \
+    Pass2026 (arXiv:2610.28627v2, SHA-256 888a2e2d98e0, §1 Theorem 1.1 p. 1 and §4.3 p. 19), and \
+    OpenAI2026MatrixMultiplication (Oct 2, 2026 preprint, SHA-256 9c430672ddf2, §1 Theorem 1.1 p. \
+    1): omega_le_nine_quarters and admissibleExponent_nine_quarters faithfully formalize omega_K \
+    <= 9/4 over every field K in the formal arithmetic circuit model, with Pass2026 integer/bit \
+    complexity scope clearly separated."
   scope := "Over every field and for each ε > 0, exact n × n matrix multiplication has \
     nonuniform formal polynomial circuits of size at most c·n^(9/4 + ε). The constant may \
     depend on ε and the field. Addition, multiplication and constant gates each cost one, \
@@ -2649,6 +3540,17 @@ register_result "depth-five-imm" where
     Cslib.Circuits.DepthFive.exists_forall_rpow_le_size,
     Cslib.Circuits.DepthFive.rpow_le_size
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OpenAI2026DepthFive (25 Sep 2026 preprint, §1.1 Thm. 1.1 p. 2 and §6 Cor. 6.1 p. 19). Verified \
+    exists_forall_rpow_le_size, rpow_le_size, DepthFive.Circuit, and imm definitions across all 6 \
+    points. Normalized Circuit.size is at most the source's gate count, and the concrete threshold \
+    exp 29200 is disclosed in scope. Pinned source: \
+    https://raw.githubusercontent.com/openai/math/4eaee87548250b2682affda7d05d947c05554bae/\
+    preprints/Homogeneous-depth-five-lower-bounds-for-iterated-matrix-multiplication-September-25-2\
+    026/Homogeneous-depth-five-lower-bounds-for-iterated-matrix-multiplication-September-25-2026.pd\
+    f (25 Sep 2026 preprint, SHA-256 c8b7c21cad425efe)."
   scope := "Over every field of characteristic zero and for every n ≥ exp 29200, every \
     syntactically homogeneous ΣΠΣΠΣ circuit computing IMM_{n,n} as a formal polynomial has at \
     least n^(√n/400) lower product, middle sum and upper product gates; bottom linear forms \
@@ -2662,13 +3564,25 @@ register_result "depth-five-imm-upper" where
   title := "OpenAI: a homogeneous depth-five circuit for iterated matrix multiplication"
   topic := "algebraic complexity"
   sources := [
-    { paper := OpenAI2026DepthFive, theorem := "the block construction of §6",
-      locator := unverified }
+    { paper := OpenAI2026DepthFive, theorem := "Proposition 6.2 (block construction)",
+      locator := "§6, pp. 19-20" }
   ]
   theorems := [
     Cslib.Circuits.DepthFive.exists_circuit_size_le_rpow,
     Cslib.Circuits.DepthFive.exists_circuit_imm_of_le_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OpenAI2026DepthFive (25 Sep 2026 preprint, §6 Proposition 6.2 pp. 19-20). Verified \
+    exists_circuit_size_le_rpow, exists_circuit_imm_of_le_mul, DepthFive.Circuit, and imm \
+    definitions across all 6 points. Normalized Circuit.size omission of leaves/bottom sums/output \
+    gate and n^(r+1) vs n^(r-1) upper products are transparently documented in both docstring and \
+    scope. Pinned source: \
+    https://raw.githubusercontent.com/openai/math/4eaee87548250b2682affda7d05d947c05554bae/\
+    preprints/Homogeneous-depth-five-lower-bounds-for-iterated-matrix-multiplication-September-25-2\
+    026/Homogeneous-depth-five-lower-bounds-for-iterated-matrix-multiplication-September-25-2026.pd\
+    f (25 Sep 2026 preprint, SHA-256 c8b7c21cad425efe)."
   scope := "Over every commutative semiring and for every n ≥ 2, some syntactically \
     homogeneous ΣΠΣΠΣ circuit computes IMM_{n,n} as a formal polynomial with at most \
     n^(√n + 4) lower product, middle sum and upper product gates; for n ≤ r·t the exact count \
@@ -2689,6 +3603,14 @@ register_result "hitting-set-derivative-closed" where
     Cslib.Circuits.Arithmetic.aeval_logCurve_ne_zero,
     Cslib.Circuits.Arithmetic.isHittingSet_sum_pow
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BhardwajEtAl2026 via identical arXiv:2609.34436v2 (8 Nov 2026, SHA-256 fa6a3ed29d4bf6c5, §1 \
+    Thm. 1.1 p. 3 and §4 Thm. 4.1 p. 15; ECCC TR26-217 rev. 1 URL was PoW-gated). Checked \
+    aeval_logCurve_ne_zero, isHittingSet_logHittingSet, and isHittingSet_sum_pow plus \
+    logCurve/logHittingSet definitions across all 6 points. Truncation strictly below degree B = \
+    n*r^2 + r matches Theorem 4.1 mod t^B and is accurately disclosed in scope."
   scope := "Over a field of characteristic zero, a nonzero n-variate polynomial lying in a \
     space of dimension at most r closed under all partial derivatives does not vanish on the \
     curve ln(1 + (i+1)t) truncated below degree n·r² + r; the points of the curve at \
@@ -2713,6 +3635,13 @@ register_result "support-concentrating-shifts" where
     Cslib.Circuits.Arithmetic.card_concentratingShifts_perfectHashFamily_le,
     Cslib.Circuits.Arithmetic.exists_mem_concentratingShifts
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked (partially \
+    verified): ForbesSaptharishiShpilka2014 (arXiv:1309.5668v1, SHA-256 70402c8b258c43c4, §4 pp. \
+    21-23 Thm. 4.1 & Lem. 4.4) was retrieved and matches the stated scope, and Lean statements \
+    have no internal defects. Blocked because Shpilka2026 (ECCC TR26-314, cited with explicit \
+    locator §2 p. 5, Thm. 2.3 & Cor. 2.4) is PoW-gated on ECCC and unavailable elsewhere."
   scope := "Over a field of characteristic zero, an explicit set of at most \
     (n²·2^(25(⌊lg w⌋+1)) + 1)(n·2^(⌊lg w⌋+1) + 1) points such that every nonzero multilinear \
     polynomial in n variables that is a sum of w products across every split of ⌊lg w⌋ + 1 \
@@ -2735,6 +3664,13 @@ register_result "hitting-set-multilinear-any-order-roabp" where
     Cslib.Circuits.Arithmetic.isHittingSet_anyOrderHittingSet,
     Cslib.Circuits.Arithmetic.card_anyOrderHittingSet_le
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: sole cited \
+    source Shpilka2026 (ECCC TR26-314) is gated behind an anti-bot challenge on \
+    eccc.weizmann.ac.il with no open arXiv copy found. Lean statements and definitions in \
+    AnyOrder.lean were inspected and show no internal defects, but Theorem 1.1 and Lemmas 3.1-3.4 \
+    correspondence could not be verified directly."
   scope := "Over a field of characteristic zero, an explicit set of points in Fⁿ, of size \
     bounded by an explicit polynomial in n and w, that contains a non-root of every nonzero \
     multilinear n-variate polynomial computed by width-w read-once oblivious branching \
@@ -2758,6 +3694,13 @@ register_result "hitting-set-set-multilinear-depth-three" where
     Cslib.Circuits.Arithmetic.isHittingSet_setMultilinearHittingSet,
     Cslib.Circuits.Arithmetic.card_setMultilinearHittingSet_le
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: sole cited \
+    source Shpilka2026 (ECCC TR26-314) is gated behind an anti-bot challenge on \
+    eccc.weizmann.ac.il with no open arXiv copy found. Lean statements and definitions in \
+    SetMultilinear.lean were inspected and show no internal defects, but Theorem 1.2 and Lemma 3.4 \
+    correspondence could not be verified directly."
   scope := "Over a field of characteristic zero, for variables in n blocks of d, an explicit \
     set of points of size at most an explicit polynomial in n, d and s times \
     (d + 1)^(⌊lg s⌋ + 1), that contains a non-root of every nonzero sum of s products of n \
@@ -2783,6 +3726,14 @@ register_result "hitting-set-noncommutative-abp" where
     Cslib.Circuits.Arithmetic.exists_mem_noncommABPHittingSet_lift_ne_zero,
     Cslib.Circuits.Arithmetic.card_noncommABPHittingSet_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ForbesShpilka2013 (arXiv:1209.2408v2, SHA-256 383b056474320d26, §1.1 pp. 2-3 and §4 pp. 22-24 \
+    Construction 4.1 and Theorem 4.6). Verified exists_mem_noncommABPHittingSet_lift_ne_zero, \
+    card_noncommABPHittingSet_le, noncommABPHittingSet, NoncommABP, and roabpHittingSet \
+    definitions across all 6 points. Homogeneous layered specialization, characteristic-zero \
+    hypothesis, and AGKS ROABP instantiation are accurately disclosed in scope."
   scope := "Over a field of characteristic zero, the Forbes–Shpilka transfer for homogeneous \
     layered non-commutative branching programs of degree d in n variables with width at most W. \
     The finite hitting set consists of n-tuples of (d + 1) × (d + 1) matrices. It is the image \
@@ -2795,12 +3746,24 @@ register_result "hitting-set-sparse" where
   title := "Ben-Or–Tiwari: a hitting set for sparse polynomials"
   topic := "algebraic complexity"
   sources := [
-    { paper := BenOrTiwari1988, theorem := unverified, locator := unverified }
+    { paper := BenOrTiwari1988,
+      theorem := "Observation on distinct prime monomial values and Vandermonde system Ma = v \
+        (zero-test core of the sparse interpolation algorithm)",
+      locator := "STOC '88, §2-§3, pp. 302-303 (cf. §4, pp. 303-304)" }
   ]
   theorems := [
     Cslib.Circuits.Arithmetic.isHittingSet_primePowers,
     Cslib.Circuits.Arithmetic.isHittingSet_powerHittingSet
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BenOrTiwari1988 (STOC '88, open SFU copy, §2-§3 pp. 302-303). Verified \
+    isHittingSet_powerHittingSet and isHittingSet_primePowers plus powerHittingSet and \
+    IsHittingSet definitions across all 6 points. Zero-test-only scope and characteristic-zero \
+    domain generalization are accurately stated. Pinned source: \
+    http://www.cecm.sfu.ca/~mmonagan/teaching/TopicsinCA15/BenOrTiwari.pdf (STOC '88 pp. 301-309, \
+    SHA-256 5477742905153a1f)."
   scope := "Over a domain of characteristic zero, the s points (p₁ʲ, …, pₙʲ), j < s, of powers \
     of the first n primes hit every nonzero n-variate polynomial with at most s monomials, \
     whatever its degree; more generally for any point whose monomials are pairwise distinct. \
@@ -2819,6 +3782,13 @@ register_result "hitting-set-sparse-affine-orbit" where
     Cslib.Circuits.Arithmetic.isHittingSet_sparseOrbitHittingSet,
     Cslib.Circuits.Arithmetic.card_sparseOrbitHittingSet_le
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: \
+    BhargavaSengupta2026 (ECCC TR26-283) is gated by an ECCC proof-of-work challenge and no open \
+    mirror was found. Lean statements in SparseOrbit.lean and SparseShift.lean were inspected and \
+    show no internal Lean defects, but primary-source correspondence (Theorem 1.2, Lemmas 1.6, \
+    3.1, 3.2, and page locators) could not be verified directly."
   scope := "Over a field of characteristic zero, an explicit set of at most \
     (n² + 1)(2d(ns² + s) + 1) points of Fⁿ that contains a non-root of every nonzero \
     polynomial p(Ax + b) of degree at most d, with A an invertible matrix and p a polynomial \
@@ -2857,16 +3827,30 @@ register_result "hitting-set-lower-bound" where
 register_result "sharp-p-lowness" where
   title := "Exact characterization of #P oracle lowness"
   topic := "counting classes"
-  sources := [
-    { paper := KoeblerSchoeningTodaToran1992, theorem := unverified,
-      locator := unverified }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.Complexity.SharpPWithOracle_eq_SharpP_iff
   ]
-  scope := "Equality of #P^A and #P on binary words iff A is in UP ∩ coUP. Uses strict \
-    polynomial-time adaptive function-oracle verifiers, with resource bounds for \
-    arbitrary replies; does not assert an oracle-machine counting characterization."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): removed misattributed \
+    source KoeblerSchoeningTodaToran1992 (JCSS 44(2):272-286, 1992; inspected Humboldt author \
+    PostScript few.ps.gz via Wayback, \
+    https://web.archive.org/web/20150911080730id_/http://www2.informatik.hu-berlin.de/Forschung_\
+    Lehre/algorithmenII/Papers/few.ps.gz, converted PDF SHA-256 \
+    26920409ca08f41a80754847f54df12ac82ee9eba0eaac58d8433ba13b837890), which never mentions coUP \
+    or #P-lowness (Section 4 Theorem 4.3 and Corollary 4.4 prove Few lowness for PP, C=P, and \
+    Parity-P with a +2^(q(|x|)) offset). Reclassified as original := true with sources := [] in \
+    the native adaptive function-oracle verifier model (SharpPWithOracle_eq_SharpP_iff in \
+    Classes/SharpP/Lowness.lean:259 verified sound); historical primary source Koebler, Schoening, \
+    and Toran (1989, Acta Informatica 26:363-379) is paywalled and not in references.bib."
+  scope := "Independent native-model formulation: equality of #P^A and #P on binary words iff A is \
+    in UP ∩ coUP. Uses strict polynomial-time adaptive function-oracle verifiers, with resource \
+    bounds for arbitrary replies; does not assert an oracle-machine counting characterization. \
+    Historical credit: Koebler, Schoening, and Toran (1989, 'On counting and approximation', Acta \
+    Informatica 26:363-379, paywalled/not directly inspected; KoeblerSchoeningTodaToran1992 treats \
+    Few lowness for PP, C=P, and Parity-P rather than #P-lowness)."
 
 register_result "goldreich-sharp-three-sat-to-integer-permanent" where
   title := "#3SAT reduces to the permanent of small-integer matrices"
@@ -2879,6 +3863,14 @@ register_result "goldreich-sharp-three-sat-to-integer-permanent" where
     Cslib.Complexity.goldreich_prop_6_21,
     Cslib.Complexity.metricReducible_sharpThreeSAT_intPermanent
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007Draft (r3.pdf, Proposition 6.21, printed pp. 226-229 / PDF pp. 24-27): verified \
+    all 64 entries of Figure 6.3 against gadgetRows and checked goldreich_prop_6_21 (c = 12, I = \
+    {-1, 0, 1, 2, 3}) and metricReducible_sharpThreeSAT_intPermanent; all 6 points match. Pinned \
+    source: Goldreich2007Draft r3.pdf (Wayback archive of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r3.pdf, Feb 2007, SHA-256 ca708e9ee6b6)."
   scope := "c = 12 and I = {-1, 0, 1, 2, 3}: a native polynomial-time map from encCNF to the \
     dense integer-table encoding with perm(M_φ) = 12^m · #3SAT(φ) for every CNF φ with m \
     clauses, using Goldreich's Figure 6.3 gadget. Counts are over the variables occurring in \
@@ -2924,31 +3916,87 @@ register_result "gap-p-spp-lowness" where
   title := "GapP and SPP lowness characterize SPP"
   topic := "counting classes"
   sources := [
-    { paper := FennerFortnowKurtz1994, theorem := unverified,
-      locator := "Section 5" }
+    { paper := FennerFortnowKurtz1994, theorem := "Theorem 5.5 and Corollary 5.7",
+      locator := "Section 5, author manuscript (July 12, 1992), pp. 17-18" }
   ]
   theorems := [
     Cslib.Complexity.GapPWithOracle_eq_GapP_iff,
     Cslib.Complexity.SPPWithOracle_eq_SPP_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    FennerFortnowKurtz1994 (author manuscript gaps.pdf, July 12, 1992, Section 5, Definition 5.1 \
+    p. 15, Theorem 5.5 p. 17, Corollary 5.7 p. 18; JCSS 48(1) pagination not separately \
+    inspected): verified GapPWithOracle_eq_GapP_iff and SPPWithOracle_eq_SPP_iff in the disclosed \
+    strict adaptive oracle-verifier model; all 6 points match. Pinned source: \
+    FennerFortnowKurtz1994 author full manuscript (July 12, 1992, \
+    https://lance.fortnow.com/papers/files/gaps.pdf, SHA-256 2f64d975c498; published JCSS \
+    48(1):116-148, 1994)."
   scope := "Binary-word instances; strict adaptive oracle-verifier model. GapP is a \
     difference of two unsigned witness counts."
 
 register_result "first-order-logspace" where
-  title := "Fixed first-order queries are decidable in logarithmic space"
+  title := "Order-free relational first-order queries FO(wo <=) are decidable in logarithmic space"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1999, theorem := "Theorem 3.1",
-      locator := unverified }
+    { paper := Immerman1999,
+      theorem := "Theorem 3.1 (order-free relational fragment FO(wo <=) <= L)",
+      locator := "Section 3.1, pp. 57-59 (and Proviso 1.14, p. 16)" }
   ]
   theorems := [
     Cslib.Logic.Vocabulary.queryLanguage_mem_L,
     Cslib.Logic.FO.Definable.queryLanguage_mem_L
   ]
-  scope := "Fixed first-order sentences over finite relational vocabularies, with explicit \
-    structure encoding and malformed-input rejection. Includes empty structures and \
-    nullary relations; excludes constants and built-in order/BIT from the cited FO \
-    convention."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman1999 \
+    ch3.pdf (Section 3.1, Theorem 3.1, pp. 57-59) and ch0_1_2.pdf (Proviso 1.14, p. 16): re-titled \
+    and re-scoped strictly to the order-free relational fragment FO(wo <=) <= L proved in \
+    FirstOrder.lean:540,578, with verified locator and explicit disclosure that input constant \
+    symbols c_1, ..., c_s are omitted under [L.IsRelational]; registered the companion ordered \
+    model checker FO.Ordered.queryLanguage_mem_L (<=, BIT, 0, 1, max) as \
+    ordered-first-order-logspace. Pinned sources: \
+    https://people.cs.umass.edu/~immerman/book/ch3.pdf (printed pp. 57-70, SHA-256 \
+    df1b08946e1cf0b6507ebd482c4440934725881af7b288f2d6ff7673f363ce4e); \
+    https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf (Feb 25, 2015 author recompile, SHA-256 \
+    f59c173a8b126df3fdae71a1384ddc96a536bf3e1d12f8ccc8a7105a4f1ec4d6)."
+  scope := "Fixed order-free relational first-order sentences (FO(wo <=)) over finite relational \
+    vocabularies ([L.IsRelational]), with explicit structure encoding (encStructure) and \
+    malformed-input rejection. Includes empty structures and nullary relations; omits input \
+    constant symbols c_1, ..., c_s under [L.IsRelational] as well as built-in numeric symbols <=, \
+    BIT, 0, 1, max from Immerman1999 Proviso 1.14 and Theorem 3.1. The ordered fragment with \
+    built-in <=, BIT, 0, 1, max is registered separately as ordered-first-order-logspace."
+
+register_result "ordered-first-order-logspace" where
+  title := "Ordered relational first-order queries FO(<=, BIT) are decidable in logarithmic space"
+  topic := "descriptive complexity"
+  sources := [
+    { paper := Immerman1999,
+      theorem := "Theorem 3.1 (relational ordered fragment with <=, BIT, 0, 1, max)",
+      locator := "Section 3.1, pp. 57-59 (and Proviso 1.14, p. 16)" }
+  ]
+  theorems := [
+    Cslib.Logic.FO.Ordered.queryLanguage_mem_L
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman1999 \
+    ch3.pdf (Section 3.1, Theorem 3.1, pp. 57-59) and ch0_1_2.pdf (Proviso 1.14, p. 16): companion \
+    entry registering Cslib.Logic.FO.Ordered.queryLanguage_mem_L \
+    (LogSpace/FirstOrder/Ordered.lean:196) for fixed canonical ordered relational sentences with \
+    built-in <=, BIT, 0, 1, max on Fin n (n >= 2), disclosing omission of input constant symbols \
+    c_1, ..., c_s under [L.IsRelational]. Pinned sources: \
+    https://people.cs.umass.edu/~immerman/book/ch3.pdf (printed pp. 57-70, SHA-256 \
+    df1b08946e1cf0b6507ebd482c4440934725881af7b288f2d6ff7673f363ce4e); \
+    https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf (Feb 25, 2015 author recompile, SHA-256 \
+    f59c173a8b126df3fdae71a1384ddc96a536bf3e1d12f8ccc8a7105a4f1ec4d6)."
+  scope := "Fixed canonical ordered first-order sentences over finite relational vocabularies \
+    ([L.IsRelational]) expanded by built-in numeric symbols <=, BIT, 0, 1, max on Fin n with n >= \
+    2, at the structure encoding encStructure; malformed table shapes and cardinalities below 2 \
+    are rejected. Input constant symbols c_1, ..., c_s from Immerman1999 Proviso 1.14 and Theorem \
+    3.1 (p. 58) are omitted under [L.IsRelational]. The order-free fragment FO(wo <=) <= L \
+    (including n < 2) is registered as first-order-logspace."
 
 register_result "nl-in-p" where
   title := "NL is contained in P"
@@ -2963,6 +4011,12 @@ register_result "nl-in-p" where
     Cslib.Complexity.NL_subset_P,
     Cslib.Complexity.mem_P_of_recognizesInSpace
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: neither \
+    Sipser2013 (Section 8.5) nor AroraBarak09 (Section 4.1) could be retrieved for direct \
+    verification. Lean theorems in Classes/LogSpace/PolyTime.lean:48,58 were inspected and found \
+    internally sound."
   scope := "Finite-control native nondeterministic multi-tape machines and arbitrary \
     injective encodings. The stronger recognizer result permits nonterminating \
     branches with logarithmic workspace; deterministic polynomial-time \
@@ -2982,6 +4036,14 @@ register_result "ladner-density" where
     Cslib.Complexity.exists_isDecidable_between_of_notMem_P,
     Cslib.Complexity.exists_mem_NP_between_of_notMem_P
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Primary \
+    source unavailable on Ladner1975a (JACM 22(1):155-171, DOI 10.1145/321864.321877; ACM DL HTTP \
+    403 Cloudflare) and Schoening1982 (TCS 18(1):95-103, DOI 10.1016/0304-3975(82)90114-1; \
+    ScienceDirect HTTP 403): primary PDFs could not be retrieved without bypassing access \
+    controls. All five Lean statements and reduction definitions in Ladner/Density.lean were \
+    inspected directly with zero internal defects and clear many-one scope disclosure."
   scope := "Problems on binary words (encBits); total deterministic multi-tape polynomial-time \
     many-one reductions. Between any two problems A <ₘᵖ B on bit words with B decidable \
     (respectively A, B in NP) and B ∉ P, there is a decidable problem C (respectively in NP) \
@@ -2994,13 +4056,23 @@ register_result "ppz-success" where
   title := "PPZ success probability for k-SAT"
   topic := "SAT algorithms"
   sources := [
-    { paper := PPZ1997, theorem := unverified,
-      locator := unverified }
+    { paper := PPZ1997, theorem := "Algorithm A, Lemma 4, and Theorem 2",
+      locator := "FOCS 1997, §4.1, printed pp. 571-572 / PDF pp. 6-7" }
   ]
   theorems := [
     Cslib.Complexity.PPZ.round_success_of_satisfiable,
     Cslib.Complexity.PPZ.round_success
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against PPZ1997 (FOCS \
+    1997 proceedings PDF, §4.1 Algorithm A, Lemma 4, and Theorem 2, printed pp. 571-572 / PDF pp. \
+    6-7). Verified round_success and round_success_of_satisfiable prove the strictly stronger \
+    factor-free bound 2^(-(1 - 1/k) * n) for satisfiable k-CNF (k >= 1) in exact PMF semantics, \
+    with no runtime claim. Pinned source: \
+    https://cseweb.ucsd.edu/~paturi/myPapers/pubs/PaturiPudlakZane_1997_focs.pdf (FOCS 1997 \
+    proceedings, pp. 566-574, SHA-256 fe0e3b255e27b072); also checked CJTCS 1999 full version \
+    (SHA-256 711b4dd4f4b0)."
   scope := "CNF over Fin n, clauses of length at most k ≥ 1. One-round success probability \
     at least 2^(-(1 - 1/k)n); also a unique-solution theorem. Probabilistic \
     semantics only: these declarations do not certify native runtime."
@@ -3016,6 +4088,15 @@ register_result "schoening-success" where
     Cslib.Complexity.Schoening.trial_success_of_length_le,
     Cslib.Complexity.Schoening.trial_success
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Schoening1999 \
+    (FOCS 1999 scan via Wayback archive of Harvard CS223 copy, §2 The Algorithm, printed pp. \
+    410-411 / PDF pp. 1-2, visually inspected). Verified trial_success and \
+    trial_success_of_length_le prove the explicit non-asymptotic single-trial lower bound \
+    ((k-1)/k)^(k-3) * (k/(2(k-1)))^n / (3n+1) for satisfiable k-CNF (k >= 3). Pinned source: \
+    https://web.archive.org/web/2023id_/https://www.eecs.harvard.edu/~michaelm/CS223/\
+    schoning99.pdf (FOCS 1999 scan, pp. 410-414, 5 pp., SHA-256 21568bab72125a94)."
   scope := "Section 2 bounds the success probability of the 3n-step walk up to a polynomial \
     factor. Lean takes a satisfiable CNF of width at most k ≥ 3 over a finite variable type V, \
     with n = |V|. The trial starts with a uniform assignment, chooses a literal occurrence \
@@ -3028,27 +4109,47 @@ register_result "ov-sat-transfer" where
   title := "Williams split-and-list transfer from OV to SAT"
   topic := "fine-grained complexity"
   sources := [
-    { paper := Williams2005, theorem := unverified,
-      locator := unverified }
+    { paper := Williams2005, theorem := "Theorem 5.1 and Orthogonal Vectors equivalence remark",
+      locator := "Section 5.1, author PDF 2-csp-final.pdf, pp. 9-10 (TCS 348(2-3), 2005)" }
   ]
   theorems := [
     Cslib.Complexity.DecidableInTimeO.decidableInExpTime_SAT
   ]
-  scope := "An OV decider of time N^(2-ε) times a polynomial in dimension yields native SAT \
-    time of exponent 1 - min(ε,1)/2 in occurring variables, with polynomial \
-    encoded-input overhead. This records the transfer, not the separate conditional \
-    OVH result or logarithmic-dimension OVH."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Williams2005 \
+    author PDF (Section 5.1, Theorem 5.1 and Orthogonal Vectors equivalence remark, pp. 9-10): \
+    faithful match for DecidableInTimeO.decidableInExpTime_SAT (specializing Williams Theorem \
+    5.1's general time-constructible dimension factor f(d) to poly(d) and capping eps at 1 via \
+    min(eps, 1)/2, both disclosed in scope). Pinned source: \
+    https://people.csail.mit.edu/rrw/2-csp-final.pdf (13 pp., SHA-256 \
+    64d6f655f738490e3329720dae81d90e2811f79b750fc1ff095bccb9daffc163)."
+  scope := "An OV decider of time N^(2-ε) times a polynomial in dimension (specializing \
+    Williams2005 Theorem 5.1's arbitrary time-constructible dimension factor f(d) to (d + 1)^e) \
+    yields native SAT time of exponent 1 - min(ε,1)/2 in occurring variables (capping ε at 1 since \
+    the split-and-list reduction itself takes Ω(2^(n/2)) time), with polynomial encoded-input \
+    overhead. This records the transfer, not the separate conditional OVH result or \
+    logarithmic-dimension OVH."
 
 register_result "native-sparsification" where
   title := "Native algorithmic consequence of sparsification"
   topic := "fine-grained complexity"
   sources := [
-    { paper := ImpagliazzoPaturiZane2001, theorem := unverified,
-      locator := unverified }
+    { paper := ImpagliazzoPaturiZane2001, theorem := "Corollaries 1 and 2",
+      locator := "JCSS 63(4), Section 2, pp. 523-524 (following Theorem 1 on p. 520)" }
   ]
   theorems := [
     Cslib.Complexity.exists_decidableInExpTime_numVars_of_length
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ImpagliazzoPaturiZane2001 (JCSS 63(4):512-530, Section 2, Corollaries 1 and 2, pp. 523-524, \
+    following Theorem 1 on p. 520): verified DecidableInExpTime and \
+    exists_decidableInExpTime_numVars_of_length; all 6 points match. Pinned source: \
+    ImpagliazzoPaturiZane2001 published JCSS 63(4):512-530 \
+    (https://cseweb.ucsd.edu/~paturi/myPapers/pubs/ImpagliazzoPaturiZane_2001_jcss.pdf, SHA-256 \
+    e4c7eff3b05e)."
   scope := "For fixed width k and ε > 0, some natural c transfers a k-SAT decider of \
     clause-count exponent δ ≥ 0 to variable-count exponent ε + cδ. Native machines, \
     encCNF and polynomial encoded-length overhead; no new sharp sparsification \
@@ -3064,6 +4165,13 @@ register_result "williams-square-root-space" where
   theorems := [
     Cslib.Complexity.DTIME_subset_DSPACE_sqrt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Williams2025 \
+    arXiv:2502.17779v1 (SHA-256 283eb964): verified Section 1 Theorem 1.1 (p. 1) and Section 3/3.2 \
+    (pp. 5, 7-10). DTIME_subset_DSPACE_sqrt matches the t(n) >= n multitape time-to-space \
+    inclusion without constructibility hypotheses, with Nat.log2 (t n) + 1 and Nat.sqrt absorbed \
+    by affine DSPACE constants."
   scope := "For every time bound t(n) >= n and arbitrary injective input encoding, \
     DTIME(t) is contained in DSPACE(Nat.sqrt(t * (Nat.log2(t) + 1))). Finite binary \
     multitape machines, read-only input and visited-work-cell space; classes absorb \
@@ -3082,6 +4190,14 @@ register_result "blum-mansour-swap-regret" where
     Cslib.MachineLearning.OnlineLearning.Experts.blumMansour_swap_regret_le,
     Cslib.MachineLearning.OnlineLearning.Experts.blumMansour_swap_regret_le_sqrt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007 Corollary 7 (Section 3, p. 1313, with Section 2 p. 1310 loss model): all four \
+    theorems faithfully formalize the causal coupled Hedge swap-regret instantiation and clearly \
+    document [-1, 1] loss scaling and classical stationary-vector selection. Pinned source: Blum & \
+    Mansour (JMLR 8:1307-1324, 2007), https://www.jmlr.org/papers/volume8/blum07a/blum07a.pdf \
+    (SHA-256 d9facafceea2)."
   scope := "Experts setting on a nonempty finite action type ι of cardinality N for the direct \
     coupled Hedge instantiation blumMansourProb on [-1, 1] losses (whereas BlumMansour2007 scales \
     losses to [0, 1]). Proves causality (blumMansourProb_congr, \
@@ -3102,6 +4218,14 @@ register_result "littlestone-vc-mistake-bound" where
     { paper := Littlestone1988, theorem := "Theorem 4", locator := "Section 3, p. 295" }
   ]
   theorems := [Cslib.MachineLearning.OnlineLearning.MistakeBound.evcDim_le_optimalMistakeBound]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Littlestone1988 Theorem 4 (Machine Learning 2, Section 3, p. 295): \
+    evcDim_le_optimalMistakeBound faithfully formalizes VC dim(C) <= opt(C) and accurately \
+    documents the empty-class 0 vs -1 convention and infinite-class extension. Pinned source: \
+    Littlestone (Machine Learning 2:285-318, 1988), \
+    https://ai.stanford.edu/~pabbeel/depth_qual/littlestone1988.pdf (SHA-256 bab58629ec5f)."
   scope := "Every deterministic online learner for a Boolean class can be forced to make at least \
     the size of any finite shattered set in mistakes. Taking the supremum extends the paper's \
     finite-class comparison to arbitrary classes. For the empty class the two extended-natural \
@@ -3114,6 +4238,15 @@ register_result "natarajan-cardinality-bound" where
     { paper := ShalevShwartzBenDavid2014, theorem := "Lemma 29.4", locator := "Section 29.2" }
   ]
   theorems := [Cslib.MachineLearning.PACLearning.ncard_le_card_pow_natarajanDim]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Section 29.2, Lemma 29.4, p. 404, with Definitions 29.1-29.2, p. \
+    403): ncard_le_card_pow_natarajanDim matches |H| <= |X|^d * k^(2d) exactly for finite domains \
+    and finite label sets, including degenerate empty cases. Pinned source: Shalev-Shwartz & \
+    Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
   scope := "For any class of functions from a finite domain X to a finite set of k labels, \
     its cardinality is at most |X|^d k^(2d), where d is its Natarajan dimension. Finiteness \
     of the domain gives a finite exponent, including for the empty class."
@@ -3131,6 +4264,18 @@ register_result "adaboost-training-error" where
     Cslib.MachineLearning.Boosting.empiricalMiscount_adaBoost_le_exp,
     Cslib.MachineLearning.Boosting.IsWeakLearner.empiricalMiscount_adaBoost_eq_zero
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Theorem 10.2, pp. 135-137) and MohriRostamizadehTalwalkar2018 (2nd \
+    ed., Theorem 7.2, p. 149): all four theorems match the product, sum-of-squares, exponential \
+    edge, and consistency (log m < 2 gamma^2 T) bounds, with early stopping at eps_t = 0 \
+    documented. Pinned source: Shalev-Shwartz & Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e); Mohri, \
+    Rostamizadeh & Talwalkar (2018, 2nd ed.), official book PDF via \
+    https://cs.nyu.edu/~mohri/mlbook/ (https://www.dropbox.com/s/38p0j6ds5q9c8oe/10290.pdf?dl=1, \
+    505 pp., PDF page = printed page + 17, SHA-256 1a986e004028)."
   scope := "AdaBoost on a finite nonempty labelled sample with a deterministic weak learner \
     mapping weights on the sample to a Boolean hypothesis. If every round has weighted error < 1, \
     the training error after T rounds is at most the product of 2 √(ε_t (1 - ε_t)), hence at most \
@@ -3151,6 +4296,15 @@ register_result "fundamental-theorem-statistical-learning" where
     Cslib.MachineLearning.PACLearning.isPACLearnable_univ_iff_hasFiniteVCDim,
     Cslib.MachineLearning.PACLearning.isPACLearnable_realizableDistributions_iff_hasFiniteVCDim
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Section 6.4, Theorem 6.7, p. 72): tfae_hasFiniteVCDim and its \
+    agnostic and realizable iff corollaries match all six equivalent statements of Theorem 6.7 on \
+    countable domains with measurable singletons, with all formal-setting choices documented in \
+    scope. Pinned source: Shalev-Shwartz & Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
   scope := "Binary classes with the 0-1 loss on a countable domain with measurable singletons. \
     Uniform convergence and learnability by every ERM use one sample-size threshold for all \
     ERMs, where the source lets it depend on the ERM rule; the equivalence is unaffected. \
@@ -3170,6 +4324,16 @@ register_result "rlm-stability" where
     Cslib.MachineLearning.IsRLM.integral_trueRisk_le_tikhonov,
     Cslib.MachineLearning.IsRLM.integral_trueRisk_le_add_sqrt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Sections 13.3.1 and 13.4, Corollaries 13.6, 13.8, and 13.9, pp. 177 \
+    and 179): matches all three Tikhonov RLM stability and oracle bounds for convex rho-Lipschitz \
+    losses (proving the sharper rho^2 / (r m) replace-one rate and exact textbook oracle/sqrt(8/m) \
+    constants), with integrability hypotheses noted in scope. Pinned source: Shalev-Shwartz & \
+    Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
   scope := "Regularizer r‖w‖² on a convex subset K of a real inner product space, losses convex \
     and ρ-Lipschitz on K, m > 0 i.i.d. examples from an arbitrary probability measure. The rule \
     minimizes over K and the comparator ranges over K. The replace-one stability rate proved is \
@@ -3189,6 +4353,17 @@ register_result "rlm-smooth-stability" where
     Cslib.MachineLearning.IsRLM.integral_trueRisk_le_tikhonov_of_lipschitzWith_fderiv,
     Cslib.MachineLearning.IsRLM.integral_trueRisk_le_add_of_lipschitzWith_fderiv
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Sections 13.3.2 and 13.4, Corollaries 13.7, 13.10, and 13.11, pp. \
+    178 and 180): all three theorems match and tighten the textbook bounds, replacing the factor \
+    48 beta / (r m) with 5 beta / (r m) so Corollary 13.11 closes under SSBD's exact printed \
+    parameters m >= 150 beta B^2 / eps^2 and r = eps / (3 B^2), with convexity and integrability \
+    hypotheses clearly documented in scope. Pinned source: Shalev-Shwartz & Ben-David (2014), \
+    author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
   scope := "Regularizer r‖w‖² on a convex subset K of a real inner product space, losses convex \
     on K, nonnegative, and differentiable on the whole space with β-Lipschitz derivative, m > 0 \
     i.i.d. examples from an arbitrary probability measure. Corollaries 13.7 and 13.10 are proved \
@@ -3205,6 +4380,16 @@ register_result "ridge-regression-learnability" where
   theorems := [
     Cslib.MachineLearning.IsRLM.integral_trueRisk_squaredLoss_le_add
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Section 13.1.1, Theorem 13.1, p. 173): \
+    integral_trueRisk_squaredLoss_le_add matches Theorem 13.1 with exact parameters m >= 150 B^2 / \
+    eps^2 and r = eps / (3 B^2) for squared loss (inner w x - y)^2 / 2 in any real inner product \
+    space, with integrability hypotheses documented in scope. Pinned source: Shalev-Shwartz & \
+    Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
   scope := "The squared loss (⟪w, x⟫ - y)² / 2 in a real inner product space, features of norm \
     at most 1 and labels in [-1, 1], the rule minimizing over the whole space, and comparators \
     of norm at most B, with the source's parameters m ≥ 150 B² / ε² and r = ε / (3 B²). \
@@ -3255,6 +4440,15 @@ register_result "mdl-bound" where
     Cslib.MachineLearning.PACLearning.IsPrefixFreeDescription.mdl_bound,
     Cslib.MachineLearning.PACLearning.IsPrefixFreeDescription.measure_pi_exists_le_abs_sub_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Section 7.3, Theorem 7.7, p. 90): mdl_bound and its two-sided form \
+    match Theorem 7.7 for prefix-free binary descriptions with m > 0 and delta > 0, proving the \
+    sharper |d h| * log 2 + log(2/delta) numerator (implying the textbook |h| + ln(2/delta) \
+    bound). Pinned source: Shalev-Shwartz & Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
   scope := "Binary descriptions d : (α → β) → List Bool, prefix-free on the class, and \
     hypotheses with measurable misclassification sets, for m > 0 and δ > 0. With probability \
     at least 1 - δ every h satisfies L_D(h) ≤ L_S(h) + √((|d h| log 2 + log (2/δ)) / (2m)), \
@@ -3265,8 +4459,7 @@ register_result "pac-bayes-mcallester" where
   topic := "statistical learning"
   sources := [
     { paper := ShalevShwartzBenDavid2014, theorem := "Theorem 31.1 and Exercise 31.2",
-      locator := "Section 31.1 and 31.3, pp. 416–418" },
-    { paper := McAllester1999, theorem := unverified, locator := unverified }
+      locator := "Sections 31.1 and 31.3, pp. 416-418" }
   ]
   theorems := [
     Cslib.MachineLearning.PACBayes.measure_pi_exists_integral_risk_gt_of_measurable,
@@ -3274,19 +4467,36 @@ register_result "pac-bayes-mcallester" where
     Cslib.MachineLearning.PACBayes.measure_pi_exists_integral_risk_gt_log_div,
     Cslib.MachineLearning.PACBayes.measure_pi_exists_risk_gt
   ]
-  scope := "Proves McAllester's log (√m / δ) bound on arbitrary measurable hypothesis spaces \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Sections 31.1 and 31.3, Theorem 31.1 and Exercise 31.2, pp. \
+    416-418) and McAllester1999 (pac99.ps, Dec 13, 1999 extended version of COLT 1999, Theorem 2, \
+    p. 5): all four Lean theorems faithfully match ShalevShwartzBenDavid2014 Theorem 31.1 and \
+    Exercise 31.2 (denominator 2(m - 1), proving the sharper log(sqrt(m)/delta) form and deriving \
+    log(m/delta) and Occam). Removed unverified and formula-mismatched McAllester1999 from sources \
+    (Theorem 2 states sqrt((D(Q||P) + ln(1/delta) + ln m + 2) / (2m)), whose 2m denominator is not \
+    implied by 2(m - 1) at small m) and retained McAllester (1999, 2003) as historical credit in \
+    scope. Pinned sources: \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/understanding-machine-learning-\
+    theory-algorithms.pdf (449 pp., SHA-256 \
+    5ad0c69c922e47e423f6b469e8cfbaf07beae6933185af746b670911a8d163f2); \
+    https://ttic.uchicago.edu/~dmcallester/pac99.ps (20 pp., SHA-256 \
+    f407cf9cbb65a8aa7847448324f985a34df48f4da2afb653daeb8bda0b9f6135)."
+  scope := "Proves the PAC-Bayes log (√m / δ) bound on arbitrary measurable hypothesis spaces \
     under joint measurability of [0, 1]-valued losses \
-    (measure_pi_exists_integral_risk_gt_of_measurable), for a prior P fixed before the sample, \
-    m ≥ 2 i.i.d. examples, and δ > 0: with probability at least 1 - δ every posterior Q with \
-    KL(Q ‖ P) < ∞, possibly depending on the sample, satisfies \
-    E_Q L_D ≤ E_Q L_S + √((KL(Q ‖ P) + log (√m / δ)) / (2 (m - 1))). On a countable hypothesis \
-    index with measurable singletons and per-hypothesis measurable losses, \
-    measure_pi_exists_integral_risk_gt gives the log (√m / δ) bound, \
-    measure_pi_exists_integral_risk_gt_log_div derives the source's log (m / δ) form, and \
-    point-mass posteriors give the Occam bound with log (1 / P {i}). The PAC-Bayes-kl bound and \
-    its Pinsker and fast-rate inversions live in PACBayes.KL (pac-bayes-kl) and \
-    PACBayes.Inversion, and Catoni, linear PAC-Bayes-Hoeffding, and Gibbs oracle bounds on \
-    general measurable spaces live in PACBayes.Catoni."
+    (measure_pi_exists_integral_risk_gt_of_measurable), for a prior P fixed before the sample, m ≥ \
+    2 i.i.d. examples, and δ > 0: with probability at least 1 - δ every posterior Q with KL(Q ‖ P) \
+    < ∞, possibly depending on the sample, satisfies E_Q L_D ≤ E_Q L_S + √((KL(Q ‖ P) + log (√m / \
+    δ)) / (2 (m - 1))). On a countable hypothesis index with measurable singletons and \
+    per-hypothesis measurable losses, measure_pi_exists_integral_risk_gt gives the log (√m / δ) \
+    bound, measure_pi_exists_integral_risk_gt_log_div derives the source's log (m / δ) form, and \
+    point-mass posteriors give the Occam bound with log (1 / P {i}). Historical credit: McAllester \
+    (1999, 2003); the 2(m - 1) denominator matches McAllester (2003) and ShalevShwartzBenDavid2014 \
+    Chapter 31 rather than McAllester (1999) Theorem 2's 2m denominator. The PAC-Bayes-kl bound \
+    and its Pinsker and fast-rate inversions live in PACBayes.KL (pac-bayes-kl) and \
+    PACBayes.Inversion, and Catoni, linear PAC-Bayes-Hoeffding, and Gibbs oracle bounds on general \
+    measurable spaces live in PACBayes.Catoni."
 
 register_result "pac-bayes-kl" where
   title := "The PAC-Bayes-kl bound of Seeger and Maurer and its Occam form"
@@ -3300,6 +4510,16 @@ register_result "pac-bayes-kl" where
     Cslib.MachineLearning.PACBayes.measure_pi_exists_binaryKL_integral_risk_gt,
     Cslib.MachineLearning.PACBayes.measure_pi_exists_binaryKL_risk_gt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Seeger2002 \
+    (JMLR 3, Section 1.3, Theorem 1, p. 239, and Appendix A, pp. 264-265) and Maurer2004 \
+    (arXiv:cs/0411099v1, Section 2, Lemma 3, p. 4): matches kl(E_Q L_S || E_Q L_D) <= (KL(Q || P) \
+    + log((m + 1)/delta)) / m for [0, 1]-valued losses on countable hypothesis indices (with \
+    binaryKL boundary values sound a.e.) and its Occam specialization. Pinned source: Seeger \
+    (2002), JMLR 3:233-269, https://www.jmlr.org/papers/volume3/seeger02a/seeger02a.pdf (37 pp., \
+    SHA-256 033c41a43232); Maurer (2004), arXiv:cs/0411099v1, \
+    https://arxiv.org/pdf/cs/0411099v1.pdf (9 pp., SHA-256 a38ce8b3ae1d)."
   scope := "Countable hypothesis index with measurable singletons, a prior fixed before the \
     sample, measurable losses in [0, 1], m ≥ 1 i.i.d. examples and δ > 0. With probability at \
     least 1 - δ every posterior Q with KL(Q ‖ P) < ∞, possibly depending on the sample, has \
@@ -3325,6 +4545,15 @@ register_result "agnostic-vc-sharp-rate" where
     Cslib.MachineLearning.PACLearning.isPACLearnerFor_univ_of_chainingSampleSize_le,
     Cslib.MachineLearning.PACLearning.sampleComplexity_univ_le_chainingSampleSize
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Section 6.4, Theorem 6.8, pp. 72-73): formalizes the sharp O((d + \
+    log(1/delta)) / eps^2) upper bounds of items 1 (uniform convergence) and 2 (agnostic PAC \
+    learning) on countable domains with measurable singletons, with explicit constants and partial \
+    scope clearly stated. Pinned source: Shalev-Shwartz & Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/\
+    understanding-machine-learning-theory-algorithms.pdf (449 pp., SHA-256 5ad0c69c922e)."
   scope := "Upper bounds of items 1 and 2 only, on countable domains with measurable \
     singletons ([Countable α] [MeasurableSingletonClass α]): uniform convergence and agnostic \
     PAC learning by ERM from (16384 d + 32 log (4/δ)) / ε² and (65536 d + 128 log (4/δ)) / ε² \
@@ -3349,6 +4578,13 @@ register_result "gmw-zero-knowledge" where
     Cslib.Crypto.NonuniformOneWay.exists_zkProof_of_mem_NP,
     Cslib.Crypto.NonuniformOneWay.exists_zkProof_of_npRelation
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked (partially \
+    verified): GoldreichMicaliWigderson1991 (JACM 1991, gmw91.pdf) verified at Section 3 p. 712 \
+    and Section 3.2 Theorems 5-6 and Remark 17 (pp. 722-724) with no internal Lean defect found, \
+    but second cited source Goldreich1998Fragments (Definition 4.3.8, Theorem 4.4.10) could not be \
+    retrieved (Weizmann anti-bot gate)."
   scope := "From any nonuniformly one-way function, every language L in NP and every \
     NPRelation R admits a sequentially amplified ZKProof system (adapted masked-3SAT \
     protocol) with a polynomially balanced witness relation (ZKProof.polyBalanced_isWitness), \
@@ -3384,6 +4620,17 @@ register_result "gkst-pir-to-smooth-code" where
     Cslib.Crypto.Protocols.PIR.card_mul_sq_le_card_answer_sub_one_of_statPrivate,
     Cslib.Crypto.Protocols.PIR.card_mul_sq_le_card_answer_sub_one_of_isPrivate
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich-Karloff-Schulman-Trevisan (author copy ldc-pir.pdf, Nov 14 2001, Section 7.1 Lemma \
+    7.1, printed pp. 19-20) and Kerenidis-de Wolf (arXiv:quant-ph/0208062v2, Appendix B Lemma 3, \
+    printed p. 16): all 11 theorems and opened definitions (IsSmoothDecoder, IsStatPrivateAt, \
+    IsPrivate, Recovers, CloseTo) match the primary sources across all 6 points with accepted \
+    formal deviations accurately stated in scope. Pinned source: \
+    https://lucatrevisan.github.io/pubs/ldc-pir.pdf (Nov 14, 2001, 22 pp., pagination matches ECCC \
+    TR01-080, SHA-256 ad7ff3ed412d); https://arxiv.org/pdf/quant-ph/0208062v2.pdf \
+    (arXiv:quant-ph/0208062v2, Nov 5, 2002, 17 pp., SHA-256 9aa218941d24)."
   scope := "One-round k-server PIR schemes P over finite server and query sets S, Q (with \
     arbitrary retained-state type R and answer type A). Replicating each (s, q) entry \
     max 1 ⌈p₀(s, q) · |S| · |Q|⌉₊ times produces smoothCode P i₀ of length at most \
@@ -3402,12 +4649,23 @@ register_result "nash-existence" where
   topic := "game theory"
   sources := [
     { paper := Nash1951, theorem := "Theorem 1", locator := "p. 288" },
-    { paper := Roughgarden2013CS364A, theorem := unverified,
+    { paper := Roughgarden2013CS364A,
+      theorem := "Definition 3.2 and unnumbered prose ('Nash's theorem')",
       locator := "Lecture 13, Section 3.3, p. 5" }
   ]
   theorems := [
     Cslib.GameTheory.CostGame.exists_isMixedNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nash1951 \
+    (Annals of Mathematics 54(2), 1951, Theorem 1, p. 288, definitions pp. 286-287) and \
+    Roughgarden2013CS364A (Stanford CS364A Fall 2013, Lecture 13, Section 3.3, Definition 3.2 and \
+    unnumbered statement of Nash's theorem, p. 5): CostGame.exists_isMixedNash faithfully \
+    formalizes Nash's existence theorem in cost-minimization form. Pinned source: Nash 1951 Ann. \
+    Math. 54(2) pp. 286-295 via https://www.cs.upc.edu/~ia/nash51.pdf (11 pp., SHA-256 \
+    26bf07525579); Roughgarden Stanford CS364A Fall 2013 Lecture #13 (Nov 4, 2013) via \
+    https://theory.stanford.edu/~tim/f13/l/l13.pdf (8 pp., SHA-256 33b1d8202421)."
   scope := "Finite cost-minimization games: finitely many players, each with a finite nonempty \
     set of pure strategies and real-valued costs. A mixed Nash equilibrium is a profile of \
     probability vectors under which no player lowers its expected cost under the product \
@@ -3424,6 +4682,12 @@ register_result "nash-totally-mixed-equation" where
   theorems := [
     Cslib.GameTheory.CostGame.isTotallyMixedNash_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Datta \
+    arXiv:math/0301001v1 (Section 2, Equation (1), p. 3; SHA-256 6c1fb491de758e13): all 6 points \
+    match isTotallyMixedNash_iff, with pairwise equality and singleton-strategy handling \
+    transparently documented in scope."
   scope := "Finite cost-minimization games with finitely many players and finite strategy sets. \
     A profile is a totally mixed Nash equilibrium iff every weight is positive, each player's \
     weights sum to 1, and each player's pure strategies all have the same expected cost against \
@@ -3435,7 +4699,9 @@ register_result "nash-sets-semialgebraic" where
   title := "Mixed and totally mixed Nash equilibrium sets are semialgebraic"
   topic := "game theory"
   sources := [
-    { paper := Datta2003, theorem := unverified, locator := "Section 1, p. 1" }
+    { paper := Datta2003,
+      theorem := "Unnumbered semialgebraicity observation (Section 1) and Equation (1) (Section 2)",
+      locator := "arXiv:math/0301001v1, Section 1 (p. 1) and Section 2, Equation (1) (p. 3)" }
   ]
   theorems := [
     Cslib.GameTheory.CostGame.exists_finset_setOf_isMixedNash_eq,
@@ -3443,6 +4709,12 @@ register_result "nash-sets-semialgebraic" where
     Cslib.GameTheory.CostGame.setOf_isTotallyMixedNash_eq,
     Cslib.GameTheory.CostGame.isSemialgebraic_setOf_isTotallyMixedNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Datta \
+    arXiv:math/0301001v1 (Section 1 p. 1 and Section 2 Eq. (1) p. 3; SHA-256 6c1fb491de758e13): \
+    all 6 points match all four registered semialgebraicity theorems for mixed and totally mixed \
+    Nash equilibrium sets."
   scope := "Finite cost-minimization games with real costs. A mixed profile is a point of \
     (Σ i, S i) → ℝ, one coordinate per pure strategy. The mixed Nash equilibria are the common \
     nonnegativity set of finitely many explicit polynomials (a basic closed semialgebraic set); \
@@ -3540,8 +4812,9 @@ register_result "correlated-equilibrium-hierarchy" where
   title := "Pure Nash, mixed Nash, correlated and coarse correlated equilibria are nested"
   topic := "game theory"
   sources := [
-    { paper := Roughgarden2013CS364A, theorem := unverified,
-      locator := "Lecture 13, Section 3 and Figure 2; Lecture 18, Section 1" }
+    { paper := Roughgarden2013CS364A,
+      theorem := "Definitions 3.1-3.4, Figure 2, and switching-function CE characterization",
+      locator := "Lecture 13, Section 3, pp. 3-7 (Figure 2, p. 4); Lecture 18, Section 1, p. 1" }
   ]
   theorems := [
     Cslib.GameTheory.CostGame.isCorrelatedEquilibrium_iff,
@@ -3550,11 +4823,28 @@ register_result "correlated-equilibrium-hierarchy" where
     Cslib.GameTheory.CostGame.IsCorrelatedEquilibrium.isCoarseCorrelatedEquilibrium,
     Cslib.GameTheory.CostGame.exists_isCorrelatedEquilibrium
   ]
+  corollaries := [
+    Cslib.GameTheory.CostGame.IsPureNash.isMixedNash,
+    Cslib.GameTheory.CostGame.isMixedNash_single_iff
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Roughgarden2013CS364A (Lecture 13, Section 3, Definitions 3.1-3.4, Figure 2, pp. 3-7; Lecture \
+    18, Section 1, p. 1): faithful match across all five primary theorems in \
+    Strategic/Correlated.lean and both added corollaries (IsPureNash.isMixedNash, \
+    isMixedNash_single_iff in Strategic/Nash.lean) completing the four-level PNE subset MNE subset \
+    CE subset CCE hierarchy. Pinned sources: https://theory.stanford.edu/~tim/f13/l/l13.pdf (Nov \
+    4, 2013, 8 pp., SHA-256 33b1d82024214fb478a0c294e0a7543740c733e85052a5b670e91ab047f021ba); \
+    https://theory.stanford.edu/~tim/f13/l/l18.pdf (Nov 20, 2013, SHA-256 \
+    eb61aef7b3fce5a68c60800d1161f19c4982480552cd6f1e44c1cd14ee1e01e0)."
   scope := "Finite cost-minimization games and finitely supported distributions on profiles. \
     Correlated equilibria are defined by switching functions and shown equivalent to the \
-    conditional form. Strictness of the inclusions is checked on examples in the test suite \
-    (traffic light, Rock-Paper-Scissors), not stated as library theorems. Swap regret and \
-    convergence of learning dynamics are not covered."
+    conditional form. Cross-module corollaries IsPureNash.isMixedNash and isMixedNash_single_iff \
+    (Strategic/Nash.lean) supply PNE ⊆ MNE alongside MNE ⊆ CE, PNE ⊆ CE, and CE ⊆ CCE. Strictness \
+    of the inclusions is checked on examples in the test suite (traffic light, \
+    Rock-Paper-Scissors), not stated as library theorems. Swap regret and convergence of learning \
+    dynamics are not covered."
 
 register_result "swap-regret-approx-ce" where
   title := "Approximate Correlated Equilibrium via Swap Regret"
@@ -3562,14 +4852,23 @@ register_result "swap-regret-approx-ce" where
   sources := [
     { paper := BlumMansour2007, theorem := "Theorem 3 and Corollary 7",
       locator := "pp. 1311, 1313" },
-    { paper := Roughgarden2013CS364A, theorem := unverified,
-      locator := "Lecture 18, Section 1" }
+    { paper := Roughgarden2013CS364A, theorem := "Proposition 1.3",
+      locator := "Lecture #18 (2013-11-20), Section 1, Proposition 1.3, p. 3" }
   ]
   theorems := [
     Cslib.GameTheory.CostGame.timeAverage_productDist_isApproxCorrelatedEquilibrium,
     Cslib.GameTheory.CostGame.blumMansourDynamics_eq_blumMansourProb,
     Cslib.GameTheory.CostGame.blumMansour_isApproxCorrelatedEquilibrium
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Blum-Mansour \
+    (JMLR Vol. 8, 2007, Definition 2 & Theorem 3 p. 1311, Theorem 5 & Corollary 7 p. 1313) and \
+    Roughgarden CS364A Lecture 18 (Section 1, Proposition 1.3, p. 3): all 6 points match the three \
+    registered theorems, with [-1, 1] cost scaling documented in scope. Pinned source: JMLR Vol. 8 \
+    (2007), pp. 1307-1324: https://www.jmlr.org/papers/volume8/blum07a/blum07a.pdf (SHA-256 \
+    d9facafceea22e58); Stanford CS364A Fall 2013 Lecture #18 (2013-11-20, 6 pp.): \
+    https://theory.stanford.edu/~tim/f13/l/l18.pdf (SHA-256 eb61aef7b3fce5a6)."
   scope := "Finite cost-minimization games under full-information expected-cost play over a \
     fixed known finite horizon T > 0. Shows that swap regret at most R i yields an (R i / T)-\
     approximate correlated equilibrium, explicitly constructs the coupled multi-player \
@@ -3587,6 +4886,14 @@ register_result "nash-existence-bimatrix" where
   theorems := [
     Cslib.GameTheory.BimatrixGame.exists_isNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Nash1951 \
+    (Annals of Mathematics 54(2), 1951, Theorem 1, p. 288, definitions pp. 286-287): \
+    BimatrixGame.exists_isNash faithfully formalizes the two-player bimatrix specialization of \
+    Nash's existence theorem in payoff-maximization form with no nondegeneracy assumption. Pinned \
+    source: Nash 1951 Ann. Math. 54(2) pp. 286-295 via https://www.cs.upc.edu/~ia/nash51.pdf (11 \
+    pp., SHA-256 26bf07525579)."
   scope := "Real payoff matrices over finite nonempty strategy sets, with no nondegeneracy \
     assumption; derived from the n-player theorem. Nonconstructive."
 
@@ -3606,6 +4913,13 @@ register_result "two-player-nash-ppad" where
     Cslib.GameTheory.BimatrixCode.BimatrixNash_searchReducible_EndOfLine,
     Cslib.GameTheory.BimatrixCode.BimatrixNash.isNash
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements and definitions in Bimatrix/FNP.lean and Bimatrix/PPAD.lean appear internally \
+    sound, but all four sources are unverified and the primary PPAD source Papadimitriou1994PPAD \
+    (plus Shapley1974 and LemkeHowson1964) could not be retrieved directly; retrieved \
+    vonStengel2007 (AGT Ch. 3, pp. 53-78) does not cover PPAD membership."
   scope := "Two-player games presented as pairs of rational payoff lists under encBimatrix. \
     For well-formed nonempty m × n games, BimatrixNash asks for a canonical rational mixed Nash \
     equilibrium encoded by encWitness within explicit bit-length bound 120·L³ + 400·L + 100 \
@@ -3625,6 +4939,13 @@ register_result "facility-location-random-dictatorship" where
     Cslib.GameTheory.FacilityLocation.randomDictatorship_hasApproxRatio,
     Cslib.GameTheory.FacilityLocation.randomDictatorship_hasApproxRatio_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Alon-Feldman-Procaccia-Tennenholtz arXiv:0907.2049v1 (Section 2, pp. 4-5; Section 3.2, \
+    Mechanism 1, Theorem 3.1, and first remark, pp. 6-7; SHA-256 168060323ae665eb): all 6 points \
+    match randomDictatorship_isStrategyProof, randomDictatorship_hasApproxRatio (2 - 2/n), and \
+    randomDictatorship_hasApproxRatio_two over general pseudometric spaces."
   scope := "Any nonempty finite agent index set ι and Borel-measurable pseudometric space G \
     ([PseudoMetricSpace G] [OpensMeasurableSpace G]); slightly generalizes AFPT Theorem 3.1 \
     and its first remark from graph/metric spaces to pseudometrics. Weak group strategyproofness \
@@ -3636,9 +4957,8 @@ register_result "facility-location-median" where
     mechanism is optimal"
   topic := "game theory"
   sources := [
-    { paper := ProcacciaTennenholtz2013, theorem := unverified,
-      locator := "Section 3.1, pp. 18:7–18:8 (unnumbered prose)" },
-    { paper := Moulin1980, theorem := unverified, locator := unverified }
+    { paper := ProcacciaTennenholtz2013, theorem := "Section 3.1 (unnumbered prose)",
+      locator := "Section 3.1, pp. 18:7-18:8" }
   ]
   theorems := [
     Cslib.GameTheory.FacilityLocation.orderStatisticMechanism_isGroupStrategyProof,
@@ -3646,11 +4966,20 @@ register_result "facility-location-median" where
     Cslib.GameTheory.FacilityLocation.lowerMedian_isOptimal,
     Cslib.GameTheory.FacilityLocation.medianMechanism_hasApproxRatio_one
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ProcacciaTennenholtz2013 (ACM TEAC 1(4), Art. 18, Dec. 2013, Section 3 and Section 3.1, pp. \
+    18:7-18:8): faithful match for all four theorems (strengthening weak to strong group \
+    strategyproofness, with 0-indexed lowerMedian matching PT's 1-indexed lower median). Replaced \
+    theorem := unverified with Section 3.1 (unnumbered prose) and moved paywalled/uninspected \
+    Moulin1980 (DOI 10.1007/BF00127108) out of sources into scope and reviewNote. Pinned source: \
+    https://procaccia.info/wp-content/uploads/2020/03/facility.pdf (26 pp., SHA-256 \
+    04e81fba38ea2e84660ee066306fd7b3f6d51cd128fab3fb0899158a3f7d3921)."
   scope := "Any nonempty finite agent set ι locating a single facility on ℝ with sum-of-distances \
-    social cost; orderStatisticMechanism k clamps k at |ι| - 1 when k ≥ |ι|. PT §3.1 states \
-    weak group strategyproofness (attributed to Moulin 1980, uninspected here) and optimality \
-    for the lower median x_((n-1)/2); the library proves the stronger IsGroupStrategyProof \
-    property."
+    social cost; orderStatisticMechanism k clamps k at |ι| - 1 when k ≥ |ι|. PT §3.1 states weak \
+    group strategyproofness (attributed to Moulin 1980, uninspected here) and optimality for the \
+    lower median x_((n-1)/2); the library proves the stronger IsGroupStrategyProof property."
 
 register_result "facility-location-moulin-interval" where
   title := "Moulin characterization of strategyproof location rules on closed real intervals"
@@ -3663,6 +4992,13 @@ register_result "facility-location-moulin-interval" where
     Cslib.GameTheory.FacilityLocation.isStrategyProof_and_surjective_iff_exists_moulinScheme,
     Cslib.GameTheory.FacilityLocation.moulinScheme_of_isometry
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: the sole \
+    cited source Moulin1980 (Public Choice 35(4), 1980, pp. 437-455) is paywalled on Springer and \
+    could not be retrieved for direct verification. Inspection of Interval.lean and \
+    FacilityLocation/Basic.lean found no internal Lean defects (all three theorems are sound and \
+    non-vacuous for Euclidean-distance facility location on Set.Icc a b with a <= b)."
   scope := "Finite nonempty agent set ι and compact interval Set.Icc a b (with a < b) or \
     isometric domain. Every MoulinScheme yields a deterministic onto strongly group strategyproof \
     mechanism, and every deterministic onto strategyproof mechanism coincides with \
@@ -3742,14 +5078,26 @@ register_result "fo-tc-nl" where
   title := "FO(TC) is contained in NL on ordered structures"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1987, theorem := "Theorem 3.1", locator := unverified },
-    { paper := Immerman1988, theorem := "Corollary 3", locator := unverified },
-    { paper := Szelepcsenyi1987, theorem := unverified, locator := unverified }
+    { paper := Immerman1987, theorem := "Theorem 3.1 (upper bound FO(pos TC) <= NL)",
+      locator := "Section 3, p. 6" },
+    { paper := Immerman1988, theorem := "Corollary 3(1) (upper bound FO(TC) <= NL via NL = coNL)",
+      locator := "p. 4" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.TCDefinable.encodedLanguage_mem_NL,
     Cslib.Logic.FO.Ordered.PosTCDefinable.encodedLanguage_mem_NL
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1987 \
+    (capture.pdf, Section 3, Theorem 3.1, p. 6) and Immerman 1988 (space.pdf, Corollary 3(1), p. \
+    4): faithful. Both TCDefinable.encodedLanguage_mem_NL and \
+    PosTCDefinable.encodedLanguage_mem_NL faithfully establish the upper bounds FO(TC) <= NL and \
+    FO(pos TC) <= NL (strictly strengthened by allowing built-in <=, BIT, 0, 1, max in \
+    Ordered.language L). Note that Szelepcsenyi1987 was not retrieved directly, while Immerman \
+    1988 directly verifies NL = coNL and Corollary 3. Pinned source: Immerman 1987 capture.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/capture.pdf, SHA-256 d3790a48e149); Immerman 1988 \
+    space.pdf (https://people.cs.umass.edu/~immerman/pub/space.pdf, SHA-256 c4c9cbffb1dd)."
   scope := "A query defined by one FO(TC) sentence over a finite relational vocabulary with the \
     canonical numeric symbols, on Fin n with n ≥ 2, is in native NL under encStructure; \
     malformed tables and cardinalities below two are rejected. Closure is reflexive \
@@ -3789,6 +5137,17 @@ register_result "immerman-reach-nl-complete" where
     Cslib.Logic.FO.Ordered.stReach_encodedLanguage_mem_NL,
     Cslib.Logic.FO.Ordered.reach_logSpaceComplete_NL
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1999 \
+    (ch3.pdf, Chapter 3, Section 3.3, Theorem 3.16 and Exercise 3.20, pp. 64-66): faithful. Exact \
+    theorem and page match (confirmed against tableOfContents.pdf Sec. 3.3 p. 64). Crucially, \
+    Immerman 1999 Theorem 3.16 explicitly assumes built-in <= and BIT (p. 65) and 0-to-max \
+    endpoints (Eq. 3.19, p. 66), matching Lean's Ordered.language L and Reach exactly across all 5 \
+    theorems. Pinned source: Immerman 1999 ch3.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch3.pdf, printed pp. 57-70, SHA-256 df1b08946e1c); \
+    Immerman 1999 tableOfContents.pdf \
+    (https://people.cs.umass.edu/~immerman/book/tableOfContents.pdf, SHA-256 bdf1eeeb40d2)."
   scope := "Canonically ordered finite relational structures on Fin n (2 ≤ n) with built-in \
     ≤, BIT, 0, 1 and max, encoded at encStructure; native multi-tape NL with all-branches \
     halting. Reach is 0-to-max directed reachability over Language.graph (arbitrary binary \
@@ -3802,11 +5161,21 @@ register_result "fo-dtc-l" where
   title := "FO(DTC) is contained in L on ordered structures"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1987, theorem := "Theorem 4.2", locator := unverified }
+    { paper := Immerman1987, theorem := "Theorem 4.2(1) (upper bound direction FO(DTC) <= L)",
+      locator := "Section 4, p. 11" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.DTCDefinable.encodedLanguage_mem_L
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1987 \
+    (capture.pdf, Section 4, Theorem 4.2(1), p. 11): faithful. DTC.interpretation matches \
+    Immerman's phi_d and TC(phi_d) definition verbatim, and DTCDefinable.encodedLanguage_mem_L \
+    proves the upper bound FO(DTC) <= L (strictly strengthened by allowing built-in <=, BIT, 0, 1, \
+    max in Ordered.language L), with scope accurately stating the restriction to the upper-bound \
+    direction. Pinned source: Immerman 1987 capture.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/capture.pdf, SHA-256 d3790a48e149)."
   scope := "A query defined by one FO(DTC) sentence over a finite relational vocabulary with the \
     canonical numeric symbols, on Fin n with n ≥ 2, is in native L under encStructure; \
     malformed tables and cardinalities below two are rejected. Deterministic closure is \
@@ -3831,11 +5200,11 @@ register_result "immerman-l-capture" where
     universes below two are rejected."
 
 register_result "ordered-projection-reducibility" where
-  title := "Immerman–Landau: ordered FO and QF projections compose and refine FO reductions"
+  title := "Immerman-Landau: ordered FO and QF projections compose and refine FO reductions"
   topic := "descriptive complexity"
   sources := [
-    { paper := ImmermanLandau1995, theorem := "Proposition 3.7", locator := "Section 3" },
-    { paper := Immerman1999, theorem := "Exercise 2.15(1)", locator := "Chapter 2, p. 36" }
+    { paper := ImmermanLandau1995, theorem := "Definitions 3.3 and 3.6, Proposition 3.7",
+      locator := "mult.pdf, Section 3, pp. 8-11 (Proposition 3.7 on p. 10)" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.ProjectionReduces.refl,
@@ -3846,24 +5215,41 @@ register_result "ordered-projection-reducibility" where
     Cslib.Logic.FO.Ordered.QFProjectionReduces.projectionReduces,
     Cslib.Logic.FO.Ordered.QFProjectionReduces.reduces
   ]
-  scope := "Queries on canonically ordered relational structures Fin n with n ≥ 2. Projections \
-    are positive-dimensional full-tuple interpretations whose output relations are decision \
-    trees of numeric guards with constants or single signed input literals at the leaves; \
-    first-order projections allow guards over order, BIT, 0, 1 and max, while quantifier-free \
-    projections require quantifier-free guards over order, non-wrapping successor, 0 and max \
-    without BIT. Both IsProjectionMap and IsQFProjectionMap contain the identity and are \
-    closed under composition (with BIT-free quantifier-free guard pullback via \
-    QFNumeric.onFullTuple); the logspace encoding lift at encStructure is proved in \
-    Classes.LogSpace.FirstOrder.Ordered.Projection, and NP-completeness endpoints are in \
-    immerman-sat-np-complete and ordered-np-complete-problems."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ImmermanLandau1995 (mult.pdf, Section 3, Definitions 3.3 and 3.6, Proposition 3.7, pp. 8-11) \
+    and Immerman1999 (ch0_1_2.pdf pp. 36, 39; tableOfContents.pdf p. xi): faithful match for all 7 \
+    theorems against ImmermanLandau1995 Proposition 3.7. Removed mismatched secondary citation \
+    Immerman1999 Exercise 2.15(1) from sources (in ch0_1_2.pdf it is on p. 39, not p. 36, and \
+    covers <=_fo, <=_log, <=_p rather than projections; Immerman1999 treats first-order \
+    projections in Section 11.2, p. 218 per TOC, Ch. 11 full text not openly hosted). Pinned \
+    sources: https://people.cs.umass.edu/~immerman/pub/mult.pdf (SHA-256 \
+    60996f68383eb8fd9a66e01d57b4ebad762cd8b107ff7a51ce3d7145127ce656); \
+    https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf (SHA-256 \
+    f59c173a8b126df3fdae71a1384ddc96a536bf3e1d12f8ccc8a7105a4f1ec4d6); \
+    https://people.cs.umass.edu/~immerman/book/tableOfContents.pdf (SHA-256 \
+    bdf1eeeb40d2caaba833b2b616a1335f803c1fdd89d4908637f8f063743cf01b)."
+  scope := "Queries on canonically ordered relational structures Fin n with n ≥ 2. Projections are \
+    positive-dimensional full-tuple interpretations whose output relations are decision trees of \
+    numeric guards with constants or single signed input literals at the leaves; first-order \
+    projections allow guards over order, BIT, 0, 1 and max, while quantifier-free projections \
+    require quantifier-free guards over order, non-wrapping successor, 0 and max without BIT. Both \
+    IsProjectionMap and IsQFProjectionMap contain the identity and are closed under composition \
+    (with BIT-free quantifier-free guard pullback via QFNumeric.onFullTuple); the logspace \
+    encoding lift at encStructure is proved in Classes.LogSpace.FirstOrder.Ordered.Projection, and \
+    NP-completeness endpoints are in immerman-sat-np-complete and ordered-np-complete-problems."
 
 register_result "ordered-sized-graph-qfp" where
   title := "Ordered IndependentSet, Clique, and VertexCover are pairwise QF-projection equivalent"
   topic := "descriptive complexity"
   sources := [
-    { paper := Karp1972, theorem := unverified, locator := unverified },
-    { paper := Immerman1999, theorem := unverified, locator := unverified },
-    { paper := ImmermanLandau1995, theorem := unverified, locator := unverified }
+    { paper := Karp1972, theorem := "CLIQUE <= NODE COVER (edge and size complementation)",
+      locator := "Section 4, p. 98" },
+    { paper := Immerman1999, theorem := "Example 2.19 and Example 7.2",
+      locator := "ch0_1_2.pdf p. 41; ch7.pdf p. 144" },
+    { paper := ImmermanLandau1995, theorem := "Definition 3.6 and Proposition 3.7",
+      locator := "Section 3, pp. 9-11" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.independentSet_qfProjectionReduces_Clique,
@@ -3873,6 +5259,21 @@ register_result "ordered-sized-graph-qfp" where
     Cslib.Logic.FO.Ordered.clique_qfProjectionReduces_VertexCover,
     Cslib.Logic.FO.Ordered.vertexCover_qfProjectionReduces_Clique
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Karp 1972 \
+    (karp.pdf, p. 98), Immerman 1999 (ch0_1_2.pdf p. 41; ch7.pdf p. 144), and Immerman-Landau 1995 \
+    (mult.pdf, Section 3, Definition 3.6 and Proposition 3.7, pp. 9-11): faithful. All 6 pairwise \
+    BIT-free quantifier-free projection equivalences among Ordered.IndependentSet, Ordered.Clique, \
+    and Ordered.VertexCover in Ordered/Problems/SizedGraph.lean faithfully formalize edge and size \
+    complementation (with diagonal equality guard x = y). Pinned source: Karp 1972 karp.pdf \
+    (https://cgi.di.uoa.gr/~sgk/teaching/grad/handouts/karp.pdf, scanned PDF pp. 85-103, SHA-256 \
+    778c8b350762); Immerman 1999 ch0_1_2.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf, Feb 25, 2015 author recompile, \
+    SHA-256 f59c173a8b12); Immerman 1999 ch7.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch7.pdf, printed pp. 143-156, SHA-256 \
+    7cd62b24789f); Immerman & Landau 1995 mult.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/mult.pdf, SHA-256 60996f68383e)."
   scope := "Queries on canonically ordered FO.sizedGraph structures on Fin n (2 ≤ n), where \
     target set cardinality is the cardinality of the unary relation size. Dimension-1 BIT-free \
     quantifier-free projections complement off-diagonal edges (guarding the diagonal by numeric \
@@ -3883,14 +5284,25 @@ register_result "ordered-sat-to-threesat-qfp" where
   title := "Ordered SAT reduces to ThreeSAT via a BIT-free quantifier-free projection"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1999, theorem := unverified, locator := unverified },
-    { paper := ImmermanLandau1995, theorem := unverified, locator := unverified }
+    { paper := Immerman1999, theorem := "Proposition 7.17", locator := "Section 7.3, p. 151" },
+    { paper := ImmermanLandau1995, theorem := "Definitions 3.3 and 3.6",
+      locator := "Section 3, pp. 8-10" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.sat_qfProjectionReduces_ThreeSAT,
     Cslib.Logic.FO.Ordered.isQFProjection_satToThreeSATInterpretation,
     Cslib.Logic.FO.Ordered.mem_ThreeSAT_satToThreeSATInterpretation
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1999 \
+    (ch7.pdf, Section 7.3, Proposition 7.17, p. 151) and Immerman-Landau 1995 (mult.pdf, Section \
+    3, Definitions 3.3 and 3.6, pp. 8-10): faithful. All 3 theorems in Ordered/Problems/CNF.lean \
+    faithfully formalize (and strengthen from <=_fo to BIT-free <=_qfp) Immerman's 2n-clause relay \
+    reduction SAT <= 3-SAT with at most 3 literals per clause. Pinned source: Immerman 1999 \
+    ch7.pdf (https://people.cs.umass.edu/~immerman/book/ch7.pdf, printed pp. 143-156, SHA-256 \
+    7cd62b24789f); Immerman & Landau 1995 mult.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/mult.pdf, SHA-256 60996f68383e)."
   scope := "Queries on canonically ordered FO.cnf structures on Fin n (2 ≤ n), where ThreeSAT \
     requires at most three literals per clause. A dimension-5 BIT-free quantifier-free \
     projection over order, non-wrapping successor, 0 and max chains positive and negative \
@@ -3902,9 +5314,12 @@ register_result "ordered-sat-to-independent-set-qfp" where
   title := "Ordered SAT reduces to IndependentSet, Clique, and VertexCover via QF projections"
   topic := "descriptive complexity"
   sources := [
-    { paper := Karp1972, theorem := unverified, locator := unverified },
-    { paper := Immerman1999, theorem := unverified, locator := unverified },
-    { paper := ImmermanLandau1995, theorem := unverified, locator := unverified }
+    { paper := Karp1972, theorem := "SATISFIABILITY <= CLIQUE and CLIQUE <= NODE COVER",
+      locator := "Section 4, pp. 97-98" },
+    { paper := Immerman1999, theorem := "Example 2.19 (SAT <=_fo CLIQUE)",
+      locator := "Section 2.3, pp. 41-42" },
+    { paper := ImmermanLandau1995, theorem := "Definitions 3.3 and 3.6, Proposition 3.7",
+      locator := "Section 3, pp. 8-11" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.sat_qfProjectionReduces_IndependentSet,
@@ -3913,6 +5328,20 @@ register_result "ordered-sat-to-independent-set-qfp" where
     Cslib.Logic.FO.Ordered.isQFProjection_satToIndependentSetInterpretation,
     Cslib.Logic.FO.Ordered.mem_IndependentSet_satToIndependentSetInterpretation
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Karp 1972 \
+    (karp.pdf, pp. 97-98), Immerman 1999 (ch0_1_2.pdf, Section 2.3, Example 2.19, pp. 41-42), and \
+    Immerman-Landau 1995 (mult.pdf, Section 3, Definitions 3.3, 3.6 and Proposition 3.7, pp. \
+    8-11): faithful. All 5 theorems in Ordered/Problems/IndependentSetReduction.lean cleanly \
+    formalize (and strengthen to BIT-free <=_qfp) the anchor-vertex \
+    SAT-to-IndependentSet/Clique/VertexCover reductions, emitting simple irreflexive symmetric \
+    graphs on all inputs. Pinned source: Karp 1972 karp.pdf \
+    (https://cgi.di.uoa.gr/~sgk/teaching/grad/handouts/karp.pdf, scanned PDF pp. 85-103, SHA-256 \
+    778c8b350762); Immerman 1999 ch0_1_2.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf, Feb 25, 2015 author recompile, \
+    SHA-256 f59c173a8b12); Immerman & Landau 1995 mult.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/mult.pdf, SHA-256 60996f68383e)."
   scope := "A dimension-4 BIT-free quantifier-free projection maps any canonically ordered \
     FO.cnf structure on Fin n (2 ≤ n) to an FO.sizedGraph structure partitioned into n clause \
     cliques plus one top clique with a distinguished anchor vertex and target size n + 1; \
@@ -3937,6 +5366,13 @@ register_result "ordered-sat-to-three-coloring-qfp" where
     Cslib.Logic.FO.Ordered.mem_SimpleThreeColorable_satToColoringInterpretation,
     Cslib.Logic.FO.Ordered.mem_ThreeColorable_satToColoringInterpretation
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: the two \
+    sources cited in Entries.lean for the 3-coloring reduction (GareyJohnson1979 and Sipser2013) \
+    are paywalled textbooks that could not be retrieved directly, and ImmermanLandau1995 (verified \
+    Sec. 3 Defs. 3.3 and 3.6, pp. 8-10) defines <=_qfp without covering 3-coloring. Internal \
+    inspection of Coloring.lean found no Lean defects."
   scope := "A dimension-6 BIT-free quantifier-free projection over order, non-wrapping \
     successor, 0 and max maps any canonically ordered FO.cnf structure on Fin n (2 ≤ n) to a \
     simple loopless undirected Language.graph structure (modeling Theory.simpleGraph on all \
@@ -3949,9 +5385,12 @@ register_result "ordered-np-queries-fagin-and-logspace" where
   title := "Ordered NP benchmark queries lie in ESO and native NP with logspace gadget reductions"
   topic := "descriptive complexity"
   sources := [
-    { paper := Fagin1974, theorem := unverified, locator := unverified },
-    { paper := Immerman1999, theorem := unverified, locator := unverified },
-    { paper := ImmermanLandau1995, theorem := unverified, locator := unverified }
+    { paper := Immerman1999,
+      theorem := "Examples 2.18-2.19, Theorem 3.1, Examples 7.1-7.2, Theorem 7.8, Theorem 7.16, \
+        Propositions 7.17-7.18",
+      locator := "ch0_1_2.pdf pp. 40-42; ch3.pdf pp. 57-59; ch7.pdf pp. 143-146, 150-153" },
+    { paper := ImmermanLandau1995, theorem := "Definitions 3.3 and 3.6, Proposition 3.7",
+      locator := "Section 3, pp. 8-11" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.ESODefinable.of_definable,
@@ -3969,6 +5408,21 @@ register_result "ordered-np-queries-fagin-and-logspace" where
     Cslib.Logic.FO.Ordered.sat_logSpaceReducible_Clique,
     Cslib.Logic.FO.Ordered.sat_logSpaceReducible_VertexCover
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1999 \
+    (ch0_1_2.pdf pp. 40-42, ch3.pdf pp. 57-59, ch7.pdf pp. 143-146 and 150-153) and \
+    Immerman-Landau 1995 (Section 3, pp. 8-11): faithful. All 14 Lean theorems in \
+    Fagin/Ordered/Problems.lean accurately place the 7 canonical ordered benchmark queries in \
+    Ordered.ESODefinable and native NP encStructure and lift their BIT-free quantifier-free \
+    projections to LogSpaceReducible reductions at encStructure. Note that Fagin1974 was not \
+    retrieved directly (paywalled), while Immerman 1999 Theorem 7.8 covers Fagin's theorem. Pinned \
+    source: Immerman 1999 ch7.pdf (https://people.cs.umass.edu/~immerman/book/ch7.pdf, printed pp. \
+    143-156, SHA-256 7cd62b24789f); Immerman 1999 ch3.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch3.pdf, printed pp. 57-70, SHA-256 df1b08946e1c); \
+    Immerman 1999 ch0_1_2.pdf (https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf, Feb 25, \
+    2015 author recompile, SHA-256 f59c173a8b12); Immerman & Landau 1995 mult.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/mult.pdf, SHA-256 60996f68383e)."
   scope := "Pushing unordered existential second-order sentences forward along LHom.sumInl \
     places Ordered.SAT, Ordered.ThreeSAT, Ordered.ThreeColorable, Ordered.SimpleThreeColorable, \
     Ordered.IndependentSet, Ordered.Clique, and Ordered.VertexCover in Ordered.ESODefinable and \
@@ -3981,8 +5435,10 @@ register_result "ordered-eso-qfp-grounding" where
   title := "Ordered relational ESO sentences ground to SAT via BIT-free QF projections"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1999, theorem := unverified, locator := unverified },
-    { paper := ImmermanLandau1995, theorem := unverified, locator := unverified }
+    { paper := Immerman1999, theorem := "Theorem 7.16 (ESO-to-SAT grounding construction)",
+      locator := "Section 7.3, pp. 150-151" },
+    { paper := ImmermanLandau1995, theorem := "Definitions 3.3 and 3.6",
+      locator := "Section 3, pp. 8-10" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.qfProjectionReduces_SAT_of_orderSentence,
@@ -3990,6 +5446,16 @@ register_result "ordered-eso-qfp-grounding" where
     Cslib.Logic.ESO.Sentence.satisfiable_tupleStructure_groundQFInterpretation_iff,
     Cslib.Logic.ESO.Sentence.mem_SAT_groundQFInterpretation
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1999 \
+    (ch7.pdf, Section 7.3, Theorem 7.16 proof, pp. 150-151) and Immerman-Landau 1995 (mult.pdf, \
+    Section 3, Definitions 3.3 and 3.6, pp. 8-10): faithful. All 4 theorems in \
+    SecondOrder/Ordered/Grounding.lean cleanly compile arbitrary relational ESO sentences over \
+    L.sum ESO.orderLanguage into certified BIT-free quantifier-free projections to Ordered.SAT. \
+    Pinned source: Immerman 1999 ch7.pdf (https://people.cs.umass.edu/~immerman/book/ch7.pdf, \
+    printed pp. 143-156, SHA-256 7cd62b24789f); Immerman & Landau 1995 mult.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/mult.pdf, SHA-256 60996f68383e)."
   scope := "For any relational language L and existential second-order sentence Φ over \
     L.sum ESO.orderLanguage, groundQFInterpretation compiles Φ uniformly into a positive-dimension \
     FullTupleInterpretation L FO.cnf certified by IsQFProjection (BIT-free, over qfNumericLanguage \
@@ -4002,9 +5468,10 @@ register_result "immerman-sat-np-complete" where
   title := "Immerman: ordered SAT is NP-complete under BIT-free quantifier-free projections"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1999, theorem := unverified, locator := unverified },
-    { paper := ImmermanLandau1995, theorem := unverified, locator := unverified },
-    { paper := Fagin1974, theorem := unverified, locator := unverified }
+    { paper := Immerman1999, theorem := "Example 2.18, Theorem 7.8, Theorem 7.16",
+      locator := "ch0_1_2.pdf p. 40; ch7.pdf pp. 146, 150-151" },
+    { paper := ImmermanLandau1995, theorem := "Definitions 3.3 and 3.6",
+      locator := "Section 3, pp. 8-10" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.qfProjectionReduces_SAT_iff_encodedLanguage_mem_NP,
@@ -4016,6 +5483,21 @@ register_result "immerman-sat-np-complete" where
     Cslib.Logic.FO.Ordered.cnf_polyTimeReducible_orderedSAT,
     Cslib.Logic.FO.Ordered.orderedSAT_polyTimeReducible_cnf
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1999 \
+    (ch0_1_2.pdf Ex. 2.18 p. 40; ch7.pdf Thm. 7.8 p. 146 and Thm. 7.16 pp. 150-151) and \
+    Immerman-Landau 1995 (mult.pdf Sec. 3 Defs. 3.3 and 3.6, pp. 8-10): faithful. All 8 theorems \
+    in Fagin/Ordered/Completeness.lean faithfully formalize (and strengthen from <=_fo to BIT-free \
+    <=_qfp) the NP-completeness of Ordered.SAT, matching Immerman's <A, P, N> CNF encoding and \
+    including exact machine-level NPComplete and bidirectional PolyTimeReducible bridges. Note \
+    that Fagin1974 was not retrieved directly (paywalled), while Immerman 1999 Theorem 7.8 covers \
+    Fagin's theorem. Pinned source: Immerman 1999 ch7.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch7.pdf, printed pp. 143-156, SHA-256 \
+    7cd62b24789f); Immerman 1999 ch0_1_2.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf, Feb 25, 2015 author recompile, \
+    SHA-256 f59c173a8b12); Immerman & Landau 1995 mult.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/mult.pdf, SHA-256 60996f68383e)."
   scope := "Queries on canonically ordered finite relational structures Fin n (2 ≤ n) over a \
     finite relational vocabulary v, with source-only encodings at encStructure. Combining the \
     ordered Fagin tableau sentence on a polynomial power structure with BIT-free quantifier-free \
@@ -4029,10 +5511,12 @@ register_result "ordered-np-complete-problems" where
   title := "Ordered ThreeSAT, 3-coloring, IndependentSet, Clique, and VertexCover are NP-complete"
   topic := "descriptive complexity"
   sources := [
-    { paper := Karp1972, theorem := unverified, locator := unverified },
-    { paper := GareyJohnson1979, theorem := unverified, locator := unverified },
-    { paper := Immerman1999, theorem := unverified, locator := unverified },
-    { paper := ImmermanLandau1995, theorem := unverified, locator := unverified }
+    { paper := Karp1972, theorem := "Main Theorem (problems 1, 3, 5, 11, 12) and reductions",
+      locator := "Section 4, pp. 94-98" },
+    { paper := Immerman1999, theorem := "Example 2.19, Theorem 7.16, Propositions 7.17-7.18",
+      locator := "ch0_1_2.pdf p. 41; ch7.pdf pp. 150-153" },
+    { paper := ImmermanLandau1995, theorem := "Definitions 3.3 and 3.6, Proposition 3.7",
+      locator := "Section 3, pp. 8-11" }
   ]
   theorems := [
     Cslib.Logic.FO.Ordered.qfProjectionReduces_ThreeSAT_iff_encodedLanguage_mem_NP,
@@ -4060,6 +5544,22 @@ register_result "ordered-np-complete-problems" where
     Cslib.Logic.FO.Ordered.vertexCover_polyTimeReducible_orderedVertexCover,
     Cslib.Logic.FO.Ordered.orderedVertexCover_polyTimeReducible_vertexCover
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Karp 1972 \
+    (karp.pdf, Main Theorem and reductions, pp. 94-98), Immerman 1999 (ch0_1_2.pdf Ex. 2.19 p. 41; \
+    ch7.pdf Thm. 7.16 and Props. 7.17-7.18, pp. 150-153), and Immerman-Landau 1995 (mult.pdf, Sec. \
+    3 Defs. 3.3, 3.6 and Prop. 3.7, pp. 8-11): faithful. All 24 theorems in \
+    Fagin/Ordered/Completeness.lean cleanly establish BIT-free <=_qfp-completeness for ordered NP, \
+    machine-level NPComplete encStructure, and bidirectional PolyTimeReducible bridges to \
+    Complexity.* for all six canonical problems. Note that GareyJohnson1979 was not retrieved \
+    directly (paywalled). Pinned source: Karp 1972 karp.pdf \
+    (https://cgi.di.uoa.gr/~sgk/teaching/grad/handouts/karp.pdf, scanned PDF pp. 85-103, SHA-256 \
+    778c8b350762); Immerman 1999 ch7.pdf (https://people.cs.umass.edu/~immerman/book/ch7.pdf, \
+    printed pp. 143-156, SHA-256 7cd62b24789f); Immerman 1999 ch0_1_2.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch0_1_2.pdf, Feb 25, 2015 author recompile, \
+    SHA-256 f59c173a8b12); Immerman & Landau 1995 mult.pdf \
+    (https://people.cs.umass.edu/~immerman/pub/mult.pdf, SHA-256 60996f68383e)."
   scope := "Composing ≤_qfp-hardness of Ordered.SAT with the BIT-free quantifier-free gadget \
     projections and downward NP closure under Ordered.Reduces characterizes native NP membership \
     at encStructure by QFProjectionReduces, ProjectionReduces, and Ordered.Reduces to each of \
@@ -4074,8 +5574,9 @@ register_result "trakhtenbrot-sentence" where
   title := "Trakhtenbrot's theorem for Mathlib sentences"
   topic := "descriptive complexity"
   sources := [
-    { paper := Trakhtenbrot1950, theorem := unverified, locator := unverified },
-    { paper := Libkin2004, theorem := "Theorem 9.2 and Corollary 9.3", locator := unverified }
+    { paper := Libkin2004,
+      theorem := "Definition 9.1, Theorem 9.2 (Trakhtenbrot), and Corollary 9.3",
+      locator := "Section 9.1, printed pp. 165-166 (PDF pp. 177-178)" }
   ]
   theorems := [
     FirstOrder.Language.Sentence.rePred_finSat,
@@ -4083,6 +5584,14 @@ register_result "trakhtenbrot-sentence" where
     FirstOrder.Language.Sentence.not_rePred_finValid,
     FirstOrder.Language.Sentence.exists_finValid_unprovable
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 9.1 Theorem 9.2 and Corollary 9.3, printed pp. 165-166 / PDF pp. \
+    177-178). Opened FinSat, FinValid, primcodableRaw, and all 4 theorems; all 6 checks pass. \
+    Historical source Trakhtenbrot1950 was not directly retrieved. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Mathlib L.Sentence over a relational language with finitely many relation \
     symbols; the negative results take a relation symbol of arity at least two (Libkin's \
     Theorem 9.2 and Corollary 9.3 state the binary case; higher arities pad binary atoms by \
@@ -4096,9 +5605,13 @@ register_result "trakhtenbrot-dichotomy" where
   title := "Trakhtenbrot–Löwenheim: the decidability dichotomy for finite satisfiability"
   topic := "descriptive complexity"
   sources := [
-    { paper := Trakhtenbrot1950, theorem := unverified, locator := unverified },
-    { paper := Lowenheim1915, theorem := unverified, locator := unverified },
-    { paper := Libkin2004, theorem := "Theorem 9.2 and Corollary 9.3", locator := unverified }
+    { paper := Lowenheim1915,
+      theorem := "Satz 4 (decidability / finite model property for monadic logic)",
+      locator := "Mathematische Annalen 76(4), 1915, Section 3, printed pp. 459-462 (GDZ PDF \
+        pp. 14-17)" },
+    { paper := Libkin2004,
+      theorem := "Definition 9.1, Theorem 9.2 (Trakhtenbrot), and Corollary 9.3",
+      locator := "Section 9.1, printed pp. 165-166 (PDF pp. 177-178)" }
   ]
   theorems := [
     FirstOrder.Language.Sentence.computablePred_finSat_iff,
@@ -4108,6 +5621,17 @@ register_result "trakhtenbrot-dichotomy" where
     FirstOrder.Language.Sentence.computablePred_finSat_of_monadic,
     FirstOrder.Language.Sentence.computablePred_finValid_of_monadic
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 9.1 Theorem 9.2 and Corollary 9.3, printed pp. 165-166 / PDF pp. \
+    177-178) and Lowenheim1915 (GDZ Math. Ann. 76(4), 1915, Section 3 Satz 4, printed pp. 459-462 \
+    / PDF pp. 14-17). Opened FinSat, FinValid, primcodableRaw, and all 6 theorems; all 6 checks \
+    pass. Historical source Trakhtenbrot1950 was not directly retrieved. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f); \
+    https://gdz.sub.uni-goettingen.de/download/PPN235181684_0076/PPN235181684_0076___LOG_0039.pdf \
+    (Math. Ann. 76(4), 1915, pp. 447-470, 25 PDF pp., SHA-256 58ee031d73de)."
   scope := "Mathlib L.Sentence over a relational language with finitely many relation \
     symbols, coded by primcodableRaw. Finite satisfiability and finite validity (over \
     finite nonempty structures) are decidable—and finite validity and finite \
@@ -4122,10 +5646,12 @@ register_result "zero-one-law-graphs" where
   title := "Glebskiĭ–Kogan–Liogon'kiĭ–Talanov and Fagin: the 0-1 law for random graphs"
   topic := "descriptive complexity"
   sources := [
-    { paper := GlebskiiKoganLiogonkiiTalanov1969, theorem := unverified,
-      locator := unverified },
-    { paper := Fagin1976, theorem := unverified, locator := unverified },
-    { paper := Libkin2004, theorem := unverified, locator := "Chapter 12" }
+    { paper := Fagin1976, theorem := "Section 4, Remark 6 (via Theorem 4)",
+      locator := "JSL 41(1), 1976, Section 2 p. 53 and Section 4 Remark 6, p. 57" },
+    { paper := Libkin2004,
+      theorem := "Definition 12.1, Theorem 12.2, Corollary 12.3, Proposition 12.4, Corollary \
+        12.5, Theorem 12.9, Corollary 12.10",
+      locator := "Chapter 12, Sections 12.1-12.3, pp. 235-242" }
   ]
   theorems := [
     Cslib.Logic.FO.graph.zero_one_law,
@@ -4136,6 +5662,21 @@ register_result "zero-one-law-graphs" where
     Cslib.Logic.FO.graph.not_definable_even_card,
     Cslib.Logic.FO.graph.not_exists_sentence_evenEdges
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Fagin 1976 \
+    (jsl76.pdf, JSL 41(1), Section 2 Theorem 4 p. 53 and Section 4 Remark 6 p. 57) and Libkin 2004 \
+    (fmt.pdf, Chapter 12, Sections 12.1-12.3, pp. 235-242): faithful. All 7 theorems in \
+    ZeroOneLaw.lean match Fagin's labelled simple-graph 0-1 law (Remark 6) and Libkin's uniform \
+    G(n, 1/2) zero-one law (Corollary 12.3), completeness of the extension-axiom theory (Theorem \
+    12.9 / Corollary 12.10), and non-definability of parity properties (even vertex count and even \
+    edge count). Historical reference GlebskiiKoganLiogonkiiTalanov1969 was not retrieved directly \
+    (paywalled) and was moved out of sources into reviewNote. Pinned source: Fagin 1976 jsl76.pdf \
+    via Wayback \
+    (https://web.archive.org/web/20201129040517id_/https://researcher.watson.ibm.com/researcher/\
+    files/us-fagin/jsl76.pdf, 9 pp., SHA-256 e6aa93090406); Libkin 2004 fmt.pdf \
+    (https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf, author PDF dated Feb 7, 2012, SHA-256 \
+    dac2cdd4073f)."
   scope := "First-order sentences of Mathlib's language of graphs under the uniform labelled \
     random graph G(n, 1/2) on Fin n. The limit probability is 1 exactly for the \
     consequences of the theory of the random graph and 0 exactly when the negation is one. \
@@ -4147,9 +5688,8 @@ register_result "zero-one-law-rado" where
   title := "The Rado graph and the almost-sure theory of G(n, 1/2)"
   topic := "descriptive complexity"
   sources := [
-    { paper := Fagin1976, theorem := unverified, locator := unverified },
-    { paper := Rado1964, theorem := unverified, locator := unverified },
-    { paper := Libkin2004, theorem := unverified, locator := "Section 12.3" }
+    { paper := Libkin2004, theorem := "Definition 12.8, Theorem 12.9, Corollary 12.10",
+      locator := "Section 12.3, pp. 241-242" }
   ]
   theorems := [
     Cslib.Logic.FO.graph.tendsto_randomGraphProb_one_iff_radoGraph,
@@ -4158,6 +5698,21 @@ register_result "zero-one-law-rado" where
     Cslib.Logic.FO.graph.nonempty_embedding_radoGraph,
     Cslib.Logic.FO.graph.nonempty_compl_iso_radoGraph
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin 2004 \
+    (fmt.pdf, Section 12.3, Definition 12.8, Theorem 12.9, Corollary 12.10, pp. 241-242) and Fagin \
+    1976 (jsl76.pdf, Section 2 p. 51 back-and-forth countable categoricity and Section 4 Remark 6 \
+    p. 57 graph theory T'): faithful. SimpleGraph.radoGraph matches Libkin's BIT definition \
+    verbatim, and the almost-sure theory of G(n, 1/2) and countable uniqueness match Libkin \
+    Theorem 12.9 and Corollary 12.10; universality and self-complementarity follow directly from \
+    the verified extension axioms. Fagin 1976 proves countable categoricity of the extension \
+    theory without Rado's BIT construction, and Rado1964 (HTTP 403/502) was not retrieved \
+    directly; both were moved out of sources into reviewNote. Pinned source: Libkin 2004 fmt.pdf \
+    (https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf, author PDF dated Feb 7, 2012, SHA-256 \
+    dac2cdd4073f); Fagin 1976 jsl76.pdf via Wayback \
+    (https://web.archive.org/web/20201129040517id_/https://researcher.watson.ibm.com/researcher/\
+    files/us-fagin/jsl76.pdf, 9 pp., SHA-256 e6aa93090406)."
   scope := "A sentence of the language of graphs holds almost surely in G(n, 1/2) iff it holds \
     in the Rado graph SimpleGraph.radoGraph on ℕ, and almost never otherwise. Structure \
     theory for countable simple graphs: uniqueness among graphs with every extension \
@@ -4179,6 +5734,15 @@ register_result "zero-one-law-binomial" where
     Cslib.Logic.FO.graph.tendsto_binomialRandom_real_one_iff_tendsto_randomGraphProb,
     Cslib.Logic.FO.graph.not_exists_sentence_of_not_tendsto_binomialRandom
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: all seven \
+    Lean theorems and helper definitions in BinomialRandomGraph.lean are internally sound with no \
+    defects found, and Fagin1976 (JSL 41(1), pp. 50-58, SHA-256 e6aa9309) was retrieved in full \
+    and confirmed to prove only the uniform p = 1/2 case (Theorem 4 p. 53; Section 4 Remark 6 p. \
+    57 for simple graphs) with only an unproved remark for directed binary constant-p measures \
+    (Section 4 Remark 7 p. 58). The primary source for the constant-p G(n, p) 0-1 law \
+    (AlonSpencer2016 Section 10.4) is paywalled and could not be verified directly."
   scope := "First-order sentences of Mathlib's language of graphs under Mathlib's binomial \
     random graph SimpleGraph.binomialRandom (Fin n) p, labelled, for a fixed real \
     0 < p < 1. The limit probability is 1 exactly for the consequences of the theory of the \
@@ -4191,10 +5755,11 @@ register_result "zero-one-law-relational" where
   title := "The 0-1 law for finite relational vocabularies"
   topic := "descriptive complexity"
   sources := [
-    { paper := GlebskiiKoganLiogonkiiTalanov1969, theorem := unverified,
-      locator := unverified },
-    { paper := Fagin1976, theorem := unverified, locator := unverified },
-    { paper := Libkin2004, theorem := unverified, locator := "Chapter 12" }
+    { paper := Fagin1976, theorem := "Theorem 2, Corollary 3, and Theorem 4",
+      locator := "JSL 41(1), 1976, Section 2, pp. 52-53" },
+    { paper := Libkin2004,
+      theorem := "Definition 2.1, Section 12.1, Section 12.2 (EA_{F,G}), Exercise 12.2",
+      locator := "Chapter 2 pp. 13-14; Chapter 12 pp. 236, 240-241, 247" }
   ]
   theorems := [
     Cslib.Logic.FO.Relational.zero_one_law,
@@ -4208,6 +5773,21 @@ register_result "zero-one-law-relational" where
     Cslib.Logic.FO.Relational.tendsto_sentenceProb_bernoulliStructure_one_iff_uniformStructure,
     Cslib.Logic.FO.Relational.not_exists_sentence_of_not_tendsto_bernoulliStructure
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Fagin 1976 \
+    (jsl76.pdf, JSL 41(1), Section 2 Theorem 2, Corollary 3, and Theorem 4, pp. 52-53) and Libkin \
+    2004 (fmt.pdf, Chapter 2 pp. 13-14 and Chapter 12 pp. 236, 240-241, 247): faithful. The \
+    uniform relational 0-1 law, extension-theory characterization, and even-cardinality \
+    non-definability match Fagin's Section 2 and Libkin's EA_{F,G} development for finite purely \
+    relational vocabularies without nullary symbols, and scope transparently discloses the \
+    bernoulliStructure_* adaptation as not attributed to the cited sources. Historical reference \
+    GlebskiiKoganLiogonkiiTalanov1969 was not retrieved directly (paywalled) and was moved out of \
+    sources into reviewNote. Pinned source: Fagin 1976 jsl76.pdf via Wayback \
+    (https://web.archive.org/web/20201129040517id_/https://researcher.watson.ibm.com/researcher/\
+    files/us-fagin/jsl76.pdf, 9 pp., SHA-256 e6aa93090406); Libkin 2004 fmt.pdf \
+    (https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf, author PDF dated Feb 7, 2012, SHA-256 \
+    dac2cdd4073f)."
   scope := "Relational languages with finitely many relation symbols, none nullary, under the \
     uniform measure on L-structures on {0, …, n - 1}. The limit is 1 exactly for the \
     consequences of the extension theory and 0 exactly when the negation is one. The law \
@@ -4226,7 +5806,10 @@ register_result "kolaitis-vardi-zero-one-law" where
   title := "Kolaitis–Vardi: the 0-1 law for finite-variable infinitary logic L^k_∞ω"
   topic := "descriptive complexity"
   sources := [
-    { paper := KolaitisVardi1992, theorem := unverified, locator := unverified }
+    { paper := KolaitisVardi1992,
+      theorem := "Theorems 3.3, 3.4, 3.8, 3.10, 3.11, 3.15, 3.17 and Corollaries 3.9, 3.12",
+      locator := "Full version lics90r1.pdf (Inf. Comput. 98(2), 1992), Sections 3.1-3.3, \
+        printed pp. 21-29 (PDF pp. 22-30)" }
   ]
   theorems := [
     Cslib.Logic.FO.graph.isPebbleBackAndForth_of_satisfies_extensionAxiom_lt,
@@ -4248,6 +5831,14 @@ register_result "kolaitis-vardi-zero-one-law" where
   corollaries := [
     Cslib.Logic.FO.infinitary_zero_one_law_of_finset
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    KolaitisVardi1992 (lics90r1.pdf, Sections 3.1-3.3, Thms 3.3-3.4, 3.8, 3.10-3.11, 3.15, 3.17, \
+    printed pp. 21-29 / PDF pp. 22-30). Opened InfinitaryFormula, PartialIsoOn, extension axioms, \
+    and all 15 theorems and 1 corollary; all 6 checks pass. Pinned source: \
+    https://www.cs.rice.edu/~vardi/papers/lics90r1.pdf (full version of LICS 1990 / Inf. Comput. \
+    98(2) 1992, 34 pp., SHA-256 843e64a4b6c8)."
   scope := "Closed formulas of the k-variable infinitary logic L^k_∞ω (at any disjunction index \
     universe w and any quantifier depth) over Mathlib's language of graphs under G(Fin n, p) \
     (0 < p < 1) and G(n, 1/2), and over finite relational vocabularies with no nullary symbols \
@@ -4273,15 +5864,29 @@ register_result "buchi-elgot-trakhtenbrot" where
   title := "Büchi–Elgot–Trakhtenbrot: MSO-definable languages are the regular languages"
   topic := "descriptive complexity"
   sources := [
-    { paper := Buchi1960, theorem := unverified, locator := unverified },
-    { paper := Elgot1961, theorem := unverified, locator := unverified },
-    { paper := Libkin2004, theorem := "Theorem 7.21", locator := unverified },
-    { paper := Thomas1997, theorem := unverified, locator := "Section 3" }
+    { paper := Elgot1961, theorem := "Theorem 5.3 and Corollary",
+      locator := "Section 5, printed pp. 27-30 (PDF pp. 7-10)" },
+    { paper := Libkin2004, theorem := "Theorem 7.21 (Buchi)",
+      locator := "Section 7.4, printed pp. 124-126 (PDF pp. 136-138)" },
+    { paper := Thomas1997, theorem := "Theorem 3.1 (Buchi, Elgot)",
+      locator := "Section 3.1, preprint pp. 8-9 (PDF pp. 11-12)" }
   ]
   theorems := [
     Cslib.Logic.WordMSO.definable_iff_isRegular,
     Cslib.Logic.WordMSO.definable_of_isRegular
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (Section 7.4, Theorem 7.21, pp. 124-126), Thomas1997 (Kiel Bericht 9607, Section 3.1, Theorem \
+    3.1, pp. 8-9), and Elgot1961 (Section 5, Theorem 5.3 and Corollary, pp. 27-30): \
+    definable_iff_isRegular and definable_of_isRegular faithfully formalize the \
+    Buchi-Elgot-Trakhtenbrot theorem over finite alphabets including the empty word, and the \
+    existing registry theorem/locator fields (Libkin2004 Theorem 7.21, Thomas1997 Section 3) are \
+    verified accurate. Buchi1960 is paywalled and was not directly inspected. Pinned source: \
+    Libkin2004 (https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf, 326 PDF pp., SHA-256 \
+    dac2cdd4073f), Thomas1997 (Kiel Bericht 9607 preprint, 75 pp., SHA-256 d700728fc5d5), and \
+    Elgot1961 (Wayback archive of AMS Trans. 98:21-51, complete 31 pp., SHA-256 de2f9587f720)."
   scope := "Languages of finite words over a finite alphabet; MSO over word structures with \
     positions, <, letter predicates and set variables, including the empty word. Regularity \
     is Mathlib's Language.IsRegular. The direction MSO ⇒ regular, proved in the ToRegular \
@@ -4291,7 +5896,8 @@ register_result "fo-mso-separation" where
   title := "FO[<] is strictly weaker than MSO on finite words"
   topic := "descriptive complexity"
   sources := [
-    { paper := Libkin2004, theorem := "Corollary 7.27", locator := unverified }
+    { paper := Libkin2004, theorem := "Corollary 7.27",
+      locator := "Section 7.5, printed p. 129 (PDF p. 141)" }
   ]
   theorems := [
     Cslib.Logic.WordMSO.not_foDefinable_even,
@@ -4299,6 +5905,13 @@ register_result "fo-mso-separation" where
     Cslib.Logic.WordMSO.exists_isRegular_not_foDefinable,
     Cslib.Logic.WordMSO.not_exists_sentence_language_eq_even
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 7.5 Corollary 7.27, printed p. 129 / PDF p. 141). Opened \
+    WordMSO.FODefinable, WordMSO.Definable, and all 4 theorems in WordMSO/Separation.lean; all 6 \
+    checks pass. Pinned source: https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, \
+    326 PDF pp., printed = PDF - 12, SHA-256 dac2cdd4073f)."
   scope := "Even length is MSO-definable and regular but not definable in FO[<] with letter \
     predicates (no BIT), over any nonempty alphabet; over one letter this is the \
     first-order half of Libkin's Corollary 7.27 for (aa)*. Over the empty alphabet every \
@@ -4308,15 +5921,22 @@ register_result "star-free-fo" where
   title := "Star-free languages are first-order definable; even length is not star-free"
   topic := "descriptive complexity"
   sources := [
-    { paper := Libkin2004, theorem := "Theorem 7.26 and Corollary 7.27",
-      locator := unverified },
-    { paper := McNaughtonPapert1971, theorem := unverified, locator := unverified }
+    { paper := Libkin2004, theorem := "Theorem 7.26 (star-free => FO direction) and Corollary 7.27",
+      locator := "Section 7.5, printed pp. 127-129 (PDF pp. 139-141)" }
   ]
   theorems := [
     Cslib.Language.IsStarFree.foDefinable,
     Cslib.Logic.WordMSO.not_isStarFree_even,
     Cslib.Logic.WordMSO.exists_isRegular_not_isStarFree
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 7.5 Theorem 7.26 and Corollary 7.27, printed pp. 127-129 / PDF \
+    pp. 139-141). Opened IsStarFree, FODefinable, IsRegular, and all 3 theorems; all 6 checks \
+    pass. Historical source McNaughtonPapert1971 (MIT Press) was not inspected. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "The direction star-free ⇒ FO[<] of McNaughton–Papert, over any alphabet, possibly \
     infinite. With the FO[<] separation it gives that even length (over one letter, (aa)*) \
     is regular but not star-free, over any nonempty alphabet. The remark that FO ⇒ \
@@ -4327,13 +5947,20 @@ register_result "mcnaughton-papert" where
   topic := "descriptive complexity"
   sources := [
     { paper := Libkin2004, theorem := "Theorem 7.26",
-      locator := "second half of the proof, pp. 128–129" },
-    { paper := McNaughtonPapert1971, theorem := unverified, locator := unverified }
+      locator := "second half of the proof, pp. 128-129" }
   ]
   theorems := [
     Cslib.Logic.WordMSO.foDefinable_iff_isStarFree,
     Cslib.Logic.WordMSO.FODefinable.isStarFree
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 7.5 Definition 7.25 and Theorem 7.26, printed pp. 127-129 / PDF \
+    pp. 139-141). Opened FODefinable, IsStarFree, and both theorems; all 6 checks pass. Historical \
+    source McNaughtonPapert1971 (MIT Press) was not inspected. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Languages of finite words over a finite alphabet, FO[<] with letter predicates and \
     no BIT. The direction FO ⇒ star-free needs the finite alphabet; the proof adapts \
     Libkin's induction on quantifier rank."
@@ -4342,10 +5969,11 @@ register_result "ehrenfeucht-fraisse" where
   title := "The Ehrenfeucht–Fraïssé theorem"
   topic := "descriptive complexity"
   sources := [
-    { paper := Ehrenfeucht1961, theorem := unverified, locator := unverified },
-    { paper := Fraisse1954, theorem := unverified, locator := unverified },
-    { paper := Libkin2004, theorem := unverified, locator := "Chapter 3" },
-    { paper := EbbinghausFlum1999, theorem := unverified, locator := "Chapter 2" }
+    { paper := Ehrenfeucht1961, theorem := "Theorems 5, 6, 7, 8, 9, and 10",
+      locator := "Part I Sections 2-3, printed pp. 135-137 (PDF pages 4-5)" },
+    { paper := Libkin2004,
+      theorem := "Definition 3.8, Theorem 3.9, Lemma 3.13, Theorem 3.15, and Theorem 3.18",
+      locator := "Chapter 3 (Sections 3.3-3.5), printed pp. 32-36 (PDF pp. 44-48)" }
   ]
   theorems := [
     Cslib.Logic.FO.duplicatorWins_iff_forall_realize_iff,
@@ -4355,6 +5983,18 @@ register_result "ehrenfeucht-fraisse" where
     Cslib.Logic.FO.exists_finite_quantifierRank_le_realize_iff,
     Cslib.Logic.FO.elementarilyEquivalent_iff_forall_duplicatorWins
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (Chapter 3, Definition 3.8, Theorem 3.9, Lemma 3.13, Theorem 3.15, Theorem 3.18, pp. 32-36) \
+    and Ehrenfeucht1961 (Fundamenta Mathematicae 49, Theorems 5-10, pp. 135-137): all six theorems \
+    and helper definitions (PartialIso, DuplicatorWins, Strategy, quantifierRank, Hintikka \
+    formulas) match the primary sources across finite and infinite (including empty) structures \
+    over finite purely relational languages, and the existing Libkin2004 Chapter 3 locator is \
+    verified accurate. Fraisse1954 and EbbinghausFlum1999 were not retrieved. Pinned source: \
+    Libkin2004 (https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf, 326 PDF pp., SHA-256 \
+    dac2cdd4073f) and Ehrenfeucht1961 (http://matwbn.icm.edu.pl/ksiazki/fm/fm49/fm4919.pdf, \
+    Fundamenta Mathematicae 49:129-141, 1961, 7-page 2-up scan, SHA-256 34fdad7e49df)."
   scope := "Mathlib first-order languages with finitely many relation symbols; structures may \
     be finite or infinite. Duplicator wins the n-round game from tuples a, b iff they \
     satisfy the same formulas of quantifier rank at most n. The equivalences need \
@@ -4366,14 +6006,29 @@ register_result "pebble-games-fo-k" where
   title := "The pebble-game characterization of finite-variable logic FO^k"
   topic := "descriptive complexity"
   sources := [
-    { paper := Immerman1999, theorem := "Theorem 6.10", locator := "Section 6.1, p. 123" },
+    { paper := Immerman1999, theorem := "Theorem 6.10",
+      locator := "Section 6.1, author sample PDF (ch6.pdf), pp. 122-123" },
     { paper := Libkin2004, theorem := "Theorem 11.5, Proposition 11.8 and Corollary 11.9",
-      locator := "Section 11.2, pp. 216–218" }
+      locator := "Section 11.2, pp. 216-218" }
   ]
   theorems := [
     Cslib.Logic.FO.pebbleWins_iff_forall_realize_iff,
     Cslib.Logic.FO.pebbleWinsForever_iff_forall_realize_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Immerman 1999 \
+    (ch6.pdf, Section 6.1, Theorem 6.10, pp. 122-123) and Libkin 2004 (fmt.pdf, Section 11.2, \
+    Theorem 11.5, Proposition 11.8, and Corollary 11.9, pp. 216-218): faithful. Both finite-round \
+    (arbitrary structures) and infinite-round (finite structures) characterizations of FO^k match \
+    the cited theorems and Libkin's remark before Proposition 11.8; note that in Immerman's author \
+    ch6.pdf Theorem 6.10 spans pp. 122-123 (statement p. 122, proof pp. 122-123; Springer TOC \
+    shifts Ch. 6 by +2 pages). Pinned source: Immerman 1999 ch6.pdf \
+    (https://people.cs.umass.edu/~immerman/book/ch6.pdf, printed pp. 117-144, SHA-256 \
+    c9c8150378d6); Immerman 1999 tableOfContents.pdf \
+    (https://people.cs.umass.edu/~immerman/book/tableOfContents.pdf, SHA-256 bdf1eeeb40d2); Libkin \
+    2004 fmt.pdf (https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf, author PDF dated Feb 7, 2012, \
+    SHA-256 dac2cdd4073f)."
   scope := "Mathlib first-order languages with finitely many relation symbols; k-variable \
     formulas reuse variables and have equality and relational atoms. Duplicator wins the \
     n-round k-pebble game from a position (S, a, b) iff a and b satisfy the same FO^k formulas \
@@ -4387,15 +6042,31 @@ register_result "bijective-pebble-games-c-k" where
   title := "The bijective pebble-game characterization of finite-variable counting logic C^k"
   topic := "descriptive complexity"
   sources := [
-    { paper := CaiFurerImmerman1992, theorem := "Theorem 4.5",
-      locator := "Section 4.1; the round-indexed form is in the proof of Theorem 5.2" },
-    { paper := Hella1996, theorem := unverified, locator := unverified },
-    { paper := Immerman1999, theorem := unverified, locator := unverified }
+    { paper := CaiFurerImmerman1992,
+      theorem := "Theorem 4.5 (and round-indexed equivalence in proof of Theorem 5.2)",
+      locator := "Section 4.1, p. 12; Section 5, pp. 13-15 (authors' copy opt.pdf, printed = \
+        PDF pp.)" }
   ]
   theorems := [
     Cslib.Logic.FO.bijPebbleWins_iff_forall_realize_iff,
     Cslib.Logic.FO.bijPebbleWinsForever_iff_forall_realize_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CaiFurerImmerman1992 authors' copy opt.pdf (https://people.cs.umass.edu/~immerman/pub/opt.pdf, \
+    SHA-256 8ec3a622, Section 4.1 Theorem 4.5 p. 12 and Section 5 round-indexed proof of Theorem \
+    5.2 pp. 13-15) and Immerman1999 TOC/Ch. 13 (SHA-256 bdf1eeeb, 357c0457; Section 12.4 p. 237, \
+    Definition 12.22 and Theorem 12.23 cross-referenced on Ch. 13 pp. 278-279; Ch. 12 PDF not \
+    openly hosted). Hella1996 (Information and Computation 129(1):1-19, DOI \
+    10.1006/inco.1996.0070) was not directly retrieved (bot-gated ScienceDirect), though \
+    Immerman1999 p. 279 and Libkin2004 pp. 63, 161 corroborate Hella's introduction of the \
+    bijective pebble game and its equivalence to the counting game. Verified \
+    bijPebbleWins_iff_forall_realize_iff and bijPebbleWinsForever_iff_forall_realize_iff plus all \
+    underlying definitions; scope accurately distinguishes Hella's bijective move order from CFI's \
+    set-exchange game and notes finite-structure and empty-structure boundaries. Uninspected \
+    references Hella1996 and Immerman1999 (Ch. 12 not openly hosted) were moved out of sources \
+    into reviewNote."
   scope := "Mathlib first-order languages with finitely many relation symbols, finite \
     structures; k-variable counting formulas reuse variables and have equality and relational \
     atoms and the counting quantifiers 'at least m'. Duplicator wins the n-round bijective \
@@ -4408,14 +6079,15 @@ register_result "bijective-pebble-games-c-k" where
     equivalent game in which the players exchange sets of equal size."
 
 register_result "immerman-lander" where
-  title := "The Immerman–Lander theorem: color refinement characterizes two-variable counting \
+  title := "The Immerman-Lander theorem: color refinement characterizes two-variable counting \
     logic C²"
   topic := "descriptive complexity"
   sources := [
-    { paper := ImmermanLander1990, theorem := unverified, locator := unverified },
+    { paper := ImmermanLander1990, theorem := "Theorem 1.8.1 and Corollary 1.9.3",
+      locator := "Author preprint canon.pdf, Sections 1.8-1.9, pp. 17-20 (Theorem 1.8.1 pp. 17-18, \
+        Corollary 1.9.3 p. 20; Complexity Theory Retrospective, Springer 1990, pp. 59-81)" },
     { paper := CaiFurerImmerman1992, theorem := "Theorem 5.2 (k = 1 case)",
-      locator := "Section 5" },
-    { paper := Immerman1999, theorem := unverified, locator := unverified }
+      locator := "Author PDF opt.pdf, Section 5, pp. 12-15 (Theorem 5.2 on p. 13)" }
   ]
   theorems := [
     Cslib.Logic.FO.bijPebbleWins_graph_empty_iff,
@@ -4428,15 +6100,30 @@ register_result "immerman-lander" where
     Cslib.Logic.FO.forall_realize_countingFormula_empty_iff,
     Cslib.Logic.FO.forall_realize_countingFormula_empty_iff_card_add_card
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ImmermanLander1990 (canon.pdf, Sections 1.8-1.9, Theorem 1.8.1 pp. 17-18 and Corollary 1.9.3 \
+    p. 20) and CaiFurerImmerman1992 (opt.pdf, Section 5, Theorem 5.2 k = 1 case, pp. 12-15): \
+    faithful. All 9 theorems in FiniteVariable/ColorRefinement.lean accurately capture the \
+    round-by-round, unbounded, and stabilized (round |V| + |W|) equivalences among color \
+    refinement, bijective 2-pebble games, and C^2 on uncolored finite simple graphs, with \
+    [Nonempty V] [Nonempty W] and uncolored scope cleanly documented. Note that Immerman1999 Ch. \
+    12 full text was not open access (TOC confirms Section 12.5, p. 239) and was moved out of \
+    sources into reviewNote. Pinned sources: https://people.cs.umass.edu/~immerman/pub/canon.pdf \
+    (SHA-256 70282ed1293ed736fc28a475cb5aad798d3330f1004fc70cca7c51ae037d15a4); \
+    https://people.cs.umass.edu/~immerman/pub/opt.pdf (SHA-256 \
+    8ec3a622cfdfdda54ca8b2d501fb42a569b656ec7fe5404a5c4c23487e0e611f); \
+    https://people.cs.umass.edu/~immerman/book/tableOfContents.pdf (SHA-256 \
+    bdf1eeeb40d2caaba833b2b616a1335f803c1fdd89d4908637f8f063743cf01b)."
   scope := "Finite LocallyFinite simple graphs over FirstOrder.Language.graph with the trivial \
-    initial coloring fun _ => (). Round-by-round correspondence between Hella's bijective \
-    2-pebble game (with 0, 1 or 2 placed pebbles) and color refinement: sentences of quantifier \
-    rank at most n + 1 correspond to round-n color histograms (for nonempty vertex types, since \
-    GenFormula.Realize takes a total assignment Fin 2 → V), and one-variable formulas of \
-    rank at most n + 1 correspond to round-(n + 1) vertex colors paired with round-n histograms. \
-    Full C²-equivalence reduces to round |V| + |W|. The k-dimensional generalization to C^(k+1) \
-    is in weisfeiler-leman-counting; colored graphs with arbitrary initial colorings are not \
-    formalized."
+    initial coloring fun _ => (). Round-by-round correspondence between Hella's bijective 2-pebble \
+    game (with 0, 1 or 2 placed pebbles) and color refinement: sentences of quantifier rank at \
+    most n + 1 correspond to round-n color histograms (for nonempty vertex types, since \
+    GenFormula.Realize takes a total assignment Fin 2 → V), and one-variable formulas of rank at \
+    most n + 1 correspond to round-(n + 1) vertex colors paired with round-n histograms. Full \
+    C²-equivalence reduces to round |V| + |W|. The k-dimensional generalization to C^(k+1) is in \
+    weisfeiler-leman-counting; colored graphs with arbitrary initial colorings are not formalized."
 
 register_result "weisfeiler-leman-counting" where
   title := "Cai–Fürer–Immerman: k-dimensional Weisfeiler–Leman characterizes (k + 1)-variable \
@@ -4461,22 +6148,39 @@ register_result "weisfeiler-leman-counting" where
     Cslib.Logic.FO.forall_wlColoring_one_eq_iff,
     Cslib.Logic.FO.forall_wlHistogram_one_eq_iff
   ]
-  scope := "Uncolored finite simple graphs over FirstOrder.Language.graph with no LocallyFinite \
-    or DecidableRel assumption, for every dimension k : ℕ. Folklore k-WL colors k-tuples from \
-    their ordered atomic isomorphism type and refines by the multiset of (k + 1)-tuple step \
-    profiles. Two k-tuples get the same round-n color iff they agree on C^(k+1) formulas of \
-    quantifier rank at most n in the first k variables, and across all ranks iff they agree in \
-    round |V|^k + |W|^k. For nonempty graphs, C^(k+1) sentence equivalence equals k-WL histogram \
-    equality in all rounds and in round |V|^k + |W|^k, with a +k quantifier-rank shift for \
-    individual rounds. The Cai–Fürer–Immerman lower-bound graphs separating C^(k+1) and k-WL \
-    from isomorphism are in cai-furer-immerman-graphs; colored graphs are not formalized."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CaiFurerImmerman1992 authors' copy opt.pdf (https://people.cs.umass.edu/~immerman/pub/opt.pdf, \
+    SHA-256 8ec3a622, Section 5 Theorem 5.2 p. 13 and its round-indexed proof pp. 13-15): verified \
+    all 14 listed theorems in CslibFrontier/Logics/FirstOrder/FiniteVariable/WeisfeilerLeman.lean \
+    and checked non-vacuity/sharpness tests in CslibFrontierTests/WeisfeilerLeman.lean (C_6 vs \
+    2C_3, P_4 vs K_{1,3} +k shift sharpness, empty-graph counterexample, Rook vs Shrikhande); \
+    scope accurately records [G.LocallyFinite] [H.LocallyFinite] on the two k = 1 compatibility \
+    theorems."
+  scope := "Uncolored finite simple graphs over FirstOrder.Language.graph, for every dimension k : \
+    ℕ; the twelve core k-WL and C^(k+1) theorems assume neither LocallyFinite nor DecidableRel, \
+    while the two k = 1 compatibility theorems with SimpleGraph.refinementColoring and \
+    colorHistogram (forall_wlColoring_one_eq_iff, forall_wlHistogram_one_eq_iff) take \
+    [G.LocallyFinite] [H.LocallyFinite]. Folklore k-WL colors k-tuples from their ordered atomic \
+    isomorphism type and refines by the multiset of (k + 1)-tuple step profiles. Two k-tuples get \
+    the same round-n color iff they agree on C^(k+1) formulas of quantifier rank at most n in the \
+    first k variables, and across all ranks iff they agree in round |V|^k + |W|^k. For nonempty \
+    graphs, C^(k+1) sentence equivalence equals k-WL histogram equality in all rounds and in round \
+    |V|^k + |W|^k, with a +k quantifier-rank shift for individual rounds. The Cai-Furer-Immerman \
+    lower-bound graphs separating C^(k+1) and k-WL from isomorphism are in \
+    cai-furer-immerman-graphs; colored graphs are not formalized."
 
 register_result "cai-furer-immerman-graphs" where
   title := "Cai–Fürer–Immerman lower-bound graphs separating C^(k+1) and k-WL from graph \
     isomorphism"
   topic := "descriptive complexity"
   sources := [
-    { paper := CaiFurerImmerman1992, theorem := unverified, locator := "Section 6" }
+    { paper := CaiFurerImmerman1992,
+      theorem := "Theorem 6.4 (with Lemma 6.2 and Theorem 5.2; specialized to complete base \
+        graphs K_m rather than degree-3 expanders of Corollary 6.5)",
+      locator := "Section 6, pp. 15-18 (Lemma 6.2 p. 17, Theorem 6.4 pp. 17-18; Theorem 5.2 p. \
+        13; authors' copy opt.pdf, printed = PDF pp.)" }
   ]
   theorems := [
     Cslib.Logic.FO.bijPebbleWinsForever_cfiEven_cfiOdd,
@@ -4492,6 +6196,16 @@ register_result "cai-furer-immerman-graphs" where
     Cslib.Logic.FO.realize_countingFormula_cfiGraph_iff,
     Cslib.Logic.FO.exists_nonisomorphic_wlHistogram_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CaiFurerImmerman1992 authors' copy opt.pdf (https://people.cs.umass.edu/~immerman/pub/opt.pdf, \
+    SHA-256 8ec3a622, Section 6 Lemma 6.2 p. 17 and Theorem 6.4 pp. 17-18, plus Section 5 Theorem \
+    5.2 p. 13). Verified all 12 listed theorems in \
+    CslibFrontier/Logics/FirstOrder/FiniteVariable/CFI.lean along with CFIVertexOn, cfiGraphOn, \
+    Haven, and cfiHavenInvariant. Non-vacuity holds for all k >= 0 (2*k+4 >= 4), and scope \
+    accurately documents the uncolored K_{2k+4} construction (exponential size in k) versus the \
+    O(k) expander bound in cai-furer-immerman-linear-width."
   scope := "Uncolored finite simple graphs over FirstOrder.Language.graph. For every k : ℕ, \
     cfiEven k and cfiOdd k are built over the complete base graph K_(2k+4) with parity gadgets \
     over ZMod 2 and triangle-apex uncoloring on each edge pair; their isomorphism \
@@ -4507,8 +6221,9 @@ register_result "infinitary-fo-pebble-games" where
   topic := "descriptive complexity"
   sources := [
     { paper := Libkin2004, theorem := "Theorem 11.5 and Proposition 11.8",
-      locator := "Section 11.2, pp. 216–218" },
-    { paper := KolaitisVardi1992, theorem := unverified, locator := unverified }
+      locator := "Section 11.2, pp. 216-218" },
+    { paper := KolaitisVardi1992, theorem := "Theorem 2.17, Corollary 2.19, and Example 2.22",
+      locator := "Full version lics90r1.pdf, Section 2.3, printed pp. 12-17 (PDF pp. 13-18)" }
   ]
   theorems := [
     Cslib.Logic.FO.pebbleWins_iff_forall_infinitaryFormula_rankLE,
@@ -4523,6 +6238,16 @@ register_result "infinitary-fo-pebble-games" where
     Cslib.Logic.FO.FiniteVariable.realize_evenCardInfinitary,
     Cslib.Logic.FO.not_exists_infinitaryFormula_even_card
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 11.2 Theorem 11.5, Proposition 11.8, and Corollary 11.9, printed \
+    pp. 216-218 / PDF pp. 228-230) and KolaitisVardi1992 (lics90r1.pdf, Section 2.3 Theorem 2.17, \
+    Corollary 2.19, Example 2.22, printed pp. 12-17 / PDF pp. 13-18). Opened all game/formula \
+    definitions and all 11 theorems; all 6 checks pass. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f); https://www.cs.rice.edu/~vardi/papers/lics90r1.pdf (full version of \
+    LICS 1990 / Inf. Comput. 98(2) 1992, 34 pp., SHA-256 843e64a4b6c8)."
   scope := "k-variable infinitary logics L^k_∞ω (InfinitaryFormula) and C^k_∞ω \
     (InfinitaryCountingFormula) with arbitrary indexed disjunctions in Type w. For arbitrary \
     languages and arbitrary (possibly infinite) structures M : Type w₁, N : Type w₂, Duplicator \
@@ -4539,9 +6264,7 @@ register_result "even-linear-orders" where
   title := "EVEN is not first-order definable on finite linear orders"
   topic := "descriptive complexity"
   sources := [
-    { paper := Kolaitis2007, theorem := unverified, locator := "Chapter 2" },
-    { paper := Libkin2004, theorem := "Theorem 3.6 and Corollary 3.12",
-      locator := "Chapter 3" }
+    { paper := Libkin2004, theorem := "Theorem 3.6 and Corollary 3.12", locator := "Chapter 3" }
   ]
   theorems := [
     Cslib.Logic.FO.FiniteLinearOrder.duplicatorWins_iff_card,
@@ -4549,6 +6272,16 @@ register_result "even-linear-orders" where
     Cslib.Logic.FO.FiniteLinearOrder.exists_sentence_of_card_ne,
     Cslib.Logic.FO.FiniteLinearOrder.not_exists_sentence_realize_iff_even
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin 2004 \
+    (fmt.pdf, Chapter 3, Theorem 3.6 p. 29 and Corollary 3.12 p. 33): faithful. All 4 theorems in \
+    FiniteLinearOrder.lean faithfully prove the non-definability of EVEN in pure FO(<=) over \
+    finite linear orders and sharpen Libkin's sufficient 2^n game bound to the exact 2^n - 1 iff \
+    characterization (with scope transparently explaining the difference from Libkin's \
+    min/max-constant proof). Note that Kolaitis2007 was not retrieved directly (paywalled). Pinned \
+    source: Libkin 2004 fmt.pdf (https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf, author PDF \
+    dated Feb 7, 2012, SHA-256 dac2cdd4073f)."
   scope := "Finite linear orders in Mathlib's language of orders (pure FO(≤); with BIT, EVEN \
     is definable). Duplicator wins the n-round game iff the orders have equal size or both \
     have at least 2^n - 1 elements, the sharp form in Kolaitis's survey; Libkin states the \
@@ -4559,7 +6292,11 @@ register_result "monadic-small-model" where
   title := "Löwenheim: the small model property for monadic sentences"
   topic := "descriptive complexity"
   sources := [
-    { paper := Lowenheim1915, theorem := unverified, locator := unverified }
+    { paper := Lowenheim1915,
+      theorem := "Satz 4 (finite model property / no Fluchtgleichungen for unary relational \
+        equations with equality)",
+      locator := "Mathematische Annalen 76(4), 1915, Section 3 ('Uninaere Gleichungen'), \
+        printed pp. 459-462 (GDZ PDF pp. 14-17)" }
   ]
   theorems := [
     Cslib.Logic.FO.Monadic.duplicatorWins_of_encard,
@@ -4567,6 +6304,14 @@ register_result "monadic-small-model" where
     Cslib.Logic.FO.Monadic.exists_substructure_realize,
     Cslib.Logic.FO.Monadic.exists_fin_realize
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Lowenheim1915 \
+    (GDZ scan of Math. Ann. 76(4), 1915, Section 3 Satz 4, printed pp. 459-462 / PDF pp. 14-17). \
+    Opened EF game definitions and all 4 theorems in EhrenfeuchtFraisse/Monadic.lean; all 6 checks \
+    pass. Pinned source: \
+    https://gdz.sub.uni-goettingen.de/download/PPN235181684_0076/PPN235181684_0076___LOG_0039.pdf \
+    (Math. Ann. 76(4), 1915, pp. 447-470, 25 PDF pp., SHA-256 58ee031d73de)."
   scope := "Mathlib relational languages whose relation symbols have arity at most one, with \
     finitely many unary symbols; nullary symbols are allowed. A sentence of quantifier rank q \
     with a nonempty model has one on Fin (n + 1) with n + 1 ≤ max q 1 * 2 ^ k for k unary \
@@ -4579,13 +6324,21 @@ register_result "connectivity-not-fo" where
   title := "Connectivity is not first-order definable"
   topic := "descriptive complexity"
   sources := [
-    { paper := Libkin2004, theorem := "Corollary 3.19", locator := unverified },
-    { paper := EbbinghausFlum1999, theorem := unverified, locator := "Chapter 2" }
+    { paper := Libkin2004, theorem := "Corollary 3.19",
+      locator := "Section 3.6, printed p. 37 (PDF p. 49)" }
   ]
   theorems := [
     Cslib.Logic.FO.Connectivity.not_exists_sentence_connected,
     Cslib.Logic.FO.Connectivity.not_exists_sentence_connected_of_le_card
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 3.6 Corollary 3.19, printed p. 37 / PDF p. 49). Opened \
+    SimpleGraph.Connected and both theorems; all 6 checks pass. Secondary source \
+    EbbinghausFlum1999 (Chapter 2, paywalled) was not inspected. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Finite simple graphs as structures of Mathlib's language of graphs, with no \
     built-in order or arithmetic, also when only graphs with at least t vertices are \
     considered. Proved by Ehrenfeucht–Fraïssé games through a reduction from EVEN on finite \
@@ -4595,7 +6348,10 @@ register_result "bipartite-acyclic-not-fo" where
   title := "Bipartiteness and acyclicity are not first-order definable"
   topic := "descriptive complexity"
   sources := [
-    { paper := Libkin2004, theorem := "Exercises 3.4 and 3.5(3)", locator := unverified }
+    { paper := Libkin2004,
+      theorem := "Exercises 3.4 and 3.5(3) (via Corollary 3.19 reduction)",
+      locator := "Section 3.8, printed p. 41 (PDF p. 53); Section 3.6 Corollary 3.19, printed \
+        p. 37 (PDF p. 49)" }
   ]
   theorems := [
     Cslib.Logic.FO.GraphProperties.not_exists_sentence_isBipartite,
@@ -4603,6 +6359,14 @@ register_result "bipartite-acyclic-not-fo" where
     Cslib.Logic.FO.GraphProperties.not_exists_sentence_isAcyclic,
     Cslib.Logic.FO.GraphProperties.not_exists_sentence_isAcyclic_of_le_card
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 3.8 Exercises 3.4 and 3.5(3), printed p. 41 / PDF p. 53; Section \
+    3.6 Corollary 3.19, printed p. 37 / PDF p. 49). Opened SimpleGraph.IsBipartite, IsAcyclic, and \
+    all 4 theorems; all 6 checks pass. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Mathlib's SimpleGraph.IsBipartite and SimpleGraph.IsAcyclic on finite simple graphs \
     in the pure language of graphs, also above any size threshold. Proved by adapting \
     Libkin's reduction from EVEN on finite linear orders (Corollary 3.19)."
@@ -4623,6 +6387,14 @@ register_result "hanf-gaifman-locality" where
     Cslib.Logic.FO.Locality.NbhdIso.realize_iff,
     Cslib.Logic.FO.Locality.NbhdIso.formula_realize_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Sections 4.2-4.3, Lemma 4.9, Corollary 4.10, Theorem 4.12, and Corollary \
+    4.13, printed pp. 50-52 / PDF pp. 62-64). Opened HanfEquiv, NbhdIso, and all 7 theorems in \
+    Locality/Hanf.lean; all 6 checks pass. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Finite structures. Hanf: equivalence at radius (3^n - 1)/2 gives Duplicator the \
     n-round game, so formulas of quantifier rank at most n agree; this form assumes M \
     nonempty. Gaifman: tuples with isomorphic radius-(3^(n+1) - 1)/2 neighborhoods agree on \
@@ -4644,6 +6416,14 @@ register_result "locality-graph-properties" where
     Cslib.Logic.FO.Locality.card_le_of_realize_iff_isTree,
     Cslib.Logic.FO.Locality.card_le_of_realize_iff_isAcyclic
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 4.1 Fig. 4.2 p. 48, Section 4.3 Thm 4.12 and remark after Cor \
+    4.13 p. 52, Section 4.7 Exercise 4.6 p. 63 / PDF pp. 60, 64, 75). Opened \
+    SimpleGraph.IsTree/IsAcyclic/Connected and all 5 theorems; all 6 checks pass. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Finite simple graphs in the pure language of graphs, by Hanf locality. A sentence \
     of quantifier rank q holding exactly in the connected graphs on V forces \
     |V| ≤ 2·3^q + 1; for trees or acyclic graphs, |V| ≤ 2·3^q. The constants come from \
@@ -4654,9 +6434,11 @@ register_result "transitive-closure-not-fo" where
   title := "Transitive closure and reachability are not first-order definable"
   topic := "descriptive complexity"
   sources := [
-    { paper := Libkin2004, theorem := unverified,
-      locator := "Section 4.1, Figure 4.1 (p. 46); after Definition 4.7 (p. 49); \
-        Section 4.3 (p. 54)" }
+    { paper := Libkin2004,
+      theorem := "Section 4.1 Figure 4.1, remark after Definition 4.7, and Section 4.3 \
+        distance-formula locality rank lower bound",
+      locator := "Section 4.1 Fig. 4.1 (printed p. 46 / PDF p. 58); after Def. 4.7 (printed p. \
+        49 / PDF p. 61); Section 4.3 (printed p. 54 / PDF p. 66)" }
   ]
   theorems := [
     Cslib.Logic.FO.Locality.not_exists_formula_reflTransGen,
@@ -4666,6 +6448,13 @@ register_result "transitive-closure-not-fo" where
     Cslib.Logic.FO.Locality.card_le_of_realize_iff_transGen,
     Cslib.Logic.FO.Locality.two_pow_le_of_gaifman_radius
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 4.1 Fig. 4.1 p. 46, after Def. 4.7 p. 49, Section 4.3 p. 54 / \
+    PDF pp. 58, 61, 66). Opened ReflTransGen, TransGen, Reachable, NbhdIso, and all 6 theorems; \
+    all 6 checks pass. Pinned source: https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, \
+    2012, 326 PDF pp., printed = PDF - 12, SHA-256 dac2cdd4073f)."
   scope := "Finite structures of the pure language of graphs, by Gaifman locality. No formula \
     in two free variables defines the reflexive–transitive or transitive closure of the \
     edge relation, or reachability in finite simple graphs; on the successor relation of \
@@ -4696,6 +6485,14 @@ register_result "exact-locality-ranks" where
     Cslib.Logic.FO.Locality.two_pow_pred_sub_one_le_of_hanf_sentence_radius,
     Cslib.Logic.FO.Locality.two_pow_pred_sub_one_le_of_hanf_radius
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 4.7 Exercises 4.10 and 4.11, printed pp. 63-64 / PDF pp. 75-76). \
+    Opened NbhdIso, HanfEquiv, quantifierRank, loopReach, and all 14 theorems in \
+    Locality/Sharp.lean; all 6 checks pass. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Finite structures. Gaifman locality holds at radius 2^n - 1 and Hanf locality (for \
     nonempty M) holds at radius 2^(n-1) - 1, giving Duplicator the n-round game in any \
     language and formula/sentence agreement in relational languages. Matching lower bounds \
@@ -4706,13 +6503,24 @@ register_result "fo-tc-strict" where
   title := "FO(TC) is strictly more expressive than FO on finite structures"
   topic := "descriptive complexity"
   sources := [
-    { paper := Libkin2004, theorem := unverified,
-      locator := "Definition 10.20 (p. 199); Section 4.1" }
+    { paper := Libkin2004,
+      theorem := "Definition 10.20 and Section 4.1 (transitive closure not Gaifman-local / not \
+        FO-definable)",
+      locator := "Section 10.6 Definition 10.20, printed p. 199 (PDF p. 211); Section 4.1 Fig. \
+        4.1 (p. 46 / PDF 58) and after Def. 4.7 (p. 49 / PDF 61)" }
   ]
   theorems := [
     Cslib.Logic.FO.TC.exists_formula_reflTransGen,
     Cslib.Logic.FO.TC.exists_formula_not_fo_equivalent
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, Section 10.6 Definition 10.20 printed p. 199 / PDF p. 211 and Section \
+    4.1 printed pp. 46, 49 / PDF pp. 58, 61). Opened TC.Formula, TC.Realize, and both theorems in \
+    Operator/TransitiveClosure/Expressiveness.lean; all 6 checks pass. Pinned source: \
+    https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf (Feb 7, 2012, 326 PDF pp., printed = PDF - \
+    12, SHA-256 dac2cdd4073f)."
   scope := "Unordered finite structures of Mathlib's language of graphs, read as directed \
     graphs. One well-formed FO(TC) formula defines the reflexive–transitive closure of the \
     edge relation (the library's closure operator is reflexive), and no first-order \
@@ -4722,8 +6530,10 @@ register_result "color-refinement" where
   title := "Color refinement: stabilization, coarsest equitable partition and soundness"
   topic := "descriptive complexity"
   sources := [
-    { paper := GroheKerstingMladenovSelman2014, theorem := unverified,
-      locator := "Section 1 (Introduction), paragraph \"Colour Refinement on Matrices\"" }
+    { paper := GroheKerstingMladenovSelman2014,
+      theorem := "Section 1, 'Colour Refinement on Matrices' (stabilization and coarsest \
+        equitable partition)",
+      locator := "Section 1, pp. 1-2" }
   ]
   theorems := [
     SimpleGraph.ker_refinementColoring_eq,
@@ -4735,6 +6545,16 @@ register_result "color-refinement" where
     SimpleGraph.forall_colorHistogram_eq_iff,
     SimpleGraph.IsRegularOfDegree.colorHistogram_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Grohe, \
+    Kersting, Mladenov, and Selman 2014 (arXiv:1307.5697v2, Section 1, 'Colour Refinement on \
+    Matrices', pp. 1-2): faithful. All 8 theorems in SimpleGraph/ColorRefinement.lean accurately \
+    formalize stabilization (at |V| - k_0 rounds), coarsest equitable partition refinement, \
+    isomorphism-test soundness, two-graph stabilization at |V| + |W|, and incompleteness on \
+    equal-order d-regular graphs, with all scope boundaries clearly stated. Pinned source: Grohe, \
+    Kersting, Mladenov & Selman 2014 arXiv:1307.5697v2 (https://arxiv.org/pdf/1307.5697v2.pdf, \
+    SHA-256 ba402ab74016)."
   scope := "Finite LocallyFinite simple graphs with an arbitrary initial coloring χ₀ with k₀ \
     classes. The partition is stable from round |V| - k₀ and is the coarsest equitable \
     partition refining χ₀; the source states |V| + |W| rounds for a bipartite matrix from \
@@ -4749,7 +6569,11 @@ register_result "weisfeiler-leman" where
     stabilization"
   topic := "descriptive complexity"
   sources := [
-    { paper := CaiFurerImmerman1992, theorem := unverified, locator := "Section 5" }
+    { paper := CaiFurerImmerman1992,
+      theorem := "Definition of k-dim W-L (W^r, sift, Eq. 5.1, stable color W) and n^k \
+        stabilization bound",
+      locator := "Section 5, pp. 12-13 (also Section 2, p. 3; authors' copy opt.pdf, printed = \
+        PDF pp.)" }
   ]
   theorems := [
     SimpleGraph.ker_wlColoring_eq,
@@ -4760,6 +6584,17 @@ register_result "weisfeiler-leman" where
     SimpleGraph.forall_wlColoring_eq_iff,
     SimpleGraph.forall_wlHistogram_eq_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CaiFurerImmerman1992 authors' copy opt.pdf (https://people.cs.umass.edu/~immerman/pub/opt.pdf, \
+    SHA-256 8ec3a622, Section 5 pp. 12-13, definition of k-dim W-L, Eq. 5.1, and n^k stabilization \
+    bound on p. 13). Verified all 7 listed theorems and underlying definitions (TupleAtom, \
+    WLColor, wlStepProfile, wlColoring, stableWLColoring, wlHistogram) in \
+    CslibFrontier/Foundations/Combinatorics/SimpleGraph/WeisfeilerLeman.lean. Including tupleAtom \
+    (Fin.snoc u v) in wlStepProfile matches CFI uniformly for k = 1 and k >= 2 (redundant for k >= \
+    2, captures adjacency/non-adjacency for k = 1); scope accurately notes uncolored graphs and \
+    omission of initial colorings and Fact 5.4 complexity bounds."
   scope := "Uncolored finite simple graphs ([Fintype V], with no LocallyFinite or DecidableRel \
     assumption), for every dimension k : ℕ. Folklore k-WL colors Fin k → V by ordered atomic \
     isomorphism type at round 0 and by the multiset over all v : V of the atomic type of \
@@ -4774,7 +6609,11 @@ register_result "cai-furer-immerman-isomorphism" where
   title := "Cai–Fürer–Immerman graphs over K_m: twist-parity isomorphism classification"
   topic := "descriptive complexity"
   sources := [
-    { paper := CaiFurerImmerman1992, theorem := unverified, locator := "Section 6" }
+    { paper := CaiFurerImmerman1992,
+      theorem := "Lemma 6.1 and Lemma 6.2 (specialized to uncolored complete base graphs K_m with \
+        3 <= m)",
+      locator := "Section 6, pp. 16-17 (Lemma 6.1 p. 16, Lemma 6.2 p. 17; authors' copy \
+        opt.pdf, printed = PDF pp.)" }
   ]
   theorems := [
     SimpleGraph.isEmpty_iso_cfiGraph_of_sum_ne,
@@ -4783,6 +6622,15 @@ register_result "cai-furer-immerman-isomorphism" where
     SimpleGraph.isEmpty_iso_cfiEven_cfiOdd,
     SimpleGraph.not_nonempty_iso_cfiEven_cfiOdd
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CaiFurerImmerman1992 authors' copy opt.pdf (https://people.cs.umass.edu/~immerman/pub/opt.pdf, \
+    SHA-256 8ec3a622, Section 6 Lemma 6.1 p. 16 and Lemma 6.2 p. 17). Verified all 5 listed \
+    theorems in CslibFrontier/Foundations/Combinatorics/SimpleGraph/CFI.lean and their general \
+    implementation in CFI/General.lean (CFIVertexOn, cfiGraphOn, cfiFlipIsoOn, triangle-apex sort \
+    recovery, and parity-sum invariant). Scope accurately describes the uncolored triangle-apex \
+    variant and restriction to complete base graphs K_m (3 <= m)."
   scope := "Uncolored finite simple Cai–Fürer–Immerman graphs cfiGraph m f over the complete \
     base graph K_m with twist f : Fin m → ZMod 2. Each edge pair is joined to an apex vertex so \
     that triangle membership separates edge and apex vertices from parity-gadget vertices \
@@ -4805,6 +6653,19 @@ register_result "native-sublinear-time-collapse" where
     Turing.MultiTapeTM.exists_uniform_time_of_isLittleO,
     Turing.MultiTapeTM.ComputableInTimeAndSpace.exists_const_time_of_isLittleO
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Exercise 4.3, r2.pdf PDF p. 35 / printed p. 151): faithful. \
+    exists_uniform_time_of_fast_length, exists_uniform_time_of_isLittleO, and \
+    ComputableInTimeAndSpace.exists_const_time_of_isLittleO prove that any fixed sequential-input \
+    deterministic multitape TM running in sublinear time on all raw bit words has a global \
+    constant halting bound, preserving outputs and space. Sequential-input raw-bit model scope is \
+    accurately documented. Pinned source: Oded Goldreich, 'Computational Complexity: A Conceptual \
+    Perspective', Draft r2.pdf (Jan 2007, archived verbatim copy of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf at \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf, SHA-256 40c735ae7a67)."
   scope := "A fixed native sequential-input machine with a uniform sublinear clock on every \
     input word has a global constant clock. One fast width suffices under a uniform total \
     clock on all words. Raw-bit computability preserves outputs and independent workspace. \
@@ -4818,6 +6679,17 @@ register_result "sublinear-dtime-equals-constant" where
       locator := "January 2007 draft r2.pdf, PDF p. 35; printed p. 151" }
   ]
   theorems := [Cslib.Complexity.DTIME_eq_const_of_isLittleO]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Exercise 4.3, r2.pdf PDF p. 35 / printed p. 151): faithful. \
+    DTIME_eq_const_of_isLittleO proves DTIME encBits p = DTIME encBits (fun _ => 1) whenever p = \
+    o(n), matching the decision-class consequence of Exercise 4.3 on raw bit words. Restriction to \
+    encBits (raw bit strings) is cleanly stated in scope. Pinned source: Oded Goldreich, \
+    'Computational Complexity: A Conceptual Perspective', Draft r2.pdf (Jan 2007, archived \
+    verbatim copy of https://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf at \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf, SHA-256 40c735ae7a67)."
   scope := "DTIME encBits p equals DTIME encBits 1 for p=o(n), including affine clock constants. \
     The input is every raw bit word; prefixes of arbitrary encoded instances need not be \
     valid, so no such encoding-general class identity is claimed."
@@ -4832,6 +6704,23 @@ register_result "goldreich-exact-step-counter" where
       locator := "December 2006 r1.pdf; PDF page 45 / printed page 20" }
   ]
   theorems := [Turing.MultiTapeTM.exists_stepCounter]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (Exercise 4.5, r2.pdf PDF p. 36 / printed p. 152) and \
+    Goldreich2006DraftR1 (Numbers convention, r1.pdf PDF p. 45 / printed p. 20): faithful. \
+    exists_stepCounter constructs a fixed finite deterministic multitape TM with designated signal \
+    state starting outside it, leaving on the next transition, visiting it exactly n times on \
+    encNat n, and halting within c * (n + 1) steps. Least-significant-first encNat vs MSB-first \
+    binary and omission of space/latency bounds are clearly documented in scope. Pinned source: \
+    Oded Goldreich, 'Computational Complexity: A Conceptual Perspective', Draft r2.pdf (Jan 2007, \
+    archived verbatim copy of https://www.wisdom.weizmann.ac.il/~oded/CC/r2.pdf at \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf, SHA-256 40c735ae7a67); Oded Goldreich, 'Computational Complexity: A Conceptual \
+    Perspective', Draft r1.pdf (Dec 2006, archived verbatim copy of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r1.pdf at \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r1.pdf, SHA-256 f534896a3db6)."
   scope := "One fixed finite deterministic native multitape machine on encNat n, \
     least-significant-first binary, visits one designated signal state exactly n times. \
     It starts outside the signal state and leaves each visit on the next transition. \
@@ -4842,77 +6731,156 @@ register_result "goldreich-exact-step-counter" where
 register_result "translational-time-hierarchy" where
   title := "Deterministic time hierarchy below every power of the logarithm, by translation"
   topic := "time complexity"
-  sources := [
-    { paper := FortnowSanthanam2006,
-      theorem := "Lemma 5 (the translation method only, not these statements)",
-      locator := "Section 3.3" }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.Complexity.DTIME_pow_ssubset_DTIME_mul_iterSqrtLog_pow,
     Cslib.Complexity.DTIME_pow_ssubset_DTIME_of_pow_mul_log_rpow_le,
     Cslib.Complexity.DTIME_two_pow_ssubset_DTIME_two_pow_add_log_div,
     Cslib.Complexity.DTIME_two_pow_ssubset_DTIME_of_two_pow_mul_rpow_le
   ]
-  scope := "DTIME(n^a) is strictly inside DTIME(g) whenever g(n) >= n^a (ln n)^eps eventually, \
-    for every integer a >= 1 and real eps > 0, and DTIME(2^n) is strictly inside DTIME(g) \
-    whenever g(n) >= 2^n n^eps eventually, on bit strings with native multitape DTIME. \
-    Derived by translation (padding) from the library's polylogarithmic-gap diagonal theorem; \
-    the source lemma is the translation method, not this statement. Only the bounds n^a and \
-    2^n are covered, not arbitrary time-constructible t, and this is not W. J. Paul's \
-    fixed-tape hierarchy."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    FortnowSanthanam2006 (HierSurvey.pdf, ACM SIGACT News Vol. 37 No. 3, Sept 2006, Section 3.3, \
+    Lemma 5, p. 6): all four Lean DTIME separation theorems in Hierarchy/Translational.lean are \
+    mathematically sound and candidly disclosed, and Lemma 5 on p. 6 of HierSurvey.pdf states only \
+    the general padding/translation method rather than these four concrete DTIME(n^a) / DTIME(2^n) \
+    separations. Reclassified as original := true with sources := [] per policy/statements.md, \
+    crediting FortnowSanthanam2006 Section 3.3 Lemma 5 (p. 6) in scope. Pinned source: \
+    https://lance.fortnow.com/papers/files/HierSurvey.pdf (SHA-256 \
+    fbeeb1ca90f6cf5e3c8ec5b85e39d9208df7ed8a5e5d3dce7f0199970262a823)."
+  scope := "Independent native-model formulation: DTIME(n^a) is strictly inside DTIME(g) whenever \
+    g(n) >= n^a (ln n)^eps eventually, for every integer a >= 1 and real eps > 0, and DTIME(2^n) \
+    is strictly inside DTIME(g) whenever g(n) >= 2^n n^eps eventually, on bit strings with native \
+    multitape DTIME. Derived by translation (padding) from the library's polylogarithmic-gap \
+    diagonal theorem, after the translation method of FortnowSanthanam2006 (HierSurvey.pdf, \
+    Section 3.3, Lemma 5, p. 6; the source lemma states only the padding method, not these \
+    concrete separations). Only the bounds n^a and 2^n are covered, not arbitrary \
+    time-constructible t, and this is not W. J. Paul's fixed-tape hierarchy."
 
 register_result "liu-pass" where
-  title := "Liu–Pass: one-way functions exist iff time-bounded Kolmogorov complexity is mildly \
+  title := "Liu-Pass: one-way functions exist iff time-bounded Kolmogorov complexity is mildly \
     hard on average"
   topic := "meta-complexity"
   sources := [
-    { paper := LiuPass2020, theorem := "Theorem 3.1",
-      locator := "Section 3, p. 9 of arXiv:2009.11514v1" }
+    { paper := LiuPass2020, theorem := "Theorem 3.1 (a) <=> (b)",
+      locator := "Section 3, p. 9 (Definitions 2.1 and 2.4-2.5, pp. 7-8) of arXiv:2009.11514v1" }
   ]
   theorems := [
     Cslib.Crypto.exists_oneWay_iff_exists_mildlyHardOnAverage_timeBoundedNat,
-    Cslib.Crypto.exists_oneWay_iff_exists_mildlyHardOnAverageENat_timeBounded,
+    Cslib.Crypto.exists_oneWay_iff_exists_mildlyHardOnAverageENat_timeBounded
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against LiuPass2020 \
+    (arXiv:2009.11514v1, Section 2.1 Def. 2.1 p. 7, Section 2.3 Defs. 2.4-2.5 p. 8, Section 3 \
+    Theorem 3.1 p. 9, Section 5.3 Theorem 5.6 p. 17): narrowed sources theorem from full Theorem \
+    3.1 to Theorem 3.1 (a) <=> (b), which matches both theorems in OneWay/LiuPass.lean:788,802 \
+    cleanly (with native multi-tape clock p(n) >= n + 1). Split the three existential \
+    polynomial-threshold approximation/consequence theorems (LiuPass.lean:816,853,872) into \
+    original := true entry liu-pass-polynomial-threshold; full Theorem 3.1(c) (universal \
+    near-linear t(n) >= (1 + eps) n via Section 5.3 Theorem 5.6 rate-1 padding) remains open. \
+    Pinned source: https://arxiv.org/pdf/2009.11514v1.pdf (24 pp., SHA-256 \
+    22fd253c7f5720739d07771b4c9a6c9639a29350abdab7192a57ee0fd3039919)."
+  scope := "Uniform one-way functions on bit strings and mild average-case hardness of the \
+    library's multi-tape K^t against uniform strict PPT heuristics (LiuPass2020 Theorem 3.1 (a) \
+    <=> (b)). Item (b) takes a polynomial clock p(n) >= n + 1 where the source writes t(n) > 0. \
+    The three existential polynomial-threshold approximation and threshold-consequence variants \
+    are split into liu-pass-polynomial-threshold (original := true); Theorem 3.1(c) for the \
+    universal near-linear range t(n) >= (1 + eps) n (Section 5.3 Theorem 5.6 rate-1 padding) is \
+    not formalized."
+
+register_result "liu-pass-polynomial-threshold" where
+  title := "One-way functions exist iff K^t is mildly hard on average to approximate above a \
+    polynomial threshold"
+  topic := "meta-complexity"
+  original := true
+  sources := []
+  theorems := [
     Cslib.Crypto.exists_oneWay_iff_exists_forall_mildlyHardOnAverage_timeBoundedNat,
     Cslib.Crypto.exists_oneWay_iff_forall_exists_mildlyHardOnAverageToApprox_clog_timeBoundedNat,
     Cslib.Crypto.exists_oneWay_iff_forall_exists_mildlyHardOnAverageToApprox_timeBoundedNat
   ]
-  scope := "Uniform one-way functions on bit strings and mild average-case hardness against \
-    uniform strict PPT heuristics, for the library's multi-tape K^t. Item (b) takes a \
-    polynomial clock p(n) >= n + 1 where the source writes t(n) > 0. Item (c) and the \
-    threshold consequence are proved only in the polynomial-threshold form (some p, every \
-    t >= p), with approximation windows d floor(log n) and d ceil(log n); the source's \
-    near-linear range t(n) >= (1 + eps) n is not formalized."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against LiuPass2020 \
+    (arXiv:2009.11514v1, Section 3 Theorem 3.1 p. 9 and Section 5.3 Theorem 5.6 p. 17): split out \
+    of liu-pass as original := true with sources := [] because these three sound theorems in \
+    OneWay/LiuPass.lean:816,853,872 prove the existential polynomial-threshold weakening (forall \
+    d, exists polynomial p >= n + 1, forall t >= p) rather than LiuPass2020 Theorem 3.1(c)'s \
+    universal near-linear range t(n) >= (1 + eps) n (which requires Section 5.3 Theorem 5.6 rate-1 \
+    padding and remains open). Pinned source: https://arxiv.org/pdf/2009.11514v1.pdf (24 pp., \
+    SHA-256 22fd253c7f5720739d07771b4c9a6c9639a29350abdab7192a57ee0fd3039919)."
+  scope := "Independent polynomial-threshold weakening of LiuPass2020 Theorem 3.1(c) and the \
+    post-Theorem 3.1 threshold consequence (arXiv:2009.11514v1, Section 3, p. 9): uniform one-way \
+    functions on bit strings exist iff there is a polynomial threshold p(n) >= n + 1 above which \
+    every polynomial t >= p makes K^t mildly hard on average, and iff for every d there exists a \
+    polynomial threshold p(n) >= n + 1 (depending on d and the OWF runtime) above which every \
+    polynomial t >= p makes K^t mildly hard on average to approximate within d floor(log n) or d \
+    ceil(log n). The universal near-linear range t(n) >= (1 + eps) n of LiuPass2020 Theorem 3.1(c) \
+    (via Section 5.3 Theorem 5.6) is not formalized; Theorem 3.1 (a) <=> (b) is registered as \
+    liu-pass."
 
 register_result "kabanets-cai" where
-  title := "Kabanets–Cai: if MCSP is in BPP, there are no one-way functions"
+  title := "If MCSP is in BPP, there are no uniform one-way functions or PRFs"
   topic := "meta-complexity"
-  sources := [
-    { paper := KabanetsCai2000, theorem := unverified, locator := unverified }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.Crypto.not_oneWay_of_MCSP_mem_BPP,
     Cslib.Crypto.not_oneWay_of_MCSP_mem_P,
     Cslib.Crypto.not_pseudorandomFunction_of_MCSP_mem_BPP
   ]
-  scope := "Conditional. MCSP is the total truth-table language with De Morgan circuits \
-    counting all gates, encoded as the table followed by the threshold in binary, and the \
-    hypothesis is a bounded-error polynomial-time decider at all thresholds. Every keyed \
-    family computable in polynomial time is then distinguished from a random function by a \
-    uniform strict oracle PPT adversary with advantage at least 1/4, so no uniform one-way \
-    function on bit strings exists."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    KabanetsCai2000 (Nov 15, 1999 STOC 2000 manuscript mincircuit.pdf, Section 2.1, Theorem 2 and \
+    Corollary 3, pp. 2-3): the three Lean theorems in OneWay/MCSP.lean:326,385,391 (MCSP in BPP -> \
+    no uniform poly-secure PRF or OWF via HILL + GGM on O(log n)-bit inputs) are mathematically \
+    sound and non-vacuous, but KabanetsCai2000 never mentions OWFs or PRFs and its Theorem 2 \
+    proves 'If MCSP is in P/poly, then there is no strong pseudorandom generator in P/poly' \
+    (subexponential hardness H(G_k) > 2^(k^Omega(1))). Reclassified as original := true with \
+    sources := [] and re-titled without attributing OWF/PRF non-existence solely to Kabanets-Cai, \
+    keeping KabanetsCai2000 Section 2.1 Theorem 2 as background credit in scope. Pinned source: \
+    https://www.cs.sfu.ca/~kabanets/papers/mincircuit.pdf (12 pp., SHA-256 \
+    ae51ece7fffcd2de4746c3f2632169d99653218904e9a31f8a4113d872c0ab8b)."
+  scope := "Independent uniform combination (after KabanetsCai2000 Section 2.1, Theorem 2, pp. 2-3 \
+    of mincircuit.pdf, together with HILL and GGM on O(log n)-bit inputs). KabanetsCai2000 Theorem \
+    2 proves that MCSP in P/poly rules out subexponentially strong PRGs in P/poly and never \
+    mentions OWFs or PRFs; this uniform formulation assumes MCSP is in BPP (or P) and rules out \
+    uniform poly-secure PRFs and OWFs. MCSP is the total truth-table language with De Morgan \
+    circuits counting all gates, encoded as the table followed by the threshold in binary, and the \
+    hypothesis is a bounded-error polynomial-time decider at all thresholds. Every keyed family \
+    computable in polynomial time is then distinguished from a random function by a uniform strict \
+    oracle PPT adversary with advantage at least 1/4, so no uniform one-way function on bit \
+    strings exists."
 
 register_result "formula-magnification" where
   title := "Oliveira–Santhanam: approximate-MCSP formula lower bounds above N polylog N give \
     NP ⊄ Formula[poly]"
   topic := "meta-complexity"
   sources := [
-    { paper := OliveiraSanthanam2018, theorem := "Theorem 1(i) / Theorem 17(i) and Lemma 16",
-      locator := "ECCC TR18-139, Section 1.2, p. 5; Section 3.1, pp. 14–15" }
+    { paper := OliveiraSanthanam2018,
+      theorem := "Theorem 1(i) and Lemma 11 (FOCS 2018)",
+      locator := "FOCS 2018 ORA author copy, Section I.B, Theorem 1(i), p. 3; Section II, Lemma \
+        11, pp. 8-9" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.not_NP_subset_FormulaPolyOn_of_approxMCSP_poly_hard,
     Cslib.Circuits.Boolean.not_NP_subset_FormulaPolyOn_of_approxMCSP_hard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OliveiraSanthanam2018 (FOCS 2018 ORA copy, Section I.B, Theorem 1(i), p. 3; Section II, Lemma \
+    11, pp. 8-9): faithful. Quantifiers, polynomial-parameter and general-parameter formula \
+    magnification to NP not subset Formula[poly], De Morgan leaf-size convention, and non-strict \
+    ApproxMCSP.noSet (which strengthens the contrapositive) match Theorem 1(i) and Lemma 11, with \
+    all details documented in scope. Pinned source: \
+    https://ora.ox.ac.uk/objects/uuid:f3140a7a-0eb1-44cb-8fda-4942a593847c/files/\
+    mad2bb952da64aea1d2020dd072c60f01 (FOCS 2018 author copy on Oxford ORA, 12 pp., SHA-256 \
+    a814f62dfb0c)."
   scope := "Conditional. De Morgan formulas measured by leaf size; approximate (1, 1 - 1/k)-MCSP \
     with s₁ <= s₂ and a no-set requiring k >= 1 together with a non-strict agreement bound \
     (so the no-set is empty when k = 0). The \
@@ -4926,13 +6894,26 @@ register_result "formula-magnification-stretched" where
     lower bounds of size 2^(m^δ)"
   topic := "meta-complexity"
   sources := [
-    { paper := OliveiraSanthanam2018, theorem := "Theorem 17(ii)",
-      locator := "ECCC TR18-139, Section 3.1, p. 15" }
+    { paper := OliveiraSanthanam2018,
+      theorem := "Theorem 1(ii) (FOCS 2018)",
+      locator := "FOCS 2018 ORA author copy, Section I.B, Theorem 1(ii), p. 3; Section II, \
+        Lemma 11, pp. 8-9" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.exists_NP_not_isBigO_formulaSize_of_approxMCSP_poly_hard,
     Cslib.Circuits.Boolean.exists_pos_not_isBigO_formulaSize_of_approxMCSP_hard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OliveiraSanthanam2018 (FOCS 2018 ORA copy, Section I.B, Theorem 1(ii), p. 3; Section II, Lemma \
+    11, pp. 8-9): faithful. Quantifiers (eps > 0, arbitrarily large n with leafSize > N^(1+eps), \
+    conclusion L in NP encBits and delta > 0 with formulaSize not O(2^(m^delta))) match Theorem \
+    1(ii), generalizing to arbitrary polynomially bounded s2, k and non-strict ApproxMCSP.noSet as \
+    documented in scope. Pinned source: \
+    https://ora.ox.ac.uk/objects/uuid:f3140a7a-0eb1-44cb-8fda-4942a593847c/files/\
+    mad2bb952da64aea1d2020dd072c60f01 (FOCS 2018 author copy on Oxford ORA, 12 pp., SHA-256 \
+    a814f62dfb0c)."
   scope := "Conditional. Polynomially bounded s₂ and k; the hypothesis is approximate-MCSP \
     formula leaf size above N^(1 + eps), N = 2^n, at arbitrarily large n. The conclusion gives \
     some delta > 0 such that a binary NP language (and every language agreeing with succinct \
@@ -4950,6 +6931,14 @@ register_result "formula-magnification-subexp" where
     Cslib.Circuits.Boolean.not_NP_subset_FormulaPolyOn_of_approxMCSP_subexp_hard,
     Cslib.Circuits.Boolean.not_NP_subset_FormulaPolyOn_of_approxMCSP_rpow_hard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OliveiraSanthanam2018 ECCC TR18-139 (Aug 10, 2018, 40 pp., archived via Wayback 2018id_ and \
+    xref-repaired SHA-256 5190bb4d5bc6a0cf): verified Section 3.1 Theorem 17(iii) (p. 15), Lemma \
+    16 (p. 14), and Appendix A Definition 41 (p. 34); both integer-excess and real-rpow \
+    magnification theorems and all opened definitions match with accepted strengthening via \
+    non-strict ApproxMCSP.noSet."
   scope := "Conditional. Subexponentially bounded s₂ and k; the hypothesis is approximate-MCSP \
     formula leaf size above 2^(n + n/d) for a fixed d > 0, or above N^(1 + eps), at \
     arbitrarily large n. The conclusion is that NP for the succinct MCSP encoding is not \
@@ -4988,6 +6977,13 @@ register_result "formula-magnification-ternary" where
     Cslib.Circuits.Boolean.exists_NP_not_mem_FormulaPoly_of_sqrtThreshold_half_average_case_hard,
     Cslib.Circuits.Boolean.exists_NP_not_mem_FormulaPoly_of_zero_error_average_case_sublinear_hard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OliveiraSanthanam2018 ECCC TR18-139 (Aug 10, 2018, 40 pp., archived via Wayback 2018id_ and \
+    xref-repaired SHA-256 5190bb4d5bc6a0cf): verified Section 1.2 Theorem 5 (p. 8), Appendix A \
+    Definition 43 (p. 34), and Section 3.3 Theorem 27 (p. 21); all three magnification theorems \
+    and ZeroErrorFormula definitions match faithfully."
   scope := "If no nonuniform family of ternary De Morgan formula devices (an unknown mask and an \
     answer formula) with o(2^n) total leaves solves MCSP[⌊2^√n⌋] on 2^n-bit truth tables with \
     zero error, answering ? on at most a 1/n fraction of truth tables for every large n \
@@ -5010,6 +7006,14 @@ register_result "formula-magnification-locality" where
     Cslib.Circuits.Boolean.localFormulaClass_approxMCSP,
     Cslib.Circuits.Boolean.localFormulaClass_approxMCSP_real_poly
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CHOPRS2020 \
+    (arXiv:1911.08297v1, Appendix A.2, Proposition 63 [OS18] MCSP bullet, p. 52; Section 2.5, \
+    Definition 11, p. 13): faithful. All parameters (q <= N, fan-in l <= \
+    98*(ceil(1/delta)*(s+1))^3, adaptivity a <= 1, leaf size <= N * l, fixed SuccinctMCSP oracle) \
+    match the source and scope. Pinned source: https://arxiv.org/pdf/1911.08297.pdf \
+    (arXiv:1911.08297v1, 52 pp. full version matching TR19-168, SHA-256 e3851494208e)."
   scope := "MCSP[(s, 0), (s, δ)] on N = 2^n-bit truth tables is computed by De Morgan formulas \
     with at most N oracle gates, each of fan-in at most 98·(⌈1/δ⌉·(s + 1))^3, adaptivity 1 and \
     N times that many input leaves, under one fixed oracle (encoded SuccinctMCSP) for all \
@@ -5033,6 +7037,14 @@ register_result "mmw-merge-tree-locality" where
   theorems := [
     Cslib.MCSP.localCircuitClass_MCSP
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CHOPRS2020 \
+    (arXiv:1911.08297v1, Appendix A.2, Proposition 63 [MMW19] MCSP bullet, p. 52; Section 2.5, \
+    Definition 11, p. 13): faithful. All four Definition 11 bounds ([O(N/s), O(s^4), O(n/log s)] \
+    and Circuit[O(N/s)]) for exact MCSP[s] match the source, with n <= s(n), 2 <= s(n), and \
+    nonuniformity clearly disclosed in scope. Pinned source: https://arxiv.org/pdf/1911.08297.pdf \
+    (arXiv:1911.08297v1, 52 pp. full version matching TR19-168, SHA-256 e3851494208e)."
   scope := "Unconditional. Whenever n ≤ s(n) and 2 ≤ s(n) for every n, MCSP[s] (no gap) is in \
     LocalCircuitClass (Definition 11) at input length m, with n = log₂ m: at most 128m/s(n) + 1 \
     oracle gates, each of fan-in at most 12·s(n)^4, at most n/⌊log₂ s(n)⌋ + 1 oracle gates on any \
@@ -5057,6 +7069,16 @@ register_result "murray-williams" where
     Cslib.Complexity.EXP_ne_NP_inter_PPolyOn_of_MCSP_npHard,
     Cslib.Complexity.EXP_ne_ZPP_of_MCSP_npHard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MurrayWilliams2017 (Theory of Computing 13(4) 2017, Section 1, Theorem 1.6, p. 5; Section 4.1, \
+    Theorem 4.1, p. 13, proof p. 14): faithful. Both Theorem 4.1 and Theorem 1.6 match the source \
+    verbatim across all quantifiers and classes, and all encoding/basis conventions (constant \
+    gates, BitString.equivFin bit order, encInstance layout, census SPARSE) are transparently \
+    documented in scope. Pinned source: \
+    https://theoryofcomputing.org/articles/v013a004/v013a004.pdf (Theory of Computing 13(4) 2017, \
+    22 pp., SHA-256 81ae4900ac0f)."
   scope := "Theorem 4.1 assumes every sparse NP language many-one reduces to MCSP in \
     polynomial time and EXP ⊆ P/poly, and concludes EXP = NEXP. SPARSE counts words up to \
     each length, equivalently to a polynomial bound at each length. Theorem 1.6 assumes \
@@ -5072,35 +7094,70 @@ register_result "anti-checker" where
   title := "Small anti-checkers for functions without small circuits"
   topic := "meta-complexity"
   sources := [
-    { paper := LiptonYoung1994, theorem := unverified, locator := unverified },
-    { paper := OliveiraPichSanthanam2019, theorem := "Lemma 4.7 (ordered-tuple variant)",
-      locator := "Section 4" }
+    { paper := OliveiraPichSanthanam2019,
+      theorem := "Lemma 4.7 and footnote 11 (ordered-tuple variant for single-disagreement \
+        anti-checkers)",
+      locator := "Theory of Computing 17(11), 2021, Section 4.2, Lemma 4.7, pp. 21-22; footnotes 9 \
+        and 11, pp. 17-18" },
+    { paper := LiptonYoung1994,
+      theorem := "Section 5, p. 5 remark 3 (single-disagreement variant; cf. Theorem 6(ii) for \
+        fractional anti-checkers)",
+      locator := "arXiv:cs/0205035v1, Section 5, pp. 4-5" }
   ]
   theorems := [
     Cslib.MCSP.exists_isAntiChecker,
     Cslib.MCSP.exists_lt_complexityOn,
     Cslib.MCSP.exists_ofFunction_notMem
   ]
-  scope := "Unconditional, nonuniform existence. For m > 0, if no m members of a family of \
-    fewer than 2^b functions on at most 2^m inputs have f as strict majority, some set of at \
-    most 16 b inputs refutes every member. For circuits with n <= m: if f needs more than m s \
-    gates plus those of strict majority on m bits, f needs more than s gates on some set of at \
-    most 16 b inputs. Ordered tuples give the share 1/16 \
-    where the source gets 1/(2m). The efficient anti-checker lemma under NP ⊆ P/poly \
-    (Oliveira–Pich–Santhanam Lemma 4.1) is registered as efficient-anti-checker."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OliveiraPichSanthanam2019 (Theory of Computing 17(11), 2021, Section 4.2, Lemma 4.7, pp. \
+    21-22; footnotes 9 and 11, pp. 17-18) and LiptonYoung1994 (arXiv:cs/0205035v1, Section 5, pp. \
+    4-5): faithful match for all three theorems against the ordered-tuple iterative version of \
+    OPS2019 Lemma 4.7. Tightened OPS2019 locator, pinned LiptonYoung1994 to Section 5 p. 5 remark \
+    3, and disclosed in scope that Lean formalizes single-disagreement anti-checkers rather than \
+    LiptonYoung1994 Theorem 6(ii)'s stronger fractional-error (1/2 - eps) anti-checkers. Pinned \
+    sources: https://theoryofcomputing.org/articles/v017a011/v017a011.pdf (38 pp., SHA-256 \
+    81b1ff4ede5180dc88f99c8a4856cfde623f6fefb5b99ef9f5526899bf43ab4a); \
+    https://arxiv.org/pdf/cs/0205035.pdf (7 pp., SHA-256 \
+    448bc8dfa4d0f7fe831705313f00be18e3f14836ee3ddffb01f135f7399eaea3)."
+  scope := "Unconditional, nonuniform existence of single-disagreement anti-checkers (matching \
+    OliveiraPichSanthanam2019 footnotes 9 and 11 and LiptonYoung1994 Section 5 p. 5 remark 3, \
+    rather than LiptonYoung1994 Theorem 6(ii)'s stronger fractional-error 1/2 - eps anti-checker). \
+    For m > 0, if no m members of a family of fewer than 2^b functions on at most 2^m inputs have \
+    f as strict majority, some set of at most 16 b inputs refutes every member. For circuits with \
+    n <= m: if f needs more than m s gates plus those of strict majority on m bits, f needs more \
+    than s gates on some set of at most 16 b inputs. Ordered tuples give the share 1/16 where the \
+    source gets 1/(2m). The efficient anti-checker lemma under NP ⊆ P/poly \
+    (Oliveira-Pich-Santhanam Lemma 4.1) is registered as efficient-anti-checker."
 
 register_result "efficient-anti-checker" where
   title := "Oliveira–Pich–Santhanam: under NP ⊆ P/poly, anti-checkers are generated by circuits of \
     size 2^(n + O(βn))"
   topic := "meta-complexity"
   sources := [
-    { paper := OliveiraPichSanthanam2019, theorem := "Lemma 4.1 (ECCC TR18-158 Lemma 17)",
-      locator := "ECCC TR18-158, Section 4.1, p. 16" }
+    { paper := OliveiraPichSanthanam2019,
+      theorem := "Lemma 4.1 (ToC 2021) / Lemma 17 (CCC 2019)",
+      locator := "Theory of Computing 17(11), 2021, Section 4.1, Lemma 4.1, p. 17; CCC 2019 \
+        (LIPIcs 137:27), Section 4.1, Lemma 17, p. 27:14" }
   ]
   theorems := [
     Cslib.MCSP.AntiChecker.exists_antiChecker_circuit_of_NP_subset_PPoly,
     Cslib.MCSP.AntiChecker.exists_antiChecker_circuit_le_of_NP_subset_PPoly
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against OPS2019 (ToC \
+    2021, Section 4.1, Lemma 4.1, p. 17; CCC 2019, Section 4.1, Lemma 17, p. 27:14): faithful. All \
+    parameters (k, beta > 0, size <= 2^(n + k beta n), t = floor(2^(10 beta n)), threshold 2^(beta \
+    n), s = floor(2^(beta n)/(10 n))) match Lemma 4.1 / Lemma 17 verbatim, with the strengthening \
+    to all beta > 0 and alternate proof route clearly noted in scope. ECCC TR18-158 pagination (p. \
+    16) was not directly verified due to ECCC anti-bot gating. Pinned source: \
+    https://theoryofcomputing.org/articles/v017a011/v017a011.pdf (Theory of Computing 17(11) 2021, \
+    38 pp., SHA-256 81b1ff4ede51); \
+    https://drops.dagstuhl.de/storage/00lipics/lipics-vol137-ccc2019/LIPIcs.CCC.2019.27/\
+    LIPIcs.CCC.2019.27.pdf (LIPIcs 137:27, CCC 2019, 29 pp., SHA-256 2fe0a527b746)."
   scope := "Conditional on NP ⊆ P/poly (NP encBits ⊆ PPolyOn encBits). There is k such that for \
     every β > 0 and all large n, a De Morgan circuit with at most 2^(n + kβn) gates (all gates \
     counted) maps the truth table of f : {0,1}^n → {0,1} to ⌊2^(10βn)⌋₊ blocks of n bits, and if \
@@ -5125,6 +7182,14 @@ register_result "gap-mcsp-oracle-circuits" where
     Cslib.MCSP.exists_oracleCircuit_gapMCSP,
     Cslib.MCSP.localCircuitClass_gapMCSP
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CHOPRS2020 \
+    (arXiv:1911.08297v1, Appendix A.2, Proposition 63 [OPS19] Gap-MCSP bullet, p. 52; Section 2.5, \
+    Definition 11, p. 13): faithful. All four Definition 11 resource bounds ([N*poly(s), poly(s), \
+    poly(s)] and size N*poly(s)) under one fixed oracle match the source, with the explicit gap \
+    condition cleanly documented in scope. Pinned source: https://arxiv.org/pdf/1911.08297.pdf \
+    (arXiv:1911.08297v1, 52 pp. full version matching TR19-168, SHA-256 e3851494208e)."
   scope := "Unconditional. Whenever n·s₁ + 2 + 2n(n + 2) ≤ s₂ at length n, one oracle circuit on \
     N = 2^n inputs with the fixed oracle antiCheckerOracle accepts the yes-instances of \
     Gap-MCSP[s₁, s₂] and rejects its no-instances. It has at most 5000·N·s₂^5 gates, at most \
@@ -5142,6 +7207,14 @@ register_result "arora-barak-uniform-restriction-largeness" where
       locator := "2007-01-08 public draft, printed p. 443 / PDF p. 459" }
   ]
   theorems := [Cslib.Circuits.Boolean.tendsto_prob_no_constant_restriction]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Ch. 22 Exercise 2 p. 443 / PDF p. 459 and Example 22.5 p. 439 / \
+    PDF p. 455): tendsto_prob_no_constant_restriction faithfully formalizes the asymptotic \
+    probability-1 largeness bound for non-constant restrictions. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 pp., \
+    SHA-256 da0881782a35)."
   scope := "For each fixed real ε in (0, 1), the probability tends to one as the input length n \
     grows. The truth table is uniform over all Boolean functions on n bits. Every partial \
     assignment fixing at most n − n^ε coordinates must leave a nonconstant function. The real \
@@ -5153,12 +7226,28 @@ register_result "natural-proofs" where
     against P/poly"
   topic := "meta-complexity"
   sources := [
-    { paper := RazborovRudich1997, theorem := unverified, locator := "Section 4" },
-    { paper := GGM1986, theorem := unverified, locator := unverified }
+    { paper := RazborovRudich1997,
+      theorem := "Theorem 4.1 (and Section 2 definitions of natural proofs)",
+      locator := "JCSS 55(1), 1997, Section 4, pp. 30-31 (PDF pp. 7-8); Section 2, pp. 25-26 \
+        (PDF pp. 2-3)" },
+    { paper := GGM1986,
+      theorem := "Section 3.2 tree PRF construction and Section 3.3 Main Theorem (Theorem 3)",
+      locator := "JACM 33(4), 1986, Section 3.2-3.3, pp. 799-801 (PDF pp. 8-10)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.not_isUseful_PPoly_of_isNatural_of_generator
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    RazborovRudich1997 JCSS 55(1) PDF (Section 4 Theorem 4.1 pp. 30-31 and Section 2 pp. 25-26) \
+    and GGM1986 JACM 33(4) PDF (Section 3.2-3.3 Theorem 3 pp. 799-801): verified theorem \
+    statement, IsSubexponentiallySecure, IsNatural, and IsUseful match faithfully. Pinned source: \
+    RazborovRudich1997: JCSS 55(1):24-35 (1997), \
+    https://www.cs.toronto.edu/tss/files/papers/1-s2.0-S002200009791494X-main.pdf (12 pp., SHA-256 \
+    5866e265ab9aa1fb); GGM1986: JACM 33(4):792-807 (1986), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/X/ggm-jacm.pdf (16 \
+    pp., SHA-256 c17b9ee31fd69054)."
   scope := "Conditional. If a family of length-doubling generators with polynomial circuit \
     complexity is subexponentially secure against circuits (for long seeds of length k, \
     tests with at most 2^m gates, m^d <= k, have advantage at most 2^-m), then no \
@@ -5178,6 +7267,12 @@ register_result "chaitin-incompleteness" where
     Cslib.Kolmogorov.DescriptionMethod.MinorizesPartrec.exists_forall_le_of_rePred_of_read,
     Cslib.Kolmogorov.DescriptionMethod.MinorizesPartrec.exists_notMem_of_rePred
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements in Incompleteness.lean:235,:247, and:268 are internally clean and non-vacuous, but \
+    Chaitin1974 (ACM JACM) and LiVitanyi2019 (Springer 4th ed.) are both paywalled and could not \
+    be inspected directly."
   scope := "Plain complexity under any description method of a Primcodable type that is at most \
     an additive constant worse than every partial recursive decoder. Formal systems are r.e. \
     predicates on Primcodable sentences with a computable reading of n <= C(x), and soundness \
@@ -5211,8 +7306,11 @@ register_result "symmetry-of-information" where
   title := "Kolmogorov–Levin symmetry of information for plain complexity"
   topic := "Kolmogorov complexity"
   sources := [
-    { paper := ShenUspenskyVereshchagin2017, theorem := unverified,
-      locator := "Sections 2.2 and 2.3" }
+    { paper := ShenUspenskyVereshchagin2017,
+      theorem := "Theorem 22 (Kolmogorov-Levin, complexity version) and Theorem 23 (Information \
+        symmetry)",
+      locator := "§2.2, Theorem 22, printed p. 39 (PDF p. 54); §2.3, displayed \
+        mutual-information identity and Theorem 23, printed p. 45 (PDF p. 60)" }
   ]
   theorems := [
     Cslib.Kolmogorov.DescriptionMethod.exists_complexity_universal_add_condUniversal_le,
@@ -5220,6 +7318,16 @@ register_result "symmetry-of-information" where
     Cslib.Kolmogorov.exists_abs_algorithmicInformation_sub_le,
     Cslib.Kolmogorov.exists_abs_algorithmicInformation_sub_algorithmicInformation_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShenUspenskyVereshchagin2017 (author-hosted AMS 2017 scan, \
+    lirmm.fr/~ashen/kolmbook-eng-scan.pdf): verified §2.2 Theorem 22 (printed p. 39, PDF p. 54) \
+    and §2.3 displayed mutual-information identity and Theorem 23 (printed p. 45, PDF p. 60). All \
+    four theorems in SymmetryOfInformation.lean faithfully match the source with explicit Nat.size \
+    logarithmic bounds. Pinned source: https://www.lirmm.fr/~ashen/kolmbook-eng-scan.pdf (Shen, \
+    Uspensky, and Vereshchagin, Kolmogorov Complexity and Algorithmic Randomness, AMS Math. \
+    Surveys Monogr. 220, 2017, author-hosted English scan, 519 pp.; SHA-256 f3c681b47f21)."
   scope := "Plain complexity of the Partrec universal method on natural numbers, pairs coded by \
     Nat.pair, and log the binary length Nat.size. With k = C(x, y): C(x) + C(y | x) <= \
     k + 2 log k + 4 log log k + O(1), |C(x, y) - C(x) - C(y | x)| <= 6 log k + O(1), and \
@@ -5232,18 +7340,32 @@ register_result "minkt-np" where
   sources := [
     { paper := Ko1991, theorem := unverified, locator := unverified },
     { paper := Hirahara2018, theorem := unverified, locator := "Definition 9" },
-    { paper := LiuPass2020, theorem := unverified, locator := "Section 2.2" }
+    { paper := LiuPass2020, theorem := "Definition of MINK^t[s] (NP membership not stated)",
+      locator := "Section 1, p. 3 (PDF p. 4) of arXiv:2009.11514v1" }
   ]
   theorems := [
     Cslib.Kolmogorov.MINKT.mem_NP,
     Cslib.Kolmogorov.MINKTAt.mem_NP,
     Cslib.Kolmogorov.MINKTAt.mem_NP_polynomial₂
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) partial check (blocked \
+    on Ko1991 and Hirahara2018): Lean proofs of MINKT.mem_NP, MINKTAt.mem_NP, and \
+    MINKTAt.mem_NP_polynomial_2 in Kolmogorov/MINKT.lean are internally sound. Fixed wrong \
+    LiuPass2020 locator from Section 2.2 (which defines only K^t(x) and Fact 2.1 on p. 8) to \
+    Section 1 p. 3 (PDF p. 4, where MINK^t[s] is defined; LiuPass2020 does not state MINK^t[s] in \
+    NP). Kept review := .recorded because Ko1991 (SIAM J. Comput. paywalled) and Hirahara2018 \
+    (IEEE paywalled / ECCC anti-bot gated) could not be retrieved for direct verification. Pinned \
+    source: https://arxiv.org/pdf/2009.11514v1.pdf (24 pp., SHA-256 \
+    22fd253c7f5720739d07771b4c9a6c9639a29350abdab7192a57ee0fd3039919)."
   scope := "Instances are a string with time and size thresholds in unary, and K^t is measured \
     with the library's multi-tape universal machine and step clock. Fixed thresholds t and s \
     computable in polynomial time in unary give an NP bit-string language. Membership only; \
-    NP-hardness of MINKT is not formalized. Hirahara's Definition 9 (after Ko) defines the \
-    problem, and the fixed-threshold MINKTAt follows Liu and Pass, Section 2.2."
+    NP-hardness of MINKT is not formalized. Hirahara's Definition 9 (after Ko, both uninspected) \
+    defines the problem, and the fixed-threshold MINKTAt follows Liu and Pass, arXiv:2009.11514v1 \
+    Section 1, p. 3 (which defines MINK^t[s] without stating NP membership; Section 2.2 defines \
+    K^t(x) only)."
 
 register_result "minktstar-rp-hard" where
   title := "Hirahara: MINKT* is NP-hard under randomized reductions"
@@ -5258,6 +7380,13 @@ register_result "minktstar-rp-hard" where
     Cslib.Kolmogorov.MINKTStar.NP_subset_BPP_of_mem_BPP,
     Cslib.Kolmogorov.MINKTStar.NP_subset_coRP_of_mem_coRP
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements and definitions in MINKTStar.lean and MINKTStar/Hardness.lean were inspected with \
+    no internal Lean defects found, but Hirahara2022 (FOCS 2022 Theorem I.2, p. 971 / ECCC \
+    TR22-119) is paywalled on IEEE and anti-bot gated on ECCC with no open-access copy found, so \
+    primary-source correspondence could not be verified directly."
   scope := "Every NP language reduces to MINKT* (a partial string over {0, 1, *}, then the step \
     budget and the size threshold in unary) by a polynomial-time randomized many-one reduction \
     with one-sided error: yes maps to yes always, no to no with probability at least 2/3. K^t \
@@ -5281,6 +7410,13 @@ register_result "mktp-exp" where
     Cslib.Kolmogorov.MKtP.mem_EXP,
     Cslib.Kolmogorov.MKtPAt.mem_EXP
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements and definitions in MKtP.lean were inspected with no internal Lean defects found, \
+    but LiuPass2021Crypto (CRYPTO 2021 / ECCC TR21-056 / ePrint 2021/535, cited as Section 2.2) \
+    could not be retrieved from any ungated open-access source, so primary-source correspondence \
+    could not be verified directly."
   scope := "Levin's Kt for the library's multi-tape universal machine. The threshold is \
     encoded in unary, where Liu and Pass use a binary threshold of about log n bits; for \
     thresholds O(|x|) the two encodings are polynomially related. MKtPAt s, with s \
@@ -5291,26 +7427,36 @@ register_result "tfnp-eopl-eq-sopl-inter-ppad" where
   topic := "structural complexity"
   sources := [
     { paper := GoosEtAl2022, theorem := "Lemma 4",
-      locator := "Section 5, pp. 9–10 of arXiv:2202.07761v2" }
+      locator := "Section 5, pp. 10-12 of arXiv:2202.07761v2" }
   ]
   theorems := [
     Cslib.Complexity.EOPL_eq_SOPL_inter_PPAD,
     Cslib.Complexity.SOPL_inter_PPAD_subset_EOPL,
     Cslib.Complexity.mem_EOPL_of_sinkOfPotentialLine_endOfLine
   ]
-  scope := "Uniform total-search classes over any injective encoding enc : α ↪ List Bool, \
-    defined by native deterministic multi-tape polynomial-time predecessor, successor and \
-    binary potential families with unary vertex width and polynomial-time search reductions. \
-    Potential-line graphs prune active edges along which the potential does not strictly \
-    increase. Combines an end-of-line family directly with a sink-of-potential-line family \
-    rather than routing through bijective pigeonhole."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against GoosEtAl2022 \
+    (arXiv:2202.07761v2, 20 May 2022, Section 5, Lemma 4, pp. 10-12): faithful match for all three \
+    theorems in PotentialLineCollapse.lean (uniform polynomial-time families and direct reduction \
+    disclosed in scope). Fixed locator page range from pp. 9-10 to pp. 10-12 (p. 9 belongs to \
+    Section 4 Lemma 3; Section 5 and Lemma 4 span pp. 10-12). Pinned source: \
+    https://arxiv.org/pdf/2202.07761v2.pdf (15 pp., SHA-256 \
+    983a8e62cf24947a061dbe265c915e08d9b235adaa3488f67b5fde3989b1c481)."
+  scope := "Uniform total-search classes over any injective encoding enc : α ↪ List Bool, defined \
+    by native deterministic multi-tape polynomial-time predecessor, successor and binary potential \
+    families with unary vertex width and polynomial-time search reductions. Potential-line graphs \
+    prune active edges along which the potential does not strictly increase. Combines an \
+    end-of-line family directly with a sink-of-potential-line family rather than routing through \
+    bijective pigeonhole."
 
 register_result "tfnp-sopl-eopl-collapse" where
   title := "Further collapses in TFNP: SOPL = PLS ∩ PPADS and EOPL = PLS ∩ PPAD"
   topic := "structural complexity"
   sources := [
     { paper := GoosEtAl2022, theorem := "Theorem 1 and Theorem 2",
-      locator := "Section 1, p. 1; Lemmas 2–3, Sections 3–4, pp. 6–8 of arXiv:2202.07761v2" }
+      locator := "Section 1, p. 1; Lemmas 2-3, Sections 3-4, pp. 6-10; Lemma 4, Section 5, pp. \
+        10-12 of arXiv:2202.07761v2" }
   ]
   theorems := [
     Cslib.Complexity.SOPL_eq_PLS_inter_PPADS,
@@ -5319,13 +7465,20 @@ register_result "tfnp-sopl-eopl-collapse" where
     Cslib.Complexity.PLS_inter_PPAD_subset_EOPL,
     Cslib.Complexity.mem_SOPL_of_localOpt_sinkOfLine
   ]
-  scope := "Uniform total-search classes over any injective encoding enc : α ↪ List Bool, \
-    defined by native deterministic multi-tape polynomial-time local-search, sink-of-line, \
-    end-of-line and potential-line families with unary vertex width and polynomial-time search \
-    reductions. Proves PLS ∩ PPADS ⊆ SOPL via the path-pigeonhole gadget and reversible PLS \
-    transitions on width n₁(a) + 2(n₁(a) + n₂(a)), then deduces SOPL = PLS ∩ PPADS and \
-    EOPL = PLS ∩ PPAD via EOPL = SOPL ∩ PPAD and PPAD ⊆ PPADS. UEOPL and query separations \
-    are not formalized."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against GoosEtAl2022 \
+    (arXiv:2202.07761v2, 20 May 2022, Section 1 p. 1, Sections 3-4 Lemmas 2-3 pp. 6-10, Section 5 \
+    Lemma 4 pp. 10-12): faithful match for all five theorems in SOPLCollapse.lean. Fixed truncated \
+    locator page range from pp. 6-8 to pp. 6-10 and added Section 5 Lemma 4 (pp. 10-12) used for \
+    Theorem 1. Pinned source: https://arxiv.org/pdf/2202.07761v2.pdf (15 pp., SHA-256 \
+    983a8e62cf24947a061dbe265c915e08d9b235adaa3488f67b5fde3989b1c481)."
+  scope := "Uniform total-search classes over any injective encoding enc : α ↪ List Bool, defined \
+    by native deterministic multi-tape polynomial-time local-search, sink-of-line, end-of-line and \
+    potential-line families with unary vertex width and polynomial-time search reductions. Proves \
+    PLS ∩ PPADS ⊆ SOPL via the path-pigeonhole gadget and reversible PLS transitions on width \
+    n₁(a) + 2(n₁(a) + n₂(a)), then deduces SOPL = PLS ∩ PPADS and EOPL = PLS ∩ PPAD via EOPL = \
+    SOPL ∩ PPAD and PPAD ⊆ PPADS. UEOPL and query separations are not formalized."
 
 register_result "tfnp-eopl-sopl-promised-normalization" where
   title := "Promised-source normalization for EOPL and SOPL (Fearnley et al. Definition 9)"
@@ -5345,6 +7498,14 @@ register_result "tfnp-eopl-sopl-promised-normalization" where
     Cslib.Complexity.mem_EOPL_iff_promised_bounded,
     Cslib.Complexity.mem_SOPL_iff_promised_bounded
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    FearnleyGordonMehtaSavani2020 (arXiv:1811.03841v1, Section 2, Definition 9, printed p. 11 / \
+    PDF p. 14; SHA-256 55cda950d084fc3f): verified promised-source conditions P(0^n) = 0^n != \
+    S(0^n), V(0^n) = 0, potential bound 2^m, pure (R1)/(R2) solution relations, and \
+    search-reducibility equivalences for EOPL and SOPL. Scope accurately discloses uniform \
+    polynomial-time families vs circuit codes and omission of UEOPL/CLS."
   scope := "Uniform polynomial-time (n + 1)-bit normalization for EOPL and SOPL families over \
     any injective encoding enc : α ↪ List Bool, enforcing P(0^(n+1)) = 0^(n+1) ≠ S(0^(n+1)) and \
     V(0^(n+1)) = 0 with V'(1 u) = V u + 1, unary potential bit-bound 2^(m + 1), pure (R1)/(R2) \
@@ -5367,6 +7528,15 @@ register_result "edmonds-optimum-branchings" where
     Cslib.Algorithms.Lean.Arborescence.minOutArborescenceDec_mem_P,
     Cslib.Algorithms.Lean.Arborescence.maxBranchingDec_mem_P
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Edmonds (1967) \
+    JRes NBS 71B(4) pp. 233-240 (NIST PDF), Sections 1-4 and Theorem 1 (p. 234). Verified all six \
+    multi-tape ComputableInPolyTime and P-membership theorems match Theorem 1 and Section 2 \
+    reductions with binary integer weights (encIntBin); scope accurately notes simple digraph \
+    encoding and excludes Theorem 2. Pinned source: NIST JRes 71B(4) pp. 233-240 \
+    (https://nvlpubs.nist.gov/nistpubs/jres/71B/jresv71Bn4p233_A1b.pdf, 8 pp., SHA-256 \
+    8a32a0674b1b)."
   scope := "Adjacency matrices in Boolean row-major tables and integer arc weights and \
     thresholds in binary (encIntBin); roots are binary naturals (encNat). Subtraction-free \
     contraction keeps intermediate table entries within (n + 1) ^ i · M₀, yielding native \
@@ -5382,24 +7552,52 @@ register_result "simhash" where
   title := "Charikar's SimHash collision law"
   topic := "algorithms"
   sources := [
-    { paper := Charikar2002, theorem := unverified, locator := unverified }
+    { paper := Charikar2002,
+      theorem := "Random hyperplane LSH collision probability (Section 3), Lemma 1 (Section 2), \
+        and LSH sensitivity (Section 1)",
+      locator := "STOC 2002 author PDF (CharikarEstim.pdf), Section 1 Definition 1 PDF p. 2, \
+        Section 2 Lemma 1 PDF pp. 3-4, Section 3 random hyperplane hash and collision law PDF pp. \
+        4-5" }
   ]
   theorems := [
     Cslib.Probability.measureCollisionProb_simHash,
     Cslib.Probability.measureCollisionProb_simHash_of_norm_eq_one,
+    Cslib.Probability.measureCollisionProb_simHash_pi,
     Cslib.Probability.isLocalitySensitive_simHash_inner
   ]
-  scope := "Random-hyperplane sign hash `simHash r u = decide (0 <= <u, r>)` with seed `r` \
-    drawn from the standard Gaussian measure `stdGaussian E` on a finite-dimensional real \
-    inner product space `E` (and i.i.d. `gaussianReal 0 1` coordinates on `EuclideanSpace`). \
-    Proves exact collision probability `1 - angle u v / pi` on nonzero vectors, cosine-similarity \
-    sensitivity on unit vectors, and Charikar's triangle inequality for measurable collision laws."
+  corollaries := [
+    Cslib.Probability.measureCollisionProb_triangle
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Charikar2002 \
+    (STOC 2002 author PDF CharikarEstim.pdf, Section 1 PDF p. 2, Section 2 Lemma 1 PDF pp. 3-4, \
+    and Section 3 random hyperplane collision law PDF pp. 4-5): verified \
+    measureCollisionProb_simHash, measureCollisionProb_simHash_of_norm_eq_one, \
+    measureCollisionProb_simHash_pi, isLocalitySensitive_simHash_inner, and cross-module corollary \
+    measureCollisionProb_triangle (Measure.lean:100) with opened simHash, stdGaussian, and \
+    Sheppard definitions (adding the two theorems previously claimed in scope but omitted from \
+    theorems/corollaries). Pinned source: \
+    https://www.cs.princeton.edu/courses/archive/spring04/cos598B/bib/CharikarEstim.pdf (Moses S. \
+    Charikar, STOC 2002 author PDF, 9 pp., SHA-256 \
+    dd3765476e0f14f515d4fd818ec44d38667798b8947c1d5c3a0f795313c8c8ad)."
+  scope := "Random-hyperplane sign hash `simHash r u = decide (0 <= <u, r>)` with seed `r` drawn \
+    from the standard Gaussian measure `stdGaussian E` on a finite-dimensional real inner product \
+    space `E` (and i.i.d. `gaussianReal 0 1` coordinates on `EuclideanSpace`, via \
+    `measureCollisionProb_simHash_pi`). Proves exact collision probability `1 - angle u v / pi` on \
+    nonzero vectors, cosine-similarity sensitivity on unit vectors, and Charikar's triangle \
+    inequality for measurable collision laws (corollary `measureCollisionProb_triangle` in \
+    `LocalitySensitiveHash.Measure`)."
 
 register_result "p-stable-lsh" where
   title := "p-stable LSH collision probabilities for p = 1 and p = 2"
   topic := "algorithms"
   sources := [
-    { paper := DatarImmorlicaIndykMirrokni2004, theorem := unverified, locator := unverified }
+    { paper := DatarImmorlicaIndykMirrokni2004,
+      theorem := "p-stable LSH collision integral (§3.2) and closed forms for p = 1 and p = 2 \
+        (§4.1)",
+      locator := "SoCG 2004 author PostScript (pstable.ps), §2 Definition 1 p. 2, §3.1-3.2 p(c) \
+        integral & §4.1 Cauchy/Gaussian closed forms p. 3" }
   ]
   theorems := [
     Cslib.Probability.measureCollisionProb_p2StableHash,
@@ -5407,6 +7605,16 @@ register_result "p-stable-lsh" where
     Cslib.Probability.measureCollisionProb_p1StableHash,
     Cslib.Probability.p1StableProb_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    DatarImmorlicaIndykMirrokni2004 (SoCG 2004 author PostScript pstable.ps, §§3.1-3.2 and §4.1 on \
+    p. 3, visually inspected after ps2pdf conversion). Verified measureCollisionProb_p2StableHash, \
+    p2StableProb_eq_integral, measureCollisionProb_p1StableHash, and p1StableProb_eq (plus Cauchy \
+    1-stability) match the source's exact integral and closed-form collision formulas; restriction \
+    to p in {1, 2} is stated in scope. Pinned source: \
+    http://people.csail.mit.edu/mirrokni/pstable.ps (Datar, Immorlica, Indyk, Mirrokni, SoCG 2004 \
+    author PostScript, 10 pp., .ps SHA-256 d3e2adeab5871ed3; ps2pdf SHA-256 951ea29bc15c)."
   scope := "Shifted interval quantization `floor ((proj a x + b) / r)` with `b` drawn from \
     `uniformInterval r`. Proves the general Fubini integral, Cauchy `1`-stability for i.i.d. \
     `cauchyMeasure 0 1` projections, exact Euclidean (`p = 2`, Gaussian) and `l_1` (`p = 1`, \
@@ -5426,6 +7634,15 @@ register_result "goemans-williamson-max2sat" where
     Cslib.Algorithms.Lean.MaxTwoSAT.goemansWilliamsonConstant_mul_satSdpValue_le_integral,
     Cslib.Algorithms.Lean.MaxTwoSAT.goemansWilliamsonConstant_mul_satValue_le_integral
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Goemans and \
+    Williamson (1995) JACM 42(6) pp. 1133-1135 (author PDF maxcut-jacm.pdf), Section 7.2.1 and \
+    Theorem 7.2.1.1 (p. 1135). Verified all three rounding theorems match (Q'), (P'), and Theorem \
+    7.2.1.1 under exact stdGaussian hyperplane rounding; scope accurately excludes SDP solving and \
+    Section 7.2.2. Pinned source: Goemans & Williamson JACM 42(6) pp. 1115-1145 via \
+    https://math.mit.edu/~goemans/PAPERS/maxcut-jacm.pdf (31 pp., SHA-256 \
+    2e6555ea84743d3a70e5a12fe80432c689dfc1519d08be84a8f59f20736371f)."
   scope := "Exact stdGaussian random-hyperplane rounding of unit-vector SDP relaxations (P') \
     and weighted MAX-2SAT over arbitrary finite clause/variable types with nonnegative weights, \
     using Real.goemansWilliamsonConstant (0.87856 < α). No SDP solver, Gaussian sampler, \
@@ -5442,6 +7659,15 @@ register_result "goemans-williamson-max2sat-cnf" where
     Cslib.Algorithms.Lean.MaxTwoSAT.goemansWilliamsonConstant_mul_countP_le_integral,
     Cslib.Algorithms.Lean.MaxTwoSAT.goemansWilliamsonConstant_mul_target_le_integral_of_mem
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Goemans and \
+    Williamson (1995) JACM 42(6) Section 7.2.1 pp. 1133-1135 (author PDF maxcut-jacm.pdf). \
+    Verified both CNF bridge theorems cleanly specialize Theorem 7.2.1.1 to \
+    Cslib.Logic.PL.CNF.countP and Cslib.Complexity.MaxTwoSAT without overclaiming an SDP solver. \
+    Pinned source: Goemans & Williamson JACM 42(6) pp. 1115-1145 via \
+    https://math.mit.edu/~goemans/PAPERS/maxcut-jacm.pdf (31 pp., SHA-256 \
+    2e6555ea84743d3a70e5a12fe80432c689dfc1519d08be84a8f59f20736371f)."
   scope := "Specialization of Goemans–Williamson MAX-2SAT random-hyperplane rounding to list \
     CNFs counted by Cslib.Logic.PL.CNF.countP and membership in Cslib.Complexity.MaxTwoSAT \
     under exact stdGaussian expectation; no polynomial-time SDP solver is included."
@@ -5459,6 +7685,15 @@ register_result "goemans-williamson-maxdicut" where
     goemansWilliamsonDicutConstant_mul_dicutValue_le_integral,
     goemansWilliamsonConstant_mul_sub_le_integral_of_isBalancedDigraph
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Goemans and \
+    Williamson (1995) JACM 42(6) Section 7.3 pp. 1138-1141 (author PDF maxcut-jacm.pdf). Verified \
+    all three theorems match (P''), the p. 1138 balanced-digraph alpha reduction, and Lemmas \
+    7.3.1-7.3.2 (stated p. 1139, proved pp. 1139-1141) with 0.79607 < beta < 0.79608; scope \
+    accurately excludes SDP solving and derandomization. Pinned source: Goemans & Williamson JACM \
+    42(6) pp. 1115-1145 via https://math.mit.edu/~goemans/PAPERS/maxcut-jacm.pdf (31 pp., SHA-256 \
+    2e6555ea84743d3a70e5a12fe80432c689dfc1519d08be84a8f59f20736371f)."
   scope := "Exact stdGaussian random-hyperplane rounding for triple SDP relaxations (P'') and \
     weighted directed multigraphs with nonnegative weights, achieving \
     Real.goemansWilliamsonDicutConstant (0.79607 < β < 0.79608), plus the balanced-digraph \
@@ -5497,6 +7732,13 @@ register_result "binary-linear-constraint-operator-solution-perfect" where
   theorems := [
     Cslib.PCP.LinearSystem.OperatorSolution.commutingWinProb_maxEntangledStrategy
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CleveMittal2014 arXiv:1209.2729v1 (SHA-256 909ca6bc, §2 printed p. 3; identical on §2 printed \
+    p. 3 of arXiv:1209.2729v3, SHA-256 8e407303). Verified LinearSystem, OperatorSolution, \
+    maxEntangledStrategy, commutingWinProb_maxEntangledStrategy, and commuting/joint-measurement \
+    helpers; all 6 points match and parity-BCS/forward-direction scope is stated accurately."
   scope := "Binary linear (parity) constraint systems over finite variable and equation types, \
     with an arbitrary question distribution on pairs of an equation and a variable (the source \
     asks a uniformly random equation and one of its variables). For every operator solution in \
@@ -5519,6 +7761,12 @@ register_result "quantum-value-adversary" where
     Cslib.Quantum.one_sub_two_mul_sqrt_mul_sqrt_le_two_mul_mul_sqrt_value,
     Cslib.Quantum.one_sub_two_mul_sqrt_mul_sqrt_le_two_mul_mul_sqrt_value_measureOut
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Ambainis2002 \
+    arXiv:quant-ph/0002066v1 (SHA-256 4a681579, §6.1 Theorem 6, pp. 9-10). Verified all 5 theorems \
+    in ValueAdversary.lean and ValueQuery/Core.lean; all 6 points match Theorem 6 with exact \
+    constant 2 and general unitary value-oracle alphabet."
   scope := "T-query quantum value-query algorithms over an arbitrary finite index type ι, \
     arbitrary input alphabet α, finite value register V, finite workspace W, and arbitrary \
     unitary oracle family step : α → (ℂ^V ≃ₗᵢ[ℂ] ℂ^V), with multi-outcome classical readout \
@@ -5543,6 +7791,12 @@ register_result "quantum-permutation-inversion" where
     Cslib.Quantum.permInversion_lower_bound,
     Cslib.Quantum.permInversion_measureOut_lower_bound
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Ambainis2002 \
+    arXiv:quant-ph/0002066v1 (SHA-256 4a681579, §6.2 Theorem 7, p. 11). Verified all 8 theorems in \
+    PermutationInversion.lean and ValueQuery/Core.lean; query model, error bounds, explicit \
+    constants, and boundary guards (2 <= |iota|) match Theorem 7 faithfully."
   scope := "T-query quantum value-query algorithms over a finite index type ι, finite value \
     register V, finite workspace W, and arbitrary unitary oracle family step : ι → (ℂ^V ≃ₗᵢ[ℂ] \
     ℂ^V), outputting π.symm target via a classical readout out with failure probability at most \
@@ -5562,6 +7816,12 @@ register_result "nayak-wu-counting" where
     Cslib.Quantum.one_sub_mul_approxCount_le,
     Cslib.Quantum.approxCount_lower_bound
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against NayakWu1999 \
+    arXiv:quant-ph/9804066v2 (SHA-256 4c7f5b6b, §1.2 Problem 4 p. 4, Theorem 1.11 p. 5, §2.2 p. \
+    11). Verified all 3 theorems in NayakWuConsequences.lean; all 6 points match Theorem 1.11 and \
+    fixed-T/adjacent-layer scope is clearly disclosed."
   scope := "Fixed-T-query bit-query quantum algorithm outputting a real estimate y with \
     |y - weight x| < Δ (failure probability at most ε, 2ε <= 1) on inputs of weight t and \
     adjacent weight layer(s) at distance d = ceil(2Δ) (weight x = t or weight x = t + d or \
@@ -5589,6 +7849,12 @@ register_result "nayak-wu-kth-smallest" where
     Cslib.Quantum.kthSmallest_index_lower_bound,
     Cslib.Quantum.kthSmallest_involution_index_lower_bound
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against NayakWu1999 \
+    arXiv:quant-ph/9804066v2 (SHA-256 4c7f5b6b, §1.2 Problem 2 and Theorem 1.5 p. 4, §2.2 p. 11). \
+    Verified all 3 theorems and 2 corollaries in KthSmallest.lean plus predicate definitions in \
+    Base.lean; all 6 points match Theorem 1.5 and deviations are clearly documented in scope."
   scope := "Value-returning T-query quantum algorithms over a finite index type and linearly \
     ordered alphabet for 1 <= k <= n, 1 <= Δ, 4Δ <= n (Theorem 1.5 of arXiv:quant-ph/9804066v2 \
     is value-returning). General-ε (2ε <= 1) value bounds use the relaxed predicate \
@@ -5619,6 +7885,12 @@ register_result "nayak-wu-median" where
     Cslib.Quantum.median_involution_lower_bound,
     Cslib.Quantum.median_index_lower_bound
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against NayakWu1999 \
+    arXiv:quant-ph/9804066v2 (SHA-256 4c7f5b6b, Abstract p. 1, §1.2 Problem 1 and Corollary 1.6 p. \
+    4, §2.2 p. 11). Verified all 5 theorems in NayakWuConsequences.lean and median predicate in \
+    Base.lean; all 6 points match Corollary 1.6 with explicit constants."
   scope := "T-query value-query quantum algorithm over a finite index type (1 <= n) and \
     linearly ordered alphabet outputting a δ-approximate median (0 < δ < 1) with failure \
     probability at most ε <= 1/2. Gives (1 - 2 sqrt(ε(1-ε))) min(1/δ, n) <= 24T, 432T at \
@@ -5630,8 +7902,9 @@ register_result "unique-games-perfect-completeness" where
   title := "Satisfiable unique games are in P"
   topic := "interactive proofs"
   sources := [
-    { paper := Khot2010, theorem := unverified,
-      locator := "Section 2.4, after Definition 2.4 (author copy, p. 6)" }
+    { paper := Khot2010,
+      theorem := "Unnumbered remarks after Definition 2.4 and after Conjecture 2.5",
+      locator := "Section 2.4, author copy UGCSurvey.pdf, p. 6" }
   ]
   theorems := [
     Cslib.Complexity.gapUniqueGames_one_mem_PromiseP,
@@ -5640,13 +7913,24 @@ register_result "unique-games-perfect-completeness" where
     Cslib.Complexity.isUniqueGame_mem_P,
     Cslib.Complexity.satisfiable_uniqueGame_mem_P
   ]
-  scope := "Native multi-tape PromiseP and P membership for each fixed finite alphabet Fin L \
-    under Graph.encoding (encPi (encFinEnum (Fin L))), the encoding of UniqueGamesConjecture. \
-    For 0 < L, label propagation over List.finRange L is certified by reading the final \
-    table directly without constructing ℕ → Fin L closures at runtime. For L = 0, Fin 0 is \
-    empty so every graph has unsatVal = 1 (satisfaction value 0), GapUniqueGames (Fin 0) 1 s \
-    has no yes-instances, and no graph is satisfiable. This fixes L rather than taking it \
-    as part of the input."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Khot2010 (CCC \
+    2010 survey author copy UGCSurvey.pdf, Section 2.4, unnumbered remarks after Definition 2.4 \
+    and after Conjecture 2.5, p. 6): faithful match for all five P and PromiseP theorems for fixed \
+    finite alphabet Fin L (distinguishing Khot's search remark after Definition 2.4 from the \
+    decision and gap-promise memberships certified here). Replaced theorem := unverified with \
+    verified theorem description. Pinned source: https://cs.nyu.edu/~khot/papers/UGCSurvey.pdf (37 \
+    pp., SHA-256 2e695a22cb6152d5b4a33143bb2897f930fe70c459ab73396dcb97133a6a2d6e)."
+  scope := "Native multi-tape PromiseP and P membership for each fixed finite alphabet Fin L under \
+    Graph.encoding (encPi (encFinEnum (Fin L))), the encoding of UniqueGamesConjecture. For 0 < L, \
+    label propagation over List.finRange L is certified by reading the final table directly \
+    without constructing ℕ → Fin L closures at runtime. For L = 0, Fin 0 is empty so every graph \
+    has unsatVal = 1 (satisfaction value 0), GapUniqueGames (Fin 0) 1 s has no yes-instances, and \
+    no graph is satisfiable. Khot2010's paragraph after Definition 2.4 describes finding a \
+    satisfying labeling (search), while the remark after Conjecture 2.5 (ε = 0) and the theorems \
+    here certify decision and gap-promise memberships. This fixes L rather than taking it as part \
+    of the input."
 
 register_result "gap-two-csp-boolean-promise-p" where
   title := "Boolean gapCSP is in polynomial time"
@@ -5681,6 +7965,14 @@ register_result "arora-barak-dyadic-prefix-recovery" where
       locator := "2007-01-08 public draft, printed p. 432 / PDF p. 448" }
   ]
   theorems := [Rat.recoverDyadicLogSq_eq_some, Rat.recoverDyadicLogSq_polyTime]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (2007-01-08 public draft book.pdf, Chapter 20 Exercise §11, printed p. 432 / PDF p. 448). \
+    Verified Rat.recoverDyadicLogSq_eq_some and Rat.recoverDyadicLogSq_polyTime match the coprime \
+    rational recovery guarantee and native multi-tape polynomial-time bound. Pinned source: \
+    https://theory.cs.princeton.edu/complexity/book.pdf (Arora and Barak, Computational \
+    Complexity: A Modern Approach, 2007-01-08 public draft, 489 pp., SHA-256 da0881782a35bde6)."
   scope := "Rounds upward after doubling the logarithm. For positive denominator bound N, \
     the precision is Nat.clog 2 (N ^ 2) fractional bits. The binary input encodes N and \
     the half-open dyadic cell index, including the integer part for improper fractions. \
@@ -5704,6 +7996,12 @@ register_result "bareiss-rational-elimination" where
     Cslib.LinearAlgebra.rationalElim_entry_bounds,
     Cslib.LinearAlgebra.ratSolve_entry_bounds
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements in BareissElimination.lean were inspected and show no internal defects, but \
+    Schrijver (1986) Sections 3.2-3.3 (pp. 29-35) is a paywalled textbook and could not be \
+    verified directly."
   scope := "Executable row-denominator-cleared fraction-free Bareiss–Jordan elimination over ℚ \
     built on Sylvester–Bareiss minor elimination over ℤ (RREF, exact rank, linearly independent \
     spanning row and kernel bases, canonical linear system solving, and Hadamard/factorial entry \
@@ -5729,6 +8027,12 @@ register_result "bareiss-rational-elimination-polytime" where
     Cslib.LinearAlgebra.ratKernelBasis_computableInPolyTime,
     Cslib.LinearAlgebra.ratSolve_computableInPolyTime
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    ComputableInPolyTime theorems and codecs in RationalElimination.lean were inspected and show \
+    no internal defects, but Schrijver (1986) Section 3.3 (pp. 32-35) is a paywalled textbook and \
+    could not be verified directly."
   scope := "Native Turing.MultiTapeTM.ComputableInPolyTime certificates for rationalElim, \
     ratRref, ratRank, ratRowBasis, ratKernelBasis, and ratSolve. Local adaptations: uses \
     row-denominator-cleared fraction-free Bareiss–Jordan integer updates and structured \
@@ -5742,15 +8046,24 @@ register_result "selected-entries-subset-convolution" where
   title := "Selected entries of ranked subset convolution by the trimmed fast zeta transform"
   topic := "algorithms"
   sources := [
-    { paper := ChanItakuraMaYu2026, theorem := "Theorem 2.2",
-      locator := "STOC submission 1421 (Nov. 3, 2026 manuscript), §2.1 Problem 2.1 & \
-        Theorem 2.2, p. 5; recurrences and word-RAM footnote 7, pp. 5–6" }
+    { paper := ChanItakuraMaYu2026,
+      theorem := "Problem 2.1 and Theorem 2.2",
+      locator := "arXiv:2610.42012v2 (14 Nov 2026), §2.1 Problem 2.1 & Theorem 2.2, p. 5; \
+        preprocessing/query recurrences and word-RAM footnote 7, pp. 5-6" }
   ]
   theorems := [
     Cslib.Algorithms.WordRAM.TrimmedYates.exec_solveFromTries_subsetConvolution,
     Cslib.Algorithms.WordRAM.TrimmedYates.computesListInTime_program,
     Cslib.Algorithms.WordRAM.TrimmedYates.executesList_program
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChanItakuraMaYu2026 (arXiv:2610.42012v2, 14 Nov 2026, SHA-256 d14474a8eee54851, §2.1 Problem \
+    2.1 & Theorem 2.2 p. 5, recurrences and word-RAM footnote 7 pp. 5-6; note the STOC submission \
+    1421 GitHub URL in references.bib now returns HTTP 404, while arXiv:2610.42012v2 matches all \
+    cited sections, pages, and footnote 7 verbatim). Verified all three Word-RAM theorems and \
+    opened Basic/Instance/CoveringProduct definitions."
   scope := "Standard unit-cost Word-RAM (Basis.standard) over signed integer weights at explicit \
     word width w, charging sparse input insertion, bounded-cardinality enumeration, depth-d \
     binary trie indexing, signed arithmetic, and halting. computesListInTime_program gives \
@@ -5784,6 +8097,11 @@ register_result "twosat-polytime" where
     Cslib.Complexity.TwoSAT.computableInPolyTime_solve,
     Cslib.Complexity.TwoSAT.computableInPolyTime_assignment
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: cited source \
+    AspvallPlassTarjan1979 (IPL 1979) is paywalled and could not be retrieved directly; Lean \
+    definitions and TwoSAT polynomial-time theorems show no internal defect."
   scope := "Multi-tape Turing-machine polynomial-time decision and satisfying-assignment \
     construction for Cslib.Complexity.TwoSAT under binary CNF encoding encCNF, using \
     occurrence-bounded implication-graph reachability without dense variable-index arrays."
@@ -5799,6 +8117,14 @@ register_result "hornsat-least-model" where
     Cslib.Complexity.HornSAT.isLeast_assignment,
     Cslib.Complexity.HornSAT.exists_multiple_models
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Primary \
+    source unavailable on Papadimitriou94 (Computational Complexity, Addison-Wesley, 1994): \
+    copyrighted print textbook could not be retrieved to verify exact section and page locators. \
+    Lean statements HornSAT.assignment_le_of_eval, HornSAT.isLeast_assignment, and \
+    HornSAT.exists_multiple_models and CNF.IsHorn were inspected directly with zero internal \
+    defects."
   scope := "Forward-chaining HornSAT.assignment computes the pointwise-least satisfying model \
     of every satisfiable Horn formula, together with an explicit Horn formula admitting \
     distinct satisfying assignments on its occurring variables."
@@ -5816,6 +8142,13 @@ register_result "sperner-2d-ppad-completeness" where
     Cslib.Complexity.Sperner2D_searchHard,
     Cslib.Complexity.Sperner2D_searchComplete
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: verified \
+    ChenDengTeng2009 arXiv:0704.1678v1 Sec. 4.1 Defs. 4.2, 4.4, and 4.5 (pp. 16-18, SHA-256 \
+    c9295aad), which cites ChenDeng2006 without proving 2D PPAD-completeness; primary source \
+    ChenDeng2006 (ICALP 2006 / TCS 2009 / ECCC TR06-037) could not be retrieved due to \
+    paywall/anti-bot gates. Lean Sperner2D theorems show no internal defect."
   scope := "Explicit polynomial-time search reduction EndOfLine ≤ Sperner2D compiling each \
     n-bit EndOfLine instance uniformly into a circuit on a 2^(n + 5) × 2^(n + 5) grid of 16 × 16 \
     routing, crossover and end-tile gadgets, combined with Sperner2D_mem_PPAD under encSperner2D. \
@@ -5827,7 +8160,11 @@ register_result "branching-vector-recurrence" where
   title := "Search-tree branching-vector recurrences and separated node-work bounds"
   topic := "exact exponential algorithms"
   sources := [
-    { paper := FominKratsch2010, theorem := unverified, locator := unverified }
+    { paper := FominKratsch2010,
+      theorem := "Theorem 2.1, Eq. (2.1)-(2.2), Table 2.1, and §2.2 prefix branching vector \
+        (1,...,q)",
+      locator := "Oct. 12, 2010 manuscript (BookEA.pdf), §2.1 printed pp. 14-18 / PDF pp. \
+        26-30; §2.2 printed pp. 20-21 / PDF pp. 32-33" }
   ]
   theorems := [
     Cslib.BranchingVector.BranchingRecurrence.le_mul_pow,
@@ -5836,6 +8173,15 @@ register_result "branching-vector-recurrence" where
     Cslib.BranchingVector.charSum_fibonacci,
     Cslib.BranchingVector.charSum_prefixSteps_le_one
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    FominKratsch2010 (Oct. 12, 2010 author manuscript BookEA.pdf, §2.1 Eq. (2.1)-(2.2), Theorem \
+    2.1, Table 2.1 on printed pp. 14-18 / PDF pp. 26-30, and §2.2 prefix vector on printed pp. \
+    20-21 / PDF pp. 32-33). Verified BranchingRecurrence, BranchingTree leaf and work bounds, \
+    golden-ratio root for [1,2], and 2 - (1/2)^k bound for [1, ..., k]; all quantifiers and scope \
+    notes match. Pinned source: https://fedorvf.github.io/BookEA/BookEA.pdf (Fomin and Kratsch, \
+    Exact Exponential Algorithms, Oct. 12, 2010 manuscript, 215 pp., SHA-256 5eebf5ecf2d78be8)."
   scope := "Positive integer decrease vectors steps = [a₁, …, a_b] with characteristic sum \
     charSum steps r = ∑ r ^ (-aᵢ) <= 1 (1 <= r): T n <= C * r ^ n for recurrences with \
     T n <= max C (sum of T (n - d) over d in steps with d <= n) at every n and C >= 0; \
@@ -5848,7 +8194,9 @@ register_result "cnf-prefix-branching" where
   title := "Disjoint clause-prefix SAT branching and model-count conservation"
   topic := "SAT algorithms"
   sources := [
-    { paper := FominKratsch2010, theorem := unverified, locator := unverified }
+    { paper := FominKratsch2010,
+      theorem := "Algorithm k-sat1 (Fig. 2.2) and prefix branching analysis",
+      locator := "Oct. 12, 2010 manuscript (BookEA.pdf), §2.2, printed pp. 19-21 / PDF pp. 31-33" }
   ]
   theorems := [
     Cslib.Logic.PL.CNF.not_partitionsModels_clauseCoverBranches_two,
@@ -5857,6 +8205,15 @@ register_result "cnf-prefix-branching" where
     Cslib.Logic.PL.CNF.leafCount_clausePrefixTree_le,
     Cslib.Logic.PL.CNF.leafCount_clausePrefixTree_two_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    FominKratsch2010 (Oct. 12, 2010 author manuscript BookEA.pdf, §2.2 Algorithm k-sat1 and Fig. \
+    2.2, printed pp. 19-21 / PDF pp. 31-33). Verified model-count conservation, satisfiability \
+    equivalence, naive-cover counterexample, and leaf bounds (2 - (1/2)^k)^n and ((1 + sqrt \
+    5)/2)^n; combinatorial scope and closed-form base match cleanly. Pinned source: \
+    https://fedorvf.github.io/BookEA/BookEA.pdf (Fomin and Kratsch, Exact Exponential Algorithms, \
+    Oct. 12, 2010 manuscript, 215 pp., SHA-256 5eebf5ecf2d78be8)."
   scope := "Separates covering (CoversModels) and model-partitioning (PartitionsModels) CNF \
     branching rules, refutes model partitioning for naive two-literal clause covers, and proves \
     that disjoint clause-prefix branching on width-<= k CNFs conserves exact modelCountOn across \
@@ -5877,6 +8234,15 @@ register_result "schoening-multitape" where
     Cslib.Complexity.Schoening.exists_decidesWithBoundedErrorInTime_KSAT,
     Cslib.Complexity.Schoening.exists_decidesWithBoundedErrorInTime_ThreeSAT
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Schoening1999 \
+    (FOCS 1999 scan via Wayback archive of Harvard CS223 copy, §2 The Algorithm, printed pp. \
+    410-411 / PDF pp. 1-2, visually inspected). Verified fair-coin MultiTapePTM theorems for KSAT \
+    and ThreeSAT match Schoening's one-sided error and (2(k-1)/k)^n time bound (4/3 for 3-SAT) \
+    with certified fair-coin modulo sampling. Pinned source: \
+    https://web.archive.org/web/2023id_/https://www.eecs.harvard.edu/~michaelm/CS223/\
+    schoning99.pdf (FOCS 1999 scan, pp. 410-414, 5 pp., SHA-256 21568bab72125a94)."
   scope := "Section 2 uses exact uniform literal choice and gives the exponential base up to \
     a polynomial factor. For each fixed width k ≥ 3 and confidence c : Nat, Lean supplies one \
     strict finite-control fair-coin MultiTapePTM on encCNF (CNF Nat), with n = φ.numVars and \
@@ -5894,20 +8260,34 @@ section
 open Cslib.Communication
 
 register_result "unique-disjointness-cover-lower-bound" where
-  title := "Kaibel–Weltge: (3/2)^n rectangle-cover lower bound for unique disjointness"
+  title := "Kaibel-Weltge: (3/2)^n rectangle-cover lower bound for unique disjointness"
   topic := "communication complexity"
   sources := [
-    { paper := KaibelWeltge2015, theorem := "Theorem 1",
-      locator := "Sections 2–3 (arXiv:1307.3543v6)" }
+    { paper := KaibelWeltge2015,
+      theorem := "Proof of Theorem 1 (combinatorial rectangle-covering bound) and Section 3 \
+        communication-complexity remark",
+      locator := "Section 2 p. 3 (proof of Theorem 1) and Section 3 p. 3 (arXiv:1307.3543v6)" }
   ]
   theorems := [
     Nondeterministic.three_pow_le_two_pow_mul_coverNumber_uniqueDisjointnessRel,
     Nondeterministic.three_div_two_pow_le_of_coverNumber_uniqueDisjointnessRel_le,
     Nondeterministic.clog_ceil_div_le_ecomplexity_uniqueDisjointnessRel
   ]
-  scope := "Exponential (3/2)^|alpha| lower bound on the 1-rectangle covering number and \
-    ceil(log2 ceil((3/2)^|alpha|)) bound on N^1 communication complexity of uniqueDisjointnessRel \
-    over subsets of a finite type alpha, via card_le_two_pow_of_isValidDisjointSet."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    KaibelWeltge2015 (arXiv:1307.3543v6, Section 2 p. 3 proof of Theorem 1 and Section 3 p. 3 \
+    communication-complexity remark): faithful match for all three theorems proving the \
+    (3/2)^|alpha| rectangle-covering and N^1 communication lower bounds. Narrowed source theorem \
+    from bare Theorem 1 (which states the CORR(n) extension-complexity bound) to the combinatorial \
+    covering bound inside the proof of Theorem 1 and the Section 3 remark. Pinned source: \
+    https://arxiv.org/pdf/1307.3543v6.pdf (SHA-256 \
+    9a2a1c174f5b80693c17aff9b8c2329010310fcd49e628967d410b357e45efc8)."
+  scope := "Exponential (3/2)^|alpha| lower bound on the 1-rectangle covering number and ceil(log2 \
+    ceil((3/2)^|alpha|)) bound on N^1 communication complexity of uniqueDisjointnessRel over \
+    subsets of a finite type alpha, via card_le_two_pow_of_isValidDisjointSet. The polytope \
+    extension-complexity conclusion xc(CORR(n)) >= 1.5^n of KaibelWeltge2015 Theorem 1 is not part \
+    of this entry."
 
 end
 
@@ -5924,6 +8304,13 @@ register_result "correlation-polytope-extension-complexity" where
     three_pow_le_two_pow_mul_extensionComplexity_corrPolytope,
     HasExtendedFormulation.three_div_two_pow_le_of_corrPolytope
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Kaibel and \
+    Weltge arXiv:1307.3543v6 (SHA-256 9a2a1c17) Section 2 Lemmas 1-2 (pp. 2-3) and Theorem 1 (p. \
+    3), and FMPTW2015 arXiv:1111.0837v4 (SHA-256 0f887f80) Section 3.2 Lemma 6 and Theorem 7 (p. \
+    10). Verified both theorems match Theorem 1 over linearly ordered fields with the proper \
+    [Nonempty alpha] boundary condition."
   scope := "Over any linearly ordered field K and nonempty finite index type alpha, \
     extensionComplexity (corrPolytope K alpha) satisfies 3^|alpha| <= 2^|alpha| * xc and \
     (3/2 : F)^|alpha| <= r for every extended formulation with r inequalities, via the valid \
@@ -5944,6 +8331,13 @@ register_result "cut-polytope-extension-complexity" where
     three_pow_le_two_pow_mul_extensionComplexity_cutPolytope,
     HasExtendedFormulation.three_div_two_pow_le_of_cutPolytope
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Unavailable \
+    solely on cited source DeSimone1990 (Discrete Math. 79(1):71-75, ScienceDirect HTTP 403). All \
+    three Lean theorems match FMPTW2015 arXiv:1111.0837v4 (SHA-256 0f887f80) Section 3.2 Theorems \
+    5 and 7 (p. 10) and KaibelWeltge2015 arXiv:1307.3543v6 (SHA-256 9a2a1c17) Section 2 Theorem 1 \
+    (p. 3)."
   scope := "Linear isomorphism between cutPolytope K (Option alpha) and corrPolytope K alpha, \
     yielding (3/2 : F)^(|V| - 1) <= r for every extended formulation of cutPolytope K V with \
     r inequalities over any finite vertex type V with |V| >= 2."
@@ -5962,6 +8356,13 @@ register_result "stable-set-polytope-extension-complexity" where
     three_pow_le_two_pow_mul_extensionComplexity_stabPolytope,
     HasExtendedFormulation.three_div_two_pow_le_of_stabPolytope
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against FMPTW2015 \
+    arXiv:1111.0837v4 (SHA-256 0f887f80) Section 3.3 Lemma 8 (p. 11), Lemma 9 (p. 11), and Theorem \
+    10 (p. 12), and KaibelWeltge2015 arXiv:1307.3543v6 (SHA-256 9a2a1c17) Section 2 Theorem 1 (p. \
+    3). Verified all three theorems match the 2p^2-vertex gadget construction, isolated-vertex \
+    padding, and (3/2)^floor(sqrt(m/2)) lower bound."
   scope := "For every m >= 2, the explicit m-vertex graph stabHardGraph m (built from the \
     2 p^2-vertex gadget graph corrGadgetGraph p with p = Nat.sqrt (m / 2) and isolated padding) \
     satisfies (3/2 : F)^Nat.sqrt (m / 2) <= r for any extended formulation of \
@@ -5982,6 +8383,13 @@ register_result "tsp-polytope-extension-complexity" where
     three_pow_le_two_pow_mul_extensionComplexity_tspPolytope,
     HasExtendedFormulation.three_div_two_pow_le_of_tspPolytope
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against FMPTW2015 \
+    arXiv:1111.0837v4 (SHA-256 0f887f80) Section 3.4 Lemma 11 (pp. 12-14) and Theorem 12 (p. 14), \
+    and KaibelWeltge2015 arXiv:1307.3543v6 (SHA-256 9a2a1c17) Section 2 Theorem 1 (p. 3). Verified \
+    all four theorems match the O(p^2) face-projection reduction and establish the explicit \
+    (3/2)^floor(sqrt(|V|/69)) lower bound for |V| >= 69."
   scope := "Via the 3-SAT correlation digraph corrDigraphAdj (at most 23 p^2 vertices) and the \
     padded directed-to-undirected 3-split, corrPolytope K (Fin p) projects linearly from a face \
     of tspPolytope K V whenever |V| >= 69 with p = Nat.sqrt (|V| / 69), giving (3/2 : F)^p <= r \
@@ -5999,6 +8407,12 @@ register_result "sturm-real-root-counting" where
     Polynomial.sturmVariations_sub_eq_card_roots_Ioo,
     Polynomial.sturmVariations_sub_eq_card_roots_Icc
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements in Sturm.lean:86,:476,:492,:499, and:509 are internally clean and non-vacuous, but \
+    BasuPollackRoy2006 (Springer 2nd ed. paywalled; CNRS/Rennes/Purdue online edition URLs \
+    returned 502/timeout/404) could not be retrieved directly."
   scope := "Exact real-root counting on (a, b], (a, b), and [a, b] via Sturm sign variations of \
     sturmSeq p (derivative p) for separable (equivalently squarefree) p : ℝ[X], together with \
     field-homomorphism invariance of sturmSeq. Proved over ℝ via local constancy of \
@@ -6018,6 +8432,14 @@ register_result "mahler-mignotte-root-separation" where
     Polynomial.mignotte_sep_sqNorm_real,
     Polynomial.mignotte_sep_sqNorm_rat
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked (partially \
+    verified): Mahler1964 (EMS Press Mahler Selecta open PDF, SHA-256 3f4cd19fbba2200b, Theorem 2 \
+    pp. 261-262) directly verifies mignotte_sep_mahler_complex (3 <= ||alpha - beta||^2 * d^(d+2) \
+    * M(p)^(2(d-1))), and Lean statements show no internal defects. Blocked because Mahler1964 \
+    uses only M(f) and l^1 norm L(f), whereas the l^2 coeffSqNorm theorems (mignotte_sep_sqNorm_*) \
+    cite paywalled Mignotte1982 (pp. 259-263) and unavailable BasuPollackRoy2006."
   scope := "Mahler–Mignotte root-separation lower bounds \
     3 <= |α - β| ^ 2 * (d ^ (d + 2) * coeffSqNorm p ^ (d - 1)) for distinct roots of \
     separable integer and cleared-denominator rational polynomials of degree d >= 2, combining \
@@ -6028,11 +8450,8 @@ register_result "mahler-mignotte-root-separation" where
 register_result "yap-collapse" where
   title := "Yap's theorem: coNP in NP/poly collapses the polynomial hierarchy to Σ₃"
   topic := "structural complexity"
-  sources := [
-    { paper := Yap1983, theorem := unverified, locator := unverified },
-    { paper := BodlaenderJansenKratsch2014, theorem := "Theorem 2",
-      locator := "p. 6 (arXiv v1)" }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.Complexity.SigmaP_two_subset_NPPoly_of_coNP_subset_NPPoly,
     Cslib.Complexity.PiP_three_eq_SigmaP_three_of_coNP_subset_NPPoly,
@@ -6041,12 +8460,25 @@ register_result "yap-collapse" where
     Cslib.Complexity.PH_eq_SigmaP_three_of_coNP_encBits_subset_NPPoly,
     Cslib.Complexity.PH_eq_SigmaP_three_inter_PiP_three_of_coNP_subset_NPPoly
   ]
-  scope := "Conditional collapse for arbitrary injective instance encodings. NPPoly uses a \
-    polynomially bounded bit-string advice function of the encoded input length read by a \
-    native polynomial-time NP verifier; PH uses polynomial-time alternating verifiers with \
-    exact polynomial block lengths. Under coNP ⊆ NP/poly (equivalently NP ⊆ coNP/poly, \
-    coNP encBits ⊆ NPPoly encBits, or UNSAT ∈ NPPoly encCNF via Cook–Levin and the CNF \
-    decoder), Σ₂ ⊆ NP/poly, Π₃ = Σ₃, and PH = Σ₃ = Σ₃ ∩ Π₃. General level-k advice collapses \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BodlaenderJansenKratsch2014 (arXiv:1206.5941v1, Section 1 p. 2 and Section 2.2 Theorem 2 p. \
+    6): all six Lean theorems in Classes/PH/Yap.lean are verified sound in the native multitape \
+    advice and alternating-verifier model, but BodlaenderJansenKratsch2014 Theorem 2 is \
+    Fortnow-Santhanam's weak OR-distillation theorem (Yap's collapse is only mentioned in passing \
+    on p. 2 citing Yap 1983), and Yap1983 (TCS 26(3):287-300, DOI 10.1016/0304-3975(83)90020-8) is \
+    paywalled and unavailable. Removed both from sources and reclassified as original := true with \
+    sources := [], retaining historical credit to Yap (1983) in scope. Pinned source: \
+    https://arxiv.org/pdf/1206.5941v1.pdf (29 pp., SHA-256 \
+    4fe6cfd3ab06d3d40b6f318451343655d68a895373dcd8efbb99bfc1aececf97)."
+  scope := "Independent native-model formulation of Yap's collapse theorem (historical credit: Yap \
+    1983, TCS 26(3):287-300, paywalled/not directly inspected). Conditional collapse for arbitrary \
+    injective instance encodings. NPPoly uses a polynomially bounded bit-string advice function of \
+    the encoded input length read by a native polynomial-time NP verifier; PH uses polynomial-time \
+    alternating verifiers with exact polynomial block lengths. Under coNP ⊆ NP/poly (equivalently \
+    NP ⊆ coNP/poly, coNP encBits ⊆ NPPoly encBits, or UNSAT ∈ NPPoly encCNF via Cook-Levin and the \
+    CNF decoder), Σ₂ ⊆ NP/poly, Π₃ = Σ₃, and PH = Σ₃ = Σ₃ ∩ Π₃. General level-k advice collapses \
     from Σ_k ⊆ Π_k/poly are not part of this entry."
 register_result "randomized-marking-paging" where
   title := "2 H_k-competitiveness of the randomized marking paging algorithm"
@@ -6064,6 +8496,13 @@ register_result "randomized-marking-paging" where
     Cslib.DataStructure.Paging.markingStrategy_isCompetitive,
     Cslib.DataStructure.Paging.markingStrategy_expectedCost_toReal_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Fiat et al. \
+    arXiv:cs/0205038v1 (SHA-256 10741349), Section 3, Theorem 1 (printed pp. 3-5, PDF pp. 4-6). \
+    Verified all six theorems establish exact 2 H_k-competitiveness with additive constant 0 \
+    against oblivious adversaries in Online.BehavioralStrategy; local generalizations (arbitrary \
+    page type, |s0| <= k warmup, demand-paging reduction) are documented in scope."
   scope := "Proves that the randomized marking algorithm (markingStrategy k hk) in the \
     behavioural online strategy model (Online.BehavioralStrategy) is 2 H_k-competitive with \
     additive constant 0 against an oblivious adversary from any admissible initial cache \
@@ -6098,6 +8537,13 @@ register_result "quantum-weighted-adversaries" where
     Cslib.Quantum.WeightScheme.ofUnweighted_loadFst_le,
     Cslib.Quantum.WeightScheme.ofUnweighted_loadSnd_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Ambainis2006 \
+    arXiv:quant-ph/0305028v4 (SHA-256 3809621c, §3.3 p. 6 and §4.1 Lemma 1 pp. 7-8) and Zhang2005 \
+    arXiv:quant-ph/0311060v2 (SHA-256 2d4e11f7, §1 Theorem 3 p. 2, §2 Theorem 5 p. 5, §4 Theorem \
+    11 pp. 10-11). Verified all 12 theorems in WeightedAdversary.lean; all 6 points match with \
+    exact constant 2 and general value-oracle lifting."
   scope := "Fixed-T-query quantum value-query algorithms (runValue) over an arbitrary finite index \
     type ι, arbitrary input alphabet α, finite value register V, finite workspace W, and \
     arbitrary unitary oracle family step : α → (ℂ^V ≃ₗᵢ[ℂ] ℂ^V), with multi-outcome classical \
@@ -6114,9 +8560,15 @@ register_result "quantum-general-adversaries" where
   title := "Spectral and negative-weight quantum adversary lower bounds (ADV and ADV±)"
   topic := "quantum complexity"
   sources := [
-    { paper := BarnumSaksSzegedy2003, theorem := unverified, locator := unverified },
-    { paper := HoyerLeeSpalek2007, theorem := "Theorem 1 and Theorem 2",
-      locator := "Section 1.1 (arXiv:quant-ph/0611054v2)" }
+    { paper := BarnumSaksSzegedy2003, theorem := "Theorem 4 (spectral adversary eigenvalue bound)",
+      locator := "LANL preprint LA-UR-01-6417 (OSTI 975874, May 23, 2002), Section 8.1, printed p. \
+        12 (PDF p. 13); norm-quotient form restated as Theorem 1 in HoyerLeeSpalek2007 Section 1.1 \
+        p. 3" },
+    { paper := HoyerLeeSpalek2007,
+      theorem := "Definition 1, Theorem 1, Definition 2, and Theorem 2 (with property-testing \
+        barrier)",
+      locator := "arXiv:quant-ph/0611054v2, Section 1.1 p. 3, Section 3 pp. 6-8, Section 1 p. 2, \
+        and Section 7.2 p. 25" }
   ]
   theorems := [
     Cslib.Quantum.one_sub_mul_opNorm_le_spectral,
@@ -6143,34 +8595,63 @@ register_result "quantum-general-adversaries" where
     Cslib.Quantum.spectralAdversaryRel_le_generalAdversaryRel,
     Cslib.Quantum.spectralAdversary_le_generalAdversary
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HoyerLeeSpalek2007 (arXiv:quant-ph/0611054v2, Section 1 p. 2, Section 1.1 Defs. 1-2 and Thms. \
+    1-2 p. 3, Section 3 pp. 6-8, Section 7.2 p. 25) and BarnumSaksSzegedy2003 (open-access LANL \
+    preprint LA-UR-01-6417, OSTI 975874, May 23, 2002, Section 8.1 Theorem 4, printed p. 12 / PDF \
+    p. 13; IEEE CCC 2003 proceedings DOI 10.1109/CCC.2003.1214419 paywalled): faithful match \
+    across all 11 primary theorems and 10 corollaries. Populated verified BarnumSaksSzegedy2003 \
+    preprint locator, noted real-symmetric vs complex-Hermitian ADV+- matrices in scope, and noted \
+    HLS07 Section 1 p. 2 alongside Section 7.2 p. 25 for the property-testing barrier \
+    (SpectralAdversary.lean:495 docstring cites Section 7.2). Pinned sources: \
+    https://arxiv.org/pdf/quant-ph/0611054v2.pdf (30 pp., SHA-256 \
+    8c705081dc3243baa1c83a64ed92870c7cd42fa91dd872c469621158af2c37bb); \
+    https://www.osti.gov/servlets/purl/975874 (16 pp., SHA-256 \
+    fb86f41e19412d972d4a4c31b65d0ea9d68d7df86a7cf4f08c5c9fdc5883d3d1)."
   scope := "T-query quantum value-query algorithms (runValue) over an arbitrary finite index type \
     ι, arbitrary finite input alphabet α, finite value register V, finite workspace W, and \
     arbitrary unitary oracle family step : α → (ℂ^V ≃ₗᵢ[ℂ] ℂ^V), together with their bit-query \
     phase-oracle (run, via phaseStep) specializations. Covers total, promise, and relational \
     problems (P, R) (IsRelAdversaryMatrix, spectralAdversaryRel, generalAdversaryRel) as well as \
     partial functions (P, f) over arbitrary output types β (using valid acceptance sets S_acc x \
-    with readout out or pairwise disjoint measurement regions S_out b). Covers Barnum–Saks–Szegedy \
-    spectral adversary ADV (norm quotient over nonnegative symmetric Γ, cited via HLS07 §1.1 since \
-    CCC'03 was not directly inspected), Høyer–Lee–Špalek negative-weight adversary ADV± (lifted to \
-    arbitrary unitary value oracles and relations with exact constant 2: \
-    (1 - 2√(ε(1-ε)) - ε) ADV± ≤ 2T and exact Boolean (1 - 2√(ε(1-ε))) ADV± ≤ 2T), the hierarchy \
-    λ(f) ≤ ADV(f) ≤ ADV±(f) and Alb₃ ≤ ADV(P, R) ≤ ADV±(P, R), and the Hamming-distance barrier \
-    ADV(P, R) ≤ |ι| / k. General composition theorems are not formalized here."
+    with readout out or pairwise disjoint measurement regions S_out b). Covers Barnum-Saks-Szegedy \
+    spectral adversary ADV (norm quotient over nonnegative symmetric Γ, verified against LANL \
+    preprint LA-UR-01-6417 Section 8.1 Theorem 4 p. 12 and restated in HLS07 Section 1.1 Theorem 1 \
+    p. 3; IEEE CCC 2003 proceedings paywalled), Høyer-Lee-Špalek negative-weight adversary ADV± \
+    (lifted to arbitrary unitary value oracles and relations with exact constant 2: (1 - \
+    2√(ε(1-ε)) - ε) ADV± ≤ 2T and exact Boolean (1 - 2√(ε(1-ε))) ADV± ≤ 2T; generalAdversary and \
+    generalAdversaryRel maximize over real symmetric matrices rather than complex Hermitian \
+    matrices as in HLS07 Definition 2, equal by SDP duality which is not formalized here), the \
+    hierarchy λ(f) ≤ ADV(f) ≤ ADV±(f) and Alb₃ ≤ ADV(P, R) ≤ ADV±(P, R), and the Hamming-distance \
+    / property-testing barrier ADV(P, R) ≤ |ι| / k (HLS07 Section 1 p. 2 and Section 7.2 p. 25). \
+    General composition theorems are not formalized here."
 
 register_result "fujisaki-okamoto-bot-ind-cca" where
   title := "ROM IND-CCA security of the word-level explicit-rejection FO^⊥ KEM from IND-CPA of the \
     PKE family"
   topic := "cryptography"
   sources := [
-    { paper := HofheinzHoevelmannsKiltz2017, theorem := "Theorems 3.2 and 3.3",
-      locator := "§3.1 (Theorem 3.2, p. 12), §3.2.1 (Theorem 3.3, p. 14), §3.3 (p. 21; Fig. 18, \
-        the FO^⊥ row of the bounds table and \"Concrete parameters\", p. 22), the §1.1.2 table \
-        (p. 6) and the query-count convention of §2.1 (p. 9) (IACR ePrint 2017/604, version of \
-        2 November 2021)" }
+    { paper := HofheinzHoevelmannsKiltz2017,
+      theorem := "Theorems 3.2 and 3.3",
+      locator := "Sept 26, 2017 full version (HofheinzHK17.pdf): Sec. 1.1.2 table p. 6, Sec. \
+        2.1 pp. 7-9, Sec. 3.1 Theorem 3.2 p. 12, Sec. 3.2.1 Theorem 3.3 p. 14, Sec. 3.3 Fig. 18 \
+        & bounds table p. 21, Concrete parameters p. 22" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.INDCPA.romINDCCABot
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Hofheinz-Hovelmanns-Kiltz (HofheinzHK17.pdf, Sept 26 2017 full version, Sections 1.1.2, 2.1, \
+    3.1 Theorem 3.2 p. 12, 3.2.1 Theorem 3.3 p. 14, 3.3 Fig. 18 and bounds table p. 21, Concrete \
+    parameters p. 22; ePrint 2017/604 Nov 2021 revision Cloudflare-gated): \
+    WordPKE.INDCPA.romINDCCABot and opened definitions match across all 6 points with all \
+    asymptotic/encoding deviations documented in scope. Pinned source: \
+    https://people.inf.ethz.ch/dhofheinz/pdf/conf/tcc/HofheinzHK17.pdf (Sept 26, 2017 full \
+    version, 35 pp., SHA-256 33412e6927c2)."
   scope := "Asymptotic, random oracle model; explicit-rejection FO^⊥ = U^⊥ ∘ T (HHK17 §3.3, \
     Fig. 18). Let P be a word-level PKE family (at parameter n: messages of length msgLen n, \
     uniform coins of length coinLen n, ciphertext space the words of length at most ctLen n) \
@@ -6205,14 +8686,25 @@ register_result "fujisaki-okamoto-notbot-word-rom-ind-cca" where
   title := "ROM IND-CCA security of the word-level FO-notbot KEM from IND-CPA of the PKE family"
   topic := "cryptography"
   sources := [
-    { paper := HofheinzHoevelmannsKiltz2017, theorem := "Theorems 3.2 and 3.4",
-      locator := "§3.1 (Theorem 3.2, p. 12; remark closing its proof, p. 13), §3.2.2 \
-        (Theorem 3.4, p. 16), §1.1.2 table (p. 6) and KEM-notbot row of the §3.3 bounds table \
-        (p. 22) (IACR ePrint 2017/604, version of 2 November 2021)" }
+    { paper := HofheinzHoevelmannsKiltz2017,
+      theorem := "Theorems 3.2 and 3.4",
+      locator := "Sept 26, 2017 full version (HofheinzHK17.pdf): Sec. 1.1.2 table p. 6, Sec. \
+        3.1 Theorem 3.2 p. 12 & closing remark p. 13, Sec. 3.2.2 Fig. 12 & Theorem 3.4 p. 16, \
+        Sec. 3.3 Fig. 18 & KEM-notbot row p. 21" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.FujisakiOkamoto.WordPKE.INDCPA.romINDCCA
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Hofheinz-Hovelmanns-Kiltz (HofheinzHK17.pdf, Sept 26 2017 full version, Section 1.1.2 table p. \
+    6, Section 3.1 Theorem 3.2 p. 12 and remark p. 13, Section 3.2.2 Fig. 12 and Theorem 3.4 p. \
+    16, Section 3.3 KEM-notbot row p. 21; ePrint 2017/604 Nov 2021 rev Cloudflare-gated): \
+    WordPKE.INDCPA.romINDCCA matches across all 6 points with no gamma-spreadness assumption, \
+    matching the source. Pinned source: \
+    https://people.inf.ethz.ch/dhofheinz/pdf/conf/tcc/HofheinzHK17.pdf (Sept 26, 2017 full \
+    version, 35 pp., SHA-256 33412e6927c2)."
   scope := "Asymptotic, random oracle model; implicit-rejection FO-notbot = U-notbot ∘ T only. \
     Let P be a word-level PKE family (at parameter n: messages of length msgLen n, uniform coins \
     of length coinLen n, ciphertext space the words of length at most ctLen n) that is \
@@ -6241,9 +8733,11 @@ register_result "cgks-pir-coalition-lower-bound" where
     communication lower bound"
   topic := "cryptography"
   sources := [
-    { paper := ChorGoldreichKushilevitzSudan1998, theorem := unverified,
-      locator := "Sections 2.2, 2.4 and 5.1 (pp. 4–6 and 14 of the April 21, 1998 journal \
-        version)" }
+    { paper := ChorGoldreichKushilevitzSudan1998,
+      theorem := "t-privacy definition (Section 2.2) and full-coalition communication lower bound \
+        (generalizing Section 5.1)",
+      locator := "April 21, 1998 journal preprint, Sections 2.2, 2.4, and 5.1 (printed pp. 4-6 \
+        and 14, PDF pp. 5-7 and 15)" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.PIR.IndexedScheme.isTPrivate_one_iff,
@@ -6252,6 +8746,12 @@ register_result "cgks-pir-coalition-lower-bound" where
     Cslib.Crypto.Protocols.PIR.IndexedScheme.card_le_communication_of_card_le,
     Cslib.Crypto.Protocols.PIR.HasTPrivateScheme.card_le_of_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CGKS1998 \
+    (https://people.csail.mit.edu/madhu/papers/1995/pir-journ.pdf, April 21, 1998 preprint, 18 \
+    pp., SHA-256 015026d53959): verified all 5 theorems in PIR/Collusion.lean against Sections \
+    2.2, 2.4, and 5.1 (printed pp. 4-6 and 14, PDF pp. 5-7 and 15)."
   scope := "One-round information-theoretic PIR over arbitrary payload types β (defaulting to \
     Bool) with perfect correctness and perfect t-privacy against coalitions of at most t servers \
     (equivalent at t = 1 to single-server IsPrivate and for every t to t-tuple query \
@@ -6265,10 +8765,13 @@ register_result "cgks-pir-shamir" where
     t-private PIR schemes"
   topic := "cryptography"
   sources := [
-    { paper := ChorGoldreichKushilevitzSudan1998, theorem := unverified,
-      locator := "Sections 1.1, 2.2, 2.4 and 3.4 (pp. 1–2, 4–6 and 11 of the April 21, 1998 \
-        journal version)" },
-    { paper := Shamir1979, theorem := unverified, locator := "whole paper" }
+    { paper := ChorGoldreichKushilevitzSudan1998,
+      theorem := "Polynomial-interpolation t-private PIR remark (Sections 1.1, 2.2, 2.4, and 3.4)",
+      locator := "April 21, 1998 journal preprint, Sections 1.1, 2.2, 2.4, and 3.4 (printed pp. \
+        1-2, 4-6, and 11; PDF pp. 2-3, 5-7, and 12)" },
+    { paper := Shamir1979,
+      theorem := "Polynomial interpolation (k, n) threshold secret sharing (Section 2)",
+      locator := "Communications of the ACM 22(11), Nov. 1979, pp. 612-613 (Section 2 on p. 613)" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.PIR.isCorrect_shamir,
@@ -6283,6 +8786,14 @@ register_result "cgks-pir-shamir" where
     Cslib.Crypto.Protocols.PIR.hasTPrivateScheme_prime_of_le_pow,
     Cslib.Crypto.Protocols.PIR.hasTPrivateScheme_prime_rows_of_le_pow
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CGKS1998 \
+    (https://people.csail.mit.edu/madhu/papers/1995/pir-journ.pdf, April 21, 1998 preprint, 18 \
+    pp., SHA-256 015026d53959, Sections 1.1, 2.2, 2.4, and 3.4, printed pp. 1-2, 4-6, 11) and \
+    Shamir1979 (https://web.mit.edu/6.857/OldStuff/Fall03/ref/Shamir-HowToShareASecret.pdf, CACM \
+    22(11), pp. 612-613, SHA-256 d26af0bacb93): verified all 11 theorems in PIR/Shamir.lean; scope \
+    transparently notes the finite-field adaptation retaining ceil(log2 |F|)."
   scope := "Because CGKS §1.1 (pp. 1–2) omits the polynomial construction details, PIR.Shamir \
     gives an explicit finite-field adaptation over Shamir.Params F S (|F| > |S|, instantiated \
     over ZMod p for primes p > k): linear Shamir PIR with matrix balancing gives \
@@ -6324,6 +8835,14 @@ register_result "cgks-pir-block-retrieval" where
     Cslib.Crypto.Protocols.PIR.hasBlockScheme_four_of_le_sq,
     Cslib.Crypto.Protocols.PIR.hasBlockScheme_four_of_le_half_sq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CGKS1998 \
+    (https://people.csail.mit.edu/madhu/papers/1995/pir-journ.pdf, April 21, 1998 preprint, 18 \
+    pp., SHA-256 015026d53959): verified all 15 theorems in PIR/Block.lean against Section 4 \
+    Propositions 4-5 and Corollaries 6-8 (printed pp. 11-13, PDF pp. 12-14) and Section 5.1 \
+    (printed p. 14). Scope accurately states omitted Section 2.4 runtime and the integer subcube \
+    condition 2*m <= l for Corollary 8."
   scope := "One-round private retrieval of ℓ-bit blocks (Scheme ι S R Q A (κ → Bool)) from n \
     blocks with fixed-length binary encoding communication |S| * (⌈log₂ |Q|⌉ + ⌈log₂ |A|⌉) \
     (machine runtime in CGKS §2.4 is not modeled). Single-server (and full-coalition |S| ≤ t) \
@@ -6356,6 +8875,13 @@ register_result "cgks-pir-indexed-schemes" where
     Cslib.Crypto.Protocols.PIR.indexedCommunication_const,
     Cslib.Crypto.Protocols.PIR.hasIndexedScheme_one_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CGKS1998 \
+    (https://people.csail.mit.edu/madhu/papers/1995/pir-journ.pdf, April 21, 1998 preprint, 18 \
+    pp., SHA-256 015026d53959): verified all 2 theorems and 2 corollaries in PIR/Collusion.lean \
+    and PIR/SingleServer.lean against Definition 1 and Sections 2.1, 2.2, 3.3 Footnote 1, and 5.1 \
+    (printed pp. 4-5, 9, 14)."
   scope := "One-round PIR schemes with server-indexed query and answer alphabets Q, A : S → Type \
     and per-server fixed-length binary encoding cost ∑ s, (⌈log₂ |Q s|⌉ + ⌈log₂ |A s|⌉) \
     (execution-dependent variable-length codes within a single server and §2.4 machine runtime \
@@ -6388,6 +8914,13 @@ register_result "cgks-pir-general-covering" where
     Cslib.Crypto.Protocols.PIR.hasScheme_of_hammingDist_two,
     Cslib.Crypto.Protocols.PIR.hasScheme_two_radius_two_of_le_pow_five
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CGKS1998 \
+    (https://people.csail.mit.edu/madhu/papers/1995/pir-journ.pdf, April 21, 1998 preprint, 18 \
+    pp., SHA-256 015026d53959): verified all 12 theorems in PIR/GeneralCover.lean against Section \
+    3.3 Theorem 1, Footnote 1 (printed p. 9, PDF p. 10), Figure 1 (d = 5, k = 7), and the radius-2 \
+    covering remark (printed p. 10, PDF p. 11)."
   scope := "Removes the balancedness hypothesis k * (m + 1) = 2^d from CGKS §3.3 Theorem 1 via \
     PIR.IndexedScheme: any injective radius-1 covering code c : S → D → Bool on nonempty D \
     (0 < |D|, made explicit because d - 1 truncates at d = 0 in ℕ and duplicate codewords would \
@@ -6406,8 +8939,10 @@ register_result "cgks-pir-interactive-lower-bound" where
   topic := "cryptography"
   sources := [
     { paper := ChorGoldreichKushilevitzSudan1998,
-      theorem := unverified,
-      locator := "Sections 4 and 5.1 (pp. 11–14 of the April 21, 1998 journal version)" }
+      theorem := "Interactive single-server communication lower bound (for single-bit and l-bit \
+        blocks)",
+      locator := "April 21, 1998 journal preprint, Sections 4 and 5.1 (printed pp. 11-14, PDF \
+        pp. 12-15)" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.PIR.InteractiveScheme.injective_leaf,
@@ -6418,6 +8953,12 @@ register_result "cgks-pir-interactive-lower-bound" where
     Cslib.Crypto.Protocols.PIR.InteractiveScheme.exists_iff,
     Cslib.Crypto.Protocols.PIR.InteractiveScheme.exists_block_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CGKS1998 \
+    (https://people.csail.mit.edu/madhu/papers/1995/pir-journ.pdf, April 21, 1998 preprint, 18 \
+    pp., SHA-256 015026d53959): verified all 7 theorems in PIR/Interactive.lean against Sections 4 \
+    and 5.1 (printed pp. 11-14, PDF pp. 12-15)."
   scope := "Arbitrary-round deterministic protocol trees (Communication.Protocol) with \
     independent ProbComp userCoins i and serverCoins over general payload β (defaulting to Bool). \
     Replaces CGKS §5.1's deterministic-output step with Protocol.leaf_eq_iff (rectangle \
@@ -6430,9 +8971,10 @@ register_result "cgks-pir-multi-interactive-lower-bound" where
   topic := "cryptography"
   sources := [
     { paper := ChorGoldreichKushilevitzSudan1998,
-      theorem := unverified,
-      locator := "Sections 2.1, 2.2, 4, and 5.1 (pp. 4–5, 11–14 of the April 21, 1998 journal \
-        version)" }
+      theorem := "Interactive multi-server full-coalition lower bound (combining Sections \
+        2.1-2.2, 4, and 5.1)",
+      locator := "April 21, 1998 journal preprint, Sections 2.1, 2.2, 4, and 5.1 (printed pp. \
+        4-5 and 11-14, PDF pp. 5-6 and 12-15)" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.PIR.MultiRoundTree.depth_compile,
@@ -6441,6 +8983,12 @@ register_result "cgks-pir-multi-interactive-lower-bound" where
     Cslib.Crypto.Protocols.PIR.MultiInteractiveScheme.card_le_depth_of_card_le,
     Cslib.Crypto.Protocols.PIR.MultiInteractiveScheme.card_mul_le_depth_of_card_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CGKS1998 \
+    (https://people.csail.mit.edu/madhu/papers/1995/pir-journ.pdf, April 21, 1998 preprint, 18 \
+    pp., SHA-256 015026d53959): verified all 5 theorems in PIR/MultiInteractive.lean against \
+    Sections 2.1, 2.2, 4, and 5.1 (printed pp. 4-5 and 11-14, PDF pp. 5-6 and 12-15)."
   scope := "Channel-isolated adaptive multi-round k-server PIR (MultiInteractiveScheme), where \
     each step exchanges 1 bit between the user and a chosen server s and serverBit s depends only \
     on x, d s, and the directional ChannelMsg history previously exchanged on s's channel (and \
@@ -6464,6 +9012,14 @@ register_result "generic-access-structure-secret-sharing" where
     Cslib.Crypto.Protocols.SecretSharing.genericReconstruct_genericShare,
     Cslib.Crypto.Protocols.SecretSharing.genericUniform_viewDist_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 22.5.1, Construction 22.1, printed p. 977; Definitions 22.17-22.20, printed pp. \
+    975-976): verified genericReconstruct_genericShare and genericUniform_viewDist_eq match \
+    Construction 22.1 with the justified correction that the empty coalition is unauthorized. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and \
+    Shoup, A Graduate Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "Parties form any finite type with decidable equality (the book: {1, …, N}), the \
     access structure is any monotone family A of coalitions (Definitions 22.17–22.18), and \
     secrets lie in an additive commutative group G (the book: Z_q). genericShare is \
@@ -6501,6 +9057,16 @@ register_result "access-structure-recognition-test" where
     AccessScheme.recognizeCoalitionDist_true_of_not_authorized,
     AccessScheme.recognizeCoalitionDist_true_eq_one_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 22.5, Definitions 22.19-22.20 and recognition test, printed pp. 975-976, PDF pp. \
+    989-990): faithful. The three theorems in AccessStructure/Recognition.lean prove exact \
+    acceptance probabilities 1 (authorized) and 1/|Z| (unauthorized), and equivalence at |Z| >= 2. \
+    Omission of computational efficiency and total combiner convention are clearly stated in \
+    scope. Pinned source: Boneh & Shoup, 'A Graduate Course in Applied Cryptography', Version 0.6 \
+    (Jan 2023, https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 \
+    67bc4507f755)."
   scope := "For any AccessScheme over a finite nonempty secret space Z: shares are computed from \
     a key drawn from a key distribution P, every authorized coalition reconstructs the secret \
     for every key, and every unauthorized coalition's view has the same law for all secrets \
@@ -6532,6 +9098,17 @@ register_result "beaver-multiplication-gate-honest-but-curious" where
     Cslib.Crypto.Protocols.MPC.Beaver.sum_output_beaverMulProtocol,
     Cslib.Crypto.Protocols.MPC.Beaver.perfectSemiHonestPrivate_beaverMul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 23.2.2, Figure 23.3, printed pp. 1007-1009, PDF pp. 1021-1023): faithful. \
+    sum_output_beaverMulProtocol and perfectSemiHonestPrivate_beaverMul prove output correctness \
+    (m >= 1) and exact joint view-and-output simulation privacy (every static coalition) for the \
+    m-party ZMod p generalization of Figure 23.3 in the ideal dealer-triple hybrid model. \
+    Generalization to m parties / ZMod p, single-gate scope, and absence of a simulator efficiency \
+    certificate are explicitly noted in title and scope. Pinned source: Boneh & Shoup, 'A Graduate \
+    Course in Applied Cryptography', Version 0.6 (Jan 2023, \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755)."
   scope := "Over ZMod p for any p > 0 (the book: a prime q) and for any number m of parties \
     (the book: two, P₁ and P₂, with a dealer); the correctness theorem assumes m ≥ 1, while \
     privacy holds for every m ≥ 0 and every static coalition I (including I = Finset.univ, since \
@@ -6573,6 +9150,15 @@ register_result "oprf-dh-blinding-laws" where
     Cslib.Crypto.Protocols.OPRF.uniformOfFintype_bind_maskedUnblind_add_of_ne_zero,
     Cslib.Crypto.Protocols.OPRF.uniformOfFintype_bind_units_smul_of_ne_zero
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 11.6.3 (printed pp. 454-456, PDF pp. 470-472). Verified both claimed \
+    corrections directly in the text (OPRF1 blinding requires H(x) != 1; OPRF2 error d^(1/rho) is \
+    uniform on G \\ {1}, not G) and confirmed all five algebraic and distributional lemmas match \
+    their explicitly scoped claims without overclaiming 1MDH security. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "The group G is written additively as a ZMod q-module with a generator g (every \
     element is c • g), the hashed input H(x) is a fixed element h of G, and ρ is uniform on the \
     units of ZMod q, which for prime q are the book's nonzero exponents. OPRF2 (p. 456): \
@@ -6615,6 +9201,15 @@ register_result "sigma-composition-efficient-extraction" where
     Cslib.Crypto.Protocols.SigmaProtocol.EfficientSpecialSoundness.orProof,
     Cslib.Crypto.Protocols.SigmaProtocol.EfficientSpecialSoundness.parallelRepetition
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Theorem 19.18 (Section 19.7.1, pp. 787-788, PDF pp. 801-802), Theorem \
+    19.19 (Section 19.7.2, p. 789, PDF p. 803), Exercise 19.6(b) (pp. 810-811, PDF pp. 824-825), \
+    and Definition 19.4 (p. 773, PDF p. 787). All three composite efficient-extraction theorems \
+    and opened definitions match the source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Preservation of polynomial-time extraction for AND, OR and positive k-fold parallel \
     repetition, from the component extractors' correctness and efficiency certificates. The \
     composed extractors are constructed and certified; no efficiency of a constructed extractor \
@@ -6640,6 +9235,15 @@ register_result "sigma-composition-exact-efficient-simulation" where
     Cslib.Crypto.Protocols.SigmaProtocol.EfficientSpecialHVZK.orProof,
     Cslib.Crypto.Protocols.SigmaProtocol.EfficientSpecialHVZK.parallelRepetition
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Theorem 19.18 (Section 19.7.1, pp. 787-788, PDF pp. 801-802), Theorem \
+    19.19 (Section 19.7.2, p. 789, PDF p. 803), Exercise 19.6(c) (pp. 810-811, PDF pp. 824-825), \
+    and Definition 19.5 (p. 774, PDF p. 788). All three composite strict-PPT special-HVZK \
+    simulation theorems match the source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "The cited exact simulation preservation results are the zero-error specializations \
     of these quantitative theorems: component errors and the OR challenge-sampling error are \
     all zero, so the constructed simulator's error is zero. Simulator programs and uniform \
@@ -6664,6 +9268,15 @@ register_result "sigma-language-reduction-correctness-hvzk" where
     Cslib.Crypto.Protocols.SigmaProtocol.LanguageReduction.complete,
     Cslib.Crypto.Protocols.SigmaProtocol.LanguageReduction.specialHVZK
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 20.2, printed p. 829 (PDF p. 843), and Definitions 19.3 and 19.5, \
+    printed pp. 772 and 774 (PDF pp. 786 and 788). Both pullback theorems match the source; the \
+    split between uncosted simulation laws here and efficient transfer in \
+    sigma-language-reduction-efficient-transfer is faithfully documented. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "LanguageReduction R R′ f g is the book's pair of maps f : X × Y → X′ (curried here) \
     and g : Y → Y′ with (i) (f(x, y), g(y)) ∈ R′ for every (x, y) ∈ R and (ii) g(y) ∈ L_R′ \
     implies y ∈ L_R, for typed relations; unlike the book, it does not require f and g to be \
@@ -6696,6 +9309,14 @@ register_result "sigma-language-reduction-soundness" where
     Cslib.Crypto.Protocols.SigmaProtocol.LanguageReduction.sound,
     Cslib.Crypto.Protocols.SigmaProtocol.sound_comap
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 20.2, printed p. 829 (PDF p. 843), and Section 20.1, Theorem 20.1 \
+    and Remark 20.1, printed p. 824 (PDF p. 838). Both statistical soundness theorems (sound_comap \
+    and LanguageReduction.sound) faithfully match the primary source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Soundness is statistical soundness, Verifier.Sound World.plain (language R) langOut ε: \
     for every false statement y (one with no witness) and every prover strategy, unbounded in \
     time and randomness, the verifier accepts with probability at most ε (langOut is all \
@@ -6727,6 +9348,14 @@ register_result "sigma-language-reduction-efficient-transfer" where
     Cslib.Crypto.Protocols.SigmaProtocol.EfficientSpecialHVZK.comap,
     Cslib.Crypto.Protocols.SigmaProtocol.EfficientVerifier.comap
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 20.2, printed p. 829 (PDF p. 843), and Definition 19.5, printed \
+    p. 774 (PDF p. 788). Both efficient pullback theorems (EfficientSpecialHVZK.comap and \
+    EfficientVerifier.comap) match the source with explicit polynomial-time certificates. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, \
+    2023; SHA-256 67bc4507f755)."
   scope := "For an indexed family P′ i of Sigma protocols with word encodings of index, \
     statements, commitments, challenges and responses, and a statement map g i whose word form \
     gw is computable in polynomial time and agrees with g on encodings; the derived family \
@@ -6763,6 +9392,14 @@ register_result "sigma-unique-responses-strong-special-soundness" where
     Cslib.Crypto.Protocols.SigmaProtocol.chaumPedersen_uniqueResponses,
     Cslib.Crypto.Protocols.SigmaProtocol.linearSystem_uniqueResponsesAt_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 19.12, Exercises 19.14(a)-(c) and 19.15(a), printed pp. 813-814 \
+    (PDF pp. 827-828), and Section 19.5.3, Fig. 19.8 and eq. (19.13), printed pp. 778-779 (PDF pp. \
+    792-793). All four theorems and opened definitions match the primary source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "UniqueResponses is the definition of Exercise 19.14: two accepting conversations \
     (t, c, z) and (t, c, z′) for a statement have z = z′. StrongSpecialSoundness is that of \
     Exercise 19.15: the extractor returns a witness from accepting (t, c, z) and (t, c′, z′) \
@@ -6803,6 +9440,15 @@ register_result "chaum-pedersen-sigma-protocol" where
     Cslib.Crypto.PrimeOrderGroupFamily.advantage_chvzkGame_chaumPedersenProbFamily_le,
     Cslib.Crypto.PrimeOrderGroupFamily.computationalSpecialHVZK_chaumPedersen
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 19.5.2, Theorem 19.10, Figure 19.7, eq. (19.12), printed pp. 777-778; \
+    Definitions 19.3-19.5, pp. 772-774; Attack Game 20.4 and Definition 20.6, p. 840): verified \
+    completeness, efficient special soundness, 2/2^n statistical closeness, and Definition 20.6 \
+    computational special HVZK with exact acceptance error 0. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "Over any PrimeOrderGroupFamily F at index i = (n, d) with prime order q = F.order d, \
     statement (u, v, w) : F.Carrier d × F.Carrier d × F.Carrier d, witness β : ZMod q for the \
     Diffie–Hellman triple relation β • g = v ∧ β • u = w ((19.12), written additively), and \
@@ -6852,6 +9498,14 @@ register_result "prp-prf-switching" where
     Cslib.Crypto.PRP.abs_advantage_sub_prfAdvantage_le,
     Cslib.Crypto.PRP.prfAdvantage_le_advantage_add
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 4.4.3 pp. 134-135; PDF pp. 150-151): Theorems 4.4 and 4.6 verified faithful \
+    across all 6 points with sharper Q.choose 2 / |D| <= Q^2/(2N) switching bounds for adaptive \
+    Q-query adversaries. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate \
+    Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Finite block set D and key set Key, block ciphers E : Key → Equiv.Perm D, and \
     adaptive oracle adversaries with private coins (PRF.Adversary D D) making at most Q queries \
     on every path (IsQueryBounded Q), with no bound on running time, as in the source. \
@@ -6872,6 +9526,14 @@ register_result "prp-iff-prf" where
   theorems := [
     Cslib.Crypto.BlockCipher.prp_iff_indistinguishable_prpRealGame_prfIdealGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 4.4.3 p. 135; PDF p. 151): Corollary 4.5 verified faithful across all 6 points \
+    for uniform BlockCipher families with negligible 2^(-blockLen n) against IsOraclePPT \
+    distinguishers. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course \
+    in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Every uniform block cipher (BlockCipher: polynomial-time key and block lengths, and \
     deterministic polynomial-time encryption and decryption, mutually inverse on blockLen n-bit \
     blocks under keyLen n-bit keys), with any key length, against uniform oracle-PPT \
@@ -6897,6 +9559,14 @@ register_result "prp-birthday-distinguisher" where
     Cslib.Crypto.PRP.min_le_advantage_birthdayDistinguisher,
     Cslib.Crypto.PRP.half_le_advantage_birthdayDistinguisher_of_bijective
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 4.4.3 p. 134; PDF p. 150): unnumbered full-domain and Q-query birthday \
+    distinguishers verified faithful across all 6 points, with explicit N >= 2 boundary guard and \
+    query-only scope clearly documented. Pinned source: BonehShoup2023: Dan Boneh and Victor \
+    Shoup, A Graduate Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "A block cipher E : Key → Perm D over finite nonempty key and block sets, with \
     N = |D|, viewed as a PRF in the finite PRF experiment of Attack Game 4.2 with a uniform key \
     and a uniform random function. birthdayDistinguisher x queries the Q blocks of an injective \
@@ -6927,6 +9597,16 @@ register_result "block-cipher-birthday-not-prf" where
     Cslib.Crypto.BlockCipher.not_indistinguishable_prpRealGame_prfIdealGame,
     Cslib.Crypto.BlockCipher.not_pseudorandomFunctionOver_of_not_negligible
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 4.4.3, printed p. 134, PDF p. 150): faithful. The five registered theorems in \
+    PseudorandomPermutation/BirthdayAttack.lean certify the uniform oracle-PPT birthday \
+    distinguisher, prove the exact concrete lower bounds min(q(q - 1)/(4N), 0.63) and 1/2 with the \
+    necessary q = min(Q(n), N) cap and N >= 2 condition, and derive asymptotic non-PRF security \
+    whenever 1/N is not negligible and block length is eventually positive. Pinned source: Boneh & \
+    Shoup, 'A Graduate Course in Applied Cryptography', Version 0.6 (Jan 2023, \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755)."
   scope := "Every uniform block cipher (BlockCipher, as in the entry prp-iff-prf), with \
     N = 2^(blockLen n). wordBirthdayDistinguisher blockLen Q queries q = min(Q(n), N) distinct \
     blockLen n-bit words and outputs 1 iff two answers collide. \
@@ -6963,6 +9643,13 @@ register_result "brute-force-collision-search" where
     Cslib.Crypto.isQueryBounded_bruteForceFinder,
     Cslib.Crypto.bruteForceFinder_success
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.3, printed pp. 293-294, PDF pp. 309-310): verified 2^l + 1 query bound and \
+    probability-1 collision finding for bruteForceHashFinder and its general pigeonhole form. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, \
+    Jan. 2023, SHA-256 67bc4507f755)."
   scope := "For any s distinct messages ms : Fin s → M and oracle program digest making at most \
     c external oracle calls per message, bruteForceFinder digest ms makes at most s·c oracle \
     calls on every path (isQueryBounded_bruteForceFinder) and, against any deterministic oracle \
@@ -6994,6 +9681,16 @@ register_result "birthday-collision-finder" where
     Cslib.Crypto.birthdayFinder_success_book,
     Cslib.Crypto.birthdayFinder_success
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.3, Algorithm BirthdayAttack and Lemma 8.2, printed p. 294, proof pp. 294-295, \
+    PDF pp. 310-311): faithful. birthdayFinder_success and birthdayFinder_success_book prove both \
+    the explicit tail/union bound and the exact >= 1/2 success probability at s = ceil(2 \
+    sqrt(|D|)) + 1 and |M| >= 100 |D| for the black-box oracle program birthdayFinder. All \
+    oracle-query and superset-D conventions are cleanly documented in scope. Pinned source: Boneh \
+    & Shoup, 'A Graduate Course in Applied Cryptography', Version 0.6 (Jan 2023, \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755)."
   scope := "For any finite nonempty message space M, oracle program digest making at most c \
     external oracle calls per message, and deterministic oracle realizing f : M → T with values \
     in a finite set D, birthdayFinder digest (ProbComp.uniform M) s samples s i.i.d. uniform \
@@ -7020,6 +9717,15 @@ register_result "merkle-tree-position-binding" where
   theorems := [
     Cslib.Crypto.CollisionResistantOn.merklePositionBinding
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.9, pp. 320-321; Section 8.9.1, Defs 8.3-8.4, Attack Game 8.2, Theorem 8.8, pp. \
+    323-324): verified merkleVerify, merkleHashDomain, MerklePositionBinding, \
+    merkleCollisionFinder, and CollisionResistantOn.merklePositionBinding. Uses standard collision \
+    resistance on X union Y^2 and proves a strictly stronger adversary-chosen-depth binding \
+    conclusion. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "The Merkle tree of Figure 8.12 over a polynomial-time keyed hash H with digests of \
     the key's length, so Y = {0,1}^n, and a leaf space leafSpace (the source's X, which any \
     predicate on words may be; the source's finite, efficiently recognizable and polynomially \
@@ -7052,6 +9758,12 @@ register_result "ajtai-collision-sis" where
   theorems := [
     Cslib.Crypto.SIS.collisionResistantForOn_ajtaiWordHash
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statement and definitions inspected with no internal defect found, but cited primary source \
+    GoldreichGoldwasserHalevi1996 (ECCC TR96-042) could not be retrieved (Weizmann anti-bot gate, \
+    ePrint 1996/009 HTTP 403, Springer paywalled)."
   scope := "Goldreich–Goldwasser–Halevi, ECCC TR96-042, Theorem 2 (Section 3, p. 4): Ajtai's \
     hash family h_A(s) = A s mod q on the words s of length m (the source's {0,1}^m), keyed by \
     a uniform A ∈ ℤ_q^{n×m}. Under SIS P (at P.β = 1, the source's Problem (A2)), every \
@@ -7078,6 +9790,13 @@ register_result "micciancio-regev-sis-ell2-existence" where
   theorems := [
     Cslib.Crypto.SIS.exists_isEll2Solution
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 5.1 Lemma 5.2, printed p. \
+    17): SIS.exists_isEll2Solution matches Lemma 5.2 verbatim across all 6 points. Pinned source: \
+    https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec 27, 2005 author copy, 34 pp., \
+    SHA-256 b35028d3c45f)."
   scope := "Every matrix A ∈ ℤ_q^{n×m} with nonzero modulus q, m > 0, and real Euclidean bound \
     β ≥ √m · q^{n / m} admits a nonzero integer kernel vector z with ‖z‖₂ ≤ β and \
     A z ≡ 0 (mod q), proved by the pigeonhole principle on {0, …, ⌊q^{n/m}⌋}^m. Covers all \
@@ -7100,6 +9819,17 @@ register_result "nested-encryption-semantic-security" where
     Cslib.Crypto.indistinguishable_nestedExperiment_of_oneTimeExperiment,
     Cslib.Crypto.advantage_nestedExperiment_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 2.4, Theorem 2.12 (printed p. 37, PDF p. 53) and Attack Game 2.1 / \
+    Definition 2.2 (printed p. 16, PDF p. 32). Verified that Theorem 2.12 omits admissibility \
+    preservation (falsified by tagCipher_no_wrapper) and that \
+    indistinguishable_nestedExperiment_of_oneTimeExperiment and advantage_nestedExperiment_eq \
+    faithfully formalize the corrected theorem with certified strict-PPT reduction \
+    nestedToSingleAdversary. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "A corrected form of Theorem 2.12. The book's statement omits the hypothesis \
     PreservesValid (the encryptions of an admissible pair under a supported key form an \
     admissible pair), and it fails without it: in CslibFrontierTests/Crypto/NestedEncryption.lean, \
@@ -7133,6 +9863,14 @@ register_result "cbc-mode-cpa" where
   theorems := [
     Cslib.Crypto.BlockCipher.PRP.indcpa_cbcEncrypt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 5.4.3, Theorem 5.4, printed pp. 194-195; Attack Game 5.2 and Definition 5.2, pp. \
+    181-182): verified random-IV CBC construction, decryption correctness (cbcDecrypt_cbcEncrypt), \
+    PRP and super-poly block-space premises, and certified oracle-PPT reductions. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "Cipher block chaining with a random IV (BlockCipher.cbcEncrypt: a uniform \
     E.blockLen n-bit initial value c[0], then ciphertext blocks c[j + 1] = E.encrypt n k \
     (c[j] ⊕ m[j])) for any uniform BlockCipher E with key space {0,1}^{E.keyLen n}, block \
@@ -7161,6 +9899,14 @@ register_result "ctr-mode-cpa" where
   theorems := [
     Cslib.Crypto.PseudorandomFunction.indcpa_ctrWordEncrypt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 5.4.2, Theorem 5.3, printed pp. 189-191; Attack Game 5.2 and Definition 5.2, pp. \
+    181-182): verified randomized counter mode construction, decryption correctness \
+    (ctrWordDecrypt_ctrWordEncrypt), certified oracle-PPT PRF reductions, and uncapped whole-block \
+    CPA security. Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (Version 0.6, Jan. 2023, SHA-256 67bc4507f755)."
   scope := "Randomized counter mode (ctrWordEncrypt: a uniform n-bit initial value x, then \
     counter blocks x + j mod 2^n) from a PseudorandomFunction with n-bit keys, inputs and \
     outputs, where the security parameter n is the block length and the key is a uniform n-bit \
@@ -7188,6 +9934,15 @@ register_result "prf-one-time-pad-cipher-cpa" where
   theorems := [
     Cslib.Crypto.PseudorandomFunction.indcpa_prfCipher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 5.4.1, Example 5.2 (printed pp. 183-184, PDF pp. 199-200) and \
+    Theorem 5.2 (printed pp. 184-189, PDF pp. 200-205). Verified that \
+    PseudorandomFunction.indcpa_prfCipher faithfully formalizes CPA security of Example 5.2's \
+    cipher (x, F(k, x) xor m) with certified strict oracle-PPT PRF reductions. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Let F be a PseudorandomFunction: n-bit keys, inputs and outputs, deterministic \
     polynomial-time evaluation, secure against adaptive uniform oracle-PPT tests, with queries \
     of another length answered by the empty word (Attack Game 4.2 and Definition 4.2, \
@@ -7216,6 +9971,15 @@ register_result "ofb-mode-cpa" where
   theorems := [
     Cslib.Crypto.PseudorandomFunction.indcpa_ofbWordEncrypt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 5.8, Exercise 5.15(b) (printed p. 212, PDF p. 228). Verified that \
+    PseudorandomFunction.indcpa_ofbWordEncrypt proves many-query left-or-right IND-CPA security \
+    for the exact OFB encryption algorithm proved correct by ofbWordDecrypt_ofbWordEncrypt, \
+    generalizing fixed l-block messages to arbitrary whole-block pairs. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "OFB mode (ofbWordEncrypt: a uniform n-bit initial value x₀, chain values \
     xᵢ = F(k, xᵢ₋₁) truncated to n bits, and the ciphertext x₀ followed by the blocks mᵢ ⊕ xᵢ) \
     from a PseudorandomFunction with n-bit keys, inputs and outputs, where the security \
@@ -7247,6 +10011,14 @@ register_result "iv-stream-cipher-malleability" where
     Cslib.Crypto.ivStreamDecrypt_ivStreamXorBody,
     Cslib.Crypto.computableInPolyTime_ivStreamXorBody
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 9.2.1, pp. 360-361): verified ivStreamXorBody, \
+    computableInPolyTime_ivStreamXorBody, ivStreamXorBody_mem_support_ivStreamEncrypt, and \
+    ivStreamDecrypt_ivStreamXorBody. Accurately captures the ciphertext-body XOR malleability \
+    property. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "The book's example: from a randomized counter-mode encryption c of u ‖ m, the \
     ciphertext ĉ equal to c except that ĉ[1] := c[1] ⊕ u ⊕ v decrypts to v ‖ m (p. 361). These \
     theorems prove the property behind it for every stream cipher with a random initial value. \
@@ -7274,6 +10046,16 @@ register_result "prg-parallel-composition" where
     Cslib.Crypto.computableInPolyTime_parallelGenerator,
     Cslib.Crypto.length_parallelGenerator
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 3.4.1, Theorem 3.2 (printed p. 55, PDF p. 71; proof pp. 55-59). \
+    Verified that computationallyIndistinguishable_parallelGenerator, \
+    computableInPolyTime_parallelGenerator, and length_parallelGenerator faithfully formalize \
+    parallel PRG composition in the uniform strict-PPT word model, with the dyadic-index hybrid \
+    factor and asymptotic-only scope clearly documented. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Let G be a PseudorandomGenerator: deterministic polynomial time, n-bit seeds, \
     output length length n with strict expansion n < length n, and secure against uniform \
     strict PPT tests (Attack Game 3.1 and Definition 3.1, pp. 46–47, which require neither the \
@@ -7301,6 +10083,15 @@ register_result "prg-from-prf" where
     Cslib.Crypto.indistinguishable_prgFromPRF,
     Cslib.Crypto.advantage_prgFromPRF_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 4.4.4, Theorem 4.8 (printed p. 138, PDF p. 154) and Attack Game 4.2 \
+    / Definition 4.2 (pp. 132-133). Verified that PseudorandomFunctionOver.toPRG, \
+    indistinguishable_prgFromPRF, and advantage_prgFromPRF_eq faithfully formalize Theorem 4.8 and \
+    its exact advantage equality with certified oracle-PPT wrapper prgFromPRFReduction. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. \
+    2023; SHA-256 67bc4507f755)."
   scope := "Let F be a PseudorandomFunctionOver inLen outLen: n-bit keys, inLen n-bit inputs, \
     outLen n-bit outputs, deterministic polynomial-time evaluation, secure against adaptive \
     uniform oracle-PPT tests, with queries of another length answered by the empty word \
@@ -7324,6 +10115,14 @@ register_result "statistical-implies-computational-indistinguishability" where
   theorems := [
     Cslib.Crypto.StatisticallyIndistinguishable.computationallyIndistinguishable
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 3.11, Corollary 3.12, printed p. 85 (PDF p. 101), with \
+    Definitions 3.4-3.6 (pp. 82-85) and Section 3.11.1 (p. 87, PDF p. 103). The theorem and opened \
+    indistinguishability definitions match the primary source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Ensembles X and Y : ℕ → PMF (List Bool) of words, in the asymptotic reading of \
     Section 3.11.1 (p. 87). Neither needs to be efficiently samplable, as the book allows, and \
     their supports need not be finite or of polynomially bounded length, so the book's finite \
@@ -7350,6 +10149,16 @@ register_result "prg-output-mod-m-pseudorandom" where
   theorems := [
     Cslib.Crypto.ComputationallyIndistinguishable.map_modWord
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 3.11, Example 3.3 (printed pp. 86-87, PDF pp. 102-103) and \
+    Definition 3.4 (p. 82). Verified that ComputationallyIndistinguishable.map_modWord faithfully \
+    formalizes Example 3.3 (generalizing PRG outputs to any pseudorandom word ensemble, with \
+    companion PRG corollary and concrete bound in the same module) via certified strict-PPT \
+    reduction modDistinguisher. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Hypotheses: an ensemble X of words that is computationally indistinguishable from \
     uniform words of L = length n bits (ComputationallyIndistinguishable: Attack Game 3.3 and \
     Definition 3.4, p. 82, against uniform strict PPT distinguishers). For X the output G(s) of \
@@ -7382,6 +10191,14 @@ register_result "lcg-one-step-distinguisher" where
     Cslib.Crypto.PRG.LinearCongruential.advantage_generator_test,
     Cslib.Crypto.PRG.LinearCongruential.computableInPolyTime_test
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 3.7.1, p. 70; Attack Game 3.1, p. 46): verified LinearCongruential.generator, \
+    test, computableInPolyTime_test, and advantage_generator_test. Exact advantage 1 - 1/|R| and \
+    the documented boundary correction at w = q match the primary source. Pinned source: \
+    BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "The generator G_lcg(s) = (⌊s/w⌋, a·s + b mod q) from S_q = {0, …, q − 1} to \
     R × S_q with R = {0, …, ⌊(q − 1)/w⌋} (generator), for parameters with q ≥ 1 and a coprime \
     to q; the book's a, b < q and 0 < w ≤ q are not assumed. The book calls G_lcg clearly \
@@ -7409,6 +10226,13 @@ register_result "lcg-java8-seed-recovery" where
     Cslib.Crypto.PRG.LinearCongruential.seedSearch_java8,
     Cslib.Crypto.PRG.LinearCongruential.computableInPolyTime_seedSearch
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 3.7.1, pp. 70-71): verified exact JDKv8 constants (q = 2^48, w = 2^22, a = \
+    0x5DEECE66D, b = 0x0B), seedSearch_java8, and computableInPolyTime_seedSearch. Matches the \
+    textbook seed-recovery analysis. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "java8 has the parameters that the book gives for Java 8 Math.random, q = 2^48, \
     a = 0x5DEECE66D, b = 0x0B and w = 2^22 (pp. 70–71); the entry concerns that model and its \
     integer outputs ⌊s_i/w⌋. Java's Math.random returns a double, and no correspondence with \
@@ -7438,6 +10262,14 @@ register_result "perfect-security-characterizations" where
     Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.ciphertextIndist_iff_forall_toOuterMeasure,
     Cslib.Crypto.Protocols.PerfectSecrecy.EncScheme.ciphertextIndist_iff_jointDist_eq_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 2.1.2, Theorems 2.1, 2.3, and 2.4 (printed pp. 8-12, PDF pp. 24-28). \
+    Verified all three equivalences against Definition 2.1 and checked pinned cslib EncScheme and \
+    CiphertextIndist definitions. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "A Shannon cipher (E, D) over (K, M, C) with a uniform key (Section 2.1.1, p. 5) is \
     EncScheme.ofPure (uniformOfFintype K) enc dec h, where h is the correctness property \
     D(k, E(k, m)) = m. CiphertextIndist, equal ciphertext laws for any two messages, is \
@@ -7472,6 +10304,16 @@ register_result "shannon-cipher-examples" where
     Cslib.Crypto.Protocols.PerfectSecrecy.variableLengthOTP_ciphertextIndist_iff,
     Cslib.Crypto.Protocols.PerfectSecrecy.not_ciphertextIndist_substitutionCipher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 2.1.2, Examples 2.5, 2.6, and 2.7, printed pp. 9-10 (PDF pp. \
+    25-26), with ciphers in Examples 2.2-2.4 (pp. 6-7) and Definition 2.1 (p. 8). All three Lean \
+    statements and opened definitions match the primary source; generalizations to finite additive \
+    groups, L = 0 iff characterization, and explicit L >= 2 and |Sigma| >= 2 hypotheses are \
+    faithfully documented. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Each cipher is EncScheme.ofPure with a uniform key, and CiphertextIndist is \
     Definition 2.1 (p. 8). additiveOTP_ciphertextIndist (Example 2.7, p. 10): the additive \
     one-time pad E(k, m) = m + k, D(k, c) = c − k is perfectly secure over every finite \
@@ -7489,37 +10331,44 @@ register_result "shannon-cipher-examples" where
     Information-theoretic."
 
 register_result "luby-rackoff-prp" where
-  title := "Luby–Rackoff: three Feistel rounds of a pseudorandom function give a pseudorandom \
+  title := "Luby-Rackoff: three Feistel rounds of a pseudorandom function give a pseudorandom \
     permutation"
   topic := "cryptography"
   sources := [
     { paper := BonehShoup2023, theorem := "Theorem 4.9",
-      locator := "Section 4.5, pp. 141–143 (construction p. 141, Figure 4.14 p. 142, \
-        Theorem 4.9 p. 143)" },
-    { paper := LubyRackoff1988, theorem := unverified, locator := unverified }
+      locator := "Section 4.5, pp. 141-143 (construction p. 141, Figure 4.14 p. 142, Theorem 4.9 \
+        p. 143)" }
   ]
   theorems := [
     Cslib.Crypto.PseudorandomFunction.prp_lubyRackoffCipher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 2023, Attack Game 4.1 and Def. 4.1 pp. 97-98; Section 4.5 construction p. 141, \
+    Figure 4.14 p. 142, Theorem 4.9 p. 143): faithful match for lubyRackoffCipher and \
+    prp_lubyRackoffCipher. Moved paywalled/Cloudflare-gated historical source LubyRackoff1988 \
+    (SIAM J. Comput. 17(2):373-386, 1988, DOI 10.1137/0217022) out of sources into scope and \
+    reviewNote. Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (1130 pp., SHA-256 67bc4507f7558c99f0ecc331651da224f0a73b2453fdd8ff5e67c8d4e56cc7dd)."
   scope := "Let F be a PseudorandomFunction: n-bit keys, inputs and outputs, deterministic \
-    polynomial-time evaluation, secure against adaptive uniform oracle-PPT tests. The \
-    three-round Feistel cipher lubyRackoffCipher, with 3n-bit keys k₁ ‖ k₂ ‖ k₃ and 2n-bit blocks \
-    u ‖ v, encrypts by w = u ⊕ F(k₁, v), x = v ⊕ F(k₂, w), y = w ⊕ F(k₃, x) and outputs \
-    x ‖ y; decryption runs the rounds backwards. It is a pseudorandom permutation \
-    (BlockCipher.PRP: Attack Game 4.1 and Definition 4.1, pp. 97–98, read asymptotically) \
-    against uniform oracle-PPT distinguishers making adaptive forward queries. The real game \
-    draws one uniform 3n-bit key, that is, three independent round keys; the ideal game draws a \
-    uniform permutation of 2n-bit blocks; a query that is not 2n bits long is answered with the \
-    empty word in both games. Theorem 4.9 allows any key space and half-blocks of n(λ) bits with \
-    2^n(λ) super-poly; here round keys and half-blocks have exactly n bits, n being the security \
-    parameter, so 2^n is super-polynomial. The cipher proved secure is the BlockCipher value \
-    whose fields certify polynomial-time encryption and decryption and their mutual inversion. \
-    Asymptotic; the theorem's concrete bound 3 PRFadv + Q²/N + Q²/2N² is not stated, and the \
-    random-round step advantage_lubyRackoffRandomRounds_prpIdealGame_le bounds the gap to a \
-    uniform permutation by 2 C(Q, 2) / 2^n + C(Q, 2) / 4^n for Q queries. The [LubyRackoff1988] \
-    theorem number and locator were not checked: no copy is recorded in the manual's sources. \
-    The four-round strong pseudorandom permutation in the same module is not part of this \
-    entry."
+    polynomial-time evaluation, secure against adaptive uniform oracle-PPT tests. The three-round \
+    Feistel cipher lubyRackoffCipher, with 3n-bit keys k₁ ‖ k₂ ‖ k₃ and 2n-bit blocks u ‖ v, \
+    encrypts by w = u ⊕ F(k₁, v), x = v ⊕ F(k₂, w), y = w ⊕ F(k₃, x) and outputs x ‖ y; decryption \
+    runs the rounds backwards. It is a pseudorandom permutation (BlockCipher.PRP: Attack Game 4.1 \
+    and Definition 4.1, pp. 97-98, read asymptotically) against uniform oracle-PPT distinguishers \
+    making adaptive forward queries. The real game draws one uniform 3n-bit key, that is, three \
+    independent round keys; the ideal game draws a uniform permutation of 2n-bit blocks; a query \
+    that is not 2n bits long is answered with the empty word in both games. Theorem 4.9 allows any \
+    key space and half-blocks of n(λ) bits with 2^n(λ) super-poly; here round keys and half-blocks \
+    have exactly n bits, n being the security parameter, so 2^n is super-polynomial. The cipher \
+    proved secure is the BlockCipher value whose fields certify polynomial-time encryption and \
+    decryption and their mutual inversion. Asymptotic; the theorem's concrete bound 3 PRFadv + \
+    Q²/N + Q²/2N² is not stated, and the random-round step \
+    advantage_lubyRackoffRandomRounds_prpIdealGame_le bounds the gap to a uniform permutation by 2 \
+    C(Q, 2) / 2^n + C(Q, 2) / 4^n for Q queries. Historical credit: Luby and Rackoff (1988, SIAM \
+    J. Comput. 17(2):373-386, paywalled/not directly inspected). The four-round strong \
+    pseudorandom permutation in the same module is not part of this entry."
 
 register_result "linear-cryptanalysis-majority-vote" where
   title := "Linear cryptanalysis: with a linear relation of bias ε ≥ 0, a majority vote over t \
@@ -7533,6 +10382,14 @@ register_result "linear-cryptanalysis-majority-vote" where
   theorems := [
     Cslib.Crypto.LinearCryptanalysis.HasLinearRelation.prob_linearKeyBitEstimate_ge
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 4.3.1, Lemma 4.3, eqs. (4.14)-(4.15), pp. 123-124): verified HasLinearRelation, \
+    linearKeyBitEstimate, and prob_linearKeyBitEstimate_ge. Proves 1 - exp(-2*t*eps^2), strictly \
+    implying (4.15), with tie-breaking and generalizations transparently documented. Pinned \
+    source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "For any keyed function E : {0,1}^h × {0,1}^n → {0,1}^n (the book: a block cipher; \
     neither invertibility nor decryption is used), masks S₀, S₁ ⊆ {0, …, n − 1} and \
     S₂ ⊆ {0, …, h − 1}, and ε ≥ 0: the book's bias is positive and non-negligible, and the \
@@ -7559,6 +10416,15 @@ register_result "ecb-distinct-blocks-cpa" where
     Cslib.Crypto.BlockCipher.advantage_demKeyGameOn_ecbEncrypt,
     Cslib.Crypto.BlockCipher.PRP.ecb_demOneTimeKeyINDCPAOn_one
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 4.1.4, Theorem 4.1, printed pp. 102, 104-106): verified \
+    advantage_demKeyGameOn_ecbEncrypt (exact eq. (4.3)), PRP.ecb_demOneTimeKeyINDCPAOn, and \
+    PRP.ecb_demOneTimeKeyINDCPAOn_one match Theorem 4.1 with certified strict oracle-PPT \
+    reduction. Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (Boneh and Shoup, A Graduate Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 \
+    67bc4507f755)."
   scope := "Over any uniform BlockCipher E (deterministic polynomial-time encryption and \
     decryption on keyLen n-bit keys and blockLen n-bit blocks, mutual inverses) that satisfies \
     E.PRP (Attack Game 4.1 and Definition 4.1, pp. 97–98, against uniform strict oracle-PPT \
@@ -7590,6 +10456,14 @@ register_result "ecb-two-block-not-cpa" where
     Cslib.Crypto.BlockCipher.not_demOneTimeKeyINDCPAOn_ecbEncrypt,
     Cslib.Crypto.BlockCipher.advantage_demKeyGameOn_ecbTwoBlockAdversary
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 4.1.4, two-block attack, printed pp. 103-104): verified \
+    advantage_demKeyGameOn_ecbTwoBlockAdversary and not_demOneTimeKeyINDCPAOn_ecbEncrypt match the \
+    two-block attack with certified strict-PPT adversary. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "For every uniform BlockCipher E (even a secure PRP) and block-count schedule ℓ, the \
     certified uniform strict PPT two-stage adversary E.ecbTwoBlockAdversary \
     (isPPT_ecbTwoBlockAdversary) submits m₀ = 0^(2 · blockLen n) (two equal blocks) and \
@@ -7615,6 +10489,14 @@ register_result "lagrange-interpolation-in-the-exponent" where
     Cslib.Crypto.PrimeOrderGroupFamily.lagrangeCombine_eval_smul,
     Cslib.Crypto.PrimeOrderGroupFamily.computableInPolyTime_encode_lagrangeCombine
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 22.1.1, Lemma 22.1 and Corollary 22.2, pp. 928-929): verified \
+    eval_eq_sum_lagrangeWeightNat_mul_eval, lagrangeCombine_eval_smul, and both polynomial-time \
+    certificates. Additive-group notation and list representation are faithfully documented. \
+    Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "The node set J ⊆ Z_q of size t is a list of natural numbers with distinct residues \
     modulo q, and the point j* is any natural number. Lemma 22.1 \
     (eval_eq_sum_lagrangeWeightNat_mul_eval): for every prime q and every polynomial ω over Z_q \
@@ -7645,6 +10527,14 @@ register_result "pedersen-commitment-hiding" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.pedersenCommitLaw_eq_uniform_of_ne_zero
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Pedersen1991 \
+    (CRYPTO '91 LNCS 576, Section 2 p. 130 and Section 3 p. 131, Theorem 3.1 first sentence): \
+    faithful on all six criteria; pedersenCommitLaw_eq_uniform_of_ne_zero establishes exact \
+    uniformity of m*g + r*h for every non-identity key h != 0 and message m in ZMod q. Pinned \
+    source: Wayback copy of https://link.springer.com/content/pdf/10.1007/3-540-46766-1_9.pdf \
+    (CRYPTO '91 LNCS 576, pp. 129-140; SHA-256 79c0634a04b7)."
   scope := "The first sentence of Theorem 3.1 says that for any s ∈ Z_q and uniform t ∈ Z_q the \
     commitment E(s, t) = g^s h^t is uniform on G_q, the order-q subgroup of Z_p^* for primes \
     q | p − 1 (Section 2, p. 130), where g and h are chosen so that nobody knows log_g h, by a \
@@ -7673,6 +10563,17 @@ register_result "pedersen-commitment-hiding-native" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.pedersenScheme_statisticalHiding
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Pedersen1991 \
+    (CRYPTO '91 LNCS 576, Section 3, p. 131, Theorem 3.1 first sentence) and BonehShoup2023 \
+    (Version 0.6, Section 8.12, pp. 344 and 346, cited in scope): faithful on all six criteria; \
+    uses the scheme's own fair-coin samplers and transparently states the generated-key h = 0 and \
+    4/2^n statistical distance deviations. Pinned source: Wayback copy of \
+    https://link.springer.com/content/pdf/10.1007/3-540-46766-1_9.pdf (CRYPTO '91 LNCS 576, pp. \
+    129-140; SHA-256 79c0634a04b7); \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6; SHA-256 \
+    67bc4507f755)."
   scope := "A statistical variant of the first sentence of Theorem 3.1, whose exact form is \
     pedersen-commitment-hiding, stated directly as CommitmentScheme.StatisticalHiding for \
     pedersenScheme under pedersenKeyDistProb, with both keys and commitments drawn by the \
@@ -7715,6 +10616,18 @@ register_result "pedersen-commitment-binding" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.DiscreteLog.pedersenScheme_binding_pedersenKeyDistProb
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 10.6.1, Fact 10.3 and Theorem 10.4 (printed pp. 414-415, PDF pp. \
+    430-431) with Section 8.12 binding (pp. 344, 346), and Pedersen 1991 (CRYPTO '91, LNCS 576), \
+    Section 3, Theorem 3.1 second sentence (printed p. 131, PDF p. 3, SHA-256 verified). Verified \
+    that pedersenScheme_binding_pedersenKeyDistProb faithfully formalizes computational binding \
+    under PrimeOrderGroupFamily.DiscreteLog with certified PPT extraction. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755); https://reaction.la/security/pedersons_secret_sharing.pdf (Pedersen, \
+    CRYPTO '91, Springer LNCS 576, pp. 129-140, byte-identical to publisher PDF recorded in \
+    manual/sources.md; SHA-256 79c0634a04b7)."
   scope := "Over any prime-order group family and setup law for the group, under the \
     discrete-logarithm assumption DiscreteLog for that setup law (Attack Game 10.4 and \
     Definition 10.6, p. 409), Pedersen's scheme pedersenScheme is binding \
@@ -7749,6 +10662,14 @@ register_result "dlog-from-two-representations" where
     Cslib.Crypto.PrimeOrderGroupFamily.extractNat_eq_of_pedersenCommit_eq,
     Cslib.Crypto.PrimeOrderGroupFamily.extractNat_eq_of_isBindingCollision_pedersenScheme
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.6.1, Fact 10.3, printed pp. 414-415): verified \
+    extractNat_eq_of_pedersenCommit_eq and extractNat_eq_of_isBindingCollision_pedersenScheme \
+    (with computableInPolyTime_extractNat in DiscreteLog/Extract.lean) match Fact 10.3. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A \
+    Graduate Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "In the group of any description d of a PrimeOrderGroupFamily, of prime order q with \
     generator g and written additively, a representation of an element relative to g and h is \
     a pair (m, r) with m·g + r·h equal to it (pedersenCommit d h m r), the book's g^α h^β. \
@@ -7780,6 +10701,15 @@ register_result "schnorr-sigma-protocol" where
     Cslib.Crypto.PrimeOrderGroupFamily.advantage_chvzkGame_schnorrProbFamily_le,
     Cslib.Crypto.PrimeOrderGroupFamily.computationalSpecialHVZK_schnorr
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 19.4 pp. 772-774, Figure 19.1 p. 756, Section 20.4.2 p. 840; PDF pp. 786-788, \
+    770, 854): Examples 19.1-19.3 and Definition 20.6 verified faithful across all 6 points on the \
+    same fair-coin prover schnorrProbFamily, with exact delta = 0 acceptance and 2/2^n statistical \
+    closeness. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in \
+    Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Over any PrimeOrderGroupFamily F at index i = (n, d) with prime order q = F.order d, \
     statement u : F.Carrier d, witness α : ZMod q for the discrete-logarithm relation α • g = u \
     (Example 19.1, p. 773, written additively), and challenges in ZMod q, encoded by \
@@ -7826,6 +10756,15 @@ register_result "schnorr-identification-direct-dl" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.negligible_schnorrDirectProbGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 19.1 pp. 756-757, Attack Game 18.1 and Definition 18.2 p. 720; PDF pp. 770-771, \
+    734): Theorem 19.1 verified faithful across all 6 points, using native fair-coin \
+    schnorrSigKeyGen and certified uniform strict-PPT rewinding reduction. Pinned source: \
+    BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version \
+    0.6 (Jan. 2023), https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 \
+    67bc4507f755)."
   scope := "Over any prime-order group family F and setup law setup : ℕ → PMF F.Desc, under the \
     discrete-logarithm assumption F.DiscreteLog setup (Attack Game 10.4 and Definition 10.6, \
     p. 409). Schnorr's protocol (Figure 19.1) is written additively, u = α·g, and group \
@@ -7865,6 +10804,15 @@ register_result "schnorr-leaked-nonce-key-recovery" where
     isOraclePPTOn_schnorrLeakedNonceWordAdversary,
     one_sub_inv_two_pow_le_succProbability_schnorrLeakedNonceWordGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 21.2 p. 861, Section 19.2 pp. 762-763; PDF pp. 875, 776-777): Schnorr \
+    leaked-nonce key recovery verified faithful across all 6 points, with certified oracle-PPT \
+    adversary and exact 1 - 2^(-m) success bound accounting for the zero challenge. Pinned source: \
+    BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version \
+    0.6 (Jan. 2023), https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 \
+    67bc4507f755)."
   scope := "For any prime-order group family F, security parameter n, group description d of \
     order q, challenge length m with 2^m ≤ q, and message msg. schnorrLeakedNonceWordGame draws \
     the key pair with the scheme's fair-coin key generator schnorrSigKeyGen and the nonce r with \
@@ -7898,6 +10846,14 @@ register_result "schnorr-identification-eavesdropping-dl" where
     Cslib.Crypto.PrimeOrderGroupFamily.negligible_schnorrEavesdropProbGame,
     Cslib.Crypto.PrimeOrderGroupFamily.schnorr_isProbEavesdropSecure_of_discreteLogHard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 19.1 pp. 757, 761-762, Attack Game 18.2 and Definition 18.6 pp. 733-734; PDF pp. \
+    771, 775-776, 747-748): combined Theorems 19.1 and 19.5 verified faithful across all 6 points \
+    with native fair-coin transcripts and certified PPT reductions. Pinned source: BonehShoup2023: \
+    Dan Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version 0.6 (Jan. \
+    2023), https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Theorems 19.1 and 19.5 combined: under the discrete-logarithm assumption, Schnorr \
     identification is secure against eavesdropping attacks. Theorem 19.5 on its own (security \
     against direct attacks implies security against eavesdropping) is not stated. The group \
@@ -7936,6 +10892,14 @@ register_result "schnorr-identification-guessing-attack" where
     Cslib.Crypto.PrimeOrderGroupFamily.isPPT_schnorrGuessingImpersonator,
     Cslib.Crypto.PrimeOrderGroupFamily.negligible_inv_two_pow_of_negligible_schnorrDirectGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 19.1.1 p. 762, Figure 19.1 p. 756; PDF pp. 776, 770): unnumbered 1/|C| guessing \
+    attack and super-poly challenge-space necessity verified faithful across all 6 points, with \
+    certified strict-PPT impersonator. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, \
+    A Graduate Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Schnorr's protocol over a PrimeOrderGroupFamily with group parameters from any setup \
     law, written additively, with the word encodings, verifier and challenges of \
     schnorr-identification-direct-dl: a challenge is a uniform k n-bit word read modulo q. The \
@@ -7966,6 +10930,15 @@ register_result "elgamal-ddh-ind-cpa" where
   theorems := [
     Cslib.Crypto.DecodablePrimeOrderGroupFamily.DDH.indcpaOn_elGamalGroupEncryptProb
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 11.8, Exercise 11.5(a), printed p. 459): verified \
+    DDH.indcpaOn_elGamalGroupEncryptProb matches asymptotic semantic security of multiplicative \
+    ElGamal under DDH using executable fair-coin samplers, with the open concrete 2*eps bound \
+    clearly noted in scope. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "The scheme E_MEG of the exercise, encrypting a group element m as \
     (β·g, β·u + m) in additive notation, over a decodable prime-order group family, whose \
     membership test is polynomial time (the efficiently recognizable groups of \
@@ -7999,6 +10972,15 @@ register_result "dh-anonymous-key-exchange-iff-cdh" where
     Cslib.Crypto.PrimeOrderGroupFamily.dhKeyExchangeProb_anonKESecure_iff_cdh,
     Cslib.Crypto.PrimeOrderGroupFamily.advantage_anonKEGame_dhKeyExchangeProb_cdhGame_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.4.2, printed p. 408; Attack Game 10.1 and Definition 10.1, Section 10.1, \
+    printed p. 400): verified dhKeyExchangeProb_anonKESecure_iff_cdh and \
+    advantage_anonKEGame_dhKeyExchangeProb_cdhGame_le match the source with certified \
+    bidirectional strict-PPT reductions and 2/2^n fair-coin sampling slack. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "Over any PrimeOrderGroupFamily F whose encoded group elements satisfy \
     KeyEncodingRecognizable F.encDHTranscript F.encDHKey (for instance, any \
     DecodablePrimeOrderGroupFamily) and setup law setup : ℕ → PMF F.Desc, \
@@ -8039,6 +11021,14 @@ register_result "elgamal-ind-cpa-iff-ddh" where
     Cslib.Crypto.DecodablePrimeOrderGroupFamily.indcpaOn_elGamalGroupEncryptProb_iff_ddh,
     Cslib.Crypto.PrimeOrderGroupFamily.ddh_of_indcpaOn_elGamalGroupEncryptProb
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 11.8, Exercise 11.5(a)-(b), printed p. 459): verified \
+    ddh_of_indcpaOn_elGamalGroupEncryptProb and indcpaOn_elGamalGroupEncryptProb_iff_ddh match \
+    both directions asymptotically with certified strict-PPT reductions. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "The scheme E_MEG of Exercise 11.5 in additive group notation ((β·g, β·u + m) under \
     public key u = α·g) at a deterministic polynomial-time group schedule d : ℕ → F.Desc, with \
     fair-coin strict PPT key generation and encryption (elGamalKeyGenProb, elGamalEncryptProb, \
@@ -8074,6 +11064,14 @@ register_result "elgamal-multiplicative-homomorphism" where
     Cslib.Crypto.PrimeOrderGroupFamily.elGamalEncrypt_add,
     Cslib.Crypto.PrimeOrderGroupFamily.elGamalDecrypt_add
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 11.8, Exercise 11.5(c), printed p. 459): verified algebraic, support-membership, \
+    decryption, and polynomial-time word-level combination theorems match the homomorphic property \
+    of multiplicative ElGamal. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "The scheme E_MEG of Exercise 11.5 in additive group notation over a \
     PrimeOrderGroupFamily F. Algebraically, componentwise addition on F.Carrier d × F.Carrier d \
     sends encryptions under u with plaintexts m₁, m₂ and exponents β₁, β₂ to the encryption of \
@@ -8099,6 +11097,15 @@ register_result "projective-hash-universal" where
     Cslib.Crypto.ProjectiveHash.uniform_projHash_apply_of_ne,
     Cslib.Crypto.ProjectiveHash.uniform_projHash2_apply_of_ne
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 12.5.1 p. 485, Section 12.5.2 pp. 487-488; PDF pp. 501, 503-504): Lemmas 12.5 \
+    and 12.7 verified faithful across all 6 points, including exact 1/q^2 and 1/q^4 joint \
+    distributions and scope documentation of the book's rho_1/rho_2 typo. Pinned source: \
+    BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version \
+    0.6 (Jan. 2023), https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 \
+    67bc4507f755)."
   scope := "A group of a PrimeOrderGroupFamily, of prime order q with generator g, written \
     additively, so the book's v^σ w^τ is σ·v + τ·w. Elements are written u = α·g, v = β·g and \
     w = γ·g, which covers every element, and (u, v, w) is a Diffie–Hellman triple exactly when \
@@ -8126,6 +11133,15 @@ register_result "projective-hash-games" where
     Cslib.Crypto.ProjectiveHash.universalDistExperiment_false_eq_true,
     Cslib.Crypto.ProjectiveHash.succProbability_universal2GuessGame_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 12.5.1 p. 486, Section 12.5.2 p. 488, Section 12.11 p. 521; PDF pp. 502, 504, \
+    537): Lemmas 12.6 and 12.8 in the adaptive games of Exercise 12.26(a)-(b) verified faithful \
+    across all 6 points, with all admissibility and game deviations transparently recorded in \
+    scope. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in Applied \
+    Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Attack Games 12.4 and 12.5 in the adaptive form of Exercise 12.26, over a group of a \
     PrimeOrderGroupFamily of prime order q: the adversary chooses u, receives h (or (h₁, h₂)), \
     makes evaluation queries, chooses (v, w) (and ρ), receives z, and makes more evaluation \
@@ -8166,6 +11182,14 @@ register_result "hashed-elgamal-ddh-kdf-cpa" where
     Cslib.Crypto.PrimeOrderGroupFamily.DDH.indcpaOn_hybrid_hashedElGamal,
     Cslib.Crypto.PrimeOrderGroupFamily.DDH.indcpaOf_hybrid_hashedElGamal
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 11.5, Remark 11.1, p. 446; Section 11.5.2, Attack Game 11.3, Def 11.5, Theorem \
+    11.5, pp. 448-451): verified DDH.indcpaOf/indcpaOn/wordINDCPA_hybrid_hashedElGamal and helper \
+    definitions. Uses the scheme's fair-coin sampleExp, E'_EG variant, and standard DDH, \
+    SecureKDF, and one-time DEM assumptions. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Asymptotic, standard model. The scheme is the variant E′_EG of Remark 11.1: \
     encapsulation (hashedElGamalEncapsProb) sends v = b • g and derives the key H(d, w) from \
     w = b • u alone, where Theorem 11.5's E_EG hashes (v, w). Remark 11.1 states that the \
@@ -8207,6 +11231,15 @@ register_result "leftover-hash-secure-kdf" where
     Cslib.Crypto.PrimeOrderGroupFamily.secureKDF_linearHashKDF_const,
     Cslib.Crypto.PrimeOrderGroupFamily.exists_secureKDF_withSeed
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.10.4, Theorem 8.11, p. 334; Section 11.5.2, Attack Game 11.3, Def 11.5, and \
+    LHL KDF construction, pp. 448-449): verified advantage_kdfGame_linearHashKDF_le, \
+    secureKDF_linearHashKDF, secureKDF_linearHashKDF_const, and exists_secureKDF_withSeed. Exact \
+    statistical bound and unconditional KDF security match the source. Pinned source: \
+    BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Over any PrimeOrderGroupFamily F and setup law. The hash key is a public system \
     parameter, as p. 334 allows: F.withSeed adds a seed word s to the group description, and \
     seededSetup draws d from the setup law, then s uniform of length ℓ·(2b + 1), independently \
@@ -8305,6 +11338,14 @@ register_result "elgamal-strongly-unpredictable-ciphertexts" where
     Cslib.Crypto.PrimeOrderGroupFamily.stronglyUnpredictable_elGamalEncryptProb,
     Cslib.Crypto.PrimeOrderGroupFamily.stronglyUnpredictable_hybrid_hashedElGamal
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 21.4.1, printed p. 872): verified stronglyUnpredictable_elGamalEncryptProb and \
+    stronglyUnpredictable_hybrid_hashedElGamal match the strongly-unpredictable-ciphertexts \
+    definition and remark for ElGamal-based encryption. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "StronglyUnpredictable (Encryption/StronglyUnpredictable.lean) is the definition of \
     Section 21.4.1: one negligible ε such that at every n, for every public key word pk, \
     including malformed or adversarially chosen ones, every message m and every non-error \
@@ -8338,6 +11379,14 @@ register_result "ddh-even-order-parity-attack" where
     Cslib.Crypto.CyclicGroupFamily.not_ddh_of_even_order,
     Cslib.Crypto.CyclicGroupFamily.isPPT_ddhParityDistinguisher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.11, Exercise 10.24, printed p. 431; Section 16.1.3, Lemmas 16.1-16.2, p. \
+    687): verified CyclicGroupFamily DDH game without prime-order restriction, certified \
+    strict-PPT parity distinguisher, and refutation of DDH for even-order setups. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "CyclicGroupFamily.DDH setup is Attack Game 10.6 (p. 410) with the order not \
     required to be prime, as Exercise 10.24 specifies: group parameters d from any setup law, \
     uniform exponents in Z_q, and distinguishers that are uniform strict PPT on the encoding of \
@@ -8370,6 +11419,14 @@ register_result "ddh-small-prime-factor-attack" where
     Cslib.Crypto.CyclicGroupFamily.inv_le_advantage_ddhSmallFactorDistinguisher,
     Cslib.Crypto.CyclicGroupFamily.isPPT_ddhSmallFactorDistinguisher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.7, Exercise 16.2(a), printed p. 707, PDF p. 723): verified small-prime-factor \
+    DDH distinguisher, >= 1/B advantage bound, strict-PPT certificate, asymptotic DDH refutation \
+    for polynomially bounded minFac, and disclosed deviations. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "DDH over a CyclicGroupFamily, as in the entry for Exercise 10.24: Attack Game 10.6 \
     (p. 410) without the prime-order restriction, any setup law, and uniform strict PPT \
     distinguishers on encodings. ddhSmallFactorDistinguisher generalizes the parity test of \
@@ -8406,6 +11463,14 @@ register_result "rsa-close-prime-factoring" where
     Cslib.Crypto.RSADesc.fermatFactor_eq,
     Cslib.Crypto.computableInPolyTime_fermatFactor
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.4.2.1 p. 699; PDF p. 715): Lemma 16.4 and the two-step close-prime factoring \
+    algorithm verified faithful across all 6 points, with explicit odd-prime guards and binary \
+    polynomial-time certificate. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A \
+    Graduate Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Lemma 16.4, abs_add_div_two_sub_sqrt_mul_lt_half: for positive reals p and q with \
     |p − q| < 2(pq)^{1/4}, |(p + q)/2 − √(pq)| < 1/2, as printed with n = pq. The factoring \
     method: fermatFactor n sets A = ⌈√n⌉ (step 1) and solves p + q = 2A, pq = n for the \
@@ -8429,6 +11494,14 @@ register_result "rsa-shared-prime-gcd" where
   theorems := [
     Cslib.Crypto.RSADesc.gcd_modulus_eq_of_p_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.4.2 p. 698; PDF p. 714): unnumbered shared-prime gcd factoring identity \
+    verified faithful across all 6 points, with key-generation scope clearly noted. Pinned source: \
+    BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version \
+    0.6 (Jan. 2023), https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 \
+    67bc4507f755)."
   scope := "For two RSA key descriptions with the same prime p and different second primes, \
     gcd(n₁, n₂) = p, which factors both moduli. The book's attacker computes gcd(n_i, n_j) for \
     the moduli of devices that generated the same p from a low-entropy seed; that key \
@@ -8448,6 +11521,14 @@ register_result "generic-group-dlog-lower-bound" where
     Cslib.Crypto.GenericGroup.succProbability_dlogGame_le,
     Cslib.Crypto.GenericGroup.le_of_half_le_succProbability_dlogGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.3, Theorem 16.3, printed pp. 693-695): verified succProbability_dlogGame_le \
+    (exact eq. (16.6)) and le_of_half_le_succProbability_dlogGame match Theorem 16.3 and its p. \
+    695 half-probability remark in the Section 16.3 generic-group model. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "The generic group model as Boneh–Shoup state it (Section 16.3, p. 693): the oracle \
     holds a uniformly random injective labeling L : Z_q → S and answers a labeling query β \
     with L(β), and a group operation (ℓ₁, ℓ₂, κ₁, κ₂) with L(κ₁β₁ + κ₂β₂) when ℓ₁ = L(β₁) and \
@@ -8476,6 +11557,14 @@ register_result "generic-group-cdh-lower-bound" where
     Cslib.Crypto.GenericGroup.succProbability_cdhGame_le,
     Cslib.Crypto.GenericGroup.le_of_half_le_succProbability_cdhGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.7, Exercise 16.5(a), printed p. 708; Section 16.3, printed p. 693): verified \
+    succProbability_cdhGame_le and le_of_half_le_succProbability_cdhGame match the generic-group \
+    model and CDH lower bound of Exercise 16.5(a). Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "The generic group model of Section 16.3 (p. 693), with the oracle, labelings, finite \
     label type with |S| ≥ q, query budget and otherwise unbounded randomized adversaries of the \
     entry for Theorem 16.3. cdhGame draws L, α and β uniformly, gives the adversary L(1), L(α) \
@@ -8503,6 +11592,14 @@ register_result "hors-containment-free" where
     Cslib.Crypto.OneTimeSignature.card_horsSet,
     Cslib.Crypto.OneTimeSignature.horsWord_polyTime
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 14.4, p. 593; Def 14.3, p. 587; Exercise 14.3, pp. 607-608): verified \
+    card_horsSet, horsSet_containmentFree, and horsWord_polyTime. Confirmed 0-based Fin n indexing \
+    and unranking branch-order deviations are transparently documented. Pinned source: \
+    BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "ContainmentFree P is Definition 14.3 (p. 587): P(m) ⊄ P(m′) for distinct m and m′, \
     which implies that P is injective. Section 14.4 needs an injective, efficiently computable \
     P_hors : {0,1}^v → Sets[n, ℓ], says that such a map is containment free, and refers to \
@@ -8527,6 +11624,15 @@ register_result "prf-mac-suf-cma" where
     Cslib.Crypto.PseudorandomFunctionOver.sufCma_prfMACOver,
     Cslib.Crypto.succProbability_sufCmaGame_prfMACOver_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 6.3, Theorem 6.2 (printed p. 224, PDF p. 240) and Attack Game 6.1 / \
+    Definition 6.2 (printed pp. 218-219, PDF pp. 234-235). Verified that sufCma_prfMACOver and \
+    succProbability_sufCmaGame_prfMACOver_le faithfully formalize Theorem 6.2 in the uniform \
+    strict oracle-PPT word model with certified (Q+1)-query PRF reduction macToPrfOnDistinguisher. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, \
+    Jan. 2023; SHA-256 67bc4507f755)."
   scope := "Theorem 6.2 in the strict uniform oracle-PPT word model. At parameter n the PRF's \
     key, message and tag spaces (K, X, Y) are bit words of widths n, inLen n and outLen n, \
     respectively. The message-width schedule is polynomial-time on unary inputs. The PRF is \
@@ -8557,6 +11663,14 @@ register_result "encrypt-then-mac-authenticated-encryption" where
     Cslib.Crypto.succProbability_ciGame_encryptThenMAC_eq,
     Cslib.Crypto.succProbability_ciOneTimeGame_encryptThenMAC_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 9.4.1, Theorem 9.2, printed pp. 367-368): verified all six listed many-time and \
+    one-time CI, AE, and exact-equality theorems match Theorem 9.2 with certified strict \
+    oracle-PPT and query-preserving reductions. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "Both sentences of Theorem 9.2 (proof pp. 367–368) for encryptThenMAC E M, the \
     encrypt-then-MAC cipher of Section 9.4.1 (p. 367): independent keys (ke, km) from the key \
     generators of E and M; a ciphertext is the framed pair (c, t) of c ← E(ke, m) and \
@@ -8595,6 +11709,14 @@ register_result "mac-then-encrypt-plaintext-integrity" where
   theorems := [
     Cslib.Crypto.encForge_macThenEncrypt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 9.13, Exercise 9.15(a), p. 395; Section 9.4.2, p. 369; Attack Game 9.1, pp. \
+    358-359): verified EncForge, MACScheme.EUFCMA, macThenEncrypt, mteToMACForger, and \
+    encForge_macThenEncrypt. Faithfully captures the plaintext-integrity half of Exercise 9.15(a). \
+    Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "The plaintext-integrity half of Exercise 9.15(a), \"Show that MAC-then-Encrypt is \
     both CPA and PI secure\", for macThenEncrypt E M, the MAC-then-encrypt cipher of \
     Section 9.4.2 (p. 369): tag t ← S(km, m), encrypt the framed pair (m, t) under ke, and on \
@@ -8626,6 +11748,17 @@ register_result "authenticated-encryption-cca" where
     Cslib.Crypto.SymmetricCipher.AuthenticatedEncryption.indcca,
     Cslib.Crypto.SymmetricCipher.OneTimeAuthenticatedEncryption.oneTimeINDCCA
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Theorem 9.1, Section 9.2.3, printed p. 363, proof pp. 363-365; Attack Games 9.1-9.2 and \
+    Definitions 9.1-9.6, pp. 358-363): faithful. AuthenticatedEncryption.indcca and \
+    OneTimeAuthenticatedEncryption.oneTimeINDCCA prove both sentences of Theorem 9.1 for \
+    SymmetricCipher against uniform strict oracle-PPT adversaries using certified oracle-PPT \
+    reductions and the cipher's own PPT samplers. Fixed n-bit message length and query-gating \
+    conventions are clearly documented in scope. Pinned source: Boneh & Shoup, 'A Graduate Course \
+    in Applied Cryptography', Version 0.6 (Jan 2023, \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755)."
   scope := "Both sentences of Theorem 9.1 (proof pp. 363–365), for any SymmetricCipher: strict PPT \
     key generation and encryption, deterministic polynomial-time decryption returning a \
     message or a rejection, and correct decryption of encryptions of n-bit messages; the \
@@ -8669,6 +11802,15 @@ register_result "prepend-key-prf-random-oracle" where
     Cslib.Crypto.PRF.roAdvantage_prependKey_keyAppend_le,
     Cslib.Crypto.PRF.negligible_roAdvantage_prependKey_keyAppend
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 8.10.2, Attack Game 8.4, Definition 8.5, and Theorem 8.9 (printed \
+    pp. 329-330, PDF pp. 345-346). Verified that all four theorems faithfully formalize the \
+    unconditional Q_ro/|K| bound and asymptotic ROM PRF security both for general injective \
+    key-input encodings and for fixed-length key prepending k || x. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Attack Game 8.4 for finite types Key, X, M and T: both experiments sample a uniform \
     oracle table O : M → T; Experiment 0 samples a uniform key and answers each F-query x with \
     F_pre(k, x) = O(encode(k, x)), Experiment 1 answers with a uniform f : X → T, and both \
@@ -8700,6 +11842,15 @@ register_result "merkle-damgard-collision-resistance" where
     Cslib.Crypto.CompressionFamily.collisionResistant_lengthStrengthenedMD,
     Cslib.Crypto.CompressionFamily.hashFamily_lengthStrengthenedMD
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.4, Fig. 8.5 and Theorem 8.3, pp. 295-298; Attack Game 8.1 and Defs 8.1-8.2, \
+    pp. 290-291): verified CompressionFamily, HashFamily, mdLengthBlocks, lengthStrengthenedMD, \
+    collisionResistant_lengthStrengthenedMD, and hashFamily_lengthStrengthenedMD. Faithful to \
+    Theorem 8.3 with padding-width and keyed-parameter deviations clearly disclosed. Pinned \
+    source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Let h be a CompressionFamily: deterministic polynomial time, mapping 2n-bit inputs \
     under a uniform n-bit key to n-bit digests, and collision resistant on 2n-bit inputs \
     against uniform strict PPT finders (Attack Game 8.1 and Definitions 8.1–8.2, pp. 290–291, \
@@ -8734,6 +11885,14 @@ register_result "davies-meyer-ideal-cipher-collision-resistance" where
     Cslib.IdealCipher.daviesMeyer_collisionGame_mul_le,
     Cslib.IdealCipher.daviesMeyer_collisionGame_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.5.3, Theorem 8.4, printed p. 302; Section 8.5.2, p. 300; p. 304): verified \
+    exact (Q + 1)(Q + 2)/|X| collision bound for adaptive randomized Q-query ideal-cipher finders \
+    on Davies-Meyer over any finite group X. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "The ideal cipher is a family of independent uniform permutations Π_k of a finite \
     nonempty block set X, one for each key of a finite key set K. A CollisionFinder is a \
     randomized adaptive oracle program (ProbOracleComp) with private uniform finite coin \
@@ -8766,6 +11925,13 @@ register_result "davies-meyer-insecure-variants" where
     Cslib.IdealCipher.exists_collisionFinder_keyMasked,
     Cslib.IdealCipher.exists_collisionFinder_keyMaskedInput
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.14, Exercise 8.11, printed p. 349; Section 8.5.2, h_4 and h_5, p. 301): \
+    verified exact h_4/h_5 definitions and probability-1 two-query ideal-cipher collision finders. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, \
+    Jan. 2023, SHA-256 67bc4507f755)."
   scope := "Keys and blocks are the same finite set X with a group structure + (XOR on {0,1}^n). \
     keyMasked Π (k, x) = Π_k(x) + k is h₄(x, y) = E(y, x) ⊕ y with its arguments swapped, and \
     keyMaskedInput Π (k, x) = Π_k(k + x) + k is h₅(x, y) = E(x, x ⊕ y) ⊕ x. Two kinds of result \
@@ -8798,6 +11964,14 @@ register_result "second-preimage-counting-and-inversion" where
     Cslib.Crypto.succProbability_inversionExperiment_uniform_le_two_mul_add_div,
     Cslib.Crypto.succProbability_inversionExperiment_uniform_le_add_card_div
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.14 pp. 352-353, Section 8.11.1 p. 336; PDF pp. 368-369, 352): Exercise 8.23(a) \
+    and concrete bound (8.22) of 8.23(b) verified faithful across all 6 points, including the \
+    sharper factor-1 bound OWadv <= SPRadv + |T|/|M|. Pinned source: BonehShoup2023: Dan Boneh and \
+    Victor Shoup, A Graduate Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "For any function H : M → T between finite types, M nonempty, and any s > 0 with \
     s·|T| ≤ |M| (the book assumes s > 1). card_not_hasSecondPreimage_div_le (8.23(a)): the \
     inputs m with no m′ ≠ m such that H(m′) = H(m) form at most a 1/s fraction of M. The \
@@ -8826,6 +12000,15 @@ register_result "second-preimage-resistance-implies-one-way" where
   theorems := [
     Cslib.Crypto.SecondPreimageResistantOn.oneWayOn_of_outputLength
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.11.1 p. 337, Section 8.14 pp. 352-353; PDF pp. 353, 368-369): eq. (8.17) \
+    second implication and asymptotic Exercise 8.23(b) verified faithful across all 6 points with \
+    certified uniform strict-PPT reduction inverterToSecondPreimage. Pinned source: \
+    BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version \
+    0.6 (Jan. 2023), https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 \
+    67bc4507f755)."
   scope := "H is one function on bit strings, evaluated in deterministic polynomial time, that \
     maps n-bit inputs to outLen(n)-bit digests. Hypotheses: SecondPreimageResistantOn H valid \
     and 2^outLen(n) / 2^n negligible. Conclusion: OneWayOn H valid, on the same answer domain. \
@@ -8853,6 +12036,15 @@ register_result "one-way-not-second-preimage-resistant" where
     Cslib.Crypto.OneWayOn.ignoreHeadBit,
     Cslib.Crypto.not_secondPreimageResistantOn_ignoreHeadBit
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 8.11.1 (printed p. 337, PDF p. 353) and Definition 8.6 (printed p. \
+    336, PDF p. 352). Verified that OneWayOn.ignoreHeadBit and \
+    not_secondPreimageResistantOn_ignoreHeadBit faithfully formalize the separation example h'(m, \
+    b):= h(m) with certified strict-PPT reduction and second-preimage finder. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "h is one function on bit strings, evaluated in deterministic polynomial time, and h′ \
     is ignoreHeadBit h, with h′(b :: m) = h(m): the source's h′(m, b) := h(m), with the extra \
     bit first. OneWayOn.ignoreHeadBit: if OneWayOn h valid, then OneWayOn h′ valid, for an \
@@ -8883,6 +12075,15 @@ register_result "second-preimage-resistant-not-one-way" where
     Cslib.Crypto.SecondPreimageResistantOn.plantEasyBranch,
     Cslib.Crypto.not_oneWayOn_plantEasyBranch
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 8.14 p. 353; PDF p. 369): Exercise 8.23(c) verified faithful across all 6 points \
+    for power-of-two polynomially bounded compression factors s(n) = 2^(k n - 1), with certified \
+    strict-PPT easy-branch inverter and transparent scope disclosure. Pinned source: \
+    BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version \
+    0.6 (Jan. 2023), https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 \
+    67bc4507f755)."
   scope := "For a function H on bit strings and a branch-width schedule k : ℕ → ℕ, \
     H′ = plantEasyBranchAt k H maps a word w of length n to true :: w.drop (k n) when its first \
     k n bits are all false, and to false :: H(w) otherwise (specializing to plantEasyBranch k H \
@@ -8922,6 +12123,14 @@ register_result "xor-tcr-from-second-preimage" where
   theorems := [
     Cslib.Crypto.SecondPreimageResistantOn.targetCollisionResistantOn_xorTargetHash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 8.11.3, Theorem 8.12 and eq. (8.18), printed p. 338 (PDF p. 354), \
+    with Definition 8.6 (p. 336, PDF p. 352) and Attack Game 8.5 / Definition 8.7 (pp. 337-338, \
+    PDF pp. 353-354). Statement and opened SPR/TCR/collision definitions match the primary source. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, \
+    Jan 19, 2023; SHA-256 67bc4507f755)."
   scope := "The keyed hash H_tcr(k, m) = H(k ⊕ m) of equation (8.18) (p. 338), as xorTargetHash, \
     with keys and messages of n bits: the source's M is taken to be {0,1}^n, with ⊕ the bitwise \
     XOR. H is one unkeyed function on bit strings, without a system parameter, evaluated in \
@@ -8947,6 +12156,14 @@ register_result "repeated-one-way" where
   theorems := [
     Cslib.Crypto.OneWayOn.repeatedInversion_negligible
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 13.4.1 pp. 539-540, Section 8.11.1 p. 336; PDF pp. 555-556, 352): Attack Game \
+    13.3 and Lemma 13.5 verified faithful across all 6 points, with certified uniform strict-PPT \
+    dyadic-slot reduction repeatedInverter. Pinned source: BonehShoup2023: Dan Boneh and Victor \
+    Shoup, A Graduate Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "f is one function on bit strings, evaluated in deterministic polynomial time. \
     Hypothesis: OneWayOn f valid for an answer domain valid that contains every n-bit word. At \
     valid n w = decide (w.length = n) it is Definition 8.6 (Section 8.11.1, p. 336) on \
@@ -8978,6 +12195,15 @@ register_result "tcr-hash-and-sign-signature" where
   theorems := [
     Cslib.Crypto.SignatureScheme.EUFCMA.eufCMA_wordScheme
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 13.2.1, Theorem 13.2, printed p. 534 (PDF p. 550), with \
+    construction (13.2) on p. 533 (PDF p. 549), Attack Game 13.1 / Definition 13.2 (pp. 529-530), \
+    and Attack Game 8.5 / Definition 8.7 (pp. 337-338). Statement, scheme definition, and \
+    certified reductions match the source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "The derived scheme S′ of construction (13.2) (p. 533), as TCRSignature.wordScheme S \
     H: to sign m, sample a uniform H.keyLen n-bit key r, sign the pair (r, H(r, m)) under S and \
     output (r, σ), where the source outputs (σ, r); to verify, check that r has H.keyLen n bits \
@@ -9016,6 +12242,14 @@ register_result "rsa-common-root-shamir-trick" where
     Cslib.Crypto.commonRoot_lt,
     Cslib.Crypto.computableInPolyTime_commonRoot
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.6.2 p. 416; PDF p. 432): natural-exponent case of Theorem 10.6 (Shamir's \
+    trick) verified faithful across all 6 points, with all edge cases and binary polynomial-time \
+    efficiency checked. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate \
+    Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "commonRoot n e f w y returns y mod n when f = 0, w mod n when f = 1, and otherwise \
     y^s (w⁻¹)^t mod n with s = e⁻¹ mod f and t = (es − 1)/f, so that es − ft = 1; the book \
     finds es + ft = 1 by the extended Euclidean algorithm and outputs y^s w^t. For 0 < n, \
@@ -9041,6 +12275,14 @@ register_result "rsa-hash-collision-resistance" where
   theorems := [
     Cslib.Crypto.RSAOneWay.collisionResistantForOn_rsaHashProb
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.6.2 pp. 415-417; PDF pp. 431-433): Theorem 10.7 verified faithful across all \
+    6 points, using a certified fair-coin nontrivial-unit sampler and certified uniform strict-PPT \
+    reductions to RSAOneWay. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate \
+    Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Hypotheses: RSAOneWay gen, the RSA assumption (Attack Game 10.3 and Definition 10.5, \
     pp. 404–405) for a key law gen on RSADesc with a uniform challenge in Z_N, and that the \
     exponent e is prime for every key in the support of gen n, for all large n. The source \
@@ -9087,6 +12329,14 @@ register_result "rsa-crt-fault-attack" where
     Cslib.Crypto.computableInPolyTime_crtKey_invert,
     Cslib.Crypto.computableInPolyTime_gcd_val_pow_sub
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.4.3 pp. 701-702; PDF pp. 717-718): RSA-CRT inversion correctness, \
+    fault-attack gcd recovery, and binary polynomial-time certificates verified faithful across \
+    all 6 points. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in \
+    Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "For an RSA key RSADesc: distinct primes p and q, n = pq, and e·d ≡ 1 modulo \
     (p − 1)(q − 1). The RSA-CRT key is (p, q, d_p, d_q, q_inv) with d_p = d mod (p − 1), \
     d_q = d mod (q − 1) and q_inv = q⁻¹ mod p, computed by the extended Euclidean algorithm \
@@ -9113,6 +12363,16 @@ register_result "blinded-cdh-hard" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.CDH.negligible_blindedCDHGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 21.11.5, Lemma 21.7, printed p. 910, PDF p. 924): faithful. \
+    CDH.negligible_blindedCDHGame proves that under F.CDH setup every uniform strict-PPT adversary \
+    wins blindedCDHGame with negligible probability, via the certified strict-PPT fair-coin \
+    reduction blindedCDHToCDHAdversary (with proved 2 / 2^n sampling gap). Arbitrary setup law and \
+    omission of the surrounding PAKE_2 protocol are clearly documented in scope. Pinned source: \
+    Boneh & Shoup, 'A Graduate Course in Applied Cryptography', Version 0.6 (Jan 2023, \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755)."
   scope := "Over a PrimeOrderGroupFamily with group parameters drawn from a setup law, under the \
     CDH assumption F.CDH setup (Attack Game 10.5 and Definition 10.7, pp. 409–410); the setup \
     law need not be efficiently samplable, and the assumption is Boneh–Shoup's when it is. \
@@ -9137,6 +12397,14 @@ register_result "two-point-blinded-cdh-hard" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.CDH.negligible_blindedCDHPairGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 21.11.5, Lemma 21.8, printed p. 911 (PDF p. 925; section starts \
+    p. 909, PDF p. 923), with CDH in Attack Game 10.5 and Definition 10.7 (pp. 409-410, PDF pp. \
+    425-426). Statement, game definition, and certified PPT reduction match the primary source. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, \
+    Jan 19, 2023; SHA-256 67bc4507f755)."
   scope := "Over a PrimeOrderGroupFamily with group parameters drawn from a setup law, under the \
     CDH assumption F.CDH setup (Attack Game 10.5 and Definition 10.7, pp. 409–410); the setup \
     law need not be efficiently samplable, and the assumption is Boneh–Shoup's when it is. \
@@ -9162,6 +12430,13 @@ register_result "kem-dem-hybrid-correctness" where
   theorems := [
     Cslib.Crypto.Encryption.hybridDecrypt_hybridEncrypt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 11.8, Exercise 11.9(a), pp. 460-461; Def 11.1, p. 436; Def 2.10, p. 31): \
+    verified hybridEncrypt, hybridDecrypt, and hybridDecrypt_hybridEncrypt. Faithfully formalizes \
+    KEM-DEM hybrid decryption correctness. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "The hybrid scheme of the exercise (p. 461): hybridEncrypt encaps encryptSym draws \
     (k, c_kem) ← encaps n pk and c ← encryptSym n k m and outputs the framed pair (c_kem, c); \
     hybridDecrypt ctSpace decaps decryptSym rejects a word that is not such a pair or whose \
@@ -9193,6 +12468,15 @@ register_result "kem-dem-hybrid-ind-cpa-corrected" where
     Cslib.Crypto.Encryption.KEMINDCPA.hybrid_indcpaOn,
     Cslib.Crypto.Encryption.KEMINDCPA.hybrid_indcpa
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 11.8, Exercise 11.9(b), pp. 460-461; Attack Games 2.1 and 11.1, pp. 16 and \
+    436-437): verified KEMINDCPA, DEMOneTimeKeyINDCPAOn, hybrid_indcpa, and hybrid_indcpaOn. \
+    Confirmed the printed exercise omits pk from the KEM adversary input and that the corrected \
+    KEMINDCPA formulation is faithfully stated and transparently documented. Pinned source: \
+    BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "A corrected form of Exercise 11.9(b). The exercise's KEM challenger sends only \
     (k_b, c_kem) (p. 460), and under that notion part (b) is false: if key generation outputs a \
     uniform pk with sk = pk and encapsulation returns (pk, []), both printed experiments show a \
@@ -9229,6 +12513,14 @@ register_result "rsa-unit-preimage-variant" where
   theorems := [
     Cslib.Crypto.RSAOneWay.rsaUnitOneWay
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.6.2 p. 416; PDF p. 432): Theorem 10.5 verified faithful across all 6 points, \
+    with certified uniform strict-PPT reduction unitRSAToRSA handling non-unit challenges via gcd \
+    factoring. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate Course in \
+    Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Hypothesis: RSAOneWay gen, the RSA assumption (Attack Game 10.3 and Definition 10.5, \
     pp. 404–405) for a key law gen on RSADesc, with the preimage x uniform in Z_N and uniform \
     strict PPT inverters that read (1^n, N, e, y) and return a residue modulo N. Conclusion: \
@@ -9254,6 +12546,14 @@ register_result "rsa-unit-preimage-converse" where
     Cslib.Crypto.RSAUnitOneWay.rsaOneWay,
     Cslib.Crypto.rsaOneWay_iff_rsaUnitOneWay
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.11 p. 431; PDF p. 447): Exercises 10.25 and 10.26 verified faithful across \
+    all 6 points, with exact total-variation distance bound < 4/2^l and asymptotic \
+    converse/equivalence. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A Graduate \
+    Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Exercise 10.25 (dist_uniformOfFintype_zmod_units_lt): for distinct primes p and q of \
     at least ℓ bits, the uniform law on Z_pq and the uniform law on Z_pq^*, as residues, are at \
     statistical distance less than 4/2^ℓ = 2^-(ℓ-2); the source's primes, from RSAGen(ℓ, e), \
@@ -9279,6 +12579,14 @@ register_result "winternitz-domination-free" where
   theorems := [
     Cslib.Crypto.OneTimeSignature.winternitzDigits_dominationFree
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 14.3.1, Lemma 14.5, printed p. 593 (PDF p. 609; Section 14.3.1 \
+    begins p. 592, PDF p. 608), and Definition 14.4 (Section 14.3, p. 591, PDF p. 607). The \
+    domination-free theorem and Winternitz checksum encoding match the primary source. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, \
+    2023; SHA-256 67bc4507f755)."
   scope := "DominationFree is Definition 14.4 (p. 591): for distinct messages m and m′, P(m) is \
     not coordinatewise at most P(m′). winternitzDigits d n0 n1 is the function P of \
     Section 14.3.1 (pp. 592–593): the n0 base-(d + 1) digits of the message, then the n1 \
@@ -9305,6 +12613,14 @@ register_result "lamport-one-time-signature" where
   theorems := [
     Cslib.Crypto.OneWayOn.oneTimeEUFCMA_lamport
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 14.1, pp. 584-585; Theorem 14.2, p. 587; Def 14.1, p. 583; Def 8.6, p. 336): \
+    verified OneWayOn, SignatureScheme.OneTimeEUFCMA, lamportSignatureScheme, and \
+    OneWayOn.oneTimeEUFCMA_lamport. Construction, correctness, and reduction to one-wayness match \
+    the source. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Basic Lamport one-time signature scheme S_L (lamportScheme f hf) built from one \
     unkeyed function f on bit strings, evaluated in deterministic polynomial time. Parameter \
     setting: message length v = n equals the security parameter and domain X = {0,1}^n, with \
@@ -9339,6 +12655,14 @@ register_result "optimized-lamport-containment-free" where
   theorems := [
     Cslib.Crypto.OneTimeSignature.optSet_containmentFree
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 14.2.1, Lemma 14.3 (printed p. 588, PDF p. 604; proof p. 589) and \
+    Definition 14.3 (p. 587). Verified that optSet_containmentFree faithfully formalizes Lemma \
+    14.3 for all v < 2^w with the LSB-first checksum bit order clearly documented. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "ContainmentFree is Definition 14.3 (p. 587): for distinct messages m and m′, P(m) is \
     not a subset of P(m′). optSet v w is P_opt of Section 14.2.1 (p. 588) on v-bit messages: \
     the positions of the 1 bits of m, followed by a w-bit encoding of the number of 0 bits of \
@@ -9359,6 +12683,14 @@ register_result "indexed-signature-counter-nonce" where
   theorems := [
     Cslib.Crypto.IndexedSignatureScheme.IndexedEUFCMA.counterEUFCMA
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 14.6.4, pp. 602-603; Section 14.6.1, Def 14.6, p. 597): verified \
+    IndexedSignatureScheme, counterSigningOracle, counterVerify, counterEufCmaGame, \
+    isOraclePPT_counterForger, and IndexedEUFCMA.counterEUFCMA. Faithful to the counter-nonce \
+    construction. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Premise: IndexedEUFCMA S, Definition 14.6 (p. 597): a q-indexed signature on the \
     message space {1, …, q} × M, secure against efficient adversaries whose signing queries \
     use distinct indices and who win with a valid signature on a new pair (u, m). Here \
@@ -9390,6 +12722,14 @@ register_result "span-program-change-of-basis-equivalence" where
   theorems := [
     Cslib.Crypto.Protocols.SecretSharing.shareDist_linearUniformAccessScheme_mulRight
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 22.5.2.3, Lemma 22.15, printed p. 982 (PDF p. 996), with \
+    Construction 22.2 and Definition 22.23 (pp. 979-981, PDF pp. 993-995). Statement, \
+    share-distribution definition, and MonotoneSpanProgram.mulRight match the primary source. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, \
+    Jan 19, 2023; SHA-256 67bc4507f755)."
   scope := "Let P be a monotone span program (Definition 22.21, p. 978) whose matrices M_i have \
     size d_i × d over a finite field F, and R an invertible d × d matrix whose top row is e₁. \
     Then P.mulRight R, with matrices M_i R, is equivalent to P (Definition 22.23, p. 981): for \
@@ -9409,6 +12749,14 @@ register_result "product-relation-dealer-soundness" where
   theorems := [
     Cslib.Crypto.Protocols.MPC.ProductRelation.eval_honestPartiesRun_accept_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 23.2.4.6, Lemma 23.1 (printed p. 1016, PDF p. 1030) and Protocol \
+    23.5 (pp. 1014-1015). Verified that eval_honestPartiesRun_accept_le faithfully formalizes the \
+    2m/(q - m - 1) dealer-soundness bound for Protocol 23.5 with explicit prime q and 2m < q \
+    hypotheses. Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (Version 0.6, Jan. 2023; SHA-256 67bc4507f755)."
   scope := "Protocol 23.5 (Section 23.2.4.5, pp. 1014–1015) over Z_q for a prime q, with m \
     product relations (23.7). The dealer is corrupt: its messages to P₁ and P₂ (a_ki and b_ki \
     for k = 0, …, m, and c_ki for k = 0, …, 2m) are arbitrary values. The statement holds for \
@@ -9433,6 +12781,15 @@ register_result "product-relation-simulation-privacy" where
     Cslib.Crypto.Protocols.MPC.ProductRelation.eval_experiment0P1_eq_experiment1P1,
     Cslib.Crypto.Protocols.MPC.ProductRelation.eval_experiment0P2_eq_experiment1P2
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 23.2.4.7, Fact 23.2 (printed pp. 1016-1017, PDF pp. 1030-1031). \
+    Verified that eval_experiment0P1_eq_experiment1P1 and eval_experiment0P2_eq_experiment1P2 \
+    faithfully formalize exact distributional simulation privacy for both corrupt P1 (simulator \
+    S_D^(1)) and corrupt P2 (simulator S_D^(2)) against unbounded interactive adversaries. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. \
+    2023; SHA-256 67bc4507f755)."
   scope := "Experiments 0 and 1 of Section 23.2.4.7 (p. 1017) for Protocol 23.5 (p. 1015) over \
     Z_q for a prime q, with an honest dealer. eval_experiment0P1_eq_experiment1P1 (corrupt \
     P₁): the adversary chooses values (23.5) and (23.6) satisfying (23.7) on every outcome of \
@@ -9461,6 +12818,13 @@ register_result "kleene-post-incomparable" where
     Nat.RecursiveIn.KleenePost.not_limA_le_limB,
     Nat.RecursiveIn.KleenePost.not_limB_le_limA
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: opened all \
+    Lean definitions and theorems in KleenePost.lean, RecursiveInCode.lean, and Mathlib \
+    TuringDegree.lean with no internal soundness, vacuity, or model defects found, but neither \
+    cited source (KleenePost1954 on JSTOR; Soare1987 on Springer) is legally available open access \
+    for direct verification."
   scope := "Finite-extension construction of two sets A = {n | limA n = true} and \
     B = {n | limB n = true} whose characteristic functions A.indicator 1 and B.indicator 1 \
     are Turing incomparable (¬A ≤ᵀ B and ¬B ≤ᵀ A) under Mathlib's TuringReducible over \
@@ -9471,16 +12835,25 @@ register_result "kleene-post-below-jump" where
   title := "Kleene–Post theorem: incomparable sets constructed by finite extension lie below ∅′"
   topic := "computability"
   sources := [
-    { paper := KleenePost1954, theorem := unverified, locator := unverified },
-    { paper := Soare1987, theorem := unverified, locator := unverified },
     { paper := Simpson2005, theorem := "Theorem 2.6.4",
-      locator := "§2.6, pp. 30–31 (November 1, 2005 draft)" }
+      locator := "§2.6, pp. 30-31 (November 1, 2005 draft)" }
   ]
   theorems := [
     kleene_post_below_jump,
     Nat.RecursiveIn.KleenePost.halts_reducibleTo_halting,
     Nat.RecursiveIn.KleenePost.rec_stageNat
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Simpson2005 \
+    (Topics in Logic and Foundations: Spring 2004, November 1, 2005 draft, Section 2.6, Theorem \
+    2.6.4, printed pp. 30-31, PDF pp. 31-32; KleenePost1954 and Soare1987 paywalled and not \
+    retrieved): opened kleene_post_below_jump, halts_reducibleTo_halting, rec_stageNat, halting, \
+    limA, limB, Code.evaln, and Mathlib TuringReducible. Faithfully proves the upper-bound half \
+    (limA, limB <=T 0') of Simpson Theorem 2.6.4 for the exact incomparable sequences constructed \
+    in publicly imported KleenePost.lean; locator and scope match verbatim. Pinned source: \
+    Simpson2005 (https://sgslogic.net/t20/notes/topics-s04.pdf, draft dated November 1, 2005, \
+    SHA-256 3878a49e3f33)."
   scope := "Proves that the Kleene–Post limit sequences limA and limB from KleenePost are \
     Turing reducible to the characteristic function halting.indicator 1 of the diagonal \
     ordinary-code halting set halting = {c | (Nat.Partrec.Code.eval (ofNat Code c) c).Dom}, \
@@ -9532,7 +12905,8 @@ register_result "dnnf-size-multipartition-cover" where
   title := "DNNF size bounds the multi-partition rectangle cover number"
   topic := "circuit complexity"
   sources := [
-    { paper := BovaCapelliMengelSlivovsky2016, theorem := unverified, locator := unverified },
+    { paper := BovaCapelliMengelSlivovsky2016, theorem := "Theorem 6",
+      locator := "IJCAI 2016, §3, printed pp. 1011-1012 (147.pdf, PDF pp. 4-5)" },
     { paper := ArenasBroadrickLiewVanDenBroeck2026, theorem := "Theorem 3.1",
       locator := "§3.2, p. 9" }
   ]
@@ -9541,6 +12915,15 @@ register_result "dnnf-size-multipartition-cover" where
     Cslib.Circuits.NNF.coverNumberFun_le_size,
     Cslib.Circuits.NNF.coverNumberFun_false_le_size
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BovaCapelliMengelSlivovsky2016 (IJCAI 2016, 147.pdf, section 3 Theorem 6, pp. 1011-1012 / PDF \
+    pp. 4-5) and ArenasBroadrickLiewVanDenBroeck2026 (arXiv:2612.32138, section 3.2 Theorem 3.1, \
+    p. 9): verified exists_isCover, coverNumberFun_le_size, coverNumberFun_false_le_size, and \
+    opened definitions; all 6 points match. Pinned source: \
+    https://www.ijcai.org/Proceedings/16/Papers/147.pdf (IJCAI 2016, SHA-256 547f2d6bf278efa0); \
+    https://arxiv.org/pdf/2612.32138.pdf (arXiv:2612.32138v1, SHA-256 c5ac76e93a39f702)."
   scope := "NNF DAGs with literal and constant leaves and fan-in-two gates on finitely many \
     nodes, size = number of nodes; for at least two variables, a DNNF with s nodes computing f \
     gives a cover of f⁻¹(1) by s rectangles, each for its own partition with both sides of at \
@@ -9550,12 +12933,22 @@ register_result "ddnnf-negation-expander-bounds" where
   title := "Per-graph d-DNNF upper and DNNF negation bounds for 3-edge-coloured cubic expanders"
   topic := "circuit complexity"
   sources := [
-    { paper := ArenasBroadrickLiewVanDenBroeck2026, theorem := "Proposition 5.1 and Theorem 5.3",
-      locator := "§5 (Proposition 5.1, Theorem 5.3)" }
+    { paper := ArenasBroadrickLiewVanDenBroeck2026,
+      theorem := "Proposition 5.1 and Theorem 5.3 (via Theorem 3.1)",
+      locator := "arXiv:2612.32138, §3.1 p. 8, §5.1 p. 11, §5.2 p. 12" }
   ]
   theorems := [
     Cslib.CubicEdgeColoring.ddnnf_negation_separation
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Arenas-Broadrick-Liew-Van den Broeck (arXiv:2612.32138, §3.1 Thm 3.1, §5.1 Prop 5.1 p. 11, \
+    §5.2 Thm 5.3 p. 12): ddnnf_negation_separation faithfully formalizes the per-graph d-DNNF O(n) \
+    upper bound and exponential DNNF negation lower bound for 3-edge-colored cubic expanders. \
+    Note: the STOC 2027 GitHub release URL in references.bib returned HTTP 404, while \
+    arXiv:2612.32138 is live. Pinned source: https://arxiv.org/pdf/2612.32138 (arXiv:2612.32138v1, \
+    submitted 2026-12-19, 35 pp., SHA-256 c5ac76e93a39)."
   scope := "Per-graph bounds only (combining Proposition 5.1's O(n) upper bound and Theorem 5.3's \
     DNNF size lower bound via Theorem 3.1): for every cubic graph with a proper 3-edge-colouring \
     on n ≥ 2 vertices that is a balanced-cut γ-edge expander, f_G has a d-DNNF with at most \
@@ -9572,6 +12965,13 @@ register_result "three-sat-complement-ph-collapse" where
       locator := "2007 public draft, printed p. 100 / PDF p. 116" }
   ]
   theorems := [Cslib.Complexity.PH_eq_NP_of_ThreeSAT_reducible_compl]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    2007-01-08 web draft: visually verified Chapter 5 Exercise 3 on printed p. 100 (PDF p. 116) \
+    including the overline on 3SAT. PH_eq_NP_of_ThreeSAT_reducible_compl matches the collapse \
+    statement over arbitrary encodings. Pinned source: Arora-Barak 2007-01-08 web draft \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "Native polynomial-time many-one reduction with encCNF. ThreeSAT has clause width \
     at most three; its complement is inside all CNF Nat, including wider formulas. \
     The conclusion PH enc = NP enc holds for every explicit encoding enc."
@@ -9584,6 +12984,13 @@ register_result "arora-barak-relativized-ph-collapse" where
       locator := "2007-01-08 public draft, printed p. 100 / PDF p. 116" }
   ]
   theorems := [Cslib.Complexity.PHWithOracle_subset_PWithOracle_of_eq_NPWithOracle]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    2007-01-08 web draft: verified Chapter 5 Exercise 9 on printed p. 100 (PDF p. 116). \
+    PHWithOracle_subset_PWithOracle_of_eq_NPWithOracle faithfully formalizes P^O = NP^O implying \
+    PH^O subset P^O over arbitrary injective encodings. Pinned source: Arora-Barak 2007-01-08 web \
+    draft (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "For an arbitrary fixed Boolean-word oracle O, equality of relative P and NP on \
     Boolean words implies the exercise's inclusion PH^O ⊆ P^O. The Lean conclusion holds on \
     every explicit instance encoding. A native polynomial-time multitape verifier queries O \
@@ -9597,6 +13004,14 @@ register_result "tautology-conp-complete" where
       locator := "2007 public draft, Section 2.6, printed p. 57 / PDF p. 73" }
   ]
   theorems := [Cslib.Complexity.TAUTOLOGY_coNPComplete]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (web draft 2007-01-08, theory.cs.princeton.edu/complexity/book.pdf): verified §2.6.1 Example \
+    2.23 on printed p. 57 (PDF p. 73). TAUTOLOGY_coNPComplete faithfully matches coNP-completeness \
+    of TAUTOLOGY under encQBF. Pinned source: https://theory.cs.princeton.edu/complexity/book.pdf \
+    (Arora and Barak, Computational Complexity: A Modern Approach, web draft dated 2007-01-08 \
+    21:59, 489 pp.; SHA-256 da0881782a35)."
   scope := "Boolean formulas are the quantifier-free formulas of QBF Nat (variables, constants, \
     negation, conjunction, disjunction) in the prefix token encoding encQBF; TAUTOLOGY is a \
     total language on QBF Nat, so formulas with quantifiers are non-members. Membership in coNP \
@@ -9611,6 +13026,13 @@ register_result "np-eq-conp-iff-threesat-tautology" where
       locator := "2007 public draft, printed p. 62 / PDF p. 78" }
   ]
   theorems := [Cslib.Complexity.NP_eq_coNP_iff_ThreeSAT_reducible_TAUTOLOGY]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    2007-01-08 web draft: verified Chapter 2 Exercise 7 on printed p. 62 (PDF p. 78). \
+    NP_eq_coNP_iff_ThreeSAT_reducible_TAUTOLOGY matches the mutual polynomial-time many-one \
+    reducibility characterization of NP = coNP. Pinned source: Arora-Barak 2007-01-08 web draft \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "NP = coNP is quantified over every explicit instance encoding. The reductions are \
     native polynomial-time many-one reductions between ThreeSAT under encCNF (clause width at \
     most three) and TAUTOLOGY under encQBF (quantifier-free QBF Nat). The proof instantiates \
@@ -9656,14 +13078,23 @@ register_result "goldreich-proof-system-np-conp" where
     NP = coNP"
   topic := "proof complexity"
   sources := [
-    { paper := Goldreich2007DraftR6, theorem := "Theorem B.13 (with Definition B.12)",
-      locator := "May 2007 draft r6.pdf, PDF p. 19; printed p. 527" },
     { paper := CookReckhow1979, theorem := "Propositions 1.1 and 1.4 (with Definition 1.3)",
-      locator := "Section 1, pp. 37–38" }
+      locator := "Section 1, pp. 37-38" }
   ]
   theorems := [
     Cslib.Complexity.ProofSystem.NP_eq_coNP_iff_exists_polynomiallyBounded
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CookReckhow1979 (cook_reckhow.pdf, JSL 44(1), 1979, Section 1 Propositions 1.1 and 1.4 with \
+    Definition 1.3, printed pp. 37-38). Opened ProofSystem, PolynomiallyBounded, NP, coNP, encCNF, \
+    UNSAT, and NP_eq_coNP_iff_exists_polynomiallyBounded; all 6 checks pass against \
+    CookReckhow1979 (the original primary source whose surjection definition Lean formalizes). \
+    Secondary textbook draft Goldreich2007DraftR6 (r6.pdf) was anti-bot gated on weizmann.ac.il \
+    and its Theorem B.13 / p. 527 locator was not independently re-verified. Pinned source: \
+    https://www.cs.toronto.edu/~sacook/homepage/cook_reckhow.pdf (JSL 44(1), Mar 1979, pp. 36-50, \
+    SHA-256 4e70fffe4335)."
   scope := "CNF refutation form of the Cook–Reckhow equivalence: NP = coNP (quantified over \
     every instance type and encoding) iff there exists a polynomially bounded proof system for \
     the unsatisfiable CNF formulas (encCNF), instead of tautologies, matching the refutation \
@@ -9690,6 +13121,16 @@ register_result "bounded-termination-exponential-completeness" where
     Cslib.Complexity.BoundedTermination.mk_desc_mem_iff,
     Cslib.Complexity.BoundedTermination.mem_reencode_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR2 (r2.pdf via Wayback archive of wisdom.weizmann.ac.il/~oded/CC/r2.pdf, \
+    Chapter 4, Exercises 4.6-4.7 printed p. 152 / PDF p. 36 and bounded universal function printed \
+    p. 144 / PDF p. 28): verified E membership, non-membership in P, EXP Karp-completeness, and \
+    exact any-output halting semantics. Pinned source: \
+    https://web.archive.org/web/20251216035121id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r2.pdf (Goldreich, Computational Complexity: A Conceptual Perspective, Draft R2, Jan 2007, 84 \
+    pp., SHA-256 40c735ae7a67331b)."
   scope := "Plain bit-word language with total description/input decoders and an MSB-first binary \
     clock; any halted output is allowed. E membership and EXP Karp-completeness hold on all \
     words; canonical native finite-machine triples have exact step-bound semantics. The chosen \
@@ -9712,6 +13153,15 @@ register_result "valiant-zero-one-permanent-sharp-p-complete" where
     Cslib.Complexity.bipartitePerfectMatchingCount_computableInPolyTimeWithOracle,
     Cslib.Complexity.intPermanent_sharpPMetricHard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (2007-01-08 draft, Theorem 9.8, printed p. 175 / PDF p. 191) and Goldreich2007Draft (r3.pdf, \
+    Theorem 6.20, printed p. 225 / PDF p. 23): verified ZeroOnePermanent, \
+    BipartitePerfectMatchingCount, IntPermanent, metric completeness, and bit-oracle \
+    Cook-reduction endpoints; all 6 points match. Pinned source: AroraBarak07 2007-01-08 draft \
+    (SHA-256 da0881782a35) and Goldreich2007Draft r3.pdf (Wayback archive of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r3.pdf, Feb 2007, SHA-256 ca708e9ee6b6)."
   scope := "Dense Boolean tables (encBoolTable) read as n x n 0/1 matrices, and the bipartite \
     graphs on Fin n + Fin n they describe (Mathlib perfect matchings). Membership in #P by a \
     native permutation-matrix verifier; hardness under one-query metric reductions composed \
@@ -9730,6 +13180,16 @@ register_result "bilinear-finite-field-fingerprint" where
   theorems := [Cslib.Probability.toOuterMeasure_bilinear_ne_zero_ge,
     Cslib.Probability.toOuterMeasure_bilinear_zmod_ne_zero_ge,
     Cslib.Probability.toOuterMeasure_bilinear_vecMulVec]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR5 r5.pdf (Exercise 9.22, printed p. 452, PDF p. 70, visually verified via \
+    rendered page image) and Lean declarations toOuterMeasure_bilinear_ne_zero_ge, \
+    toOuterMeasure_bilinear_zmod_ne_zero_ge, and toOuterMeasure_bilinear_vecMulVec. All 6 points \
+    match, generalizing GF(p) to arbitrary finite fields with exact outer-product tightness. \
+    Pinned source: Goldreich2007DraftR5 r5.pdf Apr 2007 draft \
+    (https://www.wisdom.weizmann.ac.il/~oded/CC/r5.pdf via Wayback 20251216033259, 124 pp., \
+    SHA-256 67616fb473bf)."
   scope := "Arbitrary finite field and finite rectangular matrix with M ≠ 0. Independent \
     uniform product sampling detects a nonzero bilinear fingerprint with probability at \
     least (1 - 1/|F|)^2. Nonzero outer products attain equality, including characteristic \
@@ -9748,6 +13208,15 @@ register_result "random-walk-edge-hitting-time" where
     Cslib.Probability.MarkovChain.degree_mul_returnTime_randomWalk,
     Cslib.Probability.MarkovChain.hittingTime_randomWalk_le_dist_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007Draft r3.pdf (Exercise 6.19 printed p. 258 / PDF p. 56 and Proposition 6.13 \
+    printed pp. 221-222 / PDF pp. 19-20) and Lean declarations in MarkovChain/RandomWalk.lean. All \
+    6 points match: E_u[tau_v] <= 2|E| for edges of connected finite graphs, with Kac formula and \
+    distance bound. Pinned source: Goldreich2007Draft r3.pdf Feb 2007 draft \
+    (https://www.wisdom.weizmann.ac.il/~oded/CC/r3.pdf via Wayback 20251216031454, 108 pp., \
+    SHA-256 ca708e9ee6b6)."
   scope := "Finite simple graphs (Mathlib SimpleGraph) with the simple random walk as a \
     MarkovChain; connectedness assumed. Expected hitting and return times are exact \
     extended-real tail sums of the probabilities of avoiding the target, not finite-horizon \
@@ -9770,6 +13239,17 @@ register_result "goldreich-modular-square-root-descent" where
     Cslib.Complexity.ModularSquareRoot.sqrtMod_sq,
     Cslib.Complexity.ModularSquareRoot.computableInPolyTime_sqrtMod
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007Draft r3.pdf printed p. 257 [PDF p. 55] with footnote 23 (Wayback snapshot \
+    20251216031454 of wisdom.weizmann.ac.il/~oded/CC/r3.pdf): all 6 criteria pass. All six \
+    theorems in ModularSquareRoot.lean match Exercise 6.16 items 1-3 and footnote 23, including \
+    native multi-tape TM polynomial time on binary naturals, with item 4 explicitly excluded. \
+    Pinned source: Goldreich2007Draft February 2007 draft r3.pdf via Wayback Machine snapshot \
+    20251216031454, \
+    https://web.archive.org/web/20251216031454if_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r3.pdf (SHA-256 ca708e9ee6b6d5a2)."
   scope := "Deterministic items only. Inputs are a prime P, a quadratic residue s modulo P and, \
     for P ≡ 1 (mod 4), a supplied quadratic non-residue t (t ^ (P / 2) = -1 in ZMod P); \
     primality, squareness and the non-residue condition are input promises. The descent \
@@ -9790,6 +13270,13 @@ register_result "regular-random-walk-hitting-times" where
     Cslib.RotationMap.hittingTime_randomWalk_le_hundred_mul,
     Cslib.RotationMap.ten_mul_card_filter_walkAt_ne_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Chapter 7 Exercise 9(b)(i), (c), (d), printed p. 133, PDF p. \
+    149) and Lean declarations in RotationMap.lean. All 6 points match, with the multigraph degree \
+    guard d <= n explicitly noted in scope. Pinned source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "d-regular multigraphs presented by rotation maps (loops and parallel edges allowed), \
     random walk along a uniform edge label as a MarkovChain. Exact extended-real expectations. \
     (b)(i): on a connected graph the uniform PMF is the unique stationary law. (c): the expected \
@@ -9810,6 +13297,14 @@ register_result "regular-random-walk-visit-concentration" where
     Cslib.RotationMap.eventually_visits_mem_Icc,
     Cslib.RotationMap.exists_abs_sum_walk_pow_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Chapter 7 Exercise 9(b)(ii), printed p. 133, PDF p. 149) and \
+    Lean declarations exists_visits_mem_Icc, eventually_visits_mem_Icc, and \
+    exists_abs_sum_walk_pow_le. All 6 points match without needing aperiodicity. Pinned source: \
+    AroraBarak07 web draft 2007-01-08 (https://theory.cs.princeton.edu/complexity/book.pdf, 489 \
+    pp., SHA-256 da0881782a35)."
   scope := "Connected d-regular multigraphs presented by rotation maps; probability is the \
     fraction of the d^t label sequences. For every u, v and eps > 0, for all large t, the \
     number of visits to v at times 1..t lies in [(1-eps)t/n, (1+eps)t/n] with probability at \
@@ -9827,6 +13322,15 @@ register_result "goldreich-expander-varying-density-hitting" where
     Cslib.RotationMap.dens_filter_forall_walkAt_mem_le_product_of_spectralExpansion_le,
     Cslib.RotationMap.dens_filter_forall_walkAt_mem_le_rpow_of_spectralExpansion_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Exercise 8.43 \
+    equation (8.24) on printed p. 381 (PDF p. 117); all three hitting-product theorems match \
+    faithfully. Pinned source: Goldreich2007DraftR4: Computational Complexity: A Conceptual \
+    Perspective, Draft r4 (March 2007), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf (SHA-256 \
+    a98294d7e07c21f9)."
   scope := "Finite nonempty rotation map with nonempty incident slots; uniform initial vertex \
     and independent uniform slot choices. Length counts t+1 vertices. Individual densities \
     retained, with explicit transport to lambda/d and the constant-set real half-length power. \
@@ -9844,6 +13348,15 @@ register_result "goldreich-small-bias-stretch-limits" where
     Cslib.BitString.card_lt_card_of_isSmallBias,
     Cslib.BitString.not_exists_linearMap_of_isSmallBias
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Exercise 8.37 \
+    on printed pp. 379-380 (PDF pp. 115-116); the degree bound and both stretch/linear corollaries \
+    match faithfully. Pinned source: Goldreich2007DraftR4: Computational Complexity: A Conceptual \
+    Perspective, Draft r4 (March 2007), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf (SHA-256 \
+    a98294d7e07c21f9)."
   scope := "Uniform seeds; IsSmallBias ε of the output distribution with ε < 1. If every output \
     bit of G : {0,1}^k → {0,1}^ℓ is a GF(2) polynomial of total degree at most d in the seed \
     bits, then ℓ ≤ ∑_{i=1}^d C(k,i). Corollaries: fewer output bits than seeds for any finite \
@@ -9857,6 +13370,16 @@ register_result "goldreich-read-once-prg-small-bias" where
       locator := "March 2007 draft, printed p. 380 / PDF p. 116" }
   ]
   theorems := [Cslib.Crypto.PRG.Generator.Secure.isSmallBias]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Exercise 8.38 \
+    on printed p. 380 (PDF p. 116) alongside Definition 8.20 and Eq. (8.18); confirmed the printed \
+    eps-bias claim has a factor-of-2 draft error cleanly corrected to 2*eps-bias and witnessed by \
+    exists_secure_not_isSmallBias. Pinned source: Goldreich2007DraftR4: Computational Complexity: \
+    A Conceptual Perspective, Draft r4 (March 2007), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf (SHA-256 \
+    a98294d7e07c21f9)."
   scope := "A generator G : {0,1}^k → {0,1}^ℓ fooling the read-once programs of width 2^s, \
     s ≥ 1, with error ε is a 2ε-bias generator. The printed conclusion ε-bias is false: \
     exists_secure_not_isSmallBias gives σ ↦ σσ on one seed bit, which fools every test with \
@@ -9871,6 +13394,16 @@ register_result "goldreich-read-once-prg-stretch" where
       locator := "March 2007 draft, printed p. 376 / PDF p. 112" }
   ]
   theorems := [Cslib.Crypto.PRG.Generator.Secure.lt_two_pow]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Exercise \
+    8.25(2) on printed p. 376 (PDF p. 112); confirmed the printed eps < 1 bound fails at eps = 1/2 \
+    via sigma |-> sigma || sigma and the corrected eps < 1/2 theorem matches faithfully. Pinned \
+    source: Goldreich2007DraftR4: Computational Complexity: A Conceptual Perspective, Draft r4 \
+    (March 2007), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf (SHA-256 \
+    a98294d7e07c21f9)."
   scope := "A generator G : {0,1}^k → {0,1}^ℓ fooling the read-once programs of width 2^s, \
     s ≥ 1, with error ε < 1/2 has ℓ < 2^k, via the 2ε-bias bound and Exercise 8.37. The \
     printed hypothesis ε < 1 does not suffice: σ ↦ σσ has ℓ = 2 = 2^1 with error 1/2 \
@@ -9884,6 +13417,15 @@ register_result "goldreich-small-bias-not-space-pseudorandom" where
       locator := "March 2007 draft, printed p. 380 / PDF p. 116" }
   ]
   theorems := [Cslib.Crypto.PRG.exists_isSmallBias_not_secure]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Exercise 8.39 \
+    on printed p. 380 (PDF p. 116); exists_isSmallBias_not_secure matches faithfully. Pinned \
+    source: Goldreich2007DraftR4: Computational Complexity: A Conceptual Perspective, Draft r4 \
+    (March 2007), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf (SHA-256 \
+    a98294d7e07c21f9)."
   scope := "The distribution on {0,1}^n is the uniform distribution on the words of weight \
     divisible by three, as the output of a generator whose seeds are those words. Its bias \
     (Eq. (8.18), the absolute value of IsSmallBias's bias) is at most 4 c^n with c = √3/2 < 1 \
@@ -9953,6 +13495,15 @@ register_result "arora-barak-nonexplicit-prg" where
   ]
   theorems := [Cslib.Complexity.exists_generator_advantage_lt,
     Cslib.Complexity.exists_isCircuitTest_le_advantage_one]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 PDF: verified Ch. 16 Exercise 2 (printed p. 318 / PDF p. 334), Definition \
+    16.2 (printed p. 283 / PDF p. 299), and ceiling convention (printed p. 7 / PDF p. 23); both \
+    the l = 1 refutation and corrected length/indistinguishability theorem match faithfully with \
+    polytime computability of S transparently left open (#13029). Pinned source: AroraBarak07: Web \
+    draft dated 2007-01-08, https://theory.cs.princeton.edu/complexity/book.pdf (489 pp., SHA-256 \
+    da0881782a35bde6)."
   scope := "Outside check: PR #6271, review 5947409116. epsilon = 1/10; one map G on words \
     and output length S(l) = ceil(2^(l/10)) for l >= 2 and S(l) = l for l <= 1, monotone, \
     with |G(z)| = S(|z|), and for every l advantage below 1/10 against every deterministic \
@@ -9973,6 +13524,16 @@ register_result "finite-abelian-homomorphism-testing" where
   theorems := [Cslib.HomomorphismTesting.concentration,
     Cslib.HomomorphismTesting.plurality_add, Cslib.HomomorphismTesting.closeness,
     Cslib.HomomorphismTesting.distance_attained, Cslib.HomomorphismTesting.min_le_rejection]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR5 r5.pdf printed pp. 450-452 [PDF pp. 68-70] (Wayback snapshot \
+    20251216033259 of wisdom.weizmann.ac.il/~oded/CC/r5.pdf): all 6 criteria pass. All five \
+    theorems in HomomorphismTesting.lean match Exercises 9.20 and 9.21 items 1-3 exactly for \
+    arbitrary finite abelian groups G, H. Pinned source: Goldreich2007DraftR5 April 2007 draft \
+    r5.pdf via Wayback Machine snapshot 20251216033259, \
+    https://web.archive.org/web/20251216033259if_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r5.pdf (SHA-256 67616fb473bfdbf3)."
   scope := "Arbitrary finite additive commutative groups, including trivial groups. Uniform \
     independent rejection epsilon and attained minimum normalized homomorphism \
     disagreement delta. Every plurality has mass at least 1-2epsilon; below 1/6 it is \
@@ -9984,13 +13545,22 @@ register_result "linear-space-ne-np" where
   topic := "space complexity"
   sources := [
     { paper := AroraBarak07, theorem := "Chapter 3, Exercise 2",
-      locator := "2007 public draft, printed p. 73 / PDF p. 89" },
-    { paper := Book1974, theorem := unverified, locator := unverified }
+      locator := "2007 public draft, printed p. 73 / PDF p. 89" }
   ]
   theorems := [
     Cslib.Complexity.DSPACE_ne_NP,
     Cslib.Complexity.DSPACE_pow_ne_of_polyTimeReducible_mem
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Chapter 3 Exercise 2, printed p. 73, PDF p. 89; Definition 4.1 \
+    printed p. 76) and Lean declarations DSPACE_ne_NP and DSPACE_pow_ne_of_polyTimeReducible_mem. \
+    All 6 points match with visited-cell space convention disclosed in scope. Historical reference \
+    Book1974 (JCSS 9(2):213-229, DOI 10.1016/S0022-0000(74)80008-5) returned ScienceDirect 403 and \
+    was not read and was moved out of sources into reviewNote. Pinned source: AroraBarak07 web \
+    draft 2007-01-08 (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 \
+    da0881782a35)."
   scope := "DSPACE encBits (fun n => n) ≠ NP encBits on bit words. DSPACE counts visited work \
     cells of one native multi-tape machine; the draft's Definition 4.1 counts ever-non-blank \
     cells. More generally DSPACE (n ^ k), k ≥ 1, differs from every class closed under \
@@ -10005,6 +13575,13 @@ register_result "arora-barak-draft-leftover-hash" where
   ]
   theorems := [Cslib.Probability.IsUniversalHash.isStrongExtractor_of_entropy_div,
     Cslib.Probability.IsUniversalHash.isExtractor_append_of_entropy_div]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 PDF: verified Lemma 16.42 (printed p. 308 / PDF p. 324) and Chapter 16 \
+    Exercise 12 (printed p. 319 / PDF p. 335); both strong-extractor and concatenated-output \
+    theorems match faithfully. Pinned source: AroraBarak07: Web draft dated 2007-01-08, \
+    https://theory.cs.princeton.edu/complexity/book.pdf (489 pp., SHA-256 da0881782a35bde6)."
   scope := "All n,k,t and positive delta. Uniform independent seed, distinct-input collision \
     bound (1+delta)/2^k, source min-entropy at least k/delta, statistical distance at most \
     sqrt(2 delta). Concatenated output is digest followed by seed. Includes zero digest \
@@ -10025,6 +13602,16 @@ register_result "goldreich-expander-visit-count" where
     Cslib.RotationMap.dens_filter_visitCount_gt_lt,
     Cslib.RotationMap.dens_filter_visitCount_half_lt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Exercise 8.44 \
+    on printed p. 381 (PDF p. 117); all six selected-time, factorial-moment, and visit-count tail \
+    theorems match faithfully with necessary strict-bound guards clearly stated. Pinned source: \
+    Goldreich2007DraftR4: Computational Complexity: A Conceptual Perspective, Draft r4 (March \
+    2007), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf (SHA-256 \
+    a98294d7e07c21f9)."
   scope := "Finite nonempty rotation map and ports; uniform initial vertex and independent \
     ports. Length L=t+1 counts vertices, including time zero. Arbitrary selected \
     times, factorial moments, integer tails and strict half-visits for every positive \
@@ -10046,6 +13633,16 @@ register_result "tally-np-exp-nexp" where
     Cslib.Complexity.E_eq_NE_of_tally,
     Cslib.Complexity.expPaddedNPEasy_of_tally
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    and HartmanisImmermanSewelson1985 author-hosted PDF: verified Ch. 2 Ex. 23 (printed p. 64, PDF \
+    p. 80) and the unnumbered Corollary on printed p. 162 (PDF p. 5, where EXPTIME/NEXPTIME match \
+    E/NE). EXP_eq_NEXP_of_tally and E_eq_NE_of_tally match cleanly. Pinned source: Arora-Barak \
+    2007-01-08 web draft (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 \
+    da0881782a35); Hartmanis-Immerman-Sewelson 1985 author-hosted PDF \
+    (https://people.cs.umass.edu/~immerman/HIS85.pdf, Inf. Control 65(2-3) pp. 158-181, 24 pp., \
+    SHA-256 d52cc6fc89ef)."
   scope := "(∀ L ∈ TALLY, L ∈ NP encBits → L ∈ P encBits) → EXP enc = NEXP enc and E enc = NE enc \
     for every encoding enc; TALLY is the set of bit-languages of all-true words. This entry \
     retains the separate EXP/NEXP and arbitrary-encoding E/NE one-way padding implications; the \
@@ -10067,6 +13664,13 @@ register_result "uniform-probing-expected-probes" where
     Cslib.DataStructure.Dictionary.UniformProbing.expect_probeCount_of_eq_none_le,
     Cslib.DataStructure.Dictionary.UniformProbing.expect_probeCount_of_eq_none_le_two
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements and opened UniformProbing and Dictionary.spec definitions were inspected directly \
+    and show no internal defects, but the cited primary source CLRS2009 (MIT Press 3rd ed., §11.4 \
+    Theorem 11.6 and Corollary 11.7, pp. 274-276) is a paywalled textbook that could not be \
+    retrieved and read directly."
   scope := "Uniform full-cycle probing over m slots: expect_unsuccessfulProbes_le and \
     expect_unsuccessfulProbes_le_two sample a single uniform permutation σ : Equiv.Perm (Fin m) \
     via PMF.uniformOfFintype against any occupied slot set O : Finset (Fin m) with O.card < m \
@@ -10118,13 +13722,20 @@ register_result "owf-iterate-not-one-way" where
   ]
   theorems := [Cslib.Crypto.exists_oneWay_not_oneWay_iterate_ceil_rpow,
     Cslib.Crypto.exists_oneWay_not_oneWay_iterate]
-  review := .recorded
-  reviewNote := "Prior source check by independent_6278, relayed by codex-coord-20261111-1634, \
-    at commit d81d33cd8c0c in \
-    https://github.com/cslib-community/cslib-frontier/pull/6278#pullrequestreview-5947794435; \
-    reset to .recorded awaiting fresh non-author delta source review after strengthening both \
-    headlines to require a length-preserving witness, polynomial-time iterates, and an explicit \
-    uniform strict-PPT inverter."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    (web draft 2007-01-08, Chapter 10, Exercise 4, printed p. 204, PDF p. 220, and Definition \
+    10.1, p. 189): faithful. exists_oneWay_not_oneWay_iterate and \
+    exists_oneWay_not_oneWay_iterate_ceil_rpow construct a length-preserving OneWay function f \
+    whose iterates x |-> f^[k |x|] x (including ceil(|x|^c) for c > 0) are polynomial-time \
+    computable yet broken by an explicit uniform strict-PPT inverter. Asymptotic reading of \
+    Definition 10.1 and library-original witness construction are cleanly disclosed in scope. \
+    Pinned source: Arora & Barak, 'Computational Complexity: A Modern Approach', web draft dated \
+    2007-01-08 (https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256 da0881782a35). \
+    Supersedes prior check reset from commit d81d33cd8c0c \
+    (https://github.com/cslib-community/cslib-frontier/pull/6278#pullrequestreview-5947794435) \
+    following the headline strengthening."
   scope := "OneWay on List Bool: polynomial-time computable, with negligible inversion \
     probability for every uniform strict-PPT inverter given unary n and f x for uniform n-bit \
     x (any preimage accepted). If some OneWay function exists, one length-preserving OneWay f \
@@ -10180,6 +13791,15 @@ register_result "offline-dictionary-attack" where
     Cslib.Crypto.isQueryBounded_dictionarySearch,
     Cslib.Crypto.dictionarySearch_inverts
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 18.3.1.2, equation (18.1) (printed pp. 721-722, PDF pp. 735-736). \
+    Verified that exists_evalPure_dictionaryPreimageSearch_of_mem, \
+    isQueryBounded_dictionarySearch, and dictionarySearch_inverts accurately formalize the offline \
+    dictionary attack, its |D| hash-evaluation bound, and its >= Pr[pw in D] inversion \
+    probability. Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (Version 0.6, Jan. 2023; SHA-256 67bc4507f755)."
   scope := "The hash H : X → Y is an oracle, and the dictionary D is a list of candidate \
     passwords searched in order; input : P → X derives the hashed input, the identity for \
     (18.1). exists_evalPure_dictionaryPreimageSearch_of_mem: on vk = H(pw) with pw ∈ D, the \
@@ -10208,6 +13828,15 @@ register_result "perfect-secrecy-zero-semantic-advantage" where
     Cslib.Crypto.Cipher.advantage_oneTimeExperiment_otpCipher,
     Cslib.Crypto.Cipher.advantage_oneTimeExperiment_variableLengthOTPCipher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 2.2.2, Example 2.9 (printed p. 17, PDF p. 33) and Section 2.6, \
+    Exercise 2.7 (printed p. 39, PDF p. 55). Verified all four zero-advantage theorems for \
+    perfectly secret ciphers, the one-time pad, and the variable-length one-time pad against \
+    unbounded two-stage adversaries. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Cipher.oneTimeExperiment is Attack Game 2.1 (p. 16) for one cipher: a key from the \
     key sampler and a challenge pair chosen by a two-stage adversary (TwoStage: randomized, \
     computationally unbounded, with any state type), checked by an admissibility predicate; an \
@@ -10236,6 +13865,16 @@ register_result "message-recovery-from-semantic-security" where
   theorems := [
     Cslib.Crypto.Encryption.DEMOneTimeKeyINDCPAOn.negligible_messageRecoveryWordAdvantage
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 2.2.3.1, Attack Game 2.2, Def 2.3, Theorem 2.7, pp. 18-19; Attack Game 2.1, p. \
+    16; Def 2.9, p. 30): verified messageRecoveryWordExperiment, messageRecoveryWordAdvantage, \
+    messageRecoveryWordToDEMAdversary, and \
+    DEMOneTimeKeyINDCPAOn.negligible_messageRecoveryWordAdvantage. Confirmed the {0,1}^L \
+    restriction fixes the printed equal-length gap and matches Theorem 2.7 faithfully. Pinned \
+    source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Theorem 2.7 is stated for any message space M. Its proof's adversary B submits two \
     independent uniform messages of M, which Attack Game 2.1 (p. 16) admits only when they have \
     the same length, so the proof needs all messages of M to have one length. The statement \
@@ -10281,6 +13920,15 @@ register_result "parity-prediction-from-semantic-security" where
   theorems := [
     Cslib.Crypto.Encryption.DEMOneTimeKeyINDCPAOn.negligible_parityWordAdvantage
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 2.2.3.2, Attack Game 2.3, Definition 2.4, and Theorem 2.8 (printed \
+    pp. 20-22, PDF pp. 36-38). Verified that DEMOneTimeKeyINDCPAOn.negligible_parityWordAdvantage \
+    faithfully formalizes Theorem 2.8 with certified strict-PPT reduction parityWordToDEMAdversary \
+    and explicit L >= 1 and polytime-L hypotheses. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "The cipher is a family of randomized encryption algorithms encryptSym n k m on bit \
     words at security parameter n, with no system parameter. Its key is a uniform keyLen n-bit \
     word: the book's uniformly sampled key space K is the set of keyLen n-bit words. Its message \
@@ -10319,6 +13967,15 @@ register_result "deterministic-cipher-not-indcpa" where
     Cslib.Crypto.SymmetricCipher.advantage_cpaGame_detCPAAdversary,
     Cslib.Crypto.SymmetricCipher.not_indcpa_of_ciphertext_length_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 5.3, Example 5.1, printed p. 182; Section 5.8, Exercise 5.10(a), printed p. \
+    211): verified advantage_cpaGame_detCPAAdversary, not_indcpa_of_deterministic, and \
+    not_indcpa_of_ciphertext_length_eq match the source with certified strict oracle-PPT \
+    adversary. Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (Boneh and Shoup, A Graduate Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 \
+    67bc4507f755)."
   scope := "SymmetricCipher on n-bit plaintexts at security parameter n (Section 5.3, Attack \
     Game 5.2 and Definition 5.2, against uniform strict oracle-PPT distinguishers, with the \
     scheme's own keyGen and encrypt evaluated exactly and decryption completeness \
@@ -10342,6 +13999,15 @@ register_result "indcpa-no-repeating-ciphertexts" where
     Cslib.Crypto.SymmetricCipher.INDCPA.negligible_repeatCiphertextGame,
     Cslib.Crypto.SymmetricCipher.succProbability_repeatCiphertextGame_le_two_mul_advantage
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 5.8, Exercise 5.12, p. 211; Attack Game 5.2 and Def 5.2, pp. 181-182): verified \
+    repeatCiphertextGame, repeatToCPAAdversary, \
+    succProbability_repeatCiphertextGame_le_two_mul_advantage, and \
+    INDCPA.negligible_repeatCiphertextGame. Exact 2 * CPAadv bound for n >= 1 and asymptotic \
+    negligibility match Exercise 5.12. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "SymmetricCipher on n-bit plaintexts at security parameter n (equal-length messages of \
     size |M| = 2^n ≥ 2 for n ≥ 1, with uniform message generation via fair-coin \
     BitString.sampleList n). In repeatCiphertextGame, any adversary A with polymorphic encodable \
@@ -10363,6 +14029,14 @@ register_result "list-cdh-guessing" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.CDH.negligible_listCDHGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 21.11.4, p. 908; eq. (11.12), pp. 447-448; Attack Game 10.5 & Def 10.7, pp. \
+    409-410): verified listCDHExperiment, listCDHToCDHAdversary, isPPT_listCDHToCDHAdversary, and \
+    CDH.negligible_listCDHGame. Abstracted list-CDH game and fair-coin guessing loss are \
+    faithfully stated. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Over a PrimeOrderGroupFamily with group parameters drawn from a setup law, under the \
     CDH assumption F.CDH setup (Attack Game 10.5 and Definition 10.7, pp. 409–410); the setup \
     law need not be efficiently samplable, and the assumption is Boneh–Shoup's when it is. The \
@@ -10403,6 +14077,17 @@ register_result "baby-step-giant-step" where
     Cslib.Crypto.GenericGroup.queriesSatisfy_babyStepGiantStep,
     Cslib.Crypto.GenericGroup.evalPure_groupAnswer_babyStepGiantStep
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.1.1, printed pp. 682-683, and Section 16.3, printed p. 693): faithful. The \
+    five registered theorems in GenericGroup/BabyStepGiantStep.lean prove exactness for every q != \
+    0 and injective labeling (and concrete cyclic groups) with worst-case query count <= (m - 1) + \
+    (n - 1), giving <= 2 * floor(sqrt(q - 1)) < 2 * sqrt(q) at m = n = ceil(sqrt(q)). \
+    Addition-only giant steps, pre-search evaluation, and absence of space/wall-clock bounds are \
+    clearly stated in scope. Pinned source: Boneh & Shoup, 'A Graduate Course in Applied \
+    Cryptography', Version 0.6 (Jan 2023, \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755)."
   scope := "babyStepGiantStep m n is a deterministic program over the group oracle of the \
     generic group model of Section 16.3 (p. 693), given the labels L(1) and L(α), with m baby \
     and n giant labels. The bounds count group-oracle queries, the book's group operations, not \
@@ -10437,6 +14122,14 @@ register_result "recursive-discrete-log" where
     Cslib.Crypto.GenericGroup.queriesSatisfy_recursiveDlog,
     Cslib.Crypto.GenericGroup.evalPure_groupAnswer_recursiveDlog
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 16.1.2.1 pp. 684-685; PDF pp. 700-701): Algorithm RDL correctness, product-only \
+    queries, and e*T + 6*e*ceil(log_2 e)*ceil(log_2 q) group-operation query bound verified \
+    faithful across all 6 points. Pinned source: BonehShoup2023: Dan Boneh and Victor Shoup, A \
+    Graduate Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "recursiveDlog base q e g u is Algorithm RDL over the group oracle of the generic \
     group model (Section 16.3, p. 693), with f = ⌊e/2⌋ and a base-case program base for order \
     q. It computes u/g^β as u·g^(q^e − β) by repeated squaring, so every query is a product of \
@@ -10463,6 +14156,14 @@ register_result "cdh-inverse-order-negligible" where
   theorems := [
     Cslib.Crypto.PrimeOrderGroupFamily.CDH.negligible_inv_order
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 12.6.2, printed p. 500, PDF p. 516; Attack Game 10.5 and Definition 10.7, pp. \
+    409-410): verified CDH.negligible_inv_order via certified strict-PPT identity-outputting CDH \
+    adversary winning with probability at least 1/q. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "Over a PrimeOrderGroupFamily along a deterministic schedule d of group parameters, \
     one group d n of prime order q(d n) for each security parameter n: if F.CDH holds for the \
     point-mass setup law at d n (Attack Game 10.5 and Definition 10.7, pp. 409–410), then \
@@ -10491,6 +14192,15 @@ register_result "elgamal-one-way-cdh" where
     Cslib.Crypto.PrimeOrderGroupFamily.advantage_elGamalOWProbGame_cdhGame_le,
     Cslib.Crypto.owAdvantage_elGamalExplicitCoinPKE_eq_cdhAdvantage
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 12.6.2, printed pp. 499-500; Attack Game 12.6 and Definition 12.5, printed p. \
+    495): verified owAdvantage_elGamalExplicitCoinPKE_eq_cdhAdvantage, \
+    isPPT_elGamalOWToCDHAdversary, advantage_elGamalOWProbGame_cdhGame_le, and CDH.elGamal_oneWay \
+    match the source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "Over a PrimeOrderGroupFamily with any setup law setup (which need not be efficiently \
     samplable; the assumption is the book's when an efficient system parameterization algorithm \
     samples it, Definition 10.9, p. 413), the scheme at security parameter n and group d is \
@@ -10527,6 +14237,14 @@ register_result "elgamal-unpredictable-cdh" where
     Cslib.Crypto.PrimeOrderGroupFamily.epsilonUnpredictable_elGamalProbExplicitCoinPKE,
     Cslib.Crypto.epsilonUnpredictable_elGamalExplicitCoinPKE
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 12.6.2, printed p. 500; Definition 12.6, printed p. 495): verified \
+    epsilonUnpredictable_elGamalExplicitCoinPKE, epsilonUnpredictable_elGamalProbExplicitCoinPKE, \
+    and CDH.elGamal_unpredictable match the source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "Unpredictability is Definition 12.6 (p. 495): PKE.EpsilonUnpredictable and \
     Encryption.Unpredictable (where rejected ciphertexts are unconstrained; multiplicative \
     ElGamal never rejects and is correct by elGamalExplicitCoinPKEWith_correct, so this agrees \
@@ -10561,6 +14279,16 @@ register_result "dlog-self-reduction-iterated" where
     isPPTOn_dlSelfReduceRetryAdversary_invEps,
     eq_nil_or_encode_smul_eq_of_mem_support_dlSelfReduceRetryAdversary
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.5.1, unnumbered remark after Theorem 10.2, printed p. 412; Theorem 10.2, \
+    printed pp. 411-412): verified negligible_dlSelfReduceRetryAdversary_error, \
+    isPPTOn_dlSelfReduceRetryAdversary_invEps, and \
+    eq_nil_or_encode_smul_eq_of_mem_support_dlSelfReduceRetryAdversary match the source with \
+    certified strict PPT and fair-coin sampleExp. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "The group is fixed for each security parameter, as footnote 1 on p. 411 fixes it: \
     any sequence d of parameters of a PrimeOrderGroupFamily, the group d n having prime order q \
     and generator g. The adversary is a word-level discrete-logarithm adversary, reading 1^n, \
@@ -10600,6 +14328,13 @@ register_result "ddh-fixed-first-coordinate-rerandomization" where
     Cslib.Crypto.PrimeOrderGroupFamily.ddhFixedURerandomizeLaw_real,
     Cslib.Crypto.PrimeOrderGroupFamily.ddhFixedURerandomizeLaw_random
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.11, Exercise 10.8, printed p. 425, PDF p. 441): verified exact distributional \
+    rerandomization identities for DH and non-DH triples with fixed first coordinate u. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. \
+    2023, SHA-256 67bc4507f755)."
   scope := "In the group of any description d of a PrimeOrderGroupFamily, of prime order q with \
     generator g and written additively, where every element is a multiple of g. For u = α·g, \
     ddhFixedURerandomizeLaw draws σ and τ exactly uniformly from Z_q and outputs \
@@ -10627,6 +14362,15 @@ register_result "ddh-worst-case-decider" where
     Cslib.Crypto.PrimeOrderGroupFamily.negligible_ddhAmplifiedDecider_error,
     Cslib.Crypto.PrimeOrderGroupFamily.isPPT_ddhAmplifiedDecider
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.11, Exercise 10.10, printed p. 426; Exercises 10.8-10.9, printed pp. \
+    425-426): verified isPPT_ddhAmplifiedDecider and negligible_ddhAmplifiedDecider_error match \
+    Exercise 10.10 over PrimeOrderGroupFamily with certified uniform strict PPT and fair-coin \
+    sampleExp. Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (Boneh and Shoup, A Graduate Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 \
+    67bc4507f755)."
   scope := "Over a PrimeOrderGroupFamily along any sequence d of group parameters, the group d n \
     having prime order q and generator g, given to the algorithms as input. Hypotheses: for all \
     large n the distinguisher's advantage in the group d n (ddhAdvantage: |Pr[real] − \
@@ -10659,6 +14403,14 @@ register_result "multi-ddh-from-ddh" where
     Cslib.Crypto.PrimeOrderGroupFamily.DDH.multiDDH,
     Cslib.Crypto.PrimeOrderGroupFamily.DDH.singleSecretMultiDDH
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 10.11, Exercise 10.11, p. 426; Exercises 10.7-10.9, p. 425; Attack Game 10.6 and \
+    Def 10.8, pp. 410-411; Def 3.4, p. 82): verified multiDDHRealGame, multiDDHRandomGame, \
+    singleSecretMultiDDH, and DDH.multiDDH. Distributions, tight 1/q + DDHadv reduction, and \
+    fair-coin sampling error match Exercise 10.11. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Over a PrimeOrderGroupFamily with group parameters drawn from a setup law, under DDH \
     for that law (Attack Game 10.6 and Definition 10.8, pp. 410–411); the setup law need not be \
     efficiently samplable, and the assumption is Boneh–Shoup's when it is. The exercise's n \
@@ -10692,6 +14444,14 @@ register_result "malleable-encryption-not-1cca" where
     Cslib.Crypto.Encryption.not_indcca2On_of_maulAdversary,
     Cslib.Crypto.Encryption.advantage_cca2GameOn_maulAdversary
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 12.2.1, pp. 469-470; Attack Game 12.1 and Def 12.2, pp. 467-468): verified \
+    maulAdversary, isPPT_maulAdversary, advantage_cca2GameOn_maulAdversary, and \
+    not_indcca2On_of_maulAdversary. Conditional criterion and ciphertext-space validity caveat are \
+    transparently documented. Pinned source: BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "The book gives an example: the scheme E_TDF with a stream cipher, where Molly changes \
     the header of a ciphertext but not its body (p. 470), and a CCA adversary A with advantage \
     1 against any scheme that allows such a change. These theorems prove a conditional \
@@ -10732,6 +14492,15 @@ register_result "functional-encryption-injective-null-key" where
     Cslib.Crypto.FE.advantage_ssExperiment_pke_eq_zero,
     Cslib.Crypto.FE.cleartext_correct
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 15.7, Remark 15.13, printed p. 661; Attack Game 15.9, pp. 660-661): verified \
+    advantage_ssExperiment_eq_zero_of_injective_null, advantage_ssExperiment_pke_eq_zero, and \
+    cleartext_correct match the zero-advantage argument of Remark 15.13, with omission of \
+    asymptotic Definition 15.14 explicitly declared in title, source_theorem, and scope. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A \
+    Graduate Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "FE is Definition 15.13 (pp. 658–659) for one fixed scheme: typed setup, key \
     generation and encryption programs, and deterministic decryption into Option Y, where none \
     stands for both ⊥ and reject; there is no security parameter and no efficiency. \
@@ -10761,6 +14530,14 @@ register_result "pke-as-functional-encryption" where
   theorems := [
     Cslib.Crypto.PKE.toFE_correct_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 15.7, Definition 15.13, Example 15.1, and the null functional key \
+    discussion (printed pp. 659-660, PDF pp. 675-676). Verified that PKE.toFE_correct_iff \
+    accurately characterizes FE correctness of a public-key scheme for F = {I, eps} with F(eps, m) \
+    = len(m). Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf \
+    (Version 0.6, Jan. 2023; SHA-256 67bc4507f755)."
   scope := "Functionality.pke len is (15.33) with the null identifier ε of p. 660: the identity \
     I (some ()) returns the message and ε (none) returns len(m), tagged in M ⊕ L. PKE.toFE leak \
     views a public-key scheme as a functional encryption scheme whose key for I is the secret \
@@ -10781,6 +14558,12 @@ register_result "fixed-length-real-ideal-ae" where
       locator := "Section 5.2.1, Definitions 5.2–5.4 and Theorem 5.5, pp. 151–153" }
   ]
   theorems := [Cslib.Crypto.SymmetricCipher.realIdealAE_iff_indcca_and_encForge]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean theorem \
+    realIdealAE_iff_indcca_and_encForge and all opened definitions (SymmetricCipher, RealIdealAE, \
+    INDCCA, EncForge) inspected with no internal defect found, but cited primary source \
+    KatzLindell2020 (3rd ed., CRC Press) is paywalled and could not be read."
   scope := "At security parameter n, encryption queries admit exactly n-bit messages. For uniform \
     strict oracle-PPT adversaries, the CCA game allows adaptive left-or-right queries under a \
     common bit and rejects decryption of every ciphertext they return. Definition 5.1 gives a \
@@ -10793,37 +14576,46 @@ register_result "partial-tag-encrypt-then-mac" where
   title := "Encrypt-then-MAC over a one-block PRF cipher with an unauthenticated IV loses \
     ciphertext integrity (an analogue of the randomized-CBC example)"
   topic := "cryptography"
-  sources := [
-    { paper := BonehShoup2023,
-      theorem := "unauthenticated-IV example for randomized CBC mode (unnumbered); an analogue",
-      locator := "Section 9.4.1.1, pp. 368–369" }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.Crypto.not_ciphertextIntegrity_prfCipherPartialTag,
     Cslib.Crypto.not_authenticatedEncryption_prfCipherPartialTag,
     Cslib.Crypto.PseudorandomFunction.prfCipherPartialTag_counterexample
   ]
-  scope := "An analogue of the book's example, not the example itself. The book applies \
-    encrypt-then-MAC to randomized CBC mode and computes the tag on the body c alone, leaving \
-    the IV r unauthenticated (pp. 368–369). The construction here is prfCipherPartialTag. Its \
-    cipher is the one-block PRF cipher prfCipher for a keyed family F with n-bit keys, inputs \
-    and outputs, computable in polynomial time: the ciphertext of an n-bit message m is \
-    r ‖ (F(k, r) ⊕ m) for a uniform n-bit IV r. Its MAC is any MACScheme on n-bit messages, \
-    applied to the body alone (partialTagMAC), so the IV is not authenticated. CBC mode is \
-    not part of this entry, and neither is its plaintext shift m′[0] = m[0] ⊕ Δ (p. 369). \
-    The adversary partialTagCIAdversary makes one encryption query, on 0^n, flips the first \
-    bit of the IV and keeps the body and the tag, giving a ciphertext (r′, c, t) with r′ ≠ r \
-    as on p. 368. It is certified strict oracle PPT (isOraclePPT_partialTagCIAdversary) and \
-    wins with probability 1 for n ≥ 1 \
-    (eval_ciOneTimeGame_prfCipherPartialTag_partialTagCIAdversary). Its query is an n-bit \
-    message and its forgery has the form of an honest ciphertext of this scheme, so it also \
-    wins Attack Game 9.1 for this scheme. Hence, for every such F and every MAC, with no \
-    assumption, the scheme provides neither ciphertext integrity (Attack Game 9.1 and \
-    Definition 9.1, pp. 358–359), nor its one-time form (Definition 9.3, p. 360), nor \
-    authenticated encryption (Definition 9.2, p. 359). prfCipherPartialTag_counterexample \
-    adds that when F is a PseudorandomFunction (Attack Game 4.2 and Definition 4.2, \
-    pp. 132–133), the same scheme is INDCPA (Attack Game 5.2 and Definition 5.2, \
-    pp. 181–182, on n-bit messages) while it lacks one-time ciphertext integrity."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 2023, Section 9.4.1.1, printed pp. 368-369 / PDF pp. 384-385): all three Lean proofs \
+    for prfCipherPartialTag in EncryptThenMAC/PartialTag.lean are sound and non-vacuous, but \
+    BonehShoup2023 Section 9.4.1.1 constructs the partial-tag counterexample over randomized CBC \
+    mode (Section 5.4.3, with plaintext shift m'[0] = m[0] xor Delta), whereas Lean formalizes a \
+    one-block prfCipher analogue. Reclassified as original := true with sources := [] so this \
+    declared analogue does not claim non-original coverage of the randomized-CBC example, \
+    preserving BonehShoup2023 Section 9.4.1.1 background credit in scope. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (1130 pp., SHA-256 \
+    67bc4507f7558c99f0ecc331651da224f0a73b2453fdd8ff5e67c8d4e56cc7dd)."
+  scope := "An analogue of BonehShoup2023 Section 9.4.1.1 (pp. 368-369), not the book's \
+    randomized-CBC example itself. The book applies encrypt-then-MAC to randomized CBC mode and \
+    computes the tag on the body c alone, leaving the IV r unauthenticated (pp. 368-369). The \
+    construction here is prfCipherPartialTag. Its cipher is the one-block PRF cipher prfCipher for \
+    a keyed family F with n-bit keys, inputs and outputs, computable in polynomial time: the \
+    ciphertext of an n-bit message m is r ‖ (F(k, r) ⊕ m) for a uniform n-bit IV r. Its MAC is any \
+    MACScheme on n-bit messages, applied to the body alone (partialTagMAC), so the IV is not \
+    authenticated. CBC mode is not part of this entry, and neither is its plaintext shift m′[0] = \
+    m[0] ⊕ Δ (p. 369). The adversary partialTagCIAdversary makes one encryption query, on 0^n, \
+    flips the first bit of the IV and keeps the body and the tag, giving a ciphertext (r′, c, t) \
+    with r′ ≠ r as on p. 368. It is certified strict oracle PPT \
+    (isOraclePPT_partialTagCIAdversary) and wins with probability 1 for n ≥ 1 \
+    (eval_ciOneTimeGame_prfCipherPartialTag_partialTagCIAdversary). Its query is an n-bit message \
+    and its forgery has the form of an honest ciphertext of this scheme, so it also wins Attack \
+    Game 9.1 for this scheme. Hence, for every such F and every MAC, with no assumption, the \
+    scheme provides neither ciphertext integrity (Attack Game 9.1 and Definition 9.1, pp. \
+    358-359), nor its one-time form (Definition 9.3, p. 360), nor authenticated encryption \
+    (Definition 9.2, p. 359). prfCipherPartialTag_counterexample adds that when F is a \
+    PseudorandomFunction (Attack Game 4.2 and Definition 4.2, pp. 132-133), the same scheme is \
+    INDCPA (Attack Game 5.2 and Definition 5.2, pp. 181-182, on n-bit messages) while it lacks \
+    one-time ciphertext integrity."
 
 register_result "single-pair-hash-game-bounds" where
   title := "Pairwise and game bounds for universal hashing and difference unpredictability"
@@ -10837,6 +14629,14 @@ register_result "single-pair-hash-game-bounds" where
     Cslib.Crypto.UHF.isDeltaUniversalHash_iff_eval_differenceExperiment_le,
     Cslib.Crypto.UHF.bestCollisionGuess_wins
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Sections 7.1 and 7.4 (Attack Games 7.1 and 7.3, Definitions 7.2 and 7.5, \
+    printed pp. 253-254 and 268-269, PDF pp. 269-270 and 284-285) and Exercise 7.3 (printed p. \
+    277, PDF p. 293). All three theorems and opened definitions match the primary source. Pinned \
+    source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, \
+    2023; SHA-256 67bc4507f755)."
   scope := "One keyed hash family with a uniform finite key space. Attack Games 7.1 and 7.3 \
     give the adversary no key information and reject repeated messages. The difference game \
     uses additive group subtraction. The pointwise bounds for all adversaries are equivalent \
@@ -10855,6 +14655,14 @@ register_result "computational-universal-hash-single-to-multi-query" where
     Cslib.Crypto.UHF.IsComputationalUHF.isMultiQueryUHF,
     Cslib.Crypto.UHF.succProbability_multiQueryGame_le_collisionPairReduction
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 7.1.1, Lemma 7.1 and eq. (7.2), printed pp. 254-255, PDF pp. 270-271): verified \
+    exact Q^2/2 concrete bound via fair-bit collisionPairReduction and asymptotic \
+    single-to-multi-query computational UHF lift. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "A strict PPT public setup and uniform private key in its finite key space. The \
     uniform strict PPT adversary receives the unary parameter and public setup. Only distinct \
     valid messages count toward a collision. Bounded fair-bit sampling of ordered positions \
@@ -10873,6 +14681,14 @@ register_result "xor-hash-computational-universality" where
     Cslib.Crypto.UHF.isComputationalUHF_xorHashWordFamily,
     Cslib.Crypto.UHF.succProbability_xorHashWordFamily_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 7.2.3, Theorem 7.6, Figure 7.2, and equation (7.12), printed pp. \
+    260-262 (PDF pp. 276-278). Concrete bound, asymptotic computational UHF theorem, and opened \
+    PRF/XOR-hash definitions match the primary source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Uniform strict PPT adversaries in the single-pair game, with the security parameter \
     as deterministic public setup and a private uniform n-bit PRF key. Messages have a \
     polynomial-time computable cap and fixed-width blocks. The word PRF is defined on the full \
@@ -10892,6 +14708,14 @@ register_result "xor-hash-multi-query-security-bound" where
     Cslib.Crypto.UHF.isQueryBounded_xorHashWordMultiQueryReduction,
     Cslib.Crypto.UHF.isOraclePPT_xorHashWordMultiQueryReduction
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Exercise 7.28, printed p. 285 (PDF p. 301), with XOR-hash construction in \
+    Figure 7.2 and Theorem 7.6 (pp. 260-262, PDF pp. 276-278). Concrete bound, query bound Q * l, \
+    and IsOraclePPT certificate match the primary source. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Word-PRF model of Theorem 7.6. A supported adversary output contains at most Q \
     messages of which only valid, distinct messages can contribute a collision. The direct \
     wrapper checks at most Q entries and makes at most Q times the block cap in oracle calls. \
@@ -10906,6 +14730,14 @@ register_result "computational-difference-unpredictability-implies-universal-has
       locator := "v0.6, Section 7.4, printed p. 269, after Remark 7.3" }
   ]
   theorems := [Cslib.Crypto.UHF.IsComputationalDUF.isComputationalUHF_zmod]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 7.4, Definition 7.5 and zero-difference reduction after Remark 7.3, printed p. \
+    269, PDF p. 285): verified exact probability-preserving strict-PPT reduction from \
+    computational UHF to computational DUF over ZMod. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023, \
+    SHA-256 67bc4507f755)."
   scope := "Asymptotic form of the zero-prediction reduction. The setup chooses a digest modulus. \
     One uniform strict PPT machine copies the collision guess and appends the canonical binary \
     encoding of zero, which has the same word at every modulus. The games have equal success \
@@ -10922,6 +14754,15 @@ register_result "pairwise-unpredictability-implies-universal-hashing" where
     Cslib.Crypto.UHF.IsPairwiseUnpredictable.isUniversalHash,
     Cslib.Crypto.UHF.IsPairwiseUnpredictable.isDeltaUniversalHash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 7.6.1, Attack Game 7.5, Definition 7.7, and its immediate \
+    consequences (printed p. 275, PDF p. 291). Verified that \
+    IsPairwiseUnpredictable.isUniversalHash and IsPairwiseUnpredictable.isDeltaUniversalHash match \
+    the source statement directly, generalizing abelian groups to any AddGroup. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "A finite uniform private key and a single adaptive prediction. The two-stage \
     adversary may save arbitrary private state and receives the first hash before choosing its \
     second message and digest. The game rejects repeated messages. The collision implication \
@@ -10984,6 +14825,14 @@ register_result "xpoly-hash-prediction" where
     Cslib.Crypto.UHF.eval_xpolyPredictionExperiment_xpolyPredictionUniform,
     Cslib.Crypto.UHF.not_indistinguishable_xpolyPredictionGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Exercise 7.29, printed p. 285 (PDF p. 301), with H_poly in eq. (7.3) (p. \
+    256, PDF p. 272), H_xpoly in eq. (7.23) (p. 269, PDF p. 285), and Attack Game 7.5 / Definition \
+    7.7 (p. 275, PDF p. 291). All four theorems and opened definitions match the primary source. \
+    Pinned source: https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, \
+    Jan 19, 2023; SHA-256 67bc4507f755)."
   scope := "The first query is the empty message, with digest equal to the key. The second \
     message is the singleton zero, and the adversary predicts the square of the first digest. \
     The uncosted attack wins with probability one for any finite field and any length bound \
@@ -11002,6 +14851,14 @@ register_result "variable-length-polynomial-not-universal" where
       locator := "v0.6, Section 7.2.1, Equation 7.5 and its discussion, printed p. 257" }
   ]
   theorems := [Cslib.Probability.not_isUniversalHash_coeffPolyHash_variableLength]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Jan 19, 2023), Section 7.2.1, Equation (7.5) and surrounding discussion, printed p. 257 \
+    (PDF p. 273). The Lean refutation matches the primary source and generalizes cleanly to \
+    arbitrary rings, key laws, and l >= 1. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan 19, 2023; \
+    SHA-256 67bc4507f755)."
   scope := "The hash reads a bounded-length list in coefficient order using the fixed-length \
     evaluator initialized at zero. The empty list and the singleton zero collide at every key \
     whenever the length cap is at least one. This is the source’s leading-zero example at the \
@@ -11019,6 +14876,14 @@ register_result "fixed-length-polynomial-universality" where
     Cslib.Probability.isUniversalHash_coeffPolyHash,
     Cslib.Probability.isDeltaUniversalHash_mul_coeffPolyHash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Exercise 7.16(a)-(b), printed p. 281; H_fpoly in Section 7.2.1, eq. (7.5), printed p. \
+    257): verified isUniversalHash_coeffPolyHash and isDeltaUniversalHash_mul_coeffPolyHash match \
+    Exercise 7.16(a)-(b) generalized to arbitrary finite fields. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Boneh and Shoup, A Graduate \
+    Course in Applied Cryptography, v0.6, Jan 2023; SHA-256 67bc4507f755)."
   scope := "For length-n coefficient vectors and an exactly uniform field element, the \
     collision probability is at most (n − 1)/|F|. Multiplying the evaluation by the key bounds \
     the probability of any specified difference by n/|F|. Both statements quantify over \
@@ -11082,6 +14947,15 @@ register_result "polynomial-universality-reduced-modulus" where
       locator := "v0.6, printed p. 284" }
   ]
   theorems := [Cslib.Probability.isUniversalHash_polyHashMod]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Exercise 7.23(d) (printed p. 284, PDF p. 300; exercise setup on p. 283). \
+    Verified that polyHashMod matches H^*_poly exactly (reducing the prefix mod p then mod N \
+    before adding a_v mod N, and hashing [] to 0) and that isUniversalHash_polyHashMod proves the \
+    4l/N collision bound for all 0 < N <= p. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "Messages have at most ℓ blocks modulo N. With a uniform key modulo prime p, \
     evaluate Hxpoly on the prefix, reduce its digest modulo N, and add the last block \
     modulo N. The empty message hashes to zero. The collision bound is 4ℓ/N for positive N ≤ p."
@@ -11095,6 +14969,14 @@ register_result "polynomial-hash-not-difference-universal" where
       locator := "v0.6, Section 7.4, printed p. 269; Hpoly in Equation 7.3" }
   ]
   theorems := [Cslib.Probability.not_isDeltaUniversalHash_polyHash]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Boneh-Shoup \
+    v0.6 (Jan. 2023), Section 7.4 (printed p. 269, PDF p. 285) and equation (7.3) (p. 255). \
+    Verified that not_isDeltaUniversalHash_polyHash accurately refutes eps-difference universality \
+    of H_poly for every eps < 1 whenever l >= 1. Pinned source: \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (Version 0.6, Jan. 2023; \
+    SHA-256 67bc4507f755)."
   scope := "For a message length cap of at least one, the hashes of [1] and [0] differ by 1 \
     at every key. This rules out statistical difference universality at any bound below 1. \
     The book uses a uniform key over a prime field. The Lean proof allows any field and any \
@@ -11114,6 +14996,15 @@ register_result "ghash-gcm-length-block-xor-duf" where
   theorems := [
     Cslib.Crypto.isDeltaUniversalHash_ghashBits_gcmHashInput
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 9.7, pp. 381-382, eq. (9.18) and line (*); Remark 7.3-7.4, p. 269): verified \
+    ghashBits, gcmHashInput, IsDeltaUniversalHash, and \
+    isDeltaUniversalHash_ghashBits_gcmHashInput. Bound (L + 1)/|F| for finite char-2 fields of \
+    width b >= 128 and lengths < 2^64 faithfully matches the source claim. Pinned source: \
+    BonehShoup2023 v0.6 (Jan 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "GHASH is (9.18), z[0]·k^v + ⋯ + z[v − 1]·k, evaluated in any field F with an \
     additive bijection e between F and {0,1}^128; GF(2^128) with the modulus \
     X^128 + X^7 + X^2 + X + 1 and the standard's bit order is such a field but is not \
@@ -11145,6 +15036,14 @@ register_result "rsa-half-predicate-inversion" where
     Cslib.Crypto.lsbInverter_halfToLSBPredictor,
     Cslib.Crypto.succProbability_rsaInversionGame_halfToLSBPredictor
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BonehShoup2023 \
+    v0.6 (Section 12.11 pp. 519-520; PDF pp. 535-536): Exercise 12.21(a)-(b) verified faithful \
+    across all 6 points, with explicit odd-modulus guard, exact N.size doubling queries, \
+    probability-1 inversion, and relative PPT certificates. Pinned source: BonehShoup2023: Dan \
+    Boneh and Victor Shoup, A Graduate Course in Applied Cryptography, Version 0.6 (Jan. 2023), \
+    https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf (SHA-256 67bc4507f755)."
   scope := "Part (a), lsbRecover_map_decide_lt_two_mul: for an odd modulus N ≤ 2^m and x < N, \
     the values of P_x(r) = [x·r mod N > N/2], written N < 2·(x·r mod N), at \
     r = 2^0, …, 2^(m−1) determine x, and lsbRecover computes x from them; with m = N.size these \
@@ -11174,6 +15073,14 @@ register_result "arora-barak-expected-time-zpp" where
       locator := "Section 7.3 (printed p. 121, PDF p. 137)" }
   ]
   theorems := [Cslib.Complexity.iUnion_ZTIME_pow_eq_RP_inter_coRP]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (book.pdf, Section 7.3 Definition 7.7 and Theorem 7.8, printed p. 121, \
+    PDF p. 137) and Lean declaration iUnion_ZTIME_pow_eq_RP_inter_coRP. All 6 points match: union \
+    of expected-polynomial-time Las Vegas classes ZTIME(n^d) equals RP intersect coRP. Pinned \
+    source: AroraBarak07 web draft 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35)."
   scope := "The draft defines ZPP as the union of expected-time classes ZTIME(n^d). \
     The Lean class uses one closed fair-coin machine, almost-sure termination with the correct \
     answer, and polynomial expected runtime in the encoded input length. \
@@ -11187,6 +15094,15 @@ register_result "goldreich-xsat-promise-np-conp" where
       locator := "Chapter 2 (printed p. 114, PDF p. 139)" }
   ]
   theorems := [Cslib.Complexity.xSAT_mem_PromiseNP_inter_promiseClass_coNP]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2006DraftR1 (r1.pdf via Wayback archive of wisdom.weizmann.ac.il/~oded/CC/r1.pdf, \
+    Chapter 2, Exercise 2.36(1), printed p. 114 / PDF p. 139): verified exact xSAT yes/no promise \
+    definition and membership in PromiseNP intersect promiseClass coNP. Pinned source: \
+    https://web.archive.org/web/20251216024725id_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r1.pdf (Goldreich, Computational Complexity: A Conceptual Perspective, Draft R1, 139 pp., \
+    SHA-256 f534896a3db686fe)."
   scope := "Pairs of CNFs under encProd encCNF encCNF. The promise is that exactly one \
     formula is satisfiable, and the yes case is when it is the first. Each promise class \
     requires a separating language in the corresponding ordinary class. \
@@ -11203,6 +15119,15 @@ register_result "goldreich-pairwise-independent-hitting" where
     Cslib.Probability.IsPairwiseIndependentHash.min_mul_div_two_le_dens_filter_exists_apply_mem,
     Cslib.Probability.IsPairwiseIndependentHash.three_quarters_mul_le_dens_filter_exists_apply_mem
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Chapter 7 \
+    Exercise 7.23 on printed p. 310 (PDF p. 46); both hitting lower bounds match faithfully. \
+    Pinned source: Goldreich2007DraftR4: Computational Complexity: A Conceptual Perspective, Draft \
+    r4 (March 2007), archived via Wayback \
+    https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf (SHA-256 \
+    a98294d7e07c21f9)."
   scope := "For a uniform finite seed, any m distinct positions with uniform pairwise \
     independent outputs and any target of density p, the probability of at least one hit is \
     at least min(m p, 1)/2, and at least 3 m p/4 when 2 m p ≤ 1. \
@@ -11220,6 +15145,15 @@ register_result "goldreich-small-bias-linear-codes" where
     Cslib.BitString.sampleCode_injective,
     Cslib.BitString.isSmallBias_map_iff_hammingDist_sampleCode
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR4 March 2007 r4.pdf (archived via Wayback 2025id_): verified Chapter 8 \
+    Exercise 8.41 on printed pp. 380-381 (PDF pp. 116-117); all three bijection and \
+    distance-equivalence theorems match faithfully. Pinned source: Goldreich2007DraftR4: \
+    Computational Complexity: A Conceptual Perspective, Draft r4 (March 2007), archived via \
+    Wayback https://web.archive.org/web/2025id_/https://www.wisdom.weizmann.ac.il/~oded/CC/r4.pdf \
+    (SHA-256 a98294d7e07c21f9)."
   scope := "The linear encoding maps a message to its parity against each sample. For any \
     nonempty finite seed set of size N, ε-bias of the uniform seed's output is equivalent to \
     distances between the encodings of distinct messages lying in [(1−ε)N/2, (1+ε)N/2]. \
@@ -11233,6 +15167,17 @@ register_result "goldreich-ip-cook-reduction" where
       locator := "Chapter 9 (printed p. 445, PDF p. 63)" }
   ]
   theorems := [Cslib.Complexity.PolyTimeTuringReducible.mem_IP]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR5 (r5.pdf, Chapter 9 Exercise 9.2 second part, PDF p. 63 / printed p. 445): \
+    faithful. Opened PolyTimeTuringReducible.mem_IP and IP/PSPACE definitions; all 6 points match \
+    and strictly drop the redundant complement-membership hypothesis via IP = PSPACE and P^PSPACE \
+    subset PSPACE, with completeness 2/3 and soundness 1/3 (equivalent to perfect completeness) \
+    disclosed in scope. Pinned source: Goldreich2007DraftR5 April 2007 draft r5.pdf via Wayback \
+    Machine snapshot 20251216033259 \
+    (https://web.archive.org/web/20251216033259if_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r5.pdf, 124 pp., SHA-256 67616fb473bfdbf3)."
   scope := "Adaptive polynomial-time Turing reductions to a bitstring language in IP. \
     The complement-membership hypothesis in the exercise is redundant. Lean uses \
     completeness 2/3 and soundness 1/3, equivalent to the perfectly complete class. \
@@ -11246,6 +15191,17 @@ register_result "goldreich-gap-linear-equations-np-hard" where
       locator := "Chapter 10 (printed p. 496, PDF p. 114)" }
   ]
   theorems := [Cslib.Complexity.exists_GapLin_npHard, Cslib.Complexity.GapLin_npHard]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2007DraftR5 (r5.pdf, Section 10.1.1 printed p. 462 / PDF p. 80 and Chapter 10 \
+    Exercise 10.5 printed p. 496 / PDF p. 114): faithful. Opened exists_GapLin_npHard, \
+    GapLin_npHard, GapLin, clauseEquations, and GapLin.reduce; all 6 points match Exercise 10.5 \
+    verbatim with concrete witness L = 4/7 and s = (4/7)(1 - 1/(6 * 2^77)) satisfying 1/2 < s < L \
+    < 1 via the 7-equation-per-clause reduction from MAX-E3SAT. Pinned source: \
+    Goldreich2007DraftR5 April 2007 draft r5.pdf via Wayback Machine snapshot 20251216033259 \
+    (https://web.archive.org/web/20251216033259if_/https://www.wisdom.weizmann.ac.il/~oded/CC/\
+    r5.pdf, 124 pp., SHA-256 67616fb473bfdbf3)."
   scope := "For some constants 1/2 < s < L < 1, distinguishing systems over GF(2) with \
     optimum at least L from those with optimum strictly below s is NP-hard under \
     polynomial-time many-one reductions. The concrete witness has L = 4/7 and \
@@ -11260,6 +15216,16 @@ register_result "goldreich-countably-many-computable-functions" where
       locator := "Section 1.2.3 (printed p. 29, PDF p. 54)" }
   ]
   theorems := [Turing.MultiTapeTM.countable_setOf_isComputable_and_mk_eq_continuum]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Goldreich2006DraftR1 (December 30, 2006 draft r1.pdf, Section 1.2.3.3, Theorem 1.4, printed \
+    pp. 29-30, PDF pp. 54-55): opened countable_setOf_isComputable_and_mk_eq_continuum, \
+    IsComputable, isComputable_iff, encBits, and MultiTapeTM.Computes. Total binary-string \
+    function model, countability, continuum cardinality, and locator all match the primary source \
+    cleanly. Pinned source: Goldreich2006DraftR1 (Wayback archive of \
+    https://www.wisdom.weizmann.ac.il/~oded/CC/r1.pdf, dated December 30, 2006, 139 pp., SHA-256 \
+    f534896a3db6)."
   scope := "Total functions from bit strings to bit strings. The functions computable by a \
     native deterministic multitape Turing machine form a countable set, while the set of all \
     such functions has cardinality continuum. Outside-fleet clearance: \
@@ -11282,6 +15248,13 @@ register_result "plaisted-greenbaum-correctness" where
     Cslib.Logic.PL.Proposition.eval_plaistedGreenbaumCNF_tseitinExtend,
     Cslib.Logic.PL.Proposition.satisfiable_plaistedGreenbaumCNF_iff
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: inspected all \
+    Lean definitions and theorems in PlaistedGreenbaumCNF.lean and TseitinCNF.lean and found no \
+    internal Lean defects, but the cited primary source Plaisted and Greenbaum 1986 (J. Symbolic \
+    Computation 2(3):293-304, DOI 10.1016/S0747-7171(86)80028-1) is paywalled on ScienceDirect \
+    (HTTP 403) with no retrievable open-access copy."
   scope := "Propositional correctness only. Inputs are arbitrary propositions over any atom \
     type with Boolean atom assignments; the deterministic construction asserts the root \
     positively, flips polarity in implication antecedents and gives equal subformulas one \
@@ -11301,6 +15274,14 @@ register_result "abstract-dpll-termination" where
       locator := "authors' manuscript, printed p. 14" }
   ]
   theorems := [Cslib.Algorithms.Lean.CDCL.wellFounded_basicStep]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    NieuwenhuisOliverasTinelli2006 (authors' JACM 2006 manuscript JACM2006.pdf, Theorem 2.10, \
+    printed p. 14 / PDF p. 14). Verified wellFounded_basicStep proves BasicStep termination on all \
+    Step-reachable states (strictly covering BasicStep-reachable states). Pinned source: \
+    https://www.cs.upc.edu/~roberto/papers/JACM2006.pdf (Nieuwenhuis, Oliveras, Tinelli, JACM 2006 \
+    authors' manuscript, 43 pp., SHA-256 866ffc55e4cf69bd)."
   scope := "Propositional list CNFs over ℕ, from the initial state with the empty trail. Basic \
     DPLL is UnitPropagate, Decide, Fail and Backjump with the side conditions of Definition 2.4. \
     Stated as well-foundedness of the converse Basic DPLL step relation on states reachable by \
@@ -11315,6 +15296,14 @@ register_result "abstract-dpll-learning-termination" where
       locator := "authors' manuscript, printed p. 15" }
   ]
   theorems := [Cslib.Algorithms.Lean.CDCL.wellFounded_learnOrForget_basicStep]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    NieuwenhuisOliverasTinelli2006 (authors' JACM 2006 manuscript JACM2006.pdf, Theorem 2.11, \
+    printed p. 15 / PDF p. 15). Verified wellFounded_learnOrForget_basicStep faithfully captures \
+    Theorem 2.11 on all Step-reachable states. Pinned source: \
+    https://www.cs.upc.edu/~roberto/papers/JACM2006.pdf (Nieuwenhuis, Oliveras, Tinelli, JACM 2006 \
+    authors' manuscript, 43 pp., SHA-256 866ffc55e4cf69bd)."
   scope := "DPLL with learning is Basic DPLL with Learn and Forget (Definition 2.5); clause sets \
     are lists, so Learn prepends a clause and Forget removes one occurrence. Forget uses the \
     entailment of §2.1, by partial models; Backjump and Learn use entailment by total \
@@ -11332,6 +15321,15 @@ register_result "abstract-dpll-learning-correctness" where
       locator := "authors' manuscript, printed p. 15" }
   ]
   theorems := [Cslib.Algorithms.Lean.CDCL.final_of_reachable]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    NieuwenhuisOliverasTinelli2006 (authors' JACM 2006 manuscript JACM2006.pdf, §2.1-2.2 pp. 4-9 \
+    and Theorem 2.12, printed p. 15 / PDF p. 15). Verified final_of_reachable matches Theorem \
+    2.12; using total-assignment entailment for Backjump/Learn (while keeping partial-model \
+    entailment for Forget) yields a strictly larger transition relation and stronger correctness \
+    theorem. Pinned source: https://www.cs.upc.edu/~roberto/papers/JACM2006.pdf (Nieuwenhuis, \
+    Oliveras, Tinelli, JACM 2006 authors' manuscript, 43 pp., SHA-256 866ffc55e4cf69bd)."
   scope := "For a propositional list CNF φ over ℕ and a state reachable from the initial state \
     by DPLL with learning (Basic DPLL, Learn and Forget), if no Basic DPLL step applies then the \
     state is fail exactly when φ is unsatisfiable, and otherwise the trail is a model of φ in the \
@@ -11353,6 +15351,12 @@ register_result "anchoring-classical-and-entangled-values" where
     Cslib.PCP.TwoProverGame.value_anchored,
     Cslib.PCP.TwoProverGame.quantumValue_anchored
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Def. 1.1 and Lemma 1.2 p. 3). Verified \
+    value_anchored, quantumValue_anchored, and TwoProverGame.quantumValue match Lemma 1.2 \
+    (including disclosed endpoints alpha = 0, 1)."
   scope := "Anchoring replaces each player's question independently with probability α and \
     accepts if either question is replaced. For finite games with nonempty answer alphabets, \
     the classical and entangled rejection gaps both scale by (1 − α)², including α = 0 and α = 1. \
@@ -11374,6 +15378,12 @@ register_result "bvy-anchored-noisy-reveal-laws" where
     Cslib.PCP.AnchoredDependency.map_snd_rightLaw,
     Cslib.PCP.AnchoredDependency.map_snd_law
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Sec. 4.1 eq. (3) and Claims 4.1-4.2 \
+    pp. 11-12). Verified all six theorems and noisy-reveal definitions in AnchoredDependency.lean \
+    match Claims 4.1-4.2 and scope."
   scope := "For any original joint question PMF, the weighted point masses factor into the message \
     mass and two local conditional laws. The factorization expresses independence at supported \
     messages. For either designated player, forgetting the message recovers the anchored question \
@@ -11391,6 +15401,12 @@ register_result "bvy-anchored-conditioning-bounds" where
     Cslib.PCP.AnchoredDependency.sum_sq_dist_freeTrials_given_wins_le,
     Cslib.PCP.AnchoredDependency.sum_dist_questions_given_wins_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Sec. 4.3 Lemma 4.6(1)-(2) pp. 14-15). \
+    Verified both theorems in AnchoredConditioning.lean match the summed natural-log/half-L1 \
+    Pinsker bounds disclosed in scope."
   scope := "Finite alphabets and tensor POVMs, with checked answers from the strategy that \
     supplies the positive-probability checked-win event. The first bound sums squared distances \
     and the second sums transcript and question-resampling distances. Distances are half-L1. \
@@ -11407,6 +15423,12 @@ register_result "bvy-two-anchor-transcript-comparisons" where
   theorems := [
     Cslib.PCP.AnchoredDependency.sum_dist_anchoredRest_given_wins
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Sec. 4.3 Lemma 4.6(3)-(4) pp. 14-17, \
+    eqs. (6)-(11)). Verified sum_dist_anchoredRest_given_wins matches the weighted two-anchor \
+    transcript comparisons with all constants and endpoint conventions disclosed in scope."
   scope := "For a positive-probability checked-win event under a finite tensor strategy with local \
     POVMs, weight both summed half-L1 distances by w = α²/2. The bounds are (2+2w)ε₁+ε₂ \
     and (1+w)(2ε₁+ε₂), with ε₁ and ε₂ the natural-log bounds from the winning probability \
@@ -11423,6 +15445,12 @@ register_result "bvy-checked-answer-weight-given-questions" where
   theorems := [
     Cslib.PCP.AnchoredDependency.norm_checkedVectorGivenRest_sq_observed
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Sec. 4.4 pp. 17-18, Prop. 4.9 eq. \
+    (20)). Verified norm_checkedVectorGivenRest_sq_observed matches eq. (20) in squared form with \
+    accurate scope."
   scope := "For a finite-dimensional tensor strategy with local POVMs and a selected unchecked \
     coordinate, the squared branch norm is the actual conditional checked-answer probability. \
     The selected pair and retained question observation must be supported. Local dimensions may \
@@ -11439,6 +15467,12 @@ register_result "bvy-checked-answer-weight-given-noisy-message" where
     Cslib.PCP.AnchoredDependency.norm_checkedVectorGivenBob_sq,
     Cslib.PCP.AnchoredDependency.norm_checkedVectorGivenBob_sq_inl
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Sec. 4.4 Prop. 4.9 eqs. (21)-(22) p. \
+    18). Verified both theorems in AnchoredNoisyStates.lean and AveragedAnswerStates.lean \
+    definitions match eqs. (21)-(22) in squared form with accurate scope."
   scope := "For a finite-dimensional tensor strategy with local POVMs and a selected unchecked \
     coordinate, the squared branch norm equals the actual conditional checked-answer \
     probability at supported retained information, tagged message and Bob question. \
@@ -11457,6 +15491,14 @@ register_result "dpll-pigeonhole-refutation-size" where
     Cslib.Algorithms.Lean.DPLL.pow_half_le_size_refutation?_pigeonhole,
     Cslib.Algorithms.Lean.DPLL.pow_half_le_size_solve_pigeonhole
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BeyersdorffGalesiLauria2010 (White Rose eprint 74432, 2010-07-01, SHA-256 3fddd8ad374b2903, §4 \
+    Theorem 2, printed pp. 4 and 6 / PDF pp. 5 and 7). Verified DPLL.refutation? refutation-size \
+    and DPLL.solve LRAT-step lower bounds (n/2 + 1)^(n/2) on relabeled PHP^m_n (n < m) with opened \
+    DPLL and Pigeonhole definitions; parity removal via floor division and output-size-only scope \
+    match cleanly."
   scope := "The source bound holds for every tree-like resolution refutation of PHP^m_n, m > n; \
     these theorems apply it to the output of the library's DPLL solver on PHP^m_n relabelled \
     along any injective numbering Fin m × Fin n → ℕ: the solver finds a refutation with at \
@@ -11491,6 +15533,13 @@ register_result "synchronous-correlations-tracial-representation" where
     Cslib.PCP.CommutingStrategy.IsSynchronous.exists_faithful_tracial_projective,
     Cslib.PCP.CommutingStrategy.exists_isSynchronous_prob_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Paulsen, \
+    Severini, Stahlke, Todorov, and Winter (arXiv:1407.6918v2, SHA-256 8a4a0ad9, Thm. 5.5 pp. \
+    16-18 and Cor. 5.6 p. 18). Verified all 15 theorems in Synchronous.lean match Theorem 5.5 \
+    (strictly generalizing the forward direction to POVMs) with exact typeclass hypotheses \
+    disclosed in scope."
   scope := "Pointwise correlations of commuting strategies over complex star-ordered algebras. \
     The agreement statements (norm_effect_sub_eq_zero, ofReal_prob_eq_state_alice, \
     ofReal_prob_eq_state_bob) additionally require TopologicalSpace, \
@@ -11517,6 +15566,13 @@ register_result "synchronous-game-perfect-commuting-equivalence" where
     Cslib.PCP.TwoProverGame.exists_isPerfectCommuting_iff,
     Cslib.PCP.TwoProverGame.commutingWinProb_eq_one_iff_isPerfectCommuting
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Helton, Meyer, \
+    Paulsen, and Satriano 2019 (New York J. Math. 25, https://nyjm.albany.edu/j/2019/25-16p.pdf, \
+    SHA-256 5735370b, Sec. 3.1 and Thm. 3.2(3), printed pp. 336-338, PDF pp. 9-11). Verified both \
+    theorems in GameAlgebraPerfect.lean and opened GameAlgebra/Commuting definitions match Theorem \
+    3.2(3) and scope."
   scope := "The commuting case of Theorem 3.2. The strategy has zero probability at every \
     rejected tuple. The unital star algebra has projection generators summing to one at each \
     question and zero products at rejected tuples. A faithful tracial representation is obtained \
@@ -12077,6 +16133,12 @@ register_result "low-individual-degree-self-improvement-sdp" where
       locator := "arXiv:2009.12982v1, §9.1, pp. 68–70, equations (51)–(54)" }
   ]
   theorems := [Cslib.PCP.LowIndividualDegree.exists_selfImprovement_trace_certificate]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Ji, Natarajan, \
+    Vidick, Wright, and Yuen (arXiv:2009.12982v1, SHA-256 4c11658c, Sec. 9.1 Lemma 9.2 pp. 68-70, \
+    eqs. (51)-(54)). Verified exists_selfImprovement_trace_certificate and opened \
+    BoundedPolynomial/averagePolynomialPointEffect definitions match Lemma 9.2 and scope."
   scope := "The matrix objective of each bounded polynomial is the uniform average of the point \
     effects for its values. The primal ranges over polynomial submeasurements, with an explicit \
     failure effect completing them to measurements. The dual ranges over common operator \
@@ -12153,6 +16215,12 @@ register_result "quantum-relative-entropy-nonnegative" where
       locator := "arXiv:1509.07466v2, §5.1, printed p. 19" }
   ]
   theorems := [Cslib.Quantum.relativeEntropy_nonneg]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Proposition 5.2, printed p. \
+    19). Verified relativeEntropy_nonneg, SupportLE, and relativeEntropy definitions; all 6 points \
+    match and natural-log convention is noted in scope."
   scope := "For arbitrary finite complex positive semidefinite trace-one matrices, including \
     singular states, quantum relative entropy is nonnegative. The trace formula uses natural \
     logarithms and requires support containment, stated as reverse kernel inclusion. When that \
@@ -12166,6 +16234,16 @@ register_result "quantum-relative-entropy-joint-convexity" where
       locator := "arXiv:quant-ph/0604206v1, printed p. 2; proof in §§2.1–2.4" }
   ]
   theorems := [Cslib.Quantum.relativeEntropy_sum_smul_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Ruskai \
+    (arXiv:quant-ph/0604206v1, printed pp. 2-5): verified Theorem 1 (p. 2), Eq. (3) sign typo (p. \
+    2), Eq. (11) positive Umegaki sign (p. 4), and proof in Sections 2.1-2.4. Opened \
+    RelativeEntropy.SupportLE, relativeEntropyReal, relativeEntropy, and \
+    relativeEntropy_sum_smul_le; the homogeneous WithTop R statement faithfully generalizes \
+    Theorem 1 with all formal-setting deviations stated in scope. Pinned source: \
+    https://arxiv.org/pdf/quant-ph/0604206v1.pdf (arXiv:quant-ph/0604206v1, 2006; SHA-256 \
+    a83a3386677c)."
   scope := "Finite complex positive semidefinite matrix pairs with arbitrary nonnegative \
     weights. The normalized weights give joint convexity; this homogeneous form also allows \
     unnormalized weights and assigns positive infinity to a support mismatch. Zero-weight \
@@ -12180,6 +16258,12 @@ register_result "classical-quantum-relative-entropy-chain" where
       locator := "arXiv:1509.07466v2, §5.1, printed pp. 19–20" }
   ]
   theorems := [Cslib.Quantum.relativeEntropy_classicalQuantumState]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Proposition 5.6, printed pp. \
+    19-20). Verified relativeEntropy_classicalQuantumState and helper definitions; all 6 points \
+    match and register order, natural logs, and null-weight conventions are stated in scope."
   scope := "For two probability-weighted families of finite-dimensional density matrices, \
     the divergence of the block-diagonal states splits into the classical KL divergence and \
     the source-weighted conditional divergences. The quantum coordinate comes first. Both \
@@ -12194,6 +16278,13 @@ register_result "classical-quantum-mutual-information" where
       locator := "arXiv:1509.07466v2, §5.1, printed p. 20" }
   ]
   theorems := [Cslib.Quantum.mutualInformation_classicalQuantumState]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Proposition 5.7, printed p. \
+    20). Verified mutualInformation_classicalQuantumState and definitions of \
+    classicalQuantumState, mutualInformation, and relativeEntropy; all 6 points match and \
+    natural-log/null-label conventions are stated in scope."
   scope := "For finite label distributions and conditional complex density matrices, the \
     mutual information to the product of the actual marginals equals the source-weighted \
     divergence of the conditional states from their quantum marginal. The expression \
@@ -12210,6 +16301,12 @@ register_result "quantum-relative-entropy-partial-trace" where
     Cslib.Quantum.relativeEntropy_partialTraceRight_le,
     Cslib.Quantum.relativeEntropy_partialTraceLeft_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Proposition 5.5, printed p. \
+    19). Verified relativeEntropy_partialTraceRight_le and relativeEntropy_partialTraceLeft_le; \
+    all 6 points match and the PSD generalization and natural-log convention are stated in scope."
   scope := "Either partial trace of two finite complex positive semidefinite matrices has \
     relative entropy bounded by the joint divergence. The theorem extends the trace-one \
     statement to unnormalized matrices, uses natural logarithms and includes singular \
@@ -12566,6 +16663,12 @@ register_result "anchored-unnormalized-winning-kernel-comparison" where
   theorems := [
     Cslib.PCP.AnchoredDependency.sum_restKernelWinL1_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Sec. 5.3 pp. 29-30, Proof of Claim \
+    5.18). Verified sum_restKernelWinL1_le matches the unnormalized summed winning-kernel step \
+    with accurate scope."
   scope := "Proof step leading toward the high-probability per-coordinate bounds in (57)–(59): \
     sum over unchecked coordinates and average the selected prior question pair, comparing its \
     original remaining-transcript kernel against the two-anchor kernel on the winning event \
@@ -12588,6 +16691,12 @@ register_result "anchored-checked-branch-normalization-weights" where
     Cslib.PCP.AnchoredDependency.weightedAnchorRestScore_eq_winMass_mul,
     Cslib.PCP.AnchoredDependency.anchorBranchNorm_pos_of_mem_support
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bavarian, \
+    Vidick, and Yuen (arXiv:1509.07466v2, SHA-256 00fa6fc9, Sec. 5.3 pp. 28-31, eqs. (57)-(59) and \
+    (66)-(67)). Verified all four theorems in AnchoredNormalizationWeights.lean match the summed \
+    win-mass-weighted steps toward Lemma 5.17 and Claim 5.18 with accurate scope."
   scope := "Summed, win-mass-weighted proof steps for the actual repeated tensor-strategy \
     transcript leading toward the high-probability per-coordinate bounds in (57)–(59). Average \
     the ordinary and noisy squared norm-ratio losses over prior questions with the unnormalized \
@@ -12726,23 +16835,44 @@ register_result "uhlmann-finite-dimensional-local-overlap" where
       locator := "arXiv:1509.07466v2, §5.1, printed p. 22" }
   ]
   theorems := [Cslib.Quantum.exists_localUnitary_inner_eq_rootFidelity]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Theorem 5.11, printed p. \
+    22). Verified exists_localUnitary_inner_eq_rootFidelity, Mathlib inner-product sesquilinearity \
+    convention (real RHS makes both orders equivalent), and rootFidelity/partialTraceRight \
+    definitions; all 6 points match."
   scope := "Two complex vectors on the same finite bipartite space, with possibly unequal \
     local dimensions and possibly singular reduced states. A unitary on the right system \
     gives a complex overlap equal to the real unsquared fidelity of the left reductions. \
     Unit vectors recover the normalized purifications in the source."
 
 register_result "powers-stormer-finite-matrices" where
-  title := "Powers–Størmer inequality for finite matrices"
+  title := "Powers-Størmer inequality for finite matrices"
   topic := "matrix analysis"
   sources := [
-    { paper := SzaboWouters2025, theorem := "Lemma 1.19",
-      locator := "published version, §1, printed p. 1397 (tracial norms on p. 1390)" }
+    { paper := SzaboWouters2025, theorem := "Lemma 1.19 (with tracial norms in Definition 1.7)",
+      locator := "published Analysis & PDE 18(6):1385-1432 (2025), Section 1, printed p. 1397 \
+        (tracial norms in Definition 1.7 on printed p. 1392)" }
   ]
-  theorems := [Matrix.trace_sub_mul_self_le_traceNorm_mul_self_sub]
-  scope := "For positive semidefinite complex matrices P and Q, the trace of (P − Q)² is \
-    bounded by the trace norm of P² − Q². Multiplying the tracial form by the dimension gives \
-    ordinary trace, with the empty-dimensional case giving zero on both sides. Singular \
-    matrices are allowed, and there is no trace-one assumption."
+  theorems := [
+    Matrix.trace_sub_mul_self_le_traceNorm_mul_self_sub
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    SzaboWouters2025 (published Analysis & PDE 18(6):1385-1432, 2025, Section 1, Definition 1.7 p. \
+    1392 and Lemma 1.19 p. 1397): faithful match for \
+    Matrix.trace_sub_mul_self_le_traceNorm_mul_self_sub (multiplying the normalized tracial form \
+    by dimension n). Fixed locator page typo for tracial norms from p. 1390 to Definition 1.7 on \
+    p. 1392. Pinned sources: https://msp.org/apde/2025/18-6/apde-v18-n6-p02-s.pdf (SHA-256 \
+    eb46badd6cce665694537faeba66e95d3e47b3ba59e8793054bdf8815b20da93); \
+    https://arxiv.org/pdf/2301.12846.pdf (SHA-256 \
+    402169b4bb885e01b2eb5312765db4b3613cab9f06bb0d8555468f9e5c284ceb)."
+  scope := "For positive semidefinite complex matrices P and Q, the trace of (P − Q)² is bounded \
+    by the trace norm of P² − Q². Multiplying the tracial form by the dimension gives ordinary \
+    trace, with the empty-dimensional case giving zero on both sides. Singular matrices are \
+    allowed, and there is no trace-one assumption."
 
 register_result "fuchs-van-de-graaf-lower" where
   title := "Lower Fuchs–van de Graaf inequality for finite density matrices"
@@ -12752,6 +16882,12 @@ register_result "fuchs-van-de-graaf-lower" where
       locator := "arXiv:1509.07466v2, §5.1, printed p. 22" }
   ]
   theorems := [Cslib.Quantum.one_sub_rootFidelity_le_traceDistance]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Eq. (28), printed p. 22). \
+    Verified one_sub_rootFidelity_le_traceDistance and definitions of rootFidelity and \
+    traceDistance; all 6 points match Eq. (28) lower bound verbatim."
   scope := "Arbitrary finite-dimensional complex positive semidefinite trace-one matrices, \
     including singular states. One minus the unsquared fidelity is bounded above by the \
     trace distance, which is half the trace norm of the difference."
@@ -12764,6 +16900,12 @@ register_result "fuchs-van-de-graaf-upper" where
       locator := "arXiv:1509.07466v2, §5.1, printed p. 22" }
   ]
   theorems := [Cslib.Quantum.traceDistance_le_sqrt_one_sub_rootFidelity_sq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Eq. (28), printed p. 22). \
+    Verified traceDistance_le_sqrt_one_sub_rootFidelity_sq and definitions of traceDistance and \
+    rootFidelity; all 6 points match Eq. (28) upper bound verbatim."
   scope := "For finite complex positive semidefinite trace-one matrices, including singular \
     states, trace distance is at most the square root of one minus squared root fidelity. \
     Trace distance is half the trace norm of the difference, and root fidelity is unsquared."
@@ -12909,6 +17051,14 @@ register_result "knapsack-fptas" where
       locator := "authors' electronic web edition, §3.1, printed p. 68" }
   ]
   theorems := [Cslib.Algorithms.Lean.Knapsack.optimizationProblem_fptas]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Williamson and \
+    Shmoys (2011) authors' electronic web edition book.pdf, Section 3.1, Definitions 3.3-3.4 (p. \
+    67) and Algorithm 3.2 / Theorem 3.5 (printed/PDF p. 68). Verified optimizationProblem_fptas \
+    certifies a uniform native multi-tape FPTAS with binary instance encoding and unary accuracy \
+    parameter k > 0. Pinned source: Williamson & Shmoys (2011) authors' electronic web edition \
+    https://www.designofapproxalgs.com/book.pdf (500 pp., SHA-256 f890311c5c9f)."
   scope := "Binary natural weights, values and capacity, including zero. A feasible item \
     subsequence selects positions in the input list and can therefore include multiple equal \
     items at different positions. One native polynomial-time algorithm on the instance and \
@@ -12955,6 +17105,12 @@ register_result "linear-reductions-preserve-ptas" where
     Cslib.Complexity.LReduction.isApproximate_recover,
     Cslib.Complexity.LReduction.ptas
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    definitions and theorems LReduction.isApproximate_recover and LReduction.ptas are internally \
+    sound, but primary source PapadimitriouYannakakis1991 (JCSS 43(3), §1, Proposition 2, p. 427) \
+    could not be retrieved directly (ScienceDirect HTTP 403)."
   scope := "Typed NP optimization problems with natural objectives and all feasible solutions \
     length-bounded. Positive natural factors bound optimum growth and absolute error. \
     Target inverse accuracy is the requested inverse accuracy multiplied by both factors. \
@@ -12992,6 +17148,13 @@ register_result "odonnell-kkl-edge-isoperimetric-theorem" where
       locator := "arXiv:2105.10386v1, §9.6, printed p. 267; Exercise 9.29 in §9.7, printed p. 276" }
   ]
   theorems := [Cslib.BitString.exists_nine_div_sq_mul_one_ninth_rpow_le_influence]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §9.6, printed p. 267, KKL Edge-Isoperimetric Theorem; §9.7, p. 276, \
+    Exercise 9.29): verified exact general-variance bound (9 / I_tilde^2) * 9^{-I_tilde} <= \
+    Inf_i[f]. Pinned source: https://arxiv.org/pdf/2105.10386v1.pdf (arXiv:2105.10386v1, \
+    2021-05-21, SHA-256 624b33577351)."
   scope := "For every f : (ι → Bool) → Bool over a finite coordinate type ι, read as signs \
     through signVal, whose variance 𝔼 x, (F x - 𝔼 y, F y) ^ 2 is positive (the book's \
     nonconstant f), some coordinate i has (9 / Ĩ²) · (1/9) ^ Ĩ ≤ influence i F, where \
@@ -13008,6 +17171,12 @@ register_result "odonnell-kkl-theorem" where
         version on printed p. 267" }
   ]
   theorems := [Cslib.BitString.exists_expect_sub_expect_sq_mul_log_card_div_le_influence]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §9.6, printed pp. 265, 267, KKL Theorem): verified explicit lower bound \
+    Var[F] * ln(n) / (4 n) <= Inf_i[F] for all nonempty finite cubes. Pinned source: \
+    https://arxiv.org/pdf/2105.10386v1.pdf (arXiv:2105.10386v1, 2021-05-21, SHA-256 624b33577351)."
   scope := "For every f : (ι → Bool) → Bool over a nonempty finite coordinate type ι with \
     n = card ι, read as signs F through signVal, some coordinate i has \
     Var[F] · log n / (4 n) ≤ influence i F, with Var[F] = 𝔼 x, (F x - 𝔼 y, F y) ^ 2 and the \
@@ -13051,6 +17220,13 @@ register_result "odonnell-relabelling-fourier-coefficients" where
       locator := "arXiv:2105.10386v1, §1.7, printed p. 39" }
   ]
   theorems := [Cslib.BitString.fourierCoeff_comp_arrowCongr]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, §1.7, Exercise 1.30(a), printed p. 39): faithful. \
+    fourierCoeff_comp_arrowCongr matches (f^π)_hat(S) = f_hat(π⁻¹(S)) via e = π⁻¹ and generalizes \
+    to arbitrary coordinate bijections e: ι ≃ κ. Pinned source: arXiv:2105.10386v1 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021 arXiv Edition, SHA-256 624b33577351)."
   scope := "For a real function g on the cube and a bijection e between finite coordinate \
     types, renaming the coordinates of g by e moves the Fourier coefficient on S to the \
     coefficient of g on e(S). With x : ι → Bool read through signVal, the book's permutation \
@@ -13067,6 +17243,14 @@ register_result "odonnell-transitive-symmetric-influence" where
   ]
   theorems := [
     Cslib.BitString.influence_signVal_le_one_div_sqrt_card_of_monotone_of_isPretransitive]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, §2.2, printed p. 48, Proposition 2.22 (with Definitions 2.8 and \
+    2.10 on p. 45 and Exercise 2.47 on p. 64): verified aut, MulAction.IsPretransitive \
+    equivalence, Bool/sign monotonicity, and the 1/sqrt(n) individual influence bound. Pinned \
+    source: arXiv:2105.10386v1 (Ryan O'Donnell, Analysis of Boolean Functions, 2021-05-24 UTC, \
+    https://arxiv.org/pdf/2105.10386v1.pdf, SHA-256 624b33577351)."
   scope := "For a monotone f : (ι → Bool) → Bool on a finite coordinate type with n coordinates, \
     read as signs through signVal (true ↦ −1), whose automorphism group aut f acts transitively \
     on the coordinates (the form of Definition 2.10 given by Exercise 2.47), every influence of \
@@ -13084,6 +17268,15 @@ register_result "odonnell-noise-stability-by-level" where
   ]
   theorems := [
     Cslib.BitString.noiseStability_eq_sum_levelWeight]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §2.4, printed p. 56, Theorem 2.49): noiseStability_eq_sum_levelWeight \
+    matches the level-weight form of Theorem 2.49 for all real f on finite cubes and all real rho \
+    (polynomial extension outside [-1, 1]); per-set form and Boolean corollaries (2.6)-(2.7) are \
+    not listed in this entry. Pinned source: arXiv:2105.10386v1 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021, 419 pp., SHA-256 624b33577351; TeX source \
+    https://arxiv.org/e-print/2105.10386v1)."
   scope := "For a real function f on a finite cube and any real ρ, Stab_ρ[f] = Σ_k ρ^k W^k[f], \
     with W^k[f] = levelWeight k f. This is the level form of the theorem; its form over sets, Σ_S \
     ρ^|S| f̂(S)², is the earlier noiseStability_eq_sum and is not listed here. Outside [−1, 1], \
@@ -13099,6 +17292,14 @@ register_result "odonnell-majority-fourier-coefficients" where
   theorems := [
     Cslib.BitString.fourierCoeff_signVal_majority_of_even,
     Cslib.BitString.fourierCoeff_signVal_majority_of_card_eq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §5.3, printed p. 122, Theorem 5.19): \
+    fourierCoeff_signVal_majority_of_even and fourierCoeff_signVal_majority_of_card_eq match \
+    Theorem 5.19 identically for odd n = 2m + 1 and k = 2j + 1. Pinned source: arXiv:2105.10386v1 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021, 419 pp., SHA-256 624b33577351; TeX source \
+    https://arxiv.org/e-print/2105.10386v1)."
   scope := "For n = 2m + 1, majority n read as signs through signVal (true ↦ −1) is the book's \
     Maj_n. Its coefficient is 0 on sets of even size and (−1)^j C(m, j)/C(2m, 2j) · C(2m, m)/4^m \
     on sets of size 2j + 1, which is the book's formula with k = 2j + 1. Odd n only, as in the \
@@ -13114,6 +17315,15 @@ register_result "odonnell-majority-complementary-levels" where
   theorems := [
     Cslib.BitString.fourierCoeff_signVal_majority_of_card_add_card,
     Cslib.BitString.card_mul_levelWeight_signVal_majority]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §5.3, printed p. 123, Corollary 5.20): \
+    fourierCoeff_signVal_majority_of_card_add_card and card_mul_levelWeight_signVal_majority match \
+    Corollary 5.20 for odd n = 2m + 1, with the weight identity multiplied out for odd k <= n and \
+    even levels noted in scope as zero. Pinned source: arXiv:2105.10386v1 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021, 419 pp., SHA-256 624b33577351; TeX source \
+    https://arxiv.org/e-print/2105.10386v1)."
   scope := "For n = 2m + 1 and majority read as signs, the coefficients on S and T with |S| + |T| \
     = n + 1 agree up to the sign (−1)^m, and (n − k + 1) W^{n−k+1} = k W^k for odd k = 2j + 1 ≤ n. \
     The weight identity is the book's W^{n−k+1} = k/(n − k + 1) W^k multiplied out and stated for \
@@ -13128,6 +17338,14 @@ register_result "odonnell-majority-level-weights-decrease" where
   ]
   theorems := [
     Cslib.BitString.levelWeight_signVal_majority_succ_lt]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §5.3, printed p. 123, Corollary 5.21): \
+    levelWeight_signVal_majority_succ_lt matches Corollary 5.21 in one-step form for all odd k = \
+    2j + 1 <= 2m + 1 = n. Pinned source: arXiv:2105.10386v1 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021, 419 pp., SHA-256 624b33577351; TeX source \
+    https://arxiv.org/e-print/2105.10386v1)."
   scope := "For odd k = 2j + 1 ≤ n = 2m + 1, W^k[Maj_{n+2}] < W^k[Maj_n], with majority read as \
     signs. This is the one-step form; strict decrease along all odd n ≥ k follows by induction and \
     is not stated separately."
@@ -13141,6 +17359,14 @@ register_result "odonnell-majority-noise-stability-decreases" where
   ]
   theorems := [
     Cslib.BitString.noiseStability_signVal_majority_succ_lt]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §5.2, printed p. 121, Theorem 5.18): \
+    noiseStability_signVal_majority_succ_lt matches the monotonicity claim of Theorem 5.18 in \
+    one-step strict form on (0, 1), with rho = 0 constant zero and the arcsin bounds registered \
+    separately. Pinned source: arXiv:2105.10386v1 (https://arxiv.org/pdf/2105.10386v1.pdf, May \
+    2021, 419 pp., SHA-256 624b33577351; TeX source https://arxiv.org/e-print/2105.10386v1)."
   scope := "Only the monotonicity claim: for 0 < ρ < 1 and n = 2m + 1, Stab_ρ[Maj_{n+2}] < \
     Stab_ρ[Maj_n], with majority read as signs. This one-step strict form gives the book's \
     decrease along odd n for ρ ∈ (0, 1); at ρ = 0 every Stab_0[Maj_n] is 0. The bounds (2/π) \
@@ -13156,10 +17382,20 @@ register_result "odonnell-majority-largest-coefficients" where
   theorems := [
     Cslib.BitString.abs_fourierCoeff_signVal_majority_le_singleton,
     Cslib.BitString.abs_fourierCoeff_signVal_majority_le_of_card_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §5.6, printed p. 136, Exercise 5.21): \
+    abs_fourierCoeff_signVal_majority_le_singleton and \
+    abs_fourierCoeff_signVal_majority_le_of_card_le match both non-asymptotic parts of Exercise \
+    5.21 for odd n = 2m + 1 (extending the monotone range to |T| <= m + 2); omission of the \
+    asymptotic sqrt(2/(n*pi)) is explicitly qualified in sources and scope. Pinned source: \
+    arXiv:2105.10386v1 (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021, 419 pp., SHA-256 \
+    624b33577351; TeX source https://arxiv.org/e-print/2105.10386v1)."
   scope := "For n = 2m + 1 and majority read as signs, every coefficient is at most the \
     coefficient C(2m, m)/4^m on a singleton in absolute value, and the odd coefficients decrease \
     in size for odd |S| ≤ |T| ≤ m + 2, which contains the book's range |T| ≤ (n − 1)/2 = m. The \
-    asymptotic Maĵ_n({1}) ∼ √(2/(nπ)) is not covered."
+    asymptotic Maĵ_n({1}) ∼ √(2/(nπ)) is registered under odonnell-majority-singleton-asymptotic."
 
 register_result "odonnell-reverse-two-point-inequality-positive-exponents" where
   title := "Reverse two-point inequality for positive exponents"
@@ -13172,6 +17408,14 @@ register_result "odonnell-reverse-two-point-inequality-positive-exponents" where
     Cslib.BitString.rpow_add_rpow_le_rpow_add_rpow_rpow,
     Cslib.BitString.lpNorm_le_lpNorm_noiseOp_of_unit
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, §10.6, printed p. 315, Exercise 10.7(a): verified both power and \
+    norm forms on Unit -> Bool for 0 < q <= p <= 1 and all 0 <= rho <= sqrt((1 - p) / (1 - q)), \
+    generalizing the endpoint rho = sqrt((1 - p) / (1 - q)) and strict positivity. Pinned source: \
+    arXiv:2105.10386v1 (Ryan O'Donnell, Analysis of Boolean Functions, 2021-05-24 UTC, \
+    https://arxiv.org/pdf/2105.10386v1.pdf, SHA-256 624b33577351)."
   scope := "One uniformly random bit and exponents 0 < q ≤ p ≤ 1. The power form takes \
     a + b x with |b| ≤ a and ρ² (1 − q) ≤ 1 − p; the norm form takes any nonnegative function \
     of one bit and 0 ≤ ρ ≤ √((1 − p)/(1 − q)), and states ‖f‖_p ≤ ‖T_ρ f‖_q. Every ρ in that \
@@ -13191,6 +17435,15 @@ register_result "odonnell-reverse-two-function-hypercontractivity-nonzero-expone
     Cslib.BitString.lpNorm_mul_lpNorm_le_expect_mul_noiseOp_of_lt_neg_one,
     Cslib.BitString.lpNorm_mul_lpNorm_le_expect_mul_noiseOp_of_neg_one_lt_of_lt_neg_one
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, §10.6, printed p. 314, Exercise 10.6 (Reverse Two-Function \
+    Hypercontractivity Theorem): verified all three finite nonzero exponent regimes and \
+    definitions (lpNorm, noiseOp); scope accurately discloses the omitted exponent-0 and \
+    limit-convention zero cases (#2131) and the printed -1/p typo on p. 314. Pinned source: \
+    arXiv:2105.10386v1 (Ryan O'Donnell, Analysis of Boolean Functions, 2021-05-24 UTC, \
+    https://arxiv.org/pdf/2105.10386v1.pdf, SHA-256 624b33577351)."
   scope := "Uniform cube on any finite coordinate type, with the ρ-correlated pair given by \
     the noise operator. Covers r, s ≤ 0 with r, s ≠ −1, so both exponents 1 + r and 1 + s are \
     finite and nonzero, r s ≤ 1 and 0 ≤ ρ ≤ √(r s). For −1 < r, s ≤ 0 both functions are \
@@ -13208,6 +17461,14 @@ register_result "odonnell-reverse-two-function-hypercontractivity-neg-half" wher
       locator := "arXiv:2105.10386v1, §10.6, printed p. 315" }
   ]
   theorems := [Cslib.BitString.sq_expect_abs_mul_sq_expect_abs_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, §10.6, Exercise 10.8, printed p. 315): faithful. \
+    sq_expect_abs_mul_sq_expect_abs_le proves (𝔼|f|)^2 (𝔼|g|)^2 <= E[f(x)^2 g(y)^2] for 0 <= ρ <= \
+    1/2 and arbitrary real f, g on any finite cube, with proof-method and optional k > 2 scope \
+    notes stated clearly. Pinned source: arXiv:2105.10386v1 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021 arXiv Edition, SHA-256 624b33577351)."
   scope := "Uniform cube on any finite coordinate type, arbitrary real f and g, and \
     0 ≤ ρ ≤ 1/2: (𝔼|f|)² (𝔼|g|)² is at most the expectation of f(x)² g(y)² over a ρ-correlated \
     pair. This is the exercise's assertion, derived from the general two-function theorem rather \
@@ -13225,6 +17486,14 @@ register_result "odonnell-reverse-hypercontractivity-nonzero-exponents" where
     Cslib.BitString.lpNorm_le_lpNorm_noiseOp,
     Cslib.BitString.lpNorm_le_lpNorm_noiseOp_of_neg
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, §10.6, Exercise 10.6 Reverse Hypercontractivity Theorem, printed p. 314): \
+    faithful within stated scope. lpNorm_le_lpNorm_noiseOp and lpNorm_le_lpNorm_noiseOp_of_neg \
+    match all finite nonzero exponent regimes (reading the printed -1/p typo as 1/p), with limit \
+    cases honestly scoped out. Pinned source: arXiv:2105.10386v1 \
+    (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021 arXiv Edition, SHA-256 624b33577351)."
   scope := "Uniform cube on any finite coordinate type: ‖f‖_p ≤ ‖T_ρ f‖_q for finite nonzero \
     exponents q < p ≤ 1 and 0 ≤ ρ ≤ √((1 − p)/(1 − q)). For 0 < p ≤ 1 (with q < 0 or \
     0 < q < p) f is nonnegative; for q < p < 0 f is positive. ‖f‖_p for p < 0 is \
@@ -13241,6 +17510,14 @@ register_result "odonnell-reverse-small-set-expansion" where
         p. 315" }
   ]
   theorems := [Cslib.BitString.exp_le_expect_indicator_mul_noiseOp_indicator]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, §10.1 Remark 10.3 printed p. 285 and §10.6 Exercise 10.9 printed p. 315): \
+    faithful for 0 <= ρ < 1. exp_le_expect_indicator_mul_noiseOp_indicator matches the Reverse \
+    Small-Set Expansion Theorem verbatim away from the singular endpoint ρ = 1. Pinned source: \
+    arXiv:2105.10386v1 (https://arxiv.org/pdf/2105.10386v1.pdf, May 2021 arXiv Edition, SHA-256 \
+    624b33577351)."
   scope := "Uniform cube on any finite coordinate type; sets A and B of volumes exp(−a²/2) and \
     exp(−b²/2) with a, b ≥ 0, and 0 ≤ ρ < 1. A ρ-correlated pair lands in A × B with \
     probability at least exp(−(a² + 2ρab + b²)/(2(1 − ρ²))). The source's statement also \
@@ -13251,24 +17528,44 @@ register_result "banaszczyk-shifted-gaussian-tail" where
   title := "Shifted Banaszczyk Gaussian tail bound for lattices"
   topic := "cryptography"
   sources := [
-    { paper := Banaszczyk1993, theorem := "Lemma 1.5(ii)", locator := "printed p. 630" },
-    { paper := MicciancioRegev2007, theorem := "Lemma 2.10",
-      locator := "author's copy of December 27, 2005, §2, eq. (6), printed p. 9" },
-    { paper := Regev2009, theorem := "Lemma 2.5",
-      locator := "author's version of May 2, 2009, §2, printed p. 16" }
+    { paper := Banaszczyk1993, theorem := "Lemma 1.5(ii) (open ball B_n' and c >= (2 pi)^(-1/2))",
+      locator := "Mathematische Annalen 296(4), printed p. 630 (ball definitions p. 625)" },
+    { paper := MicciancioRegev2007,
+      theorem := "Lemma 2.10, eq. (6) (closed ball B and c > 1/sqrt(2 pi))",
+      locator := "author's copy of December 27, 2005, Section 2, printed p. 9 (closed ball B \
+        defined p. 5)" },
+    { paper := Regev2009, theorem := "Lemma 2.5 (centered, strict norm > sqrt(n) r)",
+      locator := "author's version of May 2, 2009, Section 2, printed p. 16" }
   ]
   theorems := [
     ZLattice.tsum_gaussianWeight_norm_sub_gt_lt,
     ZLattice.tsum_gaussianWeight_norm_sub_gt_sqrt_lt
   ]
-  scope := "For any full-rank discrete lattice L in a finite-dimensional real inner product \
-    space E (of dimension n = finrank ℝ E, including n = 0), width s > 0, arbitrary shift v : E, \
-    and c > 1 / √(2π), the unnormalized Gaussian mass of L − v strictly outside radius c s √n is \
-    strictly less than (c √(2πe) exp(−π c²)) ^ n · gaussianMass L s 0 \
-    (tsum_gaussianWeight_norm_sub_gt_lt). Sharper than Banaszczyk1993 Lemma 1.5(ii) and \
-    MicciancioRegev2007 Lemma 2.10 eq. (6): removes the factor of 2 on the right-hand side via \
-    Poisson positivity (ρ_{t, v}(L) ≤ ρ_t(L)), subsuming the centered case Lemma 1.5(i) / eq. (5) \
-    at v = 0, and allows arbitrary width s > 0 rather than s = 1. At c = 1, \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Banaszczyk1993 \
+    (Math. Ann. 296(4), printed pp. 625, 630, Lemma 1.5(ii)), MicciancioRegev2007 (author's copy \
+    Dec 27, 2005, Section 2, pp. 5, 9, Lemma 2.10 eq. (6)), and Regev2009 (author's version May 2, \
+    2009, Section 2, p. 16, Lemma 2.5): faithful match for both theorems, strictly sharpening \
+    MicciancioRegev2007 Lemma 2.10 eq. (6) and generalizing Regev2009 Lemma 2.5. Qualified scope's \
+    comparison to Banaszczyk1993 Lemma 1.5(ii) to note its open-ball (non-strict norm >= c \
+    sqrt(n)) and c = (2 pi)^(-1/2) boundary cases. Pinned sources: Banaszczyk1993 GDZ IIIF scans \
+    00000629 (SHA-256 b6e0a08359c7cd22bf82a1a79597f032d323718c31ddbadc05208e5a12c633d1) and \
+    00000634 (SHA-256 d54df231c1f7f7dd40a266b87b1743d638476922c5a078c1c3be456d856c6398); \
+    https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (SHA-256 \
+    b35028d3c45f6038cf39a01f53bf39edcadcf5bfba14b1eea30e3efece02b2ae); \
+    https://cims.nyu.edu/~regev/papers/qcrypto.pdf (SHA-256 \
+    15cfcb652725246f647a07bf9e993e723daa9207270fb688d342afbf51a0a656)."
+  scope := "For any full-rank discrete lattice L in a finite-dimensional real inner product space \
+    E (of dimension n = finrank ℝ E, including n = 0), width s > 0, arbitrary shift v : E, and c > \
+    1 / √(2π), the unnormalized Gaussian mass of L − v strictly outside radius c s √n is strictly \
+    less than (c √(2πe) exp(−π c²)) ^ n · gaussianMass L s 0 (tsum_gaussianWeight_norm_sub_gt_lt). \
+    Strictly sharpens MicciancioRegev2007 Lemma 2.10 eq. (6) (closed unit ball B, c > 1 / √(2π)) \
+    and sharpens Banaszczyk1993 Lemma 1.5(ii) in constant and width on the strict exterior \
+    (Banaszczyk1993 Lemma 1.5(ii) uses the open ball B_n', i.e. non-strict ‖x‖ ≥ c √n, and allows \
+    the endpoint c = (2π)^(-1/2)): removes the factor of 2 on the right-hand side via Poisson \
+    positivity (ρ_{t, v}(L) ≤ ρ_t(L)), subsuming the centered case Lemma 1.5(i) / eq. (5) at v = \
+    0, and allows arbitrary width s > 0 rather than s = 1. At c = 1, \
     tsum_gaussianWeight_norm_sub_gt_sqrt_lt gives strict tail mass < (1 / 4) ^ n · gaussianMass L \
     s 0, extending Regev2009 Lemma 2.5 (which is centered at v = 0) to arbitrary shifts v : E."
 
@@ -13282,6 +17579,14 @@ register_result "micciancio-regev-discrete-gaussian-norm-tail" where
   theorems := [
     ZLattice.discreteGaussian_norm_sub_gt_sqrt_lt_of_smoothingParameter_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 4 Lemma 4.4, printed p. 15): \
+    discreteGaussian_norm_sub_gt_sqrt_lt_of_smoothingParameter_le matches and strictly sharpens \
+    Lemma 4.4 (strict (1/4)^n vs non-strict 2^{-n}, documented in scope) across all 6 points. \
+    Pinned source: https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec 27, 2005 author copy, \
+    34 pp., SHA-256 b35028d3c45f)."
   scope := "For any full-rank discrete lattice L in a finite-dimensional real inner product \
     space E (of dimension n = finrank ℝ E, including n = 0), real 0 < ε < 1, width s > 0 \
     satisfying ZLattice.smoothingParameter L ε ≤ s, and arbitrary center v : E, the discrete \
@@ -13302,6 +17607,14 @@ register_result "micciancio-regev-gaussian-quotient-uniformity" where
     ZLattice.tvDist_gaussian_shift_quotient_le,
     ZLattice.tvDist_gaussian_shift_quotient_le_of_smoothingParameter_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 4 Lemma 4.1, printed p. 12): \
+    both theorems in Quotient.lean match both parts of Lemma 4.1 with identical constants (full-L1 \
+    tvDist = 2*Delta accurately explained in scope) across all 6 points. Pinned source: \
+    https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec 27, 2005 author copy, 34 pp., \
+    SHA-256 b35028d3c45f)."
   scope := "MicciancioRegev2007 Lemma 4.1 in both sentences stated in the source. (a) Dual-mass \
     bound (tvDist_gaussian_shift_quotient_le): for any full-rank discrete lattice L in a \
     finite-dimensional real inner product space E with Borel measurable structure, fundamental \
@@ -13326,6 +17639,12 @@ register_result "classical-quantum-tuple-mutual-information-chain" where
       locator := "arXiv:1509.07466v2, §5.1, printed p. 21" }
   ]
   theorems := [Cslib.Quantum.mutualInformation_classicalQuantumState_eq_sum_coordinates]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BavarianVidickYuen2022 arXiv:1509.07466v2 (SHA-256 00fa6fc9, §5.1 Eq. (27), printed p. 21). \
+    Verified mutualInformation_classicalQuantumState_eq_sum_coordinates and \
+    coordinateMutualInformationTerms; all 6 points match Eq. (27) cleanly."
   scope := "Arbitrary finite tuples whose coordinate alphabets may differ, with any joint \
     probability mass function and finite complex density matrices as conditional blocks. \
     The coordinate terms average conditional mutual information over preceding labels, \
@@ -13342,6 +17661,14 @@ register_result "micciancio-regev-indep-sum-sq-norm" where
   theorems := [
     ProbabilityTheory.integral_norm_sum_smul_sq_le_of_iIndepFun
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 2 Lemma 2.11, printed p. 10): \
+    integral_norm_sum_smul_sq_le_of_iIndepFun matches Lemma 2.11 verbatim (strictly generalized to \
+    real Hilbert spaces) across all 6 points. Pinned source: \
+    https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec 27, 2005 author copy, 34 pp., \
+    SHA-256 b35028d3c45f)."
   scope := "For any finite family X : ι → Ω → E of mutually independent square-integrable \
     (MemLp 2) random vectors on a probability space (Ω, μ) taking values in a real Hilbert space \
     E (CompleteSpace + InnerProductSpace ℝ E with Borel measurable structure; no finite-dimension \
@@ -13362,6 +17689,13 @@ register_result "micciancio-regev-discrete-gaussian-directional-moments" where
     ZLattice.abs_tsum_discreteGaussian_mul_inner_sub_le_of_smoothingParameter_le,
     ZLattice.abs_tsum_discreteGaussian_mul_inner_sub_sq_sub_le_of_smoothingParameter_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 4 Lemma 4.2, printed pp. \
+    13-14): both theorems in MomentsDiscrete.lean match Lemma 4.2 verbatim across all 6 points. \
+    Pinned source: https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec 27, 2005 author copy, \
+    34 pp., SHA-256 b35028d3c45f)."
   scope := "For any full-rank discrete lattice L in a finite-dimensional real inner product \
     space E (including dimension 0), real 0 < ε < 1, width s > 0 satisfying \
     2 · ZLattice.smoothingParameter L ε ≤ s, center c : E, and unit vector u : E (‖u‖ = 1), \
@@ -13382,6 +17716,13 @@ register_result "micciancio-regev-discrete-gaussian-moments" where
     ZLattice.norm_tsum_discreteGaussian_smul_sub_sq_le_of_smoothingParameter_le,
     ZLattice.tsum_discreteGaussian_mul_norm_sub_sq_le_of_smoothingParameter_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 4 Lemma 4.3, printed p. 14): \
+    both theorems and Bochner integral bridges in MomentsDiscrete.lean match Lemma 4.3 verbatim \
+    across all 6 points. Pinned source: https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec \
+    27, 2005 author copy, 34 pp., SHA-256 b35028d3c45f)."
   scope := "For any full-rank discrete lattice L in a finite-dimensional real inner product \
     space E (of dimension n = finrank ℝ E, including n = 0), real 0 < ε < 1, width s > 0 \
     satisfying 2 · ZLattice.smoothingParameter L ε ≤ s, and center c : E, matches \
@@ -13423,6 +17764,14 @@ register_result "micciancio-regev-shifted-gaussian-mass-le-zero" where
       locator := "December 27, 2005 author's copy (Gaussian.pdf), §2, printed p. 9" }
   ]
   theorems := [ZLattice.gaussianMass_le_gaussianMass_zero]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 2 Lemma 2.9, printed p. 9): \
+    gaussianMass_le_gaussianMass_zero matches and strictly generalizes Lemma 2.9 (arbitrary \
+    discrete Z-submodules) across all 6 points. Pinned source: \
+    https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec 27, 2005 author copy, 34 pp., \
+    SHA-256 b35028d3c45f)."
   scope := "For every discrete ℤ-submodule L of a finite-dimensional real inner product space E, \
     every width s > 0, and every center c : E, the shifted lattice Gaussian mass satisfies \
     gaussianMass L s c ≤ gaussianMass L s 0. Strict generalization of Lemma 2.9: no full-rank \
@@ -13439,6 +17788,13 @@ register_result "micciancio-regev-smoothing-parameter-lambda-n" where
   theorems := [
     ZLattice.smoothingParameter_le_sqrt_log_mul_successiveMinimum
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Micciancio-Regev (Gaussian.pdf, Dec 27 2005 author copy, Section 3 Lemma 3.3, printed pp. \
+    11-12): smoothingParameter_le_sqrt_log_mul_successiveMinimum matches Lemma 3.3 verbatim across \
+    all 6 points. Pinned source: https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf (Dec 27, \
+    2005 author copy, 34 pp., SHA-256 b35028d3c45f)."
   scope := "For every full-rank discrete lattice L in a nontrivial finite-dimensional real inner \
     product space E (`[Nontrivial E]`, dimension n = finrank ℝ E ≥ 1) and every ε > 0, \
     ZLattice.smoothingParameter L ε ≤ √(ln(2n(1 + 1/ε)) / π) · λ_n(L). Requires no \
@@ -13449,11 +17805,24 @@ register_result "symmetric-game-minimax" where
   title := "Every symmetric zero-sum game has a solution"
   topic := "game theory"
   sources := [
-    { paper := Adler2013, theorem := "Theorem 1", locator := "Section 1, p. 166" }
+    { paper := Adler2013, theorem := "Theorem 1",
+      locator := "Section 1, Eq. (3) and Theorem 1, p. 166 (Springer typeset PDF lp_zsg_2012.pdf \
+        p. 2; Optimization Online #2659 preprint p. 1)" }
   ]
   theorems := [
     Cslib.Probability.exists_isSymmetricGameSolution
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Adler2013 \
+    (Int. J. Game Theory 42(1):165-177, Section 1 Eq. (3) and Theorem 1, printed p. 166 / Springer \
+    typeset PDF lp_zsg_2012.pdf p. 2, and Optimization Online #2659 preprint p. 1): all 6 points \
+    match exists_isSymmetricGameSolution over any linearly ordered field with sharp [Nonempty i]. \
+    Pinned source: Adler 2013 IJGT Springer typeset PDF \
+    (https://ieor.berkeley.edu/~ilan/ilans_pubs/lp_zsg_2012.pdf, Accepted 2 Apr 2012, \
+    doi:10.1007/s00182-012-0328-8, 13 pp., offset +164, SHA-256 e9c7bccbae6e); Optimization Online \
+    #2659 author preprint (TeX date 2012-01-15, 11 pp., \
+    https://optimization-online.org/wp-content/uploads/2010/06/2659.pdf, SHA-256 da0882d478145f8c)."
   scope := "Every skew-symmetric matrix P (Pᵀ = -P) over every linearly ordered field, indexed by \
     a nonempty finite type, has a solution in the sense of Adler's (3): a vector z with z ≥ 0, \
     ∑ z = 1 and P z ≥ 0, over the same field. The source states it over ℝ. Proved from the \
@@ -13464,13 +17833,26 @@ register_result "dantzig-game-lp-readoff" where
   title := "Dantzig's game: optimal solutions or infeasibility read off a solution"
   topic := "game theory"
   sources := [
-    { paper := Adler2013, theorem := "Theorem 2(b)–(c)", locator := "Section 1, p. 166" },
-    { paper := Dantzig1951, theorem := unverified, locator := unverified }
+    { paper := Adler2013, theorem := "Theorem 2(b)-(c)",
+      locator := "Section 1, Eqs. (1)-(5) and Theorem 2(b)-(c), p. 166 (Springer typeset PDF \
+        lp_zsg_2012.pdf p. 2; Optimization Online #2659 preprint p. 2)" }
   ]
   theorems := [
     Cslib.Probability.IsSymmetricGameSolution.optimal_of_dantzigGame,
     Cslib.Probability.IsSymmetricGameSolution.not_feasible_of_dantzigGame
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Adler2013 \
+    (Int. J. Game Theory 42(1):165-177, Section 1 Eqs. (1)-(5) and Theorem 2(b)-(c), printed p. \
+    166 / Springer typeset PDF lp_zsg_2012.pdf p. 2, and Optimization Online #2659 preprint p. 2): \
+    all 6 points match optimal_of_dantzigGame and not_feasible_of_dantzigGame over any linearly \
+    ordered field. Historical reference Dantzig1951 (cited through Adler) was not directly \
+    inspected and was moved out of sources into reviewNote. Pinned source: Adler 2013 IJGT \
+    Springer typeset PDF (https://ieor.berkeley.edu/~ilan/ilans_pubs/lp_zsg_2012.pdf, Accepted 2 \
+    Apr 2012, doi:10.1007/s00182-012-0328-8, 13 pp., offset +164, SHA-256 e9c7bccbae6e); \
+    Optimization Online #2659 author preprint (TeX date 2012-01-15, 11 pp., \
+    https://optimization-online.org/wp-content/uploads/2010/06/2659.pdf, SHA-256 da0882d478145f8c)."
   scope := "Over every linearly ordered field, for the program min {c ⬝ x | A x ≥ b, x ≥ 0} and \
     its dual max {y ⬝ b | yᵀ A ≤ c, y ≥ 0} (Adler's (1)–(2)) and their Dantzig game (4), with \
     finite index types. For a solution (y, x, t) of the game: if t > 0, then x / t and y / t are \
@@ -13489,6 +17871,17 @@ register_result "adler-bounded-feasibility-game" where
   theorems := [
     Cslib.Probability.IsSymmetricGameSolution.pos_of_feasibilityGame_bounded
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Adler2013 \
+    (Int. J. Game Theory 42(1):165-177, Sec. 2 p. 168 and Sec. 3.1 Prop. 6 p. 171, verified from \
+    author-hosted Springer typeset PDF lp_zsg_2012.pdf): \
+    IsSymmetricGameSolution.pos_of_feasibilityGame_bounded faithfully formalizes Proposition 6 \
+    (and strictly drops the unnecessary beta > 0 assumption, disclosed in scope). Pinned source: \
+    Adler 2013 IJGT Springer typeset PDF \
+    (https://ieor.berkeley.edu/~ilan/ilans_pubs/lp_zsg_2012.pdf, Int. J. Game Theory \
+    42(1):165-177, Accepted 2 Apr 2012, doi:10.1007/s00182-012-0328-8, 13 pp, offset +164, SHA-256 \
+    e9c7bccbae6e)."
   scope := "Over every linearly ordered field, for every A, b with finite index types and every \
     β: every solution (y, v, x, u, t) of the Dantzig game associated with the bounded problem \
     F(Â, b̂(β)) (A x = b, ∑ x + s = β, x, s ≥ 0; the game is the Dantzig game of Adler's \
@@ -13505,6 +17898,18 @@ register_result "adler-feasibility-game-integer" where
   theorems := [
     Cslib.Probability.resolves_of_feasibilityGame_bounded
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Adler2013 \
+    (Int. J. Game Theory 42(1):165-177, Sec. 3.1, pp. 170-172, invoking Prop. 4 from Sec. 2, pp. \
+    168-169, verified from author-hosted Springer typeset PDF lp_zsg_2012.pdf): \
+    resolves_of_feasibilityGame_bounded faithfully formalizes the integer-data Karp-type reduction \
+    (with exact game dimension m + n + 5 correcting p. 170's m + n + 4 prose slip), and \
+    transparently discloses the Leibniz bound and unformalized complexity/algebraic/Cook/Farkas \
+    parts in scope. Pinned source: Adler 2013 IJGT Springer typeset PDF \
+    (https://ieor.berkeley.edu/~ilan/ilans_pubs/lp_zsg_2012.pdf, Int. J. Game Theory \
+    42(1):165-177, Accepted 2 Apr 2012, doi:10.1007/s00182-012-0328-8, 13 pp, offset +164, SHA-256 \
+    e9c7bccbae6e)."
   scope := "Integer data only: A an integer matrix and b an integer vector, with finite index \
     types and entries of absolute value at most B, solved over any linearly ordered field. For \
     every β ≥ card n · (card n)! · (card m · B² + 1)^(card n) (Leibniz bound from Cramer's rule, \
@@ -13834,6 +18239,12 @@ register_result "btree-rank-comparison-lower-bound" where
     Cslib.DataStructure.BTree.IsRank.lowerBound_wfInput_infinite,
     Cslib.DataStructure.BTree.rank_lowerBound_infinite
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) blocked: Lean \
+    statements and IsRank definitions in LowerBound.lean were inspected and show no internal \
+    defects, but Knuth (1998) TAOCP Vol. 3 2nd ed. Section 6.2.1 is paywalled and could not be \
+    inspected directly."
   scope := "Proves the ⌈log₂(n + 1)⌉ comparison lower bound for comparison-based rank programs \
     (IsRank, satisfied by both rankQ and rankBinQ) on B-trees over an infinite key type in the \
     FreeM (LEQuery α) query model: on any duplicate-free tree (rank_lowerBound_infinite), over \
@@ -13876,8 +18287,8 @@ register_result "gaspers-cubic-switched-cutwidth" where
   sources := [
     { paper := Gaspers2026,
       theorem := "Corollary 1.2 (adapted; pathwidth proof via Theorems 1.1(a) and 8.1)",
-      locator := "arXiv:2611.05146v1, §1.1, p. 1 (PDF p. 3) and §8, p. 45 (PDF p. 47); \
-        Zenodo companion v1, doi:10.5281/zenodo.23883489" }
+      locator := "arXiv:2611.05146v1, §1.1 printed p. 1 (PDF p. 3) and §8 printed p. 45 (PDF p. \
+        47)" }
   ]
   theorems := [
     Cslib.Circuits.Frontier.Switched.exists_width_le_switchedCoefficient,
@@ -13885,6 +18296,15 @@ register_result "gaspers-cubic-switched-cutwidth" where
     Cslib.Circuits.Frontier.Switched.exists_ncard_edgeCut_le,
     Cslib.Circuits.Frontier.layoutBound_switched
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Gaspers2026 \
+    (arXiv:2611.05146v1, SHA-256 5f7b4ed609c4bd23, section 1.1 Theorem 1.1(a) and Corollary 1.2 \
+    printed p. 1 / PDF p. 3, and section 8 Theorem 8.1 printed p. 45 / PDF p. 47): verified all 4 \
+    theorems and opened definitions (switchedCoefficient, LayoutBound, CubicLayoutBound, \
+    Multigraph.width, Multigraph.edgeCut); all 6 points match with existential scope and \
+    multigraph/cycle-rank adaptations accurately documented. Zenodo companion v1 \
+    (doi:10.5281/zenodo.23883489) was not separately downloaded."
   scope := "Adapts Corollary 1.2 of Gaspers (2026), whose underlying pathwidth proof comes \
     from Theorems 1.1(a) and 8.1. Formalizes two existential (non-constructive) endpoints \
     with constant c₃ = (3 / (4π)) arccos(5 / 6) ≈ 0.139822: (1) the direct per-vertex \
@@ -13913,6 +18333,13 @@ register_result "odonnell-degree-one-weight-one-literals" where
       locator := "arXiv:2105.10386v1, §1.7, printed p. 37" }
   ]
   theorems := [Cslib.BitString.levelWeight_one_signVal_eq_one_iff]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §1.7 Exercise 1.19(a), p. 37): levelWeight_one_signVal_eq_one_iff \
+    characterizes W^1[signVal o f] = 1 as the literals fun x => b ^^ x i (the source's +-chi_S \
+    with |S| = 1), including the converse. Pinned source: arXiv:2105.10386v1 (2021-05-24, \
+    https://arxiv.org/pdf/2105.10386v1.pdf, SHA-256 624b33577351)."
   scope := "For every f : (ι → Bool) → Bool over a finite coordinate type ι, read as signs \
     through signVal (false ↦ 1), W¹[f] = 1 if and only if f x = b ⊕ x i for some coordinate i \
     and bit b; these literals are the book's ±χ_S with |S| = 1. The book asks only for the \
@@ -13928,6 +18355,12 @@ register_result "odonnell-unbiased-noise-stability-dictators" where
   ]
   theorems := [Cslib.BitString.noiseStability_signVal_le_of_expect_eq_zero,
     Cslib.BitString.noiseStability_signVal_eq_iff_of_expect_eq_zero]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.4, printed = PDF p. 56, Proposition 2.50). Verified \
+    both theorems in DegreeOneWeight.lean along with noiseStability and signVal; all 6 points \
+    match and closed-interval inequality extension is disclosed in scope."
   scope := "For every f : (ι → Bool) → Bool over a finite coordinate type ι, read as signs \
     through signVal (false ↦ 1), with 𝔼 x, signVal (f x) = 0: Stab_ρ[f] ≤ ρ for 0 ≤ ρ ≤ 1, \
     the closed interval containing the book's 0 < ρ < 1; and for 0 < ρ < 1, Stab_ρ[f] = ρ if \
@@ -13943,6 +18376,12 @@ register_result "odonnell-level-one-inequality" where
         on printed p. 128" }
   ]
   theorems := [Cslib.BitString.levelWeight_one_le_of_abs_le_one]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, §5.4, printed pp. 126, 128, Level-1 Inequality): verified W^1[f] <= 16 \
+    alpha^2 ln(1/alpha) for [-1, 1]-valued functions with E|f| <= 1/2. Pinned source: \
+    https://arxiv.org/pdf/2105.10386v1.pdf (arXiv:2105.10386v1, 2021-05-21, SHA-256 624b33577351)."
   scope := "Uniform cube on any finite coordinate type, for f with values in [−1, 1] and \
     α = 𝔼|f| ≤ 1/2, the setting of the source's proof. The source's O(α² log(1/α)) is stated \
     with the explicit constant 16 and the natural logarithm: W¹[f] ≤ 16 α² ln(1/α). The sharp \
@@ -14131,6 +18570,14 @@ register_result "odonnell-subcube-density" where
       locator := "arXiv:2105.10386v1, §5.4, printed p. 125" }
   ]
   theorems := [Cslib.BitString.expect_ite_forall_mem_eq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, §5.4, printed p. 125, Proposition 5.24 (density half, with \
+    Exercise 5.29 on p. 137): verified expect_ite_forall_mem_eq gives E[f] = 2^(-k) for any \
+    subcube of codimension k >= 0. Pinned source: arXiv:2105.10386v1 (Ryan O'Donnell, Analysis of \
+    Boolean Functions, 2021-05-24 UTC, https://arxiv.org/pdf/2105.10386v1.pdf, SHA-256 \
+    624b33577351)."
   scope := "For a finite coordinate type ι, a set K of coordinates and any word b : ι → Bool, \
     the uniform expectation over x : ι → Bool of the real 0/1 indicator of \
     ∀ i ∈ K, x i = b i (the subcube of codimension k = #K, written inline) is 2⁻¹ ^ #K, for \
@@ -14147,6 +18594,14 @@ register_result "odonnell-subcube-degree-one-weight" where
       locator := "arXiv:2105.10386v1, §5.4, printed p. 125" }
   ]
   theorems := [Cslib.BitString.levelWeight_one_ite_forall_mem_eq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, §5.4, printed p. 125, Proposition 5.24 (degree-one weight half, \
+    with Exercise 5.29 on p. 137): verified levelWeight_one_ite_forall_mem_eq gives W^1[f] = #K / \
+    4^#K = k 2^(-2k) for any subcube of codimension k >= 0. Pinned source: arXiv:2105.10386v1 \
+    (Ryan O'Donnell, Analysis of Boolean Functions, 2021-05-24 UTC, \
+    https://arxiv.org/pdf/2105.10386v1.pdf, SHA-256 624b33577351)."
   scope := "For a finite coordinate type ι, a set K of coordinates and any word b : ι → Bool, \
     the real 0/1 indicator f of ∀ i ∈ K, x i = b i (the subcube of codimension k = #K, \
     written inline) has levelWeight 1 f = #K / 4 ^ #K, for any decidability instance of the \

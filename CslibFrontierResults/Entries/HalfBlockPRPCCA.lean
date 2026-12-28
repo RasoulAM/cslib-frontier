@@ -26,6 +26,13 @@ register_result "boneh-shoup-half-block-prp-cca" where
     Cslib.Crypto.BlockCipher.StrongPRP.indcca_halfBlockCipher,
     Cslib.Crypto.BlockCipher.advantage_ccaGame_halfBlockCipher_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 9.13 Exercise 9.12(a) p. 394, Attack Game 9.2 and \
+    Definition 9.5 p. 362, Section 4.1.3 pp. 101-102): verified INDCCA security, certified \
+    StrongPRP reduction, concrete birthday/switching bound, and disclosed deviations."
   scope := "For every BlockCipher F with block length F.blockLen n = 2 * n (hblock), the \
     half-block symmetric cipher F.halfBlockCipher hblock samples keys from \
     BitString.sampleList (F.keyLen n), encrypts an n-bit message m by sampling a fresh n-bit \
@@ -61,6 +68,13 @@ register_result "boneh-shoup-cca-without-integrity" where
     Cslib.Crypto.PseudorandomFunction.exists_indcca_not_integrity,
     Cslib.Crypto.BlockCipher.not_encForge_halfBlockCipher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 9.2.3 remark after Theorem 9.1 p. 363, Exercise 9.12(a) \
+    p. 394, Exercise 9.15 p. 395): verified existential SymmetricCipher witness from any PRF via \
+    4-round Luby-Rackoff strong PRP and probability-1 zero-query plaintext/ciphertext forgery."
   scope := "For every BlockCipher F with F.blockLen n = 2 * n, the zero-query oracle-PPT \
     forger F.allOnesForger wins encForgeGame against F.halfBlockCipher hblock with probability \
     1 at every security parameter n (eval_encForgeGame_halfBlockCipher_allOnesForger), so \

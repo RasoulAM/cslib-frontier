@@ -35,6 +35,13 @@ register_result "grigoriev-knapsack-sos" where
     Cslib.Logic.PL.SOS.refutableInDegree_subsetSumPoly_one_iff_of_lt_zero_or_card_lt,
     Cslib.Logic.PL.SOS.refutableInDegree_subsetSumPoly_one_iff_of_lt_succ
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and definitions in SumOfSquares/Knapsack.lean have no visible internal defects, and \
+    co-cited LeePrakashDeWolfYuen2016 (LIPIcs vol. 50, CCC 2016, SHA-256 0c6a13b8, Section 4.1 \
+    Theorem 4.3 and Lemma 4.4, pp. 17:17-17:18) verified cleanly, but primary source \
+    Grigoriev2001Knapsack (HAL hal-03047197v1 Anubis anti-bot gated; Springer paywalled) could not \
+    be retrieved."
   scope := "Equations-only static Positivstellensatz (PS_>, represented natively by \
     Cslib.Logic.PL.SOS = Cslib.Logic.PL.SOS.Psatz ∅) on the unit-weight 0/1 knapsack system \
     [Algebraic.subsetSumPoly (fun _ => 1) r] ++ Algebraic.boolAxioms ι F (equation (0.7), p. 4) \

@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Computational.PseudorandomFunction.HashThenPR
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete sharpness attacks for prefix-free PRFs and universal-hash PRFs
@@ -73,8 +74,7 @@ theorem succProbability_collisionGame_constCollisionPair_eq_one
     (hv₁ : ∀ d ∈ (ProbComp.eval (setup n)).support, valid n d m₁ = true)
     (hcoll : ∀ d ∈ (ProbComp.eval (setup n)).support, ∀ k : K d, H n d k m₀ = H n d k m₁) :
     Game.succProbability (collisionGame setup valid H (constCollisionPair m₀ m₁) n) = 1 := by
-  simp only [collisionGame, Game.withSetup, constCollisionPair, ProbComp.eval_bind,
-    ProbComp.eval_pure, ProbComp.eval_uniform, PMF.pure_bind]
+  simp only [collisionGame, Game.withSetup, constCollisionPair, rhl_inline, ProbComp.eval_uniform]
   refine Game.succProbability_bind_eq_of_support _ fun d hd =>
     Game.succProbability_bind_eq_of_support _ fun k _ =>
       Game.succProbability_eq_one_iff.mpr (by simp [hne, hv₀ d hd, hv₁ d hd, hcoll d hd k])
@@ -104,22 +104,10 @@ private theorem uniformList_pair_eq_apply_true (k : ℕ) :
     ((BitString.uniformList k).bind fun a =>
       (BitString.uniformList k).map fun b => decide (a = b)) true =
       ((2 : ℝ≥0∞) ^ k)⁻¹ := by
-  rw [BitString.uniformList]
-  have h1 :
-      ((PMF.uniformOfFintype (BitString k)).map List.ofFn).bind (fun a =>
-        ((PMF.uniformOfFintype (BitString k)).map List.ofFn).map fun b => decide (a = b)) =
-      (PMF.uniformOfFintype (BitString k)).bind fun a =>
-        (PMF.uniformOfFintype (BitString k)).bind fun b => PMF.pure (decide (a = b)) := by
-    rw [PMF.bind_map]
-    refine congrArg ((PMF.uniformOfFintype (BitString k)).bind ·) (funext fun a => ?_)
-    dsimp only [Function.comp_def]
-    rw [PMF.map_comp]
-    simp only [Function.comp_def, List.ofFn_injective.eq_iff]
-    rfl
-  rw [h1]
+  simp only [BitString.uniformList, rhl_inline, List.ofFn_injective.eq_iff, PMF.map]
   refine Probability.PMF.bind_apply_of_forall _ fun a => ?_
   rw [Probability.PMF.uniformOfFintype_bind_decide_eq_apply_true a]
-  simp [BitString]
+  simp only [Fintype.card_fun, Fintype.card_fin, Fintype.card_bool, Nat.cast_pow, Nat.cast_ofNat]
 
 private theorem advantage_pureTrue_prfIdealGameOn_twoQuery_eq
     (real : Game) (outLen : ℕ → ℕ) (valid : ℕ → List Bool → Bool)
@@ -134,8 +122,8 @@ private theorem advantage_pureTrue_prfIdealGameOn_twoQuery_eq
       ProbComp.eval (cachedRandomFunctionOracle (valid n) (outLen n) w cache) =
         (BitString.uniformList (outLen n)).map fun v => (v, (w, v) :: cache) :=
     fun w cache hw hl => by
-      simp [cachedRandomFunctionOracle, cachedSamplerOracle, hw,
-        memoize_of_none _ w cache hl, BitString.eval_sampleList]
+      simp only [cachedRandomFunctionOracle, cachedSamplerOracle, hw, ↓reduceIte,
+        memoize_of_none _ w cache hl, BitString.eval_sampleList, rhl_inline, PMF.map]
   have hstep₀ := hfresh m₀ [] hv₀ rfl
   have hstep₁ : ∀ reply,
       ProbComp.eval (cachedRandomFunctionOracle (valid n) (outLen n) m₁ [(m₀, reply)]) =
@@ -146,11 +134,10 @@ private theorem advantage_pureTrue_prfIdealGameOn_twoQuery_eq
       (twoQueryEqualityDistinguisher m₀ m₁) n) =
       (BitString.uniformList (outLen n)).bind fun a =>
         (BitString.uniformList (outLen n)).map fun b => decide (a = b) := by
-    simp only [prfIdealGameOn, twoQueryEqualityDistinguisher, ProbComp.eval_map,
+    simp only [prfIdealGameOn, twoQueryEqualityDistinguisher,
       ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_bind,
-      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hstep₀, hstep₁, PMF.bind_map,
-      PMF.map_bind, PMF.pure_map, Function.comp_def]
-    rfl
+      ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure, hstep₀, hstep₁, rhl_inline,
+      PMF.map]
   rw [hreal, hideal, Game.advantage_pure_true_left, Game.failProbability_eq, Game.succProbability,
     uniformList_pair_eq_apply_true]
   simp [ENNReal.toNNReal_ofNat]
@@ -173,8 +160,7 @@ theorem advantage_hashThenPRFWord_twoQueryEquality_eq (keyLen outLen : ℕ → �
   have hreal : ProbComp.eval (hashThenPRFWordRealGame keyLen valid H F
       (twoQueryEqualityDistinguisher m₀ m₁) n) = PMF.pure true := by
     simp only [hashThenPRFWordRealGame, hashThenPRF, twoQueryEqualityDistinguisher,
-      ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList, ProbOracleComp.run_bind,
-      ProbOracleComp.run_query, ProbOracleComp.run_pure, hv₀, hv₁, ↓reduceIte, PMF.pure_bind]
+      BitString.eval_sampleList, hv₀, hv₁, ↓reduceIte, rhl_inline]
     refine (PMF.bind_congr_on_support (BitString.uniformList (keyLen n)) _
       (fun _ => PMF.pure true) fun key hkey => ?_).trans (PMF.bind_const _ _)
     have hklen : key.length = keyLen n := BitString.length_of_mem_support_uniformList hkey
@@ -198,8 +184,7 @@ theorem advantage_prfOn_twoQueryEquality_eq (outLen : ℕ → ℕ)
   have hreal : ProbComp.eval
       (prfRealGameOn valid family (twoQueryEqualityDistinguisher m₀ m₁) n) = PMF.pure true := by
     simp only [prfRealGameOn, prfOracleOn, twoQueryEqualityDistinguisher,
-      ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList, ProbOracleComp.run_bind,
-      ProbOracleComp.run_query, ProbOracleComp.run_pure, hv₀, hv₁, ↓reduceIte, PMF.pure_bind]
+      BitString.eval_sampleList, hv₀, hv₁, ↓reduceIte, rhl_inline]
     refine (PMF.bind_congr_on_support (BitString.uniformList n) _ (fun _ => PMF.pure true)
       fun key hkey => ?_).trans (PMF.bind_const _ _)
     have hklen : key.length = n := BitString.length_of_mem_support_uniformList hkey

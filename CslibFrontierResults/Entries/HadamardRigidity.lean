@@ -27,6 +27,14 @@ register_result "hadamard-matrix-rigidity-lower-bound" where
     Matrix.IsHadamard.card_mul_le_rank_submatrix,
     Matrix.IsHadamard.card_mul_le_rank_submatrix_of_trivialStar
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Lokam2009 (FnT \
+    TCS 2009, SHA-256 8d414a15f21b2e58, §3.2-3.2.1 pp. 44-46 / PDF pp. 47-49, Lem. 3.6 and Thm. \
+    3.8) and deWolf2006 (arXiv:quant-ph/0505188v2, qr-icalp06.tex L133, L286-335, tarball SHA-256 \
+    7b9aa07e6b95d0e7, Thms. 1 and 2). Verified all 4 theorems and Matrix.IsHadamard / \
+    Matrix.rigidity definitions across all 6 points. Cleared-denominator form and explicit 2 * r \
+    <= |n| guard match de Wolf Thm. 2 and accurately document Lokam Thm. 3.8's omitted hypothesis."
   scope := "Uses Mathlib's Matrix.IsHadamard (unitary entries with H * Hᴴ = |n| • 1 and \
     Hᴴ * H = |n| • 1), which over ℂ is Lokam's Definition 3.3 (generalized Hadamard matrices \
     |h_{ij}| = 1, H H* = n I_n) and over rings with trivial star is the classical ±1 Hadamard \
@@ -54,6 +62,13 @@ register_result "sylvester-hadamard-rigidity-lower-bound" where
     Matrix.two_pow_le_four_mul_rigidity_sylvesterHadamard_two_pow,
     Matrix.two_pow_le_four_mul_rigidity_sylvesterHadamard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Lokam2009 (FnT \
+    TCS 2009, SHA-256 8d414a15f21b2e58, §2.2 eq. (2.3) and Thm. 2.11, pp. 20-21 / PDF pp. 23-24) \
+    and Midrijanis2005 (arXiv:cs/0506081v1, rigidity.tex L159-205, gzip SHA-256 8b124a9debefa2df, \
+    §1.3 and §2 Thm. 1). Verified both theorems and Matrix.sylvesterHadamard / Matrix.rigidity \
+    definitions across all 6 points, including Lokam p. 20's printed index slip +/- S_{k-t}."
   scope := "Matrix.sylvesterHadamard R k defines the 2^k × 2^k ±1 Sylvester–Hadamard matrix of \
     Lokam eq. (2.3) (verified by sylvesterHadamard_one and sylvesterHadamard_add_submatrix, with \
     k = 0 giving the 1 × 1 identity). two_pow_le_four_mul_rigidity_sylvesterHadamard_two_pow \

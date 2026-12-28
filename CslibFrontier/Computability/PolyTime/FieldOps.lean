@@ -37,7 +37,8 @@ modular polynomial interpolation. Pure ring and Lagrange algebra lives in
 
 ## Main results
 
-* `Cslib.FieldOps.IsPolyTime.lagrangeEval`, `Cslib.FieldOps.IsPolyTime.interp`.
+* `Cslib.FieldOps.IsPolyTime.decide_ne_norm_zero`, `Cslib.FieldOps.IsPolyTime.lagrangeEval`,
+  `Cslib.FieldOps.IsPolyTime.interp`.
 * `Cslib.FieldOps.zmodOps_ringLawful`, `Cslib.FieldOps.zmodOps_lawful`,
   `Cslib.FieldOps.zmodOps_isPolyTime`.
 -/
@@ -178,6 +179,16 @@ theorem node (h : IsPolyTime ops encπ encα) {s : γ → π} {u : γ → ℕ}
 
 attribute [local fun_prop] listGetD_dyn listProd foldlAdd
   zero one norm inv add sub mul node
+
+/-- Compositional polynomial-time certificate for deciding whether a normalized `FieldOps`
+element differs from the normalized zero element. -/
+theorem decide_ne_norm_zero [DecidableEq α] (h : IsPolyTime ops encπ encα)
+    {s : γ → π} {a : γ → α} (hs : ComputableInPolyTime s encIn encπ)
+    (ha : ComputableInPolyTime a encIn encα) :
+    ComputableInPolyTime (fun x =>
+      !decide ((ops (s x)).norm (a x) = (ops (s x)).norm (ops (s x)).zero)) encIn encBool := by
+  have _ := decide_eq' (h.norm hs ha) (h.norm hs (h.zero hs))
+  polytime
 
 /-- Compositional polynomial-time certificate for `FieldOps.lagrangeEval`. -/
 theorem lagrangeEval (h : IsPolyTime ops encπ encα)

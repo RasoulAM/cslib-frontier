@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Data.Code.Basic
+public import CslibFrontier.Foundations.Data.Code.LinearConcatenation
 public import CslibFrontier.Foundations.Data.Code.LinearCodeIOPP.Defs
 import CslibFrontier.Foundations.Data.Code.Linear
 import CslibFrontier.Foundations.Data.Hamming
@@ -131,6 +132,57 @@ private theorem range_productExpand {k : ℕ} (C₁ : Submodule F (ι₁ → F))
       smul_eq_mul] at this
     simp only [productExpand, LinearMap.coe_mk, AddHom.coe_mk, hgj]
     exact (sum_congr rfl fun j _ => mul_comm _ _).trans this
+
+
+/-- View the first code over the extension field by spanning its embedded
+words. Concatenating that outer code with a linear identification of the
+extension and the second code gives the product code
+[Roth2006], Notes to Chapter 5, p. 179. -/
+theorem linearConcatCode_span_eq_productCode {E : Type*} [Field E] [Algebra F E]
+    (C₁ : Submodule F (ι₁ → F)) (C₂ : Submodule F (ι₂ → F)) (enc : E ≃ₗ[F] C₂) :
+    linearConcatCode (fun _ : ι₁ => C₂.subtype.comp enc.toLinearMap)
+      (Submodule.span E ((fun u : ι₁ → F => fun i => algebraMap F E (u i)) '' (C₁ : Set _))) =
+        productCode C₁ C₂ := by
+  classical
+  let lift (u : ι₁ → F) (i : ι₁) := algebraMap F E (u i)
+  let outer := Submodule.span E (lift '' (C₁ : Set _))
+  let encode := linearConcat (fun _ : ι₁ => C₂.subtype.comp enc.toLinearMap)
+  have hmul (z : E) (u : ι₁ → F) (p : ι₁ × ι₂) :
+      encode (z • lift u) p = u p.1 * (enc z : ι₂ → F) p.2 := by
+    change (enc (z * algebraMap F E (u p.1)) : ι₂ → F) p.2 = _
+    rw [mul_comm, ← Algebra.smul_def, map_smul]
+    rfl
+  apply le_antisymm
+  · rintro _ ⟨u, hu, rfl⟩
+    change u ∈ outer at hu
+    have h : ∀ z : E, encode (z • u) ∈ productCode C₁ C₂ := by
+      refine Submodule.span_induction (p := fun v _ =>
+        ∀ z : E, encode (z • v) ∈ productCode C₁ C₂) ?_ ?_ ?_ ?_ hu
+      · rintro _ ⟨v, hv, rfl⟩ z
+        rw [funext (hmul z v)]
+        exact mul_mem_productCode hv (enc z).property
+      · intro z
+        rw [smul_zero, map_zero]
+        exact (productCode C₁ C₂).zero_mem
+      · intro v w _ _ hv hw z
+        rw [smul_add, map_add]
+        exact (productCode C₁ C₂).add_mem (hv z) (hw z)
+      · intro a v _ hv z
+        rw [smul_smul]
+        exact hv (z * a)
+    simpa only [one_smul] using h 1
+  · intro x hx
+    let basis := Module.finBasis F C₁
+    rw [← range_productExpand C₁ C₂ basis] at hx
+    obtain ⟨a, rfl⟩ := hx
+    refine ⟨∑ j, enc.symm (a j) • lift (basis j), ?_, ?_⟩
+    · exact outer.sum_mem fun j _ =>
+        outer.smul_mem _ (Submodule.subset_span ⟨_, (basis j).property, rfl⟩)
+    · change encode _ = productExpand C₁ C₂ basis a
+      rw [map_sum]
+      funext p
+      simp only [Finset.sum_apply, hmul, LinearEquiv.apply_symm_apply, productExpand,
+        LinearMap.coe_mk, AddHom.coe_mk]
 
 variable [Finite ι₂]
 

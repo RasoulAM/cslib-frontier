@@ -7,13 +7,8 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
-public import CslibFrontier.Init
-public import Mathlib.Algebra.Order.BigOperators.Group.Finset
-public import Mathlib.Algebra.Order.Floor.Semiring
-public import Mathlib.Algebra.Order.Archimedean.Real.Basic
-public import Mathlib.Order.Interval.Finset.Nat
+public import CslibFrontier.Algorithms.Lean.SpeechCoding.SpectralInterpolation
 import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
-import Mathlib.Analysis.Convex.Combination
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -39,10 +34,12 @@ errors, which is not included.
 ## Main definitions
 
 * `Cslib.IMBE.predict`: the prediction in equations (54) and (77) of the standard.
+* `Cslib.IMBE.SpreadLE`: values lie in an interval of a given length that contains zero.
 * `Cslib.IMBE.logAmplitudes`: the logarithms of the amplitudes of all frames in the decoder.
 
 ## Main results
 
+* `Cslib.IMBE.SpreadLE.predict_mul`: the prediction shrinks this interval by its coefficient.
 * `Cslib.IMBE.abs_logAmplitudes_sub_le`: the decoder recovers from errors.
 * `Cslib.IMBE.abs_logAmplitudes_sub_le_pow`: after `t` frames the difference is at most a constant
   times `0.7 ^ t`.
@@ -90,8 +87,7 @@ theorem predictionCoeff_le (L : ℕ) : predictionCoeff L ≤ 0.7 := by
 /-- The logarithms for a frame with `L'` harmonics, interpolated at harmonic `l` of a frame with `L`
 harmonics, as in (52) to (54). -/
 @[expose] noncomputable def resample (L' L : ℕ) (x : ℕ → ℝ) (l : ℕ) : ℝ :=
-  let k : ℝ := L' / L * l
-  (1 - (k - ⌊k⌋₊)) * extendAmplitudes L' x ⌊k⌋₊ + (k - ⌊k⌋₊) * extendAmplitudes L' x (⌊k⌋₊ + 1)
+  interpolate (extendAmplitudes L' x) (L' / L * l)
 
 /-- The prediction for a frame with `L` harmonics from the logarithms `x` for the previous frame
 with `L'` harmonics, as in (54) and (77). -/
@@ -101,8 +97,11 @@ with `L'` harmonics, as in (54) and (77). -/
 
 private theorem resample_sub (L' L : ℕ) (x y : ℕ → ℝ) (l : ℕ) :
     resample L' L x l - resample L' L y l = resample L' L (x - y) l := by
-  simp only [resample, extendAmplitudes, Pi.sub_apply]
-  split_ifs <;> ring
+  rw [resample, resample, resample, ← interpolate_sub]
+  congr 1
+  ext n
+  simp only [extendAmplitudes, Pi.sub_apply]
+  split_ifs <;> simp
 
 /-- The prediction for a difference is the difference of the predictions. -/
 theorem predict_sub (L' L : ℕ) (x y : ℕ → ℝ) (l : ℕ) :
@@ -113,35 +112,29 @@ theorem predict_sub (L' L : ℕ) (x y : ℕ → ℝ) (l : ℕ) :
 /-! ### Recovery from errors -/
 
 /-- The values `d 1, …, d L` and zero lie in an interval of length `w`. -/
-private def SpreadLE (L : ℕ) (d : ℕ → ℝ) (w : ℝ) : Prop :=
+@[expose] def SpreadLE (L : ℕ) (d : ℕ → ℝ) (w : ℝ) : Prop :=
   ∃ a b, a ≤ 0 ∧ 0 ≤ b ∧ b - a ≤ w ∧ ∀ l ∈ Icc 1 L, d l ∈ Set.Icc a b
 
 private theorem resample_mem {L' : ℕ} (hL : 1 ≤ L') (L : ℕ) {d : ℕ → ℝ} {a b : ℝ} (ha : a ≤ 0)
     (hb : 0 ≤ b) (h : ∀ l ∈ Icc 1 L', d l ∈ Set.Icc a b) (l : ℕ) :
     resample L' L d l ∈ Set.Icc a b := by
-  have he (l : ℕ) : extendAmplitudes L' d l ∈ Set.Icc a b := by
-    unfold extendAmplitudes
-    split_ifs with hl
-    · exact ⟨ha, hb⟩
-    · exact h _ (mem_Icc.2 ⟨le_min (Nat.one_le_iff_ne_zero.2 hl) hL, min_le_right _ _⟩)
-  have hk : (0 : ℝ) ≤ L' / L * l := by positivity
-  have h₀ := sub_nonneg.2 (Nat.floor_le hk)
-  have h₁ := sub_nonneg.2 (sub_left_le_of_le_add (Nat.lt_floor_add_one ((L' : ℝ) / L * l)).le)
-  exact convex_Icc a b (he _) (he _) h₁ h₀ (sub_add_cancel _ _)
+  refine interpolate_mem_Icc (by positivity) fun l => ?_
+  unfold extendAmplitudes
+  split_ifs with hl
+  · exact ⟨ha, hb⟩
+  · exact h _ (mem_Icc.2 ⟨le_min (Nat.one_le_iff_ne_zero.2 hl) hL, min_le_right _ _⟩)
 
 /-- The prediction shrinks the interval by the coefficient: interpolation stays in it, and the mean,
 which is subtracted, is in it too. -/
-private theorem SpreadLE.predict_mul {L' L : ℕ} (hL' : 1 ≤ L') (hL : 1 ≤ L) {d : ℕ → ℝ} {w : ℝ}
+theorem SpreadLE.predict_mul {L' L : ℕ} (hL' : 1 ≤ L') (hL : 1 ≤ L) {d : ℕ → ℝ} {w : ℝ}
     (h : SpreadLE L' d w) : SpreadLE L (predict L' L d) (predictionCoeff L * w) := by
   obtain ⟨a, b, ha, hb, hw, h⟩ := h
   have hr := resample_mem hL' L ha hb h
   have hρ := predictionCoeff_nonneg L
-  have hL₀ : (L : ℝ) ≠ 0 := by exact_mod_cast (Nat.one_le_iff_ne_zero.1 hL)
-  set m := ∑ i ∈ Icc 1 L, (L : ℝ)⁻¹ • resample L' L d i with hm
-  have hm' : m ∈ Set.Icc a b := (convex_Icc a b).sum_mem (fun _ _ => by positivity)
-    (by simp [hL₀]) fun i _ => hr i
+  set m := (∑ i ∈ Icc 1 L, resample L' L d i) / L with hm
+  have hm' : m ∈ Set.Icc a b := mean_mem_Icc hL fun i _ => hr i
   have e (l : ℕ) : predict L' L d l = predictionCoeff L * (resample L' L d l - m) := by
-    rw [predict, hm, ← smul_sum, smul_eq_mul]
+    rw [predict, hm]
     ring
   refine ⟨predictionCoeff L * (a - m), predictionCoeff L * (b - m),
     mul_nonpos_of_nonneg_of_nonpos hρ (by linarith [hm'.1]),
@@ -151,6 +144,35 @@ private theorem SpreadLE.predict_mul {L' L : ℕ} (hL' : 1 ≤ L') (hL : 1 ≤ L
   · rw [e]
     exact ⟨mul_le_mul_of_nonneg_left (by linarith [(hr l).1]) hρ,
       mul_le_mul_of_nonneg_left (by linarith [(hr l).2]) hρ⟩
+
+/-- An interval of length `w` that contains zero bounds the absolute values by `w`. -/
+theorem SpreadLE.abs_le {L : ℕ} {d : ℕ → ℝ} {w : ℝ} (h : SpreadLE L d w) {l : ℕ}
+    (hl : l ∈ Icc 1 L) : |d l| ≤ w := by
+  obtain ⟨a, b, ha, hb, hw, h⟩ := h
+  have := h l hl
+  rw [_root_.abs_le]
+  constructor <;> linarith [this.1, this.2]
+
+/-- The lengths of the intervals of two sequences add up for their sum. -/
+theorem SpreadLE.add {L : ℕ} {d d' : ℕ → ℝ} {w w' : ℝ} (h : SpreadLE L d w)
+    (h' : SpreadLE L d' w') : SpreadLE L (d + d') (w + w') := by
+  obtain ⟨a, b, ha, hb, hw, h⟩ := h
+  obtain ⟨a', b', ha', hb', hw', h'⟩ := h'
+  exact ⟨a + a', b + b', by linarith, by linarith, by linarith, fun l hl =>
+    ⟨add_le_add (h l hl).1 (h' l hl).1, add_le_add (h l hl).2 (h' l hl).2⟩⟩
+
+/-- The lengths of the intervals of two sequences add up for their difference. -/
+theorem SpreadLE.sub {L : ℕ} {d d' : ℕ → ℝ} {w w' : ℝ} (h : SpreadLE L d w)
+    (h' : SpreadLE L d' w') : SpreadLE L (d - d') (w + w') := by
+  obtain ⟨a, b, ha, hb, hw, h⟩ := h
+  obtain ⟨a', b', ha', hb', hw', h'⟩ := h'
+  exact ⟨a - b', b - a', by linarith, by linarith, by linarith, fun l hl =>
+    ⟨sub_le_sub (h l hl).1 (h' l hl).2, sub_le_sub (h l hl).2 (h' l hl).1⟩⟩
+
+/-- Values of at most `e` in absolute value lie in an interval of length `2 e`. -/
+theorem SpreadLE.of_abs_le {L : ℕ} {d : ℕ → ℝ} {e : ℝ} (he : 0 ≤ e)
+    (h : ∀ l ∈ Icc 1 L, |d l| ≤ e) : SpreadLE L d (2 * e) :=
+  ⟨-e, e, by linarith, he, by linarith, fun l hl => _root_.abs_le.1 (h l hl)⟩
 
 /-- The logarithms of the amplitudes of consecutive frames in the decoder, equation (77). Frame `t`
 has `L t` harmonics and the residuals `T t`, and `x₀` are the logarithms for frame zero. -/
@@ -186,15 +208,13 @@ theorem abs_logAmplitudes_sub_le (T : ℕ → ℕ → ℝ) (t : ℕ) {l : ℕ} (
   have key (t : ℕ) : SpreadLE (L t) (logAmplitudes L x₀ T t - logAmplitudes L y₀ T t)
       ((∏ s ∈ range t, predictionCoeff (L (s + 1))) * (2 * e)) := by
     induction t with
-    | zero => exact ⟨-e, e, by linarith, he, by simp [two_mul], fun l hl => abs_le.1 (h l hl)⟩
+    | zero =>
+      rw [range_zero, prod_empty, one_mul]
+      exact .of_abs_le he h
     | succ t ih =>
       rw [logAmplitudes_succ_sub, prod_range_succ, mul_comm (∏ _ ∈ _, _), mul_assoc]
       exact ih.predict_mul (hL t) (hL (t + 1))
-  obtain ⟨a, b, ha, hb, hw, hd⟩ := key t
-  have := hd l hl
-  rw [Pi.sub_apply] at this
-  rw [abs_le]
-  constructor <;> linarith [this.1, this.2]
+  exact (key t).abs_le hl
 
 /-- The coefficients are at most 0.7, so the difference is at most `2 e` times `0.7 ^ t`. -/
 theorem abs_logAmplitudes_sub_le_pow (T : ℕ → ℕ → ℝ) (t : ℕ) {l : ℕ} (hl : l ∈ Icc 1 (L t)) :

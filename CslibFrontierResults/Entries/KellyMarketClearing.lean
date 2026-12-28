@@ -29,8 +29,9 @@ register_result "johari-tsitsiklis-market-clearing-characterization" where
       theorem := "Theorem 21.10",
       locator := "Chapter 21, §21.3, p. 554 (proof pp. 555–558)" },
     { paper := JohariTsitsiklis2009,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Theorem 1 and Remark 6 (and Definitions 1-4, Assumption 1)",
+      locator := "Operations Research 57(4), 2009, Section 4, p. 829 (definitions Section 3, pp. \
+        827-828, proof pp. 830-831)" }
   ]
   theorems := [
     IsMarketCompetitiveEquilibrium.isSocialOptimum,
@@ -41,6 +42,18 @@ register_result "johari-tsitsiklis-market-clearing-characterization" where
     IsRegularMarketClearing.efficiencyRatio_le_three_fourths,
     IsRegularMarketClearing.efficiencyRatio_eq_three_fourths_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Johari2007 \
+    (CUP 2007, Ch. 21, Section 21.3 Theorem 21.10 p. 554, defs pp. 552-553, proof pp. 555-558) and \
+    JohariTsitsiklis2009 (Operations Research 57(4), 2009, Section 3 Definitions 1-4 pp. 827-828 \
+    and Section 4 Theorem 1 and Remark 6 p. 829): all seven theorems faithfully formalize the \
+    smooth market-clearing characterization and 3/4 proportional-sharing optimality, and \
+    JohariTsitsiklis2009 Def. 4(3) confirms Lean's theta >= 0 correction to Johari2007 Def. \
+    21.8(iii). Pinned sources: \
+    https://raw.githubusercontent.com/ImaginationZ/CGT-MD2013/master/Noam%20Nisan%2C%20Tim%20Roughgarden%2C%20Eva%20Tardos%2C%20Vijay%20V.%20Vazirani%20Algorithmic%20game%20theory%20%202007.pdf \
+    (SHA-256 676e027e8455e608); https://www.mit.edu/~jnt/Papers/J121-09-SSVCG.pdf (SHA-256 \
+    5323e5371ab0b354)."
   scope := "Single infinitely divisible resource of positive capacity C > 0 shared among at least \
     two users (2 ≤ Fintype.card ι) with admissible utilities IsAdmissibleUtility (concave, \
     strictly increasing, and differentiable within [0, ∞), matching Assumption 1 of \

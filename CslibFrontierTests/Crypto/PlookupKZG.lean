@@ -1039,17 +1039,17 @@ private noncomputable def zeroFSAlgProof (P : PairingGroupFamily)
   let c0 := P.G₀.encode pub.desc 0
   let s0 : PlookupSlotWord := ⟨0, c0⟩
   { proof := ⟨c0, c0, c0, c0, c0, ⟨s0, s0, s0, s0, s0, s0, s0, s0, s0, s0⟩⟩
-    coeffsF := [0]
-    coeffsH₁ := [0]
-    coeffsH₂ := [0]
-    coeffsZ := [0]
-    coeffsQ := [0] }
+    coeffsF := []
+    coeffsH₁ := []
+    coeffsH₂ := []
+    coeffsZ := []
+    coeffsQ := [] }
 
 private noncomputable def sampleFSProver (P : PairingGroupFamily) : PlookupFSAlgebraicProver P where
   run _ pub := do
     let c0 := P.G₀.encode pub.desc 0
     let q : PlookupFSAlgQuery :=
-      .beta ((encPlookupKZGPublicInput P) pub) c0 c0 c0 [0] [0] [0]
+      .beta ((encPlookupKZGPublicInput P) pub) c0 c0 c0 [] [] []
     let _ ← List.take 0 <$> Cslib.ProbOracleComp.query ((), encPlookupFSAlgQuery q)
     return zeroFSAlgProof P pub
 
@@ -1070,7 +1070,7 @@ private theorem sampleFSProver_isPPT (P : PairingGroupFamily) :
   have hq : ComputableInPolyTime (fun x : ℕ × PlookupKZGPublicInput P =>
       encPlookupFSAlgQuery
         (.beta ((encPlookupKZGPublicInput P) x.2) (P.G₀.encode x.2.desc 0)
-          (P.G₀.encode x.2.desc 0) (P.G₀.encode x.2.desc 0) [0] [0] [0]))
+          (P.G₀.encode x.2.desc 0) (P.G₀.encode x.2.desc 0) [] [] []))
       (encProd encUnary (encPlookupKZGPublicInput P)) encBits := by
     refine hencQ.comp ?_
     have hbeta : ComputableInPolyTime (fun t : List Bool × List Bool × List Bool × List Bool ×
@@ -1097,8 +1097,8 @@ private theorem sampleFSProver_isPPT (P : PairingGroupFamily) :
         realize_ppt
       exact hsymm.comp hinl
     exact hbeta.comp (hencPub.prod (hc0.prod (hc0.prod (hc0.prod
-      ((ComputableInPolyTime.const [0]).prod
-        ((ComputableInPolyTime.const [0]).prod (ComputableInPolyTime.const [0])))))))
+      ((ComputableInPolyTime.const []).prod
+        ((ComputableInPolyTime.const []).prod (ComputableInPolyTime.const [])))))))
   have hprf : ComputableInPolyTime (fun x : ℕ × PlookupKZGPublicInput P =>
       zeroFSAlgProof P x.2)
       (encProd encUnary (encPlookupKZGPublicInput P)) encPlookupFSAlgProof := by
@@ -1477,3 +1477,85 @@ example (algPrf : PlookupFSAlgProof) (cache : FSCacheWord)
         algPrf cache)) : False :=
   not_badCache_contradiction testPairing agmSpec7 4 p7 (by simp [agmSpec7]) 3
     (by decide) (by decide) algPrf cache hrep hc hgood hfind hkeys hver hviol hnobrk
+
+/-- Positive and negative boundary check for `isValidKZGAlgRepWord`, `isValidAlgQueryWord`,
+`fsSoundStep`, and `canonNatCoeffs` at `p = 7, tSrs = 2, τ = 3`:
+1. Positive: `[]` (zero commitment) and `[3, 5, 6]` (`3 + 5 * 3 + 6 * 9 = 72 ≡ 2` mod `7`) pass
+   `isValidKZGAlgRepWord = true` against the length-`3` `powerTable`, and `canonNatCoeffs 7 [10, 0]
+   = [3]` restores validity.
+2. Negative (SRS length mismatch): short `powers = [g]` (where `List.zip` would drop `5 * X + 6 *
+   X^2`) and over-long `powerTable p7 3 3` both return `false`.
+3. Negative (non-canonical scalars and trailing zeros): `[10]`, `[3, 0]`, `[0]`, and `[10, 0]` all
+   return `false`, and `fsSoundStep` rejects `.beta [] c3 c3 c3 [10, 0] [3] [3]` without inserting
+   an aliased `toFSQuery` entry into the lazy-ROM cache. -/
+example :
+    let powers := testPairing.G₀.powerTable p7 2 (3 : ZMod 7)
+    let g := testPairing.G₀.encode p7 (testPairing.G₀.generator p7)
+    let c0 := testPairing.G₀.encode p7 (0 : ZMod 7)
+    let c2 := testPairing.G₀.encode p7 ((2 : ZMod 7) • testPairing.G₀.generator p7)
+    let c3 := testPairing.G₀.encode p7 ((3 : ZMod 7) • testPairing.G₀.generator p7)
+    let qCanon : PlookupFSAlgQuery := .beta [] c3 c3 c3 [3] [3] [3]
+    let qAlias : PlookupFSAlgQuery := .beta [] c3 c3 c3 [10, 0] [3] [3]
+    isValidKZGAlgRepWord testPairing p7 2 powers c0 [] = true ∧
+      isValidKZGAlgRepWord testPairing p7 2 powers c2 [3, 5, 6] = true ∧
+      canonNatCoeffs 7 [10, 0] = [3] ∧
+      isValidKZGAlgRepWord testPairing p7 2 powers c3 (canonNatCoeffs 7 [10, 0]) = true ∧
+      isValidKZGAlgRepWord testPairing p7 2 [g] c3 [3, 5, 6] = false ∧
+      isValidKZGAlgRepWord testPairing p7 2 (testPairing.G₀.powerTable p7 3 (3 : ZMod 7))
+        c3 [3] = false ∧
+      isValidKZGAlgRepWord testPairing p7 2 powers c3 [10] = false ∧
+      isValidKZGAlgRepWord testPairing p7 2 powers c3 [3, 0] = false ∧
+      isValidKZGAlgRepWord testPairing p7 2 powers c0 [0] = false ∧
+      isValidKZGAlgRepWord testPairing p7 2 powers c3 [10, 0] = false ∧
+      qAlias.toFSQuery = qCanon.toFSQuery ∧
+      isValidAlgQueryWord testPairing p7 2 powers qCanon = true ∧
+      fsSoundStep testPairing p7 2 powers () (encPlookupFSAlgQuery qAlias) [] =
+        PMF.pure (encNat 0, []) := by
+  intro powers g c0 c2 c3 qCanon qAlias
+  have hpow : powers = List.ofFn fun i : Fin 3 =>
+      testPairing.G₀.encode p7
+        (((3 : ZMod (testPairing.G₀.order p7)) ^ i.val) • testPairing.G₀.generator p7) := by
+    refine List.ext_getElem (by simp [powers]) fun i hi _ => ?_
+    dsimp only [powers] at hi ⊢
+    simp only [List.getElem_ofFn, testPairing.G₀.getElem_powerTable p7 2 _ hi]
+  have hmsm0 : c0 = testPairing.G₀.groupMsmWord p7 [] powers := by
+    simp [c0, PrimeOrderGroupFamily.groupMsmWord]
+  have hmsm2 : c2 = testPairing.G₀.groupMsmWord p7 [3, 5, 6] powers := by
+    rw [hpow, PrimeOrderGroupFamily.groupMsmWord_ofFn_nat]
+    dsimp only [c2]
+    congr 1
+  have hmsm3 : c3 = testPairing.G₀.groupMsmWord p7 [3] powers := by
+    rw [hpow, PrimeOrderGroupFamily.groupMsmWord_ofFn_nat]
+    dsimp only [c3]
+    congr 1
+  have hlen : powers.length = 3 := by simp [powers]
+  have hlen4 : (testPairing.G₀.powerTable p7 3 (3 : ZMod 7)).length = 4 := by simp
+  have hcanon : canonNatCoeffs 7 [10, 0] = [3] := by decide
+  have hc0Ok : isValidKZGAlgRepWord testPairing p7 2 powers c0 [] = true := by
+    simp only [isValidKZGAlgRepWord, hlen, ← hmsm0, beq_self_eq_true]
+    decide
+  have hc2Ok : isValidKZGAlgRepWord testPairing p7 2 powers c2 [3, 5, 6] = true := by
+    simp only [isValidKZGAlgRepWord, hlen, ← hmsm2, beq_self_eq_true]
+    decide
+  have hc3Ok : isValidKZGAlgRepWord testPairing p7 2 powers c3 [3] = true := by
+    simp only [isValidKZGAlgRepWord, hlen, ← hmsm3, beq_self_eq_true]
+    decide
+  have hbadShort : isValidKZGAlgRepWord testPairing p7 2 [g] c3 [3, 5, 6] = false := by
+    simp [isValidKZGAlgRepWord]
+  have hbadLong : isValidKZGAlgRepWord testPairing p7 2
+      (testPairing.G₀.powerTable p7 3 (3 : ZMod 7)) c3 [3] = false := by
+    simp [isValidKZGAlgRepWord, hlen4]
+  have hbad10 : isValidKZGAlgRepWord testPairing p7 2 powers c3 [10] = false := by
+    simp [isValidKZGAlgRepWord]
+  have hbad30 : isValidKZGAlgRepWord testPairing p7 2 powers c3 [3, 0] = false := by
+    simp [isValidKZGAlgRepWord]
+  have hbad0 : isValidKZGAlgRepWord testPairing p7 2 powers c0 [0] = false := by
+    simp [isValidKZGAlgRepWord]
+  have hbad100 : isValidKZGAlgRepWord testPairing p7 2 powers c3 [10, 0] = false := by
+    simp [isValidKZGAlgRepWord]
+  have hbadAlias : isValidAlgQueryWord testPairing p7 2 powers qAlias = false := by
+    simp [qAlias, isValidAlgQueryWord, PlookupFSAlgQuery.commitPairs, hbad100]
+  refine ⟨hc0Ok, hc2Ok, hcanon, hcanon ▸ hc3Ok, hbadShort, hbadLong, hbad10, hbad30, hbad0,
+    hbad100, rfl, by simp [qCanon, isValidAlgQueryWord, PlookupFSAlgQuery.commitPairs, hc3Ok], ?_⟩
+  rw [fsSoundStep, (decodePlookupFSAlgQuery_eq_some_iff _ qAlias).mpr rfl]
+  simp [hbadAlias]

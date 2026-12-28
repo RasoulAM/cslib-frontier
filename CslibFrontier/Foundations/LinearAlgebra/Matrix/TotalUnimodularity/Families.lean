@@ -7,6 +7,7 @@ Authors: Samuel Schlesinger
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.SignedIncidence
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.TotalUnimodularity.HoffmanKruskal
 public import Mathlib.Combinatorics.SimpleGraph.Bipartite
 
@@ -39,17 +40,13 @@ assert_not_exists Complex
 namespace Cslib.Matrix.TotalUnimodularity
 
 open scoped BigOperators
+open Cslib.ForMathlib.Matrix
 
 /-- Directed graph vertex-arc incidence matrix (`+1` at tail, `-1` at head, `0` on self-loops and
 non-incident vertices). -/
 @[expose] def digraphIncMatrix {m n : ℕ} (arcs : Fin n → Fin m × Fin m) :
     Matrix (Fin m) (Fin n) ℤ :=
-  fun i j =>
-    let a := arcs j
-    if a.fst = a.snd then 0
-    else if i = a.fst then 1
-    else if i = a.snd then -1
-    else 0
+  signedIncidence ℤ (fun j => (arcs j).1) (fun j => (arcs j).2)
 
 /-- Canonically ordered computable list of undirected edges `{p : Fin m × Fin m | u < v ∧ Adj u v}`
 of `G : SimpleGraph (Fin m)`. -/
@@ -77,19 +74,14 @@ private theorem sum_range_neg_one_pow (k : ℕ) :
     rw [Finset.sum_range_succ, ih, neg_one_pow_eq_pow_mod_two]
     rcases Nat.mod_two_eq_zero_or_one k with hk | hk <;> simp [hk, Nat.add_mod]
 
-private theorem digraphIncMatrix_tu {m n : ℕ} (arcs : Fin n → Fin m × Fin m) :
+/-- The signed incidence matrix of a directed multigraph is totally unimodular. -/
+theorem digraphIncMatrix_tu {m n : ℕ} (arcs : Fin n → Fin m × Fin m) :
     IsTotallyUnimodular (digraphIncMatrix arcs) := by
   refine (ghouila_houri_equitable_signing_iff _).1.mpr fun R =>
     ⟨fun i => if i ∈ R then 1 else 0,
       fun i hi => by simp [hi], fun i hi => by simp [hi], fun j => ?_⟩
-  by_cases hloop : (arcs j).1 = (arcs j).2
-  · simp [digraphIncMatrix, hloop, IsTriSign]
-  · rw [← Finset.sum_subset (Finset.subset_univ {(arcs j).1, (arcs j).2}) fun i _ hi => by
-        simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at hi
-        simp [digraphIncMatrix, hloop, hi.1, hi.2],
-      Finset.sum_pair hloop]
-    simp only [digraphIncMatrix, hloop, Ne.symm hloop, ↓reduceIte, mul_one, mul_neg]
-    split_ifs <;> grind
+  rw [digraphIncMatrix, sum_mul_signedIncidence]
+  split_ifs <;> decide
 
 private theorem sum_mul_undirIncMatrix {m : ℕ} (G : SimpleGraph (Fin m)) [DecidableRel G.Adj]
     (s : Fin m → ℤ) (j : Fin (undirEdgeList G).length) {u v : Fin m}

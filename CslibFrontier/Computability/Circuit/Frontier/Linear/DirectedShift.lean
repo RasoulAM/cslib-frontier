@@ -671,9 +671,6 @@ private theorem arccos_two_sqrt_two_div_three_le :
     linarith [h6, hsqrt]
   exact (arccos_le_arccos hcos).trans_eq (arccos_cos (by norm_num) (by linarith [pi_gt_d20]))
 
-private theorem gaussianPDFReal_even (u : ℝ) : φ (-u) = φ u := by
-  simp [gaussianPDFReal_def]
-
 private theorem gaussianPDFReal_eq_inv_sqrt (t : ℝ) :
     φ t = (√(2 * π))⁻¹ * exp (-(t ^ 2 / 2)) := by
   simp only [gaussianPDFReal_def, sub_zero, NNReal.coe_one, mul_one]
@@ -800,7 +797,8 @@ private theorem two_seven_seven_le_correlatedGaussian_shift :
         (hasDerivAt_measureReal_correlatedGaussian_setOf_le_and_le_right hρ_abs d (-x)).comp
         x (hasDerivAt_neg x)
       rw [hs_eq, show (0 - ρ * x) / (1 / 3) = -3 * ρ * x by ring] at h1
-      rw [hs_eq, gaussianPDFReal_even, show (d - ρ * -x) / (1 / 3) = 3 * d + 3 * ρ * x by ring,
+      rw [hs_eq, Cslib.ForMathlib.ProbabilityTheory.gaussianPDFReal_neg,
+        show (d - ρ * -x) / (1 / 3) = 3 * d + 3 * ρ * x by ring,
         mul_neg_one] at h2
       convert (h1.add h2).neg using 1
       · ext t

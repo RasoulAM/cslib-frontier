@@ -26,7 +26,15 @@ register_result "stationary-source-two-sided" where
     Cslib.Probability.StationarySource.eq_twoSided_of_map_block,
     Cslib.Probability.StationarySource.measurePreserving_shift_twoSided
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Gray (1988, \
+    author revised edition dated January 2, 2010, ee.stanford.edu/~gray/arp.pdf, SHA-256 \
+    cd667d1dcc3e09084626604dcf9fb07694dc0fe9cade5c2bedc41d46b5b1274c): verified §8.6 proof of \
+    Lemma 8.6.3 (printed p. 188, PDF p. 200) and §2.7 Theorem 2.7.1 (printed p. 37, PDF p. 49). \
+    map_twoSided_block, eq_twoSided_of_map_block, and measurePreserving_shift_twoSided faithfully \
+    formalize existence, uniqueness, and shift invariance for countable alphabets with measurable \
+    singletons, with edition pagination and alphabet restriction clearly disclosed in scope."
   scope := "The one-sided process is a StationarySource, the laws of its blocks (X₀, …, Xₙ₋₁), on \
     a countable alphabet with measurable singletons (so every subset is measurable); the \
     source's alphabets are standard. The source's statement: given a one-sided process m, \

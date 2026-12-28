@@ -19,9 +19,9 @@ register_result "dwork-roth-small-universe-histogram" where
   sources := [
     { paper := DworkRoth2014,
       theorem := "Theorem 2.2, Lemma 8.4, Theorem 8.7, and Theorem 8.8",
-      locator := "Section 2.3 (Definition 2.4, Theorem 2.2 and footnote) and Section 8.2 \
-        (Lemma 8.4, p. 165; Theorem 8.7, p. 166; Theorem 8.8, pp. 167–168 of the open monograph \
-        PDF vs. FnT journal pp. 211–407)" }
+      locator := "Section 2.3 (Definition 2.4, p. 17; Theorem 2.2 and footnote 1, p. 20) and \
+        Section 8.2 (Lemma 8.4, p. 165; Theorem 8.7, p. 166; Theorem 8.8, statement p. 167 \
+        and proof pp. 167-169 of the open monograph PDF vs. FnT journal pp. 211-407)" }
   ]
   theorems := [
     Cslib.Privacy.exists_histogram_query_forall_exists_half_lt,
@@ -53,4 +53,10 @@ register_result "dwork-roth-small-universe-histogram" where
     ℓ₁-Lipschitz extension exists_histogram_lipschitz_extension in place of Claim 8.9 to give \
     sensitivity ≤ 1 (in fact 1 / 2) and noise bound min (k, |X|) / (2048 ε) with probability \
     > 1 / 2 on a histogram of weight n."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against DworkRoth2014 \
+    (https://www.cis.upenn.edu/~aaroth/Papers/privacybook.pdf, open monograph PDF, 282 pp., \
+    SHA-256 599bb0add9a0, Section 2.3 pp. 17 and 20, Section 8.2 pp. 165-169, Def. 2.4, Thm. 2.2 \
+    and footnote 1, Lemma 8.4, Thm. 8.7, Thm. 8.8): verified all statements and locators match \
+    the open monograph PDF."

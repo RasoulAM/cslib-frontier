@@ -25,6 +25,13 @@ register_result "twosat-linear-wordram" where
     Cslib.Algorithms.WordRAM.TwoSAT.program_spec,
     Cslib.Algorithms.WordRAM.TwoSAT.computesListInTime_program
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AspvallPlassTarjan1979 (IPL 8(3), March 1979 journal scan, SHA-256 24c0c99020cd5bc1, printed \
+    p. 121 steps 1(i)-(ii), p. 122 Theorem 1 and Two-satisfiability algorithm, and p. 123 O(n + m) \
+    RAM bound). Verified all six Word-RAM theorems and underlying TwoSAT.solveFin semantics; \
+    Kosaraju SCC substitution and existential-only scope are accurately documented."
   scope := "Standard-basis Word-RAM realization (Cslib.WordRAM.Basis.standard) of the \
     Aspvall–Plass–Tarjan 2-SAT algorithm on formulas φ : CNF (Fin n) encoded as \
     Instance.encode ([n, |φ|] ++ φ.flatMap (encodeClauseBy Fin.val)). At every word width w \

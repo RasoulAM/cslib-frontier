@@ -42,7 +42,15 @@ register_result "term-dag-matching" where
     DAGs and out-of-range vertices. In the simple case only leaves can be shared, \
     counting parallel arcs separately."
   review := .recorded
-  reviewNote := "DKM use RAM conventions and assume a ground target in §5. The Lean \
-    decision languages use binary multitape machines, keep target variables rigid and \
-    use ordered pairs for Lemma 2. The simple case uses undirected connectivity. \
-    The fan-in-two circuit bound is in the word length and does not measure PRAM time."
+  reviewNote := "Kept .recorded after the #23185 pass (commit f8f729208858; not human review): the \
+    cited published JLP 1(1):35-50 (1984) theorem number ('Theorem 3') and printed pages (pp. \
+    46-49) in sources could not be directly verified because Elsevier ScienceDirect returned HTTP \
+    403. In the authors' open technical report MIT/LCS/TM-257 (March 1984 DTIC scan \
+    https://archive.org/download/DTIC_ADA139939/DTIC_ADA139939.pdf, SHA-256 ce17f4200fc412cc), \
+    Section 5 matches the Lean statements mathematically (Lemmas 1-2 p. 11, matching theorem and \
+    simple-DAG corollary pp. 12-13) but numbers matching as Theorem 4 (with Theorem 3 on p. 10 \
+    covering CONG). Lean statements have zero internal defects. Model/conventions notes: DKM use \
+    RAM conventions and assume a ground target in §5; the Lean decision languages use binary \
+    multitape machines, keep target variables rigid, and use ordered pairs for Lemma 2. The simple \
+    case uses undirected connectivity, and the fan-in-two circuit bound is in the word length and \
+    does not measure PRAM time."

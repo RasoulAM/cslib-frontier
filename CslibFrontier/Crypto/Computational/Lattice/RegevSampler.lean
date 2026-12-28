@@ -239,7 +239,8 @@ grid-discretization error `1 / 2 ^ gridBits + 4 / ((q * 2 ^ gridBits) * √alpha
     + 1 / (2 : ℝ) ^ gridBits
     + 4 / (((q * 2 ^ gridBits : ℕ) : ℝ) * Real.sqrt (alphaSq : ℝ))
 
-private theorem roundedGaussianNoiseErr_nonneg (q : ℕ) (alphaSq : ℚ)
+/-- `roundedGaussianNoiseErr` is nonnegative for all parameter choices. -/
+theorem roundedGaussianNoiseErr_nonneg (q : ℕ) (alphaSq : ℚ)
     (gridBits tail prec maxTrials : ℕ) :
     0 ≤ roundedGaussianNoiseErr q alphaSq gridBits tail prec maxTrials := by
   have h1 := sampleZ_rejectBase_nonneg tail
@@ -421,7 +422,9 @@ private theorem ofPrecision_width_ge (κ q : ℕ) [NeZero q] {alphaSq : ℚ}
     _ = ((q * 2 ^ (κ + Nat.clog 2 alphaSq.den + 4) : ℕ) : ℝ) * Real.sqrt (alphaSq : ℝ) := by
       push_cast; rfl
 
-private theorem ofPrecision_hprec_ok (κ : ℕ) :
+/-- The precision schedule `RoundedGaussianInput.ofPrecision` satisfies the `sampleZ` dyadic
+precision inequality `8 * (2 * tail + 6) ≤ 2 ^ prec` for every `κ : ℕ`. -/
+theorem ofPrecision_hprec_ok (κ : ℕ) :
     8 * (2 * (κ + 2) + 6) ≤ 2 ^ (2 * κ + 8) := by
   have hκ : κ + 1 ≤ 2 ^ κ := Nat.lt_two_pow_self (n := κ)
   have h2κ : 1 ≤ 2 ^ κ := Nat.one_le_two_pow

@@ -17,9 +17,17 @@ public import CslibFrontier.DataStructure.WordRAM.StateTransition
 This module defines the integer parameter bundle, balanced `(3/2 + ε)` parameter instantiation,
 asymptotic charge-budget bounds, and relational state-transition specification for deterministic
 fully dynamic `(3/2 + ε)`-approximate maximum bipartite matching via an **Edge-Degree Constrained
-Subgraph (EDCS)** (Bernstein–Stein, ICALP 2015 / SODA 2016; Assadi–Bernstein, SOSA 2019), lazy
-periodic epoch rebuilding (Gupta–Peng, FOCS 2013), and truncated `K`-phase Hopcroft–Karp
+Subgraph (EDCS)** ([BernsteinStein2015]; [BernsteinStein2016]; [AssadiBernstein2019]), lazy
+periodic epoch rebuilding ([GuptaPeng2013]), and truncated `K`-phase Hopcroft-Karp
 augmentation ([HopcroftKarp1973]; [CLRS2009], Problem 26-6).
+
+`EDCS.Core` and `EDCS.Maintenance` currently certify the `Basis.standard` memory layout,
+initialization, handle-pool operations, and lazy-scan EDCS maintenance-potential invariants only;
+top-level Hopcroft-Karp epoch assembly, operation dispatch, and an end-to-end
+`StateTransitionImpl` certifying `charge` are not yet formalized. Moreover, `balancedParams`
+targets a deterministic lazy-scan `O(invEps^2 * √(max nL nR))` amortized update budget in static
+`O((nL + nR) * √(max nL nR) + maxEdges)` space, rather than the `O(m^{1/4} * ε^{-2.5})` update
+bound of [BernsteinStein2015] and [BernsteinStein2016].
 
 ## Main definitions
 
@@ -48,6 +56,14 @@ address arithmetic (`omega`) and potential accounting.
 
 ## References
 
+* [A. Bernstein and C. Stein, *Fully Dynamic Matching in Bipartite Graphs*, ICALP 2015,
+  LNCS 9134, pp. 167-179][BernsteinStein2015]
+* [A. Bernstein and C. Stein, *Faster Fully Dynamic Matchings with Small Approximation Ratios*,
+  SODA 2016, pp. 692-711][BernsteinStein2016]
+* [S. Assadi and A. Bernstein, *Towards a Unified Theory of Sparsification for Matching Problems*,
+  SOSA 2019, OASIcs 69, pp. 11:1-11:20][AssadiBernstein2019]
+* [M. Gupta and R. Peng, *Fully Dynamic (1 + ε)-Approximate Matchings*, FOCS 2013,
+  pp. 548-557][GuptaPeng2013]
 * [J. E. Hopcroft and R. M. Karp, *An n^{5/2} Algorithm for Maximum Matchings in Bipartite
   Graphs*][HopcroftKarp1973]
 * [T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*,
@@ -246,7 +262,9 @@ theorem balancedParams_approx {nL nR maxEdges invEps : ℕ} (hEps : 1 ≤ invEps
 
 /-- In the standard asymptotic regime `invEps ≤ √(max nL nR)` (i.e. `√Δ ≥ 1/ε`), both
 `insertCharge` and `deleteCharge` of `balancedParams` are bounded by
-`O(invEps^2 * √(max nL nR))`. -/
+`O(invEps^2 * √(max nL nR))`. This targets the deterministic lazy-scan variant in static
+`O((nL + nR) * √(max nL nR) + maxEdges)` space, distinct from the `O(m^{1/4} * ε^{-2.5})` update
+bound of [BernsteinStein2015] and [BernsteinStein2016]. -/
 theorem balancedParams_charge_le {nL nR maxEdges invEps : ℕ}
     (hEps : 1 ≤ invEps) (hSqrt : invEps ≤ Nat.sqrt (max nL nR)) :
     (balancedParams nL nR maxEdges invEps hEps).insertCharge ≤
@@ -346,13 +364,17 @@ theorem balancedParams_charge_le {nL nR maxEdges invEps : ℕ}
 /-! ## Relational State-Transition Specification -/
 
 /-- Relational abstract state for dynamic approximate bipartite matching: simple bipartite graph
-`graph`, handle allocation map `handleEdge`, and a certified matching `matching ⊆ graph` meeting
-the exact lazy-epoch EDCS approximation bound. -/
+`graph`, injective handle allocation map `handleEdge` coherent with `graph`, and a certified
+matching `matching ⊆ graph` meeting the exact lazy-epoch EDCS approximation bound. -/
 structure AbstractState (P : Params) where
   /-- Simple bipartite graph adjacency indicator. -/
   graph : Fin P.nL × Fin P.nR → Bool
   /-- Active edge handles (`some (u, v)` if handle is allocated, `none` if free). -/
   handleEdge : Fin P.maxEdges → Option (Fin P.nL × Fin P.nR)
+  /-- Active edge handles are injective: no two handles point to the same edge. -/
+  handles_inj : ∀ h₁ h₂ e, handleEdge h₁ = some e → handleEdge h₂ = some e → h₁ = h₂
+  /-- Graph adjacency agrees with the range of `handleEdge`. -/
+  graph_iff_handle : ∀ e, graph e = true ↔ ∃ h, handleEdge h = some e
   /-- Currently maintained matching. -/
   matching : Finset (Fin P.nL × Fin P.nR)
   /-- `matching` is a valid matching in `graph`. -/
@@ -367,6 +389,8 @@ structure AbstractState (P : Params) where
 @[expose] def initState (P : Params) : AbstractState P where
   graph := fun _ => false
   handleEdge := fun _ => none
+  handles_inj := fun _ _ _ h => nomatch h
+  graph_iff_handle := fun _ => by simp
   matching := ∅
   isMatching := ⟨fun _ h => absurd h (Finset.notMem_empty _),
     fun _ _ _ h => absurd h (Finset.notMem_empty _),
@@ -439,8 +463,10 @@ and `AbstractState.approx_bound`. -/
         | none => ∀ v, (u, v) ∉ s.matching
         | some v => (u, v) ∈ s.matching
 
-/-- Target amortized Word-RAM charge budget for `spec P` (certified on the `Basis.standard`
-implementation in `EDCS.Maintenance` and `EDCS`). -/
+/-- Target amortized Word-RAM charge budget for `spec P`. The currently merged `Basis.standard`
+modules (`EDCS.Core` and `EDCS.Maintenance`) certify layout, initialization, handle-pool, and
+maintenance-potential invariants only; top-level Hopcroft-Karp epoch assembly and an end-to-end
+`StateTransitionImpl` certifying `charge` are not yet formalized. -/
 @[expose] def charge (P : Params) : AbstractState P → Op P → ℕ
   | _, .insertEdge _ _ => P.insertCharge
   | _, .deleteEdge _ => P.deleteCharge

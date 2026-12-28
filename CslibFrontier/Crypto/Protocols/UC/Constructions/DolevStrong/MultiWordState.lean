@@ -130,8 +130,10 @@ channel tag); never on `List Bool` payloads, chains, chain sets, or session indi
   rejection-length certificates shared with the companion multi-session simulator (`#1212`).
 * `Cslib.Crypto.Protocols.UC.DolevStrong.fMultiSyncSigWord_isPPT`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWordProtocol_isPPT`,
-  `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWordProtocol_exists_stepPolyBounded`: uniform
-  strict-PPT certificates and degree-`1` `StepPolyBounded` certificate.
+  `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWordProtocol_exists_stepPolyBounded`,
+  `Cslib.Crypto.Protocols.UC.DolevStrong.multiDSWordStep_exists_pot_le`: uniform
+  strict-PPT certificates, degree-`1` `StepPolyBounded` certificate, and capacity-independent
+  linear step potential.
 
 ## References
 
@@ -1625,6 +1627,24 @@ theorem multiDSWordProtocol_exists_stepPolyBounded (n t : ℕ) [NeZero n] {cap m
       (encMultiBCTable (fun sd => (dsSubCodec n t p.corrupted sd).enc) sr).length ≤
         (encMultiBCTable (fun sd => (dsSubCodec n t p.corrupted sd).enc) s').length + _
   rwa [hyEq.1, hyEq.2]
+
+/-- `multiDSWordStep` admits a capacity- and payload-cap-independent linear state potential
+vanishing on the empty table: for each fixed `(n, t)` with `n ≥ 1`, there exist `G ≥ 1` and `pot`
+such that every activation replies and grows `pot` by at most `G * (|request| + 1)` above the
+current potential. -/
+theorem multiDSWordStep_exists_pot_le (n t : ℕ) [NeZero n] :
+    ∃ (G : ℕ) (pot : Finset (Fin n) → MultiDSWordState n → ℕ),
+      1 ≤ G ∧ (∀ C, pot C [] = 0) ∧
+      ∀ (cap msgCap : ℕ) (C : Finset (Fin n))
+        (q : (Fin n × MultiBCInput n) ⊕ MultiDSFullNetQ n) (tbl : MultiDSWordState n),
+        let iE := WordInterface.protocol (multiBCPartyPort n) (multiDSFullNetPort n)
+        (iE.reply q (multiDSWordStep t cap msgCap C q tbl).1).length ≤
+            pot C tbl + G * ((iE.request q).length + 1) ∧
+          pot C (multiDSWordStep t cap msgCap C q tbl).2 ≤
+            pot C tbl + G * ((iE.request q).length + 1) :=
+  ⟨2 * dsGrowthConst n t + 2 * dsInitBound n t + 10,
+    fun C tbl => (encMultiBCTable (fun sd => (dsSubCodec n t C sd).enc) tbl).length,
+    by omega, fun _ => rfl, length_multiDSWordStep_le⟩
 
 end Cslib.Crypto.Protocols.UC.DolevStrong
 

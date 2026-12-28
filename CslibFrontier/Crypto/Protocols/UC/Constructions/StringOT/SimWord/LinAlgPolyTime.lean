@@ -80,11 +80,26 @@ abbrev encRevList : List (ℕ × Bool) ↪ List Bool :=
 
 attribute [local fun_prop] ComputableInPolyTime.bitsGetDWithInput
 
-@[local fun_prop] private theorem computable_zipXor {α : Type} {ea : α ↪ List Bool}
+private theorem computable_zipWithXorPad {α : Type} {ea : α ↪ List Bool}
     {xs ys : α → List Bool}
     (hxs : ComputableInPolyTime xs ea encBits) (hys : ComputableInPolyTime ys ea encBits) :
-    ComputableInPolyTime (fun a => (xs a).zipWith Bool.xor (ys a)) ea encBits :=
-  ComputableInPolyTime.bitsZipWithInput Bool.xor hxs hys
+    ComputableInPolyTime (fun a => zipWithXorPad (xs a) (ys a)) ea encBits := by
+  have hmax : ComputableInPolyTime (fun a => max (xs a).length (ys a).length) ea encUnary :=
+    (show ComputableInPolyTime (fun a =>
+        if (xs a).length ≤ (ys a).length then (ys a).length else (xs a).length)
+      ea encUnary by realize_ppt).of_enc_eq fun a => congrArg encUnary (by
+        by_cases h : (xs a).length ≤ (ys a).length <;> simp only [h, ↓reduceIte] <;> omega)
+  have hmap : ComputableInPolyTime
+      (fun a => (List.range (max (xs a).length (ys a).length)).map fun i =>
+        (xs a).getD i false ^^ (ys a).getD i false) ea encBits :=
+    ComputableInPolyTime.mapToBitsWithInput (ComputableInPolyTime.range.comp hmax) (by realize_ppt)
+  exact hmap.of_enc_eq fun a => congrArg encBits (by
+    refine List.ext_getElem (by simp) fun i hi _ => ?_
+    simp only [List.getElem_map, List.getElem_range]
+    have hget := getD_zipWithXorPad (xs a) (ys a) i
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by simpa using hi),
+      Option.getD_some] at hget
+    exact hget)
 
 @[local fun_prop] private theorem computable_revLookup_u {α : Type} {ea : α ↪ List Bool}
     {rev : α → List (ℕ × Bool)} {i : α → ℕ}
@@ -94,18 +109,20 @@ attribute [local fun_prop] ComputableInPolyTime.bitsGetDWithInput
   ComputableInPolyTime.listLookup_with hrev (ComputableInPolyTime.unary_to_binary.comp hi)
 
 private theorem length_reduceStep_le (acc : List Bool × Bool) (p : PivotEq) :
-    (reduceStep acc p).1.length ≤ acc.1.length := by
+    (reduceStep acc p).1.length ≤ max acc.1.length p.row.length := by
   dsimp only [reduceStep]
   split_ifs
   · simp
-  · exact le_rfl
+  · exact Nat.le_max_left _ _
 
-private theorem length_reduceEq_le (pivots : List PivotEq) (row : List Bool) (rhs : Bool) :
-    (reduceEq pivots row rhs).1.length ≤ row.length := by
+private theorem length_reduceEq_le {B : ℕ} (pivots : List PivotEq) (row : List Bool) (rhs : Bool)
+    (hp : ∀ p ∈ pivots, p.row.length ≤ B) (hrow : row.length ≤ B) :
+    (reduceEq pivots row rhs).1.length ≤ B := by
   induction pivots generalizing row rhs with
-  | nil => exact le_rfl
+  | nil => exact hrow
   | cons p tl ih =>
-    exact (ih _ _).trans (length_reduceStep_le (row, rhs) p)
+    exact ih _ _ (fun q hq => hp q (List.mem_cons_of_mem _ hq))
+      ((length_reduceStep_le (row, rhs) p).trans (max_le hrow (hp p List.mem_cons_self)))
 
 private theorem length_encPivotEq (p : PivotEq) :
     (encPivotEq p).length = 2 * p.col + 2 * p.row.length + 3 := by
@@ -131,7 +148,7 @@ private theorem foldl_insertEq_bounds {B : ℕ} (xs : List (List Bool × Bool)) 
   | nil => exact ⟨by simp, hst⟩
   | cons eq tl ih =>
     have hred : (reduceEq st.pivots eq.1 eq.2).1.length ≤ B :=
-      (length_reduceEq_le st.pivots eq.1 eq.2).trans (hxs eq List.mem_cons_self)
+      length_reduceEq_le st.pivots eq.1 eq.2 (fun p hp => (hst p hp).2) (hxs eq List.mem_cons_self)
     have hstep : (insertEq st eq).pivots.length ≤ st.pivots.length + 1 ∧
         ∀ p ∈ (insertEq st eq).pivots, p.col ≤ B ∧ p.row.length ≤ B := by
       dsimp only [insertEq]
@@ -144,7 +161,7 @@ private theorem foldl_insertEq_bounds {B : ℕ} (xs : List (List Bool × Bool)) 
         · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
           obtain ⟨hqc, hqr⟩ := hst q hq
           dsimp only [elimCol]
-          split_ifs <;> exact ⟨hqc, by simp [hqr]⟩
+          split_ifs <;> exact ⟨hqc, by simp [hqr, hred]⟩
     obtain ⟨hl2, hb2⟩ := ih (insertEq st eq)
       (fun e he => hxs e (List.mem_cons_of_mem _ he)) hstep.2
     refine ⟨?_, hb2⟩
@@ -156,30 +173,49 @@ private theorem foldl_insertEq_bounds {B : ℕ} (xs : List (List Bool × Bool)) 
 @[local fun_prop] private theorem computable_reduceStep :
     ComputableInPolyTime (fun p : (List Bool × Bool) × PivotEq => reduceStep p.1 p.2)
       (encProd (encProd encBits encBool) encPivotEq) (encProd encBits encBool) := by
+  have hxor := computable_zipWithXorPad (ea := encProd (encProd encBits encBool) encPivotEq)
+    (xs := fun p : (List Bool × Bool) × PivotEq => p.1.1)
+    (ys := fun p => p.2.row) (by realize_ppt) (by realize_ppt)
   realize_ppt [reduceStep]
 
 @[local fun_prop] private theorem computable_reduceEq :
     ComputableInPolyTime
       (fun p : List PivotEq × (List Bool × Bool) => reduceEq p.1 p.2.1 p.2.2)
-      (encProd (encList encPivotEq) (encProd encBits encBool)) (encProd encBits encBool) :=
-  ComputableInPolyTime.foldl_inv (encA := encPivotEq) (encB := encProd encBits encBool)
+      (encProd (encList encPivotEq) (encProd encBits encBool)) (encProd encBits encBool) := by
+  let B (p : List PivotEq × (List Bool × Bool)) : ℕ :=
+    (encProd (encList encPivotEq) (encProd encBits encBool) p).length
+  exact ComputableInPolyTime.foldl_inv (encA := encPivotEq) (encB := encProd encBits encBool)
     (list := Prod.fst) (init := Prod.snd) (step := reduceStep)
     (by realize_ppt) (by realize_ppt) computable_reduceStep
-    (fun p acc => acc.1.length ≤ p.2.1.length) (fun _ => le_rfl)
-    (fun _ acc q _ h => (length_reduceStep_le acc q).trans h)
-    (size := fun p => 2 * p.2.1.length + 2)
+    (fun p acc => acc.1.length ≤ B p)
+    (fun p => by
+      dsimp only [B]
+      enc_len)
+    (fun p acc q hq h => (length_reduceStep_le acc q).trans (max_le h <| by
+      have h1 : (encPivotEq q).length ≤ (encList encPivotEq p.1).length :=
+        (List.single_le_sum (fun _ _ => Nat.zero_le _) _
+          (List.mem_map.mpr ⟨q, hq, rfl⟩)).trans (sum_length_le_length_encList _ _)
+      have h2 : q.row.length ≤ (encPivotEq q).length := by
+        rw [length_encPivotEq]
+        omega
+      have h3 : (encList encPivotEq p.1).length ≤ B p := by
+        dsimp only [B]
+        enc_len
+      omega))
+    (size := fun p => 2 * B p + 2)
     (by
-      have hlen : PolyBounded
-          (fun p : List PivotEq × (List Bool × Bool) =>
-            (encProd (encList encPivotEq) (encProd encBits encBool) p).length) (·.2.1.length) :=
-        PolyBounded.self.mono fun p => by enc_len
-      growth_poly [hlen])
+      dsimp only [B]
+      growth_poly)
     fun _ acc h => by enc_len
 
 @[local fun_prop] private theorem computable_elimCol :
     ComputableInPolyTime
       (fun p : ((ℕ × List Bool × Bool) × PivotEq) => elimCol p.1.1 p.1.2.1 p.1.2.2 p.2)
       (encProd (encProd encUnary (encProd encBits encBool)) encPivotEq) encPivotEq := by
+  have hxor := computable_zipWithXorPad
+    (ea := encProd (encProd encUnary (encProd encBits encBool)) encPivotEq)
+    (xs := fun p : ((ℕ × List Bool × Bool) × PivotEq) => p.2.row)
+    (ys := fun p => p.1.2.1) (by realize_ppt) (by realize_ppt)
   realize_ppt [elimCol]
 
 @[local fun_prop] private theorem computable_firstTrueIdx :

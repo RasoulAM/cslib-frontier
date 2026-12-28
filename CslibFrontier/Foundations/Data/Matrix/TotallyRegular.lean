@@ -39,6 +39,7 @@ of characteristic zero (`Matrix.isTotallyRegular_cauchyNat`) and over `ZMod q` f
 * `Matrix.IsTotallyRegular`: every square submatrix is nonsingular.
 * `Matrix.cauchy`: the Cauchy matrix with nodes `x` and `y`.
 * `Cslib.ForMathlib.Matrix.scaledCauchy`: a Cauchy block with row and column scaling.
+* `Cslib.ForMathlib.Matrix.cauchyWithInfinityRow`: the ordinary Cauchy matrix with an all-ones row.
 * `Matrix.cauchyNat`: the Cauchy matrix with nodes `0, ..., N - 1` and `N, ..., 2 N - 1`.
 
 ## Main results
@@ -51,6 +52,8 @@ of characteristic zero (`Matrix.isTotallyRegular_cauchyNat`) and over `ZMod q` f
 * `Matrix.det_cauchy_ne_zero`: square Cauchy matrices are nonsingular.
 * `Matrix.isTotallyRegular_cauchy`: Cauchy matrices are totally regular.
 * `Cslib.ForMathlib.Matrix.isTotallyRegular_scaled_cauchy`: scaled blocks are totally regular.
+* `Cslib.ForMathlib.Matrix.isTotallyRegular_cauchyWithInfinityRow`: the all-ones row preserves
+  total regularity.
 
 ## References
 
@@ -248,6 +251,146 @@ private example :
     Cslib.ForMathlib.Matrix.scaledCauchy (fun _ : Fin 1 => (0 : ℚ))
       (fun _ : Fin 1 => 1) (fun _ => 2) (fun _ => 6) 0 0 = 3 := by
   norm_num [Cslib.ForMathlib.Matrix.scaledCauchy_apply]
+
+/-- An ordinary Cauchy matrix with an all-ones row at the infinity coordinate. -/
+@[no_expose]
+def _root_.Cslib.ForMathlib.Matrix.cauchyWithInfinityRow (x : m → F) (y : n → F) :
+    Matrix (Option m) n F :=
+  of fun i j => i.elim 1 fun i => cauchy x y i j
+
+@[simp] theorem _root_.Cslib.ForMathlib.Matrix.cauchyWithInfinityRow_apply_none
+    (x : m → F) (y : n → F) (j : n) :
+    Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x y none j = 1 := by
+  simp only [Cslib.ForMathlib.Matrix.cauchyWithInfinityRow, of_apply, Option.elim_none]
+
+@[simp] theorem _root_.Cslib.ForMathlib.Matrix.cauchyWithInfinityRow_apply_some
+    (x : m → F) (y : n → F) (i : m) (j : n) :
+    Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x y (some i) j = cauchy x y i j := by
+  simp only [Cslib.ForMathlib.Matrix.cauchyWithInfinityRow, of_apply, Option.elim_some]
+
+/-- A square Cauchy matrix with an infinity row is nonsingular. Subtracting the
+first column from the other columns leaves a scaled Cauchy minor. -/
+theorem _root_.Cslib.ForMathlib.Matrix.det_cauchyWithInfinityRow_ne_zero
+    [Fintype n] [DecidableEq n] {x : n → F} {y : Option n → F}
+    (hx : Function.Injective x) (hy : Function.Injective y) (hxy : ∀ i j, x i ≠ y j) :
+    (Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x y).det ≠ 0 := by
+  classical
+  let A := Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x y
+  let D := Cslib.ForMathlib.Matrix.scaledCauchy x (y ∘ some)
+    (fun i => y none - x i) (fun j => y (some j) - y none)
+  have hReg : D.IsTotallyRegular := Cslib.ForMathlib.Matrix.isTotallyRegular_scaled_cauchy hx
+    (hy.comp (Option.some_injective n)) (fun i j => hxy i (some j))
+    (fun i => sub_ne_zero.mpr (hxy i none).symm)
+    (fun j => sub_ne_zero.mpr (fun h => Option.some_ne_none j (hy h)))
+  have hDet : D.det ≠ 0 := by
+    simpa only [submatrix_id_id] using
+      (isTotallyRegular_iff_fintype D).mp hReg n id id Function.injective_id Function.injective_id
+  have hEntry (i j : n) : D i j = A (some i) (some j) - A (some i) none := by
+    simp only [D, A, Cslib.ForMathlib.Matrix.scaledCauchy_apply,
+      Cslib.ForMathlib.Matrix.cauchyWithInfinityRow_apply_some, cauchy_apply, Function.comp_apply]
+    have hi := sub_ne_zero.mpr (hxy i none)
+    have hj := sub_ne_zero.mpr (hxy i (some j))
+    rw [show y none - x i = -(x i - y none) by ring,
+      show y (some j) - x i = -(x i - y (some j)) by ring, neg_mul_neg]
+    field_simp
+    ring
+  intro hSingular
+  obtain ⟨v, hv, hvKer⟩ := exists_mulVec_eq_zero_iff.mpr hSingular
+  have hSum : v none + ∑ j, v (some j) = 0 := by
+    have h := congrFun hvKer none
+    simpa only [mulVec, dotProduct, Fintype.sum_option, Pi.zero_apply,
+      Cslib.ForMathlib.Matrix.cauchyWithInfinityRow_apply_none, one_mul] using h
+  have hRestrict : D *ᵥ (fun j => v (some j)) = 0 := by
+    funext i
+    have h := congrFun hvKer (some i)
+    change (A *ᵥ v) (some i) = 0 at h
+    rw [mulVec, dotProduct, Fintype.sum_option] at h
+    simp only [mulVec, dotProduct, Pi.zero_apply, hEntry, sub_mul, Finset.sum_sub_distrib]
+    rw [← Finset.mul_sum]
+    calc
+      _ = (A (some i) none * v none + ∑ j, A (some i) (some j) * v (some j)) -
+          A (some i) none * (v none + ∑ j, v (some j)) := by ring
+      _ = 0 := by rw [h, hSum, mul_zero, sub_self]
+  have hZero : (fun j => v (some j)) = 0 := by
+    by_contra h
+    exact hDet (exists_mulVec_eq_zero_iff.mp ⟨_, h, hRestrict⟩)
+  exact hv (funext fun i => by
+    cases i with
+    | none =>
+      simp only [show ∀ j, v (some j) = 0 from fun j => congrFun hZero j,
+        Finset.sum_const_zero, add_zero] at hSum
+      exact hSum
+    | some j => exact congrFun hZero j)
+
+/-- Adding one all-ones row to a Cauchy matrix preserves total regularity.
+A minor either uses only finite rows or contains the distinguished infinity row. -/
+theorem _root_.Cslib.ForMathlib.Matrix.isTotallyRegular_cauchyWithInfinityRow
+    {x : m → F} {y : n → F} (hx : Function.Injective x) (hy : Function.Injective y)
+    (hxy : ∀ i j, x i ≠ y j) :
+    (Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x y).IsTotallyRegular := by
+  classical
+  let z (i : Option m) : F := (i.map x).getD 0
+  have hz {i j : Option m} (hi : i ≠ none) (hj : j ≠ none) (he : z i = z j) : i = j := by
+    cases i with
+    | none => exact (hi rfl).elim
+    | some i =>
+      cases j with
+      | none => exact (hj rfl).elim
+      | some j => exact congrArg some (hx he)
+  have hzy {i : Option m} (hi : i ≠ none) (j : n) : z i ≠ y j := by
+    cases i with
+    | none => exact (hi rfl).elim
+    | some i => exact hxy i j
+  intro k r c hr hc
+  let B := (Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x y).submatrix r c
+  by_cases h : ∃ i, r i = none
+  · obtain ⟨i₀, hi₀⟩ := h
+    let e := Equiv.optionSubtypeNe i₀
+    let x' (i : {i : Fin k // i ≠ i₀}) := z (r i)
+    let y' := y ∘ c ∘ e
+    have hFinite (i : {i : Fin k // i ≠ i₀}) : r i ≠ none :=
+      fun he => i.property (hr (he.trans hi₀.symm))
+    have hEq : B.submatrix e e = Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x' y' := by
+      ext i j
+      cases i with
+      | none =>
+        simp only [B, submatrix_apply, e, Equiv.optionSubtypeNe_none, hi₀,
+          Cslib.ForMathlib.Matrix.cauchyWithInfinityRow_apply_none]
+      | some i =>
+        have hFin := hFinite i
+        cases he : r i with
+        | none => exact (hFin he).elim
+        | some b =>
+          simp only [B, x', y', z, submatrix_apply, e, Equiv.optionSubtypeNe_some, he,
+            Cslib.ForMathlib.Matrix.cauchyWithInfinityRow_apply_some, cauchy_apply,
+            Option.map_some, Option.getD_some, Function.comp_apply]
+    change B.det ≠ 0
+    rw [← det_submatrix_equiv_self e B, hEq]
+    exact Cslib.ForMathlib.Matrix.det_cauchyWithInfinityRow_ne_zero
+      (fun i j he => Subtype.ext (hr (hz (hFinite i) (hFinite j) he)))
+      ((hy.comp hc).comp e.injective) (fun i j => hzy (hFinite i) (c (e j)))
+  · have hFinite (i : Fin k) : r i ≠ none := fun he => h ⟨i, he⟩
+    have hEq : B = cauchy (z ∘ r) (y ∘ c) := by
+      ext i j
+      cases he : r i with
+      | none => exact (hFinite i he).elim
+      | some b =>
+        simp only [B, z, submatrix_apply, he,
+          Cslib.ForMathlib.Matrix.cauchyWithInfinityRow_apply_some, cauchy_apply,
+          Function.comp_apply, Option.map_some, Option.getD_some]
+    change B.det ≠ 0
+    rw [hEq]
+    exact det_cauchy_ne_zero (fun i j he => hr (hz (hFinite i) (hFinite j) he))
+      (hy.comp hc) (fun i j => hzy (hFinite i) (c j))
+
+-- One finite row and the infinity row, with the zero column locator included.
+private example :
+    let x : Fin 1 → ℚ := fun _ => 2
+    let y : Option (Fin 1) → ℚ := fun i => i.elim 0 (fun _ => 1)
+    (Cslib.ForMathlib.Matrix.cauchyWithInfinityRow x y).det ≠ 0 := by
+  intro x y
+  exact Cslib.ForMathlib.Matrix.det_cauchyWithInfinityRow_ne_zero
+    (Function.injective_of_subsingleton _) (by decide) (by decide)
 
 variable (F) in
 /-- The explicit `N × N` Cauchy matrix `A i j = 1 / (i - (N + j))`, with nodes `0, ..., N - 1`

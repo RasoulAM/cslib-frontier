@@ -170,18 +170,14 @@ private theorem contains_dec_eq (l : List (List Bool)) (k : List Bool) :
       return ((yOpt.getD ([], none)).1, st)
     else do
       let yxWord ← List.take (psBound caller.1) <$> ProbOracleComp.query ((), [])
-      let yx : DetPSCacheEntry :=
-        (BitString.listRow (targetLen caller.1) 0 (undelimit yxWord),
-          decodePreimageWord (dropDelimited yxWord))
+      let yx := decodeWordPSReplyList (targetLen caller.1) yxWord
       return (yx.1, ((req.2, yx) :: st.1, st.2))
   else
     if yOpt.isSome then
       return (encSilentOption encBits (yOpt.getD ([], none)).2, (st.1, req.2 :: st.2))
     else do
       let yxWord ← List.take (psBound caller.1) <$> ProbOracleComp.query ((), [])
-      let yx : DetPSCacheEntry :=
-        (BitString.listRow (targetLen caller.1) 0 (undelimit yxWord),
-          decodePreimageWord (dropDelimited yxWord))
+      let yx := decodeWordPSReplyList (targetLen caller.1) yxWord
       return (encSilentOption encBits yx.2, ((req.2, yx) :: st.1, req.2 :: st.2))
 
 /-- Word-level deterministic `PS` distinguisher wrapping `UOV.HashAndSign.detPSDistinguisher` for a
@@ -205,9 +201,8 @@ theorem isOraclePPT_detPSDistinguisherWord (sys : WordTrapdoorPreimageSystem)
     IsOraclePPT encBool
       (detPSDistinguisherWord sys psBound keyC keyD c d k Control machine) := by
   have htLen := sys.targetLen_poly
-  let entryEnc : DetPSCacheEntry ↪ List Bool := encProd encBits (encSilentOption encBits)
   let stateEnc : List (List Bool × DetPSCacheEntry) × List (List Bool) ↪ List Bool :=
-    encProd (encList (encProd encBits entryEnc)) (encList encBits)
+    encProd (encList (encProd encBits encWordOptPair)) (encList encBits)
   have hRun := (ROMSignature.isOraclePPTOn_savedWordReplay machine c d keyC keyD
       ).run_interpret_preprocess_open_of_bounded_growth
     (input := encProd (encProd encUnary encBits) encBits) (operationEncoding := encBool)
@@ -219,18 +214,13 @@ theorem isOraclePPT_detPSDistinguisherWord (sys : WordTrapdoorPreimageSystem)
     (fun _ _ => True) (fun _ => trivial) (by growth_poly)
     fun ⟨⟨n, pk⟩, coins⟩ req ⟨cache, signed⟩ _ res hres => by
       refine ⟨trivial, ?_⟩
-      have hdec (w : List Bool) :
-          (encSilentOption encBits (decodePreimageWord w)).length ≤ w.length + 1 := by
-        rcases w with _ | ⟨_ | _, tl⟩ <;> simp [decodePreimageWord]
-      supp_cases hres [wordDetPSHandler, OracleComp.support,
-        ProbOracleComp.supportWith_query]
+      supp_cases hres [wordDetPSHandler, OracleComp.support, ProbOracleComp.supportWith_query]
       · exact Nat.le_add_right _ _
+      all_goals try enc_len [stateEnc, encWordOptPair]
       all_goals
-        try enc_len [stateEnc, entryEnc]
-      all_goals
-        have := hdec (dropDelimited (List.take (psBound n) ‹_›))
-        have hdrop := length_dropDelimited_le (List.take (psBound n) ‹_›)
-        enc_len [stateEnc, entryEnc, BitString.length_listRow, List.length_take] at hdrop ⊢
+        have := length_encSilentOption_decodeWordPSReplyList_snd_le
+          (sys.targetLen n) (List.take (psBound n) ‹_›)
+        enc_len [stateEnc, encWordOptPair, decodeWordPSReplyList_length, List.length_take] at this ⊢
   have hImpl : IsOraclePPTOn (encProd encUnary encBits) encBool
       (fun p => do
         let coins ← ProbOracleComp.sample (BitString.sampleList (savedCoinBudget c d keyC keyD p.1))
@@ -253,35 +243,37 @@ theorem isOraclePPT_detPSDistinguisherWord (sys : WordTrapdoorPreimageSystem)
   rw [ProbOracleComp.runWith_simulate]
   simp only [runWith_norm, ProbOracleComp.runWith_run_interpret,
     ROMSignature.runWith_savedWordReplay, pmf_norm]
+  let TypedSt :=
+    (List (List Bool × (BitString (sys.targetLen n) × Option (List Bool))) × List (List Bool)) ×
+      State
+  let WordSt := (List (List Bool × DetPSCacheEntry) × List (List Bool)) × State
   let repEntry (yx : BitString (sys.targetLen n) × Option (List Bool)) : DetPSCacheEntry :=
     (encBitString (sys.targetLen n) yx.1, yx.2)
-  let repPS : (List (List Bool × (BitString (sys.targetLen n) × Option (List Bool))) ×
-      List (List Bool)) × State →
-      (List (List Bool × DetPSCacheEntry) × List (List Bool)) × State :=
+  let repPS : TypedSt → WordSt :=
     fun ((cacheT, signed), st) => ((cacheT.map fun e => (e.1, repEntry e.2), signed), st)
   let psOracle : Unit → StateT State PMF (BitString (sys.targetLen n) × Option (List Bool)) :=
-    fun _ s₁ => ProbOracleComp.runWith oracle ((fun w =>
-      decodeWordPSReply (sys.targetLen n) (List.take (psBound n) w)) <$>
-      ProbOracleComp.query ((), [])) s₁
-  let midL := fun q (st : (List (List Bool × (BitString (sys.targetLen n) × Option (List Bool))) ×
-      List (List Bool)) × State) =>
+    fun _ s₁ => ProbOracleComp.runWith oracle
+      ((fun w => decodeWordPSReply (sys.targetLen n) (List.take (psBound n) w)) <$>
+        ProbOracleComp.query ((), [])) s₁
+  let midL := fun q (st : TypedSt) =>
     (ProbOracleComp.runWith psOracle
       ((detPSHandler (M := List Bool) (Target := BitString (sys.targetLen n))
         (Preimage := List Bool) q).run st.1) st.2).map fun p => (p.1.1, p.1.2, p.2)
-  let stepR := fun q (st : (List (List Bool × DetPSCacheEntry) × List (List Bool)) × State) =>
-    (ProbOracleComp.runWith oracle
-      (wordDetPSHandler sys.targetLen psBound (n, pk) q st.1) st.2).map fun p => (p.1.1, p.1.2, p.2)
+  let stepR := fun q (st : WordSt) =>
+    (ProbOracleComp.runWith oracle (wordDetPSHandler sys.targetLen psBound (n, pk) q st.1) st.2).map
+      fun p => (p.1.1, p.1.2, p.2)
   have hstep : ∀ q st,
       (detRoutedStep (sys.targetLen n) midL q st).map (fun (a, st') => (a, repPS st')) =
-        stepR q (repPS st) := by
-    rintro ⟨b, w⟩ ⟨⟨cacheT, signed⟩, st⟩
+        stepR q (repPS st) := fun ⟨b, w⟩ ⟨⟨cacheT, signed⟩, st⟩ => by
+    have hdec_snd (u : List Bool) :
+        (decodeWordPSReply (sys.targetLen n) u).2 =
+          (decodeWordPSReplyList (sys.targetLen n) u).2 := rfl
     cases hlook : cacheT.lookup w <;> cases b <;>
     · simp only [detRoutedStep, midL, stepR, psOracle, repPS, Bool.false_eq_true, ↓reduceIte,
         detPSHandler, wordDetPSHandler, StateT.run, lookup_dec_eq, List.lookup_map_snd, hlook,
         Option.map_some, Option.map_none, Option.isSome_some, Option.isSome_none,
-        Option.getD_some, runWith_norm, pmf_norm, Function.comp_def, decodeWordPSReply,
-        encBitString_apply, BitString.listRow_zero]
-      rfl
+        Option.getD_some, List.map_cons, runWith_norm, pmf_norm, Function.comp_def]
+      simp only [repEntry, encBitString_decodeWordPSReply_fst, hdec_snd, Prod.mk.eta]
   rw [runWith_wordDetTypedReplayForger, PMF.bind_bind]
   refine PMF.bind_congr_on_support _ _ _ fun coins _ => ?_
   have hrun := OracleComp.run_interpret_map_state (detRoutedStep (sys.targetLen n) midL) stepR
@@ -289,8 +281,7 @@ theorem isOraclePPT_detPSDistinguisherWord (sys : WordTrapdoorPreimageSystem)
       (fun op w => OracleComp.query (spec := ROMSignature.RawWordSpec) (op, w))
       c d keyC keyD (n, pk, coins)) (([], []), s)
   simp only [← OracleComp.runWith_eq_run_interpret, repPS, List.map_nil] at hrun
-  dsimp only [midL, stepR, psOracle, StateT.run] at hrun
-  dsimp only [StateT.run]
+  dsimp only [midL, stepR, psOracle, StateT.run] at hrun ⊢
   rw [← hrun, PMF.bind_map, PMF.bind_map]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨⟨m, xOpt⟩, ⟨cacheT, signed⟩, st⟩ _ => ?_
   dsimp only [DetPSReplayOut.msg, DetPSReplayOut.sig, DetPSReplayOut.cache,
@@ -498,7 +489,7 @@ theorem isOraclePPT_detPSOneDistinguisherWord (sys : WordTrapdoorPreimageSystem)
   have hImpl : IsOraclePPTOn (encProd encUnary encBits) encBool
       (fun p => do
         let yxStarWord ← List.take (psBound p.1) <$> ProbOracleComp.query ((), [])
-        let yStarBits := BitString.listRow (sys.targetLen p.1) 0 (undelimit yxStarWord)
+        let yStarBits := (decodeWordPSReplyList (sys.targetLen p.1) yxStarWord).1
         let jVal ←
           ProbOracleComp.sample (ProbComp.sampleDyadicIndex (savedCoinBudget c d keyC keyD p.1))
         let coins ←
@@ -527,10 +518,10 @@ theorem isOraclePPT_detPSOneDistinguisherWord (sys : WordTrapdoorPreimageSystem)
   have hbudget_lt : budget < q_H + 1 := hqH_eq ▸ lt_dyadicSize budget
   dsimp only [detPSOneDistinguisherWord, detPSOneDistinguisher]
   rw [ProbOracleComp.runWith_simulate]
-  simp only [runWith_norm, pmf_norm, Function.comp_def, decodeWordPSReply]
+  simp only [runWith_norm, pmf_norm, Function.comp_def]
   refine PMF.bind_congr_on_support _ _ _ fun ⟨yxStarWord, s₁⟩ _ => ?_
-  let yStar := BitString.ofList (sys.targetLen n) (undelimit (List.take (psBound n) yxStarWord))
-  simp only [BitString.listRow_zero, ← encBitString_apply, ProbComp.eval_uniform,
+  let yStar := (decodeWordPSReply (sys.targetLen n) (List.take (psBound n) yxStarWord)).1
+  simp only [← encBitString_decodeWordPSReply_fst, ProbComp.eval_uniform,
     eval_sampleDyadicIndex_eq_map_val, pmf_norm]
   refine PMF.bind_congr_on_support _ _ _ fun jStar _ => ?_
   simp only [Function.comp_def, ProbOracleComp.eval_runState, runWith_wordDetTypedReplayForger,

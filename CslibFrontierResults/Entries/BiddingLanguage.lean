@@ -31,6 +31,13 @@ register_result "blumrosen-nisan-or-xor-expressiveness" where
     exists_xorBid_unitDemandValuation,
     not_exists_orBid_unitDemandValuation
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumrosenNisan2007 (AGT 2007, Chapter 11, Section 11.4.1, pp. 280-281, Definition 11.17): \
+    faithful on all six criteria across all seven expressiveness and separation theorems. Pinned \
+    source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite item type M with real valuations v : Finset M → ℝ and atomic bids \
     SingleMindedBid M. Every normalized (v ∅ = 0) monotone valuation is represented by an XOR bid \
     of size 2 ^ |M| - 1 (exists_xorBid_of_monotone). A normalized valuation is represented by an \
@@ -56,6 +63,14 @@ register_result "blumrosen-nisan-downward-sloping-or-of-xor" where
     xorBid_length_ge_downwardSlopingValuation,
     not_exists_orBid_downwardSlopingValuation
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumrosenNisan2007 (AGT 2007, Chapter 11, Section 11.4.2, p. 281, Definitions 11.18-11.19 and \
+    Lemma 11.20): faithful on all six criteria; constructs an exact size-m^2 OR-of-XORs \
+    representation and matching XOR/OR lower bounds. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite item type M of cardinality m = Fintype.card M and downward-sloping symmetric \
     valuation downwardSlopingValuation w with w antitone and nonnegative on {0, ..., m - 1}. \
     Constructs an explicit OR-of-XORs BidFormula (IsOrOfXor) of exact size m ^ 2 (using m XOR \
@@ -75,6 +90,14 @@ register_result "blumrosen-nisan-orstar-simulation" where
   theorems := [
     exists_orStarBid_of_bidFormula
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumrosenNisan2007 (AGT 2007, Chapter 11, Section 11.4.3, pp. 282-283, Theorem 11.21): \
+    faithful on all six criteria; exists_orStarBid_of_bidFormula preserves exact size s and uses \
+    at most binom(s, 2) <= s^2 dummy items. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Arbitrary item type M (no Fintype M required) and any BidFormula f of size s with \
     nonnegative atomic bid values (∀ b ∈ f.atoms, 0 ≤ b.value). Produces an OR* bid b on \
     M ⊕ Fin d of exact size s using d ≤ s.choose 2 (hence d ≤ s ^ 2, matching the book's proof \
@@ -95,6 +118,14 @@ register_result "blumrosen-nisan-majority-orstar-lower-bound" where
     majorityValuation_orStarBid_size_ge,
     thresholdValuation_orStarBid_size_ge
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumrosenNisan2007 (AGT 2007, Chapter 11, Exercises, p. 299, Exercise 11.5): faithful on all \
+    six criteria; thresholdValuation_orStarBid_size_ge and majorityValuation_orStarBid_size_ge \
+    prove the exact binom(m, m/2) OR* size lower bound. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite item type M of cardinality m = Fintype.card M and arbitrary finite dummy item \
     type D (no nonnegativity assumption on atomic prices required). Proves generally that any OR* \
     bid representing thresholdValuation k (assigning 1 to bundles of size ≥ k and 0 otherwise) \

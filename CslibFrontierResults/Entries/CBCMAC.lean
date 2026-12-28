@@ -26,6 +26,13 @@ register_result "cbc-mac-prefix-free-prf" where
     Cslib.Crypto.PseudorandomFunction.prefixFreePRF_cbcMac,
     Cslib.Crypto.advantage_cbcMac_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.4 p. 225 and Section 6.4.1 Figure 6.3a, Theorem 6.3, \
+    eq. (6.7), pp. 226-229): verified nonempty whole-block domain, certified oracle-PPT \
+    reduction, and exact (Q*l)^2 / (2*2^n) bound."
   scope := "Let F be a PseudorandomFunction: n-bit keys, inputs and outputs, deterministic \
     polynomial-time evaluation, secure against adaptive uniform strict oracle-PPT tests, with \
     queries of another length answered by the empty word (Attack Game 4.2 and Definition 4.2, \
@@ -60,6 +67,13 @@ register_result "cbc-mac-fixed-block-prf-and-mac" where
     Cslib.Crypto.PseudorandomFunction.sufCma_cbcFixedBlockMAC,
     Cslib.Crypto.succProbability_sufCmaGame_cbcFixedBlockMAC_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.3 Theorem 6.2 p. 224 and Section 6.4.1 Theorem 6.3 pp. \
+    226-229): verified fixed-block-count PRF and SUFCMA security of cbcFixedBlockMAC with \
+    certified oracle-PPT reduction and concrete bound."
   scope := "Fixed-length specialization of Theorems 6.2 and 6.3 for any PseudorandomFunction F \
     and unary polynomial-time block count ℓ : ℕ → ℕ with ∀ n, 0 < ℓ n. Equal-length (ℓ n * n)-bit \
     queries are vacuously prefix-free, giving PseudorandomFunctionOver (fun n => ℓ n * n) id \
@@ -91,6 +105,14 @@ register_result "length-prepended-cbc-mac-prf-and-mac" where
     Cslib.Crypto.PseudorandomFunction.prfOver_lengthPrependedCbcMac,
     Cslib.Crypto.PseudorandomFunction.sufCma_lengthPrependedBlockMAC
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.3 Theorem 6.2 p. 224, Section 6.4.1 Theorem 6.3 pp. \
+    226-229, and Sections 6.6-6.6.1 Theorem 6.8 and Method 1 pp. 235-236): verified \
+    lengthPrependedCbcMacFamily, prependLengthWord, boundedBlockWordValid, and all six registered \
+    PRF and SUF-CMA theorems."
   scope := "Concrete Section 6.6.1 Method 1 specialization of Theorems 6.2, 6.3, and 6.8 \
     (Theorem 6.8 for an arbitrary prefix-free PRF and encoding is not formalized here). For any \
     PseudorandomFunction F (K = X = Y = {0,1}^n) and unary polynomial-time block-count cap \
@@ -128,6 +150,13 @@ register_result "encrypted-cbc-prf" where
     Cslib.Crypto.PseudorandomFunction.ecbc_indistinguishable,
     Cslib.Crypto.PRF.advantage_ecbc_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.5.1.1, Figure 6.5a p. 233, Theorem 6.6 and eq. (6.19) \
+    p. 234): verified PseudorandomFunction.ecbc_indistinguishable and PRF.advantage_ecbc_le match \
+    Theorem 6.6 and eq. (6.19) (with sharper choose(Q, 2) pair count)."
   scope := "The base PRF uses n-bit keys, inputs and outputs. The real game applies it to the \
     CBC digest under an independent key. The ideal game is a lazy random function. Uniform \
     strict oracle-PPT tests may query zero to ℓ n whole blocks, for a unary polynomial-time \

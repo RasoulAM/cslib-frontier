@@ -23,6 +23,13 @@ register_result "odonnell-bribing-monotone-elections" where
   ]
   theorems := [Cslib.BitString.exists_card_le_and_le_expect_signVal_piecewise_false,
     Cslib.BitString.exists_card_le_and_expect_signVal_piecewise_true_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §9.6 Proposition 9.27, pp. 265-266): monotonicity \
+    polarity under signVal (false -> 1, true -> -1) and piecewise bribery match \
+    f_{Jbar|(+-1,...,+-1)}, generalizing .99 to 0 <= a < 1 with explicit O(n / log n) size bound \
+    for n >= 2."
   scope := "For monotone f : (ι → Bool) → Bool (Bool's order false < true) on n = card ι ≥ 2 \
     voters, read as signs F through signVal (false ↦ 1, the book's vote 1), and every real \
     0 ≤ a < 1 in place of the book's .99: if −a ≤ 𝔼 F, some J with \
@@ -42,6 +49,12 @@ register_result "odonnell-bribing-monotone-elections-near-unanimity" where
   theorems := [Cslib.BitString.exists_card_le_and_one_sub_le_expect_signVal_piecewise_false,
     Cslib.BitString.exists_card_le_and_expect_signVal_piecewise_true_le_sub_one,
     Cslib.BitString.exists_card_le_and_one_sub_le_coalitionInfluence]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §9.7 Exercise 9.27(a)-(b), p. 275): both near-unanimity \
+    bribery directions and uniform coalitionInfluence >= 1 - eps match the source with explicit \
+    O(n * log(2/(eps*delta)) / log n) bounds for n >= 2 and 0 < eps <= 1."
   scope := "For monotone f : (ι → Bool) → Bool (false < true) on n = card ι ≥ 2 voters, read as \
     signs F through signVal (false ↦ 1), with variance 𝔼 x, (F x − 𝔼 y, F y) ^ 2 ≥ δ > 0, and \
     0 < ε ≤ 1 (the book takes 0 < ε < 1/2). (a) Some J with \
@@ -65,6 +78,12 @@ register_result "odonnell-directed-coalitional-influence" where
     Cslib.BitString.coalitionInfluence_eq_add,
     Cslib.BitString.coalitionInfluenceToward_eq_of_monotone,
     Cslib.BitString.coalitionInfluence_parityOn_univ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §9.7 Exercise 9.25(a)-(e), pp. 274-275): \
+    coalitionInfluenceToward and uniform coalitionInfluence match Inf~^b_J and Inf~_J exactly, and \
+    all six registered theorems faithfully cover parts (a) through (e)."
   scope := "Under the uniform distribution on ι → Bool for a finite ι, \
     coalitionInfluenceToward b J f is Pr_z[∃ y, f (J.piecewise y z) = b] − Pr[f = b], the \
     book's Inf~^b_J[f] with b ∈ {−1, 1} a Bool read through signVal (true ↦ −1). (a) One voter \

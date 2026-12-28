@@ -85,6 +85,14 @@ register_result "ce-minmax-payoff-lower-bound" where
     Cslib.GameTheory.PayoffGame.exists_correlatedMinMax_punisher,
     Cslib.GameTheory.PayoffGame.correlatedMinMax_le_condPayoff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Dodis-Rabin \
+    (NRTV 2007, Chapter 8, Section 8.4.2, Claim 8.4, p. 195): all 6 points match \
+    isMinimaxValue_correlatedMinMax, exists_correlatedMinMax_punisher, and \
+    correlatedMinMax_le_condPayoff; the MPC punishment preamble is explicitly scoped out. Pinned \
+    source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite complete-information strategic payoff games G : PayoffGame ι S with nonempty \
     finite action spaces (∀ j, Nonempty (S j)). Defines player i's correlated min-max value \
     v_i = inf_{z_{-i} ∈ Δ(S_{-i})} max_{a ∈ S i} u_i(a, z_{-i}) (PayoffGame.correlatedMinMax), \
@@ -111,6 +119,15 @@ register_result "ncc-functions-characterization" where
     Cslib.GameTheory.RationalCrypto.not_isNCC_and,
     Cslib.GameTheory.RationalCrypto.isNCC_majority
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Dodis-Rabin \
+    (NRTV 2007, Chapter 8, Section 8.5.1, Definition 8.5, Theorem 8.6, and Footnote 8, pp. \
+    197-199): all 6 points match all six registered theorems, with non-constancy weakening of \
+    EveryInputMatters, linearity equivalence for randomized deviations, and OR/AND as domination \
+    corollaries accurately documented in scope. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Single-output deterministic functions f : (∀ i, T i) → O over finite player sets ι \
     with 2 ≤ Fintype.card ι, finite input spaces T i, prior D (IsMixedStrategy D), and \
     correctness/exclusivity utilities u : ι → (ι → Bool) → ℝ satisfying high-correctness priority \

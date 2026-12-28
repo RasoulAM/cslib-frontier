@@ -32,8 +32,9 @@ and standalone finite-field algebra:
    (`signPoly_eq_sum`), vanishes at `0` (`eval_signPoly_zero`), and for odd prime `t` evaluates to
    `1` on `[1, (t - 1) / 2]` (`eval_signPoly_pos`) and `-1` on `[(t + 1) / 2, t - 1]`
    (`eval_signPoly_neg`).
-3. **Half-range less-than (`ltPoly`)**: `2⁻¹ * (signPoly t + X ^ (t - 1))` evaluates on `b - a`
-   over a prime field `ZMod t` to `1` if `a.val < b.val` and `0` otherwise whenever
+3. **Half-range less-than (`ltPoly`)**: `2⁻¹ * (signPoly t + X ^ (t - 1))` evaluates on `x` over a
+   prime field `ZMod t` to `1` if `x ≠ 0 ∧ x.val ≤ (t - 1) / 2` and `0` otherwise
+   (`eval_ltPoly_eq_ite`), and hence on `b - a` to `1` if `a.val < b.val` and `0` otherwise whenever
    `a.val, b.val ≤ (t - 1) / 2` (`eval_ltPoly_sub_eq_ite`).
 
 ## Scope
@@ -69,6 +70,8 @@ No `CslibFrontierResults/` entry is claimed.
   degree bound, explicit odd-power decomposition, and `ZMod t`-algebra evaluation of `signPoly`.
 * `Cslib.ForMathlib.Polynomial.FiniteFieldCompare.map_aeval_zmod`: ring homomorphisms into `ZMod t`
   commute with `Polynomial.aeval`.
+* `Cslib.ForMathlib.Polynomial.FiniteFieldCompare.eval_ltPoly_eq_ite`: exact evaluation of
+  `ltPoly t` on `x : ZMod t`.
 * `Cslib.ForMathlib.Polynomial.FiniteFieldCompare.eval_ltPoly_sub_eq_ite`: exact half-range
   strict less-than evaluation on `b - a`.
 -/
@@ -279,47 +282,57 @@ theorem map_aeval_zmod {t : ℕ} {A : Type*} [Semiring A] [Algebra (ZMod t) A]
     show φ.comp (algebraMap (ZMod t) A) = RingHom.id (ZMod t) from Subsingleton.elim _ _]
   rfl
 
-/-- For a prime `t` and half-range inputs `a.val, b.val ≤ (t - 1) / 2`,
-`(ltPoly t).eval (b - a)` equals `1` if `a.val < b.val` and `0` otherwise. -/
-theorem eval_ltPoly_sub_eq_ite {t : ℕ} [Fact t.Prime] {a b : ZMod t}
-    (ha : a.val ≤ (t - 1) / 2) (hb : b.val ≤ (t - 1) / 2) :
-    (ltPoly t).eval (b - a) = if a.val < b.val then 1 else 0 := by
+/-- Over a prime field `ZMod t`, `(ltPoly t).eval x` equals `1` if `x ≠ 0` and
+`x.val ≤ (t - 1) / 2`, and `0` otherwise (at `t = 2`, both sides are `0`). -/
+theorem eval_ltPoly_eq_ite {t : ℕ} [Fact t.Prime] (x : ZMod t) :
+    (ltPoly t).eval x = if x ≠ 0 ∧ x.val ≤ (t - 1) / 2 then 1 else 0 := by
   by_cases ht2 : t = 2
   · subst ht2
-    have ha0 : a.val = 0 := by omega
-    have hb0 : b.val = 0 := by omega
-    have hab : b - a = 0 := sub_eq_zero.mpr (ZMod.val_injective 2 (by omega))
-    simp [ltPoly, signPoly, hab, ha0, hb0]
+    have h2 : (2 : ZMod 2) = 0 := by exact_mod_cast CharP.cast_eq_zero (ZMod 2) 2
+    have hrhs : ¬ (x ≠ 0 ∧ x.val ≤ (2 - 1) / 2) := fun ⟨h0, hv⟩ =>
+      h0 ((ZMod.val_eq_zero x).mp (Nat.eq_zero_of_le_zero hv))
+    rw [ite_eq_right hrhs]
+    simp only [ltPoly, signPoly, show (2 - 1) / 2 = 0 by decide,
+      Finset.Icc_eq_empty (by decide : ¬ 1 ≤ 0), Finset.sum_empty, zero_add,
+      h2, inv_zero, map_zero, zero_mul, eval_zero]
   have hp : t.Prime := Fact.out
-  have hodd : Odd t := hp.odd_of_ne_two ht2
   have h2ne : (2 : ZMod t) ≠ 0 := by
     intro h0
     have hdvd : t ∣ 2 := (ZMod.natCast_eq_zero_iff 2 t).mp (by simpa using h0)
     exact ht2 ((Nat.prime_dvd_prime_iff_eq hp Nat.prime_two).mp hdvd)
   have hinv : (2 : ZMod t)⁻¹ * 2 = 1 := inv_mul_cancel₀ h2ne
-  simp only [ltPoly, eval_mul, eval_C, eval_add, eval_pow, eval_X, ZMod.pow_card_sub_one]
-  rcases lt_trichotomy a.val b.val with hlt | heq | hgt
-  · have hne : b - a ≠ 0 := fun h => by
-      have := congrArg ZMod.val (sub_eq_zero.mp h)
-      omega
-    have hval : (b - a).val = b.val - a.val := ZMod.val_sub (le_of_lt hlt)
-    rw [ite_eq_left hlt, ite_eq_left hne, eval_signPoly_pos (by omega) (by omega),
+  simp only [ltPoly, eval_mul, eval_C, eval_add, eval_pow, eval_X, ZMod.pow_card_sub_one,
+    eval_signPoly_eq_ite ht2]
+  by_cases h0 : x = 0
+  · simp [h0]
+  by_cases hle : x.val ≤ (t - 1) / 2
+  · rw [ite_eq_right h0, ite_eq_left hle, ite_eq_left h0, ite_eq_left ⟨h0, hle⟩,
       one_add_one_eq_two, hinv]
-  · have hab : b - a = 0 := sub_eq_zero.mpr (ZMod.val_injective t heq.symm)
-    rw [heq, ite_eq_right (lt_irrefl _), hab, ite_eq_right (not_not.mpr rfl),
-      eval_signPoly_zero hodd]
-    simp
-  · have hne : b - a ≠ 0 := fun h => by
-      have := congrArg ZMod.val (sub_eq_zero.mp h)
-      omega
-    have hval : (b - a).val = t - (a.val - b.val) := by
-      have h1 : (-(b - a)).val = a.val - b.val := by
+  · rw [ite_eq_right h0, ite_eq_right hle, ite_eq_left h0,
+      ite_eq_right (fun h : x ≠ 0 ∧ x.val ≤ (t - 1) / 2 => hle h.2), neg_add_cancel, mul_zero]
+
+/-- For a prime `t` and half-range inputs `a.val, b.val ≤ (t - 1) / 2`,
+`(ltPoly t).eval (b - a)` equals `1` if `a.val < b.val` and `0` otherwise. -/
+theorem eval_ltPoly_sub_eq_ite {t : ℕ} [Fact t.Prime] {a b : ZMod t}
+    (ha : a.val ≤ (t - 1) / 2) (hb : b.val ≤ (t - 1) / 2) :
+    (ltPoly t).eval (b - a) = if a.val < b.val then 1 else 0 := by
+  rw [eval_ltPoly_eq_ite]
+  refine if_congr ⟨fun ⟨hne, hle⟩ => ?_, fun hlt => ?_⟩ rfl rfl
+  · by_contra hge
+    push Not at hge
+    rcases eq_or_lt_of_le hge with heq | hgt
+    · exact hne (sub_eq_zero.mpr (ZMod.val_injective t heq))
+    · have h1 : (-(b - a)).val = a.val - b.val := by
         rw [neg_sub]
         exact ZMod.val_sub (le_of_lt hgt)
-      have h2 := ZMod.neg_val' (-(b - a))
-      rw [neg_neg, h1, Nat.mod_eq_of_lt (by omega)] at h2
-      exact h2
-    rw [ite_eq_right (not_lt_of_gt hgt), ite_eq_left hne, eval_signPoly_neg ht2 (by omega),
-      neg_add_cancel, mul_zero]
+      have h2 := ZMod.neg_val (-(b - a))
+      have hne' : -(b - a) ≠ 0 := neg_ne_zero.mpr (sub_ne_zero.mpr fun h =>
+        (ne_of_gt hgt) (congrArg ZMod.val h.symm))
+      rw [neg_neg, ite_eq_right hne', h1] at h2
+      omega
+  · have hne : b - a ≠ 0 := sub_ne_zero.mpr fun h =>
+      (ne_of_lt hlt) (congrArg ZMod.val h.symm)
+    have hval : (b - a).val = b.val - a.val := ZMod.val_sub (le_of_lt hlt)
+    exact ⟨hne, by omega⟩
 
 end Cslib.ForMathlib.Polynomial.FiniteFieldCompare

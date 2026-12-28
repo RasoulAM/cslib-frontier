@@ -74,7 +74,7 @@ theorem eval_exec_bothCorrupt (len : ℕ → ℕ) {C : Finset (Fin 2)}
     | .inr (.inr (.outer (.corruptCipher _))) =>
         ⟨by simp [realStep_outer_corruptCipher_eq, idealStep_inr, stringOTSim, h1, stringot_simps],
           fun _ _ _ _ => trivial⟩
-    | .inr (.inr (.outer .abort)) => step_outer_abort_noop h1 trivial
+    | .inr (.inr (.outer .abort)) => step_outer_abort_noop (Or.inr h1) trivial
     | .inr (.inr (.sub sid sq)) =>
         ⟨by simpa only [PMF.pure_bind, PMF.pure_map] using
           step_bothCorrupt_sub len κ h0 h1 sid sq sS sF, fun _ _ _ _ => trivial⟩
@@ -162,7 +162,7 @@ private theorem step_corruptSender_corruptCipher (h0 : (0 : Fin 2) ∈ C) (h1 : 
           hdelAll, hnd, hnoAb, stringot_simps, runWith_idealCorruptInput len h0, fotFixedLenInput,
           hI.not_del_msgs hnd, hI.base.msgLen_eq, fotFixedLenBackdoor,
           hI.base.sub_del_rc ⟨0, stringOTCount_pos len κ⟩ (hdelAll ⟨0, _⟩), hI.base.idealAb_eq,
-          fitOTMessages_extractMsgs, hextr])
+          hextr])
         (by simpa [coupledRealState, h0, h1] using hreal)
         ⟨⟨rfl, rfl, hnoAb.symm, by simp [hnoAb], hI.base.sub_not_both, hI.base.sub_del_rc,
           hI.base.ab_iff, by simp [hnoOut, StringOTSimState.allDelivered, hdelAll]⟩,
@@ -287,7 +287,7 @@ theorem eval_exec_corruptSender (len : ℕ → ℕ) {C : Finset (Fin 2)}
     | .inr (.inr (.outer .readCipher)) => step_outer_readCipher_noop_of_mem h0 hs
     | .inr (.inr (.outer .deliverCipher)) => step_outer_deliverCipher_noop_of_mem (Or.inl h0) hs
     | .inr (.inr (.outer (.corruptCipher c))) => step_corruptSender_corruptCipher h0 h1 c hs
-    | .inr (.inr (.outer .abort)) => step_coupled_honestRecv_outer_abort len κ h1 hs.base
+    | .inr (.inr (.outer .abort)) => step_coupled_honestRecv_outer_abort len κ h0 h1 hs.base
         (fun _ ht => ⟨none, (PMF.mem_support_pure_iff _ _).mp ht⟩)
         (fun _ ht hdel i hi => by
           simp [(PMF.mem_support_pure_iff _ _).mp ht, coupledRealState, h0, hi,

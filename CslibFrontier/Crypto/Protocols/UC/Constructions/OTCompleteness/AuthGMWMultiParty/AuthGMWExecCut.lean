@@ -10,9 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWSimWordState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.AuthGMWWordState
-import CslibFrontier.Crypto.Protocols.UC.PPT.Concrete
-import CslibFrontier.Tactic.EncLen
-import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
 
 /-!
 # Execution-Capped UC Emulation for `n`-Party Authenticated GMW
@@ -36,7 +34,10 @@ executions have uniform strict-PPT output laws (#1212).
   each round. The source profile `authGMWExecCutSource` therefore asks for a polynomial-time bound
   on the total `WordInterface.requestCost` of the environment, a condition on the environment
   alone. Under it `execCap_fAuthGMWWord_of_cost` holds for every strict-PPT simulator, in
-  particular for `authGMWSimWord n cap` and for `compSim (authGMWSimWord n cap) A`.
+  particular for `authGMWSimWord n cap` and for `compSim (authGMWSimWord n cap) A`. More generally,
+  `execCap_fAuthGMWWord_compSim_of_cost` applies `Computational.adversaryCap_compSim_of_cost` to
+  `compSim S A` for any strict-PPT simulator `S` and any strict-PPT `AdversaryRequestCostBounded`
+  adversary `A`, without requiring `SteadyAdversaryAdmissible`.
 * **Real `ProtocolCap`.** The hybrid subroutines `fMultiHComWord` and `fHComMulWord` have replies
   that grow with their state, so `execCap_authGMWWordProtocol_of_cost` transports the request-cost
   bound through any `AdversaryRequestCostBounded` adversary (in particular, any
@@ -74,7 +75,8 @@ interactive Turing machine UC [Canetti2020] is claimed. The remaining restrictio
 
 * `Cslib.Crypto.Protocols.UC.protocolCap_fAuthGMWWord`,
   `Cslib.Crypto.Protocols.UC.tests_authGMWExecCutTarget_iff`,
-  `Cslib.Crypto.Protocols.UC.execCap_fAuthGMWWord_of_cost`: ideal-side execution caps.
+  `Cslib.Crypto.Protocols.UC.execCap_fAuthGMWWord_of_cost`,
+  `Cslib.Crypto.Protocols.UC.execCap_fAuthGMWWord_compSim_of_cost`: ideal-side execution caps.
 * `Cslib.Crypto.Protocols.UC.execCap_authGMWWordProtocol_of_cost`: real-side execution caps.
 * `Cslib.Crypto.Protocols.UC.authGMWWord_execCut_dummy_witness_of_syncBarrier`,
   `Cslib.Crypto.Protocols.UC.authGMWWord_execCut_admissible_witness_of_syncBarrier`,
@@ -167,39 +169,30 @@ theorem execCap_fAuthGMWWord_of_cost (n : ℕ) [NeZero n] (cap : ℕ → ℕ) {Q
   ⟨(hS.liftAdversary (party := authGMWPartyPort n)).replyCapOn_of_cost C Z hcost,
     protocolCap_fAuthGMWWord n cap S C Z⟩
 
-/-! ### Real-side execution caps -/
-
-/-- Absorbing an adversary whose request cost per activation is polynomially bounded in its request
-keeps the total request cost of an environment polynomial-time bounded. -/
-private theorem exists_requestCost_absorbAdversary {n : ℕ} {In Out NetQ NetR Q R : Type}
-    {party : WordPort (Fin n × In) (Option Out)} {net : WordPort NetQ NetR}
-    {control : WordPort Q R} {A : Adversary n Q R NetQ NetR}
-    (hA : AdversaryRequestCostBounded net control A) (C : Finset (Fin n))
-    {Z : Environment n In Out Q R}
+/-- Steadiness-free ideal-side execution cap (#10521, #5293): for every strict-PPT simulator `S`,
+every strict-PPT `AdversaryRequestCostBounded` adversary `A` (without requiring
+`SteadyAdversaryAdmissible` or a call bound), and every environment `Z` of polynomially bounded
+unary-computable `WordInterface.requestCost` (without requiring `Environment.IsPPT` or a call
+bound), `compSim S A` carries the full `Computational.ExecCap` against `fAuthGMWWord n cap`. -/
+theorem execCap_fAuthGMWWord_compSim_of_cost (n : ℕ) [NeZero n] (cap : ℕ → ℕ)
+    {NetQ NetR Q R : Type} {net : WordPort NetQ NetR} {control : WordPort Q R}
+    {S : ExecAdversary n (AuthGMWInput n) AuthGMWOutput
+      (AuthGMWBackQ n) (AuthGMWBackR n) NetQ NetR}
+    {A : Adversary n Q R NetQ NetR}
+    (hS : S.IsPPT (authGMWIdealNetPort n) net)
+    (hA : A.IsPPT net control)
+    (hcostA : AdversaryRequestCostBounded net control A)
+    (C : Finset (Fin n)) (Z : Environment n (AuthGMWInput n) AuthGMWOutput Q R)
     (hcost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
       ∀ κ z, OracleComp.IsCostBounded
-        (WordInterface.exec party control).requestCost (Z κ z) (B (κ, z))) :
-    ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
-      ∀ κ z, OracleComp.IsCostBounded
-        (WordInterface.exec party net).requestCost (absorbAdversary C A Z κ z) (B (κ, z)) := by
-  obtain ⟨budget, hbudget, hsends⟩ := hA
-  obtain ⟨B, hB, hZ⟩ := hcost
-  obtain ⟨c, d, hle⟩ := hbudget.exists_le
-  let param (κ : ℕ) : PPTParam n := ⟨κ, 0, C⟩
-  let step (p : ℕ × List Bool) : ℕ :=
-    c * (2 * (encPPTParam n (param p.1)).length + B p + 2) ^ d
-  have hparam : ComputableInPolyTime (fun p : ℕ × List Bool => param p.1)
-      (encProd encUnary encBits) (encPPTParam n) := by
-    dsimp only [param]
-    fun_prop
-  refine ⟨fun p => B p * max 1 (step p), by realize_ppt [step], fun κ z =>
-    isCostBounded_absorbAdversary_of_inv party net control A C Z κ z (B (κ, z)) (step (κ, z))
-      (fun _ => True) (fun _ _ => trivial) (fun q s _ hq => ⟨?_, fun _ _ => trivial⟩) (hZ κ z)⟩
-  have h := hsends (param κ) (control.query q) s
-  rw [control.queryDecoder.decode_enc] at h
-  refine h.mono ((hle (param κ, control.query q)).trans
-    (Nat.mul_le_mul_left c (Nat.pow_le_pow_left ?_ d)))
-  enc_len
+        (WordInterface.exec (authGMWPartyPort n) control).requestCost (Z κ z) (B (κ, z))) :
+    Computational.ExecCap (authGMWPartyPort n) (authGMWBackPort n) control
+      (fAuthGMWWord n cap).toProtocol (compSim S A) C Z :=
+  ⟨Computational.adversaryCap_compSim_of_cost (authGMWPartyPort n) net (authGMWIdealNetPort n)
+      control hS hA hcostA C Z hcost,
+    protocolCap_fAuthGMWWord n cap (compSim S A) C Z⟩
+
+/-! ### Real-side execution caps -/
 
 /-- For an `AdversaryRequestCostBounded` strict-PPT adversary and an environment of polynomially
 bounded request cost, the untruncated real execution of `authGMWWordProtocol n cap` carries the full
@@ -219,7 +212,8 @@ theorem execCap_authGMWWordProtocol_of_cost (n : ℕ) [NeZero n] {cap : ℕ → 
   ⟨(hA.liftAdversary (party := authGMWPartyPort n)).replyCapOn_of_cost C Z hcost,
     ((authGMWWordProtocol_isPPT n hcap).corruptRouter
       (WordPort.computable_partyIndex (authGMWInputPort n))).replyCapOn_of_cost C _
-      (exists_requestCost_absorbAdversary hcostA C hcost)⟩
+      (hasPolyRequestCost_absorbAdversary (authGMWPartyPort n) (authGMWRealNetPort n) control
+        hcostA C Z hcost)⟩
 
 /-! ### Emulation into the execution-capped target -/
 

@@ -50,18 +50,22 @@ slot-code decoding targets a single region.
 * `CoreRegion.toFin_injective`, `coreStreamCut_mono`, `coreStreamCut_le_layoutTotalBits`:
   injectivity of `CoreRegion.toFin`, monotonicity of `coreStreamCut`, and its upper bound
   `layoutTotalBits h`.
-* `coreLayout_span_clmul`, `coreLayout_span_stream`: exact offset and length of `CoreRegion.clmul`
-  and of every bitstream region with `2 ≤ r.toFin.val < 26`.
+* `coreLayout_span_clmul`, `coreLayout_span_stream`, `coreLayout_get_eq_of_le`: exact offset and
+  length of `CoreRegion.clmul` and of every bitstream region with `2 ≤ r.toFin.val < 26`, and
+  frontier independence of projecting `ofMemStore w fr mem` for `base + totalSpaceWords h w ≤ fr`.
 * `readBits_core_stream`: evaluates `AddressSpace.readBits` on any projected `coreStreamCut` region
   (`k ≤ w`) as `readBitsAt` from `sb` (non-empty slices force `2 ≤ r.toFin.val < 26`).
-* `coreModifies_of_stream_bits`, `coreModifies_of_readBitsAt`: lift flat `Memory.Modifies` on
-  `[sb, sb + packedWords tot 1 w)` (or pure single-bit `readBitsAt` preservation when non-stream
+* `coreModifies_of_stream_bits`, `coreModifies_of_scratch_stream_bits`,
+  `coreModifies_of_readBitsAt`: lift flat `Memory.Modifies` on
+  `[sb, sb + packedWords tot 1 w)` (optionally unioned with the scratch block
+  `[base, base + scratchWords P w)`, or pure single-bit `readBitsAt` preservation when non-stream
   regions lie in `G`) into `ModifiesStore` on `coreLayout`, without requiring word boundedness.
 * `readBitsAt_eq_of_coreModifies`, `readBitsAt_eq_of_coreModifies_of_fits`: recover `readBitsAt`
   equality inside one `coreStreamCut` region from `ModifiesStore` on `coreLayout` (for `k ≤ w`, and
   for arbitrary `k` when the second backing word fits in `w` bits; non-empty slices force
   `2 ≤ r.toFin.val < 26`).
-* `readBitsAt_shift_base`, `tabs_prefix_congr_w`: stream-base shift identity for `readBitsAt` and
+* `readBitsAt_shift_base`, `minimapTablesRep_congr_w`, `tabs_prefix_congr_w`: stream-base shift
+  identity for `readBitsAt`, standalone two-base `width ≤ w` congruence for `MinimapTablesRep`, and
   two-base `width ≤ w` congruence for the four static-table prefix invariants (`extractScheme`,
   `MinimapTablesRep`, `MinimapTransRep`, and `ChooseTabRep`) over
   `[schemeBitOffOf P, elemTabOffOf P)` under `U ≤ 2 ^ w`.
@@ -428,6 +432,67 @@ theorem coreModifies_of_stream_bits {w fr base tot : ℕ}
     omega
   · rw [show (L.span r).off = _ from hoff, Nat.add_assoc _ (coreStreamCut h r.toFin.val), he]
 
+/-- Lift a scratch-plus-bitstream `Memory.Modifies` bound and single-bit bitstream preservation into
+`ModifiesStore ⟨G.bits, ∅⟩` on `coreLayout`, dropping `.clmul` and `.guard`. -/
+theorem coreModifies_of_scratch_stream_bits {w fr base tot : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max) (G : StoreFootprint CoreRegion)
+    {s s' : Memory.State} (hscr : ∀ j, j ∈ G.bits .scratch)
+    (hmod : Memory.Modifies (Set.Ico base (base + scratchWords (canonicalSchedule h) w) ∪
+      Set.Ico (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w +
+          packedWords tot 1 w)) s s')
+    (hfr : fr ≤ s.frontier)
+    (hbits : ∀ o < packedWords tot 1 w * w,
+      (∀ (r : CoreRegion) {a b : ℕ}, coreStreamCut h r.toFin.val ≤ a →
+        b ≤ coreStreamCut h (r.toFin.val + 1) →
+        (∀ j, a ≤ coreStreamCut h r.toFin.val + j →
+          coreStreamCut h r.toFin.val + j < b → j ∈ G.bits r) → o + 1 ≤ a ∨ b ≤ o) →
+      readBitsAt (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        o 1 w s'.mem =
+      readBitsAt (base + scratchWords (canonicalSchedule h) w + clmulWords (canonicalSchedule h) w)
+        o 1 w s.mem) :
+    ModifiesStore ⟨G.bits, ∅⟩ ((coreLayout h w base).get (ofMemStore w fr s.mem))
+      ((coreLayout h w base).get (ofMemStore w fr s'.mem)) := by
+  let P := canonicalSchedule h
+  let L := coreLayout h w base
+  let mMid (a : ℕ) := if base ≤ a ∧ a < base + scratchWords P w then s'.mem a else s.mem a
+  have h1 : ModifiesStore ⟨G.bits, ∅⟩
+      (L.get (ofMemStore w fr s.mem)) (L.get (ofMemStore w fr mMid)) :=
+    L.modifies_get_of_bits G fun k j hj hp hjG => by
+      have hw : 0 < w := Nat.pos_of_mul_pos_left (Nat.zero_lt_of_lt hp)
+      set p := (L.span k).off + j
+      have hlt := Nat.mod_lt p hw
+      have hdm : p / w * w + p % w = p := by rw [Nat.mul_comm, Nat.div_add_mod]
+      have hnot : ¬ (base ≤ p / w ∧ p / w < base + scratchWords P w) := fun ⟨hlo, hhi⟩ => by
+        refine Set.disjoint_left.mp (L.disjoint .scratch k (fun he => hjG (he ▸ hscr j)) rfl) ?_
+          ⟨Nat.le_add_right _ _, Nat.add_lt_add_left hj _⟩
+        have hoff : (L.span .scratch).off = base * w := by
+          simp only [L, coreLayout, BitLayout.ofPrefix, CoreRegion.toFin, Fin.val_zero,
+            List.take_zero, List.sum_nil, Nat.add_zero]
+        have hm1 := Nat.mul_le_mul_right w hlo
+        have hm2 : (p / w + 1) * w ≤ (base + scratchWords P w) * w :=
+          Nat.mul_le_mul_right w hhi
+        rw [Nat.add_mul, Nat.one_mul, Nat.add_mul] at hm2
+        change (L.span .scratch).off ≤ p ∧ p < (L.span .scratch).off + scratchWords P w * w
+        omega
+      have hp_eq : p = (0 + p / w) * w + p % w := by rw [Nat.zero_add, hdm]
+      have hfr_p : (0 + p / w) * w + p % w + 1 ≤ fr * w := by omega
+      rw [hp_eq, readBits_ofMem_eq_readBitSlice mMid hlt hw hfr_p,
+        readBits_ofMem_eq_readBitSlice s.mem hlt hw hfr_p]
+      dsimp only [readBitSlice]
+      rw [Nat.min_eq_left (by omega : 1 ≤ w - p % w), Nat.sub_self 1, Nat.pow_zero, Nat.sub_self 1,
+        Nat.and_zero, Nat.and_zero, Nat.zero_shiftLeft, Nat.xor_zero, Nat.xor_zero, Nat.zero_add,
+        show mMid (p / w) = s.mem (p / w) from ite_eq_right hnot]
+  have hmid : Memory.Modifies (Set.Ico (base + scratchWords P w + clmulWords P w)
+      (base + scratchWords P w + clmulWords P w + packedWords tot 1 w)) ⟨mMid, s.frontier⟩ s' :=
+    ⟨hmod.1, fun a ha haS => if hsc : base ≤ a ∧ a < base + scratchWords P w
+      then (ite_eq_left hsc).symm
+      else (hmod.2 a ha fun hu => hu.elim hsc haS).trans (ite_eq_right hsc).symm⟩
+  exact h1.trans (coreModifies_of_stream_bits h G hmid hfr fun o ho hout =>
+    (hbits o ho hout).trans (readBitsAt_congr_ge fun a ha =>
+      (ite_eq_right fun hsc : base ≤ a ∧ a < base + scratchWords P w =>
+        Nat.not_le.mpr (hsc.2.trans_le (Nat.le_add_right _ _)) ha).symm))
+
 /-- Reading `k ≤ w` bits inside a projected `coreStreamCut` region `r` recovers `readBitsAt` from
 `sb` whenever `base + totalSpaceWords h w ≤ fr`. Non-empty (`0 < k`) slices force
 `2 ≤ r.toFin.val < 26` (`.scratch`, `.clmul`, and `.guard` have empty `coreStreamCut` intervals and
@@ -614,6 +679,34 @@ theorem readBitsAt_shift_base (sb off k w : ℕ) (mem : ℕ → ℕ) :
   dsimp only [readBitsAt, readBitSlice]
   rw [Nat.zero_add, Nat.add_assoc]
 
+/-- Transfer `MinimapTablesRep` between stream bases `sb₁` and `sb₂` and memories `m₁` and `m₂`
+from agreement on all `width ≤ w` reads inside
+`[mmTabBitOffOf P, mmLookupEndOff (canonicalMinimapEnv P 0 0))`. -/
+theorem minimapTablesRep_congr_w {P : TreeSchedule} {w sb₁ sb₂ : ℕ}
+    {scheme : DynamicMatching.Scheme (leafU P) (leafN P)} {m₁ m₂ : ℕ → ℕ}
+    (hmv : MinimapEnv.Valid (canonicalMinimapEnv P w sb₂) (leafX P))
+    (heq : ∀ off k, k ≤ w →
+      mmTabBitOffOf P ≤ off → off + k ≤ mmLookupEndOff (canonicalMinimapEnv P 0 0) →
+      readBitsAt sb₂ off k w m₂ = readBitsAt sb₁ off k w m₁)
+    (hmm : MinimapTablesRep (canonicalMinimapEnv P w sb₁) (leafX P) scheme m₁) :
+    MinimapTablesRep (canonicalMinimapEnv P w sb₂) (leafX P) scheme m₂ := by
+  refine ⟨hmv, fun i hi => Eq.trans ?_ (hmm.powK_eq i hi),
+    fun si u => Eq.trans ?_ (hmm.subTab_eq si u)⟩
+  · have hs := StrideOmega.mul_add_le_of_lt (s := leafHdrBits P)
+      (show i < leafN P + 1 from Nat.lt_succ_of_le hi)
+    exact heq _ (leafHdrBits P) hmv.hdrBits_le_w (by
+      dsimp only [canonicalMinimapEnv]
+      omega) (by
+      dsimp only [mmLookupEndOff, mmSubTabOff, canonicalMinimapEnv]
+      omega)
+  · have hs := StrideOmega.mul_add_le_of_lt (s := leafSubEntryBitsOf P)
+      (mul_add_lt_mul_bound si.isLt u.isLt)
+    exact heq _ (leafSubEntryBitsOf P) hmv.subEntryBits_le_w (by
+      dsimp only [canonicalMinimapEnv]
+      omega) (by
+      dsimp only [mmLookupEndOff, mmSubTabOff, canonicalMinimapEnv] at hs ⊢
+      omega)
+
 private theorem minimapTransRep_congr_w {P : TreeSchedule} {w sb₁ sb₂ : ℕ}
     {scheme : DynamicMatching.Scheme (leafU P) (leafN P)} {m₁ m₂ : ℕ → ℕ}
     (heq : ∀ off k, k ≤ w →
@@ -669,13 +762,12 @@ theorem tabs_prefix_congr_w {w sb₁ sb₂ : ℕ}
   intro P rl ⟨a1, a2, a3, a4⟩
   obtain ⟨c0, c1, c2, c3⟩ := tabs_prefix_order P
   change ∀ off k, k ≤ w → schemeBitOffOf P ≤ off → off + k ≤ elemTabOffOf P → _ at heq
-  have hmv := canonicalMinimapEnv_valid h hU sb₂
   have hrv := canonicalMinimapReplaceLayout_valid h hU 0
   have hse_w : schemeElemBitsOf P ≤ w :=
     (canonicalMinimapBaseSubEnv_valid (w := w) (streamBase := sb₂) h hU le_rfl).idBits_succ_le_w
   refine ⟨Eq.trans (funext fun a => ?_) a1,
-    ⟨hmv, fun i hi => Eq.trans ?_ (a2.powK_eq i hi),
-      fun si u => Eq.trans ?_ (a2.subTab_eq si u)⟩,
+    minimapTablesRep_congr_w (canonicalMinimapEnv_valid h hU sb₂)
+      (fun _ _ hk ha hb => heq _ _ hk (c0.trans ha) (hb.trans (c2.trans c3))) a2,
     minimapTransRep_congr_w (fun _ _ hk ha hb => heq _ _ hk ((c0.trans c1).trans ha) (hb.trans c3))
       a3,
     ⟨fun m hm j hj => Eq.trans ?_ (a4.choose_eq m hm j hj)⟩⟩
@@ -689,26 +781,74 @@ theorem tabs_prefix_congr_w {w sb₁ sb₂ : ℕ}
     exact heq _ (schemeElemBitsOf P) hse_w (by omega) (by
       dsimp only [mmTabBitOffOf] at c1
       omega)
-  · have hs := StrideOmega.mul_add_le_of_lt (s := leafHdrBits P)
-      (show i < leafN P + 1 from Nat.lt_succ_of_le hi)
-    exact heq _ (leafHdrBits P) hmv.hdrBits_le_w (by
-      dsimp only [canonicalMinimapEnv]
-      omega) (by
-      dsimp only [mmLookupEndOff, mmSubTabOff, canonicalMinimapEnv] at c2 ⊢
-      omega)
-  · have hs := StrideOmega.mul_add_le_of_lt (s := leafSubEntryBitsOf P)
-      (mul_add_lt_mul_bound si.isLt u.isLt)
-    exact heq _ (leafSubEntryBitsOf P) hmv.subEntryBits_le_w (by
-      dsimp only [canonicalMinimapEnv]
-      omega) (by
-      dsimp only [mmLookupEndOff, mmSubTabOff, canonicalMinimapEnv] at c2 hs ⊢
-      omega)
   · have hs := StrideOmega.mul_add_le_of_lt (s := leafSubBitsOf P)
       (mul_add_lt_mul_bound (show m < leafU P + 1 from Nat.lt_succ_of_le hm)
         (show j < leafN P + 1 from Nat.lt_succ_of_le hj))
     exact heq _ (leafSubBitsOf P) hrv.subBits_le_w (by omega) (by
       dsimp only [elemTabOffOf, rl, canonicalMinimapReplaceLayout, canonicalMinimapEnv]
       omega)
+
+private theorem coreLayout_guard_end (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {w base : ℕ} (hw : 0 < w) :
+    let pref := BitLayout.ofPrefix () (base * w) (coreLens h w)
+    (pref.span ⟨26, by decide⟩).off + (pref.span ⟨26, by decide⟩).len =
+      (base + totalSpaceWords h w) * w := by
+  intro pref
+  have hpw : layoutTotalBits h - 1 ≤ packedWords (layoutTotalBits h) 1 w * w := by
+    have hm := mul_le_w_mul_packedWords (layoutTotalBits h) 1 w hw
+    rw [Nat.mul_one, Nat.mul_comm w] at hm
+    exact (Nat.sub_le _ 1).trans hm
+  have ho26 := coreLayout_off_eq h w base 26 (by decide) (by decide)
+  rw [show coreStreamCut h 26 = layoutTotalBits h - 1 from rfl] at ho26
+  have hl26 : (pref.span ⟨26, by decide⟩).len =
+      packedWords (layoutTotalBits h) 1 w * w - (layoutTotalBits h - 1) := rfl
+  dsimp only [totalSpaceWords]
+  rw [show (pref.span ⟨26, by decide⟩).off = _ from ho26, hl26, Nat.add_assoc,
+    Nat.add_sub_of_le hpw, ← Nat.add_mul, ← Nat.add_assoc base, ← Nat.add_assoc base]
+
+/-- Projecting `ofMemStore w fr mem` through `coreLayout h w base` is independent of any frontier
+`fr ≥ base + totalSpaceWords h w` (including `w = 0`, where both projections truncate to `0`). -/
+theorem coreLayout_get_eq_of_le (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {w base fr : ℕ} (hfr : base + totalSpaceWords h w ≤ fr) (mem : ℕ → ℕ) :
+    (coreLayout h w base).get (ofMemStore w fr mem) =
+      (coreLayout h w base).get (ofMemStore w (base + totalSpaceWords h w) mem) := by
+  funext r
+  rcases Nat.eq_zero_or_pos w with rfl | hw
+  · dsimp only [BitLayout.get, BitSpan.get, ofMemStore, Cslib.WordRAM.AddressSpace.toBits,
+      Cslib.WordRAM.AddressSpace.ofMem]
+    simp only [Nat.mul_zero, Nat.not_lt_zero, ↓reduceIte]
+  · let T := base + totalSpaceWords h w
+    let pref := BitLayout.ofPrefix () (base * w) (coreLens h w)
+    have hmono : ∀ m, r.toFin.val ≤ m → ∀ (hm : m < 27),
+        (pref.span r.toFin).off + (pref.span r.toFin).len ≤
+          (pref.span ⟨m, hm⟩).off + (pref.span ⟨m, hm⟩).len := by
+      intro m hle
+      induction m, hle using Nat.le_induction with
+      | base => exact fun _ => le_rfl
+      | succ m _ ih =>
+        intro hm
+        rw [show (pref.span ⟨m + 1, hm⟩).off = _ from
+          BitLayout.ofPrefix_off_succ () (base * w) (coreLens h w) hm]
+        exact (ih (Nat.lt_of_succ_lt hm)).trans (Nat.le_add_right _ _)
+    let p := (coreLayout h w base).span r
+    have hpend : p.off + p.len ≤ T * w :=
+      (hmono 26 (Nat.le_of_lt_succ r.toFin.isLt) (by decide)).trans_eq
+        (coreLayout_guard_end h hw)
+    have hTw : T * w ≤ fr * w := Nat.mul_le_mul_right w hfr
+    change (Cslib.WordRAM.AddressSpace.ofMem w fr mem).toBits.slice p.off p.len =
+      (Cslib.WordRAM.AddressSpace.ofMem w T mem).toBits.slice p.off p.len
+    simp only [Cslib.WordRAM.AddressSpace.slice, Cslib.WordRAM.AddressSpace.toBits,
+      Cslib.WordRAM.AddressSpace.ofMem]
+    refine congr (congrArg (Cslib.WordRAM.AddressSpace.mk 1) ?_) (funext fun i => ?_)
+    · rw [Nat.min_eq_left (Nat.le_sub_of_add_le ((Nat.add_comm _ _).trans_le (hpend.trans hTw))),
+        Nat.min_eq_left (Nat.le_sub_of_add_le ((Nat.add_comm _ _).trans_le hpend))]
+    · by_cases hi : i < p.len
+      · have h1 : p.off + i < T * w := (Nat.add_lt_add_left hi p.off).trans_le hpend
+        have h2 : p.off + i < fr * w := h1.trans_le hTw
+        have hd1 : (p.off + i) / w < T := (Nat.div_lt_iff_lt_mul hw).mpr h1
+        have hd2 : (p.off + i) / w < fr := hd1.trans_le hfr
+        simp only [hi, h1, h2, hd1, hd2, and_self, ↓reduceIte]
+      · simp only [hi, false_and, ↓reduceIte]
 
 /-- Partition check: for every `0 < w`, `coreLayout` places `scratch` at `base * w`, `clmul` at
 `(base + scratchWords P w) * w`, ends `guard` at `(base + totalSpaceWords h w) * w`, and covers
@@ -730,19 +870,8 @@ private example (h : ValidRegime U V n R p_min q_min p_max q_max) {w base : ℕ}
     rw [show (pref.span ⟨1, by decide⟩).off = _ from
       BitLayout.ofPrefix_off_succ () (base * w) (coreLens h w) (by decide : 0 + 1 < 27), h0]
     simp only [coreLens, P, ↓reduceIte, Nat.add_mul]
-  have hpw : layoutTotalBits h - 1 ≤ packedWords (layoutTotalBits h) 1 w * w := by
-    have hm := mul_le_w_mul_packedWords (layoutTotalBits h) 1 w hw
-    rw [Nat.mul_one, Nat.mul_comm w] at hm
-    exact (Nat.sub_le _ 1).trans hm
   have hend : (pref.span ⟨26, by decide⟩).off + (pref.span ⟨26, by decide⟩).len =
-      (base + totalSpaceWords h w) * w := by
-    have ho26 := coreLayout_off_eq h w base 26 (by decide) (by decide)
-    rw [show coreStreamCut h 26 = layoutTotalBits h - 1 from rfl] at ho26
-    have hl26 : (pref.span ⟨26, by decide⟩).len =
-        packedWords (layoutTotalBits h) 1 w * w - (layoutTotalBits h - 1) := rfl
-    dsimp only [totalSpaceWords]
-    rw [show (pref.span ⟨26, by decide⟩).off = _ from ho26, hl26, Nat.add_assoc,
-      Nat.add_sub_of_le hpw, ← Nat.add_mul, ← Nat.add_assoc base, ← Nat.add_assoc base]
+      (base + totalSpaceWords h w) * w := coreLayout_guard_end h hw
   refine ⟨h0, h1, hend, fun i ⟨hlo, hhi⟩ => ?_⟩
   have hcov : ∀ k (hk : k < 27),
       i < (pref.span ⟨k, hk⟩).off + (pref.span ⟨k, hk⟩).len →

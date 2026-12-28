@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Protocol
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
-import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Core
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Sampling.Internal
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwine
@@ -18,21 +17,23 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# Protocol Sampling Bridge for Fair-Coin (`sampleExp`) PVW08 OT
+# Protocol Sampling Bridge for Fair-Coin (`sampleNonzeroExp` / `sampleExp`) PVW08 OT
 
-Connects the fair-coin (`PrimeOrderGroupFamily.sampleExp`), state-sanitized protocol
-`pvwOTProtocol`, ciphertext sampler `pvwSampleEncPairSampled`, and fixed-CRS machine
-`pvwFixedCRSMachineSampled` — for a shifted-key variant of [PeikertVaikuntanathanWaters2008]
-(Sections 3–5; locator not verified) — to their exact-sampling counterparts `pvwOTProtocolIdeal`,
-`pvwSampleEncPair`, and `pvwFixedCRSMachine` (`pvwUnifExp`) in the static-corruption, pull-based,
+Connects the fair-coin (`PrimeOrderGroupFamily.sampleNonzeroExp` /
+`PrimeOrderGroupFamily.sampleExp`), state-sanitized protocol `pvwOTProtocol`, ciphertext sampler
+`pvwSampleEncPairSampled`, and fixed-CRS machine `pvwFixedCRSMachineSampled` for a shifted-key
+variant of [PeikertVaikuntanathanWaters2008] (Sections 3-5; locator not verified) to their
+exact-sampling counterparts `pvwOTProtocolIdeal`, `pvwSampleEncPairNonzero`, and
+`pvwFixedCRSMachine` (`pvwUnifNonzeroExp` / `pvwUnifExp`) in the static-corruption, pull-based,
 single-session local $\mathcal{F}_{\mathrm{crs}}$-hybrid UC port model (#8377 / #5293).
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.eval_exec_pvwOTProtocol_eq_fixedCRS`: fixed-CRS reduction for the
-  fair-coin (`sampleExp`) sanitized protocol `pvwOTProtocol` over any client program type `α`.
+  fair-coin (`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol` over any client
+  program type `α`.
 * `Cslib.Crypto.Protocols.UC.closeTo_pvwSampleEncPairSampled`: `4 / 2 ^ κ` closeness bridge
-  between `pvwSampleEncPairSampled` and `pvwSampleEncPair`.
+  between `pvwSampleEncPairSampled` and `pvwSampleEncPairNonzero`.
 * `Cslib.Crypto.Protocols.UC.closeTo_eval_run_pvwFixedCRSMachineSampled`: arbitrary-type
   `CloseTo` distance bound between `pvwFixedCRSMachineSampled` and `pvwFixedCRSMachine`.
 * `Cslib.Crypto.Protocols.UC.closeTo_eval_exec_pvwOTProtocol_ideal`: arbitrary-type `CloseTo`
@@ -220,9 +221,9 @@ private theorem fixedCRSS_step (d : ℕ → F.Desc) (q) (st : PVWState) (crs : C
 
 end FixedCRSHelpers
 
-/-- Running the fair-coin (`sampleExp`) sanitized protocol `pvwOTProtocol` with `dummyAdversary`
-is identically distributed to sampling `crs` from `pvwCRS` and running `pvwFixedCRSMachineSampled`
-on that fixed `crs`. -/
+/-- Running the fair-coin (`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol`
+with `dummyAdversary` is identically distributed to sampling `crs` from `pvwCRS` and running
+`pvwFixedCRSMachineSampled` on that fixed `crs`. -/
 theorem eval_exec_pvwOTProtocol_eq_fixedCRS {α : Type} (F : DecodablePrimeOrderGroupFamily)
     (d : ℕ → F.Desc) (κ : ℕ) (C : Finset (Fin 2)) (prog : ProbOracleComp PVWExecSpec α) :
     ((corruptRouter C (pvwOTProtocol F d κ C)).run prog).eval =
@@ -261,9 +262,10 @@ theorem eval_exec_pvwOTProtocol_eq_fixedCRS {α : Type} (F : DecodablePrimeOrder
 
 /-! ### Four-draw ciphertext sampler bridge -/
 
-/-- Switching `pvwSampleEncPairSampled` (`F.sampleExp`) with clamped ciphertexts to exact uniform
-`pvwSampleEncPair` (`pvwUnifExp`) incurs statistical distance at most `4 / 2 ^ κ`, preserving any
-`ε`-close continuation over `pvwClampSendMsg`-invariant ciphertexts. -/
+/-- Switching `pvwSampleEncPairSampled` (`F.sampleNonzeroExp` + `pvwEncryptPairNonzero`) with
+clamped ciphertexts to exact-unit `pvwSampleEncPairNonzero` (`pvwUnifNonzeroExp`) incurs
+statistical distance at most `4 / 2 ^ κ`, preserving any `ε`-close continuation over
+`pvwClampSendMsg`-invariant ciphertexts. -/
 -- game-spelling: exempt[ennreal-in-signature] (Probability.CloseTo uses ℝ≥0∞; moved verbatim)
 theorem closeTo_pvwSampleEncPairSampled {α : Type} (F : PrimeOrderGroupFamily) (desc : F.Desc)
     (κ : ℕ) {crs : CRSTriple}
@@ -274,37 +276,38 @@ theorem closeTo_pvwSampleEncPairSampled {α : Type} (F : PrimeOrderGroupFamily) 
     let pk : PVWRecvMsg := { a := F.encode desc ga, b := F.encode desc gb }
     CloseTo ((pvwSampleEncPairSampled F desc κ crs pk msgs).eval.bind
         fun ct => f (pvwClampSendMsg B ct))
-      ((pvwSampleEncPair F desc crs pk msgs).eval.bind g)
+      ((pvwSampleEncPairNonzero F desc crs pk msgs).eval.bind g)
       ((((4 : ℝ≥0) / 2 ^ κ : ℝ≥0) : ℝ≥0∞) + ε) := by
   rcases hcrs with ⟨a, y, z, rfl⟩
   let q := F.order desc
   let crs := crsOfExponents F desc a y z
   let pk : PVWRecvMsg := { a := F.encode desc ga, b := F.encode desc gb }
   let ctOf (a₀ a₁ a₂ a₃ : ZMod q) : PVWSendMsg :=
-    pvwEncryptPair F desc crs pk a₀.val a₁.val a₂.val a₃.val msgs
+    pvwEncryptPairNonzero F desc crs pk a₀.val a₁.val a₂.val a₃.val msgs
   dsimp only
-  simp only [pvwSampleEncPairSampled, pvwSampleEncPair, ProbComp.eval_bind, ProbComp.eval_pure,
-    bind_eval_pvwUnifExp, pmf_norm,
-    pvwClampSendMsg_encryptPair_encode F desc a y z ga gb _ _ _ _ msgs]
+  simp only [pvwSampleEncPairSampled, pvwSampleEncPairNonzero, ProbComp.eval_bind,
+    ProbComp.eval_pure, pmf_norm,
+    pvwClampSendMsg_encryptPairNonzero_encode F desc a y z ga gb _ _ _ _ msgs]
   have hmod (s₀ t₀ s₁ t₁ : ℕ) :
-      pvwEncryptPair F desc (crsOfExponents F desc a y z)
+      pvwEncryptPairNonzero F desc (crsOfExponents F desc a y z)
           { a := F.encode desc ga, b := F.encode desc gb } s₀ t₀ s₁ t₁ msgs =
-        ctOf (s₀ : ZMod q) (t₀ : ZMod q) (s₁ : ZMod q) (t₁ : ZMod q) :=
-    pvwEncryptPair_mod F desc (a • F.generator desc) (y • F.generator desc)
-      (z • F.generator desc) ga gb s₀ t₀ s₁ t₁ msgs
-  simp_rw [hmod, ZMod.natCast_zmod_val]
+        ctOf (s₀ : ZMod q) (t₀ : ZMod q) (s₁ : ZMod q) (t₁ : ZMod q) := by
+    simp only [ctOf, crs, pk, q, crsOfExponents, pvwEncryptPairNonzero, ZMod.val_natCast,
+      pvwEncryptBranchNonzero_mod F desc (a • F.generator desc) (y • F.generator desc)
+        (z • F.generator desc) ga gb]
+  simp_rw [hmod]
   rw [show (((4 : ℝ≥0) / 2 ^ κ : ℝ≥0) : ℝ≥0∞) + ε =
       (((2 : ℝ≥0) / 2 ^ κ : ℝ≥0) : ℝ≥0∞) + ((((2 : ℝ≥0) / 2 ^ κ : ℝ≥0) : ℝ≥0∞) + ε) by
     rw [← add_assoc, coe_div_two_pow_add]
     norm_num]
-  exact closeTo_sampleExp_bind2 F desc κ
-    (fun a₀ a₁ => (F.sampleExp κ desc).eval.bind fun s₁ =>
-      (F.sampleExp κ desc).eval.bind fun t₁ => f (ctOf a₀ a₁ (s₁ : ZMod q) (t₁ : ZMod q)))
-    (fun a₀ a₁ => (PMF.uniformOfFintype (ZMod q)).bind fun s₁ =>
-      (PMF.uniformOfFintype (ZMod q)).bind fun t₁ => g (ctOf a₀ a₁ s₁ t₁))
-    fun a₀ a₁ => closeTo_sampleExp_bind2 F desc κ (fun a₂ a₃ => f (ctOf a₀ a₁ a₂ a₃))
+  exact closeTo_sampleNonzeroExp_bind2 F desc κ
+    (fun a₀ a₁ => (F.sampleNonzeroExp κ desc).eval.bind fun s₁ =>
+      (F.sampleNonzeroExp κ desc).eval.bind fun t₁ => f (ctOf a₀ a₁ (s₁ : ZMod q) (t₁ : ZMod q)))
+    (fun a₀ a₁ => (pvwUnifNonzeroExp q).eval.bind fun s₁ =>
+      (pvwUnifNonzeroExp q).eval.bind fun t₁ => g (ctOf a₀ a₁ (s₁ : ZMod q) (t₁ : ZMod q)))
+    fun a₀ a₁ => closeTo_sampleNonzeroExp_bind2 F desc κ (fun a₂ a₃ => f (ctOf a₀ a₁ a₂ a₃))
       (fun a₂ a₃ => g (ctOf a₀ a₁ a₂ a₃)) fun a₂ a₃ =>
-        hfg _ (pvwClampSendMsg_encryptPair_encode F desc a y z ga gb _ _ _ _ msgs)
+        hfg _ (pvwClampSendMsg_encryptPairNonzero_encode F desc a y z ga gb _ _ _ _ msgs)
 
 /-! ### Canonical state invariant, draw budget, and one-pass `Machine.closeTo_eval_run` bridge -/
 
@@ -397,27 +400,18 @@ private theorem closeTo_det_step {C : Finset (Fin 2)} {κ : ℕ} {R β : Type} {
 
 private theorem exists_encode_of_deliverPK_ok {C : Finset (Fin 2)} {pk : PVWRecvMsg}
     {st : PVWState} (hst : PVWCanonInv F desc st)
-    (hok : (if (1 : Fin 2) ∈ C then F.isElem (desc, pk.a) && F.isElem (desc, pk.b)
+    (hok : (if (1 : Fin 2) ∈ C then pvwValidRecvMsg F desc pk
       else st.recvChoice.map (·.pk) == some pk) = true) :
     ∃ A B : F.Carrier desc, pk = { a := F.encode desc A, b := F.encode desc B } := by
   by_cases h1 : (1 : Fin 2) ∈ C
   · simp only [h1, ↓reduceIte] at hok
-    exact exists_encode_of_isElem_recvMsg F desc hok
+    exact exists_encode_of_validRecvMsg F desc hok
   · simp only [h1, ↓reduceIte, beq_iff_eq] at hok
     cases hrc : st.recvChoice with
     | none => simp only [hrc, Option.map_none, reduceCtorEq] at hok
     | some rc =>
       obtain ⟨_, A, B, hAB⟩ := hst.hrc rc hrc
       exact ⟨A, B, (Option.some.inj (by simpa [hrc] using hok)).symm.trans hAB⟩
-
-private theorem pvwSampleEncPairSampled_eval_bind {α : Type} (Fp : PrimeOrderGroupFamily)
-    (desc : Fp.Desc) (κ : ℕ) (crs : CRSTriple) (pk : PVWRecvMsg) (msgs : OTMessages Bool)
-    (f : PVWSendMsg → PMF α) :
-    ((Fp.sampleExp κ desc).eval.bind fun s₀ => (Fp.sampleExp κ desc).eval.bind fun t₀ =>
-      (Fp.sampleExp κ desc).eval.bind fun s₁ => (Fp.sampleExp κ desc).eval.bind fun t₁ =>
-        f (pvwEncryptPair Fp desc crs pk s₀ t₀ s₁ t₁ msgs)) =
-      (pvwSampleEncPairSampled Fp desc κ crs pk msgs).eval.bind f := by
-  simp only [pvwSampleEncPairSampled, ProbComp.eval_bind, ProbComp.eval_pure, pmf_norm]
 
 private theorem closeTo_fixedCRSS_inl {β : Type} (α y z : ZMod (F.order desc)) (κ : ℕ)
     (C : Finset (Fin 2)) (i : Fin 2) (x : OTInput Bool) (st : PVWState)
@@ -451,7 +445,7 @@ private theorem closeTo_fixedCRSS_inl {β : Type} (α y z : ZMod (F.order desc))
             { st with recvChoice := some ⟨b, r.val, pvwChoosePK Fp desc crs b r.val⟩ }
           have hi1 : (1 : Fin 2) ∉ C :=
             (show i = 1 by fin_cases i <;> [exact (hi0 rfl).elim; rfl]) ▸ hi
-          uc_norm [hcrs, bind_eval_pvwUnifExp]
+          uc_norm [hcrs]
           have hsan (r : ℕ) : sanitizePVWState (Fp.elemLenBound desc) (F.order desc)
               { st with recvChoice := some ⟨b, r % F.order desc,
                 pvwChoosePK Fp desc crs b (r % F.order desc)⟩ } =
@@ -460,8 +454,16 @@ private theorem closeTo_fixedCRSS_inl {β : Type} (α y z : ZMod (F.order desc))
               (pvwCanon_with_recvChoice hst α y z b (r : ZMod (F.order desc))).sanitize
           dsimp only [Fp, crs] at hsan
           simp_rw [hsan]
-          rw [← pvwSampleBudget_add_recvChoice hi1 hrc ⟨b, 0, { a := [], b := [] }⟩]
-          exact closeTo_sampleExp_bind Fp desc κ (fun r => k₁ (none, stR r))
+          have : Fact (F.order desc).Prime := ⟨F.prime_order desc⟩
+          have hR : ((pvwUnifNonzeroExp (F.order desc)).eval.bind fun r =>
+                k₂ (none, { st with recvChoice := some ⟨b, r, pvwChoosePK Fp desc crs b r⟩ })) =
+              (pvwUnifNonzeroExp (F.order desc)).eval.bind fun r =>
+                k₂ (none, stR (r : ZMod (F.order desc))) := by
+            rw [bind_eval_pvwUnifNonzeroExp, bind_eval_pvwUnifNonzeroExp]
+            refine congrArg _ (funext fun u => ?_)
+            simp only [stR, ZMod.natCast_zmod_val]
+          rw [hR, ← pvwSampleBudget_add_recvChoice hi1 hrc ⟨b, 0, { a := [], b := [] }⟩]
+          exact closeTo_sampleNonzeroExp_bind Fp desc κ (fun r => k₁ (none, stR r))
             (fun r => k₂ (none, stR r))
             fun r => hk none (stR r) (pvwCanon_with_recvChoice hst α y z b r)
         case some => exact closeTo_det_step hst hk
@@ -490,17 +492,14 @@ private theorem closeTo_fixedCRSS_net {β : Type} (α y z : ZMod (F.order desc))
     · cases hsm : st.senderMsgs <;> cases hct : st.senderCT
       case some.none msgs =>
         dsimp only
-        by_cases hok : (if (1 : Fin 2) ∈ C then F.isElem (desc, pk.a) && F.isElem (desc, pk.b)
+        by_cases hok : (if (1 : Fin 2) ∈ C then pvwValidRecvMsg F desc pk
             else st.recvChoice.map (·.pk) == some pk) = true
         · simp only [hok, ↓reduceIte]
           rw [← hsm]
           obtain ⟨A, B, rfl⟩ := exists_encode_of_deliverPK_ok hst hok
           uc_norm [hcrs, pvwClampRecvMsg_encode F.toPrimeOrderGroupFamily desc A B,
             sanitize_senderCT_canon hst]
-          rw [pvwSampleEncPairSampled_eval_bind (f := fun ct => k₁ (.inr (.inl .ack),
-                { st with senderCT := some (pvwClampSendMsg
-                  (F.toPrimeOrderGroupFamily.elemLenBound desc) ct) })),
-            ← pvwSampleBudget_add_senderCT h0 hct ⟨⟨[], []⟩, ⟨[], []⟩⟩]
+          rw [← pvwSampleBudget_add_senderCT h0 hct ⟨⟨[], []⟩, ⟨[], []⟩⟩]
           exact closeTo_pvwSampleEncPairSampled F.toPrimeOrderGroupFamily desc κ
             ⟨α, y, z, rfl⟩ A B msgs
             (ε := pvwSampleBudget C κ { st with senderCT := some ⟨⟨[], []⟩, ⟨[], []⟩⟩ })
@@ -517,11 +516,14 @@ private theorem closeTo_fixedCRSS_net {β : Type} (α y z : ZMod (F.order desc))
     · cases st.recvOut <;> cases hrc : st.recvChoice
       case none.some rc =>
         dsimp only
-        split_ifs
-        · rw [← hrc]
+        by_cases hok : (if (0 : Fin 2) ∈ C then pvwValidSendMsg F desc ct
+            else st.senderCT == some ct) = true
+        · simp only [hok, ↓reduceIte]
+          rw [← hrc]
           exact closeTo_det_step (st' := { st with recvOut := some (.delivered _) })
             ⟨hst.hct, hst.hrc⟩ hk
-        · exact closeTo_det_step hst hk
+        · simp only [hok, Bool.false_eq_true, ↓reduceIte]
+          exact closeTo_det_step hst hk
       all_goals exact closeTo_det_step hst hk
   | abort =>
     by_cases h1 : (1 : Fin 2) ∈ C <;> simp only [h1, ↓reduceIte]
@@ -532,9 +534,9 @@ private theorem closeTo_fixedCRSS_net {β : Type} (α y z : ZMod (F.order desc))
 
 end ProtocolCloseHelpers
 
-/-- On any canonical CRS `crsOfExponents`, `pvwFixedCRSMachineSampled` (`sampleExp` +
-sanitization) and `pvwFixedCRSMachine` (`pvwUnifExp`) are statistically close in `CloseTo` for any
-client program type `β`, with distance at most
+/-- On any canonical CRS `crsOfExponents`, `pvwFixedCRSMachineSampled` (`sampleNonzeroExp` +
+sanitization) and `pvwFixedCRSMachine` (`pvwUnifNonzeroExp`) are statistically close in `CloseTo`
+for any client program type `β`, with distance at most
 `((if (1 : Fin 2) ∈ C then 0 else 1) + (if (0 : Fin 2) ∈ C then 0 else 4)) / 2 ^ κ`
 (`5 / 2 ^ κ`, `1 / 2 ^ κ`, `4 / 2 ^ κ`, `0` on `∅`, `{0}`, `{1}`, `{0, 1}`). -/
 -- game-spelling: exempt[ennreal-in-signature] (Probability.CloseTo uses ℝ≥0∞; moved verbatim)
@@ -573,8 +575,8 @@ theorem closeTo_eval_run_pvwFixedCRSMachineSampled {β : Type}
         hcrs, hst.sanitize, PMF.pure_bind]
       exact hk' _ st hst
 
-/-- Switching the fair-coin (`sampleExp`) sanitized protocol `pvwOTProtocol` to
-`pvwOTProtocolIdeal` under `dummyAdversary` yields `CloseTo` distance at most
+/-- Switching the fair-coin (`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol`
+to `pvwOTProtocolIdeal` under `dummyAdversary` yields `CloseTo` distance at most
 `(2 + (if (1 : Fin 2) ∈ C then 0 else 1) + (if (0 : Fin 2) ∈ C then 0 else 4)) / 2 ^ κ`
 for any client program type `α`. -/
 -- game-spelling: exempt[ennreal-in-signature] (Probability.CloseTo uses ℝ≥0∞; moved verbatim)
@@ -602,8 +604,8 @@ theorem closeTo_eval_exec_pvwOTProtocol_ideal {α : Type} (F : DecodablePrimeOrd
       ((pvwFixedCRSMachine F (d κ) (crsOfExponents Fp (d κ) a b (a * b)) C).run prog).eval)
     fun a b => closeTo_eval_run_pvwFixedCRSMachineSampled F (d κ) a b (a * b) κ C prog
 
-/-- Switching the fair-coin (`sampleExp`) sanitized protocol `pvwOTProtocol` to
-`pvwOTProtocolIdeal` under `dummyAdversary` changes the output distribution by at most
+/-- Switching the fair-coin (`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol`
+to `pvwOTProtocolIdeal` under `dummyAdversary` changes the output distribution by at most
 `(2 + (if (1 : Fin 2) ∈ C then 0 else 1) + (if (0 : Fin 2) ∈ C then 0 else 4)) / 2 ^ κ`
 (`7 / 2 ^ κ`, `3 / 2 ^ κ`, `6 / 2 ^ κ`, `2 / 2 ^ κ` on `∅`, `{0}`, `{1}`, `{0, 1}`). -/
 theorem advantage_pvwOTProtocol_ideal_le (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)

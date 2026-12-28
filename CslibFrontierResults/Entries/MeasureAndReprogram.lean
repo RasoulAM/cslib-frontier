@@ -22,8 +22,11 @@ register_result "dfms2019-measure-and-reprogram" where
   topic := "cryptography"
   sources := [
     { paper := DFMS2019,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Lemma 1, Theorem 2 (with Footnote 13 clean (2q+1)^2 bound), Theorem 8, and \
+        Corollary 13",
+      locator := "arXiv:1902.07556v4 (27 July 2020, 21 pp.), Section 2.2 Lemma 1 (pp. 5-7), \
+        Section 2.3 Theorem 2 and Footnote 13 (p. 7), Section 3.3 Theorem 8 (pp. 9-10), and \
+        Section 3.4 Corollary 13 (p. 11)" }
   ]
   theorems := [
     dfms19_measure_and_reprogram
@@ -32,7 +35,13 @@ register_result "dfms2019-measure-and-reprogram" where
     dfms19_pointwise_le,
     dfms19_fiat_shamir_soundness
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against DFMS2019 \
+    (https://arxiv.org/pdf/1902.07556v4.pdf, arXiv:1902.07556v4, 27 July 2020, 21 pp., SHA-256 \
+    36e305e50d5f): verified dfms19_measure_and_reprogram, dfms19_pointwise_le, and \
+    dfms19_fiat_shamir_soundness against Section 2.2 Lemma 1 (pp. 5-7), Section 2.3 Theorem 2 and \
+    Footnote 13 (p. 7), Section 3.3 Theorem 8 (pp. 9-10), and Section 3.4 Corollary 13 (p. 11)."
   scope := "Proves the exact 2q+1 single-point reprogramming telescoping identity \
     (dfms19_telescope_runAt, dfms19_telescope), the pointwise (2q + 1)^2 Cauchy-Schwarz bound \
     (dfms19_pointwise_le), the expected real-QROM measure-and-reprogram bound over uniform \
@@ -43,5 +52,4 @@ register_result "dfms2019-measure-and-reprogram" where
     finite ι, V, W and nonempty finite α with a single final classical readout (outX, outZ) (no \
     intermediate measurements, parallel query rounds, or adaptive multi-round online witness \
     extraction); mrSimProb is an algebraic average over the 2q + 1 reprogramming branches rather \
-    than a packaged two-stage interactive quantum simulator. Internal theorem numbers and page \
-    locators in ePrint 2019/190 / LNCS 11693 are unverified pending firsthand PDF inspection."
+    than a packaged two-stage interactive quantum simulator."

@@ -93,24 +93,23 @@ register_result "tc0-fixed-modulus-subset-product" where
     { paper := ReifTate1992,
       theorem := "Section 5.1, Lemma 5.5 (fixed-modulus reduction and fixed-constant \
         subset-product specialization)",
-      locator := "Author PDF (https://users.cs.duke.edu/~reif/paper/tate/thresh.pdf, \
-        SHA-256 7790120e), §5.1 Lemma 5.5, pp. 8–9" }
+      locator := "Author PDF (https://srtate.github.io/old/papers/thresh.pdf, SHA-256 \
+        c032d1970de7), §5.1 Lemma 5.5, pp. 8-9" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Threshold.exists_modConst_circuit,
     Cslib.Circuits.Boolean.Threshold.exists_modSubsetProd_circuit
   ]
-  review := .recorded
-  reviewNote := "Prior independent agent source and statement audit by reviewer-t1-1c-shard7 on \
-    2026-12-11 at commit 6234d7e3c2 (not human review) checked modConstWireBound, \
-    modSubsetProdVal, modSubsetProdWireBound, exists_modConst_circuit, and \
-    exists_modSubsetProd_circuit against ReifTate1992 \
-    (https://users.cs.duke.edu/~reif/paper/tate/thresh.pdf, 13 pp., SHA-256 7790120e, §5.1 \
-    Lemma 5.5 pp. 8–9) with (hM : 1 ≤ M). Downgraded from .agentReviewed pending independent \
-    delta audit after dropping (hM : 1 ≤ M) (vacuous on Fin (Nat.size 0) when M = 0). Related \
-    technique and application references BeameCookHoover1986 (§8 Thm. 8.1 proof steps (e), \
-    (5)–(6)) and NaorReingold2004 (§4.3 Thm. 4.5) are cited in scope rather than sources \
-    because neither full theorem is proved here. SIAM 21(5) publisher PDF was not inspected."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ReifTate1992 \
+    author mirror (https://srtate.github.io/old/papers/thresh.pdf, 13 pp., SHA-256 c032d1970de7, \
+    Section 5.1 Lemma 5.5 pp. 8-9; original Duke URL \
+    https://users.cs.duke.edu/~reif/paper/tate/thresh.pdf from the prior 2026-12-11 check at \
+    commit 6234d7e3c2, SHA-256 7790120e, timed out in this pass). Verified delta after dropping \
+    (hM : 1 <= M): exists_modConst_circuit and exists_modSubsetProd_circuit remain sound, with M = \
+    0 vacuity on Fin (Nat.size 0) and nonuniform/coarse-polynomial/fixed-constant specialization \
+    accurately disclosed across title, source_theorem, and scope."
   scope := "Nonuniform unweighted threshold circuits over Threshold.signature with explicit \
     polynomial gate (Circuit.size) and wire (Circuit.totalFanIn) bounds for every modulus M \
     (vacuous when M = 0). exists_modConst_circuit computes P % M on B-bit inputs in fixed depth \

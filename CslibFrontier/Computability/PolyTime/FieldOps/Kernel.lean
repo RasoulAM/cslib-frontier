@@ -819,14 +819,6 @@ theorem dot (h : IsPolyTime ops encπ encα) {s : γ → π} {u v : γ → List 
 
 attribute [local fun_prop] dot
 
-private theorem decide_ne_norm_zero [DecidableEq α] (h : IsPolyTime ops encπ encα)
-    {s : γ → π} {a : γ → α} (hs : ComputableInPolyTime s encIn encπ)
-    (ha : ComputableInPolyTime a encIn encα) :
-    ComputableInPolyTime (fun x =>
-      !decide ((ops (s x)).norm (a x) = (ops (s x)).norm (ops (s x)).zero)) encIn encBool := by
-  have _ := decide_eq' (h.norm hs ha) (h.norm hs (h.zero hs))
-  polytime
-
 /-- Compositional polynomial-time certificate for `FieldOps.kernelStep`. -/
 @[fun_prop]
 theorem kernelStep [DecidableEq α] (h : IsPolyTime ops encπ encα) {s : γ → π}

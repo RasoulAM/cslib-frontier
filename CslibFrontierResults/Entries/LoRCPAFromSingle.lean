@@ -32,6 +32,14 @@ register_result "boneh-shoup-pke-lor-cpa-from-single" where
     Cslib.Crypto.Encryption.advantage_lorGameOn_eq,
     Cslib.Crypto.Encryption.advantage_lorGameOn_eq_uniform
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 11.3.2 Theorem 11.1, Attack Game 11.2, Def. 11.4 pp. \
+    439-440, Section 11.2 pp. 436-437): verified single-to-multi-query LoR-CPA lift, certified \
+    strict-PPT dyadic-cut hybrid reduction, exact-Q uniform identity, and disclosed \
+    LoRAdversaryOf.IsPPT conventions."
   scope := "For any public-key encryption algorithms (keyGen, encrypt) over message encoding \
     encMsg : Msg ↪ List Bool, polynomial-time challenge-pair admissibility predicate valid \
     (specialized to always-true in INDCPAOf.lorINDCPAOf and INDCPA.lorINDCPA, and to \

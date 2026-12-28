@@ -35,6 +35,11 @@ register_result "k-grammars-three-grammar-generates-anbncn" where
     Cslib.Language.not_isContextFree_anbncn
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    DassowPaunSalomaa1997 (DOI 10.1007/978-3-662-07675-0_3) is Springer paywalled and could not be \
+    retrieved for direct verification of Definition 2.10 and Example 2.12 (Section 2.3, pp. \
+    126-127). Lean statements and definitions in KGrammar.lean and ContextFreePumping.lean were \
+    inspected with no internal defect found."
   scope := "A k-grammar is a Mathlib ContextFreeGrammar whose derivation steps rewrite the \
     axiom by one production, or rewrite exactly k nonterminal occurrences in parallel, each by \
     some production (KRewrites). Proves that 1-grammars generate their context-free languages \

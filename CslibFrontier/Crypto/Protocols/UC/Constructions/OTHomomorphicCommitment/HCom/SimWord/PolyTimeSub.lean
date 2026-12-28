@@ -97,9 +97,9 @@ private theorem computable_simOTTables_stepInput_branch (t : Fin 3) :
         match t with
         | 0 =>
           let msgs := otBitsInputMsgs p.1.2
-          if p.1.1.2 = 0 && (p.2.msgs.lookup p.1.1.1.2).isNone then
-            (none, { p.2 with msgs :=
-              (p.1.1.1.2, listRow p.1.1.1.1 0 msgs.m₀, listRow p.1.1.1.1 0 msgs.m₁) :: p.2.msgs })
+          if p.1.1.2 = 0 && (p.2.msgs.lookup p.1.1.1.2).isNone &&
+              msgs.m₀.length == p.1.1.1.1 && msgs.m₁.length == p.1.1.1.1 then
+            (none, { p.2 with msgs := (p.1.1.1.2, msgs.m₀, msgs.m₁) :: p.2.msgs })
           else (none, p.2)
         | 1 =>
           if p.1.1.2 ≠ 0 && (p.2.choice.lookup p.1.1.1.2).isNone then
@@ -131,16 +131,22 @@ private theorem computable_simOTTables_stepInput :
     (tag := fun p => otBitsInputTag p.1.2) (by realize_ppt)
     computable_simOTTables_stepInput_branch).of_enc_eq fun ⟨⟨⟨⟨L, sid⟩, i⟩, x⟩, tbl⟩ => ?_
   refine congrArg (encProd fotFixedLenPartyPort.reply encSimOTTables) ?_
-  fin_cases i <;> cases x <;>
-    dsimp only [SimOTTables.stepInput, SimOTTables.toSub, OTState.receiverOutput, otBitsInputTag,
-      otBitsInputMsgs, otBitsInputChoice, otInputEquiv, Equiv.coe_fn_mk, Sum.elim_inl,
-      Sum.elim_inr, Option.isSome_some, Option.isSome_none, Option.getD_some]
-  · by_cases h : (tbl.msgs.lookup sid).isNone = true <;> simp [h]
-  · rfl
-  · rfl
-  · rfl
-  · by_cases h : (tbl.choice.lookup sid).isNone = true <;> simp [h]
-  · rfl
+  have h1ne : (1 : Fin 2) ≠ 0 := by decide
+  have h1dec : decide ((1 : Fin 2) ≠ 0) = true := rfl
+  rcases (show i = 0 ∨ i = 1 by fin_cases i <;> simp) with rfl | rfl
+  · cases x with
+    | send msgs =>
+      simp only [SimOTTables.stepInput, otBitsInputTag, otBitsInputMsgs, otInputEquiv,
+        Equiv.coe_fn_mk, Sum.elim_inl, id_eq, ↓reduceIte, decide_true, Bool.true_and]
+    | choose _ => rfl
+    | query => rfl
+  · cases x with
+    | send _ => rfl
+    | choose b =>
+      simp only [SimOTTables.stepInput, otBitsInputTag, otBitsInputChoice, otInputEquiv,
+        Equiv.coe_fn_mk, Sum.elim_inr, Option.isSome_some, Option.getD_some, h1ne, h1dec,
+        ↓reduceIte, Bool.true_and]
+    | query => rfl
 
 @[local fun_prop]
 private theorem computable_simOTTables_stepBackdoor :

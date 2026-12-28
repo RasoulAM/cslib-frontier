@@ -39,13 +39,15 @@ depend on the bound.
 
 * `Cslib.Layout.Trans.point`, `Cslib.Layout.Trans.rect`, `Cslib.Layout.Trans.comp`: the action
   of transformations and their composition.
-* `Cslib.Layout.Gds.denote`, `Cslib.Layout.Gds.flatten`.
+* `Cslib.Layout.Gds.denote`, `Cslib.Layout.Gds.flatten`, `Cslib.Layout.Gds.flattenFast`.
 
 ## Main results
 
 * `Cslib.Layout.Trans.mem_rect_iff`: the transformed rectangle is the image of the rectangle.
 * `Cslib.Layout.Trans.rect_comp`: transforming by a composition transforms twice.
 * `Cslib.Layout.Gds.denote_of_flatten`: flattening computes the denotation.
+* `Cslib.Layout.Gds.flatten_eq_flattenFast`: compiled flattening uses the hash-indexed
+  lazy-reachable implementation.
 
 ## Implementation notes
 
@@ -53,7 +55,11 @@ Only what `flatten` and `Cslib.Layout.Trans.shape` run is `@[expose]`: the recta
 `Cslib.Layout.Trans.rect` and the bottom-up table (`Cslib.Layout.Gds.Flat`,
 `Cslib.Layout.Gds.refsFlat`, `Cslib.Layout.Gds.flattenAll`), because clients evaluate them on
 concrete layouts with `decide +kernel` in other modules (the cell-netlist extraction checks a
-layout end to end this way), and the identity `Cslib.Layout.Trans.id`. The dihedral action `d4`
+layout end to end this way), and the identity `Cslib.Layout.Trans.id`. In compiled execution,
+`@[csimp]` (`Cslib.Layout.Gds.flatten_eq_flattenFast`) replaces `Cslib.Layout.Gds.flatten` with
+`Cslib.Layout.Gds.flattenFast`, which validates structure-name uniqueness and backward reference
+ordering in a single hash-map pass and computes flattened shape lists lazily (memoized in an
+array) only for structures reachable from `top`. The dihedral action `d4`
 of the proofs and the point maps are private. `Cslib.Layout.Trans.point`,
 `Cslib.Layout.Trans.comp`, `Cslib.Layout.Gds.findCell` and `Cslib.Layout.Gds.denote` are not
 exposed; they are used through their equations (`Cslib.Layout.Trans.point_mk`,
@@ -501,6 +507,209 @@ theorem denote_of_flatten {cells : List Cell} {top : List UInt8} {shapes : List 
       obtain ⟨hle, hden⟩ := hI e (List.mem_of_find?_eq_some he)
       rw [denote_trans, ← hname, hden fuel (by omega)]
     · cases h
+
+/-! ### Hash-indexed lazy-reachable compiled flattening -/
+
+/-- Index structure names of `cells` starting at position `i`, rejecting repeated structure names
+and forward or undefined structure references with the exact checks and error messages of
+`flattenAll`. -/
+private def indexCells (idx : Std.HashMap (List UInt8) Nat) (i : Nat) :
+    List Cell → Except String (Std.HashMap (List UInt8) Nat)
+  | [] => .ok idx
+  | c :: cs =>
+    if idx.contains c.name then .error "repeated structure name" else
+    if c.refs.all (idx.contains ·.name) then indexCells (idx.insert c.name i) (i + 1) cs
+    else .error "a reference to a structure not defined before it"
+
+/-- Append `sh.map t.shape` onto `acc` tail-recursively. -/
+private def pushTransShapes (t : Trans) (acc : Array LayerRect) (sh : List LayerRect) :
+    Array LayerRect :=
+  sh.foldl (fun acc s => acc.push (t.shape s)) acc
+
+/-- Evaluate `refs` left-to-right using `eval` for each referenced structure index in `idx`,
+accumulating transformed shapes into `acc` and threading `memo`. -/
+private def evalRefs
+    (eval : Nat → Array (Option (List LayerRect)) →
+      List LayerRect × Array (Option (List LayerRect)))
+    (idx : Std.HashMap (List UInt8) Nat) :
+    List Ref → Array LayerRect → Array (Option (List LayerRect)) →
+      Array LayerRect × Array (Option (List LayerRect))
+  | [], acc, memo => (acc, memo)
+  | r :: rs, acc, memo =>
+    match idx[r.name]? with
+    | none => evalRefs eval idx rs acc memo
+    | some j =>
+      let (rSh, memo) := eval j memo
+      evalRefs eval idx rs (pushTransShapes r.trans acc rSh) memo
+
+/-- Lazily compute and memoize the flattened shape list of cell `k` within `fuel` levels. -/
+private def evalCell (arr : Array Cell) (idx : Std.HashMap (List UInt8) Nat) :
+    Nat → Nat → Array (Option (List LayerRect)) →
+      List LayerRect × Array (Option (List LayerRect))
+  | 0, _, memo => ([], memo)
+  | fuel + 1, k, memo =>
+    match memo.getD k none with
+    | some sh => (sh, memo)
+    | none =>
+      if hk : k < arr.size then
+        let c := arr[k]
+        let (acc, memo) := evalRefs (evalCell arr idx fuel) idx c.refs c.shapes.toArray memo
+        let sh := acc.toList
+        (sh, memo.setIfInBounds k (some sh))
+      else ([], memo)
+
+/-- **Hash-indexed, lazy-reachable compiled flattening**: validates structure-name uniqueness and
+backward reference ordering across all structures in `cells` in a single hash-map pass, then
+lazily computes and memoizes flattened shape lists only for structures reachable from `top`. -/
+def flattenFast (cells : List Cell) (top : List UInt8) : Except String (List LayerRect) := do
+  let idx ← indexCells (Std.HashMap.emptyWithCapacity cells.length) 0 cells
+  match idx[top]? with
+  | none => throw "no structure with the top name"
+  | some topIdx =>
+    let arr := cells.toArray
+    pure (evalCell arr idx (topIdx + 1) topIdx (Array.replicate arr.size none)).1
+
+private theorem isSome_refsFlat {tbl : List Flat} {idx : Std.HashMap (List UInt8) Nat}
+    (hdom : ∀ name, (tbl.find? (·.name == name)).isSome = idx.contains name) :
+    ∀ refs : List Ref, (refsFlat tbl refs).isSome = refs.all (idx.contains ·.name)
+  | [] => rfl
+  | r :: rs => by
+    simp only [refsFlat, bind, Option.bind, List.all_cons, ← hdom r.name]
+    cases tbl.find? (·.name == r.name) <;> cases h : refsFlat tbl rs <;>
+      simp [← isSome_refsFlat hdom rs, h]
+
+private structure IdxInv (cells pre : List Cell) (tbl : List Flat)
+    (idx : Std.HashMap (List UInt8) Nat) : Prop where
+  dom : ∀ name, (tbl.find? (·.name == name)).isSome = idx.contains name
+  seen : ∀ d ∈ pre, idx.contains d.name = true
+  lookup : ∀ name k, idx[name]? = some k →
+    ∃ hk : k < cells.length, k < pre.length ∧ cells[k].name = name ∧
+      findCell cells name = some cells[k] ∧
+      ∀ r ∈ cells[k].refs, ∃ j < k, idx[r.name]? = some j
+
+private theorem indexCells_spec {cells : List Cell} :
+    ∀ (pre rest : List Cell) (tbl : List Flat) (idx : Std.HashMap (List UInt8) Nat),
+      pre ++ rest = cells → IdxInv cells pre tbl idx →
+      match indexCells idx pre.length rest with
+      | .error msg => flattenAll tbl rest = .error msg
+      | .ok idx' =>
+        ∃ tbl', flattenAll tbl rest = .ok tbl' ∧ IdxInv cells cells tbl' idx'
+  | pre, [], tbl, idx, hc, hI => ⟨tbl, rfl, (List.append_nil pre ▸ hc) ▸ hI⟩
+  | pre, c :: cs, tbl, idx, hc, hI => by
+    simp only [indexCells, flattenAll, List.isSome_find?.symm.trans (hI.dom c.name)]
+    cases hdup : idx.contains c.name with
+    | true => rfl
+    | false =>
+      have hrefs := isSome_refsFlat hI.dom c.refs
+      cases hr : refsFlat tbl c.refs with
+      | none => simp [← hrefs, hr]
+      | some x =>
+        simp only [← hrefs, hr, Option.isSome_some, ↓reduceIte, Bool.false_eq_true]
+        have hn : pre.length < cells.length := by grind
+        have hcn : cells[pre.length] = c := by grind
+        have hall : ∀ r ∈ c.refs, r.name ∈ idx := by simpa [hr] using hrefs.symm
+        rw [show pre.length + 1 = (pre ++ [c]).length by simp]
+        refine indexCells_spec (pre ++ [c]) cs _ _ (by simpa using hc)
+          ⟨fun name => by cases h : c.name == name <;> simp [h, hI.dom],
+           fun d hd => by grind [hI.seen],
+           fun name k hget => ?_⟩
+        by_cases hceq : c.name = name
+        · subst hceq
+          obtain rfl : k = pre.length := by grind
+          refine ⟨hn, by simp, by simp [hcn], ?_, fun r hr =>
+            ⟨idx[r.name]'(hall r (hcn ▸ hr)),
+              (hI.lookup r.name _ (Std.HashMap.getElem?_eq_some_getElem _)).2.1, by grind⟩⟩
+          rw [hcn, ← hc]
+          exact find_eq_of_not_mem fun d hd heq => by grind [hI.seen]
+        · obtain ⟨hk, hkn, hname, hfind, hrold⟩ := hI.lookup name k (by grind)
+          exact ⟨hk, by grind, hname, hfind, fun r hr =>
+            match hrold r hr with | ⟨j, hjk, hj⟩ => ⟨j, hjk, by grind⟩⟩
+
+private structure MemoInv (cells : List Cell) (memo : Array (Option (List LayerRect))) : Prop where
+  size_eq : memo.size = cells.length
+  entry : ∀ k (hk : k < cells.length) (sh : List LayerRect),
+    memo[k]'(size_eq ▸ hk) = some sh →
+    ∀ f, k < f → sh = denote cells f cells[k].name .id
+
+private theorem evalRefs_spec {cells : List Cell} {idx : Std.HashMap (List UInt8) Nat}
+    {eval : Nat → Array (Option (List LayerRect)) →
+      List LayerRect × Array (Option (List LayerRect))} {k : Nat}
+    (heval : ∀ j < k, ∀ {name : List UInt8}, idx[name]? = some j →
+      ∀ memo, MemoInv cells memo →
+      (∀ f, j < f → (eval j memo).1 = denote cells f name .id) ∧ MemoInv cells (eval j memo).2) :
+    ∀ (refs : List Ref), (∀ r ∈ refs, ∃ j < k, idx[r.name]? = some j) →
+      ∀ acc memo, MemoInv cells memo →
+        (∀ f, k ≤ f → (evalRefs eval idx refs acc memo).1.toList =
+          acc.toList ++ refs.flatMap fun r => denote cells f r.name (Trans.id.comp r.trans)) ∧
+        MemoInv cells (evalRefs eval idx refs acc memo).2
+  | [], _, _, memo, hmemo => ⟨fun _ _ => by simp [evalRefs], hmemo⟩
+  | r :: rs, hrefs, acc, memo, hmemo => by
+    obtain ⟨j, hjk, hj⟩ := hrefs r List.mem_cons_self
+    obtain ⟨hsh, hmemo₁⟩ := heval j hjk hj memo hmemo
+    obtain ⟨hacc, hmemo₂⟩ := evalRefs_spec heval rs (fun r' hr' => hrefs r' (.tail _ hr'))
+      (pushTransShapes r.trans acc (eval j memo).1) (eval j memo).2 hmemo₁
+    refine ⟨fun f hf => ?_, by simpa [evalRefs, hj] using hmemo₂⟩
+    rw [evalRefs, hj, hacc f hf, hsh f (by omega), List.flatMap_cons,
+      denote_trans cells f r.name (Trans.id.comp r.trans)]
+    simp [pushTransShapes, show (Trans.id.comp r.trans).shape = r.trans.shape from
+      funext fun s => by rw [Trans.shape_comp, Trans.shape_id]]
+
+private theorem evalCell_spec {cells : List Cell} {tbl : List Flat}
+    {idx : Std.HashMap (List UInt8) Nat} (hI : IdxInv cells cells tbl idx) :
+    ∀ (fuel k : Nat), k < fuel → ∀ {name : List UInt8}, idx[name]? = some k →
+      ∀ memo, MemoInv cells memo →
+      (∀ f, k < f → (evalCell cells.toArray idx fuel k memo).1 = denote cells f name .id) ∧
+        MemoInv cells (evalCell cells.toArray idx fuel k memo).2
+  | 0, _, hkf, _, _, _, _ => absurd hkf (Nat.not_lt_zero _)
+  | fuel + 1, k, hkf, name, hget, memo, hmemo => by
+    obtain ⟨hk, _, hname, hfind, hrefs_k⟩ := hI.lookup _ k hget
+    simp only [evalCell, Array.getD_eq_getD_getElem?,
+      Array.getElem?_eq_getElem (hmemo.size_eq ▸ hk), Option.getD_some]
+    cases hm : memo[k]'(hmemo.size_eq ▸ hk) with
+    | some sh => exact ⟨fun f hf => hname ▸ hmemo.entry k hk sh hm f hf, hmemo⟩
+    | none =>
+      simp only [show k < cells.toArray.size by simpa using hk, ↓reduceDIte,
+        List.getElem_toArray hk]
+      obtain ⟨hacc, hmemo₁⟩ := evalRefs_spec
+        (fun j hjk _ hj m hm' => evalCell_spec hI fuel j (by omega) hj m hm')
+        cells[k].refs hrefs_k cells[k].shapes.toArray memo hmemo
+      set r := evalRefs (evalCell cells.toArray idx fuel) idx cells[k].refs
+        cells[k].shapes.toArray memo
+      have hval : ∀ f, k < f → r.1.toList = denote cells f name .id
+        | 0, hf => absurd hf (Nat.not_lt_zero _)
+        | f' + 1, hf => by
+          simpa [denote_succ_of_some hfind, List.map_id'' Trans.shape_id] using hacc f' (by omega)
+      refine ⟨hval, ⟨by simp [hmemo₁.size_eq], fun i hi sh' hsh' f hf => by
+        rw [Array.getElem_setIfInBounds (hmemo₁.size_eq ▸ hi)] at hsh'
+        grind [hmemo₁.entry]⟩⟩
+
+/-- **Proved compiler replacement**: `Cslib.Layout.Gds.flattenFast` agrees identically with
+`Cslib.Layout.Gds.flatten` on every cell library and top structure name. -/
+@[csimp] theorem flatten_eq_flattenFast : @flatten = @flattenFast := by
+  funext cells top
+  have hspec := indexCells_spec (cells := cells) [] cells []
+    (Std.HashMap.emptyWithCapacity cells.length) rfl
+    ⟨fun _ => by simp [Std.HashMap.contains_emptyWithCapacity],
+      fun _ => by simp, fun _ _ h => by simp at h⟩
+  simp only [List.length_nil, flatten, flattenFast, bind, Except.bind, pure, Except.pure,
+    throw, throwThe, MonadExceptOf.throw] at hspec ⊢
+  cases hidx : indexCells (Std.HashMap.emptyWithCapacity cells.length) 0 cells with
+  | error msg => rw [show flattenAll [] cells = .error msg by simpa [hidx] using hspec]
+  | ok idx =>
+    obtain ⟨tbl, htbl, hI⟩ := by simpa [hidx] using hspec
+    simp only [htbl]
+    cases htop : idx[top]? <;> cases hf : tbl.find? (·.name == top)
+    · rfl
+    · exact absurd (hI.dom top) (by grind)
+    · exact absurd (hI.dom top) (by grind)
+    · rename_i topIdx e
+      have hflat : flatten cells top = .ok e.shapes := by
+        simp [flatten, bind, Except.bind, pure, Except.pure, htbl, hf]
+      have heval := (evalCell_spec hI (topIdx + 1) topIdx (Nat.lt_succ_self _) htop
+        (Array.replicate cells.toArray.size none) ⟨by simp, fun _ _ _ h => by simp at h⟩).1
+        cells.length (hI.lookup top topIdx htop).1
+      simpa [List.map_id'' Trans.shape_id] using
+        (heval.trans (denote_of_flatten hflat (Nat.le_refl _) .id)).symm
 
 /-! ### Examples -/
 

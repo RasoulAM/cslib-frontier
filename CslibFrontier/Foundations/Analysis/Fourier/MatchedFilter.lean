@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Foundations.Analysis.Fourier.NyquistCriterion
 public import Mathlib.Analysis.Fourier.LpSpace
 import CslibFrontier.Foundations.Analysis.Fourier.InverseIntegral
-import Mathlib.MeasureTheory.Function.Holder
+import CslibFrontier.Foundations.MeasureTheory.Function.L2Space
 
 /-!
 # Matched filters and orthonormal pulses
@@ -189,10 +189,8 @@ theorem memLp_matchedFilter (hS : MemLp S 2) (t : ℝ) : MemLp (matchedFilter S 
 
 private theorem integral_norm_sq_eq {G : ℝ → ℂ} (hG : MemLp G 2) :
     ∫ f, ‖G f‖ ^ 2 = ‖hG.toLp G‖ ^ 2 := by
-  rw [← inner_self_eq_norm_sq (𝕜 := ℂ), L2.inner_def, ← integral_re (L2.integrable_inner _ _)]
-  refine integral_congr_ae ?_
-  filter_upwards [hG.coeFn_toLp] with f h
-  rw [h, inner_self_eq_norm_sq]
+  rw [ForMathlib.MeasureTheory.L2.norm_sq_eq_integral]
+  exact integral_congr_ae (hG.coeFn_toLp.symm.fun_comp (‖·‖ ^ 2))
 
 private theorem fourierInv_eq_inner (hS : MemLp S 2) (hH : MemLp H 2) (t : ℝ) :
     𝓕⁻ (fun f => H f * S f) t =

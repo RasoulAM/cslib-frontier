@@ -29,6 +29,15 @@ register_result "statistical-difference-languages-subset-am" where
       locator := "JACM 2003, §3.3, pp. 212–213" }
   ]
   theorems := [Cslib.Complexity.reducibleToSD_subset_AM]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Sahai & Vadhan \
+    JACM 50(2) 2003 (https://web.cs.ucla.edu/~sahai/work/web/2003%20Publications/J.ACM2003.pdf, \
+    §3.3, pp. 212-213): ReducibleToSD subset AM faithfully formalizes the SD guessing protocol \
+    plus public-coin simulation as an honestly scoped intermediate step toward SZK subset AM \
+    (#3205). Pinned source: Sahai & Vadhan JACM 50(2) 2003 PDF \
+    (https://web.cs.ucla.edu/~sahai/work/web/2003%20Publications/J.ACM2003.pdf; 54 pp; SHA-256 \
+    bae22540efd7cb29)."
   scope := "For any encoding, a total language reducing to the Statistical Difference promise \
     with thresholds 2/3 and 1/3 has an AM protocol. The verifier uses the guessing game \
     followed by a private-coin to public-coin simulation. This is a step toward interactive \
@@ -44,6 +53,15 @@ register_result "statistical-difference-languages-subset-coam" where
       locator := "JACM 2003, §4.2, p. 220" }
   ]
   theorems := [Cslib.Complexity.reducibleToSD_subset_coAM]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Sahai & Vadhan \
+    JACM 50(2) 2003 (https://web.cs.ucla.edu/~sahai/work/web/2003%20Publications/J.ACM2003.pdf, \
+    §4.2, Corollary 4.5, p. 220): ReducibleToSD subset coAM faithfully formalizes the SD-reducible \
+    coAM step toward Corollary 4.5 (#3205) via polarization, affine-hash overlap tests, and set \
+    lower bound. Pinned source: Sahai & Vadhan JACM 50(2) 2003 PDF \
+    (https://web.cs.ucla.edu/~sahai/work/web/2003%20Publications/J.ACM2003.pdf; 54 pp; SHA-256 \
+    bae22540efd7cb29)."
   scope := "For any encoding, the complement of a total language reducing to the Statistical \
     Difference promise at thresholds 2/3 and 1/3 has an AM protocol. The formalization \
     uses polarization, weighted affine-hash overlap tests, and the Goldwasser–Sipser set lower \

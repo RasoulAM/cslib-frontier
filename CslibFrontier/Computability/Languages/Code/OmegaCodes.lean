@@ -572,6 +572,16 @@ def HasDecipheringDelay (K : Set (List α)) (d : ℕ) : Prop :=
     (∀ z ∈ w, z ∈ K) → u ++ v.flatten <+: u' ++ w.flatten → u = u'
 
 omit [Inhabited α] in
+/-- A deciphering delay `d` is also a deciphering delay for every `d' ≥ d`: the first `d` of the
+following codewords already decide. -/
+theorem HasDecipheringDelay.mono {K : Set (List α)} {d d' : ℕ} (h : HasDecipheringDelay K d)
+    (hd : d ≤ d') : HasDecipheringDelay K d' := by
+  intro u hu u' hu' v w hv hvK hwK hp
+  refine h u hu u' hu' (v.take d) w (by simp [hv, hd])
+    (fun z hz => hvK z (List.mem_of_mem_take hz)) hwK (List.IsPrefix.trans ?_ hp)
+  exact (List.prefix_append_right_inj u).mpr (List.take_prefix d v).flatten
+
+omit [Inhabited α] in
 /-- The languages with deciphering delay `0` are exactly the prefix codes. -/
 theorem hasDecipheringDelay_zero_iff {K : Set (List α)} :
     HasDecipheringDelay K 0 ↔ IsPrefixFree K := by

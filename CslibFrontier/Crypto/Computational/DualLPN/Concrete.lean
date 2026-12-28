@@ -21,6 +21,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -402,11 +403,8 @@ theorem advantage_appendBlocksDistinguisher_eq (C₁ C₂ : RegularCode)
           (appendBlocksDistinguisher C₂ adversary n))
         (distinguishingGame (BitString.uniformList (C₁.length n))
           (appendBlocksDistinguisher C₂ adversary n)) := by
-  have hL :
-      distinguishingGame (ProbComp.eval ((C₁.appendBlocks C₂).syndromeSample n)) (adversary n) =
-        distinguishingGame (ProbComp.eval (C₁.syndromeSample n))
-          (appendBlocksDistinguisher C₂ adversary n) := by
-    rw [distinguishingGame_eq_bind, distinguishingGame_eq_bind,
+  refine congrArg₂ Game.advantage ?_ ?_
+  · rw [distinguishingGame_eq_bind, distinguishingGame_eq_bind,
       eval_syndromeSample_appendBlocks C₁ C₂ hdepth hle]
     simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.monad_bind_eq_bind, PMF.bind_bind,
       PMF.pure_bind]
@@ -415,32 +413,14 @@ theorem advantage_appendBlocksDistinguisher_eq (C₁ C₂ : RegularCode)
       simpa only [RegularCode.syndromeSample, ProbComp.eval_bind, ProbComp.eval_pure,
         PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] using hw
     simp [appendBlocksDistinguisher, RegularCode.syndrome, BitString.length_listXor]
-  have hR :
-      distinguishingGame (BitString.uniformList ((C₁.appendBlocks C₂).length n)) (adversary n) =
-        distinguishingGame (BitString.uniformList (C₁.length n))
-          (appendBlocksDistinguisher C₂ adversary n) := by
-    rw [distinguishingGame_eq_bind, distinguishingGame_eq_bind]
-    change (BitString.uniformList (C₁.length n)).bind (fun w => ProbComp.eval (adversary n w)) =
-      (BitString.uniformList (C₁.length n)).bind fun w =>
-        ProbComp.eval (appendBlocksDistinguisher C₂ adversary n w)
-    calc
-      (BitString.uniformList (C₁.length n)).bind (fun w => ProbComp.eval (adversary n w)) =
-          (ProbComp.eval (C₂.syndromeSample n)).bind fun _ =>
-            (BitString.uniformList (C₁.length n)).bind
-              (fun w => ProbComp.eval (adversary n w)) :=
-          (PMF.bind_const _ _).symm
-      _ = (ProbComp.eval (C₂.syndromeSample n)).bind fun y₂ =>
-            ((BitString.uniformList (C₁.length n)).map
-              (fun w => BitString.listXor w.length [w, y₂])).bind
-                (fun w => ProbComp.eval (adversary n w)) := by
-          refine congrArg (ProbComp.eval (C₂.syndromeSample n)).bind (funext fun y₂ => ?_)
-          rw [BitString.uniformList_map_listXor_length]
-      _ = (BitString.uniformList (C₁.length n)).bind fun w =>
-            ProbComp.eval (appendBlocksDistinguisher C₂ adversary n w) := by
-          simp only [appendBlocksDistinguisher, ProbComp.eval_bind, PMF.bind_map,
-            Function.comp_def]
-          exact PMF.bind_comm _ _ _
-  rw [hL, hR]
+  · simp only [distinguishingGame_eq_bind, appendBlocksDistinguisher, RegularCode.appendBlocks,
+      rhl_inline]
+    rhl_swap right y₂ to_front
+    refine (PMF.bind_const (ProbComp.eval (C₂.syndromeSample n)) _).symm.trans <|
+      congrArg (PMF.bind _) (funext fun y₂ => ?_)
+    exact (congrArg (PMF.bind · fun w => ProbComp.eval (adversary n w))
+      (BitString.uniformList_map_listXor_length (C₁.length n) y₂).symm).trans
+      (PMF.bind_map _ _ _)
 
 /-- Adversary-independent finite-control lift for `appendBlocksDistinguisher`. -/
 theorem exists_withinDistinguisherControl_appendBlocks {C₂ : RegularCode}

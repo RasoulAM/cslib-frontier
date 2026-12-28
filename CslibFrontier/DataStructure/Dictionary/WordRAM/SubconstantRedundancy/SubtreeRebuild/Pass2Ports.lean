@@ -271,24 +271,14 @@ theorem pass2Relocate_storeTriple {U V n R p_min q_min p_max q_max w : ℕ}
         a.lvl0 a.rootU1 a.subRoot a.len a.freshValLow := by
     rw [hceq]
     rfl
-  have hfs := (fits_fullSpaceWords (w := w) h hU hV).2
-  have h42 : 42 ≤ fullSpaceWords h w := (forty_two_le_packOffset h w).trans (Nat.le_add_right _ _)
-  obtain ⟨-, -, -, hpost₀⟩ := Memory.framedTriple_iff.mp hft
-  have hfr0 : ((Memory.spec 0).clientState ⟨(s .core).mem, (s .core).frontier⟩
-      (pass2RelocateProg (Pass2RelocateInput.ofLayout (canonicalTreeLayout h w 0)
-        a.lvl0 a.rootU1 a.subRoot a.len a.freshValLow))).frontier ≤ (s .core).frontier := by
-    rw [← Cslib.WordRAM.Realization.clientState_width w]
-    exact hpost₀.frontier_eq.le
-  refine ⟨⟨by fits, hw, hwf.frontier_fits, by rwa [← hinp] at hpre, by rwa [← hinp] at hfr0⟩, ?_⟩
-  have hld := loadCfgSlice_triple (w := w) 31 2 s
-    ((by decide : 2 + 31 ≤ cfgWords).trans hcfg.1)
-    (fun i hi => (hcfg.2 (2 + i) (show 2 + i < 95 by omega)).le.trans_lt
-      (canonicalCfgWord_fits h hU hV (2 + i)))
-  have hof := Store.StoreTriple.of_framedTriple (σ := coreSig) CorePort.core rfl hw
-    (fun idx _ => hwf.mem_fits idx) hft (fun _ _ hp => hp.frontier_eq.le)
-  rw [← hinp] at hof
-  obtain ⟨hv, hcost, hms, hoth, hmod, hpost⟩ := Store.storeTriple_iff.mp hof
+  obtain ⟨hf95, hld⟩ := loadCfgSlice_of_cfgRep h hU hV 31 2 (by decide) hcfg
   have hst_eq := (canonical_streamBase_add_eq (w := w) (base := 0) h).trans (Nat.zero_add _)
+  obtain ⟨hfr0, -, hof⟩ := onPort_core_step (M := Set.Ico _ _) h hw hwf
+    (fun _ hm => hm.2.trans_eq hst_eq) hft (fun _ _ hp => hp.frontier_eq)
+  refine ⟨⟨(by decide : 32 ≤ cfgWords).trans_lt hf95, hw, hwf.frontier_fits,
+    by rwa [← hinp] at hpre, by rwa [← hinp] at hfr0⟩, ?_⟩
+  rw [← hinp] at hof
+  obtain ⟨hv, hcost, hms, hcfg', -, -, htail, hpost⟩ := Store.storeTriple_iff.mp hof
   let q : (Fin 31 → ℕ) → Store.Prog coreSig Unit :=
     fun c => Store.onPort (σ := coreSig) CorePort.core rfl (pass2RelocateProg (mkPass2Input c a))
   rw [show pass2Relocate a = loadCfgSlice 31 2 >>= q from rfl]
@@ -301,9 +291,7 @@ theorem pass2Relocate_storeTriple {U V n R p_min q_min p_max q_max w : ℕ}
       79 + 80 * 2 ^ ((canonicalSchedule h).idBits a.lvl0 / 4) + 886 * a.len by omega)
   rintro c s' ⟨hc, hs'⟩
   subst hc hs'
-  exact Store.storeTriple_iff.mpr ⟨hv, hcost, hms, hoth .cfg (by decide),
-    fun idx hlo hhi => hmod.mem_eq_of_not_mem hhi (fun hm =>
-      Nat.not_lt_of_ge hlo (hm.2.trans_eq hst_eq)), hpost⟩
+  exact Store.storeTriple_iff.mpr ⟨hv, hcost, hms, hcfg', htail, hpost⟩
 
 attribute [local irreducible] pass2Relocate
 

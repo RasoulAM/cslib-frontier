@@ -415,14 +415,14 @@ theorem exists_constantPower {u₁ : Fin c₁.inputs → ℝ} (hu₁ : c₁.Inpu
     (by
       rw [hports]
       exact Netlist.IsTrajectoryOn.isSolutionOn (check_instance h hc₁ hv) h₁)
-    (ClampCert.stored_eq_iff.1 hs₁)
+    (Netlist.stored_eq_iff.1 hs₁)
   simp only [hports] at hz
   have hvolt t : voltage c p q (z t) = potential (fun j => z t (Fin.castAdd _ j)) p -
       potential (fun j => z t (Fin.castAdd _ j)) q :=
     (congrArg (voltage c p q) (Fin.append_castAdd_natAdd (f := z t)).symm).trans
       (voltage_append hc₁ _ fun b => z t (Fin.natAdd _ b))
   exact ⟨l, _, _, hlc, ClampCert.isClampedTrajectoryOn_of_isSolutionOn (g := fun t _ => l t)
-    (check_instance h hc₁ hv) hz fun _ _ => rfl, ClampCert.stored_eq_iff.2
+    (check_instance h hc₁ hv) hz fun _ _ => rfl, Netlist.stored_eq_iff.2
       ((congrArg _ Fin.append_castAdd_natAdd).trans hz₀), fun t ht => hvolt t ▸ hl t ht⟩
 
 end Circuits

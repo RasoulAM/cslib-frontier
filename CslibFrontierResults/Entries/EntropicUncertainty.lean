@@ -35,6 +35,14 @@ register_result "bbm-entropic-uncertainty" where
     Cslib.ForMathlib.Analysis.Fourier.diffEntropy_add_fourier_schwartz_ge
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked on BBM1975: \
+    secondary source BialynickiBirulaRudnicki2010 arXiv:1001.4668v2 (SHA-256 391dbcd6, §1.4 Eq. \
+    (18) p. 8, §3.3 Eqs. (87)-(91) pp. 23-24, §3.3.1 p. 24) was retrieved and verified cleanly for \
+    the 1D inequality and Fourier-normalization shift to log(e/2), and all 6 Lean declarations \
+    show no internal defect. However, primary source BBM1975 (Commun. Math. Phys. 44, 1975, pp. \
+    129-132, cited for the n-dimensional Eq. (1) and Eqs. (2)-(4), (6)-(9)) could not be retrieved \
+    without bypassing paywalls or anti-bot gates. Not yet verified."
   scope := "For any finite-dimensional real inner product space V (arbitrary dimension \
     n = Module.finrank ℝ V, including EuclideanSpace ℝ (Fin n) and 1D ℝ) and any \
     L²-normalized wave function f ∈ L²(V) (‖f‖ = 1) whose Shannon entropy densities \

@@ -13,7 +13,11 @@ public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Isolation
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Choose
+import CslibFrontier.Foundations.Data.Nat.LogTwoRpow
+import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.PolyTime
+import Mathlib.Analysis.Complex.ExponentialBounds
+import Mathlib.Tactic.Linarith
 
 /-!
 # A polynomial-time restart test for OCT
@@ -25,6 +29,7 @@ the binary quotient back to unary is safe because the block has at most `k + 1` 
 ## Main results
 
 * `Cslib.Complexity.OCT.Isolation.grid_le_budget` relates the cubic grid to the isolation budget.
+* `Cslib.Complexity.OCT.Isolation.budget_le_exp_log_sq` gives a uniform bound for restarts.
 * `Cslib.Complexity.OCT.computableInPolyTime_restartTest` certifies the exact comparison.
 
 ## References
@@ -50,6 +55,48 @@ theorem Isolation.grid_le_budget {c k L : ℕ} (h : L ≤ c * (k + 1) ^ 3) :
   have hb := Isolation.bound_le (Isolation.width_spec h)
   unfold Isolation.budget
   omega
+
+open Real in
+/-- For a fixed cubic grid coefficient the isolation budget grows at most as the
+exponential of a constant times the squared logarithm of the parameter. -/
+theorem Isolation.budget_le_exp_log_sq (c : ℕ) :
+    ∃ A : ℝ, ∀ k : ℕ, (Isolation.budget c k : ℝ) ≤ exp (A * log ((k : ℝ) + 3) ^ 2) := by
+  let z := (Nat.clog 2 (c + 2) : ℝ) + 10
+  refine ⟨13 * z ^ 2 + 1, fun k => ?_⟩
+  let v := Isolation.width c k
+  let n := 13 * v * (v + 1)
+  let x := log ((k : ℝ) + 3)
+  have hx : 1 ≤ x := (le_log_iff_exp_le (by positivity)).mpr (by linarith [exp_one_lt_three])
+  have hv : v ≤ n := by
+    unfold n
+    nlinarith only [Nat.zero_le v]
+  have hall : Isolation.budget c k ≤ 2 ^ (n + 1) := by
+    have hw := Isolation.width_spec (c := c) (k := k) le_rfl
+    rw [Nat.add_comm _ 2] at hw
+    exact (Nat.add_le_add_right (hw.trans (Nat.pow_le_pow_right (by decide) hv)) (2 ^ n)).trans
+      (by rw [pow_succ, Nat.mul_two])
+  have hv' : (v : ℝ) + 1 ≤ z * x := by
+    have hh := le_mul_of_one_le_right (Nat.cast_nonneg (α := ℝ) (Nat.clog 2 (c + 2))) hx
+    have hclog : (Nat.clog 2 (k + 2) : ℝ) ≤ 3 * x := by
+      have h := Nat.clog_le_two_mul_logb (by decide : 1 < 2) (by omega : 2 ≤ k + 2)
+      rw [Real.logb] at h
+      push_cast at h
+      have hl : log ((k : ℝ) + 2) ≤ x := log_le_log (by positivity) (by linarith)
+      rw [← mul_div_assoc, le_div_iff₀ (log_pos (by norm_num))] at h
+      have h2 : 2 ≤ 3 * log 2 := by linarith only [Real.log_two_gt_d9]
+      linarith only [h, hl, mul_le_mul_of_nonneg_left h2
+        (Nat.cast_nonneg (α := ℝ) (Nat.clog 2 (k + 2)))]
+    unfold v Isolation.width z
+    cast_linarith only [hh, hclog, hx]
+  have hn : (↑(n + 1) : ℝ) ≤ (13 * z ^ 2 + 1) * x ^ 2 := by
+    have hsq := pow_le_pow_left₀ (by positivity) hv' 2
+    unfold n
+    cast_nlinarith only [hx, hsq, Nat.cast_nonneg (α := ℝ) v]
+  calc
+    _ ≤ (2 : ℝ) ^ (n + 1) := by exact_mod_cast hall
+    _ ≤ exp 1 ^ (n + 1) := pow_le_pow_left₀ (by norm_num) (by linarith only [exp_one_gt_d9]) _
+    _ = exp (↑(n + 1) : ℝ) := by rw [← exp_natCast_mul, mul_one]
+    _ ≤ _ := exp_le_exp.mpr hn
 
 open Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime
 

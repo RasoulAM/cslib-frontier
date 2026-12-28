@@ -25,6 +25,14 @@ register_result "unit-edit-distance-sequential" where
     Cslib.Algorithms.Lean.EditDistance.editDist_unit_triangle,
     Cslib.Algorithms.Lean.EditDistance.editDist_unit_eq_zero_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    WagnerFischer1974 J. ACM 21(1) Section 2 p. 169 and Section 3 Theorem 1 pp. 169-171 \
+    (https://computingbiology.github.io/docs/wagner1974.pdf, SHA-256 0df02c501fb92de7): all 6 \
+    criteria pass. isLeast_editDist_unit and the three unit metric laws in EditDistance/Unit.lean \
+    faithfully formalize the unit-cost Levenshtein specialization of Theorem 1 and the Section 2 \
+    metric remark."
   scope := "Unit-cost specialization to finite words over an alphabet with decidable equality. \
     Insertions, deletions and changes to a different letter cost one and can be performed \
     anywhere in each successive word. A free aligned match contributes zero steps."

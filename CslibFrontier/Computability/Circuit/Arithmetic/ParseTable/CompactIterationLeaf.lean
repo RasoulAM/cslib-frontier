@@ -62,6 +62,8 @@ materializes to the recipe of the leaf.
   only appends, at most `blocksMaxRegCount` registers.
 * `SelectedBlocks.compileLeafAt_bounded`: the appended instructions and the operation are bounded
   by `(M, L)`.
+* `SelectedBlocks.compileLeafAt_congr`: two selections of one iteration compile alike when both
+  have scalar banks and, without blocks, their input networks have the same widths.
 -/
 
 public section
@@ -464,6 +466,77 @@ theorem compileLeafAt_bounded {M L B_bits : ℕ} (hp : ∀ g ∈ prog, g.Bounded
           hL hM_prog hM_pr hM_p hM_cop (Nat.pos_of_mul_pos_right valid.resolution_mul_power_pos)
 
 end Leaf
+
+/-- Two selections of one block compile every block leaf at `u` alike when both have scalar banks
+at `u`. -/
+private theorem compileBlockLeaf_congr {k n : ℕ}
+    {L : Level n (2 ^ B.degrees.headD B.port) (B.inputLanes r (k + 1))}
+    {A : Level (B.nextBases n) (2 ^ B.degrees.headD B.port) (B.inputLanes r k)}
+    {block : BlockVertexHistory B.graph valid.portOrder valid.loopless B.slots B.degrees L A}
+    {input input' : L.Network K} {mid mid' : A.Network K}
+    {choice : B.BlockSelection valid block input mid}
+    {choice' : B.BlockSelection valid block input' mid'}
+    (shrinking : SelectedShrinks B.grid B.port (B.inputLanes r k) block.shrinking input
+      choice.middle choice.tape)
+    (shrinking' : SelectedShrinks B.grid B.port (B.inputLanes r k) block.shrinking input'
+      choice'.middle choice'.tape)
+    (old : RecordFamily (NumberedPosition n (B.inputLanes r (k + 1)))) (ord : AddrOrder old)
+    (u : NumberedPosition (B.nextBases n) (B.inputLanes r k))
+    (bank : (choice.prepared shrinking old).ScalarBank u scalar)
+    (bank' : (choice'.prepared shrinking' old).ScalarBank u scalar)
+    (qMap : B.HaloQuantity r (k + 1) n → ℕ) (q : List ℕ) (prog : List CompactReg) :
+    compileBlockLeaf e orders scalar shrinking old ord u qMap q prog =
+      compileBlockLeaf e orders scalar shrinking' old ord u qMap q prog := by
+  rcases q with _ | ⟨_ | _, q⟩
+  · rfl
+  · rfl
+  cases block with | mk middle shrink restored =>
+  cases restored
+  obtain ⟨bk⟩ := ScalarBank.nonempty_of_heq (eq_of_heq choice.output).symm
+    (BlockSelection.prepared_heq choice shrinking old) bank
+  obtain ⟨bk'⟩ := ScalarBank.nonempty_of_heq (eq_of_heq choice'.output).symm
+    (BlockSelection.prepared_heq choice' shrinking' old) bank'
+  exact SelectedShrinks.compileLeafAt_congr orders scalar shrinking shrinking' old ord _
+    (bk.lower ⟨_, Equiv.apply_symm_apply _ u⟩) (bk'.lower ⟨_, Equiv.apply_symm_apply _ u⟩) _ q
+    prog
+
+/-- **Two selections of one iteration compile every leaf alike**, on any networks and tapes, when
+both have scalar banks at `x` and, in an iteration without blocks, their input networks have the
+same widths. -/
+theorem compileLeafAt_congr {t n : ℕ}
+    {A : Level n (2 ^ B.degrees.headD B.port) (B.inputLanes r t)}
+    {F : Level (B.outputBases t n) (2 ^ B.degrees.headD B.port) r}
+    {history : VertexIteration B r t A F} {input input' : A.Network K}
+    {output output' : F.Network K} {tape tape' : B.IterationTape r t n}
+    (sel : SelectedBlocks valid r history input output tape)
+    (sel' : SelectedBlocks valid r history input' output' tape')
+    (hw : t = 0 → ∀ a, input.width a = input'.width a)
+    (old : RecordFamily (NumberedPosition n (B.inputLanes r t))) (ord : AddrOrder old)
+    (x : NumberedPosition (B.outputBases t n) r) (bank : (sel.prepared old).ScalarBank x scalar)
+    (bank' : (sel'.prepared old).ScalarBank x scalar) (qMap : B.HaloQuantity r t n → ℕ)
+    (p : List ℕ) (prog : List CompactReg) :
+    sel.compileLeafAt e orders scalar old ord x qMap p prog =
+      sel'.compileLeafAt e orders scalar old ord x qMap p prog := by
+  induction sel generalizing p with
+  | nil => cases sel' with | nil => simp only [compileLeafAt, hw rfl]
+  | @cons k n L A F block rest input mid output tape choice words shrinking later ih =>
+    cases sel' with | @cons _ _ _ _ _ _ _ _ mid' _ _ choice' words' shrinking' later' =>
+    rcases p with _ | ⟨_ | i, q⟩
+    · exact (compileLeafAt_cons_nil ..).trans (compileLeafAt_cons_nil ..).symm
+    · cases k with
+      | zero => rfl
+      | succ k =>
+        exact ih later' (fun h => absurd h k.succ_ne_zero) _ _ x bank.upper bank'.upper ..
+    · rw [compileLeafAt_cons_succ e orders scalar old ord x qMap prog bank.upper,
+        compileLeafAt_cons_succ e orders scalar old ord x qMap prog bank'.upper]
+      have hleaf (u : {z // rest.place z = x}) :
+          compileBlockLeaf e orders scalar shrinking old ord u.val qMap q prog =
+            compileBlockLeaf e orders scalar shrinking' old ord u.val qMap q prog :=
+        compileBlockLeaf_congr e orders scalar shrinking shrinking' old ord u.val (bank.lower u)
+          (bank'.lower u) qMap q prog
+      simp only [hleaf]
+      exact (bundle_match orders later later' _ _ x _ _).dite_owners_eq
+        (fun u => compileBlockLeaf e orders scalar shrinking' old ord u.val qMap q prog) _ i
 
 end NativeOwnerSchedule.SelectedBlocks
 

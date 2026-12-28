@@ -19,7 +19,7 @@ import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -531,11 +531,9 @@ private lemma runState_dyVrfSimOracle_true {α : Type} (P : PairingGroupFamily) 
         (dyVrfSimOracle P B d xGuess r powersWords)).run true)).bind k = PMF.pure false := by
   induction prog using ProbOracleComp.induction with
   | pure a =>
-    simp only [ProbOracleComp.runState_pure, StateT.run_pure, ProbComp.eval_pure, PMF.pure_bind,
-      hk]
+    simp only [rhl_inline, hk]
   | sample_bind m cont ih =>
-    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
-      StateT.run_lift, bind_assoc, pure_bind, ProbComp.eval_bind, PMF.bind_bind]
+    simp only [rhl_inline]
     simp_rw [ih]
     exact PMF.bind_const _ _
   | query_bind req cont ih =>
@@ -569,13 +567,10 @@ private lemma runGuard_adaptFunctionOracle_eq_runState_sim {α : Type} (P : Pair
   change _ = (ProbComp.eval (VRF.runGuard xStarD O (adaptFunctionOracle P d B prog))).bind _
   induction prog using ProbOracleComp.induction with
   | pure a =>
-    simp only [ProbOracleComp.runState_pure, StateT.run_pure, adaptFunctionOracle,
-      OracleComp.interpret_pure, VRF.runGuard, OptionT.run_pure, ProbComp.eval_pure,
-      PMF.pure_bind, Bool.false_eq_true, ↓reduceIte, Option.elim_some]
+    simp only [adaptFunctionOracle, OracleComp.interpret_pure, VRF.runGuard, OptionT.run_pure,
+      Bool.false_eq_true, ↓reduceIte, Option.elim_some, rhl_inline]
   | sample_bind m cont ih =>
-    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
-      StateT.run_lift, bind_assoc, pure_bind, adaptFunctionOracle_sample_bind,
-      VRF.runGuard_sample_unifFin_bind, ProbComp.eval_bind, PMF.bind_bind]
+    simp only [adaptFunctionOracle_sample_bind, VRF.runGuard_sample_unifFin_bind, rhl_inline]
     exact congrArg _ (funext ih)
   | query_bind req cont ih =>
     rcases req with ⟨⟨⟩, reqBits⟩
@@ -692,8 +687,7 @@ private lemma eval_dyWordSelectiveBody_eq (P : PairingGroupFamily) (B xStar : �
       ProbComp.eval_bind, ProbComp.eval_map, PMF.bind_map, Function.comp_def]
     refine PMF.bind_congr_on_support _ _ _ fun r hr => ?_
     have hrne := P.G₀.natCast_ne_zero_of_mem_sampleNonzeroExp x.secParam x.groupParameters hr
-    simp only [hrne, ↓reduceDIte, Units.val_mk0, dyWordSelectiveSimWithR, ProbComp.eval_bind,
-      ProbComp.eval_pure]
+    simp only [hrne, ↓reduceDIte, Units.val_mk0, dyWordSelectiveSimWithR, rhl_inline]
     obtain ⟨hpk, hy, horacle⟩ := sim_words_match_typed P (B := B) x (r := r) hBq hx
     rw [hpk, hy]
     exact runWithout_adaptFunctionOracle_eq_runState_sim P x.groupParameters hBq hx r _ _
@@ -873,8 +867,7 @@ private lemma isPPTOn_dyWordSelectiveSimWithR (P : PairingGroupFamily) {B : ℕ 
     (by realize_ppt)
   exact (hrun.map (f := fun p : Bool × Bool => if p.2 then false else p.1)
     (by realize_ppt)).congr fun c => by
-      simp only [dyWordSelectiveSimWithR, ProbComp.eval_map, ProbComp.eval_bind,
-        ProbComp.eval_pure, ← PMF.bind_pure_comp, Function.comp_def]
+      simp only [dyWordSelectiveSimWithR, rhl_inline, ← PMF.bind_pure_comp]
 
 /-- `dyWordSelectiveToQDBDHI P B xStar A` is uniform strict PPT whenever `B` is computable in
 polynomial time in unary, `xStar` is computable in polynomial time in binary, and `A` satisfies
@@ -922,8 +915,7 @@ private lemma isPPTOn_dyWordAdaptiveSimWithR (P : PairingGroupFamily) {B : ℕ �
     refine IsPPTOn.cond (by realize_ppt) (by realize_ppt) ?_
     exact (hphase2Run.map (f := fun p : Bool × Bool => if p.2 then false else p.1)
       (by realize_ppt)).congr fun p => by
-        simp only [ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure,
-          ← PMF.bind_pure_comp, Function.comp_def]
+        simp only [rhl_inline, ← PMF.bind_pure_comp]
   exact IsPPTOn.bind_with hphase1 hphase2
 
 /-- `dyWordAdaptiveToQDBDHI P B A` is uniform strict PPT whenever `B` is computable in polynomial
@@ -972,13 +964,10 @@ private lemma runState_dyVrfOracle_eq_runLogged {α : Type} (P : PairingGroupFam
   intro g₀' skW pkW skT
   induction prog using ProbOracleComp.induction generalizing qs qsD with
   | pure a =>
-    simp only [ProbOracleComp.runState_pure, StateT.run_pure, adaptFunctionOracle,
-      OracleComp.interpret_pure, VRF.runLogged, ProbComp.eval_pure, PMF.pure_bind]
+    simp only [adaptFunctionOracle, OracleComp.interpret_pure, VRF.runLogged, rhl_inline]
     exact hf a qs qsD hqs
   | sample_bind m cont ih =>
-    simp only [ProbOracleComp.runState_bind, ProbOracleComp.runState_sample, StateT.run_bind,
-      StateT.run_lift, bind_assoc, pure_bind, adaptFunctionOracle_sample_bind,
-      VRF.runLogged, ProbComp.eval_bind, PMF.bind_bind]
+    simp only [adaptFunctionOracle_sample_bind, VRF.runLogged, rhl_inline]
     exact congrArg _ (funext fun i => ih i qs qsD hqs)
   | query_bind req cont ih =>
     rcases req with ⟨⟨⟩, reqBits⟩
@@ -1263,8 +1252,7 @@ private lemma dyWordAdaptive_step_match (P : PairingGroupFamily)
       runState_dyVrfOracle_eq_runLogged P d hBq r s hnobad _ qs₁ qs₁D hqs₁ _ _
         (fun _ _ _ hlog => by simp [hlog choice.xStar hlt])
   · simp only [hlt, decide_false, Bool.not_false, ↓reduceIte, ↓reduceDIte,
-      typedAdaptiveAdversary, VRF.runLogged, ProbOracleComp.runState_pure, StateT.run_pure,
-      ProbComp.eval_pure, PMF.pure_bind, Bool.false_and]
+      typedAdaptiveAdversary, VRF.runLogged, Bool.false_and, rhl_inline]
     cases isRandom <;> simp [PMF.bind_const]
 
 private lemma dyWordAdaptive_vs_typed_per_desc (P : PairingGroupFamily)
@@ -1289,11 +1277,9 @@ private lemma dyWordAdaptive_vs_typed_per_desc (P : PairingGroupFamily)
   simp only [ProbComp.eval_bind, ProbComp.eval_pure]
   rw [dyWordAdaptive_step_match P B isRandom A n d hpos hBq r s hnobad choice qs₁ qs₁D hqs₁]
   cases isRandom
-  · simp only [Bool.false_eq_true, ↓reduceIte, dyVRFOn, dyVRF, ProbComp.eval_bind,
-      ProbComp.eval_pure, PMF.pure_bind]
+  · simp only [Bool.false_eq_true, ↓reduceIte, dyVRFOn, dyVRF, rhl_inline]
     exact congrArg _ (funext fun ⟨b, _⟩ => pure_and_decide_congr b)
-  · simp only [↓reduceIte, dyVRFOn, dyVRF, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_uniform]
+  · simp only [↓reduceIte, dyVRFOn, dyVRF, ProbComp.eval_uniform, rhl_inline]
     exact congrArg _ (funext fun _ => congrArg _ (funext fun ⟨b, _⟩ => pure_and_decide_congr b))
 
 /-! ### Concrete single-parameter bounds and asymptotic `QDBDHI` headlines -/
@@ -1404,10 +1390,10 @@ private lemma qDbdhi_dyWordAdaptive_per_desc_true (P : PairingGroupFamily) {B de
     refine congrArg (fun g : Game => g true) ?_
     cases b <;> (
       simp only [qDbdhiWorld, Bool.false_eq_true, ↓reduceIte, qDbdhiRealGame, qDbdhiRandomGame,
-        dyWordAdaptiveToQDBDHI, hpos, hBq, and_self, ↓reduceDIte, ProbComp.eval_bind,
-        PMF.monad_bind_eq_bind, PMF.pure_bind]
-      pmf_swap
-      split_ifs <;> simp [PMF.bind_const])
+        dyWordAdaptiveToQDBDHI, hpos, hBq, and_self, ↓reduceDIte, rhl_inline]
+      rhl_swap left xGuess to_front
+      refine congrArg (PMF.bind _) (funext fun i => ?_)
+      split_ifs <;> simp only [rhl_inline, PMF.bind_const])
   · cases b <;>
       simp [qDbdhiWorld, hBq, qDbdhiRealGame, qDbdhiRandomGame, dyWordAdaptiveToQDBDHI]
 

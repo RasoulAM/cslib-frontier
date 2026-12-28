@@ -266,6 +266,19 @@ theorem norm_sum_traceAddChar_eval_dichotomy
       simp [traceAddChar],
       sum_const, card_univ, nsmul_eq_mul, norm_mul, Complex.norm_natCast, addChar_norm_one, mul_one]
 
+/-- The Carlitz–Uchiyama bound for a shifted trace character. In the arbitrary-character
+formulation of [Roth2006, Theorem 5.3], the Artin–Schreier condition must be imposed on
+`C a * f`, where the character is the trace character composed with multiplication by `a`.
+Every nontrivial additive character admits such a nonzero shift by
+`exists_mulShift_traceAddChar`. -/
+theorem norm_sum_mulShift_traceAddChar_eval_le
+    {p : ℕ} [Fact p.Prime] [Algebra (ZMod p) F] {a : F} (ha : a ≠ 0) (f : F[X])
+    (hf : ∀ (h : F[X]) (c : F), C a * f ≠ h ^ p - h + C c) :
+    ‖∑ x : F, ((traceAddChar p F).mulShift a) (f.eval x)‖ ≤
+      ((f.natDegree - 1 : ℕ) : ℝ) * Real.sqrt (Fintype.card F) := by
+  simpa only [AddChar.mulShift_apply, eval_mul, eval_C, natDegree_C_mul ha] using
+    (norm_sum_traceAddChar_eval_dichotomy F (p := p) (C a * f)).1 hf
+
 end CarlitzUchiyama
 
 /-! ### Noncanonical character sharpness witness and dual binary BCH weights -/
@@ -327,6 +340,79 @@ theorem exists_noncanonical_addChar_artinSchreier_counterexample :
     norm_num
   exact ⟨ψ, f, (AddChar.IsPrimitive.of_ne_one (traceAddChar_ne_one 2 F4)) (pow_ne_zero 2 hω0),
     hf_deg, hf_not_as, hsum_4⟩
+
+private theorem scaled_characteristic_two_quadratic_not_artinSchreier
+    {F : Type*} [Field F] [CharP F 2] {a : F} (ha : a ≠ 0) (ha1 : a ≠ 1)
+    (h : F[X]) (c : F) : C a * (X ^ 2 - X) ≠ h ^ 2 - h + C c := by
+  intro he
+  have hdeg : (C a * (X ^ 2 - X)).natDegree = 2 := by
+    rw [natDegree_C_mul ha]
+    compute_degree!
+  have hh : h.natDegree ≤ 1 := by
+    by_contra! hlarge
+    have hsub : (h ^ 2 - h).natDegree = h.natDegree * 2 := by
+      rw [natDegree_sub_eq_left_of_natDegree_lt]
+      · rw [natDegree_pow, Nat.mul_comm]
+      · rw [natDegree_pow]
+        omega
+    rw [he, natDegree_add_eq_left_of_natDegree_lt, hsub] at hdeg
+    · omega
+    · rw [natDegree_C, hsub]
+      omega
+  obtain ⟨b, d, rfl⟩ := exists_eq_X_add_C_of_natDegree_le_one hh
+  rw [add_pow_char, mul_pow, ← C_pow, ← C_pow] at he
+  have h1 := congrArg (fun p : F[X] => p.coeff 1) he
+  have h2 := congrArg (fun p : F[X] => p.coeff 2) he
+  simp only [coeff_C_mul, coeff_sub, coeff_add, coeff_X_pow, coeff_X, coeff_C,
+    Nat.reduceEqDiff, ite_false, ite_true, mul_zero, mul_one, add_zero, sub_zero, mul_neg_one,
+    zero_sub] at h1 h2
+  have hab : a = b := neg_injective h1
+  rw [← hab] at h2
+  have hz : a * (a - 1) = 0 := by linear_combination -h2
+  exact ha1 (sub_eq_zero.mp ((mul_eq_zero.mp hz).resolve_left ha))
+
+/-- Roth's Theorem 5.3 as printed can fail with its stated factor `r`, not just
+with the sharper degree-minus-one factor. Over GF(16), a quadratic excluded from
+the unscaled Artin–Schreier form has character sum 16, above `3 * √16 = 12`.
+The character's scaling makes the polynomial an Artin–Schreier difference. -/
+theorem exists_counterexample_roth_five_three :
+    ∃ (F : Type) (_ : Field F) (_ : Fintype F), Fintype.card F = 16 ∧
+      ∃ (ψ : AddChar F ℂ) (f : F[X]),
+        ψ ≠ 1 ∧ f.natDegree < 3 ∧
+        (∀ (h : F[X]) (c : F), f ≠ h ^ 2 - h + C c) ∧
+        3 * Real.sqrt (Fintype.card F) < ‖∑ x : F, ψ (f.eval x)‖ := by
+  classical
+  have : Fact (Nat.Prime 2) := ⟨Nat.prime_two⟩
+  let E := GaloisField 2 4
+  let instFin : Fintype E := Fintype.ofFinite E
+  have hcard : Fintype.card E = 16 := by
+    rw [← Nat.card_eq_fintype_card]
+    exact GaloisField.card 2 4 (by decide)
+  have hchar : CharP E 2 := (Algebra.charP_iff (ZMod 2) E 2).mp (ZMod.charP 2)
+  obtain ⟨a, _, hnot⟩ := exists_mem_notMem_of_card_lt_card (s := ({0, 1} : Finset E))
+    (t := univ) ((card_insert_le (0 : E) {1}).trans_lt (by simp [hcard]))
+  obtain ⟨ha, ha1⟩ : a ≠ 0 ∧ a ≠ 1 := by
+    simpa only [mem_insert, mem_singleton, not_or] using hnot
+  let ψ : AddChar E ℂ := (traceAddChar 2 E).mulShift a⁻¹
+  let f : E[X] := C a * (X ^ 2 - X)
+  have hsum :
+      ‖∑ x : E, ψ (f.eval x)‖ = (Fintype.card E : ℝ) := by
+    have h := (norm_sum_traceAddChar_eval_dichotomy E (p := 2) (X ^ 2 - X)).2
+      ⟨X, 0, by rw [C_0, add_zero]⟩
+    simpa only [ψ, AddChar.mulShift_apply, f, eval_mul, eval_C, ← mul_assoc,
+      inv_mul_cancel₀ ha, one_mul] using h
+  refine ⟨E, inferInstance, instFin, hcard, ψ, f,
+    (AddChar.IsPrimitive.of_ne_one (traceAddChar_ne_one 2 E)) (inv_ne_zero ha), ?_,
+    scaled_characteristic_two_quadratic_not_artinSchreier ha ha1, ?_⟩
+  · change (C a * (X ^ 2 - X)).natDegree < 3
+    rw [natDegree_C_mul ha, natDegree_sub_eq_left_of_natDegree_lt, natDegree_X_pow]
+    · decide
+    · rw [natDegree_X, natDegree_X_pow]
+      decide
+  · rw [hsum, hcard]
+    have hsqrt : Real.sqrt (16 : ℝ) = 4 := by
+      rw [show (16 : ℝ) = 4 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+    norm_num [hsqrt]
 
 /-- Odd-exponent polynomial `∑_{j < t} c_j X ^ (2j + 1)` defining a dual binary BCH codeword. -/
 @[expose] noncomputable def dualBchPoly {F : Type u} [Field F] {t : ℕ} (c : Fin t → F) : F[X] :=

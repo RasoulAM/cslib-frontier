@@ -13,7 +13,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.DDHOT
 public import CslibFrontier.Crypto.Protocols.MPC.GMW.OTBridge
 
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Plain-Model Fixed-Group DDH-OT Composition for GMW
@@ -381,16 +381,8 @@ private theorem eval_bind_triple_roundEnvToFixed (μ : PMF (G × G × G))
         | .inr c => if h : c.coalition = {1} then
             f c.query fun res => c.guess (fun s => res.1 ⟨s.val, h ▸ s.property⟩, res.2)
           else PMF.pure false := by
-  have hswap : μ.bind (fun t => ProbComp.eval
-        ((roundEnvToFixedDDHDistinguisher g q E) t.1 t.2.1 t.2.2)) =
-      (ProbComp.eval E).bind fun r => μ.bind fun t => ProbComp.eval (match r with
-        | .inl b => pure b
-        | .inr c => if h : c.coalition = {1} then (ddhOTReduction g q c.query
-            (fun res => c.guess (fun s => res.1 ⟨s.val, h ▸ s.property⟩, res.2))) t.1 t.2.1 t.2.2
-          else pure false) := by
-    simp only [roundEnvToFixedDDHDistinguisher, ProbComp.eval_bind]
-    pmf_swap
-  rw [hswap]
+  simp only [roundEnvToFixedDDHDistinguisher, ProbComp.eval_bind]
+  rhl_swap left a to_front
   refine congrArg (ProbComp.eval E).bind (funext fun r => ?_)
   cases r with
   | inl b => simp only [ProbComp.eval_pure, PMF.bind_const]
@@ -747,7 +739,7 @@ theorem semiHonestAdvantage_compose_ddhOT_eq_mul_ddhAdvantage {m : ℕ}
             μ.bind fun t => ProbComp.eval (dist j.val t.1 t.2.1 t.2.2) := by
       simp only [fixedDDHOTHybridDistinguisher, hR, ↓reduceDIte, ProbComp.eval_bind,
         ProbComp.eval_uniform, dist]
-      pmf_swap
+      rhl_swap left a to_front
     have hstep (j : ℕ) (_ : j < sc₁.oracleRounds) :
         (Game.succProbability (H j) : ℝ) - Game.succProbability (H (j + 1)) =
           1 * ((Game.succProbability (ProbComp.eval (ddhRandomExperiment q g (dist j))) : ℝ) -

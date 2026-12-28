@@ -64,6 +64,9 @@ residue lists and signed binary integer lists, reusing `ModuleLWE.entryResidues`
 
 ## Main results
 
+* `Cslib.Crypto.MLDSA.responseShortResidues_eq_true_iff`,
+  `Cslib.Crypto.MLDSA.inBallResidues_eq_true_iff`: exact canonical characterization of
+  `responseShortResidues` and `inBallResidues` against `ResponseShort` and `InBall`.
 * `Cslib.Crypto.MLDSA.isPPT_forgeryDistinguisher`: direct uniform strict-PPT certificate for
   `forgeryDistinguisher`.
 * `Cslib.Crypto.MLDSA.isPPT_selfTargetReduction`: direct uniform strict-PPT certificate for
@@ -323,13 +326,20 @@ def highBitsVecResidues (P : Params) (w : List (List ℕ)) : List (List ℤ) :=
 private def forgeryLowPartResidues (P : Params) (w : List (List ℕ)) : List (List ℕ) :=
   w.map (List.map fun r => ((-lowBitsResidue P.q P.γ₂ r) % (P.q : ℤ)).toNat)
 
-/-- Native response-shortness check `‖z‖_∞ < γ₁ - β` on residue lists. -/
+/-- Native response-shortness check `‖z‖_∞ < γ₁ - β` on canonical `P.ℓ × P.n` residue lists modulo
+`P.q`. Rejects malformed dimensions (`z.length ≠ P.ℓ` or any `poly.length ≠ P.n`) and non-canonical
+residues (`r ≥ P.q`). -/
 def responseShortResidues (P : Params) (z : List (List ℕ)) : Bool :=
-  z.all fun poly => poly.all fun r => decide (|valMinAbsResidue P.q r| < (P.γ₁ : ℤ) - P.β)
+  (z.length == P.ℓ) &&
+    z.all fun poly =>
+      (poly.length == P.n) &&
+        poly.all fun r => decide (r < P.q) && decide (|valMinAbsResidue P.q r| < (P.γ₁ : ℤ) - P.β)
 
-/-- Native challenge-ball check `c ∈ B_τ` on a residue list. -/
+/-- Native challenge-ball check `c ∈ B_τ` on a canonical length-`P.n` residue list modulo `P.q`.
+Rejects malformed degrees (`c.length ≠ P.n`) and non-canonical residues (`r ≥ P.q`). -/
 def inBallResidues (P : Params) (c : List ℕ) : Bool :=
-  (c.all fun r => decide (|valMinAbsResidue P.q r| ≤ 1)) &&
+  (c.length == P.n) &&
+    (c.all fun r => decide (r < P.q) && decide (|valMinAbsResidue P.q r| ≤ 1)) &&
     ((c.map fun r => if r == 0 then 0 else 1).sum == P.τ)
 
 private def forgeryDecoder : Decoder encForgeryWords :=
@@ -430,8 +440,9 @@ theorem responseShortResidues_eq {P : Params} [NeZero P.q]
   apply Bool.eq_iff_iff.mpr
   rw [decide_eq_true_eq]
   simp only [responseShortResidues, polyVecResidues, polyResidues, ResponseShort,
-    List.all_eq_true, List.mem_ofFn, forall_exists_index, forall_apply_eq_imp_iff,
-    decide_eq_true_eq, valMinAbsResidue_val]
+    Bool.and_eq_true, beq_iff_eq, List.length_ofFn, true_and, List.all_eq_true, List.mem_ofFn,
+    forall_exists_index, forall_apply_eq_imp_iff, decide_eq_true_eq, ZMod.val_lt,
+    valMinAbsResidue_val]
 
 /-- `inBallResidues` decides `InBall` on a residue list. -/
 theorem inBallResidues_eq {P : Params} [NeZero P.q] (c : Fin P.n → ZMod P.q) :
@@ -442,8 +453,93 @@ theorem inBallResidues_eq {P : Params} [NeZero P.q] (c : Fin P.n → ZMod P.q) :
     exact Finset.sum_congr rfl fun i _ => by by_cases h : c i = 0 <;> simp [h, ZMod.val_eq_zero]
   rw [Bool.eq_iff_iff, inBallResidues, hcnt, decide_eq_true_eq]
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, InBall, polyResidues,
-    List.all_eq_true, List.mem_ofFn, forall_exists_index, forall_apply_eq_imp_iff,
-    valMinAbsResidue_val]
+    List.length_ofFn, true_and, List.all_eq_true, List.mem_ofFn, forall_exists_index,
+    forall_apply_eq_imp_iff, ZMod.val_lt, valMinAbsResidue_val]
+
+private theorem eq_polyResidues_of_length_of_lt {n q : ℕ} {l : List ℕ}
+    (hlen : l.length = n) (hlt : ∀ r ∈ l, r < q) :
+    l = polyResidues (fun i : Fin n => (l.getD i.val 0 : ZMod q)) :=
+  List.ext_getElem (by simp only [polyResidues, List.length_ofFn, hlen]) fun i hi _ => by
+    simp only [polyResidues, List.getElem_ofFn, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem hi, Option.getD_some, ZMod.val_natCast,
+      Nat.mod_eq_of_lt (hlt l[i] (List.getElem_mem hi))]
+
+/-- `responseShortResidues` accepts a nested natural list `z` if and only if `z` is the canonical
+residue-list representation of a response `z' : Fin P.ℓ → Fin P.n → ZMod P.q` satisfying
+`ResponseShort P z'`. -/
+theorem responseShortResidues_eq_true_iff {P : Params} [NeZero P.q] {z : List (List ℕ)} :
+    responseShortResidues P z = true ↔
+      ∃ z' : Fin P.ℓ → Fin P.n → ZMod P.q, z = polyVecResidues z' ∧ ResponseShort P z' := by
+  constructor
+  · intro h
+    have h' := h
+    simp only [responseShortResidues, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+      decide_eq_true_eq] at h'
+    let z' : Fin P.ℓ → Fin P.n → ZMod P.q :=
+      fun i j => (((z.getD i.val []).getD j.val 0 : ℕ) : ZMod P.q)
+    have hz : z = polyVecResidues z' :=
+      List.ext_getElem (by simp only [polyVecResidues, List.length_ofFn, h'.1]) fun i hi _ => by
+        have hmem : z[i] ∈ z := List.getElem_mem hi
+        simpa only [polyVecResidues, List.getElem_ofFn, z', List.getD_eq_getElem?_getD,
+          List.getElem?_eq_getElem hi, Option.getD_some] using
+          eq_polyResidues_of_length_of_lt (h'.2 z[i] hmem).1
+            fun r hr => ((h'.2 z[i] hmem).2 r hr).1
+    rw [hz, responseShortResidues_eq, decide_eq_true_eq] at h
+    exact ⟨z', hz, h⟩
+  · rintro ⟨z', rfl, hz'⟩
+    rw [responseShortResidues_eq, decide_eq_true_eq]
+    exact hz'
+
+/-- `inBallResidues` accepts a natural list `c` if and only if `c` is the canonical residue list of
+a challenge `c' : Fin P.n → ZMod P.q` in `B_τ`. -/
+theorem inBallResidues_eq_true_iff {P : Params} [NeZero P.q] {c : List ℕ} :
+    inBallResidues P c = true ↔
+      ∃ c' : Fin P.n → ZMod P.q, c = polyResidues c' ∧ InBall P.τ c' := by
+  constructor
+  · intro h
+    have h' := h
+    simp only [inBallResidues, Bool.and_eq_true, beq_iff_eq, List.all_eq_true,
+      decide_eq_true_eq] at h'
+    have hc : c = polyResidues (fun i : Fin P.n => (c.getD i.val 0 : ZMod P.q)) :=
+      eq_polyResidues_of_length_of_lt h'.1.1 fun r hr => (h'.1.2 r hr).1
+    rw [hc, inBallResidues_eq, decide_eq_true_eq] at h
+    exact ⟨_, hc, h⟩
+  · rintro ⟨c', rfl, hc'⟩
+    rw [inBallResidues_eq, decide_eq_true_eq]
+    exact hc'
+
+-- Positive witness on ML-DSA-44 (`n = 256, q = 8380417, ℓ = 4, τ = 39, γ₁ - β = 130994`):
+-- canonical challenge with 20 `+1`s and 19 `-1`s (`q - 1`), and canonical response reaching the
+-- exact positive and negative norm boundary `±(γ₁ - β - 1) = ±130993`, both accepted and inverted
+-- to typed `InBall` and `ResponseShort` witnesses.
+private example :
+    let P := Params.mldsa44
+    let b := P.γ₁ - P.β - 1
+    let c := List.replicate 20 1 ++ List.replicate 19 (P.q - 1) ++ List.replicate 217 0
+    let z := List.replicate 4 (b :: (P.q - b) :: List.replicate 254 0)
+    (∃ c' : Fin P.n → ZMod P.q, c = polyResidues c' ∧ InBall P.τ c') ∧
+      (∃ z' : Fin P.ℓ → Fin P.n → ZMod P.q, z = polyVecResidues z' ∧ ResponseShort P z') := by
+  have : NeZero Params.mldsa44.q := ⟨by decide⟩
+  exact ⟨inBallResidues_eq_true_iff.mp (by decide +kernel),
+    responseShortResidues_eq_true_iff.mp (by decide +kernel)⟩
+
+-- Negative and boundary witnesses on ML-DSA-44 (`n = 256, q = 8380417, ℓ = 4, τ = 39`):
+-- rejects non-canonical multiples of `q` (`0 mod q` masquerading as weight `τ`), `q + 1`
+-- (`1 mod q` out of range), truncated (`39 < 256`) and overlong (`257 > 256`) challenge lists,
+-- empty (`0 < 4`) and overlong (`5 > 4`) response vectors, truncated response polynomials
+-- (`255 < 256`), non-canonical response residues (`r = q`), and exact norm threshold `γ₁ - β`.
+private example :
+    let P := Params.mldsa44
+    inBallResidues P (List.replicate 39 P.q ++ List.replicate 217 0) = false ∧
+    inBallResidues P ((P.q + 1) :: List.replicate 38 1 ++ List.replicate 217 0) = false ∧
+    inBallResidues P (List.replicate 39 1) = false ∧
+    inBallResidues P (List.replicate 39 1 ++ List.replicate 218 0) = false ∧
+    responseShortResidues P [] = false ∧
+    responseShortResidues P (List.replicate 5 (List.replicate 256 0)) = false ∧
+    responseShortResidues P (List.replicate 4 (List.replicate 255 0)) = false ∧
+    responseShortResidues P (List.replicate 4 (P.q :: List.replicate 255 0)) = false ∧
+    responseShortResidues P (List.replicate 4 ((P.γ₁ - P.β) :: List.replicate 255 0)) = false := by
+  decide +kernel
 
 /-- `ofForgeryWord` computes `SelfTargetCandidate.ofForgery` on encoded public keys and forgeries.
 -/
@@ -588,16 +684,21 @@ theorem computableInPolyTime_responseShortResidues {P : α → Params} {z : α �
     (hz : ComputableInPolyTime z input encPolyVecResidues) :
     ComputableInPolyTime (fun x => responseShortResidues (P x) (z x)) input encBool := by
   have hpf := fst encParams encNat
-  have htest : ComputableInPolyTime
+  have hr := snd encParams encNat
+  have hnorm : ComputableInPolyTime
       (fun p : Params × ℕ => decide (|valMinAbsResidue p.1.q p.2| < (p.1.γ₁ : ℤ) - p.1.β))
       (encProd encParams encNat) encBool :=
     (intBin_lt' (intBin_natCast.comp (intBin_natAbs.comp
-        (ComputableInPolyTime.valMinAbsResidue (encParams_q_polyTime hpf) (snd encParams encNat))))
+        (ComputableInPolyTime.valMinAbsResidue (encParams_q_polyTime hpf) hr)))
       (intBin_sub' (intBin_natCast.comp (encParams_γ₁_polyTime hpf))
         (intBin_natCast.comp (encParams_β_polyTime hpf)))).of_enc_eq fun _ =>
       congrArg encBool (by simp only [Function.comp_apply, Int.abs_eq_natAbs])
-  exact allWith (allWith htest (fst encParams (encList encNat)) (snd encParams (encList encNat)))
-    hP hz
+  have htest := bool_and' (binary_lt' hr (encParams_q_polyTime hpf)) hnorm
+  have hpL := fst encParams (encList encNat)
+  have hpoly := snd encParams (encList encNat)
+  have hrow := bool_and' ((length_list' hpoly).beq (encParams_n_polyTime hpL))
+    (allWith htest hpL hpoly)
+  exact bool_and' ((length_list' hz).beq (encParams_ℓ_polyTime hP)) (allWith hrow hP hz)
 
 /-- Native challenge-ball check on computed parameters and residue lists is polynomial-time. -/
 @[fun_prop]
@@ -606,16 +707,19 @@ theorem computableInPolyTime_inBallResidues {P : α → Params} {c : α → List
     (hc : ComputableInPolyTime c input (encList encNat)) :
     ComputableInPolyTime (fun x => inBallResidues (P x) (c x)) input encBool := by
   have hpf := fst encParams encNat
-  have hbound : ComputableInPolyTime
+  have hr := snd encParams encNat
+  have hnorm : ComputableInPolyTime
       (fun p : Params × ℕ => decide (|valMinAbsResidue p.1.q p.2| ≤ 1))
       (encProd encParams encNat) encBool :=
     (intBin_le' (intBin_natCast.comp (intBin_natAbs.comp
-        (ComputableInPolyTime.valMinAbsResidue (encParams_q_polyTime hpf) (snd encParams encNat))))
+        (ComputableInPolyTime.valMinAbsResidue (encParams_q_polyTime hpf) hr)))
       (const 1)).of_enc_eq fun _ =>
       congrArg encBool (by simp only [Function.comp_apply, Int.abs_eq_natAbs])
+  have hbound := bool_and' (binary_lt' hr (encParams_q_polyTime hpf)) hnorm
   have hwt := binary_sum.comp (mapWith
     (((snd encUnit encNat).beq (const 0)).ite' (const 0) (const 1)) (const ()) hc)
-  exact bool_and.comp ((allWith hbound hP hc).prod (hwt.beq (encParams_τ_polyTime hP)))
+  exact bool_and' (bool_and' ((length_list' hc).beq (encParams_n_polyTime hP))
+    (allWith hbound hP hc)) (hwt.beq (encParams_τ_polyTime hP))
 
 private theorem cpt_ofForgeryWord {P : α → Params} {pk f : α → List Bool}
     (hP : ComputableInPolyTime P input encParams)

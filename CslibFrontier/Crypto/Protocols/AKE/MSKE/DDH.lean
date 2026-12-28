@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Protocols.AKE.MSKE.Forge
 import CslibFrontier.Computability.Probabilistic.Oracle.BoundedProgress
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -89,7 +88,7 @@ enc_structure encMSKEDDHSimState : MSKEDDHSimState where
     pure (msg, { ds with st := (ds.st.setStageState st
       { ds.st.stageState st with aInit := true, aSent := msg }) })
   else do
-    let x ← F.sampleExp ctx.n ctx.d
+    let x ← F.sampleNonzeroExp ctx.n ctx.d
     let shX := F.smul (ctx.d, x, F.encode ctx.d (F.generator ctx.d))
     let payload := encMSKEAuthPayload ⟨mskeInitTag st, ctx.pkA, ctx.pkB,
       mskeBindInit ds.st st, shX, []⟩
@@ -99,15 +98,17 @@ enc_structure encMSKEDDHSimState : MSKEDDHSimState where
       { ds.st.stageState st with aInit := true, aEph := encNat x, aSent := msg }) })
 
 /-- Stage-parameterized responder handler for `mskeDDHHandler`. -/
-@[expose] noncomputable def mskeDDHRespond (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (st : Fin 2) (ctx : MSKEDDHSimCtx F) (req : List Bool) (ds : MSKEDDHSimState) :
+@[expose] noncomputable def mskeDDHRespond (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (st : Fin 2) (ctx : MSKEDDHSimCtx F.toPrimeOrderGroupFamily)
+    (req : List Bool) (ds : MSKEDDHSimState) :
     ProbComp (List Bool × MSKEDDHSimState) :=
   if mskeRespBlocked ds.st st then pure (encRespondReply ⟨[], false⟩, ds)
   else
     let w := decSignedShareMsg.decode req
     let payloadA := encMSKEAuthPayload ⟨mskeInitTag st, ctx.pkA, ctx.pkB,
       mskeBindRespA ds.st st, w.share, []⟩
-    if encSignedShareMsg w == req && S.verify ctx.pkA payloadA w.sig then
+    if encSignedShareMsg w == req && mskeValidShare F ctx.d w.share &&
+        S.verify ctx.pkA payloadA w.sig then
       if mskeForgeCondA ds.st st w.share then pure (encRespondReply ⟨[], false⟩, ds)
       else if ctx.stage == st then
         if ds.st.corruptA || ds.st.corruptB then pure ([], { ds with aborted := true })
@@ -121,7 +122,7 @@ enc_structure encMSKEDDHSimState : MSKEDDHSimState where
               bFin := true, bRecv := req, bSent := msg,
               bKey := ctx.wWord, bCorruptAtAccept := false }) })
       else do
-        let y ← F.sampleExp ctx.n ctx.d
+        let y ← F.toPrimeOrderGroupFamily.sampleNonzeroExp ctx.n ctx.d
         let shY := F.smul (ctx.d, y, F.encode ctx.d (F.generator ctx.d))
         let payloadB := encMSKEAuthPayload ⟨mskeRespTag st, ctx.pkA, ctx.pkB,
           mskeBindRespB ds.st st, w.share, shY⟩
@@ -135,8 +136,9 @@ enc_structure encMSKEDDHSimState : MSKEDDHSimState where
     else pure (encRespondReply ⟨[], false⟩, ds)
 
 /-- Stage-parameterized initiator-finish handler for `mskeDDHHandler`. -/
-@[expose] noncomputable def mskeDDHFinish (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (st : Fin 2) (ctx : MSKEDDHSimCtx F) (req : List Bool) (ds : MSKEDDHSimState) :
+@[expose] noncomputable def mskeDDHFinish (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (st : Fin 2) (ctx : MSKEDDHSimCtx F.toPrimeOrderGroupFamily)
+    (req : List Bool) (ds : MSKEDDHSimState) :
     ProbComp (List Bool × MSKEDDHSimState) :=
   if mskeFinBlocked ds.st st then pure (encBool false, ds)
   else
@@ -144,7 +146,10 @@ enc_structure encMSKEDDHSimState : MSKEDDHSimState where
     let w2 := decSignedShareMsg.decode req
     let payloadB := encMSKEAuthPayload ⟨mskeRespTag st, ctx.pkA, ctx.pkB,
       mskeBindFinB ds.st st, w1.share, w2.share⟩
-    if encSignedShareMsg w2 == req && S.verify ctx.pkB payloadB w2.sig then
+    if ((ctx.stage == st) ||
+          mskeValidEph F.toPrimeOrderGroupFamily ctx.d (ds.st.stageState st).aEph) &&
+        encSignedShareMsg w2 == req && mskeValidShare F ctx.d w2.share &&
+        S.verify ctx.pkB payloadB w2.sig then
       if mskeForgeCondB ds.st st w1.share w2.share then pure (encBool false, ds)
       else
         let key := if ctx.stage == st then ctx.wWord
@@ -161,23 +166,26 @@ enc_structure encMSKEDDHSimState : MSKEDDHSimState where
     ProbComp (List Bool × MSKEDDHSimState) :=
   if q.1 == .revealStage then
     let sq := decMSKEStageQuery.decode q.2
-    if (ds.st.stageState sq.stage).finOf sq.role then
+    if encMSKEStageQuery sq == q.2 && (ds.st.stageState sq.stage).finOf sq.role then
       if ctx.stage == sq.stage then pure ([], { ds with aborted := true })
       else pure ((ds.st.stageState sq.stage).keyOf sq.role,
         { ds with st :=
           ds.st.setStageState sq.stage ((ds.st.stageState sq.stage).markRevealed sq.role) })
     else pure ([], ds)
   else if q.1 == .corrupt then
-    if decRole.decode q.2 == .left then
-      pure (ctx.skA, { ds with st := { ds.st with corruptA := true } })
-    else
-      pure (ctx.skB, { ds with st := { ds.st with corruptB := true } })
+    let r := decRole.decode q.2
+    if encRole r == q.2 then
+      if r == .left then
+        pure (ctx.skA, { ds with st := { ds.st with corruptA := true } })
+      else
+        pure (ctx.skB, { ds with st := { ds.st with corruptB := true } })
+    else pure ([], ds)
   else
     if ds.st.tested then pure ([], ds)
     else
       let sq := decMSKEStageQuery.decode q.2
       let ss := ds.st.stageState sq.stage
-      if ss.finOf sq.role then
+      if encMSKEStageQuery sq == q.2 && ss.finOf sq.role then
         let corruptAtAcc := if sq.role == .left then ss.aCorruptAtAccept else ss.bCorruptAtAccept
         if sq.stage != ctx.stage || corruptAtAcc then pure ([], { ds with aborted := true })
         else pure (encSilentOption encBits (some ctx.wWord),
@@ -188,18 +196,19 @@ enc_structure encMSKEDDHSimState : MSKEDDHSimState where
 /-- Probabilistic polynomial-time oracle handler for `mskeToDDH`: embeds `(u, v, w)` into
 `ctx.stage`, executes the other stage and all `corrupt` queries honestly with real keys, and aborts
 only on events that falsify `mskeFreshBool` for `ctx.stage` or constitute a signature forgery. -/
-@[expose] noncomputable def mskeDDHHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (ctx : MSKEDDHSimCtx F) (q : MSKEOp × List Bool) (ds : MSKEDDHSimState) :
+@[expose] noncomputable def mskeDDHHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (ctx : MSKEDDHSimCtx F.toPrimeOrderGroupFamily)
+    (q : MSKEOp × List Bool) (ds : MSKEDDHSimState) :
     ProbComp (List Bool × MSKEDDHSimState) :=
   if ds.aborted then pure ([], ds)
   else if q.1 == .getParams then pure (encAKEPublic F.Desc F.encDesc ⟨ctx.d, ctx.pkA, ctx.pkB⟩, ds)
-  else if q.1 == .sendStage0Init then mskeDDHInit F S 0 ctx ds
+  else if q.1 == .sendStage0Init then mskeDDHInit F.toPrimeOrderGroupFamily S 0 ctx ds
   else if q.1 == .sendStage0Respond then mskeDDHRespond F S 0 ctx q.2 ds
   else if q.1 == .sendStage0Finish then mskeDDHFinish F S 0 ctx q.2 ds
-  else if q.1 == .sendStage1Init then mskeDDHInit F S 1 ctx ds
+  else if q.1 == .sendStage1Init then mskeDDHInit F.toPrimeOrderGroupFamily S 1 ctx ds
   else if q.1 == .sendStage1Respond then mskeDDHRespond F S 1 ctx q.2 ds
   else if q.1 == .sendStage1Finish then mskeDDHFinish F S 1 ctx q.2 ds
-  else mskeDDHOracleHandler F ctx q ds
+  else mskeDDHOracleHandler F.toPrimeOrderGroupFamily ctx q ds
 
 /-! ### Uniform strict PPT certificate (`isPPTOn_mskeDDHRun`) -/
 
@@ -208,16 +217,19 @@ private theorem length_encMSKEDDHSimState_eq (ds : MSKEDDHSimState) :
   have hb : ∀ b : Bool, (encBool b).length = 1 := fun b => by cases b <;> rfl
   simp only [encMSKEDDHSimState_apply, length_encProd, hb]
 
-attribute [local fun_prop] PrimeOrderGroupFamily.isPPTOn_sampleExp
+attribute [local fun_prop] PrimeOrderGroupFamily.isPPTOn_sampleNonzeroExp
 
-private theorem isPPTOn_mskeDDHStageOps (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (st : Fin 2) :
-    IsPPTOn (encProd (encMSKEDDHSimCtx F) encMSKEDDHSimState)
-      (encProd encBits encMSKEDDHSimState) (fun ⟨ctx, ds⟩ => mskeDDHInit F S st ctx ds) ∧
-    IsPPTOn (encProd (encMSKEDDHSimCtx F) (encProd encBits encMSKEDDHSimState))
+private theorem isPPTOn_mskeDDHStageOps (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (st : Fin 2) :
+    IsPPTOn (encProd (encMSKEDDHSimCtx F.toPrimeOrderGroupFamily) encMSKEDDHSimState)
+      (encProd encBits encMSKEDDHSimState)
+      (fun ⟨ctx, ds⟩ => mskeDDHInit F.toPrimeOrderGroupFamily S st ctx ds) ∧
+    IsPPTOn (encProd (encMSKEDDHSimCtx F.toPrimeOrderGroupFamily)
+      (encProd encBits encMSKEDDHSimState))
       (encProd encBits encMSKEDDHSimState)
       (fun ⟨ctx, req, ds⟩ => mskeDDHRespond F S st ctx req ds) ∧
-    IsPPTOn (encProd (encMSKEDDHSimCtx F) (encProd encBits encMSKEDDHSimState))
+    IsPPTOn (encProd (encMSKEDDHSimCtx F.toPrimeOrderGroupFamily)
+      (encProd encBits encMSKEDDHSimState))
       (encProd encBits encMSKEDDHSimState)
       (fun ⟨ctx, req, ds⟩ => mskeDDHFinish F S st ctx req ds) := by
   have _ : ComputableInPolyTime encSignedShareMsg encSignedShareMsg encBits :=
@@ -234,12 +246,16 @@ private theorem isPPTOn_mskeDDHStageOps (F : PrimeOrderGroupFamily) (S : WordSig
       realize_ppt [mskeDDHFinish, mskeFinBlocked, mskeRespTag, mskeBindFinB, mskeForgeCondB,
         MSKEState.stageState, MSKEState.setStageState]
 
-private theorem isPPTOn_mskeDDHHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme) :
-    IsPPTOn (encHandlerCall (encMSKEDDHSimCtx F) (encFinEnum MSKEOp) encMSKEDDHSimState)
+private theorem isPPTOn_mskeDDHHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) :
+    IsPPTOn (encHandlerCall (encMSKEDDHSimCtx F.toPrimeOrderGroupFamily) (encFinEnum MSKEOp)
+      encMSKEDDHSimState)
       (encProd encBits encMSKEDDHSimState)
       (fun ⟨ctx, q, ds⟩ => mskeDDHHandler F S ctx q ds) := by
   obtain ⟨_, _, _⟩ := isPPTOn_mskeDDHStageOps F S 0
   obtain ⟨_, _, _⟩ := isPPTOn_mskeDDHStageOps F S 1
+  have _ := decMSKEStageQuery.computableInPolyTime.encoding_comp
+  have _ := decRole.computableInPolyTime.encoding_comp
   realize_ppt [mskeDDHHandler, mskeDDHOracleHandler]
 
 private theorem mskeDDHInit_progress {F : PrimeOrderGroupFamily} {S : WordSignatureScheme}
@@ -264,8 +280,9 @@ private theorem mskeDDHInit_progress {F : PrimeOrderGroupFamily} {S : WordSignat
        refine Or.inr (Nat.add_lt_add_right (mskeStateProgress_lt_setStageState ds.st st ?_) _)
        exact Or.inl ⟨ha, rfl, rfl, rfl⟩)
 
-private theorem mskeDDHRespond_progress {F : PrimeOrderGroupFamily} {S : WordSignatureScheme}
-    (st : Fin 2) (ctx : MSKEDDHSimCtx F) (req : List Bool) (ds : MSKEDDHSimState)
+private theorem mskeDDHRespond_progress {F : DecodablePrimeOrderGroupFamily}
+    {S : WordSignatureScheme} (st : Fin 2) (ctx : MSKEDDHSimCtx F.toPrimeOrderGroupFamily)
+    (req : List Bool) (ds : MSKEDDHSimState)
     (hnab : ds.aborted = false) (res : List Bool × MSKEDDHSimState)
     (hres : res ∈ (ProbComp.eval (mskeDDHRespond F S st ctx req ds)).support) :
     (mskeStateProgress ds.st + ds.aborted.toNat ≤
@@ -294,9 +311,9 @@ private theorem mskeDDHRespond_progress {F : PrimeOrderGroupFamily} {S : WordSig
   · supp_cases hres
     exact Or.inl ⟨le_rfl, le_rfl⟩
 
-private theorem mskeDDHFinish_progress {F : PrimeOrderGroupFamily} {S : WordSignatureScheme}
-    (st : Fin 2) (ctx : MSKEDDHSimCtx F) (req : List Bool) (ds : MSKEDDHSimState)
-    (res : List Bool × MSKEDDHSimState)
+private theorem mskeDDHFinish_progress {F : DecodablePrimeOrderGroupFamily}
+    {S : WordSignatureScheme} (st : Fin 2) (ctx : MSKEDDHSimCtx F.toPrimeOrderGroupFamily)
+    (req : List Bool) (ds : MSKEDDHSimState) (res : List Bool × MSKEDDHSimState)
     (hres : res ∈ (ProbComp.eval (mskeDDHFinish F S st ctx req ds)).support) :
     (mskeStateProgress ds.st + ds.aborted.toNat ≤
         mskeStateProgress res.2.st + res.2.aborted.toNat ∧
@@ -309,7 +326,10 @@ private theorem mskeDDHFinish_progress {F : PrimeOrderGroupFamily} {S : WordSign
     supp_cases hres
     exact Or.inl ⟨le_rfl, le_rfl⟩
   · rw [ite_eq_right hblk] at hres
-    by_cases hv : (encSignedShareMsg (decSignedShareMsg.decode req) == req &&
+    by_cases hv : (((ctx.stage == st) ||
+          mskeValidEph F.toPrimeOrderGroupFamily ctx.d (ds.st.stageState st).aEph) &&
+        encSignedShareMsg (decSignedShareMsg.decode req) == req &&
+        mskeValidShare F ctx.d (decSignedShareMsg.decode req).share &&
         S.verify ctx.pkB (encMSKEAuthPayload ⟨mskeRespTag st, ctx.pkA, ctx.pkB,
           mskeBindFinB ds.st st, (decSignedShareMsg.decode (ds.st.stageState st).aSent).share,
           (decSignedShareMsg.decode req).share⟩) (decSignedShareMsg.decode req).sig) = true
@@ -332,8 +352,9 @@ private theorem mskeDDHFinish_progress {F : PrimeOrderGroupFamily} {S : WordSign
 
 /-- Probabilistic computation running `adversary ctx.n []` under `mskeDDHHandler F S ctx` from the
 empty `MSKEDDHSimState`. -/
-@[expose] noncomputable def mskeDDHRun (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (adversary : MSKEAdversary) (ctx : MSKEDDHSimCtx F) :
+@[expose] noncomputable def mskeDDHRun (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (adversary : MSKEAdversary)
+    (ctx : MSKEDDHSimCtx F.toPrimeOrderGroupFamily) :
     ProbComp (Bool × MSKEDDHSimState) :=
   (OracleComp.interpret
     (OracleComp.sumHandler (fun k => StateT.lift (ProbComp.unifFin k))
@@ -341,10 +362,10 @@ empty `MSKEDDHSimState`. -/
     (adversary ctx.n [])).run {}
 
 /-- **Uniform strict PPT certificate for the DDH simulator execution**: for any PPT MSKE
-adversary, executing `mskeDDHRun F S adversary` is uniform strict PPT from `encMSKEDDHSimCtx F`. -/
-theorem isPPTOn_mskeDDHRun (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+adversary, executing `mskeDDHRun F S adversary` is uniform strict PPT from `encMSKEDDHSimCtx`. -/
+theorem isPPTOn_mskeDDHRun (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (adversary : MSKEAdversary) (hadv : IsOraclePPT encBool adversary) :
-    IsPPTOn (encMSKEDDHSimCtx F) (encProd encBool encMSKEDDHSimState)
+    IsPPTOn (encMSKEDDHSimCtx F.toPrimeOrderGroupFamily) (encProd encBool encMSKEDDHSimState)
       (mskeDDHRun F S adversary) := by
   refine isPPTOn_run_interpret_of_bounded_progress
     (fun ds : MSKEDDHSimState => mskeStateProgress ds.st + ds.aborted.toNat) 7

@@ -30,6 +30,14 @@ register_result "odonnell-exact-time" where
     Cslib.MachineLearning.UniformLearning.exactMasks_perm,
     Cslib.MachineLearning.UniformLearning.eval_exactVotes
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, Section 3.4, Theorem 3.36, printed p. 82, and Exercise 3.36, p. 89): \
+    native multitape request and streaming-vote machines match exact learning of degree-<=k \
+    Boolean functions with zero error with probability >= 9/10 using 2 * 4^k * (20 + 2n) uniform \
+    examples in time poly(n^k, 2^k). Pinned source: arXiv:2105.10386v1 (May 2021), \
+    https://arxiv.org/pdf/2105.10386v1.pdf (419 pp., SHA-256 624b33577351086b)."
   scope := "From unary n and k, the first machine computes scale 2^max(k−1,0) and requests \
     2 · 4^k · (20+2n) independent uniform labeled examples. The second machine enumerates \
     the masks, rounds and writes signed parity instructions for a strict-majority circuit \

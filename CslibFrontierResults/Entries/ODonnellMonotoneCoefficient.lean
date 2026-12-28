@@ -21,6 +21,13 @@ register_result "odonnell-monotone-large-degree-one-coefficient" where
       locator := "arXiv:2105.10386v1, §9.7, printed p. 276" }
   ]
   theorems := [Cslib.BitString.exists_exp_neg_le_fourierCoeff_singleton_sq_of_monotone]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §9.7, printed p. 276, Exercise 9.33): \
+    exists_exp_neg_le_fourierCoeff_singleton_sq_of_monotone matches Exercise 9.33 over any finite \
+    coordinate type, giving a singleton S = {i} (as in the book's hint) and explicit constant 10 \
+    in exp(-10 * I[f] / Var[f])."
   scope := "For every monotone f : (ι → Bool) → Bool over a finite coordinate type ι with \
     ∃ x y, f x ≠ f y, read as signs F through signVal (false ↦ 1), some coordinate i has \
     exp (-(10 · I / V)) ≤ fourierCoeff F {i} ^ 2, where I = totalInfluence F and \

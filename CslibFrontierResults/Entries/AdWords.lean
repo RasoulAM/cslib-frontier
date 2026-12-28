@@ -31,6 +31,14 @@ register_result "adwords-msvv-competitive-ratio-upper-bound" where
     Cslib.Algorithms.Lean.OnlineMatching.AdWords.tendsto_msvvTrunc_factor,
     Cslib.Algorithms.Lean.OnlineMatching.AdWords.tendsto_msvvAllOrNothing_factor
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Lahaie, \
+    Pennock, Saberi, and Vohra (2007) Ch. 28 in Algorithmic Game Theory (CUP 2007 PDF, SHA-256 \
+    83084d99), Section 28.4.1 pp. 708-711 (PDF pp. 729-732) and Exercise 28.6 p. 716 (PDF p. 737). \
+    Verified all six theorems faithfully prove the revenue upper-bound half of Theorem 28.3 \
+    without assuming budget exhaustion; title and scope explicitly exclude the optimality lower \
+    bound and runtime."
   scope := "Covers ONLY the revenue guarantee (upper-bound half) of Algorithm 1 (MSVV, \
     φ(x) = 1 - exp (x - 1)) against the offline fractional LP relaxation Eq. (28.11) on finite \
     advertiser type ι ([Fintype ι] [LinearOrder ι]) with positive budgets budget j > 0 and finite \

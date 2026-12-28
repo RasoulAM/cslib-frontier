@@ -69,7 +69,10 @@ security, and `CslibFrontierResults/` registration remain open and are tracked i
   `Cslib.Crypto.Protocols.HPKE.DHKEMParams.authEncap`,
   `Cslib.Crypto.Protocols.HPKE.DHKEMParams.authDecap`: RFC 9180 Section 4.1 Base and Auth `DHKEM`.
 * `Cslib.Crypto.Protocols.HPKE.HPKEMode`, `Cslib.Crypto.Protocols.HPKE.verifyPSKInputs`,
-  `Cslib.Crypto.Protocols.HPKE.HPKESuiteParams`, `Cslib.Crypto.Protocols.HPKE.KeyScheduleOutput`,
+  `Cslib.Crypto.Protocols.HPKE.HPKESuiteParams`,
+  `Cslib.Crypto.Protocols.HPKE.hpkeExportOnlyAeadId`,
+  `Cslib.Crypto.Protocols.HPKE.HPKESuiteParams.supportsAead`,
+  `Cslib.Crypto.Protocols.HPKE.KeyScheduleOutput`,
   `Cslib.Crypto.Protocols.HPKE.keyScheduleContext`, `Cslib.Crypto.Protocols.HPKE.keySchedule`,
   `Cslib.Crypto.Protocols.HPKE.HPKEContext`, `Cslib.Crypto.Protocols.HPKE.computeNonce`,
   `Cslib.Crypto.Protocols.HPKE.HPKEContext.seal`, `Cslib.Crypto.Protocols.HPKE.HPKEContext.open`,
@@ -86,13 +89,18 @@ security, and `CslibFrontierResults/` registration remain open and are tracked i
   `Cslib.Crypto.Protocols.HPKE.labeledExpand_input_injective`: suite, label, and output-length
   domain-separation injectivity for `LabeledExtract` and `LabeledExpand`.
 * `Cslib.Crypto.Protocols.HPKE.dhkem_decap_encap`,
-  `Cslib.Crypto.Protocols.HPKE.dhkem_authDecap_authEncap`: exact Base and Auth `DHKEM` correctness.
+  `Cslib.Crypto.Protocols.HPKE.dhkem_decap_encap_of_decode`,
+  `Cslib.Crypto.Protocols.HPKE.dhkem_authDecap_authEncap`,
+  `Cslib.Crypto.Protocols.HPKE.dhkem_authDecap_authEncap_of_decode`: exact Base and Auth `DHKEM`
+  correctness and canonical-deserialization completeness.
 * `Cslib.Crypto.Protocols.HPKE.keyScheduleContext_injective`,
   `Cslib.Crypto.Protocols.HPKE.computeNonce_injective`,
   `Cslib.Crypto.Protocols.HPKE.hpkeContext_open_seal`,
-  `Cslib.Crypto.Protocols.HPKE.hpkeContext_seal_exhausted`: key-schedule context binding,
-  strict per-sequence nonce injectivity, multi-message context correctness, and sequence-limit
-  rejection.
+  `Cslib.Crypto.Protocols.HPKE.hpkeContext_seal_exhausted`,
+  `Cslib.Crypto.Protocols.HPKE.hpkeContext_seal_eq_none_of_not_supportsAead`,
+  `Cslib.Crypto.Protocols.HPKE.hpkeContext_open_eq_none_of_not_supportsAead`: key-schedule context
+  binding, strict per-sequence nonce injectivity, multi-message context correctness, sequence-limit
+  rejection, and Export-only / zero-key AEAD rejection.
 * `Cslib.Crypto.Protocols.HPKE.hpke_openBase_sealBase`,
   `Cslib.Crypto.Protocols.HPKE.hpke_openAuth_sealAuth`: end-to-end single-shot Base and Auth
   decryption correctness.
@@ -346,6 +354,9 @@ structure DHKEMParams (q : ℕ) (G : Type*) [AddCommGroup G] [Module (ZMod q) G]
   decode : List Byte → Option G
   /-- Every serialized public key decodes back to itself. -/
   decode_encode : ∀ x : G, decode (encode x) = some x
+  /-- Canonical deserialization: every byte string accepted by `decode` equals the canonical
+  `encode` output of its decoded group element (RFC 9180, Section 7.1.2). -/
+  encode_of_decode : ∀ bs : List Byte, ∀ x : G, decode bs = some x → encode x = bs
   /-- Shared-secret octet encoding of a DH group element. -/
   encodeShared : G → List Byte
 
@@ -370,6 +381,19 @@ variable {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
 `sk : (ZMod q)ˣ`. -/
 @[expose] def pkOfSk (p : DHKEMParams q G) (sk : (ZMod q)ˣ) : List Byte :=
   p.encode (sk • p.g)
+
+/-- A byte string decodes to `x` if and only if it equals the canonical encoding `p.encode x`
+(RFC 9180, Section 7.1.2). -/
+@[simp, scoped grind =] theorem decode_eq_some_iff (p : DHKEMParams q G)
+    {bs : List Byte} {x : G} :
+    p.decode bs = some x ↔ bs = p.encode x :=
+  ⟨fun h => (p.encode_of_decode bs x h).symm, fun h => h ▸ p.decode_encode x⟩
+
+/-- Any byte string accepted by `p.decode` as `sk • p.g` equals the canonical public key
+`p.pkOfSk sk`, preventing non-canonical `kem_context` divergence between `encap` and `decap`. -/
+theorem eq_pkOfSk_of_decode (p : DHKEMParams q G) {sk : (ZMod q)ˣ} {pkBytes : List Byte}
+    (h : p.decode pkBytes = some (sk • p.g)) : pkBytes = p.pkOfSk sk := by
+  grind [pkOfSk]
 
 /-- Validated Diffie–Hellman operation `DH(sk, pkBytes)` (RFC 9180, Sections 4.1, 7.1.1, and 7.1.4):
 decodes `pkBytes` and rejects invalid encodings, the neutral element `0`, or a neutral product
@@ -477,6 +501,31 @@ theorem dhkem_authDecap_authEncap {q : ℕ} {G : Type*} [AddCommGroup G] [Module
       DHKEMParams.dh_pkOfSk_of_g_ne_zero p hg skR skS, Option.bind_some,
       mul_comm skR skE, mul_comm skR skS]
 
+/-- **Canonical Base-mode `DHKEM` completeness:** any wire public key `pkR` decoding to `skR • p.g`
+necessarily equals `p.pkOfSk skR`, so `encap` and `decap` derive identical `sharedSecret`s without
+non-canonical `kem_context` divergence. -/
+theorem dhkem_decap_encap_of_decode {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
+    [DecidableEq G] (p : DHKEMParams q G) (hg : p.g ≠ 0) (skR skE : (ZMod q)ˣ)
+    {pkR : List Byte} (hpkR : p.decode pkR = some (skR • p.g)) :
+    ∃ out : DHKEMEncapOutput,
+      p.encap pkR skE = some out ∧
+        p.decap out.enc skR = some out.sharedSecret := by
+  rw [p.eq_pkOfSk_of_decode hpkR]
+  exact dhkem_decap_encap p hg skR skE
+
+/-- **Canonical Auth-mode `DHKEM` completeness:** any wire public keys `pkR` and `pkS` decoding to
+`skR • p.g` and `skS • p.g` necessarily equal `p.pkOfSk skR` and `p.pkOfSk skS`, so `authEncap`
+and `authDecap` derive identical `sharedSecret`s. -/
+theorem dhkem_authDecap_authEncap_of_decode {q : ℕ} {G : Type*} [AddCommGroup G]
+    [Module (ZMod q) G] [DecidableEq G] (p : DHKEMParams q G) (hg : p.g ≠ 0)
+    (skR skS skE : (ZMod q)ˣ) {pkR pkS : List Byte}
+    (hpkR : p.decode pkR = some (skR • p.g)) (hpkS : p.decode pkS = some (skS • p.g)) :
+    ∃ out : DHKEMEncapOutput,
+      p.authEncap pkR skS skE = some out ∧
+        p.authDecap out.enc skR pkS = some out.sharedSecret := by
+  rw [p.eq_pkOfSk_of_decode hpkR, p.eq_pkOfSk_of_decode hpkS]
+  exact dhkem_authDecap_authEncap p hg skR skS skE
+
 /-! ### RFC 9180 Section 5: Modes, KeySchedule, and Context -/
 
 /-- RFC 9180 Section 5 (Table 1) HPKE modes. -/
@@ -554,6 +603,25 @@ structure HPKESuiteParams where
 @[expose] def HPKESuiteParams.suiteId (s : HPKESuiteParams) : List Byte :=
   (hpkeSuiteId s.kemId s.kdfId s.aeadId).get
     (hpkeSuiteId_isSome_iff.mpr ⟨s.kemId_lt, s.kdfId_lt, s.aeadId_lt⟩)
+
+/-- RFC 9180 Section 7.3 (Table 5) Export-only AEAD identifier (`0xFFFF`). Contexts using this
+identifier support `KeySchedule` and `Context.Export` (Section 5.3) only and forbid
+`Context.Seal` and `Context.Open` (Section 5.2). -/
+@[expose] def hpkeExportOnlyAeadId : ℕ := 0xFFFF
+
+/-- Whether `suite` configures an encryption-capable (non-export-only) AEAD with positive key and
+nonce lengths (RFC 9180, Sections 5.2 and 7.3, Table 5): rejects Export-only `aead_id = 0xFFFF` as
+well as zero-length AEAD keys (`nK = 0`) or nonces (`nN = 0`). -/
+@[expose] def HPKESuiteParams.supportsAead (suite : HPKESuiteParams) : Bool :=
+  suite.aeadId != hpkeExportOnlyAeadId && suite.nK != 0 && suite.nN != 0
+
+/-- `suite.supportsAead` holds if and only if `suite.aeadId ≠ 0xFFFF`, `0 < suite.nK`, and
+`0 < suite.nN`. -/
+@[simp, scoped grind =] theorem HPKESuiteParams.supportsAead_eq_true_iff
+    (suite : HPKESuiteParams) :
+    suite.supportsAead = true ↔
+      suite.aeadId ≠ hpkeExportOnlyAeadId ∧ 0 < suite.nK ∧ 0 < suite.nN := by
+  simp [HPKESuiteParams.supportsAead, Nat.pos_iff_ne_zero, and_assoc]
 
 /-- Output `(key, base_nonce, exporter_secret)` of RFC 9180 `KeySchedule` (Section 5.1). -/
 structure KeyScheduleOutput where
@@ -689,26 +757,34 @@ theorem computeNonce_injective {nN : ℕ} {baseNonce : List Byte} (hlen : nN ≤
   exact congrArg Fin.val
     ((Format.uint nN).encode_injective (a₁ := ⟨seq₁, h₁⟩) (a₂ := ⟨seq₂, h₂⟩) hcancel)
 
-/-- Multi-message context encryption `ContextS.Seal(aad, pt)` (RFC 9180, Section 5.2): checks the
+/-- Multi-message context encryption `ContextS.Seal(aad, pt)` (RFC 9180, Section 5.2): rejects
+Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites (`!suite.supportsAead`), checks the
 sequence exhaustion bound `ctx.seq < 2 ^ (8 * suite.nN) - 1`, computes the per-sequence nonce,
 seals with `suite.aead.encrypt`, and returns the ciphertext with the incremented context. -/
 @[expose] def HPKEContext.seal (suite : HPKESuiteParams) (ctx : HPKEContext)
     (aad pt : List Byte) : Option (List Byte × HPKEContext) :=
-  if ctx.seq < 2 ^ (8 * suite.nN) - 1 then
-    (computeNonce suite.nN ctx.baseNonce ctx.seq).map fun nonce =>
-      (suite.aead.encrypt ctx.key pt aad nonce, { ctx with seq := ctx.seq + 1 })
+  if suite.supportsAead then
+    if ctx.seq < 2 ^ (8 * suite.nN) - 1 then
+      (computeNonce suite.nN ctx.baseNonce ctx.seq).map fun nonce =>
+        (suite.aead.encrypt ctx.key pt aad nonce, { ctx with seq := ctx.seq + 1 })
+    else
+      none
   else
     none
 
-/-- Multi-message context decryption `ContextR.Open(aad, ct)` (RFC 9180, Section 5.2): checks the
+/-- Multi-message context decryption `ContextR.Open(aad, ct)` (RFC 9180, Section 5.2): rejects
+Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites (`!suite.supportsAead`), checks the
 sequence exhaustion bound `ctx.seq < 2 ^ (8 * suite.nN) - 1`, computes the per-sequence nonce,
 opens with `suite.aead.decrypt`, and advances `ctx.seq` on success. -/
 @[expose] def HPKEContext.open (suite : HPKESuiteParams) (ctx : HPKEContext)
     (aad ct : List Byte) : Option (List Byte × HPKEContext) :=
-  if ctx.seq < 2 ^ (8 * suite.nN) - 1 then do
-    let nonce ← computeNonce suite.nN ctx.baseNonce ctx.seq
-    let pt ← suite.aead.decrypt ctx.key ct aad nonce
-    return (pt, { ctx with seq := ctx.seq + 1 })
+  if suite.supportsAead then
+    if ctx.seq < 2 ^ (8 * suite.nN) - 1 then do
+      let nonce ← computeNonce suite.nN ctx.baseNonce ctx.seq
+      let pt ← suite.aead.decrypt ctx.key ct aad nonce
+      return (pt, { ctx with seq := ctx.seq + 1 })
+    else
+      none
   else
     none
 
@@ -717,13 +793,39 @@ opens with `suite.aead.decrypt`, and advances `ctx.seq` on success. -/
 @[simp, scoped grind =] theorem hpkeContext_seal_exhausted (suite : HPKESuiteParams)
     (ctx : HPKEContext) (aad pt : List Byte) (h : 2 ^ (8 * suite.nN) - 1 ≤ ctx.seq) :
     ctx.seal suite aad pt = none := by
-  simp [HPKEContext.seal, Nat.not_lt.mpr h]
+  simp only [HPKEContext.seal, Nat.not_lt.mpr h, ↓reduceIte, ite_self]
+
+/-- `HPKEContext.seal` rejects Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites
+(RFC 9180, Sections 5.2 and 7.3). -/
+theorem hpkeContext_seal_eq_none_of_not_supportsAead (suite : HPKESuiteParams)
+    (ctx : HPKEContext) (aad pt : List Byte) (h : suite.supportsAead = false) :
+    ctx.seal suite aad pt = none := by
+  simp [HPKEContext.seal, h]
+
+/-- `HPKEContext.open` rejects Export-only (`aead_id = 0xFFFF`) or zero-key/zero-nonce suites
+(RFC 9180, Sections 5.2 and 7.3). -/
+theorem hpkeContext_open_eq_none_of_not_supportsAead (suite : HPKESuiteParams)
+    (ctx : HPKEContext) (aad ct : List Byte) (h : suite.supportsAead = false) :
+    ctx.open suite aad ct = none := by
+  simp [HPKEContext.open, h]
+
+/-- Every successful `HPKEContext.seal` call guarantees `suite.supportsAead = true`. -/
+theorem hpkeContext_seal_supportsAead_of_eq_some {suite : HPKESuiteParams} {ctx ctx' : HPKEContext}
+    {aad pt ct : List Byte} (h : ctx.seal suite aad pt = some (ct, ctx')) :
+    suite.supportsAead = true := by
+  cases hsup : suite.supportsAead with
+  | false =>
+    rw [hpkeContext_seal_eq_none_of_not_supportsAead suite ctx aad pt hsup] at h
+    cases h
+  | true => rfl
 
 /-- **Multi-message context decryption correctness (RFC 9180, Section 5.2):** whenever
-`suite.aead.Correct` and `ctx.seq < 2 ^ (8 * suite.nN) - 1`, sealing returns `some (ct, ctx')` and
-opening recovers `some (pt, ctx')` with the identical incremented context `ctx'`. -/
+`suite.aead.Correct`, `suite.supportsAead = true`, and `ctx.seq < 2 ^ (8 * suite.nN) - 1`, sealing
+returns `some (ct, ctx')` and opening recovers `some (pt, ctx')` with the identical incremented
+context `ctx'`. -/
 theorem hpkeContext_open_seal (suite : HPKESuiteParams) (hAead : suite.aead.Correct)
-    (ctx : HPKEContext) (aad pt : List Byte) (hseq : ctx.seq < 2 ^ (8 * suite.nN) - 1) :
+    (hSupports : suite.supportsAead = true) (ctx : HPKEContext) (aad pt : List Byte)
+    (hseq : ctx.seq < 2 ^ (8 * suite.nN) - 1) :
     ∃ ct ctx',
       ctx.seal suite aad pt = some (ct, ctx') ∧
         ctx.open suite aad ct = some (pt, ctx') := by
@@ -731,9 +833,9 @@ theorem hpkeContext_open_seal (suite : HPKESuiteParams) (hAead : suite.aead.Corr
   obtain ⟨nonce, hnonce⟩ := Option.isSome_iff_exists.mp
     ((computeNonce_isSome_iff (baseNonce := ctx.baseNonce)).mpr hlt)
   refine ⟨suite.aead.encrypt ctx.key pt aad nonce, { ctx with seq := ctx.seq + 1 }, ?_, ?_⟩
-  · simp only [HPKEContext.seal, hseq, ↓reduceIte, hnonce, Option.map_some]
-  · simp only [HPKEContext.open, hseq, ↓reduceIte, Option.bind_eq_bind, Option.pure_def, hnonce,
-      Option.bind_some, hAead ctx.key pt aad nonce]
+  · simp only [HPKEContext.seal, hSupports, hseq, ↓reduceIte, hnonce, Option.map_some]
+  · simp only [HPKEContext.open, hSupports, hseq, ↓reduceIte, Option.bind_eq_bind, Option.pure_def,
+      hnonce, Option.bind_some, hAead ctx.key pt aad nonce]
 
 /-! ### RFC 9180 Sections 5.1 and 6.1: Setup and Single-Shot `Seal` / `Open` -/
 
@@ -809,20 +911,22 @@ private theorem zero_lt_seq_limit {nN : ℕ} (hnN : 0 < nN) : 0 < 2 ^ (8 * nN) -
   omega
 
 /-- **End-to-end Base-mode HPKE decryption correctness (RFC 9180, Section 6.1):** whenever
-`dhkem.g ≠ 0`, `suite.aead.Correct`, and `0 < suite.nN`, `sealBase` succeeds with `some (enc, ct)`
-and `openBase` recovers `some pt`. -/
+`dhkem.g ≠ 0`, `suite.aead.Correct`, and `suite.supportsAead = true` (non-export-only AEAD with
+positive key and nonce lengths), `sealBase` succeeds with `some (enc, ct)` and `openBase` recovers
+`some pt`. -/
 theorem hpke_openBase_sealBase {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
-    (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hnN : 0 < suite.nN)
+    (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hSupports : suite.supportsAead = true)
     (skR skE : (ZMod q)ˣ) (info aad pt : List Byte) :
     ∃ enc ct,
       sealBase dhkem suite (dhkem.pkOfSk skR) info aad pt skE = some (enc, ct) ∧
         openBase dhkem suite enc skR info aad ct = some pt := by
+  have hnN : 0 < suite.nN := by grind [HPKESuiteParams.supportsAead_eq_true_iff]
   obtain ⟨out, henc, hdec⟩ := dhkem_decap_encap dhkem hg skR skE
   obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp
     (show (keySchedule suite .modeBase out.sharedSecret info [] []).isSome by
       simp [keySchedule, verifyPSKInputs])
-  obtain ⟨ct, ctx', hseal, hopen⟩ := hpkeContext_open_seal suite hAead
+  obtain ⟨ct, ctx', hseal, hopen⟩ := hpkeContext_open_seal suite hAead hSupports
     (HPKEContext.ofKeySchedule ks) aad pt (zero_lt_seq_limit hnN)
   refine ⟨out.enc, ct, ?_, ?_⟩
   · simp only [sealBase, setupBaseS, Option.bind_eq_bind, Option.pure_def, henc, hks, hseal,
@@ -831,20 +935,22 @@ theorem hpke_openBase_sealBase {q : ℕ} {G : Type*} [AddCommGroup G] [Module (Z
       Option.bind_some]
 
 /-- **End-to-end Auth-mode HPKE decryption correctness (RFC 9180, Section 6.1):** whenever
-`dhkem.g ≠ 0`, `suite.aead.Correct`, and `0 < suite.nN`, `sealAuth` succeeds with `some (enc, ct)`
-and `openAuth` recovers `some pt`. -/
+`dhkem.g ≠ 0`, `suite.aead.Correct`, and `suite.supportsAead = true` (non-export-only AEAD with
+positive key and nonce lengths), `sealAuth` succeeds with `some (enc, ct)` and `openAuth` recovers
+`some pt`. -/
 theorem hpke_openAuth_sealAuth {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
-    (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hnN : 0 < suite.nN)
+    (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hSupports : suite.supportsAead = true)
     (skR skS skE : (ZMod q)ˣ) (info aad pt : List Byte) :
     ∃ enc ct,
       sealAuth dhkem suite (dhkem.pkOfSk skR) info aad pt skS skE = some (enc, ct) ∧
         openAuth dhkem suite enc skR info aad ct (dhkem.pkOfSk skS) = some pt := by
+  have hnN : 0 < suite.nN := by grind [HPKESuiteParams.supportsAead_eq_true_iff]
   obtain ⟨out, henc, hdec⟩ := dhkem_authDecap_authEncap dhkem hg skR skS skE
   obtain ⟨ks, hks⟩ := Option.isSome_iff_exists.mp
     (show (keySchedule suite .modeAuth out.sharedSecret info [] []).isSome by
       simp [keySchedule, verifyPSKInputs])
-  obtain ⟨ct, ctx', hseal, hopen⟩ := hpkeContext_open_seal suite hAead
+  obtain ⟨ct, ctx', hseal, hopen⟩ := hpkeContext_open_seal suite hAead hSupports
     (HPKEContext.ofKeySchedule ks) aad pt (zero_lt_seq_limit hnN)
   refine ⟨out.enc, ct, ?_, ?_⟩
   · simp only [sealAuth, setupAuthS, Option.bind_eq_bind, Option.pure_def, henc, hks, hseal,
@@ -891,6 +997,13 @@ private example :
           | [b] => if b.val < 7 then some (b.val : ZMod 7) else none
           | _ => none
         decode_encode := fun x => by simp [x.val_lt]
+        encode_of_decode := fun bs x h => by
+          match bs with
+          | [b] =>
+            simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+            obtain ⟨hb, rfl⟩ := h
+            simp [ZMod.val_natCast_of_lt hb]
+          | [] | _ :: _ :: _ => cases h
         encodeShared := fun x => [⟨x.val, by have := x.val_lt; omega⟩] }
     let suite : HPKESuiteParams :=
       { kemId := 0x0020, kemId_lt := by decide

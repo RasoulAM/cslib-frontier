@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Computability.PCP.Approximation.MaxThreeSAT
 public import CslibFrontier.Computability.Complexity.Problems.ExactThreeSAT
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
 
 /-!
 # MAX-E3SAT: NP-hardness of approximation and the `7 / 8` random-assignment bound
@@ -137,11 +136,14 @@ end GapExactThreeSAT
 
 open GapExactThreeSAT
 
-/-- **MAX-3SAT reduces to MAX-E3SAT with the same gap**, repeated literals allowed, for every
-soundness `1 / 2 ≤ s < 1`, by `GapExactThreeSAT.reduce`. -/
-theorem polyTimeReducible_GapThreeSAT_GapExactThreeSAT (hs : 1 / 2 ≤ s) (hs1 : s < 1) :
-    PromiseProblem.PolyTimeReducible encCNF encCNF (GapThreeSAT s) (GapExactThreeSAT s) := by
-  refine ⟨reduce, computableInPolyTime_reduce, fun φ hφ => ?_, fun φ hφ => ?_⟩
+/-- The gap-preserving reduction to exact width three adds at most two clauses. The additive
+term covers the fixed contradiction used on formulas containing an empty clause. -/
+theorem exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT (hs : 1 / 2 ≤ s) (hs1 : s < 1) :
+    ∃ f : CNF ℕ → CNF ℕ, ComputableInPolyTime f encCNF encCNF ∧
+      Set.MapsTo f (GapThreeSAT s).yes (GapExactThreeSAT s).yes ∧
+      Set.MapsTo f (GapThreeSAT s).no (GapExactThreeSAT s).no ∧
+      ∀ φ, (f φ).length ≤ φ.length + 2 := by
+  refine ⟨reduce, computableInPolyTime_reduce, fun φ hφ => ?_, fun φ hφ => ?_, ?_⟩
   · rw [yes_GapThreeSAT] at hφ
     have hne : φ.any List.isEmpty = false := by
       rw [Bool.eq_false_iff, ne_eq, List.any_eq_true]
@@ -160,6 +162,16 @@ theorem polyTimeReducible_GapThreeSAT_GapExactThreeSAT (hs : 1 / 2 ≤ s) (hs1 :
       obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hc
       exact ExactThreeSAT.length_padClause
         (fun h0 => he (List.any_eq_true.2 ⟨d, hd, by simp [h0]⟩)) (hφ.1 d hd)
+  · intro φ
+    unfold reduce
+    split_ifs <;> simp [contradiction, toExactThreeSAT]
+
+/-- **MAX-3SAT reduces to MAX-E3SAT with the same gap**, repeated literals allowed, for every
+soundness `1 / 2 ≤ s < 1`, by `GapExactThreeSAT.reduce`. -/
+theorem polyTimeReducible_GapThreeSAT_GapExactThreeSAT (hs : 1 / 2 ≤ s) (hs1 : s < 1) :
+    PromiseProblem.PolyTimeReducible encCNF encCNF (GapThreeSAT s) (GapExactThreeSAT s) := by
+  obtain ⟨f, hf, hy, hn, _⟩ := exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT hs hs1
+  exact ⟨f, hf, hy, hn⟩
 
 /-- **MAX-E3SAT is NP-hard to approximate** [AroraLundMotwaniSudanSzegedy1998]: distinguishing
 satisfiable formulas with exactly three, not necessarily distinct, literals per clause from those in

@@ -22,51 +22,58 @@ import Mathlib.Tactic.Ring
 
 Combines the algebraic derivative decomposition (`ModLowDegree`) and the one-step derivative-graded
 Fourier bound (`DerivativeStep`) to establish the exponential-in-`k` level-`k` Fourier `L₁` growth
-bounds for low-degree modular polynomials following the public ECCC TR26-251 abstract of Lee,
-Lovett, Nareddy, and Viola [LeeLovettNareddyViola2026]:
+bounds for low-degree modular polynomials from Lee, Lovett, Nareddy, and Viola
+[LeeLovettNareddyViola2026] (ECCC TR26-251, Section 1 Theorem 1.2 pp. 2-3 & Section 3
+Lemmas 3.2-3.4 pp. 10-12):
 
 1. **Modulus reduction (`levelOneNorm_modulus_reduction`):** inductively applies
    `levelOneNorm_step_le` `d` times to peel off `d` directional derivatives and invoke
    `iterDeriv_eq_const_add_mul_modLowDegree`, passing from modulus `m = p * m'` (`p = m.minFac`)
-   to modulus `m'` at cost `(2 ^ d * p) ^ k`.
-2. **Domain reduction (`truncMod`, `levelOneNorm_domain_reduction`):** lifts `P : (ι → ZMod r) →
-   ZMod m` (`2 ≤ r < p = m.minFac`) to `ι → ZMod p` via the truncated coordinate embedding
-   `truncMod p r` with a random `ZMod r`-shift. By Parseval on `ZMod p`
-   (`exists_freq_truncMod_norm_ge`), each nonzero `a : ZMod r` transfers to a nonzero `b : ZMod p`
-   with 1D transfer norm at least `1 / p`, giving
-   `L_{1,k}(Poly(r, m, d)) ≤ (p * (r - 1)) ^ k * L_{1,k}(Poly(p, m, d * (p - 1)))`.
+   to modulus `m'` with base `2 ^ d * B₀ + (2 ^ d - 1) * (p - 1)` (sharpening Lemma 3.3's
+   `(p / (p - 1)) * p ^ d * B₀` for all `2 ≤ p`, `d : ℕ`, and `1 ≤ B₀`).
+2. **Two-point domain reduction (`twoPointMap`, `levelOneNorm_twoPointMap_le`,
+   `levelOneNorm_domain_reduction`):** lifts any `H : (ι → ZMod r) → ℂ` to `ι → ZMod p` (`2 ≤ p`)
+   via the randomized two-point coordinate map `twoPointMap a b z = if z = 0 then a else b`
+   (Lemma 3.4, pp. 11-12), proving
+   `L_{1,k}(H) ≤ (p * (r - 1) / (p - 1)) ^ k * 𝔼_{u, v}[L_{1,k}(H ∘ Φ_{u, v})]` for arbitrary
+   `r ≥ 1` (covering all `2 ≤ r ≤ m`). Composing with short-interval interpolation
+   (`comp_coordwise_mem_modLowDegree`) for `2 ≤ p ≤ m.minFac` yields Lemma 3.2 (p. 10).
 3. **Strong induction and Boolean specialization (`levelOneNorm_modLowDegree_le`,
-   `levelOneNorm_bool_lowDegree_le`):** proves the two-part inductive invariant
-   `B(p, m, d) ≤ 2 ^ (2 * m * (m / p) * d)` and `B(r, m, d) ≤ 2 ^ (2 * m ^ 2 * d)` by strong
-   induction on `m ≥ 2`, then specializes to `r = 2` on the Boolean cube via `zmodChi_two_eq_chi`.
+   `levelOneNorm_bool_lowDegree_le`):** proves Theorem 1.2 (p. 3, pp. 10-11),
+   `L_{1,k}(Poly(r, m, d)) ≤ (((r - 1) / m) * 2 ^ (m ^ 2 * d)) ^ k`, for all `m ≥ 1` and `r ≥ 1`
+   (in particular all `2 ≤ r ≤ m`, prime or composite) by strong induction on `m`, then specializes
+   to `r = 2` on the Boolean cube via `zmodChi_two_eq_chi`.
 
 ## Implementation notes
 
-* The 1D Fourier transfer coefficient `truncModTransfer p r a b` for `u ↦ e_r(a * truncMod p r u)`
-  is factored once and shared across `exists_freq_truncMod_norm_ge`,
-  `zmodFourierCoeff_truncMod_shift_avg`, and `levelOneNorm_domain_reduction`.
-* The strong-induction hypothesis is packaged in the private `Prop`-valued structure
-  `ModFourierGrowthBound` (with fields `at_minFac` and `of_le_minFac`), avoiding inline `haveI` in
-  theorem statements and eliminating anonymous tuple projections on the induction hypothesis.
+* The truncated coordinate embedding `truncMod` and its character sum `sum_stdAddChar_truncMod`
+  are retained here for the PRG noise construction in `ModCompositePolyPRG.Generator`.
+* The multi-coordinate averaging identity for `twoPointMap` (`zmodFourierCoeff_twoPointMap_avg`)
+  uses a coordinatewise involution on `(ι → ZMod r) × (ι → ZMod r)` and `zmodPiChar_piecewise`,
+  avoiding Fourier inversion and yielding `levelOneNorm_twoPointMap_le` directly.
 
 ## Main definitions
 
 * `Cslib.Probability.ModCompositePolyPRG.truncMod`: truncated coordinate embedding
   `ZMod p → ZMod r`.
+* `Cslib.Probability.ModCompositePolyPRG.twoPointMap`: two-point coordinate map
+  `ZMod p → ZMod r` sending `0` to `a` and nonzero inputs to `b`.
 
 ## Main results
 
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modulus_reduction`: Fourier modulus reduction
-  from `m = p * m'` to `m'`.
+  from `m = p * m'` to `m'`, sharpening Lemma 3.3.
 * `Cslib.Probability.ModCompositePolyPRG.sum_stdAddChar_truncMod`: character sum of `truncMod`.
+* `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_twoPointMap_le`: two-point domain reduction
+  for arbitrary complex-valued functions (Lemma 3.4).
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_domain_reduction`: Fourier domain reduction
-  from alphabet `r < m.minFac` to `m.minFac`.
+  from arbitrary alphabet `r` to `p ≤ m.minFac` (Lemma 3.2).
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modLowDegree_le`: general `L_{1,k}` Fourier
-  growth bound `(2 ^ (2 * m ^ 2 * d)) ^ k`.
+  growth bound `(((r - 1) / m) * 2 ^ (m ^ 2 * d)) ^ k` (Theorem 1.2).
 * `Cslib.Probability.ModCompositePolyPRG.zmodChi_two_eq_chi`: agreement between `zmodPiChar` on
   `ZMod 2` and `Cslib.BitString.chi`.
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_bool_lowDegree_le`: Boolean-cube Fourier
-  growth bound for `lowDegree (ZMod m) ι d`.
+  growth bound `(2 ^ (m ^ 2 * d) / m) ^ k` for `lowDegree (ZMod m) ι d`.
 
 ## References
 
@@ -159,141 +166,106 @@ private def nestedSpliceEquiv (I : Finset ι) (J : Finset {i // i ∉ I}) :
 
 end NestedSplice
 
-/-- **Modulus reduction for Fourier growth** (original clean-room proof after the abstract of
-[LeeLovettNareddyViola2026]):
-for `m = p * m'` (`2 ≤ m`, `p = m.minFac`, `1 ≤ m'`), if every
-`R ∈ modLowDegree p m' κ (d * (p - 1))` (over any finite coordinate type `κ`) satisfies
-`levelL1 (fun x => ZMod.stdAddChar (R x)) k ≤ B₀ ^ k` with `1 ≤ B₀`, then every
+private theorem levelOneNorm_stdAddChar_const_le {r m : ℕ} [NeZero r] [NeZero m]
+    {ι : Type*} [Fintype ι] [DecidableEq ι] {P : (ι → ZMod r) → ZMod m}
+    {c : ZMod m} (hP : ∀ x, P x = c) {B : ℝ} (hB : 0 ≤ B) (k : ℕ) :
+    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ B ^ k := by
+  have hconst : (fun x : ι → ZMod r => (ZMod.stdAddChar (P x) : ℂ)) = fun _ => ZMod.stdAddChar c :=
+    funext fun x => by rw [hP x]
+  rw [hconst, levelL1_const, AddChar.norm_apply]
+  split_ifs with hk
+  · simp [hk]
+  · exact pow_nonneg hB k
+
+/-- **Modulus reduction for Fourier growth** (sharpening Lemma 3.3 of
+[LeeLovettNareddyViola2026], ECCC TR26-251, Section 3, p. 11):
+for `m = p * m'` (`p = m.minFac`), if every `R ∈ modLowDegree p m' κ (d * (p - 1))`
+(over any finite coordinate type `κ`) satisfies
+`levelL1 (fun x => ZMod.stdAddChar (R x)) k ≤ B₀ ^ k`, then every
 `P ∈ modLowDegree p m ι d` satisfies
-`levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (2 ^ d * p * B₀) ^ k`. -/
+`levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (2 ^ d * B₀ + (2 ^ d - 1) * (p - 1)) ^ k`.
+For `2 ≤ p` and `1 ≤ B₀`, this base is at most `(p / (p - 1)) * p ^ d * B₀` as well as
+`2 ^ d * p * B₀`. -/
 theorem levelOneNorm_modulus_reduction.{u} {m p m' : ℕ} [NeZero m] [NeZero p] [NeZero m']
-    (hm : 2 ≤ m) (hp : p = m.minFac) (hmp : m = p * m') {d : ℕ} {B₀ : ℝ} (hB₀ : 1 ≤ B₀)
+    (hp : p = m.minFac) (hmp : m = p * m') {d : ℕ} {B₀ : ℝ}
     (hbase : ∀ (κ : Type u) [Fintype κ] [DecidableEq κ] (R : (κ → ZMod p) → ZMod m'),
       R ∈ modLowDegree p m' κ (d * (p - 1)) → ∀ k,
         levelL1 (fun x => ZMod.stdAddChar (R x)) k ≤ B₀ ^ k)
     {ι : Type u} [Fintype ι] [DecidableEq ι] {P : (ι → ZMod p) → ZMod m}
     (hP : P ∈ modLowDegree p m ι d) (k : ℕ) :
-    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (2 ^ d * (p : ℝ) * B₀) ^ k := by
-  have hp2 : (2 : ℝ) ≤ p := by exact_mod_cast (hp ▸ Nat.minFac_prime (by omega)).two_le
-  -- Recurrence `C (t + 1) = (p - 1) + 2 * C t` starting from `C 0 = B₀`.
+    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤
+      (2 ^ d * B₀ + (2 ^ d - 1) * ((p : ℝ) - 1)) ^ k := by
+  have hB₀ : 0 ≤ B₀ := (levelL1_nonneg (fun _ : PEmpty.{u + 1} → ZMod p => (1 : ℂ)) 1).trans
+    (by simpa using hbase PEmpty.{u + 1} 0 (const_mem_modLowDegree _ _ _ _ 0) 1)
   let C (t : ℕ) : ℝ := 2 ^ t * B₀ + (2 ^ t - 1) * ((p : ℝ) - 1)
-  have hC_nonneg (t : ℕ) : 0 ≤ C t := by
-    have : (1 : ℝ) ≤ 2 ^ t := one_le_pow₀ (by norm_num)
-    nlinarith
-  have hC_succ (t : ℕ) : ((p : ℝ) - 1) + 2 * C t = C (t + 1) := by
-    simp only [C, pow_succ']
-    ring
-  -- Induct on `t ≤ d`: any `(d - t)`-th derivative of `P` restricted outside `I` has base `C t`.
-  have hind : ∀ t ≤ d, ∀ (I : Finset ι) (y : Fin (d - t) → ι → ZMod p)
-      (z : ι → ZMod p) (w : I → ZMod p) (k : ℕ),
-      levelL1 (fun x' : {i // i ∉ I} → ZMod p =>
-        ZMod.stdAddChar (iterAddDeriv y P (spliceFinset I w x' + z))) k ≤ (C t) ^ k := by
-    intro t
-    induction t with
-    | zero =>
-      intro _ I y z w k
-      obtain ⟨c, R, hR, hReq⟩ := iterDeriv_eq_const_add_mul_modLowDegree hm hp hmp hP y z
-      have hC0 : C 0 = B₀ := by simp [C]
-      have hphase :
-          (fun x' : {i // i ∉ I} → ZMod p =>
-            (ZMod.stdAddChar (iterAddDeriv y P (spliceFinset I w x' + z)) : ℂ)) =
-            fun x' => ZMod.stdAddChar c * ZMod.stdAddChar (R (spliceFinset I w x')) :=
-        funext fun x' => by rw [hReq, AddChar.map_add_eq_mul, stdAddChar_mul_liftMod hmp]
-      rw [hC0, hphase, levelL1_const_mul, AddChar.norm_apply, one_mul]
-      exact hbase {i // i ∉ I} _ (spliceFinset_mem_modLowDegree I w hR) k
-    | succ t ih =>
-      intro ht I y z w k
-      rw [← hC_succ t]
-      refine levelOneNorm_step_le p _ (hC_nonneg t) (fun J u₁ u₂ δ s => ?_) k
-      let I' : Finset ι := nestedSpliceFinset I J
-      let eComp := nestedSpliceEquiv I J
-      let w' : I' → ZMod p := fun i =>
-        if hI : i.val ∈ I then w ⟨i.val, hI⟩
-        else u₂ ⟨⟨i.val, hI⟩, (mem_nestedSpliceFinset_of_notMem I J hI).1 i.property⟩
-      let Δy : ι → ZMod p := fun i =>
-        if hI : i ∈ I then 0
-        else if hJ : (⟨i, hI⟩ : {i // i ∉ I}) ∈ J then u₁ ⟨⟨i, hI⟩, hJ⟩ - u₂ ⟨⟨i, hI⟩, hJ⟩
-        else δ ⟨⟨i, hI⟩, hJ⟩
-      have hsplice2 (x'' : {j : {i // i ∉ I} // j ∉ J} → ZMod p) :
-          spliceFinset I w (spliceFinset J u₂ x'') = spliceFinset I' w' (x'' ∘ eComp.symm) := by
-        funext i
-        dsimp only [spliceFinset, w', eComp, nestedSpliceEquiv, Function.comp_apply]
-        by_cases hI : i ∈ I
-        · have hi' : i ∈ I' := mem_union_left _ hI
-          simp [hI, hi']
-        · by_cases hJ : (⟨i, hI⟩ : {i // i ∉ I}) ∈ J <;>
-            simp [hI, hJ, I', mem_nestedSpliceFinset_of_notMem I J hI]
-      have hsplice1 (x'' : {j : {i // i ∉ I} // j ∉ J} → ZMod p) :
-          spliceFinset I w (spliceFinset J u₁ (x'' + δ)) =
-            spliceFinset I' w' (x'' ∘ eComp.symm) + Δy := by
-        funext i
-        rw [Pi.add_apply, ← hsplice2 x'']
-        dsimp only [spliceFinset, Δy]
-        by_cases hI : i ∈ I
-        · simp [hI]
-        · by_cases hJ : (⟨i, hI⟩ : {i // i ∉ I}) ∈ J <;> simp [hI, hJ, Pi.add_apply]
-      have hlen : d - (t + 1) + 1 = d - t := by omega
-      let y' : Fin (d - t) → ι → ZMod p := (Fin.cons Δy y) ∘ finCongr hlen.symm
-      let g (x : {i : ι // i ∉ I'} → ZMod p) : ℂ :=
-        ZMod.stdAddChar (iterAddDeriv y' P (spliceFinset I' w' x + z))
-      have hderiv_eq :
-          (fun x'' : {j : {i // i ∉ I} // j ∉ J} → ZMod p =>
-            ZMod.stdAddChar
-              (iterAddDeriv y P (spliceFinset I w (spliceFinset J u₁ (x'' + δ)) + z)) *
-              star (ZMod.stdAddChar
-                (iterAddDeriv y P (spliceFinset I w (spliceFinset J u₂ x'') + z)))) =
-            fun x'' => g (x'' ∘ eComp.symm) := funext fun x'' => by
-        rw [Complex.star_def, ← AddChar.map_neg_eq_conj, ← AddChar.map_add_eq_mul,
-          ← sub_eq_add_neg, hsplice1, hsplice2]
-        congr 1
-        rw [add_right_comm, iterAddDeriv_cast hlen (Fin.cons Δy y) P,
-          iterAddDeriv_succ, Fin.cons_zero]
-        simp only [Fin.cons_succ, fwdDiff]
-      rw [hderiv_eq, levelOneNorm_comp_equiv p eComp g]
-      exact ih (by omega) I' y' z w' (2 * s)
-  -- Specialize `hind` to `t = d`, `I = ∅`, `z = 0`, and upper-bound `C d ≤ 2 ^ d * p * B₀`.
-  let y0 : Fin (d - d) → ι → ZMod p := Fin.elim0 ∘ finCongr (Nat.sub_self d)
-  let eEmpty : ι ≃ {i : ι // i ∉ (∅ : Finset ι)} :=
-    { toFun i := ⟨i, notMem_empty i⟩, invFun j := j.val, left_inv _ := rfl, right_inv _ := rfl }
-  let w0 : (∅ : Finset ι) → ZMod p := fun i => absurd i.property (notMem_empty _)
-  let g0 (x : {i : ι // i ∉ (∅ : Finset ι)} → ZMod p) : ℂ :=
-    ZMod.stdAddChar (iterAddDeriv y0 P (spliceFinset (∅ : Finset ι) w0 x + 0))
-  have hy0 : iterAddDeriv y0 P = P := funext fun u =>
-    (iterAddDeriv_cast (Nat.sub_self d).symm Fin.elim0 P u).trans
-      (congrFun (iterAddDeriv_zero Fin.elim0 P) u)
-  have hP_eq :
-      (fun x : ι → ZMod p => (ZMod.stdAddChar (P x) : ℂ)) = fun x => g0 (x ∘ eEmpty.symm) :=
-    funext fun x => congrArg ZMod.stdAddChar <| by
-      rw [add_zero, hy0]
-      exact congrArg P (funext fun i => by simp [spliceFinset, eEmpty])
-  rw [hP_eq, levelOneNorm_comp_equiv p eEmpty g0]
-  refine (hind d le_rfl ∅ y0 0 w0 k).trans (pow_le_pow_left₀ (hC_nonneg d) ?_ k)
-  have h2d : (1 : ℝ) ≤ 2 ^ d := one_le_pow₀ (by norm_num)
-  have hpos1 : 0 ≤ (2 : ℝ) ^ d * (B₀ - 1) + 1 := by nlinarith
-  have hpos2 : (0 : ℝ) ≤ p - 1 := by linarith
-  nlinarith [mul_nonneg hpos1 hpos2]
+  have hC_nn (t : ℕ) : 0 ≤ C t :=
+    add_nonneg (mul_nonneg (by positivity) hB₀)
+      (mul_nonneg (sub_nonneg.2 (one_le_pow₀ (by norm_num)))
+        (sub_nonneg.2 (by exact_mod_cast NeZero.one_le (n := p))))
+  by_cases hm : 2 ≤ m
+  · have hind (t : ℕ) : t ≤ d → ∀ (I : Finset ι) (y : Fin (d - t) → ι → ZMod p) (z : ι → ZMod p)
+        (w : I → ZMod p) (k : ℕ), levelL1 (fun x' : {i // i ∉ I} → ZMod p =>
+          ZMod.stdAddChar (iterAddDeriv y P (spliceFinset I w x' + z))) k ≤ (C t) ^ k := by
+      induction t with
+      | zero =>
+        intro _ I y z w k
+        obtain ⟨c, R, hR, hReq⟩ := iterDeriv_eq_const_add_mul_modLowDegree hm hp hmp hP y z
+        refine (congrArg (fun f => levelL1 f k) (funext fun x' => by
+          rw [hReq, AddChar.map_add_eq_mul, stdAddChar_mul_liftMod hmp])).trans_le ?_
+        rw [show C 0 = B₀ by simp [C], levelL1_const_mul, AddChar.norm_apply, one_mul]
+        exact hbase {i // i ∉ I} _ (spliceFinset_mem_modLowDegree I w hR) k
+      | succ t ih =>
+        intro ht I y z w k
+        rw [show C (t + 1) = ((p : ℝ) - 1) + 2 * C t by
+          simp only [C, pow_succ']
+          ring]
+        refine levelOneNorm_step_le p _ (hC_nn t) (fun J u₁ u₂ δ s => ?_) k
+        let I' := nestedSpliceFinset I J
+        let eC := nestedSpliceEquiv I J
+        let w' : I' → ZMod p := fun i => if hI : i.val ∈ I then w ⟨i.val, hI⟩
+          else u₂ ⟨⟨i.val, hI⟩, (mem_nestedSpliceFinset_of_notMem I J hI).1 i.property⟩
+        let Δy : ι → ZMod p := fun i => if hI : i ∈ I then 0
+          else if hJ : (⟨i, hI⟩ : {i // i ∉ I}) ∈ J then u₁ ⟨⟨i, hI⟩, hJ⟩ - u₂ ⟨⟨i, hI⟩, hJ⟩
+          else δ ⟨⟨i, hI⟩, hJ⟩
+        let s' (x'' : {j : {i // i ∉ I} // j ∉ J} → ZMod p) := spliceFinset I' w' (x'' ∘ eC.symm)
+        have hsp (x'') (i : ι) : spliceFinset I w (spliceFinset J u₂ x'') i = s' x'' i ∧
+            spliceFinset I w (spliceFinset J u₁ (x'' + δ)) i = (s' x'' + Δy) i := by
+          by_cases hI : i ∈ I
+          · simp [s', spliceFinset, w', Δy, I', nestedSpliceFinset, hI]
+          · by_cases hJ : (⟨i, hI⟩ : {i // i ∉ I}) ∈ J <;>
+              simp [s', spliceFinset, w', Δy, eC, nestedSpliceEquiv, I', hI, hJ,
+                mem_nestedSpliceFinset_of_notMem I J hI]
+        have hlen : d - (t + 1) + 1 = d - t := by omega
+        let y' : Fin (d - t) → ι → ZMod p := (Fin.cons Δy y) ∘ finCongr hlen.symm
+        refine (congrArg (fun f => levelL1 f (2 * s)) (funext fun x'' => by
+          rw [Complex.star_def, ← AddChar.map_neg_eq_conj, ← AddChar.map_add_eq_mul,
+            ← sub_eq_add_neg, funext fun i => (hsp x'' i).1, funext fun i => (hsp x'' i).2,
+            add_right_comm, iterAddDeriv_cast hlen, iterAddDeriv_succ, Fin.cons_zero]
+          simp only [Fin.cons_succ, fwdDiff, s'])).trans_le
+          ((levelOneNorm_comp_equiv p eC _ (2 * s)).trans_le (ih (by omega) I' y' z w' (2 * s)))
+    let e0 : ι ≃ {i : ι // i ∉ (∅ : Finset ι)} :=
+      ⟨fun i => ⟨i, notMem_empty i⟩, Subtype.val, fun _ => rfl, fun _ => rfl⟩
+    refine (congrArg (fun f => levelL1 f k) (funext fun x => congrArg ZMod.stdAddChar <| by
+      rw [add_zero, iterAddDeriv_cast (Nat.sub_self d).symm Fin.elim0 P, iterAddDeriv_zero]
+      exact congrArg P (funext fun i => by simp [spliceFinset, e0]))).trans_le
+      ((levelOneNorm_comp_equiv p e0 _ k).trans_le
+        (hind d le_rfl ∅ (Fin.elim0 ∘ finCongr (Nat.sub_self d)) 0
+          (fun i => absurd i.property (notMem_empty _)) k))
+  · have : Subsingleton (ZMod m) := Fintype.card_le_one_iff_subsingleton.1
+      (by rw [ZMod.card, Nat.le_antisymm (by omega) (NeZero.one_le (n := m))])
+    exact levelOneNorm_stdAddChar_const_le (fun x => Subsingleton.elim (P x) 0) (hC_nn d) k
 
-/-! ### 2. Truncated coordinate embedding and Fourier domain reduction -/
+/-! ### 2. Truncated embedding, two-point map, and Fourier domain reduction -/
 
 /-- Truncated coordinate embedding `ZMod p → ZMod r` sending `u` with `u.val < r` to
 `(u.val : ZMod r)` and `u` with `r ≤ u.val` to `0`. -/
 @[expose] def truncMod (p r : ℕ) (u : ZMod p) : ZMod r :=
   if u.val < r then (u.val : ZMod r) else 0
 
-/-- 1D Fourier transfer coefficient of the truncated embedding `u ↦ e_r(a * truncMod p r u)` at
-frequency `b : ZMod p`. -/
-private noncomputable def truncModTransfer (p r : ℕ) [NeZero p] [NeZero r]
-    (a : ZMod r) (b : ZMod p) : ℂ :=
-  (p : ℂ)⁻¹ *
-    ∑ u : ZMod p, ZMod.stdAddChar (a * truncMod p r u) * star (ZMod.stdAddChar (b * u))
-
-section TruncMod
-
-variable {p r : ℕ} [NeZero p] [NeZero r]
-
 /-- Sum of `ZMod.stdAddChar (a * truncMod p r u)` over `u : ZMod p` equals `p - r` for `a ≠ 0`
 and `r ≤ p`. -/
-theorem sum_stdAddChar_truncMod (hrp : r ≤ p) {a : ZMod r} (ha : a ≠ 0) :
+theorem sum_stdAddChar_truncMod {p r : ℕ} [NeZero p] [NeZero r]
+    (hrp : r ≤ p) {a : ZMod r} (ha : a ≠ 0) :
     ∑ u : ZMod p, ZMod.stdAddChar (a * truncMod p r u) = ((p - r : ℕ) : ℂ) := by
   let e : {u : ZMod p // u.val < r} ≃ ZMod r :=
     { toFun u := (u.val.val : ZMod r)
@@ -332,410 +304,296 @@ theorem sum_stdAddChar_truncMod (hrp : r ≤ p) {a : ZMod r} (ha : a ≠ 0) :
     rw [hcard_ge]
   rw [hlt, hge, zero_add]
 
-private theorem truncModTransfer_zero_zero : truncModTransfer p r 0 0 = 1 := by
-  have hp_ne : (p : ℂ) ≠ 0 := Nat.cast_ne_zero.2 (NeZero.ne p)
-  simp [truncModTransfer, ZMod.card, inv_mul_cancel₀ hp_ne]
+/-- Two-point coordinate map `Φ_{a,b} : ZMod p → ZMod r` sending `0` to `a` and every nonzero
+input to `b` (Section 3.1, Lemma 3.4 of [LeeLovettNareddyViola2026]). -/
+@[expose] def twoPointMap {p r : ℕ} (a b : ZMod r) (z : ZMod p) : ZMod r :=
+  if z = 0 then a else b
 
-private theorem truncModTransfer_zero_right (hrp : r ≤ p) {a : ZMod r} (ha : a ≠ 0) :
-    truncModTransfer p r a 0 = ((p - r : ℕ) : ℂ) / p := by
-  simp [truncModTransfer, sum_stdAddChar_truncMod hrp ha, div_eq_inv_mul]
+/-- Evaluating `twoPointMap a b` at `0` returns `a`. -/
+@[simp, scoped grind =]
+theorem twoPointMap_zero {p r : ℕ} (a b : ZMod r) : twoPointMap a b (0 : ZMod p) = a :=
+  ite_eq_left rfl
 
-/-- Every nonzero `a : ZMod r` (`1 ≤ r < p`) has some nonzero frequency `b : ZMod p` whose
-1-variable Fourier coefficient of `u ↦ e_r(a * truncMod p r u)` has norm at least `1 / p`. -/
-private theorem exists_freq_truncMod_norm_ge
-    (hr : 1 ≤ r) (hrp : r < p) {a : ZMod r} (ha : a ≠ 0) :
-    ∃ b : ZMod p, b ≠ 0 ∧ (p : ℝ)⁻¹ ≤ ‖truncModTransfer p r a b‖ := by
-  let f : (Unit → ZMod p) → ℂ := fun x => ZMod.stdAddChar (a * truncMod p r (x ()))
-  have hparseval := sum_norm_sq_fourierCoeff_zmodPiChar f
-  have hcard_unit : Fintype.card (Unit → ZMod p) = p := by simp
-  have hf_norm : ∑ x : Unit → ZMod p, ‖f x‖ ^ 2 = (p : ℝ) := by simp [f]
-  have hp_pos : (0 : ℝ) < p := by exact_mod_cast NeZero.pos p
-  rw [Fintype.expect_eq_sum_div_card, hcard_unit, hf_norm, div_self hp_pos.ne'] at hparseval
-  -- Identify `fourierCoeff f (zmodPiChar (fun _ => b))` with `truncModTransfer p r a b`.
-  have hM_eq (b : ZMod p) :
-      fourierCoeff f (zmodPiChar (fun _ => b)) = truncModTransfer p r a b := by
-    simp only [fourierCoeff_eq_inv_mul_sum, truncModTransfer, hcard_unit, Complex.star_def]
-    congr 1
-    exact Fintype.sum_equiv (Equiv.funUnique Unit (ZMod p)) _ _ fun x => by
-      simp [f, zmodPiChar_apply]
-  have hsum_M : ∑ b : ZMod p, ‖truncModTransfer p r a b‖ ^ 2 = 1 := by
-    rw [← hparseval]
-    exact Fintype.sum_equiv (Equiv.funUnique Unit (ZMod p)).symm _ _ fun b => by
-      rw [← hM_eq b]
-      rfl
-  have hnorm_M0 : ‖truncModTransfer p r a 0‖ = ((p - r : ℕ) : ℝ) / p := by
-    rw [truncModTransfer_zero_right hrp.le ha, norm_div, Complex.norm_natCast, Complex.norm_natCast]
-  have hsum_nz :
-      ∑ b ∈ univ.erase (0 : ZMod p), ‖truncModTransfer p r a b‖ ^ 2 =
-        1 - (((p - r : ℕ) : ℝ) / p) ^ 2 := by
-    have hsplit := Finset.add_sum_erase (univ : Finset (ZMod p))
-      (fun b => ‖truncModTransfer p r a b‖ ^ 2) (mem_univ 0)
-    rw [hsum_M, hnorm_M0] at hsplit
-    linarith
-  have hlb : (1 : ℝ) / p ≤ 1 - (((p - r : ℕ) : ℝ) / p) ^ 2 := by
-    rw [Nat.cast_sub hrp.le]
-    have hnum : (p : ℝ) ≤ (p : ℝ) ^ 2 - ((p : ℝ) - r) ^ 2 := by cast_nlinarith only [hr, hrp]
-    have hdiv : (p : ℝ) / (p : ℝ) ^ 2 ≤ ((p : ℝ) ^ 2 - ((p : ℝ) - r) ^ 2) / (p : ℝ) ^ 2 :=
-      div_le_div_of_nonneg_right hnum (by positivity)
-    have hl : (1 : ℝ) / p = (p : ℝ) / (p : ℝ) ^ 2 := by field_simp
-    have hr' :
-        1 - (((p : ℝ) - r) / p) ^ 2 = ((p : ℝ) ^ 2 - ((p : ℝ) - r) ^ 2) / (p : ℝ) ^ 2 := by
-      field_simp
-    linarith
-  -- By averaging over the `p - 1` nonzero elements, some `b ≠ 0` has `‖M b‖ ^ 2 ≥ (p⁻¹) ^ 2`.
-  by_contra hcontra
-  push Not at hcontra
-  have hcard_nz : #(univ.erase (0 : ZMod p)) = p - 1 := by
-    rw [card_erase_of_mem (mem_univ 0), card_univ, ZMod.card]
-  have hupper :
-      ∑ b ∈ univ.erase (0 : ZMod p), ‖truncModTransfer p r a b‖ ^ 2 <
-        ∑ _b ∈ univ.erase (0 : ZMod p), ((p : ℝ)⁻¹) ^ 2 := by
-    refine Finset.sum_lt_sum_of_nonempty (Finset.card_pos.1 (by omega)) fun b hb => ?_
-    exact sq_lt_sq' (by linarith [norm_nonneg (truncModTransfer p r a b), inv_pos.2 hp_pos])
-      (hcontra b (mem_erase.1 hb).1)
-  rw [sum_const, hcard_nz, nsmul_eq_mul, hsum_nz] at hupper
-  have hle_inv : ((p - 1 : ℕ) : ℝ) * ((p : ℝ)⁻¹) ^ 2 ≤ 1 / p := by
-    have hsub : ((p - 1 : ℕ) : ℝ) = (p : ℝ) - 1 := by
-      rw [Nat.cast_sub (by omega : 1 ≤ p), Nat.cast_one]
-    rw [hsub]
-    have hfactor : ((p : ℝ) - 1) * ((p : ℝ)⁻¹) ^ 2 = (1 - (p : ℝ)⁻¹) * (1 / p) := by field_simp
-    rw [hfactor]
-    have h1p : (0 : ℝ) < 1 / p := by positivity
-    have hinv : (0 : ℝ) < (p : ℝ)⁻¹ := inv_pos.2 hp_pos
-    nlinarith
-  linarith
+/-- Evaluating `twoPointMap a b` at any nonzero `z` returns `b`. -/
+@[simp, scoped grind =]
+theorem twoPointMap_of_ne_zero {p r : ℕ} (a b : ZMod r) {z : ZMod p} (hz : z ≠ 0) :
+    twoPointMap a b z = b :=
+  ite_eq_right hz
 
-/-- Shift-averaging Fourier identity for the coordinatewise truncated embedding `truncMod p r`:
-averaging the `ZMod p`-Fourier coefficient of `u ↦ F(z + truncMod p r ∘ u)` against `conj(χ_α(z))`
-factors `F̂(α)` by the coordinatewise 1D transfer product
-`∏ i, truncModTransfer p r (α i) (β i)`. -/
-private theorem zmodFourierCoeff_truncMod_shift_avg
-    {ι : Type*} [Fintype ι] [DecidableEq ι] (F : (ι → ZMod r) → ℂ)
-    (α : ι → ZMod r) (β : ι → ZMod p) :
-    (Fintype.card (ι → ZMod r) : ℂ)⁻¹ *
-      ∑ z : ι → ZMod r,
-        fourierCoeff (fun u => F (z + fun i => truncMod p r (u i))) (zmodPiChar β) *
-          star (zmodPiChar α z) =
-    fourierCoeff F (zmodPiChar α) *
-      ∏ i : ι, truncModTransfer p r (α i) (β i) := by
-  have hcard_r_ne : (Fintype.card (ι → ZMod r) : ℂ) ≠ 0 := by exact_mod_cast Fintype.card_ne_zero
-  have hcard_p_eq : (Fintype.card (ι → ZMod p) : ℂ) = (p : ℂ) ^ Fintype.card ι := by
-    simp [Fintype.card_pi]
-  -- Step 1: Expand the inner `ZMod p`-Fourier coefficient via Fourier inversion on `F`.
-  have hG_coeff (z : ι → ZMod r) :
-      fourierCoeff (fun u => F (z + fun i => truncMod p r (u i))) (zmodPiChar β) =
-        ∑ γ : ι → ZMod r,
-          fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z *
-            ∏ i : ι, truncModTransfer p r (γ i) (β i) := by
-    rw [fourierCoeff_eq_inv_mul_sum]
-    simp_rw [← Complex.star_def]
-    have hexp (u : ι → ZMod p) :
-        F (z + fun i => truncMod p r (u i)) = ∑ γ : ι → ZMod r,
-          fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z *
-            ∏ i : ι, ZMod.stdAddChar (γ i * truncMod p r (u i)) := by
-      rw [← sum_fourierCoeff_mul_zmodPiChar F]
-      exact sum_congr rfl fun γ _ => by
-        rw [AddChar.map_add_eq_mul, zmodPiChar_eq_prod γ (fun i => truncMod p r (u i)), mul_assoc]
-    simp_rw [hexp, Finset.sum_mul]
-    rw [Finset.sum_comm, Finset.mul_sum]
-    refine sum_congr rfl fun γ _ => ?_
-    have hprod_u :
-        ∑ u : ι → ZMod p,
-          (fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z *
-            ∏ i : ι, ZMod.stdAddChar (γ i * truncMod p r (u i))) * star (zmodPiChar β u) =
-        (fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z) *
-          ∏ i : ι, ∑ a : ZMod p,
-            ZMod.stdAddChar (γ i * truncMod p r a) * star (ZMod.stdAddChar (β i * a)) := by
-      have hterm (u : ι → ZMod p) :
-          (fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z *
-            ∏ i : ι, ZMod.stdAddChar (γ i * truncMod p r (u i))) * star (zmodPiChar β u) =
-          (fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z) *
-            ∏ i : ι, (ZMod.stdAddChar (γ i * truncMod p r (u i)) *
-              star (ZMod.stdAddChar (β i * u i))) := by
-        rw [zmodPiChar_eq_prod β u, star_prod, mul_assoc, ← Finset.prod_mul_distrib]
-      simp_rw [hterm, ← Finset.mul_sum]
-      exact congrArg _ (Fintype.prod_sum fun i a =>
-        ZMod.stdAddChar (γ i * truncMod p r a) * star (ZMod.stdAddChar (β i * a))).symm
-    rw [hprod_u, hcard_p_eq, ← inv_pow, ← mul_assoc, mul_comm ((p : ℂ)⁻¹ ^ Fintype.card ι),
-      mul_assoc]
-    congr 1
-    simp only [truncModTransfer, Finset.prod_mul_distrib, Finset.prod_const, card_univ]
-  -- Step 2: Average over the shift `z`; character orthogonality isolates the `γ = α` term.
-  simp_rw [hG_coeff, Finset.sum_mul]
-  rw [Finset.sum_comm, Finset.mul_sum, Finset.sum_eq_single α]
-  · have hterm (z : ι → ZMod r) :
-        fourierCoeff F (zmodPiChar α) * zmodPiChar α z *
-            (∏ i, truncModTransfer p r (α i) (β i)) * star (zmodPiChar α z) =
-        fourierCoeff F (zmodPiChar α) * ∏ i, truncModTransfer p r (α i) (β i) := by
-      have h1 : zmodPiChar α z * star (zmodPiChar α z) = 1 := by
-        rw [Complex.star_def, ← zmodPiChar_sub_left, sub_self, map_zero, AddChar.zero_apply]
-      linear_combination
-        (fourierCoeff F (zmodPiChar α) * ∏ i, truncModTransfer p r (α i) (β i)) * h1
-    simp_rw [hterm]
-    rw [sum_const, card_univ, nsmul_eq_mul, ← mul_assoc, inv_mul_cancel₀ hcard_r_ne, one_mul]
-  · intro γ _ hγα
-    have hsum0 : ∑ z : ι → ZMod r,
-        fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z *
-            (∏ i, truncModTransfer p r (γ i) (β i)) * star (zmodPiChar α z) =
-        0 := by
-      have hterm (z : ι → ZMod r) :
-          fourierCoeff F (zmodPiChar γ) * zmodPiChar γ z *
-              (∏ i, truncModTransfer p r (γ i) (β i)) * star (zmodPiChar α z) =
-          (fourierCoeff F (zmodPiChar γ) * ∏ i, truncModTransfer p r (γ i) (β i)) *
-            zmodPiChar (γ - α) z := by
-        rw [zmodPiChar_sub_left, ← Complex.star_def]
-        ring
-      simp_rw [hterm, ← Finset.mul_sum, sum_zmodPiChar]
-      simp [sub_ne_zero.2 hγα]
-    rw [hsum0, mul_zero]
-  · intro hα
-    exact absurd (mem_univ α) hα
-
-end TruncMod
-
-/-- **Domain reduction for Fourier growth** (original clean-room proof after the abstract of
-[LeeLovettNareddyViola2026]):
-if `m ≥ 2`, `p = m.minFac`, `2 ≤ r < p`, and every `Q ∈ modLowDegree p m ι (d * (p - 1))`
-satisfies `levelL1 (fun u => ZMod.stdAddChar (Q u)) k ≤ B ^ k`, then every
-`P ∈ modLowDegree r m ι d` satisfies
-`levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (p * (r - 1) * B) ^ k`. -/
-theorem levelOneNorm_domain_reduction {m p r : ℕ} [NeZero m] [NeZero p] [NeZero r]
-    (hp : p = m.minFac) (hr : 2 ≤ r) (hrp : r < p) {d : ℕ} {B : ℝ}
+/-- Averaging identity for the coordinatewise two-point map `twoPointMap`: when
+`freqSupp β = freqSupp α`, averaging `(H ∘ Φ_{u, v})^(β) * conj(χ_α(u))` over all
+`u, v : ι → ZMod r` recovers `p ^ (-#(freqSupp α)) * Ĥ(α)`. -/
+private theorem zmodFourierCoeff_twoPointMap_avg {p r : ℕ} [NeZero p] [NeZero r]
     {ι : Type*} [Fintype ι] [DecidableEq ι]
-    (hupper : ∀ Q ∈ modLowDegree p m ι (d * (p - 1)), ∀ k,
-      levelL1 (fun u => ZMod.stdAddChar (Q u)) k ≤ B ^ k)
-    {P : (ι → ZMod r) → ZMod m} (hP : P ∈ modLowDegree r m ι d) (k : ℕ) :
-    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ ((p : ℝ) * ((r : ℝ) - 1) * B) ^ k := by
-  let F : (ι → ZMod r) → ℂ := fun x => ZMod.stdAddChar (P x)
-  -- Choose a support-preserving frequency lift `liftFreq : (ι → ZMod r) → (ι → ZMod p)` with
-  -- coordinatewise transfer norm at least `1 / p` on nonzero coordinates.
-  let bfreq (a : ZMod r) : ZMod p :=
-    if h : a ≠ 0 then
-      Classical.choose (exists_freq_truncMod_norm_ge (p := p) (r := r) (by omega) hrp h)
-    else 0
-  have hbfreq_spec {a : ZMod r} (ha : a ≠ 0) :
-      bfreq a ≠ 0 ∧ (p : ℝ)⁻¹ ≤ ‖truncModTransfer p r a (bfreq a)‖ := by
-    simpa only [bfreq, dite_eq_left ha] using
-      Classical.choose_spec (exists_freq_truncMod_norm_ge (p := p) (r := r) (by omega) hrp ha)
-  let liftFreq (α : ι → ZMod r) : ι → ZMod p := fun i => bfreq (α i)
-  have hsupp_lift (α : ι → ZMod r) : freqSupp (liftFreq α) = freqSupp α := by
-    ext i
-    simp only [mem_freqSupp, liftFreq]
-    exact ⟨fun hne ha0 => hne (by simp [bfreq, ha0]), fun ha => (hbfreq_spec ha).1⟩
-  let G (z : ι → ZMod r) (u : ι → ZMod p) : ℂ := F (z + fun i => truncMod p r (u i))
-  have hp_pos : (0 : ℝ) < p := by exact_mod_cast NeZero.pos p
-  have hcard_r_pos : (0 : ℝ) < Fintype.card (ι → ZMod r) := by exact_mod_cast Fintype.card_pos
-  -- Step 1: Pointwise lower bound `p^(-k) * ‖F̂(α)‖ ≤ 𝔼_z ‖(G z)^(liftFreq α)‖`.
-  have hpt (α : ι → ZMod r) (hα : #(freqSupp α) = k) :
-      ((p : ℝ)⁻¹) ^ k * ‖fourierCoeff F (zmodPiChar α)‖ ≤
-        (Fintype.card (ι → ZMod r) : ℝ)⁻¹ *
-          ∑ z : ι → ZMod r, ‖fourierCoeff (G z) (zmodPiChar (liftFreq α))‖ := by
-    have hprod_lb : ((p : ℝ)⁻¹) ^ k ≤ ‖∏ i : ι, truncModTransfer p r (α i) (liftFreq α i)‖ := by
-      have h0 : ∏ i ∈ univ.filter (fun i => ¬ α i ≠ 0),
-          ‖truncModTransfer p r (α i) (liftFreq α i)‖ = 1 :=
-        prod_eq_one fun i hi => by
-          have ha0 : α i = 0 := not_not.1 (mem_filter.1 hi).2
-          simp [ha0, liftFreq, bfreq, truncModTransfer_zero_zero]
-      have hsupp_eq : (univ.filter fun i => α i ≠ 0) = freqSupp α := rfl
-      rw [norm_prod, ← Finset.prod_filter_mul_prod_filter_not univ (fun i => α i ≠ 0), h0, mul_one,
-        hsupp_eq, ← hα, ← prod_const]
-      exact Finset.prod_le_prod₀ (fun _ _ => by positivity)
-        fun i hi => (hbfreq_spec (mem_freqSupp.1 hi)).2
-    calc ((p : ℝ)⁻¹) ^ k * ‖fourierCoeff F (zmodPiChar α)‖
-        ≤ ‖fourierCoeff F (zmodPiChar α) * ∏ i : ι, truncModTransfer p r (α i) (liftFreq α i)‖ := by
-          rw [norm_mul, mul_comm ((p : ℝ)⁻¹ ^ k)]
-          exact mul_le_mul_of_nonneg_left hprod_lb (norm_nonneg _)
-      _ = ‖(Fintype.card (ι → ZMod r) : ℂ)⁻¹ *
-            ∑ z : ι → ZMod r,
-              fourierCoeff (G z) (zmodPiChar (liftFreq α)) * star (zmodPiChar α z)‖ := by
-          rw [← zmodFourierCoeff_truncMod_shift_avg F α (liftFreq α)]
-      _ ≤ (Fintype.card (ι → ZMod r) : ℝ)⁻¹ *
-            ∑ z : ι → ZMod r, ‖fourierCoeff (G z) (zmodPiChar (liftFreq α))‖ := by
-          rw [norm_mul, norm_inv, Complex.norm_natCast]
-          exact mul_le_mul_of_nonneg_left ((norm_sum_le _ _).trans_eq
-            (sum_congr rfl fun _ _ => by rw [norm_mul, norm_star, AddChar.norm_apply, mul_one]))
-            (by positivity)
-  -- Step 2: Sum over `#(freqSupp α) = k`, fiber over `liftFreq α`, and apply `hupper` to `G z`.
-  have hfiber_card (β : ι → ZMod p) (hβ : #(freqSupp β) = k) :
-      #((univ.filter fun α : ι → ZMod r => #(freqSupp α) = k).filter
-        fun α => liftFreq α = β) ≤ (r - 1) ^ k := by
-    refine (card_le_card (t := univ.filter fun α : ι → ZMod r => freqSupp α = freqSupp β)
-      fun α hα => mem_filter.2 ⟨mem_univ _,
-        (hsupp_lift α).symm.trans (congrArg freqSupp (mem_filter.1 hα).2)⟩).trans_eq ?_
-    rw [card_filter_freqSupp_eq, hβ]
-  rw [mul_assoc (p : ℝ), mul_pow, ← inv_mul_le_iff₀ (pow_pos hp_pos k), ← inv_pow,
-    levelL1_eq_sum, Finset.mul_sum]
-  calc ∑ α with #(freqSupp α) = k, ((p : ℝ)⁻¹) ^ k * ‖fourierCoeff F (zmodPiChar α)‖
-      ≤ ∑ α with #(freqSupp α) = k, (Fintype.card (ι → ZMod r) : ℝ)⁻¹ *
-          ∑ z : ι → ZMod r, ‖fourierCoeff (G z) (zmodPiChar (liftFreq α))‖ :=
-        sum_le_sum fun α hα => hpt α (mem_filter.1 hα).2
-    _ = (Fintype.card (ι → ZMod r) : ℝ)⁻¹ * ∑ z : ι → ZMod r,
-          ∑ α with #(freqSupp α) = k, ‖fourierCoeff (G z) (zmodPiChar (liftFreq α))‖ := by
-        rw [← Finset.mul_sum, Finset.sum_comm]
-    _ ≤ (Fintype.card (ι → ZMod r) : ℝ)⁻¹ *
-          ∑ z : ι → ZMod r, (((r : ℝ) - 1) ^ k * levelL1 (G z) k) := by
-        refine mul_le_mul_of_nonneg_left (sum_le_sum fun z _ => ?_) (by positivity)
-        rw [← Finset.sum_fiberwise_of_maps_to (g := liftFreq)
-          (t := univ.filter fun β : ι → ZMod p => #(freqSupp β) = k)
-          (fun α hα => mem_filter.2 ⟨mem_univ _, by rw [hsupp_lift, (mem_filter.1 hα).2]⟩),
-          levelL1_eq_sum, Finset.mul_sum]
-        refine sum_le_sum fun β hβ => ?_
-        rw [sum_congr rfl fun α hα => by rw [(mem_filter.1 hα).2], sum_const, nsmul_eq_mul]
-        refine mul_le_mul_of_nonneg_right ?_ (norm_nonneg _)
-        simpa [Nat.cast_pow, Nat.cast_sub (by omega : 1 ≤ r)] using
-          Nat.cast_le (α := ℝ).2 (hfiber_card β (mem_filter.1 hβ).2)
-    _ ≤ (Fintype.card (ι → ZMod r) : ℝ)⁻¹ *
-          ∑ _z : ι → ZMod r, (((r : ℝ) - 1) ^ k * B ^ k) :=
-        mul_le_mul_of_nonneg_left (sum_le_sum fun z _ => mul_le_mul_of_nonneg_left
-          (hupper _ (comp_coordwise_mem_modLowDegree (r := r) (m := m) (p := p) hp.le
-            (fun i a => z i + truncMod p r a) hP) k)
-          (pow_nonneg (by cast_linarith only [hr]) k)) (by positivity)
-    _ = (((r : ℝ) - 1) * B) ^ k := by
-        rw [sum_const, card_univ, nsmul_eq_mul, inv_mul_cancel_left₀ hcard_r_pos.ne', mul_pow]
+    (H : (ι → ZMod r) → ℂ) (α : ι → ZMod r) (β : ι → ZMod p)
+    (hsupp : freqSupp β = freqSupp α) :
+    (Fintype.card ((ι → ZMod r) × (ι → ZMod r)) : ℂ)⁻¹ *
+      ∑ uv : (ι → ZMod r) × (ι → ZMod r),
+        fourierCoeff (fun z : ι → ZMod p =>
+          H (fun i => twoPointMap (uv.1 i) (uv.2 i) (z i))) (zmodPiChar β) *
+          star (zmodPiChar α uv.1) =
+      ((p : ℂ)⁻¹) ^ #(freqSupp α) * fourierCoeff H (zmodPiChar α) := by
+  set S := freqSupp α
+  have hinner (z : ι → ZMod p) : ∑ uv : (ι → ZMod r) × (ι → ZMod r),
+        H (fun i => twoPointMap (uv.1 i) (uv.2 i) (z i)) * star (zmodPiChar α uv.1) =
+      if ∀ i ∈ S, z i = 0 then
+        (∑ x : ι → ZMod r, H x * star (zmodPiChar α x)) * (Fintype.card (ι → ZMod r) : ℂ)
+      else 0 := by
+    let J : Finset ι := univ.filter fun i : ι => z i = 0
+    have hinv (f g : ι → ZMod r) : J.piecewise (J.piecewise f g) (J.piecewise g f) = f :=
+      funext fun i => by by_cases hi : i ∈ J <;> simp [hi]
+    let sw : Equiv.Perm ((ι → ZMod r) × (ι → ZMod r)) :=
+      ⟨fun q => (J.piecewise q.1 q.2, J.piecewise q.2 q.1),
+       fun q => (J.piecewise q.1 q.2, J.piecewise q.2 q.1),
+       fun q => Prod.ext (hinv q.1 q.2) (hinv q.2 q.1),
+       fun q => Prod.ext (hinv q.1 q.2) (hinv q.2 q.1)⟩
+    rw [← Fintype.sum_equiv sw _ _ fun _ => rfl, Fintype.sum_prod_type]
+    trans (∑ x : ι → ZMod r, H x * star (zmodPiChar (J.piecewise α 0) x)) *
+        star (∑ y : ι → ZMod r, zmodPiChar (Jᶜ.piecewise α 0) y)
+    · rw [star_sum, Finset.sum_mul_sum]
+      exact sum_congr rfl fun x _ => sum_congr rfl fun y _ => by
+        rw [show (fun i => twoPointMap ((sw (x, y)).1 i) ((sw (x, y)).2 i) (z i)) = x from
+              funext fun i => by by_cases hz : z i = 0 <;> simp [sw, J, hz],
+            show (sw (x, y)).1 = J.piecewise x y from rfl, zmodPiChar_piecewise, star_mul',
+            mul_assoc]
+    · rw [sum_zmodPiChar]
+      have hiff : Jᶜ.piecewise α 0 = 0 ↔ ∀ i ∈ S, z i = 0 := by
+        rw [← freqSupp_eq_empty, freqSupp_piecewise_zero, Finset.ext_iff]
+        simp [S, J]
+      by_cases h0 : ∀ i ∈ S, z i = 0
+      · have hα : J.piecewise α 0 = α := funext fun i =>
+          if hi : i ∈ J then Finset.piecewise_eq_of_mem _ _ _ hi
+          else (Finset.piecewise_eq_of_notMem _ _ _ hi).trans
+            (not_not.1 fun h => hi (mem_filter.2 ⟨mem_univ _, h0 i (mem_freqSupp.2 h)⟩)).symm
+        rw [ite_eq_left (hiff.2 h0), ite_eq_left h0, hα, Complex.star_def, map_natCast]
+      · rw [ite_eq_right (mt hiff.1 h0), ite_eq_right h0, star_zero, mul_zero]
+  simp only [fourierCoeff_eq_inv_mul_sum, ← Complex.star_def]
+  simp_rw [mul_assoc, Finset.sum_mul, ← Finset.mul_sum]
+  rw [Finset.sum_comm]
+  simp_rw [mul_right_comm _ (star (zmodPiChar β _)), ← Finset.sum_mul, hinner, ite_mul, zero_mul,
+    ← Finset.sum_filter]
+  let eZ : {z : ι → ZMod p // ∀ i ∈ S, z i = 0} ≃ ({i : ι // i ∉ S} → ZMod p) :=
+    ⟨fun z j => z.val j.val, fun f => ⟨fun i => if h : i ∈ S then 0 else f ⟨i, h⟩,
+        fun _ hi => dite_eq_left hi⟩,
+      fun z => Subtype.ext (funext fun i => by by_cases h : i ∈ S <;> simp [h, z.property]),
+      fun _ => funext fun j => dite_eq_right j.property⟩
+  rw [sum_congr rfl fun z hz => by
+      rw [zmodPiChar_apply, sum_eq_zero fun i _ => if hbi : β i = 0 then by simp [hbi]
+          else by rw [(mem_filter.1 hz).2 i (hsupp ▸ mem_freqSupp.2 hbi), mul_zero],
+        AddChar.map_zero_eq_one, star_one, mul_one],
+    sum_const, nsmul_eq_mul,
+    show #(univ.filter fun z : ι → ZMod p => ∀ i ∈ S, z i = 0) = p ^ (Fintype.card ι - #S) by
+      rw [← Fintype.card_subtype, Fintype.card_congr eZ, Fintype.card_fun, ZMod.card,
+        Fintype.card_subtype_compl, Fintype.card_coe]]
+  simp only [Fintype.card_prod, Fintype.card_fun, ZMod.card, Nat.cast_mul, Nat.cast_pow, inv_pow]
+  rw [show (p : ℂ) ^ Fintype.card ι = (p : ℂ) ^ (Fintype.card ι - #S) * (p : ℂ) ^ #S by
+      rw [← pow_add, Nat.sub_add_cancel (card_le_univ S)]]
+  field_simp [Nat.cast_ne_zero.2 (NeZero.ne p), Nat.cast_ne_zero.2 (NeZero.ne r)]
+
+/-- **Two-point domain reduction for arbitrary functions** (Lemma 3.4 of
+[LeeLovettNareddyViola2026], ECCC TR26-251, Section 3.1, pp. 11-12):
+for every `2 ≤ p`, `r ≥ 1`, function `H : (ι → ZMod r) → ℂ`, and level `k`,
+`levelL1 H k` is at most `(p * (r - 1) / (p - 1)) ^ k` times the average of
+`levelL1 (fun z => H (fun i => twoPointMap (u i) (v i) (z i))) k` over `u, v : ι → ZMod r`. -/
+theorem levelOneNorm_twoPointMap_le {p r : ℕ} [NeZero p] [NeZero r] (hp2 : 2 ≤ p)
+    {ι : Type*} [Fintype ι] [DecidableEq ι] (H : (ι → ZMod r) → ℂ) (k : ℕ) :
+    levelL1 H k ≤
+      ((p : ℝ) * ((r : ℝ) - 1) / ((p : ℝ) - 1)) ^ k *
+        ((Fintype.card ((ι → ZMod r) × (ι → ZMod r)) : ℝ)⁻¹ *
+          ∑ uv : (ι → ZMod r) × (ι → ZMod r),
+            levelL1 (fun z : ι → ZMod p =>
+              H (fun i => twoPointMap (uv.1 i) (uv.2 i) (z i))) k) := by
+  let G (uv : (ι → ZMod r) × (ι → ZMod r)) (z : ι → ZMod p) : ℂ :=
+    H (fun i => twoPointMap (uv.1 i) (uv.2 i) (z i))
+  let invN : ℝ := (Fintype.card ((ι → ZMod r) × (ι → ZMod r)) : ℝ)⁻¹
+  have hp1_pos : (0 : ℝ) < (p : ℝ) - 1 := by cast_linarith only [hp2]
+  refine le_of_mul_le_mul_left ?_ (by positivity : (0 : ℝ) < (((p : ℝ) - 1) / (p : ℝ)) ^ k)
+  rw [← mul_assoc, ← mul_pow, show ((p : ℝ) - 1) / p * (p * ((r : ℝ) - 1) / (p - 1)) =
+      (r : ℝ) - 1 by field_simp [Nat.cast_ne_zero.2 (NeZero.ne p), hp1_pos.ne']]
+  calc (((p : ℝ) - 1) / (p : ℝ)) ^ k * levelL1 H k
+      = ∑ α with #(freqSupp α) = k, ∑ _β : ι → ZMod p with freqSupp _β = freqSupp α,
+          ((p : ℝ)⁻¹) ^ k * ‖fourierCoeff H (zmodPiChar α)‖ := by
+        rw [levelL1_eq_sum, Finset.mul_sum]
+        refine sum_congr rfl fun α hα => ?_
+        rw [sum_const, card_filter_freqSupp_eq, (mem_filter.1 hα).2, nsmul_eq_mul, Nat.cast_pow,
+          Nat.cast_sub (by omega : 1 ≤ p), Nat.cast_one, ← mul_assoc, ← mul_pow, div_eq_mul_inv]
+    _ ≤ ∑ α with #(freqSupp α) = k, ∑ β : ι → ZMod p with freqSupp β = freqSupp α,
+          invN * ∑ uv, ‖fourierCoeff (G uv) (zmodPiChar β)‖ := by
+        refine sum_le_sum fun α hα => sum_le_sum fun β hβ => ?_
+        rw [← (mem_filter.1 hα).2, ← Complex.norm_natCast p, ← norm_inv, ← norm_pow, ← norm_mul,
+          ← zmodFourierCoeff_twoPointMap_avg H α β (mem_filter.1 hβ).2, norm_mul, norm_inv,
+          Complex.norm_natCast]
+        exact mul_le_mul_of_nonneg_left ((norm_sum_le _ _).trans_eq
+          (sum_congr rfl fun _ _ => by rw [norm_mul, norm_star, AddChar.norm_apply, mul_one]))
+          (by positivity)
+    _ = invN * ∑ uv, ∑ β : ι → ZMod p with #(freqSupp β) = k,
+            ∑ _α : ι → ZMod r with freqSupp _α = freqSupp β,
+              ‖fourierCoeff (G uv) (zmodPiChar β)‖ := by
+        rw [sum_congr rfl fun _ _ => (Finset.mul_sum ..).symm.trans (congrArg _ Finset.sum_comm),
+          ← Finset.mul_sum, Finset.sum_comm]
+        refine congrArg _ (sum_congr rfl fun uv _ => ?_)
+        simp_rw [Finset.sum_filter, ite_sum_zero]
+        rw [Finset.sum_comm]
+        exact sum_congr rfl fun β _ => sum_congr rfl fun α _ => by
+          by_cases h1 : #(freqSupp α) = k <;> by_cases h2 : freqSupp β = freqSupp α <;>
+            simp [h1, h2, eq_comm]
+    _ = ((r : ℝ) - 1) ^ k * (invN * ∑ uv, levelL1 (G uv) k) := by
+        conv_rhs => rw [mul_left_comm, Finset.mul_sum]
+        refine congrArg _ (sum_congr rfl fun uv _ => ?_)
+        rw [levelL1_eq_sum, Finset.mul_sum]
+        exact sum_congr rfl fun β hβ => by
+          rw [sum_const, card_filter_freqSupp_eq, (mem_filter.1 hβ).2, nsmul_eq_mul, Nat.cast_pow,
+            Nat.cast_sub (NeZero.one_le (n := r)), Nat.cast_one]
+
+/-- **Domain reduction for Fourier growth** (Lemma 3.2 of [LeeLovettNareddyViola2026],
+ECCC TR26-251, Section 3, p. 10, via Lemma 3.4, pp. 11-12):
+if `2 ≤ p ≤ m.minFac`, `r ≥ 1`, and every `Q ∈ modLowDegree p m ι (d * (p - 1))`
+satisfies `levelL1 (fun u => ZMod.stdAddChar (Q u)) k ≤ M`, then every
+`P ∈ modLowDegree r m ι d` satisfies
+`levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (p * (r - 1) / (p - 1)) ^ k * M`. -/
+theorem levelOneNorm_domain_reduction {m p r : ℕ} [NeZero m] [NeZero p] [NeZero r]
+    (hp2 : 2 ≤ p) (hpm : p ≤ m.minFac) {d : ℕ} {M : ℝ}
+    {ι : Type*} [Fintype ι] [DecidableEq ι] {k : ℕ}
+    (hupper : ∀ Q ∈ modLowDegree p m ι (d * (p - 1)),
+      levelL1 (fun u => ZMod.stdAddChar (Q u)) k ≤ M)
+    {P : (ι → ZMod r) → ZMod m} (hP : P ∈ modLowDegree r m ι d) :
+    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤
+      ((p : ℝ) * ((r : ℝ) - 1) / ((p : ℝ) - 1)) ^ k * M := by
+  have hr1 : (0 : ℝ) ≤ (r : ℝ) - 1 := by cast_linarith only [NeZero.one_le (n := r)]
+  have hp1 : (0 : ℝ) < (p : ℝ) - 1 := by cast_linarith only [hp2]
+  have hcard_pos : (0 : ℝ) < Fintype.card ((ι → ZMod r) × (ι → ZMod r)) := by
+    exact_mod_cast Fintype.card_pos
+  refine (levelOneNorm_twoPointMap_le hp2 (fun x => ZMod.stdAddChar (P x)) k).trans ?_
+  refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+  calc (Fintype.card ((ι → ZMod r) × (ι → ZMod r)) : ℝ)⁻¹ *
+          ∑ uv : (ι → ZMod r) × (ι → ZMod r),
+            levelL1 (fun z : ι → ZMod p =>
+              ZMod.stdAddChar (P (fun i => twoPointMap (uv.1 i) (uv.2 i) (z i)))) k
+      ≤ (Fintype.card ((ι → ZMod r) × (ι → ZMod r)) : ℝ)⁻¹ *
+          ∑ _uv : (ι → ZMod r) × (ι → ZMod r), M :=
+        mul_le_mul_of_nonneg_left (sum_le_sum fun uv _ =>
+          hupper _ (comp_coordwise_mem_modLowDegree hpm
+            (fun i z => twoPointMap (uv.1 i) (uv.2 i) z) hP)) (by positivity)
+    _ = M := by
+        rw [sum_const, card_univ, nsmul_eq_mul, inv_mul_cancel_left₀ hcard_pos.ne']
 
 /-! ### 3. Strong induction and Boolean-cube specialization -/
 
-private theorem levelOneNorm_stdAddChar_modLowDegree_zero {r m : ℕ} [NeZero r] [NeZero m]
-    {ι : Type*} [Fintype ι] [DecidableEq ι] {P : (ι → ZMod r) → ZMod m}
-    (hP : P ∈ modLowDegree r m ι 0) (k : ℕ) :
-    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ 1 := by
-  obtain ⟨c, hc⟩ := modLowDegree_zero_const hP
-  have hconst : (fun x : ι → ZMod r => (ZMod.stdAddChar (P x) : ℂ)) = fun _ => ZMod.stdAddChar c :=
-    funext fun x => by rw [hc x]
-  rw [hconst, levelL1_const, AddChar.norm_apply]
-  split_ifs <;> norm_num
+private theorem fourier_induction_base_le {p m' r d : ℕ}
+    (hp2 : 2 ≤ p) (hm' : 1 ≤ m') (hr1 : 1 ≤ r) (hd1 : 1 ≤ d) (k : ℕ) :
+    let B₀ : ℝ := if m' = 1 then 1
+      else ((p : ℝ) - 1) / (m' : ℝ) * (2 : ℝ) ^ (m' ^ 2 * (d * (p - 1) * (p - 1)))
+    ((p : ℝ) * ((r : ℝ) - 1) / ((p : ℝ) - 1)) ^ k *
+        ((2 : ℝ) ^ (d * (p - 1)) * B₀ + ((2 : ℝ) ^ (d * (p - 1)) - 1) * ((p : ℝ) - 1)) ^ k ≤
+      (((r : ℝ) - 1) / ((p * m' : ℕ) : ℝ) * (2 : ℝ) ^ ((p * m') ^ 2 * d)) ^ k := by
+  intro B₀
+  set d' := d * (p - 1)
+  set E := m' ^ 2 * (d' * (p - 1))
+  have hp_pos : (0 : ℝ) < p := by cast_linarith only [hp2]
+  have hp1_pos : (0 : ℝ) < (p : ℝ) - 1 := by cast_linarith only [hp2]
+  have hm'_pos : (0 : ℝ) < m' := by cast_linarith only [hm']
+  have hr1_nn : (0 : ℝ) ≤ (r : ℝ) - 1 := by cast_linarith only [hr1]
+  have h2d : (1 : ℝ) ≤ (2 : ℝ) ^ d' := one_le_pow₀ (by norm_num)
+  have hp3 : (p : ℝ) ^ 3 ≤ (2 : ℝ) ^ (3 * p) :=
+    (pow_le_pow_left₀ (by positivity)
+      (by exact_mod_cast Nat.lt_two_pow_self.le : (p : ℝ) ≤ (2 : ℝ) ^ p) 3).trans_eq
+      (by rw [← pow_mul, mul_comm])
+  rw [← mul_pow]
+  rcases eq_or_lt_of_le hm' with rfl | hm'2
+  · simp only [B₀, ↓reduceIte, mul_one]
+    refine pow_le_pow_left₀ (mul_nonneg (by positivity) (by nlinarith)) ?_ k
+    refine (mul_le_mul_of_nonneg_left
+      (by nlinarith : _ ≤ (2 : ℝ) ^ d' * p) (by positivity)).trans ?_
+    rw [show (p : ℝ) * ((r : ℝ) - 1) / ((p : ℝ) - 1) * ((2 : ℝ) ^ d' * p) =
+        ((r : ℝ) - 1) / p * ((p : ℝ) ^ 3 / ((p : ℝ) - 1) * (2 : ℝ) ^ d') by field_simp]
+    have hcoeff : (p : ℝ) ^ 3 / ((p : ℝ) - 1) ≤ (2 : ℝ) ^ (p ^ 2 - (p - 1)) := by
+      rcases (by omega : p = 2 ∨ p = 3 ∨ 4 ≤ p) with rfl | rfl | hp4
+      · norm_num
+      · norm_num
+      · exact ((div_le_self (by positivity) (by cast_linarith only [hp4])).trans hp3).trans
+          (pow_le_pow_right₀ (by norm_num)
+            (Nat.le_sub_of_add_le (by nlinarith [show p = (p - 1) + 1 by omega])))
+    have hexp : p ^ 2 - (p - 1) + d * (p - 1) ≤ p ^ 2 * d := by
+      nlinarith [Nat.mul_le_mul_left (p ^ 2 - (p - 1)) hd1,
+        Nat.sub_add_cancel (by nlinarith [Nat.sub_le p 1] : p - 1 ≤ p ^ 2)]
+    exact mul_le_mul_of_nonneg_left (((mul_le_mul_of_nonneg_right hcoeff (by positivity)).trans_eq
+      (pow_add _ _ _).symm).trans (pow_le_pow_right₀ (by norm_num) hexp)) (by positivity)
+  · simp only [B₀, ite_eq_right (by omega : m' ≠ 1)]
+    let B : ℝ := ((p : ℝ) - 1) / (m' : ℝ) * (2 : ℝ) ^ E
+    have hB : 1 ≤ B := by
+      dsimp only [B]
+      rw [div_mul_eq_mul_div, one_le_div hm'_pos]
+      exact ((by exact_mod_cast Nat.lt_two_pow_self.le : (m' : ℝ) ≤ (2 : ℝ) ^ m').trans
+        (pow_le_pow_right₀ (by norm_num) <| (by nlinarith : m' ≤ m' ^ 2).trans
+          (Nat.le_mul_of_pos_right _ (Nat.mul_pos (Nat.mul_pos hd1 (by omega)) (by omega))))).trans
+        (le_mul_of_one_le_left (by positivity) (by cast_linarith only [hp2]))
+    refine pow_le_pow_left₀ (mul_nonneg (by positivity) (by nlinarith)) ?_ k
+    refine (mul_le_mul_of_nonneg_left (by
+      nlinarith [mul_nonneg (show 0 ≤ (2 : ℝ) ^ d' * (B - 1) + 1 by nlinarith) hp1_pos.le] :
+        _ ≤ (2 : ℝ) ^ d' * p * B) (by positivity)).trans ?_
+    rw [show (p : ℝ) * ((r : ℝ) - 1) / ((p : ℝ) - 1) * ((2 : ℝ) ^ d' * p * B) =
+        ((r : ℝ) - 1) / ((p * m' : ℕ) : ℝ) * ((p : ℝ) ^ 3 * (2 : ℝ) ^ (d' + E)) by
+      simp only [B, Nat.cast_mul, pow_add]
+      field_simp]
+    refine mul_le_mul_of_nonneg_left (((mul_le_mul_of_nonneg_right hp3 (by positivity)).trans_eq
+      (pow_add _ _ _).symm).trans (pow_le_pow_right₀ (by norm_num) ?_)) (by positivity)
+    set q := p - 1
+    dsimp only [d', E]
+    rw [show p = q + 1 by omega, Nat.add_sub_cancel, show ((q + 1) * m') ^ 2 * d =
+      m' ^ 2 * ((2 * q + 1) * d) + m' ^ 2 * (d * q * q) by ring]
+    nlinarith [Nat.mul_le_mul_right ((2 * q + 1) * d) (by nlinarith : 4 ≤ m' ^ 2),
+      show 1 ≤ q by omega]
 
-/-- Two-part strong-induction invariant at modulus `m`: the sharper bound at alphabet
-`r = m.minFac` and the general bound for all `2 ≤ r ≤ m.minFac`. -/
-private structure ModFourierGrowthBound.{u} (m : ℕ) [NeZero m] : Prop where
-  /-- Sharper `L_{1,k}` growth bound when the alphabet size equals `m.minFac`. -/
-  at_minFac :
-    ∀ [NeZero m.minFac] (d : ℕ) (ι : Type u) [Fintype ι] [DecidableEq ι]
-      (P : (ι → ZMod m.minFac) → ZMod m),
-      P ∈ modLowDegree m.minFac m ι d → ∀ k,
-        levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤
-          ((2 : ℝ) ^ (2 * m * (m / m.minFac) * d)) ^ k
-  /-- General `L_{1,k}` growth bound for every alphabet size `2 ≤ r ≤ m.minFac`. -/
-  of_le_minFac :
-    ∀ (r : ℕ) [NeZero r], 2 ≤ r → r ≤ m.minFac →
-      ∀ (d : ℕ) (ι : Type u) [Fintype ι] [DecidableEq ι] (P : (ι → ZMod r) → ZMod m),
-        P ∈ modLowDegree r m ι d → ∀ k,
-          levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤
-            ((2 : ℝ) ^ (2 * m ^ 2 * d)) ^ k
-
-private theorem levelOneNorm_modLowDegree_le_aux.{u} :
-    ∀ (m : ℕ), 2 ≤ m → ∀ [NeZero m], ModFourierGrowthBound.{u} m := by
+/-- **Fourier growth for modular polynomials** (Theorem 1.2 of [LeeLovettNareddyViola2026],
+ECCC TR26-251, Section 1 p. 3 & Section 3 pp. 10-11):
+for every nonzero modulus `m`, nonzero alphabet size `r` (in particular all `2 ≤ r ≤ m`),
+degree `d : ℕ`, level `k : ℕ`, and `P ∈ modLowDegree r m ι d`, the phase
+`x ↦ ZMod.stdAddChar (P x)` satisfies
+`levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (((r - 1) / m) * 2 ^ (m ^ 2 * d)) ^ k`. -/
+theorem levelOneNorm_modLowDegree_le.{u} {m r : ℕ} [NeZero m] [NeZero r] {d : ℕ}
+    {ι : Type u} [Fintype ι] [DecidableEq ι] {P : (ι → ZMod r) → ZMod m}
+    (hP : P ∈ modLowDegree r m ι d) (k : ℕ) :
+    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤
+      (((r : ℝ) - 1) / (m : ℝ) * (2 : ℝ) ^ (m ^ 2 * d)) ^ k := by
+  suffices ∀ (m : ℕ) [NeZero m] {r : ℕ} [NeZero r] {d : ℕ} {ι : Type u}
+      [Fintype ι] [DecidableEq ι] {P : (ι → ZMod r) → ZMod m},
+      P ∈ modLowDegree r m ι d → ∀ k, levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤
+        (((r : ℝ) - 1) / (m : ℝ) * (2 : ℝ) ^ (m ^ 2 * d)) ^ k from this m hP k
   intro m
   induction m using Nat.strong_induction_on with
   | ind m ih =>
-    intro hm _
-    set p := m.minFac
-    have hp_prime : p.Prime := Nat.minFac_prime (by omega)
-    have hp2 : 2 ≤ p := hp_prime.two_le
-    have : NeZero p := ⟨hp_prime.ne_zero⟩
-    set m' := m / p
-    have hmp : m = p * m' := (Nat.mul_div_cancel' (Nat.minFac_dvd m)).symm
-    have hm'_pos : 1 ≤ m' := Nat.div_pos (Nat.minFac_le (by omega)) hp_prime.pos
-    have : NeZero m' := ⟨by omega⟩
-    have hp_le : (p : ℝ) ≤ (2 : ℝ) ^ p := by exact_mod_cast Nat.lt_two_pow_self.le
-    have hpm : m = (p - 1 + 1) * m' := by rw [Nat.sub_add_cancel hp_prime.pos, hmp]
-    -- Part 1: Sharper bound at `r = p = m.minFac`, via prime base case or modulus reduction.
-    have hpart1 :
-        ∀ [NeZero p] (d : ℕ) (ι : Type u) [Fintype ι] [DecidableEq ι] (P : (ι → ZMod p) → ZMod m),
-          P ∈ modLowDegree p m ι d → ∀ k,
-            levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤
-              ((2 : ℝ) ^ (2 * m * m' * d)) ^ k := by
-      intro _ d ι _ _ P hP k
-      rcases eq_or_ne d 0 with rfl | hd0
-      · simpa only [mul_zero, pow_zero, one_pow] using
-          levelOneNorm_stdAddChar_modLowDegree_zero hP k
-      · have hd1 : 1 ≤ d := Nat.pos_of_ne_zero hd0
-        rcases eq_or_lt_of_le hm'_pos with hm'1 | hm'2
-        · -- Prime base case (`m' = 1`): `ZMod m'` is subsingleton, so the reduced phase is `1`.
-          have hbase : ∀ (κ : Type u) [Fintype κ] [DecidableEq κ] (R : (κ → ZMod p) → ZMod m'),
-              R ∈ modLowDegree p m' κ (d * (p - 1)) → ∀ s,
-                levelL1 (fun x => ZMod.stdAddChar (R x)) s ≤ (1 : ℝ) ^ s := by
-            intro κ _ _ R _ s
-            have : Subsingleton (ZMod m') :=
-              Fintype.card_le_one_iff_subsingleton.1 (by rw [ZMod.card, ← hm'1])
-            have hconst : (fun x : κ → ZMod p => (ZMod.stdAddChar (R x) : ℂ)) = fun _ => 1 :=
-              funext fun x => by rw [Subsingleton.elim (R x) 0, AddChar.map_zero_eq_one]
-            rw [hconst, levelL1_const, norm_one, one_pow]
-            split_ifs <;> norm_num
-          refine (levelOneNorm_modulus_reduction.{u} (m := m) (p := p) (m' := m') hm rfl hmp le_rfl
-            hbase hP k).trans (pow_le_pow_left₀ (by positivity) ?_ k)
-          rw [mul_one]
-          have hexp : d + p ≤ 2 * m * m' * d := by
-            rw [hmp, ← hm'1, mul_one, mul_one]
-            nlinarith
-          calc (2 : ℝ) ^ d * (p : ℝ)
-              ≤ (2 : ℝ) ^ d * (2 : ℝ) ^ p := by gcongr
-            _ = (2 : ℝ) ^ (d + p) := (pow_add 2 d p).symm
-            _ ≤ (2 : ℝ) ^ (2 * m * m' * d) := pow_le_pow_right₀ (by norm_num) hexp
-        · -- Composite step (`2 ≤ m'`): apply strong IH at `m' < m` and modulus reduction.
-          have hm'_lt : m' < m := by nlinarith
-          have hp_le_minFac : p ≤ m'.minFac := Nat.minFac_le_of_dvd
-            (Nat.minFac_prime (by omega)).two_le
-            ((Nat.minFac_dvd m').trans (hmp ▸ dvd_mul_left m' p))
-          have hpm'_le : p ≤ m' := hp_le_minFac.trans (Nat.minFac_le (by omega))
-          have hbase := (ih m' hm'_lt hm'2).of_le_minFac p hp2 hp_le_minFac (d * (p - 1))
-          refine (levelOneNorm_modulus_reduction.{u} (m := m) (p := p) (m' := m') hm rfl hmp
-            (one_le_pow₀ (by norm_num)) (fun κ _ _ R hR s => hbase κ R hR s) hP k).trans
-            (pow_le_pow_left₀ (by positivity) ?_ k)
-          have hexp : d + p + 2 * m' ^ 2 * (d * (p - 1)) ≤ 2 * m * m' * d := by
-            have hm_eq : 2 * m * m' * d = 2 * m' ^ 2 * (d * (p - 1)) + 2 * m' ^ 2 * d := by
-              rw [hpm]
-              ring
-            have hpm2 : p ≤ m' ^ 2 := by nlinarith
-            have hm2 : 2 ≤ m' ^ 2 := by nlinarith
-            nlinarith
-          calc (2 : ℝ) ^ d * (p : ℝ) * (2 : ℝ) ^ (2 * m' ^ 2 * (d * (p - 1)))
-              ≤ (2 : ℝ) ^ d * (2 : ℝ) ^ p * (2 : ℝ) ^ (2 * m' ^ 2 * (d * (p - 1))) := by gcongr
-            _ = (2 : ℝ) ^ (d + p + 2 * m' ^ 2 * (d * (p - 1))) := by rw [← pow_add, ← pow_add]
-            _ ≤ (2 : ℝ) ^ (2 * m * m' * d) := pow_le_pow_right₀ (by norm_num) hexp
-    -- Part 2: General alphabet `2 ≤ r ≤ p` via Part 1 (when `r = p`) or domain reduction (`r < p`).
-    refine ⟨hpart1, fun r _ hr hrp d ι _ _ P hP k => ?_⟩
-    rcases eq_or_ne d 0 with rfl | hd0
-    · simpa only [mul_zero, pow_zero, one_pow] using levelOneNorm_stdAddChar_modLowDegree_zero hP k
-    · have hd1 : 1 ≤ d := Nat.pos_of_ne_zero hd0
-      rcases eq_or_lt_of_le hrp with rfl | hr_lt
-      · refine (hpart1 d ι P hP k).trans (pow_le_pow_left₀ (by positivity)
-          (pow_le_pow_right₀ (by norm_num) ?_) k)
-        have hm'_le_m : m' ≤ m := Nat.div_le_self m p
-        rw [sq, ← mul_assoc 2 m m]
-        gcongr
-      · have hr1_nn : (0 : ℝ) ≤ (r : ℝ) - 1 := by cast_linarith only [hr]
-        refine (levelOneNorm_domain_reduction (m := m) (p := p) (r := r) rfl hr hr_lt
-          (B := (2 : ℝ) ^ (2 * m * m' * (d * (p - 1))))
-          (fun Q hQ s => hpart1 (d * (p - 1)) ι Q hQ s) hP k).trans
-          (pow_le_pow_left₀ (by positivity) ?_ k)
-        have hpr_le : (p : ℝ) * ((r : ℝ) - 1) ≤ (2 : ℝ) ^ (2 * p) := by
-          have hr1_le : (r : ℝ) - 1 ≤ p := by cast_linarith only [hr_lt]
-          calc (p : ℝ) * ((r : ℝ) - 1)
-              ≤ (p : ℝ) * p := mul_le_mul_of_nonneg_left hr1_le (by positivity)
-            _ ≤ (2 : ℝ) ^ p * (2 : ℝ) ^ p := mul_le_mul hp_le hp_le (by positivity) (by positivity)
-            _ = (2 : ℝ) ^ (2 * p) := by rw [← pow_add, two_mul]
-        have hexp : 2 * p + 2 * m * m' * (d * (p - 1)) ≤ 2 * m ^ 2 * d := by
-          have hsplit : 2 * m ^ 2 * d = 2 * m * m' * (d * (p - 1)) + 2 * m * m' * d := by
-            rw [sq, hpm]
-            ring
-          nlinarith [Nat.minFac_le (by omega : 0 < m), Nat.mul_pos hm'_pos hd1]
-        calc (p : ℝ) * ((r : ℝ) - 1) * (2 : ℝ) ^ (2 * m * m' * (d * (p - 1)))
-            ≤ (2 : ℝ) ^ (2 * p) * (2 : ℝ) ^ (2 * m * m' * (d * (p - 1))) := by gcongr
-          _ = (2 : ℝ) ^ (2 * p + 2 * m * m' * (d * (p - 1))) := (pow_add _ _ _).symm
-          _ ≤ (2 : ℝ) ^ (2 * m ^ 2 * d) := pow_le_pow_right₀ (by norm_num) hexp
-
-/-- **Fourier growth for modular polynomials** (original clean-room proof after the abstract of
-[LeeLovettNareddyViola2026]):
-for every modulus `m ≥ 2`, alphabet `2 ≤ r ≤ m.minFac`, degree `d : ℕ`, level `k : ℕ`, and
-`P ∈ modLowDegree r m ι d`, the phase `x ↦ ZMod.stdAddChar (P x)` satisfies
-`levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (2 ^ (2 * m ^ 2 * d)) ^ k`. -/
-theorem levelOneNorm_modLowDegree_le.{u} {m r : ℕ} [NeZero m] [NeZero r]
-    (hm : 2 ≤ m) (hr : 2 ≤ r) (hrp : r ≤ m.minFac) {d : ℕ}
-    {ι : Type u} [Fintype ι] [DecidableEq ι] {P : (ι → ZMod r) → ZMod m}
-    (hP : P ∈ modLowDegree r m ι d) (k : ℕ) :
-    levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ ((2 : ℝ) ^ (2 * m ^ 2 * d)) ^ k :=
-  (levelOneNorm_modLowDegree_le_aux.{u} m hm).of_le_minFac r hr hrp d ι P hP k
+    intro _ r _ d ι _ _ P hP k
+    have hr1 : (0 : ℝ) ≤ (r : ℝ) - 1 := by cast_linarith only [NeZero.one_le (n := r)]
+    have hbase_nn : 0 ≤ ((r : ℝ) - 1) / (m : ℝ) * (2 : ℝ) ^ (m ^ 2 * d) := by positivity
+    by_cases hm : 2 ≤ m
+    · rcases eq_or_ne d 0 with rfl | hd0
+      · obtain ⟨c, hc⟩ := modLowDegree_zero_const hP
+        exact levelOneNorm_stdAddChar_const_le hc hbase_nn k
+      · set p := m.minFac
+        have hp_prime : p.Prime := Nat.minFac_prime (by omega)
+        have hp2 : 2 ≤ p := hp_prime.two_le
+        have : NeZero p := ⟨hp_prime.ne_zero⟩
+        set m' := m / p
+        have hmp : m = p * m' := (Nat.mul_div_cancel' (Nat.minFac_dvd m)).symm
+        have hm'_pos : 1 ≤ m' := Nat.div_pos (Nat.minFac_le (by omega)) hp_prime.pos
+        have : NeZero m' := ⟨by omega⟩
+        let B₀ : ℝ := if m' = 1 then 1
+          else ((p : ℝ) - 1) / (m' : ℝ) * (2 : ℝ) ^ (m' ^ 2 * (d * (p - 1) * (p - 1)))
+        refine (levelOneNorm_domain_reduction hp2 le_rfl (fun Q hQ =>
+          levelOneNorm_modulus_reduction.{u} (m := m) (p := p) (m' := m') (B₀ := B₀)
+            rfl hmp (fun κ _ _ R hR s => by
+              dsimp only [B₀]
+              split_ifs with hm'1
+              · have : Subsingleton (ZMod m') :=
+                  Fintype.card_le_one_iff_subsingleton.1 (by rw [ZMod.card, hm'1])
+                exact levelOneNorm_stdAddChar_const_le
+                  (fun x => Subsingleton.elim (R x) 0) zero_le_one s
+              · exact ih m' (by nlinarith) hR s) hQ k) hP).trans ?_
+        simpa only [← hmp] using
+          fourier_induction_base_le hp2 hm'_pos (NeZero.one_le (n := r)) (Nat.pos_of_ne_zero hd0) k
+    · have hm1 : m = 1 := Nat.le_antisymm (by omega) (NeZero.one_le (n := m))
+      subst hm1
+      exact levelOneNorm_stdAddChar_const_le (fun x => Subsingleton.elim (P x) 0) hbase_nn k
 
 /-- Boolean-cube character `chi ℂ S x` matches `zmodPiChar` under `Cslib.BitString.toZModSpace`. -/
 theorem zmodChi_two_eq_chi {ι : Type*} [Fintype ι] [DecidableEq ι]
@@ -759,20 +617,24 @@ theorem zmodChi_two_eq_chi {ι : Type*} [Fintype ι] [DecidableEq ι]
       exact h1
   · simp [hi, h0]
 
-/-- **Boolean-cube Fourier growth for degree-`d` mod-`m` polynomials** (original clean-room proof
-after the abstract of [LeeLovettNareddyViola2026]): for every modulus `m ≥ 2` (prime or composite),
-degree `d`, level `k`, and `P ∈ lowDegree (ZMod m) ι d`,
-`∑_{|S| = k} ‖(2 ^ |ι|)⁻¹ ∑_x e_m(P(x)) χ_S(x)‖ ≤ (2 ^ (2 * m ^ 2 * d)) ^ k`. -/
-theorem levelOneNorm_bool_lowDegree_le.{u} {m : ℕ} [NeZero m] (hm : 2 ≤ m) {d : ℕ}
+/-- **Boolean-cube Fourier growth for degree-`d` mod-`m` polynomials** (Theorem 1.2 at `r = 2`
+of [LeeLovettNareddyViola2026], ECCC TR26-251, Section 1 p. 3 & Section 3 pp. 10-11):
+for every nonzero modulus `m` (prime or composite), degree `d`, level `k`, and
+`P ∈ lowDegree (ZMod m) ι d`,
+`∑_{|S| = k} ‖(2 ^ |ι|)⁻¹ ∑_x e_m(P(x)) χ_S(x)‖ ≤ (2 ^ (m ^ 2 * d) / m) ^ k`. -/
+theorem levelOneNorm_bool_lowDegree_le.{u} {m : ℕ} [NeZero m] {d : ℕ}
     {ι : Type u} [Fintype ι] [DecidableEq ι] {P : (ι → Bool) → ZMod m}
     (hP : P ∈ lowDegree (ZMod m) ι d) (k : ℕ) :
     ∑ S : Finset ι with #S = k,
       ‖((2 : ℂ) ^ Fintype.card ι)⁻¹ * ∑ x : ι → Bool, ZMod.stdAddChar (P x) * chi ℂ S x‖ ≤
-      ((2 : ℝ) ^ (2 * m ^ 2 * d)) ^ k := by
-  have h2le : 2 ≤ m.minFac := (Nat.minFac_prime (by omega)).two_le
+      ((2 : ℝ) ^ (m ^ 2 * d) / (m : ℝ)) ^ k := by
   have hP2 : (fun y : ι → ZMod 2 => P ((toZModSpace ι).symm y)) ∈ modLowDegree 2 m ι d :=
     mem_lowDegree_iff_comp_mem_modLowDegree.1 hP
-  have hbound := levelOneNorm_modLowDegree_le.{u} hm le_rfl h2le hP2 k
+  have hbound : levelL1 (fun y => ZMod.stdAddChar (P ((toZModSpace ι).symm y))) k ≤
+      ((2 : ℝ) ^ (m ^ 2 * d) / (m : ℝ)) ^ k := by
+    refine (levelOneNorm_modLowDegree_le.{u} hP2 k).trans_eq ?_
+    congr 1
+    norm_num [div_eq_mul_inv, mul_comm]
   -- Identify `Finset ι` with `ι → ZMod 2` via indicator vectors.
   let ind : Finset ι ≃ (ι → ZMod 2) :=
     { toFun S i := if i ∈ S then 1 else 0

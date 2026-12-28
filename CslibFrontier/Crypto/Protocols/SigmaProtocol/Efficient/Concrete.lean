@@ -13,6 +13,7 @@ public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Efficient
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Efficient.Verifier
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Guessing
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.ProofOfKnowledge
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
@@ -21,6 +22,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.RealizePPT
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete security, soundness, and sharpness for efficient Sigma protocols
@@ -613,20 +615,11 @@ theorem not_wordTranscript_indistinguishableWithin_of_eq {Resource : Type*}
     (hlt : ε κ r < 1) :
     ¬ Game.IndistinguishableWithin (wordTranscriptRealGame P enc i x y c)
         (wordTranscriptSimGame program enc i y c) Within ε := by
-  let target := encProd encBits encBits (enc.commitment i t₀, enc.response i z₀)
-  let D : ℕ → List Bool → ProbComp Bool := fun _ w => pure (decide (w = target))
-  have h1 : wordTranscriptRealGame P enc i x y c D κ = PMF.pure true := by
-    simp [wordTranscriptRealGame, hreal, D, target]
-  have h0 : wordTranscriptSimGame program enc i y c D κ = PMF.pure false := by
-    simp only [pmf_norm, wordTranscriptSimGame, D]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun w hw => ?_
-    have hne : encProd encBits encBits w ≠ target :=
-      (encProd encBits encBits).injective.ne fun heq => hsim (heq ▸ hw)
-    exact congrArg PMF.pure (decide_eq_false hne)
-  intro h
-  exact not_lt_of_ge ((by rw [h1, h0, Game.advantage_pure_of_ne Bool.false_ne_true.symm] :
-    Game.advantage (wordTranscriptRealGame P enc i x y c D κ)
-      (wordTranscriptSimGame program enc i y c D κ) = 1) ▸ h κ r D hD) hlt
+  refine Game.IndistinguishableWithin.not_of_lt κ r _ hD (hlt.trans_eq ?_)
+  refine (Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (by simp [wordTranscriptRealGame, hreal]) fun b hb => ?_).symm
+  supp_cases hb [wordTranscriptSimGame] with ⟨w, hw, rfl⟩
+  exact decide_eq_false ((encProd encBits encBits).injective.ne fun heq => hsim (heq ▸ hw))
 
 /-- Certified Attack Game 20.4 adversary submitting `(x₀, y₀)` and running a polynomial-time
 word predicate `predWord` on `(i, enc.commitment i t, enc.challenge i c, enc.response i z)`. -/
@@ -655,41 +648,6 @@ theorem isPPT_conversationPredAdversary {enc : Encoding I Y T C Z} {encW : ∀ i
     realize_ppt
   guess := by realize_ppt [conversationPredAdversary]
 
-private theorem eval_chvzkReal_conversationPred
-    {P : ∀ i, SigmaProtocol (X i) (Y i) (T i) (C i) (Z i)}
-    [∀ i, Fintype (C i)] [∀ i, Nonempty (C i)]
-    {R : ∀ i, X i → Y i → Prop} {enc : Encoding I Y T C Z}
-    {predWord : I × List Bool × List Bool × List Bool → Bool} {setup : ℕ → PMF I}
-    {x₀ : ∀ i, X i} {y₀ : ∀ i, Y i} {n : ℕ}
-    (hxy₀ : ∀ i ∈ (setup n).support, R i (x₀ i) (y₀ i)) {b : Bool}
-    (hb : ∀ i ∈ (setup n).support, ∀ t c z, (t, c, z) ∈ ((P i).conversation (x₀ i) (y₀ i)).support →
-      predWord (i, enc.commitment i t, enc.challenge i c, enc.response i z) = b) :
-    chvzkRealGame P R setup (conversationPredAdversary enc predWord x₀ y₀) n =
-      PMF.pure b := by
-  simp only [pmf_norm, chvzkRealGame, chvzkExperiment, conversationPredAdversary]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun i hi => ?_
-  simp only [hxy₀ i hi, ↓reduceIte]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun ⟨t, c, z⟩ hconv => ?_
-  simp [hb i hi t c z hconv]
-
-private theorem eval_chvzkSim_conversationPred
-    {R : ∀ i, X i → Y i → Prop} {enc : Encoding I Y T C Z}
-    [∀ i, Fintype (C i)] [∀ i, Nonempty (C i)]
-    {predWord : I × List Bool × List Bool × List Bool → Bool} {setup : ℕ → PMF I}
-    {x₀ : ∀ i, X i} {y₀ : ∀ i, Y i} {n : ℕ}
-    (hxy₀ : ∀ i ∈ (setup n).support, R i (x₀ i) (y₀ i)) {sim : Simulator I Y T C Z} {b : Bool}
-    (hb : ∀ i ∈ (setup n).support, ∀ c, ∀ tz ∈ (ProbComp.eval (sim i (y₀ i) c)).support,
-      predWord (i, enc.commitment i tz.1, enc.challenge i c, enc.response i tz.2) = b) :
-    chvzkSimGame R setup sim (conversationPredAdversary enc predWord x₀ y₀) n =
-      PMF.pure b := by
-  simp only [pmf_norm, chvzkSimGame, chvzkExperiment, simulatedConversation,
-    conversationPredAdversary]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun i hi => ?_
-  simp only [hxy₀ i hi, ↓reduceIte]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun c _ => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun tz htz => ?_
-  simp [hb i hi c tz htz]
-
 /-- Whenever honest conversations on `(x₀ i, y₀ i)` for all `i ∈ (setup n).support` set
 `predWord = true` with probability `1` and `sim` sets `predWord = false` with probability `1`,
 `conversationPredAdversary` achieves exact advantage `1` in Attack Game 20.4. -/
@@ -708,8 +666,13 @@ theorem advantage_chvzk_conversationPred_eq_one
     Game.advantage
       (chvzkRealGame P R setup (conversationPredAdversary enc predWord x₀ y₀) n)
       (chvzkSimGame R setup sim (conversationPredAdversary enc predWord x₀ y₀) n) = 1 := by
-  rw [eval_chvzkReal_conversationPred hxy₀ h0, eval_chvzkSim_conversationPred hxy₀ hs,
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun b hb => ?_) (fun b hb => ?_)
+  · supp_cases hb [pmf_norm, chvzkRealGame, chvzkExperiment, conversationPredAdversary]
+      with ⟨i, hi, ⟨_, ⟨t, c, z⟩, hconv, rfl⟩ | ⟨hn, _⟩⟩
+    exacts [h0 i hi t c z hconv, (hn (hxy₀ i hi)).elim]
+  · supp_cases hb [pmf_norm, chvzkSimGame, chvzkExperiment, simulatedConversation,
+      conversationPredAdversary] with ⟨i, hi, ⟨_, c, tz, htz, rfl⟩ | ⟨hn, _⟩⟩
+    exacts [hs i hi c tz htz, (hn (hxy₀ i hi)).elim]
 
 /-- Single-adversary `= 1` conversation-predicate separation: separates real Attack Game 20.4
 from `sim` over arbitrary `{Within}` admitting `conversationPredAdversary` whenever `predWord`
@@ -789,8 +752,6 @@ theorem advantage_chvzk_witnessLeak_sum_ge_one
       Game.advantage
         (chvzkRealGame P R setup (conversationPredAdversary enc predWord x₁ y₀) n)
         (chvzkSimGame R setup sim (conversationPredAdversary enc predWord x₁ y₀) n) := by
-  have hr₀ := eval_chvzkReal_conversationPred hxy₀ h0
-  have hr₁ := eval_chvzkReal_conversationPred hxy₁ h1
   have hsim :
       chvzkSimGame R setup sim (conversationPredAdversary enc predWord x₁ y₀) n =
       chvzkSimGame R setup sim (conversationPredAdversary enc predWord x₀ y₀) n := by
@@ -798,9 +759,19 @@ theorem advantage_chvzk_witnessLeak_sum_ge_one
       conversationPredAdversary]
     peel_binds i
     simp only [hxy₀ i i_mem, hxy₁ i i_mem, ↓reduceIte]
-  rw [hr₀, hr₁, hsim, ← Game.advantage_pure_of_ne Bool.false_ne_true.symm]
-  game_trans [chvzkSimGame R setup sim (conversationPredAdversary enc predWord x₀ y₀) n]
-    using [le_rfl, le_rfl]
+  rw [hsim]
+  refine le_trans (Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (g₁ := chvzkRealGame P R setup (conversationPredAdversary enc predWord x₀ y₀) n)
+    (g₂ := chvzkRealGame P R setup (conversationPredAdversary enc predWord x₁ y₀) n)
+    (fun b hb => ?_) (fun b hb => ?_)).ge ?_
+  · supp_cases hb [pmf_norm, chvzkRealGame, chvzkExperiment, conversationPredAdversary]
+      with ⟨i, hi, ⟨_, ⟨t, c, z⟩, hconv, rfl⟩ | ⟨hn, _⟩⟩
+    exacts [h0 i hi t c z hconv, (hn (hxy₀ i hi)).elim]
+  · supp_cases hb [pmf_norm, chvzkRealGame, chvzkExperiment, conversationPredAdversary]
+      with ⟨i, hi, ⟨_, ⟨t, c, z⟩, hconv, rfl⟩ | ⟨hn, _⟩⟩
+    exacts [h1 i hi t c z hconv, (hn (hxy₁ i hi)).elim]
+  · game_trans [chvzkSimGame R setup sim (conversationPredAdversary enc predWord x₀ y₀) n]
+      using [le_rfl, le_rfl]
 
 /-- Any protocol whose conversations allow distinguishing two witnesses `x₀, x₁` of `y₀` across
 `(setup κ).support` fails `Game.IndistinguishableWithin` below `1 / 2` for *every* simulator

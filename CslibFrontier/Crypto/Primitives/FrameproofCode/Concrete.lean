@@ -9,9 +9,9 @@ module
 
 public import CslibFrontier.Crypto.Primitives.FrameproofCode
 public import CslibFrontier.Crypto.Game.Concrete
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Languages.Probabilistic.Norm
-import CslibFrontier.Probability.PMF.Support
 
 /-!
 # Concrete collusion-framing security and sharpness for frameproof codes
@@ -131,13 +131,9 @@ theorem succWithin_framingGame_of_isFrameproof {Resource : Type*}
     {Within : ℕ → Resource → (ℕ → ProbComp (FramingAttempt ι α)) → Prop}
     {c : ℕ → ℕ} {Γ : ℕ → Finset (ι → α)}
     (hfp : ∀ n, IsFrameproof (c n) (Γ n)) :
-    Game.SuccWithin (framingGame c Γ) Within (fun _ _ => 0) := by
-  intro n _ A _
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  rw [framingGame, Cslib.Probability.PMF.map_eq_pure_iff]
-  intro attempt _
-  exact @decide_eq_false _ (Classical.propDecidable _)
-    (FramingAttempt.not_isValid_of_isFrameproof (hfp n) attempt)
+    Game.SuccWithin (framingGame c Γ) Within (fun _ _ => 0) :=
+  fun n _ _ _ => (Game.succProbability_eq_zero_of_support <| by
+    simp [framingGame, FramingAttempt.not_isValid_of_isFrameproof (hfp n)]).le
 
 /-- Conditional refutation over arbitrary `{Within}`: if `attempt.IsValid (c n) (Γ n)` holds and
 `framingForager attempt` is admitted within budget at `(n, r)` with `ε n r < 1`, then

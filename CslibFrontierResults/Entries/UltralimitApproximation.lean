@@ -34,7 +34,32 @@ register_result "ultralimit-constant-proper" where
     ultralimit of the constant family. The source states this for sequences and non-principal \
     ultrafilters on the natural numbers, and does not name the base points; the constant base \
     point p is used here. The rest of I.5.55, that the ultralimit of a countably \
-    infinite discrete space is uncountable, is not formalized."
+    infinite discrete space is uncountable and discrete, is registered under \
+    `ultralimit-constant-discrete-uncountable`."
+
+register_result "ultralimit-constant-discrete-uncountable" where
+  title := "The non-principal ultralimit of a constant infinite {0, 1}-discrete space is \
+    uncountable and discrete"
+  topic := "metric geometry"
+  sources := [
+    { paper := BridsonHaefliger1999,
+      theorem := "I.5.55 Remarks, sentences 2–3",
+      locator := "Chapter I.5, p. 79" }
+  ]
+  theorems := [
+    Cslib.Ultralimit.dist_eq_one_of_ne,
+    Cslib.Ultralimit.not_countable_const_of_discrete
+  ]
+  review := .recorded
+  scope := "If `ω`-almost every factor carries the `{0, 1}`-valued discrete metric, their pointed \
+    ultralimit carries the `{0, 1}`-valued discrete metric (`dist_eq_one_of_ne`, over any \
+    ultrafilter on any index type). For any infinite `{0, 1}`-valued discrete pseudometric space \
+    Y and any non-principal ultrafilter on the natural numbers, the pointed ultralimit of the \
+    constant sequence at Y is uncountable (`not_countable_const_of_discrete`), and an inline \
+    concrete witness on `List Unit` proves completeness of the `{0, 1}`-discrete metric and \
+    non-existence of an isometry, showing properness in `exists_isometryEquiv_const` cannot \
+    be weakened to completeness. The source states this for a countably infinite set with the \
+    discrete metric; the theorem holds for every infinite set."
 
 register_result "ultralimit-approximating-spaces" where
   title := "Ultralimits of convergent metric spaces are isometric to the limit"

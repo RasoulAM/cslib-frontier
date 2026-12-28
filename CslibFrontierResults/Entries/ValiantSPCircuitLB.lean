@@ -17,9 +17,9 @@ register_result "nseth-valiant-series-parallel-circuit-lb" where
     under ¬NSETH"
   topic := "fine-grained complexity"
   sources := [
-    { paper := CarmosinoGaoImpagliazzoMihajlinPaturiSchneider2016,
-      theorem := "Theorem 1(2)",
-      locator := unverified }
+    { paper := CarmosinoGaoImpagliazzoMihajlinPaturiSchneider2016, theorem := "Theorem 1(2)",
+      locator := "ITCS 2016, Section 4, printed pp. 263-264 / PDF pp. 3-4 (ECCC TR15-148, Theorem \
+        4.1(2), pp. 6-7, and Appendix B, pp. 18-20)" }
   ]
   theorems := [
     Cslib.Complexity.exists_mem_ENP_notMem_valiantSPLinearSize_of_not_NSETH
@@ -27,10 +27,17 @@ register_result "nseth-valiant-series-parallel-circuit-lb" where
   corollaries := [
     Cslib.Circuits.exists_circuit_valiantSP_separator
   ]
-  review := .recorded
-  reviewNote := "Recorded from issue #15901 pending independent primary-source verification of \
-    CarmosinoGaoImpagliazzoMihajlinPaturiSchneider2016 (ITCS 2016, Theorem 1(2)). Historical \
-    credit for VSP graph depth reduction (paywalled, uninspected): Valiant (1977, MFCS / LNCS 53)."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CarmosinoGaoImpagliazzoMihajlinPaturiSchneider2016 (ITCS 2016, Section 4, Theorem 1(2), \
+    printed pp. 263-264 / PDF pp. 3-4; also checked ECCC TR15-148 Theorem 4.1(2) pp. 6-7 and \
+    Appendix B pp. 18-20): verified NSETH, ENP, IsValiantSPCircuit, ValiantSPLinearSize, \
+    exists_circuit_valiantSP_separator, and \
+    exists_mem_ENP_notMem_valiantSPLinearSize_of_not_NSETH; all 6 points match. Pinned source: \
+    Carmosino et al. ITCS 2016 camera-ready PDF \
+    (https://people.csail.mit.edu/virgi/6.s078/papers/nseth.pdf, pp. 261-270, SHA-256 \
+    1daefd6bf4bf5e30) and ECCC TR15-148 (Wayback archive, SHA-256 078124da384d9cd0)."
   scope := "Formalizes ¬NSETH → ∃ L ∈ ENP encBits, L ∉ ValiantSPLinearSize (fullInterpretation \
     (k := 2)) on native multi-tape Turing machine verifiers (NondeterministicSETH) and full-binary \
     B₂ circuits of linear size ≤ c * (n + 1) admitting a not-necessarily-injective non-crossing \

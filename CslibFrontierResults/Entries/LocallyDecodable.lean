@@ -21,8 +21,8 @@ register_result "katz-trevisan-ldc-smoothing" where
   topic := "codes"
   sources := [
     { paper := KatzTrevisan2000,
-      theorem := "Theorem 1",
-      locator := unverified },
+      theorem := "Theorem 1 and §4 adaptive-to-nonadaptive reduction",
+      locator := "STOC 2000 author PDF (stoc00kt.pdf): §2 Defs 1-2 & Thm 1 p. 3, §4 p. 6" },
     { paper := KerenidisDeWolf2004,
       theorem := "Theorem 9",
       locator := "Appendix B, p. 14 (arXiv:quant-ph/0208062v2)" },
@@ -37,6 +37,14 @@ register_result "katz-trevisan-ldc-smoothing" where
     Cslib.Code.IsLocalDecoder.isSmoothDecoder_adaptive,
     Cslib.Code.IsLocallyDecodable.isSmoothCode
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    KatzTrevisan2000 (stoc00kt.pdf, SHA-256 b5676053, §2 Defs 1-2 & Thm 1 p. 3, §4 p. 6) and \
+    KerenidisDeWolf2004 (arXiv:quant-ph/0208062v2, SHA-256 9aa21894, Appendix B printed p. 14 / \
+    PDF p. 15, Theorem 9). Verified all 4 theorems in Smoothing.lean and definitions in \
+    Basic.lean; all 6 points match. Co-cited Yekhanin2012 (LDC_now.pdf) was unavailable during \
+    this pass. Kept at .recorded because co-cited source Yekhanin2012 remains unverified."
   scope := "For messages ι → Bool and codewords P → Γ over a finite alphabet Γ, local decoders \
     are worst-case q-query ProbOracleComp programs (IsQueryBounded q), while IsSmoothDecoder \
     requires non-adaptive q-query decoding (IsNonadaptive q) and bounds expected reads of each \
@@ -50,17 +58,19 @@ register_result "katz-trevisan-ldc-smoothing" where
     (IsLocalDecoder.isSmoothDecoder_adaptive, IsLocallyDecodable.isSmoothCode; no loss at \
     q ≤ 1). Formalizes Steps 1–2 of Yekhanin2012 Lemma 5.2 (Step 3 hypergraph matchings are in \
     Matching.lean; Step 4's binary XOR normal form, Definition 5.1, is not formalized here). \
-    Checked against KerenidisDeWolf2004 (arXiv:quant-ph/0208062v2, Appendix B, p. 14) and \
-    Yekhanin2012 (author draft LDC_now.pdf, §5.1, pp. 57–58; published monograph pagination \
-    unverified); KatzTrevisan2000 page locators remain unverified."
+    Checked against KatzTrevisan2000 (STOC 2000 author PDF stoc00kt.pdf, §2 p. 3, §4 p. 6), \
+    KerenidisDeWolf2004 (arXiv:quant-ph/0208062v2, Appendix B, p. 14), and Yekhanin2012 (author \
+    draft LDC_now.pdf, §5.1, pp. 57-58; published monograph pagination unverified)."
 
 register_result "katz-trevisan-ldc-lower-bound" where
   title := "Katz–Trevisan Ω(k^(q/(q-1))) length lower bound for q-query locally decodable codes"
   topic := "codes"
   sources := [
     { paper := KatzTrevisan2000,
-      theorem := unverified,
-      locator := unverified },
+      theorem := "Theorem 2 (entropy recovery), Lemmas 4-5, Theorem 6 (smooth/nonadaptive LDC \
+        lower bound), and §4 adaptive reduction",
+      locator := "STOC 2000 author PDF (stoc00kt.pdf): §2 Defs 1-2 & Thm 1 p. 3, §3.1 Thm 2 p. 4, \
+        §3.3 Lemmas 4-5 & Thm 6 pp. 5-6, §4 p. 6" },
     { paper := Yekhanin2012,
       theorem := "Lemma 5.3 and Theorem 5.4",
       locator := "§5.2, pp. 61–63 (author draft LDC_now.pdf; published monograph pagination \
@@ -75,6 +85,15 @@ register_result "katz-trevisan-ldc-lower-bound" where
     Cslib.Code.IsLocallyDecodable.pow_le_pow,
     Cslib.Code.IsLocallyDecodable.rpow_le_card
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against primary source \
+    KatzTrevisan2000 (stoc00kt.pdf, SHA-256 b5676053, §2 Defs 1-2 & Thm 1 p. 3, §3.1 Thm 2 p. 4, \
+    §3.3 Lemmas 4-5 & Thm 6 pp. 5-6, §4 p. 6). Verified all 7 theorems in LowerBound.lean and \
+    definitions in Basic.lean; all 6 points match. Co-cited survey Yekhanin2012 (LDC_now.pdf) was \
+    unavailable during this pass (MSR HTTP 403, MIT/Wayback 404) so its Lemma 5.3 / Theorem 5.4 \
+    locators were not re-verified. Kept at .recorded because co-cited source Yekhanin2012 remains \
+    unverified."
   scope := "Unconditional information-theoretic length lower bounds for (q, c, ε) smooth codes \
     and (q, δ, ε) locally decodable codes C : (ι → Bool) → P → Γ (k = |ι|, n = |P|) over an \
     arbitrary finite alphabet Γ, with worst-case query budget IsQueryBounded q (ProbOracleComp) \
@@ -95,8 +114,9 @@ register_result "katz-trevisan-ldc-lower-bound" where
     (adaptive LDCs). The binary XOR normal form (Yekhanin2012 Definition 5.1 / Lemma 5.2 Step 4) \
     is not covered here; binary two-query exponential lower bounds are covered separately by \
     kerenidis-de-wolf-two-query-ldc-exponential (TwoQueryExponential.lean). Checked against \
-    Yekhanin2012 (author draft LDC_now.pdf, §5.2, pp. 61–63; published monograph pagination \
-    unverified); KatzTrevisan2000 theorem numbering and page locators remain unverified."
+    KatzTrevisan2000 (STOC 2000 author PDF stoc00kt.pdf, §2 p. 3, §3.1 p. 4, §3.3 pp. 5-6, \
+    §4 p. 6) and Yekhanin2012 (author draft LDC_now.pdf, §5.2, pp. 61-63; published monograph \
+    pagination unverified)."
 
 register_result "gkst-linear-two-query-combinatorial-lemma" where
   title := "Goldreich–Karloff–Schulman–Trevisan combinatorial lemma for linear 2-query decoding \
@@ -110,6 +130,14 @@ register_result "gkst-linear-two-query-combinatorial-lemma" where
   theorems := [
     Cslib.Code.linear_two_wldc_lower_bound
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    GoldreichKarloffSchulmanTrevisan2006 (ECCC TR01-080 dated Nov 14, 2001 via Wayback, SHA-256 \
+    1eb987f3, §3.2 printed p. 9 / PDF p. 10, Lemma 3.3; cross-checked CCC 2002 CaltechAUTHORS PDF, \
+    SHA-256 e80fce5c, §3.2 p. 5). Verified IsLinearWeakLDC and linear_two_wldc_lower_bound; all 6 \
+    points match with sharper exponent 2^(2*delta*k) <= n and Lemma-3.3-only scope accurately \
+    disclosed."
   scope := "Combinatorial matching-family lower bound for linear codes over ZMod 2: given a linear \
     map C : (Fin k → ZMod 2) →ₗ[ZMod 2] (Fin n → ZMod 2) with 1 ≤ n admitting 2-uniform \
     pairwise-disjoint families H i on Fin n whose edges linearly decode message bit i \

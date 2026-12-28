@@ -36,13 +36,16 @@ register_result "nisan-free-constants-formula-abp-lower-bound" where
     lower bounds"
   topic := "algebraic complexity"
   sources := [
-    { paper := Nisan1991NonCommutative, theorem := unverified, locator := unverified },
+    { paper := Nisan1991NonCommutative, theorem := "Lemma 1 (1) proof sketch (formula to \
+        non-homogeneous ABP), Theorem 1, Definition 3, Lemmas 2-3, Theorem 2 (det/perm weak \
+        equivalence), and Theorem 4 (palindrome)",
+      locator := "open 9-page extended abstract, §2 p. 4, §3 p. 5, §4.1-§4.2 pp. 5-6" },
     { paper := Saptharishi2026Survey,
       theorem := "Chapter chap:evalDim (The Partial Derivative Matrix), Theorem \
         thm:nis-noncomm-abp and unnumbered theorem for Doub_d / Pal_d (homogeneous ABP rank \
         lower bound only; does not cover det/perm weak equivalence or free-constants formula \
         compilation)",
-      locator := "GitHub rev af95c539, chap_PDM.tex (SHA-256 ea707ee0), L35–L40 & L70–L81" }
+      locator := "GitHub rev af95c539, chap_PDM.tex (SHA-256 ea707ee0), L35-L40 & L70-L81" }
   ]
   theorems := [
     Cslib.Circuits.Formula.exists_labelledBP_of_leafSize,
@@ -54,7 +57,18 @@ register_result "nisan-free-constants-formula-abp-lower-bound" where
     Cslib.BranchingPrograms.LabelledBP.rank_nisanMatrix_value_add_two_le,
     Cslib.Circuits.Formula.sum_rank_nisanMatrix_le_leafSize_add_one
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Nisan1991NonCommutative (open 9-page extended abstract, SHA-256 bde81f327f4504ec, §2 Lem. 1.1 \
+    p. 4, §3 Thm. 1 p. 5, §4.1-§4.2 Def. 3, Lems. 2-3, Thms. 2 & 4 pp. 5-6; ACM STOC 1991 printed \
+    pagination not separately inspected) and Saptharishi2026Survey (chap_PDM.tex rev. af95c539, \
+    SHA-256 ea707ee059848879, L35-40 & L70-81). Verified all 4 theorems, 2 corollaries, and \
+    LabelledBP / WeaklyEquivalent / palindrome / doubled / leafSize definitions across all 6 \
+    points. Pinned source: \
+    https://www.csa.iisc.ac.in/~chandan/courses/arithmetic_circuits/notes/noncomm.pdf (Nisan 1991 \
+    extended abstract, 9 pp., SHA-256 bde81f327f4504ec) and Saptharishi2026Survey chap_PDM.tex \
+    rev. af95c539 (SHA-256 ea707ee059848879)."
   scope := "Over any commutative semiring K, every non-commutative arithmetic formula F (folding \
     arbitrary scalar constants into affine edge labels and counting only variable leaves via \
     Formula.leafSize) compiles to a general non-commutative ABP of at most max 1 F.leafSize + 1 \
@@ -62,10 +76,7 @@ register_result "nisan-free-constants-formula-abp-lower-bound" where
     2^n ≤ F.leafSize + 1 for every formula weakly equivalent to noncommPermanent K n or \
     cayleyDeterminant K n, and n^m + 1 ≤ F.leafSize for palindrome K (Fin n) m and doubled K \
     (Fin n) m (n, m ≥ 1). Complements nisan-noncommutative-formula-abp and \
-    nisan-noncommutative-determinant-permanent (which count constant leaves as well). Kept at \
-    .recorded because Saptharishi2026Survey chap_PDM.tex only covers the homogeneous ABP rank \
-    bound for Doub_d / Pal_d, while Nisan1991NonCommutative (covering det/perm weak equivalence \
-    and formula compilation) is paywalled/uninspected."
+    nisan-noncommutative-determinant-permanent (which count constant leaves as well)."
 
 register_result "finite-variable-fo-dag-circuit-compilation" where
   title := "Variable-count-aware DAG compilation of FO^v and FO^v[arb] into constant-depth \
@@ -157,6 +168,11 @@ register_result "symmetric-group-small-index-alt-support" where
     Cslib.Circuits.Boolean.SymmetricCircuit.exists_altSupport_of_index_lt_choose
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): primary \
+    group-theoretic source DixonMortimer1996 (Springer GTM 163) and published AndersonDawar2017 \
+    (Theory of Computing Systems 60, section 3.2 Theorem 4) are paywalled and unavailable. Lean \
+    statement exists_altSupport_of_index_lt_choose and opened definition altFixingSubgroup were \
+    inspected with no internal defects found; not human review."
   scope := "Named group-theoretic support step for \
     anderson-dawar-symmetric-threshold-counting-invariance. For 13 * r ≤ n and any subgroup \
     H ≤ Equiv.Perm (Fin n) with H.index < Nat.choose n r, there exists a subset Δ : Finset \
@@ -179,6 +195,12 @@ register_result "anderson-dawar-symmetric-threshold-counting-invariance" where
     Cslib.Circuits.Boolean.SymmetricCircuit.eval_eq_of_size_lt_choose
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    published version AndersonDawar2017 (Springer ToCS 60(3), 2017) and Hella1996 are paywalled, \
+    and open preprints (arXiv:1401.1125, STACS 2014) have different theorem numbering (Thms 21/30 \
+    and 15/20 vs cited Theorems 4 and 6). Lean definitions and theorems in CountingInvariance.lean \
+    show no internal defects, while the cited ToCS 2017 locator (§3.2 and §5, pp. 547-548) remains \
+    unverified against the published PDF."
   scope := "For one symmetric relational threshold circuit C of arbitrary depth on Fin n, \
     assume Duplicator wins the infinite w-pebble bijective game from the empty position on \
     L-structures A and B on Fin n, with 2 * k ≤ w. Then C.eval A = C.eval B if every gate has \
@@ -317,6 +339,10 @@ register_result "sparse-negation-boundary-cover-and-fusion-clique-lower-bound" w
     Cslib.Circuits.Fusion.two_pow_lt_size_sparseNeg_clique_separates
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements in SparseNegationFusion.lean have no visible internal defects, and AlonBoppana1987 \
+    was retrieved, but SungTanaka2003, AmanoMaruoka2005, and GuoMalkinOliveiraRosen2015 primary \
+    texts could not be retrieved. Not human review."
   scope := "Unconditional, proved without real or complex numbers. Any De Morgan circuit with t \
     internal NOT gates decomposes into 2^(t+1) - 1 monotone circuits of nonincreasing binary \
     cost and depth covering all comparable boundary pairs (first 2^t - 1 covering downward \
@@ -468,6 +494,13 @@ register_result "gal-razborov-monotone-span-program-rank-bounds" where
     Cslib.Circuits.MonotoneSpanProgram.rank_witnessMatrix_submodular
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    KarchmerWigderson1993 (only 1-page abstract accessible; IEEE SCT 1993 full paper paywalled), \
+    Razborov1990 (Combinatorica 10:81-93 paywalled; author mirror unreachable), and \
+    Razborov1992Submodular (CUP LMS LNS 169:76-83 paywalled) could not be retrieved. Retrieved \
+    Gal2001 (charfinal.ps) and KarchmerWigderson1990 (KW90.pdf, SHA-256 478938c5) cover only part \
+    of the 8 declarations. All Lean statements and definitions were inspected with no internal \
+    defects; not human review."
   scope := "Unconditional, over every field F. Formalizes Gál's two-way rank-partition \
     characterization and Hadamard-rank criterion for monotone span programs, compilation of \
     monotone formulas rejecting 0^n into monotone span programs of size ≤ leafSize, an \
@@ -568,6 +601,13 @@ register_result "all-field-equality-lifting-monotone-span-program-gen" where
     Cslib.Circuits.MonotoneSpanProgram.two_pow_half_rpow_quarter_le_size_gen_equiv
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    Bennett1989 (SIAM J. Comput. 18(4):766-776) and Cook1974 (JCSS 9(3):308-316) are paywalled and \
+    unavailable. Retrieved Nordstrom2015Survey (PebblingSurveyTMP.pdf, SHA-256 9fe79725, section \
+    4.3 Theorem 4.8 p. 17) and Gal2001 (charfinal.ps, section 3 Lemma 3.2 and Theorem 3.4) cover \
+    only partial ingredients, while core equality-lifting sources (Robere-Pitassi-Rossman-Cook \
+    2016 / Pitassi-Robere 2018) are absent from sources as noted in scope. All 7 Lean declarations \
+    and definitions were inspected with no internal defects; not human review."
   scope := "Unconditional, over every field K (including finite fields and characteristic 2). \
     Establishes orthogonal-idempotent rank lower and upper bounds for equality-lifted matrices \
     whenever (t : K) ≠ 0, pairs Boolean Möbius inversion with a Bennett reversible-pebbling \

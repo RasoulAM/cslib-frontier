@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.AKE.MSKE.Defs
+import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Crypto.Protocols.AKE.MSKE.DDHCouple
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Tactic.GameHop
@@ -31,7 +32,7 @@ of Google's QUIC Protocol*, ACM CCS 2014; compare [BonehShoup2023], §21.9, pp. 
 
 * `Cslib.Crypto.Protocols.AKE.mskeAdvantage_twoStageSignedDH_le`: concrete active single-session
   2-stage MSKE advantage bound via `mskeToEUFCMAA`, `mskeToEUFCMAB`, and `mskeToDDH` plus
-  `10 / 2 ^ n`.
+  `10 / 2 ^ n` and `8` times the expected inverse group order.
 * `Cslib.Crypto.Protocols.AKE.twoStageMSKESecure_twoStageSignedDH`: asymptotic `TwoStageMSKESecure`
   of `twoStageSignedDH F S` in the single-session-pair, fixed 2-stage model from `F.DDH` and
   `S.EUFCMA`.
@@ -54,14 +55,14 @@ open scoped ENNReal NNReal Cslib.Probability.PMF
 
 /-- EUF-CMA forger targeting Alice's long-term signing key in `twoStageSignedDH` (for
 `ideal = false` or `ideal = true`). -/
-noncomputable def mskeToEUFCMAA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+noncomputable def mskeToEUFCMAA (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : MSKEAdversary) : Forger :=
   mskeToEUFCMA F S setupComp sigBound false ideal adversary
 
 /-- EUF-CMA forger targeting Bob's long-term signing key in `twoStageSignedDH` (after rejecting
 uncorrupted Alice forgeries, for `ideal = false` or `ideal = true`). -/
-noncomputable def mskeToEUFCMAB (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+noncomputable def mskeToEUFCMAB (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : MSKEAdversary) : Forger :=
   mskeToEUFCMA F S setupComp sigBound true ideal adversary
@@ -70,19 +71,20 @@ noncomputable def mskeToEUFCMAB (F : PrimeOrderGroupFamily) (S : WordSignatureSc
 (`0` or `1`), executes the complementary stage and post-acceptance `corrupt` queries honestly with
 real long-term keys, and aborts only on events falsifying `mskeFreshBool` for `stage` or on
 signature forgeries. -/
-noncomputable def mskeToDDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (stage : Fin 2) (adversary : MSKEAdversary) : F.DDHDistinguisher :=
+noncomputable def mskeToDDH (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
+    (stage : Fin 2) (adversary : MSKEAdversary) :
+    F.toPrimeOrderGroupFamily.DDHDistinguisher :=
   fun n d u v w => do
     let (pkA, skA) ← S.keyGen n
     let (pkB, skB) ← S.keyGen n
-    let ctx : MSKEDDHSimCtx F :=
+    let ctx : MSKEDDHSimCtx F.toPrimeOrderGroupFamily :=
       ⟨n, d, stage, pkA, skA, pkB, skB, F.encode d u, F.encode d v, F.encode d w⟩
     let out ← mskeDDHRun F S adversary ctx
     pure (out.1 && !out.2.aborted && out.2.st.tested && mskeFreshBool out.2.st &&
       (out.2.st.testStage == stage))
 
 /-- Uniform strict oracle-PPT certificate for `mskeToEUFCMAA`. -/
-theorem isOraclePPT_mskeToEUFCMAA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isOraclePPT_mskeToEUFCMAA (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : MSKEAdversary)
     (hsetup : IsPPTOn encUnary F.encDesc setupComp)
@@ -94,7 +96,7 @@ theorem isOraclePPT_mskeToEUFCMAA (F : PrimeOrderGroupFamily) (S : WordSignature
   isOraclePPT_mskeToEUFCMA F S setupComp sigBound false ideal adversary hsetup hsigBound hadv
 
 /-- Uniform strict oracle-PPT certificate for `mskeToEUFCMAB`. -/
-theorem isOraclePPT_mskeToEUFCMAB (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isOraclePPT_mskeToEUFCMAB (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (ideal : Bool)
     (adversary : MSKEAdversary)
     (hsetup : IsPPTOn encUnary F.encDesc setupComp)
@@ -106,14 +108,15 @@ theorem isOraclePPT_mskeToEUFCMAB (F : PrimeOrderGroupFamily) (S : WordSignature
   isOraclePPT_mskeToEUFCMA F S setupComp sigBound true ideal adversary hsetup hsigBound hadv
 
 /-- Uniform strict PPT certificate for `mskeToDDH`. -/
-theorem isPPT_mskeToDDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isPPT_mskeToDDH (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (stage : Fin 2) (adversary : MSKEAdversary) (hadv : IsOraclePPT encBool adversary) :
     (mskeToDDH F S stage adversary).IsPPT := by
-  have _ := F.encDDHInput_secParam_polyTime .id'
-  have _ := F.encDDHInput_groupParameters_polyTime .id'
-  have _ := F.encDDHInput_leftPublic_polyTime .id'
-  have _ := F.encDDHInput_rightPublic_polyTime .id'
-  have _ := F.encDDHInput_candidateShared_polyTime .id'
+  let Fp := F.toPrimeOrderGroupFamily
+  have _ := Fp.encDDHInput_secParam_polyTime .id'
+  have _ := Fp.encDDHInput_groupParameters_polyTime .id'
+  have _ := Fp.encDDHInput_leftPublic_polyTime .id'
+  have _ := Fp.encDDHInput_rightPublic_polyTime .id'
+  have _ := Fp.encDDHInput_candidateShared_polyTime .id'
   have _ := S.keyGen_ppt
   have _ := isPPTOn_mskeDDHRun F S adversary hadv
   have _ : ComputableInPolyTime (fun k : Fin 2 => k == stage) encFin2 encBool :=
@@ -126,10 +129,10 @@ theorem isPPT_mskeToDDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
 /-- **Concrete single-session-pair, fixed 2-stage MSKE security bound for `twoStageSignedDH`**:
 the active 2-stage MSKE advantage of any adversary is bounded by the four EUF-CMA success
 probabilities of `mskeToEUFCMAA` and `mskeToEUFCMAB` (for `ideal ∈ {false, true}`), plus the sum
-of the two stage-indexed DDH advantages of `mskeToDDH`, plus `10 / 2 ^ n` exponent-sampling error.
--/
-theorem mskeAdvantage_twoStageSignedDH_le (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ)
+of the two stage-indexed DDH advantages of `mskeToDDH`, plus `10 / 2 ^ n` and `8` times the
+expected inverse group order from nonzero ephemeral sampling. -/
+theorem mskeAdvantage_twoStageSignedDH_le (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ)
     (adversary : MSKEAdversary) (n : ℕ)
     (hsigBound : ∀ keys ∈ (ProbComp.eval (S.keyGen n)).support, ∀ msg sig,
       sig ∈ (ProbComp.eval (S.sign keys.2 msg)).support → sig.length ≤ sigBound n msg.length) :
@@ -146,11 +149,12 @@ theorem mskeAdvantage_twoStageSignedDH_le (F : PrimeOrderGroupFamily) (S : WordS
         (mskeToEUFCMAB F S setupComp sigBound true adversary) n)) +
       ∑ stage : Fin 2,
         Game.advantage
-          (F.ddhRealGame (fun m => ProbComp.eval (setupComp m))
+          (F.toPrimeOrderGroupFamily.ddhRealGame (fun m => ProbComp.eval (setupComp m))
             (mskeToDDH F S stage adversary) n)
-          (F.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
+          (F.toPrimeOrderGroupFamily.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
             (mskeToDDH F S stage adversary) n) +
-      10 / (2 : ℝ≥0) ^ n := by
+      10 / (2 : ℝ≥0) ^ n +
+      8 * (∑' d, ProbComp.eval (setupComp n) d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := by
   let setup : ℕ → PMF F.Desc := fun m => ProbComp.eval (setupComp m)
   have hReal0 := mskeGame_eq_simMSKEGame F S setup false adversary n
   have hIdeal0 := mskeGame_eq_simMSKEGame F S setup true adversary n
@@ -176,12 +180,12 @@ theorem mskeAdvantage_twoStageSignedDH_le (F : PrimeOrderGroupFamily) (S : WordS
   let gR := simMSKEGame F S setup true true (fun _ => none) adversary n
   let gI := simMSKEGame F S setup true true
     (fun d => some ((twoStageSignedDH F S).idealKey d)) adversary n
-  let gTTs := simMSKEGame F S setup true true (fun d => some (mskeSampleExpKeyLaw F n d))
-    adversary n
-  let gTFs := simMSKEGame F S setup true false (fun d => some (mskeSampleExpKeyLaw F n d))
-    adversary n
-  let gFFs := simMSKEGame F S setup false false (fun d => some (mskeSampleExpKeyLaw F n d))
-    adversary n
+  let gTTs := simMSKEGame F S setup true true
+    (fun d => some (mskeSampleExpKeyLaw F.toPrimeOrderGroupFamily n d)) adversary n
+  let gTFs := simMSKEGame F S setup true false
+    (fun d => some (mskeSampleExpKeyLaw F.toPrimeOrderGroupFamily n d)) adversary n
+  let gFFs := simMSKEGame F S setup false false
+    (fun d => some (mskeSampleExpKeyLaw F.toPrimeOrderGroupFamily n d)) adversary n
   game_trans gTFn, gR, gI, gTTs, gTFs, gFFs using
     [hHop2AF, hHop2BF, hHop3, hHop1T, hHop2BT, hHop2AT, hHop1F]
 
@@ -190,10 +194,10 @@ in the single-session-pair, fixed 2-stage model (`TwoStageMSKESecure`), if `setu
 satisfies `DDH` under `setupComp`, and `S` is `EUFCMA`-secure, then `twoStageSignedDH F S` is
 `TwoStageMSKESecure` under `setupComp` (with post-acceptance long-term forward secrecy and
 cross-stage key independence). -/
-theorem twoStageMSKESecure_twoStageSignedDH (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (setupComp : ℕ → ProbComp F.Desc)
+theorem twoStageMSKESecure_twoStageSignedDH (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (setupComp : ℕ → ProbComp F.Desc)
     (hsetup : IsPPTOn encUnary F.encDesc setupComp)
-    (hddh : F.DDH (fun m => ProbComp.eval (setupComp m)))
+    (hddh : F.toPrimeOrderGroupFamily.DDH (fun m => ProbComp.eval (setupComp m)))
     (heuf : S.EUFCMA) :
     TwoStageMSKESecure (twoStageSignedDH F S) (fun m => ProbComp.eval (setupComp m)) := by
   intro adversary hadv
@@ -210,22 +214,28 @@ theorem twoStageMSKESecure_twoStageSignedDH (F : PrimeOrderGroupFamily) (S : Wor
         hsetup hsigBoundPPT hadv)
   have hDDH (stage : Fin 2) : Negligible fun n =>
       Game.advantage
-        (F.ddhRealGame (fun m => ProbComp.eval (setupComp m)) (mskeToDDH F S stage adversary) n)
-        (F.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
+        (F.toPrimeOrderGroupFamily.ddhRealGame (fun m => ProbComp.eval (setupComp m))
+          (mskeToDDH F S stage adversary) n)
+        (F.toPrimeOrderGroupFamily.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
           (mskeToDDH F S stage adversary) n) :=
     hddh _ (isPPT_mskeToDDH F S stage adversary hadv)
   have hSum2 : Negligible fun n => ∑ stage : Fin 2,
       Game.advantage
-        (F.ddhRealGame (fun m => ProbComp.eval (setupComp m)) (mskeToDDH F S stage adversary) n)
-        (F.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
+        (F.toPrimeOrderGroupFamily.ddhRealGame (fun m => ProbComp.eval (setupComp m))
+          (mskeToDDH F S stage adversary) n)
+        (F.toPrimeOrderGroupFamily.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
           (mskeToDDH F S stage adversary) n) := by
     exact negligible_of_le ((hDDH 0).add (hDDH 1)) fun n => by
       simp [Fin.sum_univ_two]
   have hErr : Negligible fun n => (10 : ℝ≥0) / 2 ^ n := by
     simpa only [mul_one_div] using
       (show Negligible fun n => (10 : ℝ≥0) * ((1 : ℝ≥0) / 2 ^ n) by negligible)
+  have hInv : Negligible fun n =>
+      8 * (∑' d, ProbComp.eval (setupComp n) d * (F.order d : ℝ≥0∞)⁻¹).toNNReal :=
+    hddh.negligible_expected_inv_order.const_mul 8
   exact negligible_of_le
-    ((((((hEufA false).add (hEufB false)).add (hEufA true)).add (hEufB true)).add hSum2).add hErr)
+    (((((((hEufA false).add (hEufB false)).add (hEufA true)).add (hEufB true)).add hSum2).add
+      hErr).add hInv)
     fun n => mskeAdvantage_twoStageSignedDH_le F S setupComp sigBound adversary n
       (hsigBoundLen n)
 

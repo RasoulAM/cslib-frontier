@@ -58,7 +58,7 @@ Algorithm 1. This is another algorithm.
 * The source shows a running time of `O(k * n ^ 3)`. There is no claim about running time here. For
   networks with integer bounds in which only links fix distances,
   `CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval` gives a word-RAM program with
-  cubic time.
+  time `O(n E + n² log n)` for `E` entries.
 
 ## References
 

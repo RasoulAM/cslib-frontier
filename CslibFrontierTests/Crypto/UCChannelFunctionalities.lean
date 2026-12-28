@@ -7,22 +7,22 @@ Authors: Karn Seth
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Certificates
-import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Realize
+import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Simulation
 import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.StateCodec
-import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel
 import CslibFrontier.Crypto.Protocols.UC.Functionality.Channel.PPT
 import CslibFrontier.Crypto.Protocols.UC.Functionality.ChannelConcrete
 import CslibFrontier.Crypto.Protocols.UC.Functionality.KeyExchange
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwine
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
+import Mathlib.Tactic.NormNum
 
 set_option linter.privateModule false
 
@@ -691,29 +691,36 @@ private theorem test_syncSig_sim_ports_and_ppt :
 
 /-- 2-party distinguishing environment witnessing a forgery on the deliberately forgeable scheme
 `tagWordSig` at `sender = 0, rounds = 1, C = {1}`: party `0` signs `[true]`, the adversary reads
-`pk0` via `inspectKey 0`, injects a forged chain on unsigned `[false]`, advances the round, and
-checks whether party `0` delivers `⟨[false], [0]⟩`. -/
-private def forgeTagEnv :
+`pk0` via `inspectKey 0`, injects a chain on unsigned `[false]` tagged with `key κ pk0`, advances
+the round, and checks whether party `0` delivers `⟨[false], [0]⟩`. -/
+private def forgeTagEnvWith (key : ℕ → List Bool → List Bool) :
     Environment 2 (SyncSigIn 2 (List Bool)) (SyncSigOut 2 (List Bool))
-      (SyncSigRealQ 2) (SyncSigRealR 2) := fun _ _ => do
+      (SyncSigRealQ 2) (SyncSigRealR 2) := fun κ _ => do
   let _ ← queryParty 0 (.sendRound 0 {⟨[true], [0]⟩})
   let kr ← queryAdv (.inr (.inr (.inr (.inspectKey 0))))
   let pk := match kr with
     | .inr (.inr (.inr (.key (some k)))) => k
     | _ => []
-  let _ ← queryAdv (.inr (.inr (.inr (.inject 0 ⟨[false], [⟨0, pk ++ [false]⟩]⟩))))
+  let _ ← queryAdv (.inr (.inr (.inr (.inject 0 ⟨[false], [⟨0, key κ pk ++ [false]⟩]⟩))))
   let _ ← queryAdv (.inr (.inr (.inr .advanceRound)))
   let out ← queryParty 0 .readInbox
   return match out with
     | some (.inbox _ cs) => decide (⟨[false], [0]⟩ ∈ cs)
     | _ => false
 
-/-- Concrete `tagWordSig` real-world execution of `forgeTagEnv` accepts the forged chain with
-probability `1` for every security parameter `κ` and auxiliary input `z`. -/
-private theorem eval_real_forgeTagEnv (κ : ℕ) (z : List Bool) :
-    (exec (syncSigProtocol tagWordSig 2 0 1) (dummyAdversary 2 _ _) {1} forgeTagEnv κ z).eval =
-      PMF.pure true := by
+/-- `forgeTagEnvWith` using the inspected key verbatim. -/
+private abbrev forgeTagEnv :
+    Environment 2 (SyncSigIn 2 (List Bool)) (SyncSigOut 2 (List Bool))
+      (SyncSigRealQ 2) (SyncSigRealR 2) := forgeTagEnvWith fun _ pk => pk
+
+/-- Concrete `tagWordSig` real-world execution of `forgeTagEnvWith key` accepts the forged chain
+with probability `1` whenever `key κ` fixes the honest key `true :: encUnary κ`. -/
+private theorem eval_real_forgeTagEnv {key : ℕ → List Bool → List Bool} {κ : ℕ}
+    (hkey : key κ (true :: encUnary κ) = true :: encUnary κ) (z : List Bool) :
+    (exec (syncSigProtocol tagWordSig 2 0 1) (dummyAdversary 2 _ _) {1}
+      (forgeTagEnvWith key) κ z).eval = PMF.pure true := by
   let pk : List Bool := true :: encUnary κ
+  have hkey' : key κ pk = pk := hkey
   let keys : Fin 2 → SyncSigKeyPair :=
     fun i => if i ∈ ({1} : Finset (Fin 2)) then ⟨[], []⟩ else ⟨pk, pk⟩
   let scT : SyncSignedChain 2 := ⟨[true], [⟨0, pk ++ [true]⟩]⟩
@@ -734,7 +741,7 @@ private theorem eval_real_forgeTagEnv (κ : ℕ) (z : List Bool) :
     simp [tagWordSig, assembleSignedBatch, extendSignedChain, scT]
   rw [eval_exec_syncSigReal_eq_joint, hkeys, PMF.pure_bind]
   have h01 : (0 : Fin 2) ∉ ({1} : Finset (Fin 2)) := by decide
-  dsimp only [forgeTagEnv, queryParty, queryAdv]
+  dsimp only [forgeTagEnvWith, queryParty, queryAdv]
   simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
     syncSigRealStep, syncSigRoutedProtoStep, syncSigProtocolStep, syncSigJointInit, h01,
     ↓reduceIte, keys, hbatch, ProbComp.eval_map, ProbComp.eval_pure,
@@ -743,7 +750,7 @@ private theorem eval_real_forgeTagEnv (κ : ℕ) (z : List Bool) :
     SyncNetState.registerKey_ready, routedPure_inr, Nat.zero_lt_one, and_self]
   refine congrArg PMF.pure (decide_eq_true_iff.mpr (Finset.mem_image.mpr ⟨scF, ?_, rfl⟩))
   simp [SyncNetState.prevInbox, verifiedInbox, SyncSignedChain.verify, SyncNetState.registerKey,
-    tagWordSig, scF, show ∀ i : Fin 2, i ∉ ({1} : Finset (Fin 2)) → i = 0 by decide,
+    tagWordSig, scF, hkey', show ∀ i : Fin 2, i ∉ ({1} : Finset (Fin 2)) → i = 0 by decide,
     show ({1} : Finset (Fin 2)).Nonempty from ⟨1, Finset.mem_singleton_self 1⟩]
 
 private def ForgeTagNoFalse (s : SyncSigWordState 2) : Prop :=
@@ -810,13 +817,14 @@ private theorem forgeTagNoFalse_idealNet_step (q : SyncSigIdealQ 2)
       · exact ⟨hc, hnf, hob, hph, hpi, hinj⟩
 
 /-- No simulator `Sim` can make `fSyncSigWord 2 0 1` accept the unsigned chain `⟨[false], [0]⟩`
-in party `0`'s inbox during `forgeTagEnv`: `fSyncSigWord` rejects every injected chain naming
-honest `0` on a message not in `signed 0`. -/
-private theorem eval_ideal_forgeTagEnv_eq_false
+in party `0`'s inbox during `forgeTagEnvWith key`: `fSyncSigWord` rejects every injected chain
+naming honest `0` on a message not in `signed 0`. -/
+private theorem eval_ideal_forgeTagEnv_eq_false (key : ℕ → List Bool → List Bool)
     (Sim : ExecAdversary 2 (SyncSigIn 2 (List Bool)) (SyncSigOut 2 (List Bool))
       (SyncSigBackQ 2 (List Bool)) (SyncSigBackR 2 (List Bool)) (SyncSigRealQ 2) (SyncSigRealR 2))
     (κ : ℕ) (z : List Bool) :
-    (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} forgeTagEnv κ z).eval = PMF.pure false := by
+    (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} (forgeTagEnvWith key) κ z).eval =
+      PMF.pure false := by
   have hsim : ∀ (q : SyncSigRealQ 2) (st : (Sim κ {1}).State × (fSyncSigWord 2 0 1).State),
       ForgeTagNoFalse st.2 →
       ∀ y ∈ (Machine.closeEval (((execMachine (fSyncSigWord 2 0 1).toProtocol Sim κ {1}).handle
@@ -829,11 +837,13 @@ private theorem eval_ideal_forgeTagEnv_eq_false
       ForgeTagNoFalse (fun q s hs a s' h => forgeTagNoFalse_idealNet_step q s hs (a, s') h)
       (((Sim κ {1}).handle q).run sA) sF hs r sF' hr
   suffices hsupp :
-      ∀ b ∈ (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} forgeTagEnv κ z).eval.support,
+      ∀ b ∈ (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} (forgeTagEnvWith key) κ z).eval.support,
         b = false by
-    have ht0 : (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} forgeTagEnv κ z).eval true = 0 :=
+    have ht0 : (exec (fSyncSigWord 2 0 1).toProtocol Sim {1}
+        (forgeTagEnvWith key) κ z).eval true = 0 :=
       (PMF.apply_eq_zero_iff _ _).mpr fun ht => absurd (hsupp true ht) (by decide)
-    have hsum := (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} forgeTagEnv κ z).eval.tsum_coe
+    have hsum := (exec (fSyncSigWord 2 0 1).toProtocol Sim {1}
+      (forgeTagEnvWith key) κ z).eval.tsum_coe
     rw [tsum_bool, ht0, add_zero] at hsum
     exact PMF.ext fun b => by cases b <;> simp [hsum, ht0]
   intro b hb
@@ -842,7 +852,7 @@ private theorem eval_ideal_forgeTagEnv_eq_false
   obtain ⟨s0, h0, hb1⟩ := hb
   obtain ⟨⟨b', st5'⟩, hb2, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp hb1
   rw [Machine.closeEval_runFrom] at hb2
-  simp only [forgeTagEnv, queryParty, queryAdv, ProbOracleComp.runWith_bind,
+  simp only [forgeTagEnvWith, queryParty, queryAdv, ProbOracleComp.runWith_bind,
     ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure] at hb2
   simp only [PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hb2
   obtain ⟨⟨r1, st1⟩, h1, ⟨kr, st2⟩, h2, ⟨r3, st3⟩, h3, ⟨r4, st4⟩, h4, ⟨out, st5⟩, h5, he⟩ := hb2
@@ -981,10 +991,12 @@ private theorem forgeTagInjectReq_poly :
       ((ComputableInPolyTime.sumInr (syncNetPartyPort 2).query
         (syncNetBackPort 2).query).comp hbq))).encoding_comp
 
-/-- `forgeTagEnv` is uniform strict oracle PPT over `(syncSigPartyPort 2, syncSigRealNetPort 2)`.
--/
-private theorem forgeTagEnv_isPPT :
-    forgeTagEnv.IsPPT (syncSigPartyPort 2) (syncSigRealNetPort 2) := by
+/-- `forgeTagEnvWith key` is uniform strict oracle PPT over
+`(syncSigPartyPort 2, syncSigRealNetPort 2)` for every polynomial-time `key`. -/
+private theorem forgeTagEnv_isPPT {key : ℕ → List Bool → List Bool}
+    (hkey : ComputableInPolyTime (fun p : ℕ × List Bool => key p.1 p.2)
+      (encProd encUnary encBits) encBits) :
+    (forgeTagEnvWith key).IsPPT (syncSigPartyPort 2) (syncSigRealNetPort 2) := by
   let iE := WordInterface.exec (syncSigPartyPort 2) (syncSigRealNetPort 2)
   let q1 : (Fin 2 × SyncSigIn 2 (List Bool)) ⊕ SyncSigRealQ 2 :=
     .inl (0, .sendRound 0 {⟨[true], [0]⟩})
@@ -1013,19 +1025,23 @@ private theorem forgeTagEnv_isPPT :
       (h5.preprocess (ComputableInPolyTime.fst _ _))
   have h3 : IsOraclePPTOn (encProd encEnvParam (syncSigRealNetPort 2).reply) encBool fun z =>
       ProbOracleComp.lowerWith iE z.1.replyBound
-        (ProbOracleComp.query (q3 (forgeTagExtractPk z.2)) >>= fun _ =>
+        (ProbOracleComp.query (q3 (key z.1.secParam (forgeTagExtractPk z.2))) >>= fun _ =>
           ProbOracleComp.query q4 >>= fun _ =>
             ProbOracleComp.query q5 >>= fun out => pure (forgeTagInboxHit out)) := by
     have hq3 := IsOraclePPTOn.iff_encoded.mpr (iE.isOraclePPTOn_lowerWith_query
-      (query := fun z : EnvParam × SyncSigRealR 2 => q3 (forgeTagExtractPk z.2))
+      (query := fun z : EnvParam × SyncSigRealR 2 =>
+        q3 (key z.1.secParam (forgeTagExtractPk z.2)))
       (limit := fun z => z.1.replyBound) (.const (Sum.inr ()))
-      (forgeTagInjectReq_poly.comp (forgeTagExtractPk_poly.comp (ComputableInPolyTime.snd _ _)))
+      (forgeTagInjectReq_poly.comp (hkey.comp
+        ((show ComputableInPolyTime EnvParam.secParam encEnvParam encUnary by fun_prop).comp
+          (ComputableInPolyTime.fst _ _) |>.prod
+            (forgeTagExtractPk_poly.comp (ComputableInPolyTime.snd _ _)))))
       (by fun_prop))
     exact iE.isOraclePPTOn_lowerWith_bind hq3 (h4.preprocess (ComputableInPolyTime.fst _ _))
   have h2 : IsOraclePPTOn encEnvParam encBool fun e =>
       ProbOracleComp.lowerWith iE e.replyBound
         (ProbOracleComp.query q2 >>= fun kr =>
-          ProbOracleComp.query (q3 (forgeTagExtractPk kr)) >>= fun _ =>
+          ProbOracleComp.query (q3 (key e.secParam (forgeTagExtractPk kr))) >>= fun _ =>
             ProbOracleComp.query q4 >>= fun _ =>
               ProbOracleComp.query q5 >>= fun out => pure (forgeTagInboxHit out)) :=
     iE.isOraclePPTOn_lowerWith_bind (hqConst q2 (by fun_prop)) h3
@@ -1238,7 +1254,7 @@ private theorem forgeTagEnv_repliesFit (e : EnvParam) (State : Type)
     rw [length_encSortedFinset, Finset.sum_insert (by decide), Finset.sum_singleton,
       length_encSyncSigChain, length_encSyncSigChain]
     enc_len [hn1, hf0]
-  dsimp only [forgeTagEnv, queryParty, queryAdv]
+  dsimp only [forgeTagEnv, forgeTagEnvWith, queryParty, queryAdv]
   exact forgeTag_fit_step e.secParam e.replyBound (forgeTagCap e) oracle hs1 hl1 <|
     forgeTag_fit_step e.secParam e.replyBound (forgeTagCap e) oracle hs2 hl2 <|
     forgeTag_fit_step e.secParam e.replyBound (forgeTagCap e) oracle hs3 hl3 <|
@@ -1250,7 +1266,7 @@ at `C = {1}` (`IsPPT`, `AdversaryCap`, and `ProtocolCap`). -/
 private theorem forgeTagEnv_tests_syncSigSource :
     (syncSigSource tagWordSig 2 0 1 (syncSigRealNetPort 2)).Tests
       (syncSigPartyPort 2) (syncSigRealNetPort 2) (dummyAdversary 2 _ _) {1} forgeTagEnv := by
-  refine ⟨forgeTagEnv_isPPT, ?_, ?_⟩
+  refine ⟨forgeTagEnv_isPPT (.snd _ _), ?_, ?_⟩
   · apply Computational.ReplyCap.of_global
     simpa only [dummyAdversary, liftAdversary, Machine.liftRight_id] using
       (Machine.isReplyBounded_id (n := 2)
@@ -1260,38 +1276,45 @@ private theorem forgeTagEnv_tests_syncSigSource :
     exact ⟨forgeTagCap, forgeTagCap_poly, fun e State oracle sO s0 hs0 =>
       forgeTagEnv_repliesFit e State oracle sO s0 hs0⟩
 
+/-- `syncSigProtocol tagWordSig 2 0 1` does not emulate `fSyncSigWord 2 0 1` from any source profile
+that admits `dummyAdversary` and `forgeTagEnvWith key` at `C = {1}`, for any target profile. -/
+private theorem not_emulatesOn_of_forgeTagEnv {key : ℕ → List Bool → List Bool}
+    (hkey : ∀ κ, key κ (true :: encUnary κ) = true :: encUnary κ)
+    {src : Computational.Profile 2 (SyncSigIn 2 (List Bool)) (SyncSigOut 2 (List Bool))
+      (SyncSigFullNetQ 2) (SyncSigFullNetR 2) (SyncSigRealQ 2) (SyncSigRealR 2)}
+    {tgt : Computational.Profile 2 (SyncSigIn 2 (List Bool)) (SyncSigOut 2 (List Bool))
+      (SyncSigBackQ 2 (List Bool)) (SyncSigBackR 2 (List Bool)) (SyncSigRealQ 2) (SyncSigRealR 2)}
+    (helig : src.Eligible (syncSigRealNetPort 2) (dummyAdversary 2 _ _))
+    (htests : src.Tests (syncSigPartyPort 2) (syncSigRealNetPort 2) (dummyAdversary 2 _ _) {1}
+      (forgeTagEnvWith key)) :
+    ¬ Computational.EmulatesOn (syncSigPartyPort 2) (syncSigRealNetPort 2) src tgt
+      (syncSigProtocol tagWordSig 2 0 1) (fSyncSigWord 2 0 1).toProtocol := by
+  intro hEm
+  obtain ⟨Sim, hW⟩ := hEm (dummyAdversary 2 _ _) helig
+  have hneg := hW.close {1} _ htests (fun _ => pure ([] : List Bool))
+    (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+  have heq : (fun κ => Game.advantage
+      (Computational.sampled
+        (exec (syncSigProtocol tagWordSig 2 0 1) (dummyAdversary 2 _ _) {1} (forgeTagEnvWith key))
+        (fun _ => pure []) κ)
+      (Computational.sampled
+        (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} (forgeTagEnvWith key))
+        (fun _ => pure []) κ)) = fun _ => (1 : ℝ≥0) := by
+    funext κ
+    simp only [Computational.sampled, ProbComp.eval_pure, PMF.pure_bind,
+      eval_real_forgeTagEnv (hkey κ), eval_ideal_forgeTagEnv_eq_false]
+    simp [Game.advantage, Game.succProbability]
+  rw [heq] at hneg
+  exact not_negligible_const (one_ne_zero : (1 : ℝ≥0) ≠ 0) hneg
+
 /-- Profiled computational UC falsification witness: `syncSigProtocol tagWordSig 2 0 1` does not
 emulate `fSyncSigWord 2 0 1` over `(syncSigSource, syncSigTarget)` at `syncSigRealNetPort 2`. -/
 private theorem not_emulatesOn_tagWordSig :
     ¬ Computational.EmulatesOn (syncSigPartyPort 2) (syncSigRealNetPort 2)
       (syncSigSource tagWordSig 2 0 1 (syncSigRealNetPort 2)) (syncSigTarget 2 _ _)
-      (syncSigProtocol tagWordSig 2 0 1) (fSyncSigWord 2 0 1).toProtocol := by
-  intro hEm
-  obtain ⟨Sim, hW⟩ := hEm (dummyAdversary 2 _ _) (syncSigSource_eligible_dummy tagWordSig 2 0 1)
-  have hclose := hW.close {1} forgeTagEnv forgeTagEnv_tests_syncSigSource
-  have hneg := hclose (fun _ => pure ([] : List Bool))
-    (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
-  have heq : (fun κ => Game.advantage
-      (Computational.sampled
-        (exec (syncSigProtocol tagWordSig 2 0 1) (dummyAdversary 2 _ _) {1} forgeTagEnv)
-        (fun _ => pure []) κ)
-      (Computational.sampled
-        (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} forgeTagEnv)
-        (fun _ => pure []) κ)) = fun _ => (1 : ℝ≥0) := by
-    funext κ
-    have hreal : Computational.sampled
-        (exec (syncSigProtocol tagWordSig 2 0 1) (dummyAdversary 2 _ _) {1} forgeTagEnv)
-        (fun _ => pure []) κ = PMF.pure true := by
-      rw [Computational.sampled, ProbComp.eval_pure, PMF.pure_bind]
-      exact eval_real_forgeTagEnv κ []
-    have hideal : Computational.sampled
-        (exec (fSyncSigWord 2 0 1).toProtocol Sim {1} forgeTagEnv)
-        (fun _ => pure []) κ = PMF.pure false := by
-      rw [Computational.sampled, ProbComp.eval_pure, PMF.pure_bind]
-      exact eval_ideal_forgeTagEnv_eq_false Sim κ []
-    simp [Game.advantage, Game.succProbability, hreal, hideal]
-  rw [heq] at hneg
-  exact not_negligible_const (one_ne_zero : (1 : ℝ≥0) ≠ 0) hneg
+      (syncSigProtocol tagWordSig 2 0 1) (fSyncSigWord 2 0 1).toProtocol :=
+  not_emulatesOn_of_forgeTagEnv (fun _ => rfl) (syncSigSource_eligible_dummy tagWordSig 2 0 1)
+    forgeTagEnv_tests_syncSigSource
 
 /-- Instantiates `succProbability_eufCmaGame_syncSigCutForger` on `forgeTagEnv` (`n = 2, C = {1}`),
 witnessing non-zero dyadic-scaled EUF-CMA success probability against `tagWordSig`. -/
@@ -1321,13 +1344,13 @@ private theorem forgeTagEnv_cutForger_witness (κ : ℕ) (z : List Bool) :
       (exec (syncSigProtocol tagWordSig 2 0 1) (dummyAdversary 2 _ _) {1} forgeTagEnv)
       (fun _ => pure z) κ = PMF.pure true := by
     rw [Computational.sampled, ProbComp.eval_pure, PMF.pure_bind]
-    exact eval_real_forgeTagEnv κ z
+    exact eval_real_forgeTagEnv rfl z
   have hideal : Computational.sampled
       (exec (fSyncSigWord 2 0 1).toProtocol
         (compSim (syncSigSim tagWordSig 2 0 1) (dummyAdversary 2 _ _)) {1} forgeTagEnv)
       (fun _ => pure z) κ = PMF.pure false := by
     rw [Computational.sampled, ProbComp.eval_pure, PMF.pure_bind]
-    exact eval_ideal_forgeTagEnv_eq_false _ κ z
+    exact eval_ideal_forgeTagEnv_eq_false _ _ κ z
   rw [hreal, hideal, absorbAdversary_dummy, hcut, h0, mul_zero] at hadv
   simp [Game.advantage, Game.succProbability] at hadv
 
@@ -1346,11 +1369,11 @@ private theorem test_syncSig_adversarial_separation (κ : ℕ) (z : List Bool) :
         (exec (fSyncSigWord 2 0 1).toProtocol
           (compSim (syncSigSim tagWordSig 2 0 1) (dummyAdversary 2 _ _))
           ∅ forgeTagEnv κ z).eval := by
-  have hreal := eval_real_forgeTagEnv κ z
+  have hreal := eval_real_forgeTagEnv (key := fun _ pk => pk) (κ := κ) rfl z
   have hadv : ∀ Sim,
       advantage (syncSigProtocol tagWordSig 2 0 1) (fSyncSigWord 2 0 1).toProtocol
         (dummyAdversary 2 _ _) Sim {1} forgeTagEnv κ z = 1 := fun Sim => by
-    have hideal := eval_ideal_forgeTagEnv_eq_false Sim κ z
+    have hideal := eval_ideal_forgeTagEnv_eq_false (fun _ pk => pk) Sim κ z
     rw [exec_dummyAdversary] at hreal
     simp [advantage, exec_dummyAdversary, hreal, hideal, Game.advantage_pure_false,
       Game.succProbability]
@@ -1451,3 +1474,843 @@ private theorem test_syncSig_scaling_boundaries_and_emulatesOn (S : WordSignatur
       sortedFinsetList_singleton, SyncSignedChain.verify, sc0, tagWordSig, corrupt12]
 
 end CslibFrontierTests.Crypto.UCSyncSig
+
+/-! ## Tests for `SyncSig.ExecCut` (`Profile.execCut` hardening, `#1212`, `#10521`) -/
+
+namespace CslibFrontierTests.Crypto.UCSyncSigExecCut
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols.UC Turing.MultiTapeTM Probability
+open scoped NNReal
+
+/-! ### `(κ, z)`-reading interactive environment and scaling sampler -/
+
+private def activeMsg (κ : ℕ) (z : List Bool) : List Bool := z ++ encUnary κ
+
+private def activeInboxHas (msg : List Bool) : Option (SyncSigOut 3 (List Bool)) → Bool
+  | some (.inbox _ cs) => decide (⟨msg, [0]⟩ ∈ cs)
+  | _ => false
+
+/-- Interactive 3-party environment reading both `κ` and `z`: submits a `(κ, z)`-scaling round-`0`
+chain from sender `0`, readies parties `1` and `2`, injects a `(κ, z)`-scaling raw packet
+(exercising `syncSigSim`'s buffered `injected` potential), inspects party `0` (lazy signing),
+advances the round (flushing `injected`), reads party `1`'s inbox, and checks delivery of
+`⟨z ++ encUnary κ, [0]⟩`. -/
+private def activeSyncSigEnv :
+    Environment 3 (SyncSigIn 3 (List Bool)) (SyncSigOut 3 (List Bool))
+      (SyncSigRealQ 3) (SyncSigRealR 3) := fun κ z => do
+  let msg := activeMsg κ z
+  let _ ← queryParty 0 (.sendRound 0 {⟨msg, [0]⟩})
+  let _ ← queryParty 1 (.sendRound 0 ∅)
+  let _ ← queryParty 2 (.sendRound 0 ∅)
+  let _ ← queryAdv (.inr (.inr (.inr (.inject 0 ⟨msg, [⟨0, z⟩]⟩))))
+  let _ ← queryAdv (.inr (.inr (.inr (.inspectParty 0))))
+  let _ ← queryAdv (.inr (.inr (.inr .advanceRound)))
+  let out ← queryParty 1 .readInbox
+  return activeInboxHas msg out
+
+private theorem activeMsg_poly {γ : Type} {eg : γ ↪ List Bool}
+    {κ : γ → ℕ} {z : γ → List Bool}
+    (hκ : ComputableInPolyTime κ eg encUnary) (hz : ComputableInPolyTime z eg encBits) :
+    ComputableInPolyTime (fun x => activeMsg (κ x) (z x)) eg encBits :=
+  hz.bitsAppend hκ.encoding_comp
+
+private theorem activeSendReq_poly :
+    ComputableInPolyTime
+      (fun msg : List Bool => (syncSigPartyPort 3).query (0, .sendRound 0 {⟨msg, [0]⟩}))
+      encBits encBits := by
+  have hch : ComputableInPolyTime
+      (fun msg : List Bool => (⟨msg, [0]⟩ : SyncSigChain 3 (List Bool)))
+      encBits (encSyncSigChain 3) :=
+    computable_syncSigChain_mk .id' (.const [0])
+  have hlst : ComputableInPolyTime
+      (fun msg : List Bool => ([⟨msg, [0]⟩] : List (SyncSigChain 3 (List Bool))))
+      encBits (encList (encSyncSigChain 3)) :=
+    (ComputableInPolyTime.cons (encSyncSigChain 3)).comp (hch.prod (.const []))
+  have hset : ComputableInPolyTime
+      (fun msg : List Bool => ({⟨msg, [0]⟩} : Finset (SyncSigChain 3 (List Bool))))
+      encBits (encChainSet 3) :=
+    (computable_sortedFinset_ofList hlst).of_enc_eq fun _ => by simp
+  have hopt := (ComputableInPolyTime.optionSome (encProd encNat (encChainSet 3))).comp
+    ((ComputableInPolyTime.const (0 : ℕ)).prod hset)
+  have hin : ComputableInPolyTime
+      (fun msg : List Bool => (SyncSigIn.sendRound 0 {⟨msg, [0]⟩} : SyncSigIn 3 (List Bool)))
+      encBits (syncSigInPort 3).query := hopt.of_enc_eq fun _ => rfl
+  exact ((ComputableInPolyTime.const (0 : Fin 3)).prod hin).encoding_comp
+
+private theorem activeInjectReq_poly :
+    ComputableInPolyTime
+      (fun p : List Bool × List Bool =>
+        (syncSigRealNetPort 3).query
+          (.inr (.inr (.inr (.inject 0 ⟨p.1, [⟨0, p.2⟩]⟩)))))
+      (encProd encBits encBits) encBits := by
+  let eFin := encFinEnum (Fin 3)
+  let eQ2 := encProd eFin (encSyncSignedChain 3)
+  let eQ1 := encSum eFin eQ2
+  let eQ0 := encSum eFin eQ1
+  have hent : ComputableInPolyTime
+      (fun p : List Bool × List Bool => (⟨0, p.2⟩ : SyncSignedEntry 3))
+      (encProd encBits encBits) (encSyncSignedEntry 3) :=
+    ((ComputableInPolyTime.const (0 : Fin 3)).prod (.snd encBits encBits)).of_enc_eq fun _ => rfl
+  have hlst := (ComputableInPolyTime.cons (encSyncSignedEntry 3)).comp (hent.prod (.const []))
+  have hsc : ComputableInPolyTime
+      (fun p : List Bool × List Bool => (⟨p.1, [⟨0, p.2⟩]⟩ : SyncSignedChain 3))
+      (encProd encBits encBits) (encSyncSignedChain 3) :=
+    ((ComputableInPolyTime.fst encBits encBits).prod hlst).of_enc_eq fun _ => rfl
+  have hopt := (ComputableInPolyTime.optionSome eQ0).comp
+    ((ComputableInPolyTime.sumInr eFin eQ1).comp
+      ((ComputableInPolyTime.sumInr eFin eQ2).comp
+        ((ComputableInPolyTime.const (0 : Fin 3)).prod hsc)))
+  have hbq : ComputableInPolyTime
+      (fun p : List Bool × List Bool =>
+        (SyncNetBackQ.inject 0 ⟨p.1, [⟨0, p.2⟩]⟩ : SyncNetBackQ 3 (SyncSignedChain 3)))
+      (encProd encBits encBits) (syncNetBackPort 3).query := hopt.of_enc_eq fun _ => rfl
+  exact ((ComputableInPolyTime.sumInr (syncSigPartyPort 3).query
+    (syncSigFullNetPort 3).query).comp
+    ((ComputableInPolyTime.sumInr (syncSigProtoNetPort 3).query
+      (WordPort.sum (syncNetPartyPort 3) (syncNetBackPort 3)).query).comp
+      ((ComputableInPolyTime.sumInr (syncNetPartyPort 3).query
+        (syncNetBackPort 3).query).comp hbq))).encoding_comp
+
+private theorem activeInboxHas_poly :
+    ComputableInPolyTime (fun p : List Bool × Option (SyncSigOut 3 (List Bool)) =>
+        activeInboxHas p.1 p.2)
+      (encProd encBits (syncSigPartyPort 3).reply) encBool := by
+  let eOut := (syncSigInPort 3).reply
+  let ePair := encProd encNat (encChainSet 3)
+  let eIn := encProd encBits (encSilentOption eOut)
+  have heqv : ComputableInPolyTime (syncSigOutEquiv 3) eOut (encSilentOption ePair) :=
+    .of_eq fun _ => rfl
+  have hmem : ComputableInPolyTime
+      (fun w : (List Bool × Option (SyncSigOut 3 (List Bool))) × SyncSigOut 3 (List Bool) =>
+        (syncSigOutEquiv 3 w.2).elim false fun rc => decide (⟨w.1.1, [0]⟩ ∈ rc.2))
+      (encProd eIn eOut) encBool :=
+    (heqv.comp (.snd eIn eOut)).optionElimWithInput (.const false)
+      (computable_sortedFinset_mem
+        (computable_syncSigChain_mk
+          ((ComputableInPolyTime.fst encBits _).comp
+            ((ComputableInPolyTime.fst eIn eOut).comp (.fst _ ePair)))
+          (.const [0]))
+        ((ComputableInPolyTime.snd encNat (encChainSet 3)).comp (.snd _ ePair)))
+  have hcomb : ComputableInPolyTime
+      (fun p : List Bool × Option (SyncSigOut 3 (List Bool)) =>
+        p.2.elim false fun o =>
+          (syncSigOutEquiv 3 o).elim false fun rc => decide (⟨p.1, [0]⟩ ∈ rc.2))
+      eIn encBool :=
+    (ComputableInPolyTime.snd encBits (encSilentOption eOut)).optionElimWithInput
+      (.const false) hmem
+  exact hcomb.of_enc_eq fun ⟨_, out⟩ => congrArg encBool (by
+    rcases out with _ | (_ | _) <;> rfl)
+
+private theorem activeSyncSigEnv_isPPT :
+    activeSyncSigEnv.IsPPT (syncSigPartyPort 3) (syncSigRealNetPort 3) := by
+  let iE := WordInterface.exec (syncSigPartyPort 3) (syncSigRealNetPort 3)
+  have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by fun_prop
+  have hmsg : ComputableInPolyTime (fun e : EnvParam => activeMsg e.secParam e.aux)
+      encEnvParam encBits := activeMsg_poly (by fun_prop) (by fun_prop)
+  have haux : ComputableInPolyTime EnvParam.aux encEnvParam encBits := by fun_prop
+  have hread : IsOraclePPTOn encEnvParam (syncSigPartyPort 3).reply fun e =>
+      ProbOracleComp.lowerWith iE e.replyBound
+        (ProbOracleComp.query (Sum.inl ((1 : Fin 3), SyncSigIn.readInbox))) :=
+    IsOraclePPTOn.iff_encoded.mpr (iE.isOraclePPTOn_lowerWith_query
+      (.const (Sum.inl ())) (.const _) hlim)
+  have hfn : ComputableInPolyTime
+      (fun z : EnvParam × Option (SyncSigOut 3 (List Bool)) =>
+        activeInboxHas (activeMsg z.1.secParam z.1.aux) z.2)
+      (encProd encEnvParam (syncSigPartyPort 3).reply) encBool :=
+    activeInboxHas_poly.comp ((hmsg.comp (.fst _ _)).prod (.snd _ _))
+  have htail := iE.isOraclePPTOn_lowerWith_bind
+    (k := fun e out => pure (activeInboxHas (activeMsg e.secParam e.aux) out))
+    hread (iE.isOraclePPTOn_lowerWith_pure hfn)
+  have hq6 := iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun _ : EnvParam => Sum.inr (.inr (.inr (.inr .advanceRound))))
+    (.const (Sum.inr ())) (.const _) hlim htail
+  have hq5 := iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun _ : EnvParam => Sum.inr (.inr (.inr (.inr (.inspectParty 0)))))
+    (.const (Sum.inr ())) (.const _) hlim hq6
+  have hq4 := iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun e : EnvParam =>
+      Sum.inr (.inr (.inr (.inr (.inject 0 ⟨activeMsg e.secParam e.aux, [⟨0, e.aux⟩]⟩)))))
+    (.const (Sum.inr ())) (activeInjectReq_poly.comp (hmsg.prod haux)) hlim hq5
+  have hq3 := iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun _ : EnvParam => Sum.inl ((2 : Fin 3), SyncSigIn.sendRound 0 ∅))
+    (.const (Sum.inl ())) (.const _) hlim hq4
+  have hq2 := iE.isOraclePPTOn_lowerWith_queryIgnore
+    (fun _ : EnvParam => Sum.inl ((1 : Fin 3), SyncSigIn.sendRound 0 ∅))
+    (.const (Sum.inl ())) (.const _) hlim hq3
+  let q1 (e : EnvParam) : (Fin 3 × SyncSigIn 3 (List Bool)) ⊕ SyncSigRealQ 3 :=
+    Sum.inl (0, .sendRound 0 {⟨activeMsg e.secParam e.aux, [0]⟩})
+  have hsend : ComputableInPolyTime (fun e => iE.request (q1 e)) encEnvParam encBits :=
+    activeSendReq_poly.comp hmsg
+  have hq1 := iE.isOraclePPTOn_lowerWith_queryIgnore q1
+    (.const (Sum.inl () : iE.Channel)) hsend hlim hq2
+  exact hq1
+
+private theorem activeSyncSigEnv_hasPolyCost :
+    HasPolyRequestCost (syncSigPartyPort 3) (syncSigRealNetPort 3) activeSyncSigEnv := by
+  have hmsg : ComputableInPolyTime (fun p : ℕ × List Bool => activeMsg p.1 p.2)
+      (encProd encUnary encBits) encBits :=
+    activeMsg_poly (.fst _ _) (.snd _ _)
+  have hs := ComputableInPolyTime.length_bits.comp (activeSendReq_poly.comp hmsg)
+  have hi := ComputableInPolyTime.length_bits.comp
+    (activeInjectReq_poly.comp (hmsg.prod (.snd _ _)))
+  let c2 := ((syncSigPartyPort 3).query (1, .sendRound 0 ∅)).length + 1
+  let c3 := ((syncSigPartyPort 3).query (2, .sendRound 0 ∅)).length + 1
+  let c5 := ((syncSigRealNetPort 3).query (.inr (.inr (.inr (.inspectParty 0))))).length + 1
+  let c6 := ((syncSigRealNetPort 3).query (.inr (.inr (.inr .advanceRound)))).length + 1
+  let c7 := ((syncSigPartyPort 3).query (1, .readInbox)).length + 1
+  refine ⟨fun p =>
+      (((syncSigPartyPort 3).query (0, .sendRound 0 {⟨activeMsg p.1 p.2, [0]⟩})).length + 1) +
+      (c2 + (c3 +
+      ((((syncSigRealNetPort 3).query
+          (.inr (.inr (.inr (.inject 0 ⟨activeMsg p.1 p.2, [⟨0, p.2⟩]⟩))))).length + 1) +
+      (c5 + (c6 + (c7 + 0)))))),
+    (hs.unary_add' (.const 1)).unary_add'
+      ((ComputableInPolyTime.const c2).unary_add'
+        ((ComputableInPolyTime.const c3).unary_add'
+          ((hi.unary_add' (.const 1)).unary_add' (.const (c5 + (c6 + (c7 + 0))))))),
+    fun _ _ =>
+      (OracleComp.IsCostBounded.query _).bind fun _ =>
+        (OracleComp.IsCostBounded.query _).bind fun _ =>
+          (OracleComp.IsCostBounded.query _).bind fun _ =>
+            (OracleComp.IsCostBounded.query _).bind fun _ =>
+              (OracleComp.IsCostBounded.query _).bind fun _ =>
+                (OracleComp.IsCostBounded.query _).bind fun _ =>
+                  (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0⟩
+
+/-- Unconditional positive instantiation on concrete `tagWordSig` (no `EUFCMA` premise):
+`activeSyncSigEnv` is admitted by `syncSigExecCutSource` and satisfies real- and ideal-side
+`ExecCap` and closed strict-PPT output laws (for `syncSigProtocol`, `fSyncSigWord`, and `fsyncSig`)
+across `∅`, `{0}` (`{sender}`), `{1}` (`{non-sender}`), and `Finset.univ`. Also verifies that
+`activeMsg` depends on both `κ` and `z` (distinct outputs when varying either argument). -/
+private theorem test_syncSig_execCut_unconditional_tagWordSig :
+    let port := syncSigRealNetPort 3
+    let D := dummyAdversary 3 (SyncSigRealQ 3) (SyncSigRealR 3)
+    let S := UCSyncSig.tagWordSig
+    (syncSigExecCutSource 3 port).Eligible port D ∧
+    (∀ C ∈ ([∅, {0}, {1}, Finset.univ] : List (Finset (Fin 3))),
+      (syncSigExecCutSource 3 port).Tests (syncSigPartyPort 3) port D C activeSyncSigEnv ∧
+      Computational.ExecCap (syncSigPartyPort 3) (syncSigFullNetPort 3) port
+        (syncSigProtocol S 3 0 2) D C activeSyncSigEnv ∧
+      Computational.ExecCap (syncSigPartyPort 3) (syncSigBackPort 3) port
+        (fSyncSigWord 3 0 2).toProtocol (syncSigSim S 3 0 2) C activeSyncSigEnv ∧
+      Computational.ExecCap (syncSigPartyPort 3) (syncSigBackPort 3) port
+        (fSyncSigWord 3 0 2).toProtocol (compSim (syncSigSim S 3 0 2) D) C activeSyncSigEnv ∧
+      IsPPT encBool (fun κ z => exec (fSyncSigWord 3 0 2).toProtocol
+        (compSim (syncSigSim S 3 0 2) D) C activeSyncSigEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (fsyncSig 3 0 2 (List Bool)).toProtocol
+        (compSim (syncSigSim S 3 0 2) D) C activeSyncSigEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (syncSigProtocol S 3 0 2) D C activeSyncSigEnv κ z)) ∧
+    activeMsg 2 [true, false] = [true, false, true, true] ∧
+    activeMsg 1 [true, false] ≠ activeMsg 2 [true, false] ∧
+    activeMsg 2 [false, false] ≠ activeMsg 2 [true, false] := by
+  intro port D S
+  have hD := syncSigExecCutSource_eligible_dummy 3
+  refine ⟨hD, fun C _ => ?_, by decide, by decide, by decide⟩
+  have hZ : (syncSigExecCutSource 3 port).Tests (syncSigPartyPort 3) port D C activeSyncSigEnv :=
+    ⟨activeSyncSigEnv_isPPT, activeSyncSigEnv_hasPolyCost⟩
+  exact ⟨hZ,
+    execCap_syncSigProtocol_of_cost S 3 0 2 port hD.1 hD.2.requestCostBounded C _ hZ.2,
+    execCap_fSyncSigWord_syncSigSim_of_cost S 3 0 2 C _ hZ.2,
+    execCap_fSyncSigWord_compSim_syncSigSim_of_cost S 3 0 2 port hD.1 hD.2.requestCostBounded
+      C _ hZ.2,
+    isPPT_ideal_exec_syncSig_execCut S 3 0 2 port hD.1 hD.2.requestCostBounded C hZ,
+    isPPT_ideal_exec_fsyncSig_execCut S 3 0 2 port hD.1 hD.2.requestCostBounded C hZ,
+    isPPT_real_exec_syncSig_execCut S 3 0 2 port hD.1 hD.2.requestCostBounded C hZ⟩
+
+/-- Positive instantiation under `S.EUFCMA` on `activeSyncSigEnv` with scaling sampler
+`κ ↦ pure (encUnary κ)` across `∅`, `{0}` (`{sender}`), `{1}` (`{non-sender}`), and `Finset.univ`,
+covering both `fSyncSigWord` (`syncSigExecCutTarget`, including `Witness.isPPT_ideal_exec`) and
+`fsyncSig` (`fsyncSigExecCutTarget`), plus the `n = 1, rounds = 0` boundary. -/
+private theorem test_syncSig_execCut_positive_eufcma (S : WordSignatureScheme) (hS : S.EUFCMA) :
+    let port := syncSigRealNetPort 3
+    let D := dummyAdversary 3 (SyncSigRealQ 3) (SyncSigRealR 3)
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    (∀ C ∈ ([∅, {0}, {1}, Finset.univ] : List (Finset (Fin 3))),
+      (syncSigExecCutTarget 3 0 2 port).Tests (syncSigPartyPort 3) port
+        (syncSigSim S 3 0 2) C activeSyncSigEnv ∧
+      (syncSigExecCutTarget 3 0 2 port).Tests (syncSigPartyPort 3) port
+        (compSim (syncSigSim S 3 0 2) D) C activeSyncSigEnv ∧
+      (fsyncSigExecCutTarget 3 0 2 port).Tests (syncSigPartyPort 3) port
+        (syncSigSim S 3 0 2) C activeSyncSigEnv ∧
+      (fsyncSigExecCutTarget 3 0 2 port).Tests (syncSigPartyPort 3) port
+        (compSim (syncSigSim S 3 0 2) D) C activeSyncSigEnv ∧
+      IsPPT encBool (fun κ z => exec (fSyncSigWord 3 0 2).toProtocol
+        (syncSigSim S 3 0 2) C activeSyncSigEnv κ z) ∧
+      Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (syncSigProtocol S 3 0 2) D C activeSyncSigEnv) draw κ)
+        (Computational.sampled (exec (fSyncSigWord 3 0 2).toProtocol
+          (syncSigSim S 3 0 2) C activeSyncSigEnv) draw κ)) ∧
+      Negligible (fun κ => Game.advantage
+        (Computational.sampled (exec (syncSigProtocol S 3 0 2) D C activeSyncSigEnv) draw κ)
+        (Computational.sampled (exec (fsyncSig 3 0 2 (List Bool)).toProtocol
+          (compSim (syncSigSim S 3 0 2) D) C activeSyncSigEnv) draw κ))) ∧
+    Computational.EmulatesOn (syncSigPartyPort 3) port
+      (syncSigExecCutSource 3 port) (syncSigExecCutTarget 3 0 2 port)
+      (syncSigProtocol S 3 0 2) (fSyncSigWord 3 0 2).toProtocol ∧
+    Computational.EmulatesOn (syncSigPartyPort 3) port
+      (syncSigExecCutSource 3 port) (fsyncSigExecCutTarget 3 0 2 port)
+      (syncSigProtocol S 3 0 2) (fsyncSig 3 0 2 (List Bool)).toProtocol ∧
+    Computational.Witness (syncSigPartyPort 1) (syncSigRealNetPort 1)
+      (syncSigExecCutSource 1 (syncSigRealNetPort 1))
+      (syncSigExecCutTarget 1 0 0 (syncSigRealNetPort 1))
+      (syncSigProtocol S 1 0 0) (fSyncSigWord 1 0 0).toProtocol
+      (dummyAdversary 1 _ _) (syncSigSim S 1 0 0) := by
+  intro port D draw
+  have hD := syncSigExecCutSource_eligible_dummy 3
+  have hdw := syncSig_execCut_dummy_witness S hS 3 0 2
+  have haw := syncSig_execCut_admissible_witness S hS 3 0 2 port hD
+  have hfdw := syncSig_execCut_fsyncSig_dummy_witness S hS 3 0 2
+  have hfaw := syncSig_execCut_fsyncSig_admissible_witness S hS 3 0 2 port hD
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq (f := encUnary) (encIn := encUnary) (encOut := encBits)
+      fun _ => rfl).isPPTOn
+  refine ⟨fun C _ => ?_,
+    syncSig_emulatesOn_execCut_admissible S hS 3 0 2 port,
+    syncSig_emulatesOn_fsyncSig_execCut_admissible S hS 3 0 2 port,
+    syncSig_execCut_dummy_witness S hS 1 0 0⟩
+  have hZ : (syncSigExecCutSource 3 port).Tests (syncSigPartyPort 3) port D C activeSyncSigEnv :=
+    ⟨activeSyncSigEnv_isPPT, activeSyncSigEnv_hasPolyCost⟩
+  exact ⟨hdw.carry C _ hZ, haw.carry C _ hZ, hfdw.carry C _ hZ, hfaw.carry C _ hZ,
+    hdw.isPPT_ideal_exec rfl (fun h => h.2) (WordPort.computable_partyIndex (syncSigInPort 3))
+      (fSyncSigWord_isPPT 3 0 2).toProtocol hZ,
+    hdw.close C _ hZ draw hdraw,
+    hfaw.close C _ hZ draw hdraw⟩
+
+/-! ### Echo-doubling adversary separation (`¬ AdversaryCap`, `#10521`) -/
+
+private abbrev bitsPort : WordPort (List Bool) (List Bool) :=
+  WordPort.ofDecoder .bits .bits
+
+/-- Stateless, zero-network-query adversary doubling every incoming bit string `w ↦ w ++ w`. -/
+private def doubleAdv (NQ NR : Type) : Adversary 3 (List Bool) (List Bool) NQ NR :=
+  fun _ _ =>
+    { State := Unit
+      init := pure ()
+      handle := fun w _ => pure (w ++ w, ()) }
+
+private theorem doubleAdv_isPPT {NQ NR : Type} (net : WordPort NQ NR) :
+    (doubleAdv NQ NR).IsPPT net bitsPort := by
+  let codec : WordCodec Unit := WordCodec.ofDecoder Decoder.unit
+  have hbody : IsOraclePPTOn
+      (encProd (encProd (encPPTParam 3) encUnit) bitsPort.query)
+      (encProd bitsPort.reply encUnit)
+      (fun x => ProbOracleComp.lowerWith (WordInterface.net net) x.1.1.replyBound
+        (((doubleAdv NQ NR x.1.1.secParam x.1.1.corrupted).handle x.2).run x.1.2)) :=
+    net.lowerWith_pure (by
+      change ComputableInPolyTime (fun x : (PPTParam 3 × Unit) × List Bool => (x.2 ++ x.2, ()))
+        (encProd (encProd (encPPTParam 3) encUnit) encBits) (encProd encBits encUnit)
+      realize_ppt)
+  refine ⟨{
+    codec := fun _ _ => codec
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 3) (encOut := encBits)
+      (codec.enc ())).isPPTOn
+    handle := (PPTCertificate.ofDecoder_branch (iI := WordInterface.net net)
+      Decoder.unit bitsPort hbody).of_eq fun _ => rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.unit
+    growth := fun _ _ => 0
+    growth_poly := .const 0
+    preserve := fun _ _ _ _ hres => by
+      dsimp only [wordHandle] at hres
+      obtain ⟨y, hy, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hres
+      obtain rfl := WordInterface.eq_of_mem_lowerWith_pure hy
+      exact Nat.le_add_right _ _ }⟩
+
+private theorem doubleAdv_steady {NQ NR : Type} (net : WordPort NQ NR) :
+    SteadyAdversaryAdmissible net bitsPort (doubleAdv NQ NR) where
+  steady := by
+    obtain ⟨c⟩ := doubleAdv_isPPT net
+    exact c.exists_steady_of_subsingleton fun _ _ => inferInstanceAs (Subsingleton Unit)
+  sends := ⟨fun _ _ => 0, .const 0, fun _ _ _ => .pure _ 0⟩
+
+/-- Strict-PPT environment iterating `κ + 1` sequential `queryAdv` calls starting from `[true]`. -/
+private def iterEchoEnv :
+    Environment 3 (SyncSigIn 3 (List Bool)) (SyncSigOut 3 (List Bool))
+      (List Bool) (List Bool) :=
+  fun κ _ => (fun _ => true) <$>
+    OracleComp.iterate (κ + 1) (fun w => ProbOracleComp.query
+      (spec := execSpec 3 (SyncSigIn 3 (List Bool)) (SyncSigOut 3 (List Bool))
+        (List Bool) (List Bool)) (Sum.inr w)) [true]
+
+private theorem iterEchoEnv_isPPT :
+    iterEchoEnv.IsPPT (syncSigPartyPort 3) bitsPort := by
+  let iE := WordInterface.exec (syncSigPartyPort 3) bitsPort
+  have hrc : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    realize_ppt
+  have hcnt : ComputableInPolyTime (fun e : EnvParam => e.secParam + 1) encEnvParam encUnary := by
+    realize_ppt
+  have hq0 := iE.isOraclePPTOn_lowerWith_query
+    (query := fun pair : EnvParam × List Bool => Sum.inr pair.2)
+    (limit := fun pair => pair.1.replyBound)
+    (.const (Sum.inr () : iE.Channel))
+    (.snd encEnvParam encBits)
+    (hrc.comp (.fst encEnvParam encBits))
+  have hloop : IsOraclePPTOn encEnvParam encBits fun e : EnvParam =>
+      OracleComp.iterate (e.secParam + 1)
+        (fun w => ProbOracleComp.lowerWith iE e.replyBound
+          (ProbOracleComp.query (spec := execSpec 3 (SyncSigIn 3 (List Bool))
+            (SyncSigOut 3 (List Bool)) (List Bool) (List Bool)) (Sum.inr w))) [true] := by
+    refine IsOraclePPTOn.iterateWith_of_bounded_growth hcnt (.const [true])
+      (hq0.of_eq fun _ => rfl)
+      (by simpa only [encUnary_apply, List.length_replicate] using hrc.polyBounded_length)
+      fun e _ _ hnext => ?_
+    obtain ⟨u, hu, rfl⟩ := iE.exists_word_of_mem_support_lowerWith_query e.replyBound _ hnext
+    exact hu.trans (Nat.le_add_left _ _)
+  refine (hloop.map (.const true)).of_eq fun e => ?_
+  rw [iterEchoEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_map, ProbOracleComp.simulate,
+    OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  rfl
+
+private theorem repliesFitOn_query_inv {ιI ιE α State : Type} {I : ιI → Type} {E : ιE → Type}
+    {m : Machine I E} {iI : WordInterface I} {iE : WordInterface E} {b L : ℕ}
+    {oracle : iI.Channel × List Bool → StateT State PMF (List Bool)}
+    {q : ιE} {cont : E q → ProbOracleComp E α} {s0 : m.State} {s : State}
+    (h : RepliesFitOn m iI iE b L oracle (ProbOracleComp.query q >>= cont) s0 s) :
+    ∀ x ∈ (ProbOracleComp.runWith oracle
+        (ProbOracleComp.lowerWith iI b ((m.handle q).run s0)) s).support,
+      (iE.reply q x.1.1).length ≤ L ∧
+        RepliesFitOn m iI iE b L oracle (cont x.1.1) x.1.2 x.2 := by
+  generalize hp : (ProbOracleComp.query q >>= cont) = prog at h
+  cases h with
+  | pure _ _ _ => cases hp
+  | coin _ => cases hp
+  | query fits next =>
+    cases hp
+    exact fun x hx => ⟨fits x hx, next x hx⟩
+
+private theorem repliesFitOn_double_iter {NQ NR α : Type}
+    (net : WordPort NQ NR) (M : Machine (netSpec NQ NR) (netSpec (List Bool) (List Bool)))
+    (s : M.State) (hstep : ∀ w, (M.handle w).run s = pure (w ++ w, s))
+    (L k : ℕ) (w : List Bool)
+    (cont : List Bool → ProbOracleComp (execSpec 3 (SyncSigIn 3 (List Bool))
+      (SyncSigOut 3 (List Bool)) (List Bool) (List Bool)) α)
+    (hfit : RepliesFitOn (liftAdversary M)
+      (WordInterface.exec (syncSigPartyPort 3) net)
+      (WordInterface.exec (syncSigPartyPort 3) bitsPort) 0 L
+      (fun _ _ => PMF.pure ([], ()))
+      (OracleComp.iterate k (fun u => ProbOracleComp.query (Sum.inr u)) w >>= cont) s ()) :
+    (0 < k → 2 ^ k * w.length ≤ L) ∧
+      RepliesFitOn (liftAdversary M)
+        (WordInterface.exec (syncSigPartyPort 3) net)
+        (WordInterface.exec (syncSigPartyPort 3) bitsPort) 0 L
+        (fun _ _ => PMF.pure ([], ()))
+        (cont (Nat.iterate (fun u => u ++ u) k w)) s () := by
+  induction k generalizing cont with
+  | zero =>
+    rw [OracleComp.iterate_zero, pure_bind] at hfit
+    exact ⟨fun h => absurd h (Nat.lt_irrefl 0), hfit⟩
+  | succ k ih =>
+    rw [OracleComp.iterate_succ, bind_assoc] at hfit
+    have hnext := (ih (fun u => ProbOracleComp.query (Sum.inr u) >>= cont) hfit).2
+    let wₖ := Nat.iterate (fun u => u ++ u) k w
+    have hinv := repliesFitOn_query_inv hnext
+    let iI := WordInterface.exec (syncSigPartyPort 3) net
+    let o : iI.Channel × List Bool → StateT Unit PMF (List Bool) := fun _ _ => PMF.pure ([], ())
+    have hrun : (((liftAdversary (n := 3) (In := SyncSigIn 3 (List Bool))
+        (Out := SyncSigOut 3 (List Bool)) M).handle (Sum.inr wₖ)).run s) =
+        pure (wₖ ++ wₖ, s) := by
+      rw [liftAdversary_handle_inr, hstep, Machine.liftRightProgram_pure]
+    have hpure : ProbOracleComp.runWith o
+        (ProbOracleComp.lowerWith iI 0 (pure (wₖ ++ wₖ, s))) () =
+        PMF.pure ((wₖ ++ wₖ, s), ()) := by
+      rw [ProbOracleComp.lowerWith_pure, ProbOracleComp.runWith_pure]
+    have heval : ProbOracleComp.runWith o (ProbOracleComp.lowerWith iI 0
+        (((liftAdversary (n := 3) (In := SyncSigIn 3 (List Bool))
+          (Out := SyncSigOut 3 (List Bool)) M).handle (Sum.inr wₖ)).run s)) () =
+        PMF.pure ((wₖ ++ wₖ, s), ()) :=
+      (congrArg (fun p => ProbOracleComp.runWith o (ProbOracleComp.lowerWith iI 0 p) ())
+        hrun).trans hpure
+    have hmem : ((wₖ ++ wₖ, s), ()) ∈ (ProbOracleComp.runWith o (ProbOracleComp.lowerWith iI 0
+        (((liftAdversary (n := 3) (In := SyncSigIn 3 (List Bool))
+          (Out := SyncSigOut 3 (List Bool)) M).handle (Sum.inr wₖ)).run s)) ()).support :=
+      heval.symm ▸ (PMF.mem_support_pure_iff _ _).mpr rfl
+    obtain ⟨hlen, hrest⟩ := hinv _ hmem
+    have hlen' : (wₖ ++ wₖ).length ≤ L := hlen
+    have hwk : ∀ j (u : List Bool),
+        (Nat.iterate (fun v => v ++ v) j u).length = 2 ^ j * u.length := by
+      intro j
+      induction j with
+      | zero =>
+        intro u
+        simp
+      | succ j ihj =>
+        intro u
+        rw [Function.iterate_succ_apply, ihj, List.length_append, pow_succ]
+        ring
+    refine ⟨fun _ => ?_, by simpa only [wₖ, Function.iterate_succ_apply'] using hrest⟩
+    rw [List.length_append, hwk k w] at hlen'
+    have hpow : 2 ^ (k + 1) * w.length = 2 ^ k * w.length + 2 ^ k * w.length := by ring
+    omega
+
+private theorem not_adversaryCap_of_double {NQ NR : Type} (net : WordPort NQ NR)
+    (Adv : Adversary 3 (List Bool) (List Bool) NQ NR) (C : Finset (Fin 3))
+    (hAdv : ∀ κ, ∃ s : (Adv κ C).State, s ∈ (Adv κ C).init.eval.support ∧
+      ∀ w, ((Adv κ C).handle w).run s = pure (w ++ w, s)) :
+    ¬ Computational.AdversaryCap (syncSigPartyPort 3) net bitsPort Adv C iterEchoEnv := by
+  rintro ⟨cap, hcap, hreach⟩
+  have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+    realize_ppt
+  obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
+  obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
+    (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
+  have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
+  have hcapLe : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
+    simpa only [Function.comp_apply, encUnary_apply, List.length_replicate] using hcd κ
+  obtain ⟨s, hs, hstep⟩ := hAdv κ
+  have hfit := hreach ⟨κ, 0, []⟩ Unit (fun _ _ => PMF.pure ([], ())) () s hs
+  rw [iterEchoEnv, map_eq_bind_pure_comp] at hfit
+  have hge := (repliesFitOn_double_iter net (Adv κ C) s hstep
+    (cap ⟨κ, 0, []⟩) (κ + 1) [true] _ hfit).1 (Nat.succ_pos κ)
+  simp only [List.length_singleton, mul_one, pow_succ] at hge
+  omega
+
+/-- Echo-doubling separation at `n = 3, sender = 0, rounds = 2, C = {0, 1}` (`#10521`):
+`doubleAdv` is a non-dummy `SteadyAdversaryAdmissible` strict-PPT adversary (accepted with a
+1-query `z`-reading environment), and uncapped `syncSigTarget` accepts `(doubleSim, C, iterEchoEnv)`
+and `(compSim (syncSigSim ...) doubleReal, C, iterEchoEnv)`, whereas `¬ AdversaryCap` holds for
+`doubleReal`, `doubleSim`, and `compSim (syncSigSim ...) doubleReal`, so `syncSigExecCutSource`,
+`syncSigExecCutTarget`, and `fsyncSigExecCutTarget` all reject `iterEchoEnv`. -/
+private theorem test_syncSig_execCut_echo_doubling_separation :
+    let C : Finset (Fin 3) := {0, 1}
+    let party := syncSigPartyPort 3
+    let S := UCSyncSig.tagWordSig
+    let doubleReal := doubleAdv (SyncSigRealQ 3) (SyncSigRealR 3)
+    let doubleSim := doubleAdv (SyncSigIdealQ 3) (SyncSigIdealR 3)
+    let comp := compSim (syncSigSim S 3 0 2) doubleReal
+    let onePingEnv : Environment 3 (SyncSigIn 3 (List Bool)) (SyncSigOut 3 (List Bool))
+        (List Bool) (List Bool) := fun _ z => (fun _ => true) <$> queryAdv z
+    (syncSigExecCutSource 3 bitsPort).Eligible bitsPort doubleReal ∧
+      IsPPT encBool (fun κ z => exec (fSyncSigWord 3 0 2).toProtocol comp C onePingEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (syncSigProtocol S 3 0 2) doubleReal C onePingEnv κ z) ∧
+      (syncSigTarget 3 (List Bool) (List Bool)).Eligible bitsPort doubleSim ∧
+      (syncSigTarget 3 (List Bool) (List Bool)).Tests party bitsPort doubleSim C iterEchoEnv ∧
+      (syncSigTarget 3 (List Bool) (List Bool)).Tests party bitsPort comp C iterEchoEnv ∧
+      ¬ Computational.AdversaryCap party (syncSigRealNetPort 3) bitsPort doubleReal C iterEchoEnv ∧
+      ¬ Computational.AdversaryCap party (syncSigIdealNetPort 3) bitsPort doubleSim C iterEchoEnv ∧
+      ¬ Computational.AdversaryCap party (syncSigIdealNetPort 3) bitsPort comp C iterEchoEnv ∧
+      ¬ (syncSigExecCutTarget 3 0 2 bitsPort).Tests party bitsPort doubleSim C iterEchoEnv ∧
+      ¬ (syncSigExecCutTarget 3 0 2 bitsPort).Tests party bitsPort comp C iterEchoEnv ∧
+      ¬ (fsyncSigExecCutTarget 3 0 2 bitsPort).Tests party bitsPort comp C iterEchoEnv ∧
+      ¬ (syncSigExecCutSource 3 bitsPort).Tests party bitsPort doubleReal C iterEchoEnv := by
+  intro C party S doubleReal doubleSim comp onePingEnv
+  have hReal : (syncSigExecCutSource 3 bitsPort).Eligible bitsPort doubleReal :=
+    ⟨doubleAdv_isPPT _, doubleAdv_steady _⟩
+  let iE := WordInterface.exec party bitsPort
+  have hOnePPT : onePingEnv.IsPPT party bitsPort :=
+    (iE.isOraclePPTOn_lowerWith_queryIgnore
+      (fun e : EnvParam => (Sum.inr e.aux : (Fin 3 × SyncSigIn 3 (List Bool)) ⊕ List Bool))
+      (.const (Sum.inr () : iE.Channel))
+      (show ComputableInPolyTime EnvParam.aux encEnvParam encBits by realize_ppt)
+      (show ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary by realize_ppt)
+      (iE.isOraclePPTOn_lowerWith_pure (.const (encOut := encBool) true))).of_eq fun _ => by
+        simp only [iE, onePingEnv, queryAdv, map_eq_bind_pure_comp, Function.comp_def]
+  have hOne : (syncSigExecCutSource 3 bitsPort).Tests party bitsPort doubleReal C onePingEnv :=
+    ⟨hOnePPT, fun p => p.2.length + 1, by realize_ppt, fun _ z =>
+      (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        (OracleComp.IsCostBounded.query (cost := iE.requestCost) (Sum.inr (Sum.inr z)))⟩
+  have hNoReal := not_adversaryCap_of_double (syncSigRealNetPort 3) doubleReal C
+    fun _ => ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hNoSim := not_adversaryCap_of_double (syncSigIdealNetPort 3) doubleSim C
+    fun _ => ⟨(), (PMF.mem_support_pure_iff () ()).mpr rfl, fun _ => rfl⟩
+  have hNoComp := not_adversaryCap_of_double (syncSigIdealNetPort 3) comp C fun κ => by
+    obtain ⟨sSim, hsSim⟩ := (syncSigSim S 3 0 2 κ C).init.eval.support_nonempty
+    refine ⟨((), sSim), ?_, fun _ => rfl⟩
+    simp only [comp, compSim, Machine.comp, doubleReal, doubleAdv, ProbComp.eval_bind,
+      ProbComp.eval_pure, PMF.pure_bind]
+    exact (PMF.mem_support_bind_iff _ _ ((), sSim)).mpr
+      ⟨sSim, hsSim, (PMF.mem_support_pure_iff _ _).mpr rfl⟩
+  exact ⟨hReal,
+    isPPT_ideal_exec_syncSig_execCut S 3 0 2 bitsPort hReal.1 hReal.2.requestCostBounded C hOne,
+    isPPT_real_exec_syncSig_execCut S 3 0 2 bitsPort hReal.1 hReal.2.requestCostBounded C hOne,
+    ⟨doubleAdv_isPPT _, trivial⟩,
+    ⟨iterEchoEnv_isPPT, trivial⟩,
+    ⟨iterEchoEnv_isPPT, trivial⟩,
+    hNoReal, hNoSim, hNoComp,
+    fun h => hNoSim h.2.1,
+    fun h => hNoComp h.2.1,
+    fun h => hNoComp h.2.1,
+    fun h => hNoReal (execCap_syncSigProtocol_of_cost S 3 0 2 bitsPort
+      hReal.1 hReal.2.requestCostBounded C iterEchoEnv h.2).1⟩
+
+/-! ### Non-steady adversary witnessing minimal `AdversaryRequestCostBounded` hypothesis -/
+
+/-- Strict-PPT, constant-request-cost adversary that queries `inspectKey 0`, returns its previously
+saved encoded reply, and saves the newly received encoded reply as its state (hence NOT
+`SteadyAdversaryAdmissible`). -/
+private def saveKeyAdv :
+    ExecAdversary 3 (SyncSigIn 3 (List Bool)) (SyncSigOut 3 (List Bool))
+      (SyncSigFullNetQ 3) (SyncSigFullNetR 3) (List Bool) (List Bool) :=
+  fun _ _ =>
+    { State := List Bool
+      init := pure []
+      handle := fun _ s => do
+        let r ← ProbOracleComp.query (spec := netSpec (SyncSigRealQ 3) (SyncSigRealR 3))
+          (.inr (.inr (.inr (.inspectKey 0))))
+        pure (s, (syncSigRealNetPort 3).reply r) }
+
+private theorem saveKeyAdv_isPPT : saveKeyAdv.IsPPT (syncSigRealNetPort 3) bitsPort := by
+  let net := syncSigRealNetPort 3
+  let iN := WordInterface.net net
+  let iE := WordInterface.net bitsPort
+  let EArg := encHandlerCall (encPPTParam 3) (encFinite iE.Channel) encBits
+  let q0 : SyncSigRealQ 3 := .inr (.inr (.inr (.inspectKey 0)))
+  obtain ⟨bound, hbound_poly, hbound_le⟩ := iN.exists_polyBounded_reply_take (n := 3)
+  obtain ⟨c, d, hcd⟩ := hbound_poly.exists_le
+  have hq : IsOraclePPTOn (Operation := iN.Channel) EArg encBits fun x =>
+      iN.reply q0 <$> ProbOracleComp.lowerWith iN x.1.replyBound
+        (ProbOracleComp.query (spec := netSpec _ _) q0) :=
+    iN.isOraclePPTOn_lowerWith_query (.const (iN.channel q0)) (.const (iN.request q0)) (by
+      unfold EArg encHandlerCall
+      fun_prop)
+  have hmap : IsOraclePPTOn EArg (encProd encBits encBits) fun x =>
+      (fun w => (x.2.2, w)) <$> (iN.reply q0 <$> ProbOracleComp.lowerWith iN x.1.replyBound
+        (ProbOracleComp.query (spec := netSpec _ _) q0)) :=
+    hq.map_with (f := fun x w => (x.2.2, w)) (by realize_ppt)
+  have hfst := (ComputableInPolyTime.fst (encPPTParam 3) encBits).polyBounded_length
+  refine ⟨{
+    codec := fun _ _ => WordCodec.ofDecoder Decoder.bits
+    init := (ComputableInPolyTime.const (encIn := encPPTParam 3) (encOut := encBits)
+      ([] : List Bool)).isPPTOn.congr fun _ => by
+        dsimp only [saveKeyAdv]
+        simp only [map_pure]
+        rfl
+    handle := hmap.of_eq fun x => by
+      dsimp only [wordHandle, saveKeyAdv, StateT.run, iN, net]
+      rw [ProbOracleComp.lowerWith_bind]
+      simp only [Functor.map_map, ProbOracleComp.lowerWith_pure]
+      rfl
+    normalize := WordCodec.computable_normalize_ofDecoder Decoder.bits
+    growth := fun p _ => bound p
+    growth_poly := ((PolyBounded.const c).mul ((hfst.add (.const 1)).pow d)).mono fun x => hcd x.1
+    preserve := fun p _ _ y hy => ?_ }⟩
+  rw [wordHandle] at hy
+  dsimp only [saveKeyAdv, StateT.run] at hy
+  rw [ProbOracleComp.lowerWith_bind] at hy
+  simp only [ProbOracleComp.lowerWith_pure] at hy
+  obtain ⟨z, hz, hyz⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+  obtain ⟨r, hr, hzr⟩ := OracleComp.mem_supportWith_bind_iff.mp hz
+  rw [OracleComp.eq_of_mem_supportWith_pure hzr] at hyz
+  subst hyz
+  obtain ⟨u, hu, rfl⟩ := iN.exists_word_of_mem_support_lowerWith_query p.replyBound q0 hr
+  have hb := hbound_le p q0 u
+  rw [List.take_of_length_le hu] at hb
+  change (encBits (net.reply (iN.decodeReply q0 u))).length ≤ _
+  rw [encBits_apply]
+  exact hb.trans (Nat.le_add_left _ _)
+
+private theorem saveKeyAdv_costBounded :
+    AdversaryRequestCostBounded (syncSigRealNetPort 3) bitsPort saveKeyAdv :=
+  ⟨fun _ _ => ((syncSigRealNetPort 3).query (.inr (.inr (.inr (.inspectKey 0))))).length + 1,
+    .const _, fun _ _ _ =>
+      ((OracleComp.IsCostBounded.query
+        (cost := (WordInterface.net (syncSigRealNetPort 3)).requestCost)
+        (Sum.inr (.inr (.inr (.inr (.inspectKey 0)))))).bind
+        fun _ => .pure _ 0).mono (by simp [WordInterface.net, WordInterface.requestCost])⟩
+
+private theorem not_steady_saveKeyAdv :
+    ¬ SteadyAdversaryAdmissible (syncSigRealNetPort 3) bitsPort saveKeyAdv := by
+  rintro ⟨⟨cert, hsteady⟩, _⟩
+  let net := syncSigRealNetPort 3
+  let s0 : (saveKeyAdv 0 ∅).State := []
+  let L := ((cert.codec 0 ∅).enc s0).length + cert.growth ⟨0, 0, ∅⟩ []
+  let m := 2 * L + 1
+  let keyR (f : Fin m → Bool) : SyncSigRealR 3 := .inr (.inr (.inr (.key (some (List.ofFn f)))))
+  let replyOf (f : Fin m → Bool) : List Bool := net.reply (keyR f)
+  let cap := (Finset.univ : Finset (Fin m → Bool)).sup fun f => (replyOf f).length
+  let req0 : (WordInterface.net bitsPort).Channel × List Bool := ((), [])
+  have hlen : ∀ f : Fin m → Bool, ((cert.codec 0 ∅).enc (replyOf f)).length ≤ L := fun f => by
+    have hmem : (encBits [], (cert.codec 0 ∅).enc (replyOf f)) ∈ OracleComp.support
+        (wordHandle saveKeyAdv (WordInterface.net net) (WordInterface.net bitsPort)
+          cert.codec ⟨0, cap, ∅⟩ req0 ((cert.codec 0 ∅).enc s0)) := by
+      rw [wordHandle, WordCodec.decode_enc]
+      dsimp only [saveKeyAdv, StateT.run, s0]
+      rw [ProbOracleComp.lowerWith_bind]
+      refine OracleComp.mem_supportWith_map_iff.mpr ⟨([], replyOf f),
+        OracleComp.mem_supportWith_bind_iff.mpr ⟨keyR f,
+          (WordInterface.net net).mem_support_lowerWith_query
+            (.inr (.inr (.inr (.inspectKey 0)))) (keyR f) cap
+            (Finset.le_sup (f := fun g => (replyOf g).length) (Finset.mem_univ f)), ?_⟩, rfl⟩
+      rw [ProbOracleComp.lowerWith_pure]
+      exact Set.mem_singleton _
+    exact (cert.preserve ⟨0, cap, ∅⟩ req0 s0 _ hmem).trans
+      (Nat.add_le_add_left (hsteady ⟨0, 0, ∅⟩ cap []) _)
+  let φ : (Fin m → Bool) → Fin (L + 1) × (Fin L → Bool) := fun f =>
+    let w := (cert.codec 0 ∅).enc (replyOf f)
+    (⟨w.length, Nat.lt_succ_of_le (hlen f)⟩, fun i => w.getD i false)
+  have hφ : Function.Injective φ := fun f₁ f₂ h => by
+    have hlenEq : ((cert.codec 0 ∅).enc (replyOf f₁)).length =
+        ((cert.codec 0 ∅).enc (replyOf f₂)).length := congrArg (fun x => x.1.val) h
+    have hw : (cert.codec 0 ∅).enc (replyOf f₁) = (cert.codec 0 ∅).enc (replyOf f₂) :=
+      List.ext_getElem hlenEq fun i hi _ => by
+        have hbit := congrFun (congrArg Prod.snd h) ⟨i, hi.trans_le (hlen f₁)⟩
+        simpa only [φ, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi,
+          List.getElem?_eq_getElem (hlenEq ▸ hi), Option.getD_some] using hbit
+    have hdec := congrArg net.replyDecoder.decode ((cert.codec 0 ∅).enc.injective hw)
+    simp only [replyOf, keyR, net.replyDecoder.decode_enc, Sum.inr.injEq,
+      SyncNetBackR.key.injEq, Option.some.injEq] at hdec
+    exact List.ofFn_injective hdec
+  have hcard := Fintype.card_le_of_injective φ hφ
+  simp only [Fintype.card_prod, Fintype.card_fun, Fintype.card_fin, Fintype.card_bool] at hcard
+  have hm : (L + 1) * 2 ^ L < 2 ^ m := calc
+    (L + 1) * 2 ^ L ≤ 2 ^ L * 2 ^ L := Nat.mul_le_mul_right _ Nat.lt_two_pow_self
+    _ = 2 ^ (2 * L) := by rw [← pow_add, two_mul]
+    _ < 2 ^ m := Nat.pow_lt_pow_right (by decide) (by omega)
+  omega
+
+/-- Multi-activation `(κ, z)`-reading `bitsPort` environment exercising `saveKeyAdv` (first
+registering sender `0`'s key via `sendRound`, then triggering two `saveKeyAdv` calls so the second
+returns the saved key reply). -/
+private def bitsPollEnv :
+    Environment 3 (SyncSigIn 3 (List Bool)) (SyncSigOut 3 (List Bool))
+      (List Bool) (List Bool) := fun κ z => do
+  let _ ← queryParty 0 (.sendRound 0 {⟨activeMsg κ z, [0]⟩})
+  let _ ← queryAdv z
+  let saved ← queryAdv [true]
+  return saved.headD false
+
+private theorem bitsPollEnv_tests (A : ExecAdversary 3 (SyncSigIn 3 (List Bool))
+    (SyncSigOut 3 (List Bool)) (SyncSigFullNetQ 3) (SyncSigFullNetR 3) (List Bool) (List Bool))
+    (C : Finset (Fin 3)) :
+    (syncSigExecCutSource 3 bitsPort).Tests (syncSigPartyPort 3) bitsPort A C bitsPollEnv := by
+  let iE := WordInterface.exec (syncSigPartyPort 3) bitsPort
+  refine ⟨?_, ?_⟩
+  · have hlim : ComputableInPolyTime EnvParam.replyBound encEnvParam encUnary := by fun_prop
+    have hmsg : ComputableInPolyTime (fun e : EnvParam => activeMsg e.secParam e.aux)
+        encEnvParam encBits := activeMsg_poly (by fun_prop) (by fun_prop)
+    have hq3 : IsOraclePPTOn encEnvParam encBits fun e =>
+        ProbOracleComp.lowerWith iE e.replyBound
+          (ProbOracleComp.query (Sum.inr ([true] : List Bool))) :=
+      IsOraclePPTOn.iff_encoded.mpr (iE.isOraclePPTOn_lowerWith_query
+        (.const (Sum.inr ())) (.const [true]) hlim)
+    have htail := iE.isOraclePPTOn_lowerWith_bind
+      (k := fun _ saved => pure (saved.headD false)) hq3
+      (iE.isOraclePPTOn_lowerWith_pure
+        (show ComputableInPolyTime (fun p : EnvParam × List Bool => p.2.headD false)
+          (encProd encEnvParam encBits) encBool by realize_ppt))
+    have hq2 := iE.isOraclePPTOn_lowerWith_queryIgnore
+      (fun e : EnvParam => Sum.inr e.aux) (.const (Sum.inr ()))
+      (show ComputableInPolyTime EnvParam.aux encEnvParam encBits by fun_prop) hlim htail
+    let q1 (e : EnvParam) : (Fin 3 × SyncSigIn 3 (List Bool)) ⊕ List Bool :=
+      Sum.inl (0, .sendRound 0 {⟨activeMsg e.secParam e.aux, [0]⟩})
+    have hsend : ComputableInPolyTime (fun e => iE.request (q1 e)) encEnvParam encBits :=
+      activeSendReq_poly.comp hmsg
+    have hq1 := iE.isOraclePPTOn_lowerWith_queryIgnore q1
+      (.const (Sum.inl () : iE.Channel)) hsend hlim hq2
+    exact hq1
+  · have hmsg : ComputableInPolyTime (fun p : ℕ × List Bool => activeMsg p.1 p.2)
+        (encProd encUnary encBits) encBits := activeMsg_poly (.fst _ _) (.snd _ _)
+    have hs := ComputableInPolyTime.length_bits.comp (activeSendReq_poly.comp hmsg)
+    have hz := ComputableInPolyTime.length_bits.comp (.snd encUnary encBits)
+    exact ⟨fun p =>
+        (((syncSigPartyPort 3).query (0, .sendRound 0 {⟨activeMsg p.1 p.2, [0]⟩})).length + 1) +
+        ((p.2.length + 1) + (2 + 0)),
+      (hs.unary_add' (.const 1)).unary_add'
+        ((hz.unary_add' (.const 1)).unary_add' (.const (2 + 0))),
+      fun _ _ =>
+        (OracleComp.IsCostBounded.query _).bind fun _ =>
+          (OracleComp.IsCostBounded.query _).bind fun _ =>
+            (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0⟩
+
+/-- Minimal-hypothesis witness: `saveKeyAdv` is strict PPT and `AdversaryRequestCostBounded` yet
+`¬ SteadyAdversaryAdmissible` (hence ineligible for `syncSigExecCutSource`), and
+`execCap_syncSigProtocol_of_cost`, `execCap_fSyncSigWord_compSim_syncSigSim_of_cost`,
+`isPPT_real_exec_syncSig_execCut`, and `isPPT_ideal_exec_syncSig_execCut` all accept it
+unconditionally on `bitsPollEnv`. Also witnesses that `forgeTagEnv` (which forwards an untruncated
+`inspectKey` reply into `inject`) is admitted by `syncSigSource` yet rejected by
+`syncSigExecCutSource`. -/
+private theorem test_syncSig_execCut_nonsteady_minimal_hyp :
+    let S := UCSyncSig.tagWordSig
+    ¬ SteadyAdversaryAdmissible (syncSigRealNetPort 3) bitsPort saveKeyAdv ∧
+    ¬ (syncSigExecCutSource 3 bitsPort).Eligible bitsPort saveKeyAdv ∧
+    Computational.ExecCap (syncSigPartyPort 3) (syncSigFullNetPort 3) bitsPort
+      (syncSigProtocol S 3 0 2) saveKeyAdv {1} bitsPollEnv ∧
+    Computational.ExecCap (syncSigPartyPort 3) (syncSigBackPort 3) bitsPort
+      (fSyncSigWord 3 0 2).toProtocol (compSim (syncSigSim S 3 0 2) saveKeyAdv) {1} bitsPollEnv ∧
+    IsPPT encBool (fun κ z => exec (syncSigProtocol S 3 0 2) saveKeyAdv {1} bitsPollEnv κ z) ∧
+    IsPPT encBool (fun κ z => exec (fSyncSigWord 3 0 2).toProtocol
+      (compSim (syncSigSim S 3 0 2) saveKeyAdv) {1} bitsPollEnv κ z) ∧
+    (syncSigSource S 2 0 1 (syncSigRealNetPort 2)).Tests (syncSigPartyPort 2) (syncSigRealNetPort 2)
+      (dummyAdversary 2 _ _) {1} UCSyncSig.forgeTagEnv ∧
+    ¬ (syncSigExecCutSource 2 (syncSigRealNetPort 2)).Tests (syncSigPartyPort 2)
+      (syncSigRealNetPort 2) (dummyAdversary 2 _ _) {1} UCSyncSig.forgeTagEnv := by
+  intro S
+  have hZ := bitsPollEnv_tests saveKeyAdv {1}
+  refine ⟨not_steady_saveKeyAdv, fun h => not_steady_saveKeyAdv h.2,
+    execCap_syncSigProtocol_of_cost S 3 0 2 bitsPort saveKeyAdv_isPPT saveKeyAdv_costBounded
+      {1} bitsPollEnv hZ.2,
+    execCap_fSyncSigWord_compSim_syncSigSim_of_cost S 3 0 2 bitsPort saveKeyAdv_isPPT
+      saveKeyAdv_costBounded {1} bitsPollEnv hZ.2,
+    isPPT_real_exec_syncSig_execCut S 3 0 2 bitsPort saveKeyAdv_isPPT saveKeyAdv_costBounded
+      {1} hZ,
+    isPPT_ideal_exec_syncSig_execCut S 3 0 2 bitsPort saveKeyAdv_isPPT saveKeyAdv_costBounded
+      {1} hZ,
+    UCSyncSig.forgeTagEnv_tests_syncSigSource, ?_⟩
+  rintro ⟨-, B, -, hB⟩
+  let M := B (0, [])
+  let bigPk : List Bool := List.replicate (M + 1) true
+  have h0 := hB 0 []
+  dsimp only [UCSyncSig.forgeTagEnv, UCSyncSig.forgeTagEnvWith, queryParty, queryAdv,
+    ProbOracleComp.query, OracleComp.query] at h0
+  have h1 := ((OracleComp.IsCostBounded.liftBind_iff.mp h0).2 none).mono (Nat.sub_le _ _)
+  have h2 := ((OracleComp.IsCostBounded.liftBind_iff.mp h1).2
+    (.inr (.inr (.inr (.key (some bigPk)))))).mono (Nat.sub_le _ _)
+  have h3 : ((syncSigRealNetPort 2).query
+      (.inr (.inr (.inr (.inject 0 ⟨[false], [⟨0, bigPk ++ [false]⟩]⟩))))).length + 1 ≤ M :=
+    (OracleComp.IsCostBounded.liftBind_iff.mp h2).1
+  have hge : (encSyncSignedChain 2 ⟨[false], [⟨0, bigPk ++ [false]⟩]⟩).length ≤
+      ((syncNetBackPort 2).query (.inject 0 ⟨[false], [⟨0, bigPk ++ [false]⟩]⟩)).length := by
+    change _ ≤ (encSilentOption (encSum (encFinEnum (Fin 2))
+      (encSum (encFinEnum (Fin 2)) (encProd (encFinEnum (Fin 2)) (encSyncSignedChain 2))))
+      (some (.inr (.inr (0, ⟨[false], [⟨0, bigPk ++ [false]⟩]⟩))))).length
+    enc_len
+  have hsc : M + 1 ≤ (encSyncSignedChain 2 ⟨[false], [⟨0, bigPk ++ [false]⟩]⟩).length := by
+    rw [length_encSyncSignedChain, Cslib.Encoding.length_encList]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, List.length_cons,
+      List.length_nil, length_encSyncSignedEntry, List.length_append, bigPk, List.length_replicate]
+    omega
+  change ((syncNetBackPort 2).query
+    (.inject 0 ⟨[false], [⟨0, bigPk ++ [false]⟩]⟩)).length + 3 + 1 ≤ M at h3
+  omega
+
+/-! ### Falsification without `S.EUFCMA` under `syncSigExecCutSource` -/
+
+/-- Request-cost-bounded variant of `forgeTagEnv`: it recomputes the honest key from `κ` instead of
+forwarding the untruncated `inspectKey` reply. -/
+private abbrev forgeTagCostEnv :
+    Environment 2 (SyncSigIn 2 (List Bool)) (SyncSigOut 2 (List Bool))
+      (SyncSigRealQ 2) (SyncSigRealR 2) := UCSyncSig.forgeTagEnvWith fun κ _ => true :: encUnary κ
+
+private theorem forgeTagCostEnv_tests :
+    (syncSigExecCutSource 2 (syncSigRealNetPort 2)).Tests (syncSigPartyPort 2)
+      (syncSigRealNetPort 2) (dummyAdversary 2 _ _) {1} forgeTagCostEnv := by
+  have hkey : ComputableInPolyTime (fun p : ℕ × List Bool => true :: encUnary p.1)
+      (encProd encUnary encBits) encBits :=
+    ComputableInPolyTime.bitsAppend (.const [true]) (ComputableInPolyTime.fst _ _).encoding_comp
+  have hi := ComputableInPolyTime.length_bits.comp (UCSyncSig.forgeTagInjectReq_poly.comp hkey)
+  let c1 := ((syncSigPartyPort 2).query (0, .sendRound 0 {⟨[true], [0]⟩})).length + 1
+  let c2 := ((syncSigRealNetPort 2).query (.inr (.inr (.inr (.inspectKey 0))))).length + 1
+  let c4 := ((syncSigRealNetPort 2).query (.inr (.inr (.inr .advanceRound)))).length + 1
+  let c5 := ((syncSigPartyPort 2).query (0, .readInbox)).length + 1
+  exact ⟨UCSyncSig.forgeTagEnv_isPPT hkey, fun p =>
+    c1 + (c2 + ((((syncSigRealNetPort 2).query (.inr (.inr (.inr (.inject 0
+      ⟨[false], [⟨0, (true :: encUnary p.1) ++ [false]⟩]⟩))))).length + 1) + (c4 + (c5 + 0)))),
+    (ComputableInPolyTime.const c1).unary_add' ((ComputableInPolyTime.const c2).unary_add'
+      ((hi.unary_add' (.const 1)).unary_add' (.const (c4 + (c5 + 0))))),
+    fun _ _ =>
+      (OracleComp.IsCostBounded.query _).bind fun _ =>
+        (OracleComp.IsCostBounded.query _).bind fun _ =>
+          (OracleComp.IsCostBounded.query _).bind fun _ =>
+            (OracleComp.IsCostBounded.query _).bind fun _ =>
+              (OracleComp.IsCostBounded.query _).bind fun _ => .pure _ 0⟩
+
+/-- `S.EUFCMA` cannot be dropped from `syncSig_emulatesOn_execCut_admissible`: on the forgeable
+`tagWordSig` with `n = 2, sender = 0, rounds = 1`, emulation fails under `syncSigExecCutSource`
+itself, witnessed by `forgeTagCostEnv` at `C = {1}`. -/
+private theorem not_emulatesOn_execCut_tagWordSig :
+    ¬ Computational.EmulatesOn (syncSigPartyPort 2) (syncSigRealNetPort 2)
+      (syncSigExecCutSource 2 (syncSigRealNetPort 2))
+      (syncSigExecCutTarget 2 0 1 (syncSigRealNetPort 2))
+      (syncSigProtocol UCSyncSig.tagWordSig 2 0 1) (fSyncSigWord 2 0 1).toProtocol :=
+  UCSyncSig.not_emulatesOn_of_forgeTagEnv (fun _ => rfl) (syncSigExecCutSource_eligible_dummy 2)
+    forgeTagCostEnv_tests
+
+end CslibFrontierTests.Crypto.UCSyncSigExecCut

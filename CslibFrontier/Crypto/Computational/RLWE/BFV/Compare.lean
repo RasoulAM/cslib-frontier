@@ -210,35 +210,6 @@ difference, sum, and output ciphertexts. -/
 
 /-! ### Phase and Noise Invariants -/
 
-private theorem phase_sub_noise_le {d t q B₁ B₂ : ℕ} [NeZero t]
-    (s : Negacyclic (ZMod q) d) (ct₁ ct₂ : Ciphertext d q)
-    (m₁ m₂ : Negacyclic (ZMod t) d) (v₁ v₂ : Negacyclic ℤ d)
-    (hph₁ : PhaseRel t s ct₁ (plainLift m₁) v₁) (hph₂ : PhaseRel t s ct₂ (plainLift m₂) v₂)
-    (hv₁ : ∀ i : Fin d, |v₁.coeffs i| ≤ B₁) (hv₂ : ∀ i : Fin d, |v₂.coeffs i| ≤ B₂) :
-    ∃ v : Negacyclic ℤ d,
-      PhaseRel t s (ct₁ - ct₂) (plainLift (m₁ - m₂)) v ∧
-      ∀ i : Fin d, |v.coeffs i| ≤ (B₁ + B₂ + q % t : ℕ) := by
-  let w := addWrap (m₁ - m₂) m₂
-  refine ⟨v₁ - v₂ + ((q % t : ℕ) : ℤ) • w, ?_, fun i => ?_⟩
-  · have hw : plainLift m₁ = plainLift (m₁ - m₂) + plainLift m₂ - (t : ℤ) • w := by
-      have h := plainLift_add_eq (m₁ - m₂) m₂
-      rw [sub_add_cancel] at h
-      exact eq_sub_of_add_eq h.symm
-    have hrearr : (delta q t : ℤ) • (plainLift m₁ - plainLift m₂) + (v₁ - v₂) =
-        (delta q t : ℤ) • plainLift (m₁ - m₂) + (v₁ - v₂) - (delta q t : ℤ) • ((t : ℤ) • w) := by
-      rw [hw]
-      simp only [smul_sub, smul_add]
-      abel
-    rw [PhaseRel, phaseRel_sub hph₁ hph₂, hrearr, map_sub, castPoly_delta_mul_t]
-    simp only [map_add, map_sub, sub_neg_eq_add]
-    abel
-  · simp only [Negacyclic.coeffs_add, Negacyclic.coeffs_sub, Negacyclic.coeffs_smul,
-      Pi.add_apply, Pi.sub_apply, Pi.smul_apply, smul_eq_mul, Nat.cast_add]
-    have h1 := abs_add_le (v₁.coeffs i - v₂.coeffs i) (((q % t : ℕ) : ℤ) * w.coeffs i)
-    rw [abs_mul, abs_of_nonneg (Int.natCast_nonneg _)] at h1
-    linarith [abs_sub (v₁.coeffs i) (v₂.coeffs i), hv₁ i, hv₂ i,
-      mul_le_mul_of_nonneg_left (abs_addWrap_le_one (m₁ - m₂) m₂ i) (Int.natCast_nonneg (q % t))]
-
 /-- Phase and noise bound for `ℕ`-scalar multiplication in BFV, validating `bfvScalarMulNoise`. -/
 theorem phase_nsmul_noise_le {d t q c B : ℕ} [NeZero t]
     (s : Negacyclic (ZMod q) d) (ct : Ciphertext d q)
@@ -348,13 +319,13 @@ theorem bfvEq_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ} [NeZero t
       PhaseRel t (castPoly s) (bfvEq t b ℓ rlk ct_a ct_b)
         (plainLift (aeval (m_a - m_b) (eqPoly t))) v ∧
       ∀ i : Fin d, |v.coeffs i| ≤ (bfvEqNoise d t q b ℓ B_ksk B_s B_a B_b : ℕ) := by
-  obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_a ct_b m_a m_b v_a v_b
+  obtain ⟨hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_a ct_b m_a m_b v_a v_b
     hph_a hph_b hv_a hv_b
-  obtain ⟨vp, hph_p, hvp⟩ := bfvPow_phase_and_noise_le s rlk _ _ vd hph_d hvd (t - 1) fun h =>
+  obtain ⟨vp, hph_p, hvp⟩ := bfvPow_phase_and_noise_le s rlk _ _ _ hph_d hvd (t - 1) fun h =>
     hkey (by omega)
-  obtain ⟨v, hph, hv⟩ := phase_sub_noise_le (B₁ := 0) (castPoly s) (trivialCt t (plainLift 1)) _
+  obtain ⟨hph, hv⟩ := phase_sub_noise_le (B₁ := 0) (castPoly s) (trivialCt t (plainLift 1)) _
     1 _ 0 vp (phaseRel_trivialCt _) hph_p (by simp) hvp
-  refine ⟨v, ?_, fun i => by simpa only [bfvEqNoise, zero_add] using hv i⟩
+  refine ⟨_, ?_, fun i => by simpa only [bfvEqNoise, zero_add] using hv i⟩
   simpa only [bfvEq, materializeCiphertext_eq, eqPoly, map_sub, map_one, map_pow, aeval_X] using hph
 
 /-- Phase and noise bound for `bfvSelect`: `bfvSelect t b ℓ rlk ct_c ct_x ct_y` encrypts
@@ -376,10 +347,10 @@ theorem bfvSelect_phase_and_noise_le {d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ} [
         (plainLift (m_y + m_c * (m_x - m_y))) v ∧
       ∀ i : Fin d, |v.coeffs i| ≤ (bfvSelectNoise d t q b ℓ B_ksk B_s B_c B_x B_y : ℕ) := by
   have : NeZero q := ⟨hq_pos.ne'⟩
-  obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_x ct_y m_x m_y v_x v_y
+  obtain ⟨hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_x ct_y m_x m_y v_x v_y
     hph_x hph_y hv_x hv_y
   obtain ⟨vm, hph_m, hvm⟩ := mul_phaseRel_le b ℓ B_ksk B_s _ _ hq s hs rlk e_int hrlk he
-    ⟨v_c, hph_c, hv_c⟩ ⟨vd, hph_d, hvd⟩
+    ⟨v_c, hph_c, hv_c⟩ ⟨_, hph_d, hvd⟩
   obtain ⟨hadd, hbd⟩ := phase_add_noise_le (castPoly s) ct_y _ m_y _ v_y vm hph_y hph_m hv_y hvm
   refine ⟨_, ?_, hbd⟩
   simpa only [bfvSelect, materializeCiphertext_eq] using hadd
@@ -459,11 +430,11 @@ theorem bfvLt_phase_and_noise_le {d t q b ℓ B_ksk B_s B_a B_b : ℕ} (ht : Odd
         (plainLift (aeval (m_b - m_a) (ltPoly t))) v ∧
       ∀ i : Fin d, |v.coeffs i| ≤ (bfvLtNoise d t q b ℓ B_ksk B_s B_a B_b : ℕ) := by
   have : NeZero t := ⟨ht.pos.ne'⟩
-  obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_b ct_a m_b m_a v_b v_a
+  obtain ⟨hph_d, hvd⟩ := phase_sub_noise_le (castPoly s) ct_b ct_a m_b m_a v_b v_a
     hph_b hph_a hv_b hv_a
-  obtain ⟨vs, hph_s, hvs⟩ := bfvSign_phase_and_noise_le ht s rlk _ _ vd hph_d hvd
+  obtain ⟨vs, hph_s, hvs⟩ := bfvSign_phase_and_noise_le ht s rlk _ _ _ hph_d hvd
     fun h => hkey (by omega)
-  obtain ⟨vp, hph_p, hvp⟩ := bfvPow_phase_and_noise_le s rlk _ _ vd hph_d hvd (t - 1)
+  obtain ⟨vp, hph_p, hvp⟩ := bfvPow_phase_and_noise_le s rlk _ _ _ hph_d hvd (t - 1)
     fun h => hkey (by omega)
   obtain ⟨hadd, hadd_bd⟩ := phase_add_noise_le (castPoly s) _ _ _ _ vs vp hph_s hph_p hvs hvp
   obtain ⟨vf, hph_f, hvf⟩ := phase_nsmul_noise_le (c := (2 : ZMod t)⁻¹.val) (castPoly s) _ _ _
@@ -964,7 +935,7 @@ private example :
     simp only [cmpQ, Nat.reduceAdd] at h ⊢
     omega
   have hdec_l := cmpLtDec_lt
-  obtain ⟨vd, hph_d, hvd⟩ := phase_sub_noise_le (castPoly cmpKey) ct_b ct_a _ _ _ _
+  obtain ⟨hph_d, hvd⟩ := phase_sub_noise_le (castPoly cmpKey) ct_b ct_a _ _ _ _
     (phase_encrypt ..) (phase_encrypt ..) cmp_coeff_le_one_1 cmp_coeff_le_one_0
   have hmd : (batchEquiv (m := 1) (by decide) 2 hprim).symm (cmpSlots 1 3) =
       (batchEquiv (m := 1) (by decide) 2 hprim).symm (cmpSlots 2 0) -
@@ -975,7 +946,7 @@ private example :
     fin_cases r <;> rfl
   have hsgn := batchEquiv_decrypt_bfvSign (by decide) 2 hprim cmpQ_le_gadget cmpKey
     cmp_coeff_le_one_key cmpRlk _ cmpRlk_isKSK (fun _ => cmp_coeff_le_one_noiseR)
-    (ct_b - ct_a) (cmpSlots 1 3) vd (hmd.symm ▸ hph_d) hvd hdec_s
+    (ct_b - ct_a) (cmpSlots 1 3) _ (by rwa [PhaseRel, hmd]) hvd hdec_s
   have hlt := batchEquiv_decrypt_bfvLt (by decide) 2 hprim cmpQ_le_gadget cmpKey
     cmp_coeff_le_one_key cmpRlk _ cmpRlk_isKSK (fun _ => cmp_coeff_le_one_noiseR) ct_a ct_b _ _ _ _
     (phase_encrypt ..) (phase_encrypt ..) cmp_coeff_le_one_0 cmp_coeff_le_one_1 hdec_l

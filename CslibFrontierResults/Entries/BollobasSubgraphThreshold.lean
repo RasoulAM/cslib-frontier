@@ -26,6 +26,12 @@ register_result "bollobas-subgraph-threshold" where
     Cslib.ForMathlib.SimpleGraph.tendsto_binomialRandom_real_isContained_one
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements in SubgraphThreshold.lean:101 and :350 are internally clean (and disclose the \
+    per-subgraph hypothesis deviation vs p(n)*n^(1/m(H))), but FriezeKaronski2016 \
+    (www.math.cmu.edu/~af1p/BOOK.pdf timed out; CUP edition paywalled) could not be retrieved \
+    directly. Not yet verified."
   scope := "For any finite simple graph H : SimpleGraph W ([Finite W]) and edge-probability \
     sequence p : ℕ → unitInterval, proves both halves of Bollobás's small-subgraph threshold \
     in G(Fin n, p n) against FriezeKaronski2016 §5.1 Theorem 5.3 (pp. 75–79, author-hosted \

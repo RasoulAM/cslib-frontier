@@ -20,6 +20,10 @@ register_result "garey-johnson-hitting-set" where
       locator := "printed p. 222" }
   ]
   theorems := [Cslib.Complexity.HittingSet_npComplete]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statement HittingSet_npComplete (HittingSet.lean:272) is internally clean and non-vacuous, but \
+    GareyJohnson1979 (W. H. Freeman, 1979, Problem SP8, p. 222) could not be retrieved directly."
   scope := "Instances pair a SetSystem (a ground list and a list of subsets, with binary \
     labels) with a binary bound k under encHittingSet; a yes-instance has at most k distinct \
     ground elements meeting every listed subset. Any k is allowed, subsets may contain labels \

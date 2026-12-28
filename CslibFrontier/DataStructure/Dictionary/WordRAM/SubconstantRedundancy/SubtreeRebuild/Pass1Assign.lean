@@ -14,7 +14,8 @@ import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.LeafSort.RadixRun
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
-import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.HarvestCommon
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Query
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Base
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Pass1Levels
 
 /-!
@@ -63,6 +64,8 @@ pre-forest `Memory.Prog ℕ` (`sortAndPass1AssignProg`) returning the new level-
 
 ## Main results
 
+* `SubtreeRebuild.unplaced_split_first`: three-way classification of an item index across the
+  bottom-up `canonUnplacedDown` layers up to `t + 1 ≤ P.depth`.
 * `SubtreeRebuild.realizesBounded_sortAndPass1Assign`: uniform parameter-free
   `RealizesBounded .exact` certificate (`work = 0`) for `sortAndPass1AssignProg`.
 * `SubtreeRebuild.sortAndPass1Assign_spec`: end-to-end pre-forest `Memory.FramedTriple` and
@@ -156,8 +159,8 @@ private theorem pass1_modifiesStore {U V n R p_min q_min p_max q_max w base lvl0
       ((coreLayout h w base).get (ofMemStore w fr s₀.mem))
       ((coreLayout h w base).get (ofMemStore w fr s'.mem)) := by
   let P := canonicalSchedule h
-  refine SubtreePrePass.coreModifies_of_scratch_stream_bits h (pass1Footprint h lvl0 u₀)
-    (fun _ => trivial) hmod hfr fun o _ hcb => hout o 1 (fun j h2 hj h0j => ?_) (fun r hr => ?_) ?_
+  refine coreModifies_of_scratch_stream_bits h (pass1Footprint h lvl0 u₀) (fun _ => Set.mem_univ _)
+    hmod hfr fun o _ hcb => hout o 1 (fun j h2 hj h0j => ?_) (fun r hr => ?_) ?_
   · let b := subtreeBase P lvl0 u₀.val j
     let c := subtreeCount P lvl0 j
     let st := nodeWaitSliceBits P j
@@ -335,7 +338,10 @@ structure Pass1Post {U V n R p_min q_min p_max q_max len : ℕ}
       ((coreLayout h w base).get (ofMemStore w fr s₀.mem))
       ((coreLayout h w base).get (ofMemStore w fr s'.mem))
 
-private theorem unplaced_split_first {P : TreeSchedule} (g : P.SeedAssignment) {len : ℕ}
+/-- Classify index `k : Fin len` across the first `t + 1` bottom-up `canonUnplacedDown` layers:
+placed at the leaf level, placed at some inner level `P.depth - t ≤ j < P.depth`, or still unplaced
+in `canonUnplacedDown P g xk (t + 1) ht`. -/
+theorem unplaced_split_first {P : TreeSchedule} (g : P.SeedAssignment) {len : ℕ}
     (xk : Fin len → Fin P.paddedUniv) (k : Fin len) (t : ℕ) (ht : t + 1 ≤ P.depth) :
     k ∉ canonUnplacedDown P g xk 1 (Nat.one_le_of_lt P.two_le_depth) ∨
     (∃ (j : ℕ) (_ : P.depth - t ≤ j) (_ : j < P.depth) (h1 : 1 ≤ j),

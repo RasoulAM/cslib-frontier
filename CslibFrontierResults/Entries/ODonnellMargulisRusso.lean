@@ -22,6 +22,12 @@ register_result "odonnell-margulis-russo-formula" where
         p-biased Fourier coefficient on printed pp. 220–221" }
   ]
   theorems := [Cslib.BitString.hasDerivAt_bernoulliAverage_one_sub_div_two]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §8.4, printed p. 224, Margulis-Russo Formula eq. (8.8); \
+    Defs 8.39-8.40 pp. 220-221; Notation 8.43 p. 222): hasDerivAt_bernoulliAverage_one_sub_div_two \
+    matches eq. (8.8) exactly for all real h on finite cubes and p in (0, 1)."
   scope := "Any finite coordinate type ι, any h : (ι → Bool) → ℝ and 0 < p < 1, under \
     bernoulliAverage p, where each bit is true independently with probability p; true is the \
     source's −1, so a bit read through signVal has mean μ = 1 − 2p and standard deviation \
@@ -40,6 +46,14 @@ register_result "odonnell-margulis-russo-monotone" where
         printed p. 222" }
   ]
   theorems := [Cslib.BitString.hasDerivAt_bernoulliAverage_bitVal_sum_sq_derivative_of_monotone]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §8.4, printed p. 225, eq. (8.9); Prop 8.45 p. 223; \
+    Notation 8.43 p. 222): hasDerivAt_bernoulliAverage_bitVal_sum_sq_derivative_of_monotone \
+    matches eq. (8.9) via Prop 8.45's identity Inf_i[f^(p)] = sigma^2 E_p[(D_{x_i} f)^2] as a \
+    polynomial identity for all real p; unfolded p-biased influence and omitted middle term are \
+    stated in scope."
   scope := "Any finite coordinate type ι and f : (ι → Bool) → Bool monotone for false < true \
     (the source's monotonicity, with true read as −1). The identity holds as polynomials in p, \
     at every real p: the derivative of p ↦ bernoulliAverage p (bitVal ∘ f) is \
@@ -58,6 +72,12 @@ register_result "odonnell-monotone-strictly-increasing-p-biased" where
       locator := "arXiv:2105.10386v1, §8.4, printed p. 225" }
   ]
   theorems := [Cslib.BitString.strictMonoOn_bernoulliAverage_bitVal_of_monotone]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §8.4, printed p. 225, Remark 8.48): \
+    strictMonoOn_bernoulliAverage_bitVal_of_monotone matches Remark 8.48 on [0, 1] for all \
+    nonconstant monotone Boolean functions over any finite coordinate type."
   scope := "Any finite coordinate type ι and f : (ι → Bool) → Bool monotone for false < true and \
     taking two different values: p ↦ Pr_p[f = true] is strictly increasing on the closed \
     interval [0, 1]. The proof uses the expected number of pivotal coordinates in place of the \

@@ -220,21 +220,22 @@ private theorem netStepOK_of {len : ℕ → ℕ} {p : PPTParam 2} {q : StringOTN
     netStepOK len p q s x := hx ▸ ⟨by dsimp only [netReplyBound]; omega, by dsimp only; omega⟩
 
 private theorem step_bound_send (len : ℕ → ℕ) (p : PPTParam 2) (msgs : OTMessages (List Bool))
+    (hm₀ : msgs.m₀.length = len p.secParam) (hm₁ : msgs.m₁.length = len p.secParam)
     (s : StringOTState) {x : PartyOut}
     (hx : x ∈ OracleComp.support (lowerOT p.replyBound (do
       let r0 ← ProbOracleComp.sample (uniformBits (stringOTCount len p.secParam))
       let r1 ← ProbOracleComp.sample (uniformBits (stringOTCount len p.secParam))
       sendBitOTLoop r0 r1 (stringOTCount len p.secParam)
       return (none, { s with sender := { s.sender with
-        msgs := some (fitOTMessages (len p.secParam) msgs), masks := some (r0, r1) } })))) :
+        msgs := some msgs, masks := some (r0, r1) } })))) :
     partyStepOK len p s x := by
   simp only [lowerOT, ProbOracleComp.lowerWith_bind, OracleComp.mem_supportWith_bind_iff] at hx
   obtain ⟨r0, h0, r1, h1, _, -, hret⟩ := hx
   obtain rfl := step_bound_pure hret
   rw [mem_lowerWith_sample_iff, eval_uniformBits, mem_support_uniformList_iff] at h0 h1
   refine ⟨by rw [length_fotFixedLenPartyPort_reply]; exact Nat.zero_le _, ?_⟩
-  have hf := length_encOTBitsMsgs (fitOTMessages (len p.secParam) msgs)
-  rw [length_fitOTMessages_m₀, length_fitOTMessages_m₁] at hf
+  have hf := length_encOTBitsMsgs msgs
+  rw [hm₀, hm₁] at hf
   rw [length_stringOTCodec, length_stringOTCodec]; dsimp only; enc_len [hf, h0, h1]
 
 private theorem step_bound_query (len : ℕ → ℕ) (p : PPTParam 2) (s : StringOTState) {x : PartyOut}
@@ -286,7 +287,13 @@ private theorem step_bound_party (len : ℕ → ℕ) (p : PPTParam 2)
     · rw [ite_eq_right h0] at hx
       rcases inp with msgs | _ | _ <;> try exact partyStepOK_const (step_bound_pure hx) hn
       rcases s with ⟨⟨_ | _, mk, sc⟩, recv⟩ <;> dsimp only at hx
-      · exact step_bound_send len p msgs ⟨⟨none, mk, sc⟩, recv⟩ hx
+      · by_cases hl : (msgs.m₀.length == len p.secParam && msgs.m₁.length == len p.secParam) = true
+        · rw [ite_eq_left hl] at hx
+          have ⟨h0l, h1l⟩ : msgs.m₀.length = len p.secParam ∧ msgs.m₁.length = len p.secParam := by
+            simpa only [Bool.and_eq_true, beq_iff_eq] using hl
+          exact step_bound_send len p msgs h0l h1l ⟨⟨none, mk, sc⟩, recv⟩ hx
+        · rw [ite_eq_right hl] at hx
+          exact partyStepOK_const (step_bound_pure hx) hn
       · exact partyStepOK_const (step_bound_pure hx) hn
   · simp only [hi, ↓reduceIte] at hx
     by_cases h1 : (1 : Fin 2) ∈ p.corrupted
@@ -349,7 +356,8 @@ private theorem step_bound_net_abort (len : ℕ → ℕ) (p : PPTParam 2) (s : S
       = (stringOTCodec.enc s).length := by rw [length_stringOTCodec, length_stringOTCodec]
   change x ∈ OracleComp.support (lowerOT p.replyBound _) at hx
   dsimp only [stringOTHybrid, StateT.run] at hx
-  by_cases h : (decide ((1 : Fin 2) ∈ p.corrupted) || s.receiver.aborted) = true
+  by_cases h : (decide ((0 : Fin 2) ∉ p.corrupted) || decide ((1 : Fin 2) ∈ p.corrupted) ||
+      s.receiver.aborted) = true
   · rw [ite_eq_left h] at hx; exact netStepOK_of (step_bound_pure hx) hack (by omega)
   · rw [ite_eq_right h] at hx
     by_cases h2 : (s.receiver.choice.isSome && s.receiver.recvCipher.isSome) = true
@@ -799,14 +807,16 @@ private noncomputable abbrev encNetIn : NetIn ↪ List Bool :=
   encProd (encProd (encPPTParam 2) stringOTCodec.enc) stringOTNetPort.query
 
 private def sendBranchProg (len : ℕ → ℕ) (x : PartyIn) : ProbOracleComp BitOTDynSpec PartyOut :=
+  let l := len x.1.1.secParam
   let N := stringOTCount len x.1.1.secParam
-  if decide ((0 : Fin 2) ∉ x.1.1.corrupted) && x.1.2.sender.msgs.isNone then do
+  let msgs := otBitsInputMsgs x.2.2
+  if decide ((0 : Fin 2) ∉ x.1.1.corrupted) && x.1.2.sender.msgs.isNone &&
+      msgs.m₀.length == l && msgs.m₁.length == l then do
     let r0 ← ProbOracleComp.sample (uniformBits N)
     let r1 ← ProbOracleComp.sample (uniformBits N)
     sendBitOTLoop r0 r1 N
     return (none,
-      { sender := ⟨some (fitOTMessages (len x.1.1.secParam) (otBitsInputMsgs x.2.2)),
-          some (r0, r1), x.1.2.sender.sentCipher⟩,
+      { sender := ⟨some msgs, some (r0, r1), x.1.2.sender.sentCipher⟩,
         receiver := ⟨x.1.2.receiver.choice, x.1.2.receiver.recvCipher, x.1.2.receiver.aborted⟩ })
   else pure (none, x.1.2)
 
@@ -922,7 +932,10 @@ private theorem oppt_stringOT_party (len : ℕ → ℕ)
   · rw [show partyTag ((p, _), 0, .send msgs) = 0 by simp [partyTag, otBitsInputTag, otInputEquiv]]
     dsimp only [branch, sendBranchProg, stringOTHybrid, StateT.run, otBitsInputMsgs, otInputEquiv,
       Equiv.coe_fn_mk, Sum.elim_inl]
-    by_cases h0 : (0 : Fin 2) ∈ p.corrupted <;> cases ms <;> simp [h0] <;> rfl
+    by_cases h0 : (0 : Fin 2) ∈ p.corrupted <;> cases ms <;>
+      by_cases hl : (msgs.m₀.length == len p.secParam &&
+          msgs.m₁.length == len p.secParam) = true <;>
+      simp [h0, hl] <;> rfl
   · simp [branch, partyTag, otBitsInputTag, otInputEquiv, stringOTHybrid, StateT.run]; rfl
   · simp [branch, partyTag, otBitsInputTag, otInputEquiv, stringOTHybrid, StateT.run]; rfl
   · simp [branch, partyTag, otBitsInputTag, otInputEquiv, stringOTHybrid, StateT.run]; rfl
@@ -986,7 +999,8 @@ private def abortPost (x : NetIn) (outs : List (Option (OTOutput Bool))) : NetOu
                 receiver := ⟨x.1.2.receiver.choice, x.1.2.receiver.recvCipher, true⟩ })
 
 private def abortBranchProg (len : ℕ → ℕ) (x : NetIn) : ProbOracleComp BitOTDynSpec NetOut :=
-  if decide ((1 : Fin 2) ∈ x.1.1.corrupted) || x.1.2.receiver.aborted then pure (.ack, x.1.2)
+  if decide ((0 : Fin 2) ∉ x.1.1.corrupted) || decide ((1 : Fin 2) ∈ x.1.1.corrupted) ||
+      x.1.2.receiver.aborted then pure (.ack, x.1.2)
   else if x.1.2.receiver.choice.isSome && x.1.2.receiver.recvCipher.isSome then do
     let outs ← rangeQueryLoop (fun i => ⟨i, 1, .query⟩) (stringOTCount len x.1.1.secParam)
     return abortPost x outs
@@ -1056,20 +1070,23 @@ private theorem oppt_stringOT_net (len : ℕ → ℕ)
     dsimp only [branch, abortBranchProg, stringOTHybrid, StateT.run, stringOTNetQTag,
       stringOTNetQEquiv, Equiv.coe_fn_mk, Sum.elim_inr]
     congr 1
-    by_cases h1 : (1 : Fin 2) ∈ p.corrupted <;> cases s.receiver.aborted
-    · simp [h1]
-    · simp [h1]
-    · simp only [h1, decide_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
-      split_ifs
-      · rw [pollBitOTLoop_eq, bind_map_left]
-        refine congrArg (Bind.bind _) (funext fun outs => ?_)
-        dsimp only [abortPost, pollOfList]
-        by_cases ha : outs.any (fun o => o == some .aborted) = true <;>
-          by_cases hd : outs.all isDeliveredBit = true <;>
-          simp only [ha, hd, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
-            Bool.false_eq_true, ↓reduceIte]
-      · rfl
-    · simp [h1]
+    by_cases h0 : (0 : Fin 2) ∈ p.corrupted
+    · by_cases h1 : (1 : Fin 2) ∈ p.corrupted
+      · simp [h0, h1]
+      · cases s.receiver.aborted
+        · simp only [h0, h1, not_true_eq_false, decide_false, Bool.false_or, Bool.false_eq_true,
+            ↓reduceIte]
+          split_ifs
+          · rw [pollBitOTLoop_eq, bind_map_left]
+            refine congrArg (Bind.bind _) (funext fun outs => ?_)
+            dsimp only [abortPost, pollOfList]
+            by_cases ha : outs.any (fun o => o == some .aborted) = true <;>
+              by_cases hd : outs.all isDeliveredBit = true <;>
+              simp only [ha, hd, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
+                Bool.false_eq_true, ↓reduceIte]
+          · rfl
+        · simp [h0, h1]
+    · simp [h0]
 
 /-! ### Certificate assembly -/
 

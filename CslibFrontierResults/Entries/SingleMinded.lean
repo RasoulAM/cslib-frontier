@@ -28,6 +28,15 @@ register_result "blumrosen-nisan-single-minded-dsic-char" where
     Mechanism.isDSIC_of_isWeakMonotone,
     Mechanism.isDSIC_and_isIR_and_hasNonnegPayment_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumrosenNisan2007 (AGT 2007, Chapter 11, Section 11.2.2, pp. 274-275, Lemma 11.9): faithful \
+    on all six criteria; all four theorems in SingleMinded.lean:396,417,429,451 match Lemma 11.9 \
+    with the strict-value monotonicity, IsIR, and HasNonnegPayment boundary conditions clearly \
+    documented. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Single-minded combinatorial auction mechanisms over arbitrary bidder type N and item \
     type M with valid single-minded bids (nonempty desired bundle S*.Nonempty and real-valued \
     nonnegative bid v* ≥ 0, ensuring normalization v(∅) = 0) and exact winner-set allocations \
@@ -55,6 +64,15 @@ register_result "blumrosen-nisan-los-sqrt-m-approx" where
   theorems := [
     Cslib.GameTheory.CombinatorialAuction.SingleMinded.losWinners_approx
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumrosenNisan2007 (AGT 2007, Chapter 11, Section 11.2.2, Figure 11.1 p. 274 and Lemma 11.10 \
+    p. 275): faithful on all six criteria; losWinners implements the exact greedy \
+    v_i*/sqrt(|S_i*|) pass and losWinners_approx proves the sqrt(m) welfare bound for every \
+    compatible winner set. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Holds for every finite bidder type N with deterministic linear tie-breaking order, \
     every finite item type M (m = Fintype.card M), every valid single-minded bid profile \
     b : N → SingleMindedBid M (nonempty desired bundle S*.Nonempty and v* ≥ 0), and every \

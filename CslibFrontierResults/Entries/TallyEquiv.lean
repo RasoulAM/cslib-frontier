@@ -25,6 +25,14 @@ register_result "tally-np-e-ne" where
     Cslib.Complexity.E_eq_NE_iff_tally,
     Cslib.Complexity.P_encUnary_eq_NP_encUnary_iff_E_eq_NE
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartmanisImmermanSewelson1985 (Information and Control 65(2-3):158-181, 1985 at \
+    https://people.cs.umass.edu/~immerman/HIS85.pdf, printed p. 162 / PDF p. 5; SHA-256 \
+    d52cc6fc89ef5145): verified the Corollary and single-exponential EXPTIME/NEXPTIME definitions \
+    match E_eq_NE_iff_tally and P_encUnary_eq_NP_encUnary_iff_E_eq_NE, with unrelativized \
+    tally-only scope accurately stated."
   scope := "Collapse (contrapositive) form of the unrelativized instance of the Corollary on \
     printed p. 162 of Hartmanis–Immerman–Sewelson (1985), where the paper's EXPTIME and NEXPTIME \
     denote single-exponential time ⋃_{c > 0} TIME[2^(c·n)] and ⋃_{c > 0} NTIME[2^(c·n)] (E and NE \

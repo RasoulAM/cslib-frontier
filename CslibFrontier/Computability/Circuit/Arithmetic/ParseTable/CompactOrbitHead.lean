@@ -55,6 +55,8 @@ have bundles of the same shape (`NativeOwnerSchedule.SelectedBlocks.bundle_match
   of a decoded summand decodes, on its guess bits at a terminal position, to its recipe there.
 * `BlockTables.runCompactRegs_summandCompactHead_departure`: the last registers of the head hold
   the departure widths of the decoded summand at the terminal position.
+* `BlockTables.summandCompactHead_eq_of_width_eq`: the head reads the input network only through
+  its widths, when both selections of the summand have a scalar bank at the base or neither does.
 -/
 
 public section
@@ -321,5 +323,72 @@ theorem runCompactRegs_summandCompactHead_departure {W Wd bound : ℕ}
         (visitOrder_selectionShift B e)]
       exact hτ₁) fun a => Nat.le_of_succ_le (hd.width_le W hW j₁ a)
   exact ⟨hlen, fun d => (hdep d).trans (hshift d).symm⟩
+
+/-! ### Width invariance -/
+
+omit [CommSemiring K] [DecidableEq D] in
+/-- The halo program of a terminal position reads the input network only through its widths. -/
+private theorem compileQuantities_eq_of_width_eq
+    {F₀ : Level (B.outputBases t n) (2 ^ B.degrees.headD B.port) r}
+    (h : VertexIteration B r t L F₀) {N' : L.Network K} (hw : ∀ a, N.width a = N'.width a)
+    (Wd : ℕ) (x : NumberedPosition (B.outputBases t n) r) :
+    h.compileQuantities e N Wd x = h.compileQuantities e N' Wd x := by
+  suffices ∀ qs prog qMap, h.compileQuantityList e N Wd x qs prog qMap =
+      h.compileQuantityList e N' Wd x qs prog qMap from this _ _ _
+  intro qs
+  induction qs with
+  | nil => exact fun _ _ => rfl
+  | cons q qs ih =>
+    intro prog qMap
+    simp only [VertexIteration.compileQuantityList, VertexIteration.emitQuantity, widthNum,
+      funext hw]
+    exact ih _ _
+
+omit [CommSemiring K] [DecidableEq D] in
+/-- The departure widths of a terminal position read the input network only through its widths. -/
+private theorem appendDepartureWidths_eq_of_width_eq
+    {F₀ : Level (B.outputBases t n) (2 ^ B.degrees.headD B.port) r}
+    (h : VertexIteration B r t L F₀) {N' : L.Network K} (hw : ∀ a, N.width a = N'.width a)
+    (x : NumberedPosition (B.outputBases t n) r) (qMap : B.HaloQuantity r t n → ℕ)
+    (prog : List CompactReg) :
+    h.appendDepartureWidths e N x qMap prog = h.appendDepartureWidths e N' x qMap prog := by
+  cases h with
+  | nil =>
+    simp only [VertexIteration.appendDepartureWidths, VertexIteration.emitDepartureArcs,
+      VertexIteration.emitDepartureArc, hw]
+  | cons => rfl
+
+/-- **The head of a summand reads the input network only through its widths.** Let `fixed'` select
+the summands `paths` on the fixed grid from an input network `N'` with the widths of `N`, with any
+output networks and guess tapes. If the selection of a summand `j` by `fixed` has a scalar bank at
+`(b, 0)` exactly when its selection by `fixed'` has one, then the head of `j` at the base `b`, at
+public widths from `Wd`, is the same for `fixed` and `fixed'`. -/
+theorem summandCompactHead_eq_of_width_eq {N' : L.Network K} {M' : (i : I) → (F i).Network K}
+    {dec' : SelectionDecoder (B.IterationTape r t n) I}
+    (fixed' : ∀ i, (paths i).MatchesGridWords B valid N' (M' i) (dec'.write i))
+    (hw : ∀ a, N.width a = N'.width a) (Wd : ℕ) (j : I) (b : Fin (B.outputBases t n))
+    (hb : Nonempty (((sel j).prepared (RecordFamily.original _)).ScalarBank (b, 0) scalar) ↔
+      Nonempty (((SelectedBlocks.ofMatchesGridWords (fixed' j)).prepared
+        (RecordFamily.original _)).ScalarBank (b, 0) scalar)) :
+    summandCompactHead e orders scalar fixed Wd j b =
+      summandCompactHead e orders scalar fixed' Wd j b := by
+  let sel' := SelectedBlocks.ofMatchesGridWords (fixed' j)
+  dsimp only [summandCompactHead]
+  rw [compileQuantities_eq_of_width_eq e (paths j) hw]
+  set qty := (paths j).compileQuantities e N' Wd (b, 0)
+  unfold ScalarBank.withBank
+  by_cases h : Nonempty (((sel j).prepared (RecordFamily.original _)).ScalarBank (b, 0) scalar)
+  · have hleaf : (sel j).compileLeafAt e orders scalar (RecordFamily.original _)
+        (AddrOrder.original _) (b, 0) qty.2 = sel'.compileLeafAt e orders scalar
+          (RecordFamily.original _) (AddrOrder.original _) (b, 0) qty.2 :=
+      funext₂ fun p prog => SelectedBlocks.compileLeafAt_congr e orders scalar (sel j) sel'
+        (fun _ => hw) _ _ _ (Classical.choice h) (Classical.choice (hb.mp h)) _ p prog
+    rw [dite_eq_left h, dite_eq_left (hb.mp h), hleaf]
+    dsimp only [SelectedBlocks.extract]
+    rw [LocalData.compileWith_congr_skel _ _ _ _
+        (SelectedBlocks.bundle_match orders (sel j) sel' _ _ (b, 0) _ _).skel,
+      appendDepartureWidths_eq_of_width_eq e (paths j) hw]
+  · rw [dite_eq_right h, dite_eq_right (mt hb.mpr h),
+      appendDepartureWidths_eq_of_width_eq e (paths j) hw]
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.BlockTables

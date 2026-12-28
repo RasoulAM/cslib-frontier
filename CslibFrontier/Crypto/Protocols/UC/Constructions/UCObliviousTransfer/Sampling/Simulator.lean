@@ -18,14 +18,15 @@ import CslibFrontier.Crypto.Protocols.UC.Norm
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# Simulator Sampling Bridge and Corrupt-Both Identity for Fair-Coin (`sampleExp`) PVW08 OT
+# Simulator Sampling Bridge and Corrupt-Both Identity for Fair-Coin PVW08 OT
 
-Connects the fair-coin (`PrimeOrderGroupFamily.sampleExp`), state-sanitized simulator `pvwOTSim`
-for a shifted-key variant of [PeikertVaikuntanathanWaters2008] (Sections 3–5; locator not
-verified) to its exact-sampling counterpart `pvwOTSimIdeal` (`pvwUnifExp`) against `fot Bool` via
-one-pass `Machine.closeTo_eval_run`, and establishes exact execution identity with `pvwOTProtocol`
-when both parties are corrupted (`0 ∈ C ∧ 1 ∈ C`) in the static-corruption, pull-based,
-single-session local $\mathcal{F}_{\mathrm{crs}}$-hybrid UC port model (#8377 / #5293).
+Connects the fair-coin (`PrimeOrderGroupFamily.sampleNonzeroExp` /
+`PrimeOrderGroupFamily.sampleExp`), state-sanitized simulator `pvwOTSim` for a shifted-key variant
+of [PeikertVaikuntanathanWaters2008] (Sections 3-5; locator not verified) to its exact-sampling
+counterpart `pvwOTSimIdeal` (`pvwUnifNonzeroExp` / `pvwUnifExp`) against `fot Bool` via one-pass
+`Machine.closeTo_eval_run`, and establishes exact execution identity with `pvwOTProtocol` when both
+parties are corrupted (`0 ∈ C ∧ 1 ∈ C`) in the static-corruption, pull-based, single-session local
+$\mathcal{F}_{\mathrm{crs}}$-hybrid UC port model (#8377 / #5293).
 
 ## Main results
 
@@ -374,7 +375,7 @@ private theorem SimProgClose.sampleEncPair (h0 : (0 : Fin 2) ∉ C) {stS : PVWSi
       (ProbOracleComp.sample (pvwSampleEncPairSampled Fp desc κ stS.crs pk msgs) >>= fun ct =>
         pure (.inr (.inl .ack), sanitizePVWSimState (Fp.elemLenBound desc) (F.order desc)
           { stS with simCT := some ct }))
-      (ProbOracleComp.sample (pvwSampleEncPair Fp desc stS.crs pk msgs) >>= fun ct =>
+      (ProbOracleComp.sample (pvwSampleEncPairNonzero Fp desc stS.crs pk msgs) >>= fun ct =>
         pure (.inr (.inl .ack), { stS with simCT := some ct }))
       (pvwSimBudget C κ stS) := by
   refine ⟨?_⟩
@@ -502,7 +503,7 @@ private theorem closeTo_simStep_deliverPK_honest1 (h0 : (0 : Fin 2) ∉ C) (pk :
         else pure (.inr (.inl .ack),
           sanitizePVWSimState (Fp.elemLenBound desc) (F.order desc) stS))
       (if pk = sp.pk then
-          ProbOracleComp.sample (pvwSampleEncPair Fp desc stS.crs sp.pk ⟨false, false⟩) >>=
+          ProbOracleComp.sample (pvwSampleEncPairNonzero Fp desc stS.crs sp.pk ⟨false, false⟩) >>=
             fun ct => pure (.inr (.inl .ack), { stS with simCT := some ct })
         else pure (.inr (.inl .ack), stS))
       (pvwSimBudget C κ stS) := by
@@ -526,8 +527,8 @@ private theorem closeTo_simStep_deliverPK (pk : PVWRecvMsg) (stS : PVWSimState)
     | some _ => exact SimProgClose.pure_eq hst hk
     | none =>
       by_cases h1 : (1 : Fin 2) ∈ C <;> simp only [h1, ↓reduceIte]
-      · by_cases hv : (F.isElem (desc, pk.a) && F.isElem (desc, pk.b)) = true
-        · obtain ⟨ga, gb, rfl⟩ := exists_encode_of_isElem_recvMsg F desc hv
+      · by_cases hv : pvwValidRecvMsg F desc pk = true
+        · obtain ⟨ga, gb, rfl⟩ := exists_encode_of_validRecvMsg F desc hv
           simp only [hv, ↓reduceIte]
           exact SimProgClose.queryStatus hst (·.senderReady) _ _ hk fun _ =>
             SimProgClose.bind_same _ _ _ fun _ _ =>
@@ -560,19 +561,23 @@ private theorem closeTo_simStep_deliverCT (ct : PVWSendMsg) (stS : PVWSimState)
   · have h1 : (1 : Fin 2) ∉ C := decide_eq_false_iff_not.mp (Bool.or_eq_false_iff.mp hg).1
     simp only [Bool.false_eq_true, ↓reduceIte]
     by_cases h0 : (0 : Fin 2) ∈ C <;> simp only [h0, ↓reduceIte]
-    · refine SimProgClose.queryStatus hst (·.receiverReady) _ _ hk fun _ => ?_
-      cases hpk : stS.simPK with
-      | some _ =>
-        simp only [pure_bind]
-        exact SimProgClose.bind_same _ _ _ fun _ _ => SimProgClose.bind_same _ _ _ fun _ _ =>
-          SimProgClose.pure_san { hst with hpk := hst.hpk } hk
-      | none =>
-        simp only [pure_bind]
-        refine SimProgClose.sample_one h1 h0 hpk (fun _ => by simp only [Nat.mod_mod]) fun w => ?_
-        simp only [Nat.mod_eq_of_lt w.val_lt, smul_mul_mod_eq_smul_h hst w]
-        let hinv := hst.with_pk_corrupt0 w
-        exact SimProgClose.bind_same _ _ _ fun _ _ => SimProgClose.bind_same _ _ _ fun _ _ =>
-          SimProgClose.pure_san { hinv with hpk := hinv.hpk } hk le_rfl
+    · by_cases hv : pvwValidSendMsg F desc ct = true
+      · simp only [hv, ↓reduceIte]
+        refine SimProgClose.queryStatus hst (·.receiverReady) _ _ hk fun _ => ?_
+        cases hpk : stS.simPK with
+        | some _ =>
+          simp only [pure_bind]
+          exact SimProgClose.bind_same _ _ _ fun _ _ => SimProgClose.bind_same _ _ _ fun _ _ =>
+            SimProgClose.pure_san { hst with hpk := hst.hpk } hk
+        | none =>
+          simp only [pure_bind]
+          refine SimProgClose.sample_one h1 h0 hpk (fun _ => by simp only [Nat.mod_mod]) fun w => ?_
+          simp only [Nat.mod_eq_of_lt w.val_lt, smul_mul_mod_eq_smul_h hst w]
+          let hinv := hst.with_pk_corrupt0 w
+          exact SimProgClose.bind_same _ _ _ fun _ _ => SimProgClose.bind_same _ _ _ fun _ _ =>
+            SimProgClose.pure_san { hinv with hpk := hinv.hpk } hk le_rfl
+      · simp only [Bool.eq_false_iff.mpr hv, Bool.false_eq_true, ↓reduceIte]
+        exact SimProgClose.pure_eq hst hk
     · cases stS.simCT == some ct
       · exact SimProgClose.pure_eq hst hk
       · exact SimProgClose.bind_same _ _ _ fun _ _ =>
@@ -631,8 +636,8 @@ end SimCloseHelpers
 
 /-! ### Simulator initialization switching and headline theorem -/
 
-/-- Switching the fair-coin (`sampleExp`) sanitized simulator `pvwOTSim` to `pvwOTSimIdeal` against
-`fot Bool` yields `CloseTo` distance at most
+/-- Switching the fair-coin (`sampleNonzeroExp` / `sampleExp`) sanitized simulator `pvwOTSim` to
+`pvwOTSimIdeal` against `fot Bool` yields `CloseTo` distance at most
 `((if 0 ∉ C ∧ 1 ∈ C then 3 else 2) + (if 1 ∈ C then 0 else if 0 ∈ C then 1 else 2) +
   (if 0 ∈ C then 0 else 4)) / 2 ^ κ`
 (`8 / 2 ^ κ`, `3 / 2 ^ κ`, `7 / 2 ^ κ`, `2 / 2 ^ κ` on `∅`, `{0}`, `{1}`, `{0, 1}`). -/

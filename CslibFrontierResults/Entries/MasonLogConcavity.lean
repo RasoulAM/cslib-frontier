@@ -29,6 +29,13 @@ register_result "mason-second-conjecture-matroid-ultra-log-concavity" where
     Cslib.ForMathlib.Matroid.mason_ultra_log_concave,
     Cslib.ForMathlib.SimpleGraph.spanningForestCount_ultra_log_concave
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HuhSchroterWang2022 arXiv:1806.02675v2 (Section 1, Conjecture 8(2) and Corollary 9, PDF pp. \
+    4-5, SHA-256 9e1b65fc) and ChanPak2022 arXiv:2203.01533 (Section 4.1, Theorem 4.1 eq. (4.1), \
+    PDF p. 7, SHA-256 0a72f940): verified indepCount, spanningForestCount, cycleMatroid, and both \
+    ultra-log-concavity statements match all 6 points."
   scope := "For every finite matroid M : Matroid α ([M.Finite]) and every integer k ≥ 1, \
     (k + 1) * indepCount M (k + 1) * indepCount M (k - 1) ≤ k * (indepCount M k) ^ 2, proved \
     via the rational combinatorial contraction atlas over ℚ. Specializing to the cycle matroid \
@@ -50,6 +57,12 @@ register_result "matroid-independent-set-log-concavity" where
     Cslib.ForMathlib.Matroid.indepCount_log_concave,
     Cslib.ForMathlib.SimpleGraph.spanningForestCount_log_concave
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AdiprasitoHuhKatz2018 (arXiv:1511.02888, SHA-256 e4bee71d, Section 9, p. 60, Theorem 9.9(3)). \
+    Verified indepCount_log_concave, spanningForestCount_log_concave, indepCount, and \
+    spanningForestCount in MasonLogConcavity.lean; all 6 points match."
   scope := "For every finite matroid M : Matroid α ([M.Finite]) and every integer k ≥ 1, \
     indepCount M (k + 1) * indepCount M (k - 1) ≤ (indepCount M k) ^ 2, and for every finite \
     simple graph G ([Finite V]) and k ≥ 1, \

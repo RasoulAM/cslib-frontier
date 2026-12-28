@@ -51,13 +51,16 @@ and alternate seed banks share one disjointness proof.
 
 * `rootPoolVal_add_eq`, `rootOff_shift`: `payloadBaseOffOf` endpoint of `rootPoolValSpan` and
   translation of canonical root-forest section offsets from `forestBitOff = 0`.
-* `nodeSpanWith_disjoint`, `nodeSpanWith_fit`, `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
+* `nodeSpanWith_disjoint`, `rootSpanWith_disjoint`, `rootSpan_disj_nodeSpan`, `nodeSpanWith_fit`,
+  `rootSpanWith_fit`, `nodeSpan_inner_nodeMeta_eq`,
   `nodeSpan_leaf_nodeMeta_eq`, `offSpine_disj_subtree`: pairwise disjointness of distinct node
-  slots sharing a `CoreRegion`, region containment for every node and
+  and level-1 root slots sharing a `CoreRegion`, region containment for every node and
   level-1 root slot, canonical `metaBitOff` and `leafSubBitOff` alignment of inner and leaf
   `nodeMeta` slots, and disjointness of `offSpineLayoutWith` from any footprint lifted along
   `subtreeLayoutWith`.
-* `nodeSpan_disj_rootPoolVal`, `rootPoolValSpan_fit`: disjointness of `rootPoolValSpan` from every
+* `nodeSpan_port_not_nonRep`, `nodeSpan_port_ne_shared`, `nodeSpan_disj_rootPoolVal`,
+  `rootPoolValSpan_fit`: node-slot exclusions from `nonRepStreamRegions` and shared regions,
+  disjointness of `rootPoolValSpan` from every
   `nodeSpanWith` slot occupying `CoreRegion.valStore`, and containment of `rootPoolValSpan` inside
   `CoreRegion.valStore`.
 * `coreSpan_disj_of_cb`: specializes the per-region disjointness callback of
@@ -68,6 +71,11 @@ and alternate seed banks share one disjointness proof.
   of `(l₀, u₀)` into `SubtreeRep`, `AncSpineRep`, and `OffSpineRep`.
 * `TreeStoreRep.of_node_write`, `TreeStoreRep.of_rootForest_write`: store-level framing across
   single-node slot mutations and level-1 root-forest mutations.
+
+## Implementation notes
+
+* Also exposes the small port-projection equations `nodeSpan_payload_port` and
+  `rootSpan_nonseed_port` for downstream footprint and framing proofs.
 
 ## References
 
@@ -252,6 +260,20 @@ on `seedPort`. -/
       fe0.tableCap1 * fe0.fpBits⟩
   | .quots => ⟨.rootMeta, rootQuotArrOff fe0 + u₁ * (fe0.tableCap1 * fe0.quot1Bits),
       fe0.tableCap1 * fe0.quot1Bits⟩
+
+/-- Every node's `.payload` span lives on `CoreRegion.valStore`. -/
+theorem nodeSpan_payload_port (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (ℓ u : ℕ) : (nodeSpanWith h .seeds ℓ u .payload).port = .valStore := by
+  dsimp only [nodeSpanWith]
+  split_ifs <;> rfl
+
+/-- Every non-seed level-1 root slot lives on `CoreRegion.rootMeta`. -/
+theorem rootSpan_nonseed_port (h : ValidRegime U V n R p_min q_min p_max q_max)
+    (u₁ : ℕ) {f : RootSlot} (hf : f ≠ .seed) :
+    (rootSpanWith h .seeds u₁ f).port = .rootMeta := by
+  cases f with
+  | seed => exact (hf rfl).elim
+  | hdr | btree | keys | quots => rfl
 
 private theorem ico_disj_of_sep {a₁ l₁ a₂ l₂ : ℕ}
     (h : l₁ = 0 ∨ l₂ = 0 ∨ a₁ + l₁ ≤ a₂ ∨ a₂ + l₂ ≤ a₁) :
@@ -508,7 +530,8 @@ private theorem rootMeta_slot_bounds (h : ValidRegime U V n R p_min q_min p_max 
   dsimp only [rootPoolOff, rootQuotArrOff, rootKeyArrOff, rootSlicesOff, rootHdrBits]
   exact ⟨by omega, by omega, by omega, by omega⟩
 
-private theorem rootSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Distinct level-1 root slots sharing a `CoreRegion` have disjoint bit intervals. -/
+theorem rootSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max q_max)
     {sp : CoreRegion} (hsp : sp = .seeds ∨ sp = .altSeeds)
     {u₁ u₂ : ℕ} {f₁ f₂ : RootSlot}
     (hu₁ : u₁ < (canonicalSchedule h).numNodes 1) (hu₂ : u₂ < (canonicalSchedule h).numNodes 1)
@@ -532,7 +555,9 @@ private theorem rootSpanWith_disjoint (h : ValidRegime U V n R p_min q_min p_max
        exact ico_disj_of_sep (by omega))
     | (rcases hsp with rfl | rfl <;> dsimp only [rootSpanWith] at hp <;> cases hp)
 
-private theorem rootSpan_disj_nodeSpan (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Any level-1 root slot and any non-root node slot (`2 ≤ ℓ ≤ depth`) sharing a `CoreRegion` have
+disjoint bit intervals. -/
+theorem rootSpan_disj_nodeSpan (h : ValidRegime U V n R p_min q_min p_max q_max)
     {sp : CoreRegion} (hsp : sp = .seeds ∨ sp = .altSeeds)
     {u₁ ℓ u : ℕ} {fr : RootSlot} {fn : NodeSlot}
     (hu₁ : u₁ < (canonicalSchedule h).numNodes 1)
@@ -546,7 +571,8 @@ private theorem rootSpan_disj_nodeSpan (h : ValidRegime U V n R p_min q_min p_ma
   all_goals (rcases hsp with rfl | rfl <;>
     dsimp only [rootSpanWith, nodeSpanWith] at hp <;> (try split_ifs at hp) <;> cases hp)
 
-private theorem nodeSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- Every primary-bank `nodeSpanWith` slot lies outside `nonRepStreamRegions`. -/
+theorem nodeSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) (f : NodeSlot) :
     (nodeSpanWith h .seeds ℓ u f).port ∉ nonRepStreamRegions := by
   cases f <;> dsimp only [nodeSpanWith, nonRepStreamRegions] <;> (try split_ifs) <;>
@@ -558,7 +584,8 @@ private theorem rootSpan_port_not_nonRep (h : ValidRegime U V n R p_min q_min p_
   cases f <;>
     simp only [rootSpanWith, nonRepStreamRegions, Set.mem_ofPred_eq, CoreRegion.toFin] <;> decide
 
-private theorem nodeSpan_port_ne_shared (h : ValidRegime U V n R p_min q_min p_max q_max)
+/-- No primary-bank `nodeSpanWith` slot targets `.hdr`, `.tabs`, `.rootMeta`, or `.rootPoolDir`. -/
+theorem nodeSpan_port_ne_shared (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) (f : NodeSlot) {rg : CoreRegion}
     (hrg : rg = .hdr ∨ rg = .tabs ∨ rg = .rootMeta ∨ rg = .rootPoolDir) :
     (nodeSpanWith h .seeds ℓ u f).port ≠ rg := by

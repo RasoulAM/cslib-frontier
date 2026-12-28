@@ -104,4 +104,28 @@ theorem orthogonal_alternantCode [FiniteDimensional F E] [Algebra.IsSeparable F 
   rw [alternantCode, orthogonal_subfieldSubcode, orthogonal_parityCheckCode,
     range_transpose_grsParityCheck]
 
+
+/-- If exactly one column multiplier has nonzero trace, the dual alternant
+code contains a word of weight one. It is the trace of the GRS word from the
+constant polynomial one [Roth2006], Notes to Chapter 5, p. 181. -/
+theorem exists_hammingNorm_one_mem_orthogonal_alternantCode
+    [FiniteDimensional F E] [Algebra.IsSeparable F E] [DecidableEq F]
+    (α v : ι → E) {D : ℕ} (hD : 2 ≤ D) (j : ι) (hj : Algebra.trace F E (v j) ≠ 0)
+    (hv : ∀ i, i ≠ j → Algebra.trace F E (v i) = 0) :
+    ∃ x ∈ Cslib.BitString.orthogonal (alternantCode F α v D), hammingNorm x = 1 := by
+  classical
+  refine ⟨fun i => Algebra.trace F E (v i), ?_, ?_⟩
+  · rw [orthogonal_alternantCode, mem_traceCode]
+    refine ⟨v, mem_generalizedReedSolomon.mpr ⟨1, ?_, ?_⟩, rfl⟩
+    · refine mem_reedSolomon.mpr ⟨1, ?_, funext fun _ => Polynomial.eval_one⟩
+      rw [Polynomial.degree_one]
+      exact_mod_cast (by omega : 0 < D - 1)
+    · exact funext fun i => mul_one (v i)
+  · rw [hammingNorm, show (Finset.univ.filter fun i => Algebra.trace F E (v i) ≠ 0) =
+        {j} from by
+      ext i
+      simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton]
+      exact ⟨fun h => by by_contra hi; exact h (hv i hi), fun h => h.symm ▸ hj⟩,
+      Finset.card_singleton]
+
 end Cslib.Code

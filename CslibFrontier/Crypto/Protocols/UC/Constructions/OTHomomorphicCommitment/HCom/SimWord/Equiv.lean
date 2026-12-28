@@ -101,9 +101,10 @@ private theorem stepInput_toSub (sid : ℕ) (i : Fin 2) (x : OTInput (List Bool)
     | send msgs =>
       have hm : (t.toSub L sid).ot.senderMsgs.isNone = (t.msgs.lookup sid).isNone :=
         Option.isNone_map
-      simp only [stepInput, fotFixedLenInput, hi, ↓reduceIte, hm]
+      have hml : (t.toSub L sid).msgLen = L := rfl
+      simp only [stepInput, fotFixedLenInput, hi, ↓reduceIte, hm, hml]
       split_ifs
-      · simp only [Prod.map_apply, id_eq, toSub_cons_msgs, listRow_zero]
+      · simp only [Prod.map_apply, id_eq, toSub_cons_msgs]
         rfl
       · simp
     | choose _ | query => simp [stepInput, fotFixedLenInput, hi]

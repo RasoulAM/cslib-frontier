@@ -27,9 +27,12 @@ register_result "controlled-grammars-matrix-programmed-regular-equivalence" wher
     Cslib.Language.isRegularControlledCFAC_iff_isMatrixCFAC,
     Cslib.Language.isProgrammedCFAC_iff_isRegularControlledCFAC
   ]
-  reviewNote := "Primary Springer texts (Dassow, Păun, and Salomaa 1997, Vol. 2, Ch. 3, \
-    pp. 101–154; Dassow and Păun 1989) were not directly inspected locally, so exact \
-    chapter/section/theorem locators remain unverified pending primary-source verification."
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary sources DassowPaunSalomaa1997 (doi:10.1007/978-3-662-07675-0_3) and DassowPaun1989 \
+    (doi:10.1007/978-3-642-74932-2) are Springer paywalled and no open-access copy was retrieved; \
+    Lean statements and helper definitions were inspected directly and show no internal defects; \
+    not human review."
   scope := "Establishes the three-way equivalence L(rC, CF) = L(M, CF) = L(P, CF) without \
     appearance checking and L(rC, CF, ac) = L(M, CF, ac) = L(P, CF, ac) with appearance checking \
     for context-free core grammars (allowing erasing productions) over an arbitrary terminal type \
@@ -49,9 +52,12 @@ register_result "controlled-grammars-random-context-in-matrix" where
     Cslib.Language.IsRandomContext.isMatrixCFAC,
     Cslib.Language.IsPermittingRandomContext.isMatrixCF
   ]
-  reviewNote := "Primary Springer texts (Dassow, Păun, and Salomaa 1997, Vol. 2, Ch. 3, \
-    pp. 101–154; Dassow and Păun 1989) were not directly inspected locally, so exact \
-    chapter/section/theorem locators remain unverified pending primary-source verification."
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary sources DassowPaunSalomaa1997 (doi:10.1007/978-3-662-07675-0_3) and DassowPaun1989 \
+    (doi:10.1007/978-3-642-74932-2) are Springer paywalled and no open-access copy was retrieved; \
+    Lean statements and helper definitions were inspected directly and show no internal defects; \
+    not human review."
   scope := "Proves L(RC, CF) ⊆ L(M, CF, ac) for random context grammars with permitting and \
     forbidding nonterminal sets checked in the surrounding sentential form `p ++ q`, and \
     L(pRC, CF) ⊆ L(M, CF) when forbidding sets are empty, over an arbitrary terminal type `T` \

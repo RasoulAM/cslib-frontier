@@ -105,4 +105,4 @@ register_result "binary-primitive-alternant-length-fifteen" where
     distance is five. The BCH bound supplies the lower bound, and the word supported on \
     coordinates 0, 3, 6, 9 and 12 attains it. In the degree-four source field the existing \
     redundancy estimate gives dimension at least seven, exercised by the GF(16) witness. \
-    The printed parity-check matrix in the basis of Example 5.4 is outside this entry."
+    A separate entry records the printed matrix in the basis of Example 5.4."

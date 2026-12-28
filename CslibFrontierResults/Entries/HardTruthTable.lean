@@ -19,7 +19,7 @@ register_result "korten-hard-truth-table-apepp" where
   sources := [
     { paper := Korten2021,
       theorem := "Section 3.1, Definitions 4–5 and Theorem 1 (Hard Truth Table ≤_p Empty)",
-      locator := "FOCS 2021, pp. 433–444; arXiv:2106.00875v3, Section 3.1, printed pp. 9–10 \
+      locator := "arXiv:2106.00875v3, Section 3.1, printed pp. 9-10 \
         (https://arxiv.org/pdf/2106.00875v3#page=9)" }
   ]
   theorems := [
@@ -29,6 +29,14 @@ register_result "korten-hard-truth-table-apepp" where
     Cslib.Complexity.HardTruthTable.not_exists_deMorganCircuit_of_le_real_logb,
     Cslib.Complexity.computedByCircuitOfSize_truthTable_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Korten2021 \
+    (arXiv:2106.00875v3, Section 3.1, Definitions 4-5 and Theorem 1, printed pp. 9-10; SHA-256 \
+    d4bc0e7016cafd63): verified all five registered theorems and exact disclosure of the rounded \
+    integer threshold, Boolean.signature constant gates, N >= 256 domain, and explicit implication \
+    back to Korten's exact constant-free real-log cutoff. Note that FOCS 2021 printed pagination \
+    was not separately opened."
   scope := "Rounded-cutoff, constant-gate variant of Korten (arXiv:2106.00875v3, Section 3.1, \
     printed pp. 9–10, Definitions 4–5 and Theorem 1) together with an explicit witness \
     implication back to Korten's exact source cutoff and basis: ComputedByCircuitOfSize uses \

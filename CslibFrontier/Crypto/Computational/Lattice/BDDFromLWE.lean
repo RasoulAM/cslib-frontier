@@ -17,6 +17,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Un
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.PolyTime
 public import CslibFrontier.Computability.Probabilistic.PPT
 public import CslibFrontier.Crypto.Computational.LWE.PrimeModulus
+public import CslibFrontier.Crypto.Computational.LWE.Rerandomize
 public import CslibFrontier.Crypto.Computational.Lattice.BDD
 public import CslibFrontier.Crypto.Computational.Lattice.GapSVPFromBDD
 public import CslibFrontier.Crypto.Computational.Lattice.QAdicLift
@@ -27,15 +28,10 @@ public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 
 import CslibFrontier.Computability.Interactive.Security.Repeat
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Rat
-import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.LWE.NormalForm
 import CslibFrontier.Crypto.Computational.SIS.MR07Samplers
 import CslibFrontier.Foundations.Data.List.Lookup
-import CslibFrontier.Foundations.Data.List.OfFn
-import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Finiteness
-import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Data.List.GetD
@@ -76,14 +72,10 @@ from the squared Frobenius norm of `basisB` and `distSq`. Because dual lattice v
 
 * `Cslib.Crypto.intLatticeBasis`, `Cslib.Crypto.dualLatticeVec`: canonical `ℤ`-basis of
   `intLattice B` from the columns of `B`, and dual lattice vector `(B⁻¹)ᵀ *ᵥ c`.
-* `Cslib.Crypto.encLWESample`, `Cslib.Crypto.encLWESamples`, `Cslib.Crypto.lweSampleToList`:
-  framed binary encodings (`encProd (encList encNat) encNat` and its `encList`) and canonical
-  least-nonnegative residue list conversion for typed discrete LWE samples.
 * `Cslib.Crypto.regevModQOracle`: computable single-round `CVP^(q)` oracle drawing `m` independent
-  samples from `samp t` and invoking a search-LWE solver `W`.
-* `Cslib.Crypto.shiftLWESamples`, `Cslib.Crypto.rerandomizeLWESolver`: secret-rerandomization
-  wrapper for arbitrary modulus `q` using `ProbComp.sampleModNat width q` (reduces arbitrary fixed
-  secrets to a uniform secret).
+  samples from `samp t` and invoking a search-LWE solver `W` (reusing wire encodings
+  `encLWESample`, `encLWESamples`, `lweSampleToList` and secret rerandomization `shiftLWESamples`,
+  `rerandomizeLWESolver` from `CslibFrontier.Crypto.Computational.LWE.Rerandomize`).
 * `Cslib.Crypto.wordSolverToListSolver`: adapter converting a word-level prime-modulus search-LWE
   solver (`PrimeLWE.searchGame`) to the `List (List ℕ × ℕ)` batch interface.
 * `Cslib.Crypto.intTableDualBasis`, `Cslib.Crypto.intTableFrobSq`,
@@ -106,10 +98,10 @@ from the squared Frobenius norm of `basisB` and `distSq`. Because dual lattice v
   `Cslib.Crypto.idealRegevModQ_succProb_ge`, `Cslib.Crypto.regevModQOracle_succProb_ge`,
   `Cslib.Crypto.isPPTOn_regevModQOracle`: `m`-sample closeness (`m * (3 * ε + δ_samp)`), idealized
   `PMF` (`δ_samp = 0`) and `ProbComp` single-round success bounds, and strict-PPT certificate.
-* `Cslib.Crypto.isPPTOn_rerandomizeLWESolver`, `Cslib.Crypto.succProb_rerandomizeLWESolver_ge`,
-  `Cslib.Crypto.isPPTOn_wordSolverToListSolver`,
-  `Cslib.Crypto.succProb_wordSolverToListSolver_ge_primeSearchGame`: strict-PPT secret
-  rerandomization (error `n * q / 2 ^ width`, arbitrary `q ≥ 1`) and `PrimeLWE.searchGame` bridge.
+* `Cslib.Crypto.isPPTOn_wordSolverToListSolver`,
+  `Cslib.Crypto.succProb_wordSolverToListSolver_ge_primeSearchGame`: `PrimeLWE.searchGame` bridge
+  (re-exporting `isPPTOn_rerandomizeLWESolver` and `succProb_rerandomizeLWESolver_ge` from
+  `CslibFrontier.Crypto.Computational.LWE.Rerandomize`).
 * `Cslib.Crypto.intTableDualBasis_ofMatrix`, `Cslib.Crypto.abs_transpose_mulVec_le`,
   `Cslib.Crypto.intTableFrobSq_ofMatrix_eq_sum_norm_sq`, `Cslib.Crypto.dualLiftRounds_lt_half`:
   exact dual-basis inversion, Frobenius column-norm sum, and Cauchy–Schwarz discharge of
@@ -301,44 +293,13 @@ private theorem mul_norm_le_of_regevRadius {q : ℕ} {r α eNorm : ℝ}
 
 end RegevParameters
 
-/-! ### 3. Encodings, Single-Round `CVP^(q)` Oracle, and Rerandomization / `PrimeLWE` Bridges -/
-
-/-- Framed binary encoding of one LWE sample `(a, b) : List ℕ × ℕ`: a framed list of binary
-natural residues `a` followed by a binary natural residue `b`. -/
-abbrev encLWESample : List ℕ × ℕ ↪ List Bool :=
-  encProd (encList encNat) encNat
-
-/-- Framed binary encoding of a list of LWE samples `List (List ℕ × ℕ)`. -/
-abbrev encLWESamples : List (List ℕ × ℕ) ↪ List Bool :=
-  encList encLWESample
-
-/-- Convert a typed discrete LWE sample `(a, b) : (Fin n → ZMod q) × ZMod q` to canonical least
-nonnegative residue lists `(List.ofFn (fun j => (a j).val), b.val)`. -/
-@[expose] def lweSampleToList {n q : ℕ} (p : (Fin n → ZMod q) × ZMod q) : List ℕ × ℕ :=
-  (List.ofFn fun j => (p.1 j).val, p.2.val)
+/-! ### 3. Single-Round `CVP^(q)` Oracle and `PrimeLWE` Bridge -/
 
 /-- Computable single-round `CVP^(q)` (modulo-`q` dual-coordinate recovery) oracle: collects `m`
 independent draws from `samp t` and feeds the batch to the search-LWE solver `W`. -/
 @[expose] def regevModQOracle (m : ℕ) (samp : List ℚ → ProbComp (List ℕ × ℕ))
     (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) (t : List ℚ) : ProbComp (List ℤ) :=
   OracleComp.replicate m (samp t) >>= W
-
-/-- Shift each sample `(a, b)` in `samples` to `(a, (b + ∑ j, a_j * u_j) % q)`. -/
-@[expose] def shiftLWESamples (q : ℕ) (u : List ℕ) (samples : List (List ℕ × ℕ)) :
-    List (List ℕ × ℕ) :=
-  samples.map fun p =>
-    let dot := ((List.range p.1.length).map fun j => p.1.getD j 0 * u.getD j 0).sum
-    (p.1, (p.2 + dot) % q)
-
-/-- Worst-case-to-average-case search-LWE wrapper for arbitrary modulus `q`: samples `n`
-approximately uniform residues `u` via `ProbComp.sampleModNat width q`, runs `W` on
-`shiftLWESamples q u samples`, and subtracts `u` coordinatewise from the returned vector. -/
-noncomputable def rerandomizeLWESolver (n q width : ℕ)
-    (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) (samples : List (List ℕ × ℕ)) :
-    ProbComp (List ℤ) := do
-  let u ← OracleComp.replicate n (ProbComp.sampleModNat width q)
-  let guess ← W (shiftLWESamples q u samples)
-  return (List.range n).map fun j => guess.getD j 0 - (u.getD j 0 : ℤ)
 
 /-- Adapt a word-level prime-modulus search-LWE solver (`PrimeLWE.searchGame`, reading
 `PrimeLWE.encMatrix` rows `[b | a]` and writing `PrimeLWE.encZModVec`) to the
@@ -476,114 +437,6 @@ theorem regevModQOracle_succProb_ge {n m q : ℕ} [NeZero q]
     simp [regevModQOracle]
   rw [heval]
   linarith [(abs_le.mp hdiff).1, hW _ hβ]
-
-private theorem shiftLWESamples_ofFn {n m q : ℕ} [NeZero q]
-    (u : Fin n → ZMod q) (X : Fin m → (Fin n → ZMod q) × ZMod q) :
-    shiftLWESamples q (List.ofFn fun j => (u j).val)
-        (List.ofFn fun i => lweSampleToList (X i)) =
-      List.ofFn fun i => lweSampleToList ((X i).1, (X i).2 + ∑ j : Fin n, (X i).1 j * u j) := by
-  rw [shiftLWESamples, List.map_ofFn]
-  congr 1
-  funext i
-  simp only [Function.comp_def, lweSampleToList, Prod.mk.injEq, true_and]
-  rw [List.length_ofFn, List.sum_map_range]
-  have hdot : ∑ x : Fin n,
-      (List.ofFn fun j => ((X i).1 j).val).getD x.val 0 *
-        (List.ofFn fun j => (u j).val).getD x.val 0 =
-      ∑ x : Fin n, ((X i).1 x).val * (u x).val :=
-    Finset.sum_congr rfl fun x _ => by simp
-  rw [hdot, ← ZMod.val_natCast (n := q)]
-  congr 1
-  simp
-
-private theorem map_shift_discreteLWESample {n q : ℕ} [NeZero q]
-    (s u : Fin n → ZMod q) (χ : PMF (ZMod q)) :
-    (discreteLWESample q s χ).map (fun p => (p.1, p.2 + ∑ j : Fin n, p.1 j * u j)) =
-      discreteLWESample q (s + u) χ := by
-  simp only [discreteLWESample, PMF.map_bind, PMF.map_comp, Function.comp_def]
-  refine congrArg _ (funext fun a => congrArg (PMF.map · χ) (funext fun e => Prod.ext rfl ?_))
-  simp only [Pi.add_apply, mul_add, Finset.sum_add_distrib]
-  ring
-
-private theorem exact_rerand_succProb_le {n m q : ℕ} [NeZero q]
-    (s : Fin n → ZMod q) (χ : PMF (ZMod q)) (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) :
-    ((PMF.uniformOfFintype (Fin n → ZMod q)).bind fun s' =>
-      (PMF.pi fun _ : Fin m => discreteLWESample q s' χ).bind fun X =>
-        (ProbComp.eval (W (List.ofFn fun i => lweSampleToList (X i)))).map fun raw =>
-          decide (∀ j : Fin n, (raw.getD j.val 0 : ZMod q) = s' j)) true ≤
-    ((PMF.uniformOfFintype (Fin n → ZMod q)).bind fun u =>
-      (PMF.pi fun _ : Fin m => discreteLWESample q s χ).bind fun X =>
-        ((ProbComp.eval (W (shiftLWESamples q (List.ofFn fun j => (u j).val)
-          (List.ofFn fun i => lweSampleToList (X i))))).map fun guess =>
-            List.ofFn fun j : Fin n => guess.getD j.val 0 - ((u j).val : ℤ))).toOuterMeasure
-        {raw | ∀ j : Fin n, (raw.getD j.val 0 : ZMod q) = s j} := by
-  rw [PMF.toOuterMeasure_bind_apply, ← PMF.toOuterMeasure_apply_singleton,
-    ← PMF.uniformOfFintype_bind_equiv (Equiv.addLeft s)
-      (fun s' => (PMF.pi fun _ : Fin m => discreteLWESample q s' χ).bind fun X =>
-        (ProbComp.eval (W (List.ofFn fun i => lweSampleToList (X i)))).map fun raw =>
-          decide (∀ j : Fin n, (raw.getD j.val 0 : ZMod q) = s' j)),
-    PMF.toOuterMeasure_bind_apply]
-  refine tsum_le_tsum fun u => mul_le_mul_of_nonneg_left ?_ zero_le
-  have hshift : (PMF.pi fun _ : Fin m => discreteLWESample q (s + u) χ) =
-      (PMF.pi fun _ : Fin m => discreteLWESample q s χ).map
-        (fun X i => ((X i).1, (X i).2 + ∑ j : Fin n, (X i).1 j * u j)) := by
-    simp_rw [← map_shift_discreteLWESample s u χ]
-    exact PMF.pi_map (fun _ : Fin m => discreteLWESample q s χ)
-      fun _ p => (p.1, p.2 + ∑ j : Fin n, p.1 j * u j)
-  simp only [Equiv.coe_addLeft]
-  rw [hshift, PMF.bind_map, PMF.toOuterMeasure_bind_apply, PMF.toOuterMeasure_bind_apply]
-  refine tsum_le_tsum fun X => mul_le_mul_of_nonneg_left ?_ zero_le
-  rw [shiftLWESamples_ofFn u X, Function.comp_apply, PMF.toOuterMeasure_map_apply,
-    PMF.toOuterMeasure_map_apply]
-  refine PMF.toOuterMeasure_mono _ fun guess hguess j => ?_
-  have hg : ∀ k : Fin n, (guess.getD k.val 0 : ZMod q) = s k + u k :=
-    decide_eq_true_eq.mp hguess.1
-  rw [List.getD_eq_getElem _ _ (by simp [j.isLt]), List.getElem_ofFn, Int.cast_sub,
-    Int.cast_natCast, ZMod.natCast_zmod_val, hg j, add_sub_cancel_right]
-
-/-- Concrete worst-case-to-average-case search-LWE bound for arbitrary modulus `q ≥ 1`: if `W`
-recovers a uniform secret `s' ← (Fin n → ZMod q)` from `m` independent `discreteLWESample q s' χ`
-samples with probability at least `1 - δ_lwe`, then `rerandomizeLWESolver n q width W` recovers
-every fixed secret `s` with probability at least `1 - (δ_lwe + n * q / 2 ^ width)`. -/
-theorem succProb_rerandomizeLWESolver_ge {n m q width : ℕ} [NeZero q]
-    (s : Fin n → ZMod q) (χ : PMF (ZMod q)) {δ_lwe : ℝ}
-    (W : List (List ℕ × ℕ) → ProbComp (List ℤ))
-    (hW : 1 - δ_lwe ≤
-      (((PMF.uniformOfFintype (Fin n → ZMod q)).bind fun s' =>
-        (PMF.pi fun _ : Fin m => discreteLWESample q s' χ).bind fun X =>
-          (ProbComp.eval (W (List.ofFn fun i => lweSampleToList (X i)))).map fun raw =>
-            decide (∀ j : Fin n, (raw.getD j.val 0 : ZMod q) = s' j)) true).toReal) :
-    1 - (δ_lwe + (n : ℝ) * (q : ℝ) / (2 : ℝ) ^ width) ≤
-      (((PMF.pi fun _ : Fin m => discreteLWESample q s χ).bind fun X =>
-        ProbComp.eval (rerandomizeLWESolver n q width W
-          (List.ofFn fun i => lweSampleToList (X i)))).toOuterMeasure
-        {raw | ∀ j : Fin n, (raw.getD j.val 0 : ZMod q) = s j}).toReal := by
-  let cont (u : List ℕ) : PMF (List ℤ) :=
-    (PMF.pi fun _ : Fin m => discreteLWESample q s χ).bind fun X =>
-      (ProbComp.eval (W (shiftLWESamples q u
-        (List.ofFn fun i => lweSampleToList (X i))))).map fun guess =>
-          (List.range n).map fun j => guess.getD j 0 - (u.getD j 0 : ℤ)
-  have hclose := ((closeTo_replicate_sampleModIndex n width q).bind_left cont).mono
-    (δ := ENNReal.ofReal ((n : ℝ) * (q : ℝ) / (2 : ℝ) ^ width)) (by
-      rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_mul (Nat.cast_nonneg n),
-        ENNReal.ofReal_pow two_pos.le]
-      norm_cast)
-  have hdiff := hclose.abs_toReal_sub_le (by positivity)
-    {raw | ∀ j : Fin n, (raw.getD j.val 0 : ZMod q) = s j}
-  have hlist (guess : List ℤ) (u : Fin n → ZMod q) :
-      ((List.range n).map fun j =>
-        guess.getD j 0 - ((List.ofFn fun k => (u k).val).getD j 0 : ℤ)) =
-      List.ofFn fun j : Fin n => guess.getD j.val 0 - ((u j).val : ℤ) :=
-    List.ext_getElem (by simp) fun j hj _ => by simp [show j < n by simpa using hj]
-  rw [PMF.bind_map] at hdiff
-  simp_rw [Function.comp_def, cont, hlist] at hdiff
-  have hexact := ENNReal.toReal_mono (PMF.toOuterMeasure_ne_top _ _)
-    (exact_rerand_succProb_le (m := m) s χ W)
-  simp only [rerandomizeLWESolver, ProbComp.eval_bind, ProbComp.eval_pure,
-    ← sampleModIndex_eq_sampleModNat width (NeZero.pos q)]
-  rw [PMF.bind_comm]
-  simp only [PMF.map, Function.comp_def] at hdiff hexact hW
-  linarith [(abs_le.mp hdiff).2]
 
 private theorem pi_discreteLWESample_eq_publicMatrix {n m q : ℕ} [NeZero q]
     (s : Fin n → ZMod q) (χ : PMF (ZMod q)) :
@@ -848,53 +701,6 @@ theorem isPPTOn_regevModQOracle {α : Type} {encCtx : α ↪ List Bool}
   have hrep := hsamp.replicate (hm.comp (ComputableInPolyTime.fst encCtx (encList encRat)))
   exact hrep.bind_with (hW.preprocess
     (prepare := fun p : (α × List ℚ) × List (List ℕ × ℕ) => (p.1.1, p.2)) (by realize_ppt))
-
-/-- Unconditional strict-PPT certificate for `rerandomizeLWESolver` with unary `n, width` and
-binary modulus `q`. -/
-@[program_certificate]
-theorem isPPTOn_rerandomizeLWESolver {α : Type} {encCtx : α ↪ List Bool}
-    {n q width : α → ℕ} {W : α → List (List ℕ × ℕ) → ProbComp (List ℤ)}
-    (hn : ComputableInPolyTime n encCtx encUnary)
-    (hq : ComputableInPolyTime q encCtx encNat)
-    (hwidth : ComputableInPolyTime width encCtx encUnary)
-    (hW : IsPPTOn (encProd encCtx encLWESamples) (encList encIntBin) (fun p => W p.1 p.2)) :
-    IsPPTOn (encProd encCtx encLWESamples) (encList encIntBin)
-      (fun p => rerandomizeLWESolver (n p.1) (q p.1) (width p.1) (W p.1) p.2) := by
-  let encIn := encProd encCtx encLWESamples
-  have hf := ComputableInPolyTime.fst encCtx encLWESamples
-  have hu : IsPPTOn encIn (encList encNat)
-      (fun p => OracleComp.replicate (n p.1) (ProbComp.sampleModNat (width p.1) (q p.1))) :=
-    (isPPTOn_sampleModNat (hwidth.comp hf) (hq.comp hf)).replicate (hn.comp hf)
-  have hshift : ComputableInPolyTime
-      (fun p : (α × List (List ℕ × ℕ)) × List ℕ =>
-        (p.1.1, shiftLWESamples (q p.1.1) p.2 p.1.2))
-      (encProd encIn (encList encNat)) encIn := by
-    have hq' := hq.comp (hf.comp (ComputableInPolyTime.fst encIn (encList encNat)))
-    realize_ppt [shiftLWESamples]
-  have hrun : IsPPTOn (encProd encIn (encList encNat)) (encList encIntBin)
-      (fun p => W p.1.1 (shiftLWESamples (q p.1.1) p.2 p.1.2)) :=
-    hW.preprocess hshift
-  let encOut := encProd (encProd encIn (encList encNat)) (encList encIntBin)
-  have h1 := ComputableInPolyTime.fst encOut encUnary
-  have hp1 := (ComputableInPolyTime.fst encIn (encList encNat)).comp
-    (ComputableInPolyTime.fst (encProd encIn (encList encNat)) (encList encIntBin))
-  have hn' := hn.comp (hf.comp hp1)
-  have hpost : ComputableInPolyTime
-      (fun p : ((α × List (List ℕ × ℕ)) × List ℕ) × List ℤ =>
-        (List.range (n p.1.1.1)).map fun j => p.2.getD j 0 - (p.1.2.getD j 0 : ℤ))
-      encOut (encList encIntBin) :=
-    ComputableInPolyTime.mapWithInput (ComputableInPolyTime.unary_range' hn') <|
-      ComputableInPolyTime.intBin_sub.comp <|
-        (ComputableInPolyTime.listGetDWithInput
-          ((ComputableInPolyTime.snd (encProd encIn (encList encNat)) (encList encIntBin)).comp h1)
-          (ComputableInPolyTime.snd encOut encUnary) 0).prod
-        (ComputableInPolyTime.intBin_natCast.comp <|
-          ComputableInPolyTime.listGetDWithInput
-            (((ComputableInPolyTime.snd encIn (encList encNat)).comp
-              (ComputableInPolyTime.fst (encProd encIn (encList encNat)) (encList encIntBin))).comp
-              h1)
-            (ComputableInPolyTime.snd encOut encUnary) 0)
-  exact hu.bind_with (hrun.bind_with hpost.isPPTOn)
 
 /-- Unconditional strict-PPT certificate for `wordSolverToListSolver` with binary modulus `q`. -/
 @[program_certificate]

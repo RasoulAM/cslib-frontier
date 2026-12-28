@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Foundations.Combinatorics.WeightedCut.RealCut
 public import Mathlib.Logic.Relation
 import CslibFrontier.Foundations.LinearAlgebra.Matrix.LinearProgramming
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.SignedIncidence
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -75,6 +76,7 @@ public section
 namespace Cslib.Algorithms.Lean.MaxFlow
 
 open Cslib.WeightedCut Finset Matrix
+open Cslib.ForMathlib.Matrix
 
 variable {V : Type*} [Fintype V] {K : Type*} [Field K]
 
@@ -118,21 +120,29 @@ theorem IsFeasibleRealFlow.realNetOut_eq_zero (hf : IsFeasibleRealFlow W s t f) 
 
 variable [DecidableEq V]
 
+omit [LinearOrder K] in
+private theorem signedIncidence_dotProduct (v : V) (f : V × V → K) :
+    signedIncidence K Prod.fst Prod.snd v ⬝ᵥ f = realNetOut f v := by
+  change (signedIncidence K Prod.fst Prod.snd *ᵥ f) v = _
+  rw [signedIncidence_mulVec, Fintype.sum_prod_type, Fintype.sum_prod_type, sum_comm]
+  simp [realNetOut]
+
 /-- The value of a feasible flow equals its net flow across any `s`–`t` cut `X`: the flow on
 arcs leaving `X` minus the flow on arcs entering `X`. -/
 theorem IsFeasibleRealFlow.realNetOut_eq_sub (hf : IsFeasibleRealFlow W s t f) {X : Finset V}
     (hs : s ∈ X) (ht : t ∉ X) :
     realNetOut f s =
       ∑ u ∈ X, ∑ v ∈ univ \ X, f (u, v) - ∑ u ∈ X, ∑ v ∈ univ \ X, f (v, u) := by
-  have hsplit (x : V) : realNetOut f x =
-      (∑ v ∈ univ \ X, f (x, v) - ∑ v ∈ univ \ X, f (v, x)) +
-        (∑ v ∈ X, f (x, v) - ∑ v ∈ X, f (v, x)) := by
-    rw [realNetOut, ← sum_sdiff (subset_univ X) (f := fun v => f (x, v)),
-      ← sum_sdiff (subset_univ X) (f := fun v => f (v, x))]
-    ring
   rw [← sum_eq_single_of_mem s hs (fun x hx hxs => hf.realNetOut_eq_zero hxs fun h => ht (h ▸ hx)),
-    sum_congr rfl fun x _ => hsplit x, sum_add_distrib, sum_sub_distrib, sum_sub_distrib,
-    sum_comm (s := X) (t := X) (f := fun x v => f (v, x)), sub_self, add_zero]
+    sum_congr rfl fun x _ => (signedIncidence_dotProduct x f).symm]
+  change ∑ x ∈ X, (signedIncidence K Prod.fst Prod.snd *ᵥ f) x = _
+  rw [sum_signedIncidence_mulVec, Fintype.sum_prod_type, Fintype.sum_prod_type,
+    sum_comm (f := fun u v => if v ∈ X ∧ u ∉ X then f (u, v) else 0)]
+  have hout (g : V → V → K) :
+      (∑ x, ∑ y, if x ∈ X ∧ y ∉ X then g x y else 0) = ∑ x ∈ X, ∑ y ∈ univ \ X, g x y := by
+    simp only [ite_and, sum_ite_irrel, sum_const_zero, sum_ite_mem, univ_inter, sdiff_eq_filter,
+      sum_filter]
+  exact congrArg₂ (· - ·) (hout fun x y => f (x, y)) (hout fun x y => f (y, x))
 
 variable [IsStrictOrderedRing K]
 
@@ -146,24 +156,9 @@ theorem IsFeasibleRealFlow.realNetOut_le_cutWeight (hf : IsFeasibleRealFlow W s 
 
 /-! ### Existence of a maximum flow -/
 
-/-- Signed incidence of the arc `e` at `v`: `1` if `e` enters `v`, `-1` if it leaves `v`, and `0`
-otherwise, including for loops. -/
-private def inflow (v : V) (e : V × V) : K :=
-  (if e.2 = v then 1 else 0) - (if e.1 = v then 1 else 0)
-
-omit [LinearOrder K] [IsStrictOrderedRing K] in
-private theorem inflow_dotProduct (v : V) (f : V × V → K) :
-    inflow v ⬝ᵥ f = ∑ u, f (u, v) - ∑ w, f (v, w) := by
-  simp only [dotProduct, inflow, sub_mul, ite_mul, one_mul, zero_mul, sum_sub_distrib,
-    Fintype.sum_prod_type]
-  congr 1
-  · simp
-  · rw [sum_eq_single v (fun a _ ha => by simp [ha]) (by simp)]
-    simp
-
 /-- Conservation at the vertices other than `s` and `t`, as a matrix. -/
 private def conservationMatrix (s t : V) : Matrix V (V × V) K :=
-  Matrix.of fun v e => if v = s ∨ v = t then 0 else inflow v e
+  Matrix.of fun v => if v = s ∨ v = t then 0 else signedIncidence K Prod.fst Prod.snd v
 
 /-- The constraints of `IsFeasibleRealFlow` as a system `flowMatrix s t *ᵥ f ≤ flowBound W`:
 capacities, non-negativity, and conservation as two opposite inequalities. -/
@@ -176,31 +171,16 @@ private def flowBound (W : V → V → K) : (V × V) ⊕ (V × V) ⊕ V ⊕ V �
 private theorem flowMatrix_mulVec_le_iff :
     flowMatrix s t *ᵥ f ≤ flowBound W ↔ IsFeasibleRealFlow W s t f := by
   have hC (v : V) : (conservationMatrix s t *ᵥ f) v =
-      if v = s ∨ v = t then 0 else ∑ u, f (u, v) - ∑ w, f (v, w) := by
-    simp only [conservationMatrix, mulVec, dotProduct, Matrix.of_apply]
-    split_ifs with h
-    · simp
-    · exact inflow_dotProduct v f
+      if v = s ∨ v = t then 0 else realNetOut f v := by
+    by_cases h : v = s ∨ v = t <;> simp [conservationMatrix, mulVec, h, signedIncidence_dotProduct]
   simp only [flowMatrix, flowBound, fromRows_mulVec, one_mulVec, neg_mulVec, Sum.elim_le_elim_iff]
   simp only [Pi.le_def, Pi.zero_apply, neg_nonpos, Prod.forall, hC]
-  refine ⟨fun ⟨hcap, hnn, hle, hge⟩ => ⟨hnn, hcap, fun v hs ht => sub_eq_zero.mp ?_⟩,
-    fun ⟨hnn, hcap, hcons⟩ => ?_⟩
-  · simpa [hs, ht] using le_antisymm (hle v) (hge v)
-  · have h0 (v : V) : (if v = s ∨ v = t then (0 : K) else ∑ u, f (u, v) - ∑ w, f (v, w)) = 0 := by
-      split_ifs with h
-      · rfl
-      · rw [hcons v (not_or.1 h).1 (not_or.1 h).2, sub_self]
-    exact ⟨hcap, hnn, fun v => (h0 v).le, fun v => (h0 v).ge⟩
-
-/-- The value `realNetOut f s` as a linear objective. -/
-private def valueCoeff (s : V) : V × V → K :=
-  -inflow s
-
-omit [LinearOrder K] [IsStrictOrderedRing K] in
-private theorem valueCoeff_dotProduct (s : V) (f : V × V → K) :
-    valueCoeff s ⬝ᵥ f = realNetOut f s := by
-  rw [valueCoeff, neg_dotProduct, inflow_dotProduct, realNetOut]
-  ring
+  refine ⟨fun ⟨hcap, hnn, hle, hge⟩ => ⟨hnn, hcap, fun v hs ht => (sub_eq_zero.mp ?_).symm⟩,
+    fun hf => ?_⟩
+  · simpa [hs, ht, realNetOut] using le_antisymm (hle v) (hge v)
+  · have h0 (v : V) : (if v = s ∨ v = t then (0 : K) else realNetOut f v) = 0 := by
+      exact ite_eq_left_iff.mpr fun h => hf.realNetOut_eq_zero (not_or.1 h).1 (not_or.1 h).2
+    exact ⟨hf.2.1, hf.1, fun v => (h0 v).le, fun v => (h0 v).ge⟩
 
 omit [DecidableEq V] in
 /-- For non-negative capacities a maximum flow exists. Since the capacities need not be integers,
@@ -208,23 +188,23 @@ it is obtained from linear-programming duality over `K` rather than from augment
 theorem exists_isMaxRealFlow (hW : ∀ u v, 0 ≤ W u v) (s t : V) :
     ∃ f, IsFeasibleRealFlow W s t f ∧ IsMaxRealFlow W s t (realNetOut f s) := by
   classical
+  let obj : V × V → K := signedIncidence K Prod.fst Prod.snd s
   have himage : (realNetOut · s) '' {f | IsFeasibleRealFlow W s t f} =
-      (valueCoeff s ⬝ᵥ ·) '' {x | flowMatrix s t *ᵥ x ≤ flowBound W} :=
-    congrArg₂ (· '' ·) (funext fun x => (valueCoeff_dotProduct s x).symm)
+      (obj ⬝ᵥ ·) '' {x | flowMatrix s t *ᵥ x ≤ flowBound W} :=
+    congrArg₂ (· '' ·) (funext fun x => (signedIncidence_dotProduct s x).symm)
       (Set.ext fun _ => flowMatrix_mulVec_le_iff.symm)
-  have hbdd : BddAbove ((valueCoeff s ⬝ᵥ ·) '' {x | flowMatrix s t *ᵥ x ≤ flowBound W}) := by
+  have hbdd : BddAbove ((obj ⬝ᵥ ·) '' {x | flowMatrix s t *ᵥ x ≤ flowBound W}) := by
     refine ⟨∑ w, W s w, ?_⟩
     rintro _ ⟨x, hx, rfl⟩
     obtain ⟨hnn, hcap, -⟩ := flowMatrix_mulVec_le_iff.mp hx
-    dsimp only
-    rw [valueCoeff_dotProduct, realNetOut]
+    dsimp only [obj]
+    rw [signedIncidence_dotProduct, realNetOut]
     linarith [sum_le_sum (s := univ) fun w _ => hcap s w,
       sum_nonneg (s := univ) fun u _ => hnn u s]
   obtain ⟨f, hf, hmax⟩ := exists_isGreatest_of_bddAbove (flowMatrix s t) (flowBound W)
-    (valueCoeff s) ⟨0, flowMatrix_mulVec_le_iff.mpr ⟨fun _ _ => le_rfl, hW, fun _ _ _ => by simp⟩⟩
-    hbdd
+    obj ⟨0, flowMatrix_mulVec_le_iff.mpr ⟨fun _ _ => le_rfl, hW, fun _ _ _ => by simp⟩⟩ hbdd
   exact ⟨f, flowMatrix_mulVec_le_iff.mp hf,
-    by rwa [IsMaxRealFlow, himage, ← valueCoeff_dotProduct]⟩
+    by rwa [IsMaxRealFlow, himage, ← signedIncidence_dotProduct]⟩
 
 /-! ### Max-flow min-cut -/
 

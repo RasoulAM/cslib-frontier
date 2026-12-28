@@ -621,9 +621,9 @@ register_result "stnu-entry-removal" where
     networks have the same links here. The source's algorithm and its theorems are not \
     formalized. No running-time claim."
 
-register_result "stnu-entry-removal-cubic-time" where
+register_result "stnu-entry-removal-word-ram" where
   title := "If only contingent links fix distances, a smallest equivalent dispatchable simple \
-    temporal network with uncertainty is found in cubic time on the word RAM"
+    temporal network with uncertainty is found in time O(n E + n^2 log n) on the word RAM"
   topic := "graph algorithms"
   original := true
   sources := [
@@ -651,10 +651,18 @@ register_result "stnu-entry-removal-cubic-time" where
     the source by another such agent, 2026-12-27, at commit \
     e05eadea14219aa5ea04c13463e7e6353a19656b \
     (https://github.com/cslib-community/cslib-frontier/pull/23467#issuecomment-8129315363). \
-    It did not check the proofs or run the full build."
-  scope := "A fixed word-RAM program that halts within C (n + 1)^3 instructions for n numbered \
-    time-points, for a constant C that is not given, at every word width that fits a bound \
-    quadratic in n and linear in n^2 times the largest absolute value of a bound of the network. \
+    It did not check the proofs or run the full build. Both checks were made when the program took \
+    cubic time. A later change gave the program, its time bound and the bound for the word width \
+    their present form, which a third such agent compared with the sources, 2026-12-27, at commit \
+    93bb6e23d9476e017c8dd103921e9be74259f097 \
+    (https://github.com/cslib-community/cslib-frontier/pull/23550#issuecomment-8132448967), \
+    pushed as 853bc2db65b48a58deb9dda368b0e469ef2c4bcd with two unused imports removed and one \
+    word of a docstring changed. \
+    It did not go through the proofs line by line or run the full build."
+  scope := "A fixed word-RAM program that halts within C (n E + n^2 (log n + 1) + 1) instructions \
+    for n numbered time-points and E finite requirements and waits, for a constant C that is not \
+    given, at every word width that fits a bound cubic in n and linear in n^2 times the largest \
+    absolute value of a bound of the network. \
     The bounds of the network are integers of one word each, and all times and durations are \
     integers too, also in the notions of dispatchable and equivalent; the source has real \
     numbers. The network has to be dispatchable already, with positive least durations, \
@@ -675,10 +683,12 @@ register_result "stnu-entry-removal-cubic-time" where
     k links. The source finds the longest shortest paths with stand-in edges, in up to k \
     rounds (Algorithm 2). Here they are found without such edges, one time-point after the \
     other. They are computed once, and the test of an entry uses only the first steps of the \
-    paths from its start. The source's algorithms and theorems are not formalized. The cubic \
-    bound is not the best one in the literature: for m constraints, the same authors state \
-    O(m n + n^2 k + n^2 log n) for a later algorithm (HunsbergerPosenato2025Better), which is \
-    not formalized either."
+    paths from its start. The distances that this needs come from one run of \
+    Dijkstra's algorithm with a Fibonacci heap for each time-point. The source's algorithms and \
+    theorems are not formalized. For m constraints, the same authors state \
+    O(m n + n^2 k + n^2 log n) for a later algorithm (HunsbergerPosenato2025Better), without the \
+    condition on fixed distances. With at most k n waits the bound here is of the same form. \
+    That algorithm is not formalized either."
 
 register_result "cairo-hunsberger-rizzi-upper-case-reduction" where
   title := "Three rules that generate only ordinary edges decide the dynamic controllability of \

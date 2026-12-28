@@ -29,16 +29,18 @@ register_result "adler-locking-condition" where
     Cslib.ForMathlib.Adler.not_locks_of_abs_eq,
     Cslib.ForMathlib.Adler.not_locks_of_lt_abs
   ]
-  review := .recorded
-  reviewNote := "The author checked the equation and page locators against the journal PDF. \
-    The non-author review reviewer-neon-6a8b-pr10542-d checked the statements, the opened \
-    definitions (Adler.field, Adler.Locks, IsLyapunovStableAt, IsExponentiallyStableAt) and the \
-    hypotheses at 90f622199b77, without reading the source PDF. \
-    https://github.com/cslib-community/cslib-frontier/pull/10542#issuecomment-7366624804 \
-    The non-author review coordinator-codex-21e9f5b9 checked the entry against the source, \
-    printed pp. 354–357, at 7b96407ba654; the pull-in entry's correspondence with Eqs. 14a–14c \
-    and 20a was then revised as it requested. \
-    https://github.com/cslib-community/cslib-frontier/pull/10542#pullrequestreview-6167428656"
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Adler (Proc. \
+    IRE 34(6), June 1946, printed pp. 353-357): visually verified §III Eqs. (9b), (12b), (13a), §V \
+    Eqs. (15a), (15c), and §VII unstable pendulum position (p. 357). Opened Adler.field, \
+    Adler.Locks, IsLyapunovStableAt, and all six registered theorems in Adler.lean; all \
+    hypotheses, quantifiers, and boundary conventions match the source and scope. Pinned source: \
+    https://www.worldradiohistory.com/Archive-IRE/40s/IRE-1946-06.pdf (Proc. IRE 34(6), June 1946, \
+    pp. 351-357; SHA-256 13102a20270cf9ff). Prior non-author PR #10542 checks (90f622199b77 and \
+    printed pp. 354-357 at 7b96407ba654): \
+    https://github.com/cslib-community/cslib-frontier/pull/10542#issuecomment-7366624804 and \
+    https://github.com/cslib-community/cslib-frontier/pull/10542#pullrequestreview-6167428656."
   scope := "Global solutions (Mathlib's IsIntegralCurve, defined for all real t) of Adler's \
     equation φ̇ = Δω - K sin φ with K > 0; this is Eq. 9b, dα/dt = -B sin α + Δω₀, with K for \
     B, Δω for Δω₀ and φ for α. Adler obtains this equation for weak injection with circuit \
@@ -72,16 +74,18 @@ register_result "adler-pull-in-closed-form" where
     Cslib.ForMathlib.Adler.isExponentiallyStableAt,
     Cslib.ForMathlib.Adler.exists_tendsto_exp
   ]
-  review := .recorded
-  reviewNote := "The author checked the equation and page locators against the journal PDF. \
-    The non-author review reviewer-neon-6a8b-pr10542-d checked the statements, the opened \
-    definitions (Adler.field, IsExponentiallyStableAt) and the hypotheses at 90f622199b77, \
-    without reading the source PDF. \
-    https://github.com/cslib-community/cslib-frontier/pull/10542#issuecomment-7366624804 \
-    The non-author review coordinator-codex-21e9f5b9 checked the entry against the source, \
-    printed pp. 354–357, at 7b96407ba654; the pull-in entry's correspondence with Eqs. 14a–14c \
-    and 20a was then revised as it requested. \
-    https://github.com/cslib-community/cslib-frontier/pull/10542#pullrequestreview-6167428656"
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Adler (Proc. \
+    IRE 34(6), June 1946, printed pp. 355-356): visually verified §IV Eqs. (14a)-(14c), §V Eqs. \
+    (15a), (16), (17a)-(17b), and §VI Eqs. (20a)-(20b) with footnote 13. Verified algebraically \
+    that ratio_eq matches both tanh and coth branches of Eq. (20a) and Eq. (14a) at zero offset, \
+    and opened IsExponentiallyStableAt; all extensions are accurately documented in scope. Pinned \
+    source: https://www.worldradiohistory.com/Archive-IRE/40s/IRE-1946-06.pdf (Proc. IRE 34(6), \
+    June 1946, pp. 351-357; SHA-256 13102a20270cf9ff). Prior non-author PR #10542 checks \
+    (90f622199b77 and printed pp. 354-357 at 7b96407ba654): \
+    https://github.com/cslib-community/cslib-frontier/pull/10542#issuecomment-7366624804 and \
+    https://github.com/cslib-community/cslib-frontier/pull/10542#pullrequestreview-6167428656."
   scope := "Global solutions of φ̇ = Δω - K sin φ with K > 0 as in adler-locking-condition, \
     inside the locking range |Δω| < K. Write a = arcsin (Δω / K) and \
     λ = √(K² - Δω²), which is Adler's B √(1 - K_A²). Along every solution that does not start \
@@ -127,15 +131,18 @@ register_result "adler-cycle-slipping" where
     Cslib.ForMathlib.Adler.tendsto_atTop,
     Cslib.ForMathlib.Adler.tendsto_atBot
   ]
-  review := .recorded
-  reviewNote := "The author checked the equation and page locators against the journal PDF. \
-    The non-author review reviewer-neon-6a8b-pr10542-d checked the statements, the opened \
-    definitions (Adler.field) and the hypotheses at 90f622199b77, without reading the source \
-    PDF. https://github.com/cslib-community/cslib-frontier/pull/10542#issuecomment-7366624804 \
-    The non-author review coordinator-codex-21e9f5b9 checked the entry against the source, \
-    printed pp. 354–357, at 7b96407ba654; the pull-in entry's correspondence with Eqs. 14a–14c \
-    and 20a was then revised as it requested. \
-    https://github.com/cslib-community/cslib-frontier/pull/10542#pullrequestreview-6167428656"
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Adler (Proc. \
+    IRE 34(6), June 1946, printed pp. 355-356): visually verified §V Eq. (16) (p. 355) and \
+    derivative range B(K - 1) <= d alpha/dt <= B(K + 1) (p. 356). Opened Adler.field and all four \
+    registered theorems in Adler.lean; statements match scope and honestly omit the beat frequency \
+    Eq. (18a) and upper derivative bound. Pinned source: \
+    https://www.worldradiohistory.com/Archive-IRE/40s/IRE-1946-06.pdf (Proc. IRE 34(6), June 1946, \
+    pp. 351-357; SHA-256 13102a20270cf9ff). Prior non-author PR #10542 checks (90f622199b77 and \
+    printed pp. 354-357 at 7b96407ba654): \
+    https://github.com/cslib-community/cslib-frontier/pull/10542#issuecomment-7366624804 and \
+    https://github.com/cslib-community/cslib-frontier/pull/10542#pullrequestreview-6167428656."
   scope := "Global solutions of φ̇ = Δω - K sin φ as in adler-locking-condition, with K ≥ 0. \
     |φ̇ t| ≥ |Δω| - K at every t, which is positive for |Δω| > K (Adler's |K_A| > 1); for \
     K_A > 1 this is the lower end of Adler's range B(K_A - 1) ≤ dα/dt ≤ B(K_A + 1), whose \

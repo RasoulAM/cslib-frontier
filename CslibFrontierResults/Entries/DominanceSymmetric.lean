@@ -28,6 +28,15 @@ register_result "nash-symmetric-existence" where
   theorems := [
     Cslib.GameTheory.CostGame.IsSymmetric.exists_isSymmetricMixedNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Papadimitriou, \
+    Algorithmic Game Theory (Cambridge, 2007), Ch. 2, Example 2.2 (pp. 30-31) and Section 2.3.1 \
+    (p. 34). Matches player-symmetric n-player symmetric mixed Nash equilibrium existence cleanly \
+    under the library's cost-minimization convention, with scope explicitly distinguishing Nash \
+    (1951) Theorem 2. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite n-player cost-minimization games with interchangeable players on a common \
     nonempty finite action type A whose costs satisfy G.cost i (s ∘ π) = G.cost (π i) s for \
     every player permutation π admit a mixed strategy x : A → ℝ whose constant profile \
@@ -52,6 +61,13 @@ register_result "small-support-approx-nash" where
     Cslib.GameTheory.BimatrixGame.exists_uniformMultiset_isApproxNash,
     Cslib.GameTheory.BimatrixGame.exists_uniformMultiset_isApproxNash_of_nonneg
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Vazirani (2007) Exercise 1.6, p. 27: verified uniform-multiset small-support existence and [0, \
+    K] scaling in Strategic/ApproxNash.lean. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Game-theoretic small-support existence with an explicit sample size (no machine \
     running-time claim). For any finite nonempty rectangular bimatrix game G : BimatrixGame M N \
     with payoffs in [0, 1] and any ε > 0, proves that for every integer \
@@ -94,13 +110,21 @@ register_result "dominant-strategy-equilibrium" where
     equilibria are unique"
   topic := "game theory"
   sources := [
-    { paper := TardosVazirani2007, theorem := unverified,
+    { paper := TardosVazirani2007, theorem := "Dominant strategy solution is a Nash equilibrium; \
+        strictly dominating solution is unique (prose)",
       locator := "Sections 1.3.1–1.3.3, pp. 10–12" }
   ]
   theorems := [
     Cslib.GameTheory.CostGame.IsDominantEquilibrium.isPureNash,
     Cslib.GameTheory.CostGame.IsStrictlyDominantEquilibrium.eq_of_isPureNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos & \
+    Vazirani (2007) Sections 1.3.1-1.3.3, pp. 10-12: verified IsDominantEquilibrium.isPureNash and \
+    IsStrictlyDominantEquilibrium.eq_of_isPureNash against p. 12 prose statement. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Strategic cost-minimization games: Tardos and Vazirani (2007), Sections 1.3.1–1.3.3, \
     pp. 10–12 define dominant-strategy solutions and pure Nash equilibria and state that every \
     dominant-strategy equilibrium is a pure Nash equilibrium (IsDominantEquilibrium.isPureNash) \
@@ -129,6 +153,13 @@ register_result "swap-regret-dominated-decay" where
     Cslib.GameTheory.CostGame.timeAverage_weight_isEpsStrictlyDominatedMixed_set_le,
     Cslib.GameTheory.CostGame.timeAverage_weight_isEpsStrictlyDominatedMixed_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Blum-Mansour \
+    (NRTV 2007, Chapter 4, Section 4.4.4, Theorem 4.13, pp. 91-92): all 6 points match all three \
+    registered dominated-strategy decay theorems. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Cost-minimization games over a horizon T > 0: if player i (with finite strategy set \
     S i) has swap regret at most R against any sequence of finitely supported joint profile \
     distributions σ t — and in particular on a finite game when every player plays mixed \
@@ -141,10 +172,9 @@ register_result "correlated-equilibrium-convexity" where
   title := "Convexity of correlated equilibria and convex combinations of Nash equilibria"
   topic := "game theory"
   sources := [
-    { paper := TardosVazirani2007, theorem := unverified,
-      locator := "Section 1.3.6, pp. 14–15" },
-    { paper := Papadimitriou2007, theorem := unverified,
-      locator := "Section 2.7, pp. 45–47" }
+    { paper := Papadimitriou2007,
+      theorem := "Linear (CE) polytope and Nash inclusion (prose)",
+      locator := "Section 2.7, pp. 46-47" }
   ]
   theorems := [
     Cslib.GameTheory.CostGame.IsCorrelatedEquilibrium.convexCombPair,
@@ -152,9 +182,22 @@ register_result "correlated-equilibrium-convexity" where
     Cslib.GameTheory.CostGame.isCorrelatedEquilibrium_iConvexComb_mixedNash,
     Cslib.GameTheory.CostGame.convex_correlatedEquilibriumPolytope
   ]
-  scope := "Strategic cost-minimization games: {σ | G.IsCorrelatedEquilibrium σ} is convex in \
-    Convexity.StdSimplex ℝ (∀ i, S i) (and Convex ℝ in probability-vector coordinates on finite \
-    games), so binary and arbitrary finitely supported convex combinations of correlated \
-    equilibria — and of mixed Nash product distributions — are correlated equilibria."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Papadimitriou \
+    (NRTV 2007, Ch. 2, Section 2.7, pp. 46-47): all four convexity and mixed-Nash convex \
+    combination theorems faithfully match the linear (CE) polytope and Nash inclusion under the \
+    library's cost-minimization dual. Moved TardosVazirani2007 (Ch. 1, Section 1.3.6, pp. 14-15, \
+    which defines correlated equilibrium and Example 1.10 without stating general convexity, \
+    deferring to Section 2.7) out of sources into scope as background credit. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
+  scope := "Strategic cost-minimization games (sign dual of utility maximization in Papadimitriou \
+    2007, Section 2.7, pp. 46-47; see TardosVazirani2007 Section 1.3.6, pp. 14-15 for the \
+    correlated equilibrium definition and Example 1.10 background): \
+    {σ | G.IsCorrelatedEquilibrium σ} is convex in Convexity.StdSimplex ℝ (∀ i, S i) (and \
+    Convex ℝ in probability-vector coordinates on finite games), so binary and arbitrary finitely \
+    supported convex combinations of correlated equilibria (and of mixed Nash product \
+    distributions) are correlated equilibria."
 
 end CslibFrontierResults.Entries.DominanceSymmetric

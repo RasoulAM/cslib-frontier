@@ -937,7 +937,7 @@ theorem requestBlindness_advantage_eq_zero {q : ℕ} [Fact q.Prime] {G : Type} [
 single-request issuance blindness; full malicious-issuer RFC 9578 VOPRF unlinkability is tracked in
 `#18278`): validates `tokenInput`, rejects `H1 ti = 0`, and blinds `F.encode d (H1 ti)` with a
 fair-coin nonzero exponent drawn via `F.sampleNonzeroExp n d`. -/
-@[expose] noncomputable def wordCreateTokenRequest (F : PrimeOrderGroupFamily) (n : ℕ)
+@[expose] noncomputable def wordCreateTokenRequest (F : DecodablePrimeOrderGroupFamily) (n : ℕ)
     (d : F.Desc) (H1 : List Byte → F.Carrier d) (tokenKeyId : List Byte)
     (p : TokenMintParams) : ProbComp (Option WordTokenRequest) :=
   match tokenInput ⟨tokenTypeVOPRF, p.nonce, p.challengeDigest, tokenKeyId⟩ with
@@ -946,7 +946,7 @@ fair-coin nonzero exponent drawn via `F.sampleNonzeroExp n d`. -/
       if H1 ti = 0 then
         pure none
       else
-        (fun st => some ⟨tokenTypeVOPRF, truncatedKeyId tokenKeyId, st.requestWord⟩) <$>
+        (Option.map fun st => ⟨tokenTypeVOPRF, truncatedKeyId tokenKeyId, st.requestWord⟩) <$>
           oprfBlind1Word F n d (F.encode d (H1 ti))
 
 /-- Fair-coin word-level single-request issuance blindness game: formalizes only the blinded
@@ -954,7 +954,7 @@ request distribution (without modeling issuer responses, VOPRF DLEQ verification
 `Token` observation) rather than full malicious-issuer issuance-to-redemption RFC 9578 VOPRF
 unlinkability (tracked in `#18278`). Generates a word-level blinded request via
 `wordCreateTokenRequest` and feeds it to any adversarial issuer. -/
-@[expose] noncomputable def wordRequestBlindnessGame (F : PrimeOrderGroupFamily) (n : ℕ)
+@[expose] noncomputable def wordRequestBlindnessGame (F : DecodablePrimeOrderGroupFamily) (n : ℕ)
     (d : F.Desc) (H1 : List Byte → F.Carrier d) (tokenKeyId : List Byte)
     (p : TokenMintParams) (issuer : Option WordTokenRequest → Game) : Game :=
   (ProbComp.eval (wordCreateTokenRequest F n d H1 tokenKeyId p)).bind issuer
@@ -966,7 +966,7 @@ malicious-issuer issuance-to-redemption RFC 9578 VOPRF unlinkability (tracked in
 any two valid `(nonce, challengeDigest)` pairs `p₀, p₁` sharing `tokenKeyId` with `H1 ti₀ ≠ 0` and
 `H1 ti₁ ≠ 0`, every (even unbounded) adversarial issuer has distinguishing advantage at most
 `2 / 2 ^ n`. Reduces directly to `Cslib.Crypto.Protocols.OPRF.oprf1_receiver_blindness`. -/
-theorem wordRequestBlindness_advantage_le (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
+theorem wordRequestBlindness_advantage_le (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
     (H1 : List Byte → F.Carrier d) (tokenKeyId : List Byte)
     (p₀ p₁ : TokenMintParams) {ti₀ ti₁ : List Byte}
     (hti₀ : tokenInput ⟨tokenTypeVOPRF, p₀.nonce, p₀.challengeDigest, tokenKeyId⟩ = some ti₀)
@@ -981,10 +981,12 @@ theorem wordRequestBlindness_advantage_le (F : PrimeOrderGroupFamily) (n : ℕ) 
       (hH : H1 ti ≠ 0) :
       wordRequestBlindnessGame F n d H1 tokenKeyId p issuer =
         ((ProbComp.eval (oprfBlind1Word F n d (F.encode d (H1 ti)))).map
-          OPRF1BlindState.requestWord).bind fun w =>
-          issuer (some ⟨tokenTypeVOPRF, truncatedKeyId tokenKeyId, w⟩) := by
+          (Option.map OPRF1BlindState.requestWord)).bind fun wOpt =>
+          issuer (wOpt.map fun w => ⟨tokenTypeVOPRF, truncatedKeyId tokenKeyId, w⟩) := by
     simp only [wordRequestBlindnessGame, wordCreateTokenRequest, hti, hH, ↓reduceIte,
       ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+    refine congrArg (PMF.bind _) (funext fun opt => ?_)
+    cases opt <;> rfl
   rw [hlaw p₀ hti₀ hH₀, hlaw p₁ hti₁ hH₁]
   exact Game.advantage_bind_le_of_closeTo (oprf1_receiver_blindness F n d hH₀ hH₁) _
 
@@ -994,7 +996,7 @@ verification, or redeemed `Token` observation) rather than full malicious-issuer
 issuance-to-redemption RFC 9578 VOPRF unlinkability (tracked in `#18278`). Allowing `d`, `H1`,
 `tokenKeyId`, `p₀`, `p₁`, and `issuer` all to depend on the security parameter `n`, the fair-coin
 issuer distinguishing advantage is negligible in `n`. -/
-theorem wordRequestBlindness_negligible (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
+theorem wordRequestBlindness_negligible (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (H1 : ∀ n, List Byte → F.Carrier (d n)) (tokenKeyId : ℕ → List Byte)
     (p₀ p₁ : ℕ → TokenMintParams) {ti₀ ti₁ : ℕ → List Byte}
     (hti₀ : ∀ n, tokenInput ⟨tokenTypeVOPRF, (p₀ n).nonce, (p₀ n).challengeDigest,

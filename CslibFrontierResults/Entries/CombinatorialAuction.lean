@@ -25,6 +25,14 @@ register_result "blumrosen-nisan-first-welfare-theorem" where
     Cslib.GameTheory.CombinatorialAuction.IsWalrasianEquilibrium.welfare_le,
     Cslib.GameTheory.CombinatorialAuction.IsWalrasianEquilibrium.lprObjective_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Blumrosen-Nisan (NRTV 2007, Chapter 11, Section 11.3.2, Theorem 11.13, pp. 277-278; LPR \
+    (11.3)-(11.6) p. 276; Definition 11.12 p. 277): all 6 points match \
+    IsWalrasianEquilibrium.welfare_le and IsWalrasianEquilibrium.lprObjective_le. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite bidder and item types [Fintype N] [Fintype M] with real valuations \
     v : N → Finset M → ℝ (no monotonicity assumption required). The integral form welfare_le \
     holds for arbitrary real valuations without normalization. The fractional form \
@@ -45,6 +53,14 @@ register_result "blumrosen-nisan-second-welfare-theorem" where
     Cslib.GameTheory.CombinatorialAuction.exists_isWalrasianEquilibrium_of_lprObjective_le,
     Cslib.GameTheory.CombinatorialAuction.exists_isWalrasianEquilibrium_of_isIntegral
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Blumrosen-Nisan (NRTV 2007, Chapter 11, Section 11.3.2, Theorem 11.15, pp. 278-279; DLPR \
+    (11.7)-(11.9) p. 276): all 6 points match exists_isWalrasianEquilibrium_of_lprObjective_le and \
+    exists_isWalrasianEquilibrium_of_isIntegral. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite bidder and item types [Fintype N] [Fintype M] with real valuations \
     v : N → Finset M → ℝ (no monotonicity assumption required), proved via strong linear \
     programming duality (Matrix.exists_isGreatest_isLeast_dotProduct_of_nonneg). The allocation \
@@ -65,6 +81,13 @@ register_result "blumrosen-nisan-walrasian-iff-integral-lpr" where
   theorems := [
     Cslib.GameTheory.CombinatorialAuction.exists_isWalrasianEquilibrium_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Blumrosen-Nisan (NRTV 2007, Chapter 11, Section 11.3.2, Corollary 11.16, p. 279): all 6 points \
+    match exists_isWalrasianEquilibrium_iff. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite bidder and item types [Fintype N] [Fintype M] with real valuations \
     v : N → Finset M → ℝ satisfying ∀ i, 0 ≤ v i ∅ (strictly weaker than the normalization \
     v i ∅ = 0 of Definition 11.1, p. 268; monotonicity is not required). States that a \

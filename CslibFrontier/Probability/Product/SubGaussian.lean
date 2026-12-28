@@ -40,9 +40,10 @@ bounds under the independent finite product `Cslib.Probability.PMF.pi` (read thr
   Markov kernels and conditional expectations, and
   `CslibFrontier.Foundations.Probability.AzumaPi` assumes bounded increments; here the finite
   product makes the proof a finite sum.
-* Single-coordinate Chernoff tails (`toOuterMeasure_abs_ge_toReal_le`), entrywise `ℓ_∞` union
-  bounds (`toOuterMeasure_pi_exists_gt_le`, `toOuterMeasure_map_pi_le_of_subgaussian`), and
-  sub-Gaussianity of a fair `±1` coin (`hasSubgaussianMGF_fairBoolCoin`).
+* Single-coordinate Chernoff tails (`toOuterMeasure_abs_ge_toReal_le`,
+  `toOuterMeasure_map_abs_gt_le_of_subgaussian`), entrywise `ℓ_∞` union bounds
+  (`toOuterMeasure_pi_exists_gt_le`, `toOuterMeasure_map_pi_le_of_subgaussian`), and sub-Gaussianity
+  of a fair `±1` coin (`hasSubgaussianMGF_fairBoolCoin`).
 
 ## Main results
 
@@ -50,6 +51,8 @@ bounds under the independent finite product `Cslib.Probability.PMF.pi` (read thr
 * `Cslib.Probability.PMF.hasSubgaussianMGF_pi_snoc`: adaptive additivity along `Fin.snoc`.
 * `Cslib.Probability.PMF.toOuterMeasure_abs_ge_toReal_le`: single-coordinate Chernoff tail for
   real-valued sub-Gaussian laws.
+* `Cslib.Probability.PMF.toOuterMeasure_map_abs_gt_le_of_subgaussian`: single-coordinate integer
+  tail bound for pushforwards of sub-Gaussian laws.
 * `Cslib.Probability.PMF.toOuterMeasure_pi_exists_gt_le`: generic coordinatewise `ℓ_∞` union bound
   under `PMF.pi`.
 * `Cslib.Probability.PMF.toOuterMeasure_map_pi_le_of_subgaussian`: entrywise `ℓ_∞` union bound for
@@ -133,6 +136,27 @@ theorem toOuterMeasure_abs_ge_toReal_le {Ω : Type*} [MeasurableSpace Ω]
     (ν.toOuterMeasure {x | t ≤ |X x|}).toReal ≤ 2 * Real.exp (-t ^ 2 / (2 * (c : ℝ))) := by
   have h' := h.measure_abs_ge_le ht
   rwa [measureReal_toMeasure_eq_toOuterMeasure] at h'
+
+/-- Single-coordinate integer tail bound for a pushforward of a sub-Gaussian law:
+`Pr[|val y| > B] ≤ 2 * exp (-(B + 1)² / (2 * σ²))`. At `σ = 0`, Lean's division yields
+`-(B + 1)² / 0 = 0`, giving the trivial bound `2`. -/
+theorem toOuterMeasure_map_abs_gt_le_of_subgaussian {Ω : Type*} [MeasurableSpace Ω]
+    [MeasurableSingletonClass Ω] (μ : PMF Ω) (val : Ω → ℤ) (σ : ℝ≥0) (B : ℕ)
+    (hsub : HasSubgaussianMGF (fun y => (val y : ℝ)) (σ ^ 2) μ.toMeasure) :
+    (μ.map val).toOuterMeasure {e | ¬ |e| ≤ (B : ℤ)} ≤
+      Real.toNNReal (2 * Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ : ℝ) ^ 2))) := by
+  rw [← ENNReal.ofReal_toReal (toOuterMeasure_ne_top _ _), PMF.toOuterMeasure_map_apply]
+  have htail := toOuterMeasure_abs_ge_toReal_le μ (fun y => (val y : ℝ)) (σ ^ 2)
+    (Nat.cast_nonneg (B + 1)) hsub
+  have hinc : val ⁻¹' {e : ℤ | ¬ |e| ≤ (B : ℤ)} ⊆
+      {y | ((B + 1 : ℕ) : ℝ) ≤ |(val y : ℝ)|} := fun y hy => by
+    have : (B + 1 : ℤ) ≤ |val y| := by
+      simp only [Set.mem_preimage, Set.mem_ofPred_eq, not_le] at hy
+      omega
+    exact_mod_cast this
+  exact (ENNReal.ofReal_le_ofReal ((ENNReal.toReal_mono (toOuterMeasure_ne_top μ _)
+    (MeasureTheory.OuterMeasure.mono _ hinc)).trans htail)).trans_eq
+    (by simp only [Real.toNNReal, ENNReal.ofReal, NNReal.coe_pow])
 
 /-- Generic coordinatewise `ℓ_∞` union bound for a pushforward of `PMF.pi μ`: derives from
 `toOuterMeasure_pi_exists_le` on the event `{x | B + 1 ≤ |val x|}` when every coordinate tail has

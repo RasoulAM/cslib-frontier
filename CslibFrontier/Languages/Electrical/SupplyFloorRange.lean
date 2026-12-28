@@ -246,8 +246,8 @@ theorem holdsUpWithin_of_check {jumps : Bool} (h : cert.check c rs p q L U jumps
   refine H τ (fun k t => ClampCert.clampInput c₁ p q (u k t) (w k t))
     (fun k t => Fin.append (φ k t) (i k t)) hτ
     ⟨_, Fin.append φ₁ i₁, hport hu₁ hw₁, Netlist.IsTrajectoryOn.isSolutionOn hc₁' h₁,
-      ClampCert.stored_eq_iff.1 h₀⟩ (fun k => (hφ k).isSolutionOn hc₁')
-    (fun k => ClampCert.stored_eq_iff.1 (hs k))
+      Netlist.stored_eq_iff.1 h₀⟩ (fun k => (hφ k).isSolutionOn hc₁')
+    (fun k => Netlist.stored_eq_iff.1 (hs k))
     (fun k t ht hf => hport (hu k t ht) (SupplyFloorCert.mem_Icc_of_admits hL (hw k t ht)
       (hf.trans_eq (hvolt _ _))))
     k (fun hj l hl => ⟨(hjump hj l hl).1.congr fun t _ => hvolt _ _, hport

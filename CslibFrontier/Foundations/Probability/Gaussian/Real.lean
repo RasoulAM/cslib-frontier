@@ -52,6 +52,12 @@ public section
 open MeasureTheory Real Set
 open scoped NNReal ENNReal
 
+open ProbabilityTheory in
+/-- The standard Gaussian density is even. -/
+theorem Cslib.ForMathlib.ProbabilityTheory.gaussianPDFReal_neg (t : ℝ) :
+    gaussianPDFReal 0 1 (-t) = gaussianPDFReal 0 1 t := by
+  simp only [gaussianPDFReal_def, sub_zero, neg_sq]
+
 namespace ProbabilityTheory
 
 /-- The Gaussian density is continuous. -/

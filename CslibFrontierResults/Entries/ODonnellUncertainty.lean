@@ -26,6 +26,11 @@ register_result "odonnell-hausdorff-young-special-cases" where
     Cslib.BitString.abs_fourierCoeff_le_expect_abs,
     Cslib.BitString.abs_le_sum_abs_fourierCoeff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §3.6, printed p. 86, Exercise 3.9): verified both \
+    endpoint Hausdorff-Young inequalities |f_hat(S)| <= E|f| and |f(x)| <= sum_S |f_hat(S)|."
   scope := "Every real function f on the cube (ι → Bool) over a finite coordinate type: \
     |fourierCoeff f S| ≤ 𝔼 x, |f x| for every S (the book's ‖f̂‖∞ ≤ ‖f‖₁, stated per \
     coefficient) and |f x| ≤ ∑ S, |fourierCoeff f S| for every x (‖f‖∞ ≤ ‖f̂‖₁, stated per \
@@ -47,6 +52,12 @@ register_result "odonnell-uncertainty-principle" where
     Fintype.sq_expect_le_dens_mul_expect_sq,
     Cslib.BitString.card_mul_card_fourierCoeff_ne_zero_eq_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §3.6 printed = PDF pp. 86-87 Exercise 3.15 and §3.2 p. \
+    72 Definition 3.9). Verified all 3 theorems and 2 corollaries across \
+    UncertaintyPrinciple.lean, Expect.lean, and AffineSupport.lean; all 6 points match."
   scope := "Every real function f ≠ 0 on the cube (ι → Bool) over a finite coordinate type: \
     1 ≤ (dens {x | f x ≠ 0} : ℝ) * #{S | fourierCoeff f S ≠ 0}, the book's \
     sparsity(f) · sparsity(f̂) ≥ 1 with the fractional sparsity Pr_x[f(x) ≠ 0] of f and the \
@@ -67,6 +78,13 @@ register_result "odonnell-affine-indicator-gap" where
     Cslib.BitString.exists_affine_plane_of_not_affine,
     Cslib.BitString.three_halves_le_sum_abs_fourierCoeff_of_not_affine
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    arXiv:2105.10386v1 Section 3.6 Exercise 3.13 printed p. 86 (SHA-256 624b33577351086b): all 6 \
+    criteria pass. All three theorems in AffineSupport.lean faithfully formalize parts (a)-(c) and \
+    document the genuine nonempty-set correction via \
+    empty_not_coset_and_sum_abs_fourierCoeff_eq_zero."
   scope := "A non-affine set misses exactly one point of some four-point affine plane. \
     Subtracting half the point density from the plane density gives a test with all \
     Fourier magnitudes 1/2 and inner product 3/4 with the indicator. The indicator’s spectral \

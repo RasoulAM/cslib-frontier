@@ -62,9 +62,10 @@ signature-free synchronous authenticated-round and round-`0` PKI channel
 * **Pull-based static-corruption model and remaining composition.** Results hold in this library's
   pull-based, static-corruption, adversary-scheduled synchronous model (not interactive Turing
   machine UC [Canetti2020]). Corrupted parties may register arbitrary (including rogue) keys in
-  round `0`; `fSyncNet` provides no signatures or unforgeability. Composing `syncSigProtocol`
-  underneath `DolevStrong.dsWordProtocol` (and adding ideal-side `ExecCap` hardening) is left to
-  follow-up work under `#1212`.
+  round `0`; `fSyncNet` provides no signatures or unforgeability. Closeness for
+  `syncSigProtocol` underneath Dolev–Strong broadcast is proved in
+  `CslibFrontier/Crypto/Protocols/UC/Constructions/DolevStrong/OfEUFCMA.lean`; the corresponding
+  `Computational.EmulatesOn` theorem is left to follow-up work under `#1212`.
 
 ## Main definitions
 

@@ -67,34 +67,15 @@ private theorem realizes_pair (f : BooleanFunction 2) :
   let a := f ![false, false]
   let b := f ![false, true]
   let c := f ![true, false]
-  let d := f ![true, true]
-  let q := a ^^ b ^^ c ^^ d
-  have ha : IsAffine f ↔ q = false := by
-    refine ⟨fun h => ?_, isAffine_of_fin2_xor⟩
-    have hsum : ![false, false] + ![false, true] + ![true, false] = ![true, true] :=
-      funext (Fin.forall_fin_two.mpr ⟨rfl, rfl⟩)
-    have he := h ![false, false] ![false, true] ![true, false]
-    rw [hsum, Bool.add_eq_xor, Bool.add_eq_xor] at he
-    exact (congrArg (fun z => a ^^ b ^^ c ^^ z) he).trans (Bool.xor_self _)
-  have product : Realizes (n := 2) (fun x => q && (x 0 && x 1))
-      (if IsAffine f then 0 else 1) := by
-    simp only [ha]
+  let q := a ^^ b ^^ c ^^ f ![true, true]
+  have product : Realizes (n := 2) (fun x => q && (x 0 && x 1)) q.toNat := by
     cases q
     · exact realizes_const false
     · simpa using (show Realizes (n := 2) (fun x => x 0 && x 1) 1 from
         ⟨Circuit.oneGate (σ := Zhegalkin.signature) .and id, fun _ => rfl, rfl⟩)
-  have he : f = fun x =>
-      a ^^ ((a ^^ c) && x 0) ^^ ((a ^^ b) && x 1) ^^ (q && (x 0 && x 1)) := by
-    have table : ∀ a b c d u v : Bool,
-        (if u then (if v then d else c) else (if v then b else a)) =
-          (a ^^ ((a ^^ c) && u) ^^ ((a ^^ b) && v) ^^ ((a ^^ b ^^ c ^^ d) && (u && v))) :=
-      by decide
-    funext x
-    refine Eq.trans ?_ (table a b c d (x 0) (x 1))
-    conv_lhs =>
-      rw [show x = ![x 0, x 1] from funext (Fin.forall_fin_two.mpr ⟨rfl, rfl⟩)]
-    cases x 0 <;> cases x 1 <;> rfl
-  conv_lhs => rw [he]
+  change Realizes f (nonlinearCost (fullInterpretation (k := 2)) (.fn f))
+  rw [nonlinearCost_fullBinary]
+  conv_lhs => rw [eq_fin2_anf f]
   simpa only [Nat.zero_add] using (((realizes_const a).xor
     (realizes_linear 0 (a ^^ c))).xor (realizes_linear 1 (a ^^ b))).xor product
 

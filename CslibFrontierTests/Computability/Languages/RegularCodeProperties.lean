@@ -10,6 +10,7 @@ module
 import CslibFrontier.Init
 import CslibFrontier.Computability.Languages.Code.DependenceDecision
 import CslibFrontier.Computability.Languages.Code.RegularCircular
+import CslibFrontier.Computability.Languages.Code.RegularDecipheringDelay
 import CslibFrontier.Computability.Languages.Code.RegularFinite
 import CslibFrontier.Computability.Languages.Code.RegularIntercode
 import CslibFrontier.Computability.Languages.Code.RegularSemaphore
@@ -19,6 +20,7 @@ import CslibFrontier.Computability.Languages.Code.MultitapeDecidability
 meta import CslibFrontier.Computability.Languages.Code.DependenceDecision
 meta import CslibFrontier.Computability.Languages.Code.MultitapeDecidability
 meta import CslibFrontier.Computability.Languages.Code.RegularCircular
+meta import CslibFrontier.Computability.Languages.Code.RegularDecipheringDelay
 meta import CslibFrontier.Computability.Languages.Code.RegularFinite
 meta import CslibFrontier.Computability.Languages.Code.RegularIntercode
 meta import CslibFrontier.Computability.Languages.Code.RegularOutfix
@@ -73,6 +75,11 @@ The circular-code procedure (`RegularCircular`) accepts `0*1`, `{1}` and `{01}`,
 `{01, 10}` (`0 · 10 = 01 · 0`) and `(01)⁺` (`01 · 0101 = 0101 · 01`). The uniformly synchronous
 code procedure for finite languages accepts `{01}` and rejects `{01, 10}`; finiteness comes from
 outfix-freeness (`coe_shortAccepts_of_isOutfixFree`).
+
+The bounded deciphering delay procedure (`decidableRightDecodableAccepts`, in
+`RegularDecipheringDelay`) accepts `0*1`, `10*` and `{0, 01}`, and rejects `{0, 01, 11}` (a code
+without finite delay: `0 (11)ⁿ` is a prefix of `01 (11)ⁿ`) and `{0, 01, 10}` (not a code). At
+the boundaries it accepts the empty language and rejects `{ε, 1}` and `0*` (empty word).
 -/
 
 set_option linter.privateModule false
@@ -572,5 +579,29 @@ instance (i : Fin 2) : DecidablePred (· ∈ (![zeroPlus, zeroStarOne] i).accept
   (coe_shortAccepts_of_isOutfixFree zeroOneOnly (by decide) ▸ Finset.finite_toSet _)).decide
 #guard !(decidableUniformlySynchronousCodeAcceptsOfFinite oneTen
   (coe_shortAccepts_of_isOutfixFree oneTen (by decide) ▸ Finset.finite_toSet _)).decide
+
+/-- A DFA for `{0, 01}`. -/
+def zeroZeroOne : DFA Bool (Fin 6) := upToTwo {1, 3}
+
+instance : DecidablePred (· ∈ zeroZeroOne.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 1 ∨ q = 3))
+
+/-- A DFA for `{0, 01, 11}`: state `1` is `0`, `2` is `01`, `3` is `1`, `4` is `11`, and `5` is
+a sink. -/
+def zeroOneEleven : DFA Bool (Fin 6) :=
+  ⟨fun q b => match q.val, b with
+    | 0, false => 1 | 1, true => 2 | 0, true => 3 | 3, true => 4 | _, _ => 5, 0, {1, 2, 4}⟩
+
+instance : DecidablePred (· ∈ zeroOneEleven.accept) :=
+  fun q => inferInstanceAs (Decidable (q = 1 ∨ q = 2 ∨ q = 4))
+
+#guard (decidableRightDecodableAccepts zeroStarOne).decide
+#guard (decidableRightDecodableAccepts oneZeroStar).decide
+#guard (decidableRightDecodableAccepts zeroZeroOne).decide
+#guard !(decidableRightDecodableAccepts zeroOneEleven).decide
+#guard !(decidableRightDecodableAccepts zeroOneTen).decide
+#guard (decidableRightDecodableAccepts emptyLang).decide
+#guard !(decidableRightDecodableAccepts emptyOrOne).decide
+#guard !(decidableRightDecodableAccepts zeroStar).decide
 
 end CslibFrontierTests.RegularCodeProperties

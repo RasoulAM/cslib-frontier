@@ -31,6 +31,8 @@ public import Mathlib.Data.List.DropRight
   `List.idxOf_true_replicate_false_append`: the index of a delimiter following a unary block.
 * `List.eq_replicate_idxOf_false`, `List.eq_replicate_idxOf_true`: canonical decomposition of a
   word by its first delimiter.
+* `Cslib.ForMathlib.List.exists_cut_of_prefix`: a prefix of a flattened list ends at a cut or
+  strictly inside one of the factors.
 * `Cslib.ForMathlib.List.mem_intercalate_singleton`: an element of lists joined by a one-element
   separator is the separator or an element of one of the lists.
 -/
@@ -165,6 +167,30 @@ theorem List.eq_replicate_idxOf_true {l : List Bool} (hl : true ∈ l) :
     · simp
 
 namespace Cslib.ForMathlib.List
+
+/-- A prefix of a factorized word either ends at a cut of the factorization or strictly inside
+one of its factors. -/
+theorem exists_cut_of_prefix {α : Type*} {Ms : List (List α)} {p : List α} (hp : p <+: Ms.flatten) :
+    ∃ j, (Ms.take j).flatten = p ∨ ∃ z t, Ms[j]? = some z ∧ 0 < t ∧ t < z.length ∧
+      p = (Ms.take j).flatten ++ z.take t := by
+  induction Ms generalizing p with
+  | nil => exact ⟨0, Or.inl (List.eq_nil_of_prefix_nil hp).symm⟩
+  | cons z Ms ih =>
+    rw [List.flatten_cons] at hp
+    rcases lt_or_ge p.length z.length with hlt | hle
+    · have hpz : p <+: z := List.prefix_of_prefix_length_le hp (List.prefix_append _ _) hlt.le
+      rcases Nat.eq_zero_or_pos p.length with h0 | h0
+      · exact ⟨0, Or.inl (by simpa using (List.length_eq_zero_iff.mp h0).symm)⟩
+      · exact ⟨0, Or.inr ⟨z, p.length, rfl, h0, hlt, by
+          simpa using List.prefix_iff_eq_take.mp hpz⟩⟩
+    · obtain ⟨p', rfl⟩ : z <+: p :=
+        List.prefix_of_prefix_length_le (List.prefix_append _ _) hp hle
+      obtain ⟨j, hj⟩ := ih ((List.prefix_append_right_inj z).mp hp)
+      refine ⟨j + 1, ?_⟩
+      simp only [List.take_succ_cons, List.flatten_cons, List.getElem?_cons_succ]
+      rcases hj with hj | ⟨y, t, hy, ht, hty, hj⟩
+      · exact Or.inl (by rw [hj])
+      · exact Or.inr ⟨y, t, hy, ht, hty, by rw [hj, List.append_assoc]⟩
 
 /-- An element of lists joined by the separator `[s]` is `s` or an element of one of the
 lists. -/

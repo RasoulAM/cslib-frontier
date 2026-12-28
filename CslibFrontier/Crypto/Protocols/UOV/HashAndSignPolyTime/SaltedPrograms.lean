@@ -341,10 +341,9 @@ private theorem saltedLookupOrSample_step_eq {tLen : ℕ} {S T : Type}
   else do
     let rBits ← ProbOracleComp.sample (BitString.sampleList (saltLen caller.1))
     let yxWord ← List.take (psBound caller.1) <$> ProbOracleComp.query ((), [])
-    let yBits := BitString.listRow (targetLen caller.1) 0 (undelimit yxWord)
-    let xOpt := decodePreimageWord (dropDelimited yxWord)
-    return (encProd encBits (encSilentOption encBits) (rBits, xOpt),
-      ((encProd encBits encBits (req.2, rBits), yBits) :: st.1, req.2 :: st.2))
+    let yx := decodeWordPSReplyList (targetLen caller.1) yxWord
+    return (encProd encBits (encSilentOption encBits) (rBits, yx.2),
+      ((encProd encBits encBits (req.2, rBits), yx.1) :: st.1, req.2 :: st.2))
 
 /-- Word-level salted `PS` distinguisher wrapping `UOV.HashAndSign.saltedPSDistinguisher` for a
 saved-coin word forger `machine`. -/
@@ -458,7 +457,7 @@ theorem isOraclePPT_saltedPSDistinguisherWord (sys : WordTrapdoorPreimageSystem)
         ProbOracleComp.supportWith_query, BitString.eval_sampleList,
         BitString.mem_support_uniformList_iff]
       · exact Nat.le_add_right _ _
-      all_goals enc_len [stateEnc, BitString.length_listRow])).preprocess
+      all_goals enc_len [stateEnc, decodeWordPSReplyList_length])).preprocess
     (prepare := fun ((n, pk), coins) => (⟨n, pk, coins⟩ : SaltedPSCaller)) (by realize_ppt)
   have hImpl : IsOraclePPTOn (encProd encUnary encBits) encBool
       (fun p => do
@@ -513,7 +512,7 @@ theorem isOraclePPT_saltedPSDistinguisherWord (sys : WordTrapdoorPreimageSystem)
     cases b with
     | false =>
       supp_cases ha [stepL, wordSaltedPSHandler, Bool.false_eq_true, runWith_norm]
-      exact List.forall_mem_cons.mpr ⟨BitString.length_listRow _ _ _, hinv⟩
+      exact List.forall_mem_cons.mpr ⟨decodeWordPSReplyList_length _ _, hinv⟩
     | true =>
       cases hlu : cacheW.lookup w
       · supp_cases ha [stepL, wordSaltedPSHandler, hlu, Option.isSome_none, Bool.false_eq_true,
@@ -536,7 +535,6 @@ theorem isOraclePPT_saltedPSDistinguisherWord (sys : WordTrapdoorPreimageSystem)
       dsimp only [repPS, decodeWordPSReply, splitSaltedBitCache]
       rw [← encBitString_apply,
         splitSaltedCacheWith_cons_some _ _ (parseSaltedQuery?_encProd (saltLen n) w r)]
-      simp only [encBitString_apply, BitString.listRow_zero, BitString.ofList_ofFn]
     | true =>
       dsimp only [stepL, wordSaltedPSHandler]
       simp only [↓reduceIte]

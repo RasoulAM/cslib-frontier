@@ -65,17 +65,18 @@ register_result "varian-system-reliability-equilibria-and-welfare" where
 
 register_result "kunreuther-heal-interdependent-security-and-tipping" where
   title := "Contagion limits, symmetric pure Nash equilibria, Pigouvian taxation, and tipping \
-    cascades in Kunreuther–Heal interdependent security games"
+    cascades in Kunreuther-Heal interdependent security games"
   topic := "game theory"
   sources := [
     { paper := KunreutherHeal2003,
-      theorem := "Proposition 1, Corollary 1, §2 symmetry of pure Nash equilibria, and §3 \
-        Pigouvian non-investment tax",
-      locator := "§§2–3, NBER PDF pp. 3–13 (J. Risk Uncertain. 26(2–3), 231–249)" },
+      theorem := "Proposition 1, Corollary 1, §2 symmetry of pure Nash equilibria (proved for \
+        n = 2 and conjectured for general n on p. 9), and §3 Pigouvian non-investment tax",
+      locator := "§§2-3, NBER Feb 2002 PDF pp. 3-13 (J. Risk Uncertain. 26(2-3), 231-249)" },
     { paper := HealKunreuther2007,
-      theorem := "Theorems 1, 2, and 3, Definition 2, and §5.2 multi-round tipping cascades",
-      locator := "§§3 and 5.2, and Appendix p. 20, Wharton PDF pp. 6–16, 20 (Risk Analysis \
-        27(3), 621–634)" }
+      theorem := "Definitions 1-2, Theorems 1, 2, and 3 (corrected reluctance-alignment \
+        hypothesis), and §5.2 multi-round tipping cascades",
+      locator := "§§3 (pp. 6-10) and 5.2 (pp. 15-17), and Appendix (pp. 20-21), \
+        Wharton Nov 2006 PDF (Risk Analysis 27(3), 621-634)" }
   ]
   theorems := [
     Cslib.GameTheory.InterdependentSecuritySpec.isPureNash_toCostGame_iff,
@@ -92,16 +93,31 @@ register_result "kunreuther-heal-interdependent-security-and-tipping" where
     Cslib.GameTheory.eq_const_of_isPureNash_symmetricIDSSpec,
     Cslib.GameTheory.isCoarseCorrelatedEquilibrium_symmetricIDSSpec_taxed_unique
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    KunreutherHeal2003 (NBER Feb 2002 PDF, Sections 2-3, pp. 3-13) and HealKunreuther2007 \
+    (Wharton Nov 2006 PDF, Sections 3 pp. 6-10, 5.2 pp. 15-17, and Appendix pp. 20-21): all 13 \
+    theorems are mathematically sound and faithfully formalize the results (including the \
+    disclosed reluctance-alignment repair to HealKunreuther2007 Theorem 3 with Fin 3/Fin 4 \
+    counterexamples); extended HealKunreuther2007 locator to include pp. 17 and 21 and clarified \
+    that KunreutherHeal2003 Sec. 2 p. 9 proves pure-NE symmetry for n = 2 and conjectures it for \
+    n > 2. Pinned sources: https://users.nber.org/~confer/2002/insw02/kunreuther.pdf (SHA-256 \
+    4e9c1f53919ee2fa); \
+    https://repository.upenn.edu/server/api/core/bitstreams/deed4e9e-2751-441c-82fb-1b7c426dd954/content \
+    (SHA-256 15d6d58af75f9bcb)."
   scope := "Finite Class 1 (partial-protection) binary interdependent security games \
     (CostGame ι (fun _ => Bool)) with non-additive direct and peer-contagion losses (surveyed \
-    qualitatively in Anderson–Moore–Nagaraja–Ozment 2007, Chapter 25, §25.2.1, printed p. 635). \
-    For Heal–Kunreuther (2007) Theorem 3, isCriticalCoalition_of_higher_contagion adds \
+    qualitatively in Anderson-Moore-Nagaraja-Ozment 2007, Chapter 25, §25.2.1, printed p. 635). \
+    eq_const_of_isPureNash_symmetricIDSSpec proves pure-NE symmetry for arbitrary finite n \
+    (resolving the general-n conjecture in Kunreuther-Heal 2003, §2, p. 9). For \
+    Heal-Kunreuther (2007) Theorem 3, isCriticalCoalition_of_higher_contagion adds \
     normalized-reluctance alignment c_k / (p_k L_k) ≤ c_j / (p_j L_j) on replaced vs. replacing \
     agents (automatic for homogeneous (p, L, c)), correcting an omitted k ∈ M' \\ M case in \
-    Appendix eq. (17) (p. 20) witnessed by checked Fin 3 and Fin 4 counterexamples in \
+    Appendix eq. (17) (pp. 20-21) witnessed by checked Fin 3 and Fin 4 counterexamples in \
     CslibFrontierTests.GameTheory.SecurityEconomics. Original extensions in the same module \
     (public-signal correlated equilibria, the 2-agent mixed-vs-correlated strict cost gap, \
     Roughgarden (1, μ)-smoothness CCE Price of Anarchy, and the 1 + n q Prisoner's Dilemma \
     social-cost ratio) are omitted from this source-attributed entry. Insurance, \
     bankruptcy/limited liability, multi-period discounting, endogenous direct-loss risks (§4, \
-    pp. 11–12), and Class 2 complete protection (§6, pp. 17–19) are not covered."
+    pp. 11-12), and Class 2 complete protection (§6, pp. 17-19) are not covered."

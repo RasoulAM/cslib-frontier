@@ -16,6 +16,7 @@ import CslibFrontier.Probability.IID.Birthday
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.LinarithCast
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Birthday distinguisher against a block cipher as a PRF
@@ -101,7 +102,7 @@ theorem run_birthdayDistinguisher {D : Type} [DecidableEq D] {Q : ℕ} (x : Fin 
     (f : D → D) :
     (birthdayDistinguisher x).run (fun d => pure (f d)) =
       pure (decide (¬ Function.Injective (f ∘ x))) := by
-  simp [birthdayDistinguisher, ProbOracleComp.run_pi_query, Function.comp_def]
+  simp only [birthdayDistinguisher, rhl_inline, ProbOracleComp.run_pi_query]
 
 /-- In Experiment 0 (`PRP.realExperiment`), any block cipher `E : Key → Equiv.Perm D` preserves
 injectivity of `x`, so `birthdayDistinguisher x` outputs `false` with probability `1`. -/
@@ -109,9 +110,9 @@ theorem eval_realExperiment_birthdayDistinguisher {Key D : Type} [Fintype Key] [
     [DecidableEq D] (E : Key → Equiv.Perm D) {Q : ℕ} {x : Fin Q → D}
     (hx : Function.Injective x) :
     ProbComp.eval (PRP.realExperiment E (birthdayDistinguisher x)) = PMF.pure false := by
-  simp only [PRP.realExperiment, PRF.realExperiment, ProbComp.eval_bind,
-    run_birthdayDistinguisher, ProbComp.eval_pure]
-  simp [hx, PMF.bind_const]
+  simp only [PRP.realExperiment, PRF.realExperiment, run_birthdayDistinguisher, rhl_inline,
+    show ∀ key, Function.Injective (fun i => E key (x i)) from fun key => (E key).injective.comp hx,
+    not_true_eq_false, decide_false, PMF.bind_const]
 
 private theorem succProbability_idealExperiment_birthdayDistinguisher_eq_iid
     {D : Type} [Fintype D] [DecidableEq D] [Nonempty D]
@@ -120,14 +121,9 @@ private theorem succProbability_idealExperiment_birthdayDistinguisher_eq_iid
       ((iid (uniformOfFintype D) Q).toOuterMeasure {y | ¬ Function.Injective y}).toReal := by
   have heval : ProbComp.eval (PRF.idealExperiment (birthdayDistinguisher x)) =
       (iid (uniformOfFintype D) Q).map (fun y => decide (¬ Function.Injective y)) := by
-    simp only [PRF.idealExperiment, ProbComp.eval_bind, run_birthdayDistinguisher,
-      ProbComp.eval_pure, ProbComp.eval_uniform]
-    change (uniformOfFintype (D → D)).bind
-        (PMF.pure ∘ ((fun y : Fin Q → D => decide (¬ Function.Injective y)) ∘
-          fun f : D → D => f ∘ x)) = _
-    have hcomp : (fun f : D → D => f ∘ x) = fun f i => f ((⟨x, hx⟩ : Fin Q ↪ D) i) := rfl
-    rw [PMF.bind_pure_comp, ← PMF.map_comp, hcomp,
-      uniformOfFintype_pi_map_comp_embedding, ← iid_uniformOfFintype Q]
+    simp only [PRF.idealExperiment, run_birthdayDistinguisher, ProbComp.eval_uniform,
+      iid_uniformOfFintype, ← uniformOfFintype_pi_map_comp_embedding ⟨x, hx⟩,
+      Function.Embedding.coeFn_mk, rhl_inline, PMF.map]
   rw [Game.coe_succProbability, heval, map_decide_apply_true]
 
 /-- In Experiment 1 (`PRF.idealExperiment`), for injective `x : Fin Q → D`,

@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Game.Concrete
 public import CslibFrontier.Crypto.Protocols.MPC.CDM
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete View Privacy, Correctness, and Refutations for CDM Multiplication
@@ -191,11 +192,9 @@ theorem mulProtocol_reconstruct_succWithin [DecidableEq F] {Resource : Type*}
     (Within : ℕ → Resource → (F → ProbComp Bool) → Prop) :
     Game.SuccWithin (mulReconstructErrorGame P ρ k₁ k₂ a b s) Within (fun _ _ => 0) := by
   intro r _ A _
-  refine (Game.succProbability_eq_zero_iff.mpr ?_).le
-  rw [mulReconstructErrorGame]
-  refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun res hres => ?_
-  have hrec := linearReconstruct_output_mulProtocol_eq_mul P hρ k₁ k₂ a b hres hs
-  simp [hrec]
+  refine (Game.succProbability_eq_zero_of_support fun out hout => ?_).le
+  supp_cases hout [mulReconstructErrorGame] with ⟨res, hres, hout⟩
+  simpa [linearReconstruct_output_mulProtocol_eq_mul P hρ k₁ k₂ a b hres hs] using hout
 
 /-- For an unauthorized coalition `¬ P.Accepts I`, every adversary `A` wins
 `mulSecretRecoveryGame` with exact probability `(Fintype.card F : ℝ≥0)⁻¹`. -/
@@ -245,55 +244,15 @@ against `a₀`. -/
     MulViewTuple P I → ProbComp Bool :=
   fun v => pure (decide (linearReconstruct P I (fun i => (v i).input.fst) = a₀))
 
-omit [DecidableEq F] in
-private theorem support_evalWith_mulProtocol_fst_input (k₁ k₂ : LinearKey P) (a b : F)
-    {res : ((i : Fin m) → PartyView (MulInput P) (fun _ => LinearKey P)
-        (allToAllSchedule m (spec := noOracleSpec) (SubShares P)) i) ×
-      ((i : Fin m) → LinearShare P i)}
-    (hres : res ∈ ((mulProtocol P ρ).evalWith noOracleWorld
-      (fun i => (linearShare P k₁ a i, linearShare P k₂ b i))).support) (i : Fin m) :
-    (res.fst i).input.fst = linearShare P k₁ a i := by
-  rw [evalWith_mulProtocol, PMF.mem_support_map_iff] at hres
-  obtain ⟨κ, _, rfl⟩ := hres
-  rfl
-
-omit [DecidableEq F] in
-private theorem bind_mulProtocol_reconstruct_eq_pure {I : Finset (Fin m)} (hI : P.Accepts I)
-    (a b : F) (g : F → Bool) :
-    ((PMF.uniformOfFintype (LinearKey P × LinearKey P)).bind fun k =>
-        ((mulProtocol P ρ).evalWith noOracleWorld
-          (fun i => (linearShare P k.fst a i, linearShare P k.snd b i))).map
-          (fun r => I.restrict r.fst)).bind
-        (fun v => PMF.pure (g (linearReconstruct P I (fun i => (v i).input.fst)))) =
-      PMF.pure (g a) := by
-  rw [PMF.bind_bind]
-  refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun k _ => ?_
-  rw [PMF.bind_map]
-  refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun res hres => ?_
-  have hin : (fun i : I => (res.fst i.val).input.fst) =
-      fun i : I => linearShare P k.fst a i.val :=
-    funext fun i => support_evalWith_mulProtocol_fst_input P ρ k.fst k.snd a b hres i.val
-  simp [Finset.restrict, hin, linearReconstruct_linearShare P k.fst a hI]
-
 /-- Every execution of `mulSecretRecoveryGame` on an accepted coalition `P.Accepts I` lets
 `authorizedSecretRecoverer P I` reconstruct the sampled secret `a` with probability `1`. -/
 theorem succProbability_mulSecretRecoveryGame_authorized {I : Finset (Fin m)} (hI : P.Accepts I)
     (b : F) (r : ℕ) :
     Game.succProbability
       (mulSecretRecoveryGame P ρ I b (authorizedSecretRecoverer P I) r) = 1 := by
-  rw [Game.succProbability_eq_one_iff]
-  simp only [mulSecretRecoveryGame, authorizedSecretRecoverer, ProbComp.eval_pure, PMF.pure_map]
-  have hinner : ∀ a : F,
-      ((PMF.uniformOfFintype (LinearKey P × LinearKey P)).bind fun k =>
-          ((mulProtocol P ρ).evalWith noOracleWorld
-            (fun i => (linearShare P k.fst a i, linearShare P k.snd b i))).map
-            (fun r => I.restrict r.fst)).bind
-          (fun v => PMF.pure (decide
-            (linearReconstruct P I (fun i => (v i).input.fst) = a))) =
-        PMF.pure true := fun a => by
-    simpa using bind_mulProtocol_reconstruct_eq_pure P ρ hI a b
-      (fun guess => decide (guess = a))
-  simp only [hinner, PMF.bind_const]
+  refine Game.succProbability_eq_one_of_support fun out hout => ?_
+  supp_cases hout [mulSecretRecoveryGame, authorizedSecretRecoverer, evalWith_mulProtocol]
+  exact decide_eq_true (linearReconstruct_linearShare P _ _ hI)
 
 /-- **Concrete authorized-coalition secret-recovery refutation** over arbitrary `{Within}`: when
 `P.Accepts I` and `Within` admits `authorizedSecretRecoverer P I`, no recovery bound `ε κ r < 1`
@@ -316,13 +275,12 @@ theorem advantage_mulFreshSharingViewGame_ne_of_accepts {I : Finset (Fin m)} (hI
     Game.advantage
       (mulFreshSharingViewGame P ρ I a₀ b (authorizedSecretDistinguisher P I a₀) r)
       (mulFreshSharingViewGame P ρ I a₁ b (authorizedSecretDistinguisher P I a₀) r) = 1 := by
-  have heval : ∀ a : F,
-      mulFreshSharingViewGame P ρ I a b (authorizedSecretDistinguisher P I a₀) r =
-        PMF.pure (decide (a = a₀)) := fun a => by
-    simp only [mulFreshSharingViewGame, authorizedSecretDistinguisher, ProbComp.eval_pure]
-    exact bind_mulProtocol_reconstruct_eq_pure P ρ hI a b (fun guess => decide (guess = a₀))
-  rw [heval a₀, heval a₁, decide_eq_true rfl, decide_eq_false hne.symm,
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm]
+  refine Game.advantage_eq_one_of_support Bool.false_ne_true.symm (fun out hout => ?_)
+    (fun out hout => ?_)
+  · supp_cases hout [mulFreshSharingViewGame, authorizedSecretDistinguisher, evalWith_mulProtocol]
+    exact decide_eq_true (linearReconstruct_linearShare P _ _ hI)
+  · supp_cases hout [mulFreshSharingViewGame, authorizedSecretDistinguisher, evalWith_mulProtocol]
+    exact decide_eq_false ((linearReconstruct_linearShare P _ _ hI).trans_ne hne.symm)
 
 /-- **Concrete authorized-coalition view-privacy refutation** over arbitrary `{Within}`: whenever
 `P.Accepts I`, `a₀ ≠ a₁`, and `Within` admits `authorizedSecretDistinguisher P I a₀`, no concrete
@@ -364,18 +322,13 @@ theorem not_mulProtocol_reconstruct_succWithin_zeroRecomb {Resource : Type*}
     ¬ Game.SuccWithin
         (mulReconstructErrorGame P (0 : ProductRecombination P) k₁ k₂ a b s) Within ε := by
   refine Game.SuccWithin.not_of_lt κ r (fun _ => pure true) hA (lt_of_lt_of_eq hlt ?_)
-  refine (Game.succProbability_eq_one_iff.mpr ?_).symm
-  rw [mulReconstructErrorGame]
-  refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun res hres => ?_
-  have hout := output_mulProtocol P (0 : ProductRecombination P) _ hres
+  refine (Game.succProbability_eq_one_of_support fun out hout => ?_).symm
+  supp_cases hout [mulReconstructErrorGame] with ⟨res, hres, hout⟩
   have hzero : (∑ i : Fin m, localProduct P (0 : ProductRecombination P) i
       (linearShare P k₁ a i) (linearShare P k₂ b i)) = 0 :=
     Finset.sum_eq_zero fun i _ => localProduct_eq_zero_of_eq_zero P rfl _ _
-  rw [hout, hzero]
-  have hrec : linearReconstruct P s
-      (fun i => linearShare P (∑ t, (res.fst t).coins) 0 i.val) = 0 :=
-    linearReconstruct_linearShare P _ 0 hs
-  simp [hrec, hab.symm, ProbComp.eval_pure]
+  rw [output_mulProtocol P (0 : ProductRecombination P) _ hres, hzero] at hout
+  simpa [linearReconstruct_linearShare P _ 0 hs, hab.symm] using hout
 
 end Attacks
 

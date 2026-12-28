@@ -58,30 +58,36 @@ register_result "lazy-epoch-matching-stability" where
       locator := "arXiv:1304.0378v2, p. 5" }
   ]
   theorems := [
+    Cslib.Algorithms.Lean.MaxFlow.EDCS.graph_epoch_approx_preserved_of_subset,
+    Cslib.Algorithms.Lean.MaxFlow.EDCS.graph_epoch_approx_preserved,
     Cslib.Algorithms.Lean.MaxFlow.EDCS.epoch_approx_preserved_of_subset,
     Cslib.Algorithms.Lean.MaxFlow.EDCS.epoch_approx_preserved
   ]
   review := .recorded
-  reviewNote := "Previous independent non-author agent audit by reviewer-t1-1c-shard5 on \
-    2026-12-11 at commit 6234d7e3c2 (not human review) verified GuptaPeng2013 arXiv:1304.0378v2 \
-    (https://arxiv.org/pdf/1304.0378v2.pdf, SHA-256 d21f5ef7): Section 3.2 Lemma 3.1 (p. 5), \
-    and split the entry from truncated_hk_approx so it is tracked independently of paywalled \
-    HopcroftKarp1973 (FOCS 2013 proceedings pagination was not inspected). That audit predates \
-    the strengthened combined-budget rational (p / q) and tight (1 + ε)/(1 - ε') statements \
-    (epoch_approx_preserved_of_subset and epoch_approx_preserved), so review status remains \
-    .recorded pending fresh verification."
-  scope := "Pure combinatorial matching-approximation stability bound over arbitrary finite \
-    bipartite graphs: starting from a matching M₀ of G₀ with A * |M'| ≤ B * |M₀| for every \
-    matching M' of G₀, any lazily pruned subset M_curr ⊆ M₀ ∩ edgeSet G_curr satisfying the \
-    combined update budget |M₀| + |E(G_curr) \\ E(G₀)| ≤ |M_curr| + d with d * q ≤ p * |M₀| \
-    (p < q, representing arbitrary rational ε' = p / q ∈ [0, 1)) is a valid matching \
-    IsMatching G_curr M_curr preserving the tight (1 + ε) / (1 - ε') bound \
-    A * (q - p) * |M'| ≤ q * B * |M_curr| for every matching M' of G_curr \
-    (epoch_approx_preserved_of_subset; implying the Gupta–Peng 1 + 2ε + 2ε' bound for \
-    2 * p ≤ q), with the two-graph snapshot M_curr := M₀ ∩ edgeSet G_curr under \
-    |E(G₀) \\ E(G_curr)| + |E(G_curr) \\ E(G₀)| ≤ d derived as a corollary \
-    (epoch_approx_preserved). Does not formalize non-bipartite undirected graphs, core-subgraph \
-    trimming, or a dynamic maintenance data structure."
+  reviewNote := "Generalizes lazy epoch matching approximation stability from bipartite graphs to \
+    arbitrary undirected simple graphs (SimpleGraph V, using Mathlib's \
+    SimpleGraph.Subgraph.IsMatching and Set.ncard with finite edge sets) in \
+    graph_epoch_approx_preserved_of_subset and graph_epoch_approx_preserved, deriving the \
+    bipartite theorems epoch_approx_preserved_of_subset and epoch_approx_preserved as corollaries. \
+    Targets GuptaPeng2013 arXiv:1304.0378v2 Section 3.2 Lemma 3.1 (p. 5, \
+    https://arxiv.org/pdf/1304.0378v2.pdf, SHA-256 d21f5ef7e7b627ca). Status remains .recorded \
+    awaiting a separate-context delta primary-source check after the statement generalization."
+  scope := "Pure combinatorial matching-approximation stability bound over arbitrary undirected \
+    simple graphs G₀, G_curr : SimpleGraph V with no bipartiteness restriction using Mathlib's \
+    SimpleGraph.Subgraph.IsMatching and Set.ncard: starting from a matching M₀ : G₀.Subgraph \
+    (M₀.IsMatching) with A * |M'| ≤ B * |M₀| for every matching M' of G₀, when G_curr.edgeSet is \
+    finite, any lazily pruned edge subset E_curr ⊆ M₀.edgeSet ∩ G_curr.edgeSet satisfying the \
+    combined update budget |M₀| + |E(G_curr) \\ E(G₀)| ≤ |E_curr| + d with d * q ≤ p * |M₀| \
+    (p < q, representing arbitrary rational ε' = p / q ∈ [0, 1)) forms a matching \
+    M_curr : G_curr.Subgraph (M_curr.IsMatching, M_curr.edgeSet = E_curr) preserving the tight \
+    (1 + ε) / (1 - ε') bound A * (q - p) * |M'| ≤ q * B * |M_curr| for every matching M' of \
+    G_curr (graph_epoch_approx_preserved_of_subset; implying the Gupta-Peng 1 + 2ε + 2ε' bound \
+    for 2 * p ≤ q), with the two-graph snapshot E_curr := M₀.edgeSet ∩ G_curr.edgeSet under \
+    G₀.edgeSet.Finite, G_curr.edgeSet.Finite, and |E(G₀) \\ E(G_curr)| + |E(G_curr) \\ E(G₀)| ≤ d \
+    derived as a corollary (graph_epoch_approx_preserved), and the corresponding bipartite \
+    L × R → Bool versions (epoch_approx_preserved_of_subset, epoch_approx_preserved) derived as \
+    corollaries via the L ⊕ R simple-graph embedding. Does not formalize core-subgraph trimming \
+    or a dynamic maintenance data structure."
 
 register_result "truncated-hopcroft-karp-matching-approx" where
   title := "Truncated Hopcroft–Karp (K + 1)/K bipartite matching approximation"
@@ -95,6 +101,11 @@ register_result "truncated-hopcroft-karp-matching-approx" where
     Cslib.Algorithms.Lean.MaxFlow.EDCS.truncated_hk_approx
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary source HopcroftKarp1973 (SIAM J. Comput. 2(4):225-231, 1973, DOI 10.1137/0202019) is \
+    paywalled and could not be retrieved. Lean theorem truncated_hk_approx and hkLoop definition \
+    were inspected and show no internal defects. Not yet verified."
   scope := "Pure combinatorial matching-approximation bound on arbitrary Fin m × Fin r bipartite \
     graphs: K iterations of Hopcroft–Karp maximal shortest-augmenting-path augmentation produce a \
     matching M₀ satisfying K * |M'| ≤ (K + 1) * |M₀| for every matching M'. HopcroftKarp1973 \

@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.EntryRemoval.Steps
+import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
 import Mathlib.Tactic.Push
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.SplitIfs
@@ -26,165 +27,55 @@ open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization Cslib.Algorithm
 open Cslib.WordRAM.Signed (encodeDist)
 variable {n m w ws M b : ℕ} {σ : St n m} {s : Memory.State}
 
-/-! ### One row of each table -/
-
-private theorem row_eq_update {p q : ℕ} {α : Type*} (A : Fin p → Fin q → α) (F : Fin q → α)
-    (x : Fin p) :
-    (fun i (j : Fin q) => if i = x ∧ j.val < q then F j else A i j) = Function.update A x F := by
-  funext i j
-  by_cases hi : i = x
-  · subst hi; simp
-  · simp [hi]
-
-/-- What the rows of `x` and the matrix `P` have to be for a new row of the tables. -/
-private structure Ready (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (σ : St n m) (x : Fin n)
-    (M b : ℕ) : Prop where
-  net : σ.net = N
-  P : σ.P = N.nonnegDist (List.finRange n)
-  rN : σ.rN = N.negPart x
-  self : N.negPart x x = ⊤
-  act k : N.wait x k ≠ ⊤ → N.act k ≠ x
-  bd : NetBd N M
-  le : n * M ≤ M + b
-
-private theorem Ready.bdP {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {x : Fin n} (h : Ready N σ x M b)
-    (i j) :
-    Bd (M + b) (σ.P i j) := by
-  rw [h.P, ← fw_eq_nonnegDist]; exact (bd_fw h.bd le_rfl i j).mono h.le
-
-private theorem fillT_loop {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {x : Fin n} (h : Holds w ws σ s)
-    (hw : Room w (M + b)) (hR : Ready N σ x M b) (hT : ∀ i j, Bd b (σ.T i j)) :
-    HT w s (forRangeProg fillT (⟨n, m, ws⟩, x) n) ((5 * n + 8 * m + 2) * n) fun _ t =>
-      Holds w ws { σ with T := Function.update σ.T x (nextT N σ.T x) } t := by
-  obtain rfl := hR.net
-  refine loop (fun k t => Holds w ws { σ with
-    T := fun i j => if i = x ∧ j.val < k then nextT σ.net σ.T x j else σ.T i j } t)
-    (by simpa using h) (fun y t ht => ?_) fun t ht => ht.cast (by rw [row_eq_update])
-  have hneg : ∀ z, Bd M (σ.rN z) := fun z => by rw [hR.rN]; exact bd_negPart hR.bd
-  have hne : ∀ z, z ≠ x →
-      (if z = x ∧ y.val < y.val then nextT σ.net σ.T x y else σ.T z y) = σ.T z y :=
-    fun z _ => by simp
-  unfold fillT
-  refine rd (ht.lt_P x y) (ht.P x y) ?_
-  refine cl (ht.wr_T x y (hw.code (hR.bdP x y))) fun _ _ h₁ => ?_
-  refine cl (stepT_loop h₁ hw x y (f := fun z => σ.T z y)
-    (fun z hz => (set2_ne _ _ _ _ hz).trans (hne z hz)) (by simp [hR.rN, hR.self])
-    hneg (fun z => hT z y) (by simpa using hR.bdP x y)) fun _ _ h₂ => ?_
-  have hb₁ : Bd (M + b) (σ.P x y ⊓ Finset.univ.inf fun z => σ.rN z + σ.T z y) :=
-    (hR.bdP x y).inf (bd_finset_inf _ fun z _ => (hneg z).add (hT z y))
-  refine (stepW_loop h₂ hw x y (f := fun z => σ.T z y)
-    (fun z hz =>
-      (set2_ne _ _ _ _ hz).trans ((set2_ne _ _ _ _ hz).trans (hne z hz))) hR.act
-    (hR.bd.wait x) (fun z => hT z y) (fun z => hR.bdP z y)
-    (by simpa using hb₁)).mono (by omega) fun _ _ h₃ => h₃.cast ?_
-  simp only [set2_self, set2_set2]
-  congr 1
-  rw [← set2_row σ.T (nextT σ.net σ.T x) x y]
-  congr 1
-  rw [nextT, hR.P, hR.rN]
-
-private theorem fillQ_loop {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {x : Fin n} (h : Holds w ws σ s)
-    (hw : Room w (M + b)) (hR : Ready N σ x M b) (hQ : ∀ i k, Bd b (σ.Q i k)) :
-    HT w s (forRangeProg fillQ (⟨n, m, ws⟩, x) m) ((5 * n + 5) * m) fun _ t =>
-      Holds w ws { σ with Q := Function.update σ.Q x (nextQ N σ.Q x) } t := by
-  obtain rfl := hR.net
-  refine loop (fun k t => Holds w ws { σ with
-    Q := fun i j => if i = x ∧ j.val < k then nextQ σ.net σ.Q x j else σ.Q i j } t)
-    (by simpa using h) (fun k t ht => ?_) fun t ht => ht.cast (by rw [row_eq_update])
-  have hneg : ∀ z, Bd M (σ.rN z) := fun z => by rw [hR.rN]; exact bd_negPart hR.bd
-  have hw' : ∀ {v}, Bd M v → Bd (M + b) v := fun h => h.mono (by omega)
-  have hu := bd_neg (hR.bd.upper k)
-  set c : WithTop ℤ := σ.net.wait x k ⊓
-    if σ.net.tgt k = x then ((-σ.net.upper k : ℤ) : WithTop ℤ) else ⊤ with hc
-  have hcb : Bd M c := (hR.bd.wait x k).inf (by split_ifs; exacts [hu, bd_top])
-  have hcode : (if (σ.net.tgt k : ℕ) = x then
-      encodeDist (σ.net.wait x k ⊓ ((-σ.net.upper k : ℤ) : WithTop ℤ))
-      else encodeDist (σ.net.wait x k)) = encodeDist c := by
-    simp only [Fin.val_inj, hc]; split_ifs <;> simp
-  unfold fillQ
-  refine rd (ht.lt_wait x k) (ht.wait x k) <| rd (ht.lt_tgt k) (ht.tgt k) <|
-    rd (ht.lt_upp k) (ht.upp k) ?_
-  refine cl (ht.negT (hw.succ (hw' (hR.bd.upper k)))) fun _ _ h₁ => ?_
-  obtain ⟨rfl, h₁⟩ := h₁
-  refine cl (minT h₁) fun _ _ h₁ => ?_
-  obtain ⟨rfl, h₁⟩ := h₁
-  dsimp only
-  rw [hcode]
-  refine cl (h₁.wr_Q x k (hw.code (hw' hcb))) fun _ _ h₂ => ?_
-  refine (stepQ_loop h₂ hw x k (f := fun z => σ.Q z k)
-    (fun z hz => (set2_ne _ _ _ _ hz).trans (by simp [hz])) (by simp [hR.rN, hR.self])
-    hneg (fun z => hQ z k) (by simpa using hw' hcb)).mono (by omega) fun _ _ h₃ => h₃.cast ?_
-  simp only [set2_self, set2_set2]
-  congr 1
-  rw [← set2_row σ.Q (nextQ σ.net σ.Q x) x k]
-  congr 1
-  rw [nextQ, hR.rN]
-
 /-! ### The next time-point -/
 
-private theorem readyStep_loop (h : Holds w ws σ s) (x : ℕ) :
-    HT w s (forRangeFoldProg readyStep (⟨n, m, ws⟩, x) n 1) (2 * n) fun r t =>
-      (r = if ∀ z, σ.rN z ≠ ⊤ → σ.done z = true then 1 else 0) ∧ Holds w ws σ t := by
-  refine foldLoop (fun k r t => (r = if ∀ z : Fin n, z.val < k → σ.rN z ≠ ⊤ → σ.done z = true
-    then 1 else 0) ∧ Holds w ws σ t) ⟨by simp, h⟩ (fun z r t ⟨hr, ht⟩ => ?_)
-    fun r t ⟨hr, ht⟩ => ⟨by simpa using hr, ht⟩
-  have key : (∀ i : Fin n, i.val < z.val + 1 → σ.rN i ≠ ⊤ → σ.done i = true) ↔
-      (∀ i : Fin n, i.val < z.val → σ.rN i ≠ ⊤ → σ.done i = true) ∧
-        (σ.rN z ≠ ⊤ → σ.done z = true) := by
-    constructor
-    · exact fun h => ⟨fun i hi => h i (by omega), h z (by omega)⟩
-    · rintro ⟨h₁, h₂⟩ i hi
-      by_cases hz : i = z
-      · subst hz; exact h₂
-      · exact h₁ i (by have : i.val ≠ z.val := fun h => hz (Fin.ext h)
-                       omega)
-  unfold readyStep
-  refine rd (ht.lt_rN z) (ht.rN z) <| rd (ht.lt_done z) (ht.done z) ?_
-  simp only [Signed.encodeDist_eq_one_iff, key]
-  by_cases h₁ : σ.rN z = ⊤
-  · rw [ite_eq_left h₁]
-    exact .pure ⟨by rw [hr]; simp [h₁], ht⟩
-  · rw [ite_eq_right h₁]
-    cases h₂ : σ.done z
-    · exact .pure ⟨by simp [h₁], ht⟩
-    · exact .pure ⟨by rw [hr]; simp, ht⟩
-
-/-- `r` is a time-point that is not finished but whose negative entries lead to finished ones, or
-`n` if there is none below `k`. -/
-private def Found (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (dn : Fin n → Bool) (k r : ℕ) : Prop :=
-  (r = n ∧ ∀ x : Fin n, x.val < k → dn x = false → ∃ z, N.negPart x z ≠ ⊤ ∧ dn z = false) ∨
-    ∃ x : Fin n, r = x ∧ dn x = false ∧ ∀ z, N.negPart x z ≠ ⊤ → dn z = true
-
-private theorem findStep_loop (h : Holds w ws σ s) (hw : Room w M) (hN : NetBd σ.net M) :
-    HT w s (forRangeFoldProg findStep ⟨n, m, ws⟩ n n) ((9 * n + 21 * m + 2) * n) fun r t =>
-      Found σ.net σ.done n r ∧ ∃ rN rP, Holds w ws { σ with rN := rN, rP := rP } t := by
-  refine foldLoop (fun k r t => Found σ.net σ.done k r ∧
-    ∃ rN rP, Holds w ws { σ with rN := rN, rP := rP } t)
-    ⟨.inl ⟨rfl, by simp⟩, σ.rN, σ.rP, h⟩ (fun x r t ⟨hr, rN, rP, ht⟩ => ?_) fun _ _ h => h
-  have keep (hx : σ.done x = false → ∃ z, σ.net.negPart x z ≠ ⊤ ∧ σ.done z = false) :
-      Found σ.net σ.done (x + 1) r := hr.imp_left fun ⟨h₁, h₂⟩ => ⟨h₁, fun i hi => by
-    by_cases hix : i = x
-    · subst hix; exact hx
-    · exact h₂ i (by have : i.val ≠ x.val := fun h => hix (Fin.ext h)
-                     omega)⟩
+private theorem findStep_loop (h : Holds w ws σ s) :
+    HT w s (forRangeFoldProg findStep ⟨n, m, ws⟩ n n) (1 * n) fun r t =>
+      ((r = n ∧ ∀ x, σ.done x ≠ 1) ∨ ∃ x : Fin n, r = x ∧ σ.done x = 1) ∧ Holds w ws σ t := by
+  refine foldLoop (fun k r t => ((r = n ∧ ∀ x : Fin n, x.val < k → σ.done x ≠ 1) ∨
+      ∃ x : Fin n, r = x ∧ σ.done x = 1) ∧ Holds w ws σ t)
+    ⟨.inl ⟨rfl, by simp⟩, h⟩ (fun x r t ⟨hr, ht⟩ => ?_)
+    fun r t ⟨hr, ht⟩ => ⟨hr.imp_left fun h => ⟨h.1, fun x => h.2 x x.isLt⟩, ht⟩
   unfold findStep
   refine rd (ht.lt_done x) (ht.done x) ?_
-  cases hd : σ.done x
-  · simp only [Bool.toNat_false, ite_true]
-    refine cl (rowProg_triple ht hw hN x) fun _ _ h₁ => ?_
-    refine cl (readyStep_loop h₁ x) fun _ _ h₂ => ?_
-    obtain ⟨rfl, h₂⟩ := h₂
-    by_cases hc : ∀ z, σ.net.negPart x z ≠ ⊤ → σ.done z = true
-    · rw [ite_eq_left (show (if ∀ z, σ.net.negPart x z ≠ ⊤ → σ.done z = true then 1 else 0) = 1 from
-        ite_eq_left hc)]
-      exact Memory.FramedTriple.pure ⟨.inr ⟨x, rfl, hd, hc⟩, _, _, h₂⟩
-    · have hc' : ¬ ∀ z, σ.net.negPart x z ≠ ⊤ → σ.done z = true := hc
-      simp only [hc', ite_false, zero_ne_one]
-      push Not at hc
-      obtain ⟨z, hz₁, hz₂⟩ := hc
-      exact Memory.FramedTriple.pure ⟨keep fun _ => ⟨z, hz₁, by simpa using hz₂⟩, _, _, h₂⟩
-  · simp only [Bool.toNat_true, one_ne_zero, ite_false]
-    exact .pure ⟨keep fun h => by simp [hd] at h, _, _, ht⟩
+  by_cases hx : σ.done x = 1
+  · rw [ite_eq_left hx]; exact .pure ⟨.inr ⟨x, rfl, hx⟩, ht⟩
+  · rw [ite_eq_right hx]
+    refine .pure ⟨hr.imp_left fun h => ⟨h.1, fun i hi => ?_⟩, ht⟩
+    by_cases hix : i = x
+    · rwa [hix]
+    · exact h.2 i (by have : i.val ≠ x.val := fun h => hix (Fin.ext h)
+                      omega)
+
+private theorem uncount_loop (h : Holds w ws σ s) (x : Fin n) :
+    HT w s (forRangeProg uncount (⟨n, m, ws⟩, x) n) (3 * n) fun _ t =>
+      Holds w ws { σ with done := fun y => if σ.T y x = ⊤ then σ.done y else σ.done y - 1 } t := by
+  set F : Fin n → ℕ := fun y => if σ.T y x = ⊤ then σ.done y else σ.done y - 1 with hF
+  refine loop (fun k t => Holds w ws { σ with
+    done := fun y => if y.val < k then F y else σ.done y } t) (by simpa using h)
+    (fun y t ht => ?_) fun t ht => by simpa using ht
+  have hd := ht.done y
+  simp only [lt_irrefl, ite_false] at hd
+  have hup := update_lt F σ.done y
+  have hsame (he : F y = σ.done y) : Holds w ws { σ with
+      done := fun z => if z.val < y.val + 1 then F z else σ.done z } t := by
+    refine ht.cast ?_
+    rw [← hup, he]
+    congr 1
+    exact (Function.update_eq_self_iff.mpr (by simp)).symm
+  unfold uncount
+  refine rd (ht.lt_done y) hd <| rd (ht.lt_T y x) (ht.T y x) ?_
+  simp only [Signed.encodeDist_eq_one_iff]
+  by_cases h₀ : σ.done y = 0
+  · rw [ite_eq_left h₀]; exact .pure (hsame (by simp [hF, h₀]))
+  rw [ite_eq_right h₀]
+  by_cases h₁ : σ.T y x = ⊤
+  · rw [ite_eq_left h₁]; exact .pure (hsame (by simp [hF, h₁]))
+  · rw [ite_eq_right h₁]
+    refine (ht.wr_done y ((hd ▸ ht.fit _ : Fits w (σ.done y)).of_le (Nat.sub_le _ 1))).mono
+      (by omega) fun _ _ h₂ => h₂.cast ?_
+    rw [← hup]
+    simp only [hF, h₁, ite_false]
 
 /-! ### All rounds -/
 
@@ -193,42 +84,62 @@ private theorem Rounds.mono {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {S : Finset (
     (h : Rounds N S T Q b) (hbc : b ≤ c) : Rounds N S T Q c :=
   ⟨h.dist, h.wait, fun x y => (h.bdT x y).mono hbc, fun x k => (h.bdQ x k).mono hbc⟩
 
-/-- After `r` rounds at least `r` time-points are finished. The groups are those of `σ₀`. -/
-private def Tables (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (σ₀ : St n m) (M r : ℕ) (σ : St n m) :
+/-- What the finite entries from `x` add to the cost of its round. -/
+@[expose] def weight (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (x : Fin n) : ℕ :=
+  (4 * n + 4 * m) * count (N.negPart x) + (5 * n + 2) * count (N.wait x)
+
+/-- After `r` rounds at least `r` time-points are finished. The groups are those of `σ₀`. The rows
+of the others in `T` have their negative entries, and their counters are right. The budget `β` is
+enough for the entries of these others. -/
+private def Tables (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (σ₀ : St n m) (M r β : ℕ) (σ : St n m) :
     Prop :=
   σ.net = N ∧ σ.root = σ₀.root ∧ σ.off = σ₀.off ∧ σ.P = N.nonnegDist (List.finRange n) ∧
-    ∃ S : Finset (Fin n),
-    (∀ z, σ.done z = decide (z ∈ S)) ∧ Rounds N S σ.T σ.Q (n * M + r * M) ∧ r ≤ S.card
+    ∃ S : Finset (Fin n), (∀ z ∈ S, σ.done z = 0) ∧
+      (∀ z ∉ S, σ.done z = 1 + countOn Sᶜ (N.negPart z) ∧ σ.T z = N.negPart z) ∧
+      Rounds N S σ.T σ.Q (n * M + r * M) ∧ r ≤ S.card ∧ β = ∑ x ∈ Sᶜ, weight N x
 
-private theorem round_triple {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {σ₀ : St n m} {r : ℕ}
-    (h : Holds w ws σ s)
+private theorem round_triple {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {σ₀ : St n m} {r β : ℕ}
+    (h : Holds w ws σ s) (hf : Fits w (Lay.out ⟨n, m, ws⟩))
     (hw : Room w (2 * (n * M) + M)) (hbd : NetBd N M) (hD : N.IsDispatchable) (hN : N.WellFormed)
-    (hσ : Tables N σ₀ M r σ) (hr : r < n) (i : ℕ) :
-    HT w s (round (⟨n, m, ws⟩, i)) ((9 * n + 21 * m + 2) * n + (5 * n + 8 * m + 2) * n +
-      (5 * n + 5) * m + 7 * n + 21 * m + 3) fun _ t => ∃ σ', Tables N σ₀ M (r + 1) σ' ∧
-        Holds w ws σ' t := by
-  obtain ⟨rfl, hr₁, hr₂, hP, S, hS, hR, hcard⟩ := hσ
+    (hσ : Tables N σ₀ M r β σ) (hr : r < n) (i : ℕ) :
+    ∃ c, HT w s (round (⟨n, m, ws⟩, i)) c fun _ t => ∃ β', c + β' ≤ β + (15 * n + 27 * m + 5) ∧
+      ∃ σ', Tables N σ₀ M (r + 1) β' σ' ∧ Holds w ws σ' t := by
+  obtain ⟨rfl, hr₁, hr₂, hP, S, hS, hS', hR, hcard, rfl⟩ := hσ
   have hrM : (r + 1) * M ≤ n * M := Nat.mul_le_mul_right M hr
   have hrM' : (r + 1) * M = r * M + M := by ring
   have hwM : Room w M := hw.mono (by omega)
-  unfold round
-  refine rd h.pos rfl ?_
-  refine cl (findStep_loop h hwM hbd) fun x t ⟨hx, rN, rP, ht⟩ => ?_
-  rcases hx with ⟨rfl, hx⟩ | ⟨x, rfl, hxd, hx⟩
+  obtain ⟨x, t, -, -, hrun, -, hx, ht⟩ :=
+    Memory.FramedTriple.exists_eq (findStep_loop h)
+  rcases hx with ⟨hxn, hx⟩ | ⟨x, rfl, hx⟩
   · have huniv : S = Finset.univ := by
       by_contra hne
       obtain ⟨x, hxS, hxt⟩ := hD.exists_negPart_eq_top hN Sᶜ
         (Finset.ne_empty_iff_nonempty.mp fun h => hne (by simpa using h))
-      obtain ⟨z, hz, hzd⟩ := hx x x.isLt (by simpa [hS] using hxS)
-      exact hz (hxt z (by simpa [hS] using hzd))
-    simp only [ite_true]
-    refine .pure ⟨{ σ with rN := rN, rP := rP },
-      ⟨rfl, hr₁, hr₂, hP, S, hS, hR.mono (by omega), ?_⟩, ht⟩
+      refine hx x ((hS' x (by simpa using hxS)).1.trans ?_)
+      rw [countOn, Finset.filter_eq_empty_iff.mpr fun z hz => not_not.mpr (hxt z hz)]
+      rfl
+    refine ⟨1 * n + 1, ?_⟩
+    unfold round
+    refine rd h.pos rfl ?_
+    refine cl hrun fun _ _ ⟨h₁, h₂⟩ => ?_
+    subst h₁ h₂
+    simp only [hxn, ite_true]
+    refine .pure ⟨_, by omega, σ,
+      ⟨rfl, hr₁, hr₂, hP, S, hS, hS', hR.mono (by omega), ?_, rfl⟩, ht⟩
     rw [huniv, Finset.card_univ, Fintype.card_fin]; exact hr
-  · have hxn : ¬ x.val = n := x.isLt.ne
-    have hxS : x ∉ S := by simpa [hS] using hxd
+  · have hxS : x ∉ S := fun h => by simp [hS x h] at hx
     have htop : ∀ z, z ∉ S → σ.net.negPart x z = ⊤ := fun z hz => by
-      by_contra hne; exact hz (by simpa [hS] using hx z hne)
+      have h₀ : countOn Sᶜ (σ.net.negPart x) = 0 := by have := (hS' x hxS).1; omega
+      exact not_not.mp (Finset.filter_eq_empty_iff.mp (Finset.card_eq_zero.mp h₀) (by simpa))
+    have hsum : ∑ y ∈ Sᶜ, weight σ.net y =
+        weight σ.net x + ∑ y ∈ (insert x S)ᶜ, weight σ.net y := by
+      rw [← Finset.insert_compl_insert hxS, Finset.sum_insert (by simp)]
+    refine ⟨15 * n + 27 * m + 5 + weight σ.net x, ?_⟩
+    unfold round
+    refine rd h.pos rfl ?_
+    refine cl hrun fun _ _ ⟨h₁, h₂⟩ => ?_
+    subst h₁ h₂
+    have hxn : ¬ x.val = n := x.isLt.ne
     simp only [hxn, ite_false]
     refine cl (rowProg_triple ht hwM hbd x) fun _ _ h₁ => ?_
     have hrdy : Ready σ.net { σ with rN := σ.net.negPart x, rP := σ.net.nonnegPart x } x M
@@ -237,35 +148,51 @@ private theorem round_triple {N : ExtendedSTNU (Fin n) (Fin m) ℤ} {σ₀ : St 
         act := fun k hk he => negPart_act_ne_top hN hk (he ▸ htop x hxS)
         bd := hbd, le := by omega }
     have hw' : Room w (M + (n * M + r * M)) := hw.mono (by omega)
-    refine cl (fillT_loop h₁ hw' hrdy hR.bdT) fun _ _ h₂ => ?_
-    refine cl (fillQ_loop h₂ hw' { hrdy with } hR.bdQ) fun _ _ h₃ => ?_
-    refine (h₃.wr_done x (v := true) (hw.fits.of_le (by simp))).mono (by omega)
-      fun _ _ h₄ => ⟨{ σ with
-        T := Function.update σ.T x (nextT σ.net σ.T x), Q :=
-          Function.update σ.Q x (nextQ σ.net σ.Q x)
-        done := Function.update σ.done x true, rN := σ.net.negPart x, rP := σ.net.nonnegPart x },
-        ⟨rfl, hr₁, hr₂, hP, insert x S, fun z => ?_,
-        (hR.next hD hN hbd (by omega) htop).mono (by omega), ?_⟩, h₄⟩
-    · by_cases hz : z = x
-      · subst hz; simp
-      · simp [hz, hS]
+    have hwt : weight σ.net x = 4 * n * count (σ.net.negPart x) +
+      4 * m * count (σ.net.negPart x) + (5 * n + 2) * count (σ.net.wait x) := by
+      unfold weight; ring
+    refine cl (fillT_triple h₁ hw' hf hrdy hR.bdT) fun _ _ h₂ => ?_
+    refine cl (fillQ_triple h₂ hw' hf { hrdy with } hR.bdQ) fun _ _ h₃ => ?_
+    refine cl (h₃.wr_done x (v := 0) (Nat.two_pow_pos w)) fun _ _ h₄ => ?_
+    refine (uncount_loop h₄ x).mono (by omega) fun _ _ h₅ => ⟨_, by rw [hsum]; omega,
+      { σ with
+        T := Function.update σ.T x (nextT σ.net σ.T x)
+        Q := Function.update σ.Q x (nextQ σ.net σ.Q x)
+        done := _, rN := _, rP := _ },
+      ⟨rfl, hr₁, hr₂, hP, insert x S, fun z hz => ?_, fun z hz => ?_,
+        (hR.next hD hN hbd (by omega) htop).mono (by omega), ?_, rfl⟩, h₅⟩
+    · rcases Finset.mem_insert.mp hz with rfl | hz
+      · simp
+      · have hzx : z ≠ x := fun e => hxS (e ▸ hz)
+        simp [hzx, hS z hz]
+    · have hzx : z ≠ x := fun e => hz (e ▸ Finset.mem_insert_self x S)
+      obtain ⟨h₁, h₂⟩ := hS' z fun h => hz (Finset.mem_insert_of_mem h)
+      refine ⟨?_, by simp [hzx, h₂]⟩
+      rw [← Finset.insert_compl_insert hxS, countOn_insert (by simp)] at h₁
+      simp only [ne_eq, hzx, not_false_eq_true, Function.update_of_ne, h₂, h₁]
+      split_ifs <;> omega
     · rw [Finset.card_insert_of_notMem hxS]; omega
 
 theorem rounds_loop {N : ExtendedSTNU (Fin n) (Fin m) ℤ} (h : Holds w ws σ s)
+    (hf : Fits w (Lay.out ⟨n, m, ws⟩))
     (hw : Room w (2 * (n * M) + M)) (hbd : NetBd N M) (hD : N.IsDispatchable) (hN : N.WellFormed)
-    (hnet : σ.net = N) (hP : σ.P = N.nonnegDist (List.finRange n)) (hdone : ∀ z, σ.done z = false)
-    (hT : ∀ i j, Bd (n * M) (σ.T i j)) (hQ : ∀ i k, Bd (n * M) (σ.Q i k)) :
-    HT w s (forRangeProg round ⟨n, m, ws⟩ n) (((9 * n + 21 * m + 2) * n +
-      (5 * n + 8 * m + 2) * n + (5 * n + 5) * m + 7 * n + 21 * m + 3) * n) fun _ t =>
-        ∃ σ', σ'.net = N ∧ σ'.root = σ.root ∧ σ'.off = σ.off ∧
+    (hnet : σ.net = N) (hP : σ.P = N.nonnegDist (List.finRange n)) (hT : σ.T = N.negPart)
+    (hdone : ∀ x, σ.done x = 1 + count (N.negPart x)) (hQ : ∀ i k, Bd (n * M) (σ.Q i k)) :
+    HT w s (forRangeProg round ⟨n, m, ws⟩ n) (∑ x, weight N x + (15 * n + 27 * m + 5) * n)
+      fun _ t => ∃ σ', σ'.net = N ∧ σ'.root = σ.root ∧ σ'.off = σ.off ∧
           σ'.T = N.worstDist (List.finRange n) ∧
           σ'.Q = N.waitDist (List.finRange n) ∧ (∀ i j, Bd (2 * (n * M)) (σ'.T i j)) ∧
           (∀ i k, Bd (2 * (n * M)) (σ'.Q i k)) ∧ Holds w ws σ' t := by
-  have hσ : Tables N σ M 0 σ := ⟨hnet, rfl, rfl, hP, ∅, by simpa using hdone,
-    ⟨by simp, by simp, by simpa using hT, by simpa using hQ⟩, by simp⟩
-  refine loop (fun r t => ∃ σ', Tables N σ M r σ' ∧ Holds w ws σ' t) ⟨σ, hσ, h⟩
-    (fun r t ⟨σ', hσ', ht⟩ => round_triple ht hw hbd hD hN hσ' r.isLt r) ?_
-  rintro t ⟨σ', ⟨hnet, hr₁, hr₂, -, S, -, hR, hcard⟩, ht⟩
+  have hσ : Tables N σ M 0 (∑ x, weight N x) σ := ⟨hnet, rfl, rfl, hP, ∅, by simp,
+    fun z _ => ⟨by simpa using hdone z, by rw [hT]⟩,
+    ⟨by simp, by simp, fun x y => by
+      rw [hT]
+      exact (bd_negPart hbd).mono ((Nat.le_mul_of_pos_left M x.pos).trans (by omega)),
+      by simpa using hQ⟩, by simp, by simp⟩
+  refine (forRangeProg_framed_budget (bodySafe := fun _ _ _ => True)
+    (fun r β t => ∃ σ', Tables N σ M r β σ' ∧ Holds w ws σ' t) ⟨σ, hσ, h⟩
+    (fun r hr β t ⟨σ', hσ', ht⟩ _ => ⟨trivial, round_triple ht hf hw hbd hD hN hσ' hr r⟩) ?_).2
+  rintro β t ⟨σ', ⟨hnet, hr₁, hr₂, -, S, -, -, hR, hcard, -⟩, ht⟩ -
   have huniv : S = Finset.univ :=
     Finset.eq_univ_of_card S (le_antisymm (Finset.card_le_univ S) (by simpa using hcard))
   subst huniv

@@ -760,8 +760,9 @@ def otDeliverWordEnv :
       (RoutedNetQ 2 (SubSessionInput ℕ (OTInput (List Bool)))
         (DynNetQ ℕ Unit (RoutedNetQ 2 (OTInput (List Bool)) OTBackdoor)))
       (RoutedNetR (OTOutput (List Bool))
-        (Unit ⊕ RoutedNetR (OTOutput (List Bool)) OTBackdoorReply)) := fun _ _ => do
-  let _ ← ProbOracleComp.query (.inl (0, ⟨0, .send ⟨[], []⟩⟩))
+        (Unit ⊕ RoutedNetR (OTOutput (List Bool)) OTBackdoorReply)) := fun κ _ => do
+  let m := List.replicate (2 ^ 2 ^ κ) false
+  let _ ← ProbOracleComp.query (.inl (0, ⟨0, .send ⟨m, m⟩⟩))
   let _ ← ProbOracleComp.query (.inl (1, ⟨0, .choose false⟩))
   let _ ← ProbOracleComp.query (.inr (.inr (.sub 0 (.inr .deliver))))
   let _ ← ProbOracleComp.query (.inl (1, ⟨0, .query⟩))
@@ -770,8 +771,9 @@ def otDeliverWordEnv :
 def otDeliverMultiEnv :
     Environment 2 (SubSessionInput ℕ (OTInput (List Bool))) (OTOutput (List Bool))
       (RoutedNetQ 2 (SubSessionInput ℕ (OTInput (List Bool))) (SubSessionBackdoor ℕ OTBackdoor))
-      (RoutedNetR (OTOutput (List Bool)) OTBackdoorReply) := fun _ _ => do
-  let _ ← ProbOracleComp.query (.inl (0, ⟨0, .send ⟨[], []⟩⟩))
+      (RoutedNetR (OTOutput (List Bool)) OTBackdoorReply) := fun κ _ => do
+  let m := List.replicate (2 ^ 2 ^ κ) false
+  let _ ← ProbOracleComp.query (.inl (0, ⟨0, .send ⟨m, m⟩⟩))
   let _ ← ProbOracleComp.query (.inl (1, ⟨0, .choose false⟩))
   let _ ← ProbOracleComp.query (.inr (.inr ⟨0, .deliver⟩))
   let _ ← ProbOracleComp.query (.inl (1, ⟨0, .query⟩))
@@ -784,14 +786,17 @@ theorem not_protocolCap_of_four_steps {NQ NR : Type} {net : WordPort NQ NR}
       (RoutedNetR (OTOutput (List Bool)) NR)}
     (q₃ : RoutedNetQ 2 (SubSessionInput ℕ (OTInput (List Bool))) NQ)
     (hZ : ∀ κ z, Z κ z = (do
-      let _ ← ProbOracleComp.query (.inl (0, ⟨0, .send ⟨[], []⟩⟩))
+      let m := List.replicate (2 ^ 2 ^ κ) false
+      let _ ← ProbOracleComp.query (.inl (0, ⟨0, .send ⟨m, m⟩⟩))
       let _ ← ProbOracleComp.query (.inl (1, ⟨0, .choose false⟩))
       let _ ← ProbOracleComp.query (.inr q₃)
       let _ ← ProbOracleComp.query (.inl (1, ⟨0, .query⟩))
       pure true))
     (hsteps : ∀ κ, ∃ (s₀ s₁ s₂ s₃ s₄ : (F κ ∅).State) (r₁ r₂ r₃ : _),
       s₀ ∈ (F κ ∅).init.eval.support ∧
-      ((corruptRouter ∅ (F κ ∅)).handle (.inl (0, ⟨0, .send ⟨[], []⟩⟩))).run s₀ = pure (r₁, s₁) ∧
+      ((corruptRouter ∅ (F κ ∅)).handle (.inl (0, ⟨0, .send
+        ⟨List.replicate (2 ^ 2 ^ κ) false, List.replicate (2 ^ 2 ^ κ) false⟩⟩))).run s₀ =
+        pure (r₁, s₁) ∧
       ((corruptRouter ∅ (F κ ∅)).handle (.inl (1, ⟨0, .choose false⟩))).run s₁ = pure (r₂, s₂) ∧
       ((corruptRouter ∅ (F κ ∅)).handle (.inr q₃)).run s₂ = pure (r₃, s₃) ∧
       ((corruptRouter ∅ (F κ ∅)).handle (.inl (1, ⟨0, .query⟩))).run s₃ =
@@ -831,16 +836,9 @@ private theorem testStateT_map_app {σ α β : Type} {m : Type → Type} [Monad 
     (f <$> x) s = Prod.map f _root_.id <$> x s :=
   StateT.run_map f x s
 
-private theorem testFitOTMessages_empty (n : ℕ) :
-    fitOTMessages n ⟨[], []⟩ =
-      ⟨List.replicate n false, List.replicate n false⟩ := by
-  have h0 : List.ofFn (Cslib.BitString.ofList n []) = List.replicate n false :=
-    List.ext_getElem (by simp) fun i hi _ => by simp [Cslib.BitString.ofList]
-  simp [fitOTMessages, h0]
-
 -- Sharpness: at super-exponential `len κ = 2 ^ 2 ^ κ`, `Computational.ProtocolCap` FAILS on
 -- `composeDynWord (dynStringOTForward ℕ) (fotFixedLen superExp).toProtocol`, confirming that
--- `Cslib.PolynomiallyBounded len` in `execCap_dynStringOTIdeal_of_cost` cannot be dropped.
+-- `Cslib.PolynomiallyBounded len` in `protocolCap_composeDynWord_fotFixedLen` cannot be dropped.
 example :
     let superExp : ℕ → ℕ := fun κ => 2 ^ 2 ^ κ
     ¬ Computational.ProtocolCap (dynStringOTPartyPort Decoder.nat)
@@ -868,8 +866,8 @@ example :
     dsimp only [composeDynWord]
     refine (forwardWrap_comp_inl _ _ _ _ _ _).trans ?_
     simp [dynSessionRouterWord, parFinLazyWord, corruptRouter, IdealFunctionality.toProtocol,
-      fotFixedLen, fotFixedLenInput, testFitOTMessages_empty, StateT.run,
-      ProbOracleComp.sample_pure, List.lookup, Cslib.ForMathlib.List.upsertAssoc, st₁, msg]
+      fotFixedLen, fotFixedLenInput, StateT.run, ProbOracleComp.sample_pure, List.lookup,
+      Cslib.ForMathlib.List.upsertAssoc, st₁, msg, superExp]
     rfl
   · rw [corruptRouter_handle_inl_of_notMem _ _ (Finset.notMem_empty 1)]
     dsimp only [composeDynWord]
@@ -897,7 +895,7 @@ example :
 
 -- Sharpness: at super-exponential `len κ = 2 ^ 2 ^ κ`, `Computational.ProtocolCap` FAILS on
 -- `((fotFixedLen superExp).multiSession ℕ).toProtocol`, confirming that
--- `Cslib.PolynomiallyBounded len` in `execCap_dynStringOTMultiIdeal_of_cost` cannot be dropped.
+-- `Cslib.PolynomiallyBounded len` in `protocolCap_multiSession_fotFixedLen` cannot be dropped.
 example :
     let superExp : ℕ → ℕ := fun κ => 2 ^ 2 ^ κ
     ¬ Computational.ProtocolCap (dynStringOTPartyPort Decoder.nat)
@@ -929,8 +927,8 @@ example :
     exact (PMF.mem_support_pure_iff _ _).mpr rfl
   · rw [corruptRouter_handle_inl_of_notMem _ _ (Finset.notMem_empty 0)]
     simp [IdealFunctionality.toProtocol, IdealFunctionality.multiSession, fotFixedLen,
-      lazySessionStep, fotFixedLenInput, testFitOTMessages_empty, StateT.run,
-      ProbOracleComp.sample_pure, st₁, msg]
+      lazySessionStep, fotFixedLenInput, StateT.run, ProbOracleComp.sample_pure, st₁, msg,
+      superExp]
     rfl
   · rw [corruptRouter_handle_inl_of_notMem _ _ (Finset.notMem_empty 1)]
     simp [IdealFunctionality.toProtocol, IdealFunctionality.multiSession, fotFixedLen,

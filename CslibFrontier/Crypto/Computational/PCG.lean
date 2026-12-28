@@ -12,7 +12,7 @@ public import CslibFrontier.Foundations.Data.BitString.List.Operations
 public import CslibFrontier.Languages.Probabilistic.BitString
 import CslibFrontier.Foundations.Data.BitString.List.Rows
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 
@@ -334,15 +334,12 @@ private theorem subfieldVOLECorrelation_rsample_true_step (M : ℕ → ℕ) (n :
       PMF.pure (u' ++ subfieldVOLEMask n (M n) u' w delta, delta ++ w)
   · simp [PMF.bind_map, Function.comp_def]
   · rw [uniformList_map_subfieldVOLEMask]
-    trans (BitString.uniformList (M n)).bind fun u' =>
-      (BitString.uniformList (M n * n)).bind fun w =>
-        PMF.pure (u' ++ subfieldVOLEMask n (M n) u' w delta, delta ++ w)
-    · pmf_swap
-    · refine congrArg _ (funext fun u' => ?_)
-      conv_lhs => rw [← uniformList_map_subfieldVOLEMask n (M n) u' delta]
-      rw [PMF.bind_map]
-      refine Probability.PMF.bind_congr_on_support _ _ _ fun v hv => ?_
-      simp [subfieldVOLEMask_involutive u' (BitString.length_of_mem_support_uniformList hv) delta]
+    rhl_swap left u' to_front
+    refine congrArg _ (funext fun u' => ?_)
+    conv_lhs => rw [← uniformList_map_subfieldVOLEMask n (M n) u' delta]
+    rw [PMF.bind_map]
+    refine Probability.PMF.bind_congr_on_support _ _ _ fun v hv => ?_
+    simp [subfieldVOLEMask_involutive u' (BitString.length_of_mem_support_uniformList hv) delta]
 
 /-- Exact reverse-sampling identity for `subfieldVOLECorrelation`: sampling `(r₀, r₁)` and
 reverse-sampling either party equals `subfieldVOLECorrelation.sample`. -/
@@ -375,26 +372,13 @@ theorem subfieldVOLECorrelation_rsample_exact (M : ℕ → ℕ) (known : Bool) (
     have hu_len : u.length = M n := BitString.length_of_mem_support_uniformList hu
     refine Probability.PMF.bind_congr_on_support _ _ _ fun v _ => ?_
     rw [List.take_left' hu_len, List.drop_left' hu_len, PMF.bind_const]
-  · simp only [↓reduceIte, ProbComp.eval_bind, BitString.eval_sampleList, ProbComp.eval_pure,
-      PMF.bind_bind, PMF.pure_bind]
-    trans (BitString.uniformList n).bind fun delta =>
-        (BitString.uniformList (M n)).bind fun u =>
-          (BitString.uniformList (M n * n)).bind fun v =>
-            (BitString.uniformList (M n)).bind fun u' =>
-              PMF.pure (u' ++ subfieldVOLEMask n (M n) u'
-                  ((delta ++ subfieldVOLEMask n (M n) u v delta).drop n)
-                  ((delta ++ subfieldVOLEMask n (M n) u v delta).take n),
-                delta ++ subfieldVOLEMask n (M n) u v delta)
-    · pmf_swap
-    · trans (BitString.uniformList n).bind fun delta =>
-          (BitString.uniformList (M n)).bind fun u' =>
-            (BitString.uniformList (M n * n)).bind fun v =>
-              PMF.pure (u' ++ v, delta ++ subfieldVOLEMask n (M n) u' v delta)
-      · refine Probability.PMF.bind_congr_on_support _ _ _ fun delta hd => ?_
-        simp_rw [fun u => subfieldVOLECorrelation_rsample_true_step M n u delta
-          (BitString.length_of_mem_support_uniformList hd)]
-        exact PMF.bind_const _ _
-      · pmf_swap
+  · simp only [↓reduceIte, BitString.eval_sampleList, rhl_inline, -Tactic.PRHL.bindAssocNamed]
+    rhl_swap left delta to_front
+    rhl_swap right delta to_front
+    refine Probability.PMF.bind_congr_on_support _ _ _ fun delta hd => ?_
+    simp_rw [fun u => subfieldVOLECorrelation_rsample_true_step M n u delta
+      (BitString.length_of_mem_support_uniformList hd)]
+    exact PMF.bind_const _ _
 
 /-- Ideal subfield-VOLE correlation generator over `𝔽₂ ⊆ 𝔽₂^n` of batch length `M n`:
 party `false` (VOLE sender) gets `u ++ v` (`u ∈ 𝔽₂^{M n}`, `v ∈ (𝔽₂^n)^{M n}`); party `true`

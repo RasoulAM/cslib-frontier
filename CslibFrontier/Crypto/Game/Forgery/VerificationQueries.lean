@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Game.Forgery
 public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Languages.Probabilistic.UniformNat.ModIndex
 public import CslibFrontier.Languages.Probabilistic.UntilBad.PlantedQuery
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Trace
 import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
@@ -374,17 +375,15 @@ private theorem eval_vqForgeExperiment_zero {PK SK M Sig : Type} [Inhabited Sig]
     {A : PK → ProbOracleComp (forgeVqSpec M Sig) Unit}
     (hA : ∀ pk, IsVerificationQueryBounded (A pk) 0) :
     ProbComp.eval (vqForgeExperiment keyGen signer verify A) true = 0 := by
-  simp only [vqForgeExperimentWithFreshness, ProbComp.eval_bind, ProbComp.eval_pure]
-  refine nonpos_iff_eq_zero.mp (PMF.bind_apply_le_on_support _ fun ⟨pk, sk⟩ _ => ?_)
-  refine PMF.bind_apply_le_on_support _ fun ⟨⟨⟩, st⟩ hmem => ?_
+  rw [← Game.coe_succProbability_ennreal, Game.succProbability_eq_zero_of_support, ENNReal.coe_zero]
+  intro b hb
+  supp_cases hb [vqForgeExperimentWithFreshness] with ⟨⟨pk, sk⟩, _, ⟨⟨⟩, st⟩, hmem, rfl⟩
   have hle := ProbOracleComp.measure_runState_le (hA pk) (vqOracle signer verify pk sk)
     (fun s => if s.won then 1 else 0)
     (fun q s z hz => by
       cases q with
       | inl m =>
-        simp only [vqOracle, vqOracleWithFreshness, StateT.run, ProbComp.eval_map,
-          PMF.mem_support_map_iff] at hz
-        obtain ⟨⟨_, _⟩, -, rfl⟩ := hz
+        supp_cases hz [vqOracle, vqOracleWithFreshness, StateT.run] with ⟨⟨_, _⟩, _, rfl⟩
         simp
       | inr p =>
         cases z.2.won <;> simp)

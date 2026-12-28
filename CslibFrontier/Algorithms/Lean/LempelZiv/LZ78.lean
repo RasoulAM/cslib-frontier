@@ -9,9 +9,6 @@ module
 
 public import CslibFrontier.Init
 
-import Mathlib.Data.List.Infix
-import Mathlib.Data.List.Nodup
-
 /-!
 # Lempel–Ziv incremental parsing (LZ78)
 
@@ -29,8 +26,9 @@ followed by `a`. The example above becomes
 This file defines the parse, the pair encoder and decoder, and proves that the code is lossless.
 The number of phrases is bounded in `CslibFrontier.Algorithms.Lean.LempelZiv.LZ78Count`, and the
 bit-level code and its length bound are in `CslibFrontier.Algorithms.Lean.LempelZiv.LZ78Bits`. The
-functions are reference implementations with quadratic dictionary lookups; no running time is
-claimed.
+defining functions serve as specifications for proofs, while compiled execution uses proved
+`@[csimp]` array-backed implementations (`parseImpl`, `encodeImpl`, `decodePairsImpl`,
+`decodeImpl`); no formal running-time theorem is claimed.
 
 ## Main definitions
 
@@ -40,6 +38,10 @@ claimed.
   `[]` followed by one symbol.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.encode`, `Cslib.Algorithms.Lean.LempelZiv.LZ78.decode`:
   the (pointer, symbol) code.
+* `Cslib.Algorithms.Lean.LempelZiv.LZ78.parseImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.encodeImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.decodePairsImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.decodeImpl`: array-backed compiler implementations.
 
 ## Main results
 
@@ -55,6 +57,10 @@ claimed.
   distinct when the last phrase is new.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.isTreeStructured_parse`: the parse is tree structured.
 * `Cslib.Algorithms.Lean.LempelZiv.LZ78.decode_encode`: the pair code is lossless.
+* `Cslib.Algorithms.Lean.LempelZiv.LZ78.parse_eq_parseImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.encode_eq_encodeImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.decodePairs_eq_decodePairsImpl`,
+  `Cslib.Algorithms.Lean.LempelZiv.LZ78.decode_eq_decodeImpl`: proved `@[csimp]` replacements.
 
 ## References
 
@@ -359,5 +365,403 @@ theorem length_encodePhrases (dict ws : List (List α)) (ht : IsTreeStructured d
 /-- There is one pair per phrase. -/
 @[simp] theorem length_encode (x : List α) : (encode x).length = (parse x).length :=
   length_encodePhrases _ _ (isTreeStructured_parse x)
+
+/-! ## Compiled implementations -/
+
+private structure TrieInv (dict : List (List α)) (trie : Array (List (α × ℕ))) : Prop where
+  size_eq : trie.size = dict.length + 1
+  nodup : ([] :: dict).Nodup
+  prefix_closed : ∀ q ∈ dict, ∀ r, r <+: q → r ≠ [] → r ∈ dict
+  sound : ∀ (u : ℕ) (hu : u < trie.size) (a : α) (v : ℕ),
+    trie[u].lookup a = some v →
+      ∃ hv : v < trie.size,
+        ([] :: dict)[v]'(by simp only [List.length_cons]; omega) =
+          ([] :: dict)[u]'(by simp only [List.length_cons]; omega) ++ [a]
+  complete : ∀ (u : ℕ) (hu : u < trie.size) (a : α),
+    ([] :: dict)[u]'(by simp only [List.length_cons]; omega) ++ [a] ∈ dict →
+      (trie[u].lookup a).isSome
+
+private theorem trieInv_init : TrieInv ([] : List (List α)) #[[]] where
+  size_eq := rfl
+  nodup := List.nodup_singleton []
+  prefix_closed _ hq := by simp at hq
+  sound u hu a v h := by
+    have hu0 : u = 0 := by
+      have : (#[[]] : Array (List (α × ℕ))).size = 1 := rfl
+      omega
+    subst hu0
+    simp at h
+  complete _ _ _ h := by simp at h
+
+private theorem trieInv_step_some {dict : List (List α)} {trie : Array (List (α × ℕ))}
+    (hinv : TrieInv dict trie) {u : ℕ} (hu : u < trie.size) {a : α} {v : ℕ}
+    (hfind : trie[u].lookup a = some v) :
+    ∃ hv : v < trie.size,
+      ([] :: dict)[v]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) =
+        ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++ [a] ∧
+      ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++ [a] ∈
+        dict := by
+  obtain ⟨hv, hval⟩ := hinv.sound u hu a v hfind
+  refine ⟨hv, hval, ?_⟩
+  have hmem : ([] :: dict)[v]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ∈
+      [] :: dict := List.getElem_mem _
+  rcases List.mem_cons.1 hmem with hnil | hmem'
+  · have : ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++ [a] =
+        [] := hval.symm.trans hnil
+    simp at this
+  · exact hval ▸ hmem'
+
+private theorem trieInv_step_none {dict : List (List α)} {trie : Array (List (α × ℕ))}
+    (hinv : TrieInv dict trie) {u : ℕ} (hu : u < trie.size) {a : α}
+    (hfind : trie[u].lookup a = none) :
+    ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++ [a] ∉
+      dict := fun hmem => by
+  have := hinv.complete u hu a hmem
+  simp [hfind] at this
+
+private theorem trieInv_insert {dict : List (List α)} {trie : Array (List (α × ℕ))}
+    (hinv : TrieInv dict trie) {u : ℕ} (hu : u < trie.size) (a : α)
+    (hnot : ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++
+      [a] ∉ dict) :
+    TrieInv
+      (dict ++ [([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++
+        [a]])
+      ((trie.modify u fun cs => (a, trie.size) :: cs).push []) := by
+  have hsz := hinv.size_eq
+  have hlen : ([] :: dict).length = trie.size := by simp only [List.length_cons, hsz]
+  set p := ([] :: dict)[u]'(by omega) ++ [a] with hp
+  set trie' := (trie.modify u fun cs => (a, trie.size) :: cs).push []
+  have htrie' : trie'.size = trie.size + 1 := by simp [trie']
+  have hlen' : ([] :: (dict ++ [p])).length = trie'.size := by simp [htrie', hsz]
+  have hget_lt {k : ℕ} (hk : k < trie.size) :
+      ([] :: (dict ++ [p]))[k]'(by omega) = ([] :: dict)[k]'(by omega) :=
+    List.getElem_append_left (as := [] :: dict) (bs := [p]) (by omega)
+  have hget_eq : ([] :: (dict ++ [p]))[trie.size]'(by omega) = p := by
+    simpa [hlen] using List.getElem_append_right (as := [] :: dict) (bs := [p])
+      (i := trie.size) (h₁ := by omega) (h₂ := by simp [hsz])
+  refine ⟨by simp [htrie', hsz], ?_, ?_, ?_, ?_⟩
+  · refine List.nodup_append.2 ⟨hinv.nodup, List.nodup_singleton p, fun b hb c hc hbc => ?_⟩
+    exact (List.mem_cons.1 ((List.mem_singleton.1 hc ▸ hbc) ▸ hb)).elim (by simp [p]) hnot
+  · intro q hq r hpre hr
+    rcases List.mem_append.1 hq with hq | hq
+    · exact List.mem_append_left _ (hinv.prefix_closed q hq r hpre hr)
+    · rcases List.prefix_concat_iff.1 (List.mem_singleton.1 hq ▸ hpre) with rfl | hpre'
+      · exact List.mem_append_right _ List.mem_cons_self
+      · rcases u with _ | u'
+        · exact absurd (List.prefix_nil.1 hpre') hr
+        · exact List.mem_append_left _ (hinv.prefix_closed dict[u'] (List.getElem_mem _) r hpre' hr)
+  · intro w hw b v hf
+    simp only [trie', Array.getElem_push, Array.size_modify] at hf
+    split_ifs at hf with hw'
+    · by_cases hit : w = u ∧ a = b
+      · obtain ⟨rfl, rfl⟩ := hit
+        simp only [Array.getElem_modify_self, List.lookup_cons_self, Option.some.injEq] at hf
+        subst hf
+        exact ⟨by omega, by rw [hget_eq, hget_lt hw', hp]⟩
+      · have hf' : trie[w].lookup b = some v := by
+          rw [Array.getElem_modify] at hf
+          split_ifs at hf with hwu
+          · simpa [List.lookup_cons,
+              beq_eq_false_iff_ne.2 fun h => hit ⟨hwu.symm, h.symm⟩] using hf
+          · exact hf
+        obtain ⟨hv, hval⟩ := hinv.sound w hw' b v hf'
+        exact ⟨by omega, by rw [hget_lt hv, hget_lt hw', hval]⟩
+    · simp at hf
+  · intro w hw b hmem
+    have hw' : w < trie.size := Nat.lt_of_le_of_ne (by omega) fun heq => by
+      subst heq
+      rw [hget_eq] at hmem
+      rcases List.mem_append.1 hmem with hmem' | hmem'
+      · exact hnot (hinv.prefix_closed _ hmem' p (List.prefix_append p [b]) (by simp [p]))
+      · exact absurd (congrArg List.length (List.mem_singleton.1 hmem')) (by simp)
+    rw [hget_lt hw'] at hmem
+    simp only [trie', Array.getElem_push, Array.size_modify, hw', ↓reduceDIte, Array.getElem_modify]
+    rcases List.mem_append.1 hmem with hmem' | hmem'
+    · split_ifs
+      · cases hba : b == a <;> simp [List.lookup_cons, hba, hinv.complete w hw' b hmem']
+      · exact hinv.complete w hw' b hmem'
+    · have heq := hp ▸ List.mem_singleton.1 hmem'
+      have hba : b = a := by simpa using congrArg List.getLast? heq
+      have hwu := (List.Nodup.getElem_inj_iff hinv.nodup).1
+        (by simpa using congrArg List.dropLast heq)
+      subst hwu hba
+      simp
+
+private theorem parseAux_eq_of_le {f₁ f₂ : ℕ} (dict : List (List α)) (x : List α)
+    (h₁ : x.length ≤ f₁) (h₂ : x.length ≤ f₂) :
+    parseAux f₁ dict x = parseAux f₂ dict x := by
+  induction f₁ generalizing f₂ dict x with
+  | zero =>
+    have hx : x = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.1 h₁)
+    subst hx
+    simp only [parseAux_eq_nil_of_nil]
+  | succ f₁ ih =>
+    rcases x with _ | ⟨a, x⟩
+    · simp only [parseAux_eq_nil_of_nil]
+    · rcases f₂ with _ | f₂
+      · simp at h₂
+      · have hlt := length_splitPhrase_snd_lt dict a x
+        simp only [parseAux]
+        exact congrArg _ (ih _ _ (by simp only [List.length_cons] at h₁ hlt; omega)
+          (by simp only [List.length_cons] at h₂ hlt; omega))
+
+private def parseTrieGo (trie : Array (List (α × ℕ))) (u : ℕ)
+    (revAcc : List α) (out : Array (List α)) : List α → List (List α)
+  | [] => if revAcc.isEmpty then out.toList else (out.push revAcc.reverse).toList
+  | a :: rest =>
+    match (trie.getD u []).lookup a with
+    | some v => parseTrieGo trie v (a :: revAcc) out rest
+    | none =>
+      let p := (a :: revAcc).reverse
+      let newId := trie.size
+      let trie' := (trie.modify u fun cs => (a, newId) :: cs).push []
+      parseTrieGo trie' 0 [] (out.push p) rest
+
+private theorem parseTrieGo_eq (xs : List α) :
+    ∀ (dict : List (List α)) (trie : Array (List (α × ℕ))) (u : ℕ)
+      (revAcc : List α) (out : Array (List α)) (hinv : TrieInv dict trie) (hu : u < trie.size),
+      revAcc.reverse =
+          ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) →
+      parseTrieGo trie u revAcc out xs =
+        if revAcc.isEmpty then out.toList ++ parseAux xs.length dict xs
+        else
+          let sr := splitPhraseAux dict revAcc.reverse xs
+          out.toList ++ sr.1 :: parseAux sr.2.length (dict ++ [sr.1]) sr.2 := by
+  induction xs with
+  | nil =>
+    intro dict trie u revAcc out _ _ _
+    dsimp only [parseTrieGo]
+    split_ifs <;> simp [parseAux, splitPhraseAux]
+  | cons a rest ih =>
+    intro dict trie u revAcc out hinv hu hacc
+    have hget : trie.getD u [] = trie[u] := (Array.getElem_eq_getD (h := hu) []).symm
+    have hgoal :
+        (if revAcc.isEmpty then out.toList ++ parseAux (a :: rest).length dict (a :: rest)
+        else
+          let sr := splitPhraseAux dict revAcc.reverse (a :: rest)
+          out.toList ++ sr.1 :: parseAux sr.2.length (dict ++ [sr.1]) sr.2) =
+        let sr := splitPhraseAux dict revAcc.reverse (a :: rest)
+        out.toList ++ sr.1 :: parseAux sr.2.length (dict ++ [sr.1]) sr.2 := by
+      split_ifs with hemp
+      · have hnil : revAcc = [] := List.isEmpty_iff.1 hemp
+        subst hnil
+        have hlt := length_splitPhrase_snd_lt dict a rest
+        simp only [splitPhrase, List.length_cons] at hlt
+        simp only [List.reverse_nil, List.length_cons, parseAux, splitPhrase]
+        rw [parseAux_eq_of_le (dict ++ [(splitPhraseAux dict [] (a :: rest)).1])
+          (splitPhraseAux dict [] (a :: rest)).2 (by omega) le_rfl]
+      · rfl
+    rw [hgoal, parseTrieGo, hget]
+    rcases hfind : trie[u].lookup a with _ | v
+    · dsimp only
+      have hnot := trieInv_step_none hinv hu hfind
+      have hnot' : revAcc.reverse ++ [a] ∉ dict := hacc ▸ hnot
+      have hinv' := trieInv_insert hinv hu a hnot
+      have h0 : 0 < ((trie.modify u fun cs => (a, trie.size) :: cs).push []).size := by
+        simp only [Array.size_push, Array.size_modify]
+        omega
+      have hp : (a :: revAcc).reverse =
+          ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++ [a] :=
+        by rw [List.reverse_cons, hacc]
+      rw [hp, ih _ _ 0 [] (out.push _) hinv' h0 rfl]
+      simp only [List.isEmpty_nil, ↓reduceIte, Array.toList_push, List.append_assoc,
+        List.singleton_append, splitPhraseAux, hacc, hnot]
+    · dsimp only
+      obtain ⟨hv, hval, hmem⟩ := trieInv_step_some hinv hu hfind
+      have hmem' : revAcc.reverse ++ [a] ∈ dict := hacc ▸ hmem
+      have hacc' : (a :: revAcc).reverse =
+          ([] :: dict)[v]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) := by
+        rw [List.reverse_cons, hacc, hval]
+      rw [ih dict trie v (a :: revAcc) out hinv hv hacc']
+      simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, splitPhraseAux, hmem',
+        List.reverse_cons]
+
+/-- Compiler implementation of `parse`, maintaining the phrase dictionary as an array-backed trie
+so each input symbol follows one trie edge without copying `dict` or recomputing `splitPhrase`. -/
+def parseImpl (x : List α) : List (List α) :=
+  parseTrieGo #[[]] 0 [] #[] x
+
+/-- Proved compiler replacement of `parse` by `parseImpl`. -/
+@[csimp] theorem parse_eq_parseImpl : @parse = @parseImpl := by
+  funext α _ x
+  rw [parseImpl, parseTrieGo_eq x [] #[[]] 0 [] #[] trieInv_init Nat.zero_lt_one rfl]
+  simp [parse]
+
+private def encodeTrieGo (trie : Array (List (α × ℕ))) (parentU u : ℕ)
+    (lastSym : Option α) (out : Array (ℕ × α)) : List α → List (ℕ × α)
+  | [] =>
+    match lastSym with
+    | none => out.toList
+    | some a => (out.push (parentU, a)).toList
+  | a :: rest =>
+    match (trie.getD u []).lookup a with
+    | some v => encodeTrieGo trie u v (some a) out rest
+    | none =>
+      let newId := trie.size
+      let trie' := (trie.modify u fun cs => (a, newId) :: cs).push []
+      encodeTrieGo trie' 0 0 none (out.push (u, a)) rest
+
+private theorem encodeTrieGo_eq (xs : List α) :
+    ∀ (dict : List (List α)) (trie : Array (List (α × ℕ))) (parentU u : ℕ)
+      (lastSym : Option α) (out : Array (ℕ × α)) (hinv : TrieInv dict trie)
+      (hpu : parentU < trie.size) (hu : u < trie.size),
+      (lastSym = none → u = 0) →
+      (∀ b, lastSym = some b →
+        ([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) =
+          ([] :: dict)[parentU]'(by simp only [List.length_cons]; have := hinv.size_eq; omega) ++
+            [b]) →
+      encodeTrieGo trie parentU u lastSym out xs =
+        if lastSym.isNone then out.toList ++ encodePhrases dict (parseAux xs.length dict xs)
+        else
+          let sr := splitPhraseAux dict
+            (([] :: dict)[u]'(by simp only [List.length_cons]; have := hinv.size_eq; omega)) xs
+          out.toList ++
+            encodePhrases dict (sr.1 :: parseAux sr.2.length (dict ++ [sr.1]) sr.2) := by
+  induction xs with
+  | nil =>
+    intro dict trie parentU u lastSym out hinv hpu hu _ hsome
+    have hsz := hinv.size_eq
+    cases lastSym with
+    | none => simp [encodeTrieGo, parseAux, encodePhrases]
+    | some b =>
+      have hlast := hsome b rfl
+      simp only [encodeTrieGo, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
+        Array.toList_push, splitPhraseAux, List.length_nil, parseAux, encodePhrases, hlast,
+        List.getLast?_concat, List.dropLast_concat]
+      rw [hinv.nodup.idxOf_getElem]
+  | cons a rest ih =>
+    intro dict trie parentU u lastSym out hinv hpu hu hnone _
+    have hsz := hinv.size_eq
+    have hget : trie.getD u [] = trie[u] := (Array.getElem_eq_getD (h := hu) []).symm
+    have hgoal :
+        (if lastSym.isNone then
+          out.toList ++ encodePhrases dict (parseAux (a :: rest).length dict (a :: rest))
+        else
+          let sr := splitPhraseAux dict
+            (([] :: dict)[u]'(by simp only [List.length_cons]; omega)) (a :: rest)
+          out.toList ++
+            encodePhrases dict (sr.1 :: parseAux sr.2.length (dict ++ [sr.1]) sr.2)) =
+        let sr := splitPhraseAux dict
+          (([] :: dict)[u]'(by simp only [List.length_cons]; omega)) (a :: rest)
+        out.toList ++
+          encodePhrases dict (sr.1 :: parseAux sr.2.length (dict ++ [sr.1]) sr.2) := by
+      split_ifs with his
+      · have hu0 := hnone (Option.isNone_iff_eq_none.1 his)
+        subst hu0
+        have hlt := length_splitPhrase_snd_lt dict a rest
+        simp only [splitPhrase, List.length_cons] at hlt
+        simp only [List.getElem_cons_zero, List.length_cons, parseAux, splitPhrase]
+        rw [parseAux_eq_of_le (dict ++ [(splitPhraseAux dict [] (a :: rest)).1])
+          (splitPhraseAux dict [] (a :: rest)).2 (by omega) le_rfl]
+      · rfl
+    rw [hgoal, encodeTrieGo, hget]
+    rcases hfind : trie[u].lookup a with _ | v
+    · dsimp only
+      have hnot := trieInv_step_none hinv hu hfind
+      have hinv' := trieInv_insert hinv hu a hnot
+      have h0 : 0 < ((trie.modify u fun cs => (a, trie.size) :: cs).push []).size := by
+        simp only [Array.size_push, Array.size_modify]
+        omega
+      rw [ih _ _ 0 0 none (out.push (u, a)) hinv' h0 h0 (fun _ => rfl) (by simp)]
+      simp only [Option.isNone_none, ↓reduceIte, Array.toList_push, splitPhraseAux, hnot,
+        encodePhrases, List.getLast?_concat, List.dropLast_concat, List.append_assoc,
+        List.singleton_append]
+      rw [hinv.nodup.idxOf_getElem]
+    · dsimp only
+      obtain ⟨hv, hval, hmem⟩ := trieInv_step_some hinv hu hfind
+      rw [ih dict trie u v (some a) out hinv hu hv (by simp)
+        (fun b hb => Option.some.inj hb ▸ hval)]
+      simp only [Option.isNone_some, Bool.false_eq_true, ↓reduceIte, splitPhraseAux, hmem, hval]
+
+/-- Compiler implementation of `encode`, maintaining the phrase dictionary as an array-backed trie
+and emitting each `(pointer, symbol)` pair directly without scanning `dict`. -/
+def encodeImpl (x : List α) : List (ℕ × α) :=
+  encodeTrieGo #[[]] 0 0 none #[] x
+
+/-- Proved compiler replacement of `encode` by `encodeImpl`. -/
+@[csimp] theorem encode_eq_encodeImpl : @encode = @encodeImpl := by
+  funext α _ x
+  rw [encodeImpl, encodeTrieGo_eq x [] #[[]] 0 0 none #[] trieInv_init Nat.zero_lt_one
+    Nat.zero_lt_one (fun _ => rfl) (by simp)]
+  simp [encode, parse]
+
+omit [DecidableEq α] in
+private def decodePairsLoop (dict : Array (List α)) (out : Array (List α)) :
+    List (ℕ × α) → List (List α)
+  | [] => out.toList
+  | (j, a) :: ps =>
+    let phrase := dict.getD j [] ++ [a]
+    decodePairsLoop (dict.push phrase) (out.push phrase) ps
+
+omit [DecidableEq α] in
+private theorem decodePairsLoop_eq (ps : List (ℕ × α)) :
+    ∀ (dict : List (List α)) (arr out : Array (List α)),
+      arr.toList = [] :: dict →
+      decodePairsLoop arr out ps = out.toList ++ decodePairs dict ps := by
+  induction ps with
+  | nil =>
+    intro dict arr out _
+    simp [decodePairsLoop, decodePairs]
+  | cons p ps ih =>
+    intro dict arr out harr
+    rcases p with ⟨j, a⟩
+    have hget : arr.getD j [] = ([] :: dict).getD j [] := by
+      rw [Array.getD_eq_getD_getElem?, ← Array.getElem?_toList, harr, List.getD_eq_getElem?_getD]
+    dsimp only [decodePairsLoop, decodePairs]
+    rw [hget, ih (dict ++ [([] :: dict).getD j [] ++ [a]]) (arr.push _) (out.push _)
+      (by simp [Array.toList_push, harr])]
+    simp [Array.toList_push]
+
+omit [DecidableEq α] in
+/-- Compiler implementation of `decodePairs` backed by an `Array` dictionary for `O(1)` pointer
+lookup and amortized `O(1)` dictionary extension. -/
+def decodePairsImpl (dict : List (List α)) (ps : List (ℕ × α)) : List (List α) :=
+  decodePairsLoop ([] :: dict).toArray #[] ps
+
+/-- Proved compiler replacement of `decodePairs` by `decodePairsImpl`. -/
+@[csimp] theorem decodePairs_eq_decodePairsImpl : @decodePairs = @decodePairsImpl := by
+  funext α dict ps
+  rw [decodePairsImpl, decodePairsLoop_eq ps dict ([] :: dict).toArray #[] (by simp)]
+  simp
+
+omit [DecidableEq α] in
+private def decodeLoop (rdict : Array (List α)) (revOut : List α) : List (ℕ × α) → List α
+  | [] => revOut.reverse
+  | (j, a) :: ps =>
+    let revPhrase := a :: rdict.getD j []
+    decodeLoop (rdict.push revPhrase) (revPhrase ++ revOut) ps
+
+omit [DecidableEq α] in
+private theorem decodeLoop_eq (ps : List (ℕ × α)) :
+    ∀ (dict : List (List α)) (rdict : Array (List α)) (revOut : List α),
+      rdict.toList = ([] :: dict).map List.reverse →
+      decodeLoop rdict revOut ps = revOut.reverse ++ (decodePairs dict ps).flatten := by
+  induction ps with
+  | nil =>
+    intro dict rdict revOut _
+    simp [decodeLoop, decodePairs]
+  | cons p ps ih =>
+    intro dict rdict revOut hrdict
+    rcases p with ⟨j, a⟩
+    have hget : rdict.getD j [] = (([] :: dict).getD j []).reverse := by
+      rw [Array.getD_eq_getD_getElem?, ← Array.getElem?_toList, hrdict, List.getElem?_map,
+        List.getD_eq_getElem?_getD]
+      cases ([] :: dict)[j]? <;> rfl
+    dsimp only [decodeLoop, decodePairs]
+    rw [hget, ih (dict ++ [([] :: dict).getD j [] ++ [a]]) (rdict.push _) _
+      (by simp [Array.toList_push, hrdict, List.reverse_append])]
+    simp [List.reverse_append, List.append_assoc]
+
+omit [DecidableEq α] in
+/-- Compiler implementation of `decode` storing reversed dictionary phrases in an `Array` so each
+phrase is formed in `O(1)` and flattened into a single reversed output accumulator. -/
+def decodeImpl (ps : List (ℕ × α)) : List α :=
+  decodeLoop #[[]] [] ps
+
+/-- Proved compiler replacement of `decode` by `decodeImpl`. -/
+@[csimp] theorem decode_eq_decodeImpl : @decode = @decodeImpl := by
+  funext α ps
+  rw [decodeImpl, decodeLoop_eq ps [] #[[]] [] (by simp)]
+  simp [decode]
 
 end Cslib.Algorithms.Lean.LempelZiv.LZ78

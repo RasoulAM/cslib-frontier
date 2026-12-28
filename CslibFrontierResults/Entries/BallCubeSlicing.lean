@@ -30,6 +30,12 @@ register_result "ball-sinc-integral" where
     Cslib.Probability.AntiConcentration.BallSincIntegral.integral_abs_sinc_mul_rpow_le
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source Ball1986 (Proc. Amer. Math. Soc. 97(3):465-473, 1986, DOI \
+    10.1090/S0002-9939-1986-0840631-0) is gated by AMS HTTP 403 anti-bot protection and no \
+    non-gated PDF mirror was retrieved. Internal Lean inspection of ball_sinc_integral_le and \
+    corollaries found no defects. Not yet verified."
   scope := "For every real p ≥ 2, ball_sinc_integral_le proves \
     (1 / Real.pi) * ∫ t : ℝ, |Real.sinc t| ^ p ≤ Real.sqrt (2 / p) with Mathlib's \
     Real.sinc t = Real.sin t / t (Real.sinc 0 = 1). Tightness at p = 2 is witnessed by the \
@@ -53,6 +59,12 @@ register_result "ball-cube-slicing" where
     Cslib.Probability.AntiConcentration.BallCubeSlicing.ball_cube_slicing_le
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source Ball1986 (Proc. Amer. Math. Soc. 97(3):465-473, 1986, DOI \
+    10.1090/S0002-9939-1986-0840631-0) is gated by AMS HTTP 403 anti-bot protection and no \
+    non-gated PDF mirror was retrieved. Internal Lean inspection of ball_density_le and \
+    ball_cube_slicing_le found no defects. Not yet verified."
   scope := "For any n : ℕ, weights a : Fin n → ℝ with σ = Real.sqrt (∑ i, a i ^ 2) > 0, and \
     independent uniformHalf coordinates (Lebesgue measure restricted to [-1/2, 1/2], giving the \
     unit cube [-1/2, 1/2]^n), ball_density_le proves that for every c ≤ d the probability that \

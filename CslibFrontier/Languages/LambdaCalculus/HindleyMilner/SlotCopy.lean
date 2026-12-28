@@ -144,7 +144,7 @@ private theorem active_eval {old : PRAM.Expr} {i : Fin (b + 1)} {k : Fin s.trim.
     (here : Evaluates mem old (s.origin k).val 133 5)
     (eq : Equiv.swap (s.trim.root.castLE fits) 0 i = k.castLE fits) (j : Fin 3) :
     Evaluates mem (active q idx src base i.val old j)
-      (((save s.trim fits).edges.row atRow i).field j) 1048 7 := by
+      (((save s.trim fits s.trim_live).edges.row atRow i).field j) 1048 7 := by
   have tag := here.readIndexed (base := src.table.tag.base)
     (addr := src.table.tag.cell (s.origin k)) rfl (Fin.val_lt_of_le _ width)
   have data := desc.1 (s.origin k)
@@ -174,7 +174,8 @@ private theorem active_eval {old : PRAM.Expr} {i : Fin (b + 1)} {k : Fin s.trim.
 
 include width three size maps ok desc loc fits in
 theorem copy_eval (i : Fin (b + 1)) (j : Fin 3) :
-    Evaluates mem (copy q idx src base i.val j) (((save s.trim fits).edges.row atRow i).field j)
+    Evaluates mem (copy q idx src base i.val j)
+      (((save s.trim fits s.trim_live).edges.row atRow i).field j)
       1118 7 := by
   let k := Equiv.swap (s.trim.root.castLE fits) 0 i
   have fit := size i
@@ -190,7 +191,7 @@ theorem copy_eval (i : Fin (b + 1)) (j : Fin 3) :
     have old := q.old_eval width maps ok (i := x) swapped
     exact active_eval width three size maps ok desc loc fits old rfl j
   · rw [ite_eq_right hi, ite_eq_left rfl]
-    have pad : (save s.trim fits).edges i = none := by
+    have pad : (save s.trim fits s.trim_live).edges i = none := by
       rw [save_edges]
       change Option.map _ ((s.trim.pad fits).edges k) = none
       simp [Signature.pad, hi]

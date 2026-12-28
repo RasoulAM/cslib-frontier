@@ -287,6 +287,61 @@ theorem rfc9528_tamper_and_unmask :
   refine ⟨by decide +kernel, by decide +kernel,
     edhocByteSchedule_unmask_ciphertext2 (Option.some_get edhocSigmaSchedule?_isSome).symm⟩
 
+/-- Positive and negative 64-bit `EDHOC_Exporter` / `edhocKDF` CBOR boundary witnesses on
+`edhocSuiteSHA256`: distinct RFC 9528 Section 4.2 64-bit labels (`256 ^ 4`, `256 ^ 4 + 1`, and
+`256 ^ 8 - 1`) encode with additional-info 27 and produce distinct 16-byte keys, whereas
+overflowing labels or lengths (`≥ 256 ^ 8`) fail closed with `none`. -/
+theorem rfc9528_exporter_uint64_separation_and_overflow :
+    let prk : List Byte := [0x42, 0x13, 0x37, 0x99]
+    edhocKDFInfo (256 ^ 4) [0x01] 16 =
+      some [0x1b, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x41, 0x01, 0x10] ∧
+    edhocKDFInfo (256 ^ 4 + 1) [0x02] 16 =
+      some [0x1b, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x41, 0x02, 0x10] ∧
+    (edhocExporter edhocSuiteSHA256 prk (256 ^ 4) [0x01] 16).map List.length = some 16 ∧
+    (edhocExporter edhocSuiteSHA256 prk (256 ^ 4 + 1) [0x02] 16).map List.length = some 16 ∧
+    edhocExporter edhocSuiteSHA256 prk (256 ^ 4) [0x01] 16 ≠
+      edhocExporter edhocSuiteSHA256 prk (256 ^ 4 + 1) [0x02] 16 ∧
+    (edhocExporter edhocSuiteSHA256 prk (256 ^ 8 - 1) [0x01] 16).map List.length = some 16 ∧
+    edhocKDFInfo (256 ^ 8) [0x01] 16 = none ∧
+    edhocExporter edhocSuiteSHA256 prk (256 ^ 8) [0x01] 16 = none ∧
+    edhocExporter edhocSuiteSHA256 prk (256 ^ 8 + 1) [0x02] 16 = none ∧
+    edhocKDF edhocSuiteSHA256 prk 0 [] (256 ^ 8) = none := by
+  decide +kernel
+
+/-- Universal fail-closed boundary witness: across every `EDHOCHashKDF` suite, any CBOR overflow
+(`≥ 256 ^ 8`) in `edhocKDF` / `edhocExporter` or in `edhocTH2` / `deriveEDHOCByteSchedule`
+returns `none` rather than silently falling back to an empty `info` or byte string. -/
+theorem rfc9528_kdf_and_transcript_overflow_fail_closed
+    (suite : EDHOCHashKDF) (prk ctx : List Byte) (label len : ℕ) (inp : EDHOCByteInputs) :
+    ((256 ^ 8 ≤ label ∨ 256 ^ 8 ≤ ctx.length ∨ 256 ^ 8 ≤ len) →
+      edhocKDF suite prk label ctx len = none ∧
+      edhocExporter suite prk label ctx len = none) ∧
+    (256 ^ 8 ≤ inp.gY.length →
+      edhocTH2 suite inp.gY inp.msg1 = none ∧
+      deriveEDHOCByteSchedule suite inp = none) := by
+  open scoped Cslib.Crypto.Protocols.IoT in
+  constructor
+  · intro h
+    have hnot : ¬ (edhocKDF suite prk label ctx len).isSome := by grind
+    have hnone : edhocKDF suite prk label ctx len = none := by
+      cases hkd : edhocKDF suite prk label ctx len with
+      | none => rfl
+      | some _ => simp [hkd] at hnot
+    exact ⟨hnone, hnone⟩
+  · intro hgY
+    have hnot : ¬ (cborBstr inp.gY).isSome := by grind
+    have hcb : cborBstr inp.gY = none := by
+      cases hcb' : cborBstr inp.gY with
+      | none => rfl
+      | some _ => simp [hcb'] at hnot
+    have hth2 : edhocTH2 suite inp.gY inp.msg1 = none := by
+      rw [edhocTH2, hcb]
+      rfl
+    have hsch : deriveEDHOCByteSchedule suite inp = none := by
+      rw [deriveEDHOCByteSchedule, hth2]
+      rfl
+    exact ⟨hth2, hsch⟩
+
 /-! ## 4. Defensive Missing-Check Counterexample Witnesses -/
 
 private def toySigScheme (M : Type) : Signature.Scheme Unit Unit M Bool where

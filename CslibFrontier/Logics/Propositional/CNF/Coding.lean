@@ -213,7 +213,7 @@ theorem factorial_le_mul_card_filter_mem_forced {k : ℕ} (hk : ∀ c ∈ φ, c.
 
 /-- Summed over the variables, the orders forcing each count the forced variables of every
 order. -/
-private theorem sum_card_filter_mem_forced (x : BitString N) :
+theorem sum_card_filter_mem_forced (x : BitString N) :
     ∑ i, (univ.filter fun σ : Equiv.Perm (Fin N) => i ∈ φ.forced σ x).card =
       ∑ σ : Equiv.Perm (Fin N), (φ.forced σ x).card := by
   simpa only [bipartiteAbove, bipartiteBelow, filter_mem_eq_inter, univ_inter] using
@@ -228,6 +228,21 @@ private theorem card_mul_two_rpow_le_sum {s t : Finset (BitString N)} {f : BitSt
   exact (sum_le_sum fun x hx => Real.rpow_le_rpow_of_exponent_le (by norm_num) (hμ x hx)).trans
     (sum_le_sum_of_subset_of_nonneg hst fun _ _ _ => by positivity)
 
+private theorem sum_order_weights (N : ℕ) :
+    ∑ _σ : Equiv.Perm (Fin N), (1 / N.factorial : ℝ) = 1 := by
+  simp [Fintype.card_perm, mul_inv_cancel₀ (Nat.cast_ne_zero (R := ℝ).2 N.factorial_ne_zero)]
+
+/-- For each word, the geometric mean of `2 ^ #forced` over orders is at most
+its arithmetic mean. On a solution these powers count the seeds giving that solution. -/
+theorem two_rpow_average_card_forced_le (φ : CNF (Fin N)) (x : BitString N) :
+    (2 : ℝ) ^ ((∑ σ : Equiv.Perm (Fin N), ((φ.forced σ x).card : ℝ)) / N.factorial) ≤
+      ∑ σ : Equiv.Perm (Fin N), (1 / N.factorial : ℝ) * 2 ^ (φ.forced σ x).card := by
+  refine Eq.trans_le ?_ (Real.geom_mean_le_arith_mean_weighted univ
+    (fun _ => (1 / N.factorial : ℝ)) (fun σ => (2 : ℝ) ^ (φ.forced σ x).card)
+    (fun _ _ => by positivity) (sum_order_weights N) (fun _ _ => by positivity))
+  rw [div_eq_mul_one_div, sum_mul, Real.rpow_sum_of_pos two_pos]
+  exact prod_congr rfl fun σ _ => by rw [← Real.rpow_natCast, ← Real.rpow_mul zero_le_two]
+
 /-- **The coding lemma** [Paturi, Pudlák and Zane, Lemma 1 and Fact 3][PaturiPudlakZane1999]: with
 `E(x)` the average, over all `N!` orders, of the number of variables forced on a solution `x`, the
 solutions satisfy `∑ₓ 2 ^ E(x) ≤ 2 ^ N`. -/
@@ -235,17 +250,20 @@ theorem sum_two_rpow_average_card_forced_le (φ : CNF (Fin N)) :
     ∑ x ∈ univ.filter fun x : BitString N => φ.eval x = true,
         (2 : ℝ) ^ ((∑ σ : Equiv.Perm (Fin N), ((φ.forced σ x).card : ℝ)) / N.factorial) ≤
       2 ^ N := by
-  have hP : ∑ _σ : Equiv.Perm (Fin N), (1 / N.factorial : ℝ) = 1 := by
-    simp [Fintype.card_perm, mul_inv_cancel₀ (Nat.cast_ne_zero (R := ℝ).2 N.factorial_ne_zero)]
-  refine (sum_le_sum fun x _ => Eq.trans_le ?_ (Real.geom_mean_le_arith_mean_weighted univ
-    (fun _ => (1 / N.factorial : ℝ)) (fun σ => (2 : ℝ) ^ (φ.forced σ x).card)
-    (fun _ _ => by positivity) hP (fun _ _ => by positivity))).trans ?_
-  · rw [div_eq_mul_one_div, sum_mul, Real.rpow_sum_of_pos two_pos]
-    exact prod_congr rfl fun σ _ => by rw [← Real.rpow_natCast, ← Real.rpow_mul zero_le_two]
-  · rw [sum_comm]
-    refine (sum_le_sum fun σ _ => ?_).trans_eq (by rw [← sum_mul, hP, one_mul])
-    rw [← mul_sum]
-    exact mul_le_mul_of_nonneg_left (mod_cast sum_two_pow_card_forced_le φ σ) (by positivity)
+  refine (sum_le_sum fun x _ => two_rpow_average_card_forced_le φ x).trans ?_
+  rw [sum_comm]
+  refine (sum_le_sum fun σ _ => ?_).trans_eq (by rw [← sum_mul, sum_order_weights, one_mul])
+  rw [← mul_sum]
+  exact mul_le_mul_of_nonneg_left (mod_cast sum_two_pow_card_forced_le φ σ) (by positivity)
+
+/-- Summing the forcing bound over all isolated directions at a solution. -/
+theorem card_isolated_mul_factorial_le {k : ℕ} (hk : ∀ c ∈ φ, c.length ≤ k)
+    {x : BitString N} (hx : φ.eval x = true) :
+    (univ.filter fun i => φ.eval (Function.update x i (!x i)) = false).card * N.factorial ≤
+      k * ∑ σ : Equiv.Perm (Fin N), (φ.forced σ x).card := by
+  rw [← smul_eq_mul, ← sum_const, ← sum_card_filter_mem_forced, mul_sum]
+  exact (sum_le_sum fun i hi => factorial_le_mul_card_filter_mem_forced hk hx
+    (mem_filter.1 hi).2).trans (sum_le_sum_of_subset (filter_subset _ _))
 
 /-- **The coding lemma for formulas of width `k`**
 [Paturi, Pudlák and Zane, Lemma 2][PaturiPudlakZane1999]: if every clause has at most `k ≥ 1`
@@ -259,9 +277,7 @@ theorem sum_two_rpow_card_isolated_div_le {k : ℕ} (hk1 : 1 ≤ k) (hk : ∀ c 
     (sum_two_rpow_average_card_forced_le φ)
   rw [div_le_div_iff₀ (mod_cast hk1) (mod_cast N.factorial_pos), mul_comm _ (k : ℝ)]
   norm_cast
-  rw [← smul_eq_mul, ← sum_const, ← sum_card_filter_mem_forced, mul_sum]
-  exact (sum_le_sum fun i hi => factorial_le_mul_card_filter_mem_forced hk (mem_filter.1 hx).2
-    (mem_filter.1 hi).2).trans (sum_le_sum_of_subset (filter_subset _ _))
+  exact card_isolated_mul_factorial_le hk (mem_filter.1 hx).2
 
 /-- **Few isolated solutions** [Paturi, Pudlák and Zane, Lemma 4][PaturiPudlakZane1999]: a formula
 whose clauses have at most `k ≥ 1` literals has at most `2 ^ ((1 - 1 / k) N)` solutions isolated in

@@ -86,7 +86,6 @@ with interactive Turing machine UC [Canetti2020] is claimed.
   `fAuthGMWWord` realization, and the resulting statistical error.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyOfHCom2OTSource`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyOfHCom2OTCallSource`,
-  `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyCallTarget`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyOfHCom2OTExecCutSource`: asymptotic,
   call-indexed, and execution-capped profiles.
 
@@ -209,15 +208,6 @@ is downward closed, and otherwise require a polynomial call bound on `absorbAdve
   adversary := (maliciousGMWCircuitFamilyOfHCom2OTSource n ctl).Eligible ctl
   tester κ q A Cset Z draw := (∀ i j : Fin n, i < j → j ∈ Cset → i ∈ Cset) ∨
     ∀ z ∈ (draw κ).eval.support, OracleComp.IsQueryBounded (absorbAdversary Cset A Z κ z) q
-
-/-- `maliciousGMWCircuitFamilyTarget n AdvQ AdvR` over control port `ctl`, with a trivial call index
-`ℕ` and no `Computational.ExecCap` bound (`#10521`). -/
-@[expose] def maliciousGMWCircuitFamilyCallTarget (n : ℕ) [NeZero n] {AdvQ AdvR : Type}
-    (ctl : WordPort AdvQ AdvR) :
-    Computational.ConcreteProfile n (SFEInput (List Bool)) (SFEOutput (List Bool))
-      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR ℕ where
-  adversary := (maliciousGMWCircuitFamilyTarget n AdvQ AdvR).Eligible ctl
-  tester _ _ _ _ _ _ := True
 
 /-- Hardened source profile for the `Computational.Profile.execCut` target:
 `maliciousGMWCircuitFamilyOfHCom2OTSource n ctl` with a polynomial-time bound on the total request

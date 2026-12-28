@@ -9,7 +9,10 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.DualMode
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Protocol
+import CslibFrontier.Crypto.Computational.UnitSampling
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwine
+import CslibFrontier.Crypto.Protocols.UC.MachineCloseness
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Shifted-Key Dual-Mode DDH 1-out-of-2 OT Core: Fixed-CRS Execution Plumbing
@@ -56,6 +59,7 @@ public section
 namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Crypto Probability
+open scoped ENNReal NNReal
 
 /-! ### Internal execution plumbing (`PVWOTInternal`) -/
 
@@ -225,6 +229,112 @@ theorem eval_exec_pvwIdeal_eq_bind_init (F : DecodablePrimeOrderGroupFamily)
   let M := pvwIdealFromInit F d κ C s₀
   change (Machine.closeEval (M.runFrom prog ((s₀, {}) : M.State))).map Prod.fst = _
   rw [← Machine.closeEval_map]; rfl
+
+/-- Auxiliary fixed-CRS machine identical to `pvwFixedCRSMachine` except that honest receiver `1`
+draws `r ← pvwUnifExp (F.order desc)` (over all of `ZMod q`) instead of `pvwUnifNonzeroExp`. -/
+@[expose] def pvwFixedCRSMachineUnifRecv (F : DecodablePrimeOrderGroupFamily) (desc : F.Desc)
+    (crs : CRSTriple) (C : Finset (Fin 2)) : Machine OracleSpec.empty PVWExecSpec where
+  State := PVWState
+  init := pure {}
+  handle
+    | .inl (i, .choose b), st =>
+      if i ∈ C then pure (none, st)
+      else if i = 0 then pure (none, st)
+      else match st.recvChoice with
+        | none => do
+          let r ← ProbOracleComp.sample (pvwUnifExp (F.order desc))
+          let pk := pvwChoosePK F.toPrimeOrderGroupFamily desc crs b r
+          pure (none, { st with recvChoice := some ⟨b, r, pk⟩ })
+        | some _ => pure (none, st)
+    | q, st => (pvwFixedCRSMachine F desc crs C).handle q st
+
+/-- Typed closed step of `pvwFixedCRSMachineUnifRecv`. -/
+@[expose] noncomputable def pvwFixedUnifRecvStep (F : DecodablePrimeOrderGroupFamily)
+    (desc : F.Desc) (crs : CRSTriple) (C : Finset (Fin 2)) (q) (st : PVWState) :
+    PMF (PVWExecSpec q × PVWState) :=
+  Machine.closeEval (((pvwFixedCRSMachineUnifRecv F desc crs C).handle q).run st)
+
+private theorem pvwFixedCRSMachine_recvChoice_unchanged (F : DecodablePrimeOrderGroupFamily)
+    (desc : F.Desc) (crs : CRSTriple) (C : Finset (Fin 2)) {q}
+    (hq : ∀ i b, q ≠ .inl (i, .choose b)) (st : PVWState) {y : PVWExecSpec q × PVWState}
+    (hy : y ∈ (Machine.closeEval (((pvwFixedCRSMachine F desc crs C).handle q).run st)).support) :
+    y.2.recvChoice = st.recvChoice := by
+  rcases q with ⟨i, ⟨⟩ | b | ⟨⟩⟩ | ⟨i, x⟩ | (⟨⟩ | pk | ⟨⟩ | ct | ⟨⟩) | ⟨i, ⟨⟩⟩ | ⟨⟩
+  case inl.choose => exact (hq i b rfl).elim
+  all_goals
+    dsimp only [pvwFixedCRSMachine, StateT.run] at hy
+    repeat' split at hy
+    all_goals
+      supp_cases hy [Machine.closeEval_bind, Machine.closeEval_sample, Machine.closeEval_pure]
+      rfl
+
+/-- Replacing honest receiver `1`'s single `pvwUnifNonzeroExp` draw by `pvwUnifExp` moves
+`pvwFixedCRSMachine` by at most `(F.order desc : ℝ≥0)⁻¹` (and `0` when `1 ∈ C`). -/
+-- game-spelling: exempt[ennreal-in-signature] (Probability.CloseTo uses ℝ≥0∞; matches Sampling)
+theorem closeTo_pvwFixedCRSMachine_unifRecv {β : Type} (F : DecodablePrimeOrderGroupFamily)
+    (desc : F.Desc) (crs : CRSTriple) (C : Finset (Fin 2))
+    (prog : ProbOracleComp PVWExecSpec β) :
+    CloseTo ((pvwFixedCRSMachine F desc crs C).run prog).eval
+      ((pvwFixedCRSMachineUnifRecv F desc crs C).run prog).eval
+      (if (1 : Fin 2) ∈ C then 0 else (((F.order desc : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞)) := by
+  have : Fact (F.order desc).Prime := ⟨F.prime_order desc⟩
+  have hq0 : (F.order desc : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order desc).ne_zero
+  let bud (st : PVWState) : ℝ≥0∞ :=
+    if (1 : Fin 2) ∉ C ∧ st.recvChoice.isNone = true then (F.order desc : ℝ≥0∞)⁻¹ else 0
+  have hinit : bud {} =
+      (if (1 : Fin 2) ∈ C then 0 else (((F.order desc : ℝ≥0)⁻¹ : ℝ≥0) : ℝ≥0∞)) := by
+    by_cases h1 : (1 : Fin 2) ∈ C <;> simp [bud, h1, ENNReal.coe_inv hq0]
+  rw [← hinit]
+  refine Machine.closeTo_eval_run (pvwFixedCRSMachine F desc crs C)
+    (pvwFixedCRSMachineUnifRecv F desc crs C) Eq bud (bud {}) prog
+    (fun k₁ k₂ hk => by
+      dsimp only [pvwFixedCRSMachine, pvwFixedCRSMachineUnifRecv] at k₁ k₂ hk ⊢
+      simpa only [ProbComp.eval_pure, PMF.pure_bind] using hk {} {} rfl)
+    fun q s₁ st k₁ k₂ hEq hk => ?_
+  dsimp only [pvwFixedCRSMachine, pvwFixedCRSMachineUnifRecv] at s₁ st k₁ k₂ hEq hk
+  subst s₁
+  by_cases hch : ∃ i b, q = .inl (i, .choose b)
+  · rcases hch with ⟨i, b, rfl⟩
+    by_cases hi : i ∈ C
+    · simpa [pvwFixedCRSMachine, pvwFixedCRSMachineUnifRecv, hi, StateT.run,
+        Machine.closeEval_pure] using hk none st st rfl
+    · by_cases hi0 : i = 0
+      · subst hi0
+        simpa [pvwFixedCRSMachine, pvwFixedCRSMachineUnifRecv, hi, StateT.run,
+          Machine.closeEval_pure] using hk none st st rfl
+      · obtain rfl : i = 1 := by fin_cases i <;> [exact (hi0 rfl).elim; rfl]
+        cases hrc : st.recvChoice with
+        | some _ =>
+          simpa [pvwFixedCRSMachine, pvwFixedCRSMachineUnifRecv, hi, hi0, hrc, StateT.run,
+            Machine.closeEval_pure] using hk none st st rfl
+        | none =>
+          have hbud : bud st = (F.order desc : ℝ≥0∞)⁻¹ + 0 := by simp [bud, hi, hrc]
+          rw [hbud]
+          dsimp only [pvwFixedCRSMachine, pvwFixedCRSMachineUnifRecv, StateT.run]
+          simp only [hi, hi0, hrc, ↓reduceIte, Machine.closeEval_bind,
+            Machine.closeEval_sample, Machine.closeEval_pure, PMF.bind_bind, PMF.pure_bind,
+            bind_eval_pvwUnifNonzeroExp, bind_eval_pvwUnifExp]
+          have hL : ((PMF.uniformOfFintype (ZMod (F.order desc))ˣ).bind fun u =>
+              k₁ (none, { st with recvChoice := some ⟨b, (u : ZMod (F.order desc)).val,
+                pvwChoosePK F.toPrimeOrderGroupFamily desc crs b
+                  (u : ZMod (F.order desc)).val⟩ })) =
+              ((PMF.uniformOfFintype (ZMod (F.order desc))ˣ).map Units.val).bind fun r =>
+                k₁ (none, { st with recvChoice := some ⟨b, r.val,
+                  pvwChoosePK F.toPrimeOrderGroupFamily desc crs b r.val⟩ }) := by
+            rw [PMF.bind_map]
+            rfl
+          rw [hL]
+          exact (closeTo_uniformOfFintype_zmod_units (F.order desc)).symm.bind fun r _ =>
+            (hk none _ _ rfl).mono (by
+              dsimp only [bud]
+              simp)
+  · have hsame : ((pvwFixedCRSMachineUnifRecv F desc crs C).handle q).run st =
+        ((pvwFixedCRSMachine F desc crs C).handle q).run st := by
+      rcases q with ⟨i, ⟨⟩ | b | ⟨⟩⟩ | _ <;> [rfl; exact (hch ⟨i, b, rfl⟩).elim; rfl; rfl]
+    rw [hsame]
+    refine CloseTo.bind_right _ fun y hy => (hk y.1 y.2 y.2 rfl).mono (le_of_eq ?_)
+    simp only [bud,
+      pvwFixedCRSMachine_recvChoice_unchanged F desc crs C (fun i b h => hch ⟨i, b, h⟩) st hy]
 
 end PVWOTInternal
 

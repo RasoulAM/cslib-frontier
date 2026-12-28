@@ -26,6 +26,17 @@ register_result "enp-not-in-size-linear" where
   ]
   theorems := [Cslib.Complexity.exists_mem_ENP_forall_not_mem_SIZE_linear]
   corollaries := [Cslib.Complexity.exists_mem_ENP_forall_exists_hard_length]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against OpenAI2026ETH \
+    (25 Oct 2026 revision, MD5 9f37ecb9, SHA-256 5b1612dc2eeb, Appendix C.1 Corollary C.1 p. 51) \
+    and Williams2010 (May 4, 2010 full version, SHA-256 7db9263a0852, Theorem 6.1 pp. 20-21). \
+    Verified exists_mem_ENP_forall_not_mem_SIZE_linear and \
+    exists_mem_ENP_forall_exists_hard_length: all 6 points match. Pinned source: \
+    https://raw.githubusercontent.com/openai/math/7ef5c0cc5ca4b0e072b7a050fca09ab24bc6fa3a/\
+    preprints/The-Exponential-Time-Hypothesis-is-False-October-25-2026/paper.pdf \
+    (SHA-256 5b1612dc2eebb2ca) and https://people.csail.mit.edu/rrw/improved-algs-lbs2.pdf \
+    (Williams 2010 full version, May 4, 2010, SHA-256 7db9263a08521387)."
   scope := "One language L in E^NP (deterministic exponential time 2^O(n) with an NP oracle, \
     queries of exponential length allowed), fixed before the constant C, such that for every C \
     no family of fan-in-two De Morgan circuits (constants, NOT, AND, OR; size is the number of \
@@ -48,6 +59,13 @@ register_result "enp-circuit-size-sqrt-log" where
         revision (openai/math at 7ef5c0cc)" }
   ]
   theorems := [Cslib.Complexity.exists_mem_ENP_frequently_lt_circuitComplexity]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against OpenAI2026ETH \
+    (25 Oct 2026 revision, openai/math commit 7ef5c0cc, MD5 9f37ecb9, SHA-256 5b1612dc2eeb, \
+    Corollary 1.4 p. 3 eq. (1.2) and Appendix C.1 pp. 51-52). Verified \
+    exists_mem_ENP_frequently_lt_circuitComplexity, ENP, and fullInterpretation (k := 2): all 6 \
+    points match."
   scope := "One language in E^NP and one positive real constant c work at infinitely many lengths. \
     The size is the least number of noninput gates for the language slice in the full binary \
     Boolean basis, with unrestricted fan-out and free input wires. The logarithm is natural. \

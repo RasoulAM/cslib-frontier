@@ -1,7 +1,7 @@
 /-
-Copyright (c) 2026 Edward Lockhart. All rights reserved.
+Copyright (c) 2026 Edward Lockhart, Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Edward Lockhart
+Authors: Edward Lockhart, Samuel Schlesinger
 -/
 
 module
@@ -10,15 +10,13 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Data.Polynomial.CoeffList.DivMod
 public import CslibFrontier.Languages.Probabilistic.Basic
 public import CslibFrontier.Languages.Probabilistic.QueryCount
+import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusPolynomial
 import CslibFrontier.Foundations.LinearAlgebra.FiniteCount
 import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.FinsetCard
-import Mathlib.Data.List.Prime
-import Mathlib.FieldTheory.Finite.Basic
-import Mathlib.FieldTheory.Finite.GaloisField
 import Mathlib.FieldTheory.Finite.Trace
 
 /-!
@@ -74,11 +72,18 @@ general equal-degree factors of degree greater than `1`.
 - `Cslib.Algorithms.Algebra.CantorZassenhaus.linearPartCL`: squarefree linear part
   `gcd(p, X^q - X mod p)`.
 - `Cslib.Algorithms.Algebra.CantorZassenhaus.czSplitPoly`, `czRefineList`, `czLoopFacs`,
-  `extractLinearRoots`, `findRootsCZ`: degree-one Cantor–Zassenhaus splitting, fixed-round
-  refinement loop, linear root extraction, and finite-field root finder.
+  `extractLinearRoots`, `findRootsCZ`, `FactorsInv`: degree-one Cantor-Zassenhaus splitting,
+  refinement invariant, fixed-round refinement loop, linear root extraction, and finite-field root
+  finder.
 
 ## Main results
 
+- `Cslib.Algorithms.Algebra.CantorZassenhaus.linearPartCL_spec`, `isTrimmed_of_mem_czRefineList`,
+  `factorsInv_singleton_linearPartCL`, `czRefineList_preserves_inv`,
+  `foldl_czRefineList_preserves_inv`, `extractLinearRoots_cons_pair`,
+  `extractLinearRoots_spec_of_factorsInv`, `length_le_two_of_mem_foldl_czRefineList`:
+  deterministic specification, invariant preservation, duplicate-free root extraction, and
+  sample-driven splitting criterion for `CoeffList` refinement.
 - `Cslib.Algorithms.Algebra.CantorZassenhaus.isQueryBounded_findRootsCZ`: `findRootsCZ` makes at
   most `rounds` uniform queries.
 - `Cslib.Algorithms.Algebra.CantorZassenhaus.findRootsCZ_sound`: every returned element is a root
@@ -112,45 +117,7 @@ variable {F : Type u} [Field F] [DecidableEq F]
 (`[vonZurGathenGerhard2013]`, Exercise 14.16). -/
 @[expose]
 def tracePolyModCL (m : ℕ) (a : F) (g : List F) : List F :=
-  let step : List F × List F → List F × List F := fun st =>
-    (CoeffList.add st.1 st.2, CoeffList.mod (CoeffList.mul st.2 st.2) g)
-  (step^[m] ([], CoeffList.mod [0, a] g)).1
-
-private theorem ofCoeffList_tracePolyModCL (m : ℕ) (a : F) (g : List F) :
-    ofCoeffList (tracePolyModCL m a g) % ofCoeffList g =
-      (∑ k ∈ Finset.range m, (Polynomial.C a * Polynomial.X) ^ (2 ^ k)) % ofCoeffList g := by
-  let step : List F × List F → List F × List F := fun st =>
-    (CoeffList.add st.1 st.2, CoeffList.mod (CoeffList.mul st.2 st.2) g)
-  have hgo : ∀ (k : ℕ) (acc cur : List F) (j : ℕ),
-      ofCoeffList cur % ofCoeffList g = (Polynomial.C a * Polynomial.X) ^ (2 ^ j) % ofCoeffList g →
-      ofCoeffList (step^[k] (acc, cur)).1 % ofCoeffList g =
-        (ofCoeffList acc + ∑ r ∈ Finset.range k,
-          (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + r))) % ofCoeffList g := by
-    intro k
-    induction k with
-    | zero => intro acc cur j _; simp
-    | succ k ih =>
-      intro acc cur j hcur
-      rw [Function.iterate_succ_apply]
-      dsimp only [step]
-      have hsq : ofCoeffList (CoeffList.mod (CoeffList.mul cur cur) g) % ofCoeffList g =
-          (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + 1)) % ofCoeffList g := by
-        rw [ofCoeffList_mod, ofCoeffList_mul, Polynomial.mod_mod, Polynomial.mul_mod, hcur,
-          ← Polynomial.mul_mod, ← sq, ← pow_mul, ← pow_succ]
-      rw [ih (CoeffList.add acc cur) _ (j + 1) hsq, ofCoeffList_add]
-      have hsum : ∑ r ∈ Finset.range (k + 1),
-            (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + r)) =
-          (Polynomial.C a * Polynomial.X) ^ (2 ^ j) +
-            ∑ r ∈ Finset.range k, (Polynomial.C a * Polynomial.X) ^ (2 ^ (j + 1 + r)) := by
-        rw [Finset.sum_range_succ', add_comm]
-        simp only [add_zero, add_assoc, add_comm 1]
-      rw [hsum, ← add_assoc]
-      simp only [Polynomial.add_mod, hcur]
-  have h0 := hgo m [] (CoeffList.mod [0, a] g) 0 (by
-    rw [ofCoeffList_mod, Polynomial.mod_mod, mul_comm]
-    simp [ofCoeffList_cons])
-  simp only [ofCoeffList_nil, zero_add] at h0
-  exact h0
+  Cslib.ForMathlib.Polynomial.CoeffList.tracePolyMod m a g
 
 /-- Squarefree linear-factor part `gcd(p, X^q - X mod p)` of a univariate coefficient list `p`
 (`[vonZurGathenGerhard2013]`, §14.5). -/
@@ -277,6 +244,259 @@ private theorem mem_extractLinearRoots {factors : List (List F)} {g : List F} (h
   field_simp
   linear_combination -hr
 
+/-- Specification of `linearPartCL`: `ofCoeffList (linearPartCL (Fintype.card F) p)` divides both
+`ofCoeffList p` and `X ^ Fintype.card F - X`, and its linear factors `X - C r` are precisely the
+`F`-roots of `ofCoeffList p`. -/
+theorem linearPartCL_spec [Fintype F] (p : List F) :
+    ofCoeffList (linearPartCL (Fintype.card F) p) ∣ ofCoeffList p ∧
+    ofCoeffList (linearPartCL (Fintype.card F) p) ∣
+      (Polynomial.X ^ Fintype.card F - Polynomial.X : Polynomial F) ∧
+    ∀ r : F, (ofCoeffList p).eval r = 0 ↔
+      (Polynomial.X - Polynomial.C r) ∣ ofCoeffList (linearPartCL (Fintype.card F) p) := by
+  set q := Fintype.card F
+  have h1 : ofCoeffList (linearPartCL q p) ∣ ofCoeffList p := ofCoeffList_gcd_dvd_left p _
+  -- Divisors of `p` cannot tell `X ^ q mod p - X` from `X ^ q - X`.
+  have hiff {u : F[X]} (hu : u ∣ ofCoeffList p) :
+      u ∣ ofCoeffList (CoeffList.sub (powMod [0, 1] q p) [0, 1]) ↔ u ∣ X ^ q - X := by
+    have heq : ofCoeffList (CoeffList.sub (powMod [0, 1] q p) [0, 1]) =
+        (X ^ q - X) - ofCoeffList p * (X ^ q / ofCoeffList p) := by
+      simp [ofCoeffList_sub, ofCoeffList_powMod, ofCoeffList_cons,
+        EuclideanDomain.mod_eq_sub_mul_div]
+      ring
+    rw [heq, dvd_sub_left (dvd_mul_of_dvd_left hu _)]
+  refine ⟨h1, (hiff h1).mp (ofCoeffList_gcd_dvd_right _ _), fun r =>
+    ⟨fun hr => ?_, fun hd => dvd_iff_isRoot.mp (hd.trans h1)⟩⟩
+  have hp : X - C r ∣ ofCoeffList p := dvd_iff_isRoot.mpr hr
+  exact dvd_ofCoeffList_gcd hp
+    ((hiff hp).mpr (dvd_iff_isRoot.mpr (by simp [q, FiniteField.pow_card])))
+
+/-- Refining a trimmed factor list with `czRefineList` produces only trimmed factors. -/
+theorem isTrimmed_of_mem_czRefineList (q : ℕ) (a : F) {factors : List (List F)}
+    (htrim : ∀ g ∈ factors, IsTrimmed g) {g' : List F} (hg' : g' ∈ czRefineList q a factors) :
+    IsTrimmed g' := by
+  obtain ⟨g, hg, hg'mem⟩ := List.mem_flatMap.mp hg'
+  dsimp only at hg'mem
+  split_ifs at hg'mem
+  · exact List.mem_singleton.mp hg'mem ▸ htrim g hg
+  · exact List.mem_singleton.mp hg'mem ▸ htrim g hg
+  · rcases List.mem_pair.mp hg'mem with rfl | rfl
+    · exact isTrimmed_gcd _ _
+    · exact isTrimmed_div _ _
+
+/-- Invariant of factor refinement: every factor is trimmed of length at least `2` and their product
+equals `G₀`. -/
+@[expose] def FactorsInv (G₀ : F[X]) (facs : List (List F)) : Prop :=
+  (∀ g ∈ facs, IsTrimmed g ∧ 2 ≤ g.length) ∧ (facs.map ofCoeffList).prod = G₀
+
+omit [DecidableEq F] in
+/-- Every factor in a list satisfying `FactorsInv G₀` divides `G₀`. -/
+theorem FactorsInv.dvd {G₀ : F[X]} {facs : List (List F)}
+    (hinv : FactorsInv G₀ facs) {g : List F} (hg : g ∈ facs) :
+    ofCoeffList g ∣ G₀ :=
+  hinv.2 ▸ List.dvd_prod (List.mem_map_of_mem hg)
+
+/-- A nontrivial `linearPartCL q p` (length at least `2`) satisfies `FactorsInv` as a singleton. -/
+theorem factorsInv_singleton_linearPartCL (q : ℕ) {p : List F}
+    (hlen : 2 ≤ (linearPartCL q p).length) :
+    FactorsInv (ofCoeffList (linearPartCL q p)) [linearPartCL q p] :=
+  ⟨fun _ hg => List.mem_singleton.mp hg ▸ ⟨isTrimmed_gcd _ _, hlen⟩, by simp⟩
+
+/-- Refining a factor list with `czRefineList q a` preserves `FactorsInv G₀`. -/
+theorem czRefineList_preserves_inv (q : ℕ) (a : F) {G₀ : F[X]} {facs : List (List F)}
+    (hinv : FactorsInv G₀ facs) : FactorsInv G₀ (czRefineList q a facs) := by
+  have hone (g : List F) (hg : IsTrimmed g ∧ 2 ≤ g.length) :
+      (∀ g' ∈ czRefineList q a [g], IsTrimmed g' ∧ 2 ≤ g'.length) ∧
+        ((czRefineList q a [g]).map ofCoeffList).prod = ofCoeffList g := by
+    simp only [czRefineList, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    split_ifs with hle hbad
+    · simpa using hg
+    · simpa using hg
+    · set h := CoeffList.gcd g (czSplitPoly q a g)
+      have hmul : ofCoeffList (CoeffList.div g h) * ofCoeffList h = ofCoeffList g :=
+        ofCoeffList_div_mul_of_dvd (ofCoeffList_gcd_dvd_left g _)
+      have hg0 : ofCoeffList g ≠ 0 := hg.1.ofCoeffList_ne_zero fun hnil => by simp [hnil] at hle
+      obtain ⟨hd0, hh0⟩ := mul_ne_zero_iff.mp (hmul ▸ hg0)
+      have hdeg := hmul ▸ natDegree_mul hd0 hh0
+      have hlg := length_eq_natDegree_add_one hg.1 hg0
+      have hlh := length_eq_natDegree_add_one (g := h) (isTrimmed_gcd g _) hh0
+      have hld := length_eq_natDegree_add_one (g := CoeffList.div g h) (isTrimmed_div g h) hd0
+      refine ⟨fun g' hg' => ?_, ?_⟩
+      · rcases List.mem_pair.mp hg' with rfl | rfl
+        · exact ⟨isTrimmed_gcd _ _, by omega⟩
+        · exact ⟨isTrimmed_div _ _, by omega⟩
+      · simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
+        rwa [mul_comm]
+  obtain ⟨hfacs, hprod⟩ := hinv
+  rw [czRefineList_eq_flatMap]
+  refine ⟨fun g' hg' => ?_, ?_⟩
+  · obtain ⟨g, hg, hg'⟩ := List.mem_flatMap.mp hg'
+    exact (hone g (hfacs g hg)).1 g' hg'
+  · rw [← hprod]
+    clear hprod
+    induction facs with
+    | nil => rfl
+    | cons g rest ih =>
+      simp [List.flatMap_cons, (hone g (hfacs g (by simp))).2,
+        ih fun x hx => hfacs x (by simp [hx])]
+
+/-- Folding `czRefineList q` across a list of samples preserves `FactorsInv G₀`. -/
+theorem foldl_czRefineList_preserves_inv (q : ℕ) (samples : List F) {G₀ : F[X]}
+    {facs : List (List F)} (hinv : FactorsInv G₀ facs) :
+    FactorsInv G₀ (samples.foldl (fun fs a => czRefineList q a fs) facs) := by
+  induction samples generalizing facs with
+  | nil => exact hinv
+  | cons a rest ih => exact ih (czRefineList_preserves_inv q a hinv)
+
+/-- Extracting linear roots from a length-2 factor `[c₀, c₁] :: rest` prepends `-(c₀ / c₁)` when
+`c₁ ≠ 0` and drops the factor when `c₁ = 0`. -/
+theorem extractLinearRoots_cons_pair (c₀ c₁ : F) (rest : List (List F)) :
+    extractLinearRoots ([c₀, c₁] :: rest) =
+      if c₁ ≠ 0 then -(c₀ / c₁) :: extractLinearRoots rest else extractLinearRoots rest := by
+  rw [extractLinearRoots, List.filterMap_cons]
+  dsimp only
+  split_ifs <;> rfl
+
+private theorem prod_eq_C_mul_extractLinearRoots {facs : List (List F)}
+    (hlen : ∀ g ∈ facs, IsTrimmed g ∧ g.length = 2) :
+    ∃ u : F, u ≠ 0 ∧
+      (facs.map ofCoeffList).prod =
+        C u * ((extractLinearRoots facs).map fun r => X - C r).prod := by
+  induction facs with
+  | nil => exact ⟨1, one_ne_zero, by simp [extractLinearRoots]⟩
+  | cons g rest ih =>
+    obtain ⟨hg_trim, hg_len⟩ := hlen g (List.mem_cons_self ..)
+    obtain ⟨u, hu, hrest⟩ := ih fun x hx => hlen x (List.mem_cons_of_mem _ hx)
+    obtain ⟨c₀, c₁, rfl⟩ := List.length_eq_two.mp hg_len
+    have hc₁ : c₁ ≠ 0 := by simpa using hg_trim.coeff_last_ne_zero (List.cons_ne_nil _ _)
+    have hfac : ofCoeffList [c₀, c₁] = C c₁ * (X - C (-(c₀ / c₁))) := by
+      simp only [ofCoeffList_cons, ofCoeffList_nil, mul_zero, add_zero, X_mul_C, map_neg,
+        sub_neg_eq_add, mul_add, ← map_mul, mul_div_cancel₀ _ hc₁]
+      ring
+    refine ⟨c₁ * u, mul_ne_zero hc₁ hu, ?_⟩
+    rw [extractLinearRoots_cons_pair, ite_eq_left hc₁, List.map_cons, List.prod_cons,
+      List.map_cons, List.prod_cons, hfac, hrest, map_mul]
+    ring
+
+/-- If `facs` satisfies `FactorsInv (ofCoeffList (linearPartCL (Fintype.card F) p)) facs` and every
+factor in `facs` has length at most `2`, then `extractLinearRoots facs` is duplicate-free and
+contains precisely the `F`-roots of `ofCoeffList p`. -/
+theorem extractLinearRoots_spec_of_factorsInv [Fintype F] {p : List F} {facs : List (List F)}
+    (hinv : FactorsInv (ofCoeffList (linearPartCL (Fintype.card F) p)) facs)
+    (hlen : ∀ g ∈ facs, g.length ≤ 2) :
+    (extractLinearRoots facs).Nodup ∧
+      ∀ r : F, r ∈ extractLinearRoots facs ↔ (ofCoeffList p).eval r = 0 := by
+  obtain ⟨_, hdvd_xq, hroot_iff⟩ := linearPartCL_spec p
+  have hsep := Cslib.ForMathlib.FiniteField.separable_X_pow_card_sub_X.of_dvd hdvd_xq
+  obtain ⟨u, hu, hprod⟩ := prod_eq_C_mul_extractLinearRoots fun g hg =>
+    ⟨(hinv.1 g hg).1, le_antisymm (hlen g hg) (hinv.1 g hg).2⟩
+  have hG0_eq : ofCoeffList (linearPartCL (Fintype.card F) p) =
+      C u * ((extractLinearRoots facs).map fun r => X - C r).prod :=
+    hinv.2.symm.trans hprod
+  have hroots : (ofCoeffList (linearPartCL (Fintype.card F) p)).roots =
+      (extractLinearRoots facs : Multiset F) := by
+    rw [hG0_eq, roots_C_mul _ hu]
+    simpa only [← Multiset.prod_coe, ← Multiset.map_coe] using
+      roots_multiset_prod_X_sub_C (extractLinearRoots facs : Multiset F)
+  refine ⟨Multiset.coe_nodup.mp (hroots ▸ nodup_roots hsep), fun r => ?_⟩
+  rw [← Multiset.mem_coe, ← hroots, mem_roots hsep.ne_zero, ← dvd_iff_isRoot, ← hroot_iff r]
+
+/-- Two roots `r₁` and `r₂` remain together in `facs` when some factor is divisible by both
+`X - C r₁` and `X - C r₂`. -/
+private def Together (r₁ r₂ : F) (facs : List (List F)) : Prop :=
+  ∃ g ∈ facs, X - C r₁ ∣ ofCoeffList g ∧ X - C r₂ ∣ ofCoeffList g
+
+private theorem not_together_czRefineList_of_not_together (q : ℕ) (a : F) {r₁ r₂ : F}
+    {facs : List (List F)} (hnot : ¬ Together r₁ r₂ facs) :
+    ¬ Together r₁ r₂ (czRefineList q a facs) := by
+  rintro ⟨g', hg', h1, h2⟩
+  obtain ⟨g, hg, hg'g⟩ := List.mem_flatMap.mp (czRefineList_eq_flatMap q a facs ▸ hg')
+  have hd := dvd_of_mem_czRefineList_singleton q a hg'g
+  exact hnot ⟨g, hg, h1.trans hd, h2.trans hd⟩
+
+private theorem not_together_czRefineList_of_sep (q : ℕ) (a : F) {G₀ : F[X]}
+    (hsqG₀ : Squarefree G₀) {facs : List (List F)} (hinv : FactorsInv G₀ facs) {r₁ r₂ : F}
+    (hsep : ∀ g ∈ facs, X - C r₁ ∣ ofCoeffList g → X - C r₂ ∣ ofCoeffList g →
+      ¬ ((ofCoeffList (czSplitPoly q a g)).eval r₁ = 0 ↔
+        (ofCoeffList (czSplitPoly q a g)).eval r₂ = 0)) :
+    ¬ Together r₁ r₂ (czRefineList q a facs) := by
+  rintro ⟨g', hg', h1, h2⟩
+  obtain ⟨g, hg, hg'g⟩ := List.mem_flatMap.mp (czRefineList_eq_flatMap q a facs ▸ hg')
+  have hd := dvd_of_mem_czRefineList_singleton q a hg'g
+  have hr₁ : X - C r₁ ∣ ofCoeffList g := h1.trans hd
+  have hr₂ : X - C r₂ ∣ ofCoeffList g := h2.trans hd
+  have hsq_g : Squarefree (ofCoeffList g) := hsqG₀.squarefree_of_dvd (hinv.dvd hg)
+  have hne := hsep g hg hr₁ hr₂
+  by_cases hs : (ofCoeffList (czSplitPoly q a g)).eval r₁ = 0
+  · exact not_dvd_both_of_mem_czRefineList_singleton q a (hinv.1 g hg).1 hsq_g
+      hr₁ hr₂ hs (fun ht => hne (iff_of_true hs ht)) hg'g ⟨h1, h2⟩
+  · exact not_dvd_both_of_mem_czRefineList_singleton q a (hinv.1 g hg).1 hsq_g
+      hr₂ hr₁ (not_not.mp fun ht => hne (iff_of_false hs ht)) hs hg'g ⟨h2, h1⟩
+
+/-- Deterministic splitting criterion for iterated `czRefineList`: if for every pair of distinct
+`F`-roots `r₁ ≠ r₂` of `p` some sample `a ∈ samples` makes `czSplitPoly q a g` vanish at exactly
+one of `r₁, r₂` (on any factor `g` having both roots), then every factor remaining after folding
+`czRefineList q` across `samples` from `[linearPartCL q p]` has length at most `2`. -/
+theorem length_le_two_of_mem_foldl_czRefineList [Fintype F] {samples p : List F}
+    (hsep : ∀ r₁ r₂ : F, (ofCoeffList p).eval r₁ = 0 → (ofCoeffList p).eval r₂ = 0 → r₁ ≠ r₂ →
+      ∃ a ∈ samples, ∀ g : List F, X - C r₁ ∣ ofCoeffList g → X - C r₂ ∣ ofCoeffList g →
+        ¬ ((ofCoeffList (czSplitPoly (Fintype.card F) a g)).eval r₁ = 0 ↔
+          (ofCoeffList (czSplitPoly (Fintype.card F) a g)).eval r₂ = 0)) :
+    ∀ g ∈ samples.foldl (fun facs a => czRefineList (Fintype.card F) a facs)
+        [linearPartCL (Fintype.card F) p], g.length ≤ 2 := by
+  set q := Fintype.card F
+  by_cases hlen : 2 ≤ (linearPartCL q p).length
+  case neg =>
+    suffices h : samples.foldl (fun fs a => czRefineList q a fs) [linearPartCL q p] =
+        [linearPartCL q p] from fun g hg => List.mem_singleton.mp (h ▸ hg) ▸ by omega
+    clear hsep
+    induction samples with
+    | nil => rfl
+    | cons _ _ ih => simpa [czRefineList, show (linearPartCL q p).length ≤ 2 by omega] using ih
+  obtain ⟨hdvd_p, hdvd_xq, _⟩ := linearPartCL_spec p
+  have hinv0 := factorsInv_singleton_linearPartCL q hlen
+  have hinv := foldl_czRefineList_preserves_inv q samples hinv0
+  have hsqG₀ : Squarefree (ofCoeffList (linearPartCL q p)) :=
+    Cslib.ForMathlib.FiniteField.separable_X_pow_card_sub_X.squarefree.squarefree_of_dvd hdvd_xq
+  have hnot_tog : ∀ {r₁ r₂ a : F}, a ∈ samples →
+      (∀ g : List F, X - C r₁ ∣ ofCoeffList g → X - C r₂ ∣ ofCoeffList g →
+        ¬ ((ofCoeffList (czSplitPoly q a g)).eval r₁ = 0 ↔
+          (ofCoeffList (czSplitPoly q a g)).eval r₂ = 0)) →
+      ¬ Together r₁ r₂ (samples.foldl (fun fs x => czRefineList q x fs) [linearPartCL q p]) := by
+    intro r₁ r₂ a ha ha_sep
+    have hstay : ∀ (t : List F) (fs : List (List F)), ¬ Together r₁ r₂ fs →
+        ¬ Together r₁ r₂ (t.foldl (fun acc x => czRefineList q x acc) fs) := fun t => by
+      induction t with
+      | nil => exact fun _ h => h
+      | cons y ys ihy =>
+        exact fun fs h => ihy _ (not_together_czRefineList_of_not_together q y h)
+    suffices ∀ (s : List F) (fs : List (List F)), a ∈ s →
+        FactorsInv (ofCoeffList (linearPartCL q p)) fs →
+        ¬ Together r₁ r₂ (s.foldl (fun acc x => czRefineList q x acc) fs) from
+      this samples [linearPartCL q p] ha hinv0
+    intro s
+    induction s with
+    | nil => intro _ hnil; exact nomatch hnil
+    | cons x rest ih =>
+      intro fs hmem hfs
+      rcases List.mem_cons.mp hmem with rfl | hrest
+      · exact hstay rest _ (not_together_czRefineList_of_sep q a hsqG₀ hfs fun g _ => ha_sep g)
+      · exact ih (czRefineList q x fs) hrest (czRefineList_preserves_inv q x hfs)
+  intro g hg
+  by_contra hgt
+  have hg_dvd : ofCoeffList g ∣ ofCoeffList (linearPartCL q p) := hinv.dvd hg
+  have hg0 : ofCoeffList g ≠ 0 := (hsqG₀.squarefree_of_dvd hg_dvd).ne_zero
+  have hcard : 1 < (ofCoeffList g).roots.toFinset.card := by
+    rw [← Cslib.ForMathlib.FiniteField.natDegree_eq_card_roots_toFinset_of_dvd
+      (hg_dvd.trans hdvd_xq)]
+    have := length_eq_natDegree_add_one (hinv.1 g hg).1 hg0
+    omega
+  obtain ⟨r₁, hr₁, r₂, hr₂, hne⟩ := Finset.one_lt_card.mp hcard
+  rw [Multiset.mem_toFinset, mem_roots hg0, ← dvd_iff_isRoot] at hr₁ hr₂
+  obtain ⟨a, ha, ha_sep⟩ := hsep r₁ r₂
+    (dvd_iff_isRoot.mp (hr₁.trans (hg_dvd.trans hdvd_p)))
+    (dvd_iff_isRoot.mp (hr₂.trans (hg_dvd.trans hdvd_p))) hne
+  exact hnot_tog ha ha_sep ⟨g, hg, hr₁, hr₂⟩
+
 end Deterministic
 
 section RootFinding
@@ -326,92 +546,6 @@ theorem isQueryBounded_findRootsCZ [Fintype F] (rounds : ℕ) (p : List F) :
     exact ((hloop rounds _).bind fun facs =>
       IsCostBounded.pure (extractLinearRoots facs) 0).mono (by omega)
 
-private theorem linearPartCL_spec [Fintype F] (p : List F) :
-    ofCoeffList (linearPartCL (Fintype.card F) p) ∣ ofCoeffList p ∧
-    ofCoeffList (linearPartCL (Fintype.card F) p) ∣
-      (Polynomial.X ^ Fintype.card F - Polynomial.X : Polynomial F) ∧
-    ∀ r : F, (ofCoeffList p).eval r = 0 ↔
-      (Polynomial.X - Polynomial.C r) ∣ ofCoeffList (linearPartCL (Fintype.card F) p) := by
-  set q := Fintype.card F
-  have h1 : ofCoeffList (linearPartCL q p) ∣ ofCoeffList p := ofCoeffList_gcd_dvd_left p _
-  -- Divisors of `p` cannot tell `X ^ q mod p - X` from `X ^ q - X`.
-  have hiff {u : F[X]} (hu : u ∣ ofCoeffList p) :
-      u ∣ ofCoeffList (CoeffList.sub (powMod [0, 1] q p) [0, 1]) ↔ u ∣ X ^ q - X := by
-    have heq : ofCoeffList (CoeffList.sub (powMod [0, 1] q p) [0, 1]) =
-        (X ^ q - X) - ofCoeffList p * (X ^ q / ofCoeffList p) := by
-      simp [ofCoeffList_sub, ofCoeffList_powMod, ofCoeffList_cons,
-        EuclideanDomain.mod_eq_sub_mul_div]
-      ring
-    rw [heq, dvd_sub_left (dvd_mul_of_dvd_left hu _)]
-  refine ⟨h1, (hiff h1).mp (ofCoeffList_gcd_dvd_right _ _), fun r =>
-    ⟨fun hr => ?_, fun hd => dvd_iff_isRoot.mp (hd.trans h1)⟩⟩
-  have hp : X - C r ∣ ofCoeffList p := dvd_iff_isRoot.mpr hr
-  exact dvd_ofCoeffList_gcd hp
-    ((hiff hp).mpr (dvd_iff_isRoot.mpr (by simp [q, FiniteField.pow_card])))
-
-/-- Over a finite field with `q` elements, a divisor of `X ^ q - X` has as many distinct roots as
-its degree. -/
-private theorem natDegree_eq_card_roots_toFinset_of_dvd [Fintype F] {G : F[X]}
-    (hG : G ∣ X ^ Fintype.card F - X) : G.natDegree = G.roots.toFinset.card := by
-  have hne : (X ^ Fintype.card F - X : F[X]) ≠ 0 := X_pow_sub_X_ne_zero Fintype.one_lt_card
-  have hsplit : (X ^ Fintype.card F - X : F[X]).Splits := by
-    rw [splits_iff_card_roots, FiniteField.roots_X_pow_card_sub_X,
-      natDegree_X_pow_sub_X Fintype.one_lt_card]
-    rfl
-  have hle := roots.le_of_dvd hne hG
-  rw [FiniteField.roots_X_pow_card_sub_X] at hle
-  rw [(hsplit.of_dvd hne hG).natDegree_eq_card_roots,
-    Multiset.toFinset_card_of_nodup (Multiset.nodup_of_le hle Finset.univ.nodup)]
-
-omit [DecidableEq F] in
-/-- `X ^ q - X` is squarefree over a finite field with `q` elements. -/
-private theorem squarefree_X_pow_card_sub_X [Fintype F] :
-    Squarefree (X ^ Fintype.card F - X : F[X]) := by
-  obtain ⟨c, _⟩ := CharP.exists F
-  exact (galois_poly_separable c _
-    ((CharP.cast_eq_zero_iff F c _).mp (Nat.cast_card_eq_zero F))).squarefree
-
-/-- Invariant of the refinement loop: the factors are trimmed and multiply to the linear part. -/
-private def FactorsInv [Fintype F] (p : List F) (facs : List (List F)) : Prop :=
-  (∀ g ∈ facs, IsTrimmed g) ∧
-    (facs.map ofCoeffList).prod = ofCoeffList (linearPartCL (Fintype.card F) p)
-
-private theorem FactorsInv.dvd [Fintype F] {p : List F} {facs : List (List F)}
-    (hinv : FactorsInv p facs) {g : List F} (hg : g ∈ facs) :
-    ofCoeffList g ∣ ofCoeffList (linearPartCL (Fintype.card F) p) :=
-  hinv.2 ▸ List.dvd_prod (List.mem_map_of_mem hg)
-
-private theorem factorsInv_singleton_linearPartCL [Fintype F] (p : List F) :
-    FactorsInv p [linearPartCL (Fintype.card F) p] :=
-  ⟨fun _ hg => List.mem_singleton.mp hg ▸ isTrimmed_gcd _ _, by simp⟩
-
-private theorem czRefineList_preserves_inv [Fintype F] {p : List F} {facs : List (List F)}
-    (hinv : FactorsInv p facs) (a : F) :
-    FactorsInv p (czRefineList (Fintype.card F) a facs) := by
-  have hone (g : List F) (hg : IsTrimmed g) :
-      (∀ g' ∈ czRefineList (Fintype.card F) a [g], IsTrimmed g') ∧
-        ((czRefineList (Fintype.card F) a [g]).map ofCoeffList).prod = ofCoeffList g := by
-    simp only [czRefineList, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-    split_ifs
-    · simpa using hg
-    · simpa using hg
-    · refine ⟨by simp [isTrimmed_gcd, isTrimmed_div], ?_⟩
-      simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-      rw [mul_comm]
-      exact ofCoeffList_div_mul_of_dvd (ofCoeffList_gcd_dvd_left g _)
-  obtain ⟨htrim, hprod⟩ := hinv
-  rw [czRefineList_eq_flatMap]
-  refine ⟨fun g' hg' => ?_, ?_⟩
-  · obtain ⟨g, hg, hg'⟩ := List.mem_flatMap.mp hg'
-    exact (hone g (htrim g hg)).1 g' hg'
-  · rw [← hprod]
-    clear hprod
-    induction facs with
-    | nil => rfl
-    | cons g rest ih =>
-      simp [List.flatMap_cons, (hone g (htrim g (by simp))).2,
-        ih fun x hx => htrim x (by simp [hx])]
-
 /-- Every output of `czLoopFacs` satisfies each property of factor lists that its input satisfies
 and that every `czRefineList` step preserves. -/
 private theorem czLoopFacs_support_induction [Fintype F] (P : List (List F) → Prop)
@@ -432,11 +566,11 @@ private theorem czLoopFacs_support_induction [Fintype F] (P : List (List F) → 
     obtain ⟨a, _, ha_out⟩ := hout
     exact ih _ (hP a fs hinv) out ha_out
 
-private theorem czLoopFacs_preserves_inv [Fintype F] {p : List F} {r : ℕ}
-    {fs out : List (List F)} (hinv : FactorsInv p fs)
-    (hout : out ∈ (ProbComp.eval (czLoopFacs r fs)).support) : FactorsInv p out :=
-  czLoopFacs_support_induction (FactorsInv p) (fun a _ h => czRefineList_preserves_inv h a)
-    r fs hinv out hout
+private theorem czLoopFacs_preserves_inv [Fintype F] {G₀ : F[X]} {r : ℕ}
+    {fs out : List (List F)} (hinv : FactorsInv G₀ fs)
+    (hout : out ∈ (ProbComp.eval (czLoopFacs r fs)).support) : FactorsInv G₀ out :=
+  czLoopFacs_support_induction (FactorsInv G₀)
+    (fun a _ h => czRefineList_preserves_inv (Fintype.card F) a h) r fs hinv out hout
 
 /-- Soundness of `findRootsCZ`: every element in any supported output is a root of
 `ofCoeffList p` in `F`. -/
@@ -454,7 +588,8 @@ theorem findRootsCZ_sound [Fintype F] (rounds : ℕ) (p : List F) {roots : List 
     intro x hx
     obtain ⟨g, hg, hgx⟩ := exists_of_mem_extractLinearRoots hx
     exact eval_eq_zero_of_dvd_of_eval_eq_zero (((czLoopFacs_preserves_inv
-      (factorsInv_singleton_linearPartCL p) hfacs_supp).dvd hg).trans (linearPartCL_spec p).1) hgx
+      (factorsInv_singleton_linearPartCL (Fintype.card F) (by omega))
+      hfacs_supp).dvd hg).trans (linearPartCL_spec p).1) hgx
 
 private theorem card_cz_not_split_le [Fintype F] {r₁ r₂ : F} (hr : r₁ ≠ r₂)
     (g : List F) (hr₁ : Polynomial.X - Polynomial.C r₁ ∣ ofCoeffList g)
@@ -545,7 +680,7 @@ private theorem card_cz_not_split_le [Fintype F] {r₁ r₂ : F} (hr : r₁ ≠ 
     have hev_tr (a r : F) (hrd : Polynomial.X - Polynomial.C r ∣ ofCoeffList g) :
         (ofCoeffList (czSplitPoly q a g)).eval r = algebraMap (ZMod 2) F (tr (a * r)) := by
       simp only [czSplitPoly, hodd, ↓reduceIte]
-      rw [← hev_mod (ofCoeffList (tracePolyModCL m a g)) r hrd, ofCoeffList_tracePolyModCL,
+      rw [tracePolyModCL, Cslib.ForMathlib.Polynomial.CoeffList.ofCoeffList_tracePolyMod,
         hev_mod _ r hrd, Polynomial.eval_finsetSum, ← htr]
       exact Finset.sum_congr rfl fun j _ => by simp
     have hcard_eq : (Finset.univ.filter same).card =
@@ -590,24 +725,24 @@ theorem findRootsCZ_complete [Fintype F] {d : ℕ} (rounds : ℕ)
       rw [natDegree_X_sub_C] at h1
       omega
     simp [hR_emp]
-  -- `Together r₁ r₂ facs`: the roots `r₁` and `r₂` have not been separated yet.
-  let Together : F → F → List (List F) → Prop := fun r₁ r₂ facs =>
-    ∃ g ∈ facs, X - C r₁ ∣ ofCoeffList g ∧ X - C r₂ ∣ ofCoeffList g
   -- Every factor divides the squarefree `X ^ q - X`, so a root lies in at most one factor.
-  have hsq {facs : List (List F)} (hinv : FactorsInv p facs) {g : List F} (hg : g ∈ facs) :
+  set G₀ := ofCoeffList (linearPartCL q p)
+  have hsqG₀ : Squarefree G₀ :=
+    Cslib.ForMathlib.FiniteField.separable_X_pow_card_sub_X.squarefree.squarefree_of_dvd
+      (linearPartCL_spec p).2.1
+  have hsq {facs : List (List F)} (hinv : FactorsInv G₀ facs) {g : List F} (hg : g ∈ facs) :
       Squarefree (ofCoeffList g) :=
-    squarefree_X_pow_card_sub_X.squarefree_of_dvd ((hinv.dvd hg).trans (linearPartCL_spec p).2.1)
-  have huniq {facs : List (List F)} (hinv : FactorsInv p facs) {r : F} {g₀ g : List F}
+    hsqG₀.squarefree_of_dvd (hinv.dvd hg)
+  have huniq {facs : List (List F)} (hinv : FactorsInv G₀ facs) {r : F} {g₀ g : List F}
       (hg₀ : g₀ ∈ facs) (hg : g ∈ facs) (h₀ : X - C r ∣ ofCoeffList g₀)
       (h : X - C r ∣ ofCoeffList g) : g₀ = g := by
     by_contra hne
-    have hsq_prod : Squarefree (facs.map ofCoeffList).prod :=
-      squarefree_X_pow_card_sub_X.squarefree_of_dvd (hinv.2 ▸ (linearPartCL_spec p).2.1)
+    have hsq_prod : Squarefree (facs.map ofCoeffList).prod := hinv.2.symm ▸ hsqG₀
     rw [← List.prod_map_erase ofCoeffList hg] at hsq_prod
     exact not_isUnit_X_sub_C r (hsq_prod _ (mul_dvd_mul h
       (h₀.trans (List.dvd_prod (List.mem_map_of_mem (by simp [hne, hg₀]))))))
   -- Once all pairs of roots are separated, every root sits in a degree-one factor.
-  have hsep_ok {facs : List (List F)} (hinv : FactorsInv p facs)
+  have hsep_ok {facs : List (List F)} (hinv : FactorsInv G₀ facs)
       (hnosep : ∀ r₁ ∈ Rset, ∀ r₂ ∈ Rset, r₁ ≠ r₂ → ¬ Together r₁ r₂ facs) :
       ∀ r ∈ Rset, r ∈ extractLinearRoots facs := by
     intro r hr
@@ -615,9 +750,9 @@ theorem findRootsCZ_complete [Fintype F] {d : ℕ} (rounds : ℕ)
       (hinv.2 ▸ (hroot r).mp (Finset.mem_filter.mp hr).2)
     obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hP
     have hg0 := (hsq hinv hg).ne_zero
-    refine mem_extractLinearRoots hg (hinv.1 g hg) ?_ (dvd_iff_isRoot.mp hrP)
-    rw [natDegree_eq_card_roots_toFinset_of_dvd ((hinv.dvd hg).trans (linearPartCL_spec p).2.1),
-      Finset.card_eq_one]
+    refine mem_extractLinearRoots hg (hinv.1 g hg).1 ?_ (dvd_iff_isRoot.mp hrP)
+    rw [Cslib.ForMathlib.FiniteField.natDegree_eq_card_roots_toFinset_of_dvd
+      ((hinv.dvd hg).trans (linearPartCL_spec p).2.1), Finset.card_eq_one]
     refine ⟨r, Finset.eq_singleton_iff_unique_mem.mpr ⟨?_, fun x hx => ?_⟩⟩
     · simpa [mem_roots hg0] using dvd_iff_isRoot.mp hrP
     · rw [Multiset.mem_toFinset, mem_roots hg0, ← dvd_iff_isRoot] at hx
@@ -626,15 +761,12 @@ theorem findRootsCZ_complete [Fintype F] {d : ℕ} (rounds : ℕ)
         (hx.trans (hinv.dvd hg))⟩) (Ne.symm hxr) ⟨g, hg, hrP, hx⟩
   -- Separated roots stay separated.
   have hzero (r₁ r₂ : F) (k : ℕ) (facs : List (List F)) (hnot : ¬ Together r₁ r₂ facs) :
-      (ProbComp.eval (czLoopFacs k facs)).toOuterMeasure {fs | Together r₁ r₂ fs} = 0 := by
-    refine (PMF.toOuterMeasure_apply_eq_zero_iff _ _).mpr (Set.disjoint_left.mpr ?_)
-    refine czLoopFacs_support_induction (¬ Together r₁ r₂ ·) (fun a fs hnot => ?_) k facs hnot
-    rintro ⟨g', hg', h1, h2⟩
-    obtain ⟨g, hg, hg'g⟩ := List.mem_flatMap.mp (czRefineList_eq_flatMap q a fs ▸ hg')
-    have hd := dvd_of_mem_czRefineList_singleton q a hg'g
-    exact hnot ⟨g, hg, h1.trans hd, h2.trans hd⟩
+      (ProbComp.eval (czLoopFacs k facs)).toOuterMeasure {fs | Together r₁ r₂ fs} = 0 :=
+    (PMF.toOuterMeasure_apply_eq_zero_iff _ _).mpr (Set.disjoint_left.mpr
+      (czLoopFacs_support_induction (¬ Together r₁ r₂ ·)
+        (fun a _ h => not_together_czRefineList_of_not_together q a h) k facs hnot))
   -- Each round separates a fixed pair of roots with probability at least `1 / 3`.
-  have hpair (r₁ r₂ : F) (hr : r₁ ≠ r₂) (k : ℕ) : ∀ facs, FactorsInv p facs →
+  have hpair (r₁ r₂ : F) (hr : r₁ ≠ r₂) (k : ℕ) : ∀ facs, FactorsInv G₀ facs →
       (ProbComp.eval (czLoopFacs k facs)).toOuterMeasure {fs | Together r₁ r₂ fs} ≤
         ((2 : ℝ≥0∞) / 3) ^ k := by
     induction k with
@@ -655,24 +787,17 @@ theorem findRootsCZ_complete [Fintype F] {d : ℕ} (rounds : ℕ)
           ENNReal.div_le_iff (by simp) (by simp), mul_comm, ← mul_div_assoc,
           ENNReal.le_div_iff_mul_le (by simp) (by simp), mul_comm]
         exact hcast.trans_eq (mul_comm _ _)
-      have hgood (a : F) (ha : a ∉ badA) : ¬ Together r₁ r₂ (czRefineList q a facs) := by
-        rintro ⟨g', hg', h1, h2⟩
-        obtain ⟨g₀, hg₀, hg'₀⟩ := List.mem_flatMap.mp (czRefineList_eq_flatMap q a facs ▸ hg')
-        obtain rfl : g₀ = g :=
-          huniq hinv hg₀ hg (h1.trans (dvd_of_mem_czRefineList_singleton q a hg'₀)) hr₁
-        by_cases hs : (S a).eval r₁ = 0
-        · exact not_dvd_both_of_mem_czRefineList_singleton q a (hinv.1 _ hg₀) (hsq hinv hg₀)
-            hr₁ hr₂ hs (fun h => ha (iff_of_true hs h)) hg'₀ ⟨h1, h2⟩
-        · exact not_dvd_both_of_mem_czRefineList_singleton q a (hinv.1 _ hg₀) (hsq hinv hg₀)
-            hr₂ hr₁ (not_not.mp fun h => ha (iff_of_false hs h)) hs hg'₀ ⟨h2, h1⟩
+      have hgood (a : F) (ha : a ∉ badA) : ¬ Together r₁ r₂ (czRefineList q a facs) :=
+        not_together_czRefineList_of_sep q a hsqG₀ hinv fun g₀ hg₀ h1 _ =>
+          huniq hinv hg₀ hg h1 hr₁ ▸ ha
       change (ProbComp.eval (ProbComp.uniform F >>= fun a =>
         czLoopFacs k (czRefineList q a facs))).toOuterMeasure _ ≤ _
       rw [ProbComp.eval_bind, ProbComp.eval_uniform, pow_succ']
       exact toOuterMeasure_bind_le_mul_ennreal _ _ badA _ hbad
-        (fun a _ _ => ih _ (czRefineList_preserves_inv hinv a))
+        (fun a _ _ => ih _ (czRefineList_preserves_inv q a hinv))
         (fun a _ ha => hzero r₁ r₂ k _ (hgood a ha))
   -- Union bound over the ordered pairs of distinct roots.
-  have hinv0 := factorsInv_singleton_linearPartCL p
+  have hinv0 := factorsInv_singleton_linearPartCL q (p := p) (by dsimp only [q]; omega)
   let μ := ProbComp.eval (czLoopFacs rounds [linearPartCL q p])
   rw [ProbComp.eval_bind]
   simp only [ProbComp.eval_pure]

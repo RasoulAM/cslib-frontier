@@ -23,6 +23,8 @@ is at most `m · ⌈log_b n⌉` (`Nat.clog_pow_le_mul`), the cost of encoding ea
 * `Nat.clog_mul_le`: `⌈log_b (a * c)⌉ ≤ ⌈log_b a⌉ + ⌈log_b c⌉`.
 * `Nat.add_clog_le_clog_mul_add_one`: `⌈log_b a⌉ + ⌈log_b c⌉ ≤ ⌈log_b (a * c)⌉ + 1` for `1 ≤ a, c`.
 * `Nat.clog_succ_le`: `⌈log_b (n + 1)⌉ ≤ ⌈log_b n⌉ + 1`.
+* `Cslib.ForMathlib.Nat.clog_succ`: `⌈log_b (n + 1)⌉ = ⌈log_b n⌉` if `n < b ^ ⌈log_b n⌉`, else
+  `⌈log_b n⌉ + 1`, for `1 < b`.
 * `Nat.clog_le_self`: `⌈log_b n⌉ ≤ n`.
 * `Nat.clog_add_one_le_of_le_div`: `⌈log_b t⌉ + 1 ≤ ⌈log_b n⌉` when `t ≤ (n + b - 1) / b`.
 * `Nat.clog_two_eq_size_pred`: `⌈log₂ n⌉ = (n - 1).size`.
@@ -141,6 +143,15 @@ theorem clog_mul_base_pow {b n : ℕ} (hb : 1 < b) (hn : n ≠ 0) (k : ℕ) :
 end Nat
 
 namespace Cslib.ForMathlib.Nat
+
+/-- Exact step formula for the ceiling logarithm: for `1 < b`, incrementing `n` keeps
+`⌈log_b n⌉` unchanged when `n < b ^ ⌈log_b n⌉` and increases it by `1` otherwise. -/
+theorem clog_succ {b : ℕ} (hb : 1 < b) (n : ℕ) :
+    Nat.clog b (n + 1) = if n < b ^ Nat.clog b n then Nat.clog b n else Nat.clog b n + 1 := by
+  split_ifs with hlt
+  · exact le_antisymm (Nat.clog_le_of_le_pow hlt) (Nat.clog_mono_right b (Nat.le_succ n))
+  · exact le_antisymm (Nat.clog_succ_le b n)
+      ((Nat.lt_clog_iff_pow_lt hb).mpr (Nat.lt_succ_of_le (Nat.le_of_not_lt hlt)))
 
 /-- Binary ceiling logarithm is bounded by binary length: `⌈log₂ n⌉ ≤ n.size`. -/
 theorem clog_two_le_size (n : ℕ) : Nat.clog 2 n ≤ n.size :=

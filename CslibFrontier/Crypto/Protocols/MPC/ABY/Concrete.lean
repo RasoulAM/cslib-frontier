@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Protocols.MPC.BatchOT.Sequential
 public import CslibFrontier.Crypto.Protocols.MPC.Composition.Concrete
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Crypto.Game.UniformGuess
 import CslibFrontier.Crypto.Protocols.MPC.BatchOT.Concrete
 import CslibFrontier.Crypto.Protocols.MPC.EmptyCoalitionConcrete
 import CslibFrontier.Crypto.Protocols.MPC.WorldPerturbation
@@ -22,7 +21,7 @@ import CslibFrontier.Probability.PMF.Subsingleton
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.ENNRealToNNReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete Security Bounds, Sequential OT Composition, and Separations for ABY
@@ -799,22 +798,13 @@ theorem advantage_b2y_leakyOT_eq (k ℓ : ℕ)
         PMF.pure (decide (((v ⟨1, by simp⟩).received.1 rfl).2.1 = g.key 0 true))) = _
     rw [← Probability.PMF.uniformOfFintype_bind_bind_equiv e.symm, PMF.bind_comm]
     refine Game.succProbability_bind_eq_of_support _ fun r _ => ?_
-    refine (congrArg Game.succProbability (by
-      calc _ = (PMF.uniformOfFintype (BitString ℓ)).bind fun k01 =>
-            (ProbComp.eval (S (({1} : Finset (Fin 2)).restrict x0)
-              (({1} : Finset (Fin 2)).restrict (fOut (e.symm (0, r)))))).bind fun v =>
-              PMF.pure (decide (((v ⟨1, by simp⟩).received.1 rfl).2.1 = k01)) :=
-            congrArg _ (funext fun k01 => by
-              rw [hS_indep k01 r]
-              rfl)
-        _ = (ProbComp.eval (S (({1} : Finset (Fin 2)).restrict x0) (({1} : Finset
-              (Fin 2)).restrict (fOut (e.symm (0, r)))))).bind fun v =>
-              (PMF.uniformOfFintype (BitString ℓ)).bind fun k01 => (PMF.pure (((v ⟨1,
-                by simp⟩).received.1 rfl).2.1)).map fun k' => decide (k' = k01) := by
-            simp only [PMF.pure_map]
-            pmf_swap)).trans ?_
-    rw [Game.succProbability_bind_uniformOfFintype_decide_eq]
-    simp [Fintype.card_pi, Fintype.card_bool]
+    simp_rw [hS_indep _ r]
+    rhl_swap left v to_front
+    refine Game.succProbability_bind_eq_of_support _ fun v _ => ?_
+    exact (congrArg ENNReal.toNNReal
+      (PMF.uniformOfFintype_bind_decide_eq_apply_true
+        ((v ⟨1, by simp⟩).received.1 rfl).2.1)).trans
+      (by simp [Fintype.card_pi, ENNReal.toNNReal_ofNat])
   rw [semiHonestAdvantage, hreal, Game.advantage_pure_true, Game.failProbability_eq, hideal]
 
 /-! #### 3b. Unmasked `r = 0` `B2A` break (0 correctness error, `1 - (2 ^ k)⁻¹` privacy break) -/

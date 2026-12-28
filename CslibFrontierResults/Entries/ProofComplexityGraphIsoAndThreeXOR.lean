@@ -31,10 +31,20 @@ register_result "cai-furer-immerman-linear-width" where
   corollaries := [
     SimpleGraph.exists_expander_haven
   ]
-  review := .recorded
-  reviewNote := "Checked against CaiFurerImmerman1992 authors' copy opt.pdf (SHA-256 8ec3a622, \
-    Combinatorica 12(4):389–410, 1992; Section 6 Lemma 6.2, Definition 6.3, Theorem 6.4, and \
-    Corollary 6.5, pp. 17–18). Awaits independent PR review; not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CaiFurerImmerman1992 authors' copy opt.pdf (https://people.cs.umass.edu/~immerman/pub/opt.pdf, \
+    SHA-256 8ec3a622, Section 6 Lemma 6.2, Definition 6.3, Theorem 6.4, and Corollary 6.5, pp. \
+    17-18). Verified exists_nonisomorphic_linear_width, exists_nonisomorphic_torus, and \
+    SimpleGraph.exists_expander_haven in \
+    CslibFrontier/Logics/FirstOrder/FiniteVariable/CFI/LinearWidth.lean along with \
+    havenOfMinBalancedCut, CFI/Separator.lean, SimpleGraph/Sum.lean, and \
+    Expander/MultigraphExistence.lean. All concrete constants in scope (K = 2^119 + 360, N_0 = \
+    30000000 * K, Delta = 2^120 + 2, c = 1 / (12000000 * K), 14 * n^2 torus vertices) match the \
+    proofs exactly, floor(c * N) >= 2 for all N >= N_0, and all deviations from Corollary 6.5 \
+    (degree bound 2^120 + 2 vs 3, uncolored vs color class size 4, isolated-vertex padding, \
+    omission of linear-time canonical labeling) are explicitly documented in scope."
   scope := "Uncolored finite simple graphs on Fin N (exists_nonisomorphic_linear_width), proving \
     ∃ c > 0, N₀, Δ (witnessed via 120-regular expander multigraphs of \
     Cslib.Multigraph.exists_expander converted to Seymour–Thomas havens via \
@@ -52,19 +62,20 @@ register_result "cai-furer-immerman-linear-width" where
     the canonical labeling algorithm."
 
 register_result "atserias-maneva-grohe-otto-wl-sherali-adams-gi" where
-  title := "Weisfeiler–Leman to Sherali–Adams graph-isomorphism bridge and linear-degree lower \
+  title := "Weisfeiler-Leman to Sherali-Adams graph-isomorphism bridge and linear-degree lower \
     bound"
   topic := "proof complexity"
   sources := [
     { paper := AtseriasManeva2013,
       theorem := "Theorem 1 (forward direction C^{k+1} ⇒ SA_k) and Lemma 6",
-      locator := "UPC author copy fractionaliso.pdf (Sept. 10, 2012), §3 p. 8 and §4.3 pp. 16–18" },
+      locator := "UPC author copy fractionaliso.pdf (Sept. 10, 2012), §3 p. 8 and §4.6 \
+        pp. 16-18" },
     { paper := GroheOtto2015,
       theorem := "Lemma 5.1 and Theorem 5.9 (forward direction)",
-      locator := "arXiv:1204.1990v3, §5.1.1 pp. 22–24 and p. 29" },
+      locator := "arXiv:1204.1990v3, §5.1.1 pp. 22-24 and p. 29" },
     { paper := CaiFurerImmerman1992,
       theorem := "Theorem 6.4 and Corollary 6.5",
-      locator := "Section 6, pp. 17–18 (authors' copy opt.pdf)" }
+      locator := "Section 6, pp. 17-18 (authors' copy opt.pdf)" }
   ]
   theorems := [
     Cslib.Logic.PL.SheraliAdams.not_refutableInDegree_iso_of_wlHistogram_eq,
@@ -79,14 +90,19 @@ register_result "atserias-maneva-grohe-otto-wl-sherali-adams-gi" where
     Cslib.Logic.PL.SheraliAdams.exists_eval_isoEqs_iff,
     Cslib.Logic.PL.SheraliAdams.isEmpty_iso_of_refutableInDegree_iso
   ]
-  review := .recorded
-  reviewNote := "Checked against AtseriasManeva2013 UPC author copy fractionaliso.pdf (SHA-256 \
-    9d10e65f, Sept. 10, 2012, Theorem 1 p. 8 and Lemma 6 p. 16), GroheOtto2015 arXiv:1204.1990v3 \
-    (SHA-256 8dfbf1ac, Lemma 5.1 pp. 22–24 and Theorem 5.9 p. 29), and CaiFurerImmerman1992 \
-    opt.pdf (SHA-256 8ec3a622, §6 pp. 17–18). Awaits independent PR review; not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AtseriasManeva2013 (https://www.cs.upc.edu/~atserias/papers/fractionaliso/fractionaliso.pdf, \
+    Sept. 10, 2012, 29 pp., SHA-256 9d10e65f69c55d1b, §3 Theorem 1 p. 8 and §4.6 Lemma 6 \
+    pp. 16-18), GroheOtto2015 (https://arxiv.org/pdf/1204.1990v3.pdf, 54 pp., SHA-256 \
+    8dfbf1ac48f09590, §5.1.1 Lemma 5.1 pp. 22-24 and Theorem 5.9 p. 29), and \
+    CaiFurerImmerman1992 (https://people.cs.umass.edu/~immerman/pub/opt.pdf, 22 pp., SHA-256 \
+    8ec3a622cfdfdda5, §6 Theorem 6.4 and Corollary 6.5 pp. 17-18): fixed section typo from §4.3 \
+    to §4.6 for AtseriasManeva2013 Lemma 6; all 7 theorems and 2 corollaries verified."
   scope := "Formalizes the soundness/lower-bound direction only (the converse SA_k ⇒ C^k is not \
     formalized): k-WL histogram agreement, C^{k+1} sentence equivalence, or a Duplicator win in \
-    the infinite (k + 1)-pebble bijective game implies no static Sherali–Adams refutation of \
+    the infinite (k + 1)-pebble bijective game implies no static Sherali-Adams refutation of \
     total polynomial degree k for the augmented graph-isomorphism system \
     (SOS.Psatz.boxIneqs (V × W) R, isoEqs G H) (including degree-1 adjacency commutation \
     A_G X = X A_H) and no degree-(k + 1) refutation for isoQuadEqs G H, over every strictly \

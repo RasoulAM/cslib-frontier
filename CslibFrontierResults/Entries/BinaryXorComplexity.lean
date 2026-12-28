@@ -27,8 +27,10 @@ register_result "binary-xor-transposition-duality" where
     Cslib.Circuits.Linear.linearComplexity_add_nonzeroRowCount_eq_transpose
   ]
   review := .recorded
-  reviewNote := "BurgisserClausenShokrollahi1997 (Springer, paywalled monograph) was not \
-    inspected locally and remains unverified; awaits independent non-author source check."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    BurgisserClausenShokrollahi1997 (Springer Grundlehren 315, 1997) is paywalled and unavailable \
+    for direct verification. Lean statements in BinaryXorComplexity.lean and AffineComplexity.lean \
+    were inspected and show no internal Lean defects."
   scope := "Extends Cslib.Circuits.linearComplexity over ZMod 2: for unrestricted-depth fan-in-2 \
     affine circuits computing linear maps M : Matrix (Fin m) (Fin n) (ZMod 2), proves that \
     minimum total gate count equals linearComplexity M + zeroRowPenalty M (tightly realized by \

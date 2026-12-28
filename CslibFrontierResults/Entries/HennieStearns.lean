@@ -22,6 +22,10 @@ register_result "hennie-stearns-two-tape-simulation" where
   theorems := [Turing.MultiTapeTM.hennieStearns_recorded_prefix,
     Turing.MultiTapeTM.hennieStearns_prefix, Turing.MultiTapeTM.hennieStearns_spec]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and definitions in HennieStearns/Correct.lean were inspected and show no internal \
+    defects, but HennieStearns1966 (JACM 13(4):533-546, DOI 10.1145/321356.321362) could not be \
+    retrieved directly because dl.acm.org is gated by an anti-bot challenge."
   scope := "Deterministic k-work-tape Turing machine tm : Turing.MultiTapeTM k Symbol State \
     (read-only input tape, k two-way work tapes, write-only output tape) simulated by the \
     two-work-tape machine Turing.MultiTapeTM.hennieStearns tm over alphabet \

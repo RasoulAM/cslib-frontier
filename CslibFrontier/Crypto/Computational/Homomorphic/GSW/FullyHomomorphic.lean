@@ -118,7 +118,7 @@ private theorem inputSecret_apply (x : BitString (inputWidth n w)) (j : Fin n) :
 /-- Recompose any row's binary word by the same place values as the circuit word convention. -/
 private theorem rowWord_cast (C : Ciphertext n w) (row : Fin (n + 1) × Fin w) (j : Fin (n + 1)) :
     ((BitString.equivFin w (fun l => C row (j, l)) : ℕ) : ZMod (2 ^ w)) =
-      recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) C) row j := by
+      recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) C.matrix) row j := by
   simp only [BitString.val_equivFin_eq_sum, Nat.cast_sum, Nat.cast_mul, Nat.cast_pow,
     Nat.cast_ofNat, recomposeMatrix, bitCompose, bitMatrix_apply]
 
@@ -181,7 +181,7 @@ private def productSum (n w : ℕ) (hw : 0 < w) : Circuit signature (inputWidth 
 
 private theorem productSum_cast (x : BitString (inputWidth n w)) (hw : 0 < w) :
     ((BitString.equivFin w ((productSum n w hw).eval interpretation x) : ℕ) : ZMod (2 ^ w)) =
-      ∑ j : Fin n, recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (inputCiphertext x))
+      ∑ j : Fin n, recomposeMatrix w (bitMatrix (ZMod (2 ^ w)) (inputCiphertext x).matrix)
         (selectedRow n w hw) j.succ * inputSecret x j := by
   rw [productSum, Circuit.eval_comp, Circuit.eval_wiring, append_comp_productInputs,
     Modular.val_eval_innerProduct, ZMod.natCast_mod, Nat.cast_sum]

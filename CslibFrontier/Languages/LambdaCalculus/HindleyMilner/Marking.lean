@@ -88,9 +88,9 @@ theorem layer_iff {Base X : Type*} {a : Mono Base X}
     exact reach.mono (by omega)
   induction h with
   | root => exact ⟨0, rfl, by simp⟩
-  | @child j l r c _ edge choice ih =>
+  | @child j l r c hj edge choice ih =>
     obtain ⟨k, atJ, depth⟩ := ih
-    rw [typed _ _ _ edge, Ty.arrowDepth] at depth
+    rw [typed _ hj _ _ edge, Ty.arrowDepth] at depth
     rcases choice with rfl | rfl
     · exact ⟨k + 1, ⟨j, atJ, 1, by simp [target, edge]⟩, by omega⟩
     · exact ⟨k + 1, ⟨j, atJ, 2, by simp [target, edge]⟩, by omega⟩

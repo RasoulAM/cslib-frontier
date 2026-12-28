@@ -27,6 +27,12 @@ register_result "odonnell-p-biased-fourier-expansion" where
     Cslib.BitString.bernoulliAverage_biasedChi_mul_biasedChi,
     Cslib.BitString.sum_biasedFourierCoeff_mul_biasedChi
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §8.1 Proposition 8.13 p. 210 and §8.4 Definitions \
+    8.39-8.40 pp. 220-221): faithful for the two-point p-biased case. Both orthonormality and the \
+    biased Fourier expansion match for 0 < p < 1."
   scope := "Proposition 8.13 is stated for every product Fourier basis of a finite product space; \
     this entry covers the case Ω = {−1, 1} with the basis {1, φ} of Definition 8.39 under π_p, \
     the setting of Definition 8.40. Any finite coordinate type ι, any f : (ι → Bool) → ℝ and \
@@ -51,6 +57,12 @@ register_result "odonnell-p-biased-parseval-plancherel" where
     Cslib.BitString.bernoulliAverage_mul_eq_sum_biasedFourierCoeff_mul,
     Cslib.BitString.bernoulliAverage_sub_bernoulliAverage_mul_sub_bernoulliAverage_eq_sum
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §8.2, Proposition 8.16, printed p. 211): faithful for \
+    the p-biased basis on bits. All five formulas (mean, Parseval, variance, Plancherel, \
+    covariance) match for 0 < p < 1 (and all real p for the mean)."
   scope := "Proposition 8.16 is stated for every product Fourier basis of a finite product space; \
     this entry covers the p-biased basis of Definitions 8.39 and 8.40 on bits, with all five \
     formulas. Any finite coordinate type ι and f, g : (ι → Bool) → ℝ. E_p[f] = f̂(∅) holds for \
@@ -68,6 +80,12 @@ register_result "odonnell-p-biased-dictator" where
       locator := "arXiv:2105.10386v1, §8.4, printed p. 221" }
   ]
   theorems := [Cslib.BitString.biasedFourierCoeff_dictator]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §8.4, Example 8.41, printed p. 221): faithful. \
+    biasedFourierCoeff_dictator matches χ̂_i(∅) = μ = 1 - 2p, χ̂_i({i}) = σ = 2√(p(1-p)), and 0 \
+    elsewhere for 0 < p < 1."
   scope := "Any finite coordinate type ι, any coordinate i and 0 < p < 1: the dictator \
     x ↦ signVal (x i), with true read as the source's −1, has p-biased coefficient μ = 1 − 2p on \
     ∅, σ = 2√(p(1 − p)) on {i} and 0 on every other set."

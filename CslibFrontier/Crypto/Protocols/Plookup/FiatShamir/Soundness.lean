@@ -115,25 +115,35 @@ private noncomputable def fsExtractBreak (P : PairingGroupFamily) (spec : Plooku
       let pt := (pairConflictPoint (P.G₀.order inp.desc) inp.powers.length p₁ p₂).getD 0
       buildConflictBreak P inp.desc inp.powers p₁.1 p₁.2 p₂.2 pt
 
+private def fsCanonComp (q : ℕ) (comp : FunctionOracleComp Unit PlookupFSAlgProof) :
+    FunctionOracleComp Unit PlookupFSAlgProof := do
+  let alg ← comp
+  return alg.canonicalize q
+
 private theorem runWith_fsCombinedComp_cheat_le (P : PairingGroupFamily)
     (spec : PlookupKZGSpec P) (prover : PlookupFSAlgebraicProver P) (n : ℕ)
-    (desc : P.G₀.Desc) (τ : ZMod (P.G₀.order desc)) :
+    (desc : P.G₀.Desc) (τ : ZMod (P.G₀.order desc))
+    (hlen : (P.G₀.powerTable desc (spec.tSrs n) τ).length = spec.tSrs n + 1)
+    (hpow : ∀ e ∈ P.G₀.powerTable desc (spec.tSrs n) τ, e ∈ Set.range (P.G₀.encode desc)) :
     let inp := fsQSDHInput P spec n desc τ
     let pub := fsPubInput P spec n inp
     let pubBytes := (encPlookupKZGPublicInput P) pub
     fsSoundBody P spec prover n desc τ true ≤
       (runWith (fun arg => fsSoundStep P desc (spec.tSrs n) inp.powers arg.1 arg.2)
-          (fsCombinedComp pubBytes (prover.run n pub)) []).toOuterMeasure
+          (fsCombinedComp pubBytes (fsCanonComp (P.G₀.order desc) (prover.run n pub)))
+          []).toOuterMeasure
         {x | IsPlookupFSCheat P spec n desc τ pubBytes x.1 (fun k => (x.2.lookup k).getD 0)} := by
   intro inp pub pubBytes
   classical
   have : NeZero (P.G₀.order desc) := ⟨(P.G₀.prime_order desc).ne_zero⟩
-  rw [fsSoundBody, run_fsCombinedComp_handler, PMF.toOuterMeasure_bind_apply, PMF.bind_apply]
+  rw [fsSoundBody, run_fsCombinedComp_handler]
+  simp only [fsCanonComp, runWith_bind, runWith_pure, PMF.bind_bind, PMF.pure_bind]
+  rw [PMF.toOuterMeasure_bind_apply, PMF.bind_apply]
   refine Cslib.Probability.PMF.tsum_mul_mono_support _ fun ⟨algPrf, cache₀⟩ _ => ?_
   by_cases hrep : IsValidPlookupAlgCommits P desc (spec.tSrs n) inp.powers
       algPrf.toCommit₁ algPrf.toCommit₂ algPrf.toCommit₃
-  · obtain ⟨hv1, hv2, hv3, hv4⟩ :=
-      (isValidPlookupAlgCommits_spec P desc (spec.tSrs n) inp.powers pubBytes algPrf hrep).2
+  · obtain ⟨hrep', hv1, hv2, hv3, hv4⟩ :=
+      (isValidPlookupAlgCommits_spec _ _ _ _ pubBytes algPrf hrep).2 hlen hpow
     have hstep : ∀ (qs : PlookupFSAlgQuery) (c : List (PlookupFSQuery × ZMod (P.G₀.order desc))),
         isValidAlgQueryWord P desc (spec.tSrs n) inp.powers qs = true →
         fsSoundStep P desc (spec.tSrs n) inp.powers () (encPlookupFSAlgQuery qs) c =
@@ -141,14 +151,18 @@ private theorem runWith_fsCombinedComp_cheat_le (P : PairingGroupFamily)
             fun p => (encNat p.1.val, p.2) := fun qs c hv => by
       rw [fsSoundStep, (decodePlookupFSAlgQuery_eq_some_iff _ qs).mpr rfl]
       simp only [hv, ↓reduceIte]
-    refine le_of_eq ?_
-    dsimp only [PlookupFSAlgProof.toChallengeAlgQueries]
     rw [Cslib.Probability.PMF.bind_pure_decide_apply_true]
+    dsimp only [PlookupFSAlgProof.toChallengeAlgQueries] at hv1 hv2 hv3 hv4 ⊢
     simp only [hstep _ _ hv1, hstep _ _ hv2, hstep _ _ hv3, hstep _ _ hv4,
       PlookupFSAlgQuery.toFSQuery, PMF.bind_map, PMF.map_comp, Function.comp_def,
       fsMemoizeChallenges, plookupFSChallengeQueries, PMF.toOuterMeasure_bind_apply,
       PMF.toOuterMeasure_map_apply]
-    rfl
+    dsimp only [PlookupFSAlgProof.canonicalize]
+    refine Cslib.Probability.PMF.tsum_mul_mono_support _ fun _ _ =>
+      Cslib.Probability.PMF.tsum_mul_mono_support _ fun _ _ =>
+      Cslib.Probability.PMF.tsum_mul_mono_support _ fun _ _ =>
+      PMF.toOuterMeasure_mono _ fun _ ⟨⟨_, hver, hviol⟩, _⟩ =>
+        ⟨hrep', hver, by simpa only [ofNatCoeffList_canonNatCoeffs] using hviol⟩
   · rw [Cslib.Probability.PMF.bind_pure_decide_apply_true]
     refine (le_of_eq ?_).trans zero_le
     exact (PMF.toOuterMeasure_apply_eq_zero_iff _ _).mpr
@@ -177,19 +191,21 @@ private theorem fsUnifStep_combined_keys_mem (P : PairingGroupFamily) (desc : P.
     (comp : FunctionOracleComp Unit PlookupFSAlgProof) {algPrf : PlookupFSAlgProof}
     {c₄ : FSCacheWord}
     (hmem : (algPrf, c₄) ∈ (runWith (fun (_, b) s => fsUnifStep P desc powers b s)
-      (fsCombinedComp pubBytes comp) []).support)
+      (fsCombinedComp pubBytes (fsCanonComp (P.G₀.order desc) comp)) []).support)
     (hrep : IsValidPlookupAlgCommits P desc tSrs powers
       algPrf.toCommit₁ algPrf.toCommit₂ algPrf.toCommit₃) :
     let (kβ, kγ, kv, kζ) := plookupFSChallengeQueries pubBytes algPrf.proof
     (∃ p, c₄.lookup kβ = some p) ∧ (∃ p, c₄.lookup kγ = some p) ∧
       (∃ p, c₄.lookup kv = some p) ∧ (∃ p, c₄.lookup kζ = some p) := by
-  rw [run_fsCombinedComp_handler] at hmem
+  simp only [run_fsCombinedComp_handler, fsCanonComp, runWith_bind, runWith_pure, PMF.bind_bind,
+    PMF.pure_bind] at hmem
   supp_cases hmem with
-    ⟨⟨alg', c₀⟩, _, ⟨_, c₁⟩, h1, ⟨_, c₂⟩, h2, ⟨_, c₃⟩, h3, ⟨_, c₄'⟩, h4, h1e, h2e⟩
+    ⟨⟨alg₀, c₀⟩, _, ⟨_, c₁⟩, h1, ⟨_, c₂⟩, h2, ⟨_, c₃⟩, h3, ⟨_, c₄'⟩, h4, h1e, h2e⟩
   dsimp only at h1e h2e
-  subst alg' c₄'
-  obtain ⟨hv1, hv2, hv3, hv4⟩ :=
-    (isValidPlookupAlgCommits_spec P desc tSrs powers pubBytes algPrf hrep).2
+  subst h1e h2e
+  obtain ⟨_, hv1, hv2, hv3, hv4⟩ := (isValidPlookupAlgCommits_spec _ _ _ _ pubBytes
+    (alg₀.canonicalize (P.G₀.order desc)) hrep).2 hlen hp
+  rw [PlookupFSAlgProof.canonicalize_idem (P.G₀.order desc) alg₀] at hv1 hv2 hv3 hv4
   obtain ⟨s1, _⟩ := lookup_isSome_of_mem_support_fsUnifStep P desc tSrs powers hlen hp hv1 h1
   obtain ⟨s2, m2⟩ := lookup_isSome_of_mem_support_fsUnifStep P desc tSrs powers hlen hp hv2 h2
   obtain ⟨s3, m3⟩ := lookup_isSome_of_mem_support_fsUnifStep P desc tSrs powers hlen hp hv3 h3
@@ -203,11 +219,13 @@ private theorem plookupFSToTranscriptBind_eval_eq (P : PairingGroupFamily)
     let pubBytes := (encPlookupKZGPublicInput P) (fsPubInput P spec n inp)
     ProbComp.eval (plookupFSToTranscriptBind P spec prover n inp) =
       (runWith (fun (_, b) s => ProbComp.eval (fsSampleExpStep P n inp.desc inp.powers b s))
-        (fsCombinedComp pubBytes (prover.run n (fsPubInput P spec n inp))) []).map
+        (fsCombinedComp pubBytes
+          (fsCanonComp (P.G₀.order inp.desc) (prover.run n (fsPubInput P spec n inp)))) []).map
         (fsExtractBreak P spec n inp) := by
   intro pubBytes
   simp only [plookupFSToTranscriptBind, ProbComp.eval_bind, ProbComp.eval_pure,
-    fsRunProver_eval_eq, run_fsCombinedComp_handler, PMF.map_bind, PMF.map_comp, pubBytes]
+    fsRunProver_eval_eq, run_fsCombinedComp_handler, fsCanonComp, runWith_bind, runWith_pure,
+    PMF.bind_bind, PMF.pure_bind, PMF.map_bind, PMF.map_comp, pubBytes]
   simp_rw [← PMF.bind_pure_comp, Function.comp_def]
   rfl
 
@@ -224,7 +242,7 @@ private theorem fsUnifStep_combined_cheat_le (P : PairingGroupFamily)
     let pub := fsPubInput P spec n inp
     let pubBytes := (encPlookupKZGPublicInput P) pub
     (runWith (fun (_, b) s => fsUnifStep P desc inp.powers b s)
-        (fsCombinedComp pubBytes (prover.run n pub)) []).toOuterMeasure
+        (fsCombinedComp pubBytes (fsCanonComp q (prover.run n pub))) []).toOuterMeasure
         {x | IsPlookupFSCheat P spec n desc τ pubBytes x.1
           fun k => ((repCache q x.2).lookup k).getD 0} ≤
       (ProbComp.eval (plookupFSToTranscriptBind P spec prover n inp)).toOuterMeasure
@@ -233,7 +251,7 @@ private theorem fsUnifStep_combined_cheat_le (P : PairingGroupFamily)
           ((Q + 4 : ℕ) * (4 * spec.d n + 3 * tSrs + 3 * Q + 17) : ℕ) / (q : ℝ≥0∞)) := by
   intro q tSrs inp pub pubBytes
   have : Fact q.Prime := ⟨P.G₀.prime_order desc⟩
-  let prog := fsCombinedComp pubBytes (prover.run n pub)
+  let prog := fsCombinedComp pubBytes (fsCanonComp q (prover.run n pub))
   let tP := plookupInterp (spec.d n) (spec.ω n desc : ZMod q) (plookupTableVec spec n desc)
   let Ebad : Set (PlookupFSAlgProof × FSCacheWord) :=
     {x | BadCache tSrs (spec.d n) (spec.ω n desc : ZMod q) (plookupTableVec spec n desc) tP x.2}
@@ -259,7 +277,8 @@ private theorem fsUnifStep_combined_cheat_le (P : PairingGroupFamily)
                 (prover.run n pub) hmem hrep) hver hviol
               (by simpa only [Ebrk, Set.mem_ofPred_eq, fsExtractBreak, hfind] using hnobrk)).trans
       (MeasureTheory.measure_union_le Ebad Ebrk)
-  have hprog := isQueryBounded_fsCombinedComp pubBytes hQ
+  have hprog : prog.IsQueryBounded (Q + 4) := isQueryBounded_fsCombinedComp pubBytes
+    ((hQ.bind fun _ => OracleComp.IsCostBounded.pure _ 0).mono (by omega))
   have hbadBound := toOuterMeasure_runWith_fsUnifStep_bad_le P desc tSrs (spec.d n) inp.powers
     hlen hpow (spec.ω n desc : ZMod q) (plookupTableVec spec n desc) (tP := tP)
     ((natDegree_plookupInterp_le _).trans (spec.d_le_tSrs n)) prog hprog
@@ -284,7 +303,7 @@ private theorem fsSoundBody_le_transcriptBindBody (P : PairingGroupFamily)
     have hpow : ∀ e ∈ P.G₀.powerTable desc (spec.tSrs n) τ, e ∈ Set.range (P.G₀.encode desc) :=
       fun e he => let ⟨i, hi, h⟩ := List.mem_iff_getElem.mp he
         ⟨_, (P.G₀.getElem_powerTable desc (spec.tSrs n) τ hi).symm.trans h⟩
-    have h1 := runWith_fsCombinedComp_cheat_le P spec prover n desc τ
+    have h1 := runWith_fsCombinedComp_cheat_le P spec prover n desc τ hlen hpow
     dsimp only at h1
     rw [← runWith_fsUnif_eq_fsSound P desc (spec.tSrs n) _ hlen hpow,
       PMF.toOuterMeasure_map_apply] at h1

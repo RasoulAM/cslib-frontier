@@ -8,10 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.KEM.FujisakiOkamoto.Bot
+import CslibFrontier.Crypto.Game.AttackReplay
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Control.Monad.StateT
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventCalculus
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Probability.PMF.Uniform
@@ -244,30 +245,24 @@ theorem eval_simBotGame_probeDecapsAdv (P : ExplicitCoinPKE PK SK M R CT) (m₀ 
     ProbComp.eval ((unspreadScheme P m₀ sampleMsg sampleKey).simBotGame probeDecapsAdv b) =
       PMF.pure false := by
   let S := unspreadScheme P m₀ sampleMsg sampleKey
-  change ProbComp.eval (S.simBotGame probeDecapsAdv b) = PMF.pure false
-  dsimp only [Scheme.simBotGame, Scheme.simFilterGame, probeDecapsAdv]
-  simp only [interp_norm, pmf_norm]
-  have hstep (pk : PK) (mStar : M) (rStar : R) :
-      ((S.simHashH pk (false, mStar, S.pke.encDet pk mStar rStar)).run
-        { gCache := [(mStar, rStar)] }).eval.bind (fun z =>
-          ((S.simFilterHandler (Scheme.simBotCheck S.pke pk) pk (S.pke.encDet pk mStar rStar)
-            (ROQuery.decaps none)).run z.2).eval.bind fun a => PMF.pure (Option.isSome a.1)) =
-        PMF.pure false := by
-    refine (bind_congr_on_support _ _ (fun _ => PMF.pure false) fun z hz => ?_).trans
-      (PMF.bind_const _ _)
-    have hg := gCache_eq_of_mem_support_simHashH_singleton S pk mStar rStar
-      (S.pke.encDet pk mStar rStar) z hz
-    dsimp only [Scheme.simFilterHandler, Scheme.simFilterDispatch, ROQuery.dispatch]
-    by_cases hm : mStar = m₀
-    · have hc : (none : Option CT) = S.pke.encDet pk mStar rStar := by
-        simp [S, unspreadScheme, unspreadPointPKE, hm]
-      simp [hc]
-    · have hc : (none : Option CT) ≠ S.pke.encDet pk mStar rStar := by
-        simp [S, unspreadScheme, unspreadPointPKE, hm]
-      have hbot : Scheme.simBotCheck S.pke pk z.2.gCache none = false := by
-        simp [Scheme.simBotCheck, hg, S, unspreadScheme, unspreadPointPKE, hm]
-      simp [hc, filterDecaps, hbot, StateT.run, StateT.pure_apply]
-  simp only [hstep, PMF.bind_const]
+  refine Game.succProbability_eq_zero_iff.mp
+    (Game.succProbability_eq_zero_of_support fun out hout => ?_)
+  change out ∈ (ProbComp.eval (S.simBotGame probeDecapsAdv b)).support at hout
+  dsimp only [Scheme.simBotGame, Scheme.simFilterGame, probeDecapsAdv] at hout
+  simp only [interp_norm, pmf_norm] at hout
+  supp_cases hout with ⟨⟨pk, _⟩, _, mStar, _, rStar, _, z, hz, _, _, a, ha, rfl⟩
+  have hg := gCache_eq_of_mem_support_simHashH_singleton S pk mStar rStar
+    (S.pke.encDet pk mStar rStar) z hz
+  dsimp only [Scheme.simFilterHandler, Scheme.simFilterDispatch, ROQuery.dispatch] at ha
+  by_cases hm : mStar = m₀
+  · supp_cases ha [S, unspreadScheme, unspreadPointPKE, hm, StateT.run, StateT.pure_apply]
+    rfl
+  · have hc : (none : Option CT) ≠ S.pke.encDet pk mStar rStar := by
+      simp [S, unspreadScheme, unspreadPointPKE, hm]
+    have hbot : Scheme.simBotCheck S.pke pk z.2.gCache none = false := by
+      simp [Scheme.simBotCheck, hg, S, unspreadScheme, unspreadPointPKE, hm]
+    supp_cases ha [hc, filterDecaps, hbot, Bool.cond_false, StateT.run, StateT.pure_apply]
+    rfl
 
 /-- In the real `FO^⊥` game `roIndCcaBotGame`, `probeDecapsAdv` outputs `decide (m* ≠ m₀)` for
 each sampled challenge message `m* ← sampleMsg`. -/

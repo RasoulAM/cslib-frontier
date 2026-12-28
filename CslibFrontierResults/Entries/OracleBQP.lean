@@ -66,7 +66,12 @@ register_result "simon-oracle-bpp-ssubset-bqp" where
     Cslib.Complexity.simon_relativization_barrier
   ]
   review := .recorded
-  reviewNote := "Not yet checked against the primary source by a non-author."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Simon1997 (SIAM J. Comput. 26(5), 1997, DOI 10.1137/S0097539796298637, and FOCS 1994) is \
+    paywalled and no open-access PDF could be retrieved. All 4 Lean theorems in \
+    Oracle/BQP/Simon.lean and supporting oracle class definitions were inspected and show no \
+    internal defect, but direct primary-source verification remains blocked."
   scope := "Unconditional on bit strings (encBits), comparing probabilistic multi-tape oracle \
     Turing machines (BPPWithOracle, PWithOracle) against uniform polynomial-time oracle \
     quantum circuit families (BQPWithOracle). Constructs a diagonalized Simon promise oracle \

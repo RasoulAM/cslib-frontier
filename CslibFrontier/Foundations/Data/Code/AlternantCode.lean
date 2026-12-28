@@ -75,6 +75,18 @@ theorem sub_le_finrank_alternantCode [FiniteDimensional F E] {ι : Type*} [Finty
   rw [alternantCode]
   omega
 
+/-- An alternant code with distinct locators and nonzero multipliers is zero when its
+designed distance exceeds its length. -/
+theorem alternantCode_eq_bot_of_length_lt {N D : ℕ} {α v : Fin N → E}
+    (hα : Function.Injective α) (hv : ∀ i, v i ≠ 0) (hND : N < D) :
+    alternantCode F α v D = ⊥ := by
+  refine (Submodule.eq_bot_iff _).2 fun x hx => ?_
+  rw [alternantCode, mem_subfieldSubcode,
+    parityCheckCode_grsParityCheck_eq_bot hα hv (by omega), Submodule.mem_bot] at hx
+  funext i
+  apply (algebraMap F E).injective
+  simpa only [Pi.zero_apply, map_zero] using congrFun hx i
+
 /-- **Distance of alternant codes** [Roth2006], §5.5: with distinct code locators and nonzero
 column multipliers, the alternant code has minimum distance at least `D`. Roth takes
 `1 ≤ D ≤ N`; for `D > N` the code is zero and its distance is `⊤`. -/
@@ -91,13 +103,8 @@ theorem le_minDist_alternantCode [DecidableEq F] {N D : ℕ} {α v : Fin N → E
     refine le_trans ?_ (minDist_le_minDist_subfieldSubcode _)
     rw [hd]
     exact_mod_cast (by omega : D ≤ D - 1 + 1)
-  · rw [minDist_eq_top_iff.2 ?_]
-    · exact le_top
-    intro x hx y hy
-    rw [SetLike.mem_coe, alternantCode, mem_subfieldSubcode,
-      parityCheckCode_grsParityCheck_eq_bot hα hv (by omega), Submodule.mem_bot] at hx hy
-    funext i
-    exact (algebraMap F E).injective ((congrFun hx i).trans (congrFun hy i).symm)
+  · rw [alternantCode_eq_bot_of_length_lt hα hv hND]
+    exact le_top.trans_eq (minDist_eq_top_iff.mpr (by simp)).symm
 
 /-- The BCH code with roots `α ^ b, …, α ^ (b + δ - 2)` over `E` itself is Roth's conventional
 Reed–Solomon code: the GRS code with locators `α ^ i` and parity-check multipliers `α ^ (b * i)`. -/

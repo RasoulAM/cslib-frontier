@@ -377,7 +377,8 @@ private theorem stepHC_startCommitterSetup {cap : ℕ → ℕ} {κ : ℕ} {C : F
       · simp only [sendFixedLenSubState, sS', sub', hlt, ↓reduceIte, ↓reduceDIte,
           Option.isSome_eq_false_iff.mp (hcsF ▸ hI.sub_sm ⟨sid, hlt⟩), Option.isNone_none,
           hI.msgLen_eq sid, hm0L, hrW, Bool.and_self, decide_true, Option.map_some]
-        rw [List.getD_ofFn _ ⟨sid, hlt⟩ [], fitOTMessages_eq (length_mkWord _) (by simp)]
+        rw [List.getD_ofFn _ ⟨sid, hlt⟩ []]
+        simp only [length_mkWord, length_listXor, beq_self_eq_true, Bool.and_self, ↓reduceIte]
       · simp [sendFixedLenSubState, sS', sub', hlt]
 
 private theorem stepHC_sendCommit {cap : ℕ → ℕ} {κ : ℕ} {C : Finset (Fin 2)}

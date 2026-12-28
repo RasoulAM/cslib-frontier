@@ -30,11 +30,14 @@ register_result "expansion-pseudo-reduction-slack" where
     Cslib.Logic.PL.PC.ClusteredAxioms.support_subset_support_slack,
     Cslib.Logic.PL.PC.ClusteredAxioms.reduction_mul_reduction_monomial_slack
   ]
-  review := .recorded
-  reviewNote := "Not yet checked against the source by a non-author. The author compared the \
-    statement of Definition 4.8 with the text of the J. ACM version. The proof is the merged \
-    proof of expansion-pseudo-reduction with the support bound replaced by |Sup(A)| ≤ \
-    (|A| + ξ)/c; the proofs of Lemmas 4.17–4.19 and 4.30 of the source were not compared."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Miksa and \
+    Nordstrom 2024 J. ACM 71(6) Art. 37 (author PDF \
+    https://www.jakobnordstrom.se/docs/publications/GeneralizedMethodPCdegree_JACM.pdf, SHA-256 \
+    b9b0468a, pp. 37:22-37:23 and 37:28-37:32) and arXiv:1505.01358 (SHA-256 6fb604d9, pp. 12-15). \
+    Verified both theorems, both corollaries, and IsSlackExpander/IsPseudoReduction definitions \
+    match Def. 4.8 and the operator construction of Thm. 4.11."
   scope := "Hypotheses, as in expansion-pseudo-reduction but with an (s, c, ξ)-boundary expander \
     (IsSlackExpander: every set J of at most s left clusters has c |J| - ξ ≤ |∂J|): \
     compatibility, respectfulness, overlap at most ℓ and ℓ (K + 1) + ξ ≤ c s / 2; the \

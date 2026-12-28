@@ -62,13 +62,8 @@ register_result "wordram-additive-quasilinear-ntime" where
 register_result "crt-doubling-sign-recovery" where
   title := "Fair-coin word-RAM path counts and CRT dyadic doubling sign recovery"
   topic := "randomized complexity"
-  sources := [
-    { paper := Gill1977, theorem := unverified, locator := unverified },
-    { paper := vanMelkebeekWatson2012,
-      theorem := "Section 2.1 (unbiased fair-coin randomized operation model for corollary \
-        half_lt_randAcceptProb_iff_fairPathCount only; does not cover CRT sign recovery)",
-      locator := "Theory of Computing 8(1):1–51 (v008a001.pdf, SHA-256 2dc98628), §2.1 p. 7" }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.Complexity.crt_doubling_sign_recovery_iff,
     Cslib.Complexity.crt_circle_identity
@@ -77,16 +72,30 @@ register_result "crt-doubling-sign-recovery" where
     Cslib.WordRAM.half_lt_randAcceptProb_iff_fairPathCount,
     Cslib.Complexity.crt_doubling_first_unique
   ]
-  review := .recorded
-  scope := "Elementary Chinese Remainder Theorem circle identity and dyadic doubling sign \
-    recovery for any Y >= 1 and integer X with 8 * |X| < oddPrimorial Y, using odd primes up to \
-    Y and B = crtPrecBits Y dyadic precision bits, together with the exact fair-coin \
-    word-RAM path-count identity 2 ^ T * randAcceptProb = sum fairPathCount for FairPrTISP_RAM \
-    programs whose Instr.rand draws fair coins (regs src = 1). Covers the number-theoretic and \
-    fair-coin path-count engine rather than a full TC0/logspace division circuit construction. \
-    Kept at .recorded: vanMelkebeekWatson2012 (v008a001.pdf) only mentions unbiased coin flips \
-    (§2.1 p. 7) and contains no CRT/primorial sign-recovery proofs, Gill1977 is paywalled, and \
-    the previously listed AllenderBuhrmanKouckyVanMelkebeekRonneburger2006 (\"Power from Random \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    vanMelkebeekWatson2012 (https://theoryofcomputing.org/articles/v008a001/v008a001.pdf, \
+    Theory of Computing 8(1):1-51, 51 pp., SHA-256 2dc98628cad33678, §2.1 p. 7; Gill1977 \
+    DOI 10.1137/0206049 paywalled and unrelated to CRT sign recovery): reclassified as \
+    original := true with sources := [] because vanMelkebeekWatson2012 only defines unbiased \
+    coin-flip operations (§2.1 p. 7) for corollary half_lt_randAcceptProb_iff_fairPathCount and \
+    contains zero CRT or sign-recovery proofs. Both primary CRT theorems and both corollaries \
+    are sound and non-vacuous (removing stale AllenderBuhrmanKouckyVanMelkebeekRonneburger2006 \
+    citations in CRT.lean:30,43-44 remains a follow-up outside registry files)."
+  scope := "Independent formulation (original := true) of the elementary Chinese Remainder \
+    Theorem circle identity and dyadic doubling sign recovery for any Y >= 1 and integer X with \
+    8 * |X| < oddPrimorial Y, using odd primes up to Y and B = crtPrecBits Y dyadic precision \
+    bits, together with the exact fair-coin word-RAM path-count identity \
+    2 ^ T * randAcceptProb = sum fairPathCount for FairPrTISP_RAM programs whose Instr.rand \
+    draws fair coins (regs src = 1). Covers the number-theoretic and fair-coin path-count engine \
+    rather than a full TC0/logspace division circuit construction. Background credit: \
+    vanMelkebeekWatson2012 (Theory of Computing 8(1):1-51, §2.1 p. 7) motivates unbiased \
+    fair-coin operations for corollary half_lt_randAcceptProb_iff_fairPathCount only (containing \
+    no CRT/primorial sign-recovery proofs), Gill1977 (DOI 10.1137/0206049, paywalled) covers \
+    probabilistic TMs rather than CRT sign recovery, classical CRT sign-recovery sources (e.g., \
+    Chiu-Davida-Litow 2001 / Hesse-Allender-Barrington 2002) are not cited in sources, and the \
+    previously listed AllenderBuhrmanKouckyVanMelkebeekRonneburger2006 (\"Power from Random \
     Strings\", SICOMP 35(6), Kolmogorov complexity) was removed as a misattribution."
 
 register_result "vmw-bqtisp-subset-prtisp-ram" where

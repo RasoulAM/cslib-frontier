@@ -12,8 +12,8 @@ public import CslibFrontier.Algorithms.SAT.F2PolySystemSAT.Probabilistic
 public import CslibFrontier.Algorithms.SAT.F2PolySystemSAT.WordRAMProgram
 
 import CslibFrontier.Foundations.Data.Nat.Subexponential
-import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
 
 /-!
 # Sub-`2 ^ n` `GF(2)` Degree-`d` Polynomial-System `SAT` on the Word RAM
@@ -23,8 +23,10 @@ sub-`2 ^ n` randomized satisfiability algorithm for degree-`d` polynomial system
 ([LokshtanovPaturiTamakiWilliamsYu2017], *SODA* 2017) on the width-blind randomized standard-basis
 Word RAM (`Cslib.WordRAM`, `Basis.standard`).
 
-Scope note: this development formalizes the `GF(2)` case of
-[LokshtanovPaturiTamakiWilliamsYu2017] (not general `GF(q)`).
+Scope note: this development formalizes the `GF(2)` decision case of
+[LokshtanovPaturiTamakiWilliamsYu2017] (not general `GF(q)` for `q > 2`); for `d = 2`,
+the unified block split `lptwyBlock n 2` (`(2 * n - 38) / 17` for `n ≥ 19`) gives
+`< 2 ^ (n - n / 10)` rather than LPTWY's specialized quadratic bound `O*(2 ^ (0.8765 n))`.
 
 ## Module layout
 
@@ -66,13 +68,16 @@ Scope note: this development formalizes the `GF(2)` case of
 * `Cslib.Algorithms.SAT.lptwyPMF_false_of_not_satisfiable`,
   `Cslib.Algorithms.SAT.lptwyPMF_true_ge_of_satisfiable`: zero false positives and `≥ 3 / 8`
   single-round detection probability.
-* `Cslib.Algorithms.SAT.exists_lptwyWordRAMTime_lt_two_pow`: asymptotic exponential
-  `2 ^ (n - n / (12 * max d 1))` Word-RAM running-time upper bound for all `d : ℕ`.
+* `Cslib.Algorithms.SAT.exists_lptwyWordRAMTime_lt_two_pow`,
+  `Cslib.Algorithms.SAT.exists_lptwyWordRAMTime_lt_two_pow_of_two_le`: asymptotic exponential
+  Word-RAM running-time upper bounds (`2 ^ (n - n / (6 * max d 1))` for all `d` and
+  `2 ^ (n - n / (5 * d))` for all `d ≥ 2`) under polynomial syntactic size and repetition counts.
 * `Cslib.Algorithms.SAT.lptwyProgram_spec`,
   `Cslib.Algorithms.SAT.lptwyProgram_reject_of_not_satisfiable`,
   `Cslib.Algorithms.SAT.lptwyProgram_accept_ge_of_satisfiable`,
-  `Cslib.Algorithms.SAT.lptwyProgram_accept_two_mul_ge_of_satisfiable`: end-to-end sub-`2 ^ n`
-  randomized Word-RAM `GF(2)` degree-`d` polynomial-system `SAT` upper bound.
+  `Cslib.Algorithms.SAT.lptwyProgram_accept_two_mul_ge_of_satisfiable`,
+  `Cslib.Algorithms.SAT.exists_lptwyProgram_asymptotic_of_two_le`: end-to-end sub-`2 ^ n`
+  randomized Word-RAM `GF(2)` degree-`d` polynomial-system `SAT` upper bounds.
 
 ## Implementation notes
 
@@ -130,56 +135,84 @@ theorem lptwyPMF_true_ge_of_satisfiable {sys : F2PolySystem n m}
     Fintype.card_ne_zero (mul_comm _ 8 ▸ hcard)
   simpa only [Nat.cast_ofNat] using hle
 
-/-- **Asymptotic exponential sub-`2 ^ n` theorem for ALL `d : ℕ`:** for every degree bound `d`,
-every polynomial size exponent `c` and constant `A`, and every repetition count `reps`, there
-exists a threshold `N₀` such that for ALL `n ≥ N₀` and ALL polynomial systems
-`sys : F2PolySystem n m` with `m + sys.syntaxSize ≤ A * (n + 1) ^ c`, the actual Word-RAM running
-time `lptwyWordRAMTime d reps sys` achieves an exponential `2 ^ (n - Ω(n / max d 1))` saving:
-strictly below `2 ^ (n - n / (12 * max d 1))`. -/
-theorem exists_lptwyWordRAMTime_lt_two_pow (d c A reps : ℕ) :
-    ∃ N₀ : ℕ, ∀ (n m : ℕ) (sys : F2PolySystem n m),
-      N₀ ≤ n → m + sys.syntaxSize ≤ A * (n + 1) ^ c →
-      lptwyWordRAMTime d reps sys < 2 ^ (n - n / (12 * max d 1)) := by
-  let C := 250 * (reps + 1) * (A + 1)
-  let e := c + 3
-  let d' := max d 1
+private theorem exists_lptwyWordRAMTime_lt_two_pow_of_margin (d c A r B s q N_blk : ℕ)
+    (hq : 0 < q) (hmargin : ∀ n, N_blk ≤ n → n / s + n / q ≤ lptwyBlock n d) :
+    ∃ N₀ : ℕ, ∀ (n m reps : ℕ) (sys : F2PolySystem n m),
+      N₀ ≤ n → sys.syntaxSize ≤ A * (n + 1) ^ c → reps ≤ B * (n + 1) ^ r →
+      lptwyWordRAMTime d reps sys < 2 ^ (n - n / s) := by
+  let C := 250 * (B + 1) * (A + 1)
+  let e := c + r + 3
   have hsubexp : SubexponentiallyBounded (fun n => C * (n + 1) ^ e + 1) :=
     ((SubexponentiallyBounded.const C).mul
       ((SubexponentiallyBounded.id.add (SubexponentiallyBounded.const 1)).pow e)).add
       (SubexponentiallyBounded.const 1)
-  have hd'_pos : 0 < 12 * d' := by
-    have : 1 ≤ d' := le_max_right d 1
-    omega
-  obtain ⟨N₁, hN₁⟩ :=
-    Filter.eventually_atTop.mp (hsubexp.eventually_le_two_pow_div (12 * d') hd'_pos)
-  refine ⟨max (108 * d' + 12) N₁, fun n m sys hn hsz => ?_⟩
-  have hn1 : 108 * d' + 12 ≤ n := (le_max_left _ _).trans hn
-  have hpow_le : C * (n + 1) ^ e + 1 ≤ 2 ^ (n / (12 * d')) := hN₁ n ((le_max_right _ _).trans hn)
-  have hblock : n / (6 * d') ≤ lptwyBlock n d := LptwyInternal.lptwyBlock_ge_div_six_mul_max_one hn1
+  obtain ⟨N₁, hN₁⟩ := Filter.eventually_atTop.mp (hsubexp.eventually_le_two_pow_div q hq)
+  refine ⟨max (max N_blk 3) N₁, fun n m reps sys hn hsz hreps => ?_⟩
+  have hn_blk : N_blk ≤ n := (le_max_left _ _).trans ((le_max_left _ _).trans hn)
+  have hn3 : 3 ≤ n := (le_max_right _ _).trans ((le_max_left _ _).trans hn)
+  have hpow_le : C * (n + 1) ^ e + 1 ≤ 2 ^ (n / q) := hN₁ n ((le_max_right _ _).trans hn)
   set n₂ := lptwyBlock n d
   set n₁ := n - n₂
-  set k := n / (12 * d')
+  set k := n / s
+  have hblk : k + n / q ≤ n₂ := hmargin n hn_blk
   have hn₂_le : n₂ ≤ n := LptwyInternal.lptwyBlock_le n d
-  -- Since `n₂ ≥ n / (6 * d') ≥ 2 * k`, at least `k` bits of exponential savings remain.
-  have h2k_le : 2 * k ≤ n₂ := by
-    have hmul : (12 * d') * k ≤ n := Nat.mul_div_le n (12 * d')
-    have h6d_pos : 0 < 6 * d' := by
-      have : 1 ≤ d' := le_max_right d 1
-      omega
-    have hk_div : 2 * k ≤ n / (6 * d') := (Nat.le_div_iff_mul_le h6d_pos).mpr (by linarith)
-    exact hk_div.trans hblock
   have hmul_bound := LptwyInternal.lptwyWordRAMTime_overhead_le (d := d) (c := c) (A := A)
-    (reps := reps) sys (by omega) hsz
+    (reps := reps) sys hn3 hsz
+  have hreps_le : reps + 1 ≤ (B + 1) * (n + 1) ^ r := by
+    have h1 : 1 ≤ (n + 1) ^ r := Nat.one_le_pow r (n + 1) (by omega)
+    rw [add_mul, one_mul]
+    omega
+  have hpoly : 250 * (reps + 1) * (A + 1) * (n + 1) ^ (c + 3) ≤ C * (n + 1) ^ e := by
+    calc 250 * (reps + 1) * (A + 1) * (n + 1) ^ (c + 3)
+        ≤ 250 * ((B + 1) * (n + 1) ^ r) * (A + 1) * (n + 1) ^ (c + 3) :=
+          Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left 250 hreps_le))
+      _ = C * ((n + 1) ^ r * (n + 1) ^ (c + 3)) := by
+          dsimp only [C]
+          ring
+      _ = C * (n + 1) ^ e := by
+          rw [← pow_add, show r + (c + 3) = e by dsimp only [e]; omega]
   have hdom : reps * ((2 * n₂ + 1) *
       (50 * n₁ + 20 * sys.syntaxSize + 20 * (n₂ + 3) * m + 15 * (n₂ + 3) + 120) +
       (20 * sys.syntaxSize + 64)) + 64 < 2 ^ (n₂ - k) :=
-    lt_of_le_of_lt hmul_bound (lt_of_lt_of_le (by omega : C * (n + 1) ^ e < 2 ^ k)
-      (Nat.pow_le_pow_right (by decide) (by omega : k ≤ n₂ - k)))
-  have hexp : n₂ - k + n₁ = n - k := by omega
+    lt_of_le_of_lt (hmul_bound.trans hpoly)
+      (lt_of_lt_of_le (by omega : C * (n + 1) ^ e < 2 ^ (n / q))
+        (Nat.pow_le_pow_right (by decide) (by omega : n / q ≤ n₂ - k)))
+  have hexp : n₂ - k + n₁ = n - k := by
+    have hk : k ≤ n₂ := Nat.le_of_add_right_le hblk
+    have hadd : n₂ + n₁ = n := Nat.add_sub_of_le hn₂_le
+    omega
   calc lptwyWordRAMTime d reps sys
       ≤ _ * 2 ^ n₁ := LptwyInternal.lptwyWordRAMTime_le_mul_two_pow sys
     _ < 2 ^ (n₂ - k) * 2 ^ n₁ := Nat.mul_lt_mul_of_pos_right hdom (by positivity)
     _ = 2 ^ (n - k) := by rw [← pow_add, hexp]
+
+/-- **Asymptotic exponential sub-`2 ^ n` theorem for ALL `d : ℕ`:** for every degree bound `d`,
+every polynomial size bound `A * (n + 1) ^ c`, and every polynomial repetition bound
+`B * (n + 1) ^ r`, there exists a threshold `N₀` such that for ALL `n ≥ N₀`, ALL repetition counts
+`reps ≤ B * (n + 1) ^ r`, and ALL polynomial systems `sys : F2PolySystem n m` with
+`sys.syntaxSize ≤ A * (n + 1) ^ c`, the actual Word-RAM running time `lptwyWordRAMTime d reps sys`
+is strictly below `2 ^ (n - n / (6 * max d 1))`. -/
+theorem exists_lptwyWordRAMTime_lt_two_pow (d c A r B : ℕ) :
+    ∃ N₀ : ℕ, ∀ (n m reps : ℕ) (sys : F2PolySystem n m),
+      N₀ ≤ n → sys.syntaxSize ≤ A * (n + 1) ^ c → reps ≤ B * (n + 1) ^ r →
+      lptwyWordRAMTime d reps sys < 2 ^ (n - n / (6 * max d 1)) :=
+  exists_lptwyWordRAMTime_lt_two_pow_of_margin d c A r B (6 * max d 1) (144 * max d 1)
+    (864 * max d 1 + 720) (by have := le_max_right d 1; omega)
+    fun _ hn => LptwyInternal.lptwyBlock_ge_div_six_mul_add_margin hn
+
+/-- **Asymptotic `2 ^ (n - n / (5 * d))` Word-RAM time bound for `d ≥ 2`:** for every degree bound
+`d ≥ 2`, every polynomial size bound `A * (n + 1) ^ c`, and every polynomial repetition bound
+`B * (n + 1) ^ r`, there exists a threshold `N₀` such that for ALL `n ≥ N₀`, ALL repetition counts
+`reps ≤ B * (n + 1) ^ r`, and ALL polynomial systems `sys : F2PolySystem n m` with
+`sys.syntaxSize ≤ A * (n + 1) ^ c`, the actual Word-RAM running time `lptwyWordRAMTime d reps sys`
+is strictly below `2 ^ (n - n / (5 * d))`. -/
+theorem exists_lptwyWordRAMTime_lt_two_pow_of_two_le (d : ℕ) (hd : 2 ≤ d) (c A r B : ℕ) :
+    ∃ N₀ : ℕ, ∀ (n m reps : ℕ) (sys : F2PolySystem n m),
+      N₀ ≤ n → sys.syntaxSize ≤ A * (n + 1) ^ c → reps ≤ B * (n + 1) ^ r →
+      lptwyWordRAMTime d reps sys < 2 ^ (n - n / (5 * d)) :=
+  exists_lptwyWordRAMTime_lt_two_pow_of_margin d c A r B (5 * d) (70 * d)
+    (210 * d + 175) (by omega)
+    fun _ hn => LptwyInternal.lptwyBlock_ge_div_five_mul_add_margin hd hn
 
 /-- **End-to-end randomized Word-RAM specification of the LPTWY `GF(2)` degree-`d` polynomial-system
 `SAT` algorithm:** at any word width `w` satisfying `Fits w (lptwyWordBound d reps sys)` and fuel
@@ -237,6 +270,41 @@ theorem lptwyProgram_accept_two_mul_ge_of_satisfiable {k T : ℕ}
   obtain ⟨_, _, _, hlaw⟩ := lptwyProgram_spec sys hw hT
   rw [hlaw]
   exact LptwyInternal.lptwyAmplifiedPMF_two_mul_ge_of_satisfiable k hdeg hsat
+
+/-- **Unified end-to-end asymptotic Word-RAM `GF(2)` degree-`d` `SAT` theorem (`d ≥ 2`):**
+for every degree bound `d ≥ 2` and every polynomial size bound `A * (n + 1) ^ c`, there exists
+a threshold `N₀` such that for every `n ≥ N₀`, every polynomial system `sys : F2PolySystem n m`
+with `sys.syntaxSize ≤ A * (n + 1) ^ c`, and every word width `w` with
+`Fits w (lptwyWordBound d (2 * n) sys)`, running `lptwyProgram` with `reps = 2 * n` and fuel
+`2 ^ (n - n / (5 * d))`:
+
+1. satisfies `lptwyWordRAMTime d (2 * n) sys < 2 ^ (n - n / (5 * d))` and halts cleanly on every
+   execution path within `2 ^ (n - n / (5 * d))` instructions;
+2. rejects every unsatisfiable system with probability `1` (zero false positives);
+3. accepts every satisfiable degree-`≤ d` system with probability at least `1 - 2 ^ (-n)`. -/
+theorem exists_lptwyProgram_asymptotic_of_two_le (d : ℕ) (hd : 2 ≤ d) (c A : ℕ) :
+    ∃ N₀ : ℕ, ∀ (n m w : ℕ) (sys : F2PolySystem n m),
+      N₀ ≤ n → sys.syntaxSize ≤ A * (n + 1) ^ c →
+      Fits w (lptwyWordBound d (2 * n) sys) →
+      lptwyWordRAMTime d (2 * n) sys < 2 ^ (n - n / (5 * d)) ∧
+        RandHaltsWithin w lptwyProgram (State.init (encodeLptwyInput d (2 * n) sys))
+          (2 ^ (n - n / (5 * d))) ∧
+        (¬ sys.IsSatisfiable →
+          (evalRand w lptwyProgram (2 ^ (n - n / (5 * d)))
+            (State.init (encodeLptwyInput d (2 * n) sys))).map RandCfg.accepts =
+            PMF.pure false) ∧
+        (sys.degreeBound d → sys.IsSatisfiable →
+          1 - (2⁻¹ : ℝ≥0∞) ^ n ≤
+            ((evalRand w lptwyProgram (2 ^ (n - n / (5 * d)))
+              (State.init (encodeLptwyInput d (2 * n) sys))).map RandCfg.accepts) true) := by
+  obtain ⟨N₀, hN₀⟩ := exists_lptwyWordRAMTime_lt_two_pow_of_two_le d hd c A 1 2
+  refine ⟨N₀, fun n m w sys hn hsz hw => ?_⟩
+  have hlt : lptwyWordRAMTime d (2 * n) sys < 2 ^ (n - n / (5 * d)) :=
+    hN₀ n m (2 * n) sys hn hsz (by rw [pow_one]; omega)
+  have hT : lptwyWordRAMTime d (2 * n) sys ≤ 2 ^ (n - n / (5 * d)) := hlt.le
+  exact ⟨hlt, (lptwyProgram_spec sys hw hT).1,
+    fun hunsat => lptwyProgram_reject_of_not_satisfiable hunsat hw hT,
+    fun hdeg hsat => lptwyProgram_accept_two_mul_ge_of_satisfiable hdeg hsat hw hT⟩
 
 end Headlines
 

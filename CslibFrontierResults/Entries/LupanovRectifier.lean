@@ -14,14 +14,19 @@ register_result "lupanov-rectifier-row-pattern-bound" where
     p + q · 2^(q - 1) wires"
   topic := "circuit complexity"
   sources := [
-    { paper := Lupanov1956,
-      theorem := "Section 2°, unnumbered Lemma",
-      locator := "English translation, PDF p. 2; printed page of the Russian original not \
-        verified" }
+    { paper := Lupanov1956, theorem := "Section 2°, unnumbered Lemma",
+      locator := "Section 2°, English translation PDF p. 2" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Rectifier.exists_depth_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Lupanov1956 \
+    English translation (https://web.vu.lt/mif/s.jukna/boolean/lupanov56.pdf, 6 pp., SHA-256 \
+    9ff0b51d926d, Section 2°, unnumbered Lemma, PDF p. 2). Verified exists_depth_two and \
+    IsTwoLayer/pureOrSignature definitions: all 6 points match B_2(p, q) <= p + q * 2^(q - 1). \
+    Printed page of the Russian original not separately checked."
   scope := "For every natural p and q and every Boolean matrix with p input rows and q \
     output columns. A witness is a native Circuit over the pure disjunction signature \
     (operation m has arity m); IsTwoLayer requires it to be a composition of two matrix \
@@ -44,15 +49,23 @@ register_result "lupanov-rectifier-asymptotic-upper" where
   title := "Lupanov's rectangular rectifier synthesis upper bound with leading constant one"
   topic := "circuit complexity"
   sources := [
-    { paper := Lupanov1956,
-      theorem := "Theorem 1, upper-bound direction with corrected growth condition",
-      locator := "Section 2°; English translation, PDF p. 3, proof part 1; printed page of \
-        the Russian original not verified" }
+    { paper := Lupanov1956, theorem := "Section 2°, Theorem 1 (upper-bound direction with \
+        corrected growth condition)",
+      locator := "Section 2°, English translation PDF p. 3, proof part 1" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.Rectifier.exists_depth_two_asymptotic_upper,
     Cslib.Circuits.Boolean.Rectifier.exists_depth_two_eventually
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Lupanov1956 \
+    English translation (https://web.vu.lt/mif/s.jukna/boolean/lupanov56.pdf, 6 pp., SHA-256 \
+    9ff0b51d926d, Section 2°, Theorem 1, PDF p. 3, proof part 1). Verified \
+    exists_depth_two_asymptotic_upper, exists_depth_two_eventually, and IsTwoLayer/pureOrSignature \
+    definitions: all 6 points match the upper-bound direction with the corrected q / log_2 p -> \
+    infty growth condition and disclosed exclusions. Printed page of the Russian original not \
+    separately checked."
   scope := "For each real ε > 0, uniform natural thresholds N and K ensure that every \
     Boolean p × q matrix has a native two-layer rectifier circuit with at most \
     (1 + ε) p q / Real.logb 2 p wires whenever p ≥ N and q ≥ K Real.logb 2 p. The sequence \

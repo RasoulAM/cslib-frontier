@@ -16,6 +16,7 @@ import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Subt
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeRebuild.Base
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.UpdateOps.Frame
 import CslibFrontier.Foundations.Data.Fin.Prefix
+import CslibFrontier.Foundations.Data.Finset.OrderedFilter
 import CslibFrontier.Tactic.StrideOmega
 
 /-!
@@ -116,6 +117,7 @@ open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.PrimStepCoordP
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeHarvest
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreeSample
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ValPerm
+open Cslib.ForMathlib.Finset (filter_finRange_lt_succ_of_mem)
 
 /-! ## Section 1: Monotone-Fiber Cursor, `resetCursorProg`, and External-Slot Counter -/
 
@@ -230,22 +232,6 @@ theorem pass1ExtCount_skip {len k : ℕ} (lvl0 j : ℕ) {ov : Finset (Fin len)}
   rw [Fin.card_filter_val_lt_succ hk, ite_eq_right hnot, Nat.add_zero]
 
 /-! ## Section 2: Prefix-Push Waiting-List and Row Invariants -/
-
-private theorem filter_finRange_lt_succ_of_mem {len k : ℕ} {S : Finset (Fin len)}
-    (hk : k < len) (hmem : (⟨k, hk⟩ : Fin len) ∈ S) :
-    (List.finRange len).filter (fun i => decide (i ∈ S ∧ i.val < k + 1)) =
-      (List.finRange len).filter (fun i => decide (i ∈ S ∧ i.val < k)) ++ [⟨k, hk⟩] := by
-  apply ((List.sortedLT_finRange len).pairwise.filter _).sortedLT.eq_of_mem_iff
-    (List.pairwise_append.mpr ⟨(List.sortedLT_finRange len).pairwise.filter _,
-      List.pairwise_singleton _ _, fun a ha b hb => by
-        rw [List.mem_singleton.mp hb]
-        exact (of_decide_eq_true (List.mem_filter.mp ha).2).2⟩).sortedLT
-  intro i
-  simp only [List.mem_append, List.mem_filter, List.mem_finRange, true_and, decide_eq_true_eq,
-    List.mem_singleton, Nat.lt_succ_iff_lt_or_eq, Fin.ext_iff]
-  exact ⟨fun ⟨hi, h⟩ => h.imp (And.intro hi) id,
-    fun h => h.elim (fun ⟨hi, hlt⟩ => ⟨hi, Or.inl hlt⟩)
-      fun he => ⟨(Fin.ext he : i = ⟨k, hk⟩).symm ▸ hmem, Or.inr he⟩⟩
 
 /-- Waiting-list invariant after pushing all overflow indices in `ov` with `i.val < kBound` in
 increasing index order at level `j` (`2 ≤ j ≤ P.depth`). -/

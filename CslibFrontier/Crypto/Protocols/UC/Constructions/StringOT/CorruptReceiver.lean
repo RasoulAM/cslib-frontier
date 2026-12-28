@@ -326,14 +326,14 @@ variable {sS : StringOTSimState (stringOTCount len κ)} {sF : FixedLenOTState}
 private theorem step_corruptRecv_party0 (h0 : (0 : Fin 2) ∉ C) (x : OTInput (List Bool))
     (hI : InvCR len κ sS sF) : StepCR len κ C (.inl (0, x)) sS sF :=
   step_honestSender_party0 len κ h0 x hI.msgLen_eq
-    (fun _ hsm => by
+    (fun _ hsm _ _ => by
       have hsc : sS.sentCipher = none := by
         cases hc : sS.sentCipher <;>
           [rfl; exact absurd (hI.cipher_imp (by simp [hc])) (by simp [hsm])]
       have hrev (b : Bool) : sS.rev b = ∅ := Finset.eq_empty_iff_forall_notMem.mpr fun i hi =>
         absurd (hI.sub_del_imp i ((hI.rev_mem b i).mp hi).1).1 (by simp [hsm])
       simp [maskLawCR, branchLawCR, hsc, hrev, uniformOfFinset_affSet_empty])
-    ⟨hI, le_rfl⟩ fun _ hsm =>
+    ⟨hI, le_rfl⟩ fun _ hsm _ _ =>
       ⟨{ hI with
         sub_del_imp := fun i hi => ⟨rfl, (hI.sub_del_imp i hi).2⟩, cipher_imp := fun _ => rfl
         cipher_surj := fun _ _ hc _ => absurd (hI.cipher_imp (by simp [hc])) (by simp [hsm]) },
@@ -877,7 +877,7 @@ theorem closeTo_exec_corruptReceiver (len : ℕ → ℕ) {C : Finset (Fin 2)}
             step_outer_deliverCipher_noop_of_mem (Or.inr h1) ⟨hs, le_rfl⟩
         | .inr (.inr (.outer (.corruptCipher c))) =>
             step_outer_corruptCipher_noop h0 c ⟨hs, le_rfl⟩
-        | .inr (.inr (.outer .abort)) => step_outer_abort_noop h1 ⟨hs, le_rfl⟩
+        | .inr (.inr (.outer .abort)) => step_outer_abort_noop (Or.inr h1) ⟨hs, le_rfl⟩
         | .inr (.inr (.sub sid (.inl (i, x)))) => step_corruptRecv_sub_in h0 h1 sid i x hs
         | .inr (.inr (.sub sid (.inr .query))) => step_sub_query_of_coupled (Or.inl h0) sid
             (fun _ ht => (cr_supp ht).imp fun _ h => ⟨h.1, fun _ => h.2⟩) ⟨hs, le_rfl⟩

@@ -8,13 +8,13 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Circuit.Boolean.NonlinearCost
-public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin
+public import CslibFrontier.Computability.Circuit.Boolean.NonlinearCost.Zhegalkin
+public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.Complexity
 public import CslibFrontier.Foundations.Data.BitString.Threshold
 public import Mathlib.Data.Nat.Digits.Defs
 import CslibFrontier.Foundations.BooleanAnalysis.MajorityFourier
 import CslibFrontier.Foundations.Data.Nat.Choose.Factorization
 import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Ring
 
 /-!
 # Majority needs at least `n - B(n)` nonlinear gates
@@ -113,27 +113,6 @@ theorem Circuit.sub_sum_digits_le_nonlinearCost_of_eval_eq_majority
     omega
 
 namespace Boolean.Zhegalkin
-
-/-- In the Zhegalkin basis, precisely conjunction is nonaffine, so the native nonlinear cost
-equals the existing conjunction-gate cost. -/
-@[simp] theorem nonlinearCost_eq_andCost : nonlinearCost interpretation = andCost := by
-  funext op
-  cases op with
-  | one =>
-    have h : IsAffine (interpretation .one) := isAffine_const rfl
-    simp [nonlinearCost, h]
-  | xor =>
-    have h : IsAffine (interpretation .xor) := by
-      intro x y z
-      simp only [interpretation_xor, ← Bool.add_eq_xor, Pi.add_apply]
-      ring
-    simp [nonlinearCost, h]
-  | and =>
-    have h : ¬IsAffine (interpretation .and) := by
-      intro h
-      have h' := h ![false, false] ![true, false] ![false, true]
-      norm_num [interpretation, Pi.add_apply, Bool.add_eq_xor] at h'
-    simp [nonlinearCost, h]
 
 /-- **Majority multiplicative-complexity lower bound** [Chistopolskaya and Podolskii,
 Corollary 11, §4, p. 12][ChistopolskayaPodolskii2018]: computing majority on `n` inputs needs at

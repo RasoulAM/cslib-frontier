@@ -24,16 +24,19 @@ Umbrella module re-exporting the parameter regime, relational state-transition s
 Word-RAM memory layout, reusable data-structure primitives, representation invariants,
 initialization routine, and handle-pool / doubly-linked-list subroutines for deterministic fully
 dynamic `(3/2 + ε)`-approximate maximum bipartite matching via an **Edge-Degree Constrained
-Subgraph (EDCS)** (Bernstein–Stein, ICALP 2015 / SODA 2016; Assadi–Bernstein, SOSA 2019), lazy
-periodic epoch rebuilding (Gupta–Peng, FOCS 2013), and truncated `K`-phase Hopcroft–Karp
+Subgraph (EDCS)** ([BernsteinStein2015]; [BernsteinStein2016]; [AssadiBernstein2019]), lazy
+periodic epoch rebuilding ([GuptaPeng2013]), and truncated `K`-phase Hopcroft-Karp
 augmentation ([HopcroftKarp1973]; [CLRS2009], Problem 26-6).
 
 The pure combinatorial EDCS definitions, approximation/sparsity bounds, `3/2` sharpness witness,
-truncated Hopcroft–Karp guarantee, and lazy epoch preservation lemma are reused from
-`CslibFrontier.Algorithms.Lean.MaxFlow.EDCS`. The charge definitions (`insertCharge`,
-`deleteCharge`, `charge`) specify the target amortized cost budgets whose `Basis.standard`
-Word-RAM maintenance and end-to-end amortized runtime certificates are assembled in the follow-up
-modules `EDCS.Maintenance` and `EDCS`.
+truncated Hopcroft-Karp guarantee, and lazy epoch preservation lemma are reused from
+`CslibFrontier.Algorithms.Lean.MaxFlow.EDCS`. Together with `EDCS.Maintenance`, this core layer
+certifies the `Basis.standard` memory layout, initialization, handle-pool operations, and
+lazy-scan maintenance-potential invariants only; top-level Hopcroft-Karp epoch assembly, operation
+dispatch, and an end-to-end `StateTransitionImpl` certifying `charge` are not yet formalized. The
+`balancedParams` instantiation targets a deterministic lazy-scan `O(invEps^2 * √(max nL nR))`
+amortized update budget in static `O((nL + nR) * √(max nL nR) + maxEdges)` space, distinct from
+the `O(m^{1/4} * ε^{-2.5})` update bound of [BernsteinStein2015] and [BernsteinStein2016].
 
 ## Submodules
 
@@ -59,11 +62,19 @@ modules `EDCS.Maintenance` and `EDCS`.
 ## Implementation notes
 
 This file re-exports the split `EDCS.Core.*` submodules via `public import` so downstream clients
-(`EDCS.Maintenance`, `EDCS`, and tests) keep a stable single import path while the underlying
-definitions and proofs compile in parallel across focused submodules.
+(`EDCS.Maintenance`, tests, and future top-level assembly) keep a stable single import path while
+the underlying definitions and proofs compile in parallel across focused submodules.
 
 ## References
 
+* [A. Bernstein and C. Stein, *Fully Dynamic Matching in Bipartite Graphs*, ICALP 2015,
+  LNCS 9134, pp. 167-179][BernsteinStein2015]
+* [A. Bernstein and C. Stein, *Faster Fully Dynamic Matchings with Small Approximation Ratios*,
+  SODA 2016, pp. 692-711][BernsteinStein2016]
+* [S. Assadi and A. Bernstein, *Towards a Unified Theory of Sparsification for Matching Problems*,
+  SOSA 2019, OASIcs 69, pp. 11:1-11:20][AssadiBernstein2019]
+* [M. Gupta and R. Peng, *Fully Dynamic (1 + ε)-Approximate Matchings*, FOCS 2013,
+  pp. 548-557][GuptaPeng2013]
 * [J. E. Hopcroft and R. M. Karp, *An n^{5/2} Algorithm for Maximum Matchings in Bipartite
   Graphs*][HopcroftKarp1973]
 * [D. König, *Gráfok és mátrixok*][Koenig1931]

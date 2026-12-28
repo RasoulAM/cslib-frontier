@@ -8,6 +8,7 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.Crypto.Computational.SNOVA.VerificationFrontend
+meta import CslibFrontier.Crypto.Computational.SNOVA.VerificationFrontend
 
 /-!
 # Tests for the SNOVA v3.0 verification frontend
@@ -152,5 +153,128 @@ example : verifyWithXof params labelledXof (fun _ _ => none) publicKey message s
 
 example : verifyWithXof params labelledXof matchingEvaluator publicKey message
     signature.dropLast = false := by decide
+
+/-! ### Materialized compiler implementations and concrete SHAKE256 boundaries -/
+
+-- Positive witnesses: Array-backed implementations agree on multi-group, non-square, and full
+-- signature inputs.
+example : (decodeCoefficientsImpl ({ params with encoding := .q13 }) 16 legalPartialQ13).map
+    (fun x => x.val) = List.replicate 15 0 ++ [12] := by
+  rw [← decodeCoefficients_eq_decodeCoefficientsImpl]
+  decide +kernel
+
+example : legalExternalEncodingImpl .q13 16 legalPartialQ13 = true := by
+  rw [← legalExternalEncoding_eq_legalExternalEncodingImpl]
+  decide +kernel
+
+example : (reorderVerificationHashImpl params (values (List.range 12))).map (fun x => x.val) =
+    [0, 2, 4, 1, 3, 5, 6, 8, 10, 7, 9, 11] := by
+  rw [← reorderVerificationHash_eq_reorderVerificationHashImpl]
+  decide
+
+example : (decodeSignatureImpl params signature).map (fun decoded =>
+    ((decoded.matrices 2 1 2).val, decoded.salt.toList)) =
+    some (1, List.replicate 16 0xA5) := by
+  rw [← decodeSignature_eq_decodeSignatureImpl]
+  decide
+
+example : (shake256XOFImpl [] 0).toList = [] := by
+  rw [← shake256XOF_eq_shake256XOFImpl, toList_shake256XOF]
+  exact List.length_eq_zero_iff.mp (Keccak.length_shake256 [] 0)
+
+-- Positive witness for concrete `verify` with `shake256XOF`.
+example :
+    verify params
+      (fun pk _ => if pk = publicKey then
+        some (verificationHash params publicKey message (fun _ => 0xA5))
+      else none)
+      publicKey message signature = true := by
+  rw [verify, verifyWithXof_eq_true_iff]
+  have hdec : (decodeSignature params signature).isSome = true := by decide
+  obtain ⟨decoded, hdecoded⟩ := Option.isSome_iff_exists.mp hdec
+  have hsalt : decoded.salt = fun _ => 0xA5 := by
+    apply List.ofFn_injective
+    have hlist := salt_toList_of_decodeSignature_eq_some hdecoded
+    have hdrop : signature.drop params.signaturePayloadBytes = List.replicate 16 0xA5 := by decide
+    simpa [FixedBytes.toList, hdrop] using hlist
+  exact ⟨decoded, verificationHash params publicKey message (fun _ => 0xA5), hdecoded,
+    by simp only [↓reduceIte], by simp only [verificationHash, hsalt]⟩
+
+-- Negative and boundary witnesses: short byte strings zero-pad in `decodeCoefficientsImpl` while
+-- failing `legalExternalEncodingImpl`; unused quotients, short decoded lists, malformed keys, and
+-- length-mismatched evaluations are handled identically.
+example : (decodeCoefficientsImpl params 4 [0xBA]).map (fun x => x.val) = [10, 11, 0, 0] := by
+  rw [← decodeCoefficients_eq_decodeCoefficientsImpl]
+  decide
+
+example : legalExternalEncodingImpl .q16 4 [0xBA] = false := by
+  rw [← legalExternalEncoding_eq_legalExternalEncodingImpl]
+  decide
+
+example : legalExternalEncodingImpl .q13 16 illegalPartialQ13 = false := by
+  rw [← legalExternalEncoding_eq_legalExternalEncodingImpl]
+  decide +kernel
+
+example : legalExternalEncodingImpl .q11 16 illegalQ11 = false := by
+  rw [← legalExternalEncoding_eq_legalExternalEncodingImpl]
+  decide +kernel
+
+example : (reorderVerificationHashImpl params (values [5, 7])).map (fun x => x.val) =
+    [5, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0] := by
+  rw [← reorderVerificationHash_eq_reorderVerificationHashImpl]
+  decide
+
+example : (decodeSignatureImpl params signature.dropLast).isNone = true := by
+  rw [← decodeSignature_eq_decodeSignatureImpl]
+  decide
+
+example : (decodeSignatureImpl oddParams illegalOddSignature).isNone = true := by
+  rw [← decodeSignature_eq_decodeSignatureImpl]
+  decide
+
+example : verify params (fun _ _ => some []) publicKey message signature = false := by
+  refine Bool.eq_false_iff.mpr fun htrue => ?_
+  rw [verify, verifyWithXof_eq_true_iff] at htrue
+  rcases htrue with ⟨decoded, evaluated, _, heval, hhash⟩
+  have hlen := congrArg List.length (Option.some.inj heval ▸ hhash)
+  simp only [List.length_nil, length_verificationHashWithXof,
+    VerificationParams.hashCoefficientCount] at hlen
+  contradiction
+
+example : verify params (fun _ _ => none) publicKey message signature = false := by decide
+example : verify params (fun _ _ => some []) publicKey message signature.dropLast = false := by
+  decide
+
+-- Compiled execution checks exercising the `@[csimp]` SHAKE256 and Array-backed paths.
+set_option linter.hashCommand false
+
+private def nistEmptyShake256_64 : List Byte :=
+  [0x46, 0xB9, 0xDD, 0x2B, 0x0B, 0xA8, 0x8D, 0x13, 0x23, 0x3B, 0x3F, 0xEB, 0x74, 0x3E,
+    0xEB, 0x24, 0x3F, 0xCD, 0x52, 0xEA, 0x62, 0xB8, 0x1B, 0x82, 0xB5, 0x0C, 0x27, 0x64,
+    0x6E, 0xD5, 0x76, 0x2F, 0xD7, 0x5D, 0xC4, 0xDD, 0xD8, 0xC0, 0xF2, 0x00, 0xCB, 0x05,
+    0x01, 0x9D, 0x67, 0xB5, 0x92, 0xF6, 0xFC, 0x82, 0x1C, 0x49, 0x47, 0x9A, 0xB4, 0x86,
+    0x40, 0x29, 0x2E, 0xAC, 0xB3, 0xB7, 0xC4, 0xBE]
+
+#guard (shake256XOF [] 64).toList == nistEmptyShake256_64
+#guard (decodeCoefficients params 4 [0xBA]).map (fun x => x.val) == [10, 11, 0, 0]
+#guard legalExternalEncoding .q13 16 legalPartialQ13 == true
+#guard legalExternalEncoding .q13 16 illegalPartialQ13 == false
+#guard (reorderVerificationHash params (values [5, 7])).map (fun x => x.val) ==
+  [5, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0]
+#guard (decodeSignature params signature).map (fun d =>
+  ((d.matrices 2 1 2).val, d.salt.toList)) == some (1, List.replicate 16 0xA5)
+#guard (verificationHash params publicKey message salt).length == 12
+#guard verificationHash params publicKey message salt !=
+  verificationHash params publicKey [0x5A] salt
+#guard verify params
+  (fun pk _ => if pk == publicKey then
+    some (verificationHash params publicKey message (fun _ => 0xA5))
+  else none)
+  publicKey message signature == true
+#guard verify params
+  (fun pk _ => if pk == publicKey then
+    some (verificationHash params publicKey message (fun _ => 0xA5))
+  else none)
+  wrongPublicKey message signature == false
 
 end CslibFrontierTests.Crypto.SNOVAVerificationFrontend

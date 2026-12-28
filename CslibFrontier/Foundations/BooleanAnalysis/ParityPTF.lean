@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.BooleanAnalysis.PolynomialThreshold
 import Mathlib.Algebra.Order.BigOperators.Expect
+import Mathlib.Tactic.Positivity
 
 /-!
 # The PTF degree of parity (Minsky–Papert)
@@ -42,6 +43,10 @@ condition for every `f` and every `T`.
 * `Cslib.BitString.isPTFOn_parityOn_iff`, `Cslib.BitString.isPTF_parityOn_iff`,
   `Cslib.BitString.isPTF_parity_iff`: tight characterizations of when `parityOn S` and `parity n`
   are polynomial threshold functions.
+* `Cslib.BitString.isPTFOn_compl_singleton_of_ne_parityOn`: omit one monomial unless the
+  function equals its character up to sign.
+* `Cslib.BitString.isPTF_card_sub_one_of_ne_parity`: the converse degree bound of
+  [O'Donnell, Exercise 5.10(b)][ODonnell2014].
 
 ## References
 
@@ -133,5 +138,41 @@ degree at most `k` if and only if `n ≤ k`
 theorem isPTF_parity_iff {n k : ℕ} :
     IsPTF k (parity n) ↔ n ≤ k := by
   simp only [parity, isPTF_parityOn_iff, card_univ, Fintype.card_fin]
+
+/-- Unless `f` is the parity on `S` or its negation, its coefficient on `S` has
+magnitude strictly less than one. Dropping this term preserves the sign at every input. -/
+theorem isPTFOn_compl_singleton_of_ne_parityOn {f : (ι → Bool) → Bool} {S : Finset ι}
+    (hp : f ≠ parityOn S) (hn : f ≠ fun x => !parityOn S x) :
+    IsPTFOn {S}ᶜ f := by
+  let F := fun x => signVal (f x)
+  have hlt (g : (ι → Bool) → Bool) (h : f ≠ g) :
+      𝔼 x, signVal (f x) * signVal (g x) < 1 := by
+    rw [expect_signVal_mul_signVal]
+    have := hammingDist_pos.mpr h
+    exact sub_lt_self _ (by positivity)
+  have ha : |fourierCoeff F S| < 1 := by
+    rw [abs_lt]
+    refine ⟨neg_lt.mp ?_, ?_⟩
+    · simpa only [fourierCoeff, F, chi_eq_signVal_parityOn, signVal_not, mul_neg,
+        expect_neg_distrib] using hlt _ hn
+    · simpa only [fourierCoeff, F, chi_eq_signVal_parityOn] using hlt _ hp
+  refine ⟨fun x => F x - fourierCoeff F S * chi ℝ S x, fun U hU => ?_, fun x => ?_⟩
+  · have : U = S := by simpa using hU
+    subst U
+    rw [fourierCoeff_sub, fourierCoeff_const_mul, fourierCoeff_chi, ite_eq_left rfl,
+      mul_one, sub_self]
+  · rw [mul_sub, show signVal (f x) * F x = 1 from signVal_mul_self _]
+    refine sub_pos.mpr ((signVal_mul_le_abs _ _).trans_lt ?_)
+    rwa [abs_mul, abs_chi, mul_one]
+
+/-- **Only parity and its negation require full degree**
+[O'Donnell, Exercise 5.10(b)][ODonnell2014]. Delete the full-set Fourier term. -/
+theorem isPTF_card_sub_one_of_ne_parity {f : (ι → Bool) → Bool}
+    (hp : f ≠ parityOn univ) (hn : f ≠ fun x => !parityOn univ x) :
+    IsPTF (Fintype.card ι - 1) f := by
+  refine IsPTFOn.mono (fun S hS => mem_filter.mpr ⟨mem_univ _, ?_⟩)
+    (isPTFOn_compl_singleton_of_ne_parityOn hp hn)
+  have hne : S ≠ univ := by simpa using hS
+  exact Nat.le_sub_one_of_lt (lt_of_le_of_ne (card_le_univ S) (mt (eq_univ_of_card S) hne))
 
 end Cslib.BitString

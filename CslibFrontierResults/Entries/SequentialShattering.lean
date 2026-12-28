@@ -20,7 +20,8 @@ register_result "rakhlin-sridharan-tewari-sequential-sauer-shelah" where
   sources := [
     { paper := RakhlinSridharanTewari2015,
       theorem := "Theorem 5",
-      locator := "§6, p. 122" }
+      locator := "author revised manuscript emp_proc_dep_revised.pdf, Section 6, Theorem 7, \
+        p. 11 (published PTRF Theorem 5 numbering cross-verified in arXiv:1006.1138 p. 6)" }
   ]
   theorems := [
     Cslib.MachineLearning.OnlineLearning.exists_seqTree_cover_of_seqFatDim_le,
@@ -29,6 +30,17 @@ register_result "rakhlin-sridharan-tewari-sequential-sauer-shelah" where
     Cslib.MachineLearning.OnlineLearning.exists_bool_seqTree_cover_of_littlestoneDim_le,
     Cslib.MachineLearning.OnlineLearning.exists_bool_seqTree_cover_le_exp_pow
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    RakhlinSridharanTewari2015 (author revised manuscript emp_proc_dep_revised.pdf, Section 6 \
+    Theorem 7 p. 11; published PTRF Theorem 5 numbering verified via authors' JMLR companion \
+    arXiv:1006.1138 p. 6; SpringerLink typeset page p. 122 unavailable due to HTTP 503): all five \
+    theorems faithfully formalize the sequential Sauer-Shelah zero-covering bound and its K = 1 \
+    Littlestone specialization. Pinned source: Rakhlin, Sridharan & Tewari revised manuscript \
+    (2013-09-19, PTRF 2015), https://www.mit.edu/~rakhlin/papers/emp_proc_dep_revised.pdf (SHA-256 \
+    42f386ac14efce24); published Theorem 5 numbering cross-verified via authors' JMLR companion \
+    https://arxiv.org/pdf/1006.1138.pdf (SHA-256 65a22266239c7597)."
   scope := "Arbitrary domain α, discrete {0, …, K}-valued class H : Set (α → Fin (K + 1)) with \
     scale-1 sequential fat-shattering dimension seqFatDim (finClassToReal H) 1 ≤ d (generalizing \
     fat₁(F, Z) = d to an upper bound; SeqFatShatters uses Definition 7 margin γ / 2), and any \

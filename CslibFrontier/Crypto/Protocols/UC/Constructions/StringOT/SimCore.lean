@@ -420,6 +420,16 @@ recorded bit-OT inputs in `s.sub`. -/
   let r1 := List.ofFn fun i : Fin N => ((s.sub i.val).senderMsgs.map (·.m₁)).getD false
   ⟨maskMsg false l M c.ct0 c.seed0 r0, maskMsg true l M c.ct1 c.seed1 r1⟩
 
+/-- Extracted sender `m₀` always has width `l`. -/
+@[simp, scoped grind =] theorem length_extractMsgs_m₀ {N : ℕ} (s : StringOTSimState N) (l M : ℕ)
+    (c : StringOTCipher) : (s.extractMsgs l M c).m₀.length = l :=
+  length_maskMsg false l M _ _ _
+
+/-- Extracted sender `m₁` always has width `l`. -/
+@[simp, scoped grind =] theorem length_extractMsgs_m₁ {N : ℕ} (s : StringOTSimState N) (l M : ℕ)
+    (c : StringOTCipher) : (s.extractMsgs l M c).m₁.length = l :=
+  length_maskMsg true l M _ _ _
+
 /-- Extracted sender messages are already width-`l` normalized. -/
 @[simp, scoped grind =] theorem fitOTMessages_extractMsgs {N : ℕ} (s : StringOTSimState N) (l M : ℕ)
     (c : StringOTCipher) :
@@ -761,7 +771,7 @@ call-bounded statistical UC model (`EmulatesWithin` / `Realizes`). -/
             else pure (.inr (.inl .ack), s1)
           else pure (.inr (.inl .ack), s)
         | .inr (.outer .abort) => fun s =>
-          if (1 : Fin 2) ∈ C || s.outerAborted then pure (.inr (.inl .ack), s)
+          if (0 : Fin 2) ∉ C || (1 : Fin 2) ∈ C || s.outerAborted then pure (.inr (.inl .ack), s)
           else if s.allDelivered && s.recvCipher.isSome then pure (.inr (.inl .ack), s)
           else
             let s1 := { s with outerAborted := true }
@@ -1247,21 +1257,22 @@ section StepRules
 
 variable (len : ℕ → ℕ) (κ : ℕ)
 
-/-- Real-world step of `stringOTRealEager` on honest sender `0`'s first `.send` input. -/
+/-- Real-world step of `stringOTRealEager` on honest sender `0`'s first valid-length `.send`. -/
 theorem realStep_party0_send_of_none {C : Finset (Fin 2)}
     (h0 : (0 : Fin 2) ∉ C) (msgs : OTMessages (List Bool))
+    (hm₀ : msgs.m₀.length = len κ) (hm₁ : msgs.m₁.length = len κ)
     {s : StringOTState × (ℕ → OTState Bool)} (hsm : s.1.sender.msgs = none) :
     realStep len κ C (.inl (0, .send msgs)) s =
       (Probability.PMF.uniformOfFintype (BitString (stringOTCount len κ))).bind fun r0 =>
       (Probability.PMF.uniformOfFintype (BitString (stringOTCount len κ))).map fun r1 =>
         (none, ({ s.1 with
           sender := { s.1.sender with
-            msgs := some (fitOTMessages (len κ) msgs)
+            msgs := some msgs
             masks := some (List.ofFn r0, List.ofFn r1) } },
           sendSubState (List.ofFn r0) (List.ofFn r1) (stringOTCount len κ) s.2)) := by
-  simp only [realStep_inl, h0, ↓reduceIte, stringOTHybrid, StateT.run, hsm,
-    closeEval_runFrom_liftDynParty_sample_bind, eval_uniformBits, PMF.map_bind, uniformList,
-    PMF.bind_map, Function.comp_def]
+  simp only [realStep_inl, h0, ↓reduceIte, stringOTHybrid, StateT.run, hsm, hm₀, hm₁,
+    beq_self_eq_true, Bool.and_self, closeEval_runFrom_liftDynParty_sample_bind, eval_uniformBits,
+    PMF.map_bind, uniformList, PMF.bind_map, Function.comp_def]
   exact Probability.PMF.bind_congr_on_support _ _ _ fun _ _ => by
     rw [PMF.map]
     exact Probability.PMF.bind_congr_on_support _ _ _ fun _ _ => by
@@ -1374,20 +1385,20 @@ theorem realStep_outer_corruptCipher_noop {C : Finset (Fin 2)}
 
 theorem realStep_outer_abort_noop (C : Finset (Fin 2))
     {s : StringOTState × (ℕ → OTState Bool)}
-    (h : ((1 : Fin 2) ∈ C || s.1.receiver.aborted) = true) :
+    (h : ((0 : Fin 2) ∉ C || (1 : Fin 2) ∈ C || s.1.receiver.aborted) = true) :
     realStep len κ C (.inr (.inr (.outer .abort))) s = PMF.pure (.inr (.inl .ack), s) := by
   uc_norm [realStep_outer, stringOTHybrid, StateT.run, h, ↓reduceIte, stringot_simps]
 
 private theorem realStep_outer_abort_of_not_ready {C : Finset (Fin 2)}
-    (h1 : (1 : Fin 2) ∉ C) {s : StringOTState × (ℕ → OTState Bool)}
+    (h0 : (0 : Fin 2) ∈ C) (h1 : (1 : Fin 2) ∉ C) {s : StringOTState × (ℕ → OTState Bool)}
     (hnoOut : s.1.receiver.aborted = false)
     (hnot : ¬ (s.1.receiver.choice.isSome = true ∧ s.1.receiver.recvCipher.isSome = true ∧
       ∃ bits, pollSubState s.2 (stringOTCount len κ) = .ready bits)) :
     realStep len κ C (.inr (.inr (.outer .abort))) s =
       PMF.pure (.inr (.inl .ack),
         ({ s.1 with receiver := { s.1.receiver with aborted := true } }, s.2)) := by
-  simp only [realStep_outer, stringOTHybrid, StateT.run, h1, hnoOut, decide_false, Bool.or_false,
-    Bool.false_eq_true, ↓reduceIte]
+  simp only [realStep_outer, stringOTHybrid, StateT.run, h0, h1, hnoOut, not_true_eq_false,
+    decide_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   split_ifs
   · uc_norm [stringot_simps, runFrom_eagerDynRouter_pollBitOTLoop h1]
     cases hp : pollSubState s.2 (stringOTCount len κ) <;> first | grind | uc_norm [stringot_simps]
@@ -1430,13 +1441,13 @@ theorem idealStep_outer_corruptCipher_noop {C : Finset (Fin 2)}
       PMF.pure (.inr (.inl .ack), (sS, sF)) := by
   simp [idealStep_inr, stringOTSim, h0, stringot_simps]
 
-/-- Ideal-world outer `abort` step is a no-op when `1 ∈ C` or `outerAborted` is already `true`. -/
+/-- Ideal-world outer `abort` step is a no-op when `0 ∉ C`, `1 ∈ C`, or `outerAborted` is set. -/
 theorem idealStep_outer_abort_noop (C : Finset (Fin 2))
     {sS : StringOTSimState (stringOTCount len κ)} (sF : FixedLenOTState)
-    (h : ((1 : Fin 2) ∈ C || sS.outerAborted) = true) :
+    (h : ((0 : Fin 2) ∉ C || (1 : Fin 2) ∈ C || sS.outerAborted) = true) :
     idealStep len κ C (.inr (.inr (.outer .abort))) (sS, sF) =
       PMF.pure (.inr (.inl .ack), (sS, sF)) := by
-  simp [idealStep_inr, stringOTSim, h, stringot_simps]
+  simp only [idealStep_inr, stringOTSim, h, ↓reduceIte, stringot_simps]
 
 /-- Ideal-world sub-session party-input step is a no-op when `i ∉ C`. -/
 theorem idealStep_sub_in_of_notMem {C : Finset (Fin 2)} (sid : ℕ)
@@ -1495,7 +1506,7 @@ theorem idealStep_sub_deliver_noop_da (C : Finset (Fin 2)) (sid : ℕ)
 
 private theorem idealStep_outer_abort_not_ready {C : Finset (Fin 2)}
     {sS : StringOTSimState (stringOTCount len κ)} {sF : FixedLenOTState}
-    (hguard : ((1 : Fin 2) ∈ C || sS.outerAborted) = false)
+    (hguard : ((0 : Fin 2) ∉ C || (1 : Fin 2) ∈ C || sS.outerAborted) = false)
     (hready : (sS.allDelivered && sS.recvCipher.isSome) = false)
     (hnd : sS.idealDelivered = false)
     (hdelEq : sF.ot.delivered = sS.idealDelivered) (habEq : sF.ot.aborted = sS.idealAborted) :
@@ -1504,8 +1515,8 @@ private theorem idealStep_outer_abort_not_ready {C : Finset (Fin 2)}
         ({ sS with outerAborted := true, idealAborted := true },
           { sF with ot := { sF.ot with aborted := true } })) := by
   cases hab : sS.idealAborted
-  · simp [idealStep_inr, stringOTSim, hguard, hready, hnd, hab, stringot_simps,
-      fotFixedLenBackdoor, hdelEq]
+  · simp only [idealStep_inr, stringOTSim, hguard, Bool.false_eq_true, ↓reduceIte, hready, hnd,
+      hab, Bool.not_false, Bool.and_self, stringot_simps, fotFixedLenBackdoor, hdelEq]
   · simp only [idealStep_inr, stringOTSim, hguard, hready, Bool.false_eq_true, ↓reduceIte, hab,
       Bool.not_true, Bool.and_false, stringot_simps]
     rcases sS, sF with ⟨⟨_, _, _, _, _, _, _, _, _, _, _⟩, ⟨_, ⟨_, _, _, _⟩⟩⟩
@@ -1574,23 +1585,26 @@ theorem step_party0_of_kernel (len : ℕ → ℕ) (κ : ℕ) {C : Finset (Fin 2)
       | some m => (maskLaw m sS).map fun p => realState sS sF' (some p))
     (hmsgs : ∀ om, (realState sS sF om).1.sender.msgs = sF.ot.senderMsgs)
     (hmaskNone : ∀ msgs, sF.ot.senderMsgs = none →
-      maskLaw (fitOTMessages (len κ) msgs) sS =
+      msgs.m₀.length = len κ → msgs.m₁.length = len κ →
+      maskLaw msgs sS =
         (Probability.PMF.uniformOfFintype (BitString (stringOTCount len κ))).bind fun r0 =>
           (Probability.PMF.uniformOfFintype (BitString (stringOTCount len κ))).map
             fun r1 => (r0, r1))
     (hupd : ∀ msgs (r0 r1 : BitString (stringOTCount len κ)), sF.ot.senderMsgs = none →
+      msgs.m₀.length = len κ → msgs.m₁.length = len κ →
       let sF' : FixedLenOTState :=
-        { sF with ot := { sF.ot with senderMsgs := some (fitOTMessages (len κ) msgs) } }
+        { sF with ot := { sF.ot with senderMsgs := some msgs } }
       ({ (realState sS sF none).1 with sender :=
           { (realState sS sF none).1.sender with
-            msgs := some (fitOTMessages (len κ) msgs)
+            msgs := some msgs
             masks := some (List.ofFn r0, List.ofFn r1) } },
         sendSubState (List.ofFn r0) (List.ofFn r1) (stringOTCount len κ)
           (realState sS sF none).2) =
         realState sS sF' (some (r0, r1)))
     (hP0 : P sS sF)
     (hP1 : ∀ msgs, sF.ot.senderMsgs = none →
-      P sS { sF with ot := { sF.ot with senderMsgs := some (fitOTMessages (len κ) msgs) } }) :
+      msgs.m₀.length = len κ → msgs.m₁.length = len κ →
+      P sS { sF with ot := { sF.ot with senderMsgs := some msgs } }) :
     (kernel (sS, sF)).bind (realStep len κ C (.inl (0, x))) =
       (idealStep len κ C (.inl (0, x)) (sS, sF)).bind
         (fun (r, st') => (kernel st').map (r, ·)) ∧
@@ -1604,15 +1618,25 @@ theorem step_party0_of_kernel (len : ℕ → ℕ) (κ : ℕ) {C : Finset (Fin 2)
   | .send msgs =>
     match hsm : sF.ot.senderMsgs with
     | none =>
-      have hideal : idealStep len κ C (.inl (0, .send msgs)) (sS, sF) = PMF.pure (none, (sS,
-          { sF with ot := { sF.ot with senderMsgs := some (fitOTMessages (len κ) msgs) } })) := by
-        simp [idealStep_inl_of_notMem len κ h0, fotFixedLenInput, hsm, hml]
-      ⟨by simp only [hideal, hker, hsm, PMF.map, stringot_simps,
-          realStep_party0_send_of_none len κ h0 msgs ((hmsgs none).trans hsm), hmaskNone msgs hsm,
-          fun r0 r1 => hupd msgs r0 r1 hsm],
-        fun _ _ _ hy => by
-          supp_cases hy [hideal]
-          exact hP1 msgs hsm⟩
+      if hl : (msgs.m₀.length == len κ && msgs.m₁.length == len κ) = true then
+        have hm : msgs.m₀.length = len κ ∧ msgs.m₁.length = len κ := by
+          simpa only [Bool.and_eq_true, beq_iff_eq] using hl
+        have hideal : idealStep len κ C (.inl (0, .send msgs)) (sS, sF) = PMF.pure (none, (sS,
+            { sF with ot := { sF.ot with senderMsgs := some msgs } })) := by
+          simp [idealStep_inl_of_notMem len κ h0, fotFixedLenInput, hsm, hml, hm.1, hm.2]
+        ⟨by simp only [hideal, hker, hsm, PMF.map, stringot_simps,
+            realStep_party0_send_of_none len κ h0 msgs hm.1 hm.2 ((hmsgs none).trans hsm),
+            hmaskNone msgs hsm hm.1 hm.2, fun r0 r1 => hupd msgs r0 r1 hsm hm.1 hm.2],
+          fun _ _ _ hy => by
+            supp_cases hy [hideal]
+            exact hP1 msgs hsm hm.1 hm.2⟩
+      else
+        kernelStep_noop none
+          (by simp [idealStep_inl_of_notMem len κ h0, fotFixedLenInput, hsm, hml, hl])
+          (fun t ht => by
+            supp_cases ht [hker sF, hsm]
+            uc_norm [realStep_inl, h0, ↓reduceIte, stringOTHybrid, StateT.run,
+              (hmsgs none).trans hsm, hl, Bool.false_eq_true, stringot_simps]) hP0
     | some _ =>
       kernelStep_noop none (by simp [idealStep_inl_of_notMem len κ h0, fotFixedLenInput, hsm])
         (fun t ht => by
@@ -1662,7 +1686,7 @@ theorem realStep_sub_backdoor_of_proj (len : ℕ → ℕ) (κ : ℕ) (C : Finset
   exact congrArg PMF.pure (Prod.ext rfl (Prod.ext h1.symm (funext fun j => (h2 j).symm)))
 
 theorem step_honestRecv_outer_abort (len : ℕ → ℕ) (κ : ℕ) {C : Finset (Fin 2)}
-    (h1 : (1 : Fin 2) ∉ C)
+    (h0 : (0 : Fin 2) ∈ C) (h1 : (1 : Fin 2) ∉ C)
     {sS : StringOTSimState (stringOTCount len κ)} {sF : FixedLenOTState}
     (kernel : StringOTSimState (stringOTCount len κ) × FixedLenOTState →
       PMF (StringOTState × (ℕ → OTState Bool)))
@@ -1694,15 +1718,16 @@ theorem step_honestRecv_outer_abort (len : ℕ → ℕ) (κ : ℕ) {C : Finset (
       (fun t ht => realStep_outer_abort_noop len κ C (by simp [hrecvAb t ht, ho])) hP0
   else if hready : (sS.allDelivered && sS.recvCipher.isSome) = true then
     kernelStep_noop (.inr (.inl .ack))
-      (by simp [idealStep_inr, stringOTSim, h1, ho, hready, stringot_simps])
+      (by simp [idealStep_inr, stringOTSim, h0, h1, ho, hready, stringot_simps])
       (fun t ht => let ⟨hrcF, hrcS, _, hp⟩ := (hreadyIff t ht).mpr (by grind)
-        by uc_norm [realStep_outer, stringOTHybrid, StateT.run, h1, hrecvAb t ht, ho, decide_false,
-          Bool.or_false, Bool.false_eq_true, ↓reduceIte, hrcF, hrcS, Bool.and_self, stringot_simps,
-          runFrom_eagerDynRouter_pollBitOTLoop h1, hp]) hP0
+        by uc_norm [realStep_outer, stringOTHybrid, StateT.run, h0, h1, hrecvAb t ht, ho,
+          not_true_eq_false, decide_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte, hrcF,
+          hrcS, Bool.and_self, stringot_simps, runFrom_eagerDynRouter_pollBitOTLoop h1, hp]) hP0
   else kernelStep_of_pure (.inr (.inl .ack))
     (fun t => ({ t.1 with receiver := { t.1.receiver with aborted := true } }, t.2))
-    (idealStep_outer_abort_not_ready len κ (by simp [h1, ho]) (by grind) (by grind) hdelEq habEq)
-    (fun t ht => realStep_outer_abort_of_not_ready len κ h1 (by simp [hrecvAb t ht, ho])
+    (idealStep_outer_abort_not_ready len κ (by simp [h0, h1, ho]) (by grind) (by grind) hdelEq
+      habEq)
+    (fun t ht => realStep_outer_abort_of_not_ready len κ h0 h1 (by simp [hrecvAb t ht, ho])
       fun _ => by grind [hreadyIff t ht]) hkerAb (hP1 (by grind))
 
 /-- Updating `sub` at `sid` with a value agreeing on projection `f` preserves `f (sub j)` for all
@@ -1962,13 +1987,15 @@ theorem step_outer_corruptCipher_noop (h0 : (0 : Fin 2) ∉ C) (c : StringOTCiph
   kernelStep_noop (.inr (.inl .ack)) (idealStep_outer_corruptCipher_noop len κ h0 c sS sF)
     (fun t _ => realStep_outer_corruptCipher_noop len κ h0 c t) hP
 
-/-- Universal `KernelStepProp` discharge for outer `abort` when receiver `1` is corrupted. -/
-theorem step_outer_abort_noop (h1 : (1 : Fin 2) ∈ C)
+/-- Universal `KernelStepProp` discharge for outer `abort` when sender `0` is honest or receiver `1`
+is corrupted (`0 ∉ C ∨ 1 ∈ C`). -/
+theorem step_outer_abort_noop (hC : (0 : Fin 2) ∉ C ∨ (1 : Fin 2) ∈ C)
     {sS : StringOTSimState (stringOTCount len κ)} {sF : FixedLenOTState}
     (hP : Post sS sF) :
     KernelStepProp len κ C kernel Post (.inr (.inr (.outer .abort))) sS sF :=
-  kernelStep_noop (.inr (.inl .ack)) (idealStep_outer_abort_noop len κ C sF (by simp [h1]))
-    (fun _ _ => realStep_outer_abort_noop len κ C (by simp [h1])) hP
+  kernelStep_noop (.inr (.inl .ack))
+    (idealStep_outer_abort_noop len κ C sF (by rcases hC with h | h <;> simp [h]))
+    (fun _ _ => realStep_outer_abort_noop len κ C (by rcases hC with h | h <;> simp [h])) hP
 
 /-- Universal `KernelStepProp` discharge for sub-session party input to an honest party `i ∉ C`. -/
 theorem step_sub_in_of_notMem (sid : ℕ) {i : Fin 2} (hi : i ∉ C) (x : OTInput Bool)
@@ -2101,17 +2128,19 @@ theorem step_honestSender_party0 (len : ℕ → ℕ) (κ : ℕ) {C : Finset (Fin
     {sS : StringOTSimState (stringOTCount len κ)} {sF : FixedLenOTState}
     (hml : sF.msgLen = len κ)
     (hmaskNone : ∀ msgs, sF.ot.senderMsgs = none →
-      maskLaw (fitOTMessages (len κ) msgs) sS =
+      msgs.m₀.length = len κ → msgs.m₁.length = len κ →
+      maskLaw msgs sS =
         (Probability.PMF.uniformOfFintype (BitString (stringOTCount len κ))).bind fun r0 =>
           (Probability.PMF.uniformOfFintype (BitString (stringOTCount len κ))).map
             fun r1 => (r0, r1))
     (hP0 : Post sS sF)
     (hP1 : ∀ msgs, sF.ot.senderMsgs = none →
-      Post sS { sF with ot := { sF.ot with senderMsgs := some (fitOTMessages (len κ) msgs) } }) :
+      msgs.m₀.length = len κ → msgs.m₁.length = len κ →
+      Post sS { sF with ot := { sF.ot with senderMsgs := some msgs } }) :
     KernelStepProp len κ C (senderMaskKernel C maskLaw) Post (.inl (0, x)) sS sF :=
   step_party0_of_kernel len κ h0 x hml (coupledRealState C) maskLaw (senderMaskKernel C maskLaw)
     Post (fun _ => rfl) (fun _ => by simp [coupledRealState, h0]) hmaskNone
-    (fun _ _ _ _ => Prod.ext (by simp [coupledRealState, h0]) <| funext fun sid => by
+    (fun _ _ _ _ _ _ => Prod.ext (by simp [coupledRealState, h0]) <| funext fun sid => by
       by_cases hlt : sid < stringOTCount len κ <;>
         simp [coupledRealState, sendSubState, h0, hlt, List.getD_eq_getElem?_getD]) hP0 hP1
 
@@ -2312,10 +2341,10 @@ theorem step_honestRecv_party1 (len : ℕ → ℕ) (κ : ℕ) {C : Finset (Fin 2
                 obtain ⟨_, hsm, hEq⟩ := hmask c b hrc hch
                 simp [hI.del_iff.mpr ⟨hnoOut, hdel, by simp [hrc]⟩, hsm, hEq]) hP0
 
-/-- Shared honest-receiver (`1 ∉ C`) outer `abort` step specialized to `coupledRealState C` and
-`HonestRecvInv`. -/
+/-- Shared corrupted-sender, honest-receiver (`0 ∈ C ∧ 1 ∉ C`) outer `abort` step specialized to
+`coupledRealState C` and `HonestRecvInv`. -/
 theorem step_coupled_honestRecv_outer_abort (len : ℕ → ℕ) (κ : ℕ) {C : Finset (Fin 2)}
-    (h1 : (1 : Fin 2) ∉ C)
+    (h0 : (0 : Fin 2) ∈ C) (h1 : (1 : Fin 2) ∉ C)
     {kernel : StringOTSimState (stringOTCount len κ) × FixedLenOTState →
       PMF (StringOTState × (ℕ → OTState Bool))}
     {Post : StringOTSimState (stringOTCount len κ) → FixedLenOTState → Prop}
@@ -2333,7 +2362,7 @@ theorem step_coupled_honestRecv_outer_abort (len : ℕ → ℕ) (κ : ℕ) {C : 
       Post { sS with outerAborted := true, idealAborted := true }
         { sF with ot := { sF.ot with aborted := true } }) :
     KernelStepProp len κ C kernel Post (.inr (.inr (.outer .abort))) sS sF :=
-  step_honestRecv_outer_abort len κ h1 kernel Post hI.idealDel_eq hI.idealAb_eq
+  step_honestRecv_outer_abort len κ h0 h1 kernel Post hI.idealDel_eq hI.idealAb_eq
     (fun h => ⟨(hI.del_iff.mp h).2.1, (hI.del_iff.mp h).2.2⟩)
     (fun t ht => (hsupp t ht).choose_spec ▸ by simp [coupledRealState, h1])
     (fun t ht => let ⟨om, hEq⟩ := hsupp t ht

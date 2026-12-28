@@ -87,7 +87,13 @@ register_result "shor-discrete-log-bqp" where
   corollaries := [
     Cslib.Quantum.exists_uniformCircuitFamily_leastDiscreteLog
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Shor1997 \
+    arXiv:quant-ph/9508027v2 (1996-01-25, SHA-256 96ba03bb, abstract p. 1, §1 p. 4, §2 pp. 5 and \
+    8, §6 pp. 19-24). Verified DISCRETE_LOG_mem_BQP and \
+    exists_uniformCircuitFamily_leastDiscreteLog plus circuit/encoding definitions; all 6 points \
+    match and all algorithmic/decision-version deviations are explicitly documented in scope."
   scope := "DISCRETE_LOG is the set of DiscreteLogBoundInstance values (N, g, h, k) such that \
     1 < N, Nat.Coprime g N, and ∃ ℓ ≤ k, (g : ZMod N) ^ ℓ = h. It is in BQP over \
     encDiscreteLogBoundInstance (N, g, h, k in binary, least significant bit first and \

@@ -42,6 +42,12 @@ register_result "kruskal-katona-density" where
     Cslib.Combinatorics.SetFamily.kruskalKatona_upper_sharp,
     Cslib.Combinatorics.SetFamily.kruskalKatona_upper_add_log
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ODonnellWimmer2013 CMU preprint (2009-08-15, §1.2, p. 3 Kruskal-Katona Corollary and footnote \
+    5, SHA-256 e3b2f332): verified sliceMeasure, upperShadow, lowerShadow, and all three density \
+    theorems match all 6 points with the Lean 0^0 endpoint guards clearly documented in scope."
   scope := "On Cslib.BitString n with layer measure μ_k(A) = |A ∩ weightLayer n k| / C(n, k), \
     formalizes ODonnellWimmer2013's displayed Kruskal-Katona Corollary (§1.2, p. 3, credited there \
     to Bollobás–Thomason 1987) and dual footnote 5: kruskalKatona_upper_sharp (k + 2 ≤ n) proves \

@@ -1167,7 +1167,8 @@ theorem splitOT_backdoor (κ : ℕ) (C : Finset (Fin 2)) (ot : MulOTSID → Fixe
 
 theorem splitOT_send_honest {κ : ℕ} {C : Finset (Fin 2)} (h0 : (0 : Fin 2) ∉ C)
     (ot : MulOTSID → FixedLenOTState) (e : MulEff) (sp : MulSpec) (mId j : ℕ)
-    (hlen : (ot ⟨sp, mId, j⟩).msgLen = mulOTLen κ) (dummy : OTMessages (List Bool)) :
+    (hlen : (ot ⟨sp, mId, j⟩).msgLen = mulOTLen κ) (dummy : OTMessages (List Bool))
+    (hd0 : dummy.m₀.length = mulOTLen κ) (hd1 : dummy.m₁.length = mulOTLen κ) :
     (multiOTStepIn 0 ⟨⟨sp, mId, j⟩, .send ⟨e.uList κ mId j, e.m1List κ mId j⟩⟩
         (splitOT κ C ot e)).2 =
       splitOT κ C (multiOTStepIn 0 ⟨⟨sp, mId, j⟩, .send dummy⟩ ot).2 e := by
@@ -1176,9 +1177,7 @@ theorem splitOT_send_honest {κ : ℕ} {C : Finset (Fin 2)} (h0 : (0 : Fin 2) �
   by_cases hs : s = ⟨sp, mId, j⟩
   · subst hs
     cases hn : (ot ⟨sp, mId, j⟩).ot.senderMsgs <;>
-      simp [splitOT, h0, hn, hlen,
-        fitOTMessages_eq (msgs := ⟨e.uList κ mId j, e.m1List κ mId j⟩)
-          (e.uList_length κ mId j) (e.m1List_length κ mId j)]
+      simp [splitOT, h0, hn, hlen, e.uList_length, e.m1List_length, hd0, hd1]
   · split_ifs <;> simp [Function.update_of_ne hs, splitOT]
 
 theorem splitOT_choose_honest {κ : ℕ} {C : Finset (Fin 2)} (h1 : (1 : Fin 2) ∉ C)
@@ -1201,10 +1200,12 @@ theorem splitOT_input0_corrupt {κ : ℕ} {C : Finset (Fin 2)} (h0 : (0 : Fin 2)
   rcases req with ⟨sid, x⟩
   dsimp only [multiOTStepIn, fotFixedLenInput]
   cases x with
-  | send _ =>
+  | send msgs =>
     cases hn : (ot sid).ot.senderMsgs <;>
+      by_cases hl : (msgs.m₀.length == (ot sid).msgLen &&
+          msgs.m₁.length == (ot sid).msgLen) = true <;>
       simp only [splitOT, h0, ↓reduceIte, hn, Option.isNone_none, Option.isNone_some,
-        Bool.false_eq_true] <;>
+        Bool.true_and, Bool.false_and, hl, Bool.false_eq_true] <;>
       exact Prod.ext rfl (funext fun s => by by_cases hs : s = sid <;> simp [splitOT, h0, hs, hn])
   | choose _ | query =>
     exact Prod.ext rfl (funext fun s => by by_cases hs : s = sid <;> simp [hs, splitOT])

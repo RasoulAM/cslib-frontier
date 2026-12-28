@@ -31,7 +31,15 @@ register_result "banaszczyk-covering-transference" where
     Cslib.ForMathlib.ZLattice.minimum_mul_coveringRadius_dual_eq_half_of_finrank_eq_one,
     Cslib.ForMathlib.ZLattice.minimum_mul_coveringRadius_dual_le_inv_sqrt_two_of_finrank_eq_two
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Banaszczyk1993 (Mathematische Annalen 296(4):625-635, 1993, GDZ IIIF scans of p. 625 \
+    https://gdz.sub.uni-goettingen.de/iiif/image/gdz:PPN235181684_0296:00000629/full/1500,/0/default.jpg \
+    SHA-256 b6e0a08359c7 and p. 632 \
+    https://gdz.sub.uni-goettingen.de/iiif/image/gdz:PPN235181684_0296:00000636/full/1500,/0/default.jpg \
+    SHA-256 22c992eb78bc): verified minimum_mul_coveringRadius_dual_le matches Theorem 2.2 for \
+    full-rank Euclidean lattices, with complementary corollaries accurately scoped."
   scope := "For any full-rank discrete lattice L in a finite-dimensional real inner product \
     space E of dimension n = finrank ℝ E (including n = 0), minimum_mul_coveringRadius_dual_le \
     proves λ₁(L) · μ(L*) ≤ n / 2, where μ(L*) is Cslib.ForMathlib.ZLattice.coveringRadius \
@@ -55,7 +63,15 @@ register_result "banaszczyk-dual-cosine-distance" where
   theorems := [
     Cslib.ForMathlib.ZLattice.exists_dual_cos_inner_le_and_norm_mul_infDist_le
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Banaszczyk1993 (Mathematische Annalen 296(4):625-635, 1993, GDZ IIIF scans of p. 632 \
+    https://gdz.sub.uni-goettingen.de/iiif/image/gdz:PPN235181684_0296:00000636/full/1500,/0/default.jpg \
+    SHA-256 22c992eb78bc and p. 633 \
+    https://gdz.sub.uni-goettingen.de/iiif/image/gdz:PPN235181684_0296:00000637/full/1500,/0/default.jpg \
+    SHA-256 633c03414cbe): verified exists_dual_cos_inner_le_and_norm_mul_infDist_le matches \
+    Theorem 2.3 (pp. 632-633) for every full-rank Euclidean lattice L and u notin L."
   scope := "For any full-rank discrete lattice L in a finite-dimensional real inner \
     product space E and any point u ∉ L (forcing n = finrank ℝ E ≥ 1), \
     exists_dual_cos_inner_le_and_norm_mul_infDist_le exhibits a dual lattice vector v ∈ L* \

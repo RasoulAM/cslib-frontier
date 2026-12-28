@@ -11,7 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Foundations.Analysis.Convex.ExtendedFormulation
 public import Mathlib.Data.Matrix.Block
 public import Mathlib.Data.Matrix.ColumnRowPartitioned
-import Mathlib.Analysis.Convex.Combination
+import CslibFrontier.Foundations.Analysis.Convex.TightGenerators
 
 /-!
 # Reductions between extended formulations
@@ -205,41 +205,8 @@ theorem nontrivial_convexHull_range_iff {V : ν → ι → K} :
 the equality subspace `C *ᵥ x = d` cuts out the convex hull of the tight generators. -/
 theorem convexHull_inter_mulVec_eq [Fintype ι] {V : ν → ι → K} {C : Matrix ρ ι K} {d : ρ → K}
     (hV : ∀ j, C *ᵥ V j ≤ d) :
-    convexHull K (Set.range V) ∩ {x | C *ᵥ x = d} = convexHull K (V '' {j | C *ᵥ V j = d}) := by
-  classical
-  refine le_antisymm ?_ ?_
-  · rintro x ⟨hx, hCx⟩
-    rw [mem_convexHull_iff_exists_fintype] at hx
-    obtain ⟨γ, _, w, z, hw0, hw1, hz, rfl⟩ := hx
-    choose idx hidx using (hz : ∀ k, ∃ j, V j = z k)
-    have hslack : ∀ i : ρ, ∑ k : γ, w k * (d i - C i ⬝ᵥ V (idx k)) = 0 := fun i => by
-      have hCxi := congrFun hCx i
-      simp only [mulVec, dotProduct_sum, dotProduct_smul, smul_eq_mul] at hCxi
-      calc
-        ∑ k : γ, w k * (d i - C i ⬝ᵥ V (idx k))
-            = (∑ k : γ, w k) * d i - ∑ k : γ, w k * (C i ⬝ᵥ z k) := by
-          simp only [mul_sub, Finset.sum_sub_distrib, Finset.sum_mul, hidx]
-        _ = d i - d i := by rw [hw1, one_mul, hCxi]
-        _ = 0 := sub_self _
-    have htight : ∀ k, w k ≠ 0 → C *ᵥ V (idx k) = d := fun k hwk => by
-      ext i
-      have hterm := (Finset.sum_eq_zero_iff_of_nonneg fun k' _ =>
-        mul_nonneg (hw0 k') (sub_nonneg.2 (hV (idx k') i))).1 (hslack i) k (Finset.mem_univ k)
-      exact (sub_eq_zero.1 ((mul_eq_zero.1 hterm).resolve_left hwk)).symm
-    let S : Finset γ := Finset.univ.filter fun k => w k ≠ 0
-    have hSw1 : ∑ k ∈ S, w k = 1 := (Finset.sum_filter_ne_zero _).trans hw1
-    have hSx : S.centerMass w z = ∑ k : γ, w k • z k := by
-      rw [Finset.centerMass_eq_of_sum_1 _ _ hSw1]
-      exact Finset.sum_filter_of_ne fun k _ hnz hwk => hnz (by rw [hwk, zero_smul])
-    rw [← hSx]
-    exact S.centerMass_mem_convexHull (fun k _ => hw0 k) (hSw1 ▸ zero_lt_one)
-      fun k hk => ⟨idx k, htight k (Finset.mem_filter.1 hk).2, hidx k⟩
-  · refine convexHull_min ?_ ((convex_convexHull K _).inter ?_)
-    · rintro _ ⟨j, hj, rfl⟩
-      exact ⟨subset_convexHull K _ ⟨j, rfl⟩, hj⟩
-    · intro x hx y hy a b _ _ hab
-      simp only [Set.mem_ofPred_eq, mulVec_add, mulVec_smul] at hx hy ⊢
-      rw [hx, hy, ← add_smul, hab, one_smul]
+    convexHull K (Set.range V) ∩ {x | C *ᵥ x = d} = convexHull K (V '' {j | C *ᵥ V j = d}) :=
+  convexHull_inter_linearMap_eq (C := C.mulVecLin) hV
 
 /-- Single-hyperplane specialization of `convexHull_inter_mulVec_eq`. -/
 theorem convexHull_inter_dotProduct_eq [Fintype ι] {V : ν → ι → K} {c : ι → K} {δ : K}

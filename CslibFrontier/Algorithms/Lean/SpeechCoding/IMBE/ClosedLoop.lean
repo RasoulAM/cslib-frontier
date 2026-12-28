@@ -53,15 +53,6 @@ namespace Cslib.IMBE
 
 open Finset
 
-/-- The values of a frame with `L` harmonics, numbered from one, and zero elsewhere. -/
-@[expose] def extendByZero {L : ℕ} (T : Fin L → ℝ) (l : ℕ) : ℝ :=
-  if h : l - 1 < L ∧ l ≠ 0 then T ⟨l - 1, h.1⟩ else 0
-
-/-- The value at the harmonic `l + 1` is the entry number `l`. -/
-@[simp]
-theorem extendByZero_succ {L : ℕ} (T : Fin L → ℝ) (l : Fin L) : extendByZero T (l + 1) = T l := by
-  simp [extendByZero]
-
 /-- The coder of the logarithms of the amplitudes. The code number `t` is that of the frame `t + 1`,
 and `x₀` are the logarithms for frame zero. -/
 @[expose] noncomputable def amplitudeCoder {L : ℕ → ℕ} (hL : ∀ t, 6 ≤ L t) (x₀ : ℕ → ℝ) :

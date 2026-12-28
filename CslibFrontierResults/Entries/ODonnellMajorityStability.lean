@@ -23,6 +23,13 @@ register_result "odonnell-majority-noise-stability-limit" where
   ]
   theorems := [Cslib.BitString.tendsto_noiseStability_signVal_majority,
     Cslib.BitString.tendsto_noiseSensitivity_majority]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.4, printed p. 54, Theorem 2.45): \
+    tendsto_noiseStability_signVal_majority and tendsto_noiseSensitivity_majority match both exact \
+    limit formulas of Theorem 2.45 on [-1, 1] and [0, 1] along odd n = 2m + 1 (the deduced \
+    small-delta Taylor expansion of arccos(1 - 2*delta)/pi is not separately stated)."
   scope := "For every ρ ∈ [−1, 1], Stab_ρ of majority of 2m + 1 bits (read as signs) tends to \
     (2/π) arcsin ρ as m → ∞; equivalently, for δ ∈ [0, 1], NS_δ tends to arccos(1 − 2δ)/π. \
     Limits only, with no rate. Proved through the level weights (Theorem 5.22) and the arcsin \
@@ -38,6 +45,13 @@ register_result "odonnell-majority-level-weight-limit" where
   theorems := [Cslib.BitString.tendsto_levelWeight_signVal_majority,
     Cslib.BitString.le_levelWeight_signVal_majority,
     Cslib.BitString.levelWeight_signVal_majority_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §5.3, printed p. 123, Theorem 5.22 and eq. (5.15)): \
+    tendsto_levelWeight_signVal_majority, le_levelWeight_signVal_majority, and \
+    levelWeight_signVal_majority_le match the limit and both halves of (5.15) with exact parameter \
+    k < n/2; monotone decrease is registered separately as Corollary 5.21."
   scope := "For each j, W^(2j+1) of majority of 2m + 1 bits tends to (2/π) C(2j, j)/(4^j (2j + 1)) \
     as m → ∞; it is at least this limit for every m ≥ j and at most (1 + 2k/n) times it for \
     k = 2j + 1 < n/2 = (2m + 1)/2, the error bound (5.15). The book also states that the \
@@ -54,6 +68,12 @@ register_result "odonnell-majority-level-weight-asymptotics" where
     Cslib.BitString.sum_Ioc_levelWeight_signVal_majority_le,
     Cslib.BitString.le_sum_Ioc_levelWeight_signVal_majority,
     Cslib.BitString.sum_fourierCoeff_sq_signVal_majority_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §5.3, printed p. 124, Corollary 5.23; Def 3.1 p. 69): \
+    all four theorems in MajorityStability.lean match all three claims of Corollary 5.23 with \
+    explicit uniform constants strengthening O(1/k) and O_eps(1)."
   scope := "For odd k = 2j + 1 and n = 2m + 1 ≥ 2k², W^k of majority of n bits lies between \
     (2/π)^(3/2) k^(−3/2) and (2/π)^(3/2) k^(−3/2) (1 + 1/k)²; W^{>k} of majority lies between \
     (2/π)^(3/2) k^(−1/2) (1 − 3/k) (for n ≥ 2k²) and (2/π)^(3/2) k^(−1/2) (1 + 1/k) (for every \
@@ -68,6 +88,13 @@ register_result "odonnell-majority-noise-stability-bounds" where
   ]
   theorems := [Cslib.BitString.le_noiseStability_signVal_majority,
     Cslib.BitString.noiseStability_signVal_majority_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §5.2, printed p. 121, Theorem 5.18): \
+    le_noiseStability_signVal_majority and noiseStability_signVal_majority_le match the lower and \
+    upper bounds of Theorem 5.18 for odd n = 2m + 1 with explicit constant 3; monotonicity in n is \
+    registered separately."
   scope := "For majority of n = 2m + 1 bits read as signs: (2/π) arcsin ρ ≤ Stab_ρ for \
     0 ≤ ρ ≤ 1, and Stab_ρ ≤ (2/π) arcsin ρ + 3/√((1 − ρ²) n) for 0 ≤ ρ < 1, the book's \
     O(1/(√(1 − ρ²) √n)) with the constant 3. The monotonicity in n is registered separately \
@@ -82,6 +109,13 @@ register_result "odonnell-arcsin-series" where
   ]
   theorems := [Real.hasSum_centralBinom_div_four_pow_mul_pow_two_mul, Real.hasSum_arcsin,
     Real.two_div_pi_mul_centralBinom_div_mem_Icc]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    arXiv:2105.10386v1 Section 5.3 Eq. (5.9) printed p. 122 and Section 5.6 Exercises 5.18 and \
+    5.27(a) printed pp. 136-137 (SHA-256 624b33577351086b): all 6 criteria pass. All three \
+    theorems in ArcsinSeries.lean match Eq. (5.9), Ex. 5.18(a)-(c), and Ex. 5.27(a) with explicit \
+    constant 1 in (1 + 1/k)."
   scope := "1/√(1 − z²) = Σ C(2n, n)/4^n z^(2n) for |z| < 1 (Exercise 5.18(a)), \
     arcsin z = Σ C(2n, n)/(4^n (2n + 1)) z^(2n + 1) for |z| ≤ 1 including the endpoints \
     (Exercise 5.18(b), (c)), and for odd k = 2j + 1, (2/π)^(3/2) k^(−3/2) ≤ \

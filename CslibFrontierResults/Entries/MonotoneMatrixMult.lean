@@ -30,8 +30,10 @@ register_result "paterson-mehlhorn-galil-monotone-matrix-multiplication" where
     Cslib.Circuits.Monotone.MatrixMult.ecomplexity_boolMatMulFn_square
   ]
   review := .recorded
-  reviewNote := "Recorded from paper-level module citations; primary-PDF theorem/locator \
-    verification and independent statement-to-source check pending."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and definitions in MatrixMult/LowerBound.lean show no internal defect, but primary \
+    PDFs of Paterson1975 (ScienceDirect paywalled, Warwick WRAP timed out) and MehlhornGalil1976 \
+    (Springer paywalled, MPG PuRe 404) could not be retrieved for direct verification."
   scope := "Unconditional, nonuniform fan-in-2 monotone Boolean circuits (`Monotone.signature`, \
     binary AND/OR plus free Boolean constants) computing `m × p × q` Boolean matrix \
     multiplication (`boolMatMulFn m p q`). Proves exact lower bounds of `m * p * q` AND gates \

@@ -18,7 +18,7 @@ import CslibFrontier.Foundations.MeasureTheory.Function.Round
 import CslibFrontier.Foundations.Probability.Gaussian.InnerProductTail
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import Mathlib.Analysis.Real.Pi.Bounds
 
 /-!
@@ -135,7 +135,7 @@ theorem keyPairLaw_map_fst (n m w : ℕ) (noise : PMF (ZMod (2 ^ w))) :
 theorem keyPairLaw_noiseLaw_eq_eval_samplePair (n m w η : ℕ) :
     keyPairLaw n m w (LWE.noiseLaw w η) = ProbComp.eval (LWE.samplePair n m w η) := by
   simp only [keyPairLaw, LWE.samplePair, LWE.eval_sampleKeyInputs, LWE.publicMatrixInt,
-    ← LWE.eval_errorVector_mod m w η, pmf_norm]
+    ← LWE.eval_errorVector_mod m w η, rhl_inline]
 
 /-- The round-trip decryption outcome for bit `μ`: draw `(A, t) ← keyPairLaw n m w noise`,
 encrypt `μ` under `A` with uniform binary coins, and decrypt with `t`. -/
@@ -280,20 +280,13 @@ theorem decryptionError_roundedGaussian_le {n m w : ℕ} {α t : ℝ}
     decryptionError n m w (roundedGaussian (2 ^ w) α) μ ≤ 2 * Real.exp (-Real.pi * t ^ 2) := by
   have henn : (decryptLaw n m w (roundedGaussian (2 ^ w) α) μ).toOuterMeasure {b | b ≠ μ} ≤
       ENNReal.ofReal (2 * Real.exp (-Real.pi * t ^ 2)) := by
-    have hlaw : decryptLaw n m w (roundedGaussian (2 ^ w) α) μ =
-        (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w))).bind fun s =>
-          (PMF.uniformOfFintype (Matrix (Fin m) (Fin n) (ZMod (2 ^ w)))).bind fun B =>
-            (PMF.uniformOfFintype (Fin m → Bool)).bind fun x =>
-              (PMF.pi fun _ : Fin m => roundedGaussian (2 ^ w) α).map fun e =>
-                decrypt s (encryptWithCoins (LWE.publicMatrix B s e) μ x) := by
-      simp only [decryptLaw, keyPairLaw, eval_encrypt, PMF.map, pmf_norm]
-      pmf_swap
-    rw [hlaw]
+    simp only [decryptLaw, keyPairLaw, eval_encrypt, rhl_inline]
+    rhl_swap left x before error
     refine toOuterMeasure_bind_le _ _ _ fun s =>
       toOuterMeasure_bind_le _ _ _ fun B =>
         toOuterMeasure_bind_le _ _ _ fun x => ?_
-    rw [PMF.toOuterMeasure_map_apply]
-    exact toOuterMeasure_decrypt_ne_le hw hα ht hmargin B s μ x
+    exact (PMF.toOuterMeasure_map_apply _ _ _).le.trans
+      (toOuterMeasure_decrypt_ne_le hw hα ht hmargin B s μ x)
   rw [decryptionError]
   exact ENNReal.toReal_le_of_le_ofReal (by positivity) henn
 

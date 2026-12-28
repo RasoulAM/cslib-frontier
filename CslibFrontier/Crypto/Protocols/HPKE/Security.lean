@@ -482,6 +482,13 @@ private def toyDHKEM : DHKEMParams 7 (ZMod 7) where
   decode_encode x := by
     have hx : x.val < 7 := ZMod.val_lt x
     simp [hx]
+  encode_of_decode bs x h := by
+    match bs with
+    | [b] =>
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq] at h
+      obtain ⟨hb, rfl⟩ := h
+      simp [ZMod.val_natCast_of_lt hb]
+    | [] | _ :: _ :: _ => cases h
   encodeShared x := [⟨x.val, lt_trans (ZMod.val_lt x) (by decide)⟩]
 
 private def toyAEAD :

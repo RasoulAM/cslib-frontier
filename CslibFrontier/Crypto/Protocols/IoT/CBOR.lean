@@ -18,9 +18,9 @@ Sections 3 and 4.2.1) needed by RFC 9528 EDHOC (`EDHOC_KDF` CBOR sequences and t
 and RFC 8613 / RFC 10021 Group OSCORE (`info` CBOR arrays) over `List Cslib.Crypto.Byte`, reusing
 `Cslib.Crypto.i2osp` ([RFC8017], Section 4.1):
 
-* `cborHead`: canonical major-type + argument header for unsigned arguments `< 256 ^ 4` (inline
-  `< 24`, 1-byte `24`, 2-byte `25`, and 4-byte `26`), with exact prefix-free injectivity
-  (`cborHead_append_inj`).
+* `cborHead`: canonical major-type + argument header for unsigned arguments `< 256 ^ 8` (inline
+  `< 24`, 1-byte `24`, 2-byte `25`, 4-byte `26`, and 8-byte `27`), with exact prefix-free
+  injectivity (`cborHead_append_inj`).
 * `cborUInt`, `cborBstr`, `cborTstrBytes`, `cborNull`, `cborOptBstr`, and `cborArray`:
   deterministic CBOR encoders for unsigned integers (major type 0), byte strings (major type 2),
   UTF-8/ASCII text strings (major type 3), CBOR `null` (`0xf6`), nullable byte strings, and
@@ -32,7 +32,7 @@ reduce directly in the Lean kernel (`decide +kernel`).
 ## Main definitions
 
 * `Cslib.Crypto.Protocols.IoT.cborHead`: deterministic CBOR head encoder for major type `Fin 8`
-  and argument `n < 256 ^ 4`.
+  and argument `n < 256 ^ 8`.
 * `Cslib.Crypto.Protocols.IoT.cborUInt`, `Cslib.Crypto.Protocols.IoT.cborBstr`,
   `Cslib.Crypto.Protocols.IoT.cborTstrBytes`,
   `Cslib.Crypto.Protocols.IoT.cborNull`, `Cslib.Crypto.Protocols.IoT.cborOptBstr`,
@@ -41,7 +41,7 @@ reduce directly in the Lean kernel (`decide +kernel`).
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.IoT.cborHead_isSome_iff`: `cborHead major n` succeeds iff `n < 256 ^ 4`.
+* `Cslib.Crypto.Protocols.IoT.cborHead_isSome_iff`: `cborHead major n` succeeds iff `n < 256 ^ 8`.
 * `Cslib.Crypto.Protocols.IoT.cborHead_append_inj`: prefix-free injectivity of `cborHead` across
   both major types and argument values.
 * `Cslib.Crypto.Protocols.IoT.cborUInt_append_inj`,
@@ -66,12 +66,13 @@ namespace Cslib.Crypto.Protocols.IoT
 open Cslib.Crypto
 
 /-- Canonical deterministic CBOR initial byte + argument encoding (IETF RFC 8949, Sections 3 and
-4.2.1) for major type `major : Fin 8` and unsigned argument `n < 256 ^ 4`:
+4.2.1) for major type `major : Fin 8` and unsigned argument `n < 256 ^ 8`:
 * `n < 24` → `[major * 32 + n]`
 * `24 ≤ n < 256` → `(major * 32 + 24) :: I2OSP(n, 1)`
 * `256 ≤ n < 65536` → `(major * 32 + 25) :: I2OSP(n, 2)`
 * `65536 ≤ n < 256 ^ 4` → `(major * 32 + 26) :: I2OSP(n, 4)`
-* `256 ^ 4 ≤ n` → `none`. -/
+* `256 ^ 4 ≤ n < 256 ^ 8` → `(major * 32 + 27) :: I2OSP(n, 8)`
+* `256 ^ 8 ≤ n` → `none`. -/
 @[expose] def cborHead (major : Fin 8) (n : ℕ) : Option (List Byte) :=
   if h24 : n < 24 then
     some [⟨major.val * 32 + n, by omega⟩]
@@ -81,17 +82,19 @@ open Cslib.Crypto
     (i2osp 2 n).map (⟨major.val * 32 + 25, by omega⟩ :: ·)
   else if n < 256 ^ 4 then
     (i2osp 4 n).map (⟨major.val * 32 + 26, by omega⟩ :: ·)
+  else if n < 256 ^ 8 then
+    (i2osp 8 n).map (⟨major.val * 32 + 27, by omega⟩ :: ·)
   else
     none
 
 /-- CBOR `null` simple value (`0xf6`, major type 7, additional information 22). -/
 @[expose] def cborNull : List Byte := [0xf6]
 
-/-- Deterministic CBOR unsigned integer (major type 0) for `n < 256 ^ 4`. -/
+/-- Deterministic CBOR unsigned integer (major type 0) for `n < 256 ^ 8`. -/
 @[expose] def cborUInt (n : ℕ) : Option (List Byte) :=
   cborHead 0 n
 
-/-- Deterministic CBOR byte string (major type 2) for `bs.length < 256 ^ 4`. -/
+/-- Deterministic CBOR byte string (major type 2) for `bs.length < 256 ^ 8`. -/
 @[expose] def cborBstr (bs : List Byte) : Option (List Byte) :=
   (cborHead 2 bs.length).map (· ++ bs)
 
@@ -109,7 +112,7 @@ to `cborBstr bs`. -/
 @[expose] def cborArray (items : List (List Byte)) : Option (List Byte) :=
   (cborHead 4 items.length).map (· ++ items.flatten)
 
-/-- Total wrapper around `cborBstr`, returning `[]` only for `bs.length ≥ 256 ^ 4`. -/
+/-- Total wrapper around `cborBstr`, returning `[]` only for `bs.length ≥ 256 ^ 8`. -/
 @[expose] def cborBstrBytes (bs : List Byte) : List Byte :=
   (cborBstr bs).getD []
 
@@ -123,11 +126,11 @@ to `cborBstr bs`. -/
 @[simp, scoped grind =] theorem cborOptBstr_some (bs : List Byte) :
     cborOptBstr (some bs) = cborBstr bs := rfl
 
-/-- `cborHead major n` succeeds if and only if `n < 256 ^ 4`. -/
+/-- `cborHead major n` succeeds if and only if `n < 256 ^ 8`. -/
 @[simp, scoped grind =] theorem cborHead_isSome_iff {major : Fin 8} {n : ℕ} :
-    (cborHead major n).isSome ↔ n < 256 ^ 4 := by
+    (cborHead major n).isSome ↔ n < 256 ^ 8 := by
   unfold cborHead
-  split_ifs with h1 h2 h3 h4
+  split_ifs with h1 h2 h3 h4 h5
   · simp only [Option.isSome_some, true_iff]
     omega
   · rw [Option.isSome_map, i2osp_isSome_iff]
@@ -136,47 +139,50 @@ to `cborBstr bs`. -/
   · rw [Option.isSome_map, i2osp_isSome_iff]
     omega
   · rw [Option.isSome_map, i2osp_isSome_iff]
+    omega
+  · rw [Option.isSome_map, i2osp_isSome_iff]
   · simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
-    exact h4
+    exact h5
 
-/-- `cborUInt n` succeeds if and only if `n < 256 ^ 4`. -/
+/-- `cborUInt n` succeeds if and only if `n < 256 ^ 8`. -/
 @[simp, scoped grind =] theorem cborUInt_isSome_iff {n : ℕ} :
-    (cborUInt n).isSome ↔ n < 256 ^ 4 :=
+    (cborUInt n).isSome ↔ n < 256 ^ 8 :=
   cborHead_isSome_iff
 
-/-- `cborBstr bs` succeeds if and only if `bs.length < 256 ^ 4`. -/
+/-- `cborBstr bs` succeeds if and only if `bs.length < 256 ^ 8`. -/
 @[simp, scoped grind =] theorem cborBstr_isSome_iff {bs : List Byte} :
-    (cborBstr bs).isSome ↔ bs.length < 256 ^ 4 := by
+    (cborBstr bs).isSome ↔ bs.length < 256 ^ 8 := by
   simp only [cborBstr, Option.isSome_map, cborHead_isSome_iff]
 
-/-- `cborTstrBytes bs` succeeds if and only if `bs.length < 256 ^ 4`. -/
+/-- `cborTstrBytes bs` succeeds if and only if `bs.length < 256 ^ 8`. -/
 @[simp, scoped grind =] theorem cborTstrBytes_isSome_iff {bs : List Byte} :
-    (cborTstrBytes bs).isSome ↔ bs.length < 256 ^ 4 := by
+    (cborTstrBytes bs).isSome ↔ bs.length < 256 ^ 8 := by
   simp only [cborTstrBytes, Option.isSome_map, cborHead_isSome_iff]
 
-/-- `cborArray items` succeeds if and only if `items.length < 256 ^ 4`. -/
+/-- `cborArray items` succeeds if and only if `items.length < 256 ^ 8`. -/
 @[simp, scoped grind =] theorem cborArray_isSome_iff {items : List (List Byte)} :
-    (cborArray items).isSome ↔ items.length < 256 ^ 4 := by
+    (cborArray items).isSome ↔ items.length < 256 ^ 8 := by
   simp only [cborArray, Option.isSome_map, cborHead_isSome_iff]
 
-private theorem cborHead_cases {major : Fin 8} {n : ℕ} {bs : List Byte}
+private theorem cborHead_spec {major : Fin 8} {n : ℕ} {bs : List Byte}
     (h : cborHead major n = some bs) :
-    (∃ h1 : n < 24, bs = [⟨major.val * 32 + n, by omega⟩]) ∨
-    (∃ tail, 24 ≤ n ∧ n < 256 ∧ i2osp 1 n = some tail ∧
-      bs = ⟨major.val * 32 + 24, by omega⟩ :: tail) ∨
-    (∃ tail, 256 ≤ n ∧ n < 65536 ∧ i2osp 2 n = some tail ∧
-      bs = ⟨major.val * 32 + 25, by omega⟩ :: tail) ∨
-    (∃ tail, 65536 ≤ n ∧ n < 256 ^ 4 ∧ i2osp 4 n = some tail ∧
-      bs = ⟨major.val * 32 + 26, by omega⟩ :: tail) := by
+    ∃ (ai : ℕ) (tail : List Byte) (_ : ai < 28), bs = ⟨major.val * 32 + ai, by omega⟩ :: tail ∧
+      ((ai < 24 ∧ n = ai ∧ tail = []) ∨
+       (ai = 24 ∧ i2osp 1 n = some tail) ∨
+       (ai = 25 ∧ i2osp 2 n = some tail) ∨
+       (ai = 26 ∧ i2osp 4 n = some tail) ∨
+       (ai = 27 ∧ i2osp 8 n = some tail)) := by
   unfold cborHead at h
-  split_ifs at h with h1 h2 h3 h4
-  · exact Or.inl ⟨h1, (Option.some.inj h).symm⟩
+  split_ifs at h with h1 h2 h3 h4 h5
+  · exact ⟨n, [], by omega, (Option.some.inj h).symm, Or.inl ⟨h1, rfl, rfl⟩⟩
   · obtain ⟨tail, htail, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact Or.inr (Or.inl ⟨tail, by omega, h2, htail, rfl⟩)
+    exact ⟨24, tail, by omega, rfl, Or.inr (Or.inl ⟨rfl, htail⟩)⟩
   · obtain ⟨tail, htail, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact Or.inr (Or.inr (Or.inl ⟨tail, by omega, h3, htail, rfl⟩))
+    exact ⟨25, tail, by omega, rfl, Or.inr (Or.inr (Or.inl ⟨rfl, htail⟩))⟩
   · obtain ⟨tail, htail, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact Or.inr (Or.inr (Or.inr ⟨tail, by omega, h4, htail, rfl⟩))
+    exact ⟨26, tail, by omega, rfl, Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, htail⟩)))⟩
+  · obtain ⟨tail, htail, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨27, tail, by omega, rfl, Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, htail⟩)))⟩
 
 private theorem cborLead_inj {m₁ m₂ : Fin 8} {a₁ a₂ : ℕ} (ha₁ : a₁ < 32) (ha₂ : a₂ < 32)
     (h : (⟨m₁.val * 32 + a₁, by omega⟩ : Byte) = ⟨m₂.val * 32 + a₂, by omega⟩) :
@@ -189,31 +195,16 @@ argument value, and trailing suffix. -/
 theorem cborHead_append_inj {m₁ m₂ : Fin 8} {n₁ n₂ : ℕ} {b₁ b₂ r₁ r₂ : List Byte}
     (h₁ : cborHead m₁ n₁ = some b₁) (h₂ : cborHead m₂ n₂ = some b₂)
     (heq : b₁ ++ r₁ = b₂ ++ r₂) : m₁ = m₂ ∧ n₁ = n₂ ∧ r₁ = r₂ := by
-  rcases cborHead_cases h₁ with ⟨hn₁, rfl⟩ | ⟨t₁, _, _, ht₁, rfl⟩ |
-    ⟨t₁, _, _, ht₁, rfl⟩ | ⟨t₁, _, _, ht₁, rfl⟩ <;>
-  rcases cborHead_cases h₂ with ⟨hn₂, rfl⟩ | ⟨t₂, _, _, ht₂, rfl⟩ |
-    ⟨t₂, _, _, ht₂, rfl⟩ | ⟨t₂, _, _, ht₂, rfl⟩
+  obtain ⟨ai₁, t₁, hai₁, rfl, hs₁⟩ := cborHead_spec h₁
+  obtain ⟨ai₂, t₂, hai₂, rfl, hs₂⟩ := cborHead_spec h₂
+  simp only [List.cons_append, List.cons.injEq] at heq
+  obtain ⟨hm, rfl⟩ := cborLead_inj (by omega) (by omega) heq.1
+  rcases hs₁ with ⟨h1, rfl, rfl⟩ | ⟨rfl, ht₁⟩ | ⟨rfl, ht₁⟩ | ⟨rfl, ht₁⟩ | ⟨rfl, ht₁⟩ <;>
+  rcases hs₂ with ⟨h2, rfl, rfl⟩ | ⟨h2, ht₂⟩ | ⟨h2, ht₂⟩ | ⟨h2, ht₂⟩ | ⟨h2, ht₂⟩
+  · exact ⟨hm, rfl, heq.2⟩
+  all_goals try omega
   all_goals
-    simp only [List.cons_append, List.nil_append, List.cons.injEq] at heq
-    obtain ⟨hm, hai⟩ := cborLead_inj (by omega) (by omega) heq.1
-  · exact ⟨hm, hai, heq.2⟩
-  · omega
-  · omega
-  · omega
-  · omega
-  · obtain ⟨hn, hr⟩ := i2osp_append_inj ht₁ ht₂ heq.2
-    exact ⟨hm, hn, hr⟩
-  · omega
-  · omega
-  · omega
-  · omega
-  · obtain ⟨hn, hr⟩ := i2osp_append_inj ht₁ ht₂ heq.2
-    exact ⟨hm, hn, hr⟩
-  · omega
-  · omega
-  · omega
-  · omega
-  · obtain ⟨hn, hr⟩ := i2osp_append_inj ht₁ ht₂ heq.2
+    obtain ⟨hn, hr⟩ := i2osp_append_inj ht₁ ht₂ heq.2
     exact ⟨hm, hn, hr⟩
 
 /-- Prefix-free injectivity of `cborUInt`. -/

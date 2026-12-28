@@ -546,7 +546,16 @@ theorem domain_reduction_foolsPhase {m p r : ℕ} [NeZero m] [NeZero p] [NeZero 
       omega
     have hFG : ∀ k, 1 ≤ k →
         levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ ((2 : ℝ) ^ (2 * m ^ 2 * d)) ^ k :=
-      fun k _ => levelOneNorm_modLowDegree_le hm hr (hp ▸ hrp) hP k
+      fun k _ => by
+        have hrm : (r : ℝ) ≤ m := by exact_mod_cast hrp.trans (hp ▸ Nat.minFac_le (by omega))
+        have hr1 : (1 : ℝ) ≤ r := by exact_mod_cast (by omega : 1 ≤ r)
+        have hratio : ((r : ℝ) - 1) / (m : ℝ) ≤ 1 :=
+          (div_le_one (by exact_mod_cast (by omega : 0 < m))).2 (by linarith)
+        refine (levelOneNorm_modLowDegree_le hP k).trans
+          (pow_le_pow_left₀ (mul_nonneg (div_nonneg (by linarith) (by positivity)) (by positivity))
+            ?_ k)
+        exact (mul_le_of_le_one_left (by positivity) hratio).trans
+          (pow_le_pow_right₀ (by norm_num) (Nat.mul_le_mul_right d (by omega)))
     have hnoise := smallBias_add_truncNoise_foolsPhase (p := p) (r := r) hrp (by positivity) hD hFG
     have hhyb := hybrid_truncMod_le (m := m) (p := p) (r := r) hp (by positivity) hX t D P hP
     have ht_le : (t : ℝ) * (1 / 2 : ℝ) ^ (K + 1 + Nat.clog 2 (t + 1)) ≤ (1 / 2 : ℝ) ^ (K + 1) := by

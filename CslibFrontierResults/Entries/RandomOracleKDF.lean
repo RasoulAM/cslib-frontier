@@ -33,6 +33,13 @@ register_result "random-oracle-kdf-theorem-8-10" where
     Cslib.Crypto.KeyDerivation.isPPT_lazyROToListGuess,
     Cslib.Crypto.KeyDerivation.isPPT_lazyROToGuess
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 8.10.1 Attack Game 8.3 p. 326 and Section 8.10.2 Theorem \
+    8.10 pp. 331-332): verified Theorem 8.10 and Attack Game 8.3 with certified uniform \
+    strict-PPT lazy-oracle wrappers and explicit fair-coin sampling bounds."
   scope := "Over general encoded finite nonempty secret families S n and digest/key families T n, \
     with side information info n : S n → X n and arbitrary source laws sample n : PMF (S n). \
     Function-oracle distinguishers D : WordRODistinguisher X are uniform strict oracle-PPT \

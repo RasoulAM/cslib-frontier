@@ -28,6 +28,13 @@ register_result "finite-domain-inv-pol" where
       locator := "arXiv v3 HTML, Section 21.2" }
   ]
   theorems := [Cslib.Complexity.FinCSP.exists_ppDefEq_of_polymorphisms]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Chen2006CSP \
+    arXiv:cs/0611018v1 (SHA-256 a24460dd) and Bodirsky2026 arXiv:2602.14243v3 HTML (SHA-256 \
+    1f8f6c05): verified Chen2006CSP Def. 3.7 (p. 8), Thm. 3.13 and Ex. 3.14 (pp. 9-10), and \
+    Bodirsky2026 Sec. 21.2 Thm. 22.5. exists_ppDefEq_of_polymorphisms matches the converse \
+    inclusion for nonempty relations without falsity constant."
   scope := "Converse direction Inv(Pol(Γ)) ⊆ ⟨Γ⟩_pp for any finite domain D and any (possibly \
     infinite) constraint language (arity, sem), including nullary and empty language relations \
     and target arity n = 0. Assumes R.Nonempty because PPDefEq models finite conjunctions of \
@@ -50,6 +57,13 @@ register_result "finite-domain-csp-polymorphism-reduction" where
     Cslib.Complexity.FinCSP.polyTimeReducible_of_polymorphisms,
     Cslib.Complexity.FinCSP.polyTimeReducible_of_polymorphisms_all_arities
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Chen2006CSP \
+    arXiv:cs/0611018v1 (SHA-256 a24460dd) and Bodirsky2026 arXiv:2602.14243v3 HTML (SHA-256 \
+    1f8f6c05): verified Chen2006CSP Prop. 3.9 (p. 8) and Thm. 3.15 (p. 11) and Bodirsky2026 Sec. \
+    15.3 Lemma 17.2 and Sec. 21.2 Cor. 22.6. All three reduction theorems match with documented \
+    native polytime and nonempty-alphabet conventions."
   scope := "Fixed finite source alphabet Src, finite domain D (empty D handled directly since \
     ExactCSPSAT is empty), and nonempty target alphabet Rel (supplying the malformed-arity reject \
     instance CSP.malformedReject for exact-arity rejection; when Rel is empty and D is nonempty, \
@@ -73,6 +87,13 @@ register_result "finite-domain-csp-core-constants" where
     Cslib.Complexity.FinCSP.exists_ppDefEq_automorphismOrbit,
     Cslib.Complexity.FinCSP.polyTimeReducible_core_with_constants
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bodirsky2026 \
+    arXiv:2602.14243v3 HTML (SHA-256 1f8f6c05): verified Section 17.1 Lemma 17.3, Proposition \
+    17.4, and Corollary 17.5. exists_ppDefEq_automorphismOrbit and \
+    polyTimeReducible_core_with_constants match Proposition 17.4 and the nontrivial direction of \
+    Corollary 17.5."
   scope := "Automorphism-orbit pp-definability for arbitrary tuples of a finite core \
     (exists_ppDefEq_automorphismOrbit, Proposition 17.4) and the non-trivial reduction direction \
     CSP(Γ, ({d})_{d ∈ D}) ≤_p CSP(Γ) (polyTimeReducible_core_with_constants, Corollary 17.5) for \
@@ -95,6 +116,13 @@ register_result "finite-domain-csp-core-retraction" where
       locator := "arXiv v3 HTML, Section 2.4 (Proposition 2.7) and Section 17.1" }
   ]
   theorems := [Cslib.Complexity.FinCSP.exists_core_retraction]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BartoKrokhinWillard2017 DFU Vol. 7 PDF (SHA-256 948670b5) and Bodirsky2026 arXiv:2602.14243v3 \
+    HTML (SHA-256 1f8f6c05): verified BKW2017 Sec. 3.2 Thm. 16 and core paragraph (p. 9, PDF p. \
+    21) and Bodirsky2026 Sec. 2.4 Prop. 2.7 / Sec. 17.1. exists_core_retraction faithfully \
+    formalizes idempotent core retraction preserving ExactCSPSAT."
   scope := "Finite domain D (including empty D) and arbitrary relation alphabet Rel. Exhibits an \
     idempotent unary polymorphism r : D → D whose range is a core under restrictSem and whose \
     ExactCSPSAT set equals ExactCSPSAT D arity sem."
@@ -112,6 +140,13 @@ register_result "finite-domain-csp-pp-interp-reduction" where
       locator := "arXiv v3 HTML, Section 17.2" }
   ]
   theorems := [Cslib.Complexity.FinCSP.polyTimeReducible_of_ppInterp]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BartoKrokhinWillard2017 (SHA-256 948670b5) and Bodirsky2026 arXiv:2602.14243v3 HTML (SHA-256 \
+    1f8f6c05): verified BKW2017 Sec. 3.1 Def. 14 and Thm. 15 (p. 8) and Bodirsky2026 Sec. 17.2 \
+    Def. 17.6 and Thm. 19.1. polyTimeReducible_of_ppInterp matches with documented native polytime \
+    and exact-arity conventions."
   scope := "Fixed finite source alphabet Src, nonempty target alphabet Rel (supplying the \
     exact-arity reject target), arbitrary domains D and E, positive interpretation dimension \
     0 < dim, and equality-allowing PPDefEq witnesses without a primitive falsity constant ⊥. \
@@ -137,6 +172,13 @@ register_result "finite-domain-csp-hom-sub-pow-pp-interp" where
       locator := "arXiv v1, pp. 9–10" }
   ]
   theorems := [Cslib.Complexity.FinCSP.exists_ppInterp_of_hom_sub_pow]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bodirsky2026 \
+    arXiv:2602.14243v3 HTML (SHA-256 1f8f6c05) and Chen2006CSP arXiv:cs/0611018v1 (SHA-256 \
+    a24460dd): verified Bodirsky Sec. 38.2 Thm. 38.10 (if direction), Sec. 17.2 Def. 17.6, Sec. \
+    21.2 Thm. 22.5, and Chen2006CSP Thm. 3.13 (pp. 9-10). exists_ppInterp_of_hom_sub_pow matches \
+    faithfully."
   scope := "If direction of Bodirsky2026 Theorem 38.10 (subpowers and quotients → \
     pp-interpretations), using Chen2006CSP Theorem 3.13 as the Inv–Pol ingredient (cf. \
     BartoKrokhinWillard2017 Section 4.2, Theorem 32, p. 14). Assumes finite host domain D, \
@@ -164,6 +206,13 @@ register_result "finite-domain-csp-np-complete-proj-quotient" where
       locator := "arXiv v1, p. 18" }
   ]
   theorems := [Cslib.Complexity.FinCSP.npComplete_of_proj_quotient_on_core]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BartoKrokhinWillard2017 (SHA-256 948670b5), Bodirsky2026 arXiv:2602.14243v3 HTML (SHA-256 \
+    1f8f6c05), and Chen2006CSP arXiv:cs/0611018v1 (SHA-256 a24460dd): verified all cited theorems \
+    and sections (including Bodirsky Sec. 17.2 enclosing Thm. 19.1). \
+    npComplete_of_proj_quotient_on_core matches its stated projection-quotient hardness scope."
   scope := "Fixed finite constraint language over a finite domain D and finite relation alphabet \
     Rel (nonemptiness of Rel and positivity of dim are derived from IsCore and surjectivity onto \
     Bool). Reduces from SelfDualThreeSAT.npComplete (specializing the reference-bit \

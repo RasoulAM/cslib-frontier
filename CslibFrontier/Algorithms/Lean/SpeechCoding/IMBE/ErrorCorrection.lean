@@ -6,6 +6,7 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
+public import CslibFrontier.Algorithms.Lean.SpeechCoding.Interleaving
 public import CslibFrontier.Foundations.Data.Code.BinaryCyclic
 public import CslibFrontier.Foundations.Data.Code.XorLinearDecoding
 
@@ -99,6 +100,11 @@ theorem seven_le_weight_golayEncode {u : BitVec 12} (hu : u ≠ 0) :
       (fun a b => by simp only [golayEncode_xor, extendParity_xor])
       (by decide +kernel) (by decide +kernel) u
   exact le_weight_of_le_weight_extendParity _ (le_weight_extendParity_of_four_dvd _ h5 h4)
+
+/-- The decoder corrects at most three errors in a word of the [23,12] Golay code: the code is
+perfect. -/
+theorem nearestErrors_golayEncode_le (w : BitVec 23) : nearestErrors golayEncode w ≤ 3 :=
+  nearestErrors_le_of_card golayEncode_xor (fun _ => seven_le_weight_golayEncode) (by decide) w
 
 /-- The four check bits of the [15,11] Hamming code: the sum of the rows of the right part of the
 generator matrix `g_H`. -/
@@ -284,9 +290,9 @@ def toList (l : List (ℕ × ℕ)) (c : FrameVectors g h) : List Bool := l.map f
 
 /-- The vectors from their bits in the order `l`. A missing bit is read as zero. -/
 def ofList (l : List (ℕ × ℕ)) (r : List Bool) : FrameVectors g h where
-  golay j := equivBitVec fun n => r.getD (l.idxOf (j.val, n.val)) false
-  hamming j := equivBitVec fun n => r.getD (l.idxOf (j.val + 4, n.val)) false
-  rest := equivBitVec fun n => r.getD (l.idxOf (7, n.val)) false
+  golay j := readVector l r j g
+  hamming j := readVector l r (j + 4) h
+  rest := readVector l r 7 7
 
 /-- The list has bit `n` of the vector `j` at the place of `(j, n)`. -/
 theorem getD_toList (hm : (j, n) ∈ l) : (c.toList l).getD (l.idxOf (j, n)) false = c.bit j n :=
@@ -296,11 +302,11 @@ theorem getD_toList (hm : (j, n) ∈ l) : (c.toList l).getD (l.idxOf (j, n)) fal
 theorem bit_ofList (hm : (j, n) ∈ bitList g h) :
     (ofList l r : FrameVectors g h).bit j n = r.getD (l.idxOf (j, n)) false := by
   rcases mem_bitList.1 hm with ⟨hj, hn⟩ | ⟨hj, hj', hn⟩ | ⟨rfl, hn⟩
-  · simp [bit, ofList, hj, hn]
+  · simp [bit, ofList, hj, getLsbD_readVector hn]
   · have h4 : ¬j < 4 := by omega
     have h3 : j - 4 < 3 := by omega
-    simp [bit, ofList, h4, h3, hn, Nat.sub_add_cancel hj]
-  · simp [bit, ofList, hn]
+    simp [bit, ofList, h4, h3, getLsbD_readVector hn, Nat.sub_add_cancel hj]
+  · simp [bit, ofList, getLsbD_readVector hn]
 
 /-- Eight vectors are equal if they have the same bits. -/
 private theorem ext_bit (hb : ∀ j n, (j, n) ∈ bitList g h → c.bit j n = d.bit j n) : c = d := by
@@ -367,28 +373,16 @@ theorem decodeVectors_deinterleave_interleave (u : Payload) :
   · simp only [decodeVectors, encodeVectors]
 
 /-- If all the wrong bits of the received frame are in three consecutive symbols, each vector has at
-most one error. The words `v` and `w` are the vector `j`, received and sent. -/
-private theorem weight_le_one_of_burst {r : List Bool} {c : CodeVectors} {s j n : ℕ}
-    (hr : ∀ p < 144, r.getD p false ≠ (interleave c).getD p false → s ≤ p / 2 ∧ p / 2 < s + 3)
-    (hj : ∀ i < n, (j, i) ∈ channelOrder) {v w : BitVec n}
-    (hv : ∀ i, v.getLsbD i = (deinterleave r).bit j i) (hw : ∀ i, w.getLsbD i = c.bit j i) :
-    weight (equivBitVec.symm (v ^^^ w)) ≤ 1 := by
-  rw [weight_eq_hammingNorm, hammingNorm, Finset.card_le_one]
-  have hb (i : Fin n) (h : equivBitVec.symm (v ^^^ w) i ≠ 0) :=
-    hr (channelOrder.idxOf (j, i.val))
-      (length_channelOrder ▸ List.idxOf_lt_length_of_mem (hj i i.isLt)) (by
-        rw [interleave, FrameVectors.getD_toList (hj i i.isLt),
-          ← FrameVectors.bit_ofList (perm_channelOrder.mem_iff.1 (hj i i.isLt)), ← deinterleave,
-          ← hv, ← hw]
-        intro he
-        have he : v[i.val] = w[i.val] := by simpa using he
-        exact h (.trans (b := v[i.val] ^^ w[i.val]) (by simp) (by rw [he, Bool.xor_self]; rfl)))
-  intro a ha b hb'
-  by_contra hne
-  have h₁ := hb a (Finset.mem_filter.1 ha).2
-  have h₂ := hb b (Finset.mem_filter.1 hb').2
-  have := three_le_symbol_dist (hj a a.isLt) (hj b b.isLt) (Fin.val_ne_of_ne hne)
-  omega
+most one error. -/
+private theorem weight_readVector_xor_le_one {r r' : List Bool} {s j n : ℕ}
+    (hr : ∀ p < 144, r.getD p false ≠ r'.getD p false → s ≤ p / 2 ∧ p / 2 < s + 3)
+    (hj : ∀ i < n, (j, i) ∈ channelOrder) :
+    weight (equivBitVec.symm (readVector channelOrder r j n ^^^ readVector channelOrder r' j n)) ≤
+      1 :=
+  weight_le_one_of_burst (s := s) (p := fun i => channelOrder.idxOf (j, i.val) / 2)
+    (fun i h => hr _ (length_channelOrder ▸ List.idxOf_lt_length_of_mem (hj i i.isLt))
+      (getD_ne_getD_of_readVector_xor h))
+    fun a b hne => three_le_symbol_dist (hj a a.isLt) (hj b b.isLt) (Fin.val_ne_of_ne hne)
 
 /-- **A burst of three symbols changes at most one bit of each protected vector.** If all the wrong
 bits among the 144 places of the received frame are in three consecutive symbols, from the symbol
@@ -396,12 +390,14 @@ bits among the 144 places of the received frame are in three consecutive symbols
 theorem weight_xor_le_one_of_burst (c : CodeVectors) (r : List Bool) (s : ℕ)
     (hr : ∀ p < 144, r.getD p false ≠ (interleave c).getD p false → s ≤ p / 2 ∧ p / 2 < s + 3) :
     (∀ j, weight (equivBitVec.symm ((deinterleave r).golay j ^^^ c.golay j)) ≤ 1) ∧
-      ∀ j, weight (equivBitVec.symm ((deinterleave r).hamming j ^^^ c.hamming j)) ≤ 1 :=
-  ⟨fun j => weight_le_one_of_burst hr (fun i hi => mem_channelOrder.2 (.inl ⟨j.isLt, hi⟩))
-      (fun i => by simp [FrameVectors.bit]) (fun i => by simp [FrameVectors.bit]),
-    fun j => weight_le_one_of_burst (j := j + 4) hr
-      (fun i hi => mem_channelOrder.2 (.inr (.inl ⟨by omega, by omega, hi⟩)))
-      (fun i => by simp [FrameVectors.bit]) (fun i => by simp [FrameVectors.bit])⟩
+      ∀ j, weight (equivBitVec.symm ((deinterleave r).hamming j ^^^ c.hamming j)) ≤ 1 := by
+  have hc := deinterleave_interleave c
+  refine ⟨fun j => ?_, fun j => ?_⟩
+  · rw [← congrFun (congrArg FrameVectors.golay hc) j]
+    exact weight_readVector_xor_le_one hr fun i hi => mem_channelOrder.2 (.inl ⟨j.isLt, hi⟩)
+  · rw [← congrFun (congrArg FrameVectors.hamming hc) j]
+    exact weight_readVector_xor_le_one hr fun i hi =>
+      mem_channelOrder.2 (.inr (.inl ⟨by omega, by omega, hi⟩))
 
 /-- **The decoder corrects a burst of three symbols.** If all the wrong bits among the 144 places of
 the received frame are in three consecutive symbols, from the symbol `s`, the decoder finds the

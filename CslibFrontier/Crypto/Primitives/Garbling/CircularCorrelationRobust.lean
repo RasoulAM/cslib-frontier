@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Primitives.Garbling.OneHot
 public import CslibFrontier.Crypto.Primitives.PRF.Finite
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedBy
 public import CslibFrontier.Probability.PMF.Uniform
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Circular correlation robustness
@@ -119,10 +120,9 @@ private theorem runWith_memoize_map_fst_eq_eval_run_aux {D R α : Type} [Decidab
       ProbComp.eval (A.run O) := by
   induction A using ProbOracleComp.induction generalizing cache with
   | pure a =>
-    rw [ProbOracleComp.runWith_pure, PMF.pure_map, ProbOracleComp.run_pure, ProbComp.eval_pure]
+    simp only [ProbOracleComp.runWith_pure, rhl_inline]
   | sample_bind n cont ih =>
-    rw [ProbOracleComp.runWith_sample_bind, PMF.map_bind, ProbOracleComp.run_bind,
-      ProbOracleComp.run_sample, ProbComp.eval_bind]
+    simp only [ProbOracleComp.runWith_sample_bind, rhl_inline]
     refine congrArg _ (funext fun i => ih i cache fun d => ?_)
     have hd := h d
     rw [ProbOracleComp.sample_unifFin] at hd
@@ -132,9 +132,7 @@ private theorem runWith_memoize_map_fst_eq_eval_run_aux {D R α : Type} [Decidab
     have hnone : cache.lookup q = none := by
       cases hlook : cache.lookup q <;> simp_all
     simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      memoize_of_none _ _ _ hnone, Probability.PMF.monad_bind_eq_bind,
-      Probability.PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, PMF.map_bind,
-      ProbOracleComp.run_bind, ProbOracleComp.run_query, ProbComp.eval_bind]
+      memoize_of_none _ _ _ hnone, rhl_inline]
     refine congrArg _ (funext fun v => ih v ((q, v) :: cache) ((hcont v).mono fun d => ?_))
     by_cases hdq : d = q
     · subst hdq
@@ -288,17 +286,11 @@ theorem advantage_keyOnly [Fintype Key] [Nonempty Key] [Fintype L] [DecidableEq 
   have hreal : ProbComp.eval (PRF.realExperiment (keyed H (fun r => (δ r, true)) δ')
       (ProbOracleComp.simulate keyOnlyHandler A)) =
       ProbComp.eval (PRF.realExperiment (keyed (fun x t => H (x, false) t) δ δ') A) := by
-    simp only [PRF.realExperiment, ProbOracleComp.run_simulate, ProbComp.eval_bind,
-      ProbComp.eval_uniform, keyOnlyHandler, ProbOracleComp.run_query, keyed, oracle_keyOnly]
+    simp only [PRF.realExperiment, keyOnlyHandler, keyed, oracle_keyOnly, rhl_inline]
   have hideal : ProbComp.eval (PRF.idealExperiment (ProbOracleComp.simulate keyOnlyHandler A)) =
       ProbComp.eval (PRF.idealExperiment A) := by
-    simp only [PRF.idealExperiment, ProbOracleComp.run_simulate, ProbComp.eval_bind,
-      ProbComp.eval_uniform]
-    rw [show (fun f : Query (L × Bool) T → M =>
-        ProbComp.eval (A.run fun q => (keyOnlyHandler q).run fun q' => pure (f q'))) =
-        (fun g : Query L T → M => ProbComp.eval (A.run fun q => pure (g q))) ∘
-          fun f q => f (keyOnlyEmbed L T q) from rfl,
-      ← PMF.bind_map, Probability.PMF.uniformOfFintype_pi_map_comp_embedding]
+    simp only [PRF.idealExperiment, keyOnlyHandler, ProbComp.eval_uniform,
+      ← Probability.PMF.uniformOfFintype_pi_map_comp_embedding (keyOnlyEmbed L T), rhl_inline]
   simp only [advantage, PRF.advantage, hreal, hideal]
 
 /-! ### The arithmetic variant -/

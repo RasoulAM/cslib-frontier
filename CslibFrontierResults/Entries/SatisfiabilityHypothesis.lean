@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
 import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
@@ -31,6 +32,13 @@ register_result "sh-fixed-width-size" where
       locator := "arXiv:2611.02650v2, §2.1, p. 5" }
   ]
   theorems := [Cslib.Complexity.SH_iff_KSAT]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §2.1, Lemma 2.1 (decision case), p. 5: equivalence, width \
+    bound k ≥ 3, size measures, and native encoding conventions match. Pinned source: \
+    arXiv:2611.02650v2 (16 Nov 2026; https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 \
+    279f40ba4af59dce)."
   scope := "On CNF ℕ with native binary labels (encCNF), unrestricted SAT has exponent measure \
     (occurring variables + clauses + literal occurrences), with polynomial overhead in encoded \
     input length. For each fixed k ≥ 3, SH is equivalent to the lack of a deterministic \
@@ -46,6 +54,12 @@ register_result "sharp-sh-fixed-width-size" where
       locator := "arXiv:2611.02650v2, §2.1, p. 5" }
   ]
   theorems := [Cslib.Complexity.SharpSH_iff_SharpKSAT]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §2.1, Lemma 2.1 (counting case), p. 5 (proof pp. 5-6): #SH \
+    <-> #kSAT size formulation equivalence matches. Pinned source: arXiv:2611.02650v2 (16 Nov \
+    2026; https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 279f40ba4af59dce)."
   scope := "With native binary CNF inputs (encCNF) and binary outputs (encNat), exact counts \
     range over occurring variables. The unrestricted exponent measures occurring variables, \
     clauses, and literal occurrences. For each fixed k ≥ 3, the equivalent fixed-width \
@@ -62,6 +76,13 @@ register_result "sh-iff-weak-eth" where
       locator := "arXiv:2611.02650v2, §2.3, p. 7" }
   ]
   theorems := [Cslib.Complexity.SH_iff_WeakETH]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §2.3, Theorem 2.4 (decision case), p. 7: SH <-> WeakETH \
+    equivalence and native binary-CNF/occurring-variable conventions match. Pinned source: \
+    arXiv:2611.02650v2 (16 Nov 2026; https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 \
+    279f40ba4af59dce)."
   scope := "On native binary CNF inputs (encCNF), SH for unrestricted SAT is equivalent to \
     ruling out any fixed power saving in the exponent measured in occurring variables \
     for deterministic multitape 3SAT solvers. Both bounds allow polynomial overhead in \
@@ -76,6 +97,12 @@ register_result "sh-iff-weak-k-eth" where
       locator := "arXiv:2611.02650v2, §2.3, p. 7" }
   ]
   theorems := [Cslib.Complexity.SH_iff_WeakKETH]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §2.3, Corollary 2.5, p. 7: fixed-width equivalence SH <-> \
+    WeakKETH k (with WeakETH = WeakKETH 3) for k ≥ 3 matches. Pinned source: arXiv:2611.02650v2 \
+    (16 Nov 2026; https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 279f40ba4af59dce)."
   scope := "For fixed k ≥ 3, SH and Weak ETH are each equivalent to ruling out any fixed \
     power saving in the exponent measured in occurring variables for deterministic \
     multitape k-SAT solvers. Inputs use the native binary CNF encoding (encCNF), with \
@@ -90,6 +117,12 @@ register_result "sharp-sh-iff-weak-sharp-eth" where
       locator := "arXiv:2611.02650v2, §2.3, p. 7" }
   ]
   theorems := [Cslib.Complexity.SharpSH_iff_WeakSharpETH]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §2.3, Theorem 2.4 (counting case), p. 7: #SH <-> Weak #ETH \
+    equivalence and native counting conventions match. Pinned source: arXiv:2611.02650v2 (16 Nov \
+    2026; https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 279f40ba4af59dce)."
   scope := "With native binary CNF input (encCNF) and binary counts (encNat), #SH measures \
     occurring variables, clauses, and literal occurrences of unrestricted formulas. Weak #ETH \
     measures occurring variables of width-at-most-three formulas. Both rule out fixed power \
@@ -105,6 +138,12 @@ register_result "sh-implies-sharp-sh" where
       locator := "arXiv:2611.02650v2, §2, p. 5" }
   ]
   theorems := [Cslib.Complexity.SH.sharpSH]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §2, p. 5: SH -> #SH implication, binary count encoding, and \
+    full CNF size measure match. Pinned source: arXiv:2611.02650v2 (16 Nov 2026; \
+    https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 279f40ba4af59dce)."
   scope := "For deterministic multitape machines on native binary CNF inputs (encCNF), \
     a positive binary model count (encNat) decides satisfiability. Both hypotheses measure \
     occurring variables plus clauses plus literal occurrences and allow polynomial overhead in \
@@ -137,6 +176,12 @@ register_result "sh-exponent-transfer" where
       locator := "arXiv:2611.02650v2, §3, p. 8" }
   ]
   theorems := [Cslib.Complexity.SH.not_decidableInPowerExpTime_of_reduction]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §3, Theorem 3.1, p. 8: statement, quantifiers, size blowup, \
+    and native multitape encoding conventions match. Pinned source: arXiv:2611.02650v2 (16 Nov \
+    2026; https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 279f40ba4af59dce)."
   scope := "Under SH, a deterministic multitape many-one reduction from ThreeSAT, with source \
     size s = occurring variables + clauses, time 2 ^ O((s + 1) ^ q) times a polynomial in the \
     source encoding length, and target parameter N = O((s + 1) ^ (b + η)) for every η > 0, \
@@ -153,6 +198,13 @@ register_result "rsh-fixed-width-size" where
       locator := "arXiv:2611.02650v2, §2.1, p. 5 and §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.rSH_iff_KSAT]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MITHardnessGroup2026SH (arXiv:2611.02650v2, Section 2.1 Lemma 2.1 p. 5 and Section 7 Theorem \
+    7.1(a) proof p. 11): verified rSH, KSAT, SolvesWithErrorInPowerExpTime, and rSH_iff_KSAT; all \
+    6 points match. Pinned source: MITHardnessGroup2026SH arXiv:2611.02650v2 (16 Nov 2026; \
+    https://arxiv.org/pdf/2611.02650v2, SHA-256 279f40ba4af59dce)."
   scope := "For each fixed k ≥ 3, rSH for unrestricted SAT is equivalent to ruling out any \
     fixed power saving for k-SAT measured in occurring variables plus clauses. The seeded \
     multitape solvers have two-sided error at most one third and a worst-case time bound over \
@@ -168,6 +220,13 @@ register_result "rsh-weak-rketh-equivalence" where
       locator := "arXiv:2611.02650v2, §7, pp. 10–11" }
   ]
   theorems := [Cslib.Complexity.rSH_iff_WeakRKETH, Cslib.Complexity.rSH_iff_WeakRETH]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MITHardnessGroup2026SH (arXiv:2611.02650v2, Section 7, Theorem 7.1(a), pp. 10-11): verified \
+    rSH, WeakRKETH, WeakRETH, rSH_iff_WeakRKETH, and rSH_iff_WeakRETH; all 6 points match. Pinned \
+    source: MITHardnessGroup2026SH arXiv:2611.02650v2 (16 Nov 2026; \
+    https://arxiv.org/pdf/2611.02650v2, SHA-256 279f40ba4af59dce)."
   scope := "For each fixed k ≥ 3, randomized SH is equivalent to the absence of a fixed \
     power saving for bounded-error k-SAT in the number of occurring variables. Width three \
     gives Weak randomized ETH. The seeded multitape solvers have two-sided error at most \
@@ -185,6 +244,13 @@ register_result "rsharp-sh-fixed-width-size" where
       locator := "arXiv:2611.02650v2, §2.1, pp. 5–6 and §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.rSharpSH_iff_SharpKSAT]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MITHardnessGroup2026SH (arXiv:2611.02650v2, Section 2.1 Lemma 2.1 pp. 5-6 and Section 7 \
+    Theorem 7.1(a) proof p. 11): verified rSharpSH, SharpKSAT, ComputesWithErrorInPowerExpTime, \
+    and rSharpSH_iff_SharpKSAT; all 6 points match. Pinned source: MITHardnessGroup2026SH \
+    arXiv:2611.02650v2 (16 Nov 2026; https://arxiv.org/pdf/2611.02650v2, SHA-256 279f40ba4af59dce)."
   scope := "For each fixed k ≥ 3, randomized counting SH is equivalent to ruling out a fixed \
     power saving for exact #kSAT measured in occurring variables plus clauses. The unrestricted \
     measure also includes literal occurrences. The seeded multitape machines have worst-case \
@@ -201,6 +267,13 @@ register_result "rsharp-sh-iff-weak-rsharp-eth" where
       locator := "arXiv:2611.02650v2, §7, pp. 10–11" }
   ]
   theorems := [Cslib.Complexity.rSharpSH_iff_WeakRSharpETH]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MITHardnessGroup2026SH (arXiv:2611.02650v2, Section 7, Theorem 7.1(a), pp. 10-11): verified \
+    rSharpSH, WeakRSharpETH, SharpThreeSAT, and rSharpSH_iff_WeakRSharpETH; all 6 points match. \
+    Pinned source: MITHardnessGroup2026SH arXiv:2611.02650v2 (16 Nov 2026; \
+    https://arxiv.org/pdf/2611.02650v2, SHA-256 279f40ba4af59dce)."
   scope := "Randomized counting SH for unrestricted CNF is equivalent to ruling out a fixed \
     power saving in occurring variables for exact #3SAT. Both hypotheses use worst-case seeded \
     multitape time, exact binary outputs with error at most one third, and polynomial overhead \
@@ -216,6 +289,14 @@ register_result "rsh-exponent-transfer" where
       locator := "arXiv:2611.02650v2, §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.rSH.not_solvesWithErrorInPowerExpTime_of_reduction]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MITHardnessGroup2026SH (arXiv:2611.02650v2, Section 7, Theorem 7.1(b), p. 11, and Section 3, \
+    Theorem 3.1, p. 8): verified rSH, SolvesWithErrorInPowerExpTime, ComputableInPowerExpTime, and \
+    rSH.not_solvesWithErrorInPowerExpTime_of_reduction; all 6 points match. Pinned source: \
+    MITHardnessGroup2026SH arXiv:2611.02650v2 (16 Nov 2026; https://arxiv.org/pdf/2611.02650v2, \
+    SHA-256 279f40ba4af59dce)."
   scope := "Under rSH, a deterministic reduction from 3SAT with source size s = occurring \
     variables + clauses, time 2 ^ O((s + 1) ^ q) times a polynomial in source encoding length, \
     and target parameter N = O((s + 1) ^ (b + η)) for every η > 0 rules out worst-case seeded \
@@ -232,12 +313,36 @@ register_result "sh-iff-schaefer-cspsat" where
       locator := "arXiv:2611.02650v2, §4, p. 9" }
   ]
   theorems := [Cslib.Complexity.SH_iff_CSPSAT_numVars]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §4, Corollary 4.1, p. 9: equivalence, six-polymorphism \
+    Schaefer hardness hypothesis, variable-count measure, and native CSP encoding conventions \
+    match. Pinned source: arXiv:2611.02650v2 (16 Nov 2026; https://arxiv.org/pdf/2611.02650v2.pdf; \
+    SHA-256 279f40ba4af59dce)."
   scope := "For each fixed finite Boolean constraint language without a common Schaefer \
     polymorphism, SH is equivalent to the absence of a deterministic multitape solver with any \
     fixed power saving in the exponent measured in occurring variables. The native CSP encoding \
     uses binary variable labels and the time bound allows polynomial overhead in encoded input \
     length. The exact-arity language permits repeated variables and constraints and rejects \
     malformed scopes."
+
+register_result "rsh-iff-schaefer-cspsat" where
+  title := "Randomized SH and variable-count lower bounds for hard Boolean CSP"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 4.1 and Theorem 7.1 (background)",
+      locator := "arXiv:2611.02650v2, §4, p. 9 and §7, pp. 10–11" }
+  ]
+  theorems := [Cslib.Complexity.rSH_iff_CSPSAT_numVars]
+  scope := "For each fixed finite Boolean constraint language without a common Schaefer \
+    polymorphism, rSH is equivalent to ruling out bounded-error seeded multitape solvers with \
+    any fixed power saving in the exponent measured in occurring variables. The time bound \
+    holds on every seed and allows polynomial overhead in the binary encoding length. Each CSP \
+    reduction uses one solver call with error at most one third. The exact-arity language \
+    rejects malformed scopes."
 
 register_result "rsh-sat-three-occurrences" where
   title := "Randomized SH gives clause-count and variable-count bounds for 3SAT-3"
@@ -311,6 +416,13 @@ register_result "sh-max-three-sat-search-approximation" where
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.maxThreeSAT_approximation_power_lower_bounds]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §5, Corollary 5.1 (p. 9) and §7, Theorem 7.1(b) (p. 11): \
+    deterministic and randomized Max-3SAT search approximation lower bounds with explicit ρ = \
+    1/(3*2^77) match. Pinned source: arXiv:2611.02650v2 (16 Nov 2026; \
+    https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 279f40ba4af59dce)."
   scope := "For each fixed ratio 1 ≤ r < 1/(1 − ρ) with ρ = 1/(3 · 2^77), and each fixed \
     0 < p < 1, the bounds exclude a multitape algorithm returning an assignment with satisfied \
     clause count within factor r of optimum in time 2^O((m + 1)^p) times a polynomial in the \
@@ -321,6 +433,47 @@ register_result "sh-max-three-sat-search-approximation" where
     3CNF input allows clauses of width at most three and counts repetitions. Output bits use \
     first-occurrence assignment encoding."
 
+register_result "sh-gap-max-two-sat" where
+  title := "Gap Max-2SAT clause-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.1 (ten-clause gadget)",
+      locator := "p. 240" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapMaxTwoSAT_power_lower_bounds]
+  scope := "At width two and any larger allowed width, the promise separates formulas with \
+    value at least 7/10 from formulas with value at most 7/10 − 1/(30 · 2^77). It also allows \
+    lowering the completeness threshold or raising soundness while keeping a positive gap. \
+    Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
+    solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the binary encoding length \
+    for 0 < p < 1, where m counts clauses with multiplicity. The clock holds on every seed."
+
+register_result "sh-max-two-sat-search-approximation" where
+  title := "Max-2SAT search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.1 (ten-clause gadget)",
+      locator := "p. 240" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (Max-3SAT search background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.maxTwoSAT_approximation_power_lower_bounds]
+  scope := "For factors r < (7/10)/(7/10 − 1/(30 · 2^77)) and powers \
+    0 < p < 1, the bounds exclude an assignment-valued r-approximation running in time \
+    2^O((m + 1)^p) times a polynomial in binary input length, where m counts clauses with \
+    multiplicity. The inputs are CNF formulas of width at most two. Under SH the search has \
+    zero error, and under randomized SH it has error at most one third. The clock charges seed \
+    preparation and bounds the time on every seed. Output uses first-occurrence assignment bits. \
+    A unit clause rules out factors below one even without a time bound."
+
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"
   topic := "fine-grained complexity"
@@ -330,6 +483,12 @@ register_result "sharp-sh-three-occurrence-sharp-two-sat" where
       locator := "arXiv:2611.02650v2, §6, p. 10" }
   ]
   theorems := [Cslib.Complexity.SharpSH.not_computableInPowerExpTime_sharpTwoSAT_threeOccurrence]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.02650v2 (16 Nov 2026), §6, Corollary 6.1, p. 10: bounded-degree (≤3 occurrences per \
+    variable) #2SAT lower bound under #SH matches. Pinned source: arXiv:2611.02650v2 (16 Nov 2026; \
+    https://arxiv.org/pdf/2611.02650v2.pdf; SHA-256 279f40ba4af59dce)."
   scope := "Under #SH, for every fixed 0 < p < 1 a deterministic multitape machine cannot count \
     satisfying assignments in time 2 ^ O((n + m + 1) ^ p) times a polynomial in the encoded input \
     length, where n counts occurring variables and m counts clauses. The promise requires width \
@@ -348,6 +507,14 @@ register_result "rsharp-sh-three-occurrence-sharp-two-sat" where
   theorems := [
     Cslib.Complexity.rSharpSH.not_computesWithErrorInPowerExpTime_sharpTwoSAT_threeOccurrence
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MITHardnessGroup2026SH (arXiv:2611.02650v2, Section 7, Theorem 7.1(c), p. 11): verified \
+    rSharpSH, SharpTwoSAT, the width-<=2 / occurrence-<=3 subtype encoding, and \
+    rSharpSH.not_computesWithErrorInPowerExpTime_sharpTwoSAT_threeOccurrence; all 6 points match. \
+    Pinned source: MITHardnessGroup2026SH arXiv:2611.02650v2 (16 Nov 2026; \
+    https://arxiv.org/pdf/2611.02650v2, SHA-256 279f40ba4af59dce)."
   scope := "Under randomized counting SH, for every fixed 0 < p < 1 there is no seeded \
     multitape solver for exact #2SAT with worst-case time 2 ^ O((n + m + 1) ^ p) times a \
     polynomial in the encoded input length and error at most one third. Here n counts occurring \

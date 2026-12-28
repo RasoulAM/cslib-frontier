@@ -9,11 +9,11 @@ module
 
 public import CslibFrontier.Crypto.Protocols.MPC.SPDZCircuit
 public import CslibFrontier.Crypto.Game.Concrete
-import CslibFrontier.Crypto.Game.Eval
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Protocols.MPC.SPDZ.Concrete
 import CslibFrontier.Foundations.Data.Fin.NeZero
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.ENNRealToNNReal
+import CslibFrontier.Tactic.SuppCases
 
 /-!
 # Concrete Security and Attacks for Multi-Gate SPDZ Online Evaluation
@@ -303,40 +303,6 @@ with `target`. -/
     ((∑ i : Fin m, (v.corruptTriples g).aVal ⟨i, Finset.mem_univ i⟩) +
       (∑ j : Fin m, (v.mulMsgs g j).1) = target))
 
-private theorem eval_fullCoalitionMaskDistinguisher
-    [NeZero q] [NeZero m]
-    (C : Circuit (arithSignature (ZMod q)) inCount outCount)
-    (g : ProgramMulGate C.program) (target alpha : ZMod q)
-    (inputs : Fin inCount → AuthShare q m) :
-    spdzOnlineRealGame C (Finset.univ : Finset (Fin m)) alpha inputs
-        (fullCoalitionMaskDistinguisher C g target) 0 =
-      PMF.pure (decide
-        (C.program.trace (arithInterpretation (ZMod q)) (fun i => (inputs i).secret)
-          (mulLeftWire g) = target)) := by
-  have hsum_left : ∀ triples : ProgramMulGate C.program → AuthTriple q m,
-      ((∑ i : Fin m, (triples g).a.valShares i) +
-        ∑ j : Fin m, ((evalAuthCircuit C inputs triples).dShares g).valShares j) =
-        ((evalAuthCircuit C inputs triples).wireShares (mulLeftWire g)).secret := by
-    intro triples
-    have ha : (∑ i : Fin m, (triples g).a.valShares i) = (triples g).a.secret := rfl
-    have hd : (∑ j : Fin m, ((evalAuthCircuit C inputs triples).dShares g).valShares j) =
-        ((evalAuthCircuit C inputs triples).wireShares (mulLeftWire g)).secret -
-          (triples g).a.secret := by
-      change ((evalAuthCircuit C inputs triples).wireShares (mulLeftWire g) -
-        (triples g).a).secret = _
-      exact AuthShare.secret_sub _ _
-    rw [ha, hd, add_sub_cancel]
-  rw [spdzOnlineRealGame, eval_spdzOnlineReal, PMF.bind_map]
-  refine (Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun triples htriples => ?_).trans
-    (PMF.bind_const _ _)
-  have hvalid : ∀ g', (triples g').Valid alpha :=
-    mem_support_sampleCircuitTriples_valid C alpha htriples
-  have htrace := (evalAuthCircuit_secret C inputs triples
-    (fun g' => (hvalid g').secret_mul)).wireShares_secret (mulLeftWire g)
-  simp only [Function.comp_def, fullCoalitionMaskDistinguisher, AuthCircuitOnlineView.ofResult,
-    AuthTriple.restrict, Finset.restrict_def, ProbComp.eval_pure]
-  rw [hsum_left triples, htrace]
-
 /-- **Exact `= 1` full-coalition mask-leakage break**: when all parties are corrupted
 (`I = Finset.univ`), `fullCoalitionMaskDistinguisher` recovers the secret input to multiplication
 gate `g` directly from `spdzOnlineRealGame C Finset.univ` (even on distinct inputs yielding
@@ -370,12 +336,26 @@ theorem not_indistinguishableWithin_spdzOnline_fullCoalition
     rw [hs inputs₁, hs inputs₂]⟩
   let target := C.program.trace (arithInterpretation (ZMod q)) (fun i => (inputs₁ i).secret)
     (mulLeftWire g)
-  refine Game.IndistinguishableWithin.not_of_lt n res _ hD ?_
-  change ε n res < Game.advantage
-    (spdzOnlineRealGame C Finset.univ alpha inputs₁ (fullCoalitionMaskDistinguisher C g target) 0)
-    (spdzOnlineRealGame C Finset.univ alpha inputs₂ (fullCoalitionMaskDistinguisher C g target) 0)
-  simpa [eval_fullCoalitionMaskDistinguisher C g target alpha, target, hne.symm,
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm] using hε
+  have hsupp (inputs : Fin inCount → AuthShare q m) (b : Bool)
+      (hb : b ∈ (spdzOnlineRealGame C Finset.univ alpha inputs
+        (fullCoalitionMaskDistinguisher C g target) n).support) :
+      b = decide (C.program.trace (arithInterpretation (ZMod q)) (fun i => (inputs i).secret)
+        (mulLeftWire g) = target) := by
+    supp_cases hb [spdzOnlineRealGame, eval_spdzOnlineReal, fullCoalitionMaskDistinguisher,
+      AuthCircuitOnlineView.ofResult, AuthTriple.restrict, Finset.restrict_def]
+      with ⟨_, ⟨triples, htriples, rfl⟩, rfl⟩
+    have hd : (∑ j : Fin m, ((evalAuthCircuit C inputs triples).dShares g).valShares j) =
+        ((evalAuthCircuit C inputs triples).wireShares (mulLeftWire g)).secret -
+          (triples g).a.secret := AuthShare.secret_sub _ _
+    have htrace := (evalAuthCircuit_secret C inputs triples fun g' =>
+      (mem_support_sampleCircuitTriples_valid C alpha htriples g').secret_mul).wireShares_secret
+      (mulLeftWire g)
+    change decide ((triples g).a.secret + _ = target) = _
+    rw [hd, add_sub_cancel, htrace]
+  refine Game.IndistinguishableWithin.not_of_lt n res _ hD (hε.trans_eq ?_)
+  exact (Game.advantage_eq_one_of_support Bool.false_ne_true.symm
+    (fun b hb => (hsupp inputs₁ b hb).trans (decide_eq_true rfl))
+    (fun b hb => (hsupp inputs₂ b hb).trans (decide_eq_false hne.symm))).symm
 
 /-- Deterministic zero-triple online execution (`triples _ = default`): models failing to randomize
 Beaver masks across an arithmetic circuit. -/
@@ -411,7 +391,6 @@ theorem not_indistinguishableWithin_detZeroTriple
     (hε : ε n res < 1) :
     ¬ Game.IndistinguishableWithin (detZeroTripleOnlineGame C I inputs₁)
       (detZeroTripleOnlineGame C I inputs₂) Within ε := by
-  let res₁ := evalAuthCircuit C inputs₁ (fun _ => default)
   have hmask : ∀ inputs : Fin inCount → AuthShare q m,
       (∑ j : Fin m, ((evalAuthCircuit C inputs (fun _ => default)).dShares g).valShares j) =
         ((evalAuthCircuit C inputs (fun _ => default)).wireShares (mulLeftWire g)).secret := by
@@ -421,10 +400,10 @@ theorem not_indistinguishableWithin_detZeroTriple
     have ha0 : (default : AuthTriple q m).a.secret = 0 :=
       Finset.sum_eq_zero fun _ _ => rfl
     rw [AuthShare.secret_sub, ha0, sub_zero]
-  refine Game.IndistinguishableWithin.not_of_lt n res _ hD ?_
-  simpa [detZeroTripleOnlineGame, detZeroTripleDistinguisher, AuthCircuitOnlineView.ofResult,
-    hmask inputs₁, hmask inputs₂, res₁, hne.symm,
-    Game.advantage_pure_of_ne Bool.false_ne_true.symm] using hε
+  refine Game.IndistinguishableWithin.not_of_lt n res _ hD (hε.trans_eq ?_)
+  refine (Game.advantage_eq_one_of_support Bool.false_ne_true.symm ?_ ?_).symm <;>
+    simp [detZeroTripleOnlineGame, detZeroTripleDistinguisher, AuthCircuitOnlineView.ofResult,
+      hmask, hne.symm]
 
 end Attacks
 

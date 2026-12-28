@@ -190,6 +190,22 @@ theorem computableInPolyTime_mskeFreshBool :
     ComputableInPolyTime mskeFreshBool encMSKEState encBool := by
   realize_ppt [mskeFreshBool, MSKEStageState.freshBool]
 
+/-- `mskeValidShare` is computable in polynomial time. -/
+@[fun_prop]
+theorem computableInPolyTime_mskeValidShare (F : DecodablePrimeOrderGroupFamily) :
+    ComputableInPolyTime (fun p : F.Desc × List Bool => mskeValidShare F p.1 p.2)
+      (encProd F.encDesc encBits) encBool := by
+  have _ := PrimeOrderGroupFamily.computableInPolyTime_encode_zero
+    (ComputableInPolyTime.fst F.encDesc encBits)
+  realize_ppt [mskeValidShare]
+
+/-- `mskeValidEph` is computable in polynomial time. -/
+@[fun_prop]
+theorem computableInPolyTime_mskeValidEph (F : PrimeOrderGroupFamily) :
+    ComputableInPolyTime (fun p : F.Desc × List Bool => mskeValidEph F p.1 p.2)
+      (encProd F.encDesc encBits) encBool := by
+  realize_ppt [mskeValidEph]
+
 /-! ### Certified EUF-CMA forgery reduction (`mskeToEUFCMA`) -/
 
 /-- Context carried by the EUF-CMA forgery reduction against `twoStageSignedDH`. -/
@@ -240,7 +256,7 @@ private theorem length_encMSKEForgeState_eq (fs : MSKEForgeState) :
   let ss := fs.st.stageState st
   if mskeInitBlocked fs.st st then pure ([], fs)
   else do
-    let x ← ProbOracleComp.sample (F.sampleExp ctx.n ctx.d)
+    let x ← ProbOracleComp.sample (F.sampleNonzeroExp ctx.n ctx.d)
     let shX := F.smul (ctx.d, x, F.encode ctx.d (F.generator ctx.d))
     let payload :=
       encMSKEAuthPayload ⟨mskeInitTag st, pkA, pkB, mskeBindInit fs.st st, shX, []⟩
@@ -254,9 +270,10 @@ private theorem length_encMSKEForgeState_eq (fs : MSKEForgeState) :
               { ss with aInit := true, aEph := encNat x, aSent := msg } })
 
 /-- Stage-parameterized respond sub-handler of `mskeForgeHandler`. -/
-@[expose] noncomputable def mskeForgeRespond (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (sigBound : ℕ → ℕ → ℕ) (forBob : Bool) (st : Fin 2) (ctx : MSKEForgeCtx F) (req : List Bool)
-    (fs : MSKEForgeState) : FunctionOracleComp Unit (List Bool × MSKEForgeState) :=
+@[expose] noncomputable def mskeForgeRespond (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (sigBound : ℕ → ℕ → ℕ) (forBob : Bool) (st : Fin 2)
+    (ctx : MSKEForgeCtx F.toPrimeOrderGroupFamily) (req : List Bool) (fs : MSKEForgeState) :
+    FunctionOracleComp Unit (List Bool × MSKEForgeState) :=
   let pkA := if forBob then ctx.pkOther else ctx.pkSelf
   let pkB := if forBob then ctx.pkSelf else ctx.pkOther
   let ss := fs.st.stageState st
@@ -265,14 +282,15 @@ private theorem length_encMSKEForgeState_eq (fs : MSKEForgeState) :
     let w := decSignedShareMsg.decode req
     let payloadA :=
       encMSKEAuthPayload ⟨mskeInitTag st, pkA, pkB, mskeBindRespA fs.st st, w.share, []⟩
-    if encSignedShareMsg w == req && S.verify pkA payloadA w.sig then
+    if encSignedShareMsg w == req && mskeValidShare F ctx.d w.share &&
+        S.verify pkA payloadA w.sig then
       if mskeForgeCondA fs.st st w.share then
         if forBob then pure (encRespondReply ⟨[], false⟩, fs)
         else
           pure (encRespondReply ⟨[], false⟩,
             { fs with forged := true, forgeMsg := payloadA, forgeSig := w.sig })
       else do
-        let y ← ProbOracleComp.sample (F.sampleExp ctx.n ctx.d)
+        let y ← ProbOracleComp.sample (F.toPrimeOrderGroupFamily.sampleNonzeroExp ctx.n ctx.d)
         let shY := F.smul (ctx.d, y, F.encode ctx.d (F.generator ctx.d))
         let payloadB :=
           encMSKEAuthPayload ⟨mskeRespTag st, pkA, pkB, mskeBindRespB fs.st st, w.share, shY⟩
@@ -290,8 +308,9 @@ private theorem length_encMSKEForgeState_eq (fs : MSKEForgeState) :
     else pure (encRespondReply ⟨[], false⟩, fs)
 
 /-- Stage-parameterized finish sub-handler of `mskeForgeHandler`. -/
-@[expose] noncomputable def mskeForgeFinish (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (forBob : Bool) (st : Fin 2) (ctx : MSKEForgeCtx F) (req : List Bool) (fs : MSKEForgeState) :
+@[expose] noncomputable def mskeForgeFinish (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (forBob : Bool) (st : Fin 2)
+    (ctx : MSKEForgeCtx F.toPrimeOrderGroupFamily) (req : List Bool) (fs : MSKEForgeState) :
     FunctionOracleComp Unit (List Bool × MSKEForgeState) :=
   let pkA := if forBob then ctx.pkOther else ctx.pkSelf
   let pkB := if forBob then ctx.pkSelf else ctx.pkOther
@@ -302,7 +321,8 @@ private theorem length_encMSKEForgeState_eq (fs : MSKEForgeState) :
     let w2 := decSignedShareMsg.decode req
     let payloadB :=
       encMSKEAuthPayload ⟨mskeRespTag st, pkA, pkB, mskeBindFinB fs.st st, w1.share, w2.share⟩
-    if encSignedShareMsg w2 == req && S.verify pkB payloadB w2.sig then
+    if mskeValidEph F.toPrimeOrderGroupFamily ctx.d ss.aEph && encSignedShareMsg w2 == req &&
+        mskeValidShare F ctx.d w2.share && S.verify pkB payloadB w2.sig then
       if forBob && mskeForgeCondB fs.st st w1.share w2.share then
         pure (encBool false,
           { fs with forged := true, forgeMsg := payloadB, forgeSig := w2.sig })
@@ -326,23 +346,26 @@ private theorem length_encMSKEForgeState_eq (fs : MSKEForgeState) :
   if op == .revealStage then
     let sq := decMSKEStageQuery.decode req
     let ss := fs.st.stageState sq.stage
-    if ss.finOf sq.role then
+    if encMSKEStageQuery sq == req && ss.finOf sq.role then
       pure (ss.keyOf sq.role,
         { fs with st := fs.st.setStageState sq.stage (ss.markRevealed sq.role) })
     else pure ([], fs)
   else if op == .corrupt then
-    if decRole.decode req == .left then
-      if !forBob then pure ([], { fs with aborted := true })
-      else pure (ctx.skOther, { fs with st := { fs.st with corruptA := true } })
-    else
-      if forBob then pure ([], { fs with aborted := true })
-      else pure (ctx.skOther, { fs with st := { fs.st with corruptB := true } })
+    let r := decRole.decode req
+    if encRole r == req then
+      if r == .left then
+        if !forBob then pure ([], { fs with aborted := true })
+        else pure (ctx.skOther, { fs with st := { fs.st with corruptA := true } })
+      else
+        if forBob then pure ([], { fs with aborted := true })
+        else pure (ctx.skOther, { fs with st := { fs.st with corruptB := true } })
+    else pure ([], fs)
   else
     if fs.st.tested then pure ([], fs)
     else
       let sq := decMSKEStageQuery.decode req
       let ss := fs.st.stageState sq.stage
-      if ss.finOf sq.role then
+      if encMSKEStageQuery sq == req && ss.finOf sq.role then
         let st' := { fs.st with tested := true, testRole := sq.role, testStage := sq.stage }
         if ideal then do
           let c ← ProbOracleComp.sample (F.sampleExp ctx.n ctx.d)
@@ -353,31 +376,33 @@ private theorem length_encMSKEForgeState_eq (fs : MSKEForgeState) :
 
 /-- Unified EUF-CMA simulation handler for `twoStageSignedDH` (`forBob = false` attacks Alice's
 key; `forBob = true` rejects uncorrupted Alice forgeries and attacks Bob's key). -/
-@[expose] noncomputable def mskeForgeHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool) (ctx : MSKEForgeCtx F)
-    (q : MSKEOp × List Bool) (fs : MSKEForgeState) :
+@[expose] noncomputable def mskeForgeHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
+    (ctx : MSKEForgeCtx F.toPrimeOrderGroupFamily) (q : MSKEOp × List Bool) (fs : MSKEForgeState) :
     FunctionOracleComp Unit (List Bool × MSKEForgeState) :=
   if fs.aborted || fs.forged then pure ([], fs)
   else if q.1 == .getParams then
     pure (encAKEPublic F.Desc F.encDesc ⟨ctx.d, if forBob then ctx.pkOther else ctx.pkSelf,
       if forBob then ctx.pkSelf else ctx.pkOther⟩, fs)
-  else if q.1 == .sendStage0Init then mskeForgeInit F S sigBound forBob 0 ctx fs
+  else if q.1 == .sendStage0Init then
+    mskeForgeInit F.toPrimeOrderGroupFamily S sigBound forBob 0 ctx fs
   else if q.1 == .sendStage0Respond then mskeForgeRespond F S sigBound forBob 0 ctx q.2 fs
   else if q.1 == .sendStage0Finish then mskeForgeFinish F S forBob 0 ctx q.2 fs
-  else if q.1 == .sendStage1Init then mskeForgeInit F S sigBound forBob 1 ctx fs
+  else if q.1 == .sendStage1Init then
+    mskeForgeInit F.toPrimeOrderGroupFamily S sigBound forBob 1 ctx fs
   else if q.1 == .sendStage1Respond then mskeForgeRespond F S sigBound forBob 1 ctx q.2 fs
   else if q.1 == .sendStage1Finish then mskeForgeFinish F S forBob 1 ctx q.2 fs
-  else mskeForgeOracleHandler F forBob ideal ctx q fs
+  else mskeForgeOracleHandler F.toPrimeOrderGroupFamily forBob ideal ctx q fs
 
 /-- Unified EUF-CMA forger for `twoStageSignedDH` (`forBob = false` attacks Alice's key;
 `forBob = true` rejects uncorrupted Alice forgeries and attacks Bob's key). -/
-@[expose] noncomputable def mskeToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
-    (adversary : MSKEAdversary) : Forger :=
+@[expose] noncomputable def mskeToEUFCMA (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ)
+    (forBob ideal : Bool) (adversary : MSKEAdversary) : Forger :=
   fun n pkSelf => do
     let d ← ProbOracleComp.sample (setupComp n)
     let keysOther ← ProbOracleComp.sample (S.keyGen n)
-    let ctx : MSKEForgeCtx F := ⟨n, d, pkSelf, keysOther.1, keysOther.2⟩
+    let ctx : MSKEForgeCtx F.toPrimeOrderGroupFamily := ⟨n, d, pkSelf, keysOther.1, keysOther.2⟩
     let out ← (OracleComp.interpret
       (OracleComp.sumHandler
         (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
@@ -388,6 +413,7 @@ key; `forBob = true` rejects uncorrupted Alice forgeries and attacks Bob's key).
 /-! ### Uniform strict oracle-PPT certificate (`isOraclePPT_mskeToEUFCMA`) -/
 
 attribute [local fun_prop] PrimeOrderGroupFamily.isPPTOn_sampleExp
+  PrimeOrderGroupFamily.isPPTOn_sampleNonzeroExp
 
 private theorem isOraclePPTOn_mskeForgeInit (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
     (sigBound : ℕ → ℕ → ℕ) (forBob : Bool) (st : Fin 2)
@@ -400,11 +426,12 @@ private theorem isOraclePPTOn_mskeForgeInit (F : PrimeOrderGroupFamily) (S : Wor
     realize_ppt [mskeForgeInit, mskeInitBlocked, mskeInitTag, mskeBindInit,
       MSKEState.stageState, MSKEState.setStageState]
 
-private theorem isOraclePPTOn_mskeForgeRespond (F : PrimeOrderGroupFamily)
+private theorem isOraclePPTOn_mskeForgeRespond (F : DecodablePrimeOrderGroupFamily)
     (S : WordSignatureScheme) (sigBound : ℕ → ℕ → ℕ) (forBob : Bool) (st : Fin 2)
     (hsigBound : ComputableInPolyTime (fun p : ℕ × ℕ => sigBound p.1 p.2)
       (encProd encUnary encUnary) encUnary) :
-    IsOraclePPTOn (encProd (encMSKEForgeCtx F) (encProd encBits encMSKEForgeState))
+    IsOraclePPTOn (encProd (encMSKEForgeCtx F.toPrimeOrderGroupFamily)
+      (encProd encBits encMSKEForgeState))
       (encProd encBits encMSKEForgeState)
       (fun ⟨ctx, req, fs⟩ => mskeForgeRespond F S sigBound forBob st ctx req fs) := by
   have _ := decSignedShareMsg.computableInPolyTime.encoding_comp
@@ -413,9 +440,10 @@ private theorem isOraclePPTOn_mskeForgeRespond (F : PrimeOrderGroupFamily)
       mskeBindRespA, mskeBindRespB, mskeForgeCondA,
       MSKEState.stageState, MSKEState.setStageState]
 
-private theorem isOraclePPTOn_mskeForgeFinish (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (forBob : Bool) (st : Fin 2) :
-    IsOraclePPTOn (encProd (encMSKEForgeCtx F) (encProd encBits encMSKEForgeState))
+private theorem isOraclePPTOn_mskeForgeFinish (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (forBob : Bool) (st : Fin 2) :
+    IsOraclePPTOn (encProd (encMSKEForgeCtx F.toPrimeOrderGroupFamily)
+      (encProd encBits encMSKEForgeState))
       (encProd encBits encMSKEForgeState)
       (fun ⟨ctx, req, fs⟩ => mskeForgeFinish F S forBob st ctx req fs) := by
   have _ := decSignedShareMsg.computableInPolyTime.encoding_comp
@@ -423,20 +451,23 @@ private theorem isOraclePPTOn_mskeForgeFinish (F : PrimeOrderGroupFamily) (S : W
     realize_ppt [mskeForgeFinish, mskeFinBlocked, mskeRespTag, mskeBindFinB, mskeForgeCondB,
       MSKEState.stageState, MSKEState.setStageState]
 
-private theorem isOraclePPTOn_mskeForgeHandler (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
+private theorem isOraclePPTOn_mskeForgeHandler (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
     (hsigBound : ComputableInPolyTime (fun p : ℕ × ℕ => sigBound p.1 p.2)
       (encProd encUnary encUnary) encUnary) :
     IsOraclePPTOn
-      (encHandlerCall (encMSKEForgeCtx F) (encFinEnum MSKEOp) encMSKEForgeState)
+      (encHandlerCall (encMSKEForgeCtx F.toPrimeOrderGroupFamily) (encFinEnum MSKEOp)
+        encMSKEForgeState)
       (encProd encBits encMSKEForgeState)
       (fun ⟨ctx, q, fs⟩ => mskeForgeHandler F S sigBound forBob ideal ctx q fs) := by
-  have _ := isOraclePPTOn_mskeForgeInit F S sigBound forBob 0 hsigBound
-  have _ := isOraclePPTOn_mskeForgeInit F S sigBound forBob 1 hsigBound
+  have _ := isOraclePPTOn_mskeForgeInit F.toPrimeOrderGroupFamily S sigBound forBob 0 hsigBound
+  have _ := isOraclePPTOn_mskeForgeInit F.toPrimeOrderGroupFamily S sigBound forBob 1 hsigBound
   have _ := isOraclePPTOn_mskeForgeRespond F S sigBound forBob 0 hsigBound
   have _ := isOraclePPTOn_mskeForgeRespond F S sigBound forBob 1 hsigBound
   have _ := isOraclePPTOn_mskeForgeFinish F S forBob 0
   have _ := isOraclePPTOn_mskeForgeFinish F S forBob 1
+  have _ := decMSKEStageQuery.computableInPolyTime.encoding_comp
+  have _ := decRole.computableInPolyTime.encoding_comp
   cases forBob <;> cases ideal <;> realize_ppt [mskeForgeHandler, mskeForgeOracleHandler]
 
 private theorem mskeForge_progress_setStage {fs : MSKEForgeState} {st : Fin 2}
@@ -476,8 +507,9 @@ private theorem mskeForgeInit_progress {F : PrimeOrderGroupFamily} {S : WordSign
       cases h : (fs.st.stageState st).aInit <;> simp_all [mskeInitBlocked]
     exact mskeForge_progress_setStage (Or.inl ⟨ha, rfl, rfl, rfl⟩)
 
-private theorem mskeForgeRespond_progress {F : PrimeOrderGroupFamily} {S : WordSignatureScheme}
-    {sigBound : ℕ → ℕ → ℕ} {forBob : Bool} (st : Fin 2) (ctx : MSKEForgeCtx F) (req : List Bool)
+private theorem mskeForgeRespond_progress {F : DecodablePrimeOrderGroupFamily}
+    {S : WordSignatureScheme} {sigBound : ℕ → ℕ → ℕ} {forBob : Bool} (st : Fin 2)
+    (ctx : MSKEForgeCtx F.toPrimeOrderGroupFamily) (req : List Bool)
     (fs : MSKEForgeState) (hnf : fs.forged = false) (res : List Bool × MSKEForgeState)
     (hres : res ∈ OracleComp.support (mskeForgeRespond F S sigBound forBob st ctx req fs)) :
     (mskeStateProgress fs.st + fs.forged.toNat ≤ mskeStateProgress res.2.st + res.2.forged.toNat ∧
@@ -494,7 +526,8 @@ private theorem mskeForgeRespond_progress {F : PrimeOrderGroupFamily} {S : WordS
     set pkA := if forBob then ctx.pkOther else ctx.pkSelf
     set pkB := if forBob then ctx.pkSelf else ctx.pkOther
     set payA := encMSKEAuthPayload ⟨mskeInitTag st, pkA, pkB, mskeBindRespA fs.st st, w.share, []⟩
-    by_cases hv : (encSignedShareMsg w == req && S.verify pkA payA w.sig) = true
+    by_cases hv : (encSignedShareMsg w == req && mskeValidShare F ctx.d w.share &&
+        S.verify pkA payA w.sig) = true
     · rw [ite_eq_left hv] at hres
       by_cases hfg : mskeForgeCondA fs.st st w.share = true
       · rw [ite_eq_left hfg] at hres
@@ -512,8 +545,9 @@ private theorem mskeForgeRespond_progress {F : PrimeOrderGroupFamily} {S : WordS
       supp_cases hres
       exact Or.inl ⟨le_rfl, le_rfl⟩
 
-private theorem mskeForgeFinish_progress {F : PrimeOrderGroupFamily} {S : WordSignatureScheme}
-    {forBob : Bool} (st : Fin 2) (ctx : MSKEForgeCtx F) (req : List Bool) (fs : MSKEForgeState)
+private theorem mskeForgeFinish_progress {F : DecodablePrimeOrderGroupFamily}
+    {S : WordSignatureScheme} {forBob : Bool} (st : Fin 2)
+    (ctx : MSKEForgeCtx F.toPrimeOrderGroupFamily) (req : List Bool) (fs : MSKEForgeState)
     (hnf : fs.forged = false) (res : List Bool × MSKEForgeState)
     (hres : res ∈ OracleComp.support (mskeForgeFinish F S forBob st ctx req fs)) :
     (mskeStateProgress fs.st + fs.forged.toNat ≤ mskeStateProgress res.2.st + res.2.forged.toNat ∧
@@ -532,7 +566,9 @@ private theorem mskeForgeFinish_progress {F : PrimeOrderGroupFamily} {S : WordSi
     set pkB := if forBob then ctx.pkSelf else ctx.pkOther
     set payB :=
       encMSKEAuthPayload ⟨mskeRespTag st, pkA, pkB, mskeBindFinB fs.st st, w1.share, w2.share⟩
-    by_cases hv : (encSignedShareMsg w2 == req && S.verify pkB payB w2.sig) = true
+    by_cases hv : (mskeValidEph F.toPrimeOrderGroupFamily ctx.d (fs.st.stageState st).aEph &&
+        encSignedShareMsg w2 == req && mskeValidShare F ctx.d w2.share &&
+        S.verify pkB payB w2.sig) = true
     · rw [ite_eq_left hv] at hres
       by_cases hfg : (forBob && mskeForgeCondB fs.st st w1.share w2.share) = true
       · rw [ite_eq_left hfg] at hres
@@ -549,7 +585,7 @@ private theorem mskeForgeFinish_progress {F : PrimeOrderGroupFamily} {S : WordSi
 
 /-- `mskeToEUFCMA` is uniform strict oracle-PPT whenever `setupComp`, `sigBound`, and `adversary`
 are. -/
-theorem isOraclePPT_mskeToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem isOraclePPT_mskeToEUFCMA (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (setupComp : ℕ → ProbComp F.Desc) (sigBound : ℕ → ℕ → ℕ) (forBob ideal : Bool)
     (adversary : MSKEAdversary)
     (hsetup : IsPPTOn encUnary F.encDesc setupComp)
@@ -558,14 +594,16 @@ theorem isOraclePPT_mskeToEUFCMA (F : PrimeOrderGroupFamily) (S : WordSignatureS
     (hadv : IsOraclePPT encBool adversary) :
     IsOraclePPT (encProd encBits encBits)
       (mskeToEUFCMA F S setupComp sigBound forBob ideal adversary) := by
-  have hrun : IsOraclePPTOn (encMSKEForgeCtx F) (encProd encBool encMSKEForgeState)
+  have hrun : IsOraclePPTOn (encMSKEForgeCtx F.toPrimeOrderGroupFamily)
+      (encProd encBool encMSKEForgeState)
       (fun ctx => (OracleComp.interpret
         (OracleComp.sumHandler
           (fun k => StateT.lift (ProbOracleComp.sample (ProbComp.unifFin k)))
           (mskeForgeHandler F S sigBound forBob ideal ctx))
         (adversary ctx.n [])).run {}) := by
     refine isOraclePPTOn_run_interpret_open_of_bounded_progress
-      (input := encMSKEForgeCtx F) (operationEncoding := encFinEnum MSKEOp)
+      (input := encMSKEForgeCtx F.toPrimeOrderGroupFamily)
+      (operationEncoding := encFinEnum MSKEOp)
       (stateEncoding := encMSKEForgeState) (prepare := fun ctx => (ctx.n, []))
       (initial := fun _ => {}) (fun fs => mskeStateProgress fs.st + fs.forged.toNat) 7
       hadv.on (by fun_prop) (isOraclePPTOn_mskeForgeHandler F S sigBound forBob ideal hsigBound)

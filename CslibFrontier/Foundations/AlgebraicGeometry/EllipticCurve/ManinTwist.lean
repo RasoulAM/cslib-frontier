@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.ManinHeight
 public import CslibFrontier.Foundations.AlgebraicGeometry.EllipticCurve.PointCount
+import CslibFrontier.Foundations.FieldTheory.Finite.FrobeniusPolynomial
 
 /-!
 # Twists over `k(T)` and Manin's parallelogram law
@@ -334,19 +335,6 @@ section FiniteField
 
 variable {F : Type*} [Field F] [Fintype F]
 
-/-- `X ^ q - X = ∏ c, (X - C c)` over `F`. -/
-private lemma X_pow_card_sub_X_eq_prod :
-    (X ^ Fintype.card F - X : F[X]) = ∏ c : F, (X - C c) := by
-  have h1 : 1 < Fintype.card F := Fintype.one_lt_card
-  have hroots := FiniteField.roots_X_pow_card_sub_X F
-  have hprod := prod_multiset_X_sub_C_of_monic_of_roots_card_eq
-    (monic_X_pow_sub (R := F) <| by
-      rw [degree_X]
-      exact_mod_cast h1)
-    (by rw [hroots, natDegree_X_pow_sub_X h1, Finset.card_val, Finset.card_univ])
-  rw [← hprod, hroots]
-  rfl
-
 /-- Every `X - C c` divides `X ^ q - X` over `F`. -/
 lemma X_sub_C_dvd_X_pow_card_sub_X (c : F) : X - C c ∣ (X ^ Fintype.card F - X : F[X]) := by
   rw [dvd_iff_isRoot, IsRoot.def, eval_sub, eval_pow, eval_X, FiniteField.pow_card, sub_self]
@@ -367,7 +355,8 @@ theorem d_some_eq_sum_add_one {x y : RatFunc F} (h : W.toAffine.Nonsingular x y)
   set G : F[X] := ∏ c, (X - C c) ^ (2 - e c)
   set H : F[X] := ∏ c, (X - C c) ^ e c
   have hGH : G * H = (X ^ Fintype.card F - X) ^ 2 := by
-    rw [X_pow_card_sub_X_eq_prod, ← Finset.prod_pow, ← Finset.prod_mul_distrib]
+    rw [Cslib.ForMathlib.FiniteField.X_pow_card_sub_X_eq_prod, ← Finset.prod_pow,
+      ← Finset.prod_mul_distrib]
     exact Finset.prod_congr rfl fun c _ ↦ by rw [← pow_add, Nat.sub_add_cancel (he c)]
   have hG0 : G ≠ 0 := Finset.prod_ne_zero_iff.2 fun c _ ↦ pow_ne_zero _ (X_sub_C_ne_zero c)
   have hH0 : H ≠ 0 := Finset.prod_ne_zero_iff.2 fun c _ ↦ pow_ne_zero _ (X_sub_C_ne_zero c)

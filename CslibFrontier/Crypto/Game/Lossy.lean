@@ -14,11 +14,12 @@ public import CslibFrontier.Crypto.Protocols.SigmaProtocol.Identification
 public import CslibFrontier.Probability.UniversalHash.DeterministicLeakage
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.AcceptCount
 import CslibFrontier.Computability.Probabilistic.UniformNat
+import CslibFrontier.Crypto.Game.AttackReplay
 import CslibFrontier.Crypto.Game.CloseTo.UniformNat
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Languages.Probabilistic.SupportEval
 import CslibFrontier.Probability.PMF.Expect
-import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.ENNRealToReal
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PRHL
@@ -701,13 +702,12 @@ theorem eval_keyIndExperimentInj_ltdfBindingReduction_eq_pure_false
     (B : LtdfPublicKey PK Seed →
       ProbComp (Commitment.BindingCollision M (LtdfCiphertext Y M) X)) :
     ProbComp.eval (F.keyIndExperimentInj (ltdfBindingReduction F seed hash B)) =
-      PMF.pure false := by
-  simp only [LossyTrapdoorFunction.keyIndExperimentInj, ltdfBindingReduction, pmf_norm]
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun keys hkeys => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun s _ => ?_
-  refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun out _ => ?_
-  rw [isBindingCollision_ltdfCommitment_eq_false_of_injective F hash (pub := ⟨keys.1, s⟩)
-    (F.eval_injective_of_mem_sampleInj hkeys) out]
+      PMF.pure false :=
+  Game.succProbability_eq_zero_iff.mp <| Game.succProbability_eq_zero_of_support fun b hb => by
+    supp_cases hb [LossyTrapdoorFunction.keyIndExperimentInj, ltdfBindingReduction] with
+      ⟨keys, hkeys, s, _, out, _, rfl⟩
+    exact isBindingCollision_ltdfCommitment_eq_false_of_injective F hash (pub := ⟨keys.1, s⟩)
+      (F.eval_injective_of_mem_sampleInj hkeys) out
 
 /-- **Exact 1-to-1 tight computational binding** for `ltdfCommitment` in
 `Commitment.Scheme.bindingExperiment` ([BonehShoup2023], Section 8.12, Definition 8.8; concrete
@@ -945,14 +945,9 @@ private theorem succProbability_impersonationReduction_lossy_le {σ : Type}
     by_cases hex : ∃ resp, I.protocol.verify pk ts.1 ch resp = true
     · simp only [decide_eq_true hex, PMF.pure_apply_self]
       exact PMF.coe_le_one _ _
-    · have hzero : ((ProbComp.eval (A.guess ts.2 ch)).bind fun resp =>
-          PMF.pure (I.protocol.verify pk ts.1 ch resp)) true = 0 := by
-        rw [PMF.bind_apply]
-        refine tsum_eq_zero_iff.mpr fun resp => ?_
-        have hfalse : I.protocol.verify pk ts.1 ch resp = false :=
-          Bool.eq_false_iff.mpr fun h => hex ⟨resp, h⟩
-        simp [hfalse]
-      simp [hzero]
+    · rw [← Game.coe_succProbability_ennreal,
+        Game.succProbability_eq_zero_of_support (by simp [not_exists.mp hex]), ENNReal.coe_zero]
+      exact zero_le
   refine hle.trans ?_
   rw [← NNReal.coe_le_coe, Game.coe_succProbability]
   have hmap := PMF.probability_map_decide_mem (PMF.uniformOfFintype Ch)
@@ -1480,12 +1475,9 @@ private example :
       Experiment.succProbability
         (AdaptiveToSelective.ofAdaptive toyAdaptiveToSelective.adaptive).selectiveGuessExperiment =
         2⁻¹ := by
-  have hadapt : Experiment.succProbability toyAdaptiveToSelective.adaptiveExperiment = 1 := by
-    have hmap : ProbComp.eval toyAdaptiveToSelective.adaptiveExperiment = PMF.pure true := by
-      simp only [AdaptiveToSelective.adaptiveExperiment, toyAdaptiveToSelective, ProbComp.eval_map,
-        ProbComp.eval_uniform, PMF.map_comp]
-      exact PMF.map_const (PMF.uniformOfFintype (Fin 2)) true
-    simp [Experiment.succProbability, hmap, Game.succProbability]
+  have hadapt : Experiment.succProbability toyAdaptiveToSelective.adaptiveExperiment = 1 :=
+    Game.succProbability_eq_one_of_support <| by
+      simp [AdaptiveToSelective.adaptiveExperiment, toyAdaptiveToSelective]
   have hhalf (R : AdaptiveToSelective (Fin 2))
       (h1 : Experiment.succProbability R.adaptiveExperiment = 1) :
       Experiment.succProbability R.selectiveGuessExperiment = 2⁻¹ := by
@@ -1565,21 +1557,6 @@ private example :
       simp only [LossyTrapdoorFunction.keyIndExperimentInj,
         LossyTrapdoorFunction.keyIndExperimentLossy, nonLossyLtdf, pmf_norm]
     rw [Experiment.advantage, heq, Game.advantage_self]
-  have hfalse :
-      ProbComp.eval ((ltdfPKE nonLossyLtdf (pure ()) (fun _ x => x) uX).cpaExperiment
-          (fun _ _ _ => true) nonLossyIndCpaAdversary false) = PMF.pure false := by
-    simp only [uX, PKE.cpaExperiment, ltdfPKE, nonLossyLtdf, nonLossyIndCpaAdversary,
-      eval_lrExperiment, ProbComp.eval_uniform, pmf_norm, ↓reduceIte, MessagePair.select_false,
-      add_zero, neg_add_cancel]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun _ _ => ?_
-    rfl
-  have htrue :
-      ProbComp.eval ((ltdfPKE nonLossyLtdf (pure ()) (fun _ x => x) uX).cpaExperiment
-          (fun _ _ _ => true) nonLossyIndCpaAdversary true) = PMF.pure true := by
-    simp only [uX, PKE.cpaExperiment, ltdfPKE, nonLossyLtdf, nonLossyIndCpaAdversary,
-      eval_lrExperiment, ProbComp.eval_uniform, pmf_norm, ↓reduceIte, MessagePair.select_true]
-    refine Probability.PMF.bind_eq_pure_of_forall_mem_support fun x _ => ?_
-    fin_cases x <;> rfl
   have hcomm_eq (bit : Bool) :
       ProbComp.eval ((ltdfCommitment nonLossyLtdf (pure ()) (fun _ x => x) uX).hidingExperiment
           nonLossyIndCpaAdversary bit) =
@@ -1593,8 +1570,9 @@ private example :
           (fun _ _ _ => true) nonLossyIndCpaAdversary false)
         ((ltdfPKE nonLossyLtdf (pure ()) (fun _ x => x) uX).cpaExperiment
           (fun _ _ _ => true) nonLossyIndCpaAdversary true) = 1 := by
-    rw [Experiment.advantage, hfalse, htrue, Game.advantage_pure_false_left]
-    simp [Game.succProbability]
+    refine Game.advantage_eq_one_of_support Bool.false_ne_true ?_ ?_ <;>
+      simp [uX, PKE.cpaExperiment, ltdfPKE, nonLossyLtdf, nonLossyIndCpaAdversary,
+        eval_lrExperiment, ← add_assoc, CharTwo.add_self_eq_zero]
   exact ⟨hhash, hkey, hpke, by simpa only [Experiment.advantage, hcomm_eq] using hpke⟩
 
 /-- A 1-bit LTDF whose lossy branch collapses `ZMod 2` to `0`, witnessing that a constant
@@ -1660,19 +1638,12 @@ private example :
         (constLossyLtdf.keyIndExperimentLossy
           (ltdfBindingReduction constLossyLtdf (pure ()) (fun _ x => x) B)) = 1 := by
   intro uX B
-  have hgame :
-      ProbComp.eval
-          ((ltdfCommitment constLossyLtdf (pure ()) (fun _ x => x) uX).bindingExperiment B) =
-        PMF.pure true := by
-    simp only [B, Commitment.Scheme.bindingExperiment, Commitment.Scheme.isBindingCollision,
-      ltdfCommitment, constLossyLtdf, pmf_norm]
-    rfl
   have hsucc :
       Experiment.succProbability
           ((ltdfCommitment constLossyLtdf (pure ()) (fun _ x => x) uX).bindingExperiment B) = 1 :=
-    by
-    rw [Experiment.succProbability, hgame]
-    simp [Game.succProbability]
+    Game.succProbability_eq_one_of_support <| by
+      simp [B, Commitment.Scheme.bindingExperiment, Commitment.Scheme.isBindingCollision,
+        ltdfCommitment, constLossyLtdf, CharTwo.add_self_eq_zero]
   exact ⟨hsucc, (ltdfCommitment_bindingExperiment_succProbability_eq constLossyLtdf (pure ())
     (fun _ x => x) uX B).symm.trans hsucc⟩
 

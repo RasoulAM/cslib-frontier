@@ -93,6 +93,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Negacyclic (ZMod (p ^ k)) (2 ^ m) ≃+* (Fin (2 ^ m) → ZMod (p ^ k))`.
 * `Cslib.Crypto.RLWE.primePowerBatchEquiv`: computable `2 × (2 ^ m / 2)` SIMD slot isomorphism over
   `ZMod (p ^ k)`.
+* `Cslib.Crypto.RLWE.primePowerDiagPoly`: pre-rotated BSGS diagonal over `ZMod (p ^ k)` via
+  `primePowerBatchEquiv`.
 * `Cslib.Crypto.RLWE.negacyclicEvalMat`, `Cslib.Crypto.RLWE.negacyclicInvEvalMat`: explicit
   mutual-inverse Vandermonde evaluation and inverse-evaluation matrices over any commutative ring.
 * `Cslib.Crypto.RLWE.primePowerSlotToCoeff`, `Cslib.Crypto.RLWE.primePowerCoeffToSlot`:
@@ -122,6 +124,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.primePowerBatchEquiv_aeval`,
   `Cslib.Crypto.RLWE.primePowerBatchEquiv_aeval_lift`: Galois slot actions, slotwise integer
   polynomial evaluation, and Hensel digit lifting.
+* `Cslib.Crypto.RLWE.mul_p_eq_of_castHom_eq`: congruence modulo `p ^ k` lifts to equality after
+  multiplying by `p` modulo `p ^ (k + 1)`.
 * `Cslib.Crypto.RLWE.negacyclicEvalMat_mulVec`,
   `Cslib.Crypto.RLWE.negacyclicInvEvalMat_mulVec`,
   `Cslib.Crypto.RLWE.negacyclicInvEvalMat_mul_evalMat`,
@@ -655,6 +659,37 @@ theorem primePowerBatchEquiv_aeval_lift {m p e r : ℕ} (hm : 1 ≤ m) (hp : Odd
     exact (ZMod.intCast_eq_intCast_iff _ _ _).mpr (by
       simpa only [← Nat.cast_pow] using hf)
   exact ⟨h1, by rw [h1, map_intCast]⟩
+
+/-- Pre-rotated `(i, j)` plaintext diagonal over `ZMod (p ^ k)` for a per-row matrix pair `M`,
+generalizing `SlotBatching.diagPoly` to prime-power moduli via `primePowerBatchEquiv`. -/
+@[expose] def primePowerDiagPoly {m p k : ℕ} (hm : 1 ≤ m) (hp : Odd p)
+    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (n₁ i j : ℕ)
+    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod (p ^ k))) :
+    Negacyclic (ZMod (p ^ k)) (2 ^ m) :=
+  (primePowerBatchEquiv hm hp ζ₀ hζ₀).symm fun row col =>
+    M row (SlotBatching.rotCol (2 ^ m / 2 - (i * n₁) % (2 ^ m / 2)) col)
+      (SlotBatching.rotCol j col)
+
+/-- Two residues modulo `p ^ (k + 1)` with equal reductions modulo `p ^ k` become equal after
+multiplying by `p`. -/
+theorem mul_p_eq_of_castHom_eq {p k : ℕ} {x y : ZMod (p ^ (k + 1))}
+    (h : ZMod.castHom (pow_dvd_pow p (Nat.le_succ k)) (ZMod (p ^ k)) x =
+      ZMod.castHom (pow_dvd_pow p (Nat.le_succ k)) (ZMod (p ^ k)) y) :
+    (p : ZMod (p ^ (k + 1))) * x = (p : ZMod (p ^ (k + 1))) * y := by
+  obtain rfl | hp := Nat.eq_zero_or_pos p
+  · rw [Nat.cast_zero, zero_mul, zero_mul]
+  have : NeZero (p ^ (k + 1)) := ⟨pow_ne_zero _ hp.ne'⟩
+  have hcast (z : ZMod (p ^ (k + 1))) : ((z.val : ℤ) : ZMod (p ^ k)) =
+      ZMod.castHom (pow_dvd_pow p (Nat.le_succ k)) (ZMod (p ^ k)) z := by
+    rw [ZMod.castHom_apply, ZMod.cast_eq_val, Int.cast_natCast]
+  obtain ⟨c, hc⟩ := (ZMod.intCast_eq_intCast_iff_dvd_sub (y.val : ℤ) (x.val : ℤ) (p ^ k)).mp
+    (by rw [hcast x, hcast y, h])
+  have hpk : ((p ^ (k + 1) : ℕ) : ℤ) = (p : ℤ) * ((p ^ k : ℕ) : ℤ) := by
+    rw [pow_succ', Nat.cast_mul]
+  have heq := (ZMod.intCast_eq_intCast_iff_dvd_sub ((p : ℤ) * (y.val : ℤ))
+    ((p : ℤ) * (x.val : ℤ)) (p ^ (k + 1))).mpr
+    ⟨c, by rw [hpk, ← mul_sub, hc]; ring⟩
+  simpa only [Int.cast_mul, Int.cast_natCast, ZMod.natCast_zmod_val] using heq.symm
 
 /-! ### 4. Negacyclic Evaluation Matrices and `SlotToCoeff` / `CoeffToSlot` Maps -/
 

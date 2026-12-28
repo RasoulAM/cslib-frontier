@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.FineGrained.GraphProblems
+import CslibFrontier.Computability.Complexity.FineGrained.RandomizedExhaustiveSearch
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Div
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Log
@@ -111,6 +112,8 @@ using a library proof based on monotone threshold enumeration (`Tuple.sort` and
   $n \log_2 n$ to `ThreeColoring` in $|V|$ along the block-sorting reduction
   ([LokshtanovMarxSaurabh2018, Theorem 2.11]; [Ilango2020FOCS, Section III.B, p. 427; ECCC
   TR20-183, Section 3, Theorem 10, p. 20]).
+* `Cslib.Complexity.rSH.not_solvesWithErrorInPowerExpTime_BipartitePermutationIndependentSet`
+  and its binary-coordinate version: randomized SH bounds in the size of one permutation block.
 
 ## References
 
@@ -124,7 +127,7 @@ using a library proof based on monotone threshold enumeration (`Tuple.sort` and
 
 namespace Cslib.Complexity
 
-open Cslib.Logic.PL Turing.MultiTapeTM ComputableInPolyTime
+open Cslib.Logic.PL PromiseProblem Turing.MultiTapeTM ComputableInPolyTime
 
 public section
 
@@ -795,6 +798,15 @@ theorem decidableInExpTime_ThreeColoring_of_bpis {M : ℕ} (hM : 0 < M) {δ : �
     (fun H r => by have := fst_bpisOfColoring_mul_log_le H r; omega)
     (fun H => searchBits_le_div_add H.vertices.length hM) hδ
 
+private theorem bpisOfColoring_parameter_bound (H : Graph) (r : ℕ) :
+    ((bpisOfColoring (H, r)).n + 1 : ℝ) ≤
+      (↑(1 : ℕ) + 1 : ℝ) * (H.vertices.length + 1 : ℝ) ^ (1 : ℝ) := by
+  rw [Real.rpow_one]
+  have hN : numBlocks H.vertices.length + 1 ≤ (1 + 1) * (H.vertices.length + 1) := by
+    have := numBlocks_le H.vertices.length
+    omega
+  exact_mod_cast hN
+
 private theorem not_decidableInPowerExpTime_of_SH (h : SH) {p : ℝ}
     (hp : 0 < p) (hp1 : p < 1) {enc : BipartitePermutationGraph ↪ List Bool}
     (hf : ComputableInPolyTime bpisOfColoring (encProd encGraph encNat) enc) :
@@ -804,12 +816,24 @@ private theorem not_decidableInPowerExpTime_of_SH (h : SH) {p : ℝ}
     (hp.trans_le (le_max_right (3 / 4 : ℝ) p)) (max_lt_iff.mpr ⟨by norm_num, hp1⟩)
   simpa only [one_mul] using hFast.of_exhaustiveSearch hf computableInPolyTime_searchBits_length
     mem_ThreeColoring_iff_exists_bpisOfColoring (C := 48) (K := 1) (q := 3 / 4) (b := 1)
-    (fun H => searchBits_le_three_quarters H.vertices.length) (fun H _ => by
-      rw [Real.rpow_one]
-      have hN : numBlocks H.vertices.length + 1 ≤ (1 + 1) * (H.vertices.length + 1) := by
-        have := numBlocks_le H.vertices.length
-        omega
-      exact_mod_cast hN) hp.le
+    (fun H => searchBits_le_three_quarters H.vertices.length) bpisOfColoring_parameter_bound hp.le
+
+private theorem not_solvesWithErrorInPowerExpTime_of_rSH (h : rSH) {p : ℝ}
+    (hp : 0 < p) (hp1 : p < 1) {enc : BipartitePermutationGraph ↪ List Bool}
+    (hf : ComputableInPolyTime bpisOfColoring (encProd encGraph encNat) enc) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet BipartitePermutationIndependentSet) enc
+      ErrorModel.bounded (fun G => G.n) p := by
+  intro hFast
+  have hmeasure : ComputableInPolyTime (fun H : Graph => H.vertices.length) encGraph encUnary := by
+    fun_prop
+  have hpower : max (3 / 4 : ℝ) (1 * p) < 1 := by
+    simpa only [one_mul] using (max_lt (by norm_num : (3 / 4 : ℝ) < 1) hp1)
+  obtain ⟨t, -, ht, ht1, hColoring⟩ := hFast.of_exhaustiveSearch hf
+    computableInPolyTime_searchBits_length hmeasure mem_ThreeColoring_iff_exists_bpisOfColoring
+    (C := 48) (K := 1) (q := 3 / 4) (b := 1)
+    (fun H => searchBits_le_three_quarters H.vertices.length) bpisOfColoring_parameter_bound
+    zero_le_one hp.le hpower
+  exact h.not_solvesWithErrorInPowerExpTime_ThreeColoring_vertices ht ht1 hColoring
 
 end BipartitePermutationIndependentSet
 
@@ -830,6 +854,31 @@ theorem SH.not_decidableInPowerExpTime_BipartitePermutationIndependentSet_binary
       (fun G => G.n) p :=
   BipartitePermutationIndependentSet.not_decidableInPowerExpTime_of_SH h hp hp1
     BipartitePermutationIndependentSet.computableInPolyTime_bpisOfColoring_binary
+
+/-- Under randomized SH, unary-coordinate Bipartite Permutation Independent Set admits no
+bounded-error multitape solver at a fixed positive exponent power below one in the size of
+one permutation block. The time bound covers every seed and includes seed preparation. -/
+theorem rSH.not_solvesWithErrorInPowerExpTime_BipartitePermutationIndependentSet (h : rSH) {p : ℝ}
+    (hp : 0 < p) (hp1 : p < 1) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet BipartitePermutationIndependentSet)
+      encBipartitePermutationGraph ErrorModel.bounded (fun G => G.n) p :=
+  BipartitePermutationIndependentSet.not_solvesWithErrorInPowerExpTime_of_rSH h hp hp1
+    BipartitePermutationIndependentSet.computableInPolyTime_bpisOfColoring
+
+/-- Under randomized SH, the same bounded-error block-size lower bound holds with binary
+coordinates. -/
+theorem rSH.not_solvesWithErrorInPowerExpTime_BipartitePermutationIndependentSet_binary
+    (h : rSH) {p : ℝ} (hp : 0 < p) (hp1 : p < 1) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet BipartitePermutationIndependentSet)
+      encBipartitePermutationGraphBinary ErrorModel.bounded (fun G => G.n) p :=
+  BipartitePermutationIndependentSet.not_solvesWithErrorInPowerExpTime_of_rSH h hp hp1
+    BipartitePermutationIndependentSet.computableInPolyTime_bpisOfColoring_binary
+
+private example (h : rSH) :
+    ¬SolvesWithErrorInPowerExpTime (ofSet BipartitePermutationIndependentSet)
+      encBipartitePermutationGraphBinary ErrorModel.bounded (fun G => G.n) (1 / 2) :=
+  h.not_solvesWithErrorInPowerExpTime_BipartitePermutationIndependentSet_binary
+    (by norm_num) (by norm_num)
 
 open BipartitePermutationIndependentSet in
 /-- **Subexponential-time transfer from `BipartitePermutationIndependentSet` to `ThreeColoring`**,

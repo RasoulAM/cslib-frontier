@@ -17,10 +17,11 @@ import Mathlib.Tactic.Ring
 # Clearing rational denominators
 
 `Rat.clearDenom_entry` computes the integer obtained by scaling a rational by a multiple
-of its denominator. `Cslib.ForMathlib.Rat.sum_den_dvd` and
-`Cslib.ForMathlib.Rat.numerator_le_mul_den` bound denominators of finite rational sums and
-numerators of bounded nonnegative rationals. They are shared by rational matrix,
-linear-programming, and integer-programming reductions.
+of its denominator. Its converse, `Cslib.ForMathlib.Rat.den_dvd_of_mul_eq_intCast`, says
+that if `D` times a rational is an integer, then the denominator divides `D`.
+`Cslib.ForMathlib.Rat.sum_den_dvd` and `Cslib.ForMathlib.Rat.numerator_le_mul_den` bound
+denominators of finite rational sums and numerators of bounded nonnegative rationals. They are
+shared by rational matrix, linear-programming, and integer-programming reductions.
 -/
 
 public section
@@ -55,6 +56,19 @@ theorem sum_den_dvd {ι : Type*} (s : Finset ι) (f : ι → ℚ) (D : ℕ)
     exact (Rat.add_den_dvd_lcm _ _).trans (Nat.lcm_dvd
       (h i (Finset.mem_insert_self i s))
       (ih (fun j hj => h j (Finset.mem_insert_of_mem hj))))
+
+/-- Conversely to `Rat.clearDenom_entry`, if `D` times `q` is an integer, then the denominator of
+`q` divides `D` (for `D = 0` trivially). -/
+theorem den_dvd_of_mul_eq_intCast {D : ℕ} {q : ℚ} {n : ℤ} (h : (D : ℚ) * q = n) :
+    q.den ∣ D := by
+  rcases Nat.eq_zero_or_pos D with rfl | hD
+  · exact dvd_zero _
+  have hq : q = Rat.divInt n D := by
+    rw [Rat.divInt_eq_div, Int.cast_natCast, eq_div_iff (by exact_mod_cast hD.ne'), mul_comm]
+    exact h
+  have h' := Rat.den_dvd n D
+  rw [← hq] at h'
+  exact_mod_cast h'
 
 /-- For `0 ≤ q ≤ n`, the reduced numerator magnitude satisfies `q.num.natAbs ≤ n * q.den`. -/
 theorem numerator_le_mul_den {q : ℚ} {n : ℕ} (hq₀ : 0 ≤ q) (hq : q ≤ n) :

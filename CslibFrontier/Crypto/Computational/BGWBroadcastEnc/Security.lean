@@ -15,7 +15,7 @@ import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -690,19 +690,10 @@ private theorem advantage_bgwIdeal_bdhe_le (P : PairingGroupFamily) (ℓ : ℕ �
         ProbComp.eval (bdheAdversary P A n inp)) ≤ 1 / 2 ^ n := by
   unfold bgwIdealGame
   peel_binds d
-  simp only [PMF.monad_bind_eq_bind, bdheAdversary_eval_eq]
+  simp only [rhl_inline, bdheAdversary_eval_eq]
   generalize bgwEvalTuple P (ℓ n) n d A = k
-  rw [show ((ProbComp.eval (A.choose n d)).bind fun p =>
-        (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun α =>
-          (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun γ =>
-            (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun t =>
-              (sampleCand d α t).bind fun cand => k p.1 p.2 α γ t cand) =
-      ((PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun α =>
-        (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun t =>
-          (sampleCand d α t).bind fun cand =>
-            (ProbComp.eval (A.choose n d)).bind fun p =>
-              (PMF.uniformOfFintype (ZMod (P.G₀.order d))).bind fun γ =>
-                k p.1 p.2 α γ t cand) by pmf_swap]
+  rhl_swap left p after cand
+  rhl_swap left γ after p
   peel_binds α t cand p
   rw [← Cslib.Probability.PMF.uniformOfFintype_bind_equiv
       (Equiv.subRight (∑ j ∈ targetSet p.1 (ℓ n), α ^ (ℓ n - j.val))),

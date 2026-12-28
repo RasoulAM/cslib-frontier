@@ -482,22 +482,26 @@ theorem not_ucWithinCalls_stringOTHonestTest (len : ℕ → ℕ) (msgs : OTMessa
       (.inr (.inl (.cipher none))))).2 (.inr (.inl .ack)))).1
   omega
 
-/-- Honest-run completeness non-vacuity on `stringOTProtocol len`: success probability is `1`. -/
+/-- Honest-run completeness non-vacuity on `stringOTProtocol len`: success probability is `1`
+when sender `0` submits `len κ`-bit messages. -/
 theorem succProbability_stringOTHonestTest_real_eq_one (len : ℕ → ℕ)
-    (msgs : OTMessages (List Bool)) (b : Bool) (z : List Bool) (κ : ℕ) :
+    (msgs : OTMessages (List Bool)) (b : Bool) (z : List Bool) (κ : ℕ)
+    (hm₀ : msgs.m₀.length = len κ) (hm₁ : msgs.m₁.length = len κ) :
     Game.succProbability (ucDummyGame (stringOTProtocol len)
       (stringOTHonestTest len msgs b z) κ) = 1 :=
-  Game.succProbability_eq_one_iff.mpr (eval_exec_stringOTHonestEnv len msgs b κ z)
+  Game.succProbability_eq_one_iff.mpr (eval_exec_stringOTHonestEnv len msgs b κ z hm₀ hm₁)
 
 /-- Honest-run completeness non-vacuity on ideal `(fotFixedLen len, stringOTSim len)`: success
-probability is `1`. -/
+probability is `1` when sender `0` submits `len κ`-bit messages. -/
 theorem succProbability_stringOTHonestTest_ideal_eq_one (len : ℕ → ℕ)
-    (msgs : OTMessages (List Bool)) (b : Bool) (z : List Bool) (κ : ℕ) :
+    (msgs : OTMessages (List Bool)) (b : Bool) (z : List Bool) (κ : ℕ)
+    (hm₀ : msgs.m₀.length = len κ) (hm₁ : msgs.m₁.length = len κ) :
     Game.succProbability (ucGame (fotFixedLen len).toProtocol (stringOTSim len)
       (stringOTHonestTest len msgs b z) κ) = 1 :=
   Game.succProbability_eq_one_iff.mpr
     ((eval_exec_stringOT_dummy_eq_of_not_corruptReceiver len (Or.inr (Finset.notMem_empty 1))
-      (stringOTHonestEnv len msgs b) κ z).symm.trans (eval_exec_stringOTHonestEnv len msgs b κ z))
+      (stringOTHonestEnv len msgs b) κ z).symm.trans
+      (eval_exec_stringOTHonestEnv len msgs b κ z hm₀ hm₁))
 
 /-! ### 5. Corrupted-receiver (`C = {1}`) zero-error impossibility -/
 
@@ -646,7 +650,7 @@ private def disjointCipherOf (M : ℕ) (m0 m1 : Bool) (r0 r1 seed0 seed1 : List 
 private def disjointSenderState (M : ℕ) (m0 m1 : Bool) (r0 r1 seed0 seed1 : List Bool) :
     StringOTState :=
   { sender :=
-      { msgs := some (fitOTMessages 1 ⟨[m0], [m1]⟩)
+      { msgs := some ⟨[m0], [m1]⟩
         masks := some (r0, r1)
         sentCipher := some (disjointCipherOf M m0 m1 r0 r1 seed0 seed1) } }
 
@@ -668,13 +672,12 @@ private theorem realRun_stringOTDisjointPrefix {α : Type} (κ : ℕ)
     realRun_sample_bind, stringot_simps]
   exact pmf_bind2_congr fun m0 _ m1 _ => by
     rw [realRun_query_bind, realStep_party0_send_of_none (fun _ => 1) κ (by decide) ⟨[m0], [m1]⟩
-      rfl, show stringOTCount (fun _ => 1) κ = 3 * κ + 11 by grind]
+      rfl rfl rfl, show stringOTCount (fun _ => 1) κ = 3 * κ + 11 by grind]
     simp only [uniformList, stringot_simps]
     refine pmf_bind2_congr fun _ _ _ _ => ?_
     rw [realRun_query_bind, realStep_outer_readCipher_active (len := fun _ => 1) κ (by decide) rfl
       rfl rfl, one_mul, show stringOTHashInput (fun _ => 1) κ = 3 * κ + 9 by grind]
-    simp only [uniformList, stringot_simps, disjointCipherOf, disjointSenderState,
-      fitOTMessages_eq (l := 1) (msgs := ⟨[m0], [m1]⟩) rfl rfl, Fin.isValue]
+    simp only [uniformList, stringot_simps, disjointCipherOf, disjointSenderState, Fin.isValue]
 
 private theorem prob_uniformList_disjoint (M : ℕ) :
     ((uniformList M).bind fun s0 => (uniformList M).bind fun s1 =>
@@ -961,7 +964,7 @@ private theorem absorbAdversary_disjoint_eq (κ : ℕ) (z : List Bool) (S : Idea
     bind_map_left, map_bind, Machine.closeEval_runFrom_bind (M := F),
     show F.runFrom (queryParty 0 (.send ⟨[m0], [m1]⟩)) s0 = pure (none, s1) by
       uc_norm [corruptRouter_handle_inl_of_notMem _ _ (by decide : (0 : Fin 2) ∉ ({1} : Finset _)),
-        s0, s1, F, IdealFunctionality.toProtocol, fotFixedLen, fotFixedLenInput, fitOTMessages],
+        s0, s1, F, IdealFunctionality.toProtocol, fotFixedLen, fotFixedLenInput],
     Machine.closeEval_pure, PMF.pure_bind]
   dsimp only
   change (Machine.closeEval (F.runFrom _ _)).map Prod.fst = _

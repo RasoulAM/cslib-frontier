@@ -21,11 +21,20 @@ register_result "tensor-price-sublevels-closed" where
     Cslib.PartyTensor.PricedSpace.price_le_of_vanish,
     Cslib.PartyTensor.PricedSpace.weightedPrice_le_of_vanish
   ]
-  review := .recorded
-  reviewNote := "Independent Codex reviewer net8 compared the statement and definitions at \
-    original digest 18a96f0023d9 with the 24 November 2026 preprint at openai/math \
-    3344da5. Later edits preserve both statements and change only proofs and visibility. \
-    Pending upstream source review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OpenAI2026HamiltonianPermanent (openai/math 3344da5999, build/prices.tex SHA-256 \
+    200774b8b4ed7975 L66-105, build/packing.tex SHA-256 3c67ab59b597a23c L13-59, and compiled \
+    paper.pdf Lemmas 2.1 and 11.1). Verified price_le_of_vanish, weightedPrice_le_of_vanish, and \
+    PricedSpace/sector/weightedPrice definitions across all 6 points. Polynomial-vanishing \
+    formulation over arbitrary fields and nonzero-array guard for ordinary prices are accurately \
+    disclosed in scope. Pinned source: \
+    https://raw.githubusercontent.com/openai/math/3344da59991ed94f9ba711217b29c1d760badfa6/\
+    preprints/Circuit-lower-bounds-for-Hamiltonian-cycle-and-the-permanent-November-24-2026/build/\
+    prices.tex \
+    (SHA-256 200774b8b4ed7975), build/packing.tex (SHA-256 3c67ab59b597a23c), paper.pdf (SHA-256 \
+    a7bab8a78dfe73c3)."
   scope := "At a fixed placement of a nonempty finite set of legs, polynomial vanishing \
     transfers every real price bound over an arbitrary field. For ordinary prices \
     the bound concerns nonzero arrays and the target is nonzero. For weighted \

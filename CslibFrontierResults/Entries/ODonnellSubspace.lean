@@ -26,6 +26,13 @@ register_result "odonnell-affine-fourier" where
     Cslib.BitString.card_filter_fourierCoeff_mulVec_add_ne_zero_le,
     Cslib.BitString.card_filter_fourierCoeff_piecewise_ne_zero_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    arXiv:2105.10386v1 Section 3.6 Exercises 3.1 and 3.7(b) printed pp. 85-86 (SHA-256 \
+    624b33577351086b): all 6 criteria pass. All four theorems in Subspace.lean faithfully \
+    formalize and generalize affine pullback Fourier coefficients (invertible, singular, \
+    rectangular) and sparsity non-increase under affine pullbacks and coordinate restrictions."
   scope := "For real functions on finite binary cubes, pulling back by x ↦ Mx + a sums \
     coefficients weighted by χ(a) over fibers of the transpose, even for rectangular M. \
     For invertible M the only index is the inverse transpose applied to the target mask. \
@@ -47,6 +54,13 @@ register_result "odonnell-coset-fourier" where
     Cslib.BitString.sum_abs_fourierCoeff_ite_add_mem,
     Cslib.BitString.expect_add_submodule
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §§3.2-3.3 Propositions 3.11-3.12 pp. 72-73 and Poisson \
+    Summation Formula p. 78): coset indicator Fourier coefficients, density expansion, sparsity \
+    2^k, spectral max 2^(-k), spectral 1-norm 1, and coset-average Poisson summation match the \
+    source exactly."
   scope := "For H a binary subspace of codimension k = dim Hᗮ and any representative a, \
     the indicator of H+a has coefficients χ_S(a)/2^k on Hᗮ and zero elsewhere. This gives \
     granularity 2^(−k), sparsity 2^k, spectral maximum 2^(−k) and spectral one-norm one. \

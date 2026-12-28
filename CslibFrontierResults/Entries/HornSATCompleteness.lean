@@ -35,5 +35,9 @@ register_result "hornsat-logspace-p-complete" where
     MonotoneCircuitValueᶜ (using MonotoneCircuitValue.logSpaceHard) and a 14-state zero-workspace \
     polarity-flipping transducer for CNF.flip."
   review := .recorded
-  reviewNote := "Primary printed pages of Papadimitriou94 (Chapter 8) were not opened locally; \
-    exact theorem/page locators remain unverified before raising review status."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified) on \
+    Papadimitriou94 (Computational Complexity, Addison-Wesley, 1994, Chapter 8): copyrighted print \
+    textbook could not be retrieved to verify exact theorem and page locators. Lean statements \
+    HornSAT.logSpaceComplete, DualHornSAT.logSpaceComplete, all five corollaries, and \
+    CNF.IsHorn/IsDualHorn definitions were inspected directly with zero internal defects. Agent \
+    review, not human review."

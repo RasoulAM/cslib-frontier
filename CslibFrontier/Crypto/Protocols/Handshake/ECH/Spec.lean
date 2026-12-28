@@ -57,7 +57,6 @@ over `List Cslib.Crypto.Byte`, stacking directly on `Cslib.Crypto.Protocols.HPKE
 
 * `Cslib.Crypto.Protocols.Handshake.ECH.echVersion`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echOuterExtensionsType`,
-  `Cslib.Crypto.Protocols.Handshake.ECH.echExportOnlyAeadId`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echInfoPrefix`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echAcceptConfLabel`,
   `Cslib.Crypto.Protocols.Handshake.ECH.echHrrAcceptConfLabel`: RFC 9849 constants and labels.
@@ -156,10 +155,6 @@ open Cslib.Crypto.Protocols.OPRF.RFC9497
 
 /-- RFC 9849 Sections 5.1 and 11.1 `ech_outer_extensions` extension type (`0xfd00`). -/
 @[expose] def echOuterExtensionsType : ℕ := 0xfd00
-
-/-- Export-only HPKE AEAD identifier (`0xffff`, defined in RFC 9180 Section 7.3), excluded from
-RFC 9849 Section 4 `HpkeSymmetricCipherSuite` selection for encrypting `ClientHelloInner`. -/
-@[expose] def echExportOnlyAeadId : ℕ := 0xffff
 
 /-- RFC 9849 Sections 6.1 and 7.1 HPKE `info` domain-separation prefix `"tls ech" || 0x00`. -/
 @[expose] def echInfoPrefix : List Byte :=
@@ -1257,7 +1252,8 @@ theorem clientHelloOuterAAD_replace_payload {outer : TLSClientHelloBody}
 /-- RFC 9849 Sections 4, 6.1, and 7.1 configuration and cipher-suite consistency check for a
 selected `(dhkem, suite, cfg, cs)`: verifies `cfg.version = echVersion`, `kem_id` agreement across
 `cfg`, `dhkem`, and `suite`, membership of `cs` in `cfg.contents.keyConfig.cipherSuites`, agreement
-`cs = ⟨suite.kdfId, suite.aeadId⟩`, and rejection of export-only AEAD (`0xffff`). -/
+`cs = ⟨suite.kdfId, suite.aeadId⟩`, and `suite.supportsAead` (rejecting export-only AEAD `0xffff`
+as well as zero-length AEAD keys or nonces). -/
 @[expose] def echConfigSuiteValid {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     (dhkem : DHKEMParams q G) (suite : HPKESuiteParams) (cfg : ECHConfig)
     (cs : HpkeSymmetricCipherSuite) : Bool :=
@@ -1267,7 +1263,7 @@ selected `(dhkem, suite, cfg, cs)`: verifies `cfg.version = echVersion`, `kem_id
   (cfg.contents.keyConfig.cipherSuites.any fun s => s.kdfId == cs.kdfId && s.aeadId == cs.aeadId) &&
   (cs.kdfId == suite.kdfId) &&
   (cs.aeadId == suite.aeadId) &&
-  (cs.aeadId != echExportOnlyAeadId)
+  suite.supportsAead
 
 /-- **RFC 9849 Sections 4, 4.2, 5.1, 6.1, and 6.1.1 single-config client ECH encryption:**
 validates `echConfigSuiteValid dhkem suite cfg chosenSuite`, rejects any `ECHConfigExtension` with
@@ -1347,12 +1343,11 @@ private theorem find_append_ech {exts : List TLSExtension}
     simp [hx, ih (fun e he => hno e (by simp [he]))]
 
 /-- **End-to-end RFC 9849 byte-level ECH correctness:** whenever the HPKE suite has a nonzero
-generator, correct AEAD, positive nonce length, and a valid `ECHConfig` whose public key matches
-`skR`, any successful `echSealClientHello` is inverted by `echOpenClientHello` to recover the exact
-`ClientHelloInner`. -/
+generator, correct AEAD, and a valid `ECHConfig` whose public key matches `skR`, any successful
+`echSealClientHello` is inverted by `echOpenClientHello` to recover the exact `ClientHelloInner`. -/
 theorem echOpen_echSeal_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (ZMod q) G]
     [DecidableEq G] (dhkem : DHKEMParams q G) (suite : HPKESuiteParams)
-    (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct) (hnN : 0 < suite.nN)
+    (hg : dhkem.g ≠ 0) (hAead : suite.aead.Correct)
     (skR skE : (ZMod q)ˣ) (cfg : ECHConfig) (chosenSuite : HpkeSymmetricCipherSuite)
     (outerTemplate inner : TLSClientHelloBody) (padLen aeadOverhead : ℕ)
     (hpk : cfg.contents.keyConfig.publicKey = dhkem.pkOfSk skR)
@@ -1368,8 +1363,9 @@ theorem echOpen_echSeal_correct {q : ℕ} {G : Type*} [AddCommGroup G] [Module (
   obtain ⟨⟨⟨⟨⟨hvalid, _⟩, hOuterNoComp⟩, hInnerEch⟩, _⟩, info, hinfo, encodedInner, hencInner,
     ⟨enc, ctx⟩, hsetup, _, echPlData, hechPl, aad, haad, ⟨ct, ctx'⟩, hctxSeal, hctLen, finalExts,
     hrep, rfl⟩ := hseal
+  have hSupports : suite.supportsAead = true := hpkeContext_seal_supportsAead_of_eq_some hctxSeal
   obtain ⟨enc', ct', hsealBase, hopenBase⟩ :=
-    hpke_openBase_sealBase dhkem suite hg hAead hnN skR skE info aad encodedInner
+    hpke_openBase_sealBase dhkem suite hg hAead hSupports skR skE info aad encodedInner
   simp only [sealBase, Option.bind_eq_bind, Option.pure_def, ← hpk, hsetup, hctxSeal,
     Option.bind_some, Option.some.injEq, Prod.mk.injEq] at hsealBase
   obtain ⟨rfl, rfl⟩ := hsealBase
