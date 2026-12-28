@@ -26,6 +26,8 @@ accounting of the certificates of `Cslib.Logic.PL.Hitting.exists_clause_certific
 
 * `Cslib.Logic.PL.Hitting.polyCost`: the `ν`-cost of a polynomial.
 * `Cslib.Logic.PL.Hitting.coeffCost`: the `ν`-cost of a family of multipliers.
+* `Cslib.Logic.PL.Hitting.nzCount`: the cost that counts monomials
+  (`Cslib.Logic.PL.Hitting.coeffCost_nzCount`).
 
 ## Main results
 
@@ -165,5 +167,69 @@ theorem l1_oneSubTable_le (μ : AddGroupSeminorm R) (L : List (WeightedClause R 
   (l1_sub_le μ _ _).trans (add_le_add (l1_single_le μ _ _) (l1_termTable_le μ L))
 
 end L1
+
+section NzCount
+
+variable {R : Type*} [Zero R]
+
+open scoped Classical in
+/-- Cost `1` for a nonzero coefficient and `0` for zero: the cost of a family of multipliers is its
+number of monomials. -/
+noncomputable def nzCount (a : R) : ℕ := if a = 0 then 0 else 1
+
+theorem nzCount_zero : nzCount (0 : R) = 0 := by simp [nzCount]
+
+theorem nzCount_le_one (a : R) : nzCount a ≤ 1 := by
+  unfold nzCount
+  split_ifs <;> omega
+
+theorem nzCount_eq_one {a : R} (h : a ≠ 0) : nzCount a = 1 := by simp [nzCount, h]
+
+variable {V : Type*}
+
+theorem sum_nzCount_le (L : List (WeightedClause R V)) :
+    (L.map fun t => nzCount t.weight).sum ≤ L.length := by
+  induction L with
+  | nil => simp
+  | cons t L ih =>
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    have := nzCount_le_one t.weight
+    omega
+
+theorem sum_nzCount_eq {L : List (WeightedClause R V)} (h : ∀ t ∈ L, t.weight ≠ 0) :
+    (L.map fun t => nzCount t.weight).sum = L.length := by
+  induction L with
+  | nil => simp
+  | cons t L ih =>
+    have ih' := ih fun t' ht' => h t' (List.mem_cons_of_mem _ ht')
+    simp only [List.map_cons, List.sum_cons, List.length_cons, ih']
+    rw [nzCount_eq_one (h t List.mem_cons_self)]
+    omega
+
+end NzCount
+
+section NzCountAdd
+
+variable {R : Type*} [AddZeroClass R]
+
+theorem nzCount_add_le (a b : R) : nzCount (a + b) ≤ nzCount a + nzCount b := by
+  unfold nzCount
+  split_ifs <;> first | omega | (exfalso; simp_all)
+
+end NzCountAdd
+
+section CostPoly
+
+variable {R : Type*} [CommSemiring R]
+
+/-- With the cost `nzCount`, the cost of a family of multipliers is its number of monomials. -/
+theorem coeffCost_nzCount {ι σ : Type*} [Fintype ι] (P : ι → MvPolynomial σ R) :
+    coeffCost nzCount P = ∑ i, (P i).support.card := by
+  unfold coeffCost polyCost
+  refine Finset.sum_congr rfl fun i _ => ?_
+  rw [Finset.card_eq_sum_ones]
+  exact Finset.sum_congr rfl fun m hm => nzCount_eq_one (mem_support_iff.1 hm)
+
+end CostPoly
 
 end Cslib.Logic.PL.Hitting

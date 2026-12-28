@@ -38,6 +38,8 @@ complementarity axioms (`Cslib.Logic.PL.Hitting.exists_comp_certificate`), and w
 * `Cslib.Logic.PL.Hitting.exists_nsr_of_isRefutation`: Corollary 3.2.
 * `Cslib.Logic.PL.Hitting.exists_nsr_of_isWeightedRefutation`: its extension to weighted hitting
   refutations over a nontrivial commutative ring, with the coefficient bound in every seminorm.
+* `Cslib.Logic.PL.Hitting.exists_nsr_card_support_of_isWeightedRefutation`: the same counted in
+  monomials, keeping the bound on the coefficients in every seminorm.
 * `Cslib.Logic.PL.Hitting.exists_nsr_cost_of_isWeightedRefutation`: the same with a bound on the
   cost of the coefficients for every subadditive cost (unary, binary or monomial-count size).
 
@@ -159,6 +161,30 @@ theorem exists_nsr_cost_of_isWeightedRefutation {φ : CNF V} {L : List (Weighted
     · exact (hν1 ν h0 hadd).trans ((hsub.map _).sum_le_sum fun a _ => Nat.zero_le a)
     · exact (hν2 ν h0 hadd hQM).trans
         (Nat.mul_le_mul_left M ((Nat.le_add_right _ _).trans hspm))
+
+/-- The construction of `Cslib.Logic.PL.Hitting.exists_nsr_cost_of_isWeightedRefutation`
+counted in monomials: a weighted hitting refutation of `φ` with `s` terms of width at most `W` gives
+a Nullstellensatz refutation over twin variables of degree at most `(3 * W + 2) / 2` whose
+multipliers have at most `s + (s + 1) ^ 2` monomials in all, with the coefficients of the
+multipliers of the clause polynomials in `A` if the weights are, and in which every coefficient is,
+in every seminorm `μ`, at most `μ 1` plus the sum of the `μ` of the weights. -/
+theorem exists_nsr_card_support_of_isWeightedRefutation {φ : CNF V}
+    {L : List (WeightedClause R V)} (hL : IsWeightedRefutation φ L) {W : ℕ}
+    (hW : ∀ t ∈ L, t.clause.width ≤ W) (A : Subsemiring R) (hA : ∀ t ∈ L, t.weight ∈ A) :
+    ∃ P : Fin (φ.toPCRPolys R).length → MvPolynomial (Literal V) R,
+      NS.IsProof (φ.toPCRPolys R) P 1 ∧ 2 * NS.degree (φ.toPCRPolys R) P ≤ 3 * W + 2 ∧
+      (∀ i, (∃ K ∈ φ, (φ.toPCRPolys R).get i = K.toPCRPoly R) → ∀ m, (P i).coeff m ∈ A) ∧
+      (∀ μ : AddGroupSeminorm R, ∀ i m,
+        μ ((P i).coeff m) ≤ μ 1 + (L.map fun t => μ t.weight).sum) ∧
+      ∑ i, (P i).support.card ≤ L.length + (L.length + 1) ^ 2 := by
+  obtain ⟨P, h1, -, h3, h4, h5, h6⟩ := exists_nsr_cost_of_isWeightedRefutation hL hW A hA
+    (0 : AddGroupSeminorm R) nzCount nzCount_zero nzCount_add_le (M := 1)
+    fun x _ => nzCount_le_one x
+  refine ⟨P, h1, h3, h4, h5, ?_⟩
+  rw [← coeffCost_nzCount]
+  have h7 := sum_nzCount_le L
+  rw [one_mul] at h6
+  omega
 
 /-- An extension of Corollary 3.2 of [Braulov, Filmus, Smal][BraulovFilmusSmal2026] to weighted
 hitting refutations (the source treats weighted refutations in its Theorem 3.4). A weighted

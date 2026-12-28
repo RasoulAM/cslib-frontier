@@ -94,26 +94,6 @@ theorem bitCost_le_of_natAbs_le {x : ℤ} {B : ℕ} (h : x.natAbs ≤ B) :
   · have := Nat.size_le_size h
     omega
 
-private theorem one_add_sum_le_two_pow {α : Type*} (L : List α) (f : α → ℕ) :
-    1 + (L.map f).sum ≤ 2 ^ (L.map fun a => Nat.size (f a)).sum := by
-  induction L with
-  | nil => simp
-  | cons a L ih =>
-    simp only [List.map_cons, List.sum_cons, pow_add]
-    have h1 : 1 + f a ≤ 2 ^ Nat.size (f a) := by
-      have := Nat.lt_size_self (f a)
-      omega
-    have := Nat.mul_le_mul h1 ih
-    nlinarith [Nat.zero_le (f a * (L.map f).sum)]
-
-/-- The number of binary digits of one plus a sum is at most one plus the sum of the numbers of
-binary digits of the summands. -/
-theorem size_one_add_sum_le {α : Type*} (L : List α) (f : α → ℕ) :
-    Nat.size (1 + (L.map f).sum) ≤ (L.map fun a => Nat.size (f a)).sum + 1 := by
-  rw [Nat.size_le]
-  exact lt_of_le_of_lt (one_add_sum_le_two_pow L f)
-    (Nat.pow_lt_pow_right (by norm_num) (Nat.lt_succ_self _))
-
 end Costs
 
 section Replication
