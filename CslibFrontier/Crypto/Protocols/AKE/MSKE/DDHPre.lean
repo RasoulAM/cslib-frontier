@@ -35,30 +35,32 @@ open scoped ENNReal NNReal Cslib.Probability.PMF
 
 /-- No-forgery MSKE challenger parameterized by the exponent distributions `dX`, `dY` for the
 target `stage` (`0` or `1`) and optional challenge-key distribution `dK`. -/
-@[expose] noncomputable def mskePreChallenger (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
+@[expose] noncomputable def mskePreChallenger (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
     (dX dY : PMF ℕ) (dK : Option (PMF (List Bool))) :
     MSKEOp × List Bool → StateT MSKEState PMF (List Bool) :=
   mskeSimChallenger F S d pkA skA pkB skB
-    (fun st => if st == stage then dX else ProbComp.eval (F.sampleExp n d))
-    (fun st => if st == stage then dY else ProbComp.eval (F.sampleExp n d))
+    (fun st => if st == stage then dX else
+      ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
+    (fun st => if st == stage then dY else
+      ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
     true true dK
 
-/-- When `dX` and `dY` are both `F.sampleExp n d`, `mskePreChallenger` coincides identically with
-`simMSKEChallenger ... true true dK`. -/
-theorem mskePreChallenger_eq_sim (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+/-- When `dX` and `dY` are both `F.sampleNonzeroExp n d`, `mskePreChallenger` coincides identically
+with `simMSKEChallenger ... true true dK`. -/
+theorem mskePreChallenger_eq_sim (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
     (dK : Option (PMF (List Bool))) :
     mskePreChallenger F S n d pkA skA pkB skB stage
-      (ProbComp.eval (F.sampleExp n d)) (ProbComp.eval (F.sampleExp n d)) dK =
+      (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d))
+      (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)) dK =
     simMSKEChallenger F S n d pkA skA pkB skB true true dK := by
   simp only [mskePreChallenger, simMSKEChallenger, ite_self]
 
 /-- Presampling the challenge key `r ← dR` (mapped by `f`) out of `mskePreChallenger`. -/
-theorem mskePreChallenger_presample_k (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
-    (dX dY : PMF ℕ) {R : Type} (dR : PMF R) (f : R → List Bool)
-    (adversary : MSKEAdversary) :
+theorem mskePreChallenger_presample_k (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
+    (dX dY : PMF ℕ) {R : Type} (dR : PMF R) (f : R → List Bool) (adversary : MSKEAdversary) :
     ProbOracleComp.runWith
       (mskePreChallenger F S n d pkA skA pkB skB stage dX dY (some (dR.map f)))
       (adversary n []) {} =
@@ -67,7 +69,7 @@ theorem mskePreChallenger_presample_k (F : PrimeOrderGroupFamily) (S : WordSigna
       (adversary n []) {} :=
   mskeSimChallenger_presample_k F S d pkA skA pkB skB _ _ true true dR f adversary n
 
-private theorem mskeSimChallenger_preserves_not {F : PrimeOrderGroupFamily}
+private theorem mskeSimChallenger_preserves_not {F : DecodablePrimeOrderGroupFamily}
     {S : WordSignatureScheme} {d : F.Desc} {pkA skA pkB skB : List Bool}
     {dX dY : Fin 2 → PMF ℕ} {dK : Option (PMF (List Bool))} {stage : Fin 2} {forY : Bool}
     {op : MSKEOp} {req : List Bool} {s : MSKEState}
@@ -132,8 +134,8 @@ private theorem mskeSimChallenger_preserves_not {F : PrimeOrderGroupFamily}
       exact hnu
 
 /-- Presampling the target stage's initiator exponent `x ← dX` out of `mskePreChallenger`. -/
-theorem mskePreChallenger_presample_x (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
+theorem mskePreChallenger_presample_x (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
     (dX dY : PMF ℕ) (dK : Option (PMF (List Bool)))
     (prog : ProbOracleComp (fun _ : MSKEOp × List Bool => List Bool) Bool) :
     ProbOracleComp.runWith
@@ -189,8 +191,8 @@ theorem mskePreChallenger_presample_x (F : PrimeOrderGroupFamily) (S : WordSigna
           rfl
 
 /-- Presampling the target stage's responder exponent `y ← dY` out of `mskePreChallenger`. -/
-theorem mskePreChallenger_presample_y (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
-    (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
+theorem mskePreChallenger_presample_y (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
     (dX dY : PMF ℕ) (dK : Option (PMF (List Bool)))
     (prog : ProbOracleComp (fun _ : MSKEOp × List Bool => List Bool) Bool) :
     ProbOracleComp.runWith
@@ -230,6 +232,7 @@ theorem mskePreChallenger_presample_y (F : PrimeOrderGroupFamily) (S : WordSigna
       subst hEq
       by_cases hgo : !mskeRespBlocked s st &&
           (encSignedShareMsg (decSignedShareMsg.decode req) == req &&
+            mskeValidShare F d (decSignedShareMsg.decode req).share &&
             S.verify pkA (encMSKEAuthPayload ⟨mskeInitTag st, pkA, pkB, mskeBindRespA s st,
               (decSignedShareMsg.decode req).share, []⟩) (decSignedShareMsg.decode req).sig) &&
           !mskeForgeCondA s st (decSignedShareMsg.decode req).share
@@ -302,7 +305,7 @@ match `(uWord, vWord, kWord)`. -/
   (ss.aFin = true → ss.aCorruptAtAccept = false → ss.aKey = kWord)
 
 /-- Every transition of `mskePreChallenger` preserves `mskeStructInv`. -/
-theorem mskeStructInv_pres (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem mskeStructInv_pres (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
     (dX dY : PMF ℕ) (dK : Option (PMF (List Bool)))
     (q : MSKEOp × List Bool) (s : MSKEState) (hSI : mskeStructInv s) (a : List Bool)
@@ -310,9 +313,11 @@ theorem mskeStructInv_pres (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
     (hm : (a, s') ∈ (mskePreChallenger F S n d pkA skA pkB skB stage dX dY dK q s).support) :
     mskeStructInv s' := by
   dsimp only [mskePreChallenger] at hm
-  generalize (fun st : Fin 2 => if st == stage then dX else ProbComp.eval (F.sampleExp n d)) =
+  generalize (fun st : Fin 2 =>
+    if st == stage then dX else ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)) =
     dX' at hm
-  generalize (fun st : Fin 2 => if st == stage then dY else ProbComp.eval (F.sampleExp n d)) =
+  generalize (fun st : Fin 2 =>
+    if st == stage then dY else ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)) =
     dY' at hm
   have hmono := mskeSimChallenger_mono _ _ _ _ _ _ _ _ _ _ _ _ q s a s' hm
   have hTested : s.tested = true → (s'.stageState s'.testStage).finOf s'.testRole = true := by
@@ -360,7 +365,7 @@ theorem mskeStructInv_pres (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
         exact ⟨Or.inl, Or.inl, Or.inl⟩
       · cases dK <;>
           (supp_cases hm
-           exact ⟨fun _ => Or.inr hfin, Or.inl, Or.inl⟩)
+           exact ⟨fun _ => Or.inr (Bool.and_eq_true _ _ |>.mp hfin).2, Or.inl, Or.inl⟩)
       · supp_cases hm
         exact ⟨Or.inl, Or.inl, Or.inl⟩
   exact ⟨fun ht => (hStep.1 ht).elim hTested id,
@@ -368,7 +373,7 @@ theorem mskeStructInv_pres (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
     fun hb => (hmono.bFin 0 ((hStep.2.2 hb).elim hSI.2.2 id)).1⟩
 
 /-- `mskeDDHDead1` is monotone under all transitions of `mskePreChallenger`. -/
-theorem mskeDDH_dead1_mono (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem mskeDDH_dead1_mono (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool) (stage : Fin 2)
     (dX dY : PMF ℕ) (dK : Option (PMF (List Bool)))
     (q : MSKEOp × List Bool) (s : MSKEState) (hdead : mskeDDHDead1 stage s)
