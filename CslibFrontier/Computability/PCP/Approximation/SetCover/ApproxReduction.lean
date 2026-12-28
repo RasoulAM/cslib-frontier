@@ -160,17 +160,6 @@ end ApproxPreservingReducible
 
 /-! ### Set Cover optimization problems and gap promise problems -/
 
-private theorem coverIndices_isCover_of_isCoverList {S : SetSystem} {I : List ℕ}
-    (hI : S.isCoverList I = true) :
-    S.IsCover (Finset.univ.filter fun i : Fin S.sets.length => (i : ℕ) ∈ I.toFinset) :=
-  fun u hu =>
-    let ⟨i, hiI, hi, hui⟩ := ((S.isCoverList_eq_true_iff I).1 hI).2 u hu
-    ⟨⟨i, hi⟩, Finset.mem_filter.2 ⟨Finset.mem_univ _, List.mem_toFinset.2 hiI⟩, hui⟩
-
-private theorem card_coverIndices_le_length (S : SetSystem) (I : List ℕ) :
-    (Finset.univ.filter fun i : Fin S.sets.length => (i : ℕ) ∈ I.toFinset).card ≤ I.length :=
-  (card_filter_mem_le_card I.toFinset).trans (List.toFinset_card_le I)
-
 /-- Minimization problem view of unweighted Set Cover with index-list witnesses. -/
 @[expose] noncomputable def minSetCover : MinOptProblem SetSystem (List ℕ) where
   IsValid := SetSystem.Coverable
@@ -178,8 +167,7 @@ private theorem card_coverIndices_le_length (S : SetSystem) (I : List ℕ) :
   cost _ I := (I.length : ℝ)
   opt S := (S.optCoverSize : ℝ)
   opt_le S I _ hI := by
-    exact_mod_cast (SetSystem.optCoverSize_le (coverIndices_isCover_of_isCoverList hI)).trans
-      (card_coverIndices_le_length S I)
+    exact_mod_cast SetSystem.optCoverSize_le_length_of_isCoverList hI
   exists_opt S hS := by
     obtain ⟨C, hC, hcard⟩ := SetSystem.exists_isCover_optCoverSize hS
     refine ⟨(C.image Fin.val).toList, (S.isCoverList_eq_true_iff _).2 ⟨?_, ?_⟩, ?_⟩

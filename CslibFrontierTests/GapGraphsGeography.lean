@@ -117,6 +117,11 @@ example :
 example : (⟨[7, 7, 8], [[7], [8], [7]]⟩ : SetSystem).incidenceDual =
     ⟨[0, 1, 2], [[0, 2], [0, 2], [1]]⟩ := rfl
 
+-- The binary-index checker permits duplicate valid indices but rejects an out-of-range
+-- index even if the rest of the list already covers the ground.
+example : (⟨[7], [[7]]⟩ : SetSystem).isCoverList [0, 0] = true ∧
+    (⟨[7], [[7]]⟩ : SetSystem).isCoverList [0, 2 ^ 128] = false := by decide
+
 -- An empty subset makes every budget infeasible, but a zero budget gives no separation.
 example : (⟨⟨[], [[]]⟩, 1⟩ : HittingSetInstance) ∈ (GapHittingSet 2).no ∧
     (⟨⟨[], [[]]⟩, 0⟩ : HittingSetInstance) ∉ (GapHittingSet 2).no := by

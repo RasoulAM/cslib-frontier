@@ -603,6 +603,26 @@ register_result "sh-gap-set-cover" where
     0 < p < 1, where n counts candidate-set entries. The clock includes seed preparation and \
     holds on every seed."
 
+register_result "sh-set-cover-search-approximation" where
+  title := "Set Cover search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Node Cover to Set Covering (incidence construction background)",
+      locator := "p. 98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.setCover_approximation_power_lower_bounds]
+  scope := "For any ratio ρ < 1 + 1/(3 · 2^78) and power 0 < p < 1, SH rules out a \
+    deterministic algorithm returning a covering list of binary candidate indices of length \
+    at most ρ times optimum on coverable systems in time 2^O((n + 1)^p) times a polynomial \
+    in the encoding length. Randomized SH gives the same bound with failure probability at \
+    most one third. Here n counts candidate-set entries. The clock includes seed preparation \
+    and holds on every seed."
+
 register_result "sh-vertex-cover-search-approximation" where
   title := "Vertex Cover search approximation lower bounds under SH and randomized SH"
   topic := "fine-grained complexity"
