@@ -7,6 +7,7 @@ Authors: Erik Demaine
 module
 -- upstream: local-only (result registry collection)
 import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
 import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
@@ -252,8 +253,8 @@ register_result "rsh-iff-schaefer-cspsat" where
   scope := "For each fixed finite Boolean constraint language without a common Schaefer \
     polymorphism, rSH is equivalent to ruling out bounded-error seeded multitape solvers with \
     any fixed power saving in the exponent measured in occurring variables. The time bound \
-    holds on every seed and allows polynomial overhead in the binary encoding length. Both \
-    directions use a single solver call with error at most one third. The exact-arity language \
+    holds on every seed and allows polynomial overhead in the binary encoding length. Each CSP \
+    reduction uses one solver call with error at most one third. The exact-arity language \
     rejects malformed scopes."
 
 register_result "rsh-sat-three-occurrences" where
@@ -337,6 +338,26 @@ register_result "sh-max-three-sat-search-approximation" where
     most one third. The bound includes seed preparation and holds on every seed. The native \
     3CNF input allows clauses of width at most three and counts repetitions. Output bits use \
     first-occurrence assignment encoding."
+
+register_result "sh-gap-max-two-sat" where
+  title := "Gap Max-2SAT clause-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.1 (ten-clause gadget)",
+      locator := "p. 240" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapMaxTwoSAT_power_lower_bounds]
+  scope := "At width two and any larger allowed width, the promise separates formulas with \
+    value at least 7/10 from formulas with value at most 7/10 − 1/(30 · 2^77). It also allows \
+    lowering the completeness threshold or raising soundness while keeping a positive gap. \
+    Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
+    solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the binary encoding length \
+    for 0 < p < 1, where m counts clauses with multiplicity. The clock holds on every seed."
 
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"

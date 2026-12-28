@@ -86,16 +86,18 @@ theorem unsatVal_formula_toMaxTwoSAT {φ : CNF ℕ} (h3 : ∀ c ∈ φ, c.length
     cast_linarith [countUnsat_add_countP_eval φ fun v => σ (2 * v),
       countUnsat_add_countP_eval (toMaxTwoSAT φ).formula σ]
 
-/-- **MAX-E3SAT reduces to MAX 2-SAT, preserving the gap**: the gadget reduction `toMaxTwoSAT` maps
-satisfiable formulas to formulas of value at least `7 / 10`, and formulas of value at most `s` to
-formulas of value at most `(6 + s) / 10`. -/
-theorem polyTimeReducible_GapExactThreeSAT_GapKSAT {s : ℝ} {P : GapKSATSpec} (hw : 2 ≤ P.width)
-    (hc : P.completeness ≤ 7 / 10) (hs : (6 + s) / 10 ≤ P.soundness) :
-    PromiseProblem.PolyTimeReducible encCNF encCNF (GapExactThreeSAT s) (GapKSAT P) := by
+/-- The MAX-E3SAT gadget reduction uses at most ten clauses per source clause plus the single
+clause needed by the malformed-width fallback. -/
+theorem exists_linear_clause_reduction_GapExactThreeSAT_GapKSAT {s : ℝ} {P : GapKSATSpec}
+    (hw : 2 ≤ P.width) (hc : P.completeness ≤ 7 / 10) (hs : (6 + s) / 10 ≤ P.soundness) :
+    ∃ f : CNF ℕ → CNF ℕ, ComputableInPolyTime f encCNF encCNF ∧
+      Set.MapsTo f (GapExactThreeSAT s).yes (GapKSAT P).yes ∧
+      Set.MapsTo f (GapExactThreeSAT s).no (GapKSAT P).no ∧
+      ∀ φ, (f φ).length ≤ 10 * φ.length + 1 := by
   have hs1 : s < 1 := by linarith [P.soundness_lt_completeness]
   have hwidth (φ : CNF ℕ) : ∀ c ∈ (toMaxTwoSAT φ).formula, c.length ≤ P.width :=
     fun c hc => (length_le_two_of_mem_formula_toMaxTwoSAT hc).trans hw
-  refine ⟨fun φ => (toMaxTwoSAT φ).formula, by fun_prop, fun φ hφ => ?_, fun φ hφ => ?_⟩
+  refine ⟨fun φ => (toMaxTwoSAT φ).formula, by fun_prop, fun φ hφ => ?_, fun φ hφ => ?_, ?_⟩
   · rw [yes_GapExactThreeSAT] at hφ
     refine mem_yes_GapKSAT.2 ⟨hwidth φ, ?_⟩
     rcases eq_or_ne φ [] with rfl | hne
@@ -109,6 +111,20 @@ theorem polyTimeReducible_GapExactThreeSAT_GapKSAT {s : ℝ} {P : GapKSATSpec} (
     refine mem_no_GapKSAT.2 ⟨hwidth φ, ?_⟩
     rw [unsatVal_formula_toMaxTwoSAT h3 hne]
     linarith
+  · intro φ
+    by_cases h3 : ∀ c ∈ φ, c.length = 3
+    · exact (length_formula_toMaxTwoSAT h3).le.trans (Nat.le_add_right _ _)
+    · have hguard : (φ.all fun c => c.length == 3) = false := by simpa using h3
+      simp [toMaxTwoSAT, hguard]
+
+/-- **MAX-E3SAT reduces to MAX 2-SAT, preserving the gap**: the gadget reduction `toMaxTwoSAT` maps
+satisfiable formulas to formulas of value at least `7 / 10`, and formulas of value at most `s` to
+formulas of value at most `(6 + s) / 10`. -/
+theorem polyTimeReducible_GapExactThreeSAT_GapKSAT {s : ℝ} {P : GapKSATSpec} (hw : 2 ≤ P.width)
+    (hc : P.completeness ≤ 7 / 10) (hs : (6 + s) / 10 ≤ P.soundness) :
+    PromiseProblem.PolyTimeReducible encCNF encCNF (GapExactThreeSAT s) (GapKSAT P) := by
+  obtain ⟨f, hf, hy, hn, _⟩ := exists_linear_clause_reduction_GapExactThreeSAT_GapKSAT hw hc hs
+  exact ⟨f, hf, hy, hn⟩
 
 /-- **MAX 2-SAT is NP-hard to approximate**: for every `P : GapKSATSpec` of width at least two, with
 completeness at most `7 / 10` and soundness above `11 / 16`, it is NP-hard to distinguish formulas
