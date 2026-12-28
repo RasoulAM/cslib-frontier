@@ -8,6 +8,7 @@ module
 -- upstream: candidate (Mathlib)
 
 public import CslibFrontier.Init
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.SignedIncidence
 public import Mathlib.LinearAlgebra.Matrix.Rank
 public import Mathlib.Algebra.Field.ZMod
 import CslibFrontier.Foundations.LinearAlgebra.FiniteCount
@@ -45,10 +46,19 @@ so a loop contributes twice and cancels. Parallel occurrences retain their colum
 @[expose] def endpointIncidence (u v : E → V) : Matrix V E (ZMod 2) :=
   fun a e => (if a = u e then 1 else 0) + if a = v e then 1 else 0
 
+omit [Fintype V] in
+/-- Over the two-element field signed and unsigned endpoint contributions coincide. -/
+theorem endpointIncidence_eq_signedIncidence (u v : E → V) :
+    endpointIncidence u v = signedIncidence (ZMod 2) u v := by
+  ext x e
+  exact (CharTwo.sub_eq_add _ _).symm
+
 /-- The transpose incidence map computes endpoint differences over the two-element field. -/
 theorem endpointIncidence_transpose_mulVec (u v : E → V) (s : V → ZMod 2) (e : E) :
     (endpointIncidence u v).transpose.mulVec s e = s (u e) + s (v e) := by
-  simp [endpointIncidence, mulVec, dotProduct, add_mul, Finset.sum_add_distrib]
+  rw [endpointIncidence_eq_signedIncidence, ← CharTwo.sub_eq_add]
+  simpa only [mulVec, dotProduct, transpose_apply, mul_comm] using
+    sum_mul_signedIncidence u v s e
 
 /-- The kernel of the transpose incidence map consists exactly of endpoint-constant functions. -/
 theorem mem_ker_endpointIncidence_transpose (u v : E → V) (s : V → ZMod 2) :
