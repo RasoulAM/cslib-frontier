@@ -17,10 +17,10 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Poly
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Computability.Probabilistic.Oracle.StatelessSubstitution
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -437,11 +437,10 @@ theorem eval_run_quoteSigHandler (S : WordSignatureScheme)
                 return (sig, ()))).run
             (queried.map fun r => quoteMsg H hk (decQuoteClaim.decode r)))
       simp only [OracleComp.interpret_bind, OracleComp.interpret_map,
-        ProbOracleComp.interpret_query, OracleComp.interpret_pure, StateT.run_bind,
-        StateT.run_map, StateT.run_pure]
+        ProbOracleComp.interpret_query, OracleComp.interpret_pure, rhl_inline]
       simp only [StateT.run, WordSignatureScheme.signingOracle, SignatureScheme.signingOracleOf,
         SignatureScheme.signingOracleOn, ↓reduceIte, attestQuoteOracle, attestSign,
-        List.map_cons, pmf_norm, msg]
+        List.map_cons, rhl_inline, msg]
       refine PMF.bind_congr_on_support _ _ _ fun sig hsig => ?_
       rw [List.take_of_length_le (hbound _ sig hsig)])
     program []
@@ -479,36 +478,25 @@ theorem succProbability_quoteForgeGame_le (S : WordSignatureScheme)
     simp only [WordSignatureScheme.eufCmaGame, quoteSigForger,
       ProbOracleComp.eval_run_interpret_eq_runWith, ProbOracleComp.runWith_bind,
       ProbOracleComp.runWith_sample, ProbOracleComp.runWith_pure,
-      BitString.eval_sampleList, pmf_norm]
+      BitString.eval_sampleList, rhl_inline]
     refine PMF.bind_congr_on_support _ _ _ fun keys hkeys =>
       PMF.bind_congr_on_support _ _ _ fun hk _ => ?_
     rw [eval_run_quoteSigHandler S H (hbound keys hkeys), PMF.bind_map]
     rfl
-  have hcol : ProbComp.eval (collisionGame H (fun _ _ => true)
-        (quoteCollisionFinder S H adversary) n) =
-      (ProbComp.eval (S.keyGen n)).bind fun keys =>
-        (BitString.uniformList n).bind fun hk =>
-          (runDist keys hk).bind fun out =>
-            PMF.pure (isCollision H (fun _ _ => true) n hk
-              (quoteCollisionOf H hk out).1 (quoteCollisionOf H hk out).2) := by
-    simp only [collisionGame, quoteCollisionFinder, BitString.eval_sampleList, pmf_norm]
-    rw [PMF.bind_comm]
-  have hgame : ProbComp.eval (quoteForgeGame S H adversary n) =
-      (ProbComp.eval (S.keyGen n)).bind fun keys =>
-        (BitString.uniformList n).bind fun hk =>
-          (runDist keys hk).bind fun ⟨⟨stmtStar, sigStar⟩, queried⟩ =>
-            PMF.pure (!queried.any (fun raw => decQuoteClaim.decode raw == stmtStar) &&
-              attestVerify S H hk keys.1 stmtStar sigStar) := by
-    simp only [quoteForgeGame, attestKeyGen, BitString.eval_sampleList, pmf_norm]
-    rfl
-  rw [hgame, hsig, hcol]
+  rw [hsig]
+  simp only [quoteForgeGame, attestKeyGen, collisionGame, quoteCollisionFinder,
+    BitString.eval_sampleList, rhl_inline]
+  refine le_trans ?_ (add_le_add le_rfl (le_of_eq (by
+    rhl_swap right keys to_front
+    rfl)))
   refine Game.succProbability_bind_le_add_on_support _ fun keys _ =>
     Game.succProbability_bind_le_add_on_support _ fun hk _ =>
       Game.succProbability_bind_le_add_on_support _ fun ⟨⟨stmtStar, sigStar⟩, queried⟩ _ => ?_
   dsimp only
   cases hwin : (!queried.any (fun raw => decQuoteClaim.decode raw == stmtStar) &&
       attestVerify S H hk keys.1 stmtStar sigStar)
-  · simp [Game.succProbability]
+  · simp only [Game.succProbability, PMF.pure_apply, Bool.true_eq_false, ↓reduceIte,
+      ENNReal.toNNReal_zero, zero_le]
   · obtain ⟨hfresh, hver⟩ := Bool.and_eq_true_iff.mp hwin
     cases hfind : (queried.find? fun raw =>
         quoteMsg H hk (decQuoteClaim.decode raw) == quoteMsg H hk stmtStar).isSome
@@ -573,8 +561,8 @@ theorem succProbability_quoteForgeGame_fixedCollisionForger (S : WordSignatureSc
       (quoteForgeGame S H (fixedQuoteCollisionForger bound stmt₀ stmt₁) n) = PMF.pure true := by
     simp only [quoteForgeGame, attestKeyGen, runAttestQuoteOracle, fixedQuoteCollisionForger,
       OracleComp.interpret_bind, OracleComp.interpret_map, ProbOracleComp.interpret_query,
-      OracleComp.interpret_pure, StateT.run_bind, StateT.run_map, StateT.run_pure]
-    simp only [StateT.run, attestQuoteOracle, attestSign, BitString.eval_sampleList, pmf_norm]
+      OracleComp.interpret_pure, rhl_inline]
+    simp only [StateT.run, attestQuoteOracle, attestSign, BitString.eval_sampleList, rhl_inline]
     refine (PMF.bind_congr_on_support _ _ _ fun keys hkeys => ?_).trans (PMF.bind_const _ _)
     refine (PMF.bind_congr_on_support _ _ _ fun hk hhk => ?_).trans (PMF.bind_const _ _)
     have hlen : hk.length = n := BitString.length_of_mem_support_uniformList hhk

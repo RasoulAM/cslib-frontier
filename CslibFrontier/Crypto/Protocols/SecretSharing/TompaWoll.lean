@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Product
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.Pointwise
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -272,11 +273,9 @@ private theorem authGen_map_view_keys [Fintype F] [DecidableEq Party]
       (PMF.uniformOfFintype (↥T → AuthShare F m)).bind fun σ =>
         (PMF.uniformOfFintype (Fin m → F)).map fun keys => (σ, keys) := by
   classical
-  simp only [authGen, PMF.map_bind, PMF.map_comp, Function.comp_def]
-  refine (congrArg _ <| funext fun keys => (?_ :
-      (PMF.uniformOfFintype (↥T → AuthShare F m)).map (·, keys) = _).symm).trans
-    (by simpa only [PMF.map, Function.comp_def] using
-      PMF.bind_comm _ _ fun keys σ => PMF.pure (σ, keys))
+  simp only [authGen, rhl_inline]
+  rhl_swap right keys to_front
+  refine congrArg _ (funext fun keys => Eq.symm ?_)
   trans ((PMF.uniformOfFintype _).map fun x => (authViewEquiv F m T x, keys))
   · relabel_uniform (authViewEquiv F m T).symm
   simp_rw [← PMF.uniformOfFintype_prod, PMF.map_bind, PMF.map_comp]
@@ -284,8 +283,7 @@ private theorem authGen_map_view_keys [Fintype F] [DecidableEq Party]
     [← Shamir.uniformOfFintype_map_restrict_share_pi params T hT (fun j => keys j * secret)]
   rw [← Shamir.uniformOfFintype_map_restrict_share params T hT secret,
     ← Shamir.uniformOfFintype_map_restrict_share_pi params T hT keys]
-  simp only [PMF.bind_map, PMF.map_comp, Function.comp_def, authViewEquiv, Equiv.coe_fn_mk,
-    authShare]
+  simp only [rhl_inline, authViewEquiv, Equiv.coe_fn_mk, authShare]
 
 /-- **Exact `t`-threshold marginal uniformity:** for any `T` with `T.card ≤ params.threshold`,
 `AuthShamir`'s share vector on `T` is uniformly distributed on `↥T → AuthShare F m`, independent
@@ -452,12 +450,13 @@ private theorem wrongSecretForgeDist_eq [Fintype F] [DecidableEq F] [DecidableEq
         (PMF.uniformOfFintype (Fin m → F)).map
           (forgeWrongSecretPred params m T S secret forge σ_T) := by
   classical
-  have hrew := congrArg (PMF.map fun p => forgeWrongSecretPred params m T S secret forge p.1 p.2)
-    (authGen_map_view_keys params m T hT secret)
-  simp only [PMF.map_bind, PMF.map_comp, Function.comp_def] at hrew
-  refine (congrArg (authGen params m).map <| funext fun r => ?_).trans hrew
+  refine (congrArg (authGen params m).map <| funext fun r => ?_).trans (by
+    simpa only [rhl_inline] using congrArg
+      (PMF.map fun p => forgeWrongSecretPred params m T S secret forge p.1 p.2)
+      (authGen_map_view_keys params m T hT secret))
   rw [authReconstruct_submitForgedShares_eq params m T S hs r secret]
-  split_ifs with hcond <;> simp [forgeWrongSecretPred, hcond, add_eq_left]
+  split_ifs with hcond <;> simp only [forgeWrongSecretPred, hcond, add_eq_left, Option.any_some,
+    Option.any_none, ne_eq, implies_true, true_and, false_and, decide_false]
 
 /-- **Exact cheating-detection probability (`= 1 / q^m`)**: if an adaptive coalition `T`
 (`T.card ≤ params.threshold`) tampers with its shares so that the induced secret shift

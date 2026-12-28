@@ -13,6 +13,7 @@ import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Product.Event
 import CslibFrontier.Tactic.ENNRealToReal
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # The re-encryption check of `FO-notbot` is load-bearing
@@ -338,8 +339,7 @@ theorem advantage_eagerNoCheckGame_leakAdv [Finite R] [Fintype CT] [Fintype K] [
     ⟨leakyPKE P, sampleMsg, sampleKey⟩
   have h1 : S.eagerNoCheckGame leakAdv true true ≤ (Fintype.card K : ℝ≥0∞)⁻¹ := by
     simp only [S, Scheme.eagerNoCheckGame, Scheme.keyGenNotBot, Scheme.encapsNotBot,
-      Scheme.encapsBot, ProbComp.eval_bind, ProbComp.eval_pure, PMF.monad_bind_eq_bind,
-      PMF.bind_bind, PMF.pure_bind]
+      Scheme.encapsBot, rhl_inline]
     refine bind_apply_le_on_support _ fun ⟨pk, sk⟩ hk => bind_apply_le_on_support _ fun s _ =>
       bind_apply_le_on_support _ fun G hG => bind_apply_le_on_support _ fun H _ =>
         bind_apply_le_on_support _ fun m _ => ?_
@@ -349,12 +349,10 @@ theorem advantage_eagerNoCheckGame_leakAdv [Finite R] [Fintype CT] [Fintype K] [
     rw [hkey, bind_pure_decide_eq_apply_true, uniformOfFintype_apply]
   have h0 : S.eagerNoCheckGame leakAdv false false ≤ n * (Fintype.card K : ℝ≥0∞)⁻¹ := by
     simp only [S, Scheme.eagerNoCheckGame, Scheme.keyTable, Scheme.keyGenNotBot,
-      Scheme.encapsNotBot, Scheme.encapsBot, ProbComp.eval_bind, ProbComp.eval_pure,
-      PMF.monad_bind_eq_bind, PMF.bind_bind, PMF.pure_bind]
+      Scheme.encapsNotBot, Scheme.encapsBot, rhl_inline]
+    rhl_swap left m before H
     refine bind_apply_le_on_support _ fun ⟨pk, sk⟩ hk => bind_apply_le_on_support _ fun s _ =>
-      bind_apply_le_on_support _ fun G hG => ?_
-    rw [PMF.bind_comm]
-    refine bind_apply_le_on_support _ fun m _ => ?_
+      bind_apply_le_on_support _ fun G hG => bind_apply_le_on_support _ fun m _ => ?_
     have hdec := leakyPKE_dec_some (hcorr pk sk hk m (G m) ((mem_support_pi_iff _ _).1 hG m))
     simp only [encT_leakyPKE, Bool.false_eq_true, ite_false,
       interpret_leakAdv ⟨leakyPKE P, sampleMsg, sampleKey⟩ _ _ ⟨sk, pk, s⟩ _ m hdec,
@@ -365,9 +363,9 @@ theorem advantage_eagerNoCheckGame_leakAdv [Finite R] [Fintype CT] [Fintype K] [
     set c := P.encDet pk m (G m)
     have hab (i : Fin n) : ((false, fun _ => false, (c, some i)) : Bool × (Fin n → Bool) × _) ≠
         (false, fun _ => true, (c, some i)) := by
-      simpa using fun h => Bool.false_ne_true (congrFun h i)
+      exact fun h => Bool.false_ne_true (congrFun (congrArg (·.2.1) h) i)
     refine (MeasureTheory.measure_mono fun H hH => ?_).trans
-      ((pi_toOuterMeasure_exists_le hab).trans_eq (by simp))
+      ((pi_toOuterMeasure_exists_le hab).trans_eq (by simp only [Fintype.card_fin]))
     simp only [Set.mem_preimage, Set.mem_singleton_iff, decide_eq_false_iff_not] at hH
     by_contra hne
     simp only [Set.mem_ofPred_eq, not_exists] at hne

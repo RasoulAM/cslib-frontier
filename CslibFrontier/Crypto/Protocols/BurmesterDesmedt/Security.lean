@@ -24,7 +24,7 @@ import CslibFrontier.Foundations.Data.ZMod.Neighbors
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
 import CslibFrontier.Tactic.UpdateSimp
@@ -274,7 +274,7 @@ private theorem advantage_bdWordRealRun_typed_le (F : PrimeOrderGroupFamily)
       ((bdWordRealRun F m n d).eval.bind test)
       ((bdTypedRealDist F m d).bind fun t => test (encodeTranscript F d t)) ≤
       (m : ℝ≥0) / 2 ^ n + (m : ℝ≥0) * (F.order d : ℝ≥0)⁻¹ := by
-  simp only [bdWordRealRun, bdTypedRealDist, pmf_norm, encodeTranscript, List.map_ofFn]
+  simp only [bdWordRealRun, bdTypedRealDist, rhl_inline, encodeTranscript, List.map_ofFn]
   refine advantage_bind_bdWordSampleExps_ofFn_le F m n d _ _ fun a => ?_
   rw [bdWordRound2OfExps_ofFn, bdWordRound1_ofFn, bdWordGroupKey_ofFn]
 
@@ -285,7 +285,7 @@ private theorem advantage_bdWordIdealRun_typed_le (F : PrimeOrderGroupFamily)
       ((bdWordIdealRun F m n d).eval.bind test)
       ((bdTypedIdealDist F m d).bind fun t => test (encodeTranscript F d t)) ≤
       ((m : ℝ≥0) + 1) / 2 ^ n + (m : ℝ≥0) * (F.order d : ℝ≥0)⁻¹ := by
-  simp only [bdWordIdealRun, bdTypedIdealDist, pmf_norm, encodeTranscript, List.map_ofFn]
+  simp only [bdWordIdealRun, bdTypedIdealDist, rhl_inline, encodeTranscript, List.map_ofFn]
   rw [show ((m : ℝ≥0) + 1) / 2 ^ n + (m : ℝ≥0) * (F.order d : ℝ≥0)⁻¹ =
       ((m : ℝ≥0) / 2 ^ n + (m : ℝ≥0) * (F.order d : ℝ≥0)⁻¹) + 1 / 2 ^ n by ring]
   let mid : Game := (PMF.uniformOfFintype (ZMod m → ZMod (F.order d))).bind fun r =>
@@ -325,7 +325,7 @@ private noncomputable def bdHybridTyped (F : PrimeOrderGroupFamily) (m : ℕ) [N
 
 private theorem bdHybridTyped_zero_false (F : PrimeOrderGroupFamily) (m : ℕ) [NeZero m]
     (d : F.Desc) : bdHybridTyped F m d 0 false = bdTypedRealDist F m d := by
-  simp only [bdHybridTyped, bdTypedRealDist, bdHybridScalar, pmf_norm, Nat.not_lt_zero,
+  simp only [bdHybridTyped, bdTypedRealDist, bdHybridScalar, rhl_inline, Nat.not_lt_zero,
     ↓reduceIte, Bool.false_eq_true, PMF.bind_const, round1Pub, round2OfPub, groupKey,
     Finset.sum_smul, sub_smul, smul_sub, smul_smul, sub_add_cancel]
   refine congrArg (PMF.bind _) (funext fun r => congrArg PMF.pure (Prod.ext rfl (Prod.ext ?_ rfl)))
@@ -333,7 +333,7 @@ private theorem bdHybridTyped_zero_false (F : PrimeOrderGroupFamily) (m : ℕ) [
 
 private theorem bdHybridTyped_zero_true (F : PrimeOrderGroupFamily) (m : ℕ) [NeZero m]
     (d : F.Desc) : bdHybridTyped F m d 0 true = bdTypedIdealDist F m d := by
-  simp only [bdHybridTyped, bdTypedIdealDist, bdHybridScalar, pmf_norm, Nat.not_lt_zero,
+  simp only [bdHybridTyped, bdTypedIdealDist, bdHybridScalar, rhl_inline, Nat.not_lt_zero,
     ↓reduceIte, PMF.bind_const, round1Pub, round2OfPub, sub_smul, smul_sub, smul_smul,
     sub_add_cancel]
   refine congrArg (PMF.bind _) (funext fun r => congrArg (PMF.bind _) (funext fun _ =>
@@ -363,7 +363,8 @@ private theorem bdShiftInv_involutive {m q : ℕ} [Fact q.Prime] [NeZero m] (hmq
 private theorem bdHybridTyped_m_false_eq_true (F : PrimeOrderGroupFamily) {m : ℕ} [NeZero m]
     (d : F.Desc) (hmq : m < F.order d) :
     bdHybridTyped F m d m false = bdHybridTyped F m d m true := by
-  simp only [bdHybridTyped, bdHybridScalar, ZMod.val_lt, ↓reduceIte, pmf_norm, Bool.false_eq_true]
+  simp only [bdHybridTyped, bdHybridScalar, ZMod.val_lt, ↓reduceIte, rhl_inline,
+    Bool.false_eq_true]
   refine congrArg (PMF.bind _) (funext fun r => ?_)
   relabel_uniform (bdShiftInv_involutive hmq).toPerm with p
   simp [bdShiftInv]
@@ -511,7 +512,7 @@ private theorem ddhRealTupleLaw_bind_bdEmbedTyped (F : PrimeOrderGroupFamily) {m
         cont (bdRealUpdateEquiv (q := F.order d) hm2 (k : ZMod m) (ab, r)).1).trans
     (Probability.PMF.uniformOfFintype_bind_bind_fst_equiv (bdRealUpdateEquiv hm2 (k : ZMod m)) cont)
   rw [← PMF.uniformOfFintype_prod]
-  simp only [PrimeOrderGroupFamily.ddhRealTupleLaw, bdEmbedTyped, pmf_norm, cont, bdHybridTuple,
+  simp only [PrimeOrderGroupFamily.ddhRealTupleLaw, bdEmbedTyped, rhl_inline, cont, bdHybridTuple,
     bdRealUpdateEquiv, Equiv.coe_fn_mk, bdEmbedZ_eq F hm2, bdEmbedTerm_real_eq F hm, ← sub_smul,
     ← Finset.sum_smul]
 
@@ -530,10 +531,10 @@ private theorem ddhRandomTupleLaw_bind_bdEmbedTyped (F : PrimeOrderGroupFamily) 
             cont (bdRealUpdateEquiv (q := F.order d) hm2 (k : ZMod m) (ab, r)).1
               (bdRandomUpdateEquiv (q := F.order d) (k : ZMod m) (γ, s)).1).trans ?_
   · rw [← PMF.uniformOfFintype_prod]
-    simp only [PrimeOrderGroupFamily.ddhRandomTupleLaw, bdEmbedTyped, pmf_norm, cont, bdHybridTuple,
-      bdRealUpdateEquiv, bdRandomUpdateEquiv, Equiv.coe_fn_mk, bdEmbedZ_eq F hm2,
+    simp only [PrimeOrderGroupFamily.ddhRandomTupleLaw, bdEmbedTyped, rhl_inline, cont,
+      bdHybridTuple, bdRealUpdateEquiv, bdRandomUpdateEquiv, Equiv.coe_fn_mk, bdEmbedZ_eq F hm2,
       bdEmbedTerm_random_eq F hm hkm, ← sub_smul, ← Finset.sum_smul]
-    pmf_swap
+    rhl_swap right γ before r
   · simp_rw [Probability.PMF.uniformOfFintype_bind_bind_fst_equiv
       (bdRandomUpdateEquiv (q := F.order d) (k : ZMod m))]
     exact Probability.PMF.uniformOfFintype_bind_bind_fst_equiv
@@ -934,8 +935,7 @@ private theorem bdWordEmbedDDH_tupleLaw_eq (F : PrimeOrderGroupFamily)
     (setup n).bind (fun d => (tupleLaw d).bind fun t =>
         (W n (d, F.encode d t.1, F.encode d t.2.1, F.encode d t.2.2)).eval) =
       bdEmbedWordWithTupleLaw F setup tupleLaw m A n := by
-  unfold bdWordEmbedDDH bdEmbedWordWithTupleLaw
-  simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.map, Function.comp_def,
+  simp only [bdWordEmbedDDH, bdEmbedWordWithTupleLaw, PMF.map, rhl_inline,
     show ∀ (p : Prop) [Decidable p] (x : Bool),
       (if p then Bool.not else id) x = (if p then !x else x)
       from fun p _ x => by split_ifs <;> rfl]
@@ -975,7 +975,7 @@ private theorem advantage_bdEmbedInner_close_le (F : PrimeOrderGroupFamily) (mVa
     show typedRun = (PMF.uniformOfFintype (ZMod mVal → ZMod q)).bind fun r =>
       (PMF.uniformOfFintype (ZMod mVal → ZMod q)).bind fun s =>
         (PMF.uniformOfFintype (ZMod q)).bind fun γ => eval r s (γ • F.generator d) by
-      simp only [typedRun, bdEmbedTyped, pmf_norm, encodeTranscript, List.map_ofFn, eval,
+      simp only [typedRun, bdEmbedTyped, rhl_inline, encodeTranscript, List.map_ofFn, eval,
         bdEmbedEvalF]
       rfl]
   let mid1 : Game := (PMF.uniformOfFintype (ZMod mVal → ZMod q)).bind fun r =>
@@ -1008,16 +1008,15 @@ private theorem advantage_bdEmbedWordWithTupleLaw_exact_le (F : PrimeOrderGroupF
       (4 * (m n : ℝ≥0) + 1) / 2 ^ n := by
   let : NeZero (m n) := ⟨by omega⟩
   let : NeZero (2 * m n) := ⟨by omega⟩
-  dsimp only
+  dsimp only [bdEmbedWordWithTupleLaw]
+  rhl_swap left j to_front
   rw [show (4 * (m n : ℝ≥0) + 1) / 2 ^ n = (2 * (m n : ℝ≥0)) / 2 ^ n + (2 * (m n : ℝ≥0) + 1) / 2 ^ n
-      by ring,
-    show bdEmbedWordWithTupleLaw F setup tupleLaw m A n =
-      (ProbComp.sampleModNat n (2 * m n)).eval.bind (bdEmbedWordBody F setup tupleLaw m A n) by
-      unfold bdEmbedWordWithTupleLaw bdEmbedWordBody
-      pmf_swap]
+      by ring]
+  change Game.advantage ((ProbComp.sampleModNat n (2 * m n)).eval.bind
+      (bdEmbedWordBody F setup tupleLaw m A n)) _ ≤ _
   game_trans [(PMF.uniformOfFintype (Fin (2 * m n))).bind fun j =>
       bdEmbedWordBody F setup tupleLaw m A n j.val] using [
-    by simpa [Nat.cast_mul, Nat.cast_ofNat] using
+    by simpa only [Nat.cast_mul, Nat.cast_ofNat] using
       Game.advantage_bind_sampleModNat_fin_le n (2 * m n) (bdEmbedWordBody F setup tupleLaw m A n),
     by
       dsimp only [bdEmbedWordBody, bdEmbedExactWithTupleLaw, bdEmbedExactBody]
@@ -1115,23 +1114,15 @@ private theorem advantage_bdEmbedExact_ddh_le (F : PrimeOrderGroupFamily) (setup
             W n (d, F.encode d u, F.encode d v, F.encode d w)) n) +
       (8 * (m n : ℝ≥0) + 2) / 2 ^ n := by
   intro _ W
-  let realG := F.ddhRealGame setup
-    (fun n d u v w => W n (d, F.encode d u, F.encode d v, F.encode d w)) n
-  let randG := F.ddhRandomGame setup
-    (fun n d u v w => W n (d, F.encode d u, F.encode d v, F.encode d w)) n
   have he1 := advantage_bdEmbedWordWithTupleLaw_exact_le F setup F.ddhRealTupleLaw m A n hm3
   have he2 := advantage_bdEmbedWordWithTupleLaw_exact_le F setup F.ddhRandomTupleLaw m A n hm3
-  dsimp only at he1 he2
-  rw [show bdEmbedWordWithTupleLaw F setup F.ddhRealTupleLaw m A n = realG by
-      simp [← bdWordEmbedDDH_tupleLaw_eq, realG, W, PrimeOrderGroupFamily.ddhRealGame_eq,
-        Game.withSetup, ddhRealExperiment, PrimeOrderGroupFamily.ddhRealTupleLaw, pmf_norm]] at he1
-  rw [show bdEmbedWordWithTupleLaw F setup F.ddhRandomTupleLaw m A n = randG by
-      simp [← bdWordEmbedDDH_tupleLaw_eq, randG, W, PrimeOrderGroupFamily.ddhRandomGame_eq,
-        Game.withSetup, ddhRandomExperiment, PrimeOrderGroupFamily.ddhRandomTupleLaw,
-        pmf_norm]] at he2
-  rw [show realG.advantage randG + (8 * (m n : ℝ≥0) + 2) / 2 ^ n =
-    (4 * (m n : ℝ≥0) + 1) / 2 ^ n + realG.advantage randG + (4 * (m n : ℝ≥0) + 1) / 2 ^ n by ring]
-  game_trans [realG, randG] using [he1, le_rfl, he2]
+  simp only [← bdWordEmbedDDH_tupleLaw_eq, PrimeOrderGroupFamily.ddhRealTupleLaw,
+    PrimeOrderGroupFamily.ddhRandomTupleLaw, rhl_inline] at he1 he2
+  simp only [W, PrimeOrderGroupFamily.ddhRealGame_eq, PrimeOrderGroupFamily.ddhRandomGame_eq,
+    Game.withSetup, eval_ddhRealExperiment, eval_ddhRandomExperiment]
+  rw [show ∀ x : ℝ≥0, x + (8 * (m n : ℝ≥0) + 2) / 2 ^ n =
+    (4 * (m n : ℝ≥0) + 1) / 2 ^ n + x + (4 * (m n : ℝ≥0) + 1) / 2 ^ n from fun _ => by ring]
+  game_trans [_, _] using [he1, le_rfl, he2]
 
 /-- Concrete word-level reduction of single-session passive Burmester-Desmedt security to
 single-instance DDH. -/

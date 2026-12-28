@@ -14,12 +14,11 @@ import CslibFrontier.Crypto.Protocols.AKE.BR93.Hop3Couple
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Foundations.Data.List.ZipIdxFind
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation.Terminal
 import CslibFrontier.Languages.Probabilistic.Presample
 import CslibFrontier.Tactic.ENNRealToReal
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -49,18 +48,18 @@ private theorem simPreChallenger_eq_simBR93 (F : PrimeOrderGroupFamily) (S : Wor
   intro dSample dUnif
   have hSV : dSample.map ZMod.val = ProbComp.eval (F.sampleExp n d) := by
     ext x
-    simp only [dSample, PMF.map_comp, PMF.map_apply, Function.comp_def]
+    simp only [dSample, rhl_inline, PMF.map_apply]
     refine (tsum_congr fun a => ?_).trans (tsum_ite_eq' x _)
     by_cases h0 : ProbComp.eval (F.sampleExp n d) a = 0
-    · simp [h0]
+    · simp only [h0, ite_self]
     · simp only [ZMod.val_natCast, Nat.mod_eq_of_lt
         (F.lt_order_of_mem_support_sampleExp ((PMF.mem_support_iff _ _).mpr h0))]
   funext ⟨op, req⟩ s
   cases op with
   | sendInit =>
-    simp only [simPreChallenger, hSV, ite_self, simBR93Challenger, signedDH, pmf_norm,
+    simp only [simPreChallenger, hSV, ite_self, simBR93Challenger, signedDH, rhl_inline,
       decSignedShareMsg.decode_enc]
-    simp only [PMF.map, pmf_norm]
+    simp only [PMF.map, rhl_inline]
   | sendRespond =>
     simp only [simPreChallenger, hSV, ite_self, simBR93Challenger, Bool.true_and]
   | getParams | sendFinish | reveal | corrupt | test =>
@@ -165,14 +164,11 @@ private theorem ddh_unif_pair_avg_bind {α : Type*} {M : ℕ} (hMpos : 0 < M) [N
       (μ.bind fun a => (PMF.uniformOfFintype (Fin M)).bind fun i =>
         (PMF.uniformOfFintype (Fin M)).bind fun j => f a i j) : ℝ) =
     ∑ ij : Fin M × Fin M, (Game.succProbability (μ.bind fun a => f a ij.1 ij.2) : ℝ) := by
-  rw [show (μ.bind fun a => (PMF.uniformOfFintype (Fin M)).bind fun i =>
-      (PMF.uniformOfFintype (Fin M)).bind fun j => f a i j) =
-      (PMF.uniformOfFintype (Fin M)).bind fun i => (PMF.uniformOfFintype (Fin M)).bind fun j =>
-        μ.bind fun a => f a i j by pmf_swap]
   have hENN :
-      ((PMF.uniformOfFintype (Fin M)).bind fun i =>
-        (PMF.uniformOfFintype (Fin M)).bind fun j => μ.bind fun a => f a i j) true =
+      (μ.bind fun a => (PMF.uniformOfFintype (Fin M)).bind fun i =>
+        (PMF.uniformOfFintype (Fin M)).bind fun j => f a i j) true =
       ((M : ENNReal) ^ 2)⁻¹ * ∑ ij : Fin M × Fin M, (μ.bind fun a => f a ij.1 ij.2) true := by
+    rhl_swap left a after j
     simp only [PMF.bind_apply, PMF.uniformOfFintype_apply, Fintype.card_fin, tsum_fintype,
       Fintype.sum_prod_type, Finset.mul_sum, ← mul_assoc, sq,
       ENNReal.mul_inv (Or.inl (Nat.cast_ne_zero.mpr hMpos.ne')) (Or.inl (ENNReal.natCast_ne_top M))]
@@ -194,7 +190,7 @@ private theorem simPreChallenger_presample_exp_alice (F : PrimeOrderGroupFamily)
     dA (fun s => iStar < s.alice.length)
     (fun _ _ ⟨op, _⟩ s hd => by
       cases op <;> try rfl
-      simp [simPreChallenger, beq_false_of_ne (by omega : s.alice.length ≠ iStar)])
+      simp only [simPreChallenger, beq_false_of_ne hd.ne', Bool.false_eq_true, ↓reduceIte])
     (fun d' q s hd a s' hm => lt_of_lt_of_le hd
       (simPreChallenger_step_mono F S n d pkA skA pkB skB iStar jStar ideal d' dB dC q s a s'
         hm).1.1)
@@ -202,9 +198,10 @@ private theorem simPreChallenger_presample_exp_alice (F : PrimeOrderGroupFamily)
       cases op with
       | sendInit =>
         by_cases heq : s.alice.length = iStar
-        · refine Or.inr ⟨by simp [simPreChallenger, heq, pmf_norm], fun α a s' hm => ?_⟩
+        · refine Or.inr ⟨by simp only [simPreChallenger, heq, beq_self_eq_true, ↓reduceIte,
+            rhl_inline], fun α a s' hm => ?_⟩
           supp_cases hm [simPreChallenger, heq, beq_self_eq_true]
-          simp
+          simp only [List.length_append, List.length_singleton]
           omega
         · refine Or.inl ⟨fun _ _ => by simp [simPreChallenger, beq_false_of_ne heq],
             fun a s' hm => ?_⟩
@@ -218,7 +215,7 @@ private theorem simPreChallenger_presample_exp_alice (F : PrimeOrderGroupFamily)
         have heq := (simPreChallenger_step_mono F S n d pkA skA pkB skB iStar jStar ideal
           dA dB dC (_, req) s a s' hm).1.2 (by rintro ⟨⟩)
         omega)
-    (adversary n []) {} (by simp)
+    (adversary n []) {} (Nat.not_lt_zero _)
 
 private theorem simPreChallenger_presample_exp_bob (F : PrimeOrderGroupFamily)
     (S : WordSignatureScheme) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool)
@@ -234,7 +231,7 @@ private theorem simPreChallenger_presample_exp_bob (F : PrimeOrderGroupFamily)
     dB (fun s => jStar < s.bob.length)
     (fun _ _ ⟨op, _⟩ s hd => by
       cases op <;> try rfl
-      simp [simPreChallenger, beq_false_of_ne (by omega : s.bob.length ≠ jStar)])
+      simp only [simPreChallenger, beq_false_of_ne hd.ne', Bool.false_eq_true, ↓reduceIte])
     (fun d' q s hd a s' hm => lt_of_lt_of_le hd
       (simPreChallenger_step_mono F S n d pkA skA pkB skB iStar jStar ideal dA d' dC q s a s'
         hm).2.1.1)
@@ -249,17 +246,18 @@ private theorem simPreChallenger_presample_exp_bob (F : PrimeOrderGroupFamily)
               (s.alice.any fun a => a.share1 == w.share)) = true
           · simp only [Bool.and_eq_true] at hok
             refine Or.inr ⟨by simp only [hok.1.1, hok.1.2, Bool.and_self, ↓reduceIte, hok.2,
-                Bool.not_true, Bool.false_eq_true, heq, beq_self_eq_true, pmf_norm],
+                Bool.not_true, Bool.false_eq_true, heq, beq_self_eq_true, rhl_inline],
               fun β a s' hm => ?_⟩
             supp_cases hm [hok.1.1, hok.1.2, hok.2, heq, Bool.and_self, beq_self_eq_true]
-            simp
+            simp only [List.length_append, List.length_singleton]
             omega
           · refine Or.inl ⟨fun _ _ => by split_ifs <;> grind, fun a s' hm => ?_⟩
             split_ifs at hm <;> try grind
             all_goals
               supp_cases hm
               exact hnd
-        · refine Or.inl ⟨fun _ _ => by simp [simPreChallenger, beq_false_of_ne heq],
+        · refine Or.inl ⟨fun _ _ => by simp only [simPreChallenger, beq_false_of_ne heq,
+            Bool.false_eq_true, ↓reduceIte],
             fun a s' hm => ?_⟩
           have hLe := (simPreChallenger_step F S n d pkA skA pkB skB iStar jStar ideal dA dB dC
             none none (fun _ h => by cases h) (fun _ h => by cases h) (.sendRespond, req)
@@ -271,7 +269,7 @@ private theorem simPreChallenger_presample_exp_bob (F : PrimeOrderGroupFamily)
         have heq := (simPreChallenger_step_mono F S n d pkA skA pkB skB iStar jStar ideal
           dA dB dC (_, req) s a s' hm).2.1.2 (by rintro ⟨⟩)
         omega)
-    (adversary n []) {} (by simp)
+    (adversary n []) {} (Nat.not_lt_zero _)
 
 private theorem simPreChallenger_tested_cases (F : PrimeOrderGroupFamily)
     (S : WordSignatureScheme) (n : ℕ) (d : F.Desc) (pkA skA pkB skB : List Bool)
@@ -295,7 +293,7 @@ private theorem simPreChallenger_tested_cases (F : PrimeOrderGroupFamily)
   · subst hop
     cases htc : s.testCheck req with
     | none =>
-      refine Or.inl ⟨fun _ _ _ _ => by simp [simPreChallenger, simBR93Challenger, htc],
+      refine Or.inl ⟨fun _ _ _ _ => by simp only [simPreChallenger, simBR93Challenger, htc],
         fun ideal dC a s' hm => ?_⟩
       supp_cases hm [simPreChallenger, simBR93Challenger, htc]
       exact hnt
@@ -305,7 +303,7 @@ private theorem simPreChallenger_tested_cases (F : PrimeOrderGroupFamily)
       · cases ideal
         · simp [simPreChallenger, simBR93Challenger, htc]
         · simp only [simPreChallenger, simBR93Challenger, htc, ↓reduceIte]
-          split_ifs <;> simp only [PMF.map, pmf_norm, PMF.bind_const]
+          split_ifs <;> simp only [PMF.map, rhl_inline, PMF.bind_const]
       · simp only [simPreChallenger, simBR93Challenger, htc] at hm
         cases ideal
         · supp_cases hm [Bool.false_eq_true]
@@ -366,10 +364,10 @@ private theorem simPreChallenger_perPair_le (F : PrimeOrderGroupFamily) (S : Wor
         (simPreChallenger_tested_cases F S n d pkA skA pkB skB iStar jStar
           (PMF.pure α) (PMF.pure β) q s (Bool.eq_false_iff.mpr hnt)).elim
           (fun ⟨heq, hns⟩ => Or.inl ⟨fun d₁ d₂ => heq ideal ideal d₁ d₂,
-            fun a s' hm => by simp [hns ideal dUnif a s' hm]⟩)
+            fun a s' hm => Bool.eq_false_iff.mp (hns ideal dUnif a s' hm)⟩)
           (fun ⟨hbind, hts⟩ => Or.inr ⟨hbind ideal dUnif,
             fun γ a s' hm => hts ideal (PMF.pure γ) a s' hm⟩))
-      (adversary n []) {} (by simp)
+      (adversary n []) {} Bool.false_ne_true
   have hRHS (α β : ZMod (F.order d)) :
       ((ProbOracleComp.runWith
         (simPreChallenger F S n d pkA skA pkB skB iStar jStar ideal
@@ -389,7 +387,7 @@ private theorem simPreChallenger_perPair_le (F : PrimeOrderGroupFamily) (S : Wor
     congrArg (PMF.bind dSample) (funext fun α =>
       simPreChallenger_presample_exp_bob F S n d pkA skA pkB skB iStar jStar ideal adversary
         (PMF.pure α) dSample dUnif)]
-  simp only [dSample, PMF.map_bind, PMF.bind_map, Function.comp_def]
+  simp only [dSample, rhl_inline]
   simpa only [hRHS] using F.advantage_bind_sampleExp_pair_le n d fun α β =>
     (ProbOracleComp.runWith
       (simPreChallenger F S n d pkA skA pkB skB iStar jStar ideal (PMF.pure α) (PMF.pure β) dUnif)
@@ -436,11 +434,10 @@ private theorem ddh_eval_game_eq (F : PrimeOrderGroupFamily) (S : WordSignatureS
   cases isRand <;>
     simp only [Bool.false_eq_true, ↓reduceIte, PrimeOrderGroupFamily.ddhRealGame_eq,
       PrimeOrderGroupFamily.ddhRandomGame_eq, Game.withSetup, eval_ddhRealExperiment,
-      eval_ddhRandomExperiment, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_sampleDyadicIndex, ProbOracleComp.eval_run_interpret_eq_runWith,
-      PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] <;>
-    refine congrArg (PMF.bind (setup n)) (funext fun d => ?_) <;>
-    pmf_swap
+      eval_ddhRandomExperiment, ProbOracleComp.eval_run_interpret_eq_runWith, rhl_inline] <;>
+    rhl_swap left a before iStar <;> rhl_swap left b before iStar
+  on_goal 2 => rhl_swap left c before iStar
+  all_goals simp only [ProbComp.eval_sampleDyadicIndex, PMF.map, rhl_inline]
 
 /-- No-forgery real-vs-ideal BR93 advantage is bounded by `(dyadicSize (qBound n)) ^ 2` times the
 DDH distinguishing advantage of the guessed-pair simulator plus the exponent-sampling error
@@ -478,7 +475,7 @@ theorem advantage_simBR93Game_noForge_le_ddh (F : PrimeOrderGroupFamily) (S : Wo
         (ProbOracleComp.runWith
           (simBR93Challenger F S n t.1 t.2.1.1 t.2.1.2 t.2.2.1 t.2.2.2 false true true (opt t.1))
           (adversary n []) {}).map fun p => p.1 && !(p.2.corruptedAlice || p.2.corruptedBob) := by
-    simp only [simBR93Game, μ, pmf_norm]
+    simp only [simBR93Game, μ, rhl_inline]
   have hh0 := ddh_eval_game_eq F S setup qBound adversary dist hdist n false
   have hh1 := ddh_eval_game_eq F S setup qBound adversary dist hdist n true
   simp only [Bool.false_eq_true, ↓reduceIte] at hh0 hh1
@@ -523,7 +520,7 @@ theorem advantage_simBR93Game_noForge_le_ddh (F : PrimeOrderGroupFamily) (S : Wo
     ddhOf (p.1 • F.generator d) (p.2 • F.generator d) ((p.1 * p.2) • F.generator d) i.val j.val
   have hDdhRandEq := ddh_unif_pair_avg_bind hMpos μ3 fun p i j =>
     ddhOf (p.1 • F.generator d) (p.2.1 • F.generator d) (p.2.2 • F.generator d) i.val j.val
-  simp only [μ2, μ3, pmf_norm] at hDdhRealEq hDdhRandEq
+  simp only [μ2, μ3, rhl_inline] at hDdhRealEq hDdhRandEq
   have hPart (id : Bool) := br93_partition_targetPair M
     (ProbOracleComp.runWith (hC id) (adversary n []) {})
     (simPreChallenger_support_target F S n d pkA skA pkB skB qBound adversary hQ id)

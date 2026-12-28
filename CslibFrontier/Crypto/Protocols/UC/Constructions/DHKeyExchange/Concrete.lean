@@ -16,6 +16,7 @@ import CslibFrontier.Languages.Probabilistic.Traverse.SupportWith
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -819,8 +820,7 @@ private theorem closeEval_fkeGroup_keyCheckEnv_eq (F : DecodablePrimeOrderGroupF
     show KeGroupState.input 0 .key (ke false false) = (none, ke true false) from rfl,
     closeEval_fkeGroup_queryParty_bind,
     show KeGroupState.input 1 .key (ke true false) = (none, ke true true) from rfl]
-  dsimp only [dhKeyCheckMaskedRun]
-  simp only [PMF.bind_bind, PMF.pure_bind]
+  simp only [dhKeyCheckMaskedRun, rhl_inline]
   refine closeEval_fkeGroup_queryAdv_mask F gen S κ (.inr (.inr (.inr (.leak 0)))) sS (ke true true)
     rfl _
     (fun y0 w => (Machine.closeEval ((M.handle (.inr (.inr (.inr (.inr (.leak 1)))))).run
@@ -894,23 +894,17 @@ theorem succProbability_ucGame_fkeGroup_keyCheck_le (F : DecodablePrimeOrderGrou
     by_cases hd : d ∈ (gen κ).eval.support
     · refine mul_le_mul_of_nonneg_left ?_ zero_le
       have : NeZero (F.order d) := ⟨(F.prime_order d).ne_zero⟩
-      simp only [uniformKey, ProbComp.eval_uniform, pmf_norm]
-      have hbind := Probability.PMF.bind_congr_on_support
-        (PMF.uniformOfFintype (ZMod (F.order d))) _ _ fun c _ =>
-          Probability.PMF.bind_congr_on_support (S κ ∅).init.eval _ _ fun sS _ =>
-            closeEval_fkeGroup_keyCheckEnv_eq F gen S check aux κ d
-              (F.encode d (c • F.generator d)) sS
-      refine le_of_eq_of_le (congrArg (fun p : PMF Bool => p true) hbind) ?_
-      rw [PMF.bind_comm]
-      refine Probability.PMF.bind_apply_le_on_support _ fun sS _ => ?_
-      rw [PMF.bind_comm]
-      refine Probability.PMF.bind_apply_le_on_support _ fun y _ => ?_
+      simp only [uniformKey, ProbComp.eval_uniform, rhl_inline, ← Machine.closeEval.eq_def,
+        closeEval_fkeGroup_keyCheckEnv_eq]
+      rhl_swap left c after y
+      refine Probability.PMF.bind_apply_le_on_support _ fun sS _ =>
+        Probability.PMF.bind_apply_le_on_support _ fun y _ => ?_
       simpa only [ZMod.card] using Probability.PMF.uniformOfFintype_bind_pure_apply_true_le
         (keyCheckMaskEval_subsingleton F check d (huniq d hd) y)
-    · simp [(PMF.apply_eq_zero_iff (gen κ).eval d).mpr hd]
+    · simp only [(PMF.apply_eq_zero_iff (gen κ).eval d).mpr hd, zero_mul, le_refl]
   have hfin : ∑' d, (gen κ).eval d * (F.order d : ℝ≥0∞)⁻¹ ≤ 1 :=
     Probability.PMF.tsum_mul_le_of_support (gen κ).eval fun d _ => by
-      simpa using ENNReal.inv_le_inv.mpr
+      simpa only [inv_one] using ENNReal.inv_le_inv.mpr
         (show (1 : ℝ≥0∞) ≤ F.order d by exact_mod_cast (F.prime_order d).one_lt.le)
   exact ENNReal.toNNReal_mono (lt_of_le_of_lt hfin ENNReal.one_lt_top).ne htsum
 

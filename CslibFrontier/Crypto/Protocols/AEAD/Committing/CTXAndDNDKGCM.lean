@@ -16,6 +16,7 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Game.Order
 import CslibFrontier.Probability.PMF.Bool
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -386,8 +387,7 @@ theorem succProbability_cmt4_ctxWordCipher_le_collisionExperiment {Param : Type}
       Game.succProbability (ProbComp.eval
         (collisionExperiment H validHash (ctxCMT4ToCollisionFinder E adversary) n d)) := by
   refine Game.succProbability_mono ?_
-  simp only [cmt4Experiment, collisionExperiment, ctxCMT4ToCollisionFinder,
-    ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_map, Function.comp_def]
+  simp only [cmt4Experiment, collisionExperiment, ctxCMT4ToCollisionFinder, rhl_inline]
   exact Probability.PMF.map_true_mono (ProbComp.eval (adversary n d)) fun col _ hcol =>
     isCollisionFor_ctxExtractPair (E n) H validHash (validKey n) (validNonce n) n d hValid col
       ((isCMT4CollisionBool_eq_true_iff ..).mp hcol)
@@ -492,8 +492,9 @@ theorem not_cmt3_ctxOmitAD :
     ¬ CMT3 (fun _ => ctxOmitADCipher) (fun _ _ => true) (fun _ _ => true) := fun h3 =>
   not_negligible_const one_ne_zero <|
     (h3.negligible ctxOmitADAdversary isPPT_ctxOmitADAdversary).congr fun _ => by
-      simp [cmt3Experiment, ctxOmitADAdversary, isCMT3CollisionBool, ctxOmitADCipher,
-        ProbComp.eval_pure, Game.succProbability]
+      simp only [cmt3Experiment, ctxOmitADAdversary, rhl_inline, Game.succProbability,
+        PMF.pure_apply]
+      rw [ite_eq_left (by decide), ENNReal.toNNReal_one]
 
 end WordCTX
 
@@ -931,8 +932,7 @@ theorem succProbability_cmt4_dndkWordCipher_le_add {Param : Type}
         (collisionExperiment H validHash
           (dndkCMT4ToHashCollisionFinder deriveDK deriveKC inner adversary) n d)) := by
   simp only [cmt4Experiment, collisionExperiment, dndkCMT4ToKCCollisionFinder,
-    dndkCMT4ToHashCollisionFinder, ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure,
-    ← PMF.bind_pure_comp, PMF.bind_bind, PMF.pure_bind, Function.comp_def]
+    dndkCMT4ToHashCollisionFinder, ← PMF.bind_pure_comp, rhl_inline]
   exact Game.succProbability_bind_pure_le_add (ProbComp.eval (adversary n d)) fun col _ hcol =>
     isCollisionFor_dndkExtract_or (deriveDK n d) deriveKC (inner n) H validKC
       validHash (validKey n) (validNonce n) n d d hValidKC hValidH col
@@ -1074,8 +1074,7 @@ private theorem collisionResistantForOn_prod_left {Param₁ Param₂ : Type}
         (encProd (encProd encUnary encParam₁) encParam₂)
         (encProd encUnary (encProd encParam₁ encParam₂)) by realize_ppt))
   refine (hCR.negligible A' hA').congr fun n => congrArg Game.succProbability ?_
-  simp only [collisionGameFor, Game.withSetup, collisionExperiment, A', ProbComp.eval_bind,
-    ProbComp.eval_pure, PMF.bind_bind, PMF.bind_map, Function.comp_def]
+  simp only [collisionGameFor, Game.withSetup, collisionExperiment, A', rhl_inline]
   rfl
 
 private theorem collisionResistantForOn_prod_right {Param₁ Param₂ : Type}
@@ -1096,8 +1095,8 @@ private theorem collisionResistantForOn_prod_right {Param₁ Param₂ : Type}
     (Filter.Eventually.of_forall fun _ _ _ _ _ hv₁ hv₂ heq => ⟨hv₁, hv₂, heq⟩)
   convert hsw using 1
   funext n
-  simp only [PMF.map, Function.comp_def, PMF.bind_bind, PMF.pure_bind]
-  exact PMF.bind_comm (ProbComp.eval (sample₁ n)) (setup₂ n) _
+  simp only [PMF.map, rhl_inline]
+  rhl_swap left x to_front
 
 /-- **Independent-setup asymptotic `CMT-4` security of `dndkWordCipher`**: when `deriveKC` and `H`
 use independent PPT-sampleable public setups `setupKC` and `setupH`, `dndkWordCipher` achieves
@@ -1267,8 +1266,7 @@ theorem cmt1For_dndkWordCipher_of_collisionResistantForOn {Param : Type}
         (dndkCMT4ToKCCollisionFinder A) n) := fun n =>
     Game.succProbability_bind_mono_on_support (setup n) fun d hd => by
       refine Game.succProbability_mono ?_
-      simp only [cmt1Experiment, collisionExperiment, dndkCMT4ToKCCollisionFinder,
-        ProbComp.eval_map, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_map, Function.comp_def]
+      simp only [cmt1Experiment, collisionExperiment, dndkCMT4ToKCCollisionFinder, rhl_inline]
       refine Probability.PMF.map_true_mono (ProbComp.eval (A n d)) fun col _ hcol => ?_
       rcases (isCMT1CollisionBool_eq_true_iff ..).mp hcol with ⟨hk₁, hk₂, hn₁, hn₂, hne, hd₁, hd₂⟩
       simp only [dndkWordCipher, Option.isSome_iff_ne_none, ne_eq, ite_eq_right_iff, reduceCtorEq,
@@ -1276,7 +1274,7 @@ theorem cmt1For_dndkWordCipher_of_collisionResistantForOn {Param : Type}
       refine (isCollisionFor_eq_true_iff ..).mpr ⟨hValidKC n d hd _ _ hk₁ hn₁,
         hValidKC n d hd _ _ hk₂ hn₂,
         fun heq => hne (congrArg Prod.fst ((encProd encBits encBits).injective heq)), ?_⟩
-      simpa [dndkExtractKCPair, encProd_apply, encBits_apply,
+      simpa only [dndkExtractKCPair, encProd_apply, encBits_apply,
         undelimit_delimit_append, dropDelimited_delimit_append] using hd₁.1.2.trans hd₂.1.2.symm
   negligible using hle
 
