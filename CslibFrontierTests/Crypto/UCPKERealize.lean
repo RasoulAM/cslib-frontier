@@ -11,10 +11,13 @@ import CslibFrontier.Computability.Probabilistic.Oracle.Replay
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.SSP.Basic
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Concrete
+import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.UCPKE.Realize
 import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.PolyTime
+import CslibFrontier.Tactic.RealizePPT
 import CslibFrontierTests.Crypto.PrimeOrderGroupFixture
 import Mathlib.Tactic.NormNum.Prime
 
@@ -1382,5 +1385,659 @@ example :
         ≤ 14 * (1 / 32 : ℝ≥0) := mul_le_mul_of_nonneg_right hdy zero_le
       _ < (1 / 2 : ℝ≥0) := by norm_num
   exact not_lt_of_ge (hHalf.trans hle) hlt
+
+/-! ### 6. `Profile.execCut` target hardening and separation tests (`#10521`) -/
+
+private noncomputable def pkeExecCutDraw : Computational.Sampler := fun κ => pure (encUnary κ)
+
+private theorem pkeExecCutDraw_isPPT : IsPPTOn encUnary encBits pkeExecCutDraw :=
+  (ComputableInPolyTime.of_eq fun _ => rfl :
+    ComputableInPolyTime (fun κ => encUnary κ) encUnary encBits).isPPTOn
+
+private theorem idPKEWord_not_outputBounded : ¬ idPKEWord.OutputBounded := by
+  rintro ⟨B, _, _, hMsg, _, _⟩
+  have h := hMsg 0 (List.replicate (B 0 + 1) false) rfl
+  simp only [List.length_replicate] at h
+  omega
+
+private theorem idPKEWord_leakagePPT : idPKEWord.LeakagePPT :=
+  ⟨.const true, by realize_ppt [idPKEWord], fun _ _ _ => rfl, fun _ m _ => by simp [idPKEWord]⟩
+
+private theorem idPKEWord_sim_not_requestCostBounded :
+    ¬ AdversaryRequestCostBounded pkeIdealNetPort pkeRealNetPort (pkeSim idPKEWord) := by
+  rintro ⟨bound, _, hbound⟩
+  let p : PPTParam 2 := ⟨0, 0, ∅⟩
+  let qW : List Bool := pkeRealNetPort.query (.inr .deliver1)
+  have hc := hbound p qW none
+  rw [pkeRealNetPort.queryDecoder.decode_enc] at hc
+  simp only [pkeSim, queryNet, StateT.run] at hc
+  obtain ⟨_, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hc
+  let m : List Bool := List.replicate (bound p qW + 1) false
+  have hc2 := hcont (.inr (.pending1 (some ([], m))))
+  simp only [idPKEWord, ProbOracleComp.sample_pure, pure_bind] at hc2
+  obtain ⟨hle, _⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hc2
+  have hlen : (WordInterface.net pkeIdealNetPort).requestCost
+      (.inr (.inr (.deliverEncrypt m))) = m.length + 6 := rfl
+  have hm : m.length = bound p qW + 1 := List.length_replicate
+  omega
+
+private theorem isCostBounded_seq {n : ℕ} {I O Q R : Type} (party : WordPort (Fin n × I) (Option O))
+    (ctl : WordPort Q R) (q : (Fin n × I) ⊕ Q)
+    {k : execSpec n I O Q R q → ProbOracleComp (execSpec n I O Q R) Bool} {m : ℕ}
+    (hk : ∀ r, OracleComp.IsCostBounded (WordInterface.exec party ctl).requestCost (k r) m) :
+    OracleComp.IsCostBounded (WordInterface.exec party ctl).requestCost
+      (ProbOracleComp.query q >>= k)
+      (m + ((WordInterface.exec party ctl).request q).length + 1) :=
+  ((OracleComp.IsCostBounded.query (Sum.inr q)).bind hk).mono (by
+    rw [WordInterface.requestCost, Sum.elim_inr]
+    omega)
+
+private def pkeExecCutEnv : ProbeEnv := fun κ z => do
+  let _ ← queryParty 1 (.encrypt (List.replicate κ false) z)
+  let _ ← queryAdv (.inr .deliver1)
+  let r ← queryParty 1 .poll
+  pure (decide (r = some (.ciphertext z)))
+
+private def pkeExecCutIdealEnv : Environment 2 PKEInput PKEOutput
+    (RoutedNetQ 2 PKEInput PKEBackQ) (RoutedNetR PKEOutput PKEBackR) := fun κ z => do
+  let _ ← queryParty 1 (.encrypt (List.replicate κ false) z)
+  let _ ← queryAdv (.inr (.deliverEncrypt z))
+  let r ← queryParty 1 .poll
+  pure (decide (r = some (.ciphertext z)))
+
+private theorem length_pkeEncrypt_query_cpt :
+    ComputableInPolyTime
+      (fun p : ℕ × List Bool =>
+        (pkePartyPort.query (1, PKEInput.encrypt (List.replicate p.1 false) p.2)).length)
+      (encProd encUnary encBits) encUnary := by
+  have henc : ComputableInPolyTime
+      (fun p : ℕ × List Bool =>
+        ((1 : Fin 2), PKEInput.encrypt (List.replicate p.1 false) p.2))
+      (encProd encUnary encBits) (encProd (encFinEnum (Fin 2)) encPKEInput) := by
+    have _ : ComputableInPolyTime pkeInputEquiv.symm
+        (encSum encUnit (encSum (encProd encBits encBits) (encSum encBits encUnit)))
+        encPKEInput := .of_eq fun x => by rcases x with _ | _ | _ | _ <;> rfl
+    realize_ppt
+  exact ComputableInPolyTime.length_bits.comp henc.encoding_comp
+
+private theorem length_pkeEncrypt_query_ge (κ : ℕ) (z : List Bool) :
+    κ + z.length ≤
+      (pkePartyPort.query (1, PKEInput.encrypt (List.replicate κ false) z)).length := by
+  have h1 : (pkeInputPort.query (.encrypt (List.replicate κ false) z)).length ≤
+      (pkePartyPort.query (1, .encrypt (List.replicate κ false) z)).length := by
+    simp only [pkePartyPort, WordPort.party]
+    enc_len
+  have h2 : (pkeInputPort.query (.encrypt (List.replicate κ false) z)).length =
+      (encProd encBits encBits (List.replicate κ false, z)).length + 2 := rfl
+  enc_len [List.length_replicate] at h2
+
+private theorem pkeExecCutEnv_isPPT : pkeExecCutEnv.IsPPT pkePartyPort pkeRealNetPort := by
+  have _ : ComputableInPolyTime pkeInputEquiv.symm
+      (encSum encUnit (encSum (encProd encBits encBits) (encSum encBits encUnit)))
+      encPKEInput := .of_eq fun x => by rcases x with _ | _ | _ | _ <;> rfl
+  have henc : ComputableInPolyTime
+      (fun e : EnvParam => ((1 : Fin 2), PKEInput.encrypt (List.replicate e.secParam false) e.aux))
+      encEnvParam pkePartyPort.query := by realize_ppt
+  have hq1 : IsOraclePPTOn (Operation := pkeExecWire.Channel) encEnvParam pkePartyPort.reply
+      (fun e : EnvParam => ProbOracleComp.lowerWith pkeExecWire e.replyBound
+        (ProbOracleComp.query
+          (Sum.inl (1, PKEInput.encrypt (List.replicate e.secParam false) e.aux)))) :=
+    IsOraclePPTOn.iff_encoded.mpr <| pkeExecWire.isOraclePPTOn_lowerWith_query
+      (query := fun e : EnvParam =>
+        Sum.inl (1, PKEInput.encrypt (List.replicate e.secParam false) e.aux))
+      (limit := EnvParam.replyBound) (.const (Sum.inl ())) henc.encoding_comp (by fun_prop)
+  have hq2 := isOraclePPTOn_envStep (.inr (.inr .deliver1))
+  have hq3 := isOraclePPTOn_envStep (.inl (1, .poll))
+  have htail := (isOraclePPTOn_envSeq hq2 hq3).map_with
+    (f := fun (e : EnvParam) (r : Option PKEOutput) =>
+      decide (r = some (PKEOutput.ciphertext e.aux)))
+    (show ComputableInPolyTime
+        (fun p : EnvParam × Option PKEOutput => decide (p.2 = some (PKEOutput.ciphertext p.1.aux)))
+        (encProd encEnvParam pkePartyPort.reply) encBool by
+      have _ : ComputableInPolyTime pkeOutputEquiv.symm
+          (encSum encBits (encSum encBits (encSilentOption encBits))) pkeInputPort.reply :=
+        .of_eq fun x => by rcases x with _ | _ | _ <;> rfl
+      unfold pkePartyPort WordPort.party
+      realize_ppt)
+  refine (isOraclePPTOn_envSeq hq1 htail).congr fun e _ o s =>
+    congrArg (fun p => ProbOracleComp.runWith o p s) ?_
+  simp only [envStep, pkeExecCutEnv, queryParty, queryAdv,
+    ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind, ProbOracleComp.simulate_pure,
+    ProbOracleComp.simulate_query, bind_assoc, map_eq_bind_pure_comp, Function.comp_def]
+
+private theorem pkeExecCutEnv_cost :
+    HasPolyRequestCost pkePartyPort pkeRealNetPort pkeExecCutEnv ∧
+    ¬ ∃ B0 : ℕ, ∀ κ z, OracleComp.IsCostBounded pkeExecWire.requestCost (pkeExecCutEnv κ z) B0 := by
+  let c1 := (pkeExecWire.request (.inr (.inr .deliver1))).length + 1
+  let c2 := (pkeExecWire.request (.inl (1, .poll))).length + 1
+  refine ⟨⟨fun p => (pkePartyPort.query (1, .encrypt (List.replicate p.1 false) p.2)).length +
+      1 + c1 + c2, ?_, fun κ z => ?_⟩, ?_⟩
+  · have _ := length_pkeEncrypt_query_cpt
+    realize_ppt
+  · let s := isCostBounded_seq pkePartyPort pkeRealNetPort
+    have h := s (.inl (1, .encrypt (List.replicate κ false) z)) fun _ =>
+      s (.inr (.inr .deliver1)) fun _ => s (.inl (1, .poll)) fun r =>
+        OracleComp.IsCostBounded.pure (decide (r = some (.ciphertext z))) 0
+    exact h.mono (by
+      dsimp only [c1, c2, pkeExecWire]
+      rw [show (WordInterface.exec pkePartyPort pkeRealNetPort).request
+        (.inl (1, PKEInput.encrypt (List.replicate κ false) z)) =
+        pkePartyPort.query (1, .encrypt (List.replicate κ false) z) from rfl]
+      omega)
+  · rintro ⟨B0, hB0⟩
+    obtain ⟨hle, _⟩ := OracleComp.IsCostBounded.liftBind_iff.mp (hB0 (B0 + 1) [])
+    have := length_pkeEncrypt_query_ge (B0 + 1) []
+    change (pkePartyPort.query (1, .encrypt (List.replicate (B0 + 1) false) [])).length + 1 ≤ B0
+      at hle
+    omega
+
+private theorem pkeExecCutIdealEnv_cost :
+    HasPolyRequestCost pkePartyPort pkeIdealNetPort pkeExecCutIdealEnv ∧
+    ¬ ∃ B0 : ℕ, ∀ κ z, OracleComp.IsCostBounded
+      (WordInterface.exec pkePartyPort pkeIdealNetPort).requestCost
+      (pkeExecCutIdealEnv κ z) B0 := by
+  let iI := WordInterface.exec pkePartyPort pkeIdealNetPort
+  let c2 := (iI.request (.inl (1, .poll))).length + 1
+  refine ⟨⟨fun p => (pkePartyPort.query (1, .encrypt (List.replicate p.1 false) p.2)).length +
+      p.2.length + 10 + c2, ?_, fun κ z => ?_⟩, ?_⟩
+  · have _ := length_pkeEncrypt_query_cpt
+    realize_ppt
+  · have hdel : (iI.request (.inr (.inr (.deliverEncrypt z)))).length = z.length + 5 := rfl
+    let s := isCostBounded_seq pkePartyPort pkeIdealNetPort
+    have h := s (.inl (1, .encrypt (List.replicate κ false) z)) fun _ =>
+      s (.inr (.inr (.deliverEncrypt z))) fun _ => s (.inl (1, .poll)) fun r =>
+        OracleComp.IsCostBounded.pure (decide (r = some (.ciphertext z))) 0
+    exact h.mono (by
+      dsimp only [c2, iI]
+      rw [hdel, show (WordInterface.exec pkePartyPort pkeIdealNetPort).request
+        (.inl (1, PKEInput.encrypt (List.replicate κ false) z)) =
+        pkePartyPort.query (1, .encrypt (List.replicate κ false) z) from rfl]
+      omega)
+  · rintro ⟨B0, hB0⟩
+    obtain ⟨hle, _⟩ := OracleComp.IsCostBounded.liftBind_iff.mp (hB0 (B0 + 1) [])
+    have := length_pkeEncrypt_query_ge (B0 + 1) []
+    change (pkePartyPort.query (1, .encrypt (List.replicate (B0 + 1) false) [])).length + 1 ≤ B0
+      at hle
+    omega
+
+private theorem constEnv_cost :
+    HasPolyRequestCost pkePartyPort pkeRealNetPort emptyRoundTripEnv ∧
+    HasPolyRequestCost pkePartyPort pkeRealNetPort wordDistEnv := by
+  refine ⟨⟨fun _ => 64, .const 64, fun _ _ => ?_⟩, ⟨fun _ => 64, .const 64, fun _ z => ?_⟩⟩
+  · let s := isCostBounded_seq pkePartyPort pkeRealNetPort
+    exact (s (.inl (0, .keyGen)) fun _ => s (.inr (.inr .deliver0)) fun _ =>
+      s (.inl (1, .encrypt [] [])) fun _ => s (.inr (.inr .deliver1)) fun _ =>
+        s (.inl (0, .decrypt [])) fun _ => s (.inr (.inr .deliver0)) fun _ =>
+          s (.inl (0, .poll)) fun _ => OracleComp.IsCostBounded.pure _ 0).mono (by
+            dsimp only
+            decide)
+  · let s := isCostBounded_seq pkePartyPort pkeRealNetPort
+    refine (s (.inl (0, .keyGen)) fun _ => s (.inr (.inr .deliver0)) fun _ =>
+      s (.inl (0, .poll)) (m := 40) fun pkOut => ?_).mono (by
+        dsimp only
+        decide)
+    by_cases hpk : pkOut = some (.publicKey [true])
+    · simp only [hpk, ↓reduceIte]
+      exact (s (.inl (1, .encrypt [true] [z.isEmpty, true])) fun _ =>
+        s (.inr (.inr .deliver1)) fun _ => s (.inl (1, .poll)) fun _ =>
+          OracleComp.IsCostBounded.pure _ 0).mono (by cases z.isEmpty <;> decide)
+    · simp only [hpk, ↓reduceIte]
+      exact OracleComp.IsCostBounded.pure _ 40
+
+private def pkeBitsPort : WordPort (List Bool) (List Bool) :=
+  ⟨encBits, Decoder.bits, encBits, Decoder.bits⟩
+
+private def pkeDoublingAdv :
+    ExecAdversary 2 PKEInput PKEOutput PKENetQ Unit (List Bool) (List Bool) := fun _ _ =>
+  { State := PUnit
+    init := pure PUnit.unit
+    handle w _ := pure (w ++ w, PUnit.unit) }
+
+private theorem pkeDoublingAdv_eligible :
+    (pkeExecCutSource pkeBitsPort).Eligible pkeBitsPort pkeDoublingAdv := by
+  let EArg := encHandlerCall (encPPTParam 2) (encFinite Unit) encBits
+  have hdbl : ComputableInPolyTime
+      (fun x : PPTParam 2 × (Unit × List Bool) × List Bool =>
+        (x.2.1.2 ++ x.2.1.2, ([] : List Bool))) EArg (encProd encBits encBits) := by
+    realize_ppt [EArg, encHandlerCall]
+  refine ⟨⟨{
+    codec := fun _ _ => punitWordCodec
+    init := (ComputableInPolyTime.const ([] : List Bool)).isPPTOn
+    handle := hdbl.isOraclePPTOn.congr fun _ _ o t =>
+      congrArg (fun prog => ProbOracleComp.runWith o prog t) rfl
+    normalize := ComputableInPolyTime.const []
+    growth _ _ := 0
+    growth_poly := PolyBounded.const 0
+    preserve _ _ _ _ hx := by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hx
+      exact le_rfl }⟩, ⟨fun _ _ => 0, .const 0, fun _ _ _ => OracleComp.IsCostBounded.pure _ 0⟩⟩
+
+private def pkeFeedbackEnv :
+    Environment 2 PKEInput PKEOutput (List Bool) (List Bool) := fun κ _ => do
+  let _ ← OracleComp.iterate (κ + 1)
+    (fun w => ProbOracleComp.query (spec := execSpec 2 _ _ (List Bool) (List Bool)) (.inr w)) [true]
+  pure true
+
+private theorem pkeFeedbackEnv_isPPT : pkeFeedbackEnv.IsPPT pkePartyPort pkeBitsPort := by
+  let iE := WordInterface.exec pkePartyPort pkeBitsPort
+  have hlim : ComputableInPolyTime (fun e : EnvParam => e.replyBound) encEnvParam encUnary := by
+    fun_prop
+  have hstep : IsOraclePPTOn (Operation := iE.Channel) (encProd encEnvParam encBits) encBits
+      (fun p => List.take p.1.replyBound <$> ProbOracleComp.query
+        (spec := fun _ : iE.Channel × List Bool => List Bool) (.inr (), p.2)) :=
+    IsOraclePPTOn.query_take (Sum.inr () : iE.Channel) (.snd encEnvParam encBits) (by fun_prop)
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth
+    (count := fun e : EnvParam => e.secParam + 1) (initial := fun _ : EnvParam => [true])
+    (step := fun (e : EnvParam) (w : List Bool) => List.take e.replyBound <$>
+      ProbOracleComp.query (spec := fun _ : iE.Channel × List Bool => List Bool) (.inr (), w))
+    (growth := fun e : EnvParam => e.replyBound)
+    (by fun_prop) (ComputableInPolyTime.const [true]) hstep
+    (by simpa only [encUnary_apply, List.length_replicate, Function.comp_def] using
+      hlim.polyBounded_length)
+    (fun _ _ _ hnext => by
+      obtain ⟨u, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
+      exact (List.length_take_le _ u).trans (Nat.le_add_left _ _))
+  refine (hloop.map (ComputableInPolyTime.const true)).congr fun e _ o t =>
+    congrArg (fun prog => ProbOracleComp.runWith o prog t) ?_
+  rw [pkeFeedbackEnv, ProbOracleComp.lowerWith, ProbOracleComp.simulate_bind,
+    ProbOracleComp.simulate_pure, map_eq_bind_pure_comp, ProbOracleComp.simulate,
+    OracleComp.substitute_eq_interpret, OracleComp.interpret_iterate]
+  refine congrArg (fun p => p >>= fun _ => pure true)
+    (congrArg (fun f => OracleComp.iterate (e.secParam + 1) f [true]) (funext fun w => ?_))
+  rw [← OracleComp.substitute_eq_interpret, ← ProbOracleComp.simulate,
+    ProbOracleComp.simulate_query]
+  rfl
+
+private theorem pke_two_pow_le_of_repliesFitOn {M : Machine
+    (netSpec (RoutedNetQ 2 PKEInput PKEBackQ) (RoutedNetR PKEOutput PKEBackR))
+    (netSpec (List Bool) (List Bool))}
+    (hM : ∀ w s, (M.handle w).run s = pure (w ++ w, s)) {L : ℕ}
+    (k : ℕ) (hk : 0 < k) (w : List Bool) (s : M.State)
+    (hfit : RepliesFitOn (liftAdversary (In := PKEInput) (Out := PKEOutput) M)
+      (WordInterface.exec pkePartyPort pkeIdealNetPort)
+      (WordInterface.exec pkePartyPort pkeBitsPort) 0 L
+      (fun _ => (pure [] : StateT PUnit PMF (List Bool)))
+      (OracleComp.iterate k (fun u => ProbOracleComp.query
+        (spec := execSpec 2 _ _ (List Bool) (List Bool)) (.inr u)) w >>= fun _ => pure true)
+      s PUnit.unit) :
+    2 ^ k * w.length ≤ L := by
+  let LM := liftAdversary (n := 2) (In := PKEInput) (Out := PKEOutput) M
+  let iI := WordInterface.exec pkePartyPort pkeIdealNetPort
+  let iE := WordInterface.exec pkePartyPort pkeBitsPort
+  let o : iI.Channel × List Bool → StateT PUnit PMF (List Bool) := fun _ => pure []
+  have hinv : ∀ {q} {cont : _ → ProbOracleComp _ Bool} {s0 : LM.State} {sO : PUnit},
+      RepliesFitOn LM iI iE 0 L o (PFunctor.FreeM.liftBind (Sum.inr q) cont) s0 sO →
+      ∀ x ∈ (ProbOracleComp.runWith o (ProbOracleComp.lowerWith iI 0 ((LM.handle q).run s0))
+        sO).support, (iE.reply q x.1.1).length ≤ L ∧
+          RepliesFitOn LM iI iE 0 L o (cont x.1.1) x.1.2 x.2 := by
+    intro _ _ _ _ h
+    cases h with
+    | query fits next => exact fun x hx => ⟨fits x hx, next x hx⟩
+  induction k generalizing w with
+  | zero => omega
+  | succ k ih =>
+    rw [OracleComp.iterate_succ_bind, bind_assoc] at hfit
+    have hrun : (LM.handle (.inr w)).run s = pure (w ++ w, s) := by
+      change Machine.liftRightProgram _ ((M.handle w).run s) = pure (w ++ w, s)
+      rw [hM, Machine.liftRightProgram_pure]
+    have hmem : ((w ++ w, s), PUnit.unit) ∈ (ProbOracleComp.runWith o
+        (ProbOracleComp.lowerWith iI 0 ((LM.handle (.inr w)).run s)) PUnit.unit).support := by
+      rw [hrun]
+      exact (PMF.mem_support_pure_iff _ _).mpr rfl
+    obtain ⟨hlen, hnext⟩ := hinv hfit _ hmem
+    rcases k.eq_zero_or_pos with rfl | hk
+    · change (w ++ w).length ≤ L at hlen
+      simpa [two_mul] using hlen
+    · have h := ih hk (w ++ w) hnext
+      rw [List.length_append, ← two_mul, ← mul_assoc, ← pow_succ] at h
+      exact h
+
+-- 6a. Positive `ExecCap` & closed `IsPPT` laws on non-`OutputBounded` `idPKEWord` with scaling
+--     `(κ, z)`-reading environments (no constant cost bound), arbitrary `validMsg` on both
+--     `execCap_fpke*_of_cost` and `execCap_pkeProtocol_of_cost`, arbitrary `dummy` at `C = {0}` on
+--     `execCap_fpke*_of_cost`, and arbitrary static corruption set `C : Finset (Fin 2)`.
+example (validMsg : ℕ → List Bool → Bool) (dummy : ℕ → List Bool → List Bool)
+    (C : Finset (Fin 2)) :
+    let D := dummyAdversary 2 (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)
+    let Di := dummyAdversary 2 (RoutedNetQ 2 PKEInput PKEBackQ) (RoutedNetR PKEOutput PKEBackR)
+    let Ev : WordPKEScheme := { idPKEWord with validMsg := validMsg, dummy := dummy }
+    ¬ idPKEWord.OutputBounded ∧
+    ¬ AdversaryRequestCostBounded pkeIdealNetPort pkeRealNetPort (pkeSim idPKEWord) ∧
+    (pkeExecCutSource pkeRealNetPort).Eligible pkeRealNetPort D ∧
+    (pkeExecCutSource pkeRealNetPort).Tests pkePartyPort pkeRealNetPort D C pkeExecCutEnv ∧
+    Computational.ExecCap pkePartyPort pkeBackPort pkeIdealNetPort
+      (fpke validMsg idPKEWord.dummy).toProtocol Di C pkeExecCutIdealEnv ∧
+    Computational.ExecCap pkePartyPort pkeBackPort pkeRealNetPort
+      (fpke validMsg idPKEWord.dummy).toProtocol (pkeSim idPKEWord) C pkeExecCutEnv ∧
+    Computational.ExecCap pkePartyPort pkeBackPort pkeRealNetPort
+      (fpke validMsg idPKEWord.dummy).toProtocol (compSim (pkeSim idPKEWord) D) C pkeExecCutEnv ∧
+    Computational.ExecCap pkePartyPort pkeBackPort pkeIdealNetPort
+      (fpke validMsg dummy).toProtocol Di {0} pkeExecCutIdealEnv ∧
+    Computational.ExecCap pkePartyPort pkeBackPort pkeRealNetPort
+      (fpke validMsg dummy).toProtocol (pkeSim Ev) {0} pkeExecCutEnv ∧
+    Computational.ExecCap pkePartyPort pkeBackPort pkeRealNetPort
+      (fpke validMsg dummy).toProtocol (compSim (pkeSim Ev) D) {0} pkeExecCutEnv ∧
+    Computational.ExecCap pkePartyPort pkeNetPort pkeRealNetPort
+      (pkeProtocol Ev) D C pkeExecCutEnv ∧
+    IsPPT encBool (exec fpkeWord.toProtocol (pkeSim idPKEWord) C pkeExecCutEnv) ∧
+    IsPPT encBool (exec fpkeWord.toProtocol (compSim (pkeSim idPKEWord) D) C pkeExecCutEnv) ∧
+    IsPPT encBool (exec (pkeProtocol idPKEWord) D C pkeExecCutEnv) := by
+  have hD := pkeExecCutSource_eligible_dummy
+  have hEv : ({ idPKEWord with validMsg := validMsg, dummy := dummy } : WordPKEScheme).IsPPT :=
+    ⟨idPKEWord_isPPT.keyGen, idPKEWord_isPPT.encrypt, idPKEWord_isPPT.decrypt⟩
+  have h0 : (0 : Fin 2) ∉ ({0} : Finset (Fin 2)) →
+      ComputableInPolyTime (fun p : ℕ × List Bool => dummy p.1 p.2)
+        (encProd encUnary encBits) encBits := fun h => absurd (Finset.mem_singleton_self 0) h
+  have hT : (pkeExecCutSource pkeRealNetPort).Tests pkePartyPort pkeRealNetPort
+      (dummyAdversary 2 _ _) C pkeExecCutEnv := ⟨pkeExecCutEnv_isPPT, pkeExecCutEnv_cost.1⟩
+  exact ⟨idPKEWord_not_outputBounded, idPKEWord_sim_not_requestCostBounded, hD, hT,
+    execCap_fpke_of_cost C (fun _ => idPKEWord_leakagePPT.dummy)
+      (Adversary.isPPT_dummyAdversary 2 pkeIdealNetPort)
+      (adversaryRequestCostBounded_dummyAdversary 2 pkeIdealNetPort)
+      pkeExecCutIdealEnv pkeExecCutIdealEnv_cost.1,
+    execCap_fpke_pkeSim_of_cost C (fun _ => idPKEWord_leakagePPT.dummy) idPKEWord_isPPT
+      pkeExecCutEnv pkeExecCutEnv_cost.1,
+    execCap_fpke_compSim_pkeSim_of_cost C (fun _ => idPKEWord_leakagePPT.dummy) idPKEWord_isPPT
+      hD.1 hD.2 pkeExecCutEnv pkeExecCutEnv_cost.1,
+    execCap_fpke_of_cost {0} h0 (Adversary.isPPT_dummyAdversary 2 pkeIdealNetPort)
+      (adversaryRequestCostBounded_dummyAdversary 2 pkeIdealNetPort)
+      pkeExecCutIdealEnv pkeExecCutIdealEnv_cost.1,
+    execCap_fpke_pkeSim_of_cost {0} h0 hEv pkeExecCutEnv pkeExecCutEnv_cost.1,
+    execCap_fpke_compSim_pkeSim_of_cost {0} h0 hEv hD.1 hD.2 pkeExecCutEnv pkeExecCutEnv_cost.1,
+    execCap_pkeProtocol_of_cost hEv hD.1 hD.2 C pkeExecCutEnv pkeExecCutEnv_cost.1,
+    isPPT_ideal_exec_pkeProtocol_dummy_execCut idPKEWord_isPPT idPKEWord_leakagePPT.validMsg
+      idPKEWord_leakagePPT.dummy C hT,
+    isPPT_ideal_exec_pkeProtocol_execCut idPKEWord_isPPT idPKEWord_leakagePPT.validMsg
+      idPKEWord_leakagePPT.dummy pkeRealNetPort hD C hT,
+    isPPT_real_exec_pkeProtocol_execCut idPKEWord_isPPT idPKEWord_leakagePPT.validMsg
+      pkeRealNetPort hD C hT⟩
+
+-- 6b. Positive asymptotic `Profile.execCut` witnesses & `EmulatesOn` on `trivialPKE` (dummy &
+--     admissible, across all `C : Finset (Fin 2)`), plus `Witness.isPPT_ideal_exec` and
+--     non-constant-cost scaling sampler evaluation.
+example (C : Finset (Fin 2)) :
+    let D := dummyAdversary 2 (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)
+    let F := (fpke trivialPKE.validMsg trivialPKE.dummy).toProtocol
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (pkeProtocol trivialPKE) D C pkeExecCutEnv) pkeExecCutDraw κ)
+      (Computational.sampled (exec F (pkeSim trivialPKE) C pkeExecCutEnv) pkeExecCutDraw κ)) ∧
+    Negligible (fun κ => Game.advantage
+      (Computational.sampled (exec (pkeProtocol trivialPKE) D C pkeExecCutEnv) pkeExecCutDraw κ)
+      (Computational.sampled (exec F (compSim (pkeSim trivialPKE) D) C pkeExecCutEnv)
+        pkeExecCutDraw κ)) ∧
+    ∃ Sim, (pkeExecCutTarget trivialPKE.validMsg trivialPKE.dummy pkeRealNetPort).Tests
+        pkePartyPort pkeRealNetPort Sim C pkeExecCutEnv ∧
+      IsPPT encBool (exec F Sim C pkeExecCutEnv) := by
+  have hD := pkeExecCutSource_eligible_dummy
+  have hT : (pkeExecCutSource pkeRealNetPort).Tests pkePartyPort pkeRealNetPort
+      (dummyAdversary 2 _ _) C pkeExecCutEnv := ⟨pkeExecCutEnv_isPPT, pkeExecCutEnv_cost.1⟩
+  have hwd := witness_pkeProtocol_execCut_dummy trivialPKE_isPPT trivialPKE_leakagePPT
+    trivialPKE_correct trivialPKE_indcca2
+  have hwa := witness_pkeProtocol_execCut trivialPKE_isPPT trivialPKE_leakagePPT trivialPKE_correct
+    trivialPKE_indcca2 pkeRealNetPort _ hD
+  obtain ⟨Sim, w⟩ := emulatesOn_pkeProtocol_execCut trivialPKE_isPPT trivialPKE_leakagePPT
+    trivialPKE_correct trivialPKE_indcca2 pkeRealNetPort _ hD
+  exact ⟨hwd.close C pkeExecCutEnv hT pkeExecCutDraw pkeExecCutDraw_isPPT,
+    hwa.close C pkeExecCutEnv hT pkeExecCutDraw pkeExecCutDraw_isPPT,
+    Sim, w.carry C pkeExecCutEnv hT,
+    w.isPPT_ideal_exec rfl (fun h => h.2) (WordPort.computable_partyIndex pkeInputPort)
+      (fpke_isPPT _ _ trivialPKE_leakagePPT.validMsg trivialPKE_leakagePPT.dummy).toProtocol hT⟩
+
+-- 6c. Echo-doubling & `execCut` separation (`#10521`) plus `WordINDCCA2` refutation through
+--     `emulatesOn_pkeProtocol_wordINDCCA2_execCut` and `witness_pkeProtocol_wordINDCCA2_execCut`.
+example (C : Finset (Fin 2)) :
+    let Sim := compSim (pkeSim idPKEWord) pkeDoublingAdv
+    (pkeTargetProfile (List Bool) (List Bool)).Tests pkePartyPort pkeBitsPort Sim C pkeFeedbackEnv ∧
+    ¬ (pkeExecCutTarget idPKEWord.validMsg idPKEWord.dummy pkeBitsPort).Tests
+        pkePartyPort pkeBitsPort Sim C pkeFeedbackEnv ∧
+    ¬ (pkeExecCutSource pkeBitsPort).Tests pkePartyPort pkeBitsPort pkeDoublingAdv C
+        pkeFeedbackEnv ∧
+    ¬ (pkeExecCutTarget idPKEWord.validMsg idPKEWord.dummy (WordPort.ofDecoder .unit .unit)).Tests
+        pkePartyPort (WordPort.ofDecoder .unit .unit) pkeEchoDoublingSim {1} pkePingEnv ∧
+    ¬ Encryption.WordINDCCA2 idPKEWord.keyGen idPKEWord.encrypt idPKEWord.decrypt := by
+  have hrej : ¬ (pkeExecCutTarget idPKEWord.validMsg idPKEWord.dummy pkeBitsPort).Tests
+      pkePartyPort pkeBitsPort (compSim (pkeSim idPKEWord) pkeDoublingAdv) C pkeFeedbackEnv := by
+    intro h
+    obtain ⟨cap, hcap, hreach⟩ := h.2.1
+    have hp : ComputableInPolyTime (fun κ : ℕ => (⟨κ, 0, []⟩ : EnvParam)) encUnary encEnvParam := by
+      have : ComputableInPolyTime (fun _ : ℕ => ([] : List Bool)) encUnary encBits := .const []
+      fun_prop
+    obtain ⟨c, d, hcd⟩ := (hcap.comp hp).polyBounded_length.exists_le
+    obtain ⟨κ, hκR⟩ := Filter.eventually_atTop.mp
+      (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow (c : ℝ) d (by norm_num : (1 : ℝ) < 2))
+    have hκ : c * (κ + 1) ^ d < 2 ^ κ := by exact_mod_cast hκR κ le_rfl
+    have hle : cap ⟨κ, 0, []⟩ ≤ c * (κ + 1) ^ d := by
+      simpa only [Function.comp_def, encUnary_apply, List.length_replicate] using hcd κ
+    obtain ⟨s₀, hs₀⟩ := (compSim (pkeSim idPKEWord) pkeDoublingAdv κ C).init.eval.support_nonempty
+    have h2 := pke_two_pow_le_of_repliesFitOn
+      (M := compSim (pkeSim idPKEWord) pkeDoublingAdv κ C)
+      (fun w s => by
+        simp only [compSim, Machine.comp, pkeDoublingAdv, StateT.run, Machine.runFrom_pure,
+          map_pure]
+        rfl) (κ + 1) κ.succ_pos [true] s₀
+      (hreach ⟨κ, 0, []⟩ PUnit (fun _ => pure []) PUnit.unit s₀ hs₀)
+    simp only [List.length_singleton, mul_one, pow_succ] at h2
+    omega
+  refine ⟨⟨pkeFeedbackEnv_isPPT, trivial⟩, hrej,
+    fun h => hrej ⟨h.1, execCap_fpke_compSim_pkeSim_of_cost C (fun _ => idPKEWord_leakagePPT.dummy)
+      idPKEWord_isPPT pkeDoublingAdv_eligible.1 pkeDoublingAdv_eligible.2 pkeFeedbackEnv h.2⟩,
+    fun h => not_protocolCap_pkeEchoDoublingSim h.2.2, fun hCCA => ?_⟩
+  have hDraw : IsPPTOn encUnary encBits wordDistDraw :=
+    (isPPTOn_uniform_bool encUnary).map (ComputableInPolyTime.of_finite _)
+  have hE : WordPKEScheme.mk idPKEWord.keyGen idPKEWord.encrypt idPKEWord.decrypt
+      (fun _ _ => true) (fun _ m => List.replicate m.length false) = idPKEWord := rfl
+  obtain ⟨S, w⟩ := emulatesOn_pkeProtocol_wordINDCCA2_execCut idPKEWord_isPPT.keyGen
+    idPKEWord_isPPT.encrypt idPKEWord_isPPT.decrypt (hE.symm ▸ idPKEWord_correct) hCCA
+    pkeRealNetPort _ pkeExecCutSource_eligible_dummy
+  have _ := witness_pkeProtocol_wordINDCCA2_execCut idPKEWord_isPPT.keyGen idPKEWord_isPPT.encrypt
+    idPKEWord_isPPT.decrypt (hE.symm ▸ idPKEWord_correct) hCCA pkeRealNetPort _
+    pkeExecCutSource_eligible_dummy
+  exact not_negligible_const (by norm_num : (1 / 2 : ℝ≥0) ≠ 0) (negligible_of_le
+    (w.close ∅ wordDistEnv ⟨wordDistEnv_isPPT, constEnv_cost.2⟩ wordDistDraw hDraw)
+    (idPKEWord_wordDist_advantage_ge_half S))
+
+-- 6d. Non-vacuity witness for `pkeExecCutCorruptConcreteSource` at `C = {0}` on non-`OutputBounded`
+--     `idPKEWord` (with arbitrary, possibly uncomputable `dummy`), inhabiting `tester` via
+--     `Computational.exists_polyRuntimeSchedule` on `pkeExecCutEnv` / `pkeExecCutDraw` with
+--     nontrivial scaling reply-cap floors `minCap₂ κ = κ + 8 ≤ κ + 16 = minCap₁ κ` and invoking
+--     `.carry` and `.bound` on all three corrupt-decryptor concrete theorems.
+example (dummy : ℕ → List Bool → List Bool) :
+    let D := dummyAdversary 2 (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)
+    let E : WordPKEScheme := { idPKEWord with dummy := dummy }
+    let F := (fpke E.validMsg E.dummy).toProtocol
+    let minCap₁ : ℕ → ℕ := fun κ => κ + 16
+    let minCap₂ : ℕ → ℕ := fun κ => κ + 8
+    ∃ budget : ℕ → Computational.RuntimeBudget,
+      Computational.RuntimeBudget.IsPolynomial budget ∧
+      (∀ κ,
+        (pkeExecCutCorruptConcreteSource pkeRealNetPort minCap₁).tester κ (budget κ) D {0}
+          pkeExecCutEnv pkeExecCutDraw ∧
+        (pkeExecCutConcreteTarget E.validMsg E.dummy pkeRealNetPort minCap₂).tester κ (budget κ)
+          (pkeSim E) {0} pkeExecCutEnv pkeExecCutDraw ∧
+        Game.advantage
+          (Computational.sampled (exec (pkeProtocol E) D {0} pkeExecCutEnv) pkeExecCutDraw κ)
+          (Computational.sampled (exec F (pkeSim E) {0} pkeExecCutEnv) pkeExecCutDraw κ) = 0 ∧
+        (pkeExecCutConcreteTarget E.validMsg E.dummy pkeRealNetPort minCap₂).tester κ (budget κ)
+          (compSim (pkeSim E) D) {0} pkeExecCutEnv pkeExecCutDraw ∧
+        Game.advantage
+          (Computational.sampled (exec (pkeProtocol E) D {0} pkeExecCutEnv) pkeExecCutDraw κ)
+          (Computational.sampled (exec F (compSim (pkeSim E) D) {0} pkeExecCutEnv)
+            pkeExecCutDraw κ) = 0) ∧
+      ∃ Sim, ∀ κ,
+        (pkeExecCutConcreteTarget E.validMsg E.dummy pkeRealNetPort minCap₂).tester κ (budget κ)
+          Sim {0} pkeExecCutEnv pkeExecCutDraw ∧
+        Game.advantage
+          (Computational.sampled (exec (pkeProtocol E) D {0} pkeExecCutEnv) pkeExecCutDraw κ)
+          (Computational.sampled (exec F Sim {0} pkeExecCutEnv) pkeExecCutDraw κ) = 0 := by
+  let E : WordPKEScheme := { idPKEWord with dummy := dummy }
+  have hE : E.IsPPT := ⟨idPKEWord_isPPT.keyGen, idPKEWord_isPPT.encrypt, idPKEWord_isPPT.decrypt⟩
+  have hmin : ∀ κ, κ + 8 ≤ κ + 16 := fun _ => by omega
+  obtain ⟨budget, hpoly, hcap, hrun⟩ := Computational.exists_polyRuntimeSchedule
+    pkeExecCutEnv_isPPT pkeExecCutDraw_isPPT (fun κ => κ + 16)
+    (PolynomiallyBounded.id.add (.const 16))
+  have hcd := concreteWitness_pkeProtocol_corruptDecryptor_execCut_dummy E hE hmin
+  have hca := concreteWitness_pkeProtocol_corruptDecryptor_execCut E hE pkeRealNetPort _
+    pkeExecCutSource_eligible_dummy hmin
+  obtain ⟨Sim, hce⟩ := concreteEmulates_pkeProtocol_corruptDecryptor_execCut E hE pkeRealNetPort
+    hmin _ pkeExecCutSource_eligible_dummy
+  have htest (κ : ℕ) : (pkeExecCutCorruptConcreteSource pkeRealNetPort (fun n => n + 16)).tester
+      κ (budget κ) (dummyAdversary 2 _ _) {0} pkeExecCutEnv pkeExecCutDraw :=
+    ⟨Finset.mem_singleton_self 0, pkeExecCutEnv_cost.1, hcap κ, hrun κ⟩
+  refine ⟨budget, hpoly, fun κ => ⟨htest κ,
+    hcd.carry κ (budget κ) {0} pkeExecCutEnv pkeExecCutDraw (htest κ),
+    le_antisymm (hcd.bound κ (budget κ) {0} pkeExecCutEnv pkeExecCutDraw (htest κ)) zero_le,
+    hca.carry κ (budget κ) {0} pkeExecCutEnv pkeExecCutDraw (htest κ),
+    le_antisymm (hca.bound κ (budget κ) {0} pkeExecCutEnv pkeExecCutDraw (htest κ)) zero_le⟩,
+    Sim, fun κ => ⟨hce.carry κ (budget κ) {0} pkeExecCutEnv pkeExecCutDraw (htest κ),
+      le_antisymm (hce.bound κ (budget κ) {0} pkeExecCutEnv pkeExecCutDraw (htest κ)) zero_le⟩⟩
+
+-- 6d'. Conditional saved-coin concrete `Profile.execCut` transfer witnesses & `ConcreteEmulates`
+--      (`..._of_reduction_within`, without `validMsg` computability) on `trivialPKE` (`hops = 7`).
+example (κ : ℕ) :
+    let D := dummyAdversary 2 (RoutedNetQ 2 PKEInput PKENetQ) (RoutedNetR PKEOutput Unit)
+    let F := (fpke trivialPKE.validMsg trivialPKE.dummy).toProtocol
+    let T := pkeExecCutTarget trivialPKE.validMsg trivialPKE.dummy pkeRealNetPort
+    Game.advantage
+      (Computational.sampled (exec (pkeProtocol trivialPKE) D ∅ emptyRoundTripEnv)
+        (fun _ => pure []) κ)
+      (Computational.sampled (exec F (pkeSim trivialPKE) ∅ emptyRoundTripEnv)
+        (fun _ => pure []) κ) = 0 ∧
+    T.Tests pkePartyPort pkeRealNetPort (pkeSim trivialPKE) ∅ emptyRoundTripEnv ∧
+    Game.advantage
+      (Computational.sampled (exec (pkeProtocol trivialPKE) D ∅ emptyRoundTripEnv)
+        (fun _ => pure []) κ)
+      (Computational.sampled (exec F (compSim (pkeSim trivialPKE) D) ∅ emptyRoundTripEnv)
+        (fun _ => pure []) κ) = 0 ∧
+    T.Tests pkePartyPort pkeRealNetPort (compSim (pkeSim trivialPKE) D) ∅ emptyRoundTripEnv ∧
+    ∃ Sim, T.Tests pkePartyPort pkeRealNetPort Sim ∅ emptyRoundTripEnv ∧
+      Game.advantage
+        (Computational.sampled (exec (pkeProtocol trivialPKE) D ∅ emptyRoundTripEnv)
+          (fun _ => pure []) κ)
+        (Computational.sampled (exec F Sim ∅ emptyRoundTripEnv) (fun _ => pure []) κ) = 0 := by
+  have hqb : ∀ L κ' aux, ((absorbAdversary ∅ (dummyAdversary 2 _ _) emptyRoundTripEnv κ'
+      aux).lowerWith pkeExecWire L).IsQueryBounded 7 := fun L _ _ => by
+    simp only [absorbAdversary_dummy, emptyRoundTripEnv, queryParty, queryAdv]
+    refine lowerWith_seq_isQueryBounded _ fun _ => lowerWith_seq_isQueryBounded _ fun _ =>
+      lowerWith_seq_isQueryBounded _ fun _ => lowerWith_seq_isQueryBounded _ fun _ =>
+        lowerWith_seq_isQueryBounded _ fun _ => lowerWith_seq_isQueryBounded _ fun _ =>
+          lowerWith_seq_isQueryBounded _ fun _ => ?_
+    rw [ProbOracleComp.lowerWith, ProbOracleComp.simulate_pure]
+    exact OracleComp.IsCostBounded.pure _ 0
+  have hW := pkeSavedCoinWithin_dummy_of_replyFit emptyRoundTripEnv_isPPT
+    (protocolCap_pkeProtocol_of_outputBounded trivialPKE_outputBounded _ ∅ _)
+    emptyRoundTripEnv_idealReplyCap (fun _ => pure []) hqb (fun _ _ => 10) κ
+    (fun _ _ _ => by simp [trivialPKE, encSilentOption, encOption, encBits])
+  have hCCA : Game.IndistinguishableWithin
+      (fun adv n => (Encryption.cca2GameOn trivialPKE.validPair encBits trivialPKE.keyGen
+        trivialPKE.encrypt trivialPKE.decrypt adv false n).eval)
+      (fun adv n => (Encryption.cca2GameOn trivialPKE.validPair encBits trivialPKE.keyGen
+        trivialPKE.encrypt trivialPKE.decrypt adv true n).eval)
+      (fun _ (_ : Unit) _ => True) (fun _ _ => 0) := fun n _ adv _ => by
+    have heq : (Encryption.cca2GameOn trivialPKE.validPair encBits trivialPKE.keyGen
+        trivialPKE.encrypt trivialPKE.decrypt adv false n).eval =
+      (Encryption.cca2GameOn trivialPKE.validPair encBits trivialPKE.keyGen
+        trivialPKE.encrypt trivialPKE.decrypt adv true n).eval := rfl
+    dsimp only
+    rw [heq, Game.advantage_self]
+  have hL := trivialPKE_leakagePPT
+  have hwd := concreteWitness_pkeProtocol_execCut_dummy_of_reduction_within trivialPKE_isPPT
+    hL.dummy hL.dummy_valid hL.dummy_idem trivialPKE_correct hCCA
+    (fun _ (_ : Unit) => ()) (fun _ (_ : Unit) => 7)
+  have hwa : Computational.ConcreteWitness _
+      (pkeExecCutIdealConcreteTarget trivialPKE.validMsg trivialPKE.dummy pkeRealNetPort Unit)
+      _ _ _ _ _ _ := concreteWitness_pkeProtocol_execCut_of_reduction_within trivialPKE_isPPT
+    hL.dummy hL.dummy_valid hL.dummy_idem trivialPKE_correct pkeRealNetPort _
+    pkeExecCutSource_eligible_dummy hCCA (fun _ (_ : Unit) => ()) (fun _ (_ : Unit) => 7)
+  obtain ⟨Sim, hwe⟩ := concreteEmulates_pkeProtocol_execCut_of_reduction_within trivialPKE_isPPT
+    hL.dummy hL.dummy_valid hL.dummy_idem trivialPKE_correct pkeRealNetPort hCCA
+    (fun _ (_ : Unit) => ()) (fun _ (_ : Unit) => 7) _ pkeExecCutSource_eligible_dummy
+  have hsrc : (pkeExecCutSavedCoinSource trivialPKE pkeRealNetPort (fun _ (_ : Unit) _ => True)
+      (fun _ _ => ()) (fun _ _ => 7)).tester κ () (dummyAdversary 2 _ _) ∅ emptyRoundTripEnv
+      (fun _ => pure []) := ⟨⟨emptyRoundTripEnv_isPPT, constEnv_cost.1⟩, hW⟩
+  exact ⟨le_antisymm (by simpa using hwd.bound κ () ∅ emptyRoundTripEnv (fun _ => pure []) hsrc)
+      zero_le,
+    hwd.carry κ () ∅ emptyRoundTripEnv (fun _ => pure []) hsrc,
+    le_antisymm (by simpa using hwa.bound κ () ∅ emptyRoundTripEnv (fun _ => pure []) hsrc) zero_le,
+    hwa.carry κ () ∅ emptyRoundTripEnv (fun _ => pure []) hsrc,
+    Sim, hwe.carry κ () ∅ emptyRoundTripEnv (fun _ => pure []) hsrc,
+    le_antisymm (by simpa using hwe.bound κ () ∅ emptyRoundTripEnv (fun _ => pure []) hsrc)
+      zero_le⟩
+
+-- 6e. Unconditional concrete `WordINDCCA2` refutation through
+--     `concreteEmulates_pkeProtocol_wordINDCCA2_execCut_of_reduction_within` and
+--     `concreteWitness_pkeProtocol_wordINDCCA2_execCut_of_reduction_within`
+--     (`idPKEWord`, `hops = 6`, `ε = 1 / 32`).
+example :
+    ¬ Game.IndistinguishableWithin
+      (fun adv κ => (Encryption.cca2GameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length)
+        encBits idPKEWord.keyGen idPKEWord.encrypt idPKEWord.decrypt adv false κ).eval)
+      (fun adv κ => (Encryption.cca2GameOn (fun _ _ m₀ m₁ => m₀.length == m₁.length)
+        encBits idPKEWord.keyGen idPKEWord.encrypt idPKEWord.decrypt adv true κ).eval)
+      (fun _ (_ : Unit) _ => True) (fun _ _ => (1 / 32 : ℝ≥0)) := by
+  intro hCCA
+  have hqb : ∀ L κ' aux, ((absorbAdversary ∅ (dummyAdversary 2 _ _) wordDistEnv κ'
+      aux).lowerWith pkeExecWire L).IsQueryBounded 6 := fun L _ aux => by
+    simp only [absorbAdversary_dummy, wordDistEnv, wordDistBody, queryParty, queryAdv]
+    refine lowerWith_seq_isQueryBounded _ fun _ => lowerWith_seq_isQueryBounded _ fun _ =>
+      lowerWith_seq_isQueryBounded _ fun pkOut => ?_
+    by_cases hpk : pkOut = some (.publicKey [true])
+    · simp only [hpk, ↓reduceIte]
+      refine lowerWith_seq_isQueryBounded _ fun _ => lowerWith_seq_isQueryBounded _ fun _ =>
+        lowerWith_seq_isQueryBounded _ fun _ => ?_
+      rw [ProbOracleComp.lowerWith, ProbOracleComp.simulate_pure]
+      exact OracleComp.IsCostBounded.pure _ 0
+    · simp only [hpk, ↓reduceIte, ProbOracleComp.lowerWith, ProbOracleComp.simulate_pure]
+      exact OracleComp.IsCostBounded.pure _ 3
+  have hE : WordPKEScheme.mk idPKEWord.keyGen idPKEWord.encrypt idPKEWord.decrypt
+      (fun _ _ => true) (fun _ m => List.replicate m.length false) = idPKEWord := rfl
+  have hW := pkeSavedCoinWithin_dummy_of_replyFit wordDistEnv_isPPT wordDistEnv_protocolCap
+    wordDistEnv_idealReplyCap wordDistDraw hqb
+    (fun _ c => (encSilentOption encBits (some c)).length) 0 (fun _ _ _ => le_rfl)
+  obtain ⟨S, w⟩ := concreteEmulates_pkeProtocol_wordINDCCA2_execCut_of_reduction_within
+    idPKEWord_isPPT.keyGen idPKEWord_isPPT.encrypt idPKEWord_isPPT.decrypt
+    (hE.symm ▸ idPKEWord_correct) pkeRealNetPort hCCA (fun _ _ => ()) (fun _ _ => 6) _
+    pkeExecCutSource_eligible_dummy
+  have _ := concreteWitness_pkeProtocol_wordINDCCA2_execCut_of_reduction_within
+    idPKEWord_isPPT.keyGen idPKEWord_isPPT.encrypt idPKEWord_isPPT.decrypt
+    (hE.symm ▸ idPKEWord_correct) pkeRealNetPort _ pkeExecCutSource_eligible_dummy hCCA
+    (fun _ (_ : Unit) => ()) (fun _ (_ : Unit) => 6)
+  have hle := w.bound 0 () ∅ wordDistEnv wordDistDraw
+    ⟨⟨wordDistEnv_isPPT, constEnv_cost.2⟩, hE.symm ▸ hW⟩
+  rw [hE] at hle
+  have hdy : (dyadicSize 6 : ℝ≥0) ≤ 14 := by exact_mod_cast dyadicSize_le 6
+  have hlt : (dyadicSize 6 : ℝ≥0) * (1 / 32 : ℝ≥0) < (1 / 2 : ℝ≥0) := by
+    calc (dyadicSize 6 : ℝ≥0) * (1 / 32 : ℝ≥0)
+        ≤ 14 * (1 / 32 : ℝ≥0) := mul_le_mul_of_nonneg_right hdy zero_le
+      _ < (1 / 2 : ℝ≥0) := by norm_num
+  exact not_lt_of_ge ((idPKEWord_wordDist_advantage_ge_half S 0).trans hle) hlt
+
+-- 6f. Signature pins for `witness_cramerShoup_execCut` and `emulatesOn_cramerShoup_execCut` on
+--     `d23` (fixed fixture where `hDDH`/`hCR` fail as proved above).
+example
+    (hDDH : schnorrDecodableGroups.toPrimeOrderGroupFamily.DDH (fun _ => PMF.pure d23))
+    (hCR : CollisionResistantForOn (encProd schnorrDecodableGroups.encDesc encBits)
+      (fun _ => (ProbComp.eval (BitString.sampleList 1)).map fun hk => (d23, hk))
+      (fun (p : schnorrDecodableGroups.Desc × List Bool) x =>
+        (ofBits ((fun _ : (schnorrDecodableGroups.Desc × List Bool) × List Bool => []) (p, x)) :
+          ZMod (schnorrDecodableGroups.order p.1)))
+      (fun _ p => schnorrDecodableGroups.toPrimeOrderGroupFamily.isCramerShoupHashInput false
+        schnorrDecodableGroups.isElem p.1)) :
+    let E := cramerShoupWordPKEScheme schnorrDecodableGroups (fun _ => []) (fun _ => d23)
+      (fun _ => 1)
+    let F := (fpke (fun _ x => schnorrDecodableGroups.isElem (d23, x))
+      (fun _ _ => schnorrDecodableGroups.encode d23
+        (schnorrDecodableGroups.generator d23))).toProtocol
+    Computational.Witness pkePartyPort pkeRealNetPort (pkeExecCutSource pkeRealNetPort)
+      (pkeExecCutTarget (fun _ x => schnorrDecodableGroups.isElem (d23, x))
+        (fun _ _ => schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23))
+        pkeRealNetPort) (pkeProtocol E) F
+      (dummyAdversary 2 _ _) (compSim (pkeSim E) (dummyAdversary 2 _ _)) ∧
+    Computational.EmulatesOn pkePartyPort pkeRealNetPort (pkeExecCutSource pkeRealNetPort)
+      (pkeExecCutTarget (fun _ x => schnorrDecodableGroups.isElem (d23, x))
+        (fun _ _ => schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23))
+        pkeRealNetPort) (pkeProtocol E) F :=
+  ⟨witness_cramerShoup_execCut (.const []) (.const d23) (.const 1) hDDH hCR pkeRealNetPort
+      _ pkeExecCutSource_eligible_dummy,
+    emulatesOn_cramerShoup_execCut (.const []) (.const d23) (.const 1) hDDH hCR pkeRealNetPort⟩
 
 end CslibFrontierTests.Crypto.UCPKERealize
