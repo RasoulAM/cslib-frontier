@@ -363,16 +363,9 @@ theorem encryptsLimb_fullDomainPBS {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZero d]
     e_br0 e_br1 em1 eb1 hcbk.1 he_br0 he_br1 hcbk.2.2 (fun _ => hem1) heb1 ksk e_ksk hksk he_ksk
     (radixLUT (2 * B) d q g) ct mSlot (((v * (q / (2 * B)) : ℕ) : ℤ) + e_in) tol
     (by simpa only [Int.cast_add, Int.cast_natCast] using hph_in) htol hflat hkeys.hmargin
-  have hbd_lift : fullDomainPBSNoiseBound
-      n d b_br ℓ_br B_br 0 b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out ≤
-      fullDomainPBSNoiseBound
-        n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out := by
-    unfold fullDomainPBSNoiseBound circuitBootNoiseBound
-    gcongr
-    exact Nat.zero_le B_S
   rw [h0] at hph_out
   exact ⟨hgv, e_out, by simpa only [Int.cast_add, Int.cast_natCast] using hph_out,
-    hbd_out.trans (Int.ofNat_le.mpr hbd_lift)⟩
+    hbd_out.trans (Int.ofNat_le.mpr (fullDomainPBSNoiseBound_zero_le ..))⟩
 
 /-- Derives the `ZMod.modulusSwitch (2 * B)` decoding budget for noise `B_out ≤ B_eff` from the
 `B`-bucket flat-margin inequality (for all `d q B B_eff B_out W : ℕ`, with no divisibility

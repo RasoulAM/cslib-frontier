@@ -51,7 +51,9 @@ threshold FHE decryption via noise smudging
    `modulusSwitch_lweModSwitch_eq_of_budget`, and `add_sub_phase_wrap` from
    `CslibFrontier/Crypto/Computational/RLWE/TFHE/FullDomain.lean` and
    `exists_isCircuitBootKey_lweKsk_of_mem_support` from
-   `CslibFrontier/Crypto/Computational/RLWE/TFHE/CircuitBootstrapNoise.lean`, clamping tracked
+   `CslibFrontier/Crypto/Computational/RLWE/TFHE/CircuitBootstrapNoise.lean` (requiring no
+   `pfksMaskErrLaw` bound, guarding `pfksBodyErrLaw`'s matrix bound on `n_lwe ≠ 0 →`, and bounding
+   fresh noise by `P.maxErrBd`), clamping tracked
    error by `P.maxErrBd = max P.freshErrBd P.pbsNoiseBound` across arbitrary depth and lifting into
    `ThresholdFHE.indCPADAdvantage_option_le`.
 3. **Qualified-coalition threshold-necessity bound** (`tfheShamirQualifiedDistinguisher`,
@@ -479,13 +481,11 @@ theorem indCPADAdvantage_tfheShamirScheme_le {d p q k N n_lwe : ℕ} [Fact q.Pri
     (pfksMaskErrLaw pfksBodyErrLaw : PMF ((Fin d → Fin P.ℓPf → Negacyclic ℤ d) ×
       (Fin P.ℓPf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin P.ℓKs → ℤ))
-    (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.freshErrBd : ℤ))
+    (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.maxErrBd : ℤ))
     (hbk : ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ P.brBd ∧ |(err.2 i j).coeffs r| ≤ P.brBd)
-    (hpm : ∀ err ∈ pfksMaskErrLaw.support,
-      (∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
     (hpb : ∀ err ∈ pfksBodyErrLaw.support,
-      (∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
+      (n_lwe ≠ 0 → ∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
     (hks : ∀ err ∈ kskErrLaw.support, ∀ j r, |err j r| ≤ (P.ksBd : ℤ))
     (A : INDCPADAdversary (Option (ZMod p)) (Option (LWECiphertext n_lwe q))
       (ShamirTFHEPublicKey P C) (TFHEFullDomainOp p) (Option (ZMod q × ((i : ↥(C ∩ P.S)) → ℤ))))
@@ -506,16 +506,18 @@ theorem indCPADAdvantage_tfheShamirScheme_le {d p q k N n_lwe : ℕ} [Fact q.Pri
     (fun kp hkp => by
       dsimp only [tfheShamirScheme] at hkp
       supp_cases hkp with ⟨s_in, S, _, r, cbk, hcbkm, ksk, hkskm, rfl⟩
-      obtain ⟨e_br0, e_br1, _, em1, _, eb1, e_ksk, hcbk, h0, h1, _, _, hm1, hb1, hk, hks⟩ :=
-        exists_isCircuitBootKey_lweKsk_of_mem_support s_in S hbk hpm hpb hks hcbkm hkskm
-      exact ⟨S, e_br0, e_br1, em1, eb1, e_ksk, hcbk.1, h0, h1, hcbk.2.2, fun _ => hm1, hb1,
-        hk, hks⟩)
+      obtain ⟨e_br0, e_br1, _, em1, _, eb1, e_ksk, hcbk, hbm, _, hpm, hk, hkm⟩ :=
+        exists_isCircuitBootKey_lweKsk_of_mem_support s_in S hcbkm hkskm
+      have hbr := hbk (e_br0, e_br1) hbm
+      have hbd := hpb (em1, eb1) hpm
+      exact ⟨S, e_br0, e_br1, em1, eb1, e_ksk, hcbk.1, fun i j r => (hbr i j r).1,
+        fun i j r => (hbr i j r).2, hcbk.2.2, hbd.1, hbd.2, hk, hks e_ksk hkm⟩)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
     (fun _ _ m _ _ hct => by
       simp only [tfheShamirScheme, PMF.support_bind, PMF.support_map, Set.mem_iUnion,
         Set.mem_image, exists_prop] at hct
       obtain ⟨a, -, e, he, rfl⟩ := hct
-      exact ⟨e, phase_lweEncrypt _ _ _, (hfresh e he).trans (Int.ofNat_le.mpr (le_max_left _ _))⟩)
+      exact ⟨e, phase_lweEncrypt _ _ _, hfresh e he⟩)
     (fun _ _ op ms cts hpk h =>
       validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk op ms cts h)
     (fun _ _ => CloseTo.refl _)
@@ -541,13 +543,11 @@ theorem indCPADAdvantage_tfheShamirScheme_le_factorial_sq {d p q k N n_lwe : ℕ
     (pfksMaskErrLaw pfksBodyErrLaw : PMF ((Fin d → Fin P.ℓPf → Negacyclic ℤ d) ×
       (Fin P.ℓPf → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin P.ℓKs → ℤ))
-    (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.freshErrBd : ℤ))
+    (hfresh : ∀ e ∈ encErrLaw.support, |e| ≤ (P.maxErrBd : ℤ))
     (hbk : ∀ err ∈ bkErrLaw.support,
       ∀ i j r, |(err.1 i j).coeffs r| ≤ P.brBd ∧ |(err.2 i j).coeffs r| ≤ P.brBd)
-    (hpm : ∀ err ∈ pfksMaskErrLaw.support,
-      (∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
     (hpb : ∀ err ∈ pfksBodyErrLaw.support,
-      (∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
+      (n_lwe ≠ 0 → ∀ i j r, |(err.1 i j).coeffs r| ≤ P.pfBd) ∧ ∀ j r, |(err.2 j).coeffs r| ≤ P.pfBd)
     (hks : ∀ err ∈ kskErrLaw.support, ∀ j r, |err j r| ≤ (P.ksBd : ℤ))
     (A : INDCPADAdversary (Option (ZMod p)) (Option (LWECiphertext n_lwe q))
       (ShamirTFHEPublicKey P C) (TFHEFullDomainOp p) (Option (ZMod q × ((i : ↥(C ∩ P.S)) → ℤ))))
@@ -563,7 +563,7 @@ theorem indCPADAdvantage_tfheShamirScheme_le_factorial_sq {d p q k N n_lwe : ℕ
   have hle : (lagrangeQuot N P.S h).natAbs * P.maxErrBd ≤ Nat.factorial N ^ 2 * P.maxErrBd := by
     simpa only [one_mul] using lagrangeQuot_coeff_bound_le (d := 1) P.S h
   exact (indCPADAdvantage_tfheShamirScheme_le P C h hhS hhC sRLWELaw encErrLaw bkErrLaw
-    pfksMaskErrLaw pfksBodyErrLaw kskErrLaw hfresh hbk hpm hpb hks A hq).trans
+    pfksMaskErrLaw pfksBodyErrLaw kskErrLaw hfresh hbk hpb hks A hq).trans
     (add_le_add_right (mul_le_mul_right (div_le_div_of_nonneg_right
       (Nat.cast_le.mpr hle) zero_le) _) _)
 
@@ -775,8 +775,10 @@ private example
         TFHE.pbsNoiseBound, Nat.factorial],
     indCPADAdvantage_tfheShamirScheme_le P {0} 1 (by decide) (by decide) sLaw witTFHECoin
       witTFHEBkLaw witTFHEPfksLaw witTFHEPfksLaw witTFHEKskLaw
-      (fun _ => witTFHECoin_supp) (fun _ => witTFHEBk_supp)
-      (fun _ => witTFHEPfks_supp) (fun _ => witTFHEPfks_supp) (fun _ => witTFHEKsk_supp) A hA,
+      (fun _ he => (witTFHECoin_supp he).trans (Int.ofNat_le.mpr (le_max_left _ _)))
+      (fun _ => witTFHEBk_supp)
+      (fun _ herr => ⟨fun _ => (witTFHEPfks_supp herr).1, (witTFHEPfks_supp herr).2⟩)
+      (fun _ => witTFHEKsk_supp) A hA,
     by norm_num [P, shamirTFHEWitParams, hq_val, FullDomainTFHEParams.maxErrBd,
         FullDomainTFHEParams.pbsNoiseBound, fullDomainPBSNoiseBound, circuitBootNoiseBound,
         TFHE.pbsNoiseBound]⟩
@@ -815,7 +817,9 @@ private example :
   simpa only [Nat.cast_zero, mul_zero, zero_mul] using
     indCPADAdvantage_tfheShamirScheme_le_factorial_sq P ∅ (by decide) sLaw witTFHECoin
       witTFHEBkLaw witTFHEPfksLaw witTFHEPfksLaw witTFHEKskLaw
-      (fun _ => witTFHECoin_supp) (fun _ => witTFHEBk_supp)
-      (fun _ => witTFHEPfks_supp) (fun _ => witTFHEPfks_supp) (fun _ => witTFHEKsk_supp) A hq
+      (fun _ he => (witTFHECoin_supp he).trans (Int.ofNat_le.mpr (le_max_left _ _)))
+      (fun _ => witTFHEBk_supp)
+      (fun _ herr => ⟨fun _ => (witTFHEPfks_supp herr).1, (witTFHEPfks_supp herr).2⟩)
+      (fun _ => witTFHEKsk_supp) A hq
 
 end Cslib.Crypto.RLWE.ThresholdFHE

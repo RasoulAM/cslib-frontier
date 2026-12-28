@@ -75,9 +75,11 @@ No `CslibFrontierResults/` entry is claimed.
   `negacyclicHi` for `[NeZero d]`.
 * `Cslib.Crypto.RLWE.TFHE.negacyclicSplit_eq`: `negacyclicLo` and `negacyclicHi` reconstruct `f` on
   `[0, d)` and `[d, 2 * d)` respectively.
-* `Cslib.Crypto.RLWE.TFHE.fullDomainPBS_phase`: exact phase and input-independent noise bound
-  (`fullDomainPBSNoiseBound ... 0 ...`) for `fullDomainPBS` without requiring `IsNegacyclicLUT`,
-  `|S| ≤ B_S`, or `cbk.pfksMask` bounds (and guarding `em1` on `n ≠ 0 →`).
+* `Cslib.Crypto.RLWE.TFHE.fullDomainPBSNoiseBound_zero_le`,
+  `Cslib.Crypto.RLWE.TFHE.fullDomainPBS_phase`: monotonicity in `B_S` from `0`, and exact phase and
+  input-independent noise bound (`fullDomainPBSNoiseBound ... 0 ...`) for `fullDomainPBS` without
+  requiring `IsNegacyclicLUT`, `|S| ≤ B_S`, or `cbk.pfksMask` bounds (and guarding `em1` on
+  `n ≠ 0 →`).
 * `Cslib.Crypto.RLWE.TFHE.fullDomainPBS_correct`: end-to-end correctness of `fullDomainPBS` under a
   modulo-`2 * d` input approximation tolerance (supporting centered negative inputs and wraparound)
   and LUT flatness.
@@ -195,6 +197,15 @@ via `rgswCMux`, running `blindRotateAcc`, and finishing with `sampleExtract` and
   2 * ℓ_out * d * (2 ^ b_out - 1) *
       circuitBootNoiseBound n d b_br ℓ_br B_br B_S b_pf ℓ_pf B_pf +
     pbsNoiseBound n d b_br ℓ_br B_br b_ks ℓ_ks B_ks
+
+/-- `fullDomainPBSNoiseBound` is monotone in the RLWE secret bound `B_S` from `0`. -/
+theorem fullDomainPBSNoiseBound_zero_le
+    (n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out : ℕ) :
+    fullDomainPBSNoiseBound n d b_br ℓ_br B_br 0 b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out ≤
+      fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out := by
+  unfold fullDomainPBSNoiseBound circuitBootNoiseBound
+  gcongr
+  exact Nat.zero_le B_S
 
 /-- **Raw `fullDomainPBS` phase and noise bound (`fullDomainPBS_phase`)**: for any arbitrary lookup
 table `f : ZMod (2 * d) → ZMod q` (no `IsNegacyclicLUT` assumption), under `[NeZero d]`, `Odd q`,
@@ -647,11 +658,8 @@ private theorem phase_fullDomainTFHE_pbs_step {d p q n_lwe : ℕ} [NeZero d]
     P.ℓOut P.brBd P.ksBd P.pfBd P.hq_odd P.q_le_br P.q_le_ks P.q_le_pf P.q_le_out sIn S
     cbk eb0' eb1' em1 eb1 hbk h0 h1 hpb hm1 hb1 ksk ek hk hks (fullTorusLUT d q p g) ct hmgn
   have hmono : fullDomainPBSNoiseBound n_lwe d P.bBr P.ℓBr P.brBd 0 P.bKs P.ℓKs P.ksBd
-      P.bPf P.ℓPf P.pfBd P.bOut P.ℓOut ≤ P.pbsNoiseBound := by
-    refine le_trans ?_ le_rfl
-    unfold FullDomainTFHEParams.pbsNoiseBound fullDomainPBSNoiseBound circuitBootNoiseBound
-    gcongr
-    exact Nat.zero_le P.secretSBd
+      P.bPf P.ℓPf P.pfBd P.bOut P.ℓOut ≤ P.pbsNoiseBound :=
+    fullDomainPBSNoiseBound_zero_le ..
   exact ⟨e_out, by simpa only [materializeLWECt_eq, fullTorusLUT,
       modulusSwitch_lweModSwitch_eq_of_budget sIn ct m e_in hph he P.pbsFlatBudget]
       using hph_out, hbd_out.trans (Int.ofNat_le.mpr (hmono.trans (le_max_right _ _)))⟩

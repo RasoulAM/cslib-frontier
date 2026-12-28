@@ -201,10 +201,8 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_le
   have hbudget0 : 2 * p * fullDomainPBSNoiseBound
       n d b_br ℓ_br B_br 0 b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out +
       2 * (p - 1) * (q % p) < q :=
-    lt_of_le_of_lt (by
-      unfold fullDomainPBSNoiseBound circuitBootNoiseBound
-      gcongr
-      exact Nat.zero_le B_S) hbudget
+    lt_of_le_of_lt (Nat.add_le_add_right
+      (Nat.mul_le_mul_left (2 * p) (fullDomainPBSNoiseBound_zero_le ..)) _) hbudget
   have hdec := fullDomainPBS_decode_correct b_br b_ks b_pf b_out ℓ_out B_br B_ks B_pf
     hq_odd hq_br hq_ks hq_pf hq_out s_in S cbk e_br0 e_br1 em1 eb1 hcbk.1
     he_br0 he_br1 hcbk.2.2 (fun _ => hem1) heb1 ksk e_ksk hksk he_ksk f _ m _ _ outMsg hct
@@ -358,10 +356,8 @@ theorem succProbability_fullDomainPBSDecodeErrorGame_shift_eq_one
   have hbudget0 : 2 * p * fullDomainPBSNoiseBound
       n d b_br ℓ_br B_br 0 b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf b_out ℓ_out +
       2 * (p - 1) * (q % p) < q :=
-    lt_of_le_of_lt (by
-      unfold fullDomainPBSNoiseBound circuitBootNoiseBound
-      gcongr
-      exact Nat.zero_le B_S) hbudget
+    lt_of_le_of_lt (Nat.add_le_add_right
+      (Nat.mul_le_mul_left (2 * p) (fullDomainPBSNoiseBound_zero_le ..)) _) hbudget
   have hdec := fullDomainPBS_decode_correct b_br b_ks b_pf b_out ℓ_out B_br B_ks B_pf
     hq_odd hq_br hq_ks hq_pf hq_out s_in S cbk e_br0 e_br1 em1 eb1 hcbk.1
     he_br0 he_br1 hcbk.2.2 (fun _ => hem1) heb1 ksk e_ksk hksk he_ksk f _

@@ -27,7 +27,7 @@ Formalizes the single-key arbitrary-depth full-domain programmable-bootstrapping
 `fullDomainTFHEEvalCt`, `ValidFullDomainTFHEKeys`, `ValidFullDomainTFHEPair`, and
 `validFullDomainTFHEPair_eval` from
 `CslibFrontier/Crypto/Computational/RLWE/TFHE/FullDomain.lean`
-and `circuitBootKeyLaw` and `lweKskLaw` from
+and `circuitBootKeyLaw`, `lweKskLaw`, and `exists_isCircuitBootKey_lweKsk_of_mem_support` from
 `CslibFrontier/Crypto/Computational/RLWE/TFHE/CircuitBootstrapNoise.lean`), proves exact
 zero-slack `IND-CPA^D = IND-CPA` game-law equivalence for arbitrary (even unbounded) adversaries
 and arbitrary circuit depth, and proves an exact `Adv = 1` 1-decryption-query necessity attack
@@ -332,18 +332,14 @@ theorem fullDomainTFHE_indCPADSmudgingContract {d p q n_lwe : ℕ}
   init := fun _ kp hkp => by
     refine ⟨fun _ _ h => (by cases h), fun hp1 => ⟨?_, fun _ h => (by cases h)⟩⟩
     have : NeZero q := ⟨P.hq_odd.pos.ne'⟩
-    supp_cases hkp [fullDomainTFHEScheme, fullDomainTFHEKeyGen, circuitBootKeyLaw, bkLaw,
-      rgswVecLaw, pfksKeyLaw, lweKskLaw]
-    rename_i sIn S _ a_br0 a_br1 err_br _ _ _ _ _ a_m1 a_b1 err_b hpbm a_ks err_ks hksm
-    have hbr_s := hbk hp1 err_br (by assumption)
-    have hpb_s := hpb hp1 err_b hpbm
-    exact ⟨S, err_br.1, err_br.2, err_b.1, err_b.2, err_ks,
-      fun i => isRGSW_rgswEncrypt P.bBr (castPoly S) (if sIn i then 1 else 0)
-        (a_br0 i) (a_br1 i) (err_br.1 i) (err_br.2 i),
-      fun i j r => (hbr_s i j r).1, fun i j r => (hbr_s i j r).2,
-      ⟨fun i => isKSK_kskEncrypt _ _ _ (a_m1 i) (err_b.1 i), isKSK_kskEncrypt _ _ _ a_b1 err_b.2⟩,
-      hpb_s.1, hpb_s.2,
-      fun j r => by simp [phase_lweEncrypt], hks hp1 err_ks hksm⟩
+    dsimp only [fullDomainTFHEScheme, fullDomainTFHEKeyGen] at hkp
+    supp_cases hkp with ⟨s_in, S, _, cbk, hcbkm, ksk, hkskm, rfl⟩
+    obtain ⟨eb0, eb1, _, em1, _, ebd1, ek, hcbk, hbm, _, hpm, hk, hkm⟩ :=
+      exists_isCircuitBootKey_lweKsk_of_mem_support s_in S hcbkm hkskm
+    have hbr := hbk hp1 (eb0, eb1) hbm
+    have hbd := hpb hp1 (em1, ebd1) hpm
+    exact ⟨S, eb0, eb1, em1, ebd1, ek, hcbk.1, fun i j r => (hbr i j r).1,
+      fun i j r => (hbr i j r).2, hcbk.2.2, hbd.1, hbd.2, hk, hks hp1 ek hkm⟩
   enc := fun b kp _ st m₀ m₁ ct hst hct => by
     have : NeZero q := ⟨P.hq_odd.pos.ne'⟩
     have hnew :
@@ -577,7 +573,9 @@ theorem indCPADAdvantage_fullDomainTFHEUnguarded_eq_one {d q n_lwe : ℕ}
       rw [LWECiphertext.phase_add, hph]
       cases s
       · simp only [Bool.false_eq_true, ↓reduceIte, zero_add]
-        rw [show (e : ZMod q) + (e : ZMod q) = ((2 * e : ℤ) : ZMod q) by push_cast; ring,
+        rw [show (e : ZMod q) + (e : ZMod q) = ((2 * e : ℤ) : ZMod q) by
+            push_cast
+            ring,
           hwrap0 e he]
         decide
       · simp only [↓reduceIte]
