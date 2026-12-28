@@ -66,9 +66,12 @@ We also formalize exponent-bounded kernelizations, compressions, and oracle prot
 `O(k ^ e)` (`HasExpKernel`, `HasExpCompression`, `HasExpOracleProtocol`), extend cross-composition
 lower bounds to polynomial-cost oracle protocols
 (`Cslib.Complexity.coNP_subset_NPPoly_of_orCrossComposes_oracleProtocol`), and prove the general
-real-exponent packing threshold (`Cslib.Complexity.exists_poly_packing_threshold`) turning any
-degree-`d` packing into an `O(k ^ e)` lower bound for every real `e < d`
-([DellVanMelkebeek2014]).
+real-exponent packing threshold (`Cslib.Complexity.exists_poly_real_packing_threshold`) turning any
+packing of positive real degree `d > 0` with parameter cost `t ^ (1 / d + o(1)) * poly(n)` into an
+`O(k ^ e)` lower bound for every real `e < d` ([DellVanMelkebeek2014], Lemma 1;
+[Bodlaender, Jansen, and Kratsch][BodlaenderJansenKratsch2014], Theorem 6): putting `A ∈ coNP/poly`
+for general `A`, and collapsing `coNP ⊆ NP/poly`, `NP ⊆ coNP/poly`, and `PH = Σ₃` when `A` is
+`NP`-hard, without constraining the parameter outside `r`-equivalent lists.
 
 ## Main definitions
 
@@ -93,10 +96,22 @@ degree-`d` packing into an `O(k ^ e)` lower bound for every real `e < d`
   protocols for OR-packed instances collapse `coNP ⊆ NP/poly` and `PH = Σ₃`.
 * `Cslib.Complexity.coNP_subset_NPPoly_of_orCrossComposes_oracleProtocol`: cross-composition lower
   bounds for polynomial-cost oracle protocols.
+* `Cslib.Complexity.eventually_rpow_inv_add_of_tendsto_zero`,
+  `Cslib.Complexity.exists_poly_real_packing_threshold`,
+  `Cslib.Complexity.mem_coNPPoly_of_expOracleProtocol_realPacking`,
+  `Cslib.Complexity.coNP_subset_NPPoly_of_expOracleProtocol_realPacking`,
+  `Cslib.Complexity.NP_subset_coNPPoly_of_expOracleProtocol_realPacking`,
+  `Cslib.Complexity.PH_eq_SigmaP_three_of_expOracleProtocol_realPacking`,
+  `Cslib.Complexity.mem_coNPPoly_of_expCompression_realPacking`,
+  `Cslib.Complexity.coNP_subset_NPPoly_of_expCompression_realPacking`,
+  `Cslib.Complexity.NP_subset_coNPPoly_of_expCompression_realPacking`,
+  `Cslib.Complexity.PH_eq_SigmaP_three_of_expCompression_realPacking`: general real-exponent
+  `d > 0`, `t ^ (1 / d + o(1))` OR-packing lower bounds for `O(k ^ e)` (`e < d`) oracle protocols
+  and compressions ([DellVanMelkebeek2014], Lemma 1; [BodlaenderJansenKratsch2014], Theorem 6).
 * `Cslib.Complexity.exists_poly_packing_threshold`,
   `Cslib.Complexity.coNP_subset_NPPoly_of_expOracleProtocol_packing`,
-  `Cslib.Complexity.coNP_subset_NPPoly_of_expCompression_packing`: general sub-degree `O(k ^ e)`
-  lower bounds (`e < d`) from degree-`d` OR-packings.
+  `Cslib.Complexity.coNP_subset_NPPoly_of_expCompression_packing`: integer-degree `s ^ d`
+  specializations for sub-degree `O(k ^ e)` (`e < d`) lower bounds.
 
 ## References
 
@@ -878,59 +893,399 @@ theorem coNP_subset_NPPoly_of_orCrossComposes_oracleProtocol {κ : β → ℕ}
       omega
     exact (hcostB (C (dedup l))).trans ((hch _).trans (by gcongr))
 
-/-! ### Real-exponent packing threshold and general degree-`d` packing lower bounds -/
+/-! ### Real-exponent packing threshold and `t ^ (1 / d + o(1))` packing lower bounds -/
 
-/-- **Real-exponent packing threshold.** For any integer degree `d ≥ 1`, any real exponent `e < d`,
-constant `C`, and parameter-blowup constants `K, E`, there is a polynomially bounded positive
-function `r : ℕ → ℕ` such that every natural number `m` satisfying
+/-- Any cost function bounded eventually by `t ^ (1 / d + δ t)` with `δ t → 0` (i.e.,
+`t ^ (1 / d + o(1))`) satisfies the asymptotic `ε`-bound `∀ ε > 0, ∀ᶠ t, f t ≤ t ^ (1 / d + ε)`. -/
+theorem eventually_rpow_inv_add_of_tendsto_zero {d : ℝ} {f δ : ℕ → ℝ}
+    (hδ : Filter.Tendsto δ Filter.atTop (nhds 0))
+    (hf : ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + δ t)) :
+    ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε) := by
+  intro ε hε
+  filter_upwards [hf, hδ.eventually (Iio_mem_nhds hε), Filter.eventually_ge_atTop 1]
+    with t hft hδt ht1
+  exact hft.trans (Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast ht1) (by linarith))
+
+/-- Shared real-exponent threshold lemma: for `1 ≤ kPow`, positive real `d`, real `e < d`,
+cost `f(t) = t ^ (1 / d + o(1))`, polynomial `p`, and constant `C`, there exists a polynomially
+bounded positive `r : ℕ → ℕ` such that at `t = (r n) ^ kPow`, any `m ≤ C * (k + 1) ^ e` with
+`k ≤ f t * p n` satisfies `m < t`. -/
+private theorem exists_poly_pow_rpow_threshold {kPow : ℕ} (hkPow : 1 ≤ kPow)
+    {d e : ℝ} (hd : 0 < d) (he : e < d)
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p) (C : ℝ) :
+    ∃ r : ℕ → ℕ, PolynomiallyBounded r ∧ (∀ n, 1 ≤ r n) ∧
+      ∀ n m k : ℕ, (m : ℝ) ≤ C * ((k : ℝ) + 1) ^ e →
+        (k : ℝ) ≤ f ((r n) ^ kPow) * (p n : ℝ) → m < (r n) ^ kPow := by
+  set e' : ℝ := max e 0
+  have he'd : e' < d := max_lt he hd
+  have he'0 : 0 ≤ e' := le_max_right e 0
+  set γ : ℝ := (d - e') / (2 * d)
+  set η : ℝ := γ / (e' + 1)
+  have hγ : 0 < γ := div_pos (sub_pos.mpr he'd) (by positivity)
+  have hη : 0 < η := div_pos hγ (by positivity)
+  have hexp : (1 / d + η) * e' ≤ 1 - γ := by
+    have hid : (1 / d + η) * e' + η = 1 - γ := by
+      dsimp only [η, γ]
+      field_simp
+      ring
+    linarith
+  obtain ⟨T₀, hT₀⟩ := Filter.eventually_atTop.1 (hf η hη)
+  obtain ⟨cp, dp, hcp⟩ := polynomiallyBounded_iff_le.1 hp
+  set M : ℕ := ⌈1 / γ⌉₊
+  have hMγ : 1 ≤ ((M * kPow : ℕ) : ℝ) * γ :=
+    ((one_div_mul_cancel hγ.ne').symm.trans_le
+      (mul_le_mul_of_nonneg_right (Nat.le_ceil _) hγ.le)).trans
+      (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.le_mul_of_pos_right M hkPow) hγ.le)
+  set D : ℕ := ⌈d⌉₊
+  let B : ℕ → ℕ := fun n => cp * (n + 1) ^ dp + 1
+  let X : ℕ → ℕ := fun n => ⌈max C 1⌉₊ * (2 * B n) ^ D + T₀ + 1
+  let r : ℕ → ℕ := fun n => (X n) ^ M
+  refine ⟨r, by fun_prop, fun n => Nat.one_le_pow M _ (Nat.succ_pos _), fun n m k hm hk => ?_⟩
+  set t : ℕ := (r n) ^ kPow
+  have ht_eq : t = (X n) ^ (M * kPow) := by simp [t, r, pow_mul]
+  have ht_ge : T₀ ≤ t := (Nat.le_succ_of_le (Nat.le_add_left T₀ _)).trans
+    (ht_eq ▸ Nat.le_self_pow (Nat.mul_ne_zero (Nat.ceil_pos.mpr (by positivity)).ne' (by omega)) _)
+  have ht1 : (1 : ℝ) ≤ t := by exact_mod_cast (ht_eq ▸ Nat.one_le_pow _ _ (Nat.succ_pos _) : 1 ≤ t)
+  have hk_le : (k : ℝ) + 1 ≤ ((2 * B n : ℕ) : ℝ) * (t : ℝ) ^ (1 / d + η) := by
+    have hB1 : (1 : ℝ) ≤ (B n : ℝ) := by exact_mod_cast Nat.succ_pos _
+    have h2 : (k : ℝ) ≤ (t : ℝ) ^ (1 / d + η) * (B n : ℝ) :=
+      hk.trans (mul_le_mul (hT₀ t ht_ge) (by exact_mod_cast Nat.le_succ_of_le (hcp n))
+        (Nat.cast_nonneg _) (by positivity))
+    rw [Nat.cast_mul, Nat.cast_ofNat]
+    nlinarith [Real.one_le_rpow ht1 (show (0 : ℝ) ≤ 1 / d + η by positivity)]
+  have hX_le : (X n : ℝ) ≤ (t : ℝ) ^ γ := by
+    rw [← Real.rpow_one (X n : ℝ), ht_eq, Nat.cast_pow, ← Real.rpow_natCast,
+      ← Real.rpow_mul (by positivity)]
+    exact Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast Nat.succ_pos _) hMγ
+  refine Nat.cast_lt (α := ℝ).1 ?_
+  calc (m : ℝ)
+      ≤ (⌈max C 1⌉₊ : ℝ) * ((k : ℝ) + 1) ^ e' :=
+        hm.trans (mul_le_mul ((le_max_left C 1).trans (Nat.le_ceil _))
+          (Real.rpow_le_rpow_of_exponent_le (by linarith [Nat.cast_nonneg (α := ℝ) k])
+            (le_max_left e 0)) (by positivity) (by positivity))
+    _ ≤ (⌈max C 1⌉₊ : ℝ) * (((2 * B n : ℕ) : ℝ) * (t : ℝ) ^ (1 / d + η)) ^ e' := by gcongr
+    _ ≤ (⌈max C 1⌉₊ : ℝ) * ((2 * B n : ℕ) : ℝ) ^ (D : ℝ) * (t : ℝ) ^ (1 - γ) := by
+        rw [Real.mul_rpow (by positivity) (by positivity), mul_assoc,
+          ← Real.rpow_mul (by positivity)]
+        gcongr
+        · exact_mod_cast Nat.mul_pos Nat.two_pos (Nat.succ_pos _)
+        · exact he'd.le.trans (Nat.le_ceil d)
+    _ < (X n : ℝ) * (t : ℝ) ^ (1 - γ) := by
+        gcongr
+        simp only [X, Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_one, Real.rpow_natCast]
+        linarith [Nat.cast_nonneg (α := ℝ) T₀]
+    _ ≤ (t : ℝ) ^ γ * (t : ℝ) ^ (1 - γ) := by gcongr
+    _ = (t : ℝ) := by rw [← Real.rpow_add (by positivity), add_sub_cancel, Real.rpow_one]
+
+/-- **Real-exponent packing threshold** ([DellVanMelkebeek2014], Lemma 1;
+[BodlaenderJansenKratsch2014], Theorem 6). For any positive real `d`, real exponent `e < d`,
+parameter cost `f(t) = t ^ (1 / d + o(1))`, polynomially bounded `p`, and constant `C`, there is a
+polynomially bounded positive `t : ℕ → ℕ` such that every `m, k` with `m ≤ C * (k + 1) ^ e` and
+`k ≤ f (t n) * p n` satisfies `m < t n`. -/
+theorem exists_poly_real_packing_threshold {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d)
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p) (C : ℝ) :
+    ∃ t : ℕ → ℕ, PolynomiallyBounded t ∧ (∀ n, 1 ≤ t n) ∧
+      ∀ n m k : ℕ, (m : ℝ) ≤ C * ((k : ℝ) + 1) ^ e →
+        (k : ℝ) ≤ f (t n) * (p n : ℝ) → m < t n := by
+  simpa only [pow_one] using exists_poly_pow_rpow_threshold le_rfl hd he hf hp C
+
+/-- **Integer-degree real-exponent packing threshold.** For any integer degree `d ≥ 1`, any real
+exponent `e < d`, constant `C`, and parameter-blowup constants `K, E`, there is a polynomially
+bounded positive function `r : ℕ → ℕ` such that every natural number `m` satisfying
 `m ≤ C * (K * r n * (n + 1) ^ E + 1) ^ e` is strictly less than `(r n) ^ d`. -/
 theorem exists_poly_packing_threshold {d : ℕ} (hd : 1 ≤ d) {e : ℝ} (he : e < d)
     (C : ℝ) (K E : ℕ) :
     ∃ r : ℕ → ℕ, PolynomiallyBounded r ∧ (∀ n, 1 ≤ r n) ∧
       ∀ n m : ℕ, (m : ℝ) ≤ C * ((K * r n * (n + 1) ^ E + 1 : ℕ) : ℝ) ^ e → m < (r n) ^ d := by
-  set e' : ℝ := max e 0
-  have he' : e' < d := max_lt he (by positivity)
-  set ε : ℝ := (d : ℝ) - e'
-  have hε : 0 < ε := sub_pos.mpr he'
-  set M : ℕ := ⌈1 / ε⌉₊
-  have hMε : 1 ≤ (M : ℝ) * ε :=
-    (one_div_mul_cancel hε.ne').symm.trans_le (mul_le_mul_of_nonneg_right (Nat.le_ceil _) hε.le)
-  let r : ℕ → ℕ := fun n => (⌈max C 1⌉₊ * ((K + 1) * (n + 1) ^ E) ^ d + 1) ^ M
-  refine ⟨r, by fun_prop, fun n => Nat.one_le_pow M _ (Nat.succ_pos _), fun n m hm => ?_⟩
-  set B : ℕ := (K + 1) * (n + 1) ^ E
-  set X : ℕ := ⌈max C 1⌉₊ * B ^ d + 1
-  have hB1 : (1 : ℝ) ≤ B := by
-    exact_mod_cast Nat.mul_pos (Nat.succ_pos K) (Nat.one_le_pow E _ (Nat.succ_pos _))
-  have hr_pos : 1 ≤ r n := Nat.one_le_pow M _ (Nat.succ_pos _)
-  have harg : ((K * r n * (n + 1) ^ E + 1 : ℕ) : ℝ) ≤ (B : ℝ) * (r n : ℝ) := by
-    have : 1 ≤ (n + 1) ^ E * r n := Nat.mul_pos (Nat.one_le_pow E _ (Nat.succ_pos _)) hr_pos
-    exact_mod_cast (show K * r n * (n + 1) ^ E + 1 ≤ (K + 1) * (n + 1) ^ E * r n by nlinarith)
-  have hX_le : (X : ℝ) ≤ (r n : ℝ) ^ ε := by
-    rw [← Real.rpow_one (X : ℝ)]
-    refine (Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast Nat.succ_pos _) hMε).trans_eq ?_
-    rw [Real.rpow_mul (by positivity), Real.rpow_natCast, ← Nat.cast_pow]
-  have hC : C ≤ ⌈max C 1⌉₊ := (le_max_left C 1).trans (Nat.le_ceil _)
-  have he1 : e ≤ e' := le_max_left e 0
-  have he0 : 0 ≤ e' := le_max_right e 0
-  have hbase : (1 : ℝ) ≤ ((K * r n * (n + 1) ^ E + 1 : ℕ) : ℝ) := by exact_mod_cast Nat.succ_pos _
-  have hlt : (⌈max C 1⌉₊ : ℝ) * (B : ℝ) ^ d < X := by
-    simp only [X, Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_one]
-    linarith
-  have hfinal : (m : ℝ) < ((r n ^ d : ℕ) : ℝ) := by
-    calc (m : ℝ)
-        ≤ C * ((K * r n * (n + 1) ^ E + 1 : ℕ) : ℝ) ^ e := hm
-      _ ≤ (⌈max C 1⌉₊ : ℝ) * ((K * r n * (n + 1) ^ E + 1 : ℕ) : ℝ) ^ e' := by gcongr
-      _ ≤ (⌈max C 1⌉₊ : ℝ) * ((B : ℝ) * (r n : ℝ)) ^ e' := by gcongr
-      _ = (⌈max C 1⌉₊ : ℝ) * (B : ℝ) ^ e' * (r n : ℝ) ^ e' := by
-          rw [Real.mul_rpow (by positivity) (by positivity), mul_assoc]
-      _ ≤ (⌈max C 1⌉₊ : ℝ) * (B : ℝ) ^ (d : ℝ) * (r n : ℝ) ^ e' := by gcongr
-      _ < (X : ℝ) * (r n : ℝ) ^ e' := by
-          rw [Real.rpow_natCast]
-          gcongr
-      _ ≤ (r n : ℝ) ^ ε * (r n : ℝ) ^ e' := by gcongr
-      _ = ((r n ^ d : ℕ) : ℝ) := by
-          rw [← Real.rpow_add (by positivity), sub_add_cancel, Real.rpow_natCast, ← Nat.cast_pow]
-  exact_mod_cast hfinal
+  have hdR : (0 : ℝ) < (d : ℝ) := by exact_mod_cast hd
+  have hf := eventually_rpow_inv_add_of_tendsto_zero (d := (d : ℝ))
+    (f := fun t : ℕ => (t : ℝ) ^ (1 / (d : ℝ))) (δ := fun _ => 0) tendsto_const_nhds
+    (Filter.Eventually.of_forall fun _ => by simp)
+  obtain ⟨r, hr_poly, hr_pos, hlt⟩ := exists_poly_pow_rpow_threshold hd hdR he hf
+    (p := fun n => K * (n + 1) ^ E) (by fun_prop) C
+  refine ⟨r, hr_poly, hr_pos, fun n m hm => hlt n m (K * r n * (n + 1) ^ E) (by simpa using hm) ?_⟩
+  have hroot : (((r n) ^ d : ℕ) : ℝ) ^ (1 / (d : ℝ)) = (r n : ℝ) := by
+    rw [Nat.cast_pow, ← Real.rpow_natCast, ← Real.rpow_mul (Nat.cast_nonneg _),
+      mul_one_div_cancel hdR.ne', Real.rpow_one]
+  rw [hroot]
+  refine le_of_eq ?_
+  push_cast
+  ring
+
+private theorem exists_expOracleProtocol_realPacking_params {κ : β → ℕ} {d : ℝ} (hd : 0 < d)
+    {e : ℝ} (he : e < d) {r : α × α → Bool} {P : List α → β}
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpOracleProtocol encB κ B e) :
+    ∃ (step : β × List (List Bool) → Bool ⊕ Bool) (oracle : List Bool → List Bool)
+      (cost : β → ℕ) (t : ℕ → ℕ),
+      IsOracleProtocol encB B step oracle cost ∧ PolynomiallyBounded t ∧ (∀ n, 1 ≤ t n) ∧
+        ∀ n (l : List α), l.length = t n → (∀ a ∈ l, (enc a).length ≤ n) →
+          (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → cost (P l) ≤ t n - 1 := by
+  obtain ⟨h, C, ⟨step, oracle, cost, hProt, hcostB⟩, hbound⟩ := hB
+  obtain ⟨t, ht_poly, ht_pos, hlt⟩ := exists_poly_real_packing_threshold hd he hf hp C
+  refine ⟨step, oracle, cost, t, hProt, ht_poly, ht_pos, fun n l hlen hl hrel => ?_⟩
+  have hne : l ≠ [] := List.ne_nil_of_length_pos (hlen ▸ ht_pos n)
+  exact Nat.le_pred_of_lt (hlt n _ _ ((Nat.cast_le.mpr (hcostB (P l))).trans (hbound _))
+    (hlen ▸ hparam n l hne hl hrel))
+
+/-- **Real-exponent OR-packing into an oracle protocol puts the problem in `coNP/poly`**
+([DellVanMelkebeek2014], Section 1.3 Lemma 1; [BodlaenderJansenKratsch2014], Section 3.2
+Theorem 6). For any positive real `d`, real `e < d`, polynomial equivalence relation `r`,
+polynomial-time OR-combining map `P` with parameter bound `κ (P l) ≤ f l.length * p n` where
+`f(t) = t ^ (1 / d + o(1))` and `p` is polynomially bounded, if `(B, κ)` has an `O(k ^ e)`-bit
+oracle communication protocol, then `A ∈ coNPPoly enc`. -/
+theorem mem_coNPPoly_of_expOracleProtocol_realPacking (D : Decoder enc) {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpOracleProtocol encB κ B e) :
+    A ∈ coNPPoly enc := by
+  obtain ⟨_, _, _, t, hProt, ht_poly, ht_pos, hcost⟩ :=
+    exists_expOracleProtocol_realPacking_params hd he hf hp hparam hB
+  exact compl_mem_NPPoly_of_oracleProtocol_packing D hr hP hOR hProt
+    (t := t) (s := fun _ => 2) (c := fun n => t n - 1) ht_poly (by fun_prop)
+    (fun n => by simp [Nat.sub_add_cancel (ht_pos n)])
+    fun n l hlen hl hrel => hcost n l hlen (fun a ha => (hl a ha).le) hrel
+
+/-- **Real-exponent OR-packing collapse `coNP ⊆ NP/poly` for oracle communication protocols**
+([DellVanMelkebeek2014], Section 1.3 Lemma 1; [BodlaenderJansenKratsch2014], Section 3.2
+Theorem 6). Under the hypotheses of `mem_coNPPoly_of_expOracleProtocol_realPacking`, if
+additionally `A` is `NP`-hard, then `coNP ⊆ NP/poly` for every encoding. -/
+theorem coNP_subset_NPPoly_of_expOracleProtocol_realPacking {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) (hA : NPHard enc A)
+    {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpOracleProtocol encB κ B e)
+    {γ : Type} (encC : γ ↪ List Bool) : coNP encC ⊆ NPPoly encC := by
+  obtain ⟨_, _, _, t, hProt, ht_poly, ht_pos, hcost⟩ :=
+    exists_expOracleProtocol_realPacking_params hd he hf hp hparam hB
+  exact coNP_subset_NPPoly_of_oracleProtocol_packing hA hr hP hOR hProt
+    (t := t) (s := fun _ => 2) (c := fun n => t n - 1) ht_poly (by fun_prop)
+    (fun n => by simp [Nat.sub_add_cancel (ht_pos n)]) hcost encC
+
+/-- Equivalent `NP ⊆ coNP/poly` form of `coNP_subset_NPPoly_of_expOracleProtocol_realPacking`. -/
+theorem NP_subset_coNPPoly_of_expOracleProtocol_realPacking {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) (hA : NPHard enc A)
+    {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpOracleProtocol encB κ B e)
+    {γ : Type} (encC : γ ↪ List Bool) : NP encC ⊆ coNPPoly encC :=
+  coNP_subset_NPPoly_iff.1
+    (coNP_subset_NPPoly_of_expOracleProtocol_realPacking hd he hA hr hP hOR hf hp hparam hB encC)
+
+/-- Polynomial-hierarchy collapse `PH = Σ₃` from real-exponent OR-packing into an `O(k ^ e)`
+oracle communication protocol ([DellVanMelkebeek2014], Lemma 1; [Yap][Yap1983]). -/
+theorem PH_eq_SigmaP_three_of_expOracleProtocol_realPacking {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) (hA : NPHard enc A)
+    {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpOracleProtocol encB κ B e)
+    {γ : Type} (encC : γ ↪ List Bool) : PH encC = SigmaP 3 encC :=
+  PH_eq_SigmaP_three_of_coNP_subset_NPPoly
+    (coNP_subset_NPPoly_of_expOracleProtocol_realPacking hd he hA hr hP hOR hf hp hparam hB)
+
+/-- Keep entries of `l` related by `r` to every entry of `l`, preserving `l` verbatim whenever
+`l` is already pairwise `r`-related and always returning a pairwise `r`-related list. -/
+private def filterEquiv (r : α × α → Bool) (l : List α) : List α :=
+  l.filter fun a => l.all fun b => r (a, b)
+
+private theorem filterEquiv_pairwise {r : α × α → Bool} (l : List α) :
+    ∀ a ∈ filterEquiv r l, ∀ b ∈ filterEquiv r l, r (a, b) = true := by
+  intro a ha b hb
+  simp only [filterEquiv, List.mem_filter, List.all_eq_true] at ha hb
+  exact ha.2 b hb.1
+
+private theorem filterEquiv_eq_self {r : α × α → Bool} {l : List α}
+    (hrel : ∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) : filterEquiv r l = l :=
+  List.filter_eq_self.2 fun a ha => List.all_eq_true.2 (hrel a ha)
+
+/-- The `t ^ (1 / d + o(1)) * p n` bound on `r`-equivalent lists automatically bounds
+`κ (P (filterEquiv r l))` polynomially in `|encList enc l|` for all lists `l` (without constraining
+`κ (P l)` on non-equivalent lists). -/
+private theorem polyBounded_param_filterEquiv {κ : β → ℕ} {d : ℝ} (hd : 0 < d)
+    {r : α × α → Bool} {P : List α → β}
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ)) :
+    PolyBounded (fun l : List α => (encList enc l).length) (fun l => κ (P (filterEquiv r l))) := by
+  obtain ⟨T₀, hT₀⟩ := Filter.eventually_atTop.1 (hf 1 one_pos)
+  obtain ⟨cp, dp, hcp⟩ := polynomiallyBounded_iff_le.1 hp
+  set M : ℝ := 1 + ∑ s ∈ Finset.range T₀, max (f s) 0
+  set K₀ : ℕ := ⌈M⌉₊
+  set D₀ : ℕ := ⌈1 / d⌉₊ + 1
+  have hK₀ : (1 : ℝ) ≤ K₀ :=
+    (le_add_of_nonneg_right (Finset.sum_nonneg fun _ _ => le_max_right _ _)).trans (Nat.le_ceil M)
+  have hf_bound (t : ℕ) : f t ≤ (K₀ : ℝ) * ((t + 1 : ℕ) : ℝ) ^ D₀ := by
+    by_cases ht : t < T₀
+    · have hs := (le_max_left (f t) 0).trans
+        (Finset.single_le_sum (fun _ _ => le_max_right _ _) (Finset.mem_range.2 ht))
+      exact (by linarith [Nat.le_ceil M] : f t ≤ K₀).trans (le_mul_of_one_le_right (by positivity)
+        (by exact_mod_cast Nat.one_le_pow D₀ _ (Nat.succ_pos t)))
+    · have hexp : 1 / d + 1 ≤ (D₀ : ℝ) := by
+        linarith [Nat.le_ceil (1 / d), show (D₀ : ℝ) = (⌈1 / d⌉₊ : ℝ) + 1 by exact_mod_cast rfl]
+      calc f t ≤ ((t + 1 : ℕ) : ℝ) ^ (D₀ : ℝ) := (hT₀ t (Nat.le_of_not_lt ht)).trans <|
+            (Real.rpow_le_rpow (Nat.cast_nonneg t) (by exact_mod_cast Nat.le_succ t)
+              (by positivity)).trans
+              (Real.rpow_le_rpow_of_exponent_le (by exact_mod_cast Nat.succ_pos t) hexp)
+        _ ≤ (K₀ : ℝ) * ((t + 1 : ℕ) : ℝ) ^ D₀ :=
+            (Real.rpow_natCast _ _).le.trans (le_mul_of_one_le_left (by positivity) hK₀)
+  refine (PolyBounded.of_polynomiallyBounded (fun l : List α => (encList enc l).length)
+    (show PolynomiallyBounded fun n => κ (P []) + K₀ * cp * (n + 1) ^ (D₀ + dp) by fun_prop)).mono
+    fun l => ?_
+  set N := (encList enc l).length
+  by_cases hne : filterEquiv r l = []
+  · simp [hne]
+  · have hlen_le : (filterEquiv r l).length ≤ N :=
+      (List.length_filter_le _ _).trans (length_le_length_encList enc l)
+    refine (Nat.cast_le (α := ℝ).1 ?_).trans (Nat.le_add_left _ _)
+    calc (κ (P (filterEquiv r l)) : ℝ)
+        ≤ f (filterEquiv r l).length * (p N : ℝ) :=
+          hparam N _ hne (fun a ha => SizedListEncoding.length_elem_le (encL := encList enc) l a
+            (List.mem_filter.1 ha).1) (filterEquiv_pairwise l)
+      _ ≤ ((K₀ : ℝ) * ((N + 1 : ℕ) : ℝ) ^ D₀) * ((cp : ℝ) * ((N + 1 : ℕ) : ℝ) ^ dp) :=
+          mul_le_mul ((hf_bound _).trans (by gcongr)) (by exact_mod_cast hcp N)
+            (Nat.cast_nonneg _) (by positivity)
+      _ = ((K₀ * cp * (N + 1) ^ (D₀ + dp) : ℕ) : ℝ) := by
+          push_cast [pow_add]
+          ring
+
+private theorem exists_orCompression_of_expCompression_realPacking {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpCompression encB κ B e) :
+    ∃ (Z : Set (List Bool)) (g : List α → List Bool) (t : ℕ → ℕ),
+      ComputableInPolyTime g (encList enc) encBits ∧
+      (∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+        (g l ∈ Z ↔ ∃ a ∈ l, a ∈ A)) ∧
+      PolynomiallyBounded t ∧
+      ∀ n (l : List α), l.length = t n → (∀ a ∈ l, (enc a).length ≤ n) →
+        (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (encBits (g l)).length < t n := by
+  obtain ⟨Z, comp, h, C, hcomp, hbound⟩ := hB
+  obtain ⟨t, ht_poly, ht_pos, hlt⟩ := exists_poly_real_packing_threshold hd he hf hp C
+  have _ := hr.polyTime
+  refine ⟨Z, fun l => comp (P (filterEquiv r l)), t,
+    hcomp.computableInPolyTime_comp (hP.comp (by polytime [filterEquiv]))
+      (polyBounded_param_filterEquiv hd hf hp hparam),
+    fun l hl hrel => ?_, ht_poly, fun n l hlen hl hrel => ?_⟩
+  · dsimp only
+    rw [filterEquiv_eq_self hrel]
+    exact (hcomp.mem_iff (P l)).trans (hOR l hl hrel)
+  · dsimp only
+    rw [encBits_apply, filterEquiv_eq_self hrel]
+    exact hlt n _ _ ((Nat.cast_le.mpr (hcomp.length_le (P l))).trans (hbound _))
+      (hlen ▸ hparam n l (List.ne_nil_of_length_pos (hlen ▸ ht_pos n)) hl hrel)
+
+/-- **Bodlaender–Jansen–Kratsch Theorem 6 (general `L ∈ coNP/poly` conclusion)**
+([BodlaenderJansenKratsch2014], Section 3.2 Theorem 6): for any positive real `d` and real `e < d`,
+if `A` has an OR-cross-composition `P` into `(B, κ)` with respect to a polynomial equivalence
+relation `r` of parameter cost `f(t) = t ^ (1 / d + o(1))` (i.e., `κ (P l) ≤ f l.length * p n` on
+nonempty `r`-equivalent lists of length-`≤ n` instances, with `κ (P l)` unconstrained on
+non-equivalent lists), and `(B, κ)` has a polynomial compression of bit-size `O(k ^ e)`, then
+`A ∈ coNPPoly enc`. -/
+theorem mem_coNPPoly_of_expCompression_realPacking (D : Decoder enc) {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpCompression encB κ B e) :
+    A ∈ coNPPoly enc :=
+  let ⟨_, _, _, hg, hgOR, ht, hshort⟩ :=
+    exists_orCompression_of_expCompression_realPacking hd he hr hP hOR hf hp hparam hB
+  compl_mem_NPPoly_of_orCompression D hr hg hgOR ht
+    fun n l hlen hl hrel => hshort n l hlen (fun a ha => (hl a ha).le) hrel
+
+/-- **Bodlaender–Jansen–Kratsch Theorem 6 (`NP`-hard collapse, `coNP ⊆ NP/poly` form)**
+([BodlaenderJansenKratsch2014], Section 3.2 Theorem 6): under the hypotheses of
+`mem_coNPPoly_of_expCompression_realPacking`, if additionally `A` is `NP`-hard, then
+`coNP ⊆ NP/poly` for every encoding. -/
+theorem coNP_subset_NPPoly_of_expCompression_realPacking {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) (hA : NPHard enc A)
+    {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpCompression encB κ B e)
+    {γ : Type} (encC : γ ↪ List Bool) : coNP encC ⊆ NPPoly encC :=
+  let ⟨_, _, _, hg, hgOR, ht, hshort⟩ :=
+    exists_orCompression_of_expCompression_realPacking hd he hr hP hOR hf hp hparam hB
+  coNP_subset_NPPoly_of_orCompression hA hr hg hgOR ht hshort encC
+
+/-- **Bodlaender–Jansen–Kratsch Theorem 6 (`NP`-hard collapse, `NP ⊆ coNP/poly` form)**
+([BodlaenderJansenKratsch2014], Section 3.2 Theorem 6). -/
+theorem NP_subset_coNPPoly_of_expCompression_realPacking {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) (hA : NPHard enc A)
+    {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpCompression encB κ B e)
+    {γ : Type} (encC : γ ↪ List Bool) : NP encC ⊆ coNPPoly encC :=
+  coNP_subset_NPPoly_iff.1
+    (coNP_subset_NPPoly_of_expCompression_realPacking hd he hA hr hP hOR hf hp hparam hB encC)
+
+/-- Polynomial-hierarchy collapse `PH = Σ₃` from real-exponent OR-packing into an `O(k ^ e)`
+compression ([BodlaenderJansenKratsch2014], Section 3.2 Theorem 6; [Yap][Yap1983]). -/
+theorem PH_eq_SigmaP_three_of_expCompression_realPacking {κ : β → ℕ}
+    {d : ℝ} (hd : 0 < d) {e : ℝ} (he : e < d) (hA : NPHard enc A)
+    {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
+    {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
+    (hOR : ∀ l : List α, l ≠ [] → (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) →
+      (P l ∈ B ↔ ∃ a ∈ l, a ∈ A))
+    {f : ℕ → ℝ} (hf : ∀ ε > 0, ∀ᶠ t : ℕ in Filter.atTop, f t ≤ (t : ℝ) ^ (1 / d + ε))
+    {p : ℕ → ℕ} (hp : PolynomiallyBounded p)
+    (hparam : ∀ n (l : List α), l ≠ [] → (∀ a ∈ l, (enc a).length ≤ n) →
+      (∀ a ∈ l, ∀ b ∈ l, r (a, b) = true) → (κ (P l) : ℝ) ≤ f l.length * (p n : ℝ))
+    (hB : HasExpCompression encB κ B e)
+    {γ : Type} (encC : γ ↪ List Bool) : PH encC = SigmaP 3 encC :=
+  PH_eq_SigmaP_three_of_coNP_subset_NPPoly
+    (coNP_subset_NPPoly_of_expCompression_realPacking hd he hA hr hP hOR hf hp hparam hB)
 
 private theorem exists_poly_exp_cost_lt {d : ℕ} (hd : 1 ≤ d) {e : ℝ} (he : e < d)
     {h : ℕ → ℕ} {C : ℝ} (hbound : ∀ k, (h k : ℝ) ≤ C * ((k : ℝ) + 1) ^ e) (K E : ℕ) :
@@ -950,12 +1305,11 @@ private theorem exists_poly_exp_cost_lt {d : ℕ} (hd : 1 ≤ d) {e : ℝ} (he :
     _ ≤ max C 0 * ((k : ℝ) + 1) ^ max e 0 := by gcongr
     _ ≤ max C 0 * ((K * rn n * (n + 1) ^ E + 1 : ℕ) : ℝ) ^ max e 0 := by gcongr
 
-/-- **Degree-`d` OR-packing lower bound for sub-degree oracle communication protocols**
-([DellVanMelkebeek2014]).
-If an `NP`-hard problem `A` has a polynomial-time OR-combining map `P` on `r`-equivalent
-instances such that any list of `s ^ d` (`s ≥ 1`) pairwise `r`-related instances of length `≤ n`
-maps to a `B`-instance with parameter at most `K * s * (n + 1) ^ E`, then for every real `e < d`,
-any `O(k ^ e)`-bit oracle communication protocol for `(B, κ)` collapses `coNP ⊆ NP/poly`. -/
+/-- **Integer-degree `s ^ d` OR-packing lower bound for sub-degree oracle communication protocols**
+([DellVanMelkebeek2014]). Specialization of the packing framework for integer `d ≥ 1` where the
+parameter bound is given on lists of exact length `s ^ d`; see
+`coNP_subset_NPPoly_of_expOracleProtocol_realPacking` for positive real `d > 0` and general
+`t ^ (1 / d + o(1))` parameter cost. -/
 theorem coNP_subset_NPPoly_of_expOracleProtocol_packing {κ : β → ℕ} {d : ℕ} (hd : 1 ≤ d)
     {e : ℝ} (he : e < d) (hA : NPHard enc A) {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
     {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
@@ -977,9 +1331,12 @@ theorem coNP_subset_NPPoly_of_expOracleProtocol_packing {κ : β → ℕ} {d : �
     (fun n l hlen hl hrel => Nat.le_pred_of_lt
       (hlt n _ _ (hcostB (P l)) (hparam n (rn n) l (hrn_pos n) hlen hl hrel))) encC
 
-/-- **Degree-`d` OR-packing lower bound for sub-degree compressions.**
-Same packing interface as `coNP_subset_NPPoly_of_expOracleProtocol_packing`, for `HasExpCompression`
-(without requiring `κ` to be globally polynomially bounded in `|encB b|`, only along `P`). -/
+/-- **Integer-degree `s ^ d` OR-packing lower bound for sub-degree compressions.**
+Specialization for integer `d ≥ 1` where `hparam` only constrains `s ^ d`-length lists (carrying
+`hκPoly` to ensure polynomial-time composition with the compression); see
+`mem_coNPPoly_of_expCompression_realPacking` and
+`coNP_subset_NPPoly_of_expCompression_realPacking` for positive real `d > 0` and
+`t ^ (1 / d + o(1))` parameter cost without `hκPoly`. -/
 theorem coNP_subset_NPPoly_of_expCompression_packing {κ : β → ℕ} {d : ℕ} (hd : 1 ≤ d)
     {e : ℝ} (he : e < d) (hA : NPHard enc A) {r : α × α → Bool} (hr : IsPolyEquivalence enc r)
     {P : List α → β} (hP : ComputableInPolyTime P (encList enc) encB)
