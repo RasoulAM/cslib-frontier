@@ -23,10 +23,11 @@ Covers:
   to `advantage_multiUserBatchProbGame_le_ddh` and `advantage_multiUserAdaptiveProbGame_le_ddh`.
 * Degenerate boundary behavior (`0` users or `0` challenges yields exact `0` IND-CPA advantage in
   executable `multiUserBatchProbGame` and `multiUserAdaptiveProbGame`).
-* Adaptive LR-oracle request decoding (`decodeQueryWord`) round-trip/rejection checks, uncapped
-  vs query-capped (`IsQueryBounded`) equivalence, and non-vacuity witnesses (`toyBatchAdversary`
-  for `MultiUserBatchAdversary.IsPPT` and `toyAdaptiveAdversary` for `IsOraclePPT encBool`)
-  whose queries/outputs vary across inputs.
+* Adaptive LR-oracle request decoding (`decodeQueryWord`) round-trip/rejection checks, fail-closed
+  short-`pks` and identity-key (`pk = 0`) rejection, nonzero honest keygen support, valid
+  multi-user encryption/decryption, uncapped vs query-capped (`IsQueryBounded`) equivalence, and
+  non-vacuity witnesses (`toyBatchAdversary` for `MultiUserBatchAdversary.IsPPT` and
+  `toyAdaptiveAdversary` for `IsOraclePPT encBool`) whose queries/outputs vary across inputs.
 * Finite-control `MultiDDH` and batch multi-user ElGamal concrete regime checks on `d23`
   (`multiUserBatchConcreteErr_lt_one`) and unconditional zero-block / zero-exponent refutation
   witnesses. -/
@@ -279,7 +280,9 @@ example (d : ℕ → schnorrDecodableGroups.Desc) (challenges : ℕ → ℕ)
         schnorrDecodableGroups.adaptiveElGamalProbOracle 0 (challenges n) d n pks true := by
     intro pks; funext req cnt
     simp only [adaptiveElGamalProbOracle, adaptiveElGamalProbReply]
-    cases decodeQueryWord req.2 <;> simp
+    cases decodeQueryWord req.2 with
+    | none => rfl
+    | some qry => cases pks[qry.userIdx]? <;> simp
   simp only [multiUserAdaptiveProbGame, hor]
   exact Game.advantage_self _
 
@@ -287,7 +290,8 @@ example (A : ℕ → List Bool → FunctionOracleComp Unit Bool) :
     let err : ℝ≥0 :=
       2 * ((schnorrDecodableGroups.order d23 : ℝ≥0)⁻¹ +
         (2 * 2 * (1 + 2 * 3) : ℝ≥0) / 2 ^ 10) +
-      2 * ((2 + 3 : ℝ≥0) / 2 ^ 10)
+      2 * ((2 : ℝ≥0) * (schnorrDecodableGroups.order d23 : ℝ≥0)⁻¹ +
+        (2 + 3 : ℝ≥0) / 2 ^ 10)
     err < 1 ∧
       Game.advantage
           (ProbComp.eval
@@ -315,8 +319,171 @@ example (A : ℕ → List Bool → FunctionOracleComp Unit Bool) :
   refine ⟨?_, (schnorrDecodableGroups.advantage_multiUserAdaptiveProbGame_le_ddh
     (fun _ => d23) (fun _ => 2) (fun _ => 3) A 10).trans_eq (by dsimp [err]; ring)⟩
   change 2 * ((11 : ℝ≥0)⁻¹ + (2 * 2 * (1 + 2 * 3) : ℝ≥0) / 2 ^ 10) +
-    2 * ((2 + 3 : ℝ≥0) / 2 ^ 10) < 1
+    2 * ((2 : ℝ≥0) * (11 : ℝ≥0)⁻¹ + (2 + 3 : ℝ≥0) / 2 ^ 10) < 1
   norm_num
+
+/-! ### Adaptive short-`pks`, identity-key (`pk = 0`), nonzero keygen, and decryption witnesses -/
+
+/-- One-query probe checking whether `dropDelimited reply == F.encode d (F.generator d)`. -/
+private def oneQueryGenProbe (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (idx : ℕ) :
+    FunctionOracleComp Unit Bool := do
+  let qWord := encMultiUserChallengeQuery ⟨idx, F.encode d 0, F.encode d (F.generator d)⟩
+  let reply ← ProbOracleComp.query ((), qWord)
+  return (dropDelimited reply == F.encode d (F.generator d))
+
+private theorem eval_oneQueryGenProbe_of_reply_pure_nil (F : DecodablePrimeOrderGroupFamily)
+    (d : ℕ → F.Desc) (n u q idx : ℕ) (pks : List (F.Carrier (d n))) (bit : Bool)
+    (hreply : F.adaptiveElGamalProbReply u d n pks bit
+      (encMultiUserChallengeQuery ⟨idx, F.encode (d n) 0,
+        F.encode (d n) (F.generator (d n))⟩) = pure []) :
+    (ProbComp.eval do
+        let res ← ((oneQueryGenProbe F (d n) idx).runState
+          (F.adaptiveElGamalProbOracle u q d n pks bit)).run 0
+        return res.1) =
+      PMF.pure ([] == F.encode (d n) (F.generator (d n))) ∧
+    (ProbComp.eval do
+        let res ← ((oneQueryGenProbe F (d n) idx).runState
+          (F.adaptiveElGamalUncappedProbOracle u d n pks bit)).run ()
+        return res.1) =
+      PMF.pure ([] == F.encode (d n) (F.generator (d n))) := by
+  have hdrop : dropDelimited ([] : List Bool) = [] := rfl
+  constructor
+  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.eval_runState,
+      oneQueryGenProbe, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, adaptiveElGamalProbOracle, hreply]
+    split_ifs <;> simp [ProbComp.eval_pure, hdrop]
+  · simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.eval_runState,
+      oneQueryGenProbe, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, adaptiveElGamalUncappedProbOracle, hreply, hdrop, PMF.pure_bind]
+
+/-- Universal regression: short `pks` and identity key `pk = 0` fail closed with `pure []`
+(yielding `0` advantage on `oneQueryGenProbe` for both capped and uncapped oracles), and honest
+`sampleNonzeroExp` keygen excludes `0` from key support. -/
+example (F : DecodablePrimeOrderGroupFamily) (d : ℕ → F.Desc) (n u q idx : ℕ)
+    (pks : List (F.Carrier (d n))) (m₀ m₁ : F.Carrier (d n)) (bit : Bool) :
+    (pks.length ≤ idx →
+      F.adaptiveElGamalProbReply u d n pks bit
+          (encMultiUserChallengeQuery ⟨idx, F.encode (d n) m₀, F.encode (d n) m₁⟩) = pure [] ∧
+        Game.advantage
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalProbOracle u q d n pks false)).run 0
+            return res.1)
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalProbOracle u q d n pks true)).run 0
+            return res.1) = 0 ∧
+        Game.advantage
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalUncappedProbOracle u d n pks false)).run ()
+            return res.1)
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalUncappedProbOracle u d n pks true)).run ()
+            return res.1) = 0) ∧
+    (pks[idx]? = some 0 →
+      F.adaptiveElGamalProbReply u d n pks bit
+          (encMultiUserChallengeQuery ⟨idx, F.encode (d n) m₀, F.encode (d n) m₁⟩) = pure [] ∧
+        Game.advantage
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalProbOracle u q d n pks false)).run 0
+            return res.1)
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalProbOracle u q d n pks true)).run 0
+            return res.1) = 0 ∧
+        Game.advantage
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalUncappedProbOracle u d n pks false)).run ()
+            return res.1)
+          (ProbComp.eval do
+            let res ← ((oneQueryGenProbe F (d n) idx).runState
+              (F.adaptiveElGamalUncappedProbOracle u d n pks true)).run ()
+            return res.1) = 0) ∧
+    (∀ α ∈ (ProbComp.eval (OracleComp.replicate u (F.sampleNonzeroExp n (d n)))).support,
+      α.length = u ∧ ∀ a ∈ α, (a : ZMod (F.order (d n))) • F.generator (d n) ≠ 0) := by
+  refine ⟨fun hge => ?_, fun hzero => ?_, fun α hα => ?_⟩
+  · have hF := eval_oneQueryGenProbe_of_reply_pure_nil F d n u q idx pks false
+      (F.adaptiveElGamalProbReply_of_length_le u d n pks false _ hge)
+    have hT := eval_oneQueryGenProbe_of_reply_pure_nil F d n u q idx pks true
+      (F.adaptiveElGamalProbReply_of_length_le u d n pks true _ hge)
+    exact ⟨F.adaptiveElGamalProbReply_of_length_le u d n pks bit _ hge,
+      by rw [hF.1, hT.1, Game.advantage_self], by rw [hF.2, hT.2, Game.advantage_self]⟩
+  · have hF := eval_oneQueryGenProbe_of_reply_pure_nil F d n u q idx pks false
+      (F.adaptiveElGamalProbReply_zero_pk u d n pks false _ hzero)
+    have hT := eval_oneQueryGenProbe_of_reply_pure_nil F d n u q idx pks true
+      (F.adaptiveElGamalProbReply_zero_pk u d n pks true _ hzero)
+    exact ⟨F.adaptiveElGamalProbReply_zero_pk u d n pks bit _ hzero,
+      by rw [hF.1, hT.1, Game.advantage_self], by rw [hF.2, hT.2, Game.advantage_self]⟩
+  · obtain ⟨hlen, hall⟩ := (ProbComp.mem_support_replicate_iff _ _ _).mp hα
+    refine ⟨hlen, fun a ha h0 => ?_⟩
+    exact F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) (hall a ha)
+      ((smul_eq_zero_iff_left (F.generator_ne_zero (d n))).mp h0)
+
+/-- Concrete `d23` (`p = 23, q = 11, g = 2`) negative and positive regression witnesses:
+1. Short `pks = [g]` with `u = 2`, `idx = 1` fails closed (`succProbability = 0` for both bits).
+2. Identity key `pks = [0, g]` with `u = 2`, `idx = 0` fails closed (`succProbability = 0`).
+3. Honest keygen `sampleNonzeroExp 1 d23` excludes `0` from support.
+4. Valid two-user keys `[(3 : ZMod 11) • g, (7 : ZMod 11) • g]` produce non-empty ciphertexts that
+   decrypt via `elGamalDecryptDet` to the chosen challenge message for both users and bits. -/
+example :
+    let F := schnorrDecodableGroups
+    let d : ℕ → F.Desc := fun _ => d23
+    let g := F.generator d23
+    let q0 : MultiUserChallengeQuery := ⟨0, F.encode d23 0, F.encode d23 g⟩
+    let q1 : MultiUserChallengeQuery := ⟨1, F.encode d23 0, F.encode d23 g⟩
+    let runShort (bit : Bool) : Game :=
+      ProbComp.eval do
+        let res ← ((oneQueryGenProbe F d23 1).runState
+          (F.adaptiveElGamalProbOracle 2 1 d 1 [g] bit)).run 0
+        return res.1
+    let runZeroPK (bit : Bool) : Game :=
+      ProbComp.eval do
+        let res ← ((oneQueryGenProbe F d23 0).runState
+          (F.adaptiveElGamalProbOracle 2 1 d 1 [0, g] bit)).run 0
+        return res.1
+    let pksValid : List (F.Carrier d23) :=
+      [((3 : ℕ) : ZMod (F.order d23)) • g, ((7 : ℕ) : ZMod (F.order d23)) • g]
+    (runShort true).succProbability = 0 ∧ (runShort false).succProbability = 0 ∧
+    (runZeroPK true).succProbability = 0 ∧ (runZeroPK false).succProbability = 0 ∧
+    (0 ∉ (ProbComp.eval (F.sampleNonzeroExp 1 d23)).support) ∧
+    (∀ ct ∈ (ProbComp.eval (F.adaptiveElGamalProbReply 2 d 1 pksValid false
+        (encMultiUserChallengeQuery q0))).support,
+      ct ≠ [] ∧ F.elGamalDecryptDet d 1 (encNat 3) ct = F.encode d23 0) ∧
+    (∀ ct ∈ (ProbComp.eval (F.adaptiveElGamalProbReply 2 d 1 pksValid true
+        (encMultiUserChallengeQuery q1))).support,
+      ct ≠ [] ∧ F.elGamalDecryptDet d 1 (encNat 7) ct = F.encode d23 g) := by
+  intro F d g q0 q1 runShort runZeroPK pksValid
+  have hgen_ne_nil : ([] == F.encode d23 g) = false := by decide
+  have hS1 := (eval_oneQueryGenProbe_of_reply_pure_nil F d 1 2 1 1 [g] true
+    (F.adaptiveElGamalProbReply_of_length_le 2 d 1 [g] true q1 (by decide))).1
+  have hS0 := (eval_oneQueryGenProbe_of_reply_pure_nil F d 1 2 1 1 [g] false
+    (F.adaptiveElGamalProbReply_of_length_le 2 d 1 [g] false q1 (by decide))).1
+  have hZ1 := (eval_oneQueryGenProbe_of_reply_pure_nil F d 1 2 1 0 [0, g] true
+    (F.adaptiveElGamalProbReply_zero_pk 2 d 1 [0, g] true q0 rfl)).1
+  have hZ0 := (eval_oneQueryGenProbe_of_reply_pure_nil F d 1 2 1 0 [0, g] false
+    (F.adaptiveElGamalProbReply_zero_pk 2 d 1 [0, g] false q0 rfl)).1
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [show runShort true = PMF.pure ([] == F.encode d23 g) from hS1, hgen_ne_nil]
+    simp [Game.succProbability, PMF.pure_apply]
+  · rw [show runShort false = PMF.pure ([] == F.encode d23 g) from hS0, hgen_ne_nil]
+    simp [Game.succProbability, PMF.pure_apply]
+  · rw [show runZeroPK true = PMF.pure ([] == F.encode d23 g) from hZ1, hgen_ne_nil]
+    simp [Game.succProbability, PMF.pure_apply]
+  · rw [show runZeroPK false = PMF.pure ([] == F.encode d23 g) from hZ0, hgen_ne_nil]
+    simp [Game.succProbability, PMF.pure_apply]
+  · intro h0
+    have := (F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp 1 d23 h0).1
+    omega
+  · intro ct hct
+    exact F.elGamalDecryptDet_adaptiveElGamalProbReply 2 d 1 pksValid false q0 3
+      (by decide) rfl (by decide) (F.isElem_encode d23 0) (F.isElem_encode d23 g) hct
+  · intro ct hct
+    exact F.elGamalDecryptDet_adaptiveElGamalProbReply 2 d 1 pksValid true q1 7
+      (by decide) rfl (by decide) (F.isElem_encode d23 0) (F.isElem_encode d23 g) hct
 
 /-- Query word helper reading the adversary's input word so the target user index varies with
 `input.isEmpty` across all security parameters. -/

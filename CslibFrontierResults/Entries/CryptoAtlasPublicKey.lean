@@ -130,26 +130,23 @@ register_result "elgamal-multi-user-adaptive-ind-cpa" where
     Cslib.Crypto.DecodablePrimeOrderGroupFamily.DDH.multiUserAdaptiveProb_indcpa,
     Cslib.Crypto.DecodablePrimeOrderGroupFamily.DDH.multiUserAdaptiveUncappedProb_indcpa
   ]
-  review := .agentReviewed
-  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
-    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
-    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
-    2023, SHA-256 67bc4507f755, Section 11.8, Exercise 11.11, printed pp. 461-462): verified \
-    advantage_multiUserAdaptiveProbGame_le_ddh, DDH.multiUserAdaptiveProb_indcpa, and \
-    DDH.multiUserAdaptiveUncappedProb_indcpa match the tight multi-user adaptive reduction with \
-    fair-coin sampleExp slack and certified strict-PPT reductions."
+  review := .recorded
   scope := "Over any DecodablePrimeOrderGroupFamily with deterministic group-description \
     schedule d : ℕ → F.Desc, proves tight adaptive left-or-right oracle multi-user, \
     multi-challenge IND-CPA security for executable ProbComp multiplicative group-element \
-    ElGamal (messages validated by F.isElem; keys and ciphertexts via F.sampleExp and \
-    F.elGamalEncryptProb) under F.DDH (PMF.pure ∘ d) against uniform IsOraclePPT adversaries \
-    (motivated by Bellare–Boldyreva–Micali 2000 via Boneh–Shoup Exercises 10.8, 10.9, and \
-    10.11). DDH.multiUserAdaptiveProb_indcpa assumes unary polytime users and challenges; \
-    DDH.multiUserAdaptiveUncappedProb_indcpa assumes unary polytime users and \
-    PolynomiallyBounded (fun n => (F.encDesc (d n)).length). Concrete bound \
-    advantage_multiUserAdaptiveProbGame_le_ddh achieves factor-2 two-world advantage without \
-    users * challenges hybrid loss plus additive 2 * (1 / q + 2 * users * (1 + 2 * challenges) \
-    / 2 ^ n) + 2 * (users + challenges) / 2 ^ n sampling slack."
+    ElGamal (messages validated by F.isElem; user keys generated via F.sampleNonzeroExp and \
+    ciphertexts via F.elGamalEncryptProb) under F.DDH (PMF.pure ∘ d) against uniform \
+    IsOraclePPT adversaries (motivated by Bellare-Boldyreva-Micali 2000 via Boneh-Shoup \
+    Exercises 10.8, 10.9, and 10.11). The oracle adaptiveElGamalProbReply looks up \
+    pks[qry.userIdx]? and fails closed with pure [] whenever pks.length ≤ qry.userIdx or \
+    pk = 0 (pk ≠ 0 guard, with non-empty ciphertext decryption verified by \
+    elGamalDecryptDet_adaptiveElGamalProbReply). DDH.multiUserAdaptiveProb_indcpa assumes \
+    unary polytime users and challenges; DDH.multiUserAdaptiveUncappedProb_indcpa assumes \
+    unary polytime users and PolynomiallyBounded (fun n => (F.encDesc (d n)).length). \
+    Concrete bound advantage_multiUserAdaptiveProbGame_le_ddh achieves factor-2 two-world \
+    advantage without users * challenges hybrid loss plus additive \
+    2 * (1 / q + 2 * users * (1 + 2 * challenges) / 2 ^ n) + \
+    2 * (users / q + (users + challenges) / 2 ^ n) sampling slack (q = F.order (d n))."
 
 register_result "bbs-linear-encryption-dlin-ind-cpa" where
   title := "Boneh–Boyen–Shacham Linear Encryption achieves IND-CPA security under DLIN"
