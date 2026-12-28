@@ -176,11 +176,351 @@ private def batchCutVec {α : Type*} (r : α → ℕ) (d : α × List Bool → B
     (xs : List α) (t : ℕ) : List Bool :=
   xs.zipIdx.map fun p => d (p.1, cutAnswers order ((xs.take p.2).map r).sum (r p.1) t)
 
-/-- Enumerate all `(xs.map r).sum + 1` selector-chain candidate membership vectors for `xs`. -/
+/-- Enumerate all `(xs.map r).sum + 1` selector-chain candidate membership vectors for `xs`.
+Compiled code lowers to `batchCandidatesImpl`, which sorts the selector chain tail-recursively
+and updates active query bits and candidate entries incrementally across all cuts. -/
 def batchCandidates {α β : Type*} (r : α → ℕ) (q : α × ℕ → β)
     (d : α × List Bool → Bool) (g : β × β → Bool) (xs : List α) : List (List Bool) :=
   let order := batchOrder r q g xs
   (List.range (order.length + 1)).map (batchCutVec r d order xs)
+
+/-- Tail-recursive `List.orderedInsert` for a Boolean comparator. -/
+private def orderedInsertTR {γ : Type*} (le : γ → γ → Bool) (a : γ) :
+    List γ → List γ → List γ
+  | revPref, [] => revPref.reverseAux [a]
+  | revPref, b :: bs =>
+    if le a b then revPref.reverseAux (a :: b :: bs)
+    else orderedInsertTR le a (b :: revPref) bs
+
+private theorem orderedInsertTR_eq {γ : Type*} (le : γ → γ → Bool) (a : γ) :
+    ∀ (revPref l : List γ),
+      orderedInsertTR le a revPref l =
+        revPref.reverse ++ l.orderedInsert (fun x y => le x y = true) a
+  | revPref, [] => by simp [orderedInsertTR]
+  | revPref, b :: bs => by
+    unfold orderedInsertTR
+    cases h : le a b <;> simp [h, orderedInsertTR_eq]
+
+/-- Append `n` copies of `val` onto `arr` in a tail-recursive loop. -/
+private def pushRepeat (arr : Array ℕ) (val : ℕ) : ℕ → Array ℕ
+  | 0 => arr
+  | n + 1 => pushRepeat (arr.push val) val n
+
+private theorem toList_pushRepeat (arr : Array ℕ) (val : ℕ) :
+    ∀ n, (pushRepeat arr val n).toList = arr.toList ++ List.replicate n val
+  | 0 => by simp [pushRepeat]
+  | n + 1 => by
+    rw [pushRepeat, toList_pushRepeat, Array.toList_push, List.append_assoc, List.singleton_append,
+      List.replicate_succ]
+
+/-- Precompute item tuples `(x, offset, r x)`, the query-to-item ownership array, and the cut-`0`
+decision array in a single tail-recursive pass over `xs`. -/
+private def buildBatchMeta {α : Type*} (r : α → ℕ) (d : α × List Bool → Bool) :
+    List α → Array (α × ℕ × ℕ) → Array ℕ → Array Bool →
+      Array (α × ℕ × ℕ) × Array ℕ × Array Bool
+  | [], items, owners, curVec => (items, owners, curVec)
+  | x :: rest, items, owners, curVec =>
+    let rx := r x
+    let m := items.size
+    let off := owners.size
+    buildBatchMeta r d rest
+      (items.push (x, off, rx))
+      (pushRepeat owners m rx)
+      (curVec.push (d (x, List.replicate rx false)))
+
+private theorem buildBatchMeta_spec {α : Type*} (r : α → ℕ) (d : α × List Bool → Bool) :
+    ∀ (xs : List α) (items : Array (α × ℕ × ℕ)) (owners : Array ℕ) (curVec : Array Bool),
+      let res := buildBatchMeta r d xs items owners curVec
+      res.1.toList = items.toList ++
+        xs.zipIdx.map (fun p => (p.1, owners.size + ((xs.take p.2).map r).sum, r p.1)) ∧
+      res.2.1.toList = owners.toList ++
+        xs.zipIdx.flatMap (fun p => List.replicate (r p.1) (items.size + p.2)) ∧
+      res.2.2.toList = curVec.toList ++
+        xs.map (fun x => d (x, List.replicate (r x) false))
+  | [], items, owners, curVec => by simp [buildBatchMeta]
+  | x :: rest, items, owners, curVec => by
+    obtain ⟨h1, h2, h3⟩ := buildBatchMeta_spec r d rest
+      (items.push (x, owners.size, r x))
+      (pushRepeat owners items.size (r x))
+      (curVec.push (d (x, List.replicate (r x) false)))
+    have hown_sz : (pushRepeat owners items.size (r x)).size = owners.size + r x := by
+      simp [← Array.length_toList, toList_pushRepeat]
+    have hzip : rest.zipIdx 1 = rest.zipIdx.map fun p => (p.1, p.2 + 1) :=
+      List.zipIdx_succ (l := rest) (i := 0)
+    refine ⟨?_, ?_, ?_⟩
+    · simp only [buildBatchMeta, h1, hown_sz, Array.toList_push, List.zipIdx_cons, hzip,
+        List.map_cons, List.map_map, List.take_zero, List.map_nil, List.sum_nil, Nat.add_zero,
+        List.append_assoc, List.singleton_append, Function.comp_def, List.take_succ_cons,
+        List.sum_cons, Nat.add_assoc]
+    · simp only [buildBatchMeta, h2, toList_pushRepeat, Array.size_push, List.zipIdx_cons, hzip,
+        List.flatMap_cons, List.flatMap_map, Nat.add_zero, List.append_assoc, Nat.add_assoc,
+        Nat.add_comm 1]
+    · simp only [buildBatchMeta, h3, Array.toList_push, List.map_cons, List.append_assoc,
+        List.singleton_append]
+
+/-- Read `n` consecutive Booleans from `active` starting at `off`, returning them in forward
+order without reversing. -/
+private def readActiveSlice (active : Array Bool) (off : ℕ) : ℕ → List Bool → List Bool
+  | 0, acc => acc
+  | n + 1, acc => readActiveSlice active off n (active.getD (off + n) false :: acc)
+
+private theorem readActiveSlice_eq (active : Array Bool) (off : ℕ) :
+    ∀ (n : ℕ) (acc : List Bool),
+      readActiveSlice active off n acc =
+        ((List.range n).map fun i => active.getD (off + i) false) ++ acc
+  | 0, acc => by simp [readActiveSlice]
+  | n + 1, acc => by
+    rw [readActiveSlice, readActiveSlice_eq active off n, List.range_succ, List.map_append,
+      List.map_singleton, List.append_assoc, List.singleton_append]
+
+/-- Update the single entry of `curVec` whose query block owns index `j`, if `j` is in range. -/
+private def updateCutVec {α : Type*} (d : α × List Bool → Bool)
+    (items : Array (α × ℕ × ℕ)) (owners : Array ℕ) (j : ℕ)
+    (active' curVec : Array Bool) : Array Bool :=
+  if hj : j < owners.size then
+    let m := owners[j]
+    if hm : m < items.size then
+      let (x, off, rx) := items[m]
+      curVec.setIfInBounds m (d (x, readActiveSlice active' off rx []))
+    else curVec
+  else curVec
+
+/-- Advance the active-query bitset and current candidate vector along the remaining query
+indices `rem`, pushing each cut's candidate vector onto `acc`. -/
+private def batchCutsLoop {α : Type*} (d : α × List Bool → Bool)
+    (items : Array (α × ℕ × ℕ)) (owners : Array ℕ) :
+    List ℕ → Array Bool → Array Bool → Array (List Bool) → Array (List Bool)
+  | [], _, _, acc => acc
+  | j :: rest, active, curVec, acc =>
+    let active' := active.setIfInBounds j true
+    let curVec' := updateCutVec d items owners j active' curVec
+    batchCutsLoop d items owners rest active' curVec' (acc.push curVec'.toList)
+
+/-- Compiled implementation of `batchCandidates`: sorts the selector chain tail-recursively,
+precomputes item offsets and query ownership once in `O(|xs| + Q)`, and updates active query bits
+and candidate vectors incrementally across all `Q + 1` cuts. -/
+def batchCandidatesImpl {α β : Type*} (r : α → ℕ) (q : α × ℕ → β)
+    (d : α × List Bool → Bool) (g : β × β → Bool) (xs : List α) : List (List Bool) :=
+  let cov : (β × ℕ) → (β × ℕ) → Bool := fun p₁ p₂ => selectorCovers g p₁.1 p₂.1
+  let order :=
+    ((batchQueries r q xs).zipIdx.foldr (fun a acc => orderedInsertTR cov a [] acc) []).map
+      Prod.snd
+  let (items, owners, initVec) := buildBatchMeta r d xs #[] #[] #[]
+  let active := Array.replicate owners.size false
+  (batchCutsLoop d items owners order active initVec #[initVec.toList]).toList
+
+private theorem owners_size {α : Type*} (r : α → ℕ) (xs : List α) {owners : Array ℕ}
+    (howners : owners.toList = xs.zipIdx.flatMap fun p => List.replicate (r p.1) p.2) :
+    owners.size = (xs.map r).sum := by
+  rw [← Array.length_toList, howners, List.length_flatMap]
+  simp only [List.length_replicate, show (fun p : α × ℕ => r p.1) = r ∘ Prod.fst from rfl,
+    ← List.map_map, List.zipIdx_map_fst]
+
+private theorem owners_lookup {α : Type*} (r : α → ℕ) (xs : List α) {owners : Array ℕ}
+    (howners : owners.toList = xs.zipIdx.flatMap fun p => List.replicate (r p.1) p.2)
+    {j : ℕ} (hj : j < owners.size) :
+    ∃ m < xs.length,
+      owners[j] = m ∧
+      ∀ (m' : ℕ) (hm' : m' < xs.length) (i : ℕ), i < r xs[m'] →
+        ((xs.take m').map r).sum + i = j → m' = m := by
+  let f : α × ℕ → List ℕ := fun p => List.replicate (r p.1) p.2
+  have hpre : ∀ k, ((xs.zipIdx.take k).flatMap f).length = ((xs.take k).map r).sum := fun k => by
+    simp only [f, List.length_flatMap, List.length_replicate,
+      show (xs.zipIdx.take k).map (fun p => r p.1) = (xs.take k).map r by
+        rw [show (fun p : α × ℕ => r p.1) = r ∘ Prod.fst from rfl, ← List.map_map,
+          List.map_take, List.zipIdx_map_fst]]
+  obtain ⟨m, hm, i, hi, hj_eq⟩ := List.exists_flatMap_prefix_add xs.zipIdx f
+    (by rw [← howners, Array.length_toList]; exact hj)
+  refine ⟨m, by simpa using hm, ?_, fun m' hm'' i' hi' hsum => ?_⟩
+  · have hget := List.getElem_flatMap_prefix_add xs.zipIdx f hm hi
+    rw [← Array.getElem_toList]
+    simpa [f, howners, hj_eq] using hget
+  · exact (List.flatMap_prefix_add_injective xs.zipIdx f (by simpa using hm'')
+      (by simpa [f] using hi') hm hi (by rw [hpre m', hsum, hj_eq])).1
+
+private theorem toList_updateCutVec {α : Type*} (r : α → ℕ) (d : α × List Bool → Bool)
+    (xs : List α) {items : Array (α × ℕ × ℕ)} {owners : Array ℕ}
+    (hitems : items.toList = xs.zipIdx.map fun p => (p.1, ((xs.take p.2).map r).sum, r p.1))
+    (howners : owners.toList = xs.zipIdx.flatMap fun p => List.replicate (r p.1) p.2)
+    {pref : List ℕ} {j : ℕ} {active' curVec : Array Bool}
+    (hactive' : active'.toList =
+      (List.range (xs.map r).sum).map fun idx => (pref ++ [j]).any fun k => decide (k = idx))
+    (hcur : curVec.toList = batchCutVec r d pref xs pref.length) :
+    (updateCutVec d items owners j active' curVec).toList =
+      batchCutVec r d (pref ++ [j]) xs (pref.length + 1) := by
+  have hcur_sz : curVec.size = xs.length := by
+    simpa [← Array.length_toList, batchCutVec] using congrArg List.length hcur
+  refine List.ext_getElem ?_ fun m _ hm₂ => ?_
+  · dsimp only [updateCutVec]
+    split_ifs <;> simp [hcur_sz, batchCutVec]
+  have hm_xs : m < xs.length := by simpa [batchCutVec] using hm₂
+  have hblock_lt : ∀ i < r xs[m], ((xs.take m).map r).sum + i < (xs.map r).sum := fun i hi => by
+    simpa [List.length_flatMap] using
+      List.flatMap_prefix_add_lt xs (fun x => List.replicate (r x) ()) hm_xs (by simpa using hi)
+  have hkeep (hne : ∀ i < r xs[m], j ≠ ((xs.take m).map r).sum + i) :
+      curVec.toList[m]'(by simpa [hcur_sz] using hm_xs) =
+        (batchCutVec r d (pref ++ [j]) xs (pref.length + 1))[m]'hm₂ := by
+    simp only [hcur, batchCutVec, cutAnswers, List.getElem_map, List.getElem_zipIdx, Nat.zero_add,
+      List.take_length, show (pref ++ [j]).take (pref.length + 1) = pref ++ [j] by simp]
+    congr 2
+    refine List.map_congr_left fun i hi => by
+      simp only [List.any_append, List.any_cons, List.any_nil, Bool.or_false,
+        decide_eq_false (hne i (List.mem_range.mp hi))]
+  by_cases hj : j < owners.size
+  · obtain ⟨m₀, hm₀, hown, huniq⟩ := owners_lookup r xs howners hj
+    have hm₀_it : m₀ < items.size := by simpa [← Array.length_toList, hitems] using hm₀
+    have hit : items[m₀]'hm₀_it = (xs[m₀], ((xs.take m₀).map r).sum, r xs[m₀]) := by
+      simp [← Array.getElem_toList, hitems]
+    simp only [updateCutVec, hj, dite_true, hown, hm₀_it, hit, Array.toList_setIfInBounds,
+      List.getElem_set]
+    by_cases hmeq : m₀ = m
+    · subst hmeq
+      simp only [ite_true, readActiveSlice_eq, List.append_nil, batchCutVec, cutAnswers,
+        List.getElem_map, List.getElem_zipIdx, Nat.zero_add,
+        show (pref ++ [j]).take (pref.length + 1) = pref ++ [j] by simp]
+      congr 2
+      refine List.map_congr_left fun i hi => ?_
+      have hlt' : ((xs.take m₀).map r).sum + i < active'.size := by
+        simpa [← Array.length_toList, hactive'] using hblock_lt i (List.mem_range.mp hi)
+      simp only [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hlt', Option.getD_some,
+        ← Array.getElem_toList, hactive', List.getElem_map, List.getElem_range]
+    · simpa [hmeq] using hkeep fun i hi heq => hmeq (huniq m hm_xs i hi heq.symm).symm
+  · simpa [updateCutVec, hj] using hkeep fun i hi =>
+      Nat.ne_of_gt (lt_of_lt_of_le (hblock_lt i hi)
+        (owners_size r xs howners ▸ Nat.le_of_not_lt hj))
+
+private theorem batchCutsLoop_toList {α : Type*} (r : α → ℕ) (d : α × List Bool → Bool)
+    (xs : List α) {items : Array (α × ℕ × ℕ)} {owners : Array ℕ}
+    (hitems : items.toList = xs.zipIdx.map fun p => (p.1, ((xs.take p.2).map r).sum, r p.1))
+    (howners : owners.toList = xs.zipIdx.flatMap fun p => List.replicate (r p.1) p.2) :
+    ∀ (rem pref : List ℕ) (active curVec : Array Bool) (acc : Array (List Bool)),
+      active.toList =
+        ((List.range (xs.map r).sum).map fun idx => pref.any fun k => decide (k = idx)) →
+      curVec.toList = batchCutVec r d pref xs pref.length →
+      (batchCutsLoop d items owners rem active curVec acc).toList =
+        acc.toList ++ (List.range rem.length).map fun k =>
+          batchCutVec r d (pref ++ rem) xs (pref.length + k + 1)
+  | [], _, _, _, _, _, _ => by simp [batchCutsLoop]
+  | j :: rest, pref, active, curVec, acc, hactive, hcur => by
+    let active' := active.setIfInBounds j true
+    have hactive' : active'.toList =
+        (List.range (xs.map r).sum).map fun idx => (pref ++ [j]).any fun k => decide (k = idx) := by
+      refine List.ext_getElem (by simpa [active'] using congrArg List.length hactive)
+        fun idx _ _ => ?_
+      simp only [active', Array.toList_setIfInBounds, List.getElem_set, List.getElem_map,
+        List.getElem_range, List.any_append, List.any_cons, List.any_nil, Bool.or_false]
+      by_cases hjx : j = idx <;> simp [hjx, hactive]
+    have hcur' := toList_updateCutVec r d xs hitems howners hactive' hcur
+    have hhead : batchCutVec r d (pref ++ [j]) xs (pref.length + 1) =
+        batchCutVec r d (pref ++ j :: rest) xs (pref.length + 1) := by
+      simp [batchCutVec, cutAnswers, List.take_append]
+    rw [batchCutsLoop, batchCutsLoop_toList r d xs hitems howners rest (pref ++ [j]) active'
+        (updateCutVec d items owners j active' curVec) _ hactive' (by simpa using hcur'),
+      Array.toList_push, List.append_assoc, List.singleton_append, hcur', hhead]
+    congr 1
+    simp [List.range_succ_eq_map, Function.comp_def, Nat.add_assoc, Nat.add_comm 1]
+
+/-- Compiled replacement theorem for `batchCandidates`: `batchCandidates` and
+`batchCandidatesImpl` are extensionally equal on all inputs. -/
+@[csimp]
+theorem batchCandidates_eq_batchCandidatesImpl :
+    @batchCandidates = @batchCandidatesImpl := by
+  funext α β r q d g xs
+  dsimp only [batchCandidates, batchCandidatesImpl]
+  let cov : (β × ℕ) → (β × ℕ) → Bool := fun p₁ p₂ => selectorCovers g p₁.1 p₂.1
+  have hchain : ∀ l : List (β × ℕ),
+      l.foldr (fun a acc => orderedInsertTR cov a [] acc) [] =
+        l.insertionSort (fun x y => selectorCovers g x.1 y.1 = true) := fun l => by
+    induction l with
+    | nil => simp
+    | cons a l ih => simpa [ih] using orderedInsertTR_eq cov a [] _
+  have hord : ((batchQueries r q xs).zipIdx.foldr
+      (fun a acc => orderedInsertTR cov a [] acc) []).map Prod.snd = batchOrder r q g xs :=
+    congrArg (List.map Prod.snd) (hchain _)
+  rw [hord]
+  obtain ⟨hitems, howners, hinit⟩ := buildBatchMeta_spec r d xs #[] #[] #[]
+  simp only [List.nil_append, Array.size_empty, Nat.zero_add] at hitems howners hinit
+  have hown_sz := owners_size r xs howners
+  have hcur0 : (buildBatchMeta r d xs #[] #[] #[]).2.2.toList =
+      batchCutVec r d [] xs ([] : List ℕ).length := by
+    rw [hinit]
+    refine List.ext_getElem (by simp [batchCutVec]) fun m hm _ => by simp [batchCutVec, cutAnswers]
+  have hloop := batchCutsLoop_toList r d xs hitems howners (batchOrder r q g xs) []
+    (Array.replicate (buildBatchMeta r d xs #[] #[] #[]).2.1.size false)
+    (buildBatchMeta r d xs #[] #[] #[]).2.2
+    #[(buildBatchMeta r d xs #[] #[] #[]).2.2.toList] (by simp [hown_sz]) hcur0
+  simp only [List.nil_append, List.length_nil, Nat.zero_add] at hloop
+  rw [hloop, hcur0, List.range_succ_eq_map, List.map_cons, List.map_map]
+  simp [batchCutVec, cutAnswers, Function.comp_def]
+
+-- Inline kernel witnesses covering empty batches, all-zero query counts, mixed zero/nonzero
+-- blocks with position-sensitive combiners, reverse-ordered insertion sort, and cyclic selectors.
+private example :
+    batchCandidatesImpl (fun _ : ℕ => 1) (fun p => p.1) (fun p => p.2.headD false)
+      (fun p => decide (p.1 ≤ p.2)) [] = [[]] ∧
+    batchCandidates (fun _ : ℕ => 1) (fun p => p.1) (fun p => p.2.headD false)
+      (fun p => decide (p.1 ≤ p.2)) [] = [[]] := by
+  simp only [batchCandidates_eq_batchCandidatesImpl, and_self]
+  decide +kernel
+
+private example :
+    batchCandidatesImpl (fun _ : ℕ => 0) (fun p => p.1) (fun p => decide (p.1 % 2 = 0))
+      (fun p => decide (p.1 ≤ p.2)) [0, 1, 2] = [[true, false, true]] ∧
+    batchCandidates (fun _ : ℕ => 0) (fun p => p.1) (fun p => decide (p.1 % 2 = 0))
+      (fun p => decide (p.1 ≤ p.2)) [0, 1, 2] = [[true, false, true]] := by
+  simp only [batchCandidates_eq_batchCandidatesImpl, and_self]
+  decide +kernel
+
+private example :
+    let r : ℕ → ℕ := fun x => if x = 1 then 0 else 2
+    let q : ℕ × ℕ → ℕ := fun p => p.1 * 10 + p.2
+    let d : ℕ × List Bool → Bool := fun p =>
+      if p.1 = 1 then p.2.isEmpty else p.2.getD 0 false && !p.2.getD 1 false
+    let g : ℕ × ℕ → Bool := fun p => decide (p.1 ≤ p.2)
+    let exp : List (List Bool) :=
+      [[false, true, false], [true, true, false], [false, true, false],
+       [false, true, true], [false, true, false]]
+    batchCandidatesImpl r q d g [0, 1, 2] = exp ∧
+      batchCandidates r q d g [0, 1, 2] = exp := by
+  simp only [batchCandidates_eq_batchCandidatesImpl, and_self]
+  decide +kernel
+
+private example :
+    let r : ℕ → ℕ := fun _ => 1
+    let q : ℕ × ℕ → ℕ := fun p => p.1
+    let d : ℕ × List Bool → Bool := fun p => p.2.headD false
+    let g : ℕ × ℕ → Bool := fun p => decide (p.2 ≤ p.1)
+    let exp : List (List Bool) :=
+      [[false, false, false], [false, false, true], [false, true, true], [true, true, true]]
+    batchCandidatesImpl r q d g [0, 1, 2] = exp ∧
+      batchCandidates r q d g [0, 1, 2] = exp := by
+  simp only [batchCandidates_eq_batchCandidatesImpl, and_self]
+  decide +kernel
+
+private example :
+    let r : ℕ → ℕ := fun x => if x = 0 then 2 else 1
+    let q : ℕ × ℕ → ℕ := fun p => (2 * p.1 + 2 * p.2) % 3
+    let d : ℕ × List Bool → Bool := fun p =>
+      if p.1 = 0 then p.2 == [true, false] else p.2 == [true]
+    let g : ℕ × ℕ → Bool := fun p => decide ((p.1 + 1) % 3 = p.2)
+    let exp : List (List Bool) :=
+      [[false, false, false], [true, false, false], [true, false, true],
+       [false, false, true], [false, true, true]]
+    batchCandidatesImpl r q d g [0, 1, 2] = exp ∧
+      batchCandidates r q d g [0, 1, 2] = exp := by
+  simp only [batchCandidates_eq_batchCandidatesImpl, and_self]
+  decide +kernel
+
+private example :
+    let r : ℕ → ℕ := fun _ => 3
+    let q : ℕ × ℕ → ℕ := fun p => 2 - p.2
+    let d : ℕ × List Bool → Bool := fun p => p.2 == [false, false, true]
+    let g : ℕ × ℕ → Bool := fun p => decide (p.1 ≤ p.2)
+    let exp : List (List Bool) := [[false], [true], [false], [false]]
+    batchCandidatesImpl r q d g [0] = exp ∧
+      batchCandidates r q d g [0] = exp := by
+  simp only [batchCandidates_eq_batchCandidatesImpl, and_self]
+  decide +kernel
 
 /-- `batchCandidates` outputs exactly `(xs.map r).sum + 1` candidate vectors. -/
 @[simp]
