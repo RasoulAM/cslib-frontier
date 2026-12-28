@@ -94,6 +94,12 @@ theorem formEval_ofFn {N : ℕ} (f : Fin N → ℚ) (ξ : Fin N → ℝ) :
     formEval (List.ofFn f) ξ = ∑ j, (f j : ℝ) * ξ j := by
   simp [formEval, List.getD_eq_getElem?_getD]
 
+/-- A linear form of the first variables only. -/
+theorem formEval_ofFn_append {n m : ℕ} (f : Fin n → ℚ) (x : Fin n → ℝ) (w : Fin m → ℝ) :
+    formEval (List.ofFn f) (Fin.append x w) = ∑ j, (f j : ℝ) * x j := by
+  rw [formEval, Fin.sum_univ_add]
+  simp [List.getD_eq_getElem?_getD]
+
 namespace FormProduct
 
 /-- The rows of `-(Jᵀ K + Kᵀ J)` for the matrices `J` and `K` of the first and the second factors,
@@ -360,21 +366,7 @@ private theorem formEval_channelRow (u : Fin n → ℚ) (v : Fin m → ℚ) (k :
     ← Finset.mul_sum, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte]
   ring
 
-private theorem formEval_ofFn_append (f : Fin n → ℚ) (x : Fin n → ℝ) (w : Fin m → ℝ) :
-    formEval (List.ofFn f) (Fin.append x w) = ∑ j, (f j : ℝ) * x j := by
-  rw [formEval, Fin.sum_univ_add]
-  simp [List.getD_eq_getElem?_getD]
-
 private theorem formEval_nil (ξ : Fin n → ℝ) : formEval [] ξ = 0 := by simp [formEval]
-
-private theorem sum_rowsEntry {p q : ℕ} (M : List (List ℚ)) (i : Fin p) (x : Fin q → ℝ) :
-    ∑ j : Fin q, (rowsEntry M i j : ℝ) * x j = ((ofLists p q M).map ((↑) : ℚ → ℝ) *ᵥ x) i := by
-  simp [rowsEntry, mulVec, dotProduct, ofLists_apply, ofList_apply]
-
-private theorem sum_rowsEntry_mul (M N : List (List ℚ)) {q : ℕ} (k : Fin m) (x : Fin q → ℝ) :
-    ∑ j : Fin q, (rowsEntry (rowsMul m n q M N) k j : ℝ) * x j =
-      ((ofLists m n M).map ((↑) : ℚ → ℝ) *ᵥ ((ofLists n q N).map ((↑) : ℚ → ℝ) *ᵥ x)) k := by
-  rw [sum_rowsEntry, ofLists_rowsMul, Matrix.map_mul_ratCast, mulVec_mulVec]
 
 /-- The value of the energy form is given by its products. -/
 private theorem sum_energyProducts (P : List (List ℚ)) (l : List ℚ) (x : Fin n → ℝ) :

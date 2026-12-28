@@ -461,6 +461,35 @@ theorem isTrajectoryOn_iff (hc : c.check = true) {s : Set ℝ} (hs : UniqueDiffO
     simpa only [Pi.add_apply, E_mulVec_natAdd, F_mulVec_natAdd, G_mulVec_natAdd, b_natAdd]
       using (hrow t ht).2 b
 
+/-- The charges and fluxes agree exactly when the terms under the derivative of the nodal equations
+do. -/
+theorem stored_eq_iff {φ φ' : Fin c.nodes → ℝ}
+    {i i' : Fin c.branches.length → ℝ} :
+    c.stored φ i = c.stored φ' i' ↔
+      c.mna.E *ᵥ Fin.append φ i = c.mna.E *ᵥ Fin.append φ' i' := by
+  rw [mna_E_mulVec_append, mna_E_mulVec_append]
+  exact ⟨fun h => h ▸ rfl, fun h => funext fun b => by
+    simpa using congrFun h (Fin.natAdd c.nodes b)⟩
+
+/-- A solution of the nodal equations is a trajectory. -/
+theorem isTrajectoryOn_of_isSolutionOn (hc : c.check = true) {s : Set ℝ}
+    (hs : UniqueDiffOn ℝ s) {v : ℝ → Fin c.inputs → ℝ} {z : ℝ → Fin c.size → ℝ}
+    (hz : c.mna.IsSolutionOn v z s) :
+    c.IsTrajectoryOn v (fun t j => z t (Fin.castAdd _ j)) (fun t b => z t (Fin.natAdd _ b)) s := by
+  refine (isTrajectoryOn_iff hc hs).2 ?_
+  simpa only [Fin.append_castAdd_natAdd] using hz
+
+/-- The charges and fluxes of the reconstructed unknowns are those of the state. -/
+theorem stored_reconstruct {κ ρ : Type*} [Fintype κ] [Fintype ρ] [DecidableEq κ]
+    [DecidableEq ρ] (D : c.mna.IndexOneDecoupling κ ρ) (φ₀ : Fin c.nodes → ℝ)
+    (i₀ : Fin c.branches.length → ℝ) (v : Fin c.inputs → ℝ) {z : Fin c.size → ℝ}
+    (hz : z = D.reconstruct (D.Q₁' *ᵥ (Fin.append φ₀ i₀ : Fin c.size → ℝ)) v) :
+    c.stored (fun j => z (Fin.castAdd _ j)) (fun b => z (Fin.natAdd _ b)) = c.stored φ₀ i₀ := by
+  refine stored_eq_iff.2 ?_
+  rw [Fin.append_castAdd_natAdd, hz]
+  conv_lhs => rw [D.E_eq_mul_Q₁_mul_Q₁', ← mulVec_mulVec, D.Q₁'_mulVec_reconstruct]
+  conv_rhs => rw [D.E_eq_mul_Q₁_mul_Q₁', ← mulVec_mulVec]
+
 /-- The probe rows compute the probed quantities. -/
 theorem probeRows_mulVec (probes : List Probe) (φ : Fin c.nodes → ℝ)
     (i : Fin c.branches.length → ℝ) :

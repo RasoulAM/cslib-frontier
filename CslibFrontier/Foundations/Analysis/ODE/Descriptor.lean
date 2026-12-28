@@ -704,3 +704,17 @@ private example :
     simp [S] at h1
 
 end DescriptorSystem
+
+namespace Cslib.ForMathlib.DescriptorSystem.IndexOneDecoupling
+
+/-- An output of a reconstructed vector, for an input in two parts. -/
+theorem mulVec_reconstruct {ι m κ ρ o : Type*} [Fintype ι] [Fintype m] [Fintype κ] [Fintype ρ]
+    [DecidableEq ι] [DecidableEq κ] [DecidableEq ρ] {S : _root_.DescriptorSystem ι m}
+    (D : S.IndexOneDecoupling κ ρ) (H : Matrix o ι ℝ) (x : κ → ℝ) (v v' : m → ℝ) :
+    H *ᵥ D.reconstruct x (v + v') = (H * D.Q₁) *ᵥ x -
+      H *ᵥ (D.Q₂ *ᵥ (D.P₂ *ᵥ (S.G *ᵥ v + S.b))) + -(H * D.Q₂ * D.P₂ * S.G) *ᵥ v' := by
+  simp only [_root_.DescriptorSystem.IndexOneDecoupling.reconstruct, mulVec_sub, mulVec_add,
+    mulVec_mulVec, neg_mulVec, Matrix.mul_assoc]
+  abel
+
+end Cslib.ForMathlib.DescriptorSystem.IndexOneDecoupling

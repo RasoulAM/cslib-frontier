@@ -319,7 +319,7 @@ private theorem isLoadedTrajectoryOn (hc : (c.withClamp p q).check = true)
     List.mem_range] at h
   obtain ⟨⟨⟨⟨hh, hl⟩, hs⟩, -⟩, -⟩ := h
   have hh' : (0 : ℝ) < P.duration := Rat.cast_pos.2 hh
-  refine ClampCert.isTrajectoryOn_of_isSolutionOn (c := c.withClamp p q)
+  refine Netlist.isTrajectoryOn_of_isSolutionOn (c := c.withClamp p q)
     (z := fun t => P.values _ ((t - a) / P.duration)) hc (uniqueDiffOn_Icc (by linarith))
     fun t _ => hasDerivWithinAt_pi.2 fun r => ?_
   rw [Netlist.mna_E_eq]
@@ -355,7 +355,7 @@ private theorem stored_eq_of_joins {P' : SupplyPiece} (h : P.joins c p q P' = tr
       (c.withClamp p q).stored (fun j => P.values (c.withClamp p q).size 1 (Fin.castAdd _ j))
         (fun b => P.values (c.withClamp p q).size 1 (Fin.natAdd _ b)) := by
   simp only [joins, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  refine ClampCert.stored_eq_iff.2 ?_
+  refine Netlist.stored_eq_iff.2 ?_
   rw [Fin.append_castAdd_natAdd, Fin.append_castAdd_natAdd, Netlist.mna_E_eq]
   funext r
   have hr := r.is_lt.trans_eq (Netlist.length_eSparse (c := c.withClamp p q)).symm

@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Languages.Electrical.NetlistCertificate
 public import CslibFrontier.Languages.Electrical.NetlistParameterBox
-import CslibFrontier.Languages.Electrical.ClampedNetlist
 import CslibFrontier.Languages.Electrical.NetlistBoxCriterion
 
 /-!
@@ -47,7 +46,7 @@ private theorem Netlist.exists_trajectory_of_coordinates {c : Netlist} {k : ℕ}
     (φ₀ : Fin c.nodes → ℝ) (i₀ : Fin c.branches.length → ℝ) :
     ∃ φ i, c.IsTrajectoryOn 0 φ i (Ici 0) ∧ c.stored (φ 0) (i 0) = c.stored φ₀ i₀ := by
   obtain ⟨φ, i, hφ, hx⟩ := h (Q *ᵥ (Fin.append φ₀ i₀ - z₀))
-  refine ⟨φ, i, hφ, ClampCert.stored_eq_iff.2 (sub_eq_zero.1 ?_)⟩
+  refine ⟨φ, i, hφ, Netlist.stored_eq_iff.2 (sub_eq_zero.1 ?_)⟩
   rw [← mulVec_sub]
   refine hQ _ ?_
   rw [← sub_sub_sub_cancel_right _ _ z₀, mulVec_sub, hx, sub_self]
