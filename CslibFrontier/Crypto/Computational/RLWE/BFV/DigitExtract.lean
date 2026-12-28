@@ -96,9 +96,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BFV.eval_polyEvalCircuit_noise`: `polyEvalCircuit` evaluates to
   `hornerNoise d t q P (B 0) f.natDegree` under `noiseInterpretation`.
 * `Cslib.Crypto.RLWE.BFV.hornerNoise_mono`: `hornerNoise` is monotone in its degree argument.
-* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_zero`,
-  `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_succ`: zero-step identity and single-step unfolding
-  equations for `bfvDigitExtractWith`.
+* `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_zero`: zero-step identity equation for
+  `bfvDigitExtractWith`.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractNoiseWith_mono`: `bfvDigitExtractNoiseWith` is monotone in
   both its degree-bound family and input noise bound.
 * `Cslib.Crypto.RLWE.BFV.bfvDigitExtractWith_phase_and_noise_le`: phase invariant and noise bound

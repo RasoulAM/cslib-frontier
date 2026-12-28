@@ -7,7 +7,8 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.BFV.BootstrapChenHan
+public import CslibFrontier.Crypto.Computational.RLWE.BFV.Bootstrap
+public import CslibFrontier.Crypto.Computational.RLWE.BFV.DigitExtractChenHan
 public import CslibFrontier.Crypto.Computational.RLWE.PrimePowerCRT
 public import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.Linear
 public import CslibFrontier.Init
@@ -441,6 +442,22 @@ private theorem slot_mul_p_plainLift_eq {m p k : ℕ} (hm : 1 ≤ m) (hpo : Odd 
           map_nsmul, nsmul_eq_mul], map_mul, map_natCast, Pi.mul_apply, Pi.mul_apply]
   rfl
 
+private theorem one_le_natDegree_of_lift {f : Polynomial ℤ} {p ℓ : ℕ}
+    (hp : 2 ≤ p) (hℓ : 1 ≤ ℓ)
+    (hf : ∀ x : ℤ, f.eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ]) : 1 ≤ f.natDegree := by
+  by_contra h
+  have hC : f = Polynomial.C (f.coeff 0) :=
+    Polynomial.eq_C_of_natDegree_eq_zero (by omega)
+  have h0 := hf 0
+  have h1 := hf 1
+  rw [hC, Polynomial.eval_C, Int.zero_emod] at h0
+  rw [hC, Polynomial.eval_C, Int.emod_eq_of_lt (by omega) (by omega)] at h1
+  have h01 := h0.symm.trans h1
+  have h2 : (2 : ℤ) ≤ (p : ℤ) ^ ℓ :=
+    (by omega : (2 : ℤ) ≤ p).trans (le_self_pow₀ (by omega) (by omega))
+  have := Int.le_of_dvd (by decide : (0 : ℤ) < 1 - 0) (Int.modEq_iff_dvd.mp h01)
+  omega
+
 /-- Generic slotwise `PhaseRel` invariant and `ℓ_∞` noise bound `bfvDigitExtractNoiseWith` for
 `r`-step `bfvDigitExtractWith` (guarded on `r ≠ 0 →` for `hlift`, `hdeg`, `hp`, `hQ`, `hs`,
 `hrlk`, `he_rlk`, and `hdvd`). -/
@@ -454,7 +471,7 @@ theorem bfvPackedDigitExtractWith_phase_and_noise_le
       (v : Negacyclic ℤ (2 ^ m)),
       (r ≠ 0 → ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ]) →
       (r ≠ 0 → ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ) →
-      (r ≠ 0 → p.Prime) → (r ≠ 0 → 0 < Q) →
+      (r ≠ 0 → 2 ≤ p) → (r ≠ 0 → 0 < Q) →
       (r ≠ 0 → ∀ idx, |s.coeffs idx| ≤ P.secretBd) →
       (r ≠ 0 → IsKSK P.b (castPoly s) (castPoly s ^ 2) rlk e_rlk) →
       (r ≠ 0 → ∀ j idx, |(e_rlk j).coeffs idx| ≤ P.kskBd) →
@@ -474,10 +491,10 @@ theorem bfvPackedDigitExtractWith_phase_and_noise_le
         by simpa only [add_zero, pow_zero, Nat.div_one] using hslot, hv⟩
   | r + 1, u, B, ct, msg, v, hlift, hdeg, hp, hQ, hs, hrlk, he_rlk, hdvd, hph, hslot, hv => by
       have hr := Nat.succ_ne_zero r
-      have hpp := hp hr
+      have hp2 := hp hr
       have : NeZero Q := ⟨(hQ hr).ne'⟩
-      have : NeZero (p ^ (e + r + 1)) := ⟨pow_ne_zero _ hpp.ne_zero⟩
-      have : NeZero (p ^ (e + r)) := ⟨pow_ne_zero _ hpp.ne_zero⟩
+      have : NeZero (p ^ (e + r + 1)) := ⟨pow_ne_zero _ hpo.pos.ne'⟩
+      have : NeZero (p ^ (e + r)) := ⟨pow_ne_zero _ hpo.pos.ne'⟩
       let c_sub := polyEvalCircuit (2 ^ m) (p ^ (e + r + 1)) (Polynomial.X - liftPoly (e + r + 1))
       obtain ⟨v1, hp1, hv1⟩ := program_trace_phase_and_noise_le (t := p ^ (e + r + 1)) P Fin.elim0
         (e_aut := Fin.elim0) ⟨hs hr, hrlk hr, he_rlk hr, fun j => j.elim0, fun j => j.elim0⟩
@@ -507,14 +524,14 @@ theorem bfvPackedDigitExtractWith_phase_and_noise_le
       have hml (n : ℕ) (hn : p * p ^ (e + r) = n) :
           plainLift (castPoly (q := n) ((p : ℤ) • plainLift m')) = (p : ℤ) • plainLift m' :=
         Negacyclic.ext (funext fun i => by
-          have hlt := hn ▸ Nat.mul_lt_mul_of_pos_left (ZMod.val_lt (m'.coeffs i)) hpp.pos
+          have hlt := hn ▸ Nat.mul_lt_mul_of_pos_left (ZMod.val_lt (m'.coeffs i)) hpo.pos
           simp only [coeffs_plainLift, castPoly, coeffs_mapPoly, Int.coe_castRingHom,
             Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, ← Nat.cast_mul,
             Int.cast_natCast, ZMod.val_natCast_of_lt hlt])
       obtain ⟨msg', v', hph', hslot', hbd'⟩ := bfvPackedDigitExtractWith_phase_and_noise_le
         hm hpo ζ₀ hζ₀ P s rlk e_rlk r (fun r0 c0 => u r0 c0 / p)
         (hornerNoise (2 ^ m) (p ^ (e + r + 1)) Q P B (degBd (e + r + 1))) _ m' v1
-        (fun _ => hlift hr) (fun _ => hdeg hr) (fun _ => hpp) (fun _ => hQ hr) (fun _ => hs hr)
+        (fun _ => hlift hr) (fun _ => hdeg hr) (fun _ => hp2) (fun _ => hQ hr) (fun _ => hs hr)
         (fun _ => hrlk hr) (fun _ => he_rlk hr)
         (fun _ => dvd_trans (dvd_mul_left _ p) (hpow ▸ hdvd hr))
         (bfvDivPlain_phase (hpow ▸ hdvd hr) (castPoly s) _ m' v1 (by
@@ -523,9 +540,8 @@ theorem bfvPackedDigitExtractWith_phase_and_noise_le
           change c_sub.eval (noiseInterpretation P) ![B] 0 ≤ _
           rw [eval_polyEvalCircuit_noise, Matrix.cons_val_zero]
           exact hornerNoise_mono P B ((Polynomial.natDegree_sub_le _ _).trans (max_le
-            (Polynomial.natDegree_X_le.trans <| (Nat.le_add_left 1 _).trans <|
-              (le_natDegree_of_eval_modEq_mod hpp (e := e + r + 1) (by omega)
-                (hlift hr _ (by omega))).trans (hdeg hr _ (by omega))) (hdeg hr _ (by omega)))))
+            (Polynomial.natDegree_X_le.trans <| (one_le_natDegree_of_lift hp2 (by omega)
+              (hlift hr _ (by omega))).trans (hdeg hr _ (by omega))) (hdeg hr _ (by omega)))))
       exact ⟨msg', v', bfvDigitExtractWith_succ .. ▸ hph', fun r0 c0 => by
         simpa only [Nat.div_div_eq_div_mul, ← pow_succ'] using hslot' r0 c0, hbd'⟩
 
@@ -563,7 +579,7 @@ theorem bfvPackedDigitExtract_phase_and_noise_le {m Q p e : ℕ}
         P s rlk e_rlk r u B ct msg v
         (fun _ ℓ _ x => eval_digitLiftPoly_modEq (hp hr) ℓ x)
         (fun _ ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right 1 _))
-        hp hQ hs hrlk he_rlk hdvd hph hslot hv
+        (fun h => (hp h).two_le) hQ hs hrlk he_rlk hdvd hph hslot hv
 
 /-- Slotwise `PhaseRel` invariant and `bfvDigitExtractChenHanNoise` bound for
 `bfvDigitExtractChenHan` (guarded on `r ≠ 0 →`). -/
@@ -597,7 +613,7 @@ theorem bfvPackedDigitExtractChenHan_phase_and_noise_le {m Q p e : ℕ}
       P s rlk e_rlk r u B ct msg v
       (fun _ _ _ x => eval_chenHanLiftPoly_modEq (hp hr) x)
       (fun _ ℓ _ => natDegree_chenHanLiftPoly_le p ℓ)
-      hp hQ hs hrlk he_rlk hdvd hph hslot hv
+      (fun h => (hp h).two_le) hQ hs hrlk he_rlk hdvd hph hslot hv
 
 /-! ### 4. End-to-End Packed SIMD BFV Bootstrapping -/
 
@@ -704,20 +720,32 @@ noncomputable def bfvPackedBootstrapWith (liftPoly : ℕ → Polynomial ℤ)
   bfvPackedBootstrapWith (chenHanLiftPoly p) hm hp ζ₀ hζ₀ e r n₁ n₂ P
     rlk babyKeys giantKeys swapKey bk_s ct_in
 
-private theorem bfv_margin_forces_r_ne_zero {m p q_in e r B_in : ℕ} {s_in : Negacyclic ℤ (2 ^ m)}
+private theorem bfv_margin_forces_pos {m p q_in e r B_in : ℕ} {s_in : Negacyclic ℤ (2 ^ m)}
     (hmargin :
       (p ^ (e + r) : ℚ) / q_in * B_in +
         ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in +
         (1 + ∑ l : Fin (2 ^ m), |(s_in.coeffs l : ℚ)|) / 2 ≤ ((p ^ r - 1) / 2 : ℕ)) :
-    r ≠ 0 := by
-  intro hr0
+    r ≠ 0 ∧ 2 ≤ p := by
+  have hpos_lhs : (0 : ℚ) < (1 + ∑ l : Fin (2 ^ m), |(s_in.coeffs l : ℚ)|) / 2 := by
+    have : (0 : ℚ) ≤ ∑ l : Fin (2 ^ m), |(s_in.coeffs l : ℚ)| :=
+      Finset.sum_nonneg fun _ _ => abs_nonneg _
+    linarith
+  have h1 : (0 : ℚ) ≤ (p ^ (e + r) : ℚ) / q_in * B_in := by positivity
+  have h2 : (0 : ℚ) ≤ ((p ^ r * (q_in % p ^ e) * (p ^ e - 1) : ℕ) : ℚ) / q_in := by positivity
+  have hpr : 0 < (p ^ r - 1) / 2 := by
+    exact_mod_cast (show (0 : ℚ) < ((p ^ r - 1) / 2 : ℕ) by linarith)
+  have hge2 : 2 ≤ p ^ r := by omega
+  refine ⟨fun hr0 => ?_, by
+    by_contra hp1
+    have hp01 : p = 0 ∨ p = 1 := by omega
+    rcases hp01 with rfl | rfl
+    · rcases eq_or_ne r 0 with rfl | hr
+      · simp at hge2
+      · rw [zero_pow hr] at hge2
+        omega
+    · simp at hge2⟩
   subst hr0
-  have h1 : (0 : ℚ) ≤ (p ^ e : ℚ) / q_in * B_in := by positivity
-  have h2 : (0 : ℚ) ≤ ((q_in % p ^ e : ℕ) : ℚ) * ((p ^ e - 1 : ℕ) : ℚ) / q_in := by positivity
-  have h3 : (0 : ℚ) ≤ ∑ l : Fin (2 ^ m), |(s_in.coeffs l : ℚ)| :=
-    Finset.sum_nonneg fun _ _ => abs_nonneg _
-  norm_num at hmargin
-  linarith
+  simp at hge2
 
 private theorem shifted_ms_phase_slots {m p q_in e r B_in : ℕ}
     (hq_in : 0 < q_in) (hp : Odd p) (s_in : Negacyclic ℤ (2 ^ m))
@@ -769,11 +797,11 @@ private theorem shifted_ms_phase_slots {m p q_in e r B_in : ℕ}
       ZMod.natCast_zmod_val]
 
 /-- Generic end-to-end `PhaseRel` invariant and `ℓ_∞` noise bound for `bfvPackedBootstrapWith`
-(guarded on `r ≠ 0 →` for `hs_out`, `hrlk`, and `he_rlk`; `hmargin` forces `r ≠ 0`). -/
+(guarded on `r ≠ 0 →` for `hs_out`, `hrlk`, and `he_rlk`; `hmargin` forces `r ≠ 0` and `2 ≤ p`). -/
 theorem bfvPackedBootstrapWith_phase_and_noise_le
     {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
     {m p q_in Q e r n₁ n₂ B_in B_bk : ℕ} [NeZero Q]
-    (hm : 1 ≤ m) (hp : p.Prime) (hpo : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
+    (hm : 1 ≤ m) (hpo : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
     (hq_in : 0 < q_in) (hn : n₂ * n₁ = 2 ^ m / 2)
     (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
     (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
@@ -820,9 +848,10 @@ theorem bfvPackedBootstrapWith_phase_and_noise_le
         (plainLift msg) v_out ∧
       ∀ idx, |v_out.coeffs idx| ≤
         bfvPackedBootstrapNoiseWith degBd m Q p e r n₁ n₂ B_bk P := by
+  obtain ⟨_, hp2⟩ := bfv_margin_forces_pos hmargin
   obtain ⟨u, hu_eq, hu_div⟩ := shifted_ms_phase_slots hq_in hpo s_in ct_in msg v_in hphase hv_in
     hmargin
-  obtain ⟨v_z', hph_z', hbd_z'⟩ := bfvPackedHomPhase_phase_and_noise_le hp.pos hdvd s_in s_out
+  obtain ⟨v_z', hph_z', hbd_z'⟩ := bfvPackedHomPhase_phase_and_noise_le hpo.pos hdvd s_in s_out
     bk_s e_bk hbk he_bk (ciphertextModSwitch (p ^ (e + r)) ct_in)
   obtain ⟨msg_c2s, v_c2s, hph_c2s, hslot_c2s, hbd_c2s⟩ :=
     bfvPrimePowerLinear_coeffToSlot_phase_and_noise_le hm hpo ζ₀ hζ₀ hn hdvd P.hq_decomp
@@ -832,7 +861,7 @@ theorem bfvPackedBootstrapWith_phase_and_noise_le
     bfvPackedDigitExtractWith_phase_and_noise_le hm hpo ζ₀ hζ₀ P s_out rlk e_rlk r
       (fun row col => u (SlotBatching.slotIndex m row col)) _ _ msg_c2s v_c2s
       (fun _ => hlift) (fun _ => hdeg)
-      (fun _ => hp) (fun _ => NeZero.pos Q) hs_out hrlk he_rlk (fun _ => hdvd) hph_c2s
+      (fun _ => hp2) (fun _ => NeZero.pos Q) hs_out hrlk he_rlk (fun _ => hdvd) hph_c2s
       (fun row col => by
         rw [hslot_c2s row col, Negacyclic.coeffs_add, Pi.add_apply, Negacyclic.coeffs_ofCoeffs,
           ← hu_eq])
@@ -845,11 +874,11 @@ theorem bfvPackedBootstrapWith_phase_and_noise_le
   exact ⟨v_out, hph_out, hbd_out⟩
 
 /-- Generic exact decryption correctness for `bfvPackedBootstrapWith` (guarded on `r ≠ 0 →` for
-`hs_out`, `hrlk`, and `he_rlk`; `hmargin` forces `r ≠ 0`). -/
+`hs_out`, `hrlk`, and `he_rlk`; `hmargin` forces `r ≠ 0` and `2 ≤ p`). -/
 theorem bfvPackedBootstrapWith_decrypt_eq
     {liftPoly : ℕ → Polynomial ℤ} {degBd : ℕ → ℕ}
     {m p q_in Q e r n₁ n₂ B_in B_bk : ℕ}
-    (hm : 1 ≤ m) (hp : p.Prime) (hpo : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
+    (hm : 1 ≤ m) (hpo : Odd p) (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1)
     (hq_in : 0 < q_in) (hn : n₂ * n₁ = 2 ^ m / 2)
     (hlift : ∀ ℓ, e < ℓ → ∀ x : ℤ, (liftPoly ℓ).eval x ≡ x % p [ZMOD (p : ℤ) ^ ℓ])
     (hdeg : ∀ ℓ, e < ℓ → (liftPoly ℓ).natDegree ≤ degBd ℓ)
@@ -894,8 +923,8 @@ theorem bfvPackedBootstrapWith_decrypt_eq
       (bfvPackedBootstrapWith liftPoly hm hpo ζ₀ hζ₀ e r n₁ n₂ P
         rlk babyKeys giantKeys swapKey bk_s ct_in) = msg := by
   have : NeZero Q := ⟨by omega⟩
-  have : NeZero (p ^ e) := ⟨pow_ne_zero e hp.ne_zero⟩
-  obtain ⟨v_out, hph_out, hbd_out⟩ := bfvPackedBootstrapWith_phase_and_noise_le hm hp hpo ζ₀ hζ₀
+  have : NeZero (p ^ e) := ⟨pow_ne_zero e hpo.pos.ne'⟩
+  obtain ⟨v_out, hph_out, hbd_out⟩ := bfvPackedBootstrapWith_phase_and_noise_le hm hpo ζ₀ hζ₀
     hq_in hn hlift hdeg hdvd P s_in s_out hs_out rlk e_rlk hrlk he_rlk babyKeys e_baby hbaby
     he_baby giantKeys e_giant hgiant he_giant swapKey e_swap hswap he_swap bk_s e_bk hbk he_bk
     ct_in msg v_in hphase hv_in hmargin
@@ -950,7 +979,7 @@ theorem bfvPackedBootstrap_decrypt_eq
     decrypt (p ^ e) (castPoly s_out)
       (bfvPackedBootstrap hm hpo ζ₀ hζ₀ e r n₁ n₂ P
         rlk babyKeys giantKeys swapKey bk_s ct_in) = msg :=
-  bfvPackedBootstrapWith_decrypt_eq hm hp hpo ζ₀ hζ₀ hq_in hn
+  bfvPackedBootstrapWith_decrypt_eq hm hpo ζ₀ hζ₀ hq_in hn
     (fun ℓ _ x => eval_digitLiftPoly_modEq hp ℓ x)
     (fun ℓ _ => (natDegree_digitLiftPoly_le p ℓ).trans (le_max_right _ _))
     hdvd P s_in s_out hs_out rlk e_rlk hrlk he_rlk babyKeys e_baby hbaby he_baby
@@ -1003,7 +1032,7 @@ theorem bfvPackedBootstrapChenHan_decrypt_eq
     decrypt (p ^ e) (castPoly s_out)
       (bfvPackedBootstrapChenHan hm hpo ζ₀ hζ₀ e r n₁ n₂ P
         rlk babyKeys giantKeys swapKey bk_s ct_in) = msg :=
-  bfvPackedBootstrapWith_decrypt_eq hm hp hpo ζ₀ hζ₀ hq_in hn
+  bfvPackedBootstrapWith_decrypt_eq hm hpo ζ₀ hζ₀ hq_in hn
     (fun _ _ x => eval_chenHanLiftPoly_modEq hp x)
     (fun ℓ _ => natDegree_chenHanLiftPoly_le p ℓ)
     hdvd P s_in s_out hs_out rlk e_rlk hrlk he_rlk babyKeys e_baby hbaby he_baby
@@ -1140,7 +1169,7 @@ private example :
       (hq : 2 * 5 ^ 1 * bfvPackedBootstrapNoiseWith db 1 Q 5 1 1 1 1 1 P < Q) :
       decrypt 5 (castPoly s_out) (bfvPackedBootstrapWith lp (by decide) hp 2 hζ5 1 1 1 1
         P rlk (fun _ => rlk) (fun _ => rlk) swk bk_s ct_in) = msg :=
-    bfvPackedBootstrapWith_decrypt_eq (Q := Q) (B_in := 1) (by decide) (by decide) hp 2 hζ5
+    bfvPackedBootstrapWith_decrypt_eq (Q := Q) (B_in := 1) (by decide) hp 2 hζ5
       (by decide) (by decide) hl hd ⟨2 ^ 155, hQ⟩ P s_in s_out (fun _ => hs_out) rlk
       (fun _ => s_out) (fun _ => isKSK_kskEncrypt 16 _ _ _ _) (fun _ _ => hs_out) (fun _ => rlk)
       (fun _ _ => s_out) (fun j hj => absurd (Nat.lt_one_iff.mp j.isLt) hj) (fun _ _ => hs_out)
@@ -1192,8 +1221,7 @@ private example :
     rw [pow_zero]
     infer_instance
   refine ⟨Nat.not_prime_one, ?_, bfvDigitExtractChenHan_zero 2 0 5 0 P0 rlk ct, ?_, ?_, fun hm =>
-    bfv_margin_forces_r_ne_zero (m := 1) (p := 5) (q_in := 1) (e := 0) (r := 0) (B_in := 0)
-      (s_in := s0) hm rfl⟩
+    (bfv_margin_forces_pos hm).1 rfl⟩
   · exact bfvPackedDigitExtractWith_phase_and_noise_le
       (liftPoly := fun _ => 0) (degBd := fun _ => 0)
       (m := 1) (Q := 0) (p := 1) (e := 1) (by decide) (by decide) 0 (Subsingleton.elim _ _)
