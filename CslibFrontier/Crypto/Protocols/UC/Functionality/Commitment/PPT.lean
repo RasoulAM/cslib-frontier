@@ -24,6 +24,11 @@ equivalence with interactive Turing machine UC [Canetti2020] is claimed).
 Shared across `CslibFrontier/Crypto/Protocols/UC/Constructions/CRSCommitment/ExecCut.lean` and
 `CslibFrontier/Crypto/Protocols/UC/Constructions/ROCommitment/ExecCut.lean`.
 
+## Main definitions
+
+* `Cslib.Crypto.Protocols.UC.fcomExecCutTarget`: shared `Computational.Profile.execCut` ideal
+  target profile for `fcom`.
+
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.fcom_isPPT`: `fcom` is uniform strict PPT over
@@ -31,6 +36,9 @@ Shared across `CslibFrontier/Crypto/Protocols/UC/Constructions/CRSCommitment/Exe
 * `Cslib.Crypto.Protocols.UC.protocolCap_fcom`: every encoded reply of `fcom.toProtocol` fits in
   `3` bits (`length_fcomPartyPort_reply_le`), so `Computational.ProtocolCap` holds unconditionally
   for every adversary/simulator, static corruption set, and environment.
+* `Cslib.Crypto.Protocols.UC.tests_fcomExecCutTarget_iff`: characterizes target test acceptance
+  under `fcomExecCutTarget` as `Environment.IsPPT` together with `Computational.AdversaryCap`
+  (discharging `Computational.ProtocolCap` via `protocolCap_fcom`).
 
 ## References
 
@@ -109,6 +117,26 @@ theorem protocolCap_fcom {AdvQ AdvR : Type} (S : FcomAdversary AdvQ AdvR)
     ⟨fun _ => 3, .const 3, fun _ q _ x _ => by
       rcases q with _ | _ <;> exact length_fcomPartyPort_reply_le x.1⟩
   Computational.ReplyCap.of_global _ C hrb.routeCorrupt
+
+/-- Shared `Computational.Profile.execCut` ideal-world target profile for `fcom` (`#10521`). -/
+@[expose] def fcomExecCutTarget {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR) :
+    Computational.Profile 2 CommitmentInput CommitmentOutput CommitmentBackdoor
+      (Option CommitmentOutput) AdvQ AdvR :=
+  Computational.Profile.execCut fcomPartyPort fcomBackPort control fcom.toProtocol
+
+/-- Under `fcomExecCutTarget`, `ProtocolCap` is automatic and test acceptance reduces to
+`Environment.IsPPT` together with `Computational.AdversaryCap`. -/
+@[simp] theorem tests_fcomExecCutTarget_iff {AdvQ AdvR : Type}
+    (control : WordPort AdvQ AdvR)
+    (S : ExecAdversary 2 CommitmentInput CommitmentOutput CommitmentBackdoor
+      (Option CommitmentOutput) AdvQ AdvR)
+    (C : Finset (Fin 2)) (Z : Environment 2 CommitmentInput CommitmentOutput AdvQ AdvR) :
+    (fcomExecCutTarget control).Tests fcomPartyPort control S C Z ↔
+      Z.IsPPT fcomPartyPort control ∧
+        Computational.AdversaryCap fcomPartyPort fcomIdealNetPort control S C Z := by
+  simp only [fcomExecCutTarget, Computational.Profile.tests_execCut_iff,
+    Computational.ExecCap, and_congr_right_iff]
+  exact fun _ => ⟨fun h => h.1, fun h => ⟨h, protocolCap_fcom S C Z⟩⟩
 
 end Cslib.Crypto.Protocols.UC
 

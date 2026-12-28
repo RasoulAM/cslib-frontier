@@ -1168,11 +1168,11 @@ end CslibFrontierTests.Crypto.UCDualModeCRSConcrete
 
 External strict-`module` checks (ordinary imports only) exercising every public declaration of
 `CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.ExecCut` together with the newly
-public `crsCommitSim_isReplyBounded` and `CRSCommitmentInternal` bounds, across arbitrary static
+public `crsCommitSim_isReplyBounded` and `DualModeCRS` bounds, across arbitrary static
 corruption sets `C : Finset (Fin 2)`:
 
 1. Port and profile definitional equalities (`crsCommitProtocolNetPort`, `crsCommitExecCutSource`
-   vs `HasPolyRequestCost`, `crsCommitExecCutTarget` vs `Computational.Profile.execCut`).
+   vs `HasPolyRequestCost`, `fcomExecCutTarget` vs `Computational.Profile.execCut`).
 2. Scaling `(κ, z)` environment `scaleEnv` whose request cost has no constant bound along either
    `κ` or `z.length`, and unconditional (no DDH) certificates, caps (including arbitrary unbounded
    `A` and `Z`), and closed strict-PPT output laws over `UCCRS.constD23`.
@@ -1183,7 +1183,7 @@ corruption sets `C : Finset (Fin 2)`:
    `SteadyAdversaryAdmissible`, still admitted by `crsCommitExecCutSource` and covered by both
    execution caps and both output laws on `pingEnv`.
 5. Echo-doubling separation (`#10521`): `crsCommitTarget` accepts `doubleAdv` (alone and composed
-   with `crsCommitSim`) against `echoEnv`, while `crsCommitExecCutTarget`, `crsCommitSource`, and
+   with `crsCommitSim`) against `echoEnv`, while `fcomExecCutTarget`, `crsCommitSource`, and
    `crsCommitExecCutSource` reject those tests.
 6. Concrete execution-capped bounds over `UCCRS.constD23` (`order = 11`) evaluated strictly below
    `1`, including target-profile `carry` on both endpoints.
@@ -1219,7 +1219,7 @@ example {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR) (A : RealAdv AdvQ AdvR
     WordPort.sum fcomPartyPort crsCommitProtocolNetPort = crsCommitRealNetPort ∧
       ((crsCommitExecCutSource control).tester A C Z ↔
         HasPolyRequestCost fcomPartyPort control Z) ∧
-      crsCommitExecCutTarget control =
+      fcomExecCutTarget control =
         Computational.Profile.execCut fcomPartyPort fcomBackPort control fcom.toProtocol :=
   ⟨rfl, Iff.rfl, rfl⟩
 
@@ -1315,7 +1315,7 @@ example (C : Finset (Fin 2)) {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR)
       IsPPT encBool (exec (crsCommitProtocol F d) D C scaleEnv) ∧
       IsPPT encBool (exec fcom.toProtocol (compSim (crsCommitSim F d) D) C scaleEnv) := by
   intro F d D
-  have hB := CRSCommitmentInternal.polynomiallyBounded_elemLenBound F computable_constD23
+  have hB := polynomiallyBounded_elemLenBound F computable_constD23
   have hD := crsCommitExecCutSource_eligible_dummy
   have hZ := crsCommitSource_tests_of_execCutSource crsCommitRealNetPort C hD.1
     ⟨scaleEnv_isPPT, scaleEnv_cost⟩
@@ -1367,7 +1367,7 @@ example (sel : ℕ → Bool) (C : Finset (Fin 2)) (F : PrimeOrderGroupFamily) (d
   have hZ := crsCommitSource_tests_of_execCutSource crsCommitRealNetPort C hD.1
     ⟨scaleEnv_isPPT, scaleEnv_cost⟩
   exact ⟨fun h => absurd (show (5 : ℕ) = 11 from congrArg schnorrGroups.order h) (by decide),
-    CRSCommitmentInternal.length_encNat_order_le_elemLenBound schnorrGroups UCCRS.d23,
+    length_encNat_order_le_elemLenBound_succ schnorrGroups UCCRS.d23,
     crsCommitSim_isReplyBounded schnorrGroups hSel,
     protocolCap_crsCommitProtocol schnorrGroups hSel D C Z0,
     execCap_crsCommitProtocol_of_cost _ C schnorrGroups hSel hD.1 scaleEnv_cost,
@@ -1385,11 +1385,11 @@ example (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
     Negligible (fun κ => Game.advantage
       (Computational.sampled (exec (crsCommitProtocol F d) D C scaleEnv) draw κ)
       (Computational.sampled (exec fcom.toProtocol (crsCommitSim F d) C scaleEnv) draw κ)) ∧
-    (crsCommitExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
+    (fcomExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
       (crsCommitSim F d) C scaleEnv ∧
-    (crsCommitExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
+    (fcomExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
       (compSim (crsCommitSim F d) D) C scaleEnv ∧
-    (∃ S, (crsCommitExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
+    (∃ S, (fcomExecCutTarget crsCommitRealNetPort).Tests fcomPartyPort crsCommitRealNetPort
       S C scaleEnv) ∧
     ∃ S, IsPPT encBool (fun κ z => exec fcom.toProtocol S C scaleEnv κ z) := by
   intro D draw
@@ -1408,7 +1408,7 @@ example (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
     (crsCommit_execCut_witness_of_ddh F hd hddh crsCommitRealNetPort hD.1).carry C _ hZ,
     ⟨S, w.carry C _ hcut⟩,
     S', (hlaw C _ ⟨hcut.1, (execCap_crsCommitProtocol_iff _ C F
-      (CRSCommitmentInternal.polynomiallyBounded_elemLenBound F hd)).mpr hZ.2.2⟩).2⟩
+      (polynomiallyBounded_elemLenBound F hd)).mpr hZ.2.2⟩).2⟩
 
 /-! ### Stateless adversaries and an adversary without request-cost or steadiness bounds -/
 
@@ -1526,7 +1526,7 @@ example (C : Finset (Fin 2)) :
       omega
     simp only [List.length_cons, length_encCRSCommitMsg] at h2
     omega
-  have hB := CRSCommitmentInternal.polynomiallyBounded_elemLenBound F computable_constD23
+  have hB := polynomiallyBounded_elemLenBound F computable_constD23
   have hcut := pingEnv_tests relayAdv C
   have hZ := crsCommitSource_tests_of_execCutSource bitsPort C relayAdv_isPPT hcut
   exact ⟨hcost, fun h => hcost h.requestCostBounded, ⟨relayAdv_isPPT, trivial⟩,
@@ -1644,7 +1644,7 @@ private theorem not_adversaryCap_echoEnv {NQ NR : Type} (net : WordPort NQ NR)
   omega
 
 /-- Separation (`#10521`) for every corruption set `C`: `crsCommitTarget` accepts `doubleAdv`
-(alone and composed with `crsCommitSim`) with `echoEnv`, whereas `crsCommitExecCutTarget`,
+(alone and composed with `crsCommitSim`) with `echoEnv`, whereas `fcomExecCutTarget`,
 `crsCommitSource`, and `crsCommitExecCutSource` reject those tests. -/
 example (C : Finset (Fin 2)) :
     let doubleReal := doubleAdv RealQ RealR
@@ -1652,7 +1652,7 @@ example (C : Finset (Fin 2)) :
       (RoutedNetR CommitmentOutput (Option CommitmentOutput))
     let comp := compSim (crsCommitSim schnorrGroups UCCRS.constD23) doubleReal
     let T := crsCommitTarget (List Bool) (List Bool)
-    let T' := crsCommitExecCutTarget bitsPort
+    let T' := fcomExecCutTarget bitsPort
     T.Eligible bitsPort doubleSim ∧ T.Tests fcomPartyPort bitsPort doubleSim C echoEnv ∧
       T.Eligible bitsPort comp ∧ T.Tests fcomPartyPort bitsPort comp C echoEnv ∧
       ¬ T'.Tests fcomPartyPort bitsPort doubleSim C echoEnv ∧
@@ -1710,14 +1710,14 @@ private theorem fixedCRSRun_scaleEnv_ddh_zero (C : Finset (Fin 2)) (draw : Compu
 /-- Both concrete execution-capped endpoints over `UCCRS.constD23` (`order = 11`) on the 2-query
 scaling environment `scaleEnv` with growing sampler `κ ↦ pure (encUnary κ)`, evaluated strictly
 below `1` (`κ = 3` for the unified witness, `κ = 2` for a corrupt committer), checking both
-`bound` and `carry` into `crsCommitExecCutTarget`. -/
+`bound` and `carry` into `fcomExecCutTarget`. -/
 example :
     let F := schnorrGroups
     let d := UCCRS.constD23
     let D := dummyAdversary 2 (RoutedNetQ 2 CommitmentInput CRSCommitFullNetQ)
       (RoutedNetR CommitmentOutput CRSCommitFullNetR)
     let draw : Computational.Sampler := fun κ => pure (encUnary κ)
-    let T' := crsCommitExecCutTarget crsCommitRealNetPort
+    let T' := fcomExecCutTarget crsCommitRealNetPort
     max ((11 : ℝ≥0)⁻¹ + 1 / 2 ^ 3) (0 + 7 / 2 ^ 3) < 1 ∧
       (11 : ℝ≥0)⁻¹ + 1 / 2 ^ 2 < 1 ∧
       (∀ C, T'.Tests fcomPartyPort crsCommitRealNetPort (compSim (crsCommitSim F d) D) C scaleEnv ∧

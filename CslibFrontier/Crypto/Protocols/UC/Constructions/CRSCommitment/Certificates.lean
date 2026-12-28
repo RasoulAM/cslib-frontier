@@ -9,8 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.CRSCommitment.SimStep
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
-import CslibFrontier.Foundations.Data.BitString.ShortWords
 
 /-!
 # Strict-PPT certificates for the simulator of the dual-mode DDH commitment
@@ -38,9 +36,6 @@ polynomial time from the unary security parameter; `crsCommitSim_isReplyBounded`
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.UC.CRSCommitmentInternal.length_encNat_order_le_elemLenBound`,
-  `Cslib.Crypto.Protocols.UC.CRSCommitmentInternal.polynomiallyBounded_elemLenBound`: shared
-  element-length and group-order encoding bounds used here and in `CRSCommitment.ExecCut`.
 * `Cslib.Crypto.Protocols.UC.crsCommitSim_isReplyBounded`: replies of `crsCommitSim F d` are
   polynomially bounded from every state whenever `fun κ => F.elemLenBound (d κ)` is polynomially
   bounded.
@@ -106,33 +101,6 @@ private theorem crsCommitSimWith_handle_post (F : PrimeOrderGroupFamily) (desc :
 
 /-! ### The reply-length and state bounds -/
 
-namespace CRSCommitmentInternal
-
-/-- Because `F.encode desc` injects `F.Carrier desc` (of cardinality `F.order desc`) into binary
-words of length at most `F.elemLenBound desc`, `F.order desc < 2 ^ (F.elemLenBound desc + 1)`, so
-the binary encoding of `F.order desc` has at most `F.elemLenBound desc + 1` bits. Shared with
-`CRSCommitment.ExecCut` so reply-bound and cap theorems need no separate order-length bound. -/
-theorem length_encNat_order_le_elemLenBound (F : PrimeOrderGroupFamily) (desc : F.Desc) :
-    (encNat (F.order desc)).length ≤ F.elemLenBound desc + 1 := by
-  let f (g : F.Carrier desc) : Cslib.BitString.shortWords (F.elemLenBound desc) :=
-    ⟨F.encode desc g, Cslib.BitString.mem_shortWords.mpr (F.length_encode_le_elemLenBound desc g)⟩
-  have hle := Nat.card_le_card_of_injective f fun _ _ h =>
-    F.encode_injective desc (congrArg Subtype.val h)
-  rw [F.card_carrier, Nat.card_eq_fintype_card, Fintype.card_coe] at hle
-  exact length_encNat_le_of_lt_two_pow (hle.trans_lt (Cslib.BitString.card_shortWords_lt _))
-
-/-- If `d` is computable in polynomial time from the unary security parameter, then
-`fun κ => F.elemLenBound (d κ)` is `Cslib.PolynomiallyBounded`. Shared with
-`CRSCommitment.ExecCut`. -/
-theorem polynomiallyBounded_elemLenBound (F : PrimeOrderGroupFamily) {d : ℕ → F.Desc}
-    (hd : ComputableInPolyTime d encUnary F.encDesc) :
-    Cslib.PolynomiallyBounded fun κ => F.elemLenBound (d κ) := by
-  obtain ⟨c, e, hle⟩ := (F.computableInPolyTime_elemLenBound hd).polyBounded_length.exists_le
-  exact Cslib.PolynomiallyBounded.of_forall_le c e fun κ => by
-    simpa only [encUnary_apply, List.length_replicate] using hle κ
-
-end CRSCommitmentInternal
-
 /-- Every encoded reply that `crsCommitSim F d` exports on `crsCommitRealNetPort`, in any
 activation from any state, has length polynomial in the security parameter whenever
 `fun κ => F.elemLenBound (d κ)` is polynomially bounded (no computability of `d` is needed): at most
@@ -152,7 +120,7 @@ theorem crsCommitSim_isReplyBounded (F : PrimeOrderGroupFamily) {d : ℕ → F.D
   have h1 := length_crsCommitRealNetPort_reply_le
     (crsCommitSimWith_handle_post F (d p.secParam) p.corrupted _ _ q s x
       (ProbOracleComp.support_lowerWith_subset _ _ _ hx)).1
-  have h2 := CRSCommitmentInternal.length_encNat_order_le_elemLenBound F (d p.secParam)
+  have h2 := length_encNat_order_le_elemLenBound_succ F (d p.secParam)
   dsimp only
   exact h1.trans (by omega)
 
@@ -223,7 +191,7 @@ theorem isPPT_compSim_crsCommitSim (F : PrimeOrderGroupFamily) {d : ℕ → F.De
     (hA : A.IsPPT crsCommitRealNetPort ctl) :
     (compSim (crsCommitSim F d) A).IsPPT fcomIdealNetPort ctl :=
   hA.elim fun certA => certA.isPPT_comp_of_replyBounded_boundedState (crsCommitSimCertificate F hd)
-    (crsCommitSim_isReplyBounded F (CRSCommitmentInternal.polynomiallyBounded_elemLenBound F hd))
+    (crsCommitSim_isReplyBounded F (polynomiallyBounded_elemLenBound F hd))
     (stateBound F d) (polyBounded_stateBound F hd)
     fun p q s y hy => (length_encCRSSimState_handle_le F d p q s y hy).trans (le_max_left _ _)
 
