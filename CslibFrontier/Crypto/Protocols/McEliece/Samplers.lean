@@ -62,9 +62,11 @@ weight-`t` error words of length `n`.
   `Cslib.Crypto.Protocols.McEliece.closeTo_samplePermList_uniform`,
   `Cslib.Crypto.Protocols.McEliece.isPPTOn_samplePermList`: support, `(2⁻¹) ^ fuel` failure and
   TV-distance bounds, `(n!)⁻¹` pointwise cap, and `IsPPTOn` certificate for `samplePermList`.
-* `Cslib.Crypto.Protocols.McEliece.mem_support_sampleSubsetProgram_bits`,
-  `Cslib.Crypto.Protocols.McEliece.closeTo_sampleSubsetProgram_uniform`: support and
-  `(n.choose t) / 2 ^ width` TV-distance bound for `Cslib.Probability.sampleSubsetProgram`.
+* `Cslib.Crypto.Protocols.McEliece.hammingNorm_bitsToZMod_eq_count`,
+  `Cslib.Crypto.Protocols.McEliece.mem_support_sampleSubsetProgram_bits`,
+  `Cslib.Crypto.Protocols.McEliece.closeTo_sampleSubsetProgram_uniform`: Hamming-weight bitstring
+  bridge, support, and `(n.choose t) / 2 ^ width` TV-distance bound for
+  `Cslib.Probability.sampleSubsetProgram`.
 -/
 
 public section
@@ -454,15 +456,20 @@ private theorem vecOfSupport_supportOfList (n : ℕ) (w : List Bool) :
   cases w.getD i.val false <;>
     simp [Cslib.BitString.bitEquiv_symm_false, Cslib.BitString.bitEquiv_symm_true]
 
+/-- The Hamming weight of `Cslib.BitString.bitsToZMod n w` equals `w.count true` for any
+bitstring `w` of length `n`. -/
+theorem hammingNorm_bitsToZMod_eq_count {n : ℕ} {w : List Bool} (hw : w.length = n) :
+    hammingNorm (Cslib.BitString.bitsToZMod n w) = w.count true := by
+  rw [← vecOfSupport_supportOfList, hammingNorm_vecOfSupport,
+    Cslib.BitString.card_supportOfList_of_length hw]
+
 /-- Every output of `sampleSubsetProgram n t width` (for `t ≤ n`) has length `n`, bit weight
 `t`, and decodes to a vector of Hamming weight `t`. -/
 theorem mem_support_sampleSubsetProgram_bits {n t width : ℕ} (ht : t ≤ n) {w : List Bool}
     (hw : w ∈ (ProbComp.eval (sampleSubsetProgram n t width)).support) :
     w.length = n ∧ w.count true = t ∧ hammingNorm (Cslib.BitString.bitsToZMod n w) = t := by
   obtain ⟨hlen, hcnt⟩ := mem_support_sampleSubsetProgram ht hw
-  exact ⟨hlen, hcnt, by
-    rw [← vecOfSupport_supportOfList, hammingNorm_vecOfSupport,
-      Cslib.BitString.card_supportOfList_of_length hlen, hcnt]⟩
+  exact ⟨hlen, hcnt, (hammingNorm_bitsToZMod_eq_count hlen).trans hcnt⟩
 
 /-- Exact uniform distribution on weight-`t` vectors in `Fin n → ZMod 2`. -/
 noncomputable def uniformWeightVecPMF (n t : ℕ) (ht : t ≤ n) : PMF (Fin n → ZMod 2) :=

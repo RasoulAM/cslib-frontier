@@ -13,9 +13,9 @@ public import CslibFrontier.Crypto.Computational.Encryption.OneWay
 public import CslibFrontier.Crypto.Encoding
 public import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Matrix.Binary
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.OptionBind
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.BindFailure
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.Negligible
@@ -383,37 +383,47 @@ fresh `S ← GL_k(𝔽₂)` (`4κ` trials) and permutation `P ← Sₙ` (`κ` ba
   else
     none
 
-/-- Word-level McEliece encryption: sample fixed-weight error `e` of Hamming weight `t` via
-`sampleSubsetProgram n t (n + κ)` and return `m ᵥ* G' + e`. -/
+/-- Word-level McEliece encryption: validate exact public-key length `k * n` and message length
+`k`, sample fixed-weight error `e` of Hamming weight `t` via `sampleSubsetProgram n t (n + κ)`,
+and return `some (m ᵥ* G' + e)`, failing closed to `none` on malformed key or message lengths. -/
 @[expose] noncomputable def mcElieceWordEncrypt (params : WordCodeParams) (κ : ℕ)
-    (pk m : List Bool) : ProbComp (List Bool) := do
+    (pk m : List Bool) : ProbComp (Option (List Bool)) :=
   let k := params.dim κ
   let n := params.blockLen κ
   let t := params.weight κ
-  let e ← sampleSubsetProgram n t (n + κ)
-  return vecXorBits (vecMatBits k n pk m) e
+  if pk.length == k * n && m.length == k then do
+    let e ← sampleSubsetProgram n t (n + κ)
+    return some (vecXorBits (vecMatBits k n pk m) e)
+  else
+    pure none
 
-/-- Word-level McEliece decryption: unpack `(S⁻¹, P_mat)` from `sk`, unpermute `c ∘ P = P_mat *ᵥ c`,
-decode `G`, normalize to length `k`, and multiply by `S⁻¹`. -/
+/-- Word-level McEliece decryption: validate exact secret-key length `k * k + n * n` and
+ciphertext length `n`, unpack `(S⁻¹, P_mat)` from `sk`, unpermute `c ∘ P = P_mat *ᵥ c`,
+decode `G`, normalize to length `k`, and multiply by `S⁻¹`, failing closed to `none` on
+malformed key or ciphertext lengths. -/
 @[expose] def mcElieceWordDecrypt (params : WordCodeParams) (κ : ℕ) (sk c : List Bool) :
     Option (List Bool) :=
   let k := params.dim κ
   let n := params.blockLen κ
-  let SinvBits := listRow (k * k) 0 sk
-  let PmatBits := (List.range (n * n)).map fun i => sk.getD (k * k + i) false
-  (params.decodeWord κ (wordHash n PmatBits c)).map fun u =>
-    vecMatBits k k SinvBits (listRow k 0 u)
+  if sk.length == k * k + n * n && c.length == n then
+    let SinvBits := listRow (k * k) 0 sk
+    let PmatBits := (List.range (n * n)).map fun i => sk.getD (k * k + i) false
+    (params.decodeWord κ (wordHash n PmatBits c)).map fun u =>
+      vecMatBits k k SinvBits (listRow k 0 u)
+  else
+    none
 
-/-- Word-level McEliece PKE scheme at security parameter `κ` with optional keys `(none, none)` on
-key-generation retry exhaustion (`encrypt none _ = pure []`, `decrypt none _ = none`). -/
+/-- Word-level McEliece PKE scheme at security parameter `κ` with optional keys and ciphertexts
+(`(none, none)` on key-generation retry exhaustion, `encrypt none _ = pure none`,
+`decrypt none _ = none`, and `decrypt _ none = none`). -/
 @[expose] noncomputable def mcElieceWordPKE (params : WordCodeParams) (κ : ℕ) :
-    PKE (Option (List Bool)) (Option (List Bool)) (List Bool) (List Bool) where
+    PKE (Option (List Bool)) (Option (List Bool)) (List Bool) (Option (List Bool)) where
   keyGen := (·.elim (none, none) fun keys => (some keys.1, some keys.2)) <$>
     mcElieceWordKeyGen params κ
   encrypt pk? m := match pk? with
     | some pk => mcElieceWordEncrypt params κ pk m
-    | none => pure []
-  decrypt sk? c := sk?.bind fun sk => mcElieceWordDecrypt params κ sk c
+    | none => pure none
+  decrypt sk? c? := sk?.bind fun sk => c?.bind fun c => mcElieceWordDecrypt params κ sk c
 
 /-- Word-level Niederreiter key generation: mask the deterministic code `(params.code κ).H` with
 fresh `M ← GL_r(𝔽₂)` (`4κ` trials) and permutation `P ← Sₙ` (`κ` batches), outputting
@@ -435,32 +445,48 @@ or `none` if either sampler exhausts its retries (never falling back to unmasked
   else
     none
 
-/-- Word-level Niederreiter encryption: syndrome `H' *ᵥ e`. -/
+/-- Word-level Niederreiter encryption: validate exact public-key length `r * n`, error-word
+length `n`, and exact Hamming weight `t = params.weight κ`, returning `some (H' *ᵥ e)` or
+failing closed to `none` on malformed key, length, or weight. -/
 @[expose] def niederreiterWordEncrypt (params : WordCodeParams) (κ : ℕ) (pk e : List Bool) :
-    ProbComp (List Bool) :=
-  pure (wordHash (params.codim κ) pk e)
+    ProbComp (Option (List Bool)) :=
+  let r := params.codim κ
+  let n := params.blockLen κ
+  let t := params.weight κ
+  pure (if pk.length == r * n && e.length == n && e.count true == t then
+    some (wordHash r pk e)
+  else
+    none)
 
-/-- Word-level Niederreiter decryption: unpack `(M⁻¹, P_mat)` from `sk`, syndrome-decode `M⁻¹ *ᵥ s`,
-normalize to length `n`, and unpermute via `e = u ᵥ* P_mat = u ∘ P.symm`. -/
+/-- Word-level Niederreiter decryption: validate exact secret-key length `r * r + n * n` and
+syndrome length `r`, unpack `(M⁻¹, P_mat)` from `sk`, syndrome-decode `M⁻¹ *ᵥ s`, normalize to
+length `n`, unpermute via `e = u ᵥ* P_mat = u ∘ P.symm`, and verify exact Hamming weight
+`t = params.weight κ`, failing closed to `none` on malformed key, syndrome, or decoded weight. -/
 @[expose] def niederreiterWordDecrypt (params : WordCodeParams) (κ : ℕ) (sk s : List Bool) :
     Option (List Bool) :=
   let r := params.codim κ
   let n := params.blockLen κ
-  let MinvBits := listRow (r * r) 0 sk
-  let PmatBits := (List.range (n * n)).map fun i => sk.getD (r * r + i) false
-  (params.synDecodeWord κ (wordHash r MinvBits s)).map fun u =>
-    vecMatBits n n PmatBits (listRow n 0 u)
+  let t := params.weight κ
+  if sk.length == r * r + n * n && s.length == r then
+    let MinvBits := listRow (r * r) 0 sk
+    let PmatBits := (List.range (n * n)).map fun i => sk.getD (r * r + i) false
+    (params.synDecodeWord κ (wordHash r MinvBits s)).bind fun u =>
+      let e := vecMatBits n n PmatBits (listRow n 0 u)
+      if e.count true == t then some e else none
+  else
+    none
 
-/-- Word-level Niederreiter PKE scheme at security parameter `κ` with optional keys `(none, none)`
-on key-generation retry exhaustion (`encrypt none _ = pure []`, `decrypt none _ = none`). -/
+/-- Word-level Niederreiter PKE scheme at security parameter `κ` with optional keys and
+ciphertexts (`(none, none)` on key-generation retry exhaustion, `encrypt none _ = pure none`,
+`decrypt none _ = none`, and `decrypt _ none = none`). -/
 @[expose] noncomputable def niederreiterWordPKE (params : WordCodeParams) (κ : ℕ) :
-    PKE (Option (List Bool)) (Option (List Bool)) (List Bool) (List Bool) where
+    PKE (Option (List Bool)) (Option (List Bool)) (List Bool) (Option (List Bool)) where
   keyGen := (·.elim (none, none) fun keys => (some keys.1, some keys.2)) <$>
     niederreiterWordKeyGen params κ
   encrypt pk? e := match pk? with
     | some pk => niederreiterWordEncrypt params κ pk e
-    | none => pure []
-  decrypt sk? s := sk?.bind fun sk => niederreiterWordDecrypt params κ sk s
+    | none => pure none
+  decrypt sk? s? := sk?.bind fun sk => s?.bind fun s => niederreiterWordDecrypt params κ sk s
 
 /-- At `κ = 0`, `mcElieceWordKeyGen params 0` deterministically returns `none` rather than emitting
 an unmasked key pair `(G, I_k ++ I_n)`. -/
@@ -665,13 +691,14 @@ of length `dim κ`. -/
 theorem mcElieceWordPKE_correct (params : WordCodeParams) (κ : ℕ)
     {pk sk : List Bool}
     (hkey : (some pk, some sk) ∈ (ProbComp.eval (mcElieceWordPKE params κ).keyGen).support)
-    {m c : List Bool} (hm : m.length = params.dim κ)
+    {m : List Bool} {c : Option (List Bool)} (hm : m.length = params.dim κ)
     (hc : c ∈ (ProbComp.eval ((mcElieceWordPKE params κ).encrypt (some pk) m)).support) :
     (mcElieceWordPKE params κ).decrypt (some sk) c = some m := by
   have hkey' : some (pk, sk) ∈ (ProbComp.eval (mcElieceWordKeyGen params κ)).support :=
     mem_support_optKeyGen_of_pke (by simpa only [mcElieceWordPKE, ProbComp.eval_map] using hkey)
   rcases mem_support_mcElieceWordKeyGen hkey' with ⟨S, P, hpk, hsk⟩
-  dsimp only [mcElieceWordPKE, mcElieceWordEncrypt] at hc
+  simp only [mcElieceWordPKE, mcElieceWordEncrypt, hpk ▸ length_matToBits _, hm, beq_self_eq_true,
+    Bool.and_self, ↓reduceIte] at hc
   supp_cases hc with ⟨ebits, he, rfl⟩
   obtain ⟨hen, _, hew⟩ := mem_support_sampleSubsetProgram_bits (params.weight_le_blockLen κ) he
   let mv := Cslib.BitString.bitsToZMod (params.dim κ) m
@@ -680,7 +707,7 @@ theorem mcElieceWordPKE_correct (params : WordCodeParams) (κ : ℕ)
   have hc_len :
       (vecXorBits (vecMatBits (params.dim κ) (params.blockLen κ) pk m) ebits).length =
         params.blockLen κ := by
-    simp [length_vecXorBits, length_vecMatBits, hen]
+    simp only [length_vecXorBits, length_vecMatBits, hen, min_self]
   have hc_vec : Cslib.BitString.bitsToZMod (params.blockLen κ)
       (vecXorBits (vecMatBits (params.dim κ) (params.blockLen κ) pk m) ebits) =
       mcElieceEncrypt (mcEliecePubKey S.val (params.code κ).G P) mv ev := by
@@ -693,9 +720,8 @@ theorem mcElieceWordPKE_correct (params : WordCodeParams) (κ : ℕ)
       (m := params.dim κ) (Mbits := matToBits S.val) (by simpa [matFromBits_matToBits] using hSdet)
   have hPmat : (List.range (params.blockLen κ * params.blockLen κ)).map
       (fun i => sk.getD (params.dim κ * params.dim κ + i) false) =
-      permMatBits (params.blockLen κ) (permOfEquiv P) := by
-    rw [hsk]
-    exact sliceBits_append (length_rightInverseBits _ _ _) (length_permMatBits _ _)
+      permMatBits (params.blockLen κ) (permOfEquiv P) :=
+    hsk ▸ sliceBits_append (length_rightInverseBits _ _ _) (length_permMatBits _ _)
   have hc_perm : Cslib.BitString.bitsToZMod (params.blockLen κ) (wordHash (params.blockLen κ)
       (permMatBits (params.blockLen κ) (permOfEquiv P))
       (vecXorBits (vecMatBits (params.dim κ) (params.blockLen κ) pk m) ebits)) =
@@ -703,36 +729,43 @@ theorem mcElieceWordPKE_correct (params : WordCodeParams) (κ : ℕ)
     rw [bitsToZMod_wordHash_perm hc_len P, hc_vec]
     ext i
     simp [mcElieceEncrypt, mcEliecePubKey, ← Matrix.vecMul_vecMul, Matrix.vecMul_permMatrix]
-  have hwt : hammingNorm (ev ∘ P) ≤ (params.code κ).t := by
-    rw [hammingNorm_comp_perm, hew]; exact params.weight_le κ
   have hdec_map : (params.decodeWord κ (wordHash (params.blockLen κ)
       (permMatBits (params.blockLen κ) (permOfEquiv P))
       (vecXorBits (vecMatBits (params.dim κ) (params.blockLen κ) pk m) ebits))).map
       (Cslib.BitString.bitsToZMod (params.dim κ)) = some (Matrix.vecMul mv S.val) := by
     rw [← Cslib.BitString.zmodToBits_bitsToZMod (k := params.blockLen κ) (length_wordHash _ _ _),
       hc_perm, params.decodeWord_eq κ]
-    exact (params.code κ).hdec (Matrix.vecMul mv S.val) (ev ∘ P) hwt
+    exact (params.code κ).hdec (Matrix.vecMul mv S.val) (ev ∘ P)
+      (by rw [hammingNorm_comp_perm, hew]; exact params.weight_le κ)
   rcases Option.map_eq_some_iff.mp hdec_map with ⟨u, hu, hu_vec⟩
-  simp only [mcElieceWordPKE, Option.bind_some, mcElieceWordDecrypt, hPmat, hu, Option.map_some]
+  have hsk_len : sk.length =
+      params.dim κ * params.dim κ + params.blockLen κ * params.blockLen κ := by
+    rw [hsk, List.length_append, length_rightInverseBits, length_permMatBits]
+  simp only [mcElieceWordPKE, Option.bind_some, mcElieceWordDecrypt, hsk_len, hc_len,
+    beq_self_eq_true, Bool.and_self, ↓reduceIte, hPmat, hu, Option.map_some]
   congr 1
   apply bitsToZMod_injective (n := params.dim κ) (length_vecMatBits _ _ _ _) hm
   rw [bitsToZMod_vecMatBits (length_listRow (params.dim κ) 0 u), hSinv,
     ← Cslib.BitString.zmodToBits_bitsToZMod_eq_listRow, Cslib.BitString.bitsToZMod_zmodToBits,
     hu_vec, Matrix.vecMul_vecMul, Matrix.mul_nonsing_inv S.val hSdet, Matrix.vecMul_one]
 
-/-- Word-level Niederreiter decryption correctness for every emitted key pair and weight-`≤ t`
-error bitstring of length `blockLen κ`. -/
+/-- Word-level Niederreiter decryption correctness for every emitted key pair and exact
+weight-`weight κ` error bitstring of length `blockLen κ`. -/
 theorem niederreiterWordPKE_correct (params : WordCodeParams) (κ : ℕ)
     {pk sk : List Bool}
     (hkey : (some pk, some sk) ∈ (ProbComp.eval (niederreiterWordPKE params κ).keyGen).support)
-    {ebits : List Bool} (helen : ebits.length = params.blockLen κ)
-    (hewt : hammingNorm (Cslib.BitString.bitsToZMod (params.blockLen κ) ebits) ≤
-      (params.code κ).t) :
-    (niederreiterWordPKE params κ).decrypt (some sk)
-        (wordHash (params.codim κ) pk ebits) = some ebits := by
+    {ebits : List Bool} {s : Option (List Bool)}
+    (helen : ebits.length = params.blockLen κ)
+    (hewt : ebits.count true = params.weight κ)
+    (hs : s ∈ (ProbComp.eval ((niederreiterWordPKE params κ).encrypt (some pk) ebits)).support) :
+    (niederreiterWordPKE params κ).decrypt (some sk) s = some ebits := by
   have hkey' : some (pk, sk) ∈ (ProbComp.eval (niederreiterWordKeyGen params κ)).support :=
     mem_support_optKeyGen_of_pke (by simpa only [niederreiterWordPKE, ProbComp.eval_map] using hkey)
   rcases mem_support_niederreiterWordKeyGen hkey' with ⟨M, P, hpk, hsk⟩
+  simp only [niederreiterWordPKE, niederreiterWordEncrypt, hpk ▸ length_matToBits _, helen, hewt,
+    beq_self_eq_true, Bool.and_self, ↓reduceIte, ProbComp.eval_pure, PMF.support_pure,
+    Set.mem_singleton_iff] at hs
+  subst hs
   let ev := Cslib.BitString.bitsToZMod (params.blockLen κ) ebits
   have hMdet : IsUnit M.val.det := (Matrix.isUnit_iff_isUnit_det M.val).mp M.isUnit
   have hMinv : matFromBits (params.codim κ) (params.codim κ)
@@ -743,9 +776,8 @@ theorem niederreiterWordPKE_correct (params : WordCodeParams) (κ : ℕ)
       (by simpa [matFromBits_matToBits] using hMdet)
   have hPmat : (List.range (params.blockLen κ * params.blockLen κ)).map
       (fun i => sk.getD (params.codim κ * params.codim κ + i) false) =
-      permMatBits (params.blockLen κ) (permOfEquiv P) := by
-    rw [hsk]
-    exact sliceBits_append (length_rightInverseBits _ _ _) (length_permMatBits _ _)
+      permMatBits (params.blockLen κ) (permOfEquiv P) :=
+    hsk ▸ sliceBits_append (length_rightInverseBits _ _ _) (length_permMatBits _ _)
   have hsyn_eq : Cslib.BitString.bitsToZMod (params.codim κ) (wordHash (params.codim κ)
       (listRow (params.codim κ * params.codim κ) 0 sk)
       (wordHash (params.codim κ) pk ebits)) =
@@ -756,7 +788,8 @@ theorem niederreiterWordPKE_correct (params : WordCodeParams) (κ : ℕ)
       Matrix.nonsing_inv_mul _ hMdet, Matrix.one_mul, ← Matrix.mulVec_mulVec,
       Matrix.permMatrix_mulVec, ← Cslib.Code.syndrome_eq]
   have hwt : hammingNorm (ev ∘ P) ≤ (params.code κ).t := by
-    rwa [hammingNorm_comp_perm]
+    rw [hammingNorm_comp_perm, hammingNorm_bitsToZMod_eq_count helen, hewt]
+    exact params.weight_le κ
   have hdec : (params.synDecodeWord κ (wordHash (params.codim κ)
       (listRow (params.codim κ * params.codim κ) 0 sk)
       (wordHash (params.codim κ) pk ebits))).map
@@ -765,14 +798,19 @@ theorem niederreiterWordPKE_correct (params : WordCodeParams) (κ : ℕ)
       hsyn_eq, params.synDecodeWord_eq κ]
     exact (params.code κ).hsyn (ev ∘ P) hwt
   rcases Option.map_eq_some_iff.mp hdec with ⟨u, hu, hu_vec⟩
-  simp only [niederreiterWordPKE, Option.bind_some, niederreiterWordDecrypt, hu, Option.map_some,
-    hPmat]
-  congr 1
-  apply bitsToZMod_injective (n := params.blockLen κ) (length_vecMatBits _ _ _ _) helen
-  rw [bitsToZMod_vecMatBits (length_listRow (params.blockLen κ) 0 u), matFromBits_permMatBits,
-    ← Cslib.BitString.zmodToBits_bitsToZMod_eq_listRow, Cslib.BitString.bitsToZMod_zmodToBits,
-    hu_vec, Matrix.vecMul_permMatrix]
-  ext i; simp [ev]
+  have hrec : vecMatBits (params.blockLen κ) (params.blockLen κ)
+      (permMatBits (params.blockLen κ) (permOfEquiv P)) (listRow (params.blockLen κ) 0 u) =
+      ebits := by
+    apply bitsToZMod_injective (n := params.blockLen κ) (length_vecMatBits _ _ _ _) helen
+    rw [bitsToZMod_vecMatBits (length_listRow (params.blockLen κ) 0 u), matFromBits_permMatBits,
+      ← Cslib.BitString.zmodToBits_bitsToZMod_eq_listRow, Cslib.BitString.bitsToZMod_zmodToBits,
+      hu_vec, Matrix.vecMul_permMatrix]
+    ext i; simp [ev]
+  have hsk_len : sk.length =
+      params.codim κ * params.codim κ + params.blockLen κ * params.blockLen κ := by
+    rw [hsk, List.length_append, length_rightInverseBits, length_permMatBits]
+  simp only [niederreiterWordPKE, Option.bind_some, niederreiterWordDecrypt, hsk_len,
+    length_wordHash, beq_self_eq_true, Bool.and_self, ↓reduceIte, hPmat, hu, hrec, hewt]
 
 /-! #### Strict-PPT and polytime certificates for word schemes -/
 
@@ -786,7 +824,7 @@ theorem isPPTOn_mcElieceWordKeyGen (params : WordCodeParams) :
 
 @[fun_prop]
 theorem isPPTOn_mcElieceWordEncrypt (params : WordCodeParams) :
-    IsPPTOn (encKeyedInput encBits) encBits
+    IsPPTOn (encKeyedInput encBits) (encSilentOption encBits)
       (fun ⟨κ, pk, m⟩ => mcElieceWordEncrypt params κ pk m) := by
   unfold mcElieceWordEncrypt
   have hs := isPPTOn_sampleSubsetProgram
@@ -794,9 +832,16 @@ theorem isPPTOn_mcElieceWordEncrypt (params : WordCodeParams) :
     (n := fun p : ℕ × List Bool × List Bool => params.weight p.1)
     (width := fun p : ℕ × List Bool × List Bool => params.blockLen p.1 + p.1)
     (input := encKeyedInput encBits) (by fun_prop) (by fun_prop) (by fun_prop)
-  exact (hs.map_with (f := fun p e =>
-    vecXorBits (vecMatBits (params.dim p.1) (params.blockLen p.1) p.2.1 p.2.2) e)
-    (by fun_prop)).congr fun ⟨_, _, _⟩ => by simp [bind_pure_comp]
+  have hvalid : IsPPTOn (encKeyedInput encBits) (encSilentOption encBits)
+      (fun p : ℕ × List Bool × List Bool => do
+        let e ← sampleSubsetProgram (params.blockLen p.1) (params.weight p.1)
+          (params.blockLen p.1 + p.1)
+        return some
+          (vecXorBits (vecMatBits (params.dim p.1) (params.blockLen p.1) p.2.1 p.2.2) e)) :=
+    (hs.map_with (f := fun p e =>
+      some (vecXorBits (vecMatBits (params.dim p.1) (params.blockLen p.1) p.2.1 p.2.2) e))
+      (by realize_ppt)).congr fun ⟨_, _, _⟩ => by simp only [bind_pure_comp]
+  exact IsPPTOn.cond (by realize_ppt) hvalid (by realize_ppt)
 
 private theorem computableInPolyTime_skInv {d : ℕ → ℕ}
     (hd : ComputableInPolyTime d encUnary encUnary) :
@@ -814,31 +859,16 @@ private theorem computableInPolyTime_skPerm {d b : ℕ → ℕ}
       (encKeyedInput encBits) encBits :=
   computableInPolyTime_bitsSlice (by fun_prop) (by fun_prop) (by fun_prop)
 
-private theorem computableInPolyTime_wordPostDecrypt {inRows outDim : ℕ → ℕ}
-    (hin : ComputableInPolyTime inRows encUnary encUnary)
-    (hout : ComputableInPolyTime outDim encUnary encUnary)
-    {dec : ℕ → List Bool → Option (List Bool)}
-    (hdec : ComputableInPolyTime (fun p : ℕ × List Bool => dec p.1 p.2)
-      (encProd encUnary encBits) (encSilentOption encBits))
-    {inMat postMat : ℕ × List Bool × List Bool → List Bool}
-    (hinMat : ComputableInPolyTime inMat (encKeyedInput encBits) encBits)
-    (hpost : ComputableInPolyTime postMat (encKeyedInput encBits) encBits) :
-    ComputableInPolyTime
-      (fun p : ℕ × List Bool × List Bool =>
-        (dec p.1 (wordHash (inRows p.1) (inMat p) p.2.2)).map fun u =>
-          vecMatBits (outDim p.1) (outDim p.1) (postMat p) (listRow (outDim p.1) 0 u))
-      (encKeyedInput encBits) (encSilentOption encBits) := by
-  realize_ppt
-
 @[fun_prop]
 theorem computableInPolyTime_mcElieceWordDecrypt (params : WordCodeParams) :
     ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
       mcElieceWordDecrypt params p.1 p.2.1 p.2.2)
       (encKeyedInput encBits) (encSilentOption encBits) := by
+  have hP := computableInPolyTime_skPerm params.dim_poly params.blockLen_poly
+  have hS := computableInPolyTime_skInv params.dim_poly
   unfold mcElieceWordDecrypt
-  exact computableInPolyTime_wordPostDecrypt params.blockLen_poly params.dim_poly
-    params.decodeWord_poly (computableInPolyTime_skPerm params.dim_poly params.blockLen_poly)
-    (computableInPolyTime_skInv params.dim_poly)
+  refine ComputableInPolyTime.ite (by realize_ppt) ?_ (by realize_ppt)
+  realize_ppt
 
 @[fun_prop]
 theorem isPPTOn_niederreiterWordKeyGen (params : WordCodeParams) :
@@ -851,20 +881,23 @@ theorem isPPTOn_niederreiterWordKeyGen (params : WordCodeParams) :
 
 @[fun_prop]
 theorem isPPTOn_niederreiterWordEncrypt (params : WordCodeParams) :
-    IsPPTOn (encKeyedInput encBits) encBits
+    IsPPTOn (encKeyedInput encBits) (encSilentOption encBits)
       (fun ⟨κ, pk, e⟩ => niederreiterWordEncrypt params κ pk e) := by
   unfold niederreiterWordEncrypt
-  ppt
+  realize_ppt
 
 @[fun_prop]
 theorem computableInPolyTime_niederreiterWordDecrypt (params : WordCodeParams) :
     ComputableInPolyTime (fun p : ℕ × List Bool × List Bool =>
       niederreiterWordDecrypt params p.1 p.2.1 p.2.2)
       (encKeyedInput encBits) (encSilentOption encBits) := by
+  have hM := computableInPolyTime_skInv params.codim_poly
+  have hP := computableInPolyTime_skPerm params.codim_poly params.blockLen_poly
   unfold niederreiterWordDecrypt
-  exact computableInPolyTime_wordPostDecrypt params.codim_poly params.blockLen_poly
-    params.synDecodeWord_poly (computableInPolyTime_skInv params.codim_poly)
-    (computableInPolyTime_skPerm params.codim_poly params.blockLen_poly)
+  refine ComputableInPolyTime.ite (by realize_ppt) ?_ (by realize_ppt)
+  refine ComputableInPolyTime.optionBindWithInput (by realize_ppt) ?_
+  have hP' := hP.comp (ComputableInPolyTime.fst (encKeyedInput encBits) encBits)
+  realize_ppt
 
 end WordSchemes
 
@@ -874,21 +907,21 @@ section WordReductions
 
 /-- Word-level McEliece OW-CPA experiment at security parameter `κ`: runs `PKE.owExperiment` on
 `mcElieceWordPKE params κ`, returning an out-of-length rejection word on key-generation exhaustion
-(`none`) so failed key generation never invokes `A` or produces a win. -/
+or encryption rejection (`none`) so failed key generation never invokes `A` or produces a win. -/
 @[expose] noncomputable def mcElieceWordOWExperiment (params : WordCodeParams) (κ : ℕ)
     (A : ℕ → List Bool → List Bool → ProbComp (List Bool)) : ProbComp Bool :=
   PKE.owExperiment (mcElieceWordPKE params κ) (Cslib.BitString.sampleList (params.dim κ))
-    (fun pk? ct => match pk? with
-      | some pk => A κ pk ct
-      | none => pure (List.replicate (params.dim κ + 1) false))
+    (fun pk? ct? => match pk?, ct? with
+      | some pk, some ct => A κ pk ct
+      | _, _ => pure (List.replicate (params.dim κ + 1) false))
 
 /-- Word-level McEliece OW-CPA advantage at security parameter `κ`. -/
 @[expose] noncomputable def mcElieceWordOWAdvantage (params : WordCodeParams) (κ : ℕ)
     (A : ℕ → List Bool → List Bool → ProbComp (List Bool)) : ℝ≥0 :=
   PKE.owAdvantage (mcElieceWordPKE params κ) (Cslib.BitString.sampleList (params.dim κ))
-    (fun pk? ct => match pk? with
-      | some pk => A κ pk ct
-      | none => pure (List.replicate (params.dim κ + 1) false))
+    (fun pk? ct? => match pk?, ct? with
+      | some pk, some ct => A κ pk ct
+      | _, _ => pure (List.replicate (params.dim κ + 1) false))
 
 /-- Word-level McEliece OW-CPA security ([BonehShoup2023] Section 12.6, Attack Game 12.6 and
 Definition 12.5, p. 495): every uniform strict-PPT adversary succeeds with negligible
@@ -907,23 +940,23 @@ of exact uniform. -/
 
 /-- Word-level Niederreiter OW-CPA experiment at security parameter `κ`: runs `PKE.owExperiment` on
 `niederreiterWordPKE params κ`, returning an out-of-length rejection word on key-generation
-exhaustion (`none`). -/
+exhaustion or encryption rejection (`none`). -/
 @[expose] noncomputable def niederreiterWordOWExperiment (params : WordCodeParams) (κ : ℕ)
     (A : ℕ → List Bool → List Bool → ProbComp (List Bool)) : ProbComp Bool :=
   PKE.owExperiment (niederreiterWordPKE params κ)
     (sampleSubsetProgram (params.blockLen κ) (params.weight κ) (params.blockLen κ + κ))
-    (fun pk? ct => match pk? with
-      | some pk => A κ pk ct
-      | none => pure (List.replicate (params.blockLen κ + 1) false))
+    (fun pk? ct? => match pk?, ct? with
+      | some pk, some ct => A κ pk ct
+      | _, _ => pure (List.replicate (params.blockLen κ + 1) false))
 
 /-- Word-level Niederreiter OW-CPA advantage at security parameter `κ`. -/
 @[expose] noncomputable def niederreiterWordOWAdvantage (params : WordCodeParams) (κ : ℕ)
     (A : ℕ → List Bool → List Bool → ProbComp (List Bool)) : ℝ≥0 :=
   PKE.owAdvantage (niederreiterWordPKE params κ)
     (sampleSubsetProgram (params.blockLen κ) (params.weight κ) (params.blockLen κ + κ))
-    (fun pk? ct => match pk? with
-      | some pk => A κ pk ct
-      | none => pure (List.replicate (params.blockLen κ + 1) false))
+    (fun pk? ct? => match pk?, ct? with
+      | some pk, some ct => A κ pk ct
+      | _, _ => pure (List.replicate (params.blockLen κ + 1) false))
 
 /-- Word-level Niederreiter OW-CPA security ([BonehShoup2023] Section 12.6, Attack Game 12.6 and
 Definition 12.5, p. 495): every uniform strict-PPT adversary succeeds with negligible
@@ -938,7 +971,8 @@ samplers with fail-closed `none` exhaustion aborting to `false` without calling 
     Negligible (fun κ => niederreiterWordOWAdvantage params κ A)
 
 /-- Certified word-level McEliece-to-Niederreiter OW-CPA reduction (returns an out-of-length
-rejection word `List.replicate (k + 1) false` on sampler exhaustion or invalid adversary output). -/
+rejection word `List.replicate (k + 1) false` on sampler exhaustion, malformed input lengths, or
+invalid adversary output). -/
 @[expose] noncomputable def mcElieceToNiederreiterWord (params : WordCodeParams)
     (A_N : ℕ → List Bool → List Bool → ProbComp (List Bool)) :
     ℕ → List Bool → List Bool → ProbComp (List Bool) :=
@@ -947,17 +981,17 @@ rejection word `List.replicate (k + 1) false` on sampler exhaustion or invalid a
     let r := params.codim κ
     let n := params.blockLen κ
     let M'opt ← sampleGLBits r (4 * κ)
-    if M'opt.isSome then
+    if M'opt.isSome && G'bits.length == k * n && ybits.length == n then
       let M'bits := M'opt.getD []
       let H₀bits := dualMatrixBits k n G'bits
       let H''bits := Cslib.Matrix.mulBinary r (n - k) n 1 M'bits H₀bits
       let sbits := wordHash r H''bits ybits
       let e'bits ← A_N κ H''bits sbits
       let R₀bits := rightInverseBits k n G'bits
-      let s'bits := wordHash r H''bits e'bits
       return if e'bits.length == n then
-        (if s'bits == sbits then vecMatBits n k R₀bits (vecXorBits ybits e'bits)
-         else List.replicate (k + 1) false)
+        let s'bits := wordHash r H''bits e'bits
+        if s'bits == sbits then vecMatBits n k R₀bits (vecXorBits ybits e'bits)
+        else List.replicate (k + 1) false
       else List.replicate (k + 1) false
     else
       return List.replicate (k + 1) false
@@ -975,7 +1009,8 @@ theorem isPPTOn_mcElieceToNiederreiterWord (params : WordCodeParams)
   realize_ppt
 
 /-- Certified word-level Niederreiter-to-McEliece OW-CPA reduction (returns an out-of-length
-rejection word `List.replicate (n + 1) false` on sampler exhaustion or wrong-length output). -/
+rejection word `List.replicate (n + 1) false` on sampler exhaustion, malformed input lengths, or
+wrong-length adversary output). -/
 @[expose] noncomputable def niederreiterToMcElieceWord (params : WordCodeParams)
     (A_M : ℕ → List Bool → List Bool → ProbComp (List Bool)) :
     ℕ → List Bool → List Bool → ProbComp (List Bool) :=
@@ -984,7 +1019,7 @@ rejection word `List.replicate (n + 1) false` on sampler exhaustion or wrong-len
     let r := params.codim κ
     let n := params.blockLen κ
     let S'opt ← sampleGLBits k (4 * κ)
-    if S'opt.isSome then
+    if S'opt.isSome && H'bits.length == r * n && sbits.length == r then
       let S'bits := S'opt.getD []
       let u ← Cslib.BitString.sampleList k
       let G₀bits := dualMatrixBits r n H'bits
@@ -1041,7 +1076,9 @@ theorem isPPTOn_niederreiterToMcElieceWord (params : WordCodeParams)
       (by dsimp only [ret]; realize_ppt : ComputableInPolyTime (fun r => ret r.1 r.2)
         (encProd enc2 encBits) encBits).isPPTOn
   have hbranch : IsPPTOn enc1 encBits
-      (fun p => if p.2.isSome then (Cslib.BitString.sampleList (params.dim p.1.1)).bind fun u =>
+      (fun p => if p.2.isSome && p.1.2.1.length == params.codim p.1.1 * params.blockLen p.1.1 &&
+          p.1.2.2.length == params.codim p.1.1 then
+        (Cslib.BitString.sampleList (params.dim p.1.1)).bind fun u =>
           (A_M p.1.1 (G'' p) (y (p, u))).bind fun m'bits => pure (ret (p, u) m'bits)
         else pure (List.replicate (params.blockLen p.1.1 + 1) false)) :=
     IsPPTOn.cond (by realize_ppt) (IsPPTOn.bind_with hu hpost) (by realize_ppt)
@@ -1208,7 +1245,8 @@ private theorem closeTo_mcElieceWordOW_ideal (params : WordCodeParams) (κ : ℕ
       Cslib.BitString.zmodToBits fun m _ => Cslib.BitString.length_zmodToBits m
     cases Sopt <;> cases Popt <;>
       first | simpa [pmf_norm] using hfail | (simp only [Option.isSome_some, Bool.and_self,
-        ↓reduceIte, Option.getD_some, Option.elim_some, pmf_norm]; rfl)
+        ↓reduceIte, Option.getD_some, Option.elim_some, length_mulBinary_one,
+        Cslib.BitString.length_zmodToBits, beq_self_eq_true, pmf_norm]; rfl)
   · simp only [idealMcElieceWordOWPMF, PMF.bind_map]
     refine congrArg _ (funext fun S => congrArg _ (funext fun P =>
       congrArg _ (funext fun m => congrArg _ (funext fun e => ?_))))
@@ -1232,9 +1270,19 @@ private theorem closeTo_niederreiterWordOW_ideal (params : WordCodeParams) (κ :
     have hfail := bind_decide_replicate_succ_eq_false
       (ProbComp.eval (sampleSubsetProgram n t (n + κ))) n id
       fun e he => (mem_support_sampleSubsetProgram_bits (params.weight_le_blockLen κ) he).1
-    cases Mopt <;> cases Popt <;>
-      first | simpa [pmf_norm] using hfail | (simp only [Option.isSome_some, Bool.and_self,
-        ↓reduceIte, Option.getD_some, Option.elim_some, pmf_norm]; rfl)
+    cases Mopt with
+    | none => simpa [pmf_norm] using hfail
+    | some M =>
+      cases Popt with
+      | none => simpa [pmf_norm] using hfail
+      | some P =>
+        simp only [Option.isSome_some, Bool.and_self, ↓reduceIte, Option.getD_some,
+          Option.elim_some, length_mulBinary_one, beq_self_eq_true, Bool.true_and, pmf_norm]
+        refine Probability.PMF.bind_congr_on_support _ _ _ fun ebits he => ?_
+        obtain ⟨helen, hewt, _⟩ :=
+          mem_support_sampleSubsetProgram_bits (params.weight_le_blockLen κ) he
+        simp only [helen, hewt, beq_self_eq_true, Bool.and_self, ↓reduceIte, pmf_norm]
+        rfl
   · simp only [idealNiederreiterWordOWPMF, PMF.bind_map]
     refine congrArg _ (funext fun M => congrArg _ (funext fun P =>
       congrArg _ (funext fun e => ?_)))
@@ -1325,10 +1373,10 @@ private noncomputable def idealMcElieceToNiederreiterMid (params : WordCodeParam
               let sbits := wordHash r H''bits ybits
               (ProbComp.eval (A_N κ H''bits sbits)).bind fun e'bits =>
                 let R₀bits := rightInverseBits k n G'bits
-                let s'bits := wordHash r H''bits e'bits
                 PMF.pure (if e'bits.length == n then
-                  (if s'bits == sbits then vecMatBits n k R₀bits (vecXorBits ybits e'bits)
-                   else List.replicate (k + 1) false) else List.replicate (k + 1) false)
+                  let s'bits := wordHash r H''bits e'bits
+                  if s'bits == sbits then vecMatBits n k R₀bits (vecXorBits ybits e'bits)
+                  else List.replicate (k + 1) false else List.replicate (k + 1) false)
             else PMF.pure (List.replicate (k + 1) false)).bind
               fun m' => PMF.pure (decide (m' = Cslib.BitString.zmodToBits m))
 
@@ -1351,10 +1399,10 @@ private theorem ideal_mcElieceToNiederreiterWord_inner_ge (params : WordCodePara
          let sbits := wordHash r H''bits ybits
          (ProbComp.eval (A_N κ H''bits sbits)).bind fun e'bits =>
            let R₀bits := rightInverseBits k n G'bits
-           let s'bits := wordHash r H''bits e'bits
            (PMF.pure (if e'bits.length == n then
-             (if s'bits == sbits then vecMatBits n k R₀bits (vecXorBits ybits e'bits)
-              else List.replicate (k + 1) false) else List.replicate (k + 1) false)).bind
+             let s'bits := wordHash r H''bits e'bits
+             if s'bits == sbits then vecMatBits n k R₀bits (vecXorBits ybits e'bits)
+             else List.replicate (k + 1) false else List.replicate (k + 1) false)).bind
              fun m' => PMF.pure (decide (m' = Cslib.BitString.zmodToBits m))).toOuterMeasure
              {true} := by
   classical
@@ -1462,9 +1510,11 @@ theorem owAdvantage_niederreiter_le_mcElieceWord (params : WordCodeParams) (κ :
         refine CloseTo.bind (δ := 0) (closeTo_sampleGLBits_inv_two_pow (params.codim κ) κ).symm
           fun M'opt _ => ?_
         cases M'opt <;>
-          simpa only [Option.isSome_none, Option.isSome_some, Bool.false_eq_true, ↓reduceIte,
-            Option.getD_some, ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind] using
-            CloseTo.refl _).mono (by simp only [add_zero, zero_add, le_rfl])
+          simpa only [Option.isSome_none, Option.isSome_some, length_matToBits,
+            Cslib.BitString.length_zmodToBits, beq_self_eq_true, Bool.false_and, Bool.and_true,
+            Bool.false_eq_true, ↓reduceIte, Option.getD_some, ProbComp.eval_bind,
+            ProbComp.eval_pure, PMF.bind_bind] using CloseTo.refl _).mono
+              (by simp only [add_zero, zero_add, le_rfl])
 
 private noncomputable def idealNiederreiterToMcElieceMid (params : WordCodeParams) (κ : ℕ)
     (A_M : ℕ → List Bool → List Bool → ProbComp (List Bool)) : PMF Bool :=
@@ -1616,9 +1666,11 @@ theorem owAdvantage_mcEliece_le_niederreiterWord (params : WordCodeParams) (κ :
         refine CloseTo.bind (δ := 0) (closeTo_sampleGLBits_inv_two_pow (params.dim κ) κ).symm
           fun S'opt _ => ?_
         cases S'opt <;>
-          simpa only [Option.isSome_none, Option.isSome_some, Bool.false_eq_true, ↓reduceIte,
-            Option.getD_some, ProbComp.eval_bind, ProbComp.eval_pure, eval_sampleList_bind,
-            PMF.bind_bind] using CloseTo.refl _).mono (by simp only [add_zero, zero_add, le_rfl])
+          simpa only [Option.isSome_none, Option.isSome_some, length_matToBits,
+            Cslib.BitString.length_zmodToBits, beq_self_eq_true, Bool.false_and, Bool.and_true,
+            Bool.false_eq_true, ↓reduceIte, Option.getD_some, ProbComp.eval_bind,
+            ProbComp.eval_pure, eval_sampleList_bind, PMF.bind_bind] using CloseTo.refl _).mono
+              (by simp only [add_zero, zero_add, le_rfl])
 
 /-- Constant all-zero guessing adversary wins in the ideal McEliece OW-CPA experiment with exact
 probability `(2⁻¹) ^ params.dim κ`; since `mcElieceWordOWExperiment` is within `3 * (2⁻¹) ^ κ`
@@ -1677,5 +1729,142 @@ theorem wordMcElieceOWCPA_iff_wordNiederreiterOWCPA (params : WordCodeParams) :
     wordMcElieceOWCPA_of_wordNiederreiterOWCPA params⟩
 
 end WordEquivalence
+
+section ValidationWitnesses
+
+-- `mcElieceWordEncrypt` rejects wrong-length `pk` (truncated or suffixed) even on valid-length `m`.
+private example (params : WordCodeParams) (κ : ℕ) (pk : List Bool)
+    (hpk : pk.length ≠ params.dim κ * params.blockLen κ) :
+    mcElieceWordEncrypt params κ pk (List.replicate (params.dim κ) false) = pure none := by
+  simp [mcElieceWordEncrypt, hpk]
+
+-- `mcElieceWordEncrypt` rejects wrong-length `m` (preventing stride confusion and suffix erasure)
+-- even on valid-length `pk`.
+private example (params : WordCodeParams) (κ : ℕ) (m : List Bool)
+    (hm : m.length ≠ params.dim κ) :
+    mcElieceWordEncrypt params κ
+        (List.replicate (params.dim κ * params.blockLen κ) false) m = pure none := by
+  simp [mcElieceWordEncrypt, hm]
+
+-- `mcElieceWordDecrypt` rejects wrong-length `sk` (preventing secret-key suffix malleability)
+-- even on valid-length `c`.
+private example (params : WordCodeParams) (κ : ℕ) (sk : List Bool)
+    (hsk : sk.length ≠ params.dim κ * params.dim κ + params.blockLen κ * params.blockLen κ) :
+    mcElieceWordDecrypt params κ sk (List.replicate (params.blockLen κ) false) = none := by
+  simp [mcElieceWordDecrypt, hsk]
+
+-- `mcElieceWordDecrypt` rejects wrong-length `c` (preventing unbounded stride-confusion collisions)
+-- even on valid-length `sk`.
+private example (params : WordCodeParams) (κ : ℕ) (c : List Bool)
+    (hc : c.length ≠ params.blockLen κ) :
+    mcElieceWordDecrypt params κ
+        (List.replicate (params.dim κ * params.dim κ + params.blockLen κ * params.blockLen κ) false)
+        c = none := by
+  simp [mcElieceWordDecrypt, hc]
+
+-- `niederreiterWordEncrypt` rejects wrong-length `pk` even on exact-length, exact-weight `e`.
+private example (params : WordCodeParams) (κ : ℕ) (pk : List Bool)
+    (hpk : pk.length ≠ params.codim κ * params.blockLen κ) :
+    niederreiterWordEncrypt params κ pk
+        (List.replicate (params.weight κ) true ++
+          List.replicate (params.blockLen κ - params.weight κ) false) = pure none := by
+  simp [niederreiterWordEncrypt, hpk]
+
+-- `niederreiterWordEncrypt` rejects wrong-length `e` even with valid `pk` and arbitrary weight.
+private example (params : WordCodeParams) (κ : ℕ) (e : List Bool)
+    (he : e.length ≠ params.blockLen κ) :
+    niederreiterWordEncrypt params κ
+        (List.replicate (params.codim κ * params.blockLen κ) false) e = pure none := by
+  simp [niederreiterWordEncrypt, he]
+
+-- `niederreiterWordEncrypt` rejects wrong-Hamming-weight `e` even with valid `pk` and exact length.
+private example (params : WordCodeParams) (κ : ℕ) (e : List Bool)
+    (he : e.count true ≠ params.weight κ) :
+    niederreiterWordEncrypt params κ
+        (List.replicate (params.codim κ * params.blockLen κ) false) e = pure none := by
+  simp [niederreiterWordEncrypt, he]
+
+-- `niederreiterWordDecrypt` rejects wrong-length `sk` (preventing secret-key suffix malleability)
+-- even on exact-length `s`.
+private example (params : WordCodeParams) (κ : ℕ) (sk : List Bool)
+    (hsk : sk.length ≠ params.codim κ * params.codim κ + params.blockLen κ * params.blockLen κ) :
+    niederreiterWordDecrypt params κ sk (List.replicate (params.codim κ) false) = none := by
+  simp [niederreiterWordDecrypt, hsk]
+
+-- `niederreiterWordDecrypt` rejects wrong-length `s` (preventing stride-confusion collisions)
+-- even on exact-length `sk`.
+private example (params : WordCodeParams) (κ : ℕ) (s : List Bool)
+    (hs : s.length ≠ params.codim κ) :
+    niederreiterWordDecrypt params κ
+        (List.replicate
+          (params.codim κ * params.codim κ + params.blockLen κ * params.blockLen κ) false)
+        s = none := by
+  simp [niederreiterWordDecrypt, hs]
+
+-- `niederreiterWordDecrypt` rejects the all-zero syndrome whenever `weight κ > 0` because the
+-- decoded all-zero error fails the exact Hamming weight check `e.count true == weight κ`.
+private example (params : WordCodeParams) (κ : ℕ) (sk : List Bool)
+    (ht : 0 < params.weight κ) :
+    niederreiterWordDecrypt params κ sk (List.replicate (params.codim κ) false) = none := by
+  unfold niederreiterWordDecrypt
+  dsimp only
+  split_ifs with hlen
+  · rw [wordHash_replicate_false]
+    have h0 : params.synDecodeWord κ (List.replicate (params.codim κ) false) =
+        params.synDecodeWord κ
+          (Cslib.BitString.zmodToBits (0 : Fin (params.codim κ) → ZMod 2)) := by
+      rw [← Cslib.BitString.bitsToZMod_replicate_false,
+        Cslib.BitString.zmodToBits_bitsToZMod (List.length_replicate ..)]
+    have hsyn0 : (params.code κ).synDecode 0 = some 0 := by
+      simpa using (params.code κ).hsyn 0 (by simp)
+    have hmap := params.synDecodeWord_eq κ 0
+    rw [hsyn0] at hmap
+    rw [h0]
+    cases hdec : params.synDecodeWord κ
+        (Cslib.BitString.zmodToBits (0 : Fin (params.codim κ) → ZMod 2)) with
+    | none => rfl
+    | some u =>
+      rw [hdec, Option.map_some, Option.some.injEq] at hmap
+      have hrow : listRow (params.blockLen κ) 0 u = List.replicate (params.blockLen κ) false := by
+        rw [← Cslib.BitString.zmodToBits_bitsToZMod_eq_listRow, hmap,
+          ← Cslib.BitString.bitsToZMod_replicate_false,
+          Cslib.BitString.zmodToBits_bitsToZMod (List.length_replicate ..)]
+      simp only [Option.bind_some, hrow, vecMatBits_replicate_false, List.count_replicate,
+        Bool.false_eq_true, ↓reduceIte, beq_iff_eq, Nat.ne_of_lt ht]
+  · rfl
+
+-- `mcElieceToNiederreiterWord` rejects wrong-length `G'bits` or `ybits` before invoking `wordHash`.
+private example (params : WordCodeParams) (κ : ℕ)
+    (A_N : ℕ → List Bool → List Bool → ProbComp (List Bool)) (G'bits ybits : List Bool)
+    (hbad : G'bits.length ≠ params.dim κ * params.blockLen κ ∨ ybits.length ≠ params.blockLen κ) :
+    ProbComp.eval (mcElieceToNiederreiterWord params A_N κ G'bits ybits) =
+      PMF.pure (List.replicate (params.dim κ + 1) false) := by
+  have hcond : ∀ b : Bool,
+      (b && (G'bits.length == params.dim κ * params.blockLen κ) &&
+        (ybits.length == params.blockLen κ)) = false := by
+    intro b
+    rcases hbad with hG | hy
+    · simp [hG]
+    · simp [hy]
+  simp only [mcElieceToNiederreiterWord, hcond, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+
+-- `niederreiterToMcElieceWord` rejects wrong-length `H'bits` or `sbits`.
+private example (params : WordCodeParams) (κ : ℕ)
+    (A_M : ℕ → List Bool → List Bool → ProbComp (List Bool)) (H'bits sbits : List Bool)
+    (hbad : H'bits.length ≠ params.codim κ * params.blockLen κ ∨ sbits.length ≠ params.codim κ) :
+    ProbComp.eval (niederreiterToMcElieceWord params A_M κ H'bits sbits) =
+      PMF.pure (List.replicate (params.blockLen κ + 1) false) := by
+  have hcond : ∀ b : Bool,
+      (b && (H'bits.length == params.codim κ * params.blockLen κ) &&
+        (sbits.length == params.codim κ)) = false := by
+    intro b
+    rcases hbad with hH | hs
+    · simp [hH]
+    · simp [hs]
+  simp only [niederreiterToMcElieceWord, hcond, Bool.false_eq_true, ↓reduceIte,
+    ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_const]
+
+end ValidationWitnesses
 
 end Cslib.Crypto.Protocols.McEliece

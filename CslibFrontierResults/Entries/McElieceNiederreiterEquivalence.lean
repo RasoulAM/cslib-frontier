@@ -42,17 +42,22 @@ register_result "mceliece-niederreiter-owcpa-equivalence" where
     of some-embedded exact uniform, returning none on retry exhaustion) and sampleSubsetProgram \
     (within 2⁻ᵏ total variation distance of exact uniform); the concrete advantage inequalities \
     carry an explicit 7 · 2⁻ᵏ additive overhead. (3) Objects proved secure vs. correct: \
-    mcElieceWordPKE and niederreiterWordPKE use Option (List Bool) keys, emitting (none, none) \
-    with probability 1 at κ = 0 and at most (3/4)^(4κ) + (2⁻¹)^κ overall \
+    mcElieceWordPKE and niederreiterWordPKE use Option (List Bool) keys and ciphertexts, emitting \
+    (none, none) with probability 1 at κ = 0 and at most (3/4)^(4κ) + (2⁻¹)^κ overall \
     (eval_mcElieceWordKeyGen_none_le, eval_niederreiterWordKeyGen_none_le), with \
-    encrypt none _ = pure [] and decrypt none _ = none; mcElieceWordPKE_correct and \
-    niederreiterWordPKE_correct prove completeness on emitted (some pk, some sk) pairs only; \
+    encrypt none _ = pure none, decrypt none _ = none, and decrypt _ none = none; \
+    mcElieceWordEncrypt, mcElieceWordDecrypt, niederreiterWordEncrypt, and \
+    niederreiterWordDecrypt validate exact key and vector lengths (and exact Niederreiter error \
+    Hamming weight t = params.weight κ), failing closed to none on malformed inputs; \
+    mcElieceWordPKE_correct and niederreiterWordPKE_correct prove completeness on emitted \
+    (some pk, some sk) pairs for exact-length (and exact-weight-t for Niederreiter) plaintexts; \
     isPPTOn_mcElieceWordKeyGen, isPPTOn_mcElieceWordEncrypt, \
     computableInPolyTime_mcElieceWordDecrypt, isPPTOn_niederreiterWordKeyGen, \
     isPPTOn_niederreiterWordEncrypt, and computableInPolyTime_niederreiterWordDecrypt certify \
     the underlying mcElieceWord* and niederreiterWord* operations rather than the Option-wrapped \
     PKE fields directly; and the OW-CPA games (WordMcElieceOWCPA, WordNiederreiterOWCPA) and \
-    both reductions abort to out-of-length rejection words on none without calling A. \
+    both reductions abort to out-of-length rejection words on none or malformed inputs without \
+    calling A. \
     (4) Quantifiers and parameters: universally \
     quantified over every WordCodeParams family (polytime dim, codim, blockLen, weight, \
     generator/parity-check matrices, and decoders); non-vacuity and falsification at constant \
