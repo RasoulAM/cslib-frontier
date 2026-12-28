@@ -44,20 +44,22 @@ namespace Cslib.Complexity
 
 open Turing.MultiTapeTM
 
-/-- For completeness `4 / 7` and soundness `4 / 7 * (1 - 1 / (6 * 2 ^ 77))`, SH excludes
-deterministic GapLin solvers and randomized SH excludes bounded-error solvers at every positive
-exponent power below one in the number of equations, with polynomial encoding overhead. -/
-theorem gapLin_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
-    (SH → ¬SolvesWithErrorInPowerExpTime (GapLin (4 / 7) (4 / 7 * (1 - 1 / (6 * 2 ^ 77))))
+/-- For completeness `4 / 7` and any soundness above `(4 / 7) * (1 - 1 / (3 * 2 ^ 77))`
+and at most `4 / 7`, SH excludes deterministic GapLin solvers and randomized SH excludes
+bounded-error solvers at every positive exponent power below one in the equation count. The
+time bound allows polynomial encoding overhead. -/
+theorem gapLin_power_lower_bounds {s p : ℝ}
+    (hs : 4 / 7 * (1 - 1 / (3 * 2 ^ 77)) < s) (hsL : s ≤ 4 / 7)
+    (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬SolvesWithErrorInPowerExpTime (GapLin (4 / 7) s)
       XORSAT.encoding ErrorModel.deterministic List.length p) ∧
-    (rSH → ¬SolvesWithErrorInPowerExpTime (GapLin (4 / 7) (4 / 7 * (1 - 1 / (6 * 2 ^ 77))))
+    (rSH → ¬SolvesWithErrorInPowerExpTime (GapLin (4 / 7) s)
       XORSAT.encoding ErrorModel.bounded List.length p) := by
-  let s : ℝ := 1 - 1 / (3 * 2 ^ 77)
+  let s₀ : ℝ := 1 - 1 / (3 * 2 ^ 77)
   obtain ⟨f, hf, hfy, hfn, hlen⟩ :=
-    exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT (s := s)
-      (by norm_num [s]) (by norm_num [s])
-  obtain ⟨hgy, hgn⟩ := GapLin.mapsTo_reduce (s₀ := s)
-    (s := 4 / 7 * (1 - 1 / (6 * 2 ^ 77))) (by norm_num [s]) (by norm_num)
+    exists_linear_clause_reduction_GapThreeSAT_GapExactThreeSAT (s := s₀)
+      (by norm_num [s₀]) (by norm_num [s₀])
+  obtain ⟨hgy, hgn⟩ := GapLin.mapsTo_reduce (s₀ := s₀) hs hsL
   refine gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 14)
     (GapLin.computableInPolyTime_reduce.comp hf) (hgy.comp hfy) (hgn.comp hfn) ?_ hp hp'
   intro φ
@@ -118,18 +120,22 @@ private theorem ApproximatesMaxLinInPowerExpTime.solves_gap {L s ρ p : ℝ} {E 
       (((div_lt_iff₀ hlen).1 hno).le.trans (mul_le_mul_of_nonneg_right hlow.le hlen.le)))
       ((hscore F w).1 ht)
 
-/-- For a retained fraction above the ratio of the GapLin soundness and completeness thresholds,
-SH excludes zero-error assignment search and randomized SH excludes search with error at most
-one third, at each fixed positive exponent power below one in the equation count. -/
+/-- For a retained fraction above `1 - 1 / (3 * 2 ^ 77)`, SH excludes zero-error assignment
+search and randomized SH excludes search with error at most one third, at each fixed positive
+exponent power below one in the equation count. -/
 theorem maxLin_approximation_power_lower_bounds {ρ p : ℝ}
-    (hρ : 1 - 1 / (6 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (hρ : 1 - 1 / (3 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
     (SH → ¬ApproximatesMaxLinInPowerExpTime ρ 0 p) ∧
     (rSH → ¬ApproximatesMaxLinInPowerExpTime ρ (1 / 3) p) := by
-  have hgap : 4 / 7 * (1 - 1 / (6 * 2 ^ 77)) < ρ * (4 / 7) := by
+  let s₀ : ℝ := (4 / 7) * (1 - 1 / (3 * 2 ^ 77))
+  have hgap : s₀ < ρ * (4 / 7) := by
     rw [mul_comm ρ]
     exact mul_lt_mul_of_pos_left hρ (by norm_num)
-  obtain ⟨hdet, hrand⟩ := gapLin_power_lower_bounds hp hp'
-  exact ⟨fun hSH h => hdet hSH (h.solves_gap (by norm_num) (by norm_num) hgap),
-    fun hSH h => hrand hSH (h.solves_gap (by norm_num) (by norm_num) hgap)⟩
+  obtain ⟨s, hs, hupper⟩ := exists_between (lt_min hgap (show s₀ < 4 / 7 by norm_num [s₀]))
+  obtain ⟨hgap', hsL⟩ := lt_min_iff.mp hupper
+  have hs' : 0 ≤ s := (show 0 ≤ s₀ by norm_num [s₀]).trans hs.le
+  obtain ⟨hdet, hrand⟩ := gapLin_power_lower_bounds hs hsL.le hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (by norm_num) hs' hgap'),
+    fun hSH h => hrand hSH (h.solves_gap (by norm_num) hs' hgap')⟩
 
 end Cslib.Complexity

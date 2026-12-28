@@ -453,11 +453,11 @@ register_result "sh-gap-lin" where
   ]
   theorems := [Cslib.Complexity.gapLin_power_lower_bounds]
   scope := "On binary-encoded systems of Boolean linear equations, the promise separates \
-    satisfiable fractions at least 4/7 from fractions strictly below \
-    (4/7) · (1 − 1/(6 · 2^77)). Under SH and randomized SH respectively, deterministic and \
-    bounded-error multitape solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the \
-    encoded input length for 0 < p < 1, where m counts equations. The seeded clock includes \
-    seed preparation and holds on every seed."
+    optimum fractions at least 4/7 from optimum fractions strictly below s, for any \
+    (4/7) · (1 − 1/(3 · 2^77)) < s ≤ 4/7. Under SH and randomized SH, respectively, \
+    deterministic and bounded-error multitape solvers cannot run in time 2^O((m + 1)^p) \
+    times a polynomial in the encoded input length for 0 < p < 1, where m counts equations. \
+    The seeded clock includes seed preparation and holds on every seed."
 
 register_result "sh-max-lin-search-approximation" where
   title := "MaxLin assignment-search lower bounds under SH and randomized SH"
@@ -469,7 +469,7 @@ register_result "sh-max-lin-search-approximation" where
       locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
   ]
   theorems := [Cslib.Complexity.maxLin_approximation_power_lower_bounds]
-  scope := "For any retained fraction ρ > 1 − 1/(6 · 2^77) and power 0 < p < 1, SH rules out \
+  scope := "For any retained fraction ρ > 1 − 1/(3 · 2^77) and power 0 < p < 1, SH rules out \
     an algorithm returning an assignment satisfying at least ρ times the optimum number of \
     equations in time 2^O((m + 1)^p) times a polynomial in the binary input length. Randomized \
     SH gives the same bound with failure probability at most one third. The output bits follow \
