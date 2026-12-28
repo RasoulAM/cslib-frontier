@@ -662,14 +662,13 @@ private example :
   have hpk : ValidFullDomainTFHEKeys P.toFullDomainTFHEParams pk.cbk pk.ksk ![true] :=
     ⟨1, _, _, _, _, _, hcbk.1, fun _ _ => h1, fun _ _ => h1, hcbk.2.2, fun _ _ _ => h1,
       fun _ => h1, hksk, fun _ _ => by decide⟩
-  have h0 := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk (.const 1) [] []
-    List.Forall₂.nil
+  have h0 := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk (.const 1) [] [] .nil
   have h1p := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk
-    (.bootUnary fun x => if x = 0 then 1 else 0) _ _ (List.Forall₂.cons h0 List.Forall₂.nil)
+    (.bootUnary fun x => if x = 0 then 1 else 0) _ _ (.cons h0 .nil)
   have h2p := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk .bootAdd _ _
-    (List.Forall₂.cons h0 (List.Forall₂.cons h1p List.Forall₂.nil))
+    (.cons h0 (.cons h1p .nil))
   have h3p := validFullDomainTFHEPair_eval P.toFullDomainTFHEParams hpk .bootSub _ _
-    (List.Forall₂.cons h0 (List.Forall₂.cons h2p List.Forall₂.nil))
+    (.cons h0 (.cons h2p .nil))
   have hq : DecQueryBounded A 1 := fun _ =>
     (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.dec 0)).bind fun _ =>
       OracleComp.IsCostBounded.pure true 0
@@ -692,10 +691,8 @@ private example :
       simpa only [hc, tfheFullDomainEvalPlain, hz] using h3p
     have hdec := tfheAdditiveScheme_dec_exact_and_closeTo_ideal P {0} sLaw witAddCoin
       witAddBkLaw witAddPfksLaw witAddPfksLaw witAddKskLaw pk sk 0 ct e_out hph he_out hdec_bd
-    have hnot_p : ¬ Nat.Prime (3 ^ 20) := fun hp => by
-      have h3 := hp.eq_one_or_self_of_dvd 3 (dvd_pow_self 3 (by decide))
-      norm_num at h3
-    refine ⟨hnot_p, by decide, ⟨ct, rfl, hdec.1, hdec.2 (by decide)⟩,
+    refine ⟨fun hp => absurd (hp.eq_one_or_self_of_dvd 3 (dvd_pow_self 3 (by decide))) (by decide),
+      by decide, ⟨ct, rfl, hdec.1, hdec.2 (by decide)⟩,
       indCPADAdvantage_tfheAdditiveScheme_le P {0} (by decide) sLaw witAddCoin witAddBkLaw
         witAddPfksLaw witAddPfksLaw witAddKskLaw
         (fun _ he => (witAddCoin_supp he).trans (Int.ofNat_le.mpr (le_max_left _ _)))
