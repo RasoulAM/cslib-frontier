@@ -217,6 +217,9 @@ private theorem arcsin_err_bind_le {m L_top ℓ_out q₀ B_v : ℕ} [NeZero q₀
     (inPhaseLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (op : BootstrapKeys P L_top ℓ_out ksC2s ksS2c → Ciphertext (2 ^ m) q₀ →
       Ciphertext (2 ^ m) (P.q ℓ_out))
+    (hop_congr : ∀ k₁ k₂ ct_in, (∀ k, k ≤ L_top → k₁.rlk k = k₂.rlk k) →
+      k₁.rotC2s = k₂.rotC2s → k₁.ckC2s = k₂.ckC2s → k₁.rotS2c = k₂.rotS2c →
+      op k₁ ct_in = op k₂ ct_in)
     {Δ_dec E_msg Δ_msg E_boot ε_target : ℝ} (z : Fin (2 ^ m / 2) → ℂ)
     (hdec : 1 ≤ m → ∀ s_key keys ct_in v_in, ValidBootstrapKeys s_key keys →
       (∀ i : Fin (2 ^ m), |v_in.coeffs i| ≤ (B_v : ℤ)) →
@@ -273,6 +276,8 @@ private theorem arcsin_err_bind_le {m L_top ℓ_out q₀ B_v : ℕ} [NeZero q₀
     refine toOuterMeasure_bootstrapGame_bind_le P (hq_c2s hm) (hq_s2c hm) secretLaw rlkErrLaw
       rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw inPhaseLaw _ {true} _ δ_s δ_in δ_rlk δ_rotC2s δ_ck
       δ_rotS2c (hs hm) (hin hm) (hrlk hm) hrotC2s (hck hm) hrotS2c
+      (fun _ k₁ k₂ _ _ hrlk hrotC hckC hrotS => by
+        simp only [hop_congr k₁ k₂ _ hrlk hrotC hckC hrotS])
       fun s_key keys a v_in hkeys hv_ok => ?_
     obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
     have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
@@ -300,6 +305,9 @@ private theorem arcsin_mismatch_eq_one {m L_top ℓ_out q₀ B_v : ℕ} [NeZero 
     (inPhaseLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (op : BootstrapKeys P L_top ℓ_out ksC2s ksS2c → Ciphertext (2 ^ m) q₀ →
       Ciphertext (2 ^ m) (P.q ℓ_out))
+    (hop_congr : ∀ k₁ k₂ ct_in, (∀ k, k ≤ L_top → k₁.rlk k = k₂.rlk k) →
+      k₁.rotC2s = k₂.rotC2s → k₁.ckC2s = k₂.ckC2s → k₁.rotS2c = k₂.rotS2c →
+      op k₁ ct_in = op k₂ ct_in)
     {Δ_dec E_msg Δ_msg E_boot ε_target : ℝ} (z_actual z : Fin (2 ^ m / 2) → ℂ)
     (j₀ : Fin (2 ^ m / 2))
     (hdec : ∀ s_key keys ct_in v_in, ValidBootstrapKeys s_key keys →
@@ -334,7 +342,10 @@ private theorem arcsin_mismatch_eq_one {m L_top ℓ_out q₀ B_v : ℕ} [NeZero 
     {v_in | ¬ ((∀ i : Fin (2 ^ m), |v_in.coeffs i| ≤ B_v) ∧
       ‖embedInt (pow_ne_zero m two_ne_zero) v_in j₀ - (Δ_msg : ℂ) * z_actual j₀‖ ≤ E_msg)}
     _ hs_supp (fun _ hv => not_not.mpr (hin_supp _ hv))
-    hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp fun s_key keys a v_in hkeys hv_ok => by
+    hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp
+    (fun _ k₁ k₂ _ _ hrlk hrotC hckC hrotS => by
+      simp only [hop_congr k₁ k₂ _ hrlk hrotC hckC hrotS])
+    fun s_key keys a v_in hkeys hv_ok => by
       obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
       have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
           Ciphertext (2 ^ m) q₀).phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in := by
@@ -423,7 +434,10 @@ theorem succProbability_ckksArcsinBootstrap3ErrorGame_le {m b s r ℓ_out q₀ B
           (∑ j : Fin (2 ^ m / 2), (ksS2c.ℓ : ℝ≥0) * δ_rotS2c j)
       else 0 := by
   exact arcsin_err_bind_le P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw ckC2sErrLaw
-    rotS2cErrLaw inPhaseLaw (fun keys ct_in => ckksArcsinBootstrap3 P keys diags c ct_in) z
+    rotS2cErrLaw inPhaseLaw (fun keys ct_in => ckksArcsinBootstrap3 P keys diags c ct_in)
+    (fun _ _ _ hrlk hrotC hckC hrotS =>
+      ckksArcsinBootstrap3_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS diags c _)
+    z
     (fun hm s_key keys ct_in v_in hkeys hv_in hph j hz =>
       decrypt_ckksArcsinBootstrap3_error_le (hBv hm) P s_key keys hkeys diags c (hBr hm)
         (hΔ_out hm) (hΔ_msg hm) (hK hm) (hdiags hm) (happrox hm) ct_in v_in z hv_in hph
@@ -558,6 +572,8 @@ theorem succProbability_ckksArcsinBootstrap3ErrorGame_eq_one {m b s r ℓ_out q�
   have : NeZero q₀ := ⟨(Nat.zero_lt_of_lt hBv).ne'⟩
   exact arcsin_mismatch_eq_one P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw ckC2sErrLaw
     rotS2cErrLaw inPhaseLaw (fun keys ct_in => ckksArcsinBootstrap3 P keys diags c ct_in)
+    (fun _ _ _ hrlk hrotC hckC hrotS =>
+      ckksArcsinBootstrap3_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS diags c _)
     z_actual z j₀
     (fun s_key keys ct_in v_in hkeys hv_in hph hz =>
       decrypt_ckksArcsinBootstrap3_error_le hBv P s_key keys hkeys diags c hBr hΔ_out hΔ_msg
@@ -639,7 +655,10 @@ theorem succProbability_ckksArcsinBootstrap5ErrorGame_le {m b s r ℓ_out q₀ B
           (∑ j : Fin (2 ^ m / 2), (ksS2c.ℓ : ℝ≥0) * δ_rotS2c j)
       else 0 := by
   exact arcsin_err_bind_le P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw ckC2sErrLaw
-    rotS2cErrLaw inPhaseLaw (fun keys ct_in => ckksArcsinBootstrap5 P keys diags c ct_in) z
+    rotS2cErrLaw inPhaseLaw (fun keys ct_in => ckksArcsinBootstrap5 P keys diags c ct_in)
+    (fun _ _ _ hrlk hrotC hckC hrotS =>
+      ckksArcsinBootstrap5_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS diags c _)
+    z
     (fun hm s_key keys ct_in v_in hkeys hv_in hph j hz =>
       decrypt_ckksArcsinBootstrap5_error_le (hBv hm) P s_key keys hkeys diags c (hBr hm)
         (hΔ_out hm) (hΔ_msg hm) (hK hm) (hdiags hm) (happrox hm) ct_in v_in z hv_in hph
@@ -774,6 +793,8 @@ theorem succProbability_ckksArcsinBootstrap5ErrorGame_eq_one {m b s r ℓ_out q�
   have : NeZero q₀ := ⟨(Nat.zero_lt_of_lt hBv).ne'⟩
   exact arcsin_mismatch_eq_one P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw ckC2sErrLaw
     rotS2cErrLaw inPhaseLaw (fun keys ct_in => ckksArcsinBootstrap5 P keys diags c ct_in)
+    (fun _ _ _ hrlk hrotC hckC hrotS =>
+      ckksArcsinBootstrap5_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS diags c _)
     z_actual z j₀
     (fun s_key keys ct_in v_in hkeys hv_in hph hz =>
       decrypt_ckksArcsinBootstrap5_error_le hBv P s_key keys hkeys diags c hBr hΔ_out hΔ_msg

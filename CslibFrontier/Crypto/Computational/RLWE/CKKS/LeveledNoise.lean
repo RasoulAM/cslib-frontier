@@ -41,7 +41,8 @@ independent sub-Gaussian specialization, and exact `= 1` noise-shift failure sha
 2. **Evaluation-key law and decoding-error game** (`ckksCircuitEvalKeyLaw`,
    `ckksCircuitErrorGame`): samples an integer RLWE secret `s_key`, active relinearization keys on
    `c.usedRelinLevels` and active rotation keys on `c.usedRotLevels` via `Probability.PMF.pi` and
-   `kskLaw` (padding inactive levels with noiseless `kskEncrypt`), and fresh encrypted inputs on
+   `kskLaw` (filling inactive levels with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`), and fresh
+   encrypted inputs on
    `c.usedInputs` with uniform masks and sampled integer errors (padding inactive `(ℓ, idx)` with
    noiseless zero encryption); evaluates `c.evalCt`, decrypts at `ℓ_out`, and checks whether any
    slot exceeds `ε_target` from `expected r`.
@@ -64,7 +65,7 @@ independent sub-Gaussian specialization, and exact `= 1` noise-shift failure sha
 ## Scope
 
 * **Active `Finset` scoping:** `ckksCircuitEvalKeyLaw` samples only `c.usedRelinLevels` and
-  `c.usedRotLevels`, filling inactive levels deterministically with noiseless `kskEncrypt ... 0 0`;
+  `c.usedRotLevels`, filling inactive levels with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`;
   `ckksCircuitErrorGame` samples only `c.usedInputs`, filling inactive `(ℓ, idx)` deterministically
   with noiseless `encrypt (castPoly s_key) 0 (encode hm (P.Δ ℓ) 0) 0`. Magnitude bounds `hinMag`
   are required only on active inputs `p : c.usedInputs`, and `0 ≤ P.freshBound` is derived
@@ -97,7 +98,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.Circuit.usedInputs`: exact finite set of `(level, index)` input leaves
   referenced by a leveled `CKKS.Circuit`.
 * `Cslib.Crypto.RLWE.CKKS.ckksCircuitEvalKeyLaw`: active-level evaluation-key sampling law
-  `(rlk, rotk)` for a `CKKS.Circuit`, extending inactive levels with noiseless `kskEncrypt`.
+  `(rlk, rotk)` for a `CKKS.Circuit`, filling inactive levels with the zero-secret dummy key
+  `⟨fun _ => ⟨0, 0⟩⟩`.
 * `Cslib.Crypto.RLWE.CKKS.ckksCircuitErrorGame`: probabilistic approximate decoding-error game for
   leveled `CKKS.Circuit` evaluation.
 
@@ -159,8 +161,8 @@ open scoped NNReal ENNReal
 
 /-- Active-level evaluation-key sampling law for a leveled `CKKS.Circuit`: samples relinearization
 keys only on `c.usedRelinLevels` and rotation keys only on `c.usedRotLevels` via
-`Probability.PMF.pi` and `kskLaw`, padding inactive levels deterministically with noiseless
-`kskEncrypt`. -/
+`Probability.PMF.pi` and `kskLaw`, filling inactive levels with the zero-secret dummy key
+`⟨fun _ => ⟨0, 0⟩⟩`. -/
 @[expose] noncomputable def ckksCircuitEvalKeyLaw {m ℓ_out : ℕ} (P : LeveledParams m)
     (c : Circuit m ℓ_out) (s_key : Negacyclic ℤ (2 ^ m))
     (rlkErrLaw : c.usedRelinLevels → PMF (Negacyclic ℤ (2 ^ m)))
@@ -178,11 +180,10 @@ keys only on `c.usedRelinLevels` and rotation keys only on `c.usedRotLevels` via
         (galoisAutomorph 5 odd_five sk)
     let rlk (k : ℕ) : KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k) :=
       if hk : k ∈ c.usedRelinLevels then rlkAct ⟨k, hk⟩
-      else kskEncrypt P.b (castPoly (q := P.q k) s_key) ((castPoly (q := P.q k) s_key) ^ 2) 0 0
+      else ⟨fun _ => ⟨0, 0⟩⟩
     let rotk (k : ℕ) : KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k) :=
       if hk : k ∈ c.usedRotLevels then rotAct ⟨k, hk⟩
-      else kskEncrypt P.b (castPoly (q := P.q k) s_key)
-        (galoisAutomorph 5 odd_five (castPoly (q := P.q k) s_key)) 0 0
+      else ⟨fun _ => ⟨0, 0⟩⟩
     pure (rlk, rotk)
 
 open Classical in
@@ -224,49 +225,61 @@ private theorem usedInputs_nonempty {m : ℕ} : ∀ {ℓ : ℕ} (c : Circuit m �
   | _, .rotate c => usedInputs_nonempty c
 
 private theorem circuit_congr_used_and_secretBound {m : ℕ} (hm : 1 ≤ m) (P : LeveledParams m)
-    (B : ℕ) (rlk rotk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
+    (B : ℕ) (rlk₁ rlk₂ rotk₁ rotk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k))
     (inCt : (ℓ : ℕ) → ℕ → Ciphertext (2 ^ m) (P.q ℓ))
     {inputs₁ inputs₂ : (ℓ : ℕ) → ℕ → Fin (2 ^ m / 2) → ℂ} {inMag₁ inMag₂ : ℕ → ℕ → ℝ} :
     ∀ {ℓ : ℕ} (c : Circuit m ℓ),
       (∀ p ∈ c.usedInputs, inputs₁ p.1 p.2 = inputs₂ p.1 p.2) →
       (∀ p ∈ c.usedInputs, inMag₁ p.1 p.2 = inMag₂ p.1 p.2) →
       (c.usedRelinLevels.Nonempty → B = P.secretBound) →
+      (∀ k ∈ c.usedRelinLevels, rlk₁ k = rlk₂ k) →
+      (∀ k ∈ c.usedRotLevels, rotk₁ k = rotk₂ k) →
       c.evalPlain hm inputs₁ = c.evalPlain hm inputs₂ ∧
       c.plainBound inMag₁ = c.plainBound inMag₂ ∧
-      c.evalCt { P with secretBound := B } rlk rotk inCt = c.evalCt P rlk rotk inCt ∧
+      c.evalCt { P with secretBound := B } rlk₁ rotk₁ inCt = c.evalCt P rlk₂ rotk₂ inCt ∧
       c.errorBound { P with secretBound := B } inMag₁ = c.errorBound P inMag₂
-  | _, .input ℓ idx, hi, hm', _ =>
+  | _, .input ℓ idx, hi, hm', _, _, _ =>
       ⟨hi (ℓ, idx) (Finset.mem_singleton_self _), hm' (ℓ, idx) (Finset.mem_singleton_self _),
         rfl, rfl⟩
-  | _, .add c₁ c₂, hi, hm', hB => by
-      have h₁ := circuit_congr_used_and_secretBound hm P B rlk rotk inCt c₁
+  | _, .add c₁ c₂, hi, hm', hB, hrlk, hrot => by
+      have h₁ := circuit_congr_used_and_secretBound hm P B rlk₁ rlk₂ rotk₁ rotk₂ inCt c₁
         (fun p hp => hi p (Finset.mem_union_left _ hp))
         (fun p hp => hm' p (Finset.mem_union_left _ hp))
         (fun hne => hB (hne.mono Finset.subset_union_left))
-      have h₂ := circuit_congr_used_and_secretBound hm P B rlk rotk inCt c₂
+        (fun k hk => hrlk k (Finset.mem_union_left _ hk))
+        (fun k hk => hrot k (Finset.mem_union_left _ hk))
+      have h₂ := circuit_congr_used_and_secretBound hm P B rlk₁ rlk₂ rotk₁ rotk₂ inCt c₂
         (fun p hp => hi p (Finset.mem_union_right _ hp))
         (fun p hp => hm' p (Finset.mem_union_right _ hp))
         (fun hne => hB (hne.mono Finset.subset_union_right))
+        (fun k hk => hrlk k (Finset.mem_union_right _ hk))
+        (fun k hk => hrot k (Finset.mem_union_right _ hk))
       refine ⟨funext fun _ => by simp only [Circuit.evalPlain, h₁.1, h₂.1], ?_⟩
       simp only [Circuit.plainBound, Circuit.evalCt, Circuit.errorBound,
         h₁.2.1, h₁.2.2.1, h₁.2.2.2, h₂.2.1, h₂.2.2.1, h₂.2.2.2, and_self]
-  | _, .mulRescale c₁ c₂, hi, hm', hB => by
+  | ℓ, .mulRescale c₁ c₂, hi, hm', hB, hrlk, hrot => by
       have hBeq : B = P.secretBound := hB (Finset.insert_nonempty _ _)
-      have h₁ := circuit_congr_used_and_secretBound hm P B rlk rotk inCt c₁
+      have h₁ := circuit_congr_used_and_secretBound hm P B rlk₁ rlk₂ rotk₁ rotk₂ inCt c₁
         (fun p hp => hi p (Finset.mem_union_left _ hp))
         (fun p hp => hm' p (Finset.mem_union_left _ hp)) (fun _ => hBeq)
-      have h₂ := circuit_congr_used_and_secretBound hm P B rlk rotk inCt c₂
+        (fun k hk => hrlk k (Finset.mem_insert_of_mem (Finset.mem_union_left _ hk)))
+        (fun k hk => hrot k (Finset.mem_union_left _ hk))
+      have h₂ := circuit_congr_used_and_secretBound hm P B rlk₁ rlk₂ rotk₁ rotk₂ inCt c₂
         (fun p hp => hi p (Finset.mem_union_right _ hp))
         (fun p hp => hm' p (Finset.mem_union_right _ hp)) (fun _ => hBeq)
+        (fun k hk => hrlk k (Finset.mem_insert_of_mem (Finset.mem_union_right _ hk)))
+        (fun k hk => hrot k (Finset.mem_union_right _ hk))
       refine ⟨funext fun _ => by simp only [Circuit.evalPlain, h₁.1, h₂.1], ?_⟩
       simp only [Circuit.plainBound, Circuit.evalCt, mulRescale, Circuit.errorBound, mulRescaleErr,
-        rescaleNoise, h₁.2.1, h₁.2.2.1, h₁.2.2.2, h₂.2.1, h₂.2.2.1, h₂.2.2.2]
+        rescaleNoise, h₁.2.1, h₁.2.2.1, h₁.2.2.2, h₂.2.1, h₂.2.2.1, h₂.2.2.2,
+        hrlk (ℓ + 1) (Finset.mem_insert_self _ _)]
       simp only [hBeq, and_self]
-  | _, .rotate c, hi, hm', hB => by
-      have hc := circuit_congr_used_and_secretBound hm P B rlk rotk inCt c hi hm' hB
+  | ℓ, .rotate c, hi, hm', hB, hrlk, hrot => by
+      have hc := circuit_congr_used_and_secretBound hm P B rlk₁ rlk₂ rotk₁ rotk₂ inCt c hi hm' hB
+        hrlk (fun k hk => hrot k (Finset.mem_insert_of_mem hk))
       refine ⟨funext fun _ => by simp only [Circuit.evalPlain, hc.1], ?_⟩
       simp only [Circuit.plainBound, Circuit.evalCt, Circuit.errorBound,
-        hc.2.1, hc.2.2.1, hc.2.2.2, and_self]
+        hc.2.1, hc.2.2.1, hc.2.2.2, hrot ℓ (Finset.mem_insert_self _ _), and_self]
 
 open Classical in
 private theorem toOuterMeasure_ckksCircuitErrorGame_le {m ℓ_out : ℕ} (hm : 1 ≤ m)
@@ -305,61 +318,60 @@ private theorem toOuterMeasure_ckksCircuitErrorGame_le {m ℓ_out : ℕ} (hm : 1
         (∑ p : c.usedInputs, δ_in p) : ℝ≥0) : ℝ≥0∞) := by
   let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
   simp only [ckksCircuitErrorGame, ckksCircuitEvalKeyLaw, pmf_norm, ENNReal.coe_add]
-  let badS : Set (Negacyclic ℤ (2 ^ m)) :=
-    if c.usedRelinLevels.Nonempty then {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)}
-    else ∅
+  let badS := if c.usedRelinLevels.Nonempty then
+    {s_key : Negacyclic ℤ (2 ^ m) | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} else ∅
+  have hs_bad : secretLaw.toOuterMeasure badS ≤
+      ((if c.usedRelinLevels.Nonempty then δ_s else 0 : ℝ≥0) : ℝ≥0∞) :=
+    if hrel : c.usedRelinLevels.Nonempty then by simpa only [badS, ite_eq_left hrel] using hs hrel
+    else by simp [badS, hrel]
   refine (Probability.PMF.toOuterMeasure_bind_le_add secretLaw _ badS ev
     (((∑ k : c.usedRelinLevels, (P.ksLen k.val : ℝ≥0) * δ_rlk k) +
       ((∑ k : c.usedRotLevels, (P.ksLen k.val : ℝ≥0) * δ_rot k) +
         ∑ p : c.usedInputs, δ_in p) : ℝ≥0) : ℝ≥0∞)
-    fun s_key _ hs_ok => ?_).trans ((add_le_add
-      (if hrel : c.usedRelinLevels.Nonempty then by
-        simpa only [badS, ite_eq_left hrel] using hs hrel
-      else by simp [badS, hrel] :
-        secretLaw.toOuterMeasure badS ≤
-          ((if c.usedRelinLevels.Nonempty then δ_s else 0 : ℝ≥0) : ℝ≥0∞))
-      le_rfl).trans_eq (by simp only [ENNReal.coe_add, add_assoc]))
+    fun s_key _ hs_ok => ?_).trans
+      ((add_le_add hs_bad le_rfl).trans_eq (by simp only [ENNReal.coe_add, add_assoc]))
   refine toOuterMeasure_pi_kskLaw_bind_le P.b P.kskBound rlkErrLaw _ _ δ_rlk hrlk ev _
     fun rlkAct hrlk_ok => ?_
   refine toOuterMeasure_pi_kskLaw_bind_le P.b P.kskBound rotErrLaw _ _ δ_rot hrot ev _
     fun rotAct hrot_ok => ?_
   let badCt (p : c.usedInputs) : Set (Ciphertext (2 ^ m) (P.q p.val.1)) :=
-    {ct | ¬ ∃ e, ct.phase (castPoly (q := P.q p.val.1) s_key) =
-      castPoly (q := P.q p.val.1) (encode hm (P.Δ p.val.1) (inputs p.val.1 p.val.2) + e) ∧
-      e ∉ badIn p}
+    {ct | ¬ ∃ e, ct.phase (castPoly s_key) =
+      castPoly (encode hm (P.Δ p.val.1) (inputs p.val.1 p.val.2) + e) ∧ e ∉ badIn p}
   refine (Probability.PMF.toOuterMeasure_bind_le_add _ _ {f | ¬ ∀ p, f p ∉ badCt p} ev 0
     fun inCtAct _ hin_ok => ?_).trans ?_
-  · rw [PMF.toOuterMeasure_pure_apply]
-    refine (ite_eq_right ?_).le
-    refine hgood s_key _ _ _
-      ⟨⟨fun i => if hrel : c.usedRelinLevels.Nonempty then by
-            simp only [badS, ite_eq_left hrel, Set.mem_ofPred_eq, not_not] at hs_ok ⊢
-            exact hs_ok i
-          else by
-            simpa only [ite_eq_right hrel, Int.abs_eq_natAbs] using
-              Int.ofNat_le.mpr (Finset.le_sup (f := fun j => (s_key.coeffs j).natAbs)
-                (Finset.mem_univ i)),
-        fun k => by
-          by_cases hk : k ∈ c.usedRelinLevels
-          · simpa only [dite_eq_left hk] using hrlk_ok ⟨k, hk⟩
-          · simp only [dite_eq_right hk]
-            exact ⟨0, isKSK_kskEncrypt P.b _ _ 0 0, fun _ _ => by simp⟩⟩,
-        fun k => by
-          by_cases hk : k ∈ c.usedRotLevels
-          · simpa only [dite_eq_left hk] using hrot_ok ⟨k, hk⟩
-          · simp only [dite_eq_right hk]
-            exact ⟨0, isKSK_kskEncrypt P.b _ _ 0 0, fun _ _ => by simp⟩⟩
+  · refine (PMF.toOuterMeasure_pure_apply _ _).trans_le (ite_eq_right ?_).le
+    let rG k := if hk : k ∈ c.usedRelinLevels then rlkAct ⟨k, hk⟩
+      else kskEncrypt P.b (castPoly s_key) ((castPoly s_key) ^ 2) 0 0
+    let gG k := if hk : k ∈ c.usedRotLevels then rotAct ⟨k, hk⟩
+      else kskEncrypt P.b (castPoly s_key) (galoisAutomorph 5 odd_five (castPoly s_key)) 0 0
+    rw [(circuit_congr_used_and_secretBound hm P P.secretBound _ rG _ gG _ c
+      (inputs₁ := inputs) (inputs₂ := inputs) (inMag₁ := fun _ _ => 0) (inMag₂ := fun _ _ => 0)
+      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
+      (fun _ hk => (dite_eq_left hk).trans (dite_eq_left hk).symm)
+      (fun _ hk => (dite_eq_left hk).trans (dite_eq_left hk).symm)).2.2.1]
+    refine hgood s_key rG gG _ ⟨⟨if hrel : c.usedRelinLevels.Nonempty then by
+          simpa only [badS, ite_eq_left hrel, Set.mem_ofPred_eq, not_not] using hs_ok
+        else fun i => by simpa only [ite_eq_right hrel, Int.abs_eq_natAbs] using
+          Int.ofNat_le.mpr (Finset.le_sup (f := fun j => (s_key.coeffs j).natAbs)
+            (Finset.mem_univ i)),
+      fun k => if hk : k ∈ c.usedRelinLevels then by
+          simpa only [rG, dite_eq_left hk] using hrlk_ok ⟨k, hk⟩
+        else ⟨0, by simpa only [rG, dite_eq_right hk] using isKSK_kskEncrypt P.b _ _ 0 0,
+          fun _ _ => by simp⟩⟩,
+      fun k => if hk : k ∈ c.usedRotLevels then by
+          simpa only [gG, dite_eq_left hk] using hrot_ok ⟨k, hk⟩
+        else ⟨0, by simpa only [gG, dite_eq_right hk] using isKSK_kskEncrypt P.b _ _ 0 0,
+          fun _ _ => by simp⟩⟩
       (fun p => by simpa only [dite_eq_left p.property] using not_not.mp (not_not.mp hin_ok p))
-      (fun ℓ idx hnot => by simp only [dite_eq_right hnot])
+      (fun _ _ hnot => dite_eq_right hnot)
   · rw [add_zero]
-    refine (MeasureTheory.OuterMeasure.mono _ (fun f hf => Classical.not_forall_not.mp hf)).trans
+    refine (MeasureTheory.OuterMeasure.mono _ (fun _ hf => Classical.not_forall_not.mp hf)).trans
       ((Probability.PMF.toOuterMeasure_pi_exists_le _ badCt).trans ?_)
     push_cast
-    refine Finset.sum_le_sum fun p _ => Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
+    refine Finset.sum_le_sum fun p _ => Probability.PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
       (Probability.PMF.toOuterMeasure_bind_le_add (inErrLaw p) _ (badIn p) (badCt p) 0
-        fun e _ he => by
-          rw [PMF.toOuterMeasure_pure_apply]
-          exact (ite_eq_right (not_not.mpr ⟨e, phase_encrypt _ _ _ _, he⟩)).le).trans
+        fun e _ he => (PMF.toOuterMeasure_pure_apply _ _).trans_le
+          (ite_eq_right (not_not.mpr ⟨e, phase_encrypt _ _ _ _, he⟩)).le).trans
         (by simpa only [add_zero] using hin p)
 
 private theorem encode_add_const_div {m : ℕ} (hm : 1 ≤ m) {Δ : ℝ} (hΔ : 0 < Δ)
@@ -431,13 +443,14 @@ private theorem decrypt_sub_evalPlain_noiseShift_le {m ℓ_out : ℕ} (hm : 1 �
     · simp only [inputs', inMagAct, dite_eq_right hp, ite_eq_right hp, Pi.zero_apply, norm_zero,
         le_rfl]
   have ⟨hpe, hpb, hctEq, herrEq⟩ :=
-    circuit_congr_used_and_secretBound hm P P'.secretBound rlk rotk inCt c
+    circuit_congr_used_and_secretBound hm P P'.secretBound rlk rlk rotk rotk inCt c
       (inputs₁ := inputs')
       (inputs₂ := fun ℓ idx j => if h : (ℓ, idx) ∈ c.usedInputs then
         inputs ℓ idx j + (k ⟨(ℓ, idx), h⟩ : ℂ) / (P.Δ ℓ : ℂ) else inputs ℓ idx j)
       (inMag₁ := inMagAct) (inMag₂ := inMag')
       (fun _ hp => funext fun _ => by simp only [inputs', dite_eq_left hp])
-      (fun _ hp => ite_eq_left hp) fun hrel => ite_eq_left hrel
+      (fun _ hp => ite_eq_left hp) (fun hrel => ite_eq_left hrel)
+      (fun _ _ => rfl) (fun _ _ => rfl)
   have hdec := approx_eval_error_le hm P' s_key rlk rotk inputs' inMagAct inCt hkeys hvalidIn
     hmagAct c (by
       dsimp only [P']
@@ -819,5 +832,66 @@ private example :
     witCoinPolyLaw (fun _ => witCoinPolyLaw) (fun _ => witCoinPolyLaw) _ witInputs k inMag'
     (witCircuit.evalPlain (by decide) witInputs) hinMag' hnw ⟨0, by decide⟩ hdev (fun _ => hzero)
     (fun _ => hzero) (fun _ => hzero) hin
+
+-- Witness 3 (inactive-level relinearization and rotation key isolation): for every inactive relin
+-- level `k ∉ c.usedRelinLevels` and every inactive rotation level `k ∉ c.usedRotLevels`,
+-- `ckksCircuitEvalKeyLaw` emits the secret-independent dummy key `⟨fun _ => ⟨0, 0⟩⟩` for arbitrary
+-- secrets `s_key`; active levels carry genuine `IsKSK` keys; and `ckksCircuitErrorGame` is
+-- definitionally coupled to `ckksCircuitEvalKeyLaw`.
+open Classical in
+private example {m ℓ_out : ℕ} (hm : 1 ≤ m) (P : LeveledParams m) (c : Circuit m ℓ_out)
+    (s_key : Negacyclic ℤ (2 ^ m)) (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErrLaw : c.usedRelinLevels → PMF (Negacyclic ℤ (2 ^ m)))
+    (rotErrLaw : c.usedRotLevels → PMF (Negacyclic ℤ (2 ^ m)))
+    (inErrLaw : c.usedInputs → PMF (Negacyclic ℤ (2 ^ m)))
+    (inputs : (ℓ : ℕ) → ℕ → Fin (2 ^ m / 2) → ℂ)
+    (expected : Fin (2 ^ m / 2) → ℂ) (ε_target : ℝ) :
+    (∀ k ∉ c.usedRelinLevels,
+      (ckksCircuitEvalKeyLaw P c s_key rlkErrLaw rotErrLaw).map (fun keys => keys.1 k) =
+        PMF.pure ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ k ∉ c.usedRotLevels,
+      (ckksCircuitEvalKeyLaw P c s_key rlkErrLaw rotErrLaw).map (fun keys => keys.2 k) =
+        PMF.pure ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ keys ∈ (ckksCircuitEvalKeyLaw P c s_key rlkErrLaw rotErrLaw).support,
+      (∀ k : c.usedRelinLevels,
+        let _ : NeZero (P.q k.val) := ⟨(P.q_pos k.val).ne'⟩
+        ∃ e, IsKSK P.b (castPoly s_key) ((castPoly s_key) ^ 2) (keys.1 k.val) e ∧
+          ∀ j, e j ∈ (rlkErrLaw k).support) ∧
+      (∀ k : c.usedRotLevels,
+        let _ : NeZero (P.q k.val) := ⟨(P.q_pos k.val).ne'⟩
+        ∃ e, IsKSK P.b (castPoly s_key) (galoisAutomorph 5 odd_five (castPoly s_key))
+          (keys.2 k.val) e ∧ ∀ j, e j ∈ (rotErrLaw k).support)) ∧
+    (let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
+     ckksCircuitErrorGame hm P c secretLaw rlkErrLaw rotErrLaw inErrLaw inputs expected ε_target =
+       do
+         let s_key ← secretLaw
+         let keys ← ckksCircuitEvalKeyLaw P c s_key rlkErrLaw rotErrLaw
+         let inCtAct ← Probability.PMF.pi fun p : c.usedInputs => do
+           let a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q p.val.1)) (2 ^ m))
+           let e ← inErrLaw p
+           pure (encrypt (castPoly (q := P.q p.val.1) s_key) a
+             (encode hm (P.Δ p.val.1) (inputs p.val.1 p.val.2)) e)
+         let inCt (ℓ idx : ℕ) : Ciphertext (2 ^ m) (P.q ℓ) :=
+           if hp : (ℓ, idx) ∈ c.usedInputs then inCtAct ⟨(ℓ, idx), hp⟩
+           else encrypt (castPoly (q := P.q ℓ) s_key) 0 (encode hm (P.Δ ℓ) 0) 0
+         let ct := c.evalCt P keys.1 keys.2 inCt
+         pure (decide (∃ r : Fin (2 ^ m / 2),
+           ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ_out)
+             (castPoly (q := P.q ℓ_out) s_key) ct r - expected r‖))) := by
+  refine ⟨fun k hk => ?_, fun k hk => ?_, fun keys hmem => ?_, rfl⟩
+  · simp only [ckksCircuitEvalKeyLaw, dite_eq_right hk, pmf_norm, PMF.map_bind, PMF.pure_map,
+      PMF.bind_const]
+  · simp only [ckksCircuitEvalKeyLaw, dite_eq_right hk, pmf_norm, PMF.map_bind, PMF.pure_map,
+      PMF.bind_const]
+  · let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
+    rw [ckksCircuitEvalKeyLaw] at hmem
+    simp only [Bind.bind, Pure.pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+    obtain ⟨rlkAct, hrlk, rotAct, hrot, rfl⟩ := hmem
+    exact ⟨fun k => by
+        have hk := (Probability.PMF.mem_support_pi_iff _ rlkAct).mp hrlk k
+        simpa only [dite_eq_left k.property] using exists_isKSK_of_mem_support_kskLaw hk,
+      fun k => by
+        have hk := (Probability.PMF.mem_support_pi_iff _ rotAct).mp hrot k
+        simpa only [dite_eq_left k.property] using exists_isKSK_of_mem_support_kskLaw hk⟩
 
 end Cslib.Crypto.RLWE.CKKS

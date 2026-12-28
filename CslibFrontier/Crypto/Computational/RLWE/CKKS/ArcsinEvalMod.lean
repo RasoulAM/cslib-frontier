@@ -91,6 +91,11 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.CKKS.ckksArcsinPoly3_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksArcsinPoly5_phase_and_error_le`: exact integer phase and slotwise
   error bounds for `ckksArcsinPoly3` and `ckksArcsinPoly5`.
+* `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap3_congr_rlk`,
+  `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap5_congr_rlk`: key-locality lemmas showing
+  `ckksArcsinBootstrap3` and `ckksArcsinBootstrap5` depend on `rlk` only at active levels
+  `ℓ_out + 1 ≤ k ≤ L_top` excluding the BSGS gap `ℓ_out + 2 + r + s + 1` (resp.
+  `ℓ_out + 3 + r + s + 1`).
 * `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap3_phase_and_error_le`,
   `Cslib.Crypto.RLWE.CKKS.ckksArcsinBootstrap5_phase_and_error_le`: end-to-end phase and
   canonical-embedding error bounds replacing the cubic term with quintic and septic remainders.
@@ -576,6 +581,24 @@ noncomputable def ckksArcsinBootstrap3 {m b s r ℓ_out q₀ : ℕ} (P : Leveled
     (ckksEvalMod P keys.rlk b s r (ℓ_out + 2) c ctHi)
   slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_as ctHi_as
 
+/-- `ckksArcsinBootstrap3` depends on `rlk` only at active levels
+`ℓ_out + 1 ≤ k ≤ ℓ_out + 2 + r + b + s + 1` with `k ≠ ℓ_out + 2 + r + s + 1` (and identical
+`CoeffToSlot` / `SlotToCoeff` keys). -/
+theorem ckksArcsinBootstrap3_congr_rlk {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    {k₁ k₂ : BootstrapKeys P (ℓ_out + 2 + r + b + s + 1) ℓ_out ksC2s ksS2c}
+    (hrlk : ∀ k, ℓ_out + 1 ≤ k → k ≤ ℓ_out + 2 + r + b + s + 1 → k ≠ ℓ_out + 2 + r + s + 1 →
+      k₁.rlk k = k₂.rlk k)
+    (hrotC : k₁.rotC2s = k₂.rotC2s) (hckC : k₁.ckC2s = k₂.ckC2s)
+    (hrotS : k₁.rotS2c = k₂.rotS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksArcsinBootstrap3 P k₁ diags c ct_in = ckksArcsinBootstrap3 P k₂ diags c ct_in := by
+  simp only [ckksArcsinBootstrap3, ckksArcsinPoly3, mulRescale, hrotC, hckC, hrotS,
+    ckksEvalMod_congr_rlk P b s r (ℓ_out + 2) (fun k hlo hhi hne => hrlk k (by omega) hhi hne),
+    hrlk (ℓ_out + 1) le_rfl (by omega) (by omega),
+    hrlk (ℓ_out + 1 + 1) (by omega) (by omega) (by omega)]
+
 /-- Worst-case canonical-embedding error bound for `ckksArcsinBootstrap3`, replacing the cubic
 modular-reduction term with the quintic remainder `(3 / 40) * (2 * π) ^ 4 * B_v ^ 5 / q₀ ^ 4`. -/
 @[expose] noncomputable def ckksArcsinBootstrap3Err {m : ℕ} (P : LeveledParams m)
@@ -615,6 +638,25 @@ noncomputable def ckksArcsinBootstrap5 {m b s r ℓ_out q₀ : ℕ} (P : Leveled
   let ctHi_as := ckksArcsinPoly5 P keys.rlk ℓ_out
     (ckksEvalMod P keys.rlk b s r (ℓ_out + 3) c ctHi)
   slotToCoeff ksS2c.b keys.rotS2c (diags.diagS2c false) (diags.diagS2c true) ctLo_as ctHi_as
+
+/-- `ckksArcsinBootstrap5` depends on `rlk` only at active levels
+`ℓ_out + 1 ≤ k ≤ ℓ_out + 3 + r + b + s + 1` with `k ≠ ℓ_out + 3 + r + s + 1` (and identical
+`CoeffToSlot` / `SlotToCoeff` keys). -/
+theorem ckksArcsinBootstrap5_congr_rlk {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    {k₁ k₂ : BootstrapKeys P (ℓ_out + 3 + r + b + s + 1) ℓ_out ksC2s ksS2c}
+    (hrlk : ∀ k, ℓ_out + 1 ≤ k → k ≤ ℓ_out + 3 + r + b + s + 1 → k ≠ ℓ_out + 3 + r + s + 1 →
+      k₁.rlk k = k₂.rlk k)
+    (hrotC : k₁.rotC2s = k₂.rotC2s) (hckC : k₁.ckC2s = k₂.ckC2s)
+    (hrotS : k₁.rotS2c = k₂.rotS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksArcsinBootstrap5 P k₁ diags c ct_in = ckksArcsinBootstrap5 P k₂ diags c ct_in := by
+  simp only [ckksArcsinBootstrap5, ckksArcsinPoly5, mulRescale, hrotC, hckC, hrotS,
+    ckksEvalMod_congr_rlk P b s r (ℓ_out + 3) (fun k hlo hhi hne => hrlk k (by omega) hhi hne),
+    hrlk (ℓ_out + 1) le_rfl (by omega) (by omega),
+    hrlk (ℓ_out + 1 + 1) (by omega) (by omega) (by omega),
+    hrlk (ℓ_out + 2 + 1) (by omega) (by omega) (by omega)]
 
 /-- Worst-case canonical-embedding error bound for `ckksArcsinBootstrap5`, replacing the cubic
 modular-reduction term with the septic remainder `(5 / 112) * (2 * π) ^ 6 * B_v ^ 7 / q₀ ^ 6`. -/

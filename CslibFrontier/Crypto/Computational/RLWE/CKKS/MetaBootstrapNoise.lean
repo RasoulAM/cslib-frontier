@@ -276,13 +276,10 @@ theorem succProbability_ckksMetaBootstrapErrorGame_le {m b s r ℓ_out q₀ B_v 
     refine toOuterMeasure_bootstrapGame_bind_le P (hq_c2s hm) (hq_s2c hm) secretLaw rlkErrLaw
       rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw inPhaseLaw _ {true} _ δ_s δ_in δ_rlk δ_rotC2s δ_ck
       δ_rotS2c (hs hm) (hin hm) (hrlk hm) hrotC2s (hck hm) hrotS2c
+      (fun _ _ _ _ _ hrlk hrotC hckC hrotS => by
+        simp only [ckksMetaBootstrap_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS])
       fun s_key keys a v_in hkeys hv_ok => ?_
     obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
-    have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
-        Ciphertext (2 ^ (m' + 1)) q₀).phase (castPoly (q := q₀) s_key) =
-        castPoly (q := q₀) v_in := by
-      simp only [Ciphertext.phase]
-      ring
     have hno : ¬ ∃ j : Fin (2 ^ (m' + 1) / 2),
         ε_target < ‖decrypt (pow_ne_zero (m' + 1) two_ne_zero) ((K : ℝ) * Δ_msg)
           (castPoly (q := P.q ℓ_out) s_key)
@@ -290,7 +287,8 @@ theorem succProbability_ckksMetaBootstrapErrorGame_le {m b s r ℓ_out q₀ B_v 
             ⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩) j - z j‖ := fun ⟨j, hj⟩ =>
       not_le_of_gt hj ((decrypt_ckksMetaBootstrap_error_le (hBv hm) (hK_pos hm) P s_key keys hkeys
         diags0 c0 t (hdiv hm) M B_cur diagsStep cStep B_range0 B_rangeStep (hΔ_msg hm) (hBr0 hm)
-        (hK0 hm) (hdiags0 hm) (happrox0 hm) _ v_in z hv_in hph (hM hm) (hBcur hm) (hBr hm) (hKr hm)
+        (hK0 hm) (hdiags0 hm) (happrox0 hm) _ v_in z hv_in
+        (by simp only [Ciphertext.phase, add_sub_cancel_left]) (hM hm) (hBcur hm) (hBr hm) (hKr hm)
         (hdS hm) (haS hm) (hBstep hm) (hnowrap hm) j (hz j)).trans (hbudget hm))
     simp only [pmf_norm, PMF.toOuterMeasure_pure_apply, Set.mem_singleton_iff, decide_eq_true_eq,
       hno, ↓reduceIte, le_rfl]
@@ -469,7 +467,10 @@ theorem succProbability_ckksMetaBootstrapErrorGame_eq_one {m b s r ℓ_out q₀ 
       ∀ j : Fin (2 ^ m / 2),
         ‖embedInt (pow_ne_zero m two_ne_zero) v_in j - (Δ_msg : ℂ) * z_actual j‖ ≤ E_msg)}
     _ hs_supp (fun _ hv => not_not.mpr (hin_supp _ hv))
-    hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp fun s_key keys a v_in hkeys hv_ok => by
+    hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp
+    (fun _ _ _ _ _ hrlk hrotC hckC hrotS => by
+      simp only [ckksMetaBootstrap_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS])
+    fun s_key keys a v_in hkeys hv_ok => by
       obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
       have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
           Ciphertext (2 ^ m) q₀).phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in := by

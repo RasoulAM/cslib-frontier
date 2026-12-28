@@ -44,8 +44,8 @@ unflooded key-recovery separation following [LiMicciancio2021]:
    `rawBootstrapStepMeta`, `bootstrapStepMeta`, `bootstrapStepMeta_some_iff`, `bootstrapEvalPlain`,
    `bootstrapEvalCt`, `ckksBootstrapFloodedScheme`, `ckksBootstrapIdealDec`, `ValidBootstrapPair`):
    reuses `CKKS.LeveledParams`, `CKKS.BootstrapKeys`, `CKKS.ValidBootstrapKeys`,
-   `CKKS.bootstrapKeysLaw` (projected to active levels `k ≤ L_top` so unused noiseless `s ^ 2`
-   padding entries at `k > L_top` never appear in `PK`), `CKKS.LeveledCt`, `CKKS.polyNormInf`,
+   `CKKS.bootstrapKeysLaw` (projected to active levels `k ≤ L_top`, omitting the unused
+   zero-secret dummy entries at `k > L_top`), `CKKS.LeveledCt`, `CKKS.polyNormInf`,
    `CKKSAndTFHE.TrackedMeta`, and `CKKSAndTFHE.ckksFloodedDecComp`. Supports `add`, `sub`, `neg`,
    `mulConst`, `mulRelin`, `rescale`, and `bootstrap` (`level = 0 → Fin.last ℓOut`, scaling `msgBd`
    by `bootScale` and updating `errBd` to `max freshErrBd (bootScale * errBd + bootErrBd)`),
@@ -85,7 +85,7 @@ unflooded key-recovery separation following [LiMicciancio2021]:
   only level-`0` ciphertexts with `msgBd + errBd ≤ bootInBd` and refreshes to `Fin.last ℓOut` at
   positive integer output scale `bootScale`. Galois rotation is omitted so `PK` is the active-level
   slice `BootstrapPublicKeys` (`k ≤ L_top`) projected from `bootstrapKeysLaw` (omitting the unused
-  noiseless `s ^ 2` padding entries at `k > L_top` in `BootstrapKeys`), padded with the
+  zero-secret dummy entries at `k > L_top` in `BootstrapKeys`), padded with the
   secret-independent zero key `⟨fun _ => ⟨0, 0⟩⟩` inside `bootstrapEvalCt` and bridged via
   `ckksBootstrap_congr_rlk`. `ckksBootstrapFloodedScheme.dec` returns un-decoded
   integer polynomials `Option (Negacyclic ℤ (2 ^ m))` (paired with `CKKS.decode` slot error bounds
@@ -460,7 +460,7 @@ or over-range bootstrapping, budget overflow, or modulus wrap-around. -/
   | _, _ => none
 
 /-- Public bootstrapping evaluation keys restricted to the active levels `k ≤ L_top`, omitting the
-unused noiseless `s ^ 2` padding entries of `BootstrapKeys` at `k > L_top`. -/
+unused zero-secret dummy entries of `BootstrapKeys` at `k > L_top`. -/
 @[ext]
 structure BootstrapPublicKeys {m : ℕ} (P : LeveledParams m) (L_top ℓ_out : ℕ)
     (ksC2s ksS2c : KeySwitchSpec) where
@@ -572,7 +572,7 @@ same `bootstrapStepMeta` gate as `bootstrapEvalPlain` and padding `k > L_top` wi
 
 /-- Unbounded-depth noise-flooded bootstrapped CKKS `ApproxHEScheme` over `Option (BootstrapMsg B)`.
 Encryption is symmetric-key (`PK` holds only the active-level slice `BootstrapPublicKeys` projected
-from `bootstrapKeysLaw`, omitting unused noiseless `s ^ 2` padding entries at `k > L_top`).
+from `bootstrapKeysLaw`, omitting the unused zero-secret dummy entries at `k > L_top`).
 Decryption applies `ckksFloodedDecComp B.smudgeBd` and returns `none` on rejected `none`
 ciphertexts. -/
 @[expose] noncomputable def ckksBootstrapFloodedScheme {m : ℕ} (B : BootstrapFloodParams m)
@@ -737,7 +737,7 @@ private theorem validBoot_eval_bootstrap {m : ℕ} (B : BootstrapFloodParams m)
       B.P s pkFull hfull B.diags B.chebCoeffs B.hBr B.hK B.hdiags B.happrox B.hbootErr (h0 ▸ cct)
       x.poly e hbd x.bound he (cast_ct_phase (moduli := B.P.q) h0 s cct _ hph)
     have hcongr := ckksBootstrap_congr_rlk B.P (k₁ := pk.toBootstrapKeys) (k₂ := pkFull)
-      (fun k hk => by simp only [BootstrapPublicKeys.toBootstrapKeys, pkFull, dite_eq_left hk])
+      (fun k _ hk _ => by simp only [BootstrapPublicKeys.toBootstrapKeys, pkFull, dite_eq_left hk])
       rfl rfl rfl B.diags B.chebCoeffs (h0 ▸ cct)
     rw [← hcongr] at hph_out
     exact ⟨e_out, cast_ct_phase (moduli := B.P.q) h1.symm s _ _ hph_out, fun i =>

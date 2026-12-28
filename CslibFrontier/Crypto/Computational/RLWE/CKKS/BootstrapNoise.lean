@@ -50,12 +50,14 @@ sub-Gaussian `ℓ_∞` tail specialization for the four-stage CKKS bootstrapping
 
 ## Scope
 
-* **Deterministic extension above `L_top`:** `BootstrapKeys.rlk` is indexed by `k : ℕ`, whereas
-  `ckksBootstrap` accesses only levels `k ≤ L_top = ℓ_out + r + b + s + 1`. To avoid an infinite
-  product distribution, `bootstrapKeysLaw` samples the finite active slice `k : Fin (L_top + 1)`
-  via `Probability.PMF.pi` and `kskLaw`, and extends unused levels `k > L_top` deterministically
-  with noiseless `kskEncrypt P.b (castPoly s_key) (castPoly s_key ^ 2) 0 0` so `P.ValidRelinKeys`
-  holds across all `k : ℕ`.
+* **Zero-secret dummy extension above `L_top`:** `BootstrapKeys.rlk` is indexed by `k : ℕ`,
+  whereas `ckksBootstrap` accesses only levels `k ≤ L_top = ℓ_out + r + b + s + 1`. To avoid an
+  infinite product distribution without leaking secret-dependent data, `bootstrapKeysLaw` samples
+  the finite active slice `k : Fin (L_top + 1)` via `Probability.PMF.pi` and `kskLaw`, and fills
+  unused levels `k > L_top` with the secret-independent dummy key `⟨fun _ => ⟨0, 0⟩⟩`. The generic
+  bind helpers `toOuterMeasure_bootstrapGame_bind_le` and `succProbability_bootstrapGame_eq_one`
+  require active-level key congruence `hcong` and construct a proof-only ghost key bundle internally
+  to discharge `ValidBootstrapKeys`.
 * **Worst-case error propagation with probabilistic tails:** every key error is controlled
   entrywise in `ℓ_∞` and fed into the deterministic `decrypt_ckksBootstrap_error_le` envelope,
   requiring no independence assumption across reused keys in `CoeffToSlot`, `EvalMod`, and
@@ -78,7 +80,8 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.CKKS.bootstrapKeysLaw`: sampling distribution of `BootstrapKeys` via `PMF.pi`
-  and `kskLaw` on the active levels, with deterministic noiseless extension for `k > L_top`.
+  and `kskLaw` on the active levels, emitting the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩` for
+  `k > L_top`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapErrorGame`: probabilistic decoding-error game for
   `ckksBootstrap` checking whether any slot exceeds `ε_target`.
 
@@ -128,8 +131,8 @@ open scoped NNReal ENNReal
 `s_key`: samples the active relinearization keys (`k : Fin (L_top + 1)`), `CoeffToSlot` rotation
 and conjugation keys at `L_top`, and `SlotToCoeff` rotation keys at `ℓ_out` independently via
 `Probability.PMF.pi` and `kskLaw` with uniform masks and integer errors reduced modulo each level
-modulus. Unused relinearization levels `k > L_top` are filled deterministically with noiseless
-`kskEncrypt`. -/
+modulus. Unused relinearization levels `k > L_top` emit the secret-independent dummy key
+`⟨fun _ => ⟨0, 0⟩⟩`. -/
 @[expose] noncomputable def bootstrapKeysLaw {m : ℕ} (P : LeveledParams m) (L_top ℓ_out : ℕ)
     (ksC2s ksS2c : KeySwitchSpec) (s_key : Negacyclic ℤ (2 ^ m))
     (rlkErrLaw : Fin (L_top + 1) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -154,7 +157,7 @@ modulus. Unused relinearization levels `k > L_top` are filled deterministically 
         (galoisAutomorph (5 ^ j.val) (Odd.pow odd_five) sOut)
     let rlk (k : ℕ) : KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k) :=
       if hk : k ≤ L_top then rlkFin ⟨k, Nat.lt_succ_of_le hk⟩
-      else kskEncrypt P.b (castPoly (q := P.q k) s_key) ((castPoly (q := P.q k) s_key) ^ 2) 0 0
+      else ⟨fun _ => ⟨0, 0⟩⟩
     pure ⟨rlk, rotC2s, ckC2s, rotS2c⟩
 
 open Classical in
@@ -209,9 +212,10 @@ theorem succProbability_ckksBootstrapErrorGame_zero (P : LeveledParams 0)
 
 /-- Generic tail-peeling union bound for a `PMF Bool` game sampling `s_key ← secretLaw`,
 `keys ← bootstrapKeysLaw P L_top ℓ_out ksC2s ksS2c s_key ...`, a uniform mask `a` modulo `q₀`, and
-`v_in ← inPhaseLaw`: whenever `cont` puts `0` mass on `ev` for every valid key bundle and every
-`v_in ∉ badIn`, the probability of `ev` is at most `δ_s + δ_in` plus the digit-weighted sum of the
-four key-error tail bounds. -/
+`v_in ← inPhaseLaw`: whenever `cont` depends on `keys.rlk` only on active levels `k ≤ L_top`
+(`hcong`) and puts `0` mass on `ev` for every valid key bundle and every `v_in ∉ badIn`, the
+probability of `ev` is at most `δ_s + δ_in` plus the digit-weighted sum of the four key-error tail
+bounds. -/
 theorem toOuterMeasure_bootstrapGame_bind_le {m L_top ℓ_out q₀ : ℕ} [NeZero q₀]
     (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec}
     (hq_c2s : P.q L_top ≤ 2 ^ (ksC2s.ℓ * ksC2s.b)) (hq_s2c : P.q ℓ_out ≤ 2 ^ (ksS2c.ℓ * ksS2c.b))
@@ -236,6 +240,10 @@ theorem toOuterMeasure_bootstrapGame_bind_le {m L_top ℓ_out q₀ : ℕ} [NeZer
       {e | ¬ ∀ i, |e.coeffs i| ≤ (ksC2s.noiseBound : ℤ)} ≤ δ_ck)
     (hrotS2c : ∀ j, (rotS2cErrLaw j).toOuterMeasure
       {e | ¬ ∀ i, |e.coeffs i| ≤ (ksS2c.noiseBound : ℤ)} ≤ δ_rotS2c j)
+    (hcong : ∀ s_key (k₁ k₂ : BootstrapKeys P L_top ℓ_out ksC2s ksS2c) a v_in,
+      (∀ k, k ≤ L_top → k₁.rlk k = k₂.rlk k) →
+      k₁.rotC2s = k₂.rotC2s → k₁.ckC2s = k₂.ckC2s → k₁.rotS2c = k₂.rotS2c →
+      cont s_key k₁ a v_in = cont s_key k₂ a v_in)
     (hgood : ∀ s_key keys a v_in, ValidBootstrapKeys s_key keys → v_in ∉ badIn →
       (cont s_key keys a v_in).toOuterMeasure ev ≤ 0) :
     ((do
@@ -274,23 +282,28 @@ theorem toOuterMeasure_bootstrapGame_bind_le {m L_top ℓ_out q₀ : ℕ} [NeZer
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
     (Probability.PMF.toOuterMeasure_bind_le_add inPhaseLaw _ badIn ev 0
       fun v_in _ hv_ok => ?_).trans (by simpa only [add_zero] using hin)
-  have hkeys : ValidBootstrapKeys s_key ⟨fun k => if hk : k ≤ L_top then
-        rlkFin ⟨k, Nat.lt_succ_of_le hk⟩
+  let keysGhost : BootstrapKeys P L_top ℓ_out ksC2s ksS2c :=
+    ⟨fun k => if hk : k ≤ L_top then rlkFin ⟨k, Nat.lt_succ_of_le hk⟩
       else kskEncrypt P.b (castPoly (q := P.q k) s_key) ((castPoly (q := P.q k) s_key) ^ 2) 0 0,
-      rotC2s, ckC2s, rotS2c⟩ := by
+      rotC2s, ckC2s, rotS2c⟩
+  have hkeys : ValidBootstrapKeys s_key keysGhost := by
     refine ⟨⟨not_not.mp hs_ok, fun k => ?_⟩, ⟨hq_c2s, hrotC2s_ok⟩, ⟨hq_c2s, hck_ok⟩,
       ⟨hq_s2c, hrotS2c_ok⟩⟩
     by_cases hk : k ≤ L_top
-    · simpa only [hk, ↓reduceDIte] using hrlk_ok ⟨k, Nat.lt_succ_of_le hk⟩
+    · simpa only [keysGhost, dite_eq_left hk] using hrlk_ok ⟨k, Nat.lt_succ_of_le hk⟩
     · refine ⟨0, ?_, fun _ _ => by simp⟩
-      simpa only [hk, ↓reduceDIte] using isKSK_kskEncrypt P.b (castPoly (q := P.q k) s_key)
-        ((castPoly (q := P.q k) s_key) ^ 2) 0 0
-  exact hgood s_key _ a v_in hkeys hv_ok
+      simpa only [keysGhost, dite_eq_right hk] using isKSK_kskEncrypt P.b
+        (castPoly (q := P.q k) s_key) ((castPoly (q := P.q k) s_key) ^ 2) 0 0
+  refine Eq.trans_le (congrArg (fun μ : PMF Bool => μ.toOuterMeasure ev) ?_)
+    (hgood s_key keysGhost a v_in hkeys hv_ok)
+  exact hcong s_key _ keysGhost a v_in
+    (fun k hk => by simp only [keysGhost, dite_eq_left hk]) rfl rfl rfl
 
 /-- Generic `= 1` success-probability lemma for a `Game` sampling `s_key ← secretLaw`,
 `keys ← bootstrapKeysLaw P L_top ℓ_out ksC2s ksS2c s_key ...`, a uniform mask `a` modulo `q₀`, and
-`v_in ← inPhaseLaw`: if all sampled supports satisfy their validity bounds and `cont` puts `0` mass
-on `{false}` for every valid key bundle and in-phase input, then `succProbability = 1`. -/
+`v_in ← inPhaseLaw`: if all sampled supports satisfy their validity bounds, `cont` depends on
+`keys.rlk` only on active levels `k ≤ L_top` (`hcong`), and `cont` puts `0` mass on `{false}` for
+every valid key bundle and in-phase input, then `succProbability = 1`. -/
 theorem succProbability_bootstrapGame_eq_one {m L_top ℓ_out q₀ : ℕ} [NeZero q₀]
     (P : LeveledParams m) {ksC2s ksS2c : KeySwitchSpec}
     (hq_c2s : P.q L_top ≤ 2 ^ (ksC2s.ℓ * ksC2s.b)) (hq_s2c : P.q ℓ_out ≤ 2 ^ (ksS2c.ℓ * ksS2c.b))
@@ -309,6 +322,10 @@ theorem succProbability_bootstrapGame_eq_one {m L_top ℓ_out q₀ : ℕ} [NeZer
     (hrotC2s_supp : ∀ j e, e ∈ (rotC2sErrLaw j).support → ∀ i, |e.coeffs i| ≤ ksC2s.noiseBound)
     (hck_supp : ∀ e ∈ ckC2sErrLaw.support, ∀ i, |e.coeffs i| ≤ ksC2s.noiseBound)
     (hrotS2c_supp : ∀ j e, e ∈ (rotS2cErrLaw j).support → ∀ i, |e.coeffs i| ≤ ksS2c.noiseBound)
+    (hcong : ∀ s_key (k₁ k₂ : BootstrapKeys P L_top ℓ_out ksC2s ksS2c) a v_in,
+      (∀ k, k ≤ L_top → k₁.rlk k = k₂.rlk k) →
+      k₁.rotC2s = k₂.rotC2s → k₁.ckC2s = k₂.ckC2s → k₁.rotS2c = k₂.rotS2c →
+      cont s_key k₁ a v_in = cont s_key k₂ a v_in)
     (hcont : ∀ s_key keys a v_in, ValidBootstrapKeys s_key keys →
       v_in ∉ badIn → (cont s_key keys a v_in).toOuterMeasure {false} ≤ 0) :
     (Game.succProbability (do
@@ -338,7 +355,7 @@ theorem succProbability_bootstrapGame_eq_one {m L_top ℓ_out q₀ : ℕ} [NeZer
       (fun _ => 0) (z0 hs_supp)
       (Probability.PMF.toOuterMeasure_eq_zero_of_forall_notMem_support _ hin_supp).le
       (fun k => z0 (hrlk_supp k)) (fun j => z0 (hrotC2s_supp j)) (z0 hck_supp)
-      (fun j => z0 (hrotS2c_supp j)) hcont
+      (fun j => z0 (hrotS2c_supp j)) hcong hcont
   have hfail : g.failProbability ≤ 0 := by
     rw [Game.failProbability, ← PMF.toOuterMeasure_apply_singleton]
     exact hnn.trans (by simp)
@@ -405,7 +422,10 @@ theorem succProbability_ckksBootstrapErrorGame_le {m b s r ℓ_out q₀ B_v : �
   rw [← PMF.toOuterMeasure_apply_singleton]
   refine toOuterMeasure_bootstrapGame_bind_le P hq_c2s hq_s2c secretLaw rlkErrLaw rotC2sErrLaw
     ckC2sErrLaw rotS2cErrLaw inPhaseLaw _ {true} _ δ_s δ_in δ_rlk δ_rotC2s δ_ck δ_rotS2c
-    hs hin hrlk hrotC2s hck hrotS2c fun s_key keys a v_in hkeys hv_ok => ?_
+    hs hin hrlk hrotC2s hck hrotS2c
+    (fun _ _ _ _ _ hrlk hrotC hckC hrotS => by
+      simp only [ckksBootstrap_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS])
+    fun s_key keys a v_in hkeys hv_ok => ?_
   obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
   have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
       Ciphertext (2 ^ m) q₀).phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in := by
@@ -472,7 +492,10 @@ theorem succProbability_ckksBootstrapErrorGame_eq_one {m b s r ℓ_out q₀ B_v 
       ∀ j : Fin (2 ^ m / 2),
         ‖embedInt (pow_ne_zero m two_ne_zero) v_in j - (Δ_msg : ℂ) * z_actual j‖ ≤ E_msg)}
     _ hs_supp (fun _ hv => not_not.mpr (hin_supp _ hv))
-    hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp fun s_key keys a v_in hkeys hv_ok => by
+    hrlk_supp hrotC2s_supp hck_supp hrotS2c_supp
+    (fun _ _ _ _ _ hrlk hrotC hckC hrotS => by
+      simp only [ckksBootstrap_congr_rlk P (fun k _ hk _ => hrlk k hk) hrotC hckC hrotS])
+    fun s_key keys a v_in hkeys hv_ok => by
       obtain ⟨hv_in, hz⟩ := not_not.mp hv_ok
       have hph : (⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩ :
           Ciphertext (2 ^ m) q₀).phase (castPoly (q := q₀) s_key) = castPoly (q := q₀) v_in := by
@@ -839,5 +862,54 @@ private example :
     (fun _ _ hp i => (abs_coeffs_witCoinPolyLaw hp i).trans (by norm_num))
     (fun _ hp i => (abs_coeffs_witCoinPolyLaw hp i).trans (by norm_num))
     (fun _ _ hp i => (abs_coeffs_witCoinPolyLaw hp i).trans (by norm_num))
+
+-- Witness 3 (inactive-level relinearization-key isolation): for every `k > L_top` and arbitrary
+-- secret `s_key`, `bootstrapKeysLaw` emits the constant zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`,
+-- every sampled level `k : Fin (L_top + 1)` carries a genuine `IsKSK` relinearization key, and
+-- `ckksBootstrapErrorGame` is definitionally coupled to `bootstrapKeysLaw`.
+open Classical in
+private example {m b s r ℓ_out q₀ : ℕ} [NeZero q₀] (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec} (s_key : Negacyclic ℤ (2 ^ m))
+    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErrLaw : Fin (ℓ_out + r + b + s + 1 + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (rotC2sErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m)))
+    (ckC2sErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rotS2cErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m)))
+    (inPhaseLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (Δ_dec : ℝ) (z : Fin (2 ^ m / 2) → ℂ) (ε_target : ℝ) :
+    (∀ k, ℓ_out + r + b + s + 1 < k →
+      (bootstrapKeysLaw P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c s_key rlkErrLaw rotC2sErrLaw
+        ckC2sErrLaw rotS2cErrLaw).map (fun keys => keys.rlk k) = PMF.pure ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ keys ∈ (bootstrapKeysLaw P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c s_key rlkErrLaw
+        rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw).support,
+      ∀ k : Fin (ℓ_out + r + b + s + 1 + 1),
+        let _ : NeZero (P.q k.val) := ⟨(P.q_pos k.val).ne'⟩
+        ∃ e, IsKSK P.b (castPoly s_key) ((castPoly s_key) ^ 2) (keys.rlk k.val) e ∧
+          ∀ j, e j ∈ (rlkErrLaw k).support) ∧
+    ckksBootstrapErrorGame P b s r ℓ_out q₀ ksC2s ksS2c secretLaw rlkErrLaw rotC2sErrLaw
+      ckC2sErrLaw rotS2cErrLaw inPhaseLaw diags c Δ_dec z ε_target =
+      (do
+        let s_key ← secretLaw
+        let keys ← bootstrapKeysLaw P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c s_key
+          rlkErrLaw rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw
+        let a ← PMF.uniformOfFintype (Negacyclic (ZMod q₀) (2 ^ m))
+        let v_in ← inPhaseLaw
+        let ct_in : Ciphertext (2 ^ m) q₀ :=
+          ⟨a, a * castPoly (q := q₀) s_key + castPoly (q := q₀) v_in⟩
+        let ct_out := ckksBootstrap P keys diags c ct_in
+        pure (decide (∃ j : Fin (2 ^ m / 2),
+          ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) Δ_dec
+            (castPoly (q := P.q ℓ_out) s_key) ct_out j - z j‖))) := by
+  refine ⟨fun k hk => ?_, fun keys hmem k => ?_, rfl⟩
+  · simp only [bootstrapKeysLaw, dite_eq_right (Nat.not_le.mpr hk), pmf_norm, PMF.map_bind,
+      PMF.pure_map, PMF.bind_const]
+  · let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
+    rw [bootstrapKeysLaw] at hmem
+    simp only [Bind.bind, Pure.pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hmem
+    obtain ⟨rlkFin, hrlk, _, -, _, -, _, -, rfl⟩ := hmem
+    have hk := (Probability.PMF.mem_support_pi_iff _ rlkFin).mp hrlk k
+    simpa only [dite_eq_left (Nat.lt_succ_iff.mp k.isLt)] using
+      exists_isKSK_of_mem_support_kskLaw hk
 
 end Cslib.Crypto.RLWE.CKKS
