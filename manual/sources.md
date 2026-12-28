@@ -10445,6 +10445,15 @@ For each mask of flips the two independent sums enter as their sum and differenc
 Each section in these coordinates is an interval, so the one-dimensional comparison for arbitrary endpoints applies twice.
 The joint probability differs from the matching Gaussian probability by at most `488ε/√(1−ρ²)`.
 [CorrelatedSignConvex](../CslibFrontierResults/Entries/CorrelatedSignConvex.lean) registers this as an independent result for the specific sign sums.
+[CorrelatedSignMoments](../CslibFrontier/Foundations/BooleanAnalysis/CorrelatedSignMoments.lean) proves the inverse covariance factorization in (a) and computes the quadratic form in (b).
+For equal and opposite signs respectively, the squared normalized lengths are `2a²/(1 + ρ)` and `2a²/(1 − ρ)`.
+Weighting their three-halves powers by the agreement and disagreement probabilities gives the bound `4ε/√(1 − ρ²)` on the sum of normalized third moments for unit weights of magnitude at most `ε`.
+[ODonnellCorrelatedSignMoments](../CslibFrontierResults/Entries/ODonnellCorrelatedSignMoments.lean) registers (a) and (b).
+[CorrelatedSignReduction](../CslibFrontier/Foundations/BooleanAnalysis/CorrelatedSignReduction.lean) proves the conditional deduction in Exercise 5.33(c) from the finite bivariate case of Theorem 5.38.
+The constant `C` in the convex-set hypothesis includes the dimensional factor `2^(1/4)`.
+A coordinate consists of a fair sign and an independent flip with probability `(1−ρ)/2`.
+The reduction checks centering, the full covariance, the weighted third moment and the product law.
+For homogeneous thresholds, even with ties, the resulting stability error is at most `16Cε/√(1−ρ²)`.
 The general third-moment estimate in Theorem 5.38 remains open.
 For the 2/π Theorem (§5.4, pp. 127–129), [RegularLevelOne](../CslibFrontier/Foundations/BooleanAnalysis/RegularLevelOne.lean) gives (5.16) with error `8ε` for functions valued in `[-1,1]` whose singleton coefficients have magnitude at most `ε`.
 When a Boolean function satisfies the same singleton bound and has degree-one weight at least `2/π − ε`, it disagrees with the sign of its degree-one part on at most a `23√ε` fraction of inputs, taking the sign of zero to be `+1` as on p. 113.
