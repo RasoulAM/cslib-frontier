@@ -57,9 +57,10 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.PublicKey.phaseWordResidues` (interface lemma `phaseWordResidues_eq`):
   word-level modular phase residue extraction `b - a * s mod q`.
-* `Cslib.Crypto.RLWE.PublicKey.bfvDecryptWord` (interface lemma `bfvDecryptWord_eq`),
-  `Cslib.Crypto.RLWE.PublicKey.bgvDecryptWord` (interface lemma `bgvDecryptWord_eq`): word-level
-  BFV and BGV decryption on encoded secret-key and ciphertext words.
+* `Cslib.Crypto.RLWE.PublicKey.bfvDecryptWord` (interface lemmas `bfvDecryptWord_def`,
+  `bfvDecryptWord_eq`), `Cslib.Crypto.RLWE.PublicKey.bgvDecryptWord` (interface lemmas
+  `bgvDecryptWord_def`, `bgvDecryptWord_eq`): word-level BFV and BGV decryption on encoded
+  secret-key and ciphertext words.
 * `Cslib.Crypto.RLWE.PublicKey.exceedsBoundRes`: Boolean residue-list predicate checking whether
   any of the first `d` coordinates has centered magnitude modulo `q` strictly greater than `B`.
 * `Cslib.Crypto.RLWE.PublicKey.pkDecryptErrorGame`: fresh-encryption decryption-failure game for a
@@ -136,11 +137,25 @@ def bfvDecryptWord (d t q : ℕ) (sk ct : List Bool) : List Bool :=
   encList encNat
     ((phaseWordResidues d q sk ct).map fun (r : ℕ) => ZMod.modulusSwitchResidue q t (r : ℤ))
 
+/-- Unfolding interface lemma for `bfvDecryptWord`. -/
+theorem bfvDecryptWord_def (d t q : ℕ) (sk ct : List Bool) :
+    bfvDecryptWord d t q sk ct =
+      encList encNat
+        ((phaseWordResidues d q sk ct).map fun (r : ℕ) => ZMod.modulusSwitchResidue q t (r : ℤ)) :=
+  by unfold bfvDecryptWord; rfl
+
 /-- Word-level BGV decryption: computes phase residues `b - a * s mod q`, takes centered lifts via
 `valMinAbsResidue`, and reduces modulo `t`. -/
 def bgvDecryptWord (d t q : ℕ) (sk ct : List Bool) : List Bool :=
   encList encNat
     ((phaseWordResidues d q sk ct).map fun r => (valMinAbsResidue q r % (t : ℤ)).toNat)
+
+/-- Unfolding interface lemma for `bgvDecryptWord`. -/
+theorem bgvDecryptWord_def (d t q : ℕ) (sk ct : List Bool) :
+    bgvDecryptWord d t q sk ct =
+      encList encNat
+        ((phaseWordResidues d q sk ct).map fun r => (valMinAbsResidue q r % (t : ℤ)).toNat) :=
+  by unfold bgvDecryptWord; rfl
 
 /-- `bfvDecryptWord` agrees with `BFV.decrypt` on encoded secret residues and ciphertexts. -/
 theorem bfvDecryptWord_eq {d t q : ℕ} [NeZero q] [NeZero t] (sk : List ℕ) (ct : Ciphertext d q) :
