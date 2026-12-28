@@ -26,13 +26,13 @@ spanning in-arborescence subdigraphs `T ≤ G` (`Cslib.Multidigraph.arborescence
 `arcMatrix` specializes to `Cslib.ForMathlib.Digraph.adjMatrix`
 (`Cslib.Multidigraph.arcMatrix_arcSrc_arcTgt`).
 
-Their number is the determinant of the reduced Laplacian of the *arc-count matrix*, whose entry
-`(u, w)` is the number of arcs from `u` to `w` (`Cslib.Multidigraph.arcMatrix`). This is the
-directed matrix-tree theorem [Tutte1948] for multidigraphs
-(`Cslib.Multidigraph.det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence`), derived from
-the parent-function form `Cslib.ForMathlib.Digraph.det_laplacian_submatrix_eq_finsum_reachable` by
-sorting the
-arborescences by the vertices `tgt (f v)` that their arcs reach.
+For finite vertex and arc types, their number is the determinant of the reduced Laplacian of the
+*arc-count matrix*, whose entry `(u, w)` is the number of arcs from `u` to `w`
+(`Cslib.Multidigraph.arcMatrix`). The proof groups arborescences by the target vertices
+`tgt (f v)` of their chosen arcs and applies the parent-function formula
+`Cslib.ForMathlib.Digraph.det_laplacian_submatrix_eq_finsum_reachable`. For background on the
+directed matrix-tree theorem and root independence, see [Stanley2013], Theorem 10.4 and
+Corollary 10.3.
 
 ## Main definitions
 
@@ -45,17 +45,19 @@ arborescences by the vertices `tgt (f v)` that their arcs reach.
 * `Cslib.Multidigraph.arcMatrix_arcSrc_arcTgt`:
   `arcMatrix (arcSrc G) (arcTgt G) R = Cslib.ForMathlib.Digraph.adjMatrix R G`.
 * `Cslib.Multidigraph.det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence`: the
-  directed matrix-tree theorem for multidigraphs.
+  reduced Laplacian determinant counts spanning in-arborescences of finite multidigraphs,
+  including disconnected ones.
 * `Cslib.Multidigraph.natCard_isInArborescence_eq`: root independence of the spanning
-  in-arborescence count on balanced multidigraphs ([Stanley2013], Corollary 10.3).
+  in-arborescence count on balanced multidigraphs with finitely many arcs.
 
 ## References
 
 * [W. T. Tutte, *The dissection of equilateral triangles into equilateral triangles*][Tutte1948]
   (Theorem 3.6, according to [Stanley2013], Chapter 10 notes; the primary source was not
   inspected)
-* [R. P. Stanley, *Topics in Algebraic Combinatorics*][Stanley2013], Theorem 10.4 (the directed
-  matrix-tree theorem for digraphs with parallel arcs and loops)
+* [R. P. Stanley, *Topics in Algebraic Combinatorics*][Stanley2013], Theorem 10.4 (directed
+  matrix-tree theorem for connected digraphs with parallel arcs and loops) and Corollary 10.3
+  (root independence)
 -/
 
 public section
@@ -71,13 +73,13 @@ variable (R : Type*) [NatCast R] [Fintype E] [DecidableEq V] in
 /-- The **arc-count matrix** of a multidigraph: the entry `(u, w)` is the number of arcs from `u`
 to `w`. -/
 def arcMatrix : Matrix V V R :=
-  Matrix.of fun u w => ((Finset.univ.filter fun e => src e = u ∧ tgt e = w).card : R)
+  Matrix.of fun u w => ((arcsBetween src tgt u w).card : R)
 
 /-- The entries of the arc-count matrix. -/
 @[simp]
 theorem arcMatrix_apply {R : Type*} [NatCast R] [Fintype E] [DecidableEq V] (u w : V) :
     arcMatrix src tgt R u w = ((Finset.univ.filter fun e => src e = u ∧ tgt e = w).card : R) := by
-  rw [arcMatrix, Matrix.of_apply]
+  rfl
 
 omit E src tgt in
 /-- On the arc multidigraph of `G : Digraph V`, `arcMatrix` equals
@@ -86,17 +88,19 @@ theorem arcMatrix_arcSrc_arcTgt (R : Type*) [AddMonoidWithOne R] [Fintype V] [De
     (G : Digraph V) [DecidableRel G.Adj] :
     arcMatrix (arcSrc G) (arcTgt G) R = Cslib.ForMathlib.Digraph.adjMatrix R G := by
   ext u w
-  rw [arcMatrix_apply, Cslib.ForMathlib.Digraph.adjMatrix_apply]
+  change ((arcsBetween (arcSrc G) (arcTgt G) u w).card : R) = _
+  rw [Cslib.ForMathlib.Digraph.adjMatrix_apply]
   split_ifs with huw
-  · have huniq : (Finset.univ.filter fun e : Arc G => arcSrc G e = u ∧ arcTgt G e = w) =
+  · have huniq : arcsBetween (arcSrc G) (arcTgt G) u w =
         {⟨(u, w), huw⟩} := by
       ext e
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton, arc_ext_iff,
-        arcSrc_mk, arcTgt_mk]
+      simp only [arcsBetween, Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_singleton,
+        arc_ext_iff, arcSrc_mk, arcTgt_mk]
     rw [huniq, Finset.card_singleton, Nat.cast_one]
-  · have hempty : (Finset.univ.filter fun e : Arc G => arcSrc G e = u ∧ arcTgt G e = w) = ∅ := by
+  · have hempty : arcsBetween (arcSrc G) (arcTgt G) u w = ∅ := by
       ext e
-      simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty, iff_false]
+      simp only [arcsBetween, Finset.mem_filter, Finset.mem_univ, true_and, Finset.notMem_empty,
+        iff_false]
       rintro ⟨rfl, rfl⟩
       exact huw e.property
     rw [hempty, Finset.card_empty, Nat.cast_zero]
@@ -138,11 +142,11 @@ noncomputable def arborescenceEquivSubdigraph (G : Digraph V) (r : V) :
         exact hw.symm
       right_inv := fun ⟨T, _, hT⟩ => Subtype.ext (Digraph.ext (hrel T hT).symm) }
 
-/-- **The directed matrix-tree theorem** for multidigraphs [Tutte1948] ([Stanley2013],
-Theorem 10.4). The determinant of the reduced Laplacian of the arc-count matrix, the out-degree
-matrix minus the arc-count matrix with the row and column of `r` deleted, is the number of spanning
-in-arborescences rooted at `r` (arcs directed towards `r`). Loops do not contribute. The source
-assumes a connected digraph; connectivity is not needed. -/
+/-- For a multidigraph with finite vertex and arc types, the determinant of the out-degree
+Laplacian with the row and column of `r` deleted counts spanning in-arborescences rooted at `r`.
+Loops cancel, and the formula also applies to disconnected multidigraphs. For background, see
+[Stanley2013], Theorem 10.4. Stanley’s Chapter 10 notes attribute it to [Tutte1948],
+Theorem 3.6. -/
 theorem det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence (R : Type*) [CommRing R]
     [Fintype V] [DecidableEq V] [Fintype E] (r : V) :
     ((arcMatrix src tgt R).laplacian.submatrix (Subtype.val : {v // v ≠ r} → V)
@@ -155,7 +159,7 @@ theorem det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence (R : Type*
   let Arb := {f : {v // v ≠ r} → E // IsInArborescence src tgt r f}
   let φ : Arb → {g // P g} := fun f => ⟨fun v => tgt (f.val v), f.property.reachable⟩
   have hfib : ∀ g : {g // P g}, Nat.card {f // φ f = g} =
-      ∏ i : {v // v ≠ r}, (Finset.univ.filter fun e => src e = i ∧ tgt e = g.val i).card := by
+      ∏ i : {v // v ≠ r}, (arcsBetween src tgt i (g.val i)).card := by
     intro g
     let ψ : {f // φ f = g} ≃ ((i : {v // v ≠ r}) → {e // src e = i ∧ tgt e = g.val i}) :=
       { toFun := fun f i =>
@@ -170,9 +174,9 @@ theorem det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence (R : Type*
         right_inv := fun _ => rfl }
     rw [Nat.card_congr ψ, Nat.card_pi]
     refine Finset.prod_congr rfl fun i _ => ?_
-    rw [Nat.card_eq_fintype_card, Fintype.card_subtype]
+    rw [Nat.card_eq_fintype_card, Fintype.card_subtype, arcsBetween]
   have hcard : Nat.card Arb = ∑ g : {g // P g},
-      ∏ i : {v // v ≠ r}, (Finset.univ.filter fun e => src e = i ∧ tgt e = g.val i).card := by
+      ∏ i : {v // v ≠ r}, (arcsBetween src tgt i (g.val i)).card := by
     rw [← Nat.card_congr (Equiv.sigmaFiberEquiv φ), Nat.card_sigma]
     exact Finset.sum_congr rfl fun g _ => hfib g
   change _ = ((Nat.card Arb : ℕ) : R)
@@ -181,18 +185,10 @@ theorem det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence (R : Type*
   rw [Nat.cast_prod]
   exact Finset.prod_congr rfl fun i _ => arcMatrix_apply src tgt _ _
 
-private theorem card_filter_eq_sum_card_filter {V E : Type*} [DecidableEq V] [Fintype V]
-    [Fintype E] (φ ψ : E → V) (x : V) :
-    (Finset.univ.filter fun e => φ e = x).card =
-      ∑ y : V, (Finset.univ.filter fun e => φ e = x ∧ ψ e = y).card := by
-  classical
-  simpa only [Finset.filter_filter, Finset.mem_univ, and_true] using
-    (Finset.sum_card_fiberwise_eq_card_filter
-      (Finset.univ.filter fun e => φ e = x) Finset.univ ψ).symm
-
-/-- **Root independence of the arborescence count** ([Stanley2013], Corollary 10.3). In any finite
-balanced multidigraph (`∀ v, outdeg v = indeg v`), the number of spanning in-arborescences rooted
-at `u` equals that rooted at `v`. Connectivity and positive out-degree are not required. -/
+/-- In a balanced multidigraph with finitely many arcs, the spanning in-arborescence count is
+independent of the root. This includes disconnected graphs, vertices of degree zero, and infinite
+vertex types. In the infinite case both counts are zero. For background, see [Stanley2013],
+Corollary 10.3. -/
 theorem natCard_isInArborescence_eq [DecidableEq V] [Fintype E]
     (hbal : ∀ v, (Finset.univ.filter fun e => src e = v).card =
       (Finset.univ.filter fun e => tgt e = v).card) (u v : V) :
@@ -204,14 +200,11 @@ theorem natCard_isInArborescence_eq [DecidableEq V] [Fintype E]
     rw [← det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence src tgt ℤ u,
       ← det_laplacian_arcMatrix_submatrix_eq_natCard_isInArborescence src tgt ℤ v]
     refine Matrix.det_laplacian_submatrix_eq (arcMatrix src tgt ℤ) (fun x => ?_) u v
-    have hrow : ∑ w : V, arcMatrix src tgt ℤ x w =
-        ((Finset.univ.filter fun e => src e = x).card : ℤ) := by
-      simp only [arcMatrix_apply, ← Nat.cast_sum, ← card_filter_eq_sum_card_filter src tgt x]
-    have hcol : ∑ z : V, arcMatrix src tgt ℤ z x =
-        ((Finset.univ.filter fun e => tgt e = x).card : ℤ) := by
-      simp only [arcMatrix_apply, ← Nat.cast_sum, Nat.cast_inj]
-      rw [card_filter_eq_sum_card_filter tgt src x]
-      exact Finset.sum_congr rfl fun z _ => congrArg Finset.card (by ext e; simp [and_comm])
+    have hrow := sum_arcsBetween_out src tgt (fun _ => (1 : ℤ)) x
+    have hcol := sum_arcsBetween_in src tgt (fun _ => (1 : ℤ)) x
+    simp only [Finset.sum_const, nsmul_eq_mul, mul_one] at hrow hcol
+    change (∑ w : V, ((arcsBetween src tgt x w).card : ℤ)) =
+      ∑ z : V, ((arcsBetween src tgt z x).card : ℤ)
     rw [hrow, hcol, hbal x]
   · obtain ⟨w, hw⟩ := @Infinite.exists_notMem_finset V (not_finite_iff_infinite.1 hfin)
       ({u, v} ∪ Finset.univ.image src)

@@ -214,9 +214,9 @@ private lemma multiLaplacianEntry_eq {mem : ℕ → Prop} [Fintype {v // mem v}]
     have hfib :
         ∑ w ∈ Finset.univ.erase u, (Finset.univ.filter fun e => src e = u ∧ tgt e = w).card =
           (Finset.univ.filter fun e => src e = u ∧ tgt e ≠ u).card := by
-      simpa only [Finset.filter_filter, Finset.mem_erase, Finset.mem_univ, and_true] using
-        Finset.sum_card_fiberwise_eq_card_filter
-          (Finset.univ.filter fun e => src e = u) (Finset.univ.erase u) tgt
+      simpa only [Finset.sum_singleton, Finset.sum_const, nsmul_one, Nat.cast_id,
+        Multidigraph.arcsBetween, Finset.mem_singleton, Finset.mem_erase, Finset.mem_univ, and_true]
+        using Multidigraph.sum_arcsBetween src tgt (fun _ => (1 : ℕ)) {u} (Finset.univ.erase u)
     rw [hfib]
     congr 1
     ext i

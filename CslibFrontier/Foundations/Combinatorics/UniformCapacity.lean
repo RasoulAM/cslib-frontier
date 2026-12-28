@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Samuel Schlesinger. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Samuel Schlesinger
+Authors: Samuel Schlesinger, Brandon Weeks
 -/
 
 module
@@ -28,6 +28,9 @@ filled with participants of positive capacity. Removing that task preserves the 
 
 ## Main results
 
+* `Cslib.ForMathlib.Finset.exists_bounded_amounts`: allocate a prescribed total subject to
+  individual capacities.
+
 * `Cslib.ForMathlib.Finset.exists_card_eq_load_le_iff`: exact feasibility of a uniform finite
   allocation, with each participant's load expressed as a sum of membership indicators.
 -/
@@ -39,7 +42,27 @@ open scoped BigOperators
 
 namespace Cslib.ForMathlib.Finset
 
-variable {α : Type*} [Fintype α] [DecidableEq α]
+variable {α : Type*}
+
+/-- A natural amount up to the sum of the capacities on `A` can be allocated among its
+elements without exceeding any individual capacity. -/
+theorem exists_bounded_amounts (A : Finset α) (c : α → ℕ) {n : ℕ}
+    (hn : n ≤ ∑ e ∈ A, c e) :
+    ∃ g : α → ℕ, (∀ e, g e ≤ c e) ∧ (∑ e ∈ A, g e) = n := by
+  classical
+  let units := A.sigma fun e => range (c e)
+  have hcard : units.card = ∑ e ∈ A, c e := by simp [units, card_sigma]
+  obtain ⟨B, hB, hBn⟩ := exists_subset_card_eq (hcard ▸ hn)
+  refine ⟨fun e => (B.filter fun p => p.1 = e).card, fun e => ?_, ?_⟩
+  · have hsub : B.filter (fun p => p.1 = e) ⊆ ({e} : Finset α).sigma (fun i => range (c i)) := by
+      intro p hp
+      obtain ⟨hpB, he⟩ := mem_filter.mp hp
+      exact mem_sigma.mpr ⟨mem_singleton.mpr he, (mem_sigma.mp (hB hpB)).2⟩
+    simpa only [card_sigma, sum_singleton, card_range] using card_le_card hsub
+  · rw [← hBn]
+    exact (card_eq_sum_card_fiberwise fun _ hp => (mem_sigma.mp (hB hp)).1).symm
+
+variable [Fintype α] [DecidableEq α]
 
 private theorem exists_card_eq_load_le_of_mul_le_sum_min (cap : α → ℕ) (k q : ℕ)
     (h : k * q ≤ ∑ p, min k (cap p)) :

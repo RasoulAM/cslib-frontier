@@ -347,14 +347,6 @@ private theorem det_add_allOnes_eq_sq_mul_submatrix {N : ℕ} (L : Matrix (Fin N
     Matrix.det_fromBlocks₁₁ A B C D, hschur]
   simp [A]
 
-private theorem sum_filter_pair_eq_card_filter {α β : Type*} [Fintype α] [Fintype β]
-    [DecidableEq β] (f g : α → β) (u : β) :
-    (∑ v : β, ((Finset.univ : Finset α).filter fun e => f e = u ∧ g e = v).card) =
-      ((Finset.univ : Finset α).filter fun e => f e = u).card := by
-  simpa only [Finset.filter_filter, Finset.mem_univ, and_true] using
-    Finset.sum_card_fiberwise_eq_card_filter
-      ((Finset.univ : Finset α).filter fun e => f e = u) Finset.univ g
-
 private theorem deBruijn_arcMatrix_row_col_sum (k n : ℕ) (hk : 1 ≤ k) (hn : 1 ≤ n) :
     let A : Matrix (Fin (k ^ (n - 1))) (Fin (k ^ (n - 1))) ℚ :=
       (Int.castRingHom ℚ).mapMatrix
@@ -363,14 +355,16 @@ private theorem deBruijn_arcMatrix_row_col_sum (k n : ℕ) (hk : 1 ≤ k) (hn : 
     (∀ u, ∑ v, A u v = (k : ℚ)) ∧ (∀ v, ∑ u, A u v = (k : ℚ)) := by
   set D := deBruijnDigraph k n hk hn
   refine ⟨fun u => ?_, fun v => ?_⟩
-  · simp only [RingHom.mapMatrix_apply, Matrix.map_apply, Cslib.Multidigraph.arcMatrix_apply,
-      eq_intCast, Int.cast_natCast, ← Nat.cast_sum, sum_filter_pair_eq_card_filter]
-    exact congrArg Nat.cast (deBruijn_outDeg_eq k n hk hn u)
-  · have hcard : (∑ u, (Finset.univ.filter fun e => D.tail e = u ∧ D.head e = v).card) = k :=
-      (Finset.sum_congr rfl fun u _ => congrArg Finset.card (by ext e; simp [and_comm])).trans
-        ((sum_filter_pair_eq_card_filter D.head D.tail v).trans (deBruijn_inDeg_eq k n hk hn v))
+  · have hrow := Cslib.Multidigraph.sum_arcsBetween_out D.tail D.head (fun _ => (1 : ℕ)) u
+    simp only [Finset.sum_const, nsmul_one, Nat.cast_id, Cslib.Multidigraph.arcsBetween] at hrow
     simp only [RingHom.mapMatrix_apply, Matrix.map_apply, Cslib.Multidigraph.arcMatrix_apply,
-      eq_intCast, Int.cast_natCast, ← Nat.cast_sum, hcard]
+      eq_intCast, Int.cast_natCast, ← Nat.cast_sum]
+    exact congrArg Nat.cast (hrow.trans (deBruijn_outDeg_eq k n hk hn u))
+  · have hcol := Cslib.Multidigraph.sum_arcsBetween_in D.tail D.head (fun _ => (1 : ℕ)) v
+    simp only [Finset.sum_const, nsmul_one, Nat.cast_id, Cslib.Multidigraph.arcsBetween] at hcol
+    simp only [RingHom.mapMatrix_apply, Matrix.map_apply, Cslib.Multidigraph.arcMatrix_apply,
+      eq_intCast, Int.cast_natCast, ← Nat.cast_sum]
+    exact congrArg Nat.cast (hcol.trans (deBruijn_inDeg_eq k n hk hn v))
 
 private theorem mapMatrix_laplacian_submatrix {N : ℕ} (M : Matrix (Fin N) (Fin N) ℤ) (r : Fin N) :
     (Int.castRingHom ℚ).mapMatrix
