@@ -162,15 +162,16 @@ theorem output_iff (result : InferenceResult layout Base rows mem waves)
   constructor
   · rintro ⟨s, saved, adm⟩
     have ok := (output_isSome_iff p).mp (Option.isSome_of_eq_some saved)
+    obtain ⟨τ, gen⟩ := output_generic result saved
+    obtain ⟨δ, rfl⟩ := (Signature.admits_iff gen).mp adm
     obtain ⟨labels, reads, _⟩ := result.shared
     rw [output_eq ok reads] at saved
     obtain rfl := Option.some.inj saved
-    obtain ⟨σ, valid, rfl⟩ := adm
-    exact ⟨fun q => σ (labels (port q)), (output_joint_iff result _).mp
-      ⟨_, _, _, valid, output_eq ok reads, fun _ => rfl⟩, rfl⟩
+    exact ⟨fun q => (τ (labels (port q))).subst δ, (output_joint_iff result _).mp
+      ⟨_, _, _, gen.1.subst δ, output_eq ok reads, fun _ => rfl⟩, rfl⟩
   · rintro ⟨τ, sol, rfl⟩
     obtain ⟨_, _, _, valid, desc, types⟩ := (output_joint_iff result τ).mpr sol
-    exact ⟨_, desc p, _, valid, types p⟩
+    exact ⟨_, desc p, _, Signature.holds_of_edges valid, types p⟩
 
 /-- On acceptance there is one valuation for all ports with depth strictly
 below the last completed peeling wave. This also bounds how far a walk

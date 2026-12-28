@@ -63,7 +63,7 @@ theorem depth (le : p.principalDepth n ≤ d) : JointDepth (p.jobs n) table d :=
   obtain ⟨_, solved, ok⟩ := Plan.principalDepth_le_iff.mp le
   have each (j : Fin (p.jobs n).length) :=
     have get := List.getElem?_eq_getElem j.isLt
-    snap.job_depth (snap.on_plan ord solved) get (by simpa using jobs _ _ get) (ok j)
+    (snap.on_plan ord solved).job_depth get (by simpa using jobs _ _ get) (ok j)
   choose σ sol bound using each
   let arr := assembly b (p.jobs n) (fun j => refresh table ((p.jobs n).get j))
   obtain ⟨τ, solved, atJob⟩ := arr.extend (unknown ()) (σ := σ) sol

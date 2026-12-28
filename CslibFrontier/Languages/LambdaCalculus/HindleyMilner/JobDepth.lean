@@ -9,8 +9,9 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.PlanDepth
-public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Snapshot
+public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Iteration
 public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.JobTemplate
+import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.SlotDepth
 
 /-!
 # Instance slots preserve depth
@@ -23,7 +24,7 @@ the very same bound, independently of slot capacity.
 
 ## Main results
 
-* `RoundTable.Snapshot.job_depth` bounds a job in any snapshot.
+* `RoundTable.Invariant.job_depth` bounds a job in any snapshot.
 * `RoundTable.depth_of_job` recovers the syntax and input depth bounds
   from the solved rows when each input signature is sound.
 -/
@@ -43,7 +44,6 @@ variable {rs : List Region} {b d i k t : ℕ} {r : Region} {db : Results Empty}
 
 private theorem extend_inputs (inst : Region.Instances db r.reads ts)
     (args : ∀ a ∈ ts, a.arrowDepth ≤ d)
-    (live : ∀ i ∈ r.reads, (table i).signature.Live)
     (allow : ∀ i ∈ r.reads, ∀ a : Mono Empty Unit, Region.Instance (db i) a →
       (table i).signature.Admits a) :
     ∃ σ : Fin (inputs table r).size → Mono Empty Unit,
@@ -57,7 +57,7 @@ private theorem extend_inputs (inst : Region.Instances db r.reads ts)
         τ 0 = ty j ∧ ∀ i, (τ i).arrowDepth ≤ d := by
     have use := List.get_mem r.reads j
     have ok := List.Forall₂.get inst j.isLt (j.cast len).isLt
-    obtain ⟨τ, h, root, bound⟩ := (live _ use).bounded (allow _ use (ty j) ok)
+    obtain ⟨τ, h, root, bound⟩ := (table (r.reads.get j)).live.bounded (allow _ use (ty j) ok)
     exact ⟨τ, h, root, fun i => (bound i).trans (args _ (List.get_mem _ _))⟩
   choose τ valid root bound using each
   obtain ⟨σ, holds, addr⟩ := Pool.uniform_extend
@@ -78,8 +78,7 @@ private theorem extend_inputs (inst : Region.Instances db r.reads ts)
     rw [addr]
     exact bound _ _
 
-theorem Snapshot.job_depth (snap : Snapshot rs Empty t table)
-    (inv : Invariant rs db Unit t table) (get : rs[i]? = some r)
+theorem Invariant.job_depth (inv : Invariant rs db Unit t table) (get : rs[i]? = some r)
     (scopeOK : r.Scoped 0 i) (ok : Region.HasDepth db r d) :
     ∃ τ : Fin (2 * size b r) → Mono Empty Unit,
       (∀ i, (((refresh table r).rows i).constraint i).Holds τ) ∧
@@ -87,7 +86,6 @@ theorem Snapshot.job_depth (snap : Snapshot rs Empty t table)
   obtain ⟨ts, inst, args, ann, typed, bound⟩ := Region.hasDepth_iff.mp ok
   have hi := (List.getElem?_eq_some_iff.mp get).choose
   obtain ⟨σ, edge, rfl, small⟩ := extend_inputs inst args
-    (fun j _ => snap.live j)
     (fun j hj => inv.keeps (List.getElem?_eq_getElem ((scopeOK.read_lt j hj).trans hi))
       (Demanded.of_read get hj))
   obtain ⟨lay⟩ := refresh_spec table scopeOK

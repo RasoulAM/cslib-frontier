@@ -71,27 +71,29 @@ private theorem demanded_le (h : Demanded rs i) : 2 * budget rs i ≤ reserve rs
 
 include ord in
 private theorem cost_le
-    (small : ∀ i, (table i).edges.count ≤ budget rs i)
+    (small : ∀ i, Demanded rs i → (table i).edges.count ≤ budget rs i)
     (j : Fin rs.length) :
     arrowCost (fun i => (table i).edges.count) (rs.get j) ≤ budget rs j := by
   have get : rs[j.val]? = some (rs.get j) := List.getElem?_eq_getElem j.isLt
   have scopeOK : Region.Scoped 0 j.val (rs.get j) := by simpa using ord j _ get
   rw [budget_eq get scopeOK.read_lt]
-  exact Nat.add_le_add_left (List.sum_le_sum (fun i _ => small i)) _
+  exact Nat.add_le_add_left (List.sum_le_sum (fun i hi => small i ⟨j, hi⟩)) _
 
 include ord in
 theorem Snapshot.count_le (snap : Snapshot rs Base t table) :
-    ∀ i, (table i).edges.count ≤ budget rs i := by
+    ∀ i, Demanded rs i → (table i).edges.count ≤ budget rs i := by
   induction snap with
-  | initial => intro i; rw [Slot.blank_count]; exact Nat.zero_le _
+  | initial => intro i _; rw [Slot.blank_count]; exact Nat.zero_le _
   | update prev v res out fits ih =>
     rename_i answers
-    intro i
-    rcases savedTable_cases b answers i with blank | ⟨hi, _, saved⟩
-    · rw [blank, Slot.blank_count]; exact Nat.zero_le _
-    · rw [saved, Slot.save_count]
-      let j : Fin rs.length := ⟨i, hi⟩
-      exact (v.result_count res j (out j)).trans (cost_le ord ih j)
+    intro i used
+    obtain ⟨k, read⟩ := used
+    have scopeOK : Region.Scoped 0 k.val (rs.get k) := by
+      simpa using ord k.val _ (List.getElem?_eq_getElem k.isLt)
+    have hi : i < rs.length := (scopeOK.read_lt i read).trans k.isLt
+    let j : Fin rs.length := ⟨i, hi⟩
+    rw [savedTable_get fits j ⟨k, read⟩, Slot.save_count]
+    exact (v.result_count res j (out j)).trans (cost_le ord ih j)
 
 include ord in
 private theorem Snapshot.fits (snap : Snapshot rs Base t table)

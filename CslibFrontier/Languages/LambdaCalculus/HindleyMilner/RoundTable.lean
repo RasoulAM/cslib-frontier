@@ -61,7 +61,7 @@ theorem inputs_eq (table : ℕ → Slot b) (r : Region) :
 theorem inputs_iff {ts : List (Mono Base X)} (table : ℕ → Slot b) (r : Region) :
     (inputs table r).Admits ts ↔
       List.Forall₂ (fun i t => (table i).signature.Admits t) r.reads ts := by
-  rw [inputs_eq, Pool.uniform_admits_iff]
+  rw [inputs_eq, Pool.uniform_admits_iff (fun j => (table (r.reads.get j)).live)]
   change List.Forall₂ Signature.Admits (List.ofFn ((Slot.signature ∘ table) ∘ r.reads.get)) ts ↔ _
   rw [← List.map_ofFn, List.ofFn_get, List.forall₂_map_left_iff]
   rfl

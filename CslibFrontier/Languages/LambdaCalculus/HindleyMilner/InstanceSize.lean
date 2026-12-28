@@ -39,8 +39,8 @@ variable {Base : Type u} {X : Type v} {s : Signature} {a : Mono Base X}
 
 /-- Visit each descriptor along each path from `i`. A leaf of the graph may
 represent a nontrivial type, so the traversal can stop early. -/
-private theorem cover {τ : Fin s.size → Mono Base X} (ok : s.edges.Holds τ)
-    (i : Fin s.size) :
+private theorem cover {τ : Fin s.size → Mono Base X} (ok : s.Holds τ)
+    {i : Fin s.size} (hi : s.Reachable i) :
     ∃ xs : List (Fin s.size), i ∈ xs ∧ xs.length ≤ (τ i).subtrees.length ∧
       ∀ j ∈ xs, ∀ l r, s.edges j = some (l, r) → l ∈ xs ∧ r ∈ xs := by
   induction type : τ i generalizing i with
@@ -48,7 +48,7 @@ private theorem cover {τ : Fin s.size → Mono Base X} (ok : s.edges.Holds τ)
     refine ⟨[i], List.mem_singleton_self _, le_rfl, ?_⟩
     intro j hit l r edge
     obtain rfl := List.mem_singleton.mp hit
-    rw [ok _ _ _ edge] at type
+    rw [ok _ hi _ _ edge] at type
     contradiction
   | arrow a b left right =>
     cases eq : s.edges i with
@@ -59,10 +59,10 @@ private theorem cover {τ : Fin s.size → Mono Base X} (ok : s.edges.Holds τ)
       simp [eq] at edge
     | some pair =>
       obtain ⟨x, y⟩ := pair
-      rw [ok _ _ _ eq] at type
+      rw [ok _ hi _ _ eq] at type
       obtain ⟨hx, hy⟩ := Ty.arrow.inj type
-      obtain ⟨xs, first, sizeX, closedX⟩ := left x hx
-      obtain ⟨ys, second, sizeY, closedY⟩ := right y hy
+      obtain ⟨xs, first, sizeX, closedX⟩ := left (.child hi eq (.inl rfl)) hx
+      obtain ⟨ys, second, sizeY, closedY⟩ := right (.child hi eq (.inr rfl)) hy
       refine ⟨i :: (xs ++ ys), List.mem_cons_self .., ?_, ?_⟩
       · simp only [Ty.subtrees, List.length_cons, List.length_append]
         exact Nat.succ_le_succ (Nat.add_le_add sizeX sizeY)
@@ -78,7 +78,7 @@ private theorem cover {τ : Fin s.size → Mono Base X} (ok : s.edges.Holds τ)
 
 theorem Admits.size_le (h : s.Admits a) : s.trim.size ≤ a.subtrees.length := by
   obtain ⟨τ, ok, rfl⟩ := h
-  obtain ⟨xs, root, bound, closed⟩ := cover ok s.root
+  obtain ⟨xs, root, bound, closed⟩ := cover ok .root
   rw [trim_size_eq]
   refine (s.visible_nodup.length_le_of_subset (l₂ := xs) ?_).trans bound
   intro i hit

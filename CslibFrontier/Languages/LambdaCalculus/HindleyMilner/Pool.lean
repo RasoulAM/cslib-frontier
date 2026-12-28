@@ -63,27 +63,57 @@ theorem pad_edges {s : Signature} (fits : s.size ≤ b) (i : Fin s.size) :
       (s.edges i).map (Prod.map (Fin.castLE fits) (Fin.castLE fits)) := by
   simp only [pad, Fin.val_castLE, dite_eq_left i.isLt]
 
+private theorem pad_reachable_castLE {s : Signature} (fits : s.size ≤ b) {i : Fin s.size}
+    (hi : s.Reachable i) : (s.pad fits).Reachable (i.castLE fits) :=
+  hi.map (Fin.castLE fits) rfl fun _ _ _ h => by rw [pad_edges, h]; rfl
+
+private theorem pad_reachable_inv {s : Signature} (fits : s.size ≤ b) {x : Fin (s.pad fits).size}
+    (hx : (s.pad fits).Reachable x) : ∃ hi : x.val < s.size, s.Reachable ⟨x.val, hi⟩ := by
+  induction hx with
+  | root => exact ⟨s.root.isLt, .root⟩
+  | @child i j k c _ edge choice ih =>
+    obtain ⟨hi, hreach⟩ := ih
+    change (s.pad fits).edges (Fin.castLE fits ⟨i.val, hi⟩) = some (j, k) at edge
+    rw [pad_edges] at edge
+    obtain ⟨⟨y, z⟩, hedge, hpair⟩ := Option.map_eq_some_iff.mp edge
+    cases hpair
+    rcases choice with rfl | rfl
+    · exact ⟨y.isLt, .child hreach hedge (.inl rfl)⟩
+    · exact ⟨z.isLt, .child hreach hedge (.inr rfl)⟩
+
+/-- Padding adds only inert leaves and therefore preserves liveness. -/
+theorem pad_live {s : Signature} (fits : s.size ≤ b) (live : s.Live) : (s.pad fits).Live := by
+  intro x hx
+  by_cases hlt : x.val < s.size
+  · let i : Fin s.size := ⟨x.val, hlt⟩
+    have hne : s.edges i ≠ none := by
+      intro hnone
+      apply hx
+      change (s.pad fits).edges (i.castLE fits) = none
+      rw [pad_edges, hnone]
+      rfl
+    exact pad_reachable_castLE fits (live i hne)
+  · simp [pad, hlt] at hx
+
 theorem pad_admits_iff {s : Signature} (fits : s.size ≤ b) {a : Mono Base X} :
     (s.pad fits).Admits a ↔ s.Admits a := by
   constructor
   · rintro ⟨τ, ok, val⟩
-    refine ⟨τ ∘ Fin.castLE fits, fun i j k h => ?_, val⟩
-    exact ok _ _ _ (by rw [pad_edges, h]; rfl)
+    refine ⟨τ ∘ Fin.castLE fits, fun i hi j k h => ?_, val⟩
+    exact ok _ (pad_reachable_castLE fits hi) _ _ (by rw [pad_edges, h]; rfl)
   · rintro ⟨τ, ok, root⟩
     let σ (i : Fin b) := if h : i.val < s.size then τ ⟨i.val, h⟩ else a
     have eq (i : Fin s.size) : σ (i.castLE fits) = τ i := dite_eq_left i.isLt
     refine ⟨σ, ?_, (eq _).trans root⟩
-    intro i j k h
-    change Fin b at i
-    by_cases hi : i.val < s.size
-    · let x : Fin s.size := ⟨i.val, hi⟩
-      change (s.pad fits).edges (x.castLE fits) = some (j, k) at h
-      rw [pad_edges] at h
-      obtain ⟨⟨y, z⟩, edge, he⟩ := Option.map_eq_some_iff.mp h
-      cases he
-      change σ (x.castLE fits) = .arrow (σ (y.castLE fits)) (σ (z.castLE fits))
-      rw [eq, eq, eq, ok x y z edge]
-    · simp [pad, hi] at h
+    intro i hi j k h
+    obtain ⟨hlt, hreach⟩ := pad_reachable_inv fits hi
+    let x : Fin s.size := ⟨i.val, hlt⟩
+    change (s.pad fits).edges (x.castLE fits) = some (j, k) at h
+    rw [pad_edges] at h
+    obtain ⟨⟨y, z⟩, edge, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    change σ (x.castLE fits) = .arrow (σ (y.castLE fits)) (σ (z.castLE fits))
+    rw [eq, eq, eq, ok x hreach y z edge]
 
 end Signature
 
@@ -123,7 +153,8 @@ theorem uniform_extend {τ : Fin c → Fin b → Mono Base X}
   simp only [eq]
   exact typed j _ _ _ edge
 
-theorem uniform_admits_iff {ts : List (Mono Base X)} :
+theorem uniform_admits_iff {ts : List (Mono Base X)}
+    (live : ∀ j, (⟨b, root j, edges j⟩ : Signature).Live) :
     (uniform root edges).Admits ts ↔
       List.Forall₂ Signature.Admits (List.ofFn fun j => ⟨b, root j, edges j⟩) ts := by
   rw [List.forall₂_iff_get]
@@ -133,11 +164,14 @@ theorem uniform_admits_iff {ts : List (Mono Base X)} :
     change Fin (c * b) → Mono Base X at τ
     simp only [uniform, List.map_ofFn, List.length_ofFn, List.getElem_ofFn, true_and]
     intro j hj _
-    refine ⟨fun i => τ (finProdFinEquiv (⟨j, hj⟩, i)), fun i x y h => ?_, rfl⟩
+    refine ⟨fun i => τ (finProdFinEquiv (⟨j, hj⟩, i)), fun i _ x y h => ?_, rfl⟩
     change edges ⟨j, hj⟩ i = some (x, y) at h
     exact valid _ _ _ (by rw [uniform_edges, h]; rfl)
   · rintro ⟨rfl, ok⟩
-    choose τ typed atRoot using fun j : Fin ts.length => ok j j.isLt j.isLt
+    have okAll (j : Fin ts.length) :
+        ∃ τ, (edges j).Holds τ ∧ τ (root j) = ts[j.val] :=
+      (live j).admits_iff.mp (ok j j.isLt j.isLt)
+    choose τ typed atRoot using okAll
     obtain ⟨σ, good, eq⟩ := uniform_extend typed root
     refine ⟨σ, good, ?_⟩
     simp only [uniform, List.map_ofFn]

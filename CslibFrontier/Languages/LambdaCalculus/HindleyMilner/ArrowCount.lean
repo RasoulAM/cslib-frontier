@@ -8,7 +8,8 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.SlotDepth
+public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Slot
+public import CslibFrontier.Languages.LambdaCalculus.HindleyMilner.Trim
 public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 
@@ -88,11 +89,11 @@ namespace Slot
 theorem blank_count (b : ℕ) : (blank b).edges.count = 0 := by
   simp [Arrows.count_eq, blank]
 
-theorem save_count {s : Signature} (fits : s.size ≤ b + 1) :
-    (save s fits).edges.count = s.edges.count := by
+theorem save_count {s : Signature} (fits : s.size ≤ b + 1) (live : s.Live) :
+    (save s fits live).edges.count = s.edges.count := by
   let swap := Equiv.swap (s.root.castLE fits) (0 : Fin (b + 1))
   let f := swap ∘ Fin.castLE fits
-  have eq : (save s fits).edges.vertices = s.edges.vertices.image f := by
+  have eq : (save s fits live).edges.vertices = s.edges.vertices.image f := by
     ext i
     rw [Arrows.mem_vertices, save_edges, Finset.mem_image]
     dsimp only

@@ -64,7 +64,7 @@ theorem Window.Valid.lookup {w : Window} (ok : w.Valid n τ) (lt : i < 2 * n) :
   obtain ⟨_, ⟨_, _, _, good, desc, vals⟩, eq⟩ := ok
   obtain ⟨j, addr, val⟩ := eq _ lt
   rw [view, addr, Option.bind_some]
-  exact ⟨_, desc _, _, good, (vals _).trans val⟩
+  exact ⟨_, desc _, _, Signature.holds_of_edges good, (vals _).trans val⟩
 
 /-- The information needed to read back a compiled plan. -/
 structure Views where
