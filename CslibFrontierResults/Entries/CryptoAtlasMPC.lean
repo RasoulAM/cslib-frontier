@@ -300,9 +300,15 @@ register_result "shamir-secret-sharing-homomorphisms-and-marginal-uniformity" wh
   title := "Shamir secret-sharing linear/multiplicative homomorphisms and marginal uniformity"
   topic := "cryptography"
   sources := [
-    { paper := Shamir1979, theorem := unverified, locator := unverified },
-    { paper := BenOrGoldwasserWigderson1988, theorem := unverified, locator := unverified },
-    { paper := AsharovLindell2017, theorem := "Claim 3.2", locator := "Section 3.2" }
+    { paper := Shamir1979,
+      theorem := "Polynomial interpolation secret sharing (perfect secrecy / privacy)",
+      locator := "CACM 22(11) (1979), Section 2, pp. 612-613" },
+    { paper := BenOrGoldwasserWigderson1988,
+      theorem := "Proof of Theorem 1: linear and multiplicative properties of Shamir shares",
+      locator := "STOC 1988, pp. 3-4 ('The Computation Stage', 'The multiplication step')" },
+    { paper := AsharovLindell2017,
+      theorem := "Claim 3.2 (uniform distribution of any t shares)",
+      locator := "IACR ePrint 2011/136 (full version of JoC 2017), Section 3.2" }
   ]
   theorems := [
     reconstruct_share_add,
@@ -316,7 +322,22 @@ register_result "shamir-secret-sharing-homomorphisms-and-marginal-uniformity" wh
     the threshold hypothesis 2 * params.threshold < Fintype.card Party, i.e., 2 * t < n), and \
     exact marginal uniformity of share vectors restricted to any unauthorized coalition \
     (|I| ≤ t)."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Shamir1979 \
+    (https://web.mit.edu/6.857/OldStuff/Fall03/ref/Shamir-HowToShareASecret.pdf, CACM 22(11), \
+    1979, pp. 612-613, SHA-256 \
+    d26af0bacb935dbd8bc66b138c2d512837c6fc08e67960d3981d469dd2af7498, Section 2 pp. 612-613), \
+    BenOrGoldwasserWigderson1988 \
+    (https://www.math.ias.edu/~avi/PUBLICATIONS/MYPAPERS/GBW88/GBW88.pdf, STOC 1988, pp. 1-10, \
+    SHA-256 014eafb0d413219cdbd3596d08f05223580d7053dd6845376554edd6b280d1fb, Proof of Theorem 1, \
+    'The Computation Stage' and 'The multiplication step', pp. 3-4), and AsharovLindell2017 \
+    (Wayback archive https://web.archive.org/web/2024/https://eprint.iacr.org/2011/136.pdf, \
+    IACR ePrint 2011/136 full version of JoC 2017, SHA-256 \
+    27f2b37875216ed81678b8d386b4335224df84b2c7b4047a016302a47c1eee85, Section 3.2 Claim 3.2; \
+    published JoC 30(1) 2017 pagination not separately inspected): verified all 5 theorems in \
+    Shamir/Linear.lean and populated the previously unverified theorem and locator fields for \
+    Shamir1979 and BenOrGoldwasserWigderson1988."
 
 register_result "shamir-robust-reconstruction-and-welch-berlekamp" where
   title := "Robust Shamir secret reconstruction via noncomputable Reed-Solomon Welch-Berlekamp \
@@ -438,8 +459,11 @@ register_result "dh-oprf-rom-pseudorandomness-from-cdh" where
     bound"
   topic := "cryptography"
   sources := [
-    { paper := BonehShoup2023, theorem := "Equation (11.21) and Exercise 11.3",
-      locator := "Section 11.6.3, printed pp. 454-456 & 458" }
+    { paper := BonehShoup2023,
+      theorem := "Equation (11.21), Protocol OPRF2 deviating-sender analysis (unnumbered), and \
+        Exercise 11.3",
+      locator := "Section 11.6.3, printed pp. 454-456 (PDF pp. 470-472); Section 11.8, Exercise \
+        11.3, printed p. 458 (PDF p. 474)" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.OPRF.isPPTOn_oprfToCDHWord,
@@ -465,7 +489,17 @@ register_result "dh-oprf-rom-pseudorandomness-from-cdh" where
     hdev : ∀ v, dev v ≠ 0 and a pre-v fixed H' cache (non-adaptive; no post-v adaptive queries), \
     bounds only the marginal output H'(x, uWord) (dropping v and the updated RO state) within \
     cache.length / (F.order d - 1) + 2 / 2 ^ n of BitString.uniformList outLen."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, v0.6, Jan \
+    2023, SHA-256 67bc4507f7558c99f0ecc331651da224f0a73b2453fdd8ff5e67c8d4e56cc7dd; Section \
+    11.6.3 printed pp. 454-456 / PDF pp. 470-472 with Equation (11.21) on p. 454 and unnumbered \
+    Protocol OPRF2 deviating-sender analysis on p. 456; Section 11.8 Exercise 11.3 printed p. \
+    458 / PDF p. 474): verified all 4 theorems and opened definitions in OPRF/Security.lean; \
+    corrected the locator section attribution for Exercise 11.3 (Section 11.8 rather than \
+    Section 11.6.3) and added the unnumbered Protocol OPRF2 deviating-sender analysis to \
+    sources."
 
 register_result "okvs-opprf-table-layer-ideal-oprf-hybrid" where
   title := "Concrete programmed-query OKVS-based OPPRF table-layer correctness and key-leaking \
