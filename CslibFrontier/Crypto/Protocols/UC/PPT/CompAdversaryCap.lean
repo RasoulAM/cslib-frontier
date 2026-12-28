@@ -42,6 +42,8 @@ Both state lengths therefore stay below a polynomial, which bounds every reply o
   invariant-preserving support projection through `Machine.runFrom`.
 * `Cslib.Crypto.Protocols.UC.repliesFitOn_compSim_of_pot`: reachable reply bound for a composed
   machine from per-activation bounds on two arbitrary state potentials.
+* `Cslib.Crypto.Protocols.UC.exists_net_step_bounds`: decoded query and state-length bounds
+  extracted from a `PPTCertificate` between two network ports.
 * `Cslib.Crypto.Protocols.UC.Computational.adversaryCap_compSim_of_cost`:
   `Computational.AdversaryCap` for `compSim D A`.
 * `Cslib.Crypto.Protocols.UC.Computational.adversaryCap_compSim_of_inv`:
@@ -322,7 +324,7 @@ theorem repliesFitOn_compSim_of_pot {n : ℕ} {In Out NQ₁ NR₁ NQ₂ NR₂ Q 
 
 /-- `PPTCertificate.init_length_le` and `PPTCertificate.exists_handle_activation_bounds` restated
 for decoded queries and states of a machine family between two network ports. -/
-private theorem exists_net_step_bounds {n : ℕ} {QI RI QO RO : Type}
+theorem exists_net_step_bounds {n : ℕ} {QI RI QO RO : Type}
     {netIn : WordPort QI RI} {netOut : WordPort QO RO} {M : Adversary n QO RO QI RI}
     (cert : PPTCertificate M (WordInterface.net netIn) (WordInterface.net netOut)) :
     ∃ cI dI cH dH cG dG : ℕ,

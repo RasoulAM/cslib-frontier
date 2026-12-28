@@ -172,7 +172,8 @@ public section
 namespace Cslib.Crypto.Protocols.UC.DolevStrong
 
 open Cslib.Crypto.Protocols.UC Cslib.Probability Turing.MultiTapeTM
-open Cslib.ForMathlib.List (upsertAssoc)
+open Cslib.ForMathlib.List
+  (upsertAssoc assocWeightSum assocWeightSum_getD_le assocWeightSum_upsertAssoc_le)
 
 /-! ### Execution-capped source, ideal target, and concrete runtime profiles -/
 
@@ -234,45 +235,7 @@ profile wrapping `multiDSExecCutTarget`. -/
   Computational.ConcreteProfile.ofRuntime (multiBCPartyPort n) control
     (multiDSExecCutTarget n cap msgCap control) (fun _ => 0)
 
-/-! ### Association-list potential and cap-independent `ProtocolCap` helpers -/
-
-private def tablePot {n : ℕ} {α : Type} (w : MultiBCSid n → α → ℕ)
-    (tbl : List (MultiBCSid n × α)) : ℕ :=
-  (tbl.map fun e => w e.1 e.2).sum
-
-private theorem tablePot_getD_le {n : ℕ} {α : Type} (w : MultiBCSid n → α → ℕ)
-    (tbl : List (MultiBCSid n × α)) (k : MultiBCSid n) (dflt : α) :
-    w k ((tbl.lookup k).getD dflt) ≤ tablePot w tbl + w k dflt := by
-  cases h : tbl.lookup k with
-  | none => exact Nat.le_add_left _ _
-  | some v =>
-    obtain ⟨l₁, l₂, rfl, -⟩ := List.lookup_eq_some_iff.mp h
-    have hmem : w k v ∈ (l₁ ++ (k, v) :: l₂).map fun e => w e.1 e.2 :=
-      List.mem_map.mpr ⟨(k, v), List.mem_append_right l₁ (List.mem_cons_self ..), rfl⟩
-    exact (List.le_sum_of_mem hmem).trans (Nat.le_add_right _ _)
-
-private theorem tablePot_upsertAssoc_le {n : ℕ} {α : Type} (w : MultiBCSid n → α → ℕ)
-    (tbl : List (MultiBCSid n × α)) (k : MultiBCSid n) (dflt v : α) {g : ℕ}
-    (hv : w k v ≤ w k ((tbl.lookup k).getD dflt) + g) :
-    tablePot w (upsertAssoc k v tbl) ≤ tablePot w tbl + w k dflt + g := by
-  induction tbl with
-  | nil =>
-    simp only [tablePot, upsertAssoc, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-      List.lookup_nil, Option.getD_none] at hv ⊢
-    omega
-  | cons e rest ih =>
-    rcases e with ⟨k', v'⟩
-    by_cases hk : k' = k
-    · subst hk
-      simp only [tablePot, upsertAssoc, ↓reduceIte, List.map_cons, List.sum_cons,
-        List.lookup_cons_self, Option.getD_some] at hv ⊢
-      omega
-    · have hlk : ((k', v') :: rest).lookup k = rest.lookup k := by
-        simp only [List.lookup_cons, beq_false_of_ne (Ne.symm hk)]
-      rw [hlk] at hv
-      have hih := ih hv
-      simp only [tablePot, upsertAssoc, hk, ↓reduceIte, List.map_cons, List.sum_cons] at hih ⊢
-      omega
+/-! ### Cap-independent `ProtocolCap` helpers -/
 
 private theorem queriesSatisfy_of_isCostBounded {ι α : Type} {S : OracleSpec ι} {c : ι → ℕ}
     {prog : OracleComp S α} {M : ℕ} (h : OracleComp.IsCostBounded c prog M) :
@@ -524,9 +487,11 @@ private theorem multiDSWordStep_pot_le {n t : ℕ} [NeZero n] (c mc : ℕ) (C : 
     let iE := WordInterface.protocol (multiBCPartyPort n) (multiDSFullNetPort n)
     let G := dsGrowthConst n t + dsWordInitMax n t + 8
     (iE.reply q (multiDSWordStep t c mc C q tbl).1).length ≤
-        tablePot (fun k st => dsWordPot n t C k.sender st) tbl + G * ((iE.request q).length + 1) ∧
-      tablePot (fun k st => dsWordPot n t C k.sender st) (multiDSWordStep t c mc C q tbl).2 ≤
-        tablePot (fun k st => dsWordPot n t C k.sender st) tbl +
+        assocWeightSum (fun k st => dsWordPot n t C k.sender st) tbl +
+          G * ((iE.request q).length + 1) ∧
+      assocWeightSum (fun k st => dsWordPot n t C k.sender st)
+          (multiDSWordStep t c mc C q tbl).2 ≤
+        assocWeightSum (fun k st => dsWordPot n t C k.sender st) tbl +
           G * ((iE.request q).length + 1) := by
   intro iE G
   let iS := WordInterface.protocol (broadcastPartyPort n .bits) (dsFullNetPort n)
@@ -535,10 +500,10 @@ private theorem multiDSWordStep_pot_le {n t : ℕ} [NeZero n] (c mc : ℕ) (C : 
       (iq : (Fin n × BroadcastInput (List Bool)) ⊕ DSFullNetQ n (List Bool)) {qLen : ℕ},
       (iS.request iq).length ≤ qLen →
       (iS.reply iq (dsWordStep k.sender t C iq (multiDSGetSession C tbl k)).1).length ≤
-          tablePot w tbl + G * (qLen + 1) ∧
-        tablePot w (upsertAssoc k
+          assocWeightSum w tbl + G * (qLen + 1) ∧
+        assocWeightSum w (upsertAssoc k
           (dsWordStep k.sender t C iq (multiDSGetSession C tbl k)).2 tbl) ≤
-          tablePot w tbl + G * (qLen + 1) := by
+          assocWeightSum w tbl + G * (qLen + 1) := by
     intro k iq qLen hq
     let st := multiDSGetSession C tbl k
     let y₀ : _ × (dsWordProtocol n k.sender t 0 C).State := dsWordStep k.sender t C iq st
@@ -556,8 +521,8 @@ private theorem multiDSWordStep_pot_le {n t : ℕ} [NeZero n] (c mc : ℕ) (C : 
     have hs : w k y₀.2 ≤ w k ((tbl.lookup k).getD (multiDSInitSession C)) +
         dsGrowthConst n t * ((iS.request iq).length + 1) := hsp.2
     have hi : w k (multiDSInitSession C) ≤ dsWordInitMax n t := le_dsWordInitMax C k.sender
-    have hg := tablePot_getD_le w tbl k (multiDSInitSession C)
-    have hu := tablePot_upsertAssoc_le w tbl k (multiDSInitSession C) y₀.2 hs
+    have hg := assocWeightSum_getD_le w tbl k (multiDSInitSession C)
+    have hu := assocWeightSum_upsertAssoc_le w tbl k (multiDSInitSession C) y₀.2 hs
     have hG : dsGrowthConst n t + dsWordInitMax n t ≤ G := by
       dsimp only [G]
       omega
@@ -694,11 +659,11 @@ theorem execCap_multiDSWordProtocol_of_cost (n t : ℕ) [NeZero n] (cap msgCap :
   refine repliesFitOn_of_cost_pot
     (corruptRouter C (multiDSWordProtocol n t cap msgCap e.secParam C))
     (WordInterface.exec (multiBCPartyPort n) (multiDSRoutedNetPort n)) e.replyBound G
-    (tablePot fun k st => dsWordPot n t C k.sender st) (fun q s y hy => ?_) oracle
-    (hZ' e.secParam e.aux) [] (Smax := B (e.secParam, e.aux) * G) (by simp [tablePot]) sO
+    (assocWeightSum fun k st => dsWordPot n t C k.sender st) (fun q s y hy => ?_) oracle
+    (hZ' e.secParam e.aux) [] (Smax := B (e.secParam, e.aux) * G) (by simp [assocWeightSum]) sO
   refine routeCorrupt_step_bounds (multiDSWordProtocol n t cap msgCap e.secParam C) C
     WordInterface.empty e.replyBound (multiBCPartyPort n) (multiDSFullNetPort n)
-    (tablePot fun k st => dsWordPot n t C k.sender st) (fun L => G * (L + 1)) (fun L => by
+    (assocWeightSum fun k st => dsWordPot n t C k.sender st) (fun L => G * (L + 1)) (fun L => by
       have hG : 1 ≤ G := by
         dsimp only [G]
         omega
@@ -757,8 +722,9 @@ private theorem multiDSWordSim_corrupt_queries {n t : ℕ} [NeZero n] (mc κ : �
     (C : Finset (Fin n)) (k : MultiBCSid n) (iq : DSFullNetQ n (List Bool))
     (tbl : MultiDSWordSimState n) :
     ProbOracleComp.QueriesSatisfy
-      (fun r => GoodMultiBCQ C (tablePot (corruptSimWeight n t C) tbl + simInitMax n t + n + 6)
-        (.inr r))
+      (fun r =>
+        GoodMultiBCQ C (assocWeightSum (corruptSimWeight n t C) tbl + simInitMax n t + n + 6)
+          (.inr r))
       (ProbOracleComp.simulate (multiDSLiftSimQuery k mc)
         (((dsWordSim n k.sender t κ C).handle (.inr iq)).run (multiDSSimGetSession C tbl k))) := by
   have hcost : ProbOracleComp.QueriesSatisfy
@@ -775,7 +741,7 @@ private theorem multiDSWordSim_corrupt_queries {n t : ℕ} [NeZero n] (mc κ : �
     match bq with
     | .corruptBroadcast (some m) =>
       intro hkC
-      have hg := tablePot_getD_le (corruptSimWeight n t C) tbl k (multiDSSimInitSession C)
+      have hg := assocWeightSum_getD_le (corruptSimWeight n t C) tbl k (multiDSSimInitSession C)
       have hi := le_simInitMax (t := t) C k hkC
       simp only [corruptSimWeight, hkC, ↓reduceIte] at hg hi
       have hqM : m.length + 5 ≤ (encDSWordState n t k.sender (DSWordSimState.equivWordState n
@@ -789,16 +755,16 @@ private theorem multiDSWordSim_corrupt_step {n t : ℕ} [NeZero n] (cap msgCap :
     (tbl : MultiDSWordSimState n) :
     let w := corruptSimWeight n t C
     ProbOracleComp.QueriesSatisfy
-        (fun r => GoodMultiBCQ C (tablePot w tbl + simInitMax n t + n + 6) (.inr r))
+        (fun r => GoodMultiBCQ C (assocWeightSum w tbl + simInitMax n t + n + 6) (.inr r))
         (((multiDSWordSim n t cap msgCap κ C).handle q).run tbl) ∧
       ∀ y ∈ OracleComp.support (((multiDSWordSim n t cap msgCap κ C).handle q).run tbl),
-        tablePot w y.2 ≤ tablePot w tbl +
+        assocWeightSum w y.2 ≤ assocWeightSum w tbl +
           (((multiDSRoutedNetPort n).query q).length + 1) *
             (dsGrowthConst n t + simInitMax n t) := by
   let w := corruptSimWeight n t C
   let s0 := multiDSSimInitSession C
   rcases q with _ | nq
-  · exact ⟨.pure _, fun _ hy => (congrArg (fun p => tablePot w p.2)
+  · exact ⟨.pure _, fun _ hy => (congrArg (fun p => assocWeightSum w p.2)
       (OracleComp.eq_of_mem_supportWith_pure hy)).le.trans (Nat.le_add_right _ _)⟩
   · dsimp only [multiDSWordSim, StateT.run]
     split_ifs
@@ -813,14 +779,14 @@ private theorem multiDSWordSim_corrupt_step {n t : ℕ} [NeZero n] (cap msgCap :
         have hqM : ((multiDSRoutedNetPort n).query (.inr nq)).length =
             ((multiDSFullNetPort n).query nq).length + 1 := rfl
         have hi := le_simInitMax (t := t) C k hkC
-        have hu := tablePot_upsertAssoc_le w tbl k s0 res.2
+        have hu := assocWeightSum_upsertAssoc_le w tbl k s0 res.2
           (by simpa [w, corruptSimWeight, hkC, multiDSSimGetSession, s0] using hgr)
         nlinarith
-      · have hu := tablePot_upsertAssoc_le w tbl k s0 res.2 (g := 0)
+      · have hu := assocWeightSum_upsertAssoc_le w tbl k s0 res.2 (g := 0)
           (by simp [w, corruptSimWeight, hkC])
         simp only [w, corruptSimWeight, hkC, ↓reduceIte, Nat.add_zero] at hu
         exact hu.trans (Nat.le_add_right _ _)
-    · exact ⟨.pure _, fun _ hy => (congrArg (fun p => tablePot w p.2)
+    · exact ⟨.pure _, fun _ hy => (congrArg (fun p => assocWeightSum w p.2)
         (OracleComp.eq_of_mem_supportWith_pure hy)).le.trans (Nat.le_add_right _ _)⟩
 
 private theorem queriesSatisfy_liftSim_runFrom {n t : ℕ} [NeZero n] (cap msgCap : ℕ → ℕ)
@@ -831,7 +797,8 @@ private theorem queriesSatisfy_liftSim_runFrom {n t : ℕ} [NeZero n] (cap msgCa
     {k : ℕ} (hk : OracleComp.IsCostBounded
       (WordInterface.exec (multiBCPartyPort n) (multiDSRoutedNetPort n)).requestCost prog k)
     (hkB : k ≤ B) (tbl : MultiDSWordSimState n)
-    (htbl : tablePot (corruptSimWeight n t C) tbl + k * (dsGrowthConst n t + simInitMax n t) ≤
+    (htbl : assocWeightSum (corruptSimWeight n t C) tbl +
+        k * (dsGrowthConst n t + simInitMax n t) ≤
       B * (dsGrowthConst n t + simInitMax n t)) :
     ProbOracleComp.QueriesSatisfy
       (GoodMultiBCQ C (B + B * (dsGrowthConst n t + simInitMax n t) + simInitMax n t + n + 6))
@@ -867,7 +834,7 @@ private theorem queriesSatisfy_liftSim_runFrom {n t : ℕ} [NeZero n] (cap msgCa
       refine ((Machine.runFrom_bind LA (ProbOracleComp.query (.inr qc)) cont sL).trans
         (by rw [Machine.runFrom_query, hsim])).symm ▸
         OracleComp.QueriesSatisfy.bind_iff.mpr ⟨?_, fun y hy => ?_⟩
-      · have hsle := (Nat.le_add_right (tablePot (corruptSimWeight n t C) tbl) _).trans htbl
+      · have hsle := (Nat.le_add_right (assocWeightSum (corruptSimWeight n t C) tbl) _).trans htbl
         exact hqs.simulate fun _ hr => ProbOracleComp.QueriesSatisfy.query (hr.mono (by omega))
       · have hyG := hgr y (ProbOracleComp.support_simulate_subset _ _ hy)
         have : _ + (k + (((multiDSRoutedNetPort n).query qc).length + 1)) * _ ≤ _ := htbl
