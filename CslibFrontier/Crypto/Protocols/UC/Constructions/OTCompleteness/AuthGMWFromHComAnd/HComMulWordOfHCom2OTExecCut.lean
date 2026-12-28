@@ -46,6 +46,8 @@ strict-PPT output laws (`IsPPT encBool`) for both untruncated closed executions 
   combining `SteadyAdversaryAdmissible` adversaries with `HasPolyRequestCost` environments.
 * `Cslib.Crypto.Protocols.UC.hComMulExecCutTarget`: `Computational.Profile.execCut`-hardened
   ideal target profile for `(fHComMulWord cap).toProtocol`.
+* `Cslib.Crypto.Protocols.UC.hComMulExecCutCallTarget`: `hComMulExecCutTarget` with a trivial call
+  index `ℕ`, for call-indexed concrete emulation into the execution-capped target.
 
 ## Main results
 
@@ -99,6 +101,15 @@ def hComMulExecCutTarget (cap : ℕ → ℕ) {Q R : Type} (control : WordPort Q 
     Computational.Profile 2 HComMulInput HComMulOutput HComMulBackdoor HComMulBackR Q R :=
   Computational.Profile.execCut hcomMulPartyPort hcomMulBackPort control
     (fHComMulWord cap).toProtocol
+
+/-- Library definition (no cited definition): `hComMulExecCutTarget cap control` with a trivial call
+index `ℕ`, for call-indexed concrete emulation into the execution-capped target. Every admitted test
+is strict PPT and carries `Computational.ExecCap` on the untruncated ideal execution (#10521). -/
+def hComMulExecCutCallTarget (cap : ℕ → ℕ) {Q R : Type} (control : WordPort Q R) :
+    Computational.ConcreteProfile 2 HComMulInput HComMulOutput HComMulBackdoor HComMulBackR
+      Q R ℕ where
+  adversary := (hComMulExecCutTarget cap control).Eligible control
+  tester _ _ S C Z _ := (hComMulExecCutTarget cap control).Tests hcomMulPartyPort control S C Z
 
 /-! ### 2. `cap`-independent `fHComMulWord` reply bounds and `ExecCap` -/
 
