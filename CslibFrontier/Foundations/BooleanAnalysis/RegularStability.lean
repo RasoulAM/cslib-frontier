@@ -14,7 +14,6 @@ public import Mathlib.Analysis.Convex.Basic
 import CslibFrontier.Foundations.BooleanAnalysis.NoiseAffine
 import CslibFrontier.Foundations.BooleanAnalysis.RademacherBerryEsseen
 import CslibFrontier.Foundations.BooleanAnalysis.RademacherQuadrant
-import CslibFrontier.Foundations.BooleanAnalysis.BiasedFourier
 import CslibFrontier.Foundations.BooleanAnalysis.BiasedGlobalHypercontractivity
 import CslibFrontier.Foundations.BooleanAnalysis.Fibers
 

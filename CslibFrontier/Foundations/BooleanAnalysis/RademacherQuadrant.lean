@@ -13,7 +13,6 @@ public import Mathlib.Algebra.BigOperators.Expect
 public import Mathlib.Analysis.Convex.Basic
 import CslibFrontier.Foundations.BooleanAnalysis.RademacherVariance
 import CslibFrontier.Foundations.Probability.Gaussian.Multivariate
-import Mathlib.MeasureTheory.Integral.Prod
 import Mathlib.Tactic.LinearCombination
 
 /-!
