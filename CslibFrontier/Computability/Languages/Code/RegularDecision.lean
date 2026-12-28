@@ -66,10 +66,14 @@ def markLast : List α → List (α × Bool)
 def encodeCuts (L : List (List α)) : List (α × Bool) :=
   (L.map markLast).flatten
 
-@[simp] private theorem encodeCuts_nil : encodeCuts ([] : List (List α)) = [] := rfl
+/-- The empty factorization is encoded by the empty word. -/
+@[simp] theorem encodeCuts_nil : encodeCuts ([] : List (List α)) = [] := by
+  rw [encodeCuts, List.map_nil, List.flatten_nil]
 
-@[simp] private theorem encodeCuts_cons (u : List α) (L : List (List α)) :
-    encodeCuts (u :: L) = markLast u ++ encodeCuts L := rfl
+/-- The encoding of a factorization starts with the marked first factor. -/
+@[simp] theorem encodeCuts_cons (u : List α) (L : List (List α)) :
+    encodeCuts (u :: L) = markLast u ++ encodeCuts L := by
+  rw [encodeCuts, encodeCuts, List.map_cons, List.flatten_cons]
 
 /-- Erasing the marks of `markLast u` gives back `u`. -/
 theorem map_fst_markLast (u : List α) : (markLast u).map Prod.fst = u := by
@@ -88,6 +92,60 @@ private theorem markLast_ne_nil {u : List α} (hu : u ≠ []) : markLast u ≠ [
   cases u with
   | nil => exact absurd rfl hu
   | cons a t => simp [markLast]
+
+/-- A nonempty word carries exactly one mark in `markLast`. -/
+private theorem countP_snd_markLast {u : List α} (hu : u ≠ []) : (markLast u).countP (·.2) = 1 := by
+  induction u with
+  | nil => exact absurd rfl hu
+  | cons a t ih =>
+    cases t with
+    | nil => rfl
+    | cons b t => simpa [markLast] using ih (List.cons_ne_nil _ _)
+
+/-- The number of marks in `encodeCuts L` is the number of factors, if they are nonempty. -/
+theorem countP_snd_encodeCuts {L : List (List α)} (hL : ∀ u ∈ L, u ≠ []) :
+    (encodeCuts L).countP (·.2) = L.length := by
+  induction L with
+  | nil => rfl
+  | cons u L ih =>
+    rw [encodeCuts_cons, List.countP_append, countP_snd_markLast (hL u (by simp)),
+      ih fun v hv => hL v (by simp [hv]), List.length_cons, Nat.add_comm]
+
+/-- The first mark of `markLast u ++ r` is on the last letter of `u`. -/
+theorem findIdx?_snd_markLast_append {u : List α} (hu : u ≠ []) (r : List (α × Bool)) :
+    (markLast u ++ r).findIdx? (·.2) = some (u.length - 1) := by
+  induction u with
+  | nil => exact absurd rfl hu
+  | cons a t ih =>
+    cases t with
+    | nil =>
+      rw [show markLast [a] = [(a, true)] from rfl, List.cons_append, List.findIdx?_cons]
+      simp
+    | cons b t =>
+      rw [show markLast (a :: b :: t) = (a, false) :: markLast (b :: t) from rfl,
+        List.cons_append, List.findIdx?_cons, ih (List.cons_ne_nil _ _)]
+      simp
+
+/-- A word with a marked letter splits at its last marked letter. -/
+private theorem exists_eq_append_cons_map_false {z : List (α × Bool)} (h : ∃ x ∈ z, x.2 = true) :
+    ∃ z₁ a, ∃ w : List α, z = z₁ ++ (a, true) :: w.map (·, false) := by
+  induction z with
+  | nil => simp at h
+  | cons x z ih =>
+    by_cases hz : ∃ y ∈ z, y.2 = true
+    · obtain ⟨z₁, a, w, rfl⟩ := ih hz
+      exact ⟨x :: z₁, a, w, rfl⟩
+    · obtain ⟨a, b⟩ := x
+      obtain ⟨y, hy, hy'⟩ := h
+      obtain rfl : b = true := by
+        rcases List.mem_cons.mp hy with rfl | hy
+        · exact hy'
+        · exact absurd ⟨y, hy, hy'⟩ hz
+      refine ⟨[], a, z.map Prod.fst, ?_⟩
+      simp only [not_exists, not_and, Bool.not_eq_true] at hz
+      simp only [List.nil_append, List.map_map, List.cons.injEq, true_and]
+      conv_lhs => rw [← List.map_id z]
+      exact List.map_congr_left fun y hy => Prod.ext rfl (by simpa using (hz y hy).symm)
 
 /-- A marked factor is determined by the marked word it starts. -/
 private theorem markLast_append_inj {u u' : List α} {r r' : List (α × Bool)} (hu : u ≠ [])
@@ -235,6 +293,65 @@ theorem mem_accepts_cutDFA {z : List (α × Bool)} :
       exact ⟨⟨hacc, hu⟩, hL⟩
   · rintro ⟨L, hL, rfl⟩
     exact cutDFA_evalFrom_encodeCuts M hL
+
+/-- Unmarked letters keep a run of `pairDFA.cutDFA M` inside one factor. -/
+theorem cutDFA_evalFrom_map_false (o : Option σ) {w : List α} (hw : w ≠ []) :
+    (pairDFA.cutDFA M).evalFrom (some o) (w.map (·, false)) =
+      some (some (M.evalFrom (o.getD M.start) w)) := by
+  induction w generalizing o with
+  | nil => exact absurd rfl hw
+  | cons a t ih =>
+    cases t with
+    | nil => rfl
+    | cons b t =>
+      rw [List.map_cons, DFA.evalFrom_cons]
+      exact ih (some _) (List.cons_ne_nil _ _)
+
+/-- A run of `pairDFA.cutDFA M` that does not die reads either only unmarked letters, or whole
+marked factors (the first one finishing the current factor) followed by unmarked letters. -/
+theorem exists_of_cutDFA_evalFrom_ne_none {o : Option σ} {z : List (α × Bool)}
+    (h : (pairDFA.cutDFA M).evalFrom (some o) z ≠ none) :
+    (∃ w : List α, z = w.map (·, false)) ∨ ∃ s Y, ∃ w : List α, s ≠ [] ∧
+      M.evalFrom (o.getD M.start) s ∈ M.accept ∧ (∀ v ∈ Y, v ∈ M.accepts ∧ v ≠ []) ∧
+      z = markLast s ++ encodeCuts Y ++ w.map (·, false) := by
+  by_cases hm : ∃ x ∈ z, x.2 = true
+  · right
+    obtain ⟨z₁, a, w, rfl⟩ := exists_eq_append_cons_map_false hm
+    rw [DFA.evalFrom_of_append, DFA.evalFrom_cons] at h
+    have ht : (pairDFA.cutDFA M).step ((pairDFA.cutDFA M).evalFrom (some o) z₁) (a, true) =
+        some none := by
+      rcases hs : (pairDFA.cutDFA M).evalFrom (some o) z₁ with _ | o'
+      · rw [hs] at h
+        exact absurd (cutDFA_evalFrom_none M _) h
+      · by_cases hp : M.step (o'.getD M.start) a ∈ M.accept
+        · simp [pairDFA.cutDFA, hp]
+        · rw [hs] at h
+          have hstep : (pairDFA.cutDFA M).step (some o') (a, true) = none := by
+            simp [pairDFA.cutDFA, hp]
+          rw [hstep, cutDFA_evalFrom_none] at h
+          exact absurd rfl h
+    have hpre : (pairDFA.cutDFA M).evalFrom (some o) (z₁ ++ [(a, true)]) = some none := by
+      rw [DFA.evalFrom_of_append]
+      exact ht
+    rcases exists_of_cutDFA_evalFrom M hpre with ⟨h0, -⟩ | ⟨s, Y, hs, hacc, hY, heq⟩
+    · simp at h0
+    · exact ⟨s, Y, w, hs, hacc, hY, by rw [← heq, List.append_assoc, List.singleton_append]⟩
+  · left
+    simp only [not_exists, not_and, Bool.not_eq_true] at hm
+    refine ⟨z.map Prod.fst, ?_⟩
+    simp only [List.map_map]
+    conv_lhs => rw [← List.map_id z]
+    exact List.map_congr_left fun y hy => Prod.ext rfl (by simpa using (hm y hy).symm)
+
+/-- Reading a marked factor accepted from `o` and then whole marked factors leads to the cut
+state. -/
+theorem cutDFA_evalFrom_markLast_append_encodeCuts (o : Option σ) {s : List α}
+    {Y : List (List α)} (hs : s ≠ []) (hacc : M.evalFrom (o.getD M.start) s ∈ M.accept)
+    (hY : ∀ v ∈ Y, v ∈ M.accepts ∧ v ≠ []) :
+    (pairDFA.cutDFA M).evalFrom (some o) (markLast s ++ encodeCuts Y) = some none := by
+  rw [DFA.evalFrom_of_append, cutDFA_evalFrom_markLast M _ hs]
+  simp only [hacc, ↓reduceIte]
+  exact cutDFA_evalFrom_encodeCuts M hY
 
 private theorem divergeDFA_evalFrom (d : ULift.{v} Bool) (z : List (α × Bool × Bool)) :
     ((pairDFA.divergeDFA.{u, v} (α := α)).evalFrom d z).down = true ↔

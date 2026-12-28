@@ -103,22 +103,6 @@ private theorem wrapCutDFA_evalFrom (q : σ) (o : Option (Option σ)) (b : Bool)
     change (wrapCutDFA M q).evalFrom ((pairDFA.cutDFA M).step o x, b || x.2) z = _
     rw [ih, List.any_cons, Bool.or_assoc]
 
-private theorem cutDFA_evalFrom_map_false (o : Option σ) {w : List α} (hw : w ≠ []) :
-    (pairDFA.cutDFA M).evalFrom (some o) (w.map (·, false)) =
-      some (some (M.evalFrom (o.getD M.start) w)) := by
-  induction w generalizing o with
-  | nil => exact absurd rfl hw
-  | cons a t ih =>
-    cases t with
-    | nil => rfl
-    | cons b t =>
-      rw [List.map_cons, DFA.evalFrom_cons]
-      exact ih (some _) (List.cons_ne_nil _ _)
-
-private theorem map_fst_map_false (w : List α) :
-    List.map (Prod.fst ∘ fun a => (a, false)) w = w := by
-  induction w <;> simp_all
-
 /-- A run from inside a factor that reaches the cut state reads a marked letter. -/
 private theorem exists_mark_of_cutDFA_evalFrom {p : σ} {z : List (α × Bool)}
     (h : (pairDFA.cutDFA M).evalFrom (some (some p)) z = some none) : ∃ x ∈ z, x.2 = true := by
@@ -133,27 +117,6 @@ private theorem exists_mark_of_cutDFA_evalFrom {p : σ} {z : List (α × Bool)}
         (by simpa [DFA.evalFrom_cons, pairDFA.cutDFA] using h)
       exact ⟨y, List.mem_cons_of_mem _ hy, hy'⟩
 
-/-- A marked word splits at its last marked letter. -/
-private theorem exists_eq_append_mark {z : List (α × Bool)} (h : ∃ x ∈ z, x.2 = true) :
-    ∃ z₁ a, ∃ w : List α, z = z₁ ++ (a, true) :: w.map (·, false) := by
-  induction z with
-  | nil => simp at h
-  | cons x z ih =>
-    by_cases hz : ∃ y ∈ z, y.2 = true
-    · obtain ⟨z₁, a, w, rfl⟩ := ih hz
-      exact ⟨x :: z₁, a, w, rfl⟩
-    · obtain ⟨a, b⟩ := x
-      obtain ⟨y, hy, hy'⟩ := h
-      obtain rfl : b = true := by
-        rcases List.mem_cons.mp hy with rfl | hy
-        · exact hy'
-        · exact absurd ⟨y, hy, hy'⟩ hz
-      refine ⟨[], a, z.map Prod.fst, ?_⟩
-      simp only [not_exists, not_and, Bool.not_eq_true] at hz
-      simp only [List.nil_append, List.map_map, List.cons.injEq, true_and]
-      conv_lhs => rw [← List.map_id z]
-      exact List.map_congr_left fun y hy => Prod.ext rfl (by simpa using (hz y hy).symm)
-
 private theorem mem_accepts_wrapCutDFA {q : σ} {z : List (α × Bool)} :
     z ∈ (wrapCutDFA M q).accepts ↔ ∃ s Y w, M.evalFrom q s ∈ M.accept ∧ s ≠ [] ∧
       (∀ v ∈ Y, v ∈ M.accepts ∧ v ≠ []) ∧ w ≠ [] ∧ M.evalFrom M.start w = q ∧
@@ -167,40 +130,19 @@ private theorem mem_accepts_wrapCutDFA {q : σ} {z : List (α × Bool)} :
   clear hiff
   constructor
   · rintro ⟨hrun, hmark⟩
-    obtain ⟨z₁, a, w, rfl⟩ := exists_eq_append_mark (by simpa using hmark)
-    rw [DFA.evalFrom_of_append, DFA.evalFrom_cons] at hrun
-    have ht : (pairDFA.cutDFA M).step ((pairDFA.cutDFA M).evalFrom (some (some q)) z₁)
-        (a, true) = some none := by
-      have hcases : ∀ t, (pairDFA.cutDFA M).step t (a, true) = some none ∨
-          (pairDFA.cutDFA M).step t (a, true) = none := by
-        rintro (_ | o)
-        · exact Or.inr rfl
-        · by_cases hp : M.step (o.getD M.start) a ∈ M.accept
-          · exact Or.inl (by simp [pairDFA.cutDFA, hp])
-          · exact Or.inr (by simp [pairDFA.cutDFA, hp])
-      rcases hcases ((pairDFA.cutDFA M).evalFrom (some (some q)) z₁) with h | h
-      · exact h
-      · rw [h, cutDFA_evalFrom_none] at hrun
-        exact absurd hrun (by simp)
-    rw [ht] at hrun
-    have hw : w ≠ [] := by
-      rintro rfl
-      simp at hrun
-    rw [cutDFA_evalFrom_map_false M none hw] at hrun
-    have hpre :
-        (pairDFA.cutDFA M).evalFrom (some (some q)) (z₁ ++ [(a, true)]) = some none := by
-      rw [DFA.evalFrom_of_append]
-      exact ht
-    rcases exists_of_cutDFA_evalFrom M hpre with ⟨h, -⟩ | ⟨s, Y, hs, hacc, hY, heq⟩
-    · simp at h
-    · refine ⟨s, Y, w, by simpa using hacc, hs, hY, hw, by simpa using hrun, ?_⟩
-      rw [← heq, List.append_assoc, List.singleton_append]
+    rcases exists_of_cutDFA_evalFrom_ne_none M (by rw [hrun]; simp) with
+      ⟨w, rfl⟩ | ⟨s, Y, w, hs, hacc, hY, rfl⟩
+    · simp at hmark
+    · rw [DFA.evalFrom_of_append, cutDFA_evalFrom_markLast_append_encodeCuts M _ hs hacc hY]
+        at hrun
+      have hw : w ≠ [] := by
+        rintro rfl
+        simp at hrun
+      rw [cutDFA_evalFrom_map_false M none hw] at hrun
+      exact ⟨s, Y, w, by simpa using hacc, hs, hY, hw, by simpa using hrun, rfl⟩
   · rintro ⟨s, Y, w, hacc, hs, hY, hw, rfl, rfl⟩
-    have h₁ : (pairDFA.cutDFA M).evalFrom (some (some (M.evalFrom M.start w)))
-        (markLast s ++ encodeCuts Y) = some none := by
-      rw [DFA.evalFrom_of_append, cutDFA_evalFrom_markLast M _ hs]
-      simp only [Option.getD_some, hacc, ↓reduceIte]
-      exact cutDFA_evalFrom_encodeCuts M hY
+    have h₁ := cutDFA_evalFrom_markLast_append_encodeCuts M (some (M.evalFrom M.start w)) hs
+      (by simpa using hacc) hY
     refine ⟨?_, ?_⟩
     · rw [DFA.evalFrom_of_append, h₁, cutDFA_evalFrom_map_false M none hw]
       rfl
@@ -239,7 +181,7 @@ theorem isCircularCode_accepts_iff :
     have hfst : e₁.map Prod.fst = e₂.map Prod.fst := by
       simp only [e₁, e₂, map_fst_encodeCuts, List.map_append, map_fst_markLast, List.map_map,
         ← hU]
-      rw [map_fst_map_false]
+      simp [Function.comp_def]
     obtain ⟨hz₁, hz₂⟩ := map_zipWith_tracks hfst
     refine h (M.evalFrom M.start w) ⟨List.zipWith (fun x y => (x.1, x.2, y.2)) e₁ e₂, ?_⟩
     rw [circularDFA, DFA.accepts_inter, Language.mem_inf, DFA.accepts_comap, DFA.accepts_comap]
