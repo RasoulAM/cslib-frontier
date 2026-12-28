@@ -958,33 +958,30 @@ theorem succProbability_tfheArrayWriteFailureGame_shift_eq_one
           pfksMaskErrLaw pfksBodyErrLaw kskErrLaw).bind fun ek => PMF.pure (writeOutFn bBr bPf bOut
             ℓOut bKs vals idx j newVal aArr eArr aVal eVal sIn S aIdx eIdx ek.1 ek.2)
       ).toOuterMeasure {false} ≤ (0 : ℝ≥0) := by
-    let supp {α : Type} {μ : PMF α} {P : α → Prop} :=
-      @ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp α μ P
+    let supp {α : Type} {μ} {P} := @ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp α μ P
     refine (toOuterMeasure_wopPBS_k_bind_le bBr bPf bKs W sBd brBd pfBd ksBd idxErrBd sInLaw
       sRLWELaw idxErrLaw bkErrLaw pfksMaskErrLaw pfksBodyErrLaw kskErrLaw 0 0 0 0 0 0 0 {false}
       (writeOutFn bBr bPf bOut ℓOut bKs vals idx j newVal aArr eArr aVal eVal)
       (fun hk hW => supp (hsIn_supp hk hW)) (fun hk => supp (hS_supp hk))
       (fun hk => supp (hidx_supp hk)) (fun hk => supp (hbk_supp hk))
-      (fun hk => supp (hpm_supp hk)) (fun hk => supp (hpb_supp hk))
-      (fun hk => supp (hksk_supp hk)) fun sIn S aIdx eIdx cbk ksk hW hS' heIdx hcbk hksk' => by
+      (fun hk => supp (hpm_supp hk)) (fun hk => supp (hpb_supp hk)) (fun hk => supp (hksk_supp hk))
+      fun sIn S aIdx eIdx cbk ksk hW hS' heIdx hcbk hksk' => by
         have hok := tfheArrayWrite_decode_correct k bBr bPf bOut ℓOut bKs sBd brBd pfBd ksBd
           idxErrBd (bArr + q % pOut) (bVal + q % pOut) sIn S cbk ksk hqOut
           (fun hk => validTFHEArrayKey_of_tails k bBr bPf bKs W sBd brBd pfBd ksBd idxErrBd
-            (hqOdd hk) (hqBr hk) (hqPf hk) (hqKs hk) hmarginEx (hmarginCb hk) sIn S cbk ksk
-            (hW hk) (hS' hk) (hcbk hk) (hksk' hk))
+            (hqOdd hk) (hqBr hk) (hqPf hk) (hqKs hk) hmarginEx (hmarginCb hk) sIn S cbk ksk (hW hk)
+            (hS' hk) (hcbk hk) (hksk' hk))
           (Vector.ofFn fun i => ⟨aArr i, aArr i * castPoly S +
             (((vals[i.val].val * (q / pOut) : ℕ) : ZMod q) • 1) + castPoly (eArr i)⟩)
           idx j (vals[j.val] + δv) (fun hj =>
-            let ⟨e', hp, he'⟩ :=
-              shift_const_slot_phase (q := q) vals[j.val] δv (eArr j - sh) (heArr hj)
+            let ⟨e', hp, he'⟩ := shift_const_slot_phase (q := q) vals[j.val] δv _ (heArr hj)
             ⟨e', by simpa only [Vector.getElem_ofFn] using
               (rlwe_const_phase _ _ _ _).trans (sub_add_cancel (eArr j) sh ▸ hp), he'⟩)
           (lweEncrypt (binarySecret q sIn) aIdx (((idx.val * (q / 2 ^ k) : ℕ) : ZMod q) + eIdx))
           eIdx (fun _ => phase_lweEncrypt _ _ _) heIdx
           ⟨aVal, aVal * castPoly S + (((newVal.val * (q / pOut) : ℕ) : ZMod q) • 1) +
             castPoly eVal⟩ (newVal + δv) (fun hj =>
-            let ⟨e', hp, he'⟩ :=
-              shift_const_slot_phase (q := q) newVal δv (eVal - sh) (heVal hj)
+            let ⟨e', hp, he'⟩ := shift_const_slot_phase (q := q) newVal δv _ (heVal hj)
             ⟨e', (rlwe_const_phase _ _ _ _).trans (sub_add_cancel eVal sh ▸ hp), he'⟩)
           (by split_ifs at hdec ⊢ <;> exact hdec)
         simpa only [writeOutFn, Set.mem_singleton_iff, Bool.not_eq_false, decide_eq_true_eq,
@@ -994,25 +991,18 @@ theorem succProbability_tfheArrayWriteFailureGame_shift_eq_one
   by_cases hj : j = idx
   · refine PMF.toOuterMeasure_bind_le _ _ _ fun eArr => PMF.toOuterMeasure_bind_le _ _ _ fun aVal =>
       (ThresholdFHE.toOuterMeasure_bind_tail_le _ _ (fun e => ∀ t, |(e - sh).coeffs t| ≤ (bVal : ℤ))
-        {false} (δ := 0) (err := 0) (by
-          simpa only [ite_eq_left hj] using
-            ThresholdFHE.toOuterMeasure_shift_le_zero valErrLaw sh
-              (good := fun y => ∀ t, |y.coeffs t| ≤ (bVal : ℤ)) (hval_supp hj)) fun eVal heVal =>
+        {false} (δ := 0) (err := 0) (by simpa only [ite_eq_left hj] using
+          ThresholdFHE.toOuterMeasure_shift_le_zero valErrLaw sh (hval_supp hj)) fun eVal heVal =>
         hstep eArr aVal eVal (fun h => (h hj).elim) (fun _ => heVal)).trans_eq (by simp)
-  · let laws : Fin (2 ^ k) → PMF (Negacyclic ℤ d) :=
-      fun i => if j ≠ idx ∧ i = j then (arrErrLaw j).map (· + sh) else arrErrLaw i
-    have harr_pi : (PMF.piFin laws).toOuterMeasure
-        {e | ¬ ∀ t, |(e j - sh).coeffs t| ≤ (bArr : ℤ)} ≤ (0 : ℝ≥0) :=
-      (PMF.toOuterMeasure_piFin_eval laws j
-        {y | ¬ ∀ t, |(y - sh).coeffs t| ≤ (bArr : ℤ)}).trans_le (by
-        simpa only [laws, ite_eq_left (And.intro hj rfl)] using
-          ThresholdFHE.toOuterMeasure_shift_le_zero (arrErrLaw j) sh
-            (good := fun y => ∀ t, |y.coeffs t| ≤ (bArr : ℤ)) (harr_supp hj))
-    exact (ThresholdFHE.toOuterMeasure_bind_tail_le (PMF.piFin laws) _
-        (fun e => ∀ t, |(e j - sh).coeffs t| ≤ (bArr : ℤ)) {false} (δ := 0) (err := 0)
-        harr_pi fun eArr heArr =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun aVal => PMF.toOuterMeasure_bind_le _ _ _ fun eVal =>
-      hstep eArr aVal eVal (fun _ => heArr) (fun h => (hj h).elim)).trans_eq (by simp)
+  · let l := fun i => if j ≠ idx ∧ i = j then (arrErrLaw j).map (· + sh) else arrErrLaw i
+    exact (ThresholdFHE.toOuterMeasure_bind_tail_le (PMF.piFin l) _
+      (fun e => ∀ t, |(e j - sh).coeffs t| ≤ (bArr : ℤ)) {false} (δ := 0) (err := 0)
+      ((PMF.toOuterMeasure_piFin_eval l j _).trans_le
+        (by simpa only [l, ite_eq_left (And.intro hj rfl)] using
+          ThresholdFHE.toOuterMeasure_shift_le_zero (arrErrLaw j) sh (harr_supp hj)))
+      fun eArr heArr => PMF.toOuterMeasure_bind_le _ _ _ fun aVal =>
+        PMF.toOuterMeasure_bind_le _ _ _ fun eVal =>
+        hstep eArr aVal eVal (fun _ => heArr) (fun h => (hj h).elim)).trans_eq (by simp)
 
 /-! ### 4. Closed Non-Vacuous and Boundary Witnesses -/
 
