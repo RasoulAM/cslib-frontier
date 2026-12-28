@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Computational.BBSPlusSig.Security.OracleHops
 import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryBoundedSimulation
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -758,22 +758,15 @@ theorem bbsRed_evalType_pmf_eq (P : BiDecodablePairingGroupFamily)
             (bbsTapeRun P n d x w es (bbsAdvAt P d n adversary x w) []).map
               (bbsWinType P d r (bbsRedKeyPK P d x w) x isType1) := by
   intro q
-  have h1 : bbsUniformWordGameType P d r adversary n isType1 =
-      (PMF.uniformOfFintype (ZMod q)).bind fun x =>
-        (PMF.uniformOfFintype (BBSKeyTuple q r)).bind fun w =>
-          (PMF.uniformOfFintype (Fin qMax → ZMod q)).bind fun es =>
-            (bbsTapeRun P n d x w es (bbsAdvAt P d n adversary x w) []).map
-              (bbsWinType P d r (bbsRedKeyPK P d x w) x isType1) := by
-    dsimp only [bbsUniformWordGameType]
-    relabel_uniform ← (bbsKeyTupleEquiv q r) with p
-    rcases p with ⟨x, w⟩
-    obtain ⟨hx, hvec⟩ := Prod.mk.inj ((bbsKeyTupleEquiv q r).symm_apply_apply (x, w))
-    rw [show (bbsKeyTupleEquiv q r) (x, w) 2 = x from hx,
-      show bbsKeyVecToTuple ((bbsKeyTupleEquiv q r) (x, w)) = w from hvec]
-    change (ProbOracleComp.runWith _ (bbsAdvAt P d n adversary x w) []).map _ = _
-    rw [← runWith_bbsTapeWord_eq_uniform P n d r _ x _ (hQ x w), PMF.map_bind]
-    rfl
-  rw [h1]
-  pmf_swap
+  rhl_swap right w before es
+  dsimp only [bbsUniformWordGameType]
+  relabel_uniform ← (bbsKeyTupleEquiv q r) with p
+  rcases p with ⟨x, w⟩
+  obtain ⟨hx, hvec⟩ := Prod.mk.inj ((bbsKeyTupleEquiv q r).symm_apply_apply (x, w))
+  rw [show (bbsKeyTupleEquiv q r) (x, w) 2 = x from hx,
+    show bbsKeyVecToTuple ((bbsKeyTupleEquiv q r) (x, w)) = w from hvec]
+  change (ProbOracleComp.runWith _ (bbsAdvAt P d n adversary x w) []).map _ = _
+  rw [← runWith_bbsTapeWord_eq_uniform P n d r _ x _ (hQ x w), PMF.map_bind]
+  rfl
 
 end Cslib.Crypto.BBSPlusSig.Internal

@@ -13,10 +13,10 @@ public import CslibFrontier.Crypto.Computational.RSAUnitInversion.Concrete
 public import CslibFrontier.Crypto.Computational.TrapdoorFunction.RSA
 public import CslibFrontier.Crypto.Game.Concrete
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -238,8 +238,7 @@ private theorem owGame_constInverter_apply_true {PK SK : Type} {X Y : PK → Typ
     (hconst : ∀ sk ∈ T.keyGen.support, ∃ d₀, ∀ y, x₀ (T.publicKey sk) y = d₀) (n : ℕ) :
     T.owGame (constInverter x₀ n) true =
       ∑' sk : SK, T.keyGen sk * (Fintype.card (X (T.publicKey sk)) : ℝ≥0∞)⁻¹ := by
-  simp only [owGame, constInverter, ProbComp.eval_pure, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure, PMF.pure_bind]
+  simp only [owGame, constInverter, rhl_inline]
   rw [PMF.bind_apply]
   refine Probability.PMF.tsum_mul_congr_support T.keyGen fun sk hsk => ?_
   obtain ⟨d₀, hd₀⟩ := hconst sk hsk
@@ -343,14 +342,10 @@ theorem succWithin_owGame_hidingTrapdoor :
       (WithinTrapdoorControl encNat (fun _ => Fin.valEmbedding.trans encNat) (fun _ => encUnit))
       (fun n _ => ((2 : ℝ≥0) ^ n)⁻¹) := by
   intro n _ inv _
-  have h : (hidingTrapdoor n).owGame (inv n) =
-      (ProbComp.eval (inv n n ())).bind fun x' =>
-        (PMF.uniformOfFintype (Fin (2 ^ n))).bind fun x => PMF.pure (decide (x' = x)) := by
-    simp only [owGame, hidingTrapdoor, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-      PMF.pure_bind]
-    exact PMF.bind_comm _ _ _
-  dsimp only
-  rw [Game.succProbability, h, PMF.bind_apply]
+  dsimp only [owGame, hidingTrapdoor, id_eq]
+  simp only [rhl_inline]
+  rhl_swap left x' to_front
+  rw [Game.succProbability, PMF.bind_apply]
   simp only [PMF.uniformOfFintype_bind_decide_eq_apply_true, ENNReal.tsum_mul_right, PMF.tsum_coe,
     one_mul, Fintype.card_fin]
   rw [show ((2 ^ n : ℕ) : ℝ≥0∞) = (((2 : ℝ≥0) ^ n : ℝ≥0) : ℝ≥0∞) by
@@ -383,8 +378,7 @@ theorem not_keyExchange_controlWithin_hidingTrapdoor :
       rfl
   · have hgame : (keyExchange hidingTrapdoor).anonKEGame guesser n = PMF.pure true := by
       simp only [KeyExchange.anonKEGame, keyExchange, Game.withSetup, keyExchangeExecution,
-        hidingTrapdoor, guesser, ProbComp.eval_bind, ProbComp.eval_pure, PMF.monad_bind_eq_bind,
-        PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind, eq_self, decide_true, PMF.bind_const]
+        hidingTrapdoor, guesser, rhl_inline, eq_self, decide_true, PMF.bind_const]
     simpa only [hgame, Game.succProbability, PMF.pure_apply, ite_true, ENNReal.toNNReal_one]
 
 end TrapdoorFunction
@@ -591,11 +585,10 @@ private theorem succProbability_rsaKeyExchange_eq_one_of_pure (gen : RSAGen) (n 
       TrapdoorFunction.Correct.anonKEGame_keyExchange
         (T := fun k => rsaTrapdoor (gen k)) (rsaTrapdoor_correct (gen n))]
     simp only [TrapdoorFunction.keGuesserToInverter, TrapdoorFunction.inverterToKEGuesser,
-      TrapdoorFunction.owGame, rsaTrapdoor, ProbComp.eval_pure, PMF.monad_bind_eq_bind,
-      PMF.monad_pure_eq_pure]
+      TrapdoorFunction.owGame, rsaTrapdoor, rhl_inline]
     rw [← PMF.bind_const (gen n) (PMF.pure true)]
     refine PMF.bind_congr_on_support _ _ _ fun desc hdesc => ?_
-    simp only [hinv desc hdesc, eq_self, decide_true, PMF.pure_bind, PMF.bind_const]
+    simp only [hinv desc hdesc, eq_self, decide_true, PMF.bind_const]
   simp only [hgame, Game.succProbability, PMF.pure_apply, ite_true, ENNReal.toNNReal_one]
 
 /-- **Universal concrete RSA modulus floor:** there exists a single polynomially bounded
