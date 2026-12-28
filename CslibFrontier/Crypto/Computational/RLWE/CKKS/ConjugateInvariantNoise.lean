@@ -14,7 +14,6 @@ public import CslibFrontier.Probability.Product
 public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.RelinWindowNoise
-import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
@@ -22,7 +21,6 @@ import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.Product.Event
 import CslibFrontier.Probability.Product.SubGaussian
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.SuppCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -386,6 +384,40 @@ slot of `ciDecrypt m Δ_out s` deviates from `x₁ j * x₂ j` by strictly more 
   return @decide (∃ j : Fin (2 ^ m), ε_target < |ciDecrypt m Δ_out s out j - x₁ j * x₂ j|)
     (Classical.propDecidable _)
 
+private theorem q'_and_Δout_pos {m q q' b ℓ B_s B_ksk B_e₁ B_e₂ : ℕ} [NeZero q]
+    {Δ Δ_out M₁ M₂ : ℝ} (hΔ : 0 < Δ) (hstep : Δ_out = ((q' : ℝ) / (q : ℝ)) * Δ ^ 2)
+    (hM₁ : 0 ≤ M₁) (hM₂ : 0 ≤ M₂)
+    (hnowrap :
+      let dR : ℝ := (2 ^ (m + 1) : ℕ)
+      let E_enc : ℝ := ((2 ^ (m + 1) - 1 : ℕ) : ℝ) / 2
+      let E₁ : ℝ := E_enc + dR * (B_e₁ : ℝ)
+      let E₂ : ℝ := E_enc + dR * (B_e₂ : ℝ)
+      Δ_out * (M₁ * M₂) + (((q' : ℝ) / (q : ℝ)) *
+        (Δ * M₁ * E₂ + Δ * M₂ * E₁ + E₁ * E₂ +
+          dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) +
+        (dR / 2) * (1 + dR * (B_s : ℝ))) < (q' : ℝ) / 2) :
+    0 < q' ∧ 0 < Δ_out := by
+  let dR : ℝ := (2 ^ (m + 1) : ℕ)
+  let E_enc : ℝ := ((2 ^ (m + 1) - 1 : ℕ) : ℝ) / 2
+  let E₁ : ℝ := E_enc + dR * (B_e₁ : ℝ)
+  let E₂ : ℝ := E_enc + dR * (B_e₂ : ℝ)
+  let E_mul : ℝ := ((q' : ℝ) / (q : ℝ)) *
+    (Δ * M₁ * E₂ + Δ * M₂ * E₁ + E₁ * E₂ +
+      dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) +
+    (dR / 2) * (1 + dR * (B_s : ℝ))
+  have hdR_pos : 0 < dR := by positivity
+  have hE_pos : 0 < E_mul := by positivity
+  have hΔo_nn : 0 ≤ Δ_out := by
+    rw [hstep]
+    positivity
+  have hq'_pos_r : (0 : ℝ) < q' := by
+    have hnw' : Δ_out * (M₁ * M₂) + E_mul < (q' : ℝ) / 2 := hnowrap
+    linarith [hnw', mul_nonneg hΔo_nn (mul_nonneg hM₁ hM₂)]
+  refine ⟨Nat.cast_pos.mp hq'_pos_r, ?_⟩
+  rw [hstep]
+  have : (0 : ℝ) < q := Nat.cast_pos.mpr (NeZero.pos q)
+  positivity
+
 private theorem ciMulRescale_dec_le {m q q' b ℓ B_s B_ksk B_e₁ B_e₂ : ℕ} [NeZero q]
     (hq : q ≤ 2 ^ (ℓ * b)) {Δ Δ_out M₁ M₂ : ℝ} (hΔ : 0 < Δ)
     (hstep : Δ_out = ((q' : ℝ) / (q : ℝ)) * Δ ^ 2)
@@ -450,18 +482,7 @@ private theorem ciMulRescale_dec_le {m q q' b ℓ B_s B_ksk B_e₁ B_e₂ : ℕ}
   let j0 : Fin (2 ^ m) := ⟨0, Nat.two_pow_pos m⟩
   have hM₁_nn : 0 ≤ M₁ := (abs_nonneg _).trans (hM₁ j0)
   have hM₂_nn : 0 ≤ M₂ := (abs_nonneg _).trans (hM₂ j0)
-  have hq'_pos : (0 : ℝ) < q' := by
-    have hdR_pos : 0 < dR := by positivity
-    have hE_pos : 0 < E_mul := by positivity
-    have hΔo_nn : 0 ≤ Δ_out := by
-      rw [hstep]
-      positivity
-    have hnw' : Δ_out * (M₁ * M₂) + E_mul < (q' : ℝ) / 2 := hnowrap
-    linarith [hnw', mul_nonneg hΔo_nn (mul_nonneg hM₁_nn hM₂_nn)]
-  have hΔo_pos : 0 < Δ_out := by
-    rw [hstep]
-    have : (0 : ℝ) < q := Nat.cast_pos.mpr (NeZero.pos q)
-    positivity
+  have hΔo_pos : 0 < Δ_out := (q'_and_Δout_pos hΔ hstep hM₁_nn hM₂_nn hnowrap).2
   obtain ⟨v', _, hv'_ph, hv'_bd⟩ := ciMulRescale_phase_and_error_le b ℓ B_ksk B_s hq hΔ.le hstep
     s hs rlk e_rlk hrlk hrlk_ci he_rlk he_rlk_ci ct₁ ct₂ v₁ v₂
     (fun k => (x₁_eff ⟨k.val, Nat.lt_of_lt_of_eq k.isLt
@@ -502,40 +523,6 @@ private theorem ciMulRescale_q1_eq_zero {m q' b ℓ : ℕ} (rlk : KeySwitchKey (
   refine CICiphertext.ext (funext fun i => ?_) (funext fun i => ?_)
   · exact (Vector.getElem_ofFn i.isLt).trans (hms _)
   · exact (Vector.getElem_ofFn i.isLt).trans (hms _)
-
-private theorem q'_and_Δout_pos {m q q' b ℓ B_s B_ksk B_e₁ B_e₂ : ℕ} [NeZero q]
-    {Δ Δ_out M₁ M₂ : ℝ} (hΔ : 0 < Δ) (hstep : Δ_out = ((q' : ℝ) / (q : ℝ)) * Δ ^ 2)
-    (hM₁ : 0 ≤ M₁) (hM₂ : 0 ≤ M₂)
-    (hnowrap :
-      let dR : ℝ := (2 ^ (m + 1) : ℕ)
-      let E_enc : ℝ := ((2 ^ (m + 1) - 1 : ℕ) : ℝ) / 2
-      let E₁ : ℝ := E_enc + dR * (B_e₁ : ℝ)
-      let E₂ : ℝ := E_enc + dR * (B_e₂ : ℝ)
-      Δ_out * (M₁ * M₂) + (((q' : ℝ) / (q : ℝ)) *
-        (Δ * M₁ * E₂ + Δ * M₂ * E₁ + E₁ * E₂ +
-          dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) +
-        (dR / 2) * (1 + dR * (B_s : ℝ))) < (q' : ℝ) / 2) :
-    0 < q' ∧ 0 < Δ_out := by
-  let dR : ℝ := (2 ^ (m + 1) : ℕ)
-  let E_enc : ℝ := ((2 ^ (m + 1) - 1 : ℕ) : ℝ) / 2
-  let E₁ : ℝ := E_enc + dR * (B_e₁ : ℝ)
-  let E₂ : ℝ := E_enc + dR * (B_e₂ : ℝ)
-  let E_mul : ℝ := ((q' : ℝ) / (q : ℝ)) *
-    (Δ * M₁ * E₂ + Δ * M₂ * E₁ + E₁ * E₂ +
-      dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)) +
-    (dR / 2) * (1 + dR * (B_s : ℝ))
-  have hdR_pos : 0 < dR := by positivity
-  have hE_pos : 0 < E_mul := by positivity
-  have hΔo_nn : 0 ≤ Δ_out := by
-    rw [hstep]
-    positivity
-  have hq'_pos_r : (0 : ℝ) < q' := by
-    have hnw' : Δ_out * (M₁ * M₂) + E_mul < (q' : ℝ) / 2 := hnowrap
-    linarith [hnw', mul_nonneg hΔo_nn (mul_nonneg hM₁ hM₂)]
-  refine ⟨Nat.cast_pos.mp hq'_pos_r, ?_⟩
-  rw [hstep]
-  have : (0 : ℝ) < q := Nat.cast_pos.mpr (NeZero.pos q)
-  positivity
 
 private theorem ciDecrypt_zero_ct {m q : ℕ} (hq : 0 < q) {Δ : ℝ} (hΔ : 0 < Δ)
     (s : Fin (2 ^ m) → ℤ) (j : Fin (2 ^ m)) :
@@ -984,73 +971,6 @@ strictly more than `ε_target`. -/
     ε_target < |ciDecrypt m Δ s out j - x ⟨(j.val + r) % 2 ^ m, Nat.mod_lt _ (Nat.two_pow_pos m)⟩|)
     (Classical.propDecidable _)
 
-private theorem ciRotate_hrk_full {m q b ℓ r : ℕ}
-    (s : Fin (2 ^ m) → ℤ) (rk : KeySwitchKey (2 ^ (m + 1)) q ℓ)
-    (e_rk : Fin ℓ → Negacyclic ℤ (2 ^ (m + 1)))
-    (hrk : IsKSK b (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s))
-      (galoisAutomorph (5 ^ r) (Odd.pow odd_five)
-        (castPoly (d := 2 ^ (m + 1)) (q := q) (ciPack (2 ^ m) s))) rk e_rk)
-    (hrk_ci : ∀ j, IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (rk.entries j).mask ∧
-      (rk.entries j).mask.coeffs
-        ⟨2 ^ m, by
-          rw [pow_succ']
-          have := Nat.two_pow_pos m
-          omega⟩ = 0)
-    (he_rk_ci : ∀ j, IsConjInvariant (pow_ne_zero (m + 1) two_ne_zero) (e_rk j))
-    (k : Fin ℓ) :
-    let hd := pow_ne_zero (m + 1) two_ne_zero
-    let mid : Fin (2 ^ (m + 1)) := ⟨2 ^ m, by
-      rw [pow_succ']
-      have := Nat.two_pow_pos m
-      omega⟩
-    IsConjInvariant hd (rk.entries k).mask ∧ IsConjInvariant hd (rk.entries k).body ∧
-      (rk.entries k).mask.coeffs mid = 0 ∧ (rk.entries k).body.coeffs mid = 0 := by
-  intro hd mid
-  let sQ : Negacyclic (ZMod q) (2 ^ (m + 1)) := castPoly (d := 2 ^ (m + 1)) (ciPack (2 ^ m) s)
-  let sRot := galoisAutomorph (5 ^ r) (Odd.pow odd_five) sQ
-  have hsQ_ci : IsConjInvariant hd sQ :=
-    isConjInvariant_castPoly (q := q) (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' s)
-  have hsRot_ci : IsConjInvariant hd sRot := isConjInvariant_galoisAutomorph _ _ hsQ_ci
-  have hsQ_mid : sQ.coeffs mid = 0 := by
-    change (Int.castRingHom (ZMod q))
-      ((ciPack (2 ^ m) s).coeffs ⟨2 ^ m, by
-        have := Nat.two_pow_pos m
-        omega⟩) = 0
-    rw [ciPack_coeffs_mid (Nat.two_pow_pos m).ne' s, map_zero]
-  have hsRot_mid : sRot.coeffs mid = 0 :=
-    automorph_mid_eq_zero m (5 ^ r) (Odd.pow odd_five) hsQ_mid
-  have hbe : (rk.entries k).body =
-      (2 ^ (k.val * b) : ZMod q) • sRot + castPoly (e_rk k) + (rk.entries k).mask * sQ :=
-    eq_add_of_sub_eq (hrk k)
-  let mVec : Fin (2 ^ m) → ZMod q := ciUnpack (2 ^ m) (rk.entries k).mask
-  have hms_eq : (rk.entries k).mask * sQ =
-      (ciPack (2 ^ m) mVec : Negacyclic (ZMod q) (2 ^ (m + 1))) *
-        (ciPack (2 ^ m) (fun i => (s i : ZMod q)) : Negacyclic (ZMod q) (2 ^ (m + 1))) := by
-    rw [ciPack_ciUnpack_of_mid (Nat.two_pow_pos m).ne' (hrk_ci k).1 (hrk_ci k).2]
-    congr 1
-    exact mapPoly_ciPack (Int.castRingHom (ZMod q)) (2 ^ m) s
-  have hms_mid : ((ciPack (2 ^ m) mVec : Negacyclic (ZMod q) (2 ^ (m + 1))) *
-      (ciPack (2 ^ m) (fun i => (s i : ZMod q)) : Negacyclic (ZMod q) (2 ^ (m + 1)))).coeffs
-      mid = 0 :=
-    mul_mid_eq_zero m (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' mVec)
-      (isConjInvariant_ciPack (Nat.two_pow_pos m).ne' _)
-      (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' mVec)
-      (ciPack_coeffs_mid (Nat.two_pow_pos m).ne' _)
-  have he_mid : (e_rk k).coeffs mid = 0 := by
-    have hpk : (ciPack (2 ^ m) (ciUnpack (2 ^ m) (e_rk k)) : Negacyclic ℤ (2 ^ (m + 1))) =
-        e_rk k :=
-      ciPack_ciUnpack (R := ℤ) (n := 2 ^ m) (Nat.two_pow_pos m).ne' (fun _ hx => by omega)
-        (he_rk_ci k)
-    rw [← hpk]
-    exact ciPack_coeffs_mid (Nat.two_pow_pos m).ne' _
-  refine ⟨(hrk_ci k).1, hbe ▸ isConjInvariant_add
-    (isConjInvariant_add (isConjInvariant_smul _ hsRot_ci)
-      (isConjInvariant_castPoly (he_rk_ci k)))
-    (isConjInvariant_mul (hrk_ci k).1 hsQ_ci), (hrk_ci k).2, ?_⟩
-  rw [hbe, coeffs_add, coeffs_add, coeffs_smul, Pi.add_apply, Pi.add_apply, Pi.smul_apply,
-    smul_eq_mul, hsRot_mid, mul_zero, zero_add, hms_eq, hms_mid,
-    add_zero, castPoly, coeffs_mapPoly, he_mid, map_zero]
-
 private theorem ciRotate_dec_le {m q b ℓ r B_ksk B_e : ℕ} [NeZero q]
     (hq : q ≤ 2 ^ (ℓ * b)) {Δ M : ℝ} (hΔ : 0 < Δ)
     (s : Fin (2 ^ m) → ℤ) (rk : KeySwitchKey (2 ^ (m + 1)) q ℓ)
@@ -1095,9 +1015,8 @@ private theorem ciRotate_dec_le {m q b ℓ r B_ksk B_e : ℕ} [NeZero q]
   let dR : ℝ := (2 ^ (m + 1) : ℕ)
   let E_enc : ℝ := ((2 ^ (m + 1) - 1 : ℕ) : ℝ) / 2
   let E_rot : ℝ := E_enc + dR * (B_e : ℝ) + dR * (ℓ : ℝ) * dR * ((2 ^ b - 1 : ℕ) : ℝ) * (B_ksk : ℝ)
-  have hrk_full := ciRotate_hrk_full s rk e_rk hrk hrk_ci he_rk_ci
   obtain ⟨e_rot, hrot_ph, hrot_msg, hrot_bd⟩ := ciRotate_phase_and_error_le b ℓ r B_ksk hq s rk
-    e_rk hrk hrk_full he_rk ct msg err hph herr
+    e_rk hrk hrk_ci he_rk he_rk_ci ct msg err hph herr
   have hE (k : Fin (2 ^ (m + 1) / 2)) :
       ‖embedInt hd (galoisAutomorph (5 ^ r) (Odd.pow odd_five) msg + e_rot) k -
         (Δ : ℂ) * (x_eff ⟨(k.val + r) % 2 ^ m, Nat.mod_lt _ (Nat.two_pow_pos m)⟩ : ℂ)‖ ≤
@@ -1486,8 +1405,7 @@ theorem succProbability_stdToCIFailureGame_le_of_subgaussian {m q B_e : ℕ} [Ne
       ((2 ^ (m + 1) : ℕ) : ℝ≥0) *
         Real.toNNReal (2 * Real.exp (-((B_e + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_e : ℝ) ^ 2))) :=
   succProbability_stdToCIFailureGame_le hΔ secretLaw _ z hM hnowrap hε
-    ((toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e hsub_e).trans_eq (by
-      rw [Real.toNNReal_mul (Nat.cast_nonneg _), Real.toNNReal_natCast]))
+    (toOuterMeasure_polyOfCoeffLaw_mul_le val_e μ_e σ_e B_e hsub_e)
 
 private theorem stdToCI_shift_fail {m q B_e : ℕ} {Δ ε_target M : ℝ} (hΔ : 0 < Δ)
     (shift : ℤ) (z : Fin (2 ^ (m + 1) / 2) → ℂ)
