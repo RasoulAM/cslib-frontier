@@ -98,7 +98,7 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.BGV.BgvPackedBootstrapKeys`: named key bundle holding `rlk`, `babyKeys`,
-  `giantKeys`, `swapKey`, and the single packed bootstrapping ciphertext `bk_s`.
+  `giantKeys`, `swapKey`, and the single packed bootstrapping ciphertext `bk`.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedBootstrapKeyLaw`: joint sampling law over
   `BgvPackedBootstrapKeys` sampling `rlk`, the active baby/giant rotation keys, `swapKey`, and
   `bk_s` (filling unused slot-`0` rotation keys with zero).
@@ -162,7 +162,7 @@ open scoped NNReal
 
 /-- Named key bundle for packed SIMD BGV bootstrapping: one `p ^ (e + r)`-scaled relinearization
 key `rlk`, `n₁` baby-step rotation keys `babyKeys`, `n₂` giant-step rotation keys `giantKeys`, one
-conjugation key `swapKey`, and one packed bootstrapping ciphertext `bk_s`. -/
+conjugation key `swapKey`, and one packed bootstrapping ciphertext `bk`. -/
 structure BgvPackedBootstrapKeys (m Q n₁ n₂ ksLen : ℕ) where
   /-- Relinearization key encrypting `s_out ^ 2` under `s_out`. -/
   rlk : KeySwitchKey (2 ^ m) Q ksLen
@@ -173,7 +173,7 @@ structure BgvPackedBootstrapKeys (m Q n₁ n₂ ksLen : ℕ) where
   /-- Conjugation Galois key for shift `2 * 2 ^ m - 1`. -/
   swapKey : KeySwitchKey (2 ^ m) Q ksLen
   /-- Packed bootstrapping ciphertext encrypting `castPoly s_in` mod `p ^ (e + r)` under `s_out`. -/
-  bk_s : Ciphertext (2 ^ m) Q
+  bk : Ciphertext (2 ^ m) Q
 
 /-- Joint sampling law of packed SIMD BGV bootstrapping keys (`BgvPackedBootstrapKeys`) under
 secrets `(s_in, s_out)` at target modulus `Q` and extended plaintext modulus `p ^ (e + r)`:
@@ -232,7 +232,7 @@ disagrees with `msg`. -/
       giantErrLaws swapErrLaw bkErrLaw
   let ct_in ← encryptLaw (t := p ^ e) (inErrLaw.map (castPoly (q := q_in))) (castPoly s_in) msg
   let ct_out := bgvPackedBootstrapWith liftPoly (q₀ := q₀) hm hp ζ₀ hζ₀ e r n₁ n₂ b ksLen
-    keys.rlk keys.babyKeys keys.giantKeys keys.swapKey keys.bk_s ct_in
+    keys.rlk keys.babyKeys keys.giantKeys keys.swapKey keys.bk ct_in
   return decide (decrypt (p ^ e) (castPoly s_out) ct_out ≠ msg)
 
 /-- Probabilistic decoding-error game for Beigel–Tarui packed SIMD BGV bootstrapping
@@ -360,7 +360,7 @@ private theorem toOuterMeasure_bgvPackedBootstrapGame_bind_le
           (PMF.uniformOfFintype (Negacyclic (ZMod q_in) (2 ^ m))).bind fun a =>
             inErrLaw.bind fun e_in =>
               PMF.pure (pred s_in s_out keys.rlk keys.babyKeys keys.giantKeys keys.swapKey
-                keys.bk_s a e_in)).toOuterMeasure ev ≤
+                keys.bk a e_in)).toOuterMeasure ev ≤
       ((δ_s + δ_in + (ksLen : ℝ≥0) * δ_rlk + (((n₁ - 1) * ksLen : ℕ) : ℝ≥0) * δ_baby +
         (((n₂ - 1) * ksLen : ℕ) : ℝ≥0) * δ_giant + (ksLen : ℝ≥0) * δ_swap + δ_bk : ℝ≥0) :
           ENNReal) := by
