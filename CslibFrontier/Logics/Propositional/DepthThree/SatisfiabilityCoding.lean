@@ -13,7 +13,6 @@ public import CslibFrontier.Logics.Propositional.SigmaThree
 public import Mathlib.Analysis.SpecialFunctions.Log.Base
 public import Mathlib.InformationTheory.Hamming
 import CslibFrontier.Computability.Circuit.Boolean.AltFormula.SigmaThree
-import CslibFrontier.Computability.Complexity.FineGrained.PPSZ.Unique
 import CslibFrontier.Probability.PMF.ToReal
 import CslibFrontier.Tactic.LinarithCast
 
@@ -22,16 +21,18 @@ import CslibFrontier.Tactic.LinarithCast
 
 Summing the PPSZ success probability `PPSZ.round_success_of_isolated` over the `d`-isolated
 satisfying assignments of a width-`k` CNF formula `φ` on `n` variables shows that there are at most
-`2 ^ ((1 - PPSZ.qbar k d) n)` of them. Combining this with `PPSZ.mu_div_sub_qbar_le_eps` from
-`CslibFrontier.Computability.Complexity.FineGrained.PPSZ.Quantitative` yields the `Σ₃^k` lower
-bounds of [Paturi, Pudlák, Saks, and Zane, Section 5][PaturiPudlakSaksZane2005]:
+`2 ^ ((1 - PPSZ.qbar k d) n)` of them.
+We combine `PPSZ.mu_div_sub_qbar_le_eps` and `PPSZ.mu_div_sub_qbar_quadratic` from
+`CslibFrontier.Computability.Complexity.FineGrained.PPSZ.Quantitative` to refine the CNF
+bound and recover the `Σ₃^k` lower bounds in [Section 5][PaturiPudlakSaksZane2005].
 
 * `CNF.card_isIsolated_le`: for `k ≥ 3` and `d ≥ 1`, a width-`k` CNF formula on `n` variables has
-  at most `2 ^ ((1 - μ_k / (k - 1) + ε_k^(d)) n)` `d`-isolated satisfying assignments, where
-  `ε_k^(d) = 3 / ((d - 1) (k - 2) + 2)` (the `L = 0` case of Theorem 4, pp. 343, 361).
+  at most `2 ^ ((1 - μ_k / (k - 1) + δ_k^(d)) n)` `d`-isolated satisfying assignments, where
+  `δ_k^(d)` is the minimum of `3 / ((d - 1) (k - 2) + 2)` and `2π² / (3(k - 2)d²)`,
+  strengthening the `L = 0` case of Theorem 4 (pp. 343, 361).
 * `IsSigmaThree.card_isIsolated_mul_two_rpow_neg_le`: for `k ≥ 3` and `d ≥ 1`, any `Σ₃^k` formula
   computing `f` has at least `I_d(f) · 2 ^ (-(1 - μ_k / (k - 1) + ε_k^(d)) n)` CNF formulas
-  (Corollary 16, pp. 362–363).
+  with the original ε from Corollary 16 (pp. 362–363).
 * `IsSigmaThree.two_rpow_le_length_of_code`, `two_rpow_le_sigmaThreeSize_of_code`,
   `two_rpow_le_altFormula_size_of_code`: for `k ≥ 3` and `n ≥ 2`, every `Σ₃^k` formula (and every
   depth-three alternating formula `AltFormula n 3` with disjunction at the root and bottom fan-in
@@ -51,7 +52,7 @@ Theorem 6), see `CslibFrontier.Logics.Propositional.CNF.Coding` and
 * `Cslib.Logic.PL.card_true_le_sigmaThreeSize_mul_two_rpow`: minimum-distance `Σ₃^k` transfer
   `#{x | f x = true} ≤ sigmaThreeSize k f * 2 ^ ((1 - qbar k d) n)` for arbitrary `k, d : ℕ`.
 * `Cslib.Logic.PL.CNF.card_isIsolated_le`: width-`k` CNF bound on `d`-isolated solutions
-  (`L = 0` case of PPSZ Theorem 4).
+  (strengthening the `L = 0` case of PPSZ Theorem 4).
 * `Cslib.Logic.PL.IsSigmaThree.card_isIsolated_mul_two_rpow_neg_le`: `Σ₃^k` lower bound from
   `d`-isolated true inputs (PPSZ Corollary 16).
 * `Cslib.Logic.PL.IsSigmaThree.two_rpow_le_length_of_code`: plain-`ℝ` `Σ₃^k` lower bound for
@@ -140,20 +141,26 @@ private theorem card_le_length_mul {Fs : List (CNF (Fin n))} {S : Finset (BitStr
           (nsmul_eq_mul _ _)
     _ ≤ Fs.length * B := mul_le_mul_of_nonneg_right (by exact_mod_cast List.toFinset_card_le Fs) hB
 
-/-- **Bound on `d`-isolated solutions of a `k`-CNF formula** (the `L = 0` case of
+/-- **Bound on `d`-isolated solutions of a `k`-CNF formula** (strengthening the `L = 0` case of
 [Paturi, Pudlák, Saks, and Zane, Section 1, Theorem 4 (p. 343) and Section 5 (p. 361)]
 [PaturiPudlakSaksZane2005], without extra wide clauses): for `k ≥ 3` and `d ≥ 1`, any width-`k`
 CNF formula `φ` on `n` variables has at most
-`2 ^ ((1 - μ_k / (k - 1) + 3 / ((d - 1) (k - 2) + 2)) n)` `d`-isolated satisfying assignments. -/
+`2 ^ ((1 - μ_k / (k - 1) + ε) n)` `d`-isolated satisfying assignments,
+where `ε` is the smaller of the published bound and `2π² / (3(k - 2)d²)`. -/
 theorem CNF.card_isIsolated_le (hk : 3 ≤ k) (hd : 1 ≤ d) (φ : CNF (Fin n))
     (hlen : ∀ c ∈ φ, c.length ≤ k)
     [DecidablePred fun σ : BitString n => φ.eval σ = true ∧ PPSZ.IsIsolated φ σ d] :
     (#{σ : BitString n | φ.eval σ = true ∧ PPSZ.IsIsolated φ σ d} : ℝ) ≤
       (2 : ℝ) ^
-        ((1 - PPSZ.mu k / ((k : ℝ) - 1) + 3 / (((d : ℝ) - 1) * ((k : ℝ) - 2) + 2)) * n) := by
+        ((1 - PPSZ.mu k / ((k : ℝ) - 1) +
+          min (3 / (((d : ℝ) - 1) * ((k : ℝ) - 2) + 2))
+            (2 * Real.pi ^ 2 / (3 * ((k : ℝ) - 2)) / (d : ℝ) ^ 2)) * n) := by
   refine (CNF.card_isIsolated_le_two_rpow φ hlen d).trans
     (Real.rpow_le_rpow_of_exponent_le one_le_two ?_)
-  exact mul_le_mul_of_nonneg_right (by linarith [PPSZ.mu_div_sub_qbar_le_eps hk hd]) n.cast_nonneg
+  apply mul_le_mul_of_nonneg_right _ n.cast_nonneg
+  have h := le_min (PPSZ.mu_div_sub_qbar_le_eps hk hd)
+    ((PPSZ.mu_div_sub_qbar_quadratic hk).1 d hd).le
+  linarith only [h]
 
 /-- **Minimum-distance `Σ₃^k` transfer via PPSZ `d`-isolated coding**: for any `k, d : ℕ`,
 if distinct true inputs of `f : BitString n → Bool` have Hamming distance strictly greater than `d`,
@@ -217,7 +224,9 @@ theorem IsSigmaThree.card_isIsolated_mul_two_rpow_neg_le (hk : 3 ≤ k) (hd : 1 
         obtain ⟨φ, hφ, hφσ⟩ := List.any_eq_true.mp ((hFs.2 σ).symm.trans hfσ)
         refine ⟨φ, hφ, mem_filter.mpr ⟨mem_univ _, hφσ, isIsolated_of_lt_hammingDist fun τ hφτ =>
           hiso τ ((hFs.2 τ).trans (List.any_eq_true.mpr ⟨φ, hφ, hφτ⟩))⟩⟩)
-      fun φ hφ => CNF.card_isIsolated_le hk hd φ (hFs.1 φ hφ)
+      fun φ hφ => (CNF.card_isIsolated_le hk hd φ (hFs.1 φ hφ)).trans <|
+        Real.rpow_le_rpow_of_exponent_le one_le_two <|
+          mul_le_mul_of_nonneg_right (add_le_add_right (min_le_left _ _) _) n.cast_nonneg
   rw [Real.rpow_neg zero_le_two, ← div_eq_mul_inv, div_le_iff₀ (by positivity)]
   exact hcard
 
