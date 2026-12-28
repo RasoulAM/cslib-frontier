@@ -17,7 +17,8 @@ public import CslibFrontier.Computability.WordRAM.CheckedChoice
 The preceding decision leaves its route tape in memory. On success
 the writer extracts one base dart per lane fiber and computes the two
 labels. The first counter of the extraction pass doubles as the zero
-register for the guard. Rejection skips the entire writer.
+register for the guard. Rejection skips the entire writer. The writer alone
+(`link_exec`) also initializes the first block, which no decision precedes.
 -/
 
 public section
@@ -43,6 +44,44 @@ theorem linkTime_le (n j : ℕ) (hn : 0 < n) : linkTime n j ≤ n * linkTime 1 j
     ring
   have fixed : 8 ≤ n * 8 := Nat.le_mul_of_pos_left _ hn
   omega
+
+/-- Extract the base graph from a route image and initialize the owner tables. The memory
+below the target array is unchanged, including the entire route tape. -/
+theorem link_exec {n j r out w rb : ℕ} {A : Level n (2 ^ j) (shrinkBits j r)}
+    {B : Level (n * 2 ^ tagBits (2 ^ j)) out r} (source : ShrinkVertexStep A B)
+    (G : Arrays) (mem : ℕ → ℕ)
+    (routes : ∀ a : Fin (n * 2 ^ j), mem (rb + a.val * 2 ^ shrinkBits j r) = A.routedZero a)
+    (routeEnd : rb + n * 2 ^ j * 2 ^ shrinkBits j r ≤ G.targets)
+    (targets : G.targets + n * 2 ^ j ≤ G.shifts) (shifts : G.shifts + n * 2 ^ j ≤ G.inverse) :
+    let labels := G.inverse + n * 2 ^ j
+    let tables := output G n j labels
+    let endAddr := frontier n j labels
+    Fits w endAddr →
+    ∃ z, ExecWithin w (NativeRoutedBase.code.followedBy (code j)) ⟨routeRegs G n j r rb, mem⟩ z
+        (linkTime n j) ∧
+      (∀ b < G.targets, z.mem b = mem b) ∧ tables.toTables.Allocated n (2 ^ j) endAddr ∧
+      tables.toTables.Holds source z.mem ∧ Graph A tables z.mem := by
+  intro labels tables endAddr room
+  have lim : labels ≤ endAddr := by
+    change labels ≤ labels + 2 * (n * 2 ^ j) + n + n + length (2 ^ j)
+    omega
+  have below : G.shifts + n * 2 ^ j ≤ labels := shifts.trans (Nat.le_add_right ..)
+  have first := targets.trans ((Nat.le_add_right ..).trans below)
+  have lanes (hn : 0 < n) : Fits w (2 ^ shrinkBits j r) := by
+    apply room.of_le
+    have len := Nat.le_mul_of_pos_left (2 ^ shrinkBits j r) (Nat.mul_pos hn (Nat.two_pow_pos j))
+    exact len.trans ((Nat.le_add_left ..).trans (routeEnd.trans
+      ((Nat.le_add_right ..).trans (first.trans lim))))
+  obtain ⟨a, extract, graph, frame⟩ :=
+    NativeRoutedBase.exec A G mem routes routeEnd targets shifts (room.of_le lim)
+  obtain ⟨b, label, ready, held, routed, keep⟩ :=
+    exec source G a.mem graph first le_rfl below room lanes
+  obtain ⟨c, joined, view⟩ := extract.followedBy label rfl
+  have same : c.mem = b.mem := congrArg Data.mem view
+  refine ⟨c, joined, ?_, ready, same.symm ▸ held, same.symm ▸ routed⟩
+  intro u hu
+  exact (congrFun same u).trans ((keep u (hu.trans_le
+    ((Nat.le_add_right ..).trans first))).trans (frame u (.inl hu)))
 
 /-- Use a decoded route image to initialize the owner tables. The prefix below
 the graph is unchanged on both branches, including the entire route tape. -/
@@ -71,33 +110,13 @@ theorem checked_route {I : Type*} {n j r out k w t rb : ℕ}
       ∀ i, choice = some i → tables.toTables.Allocated n (2 ^ j) endAddr ∧
         tables.toTables.Holds (source i) z.mem ∧ Graph (A i) tables z.mem := by
   intro bd labels tables endAddr room
-  have lim : labels ≤ endAddr := by
-    change labels ≤ labels + 2 * (n * 2 ^ j) + n + n + length (2 ^ j)
-    omega
-  have below : G.shifts + bd ≤ labels := shifts.trans (Nat.le_add_right ..)
-  have first := targets.trans ((Nat.le_add_right ..).trans below)
-  have lanes (hn : 0 < n) : Fits w (2 ^ shrinkBits j r) := by
-    apply room.of_le
-    have len := Nat.le_mul_of_pos_left (2 ^ shrinkBits j r) (Nat.mul_pos hn (Nat.two_pow_pos j))
-    exact len.trans ((Nat.le_add_left ..).trans (routeEnd.trans
-      ((Nat.le_add_right ..).trans (first.trans lim))))
   let P (i : I) (a : Data (14 + 50)) :=
     (∀ b < G.targets, a.mem b = y.mem b) ∧ tables.toTables.Allocated n (2 ^ j) endAddr ∧
       tables.toTables.Holds (source i) a.mem ∧ Graph (A i) tables a.mem
   obtain ⟨z, both, verdict, skip, ok⟩ := CheckedChoice.exec_writer
     (q := NativeRoutedBase.code.followedBy (code j)) (u := linkTime n j)
-    flag (Fin.castAdd 50 (0 : Fin 14)) (routeRegs G n j r rb) run rfl choice bit P (by
-      intro i hit
-      obtain ⟨a, extract, graph, frame⟩ := NativeRoutedBase.exec (A i) G y.mem (routes i hit)
-        routeEnd targets shifts (room.of_le lim)
-      obtain ⟨b, label, ready, held, routed, keep⟩ :=
-        exec (source i) G a.mem graph first le_rfl below room lanes
-      obtain ⟨c, joined, view⟩ := extract.followedBy label rfl
-      have same : c.mem = b.mem := congrArg Data.mem view
-      refine ⟨c, joined, ?_, ready, same.symm ▸ held, same.symm ▸ routed⟩
-      intro u hu
-      exact (congrFun same u).trans ((keep u (hu.trans_le
-        ((Nat.le_add_right ..).trans first))).trans (frame u (.inl hu))))
+    flag (Fin.castAdd 50 (0 : Fin 14)) (routeRegs G n j r rb) run rfl choice bit P
+    fun i hit => link_exec (source i) G y.mem (routes i hit) routeEnd targets shifts room
   refine ⟨z, both, verdict, fun h => congrArg Data.mem (skip h), ?_, fun i h => (ok i h).2⟩
   cases h : choice with
   | none => exact fun b _ => congrFun (congrArg Data.mem (skip h)) b
