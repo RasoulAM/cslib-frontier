@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
-| Theorem | 309 | 9 | 2.9% | 300 | 164 | 5 | 52 | 0 | 79 | **56.3%** | 54.7% |
+| Theorem | 309 | 9 | 2.9% | 300 | 165 | 5 | 51 | 0 | 79 | **56.7%** | 55.0% |
 | Lemma | 142 | 76 | 53.5% | 66 | 40 | 0 | 10 | 0 | 16 | **60.6%** | 28.2% |
 | Exercise | 440 | 115 | 26.1% | 325 | 122 | 4 | 26 | 0 | 173 | **38.8%** | 28.6% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **419** | **9** | **111** | **0** | **288** | **51.8%** | **41.1%** |
+| **All** | **1041** | **214** | **20.6%** | **827** | **420** | **9** | **110** | **0** | **288** | **51.9%** | **41.2%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 34 | 1 | 2 | 30 | **52.2%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 35 | 1 | 1 | 30 | **53.7%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **35 covered** (52.2% of formalizable; 34 direct, 1 source corrected), 2 partial, 30 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **36 covered** (53.7% of formalizable; 35 direct, 1 source corrected), 1 partial, 30 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -424,7 +424,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **35 covered** (52.2% of fo
 | 5.14, Notation 5.14 (Standard Gaussian pdf φ, cdf Φ, complementary cdf) | Definition | 118 | **Not reusable.** Standard notation shorthand for Mathlib `gaussianPDFReal 0 1` and `cdf (gaussianReal 0 1)`. |
 | 5 §5.2 (Berry-Esseen preview), Berry–Esseen (Central Limit) Theorem (preview statement) | Theorem | 119 | **Not reusable.** Forward preview of the Berry–Esseen Theorem, which is proved and tracked in Chapter 11 (§11.5, p. 350); excluded here to avoid double-counting. Equation (5.4) is covered separately as `Cslib.BitString.tendsto_expect_abs_inv_sqrt_mul_sum_signVal` in [CentralLimit.lean](../CslibFrontier/Foundations/BooleanAnalysis/CentralLimit.lean) (registered `odonnell-normalized-sign-sum-mean-absolute-limit`). |
 | 5.15, Remark 5.15 (Third-moment simplification for bounded summands) | Lemma | 119 | **Not reusable.** One-line algebraic bound `∑ E[abs(X_i)^3] ≤ ε ∑ E[X_i^2] = ε` when `abs(X_i) ≤ ε` a.s.; expository remark. |
-| 5.16, Theorem 5.16 (L^1 norm of regular linear form close to √(2/π)) | Theorem | 119 | **Partial.** The equal-weight limiting case `E[abs(∑ x_i / √n)] → √(2/π)` (equation (5.4)) is covered by `Cslib.BitString.tendsto_expect_abs_inv_sqrt_mul_sum_signVal` in [CentralLimit.lean](../CslibFrontier/Foundations/BooleanAnalysis/CentralLimit.lean) (registered `odonnell-normalized-sign-sum-mean-absolute-limit`), and the `O(γ^{1/3})` rate follows from Corollary 11.59 in [InvarianceSums.lean](../CslibFrontier/Foundations/Probability/InvarianceSums.lean); the linear `O(ε)` Berry–Esseen bound for general regular weights is not formalized. |
+| 5.16, Theorem 5.16 (L^1 norm of regular linear form close to √(2/π)) | Theorem | 119 | **Covered.** `Cslib.BitString.abs_expect_abs_sum_signVal_mul_sub_sqrt_two_div_pi_le` in [RegularLinearForm.lean](../CslibFrontier/Foundations/BooleanAnalysis/RegularLinearForm.lean) gives the dimension-independent bound `4ε` for arbitrary real weights of squared norm one with magnitudes at most `ε` (registered `odonnell-regular-linear-form-mean-absolute`). The direct Stein proof leaves the separate method of Exercise 5.31 open. |
 | 5 §5.2 (Sheppard), Sheppard's Formula | Theorem | 120 | **Covered.** `ProbabilityTheory.integral_correlatedGaussian_indicator_Iic_mul` and `ProbabilityTheory.measureReal_correlatedGaussian_zero_mem_uIoc` in [Gaussian/Correlated.lean](../CslibFrontier/Foundations/Probability/Gaussian/Correlated.lean), and `ProbabilityTheory.measureReal_stdGaussian_zero_mem_uIoc_eq_arccos` in [Gaussian/Sheppard.lean](../CslibFrontier/Foundations/Probability/Gaussian/Sheppard.lean). |
 | 5.17, Theorem 5.17 (Noise stability of ε-regular unbiased LTFs) | Theorem | 121 | **Not located.** Quantitative 2D Berry–Esseen stability bound `abs(Stab_ρ[f] - (2/π) arcsin ρ) ≤ O(ε / √(1 - ρ^2))` for general regular LTFs is not located. |
 | 5.18, Theorem 5.18 (Monotonicity and arcsin bounds for Stab_ρ[Maj_n]) | Theorem | 121 | **Covered.** `Cslib.BitString.noiseStability_signVal_majority_succ_lt` in [MajorityFourier.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityFourier.lean) (registered `odonnell-majority-noise-stability-decreases`) and `Cslib.BitString.le_noiseStability_signVal_majority` and `Cslib.BitString.noiseStability_signVal_majority_le` in [MajorityStability.lean](../CslibFrontier/Foundations/BooleanAnalysis/MajorityStability.lean) (registered `odonnell-majority-noise-stability-bounds`). |
