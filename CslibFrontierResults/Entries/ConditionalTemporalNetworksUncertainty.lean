@@ -49,10 +49,14 @@ register_result "hunsberger-posenato-cstnu-reduction" where
     proof here is not from the source. Strategies have to order the observations in agreement \
     with their times, which the source defines (Definition 10) but does not ask for in Definition \
     13. Times lie in any linearly ordered commutative group and end within a horizon, which is \
-    the same for both networks. The program takes integers as bounds, and its answer also holds \
-    for integer multiples of one positive element. Algorithm 2 of the source is a separate entry. \
-    The running time of the program is not covered. That the conversion takes polynomial time is \
-    part of the entry bhargava-williams-cstnu-pspace-complete."
+    the same for both networks. The program CSTNU.isControllable takes integers as bounds, first \
+    validates CSTNU.WellFormed with a finite decidable check, and returns Option Bool: none on \
+    ill-formed networks (a non-positive least duration, a least duration above its greatest, \
+    duplicate observation or link-target vertices, or an observation at a link target) and \
+    some b on well-formed networks, where b decides dynamic controllability (and likewise for \
+    bounds that are integer multiples of one positive element). Algorithm 2 of the source is a \
+    separate entry. The running time of the program is not covered. That the conversion takes \
+    polynomial time is part of the entry bhargava-williams-cstnu-pspace-complete."
 
 register_result "hunsberger-posenato-cstnu-propagation" where
   title := "Constraint propagation for conditional simple temporal networks with uncertainty is \
@@ -96,9 +100,12 @@ register_result "hunsberger-posenato-cstnu-propagation" where
     given horizon. The source uses the horizon M * n for n time-points and the largest absolute \
     value M of a negative edge, which is at least every greatest duration, without a proof that \
     it is enough for uncertain durations; here M * (n - 1) is proved to be enough, and the \
-    program uses it. The program takes integers as bounds, and its answer also holds for integer \
-    multiples of one positive element. It uses all rules on all bounds in every round. No \
-    running-time claim."
+    program uses it. The Boolean programs CSTNU.propagate and CSTNU.isControllableDirect take \
+    integers as bounds and require CSTNU.WellFormed as a precondition for soundness and \
+    completeness (unlike the conversion-based CSTNU.isControllable, they do not reject invalid \
+    networks with none); on well-formed networks, the answer of CSTNU.isControllableDirect also \
+    holds for integer multiples of one positive element. It uses all rules on all bounds in \
+    every round. No running-time claim."
 
 register_result "bhargava-williams-cstnu-pspace-complete" where
   title := "Dynamic controllability of conditional simple temporal networks with uncertainty and \
