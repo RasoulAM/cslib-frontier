@@ -716,7 +716,11 @@ private theorem jucSigSim_handle_cost (m : ℕ) [NeZero m] (κ B₀ : ℕ) (C : 
       simpa only [bind_assoc, pure_bind] using
         hq1 (M := 2 * (2 * m + B₀ + 10)) (.inr d) _ (by omega)
 
-private theorem protocolCap_multiSig_jucSigSim_of_cost (m : ℕ) [NeZero m] (C : Finset (Fin 2))
+/-- Library infrastructure (no cited result): for every environment `Z` with a uniform
+polynomial-time computable bound on its total per-run `WordInterface.requestCost`, the
+multi-session signature functionality `fsig.multiSession (Fin m)` satisfies
+`Computational.ProtocolCap` against `jucSigSim m` (with no steadiness hypothesis; #10521). -/
+theorem protocolCap_multiSig_jucSigSim_of_cost (m : ℕ) [NeZero m] (C : Finset (Fin 2))
     (Z : Environment 2 (SubSessionInput (Fin m) SigInput) SigOutput (JucRoutedQ m) JucRoutedR)
     (hCost : ∃ B : ℕ × List Bool → ℕ, ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
       ∀ κ z, OracleComp.IsCostBounded
