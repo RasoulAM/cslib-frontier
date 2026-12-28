@@ -19,9 +19,11 @@ Along the level `sliceLevel n = ⌈n / 2⌉ - ⌊√(n + 1)⌋ / 10`, the rank p
 `Cslib.Circuits.Boolean.Razborov.rankProperty` is useful against AC⁰[2]: for every depth and
 polynomial size bound, eventually no circuit with `MOD_2` gates of that depth and size computes a
 function passing the rank test (`isUseful_AC0Mod_two_rankProperty`). With
-`Cslib.Circuits.Boolean.Razborov.isNatural_PPoly_rankProperty`, the rank property is a
-`P/poly`-natural property useful against AC⁰[2]
-(`isNatural_PPoly_and_isUseful_AC0Mod_two_rankProperty`).
+`Cslib.Circuits.Boolean.Razborov.isNatural_NC_two_rankProperty` and
+`Cslib.Circuits.Boolean.Razborov.two_pow_two_pow_le_two_mul_ncard_rankTest`, the rank property is
+an `NC²`-natural property with density at least `1/2` useful against AC⁰[2]
+(`isNatural_NC_two_and_isUseful_AC0Mod_two_rankProperty`), and in particular a `P/poly`-natural
+property useful against AC⁰[2] (`isNatural_PPoly_and_isUseful_AC0Mod_two_rankProperty`).
 
 The explicit form says how many input variables suffice. For depth `d` and size `2 ^ x`, at the
 input length `rankLength d x` no circuit of depth at most `d` and at most `2 ^ x` gates computes a
@@ -35,9 +37,11 @@ quasi-polynomial in the size `S`. This is the explicit form of the usefulness bo
 
 Labels. The property is this library's variant of Razborov's rank property (one square matrix, the
 threshold `C(n, a) / 2`, the level above), described in
-`Cslib.Circuits.Boolean.Razborov.RankProperty`. Constructivity is circuit size only (`P/poly`,
-De Morgan circuits of size `173 · 8 ^ n`), not the `NC²` of the sources; depth is not certified.
-Only `p = 2` is covered. The constants are this library's.
+`Cslib.Circuits.Boolean.Razborov.RankProperty`. Constructivity is certified both in `NC²`
+(depth `O(log² N)` and polynomial size in `N = 2 ^ n`, via Mulmuley's symmetric-matrix rank
+characterization and Berkowitz's determinant circuit) and in `P/poly` (De Morgan circuits of size
+`173 · 8 ^ n`), and largeness is certified explicitly at density `≥ 1/2` for every `n`. Only
+`p = 2` is covered here; the constants are this library's.
 
 The query-count and nonuniform hypothesis-size step toward Corollary 5.4 of
 [Carmosino et al.][CarmosinoImpagliazzoKabanetsKolokolova2016] for `p = 2` is
@@ -55,6 +59,8 @@ abstract form stays open under
 ## Main results
 
 * `Cslib.Circuits.Boolean.Razborov.isUseful_AC0Mod_two_rankProperty`: usefulness against AC⁰[2].
+* `Cslib.Circuits.Boolean.Razborov.isNatural_NC_two_and_isUseful_AC0Mod_two_rankProperty`: the rank
+  property is `NC²`-natural with density at least `1/2` and useful against AC⁰[2].
 * `Cslib.Circuits.Boolean.Razborov.isNatural_PPoly_and_isUseful_AC0Mod_two_rankProperty`: the rank
   property is `P/poly`-natural and useful against AC⁰[2].
 * `Cslib.Circuits.Boolean.Razborov.notMem_rankProperty_rankLength_of_computes`: explicit
@@ -97,6 +103,19 @@ theorem isUseful_AC0Mod_two_rankProperty : IsUseful (AC0Mod 2) (rankProperty sli
     rw [hM]
   rw [heq]
   exact Smolensky.isUseful_AC0Mod_rankPropertyMod 2
+
+/-- **The rank property is an `NC²`-natural property with density at least `1/2` useful against
+AC⁰[2]** [RazborovRudich1997] [CarmosinoImpagliazzoKabanetsKolokolova2016]: along the level
+`sliceLevel`, it is `NC 2`-natural, holds for at least half of all Boolean functions on `n` inputs
+at every `n`, and is useful against AC⁰[2]. -/
+theorem isNatural_NC_two_and_isUseful_AC0Mod_two_rankProperty :
+    IsNatural (NC 2) (rankProperty sliceLevel) ∧
+    (∀ n, 2 ^ 2 ^ n ≤ 2 * (rankProperty sliceLevel n).ncard) ∧
+    IsUseful (AC0Mod 2) (rankProperty sliceLevel) :=
+  ⟨isNatural_NC_two_rankProperty sliceLevel,
+   fun n => by simpa only [rankProperty_apply] using
+     two_pow_two_pow_le_two_mul_ncard_rankTest n (sliceLevel n),
+   isUseful_AC0Mod_two_rankProperty⟩
 
 /-- **The rank property is a natural property useful against AC⁰[2]**
 [RazborovRudich1997] [CarmosinoImpagliazzoKabanetsKolokolova2016]: along the level `sliceLevel`,
@@ -201,5 +220,16 @@ theorem rankLength_add_one_le {d x : ℕ} (hx : 1 ≤ x) :
     _ = 401 * 2 ^ (2 * d * (2 * d + 7)) * x ^ (2 * d) := by
         rw [mul_pow, ← pow_mul]
         ring_nf
+
+/-! ### Concrete regression witnesses -/
+
+-- Concrete half-largeness and usefulness witness from the `NC²`-natural theorem.
+private example :
+    2 ^ 2 ^ 3 ≤ 2 * (rankProperty sliceLevel 3).ncard ∧
+    Language.ofSlices middleSlice ∉ AC0Mod 2 := by
+  refine ⟨isNatural_NC_two_and_isUseful_AC0Mod_two_rankProperty.2.1 3, fun h => ?_⟩
+  obtain ⟨n, hn⟩ := (isNatural_NC_two_and_isUseful_AC0Mod_two_rankProperty.2.2 _ h).exists
+  rw [Language.slice_ofSlices, rankProperty_apply] at hn
+  exact hn (middleSlice_mem_rankTest n)
 
 end Cslib.Circuits.Boolean.Razborov

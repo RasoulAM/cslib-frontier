@@ -30,6 +30,8 @@ arguments.
 * `Cslib.ForMathlib.Finset.card_filter_insert_of_off`: flipping one element `a ∈ s` from `¬p a` to
   `q a` while preserving the predicate elsewhere on `s` gives
   `(s.filter q).card = (s.filter p).card + 1`.
+* `Cslib.ForMathlib.Finset.card_filter_lt_succ`: splitting `{j ∈ s | j.val < i.val + 1}` at
+  `i : Fin m` adds `1` to `#{j ∈ s | j.val < i.val}` when `i ∈ s` and `0` otherwise.
 -/
 
 public section
@@ -90,5 +92,20 @@ theorem card_filter_insert_of_off (s : Finset α) {p q : α → Prop}
         fun h => h.elim (fun h' => absurd h' hi) fun ⟨his, hpi⟩ =>
           ⟨his, (hother i his hi).mpr hpi⟩⟩
   rw [hset, _root_.Finset.card_insert_of_notMem fun h => hpa (_root_.Finset.mem_filter.mp h).2]
+
+/-- Splitting `{j ∈ s | j.val < i.val + 1}` at `i : Fin m` adds `1` to `#{j ∈ s | j.val < i.val}`
+when `i ∈ s` and `0` otherwise. -/
+theorem card_filter_lt_succ {m : ℕ} (s : Finset (Fin m)) (i : Fin m) :
+    (s.filter fun j => j.val < i.val + 1).card =
+      (s.filter fun j => j.val < i.val).card + if i ∈ s then 1 else 0 := by
+  by_cases hi : i ∈ s
+  · rw [ite_eq_left hi]
+    exact card_filter_insert_of_off s hi (Nat.lt_irrefl _) (Nat.lt_succ_self _)
+      fun j _ hji => ⟨fun h => Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) (Fin.val_ne_of_ne hji),
+        Nat.lt_succ_of_lt⟩
+  · rw [ite_eq_right hi, Nat.add_zero]
+    exact congrArg _root_.Finset.card <| _root_.Finset.filter_congr fun j hj =>
+      ⟨fun h => Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h) fun heq => hi (Fin.ext heq ▸ hj),
+        Nat.lt_succ_of_lt⟩
 
 end Cslib.ForMathlib.Finset

@@ -49,8 +49,9 @@ The **rank test** (`rankTest n a := Smolensky.rankTestMod 2 n a`) accepts a Bool
   circuit computing a function that passes the test has size at least `2 · 2 ^ ℓ / (5 (n + 1))`
   whenever `ℓ ^ d + 2 ≤ 2 s` (`two_mul_two_pow_le_size_of_mem_rankTest`).
 
-The constructivity of the test, a circuit of size `173 · 8 ^ n` deciding it from truth tables, is
-in `CslibFrontier.Computability.Circuit.Boolean.Razborov.Natural`.
+The constructivity of the test, both an `NC²` circuit family (depth `O(log² N)` and polynomial
+size in the truth-table length `N = 2 ^ n`) and a De Morgan circuit of size `173 · 8 ^ n`, is in
+`CslibFrontier.Computability.Circuit.Boolean.Razborov.Natural`.
 
 **Sources and variant.** [Razborov and Rudich, §3.2, p. 27][RazborovRudich1997] state the rank
 property only abstractly and leave its largeness as an exercise. The explicit form for `p = 2` is
@@ -71,6 +72,7 @@ own form of the property.
 ## Main results
 
 * `Cslib.Circuits.Boolean.Razborov.zeroSumMatrix_apply`: entries as sums over subcubes.
+* `Cslib.Circuits.Boolean.Razborov.zeroSumMatrix_transpose`: the zero-sum matrix is symmetric.
 * `Cslib.Circuits.Boolean.Razborov.zeroSumMatrix_eq_zero_of_mem_lowDegree`: low-degree functions
   have zero matrix.
 * `Cslib.Circuits.Boolean.Razborov.rank_zeroSumMatrix_le_card`: rank at most the support size.
@@ -120,6 +122,12 @@ over the points vanishing on `I ∪ J`. -/
 theorem zeroSumMatrix_apply (a : ℕ) (h : (ι → Bool) → ZMod 2) (I J) :
     zeroSumMatrix a h I J = ∑ x with ∀ i ∈ I.val ∪ J.val, x i = false, h x := by
   simpa [zeroSumMatrix, CharTwo.neg_one_eq_one] using Smolensky.zeroSumMatrixMod_apply 2 a h I J
+
+/-- The zero-sum matrix over `ZMod 2` is symmetric. -/
+theorem zeroSumMatrix_transpose (a : ℕ) (h : (ι → Bool) → ZMod 2) :
+    (zeroSumMatrix a h).transpose = zeroSumMatrix a h := by
+  ext I J
+  simp only [Matrix.transpose_apply, zeroSumMatrix_apply, union_comm]
 
 /-- The zero-sum matrix is additive. -/
 theorem zeroSumMatrix_add (a : ℕ) (g h : (ι → Bool) → ZMod 2) :
