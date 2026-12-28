@@ -20,11 +20,9 @@ register_result "cfg-pda-equivalence" where
   topic := "automata theory"
   sources := [
     { paper := AutebertBerstelBoasson1997,
-      theorem := unverified,
-      locator := "Section 5.1" },
-    { paper := Hopcroft2006,
-      theorem := unverified,
-      locator := "Sections 6.2–6.4" }
+      theorem := "Proposition 5.1 and Theorem 5.1 (with Section 5.2 DPDA inclusion)",
+      locator := "author chapter copy 1997CFLPDA.pdf, Section 5.1 pp. 31-33 and Section 5.2 \
+        pp. 34-35" }
   ]
   theorems := [
     Language.isContextFree_iff_exists_pda,
@@ -39,14 +37,27 @@ register_result "cfg-pda-equivalence" where
     Cslib.Automata.PDA.language_toCFG,
     Cslib.Language.IsDeterministicContextFree.isContextFree
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    AutebertBerstelBoasson1997 (author chapter copy 1997CFLPDA.pdf, \
+    http://www-igm.univ-mlv.fr/~berstel/Articles/1997CFLPDA.pdf, 66 pp., SHA-256 \
+    937f794b84683e7f, Section 5.1 Proposition 5.1 and Theorem 5.1 pp. 31-33, Section 5.2 \
+    pp. 34-35; published Handbook pagination not checked): verified all six CFG-PDA equivalence \
+    theorems and three corollaries; populated theorem/locator on AutebertBerstelBoasson1997 and \
+    removed uninspected paywalled textbook Hopcroft2006 from sources."
   scope := "Characterization of Mathlib's Language.IsContextFree via one-stack nondeterministic \
     pushdown automata with ε-transitions built on Cslib.Automata.MPDA and CSLib's LTS/HasTau \
     machinery under all three acceptance modes: final state and empty stack (PDA), final state \
     with arbitrary stack (PDA.FinalState), and empty stack in any state from an initial stack \
-    symbol (PDA.EmptyStack). Over arbitrary alphabets the characterizations include \
-    FiniteTransitions; over finite alphabets ([Finite T]) finite state and stack alphabets suffice \
-    directly. Also includes language-preserving translation from DPDA (DCFL ⊆ CFL). Greibach \
-    normal form and the Chomsky–Schützenberger Dyck representation are out of scope."
+    symbol (PDA.EmptyStack). Formal-setting conventions (empty-stack initial configuration for \
+    PDA/PDA.FinalState, start : Set State, and atomic nop/push/pop bridged to stack-replacement \
+    rules via PushdownRule.compileMPDA) preserve recognized language families. Over arbitrary \
+    alphabets the characterizations include FiniteTransitions; over finite alphabets ([Finite T]) \
+    finite state and stack alphabets suffice directly. Also includes language-preserving \
+    translation from DPDA (DCFL ⊆ CFL). Greibach normal form and the Chomsky-Schützenberger Dyck \
+    representation are out of scope. Published Handbook pagination of AutebertBerstelBoasson1997 \
+    and textbook Hopcroft2006 (Sections 6.2-6.4, paywalled) were not directly inspected."
 
 register_result "chomsky-normal-form-conversion" where
   title := "Every context-free grammar has an equivalent grammar in Chomsky normal form"

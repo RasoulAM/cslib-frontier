@@ -76,9 +76,9 @@ register_result "agreement-formula-depth" where
   topic := "circuit complexity"
   sources := [
     { paper := ChukhinKulikovMihajlinSmal2026,
-      theorem := "Corollary 1.3, Corollary 1.4 (formula depth), Definition 3.3 and Remark 3.5",
-      locator := "STOC submission 865, §1.1 printed pp. 1–2 (PDF pp. 2–3), \
-        §3.2 printed pp. 7–8 (PDF pp. 8–9), §5 printed pp. 9–10 and 12 (PDF pp. 10–11 and 13)" }
+      theorem := "Corollary 1.3, Corollary 1.4 (formula depth), Definition 3.3, and Remark 3.5",
+      locator := "arXiv:2611.36230v1, §1.1 printed p. 3 (PDF p. 4), \
+        §3.2 printed pp. 8-9 (PDF pp. 9-10), §5 printed pp. 11 and 13 (PDF pp. 12 and 14)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.partialFormulaDepth_agreement_le,
@@ -91,6 +91,14 @@ register_result "agreement-formula-depth" where
     Cslib.Circuits.Boolean.partialFormulaDepth_agreement,
     Cslib.Circuits.Boolean.partialFormulaDepth_le_max_agreement
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChukhinKulikovMihajlinSmal2026 arXiv:2611.36230v1 (https://arxiv.org/pdf/2611.36230.pdf, \
+    26 Nov 2026, SHA-256 e6fe2b116ff02c4d; STOC submission 865 URL in references.bib returns \
+    HTTP 404): updated pagination to arXiv:2611.36230v1 (§1.1 printed p. 3 / PDF p. 4, §3.2 \
+    printed pp. 8-9 / PDF pp. 9-10, §5 printed pp. 11 and 13 / PDF pp. 12 and 14); all 4 \
+    theorems and 3 corollaries match cleanly."
   scope := "Partial Boolean functions on n ≥ 1 bits, with k ≥ 1. Agreement's depth is at most \
     the original depth and within 18 ceil(log₂ k) + 11 floor(log₂ n) of it. If each preimage \
     contains at least k inputs, the original depth is also at most 19 times the agreement depth \
@@ -103,8 +111,8 @@ register_result "agreement-two-instances" where
   sources := [
     { paper := ChukhinKulikovMihajlinSmal2026,
       theorem := "Theorem 1.5",
-      locator := "STOC submission 865, §1.1 printed p. 2 (PDF p. 3), \
-        §4 printed pp. 8–9 (PDF pp. 9–10)" }
+      locator := "arXiv:2611.36230v1, §1.1 printed p. 3 (PDF p. 4), \
+        §4 printed pp. 9-10 (PDF pp. 10-11)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.partialFormulaDepth_le_agreement_two,
@@ -113,6 +121,13 @@ register_result "agreement-two-instances" where
   corollaries := [
     Cslib.Circuits.Boolean.exists_computesPartial_of_agreement_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChukhinKulikovMihajlinSmal2026 arXiv:2611.36230v1 (https://arxiv.org/pdf/2611.36230.pdf, \
+    26 Nov 2026, SHA-256 e6fe2b116ff02c4d; STOC submission 865 URL in references.bib returns \
+    HTTP 404): updated pagination to arXiv:2611.36230v1 (§1.1 printed p. 3 / PDF p. 4, §4 \
+    printed pp. 9-10 / PDF pp. 10-11); both theorems and corollary match Theorem 1.5 cleanly."
   scope := "Partial Boolean functions on n bits. Depth counts binary De Morgan gates (AND, OR) \
     with negations and constants free, and size counts input leaves (partialFormulaSize, agreeing \
     with formulaSize on total functions). Gives D(f) ≤ D(Agr₂(f)) + ⌈log₂ n⌉ + 1 unconditionally \
@@ -124,7 +139,8 @@ register_result "constant-density-cores" where
   sources := [
     { paper := ChukhinKulikovMihajlinSmal2026,
       theorem := "Theorem 1.7",
-      locator := "STOC submission 865, printed pp. 3 and 16 (PDF pp. 4 and 17)" }
+      locator := "arXiv:2611.36230v1, §1.2 printed p. 5 (PDF p. 6) and §6.2 printed p. 17 \
+        (PDF p. 18)" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.exists_core
@@ -132,6 +148,14 @@ register_result "constant-density-cores" where
   corollaries := [
     Cslib.Circuits.Boolean.le_ecomplexity_composeKW_of_hard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChukhinKulikovMihajlinSmal2026 arXiv:2611.36230v1 (https://arxiv.org/pdf/2611.36230.pdf, \
+    26 Nov 2026, SHA-256 e6fe2b116ff02c4d; STOC submission 865 URL in references.bib returns \
+    HTTP 404): updated pagination to arXiv:2611.36230v1 (§1.2 printed p. 5 / PDF p. 6, §6.2 \
+    printed p. 17 / PDF p. 18); exists_core and le_ecomplexity_composeKW_of_hard match Theorem \
+    1.7 cleanly (also covering constant g and m = 1)."
   scope := "Total Boolean functions on n bits (including constant functions). Produces one \
     nonempty S ⊆ {0, 1}ⁿ serving every m ≥ 1 and every X ⊆ Sᵐ with relative density at least \
     (1 + 2^{1-m})/3 (stated as (2^{m-1} + 1) |S|ᵐ ≤ 3 · 2^{m-1} |X|), giving \

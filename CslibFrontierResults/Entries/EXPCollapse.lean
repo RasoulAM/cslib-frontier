@@ -18,22 +18,25 @@ register_result "exp-eq-sigma-two-of-exp-subset-ppoly" where
   topic := "circuit complexity"
   sources := [
     { paper := AroraBarak07, theorem := "Theorem 6.14",
-      locator := "web draft dated 2007-01-08, printed p. 107 (PDF p. 123); the proof is left as \
-        Chapter 6, Exercise 3" }
+      locator := "web draft dated 2007-01-08, Section 6.2 printed p. 107 (PDF p. 123); proof in \
+        Chapter 6, Exercise 3, printed p. 113 (PDF p. 129)" }
   ]
   theorems := [Cslib.Complexity.EXP_eq_SigmaP_two_of_EXP_subset_PPoly]
   review := .agentReviewed
   reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
     f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
-    Barak web draft 2007-01-08 (Theorem 6.14 p. 107 / PDF p. 123 and Ch. 6 Exercise 3 p. 113 / PDF \
-    p. 129): EXP_eq_SigmaP_two_of_EXP_subset_PPoly faithfully formalizes Meyer's theorem for \
-    bit-string languages. KarpLipton1980 remains unverified. Pinned source: \
-    https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 pp., \
-    SHA-256 da0881782a35bde6). Uninspected historical credit (KarpLipton1980) kept out of sources."
+    Barak web draft 2007-01-08 (Section 6.2 Theorem 6.14 p. 107 / PDF p. 123 and Ch. 6 Exercise \
+    3 p. 113 / PDF p. 129): EXP_eq_SigmaP_two_of_EXP_subset_PPoly faithfully formalizes Meyer's \
+    theorem for bit-string languages; tightened locator with Section 6.2 and Exercise 3 page \
+    numbers. Pinned source: https://theory.cs.princeton.edu/complexity/book.pdf (Web draft \
+    2007-01-08 21:59, 489 pp., SHA-256 da0881782a35bde6). Uninspected paywalled historical \
+    credit (KarpLipton1980, STOC 1980 pp. 302-309, DOI 10.1145/800141.804678) kept out of \
+    sources."
   scope := "For languages of bit strings (`encBits`): if every language in EXP is in P/poly \
     (nonuniform De Morgan circuit families of polynomial gate count), then EXP equals the \
     quantified-verifier class Σ₂ᵖ. No version for other instance encodings is stated. The proof \
-    uses the succinct tableau of a multi-tape machine on exponentially padded instances."
+    uses the succinct tableau of a multi-tape machine on exponentially padded instances. \
+    Historical credit: KarpLipton1980 (paywalled, not directly inspected)."
 
 register_result "exp-not-subset-ppoly-of-p-eq-np" where
   title := "If P equals NP, then EXP is not contained in P/poly"

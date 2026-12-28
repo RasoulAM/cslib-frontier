@@ -48,21 +48,29 @@ register_result "wagner-oddmaxsat-pnplog-complete" where
   topic := "complexity classes"
   sources := [
     { paper := Wagner1990, theorem := unverified,
-      locator := "SIAM Journal on Computing 19(5), pp. 833–846 (1990)" },
+      locator := "SIAM Journal on Computing 19(5), pp. 833-846 (1990)" },
     { paper := Wagner1987, theorem := unverified,
-      locator := "Theoretical Computer Science 51(1–2), pp. 53–80 (1987)" },
-    { paper := HemaspaandraOgihara2002, theorem := unverified,
-      locator := "Section 1.2" }
+      locator := "Theoretical Computer Science 51(1-2), pp. 53-80 (1987)" }
   ]
   theorems := [Cslib.Complexity.OddMaxSAT_PNPLogComplete]
   corollaries := [Cslib.Complexity.OddMaxSAT_mem_PNPLog]
+  review := .recorded
+  reviewNote := "Kept .recorded after the #23185 check (Gemini, 2026-12-27, commit f8f729208858, \
+    results/source-check-audit.md; not human review): removed spurious HemaspaandraOgihara2002 \
+    Section 1.2 citation from sources after direct inspection of \
+    http://www.cs.rochester.edu/u/lane/=companion/self-reducible.pdf (SHA-256 4d94e8a070c185d6, \
+    Section 1.2 pp. 18-22 covers Proposition 1.13 R^p_tt(NP) = P^{NP[O(log n)]} and sparse-set \
+    collapses, not OddMaxSAT completeness; ParallelNP.lean:1253 docstring cleanup remains a \
+    follow-up outside registry files). Primary papers Wagner1990 (DOI 10.1137/0219058) and \
+    Wagner1987 (TCS 51(1-2):53-80) are paywalled/gated and remain uninspected; Lean statements \
+    show no internal defects."
   scope := "Unconditional under polynomial-time many-one reductions (PolyTimeComplete). \
     Cslib.Complexity.OddMaxSAT is the clause-count parity MaxSAT language: CNF formulas φ over ℕ \
     (encoded by encCNF) whose maximum number of simultaneously satisfiable clauses \
     (MaxSAT.maxClauseScore φ) is odd (complete for Θ₂P = P^{NP[O(log n)]}, distinct from \
-    lexicographically maximum satisfying assignment parity)."
-  reviewNote := "Pending independent non-author source check of exact theorem numbers in \
-    Wagner1990 and Wagner1987."
+    lexicographically maximum satisfying assignment parity). HemaspaandraOgihara2002 Section 1.2 \
+    (pp. 18-19, Proposition 1.13) supplies only the PNPLog = PNPParallel characterization used in \
+    the proof, not OddMaxSAT completeness."
 
 register_result "pspace-with-pspace-oracle-eq-pspace" where
   title := "An oracle in PSPACE adds nothing to PSPACE (PSPACE^A = PSPACE)"

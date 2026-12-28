@@ -16,8 +16,8 @@ register_result "sergeev-consistent-tree-width-recurrence" where
   sources := [
     { paper := Sergeev2025PrefixDepth,
       theorem := "Claim (4) recurrence, Eq. (3) synthesis bound, and w_k*(D) linear recurrence",
-      locator := "pp. 3–4, Eq. (3) and Claim (4) (p. 3), Eqs. (5)–(7) and w_k*(D) recurrence (p. 4)"
-    }
+      locator := "pp. 3-4: Eq. (3), Claim (4), and Eq. (5) on p. 3; Eqs. (6)-(7), \
+        w(0, h) = w(d, 0) = 1, and w_k*(D) recurrence on p. 4 (arXiv:2512.23657v1)" }
   ]
   theorems := [
     Cslib.Circuits.Prefix.maxConsistentWidth_zero_left,
@@ -26,6 +26,12 @@ register_result "sergeev-consistent-tree-width-recurrence" where
     Cslib.Circuits.Prefix.maxCircuitWidthUpper_recurrence,
     Cslib.Circuits.Prefix.exists_optimalPrefixCircuit_of_le_maxCircuitWidthUpper
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Sergeev2025PrefixDepth (https://arxiv.org/pdf/2512.23657.pdf, arXiv:2512.23657v1, \
+    2025-12-29, SHA-256 c9734f8d643f2a0c, pp. 3-4): fixed minor locator typo moving Eq. (5) \
+    from p. 4 to p. 3; all five theorems match Sergeev (2025) pp. 3-4 cleanly."
   scope := "Covers consistent pairs (I_d, Q_d) of binary interval aggregation trees of depth ≤ d \
     and fanout-k prefix distribution trees of depth ≤ h, together with universal prefix circuits \
     over {mul, id} computing all prefix products in every semigroup (S, *). Proves Sergeev's \

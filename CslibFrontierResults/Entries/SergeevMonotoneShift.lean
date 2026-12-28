@@ -57,9 +57,7 @@ register_result "sergeev-monotone-shift-lower-bound" where
   sources := [
     { paper := Sergeev2020MonotoneShift,
       theorem := "Theorem 3 and unnumbered Corollary",
-      locator := "Lower complexity bounds, pp. 4–6 (arXiv:1905.10747v2)" },
-    { paper := Chashkin2006, theorem := unverified, locator := unverified },
-    { paper := LamagnaSavage1974, theorem := unverified, locator := unverified }
+      locator := "Lower complexity bounds, English pp. 4-6 (arXiv:1905.10747v2)" }
   ]
   theorems := [
     Cslib.Circuits.Monotone.mul_sum_clog_le_cost_of_computesMonotoneShift,
@@ -67,6 +65,15 @@ register_result "sergeev-monotone-shift-lower-bound" where
     Cslib.Circuits.Monotone.mul_sum_clog_le_cost_of_computesMonotonePerm,
     Cslib.Circuits.Monotone.mul_log_sub_le_cost_of_computesMonotonePerm
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Sergeev2020MonotoneShift (https://arxiv.org/pdf/1905.10747v2.pdf, 30 Jun 2020, 14 pp. \
+    bilingual, English pp. 1-7, SHA-256 3a32a086aa2bb2f6; author English PDF \
+    https://igorssergeev.github.io/papers/1905.10747v2e.pdf, 7 pp., SHA-256 958164165be62070, \
+    Lower complexity bounds, Theorem 3 and unnumbered Corollary, English pp. 4-6): verified all \
+    4 theorems match cleanly; moved uninspected secondary historical credits Chashkin2006 and \
+    LamagnaSavage1974 out of sources into scope."
   scope := "Unconditional over all n, q, m : ℕ, all control codes α : Fin n → Fin m → Bool \
     (resp. β : Equiv.Perm (Fin n) → Fin m → Bool), and all circuits c over \
     Cslib.Circuits.Monotone.signature satisfying ComputesMonotoneShift c α (resp. \
@@ -76,5 +83,6 @@ register_result "sergeev-monotone-shift-lower-bound" where
     (constant 1 in the linear term). No separate antichain hypothesis is needed in the lower \
     bound statement because q = 0 and n ≤ 1 give 0 on the left-hand side while for q ≥ 1, \
     ComputesMonotoneShift.injective_and_isAntichain proves α must injectively index an antichain. \
-    Chashkin2006 and LamagnaSavage1974 are cited as secondary historical attributions through \
-    Sergeev pp. 1, 4–5 and were not inspected directly."
+    Chashkin2006 (real-valued shifts) and LamagnaSavage1974 (Boolean sorting) are secondary \
+    historical method attributions cited through Sergeev pp. 1, 4-5 (not directly inspected and \
+    excluded from sources)."

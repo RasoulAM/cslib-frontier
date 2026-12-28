@@ -46,12 +46,9 @@ register_result "zaslavsky-ternary-hyperplane-sign-patterns" where
   title := "Zaslavsky ternary hyperplane-arrangement sign-pattern bound and linear-form sorting"
   topic := "combinatorics"
   sources := [
-    { paper := Zaslavsky1975,
-      theorem := unverified,
-      locator := unverified },
     { paper := GronlundPettie2018,
       theorem := "Lemma 2.2 and Lemma 2.3",
-      locator := "arXiv:1404.0799v3, Section 2, pp. 6–7" }
+      locator := "arXiv:1404.0799v3, Section 2, printed pp. 6-7 (PDF pp. 6-7)" }
   ]
   theorems := [
     Cslib.Query.ThreeSum.zaslavskyCount_eq_sum,
@@ -60,20 +57,28 @@ register_result "zaslavsky-ternary-hyperplane-sign-patterns" where
     Cslib.Query.ThreeSum.card_realizableLexPerms_le,
     Cslib.Query.ThreeSum.countQueries_fredmanSort_realizable_le
   ]
-  review := .recorded
-  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
-    primary source Zaslavsky1975 (Mem. AMS 1(154), 1975, DOI 10.1090/memo/0154) for the headline \
-    ternary sign-pattern bound is paywalled and could not be retrieved directly. Co-cited \
-    GronlundPettie2018 arXiv:1404.0799v3 (Section 2, Lemmas 2.2-2.3, pp. 6-7, SHA-256 ff52ba97) \
-    was verified directly; no internal Lean defects found."
-  scope := "Deletion–contraction bound over any strictly ordered field K without general-position \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    GronlundPettie2018 (https://arxiv.org/pdf/1404.0799v3.pdf, 2014-06-02, 24 pp., SHA-256 \
+    ff52ba97124b2502, Section 2 Lemmas 2.2-2.3, printed/PDF pp. 6-7): verified all five theorems; \
+    removed paywalled Zaslavsky1975 (Mem. AMS 1(154), 1975, DOI 10.1090/memo/0154, not directly \
+    retrieved) from sources into scope, and documented in scope both the factor-of-2 correction \
+    relative to printed Lemma 2.3 and Buck's formula vs zaslavskyCount in Lemma 2.2."
+  scope := "Deletion-contraction bound over any strictly ordered field K without general-position \
     assumptions: m homogeneous linear forms in d variables realize at most zaslavskyCount m d = \
     ∑ j ≤ d, 2^j * Nat.choose m j ≤ (2 * m + 1)^d ternary sign patterns \
     (zaslavskyCount_eq_sum, zaslavskyCount_le_pow, card_ternarySignPatterns_le; historical \
-    background: Buck 1943). Applied to pairwise differences of m linear forms supported on S, \
-    bounds realized lexicographic rank permutations by zaslavskyCount (m.choose 2) S.card \
+    primary credit: Zaslavsky1975, Mem. AMS 1(154), paywalled and not directly inspected, and \
+    Buck 1943; note GronlundPettie2018 Lemma 2.2 p. 6 states Buck's dimension-k formula \
+    C(m, d - k) * ∑_{i ≤ k} C(m - d + k, i) and total O(m^d) rather than ∑_{j ≤ d} 2^j C(m, j)). \
+    Applied to pairwise differences of m linear forms supported on S, bounds realized \
+    lexicographic rank permutations by zaslavskyCount (m.choose 2) S.card \
     (card_realizableLexPerms_le) and yields Fredman sorting in at most \
-    2 * S.card * Nat.clog 2 (m + 1) + 2 * (m - 1) queries (countQueries_fredmanSort_realizable_le)."
+    2 * S.card * Nat.clog 2 (m + 1) + 2 * (m - 1) queries \
+    (countQueries_fredmanSort_realizable_le; for |S| = 2n this is 4 n * clog 2 (|F| + 1) + \
+    2 (|F| - 1), correcting a dropped factor of 2 in log₂(C(|F|, 2)^(2n)) in GronlundPettie2018 \
+    Lemma 2.3's printed 2|F| + 2n log |F| + O(1) on p. 7)."
 
 register_result "gronlund-pettie-linear-decision-tree-3sum" where
   title := "Grønlund–Pettie deterministic 4-linear 3SUM decision trees"

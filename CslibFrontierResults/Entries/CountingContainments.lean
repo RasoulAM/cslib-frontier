@@ -82,13 +82,24 @@ register_result "postbqp-eq-pp" where
   title := "PostBQP equals PP"
   topic := "quantum complexity"
   sources := [
-    { paper := Aaronson2005Postselection, theorem := "Theorem 4",
-      locator := "arXiv:quant-ph/0412187v1, Definition 1 and Proposition 2" }
+    { paper := Aaronson2005Postselection,
+      theorem := "Theorem 4 (with Definition 1 and Proposition 2)",
+      locator := "arXiv:quant-ph/0412187v1, Section 3, pp. 3-5 (Definition 1 and Proposition 2 \
+        on p. 3, Theorem 4 on pp. 4-5)" }
   ]
   theorems := [Cslib.Complexity.PostBQP_eq_PP]
-  scope := "For every input encoding, polynomial-time uniform elementary quantum circuits \
-    postselect on a positive-probability output bit. Conditional acceptance on the other bit \
-    is at least 2/3 for members and at most 1/3 for nonmembers. PP uses strict majority."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Aaronson2005Postselection (https://arxiv.org/pdf/quant-ph/0412187v1.pdf, 23 Dec 2004, 8 pp., \
+    SHA-256 7e05821eaae96aaf, Section 3: Definition 1 and Proposition 2 on p. 3, Theorem 4 on \
+    pp. 4-5): updated locator to include Section 3, Theorem 4, and page numbers, and named the \
+    Hadamard/NOT/CNOT/Toffoli gate set in scope; PostBQP_eq_PP matches Theorem 4 cleanly."
+  scope := "For every input encoding, polynomial-time uniform Hadamard, NOT, CNOT, and Toffoli \
+    quantum circuits postselect on a positive-probability output bit (qubit 1, with qubit 0 as \
+    the decision bit, reversed relative to Aaronson's 1-indexed first/second qubits). \
+    Conditional acceptance on the output bit is at least 2/3 for members and at most 1/3 for \
+    nonmembers. PP uses strict majority."
 
 register_result "bpppath-subset-bpp-with-sat-oracle" where
   title := "BPPpath is contained in bounded-error polynomial time with a SAT oracle"
@@ -149,17 +160,26 @@ register_result "etr-and-exists-real-in-counting-level-26" where
     ETR language under any supplied input encoding."
 
 register_result "exists-forall-real-in-counting-level-60" where
-  title := "Encoded existential–universal real truth and ∃∀ℝ are contained in C₆₀P"
+  title := "Encoded existential-universal real truth and ∃∀ℝ are contained in C₆₀P"
   topic := "counting complexity"
   sources := [
     { paper := LeanCannyRealCounting2026,
       theorem := "ExistsForall.mem_CountingLevel and ExistsForall.realClass_subset_CountingLevel",
-      locator := "ExistsForallUpperBound.lean, lines 77–95" }
+      locator := "ExistsForallUpperBound.lean, lines 88-96 and 103-105 \
+        (commit 970f28a5ecefc1327402ade16c068aa4b1b2c183)" }
   ]
   theorems := [
     Cslib.Complexity.existsForallTheory_mem_CountingLevel,
     Cslib.Complexity.existsForallReal_subset_CountingLevel
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    LeanCannyRealCounting2026 \
+    (https://raw.githubusercontent.com/edemaine/lean-canny/\
+    970f28a5ecefc1327402ade16c068aa4b1b2c183/LeanCanny/CountingHierarchy/\
+    ExistsForallUpperBound.lean, SHA-256 51639894ed050075): corrected line locator from 77-95 \
+    to lines 88-96 and 103-105; both theorems match cleanly."
   scope := "The native sentence word pairs a unary existential-block length with a flat \
     Boolean matrix of integer polynomial comparisons. Malformed frames and matrix words are \
     rejected. The class bound applies under any supplied input encoding via polynomial-time \
@@ -172,12 +192,22 @@ register_result "shared-real-circuit-counting-bounds" where
     { paper := LeanCannyRealCounting2026,
       theorem := "RealCircuit.generated_feasibility_mem_CountingLevel and \
         RealCircuit.generated_mem_CountingLevel",
-      locator := "RealCircuit.lean, lines 149–171 and 201–217" }
+      locator := "RealCircuit.lean, lines 224-239 (generated_feasibility_mem_CountingLevel) and \
+        168-188 (generated_mem_CountingLevel) (commit 970f28a5ecefc1327402ade16c068aa4b1b2c183)" }
   ]
   theorems := [
     Cslib.Complexity.RealAlgebraic.realCircuitFeasibility_mem_CountingLevel,
     Cslib.Complexity.RealAlgebraic.realCircuitTwoBlock_mem_CountingLevel
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    LeanCannyRealCounting2026 \
+    (https://raw.githubusercontent.com/edemaine/lean-canny/\
+    970f28a5ecefc1327402ade16c068aa4b1b2c183/LeanCanny/CountingHierarchy/RealCircuit.lean, \
+    SHA-256 af655b3ba1b5f2b8): corrected reversed/inaccurate line locator from 149-171 and \
+    201-217 to lines 224-239 (generated_feasibility_mem_CountingLevel) and 168-188 \
+    (generated_mem_CountingLevel); both theorems match cleanly."
   scope := "Feasibility is in C₂₆P and two-block truth is in C₆₀P for typed arithmetic program \
     families with polynomial-time writers for the exact gate-equation list and Boolean matrix. \
     The two-block transfer also takes a polynomial-time writer for the unary existential-block \

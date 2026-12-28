@@ -16,12 +16,12 @@ import CslibFrontier.Computability.Complexity.Classes.BPP.HardnessTradeoffs
 
 register_result "chen-tell-williams-targeted-hsg-refutation" where
   title := "Equivalence of PromiseBPP ⊆ PromiseP, class-uniform DTIME[n^k] targeted hitting-set \
-    generators, and dense-relation single-witness finding (after Chen–Tell–Williams)"
+    generators, and dense-relation single-witness finding (after Chen-Tell-Williams)"
   topic := "pseudorandomness and derandomization"
   sources := [
     { paper := ChenTellWilliams2023,
       theorem := "Theorem 3.16 and Section 6.1 / Theorem 6.4",
-      locator := "ECCC TR23-105, §3.3 printed p. 23 (PDF p. 25) and §6.1 printed p. 50 \
+      locator := "ECCC TR23-105, §3.4 printed p. 23 (PDF p. 25) and §6.1 printed p. 50 \
         (PDF p. 52)" }
   ]
   theorems := [
@@ -31,12 +31,18 @@ register_result "chen-tell-williams-targeted-hsg-refutation" where
     Cslib.Complexity.BPP_eq_P_of_targetedHSGExists,
     Cslib.Complexity.RP_subset_InfinitelyOften_P_of_isFrequentlyTargetedHSG
   ]
-  review := .recorded
-  reviewNote := "Primary ECCC TR23-105 PDF (SHA-256 5f5f68585d2a76c7; FOCS 2023 pagination \
-    unverified; AndreevClementiRolim1998 paywalled/unverified) read by authoring agent on \
-    2026-12-07 UTC; definitions upgraded from per-verifier to class-uniform DTIME[n^k] targeted \
-    HSGs with universal-TM union bridge; not yet independently re-checked against the primary \
-    ECCC PDF or human-reviewed."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChenTellWilliams2023 ECCC TR23-105 (73 pp., Wayback archive \
+    https://web.archive.org/web/2025id_/https://eccc.weizmann.ac.il/report/2023/105/download/, \
+    SHA-256 5f5f68585d2a76c7): fixed section typo from §3.3 to §3.4 for Theorem 3.16 (printed \
+    p. 23 / PDF p. 25) and verified §6.1 Theorem 6.4 (printed p. 50 / PDF p. 52); all theorems, \
+    corollaries, and definitions match cleanly. Preserves prior caveats (authoring check \
+    2026-12-07 UTC after upgrading from per-verifier to class-uniform DTIME[n^k] targeted HSGs \
+    with universal-TM union bridge; FOCS 2023 pagination not checked; AndreevClementiRolim1998 \
+    paywalled and kept in scope only; manual/sources.md §3.3 note remains a follow-up outside \
+    registry files)."
   scope := "Native multi-tape Turing-machine equivalence on encBits between PromiseBPP encBits ⊆ \
     PromiseP encBits, class-uniform TargetedHSGExists (∀ p k, ∃ H ∈ FP, ∀ D ∈ DTIME (· ^ k), \
     ∀ᶠ N, ∀ x of length N, density ≥ 1 / 2 → H x hits D (x, ·)), and SingleWitnessRefuterExists \
@@ -45,7 +51,7 @@ register_result "chen-tell-williams-targeted-hsg-refutation" where
     length set S before ∀ D ∈ DTIME (· ^ k). Combines Theorem 3.16's bit-by-bit prefix-density \
     search-to-decision witness finding with universal-TM enumeration and Lautemann shift-covering \
     (historical credit: AndreevClementiRolim1998, paywalled/unverified). Streaming str-TISP and \
-    TC⁰ hard-function refutation characterizations (Chen–Tell–Williams Theorems 1.1–1.2, 6.1, \
+    TC⁰ hard-function refutation characterizations (Chen-Tell-Williams Theorems 1.1-1.2, 6.1, \
     Corollary 6.5) are not formalized here."
 
 register_result "arora-barak-hardness-randomness-tradeoffs" where
