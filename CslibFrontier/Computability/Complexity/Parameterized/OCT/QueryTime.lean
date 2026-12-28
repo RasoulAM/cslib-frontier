@@ -46,11 +46,12 @@ open Cslib.Logic
 
 variable {W H : Type*} [DecidableEq W] (G : Instance W H)
 
-private theorem state_pos (allW : ∀ u, u ∈ G.w) (u : W) (s : Option Bool) :
+/-- Each listed vertex uses the three slots at its first occurrence, even when
+the enumeration contains later copies. -/
+theorem idxOf_labels_inl {u : W} (hu : u ∈ G.w) (s : Option Bool) :
     (CNF.labels G).idxOf (.inl (u, s)) =
       3 * G.w.idxOf u + s.elim 0 (fun b => b.toNat + 1) := by
   have hs : s ∈ [none, some false, some true] := by rcases s with _ | (_ | _) <;> simp
-  have hu := allW u
   unfold CNF.labels
   rw [List.idxOf_append_of_mem (List.mem_map.mpr
     ⟨(u, s), List.mem_product.mpr ⟨hu, hs⟩, rfl⟩),
@@ -87,12 +88,12 @@ private theorem budgeted_eq (allW : ∀ u, u ∈ G.w) (k : ℕ) :
   apply congrArg₂ (· ++ ·)
   · refine (PL.CNF.relabel_comp _ _ _).trans ?_
     apply congrArg (fun a => PL.CNF.relabel a (CNF.formula G))
-    exact funext fun x => state_pos G allW x.1 x.2
+    exact funext fun x => idxOf_labels_inl G (allW x.1) x.2
   · refine (PL.CNF.relabel_comp _ _ _).trans ?_
     apply congrArg (fun a => PL.CNF.relabel a (Counter.formula G.w k))
     funext x
     cases x with
-    | inl u => exact state_pos G allW u none
+    | inl u => exact idxOf_labels_inl G (allW u) none
     | inr j => exact aux_pos G j
 
 private theorem pad_eq {m : ℕ} (F : SatSearch.Formula m) :

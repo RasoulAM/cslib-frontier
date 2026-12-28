@@ -23,6 +23,8 @@ does not need a procedure for reading the base coloring. Repeated labels are all
 
 ## Main results
 
+* `Cslib.Complexity.OCT.CNF.computableInPolyTime_mem_component` tests membership
+  in a component using the same doubled search as the conflict test.
 * `Cslib.Complexity.OCT.CNF.computableInPolyTime_bad` computes the conflict test from the
   interior list and polynomial-time access to the three edge relations.
 
@@ -109,6 +111,26 @@ private theorem reach_poly
       exact Nat.add_le_add_left (length_encList_sublist e List.filter_sublist) _)
   have proj := snd enc (encProd e e)
   exact decide_mem (loop.comp' ((fst enc (encProd e e)).prod proj.fst')) proj.snd'
+
+/-- Compute the component test used in the coloring extension. Either parity of
+the doubled walk suffices, so the machine does not need to read the base coloring. -/
+theorem computableInPolyTime_mem_component
+    (hH : ComputableInPolyTime (fun a => (G a).h) enc (encList eh))
+    (hout : ComputableInPolyTime (fun p : α × H × H => decide ((G p.1).outside p.2.1 p.2.2))
+      (encProd enc (encProd eh eh)) encBool) :
+    ComputableInPolyTime (fun p : α × H × H => decide (p.2.2 ∈ component (G p.1) p.2.1))
+      (encProd enc (encProd eh eh)) encBool := by
+  have h := reach_poly hH hout
+  have test : ComputableInPolyTime (fun p : α × H × H =>
+      let xs := (expand (G p.1))^[(G p.1).h.toFinset.card] [(p.2.1, false)]
+      decide ((p.2.2, false) ∈ xs) || decide ((p.2.2, true) ∈ xs))
+      (encProd enc (encProd eh eh)) encBool := by polytime
+  apply test.of_enc_eq
+  intro p
+  apply congrArg encBool
+  rw [Bool.eq_iff_iff, decide_eq_true_iff]
+  simp only [Bool.or_eq_true, decide_eq_true_iff, mem_expand, component, ← and_or_left]
+  cases (G p.1).base p.2.1 <;> cases (G p.1).base p.2.2 <;> simp
 
 variable [∀ a, DecidableRel (G a).inside] [∀ a, DecidableRel (G a).cross]
 
