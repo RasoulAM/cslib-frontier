@@ -155,13 +155,7 @@ theorem edmondsMinPerfectMatchingSparse_some
       have hle := Int.ofNat_le.mpr (sum_edmondsMinPerfectMatching_le
         (δ := sparseCost allowed cost (weightBound allowed cost)) (symmCost_symm _) hM')
       rw [sum_sparseCost_eq hallowed hcost hperm, sum_sparseCost_eq hallowed hcost hperm'] at hle
-      have hlen₁ := two_mul_length_eq_of_endpoints_perm hM
-      have hlen₂ := two_mul_length_eq_of_endpoints_perm hM'
-      have hlen :
-          M'.length = (edmondsMinPerfectMatching (sparseCost allowed cost
-            (weightBound allowed cost))).length := by
-        omega
-      rw [hlen] at hle
+      rw [length_eq_of_endpoints_perm (hM'.trans hM.symm)] at hle
       exact le_of_add_le_add_right hle
     next => contradiction
   next => contradiction
@@ -250,11 +244,9 @@ private example : edmondsMinPerfectMatchingSparse (n := 2) (fun a b => decide (a
     rw [List.length_finRange] at hlen
     simp at hlen
   | cons e M =>
-    obtain ⟨a, b⟩ := e
-    have hab : a = b := of_decide_eq_true (hall (a, b) List.mem_cons_self)
-    subst b
+    have he : e ∈ e :: M := List.mem_cons_self
     have hnd := hM.nodup_iff.mpr (List.nodup_finRange 2)
-    exact (List.nodup_cons.mp hnd).1 List.mem_cons_self
+    exact ne_of_mem_of_nodup_endpoints hnd he (of_decide_eq_true (hall e he))
 
 -- The permitted four-cycle has perfect matchings of costs -6 and 2.
 private def cycleAllowed (a b : Fin 4) : Bool := a.val % 2 != b.val % 2
