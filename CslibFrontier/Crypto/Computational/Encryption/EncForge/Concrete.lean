@@ -22,6 +22,7 @@ import CslibFrontier.Probability.Guessing.UniformList
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -128,9 +129,8 @@ private theorem decrypt_encrypt_keyTagXor :
       ∀ msg, msg.length = n → ∀ ct ∈ (ProbComp.eval (keyTagXorEncrypt k msg)).support,
         keyTagXorDecrypt n k ct = some msg := by
   intro n k hk msg hmsg ct hct
-  simp only [keyTagXorKeyGen, keyTagXorEncrypt, keyTagXorDecrypt, ProbComp.eval_bind,
-    ProbComp.eval_pure, BitString.eval_sampleList, PMF.mem_support_bind_iff,
-    PMF.mem_support_pure_iff] at hk hct ⊢
+  simp only [keyTagXorKeyGen, keyTagXorEncrypt, keyTagXorDecrypt, rhl_inline,
+    BitString.eval_sampleList, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff] at hk hct ⊢
   obtain ⟨k₁, hk₁, k₂, hk₂, rfl⟩ := hk
   have hk₁Len : k₁.length = n := BitString.length_of_mem_support_uniformList hk₁
   have hk₂Len : k₂.length = n := BitString.length_of_mem_support_uniformList hk₂
@@ -179,18 +179,11 @@ theorem succProbability_encForgeGame_keyTagXorCipher_zeroQueries_le
     dsimp only [runFixed]
     rw [ProbOracleComp.eval_run_interpret_eq_runWith]
     exact ProbOracleComp.runWith_of_isQueryBounded_zero _ _ hq []
-  have hcomm : ProbComp.eval (keyTagXorCipher.encForgeGame A n) =
-      runFixed.bind fun out => (BitString.uniformList n).bind fun k₁ =>
-        (BitString.uniformList n).bind fun k₂ =>
-          PMF.pure ((keyTagXorDecrypt n (k₁ ++ k₂) out.1).isSome &&
-            !out.2.contains ((keyTagXorDecrypt n (k₁ ++ k₂) out.1).getD [])) := by
-    simp only [SymmetricCipher.encForgeGame, ProbComp.eval_bind, ProbComp.eval_pure]
-    simp_rw [hrun]
-    simp only [keyTagXorCipher, keyTagXorKeyGen, BitString.eval_sampleList,
-      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
-    simp_rw [PMF.bind_comm (BitString.uniformList n) runFixed]
   refine Game.succProbability_le_iff_apply_true_le.mpr ?_
-  rw [hcomm, ENNReal.coe_inv (by positivity), ENNReal.coe_pow, ENNReal.coe_ofNat, ← one_div]
+  simp only [SymmetricCipher.encForgeGame, rhl_inline, hrun]
+  simp only [keyTagXorCipher, keyTagXorKeyGen, BitString.eval_sampleList, rhl_inline]
+  rhl_swap left out to_front
+  rw [ENNReal.coe_inv (by positivity), ENNReal.coe_pow, ENNReal.coe_ofNat, ← one_div]
   refine Probability.PMF.bind_uniformList_apply_true_le_of_unique runFixed n _
     (fun out => out.1.take n) fun out _ k₁ hk₁ hne => ?_
   have hk₁Len : k₁.length = n := BitString.length_of_mem_support_uniformList hk₁

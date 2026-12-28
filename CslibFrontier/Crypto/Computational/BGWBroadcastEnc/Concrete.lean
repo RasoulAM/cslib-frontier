@@ -17,6 +17,7 @@ import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -218,13 +219,8 @@ private theorem exists_bdheStage3_controlTime (P : PairingGroupFamily) :
         encDistinguishInput P encBits (bdhePrepDistinguish P (List Bool) (toBits p)) := by
       simp only [bdhePrepDistinguish, toBits, encDistinguishInput_apply,
         encDistinguishInputFields, encProd_apply, encBits_apply]
-    have hev : PMF.map (⇑(encDistinguishInput P A.encState))
-        (ProbComp.eval (pure (bdhePrepDistinguish P A.State p))) =
-        PMF.map (⇑(encDistinguishInput P encBits))
-          (ProbComp.eval (pure (bdhePrepDistinguish P (List Bool) (toBits p)))) := by
-      simp only [ProbComp.eval_pure, ← PMF.bind_pure_comp, PMF.pure_bind, Function.comp_def, hout]
-    rw [hin, hev]
-    exact hrun (toBits p)
+    rw [hin]
+    simpa only [rhl_inline, hin, hout] using hrun (toBits p)
   refine (hPure.bind hGuess
     (t₂' := fun p => stepEnvelope Bguess.profile
       (gluePoly c₃ d₃ (encBGWStage3 P A.encState p).length))
@@ -296,10 +292,8 @@ theorem exists_withinBDHEControl_bdheAdversary (P : PairingGroupFamily) :
   refine (((h1.bind_seqTime (Encryption.twoStageStep1_mono c d B.choose.profile) h2).bind_seqTime
     (Encryption.twoStageStep1_mono c d B.guess.profile) h3).congr
     (program' := fun x : ℕ × BDHEInput P => bdheAdversary P A x.1 x.2) fun x => by
-      dsimp only [bdheAdversary, bdhePrepDistinguish]
-      simp only [ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_map, Function.comp_def,
-        pmf_norm]
-      exact PMF.bind_comm _ _ _).mono
+      simp only [bdheAdversary, bdhePrepDistinguish, id_eq, rhl_inline]
+      rhl_swap right rNat to_front).mono
     (by dsimp [bgwReductionControlProfile]; omega)
     (by dsimp [bgwReductionControlProfile]; omega) fun _ => le_rfl
 
@@ -383,11 +377,8 @@ private theorem bgwEncap_bind_c₀_key (P : PairingGroupFamily) (n : ℕ) (S : L
           (P.GT.encode d (sessionKey (P.pair d) (P.G₀.generator d) (P.G₁.generator d)
             ℓ (αNat : ZMod (P.G₀.order d)) (tNat : ZMod (P.G₀.order d)))) := by
   intro pk
-  rw [show ((ProbComp.eval (bgwEncap P n pk S)).bind fun p => f p.1.c₀Word p.2) =
-      ((ProbComp.eval (bgwEncap P n pk S)).map fun p => (p.1.c₀Word, p.2)).bind
-        fun q => f q.1 q.2 by rw [PMF.bind_map]; rfl,
-    bgwEncap_map_c₀_key P n S hℓ αNat γNat, PMF.bind_map]
-  rfl
+  simpa only [rhl_inline] using
+    congrArg (fun μ => μ.bind fun q => f q.1 q.2) (bgwEncap_map_c₀_key P n S hℓ αNat γNat)
 
 private theorem succProb_bgwReal_dLogAdversary_ge (P : PairingGroupFamily)
     {decodeG1Exp : P.G₀.Desc × List Bool → ℕ} (ℓ : ℕ → ℕ) (setup : ℕ → PMF P.G₀.Desc) (n : ℕ)
@@ -397,9 +388,7 @@ private theorem succProb_bgwReal_dLogAdversary_ge (P : PairingGroupFamily)
     1 ≤ Game.succProbability (bgwRealGame P ℓ setup (bgwDLogAdversary P decodeG1Exp) n) := by
   have h1le : 1 ≤ 2 * ℓ n := by omega
   have h1ne : 1 ≠ ℓ n + 1 := by omega
-  simp only [bgwRealGame, bgwKeyGen, bgwDLogAdversary, ProbComp.eval_bind, ProbComp.eval_pure]
-  dsimp only [Bind.bind]
-  simp only [PMF.pure_bind, PMF.bind_bind]
+  simp only [bgwRealGame, bgwKeyGen, bgwDLogAdversary, rhl_inline]
   refine Game.le_succProbability_bind_of_support (setup n) _ fun d hd => ?_
   have hinner (αNat γNat : ℕ) :
       ((ProbComp.eval (bgwEncap P n ⟨d, ℓ n, bgwPk₁Table P d αNat (ℓ n),
@@ -582,50 +571,20 @@ private theorem eval_bgwReal_identityTest (P : PairingGroupFamily) (d : P.G₀.D
         (ProbComp.eval (P.G₀.sampleExp n d)).bind fun tNat =>
           PMF.pure (decide ((tNat : ZMod (P.G₀.order d)) = 0 ∨
             (αNat : ZMod (P.G₀.order d)) = 0))) := by
-  simp only [bgwRealGame, bgwKeyGen, bgwIdentityTest, ProbComp.eval_bind, ProbComp.eval_pure]
-  dsimp only [Bind.bind]
-  simp only [PMF.pure_bind, PMF.bind_bind]
-  refine congrArg (PMF.bind _) (funext fun αNat => ?_)
-  have heach (γNat : ℕ) :
-      ((ProbComp.eval (bgwEncap P n ⟨d, ℓ, bgwPk₁Table P d αNat ℓ,
-        P.G₁.toFamily.powerTableWord d ℓ αNat,
-        P.G₁.smul (d, γNat, P.G₁.encode d (P.G₁.generator d))⟩ [true])).bind fun p =>
-        PMF.pure (decide (p.2 = P.GT.encode d (0 : P.GT.Carrier d)))) =
-      ((ProbComp.eval (P.G₀.sampleExp n d)).bind fun tNat =>
-        PMF.pure (decide ((tNat : ZMod (P.G₀.order d)) = 0 ∨
-          (αNat : ZMod (P.G₀.order d)) = 0))) := by
-    rw [bgwEncap_bind_c₀_key P n [true] hℓ αNat γNat
-      (f := fun _ key => PMF.pure (decide (key = P.GT.encode d (0 : P.GT.Carrier d))))]
-    refine congrArg (PMF.bind _) (funext fun tNat =>
-      congrArg PMF.pure (decide_eq_decide.mpr ?_))
-    simp only [sessionKey, P.pair_generator, gt_encode_smul_eq_zero_iff, mul_eq_zero,
-      pow_eq_zero_iff (by omega : ℓ + 1 ≠ 0)]
-  simp_rw [heach]
-  exact PMF.bind_const _ _
+  simp only [bgwRealGame, bgwKeyGen, bgwIdentityTest, rhl_inline]
+  peel_binds αNat
+  simp_rw [bgwEncap_bind_c₀_key P n [true] hℓ αNat _
+    (f := fun _ key => PMF.pure (decide (key = P.GT.encode d (0 : P.GT.Carrier d))))]
+  simp only [sessionKey, P.pair_generator, gt_encode_smul_eq_zero_iff, mul_eq_zero,
+    pow_eq_zero_iff (by omega : ℓ + 1 ≠ 0), PMF.bind_const]
 
 private theorem eval_bgwRandom_identityTest (P : PairingGroupFamily) (d : P.G₀.Desc) (ℓ n : ℕ) :
     bgwRandomGame P (fun _ => ℓ) (fun _ => PMF.pure d) (bgwIdentityTest P) n =
       ((ProbComp.eval (P.G₀.sampleExp n d)).bind fun zNat =>
         PMF.pure (decide (0 = (zNat : ZMod (P.G₀.order d))))) := by
-  simp only [bgwRandomGame, bgwKeyGen, bgwIdentityTest, ProbComp.eval_bind, ProbComp.eval_pure]
-  dsimp only [Bind.bind]
-  simp only [PMF.pure_bind, PMF.bind_bind]
-  have hz : ∀ αNat γNat : ℕ,
-      ((ProbComp.eval (bgwEncap P n ⟨d, ℓ, bgwPk₁Table P d αNat ℓ,
-        P.G₁.toFamily.powerTableWord d ℓ αNat,
-        P.G₁.smul (d, γNat, P.G₁.encode d (P.G₁.generator d))⟩ [true])).bind fun _ =>
-        (ProbComp.eval (P.G₀.sampleExp n d)).bind fun zNat =>
-          PMF.pure (decide (P.GT.smul (d, zNat, P.GT.encode d (P.GT.generator d)) =
-            P.GT.encode d (0 : P.GT.Carrier d)))) =
-      ((ProbComp.eval (P.G₀.sampleExp n d)).bind fun zNat =>
-        PMF.pure (decide (0 = (zNat : ZMod (P.G₀.order d))))) := by
-    intro αNat γNat
-    rw [PMF.bind_const]
-    refine congrArg (PMF.bind _) (funext fun zNat =>
-      congrArg PMF.pure (decide_eq_decide.mpr ?_))
-    rw [P.GT.smul_encode, gt_encode_smul_eq_zero_iff]
-    exact eq_comm
-  simp_rw [hz, PMF.bind_const]
+  simp only [bgwRandomGame, bgwKeyGen, bgwIdentityTest, rhl_inline, PMF.bind_const,
+    P.GT.smul_encode, gt_encode_smul_eq_zero_iff]
+  simp_rw [eq_comm (a := (0 : ZMod (P.G₀.order d)))]
 
 /-- Unconditional concrete lower bound for `bgwIdentityTest P` against constant group setup
 `fun _ => PMF.pure d` whenever `1 ≤ ℓ n`:
