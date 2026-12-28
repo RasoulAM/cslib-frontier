@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Shamir
 public import CslibFrontier.Init
 
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Simulation
-import CslibFrontier.Probability.PMF.Bind
 
 /-!
 # Shared Shamir Threshold `IND-CPA^D` Simulation and Separation Helpers
@@ -236,25 +235,17 @@ the `n!`-scaled phase, and checks equality with `target`. -/
     (C : Finset (Fin n)) (getShares : PK → (i : C) → Negacyclic (ZMod q) d)
     (decFn : Negacyclic (ZMod q) d → M) (x₀ x₁ : Msg) (target : M) :
     INDCPADAdversary (Option Msg) (Option (ℕ × Ciphertext d q)) PK Op Out :=
-  fun pk => do
-    let ct ← ProbOracleComp.query (INDCPADQuery.enc (some x₀) (some x₁))
-    return match ct with
-      | some (_, c) =>
-          let ph := (Nat.factorial n : ZMod q) • c.body - c.mask *
-            ∑ i : C, (ThresholdRSA.lagrangeInt n C i.val : ZMod q) • getShares pk i
-          decide (decFn ph = target)
-      | none => false
+  optionEncDistinguisher (fun pk p =>
+    decFn ((Nat.factorial n : ZMod q) • p.2.body - p.2.mask *
+      ∑ i : C, (ThresholdRSA.lagrangeInt n C i.val : ZMod q) • getShares pk i)) x₀ x₁ target
 
 /-- `shamirCoalitionDistinguisher` makes no decryption queries. -/
 theorem decQueryBounded_shamirCoalitionDistinguisher {d q n : ℕ} {Msg PK Op Out M : Type}
     [DecidableEq M] (C : Finset (Fin n)) (getShares : PK → (i : C) → Negacyclic (ZMod q) d)
     (decFn : Negacyclic (ZMod q) d → M) (x₀ x₁ : Msg) (target : M) :
     DecQueryBounded (shamirCoalitionDistinguisher C getShares decFn x₀ x₁ target :
-      INDCPADAdversary (Option Msg) (Option (ℕ × Ciphertext d q)) PK Op Out) 0 := fun _ => by
-  unfold shamirCoalitionDistinguisher
-  simpa only [decQueryCost_enc, add_zero] using
-    (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.enc _ _)).bind fun _ =>
-      OracleComp.IsCostBounded.pure _ 0
+      INDCPADAdversary (Option Msg) (Option (ℕ × Ciphertext d q)) PK Op Out) 0 :=
+  decQueryBounded_optionEncDistinguisher _ x₀ x₁ target
 
 /-- Qualified-coalition threshold-necessity bound: when `k + 1 ≤ C.card` and `getMsg x₀ ≠
 getMsg x₁`, `shamirCoalitionDistinguisher` wins `IND-CPA^D` with exact advantage `1` in `0`
@@ -274,32 +265,18 @@ theorem indCPADAdvantage_shamirCoalition_eq_one {d q k n : ℕ} [Fact q.Prime]
         decFn ((Nat.factorial n : ZMod q) • c.body -
           c.mask * ((Nat.factorial n : ZMod q) • castPoly kp.sk.1)) = getMsg x) :
     indCPADAdvantage scheme
-      (shamirCoalitionDistinguisher C getShares decFn x₀ x₁ (getMsg x₁)) = 1 := by
-  have hreal (b : Bool) :
-      indCPADRealGame scheme b
-        (shamirCoalitionDistinguisher C getShares decFn x₀ x₁ (getMsg x₁)) = PMF.pure b := by
-    let x := if b then x₁ else x₀
-    have hsome : (if b then some x₁ else some x₀) = some x := by cases b <;> rfl
-    have hxmem : x = x₀ ∨ x = x₁ := by cases b <;> simp [x]
-    unfold indCPADRealGame shamirCoalitionDistinguisher
-    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-      ProbOracleComp.runWith_pure, indCPADOracle, hsome, PMF.map, PMF.bind_bind,
-      PMF.pure_bind, Function.comp_def]
-    refine (Probability.PMF.bind_congr_on_support _ _ _ fun kp hkp => ?_).trans (PMF.bind_const _ _)
-    refine (Probability.PMF.bind_congr_on_support _ _ _ fun ct hct => ?_).trans (PMF.bind_const _ _)
-    obtain ⟨b₀, c, rfl, hdec⟩ := henc kp hkp x hxmem ct hct
-    have hrec : ∑ i : C, (ThresholdRSA.lagrangeInt n C i.val : ZMod q) • getShares kp.pk i =
-        (Nat.factorial n : ZMod q) • castPoly kp.sk.1 := by
-      rw [hshares kp hkp]
-      exact (Finset.sum_coe_sort C fun i => (ThresholdRSA.lagrangeInt n C i : ZMod q) •
-        shamirShare hkn hnq kp.sk.2 (castPoly kp.sk.1) i).trans
-        (sum_lagrangeInt_smul_shamirShare hkn hnq kp.sk.2 (castPoly kp.sk.1) C hC)
-    refine congrArg PMF.pure ?_
-    rw [hrec]
-    dsimp only
-    rw [hdec]
-    cases b <;> simp [x, hne]
-  rw [indCPADAdvantage, hreal false, hreal true]
-  simp [Game.advantage, Game.succProbability]
+      (shamirCoalitionDistinguisher C getShares decFn x₀ x₁ (getMsg x₁)) = 1 :=
+  indCPADAdvantage_optionEncDistinguisher_eq_one scheme _ getMsg x₀ x₁ hne
+    fun kp hkp x hx ct hct => by
+      obtain ⟨b₀, c, rfl, hdec⟩ := henc kp hkp x hx ct hct
+      refine ⟨(b₀, c), rfl, ?_⟩
+      have hrec : ∑ i : C, (ThresholdRSA.lagrangeInt n C i.val : ZMod q) • getShares kp.pk i =
+          (Nat.factorial n : ZMod q) • castPoly kp.sk.1 := by
+        rw [hshares kp hkp]
+        exact (Finset.sum_coe_sort C fun i => (ThresholdRSA.lagrangeInt n C i : ZMod q) •
+          shamirShare hkn hnq kp.sk.2 (castPoly kp.sk.1) i).trans
+          (sum_lagrangeInt_smul_shamirShare hkn hnq kp.sk.2 (castPoly kp.sk.1) C hC)
+      dsimp only
+      rw [hrec, hdec]
 
 end Cslib.Crypto.RLWE.ThresholdFHE
