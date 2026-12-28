@@ -33,9 +33,10 @@ is `√2 α` at `s = 2 √(ln (1 / α))`. This loses only in the constant: the b
 gives `(2 + o(1)) α ^ 2 ln (1 / α)`, asymptotically the sharp `2 α ^ 2 ln (1 / α)` of its
 Remark 5.28.
 
-Not included, and tracked on [#2131](https://github.com/cslib-community/cslib-frontier/issues/2131):
-the sharp constant of Remark 5.28 for `[-1, 1]`-valued functions, Lemma 5.31 itself,
-Corollary 5.32 and the `2/π` Theorem.
+For signed functions, `LowDegreeTailAndLevelOne` proves the bound with `ln (2 / α)`
+and gives a counterexample to using `ln (1 / α)` verbatim. See `LevelOneBounds` for
+the resulting asymptotic constant and Corollary 5.32. The first moment bound in
+Lemma 5.31 is `BitString.expect_abs_sum_mul_signVal_tail_le` in `Rademacher.Tail`.
 
 ## Usage
 
@@ -93,7 +94,7 @@ values in `[-1, 1]` and `α = 𝔼 |f| ≤ 1/2` has degree-one weight `W¹[f] �
 [O'Donnell, Level-1 Inequality, Section 5.4, p. 126][ODonnell2014]. The book states
 `O(α ^ 2 log (1 / α))` for `{0, 1}`-valued `f`, and its proof (p. 128), following Remark 5.28,
 takes `f` with values in `[-1, 1]` and `α = 𝔼 |f|`, as here. The constant is the explicit `16`
-in place of `O(1)`; the book's sharper `2 + o(1)` is not proved in this setting. The logarithm is
+in place of `O(1)`. See `LevelOneBounds` for the sharper `2 + o(1)`. The logarithm is
 natural, where the book's `log` is `log₂` (List of Notation, p. xvi); this changes only the
 constant inside `O(·)`. For `{0, 1}`-valued `f` the sharp `BitString.levelWeight_one_indicator_le`
 in `CslibFrontier.Foundations.BooleanAnalysis.LevelK` is stronger. When `α = 0`, `f = 0` and both
