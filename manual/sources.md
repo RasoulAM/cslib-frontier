@@ -10427,7 +10427,13 @@ Read on 2026-11-12: §2.1, p. 43, Definition 2.1 (`Majₙ(x) = sgn(x₁ + ⋯ + 
 [MajorityInfluence](../CslibFrontier/Foundations/BooleanAnalysis/MajorityInfluence.lean) proves the identity (5.2) for every `n` and, from the CLT, the leading term `I[Majₙ]/√n → √(2/π)` of Theorem 2.33 (the book derives the asymptotic from Exercise 2.22, §2.6, pp. 62–63); the `O(n^{−1/2})` error term is not formalized.
 For Theorem 5.16 (§5.2, p. 119), [RegularLinearForm](../CslibFrontier/Foundations/BooleanAnalysis/RegularLinearForm.lean) proves that the expected absolute value of a unit linear form on uniform signs differs from `√(2/π)` by at most `4ε` when all coefficient magnitudes are at most `ε`.
 The proof uses [Mills's ratio](../CslibFrontier/Foundations/Probability/Gaussian/MillsRatio.lean) in the normal Stein equation for the absolute value and [resamples one coordinate](../CslibFrontier/Foundations/BooleanAnalysis/RademacherResampling.lean) at a time.
-The requested tail-integral argument of Exercise 5.31 (p. 137) remains open here.
+For Exercise 5.31 (§5.6, p. 137), [TailIntegration](../CslibFrontier/Probability/BitString/Rademacher/TailIntegration.lean) checks the two tail bounds in (a) by [Rademacher concentration](../CslibFrontier/Probability/BitString/Rademacher/Tail.lean) and the [sub-Gaussian MGF inequality](../CslibFrontier/Probability/SubGaussian.lean).
+For (b), the first absolute moment error is at most `2(30εT + exp(−T²/2))` for every `T ≥ 0`.
+Use the second moments below one and integrate the [signed-weight Berry–Esseen estimate](../CslibFrontier/Foundations/BooleanAnalysis/RademacherBerryEsseen.lean) for larger cutoffs.
+The cutoff `√(2 log(1/ε))` gives (c) with constant `2(30√2 + 1)` for `ε ≤ exp(−1)`.
+Part (d) assumes the supplied nonuniform CDF estimate `C Σ |aᵢ|³/(1 + |t|³)`, needed only for nonnegative thresholds, and deduces error at most `8Cε`.
+[ODonnellTailIntegration](../CslibFrontierResults/Entries/ODonnellTailIntegration.lean) registers (b–d).
+The unconditional proof of Theorem 5.16 above is independent of that nonuniform estimate.
 For the 2/π Theorem (§5.4, pp. 127–129), [RegularLevelOne](../CslibFrontier/Foundations/BooleanAnalysis/RegularLevelOne.lean) gives (5.16) with error `8ε` for functions valued in `[-1,1]` whose singleton coefficients have magnitude at most `ε`.
 When a Boolean function satisfies the same singleton bound and has degree-one weight at least `2/π − ε`, it disagrees with the sign of its degree-one part on at most a `23√ε` fraction of inputs, taking the sign of zero to be `+1` as on p. 113.
 The proof combines Theorem 5.16 with [Rademacher anti-concentration](../CslibFrontier/Foundations/BooleanAnalysis/RademacherBerryEsseen.lean) on a centered interval.
