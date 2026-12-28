@@ -107,7 +107,7 @@ register_result "imbe-pitch-refinement" where
       locator := "Section 5.1.5, pp. 16-17; Annex K, pp. 117-118" }
   ]
   theorems := [
-    Cslib.IMBE.encodePitch_refinedPitch_le,
+    Cslib.IMBE.encodePitch_refinedPitch_eq_floor,
     Cslib.IMBE.refinementError_refinedPitch_eq_zero
   ]
   corollaries := [
@@ -117,26 +117,20 @@ register_result "imbe-pitch-refinement" where
     Cslib.IMBE.lastBin_mem_Icc,
     Cslib.IMBE.refinementError_synthetic
   ]
-  review := .agentReviewed
-  reviewNote := "Independent non-author agent fable-source-checker-182 (Claude Fable 5.2, \
-    authoring fleet, not human review), in a context separate from the code review, checked the \
-    definitions, the statements and the entry against the page images of the standard, also by a \
-    simulation of the candidates: in full at commit efd5a8a7339c, and the later changes at \
-    commit 73954935b53f. Records: \
-    https://github.com/cslib-community/cslib-frontier/pull/23468#issuecomment-8129320061 and \
-    https://github.com/cslib-community/cslib-frontier/pull/23468#issuecomment-8129331402"
+  review := .recorded
   scope := "The standard gives the algorithm; the theorems are not in it. The spectrum is any \
-    sequence of complex numbers and the initial estimate any of the 203 periods of the standard. \
-    The first theorem says that the refined frequency has one of the 208 valid codes. The second \
-    says that if the spectrum is harmonic for one of the ten candidates, with any amplitudes, the \
-    refined frequency has the error zero; it need not be that candidate. The window is \
-    nonnegative, not zero and supported on 221 samples. The corollaries say that the refined \
-    frequency is the candidate with the least error, and the one with the shortest period among \
-    several, that the periods of all candidates are between 19.875 and 123.125 samples and within \
-    9/8 samples of the initial estimate, that the sum of the error ends between the bins 99 and \
-    117, and that a harmonic spectrum has the error zero at its own frequency. Speech is not \
-    exactly harmonic, and nothing is claimed about the accuracy of the pitch for it. Rounding and \
-    the running time are not included."
+    sequence of complex numbers. The first theorem says that for an initial estimate in the 203 \
+    periods of the standard, the refined frequency encodes via the unclamped equation (45) floor \
+    without saturating at the upper clamp 207 (so it lies in the 208 valid pitch codes 0..207 \
+    without clipping). The second says that for such an initial estimate, if the spectrum is \
+    harmonic for one of the ten candidates with any amplitudes, the refined frequency has error \
+    zero; it need not be that candidate. The window is nonnegative, not zero and supported on \
+    221 samples. The corollaries say that the refined frequency is the candidate with the least \
+    error, and the one with the shortest period among several, that the periods of all candidates \
+    are between 19.875 and 123.125 samples and within 9/8 samples of the initial estimate, that \
+    the sum of the error ends between the bins 99 and 117, and that a harmonic spectrum has the \
+    error zero at its own frequency. Speech is not exactly harmonic, and nothing is claimed about \
+    the accuracy of the pitch for it. Rounding and the running time are not included."
 
 register_result "imbe-spectral-amplitudes" where
   title := "The coder of the spectral amplitudes in the Project 25 IMBE vocoder"
@@ -222,29 +216,24 @@ register_result "imbe-pitch-code" where
   ]
   corollaries := [
     Cslib.IMBE.harmonicCount_decodePitch_mem_Icc,
-    Cslib.IMBE.encodePitch_le,
+    Cslib.IMBE.encodePitch_eq_floor,
     Cslib.IMBE.abs_period_sub_le,
     Cslib.IMBE.encodePitch_decodePitch
   ]
-  review := .agentReviewed
-  reviewNote := "Independent non-author agent fable-source-checker-160 (Claude Fable 5.2, \
-    authoring fleet, not human review), in a context separate from the code review, checked the \
-    statements and definitions on 2026-12-26 against TIA-102.BABA, with the equations read as \
-    page images, and tested the equations numerically. No deviation changes the meaning of a \
-    statement. Remark: the standard gives the range 9 to 56 for the number of the encoder, and \
-    the Lean theorem for the number of the decoder. Evidence: \
-    https://github.com/cslib-community/cslib-frontier/pull/22937#issuecomment-8098542516"
-  scope := "The number of harmonics that the decoder computes from the pitch code is the number \
-    that the encoder computes from the frequency before it is quantized, if the six most \
-    significant bits of the code are right and the period is at least 19.5 samples. The \
-    shortest period in the standard is 19.875. The number of voicing decisions, a function of \
-    the number of harmonics, is then right too. The second theorem says that each harmonic gets \
-    the voicing decision of its band. The standard says both without a proof, and also that \
-    there are 9 to 56 harmonics and that the codes are at most 207, for periods of at most \
-    123.125 samples. Two results are not in the standard: the decoded period is within a \
-    quarter of a sample, for periods of at least 19.5 samples, and encoding a decoded frequency \
-    gives the same code. The frequencies are exact real numbers. The estimate of the pitch and \
-    the error correction are not included."
+  review := .recorded
+  scope := "The pitch code is clamped to the 208 valid codes 0..207 of Section 6.1. The number \
+    of harmonics that the decoder computes from the pitch code equals the number that the \
+    encoder computes from the unquantized frequency, if the six most significant bits of the \
+    code are right and the period lies in [19.5, 123.5) samples (covering the standard range \
+    19.875 to 123.125 samples). The number of voicing decisions, a function of the number of \
+    harmonics, is then right too. The second theorem says that each in-frame harmonic gets the \
+    voicing decision of its band, while decodeVoicing returns false outside bands 1..K. The \
+    corollaries say that codes up to 207 yield 9 to 56 harmonics, that encodePitch agrees with \
+    the unclamped equation (45) floor whenever the period is below 123.5 samples, that the \
+    decoded period is within a quarter of a sample for periods in [19.5, 123.5] samples, and \
+    that encoding a decoded frequency for any code up to 207 gives the same code. The \
+    frequencies are exact real numbers. The estimate of the pitch and the error correction are \
+    not included."
 
 register_result "imbe-bit-order" where
   title := "The Project 25 IMBE decoder finds the quantizer values from the ordered uncoded bits"
@@ -263,23 +252,15 @@ register_result "imbe-bit-order" where
     Cslib.IMBE.perm_bitOrder,
     Cslib.IMBE.length_bitOrder
   ]
-  review := .externalAgentReviewed
-  reviewNote := "Outside-fleet non-author agent codex-22941-imbe-bit-order-source, in a context \
-    separate from the code review, checked the definitions and the entry at commit 4d6bc04a8c \
-    against TIA-102.BABA. It assigned the positions again for all 48 values of L and compared all \
-    labels of Figure 22. Not human review. It asked for the name uncoded for the 88 bits, which \
-    was a change of wording only. The tables of the bit allocation were checked in selected rows. \
-    Accepted deviation: the decoder is given L. Evidence: \
-    https://github.com/cslib-community/cslib-frontier/pull/22941#pullrequestreview-6516267518 \
-    The authoring side made the same comparisons at commit f1b90968f3: \
-    https://github.com/cslib-community/cslib-frontier/pull/22941#issuecomment-8099122691"
+  review := .recorded
   scope := "For a frame with 9 to 56 amplitudes, the decoder finds each quantizer value that fits \
-    in its number of bits from the 88 uncoded bits in the order of the standard. The transmitted \
-    frame has 144 bits, after the error correction. The decoder knows the number of amplitudes. \
-    The order contains each bit of the values exactly once. In the other direction, for a fixed \
-    number of amplitudes, the encoder gives any 88 uncoded bits back from the decoded values; \
-    this is not in the standard. The encryption, the error correction, the bit modulation and \
-    the interleaving are not included."
+    in its number of bits from the 88 uncoded bits in the order of the standard; outside 9..56, \
+    valueBits and bitOrder fail closed to 0 and []. The transmitted frame has 144 bits, after the \
+    error correction. The decoder knows the number of amplitudes. The order contains each bit of \
+    the values exactly once. In the other direction, for a fixed number of amplitudes in 9..56, \
+    the encoder gives any 88 uncoded bits back from the decoded values; this is not in the \
+    standard. The encryption, the error correction, the bit modulation and the interleaving are \
+    not included."
 
 register_result "imbe-error-correction" where
   title := "The Project 25 IMBE decoder inverts the bit modulation and corrects bit errors"
@@ -336,21 +317,17 @@ register_result "imbe-frame" where
     Cslib.IMBE.receivedCount_of_burst,
     Cslib.IMBE.testBit_decodeFrame_of_burst
   ]
-  scope := "The encoder gives the 144 transmitted bits of the quantizer values of a frame. The \
-    theorem says that the decoder finds each value that fits in its number of bits, from the \
-    transmitted bits alone, if the pitch code is one of the 208 codes of the standard and the \
-    encoder uses the number of harmonics of this code. The standard says this without a proof. \
-    The corollaries are not in the standard: if all the wrong bits are in three consecutive \
-    symbols, the decoder finds the number of harmonics and all the bits of the values except \
-    those in the last vector, which has no protection. The estimate of the number of errors and \
-    the repetition of frames have the entry imbe-frame-repeat. The encryption is not included."
-  review := .agentReviewed
-  reviewNote := "Independent non-author agent fable-source-checker-168 (Claude Fable 5.2, \
-    authoring fleet, not human review), in a context separate from the code review, checked the \
-    definitions and the entry at commit 9e09f249ee against the standard, by reading each step \
-    and by a simulation of the whole path written from the standard; the bit counts of the \
-    values were taken from the library. Record: \
-    https://github.com/cslib-community/cslib-frontier/pull/23002#issuecomment-8103515377"
+  scope := "The encoder gives the 144 transmitted bits of the quantizer values of a frame when \
+    the pitch code is one of the 208 codes 0..207 of the standard and L equals its harmonic \
+    count, returning none otherwise; receivedCount and decodeFrame likewise reject received \
+    vectors whose decoded u 0 pitch bits fall in the reserved range 208..255. The theorem says \
+    that without errors the decoder recovers each value that fits in its number of bits from the \
+    transmitted bits alone. The standard says this without a proof. The corollaries are not in \
+    the standard: if all the wrong bits are in three consecutive symbols, the decoder still \
+    recovers the number of harmonics and all bits of the values except those in the last vector \
+    u 7, which has no protection. The estimate of the number of errors and the repetition of \
+    frames have the entry imbe-frame-repeat. The encryption is not included."
+  review := .recorded
 
 register_result "imbe-frame-repeat" where
   title := "Frame repeats and muting of the Project 25 IMBE decoder"
@@ -380,10 +357,11 @@ register_result "imbe-frame-repeat" where
     Hamming codes are perfect, so the estimate of the error rate stays below 0.1095. From the \
     initial estimate 0 of Annex A the decoder does not mute in the first 31 frames, and a frame \
     with 15 corrected errors received 32 times makes it mute. From any estimate it reaches, five \
-    frames without corrected errors end the muting. For a frame sent by the encoder with \
-    one of the 208 valid pitch codes, whatever its number of harmonics, all errors within three \
-    consecutive symbols cause no frame repeat. Equation (98) writes the estimate without an \
-    index; the definitions use that of the current frame, which Section 7.6 names as \
+    frames without corrected errors end the muting. Received frames whose decoded pitch code \
+    falls in the reserved range 208..255 decode to none and trigger a frame repeat. For any valid \
+    encoded frame (one of the 208 valid pitch codes with its matching harmonic count), all errors \
+    within three consecutive symbols cause no frame repeat. Equation (98) writes the estimate \
+    without an index; the definitions use that of the current frame, which Section 7.6 names as \
     controlling the frame repeat. \
     The model parameters are of any type, and a repeated or muted frame keeps those of the \
     previous frame; the comfort noise of the muting is not modelled. The estimate is a real \

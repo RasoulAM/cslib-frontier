@@ -34,12 +34,16 @@ Lean.
 
 ## Main definitions
 
+* `Cslib.IMBE.harmonic`: the signed harmonic whose band contains a DFT bin (or `none` when `ω ≤ 0`).
 * `Cslib.IMBE.amplitude`: the amplitude of a harmonic, equation (28) of the standard.
 * `Cslib.IMBE.synthetic`: the synthetic spectrum with given amplitudes, equation (25).
 * `Cslib.IMBE.voicing`: the voicing measure of consecutive harmonics, equations (35) and (36).
 
 ## Main results
 
+* `Cslib.IMBE.harmonic_eq_some_natCast_iff`: a bin maps to nonnegative harmonic `l` iff it lies in
+  `bins ω l (l + 1)`.
+* `Cslib.IMBE.synthetic_neg`: Hermitian conjugate symmetry of `synthetic` across signed DFT bins.
 * `Cslib.IMBE.fitError_eq`: the squared error of a synthetic spectrum with any amplitudes.
 * `Cslib.IMBE.fitError_amplitude_le`: the amplitudes of the standard have the least error.
 * `Cslib.IMBE.eq_amplitude_of_window_nonneg`: they are the only ones with the least error.
@@ -68,9 +72,11 @@ radians per sample. It is also the upper edge of the band before, equation (27).
 @[expose] noncomputable def bins (ω : ℝ) (p q : ℕ) : Finset ℤ :=
   Ico ⌈bandEdge ω p⌉ ⌈bandEdge ω q⌉
 
-/-- The harmonic whose band contains the bin `m`. -/
-@[expose] noncomputable def harmonic (ω : ℝ) (m : ℤ) : ℕ :=
-  ⌊m / (256 / (2 * Real.pi) * ω) + 1 / 2⌋₊
+/-- The signed harmonic whose band contains the bin `m`, or `none` when `ω ≤ 0` (where all bands
+are empty). Nonnegative indices correspond to `bins ω l (l + 1)`, while negative indices correspond
+to negative-frequency conjugate harmonic bands. -/
+@[expose] noncomputable def harmonic (ω : ℝ) (m : ℤ) : Option ℤ :=
+  if 0 < ω then some ⌊m / (256 / (2 * Real.pi) * ω) + 1 / 2⌋ else none
 
 /-- For a frequency that is not positive all bands are empty. -/
 theorem bins_eq_empty_of_nonpos {ω : ℝ} (hω : ω ≤ 0) {p q : ℕ} (h : p ≤ q) : bins ω p q = ∅ := by
@@ -81,20 +87,35 @@ theorem bins_eq_empty_of_nonpos {ω : ℝ} (hω : ω ≤ 0) {p q : ℕ} (h : p �
   have h₂ : (p : ℝ) ≤ q := by exact_mod_cast h
   nlinarith
 
-/-- `harmonic` inverts the bands. -/
-theorem harmonic_eq_of_mem_bins {ω : ℝ} {l : ℕ} {m : ℤ} (hm : m ∈ bins ω l (l + 1)) :
-    harmonic ω m = l := by
-  have hω : 0 < ω := by
-    by_contra h
-    simp [bins_eq_empty_of_nonpos (not_lt.1 h) l.le_succ] at hm
-  have hc : 0 < 256 / (2 * Real.pi) * ω := by positivity
-  rw [bins, mem_Ico, Int.ceil_le, Int.lt_ceil, bandEdge, bandEdge] at hm
-  have h1 : (l : ℝ) - 1 / 2 ≤ m / (256 / (2 * Real.pi) * ω) := by
-    rw [le_div_iff₀ hc]; linarith [hm.1]
-  have h2 : m / (256 / (2 * Real.pi) * ω) < (l : ℝ) + 1 / 2 := by
-    rw [div_lt_iff₀ hc]; have := hm.2; push_cast at this; linarith
-  rw [harmonic, Nat.floor_eq_iff (by linarith [l.cast_nonneg (α := ℝ)])]
-  constructor <;> linarith
+/-- A bin `m` maps to nonnegative harmonic `l` if and only if `m ∈ bins ω l (l + 1)`. -/
+theorem harmonic_eq_some_natCast_iff {ω : ℝ} {l : ℕ} {m : ℤ} :
+    harmonic ω m = some (l : ℤ) ↔ m ∈ bins ω l (l + 1) := by
+  constructor
+  · intro h
+    rw [harmonic] at h
+    split_ifs at h with hω
+    have hc : 0 < 256 / (2 * Real.pi) * ω := by positivity
+    have hf : ⌊(m : ℝ) / (256 / (2 * Real.pi) * ω) + 1 / 2⌋ = (l : ℤ) := Option.some.inj h
+    rw [Int.floor_eq_iff, Int.cast_natCast] at hf
+    rw [bins, mem_Ico, Int.ceil_le, Int.lt_ceil, bandEdge, bandEdge]
+    have h1 : (l : ℝ) - 1 / 2 ≤ (m : ℝ) / (256 / (2 * Real.pi) * ω) := by linarith [hf.1]
+    have h2 : (m : ℝ) / (256 / (2 * Real.pi) * ω) < (l : ℝ) + 1 / 2 := by linarith [hf.2]
+    rw [le_div_iff₀ hc] at h1
+    rw [div_lt_iff₀ hc] at h2
+    push_cast
+    constructor <;> linarith
+  · intro hm
+    have hω : 0 < ω := by
+      by_contra h
+      simp [bins_eq_empty_of_nonpos (not_lt.1 h) l.le_succ] at hm
+    have hc : 0 < 256 / (2 * Real.pi) * ω := by positivity
+    rw [bins, mem_Ico, Int.ceil_le, Int.lt_ceil, bandEdge, bandEdge] at hm
+    have h1 : (l : ℝ) - 1 / 2 ≤ (m : ℝ) / (256 / (2 * Real.pi) * ω) := by
+      rw [le_div_iff₀ hc]; linarith [hm.1]
+    have h2 : (m : ℝ) / (256 / (2 * Real.pi) * ω) < (l : ℝ) + 1 / 2 := by
+      rw [div_lt_iff₀ hc]; have := hm.2; push_cast at this; linarith
+    rw [harmonic, ite_eq_left hω, Option.some.injEq, Int.floor_eq_iff, Int.cast_natCast]
+    constructor <;> linarith
 
 private theorem monotone_ceil_bandEdge {ω : ℝ} (hω : 0 ≤ ω) : Monotone fun l => ⌈bandEdge ω l⌉ :=
   fun k l h => Int.ceil_mono <| by unfold bandEdge; gcongr
@@ -189,9 +210,59 @@ transform is zero in the whole band. -/
   (∑ m ∈ bins ω l (l + 1), S m * conj (shape w ω l m)) /
     ((∑ m ∈ bins ω l (l + 1), ‖shape w ω l m‖ ^ 2 : ℝ) : ℂ)
 
-/-- The synthetic spectrum with the amplitudes `a`, equation (25). -/
+/-- The synthetic spectrum with the amplitudes `a`, equation (25), extended with Hermitian
+conjugate symmetry across negative-frequency harmonics and zero when `ω ≤ 0`. -/
 @[expose] noncomputable def synthetic (w : ℤ → ℝ) (ω : ℝ) (a : ℕ → ℂ) (m : ℤ) : ℂ :=
-  a (harmonic ω m) * shape w ω (harmonic ω m) m
+  match harmonic ω m with
+  | none => 0
+  | some (Int.ofNat l) => a l * shape w ω l m
+  | some (Int.negSucc l) => conj (a (l + 1) * shape w ω (l + 1) (-m))
+
+/-- Hermitian conjugate symmetry of `synthetic`: for real DC amplitude `conj (a 0) = a 0` and any
+bin `m` that does not lie on an exact half-harmonic band boundary, `synthetic w ω a (-m)` is the
+complex conjugate of `synthetic w ω a m`. -/
+theorem synthetic_neg {w : ℤ → ℝ} {ω : ℝ} {a : ℕ → ℂ} {m : ℤ} (ha0 : conj (a 0) = a 0)
+    (hedge : 0 < ω → ∀ k : ℤ, (m : ℝ) ≠ 256 / (2 * Real.pi) * (k - 1 / 2) * ω) :
+    synthetic w ω a (-m) = conj (synthetic w ω a m) := by
+  rcases le_or_gt ω 0 with hω | hω
+  · simp [synthetic, harmonic, not_lt.2 hω]
+  have hc : 0 < 256 / (2 * Real.pi) * ω := by positivity
+  set y : ℝ := (m : ℝ) / (256 / (2 * Real.pi) * ω) + 1 / 2
+  set k : ℤ := ⌊y⌋
+  have hne : y ≠ (k : ℝ) := fun heq => hedge hω k (by
+    have h1 : (m : ℝ) / (256 / (2 * Real.pi) * ω) = (k : ℝ) - 1 / 2 := by
+      dsimp only [y] at heq
+      linarith
+    rw [div_eq_iff hc.ne'] at h1
+    linear_combination h1)
+  have hky : (k : ℝ) < y := (Int.floor_le y).lt_of_ne' hne
+  have hy1 : y < (k : ℝ) + 1 := Int.lt_floor_add_one y
+  have hneg_floor : ⌊((-m : ℤ) : ℝ) / (256 / (2 * Real.pi) * ω) + 1 / 2⌋ = -k := by
+    have hrew : ((-m : ℤ) : ℝ) / (256 / (2 * Real.pi) * ω) + 1 / 2 = 1 - y := by
+      dsimp only [y]
+      push_cast
+      ring
+    rw [hrew, Int.floor_eq_iff, Int.cast_neg]
+    constructor <;> linarith
+  have hhm : harmonic ω m = some k := by
+    rw [harmonic, ite_eq_left hω]
+  have hhneg : harmonic ω (-m) = some (-k) := by
+    rw [harmonic, ite_eq_left hω, hneg_floor]
+  unfold synthetic
+  rw [hhm, hhneg]
+  rcases k with (_ | l) | l
+  · have hshape (n : ℤ) : shape w ω 0 n = windowTransform w (64 * n) := by
+      rw [shape]
+      congr 1
+      rw [Int.floor_eq_iff]
+      push_cast
+      constructor <;> norm_num
+    simp only [Int.ofNat_eq_natCast, CharP.cast_eq_zero, neg_zero, hshape, map_mul, ha0,
+      windowTransform, conj_dtft, Int.cast_mul, Int.cast_ofNat, Int.cast_neg, mul_neg, neg_div]
+  · have hneg_k : -Int.ofNat (l + 1) = Int.negSucc l := rfl
+    rw [hneg_k]
+    simp only [neg_neg]
+  · simp only [Int.neg_negSucc, RCLike.conj_conj]
 
 /-- The squared distance of the synthetic spectrum from `S` in the bands from `p` to `q - 1`. -/
 @[expose] noncomputable def fitError (w : ℤ → ℝ) (ω : ℝ) (S : ℤ → ℂ) (p q : ℕ) (a : ℕ → ℂ) : ℝ :=
@@ -219,7 +290,7 @@ theorem fitError_eq (hω : 0 ≤ ω) (p q : ℕ) (a : ℕ → ℂ) :
     sum_coe_sort (bins ω l (l + 1)) fun m => ‖S m‖ ^ 2] at h
   rw [← h, ← sum_coe_sort]
   refine sum_congr rfl fun m _ => ?_
-  rw [synthetic, harmonic_eq_of_mem_bins m.property]
+  simp only [synthetic, harmonic_eq_some_natCast_iff.2 m.property]
   rfl
 
 /-- **The amplitudes of the standard are optimal**: no other amplitudes give a smaller error. -/
@@ -272,7 +343,11 @@ printed with the spectrum at `ω`, in a sum over the bins `m`. It is read here a
 /-- **The voicing measure is between 0 and 1.** -/
 theorem voicing_mem_Icc : voicing w ω S p q ∈ Set.Icc 0 1 := by
   have hS : 0 ≤ ∑ m ∈ bins ω p q, ‖S m‖ ^ 2 := sum_nonneg fun _ _ => sq_nonneg _
-  have h0 : fitError w ω S p q 0 = ∑ m ∈ bins ω p q, ‖S m‖ ^ 2 := by simp [fitError, synthetic]
+  have h0 : fitError w ω S p q 0 = ∑ m ∈ bins ω p q, ‖S m‖ ^ 2 := by
+    rw [fitError]
+    refine sum_congr rfl fun m _ => ?_
+    unfold synthetic
+    rcases harmonic ω m with _ | (_ | _) <;> simp
   refine ⟨div_nonneg (sum_nonneg fun _ _ => sq_nonneg _) hS, div_le_one_of_le₀ ?_ hS⟩
   rcases le_total 0 ω with h | h
   · exact (fitError_amplitude_le h p q 0).trans_eq h0

@@ -35,8 +35,8 @@ these results.
 ## Main results
 
 * `Cslib.IMBE.exists_refinedPitch_eq`: the refined frequency is the candidate with the least error.
-* `Cslib.IMBE.encodePitch_refinedPitch_le`: the refined frequency always has one of the 208 valid
-  codes.
+* `Cslib.IMBE.encodePitch_refinedPitch_eq_floor`: for an initial estimate in the standard periods,
+  the refined frequency encodes via the unclamped equation (45) floor without saturating at 207.
 * `Cslib.IMBE.lastBin_mem_Icc`: the sum (24) is never empty and stays inside the transform.
 * `Cslib.IMBE.refinementError_refinedPitch_eq_zero`: if the spectrum is harmonic for one of the
   candidates, the refined frequency has the error zero.
@@ -132,11 +132,14 @@ theorem period_refinementCandidate_mem_Icc (hp : p ∈ periods) (j : Fin 10) :
   have h4 : (p : ℝ) ≤ 244 := by exact_mod_cast (mem_periods.1 hp).2
   constructor <;> linarith
 
-/-- **The refined frequency has a valid code.** -/
-theorem encodePitch_refinedPitch_le (hp : p ∈ periods) :
-    encodePitch (refinedPitch w S p) ≤ 207 := by
+/-- **The refined frequency encodes without clamping**: for any initial estimate in `periods`, its
+clamped pitch code equals the unclamped equation (45) floor, so it lies in `0..207` without
+saturation. -/
+theorem encodePitch_refinedPitch_eq_floor (hp : p ∈ periods) :
+    encodePitch (refinedPitch w S p) = ⌊4 * π / refinedPitch w S p - 39⌋₊ := by
   obtain ⟨j, hj, -⟩ := exists_refinedPitch_eq w S p
-  exact hj ▸ encodePitch_le (period_refinementCandidate_mem_Icc hp j).2
+  exact hj ▸ encodePitch_eq_floor
+    ((period_refinementCandidate_mem_Icc hp j).2.trans_lt (by norm_num))
 
 /-- For the periods of the candidates the sum (24) ends between the bins 99 and 117. So it is not
 empty, and it stays inside the 256 point transform. -/

@@ -35,13 +35,12 @@ error correction, the bit modulation and the interleaving are not included.
 
 ## Main results
 
-For a fixed `L` with `9 ≤ L ≤ 56`:
-
-* `Cslib.IMBE.perm_bitOrder`: the order contains each bit of the values exactly once.
-* `Cslib.IMBE.length_bitOrder`: the uncoded payload has 88 bits.
+* `Cslib.IMBE.perm_bitOrder`: the order contains each bit of the values exactly once (and is empty
+  outside `9 ≤ L ≤ 56`).
+* `Cslib.IMBE.length_bitOrder`: for `9 ≤ L ≤ 56`, the uncoded payload has 88 bits.
 * `Cslib.IMBE.unpackBits_packBits`: the decoder finds each value that fits in its number of bits.
-* `Cslib.IMBE.packBits_unpackBits`: the encoder gives any payload of 88 bits back from the
-  decoded values.
+* `Cslib.IMBE.packBits_unpackBits`: for `9 ≤ L ≤ 56`, the encoder gives any payload of 88 bits back
+  from the decoded values.
 
 ## References
 
@@ -57,23 +56,28 @@ namespace Cslib.IMBE
 
 /-- The number of bits of the quantizer value `b i` of a frame with `L` amplitudes. In order, the
 values are the pitch, the voicing decisions, the first gain, the other gains, the higher order
-coefficients and, for `i = L + 2`, the synchronization bit. There are no bits for larger `i`. This
-is meant for the frames of the standard, `9 ≤ L ≤ 56`. -/
+coefficients and, for `i = L + 2`, the synchronization bit. There are no bits for larger `i`, or
+when `L` lies outside the standard range `9 ≤ L ≤ 56`. -/
 def valueBits (L i : ℕ) : ℕ :=
-  (8 :: bandCount L :: 6 :: (gainBits L ++ higherBits L ++ [1])).getD i 0
+  if 9 ≤ L ∧ L ≤ 56 then
+    (8 :: bandCount L :: 6 :: (gainBits L ++ higherBits L ++ [1])).getD i 0
+  else 0
 
-/-- The uncoded bits of a frame in the order of Section 7.1. The pair `(i, j)` is bit `j` of `b i`.
-The list is the vectors `u 0, …, u 7` one after the other, each from its most significant bit. The
-first 48 places are `u 0` to `u 3`.
+/-- The uncoded bits of a frame in the order of Section 7.1, or `[]` when `L` lies outside the
+standard range `9 ≤ L ≤ 56`. The pair `(i, j)` is bit `j` of `b i`. The list is the vectors
+`u 0, …, u 7` one after the other, each from its most significant bit. The first 48 places are
+`u 0` to `u 3`.
 
 The scan is that of Figure 22: the bits of `b 3, …, b (L + 1)`, row by row from bit 10 down to
 bit 0, and from left to right in a row. -/
 def bitOrder (L : ℕ) : List (ℕ × ℕ) :=
-  let scan := (List.range 11).reverse.flatMap fun j =>
-    ((List.range' 3 (L - 1)).filter fun i => j < valueBits L i).map (·, j)
-  [(0, 7), (0, 6), (0, 5), (0, 4), (0, 3), (0, 2), (2, 5), (2, 4), (2, 3)] ++
-    scan.take 39 ++ (List.range (bandCount L)).reverse.map (1, ·) ++
-    [(2, 2), (2, 1)] ++ scan.drop 39 ++ [(2, 0), (0, 1), (0, 0), (L + 2, 0)]
+  if 9 ≤ L ∧ L ≤ 56 then
+    let scan := (List.range 11).reverse.flatMap fun j =>
+      ((List.range' 3 (L - 1)).filter fun i => j < valueBits L i).map (·, j)
+    [(0, 7), (0, 6), (0, 5), (0, 4), (0, 3), (0, 2), (2, 5), (2, 4), (2, 3)] ++
+      scan.take 39 ++ (List.range (bandCount L)).reverse.map (1, ·) ++
+      [(2, 2), (2, 1)] ++ scan.drop 39 ++ [(2, 0), (0, 1), (0, 0), (L + 2, 0)]
+  else []
 
 /-- The heights of the columns of Figure 22, `L = 16`, are the values at 3 to 17. -/
 private example : (List.range 19).map (valueBits 16) =
@@ -85,39 +89,48 @@ private example : [12, 23, 24, 35, 36, 47, 56, 68, 83].map (fun n => (bitOrder 1
     [(8, 5), (4, 3), (5, 3), (6, 2), (7, 2), (4, 1), (5, 1), (17, 1), (17, 0)].map some := by
   decide +kernel
 
-/-- For the frames of the standard, `9 ≤ L ≤ 56`, the order contains exactly the bits of the values,
-each of them once. -/
-theorem perm_bitOrder {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) :
+/-- The order contains exactly the bits of the values, each of them once (empty outside
+`9 ≤ L ≤ 56`). -/
+theorem perm_bitOrder (L : ℕ) :
     (bitOrder L).Perm ((List.range (L + 3)).flatMap fun i =>
       (List.range (valueBits L i)).map (i, ·)) := by
-  have : ∀ L ∈ List.range' 9 48, (bitOrder L).isPerm ((List.range (L + 3)).flatMap fun i =>
-      (List.range (valueBits L i)).map (i, ·)) = true := by decide +kernel
-  exact List.isPerm_iff.1 (this L (by simp; omega))
+  by_cases hL : 9 ≤ L ∧ L ≤ 56
+  · have : ∀ L ∈ List.range' 9 48, (bitOrder L).isPerm ((List.range (L + 3)).flatMap fun i =>
+        (List.range (valueBits L i)).map (i, ·)) = true := by decide +kernel
+    exact List.isPerm_iff.1 (this L (by simp only [List.mem_range'_1]; omega))
+  · have hrhs : ((List.range (L + 3)).flatMap fun i =>
+        (List.range (valueBits L i)).map (i, ·)) = [] := by
+      rw [List.flatMap_eq_nil_iff]
+      intro i _
+      simp only [valueBits, hL, ite_false, List.range_zero, List.map_nil]
+    rw [bitOrder, ite_eq_right hL, hrhs]
 
 /-- The uncoded payload of a frame of the standard, `9 ≤ L ≤ 56`, has 88 bits. -/
 theorem length_bitOrder {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) : (bitOrder L).length = 88 := by
   have : ∀ L ∈ List.range' 9 48, (bitOrder L).length = 88 := by decide +kernel
-  exact this L (by simp; omega)
+  exact this L (by simp only [List.mem_range'_1]; omega)
 
-private theorem valueBits_eq_zero {L i : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) (hi : L + 3 ≤ i) :
+private theorem valueBits_eq_zero {L i : ℕ} (hi : L + 3 ≤ i) :
     valueBits L i = 0 := by
-  have : ∀ L ∈ List.range' 9 48, (gainBits L).length + (higherBits L).length + 1 = L := by
-    decide +kernel
-  have := this L (by simp; omega)
-  rw [valueBits, List.getD_eq_getElem?_getD, List.getElem?_eq_none (by simp; omega),
-    Option.getD_none]
+  by_cases hL : 9 ≤ L ∧ L ≤ 56
+  · have : ∀ L ∈ List.range' 9 48, (gainBits L).length + (higherBits L).length + 1 = L := by
+      decide +kernel
+    have hlen := this L (by simp only [List.mem_range'_1]; omega)
+    rw [valueBits, ite_eq_left hL, List.getD_eq_getElem?_getD,
+      List.getElem?_eq_none (by simp; omega), Option.getD_none]
+  · simp only [valueBits, hL, ite_false]
 
-/-- The pairs in the order are the bits of the values, for `9 ≤ L ≤ 56`. -/
-theorem mem_bitOrder {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) {i j : ℕ} :
+/-- The pairs in the order are the bits of the values. -/
+theorem mem_bitOrder {L i j : ℕ} :
     (i, j) ∈ bitOrder L ↔ j < valueBits L i := by
   have h : j < valueBits L i → i < L + 3 := fun hj => by
     by_contra hi
-    simp [valueBits_eq_zero h9 h56 (not_lt.1 hi)] at hj
-  simpa [(perm_bitOrder h9 h56).mem_iff] using h
+    simp [valueBits_eq_zero (not_lt.1 hi)] at hj
+  simpa [(perm_bitOrder L).mem_iff] using h
 
-/-- No bit occurs twice in the order, for `9 ≤ L ≤ 56`. -/
-theorem nodup_bitOrder {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) : (bitOrder L).Nodup := by
-  rw [(perm_bitOrder h9 h56).nodup_iff, List.nodup_flatMap]
+/-- No bit occurs twice in the order. -/
+theorem nodup_bitOrder (L : ℕ) : (bitOrder L).Nodup := by
+  rw [(perm_bitOrder L).nodup_iff, List.nodup_flatMap]
   refine ⟨fun i _ => List.nodup_range.map fun a b h => by simpa using h, ?_⟩
   refine List.nodup_range.imp fun {a b} hab => ?_
   simp only [Function.onFun, List.disjoint_left, List.mem_map]
@@ -127,7 +140,7 @@ theorem nodup_bitOrder {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) : (bitOrder L).
 /-! ### The encoder and the decoder -/
 
 /-- The encoder of the uncoded payload: the bits of the values `b 0, …, b (L + 2)` in the order of
-Section 7.1. -/
+Section 7.1 (empty outside `9 ≤ L ≤ 56`). -/
 def packBits (L : ℕ) (b : ℕ → ℕ) : List Bool := packValues (bitOrder L) b
 
 /-- The decoder of the uncoded payload: bit `j` of `b i` is read at its place in the order. A
@@ -139,12 +152,12 @@ def unpackBits (L : ℕ) (u : List Bool) (i : ℕ) : ℕ :=
 theorem unpackBits_lt (L : ℕ) (u : List Bool) (i : ℕ) : unpackBits L u i < 2 ^ valueBits L i :=
   BitVec.isLt _
 
-/-- **The decoder finds the values.** For `9 ≤ L ≤ 56`, if a value fits in its number of bits, the
-decoder reads it from the uncoded payload. -/
-theorem unpackBits_packBits {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) {b : ℕ → ℕ} {i : ℕ}
+/-- **The decoder finds the values.** If a value fits in its number of bits, the decoder reads it
+from the uncoded payload. -/
+theorem unpackBits_packBits {L : ℕ} {b : ℕ → ℕ} {i : ℕ}
     (hb : b i < 2 ^ valueBits L i) :
     unpackBits L (packBits L b) i = b i :=
-  unpackValue_packValues (fun _ => (mem_bitOrder h9 h56).2) hb
+  unpackValue_packValues (fun _ => mem_bitOrder.2) hb
 
 /-- **Every payload is a payload of values.** For a fixed `L` with `9 ≤ L ≤ 56`, the encoder gives
 any uncoded payload of 88 bits back from the values that the decoder reads for this `L`. With
@@ -155,8 +168,8 @@ theorem packBits_unpackBits {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56) {u : List 
   have h : packBits L (unpackBits L u) =
       (bitOrder L).map fun p => u.getD ((bitOrder L).idxOf p) false :=
     List.map_congr_left fun p hp => by
-      rw [unpackBits, testBit_unpackValue ((mem_bitOrder h9 h56).1 hp)]
-  rw [h, ForMathlib.List.map_getD_idxOf (nodup_bitOrder h9 h56)
+      rw [unpackBits, testBit_unpackValue (mem_bitOrder.1 hp)]
+  rw [h, ForMathlib.List.map_getD_idxOf (nodup_bitOrder L)
     (hu.trans (length_bitOrder h9 h56).symm)]
 
 end Cslib.IMBE
