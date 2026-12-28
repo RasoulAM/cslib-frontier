@@ -117,7 +117,9 @@ example :
 example :
     let G : Graph := ⟨[0, 0, 1], [(0, 1)]⟩
     IndependentSet.verifier (⟨G, 1⟩, [true, true, false]) = true ∧
-      IndependentSet.verifier (⟨G, 2⟩, [true, true, true]) = false := by decide
+      IndependentSet.verifier (⟨G, 2⟩, [true, true, true]) = false ∧
+      Clique.verifier (⟨G.compl, 1⟩, [true, true, false]) = true ∧
+      Clique.verifier (⟨G.compl, 2⟩, [true, true, true]) = false := by decide
 
 -- Repeated candidate values and repeated subsets keep separate incidence indices.
 example : (⟨[7, 7, 8], [[7], [8], [7]]⟩ : SetSystem).incidenceDual =
