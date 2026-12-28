@@ -13,8 +13,10 @@ public import CslibFrontier.Crypto.Protocols.UC.WordInterface
 # Decoding a fixed finite word interface
 
 The interface certifies normalization on all words. A change of finite encoding then gives
-`WordInterface.computable_fixedDecodeQuery` for finite request types and
-`WordInterface.computable_fixedDecodeReply` for each query whose reply type is finite.
+`WordInterface.computable_fixedDecodeQuery` for finite request types,
+`WordInterface.computable_fixedDecodeReply` for each query whose reply type is finite, and
+`WordPort.computable_partyIndex_of_finite` for extracting the `Fin n` party index from any
+`WordPort (Fin n × In) R` with finite `In`.
 -/
 
 public section
@@ -61,3 +63,19 @@ theorem computable_fixedDecodeReply {ι : Type} {S : ι → Type}
     (W.reply_decodeReply q)
 
 end Cslib.Crypto.Protocols.UC.WordInterface
+
+namespace Cslib.Crypto.Protocols.UC.WordPort
+
+open Turing.MultiTapeTM
+
+/-- For a fixed party count `n` and finite input type `In`, any `WordPort (Fin n × In) R` exposes
+its decoded party index `Fin n` in polynomial time (not restricted to `WordPort.party`, and not
+uniform in `n` or the cardinality of `In`). -/
+theorem computable_partyIndex_of_finite {n : ℕ} {In R : Type} [Finite In]
+    (port : WordPort (Fin n × In) R) :
+    ComputableInPolyTime (fun w => (port.queryDecoder.decode w).1)
+      encBits (encFinite (Fin n)) :=
+  (ComputableInPolyTime.of_finite (encIn := port.query) (encOut := encFinite (Fin n))
+    Prod.fst).comp port.queryDecoder.computableInPolyTime
+
+end Cslib.Crypto.Protocols.UC.WordPort

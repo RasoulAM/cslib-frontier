@@ -55,6 +55,11 @@ Both state lengths therefore stay below a polynomial, which bounds every reply o
   `AdversaryRequestCostBounded`, and `HasPolyRequestCost` (no steadiness required).
 * `Cslib.Crypto.Protocols.UC.Protocol.IsPPT.exists_step_poly_bounds`: step-indexed polynomial
   reply-length envelope for constant-depth traces of a corruption-routed strict-PPT protocol.
+* `Cslib.Crypto.Protocols.UC.Computational.adversaryCap_dummy`: unconditional
+  `Computational.AdversaryCap` for `dummyAdversary` over arbitrary party and network word ports.
+* `Cslib.Crypto.Protocols.UC.Machine.isReplyBounded_protocol_of_finite`: global constant
+  `Machine.IsReplyBounded` bound for any `protocolSpec` machine family with finite party-output
+  and network-reply types.
 
 This is library infrastructure for this library's static-corruption, pull-based word-port UC model,
 not a statement about interactive Turing machine UC. Removing the request-cost restrictions is
@@ -614,6 +619,32 @@ theorem Protocol.IsPPT.exists_step_poly_bounds {n : ℕ} {In Out NetQ NetR : Typ
       ((Nat.le_add_left _ _).trans (Nat.le_add_right _ _)),
     (hg.trans (Nat.add_le_add_left (gluePoly_mono_right cG dG h2) _)).trans
       (Nat.add_le_add_right (hs.trans (Nat.le_add_right _ _)) _)⟩
+
+/-- Library theorem (no cited result): `dummyAdversary` satisfies `Computational.AdversaryCap`
+unconditionally over arbitrary party and network word ports, static corruption sets `C`, and
+environments `Z`. -/
+theorem Computational.adversaryCap_dummy {n : ℕ} {In Out NQ NR : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NQ NR)
+    (C : Finset (Fin n)) (Z : Environment n In Out NQ NR) :
+    Computational.AdversaryCap party net net (dummyAdversary n NQ NR) C Z := by
+  refine Computational.ReplyCap.of_global Z C ?_
+  simpa only [dummyAdversary, liftAdversary, Machine.liftRight_id, execSpec, protocolSpec] using
+    Machine.isReplyBounded_id (n := n) (WordInterface.exec party net)
+
+/-- Library theorem (no cited result): any machine family exporting `protocolSpec n In Out NQ NR`
+with finite party-output type `Out` and finite network-reply type `NR` is globally
+`Machine.IsReplyBounded` (by a constant) over arbitrary party and network word ports. -/
+theorem Machine.isReplyBounded_protocol_of_finite {n : ℕ} {ιI : Type} {I : ιI → Type}
+    {In Out NQ NR : Type} [Finite Out] [Finite NR]
+    (M : ℕ → Finset (Fin n) → Machine I (protocolSpec n In Out NQ NR))
+    (iI : WordInterface I) (party : WordPort (Fin n × In) (Option Out)) (net : WordPort NQ NR) :
+    Machine.IsReplyBounded M iI (WordInterface.protocol party net) := by
+  obtain ⟨b₁, hb₁⟩ := (Set.finite_range fun x : Option Out => (party.reply x).length).bddAbove
+  obtain ⟨b₂, hb₂⟩ := (Set.finite_range fun x : NR => (net.reply x).length).bddAbove
+  refine ⟨fun _ => max b₁ b₂, PolyBounded.const _, fun _ q _ x _ => ?_⟩
+  cases q with
+  | inl _ => exact (hb₁ ⟨x.1, rfl⟩).trans (le_max_left _ _)
+  | inr _ => exact (hb₂ ⟨x.1, rfl⟩).trans (le_max_right _ _)
 
 end Cslib.Crypto.Protocols.UC
 

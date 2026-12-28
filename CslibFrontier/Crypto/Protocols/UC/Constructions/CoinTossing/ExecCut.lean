@@ -12,6 +12,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.F
 import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Crypto.Protocols.UC.Constructions.CoinTossing.Realize
+import CslibFrontier.Crypto.Protocols.UC.PPT.CompAdversaryCap
 import CslibFrontier.Crypto.Protocols.UC.PPT.FiniteNetwork
 import CslibFrontier.Tactic.PolyTime
 
@@ -151,12 +152,8 @@ theorem coinTossExecCutSource_tests_dummy (C : Finset (Fin 2))
     (hZ : Z.IsPPT coinTossPartyPort coinTossRealNetPort) :
     (coinTossExecCutSource coinTossRealNetPort).Tests coinTossPartyPort coinTossRealNetPort
       (dummyAdversary 2 (RoutedNetQ 2 CoinTossInput CoinTossFullNetQ)
-        (RoutedNetR CoinTossOutput CoinTossFullNetR)) C Z := by
-  refine ⟨hZ, trivial, Computational.ReplyCap.of_global Z C ?_⟩
-  simpa only [dummyAdversary, liftAdversary, Machine.liftRight_id, coinTossSource,
-    Computational.Profile.all, execSpec, protocolSpec] using
-    Machine.isReplyBounded_id (n := 2)
-      (WordInterface.exec coinTossPartyPort coinTossRealNetPort)
+        (RoutedNetR CoinTossOutput CoinTossFullNetR)) C Z :=
+  ⟨hZ, trivial, Computational.adversaryCap_dummy coinTossPartyPort coinTossRealNetPort C Z⟩
 
 /-! ### Uniform strict-PPT certificate for `fcoin` -/
 
@@ -293,23 +290,6 @@ theorem fcoin_isPPT : fcoin.IsPPT coinTossPartyPort coinTossBackPort := by
 
 /-! ### Global reply bounds, unconditional `ProtocolCap`, and finite-control `ExecCap` -/
 
-private theorem machine_isReplyBounded_of_finite {n : ℕ} {ιI : Type} {I : ιI → Type}
-    {In Out NQ NR : Type} [Finite Out] [Finite NR]
-    (M : ℕ → Finset (Fin n) → Machine I (protocolSpec n In Out NQ NR))
-    (iI : WordInterface I) (party : WordPort (Fin n × In) (Option Out))
-    (net : WordPort NQ NR) :
-    Machine.IsReplyBounded M iI (WordInterface.protocol party net) := by
-  let _ := Fintype.ofFinite (Option Out)
-  let _ := Fintype.ofFinite NR
-  let b1 : ℕ := Finset.univ.sup fun x : Option Out => (party.reply x).length
-  let b2 : ℕ := Finset.univ.sup fun x : NR => (net.reply x).length
-  refine ⟨fun _ => max b1 b2, PolyBounded.const (max b1 b2), fun _ q _ x _ => ?_⟩
-  rcases q with ⟨⟩ | ⟨⟩
-  · exact (Finset.le_sup (f := fun y : Option Out => (party.reply y).length)
-      (Finset.mem_univ x.1)).trans (le_max_left b1 b2)
-  · exact (Finset.le_sup (f := fun y : NR => (net.reply y).length)
-      (Finset.mem_univ x.1)).trans (le_max_right b1 b2)
-
 private theorem finite_coinTossFullNetR : Finite CoinTossFullNetR := by
   let _ : Finite CoinTossNetR := finite_coinTossNetR
   let _ : Finite CommitmentOutput := finite_commitmentOutput
@@ -322,7 +302,7 @@ theorem coinTossProtocol_isReplyBounded :
       (WordInterface.protocol coinTossPartyPort coinTossProtocolNetPort) := by
   let _ : Finite CoinTossOutput := finite_coinTossOutput
   let _ : Finite CoinTossFullNetR := finite_coinTossFullNetR
-  exact machine_isReplyBounded_of_finite coinTossProtocol WordInterface.empty
+  exact Machine.isReplyBounded_protocol_of_finite coinTossProtocol WordInterface.empty
     coinTossPartyPort coinTossProtocolNetPort
 
 /-- Every activation of `fcoin.toProtocol` emits a reply word of bounded constant length on both
@@ -332,7 +312,7 @@ theorem fcoin_isReplyBounded :
       (WordInterface.protocol coinTossPartyPort coinTossBackPort) := by
   let _ : Finite CoinTossOutput := finite_coinTossOutput
   let _ : Finite CoinTossStatus := finite_coinTossStatus
-  exact machine_isReplyBounded_of_finite fcoin.toProtocol WordInterface.empty
+  exact Machine.isReplyBounded_protocol_of_finite fcoin.toProtocol WordInterface.empty
     coinTossPartyPort coinTossBackPort
 
 /-- `coinTossProtocol` satisfies `Computational.ProtocolCap` unconditionally across all control
@@ -360,7 +340,7 @@ theorem execCap_coinTossProtocol_of_finiteControl {Q R : Type} [Finite R] (ctl :
     Computational.ExecCap coinTossPartyPort coinTossProtocolNetPort ctl coinTossProtocol A C Z :=
   let _ : Finite CoinTossOutput := finite_coinTossOutput
   ⟨Computational.ReplyCap.of_global Z C <|
-    machine_isReplyBounded_of_finite _ _ coinTossPartyPort ctl,
+    Machine.isReplyBounded_protocol_of_finite _ _ coinTossPartyPort ctl,
     protocolCap_coinTossProtocol A C Z⟩
 
 /-- Over any finite-reply control port (`Finite R`), `fcoin.toProtocol` satisfies
@@ -371,7 +351,7 @@ theorem execCap_fcoin_of_finiteControl {Q R : Type} [Finite R] (ctl : WordPort Q
     Computational.ExecCap coinTossPartyPort coinTossBackPort ctl fcoin.toProtocol S C Z :=
   let _ : Finite CoinTossOutput := finite_coinTossOutput
   ⟨Computational.ReplyCap.of_global Z C <|
-    machine_isReplyBounded_of_finite _ _ coinTossPartyPort ctl,
+    Machine.isReplyBounded_protocol_of_finite _ _ coinTossPartyPort ctl,
     protocolCap_fcoin S C Z⟩
 
 /-! ### `Profile.execCut` concrete witnesses, asymptotic emulation, and `BoundedEmulation` -/
