@@ -7,6 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Computational.RLWE.BFV
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.AdditiveIndCPAD
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Bootstrap
 public import CslibFrontier.Init
@@ -605,8 +606,10 @@ combined mod-`q` 1-round collective-refresh channel via `refreshModQDecPMFWith`.
             encErrLaw.map fun e₁ =>
               some (x.errBd, PublicKey.encryptDet 1 pk.pk (castPoly u) (castPoly e₀) (castPoly e₁)
                 (castPoly ((BFV.delta q t : ℤ) • BFV.plainLift x.msg)))
-  evalPlain := additiveEvalPlain (bfvRefreshAdmissible t P) (additiveBFVRawStep t P)
-  evalCt pk := additiveEvalCt (bfvRefreshAdmissible t P) (additiveBFVRawStep t P)
+  evalPlain := additiveEvalPlain (bfvRefreshAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
+  evalCt pk := additiveEvalCt (bfvRefreshAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
     (BFV.mul t P.b P.ksLen pk.rlk)
   dec sk ct :=
     let _ : NeZero q := ⟨P.hq.ne'⟩
@@ -654,11 +657,14 @@ theorem validBFVRefreshPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
       (fun m b c => ∃ v : Negacyclic ℤ d,
         BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) c (BFV.plainLift m) v ∧
         ∀ l : Fin d, |v.coeffs l| ≤ (b : ℤ))
-      (additiveEvalPlain (bfvRefreshAdmissible t P) (additiveBFVRawStep t P) op ms)
-      (additiveEvalCt (bfvRefreshAdmissible t P) (additiveBFVRawStep t P)
+      (additiveEvalPlain (bfvRefreshAdmissible t P)
+        (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd))) op ms)
+      (additiveEvalCt (bfvRefreshAdmissible t P)
+        (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
         (BFV.mul t P.b P.ksLen pk.rlk) op cts) := by
   have : NeZero q := ⟨P.hq.ne'⟩
-  exact validAdditivePairWith_eval (bfvRefreshAdmissible t P) (additiveBFVRawStep t P)
+  exact validAdditivePairWith_eval (bfvRefreshAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
     (BFV.mul t P.b P.ksLen pk.rlk)
     (fun m b c => ∃ v : Negacyclic ℤ d,
       BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) c (BFV.plainLift m) v ∧
@@ -1156,7 +1162,24 @@ private example :
     let bm1 : AdditiveAdmissibleMsg (bfvRefreshAdmissible 3 P_n0) (Negacyclic (ZMod 3) 2) :=
       ⟨1, Negacyclic.ofCoeffs ![1, 0],
         by norm_num [bfvRefreshAdmissible, AdditiveRLWEParams.freshErrBd, PublicKey.pkNoiseBound]⟩
+    let P_t0 : AdditiveRLWEParams 2 (2 ^ 30) 2 :=
+      ⟨by norm_num, 6, 5, by norm_num, 0, 0, 0, 0, 0, 0, 0⟩
+    let pk_t0 : AdditiveRLWEPublicKey 2 (2 ^ 30) 5 ({0} : Finset (Fin 2)) :=
+      ⟨fun _ => 0, ⟨0, 0⟩, ⟨fun _ => ⟨0, 0⟩⟩⟩
+    let z0 : AdditiveAdmissibleMsg (bfvRefreshAdmissible 0 P_t0) (Negacyclic (ZMod 0) 2) :=
+      ⟨0, 0, by norm_num [bfvRefreshAdmissible, AdditiveRLWEParams.freshErrBd,
+        PublicKey.pkNoiseBound]⟩
     bfvRefreshAdmissible 3 P_q1 0 = false ∧
+    ValidAdditivePair (bfvRefreshAdmissible 0 P_t0)
+      (fun m b (c : Ciphertext 2 (2 ^ 30)) => ∃ v : Negacyclic ℤ 2,
+        BFV.PhaseRel 0 (castPoly (∑ _ : Fin 2, (0 : Negacyclic ℤ 2))) c (BFV.plainLift m) v ∧
+        ∀ l : Fin 2, |v.coeffs l| ≤ (b : ℤ))
+      (additiveEvalPlain (bfvRefreshAdmissible 0 P_t0)
+        (additiveBFVRawStep (2 ^ 30) 0 (BFV.mulNoise 2 0 (2 ^ 30) 6 5 0 0)) .mul
+        [some z0, some z0])
+      (additiveEvalCt (bfvRefreshAdmissible 0 P_t0)
+        (additiveBFVRawStep (2 ^ 30) 0 (BFV.mulNoise 2 0 (2 ^ 30) 6 5 0 0))
+        (BFV.mul 0 6 5 pk_t0.rlk) .mul [some (0, 0), some (0, 0)]) ∧
     indCPADAdvantage (bgvRefreshScheme 1 0 P_d0 {0} law0 law0 law0 law0 law0) A_bgv0 ≤
       indCPADSimAdvantage (bgvRefreshScheme 1 0 P_d0 {0} law0 law0 law0 law0 law0)
         (bgvRefreshIdealDec 1 0 P_d0 {0} (by decide)) A_bgv0 + 0 ∧
@@ -1170,7 +1193,12 @@ private example :
       (bgvRefreshFullCoalitionDistinguisher 3 0 P_n0 Finset.univ gm0 gm1) = 1 ∧
     indCPADAdvantage (bfvRefreshScheme 3 P_n0 Finset.univ law2 law2 law2 law2 law2)
       (bfvRefreshFullCoalitionDistinguisher 3 P_n0 Finset.univ bm0 bm1) = 1 := by
-  intro P_d0 P_q1 P_n0 law0 law2 A_bgv0 A_bfv0 A_q1 gm0 gm1 bm0 bm1
+  intro P_d0 P_q1 P_n0 law0 law2 A_bgv0 A_bfv0 A_q1 gm0 gm1 bm0 bm1 P_t0 pk_t0 z0
+  have hz0 : ValidAdditivePair (bfvRefreshAdmissible 0 P_t0)
+      (fun m b (c : Ciphertext 2 (2 ^ 30)) => ∃ v : Negacyclic ℤ 2,
+        BFV.PhaseRel 0 (castPoly (∑ _ : Fin 2, (0 : Negacyclic ℤ 2))) c (BFV.plainLift m) v ∧
+        ∀ l : Fin 2, |v.coeffs l| ≤ (b : ℤ)) (some z0) (some (0, 0)) :=
+    ⟨rfl, 0, by simp [BFV.PhaseRel, BFV.delta], fun _ => by simp⟩
   have hlaw0 : ∀ p ∈ law0.support, ∀ l : Fin 0, |p.coeffs l| ≤ (1 : ℤ) := fun _ _ l => Fin.elim0 l
   have hlaw2 : ∀ p ∈ law2.support, ∀ l : Fin 2, |p.coeffs l| ≤ (1 : ℤ) :=
     fun p hp => (mem_support_polyUniformPMF 2 1 p).mp hp
@@ -1182,6 +1210,9 @@ private example :
       OracleComp.IsCostBounded.pure true 0
   have hq1 : DecQueryBounded A_q1 0 := fun _ => OracleComp.IsCostBounded.pure true 0
   refine ⟨by decide,
+    validBFVRefreshPair_eval 0 P_t0 (pk := pk_t0) (s := fun _ => 0) .mul
+      (fun _ _ h => absurd rfl h) (fun _ _ h => absurd rfl h) [some z0, some z0]
+      [some (0, 0), some (0, 0)] (List.Forall₂.cons hz0 (List.Forall₂.cons hz0 List.Forall₂.nil)),
     by simpa only [zero_mul, Nat.cast_zero, zero_div, mul_zero] using
       indCPADAdvantage_bgvRefreshScheme_le 1 0 P_d0 {0} (by decide) law0 law0 law0 law0 law0
         (fun _ => hlaw0) (fun _ => hlaw0) (fun _ => hlaw0) (fun _ => hlaw0) (fun _ _ => hlaw0)

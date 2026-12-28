@@ -7,6 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
+public import CslibFrontier.Crypto.Computational.RLWE.BFV
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.AdditiveIndCPAD
 
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirIndCPAD
@@ -206,13 +207,15 @@ abbrev AdditiveBFVMsg (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n) : T
 /-- Admissibility-gated error-budget transition for `AdditiveRLWEOp`. -/
 abbrev additiveBFVStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (op : AdditiveRLWEOp) (inputs : List ℕ) : Option ℕ :=
-  (additiveBFVRawStep t P op inputs).filter (additiveBFVAdmissible t P)
+  (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd))
+    op inputs).filter (additiveBFVAdmissible t P)
 
 /-- Plaintext semantics of `AdditiveRLWEOp` on `Option`-wrapped admissible messages. -/
 abbrev additiveBFVEvalPlain (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
     (op : AdditiveRLWEOp) (inputs : List (Option (AdditiveBFVMsg t P))) :
     Option (AdditiveBFVMsg t P) :=
-  additiveEvalPlain (additiveBFVAdmissible t P) (additiveBFVRawStep t P) op inputs
+  additiveEvalPlain (additiveBFVAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd))) op inputs
 
 /-- Homomorphic ciphertext evaluation under `pk`, applying the same `additiveBFVStep` gate as
 `additiveBFVEvalPlain`. -/
@@ -220,7 +223,8 @@ abbrev additiveBFVEvalCt (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     (P : AdditiveRLWEParams d q n) (pk : AdditiveRLWEPublicKey d q P.ksLen C)
     (op : AdditiveRLWEOp) (inputs : List (Option (ℕ × Ciphertext d q))) :
     Option (ℕ × Ciphertext d q) :=
-  additiveEvalCt (additiveBFVAdmissible t P) (additiveBFVRawStep t P)
+  additiveEvalCt (additiveBFVAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
     (BFV.mul t P.b P.ksLen pk.rlk) op inputs
 
 /-- Budget-gated collective-PK additive `n`-of-`n` threshold BFV `ApproxHEScheme` for corrupt
@@ -284,7 +288,8 @@ theorem validAdditiveBFVPair_eval (t : ℕ) {d q n : ℕ} {C : Finset (Fin n)}
     ValidAdditiveBFVPair t P s
       (additiveBFVEvalPlain t P op ms) (additiveBFVEvalCt t P pk op cts) := by
   have : NeZero q := ⟨P.hq.ne'⟩
-  exact validAdditivePairWith_eval (additiveBFVAdmissible t P) (additiveBFVRawStep t P)
+  exact validAdditivePairWith_eval (additiveBFVAdmissible t P)
+    (additiveBFVRawStep q t (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd)))
     (BFV.mul t P.b P.ksLen pk.rlk)
     (fun m b c => ∃ v : Negacyclic ℤ d,
       BFV.PhaseRel t (castPoly (∑ i : Fin n, s i)) c (BFV.plainLift m) v ∧
@@ -527,22 +532,17 @@ private example :
     fin_cases i <;> fin_cases l <;> decide
   have hpk : ValidAdditiveRLWEKeys 1 witAdditiveBFVParams pk s :=
     ⟨fun _ => hs_bd, ⟨a, e_pk, rfl, fun i l => by fin_cases i <;> fin_cases l <;> decide⟩,
-      ⟨fun _ => e,
-        (by
-          simpa only [Nat.cast_one, one_smul, witAdditiveBFVParams, pk] using
-            isKSK_kskEncrypt 8 (castPoly (∑ i : Fin 2, s i)) (castPoly (∑ i : Fin 2, s i) ^ 2)
-              crsA fun _ => e),
-        fun _ => he⟩⟩
+      ⟨fun _ => e, by simpa only [Nat.cast_one, one_smul, witAdditiveBFVParams, pk] using
+          isKSK_kskEncrypt 8 _ _ crsA fun _ => e, fun _ => he⟩⟩
   have hpair (m : AdditiveBFVMsg 5 witAdditiveBFVParams) (hm : m.errBd = 9) :
       ValidAdditiveBFVPair 5 witAdditiveBFVParams s (some m)
         (some (9, PublicKey.encryptDet 1 pkCol (castPoly e) (castPoly e) (castPoly e)
           (castPoly ((BFV.delta (2 ^ 40) 5 : ℤ) • BFV.plainLift m.msg)))) := by
     have hc := collectivePK_encrypt_phase_and_noise_le 1 a s e_pk e e e
-      (castPoly ((BFV.delta (2 ^ 40) 5 : ℤ) • BFV.plainLift m.msg)) _ (fun _ => rfl)
-      hs_bd (fun i l => (by fin_cases i <;> fin_cases l <;> decide : |(e_pk i).coeffs l| ≤ (1 : ℤ)))
+      (castPoly ((BFV.delta (2 ^ 40) 5 : ℤ) • BFV.plainLift m.msg)) _ (fun _ => rfl) hs_bd
+      (fun i l => (by fin_cases i <;> fin_cases l <;> decide : |(e_pk i).coeffs l| ≤ (1 : ℤ)))
       he he he
-    refine ⟨hm.symm, _,
-      by
+    exact ⟨hm.symm, _, by
         rw [BFV.PhaseRel, map_add, add_comm]
         simpa only [Nat.cast_one, one_smul] using hc.1,
       fun l => by simpa only [hm, PublicKey.pkNoiseBound] using hc.2 l⟩
@@ -554,10 +554,11 @@ private example :
     hpair witAdditiveBFVMsg2 rfl
   clear_value s e_pk e a crsA pkCol pk c₁ c₂
   have hmul := witAdditiveBFV_mul_step
+  have hadm : additiveBFVAdmissible 5 witAdditiveBFVParams 3308 = true :=
+    (Option.filter_eq_some_iff.mp hmul).2
   have hms : additiveBFVEvalPlain 5 witAdditiveBFVParams .mul
       [some witAdditiveBFVMsg1, some witAdditiveBFVMsg2] =
-      some ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg,
-        (Option.filter_eq_some_iff.mp hmul).2⟩ := by
+      some ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg, hadm⟩ := by
     dsimp only [additiveBFVEvalPlain, additiveEvalPlain]
     split
     · next b hs =>
@@ -577,12 +578,10 @@ private example :
     ⟨_, hp1.2.choose_spec.1, hp1.2.choose_spec.2⟩ ⟨_, hp2.2.choose_spec.1, hp2.2.choose_spec.2⟩
   rw [show BFV.mulNoise 2 5 (2 ^ 40) 8 5 1 (2 * 1) 9 9 = 3308 from
     Option.some.inj (Option.filter_eq_some_iff.mp hmul).1] at hv
-  exact ⟨⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg,
-      (Option.filter_eq_some_iff.mp hmul).2⟩,
+  exact ⟨⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg, hadm⟩,
     3308, RLWE.materializeCiphertext (BFV.mul 5 8 5 pk.rlk c₁ c₂), hms, hct,
     (bfvAdditiveScheme_dec_exact_and_closeTo_ideal 5 witAdditiveBFVParams {0} law law law law law
-      pk s ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg,
-        (Option.filter_eq_some_iff.mp hmul).2⟩
+      pk s ⟨3308, witAdditiveBFVMsg1.msg * witAdditiveBFVMsg2.msg, hadm⟩
       3308 (RLWE.materializeCiphertext (BFV.mul 5 8 5 pk.rlk c₁ c₂)) v
       (by simpa only [RLWE.materializeCiphertext_eq] using hph) hv).1⟩
 

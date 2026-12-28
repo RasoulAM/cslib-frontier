@@ -7,7 +7,6 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.BFV
 public import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.INDCPAD
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Collective
 public import CslibFrontier.Probability.IID.Fintype
@@ -418,19 +417,19 @@ instance {adm : ℕ → Bool} {M : Type} [DecidableEq M] :
   | _, _ => none
 
 /-- Raw BFV error-budget transition before admissibility gating (`q % t` wrap noise on `add`, `sub`,
-and `neg`, and `BFV.mulNoise` under combined secret bound `n * P.secretBd` on `mul`). -/
-@[expose] def additiveBFVRawStep (t : ℕ) {d q n : ℕ} (P : AdditiveRLWEParams d q n)
+and `neg`, and `mulBound` on `mul`, parameterized so this hub stays free of `RLWE.BFV`). -/
+@[expose] def additiveBFVRawStep (q t : ℕ) (mulBound : ℕ → ℕ → ℕ)
     (op : AdditiveRLWEOp) (inputs : List ℕ) : Option ℕ :=
   match op, inputs with
   | .add, [b₁, b₂] => some (b₁ + b₂ + q % t)
   | .sub, [b₁, b₂] => some (b₁ + b₂ + q % t)
   | .neg, [b₁] => some (b₁ + q % t)
-  | .mul, [b₁, b₂] => some (BFV.mulNoise d t q P.b P.ksLen P.kskBd (n * P.secretBd) b₁ b₂)
+  | .mul, [b₁, b₂] => some (mulBound b₁ b₂)
   | _, _ => none
 
 /-- Plaintext semantics of `AdditiveRLWEOp` on `Option`-wrapped admissible messages gated by
 `rawStep.filter adm`. -/
-@[expose] def additiveEvalPlain {M : Type} [Ring M] (adm : ℕ → Bool)
+@[expose] def additiveEvalPlain {M : Type} [Neg M] [Add M] [Sub M] [Mul M] (adm : ℕ → Bool)
     (rawStep : AdditiveRLWEOp → List ℕ → Option ℕ)
     (op : AdditiveRLWEOp) (inputs : List (Option (AdditiveAdmissibleMsg adm M))) :
     Option (AdditiveAdmissibleMsg adm M) :=
@@ -487,7 +486,7 @@ budget-tagged ciphertext under `Inv`. -/
 
 /-- Generic `AdditiveRLWEOp` invariant preservation for `additiveEvalPlain`, `additiveEvalCt`, and
 `ValidAdditivePair` (shared once across additive and collective-refresh BGV/BFV schemes). -/
-theorem validAdditivePairWith_eval {d q : ℕ} {M : Type} [Ring M]
+theorem validAdditivePairWith_eval {d q : ℕ} {M : Type} [Neg M] [Add M] [Sub M] [Mul M]
     (adm : ℕ → Bool) (rawStep : AdditiveRLWEOp → List ℕ → Option ℕ)
     (mulC : Ciphertext d q → Ciphertext d q → Ciphertext d q)
     (Inv : M → ℕ → Ciphertext d q → Prop)
