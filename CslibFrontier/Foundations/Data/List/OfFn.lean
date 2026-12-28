@@ -12,6 +12,7 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Defs
 public import Mathlib.Data.List.OfFn
 public import Mathlib.Data.Finset.Card
 public import Mathlib.Data.Fintype.Fin
+public import Mathlib.Logic.Equiv.Fin.Basic
 public import Mathlib.Order.Interval.Finset.Fin
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Data.List.FinRange
@@ -37,6 +38,9 @@ other keys may repeat. The key order need only be a partial order.
   smaller entries.
 * `List.Perm.key_ofFn_eq_of_rank`: a unique key occurs at its rank after sorting.
 * `List.Perm.apply_ofFn_eq_of_rank`: identify an entire entry at its sorted position.
+* `Cslib.ForMathlib.List.drop_ofFn_finSumFinEquiv`,
+  `Cslib.ForMathlib.List.take_drop_ofFn_finSumFinEquiv`: dropping prefixes and extracting
+  contiguous blocks from `List.ofFn` via `finSumFinEquiv` and `finProdFinEquiv`.
 
 ## References
 
@@ -153,3 +157,34 @@ theorem List.Perm.apply_ofFn_eq_of_rank {α β : Type*} [PartialOrder β] [Decid
   obtain ⟨i, hi⟩ := List.mem_ofFn.mp ((perm.mem_iff (a := g j)).mpr (by simp))
   exact unique i ((congrArg key hi).trans hj) ▸ hi.symm
 
+namespace Cslib.ForMathlib.List
+
+/-- Dropping the first `a` elements of `List.ofFn f` on `Fin (a + b)` leaves the `Fin b` suffix
+indexed via `finSumFinEquiv (.inr ·)`. -/
+theorem drop_ofFn_finSumFinEquiv {α : Type*} {a b : ℕ} (f : Fin (a + b) → α) :
+    (List.ofFn f).drop a = List.ofFn fun i : Fin b => f (finSumFinEquiv (.inr i)) := by
+  refine List.ext_getElem (by simp) fun i hi _ => ?_
+  have hib : i < b := by simpa using hi
+  simp [finSumFinEquiv, Fin.natAdd]
+
+/-- Taking the `j`-th contiguous `m`-element block from `List.ofFn f` on `Fin (trials * m + mVer)`
+extracts the slice indexed via `finSumFinEquiv (.inl (finProdFinEquiv (j, ·)))`. -/
+theorem take_drop_ofFn_finSumFinEquiv {α : Type*} {trials m mVer : ℕ}
+    (f : Fin (trials * m + mVer) → α) (j : Fin trials) :
+    ((List.ofFn f).drop (j.val * m)).take m =
+      List.ofFn fun k : Fin m => f (finSumFinEquiv (.inl (finProdFinEquiv (j, k)))) := by
+  have hle : j.val * m + m ≤ trials * m + mVer := by
+    have h1 : (j.val + 1) * m ≤ trials * m := Nat.mul_le_mul_right m j.isLt
+    rw [Nat.add_one_mul] at h1
+    omega
+  refine List.ext_getElem (by
+    rw [List.length_take, List.length_drop, List.length_ofFn, List.length_ofFn,
+      min_eq_left (by omega)]) fun k hk _ => ?_
+  have hkm : k < m := by
+    rw [List.length_take, List.length_drop, List.length_ofFn, min_eq_left (by omega)] at hk
+    exact hk
+  simp only [List.getElem_take, List.getElem_drop, List.getElem_ofFn]
+  congr 1
+  exact Fin.ext (by simp [finSumFinEquiv, finProdFinEquiv, Nat.mul_comm, Nat.add_comm])
+
+end Cslib.ForMathlib.List

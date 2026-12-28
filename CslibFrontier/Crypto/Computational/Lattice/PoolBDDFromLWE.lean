@@ -19,10 +19,9 @@ import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Crypto.Computational.SIS.MR07Samplers
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Probability.Gaussian.SmoothingFiltrationClosure
-import CslibFrontier.Probability.PMF.Event
+import CslibFrontier.Languages.Probabilistic.IIDApprox
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.LinarithCast
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.RealizePPT
 import Mathlib.Analysis.Complex.ExponentialBounds
 import Mathlib.Analysis.Real.Pi.Bounds
@@ -357,23 +356,6 @@ private theorem iid_map_poolRoundBatches (μ : PMF (List ℤ)) (m : ℕ) :
     have h := congrArg (PMF.map (List.cons (List.ofFn u))) (iid_map_poolRoundBatches μ m K)
     simpa only [pmf_norm] using h
 
-private theorem bind_iid_eval_mapM {α β : Type} (dgs : ProbComp α) (f : α → ProbComp β) :
-    ∀ m : ℕ,
-      ((PMF.iid (ProbComp.eval dgs) m).map List.ofFn).bind
-          (fun batch => ProbComp.eval (batch.mapM f)) =
-        ProbComp.eval (OracleComp.replicate m (dgs >>= f))
-  | 0 => by
-    rw [show PMF.iid (ProbComp.eval dgs) 0 = PMF.pure Fin.elim0 from rfl]
-    simp [pmf_norm]
-  | m + 1 => by
-    rw [show PMF.iid (ProbComp.eval dgs) (m + 1) =
-      (ProbComp.eval dgs).bind fun x => (PMF.iid (ProbComp.eval dgs) m).map (Fin.cons x) from rfl]
-    simp only [pmf_norm, List.ofFn_succ, Fin.cons_zero, Fin.cons_succ, List.mapM_cons,
-      OracleComp.replicate_succ]
-    pmf_swap with x y
-    have h := congrArg (PMF.map (List.cons y)) (bind_iid_eval_mapM dgs f m)
-    simpa only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] using h
-
 /-- **Exact marginal equivalence with `bddFromDGSAndLWE`:** for every `dgs : ProbComp (List ℤ)` and
 every input `inp` (including degenerate parameters), drawing `bddPoolSize m inp.basisB inp.distSq`
 independent coordinate vectors from `ProbComp.eval dgs` and running `bddFromPoolAndLWE` produces
@@ -405,69 +387,6 @@ theorem bind_iid_eval_bddFromPoolAndLWE (q m : ℕ) (alphaSq : ℚ) (noiseBits :
     (regevModQOracle m samp W) (fun t => ?_) liftInp
   simp only [O, regevModQFromBatch, regevModQOracle, ProbComp.eval_bind, ← PMF.bind_bind]
   rw [bind_iid_eval_mapM, ← sampleRegevRounded_eq_bind]
-
-/-- Every `PMF α` (possibly with infinite support or irrational weights) can be approximated within
-any positive `CloseTo` tolerance `η` by a closed `ProbComp α` program (via finite-support
-truncation and uniform-grid rounding of atom masses). -/
-private theorem exists_probComp_closeTo {α : Type} (μ : PMF α) {η : ℝ} (hη : 0 < η) :
-    ∃ p : ProbComp α, CloseTo (ProbComp.eval p) μ (ENNReal.ofReal η) := by
-  classical
-  obtain ⟨x₀, -⟩ := μ.support_nonempty
-  obtain ⟨S, hS⟩ := lt_iSup_iff.mp ((ENNReal.ofReal_lt_one.mpr
-    (by linarith : 1 - η / 2 < 1)).trans_eq (μ.tsum_coe.symm.trans tsum_eq_iSup_sum))
-  let M : ℕ := Nat.ceil (2 * (S.card : ℝ) / η) + 1
-  have hMR : (0 : ℝ) < (M : ℝ) := Nat.cast_pos.mpr (Nat.succ_pos _)
-  have : NeZero M := ⟨Nat.succ_ne_zero _⟩
-  let w : α → ℕ := fun x => Nat.floor ((M : ℝ) * (μ x).toReal)
-  let T := Σ x : S, Fin (w x.val)
-  have hcard : Fintype.card T ≤ M := (Nat.cast_le (α := ℝ)).mp <| by
-    simp only [T, Fintype.card_sigma, Fintype.card_fin, Finset.univ_eq_attach,
-      Finset.sum_attach S w, Nat.cast_sum]
-    refine (Finset.sum_le_sum fun x _ => Nat.floor_le (by positivity)).trans ?_
-    rw [← Finset.mul_sum, ← ENNReal.toReal_sum fun x _ => μ.apply_ne_top x]
-    nlinarith [ENNReal.toReal_le_of_le_ofReal zero_le_one
-      (show ∑ x ∈ S, μ x ≤ ENNReal.ofReal 1 by simpa using (sum_le_tsum S).trans_eq μ.tsum_coe)]
-  let e := Fintype.equivFin T
-  let f : Fin M → α := fun i => if h : i.val < Fintype.card T then (e.symm ⟨i, h⟩).1 else x₀
-  refine ⟨f <$> ProbComp.uniform (Fin M), CloseTo.symm (closeTo_iff_tsum_tsub_le.mpr ?_)⟩
-  have hpt (x : α) : μ x - ProbComp.eval (f <$> ProbComp.uniform (Fin M)) x ≤
-      (S : Set α).indicator (fun _ => ENNReal.ofReal (1 / (M : ℝ))) x +
-        (S : Set α)ᶜ.indicator μ x := by
-    by_cases hx : x ∈ (S : Set α)
-    · rw [Set.indicator_of_mem hx, Set.indicator_of_notMem (not_not.mpr hx), add_zero]
-      have hcnt : w x ≤ (Finset.univ.filter fun i : Fin M => x = f i).card :=
-        (Finset.card_fin _).symm.le.trans <| Finset.card_le_card_of_injOn
-          (fun j => Fin.castLE hcard (e ⟨⟨x, hx⟩, j⟩))
-          (fun j _ => by simp [f, (e ⟨⟨x, hx⟩, j⟩).isLt])
-          fun _ _ _ _ h => eq_of_heq (Sigma.mk.inj (e.injective (Fin.castLE_injective _ h))).2
-      have hge : ENNReal.ofReal ((w x : ℝ) / M) ≤
-          ProbComp.eval (f <$> ProbComp.uniform (Fin M)) x := by
-        simp only [ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_apply, tsum_fintype,
-          ENNReal.ofReal_div_of_pos hMR, ENNReal.ofReal_natCast, PMF.uniformOfFintype_apply,
-          Fintype.card_fin, ← Finset.sum_filter, Finset.sum_const, nsmul_eq_mul, ← div_eq_mul_inv]
-        exact ENNReal.div_le_div_right (Nat.cast_le.mpr hcnt) _
-      have hfl : (μ x).toReal ≤ (w x : ℝ) / M + 1 / M := by
-        rw [← add_div, le_div_iff₀ hMR, mul_comm]
-        linarith [Nat.lt_floor_add_one ((M : ℝ) * (μ x).toReal)]
-      exact tsub_le_iff_left.mpr ((ENNReal.ofReal_toReal (μ.apply_ne_top x)).symm.le.trans
-        ((ENNReal.ofReal_le_ofReal hfl).trans
-          ((ENNReal.ofReal_add (by positivity) (by positivity)).le.trans (add_le_add hge le_rfl))))
-    · simp [hx]
-  refine (tsum_le_tsum hpt).trans ?_
-  rw [tsum_add, tsum_eq_sum (s := S) (fun x hx => Set.indicator_of_notMem hx _),
-    Finset.sum_congr rfl (fun x hx => Set.indicator_of_mem (Finset.mem_coe.mpr hx) _),
-    Finset.sum_const, nsmul_eq_mul, ← ENNReal.ofReal_natCast,
-    ← ENNReal.ofReal_mul (Nat.cast_nonneg _), ← PMF.toOuterMeasure_apply]
-  have hgrid : (S.card : ℝ) * (1 / M) ≤ η / 2 := by
-    rw [mul_one_div, div_le_iff₀ hMR]
-    have h2 : (Nat.ceil (2 * (S.card : ℝ) / η) : ℝ) ≤ M := Nat.cast_le.mpr (Nat.le_succ _)
-    nlinarith [(div_le_iff₀ hη).mp (Nat.le_ceil (2 * (S.card : ℝ) / η))]
-  have htail : μ.toOuterMeasure (S : Set α)ᶜ ≤ ENNReal.ofReal (η / 2) :=
-    (PMF.toOuterMeasure_compl_le_one_sub μ _
-      (by simpa only [PMF.toOuterMeasure_apply_finset] using hS.le)).trans
-      (tsub_le_iff_left.mpr (by simpa using ENNReal.ofReal_add_le (p := 1 - η / 2) (q := η / 2)))
-  exact (add_le_add (ENNReal.ofReal_le_ofReal hgrid) htail).trans_eq
-    (by rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_halves])
 
 /-- **`PMF`-general pool-level `CloseTo` dual-lattice `BDD` recovery bound:** for any (not
 necessarily `ProbComp`-realizable or independent) pool distribution `μ_pool : PMF (List (List ℤ))`
@@ -505,33 +424,22 @@ theorem bddFromPoolAndLWE_succProb_ge_of_closeTo {n q m noiseBits secParam : ℕ
           ⟨secParam, RowTable.ofMatrix B, List.ofFn t₀, dSq⟩)).toOuterMeasure
         {List.ofFn c₀}).toReal := by
   intro K
-  let π : PMF (List ℤ) := (discreteGaussian (intLattice B) r hr 0).map
-    fun v => List.ofFn fun j => (intLatticeBasis B hB).repr v j
-  let N : ℕ := bddPoolSize m (RowTable.ofMatrix B) dSq
   let inp : BDDInput := ⟨secParam, RowTable.ofMatrix B, List.ofFn t₀, dSq⟩
-  refine le_of_forall_pos_le_add fun τ hτ => ?_
-  let η : ℝ := τ / (2 * (N : ℝ) + 1)
-  have hη_pos : 0 < η := div_pos hτ (by positivity)
-  obtain ⟨dgs, hdgs⟩ := exists_probComp_closeTo π hη_pos
-  have hiid : CloseTo ((PMF.iid π N).map List.ofFn)
-      ((PMF.iid (ProbComp.eval dgs) N).map List.ofFn) (ENNReal.ofReal ((N : ℝ) * η)) := by
-    rw [ENNReal.ofReal_mul (Nat.cast_nonneg N), ENNReal.ofReal_natCast]
-    exact (hdgs.symm.iid N).map List.ofFn
-  have hclose : CloseTo
-      (μ_pool.bind fun pool =>
-        ProbComp.eval (bddFromPoolAndLWE q m alphaSq noiseBits W pool inp))
-      (ProbComp.eval (bddFromDGSAndLWE q m alphaSq noiseBits dgs W inp))
-      (ENNReal.ofReal (δ_pool + (N : ℝ) * η)) := by
-    rw [← bind_iid_eval_bddFromPoolAndLWE, ENNReal.ofReal_add hδ_pool (by positivity)]
-    exact (hpool.trans hiid).bind_left _
-  have hdiff := hclose.abs_toReal_sub_le (by positivity) {List.ofFn c₀}
+  refine bind_pool_prob_ge_of_closeTo_iid (bddPoolSize m (RowTable.ofMatrix B) dSq)
+    ((discreteGaussian (intLattice B) r hr 0).map
+      fun v => List.ofFn fun j => (intLatticeBasis B hB).repr v j)
+    μ_pool hδ_pool hpool
+    (fun pool => bddFromPoolAndLWE q m alphaSq noiseBits W pool inp)
+    (fun dgs => bddFromDGSAndLWE q m alphaSq noiseBits dgs W inp) {List.ofFn c₀}
+    (fun dgs => bind_iid_eval_bddFromPoolAndLWE q m alphaSq noiseBits dgs W inp)
+    fun dgs η hη_pos hdgs => ?_
   have hbase := bddFromDGSAndLWE_succProb_ge (noiseBits := noiseBits) (secParam := secParam)
     hq B hB t₀ c₀ dSq alphaSq halphaSq hr hε hη_pos.le hη hdist hsq dgs hdgs W hW
-  have hN_eq : (N : ℝ) = (K : ℝ) * (m : ℝ) := by simp [N, K, bddPoolSize]
-  have hmul : η * (2 * (N : ℝ) + 1) = τ := div_mul_cancel₀ τ (by positivity)
-  have hKm : (K : ℝ) * ((m : ℝ) * η) = (N : ℝ) * η := by rw [hN_eq, mul_assoc]
   dsimp only at hbase
-  linarith [(abs_le.mp hdiff).1]
+  have hN : (bddPoolSize m (RowTable.ofMatrix B) dSq : ℝ) = (K : ℝ) * (m : ℝ) := by
+    simp [K, bddPoolSize]
+  rw [hN]
+  linarith
 
 /-- **`PMF`-general i.i.d. dual-lattice `BDD` recovery bound:** for any single-sample distribution
 `μ : PMF (List ℤ)` (no `ProbComp` restriction) within half-`L¹` distance `δ_dgs` of
@@ -584,6 +492,23 @@ end PoolSemantics
 
 /-! ### 2. Scaled-Dual Primal `BDD` Adapter and Deterministic Seeded Extraction -/
 
+/-- Generic primal `BDD` adapter on `intLattice (scaledDualBasis B)` wrapping any dual-lattice
+`BDD` oracle `dualBDD : BDDInput → ProbComp (List ℤ)` (guarded at `detIntTable inp.basisB = 0`).
+Divides the first `inp.basisB.numRows` target coordinates by `det` and `inp.distSq` by `det ^ 2`,
+calls `dualBDD`, and maps returned dual coordinates via `scaledDualIntTable inp.basisB`. -/
+noncomputable def scaledDualBDDOfDual (dualBDD : BDDInput → ProbComp (List ℤ))
+    (inp : BDDInput) : ProbComp (List ℤ) :=
+  let det := detIntTable inp.basisB
+  if det = 0 then
+    pure (List.replicate inp.basisB.numRows 0)
+  else
+    let dualInp : BDDInput :=
+      { secParam := inp.secParam
+        basisB := inp.basisB
+        target := (List.range inp.basisB.numRows).map fun i => inp.target.getD i 0 / (det : ℚ)
+        distSq := inp.distSq / (det : ℚ) ^ 2 }
+    intTableMulVec (scaledDualIntTable inp.basisB) <$> dualBDD dualInp
+
 /-- Primal `BDD` adapter on `intLattice (scaledDualBasis B)` (`scaledDualBasis B = B.adjugateᵀ`)
 backed by `bddFromPoolAndLWE`. Here `inp.basisB` holds the **primal** integer basis `B`, while
 `inp.target` and `inp.distSq` are the target and squared distance bound in the scaled-dual lattice
@@ -595,17 +520,7 @@ coordinates by `scaledDualIntTable inp.basisB` via `intTableMulVec`. -/
 noncomputable def scaledDualBDDFromPool (q m : ℕ) (alphaSq : ℚ) (noiseBits : ℕ)
     (W : List (List ℕ × ℕ) → ProbComp (List ℤ)) (pool : List (List ℤ))
     (inp : BDDInput) : ProbComp (List ℤ) :=
-  let det := detIntTable inp.basisB
-  if det = 0 then
-    pure (List.replicate inp.basisB.numRows 0)
-  else
-    let dualInp : BDDInput :=
-      { secParam := inp.secParam
-        basisB := inp.basisB
-        target := (List.range inp.basisB.numRows).map fun i => inp.target.getD i 0 / (det : ℚ)
-        distSq := inp.distSq / (det : ℚ) ^ 2 }
-    intTableMulVec (scaledDualIntTable inp.basisB) <$>
-      bddFromPoolAndLWE q m alphaSq noiseBits W pool dualInp
+  scaledDualBDDOfDual (bddFromPoolAndLWE q m alphaSq noiseBits W pool) inp
 
 /-- Singular-basis guard for `scaledDualBDDFromPool`: when `detIntTable inp.basisB = 0`, it returns
 the all-zero vector of length `inp.basisB.numRows`. -/
@@ -614,7 +529,7 @@ theorem scaledDualBDDFromPool_of_det_eq_zero (q m : ℕ) (alphaSq : ℚ) (noiseB
     (inp : BDDInput) (hdet : detIntTable inp.basisB = 0) :
     scaledDualBDDFromPool q m alphaSq noiseBits W pool inp =
       pure (List.replicate inp.basisB.numRows 0) := by
-  simp [scaledDualBDDFromPool, hdet]
+  simp [scaledDualBDDFromPool, scaledDualBDDOfDual, hdet]
 
 section ScaledDualPPT
 
@@ -631,6 +546,66 @@ private theorem computableInPolyTime_unscaleBDDInput :
       BDDInput.enc BDDInput.enc := by
   have _ := rat_intCast
   realize_ppt
+
+/-- Unconditional strict-PPT certificate for the generic scaled-dual adapter
+`scaledDualBDDOfDual`. -/
+@[program_certificate]
+theorem isPPTOn_scaledDualBDDOfDual {α : Type} {encCtx : α ↪ List Bool}
+    {dualBDD : α → BDDInput → ProbComp (List ℤ)} {inp : α → BDDInput}
+    (hinp : ComputableInPolyTime inp encCtx BDDInput.enc)
+    (hdual : IsPPTOn (encProd encCtx BDDInput.enc) (encList encIntBin)
+      (fun p => dualBDD p.1 p.2)) :
+    IsPPTOn encCtx (encList encIntBin)
+      (fun a => scaledDualBDDOfDual (dualBDD a) (inp a)) := by
+  have hbasis := BDDInput.enc_basisB_polyTime hinp
+  have hcond : ComputableInPolyTime (fun a => decide (detIntTable (inp a).basisB = 0))
+      encCtx encBool := by
+    have hdet := computableInPolyTime_detIntTable.comp hbasis
+    realize_ppt
+  have hzero : IsPPTOn encCtx (encList encIntBin)
+      (fun a => pure (List.replicate (inp a).basisB.numRows (0 : ℤ))) :=
+    (replicate (IntTable.enc_numRows_polyTime hbasis) (const (0 : ℤ))).isPPTOn
+  have hrun : IsPPTOn encCtx (encList encIntBin)
+      (fun a => dualBDD a (let det := detIntTable (inp a).basisB
+        { secParam := (inp a).secParam, basisB := (inp a).basisB
+          target := (List.range (inp a).basisB.numRows).map fun i =>
+            (inp a).target.getD i 0 / (det : ℚ)
+          distSq := (inp a).distSq / (det : ℚ) ^ 2 })) :=
+    hdual.preprocess
+      ((id' (encIn := encCtx)).prod (computableInPolyTime_unscaleBDDInput.comp hinp))
+  have hpost : ComputableInPolyTime
+      (fun p : α × List ℤ => intTableMulVec (scaledDualIntTable (inp p.1).basisB) p.2)
+      (encProd encCtx (encList encIntBin)) (encList encIntBin) :=
+    computableInPolyTime_intTableMulVec.comp
+      ((computableInPolyTime_scaledDualIntTable.comp
+        (hbasis.comp (fst encCtx (encList encIntBin)))).prod
+        (snd encCtx (encList encIntBin)))
+  exact IsPPTOn.ite hcond hzero (hrun.map_with hpost)
+
+/-- Generic deterministic saved-coin extractor for any strict-PPT `List ℚ → ProbComp (List ℤ)`
+solver, reordering inputs to `((ctx, coins), target)`. -/
+theorem exists_seeded_targetSolver {α : Type} {encCtx : α ↪ List Bool}
+    {solver : α → List ℚ → ProbComp (List ℤ)}
+    (hsolver : IsPPTOn (encProd encCtx (encList encRat)) (encList encIntBin)
+      (fun p => solver p.1 p.2)) :
+    ∃ (c d : ℕ) (solve : (α × List Bool) × List ℚ → List ℤ),
+      ComputableInPolyTime solve
+        (encProd (encProd encCtx encBits) (encList encRat)) (encList encIntBin) ∧
+      (∀ a target coins,
+        solve ((a, coins), target) ∈ (ProbComp.eval (solver a target)).support) ∧
+      ∀ a target L,
+        c * ((encProd encCtx (encList encRat) (a, target)).length + 1) ^ d ≤ L →
+        (BitString.uniformList L).map (fun coins => solve ((a, coins), target)) =
+          ProbComp.eval (solver a target) := by
+  let encQ := encProd encCtx (encList encRat)
+  obtain ⟨c, d, evaluate, heval, hsupp, hlaw⟩ := hsolver.exists_total_seeded_evaluator
+  have hswap : ComputableInPolyTime
+      (fun p : (α × List Bool) × List ℚ => ((p.1.1, p.2), p.1.2))
+      (encProd (encProd encCtx encBits) (encList encRat)) (encProd encQ encBits) := by
+    realize_ppt
+  exact ⟨c, d, fun p => evaluate (p.1.1, p.2) p.1.2, heval.comp hswap,
+    fun a target coins => hsupp (a, target) coins,
+    fun a target L hL => (hlaw (a, target) L hL).symm⟩
 
 /-- Unconditional strict-PPT certificate for `scaledDualBDDFromPool`: given binary polytime `q` and
 `alphaSq`, unary polytime `m` and `noiseBits`, polytime `pool` and `inp : BDDInput`, and a
@@ -650,25 +625,12 @@ theorem isPPTOn_scaledDualBDDFromPool {α : Type} {encCtx : α ↪ List Bool}
     (hW : IsPPTOn (encProd encCtx encLWESamples) (encList encIntBin) (fun p => W p.1 p.2)) :
     IsPPTOn encCtx (encList encIntBin)
       (fun a =>
-        scaledDualBDDFromPool (q a) (m a) (alphaSq a) (noiseBits a) (W a) (pool a) (inp a)) := by
-  have hbasis := BDDInput.enc_basisB_polyTime hinp
-  have hcond : ComputableInPolyTime (fun a => decide (detIntTable (inp a).basisB = 0))
-      encCtx encBool := by
-    have hdet := computableInPolyTime_detIntTable.comp hbasis
-    realize_ppt
-  have hzero : IsPPTOn encCtx (encList encIntBin)
-      (fun a => pure (List.replicate (inp a).basisB.numRows (0 : ℤ))) :=
-    (replicate (IntTable.enc_numRows_polyTime hbasis) (const (0 : ℤ))).isPPTOn
-  have hdual := isPPTOn_bddFromPoolAndLWE hq hm halphaSq hnoiseBits hpool
-    (computableInPolyTime_unscaleBDDInput.comp hinp) hW
-  have hpost : ComputableInPolyTime
-      (fun p : α × List ℤ => intTableMulVec (scaledDualIntTable (inp p.1).basisB) p.2)
-      (encProd encCtx (encList encIntBin)) (encList encIntBin) :=
-    computableInPolyTime_intTableMulVec.comp
-      ((computableInPolyTime_scaledDualIntTable.comp
-        (hbasis.comp (fst encCtx (encList encIntBin)))).prod
-        (snd encCtx (encList encIntBin)))
-  exact IsPPTOn.ite hcond hzero (hdual.map_with hpost)
+        scaledDualBDDFromPool (q a) (m a) (alphaSq a) (noiseBits a) (W a) (pool a) (inp a)) :=
+  isPPTOn_scaledDualBDDOfDual hinp <|
+    isPPTOn_bddFromPoolAndLWE (by realize_ppt) (by realize_ppt) (by realize_ppt)
+      (by realize_ppt) (by realize_ppt) (by realize_ppt)
+      (hW.preprocess (prepare := fun p : (α × BDDInput) × List (List ℕ × ℕ) => (p.1.1, p.2))
+        (by realize_ppt))
 
 /-- Deterministic polynomial-time saved-coin extraction for `scaledDualBDDFromPool`, reusing
 `Cslib.Probability.IsPPTOn.exists_total_seeded_evaluator` and reordering inputs to
@@ -711,21 +673,84 @@ theorem exists_seeded_scaledDualBDDFromPool {α : Type} {encCtx : α ↪ List Bo
       (fun p => W p.1.1 p.2) :=
     hW.preprocess (prepare := fun p : (α × List ℚ) × List (List ℕ × ℕ) => (p.1.1, p.2))
       (by realize_ppt)
-  have hppt := isPPTOn_scaledDualBDDFromPool (encCtx := encQ) (W := fun p => W p.1)
-    (q := fun p => q p.1) (m := fun p => m p.1) (alphaSq := fun p => alphaSq p.1)
-    (noiseBits := fun p => noiseBits p.1) (pool := fun p => pool p.1)
-    (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
-    hinp hW'
-  obtain ⟨c, d, evaluate, heval, hsupp, hlaw⟩ := hppt.exists_total_seeded_evaluator
-  have hswap : ComputableInPolyTime
-      (fun p : (α × List Bool) × List ℚ => ((p.1.1, p.2), p.1.2))
-      (encProd (encProd encCtx encBits) (encList encRat)) (encProd encQ encBits) := by
-    realize_ppt
-  exact ⟨c, d, fun p => evaluate (p.1.1, p.2) p.1.2, heval.comp hswap,
-    fun a target coins => hsupp (a, target) coins,
-    fun a target L hL => (hlaw (a, target) L hL).symm⟩
+  exact exists_seeded_targetSolver <|
+    isPPTOn_scaledDualBDDFromPool (encCtx := encQ) (W := fun p => W p.1)
+      (q := fun p => q p.1) (m := fun p => m p.1) (alphaSq := fun p => alphaSq p.1)
+      (noiseBits := fun p => noiseBits p.1) (pool := fun p => pool p.1)
+      (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt) (by realize_ppt)
+      hinp hW'
 
 end ScaledDualPPT
+
+/-- Generic transport of a pool-fed dual-lattice coordinate recovery bound to a primal
+`BDD.IsSolution` bound on `intLattice (scaledDualBasis B)` via `scaledDualBDDOfDual`. -/
+theorem scaledDualBDDOfDual_isSolution_prob_ge {n secParam : ℕ}
+    (B : Matrix (Fin n) (Fin n) ℤ) (hB : B.det ≠ 0)
+    (tScaled : List ℚ) (d₀Sq : ℚ) {d₀ p_succ : ℝ}
+    (hvalid : BDD.IsValidInstance (intLattice (scaledDualBasis B)) d₀
+      (WithLp.toLp 2 fun i : Fin n => (tScaled.getD i.val 0 : ℝ)))
+    (hd₀Sq : d₀ ^ 2 ≤ (d₀Sq : ℝ))
+    (μ_pool : PMF (List (List ℤ)))
+    (dualBDD : List (List ℤ) → BDDInput → ProbComp (List ℤ))
+    (hdual : ∀ (t₀ : Fin n → ℚ) (c₀ : Fin n → ℤ),
+      ‖WithLp.toLp 2 (fun i => (t₀ i : ℝ)) - dualLatticeVec B c₀‖ ≤ d₀ / |(B.det : ℝ)| →
+      ‖WithLp.toLp 2 (fun i => (t₀ i : ℝ)) - dualLatticeVec B c₀‖ ^ 2 ≤
+        ((d₀Sq / (B.det : ℚ) ^ 2 : ℚ) : ℝ) →
+      p_succ ≤ ((μ_pool.bind fun pool =>
+        ProbComp.eval (dualBDD pool
+          ⟨secParam, RowTable.ofMatrix B, List.ofFn t₀, d₀Sq / (B.det : ℚ) ^ 2⟩)).toOuterMeasure
+        {List.ofFn c₀}).toReal) :
+    p_succ ≤
+      ((μ_pool.bind fun pool =>
+        ProbComp.eval (scaledDualBDDOfDual (dualBDD pool)
+          ⟨secParam, RowTable.ofMatrix B, tScaled, d₀Sq⟩)).toOuterMeasure
+        {v | BDD.IsSolution (intLattice (scaledDualBasis B)) d₀
+          (WithLp.toLp 2 fun i : Fin n => (tScaled.getD i.val 0 : ℝ))
+          (toVecℤ fun i : Fin n => v.getD i.val 0)}).toReal := by
+  have hdetR : (B.det : ℝ) ≠ 0 := Int.cast_ne_zero.mpr hB
+  have hdetAbs : 0 < |(B.det : ℝ)| := abs_pos.mpr hdetR
+  let t₀ : Fin n → ℚ := fun i => tScaled.getD i.val 0 / (B.det : ℚ)
+  let t₀Vec : EuclideanSpace ℝ (Fin n) := WithLp.toLp 2 fun i => (t₀ i : ℝ)
+  let tVec : EuclideanSpace ℝ (Fin n) := WithLp.toLp 2 fun i => (tScaled.getD i.val 0 : ℝ)
+  let dDual : ℝ := d₀ / |(B.det : ℝ)|
+  have ht_smul : (B.det : ℝ) • t₀Vec = tVec := by
+    ext i
+    simp only [t₀Vec, tVec, t₀, PiLp.smul_apply, smul_eq_mul, Rat.cast_div, Rat.cast_intCast,
+      mul_div_cancel₀ _ hdetR]
+  have hd_mul : |(B.det : ℝ)| * dDual = d₀ := mul_div_cancel₀ d₀ hdetAbs.ne'
+  obtain ⟨x₀, hx₀_mem, hx₀_dist⟩ :=
+    (bdd_isValidInstance_scaledDual_iff hB dDual t₀Vec).mp (by rwa [hd_mul, ht_smul])
+  obtain ⟨c₀, rfl, -⟩ := existsUnique_dualLatticeVec_of_mem_dual hB hx₀_mem
+  have hsq : ‖t₀Vec - dualLatticeVec B c₀‖ ^ 2 ≤ ((d₀Sq / (B.det : ℚ) ^ 2 : ℚ) : ℝ) := by
+    rw [Rat.cast_div, Rat.cast_pow, Rat.cast_intCast]
+    refine (pow_le_pow_left₀ (norm_nonneg _) hx₀_dist 2).trans ?_
+    rw [show dDual ^ 2 = d₀ ^ 2 / (B.det : ℝ) ^ 2 by rw [div_pow, sq_abs]]
+    exact div_le_div_of_nonneg_right hd₀Sq (sq_nonneg _)
+  have hprob := hdual t₀ c₀ hx₀_dist hsq
+  have hmap :
+      (μ_pool.bind fun pool => ProbComp.eval (scaledDualBDDOfDual (dualBDD pool)
+        ⟨secParam, RowTable.ofMatrix B, tScaled, d₀Sq⟩)) =
+      (μ_pool.bind fun pool => ProbComp.eval (dualBDD pool
+        ⟨secParam, RowTable.ofMatrix B, List.ofFn t₀, d₀Sq / (B.det : ℚ) ^ 2⟩)).map
+        (intTableMulVec (RowTable.ofMatrix (scaledDualBasis B))) := by
+    rw [PMF.map_bind]
+    exact congrArg μ_pool.bind (funext fun _ => by
+      simp only [scaledDualBDDOfDual, detIntTable_ofMatrix, hB, ↓reduceIte,
+        scaledDualIntTable_ofMatrix, RowTable.numRows_ofMatrix, List.map_range_eq_ofFn,
+        ProbComp.eval_map, t₀])
+  rw [hmap, PMF.toOuterMeasure_map_apply]
+  refine hprob.trans (Cslib.Probability.PMF.toOuterMeasure_toReal_mono _ ?_)
+  rintro raw rfl
+  have hcoord : (fun i : Fin n =>
+      (intTableMulVec (RowTable.ofMatrix (scaledDualBasis B)) (List.ofFn c₀)).getD i.val 0) =
+      scaledDualBasis B *ᵥ c₀ := funext fun i => by
+    rw [intTableMulVec_getD _ (scaledDualBasis B) rfl rfl
+      (fun a b => RowTable.entry_ofMatrix_of_lt _ a.isLt b.isLt)]
+    exact congrArg (fun v => (scaledDualBasis B *ᵥ v) i) (funext fun j => by simp)
+  change BDD.IsSolution (intLattice (scaledDualBasis B)) d₀ tVec _
+  rw [hcoord, toVecℤ_scaledDualBasis_mulVec hB c₀, ← hd_mul, ← ht_smul]
+  exact (bdd_isSolution_scaledDual_iff hB dDual t₀Vec (dualLatticeVec B c₀)).mpr
+    ⟨dualLatticeVec_mem_dual hB c₀, hx₀_dist⟩
 
 /-- **`PMF`-general primal `BDD.IsSolution` bound on `intLattice (scaledDualBasis B)`:** for a
 nonsingular integer basis `B`, any rational target list `tScaled : List ℚ` (zero-padded or
@@ -767,56 +792,14 @@ theorem scaledDualBDDFromPool_isSolution_prob_ge {n q m noiseBits secParam : ℕ
           ⟨secParam, RowTable.ofMatrix B, tScaled, d₀Sq⟩)).toOuterMeasure
         {v | BDD.IsSolution (intLattice (scaledDualBasis B)) d₀
           (WithLp.toLp 2 fun i : Fin n => (tScaled.getD i.val 0 : ℝ))
-          (toVecℤ fun i : Fin n => v.getD i.val 0)}).toReal := by
-  have hdetR : (B.det : ℝ) ≠ 0 := Int.cast_ne_zero.mpr hB
-  have hdetAbs : 0 < |(B.det : ℝ)| := abs_pos.mpr hdetR
-  let t₀ : Fin n → ℚ := fun i => tScaled.getD i.val 0 / (B.det : ℚ)
-  let t₀Vec : EuclideanSpace ℝ (Fin n) := WithLp.toLp 2 fun i => (t₀ i : ℝ)
-  let tVec : EuclideanSpace ℝ (Fin n) := WithLp.toLp 2 fun i => (tScaled.getD i.val 0 : ℝ)
-  let dDual : ℝ := d₀ / |(B.det : ℝ)|
-  have ht_smul : (B.det : ℝ) • t₀Vec = tVec := by
-    ext i
-    simp only [t₀Vec, tVec, t₀, PiLp.smul_apply, smul_eq_mul, Rat.cast_div, Rat.cast_intCast,
-      mul_div_cancel₀ _ hdetR]
-  have hd_mul : |(B.det : ℝ)| * dDual = d₀ := mul_div_cancel₀ d₀ hdetAbs.ne'
-  obtain ⟨x₀, hx₀_mem, hx₀_dist⟩ :=
-    (bdd_isValidInstance_scaledDual_iff hB dDual t₀Vec).mp (by rwa [hd_mul, ht_smul])
-  obtain ⟨c₀, rfl, -⟩ := existsUnique_dualLatticeVec_of_mem_dual hB hx₀_mem
-  have hdist : ‖t₀Vec - dualLatticeVec B c₀‖ ≤
-      Real.sqrt (alphaSq : ℝ) * (q : ℝ) / (Real.sqrt 2 * r) :=
-    hx₀_dist.trans ((div_le_iff₀' hdetAbs).mpr (by rwa [← mul_div_assoc, ← mul_assoc]))
-  have hsq : ‖t₀Vec - dualLatticeVec B c₀‖ ^ 2 ≤ ((d₀Sq / (B.det : ℚ) ^ 2 : ℚ) : ℝ) := by
-    rw [Rat.cast_div, Rat.cast_pow, Rat.cast_intCast]
-    refine (pow_le_pow_left₀ (norm_nonneg _) hx₀_dist 2).trans ?_
-    rw [show dDual ^ 2 = d₀ ^ 2 / (B.det : ℝ) ^ 2 by rw [div_pow, sq_abs]]
-    exact div_le_div_of_nonneg_right hd₀Sq (sq_nonneg _)
-  have hprob := bddFromPoolAndLWE_succProb_ge_of_closeTo (noiseBits := noiseBits)
-    (secParam := secParam) hq B hB t₀ c₀ (d₀Sq / (B.det : ℚ) ^ 2) alphaSq halphaSq hr hε hδ_pool
-    hη hdist hsq μ_pool hpool W hW
-  have hmap :
-      (μ_pool.bind fun pool => ProbComp.eval (scaledDualBDDFromPool q m alphaSq noiseBits W pool
-        ⟨secParam, RowTable.ofMatrix B, tScaled, d₀Sq⟩)) =
-      (μ_pool.bind fun pool => ProbComp.eval (bddFromPoolAndLWE q m alphaSq noiseBits W pool
-        ⟨secParam, RowTable.ofMatrix B, List.ofFn t₀, d₀Sq / (B.det : ℚ) ^ 2⟩)).map
-        (intTableMulVec (RowTable.ofMatrix (scaledDualBasis B))) := by
-    rw [PMF.map_bind]
-    exact congrArg μ_pool.bind (funext fun _ => by
-      simp only [scaledDualBDDFromPool, detIntTable_ofMatrix, hB, ↓reduceIte,
-        scaledDualIntTable_ofMatrix, RowTable.numRows_ofMatrix, List.map_range_eq_ofFn,
-        ProbComp.eval_map, t₀])
-  rw [hmap, PMF.toOuterMeasure_map_apply]
-  refine hprob.trans (Cslib.Probability.PMF.toOuterMeasure_toReal_mono _ ?_)
-  rintro raw rfl
-  have hcoord : (fun i : Fin n =>
-      (intTableMulVec (RowTable.ofMatrix (scaledDualBasis B)) (List.ofFn c₀)).getD i.val 0) =
-      scaledDualBasis B *ᵥ c₀ := funext fun i => by
-    rw [intTableMulVec_getD _ (scaledDualBasis B) rfl rfl
-      (fun a b => RowTable.entry_ofMatrix_of_lt _ a.isLt b.isLt)]
-    exact congrArg (fun v => (scaledDualBasis B *ᵥ v) i) (funext fun j => by simp)
-  change BDD.IsSolution (intLattice (scaledDualBasis B)) d₀ tVec _
-  rw [hcoord, toVecℤ_scaledDualBasis_mulVec hB c₀, ← hd_mul, ← ht_smul]
-  exact (bdd_isSolution_scaledDual_iff hB dDual t₀Vec (dualLatticeVec B c₀)).mpr
-    ⟨dualLatticeVec_mem_dual hB c₀, hx₀_dist⟩
+          (toVecℤ fun i : Fin n => v.getD i.val 0)}).toReal :=
+  scaledDualBDDOfDual_isSolution_prob_ge B hB tScaled d₀Sq hvalid hd₀Sq μ_pool
+    (bddFromPoolAndLWE q m alphaSq noiseBits W) fun t₀ c₀ hdist hsq =>
+      bddFromPoolAndLWE_succProb_ge_of_closeTo (noiseBits := noiseBits) (secParam := secParam)
+        hq B hB t₀ c₀ (d₀Sq / (B.det : ℚ) ^ 2) alphaSq halphaSq hr hε hδ_pool hη
+        (hdist.trans ((div_le_iff₀' (abs_pos.mpr (Int.cast_ne_zero.mpr hB))).mpr
+          (by rwa [← mul_div_assoc, ← mul_assoc])))
+        hsq μ_pool hpool W hW
 
 /-! ### 3. Smoothing-Parameter Unique-Decoding Bridge on `intLattice (scaledDualBasis B)` -/
 

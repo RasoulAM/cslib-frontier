@@ -33,8 +33,10 @@ import CslibFrontier.Computability.Probabilistic.Traverse
 import CslibFrontier.Crypto.Computational.Lattice.DualAttack
 import CslibFrontier.Foundations.Analysis.Fourier.Product
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
+import CslibFrontier.Foundations.Analysis.SpecialFunctions.Sqrt
 import CslibFrontier.Foundations.Data.List.OfFn
 import CslibFrontier.Foundations.Data.List.OfFnGetD
+import CslibFrontier.Foundations.Data.Nat.ClogReal
 import CslibFrontier.Foundations.Probability.Gaussian.Standard
 import CslibFrontier.Probability.Concentration
 import CslibFrontier.Probability.IID.Event
@@ -847,30 +849,6 @@ theorem isPPTOn_amplifyTorusLWESolver {α : Type} {encCtx : α ↪ List Bool}
 
 end AmpPPT
 
-private theorem drop_ofFn_finSumFinEquiv {α : Type*} {a b : ℕ} (f : Fin (a + b) → α) :
-    (List.ofFn f).drop a = List.ofFn fun i : Fin b => f (finSumFinEquiv (.inr i)) := by
-  refine List.ext_getElem (by simp) fun i hi _ => ?_
-  have hib : i < b := by simpa using hi
-  simp [finSumFinEquiv, Fin.natAdd]
-
-private theorem take_drop_ofFn_finSumFinEquiv {α : Type*} {trials m mVer : ℕ}
-    (f : Fin (trials * m + mVer) → α) (j : Fin trials) :
-    ((List.ofFn f).drop (j.val * m)).take m =
-      List.ofFn fun k : Fin m => f (finSumFinEquiv (.inl (finProdFinEquiv (j, k)))) := by
-  have hle : j.val * m + m ≤ trials * m + mVer := by
-    have h1 : (j.val + 1) * m ≤ trials * m := Nat.mul_le_mul_right m j.isLt
-    rw [Nat.add_one_mul] at h1
-    omega
-  refine List.ext_getElem (by
-    rw [List.length_take, List.length_drop, List.length_ofFn, List.length_ofFn,
-      min_eq_left (by omega)]) fun k hk _ => ?_
-  have hkm : k < m := by
-    rw [List.length_take, List.length_drop, List.length_ofFn, min_eq_left (by omega)] at hk
-    exact hk
-  simp only [List.getElem_take, List.getElem_drop, List.getElem_ofFn]
-  congr 1
-  exact Fin.ext (by simp [finSumFinEquiv, finProdFinEquiv, Nat.mul_comm, Nat.add_comm])
-
 /-- Distributional decomposition of `amplifyTorusLWESolver`: running on `trials * m + mVer`
 independent samples draws `trials` i.i.d. candidates from `rerandomizeTorusLWESolver` independently
 of `mVer` verification samples, then selects the first passing candidate. -/
@@ -908,10 +886,10 @@ theorem eval_amplifyTorusLWESolver_pi {n q g m width prec trials mVer : ℕ} [Ne
     rw [← bind_pi_sum (fun _ : Fin (trials * m) ⊕ Fin mVer => μ)]
     refine congrArg _ (funext fun Y => ?_)
     simp only [amplifyTorusLWESolver, ProbComp.eval_bind, ProbComp.eval_pure,
-      ProbComp.eval_mapM_range, drop_ofFn_finSumFinEquiv, Equiv.symm_apply_apply,
-      PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def, sel]
+      ProbComp.eval_mapM_range, Cslib.ForMathlib.List.drop_ofFn_finSumFinEquiv,
+      Equiv.symm_apply_apply, PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def, sel]
     refine congrArg (PMF.bind · _) (congrArg PMF.piFin (funext fun j => ?_))
-    rw [take_drop_ofFn_finSumFinEquiv
+    rw [Cslib.ForMathlib.List.take_drop_ofFn_finSumFinEquiv
       (f := fun i => torusGridSampleToList (Y (finSumFinEquiv.symm i))) j]
     simp only [Equiv.symm_apply_apply]
   have hstage2 :
@@ -935,57 +913,58 @@ theorem eval_amplifyTorusLWESolver_pi {n q g m width prec trials mVer : ℕ} [Ne
     (fun _ B => ProbComp.eval (rerandomizeTorusLWESolver n q g width W
       (List.ofFn fun k => torusGridSampleToList (B k))))).trans (piFin_const _ trials)
 
-/-- Union-bound verification failure probability across a fixed candidate tuple containing at least
-one matching candidate. -/
-private theorem verify_candidates_failure_le {n q g prec trials mVer : ℕ} [NeZero q]
+/-- Union-bound verification failure probability across any finite candidate list
+`cands` containing at least one candidate matching the true secret `s` modulo `q`. -/
+theorem verifyTorusLWE_find_failure_le {n q g prec mVer : ℕ} [NeZero q]
     (s : Fin n → ZMod q) {β : ℝ} (hβ : β ^ 2 ≤ 1) (hM : 512 ≤ q * 2 ^ g) (hprec : 10 ≤ prec)
-    (C : Fin trials → List ℤ)
-    (hC : ∃ j : Fin trials, ∀ k : Fin n, ((C j).getD k.val 0 : ZMod q) = s k) :
+    (cands : List (List ℤ))
+    (hC : ∃ cand ∈ cands, ∀ k : Fin n, (cand.getD k.val 0 : ZMod q) = s k) :
     (((PMF.pi fun _ : Fin mVer => torusGridLWESample q g s (torusGridGaussian q g β)).map fun V =>
-      ((List.ofFn C).find? fun cand => verifyTorusLWECheck q g prec cand
+      (cands.find? fun cand => verifyTorusLWECheck q g prec cand
         (List.ofFn fun i => torusGridSampleToList (V i))).getD (List.replicate n 0)).toOuterMeasure
       {raw | ∀ k : Fin n, (raw.getD k.val 0 : ZMod q) = s k}ᶜ).toReal ≤
-      (trials : ℝ) * Real.exp (-(mVer : ℝ) / 20000) := by
+      (cands.length : ℝ) * Real.exp (-(mVer : ℝ) / 20000) := by
   let μ := torusGridLWESample q g s (torusGridGaussian q g β)
   let ev : Set (List ℤ) := {raw | ∀ k : Fin n, (raw.getD k.val 0 : ZMod q) = s k}
   rw [PMF.toOuterMeasure_map_apply]
-  let B (j : Fin trials) : Set (Fin mVer → (Fin n → ZMod q) × ZMod (q * 2 ^ g)) :=
-    {V | verifyTorusLWECheck q g prec (C j) (List.ofFn fun i => torusGridSampleToList (V i)) =
-      decide (C j ∉ ev)}
+  let B (j : Fin cands.length) : Set (Fin mVer → (Fin n → ZMod q) × ZMod (q * 2 ^ g)) :=
+    {V | verifyTorusLWECheck q g prec cands[j.val] (List.ofFn fun i => torusGridSampleToList (V i))
+      = decide (cands[j.val] ∉ ev)}
   refine (toOuterMeasure_toReal_le_card_mul (PMF.pi fun _ : Fin mVer => μ) Finset.univ B
     (c := Real.exp (-(mVer : ℝ) / 20000)) (fun V hV => ?_) (fun j _ => ?_)).trans_eq (by simp)
   · by_contra hno
     push Not at hno
-    have hall (j : Fin trials) :
-        verifyTorusLWECheck q g prec (C j) (List.ofFn fun i => torusGridSampleToList (V i)) =
-          true ↔ C j ∈ ev := by
+    have hall (j : Fin cands.length) :
+        verifyTorusLWECheck q g prec cands[j.val] (List.ofFn fun i => torusGridSampleToList (V i))
+          = true ↔ cands[j.val] ∈ ev := by
       have hj := hno j (Finset.mem_univ j)
       simp only [B, Set.mem_ofPred_eq] at hj
-      by_cases hm : C j ∈ ev <;> simp_all
-    obtain ⟨j₀, hj₀⟩ := hC
+      by_cases hm : cands[j.val] ∈ ev <;> simp_all
+    obtain ⟨c₀, hc₀_mem, hc₀_ev⟩ := hC
+    obtain ⟨j₀, hj₀, rfl⟩ := List.mem_iff_getElem.mp hc₀_mem
     obtain ⟨cand, hcand⟩ := Option.isSome_iff_exists.mp <|
       (List.find?_isSome (p := fun cand => verifyTorusLWECheck q g prec cand
         (List.ofFn fun i => torusGridSampleToList (V i)))).mpr
-        ⟨C j₀, List.mem_ofFn.mpr ⟨j₀, rfl⟩, (hall j₀).mpr hj₀⟩
+        ⟨cands[j₀], List.getElem_mem hj₀, (hall ⟨j₀, hj₀⟩).mpr hc₀_ev⟩
     have hpass := List.find?_some hcand
-    obtain ⟨j₁, rfl⟩ := List.mem_ofFn.mp (List.mem_of_find?_eq_some hcand)
+    obtain ⟨j₁, hj₁, rfl⟩ := List.mem_iff_getElem.mp (List.mem_of_find?_eq_some hcand)
     simp only [Set.mem_preimage, Set.mem_compl_iff, hcand, Option.getD_some] at hV
-    exact hV ((hall j₁).mp hpass)
-  · by_cases hmem : C j ∈ ev
-    · have hcomp := verifyTorusLWE_completeness s hβ (C j) hmem hM hprec (m := mVer)
+    exact hV ((hall ⟨j₁, hj₁⟩).mp hpass)
+  · by_cases hmem : cands[j.val] ∈ ev
+    · have hcomp := verifyTorusLWE_completeness s hβ cands[j.val] hmem hM hprec (m := mVer)
       rw [bind_eval_verifyTorusLWE_true] at hcomp
-      have hbad : B j = {V | verifyTorusLWECheck q g prec (C j)
+      have hbad : B j = {V | verifyTorusLWECheck q g prec cands[j.val]
           (List.ofFn fun i => torusGridSampleToList (V i)) = true}ᶜ := by
         ext V
         simp [B, hmem]
       rw [hbad]
       linarith [toOuterMeasure_toReal_add_compl (PMF.pi fun _ : Fin mVer => μ)
-        {V | verifyTorusLWECheck q g prec (C j)
+        {V | verifyTorusLWECheck q g prec cands[j.val]
           (List.ofFn fun i => torusGridSampleToList (V i)) = true}]
-    · have hsound := verifyTorusLWE_soundness s (torusGridGaussian q g β) (C j)
+    · have hsound := verifyTorusLWE_soundness s (torusGridGaussian q g β) cands[j.val]
         (fun h => hmem fun k => congrFun h k) (by omega : 9 ≤ prec) (m := mVer)
       rw [bind_eval_verifyTorusLWE_true] at hsound
-      have hbad : B j = {V | verifyTorusLWECheck q g prec (C j)
+      have hbad : B j = {V | verifyTorusLWECheck q g prec cands[j.val]
           (List.ofFn fun i => torusGridSampleToList (V i)) = true} := by
         ext V
         simp [B, hmem]
@@ -1037,23 +1016,20 @@ theorem succProb_amplifyTorusLWESolver_ge {n m q g width prec trials mVer : ℕ}
       linarith [toOuterMeasure_toReal_add_compl trialLaw ev]
     exact pow_le_pow_left₀ ENNReal.toReal_nonneg hfail1 trials
   have hfail := toOuterMeasure_bind_failure_toReal_le (PMF.iid trialLaw trials) kernel pre evᶜ
-    (by positivity) (fun C _ hC => verify_candidates_failure_le s hβ hM hprec C hC)
+    (error := (trials : ℝ) * Real.exp (-(mVer : ℝ) / 20000)) (by positivity) fun C _ ⟨j, hj⟩ => by
+      simpa only [List.length_ofFn] using verifyTorusLWE_find_failure_le (mVer := mVer) s hβ hM
+        hprec (List.ofFn C) ⟨C j, List.mem_ofFn.mpr ⟨j, rfl⟩, hj⟩
   rw [eval_amplifyTorusLWESolver_pi]
   linarith [toOuterMeasure_toReal_add_compl ((PMF.iid trialLaw trials).bind kernel) ev]
 
-private theorem ampRerandWidth_loss_le (n q : ℕ) {p : ℕ} (hp : 0 < p) :
-    (n : ℝ) * (q : ℝ) / (2 : ℝ) ^ ampRerandWidth n q p ≤ 1 / (4 * (p : ℝ)) := by
-  have hpR : (0 : ℝ) < (p : ℝ) := Nat.cast_pos.mpr hp
-  have hle : n * q * (4 * p) ≤ 2 ^ ampRerandWidth n q p := by
-    rw [show n * q * (4 * p) = 4 * n * q * p by ring]
-    exact (Nat.le_succ _).trans (Nat.le_pow_clog Nat.one_lt_two _)
-  rw [div_le_div_iff₀ (by positivity) (by positivity), one_mul]
-  cast_linarith [hle]
-
-private theorem amp_exp_tail_le {p : ℕ} (hp : 0 < p) (t : ℕ) {p_trial : ℝ}
-    (hpt : 1 / (2 * (p : ℝ)) ≤ p_trial) (hpt1 : p_trial ≤ 1) :
-    (1 - p_trial) ^ ampTrials p t +
-        (ampTrials p t : ℝ) * Real.exp (-(ampVerSamples p t : ℝ) / 20000) ≤
+/-- Exponential tail bound for search-LWE amplification and width-sweeping: with `ampTrials p t`
+trials of per-trial success probability `p_trial ∈ [1 / (2 * p), 1]` and at least
+`20000 * (t + 1 + ⌈log₂(K + 1)⌉)` fresh verification samples across `K` candidates, total
+failure probability is at most `(1 / 2) ^ t`. -/
+theorem exp_tail_le_half_pow {p t K mVer : ℕ} (hp : 0 < p) {p_trial : ℝ}
+    (hpt : 1 / (2 * (p : ℝ)) ≤ p_trial) (hpt1 : p_trial ≤ 1)
+    (hmVer : 20000 * (t + 1 + Nat.clog 2 (K + 1)) ≤ mVer) :
+    (1 - p_trial) ^ ampTrials p t + (K : ℝ) * Real.exp (-(mVer : ℝ) / 20000) ≤
       (1 / 2 : ℝ) ^ t := by
   have hpR : (0 : ℝ) < (p : ℝ) := Nat.cast_pos.mpr hp
   have hmiss : (1 - p_trial) ^ ampTrials p t ≤ (1 / 2 : ℝ) ^ (t + 1) := by
@@ -1065,25 +1041,19 @@ private theorem amp_exp_tail_le {p : ℕ} (hp : 0 < p) (t : ℕ) {p_trial : ℝ}
         rw [hmul]
         exact mul_le_mul_of_nonneg_left hpt (Nat.cast_nonneg _)
     exact h1.trans (Real.exp_le_half_pow (t + 1) le_rfl)
-  have hver : (ampTrials p t : ℝ) * Real.exp (-(ampVerSamples p t : ℝ) / 20000) ≤
-      (1 / 2 : ℝ) ^ (t + 1) := by
-    set k := Nat.clog 2 (ampTrials p t + 1)
-    have htrials_le : (ampTrials p t : ℝ) ≤ (2 : ℝ) ^ k := by
+  have hver : (K : ℝ) * Real.exp (-(mVer : ℝ) / 20000) ≤ (1 / 2 : ℝ) ^ (t + 1) := by
+    set k := Nat.clog 2 (K + 1)
+    have hK_le : (K : ℝ) ≤ (2 : ℝ) ^ k := by
       exact_mod_cast (Nat.le_succ _).trans (Nat.le_pow_clog Nat.one_lt_two _)
-    have hexp_eq : -(ampVerSamples p t : ℝ) / 20000 = -((t + 1 + k : ℕ) : ℝ) := by
-      simp only [ampVerSamples, k, Nat.cast_mul, Nat.cast_ofNat]
-      ring
-    have hexp_le : Real.exp (-(ampVerSamples p t : ℝ) / 20000) ≤ (1 / 2 : ℝ) ^ (t + 1 + k) := by
-      rw [hexp_eq]
-      exact Real.exp_le_half_pow (t + 1 + k) le_rfl
-    calc (ampTrials p t : ℝ) * Real.exp (-(ampVerSamples p t : ℝ) / 20000)
+    have hexp_le : Real.exp (-(mVer : ℝ) / 20000) ≤ (1 / 2 : ℝ) ^ (t + 1 + k) :=
+      Real.exp_le_half_pow (t + 1 + k) (by cast_linarith [hmVer])
+    calc (K : ℝ) * Real.exp (-(mVer : ℝ) / 20000)
         ≤ (2 : ℝ) ^ k * (1 / 2 : ℝ) ^ (t + 1 + k) :=
-            mul_le_mul htrials_le hexp_le (Real.exp_pos _).le (by positivity)
+            mul_le_mul hK_le hexp_le (Real.exp_pos _).le (by positivity)
       _ = (1 / 2 : ℝ) ^ (t + 1) := by
             rw [pow_add, one_div_pow, one_div_pow]
             field_simp
-  calc (1 - p_trial) ^ ampTrials p t +
-        (ampTrials p t : ℝ) * Real.exp (-(ampVerSamples p t : ℝ) / 20000)
+  calc (1 - p_trial) ^ ampTrials p t + (K : ℝ) * Real.exp (-(mVer : ℝ) / 20000)
       ≤ (1 / 2 : ℝ) ^ (t + 1) + (1 / 2 : ℝ) ^ (t + 1) := add_le_add hmiss hver
     _ = (1 / 2 : ℝ) ^ t := by rw [pow_succ]; ring
 
@@ -1110,7 +1080,9 @@ theorem succProb_amplifyTorusLWESolver_exp_ge {n m q g prec p t : ℕ} [NeZero q
   have hpR : (0 : ℝ) < (p : ℝ) := Nat.cast_pos.mpr hp
   have hbase := succProb_amplifyTorusLWESolver_ge (width := ampRerandWidth n q p) (prec := prec)
     (trials := ampTrials p t) (mVer := ampVerSamples p t) s hβ hM hprec W hW
-  have hloss := ampRerandWidth_loss_le n q hp
+  have hloss : (n : ℝ) * (q : ℝ) / (2 : ℝ) ^ ampRerandWidth n q p ≤ 1 / (4 * (p : ℝ)) := by
+    simpa only [ampRerandWidth, Nat.cast_mul, Nat.cast_ofNat, mul_assoc] using
+      Cslib.ForMathlib.Real.div_two_pow_clog_le 4 (n * q) (by decide) hp
   have hp1 : (p : ℝ)⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by exact_mod_cast hp)
   have hpt :
       1 / (2 * (p : ℝ)) ≤ (p : ℝ)⁻¹ - (n : ℝ) * (q : ℝ) / (2 : ℝ) ^ ampRerandWidth n q p := by
@@ -1120,7 +1092,7 @@ theorem succProb_amplifyTorusLWESolver_exp_ge {n m q g prec p t : ℕ} [NeZero q
       linarith
     linarith
   have hloss0 : 0 ≤ (n : ℝ) * (q : ℝ) / (2 : ℝ) ^ ampRerandWidth n q p := by positivity
-  have htail := amp_exp_tail_le hp t hpt (by linarith)
+  have htail := exp_tail_le_half_pow hp hpt (by linarith) (le_refl (ampVerSamples p t))
   linarith
 
 /-- `ampDiscretizeDepth m p alphaSq` simultaneously ensures `512 ≤ q * 2 ^ g` and bounds the Regev
@@ -1140,14 +1112,8 @@ theorem discretizeLoss_le_of_ampDiscretizeDepth {q m p : ℕ} [NeZero q] (hp : 0
     _ ≤ q * 2 ^ g := Nat.mul_le_mul hq1 (Nat.pow_le_pow_right (by omega) h9)
   refine ⟨hM, ?_⟩
   have hden_pos : (0 : ℝ) < (alphaSq.den : ℝ) := Nat.cast_pos.mpr alphaSq.pos
-  have hnum_ge : (1 : ℝ) ≤ (alphaSq.num : ℝ) := by
-    exact_mod_cast (Rat.num_pos.mpr halphaSq)
-  have hα_ge : 1 / (alphaSq.den : ℝ) ≤ Real.sqrt (alphaSq : ℝ) := by
-    have hsq_ge : (1 / (alphaSq.den : ℝ)) ^ 2 ≤ (alphaSq : ℝ) := by
-      rw [Rat.cast_def, div_pow, one_pow, sq, ← div_div]
-      refine (div_le_self (by positivity) (by exact_mod_cast alphaSq.pos)).trans ?_
-      exact div_le_div_of_nonneg_right hnum_ge hden_pos.le
-    exact (Real.sqrt_sq (by positivity)).symm.trans_le (Real.sqrt_le_sqrt hsq_ge)
+  have hα_ge : 1 / (alphaSq.den : ℝ) ≤ Real.sqrt (alphaSq : ℝ) :=
+    Cslib.ForMathlib.Real.one_div_den_le_sqrt_rat halphaSq
   have h2g_pos : (0 : ℝ) < (2 : ℝ) ^ g := by positivity
   have hqR_ge : (1 : ℝ) ≤ (q : ℝ) := by exact_mod_cast hq1
   have hterm : 3 / (((q * 2 ^ g : ℕ) : ℝ) * Real.sqrt (alphaSq : ℝ)) ≤
@@ -1199,7 +1165,9 @@ theorem succProb_amplifyTorusLWESolver_discretize_exp_ge {n m q g prec p t : ℕ
   have hbase := succProb_amplifyTorusLWESolver_ge (width := ampRerandWidth n q p) (prec := prec)
     (trials := ampTrials p t) (mVer := ampVerSamples p t) s hα1 hM hprec
     (discretizeTorusSolver q g W) hWtorus
-  have hloss := ampRerandWidth_loss_le n q hp
+  have hloss : (n : ℝ) * (q : ℝ) / (2 : ℝ) ^ ampRerandWidth n q p ≤ 1 / (4 * (p : ℝ)) := by
+    simpa only [ampRerandWidth, Nat.cast_mul, Nat.cast_ofNat, mul_assoc] using
+      Cslib.ForMathlib.Real.div_two_pow_clog_le 4 (n * q) (by decide) hp
   have hp1 : (p : ℝ)⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by exact_mod_cast hp)
   have hpt : 1 / (2 * (p : ℝ)) ≤
       ((p : ℝ)⁻¹ - (m : ℝ) * (1 / (2 : ℝ) ^ g + 3 / (((q * 2 ^ g : ℕ) : ℝ) * α))) -
@@ -1208,10 +1176,10 @@ theorem succProb_amplifyTorusLWESolver_discretize_exp_ge {n m q g prec p t : ℕ
       field_simp
       ring
     linarith
-  have htail := amp_exp_tail_le hp t hpt (by
+  have htail := exp_tail_le_half_pow hp hpt (by
     have h1 : 0 ≤ (m : ℝ) * (1 / (2 : ℝ) ^ g + 3 / (((q * 2 ^ g : ℕ) : ℝ) * α)) := by positivity
     have h2 : 0 ≤ (n : ℝ) * (q : ℝ) / (2 : ℝ) ^ ampRerandWidth n q p := by positivity
-    linarith)
+    linarith) (le_refl (ampVerSamples p t))
   linarith
 
 /-- Overwhelming `1 / p`-to-`1 - (1 / 2) ^ t` all-secret amplification for a word-level

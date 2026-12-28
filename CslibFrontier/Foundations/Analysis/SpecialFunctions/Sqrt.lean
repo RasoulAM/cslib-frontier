@@ -25,7 +25,9 @@ balances `√(a / b) * b + a / √(a / b) = 2 √(b * a)`, and
 `Real.sqrt_mul_div_self` rescales square-root regret bounds to time averages. `Real.natCeil_sqrt_eq`
 writes `⌈√m⌉₊` with the integer square root, the ceiling counterpart of Mathlib's
 `Real.nat_floor_real_sqrt_eq_nat_sqrt`. `Real.sqrt_mul_le_add_div_two` is the two-term AM–GM
-inequality `√(u v) ≤ (u + v) / 2` for nonnegative reals.
+inequality `√(u v) ≤ (u + v) / 2` for nonnegative reals, and
+`Cslib.ForMathlib.Real.one_div_den_le_sqrt_rat` bounds `1 / q.den ≤ √q` for every positive
+rational `q`.
 
 `Real.log_add_one_le_sqrt` is the bound `log (x + 1) ≤ √x` for `x ≥ 0`, which turns a product of
 `deg v + 1` choices into a sum of square roots of degrees. [KhannaPuttermanSong2026] uses it in
@@ -209,3 +211,17 @@ theorem Real.natCeil_sqrt_eq (m : ℕ) :
     rwa [← sq] at h
   exact ⟨by exact_mod_cast (Nat.sqrt_le' (m - 1)).trans_lt (Nat.sub_lt hm one_pos),
     ⟨by positivity, by exact_mod_cast (by omega : m ≤ ((m - 1).sqrt + 1) ^ 2)⟩⟩
+
+namespace Cslib.ForMathlib.Real
+
+/-- Every positive rational `q` satisfies `1 / q.den ≤ √q`. -/
+theorem one_div_den_le_sqrt_rat {q : ℚ} (hq : 0 < q) :
+    1 / (q.den : ℝ) ≤ Real.sqrt (q : ℝ) := by
+  have hden_pos : (0 : ℝ) < (q.den : ℝ) := Nat.cast_pos.mpr q.pos
+  have hnum_ge : (1 : ℝ) ≤ (q.num : ℝ) := by exact_mod_cast Rat.num_pos.mpr hq
+  refine (Real.sqrt_sq (by positivity)).symm.trans_le (Real.sqrt_le_sqrt ?_)
+  rw [Rat.cast_def, div_pow, one_pow, sq, ← div_div]
+  exact (div_le_self (by positivity) (by exact_mod_cast q.pos)).trans
+    (div_le_div_of_nonneg_right hnum_ge hden_pos.le)
+
+end Cslib.ForMathlib.Real
