@@ -150,6 +150,20 @@ def Reaction.Seen [LE G] [LT G] : Reaction → G → G → Prop
 @[simp] theorem Reaction.seen_instantaneous [LE G] [LT G] {s t : G} :
     Reaction.instantaneous.Seen s t ↔ s ≤ t := Iff.rfl
 
+theorem Reaction.Seen.of_lt [Preorder G] {r : Reaction} {s t : G} (h : s < t) : r.Seen s t := by
+  cases r
+  exacts [h, h.le]
+
+theorem Reaction.Seen.le [Preorder G] {r : Reaction} {s t : G} (h : r.Seen s t) : s ≤ t := by
+  cases r
+  exacts [le_of_lt h, h]
+
+/-- What is known stays known, and so is what happened before it. -/
+theorem Reaction.Seen.mono [Preorder G] {r : Reaction} {s s' t t' : G} (h : r.Seen s t)
+    (hs : s' ≤ s) (ht : t ≤ t') : r.Seen s' t' := by
+  cases r
+  exacts [(hs.trans_lt h).trans_le ht, (hs.trans h).trans ht]
+
 /-- A situation gives every contingent link a duration within its bounds. -/
 def IsSituation [LE G] (N : STNU V K G) (ω : K → G) : Prop :=
   ∀ k, N.lower k ≤ ω k ∧ ω k ≤ N.upper k

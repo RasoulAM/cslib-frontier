@@ -18,6 +18,7 @@ import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.ExtremeDurations
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.InstantaneousReaction
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.MinimalDispatchability
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.QuickRemoval
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.StrategyExtension
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseChecker
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseClosure
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseReduction
@@ -778,3 +779,40 @@ register_result "cairo-hunsberger-rizzi-running-time" where
     those of the entry cairo-hunsberger-rizzi-upper-case-reduction. The input lists the \
     requirements, and may list several for a pair of time-points. The program follows \
     cairo-hunsberger-rizzi-checker, with a Fibonacci heap for the searches."
+
+register_result "stnu-possibility-of-failure" where
+  title := "A simple temporal network with uncertainty whose bounds are a cut of possibility \
+    profiles is dynamically controllable iff some dynamic strategy for all positive durations \
+    fails with at most that possibility"
+  topic := "graph algorithms"
+  original := true
+  sources := [
+    { paper := Klir2006,
+      theorem := "Equations (5.1), (5.3), (5.4) and (5.19), Sections 5.2.1 and 5.2.5 (definitions)",
+      locator := "Section 5.2, pp. 144, 146, 147, 149, 154 and 158" }
+  ]
+  theorems := [
+    Cslib.Algorithms.TemporalNetworks.STNU.exists_possibility_failure_le_iff
+  ]
+  corollaries := [
+    Cslib.Algorithms.TemporalNetworks.STNU.IsDynamic.exists_extension
+  ]
+  review := .agentReviewed
+  reviewNote := "Source check by a non-author agent of the authoring fleet, not a human review: \
+    Claude (Fable 5.2), 2026-12-28, at commit a798a7726efedeb033d35ea6e17e6a6e409ad341, recorded \
+    on #24088 \
+    (https://github.com/cslib-community/cslib-frontier/pull/24088#issuecomment-8165283276)."
+  scope := "Finitely many time-points, positive least durations, distinct contingent time-points \
+    for distinct links, and times in any linearly ordered commutative group, for delayed and for \
+    instantaneous reaction. The strategies are dynamic on all positive durations, not only on \
+    those within the bounds, and give every link its duration. A strategy fails where it does \
+    not meet every requirement. The possibility of a set of durations for all links is the \
+    supremum over it of the least possibility of a duration. The source has this supremum in \
+    Section 5.2.5, with values in [0, 1] and greatest value 1, and the joint profile of two \
+    variables that do not interact. It calls a profile a basic possibility function. Here the \
+    values are in any complete linear order, the profiles need not be normalized, and there is \
+    one for each link. The level is below the greatest value, and the durations with possibility \
+    above it are exactly those within the bounds. The source has no temporal networks. \
+    IsDynamic.exists_extension extends a dynamic strategy that gives every link its duration to \
+    all positive durations and is the main step of the proof. Nothing is said about probability, \
+    and no level is computed."
