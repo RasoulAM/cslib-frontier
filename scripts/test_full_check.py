@@ -1084,7 +1084,7 @@ class RunnerTests(unittest.TestCase):
             env = run.call_args.kwargs["env"]
             with patch.dict(os.environ, env, clear=True):
                 selected = post_build.select_checks(None, env["BASE"])
-            self.assertEqual(len(selected), 10)
+            self.assertEqual(len(selected), 11)
             self.assertEqual(selected, post_build.select_checks("pull_request", env["BASE"]))
             self.assertEqual(os.environ["GITHUB_EVENT_NAME"], "push")
 
