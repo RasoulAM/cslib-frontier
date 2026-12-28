@@ -63,6 +63,9 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.hpsComplexScalingWResidues_eq`: unconditional agreement with
   `hpsComplexScalingW`.
+* `Cslib.Crypto.RLWE.behzExactBconvSKCenteredResidues_eq_of_dvd`: exact agreement with
+  `behzExactBconvSKCentered` whenever `p ∣ B.Q` for nonzero `p`, all `m_sk : ℕ` (including
+  `m_sk = 0`), and arbitrary `r_sk_val : ℕ`.
 * `Cslib.Crypto.RLWE.behzExactBconvSKCenteredResidues_eq`: exact agreement with
   `behzExactBconvSKCentered` for nonzero `p` with `¬ p ∣ B.Q → m_sk ≠ 0` and
   `¬ p ∣ B.Q → Nat.Coprime B.Q m_sk`.
@@ -199,6 +202,31 @@ theorem hpsComplexScalingWResidues_eq {k : ℕ} (B : RNSBasis k) (t prec : ℕ)
   rw [← rns_dyadic_sum_eq B prec r, Int.cast_natCast, round_mul_div_two_pow]
 
 /-- `behzExactBconvSKCenteredResidues` computes `(behzExactBconvSKCentered B m_sk r r_sk p).val`
+whenever `p ∣ B.Q` for nonzero `p`, all `m_sk : ℕ` (including `m_sk = 0`), and arbitrary
+`r_sk_val : ℕ` and `r_sk : ZMod m_sk`. -/
+theorem behzExactBconvSKCenteredResidues_eq_of_dvd {k m_sk p : ℕ} [NeZero p]
+    (B : RNSBasis k) (hdvd : p ∣ B.Q) (r : ∀ i : Fin k, ZMod (B.q i))
+    (r_sk_val : ℕ) (r_sk : ZMod m_sk) :
+    behzExactBconvSKCenteredResidues (List.ofFn B.q) (List.ofFn fun i => (r i).val)
+        m_sk r_sk_val p =
+      (behzExactBconvSKCentered B m_sk r r_sk p).val := by
+  have hQ : (List.ofFn B.q).prod = B.Q := by
+    rw [List.prod_ofFn]
+    rfl
+  have hQp : (B.Q : ZMod p) = 0 := (ZMod.natCast_eq_zero_iff B.Q p).mpr hdvd
+  obtain ⟨q, hq⟩ := Int.natCast_dvd_natCast.mpr hdvd
+  dsimp only [behzExactBconvSKCenteredResidues, behzExactBconvSKCentered]
+  rw [hQ, fastBconvCenteredResidues_eq, hQp, mul_zero, sub_zero, hq]
+  set α : ℤ := valMinAbsResidue m_sk
+    ((fastBconvCenteredResidues (List.ofFn B.q) (List.ofFn fun i => (r i).val) m_sk + m_sk -
+      r_sk_val % m_sk) % m_sk * BinaryGcd.modInv B.Q m_sk % m_sk)
+  rw [show ((fastBconvCentered B r p).val : ℤ) - α * ((p : ℤ) * (q : ℤ)) =
+        ((fastBconvCentered B r p).val : ℤ) + (-(α * q)) * (p : ℤ) by ring,
+    Int.add_mul_emod_self_right,
+    Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (ZMod.val_lt _)),
+    Int.toNat_natCast]
+
+/-- `behzExactBconvSKCenteredResidues` computes `(behzExactBconvSKCentered B m_sk r r_sk p).val`
 for all nonzero `p` with `¬ p ∣ B.Q → m_sk ≠ 0` and `¬ p ∣ B.Q → Nat.Coprime B.Q m_sk`
 (covering `k = 0`, `p = 1`, and all `p ∣ B.Q` even at `m_sk = 0`). -/
 theorem behzExactBconvSKCenteredResidues_eq {k m_sk p : ℕ} [NeZero p]
@@ -208,22 +236,11 @@ theorem behzExactBconvSKCenteredResidues_eq {k m_sk p : ℕ} [NeZero p]
     behzExactBconvSKCenteredResidues (List.ofFn B.q) (List.ofFn fun i => (r i).val)
         m_sk r_sk.val p =
       (behzExactBconvSKCentered B m_sk r r_sk p).val := by
+  by_cases hdvd : p ∣ B.Q
+  · exact behzExactBconvSKCenteredResidues_eq_of_dvd B hdvd r r_sk.val r_sk
   have hQ : (List.ofFn B.q).prod = B.Q := by
     rw [List.prod_ofFn]
     rfl
-  by_cases hdvd : p ∣ B.Q
-  · have hQp : (B.Q : ZMod p) = 0 := (ZMod.natCast_eq_zero_iff B.Q p).mpr hdvd
-    obtain ⟨q, hq⟩ := Int.natCast_dvd_natCast.mpr hdvd
-    dsimp only [behzExactBconvSKCenteredResidues, behzExactBconvSKCentered]
-    rw [hQ, fastBconvCenteredResidues_eq, hQp, mul_zero, sub_zero, hq]
-    set α : ℤ := valMinAbsResidue m_sk
-      ((fastBconvCenteredResidues (List.ofFn B.q) (List.ofFn fun i => (r i).val) m_sk + m_sk -
-        r_sk.val % m_sk) % m_sk * BinaryGcd.modInv B.Q m_sk % m_sk)
-    rw [show ((fastBconvCentered B r p).val : ℤ) - α * ((p : ℤ) * (q : ℤ)) =
-          ((fastBconvCentered B r p).val : ℤ) + (-(α * q)) * (p : ℤ) by ring,
-      Int.add_mul_emod_self_right,
-      Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (ZMod.val_lt _)),
-      Int.toNat_natCast]
   have : NeZero m_sk := ⟨hms hdvd⟩
   have hm : 0 < m_sk := NeZero.pos m_sk
   have hsub : ((fastBconvCentered B r m_sk).val + m_sk - r_sk.val % m_sk) % m_sk =

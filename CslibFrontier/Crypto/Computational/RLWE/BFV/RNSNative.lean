@@ -75,7 +75,8 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.BFV.bfvRNSScaleRoundResidues_eq`,
   `Cslib.Crypto.RLWE.BFV.bfvRNSTensorMulResidues_eq`,
   `Cslib.Crypto.RLWE.BFV.bfvRNSMulResidues_eq`: exact agreement with `BFV.rnsScaleRound`,
-  `BFV.rnsTensorMul`, and `BFV.rnsMul` under guarded coprimality and nonzero-`m_sk` hypotheses.
+  `BFV.rnsTensorMul`, and `BFV.rnsMul` under guarded coprimality hypotheses (covering `d = 0`,
+  `k = 0`, `k' = 0`, `t = 0`, `B'.q l ∣ t`, `m_sk ∣ t`, and `B.Q ∣ B'.Q`).
 * `Cslib.Crypto.RLWE.BFV.bfvRNSDecryptResidues_eq`: unconditional agreement with `BFV.rnsDecrypt`.
 * `Cslib.Crypto.RLWE.BFV.computableInPolyTime_bfvRNSEncryptResidues`,
   `Cslib.Crypto.RLWE.BFV.computableInPolyTime_bfvRNSExtendResidues`,
@@ -291,45 +292,22 @@ theorem bfvRNSExtendResidues_eq {k d p : ℕ} (B : RNSBasis k) (hp : d ≠ 0 →
     rw [rnsPolyResidues_col_eq B f j, fastBconvCenteredResidues_eq]
   exact Prod.ext (hcomp fun i => (rct i).mask) (hcomp fun i => (rct i).body)
 
-private theorem behzExactBconvSKCenteredResidues_eq_of_dvd {k' m_sk p : ℕ} [NeZero p]
-    (B' : RNSBasis k') (hdvd : p ∣ B'.Q) (r : ∀ l : Fin k', ZMod (B'.q l))
-    (r_sk_val : ℕ) (r_sk : ZMod m_sk) :
-    behzExactBconvSKCenteredResidues (List.ofFn B'.q) (List.ofFn fun l => (r l).val)
-        m_sk r_sk_val p =
-      (behzExactBconvSKCentered B' m_sk r r_sk p).val := by
-  have hQ' : (List.ofFn B'.q).prod = B'.Q := by
-    rw [List.prod_ofFn]
-    rfl
-  have hQp : (B'.Q : ZMod p) = 0 := (ZMod.natCast_eq_zero_iff B'.Q p).mpr hdvd
-  obtain ⟨q, hq⟩ := Int.natCast_dvd_natCast.mpr hdvd
-  dsimp only [behzExactBconvSKCenteredResidues, behzExactBconvSKCentered]
-  rw [hQ', fastBconvCenteredResidues_eq, hQp, mul_zero, sub_zero, hq]
-  set α : ℤ := valMinAbsResidue m_sk
-    ((fastBconvCenteredResidues (List.ofFn B'.q) (List.ofFn fun l => (r l).val) m_sk + m_sk -
-      r_sk_val % m_sk) % m_sk * BinaryGcd.modInv B'.Q m_sk % m_sk)
-  rw [show ((fastBconvCentered B' r p).val : ℤ) - α * ((p : ℤ) * (q : ℤ)) =
-        ((fastBconvCentered B' r p).val : ℤ) + (-(α * q)) * (p : ℤ) by ring,
-    Int.add_mul_emod_self_right,
-    Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (ZMod.val_lt _)),
-    Int.toNat_natCast]
-
 private theorem bfvRNSScaleRoundResidues_eq_aux {k k' d t prec m_sk : ℕ}
     (B : RNSBasis k) (B' : RNSBasis k')
     (hQP : d ≠ 0 → ∀ l : Fin k', ¬ B'.q l ∣ t → Nat.Coprime B.Q (B'.q l))
     (hQsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → ¬ m_sk ∣ t → Nat.Coprime B.Q m_sk)
-    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → Nat.Coprime B'.Q m_sk)
-    (hms : d ≠ 0 → ¬ B.Q ∣ B'.Q → m_sk ≠ 0)
+    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → t ≠ 0 → Nat.Coprime B'.Q m_sk)
     (rQ : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
     (rP : ∀ l : Fin k', Negacyclic (ZMod (B'.q l)) d)
     (rsk : Negacyclic (ZMod m_sk) d) (rsk_res : List ℕ)
-    (hrsk : ¬ B.Q ∣ B'.Q → rsk_res = polyResidues rsk.coeffs) :
+    (hrsk : ¬ B.Q ∣ B'.Q → t ≠ 0 → rsk_res = polyResidues rsk.coeffs) :
     bfvRNSScaleRoundResidues d t prec m_sk (List.ofFn B.q) (List.ofFn B'.q)
         (rnsPolyResidues B rQ) (rnsPolyResidues B' rP) rsk_res =
       rnsPolyResidues B (rnsScaleRound B B' m_sk t prec rQ rP rsk) := by
   by_cases hd0 : d = 0
   · subst hd0
-    simp only [bfvRNSScaleRoundResidues, rnsPolyResidues, polyResidues, List.range_zero,
-      List.map_nil, List.ofFn_zero, List.map_ofFn, Function.comp_def, List.ofFn_const]
+    simp [bfvRNSScaleRoundResidues, rnsPolyResidues, polyResidues, Function.comp_def,
+      List.ofFn_const]
   by_cases hk0 : k = 0
   · subst hk0
     simp [bfvRNSScaleRoundResidues, rnsPolyResidues]
@@ -340,64 +318,74 @@ private theorem bfvRNSScaleRoundResidues_eq_aux {k k' d t prec m_sk : ℕ}
   have : NeZero (B.q i) := ⟨B.q_ne_zero i⟩
   rw [Function.comp_apply, polyResidues, List.map_range_eq_ofFn]
   refine congrArg List.ofFn <| funext fun j => ?_
-  have hzP_j : ((List.range d).map fun j' =>
-      ((List.ofFn B'.q).zip (rnsPolyResidues B' rP)).map fun x =>
-        hpsComplexScalingModResidues t prec (List.ofFn B.q)
-          ((rnsPolyResidues B rQ).map fun limb => limb.getD j' 0) x.1 (x.2.getD j' 0)).getD
-        j.val [] =
+  have hget {α} (f : ℕ → α) (a : α) : ((List.range d).map f).getD j.val a = f j.val := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range j.isLt, Option.map_some,
+      Option.getD_some]
+  rw [hget, hget]
+  by_cases ht0 : t = 0
+  · subst ht0
+    have hw (xs) : hpsComplexScalingWResidues 0 prec (List.ofFn B.q) xs = 0 := by
+      simp only [hpsComplexScalingWResidues, Nat.mul_zero, Nat.zero_mul, Nat.zero_add]
+      exact Nat.div_eq_of_lt (by have := Nat.two_pow_pos prec; omega)
+    have hfb_r (p) : fastBconvCenteredResidues (List.ofFn B'.q) (List.replicate k' 0) p = 0 := by
+      dsimp only [fastBconvCenteredResidues]
+      rw [← List.ofFn_const k' 0, Cslib.ForMathlib.List.zip_ofFn]
+      simp [Function.comp_def, valMinAbsResidue]
+    have hfb_a (p) : fastBconvCentered B' (fun _ => 0) p = 0 := by
+      simp [fastBconvCentered, rnsCoeffCentered]
+    simp [hpsComplexScalingModResidues, hw, rnsPolyResidues, behzExactBconvSKCenteredResidues,
+      rnsScaleRound, hpsComplexScalingPolyRNS, hpsComplexScalingMod, hpsComplexScalingW,
+      behzExactBconvSKCentered, hfb_r, hfb_a, valMinAbsResidue]
+  rw [rnsPolyResidues_col_eq B rQ j]
+  have hzP_j : ((List.ofFn B'.q).zip (rnsPolyResidues B' rP)).map (fun x =>
+      hpsComplexScalingModResidues t prec (List.ofFn B.q)
+        (List.ofFn fun i' => ((rQ i').coeffs j).val) x.1 (x.2.getD j.val 0)) =
       List.ofFn fun l : Fin k' =>
         ((hpsComplexScalingPolyRNS B B' t prec rQ rP l).coeffs j).val := by
-    rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range j.isLt, Option.map_some,
-      Option.getD_some, rnsPolyResidues_col_eq B rQ j, rnsPolyResidues,
-      Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn]
-    exact congrArg List.ofFn <| funext fun l => by
-      have : NeZero (B'.q l) := ⟨B'.q_ne_zero l⟩
-      simp only [Function.comp_apply, polyResidues, List.getD_eq_getElem?_getD,
-        List.getElem?_ofFn, j.isLt, dite_true, Option.getD_some, Fin.eta]
-      exact hpsComplexScalingModResidues_eq B t prec (hQP hd0 l) _ _
+    rw [rnsPolyResidues, Cslib.ForMathlib.List.zip_ofFn, List.map_ofFn]
+    refine congrArg List.ofFn <| funext fun l => ?_
+    have : NeZero (B'.q l) := ⟨B'.q_ne_zero l⟩
+    simpa only [Function.comp_apply, polyResidues, List.getD_eq_getElem?_getD,
+      List.getElem?_ofFn, j.isLt, dite_true, Option.getD_some, Fin.eta,
+      hpsComplexScalingPolyRNS, Negacyclic.coeffs_ofCoeffs] using
+      hpsComplexScalingModResidues_eq B t prec (hQP hd0 l) _ _
   rw [hzP_j]
   by_cases hdiv : B.Q ∣ B'.Q
   · exact behzExactBconvSKCenteredResidues_eq_of_dvd B' ((B.q_dvd_Q i).trans hdiv) _ _ _
-  have : NeZero m_sk := ⟨hms hd0 hdiv⟩
-  have hzsk_j : ((List.range d).map fun j' =>
-      hpsComplexScalingModResidues t prec (List.ofFn B.q)
-        ((rnsPolyResidues B rQ).map fun limb => limb.getD j' 0) m_sk (rsk_res.getD j' 0)).getD
-        j.val 0 =
-      (hpsComplexScalingMod B t prec m_sk (fun i' => (rQ i').coeffs j) (rsk.coeffs j)).val := by
-    rw [hrsk hdiv, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range j.isLt,
-      Option.map_some, Option.getD_some, rnsPolyResidues_col_eq B rQ j]
-    simpa only [polyResidues, List.getD_eq_getElem?_getD, List.getElem?_ofFn, j.isLt, dite_true,
-      Option.getD_some, Fin.eta] using
-      hpsComplexScalingModResidues_eq B t prec (hQsk hd0 hdiv) _ _
-  rw [hzsk_j]
-  exact behzExactBconvSKCenteredResidues_eq B' (fun _ => hms hd0 hdiv) (fun _ => hPsk hd0 hdiv) _ _
+  have hms : m_sk ≠ 0 := fun hm0 => hdiv <| by
+    have hc := hQsk hd0 hdiv (by simpa [hm0] using ht0)
+    rw [show B.Q = 1 by simpa [hm0] using hc]
+    exact one_dvd _
+  have : NeZero m_sk := ⟨hms⟩
+  rw [hrsk hdiv ht0, show (polyResidues rsk.coeffs).getD j.val 0 = (rsk.coeffs j).val by
+      simp [polyResidues, j.isLt],
+    hpsComplexScalingModResidues_eq B t prec (hQsk hd0 hdiv)]
+  exact behzExactBconvSKCenteredResidues_eq B' (fun _ => hms) (fun _ => hPsk hd0 hdiv ht0) _ _
 
 /-- `bfvRNSScaleRoundResidues` computes exact residue tables of `BFV.rnsScaleRound` under the
-degenerate and divisibility guards covering `d = 0`, `k = 0`, `k' = 0`, `B'.q l ∣ t`, `m_sk ∣ t`,
-and `B.Q ∣ B'.Q` (even at `m_sk = 0`). -/
+degenerate and divisibility guards covering `d = 0`, `k = 0`, `k' = 0`, `t = 0`, `B'.q l ∣ t`,
+`m_sk ∣ t`, and `B.Q ∣ B'.Q` (even at `m_sk = 0`). -/
 theorem bfvRNSScaleRoundResidues_eq {k k' d t prec m_sk : ℕ}
     (B : RNSBasis k) (B' : RNSBasis k')
     (hQP : d ≠ 0 → ∀ l : Fin k', ¬ B'.q l ∣ t → Nat.Coprime B.Q (B'.q l))
     (hQsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → ¬ m_sk ∣ t → Nat.Coprime B.Q m_sk)
-    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → Nat.Coprime B'.Q m_sk)
-    (hms : d ≠ 0 → ¬ B.Q ∣ B'.Q → m_sk ≠ 0)
+    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → t ≠ 0 → Nat.Coprime B'.Q m_sk)
     (rQ : ∀ i : Fin k, Negacyclic (ZMod (B.q i)) d)
     (rP : ∀ l : Fin k', Negacyclic (ZMod (B'.q l)) d)
     (rsk : Negacyclic (ZMod m_sk) d) :
     bfvRNSScaleRoundResidues d t prec m_sk (List.ofFn B.q) (List.ofFn B'.q)
         (rnsPolyResidues B rQ) (rnsPolyResidues B' rP) (polyResidues rsk.coeffs) =
       rnsPolyResidues B (rnsScaleRound B B' m_sk t prec rQ rP rsk) :=
-  bfvRNSScaleRoundResidues_eq_aux B B' hQP hQsk hPsk hms rQ rP rsk _ (fun _ => rfl)
+  bfvRNSScaleRoundResidues_eq_aux B B' hQP hQsk hPsk rQ rP rsk _ (fun _ _ => rfl)
 
 /-- `bfvRNSTensorMulResidues` computes exact `(c0, c1, c2)` residue tables of `BFV.rnsTensorMul`
-under the degenerate and divisibility guards covering `d = 0`, `k = 0`, `k' = 0`, `B'.q l ∣ t`,
-`m_sk ∣ t`, and `B.Q ∣ B'.Q` (even at `m_sk = 0`). -/
+under the degenerate and divisibility guards covering `d = 0`, `k = 0`, `k' = 0`, `t = 0`,
+`B'.q l ∣ t`, `m_sk ∣ t`, and `B.Q ∣ B'.Q` (even at `m_sk = 0`). -/
 theorem bfvRNSTensorMulResidues_eq {k k' d t prec m_sk : ℕ}
     (B : RNSBasis k) (B' : RNSBasis k')
     (hQP : d ≠ 0 → ∀ l : Fin k', ¬ B'.q l ∣ t → Nat.Coprime B.Q (B'.q l))
     (hQsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → ¬ m_sk ∣ t → Nat.Coprime B.Q m_sk)
-    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → Nat.Coprime B'.Q m_sk)
-    (hms : d ≠ 0 → ¬ B.Q ∣ B'.Q → m_sk ≠ 0)
+    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → t ≠ 0 → Nat.Coprime B'.Q m_sk)
     (rct₁ rct₂ : ∀ i : Fin k, Ciphertext d (B.q i)) :
     let qct := rnsTensorMul B B' m_sk t prec rct₁ rct₂
     bfvRNSTensorMulResidues d t prec m_sk (List.ofFn B.q) (List.ofFn B'.q)
@@ -427,21 +415,31 @@ theorem bfvRNSTensorMulResidues_eq {k k' d t prec m_sk : ℕ}
   have hneg {m : ℕ} (Bm : RNSBasis m) (f : ∀ i : Fin m, Negacyclic (ZMod (Bm.q i)) d) :
       rnsPolyNegResidues (List.ofFn Bm.q) (List.ofFn fun i => polyResidues (f i).coeffs) =
         List.ofFn fun i => polyResidues (-f i).coeffs := rnsPolyNegResidues_eq Bm f
-  have hsr := bfvRNSScaleRoundResidues_eq_aux (prec := prec) B B' hQP hQsk hPsk hms
+  have hsr := bfvRNSScaleRoundResidues_eq_aux (prec := prec) B B' hQP hQsk hPsk
   dsimp only [bfvRNSTensorMulResidues, rnsTensorMul]
   rw [he1a, he1b, he2a, he2b]
-  by_cases hdiv : B.Q ∣ B'.Q
+  by_cases hskip : B.Q ∣ B'.Q ∨ t = 0
   · simp only [rnsCtResidues, rnsPolyResidues, rnsPolyMulResidues_eq, rnsPolyAddResidues_eq, hneg]
-    exact Prod.ext (hsr _ _ _ _ fun h => absurd hdiv h)
-      (Prod.ext (hsr _ _ _ _ fun h => absurd hdiv h) (hsr _ _ _ _ fun h => absurd hdiv h))
-  have hsk := negacyclic_tensorMul_single_eq (Nat.pos_of_ne_zero (hms hd0 hdiv))
+    have hno : ∀ (_ : ¬ B.Q ∣ B'.Q), t ≠ 0 → False := fun hd ht => by
+      rcases hskip with h | h <;> exact absurd h (by assumption)
+    exact Prod.ext (hsr _ _ _ _ fun hd ht => (hno hd ht).elim)
+      (Prod.ext (hsr _ _ _ _ fun hd ht => (hno hd ht).elim)
+        (hsr _ _ _ _ fun hd ht => (hno hd ht).elim))
+  push Not at hskip
+  have hms : m_sk ≠ 0 := fun hm0 => hskip.1 <| by
+    have h1 : B.Q = 1 := by
+      have hc := hQsk hd0 hskip.1 (by simpa [hm0] using hskip.2)
+      simpa [hm0] using hc
+    rw [h1]
+    exact one_dvd _
+  have hsk := negacyclic_tensorMul_single_eq (Nat.pos_of_ne_zero hms)
     (rnsExtend B rct₁ m_sk) (rnsExtend B rct₂ m_sk)
-  rw [bfvRNSExtendResidues_eq B (fun _ _ => hms hd0 hdiv) rct₁,
-    bfvRNSExtendResidues_eq B (fun _ _ => hms hd0 hdiv) rct₂]
+  rw [bfvRNSExtendResidues_eq B (fun _ _ => hms) rct₁,
+    bfvRNSExtendResidues_eq B (fun _ _ => hms) rct₂]
   simp only [rnsCtResidues, rnsPolyResidues, rnsPolyMulResidues_eq, rnsPolyAddResidues_eq, hneg,
     hsk.1, hsk.2.1, hsk.2.2, List.getD_cons_zero]
-  exact Prod.ext (hsr _ _ _ _ fun _ => rfl)
-    (Prod.ext (hsr _ _ _ _ fun _ => rfl) (hsr _ _ _ _ fun _ => rfl))
+  exact Prod.ext (hsr _ _ _ _ fun _ _ => rfl)
+    (Prod.ext (hsr _ _ _ _ fun _ _ => rfl) (hsr _ _ _ _ fun _ _ => rfl))
 
 /-- `bfvRNSMulResidues` computes exact residue tables of `BFV.rnsMul` under the same
 degenerate and divisibility guards as `bfvRNSTensorMulResidues_eq`. -/
@@ -449,14 +447,13 @@ theorem bfvRNSMulResidues_eq {k k' d t prec m_sk : ℕ}
     (B : RNSBasis k) (B' : RNSBasis k')
     (hQP : d ≠ 0 → ∀ l : Fin k', ¬ B'.q l ∣ t → Nat.Coprime B.Q (B'.q l))
     (hQsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → ¬ m_sk ∣ t → Nat.Coprime B.Q m_sk)
-    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → Nat.Coprime B'.Q m_sk)
-    (hms : d ≠ 0 → ¬ B.Q ∣ B'.Q → m_sk ≠ 0)
+    (hPsk : d ≠ 0 → ¬ B.Q ∣ B'.Q → t ≠ 0 → Nat.Coprime B'.Q m_sk)
     (rlk : Fin k → ∀ j : Fin k, Ciphertext d (B.q j))
     (rct₁ rct₂ : ∀ i : Fin k, Ciphertext d (B.q i)) :
     bfvRNSMulResidues d t prec m_sk (List.ofFn B.q) (List.ofFn B'.q)
         (rnsRelinKeyResidues B rlk) (rnsCtResidues B rct₁) (rnsCtResidues B rct₂) =
       rnsCtResidues B (rnsMul B B' m_sk t prec rlk rct₁ rct₂) := by
-  rw [bfvRNSMulResidues, bfvRNSTensorMulResidues_eq B B' hQP hQsk hPsk hms]
+  rw [bfvRNSMulResidues, bfvRNSTensorMulResidues_eq B B' hQP hQsk hPsk]
   dsimp only
   rw [rnsRelinResidues_eq]
   rfl
@@ -720,15 +717,16 @@ private example :
   exact ⟨bfvRNSEncryptResidues_eq B _ a 1 m₁,
     bfvRNSExtendResidues_eq B (fun _ _ => by decide) rct₁,
     bfvRNSScaleRoundResidues_eq B B' (fun _ l _ => hQP.coprime_dvd_right (B'.q_dvd_Q l))
-      (fun _ _ _ => hQsk) (fun _ _ => hPsk) (fun _ _ => by decide) _ _ _,
+      (fun _ _ _ => hQsk) (fun _ _ _ => hPsk) _ _ _,
     bfvRNSTensorMulResidues_eq B B' (fun _ l _ => hQP.coprime_dvd_right (B'.q_dvd_Q l))
-      (fun _ _ _ => hQsk) (fun _ _ => hPsk) (fun _ _ => by decide) rct₁ rct₂,
+      (fun _ _ _ => hQsk) (fun _ _ _ => hPsk) rct₁ rct₂,
     bfvRNSMulResidues_eq B B' (fun _ l _ => hQP.coprime_dvd_right (B'.q_dvd_Q l))
-      (fun _ _ _ => hQsk) (fun _ _ => hPsk) (fun _ _ => by decide) rlk rct₁ rct₂,
+      (fun _ _ _ => hQsk) (fun _ _ _ => hPsk) rlk rct₁ rct₂,
     by rw [bfvRNSDecryptResidues_eq, hdec]⟩
 
 -- W2: closed boundary checks (`d = 0`, `k = 0`, `k' = 0`, `t = 0`, `t = 1`, `m_sk = 0`,
--- `prec = 0`, `k = 0` with `p = 0, d = 1`, and `B.Q ∣ B'.Q` with `B'.q 0 ∣ t` and `m_sk = 0`).
+-- `prec = 0`, `k = 0` with `p = 0, d = 1`, `B.Q ∣ B'.Q` with `B'.q 0 ∣ t` and `m_sk = 0`, and
+-- `t = 0` with `¬ B.Q ∣ B'.Q` and `m_sk = 0`).
 private example :
     let B0 : RNSBasis 0 :=
       { q := Fin.elim0, hq := fun i => i.elim0, hcop := fun i => i.elim0 }
@@ -765,9 +763,9 @@ private example :
       bfvRNSMulResidues 2 5 4 31 (List.ofFn B2.q) (List.ofFn B0.q)
           (rnsRelinKeyResidues B2 rlk2) (rnsCtResidues B2 ct2) (rnsCtResidues B2 ct2) =
         rnsCtResidues B2 (rnsMul B2 B0 31 5 4 rlk2 ct2 ct2) ∧
-      bfvRNSMulResidues 2 0 4 31 (List.ofFn B2.q) (List.ofFn B2.q)
+      bfvRNSMulResidues 2 0 4 0 (List.ofFn B2.q) (List.ofFn B1.q)
           (rnsRelinKeyResidues B2 rlk2) (rnsCtResidues B2 ct2) (rnsCtResidues B2 ct2) =
-        rnsCtResidues B2 (rnsMul B2 B2 31 0 4 rlk2 ct2 ct2) ∧
+        rnsCtResidues B2 (rnsMul B2 B1 0 0 4 rlk2 ct2 ct2) ∧
       bfvRNSDecryptResidues 2 1 4 [17, 19] [[1, 16], [1, 18]]
           ([[3, 4], [3, 4]], [[8, 3], [8, 3]]) = [0, 0] ∧
       bfvRNSDecryptResidues 2 5 0 [17, 19] [[1, 16], [1, 18]]
@@ -782,11 +780,11 @@ private example :
   refine ⟨by decide, by decide, by decide,
     bfvRNSExtendResidues_eq B0 (fun _ hk => absurd rfl hk) ct0, by decide, by decide,
     bfvRNSMulResidues_eq B1 B2 (fun _ => hQP12) (fun _ h => absurd h12 h)
-      (fun _ h => absurd h12 h) (fun _ h => absurd h12 h) rlk1 ct1 ct1,
+      (fun _ h => absurd h12 h) rlk1 ct1 ct1,
     bfvRNSMulResidues_eq B2 B0 (fun _ l => l.elim0) (fun _ _ _ => hQsk)
-      (fun _ _ => by simp [RNSBasis.Q]) (fun _ _ => by decide) rlk2 ct2 ct2,
-    bfvRNSMulResidues_eq B2 B2 (fun _ l hl => absurd (dvd_zero _) hl)
-      (fun _ _ hm => absurd (dvd_zero _) hm) (fun _ _ => hQsk) (fun _ _ => by decide) rlk2 ct2 ct2,
+      (fun _ _ _ => by simp [RNSBasis.Q]) rlk2 ct2 ct2,
+    bfvRNSMulResidues_eq B2 B1 (fun _ _ hl => absurd (dvd_zero _) hl)
+      (fun _ _ hm => absurd (dvd_zero _) hm) (fun _ _ ht => absurd rfl ht) rlk2 ct2 ct2,
     by simp [bfvRNSDecryptResidues, hpsRNSBFVDecryptDyadicResidues, List.range_succ, Nat.mod_one],
     by simp [bfvRNSDecryptResidues, hpsRNSBFVDecryptDyadicResidues, hpsComplexScalingWResidues,
          List.range_succ]⟩
