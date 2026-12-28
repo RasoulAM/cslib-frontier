@@ -49,8 +49,11 @@ valuations, positive unit costs, and `prob` nondecreasing with `prob ≤ 1`.
 * `Cslib.GameTheory.IsStandaloneOpt`: characterization of an agent's standalone optimal effort
   `zStar` minimizing `V * (1 - P z) + C * z` on `ℝ≥0`.
 * `Cslib.GameTheory.SystemReliabilitySpec.totalEffortLiabilityGame`,
+  `Cslib.GameTheory.SystemReliabilitySpec.weakestLinkStrictLiabilitySpec`,
+  `Cslib.GameTheory.SystemReliabilitySpec.weakestLinkStrictLiabilityGame`,
   `Cslib.GameTheory.SystemReliabilitySpec.weakestLinkNegligenceGame`: Varian's §7.1 strict
-  liability fine on a least-cost avoider and §7.2 negligence rule with due-care standard.
+  liability fine on a least-cost avoider, §7.2 mutual strict liability, and §7.2 negligence rule
+  with due-care standard.
 
 ## Main results
 
@@ -77,19 +80,29 @@ valuations, positive unit costs, and `prob` nondecreasing with `prob ≤ 1`.
   ([Varian2004], §3.2, Fact 2): weakest-link pure Nash equilibria form the constant-effort
   continuum `[0, inf_i xBar i]` (for `|ι| ≥ 2`), Pareto-dominated by `inf_i xBar i`.
 * `Cslib.GameTheory.SystemReliabilitySpec.weakestLink_socialOpt_le_totalEffort_socialOpt`,
+  `Cslib.GameTheory.SystemReliabilitySpec.prob_weakestLink_socialOpt_le_prob_totalEffort_socialOpt`,
+  `Cslib.GameTheory.SystemReliabilitySpec.prob_weakestLink_socialOpt_lt_prob_totalEffort_socialOpt`,
   `Cslib.GameTheory.SystemReliabilitySpec.prob_totalEffort_le_of_subset_of_isPureNash`,
   `Cslib.GameTheory.SystemReliabilitySpec.prob_weakestLink_le_of_subset_of_isPureNash`,
   `Cslib.GameTheory.SystemReliabilitySpec.identicalAgents_weakestLink_socialOpt_isPureNash`
-  ([Varian2004], §4.3–§6, Facts 4, 5, and 7): socially optimal weakest-link effort never exceeds
-  socially optimal total effort, adding agents (`S ⊆ T`) weakly raises equilibrium total-effort
-  reliability while weakly lowering equilibrium weakest-link reliability (for strictly concave
-  nondecreasing `prob`), and identical weakest-link agents achieve social optimality in Nash
+  ([Varian2004], §4.3-§6, Facts 4, 5, and 7): socially optimal weakest-link effort and probability
+  of success never exceed socially optimal total effort and its probability of success (and are
+  strictly lower at an interior optimum), adding agents (`S ⊆ T`) weakly raises equilibrium
+  total-effort reliability while weakly lowering equilibrium weakest-link reliability (for strictly
+  concave nondecreasing `prob`), and identical weakest-link agents achieve social optimality in Nash
   equilibrium (Price of Stability `1`).
 * `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_totalEffortLiabilityGame_single`,
+  `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_weakestLinkStrictLiabilityGame_iff`,
+  `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_weakestLinkStrictLiabilityGame_of_ratio_eq`,
+  `Cslib.GameTheory.SystemReliabilitySpec.not_isPureNash_weakestLinkStrictLiabilityGame_socialOpt`,
+  `Cslib.GameTheory.SystemReliabilitySpec.weakestLink_lt_socialOpt_of_isPureNash_strictLiability`,
   `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_weakestLinkNegligenceGame_const`
-  ([Varian2004], §7.1–§7.2, Facts 8 and 9): internalizing failure externalities via a Pigouvian
-  liability fine in total effort, or a due-care negligence rule in weakest link, induces the
-  socially optimal profile as a pure Nash equilibrium.
+  ([Varian2004], §7.1-§7.2, Facts 8 and 9): internalizing failure externalities via a Pigouvian
+  liability fine in total effort induces social optimality; in weakest link, mutual strict liability
+  succeeds under balanced valuation-cost ratios (`v_1 * c_1 = v_2 * c_2` for two agents) but fails
+  to induce social optimality and strictly underprovides effort in every pure Nash equilibrium under
+  asymmetric ratios, whereas a due-care negligence rule restores the social optimum as a pure Nash
+  equilibrium.
 * `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_bestShotGame_single_iff`,
   `Cslib.GameTheory.SystemReliabilitySpec.isPureNash_bestShotGame_champion`,
   `Cslib.GameTheory.SystemReliabilitySpec.exists_eq_single_of_isPureNash_bestShotGame`
@@ -272,6 +285,49 @@ theorem isStandaloneOpt_of_hasDerivAt {P P' : ℝ → ℝ} {V C : ℝ} {zStar : 
     have hξ_le := hAnti zStar.coe_nonneg (zStar.coe_nonneg.trans hξ.1.le) hξ.1.le
     have hVP : V * P' zStar ≤ C := hFOC.elim (fun ⟨hz, h0⟩ => by rwa [hz, NNReal.coe_zero]) le_of_eq
     nlinarith [mul_le_mul_of_nonneg_left hξ_le hV]
+
+private theorem IsStandaloneOpt.eq_zero_and_strict_lt_of_nonpos
+    {P : ℝ → ℝ} {V C : ℝ} {zStar : ℝ≥0}
+    (hOpt : IsStandaloneOpt P V C zStar) (hConc : StrictConcaveOn ℝ (Set.Ici 0) P)
+    (hV : V ≤ 0) (hC : 0 < C) :
+    zStar = 0 ∧ ∀ z : ℝ≥0, z ≠ 0 →
+      V * (1 - P 0) + C * (0 : ℝ) < V * (1 - P z) + C * (z : ℝ) := by
+  have hlt : ∀ z : ℝ≥0, z ≠ 0 →
+      V * (1 - P zStar) + C * (zStar : ℝ) < V * (1 - P z) + C * (z : ℝ) := fun z hz => by
+    have hz_pos : (0 : ℝ) < z := NNReal.coe_pos.mpr (pos_iff_ne_zero.mpr hz)
+    rcases hV.eq_or_lt with rfl | hVneg
+    · have h0 := hOpt 0
+      simp only [zero_mul, zero_add, NNReal.coe_zero, mul_zero] at h0 ⊢
+      nlinarith
+    · have hsc := @hConc.2 (0 : ℝ) le_rfl (2 * (z : ℝ))
+        (Set.mem_Ici.mpr (by linarith)) (by linarith)
+        (1 / 2 : ℝ) (1 / 2 : ℝ) (by norm_num) (by norm_num) (by norm_num)
+      have hmid : (1 / 2 : ℝ) • (0 : ℝ) + (1 / 2 : ℝ) • (2 * (z : ℝ)) = (z : ℝ) := by
+        simp only [smul_eq_mul]
+        ring
+      rw [hmid, smul_eq_mul, smul_eq_mul] at hsc
+      have hVsc := mul_lt_mul_of_neg_left hsc hVneg
+      have h2z := hOpt (2 * z)
+      have h0 := hOpt 0
+      simp only [NNReal.coe_mul, NNReal.coe_ofNat, NNReal.coe_zero] at h2z h0
+      linarith
+  have hz0 : zStar = 0 := by
+    by_contra hne
+    exact lt_irrefl _ (hlt zStar hne)
+  exact ⟨hz0, fun z hz => by simpa only [hz0, NNReal.coe_zero] using hlt z hz⟩
+
+private theorem IsStandaloneOpt.hasDerivAt_mul_eq {P : ℝ → ℝ} {V C P' : ℝ} {zStar : ℝ≥0}
+    (hOpt : IsStandaloneOpt P V C zStar) (hz : 0 < zStar) (hDeriv : HasDerivAt P P' zStar) :
+    V * P' = C := by
+  have hmin : IsLocalMin (fun t : ℝ => V * (1 - P t) + C * t) (zStar : ℝ) :=
+    Filter.Eventually.mono (Ici_mem_nhds (NNReal.coe_pos.mpr hz)) fun t ht => hOpt ⟨t, ht⟩
+  have hfd : HasDerivAt (fun t : ℝ => V * (1 - P t) + C * t) (-V * P' + C) (zStar : ℝ) := by
+    have h1 : HasDerivAt (fun t : ℝ => V * (1 - P t)) (V * (0 - P')) (zStar : ℝ) :=
+      ((hasDerivAt_const (zStar : ℝ) (1 : ℝ)).sub hDeriv).const_mul V
+    have h2 : HasDerivAt (fun t : ℝ => C * t) (C * 1) (zStar : ℝ) :=
+      (hasDerivAt_id (zStar : ℝ)).const_mul C
+    exact (h1.add h2).congr_deriv (by ring)
+  linarith [hmin.hasDerivAt_eq_zero hfd]
 
 /-- Strict comparative statics of interior standalone optima: if `V₁ / C₁ < V₂ / C₂` and `z₂ > 0`
 where `P` is differentiable at `z₂` with `V₂ * P'₂ = C₂`, then `z₁ < z₂`. -/
@@ -676,6 +732,42 @@ theorem weakestLink_socialOpt_le_totalEffort_socialOpt [Nontrivial ι] {iMin : �
   exact hWeak.le_of_ratio_lt hTot hVal (lt_trans (hCost iMin) hCsum) hVal (hCost iMin)
     (div_lt_div_of_pos_left hVal (hCost iMin) hCsum)
 
+omit [Nonempty ι] in
+/-- **Varian's Fact 4, probability of success** ([Varian2004], §4.3, p. 7): with at least two
+positive-cost agents and positive aggregate valuation, the socially optimal weakest-link
+probability of success `R.prob zOpt` never exceeds the socially optimal total-effort probability
+of success `R.prob xOpt`. No monotonicity hypothesis on `R.prob` is needed: since `zOpt ≤ xOpt`
+and `0 < R.unitCost iMin`, optimality of `xOpt` directly forces `R.prob zOpt ≤ R.prob xOpt`. -/
+theorem prob_weakestLink_socialOpt_le_prob_totalEffort_socialOpt [Nontrivial ι] {iMin : ι}
+    {zOpt xOpt : ℝ≥0}
+    (hVal : 0 < ∑ i, R.val i) (hCost : ∀ i, 0 < R.unitCost i)
+    (hWeak : IsStandaloneOpt R.prob (∑ i, R.val i) (∑ i, R.unitCost i) zOpt)
+    (hTot : IsStandaloneOpt R.prob (∑ i, R.val i) (R.unitCost iMin) xOpt) :
+    R.prob zOpt ≤ R.prob xOpt := by
+  have hle : (zOpt : ℝ) ≤ (xOpt : ℝ) :=
+    NNReal.coe_le_coe.mpr (R.weakestLink_socialOpt_le_totalEffort_socialOpt hVal hCost hWeak hTot)
+  nlinarith [hTot zOpt, hCost iMin]
+
+omit [Nonempty ι] in
+/-- **Varian's Fact 4, strict probability inequality** ([Varian2004], §4.3, p. 7): with at least
+two positive-cost agents, positive aggregate valuation, and an interior socially optimal total
+effort `xOpt > 0` where `R.prob` is differentiable, the socially optimal weakest-link probability
+of success `R.prob zOpt` is strictly lower than `R.prob xOpt`. -/
+theorem prob_weakestLink_socialOpt_lt_prob_totalEffort_socialOpt [Nontrivial ι] {iMin : ι}
+    {zOpt xOpt : ℝ≥0}
+    (hVal : 0 < ∑ i, R.val i) (hCost : ∀ i, 0 < R.unitCost i)
+    (hWeak : IsStandaloneOpt R.prob (∑ i, R.val i) (∑ i, R.unitCost i) zOpt)
+    (hTot : IsStandaloneOpt R.prob (∑ i, R.val i) (R.unitCost iMin) xOpt)
+    (hxOpt_pos : 0 < xOpt) (hDiff : DifferentiableAt ℝ R.prob xOpt) :
+    R.prob zOpt < R.prob xOpt := by
+  have hCsum : R.unitCost iMin < ∑ k, R.unitCost k := self_lt_sum_of_pos hCost iMin
+  have hDeriv := hDiff.hasDerivAt
+  have hlt : (zOpt : ℝ) < (xOpt : ℝ) := NNReal.coe_lt_coe.mpr <|
+    hWeak.lt_of_ratio_lt_of_hasDerivAt hTot hVal (lt_trans (hCost iMin) hCsum) hVal (hCost iMin)
+      (div_lt_div_of_pos_left hVal (hCost iMin) hCsum) hxOpt_pos hDeriv
+      (hTot.hasDerivAt_mul_eq hxOpt_pos hDeriv)
+  nlinarith [hTot zOpt, hCost iMin]
+
 variable [DecidableEq ι]
 
 private theorem weakestLink_update_const_of_le {z a : ℝ≥0} (i : ι) (ha : a ≤ z) :
@@ -726,6 +818,26 @@ theorem isPureNash_weakestLinkGame_const_inf {xBar : ι → ℝ≥0}
       simpa only [weakestLinkGame, toCostGame, weakestLink_const,
         weakestLink_update_const_of_subsingleton hother, Function.update_self, hz_eq] using hOpt i a
 
+private theorem weakestLink_eq_const_of_isPureNash
+    (hCost : ∀ i, 0 < R.unitCost i) {x : ι → ℝ≥0} (hx : R.weakestLinkGame.IsPureNash x) :
+    x = fun _ => weakestLink x := by
+  set z : ℝ≥0 := weakestLink x
+  obtain ⟨jMin, _, hjMin⟩ := exists_mem_eq_inf' univ_nonempty x
+  refine funext fun i => le_antisymm ?_ (inf'_le x (mem_univ i))
+  by_contra hlt
+  have hgt : z < x i := lt_of_not_ge hlt
+  have hij : jMin ≠ i := fun h => hgt.ne (h ▸ hjMin)
+  have hw_upd : weakestLink (Function.update x i z) = z := by
+    refine le_antisymm ?_ (le_inf' _ _ fun k _ => ?_)
+    · simpa only [weakestLink, Function.update_of_ne hij, hjMin.symm] using
+        inf'_le (Function.update x i z) (mem_univ jMin)
+    · rcases eq_or_ne i k with rfl | hk
+      · simp
+      · simpa only [Function.update_of_ne hk.symm] using inf'_le x (mem_univ k)
+  have hle := hx i z
+  simp only [weakestLinkGame, toCostGame, hw_upd, Function.update_self] at hle
+  cast_nlinarith [hgt, hCost i]
+
 /-- **Varian's Fact 2, continuum characterization** ([Varian2004], §3.2, eqs. (1)–(2), p. 4): with
 at least two agents (`[Nontrivial ι]`), a profile `x` is a pure Nash equilibrium of the
 weakest-link game if and only if all agents exert the same effort `z ≤ inf_i xBar i`. -/
@@ -737,22 +849,7 @@ theorem isPureNash_weakestLinkGame_iff [Nontrivial ι] {xBar : ι → ℝ≥0}
       ∃ z ≤ univ.inf' univ_nonempty xBar, x = fun _ => z := by
   refine ⟨fun hN => ?_, ?_⟩
   · set z : ℝ≥0 := weakestLink x
-    obtain ⟨jMin, _, hjMin⟩ := exists_mem_eq_inf' univ_nonempty x
-    have hconst : ∀ i, x i = z := fun i => le_antisymm (by
-      by_contra hlt
-      have hgt : z < x i := lt_of_not_ge hlt
-      have hij : jMin ≠ i := fun h => hgt.ne (h ▸ hjMin)
-      have hw_upd : weakestLink (Function.update x i z) = z := by
-        refine le_antisymm ?_ (le_inf' _ _ fun k _ => ?_)
-        · simpa only [weakestLink, Function.update_of_ne hij, hjMin.symm] using
-            inf'_le (Function.update x i z) (mem_univ jMin)
-        · rcases eq_or_ne i k with rfl | hk
-          · simp
-          · simpa only [Function.update_of_ne hk.symm] using inf'_le x (mem_univ k)
-      have hle := hN i z
-      simp only [weakestLinkGame, toCostGame, hw_upd, Function.update_self] at hle
-      cast_nlinarith [hgt, hCost i]) (inf'_le x (mem_univ i))
-    have hx_eq : x = fun _ => z := funext hconst
+    have hx_eq : x = fun _ => z := R.weakestLink_eq_const_of_isPureNash hCost hN
     refine ⟨z, le_inf' _ _ fun i _ => by
       by_contra hlt
       have hgt : xBar i < z := lt_of_not_ge hlt
@@ -816,6 +913,295 @@ theorem identicalAgents_weakestLink_socialOpt_isPureNash {v c : ℝ} {xStar : �
     simp only [hVal_eq, hCost_eq, sum_const, card_univ, nsmul_eq_mul]
     linarith [mul_le_mul_of_nonneg_left (hOpt z) (Nat.cast_nonneg (Fintype.card ι))]
   exact ⟨hNash, R.socialCost_weakestLinkGame_const_le hCost0 hSoc⟩
+
+/-- Effective reliability parameters faced by agents under Varian's §7.2 **mutual strict
+liability** rule ([Varian2004], §7.2, eqs. (7)-(11), p. 10): intended for `|ι| ≥ 2` (where
+`(Fintype.card ι : ℝ) - 1 ≠ 0`; all theorems on this rule guard `|ι| ≥ 2` via `[Nontrivial ι]`,
+`Fintype.card ι = 2`, or an asymmetry witness). Upon system failure, each agent `i` is compensated
+for their own loss `val i` and pays an equal `1 / (|ι| - 1)` share of every other agent's loss,
+yielding effective valuation `(∑ j ∈ univ.erase i, val j) / (|ι| - 1)`. For two agents
+(`|ι| = 2`), this reduces identically to swapping valuations `v_1` and `v_2` in eqs. (10)-(11). -/
+@[expose] def weakestLinkStrictLiabilitySpec : SystemReliabilitySpec ι where
+  val i := (∑ j ∈ univ.erase i, R.val j) / ((Fintype.card ι : ℝ) - 1)
+  unitCost := R.unitCost
+  prob := R.prob
+
+/-- Weakest-link game under Varian's §7.2 **mutual strict liability** rule
+([Varian2004], §7.2, eqs. (7)-(11), p. 10): each agent `i` minimizes expected liability payment
+plus effort expenditure
+`((∑ j ∈ univ.erase i, val j) / (|ι| - 1)) * (1 - prob (weakestLink x)) + unitCost i * x i`. -/
+abbrev weakestLinkStrictLiabilityGame : CostGame ι (fun _ => ℝ≥0) :=
+  R.weakestLinkStrictLiabilitySpec.weakestLinkGame
+
+omit [Nonempty ι] in
+/-- Mutual strict liability preserves each agent's unit effort cost. -/
+@[simp] theorem weakestLinkStrictLiabilitySpec_unitCost :
+    R.weakestLinkStrictLiabilitySpec.unitCost = R.unitCost := rfl
+
+omit [Nonempty ι] in
+/-- Mutual strict liability preserves the system reliability curve. -/
+@[simp] theorem weakestLinkStrictLiabilitySpec_prob :
+    R.weakestLinkStrictLiabilitySpec.prob = R.prob := rfl
+
+omit [Nonempty ι] in
+/-- Budget balance of mutual strict liability: for `|ι| ≥ 2`, the effective strict-liability
+valuations sum to the total valuation `∑ i, R.val i`. -/
+theorem sum_weakestLinkStrictLiabilitySpec_val [Nontrivial ι] :
+    ∑ i, R.weakestLinkStrictLiabilitySpec.val i = ∑ i, R.val i := by
+  have hcard : (1 : ℝ) < Fintype.card ι := Nat.one_lt_cast.mpr Fintype.one_lt_card
+  have hden : (Fintype.card ι : ℝ) - 1 ≠ 0 := sub_ne_zero.mpr hcard.ne'
+  simp only [weakestLinkStrictLiabilitySpec, div_eq_mul_inv, ← sum_mul]
+  have hsum : ∑ i : ι, ∑ j ∈ univ.erase i, R.val j =
+      ((Fintype.card ι : ℝ) - 1) * ∑ j : ι, R.val j := by
+    have herase : ∀ i : ι, ∑ j ∈ univ.erase i, R.val j = (∑ j : ι, R.val j) - R.val i :=
+      fun i => eq_sub_of_add_eq' (add_sum_erase univ R.val (mem_univ i))
+    simp only [herase, sum_sub_distrib, sum_const, card_univ, nsmul_eq_mul]
+    ring
+  rw [hsum, mul_assoc, mul_comm (∑ j : ι, R.val j), ← mul_assoc, mul_inv_cancel₀ hden, one_mul]
+
+omit [Nonempty ι] in
+/-- In the two-agent case (`|ι| = 2`, `i ≠ j`), mutual strict liability assigns agent `i` the
+other agent's valuation `R.val j` ([Varian2004], §7.2, eqs. (10)-(11), p. 10). -/
+theorem weakestLinkStrictLiabilitySpec_val_of_card_eq_two
+    (hcard : Fintype.card ι = 2) {i j : ι} (hij : i ≠ j) :
+    R.weakestLinkStrictLiabilitySpec.val i = R.val j := by
+  have herase : univ.erase i = {j} := by
+    have hcard1 : (univ.erase i).card = 1 := by
+      rw [card_erase_of_mem (mem_univ i), card_univ, hcard]
+    obtain ⟨k, hk⟩ := card_eq_one.mp hcard1
+    have hjk : j = k := mem_singleton.mp (hk ▸ mem_erase.mpr ⟨hij.symm, mem_univ j⟩)
+    exact hjk ▸ hk
+  simp only [weakestLinkStrictLiabilitySpec, herase, sum_singleton, hcard, Nat.cast_ofNat]
+  ring
+
+/-- Bridge to Varian's eqs. (7)-(8) and (10)-(11) ([Varian2004], §7.2, p. 10): in the two-agent
+mutual strict-liability game (`|ι| = 2`, `i ≠ j`), player `i`'s cost equals `R.val i` minus
+Varian's mutual-compensation net payoff
+`v_i P(x) - (1 - P(x)) v_j + (1 - P(x)) v_i - c_i x_i`. -/
+theorem cost_weakestLinkStrictLiabilityGame_of_card_eq_two
+    (hcard : Fintype.card ι = 2) {i j : ι} (hij : i ≠ j) (x : ι → ℝ≥0) :
+    R.weakestLinkStrictLiabilityGame.cost i x =
+      R.val i - (R.val i * R.prob (weakestLink x) -
+        (1 - R.prob (weakestLink x)) * R.val j +
+        (1 - R.prob (weakestLink x)) * R.val i - R.unitCost i * (x i : ℝ)) := by
+  have hval := R.weakestLinkStrictLiabilitySpec_val_of_card_eq_two hcard hij
+  simp only [weakestLinkStrictLiabilityGame, weakestLinkGame, toCostGame]
+  rw [hval]
+  simp only [weakestLinkStrictLiabilitySpec]
+  ring
+
+omit [Nonempty ι] in
+/-- In the two-agent case (`|ι| = 2`, `i ≠ j`), asymmetry of strict-liability valuation-cost
+ratios (`w_i / c_i ≠ w_j / c_j`) is equivalent to Varian's condition `v_i * c_i ≠ v_j * c_j`
+([Varian2004], §7.2, p. 10). -/
+theorem weakestLinkStrictLiabilitySpec_ratio_ne_iff_of_card_eq_two
+    (hcard : Fintype.card ι = 2) {i j : ι} (hij : i ≠ j)
+    (hCost : ∀ k, R.unitCost k ≠ 0) :
+    R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i ≠
+      R.weakestLinkStrictLiabilitySpec.val j / R.unitCost j ↔
+      R.val i * R.unitCost i ≠ R.val j * R.unitCost j := by
+  rw [R.weakestLinkStrictLiabilitySpec_val_of_card_eq_two hcard hij,
+    R.weakestLinkStrictLiabilitySpec_val_of_card_eq_two hcard hij.symm,
+    ne_eq, ne_eq, div_eq_div_iff (hCost i) (hCost j)]
+  exact ⟨fun h heq => h (by linarith), fun h heq => h (by linarith)⟩
+
+omit [Nonempty ι] in
+private theorem exists_strictLiability_mul_lt {a b : ℝ} (hb : 0 < b)
+    (hCost : ∀ i, 0 < R.unitCost i)
+    (hAsym : ∃ i j, R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i ≠
+      R.weakestLinkStrictLiabilitySpec.val j / R.unitCost j)
+    (hSum : (∑ k, R.val k) * a ≤ (∑ k, R.unitCost k) * b) :
+    ∃ i, R.weakestLinkStrictLiabilitySpec.val i * a < R.unitCost i * b := by
+  obtain ⟨i₁, i₂, hne⟩ := hAsym
+  have : Nontrivial ι := ⟨⟨i₁, i₂, fun h => hne (by rw [h])⟩⟩
+  by_contra hge
+  push Not at hge
+  have hsum_le : ∑ i : ι, R.weakestLinkStrictLiabilitySpec.val i * a ≤
+      ∑ i : ι, R.unitCost i * b := by
+    rwa [← sum_mul, ← sum_mul, R.sum_weakestLinkStrictLiabilitySpec_val]
+  have hsum_eq : ∑ i : ι, R.unitCost i * b =
+      ∑ i : ι, R.weakestLinkStrictLiabilitySpec.val i * a :=
+    le_antisymm (sum_le_sum fun i _ => hge i) hsum_le
+  have hall := (sum_eq_sum_iff_of_le fun i _ => hge i).mp hsum_eq
+  have ha : a ≠ 0 := fun h0 =>
+    (mul_pos (hCost i₁) hb).ne' (by simpa [h0] using hall i₁ (mem_univ i₁))
+  have hratio : ∀ i, R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i = b / a := fun i =>
+    (div_eq_div_iff (hCost i).ne' ha).mpr ((hall i (mem_univ i)).symm.trans (mul_comm _ _))
+  exact hne ((hratio i₁).trans (hratio i₂).symm)
+
+/-- **Characterization of mutual strict-liability weakest-link pure Nash equilibria**
+([Varian2004], §7.2, eqs. (10)-(13), p. 10): with at least two positive-cost agents and strictly
+concave reliability, `x` is a pure Nash equilibrium of `R.weakestLinkStrictLiabilityGame` if and
+only if all agents exert the same effort `z ≤ inf_i xHat i`, where `xHat i` solves agent `i`'s
+strict-liability standalone problem (eqs. (12)-(13), `v_2 P'(x) = c_1` and `v_1 P'(x) = c_2`, in
+the two-agent case). -/
+theorem isPureNash_weakestLinkStrictLiabilityGame_iff [Nontrivial ι] {xHat : ι → ℝ≥0}
+    (hConc : StrictConcaveOn ℝ (Set.Ici 0) R.prob)
+    (hCost : ∀ i, 0 < R.unitCost i)
+    (hOpt : ∀ i, IsStandaloneOpt R.prob
+      (R.weakestLinkStrictLiabilitySpec.val i) (R.unitCost i) (xHat i))
+    (x : ι → ℝ≥0) :
+    R.weakestLinkStrictLiabilityGame.IsPureNash x ↔
+      ∃ z ≤ univ.inf' univ_nonempty xHat, x = fun _ => z := by
+  by_cases hpos : ∀ i, 0 < R.weakestLinkStrictLiabilitySpec.val i
+  · exact R.weakestLinkStrictLiabilitySpec.isPureNash_weakestLinkGame_iff hConc hpos hCost hOpt x
+  · push Not at hpos
+    obtain ⟨i₀, hi₀⟩ := hpos
+    obtain ⟨hxHat0, hstrict⟩ :=
+      (hOpt i₀).eq_zero_and_strict_lt_of_nonpos hConc hi₀ (hCost i₀)
+    have hinf0 : univ.inf' univ_nonempty xHat = 0 :=
+      le_antisymm (hxHat0 ▸ inf'_le xHat (mem_univ i₀)) zero_le
+    refine ⟨fun hN => ?_, ?_⟩
+    · set z : ℝ≥0 := weakestLink x
+      have hx_eq : x = fun _ => z :=
+        R.weakestLinkStrictLiabilitySpec.weakestLink_eq_const_of_isPureNash hCost hN
+      have hz0 : z = 0 := by
+        by_contra hne
+        have hdev := hN i₀ 0
+        simp only [weakestLinkStrictLiabilityGame, weakestLinkGame, toCostGame,
+          weakestLinkStrictLiabilitySpec_prob, weakestLinkStrictLiabilitySpec_unitCost,
+          hx_eq, weakestLink_const, weakestLink_update_const_of_le i₀ zero_le,
+          Function.update_self, NNReal.coe_zero] at hdev
+        linarith [hstrict z hne]
+      exact ⟨0, hinf0.ge, hz0 ▸ hx_eq⟩
+    · rintro ⟨z, hz, rfl⟩ i a
+      have hz0 : z = 0 := le_antisymm (hz.trans hinf0.le) zero_le
+      subst hz0
+      obtain ⟨j, hj⟩ := exists_ne i
+      simp only [weakestLinkStrictLiabilityGame, weakestLinkGame, toCostGame,
+        weakestLinkStrictLiabilitySpec_prob, weakestLinkStrictLiabilitySpec_unitCost,
+        weakestLink_const, weakestLink_update_const_of_ge hj zero_le, Function.update_self]
+      exact add_le_add_right
+        (mul_le_mul_of_nonneg_left (NNReal.coe_le_coe.mpr zero_le) (hCost i).le) _
+
+/-- **Balanced-ratio optimality under mutual strict liability** ([Varian2004], §7.2, p. 10):
+when all agents share the same strict-liability valuation-cost ratio (`w_i / c_i = w_j / c_j`,
+which for two agents is Varian's condition `v_1 * c_1 = v_2 * c_2`), the socially optimal profile
+`fun _ => zOpt` is a pure Nash equilibrium of `R.weakestLinkStrictLiabilityGame`. -/
+theorem isPureNash_weakestLinkStrictLiabilityGame_of_ratio_eq [Nontrivial ι] {zOpt : ℝ≥0}
+    (hCost : ∀ i, 0 < R.unitCost i)
+    (hBal : ∀ i j, R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i =
+      R.weakestLinkStrictLiabilitySpec.val j / R.unitCost j)
+    (hSoc : IsStandaloneOpt R.prob (∑ i, R.val i) (∑ i, R.unitCost i) zOpt) :
+    R.weakestLinkStrictLiabilityGame.IsPureNash (fun _ => zOpt) := by
+  have hC : 0 < ∑ k, R.unitCost k := sum_pos (fun k _ => hCost k) univ_nonempty
+  have hOpt : ∀ i, IsStandaloneOpt R.prob
+      (R.weakestLinkStrictLiabilitySpec.val i) (R.unitCost i) zOpt := fun i z => by
+    have hsum : ∑ k, R.val k =
+        (R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i) * ∑ k, R.unitCost k := by
+      rw [← R.sum_weakestLinkStrictLiabilitySpec_val, mul_sum]
+      exact sum_congr rfl fun j _ => by rw [hBal i j, div_mul_cancel₀ _ (hCost j).ne']
+    have hwi : R.weakestLinkStrictLiabilitySpec.val i =
+        (R.unitCost i / ∑ k, R.unitCost k) * ∑ k, R.val k := by
+      rw [hsum]
+      field_simp [(hCost i).ne', hC.ne']
+    have hscale := mul_le_mul_of_nonneg_left (hSoc z) (div_pos (hCost i) hC).le
+    have hci : (R.unitCost i / ∑ k, R.unitCost k) * ∑ k, R.unitCost k = R.unitCost i :=
+      div_mul_cancel₀ _ hC.ne'
+    rw [mul_add, ← mul_assoc, ← mul_assoc, hci, mul_add, ← mul_assoc, ← mul_assoc, hci] at hscale
+    simpa only [hwi] using hscale
+  intro i a
+  rcases le_or_gt a zOpt with ha | ha
+  · simpa only [weakestLinkStrictLiabilityGame, weakestLinkGame, toCostGame,
+      weakestLinkStrictLiabilitySpec_prob, weakestLinkStrictLiabilitySpec_unitCost,
+      weakestLink_const, weakestLink_update_const_of_le i ha, Function.update_self] using hOpt i a
+  · obtain ⟨j, hj⟩ := exists_ne i
+    simp only [weakestLinkStrictLiabilityGame, weakestLinkGame, toCostGame,
+      weakestLinkStrictLiabilitySpec_prob, weakestLinkStrictLiabilitySpec_unitCost,
+      weakestLink_const, weakestLink_update_const_of_ge hj ha.le, Function.update_self]
+    exact add_le_add_right (mul_le_mul_of_nonneg_left (NNReal.coe_le_coe.mpr ha.le) (hCost i).le) _
+
+/-- **Varian's Fact 9, strict-liability inadequacy (social optimum not Nash)** ([Varian2004],
+§7.2, eqs. (7)-(13), pp. 10-11): when agents have positive unit costs and asymmetric
+strict-liability valuation-cost ratios (`∃ i j, w_i / c_i ≠ w_j / c_j`, which for two agents is
+`v_1 * c_1 ≠ v_2 * c_2`), and the socially optimal effort `zOpt > 0` satisfies the interior
+first-order condition `(∑ i, val i) * P' = ∑ i, unitCost i`, the socially optimal profile
+`fun _ => zOpt` is **not** a pure Nash equilibrium of `R.weakestLinkStrictLiabilityGame`. -/
+theorem not_isPureNash_weakestLinkStrictLiabilityGame_socialOpt
+    {zOpt : ℝ≥0} {P' : ℝ}
+    (hCost : ∀ i, 0 < R.unitCost i)
+    (hAsym : ∃ i j, R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i ≠
+      R.weakestLinkStrictLiabilitySpec.val j / R.unitCost j)
+    (hzOpt_pos : 0 < zOpt) (hDeriv : HasDerivAt R.prob P' zOpt)
+    (hFOC : (∑ i, R.val i) * P' = ∑ i, R.unitCost i) :
+    ¬ R.weakestLinkStrictLiabilityGame.IsPureNash (fun _ => zOpt) := by
+  obtain ⟨i, hwp⟩ := R.exists_strictLiability_mul_lt (a := P') zero_lt_one hCost hAsym
+    (by linarith [hFOC])
+  rw [mul_one] at hwp
+  intro hNash
+  set w := R.weakestLinkStrictLiabilitySpec.val i
+  have hslope_lim : Filter.Tendsto (fun y => w * slope R.prob zOpt y)
+      (nhdsWithin (zOpt : ℝ) {(zOpt : ℝ)}ᶜ) (nhds (w * P')) :=
+    (hasDerivAt_iff_tendsto_slope.mp hDeriv).const_mul w
+  have hmem := hslope_lim.eventually (Iio_mem_nhds hwp)
+  obtain ⟨δ, hδ, hball⟩ := Metric.eventually_nhds_iff.mp (eventually_nhdsWithin_iff.mp hmem)
+  set yR : ℝ := max 0 ((zOpt : ℝ) - δ / 2)
+  have hy_lt : yR < (zOpt : ℝ) := max_lt hzOpt_pos (by linarith)
+  have hy_dist : dist yR (zOpt : ℝ) < δ := by
+    rw [Real.dist_eq, abs_of_neg (sub_neg.mpr hy_lt)]
+    linarith [le_max_right 0 ((zOpt : ℝ) - δ / 2)]
+  have hslope_lt : w * slope R.prob zOpt yR < R.unitCost i :=
+    hball hy_dist (Set.mem_compl_singleton_iff.mpr hy_lt.ne)
+  rw [slope_def_field] at hslope_lt
+  have hden_pos : 0 < (zOpt : ℝ) - yR := sub_pos.mpr hy_lt
+  let yNN : ℝ≥0 := ⟨yR, le_max_left _ _⟩
+  have hdev := hNash i yNN
+  have hle_nn : yNN ≤ zOpt := NNReal.coe_le_coe.mp hy_lt.le
+  simp only [weakestLinkStrictLiabilityGame, weakestLinkGame, toCostGame,
+    weakestLinkStrictLiabilitySpec_prob, weakestLinkStrictLiabilitySpec_unitCost,
+    weakestLink_const, weakestLink_update_const_of_le i hle_nn] at hdev
+  rw [Function.update_self] at hdev
+  have hmul_lt : w * (R.prob zOpt - R.prob yR) < R.unitCost i * ((zOpt : ℝ) - yR) := by
+    have hrew : w * ((R.prob yR - R.prob zOpt) / (yR - (zOpt : ℝ))) =
+        w * (R.prob zOpt - R.prob yR) / ((zOpt : ℝ) - yR) := by
+      rw [← neg_sub (R.prob zOpt), ← neg_sub (zOpt : ℝ), neg_div_neg_eq, mul_div_assoc]
+    rw [hrew, div_lt_iff₀ hden_pos] at hslope_lt
+    exact hslope_lt
+  change w * (1 - R.prob zOpt) + R.unitCost i * (zOpt : ℝ) ≤
+    w * (1 - R.prob yR) + R.unitCost i * yR at hdev
+  linarith
+
+/-- **Varian's Fact 9, strict-liability inadequacy (all equilibria suboptimal)** ([Varian2004],
+§7.2, eqs. (7)-(13), pp. 10-11): with strictly concave reliability, positive unit costs, an interior
+social optimum `zOpt > 0` where `R.prob` is differentiable, and asymmetric strict-liability
+valuation-cost ratios (`∃ i j, w_i / c_i ≠ w_j / c_j`, which for two agents is
+`v_1 * c_1 ≠ v_2 * c_2`), **every** pure Nash equilibrium `x` of
+`R.weakestLinkStrictLiabilityGame` strictly underprovides effort (`weakestLink x < zOpt`) and
+incurs strictly higher social cost than the socially optimal profile `fun _ => zOpt`. -/
+theorem weakestLink_lt_socialOpt_of_isPureNash_strictLiability
+    {zOpt : ℝ≥0}
+    (hConc : StrictConcaveOn ℝ (Set.Ici 0) R.prob)
+    (hCost : ∀ i, 0 < R.unitCost i)
+    (hSoc : IsStandaloneOpt R.prob (∑ i, R.val i) (∑ i, R.unitCost i) zOpt)
+    (hAsym : ∃ i j, R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i ≠
+      R.weakestLinkStrictLiabilitySpec.val j / R.unitCost j)
+    (hzOpt_pos : 0 < zOpt) (hDiff : DifferentiableAt ℝ R.prob zOpt)
+    {x : ι → ℝ≥0} (hx : R.weakestLinkStrictLiabilityGame.IsPureNash x) :
+    weakestLink x < zOpt ∧
+      R.weakestLinkGame.socialCost (fun _ => zOpt) < R.weakestLinkGame.socialCost x := by
+  have hVal : 0 < ∑ i, R.val i := by
+    by_contra hle
+    have hC : 0 < ∑ k, R.unitCost k := sum_pos (fun k _ => hCost k) univ_nonempty
+    exact hzOpt_pos.ne' (hSoc.eq_zero_and_strict_lt_of_nonpos hConc (not_lt.mp hle) hC).1
+  obtain ⟨z, rfl⟩ : ∃ z, x = fun _ => z :=
+    ⟨weakestLink x, R.weakestLinkStrictLiabilitySpec.weakestLink_eq_const_of_isPureNash hCost hx⟩
+  have hz_lt : z < zOpt := by
+    by_contra hge
+    rcases eq_or_lt_of_le (not_lt.mp hge) with rfl | hgt
+    · exact R.not_isPureNash_weakestLinkStrictLiabilityGame_socialOpt hCost hAsym hzOpt_pos
+        hDiff.hasDerivAt (hSoc.hasDerivAt_mul_eq hzOpt_pos hDiff.hasDerivAt) hx
+    · have hdz : 0 < (z : ℝ) - (zOpt : ℝ) := sub_pos.mpr (NNReal.coe_lt_coe.mpr hgt)
+      obtain ⟨i, hi⟩ := R.exists_strictLiability_mul_lt (a := R.prob z - R.prob zOpt)
+        hdz hCost hAsym (by linarith [hSoc z])
+      have hdev := hx i zOpt
+      simp only [weakestLinkStrictLiabilityGame, weakestLinkGame, toCostGame,
+        weakestLinkStrictLiabilitySpec_prob, weakestLinkStrictLiabilitySpec_unitCost,
+        weakestLink_const, weakestLink_update_const_of_le i hgt.le, Function.update_self] at hdev
+      linarith
+  refine ⟨by rwa [weakestLink_const], ?_⟩
+  simp only [CostGame.socialCost, weakestLinkGame, toCostGame, sum_add_distrib, ← sum_mul,
+    weakestLink_const]
+  exact hSoc.strict_lt_of_ne hConc hVal hz_lt.ne
 
 /-- Weakest-link game under Varian's §7.2 **negligence rule** with due-care threshold `zDue`
 ([Varian2004], §7.2, pp. 10–11): an agent meeting due care (`zDue ≤ x i`) bears no external
@@ -1051,36 +1437,11 @@ theorem exists_eq_single_of_isPureNash_bestShotGame [Nonempty ι] {xBar : ι →
     have hle := hx k (xBar k)
     simp only [bestShotGame, toCostGame, ← hx_k, hupd, bestShot_pi_single,
       Pi.single_eq_same] at hle
-    rcases lt_trichotomy (R.val k) 0 with hVneg | hV0 | hVpos
-    · have hpair : ∀ u v : ℝ≥0, u < v →
-          R.val k * (1 - R.prob v) + R.unitCost k * (v : ℝ) ≤
-            R.val k * (1 - R.prob (xBar k)) + R.unitCost k * (xBar k : ℝ) → False := by
-        intro u v huv hfv
-        have huvR : (u : ℝ) < (v : ℝ) := huv
-        let w : ℝ≥0 := ⟨2 * (v : ℝ) - (u : ℝ), by linarith [u.coe_nonneg, v.coe_nonneg]⟩
-        have hw : (w : ℝ) = 2 * (v : ℝ) - (u : ℝ) := rfl
-        have hsc := @hConc.2 (u : ℝ) u.coe_nonneg (w : ℝ) w.coe_nonneg (by linarith)
-          (1 / 2 : ℝ) (1 / 2 : ℝ) (by norm_num) (by norm_num) (by norm_num)
-        have hmid : (1 / 2 : ℝ) • (u : ℝ) + (1 / 2 : ℝ) • (w : ℝ) = (v : ℝ) := by
-          simp only [smul_eq_mul, hw]
-          ring
-        rw [hmid, smul_eq_mul, smul_eq_mul] at hsc
-        have hVsc := mul_lt_mul_of_neg_left hsc hVneg
-        have hCw : R.unitCost k * (w : ℝ) + R.unitCost k * (u : ℝ) =
-            2 * (R.unitCost k * (v : ℝ)) := by
-          rw [hw]
-          ring
-        linarith [hOpt k u, hOpt k w]
-      rcases lt_or_gt_of_ne hne with hlt | hlt
-      · exact hpair (x k) (xBar k) hlt le_rfl
-      · exact hpair (xBar k) (x k) hlt hle
-    · have hopt0 := hOpt k 0
-      simp only [hV0, zero_mul, zero_add, NNReal.coe_zero, mul_zero] at hle hopt0
-      have hxBar0 : (xBar k : ℝ) = 0 :=
-        le_antisymm (nonpos_of_mul_nonpos_right hopt0 (hCost k)) (xBar k).coe_nonneg
-      have hxk0 : (x k : ℝ) = 0 :=
-        le_antisymm (nonpos_of_mul_nonpos_right (by linarith) (hCost k)) (x k).coe_nonneg
-      exact hne (NNReal.coe_injective (hxk0.trans hxBar0.symm))
+    rcases le_or_gt (R.val k) 0 with hVle | hVpos
+    · obtain ⟨hxBar0, hstrict⟩ := (hOpt k).eq_zero_and_strict_lt_of_nonpos hConc hVle (hCost k)
+      rw [hxBar0] at hle hne
+      simp only [NNReal.coe_zero] at hle
+      linarith [hstrict (x k) hne]
     · linarith [(hOpt k).strict_lt_of_ne hConc hVpos hne]
   refine ⟨k, funext fun j => ?_⟩
   rcases eq_or_ne k j with rfl | hjk
