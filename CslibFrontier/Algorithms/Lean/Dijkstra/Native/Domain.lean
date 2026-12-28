@@ -31,7 +31,6 @@ and domain transport, not native instruction bounds.
 * `loopStep_eq_link`: complete program equality for the original round.
 * `initial_loop_safe_insert`: initial loop admissibility after setting the source distance and
   inserting the source into the queue.
-* `start_safe`: the same admissibility for any client that starts from one vertex.
 -/
 
 public section
@@ -40,6 +39,29 @@ namespace Cslib.Algorithms.Lean.Dijkstra.Native
 
 open Cslib.DataStructure Cslib.DataStructure.Memory Cslib.DataStructure.PriorityQueue
 open Cslib.WordRAM Cslib.WordRAM.Realization
+
+/-- An admissible single-vertex `seed` history supplies the insert or decrease-key
+precondition. -/
+theorem seed_valid_queue {n K V : ℕ}
+    {pq : IndexedMinPQ.State n} {dist : Dictionary.State n} {adj : AdjacencyList.State n}
+    (v : Fin n) (d : ℕ)
+    (hv : (spec n K V).ValidHistory (pq, dist, adj)
+      ((spec n K V).clientHistory (pq, dist, adj) (seed [(v, d)]))) :
+    match dist v with
+    | none => IndexedMinPQ.valid K pq (.insert v d)
+    | some old => d < old → IndexedMinPQ.valid K pq (.decreaseKey v d) := by
+  rw [seed_singleton] at hv
+  unfold relaxDist at hv
+  dsimp only [getDist, setDist, queue, StateTransitionSpec.clientHistory,
+    StateTransitionSpec.runClient, PFunctor.FreeM.lift, PFunctor.FreeM.bind,
+    Bind.bind, Pure.pure, PFunctor.FreeM.instBind, PFunctor.FreeM.instPure,
+    StateTransitionSpec.stepFn, productStepFn, Dictionary.step] at hv
+  rcases hd : dist v with _ | old
+  · rw [hd] at hv
+    exact hv.2.2.1
+  · intro hc
+    simp only [hd, ite_eq_left hc] at hv
+    exact hv.2.2.1
 
 /-- The original relaxation history supplies the reached insert or decrease-key precondition. -/
 theorem relax_valid_queue {n K V : ℕ}
@@ -51,20 +73,17 @@ theorem relax_valid_queue {n K V : ℕ}
     match dist v with
     | none => IndexedMinPQ.valid K pq (.insert v (du + c))
     | some old => du + c < old → IndexedMinPQ.valid K pq (.decreaseKey v (du + c)) := by
+  refine seed_valid_queue (V := V) (adj := adj) v (du + c) ?_
+  rw [seed_singleton]
   unfold relaxEdge at hv
-  dsimp only [edge, getDist, setDist, queue, StateTransitionSpec.clientHistory,
-    StateTransitionSpec.runClient, PFunctor.FreeM.lift, PFunctor.FreeM.bind,
-    Bind.bind, Pure.pure, PFunctor.FreeM.instBind, PFunctor.FreeM.instPure,
-    StateTransitionSpec.stepFn, productStepFn] at hv
-  rw [hg] at hv
-  dsimp only [Dictionary.step, StateTransitionSpec.runClient, PFunctor.FreeM.bind,
-    Bind.bind, Pure.pure, PFunctor.FreeM.instBind, PFunctor.FreeM.instPure] at hv
-  rcases hd : dist v with _ | old
-  · rw [hd] at hv
-    exact hv.2.2.2.1
-  · intro hc
-    simp only [hd, ite_eq_left hc] at hv
-    exact hv.2.2.2.1
+  rw [StateTransitionSpec.clientHistory_bind, StateTransitionSpec.validHistory_append] at hv
+  have hres : (spec n K V).clientResult (pq, dist, adj) (edge u i) = (v, c) :=
+    congrArg Prod.snd hg
+  have hst : (spec n K V).clientState (pq, dist, adj) (edge u i) = (pq, dist, adj) :=
+    Prod.ext rfl (Prod.ext rfl (congrArg Prod.fst hg))
+  have hv2 := hv.2
+  rw [StateTransitionSpec.run_runClient, hres, hst] at hv2
+  exact hv2
 
 
 /-- The suffix of the original adjacency scan after the first `i` edges. -/
@@ -388,34 +407,6 @@ theorem boundedRound_rest {n K V a : ℕ} {pq : IndexedMinPQ.State n} {dist : Di
     StateTransitionSpec.validHistory_append] at hv
   exact hv.1
 
-/-- Writing the distance `0` of `src` and inserting its key by `ins0` leaves the rest of the client
-admissible, with the queued keys still bounded by `K`. -/
-theorem start_safe {n K V w base : ℕ} {α : Type} (M : Refinement (spec n K V) (Memory.spec w))
-    (src : Fin n) (rest : (spec n K V).Client α) (ins0 : Memory.Prog Unit)
-    (hset : M.methods (.inr (.inl (.insert src 0))) = write (base + src.val) 1)
-    (hins : M.methods (.inl (.insert src 0)) = ins0)
-    (s : Memory.State) (hi : M.inv s) (hb : ∀ v k, (M.abs s).1 v = some k → k ≤ K)
-    (hv : (spec n K V).ValidHistory (M.abs s) ((spec n K V).clientHistory (M.abs s)
-      (setDist src 0 >>= fun _ => queue (.insert src 0) >>= fun _ => rest))) :
-    let t := (Memory.spec 0).clientState
-      ⟨Function.update s.mem (base + src.val) 1, s.frontier⟩ ins0
-    M.inv t ∧ (∀ v k, (M.abs t).1 v = some k → k ≤ K) ∧
-      (spec n K V).ValidHistory (M.abs t) ((spec n K V).clientHistory (M.abs t) rest) := by
-  let p : (spec n K V).Client Unit := setDist src 0 >>= fun _ => queue (.insert src 0)
-  rw [show (setDist src 0 >>= fun _ => queue (.insert src 0) >>= fun _ => rest) =
-      p >>= fun _ => rest from (bind_assoc _ _ _).symm, StateTransitionSpec.clientHistory_bind,
-    StateTransitionSpec.validHistory_append, StateTransitionSpec.run_runClient] at hv
-  obtain ⟨_, _, hstate, hinv⟩ := M.simulates_client p hi hv.1
-  have hpeq : link M.methods p = (do write (base + src.val) 1; ins0) := by
-    exact (PFunctor.FreeM.liftM_bind M.methods (setDist src 0) _).trans
-      (congrArg₂ Bind.bind
-        ((PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M.methods
-          (.inr (.inl (.insert src 0)))).trans hset)
-        (funext fun _ => (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M.methods
-          (.inl (.insert src 0))).trans hins))
-  rw [hpeq, StateTransitionSpec.clientState_bind, clientState_width] at hstate hinv
-  exact ⟨hinv, hstate ▸ client_keys (M.abs s) p hv.1 hb, hstate ▸ hv.2⟩
-
 /-- Installing the source distance word at `f + G.source.val` and executing the queue insertion
 `ins0` leaves an admissible main loop with queued keys bounded by `K`. -/
 theorem initial_loop_safe_insert {K V w f : ℕ}
@@ -430,8 +421,26 @@ theorem initial_loop_safe_insert {K V w f : ℕ}
       ⟨Function.update s.mem (f + G.source.val) 1, s.frontier⟩ ins0
     M.inv t ∧ (∀ v k, (M.abs t).1 v = some k → k ≤ K) ∧
       (spec G.n K V).ValidHistory (M.abs t)
-        ((spec G.n K V).clientHistory (M.abs t) (loop G.n)) :=
-  start_safe M G.source (loop G.n) ins0 hset hins s hi (fun v k hk => by cases habs ▸ hk)
-    (habs ▸ (dijkstra_correct G hK hV).1)
+        ((spec G.n K V).clientHistory (M.abs t) (loop G.n)) := by
+  let p : (spec G.n K V).Client Unit :=
+    setDist G.source 0 >>= fun _ => queue (.insert G.source 0)
+  have hv : (spec G.n K V).ValidHistory (M.abs s) ((spec G.n K V).clientHistory (M.abs s)
+      (setDist G.source 0 >>= fun _ => queue (.insert G.source 0) >>= fun _ => loop G.n)) :=
+    habs ▸ (dijkstra_correct G hK hV).1
+  rw [show (setDist G.source 0 >>= fun _ => queue (.insert G.source 0) >>= fun _ => loop G.n) =
+      p >>= fun _ => loop G.n from (bind_assoc _ _ _).symm,
+    StateTransitionSpec.clientHistory_bind, StateTransitionSpec.validHistory_append,
+    StateTransitionSpec.run_runClient] at hv
+  obtain ⟨_, _, hstate, hinv⟩ := M.simulates_client p hi hv.1
+  have hpeq : link M.methods p = (write (f + G.source.val) 1 >>= fun _ => ins0) := by
+    exact (PFunctor.FreeM.liftM_bind M.methods (setDist G.source 0) _).trans
+      (congrArg₂ Bind.bind
+        ((PFunctor.FreeM.liftM_lift (P := (spec G.n K V).signature) M.methods
+          (.inr (.inl (.insert G.source 0)))).trans hset)
+        (funext fun _ => (PFunctor.FreeM.liftM_lift (P := (spec G.n K V).signature) M.methods
+          (.inl (.insert G.source 0))).trans hins))
+  rw [hpeq, StateTransitionSpec.clientState_bind, clientState_width] at hstate hinv
+  exact ⟨hinv, hstate ▸ client_keys (M.abs s) p hv.1 (fun v k hk => by cases habs ▸ hk),
+    hstate ▸ hv.2⟩
 
 end Cslib.Algorithms.Lean.Dijkstra.Native

@@ -51,9 +51,10 @@ computation is not charged.
 ## Main definitions
 
 * `Cslib.Algorithms.Lean.Dijkstra.spec`: the three interfaces of Dijkstra's algorithm.
-* `Cslib.Algorithms.Lean.Dijkstra.relaxEdge`, `Cslib.Algorithms.Lean.Dijkstra.scan`,
-  `Cslib.Algorithms.Lean.Dijkstra.loop`, `Cslib.Algorithms.Lean.Dijkstra.dijkstra`: the client,
-  from relaxing one edge to the whole algorithm.
+* `Cslib.Algorithms.Lean.Dijkstra.relaxDist`, `Cslib.Algorithms.Lean.Dijkstra.relaxEdge`,
+  `Cslib.Algorithms.Lean.Dijkstra.scan`, `Cslib.Algorithms.Lean.Dijkstra.loop`,
+  `Cslib.Algorithms.Lean.Dijkstra.dijkstra`: the client, from relaxing one vertex or edge to the
+  whole algorithm.
 * `Cslib.Algorithms.Lean.Dijkstra.init`, `Cslib.Algorithms.Lean.Dijkstra.HasDistances`: the
   initial state and the final states of the interfaces.
 * `Cslib.Algorithms.Lean.Dijkstra.OpKind`, `Cslib.Algorithms.Lean.Dijkstra.kind`: the kinds of
@@ -116,18 +117,23 @@ abbrev degree (u : Fin n) : (spec n K V).Client ℕ :=
 abbrev edge (u : Fin n) (i : ℕ) : (spec n K V).Client (Fin n × ℕ) :=
   PFunctor.FreeM.lift (P := (spec n K V).signature) (.inr (.inr (.edge u i)))
 
+/-- Relax the tentative distance of `v` to `d`. An unreached target is reached and inserted into
+the queue; a reached target whose distance improves has its key decreased. -/
+def relaxDist (v : Fin n) (d : ℕ) : (spec n K V).Client Unit := do
+  match ← getDist v with
+  | none =>
+    setDist v d
+    queue (.insert v d)
+  | some dv =>
+    if d < dv then
+      setDist v d
+      queue (.decreaseKey v d)
+
 /-- Relax the `i`-th edge out of `u`, a vertex at distance `du`. An unreached target is reached
 and inserted into the queue; a reached target whose distance improves has its key decreased. -/
 def relaxEdge (u : Fin n) (du i : ℕ) : (spec n K V).Client Unit := do
   let (v, c) ← edge u i
-  match ← getDist v with
-  | none =>
-    setDist v (du + c)
-    queue (.insert v (du + c))
-  | some dv =>
-    if du + c < dv then
-      setDist v (du + c)
-      queue (.decreaseKey v (du + c))
+  relaxDist v (du + c)
 
 /-- Relax every edge out of `u`, a vertex at distance `du`. -/
 def scan (u : Fin n) (du : ℕ) : (spec n K V).Client Unit := do
@@ -225,18 +231,6 @@ theorem ClientRuns.mono {s s' : (spec n K V).State} {p : (spec n K V).Client Uni
     (h : ClientRuns rate pU pQ s p s' b) (hb : b ≤ b') : ClientRuns rate pU pQ s p s' b' :=
   ⟨h.1, h.2.1, by have := h.2.2; omega⟩
 
-private theorem ClientRuns.of_bind_pure {s s' : (spec n K V).State} {p : (spec n K V).Client Unit}
-    {b : ℕ} (h : ClientRuns rate pU pQ s (p >>= fun _ => Pure.pure ()) s' b) :
-    ClientRuns rate pU pQ s p s' b := by
-  have hrun : (spec n K V).runClient s (p >>= fun _ => Pure.pure ()) =
-      ((spec n K V).clientResult s p, (spec n K V).clientState s p,
-        (spec n K V).clientHistory s p) := by
-    simp only [Bind.bind, StateTransitionSpec.runClient_bind, StateTransitionSpec.runClient_pure',
-      List.append_nil]
-    rfl
-  simpa only [ClientRuns, StateTransitionSpec.clientHistory, StateTransitionSpec.clientState,
-    hrun] using h
-
 /-- A call followed by a continuation. -/
 theorem ClientRuns.lift_bind {s s' : (spec n K V).State} (o : (spec n K V).Op)
     {k : (spec n K V).Result o → (spec n K V).Client Unit} {b B : ℕ} (hv : (spec n K V).valid s o)
@@ -274,7 +268,7 @@ private theorem syncQ_update {T : Finset (Fin n)} {dm : Dictionary.State n} {v :
 
 /-- Reaching an unreached vertex `v` at distance `d`: record its distance, insert it into the
 queue, and continue with `k`. -/
-theorem ClientRuns.setDist_insert {T : Finset (Fin n)} {dm : Dictionary.State n}
+private theorem ClientRuns.setDist_insert {T : Finset (Fin n)} {dm : Dictionary.State n}
     {adj : AdjacencyList.State n} {v : Fin n} {d : ℕ} {k : (spec n K V).Client Unit}
     {s' : (spec n K V).State} {b : ℕ} (hvT : v ∉ T) (hdm : dm v = none) (hK : d ≤ K) (hV : d < V)
     (hk : ClientRuns rate pU pQ (syncQ T (Function.update dm v (some d)),
@@ -300,6 +294,55 @@ theorem ClientRuns.setDist_insert {T : Finset (Fin n)} {dm : Dictionary.State n}
         (fun _ o => o = none) dm (some d) (by simp) hdm
       simp only [pot, unreached, ← this, Nat.mul_succ, kind]; omega)
 
+/-- Relaxing the tentative distance of `v` to `d` updates the distance map and, unless `v` is
+visited, its key in the queue. A visited target must not improve. -/
+theorem relaxDist_runs (T : Finset (Fin n)) (dm : Dictionary.State n)
+    (adj : AdjacencyList.State n) {v : Fin n} {d : ℕ}
+    (hT : v ∈ T → ∃ dv, dm v = some dv ∧ dv ≤ d) (hK : d ≤ K) (hV : d < V) :
+    ClientRuns rate pU pQ (syncQ T dm, dm, adj) (relaxDist (K := K) (V := V) v d)
+      (syncQ T (Function.update dm v (relaxOpt d (dm v))),
+        Function.update dm v (relaxOpt d (dm v)), adj)
+      (2 * rate .distance +
+        if dm v = none then rate .insert + pQ - pU else rate .decreaseKey) := by
+  unfold relaxDist
+  refine ClientRuns.mono rate
+    (ClientRuns.lift_bind_of_eq rate (.inr (.inl (.query v))) trivial rfl
+      (b := rate .distance +
+        if dm v = none then rate .insert + pQ - pU else rate .decreaseKey) ?_) ?_
+  · dsimp only
+    rcases hdm : dm v with _ | dv
+    · have hvT : v ∉ T := fun h => Option.some_ne_none _ ((hT h).choose_spec.1.symm.trans hdm)
+      simpa only [ClientRuns, client_simps, List.append_nil, relaxOpt, hdm, ↓reduceIte,
+        Nat.add_zero] using
+        ClientRuns.setDist_insert (K := K) (V := V) rate (pU := pU) (pQ := pQ) (adj := adj)
+          hvT hdm hK hV (ClientRuns.pure rate _)
+    · simp only [reduceCtorEq, ↓reduceIte]
+      by_cases hlt : d < dv
+      · have hvT : v ∉ T := fun h => by
+          obtain ⟨_, h1, h2⟩ := hT h
+          simp only [hdm, Option.some.injEq] at h1
+          omega
+        simp only [relaxOpt, min_eq_left hlt.le, hlt, ↓reduceIte]
+        have hq : (IndexedMinPQ.dom (syncQ T (Function.update dm v (some d)))).card =
+            (IndexedMinPQ.dom (syncQ T dm)).card := by
+          rw [← syncQ_update hvT, IndexedMinPQ.dom_decreaseKey
+            (IndexedMinPQ.mem_dom_iff.mpr ⟨dv, by simp [syncQ, hvT, hdm]⟩)]
+        have hunr : unreached (Function.update dm v (some d)) = unreached dm :=
+          congrArg Finset.card <| Finset.filter_apply_update_of_iff Finset.univ
+            (fun _ o => o = none) dm (some d) (by simp [hdm])
+        refine ClientRuns.lift_bind rate (.inr (.inl (.insert v d))) ⟨.inr (by simp [hdm]), hV⟩
+          (b := rate .decreaseKey) ?_ (by simp only [pot, hunr, kind]; omega)
+        refine ⟨⟨⟨⟨dv, by simp [syncQ, hvT, hdm], hlt.le⟩, hK⟩, trivial⟩,
+          Prod.ext (syncQ_update hvT (some d)) rfl, ?_⟩
+        change rate .decreaseKey + 0 + _ ≤ _
+        simp only [pot, hq]
+        omega
+      · simp only [relaxOpt, min_eq_right (Nat.le_of_not_lt hlt), hlt, ↓reduceIte]
+        rw [← hdm, Function.update_eq_self]
+        exact (ClientRuns.pure rate _).mono rate (Nat.zero_le _)
+  · simp only [kind]
+    split_ifs <;> omega
+
 /-- **One edge.** Relaxing the edge `(v, c)` out of `u` updates the tentative distance of `v` and,
 unless `v` is visited, its key. A visited target must not improve. -/
 private theorem relaxEdge_runs (T : Finset (Fin n)) (dm : Dictionary.State n)
@@ -310,42 +353,14 @@ private theorem relaxEdge_runs (T : Finset (Fin n)) (dm : Dictionary.State n)
       (syncQ T (Function.update dm v (relaxOpt (du + c) (dm v))),
         Function.update dm v (relaxOpt (du + c) (dm v)), adj) (edgeRate rate pU pQ) := by
   unfold relaxEdge
-  refine ClientRuns.mono rate (b := rate .graph + (rate .distance +
-      (rate .distance + rate .decreaseKey + (rate .insert + pQ - pU)))) ?_
-    (by simp only [edgeRate]; omega)
-  refine ClientRuns.lift_bind_of_eq rate (.inr (.inr (.edge u i))) hi rfl ?_
-  dsimp only
-  rw [AdjacencyList.step_edge _ _ hi, hvc]
-  refine ClientRuns.lift_bind_of_eq rate (.inr (.inl (.query v))) trivial rfl ?_
-  dsimp only
-  rcases hdm : dm v with _ | dv
-  · have hvT : v ∉ T := fun h => by obtain ⟨_, h1, _⟩ := hT h; simp [hdm] at h1
-    simpa only [ClientRuns, client_simps, List.append_nil, relaxOpt] using
-      (ClientRuns.setDist_insert (K := K) (V := V) rate (pU := pU) (pQ := pQ) (adj := adj)
-        hvT hdm hK hV (ClientRuns.pure rate _)).mono rate (by omega)
-  · by_cases hlt : du + c < dv
-    · have hvT : v ∉ T := fun h => by
-        obtain ⟨_, h1, h2⟩ := hT h
-        simp only [hdm, Option.some.injEq] at h1
-        omega
-      have hq : (IndexedMinPQ.dom (syncQ T (Function.update dm v (some (du + c))))).card =
-          (IndexedMinPQ.dom (syncQ T dm)).card := by
-        rw [← syncQ_update hvT, IndexedMinPQ.dom_decreaseKey
-          (IndexedMinPQ.mem_dom_iff.mpr ⟨dv, by simp [syncQ, hvT, hdm]⟩)]
-      have hunr : unreached (Function.update dm v (some (du + c))) = unreached dm :=
-        congrArg Finset.card <| Finset.filter_apply_update_of_iff Finset.univ
-          (fun _ o => o = none) dm (some (du + c)) (by simp [hdm])
-      simp only [relaxOpt, min_eq_left hlt.le, hlt, ↓reduceIte]
-      refine ClientRuns.mono rate (b := rate .distance + rate .decreaseKey) ?_ (by omega)
-      refine ClientRuns.lift_bind rate (.inr (.inl (.insert v (du + c)))) ⟨.inr (by simp [hdm]), hV⟩
-        (b := rate .decreaseKey) ?_ (by simp only [pot, hunr, kind]; omega)
-      exact ClientRuns.of_bind_pure rate (ClientRuns.lift_bind rate (.inl (.decreaseKey v (du + c)))
-        ⟨⟨dv, by simp [syncQ, hvT, hdm], hlt.le⟩, hK⟩ (b := 0)
-        (by simpa only [IndexedMinPQ.step, syncQ_update hvT] using ClientRuns.pure rate _)
-        (by simp only [IndexedMinPQ.step, syncQ_update hvT, pot, hq, kind]; omega))
-    · simp only [relaxOpt, min_eq_right (Nat.le_of_not_lt hlt), hlt, ↓reduceIte]
-      rw [← hdm, Function.update_eq_self]
-      exact (ClientRuns.pure rate _).mono rate (Nat.zero_le _)
+  refine ClientRuns.mono rate (b := rate .graph + (2 * rate .distance +
+      if dm v = none then rate .insert + pQ - pU else rate .decreaseKey))
+    (ClientRuns.lift_bind_of_eq rate (.inr (.inr (.edge u i))) hi rfl ?_) ?_
+  · dsimp only
+    rw [AdjacencyList.step_edge _ _ hi, hvc]
+    exact relaxDist_runs rate T dm adj hT hK hV
+  · simp only [edgeRate]
+    split_ifs <;> omega
 
 /-- The effect of relaxing the edges `es` out of a vertex at distance `du` on the distance map. -/
 def scanMap (du : ℕ) (es : List (Fin n × ℕ)) (dm : Dictionary.State n) :

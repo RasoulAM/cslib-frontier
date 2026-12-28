@@ -129,13 +129,11 @@ def boundedLoopWord (extract : Memory.Prog (Option (ℕ × ℕ)))
     (boundedStepWord extract ins dec T A n) () k k
   pure ()
 
-/-- The bounded search from one vertex: write its distance, insert its key, and run the loop. -/
+/-- The bounded search from one vertex: reach it at distance `0` and run the loop. -/
 def boundedSearchWord (extract : Memory.Prog (Option (ℕ × ℕ)))
     (ins dec : ℕ → ℕ → Memory.Prog Unit) (T : Block)
     (A : AdjacencyList.Memory.Layout) (n src : ℕ) : Memory.Prog Unit := do
-  let z ← pure 0
-  write (T.base + src) (z + 1)
-  ins src z
+  relaxTarget ins dec T src 0 0
   boundedLoopWord extract ins dec T A n n
 
 /-- Install the source distance, stage the zero key, and execute the original main loop. -/
@@ -159,6 +157,35 @@ private theorem relaxTarget_eq {n : ℕ} (ins dec : ℕ → ℕ → Memory.Prog 
   congr 1 with x : 1
   cases x <;> simp [Dictionary.Memory.decode]
 
+private theorem link_relaxDist {n K V w : ℕ}
+    (pq : Methods (indexedMinPQSpec n K) (Memory.spec w)) (T : Block)
+    (A : AdjacencyList.Memory.Layout) (v : Fin n) (d : ℕ) :
+    link (Methods.prod pq (Methods.prod (Dictionary.Memory.ops T)
+      (AdjacencyList.Memory.ops A))) (relaxDist (K := K) (V := V) v d) = (do
+      match ← Dictionary.Memory.query T v with
+      | none => Dictionary.Memory.insert T v d; pq (.insert v d)
+      | some old => if d < old then
+        Dictionary.Memory.insert T v d
+        pq (.decreaseKey v d)) := by
+  let M : Methods (spec n K V) (Memory.spec w) :=
+    Methods.prod pq (Methods.prod (Dictionary.Memory.ops T) (AdjacencyList.Memory.ops A))
+  change (relaxDist (K := K) (V := V) v d).liftM M = _
+  unfold relaxDist
+  have hstep (o : IndexedMinPQ.Op n) :
+      ((do setDist (K := K) (V := V) v d; queue o) : (spec n K V).Client o.Result).liftM M =
+        (do Dictionary.Memory.insert T v d; pq o) :=
+    (PFunctor.FreeM.liftM_bind M (setDist v d) _).trans <| congrArg₂ Bind.bind
+      (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _)
+      (funext fun _ => PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _)
+  exact (PFunctor.FreeM.liftM_bind M (getDist v) _).trans <| congrArg₂ Bind.bind
+    (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _) (funext fun
+      | none => hstep (.insert v d)
+      | some old => by
+        dsimp only
+        split_ifs
+        · exact hstep (.decreaseKey v d)
+        · rfl)
+
 private theorem link_relaxEdge {n K V w : ℕ}
     (pq : Methods (indexedMinPQSpec n K) (Memory.spec w)) (T : Block)
     (A : AdjacencyList.Memory.Layout) (u : Fin n) (du i : ℕ) :
@@ -172,24 +199,11 @@ private theorem link_relaxEdge {n K V w : ℕ}
         pq (.decreaseKey v (du + c))) := by
   let M : Methods (spec n K V) (Memory.spec w) :=
     Methods.prod pq (Methods.prod (Dictionary.Memory.ops T) (AdjacencyList.Memory.ops A))
-  have hstep (v : Fin n) (d : ℕ) (o : IndexedMinPQ.Op n) :
-      ((do setDist (K := K) (V := V) v d; queue o) : (spec n K V).Client o.Result).liftM M =
-        (do Dictionary.Memory.insert T v d; pq o) :=
-    (PFunctor.FreeM.liftM_bind M (setDist v d) _).trans <| congrArg₂ Bind.bind
-      (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _)
-      (funext fun _ => PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _)
   change (relaxEdge (K := K) (V := V) u du i).liftM M = _
   unfold relaxEdge
   refine (PFunctor.FreeM.liftM_bind M (edge u i) _).trans <| congrArg₂ Bind.bind
     (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _) (funext fun ⟨v, c⟩ => ?_)
-  refine (PFunctor.FreeM.liftM_bind M (getDist v) _).trans <| congrArg₂ Bind.bind
-    (PFunctor.FreeM.liftM_lift (P := (spec n K V).signature) M _) (funext fun
-      | none => hstep v (du + c) (.insert v (du + c))
-      | some old => by
-        dsimp only
-        split_ifs
-        · exact hstep v (du + c) (.decreaseKey v (du + c))
-        · rfl)
+  exact link_relaxDist pq T A v (du + c)
 
 private theorem erasure_implies_entry {n : ℕ} {extract : Memory.Prog (Option (ℕ × ℕ))}
     {p : Memory.Prog (Option (Fin n × ℕ))}
@@ -214,6 +228,15 @@ section UpdateOps
 
 variable (T : Block) (A : AdjacencyList.Memory.Layout)
 include hins hdec
+
+/-- The natural-argument target relaxation is the linked single-vertex `seed` program. -/
+theorem relaxTarget_eq_seed (v : Fin n) (du c : ℕ) :
+    relaxTarget ins dec T v du c =
+      link (Methods.prod pq (Methods.prod (Dictionary.Memory.ops T)
+        (AdjacencyList.Memory.ops A))) (seed (K := K) (V := V) [(v, du + c)]) := by
+  rw [seed_singleton, link_relaxDist, relaxTarget_eq]
+  change ((o : IndexedMinPQ.Op n) → Memory.Prog o.Result) at pq
+  simp_rw [hins, hdec]
 
 /-- The natural-argument relaxation is the complete original linked program. -/
 theorem relaxWord_eq (u : Fin n) (du i : ℕ) :
@@ -418,9 +441,12 @@ theorem boundedSearchWord_eq (src : Fin n) :
     boundedSearchWord extract ins dec T A n src =
       link (Methods.prod pq (Methods.prod (Dictionary.Memory.ops T)
         (AdjacencyList.Memory.ops A))) (boundedDijkstra (K := K) (V := V) [(src, 0)]) := by
+  let M : Methods (spec n K V) (Memory.spec w) :=
+    Methods.prod pq (Methods.prod (Dictionary.Memory.ops T) (AdjacencyList.Memory.ops A))
+  refine Eq.trans ?_ (PFunctor.FreeM.liftM_bind M (seed [(src, 0)]) (fun _ => boundedLoop n)).symm
   unfold boundedSearchWord
-  simp only [pure_bind]
-  rw [hins src 0, boundedLoopWord_eq pq extract ins dec hins hdec hex (K := K) (V := V) T A n]
+  rw [relaxTarget_eq_seed pq ins dec hins hdec (K := K) (V := V) T A src 0 0,
+    boundedLoopWord_eq pq extract ins dec hins hdec hex (K := K) (V := V) T A n]
   rfl
 
 /-- Exact typed-result erasure preserves the full early-exit loop and its query history. -/
