@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Algorithms.Lean.Matroid.Intersection
+public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatching
 
 /-!
@@ -62,15 +63,6 @@ open Cslib.Algorithms.Lean.MaxFlow
 section Bipartite
 
 variable {L R : Type*}
-
-/-- The edge set `{e | G e = true}` of a bipartite graph `G : L × R → Bool` on finite vertex
-types. -/
-@[expose] def bipartiteEdges [Fintype L] [Fintype R] (G : L × R → Bool) : Finset (L × R) :=
-  Finset.univ.filter fun e => G e = true
-
-theorem mem_bipartiteEdges [Fintype L] [Fintype R] {G : L × R → Bool} {e : L × R} :
-    e ∈ bipartiteEdges G ↔ G e = true := by
-  simp [bipartiteEdges]
 
 /-- **Bipartite matchings are common independent sets** ([Schrijver2017], Example 10.5a): `M` is a
 matching of `G` exactly when `M ⊆ bipartiteEdges G` and `M` is independent in both unit-capacity

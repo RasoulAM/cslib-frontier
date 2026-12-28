@@ -31,6 +31,8 @@ register_result "edcs-bipartite-matching-approximation" where
     Cslib.Algorithms.Lean.MaxFlow.EDCS.edcs_extremal_three_half_tight
   ]
   review := .agentReviewed
+  -- The audit uses the historical EDCS.edgeSet name for the enumeration now shared as
+  -- Cslib.Algorithms.Lean.Matroid.bipartiteEdges.
   reviewNote := "Independent non-author agent audit by reviewer-t1-1c-shard5 on 2026-12-11 at \
     commit 6234d7e3c2 (not human review). Checked all four theorems and opened IsEDCS, degLeft, \
     degRight, edgeSet, extremalGraph, and extremalSubgraph against BernsteinStein2015 \
