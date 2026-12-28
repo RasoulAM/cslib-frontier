@@ -47,6 +47,8 @@ query-derived payloads). It also records closure of `AdversaryRequestCostBounded
   specialization yielding `(compSim S A).IsPPT` without a steadiness assumption on `A`.
 * `Cslib.Crypto.Protocols.UC.AdversaryRequestCostBounded.compSim`: closure of
   `AdversaryRequestCostBounded` under `compSim`.
+* `Cslib.Crypto.Protocols.UC.mem_support_lowerWith_stateMap`: every supported outcome of a lowered
+  `StateT` functor map `f <$> m` comes from a supported outcome of `m` with unchanged final state.
 * `Cslib.Crypto.Protocols.UC.mem_support_lowerWith_liftAdversary_inl`: every supported outcome of a
   lowered party-port query to `liftAdversary` preserves the adversary state and decodes a reply word
   truncated at the reply limit.
@@ -346,6 +348,17 @@ theorem compSim {BackQ BackR NetQ NetR AdvQ AdvR : Type}
         sS)
 
 end AdversaryRequestCostBounded
+
+/-- Every supported outcome of a lowered `StateT` functor map `f <$> m` comes from a supported
+outcome of the lowered `m` with `f` applied to its return value and unchanged final state. -/
+theorem mem_support_lowerWith_stateMap {ιI σ α β : Type} {I : ιI → Type}
+    {iI : WordInterface I} {lim : ℕ} {f : α → β} {m : StateT σ (ProbOracleComp I) α}
+    {s : σ} {y : β × σ}
+    (hy : y ∈ OracleComp.support (ProbOracleComp.lowerWith iI lim ((f <$> m).run s))) :
+    ∃ z ∈ OracleComp.support (ProbOracleComp.lowerWith iI lim (m.run s)), (f z.1, z.2) = y := by
+  rw [StateT.run_map, ProbOracleComp.lowerWith_map] at hy
+  obtain ⟨⟨a, s'⟩, hz, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hy
+  exact ⟨(a, s'), hz, rfl⟩
 
 /-- Every supported outcome of a lowered party-port query to `liftAdversary A` leaves `A`'s state
 unchanged and returns a reply decoded from a word truncated at `limit` bits. -/

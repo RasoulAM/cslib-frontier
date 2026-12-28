@@ -44,6 +44,9 @@ request cost linearly in the incoming query length.
   `hComIdealNetPort`.
 * `Cslib.Crypto.Protocols.UC.isPPT_compSim_hComSim0Word`: uniform strict-PPT closure of
   `compSim (hComSim0Word cap) A` for every `SteadyAdversaryAdmissible` adversary `A`.
+* `Cslib.Crypto.Protocols.UC.adversaryRequestCostBounded_hComSim0Word`: per-activation outgoing
+  ideal-network `WordInterface.requestCost` bound (`3 * |q| + 20`) for `hComSim0Word cap`, holding
+  for an arbitrary capacity schedule `cap : ℕ → ℕ`.
 * `Cslib.Crypto.Protocols.UC.steadyAdversaryAdmissible_hComSim0Word`: `hComSim0Word cap` is itself
   `SteadyAdversaryAdmissible`, so it composes with any outer strict-PPT simulator over
   `hComIdealNetPort` and discharges the simulator-steadiness premise of parallel-session
@@ -51,9 +54,10 @@ request cost linearly in the incoming query length.
 
 ## Scope and guarantees
 
-For any capacity schedule `cap : ℕ → ℕ` computable in polynomial time from unary `κ` to unary
-`cap κ`, `hComSim0Word_isPPT`, `isPPT_compSim_hComSim0Word`, and
-`steadyAdversaryAdmissible_hComSim0Word` operate inside this library's
+`adversaryRequestCostBounded_hComSim0Word` holds for every capacity schedule `cap : ℕ → ℕ` (with
+no computability or growth premise). For any capacity schedule `cap : ℕ → ℕ` computable in
+polynomial time from unary `κ` to unary `cap κ`, `hComSim0Word_isPPT`, `isPPT_compSim_hComSim0Word`,
+and `steadyAdversaryAdmissible_hComSim0Word` operate inside this library's
 two-party, static-corruption, pull-based word-port UC model
 (`CslibFrontier/Crypto/Protocols/UC/WordInterface.lean`,
 `CslibFrontier/Crypto/Protocols/UC/PPT.lean`, and
@@ -325,6 +329,43 @@ private theorem cost_netHandle (c κ : ℕ) (C : Finset (Fin 2)) (nq : HComNetQ)
           (cost_settleOpen κ ids y tag _ _).mono (by omega))
         fun _ => cost_ite (fun _ => ((cost_qIdeal _).mono (by omega)).bind_pure) fun _ => .pure _ _
 
+private theorem hComSim0Word_sends (cap : ℕ → ℕ) :
+    ∃ budget : PPTParam 2 → List Bool → ℕ,
+      ComputableInPolyTime (fun x : PPTParam 2 × List Bool => budget x.1 x.2)
+        (encProd (encPPTParam 2) encBits) encUnary ∧
+      ∀ (p : PPTParam 2) (req : List Bool) (s : HComSimWordState),
+        OracleComp.IsCostBounded simCost
+          (((hComSim0Word cap p.secParam p.corrupted).handle
+            (hComRealNetPort.queryDecoder.decode req)).run s)
+          (budget p req) := by
+  refine ⟨fun _ w => 3 * (hComRealNetPort.query
+    (hComRealNetPort.queryDecoder.decode w)).length + 20, ?_, fun p w s => ?_⟩
+  · have _ := hComRealNetPort.queryDecoder.computableInPolyTime
+    realize_ppt
+  · dsimp only
+    generalize hComRealNetPort.queryDecoder.decode w = q
+    rcases q with _ | nq | ⟨sid, rq⟩
+    · exact .pure _ _
+    · have hq : (hComNetPort.query nq).length ≤
+          (hComRealNetPort.query (.inr (.outer nq))).length := by
+        change _ ≤ (true :: false :: hComNetPort.query nq).length
+        simp only [List.length_cons]
+        omega
+      exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        ((cost_netHandle (cap p.secParam) p.secParam p.corrupted nq s).mono (by omega))
+    · dsimp only [hComSim0Word, StateT.run]
+      exact cost_ite (fun _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr
+        ((ProbOracleComp.isCostBounded_sample _ _).mono (Nat.zero_le _))) fun _ => .pure _ _
+
+/-- `hComSim0Word cap` satisfies `AdversaryRequestCostBounded` over `hComIdealNetPort` and
+`hComRealNetPort` for every capacity schedule `cap : ℕ → ℕ`, with no computability or growth
+assumption on `cap`: each activation's outgoing ideal-network request cost is bounded by
+`3 * |q| + 20` uniformly in the stored state and reply bound. -/
+theorem adversaryRequestCostBounded_hComSim0Word (cap : ℕ → ℕ) :
+    AdversaryRequestCostBounded hComIdealNetPort hComRealNetPort (hComSim0Word cap) :=
+  let ⟨budget, hbudget, hsends⟩ := hComSim0Word_sends cap
+  ⟨budget, hbudget.polyBounded, hsends⟩
+
 /-- `hComSim0Word cap` is `SteadyAdversaryAdmissible` over `hComIdealNetPort` and
 `hComRealNetPort` whenever `cap` is computable in polynomial time from unary `κ` to unary `cap κ`:
 its encoded-state growth ignores `PPTParam.replyBound`, and each activation's outgoing ideal-network
@@ -333,25 +374,7 @@ theorem steadyAdversaryAdmissible_hComSim0Word {cap : ℕ → ℕ}
     (hcap : ComputableInPolyTime cap encUnary encUnary) :
     SteadyAdversaryAdmissible hComIdealNetPort hComRealNetPort (hComSim0Word cap) where
   steady := ⟨hComSim0WordCertificate hcap, fun _ _ _ => le_rfl⟩
-  sends := by
-    refine ⟨fun _ w => 3 * (hComRealNetPort.query
-      (hComRealNetPort.queryDecoder.decode w)).length + 20, ?_, fun p w s => ?_⟩
-    · have _ := hComRealNetPort.queryDecoder.computableInPolyTime
-      realize_ppt
-    · dsimp only
-      generalize hComRealNetPort.queryDecoder.decode w = q
-      rcases q with _ | nq | ⟨sid, rq⟩
-      · exact .pure _ _
-      · have hq : (hComNetPort.query nq).length ≤
-            (hComRealNetPort.query (.inr (.outer nq))).length := by
-          change _ ≤ (true :: false :: hComNetPort.query nq).length
-          simp only [List.length_cons]
-          omega
-        exact (OracleComp.isCostBounded_map_iff _ _ _).mpr
-          ((cost_netHandle (cap p.secParam) p.secParam p.corrupted nq s).mono (by omega))
-      · dsimp only [hComSim0Word, StateT.run]
-        exact cost_ite (fun _ => (OracleComp.isCostBounded_map_iff _ _ _).mpr
-          ((ProbOracleComp.isCostBounded_sample _ _).mono (Nat.zero_le _))) fun _ => .pure _ _
+  sends := hComSim0Word_sends cap
 
 /-! ### Inline instantiation witnesses -/
 

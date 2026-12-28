@@ -688,63 +688,6 @@ end Certificates
 
 section WordIdealRealize
 
-private def FixedLenOTWf (l : ℕ) (s : FixedLenOTState) : Prop :=
-  s.msgLen = l ∧ ∀ msgs ∈ s.ot.senderMsgs, msgs.m₀.length = l ∧ msgs.m₁.length = l
-
-private theorem fixedLenOTWf_init (l : ℕ) : FixedLenOTWf l { msgLen := l } := ⟨rfl, by simp⟩
-
-private theorem fixedLenOTWf_input {l : ℕ} (i : Fin 2) (x : OTInput (List Bool))
-    {s : FixedLenOTState} (hs : FixedLenOTWf l s) :
-    FixedLenOTWf l (fotFixedLenInput i x s).2 ∧
-      (fotFixedLenPartyPort.reply (fotFixedLenInput i x s).1).length ≤ l + 2 := by
-  have hnone : (fotFixedLenPartyPort.reply none).length ≤ l + 2 := by
-    rw [length_fotFixedLenPartyPort_reply]
-    exact Nat.zero_le _
-  dsimp only [fotFixedLenInput]
-  by_cases hi : i = 0
-  · rw [ite_eq_left hi]
-    cases x with
-    | send msgs =>
-      cases hm : s.ot.senderMsgs with
-      | none =>
-        by_cases hl : (msgs.m₀.length == s.msgLen && msgs.m₁.length == s.msgLen) = true
-        · have hlen : msgs.m₀.length = l ∧ msgs.m₁.length = l := by
-            simpa only [Bool.and_eq_true, beq_iff_eq, hs.1] using hl
-          simp only [Option.isNone_none, Bool.true_and, hl, ↓reduceIte]
-          refine ⟨⟨hs.1, fun m hmem => ?_⟩, hnone⟩
-          simp only [Option.mem_def, Option.some.injEq] at hmem
-          exact hmem ▸ hlen
-        · simp only [Option.isNone_none, Bool.true_and, hl, Bool.false_eq_true, ↓reduceIte]
-          exact ⟨hs, hnone⟩
-      | some _ => exact ⟨hs, hnone⟩
-    | choose _ | query => exact ⟨hs, hnone⟩
-  · rw [ite_eq_right hi]
-    cases x with
-    | send _ => exact ⟨hs, hnone⟩
-    | choose b => split_ifs <;> exact ⟨hs, hnone⟩
-    | query =>
-      refine ⟨hs, ?_⟩
-      dsimp only [OTState.receiverOutput]
-      split_ifs
-      · simp [length_fotFixedLenPartyPort_reply]
-      · cases hm : s.ot.senderMsgs with
-        | none => exact hnone
-        | some msgs =>
-          cases s.ot.receiverChoice with
-          | none => exact hnone
-          | some b =>
-            obtain ⟨h0, h1⟩ := hs.2 msgs hm
-            rw [length_fotFixedLenPartyPort_reply]
-            cases b <;> simp [OTMessages.select, h0, h1]
-      · exact hnone
-
-private theorem fixedLenOTWf_backdoor {l : ℕ} (q : OTBackdoor)
-    {s : FixedLenOTState} (hs : FixedLenOTWf l s) :
-    FixedLenOTWf l (fotFixedLenBackdoor q s).2 ∧
-      (fotBoolBackPort.reply (fotFixedLenBackdoor q s).1).length ≤ 11 := by
-  refine ⟨?_, length_fotBoolBackPort_reply_le _⟩
-  cases q <;> dsimp only [fotFixedLenBackdoor] <;> (try split_ifs) <;> exact hs
-
 /-- Private subtype-restricted copy of `(fotFixedLen len).toProtocol` ruling out unreachable states
 with un-normalized `senderMsgs`, used solely to discharge `DynComposeReplyCaps.ideal`. -/
 private def fotFixedLenBounded (len : ℕ → ℕ) :

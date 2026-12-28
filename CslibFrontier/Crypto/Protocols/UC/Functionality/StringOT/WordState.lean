@@ -47,6 +47,8 @@ equivalence with interactive Turing machine UC [Canetti2020] is claimed.
 * Ports/lemmas: `fotFixedLenPartyPort`, `fotFixedLenIdealNetPort`,
   `length_fotFixedLenPartyPort_reply`, `length_fotBoolBackPort_reply_le`, `otBitsInputTag`,
   `otBitsInputMsgs`, `otBitsInputChoice`.
+* Reachable-state invariant: `FixedLenOTWf`, `fixedLenOTWf_init`, `fixedLenOTWf_input`,
+  `fixedLenOTWf_backdoor`.
 * Certificates: `fotBool_isPPT`, `fotBool_isReplyBounded`, `fotFixedLen_isPPT`, and
   `fotFixedLen_exists_stepPolyBounded` (`StepPolyBounded cert 11 0`).
 
@@ -94,6 +96,61 @@ theorem length_fotBoolBackPort_reply_le (r : OTBackdoorReply) :
   rcases r with ⟨a, b, c, d⟩ | _
   · cases a <;> cases b <;> cases c <;> cases d <;> decide
   · decide
+
+/-! ### Reachable-state invariant for `fotFixedLen` -/
+
+/-- Reachable-state length invariant for `FixedLenOTState` at message width `l`: `s.msgLen = l` and
+any stored sender message pair has both strings of exact length `l`. -/
+@[expose] def FixedLenOTWf (l : ℕ) (s : FixedLenOTState) : Prop :=
+  s.msgLen = l ∧ ∀ msgs ∈ s.ot.senderMsgs, msgs.m₀.length = l ∧ msgs.m₁.length = l
+
+/-- The initial `FixedLenOTState` `{ msgLen := l }` satisfies `FixedLenOTWf l`. -/
+theorem fixedLenOTWf_init (l : ℕ) : FixedLenOTWf l { msgLen := l } := ⟨rfl, by simp⟩
+
+/-- Every `fotFixedLenInput` step preserves `FixedLenOTWf l` and produces a `fotFixedLenPartyPort`
+reply of length at most `l + 2`. -/
+theorem fixedLenOTWf_input {l : ℕ} (i : Fin 2) (x : OTInput (List Bool))
+    {s : FixedLenOTState} (hs : FixedLenOTWf l s) :
+    FixedLenOTWf l (fotFixedLenInput i x s).2 ∧
+      (fotFixedLenPartyPort.reply (fotFixedLenInput i x s).1).length ≤ l + 2 := by
+  have hnone : (fotFixedLenPartyPort.reply none).length ≤ l + 2 := by
+    rw [length_fotFixedLenPartyPort_reply]
+    exact Nat.zero_le _
+  dsimp only [fotFixedLenInput]
+  by_cases hi : i = 0
+  · simp only [hi, ↓reduceIte]
+    cases x with
+    | send msgs =>
+      dsimp only
+      split_ifs with hok
+      · simp only [Bool.and_eq_true, beq_iff_eq, hs.1] at hok
+        exact ⟨⟨hs.1, fun m hm => Option.some.inj hm ▸ ⟨hok.1.2, hok.2⟩⟩, hnone⟩
+      · exact ⟨hs, hnone⟩
+    | choose _ | query => exact ⟨hs, hnone⟩
+  · simp only [hi, ↓reduceIte]
+    cases x with
+    | send _ => exact ⟨hs, hnone⟩
+    | choose _ => split_ifs <;> exact ⟨hs, hnone⟩
+    | query =>
+      refine ⟨hs, ?_⟩
+      dsimp only [OTState.receiverOutput]
+      split_ifs
+      · simp [length_fotFixedLenPartyPort_reply]
+      · rcases hm : s.ot.senderMsgs with _ | msgs <;>
+          rcases s.ot.receiverChoice with _ | bit <;> try exact hnone
+        obtain ⟨h0, h1⟩ := hs.2 msgs hm
+        rw [length_fotFixedLenPartyPort_reply]
+        cases bit <;> simp [OTMessages.select, h0, h1]
+      · exact hnone
+
+/-- Every `fotFixedLenBackdoor` step preserves `FixedLenOTWf l` and produces a `fotBoolBackPort`
+reply of length at most `11`. -/
+theorem fixedLenOTWf_backdoor {l : ℕ} (q : OTBackdoor)
+    {s : FixedLenOTState} (hs : FixedLenOTWf l s) :
+    FixedLenOTWf l (fotFixedLenBackdoor q s).2 ∧
+      (fotBoolBackPort.reply (fotFixedLenBackdoor q s).1).length ≤ 11 := by
+  refine ⟨?_, length_fotBoolBackPort_reply_le _⟩
+  cases q <;> dsimp only [fotFixedLenBackdoor] <;> (try split_ifs) <;> exact hs
 
 /-! ### Shared polynomial-time helpers for `OTInput (List Bool)` and `fitOTMessages` -/
 
