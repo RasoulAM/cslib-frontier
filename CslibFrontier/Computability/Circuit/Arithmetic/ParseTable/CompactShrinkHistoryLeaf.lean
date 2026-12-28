@@ -48,6 +48,8 @@ does not prove that the operation materializes to the recipe of the leaf.
   only appends, at most `shrinksMaxRegCount` registers.
 * `SelectedShrinks.compileLeafAt_bounded`: the appended instructions and the operation are bounded
   by `(M, L)`.
+* `SelectedShrinks.compileLeafAt_congr`: two selections of one history compile alike when both
+  have scalar banks.
 -/
 
 public section
@@ -333,6 +335,37 @@ theorem compileLeafAt_bounded {M L B_bits : ℕ}
         ((ShrinkVertexStep.compileShrinkLeaf_length ..).symm.trans_le hM_prog) hM_pr hM_p
 
 end Leaf
+
+/-- **Two selections of one shrinking history compile every leaf alike**, on any networks and
+tapes, when both have scalar banks at `v`. -/
+theorem compileLeafAt_congr (orders : StageOrders) (scalar : Fin k → K) {js : List ℕ} {n : ℕ}
+    {A : Level n (2 ^ js.headD port) (laneBits port suffix js)}
+    {C : Level (beforeRefresh js n) (2 ^ port) (port + suffix)}
+    {hist : ShrinkVertexHistory port suffix js A C} {N N' : A.Network K} {M M' : C.Network K}
+    {words words' : PayloadTape (guessRows port suffix js n)}
+    (sel : SelectedShrinks S port suffix hist N M words)
+    (sel' : SelectedShrinks S port suffix hist N' M' words')
+    (old : RecordFamily (NumberedPosition n (laneBits port suffix js))) (ord : AddrOrder old)
+    (v : NumberedPosition (beforeRefresh js n) (port + suffix))
+    (bank : (sel.prepared old).ScalarBank v scalar)
+    (bank' : (sel'.prepared old).ScalarBank v scalar)
+    (reg : StageQuantity port suffix js n → ℕ) (p : List ℕ) (prog : List CompactReg) :
+    compileLeafAt orders scalar sel old ord v reg p prog =
+      compileLeafAt orders scalar sel' old ord v reg p prog := by
+  induction sel generalizing p with
+  | nil => cases sel' with | nil => rfl
+  | @cons _ _ _ _ _ _ step _ _ _ _ _ _ _ _ _ later ih =>
+    cases sel' with | cons _ _ _ _ _ later' =>
+    rcases p with _ | ⟨_ | i, q⟩
+    · rfl
+    · exact ih later' _ _ v bank.upper bank'.upper ..
+    · rw [compileLeafAt_cons_succ orders scalar old ord v reg prog bank.upper,
+        compileLeafAt_cons_succ orders scalar old ord v reg prog bank'.upper]
+      exact (bundle_match orders later later' _ _ v _ _).dite_owners_eq
+        (fun u => step.compileShrinkLeaf S.resolution S.power u.val (orders.shrink step u.val)
+          (fun a => reg (.inl (0, arcNumber _ _ _ a)))
+          (fun m e => reg (.inr (Fin.castAdd _ (step.motifAt.symm m), supplyOrder.symm e))) prog)
+        _ i
 
 end NativeOwnerSchedule.SelectedShrinks
 

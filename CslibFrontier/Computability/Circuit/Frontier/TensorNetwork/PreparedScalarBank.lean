@@ -43,6 +43,15 @@ theorem nonempty_iff :
   rintro ⟨b⟩ m a
   exact ⟨_, b.value_eq m a⟩
 
+/-- A scalar bank of a contraction transported to an equal output network gives a bank of the
+contraction. -/
+theorem nonempty_of_heq {M' : WidthNetwork src' dst' K} (hM : M = M')
+    {eval' : PreparedContraction N M' place A} (he : HEq eval eval')
+    (b : eval'.ScalarBank v scalar) : Nonempty (eval.ScalarBank v scalar) := by
+  subst hM
+  cases he
+  exact ⟨b⟩
+
 /-- The scalar values determine the numbering if the list is injective. -/
 theorem subsingleton (hinj : Function.Injective scalar) :
     Subsingleton (eval.ScalarBank v scalar) := by
