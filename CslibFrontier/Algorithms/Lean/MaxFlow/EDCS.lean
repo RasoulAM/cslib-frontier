@@ -11,7 +11,10 @@ public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatching
 public import CslibFrontier.Algorithms.Lean.MaxFlow.AugmentingPath
 public import CslibFrontier.Algorithms.Lean.MaxFlow.HopcroftKarp
+public import Mathlib.Combinatorics.SimpleGraph.Matching
+public import Mathlib.Data.Set.Card
 
+import CslibFrontier.Foundations.Combinatorics.SimpleGraph.Berge
 import CslibFrontier.Foundations.Data.Finset.CardCover
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
@@ -23,9 +26,10 @@ import Mathlib.Tactic.Ring
 Pure combinatorial theory of **Edge-Degree Constrained Subgraphs (EDCS)** in bipartite graphs
 ([BernsteinStein2015], Section 3, Definition 1 & Section 3.1, Theorem 3; [BernsteinStein2016];
 [AssadiBernstein2019], Definition 1 & Section 3, Lemma 8), together with the `(K + 1) / K`
-approximation guarantee of `K`-phase truncated Hopcroft–Karp augmentation ([HopcroftKarp1973]) and
+approximation guarantee of `K`-phase truncated Hopcroft-Karp augmentation ([HopcroftKarp1973]) and
 lazy periodic epoch approximation stability under edge insertions and deletions ([GuptaPeng2013],
-Section 3.2, Lemma 3.1).
+Section 3.2, Lemma 3.1) for general finite undirected graphs (`SimpleGraph V`) as well as their
+bipartite corollaries.
 
 ## Main definitions
 
@@ -45,13 +49,18 @@ Section 3.2, Lemma 3.1).
   König sparsity bounds `|E(H)| ≤ beta * |M_H|` and `|E(H)| ≤ beta * |M_G|`.
 * `Cslib.Algorithms.Lean.MaxFlow.EDCS.truncated_hk_approx`: `K`-phase Hopcroft–Karp produces a
   matching `M₀` satisfying `K * |M'| ≤ (K + 1) * |M₀|` for every matching `M'`.
+* `Cslib.Algorithms.Lean.MaxFlow.EDCS.graph_epoch_approx_preserved_of_subset`,
+  `Cslib.Algorithms.Lean.MaxFlow.EDCS.graph_epoch_approx_preserved`: general-graph lazy epoch
+  preservation of both Mathlib's `SimpleGraph.Subgraph.IsMatching` and the tight
+  `(1 + ε) / (1 - ε')` matching approximation ratio `A * (q - p) * |M'| ≤ q * B * |M_curr|`
+  (counted with `Set.ncard`) across a combined update budget `d * q ≤ p * |M₀|` (`p < q`) on
+  arbitrary undirected graphs `SimpleGraph V` with finite edge sets, both for any lazily pruned
+  edge subset `E_curr ⊆ M₀.edgeSet ∩ G_curr.edgeSet` and for the two-graph snapshot
+  `M₀.edgeSet ∩ G_curr.edgeSet`.
 * `Cslib.Algorithms.Lean.MaxFlow.EDCS.isMatching_inter_edgeSet`,
   `Cslib.Algorithms.Lean.MaxFlow.EDCS.epoch_approx_preserved_of_subset`,
-  `Cslib.Algorithms.Lean.MaxFlow.EDCS.epoch_approx_preserved`: lazy matching restriction and
-  preservation of both `IsMatching` and the tight `(1 + ε) / (1 - ε')` matching approximation ratio
-  `A * (q - p) * |M'| ≤ q * B * |M_curr|` across a combined update budget `d * q ≤ p * |M₀|`
-  (`p < q`), both for any lazily pruned subset `M_curr ⊆ M₀ ∩ edgeSet G_curr` and for the
-  two-graph snapshot `M₀ ∩ edgeSet G_curr`.
+  `Cslib.Algorithms.Lean.MaxFlow.EDCS.epoch_approx_preserved`: bipartite `L × R → Bool`
+  corollaries derived from the general-graph theorems via the `L ⊕ R` simple-graph embedding.
 
 ## References
 
@@ -528,6 +537,256 @@ theorem truncated_hk_approx {m r : ℕ} {G : Fin m × Fin r → Bool}
     (by rw [mateMatching_replicate_none]; exact ⟨by simp, by simp, by simp⟩)
     (fun _ hj => absurd hj (Nat.not_lt_zero _))
 
+/-! ### General Undirected Graph Lazy Epoch Preservation -/
+
+private def subgraphOfEdgeSubset {V : Type*} {G₁ : SimpleGraph V} (G₂ : SimpleGraph V)
+    (M : G₁.Subgraph) (E : Set (Sym2 V)) (hE : E ⊆ M.edgeSet ∩ G₂.edgeSet) : G₂.Subgraph where
+  verts := {v | ∃ w, s(v, w) ∈ E}
+  Adj v w := s(v, w) ∈ E
+  adj_sub h := (hE h).2
+  edge_vert h := ⟨_, h⟩
+  symm := ⟨fun _ _ h => by rwa [Sym2.eq_swap]⟩
+
+private theorem subgraphOfEdgeSubset_edgeSet {V : Type*} {G₁ : SimpleGraph V}
+    (G₂ : SimpleGraph V) (M : G₁.Subgraph) (E : Set (Sym2 V))
+    (hE : E ⊆ M.edgeSet ∩ G₂.edgeSet) :
+    (subgraphOfEdgeSubset G₂ M E hE).edgeSet = E := by
+  ext e
+  induction e using Sym2.ind with
+  | _ u v => rfl
+
+private theorem subgraphOfEdgeSubset_isMatching {V : Type*} {G₁ : SimpleGraph V}
+    (G₂ : SimpleGraph V) {M : G₁.Subgraph} (hM : M.IsMatching)
+    (E : Set (Sym2 V)) (hE : E ⊆ M.edgeSet ∩ G₂.edgeSet) :
+    (subgraphOfEdgeSubset G₂ M E hE).IsMatching := fun _ ⟨w, hw⟩ =>
+  ⟨w, hw, fun _ hy => hM.eq_of_adj_left (hE hy).1 (hE hw).1⟩
+
+private theorem ncard_edgeSet_le_inter_add_sdiff {V : Type*} {G₁ : SimpleGraph V}
+    (hG₁ : G₁.edgeSet.Finite) (G₂ : SimpleGraph V) (M : G₁.Subgraph) :
+    M.edgeSet.ncard ≤ (M.edgeSet ∩ G₂.edgeSet).ncard + (G₁.edgeSet \ G₂.edgeSet).ncard :=
+  (Set.ncard_le_ncard (fun e he => by
+    by_cases h2 : e ∈ G₂.edgeSet
+    · exact Or.inl ⟨he, h2⟩
+    · exact Or.inr ⟨M.edgeSet_subset he, h2⟩)
+    ((hG₁.subset (Set.inter_subset_left.trans M.edgeSet_subset)).union hG₁.sdiff)).trans
+    (Set.ncard_union_le _ _)
+
+/-- General-graph dynamic lazy-epoch preservation lemma ([GuptaPeng2013], Section 3.2, Lemma 3.1):
+on arbitrary undirected graphs `G₀, G_curr : SimpleGraph V` (with no bipartiteness restriction)
+where `G_curr.edgeSet.Finite`, if `M₀ : G₀.Subgraph` is a matching (`M₀.IsMatching`) satisfying
+`A * |M'| ≤ B * |M₀|` (counted with `Set.ncard`) for all matchings `M'` of `G₀`, and a lazily
+pruned edge subset `E_curr ⊆ M₀.edgeSet ∩ G_curr.edgeSet` satisfies the combined update budget
+`|M₀| + |E(G_curr) \ E(G₀)| ≤ |E_curr| + d` (equivalently
+`(|M₀| - |E_curr|) + |E(G_curr) \ E(G₀)| ≤ d`) with `d * q ≤ p * |M₀|` and `p < q`
+(`ε' = p / q ∈ [0, 1)`), then `E_curr` is the edge set of a matching `M_curr : G_curr.Subgraph`
+(`M_curr.IsMatching`) and every matching `M'` of `G_curr` satisfies the tight `(1 + ε) / (1 - ε')`
+ratio bound `A * (q - p) * |M'| ≤ q * B * |M_curr|`. For `2 * p ≤ q` (`ε' ≤ 1/2`), this directly
+implies the Gupta-Peng `(1 + 2ε + 2ε')` approximation bound. -/
+theorem graph_epoch_approx_preserved_of_subset {V : Type*}
+    {G₀ G_curr : SimpleGraph V} (hG_curr : G_curr.edgeSet.Finite)
+    {M₀ : G₀.Subgraph} {E_curr : Set (Sym2 V)} {A B p q d : ℕ}
+    (hpq : p < q)
+    (hM₀ : M₀.IsMatching)
+    (hE_sub : E_curr ⊆ M₀.edgeSet ∩ G_curr.edgeSet)
+    (hd_le : d * q ≤ p * M₀.edgeSet.ncard)
+    (hUpdate : M₀.edgeSet.ncard + (G_curr.edgeSet \ G₀.edgeSet).ncard ≤ E_curr.ncard + d)
+    (hEpoch0 : ∀ M' : G₀.Subgraph, M'.IsMatching →
+      A * M'.edgeSet.ncard ≤ B * M₀.edgeSet.ncard) :
+    ∃ M_curr : G_curr.Subgraph,
+      M_curr.IsMatching ∧ M_curr.edgeSet = E_curr ∧
+      ∀ M' : G_curr.Subgraph, M'.IsMatching →
+        A * (q - p) * M'.edgeSet.ncard ≤ q * B * M_curr.edgeSet.ncard := by
+  refine ⟨subgraphOfEdgeSubset G_curr M₀ E_curr hE_sub,
+    subgraphOfEdgeSubset_isMatching G_curr hM₀ E_curr hE_sub,
+    subgraphOfEdgeSubset_edgeSet G_curr M₀ E_curr hE_sub, fun M' hM' => ?_⟩
+  rw [subgraphOfEdgeSubset_edgeSet]
+  have hM'_old := subgraphOfEdgeSubset_isMatching G₀ hM' (M'.edgeSet ∩ G₀.edgeSet) Set.Subset.rfl
+  have hE'_old := subgraphOfEdgeSubset_edgeSet G₀ M' (M'.edgeSet ∩ G₀.edgeSet) Set.Subset.rfl
+  have hsplit' := ncard_edgeSet_le_inter_add_sdiff hG_curr G₀ M'
+  by_cases hM0 : M₀.edgeSet.ncard = 0
+  · by_cases hfin : M₀.edgeSet.Finite
+    · have hM0_empty : M₀.edgeSet = ∅ := (Set.ncard_eq_zero hfin).mp hM0
+      have hE0 : E_curr = ∅ := Set.subset_empty_iff.mp
+        (hE_sub.trans (Set.inter_subset_left.trans hM0_empty.subset))
+      have hd0 : d = 0 := by
+        have : d * q = 0 := Nat.eq_zero_of_le_zero (by simpa only [hM0, Nat.mul_zero] using hd_le)
+        exact (Nat.mul_eq_zero.mp this).resolve_right (by omega)
+      have hA0 : A * (M'.edgeSet ∩ G₀.edgeSet).ncard = 0 := by
+        have h := hEpoch0 _ hM'_old
+        rw [hE'_old, hM0, Nat.mul_zero] at h
+        exact Nat.eq_zero_of_le_zero h
+      have hAM0 : A * M'.edgeSet.ncard = 0 := by
+        have hsplit0 : M'.edgeSet.ncard ≤ (M'.edgeSet ∩ G₀.edgeSet).ncard := by
+          simp only [hE0, Set.ncard_empty, hM0, hd0, Nat.zero_add] at hUpdate
+          omega
+        exact Nat.eq_zero_of_le_zero ((Nat.mul_le_mul_left A hsplit0).trans hA0.le)
+      calc A * (q - p) * M'.edgeSet.ncard
+          = (q - p) * (A * M'.edgeSet.ncard) := by ring
+        _ = 0 := by rw [hAM0, Nat.mul_zero]
+        _ ≤ q * B * E_curr.ncard := Nat.zero_le _
+    · obtain ⟨e, he⟩ := (Set.not_finite.mp hfin).nonempty
+      induction e using Sym2.ind with
+      | _ u v =>
+        have huv : G₀.Adj u v := M₀.edgeSet_subset he
+        have hA0 := hEpoch0 (G₀.subgraphOfAdj huv)
+          (SimpleGraph.Subgraph.IsMatching.subgraphOfAdj huv)
+        rw [SimpleGraph.edgeSet_subgraphOfAdj, Set.ncard_singleton, Nat.mul_one,
+          hM0, Nat.mul_zero] at hA0
+        rw [Nat.eq_zero_of_le_zero hA0, Nat.zero_mul, Nat.zero_mul]
+        exact Nat.zero_le _
+  · have hAB : A ≤ B :=
+      Nat.le_of_mul_le_mul_right (hEpoch0 M₀ hM₀) (Nat.pos_of_ne_zero hM0)
+    set kIns := (G_curr.edgeSet \ G₀.edgeSet).ncard
+    have hbudget : (q - p) * M₀.edgeSet.ncard + q * kIns ≤ q * E_curr.ncard := by
+      have h1 : q * M₀.edgeSet.ncard + q * kIns ≤ q * E_curr.ncard + d * q := by
+        simpa only [Nat.mul_add, Nat.mul_comm q d] using Nat.mul_le_mul_left q hUpdate
+      have h2 : (q - p) * M₀.edgeSet.ncard + p * M₀.edgeSet.ncard = q * M₀.edgeSet.ncard := by
+        rw [← Nat.add_mul, Nat.sub_add_cancel hpq.le]
+      omega
+    have hEp_old : A * (M'.edgeSet ∩ G₀.edgeSet).ncard ≤ B * M₀.edgeSet.ncard :=
+      hE'_old ▸ hEpoch0 _ hM'_old
+    calc A * (q - p) * M'.edgeSet.ncard
+        ≤ A * (q - p) * ((M'.edgeSet ∩ G₀.edgeSet).ncard + kIns) := Nat.mul_le_mul_left _ hsplit'
+      _ = (q - p) * (A * (M'.edgeSet ∩ G₀.edgeSet).ncard) + (q - p) * (A * kIns) := by ring
+      _ ≤ (q - p) * (B * M₀.edgeSet.ncard) + q * (B * kIns) :=
+          Nat.add_le_add (Nat.mul_le_mul_left _ hEp_old)
+            (Nat.mul_le_mul (Nat.sub_le q p) (Nat.mul_le_mul_right _ hAB))
+      _ = B * ((q - p) * M₀.edgeSet.ncard + q * kIns) := by ring
+      _ ≤ B * (q * E_curr.ncard) := Nat.mul_le_mul_left _ hbudget
+      _ = q * B * E_curr.ncard := by ring
+
+/-- General-graph two-graph snapshot lazy-epoch preservation corollary ([GuptaPeng2013],
+Section 3.2, Lemma 3.1): specializing `graph_epoch_approx_preserved_of_subset` to
+`E_curr := M₀.edgeSet ∩ G_curr.edgeSet` under the combined symmetric-difference update budget
+`|E(G₀) \ E(G_curr)| + |E(G_curr) \ E(G₀)| ≤ d` (`d * q ≤ p * |M₀|`, `p < q`) on edge-finite
+undirected graphs (`G₀.edgeSet.Finite`, `G_curr.edgeSet.Finite`) yields a matching
+`M_curr : G_curr.Subgraph` (`M_curr.IsMatching`) with `M_curr.edgeSet = M₀.edgeSet ∩ G_curr.edgeSet`
+preserving the tight `(1 + ε) / (1 - ε')` ratio bound `A * (q - p) * |M'| ≤ q * B * |M_curr|` for
+every matching `M'` of `G_curr`. -/
+theorem graph_epoch_approx_preserved {V : Type*}
+    {G₀ G_curr : SimpleGraph V}
+    (hG₀ : G₀.edgeSet.Finite) (hG_curr : G_curr.edgeSet.Finite)
+    {M₀ : G₀.Subgraph} {A B p q d : ℕ}
+    (hpq : p < q)
+    (hM₀ : M₀.IsMatching)
+    (hd_le : d * q ≤ p * M₀.edgeSet.ncard)
+    (hUpdate : (G₀.edgeSet \ G_curr.edgeSet).ncard +
+      (G_curr.edgeSet \ G₀.edgeSet).ncard ≤ d)
+    (hEpoch0 : ∀ M' : G₀.Subgraph, M'.IsMatching →
+      A * M'.edgeSet.ncard ≤ B * M₀.edgeSet.ncard) :
+    ∃ M_curr : G_curr.Subgraph,
+      M_curr.IsMatching ∧ M_curr.edgeSet = M₀.edgeSet ∩ G_curr.edgeSet ∧
+      ∀ M' : G_curr.Subgraph, M'.IsMatching →
+        A * (q - p) * M'.edgeSet.ncard ≤ q * B * M_curr.edgeSet.ncard :=
+  graph_epoch_approx_preserved_of_subset hG_curr hpq hM₀ Set.Subset.rfl hd_le
+    (by
+      have hloss := ncard_edgeSet_le_inter_add_sdiff hG₀ G_curr M₀
+      omega)
+    hEpoch0
+
+/-! ### Bipartite Lazy Epoch Corollaries -/
+
+private def bipartiteEdge {L R : Type*} (e : L × R) : Sym2 (L ⊕ R) :=
+  s(Sum.inl e.1, Sum.inr e.2)
+
+private theorem bipartiteEdge_injective {L R : Type*} :
+    Function.Injective (bipartiteEdge (L := L) (R := R)) := by
+  intro ⟨u₁, v₁⟩ ⟨u₂, v₂⟩ h
+  simp only [bipartiteEdge, Sym2.eq_iff, Sum.inl.injEq, Sum.inr.injEq, reduceCtorEq,
+    and_false, or_false] at h
+  exact Prod.ext h.1 h.2
+
+private def bipartiteSimpleGraph {L R : Type*} (G : L × R → Bool) : SimpleGraph (L ⊕ R) where
+  Adj x y :=
+    match x, y with
+    | Sum.inl u, Sum.inr v => G (u, v) = true
+    | Sum.inr v, Sum.inl u => G (u, v) = true
+    | _, _ => False
+  symm := ⟨fun x y h => by cases x <;> cases y <;> exact h⟩
+  loopless := ⟨fun x => by cases x <;> exact id⟩
+
+private theorem edgeSet_bipartiteSimpleGraph {L R : Type*} [Fintype L] [Fintype R]
+    (G : L × R → Bool) :
+    (bipartiteSimpleGraph G).edgeSet = bipartiteEdge '' (edgeSet G : Set (L × R)) := by
+  ext e
+  induction e using Sym2.ind with
+  | _ x y =>
+    simp only [SimpleGraph.mem_edgeSet, Set.mem_image, Finset.mem_coe, edgeSet, Finset.mem_filter,
+      Finset.mem_univ, true_and, bipartiteEdge, Sym2.eq_iff]
+    cases x <;> cases y <;> simp [bipartiteSimpleGraph]
+
+private def bipartiteSubgraph {L R : Type*} {G : L × R → Bool} (M : Finset (L × R))
+    (hsub : ∀ e ∈ M, G e = true) : (bipartiteSimpleGraph G).Subgraph where
+  verts := {x | ∃ y, s(x, y) ∈ bipartiteEdge '' (M : Set (L × R))}
+  Adj x y := s(x, y) ∈ bipartiteEdge '' (M : Set (L × R))
+  adj_sub := by
+    rintro x y ⟨⟨u, v⟩, hp, hxy⟩
+    have hG := hsub (u, v) hp
+    simp only [bipartiteEdge, Sym2.eq_iff] at hxy
+    rcases hxy with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact hG
+  edge_vert h := ⟨_, h⟩
+  symm := ⟨fun _ _ h => by rwa [Sym2.eq_swap]⟩
+
+private theorem bipartiteSubgraph_edgeSet {L R : Type*} {G : L × R → Bool} (M : Finset (L × R))
+    (hsub : ∀ e ∈ M, G e = true) :
+    (bipartiteSubgraph M hsub).edgeSet = bipartiteEdge '' (M : Set (L × R)) := by
+  ext e
+  induction e using Sym2.ind with
+  | _ x y => rfl
+
+private theorem bipartiteSubgraph_isMatching {L R : Type*} {G : L × R → Bool}
+    {M : Finset (L × R)} (hM : IsMatching G M) :
+    (bipartiteSubgraph M hM.1).IsMatching := by
+  rintro x ⟨y, ⟨⟨u₁, v₁⟩, hp₁, h₁⟩⟩
+  refine ⟨y, ⟨(u₁, v₁), hp₁, h₁⟩, ?_⟩
+  rintro y' ⟨⟨u₂, v₂⟩, hp₂, h₂⟩
+  cases x with
+  | inl u =>
+    simp only [bipartiteEdge, Sym2.eq_iff, Sum.inl.injEq, reduceCtorEq, and_false,
+      or_false] at h₁ h₂
+    rcases h₁ with ⟨rfl, rfl⟩
+    rcases h₂ with ⟨rfl, rfl⟩
+    exact congrArg Sum.inr (hM.2.1 _ v₂ v₁ hp₂ hp₁)
+  | inr v =>
+    simp only [bipartiteEdge, Sym2.eq_iff, Sum.inr.injEq, reduceCtorEq, false_and,
+      false_or] at h₁ h₂
+    rcases h₁ with ⟨rfl, rfl⟩
+    rcases h₂ with ⟨rfl, rfl⟩
+    exact congrArg Sum.inl (hM.2.2 u₂ u₁ _ hp₂ hp₁)
+
+private theorem isMatching_of_subgraph_isMatching {L R : Type*} {G : L × R → Bool}
+    {M : Finset (L × R)} {N : (bipartiteSimpleGraph G).Subgraph}
+    (hN : N.IsMatching) (hE : N.edgeSet = bipartiteEdge '' (M : Set (L × R))) :
+    IsMatching G M := by
+  have hadj {u v} (h : (u, v) ∈ M) : N.Adj (Sum.inl u) (Sum.inr v) :=
+    SimpleGraph.Subgraph.mem_edgeSet.mp (hE ▸ ⟨(u, v), h, rfl⟩)
+  exact ⟨fun ⟨u, v⟩ h => N.adj_sub (hadj h),
+    fun u v₁ v₂ h₁ h₂ => Sum.inr.inj (hN.eq_of_adj_left (hadj h₁) (hadj h₂)),
+    fun u₁ u₂ v h₁ h₂ => Sum.inl.inj (hN.eq_of_adj_right (hadj h₁) (hadj h₂))⟩
+
+private theorem exists_bipartite_of_subgraph_isMatching {L R : Type*} [Finite L] [Finite R]
+    {G : L × R → Bool} {N : (bipartiteSimpleGraph G).Subgraph} (hN : N.IsMatching) :
+    ∃ M : Finset (L × R), IsMatching G M ∧
+      bipartiteEdge '' (M : Set (L × R)) = N.edgeSet := by
+  classical
+  have := Fintype.ofFinite L
+  have := Fintype.ofFinite R
+  let M : Finset (L × R) := Finset.univ.filter fun e => bipartiteEdge e ∈ N.edgeSet
+  have hmem {u v} : (u, v) ∈ M ↔ N.Adj (Sum.inl u) (Sum.inr v) := by
+    simp [M, bipartiteEdge]
+  have heq : bipartiteEdge '' (M : Set (L × R)) = N.edgeSet := by
+    ext e
+    induction e using Sym2.ind with
+    | _ x y =>
+      simp only [Set.mem_image, Finset.mem_coe, hmem, bipartiteEdge, Sym2.eq_iff,
+        SimpleGraph.Subgraph.mem_edgeSet]
+      cases x <;> cases y
+      · simp [show ¬ N.Adj (Sum.inl _) (Sum.inl _) from fun h => N.adj_sub h]
+      · simp
+      · simp [SimpleGraph.Subgraph.adj_comm]
+      · simp [show ¬ N.Adj (Sum.inr _) (Sum.inr _) from fun h => N.adj_sub h]
+  exact ⟨M, isMatching_of_subgraph_isMatching hN heq.symm, heq⟩
+
 /-- Restricting a matching `M` of `G₁` to the edges present in `G₂` yields a valid matching
 `M ∩ edgeSet G₂` of `G₂` losing at most `|E(G₁) \ E(G₂)|` edges. -/
 theorem isMatching_inter_edgeSet {L R : Type*} [Fintype L] [Fintype R]
@@ -535,24 +794,36 @@ theorem isMatching_inter_edgeSet {L R : Type*} [Fintype L] [Fintype R]
     {M : Finset (L × R)} (hM : IsMatching G₁ M) :
     IsMatching G₂ (M ∩ edgeSet G₂) ∧
       M.card ≤ (M ∩ edgeSet G₂).card + (edgeSet G₁ \ edgeSet G₂).card := by
-  refine ⟨⟨fun e he => (Finset.mem_filter.mp (Finset.mem_inter.mp he).2).2,
-    fun u v₁ v₂ h₁ h₂ => hM.2.1 u v₁ v₂ (Finset.mem_inter.mp h₁).1 (Finset.mem_inter.mp h₂).1,
-    fun u₁ u₂ v h₁ h₂ => hM.2.2 u₁ u₂ v (Finset.mem_inter.mp h₁).1 (Finset.mem_inter.mp h₂).1⟩,
-    (Finset.card_le_card fun e he => ?_).trans (Finset.card_union_le _ _)⟩
-  by_cases h2 : e ∈ edgeSet G₂
-  · exact Finset.mem_union_left _ (Finset.mem_inter.mpr ⟨he, h2⟩)
-  · exact Finset.mem_union_right _
-      (Finset.mem_sdiff.mpr ⟨Finset.mem_filter.mpr ⟨Finset.mem_univ _, hM.1 e he⟩, h2⟩)
+  let N := bipartiteSubgraph M hM.1
+  have hE : N.edgeSet = bipartiteEdge '' (M : Set (L × R)) := bipartiteSubgraph_edgeSet M hM.1
+  have hInter : N.edgeSet ∩ (bipartiteSimpleGraph G₂).edgeSet =
+      bipartiteEdge '' ((M ∩ edgeSet G₂ : Finset (L × R)) : Set (L × R)) := by
+    rw [hE, edgeSet_bipartiteSimpleGraph, Finset.coe_inter, Set.image_inter bipartiteEdge_injective]
+  have hDiff : (bipartiteSimpleGraph G₁).edgeSet \ (bipartiteSimpleGraph G₂).edgeSet =
+      bipartiteEdge '' ((edgeSet G₁ \ edgeSet G₂ : Finset (L × R)) : Set (L × R)) := by
+    rw [edgeSet_bipartiteSimpleGraph, edgeSet_bipartiteSimpleGraph, Finset.coe_sdiff,
+      Set.image_sdiff bipartiteEdge_injective]
+  have hloss := ncard_edgeSet_le_inter_add_sdiff (Set.toFinite _) (bipartiteSimpleGraph G₂) N
+  rw [hInter, hE, hDiff,
+    Set.ncard_image_of_injective _ bipartiteEdge_injective,
+    Set.ncard_image_of_injective _ bipartiteEdge_injective,
+    Set.ncard_image_of_injective _ bipartiteEdge_injective,
+    Set.ncard_coe_finset, Set.ncard_coe_finset, Set.ncard_coe_finset] at hloss
+  exact ⟨isMatching_of_subgraph_isMatching
+    (subgraphOfEdgeSubset_isMatching (bipartiteSimpleGraph G₂) (bipartiteSubgraph_isMatching hM) _
+      Set.Subset.rfl)
+    ((subgraphOfEdgeSubset_edgeSet _ _ _ _).trans hInter), hloss⟩
 
-/-- Dynamic lazy-epoch preservation lemma ([GuptaPeng2013], Section 3.2, Lemma 3.1): if `M₀` is a
-matching of `G₀` satisfying `A * |M'| ≤ B * |M₀|` for all matchings `M'` of `G₀`, and a lazily
-pruned subset `M_curr ⊆ M₀ ∩ edgeSet G_curr` satisfies the combined update budget
+/-- Bipartite dynamic lazy-epoch preservation corollary ([GuptaPeng2013], Section 3.2, Lemma 3.1):
+derived from `graph_epoch_approx_preserved_of_subset` via the `L ⊕ R` simple-graph embedding. If
+`M₀` is a matching of `G₀` satisfying `A * |M'| ≤ B * |M₀|` for all matchings `M'` of `G₀`, and a
+lazily pruned subset `M_curr ⊆ M₀ ∩ edgeSet G_curr` satisfies the combined update budget
 `|M₀| + |E(G_curr) \ E(G₀)| ≤ |M_curr| + d` (equivalently
 `(|M₀| - |M_curr|) + |E(G_curr) \ E(G₀)| ≤ d`) with `d * q ≤ p * |M₀|` and `p < q`
 (`ε' = p / q ∈ [0, 1)`), then `M_curr` is a valid matching of `G_curr` and every matching `M'` of
 `G_curr` satisfies the tight `(1 + ε) / (1 - ε')` ratio bound
 `A * (q - p) * |M'| ≤ q * B * |M_curr|`. For `2 * p ≤ q` (`ε' ≤ 1/2`), this directly implies the
-Gupta–Peng `(1 + 2ε + 2ε')` approximation bound. -/
+Gupta-Peng `(1 + 2ε + 2ε')` approximation bound. -/
 theorem epoch_approx_preserved_of_subset {L R : Type*} [Fintype L] [Fintype R]
     [DecidableEq L] [DecidableEq R]
     {G₀ G_curr : L × R → Bool} {M₀ M_curr : Finset (L × R)} {A B p q d : ℕ}
@@ -565,50 +836,35 @@ theorem epoch_approx_preserved_of_subset {L R : Type*} [Fintype L] [Fintype R]
     IsMatching G_curr M_curr ∧
       ∀ M' : Finset (L × R), IsMatching G_curr M' →
         A * (q - p) * M'.card ≤ q * B * M_curr.card := by
-  have hM_curr : IsMatching G_curr M_curr :=
-    ⟨fun _ he => (Finset.mem_filter.mp (Finset.mem_inter.mp (hM_sub he)).2).2,
-     fun u v₁ v₂ h₁ h₂ => hM₀.2.1 u v₁ v₂
-       (Finset.mem_inter.mp (hM_sub h₁)).1 (Finset.mem_inter.mp (hM_sub h₂)).1,
-     fun u₁ u₂ v h₁ h₂ => hM₀.2.2 u₁ u₂ v
-       (Finset.mem_inter.mp (hM_sub h₁)).1 (Finset.mem_inter.mp (hM_sub h₂)).1⟩
-  refine ⟨hM_curr, fun M' hM' => ?_⟩
-  obtain ⟨hM'_old, hsplit'⟩ := isMatching_inter_edgeSet G₀ hM'
-  by_cases hM0 : M₀.card = 0
-  · have hcurr0 : M_curr.card = 0 :=
-      Nat.eq_zero_of_le_zero
-        ((Finset.card_le_card (hM_sub.trans Finset.inter_subset_left)).trans hM0.le)
-    have hd0 : d = 0 := by
-      have : d * q = 0 := Nat.eq_zero_of_le_zero (by simpa only [hM0, Nat.mul_zero] using hd_le)
-      exact (Nat.mul_eq_zero.mp this).resolve_right (by omega)
-    have hA0 : A * (M' ∩ edgeSet G₀).card = 0 :=
-      Nat.eq_zero_of_le_zero (by simpa only [hM0, Nat.mul_zero] using hEpoch0 _ hM'_old)
-    have hsplit0 : M'.card ≤ (M' ∩ edgeSet G₀).card := by omega
-    have hAM0 : A * M'.card = 0 :=
-      Nat.eq_zero_of_le_zero ((Nat.mul_le_mul_left A hsplit0).trans hA0.le)
-    calc A * (q - p) * M'.card
-        = (q - p) * (A * M'.card) := by ring
-      _ = 0 := by rw [hAM0, Nat.mul_zero]
-      _ ≤ q * B * M_curr.card := Nat.zero_le _
-  · have hAB : A ≤ B :=
-      Nat.le_of_mul_le_mul_right (hEpoch0 M₀ hM₀) (Nat.pos_of_ne_zero hM0)
-    set kIns := (edgeSet G_curr \ edgeSet G₀).card
-    have hbudget : (q - p) * M₀.card + q * kIns ≤ q * M_curr.card := by
-      have h1 : q * M₀.card + q * kIns ≤ q * M_curr.card + d * q := by
-        simpa only [Nat.mul_add, Nat.mul_comm q d] using Nat.mul_le_mul_left q hUpdate
-      have h2 : (q - p) * M₀.card + p * M₀.card = q * M₀.card := by
-        rw [← Nat.add_mul, Nat.sub_add_cancel hpq.le]
-      omega
-    calc A * (q - p) * M'.card
-        ≤ A * (q - p) * ((M' ∩ edgeSet G₀).card + kIns) := Nat.mul_le_mul_left _ hsplit'
-      _ = (q - p) * (A * (M' ∩ edgeSet G₀).card) + (q - p) * (A * kIns) := by ring
-      _ ≤ (q - p) * (B * M₀.card) + q * (B * kIns) :=
-          Nat.add_le_add (Nat.mul_le_mul_left _ (hEpoch0 _ hM'_old))
-            (Nat.mul_le_mul (Nat.sub_le q p) (Nat.mul_le_mul_right _ hAB))
-      _ = B * ((q - p) * M₀.card + q * kIns) := by ring
-      _ ≤ B * (q * M_curr.card) := Nat.mul_le_mul_left _ hbudget
-      _ = q * B * M_curr.card := by ring
+  let N₀ := bipartiteSubgraph M₀ hM₀.1
+  have hE₀ : N₀.edgeSet = bipartiteEdge '' (M₀ : Set (L × R)) := bipartiteSubgraph_edgeSet M₀ hM₀.1
+  have hcard (S : Finset (L × R)) : (bipartiteEdge '' (S : Set (L × R))).ncard = S.card :=
+    (Set.ncard_image_of_injective _ bipartiteEdge_injective).trans (Set.ncard_coe_finset S)
+  have hsub' : bipartiteEdge '' (M_curr : Set (L × R)) ⊆
+      N₀.edgeSet ∩ (bipartiteSimpleGraph G_curr).edgeSet := by
+    rw [hE₀, edgeSet_bipartiteSimpleGraph, ← Set.image_inter bipartiteEdge_injective,
+      ← Finset.coe_inter]
+    exact Set.image_mono (Finset.coe_subset.mpr hM_sub)
+  have hUpdate' : N₀.edgeSet.ncard +
+      ((bipartiteSimpleGraph G_curr).edgeSet \ (bipartiteSimpleGraph G₀).edgeSet).ncard ≤
+      (bipartiteEdge '' (M_curr : Set (L × R))).ncard + d := by
+    rw [hE₀, edgeSet_bipartiteSimpleGraph, edgeSet_bipartiteSimpleGraph,
+      ← Set.image_sdiff bipartiteEdge_injective, ← Finset.coe_sdiff, hcard, hcard, hcard]
+    exact hUpdate
+  have hEpoch0' : ∀ N' : (bipartiteSimpleGraph G₀).Subgraph, N'.IsMatching →
+      A * N'.edgeSet.ncard ≤ B * N₀.edgeSet.ncard := by
+    intro N' hN'
+    obtain ⟨M, hM, hEM⟩ := exists_bipartite_of_subgraph_isMatching hN'
+    rw [← hEM, hE₀, hcard, hcard]
+    exact hEpoch0 M hM
+  obtain ⟨N_curr, hN_curr, hE_curr, hBound⟩ := graph_epoch_approx_preserved_of_subset
+    (Set.toFinite _) hpq (bipartiteSubgraph_isMatching hM₀) hsub'
+    (by rwa [hE₀, hcard]) hUpdate' hEpoch0'
+  refine ⟨isMatching_of_subgraph_isMatching hN_curr hE_curr, fun M' hM' => ?_⟩
+  have h := hBound (bipartiteSubgraph M' hM'.1) (bipartiteSubgraph_isMatching hM')
+  rwa [bipartiteSubgraph_edgeSet, hE_curr, hcard, hcard] at h
 
-/-- Two-graph snapshot lazy-epoch preservation corollary ([GuptaPeng2013], Section 3.2,
+/-- Bipartite two-graph snapshot lazy-epoch preservation corollary ([GuptaPeng2013], Section 3.2,
 Lemma 3.1): specializing `epoch_approx_preserved_of_subset` to `M_curr := M₀ ∩ edgeSet G_curr`
 under the combined symmetric-difference update budget
 `|E(G₀) \ E(G_curr)| + |E(G_curr) \ E(G₀)| ≤ d` (`d * q ≤ p * |M₀|`, `p < q`) certifies both
@@ -709,6 +965,107 @@ private example :
             (2 * p + r) * ((2 * p + r) * (A + e) * m) +
             r * ((2 * p + r) * e + p * A) * m := by ring
         omega
+
+/-- Non-bipartite 5-cycle (`C₅`) tightness and boundary witness for `graph_epoch_approx_preserved`
+and `graph_epoch_approx_preserved_of_subset` over Mathlib's `SimpleGraph.Subgraph.IsMatching`:
+1. `C₅` on `Fin 5` is non-bipartite (no 2-coloring exists).
+2. Deleting `s(0, 1)` from `C₅` with `M₀` having edge set `{s(0, 1), s(2, 3)}`
+   (`d = 1, p = 1, q = 2`) yields exact factor-`2` tightness
+   `M'.edgeSet.ncard ≤ 2 * M_curr.edgeSet.ncard`, attained by `{s(1, 2), s(3, 4)}`.
+3. Deleting `s(0, 1)` from `M₀` and reinserting `s(0, 1)` into `C₅` leaves a strict subset
+   `E_sub = {s(2, 3)} ⊂ M₀.edgeSet ∩ C₅.edgeSet` satisfying `graph_epoch_approx_preserved_of_subset`
+   on the non-bipartite graph `C₅`. -/
+private example :
+    let C₅ : SimpleGraph (Fin 5) :=
+      { Adj u v := (u.val + 1) % 5 = v.val ∨ (v.val + 1) % 5 = u.val
+        symm := ⟨fun _ _ h => h.symm⟩
+        loopless := ⟨fun u h => by omega⟩ }
+    let P₅ : SimpleGraph (Fin 5) := C₅.deleteEdges {s((0 : Fin 5), (1 : Fin 5))}
+    let M₀ : C₅.Subgraph :=
+      C₅.subgraphOfAdj (by decide : C₅.Adj 0 1) ⊔ C₅.subgraphOfAdj (by decide : C₅.Adj 2 3)
+    let M_alt : P₅.Subgraph :=
+      P₅.subgraphOfAdj (SimpleGraph.deleteEdges_adj.mpr ⟨(by decide : C₅.Adj 1 2), by decide⟩) ⊔
+        P₅.subgraphOfAdj (SimpleGraph.deleteEdges_adj.mpr ⟨(by decide : C₅.Adj 3 4), by decide⟩)
+    let E_sub : Set (Sym2 (Fin 5)) := {s(2, 3)}
+    (¬ ∃ c : Fin 5 → Bool, ∀ u v, C₅.Adj u v → c u ≠ c v) ∧
+      (∃ M_curr : P₅.Subgraph,
+        M_curr.IsMatching ∧ M_curr.edgeSet = M₀.edgeSet ∩ P₅.edgeSet ∧
+        M_alt.IsMatching ∧ M_alt.edgeSet.ncard = 2 * M_curr.edgeSet.ncard ∧
+        ∀ M' : P₅.Subgraph, M'.IsMatching → M'.edgeSet.ncard ≤ 2 * M_curr.edgeSet.ncard) ∧
+      E_sub ⊆ M₀.edgeSet ∩ C₅.edgeSet ∧ E_sub ≠ M₀.edgeSet ∩ C₅.edgeSet ∧
+      (∃ M_sub : C₅.Subgraph,
+        M_sub.IsMatching ∧ M_sub.edgeSet = E_sub ∧
+        ∀ M' : C₅.Subgraph, M'.IsMatching → M'.edgeSet.ncard ≤ 2 * M_sub.edgeSet.ncard) := by
+  intro C₅ P₅ M₀ M_alt E_sub
+  have hpair {G : SimpleGraph (Fin 5)} {a b c d : Fin 5} (hab : G.Adj a b) (hcd : G.Adj c d)
+      (hne : a ≠ c ∧ a ≠ d ∧ b ≠ c ∧ b ≠ d) :
+      (G.subgraphOfAdj hab ⊔ G.subgraphOfAdj hcd).IsMatching :=
+    (SimpleGraph.Subgraph.IsMatching.subgraphOfAdj hab).sup
+      (SimpleGraph.Subgraph.IsMatching.subgraphOfAdj hcd)
+      (Set.disjoint_left.mpr fun _ h₁ h₂ => by
+        have hv₁ := (G.subgraphOfAdj hab).support_subset_verts h₁
+        have hv₂ := (G.subgraphOfAdj hcd).support_subset_verts h₂
+        simp only [SimpleGraph.subgraphOfAdj_verts, Set.mem_insert_iff,
+          Set.mem_singleton_iff] at hv₁ hv₂
+        grind)
+  have hM₀ : M₀.IsMatching := hpair _ _ (by decide)
+  have hM_alt : M_alt.IsMatching := hpair _ _ (by decide)
+  have hE₀ : M₀.edgeSet = {s(0, 1), s(2, 3)} := by
+    simp [M₀, SimpleGraph.Subgraph.edgeSet_sup, SimpleGraph.edgeSet_subgraphOfAdj, Set.pair_comm]
+  have hE_alt : M_alt.edgeSet = {s(1, 2), s(3, 4)} := by
+    simp [M_alt, SimpleGraph.Subgraph.edgeSet_sup, SimpleGraph.edgeSet_subgraphOfAdj,
+      Set.pair_comm]
+  have hcard0 : M₀.edgeSet.ncard = 2 := by rw [hE₀, Set.ncard_pair (by decide)]
+  have hEp0 : ∀ M' : C₅.Subgraph, M'.IsMatching →
+      1 * M'.edgeSet.ncard ≤ 1 * M₀.edgeSet.ncard := fun M' hM' => by
+    have := Cslib.ForMathlib.SimpleGraph.Subgraph.IsMatching.ncard_verts_eq_two_mul hM'
+    have := (Set.ncard_le_ncard (Set.subset_univ M'.verts)).trans_eq
+      (by simp : (Set.univ : Set (Fin 5)).ncard = 5)
+    omega
+  have hdiff1 : C₅.edgeSet \ P₅.edgeSet = {s((0 : Fin 5), (1 : Fin 5))} := by
+    rw [SimpleGraph.edgeSet_deleteEdges,
+      sdiff_sdiff_eq_self (Set.singleton_subset_iff.mpr (by decide : C₅.Adj 0 1))]
+  have hdiff2 : P₅.edgeSet \ C₅.edgeSet = ∅ := by simp [P₅, SimpleGraph.edgeSet_deleteEdges]
+  obtain ⟨M_curr, hM1, hE1, hB1⟩ := graph_epoch_approx_preserved
+    (Set.toFinite _) (Set.toFinite _) (M₀ := M₀) (A := 1) (B := 1) (p := 1) (q := 2) (d := 1)
+    (by decide) hM₀ (by omega)
+    (by rw [hdiff1, hdiff2, Set.ncard_singleton, Set.ncard_empty]) hEp0
+  have hE1_eq : M_curr.edgeSet = {s((2 : Fin 5), (3 : Fin 5))} := by
+    rw [hE1, hE₀, SimpleGraph.edgeSet_deleteEdges]
+    ext e
+    simp only [Set.mem_inter_iff, Set.mem_sdiff, Set.mem_insert_iff, Set.mem_singleton_iff]
+    exact ⟨fun ⟨h, _, hne⟩ => h.resolve_left hne,
+      fun h => ⟨Or.inr h, h ▸ (by decide : C₅.Adj 2 3), h ▸ by decide⟩⟩
+  have hE_sub : E_sub ⊆ M₀.edgeSet ∩ C₅.edgeSet := fun e he =>
+    ⟨hE₀ ▸ Or.inr (Set.mem_singleton_iff.mp he),
+      Set.mem_singleton_iff.mp he ▸ (by decide : C₅.Adj 2 3)⟩
+  have hE_ne : E_sub ≠ M₀.edgeSet ∩ C₅.edgeSet := fun h => by
+    have h01 : s((0 : Fin 5), (1 : Fin 5)) ∈ E_sub :=
+      h ▸ (⟨hE₀ ▸ Or.inl rfl, by decide⟩ : s((0 : Fin 5), (1 : Fin 5)) ∈ M₀.edgeSet ∩ C₅.edgeSet)
+    exact absurd (Set.mem_singleton_iff.mp h01) (by decide)
+  obtain ⟨M_sub, hM2, hE2, hB2⟩ := graph_epoch_approx_preserved_of_subset
+    (Set.toFinite _) (M₀ := M₀) (E_curr := E_sub) (A := 1) (B := 1) (p := 1) (q := 2) (d := 1)
+    (by decide) hM₀ hE_sub (by omega)
+    (by rw [Set.sdiff_self, Set.ncard_empty, Set.ncard_singleton]; omega) hEp0
+  refine ⟨by decide,
+    ⟨M_curr, hM1, hE1, hM_alt, by rw [hE_alt, hE1_eq, Set.ncard_pair (by decide),
+      Set.ncard_singleton], fun M' hM' => by simpa using hB1 M' hM'⟩,
+    hE_sub, hE_ne,
+    ⟨M_sub, hM2, hE2, fun M' hM' => by simpa using hB2 M' hM'⟩⟩
+
+/-- Boundary witness on `K₃`: both a 2-edge wedge `{s(0, 1), s(1, 2)}` sharing vertex `1` and an
+isolated vertex fail Mathlib's `SimpleGraph.Subgraph.IsMatching`. -/
+private example :
+    ¬ ((⊤ : SimpleGraph (Fin 3)).subgraphOfAdj (by decide : (⊤ : SimpleGraph (Fin 3)).Adj 0 1) ⊔
+        (⊤ : SimpleGraph (Fin 3)).subgraphOfAdj
+          (by decide : (⊤ : SimpleGraph (Fin 3)).Adj 1 2)).IsMatching ∧
+      ¬ ((⊤ : SimpleGraph (Fin 3)).singletonSubgraph 0).IsMatching := by
+  refine ⟨fun hM => ?_, fun hM => ?_⟩
+  · exact absurd (hM.eq_of_adj_left (u := (1 : Fin 3)) (v := 0) (w := 2)
+      (Or.inl (by simp [SimpleGraph.subgraphOfAdj_adj, Sym2.eq_swap]))
+      (Or.inr (by simp [SimpleGraph.subgraphOfAdj_adj]))) (by decide)
+  · obtain ⟨_, hw, -⟩ := hM (Set.mem_singleton 0)
+    exact hw
 
 end Cslib.Algorithms.Lean.MaxFlow.EDCS
 
