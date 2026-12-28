@@ -3322,6 +3322,15 @@ Checked firsthand on 2026-12-18 against the October 3, 2007 ePrint 2006/432 full
 `CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean` adapts the single-session externalized (EUC) paradigm to this library's call-bounded, fixed-`n`-party, static-corruption port model (leaving PPT ITMs, dynamic SIDs, Theorem 2.1, and multi-session Theorem 2.3 open), and its `not_gRealizes_coinSetup` is an original 1-party non-programmability separation witness rather than Theorem 3.1's two-party `F_com` impossibility.
 `CslibFrontier/Crypto/Protocols/UC/PPT/GlobalSetup.lean` and `CslibFrontier/Crypto/Protocols/UC/Constructions/UCGlobalSetup/GlobalRO.lean` are original library infrastructure motivated by this global-setup model.
 
+<a id="cesarrogers2020"></a>
+## cesarrogers2020
+
+Mark Cesar and Ryan Rogers.
+"Bounding, Concentrating, and Truncating: Unifying Privacy Loss Composition for Data Analytics."
+Preprint arXiv:2004.07223v3 (November 19, 2020, 42 pp., bibliography key `CesarRogers2020`), https://arxiv.org/abs/2004.07223 . Checked firsthand on 2026-12-27 UTC against the arXiv:2004.07223v3 PDF (SHA-256 `5b3bb444de8fb179c8b681844c703da1a1ab088815d58166d688049b02a18d19`): §2 Definition 2.2, Lemma 2.1, range sensitivity `Δ̃u`, and Definition 2.3 (p. 5), §3 Lemma 3.2 (p. 9), Lemma 3.4 (p. 11), and §3 p. 12 (`α`-BR implies `(ξ, α² / 8)`-zCDP with `ξ ≤ 0`, hence `(α² / 8)`-zCDP).
+Cited in [BoundedRange.lean](../CslibFrontier/Privacy/DifferentialPrivacy/BoundedRange.lean), which formalizes `BoundedRange`, its pure-DP and log-ratio relations, `RangeSensitivity`, the `(ε² / 8)`-zCDP conversion via Hoeffding's lemma (`renyiDiv_le_of_boundedRange`, `BoundedRange.zeroConcentratedDP`), adaptive bounded-range composition via zCDP, and the bounded-range/zCDP bounds for `exponentialMechanism`.
+The negative-`ξ` refinement `ξ = α / (e^α - 1) - 1 - ln (α / (e^α - 1)) - α² / 8 ≤ 0`, set-wise adaptive parameter selection without replacement (§3), optimal non-adaptive composition (§4), and Gaussian top-`k` mechanisms (§6) are not formalized.
+
 <a id="cf01"></a>
 ## cf01
 
@@ -4640,6 +4649,15 @@ Randall Dougherty, Christopher Freiling, and Kenneth Zeger.
 Preprint arXiv:1104.3602v1, 2011. https://arxiv.org/pdf/1104.3602v1 . Checked firsthand on 2026-12-06 UTC against the arXiv:1104.3602v1 PDF (39 pages, 451,575 bytes, SHA-256 `0e46a1700e59d99a6dafc6340d87ac85f9709ff91d1d539409f060ba39cd52b3`): Section II, Lemma 2 (Copy Lemma, p. 3, properties C1 and C2, mapped as `(C, A, B, A')_Lean = ((A, B), C, D, R)_DFZ` in `condCopy` and `copyTuple`); Section V, eq. (37), Theorem 5 eq. (38), and eq. (40) (pp. 8–9, `s = 2` instances of `matusFirstExpr`, `matusSecondExpr` with `C ↔ D`, and `dfzRule2Expr`); Section VI, Theorem 6 eq. (48) (p. 10, `s = 3` instance of `matusSecondExpr` with `C ↔ D`); Section IX, eq. (80) (p. 20, quoting [matus2007](#matus2007), Corollary 3, formula (4), matching `matusFirstExpr` under `(A, B, C, D)_DFZ = (C, D, A, B)`), eq. (81) (p. 21, Matúš's second infinite list, matching `matusSecondExpr` and `matusSecondExpr_eq_classic` under `(A, B, C, D)_DFZ = (C, D, A, B)`), and eq. (82) (p. 21); and Section XI (p. 36, iterating Rule [2] from `0 ≤ I(A; B | C)`, matching `dfzRule2Expr` under `(A, B, C, D)_DFZ = (C, D, A, B)`).
 Non-polyhedrality of `AlmostEntropicCone n` (`n ≥ 4`) is formalized separately in [AlmostEntropicCone.lean](../CslibFrontier/Probability/AlmostEntropicCone.lean).
 
+<a id="durfeerogers2019"></a>
+## durfeerogers2019
+
+David Durfee and Ryan Rogers.
+"Practical Differentially Private Top-k Selection with Pay-what-you-get Composition."
+Preprint arXiv:1905.04273v2 (September 19, 2019, 47 pp., bibliography key `DurfeeRogers2019`), https://arxiv.org/abs/1905.04273 . Checked firsthand on 2026-12-27 UTC against the arXiv:1905.04273v2 PDF (SHA-256 `1e091f1896a438d47c804d294d5e9375e26f8b8353eb093576f65e1a0eec810a`): §4.1 Definition 4.1, Lemma 4.1, and peeling exponential mechanism `pEM^k_q` (pp. 10–11, Appendix B.1 p. 35), and §4.2 Definition 4.2, Corollary 4.2, Lemma 4.3, and Lemma 4.4 (pp. 12–13, Appendix B.2 pp. 36–37).
+Cited in [BoundedRange.lean](../CslibFrontier/Privacy/DifferentialPrivacy/BoundedRange.lean), which formalizes `BoundedRange` in cross-multiplied `ℝ≥0∞` form, Corollary 4.2, Lemma 4.3 (in `cslib-frontier`'s Dwork–Roth `ε / (2 Δ)` scaling, recovering Definition 4.1's `ε / Δ` scaling upon substituting `2 * ε` for `ε`), adaptive bounded-range composition sharpening the drift term of the third branch of Lemma 4.4 from `∑ εᵢ² / 2` to `∑ εᵢ² / 8` (the pure `∑ εᵢ` branch, the `∑ εᵢ (e^{εᵢ} - 1) / (e^{εᵢ} + 1)` branch, and the `min` of Lemma 4.4 are not formalized), and the known-domain peeling exponential mechanism `peelingExponentialMechanism` (returning outputs most-recent-first via `adaptiveComposition`).
+The Gumbel-max equivalence (Lemma 4.2), unknown-domain `LimitDom` (§5, Theorem 1), and pay-what-you-get composition (§7, Theorem 2) are not formalized; the published NeurIPS 2019 proceedings copy was not inspected locally.
+
 <a id="dworklynchstockmeyer1988"></a>
 ## dworklynchstockmeyer1988
 
@@ -5840,6 +5858,15 @@ John Gill.
 "Computational Complexity of Probabilistic Turing Machines."
 *SIAM Journal on Computing* 6(4), 675–695, 1977 (bibliography key `Gill1977`). https://doi.org/10.1137/0206049 . Bibliographic metadata checked via `references.bib` on 2026-12-07 UTC; the published journal PDF was not inspected firsthand on disk, so no internal theorem or section locators are asserted.
 Cited by [GapL.lean](../CslibFrontier/Computability/Complexity/Classes/LogSpace/GapL.lean) and [PL.lean](../CslibFrontier/Computability/Complexity/Classes/CatalyticSpace/PL.lean) for probabilistic Turing machines and unbounded-error probabilistic logarithmic space (`PL`; Lean's `Cslib.Complexity.PL` uses the all-branches-halting `PL(poly)` model of #474 rather than Gill's unbounded-time almost-surely-halting model, and `PL = PL(poly)` is not formalized here), and by [Quantum/Basic.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/Quantum/Basic.lean) and [ArithmeticNepomnjascii/CRT.lean](../CslibFrontier/Computability/Complexity/Classes/TimeSpace/ArithmeticNepomnjascii/CRT.lean) for the fair-coin strict-majority probabilistic acceptance convention.
+
+<a id="gillenwaterjosephkulesza2021"></a>
+## gillenwaterjosephkulesza2021
+
+Jennifer Gillenwater, Matthew Joseph, and Alex Kulesza.
+"Differentially Private Quantiles."
+Preprint arXiv:2102.08244v3 (September 21, 2021, 26 pp., bibliography key `GillenwaterJosephKulesza2021`), https://arxiv.org/abs/2102.08244 . Checked firsthand on 2026-12-27 UTC against the arXiv:2102.08244v3 PDF (SHA-256 `c4d023c3bc6762c0762ca3fe87c3b65f9f075e373ddf410b37c5245429590386`): §3.1 `u_Q`, Lemma 3 (`Δ u_Q = 2`, pp. 4–5), and Lemma 4 (`ε`-DP, p. 5), §4 Lemma 6 and accuracy discussion (p. 9), and §5.1 Lemma 7 (single-quantile score sensitivity `Δ u = 1`, p. 10).
+Cited in [PrivateQuantile.lean](../CslibFrontier/Privacy/DifferentialPrivacy/PrivateQuantile.lean), which formalizes the discrete finite-candidate `PMF` analogues `privateQuantile` and `jointPrivateQuantile` over `cand : R → α` and `OrderedCandidates cand m` with open-ended extreme bins rather than continuous Lebesgue densities on `[a, b]^m` with data clamped to `[a, b]`.
+The continuous-to-interval equivalence (Lemma 5), the dynamic-programming FFT sampler and `O(m n log n + m² n)` time / `O(m² n)` space bounds (Theorem 1), and the add-remove sensitivity refinement are not formalized; the published ICML 2021 proceedings copy was not inspected locally.
 
 <a id="gilyensulowwiebe2019"></a>
 ## gilyensulowwiebe2019
