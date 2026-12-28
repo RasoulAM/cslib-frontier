@@ -11,7 +11,7 @@ public import CslibFrontier.Computability.Circuit.Boolean.SemiCircuit.OfCircuit
 public import CslibFrontier.Computability.Circuit.Boolean.Zhegalkin.Complexity
 public import CslibFrontier.Computability.MCSP.Restrictions
 public import Mathlib.LinearAlgebra.Dimension.Finrank
-import CslibFrontier.Computability.Circuit.Boolean.MajorityNonlinear
+import CslibFrontier.Computability.Circuit.Boolean.NonlinearCost.Zhegalkin
 import Mathlib.LinearAlgebra.Dimension.Constructions
 import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring

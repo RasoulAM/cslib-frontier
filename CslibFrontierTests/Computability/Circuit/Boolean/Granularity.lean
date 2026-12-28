@@ -10,6 +10,7 @@ module
 import CslibFrontier.Computability.Circuit.Boolean.MajorityNonlinear
 import CslibFrontier.Computability.Circuit.Pi
 import CslibFrontier.Foundations.Data.Finset.Expect
+import Mathlib.Tactic.FinCases
 import Mathlib.Tactic.NormNum
 
 /-!
