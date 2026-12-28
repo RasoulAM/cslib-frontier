@@ -11,23 +11,32 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Aut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.ProtocolWord
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.ComAnd.WordState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTHomomorphicCommitment.HCom2.Core
+import CslibFrontier.Crypto.Protocols.UC.HetMultiSession.Execution
 import CslibFrontier.Crypto.Protocols.UC.Norm
+import CslibFrontier.Crypto.Protocols.UC.PPT.LinearReplyComposition
+import CslibFrontier.Foundations.Analysis.SpecificLimits.PolyLtPow
 import CslibFrontier.Foundations.Data.List.SortedAssoc
-import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.SuppCases
 
 /-!
-# Protocol Reply-Length Bridge for `HComMulWordOfHCom2OTExecCut`
+# Protocol Reply-Length Bridge for `hComMulWordProtocolOfHCom2` and `hComMulWordProtocolOfHCom2OT`
 
-Provides the `cap`-independent `RepliesFitOn` certificate for `hComMulWordProtocolOfHCom2OT`
-along any cost-bounded `(A, Z)` composition, complementing `HComMulWordExecCutBridge`.
+Provides `cap`-independent `RepliesFitOn` certificates for `hComMulWordProtocolOfHCom2` and
+`hComMulWordProtocolOfHCom2OT` along any cost-bounded `(A, Z)` composition, complementing
+`HComMulWordExecCutBridge.lean`. Both protocols share `hComMulHybridWord` over
+`comAndWordProtocol (mulExtCap cap)` on session `0`, differing only in their session-`1` string-OT
+subroutine (`fMulOTWord mulOTLen` versus `dynStringOTWordProtocol MulOTSID mulOTLen`).
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.exists_repliesFitOn_of_hComMulWordProtocolOfHCom2OT_empty`:
   `cap`-independent `RepliesFitOn` certificate for `hComMulWordProtocolOfHCom2OT` along any
   cost-bounded `(A, Z)` composition.
+* `Cslib.Crypto.Protocols.UC.exists_repliesFitOn_of_hComMulWordProtocolOfHCom2_empty`:
+  `cap`-independent `RepliesFitOn` certificate for `hComMulWordProtocolOfHCom2` along any
+  cost-bounded `(A, Z)` composition, deriving the session-`1` reachable reply bound from
+  `eval_exec_fMulOTWord_eq` and `protocolCap_multiSession_fotFixedLen`.
 -/
 
 namespace Cslib.Crypto.Protocols.UC
@@ -918,28 +927,73 @@ private theorem comAndWordProtocol_routed_step (cap : ℕ → ℕ) (BState Bq κ
     have h := comAnd_routed_subNet_step cap BState Bq κ C subQ hlen hs hq
     exact ⟨h.1, h.2.trans (by omega)⟩
 
-/-! ### Part B: `hComMulWordProtocolOfHCom2OT` state invariant and reply bounds -/
+/-! ### Part B: `hComMulHybridWord` state invariant and reply bounds (generic session `1`) -/
 
-private abbrev MulHetRouter (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2)) :=
-  hetSessionRouter C
-    (twoSlotProto (SubIn := HComMulSubIn) (SubOut := HComMulSubOut)
-      (comAndWordProtocol (mulExtCap cap))
-      (dynStringOTWordProtocol MulOTSID mulOTLen) · κ C)
+private abbrev MulSlotNQ (TailNQ : Fin 1 → Type) : Fin 2 → Type :=
+  Fin.cases ComAndFullNetQ TailNQ
+
+private abbrev MulSlotNR (TailNR : Fin 1 → Type) : Fin 2 → Type :=
+  Fin.cases ComAndFullNetR TailNR
+
+private abbrev MulSlotTail (TailNQ TailNR : Fin 1 → Type) : Type 1 :=
+  (e : Fin 1) → Protocol 2 (HComMulSubIn e.succ) (HComMulSubOut e.succ) (TailNQ e) (TailNR e)
+
+private abbrev MulSlotCompNetQ (TailNQ : Fin 1 → Type) : Type :=
+  HetMultiNetQ 2 MulNetQ fun j => RoutedNetQ 2 (HComMulSubIn j) (MulSlotNQ TailNQ j)
+
+private abbrev MulSlotCompNetR (TailNR : Fin 1 → Type) : Type :=
+  MulNetR ⊕ ((j : Fin 2) × RoutedNetR (HComMulSubOut j) (MulSlotNR TailNR j))
+
+private abbrev MulSlotProto {TailNQ TailNR : Fin 1 → Type} (cap : ℕ → ℕ)
+    (tail : MulSlotTail TailNQ TailNR) :
+    Protocol 2 HComMulInput HComMulOutput (MulSlotCompNetQ TailNQ) (MulSlotCompNetR TailNR) :=
+  composeHetFamily (hComMulHybridWord cap)
+    (singleSlotProto (comAndWordProtocol (mulExtCap cap)) tail)
+
+private noncomputable abbrev mulSlotRealNetPort {TailNQ TailNR : Fin 1 → Type}
+    (tailPort : (e : Fin 1) → WordPort (TailNQ e) (TailNR e)) :
+    WordPort (RoutedNetQ 2 HComMulInput (MulSlotCompNetQ TailNQ))
+      (RoutedNetR HComMulOutput (MulSlotCompNetR TailNR)) :=
+  hcomMulPartyPort.sum (HComMulSimWord.mulNetPort.hetMultiNet fun j =>
+    (HComMulSimWord.hcomMulSubPartyPort j).sum (singleSlotPort comAndFullNetPort tailPort j))
+
+private abbrev MulHetRouter {TailNQ TailNR : Fin 1 → Type} (cap : ℕ → ℕ)
+    (tail : MulSlotTail TailNQ TailNR) (κ : ℕ) (C : Finset (Fin 2)) :=
+  hetSessionRouter C (singleSlotProto (SubIn := HComMulSubIn) (SubOut := HComMulSubOut)
+    (comAndWordProtocol (mulExtCap cap)) tail · κ C)
+
+private def Slot1StepInv {NQ₁ NR₁ : Type}
+    (P₁ : Protocol 2 (HComMulSubIn 1) (HComMulSubOut 1) NQ₁ NR₁)
+    (κ : ℕ) (C : Finset (Fin 2)) (inv₁ : (corruptRouter C (P₁ κ C)).State → Prop) : Prop :=
+  ∀ q s r s', inv₁ s →
+    (r, s') ∈ (Machine.closeEval (((corruptRouter C (P₁ κ C)).handle q).run s)).support → inv₁ s'
+
+private def Slot1ReplyBound {NQ₁ NR₁ : Type}
+    (P₁ : Protocol 2 (HComMulSubIn 1) (HComMulSubOut 1) NQ₁ NR₁) (port₁ : WordPort NQ₁ NR₁)
+    (κ L₁ : ℕ) (C : Finset (Fin 2)) (inv₁ : (corruptRouter C (P₁ κ C)).State → Prop) : Prop :=
+  ∀ (nq : RoutedNetQ 2 (HComMulSubIn 1) NQ₁) {s s' : (corruptRouter C (P₁ κ C)).State}
+    {r : RoutedNetR (HComMulSubOut 1) NR₁}, inv₁ s →
+    (r, s') ∈ (Machine.closeEval (((corruptRouter C (P₁ κ C)).handle (.inr nq)).run s)).support →
+    ((WordPort.sum mulOTPartyPort port₁).reply r).length ≤ L₁
 
 private def ChalLenInv (κ : ℕ) (s : HComMulHybridWordState) : Prop :=
   (∀ p ∈ s.p0.chal2, p.2.length = mulCheckReps κ) ∧
     (∀ p ∈ s.p1.chal1, p.2.length = mulCheckReps κ)
 
-private def OTProtoInv (cap : ℕ → ℕ) (BState κ : ℕ) {C : Finset (Fin 2)}
-    (s : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State) : Prop :=
-  ComAndWordInv cap BState κ (s.2 0) ∧ ChalLenInv κ s.1
+private def OTProtoInv {TailNQ TailNR : Fin 1 → Type} (cap : ℕ → ℕ)
+    (tail : MulSlotTail TailNQ TailNR) (BState κ : ℕ) {C : Finset (Fin 2)}
+    (inv₁ : (corruptRouter C (tail 0 κ C)).State → Prop)
+    (s : (corruptRouter C (MulSlotProto cap tail κ C)).State) : Prop :=
+  ComAndWordInv cap BState κ (s.2 0) ∧ inv₁ (s.2 1) ∧ ChalLenInv κ s.1
 
 private structure SafeMulProg (cap : ℕ → ℕ) (BState κ : ℕ) (C : Finset (Fin 2)) {α : Type}
     (P : α → Prop) (prog : ProbOracleComp MulPartySpec α) : Prop where
-  run : ∀ st : (MulHetRouter cap κ C).State, ComAndWordInv cap BState κ (st 0) →
-    ∀ x ∈ (Machine.closeEval
-      ((MulHetRouter cap κ C).runFrom (liftHetMultiParty prog) st)).support,
-      P x.1 ∧ ComAndWordInv cap BState κ (x.2 0)
+  run : ∀ {TailNQ TailNR : Fin 1 → Type} (tail : MulSlotTail TailNQ TailNR)
+    (inv₁ : (corruptRouter C (tail 0 κ C)).State → Prop), Slot1StepInv (tail 0) κ C inv₁ →
+    ∀ st : (MulHetRouter cap tail κ C).State, ComAndWordInv cap BState κ (st 0) → inv₁ (st 1) →
+      ∀ x ∈ (Machine.closeEval
+        ((MulHetRouter cap tail κ C).runFrom (liftHetMultiParty prog) st)).support,
+        P x.1 ∧ ComAndWordInv cap BState κ (x.2 0) ∧ inv₁ (x.2 1)
 
 private theorem liftHetMultiParty_pure {NQ NR : Fin 2 → Type} {α : Type} (a : α) :
     liftHetMultiParty (NQ := NQ) (NR := NR)
@@ -971,11 +1025,11 @@ private theorem liftHetMultiParty_qOT {NQ NR : Fin 2 → Type}
 
 private theorem SafeMulProg.pure {cap : ℕ → ℕ} {BState κ : ℕ} {C : Finset (Fin 2)} {α : Type}
     {P : α → Prop} (a : α) (ha : P a) : SafeMulProg cap BState κ C P (Pure.pure a) := ⟨by
-  intro st hst x hx
+  intro _ _ tail inv₁ _ st hst hst₁ x hx
   rw [liftHetMultiParty_pure, Machine.runFrom_pure, Machine.closeEval_pure,
     _root_.PMF.mem_support_pure_iff] at hx
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
-  exact ⟨ha, hst⟩⟩
+  exact ⟨ha, hst, hst₁⟩⟩
 
 private theorem SafeMulProg.bind {cap : ℕ → ℕ} {BState κ : ℕ} {C : Finset (Fin 2)}
     {α β : Type} {P : α → Prop} {Q : β → Prop}
@@ -983,12 +1037,12 @@ private theorem SafeMulProg.bind {cap : ℕ → ℕ} {BState κ : ℕ} {C : Fins
     {k : α → ProbOracleComp MulPartySpec β}
     (hp : SafeMulProg cap BState κ C P p) (hk : ∀ a, P a → SafeMulProg cap BState κ C Q (k a)) :
     SafeMulProg cap BState κ C Q (p >>= k) := ⟨by
-  intro st hst x hx
+  intro _ _ tail inv₁ hinv₁ st hst hst₁ x hx
   rw [liftHetMultiParty_bind, Machine.runFrom_bind, Machine.closeEval_bind,
     _root_.PMF.mem_support_bind_iff] at hx
   obtain ⟨y, hy, hx'⟩ := hx
-  have hy' := hp.run st hst y hy
-  exact (hk y.1 hy'.1).run y.2 hy'.2 x hx'⟩
+  have hy' := hp.run tail inv₁ hinv₁ st hst hst₁ y hy
+  exact (hk y.1 hy'.1).run tail inv₁ hinv₁ y.2 hy'.2.1 hy'.2.2 x hx'⟩
 
 private theorem SafeMulProg.ite {cap : ℕ → ℕ} {BState κ : ℕ} {C : Finset (Fin 2)} {α : Type}
     {P : α → Prop} {PropCond : Prop} [Decidable PropCond]
@@ -1005,16 +1059,18 @@ private theorem SafeMulProg.mono {cap : ℕ → ℕ} {BState κ : ℕ} {C : Fins
     {prog : ProbOracleComp MulPartySpec α}
     (hp : SafeMulProg cap BState κ C P prog) :
     SafeMulProg cap BState κ C Q prog :=
-  ⟨fun st hst x hx => ⟨h x.1 (hp.run st hst x hx).1, (hp.run st hst x hx).2⟩⟩
+  ⟨fun tail inv₁ hinv₁ st hst hst₁ x hx =>
+    let r := hp.run tail inv₁ hinv₁ st hst hst₁ x hx
+    ⟨h x.1 r.1, r.2⟩⟩
 
 private theorem SafeMulProg.sample {cap : ℕ → ℕ} {BState κ : ℕ} {C : Finset (Fin 2)} {α : Type}
     {P : α → Prop} (comp : ProbComp α) (h : ∀ a ∈ comp.eval.support, P a) :
     SafeMulProg cap BState κ C P (ProbOracleComp.sample comp) := ⟨by
-  intro st hst x hx
+  intro _ _ tail inv₁ _ st hst hst₁ x hx
   rw [liftHetMultiParty_sample, Machine.runFrom_sample, Machine.closeEval_map,
     Machine.closeEval_sample, _root_.PMF.mem_support_map_iff] at hx
   obtain ⟨a, ha, rfl⟩ := hx
-  exact ⟨h a ha, hst⟩⟩
+  exact ⟨h a ha, hst, hst₁⟩⟩
 
 private theorem mem_support_closeEval_map {α β : Type}
     (f : α → β) (p : ProbOracleComp OracleSpec.empty α) {y : β}
@@ -1030,24 +1086,25 @@ private theorem safeMulProg_qHComAnd {cap : ℕ → ℕ} {BState Bq κ : ℕ} {C
     SafeMulProg cap BState κ C
       (fun out => (hcomAndPartyPort.reply out).length ≤ 2 * BState + 2 * Bq + 2 * κ + 24)
       (qHComAnd i x) := ⟨by
-  intro st hst y hy
-  have hrun : (MulHetRouter cap κ C).runFrom (liftHetMultiParty (qHComAnd i x)) st =
+  intro _ _ tail inv₁ _ st hst hst₁ y hy
+  have hrun : (MulHetRouter cap tail κ C).runFrom (liftHetMultiParty (qHComAnd i x)) st =
       (fun p => (p.1, Function.update st 0 p.2)) <$>
         ((corruptRouter C (comAndWordProtocol (mulExtCap cap) κ C)).handle
           (.inl (i, x))).run (st 0) := by
     rw [liftHetMultiParty_qHComAnd]
-    refine (Machine.runFrom_query (MulHetRouter cap κ C) _ st).trans ?_
-    exact SSP.parFinDep_handle (fun j => corruptRouter C (twoSlotProto (SubIn := HComMulSubIn)
+    refine (Machine.runFrom_query (MulHetRouter cap tail κ C) _ st).trans ?_
+    exact SSP.parFinDep_handle (fun j => corruptRouter C (singleSlotProto (SubIn := HComMulSubIn)
       (SubOut := HComMulSubOut) (comAndWordProtocol (mulExtCap cap))
-      (dynStringOTWordProtocol MulOTSID mulOTLen) j κ C)) (0 : Fin 2) (.inl (i, x)) st
+      tail j κ C)) (0 : Fin 2) (.inl (i, x)) st
   rw [hrun] at hy
   obtain ⟨⟨r, s0'⟩, hr, heq⟩ := mem_support_closeEval_map _ _ hy
   subst heq
   have hstep := comAndWordProtocol_routed_step cap BState Bq κ C (.inl (i, x)) hq
     (fun j idA idB idD hj => hp idA idB idD (Prod.ext_iff.mp (Sum.inl.inj hj)).2) hst hr
-  refine ⟨hstep.2, ?_⟩
-  exact Eq.mpr (congrArg (ComAndWordInv cap BState κ)
-    (Function.update_self (0 : Fin 2) s0' st)) hstep.1⟩
+  exact ⟨hstep.2,
+    Eq.mpr (congrArg (ComAndWordInv cap BState κ)
+      (Function.update_self (0 : Fin 2) s0' st)) hstep.1,
+    Eq.mpr (congrArg inv₁ (Function.update_of_ne (one_ne_zero : (1 : Fin 2) ≠ 0) s0' st)) hst₁⟩⟩
 
 private theorem safeMulProg_qHComAnd_safe {cap : ℕ → ℕ} {BState κ : ℕ} {C : Finset (Fin 2)}
     (i : Fin 2) (x : HComAndInput)
@@ -1065,22 +1122,23 @@ private theorem safeMulProg_qHComAnd_any {cap : ℕ → ℕ} {BState κ : ℕ} {
 private theorem safeMulProg_qOT {cap : ℕ → ℕ} {BState κ : ℕ} {C : Finset (Fin 2)}
     (i : Fin 2) (sid : MulOTSID) (x : OTInput (List Bool)) :
     SafeMulProg cap BState κ C (fun _ => True) (qOT i sid x) := ⟨by
-  intro st hst y hy
-  have hrun : (MulHetRouter cap κ C).runFrom (liftHetMultiParty (qOT i sid x)) st =
+  intro _ _ tail inv₁ hinv₁ st hst hst₁ y hy
+  have hrun : (MulHetRouter cap tail κ C).runFrom (liftHetMultiParty (qOT i sid x)) st =
       (fun p => (p.1, Function.update st 1 p.2)) <$>
-        ((corruptRouter C (dynStringOTWordProtocol MulOTSID mulOTLen κ C)).handle
-          (.inl (i, ⟨sid, x⟩))).run (st 1) := by
+        ((corruptRouter C (tail 0 κ C)).handle (.inl (i, ⟨sid, x⟩))).run (st 1) := by
     rw [liftHetMultiParty_qOT]
-    refine (Machine.runFrom_query (MulHetRouter cap κ C) _ st).trans ?_
-    exact SSP.parFinDep_handle (fun j => corruptRouter C (twoSlotProto (SubIn := HComMulSubIn)
+    refine (Machine.runFrom_query (MulHetRouter cap tail κ C) _ st).trans ?_
+    exact SSP.parFinDep_handle (fun j => corruptRouter C (singleSlotProto (SubIn := HComMulSubIn)
       (SubOut := HComMulSubOut) (comAndWordProtocol (mulExtCap cap))
-      (dynStringOTWordProtocol MulOTSID mulOTLen) j κ C)) (1 : Fin 2) (.inl (i, ⟨sid, x⟩)) st
+      tail j κ C)) (1 : Fin 2) (.inl (i, ⟨sid, x⟩)) st
   rw [hrun] at hy
-  obtain ⟨⟨r, s1'⟩, _, heq⟩ := mem_support_closeEval_map _ _ hy
+  obtain ⟨⟨r, s1'⟩, hr, heq⟩ := mem_support_closeEval_map _ _ hy
   subst heq
-  refine ⟨trivial, ?_⟩
-  exact Eq.mpr (congrArg (ComAndWordInv cap BState κ)
-    (Function.update_of_ne (by decide : (0 : Fin 2) ≠ 1) s1' st)) hst⟩
+  exact ⟨trivial,
+    Eq.mpr (congrArg (ComAndWordInv cap BState κ)
+      (Function.update_of_ne (zero_ne_one : (0 : Fin 2) ≠ 1) s1' st)) hst,
+    Eq.mpr (congrArg inv₁ (Function.update_self (1 : Fin 2) s1' st))
+      (hinv₁ (.inl (i, ⟨sid, x⟩)) (st 1) r s1' hst₁ hr)⟩⟩
 
 private theorem safeMulProg_commitListLoop {cap : ℕ → ℕ} {BState κ : ℕ} {C : Finset (Fin 2)}
     (party : Fin 2) (slotFn : ℕ → ℕ) (bs : List Bool) (k : ℕ) :
@@ -1495,7 +1553,7 @@ private theorem safeMulProg_hComMulPartyHandleWord {cap : ℕ → ℕ} {capMax B
             encHComMulOutput_apply, encHComMulOutput_toSum, encHComMulOutputPayload] at hq ⊢
         | none => exact .pure _ ⟨hChal, by cases s.p1.aborted.contains mId <;> assumption⟩)
 
-/-! ### Part C: `cap`-independent `RepliesFitOn` for `hComMulWordProtocolOfHCom2OT` -/
+/-! ### Part C: Generic session-`1` `RepliesFitOn` and `hComMulWordProtocolOfHCom2OT` -/
 
 private theorem ot_sub1_reply_bound :
     ∃ c₁ d₁ : ℕ, ∀ {κ : ℕ} {C : Finset (Fin 2)}
@@ -1519,294 +1577,149 @@ private theorem ot_sub1_reply_bound :
     enc_len [encPPTParam_apply, encPPTParamFields]
   exact h1.trans ((hcd ⟨κ, 0, C⟩).trans (Nat.mul_le_mul_left c₁ (Nat.pow_le_pow_left hlen d₁)))
 
-private theorem hComMul_routed_partyHandle_step (cap : ℕ → ℕ) (B κ : ℕ) (C : Finset (Fin 2))
-    (i : Fin 2) (x : HComMulInput) (hqLen : (hcomMulPartyPort.query (i, x)).length ≤ B)
-    {s s' : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State}
-    {r : Option HComMulOutput} (hs : OTProtoInv cap B κ s)
-    (hq : (r, s') ∈ (Machine.closeEval
-      ((((pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj
-          (hComMulHybridWord cap κ C)).comp (MulHetRouter cap κ C)).handle
-        (.inl (i, x))).run s)).support) :
-    OTProtoInv cap B κ s' ∧ (hcomMulPartyPort.reply r).length ≤ 4 * B + 2 * κ + 48 := by
-  rcases s with ⟨sH, sR⟩
-  have hce := Machine.closeEval_comp_handle
-    (pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj
-      (hComMulHybridWord cap κ C)) (MulHetRouter cap κ C) (.inl (i, x)) sH sR
-  obtain ⟨⟨w, sR'⟩, hw, heq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp (hce ▸ hq)
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
-  dsimp only [pkgMultiHybridWrap, hComMulHybridWord, StateT.run] at hw
-  have hres := (safeMulProg_hComMulPartyHandleWord i x hqLen sH hs.2).run sR hs.1 (w, sR') hw
-  exact ⟨⟨hres.2, hres.1.1⟩, hres.1.2⟩
-
-private theorem corruptRouter_pkgMultiHybridWrap_inr_step (cap : ℕ → ℕ) (κ : ℕ)
-    (C : Finset (Fin 2)) (nq : HComMulOfHCom2OTCompNetQ)
-    (sH : HComMulHybridWordState) (sR : (MulHetRouter cap κ C).State)
-    {r : RoutedNetR HComMulOutput HComMulOfHCom2OTCompNetR}
-    {s' : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State}
-    (hq : (r, s') ∈ (Machine.closeEval
-      (((corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).handle
-        (.inr (.inr nq))).run (sH, sR))).support) :
-    ∃ (out : HComMulOfHCom2OTCompNetR) (w : HComMulOfHCom2OTCompNetR × HComMulHybridWordState)
-      (sR' : (MulHetRouter cap κ C).State),
-      r = .inr out ∧ s' = (w.2, sR') ∧ out = w.1 ∧
-      (w, sR') ∈ (Machine.closeEval
-        (((MulHetRouter cap κ C).runFrom
-          (((pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj
-            (hComMulHybridWord cap κ C)).handle (.inr nq)).run sH)) sR)).support := by
-  have hce := closeEval_corruptRouter_inr_inr C (hComMulWordProtocolOfHCom2OT cap κ C) nq (sH, sR)
-  obtain ⟨⟨out, st⟩, hw, heq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp (hce ▸ hq)
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
-  have hce2 := Machine.closeEval_comp_handle
-    (pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj
-      (hComMulHybridWord cap κ C)) (MulHetRouter cap κ C) (.inr nq) sH sR
-  change (out, st) ∈ (Machine.closeEval
-    ((((pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj
-        (hComMulHybridWord cap κ C)).comp (MulHetRouter cap κ C)).handle
-      (.inr nq)).run (sH, sR))).support at hw
-  obtain ⟨⟨w, sR'⟩, hw', heq'⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp (hce2 ▸ hw)
-  obtain ⟨h1, h2⟩ := Prod.mk.inj heq'
-  exact ⟨out, w, sR', rfl, h2.symm, h1.symm, hw'⟩
-
-private theorem hComMul_routed_subNet_unwrap (cap : ℕ → ℕ) (κ : ℕ) (C : Finset (Fin 2))
-    (j : Fin 2) (nq : RoutedNetQ 2 (HComMulSubIn j) (HComMulOfHCom2OTNQ j))
-    {sH : (pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj
-      (hComMulHybridWord cap κ C)).State} {sR : (MulHetRouter cap κ C).State}
-    {s' : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State}
-    {r : RoutedNetR HComMulOutput HComMulOfHCom2OTCompNetR}
-    (hq : (r, s') ∈ (Machine.closeEval
-      (((corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).handle
-        (.inr (.inr (.sub j nq)))).run (sH, sR))).support) :
-    ∃ rJ sJ', (rJ, sJ') ∈ (Machine.closeEval (((corruptRouter C (twoSlotProto
-      (SubIn := HComMulSubIn) (SubOut := HComMulSubOut) (comAndWordProtocol (mulExtCap cap))
-      (dynStringOTWordProtocol MulOTSID mulOTLen) j κ C)).handle (.inr nq)).run
-        (sR j))).support ∧
-      r = .inr (.inr ((hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj j rJ)) ∧
-      s' = (sH, Function.update sR j sJ') := by
-  obtain ⟨out, w, sR', rfl, rfl, rfl, hw'⟩ :=
-    corruptRouter_pkgMultiHybridWrap_inr_step cap κ C (.sub j nq) sH sR hq
-  dsimp only [pkgMultiHybridWrap, hComMulHybridWord, StateT.lift, StateT.run,
-    protocolSpec] at hw'
-  rw [bind_map_left, Machine.runFrom_bind, Machine.runFrom_query, Machine.closeEval_bind] at hw'
-  erw [_root_.PMF.mem_support_bind_iff] at hw'
-  obtain ⟨⟨rSub, sR''⟩, hrSub, hw''⟩ := hw'
-  rw [Machine.runFrom_pure, Machine.closeEval_pure, _root_.PMF.mem_support_pure_iff] at hw''
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj hw''
-  dsimp only [MulHetRouter, hetSessionRouter] at hrSub
-  rw [SSP.parFinDep_handle _ j (.inr nq) sR] at hrSub
-  obtain ⟨⟨rJ, sJ'⟩, hrJ, heqJ⟩ := mem_support_closeEval_map _ _ hrSub
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj heqJ
-  exact ⟨rJ, sJ', hrJ, rfl, rfl⟩
-
-private theorem hComMul_subNet0_query_le (B : ℕ)
-    (nq : RoutedNetQ 2 (HComMulSubIn 0) (HComMulOfHCom2OTNQ 0))
-    (hqLen : (hComMulOfHCom2OTRealNetPort.query (.inr (.sub 0 nq))).length ≤ B) :
-    ((WordPort.sum hcomAndPartyPort comAndFullNetPort).query nq).length ≤ B := by
-  let subNetPort : (j : Fin 2) → WordPort (HComMulOfHCom2OTNQ j) (HComMulOfHCom2OTNR j) :=
-    Fin.cases comAndFullNetPort fun _ => dynStringOTRealNetPort mulOTSIDDecoder
-  have hfc0Q : (subNetPort 0).query = comAndFullNetPort.query :=
-    congrArg (fun p : WordPort (HComMulOfHCom2OTNQ 0) (HComMulOfHCom2OTNR 0) => p.query)
-      Fin.cases_zero
-  dsimp only [subNetPort, hComMulOfHCom2OTRealNetPort, hComMulOfHCom2OTCompNetPort, WordPort.sum,
-    WordPort.hetMultiNet, WordPort.ofEquiv, WordPort.ofDecoder, Decoder.mapEquiv,
-    singleSlotPort, HComMulSimWord.hcomMulSubPartyPort] at hfc0Q hqLen
-  simp only [Cslib.Encoding.encSum_inr, Function.Embedding.trans_apply, Equiv.toEmbedding_apply,
-    Equiv.coe_fn_mk, Function.Embedding.coeFn_mk, List.length_cons,
-    Cslib.Encoding.length_encProd, Cslib.Encoding.encBits_apply, id_eq, hfc0Q] at hqLen
-  change 2 * ((encFinite (Fin 2)) 0).length + 1 +
-      ((WordPort.sum hcomAndPartyPort comAndFullNetPort).query nq).length + 1 + 1 ≤ B at hqLen
-  omega
-
-private noncomputable def hComMulSubNetPort :
-    (j : Fin 2) → WordPort (HComMulOfHCom2OTNQ j) (HComMulOfHCom2OTNR j) :=
-  Fin.cases comAndFullNetPort fun _ => dynStringOTRealNetPort mulOTSIDDecoder
-
-private theorem hComMul_encFin2_len (j : Fin 2) : (encFinite (Fin 2) j).length < 2 :=
-  Nat.lt_of_lt_of_eq (length_encFinite_lt j) (Nat.card_fin 2)
-
-private theorem hComMul_subNet0_reply_le (c₁ d₁ B κ : ℕ)
-    (nq : RoutedNetQ 2 (HComMulSubIn 0) (HComMulOfHCom2OTNQ 0))
-    (rJ : RoutedNetR (HComMulSubOut 0) (HComMulOfHCom2OTNR 0))
-    (hrep : (((WordInterface.protocol hcomAndPartyPort
-      (WordPort.sum hcomAndPartyPort comAndFullNetPort)).reply (.inr nq)) rJ).length ≤
-        2 * B + 2 * B + 2 * κ + 24) :
-    (hComMulOfHCom2OTRealNetPort.reply
-      (.inr (.inr ((hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj 0 rJ)))).length ≤
-        4 * B + 2 * κ + c₁ * (4 * κ + 26) ^ d₁ + 56 := by
-  have hj0 := hComMul_encFin2_len 0
-  have hfc0R : (hComMulSubNetPort 0).reply = comAndFullNetPort.reply :=
-    congrArg (fun p : WordPort (HComMulOfHCom2OTNQ 0) (HComMulOfHCom2OTNR 0) => p.reply)
-      Fin.cases_zero
-  dsimp only [hComMulSubNetPort, hComMulOfHCom2OTRealNetPort, hComMulOfHCom2OTCompNetPort,
-    WordPort.sum, WordPort.hetMultiNet, WordPort.ofEquiv, WordPort.ofDecoder, Decoder.mapEquiv,
-    singleSlotPort, HComMulSimWord.hcomMulSubPartyPort, hetReplyPkg] at hfc0R ⊢
-  simp only [Cslib.Encoding.encSum_inr, Function.Embedding.trans_apply, Equiv.toEmbedding_apply,
-    Equiv.refl_apply, Function.Embedding.coeFn_mk, List.length_cons,
-    Cslib.Encoding.length_encProd, Cslib.Encoding.encBits_apply, id_eq, hfc0R]
-  change 2 * ((encFinite (Fin 2)) 0).length + 1 + (((WordInterface.protocol hcomAndPartyPort
-    (WordPort.sum hcomAndPartyPort comAndFullNetPort)).reply (.inr nq)) rJ).length + 1 + 1 ≤ _
-  omega
-
-private theorem hComMul_subNet1_reply_le (c₁ d₁ B κ : ℕ)
-    (rJ : RoutedNetR (HComMulSubOut 1) (HComMulOfHCom2OTNR 1))
-    (hrep : ((WordPort.sum (dynStringOTPartyPort mulOTSIDDecoder)
-      (dynStringOTRealNetPort mulOTSIDDecoder)).reply rJ).length ≤ c₁ * (4 * κ + 26) ^ d₁) :
-    (hComMulOfHCom2OTRealNetPort.reply
-      (.inr (.inr ((hetReplyPkg 2 HComMulSubOut HComMulOfHCom2OTNR).inj 1 rJ)))).length ≤
-        4 * B + 2 * κ + c₁ * (4 * κ + 26) ^ d₁ + 56 := by
-  have hj1 := hComMul_encFin2_len 1
-  have hfc1R : (hComMulSubNetPort 1).reply = (dynStringOTRealNetPort mulOTSIDDecoder).reply :=
-    congrArg (fun p : WordPort (HComMulOfHCom2OTNQ 1) (HComMulOfHCom2OTNR 1) => p.reply)
-      (Fin.cases_succ (0 : Fin 1))
-  dsimp only [hComMulSubNetPort, hComMulOfHCom2OTRealNetPort, hComMulOfHCom2OTCompNetPort,
-    WordPort.sum, WordPort.hetMultiNet, WordPort.ofEquiv, WordPort.ofDecoder, Decoder.mapEquiv,
-    singleSlotPort, HComMulSimWord.hcomMulSubPartyPort, dynStringOTPartyPort, WordPort.party,
-    mulOTPartyPort, hetReplyPkg] at hfc1R ⊢
-  simp only [Cslib.Encoding.encSum_inr, Function.Embedding.trans_apply, Equiv.toEmbedding_apply,
-    Equiv.refl_apply, Function.Embedding.coeFn_mk, List.length_cons,
-    Cslib.Encoding.length_encProd, Cslib.Encoding.encBits_apply, id_eq, hfc1R]
-  change 2 * ((encFinite (Fin 2)) 1).length + 1 + ((WordPort.sum (dynStringOTPartyPort
-    mulOTSIDDecoder) (dynStringOTRealNetPort mulOTSIDDecoder)).reply rJ).length + 1 + 1 ≤ _
-  omega
-
-private theorem hComMul_routed_subNet_step (cap : ℕ → ℕ) (c₁ d₁ B κ : ℕ) (C : Finset (Fin 2))
-    (j : Fin 2) (nq : RoutedNetQ 2 (HComMulSubIn j) (HComMulOfHCom2OTNQ j))
-    (hqLen : (hComMulOfHCom2OTRealNetPort.query (.inr (.sub j nq))).length ≤ B)
-    (hc₁ : ∀ {κ' : ℕ} {C' : Finset (Fin 2)}
-      (nq1 : RoutedNetQ 2 (HComMulSubIn 1) (HComMulOfHCom2OTNQ 1))
-      {s s' : (corruptRouter C' (dynStringOTWordProtocol MulOTSID mulOTLen κ' C')).State}
-      {r : RoutedNetR (HComMulSubOut 1) (HComMulOfHCom2OTNR 1)},
-      (r, s') ∈ (Machine.closeEval
-        (((corruptRouter C' (dynStringOTWordProtocol MulOTSID mulOTLen κ' C')).handle
-          (.inr nq1)).run s)).support →
-      ((WordPort.sum (dynStringOTPartyPort mulOTSIDDecoder)
-        (dynStringOTRealNetPort mulOTSIDDecoder)).reply r).length ≤ c₁ * (4 * κ' + 26) ^ d₁)
-    {s s' : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State}
-    {r : RoutedNetR HComMulOutput HComMulOfHCom2OTCompNetR} (hs : OTProtoInv cap B κ s)
-    (hq : (r, s') ∈ (Machine.closeEval
-      (((corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).handle
-        (.inr (.inr (.sub j nq)))).run s)).support) :
-    OTProtoInv cap B κ s' ∧
-      (hComMulOfHCom2OTRealNetPort.reply r).length ≤
-        4 * B + 2 * κ + c₁ * (4 * κ + 26) ^ d₁ + 56 := by
-  rcases s with ⟨sH, sR⟩
-  obtain ⟨rJ, sJ', hrJ, rfl, rfl⟩ := hComMul_routed_subNet_unwrap cap κ C j nq hq
-  obtain rfl | rfl : j = 0 ∨ j = 1 := by fin_cases j <;> simp
-  · have hstep := comAndWordProtocol_routed_step cap B B κ C (.inr nq)
-      (hComMul_subNet0_query_le B nq hqLen) (fun _ _ _ _ h => by cases h) hs.1 hrJ
-    exact ⟨⟨Eq.mpr (congrArg (ComAndWordInv cap B κ)
-      (Function.update_self (0 : Fin 2) sJ' sR)) hstep.1, hs.2⟩,
-      hComMul_subNet0_reply_le c₁ d₁ B κ nq rJ hstep.2⟩
-  · exact ⟨⟨Eq.mpr (congrArg (ComAndWordInv cap B κ)
-      (Function.update_of_ne (by decide : (0 : Fin 2) ≠ 1) sJ' sR)) hs.1, hs.2⟩,
-      hComMul_subNet1_reply_le c₁ d₁ B κ rJ (hc₁ nq hrJ)⟩
-
-private theorem hComMulWordProtocolOfHCom2OT_step_bound (cap : ℕ → ℕ) (c₁ d₁ B κ : ℕ)
-    (C : Finset (Fin 2))
-    (hc₁ : ∀ {κ' : ℕ} {C' : Finset (Fin 2)}
-      (nq1 : RoutedNetQ 2 (HComMulSubIn 1) (HComMulOfHCom2OTNQ 1))
-      {s s' : (corruptRouter C' (dynStringOTWordProtocol MulOTSID mulOTLen κ' C')).State}
-      {r : RoutedNetR (HComMulSubOut 1) (HComMulOfHCom2OTNR 1)},
-      (r, s') ∈ (Machine.closeEval
-        (((corruptRouter C' (dynStringOTWordProtocol MulOTSID mulOTLen κ' C')).handle
-          (.inr nq1)).run s)).support →
-      ((WordPort.sum (dynStringOTPartyPort mulOTSIDDecoder)
-        (dynStringOTRealNetPort mulOTSIDDecoder)).reply r).length ≤ c₁ * (4 * κ' + 26) ^ d₁)
-    (q : (Fin 2 × HComMulInput) ⊕ RoutedNetQ 2 HComMulInput HComMulOfHCom2OTCompNetQ)
-    (hqLen : ((WordInterface.protocol hcomMulPartyPort hComMulOfHCom2OTRealNetPort).request
-      q).length ≤ B)
-    {s s' : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State}
-    {r : protocolSpec 2 HComMulInput HComMulOutput
-      (RoutedNetQ 2 HComMulInput HComMulOfHCom2OTCompNetQ)
-      (RoutedNetR HComMulOutput HComMulOfHCom2OTCompNetR) q} (hs : OTProtoInv cap B κ s)
-    (hq : (r, s') ∈ (Machine.closeEval
-      (((corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).handle q).run s)).support) :
-    OTProtoInv cap B κ s' ∧
-      ((WordInterface.protocol hcomMulPartyPort hComMulOfHCom2OTRealNetPort).reply q r).length ≤
-        4 * B + 2 * κ + c₁ * (4 * κ + 26) ^ d₁ + 56 := by
-  rcases q with ⟨i, x⟩ | ⟨i, x⟩ | mq | ⟨j, nq⟩
-  · by_cases hi : i ∈ C
-    · have hpure : Machine.closeEval (((corruptRouter C
-          (hComMulWordProtocolOfHCom2OT cap κ C)).handle (.inl (i, x))).run s) =
-          PMF.pure (none, s) := by rw [corruptRouter_handle_inl_of_mem C _ hi]; rfl
-      obtain ⟨rfl, rfl⟩ := (_root_.PMF.mem_support_pure_iff (none, s) (r, s')).mp (hpure ▸ hq)
-      exact ⟨hs, (by decide : (hcomMulPartyPort.reply none).length ≤ 56).trans (by omega)⟩
-    · rw [corruptRouter_handle_inl_of_notMem C _ hi] at hq
-      have h := hComMul_routed_partyHandle_step cap B κ C i x hqLen hs hq
-      exact ⟨h.1, h.2.trans (by omega)⟩
-  · by_cases hi : i ∈ C
-    · obtain ⟨⟨out, st⟩, hw, heq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp
-        (closeEval_corruptRouter_inr_inl_mem C (hComMulWordProtocolOfHCom2OT cap κ C) hi x s ▸ hq)
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
-      have hq' : (hcomMulPartyPort.query (i, x)).length ≤ B := by
-        change (encSum hcomMulPartyPort.query
-          hComMulOfHCom2OTCompNetPort.query (.inl (i, x))).length ≤ B at hqLen
-        rw [encSum_inl, List.length_cons] at hqLen
-        omega
-      have h := hComMul_routed_partyHandle_step cap B κ C i x hq' hs hw
-      refine ⟨h.1, ?_⟩
-      change (encSum hcomMulPartyPort.reply hComMulOfHCom2OTCompNetPort.reply (.inl out)).length ≤ _
-      have hrep := h.2; enc_len at hrep ⊢
-    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((_root_.PMF.mem_support_pure_iff _ (r, s')).mp
-        (closeEval_corruptRouter_inr_inl_notMem C (hComMulWordProtocolOfHCom2OT cap κ C) hi x s ▸
-          hq))
-      have h0 : (hcomMulPartyPort.reply none).length = 0 := by decide
-      refine ⟨hs, ?_⟩
-      change (encSum hcomMulPartyPort.reply
-        hComMulOfHCom2OTCompNetPort.reply (.inl none)).length ≤ _
-      enc_len
-  · rcases s with ⟨sH, sR⟩
-    obtain ⟨out, w, sR', rfl, rfl, rfl, hw'⟩ :=
-      corruptRouter_pkgMultiHybridWrap_inr_step cap κ C (.outer mq) sH sR hq
-    dsimp only [pkgMultiHybridWrap, hComMulHybridWord, StateT.run, Functor.map, StateT.map,
-      protocolSpec] at hw'
-    rw [liftHetMultiParty_bind, Machine.runFrom_bind, Machine.closeEval_bind] at hw'
-    erw [_root_.PMF.mem_support_bind_iff] at hw'
-    obtain ⟨⟨res, sR''⟩, hnet, hw''⟩ := hw'
-    rw [liftHetMultiParty_pure, Machine.runFrom_pure, Machine.closeEval_pure,
-      _root_.PMF.mem_support_pure_iff] at hw''
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj hw''
-    have hres :=
-      (safeMulProg_hComMulNetHandleWord mq sH hs.2).run sR hs.1 (res, sR') hnet
-    refine ⟨⟨hres.2, hres.1.1⟩, ?_⟩
-    have hlen : (HComMulSimWord.encMulNetR res.1).length ≤ κ + 12 := hres.1.2
-    change (encSum (encSilentOption encHComMulOutput)
-      hComMulOfHCom2OTCompNetPort.reply (.inr (.inl res.1))).length ≤ _
-    rw [encSum_inr, List.length_cons]
-    have hsum : (hComMulOfHCom2OTCompNetPort.reply (.inl res.1)).length =
-        (HComMulSimWord.encMulNetR res.1).length + 1 := rfl
-    omega
-  · have hq' : (hComMulOfHCom2OTRealNetPort.query (.inr (.sub j nq))).length ≤ B := by
-      dsimp only [WordInterface.protocol, WordInterface.sum, WordInterface.net,
-        WordPort.sum] at hqLen
-      exact hqLen
-    exact hComMul_routed_subNet_step cap c₁ d₁ B κ C j nq hq' hc₁ hs hq
-
 private theorem mem_support_comp_init {ι₁ ι₂ ι₃ : Type}
     {s₁ : ι₁ → Type} {s₂ : ι₂ → Type} {s₃ : ι₃ → Type}
-    (M₁ : Machine s₂ s₃) (M₂ : Machine s₁ s₂)
-    {st₁ : M₁.State} {st₂ : M₂.State}
+    (M₁ : Machine s₂ s₃) (M₂ : Machine s₁ s₂) {st₁ : M₁.State} {st₂ : M₂.State}
     (h : (st₁, st₂) ∈ (M₁.comp M₂).init.eval.support) :
     st₁ ∈ M₁.init.eval.support ∧ st₂ ∈ M₂.init.eval.support := by
   change (st₁, st₂) ∈ (M₂.init >>= fun b => M₁.init >>= fun a => pure (a, b)).eval.support at h
-  rw [ProbComp.eval_bind, _root_.PMF.mem_support_bind_iff] at h
-  obtain ⟨b, hb, h1⟩ := h
-  rw [ProbComp.eval_bind, _root_.PMF.mem_support_bind_iff] at h1
-  obtain ⟨a, ha, h2⟩ := h1
-  rw [ProbComp.eval_pure, _root_.PMF.mem_support_pure_iff] at h2
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj h2
+  supp_cases h with ⟨b, hb, a, ha, rfl, rfl⟩
   exact ⟨ha, hb⟩
 
-private theorem otProtoInv_init (cap : ℕ → ℕ) (B κ : ℕ) {C : Finset (Fin 2)}
-    {s₀ : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State}
-    (hs₀ : s₀ ∈ (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).init.eval.support) :
-    OTProtoInv cap B κ s₀ := by
+section MulSlot
+
+variable {TailNQ TailNR : Fin 1 → Type} {cap : ℕ → ℕ} {tail : MulSlotTail TailNQ TailNR}
+  {tailPort : (e : Fin 1) → WordPort (TailNQ e) (TailNR e)} {L₁ B κ : ℕ} {C : Finset (Fin 2)}
+  {inv₁ : (corruptRouter C (tail 0 κ C)).State → Prop}
+
+private theorem hComMul_routed_partyHandle_step (hinv₁ : Slot1StepInv (tail 0) κ C inv₁)
+    (i : Fin 2) (x : HComMulInput) (hqLen : (hcomMulPartyPort.query (i, x)).length ≤ B)
+    {s s' : (corruptRouter C (MulSlotProto cap tail κ C)).State} {r : Option HComMulOutput}
+    (hs : OTProtoInv cap tail B κ inv₁ s)
+    (hq : (r, s') ∈ (Machine.closeEval
+      ((((pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut (MulSlotNR TailNR)).inj
+          (hComMulHybridWord cap κ C)).comp (MulHetRouter cap tail κ C)).handle
+        (.inl (i, x))).run s)).support) :
+    OTProtoInv cap tail B κ inv₁ s' ∧ (hcomMulPartyPort.reply r).length ≤ 4 * B + 2 * κ + 48 := by
+  rcases s with ⟨sH, sR⟩
+  have hce := Machine.closeEval_comp_handle
+    (pkgMultiHybridWrap (hetReplyPkg 2 HComMulSubOut (MulSlotNR TailNR)).inj
+      (hComMulHybridWord cap κ C)) (MulHetRouter cap tail κ C) (.inl (i, x)) sH sR
+  obtain ⟨⟨w, sR'⟩, hw, heq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp (hce ▸ hq)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+  dsimp only [pkgMultiHybridWrap, hComMulHybridWord, StateT.run] at hw
+  have hres := (safeMulProg_hComMulPartyHandleWord i x hqLen sH hs.2.2).run
+    tail inv₁ hinv₁ sR hs.1 hs.2.1 (w, sR') hw
+  exact ⟨⟨hres.2.1, hres.2.2, hres.1.1⟩, hres.1.2⟩
+
+private theorem hComMul_subNet_reply_le (j : Fin 2)
+    (rJ : RoutedNetR (HComMulSubOut j) (MulSlotNR TailNR j)) :
+    ((mulSlotRealNetPort tailPort).reply (.inr (.inr ⟨j, rJ⟩))).length ≤
+      (((HComMulSimWord.hcomMulSubPartyPort j).sum
+        (singleSlotPort comAndFullNetPort tailPort j)).reply rJ).length + 5 := by
+  have hj : (encFinite (Fin 2) j).length < 2 :=
+    Nat.lt_of_lt_of_eq (length_encFinite_lt j) (Nat.card_fin 2)
+  change (true :: true :: encProd (encFinite (Fin 2)) encBits
+    (j, ((HComMulSimWord.hcomMulSubPartyPort j).sum
+      (singleSlotPort comAndFullNetPort tailPort j)).reply rJ)).length ≤ _
+  enc_len
+
+private theorem hComMul_routed_subNet_step (hinv₁ : Slot1StepInv (tail 0) κ C inv₁)
+    (hrep₁ : Slot1ReplyBound (tail 0) (tailPort 0) κ L₁ C inv₁)
+    (j : Fin 2) (nq : RoutedNetQ 2 (HComMulSubIn j) (MulSlotNQ TailNQ j))
+    (hqLen : ((mulSlotRealNetPort tailPort).query (.inr (.sub j nq))).length ≤ B)
+    {s s' : (corruptRouter C (MulSlotProto cap tail κ C)).State}
+    {r : RoutedNetR HComMulOutput (MulSlotCompNetR TailNR)}
+    (hs : OTProtoInv cap tail B κ inv₁ s)
+    (hq : (r, s') ∈ (Machine.closeEval
+      (((corruptRouter C (MulSlotProto cap tail κ C)).handle
+        (.inr (.inr (.sub j nq)))).run s)).support) :
+    OTProtoInv cap tail B κ inv₁ s' ∧
+      ((mulSlotRealNetPort tailPort).reply r).length ≤ 4 * B + 2 * κ + L₁ + 56 := by
+  rcases s with ⟨sH, sR⟩
+  have hce := closeEval_corruptRouter_composeHetFamily_sub (hComMulHybridWord cap)
+    (singleSlotProto (comAndWordProtocol (mulExtCap cap)) tail) κ C j nq sH sR
+  obtain ⟨⟨rJ, sJ'⟩, hrJ, heq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp (hce ▸ hq)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+  fin_cases j
+  · dsimp only [Fin.zero_eta] at nq rJ sJ' hrJ hqLen ⊢
+    have hq0 : ((WordPort.sum hcomAndPartyPort comAndFullNetPort).query nq).length ≤ B := by
+      change (true :: true :: encProd (encFinite (Fin 2)) encBits
+        ((0 : Fin 2), (WordPort.sum hcomAndPartyPort comAndFullNetPort).query nq)).length ≤ B
+        at hqLen
+      enc_len at hqLen ⊢
+    obtain ⟨h0, hlen⟩ := comAndWordProtocol_routed_step cap B B κ C (.inr nq) hq0
+      (fun _ _ _ _ h => by cases h) hs.1 hrJ
+    have hu0 := Function.update_self (0 : Fin 2) sJ' sR
+    exact ⟨⟨Eq.mpr (congrArg (ComAndWordInv cap B κ) hu0) h0,
+      Eq.mpr (congrArg inv₁ (Function.update_of_ne (one_ne_zero : (1 : Fin 2) ≠ 0) sJ' sR)) hs.2.1,
+      hs.2.2⟩, (hComMul_subNet_reply_le 0 rJ).trans (by
+        have hlen' : ((WordPort.sum hcomAndPartyPort comAndFullNetPort).reply rJ).length ≤
+          2 * B + 2 * B + 2 * κ + 24 := hlen
+        exact (Nat.add_le_add_right hlen' 5).trans (by omega))⟩
+  · dsimp only [Fin.mk_one] at nq rJ sJ' hrJ hqLen ⊢
+    have hu1 := Function.update_self (1 : Fin 2) sJ' sR
+    exact ⟨⟨Eq.mpr (congrArg (ComAndWordInv cap B κ)
+        (Function.update_of_ne (zero_ne_one : (0 : Fin 2) ≠ 1) sJ' sR)) hs.1,
+      Eq.mpr (congrArg inv₁ hu1) (hinv₁ (.inr nq) (sR 1) rJ sJ' hs.2.1 hrJ),
+      hs.2.2⟩, (hComMul_subNet_reply_le 1 rJ).trans
+        ((Nat.add_le_add_right (hrep₁ nq hs.2.1 hrJ) 5).trans (by omega))⟩
+
+private theorem hComMul_slot1_step_bound (hinv₁ : Slot1StepInv (tail 0) κ C inv₁)
+    (hrep₁ : Slot1ReplyBound (tail 0) (tailPort 0) κ L₁ C inv₁)
+    (q : (Fin 2 × HComMulInput) ⊕ RoutedNetQ 2 HComMulInput (MulSlotCompNetQ TailNQ))
+    (hqLen : ((WordInterface.protocol hcomMulPartyPort (mulSlotRealNetPort tailPort)).request
+      q).length ≤ B)
+    {s s' : (corruptRouter C (MulSlotProto cap tail κ C)).State}
+    {r : protocolSpec 2 HComMulInput HComMulOutput
+      (RoutedNetQ 2 HComMulInput (MulSlotCompNetQ TailNQ))
+      (RoutedNetR HComMulOutput (MulSlotCompNetR TailNR)) q}
+    (hs : OTProtoInv cap tail B κ inv₁ s)
+    (hq : (r, s') ∈ (Machine.closeEval
+      (((corruptRouter C (MulSlotProto cap tail κ C)).handle q).run s)).support) :
+    OTProtoInv cap tail B κ inv₁ s' ∧
+      ((WordInterface.protocol hcomMulPartyPort (mulSlotRealNetPort tailPort)).reply q r).length ≤
+        4 * B + 2 * κ + L₁ + 56 := by
+  rcases q with ⟨i, x⟩ | ⟨i, x⟩ | mq | ⟨j, nq⟩
+  · by_cases hi : i ∈ C
+    · rw [corruptRouter_handle_inl_of_mem C _ hi, StateT.run_pure,
+        Machine.mem_support_closeEval_pure] at hq
+      obtain ⟨rfl, rfl⟩ := hq
+      exact ⟨hs, (by decide : (hcomMulPartyPort.reply none).length ≤ 56).trans (by omega)⟩
+    · rw [corruptRouter_handle_inl_of_notMem C _ hi] at hq
+      have h := hComMul_routed_partyHandle_step hinv₁ i x hqLen hs hq
+      exact ⟨h.1, h.2.trans (by omega)⟩
+  · by_cases hi : i ∈ C
+    · obtain ⟨⟨out, st⟩, hw, heq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp
+        (closeEval_corruptRouter_inr_inl_mem C (MulSlotProto cap tail κ C) hi x s ▸ hq)
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+      have h := hComMul_routed_partyHandle_step hinv₁ i x (Nat.le_of_succ_le hqLen) hs hw
+      exact ⟨h.1, (Nat.succ_le_succ h.2).trans (by omega)⟩
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj ((_root_.PMF.mem_support_pure_iff _ (r, s')).mp
+        (closeEval_corruptRouter_inr_inl_notMem C (MulSlotProto cap tail κ C) hi x s ▸ hq))
+      exact ⟨hs, (by decide : (false :: hcomMulPartyPort.reply none).length ≤ 56).trans (by omega)⟩
+  · rcases s with ⟨sH, sR⟩
+    have hce := closeEval_corruptRouter_composeHetFamily_outer (hComMulHybridWord cap)
+      (singleSlotProto (comAndWordProtocol (mulExtCap cap)) tail) κ C mq sH sR
+    obtain ⟨⟨⟨rM, sH'⟩, sR'⟩, hnet, heq⟩ := (_root_.PMF.mem_support_map_iff _ _ _).mp (hce ▸ hq)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
+    have hres := (safeMulProg_hComMulNetHandleWord mq sH hs.2.2).run
+      tail inv₁ hinv₁ sR hs.1 hs.2.1 ((rM, sH'), sR') hnet
+    exact ⟨⟨hres.2.1, hres.2.2, hres.1.1⟩,
+      (Nat.add_le_add_right hres.1.2 2).trans (by omega)⟩
+  · exact hComMul_routed_subNet_step hinv₁ hrep₁ j nq hqLen hs hq
+
+private theorem otProtoInv_init
+    (hinit₁ : ∀ s₁ ∈ (corruptRouter C (tail 0 κ C)).init.eval.support, inv₁ s₁)
+    {s₀ : (corruptRouter C (MulSlotProto cap tail κ C)).State}
+    (hs₀ : s₀ ∈ (corruptRouter C (MulSlotProto cap tail κ C)).init.eval.support) :
+    OTProtoInv cap tail B κ inv₁ s₀ := by
   rcases s₀ with ⟨sH, sR⟩
-  change (sH, sR) ∈ (Machine.init ((pkgMultiHybridWrap _ _).comp
-    (MulHetRouter cap κ C))).eval.support at hs₀
-  obtain ⟨hsH, hsR⟩ := mem_support_comp_init (pkgMultiHybridWrap _ _) (MulHetRouter cap κ C) hs₀
+  obtain ⟨hsH, hsR⟩ :=
+    mem_support_comp_init (pkgMultiHybridWrap _ _) (MulHetRouter cap tail κ C) hs₀
   dsimp only [MulHetRouter, hetSessionRouter, SSP.parFinDep] at hsR
-  obtain ⟨hsC, hsF⟩ := mem_support_comp_init (hybridWrap _) _
-    ((ProbComp.mem_support_pi_iff _ sR).mp hsR 0)
+  have hsR_pi := (ProbComp.mem_support_pi_iff _ sR).mp hsR
+  obtain ⟨hsC, hsF⟩ := mem_support_comp_init (hybridWrap _) _ (hsR_pi 0)
   have hsH_eq : sH = {} := (_root_.PMF.mem_support_pure_iff _ _).mp (ProbComp.eval_pure _ ▸ hsH)
   have hsC_eq : (sR 0).1 = {} :=
     (_root_.PMF.mem_support_pure_iff _ _).mp (ProbComp.eval_pure _ ▸ hsC)
@@ -1816,7 +1729,33 @@ private theorem otProtoInv_init (cap : ℕ → ℕ) (B κ : ℕ) {C : Finset (Fi
       fin_cases j <;> simp [ComAndHybridWordState.proverList] at hmem,
     Eq.mpr (congrArg (HCom2SentinelInv (extCap (mulExtCap cap) κ)) hsF_eq) fun i => by
       simp [HCom2WordState.init, HCom2WordState.bank, HComWordState.init]⟩,
+    hinit₁ (sR 1) (hsR_pi 1),
     Eq.mpr (congrArg (ChalLenInv κ) hsH_eq) (by simp [ChalLenInv])⟩
+
+private theorem repliesFitOn_of_mulSlotProto_empty {b : ℕ} {State α : Type}
+    (hinv₁ : Slot1StepInv (tail 0) κ C inv₁)
+    (hrep₁ : Slot1ReplyBound (tail 0) (tailPort 0) κ L₁ C inv₁)
+    {oracle : WordInterface.empty.Channel × List Bool → StateT State PMF (List Bool)}
+    (prog : ProbOracleComp (protocolSpec 2 HComMulInput HComMulOutput
+      (RoutedNetQ 2 HComMulInput (MulSlotCompNetQ TailNQ))
+      (RoutedNetR HComMulOutput (MulSlotCompNetR TailNR))) α)
+    {s₀ : (corruptRouter C (MulSlotProto cap tail κ C)).State}
+    (hs₀ : OTProtoInv cap tail B κ inv₁ s₀)
+    (hprog : OracleComp.IsCostBounded
+      (WordInterface.protocol hcomMulPartyPort (mulSlotRealNetPort tailPort)).requestCost prog B)
+    (sO : State) :
+    RepliesFitOn (corruptRouter C (MulSlotProto cap tail κ C)) WordInterface.empty
+      (WordInterface.protocol hcomMulPartyPort (mulSlotRealNetPort tailPort))
+      b (4 * B + 2 * κ + L₁ + 56) oracle prog s₀ sO :=
+  repliesFitOn_of_cost_inv (OTProtoInv cap tail B κ inv₁) (fun q _ _ hs hle hy => by
+    obtain ⟨_, _, _, _, hrun⟩ :=
+      (ProbOracleComp.mem_support_iff_exists (hne := fun c => c.1.elim)).mp hy
+    rw [← ProbOracleComp.runWith_eq_run_interpret, runWith_lowerWith_empty] at hrun
+    supp_cases hrun with ⟨z, hz, rfl, _⟩
+    exact (hComMul_slot1_step_bound hinv₁ hrep₁ q (Nat.le_of_succ_le hle) hs hz).symm)
+    oracle prog hprog s₀ hs₀ sO
+
+end MulSlot
 
 /-- Schedule-independent empty-oracle `RepliesFitOn` certificate for
 `hComMulWordProtocolOfHCom2OT cap`: for every capacity schedule `cap : ℕ → ℕ` (without any
@@ -1840,44 +1779,175 @@ public theorem exists_repliesFitOn_of_hComMulWordProtocolOfHCom2OT_empty (cap : 
           (WordInterface.protocol hcomMulPartyPort hComMulOfHCom2OTRealNetPort)
           b (4 * B + 2 * κ + c₁ * (4 * κ + 26) ^ d₁ + 56) oracle prog s₀ sO := by
   obtain ⟨c₁, d₁, hc₁⟩ := ot_sub1_reply_bound
-  refine ⟨c₁, d₁, fun {κ b B C State oracle α} prog {s₀} hs₀ hprog sO => ?_⟩
-  let iE := WordInterface.protocol hcomMulPartyPort hComMulOfHCom2OTRealNetPort
-  have hrec : ∀ {k : ℕ} (p : ProbOracleComp
+  exact ⟨c₁, d₁, fun {_ _ _ _ _ _ _} prog {_} hs₀ hprog sO =>
+    repliesFitOn_of_mulSlotProto_empty (TailNQ := fun _ => DynStringOTCompNetQ MulOTSID)
+      (TailNR := fun _ => DynStringOTCompNetR) (cap := cap)
+      (tail := fun | 0 => dynStringOTWordProtocol MulOTSID mulOTLen)
+      (tailPort := fun _ => dynStringOTRealNetPort mulOTSIDDecoder) (inv₁ := fun _ => True)
+      (fun _ _ _ _ _ _ => trivial) (fun nq {_ _ _} _ hr => hc₁ nq hr) prog
+      (otProtoInv_init (fun _ _ => trivial) hs₀) hprog sO⟩
+
+/-! ### Part D: `cap`-independent `RepliesFitOn` for `hComMulWordProtocolOfHCom2` -/
+
+private abbrev MulOTIn : Type := SubSessionInput MulOTSID (OTInput (List Bool))
+
+private abbrev MulOTNetQ : Type := RoutedNetQ 2 MulOTIn (SubSessionBackdoor MulOTSID OTBackdoor)
+
+private abbrev MulOTNetR : Type := RoutedNetR (OTOutput (List Bool)) OTBackdoorReply
+
+private abbrev MulOTQ : Type := (Fin 2 × MulOTIn) ⊕ MulOTNetQ
+
+private abbrev MulOTSpec : MulOTQ → Type :=
+  protocolSpec 2 MulOTIn (OTOutput (List Bool)) MulOTNetQ MulOTNetR
+
+private abbrev mulOTRoutedPort : WordPort MulOTNetQ MulOTNetR :=
+  WordPort.sum mulOTPartyPort mulOTBackPort
+
+private def mulOTProbe (qs : List MulOTQ) (nq : MulOTNetQ) (m : ℕ) :
+    ProbOracleComp MulOTSpec Bool :=
+  qs.foldr (fun q acc => ProbOracleComp.query q >>= fun _ => acc)
+    (ProbOracleComp.query (.inr nq) >>= fun r =>
+      pure (decide (m < (mulOTRoutedPort.reply r).length)))
+
+private def MulOTReach (κ : ℕ) (C : Finset (Fin 2))
+    (s : (corruptRouter C ((fMulOTWord mulOTLen).toProtocol κ C)).State) : Prop :=
+  let M := corruptRouter C ((fMulOTWord mulOTLen).toProtocol κ C)
+  ∃ qs : List MulOTQ, ∀ (k : ProbOracleComp MulOTSpec Bool) (s' : M.State),
+    (true, s') ∈ (Machine.closeEval (M.runFrom k s)).support →
+    true ∈ (M.run (qs.foldr (fun q acc => ProbOracleComp.query q >>= fun _ => acc) k)).eval.support
+
+private theorem not_true_mulOTProbe_of_fit {κ L m : ℕ} {C : Finset (Fin 2)} (hLm : L ≤ m)
+    (qs : List MulOTQ) (nq : MulOTNetQ)
+    {s s' : (corruptRouter C
+      (((fotFixedLen mulOTLen).multiSession MulOTSID).toProtocol κ C)).State}
+    (hfit : RepliesFitOn
+      (corruptRouter C (((fotFixedLen mulOTLen).multiSession MulOTSID).toProtocol κ C))
+      WordInterface.empty (WordInterface.protocol mulOTPartyPort mulOTRoutedPort) 0 L
+      (fun _ => (pure [] : StateT PUnit PMF (List Bool))) (mulOTProbe qs nq m) s PUnit.unit)
+    (ht : (true, s') ∈ (Machine.closeEval
+      ((corruptRouter C (((fotFixedLen mulOTLen).multiSession MulOTSID).toProtocol κ C)).runFrom
+        (mulOTProbe qs nq m) s)).support) : False := by
+  induction qs generalizing s with
+  | nil =>
+    simp only [mulOTProbe, List.foldr_nil, Machine.runFrom_bind, Machine.runFrom_query,
+      Machine.runFrom_pure, Machine.mem_support_closeEval_bind,
+      Machine.mem_support_closeEval_pure] at ht
+    obtain ⟨⟨r, s₁⟩, hr, hrest⟩ := ht
+    change RepliesFitOn _ _ _ _ _ _ (PFunctor.FreeM.liftBind (Sum.inr (Sum.inr nq)) _) _ _ at hfit
+    cases hfit with | query fits _ =>
+      exact Nat.not_lt_of_ge ((fits ((r, s₁), .unit)
+        (by simpa [runWith_lowerWith_empty] using hr)).trans hLm)
+        (of_decide_eq_true (congrArg Prod.fst hrest).symm)
+  | cons q qs ih =>
+    simp only [mulOTProbe, List.foldr_cons, Machine.runFrom_bind, Machine.runFrom_query,
+      Machine.mem_support_closeEval_bind] at ht
+    obtain ⟨⟨r, s₁⟩, hr, hrest⟩ := ht
+    change RepliesFitOn _ _ _ _ _ _ (PFunctor.FreeM.liftBind (Sum.inr q) _) _ _ at hfit
+    cases hfit with | query _ next =>
+      exact ih (next ((r, s₁), .unit) (by simpa [runWith_lowerWith_empty] using hr)) hrest
+
+private theorem exists_fMulOTWord_reply_poly (C : Finset (Fin 2)) :
+    ∃ c d : ℕ, ∀ κ, ∃ m ≤ c * (κ + 1) ^ d, ∀ qs nq,
+      true ∉ ((corruptRouter C (((fotFixedLen mulOTLen).multiSession MulOTSID).toProtocol κ C)).run
+        (mulOTProbe qs nq m)).eval.support := by
+  classical
+  let M' (κ : ℕ) := corruptRouter C (((fotFixedLen mulOTLen).multiSession MulOTSID).toProtocol κ C)
+  let Bad (κ m : ℕ) : Prop := ∃ qs nq, true ∈ ((M' κ).run (mulOTProbe qs nq m)).eval.support
+  have hcap_of (f : ℕ → ℕ → ℕ) :
+      ∃ c d : ℕ, ∀ κ k, Bad κ (f κ k) → f κ k < c * (κ + 1) ^ d * (k + 1) ^ d := by
+    let Z : Environment 2 MulOTIn (OTOutput (List Bool)) MulOTNetQ MulOTNetR := fun κ z =>
+      if h : Bad κ (f κ z.length) then mulOTProbe h.choose h.choose_spec.choose (f κ z.length)
+      else pure false
+    obtain ⟨rc, hrc, hfit⟩ := protocolCap_multiSession_fotFixedLen mulOTSIDDecoder
+      (computable_mulOTLen_unary .id').polynomiallyBounded (dummyAdversary 2 _ _) C Z
+    obtain ⟨c, d, hcd⟩ := hrc.polyBounded_length.exists_le
+    refine ⟨c * 8 ^ d, d, fun κ k hb => ?_⟩
+    let z := List.replicate k true
+    have hlt : f κ k < rc ⟨κ, 0, z⟩ := Nat.lt_of_not_ge fun hle => by
+      have hrun := Machine.eval_run_eq_bind_closeEval (M' κ) _ ▸ hb.choose_spec.choose_spec
+      supp_cases hrun with ⟨s₀, hs₀, ⟨b, s'⟩, hbp, heq⟩
+      dsimp only at heq
+      have hf := hfit ⟨κ, 0, z⟩ PUnit (fun _ => pure []) .unit s₀ hs₀
+      simp only [absorbAdversary_dummy, Z, z, List.length_replicate, dite_eq_left hb] at hf
+      exact not_true_mulOTProbe_of_fit hle _ _ hf (heq ▸ hbp)
+    have hlen : (encEnvParam ⟨κ, 0, z⟩).length + 1 ≤ 8 * (κ + 1) * (k + 1) := by
+      have h1 : (encEnvParam ⟨κ, 0, z⟩).length + 1 ≤ 2 * κ + k + 8 := by
+        enc_len [encEnvParam_apply, encEnvParamFields, z]
+      have h2 := Nat.le_mul_of_pos_left k (by omega : 0 < 8 * (κ + 1))
+      rw [Nat.mul_succ]
+      omega
+    have hrc_le : rc ⟨κ, 0, z⟩ ≤ c * ((encEnvParam ⟨κ, 0, z⟩).length + 1) ^ d := by
+      simpa only [encUnary_apply, List.length_replicate] using hcd ⟨κ, 0, z⟩
+    exact hlt.trans_le (hrc_le.trans ((Nat.mul_le_mul_left c (Nat.pow_le_pow_left hlen d)).trans_eq
+      (by simp only [mul_pow, mul_assoc])))
+  obtain ⟨c₀, d₀, hlt₀⟩ := hcap_of fun _ k => 2 ^ k
+  have hfin (κ : ℕ) : ∃ m, ¬ Bad κ m := by
+    obtain ⟨k, hkR⟩ := Filter.eventually_atTop.mp
+      (Cslib.ForMathlib.eventually_mul_add_one_pow_lt_pow ((c₀ * (κ + 1) ^ d₀ : ℕ) : ℝ) d₀
+        (by norm_num : (1 : ℝ) < 2))
+    have hk : c₀ * (κ + 1) ^ d₀ * (k + 1) ^ d₀ < 2 ^ k := by exact_mod_cast hkR k le_rfl
+    exact ⟨2 ^ k, fun hb => Nat.not_lt_of_ge hk.le (hlt₀ κ k hb)⟩
+  let M (κ : ℕ) := Nat.find (hfin κ)
+  obtain ⟨c, d, hlt⟩ := hcap_of fun κ _ => M κ - 1
+  refine ⟨c, d, fun κ => ⟨M κ, ?_, fun qs nq ht => Nat.find_spec (hfin κ) ⟨qs, nq, ht⟩⟩⟩
+  rcases Nat.eq_zero_or_pos (M κ) with h0 | hpos
+  · omega
+  · have hgt := hlt κ 0 (not_not.mp (Nat.find_min (hfin κ) (Nat.sub_lt hpos Nat.one_pos)))
+    simp only [zero_add, one_pow, mul_one] at hgt
+    omega
+
+/-- Schedule-independent empty-oracle `RepliesFitOn` certificate for
+`hComMulWordProtocolOfHCom2 cap`: for every capacity schedule `cap : ℕ → ℕ` (without any
+computability or growth assumption), any `OracleComp.IsCostBounded` program of budget `B` receives
+replies of length at most `4 * B + 2 * κ + c₁ * (κ + 1) ^ d₁ + 56`. -/
+public theorem exists_repliesFitOn_of_hComMulWordProtocolOfHCom2_empty (cap : ℕ → ℕ) :
+    ∃ c₁ d₁ : ℕ, ∀ {κ b B : ℕ} {C : Finset (Fin 2)} {State : Type}
+      {oracle : WordInterface.empty.Channel × List Bool → StateT State PMF (List Bool)}
+      {α : Type}
+      (prog : ProbOracleComp
         (protocolSpec 2 HComMulInput HComMulOutput
-          (RoutedNetQ 2 HComMulInput HComMulOfHCom2OTCompNetQ)
-          (RoutedNetR HComMulOutput HComMulOfHCom2OTCompNetR)) α)
-      (s_cur : (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)).State) (sO' : State),
-      k ≤ B → OTProtoInv cap B κ s_cur → OracleComp.IsCostBounded iE.requestCost p k →
-      RepliesFitOn (corruptRouter C (hComMulWordProtocolOfHCom2OT cap κ C)) WordInterface.empty
-        iE b (4 * B + 2 * κ + c₁ * (4 * κ + 26) ^ d₁ + 56) oracle p s_cur sO' := by
-    intro k p
-    induction p generalizing k with
-    | pure a => intro s_cur sO' _ _ _; exact .pure a s_cur sO'
-    | liftBind op cont ih =>
-      intro s_cur sO' hk hinv hp
-      obtain ⟨hle, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp hp
-      cases op with
-      | inl _ =>
-        exact .coin fun a => ih a s_cur sO' (by omega) hinv ((hcont a).mono (Nat.sub_le _ _))
-      | inr q =>
-        have hqLen : (iE.request q).length ≤ B := by
-          change (iE.request q).length + 1 ≤ k at hle; omega
-        refine .query (fun x hx => ?_) (fun x hx => ?_)
-        · rcases x with ⟨⟨reply, s_next⟩, sO''⟩
-          rw [runWith_lowerWith_empty, _root_.PMF.mem_support_map_iff] at hx
-          obtain ⟨⟨r, s_next'⟩, hr, hxeq⟩ := hx
-          obtain ⟨h1, _⟩ := Prod.mk.inj hxeq
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj h1
-          exact (hComMulWordProtocolOfHCom2OT_step_bound cap c₁ d₁ B κ C hc₁ q hqLen hinv hr).2
-        · rcases x with ⟨⟨reply, s_next⟩, sO''⟩
-          rw [runWith_lowerWith_empty, _root_.PMF.mem_support_map_iff] at hx
-          obtain ⟨⟨r, s_next'⟩, hr, hxeq⟩ := hx
-          obtain ⟨h1, _⟩ := Prod.mk.inj hxeq
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj h1
-          exact ih r s_next' sO'' (by omega)
-            (hComMulWordProtocolOfHCom2OT_step_bound cap c₁ d₁ B κ C hc₁ q hqLen hinv hr).1
-            (hcont r)
-  exact hrec prog s₀ sO le_rfl (otProtoInv_init cap B κ hs₀) hprog
+          (RoutedNetQ 2 HComMulInput HComMulOfHCom2CompNetQ)
+          (RoutedNetR HComMulOutput HComMulOfHCom2CompNetR)) α)
+      {s₀ : (corruptRouter C (hComMulWordProtocolOfHCom2 cap κ C)).State},
+      s₀ ∈ (corruptRouter C (hComMulWordProtocolOfHCom2 cap κ C)).init.eval.support →
+      OracleComp.IsCostBounded
+        (WordInterface.protocol hcomMulPartyPort hComMulOfHCom2RealNetPort).requestCost
+        prog B →
+      ∀ sO : State,
+        RepliesFitOn (corruptRouter C (hComMulWordProtocolOfHCom2 cap κ C)) WordInterface.empty
+          (WordInterface.protocol hcomMulPartyPort hComMulOfHCom2RealNetPort)
+          b (4 * B + 2 * κ + c₁ * (κ + 1) ^ d₁ + 56) oracle prog s₀ sO := by
+  choose cC dC hC using exists_fMulOTWord_reply_poly
+  refine ⟨Finset.univ.sup cC, Finset.univ.sup dC, fun {κ _ _ C _ _ _} prog {s₀} hs₀ hprog sO =>
+    repliesFitOn_of_mulSlotProto_empty (cap := cap)
+      (tail := fun e : Fin 1 => hComMulWordIdealSubs cap e.succ)
+      (tailPort := fun e : Fin 1 => HComMulSimWord.hcomMulSubBackPort e.succ)
+      (inv₁ := MulOTReach κ C) ?_ ?_ prog (otProtoInv_init (fun s₁ hs₁ => ⟨[], fun k s' hk => by
+        rw [List.foldr_nil, Machine.eval_run_eq_bind_closeEval, _root_.PMF.mem_support_bind_iff]
+        exact ⟨s₁, hs₁, (_root_.PMF.mem_support_map_iff _ _ _).mpr ⟨(true, s'), hk, rfl⟩⟩⟩) hs₀)
+      hprog sO⟩
+  · let M := corruptRouter C ((fMulOTWord mulOTLen).toProtocol κ C)
+    intro (q : MulOTQ) (s : M.State) (r : MulOTSpec q) (s₁ : M.State) ⟨qs, hqs⟩ hr
+    refine ⟨qs ++ [q], fun k s' hk => ?_⟩
+    rw [List.foldr_append, List.foldr_cons, List.foldr_nil]
+    exact hqs _ s' (by
+      rw [Machine.runFrom_bind, Machine.runFrom_query, Machine.mem_support_closeEval_bind]
+      exact ⟨(r, s₁), hr, hk⟩)
+  · let M := corruptRouter C ((fMulOTWord mulOTLen).toProtocol κ C)
+    intro (nq : MulOTNetQ) (s : M.State) (s₁ : M.State) (r : MulOTNetR) ⟨qs, hqs⟩ hr
+    obtain ⟨m, hm, hnot⟩ := hC C κ
+    refine (Nat.le_of_not_lt fun hlt => hnot qs nq ?_).trans (hm.trans (Nat.mul_le_mul
+      (Finset.le_sup (Finset.mem_univ C))
+      (Nat.pow_le_pow_right (Nat.succ_pos κ) (Finset.le_sup (Finset.mem_univ C)))))
+    have heq := eval_exec_fMulOTWord_eq mulOTLen (dummyAdversary 2 _ _) C
+      (fun _ _ => mulOTProbe qs nq m) κ []
+    rw [exec_dummyAdversary, exec_dummyAdversary] at heq
+    exact heq ▸ hqs _ s₁ (by
+      rw [Machine.runFrom_bind, Machine.runFrom_query, Machine.mem_support_closeEval_bind]
+      exact ⟨(r, s₁), hr, by
+        rw [Machine.runFrom_pure, Machine.mem_support_closeEval_pure]
+        exact Prod.ext (decide_eq_true (show m < (mulOTRoutedPort.reply r).length from hlt)).symm
+          rfl⟩)
 
 end CapIndepOTProtocol
 
