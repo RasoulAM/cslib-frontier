@@ -25,7 +25,11 @@ dense range because the maps come close to every point, and is onto by completen
 There are three consequences.
 
 * The ultralimit of a constant family at a proper space is the space itself, over every ultrafilter
-  on any index type [BridsonHaefliger1999, I.5.55, p. 79].
+  on any index type [BridsonHaefliger1999, I.5.55, p. 79]. In contrast, properness cannot be
+  weakened to completeness: an ultralimit of `{0, 1}`-valued discrete metric spaces again carries
+  the `{0, 1}`-valued discrete metric, and for any infinite `{0, 1}`-valued discrete space the
+  constant-family ultralimit along a non-principal ultrafilter on `ℕ` is uncountable
+  [BridsonHaefliger1999, I.5.55, p. 79].
 * If a sequence of pointed spaces converges to a proper space, their ultralimit along a
   non-principal ultrafilter on `ℕ` is isometric to the limit. Convergence is stated by
   approximating maps that respect the base points. Exercise I.5.52 of [BridsonHaefliger1999]
@@ -44,6 +48,10 @@ There are three consequences.
 * `Cslib.Ultralimit.IsApproximation.exists_isometryEquiv`: the ultralimit is the approximated
   space.
 * `Cslib.Ultralimit.exists_isometryEquiv_const`: the ultralimit of a constant family.
+* `Cslib.Ultralimit.dist_eq_one_of_ne`: the ultralimit of `{0, 1}`-valued discrete spaces is
+  `{0, 1}`-valued discrete.
+* `Cslib.Ultralimit.not_countable_const_of_discrete`: the ultralimit of a constant family at an
+  infinite `{0, 1}`-valued discrete space along a non-principal ultrafilter on `ℕ` is uncountable.
 * `Cslib.Ultralimit.exists_isometryEquiv_of_eventually_approx`: the ultralimit of a pointed
   convergent sequence with proper limit.
 * `Cslib.Ultralimit.nonempty_isometryEquiv_of_tendsto_toGHSpace`: the ultralimit of a
@@ -175,6 +183,102 @@ theorem exists_isometryEquiv_const [ProperSpace Y] (ω : Ultrafilter ι) (p : Y)
   refine ⟨e.symm, fun y => ?_⟩
   rw [IsometryEquiv.symm_apply_eq]
   exact tendsto_nhds_unique tendsto_const_nhds (he ⟨fun _ => y, dist p y, fun _ => le_rfl⟩)
+
+/-- **Ultralimit of discrete metric spaces.** If `ω`-almost every factor `X k` carries the
+`{0, 1}`-valued discrete metric (`dist x y = 1` for `x ≠ y`), then their pointed ultralimit along
+`ω` also carries the `{0, 1}`-valued discrete metric [BridsonHaefliger1999, I.5.55, p. 79]. -/
+theorem dist_eq_one_of_ne
+    (hdisc : ∀ᶠ k in (ω : Filter ι), ∀ x y : X k, x ≠ y → dist x y = 1)
+    {u v : Ultralimit ω o} (huv : u ≠ v) : dist u v = 1 := by
+  obtain ⟨x, rfl⟩ := mk_surjective u
+  obtain ⟨y, rfl⟩ := mk_surjective v
+  rcases ω.mem_or_compl_mem {k | x.val k = y.val k} with heq | hne
+  · exfalso
+    apply huv
+    rw [← dist_eq_zero]
+    exact tendsto_nhds_unique (tendsto_dist_mk x y)
+      (tendsto_const_nhds.congr' (Filter.mem_of_superset heq fun k hk => by
+        change (0 : ℝ) = dist (x.val k) (y.val k)
+        rw [show x.val k = y.val k from hk, dist_self]))
+  · exact tendsto_nhds_unique (tendsto_dist_mk x y)
+      (tendsto_const_nhds.congr' (Filter.mem_of_superset (Filter.inter_mem hne hdisc)
+        fun k hk => (hk.2 _ _ hk.1).symm))
+
+/-- **Uncountability of a non-principal ultralimit of a constant infinite `{0, 1}`-discrete
+space.** If `Y` is an infinite pseudometric space with the `{0, 1}`-valued discrete metric
+(`dist x y = 1` for `x ≠ y`), then the pointed ultralimit of the constant sequence at `Y` along any
+non-principal ultrafilter on `ℕ` is uncountable [BridsonHaefliger1999, I.5.55, p. 79]. In
+particular, properness in `Cslib.Ultralimit.exists_isometryEquiv_const` cannot be weakened to
+completeness. -/
+theorem not_countable_const_of_discrete {Y : Type*} [PseudoMetricSpace Y] [Infinite Y]
+    (hdisc : ∀ x y : Y, x ≠ y → dist x y = 1) {ω : Ultrafilter ℕ}
+    (hω : (ω : Filter ℕ) ≤ atTop) (p : Y) :
+    ¬ Countable (Ultralimit ω (fun _ : ℕ => p)) := by
+  classical
+  intro hcount
+  obtain ⟨g, hg⟩ := exists_injective_nat (Ultralimit ω (fun _ : ℕ => p))
+  let enc : List Bool ↪ ℕ := ⟨Encodable.encode, Encodable.encode_injective⟩
+  let emb : List Bool ↪ Y := enc.trans (Infinite.natEmbedding Y)
+  let seq (s : Set ℕ) : Seq ω (fun _ : ℕ => p) :=
+    ⟨fun k => emb (List.ofFn fun i : Fin k => decide (i.val ∈ s)), 1, fun k => by
+      by_cases h : p = emb (List.ofFn fun i : Fin k => decide (i.val ∈ s))
+      · simp [h]
+      · rw [hdisc _ _ h]⟩
+  refine Function.cantor_injective (fun s => g (mk (seq s))) fun s t hst => ?_
+  by_contra hne
+  have hneq : ∃ n : ℕ, decide (n ∈ s) ≠ decide (n ∈ t) := by
+    by_contra hall
+    push Not at hall
+    apply hne
+    ext n
+    simpa using hall n
+  obtain ⟨n, hn⟩ := hneq
+  have hdist : dist (mk (seq s)) (mk (seq t)) = 1 := by
+    refine tendsto_nhds_unique (tendsto_dist_mk (seq s) (seq t))
+      (tendsto_const_nhds.congr' (Filter.mem_of_superset (hω (mem_atTop (n + 1))) fun k hk => ?_))
+    have hnk : n < k := Nat.lt_of_succ_le hk
+    have hne_k : (seq s).val k ≠ (seq t).val k := fun heq =>
+      hn (congrFun (List.ofFn_inj.1 (emb.injective heq)) ⟨n, hnk⟩)
+    exact (hdisc _ _ hne_k).symm
+  have hmk : mk (seq s) = mk (seq t) := hg hst
+  rw [hmk, dist_self] at hdist
+  norm_num at hdist
+
+/-- Concrete boundary witness: `ProperSpace` in `exists_isometryEquiv_const` cannot be weakened to
+`CompleteSpace` — `List Unit` with the `{0, 1}`-valued discrete metric is countably infinite and
+complete, yet admits no isometry onto its constant ultralimit along a non-principal ultrafilter on
+`ℕ`. -/
+private example :
+    ∃ (Y : Type) (_ : MetricSpace Y), CompleteSpace Y ∧
+      ∃ (ω : Ultrafilter ℕ) (p : Y),
+        IsEmpty (Y ≃ᵢ Ultralimit ω (fun _ : ℕ => p)) := by
+  let m : MetricSpace (List Unit) :=
+    { dist := fun x y => if x = y then 0 else 1
+      dist_self := fun x => by simp
+      dist_comm := fun x y => by by_cases h : x = y <;> simp [h, eq_comm]
+      dist_triangle := fun x y z => by
+        by_cases h1 : x = z
+        · simp only [h1, ↓reduceIte]
+          split_ifs <;> norm_num
+        · by_cases h2 : x = y
+          · subst h2
+            simp [h1]
+          · simp only [h1, h2, ↓reduceIte]
+            split_ifs <;> norm_num
+      eq_of_dist_eq_zero := fun {x y} h => by
+        by_contra hne
+        simp [hne] at h }
+  have hdisc : ∀ x y : List Unit, x ≠ y → dist x y = 1 := fun _ _ h => ite_eq_right h
+  have hcomp : CompleteSpace (List Unit) := Metric.complete_of_cauchySeq_tendsto fun u hu => by
+    obtain ⟨N, hN⟩ := Metric.cauchySeq_iff.1 hu 1 one_pos
+    refine ⟨u N, tendsto_atTop_of_eventually_const (i₀ := N) fun n hn => ?_⟩
+    by_contra hne
+    have hlt := hN n hn N le_rfl
+    rw [hdisc _ _ hne] at hlt
+    exact lt_irrefl 1 hlt
+  refine ⟨List Unit, m, hcomp, Ultrafilter.of atTop, [], ?_⟩
+  exact ⟨fun e => not_countable_const_of_discrete hdisc
+    (Ultrafilter.of_le atTop) [] e.symm.injective.countable⟩
 
 /-- **Ultralimits and pointed Gromov–Hausdorff limits.** Let `(Y, p)` be a proper pointed space
 such that for all `r` and `ε > 0`, for all large `k` some map `X k → Y` moves the base point to
