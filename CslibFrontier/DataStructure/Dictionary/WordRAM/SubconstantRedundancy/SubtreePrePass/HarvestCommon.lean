@@ -54,6 +54,8 @@ reusable loop-prefix invariant, and upward coordinate step-and-emit primitive
   `.guard`, `.bridgeSeed`, and `.altSeeds` intact), preservation of `SharedRootPoolRep` (arbitrary
   `cnts` on `[0, 2 * P.numNodes 1)`), `RootSubtreeRep`, and `rootForestPot`, and the
   `RootSubtreeRep.focus` extractor.
+* `ItemWindowFrame.extractAllSeeds_eq`: preserves primary-bank `extractAllSeeds` across an
+  `ItemWindowFrame`.
 * `harvest_del_branch`, `prePass_len_eq_card_of_nodup`, `harvest_readSubtreeRangeCap_canonical`,
   `HarvestRecsInv.empty_init`,
   `HarvestRecsInv.map_pred`, `HarvestRecsInv.skip_del`, `HarvestRecsInv.res_le_cap`,
@@ -457,6 +459,18 @@ theorem ItemWindowFrame.to_agreesStatic {w base e₀ e₁ : ℕ} {s₀ s' : Memo
   have hw := r.w_m.trans (r.m_s3.trans (r.s3_l2.trans (r.l2_lsh.trans r.lsh_lt_wth.le)))
   ⟨hfeq, hwf, fun o wd hhi => hwin o wd (Or.inl (hhi.trans (hw.trans hwth))),
     fun o wd _ hhi => hwin o wd (Or.inl (hhi.trans hwth))⟩
+
+/-- An `ItemWindowFrame` preserves the primary-bank (`useAlt = 0`) extracted seed assignment. -/
+theorem ItemWindowFrame.extractAllSeeds_eq {w base e₀ e₁ : ℕ} {m₀ m : ℕ → ℕ}
+    (hwin : ItemWindowFrame h w base e₀ e₁ m₀ m) :
+    let P := canonicalSchedule h
+    let sb := (canonicalTreeLayout h w base).mm.streamBase
+    extractAllSeeds P 0 sb P.cap w m = extractAllSeeds P 0 sb P.cap w m₀ := by
+  intro P sb
+  have hib := canonical_harvestItemBounds h w base
+  refine extractAllSeeds_congr_reads P fun o wd _ hhi => hwin o wd (Or.inl ?_)
+  rw [ite_eq_left rfl] at hhi
+  exact hhi.trans (hib.alt_le_wth.trans (hib.wth_le_items.trans (Nat.le_add_right _ _)))
 
 /-- Extend `ItemWindowFrame` from `[e₀, e)` to `[e₀, e + 1)` across one item-tuple write at `e`. -/
 theorem ItemWindowFrame.snoc_emit {w base e₀ e : ℕ} {m₀ m m' : ℕ → ℕ}
