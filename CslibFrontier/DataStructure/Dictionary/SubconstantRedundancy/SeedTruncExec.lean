@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.SingleNodeExec
 public import CslibFrontier.Languages.Probabilistic.QueryCount.DomPartial
+import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Languages.Probabilistic.SupportEval
 import CslibFrontier.Tactic.SuppCases
 
@@ -885,6 +886,43 @@ theorem domPartial_execRehashSubtreeSeeds_stepIdealTrunc {P : TreeSchedule}
     rw [ite_eq_left hℓ₀]
     exact congrArg (· <$> _) (funext fun o => by cases o <;> rfl)
   exact heq ▸ h
+
+/-- When every node seed of `seeds` is already good on `S'` (no root-cardinality bound on `S'` is
+required), `stepIdealTrunc` returns the truncated seed table unchanged with an all-`false`
+resampling mask. -/
+theorem stepIdealTrunc_of_allGoodSeeds {P : TreeSchedule} {seeds : P.SeedAssignment}
+    {S' : Finset (Fin P.paddedUniv)}
+    (hgood : ∀ (j : ℕ) (hj : j ≤ P.depth) (v : Fin (P.numNodes j)),
+      P.IsGoodNodeSeed j (seeds.seed j hj v) (seeds.primSetAt S' j hj v)) :
+    ∀ (ℓ : ℕ) (hℓ : ℓ ≤ P.depth + 1),
+      P.stepIdealTrunc ℓ hℓ S' (P.truncOfSeeds ℓ seeds) =
+        pure ⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩
+  | 0, _ =>
+    congrArg pure (StepTruncResult.ext
+      (TruncSeeds.ext (funext fun _ => funext fun hj => absurd hj (Nat.not_lt_zero _)))
+      (funext fun h => absurd h (Nat.not_lt_zero _)))
+  | ℓ + 1, hℓ1 => by
+    classical
+    have hℓ : ℓ ≤ P.depth := Nat.le_of_succ_le_succ hℓ1
+    dsimp only [stepIdealTrunc]
+    change (P.stepIdealTrunc ℓ (Nat.le_of_succ_le hℓ1) S' (P.truncOfSeeds ℓ seeds) >>= _) = _
+    rw [stepIdealTrunc_of_allGoodSeeds hgood ℓ (Nat.le_of_succ_le hℓ1), pure_bind]
+    have hneed (v : Fin (P.numNodes ℓ)) :
+        ((⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩ : P.StepTruncResult ℓ).parentRehashed v ||
+          !decide (P.IsGoodNodeSeed ℓ ((P.truncOfSeeds (ℓ + 1) seeds).lastRow hℓ v)
+            ((P.truncOfSeeds ℓ seeds).toFull.primSetAt S' ℓ hℓ v))) = false := by
+      rw [show (⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩ :
+            P.StepTruncResult ℓ).parentRehashed v = false by cases ℓ <;> rfl,
+        Bool.false_or, SeedAssignment.primSetAt_congr_ancestors S' hℓ v fun i hi =>
+          (P.truncOfSeeds ℓ seeds).toFull_seed hi (hi.le.trans hℓ) _,
+        show (P.truncOfSeeds (ℓ + 1) seeds).lastRow hℓ v = seeds.seed ℓ hℓ v from rfl,
+        decide_eq_true (hgood ℓ hℓ v), Bool.not_true]
+    simp only [hneed, Bool.false_eq_true, ↓reduceIte, pi_pure, map_pure]
+    refine congrArg pure (StepTruncResult.ext ?_ rfl)
+    ext j hj hjd u
+    rcases lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hjℓ | rfl
+    · exact (P.truncOfSeeds ℓ seeds).extend_seed_lt _ hjℓ hjd u
+    · exact (P.truncOfSeeds j seeds).extend_seed_eq hjd _ u
 
 end TreeSchedule
 

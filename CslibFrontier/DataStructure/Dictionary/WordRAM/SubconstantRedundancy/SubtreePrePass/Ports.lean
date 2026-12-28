@@ -23,6 +23,8 @@ running `subtreePrePassGenProg` on `CorePort.core` at `base = 0` via `Store.onPo
 
 ## Main definitions
 
+* `SubtreePrePass.queryEnvOfCfg`: reducible assembly of the `60`-word `Ops.QueryEnv` from a
+  configuration-word table exposing slots `0..79`.
 * `SubtreePrePass.subtreePrePass`: non-exposed two-port `Store.Prog coreSig PrePassOut` loading
   `cfg[0..92]` and invoking `subtreePrePassGenProg` on `CorePort.core`.
 * `SubtreePrePass.PrePassStorePre`: non-exposed safety domain for `subtreePrePass`, discharged by
@@ -30,6 +32,8 @@ running `subtreePrePassGenProg` on `CorePort.core` at `base = 0` via `Store.onPo
 
 ## Main results
 
+* `queryEnvOfCfg_eq`: `queryEnvOfCfg (canonicalCfgWord h w)` equals
+  `queryEnvOf (canonicalTreeLayout h w 0)`.
 * `realizes_subtreePrePass`: uniform `Store.Realizes coreSig .exact` (`work = 0`) certificate for
   `subtreePrePass`.
 * `subtreePrePass_lvl1_storeTriple`: level-`1` `Store.StoreTriple` (`93 + prePassLvl1Cost`,
@@ -82,6 +86,18 @@ private theorem realizes_loadPrePassCfg :
       (Function.Embedding.refl (Fin 93 → ℕ)) (fun w _ _ => Fits w 92) (fun _ _ => 0) :=
   realizes_loadCfgSlice 92 0
 
+/-- Assemble the `60`-word `Ops.QueryEnv` from a configuration-word table `c` exposing slots
+`0..79` (`53` distinct slots, with `c 0 + 1 = U`, `c 1 + 1 = V`, `0` for `scratchBase`, and `c 37`
+for `clmulBase`). -/
+abbrev queryEnvOfCfg (c : ℕ → ℕ) : QueryEnv :=
+  ⟨c 0 + 1, c 64,
+    ⟨⟨c 2, c 3, c 4, c 5, c 6, c 7, c 8, c 9, c 10, c 11, c 12, c 13, c 14, c 15⟩,
+      ⟨⟨⟨⟨c 2, c 3, c 42, c 24, c 43, c 44, c 45, c 46, c 47⟩,
+          c 16, c 48, c 71, c 57, c 58, c 74, c 55, c 17, c 75, c 72, c 73, c 79, c 23⟩,
+        ⟨c 2, c 1 + 1, c 53, c 54, c 25⟩,
+        ⟨c 3, c 2, c 18, c 19, c 22, c 11⟩⟩,
+      ⟨c 37, 0, c 38, c 39, c 40, c 56, c 59, c 60, c 61, c 62, c 63⟩⟩⟩⟩
+
 private abbrev mkPrePassInput (c : Fin 93 → ℕ) (a : PrePassArgs) : PrePassInput :=
   ⟨⟨⟨c 0 + 1, c 64,
       ⟨⟨c 2, c 3, c 4, c 5, c 6, c 7, c 8, c 9, c 10, c 11, c 12, c 13, c 14, c 15⟩,
@@ -127,11 +143,10 @@ theorem realizes_subtreePrePass :
 section Specs
 variable {U V n R p_min q_min p_max q_max : ℕ}
 
-private theorem mkPrePassInput_eq (h : ValidRegime U V n R p_min q_min p_max q_max)
-    {w : ℕ} {b : Cslib.WordRAM.AddressSpace} (hcfg : CfgRep h w b) (a : PrePassArgs) :
-    mkPrePassInput (fun i : Fin 93 => b.mem (0 + i.val)) a =
-      ⟨PrePassEnv.ofLayout (canonicalTreeLayout h w 0) (chooseTabOffOf (canonicalSchedule h)),
-        a⟩ := by
+/-- Evaluating `queryEnvOfCfg` on `canonicalCfgWord h w` recovers
+`queryEnvOf (canonicalTreeLayout h w 0)`. -/
+theorem queryEnvOfCfg_eq (h : ValidRegime U V n R p_min q_min p_max q_max) (w : ℕ) :
+    queryEnvOfCfg (canonicalCfgWord h w) = queryEnvOf (canonicalTreeLayout h w 0) := by
   let tl := canonicalTreeLayout h w 0
   have hU1 : 1 ≤ U := Nat.one_le_of_lt (h.two_le_n.trans
     ((Nat.le_mul_of_pos_left n Nat.two_pos).trans h.two_mul_n_le_univ))
@@ -149,20 +164,27 @@ private theorem mkPrePassInput_eq (h : ValidRegime U V n R p_min q_min p_max q_m
       tl.dfs.leafChooseUn⟩ : DfsExtra) = dfsExtraOf tl := by
     rw [hcleq]
     rfl
-  have hqe : (⟨U - 1 + 1, tl.dl.branchBits0, ⟨tl.fe, ⟨⟨tl.leafStageEnv,
+  change (⟨U - 1 + 1, tl.dl.branchBits0, ⟨tl.fe, ⟨⟨tl.leafStageEnv,
       ⟨tl.fe.w, V - 1 + 1, tl.sp.muLo, tl.sp.muHi, tl.sp.memBits⟩, innerParamsOf tl⟩,
       ⟨tl.wl.scratchWords, 0, tl.dfs.sc.bTri, tl.dfs.sc.dtChars, tl.dfs.sc.dtRep,
         tl.dfs.idBits3, tl.dfs.dfsScratchOff, tl.dfs.dfsTabOff, tl.dfs.tagBits,
-        tl.dfs.dfsEntryBits, tl.dfs.leafChooseUn⟩⟩⟩⟩ : QueryEnv) = queryEnvOf tl := by
-    rw [hUeq, hsp, hdx]
-    rfl
+        tl.dfs.dfsEntryBits, tl.dfs.leafChooseUn⟩⟩⟩⟩ : QueryEnv) = queryEnvOf tl
+  rw [hUeq, hsp, hdx]
+  rfl
+
+private theorem mkPrePassInput_eq (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {w : ℕ} {b : Cslib.WordRAM.AddressSpace} (hcfg : CfgRep h w b) (a : PrePassArgs) :
+    mkPrePassInput (fun i : Fin 93 => b.mem (0 + i.val)) a =
+      ⟨PrePassEnv.ofLayout (canonicalTreeLayout h w 0) (chooseTabOffOf (canonicalSchedule h)),
+        a⟩ := by
+  let tl := canonicalTreeLayout h w 0
   have hceq : (fun i : Fin 93 => b.mem (0 + i.val)) =
       fun i : Fin 93 => canonicalCfgWord h w (0 + i.val) :=
     funext fun i => hcfg.2 (0 + i.val) (show 0 + i.val < 95 by omega)
   rw [hceq]
   exact congrArg (fun qe => (⟨⟨qe, tl.mmRep, tl.wl.workRootOverflowSlotsOff, tl.wl.workMaxItems,
     tl.wl.workSubtreeItemsOff, tl.wl.workPathOff, chooseTabOffOf (canonicalSchedule h)⟩,
-    a⟩ : PrePassInput)) hqe
+    a⟩ : PrePassInput)) (queryEnvOfCfg_eq h w)
 
 private theorem subtreePrePass_storeTriple_of {h : ValidRegime U V n R p_min q_min p_max q_max}
     {w c : ℕ} {a : PrePassArgs} {s : AddressSpaceStore CorePort}

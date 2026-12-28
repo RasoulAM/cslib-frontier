@@ -13,7 +13,6 @@ public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.Canon
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.SeedTruncExec
 public import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.TreeModel
 import CslibFrontier.DataStructure.Dictionary.SubconstantRedundancy.RehashExec
-import CslibFrontier.Languages.Probabilistic.Oracle.Vector
 import CslibFrontier.Languages.Probabilistic.SupportEval
 import CslibFrontier.Probability.Option
 import CslibFrontier.Probability.PMF.Option
@@ -372,38 +371,6 @@ private theorem mem_support_dite_none {α : Type} {p : Prop} [Decidable p]
   · rw [dite_eq_right h] at ha
     simp at ha
 
-private theorem stepIdealTrunc_of_allGoodSeeds {seeds : P.SeedAssignment}
-    {S' : Finset (Fin P.paddedUniv)} (hgood : seeds.AllGoodSeeds S') :
-    ∀ (ℓ : ℕ) (hℓ : ℓ ≤ P.depth + 1),
-      P.stepIdealTrunc ℓ hℓ S' (P.truncOfSeeds ℓ seeds) =
-        pure ⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩
-  | 0, _ =>
-    congrArg pure (StepTruncResult.ext
-      (TruncSeeds.ext (funext fun _ => funext fun hj => absurd hj (Nat.not_lt_zero _)))
-      (funext fun h => absurd h (Nat.not_lt_zero _)))
-  | ℓ + 1, hℓ1 => by
-    classical
-    have hℓ : ℓ ≤ P.depth := Nat.le_of_succ_le_succ hℓ1
-    dsimp only [stepIdealTrunc]
-    change (P.stepIdealTrunc ℓ (Nat.le_of_succ_le hℓ1) S' (P.truncOfSeeds ℓ seeds) >>= _) = _
-    rw [stepIdealTrunc_of_allGoodSeeds hgood ℓ (Nat.le_of_succ_le hℓ1), pure_bind]
-    have hneed (v : Fin (P.numNodes ℓ)) :
-        ((⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩ : P.StepTruncResult ℓ).parentRehashed v ||
-          !decide (P.IsGoodNodeSeed ℓ ((P.truncOfSeeds (ℓ + 1) seeds).lastRow hℓ v)
-            ((P.truncOfSeeds ℓ seeds).toFull.primSetAt S' ℓ hℓ v))) = false := by
-      rw [show (⟨P.truncOfSeeds ℓ seeds, fun _ _ => false⟩ :
-            P.StepTruncResult ℓ).parentRehashed v = false by cases ℓ <;> rfl,
-        Bool.false_or, SeedAssignment.primSetAt_congr_ancestors S' hℓ v fun i hi =>
-          (P.truncOfSeeds ℓ seeds).toFull_seed hi (hi.le.trans hℓ) _,
-        show (P.truncOfSeeds (ℓ + 1) seeds).lastRow hℓ v = seeds.seed ℓ hℓ v from rfl,
-        decide_eq_true (hgood.2 ℓ hℓ v), Bool.not_true]
-    simp only [hneed, Bool.false_eq_true, ↓reduceIte, pi_pure, map_pure]
-    refine congrArg pure (StepTruncResult.ext ?_ rfl)
-    ext j hj hjd u
-    rcases lt_or_eq_of_le (Nat.lt_succ_iff.mp hj) with hjℓ | rfl
-    · exact (P.truncOfSeeds ℓ seeds).extend_seed_lt _ hjℓ hjd u
-    · exact (P.truncOfSeeds j seeds).extend_seed_eq hjd _ u
-
 private theorem ChainSteps.append {S : Finset (Fin P.paddedUniv)} {sts₁ sts₂ : List P.PaddedStep}
     (h₁ : ChainSteps S sts₁)
     (h₂ : ChainSteps ((sts₁.map PaddedStep.postSet).getLastD S) sts₂) :
@@ -671,7 +638,7 @@ private theorem domCoupled_rawBranch {scheme} {fuel : ℕ}
   intro step
   simp only [idealRun, runIdealTruncSteps, List.foldlM_cons, List.foldlM_nil, bind_pure, step]
   by_cases hgood' : st.seeds.AllGoodSeeds S'
-  · rw [dite_eq_left hgood', stepIdealTrunc_of_allGoodSeeds hgood', map_pure]
+  · rw [dite_eq_left hgood', stepIdealTrunc_of_allGoodSeeds hgood'.2, map_pure]
     have ⟨hok, hsd⟩ := hnorm hgood'
     simpa only [fullTrunc, hsd] using
       (DomCoupled.pure (P := P) (post := RawStepPost scheme st d' S' key sc)
