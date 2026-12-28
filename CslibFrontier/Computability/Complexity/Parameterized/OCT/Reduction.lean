@@ -57,11 +57,16 @@ structure Valid (G : Instance W H) (k b : ℕ) (C : Family H) : Prop where
   /-- The number of distinct regions is bounded independently of the interior. -/
   count : C.card ≤ maxRegions (k + 1) b
 
+/-- For a valid family at positive scale, uniform padding uses 23 variables per vertex for the
+boundary and promoted region, whose combined size is at most `102 * (k + 1) * r`. -/
+abbrev paddingFactor : ℕ := 23 * 102
+
 /-- At block size `⌈(k + 1) / r⌉`, every query fits the same variable budget.
 A boundary of size at most `k + 1` and the promoted vertices each use 23 variables per vertex. -/
 theorem Valid.padded {G : Instance W H} {r k : ℕ} {C : Family H}
     (h : Valid G k ((k + 1) ⌈/⌉ r) C) (hr : 0 < r) {J : Finset H} (hj : J ∈ C) :
-    23 * (k + 1 + J.card) ≤ 23 * 102 * (k + 1) * r := by
+    23 * (k + 1 + J.card) ≤ paddingFactor * (k + 1) * r := by
+  unfold paddingFactor
   have hl : k + 1 ≤ r * ((k + 1) ⌈/⌉ r) := (ceilDiv_le_iff_le_mul hr).mp le_rfl
   have hh := (Nat.mul_le_mul_left J.card hl).trans_eq (mul_left_comm _ _ _)
   have hs := hh.trans (Nat.mul_le_mul_left r (h.size J hj))

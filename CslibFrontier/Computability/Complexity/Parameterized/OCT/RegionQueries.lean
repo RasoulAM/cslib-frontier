@@ -46,14 +46,14 @@ theorem run_valid (G : Instance W H) [DecidableRel G.inside] [DecidableRel G.cro
     (rs : List (Finset H)) (hn : rs.Nodup) (nd : ∀ J ∈ rs, (G.h.filter (· ∈ J)).Nodup)
     (h : Reduction.Valid G k ((k + 1) ⌈/⌉ r) rs.toFinset)
     (dec : SatSearch.SAT) (ok : SatSearch.Spec dec) :
-    let n := 23 * 102 * (k + 1) * r
+    let n := Reduction.paddingFactor * (k + 1) * r
     let t := run dec G hw hh k n rs
     (t.answer.isSome = true ↔ Solves G k) ∧
       (∀ a, t.answer = some a → Iterative.Good G k a) ∧
       t.queries.length ≤ maxRegions (k + 1) ((k + 1) ⌈/⌉ r) * (n + 1) ∧
       ∀ q ∈ t.queries, q.arity = n ∧ Counter.Width3 q.formula ∧ SatSearch.Covers q.formula ∧
         q.formula.length ≤ clauseCap n ∧ n + q.formula.length + 2 ≤ (n + 2) ^ 9 := by
-  let n := 23 * 102 * (k + 1) * r
+  let n := Reduction.paddingFactor * (k + 1) * r
   obtain ⟨hit, good⟩ := run_spec dec G hw hh k n ok rs
   obtain ⟨len, queries⟩ := run_bounds dec G hw hh k n rs
   have size (J : Finset H) (hj : J ∈ rs) :

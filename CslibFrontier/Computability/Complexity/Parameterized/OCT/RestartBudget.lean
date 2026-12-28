@@ -138,10 +138,17 @@ private lemma resources {m b I L : ℕ} {A : ℝ} (hb : 0 < b) (hm : b ≤ m)
 /-- The degree absorbs the padding factor, two size headers and the SAT polynomial. -/
 def thresholdDegree (C e : ℕ) := (Nat.log 2 C + 5) * (9 * e) + 1
 
+/-- Sufficient fuel at one index, covering both the size guard and the SAT
+allowance at the padded arity. The minimum of one matches the first fuel round.
+The machine need not compute the real exponent. -/
+@[expose] noncomputable def deadline (k I L C e : ℕ) (f : ℕ → ℝ) (i : ℕ) : ℕ :=
+  let n := padded C (k + 1) i
+  max 1 (max (Resources.base k I L i) ((n + 2) ^ (9 * e) * ⌈exp (f n)⌉₊))
+
 private lemma threshold {k I L C e i : ℕ} {f : ℕ → ℝ} (hi : i ≤ Nat.log 2 (k + 1)) :
     let n := padded C (k + 1) i
     let q := Resources.base k I L i
-    max 1 (max q ((n + 2) ^ (9 * e) * ⌈exp (f n)⌉₊)) ≤
+    deadline k I L C e f i ≤
       q ^ thresholdDegree C e * ⌈exp (f n)⌉₊ := by
   let n := padded C (k + 1) i
   let q := Resources.base k I L i
@@ -234,8 +241,7 @@ theorem restart_budget {A : ℝ} {k I L C e a : ℕ} {f : ℕ → ℝ}
     (hL : (L : ℝ) ≤ exp (A * log ((k : ℝ) + 3) ^ 2)) :
     let d := thresholdDegree C e
     ∃ i ≤ Nat.log 2 (k + 1),
-      let n := padded C (k + 1) i
-      let t := max 1 (max (Resources.base k I L i) ((n + 2) ^ (9 * e) * ⌈exp (f n)⌉₊))
+      let t := deadline k I L C e f i
       (↑((I + t + 2) ^ a : ℕ) : ℝ) ≤
         (I + 2 : ℝ) ^ ((3 * d + 5) * a) * (2 : ℝ) ^ ((a : ℝ) * joint A d C f k) := by
   let d := thresholdDegree C e
