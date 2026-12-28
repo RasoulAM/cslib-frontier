@@ -132,6 +132,23 @@ example : (⟨⟨[], [[]]⟩, 1⟩ : HittingSetInstance) ∈ (GapHittingSet 2).n
     exact (List.not_mem_nil hu).elim
   · norm_num [GapHittingSet]
 
+-- Repeated ground entries and subsets do not change the minimum hitting-list length.
+example :
+    let S : SetSystem := ⟨[7, 7, 8], [[7, 8], [7, 8]]⟩
+    IsLeast {k | (⟨S, k⟩ : HittingSetInstance) ∈ HittingSet} 1 ∧
+      HittingSet.isHitting S.sets [7] = true := by
+  let S : SetSystem := ⟨[7, 7, 8], [[7, 8], [7, 8]]⟩
+  change IsLeast {k | (⟨S, k⟩ : HittingSetInstance) ∈ HittingSet} 1 ∧
+    HittingSet.isHitting S.sets [7] = true
+  refine ⟨⟨?_, ?_⟩, by decide⟩
+  · exact (mem_HittingSet_iff _).2 ⟨{7}, by simp [S], by simp, by simp [S]⟩
+  · intro k hk
+    by_contra! hzero
+    obtain ⟨H, _, hcard, hhit⟩ := (mem_HittingSet_iff _).1 hk
+    change H.card ≤ k at hcard
+    have hempty : H = ∅ := Finset.card_eq_zero.1 (by omega)
+    simpa [hempty] using hhit [7, 8] (by simp [S])
+
 -- A budget exceeding the vertex count is legal for the gap yes-case.
 example : (⟨⟨[], []⟩, 1⟩ : VertexCoverInstance) ∈ (GapVertexCover 2).yes ∧
     (⟨⟨[], []⟩, 1⟩ : VertexCoverInstance) ∉ VertexCover := by
