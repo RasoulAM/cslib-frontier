@@ -1048,11 +1048,11 @@ theorem passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable {F : Family}
 
 private theorem isKSK_rkg_of_guards {d t q ℓ n b B_s B_e B_u1 B_e1 B_r B_e2 : ℕ}
     (pk : Ciphertext d q) (a : Negacyclic (ZMod q) d)
-    (s : Fin n → Negacyclic ℤ d) (e_pk : Negacyclic ℤ d)
+    (s e : Fin n → Negacyclic ℤ d)
     (uK e₀K e₁K rK e₂K e₃K : Fin n → Fin ℓ → Negacyclic ℤ d)
-    (hpk : pk = keyGenDet t (castPoly (∑ i : Fin n, s i)) a (castPoly e_pk))
+    (hpk : pk = keyGenDet t (castPoly (∑ i : Fin n, s i)) a (castPoly (∑ i : Fin n, e i)))
     (hs : ∀ i : Fin n, ∀ k : Fin d, |(s i).coeffs k| ≤ (B_s : ℤ))
-    (hepk : ∀ k : Fin d, |e_pk.coeffs k| ≤ ((n * B_e : ℕ) : ℤ))
+    (he : ∀ i : Fin n, ∀ k : Fin d, |(e i).coeffs k| ≤ (B_e : ℤ))
     (huK : B_s ≠ 0 → ∀ i : Fin n, ∀ j : Fin ℓ, ∀ k : Fin d, |(uK i j).coeffs k| ≤ (B_u1 : ℤ))
     (he₀K : B_s ≠ 0 → ∀ i : Fin n, ∀ j : Fin ℓ, ∀ k : Fin d, |(e₀K i j).coeffs k| ≤ (B_e1 : ℤ))
     (he₁K : B_s ≠ 0 → ∀ i : Fin n, ∀ j : Fin ℓ, ∀ k : Fin d, |(e₁K i j).coeffs k| ≤ (B_e1 : ℤ))
@@ -1071,21 +1071,23 @@ private theorem isKSK_rkg_of_guards {d t q ℓ n b B_s B_e B_u1 B_e1 B_r B_e2 : 
       ∀ j : Fin ℓ, ∀ k : Fin d,
         |(err j).coeffs k| ≤ (ThresholdFHE.rkgNoiseBound n d B_s (n * B_e) B_u1 B_e1 B_r B_e2 : ℤ)
     := by
+  have hsum_bd {B : ℕ} (p : Fin n → Negacyclic ℤ d) (hp : ∀ i k, |(p i).coeffs k| ≤ (B : ℤ)) k :
+      |(∑ i : Fin n, p i).coeffs k| ≤ ((n * B : ℕ) : ℤ) := by
+    simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+      Nat.cast_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ p k fun i _ => hp i k
+  let e_pk := ∑ i : Fin n, e i
+  have hepk := hsum_bd e he
   let rK' := if B_e = 0 then fun _ _ => (0 : Negacyclic ℤ d) else rK
-  have he0 (h : B_e = 0) : e_pk = 0 :=
-    Negacyclic.ext (funext fun k => abs_nonpos_iff.mp (by simpa [h] using hepk k))
   have hrK' i j k : |(rK' i j).coeffs k| ≤ (B_r : ℤ) :=
     if h : B_e = 0 then by simp [rK', h] else by simpa [rK', h] using hrK h i j k
   have hp := ThresholdFHE.isKSK_rkg_phase t b pk a s e_pk uK e₀K e₁K rK e₂K e₃K hpk
   have hEq j : (∑ i : Fin n, (e_pk * rK i j + e₃K i j - e₂K i j * ∑ i', s i')) =
       ∑ i : Fin n, (e_pk * rK' i j + e₃K i j - e₂K i j * ∑ i', s i') :=
-    Finset.sum_congr rfl fun i _ =>
-      if h : B_e = 0 then by simp [he0 h, rK', h] else by simp [rK', h]
-  have hsum_bd {B : ℕ} (p : Fin n → Negacyclic ℤ d)
-      (hp : ∀ i k, |(p i).coeffs k| ≤ (B : ℤ)) k :
-      |(∑ i : Fin n, p i).coeffs k| ≤ ((n * B : ℕ) : ℤ) := by
-    simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-      Nat.cast_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ p k fun i _ => hp i k
+    Finset.sum_congr rfl fun i _ => if h : B_e = 0 then by
+      have : e_pk = 0 := Negacyclic.ext (funext fun k =>
+        abs_nonpos_iff.mp (by simpa only [h, mul_zero, Nat.cast_zero] using hepk k))
+      simp [this, rK', h]
+    else by simp [rK', h]
   by_cases hBs : B_s = 0
   · have hS0 : ∑ i : Fin n, s i = 0 := Finset.sum_eq_zero fun i _ =>
       Negacyclic.ext (funext fun k => abs_nonpos_iff.mp (by simpa [hBs] using hs i k))
@@ -1094,20 +1096,18 @@ private theorem isKSK_rkg_of_guards {d t q ℓ n b B_s B_e B_u1 B_e1 B_r B_e2 : 
         sub_zero, show ∑ i, (e_pk * rK i j + e₃K i j) = ∑ i, (e_pk * rK' i j + e₃K i j) by
           simpa only [hS0, mul_zero, sub_zero] using hEq j] using hp j, fun j k => by
       simpa [hBs, ThresholdFHE.rkgNoiseBound, pkNoiseBound] using
-        hsum_bd (fun i => e_pk * rK' i j + e₃K i j) (fun i k' =>
-          (abs_add_le ((e_pk * rK' i j).coeffs k') ((e₃K i j).coeffs k')).trans
-            (add_le_add (abs_negacyclicMul_le hepk (hrK' i j) k') (he₃K i j k'))) k⟩
+        hsum_bd (fun i => e_pk * rK' i j + e₃K i j) (fun i k' => (abs_add_le _ _).trans
+          (add_le_add (abs_negacyclicMul_le hepk (hrK' i j) k') (he₃K i j k'))) k⟩
   · let S := ∑ i : Fin n, s i
     let v₀ j := ∑ i : Fin n, (e_pk * uK i j + e₁K i j - e₀K i j * S)
     let v₂ j := ∑ i : Fin n, (e_pk * rK' i j + e₃K i j - e₂K i j * S)
     refine ⟨fun j => S * v₀ j + v₂ j, fun j => by simpa only [S, v₀, v₂, ← hEq j] using hp j,
       fun j k => ?_⟩
     have hS := hsum_bd s hs
-    have hv₀ := hsum_bd (fun i => e_pk * uK i j + e₁K i j - e₀K i j * S)
-      (fun i => abs_pkNoise_le hS hepk (huK hBs i j) (he₀K hBs i j) (he₁K hBs i j))
+    have hmul := abs_negacyclicMul_le hS (hsum_bd (fun i => e_pk * uK i j + e₁K i j - e₀K i j * S)
+      fun i => abs_pkNoise_le hS hepk (huK hBs i j) (he₀K hBs i j) (he₁K hBs i j)) k
     have hv₂ := hsum_bd (fun i => e_pk * rK' i j + e₃K i j - e₂K i j * S)
       (fun i => abs_pkNoise_le hS hepk (hrK' i j) (he₂K hBs i j) (he₃K i j)) k
-    have hmul := abs_negacyclicMul_le hS hv₀ k
     have hadd := abs_add_le ((S * v₀ j).coeffs k) ((v₂ j).coeffs k)
     simp only [coeffs_add, coeffs_mul, Pi.add_apply, ThresholdFHE.rkgNoiseBound, Nat.cast_add,
       Nat.cast_mul, Nat.cast_pow] at hmul hadd hv₂ ⊢
@@ -1186,16 +1186,12 @@ theorem collective_rkg_bgv_mul_decrypt_eq
       sub_zero] at hph₁ hph₂ ⊢
     simp [ct', ct₁, ct₂, pk, rlk, mulRelin, relin, keySwitch, keySwitchWith,
       ThresholdFHE.sumKeySwitchKeys, tensorMul, hph₁, hph₂, ← map_mul]
-  obtain ⟨err, hrlk, herr⟩ := isKSK_rkg_of_guards (t := t) (b := b) pk a s (∑ i : Fin n, e i)
-    uK e₀K e₁K rK e₂K e₃K (by
+  obtain ⟨err, hrlk, herr⟩ := isKSK_rkg_of_guards (t := t) (b := b) pk a s e uK e₀K e₁K rK e₂K e₃K
+    (by
       dsimp only [pk]
       rw [ThresholdFHE.collectivePK_eq_keyGenDet t a (fun i => castPoly (s i))
         (fun i => castPoly (e i)) pkShares hpk, ← map_sum, ← map_sum])
-    hs
-    (fun k => by
-      simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-        Nat.cast_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ e k fun i _ => he i k)
-    huK he₀K he₁K hrK he₂K he₃K
+    hs he huK he₀K he₁K hrK he₂K he₃K
   by_cases hBs : B_s = 0
   · have hS0 : ∑ i : Fin n, s i = 0 := Finset.sum_eq_zero fun i _ =>
       Negacyclic.ext (funext fun k => abs_nonpos_iff.mp (by simpa [hBs] using hs i k))
@@ -1212,11 +1208,9 @@ theorem collective_rkg_bgv_mul_decrypt_eq
               castPoly e_ks by simpa [Ciphertext.phase, tensorMul] using hks_ph])
       (by rw [map_sub, map_mul, hm₁, hm₂, hks_mod, sub_zero])
       (fun k => by
-        have h1 := abs_negacyclicMul_le hv₁ hv₂ k
-        have htri := abs_sub (negacyclicMul v₁.coeffs v₂.coeffs k) (e_ks.coeffs k)
-        simp only [coeffs_sub, coeffs_mul, Pi.sub_apply, Nat.cast_add, Nat.cast_mul, zero_add]
-          at h1 he_ks ⊢
-        linarith [he_ks k]) hsm hdec'
+        simpa only [coeffs_sub, coeffs_mul, Pi.sub_apply, Nat.cast_add, Nat.cast_mul, zero_add]
+          using (abs_sub (negacyclicMul v₁.coeffs v₂.coeffs k) (e_ks.coeffs k)).trans
+            (add_le_add (abs_negacyclicMul_le hv₁ hv₂ k) (he_ks k))) hsm hdec'
   obtain ⟨hph', hmod', hbd'⟩ := BGV.mul_phase_and_noise_le b ℓ _ _ _
     (hq hd ht1 (Nat.mul_ne_zero hn hBs)) _ _ err hrlk herr ct₁ ct₂ v₁ v₂ m₁ m₂
     hph₁ hph₂ hm₁ hm₂ hv₁ hv₂
@@ -1484,7 +1478,7 @@ private example :
   have hdeg (κ : ℕ) : 2 ≤ F.d κ ∧ F.d κ ≤ 2 * (κ + 1) := by
     have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
     have hhalf := Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
-    exact ⟨by dsimp only [F]; have := Nat.lt_size_self (κ + 1); omega, by
+    exact ⟨Nat.le_self_pow (Nat.ne_of_gt hpos) 2, by
       dsimp only [F]
       rw [show 2 ^ Nat.size (κ + 1) = 2 * 2 ^ (Nat.size (κ + 1) - 1) by
         rw [← pow_succ', Nat.sub_add_cancel hpos]]
@@ -1510,7 +1504,9 @@ private example :
   have _ : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
   have hS : IsPPTOn encUnary (encList encNat) F.sampleS := by realize_ppt [F]
   have hcop3 : ∀ κ, Nat.Coprime (F.η κ) (F.q κ) := fun κ =>
-    Nat.prime_three.coprime_iff_not_dvd.mpr (by dsimp only [F]; omega)
+    Nat.prime_three.coprime_iff_not_dvd.mpr fun hdvd => by
+      have : 3 ∣ 1 := (Nat.dvd_add_right (dvd_mul_of_dvd_left (by decide) _)).mp hdvd
+      omega
   exact ⟨fun κ => ⟨(hdeg κ).1, Nat.succ_pos κ⟩,
     isPPTOn_passiveCollectiveKeyGenWithRKG hd hq (ComputableInPolyTime.const 3) hm
       (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 1) hS hS hS hS hS,

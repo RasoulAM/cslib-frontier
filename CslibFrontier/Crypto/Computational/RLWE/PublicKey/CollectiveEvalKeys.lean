@@ -17,8 +17,6 @@ import CslibFrontier.Crypto.Computational.RLWE.PublicKey.EvalKeys
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
-import CslibFrontier.Foundations.Data.List.OfFnPositions
-import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.PMFSwap
@@ -1597,7 +1595,7 @@ private example :
   have hdeg (κ : ℕ) : 2 ≤ F.d κ ∧ F.d κ ≤ 2 * (κ + 1) := by
     have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
     have hhalf := Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
-    exact ⟨by dsimp only [F]; have := Nat.lt_size_self (κ + 1); omega, by
+    exact ⟨Nat.le_self_pow (Nat.ne_of_gt hpos) 2, by
       dsimp only [F]
       rw [show 2 ^ Nat.size (κ + 1) = 2 * 2 ^ (Nat.size (κ + 1) - 1) by
         rw [← pow_succ', Nat.sub_add_cancel hpos]]
@@ -1623,7 +1621,9 @@ private example :
   have _ : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
   have hS : IsPPTOn encUnary (encList encNat) F.sampleS := by realize_ppt [F]
   have hcop3 : ∀ κ, Nat.Coprime (F.η κ) (F.q κ) := fun κ =>
-    Nat.prime_three.coprime_iff_not_dvd.mpr (by dsimp only [F]; omega)
+    Nat.prime_three.coprime_iff_not_dvd.mpr fun hdvd => by
+      have : 3 ∣ 1 := (Nat.dvd_add_right (dvd_mul_of_dvd_left (by decide) _)).mp hdvd
+      omega
   exact ⟨fun κ => ⟨(hdeg κ).1, Nat.succ_pos κ⟩,
     isPPTOn_passiveCollectiveKeyGenWithAut hd hq (ComputableInPolyTime.const 3) hm
       (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 1)
