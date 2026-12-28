@@ -446,7 +446,7 @@ private theorem ltdfUniformMaskGame_false_eq_true {σ : Type} [Nonempty X] [Fint
         (ProbComp.eval (A.choose ⟨pk, s⟩)).bind fun choice =>
           (PMF.uniformOfFintype M).bind fun u =>
             ProbComp.eval (A.guess choice.2 ⟨F.eval pk x, u⟩) := by
-    simp only [ltdfUniformMaskGame, uniformMapSeededUniform, pmf_norm]
+    simp only [ltdfUniformMaskGame, uniformMapSeededUniform, rhl_inline]
     refine congrArg _ (funext fun x => congrArg _ (funext fun s => ?_))
     rhl_swap left choice to_front
     refine congrArg _ (funext fun choice => ?_)
@@ -464,7 +464,7 @@ private theorem ltdfLossyLrExperiment_sample_advantage_le {σ : Type} [Nonempty 
     Experiment.advantage (ltdfLossyLrExperiment F seed hash sampleX A bit)
       (ltdfLossyLrExperiment F seed hash ($ᵗ X) A bit) ≤ δ := by
   simp only [Experiment.advantage, ltdfLossyLrExperiment, eval_lrExperiment, ProbComp.eval_uniform,
-    pmf_norm, ↓reduceIte]
+    rhl_inline, ↓reduceIte]
   peel_binds pk
   peel_binds s
   peel_binds pair_st
@@ -481,7 +481,7 @@ private theorem ltdfLossyLrExperiment_uniform_advantage_le {σ : Type} [Nonempty
       Real.sqrt ((Fintype.card M : ℝ) * F.lossyImageBound / Fintype.card X) := by
   have : Nonempty M :=
     ⟨hash (ProbComp.eval seed).support_nonempty.some (Classical.arbitrary X)⟩
-  simp only [Experiment.advantage, ltdfLossyLrExperiment, pmf_norm]
+  simp only [Experiment.advantage, ltdfLossyLrExperiment, rhl_inline]
   peel_binds pk
   have hhop (bit : Bool) :
       (Game.advantage
@@ -629,7 +629,7 @@ theorem ltdfCommitment_hidingExperiment_advantage_le {σ : Type}
       ProbComp.eval ((ltdfCommitment F seed hash sampleX).hidingExperiment A bit) =
         ProbComp.eval (ltdfLossyLrExperiment F seed hash sampleX A bit) := by
     simp only [Commitment.Scheme.hidingExperiment, Commitment.Scheme.commitment, ltdfCommitment,
-      ltdfLossyLrExperiment, eval_lrExperiment, pmf_norm, ↓reduceIte]
+      ltdfLossyLrExperiment, eval_lrExperiment, rhl_inline, ↓reduceIte]
   simpa only [Experiment.advantage, heq] using
     ltdfLossyLrExperiment_advantage_le F seed hash sampleX hhash hclose A
 
@@ -726,14 +726,12 @@ theorem ltdfCommitment_bindingExperiment_succProbability_eq
       Experiment.advantage
         (F.keyIndExperimentInj (ltdfBindingReduction F seed hash B))
         (F.keyIndExperimentLossy (ltdfBindingReduction F seed hash B)) := by
-  have hlossy :
-      ProbComp.eval (F.keyIndExperimentLossy (ltdfBindingReduction F seed hash B)) =
-        ProbComp.eval ((ltdfCommitment F seed hash sampleX).bindingExperiment B) := by
-    simp only [LossyTrapdoorFunction.keyIndExperimentLossy, ltdfBindingReduction,
-      Commitment.Scheme.bindingExperiment, Commitment.Scheme.isBindingCollision,
-      ltdfCommitment, pmf_norm]
-  rw [Experiment.advantage, eval_keyIndExperimentInj_ltdfBindingReduction_eq_pure_false, hlossy,
+  rw [Experiment.advantage, eval_keyIndExperimentInj_ltdfBindingReduction_eq_pure_false,
     Game.advantage_pure_false_left]
+  refine congrArg Game.succProbability ?_
+  simp only [LossyTrapdoorFunction.keyIndExperimentLossy, ltdfBindingReduction,
+    Commitment.Scheme.bindingExperiment, Commitment.Scheme.isBindingCollision,
+    ltdfCommitment, rhl_inline]
 
 end LtdfConstructions
 
@@ -877,7 +875,7 @@ theorem eval_impersonationExperiment_eq_directAttack {σ : Type}
       I.protocol.directAttack (ProbComp.eval I.sampleReal)
         ⟨σ, fun pk => ProbComp.eval (A.choose pk), fun st ch => ProbComp.eval (A.guess st ch)⟩ := by
   simp only [impersonationExperiment, Protocols.SigmaProtocol.directAttack, ProbComp.eval_uniform,
-    pmf_norm]
+    rhl_inline]
 
 /-- Real-key distinguishing experiment for a lossy identification scheme. -/
 @[expose] def keyIndExperimentReal (I : LossyIdentification SK PK Cmt Ch Resp)
@@ -932,7 +930,7 @@ private theorem succProbability_impersonationReduction_lossy_le {σ : Type}
     {pk : PK} (hpk : pk ∈ (ProbComp.eval I.sampleLossy).support) :
     Experiment.succProbability (I.impersonationReduction ($ᵗ Ch) A pk) ≤ I.lossySoundness := by
   classical
-  simp only [Experiment.succProbability, impersonationReduction, ProbComp.eval_uniform, pmf_norm]
+  simp only [Experiment.succProbability, impersonationReduction, ProbComp.eval_uniform, rhl_inline]
   refine Game.succProbability_bind_le_of_support (ProbComp.eval (A.choose pk)) _ fun ts _ => ?_
   have hle :
       Game.succProbability ((PMF.uniformOfFintype Ch).bind fun ch =>
@@ -963,7 +961,7 @@ private theorem advantage_impersonationReduction_sample_le {σ : Type}
     (A : TwoStage PK Cmt Ch Resp σ) (pk : PK) :
     Experiment.advantage (I.impersonationReduction sampleCh A pk)
       (I.impersonationReduction ($ᵗ Ch) A pk) ≤ δ := by
-  simp only [Experiment.advantage, impersonationReduction, ProbComp.eval_uniform, pmf_norm]
+  simp only [Experiment.advantage, impersonationReduction, ProbComp.eval_uniform, rhl_inline]
   peel_binds ts
   exact Game.advantage_bind_le_of_closeTo hclose _
 
@@ -986,18 +984,18 @@ theorem succProbability_impersonationExperiment_le {σ : Type}
   have hreal_unif :
       ProbComp.eval (I.keyIndExperimentReal (I.impersonationReduction ($ᵗ Ch) A)) =
         ProbComp.eval (I.impersonationExperiment A) := by
-    simp only [keyIndExperimentReal, impersonationReduction, impersonationExperiment, pmf_norm]
+    simp only [keyIndExperimentReal, impersonationReduction, impersonationExperiment, rhl_inline]
   have hreal_hop :
       Experiment.advantage (I.impersonationExperiment A)
         (I.keyIndExperimentReal (I.impersonationReduction sampleCh A)) ≤ δ := by
     rw [Experiment.advantage, ← hreal_unif, Game.advantage_comm]
-    simp only [keyIndExperimentReal, pmf_norm]
+    simp only [keyIndExperimentReal, rhl_inline]
     peel_binds keys
     exact I.advantage_impersonationReduction_sample_le sampleCh hclose A keys.2
   have hlossy_hop :
       Experiment.advantage (I.keyIndExperimentLossy (I.impersonationReduction sampleCh A))
         (I.keyIndExperimentLossy (I.impersonationReduction ($ᵗ Ch) A)) ≤ δ := by
-    simp only [Experiment.advantage, keyIndExperimentLossy, pmf_norm]
+    simp only [Experiment.advantage, keyIndExperimentLossy, rhl_inline]
     peel_binds pk
     exact I.advantage_impersonationReduction_sample_le sampleCh hclose A pk
   have hlossy_unif :
@@ -1100,11 +1098,7 @@ private theorem eval_bind_selective_eq_adaptive (R : AdaptiveToSelective Tag)
         f (if out.target = guess then some out.output else none)) =
       (ProbComp.eval R.adaptive).bind fun out =>
         f (if out.target = guess then some out.output else none) := by
-  have hfactor (P : PMF (AdaptiveOutcome Tag)) :
-      (P.bind fun out => f (if out.target = guess then some out.output else none)) =
-        (P.map fun out => if out.target = guess then some out.output else none).bind f := by
-    simp only [PMF.bind_map, Function.comp_def]
-  rw [hfactor, hfactor, R.agree_on_target guess]
+  simpa only [rhl_inline] using congrArg (PMF.bind · f) (R.agree_on_target guess)
 
 /-- Obliviousness on matching targets replaces `R.selective guess` by `R.adaptive` inside
 `selectiveGuessExperiment`. -/
@@ -1113,7 +1107,7 @@ private theorem eval_selectiveGuessExperiment_eq_adaptive (R : AdaptiveToSelecti
       (PMF.uniformOfFintype Tag).bind fun guess =>
         (ProbComp.eval R.adaptive).bind fun out =>
           PMF.pure (decide (out.target = guess) && out.output) := by
-  simp only [selectiveGuessExperiment, ProbComp.eval_uniform, pmf_norm]
+  simp only [selectiveGuessExperiment, ProbComp.eval_uniform, rhl_inline]
   congr 1 with guess : 1
   have hpt (out : AdaptiveOutcome Tag) :
       PMF.pure (decide (out.target = guess) && out.output) =
@@ -1130,7 +1124,7 @@ private theorem eval_selectiveCoinExperiment_eq_adaptive (R : AdaptiveToSelectiv
       (PMF.uniformOfFintype Tag).bind fun guess =>
         (ProbComp.eval R.adaptive).bind fun out =>
           if out.target = guess then PMF.pure out.output else PMF.uniformOfFintype Bool := by
-  simp only [selectiveCoinExperiment, ProbComp.eval_uniform, apply_ite ProbComp.eval, pmf_norm]
+  simp only [selectiveCoinExperiment, ProbComp.eval_uniform, apply_ite ProbComp.eval, rhl_inline]
   congr 1 with guess : 1
   have hpt (out : AdaptiveOutcome Tag) :
       (if out.target = guess then PMF.pure out.output else PMF.uniformOfFintype Bool) =
@@ -1547,23 +1541,15 @@ private example :
         (nonLossyLtdf.keyIndExperimentLossy
           (ltdfIndCpaReduction nonLossyLtdf (pure ()) (fun _ x => x) uX nonLossyIndCpaAdversary)) =
         0 := by
-    have heq :
-        ProbComp.eval (nonLossyLtdf.keyIndExperimentInj
-            (ltdfIndCpaReduction nonLossyLtdf (pure ()) (fun _ x => x) uX
-              nonLossyIndCpaAdversary)) =
-          ProbComp.eval (nonLossyLtdf.keyIndExperimentLossy
-            (ltdfIndCpaReduction nonLossyLtdf (pure ()) (fun _ x => x) uX
-              nonLossyIndCpaAdversary)) := by
-      simp only [LossyTrapdoorFunction.keyIndExperimentInj,
-        LossyTrapdoorFunction.keyIndExperimentLossy, nonLossyLtdf, pmf_norm]
-    rw [Experiment.advantage, heq, Game.advantage_self]
+    simp only [Experiment.advantage, LossyTrapdoorFunction.keyIndExperimentInj,
+      LossyTrapdoorFunction.keyIndExperimentLossy, nonLossyLtdf, rhl_inline, Game.advantage_self]
   have hcomm_eq (bit : Bool) :
       ProbComp.eval ((ltdfCommitment nonLossyLtdf (pure ()) (fun _ x => x) uX).hidingExperiment
           nonLossyIndCpaAdversary bit) =
         ProbComp.eval ((ltdfPKE nonLossyLtdf (pure ()) (fun _ x => x) uX).cpaExperiment
           (fun _ _ _ => true) nonLossyIndCpaAdversary bit) := by
     simp only [Commitment.Scheme.hidingExperiment, Commitment.Scheme.commitment, ltdfCommitment,
-      PKE.cpaExperiment, ltdfPKE, nonLossyLtdf, eval_lrExperiment, pmf_norm, ↓reduceIte]
+      PKE.cpaExperiment, ltdfPKE, nonLossyLtdf, eval_lrExperiment, rhl_inline, ↓reduceIte]
   have hpke :
       Experiment.advantage
         ((ltdfPKE nonLossyLtdf (pure ()) (fun _ x => x) uX).cpaExperiment
@@ -1609,9 +1595,8 @@ private example (m : ZMod 2) :
             ct ≠ some m)) =
         (PMF.uniformOfFintype (ZMod 2)).map fun x : ZMod 2 =>
           decide (-(0 : ZMod 2) + (x + m) ≠ m) := by
-    simp only [uX, ltdfPKE, constLossyLtdf, ProbComp.eval_uniform, pmf_norm, Bool.false_eq_true,
-      ↓reduceIte, ne_eq, Option.some.injEq]
-    rfl
+    simp only [uX, ltdfPKE, constLossyLtdf, ProbComp.eval_uniform, PMF.map, rhl_inline,
+      Bool.false_eq_true, ↓reduceIte, ne_eq, Option.some.injEq]
   rw [hmap, Probability.PMF.toReal_uniformOfFintype_map_apply_true]
   have hcard :
       (Finset.univ.filter fun x : ZMod 2 => decide (-(0 : ZMod 2) + (x + m) ≠ m) = true).card =
@@ -1839,9 +1824,8 @@ private example (encZ : ZMod 3 ↪ List Bool) :
   obtain ⟨_, _, _, machine, _, _, hrun⟩ := hmapped.exists_halting_polyClock
   have heq := congrArg (fun p : PMF (List Bool) => p [true]) (hrun ()).1
   have hlhs : ((ProbComp.eval (ind <$> ($ᵗ (ZMod 3)))).map encBits) [true] = (3 : ENNReal)⁻¹ := by
-    rw [ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_comp, PMF.map_apply]
-    simp only [Function.comp_apply, encBits_apply, ind, tsum_fintype, PMF.uniformOfFintype_apply,
-      ZMod.card]
+    simp only [rhl_inline, ProbComp.eval_uniform, PMF.map_apply, encBits_apply, ind, tsum_fintype,
+      PMF.uniformOfFintype_apply, ZMod.card]
     rw [Finset.sum_eq_single (0 : ZMod 3)]
     · simp
     · intro x _ hx

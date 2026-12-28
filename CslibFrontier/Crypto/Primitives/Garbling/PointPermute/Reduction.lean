@@ -141,8 +141,7 @@ private theorem uniformList_map_keyFn_permFn (k n s : ℕ) :
     _ = ((PMF.uniformOfFintype (Wire n s → Bool)).bind fun perm =>
           (PMF.uniformOfFintype (Wire n s × Bool → BitString (k + 1))).map fun key =>
             (key, perm)) := by
-        rw [← hperms, ← hkeys, PMF.bind_map]
-        simp only [PMF.map_comp, Function.comp_def]
+        simp only [← hperms, ← hkeys, rhl_inline]
     _ = _ := by
         relabel_uniform (Equiv.prodComm _ _)
 
@@ -175,20 +174,13 @@ theorem eval_prvView (k : ℕ) (f : ValidCircuit) {x : List Bool} (hx : x.length
   have hcoins : (scheme family).coins k f = (f.val.n + (toCircuit f).size) * (2 * (k + 1) + 1) := by
     rw [size_toCircuit]
     rfl
-  simp only [Scheme.prvView, garble, bind_pure_comp, ProbComp.eval_map, ProbComp.eval_bind,
-    Scheme.eval_garble, ProbComp.eval_uniform, hcoins, PMF.map_comp]
-  have hfun : ((fun a : Scheme.Garbled => (⟨a.fn, (scheme family).encode a.encInfo x, a.decInfo⟩ :
-      PrvView)) ∘ (scheme family).gb k f) =
-      (fun p : (Wire f.val.n (toCircuit f).size × Bool → BitString (k + 1)) ×
-          (Wire f.val.n (toCircuit f).size → Bool) => viewWord k _ ((garbleWith (toCircuit f)
-        fullInterpretation (PRF.label (PRF.atLevel family (k + 1))) (slotTweak _ k) p.1
-          p.2).view (BitString.ofList f.val.n x))) ∘
-        (fun coins => ((keyFn k coins : Wire f.val.n (toCircuit f).size × Bool → _),
-          (permFn coins : Wire f.val.n (toCircuit f).size → Bool))) :=
-    funext fun coins => prvViewWord_gb family k f hx coins
-  rw [hfun, ← PMF.map_comp, uniformList_map_keyFn_permFn,
-    ← Cslib.Probability.PMF.uniformOfFintype_prod]
-  simp only [PMF.map_bind, PMF.map_comp, Function.comp_def]
+  simp only [Scheme.prvView, garble, Scheme.eval_garble, ProbComp.eval_uniform, hcoins,
+    rhl_inline, prvViewWord_gb family k f hx]
+  simpa only [← Cslib.Probability.PMF.uniformOfFintype_prod, PMF.map, rhl_inline] using
+    congrArg (PMF.map fun p => viewWord k _ ((garbleWith (toCircuit f) fullInterpretation
+      (PRF.label (PRF.atLevel family (k + 1))) (slotTweak _ k) p.1 p.2).view
+        (BitString.ofList f.val.n x)))
+      (uniformList_map_keyFn_permFn k f.val.n (toCircuit f).size)
 
 /-! ### Hybrid views on words -/
 
