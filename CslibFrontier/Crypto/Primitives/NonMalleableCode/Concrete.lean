@@ -17,6 +17,7 @@ import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.StatisticalDistance.ClosedForm
 import CslibFrontier.Probability.StatisticalDistance.Event
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete Non-Malleable Code Security Games, Composition, and Separations
@@ -180,12 +181,10 @@ private theorem closeTo_of_indistinguishableWithin_at {S C : ℕ → Type*} {Res
         else fun _ _ => PMF.pure false }
   have hreal : nmcRealGame cs adv n₀ =
       (tamperExp (cs n₀) f s).map fun y => decide (y ∈ event) := by
-    simp only [nmcRealGame, adv, dite_true, PMF.pure_bind]
-    rfl
+    simp only [nmcRealGame, adv, dite_true, PMF.map, rhl_inline]
   have hideal : nmcIdealGame sim adv n₀ =
       (evalSim (sim n₀ f) s).map fun y => decide (y ∈ event) := by
-    simp only [nmcIdealGame, adv, dite_true, PMF.pure_bind]
-    rfl
+    simp only [nmcIdealGame, adv, dite_true, PMF.map, rhl_inline]
   have hadv :=
     (Game.closeTo_iff_advantage_le.mpr (hsim n₀ r₀ adv (hf adv (by simp [adv])))) {true}
   rw [hreal, hideal, PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_map_apply] at hadv
@@ -226,7 +225,7 @@ theorem isNonMalleableCode_iff_exists_indistinguishableWithin {S C : ℕ → Typ
 @[simp] theorem tamperExp_mapCodeword {S C C' : Type*} (cs : CodingScheme S C)
     (e : C ≃ C') (f' : C' → C') (s : S) :
     tamperExp (cs.mapCodeword e) f' s = tamperExp cs (fun c => e.symm (f' (e c))) s := by
-  simp [tamperExp, CodingScheme.mapCodeword, PMF.map_comp, Function.comp_def]
+  simp only [tamperExp, CodingScheme.mapCodeword, rhl_inline]
 
 /-- Concrete codeword-transport transfer: `Game.IndistinguishableWithin` transfers from `cs` to
 `fun n => (cs n).mapCodeword (e n)` under conjugation `c ↦ (e n).symm (f' (e n c))`. -/
@@ -274,18 +273,16 @@ preserving `none` (`same*`) and mapping `some d` to `some (d.bind cs₁.decode)`
 private theorem evalSim_compSim {S M : Type*} (cs₁ : CodingScheme S M)
     (sim₂ : PMF (Option (Option M))) {s : S} {m : M} (hm : m ∈ (cs₁.encode s).support) :
     (evalSim sim₂ m).map (Option.bind · cs₁.decode) = evalSim (compSim cs₁ sim₂) s := by
-  simp only [evalSim, compSim, PMF.map_comp]
-  congr 1
-  funext o
-  cases o with
-  | none => simpa using cs₁.correct s m hm
-  | some d => rfl
+  simp only [evalSim, compSim, rhl_inline]
+  exact congrArg (PMF.map · sim₂) (funext fun
+    | none => cs₁.correct s m hm
+    | some _ => rfl)
 
 private theorem tamperExp_comp {S M C : Type*} (cs₁ : CodingScheme S M) (cs₂ : CodingScheme M C)
     (f : C → C) (s : S) :
     tamperExp (cs₁.comp cs₂) f s =
       (cs₁.encode s).bind fun m => (tamperExp cs₂ f m).map (Option.bind · cs₁.decode) := by
-  simp [tamperExp, CodingScheme.comp, PMF.map_bind, PMF.map_comp, Function.comp_def]
+  simp only [tamperExp, CodingScheme.comp, rhl_inline]
 
 /-- Concrete composition transfer: if an inner scheme family `cs₂` is concretely indistinguishable
 from `sim₂`, then `fun n => (cs₁ n).comp (cs₂ n)` is concretely indistinguishable from `compSim`
@@ -315,20 +312,19 @@ theorem indistinguishableWithin_comp {S M C : ℕ → Type*} {SourceResource Tar
         | some s => adv.distinguish k s (outM.bind (cs₁ k).decode)
         | none => PMF.pure false⟩
   have hreal : nmcRealGame (fun k => (cs₁ k).comp (cs₂ k)) adv n = nmcRealGame cs₂ adv₂ n := by
-    simp only [nmcRealGame, adv₂, PMF.bind_bind]
-    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ => ?_
-    rw [tamperExp_comp, PMF.bind_bind]
-    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun m hm => ?_
-    simp [(cs₁ n).correct s m hm, PMF.bind_map, Function.comp_def]
+    simp only [nmcRealGame, adv₂, tamperExp_comp, rhl_inline]
+    refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ =>
+      Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun m hm => ?_
+    simp only [(cs₁ n).correct s m hm]
   have hideal : nmcIdealGame (fun k f => compSim (cs₁ k) (sim₂ k f)) adv n =
       nmcIdealGame sim₂ adv₂ n := by
-    simp only [nmcIdealGame, adv₂, PMF.bind_bind]
+    simp only [nmcIdealGame, adv₂, rhl_inline]
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun s _ => ?_
     rw [← PMF.bind_const ((cs₁ n).encode s)
       ((evalSim (compSim (cs₁ n) (sim₂ n (adv.tamper n))) s).bind (adv.distinguish n s))]
     refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun m hm => ?_
-    rw [← evalSim_compSim (cs₁ n) (sim₂ n (adv.tamper n)) hm, PMF.bind_map]
-    simp [(cs₁ n).correct s m hm, Function.comp_def]
+    simp only [← evalSim_compSim (cs₁ n) (sim₂ n (adv.tamper n)) hm, (cs₁ n).correct s m hm,
+      rhl_inline]
   rw [hreal, hideal]
   exact h₂ n (mapRes n r) adv₂ (hWithin n r adv hadv)
 
@@ -380,12 +376,8 @@ theorem indistinguishableWithin_idCodingScheme {G : ℕ → Type*} {Resource : T
   classical
   refine indistinguishableWithin_of_forall_dist_le _ (fun _ => Set.univ) _ Within _
     (fun _ _ _ _ => Set.mem_univ _) fun n f _ s => ?_
-  have htamper : tamperExp (idCodingScheme (G n)) f s = PMF.pure (some (f s)) := by
-    simp [tamperExp, idCodingScheme]
-  have hsim : evalSim (idUniformSim f) s =
-      (PMF.uniformOfFintype (G n)).map fun x => some (f x) := by
-    simp [evalSim, idUniformSim, PMF.map_comp, Function.comp_def]
-  rw [htamper, hsim, Cslib.Probability.PMF.dist_pure_left]
+  simp only [tamperExp, idCodingScheme, evalSim, idUniformSim, rhl_inline,
+    Cslib.Probability.PMF.dist_pure_left]
   have hle : ((Fintype.card (G n) : ℝ)⁻¹) ≤
       (((PMF.uniformOfFintype (G n)).map fun x => some (f x)) (some (f s))).toReal := by
     have h1 : (Fintype.card (G n) : ℝ≥0∞)⁻¹ ≤
