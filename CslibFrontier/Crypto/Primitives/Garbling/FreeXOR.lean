@@ -13,7 +13,6 @@ public import CslibFrontier.Crypto.Primitives.Garbling.CircularCorrelationRobust
 public import CslibFrontier.Languages.Probabilistic.Oracle.Tabulate
 import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Foundations.Data.BitString.Binary
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.PRHL
@@ -791,8 +790,9 @@ theorem eval_run_reduction (f : CCR.Query K T → K × Bool) :
         ProbComp.eval (D (reductionView C.topology H tw (C.eval I x)
           (propagate C.topology free base)
           fun p => f (reductionQuery C I tw x (propagate C.topology free base) p))) := by
-  simp only [ProbOracleComp.run, reduction, interp_norm, ProbOracleComp.interpret_tabulate,
-    pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform, mem_garbledSlotEnum, ite_true]
+  simp only [reduction, rhl_inline, ProbComp.eval_uniform]
+  simp only [ProbOracleComp.run, ProbOracleComp.interpret_tabulate, rhl_inline,
+    mem_garbledSlotEnum, ite_true]
 
 /-- Library infrastructure (no cited result): with the circular oracle, the reduction plays the
 real experiment. -/
@@ -801,12 +801,12 @@ theorem realGame_reduction
     (hK : ∀ k : K, k + k = 0) :
     ProbComp.eval (PRF.realExperiment (CCR.keyed H id (·, true)) (reduction C I H tw x D)) =
       realGame C I H tw x D := by
-  simp only [PRF.realExperiment, realGame, garble, ProbComp.eval_bind, ProbComp.eval_uniform,
-    eval_run_reduction, bind_assoc, pure_bind, CCR.keyed, id_eq]
-  congr 1 with δ : 1
+  simp only [PRF.realExperiment, realGame, garble, ProbComp.eval_uniform, eval_run_reduction,
+    CCR.keyed, id_eq, rhl_inline]
+  refine congrArg (PMF.bind _) (funext fun δ => ?_)
   conv_rhs => rw [← Cslib.Probability.PMF.uniformOfFintype_map_equiv
     (shiftEquiv hK δ (C.program.trace I x))]
-  simp only [PMF.bind_map, Function.comp_def, view_shift C I H tw x hfree hK δ]
+  simp only [rhl_inline, view_shift C I H tw x hfree hK δ]
 
 /-- Library infrastructure (no cited result): with a uniform random function, the reduction plays
 the simulated experiment, when distinct slots have distinct tweaks. -/
@@ -818,15 +818,13 @@ theorem idealGame_reduction [DecidableEq K] [Fintype T] [DecidableEq T]
   rhl_swap left base to_front
   refine congrArg (PMF.bind _) (funext fun base => ?_)
   let A := propagate C.topology free base
-  let Ω := (CCR.Query K T → K × Bool) × (GarbledRow C.topology free → K × Bool)
-  have hU : (PMF.uniformOfFintype Ω).map (mixTable C I H tw x A) = PMF.uniformOfFintype _ :=
-    Cslib.Probability.PMF.uniformOfFintype_map_of_shift fun c =>
+  have hU := Probability.PMF.uniformOfFintype_map_of_shift (f := mixTable C I H tw x A) fun c =>
       ⟨Equiv.addRight (shiftOracle C I tw x A c, c), fun ω => funext fun r => by
         by_cases h : r.2 = fun k => (A (C.topology.wires r.gate k)).2
         · simp only [mixTable, Equiv.coe_addRight, Pi.add_apply, Prod.snd_add, ite_eq_left h]
         · simp only [mixTable, Equiv.coe_addRight, Pi.add_apply, Prod.fst_add, ite_eq_right h]
           exact reductionTable_shift C I H tw x htw A ω.1 c r (exists_flipped_of_ne h)⟩
-  rw [← hU, PMF.bind_map, ← Cslib.Probability.PMF.uniformOfFintype_prod]
+  rw [← hU, ← Cslib.Probability.PMF.uniformOfFintype_prod]
   simp only [rhl_inline, A, simulateWith_mixTable, PMF.bind_const]
 
 /-- **Per-instance concrete reduction identity for Free-XOR garbling**: a step, not an asymptotic

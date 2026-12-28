@@ -1337,13 +1337,10 @@ private theorem eval_explainRerandWordExperiment_false_eq_right
   simp only [explainRerandWordExperiment, ProbComp.eval_bind, ↓reduceIte]
   refine congrArg _ (funext fun p => ?_)
   split_ifs with hv
-  · rw [ProbComp.eval_bind, W.explainRerandWordView_eq_map rc k p.1 hv false]
-    simp only [Bool.false_eq_true, ↓reduceIte, PMF.bind_map]
-    exact (congrArg ProbComp.eval
-      (RerandomizableGarbling.rerandRealExperiment_explainRerandReductionRight ()
-        (BitString.ofList (W.inLen p.1.fn) p.1.input)
-        (fun view => (D k).guess p.2 (some (W.toWordExplainRerandView view))))).trans
-      (ProbComp.eval_bind _ _)
+  · simp only [RerandomizableGarbling.rerandRealExperiment_explainRerandReductionRight,
+      RerandomizableGarbling.explainRerandIdealExperiment,
+      W.explainRerandWordView_eq_map rc k p.1 hv false, Bool.false_eq_true, ↓reduceIte,
+      rhl_inline]
   · rfl
 
 private theorem eval_rerandWordExperiment_right_false_eq_left_false

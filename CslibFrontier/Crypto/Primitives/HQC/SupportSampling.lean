@@ -223,11 +223,11 @@ theorem eval_idealCandidate {n offset : ℕ} (h : offset < n) :
       PMF.uniformOfFinset (Ico offset n) (by exact ⟨offset, mem_Ico.mpr ⟨le_rfl, h⟩⟩) := by
   let : NeZero (n - offset) := ⟨by omega⟩
   let : Nonempty ↥(Ico offset n) := ⟨⟨offset, mem_Ico.mpr ⟨le_rfl, h⟩⟩⟩
-  simp only [idealCandidate, dite_eq_left h, ProbComp.eval_map, ProbComp.eval_uniform]
-  rw [← PMF.uniformOfFintype_finset_map_val]
+  simp only [idealCandidate, dite_eq_left h, rhl_inline, ProbComp.eval_uniform,
+    ← PMF.uniformOfFintype_finset_map_val]
   relabel_uniform (fun j : Fin (n - offset) =>
     (⟨offset + j.val, mem_Ico.mpr ⟨by omega, by omega⟩⟩ : ↥(Ico offset n)))
-  simp
+  simp only [Fintype.card_fin, Fintype.card_coe, Nat.card_Ico]
 
 /-- Independent exact uniform candidates give an exact uniform fixed-cardinality support. -/
 theorem eval_idealSupport {n offset count : ℕ} (h : offset + count ≤ n) :
@@ -244,7 +244,7 @@ theorem eval_idealSupport {n offset count : ℕ} (h : offset + count ≤ n) :
       simp only [mem_insert, mem_Ico]; omega
     rw [eval_sampleSupportFrom_succ, ih (by omega), eval_idealCandidate (by omega)]
     rhl_swap left tail to_front
-    simpa only [hrange, PMF.map, Function.comp_def] using
+    simpa only [hrange, PMF.map, rhl_inline] using
       PMF.uniformOfFinset_collisionInsert (S := Ico (offset + 1) n) (p := offset) (k := count)
         (by simp) (by rw [Nat.card_Ico]; omega)
 
@@ -269,7 +269,7 @@ theorem sampleCandidate_mem_Ico {width n offset r : ℕ} (h : offset < n)
 theorem sampleSupport2_mem_powersetCard {width n count : ℕ} (h : count ≤ n)
     {S : Finset ℕ} (hS : S ∈ (ProbComp.eval (sampleSupport2 width n count)).support) :
     S ∈ (range n).powersetCard count := by
-  rw [sampleSupport2, sampleSupportFrom, ProbComp.eval_map, PMF.mem_support_map_iff] at hS
+  simp only [sampleSupport2, sampleSupportFrom, rhl_inline, PMF.mem_support_map_iff] at hS
   obtain ⟨candidates, hc, rfl⟩ := hS
   rw [ProbComp.mem_support_pi_iff] at hc
   simpa only [Nat.Ico_zero_eq_range] using
@@ -314,9 +314,8 @@ theorem eval_sampleSupport2 (width n count : ℕ) :
     show ProbComp.eval (sampleCandidate width n (0 + j.val)) =
       ProbComp.eval ((fun u : Fin (2 ^ width) => j.val + u.val * (n - j.val) / 2 ^ width) <$>
         ProbComp.uniform (Fin (2 ^ width))) by
-      simp only [eval_sampleCandidate, ProbComp.eval_map, ProbComp.eval_uniform, Nat.zero_add]
-  rw [sampleSupport2, sampleSupportFrom, ProbComp.eval_map, hc,
-    ProbComp.eval_pi_map, ProbComp.eval_pi_uniform, PMF.map_comp]
-  rfl
+      simp only [eval_sampleCandidate, rhl_inline, ProbComp.eval_uniform, Nat.zero_add]
+  simp only [sampleSupport2, sampleSupportFrom, rhl_inline, hc, ProbComp.eval_pi_map,
+    ProbComp.eval_pi_uniform, ← supportFromWords.eq_def]
 
 end Cslib.Crypto.HQC

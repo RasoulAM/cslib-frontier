@@ -455,17 +455,14 @@ theorem runState_pmac0DigestReductionAt {σ : Type}
           (fun digest => (prfOracle outer digestWidth key digest).take outWidth) <$>
             (pmac0DigestQueries ℓ width digestWidth request.2).runState oracle
         else pure []) := by
-  simp only [pmac0DigestReductionAt, ProbOracleComp.runState_bind, ProbOracleComp.runState_sample]
+  simp only [pmac0DigestReductionAt, rhl_inline]
   congr 1 with key
   rw [show (ProbOracleComp.simulate
       (pmac0DigestHandler p ℓ width digestWidth outWidth outer key) A).runState oracle =
       A.runState (fun q => (pmac0DigestHandler p ℓ width digestWidth outWidth
         outer key q).runState oracle) from ProbOracleComp.interpret_simulate ..]
   refine congrFun (congrArg A.runState (funext fun request => ?_)) _
-  unfold pmac0DigestHandler
-  split_ifs
-  · exact ProbOracleComp.runState_map _ _ _
-  · rfl
+  simp only [pmac0DigestHandler, apply_ite (ProbOracleComp.runState · oracle), rhl_inline]
 
 /-- The stateful simulation law for parameters scheduled by security level. -/
 theorem runState_pmac0DigestReduction {σ : Type} (p ℓ width digestWidth outWidth : ℕ → ℕ)
@@ -541,11 +538,11 @@ theorem run_pmac0OuterReduction (p ℓ width digestWidth outWidth : ℕ → ℕ)
   have hrun : IsMonadHom (FunctionOracleComp Unit) ProbComp
       (fun {_} program => program.run oracle) :=
     .mk' (fun a => ProbOracleComp.run_pure a oracle) (fun p k => ProbOracleComp.run_bind p k oracle)
-  simp only [pmac0OuterReduction, pmac0OuterReductionAt, ProbOracleComp.run_map]
+  simp only [pmac0OuterReduction, pmac0OuterReductionAt, rhl_inline]
   refine congrArg (Functor.map Prod.fst) ?_
   rw [OracleComp.map_run_interpret hrun, ProbOracleComp.runState]
   congr 2 with (k | request) cache
-  · simp [OracleComp.sumHandler, StateT.lift]
+  · simp only [OracleComp.sumHandler, StateT.lift, rhl_inline]
   · simp only [OracleComp.sumHandler, pmac0OuterHandler]
     split_ifs
     · change _ = (do
@@ -1074,8 +1071,7 @@ theorem pmac0Mask_multiQueryGame_le (p ℓ width : ℕ → ℕ) (n Q : ℕ) [Fac
   let hash (mask : ZMod (p n)) (word : List Bool) :=
     BitString.ofList (width n) (pmac0MaskedWord ⟨p n, ℓ n, width n, mask.val, word⟩)
   have hmask := (closeTo_uniform_pmac0MaskKey (p n) n).symm
-  simp only [BitString.eval_sampleList, BitString.uniformList, PMF.map_comp,
-    Function.comp_def] at hmask
+  simp only [BitString.eval_sampleList, BitString.uniformList, rhl_inline] at hmask
   have hclose : CloseTo
       (UHF.multiQueryGame pure (fun k _ => pmac0TaggedWordValid (p k) (ℓ k) (width k))
         (hashThenPRFWordHash (fun k => pmac0MaskKeyWidth (p k) k) width
@@ -1088,7 +1084,7 @@ theorem pmac0Mask_multiQueryGame_le (p ℓ width : ℕ → ℕ) (n Q : ℕ) [Fac
     have hwin := hmask.bind_left fun mask => PMF.pure (decide (∃ m ∈ ms, ∃ m' ∈ ms,
       m ≠ m' ∧ pmac0TaggedWordValid (p n) (ℓ n) (width n) m = true ∧
       pmac0TaggedWordValid (p n) (ℓ n) (width n) m' = true ∧ hash mask m = hash mask m'))
-    simp only [PMF.bind_map, Function.comp_def, ZMod.val_natCast, hash] at hwin
+    simp only [rhl_inline, ZMod.val_natCast, hash] at hwin
     simp only [hashThenPRFWordHash, pmac0MaskWordHash, pmac0MaskWordHashOn]
     convert hwin using 1
     congr 1

@@ -455,13 +455,10 @@ private theorem pprfHybridWith_self {κ n : ℕ}
     pprfHybridWith G xStar idealLeaf n = pprfSimDist xStar := by
   induction n with
   | zero =>
-    cases idealLeaf <;>
-    · simp only [pprfHybridWith, pprfSimDist]
-      have huniq : uniformOfFintype (Fin 0 → BitString κ) = PMF.pure Fin.elim0 := by
-        ext cp
-        rw [Subsingleton.elim cp Fin.elim0]
-        simp [uniformOfFintype_apply, PMF.pure_apply]
-      rw [huniq, PMF.pure_bind]
+    have huniq : uniformOfFintype (Fin 0 → BitString κ) = PMF.pure Fin.elim0 :=
+      PMF.ext fun cp => by simp only [Subsingleton.elim cp Fin.elim0, uniformOfFintype_apply,
+        Fintype.card_unique, Nat.cast_one, inv_one, PMF.pure_apply_self]
+    cases idealLeaf <;> simp only [pprfHybridWith, pprfSimDist, huniq, rhl_inline]
   | succ n ih =>
     simp only [pprfHybridWith, ih (Fin.tail xStar), pprfSimDist, rhl_inline]
     relabel_uniform (Fin.consEquiv _)
@@ -670,11 +667,11 @@ private theorem advantage_bind_uniform_le {α β γ : Type*} [Fintype α] [Nonem
     (G : PRG.Generator β γ) (A : α → PRG.Adversary γ) {ε : ℝ≥0}
     (hA : ∀ a, G.advantage (A a) ≤ ε) :
     G.advantage (fun y => (uniformOfFintype α).bind fun a => A a y) ≤ ε := by
-  rw [PRG.Generator.advantage_eq_game]
+  rw [PRG.Generator.advantage_eq_game, NNReal.coe_le_coe]
   dsimp only [PRG.Generator.realExperiment, Generator.idealExperiment]
-  rw [PMF.bind_comm]
+  rhl_swap left a to_front
   peel_binds a
-  exact (PRG.Generator.advantage_eq_game G (A a)) ▸ hA a
+  exact NNReal.coe_le_coe.mp (PRG.Generator.advantage_eq_game G (A a) ▸ hA a)
 
 private theorem advantage_pprfHopAdversaryWith_le_of_circuit {κ m n₀ t : ℕ}
     (G : PRG.Generator (BitString κ) (BitString (2 * κ))) {ε : ℝ≥0}

@@ -279,9 +279,10 @@ theorem succProbability_vqForgeExperimentWithFreshness_mono
             Bool.and_true, Bool.or_left_comm, Bool.or_comm, Bool.or_self]) (A pk) initial
   change ((ProbOracleComp.runWith _ (A pk) initial.1).bind fun x => PMF.pure x.2.won) true ≤
     ((ProbOracleComp.runWith _ (A pk) (broader initial)).bind fun x => PMF.pure x.2.won) true
-  rw [← narrow, ← broad, PMF.bind_map, PMF.bind_map]
+  simp only [← narrow, ← broad, rhl_inline]
   refine PMF.bind_apply_mono_on_support _ true fun x _ => ?_
-  cases hx : x.2.1.won <;> simp [broader, hx]
+  cases hx : x.2.1.won <;> simp only [broader, hx, Bool.true_or, Bool.false_or, PMF.pure_apply,
+    reduceCtorEq, ↓reduceIte, zero_le, le_refl]
 
 /-! ### Embedding Attack Game 6.1 into Attack Game 6.2 -/
 
@@ -514,8 +515,7 @@ theorem eval_vqForgeExperiment_eq_freshMessage_of_unique
     (oracle freshMessage) id agrees
     (fun q st hs a next hnext => by
       rcases q with m | ⟨m, σ⟩
-      · simp only [oracle, vqOracleWithFreshness, ProbComp.eval_map,
-          PMF.mem_support_map_iff] at hnext
+      · simp only [oracle, vqOracleWithFreshness, rhl_inline, PMF.mem_support_map_iff] at hnext
         obtain ⟨⟨r, log⟩, hlog, heq⟩ := hnext
         rw [← (Prod.mk.inj heq).2]
         exact ProbOracleComp.forall_mem_logOracle hs
@@ -1077,9 +1077,8 @@ private theorem succProbability_forgeExperiment_uniformFunction_le {D R : Type} 
     dsimp only [Function.comp_def]
     by_cases hmem : ∀ x, (m, x) ∉ log <;> simp [hmem, freshMessage]
   have hbound : ProbComp.eval (PRF.idealExperiment test) true ≤ (Fintype.card R : ℝ≥0∞)⁻¹ := by
-    rw [PRF.eval_idealExperiment_eq_runWith_memoize]
-    dsimp only [test]
-    rw [ProbOracleComp.runWith_bind, PMF.map_bind]
+    simp only [PRF.eval_idealExperiment_eq_runWith_memoize, test, ProbOracleComp.runWith_bind,
+      rhl_inline]
     refine PMF.bind_apply_le_on_support _ fun ⟨⟨⟨m, σ⟩, queried⟩, cache⟩ hsupp => ?_
     have hinv : ∀ e ∈ cache, e.1 ∈ queried :=
       ProbOracleComp.runWith_simulateState_traceHandler_invariant _ _ _

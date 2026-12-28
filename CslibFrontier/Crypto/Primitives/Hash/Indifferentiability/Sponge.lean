@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Primitives.Hash.Indifferentiability.SpongeInv
 import CslibFrontier.Foundations.Data.List.SortedAssoc
 import CslibFrontier.Probability.PMF.UniformExtend
 import CslibFrontier.Probability.PMF.WeightedCoupling
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -355,11 +356,11 @@ private theorem spongePhase2Blocks_weighted {M R C : Type} [DecidableEq M]
       spongeWeight pad st := by
   induction suf generalizing cur st with
   | nil =>
-    simp only [spongePhase2Blocks, StateT.run_pure, PMF.monad_pure_eq_pure,
-      Probability.PMF.weightedSupportSum_pure, ite_eq_left_iff.mpr fun h => absurd hc h]
-    exact hg (cur, st) (by simp [spongePhase2Blocks, StateT.run_pure]) hc
+    simp only [spongePhase2Blocks, rhl_inline, Probability.PMF.weightedSupportSum_pure,
+      ite_eq_left hc]
+    exact hg (cur, st) (by simp only [spongePhase2Blocks, rhl_inline, PMF.mem_support_pure_iff]) hc
   | cons b bs ih =>
-    simp only [spongePhase2Blocks, StateT.run_bind, PMF.monad_bind_eq_bind]
+    simp only [spongePhase2Blocks, rhl_inline]
     refine (Probability.PMF.weightedSupportSum_bind_le _ _
       (fun y : (R × C) × SpongeCoupledState M R C k =>
         spongeConsistent pad eval y.2 ∧ y.1 = eval (.forward (cur.1 + b, cur.2)))
@@ -395,16 +396,15 @@ private theorem spongePhase2All_weighted {M R C : Type} [DecidableEq M]
       spongeWeight pad st := by
   induction ms generalizing st with
   | nil =>
-    have hp0 : spongePending pad st = 0 := by
-      unfold spongePending
-      rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
-      intro ⟨⟨m', j'⟩, _⟩ hp hnone
-      exact List.not_mem_nil (hpend m' j'
-        (by simp [(List.lookup_eq_some_iff_mem (List.nodup_iff_pairwise_ne.mpr
-          (List.pairwise_map.mpr hc.2.1.cacheF_nodup))).mpr hp]) hnone)
-    simp [spongePhase2All, StateT.run_pure, hc, spongeWeight, hp0]
+    have hp0 : spongePending pad st = 0 :=
+      List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun ⟨⟨m', j'⟩, v⟩ hp hnone =>
+        List.not_mem_nil (hpend m' j' (Option.isSome_iff_exists.mpr ⟨v,
+          (List.lookup_eq_some_iff_mem (List.nodup_iff_pairwise_ne.mpr
+            (List.pairwise_map.mpr hc.2.1.cacheF_nodup))).mpr hp⟩) hnone))
+    simp only [spongePhase2All, rhl_inline, Probability.PMF.weightedSupportSum_pure, hc,
+      ↓reduceIte, spongeWeight, hp0, pow_zero, mul_one, le_refl]
   | cons m ms ih =>
-    simp only [spongePhase2All, StateT.run_bind, PMF.monad_bind_eq_bind]
+    simp only [spongePhase2All, rhl_inline]
     refine (Probability.PMF.weightedSupportSum_bind_le _ _
       (fun y : (R × C) × SpongeCoupledState M R C k => spongeConsistent pad eval y.2)
       (fun x : Unit × SpongeCoupledState M R C k => spongeConsistent pad eval x.2)
@@ -429,9 +429,8 @@ private theorem spongePhase2All_weighted {M R C : Type} [DecidableEq M]
             ⟨List.replicate (k - j.val) 0, by
               rw [List.nil_append, List.append_assoc, ← List.replicate_add,
                 Nat.add_sub_of_le (Nat.le_of_lt_succ j.isLt)]⟩
-          have := hypre _ hpre
-          simp only [Option.isNone_iff_eq_none] at hnone
-          simp [hnone] at this
+          exact Option.not_isSome_iff_eq_none.mpr (Option.isNone_iff_eq_none.mp hnone)
+            (hypre _ hpre)
         have hcf0 := hc.2.1.hQueries_in_cache m' (hgrow.2.2.2.2 ▸ hyinv.pending_in_hQueries m' j
           hcf hnone) j
         have hn0 : (spongeWalk st.table (0, 0) (pad m' ++ List.replicate j.val 0)).isNone := by

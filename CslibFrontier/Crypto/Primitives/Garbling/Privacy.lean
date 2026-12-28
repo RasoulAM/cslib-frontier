@@ -14,7 +14,6 @@ public import CslibFrontier.Languages.Probabilistic.Oracle.Tabulate
 import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Crypto.Game.Hybrid
 import CslibFrontier.Foundations.Data.BitString.Binary
-import CslibFrontier.Languages.Probabilistic.Oracle.InterpNorm
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Probability.Product
 import CslibFrontier.Probability.Uniform
@@ -446,8 +445,9 @@ theorem eval_run_reduction (C : Circuit σ n m) (I : Interpretation σ Bool)
         (PMF.uniformOfFintype (Wire n C.size → Bool)).bind fun perm =>
           (PMF.uniformOfFintype (Row C.topology → K × Bool)).bind fun R =>
             ProbComp.eval (D (hybridView C I F tw x j key perm R fun p => f (tw p))) := by
-  simp only [ProbOracleComp.run, reduction, interp_norm, ProbOracleComp.interpret_tabulate,
-    pure_bind, ProbComp.eval_bind, ProbComp.eval_uniform, mem_slotEnum, ite_true]
+  simp only [reduction, rhl_inline, ProbComp.eval_uniform]
+  simp only [ProbOracleComp.run, ProbOracleComp.interpret_tabulate, rhl_inline, mem_slotEnum,
+    ite_true]
 
 /-- Hybrid `0` is the real experiment. -/
 theorem hybridGame_zero (C : Circuit σ n m) (I : Interpretation σ Bool)
@@ -464,8 +464,7 @@ theorem hybridGame_zero (C : Circuit σ n m) (I : Interpretation σ Bool)
       · exact fun ⟨_, _, hk⟩ => Nat.not_lt_zero _ hk
     · rfl
     · rfl
-  simp only [hybridGame, realGame, garble, hv, bind_assoc, pure_bind, ProbComp.eval_bind,
-    ProbComp.eval_uniform, PMF.bind_const]
+  simp only [hybridGame, realGame, garble, hv, rhl_inline, ProbComp.eval_uniform, PMF.bind_const]
 
 /-- Every hybrid from `n + C.size` on is the simulated experiment. -/
 theorem hybridGame_of_le (C : Circuit σ n m) (I : Interpretation σ Bool)
@@ -496,8 +495,7 @@ theorem hybridGame_of_le (C : Circuit σ n m) (I : Interpretation σ Bool)
       change perm (C.outputs o) = C.program.trace I x (C.outputs o) + perm (C.outputs o) +
         C.program.trace I x (C.outputs o)
       rw [add_comm, ← add_assoc, BooleanRing.add_self, zero_add]
-  simp only [hybridGame, simGame, simulate, hv, bind_assoc, pure_bind, ProbComp.eval_bind,
-    ProbComp.eval_uniform]
+  simp only [hybridGame, simGame, simulate, hv, rhl_inline, ProbComp.eval_uniform]
   conv_rhs =>
     enter [2, A]
     rw [← PMF.bind_const (PMF.uniformOfFintype (Wire n C.size → K))
@@ -510,7 +508,8 @@ theorem hybridGame_of_le (C : Circuit σ n m) (I : Interpretation σ Bool)
     obtain ⟨hA, hB⟩ := Prod.mk.inj h
     have hperm : perm₁ = perm₂ := funext fun w => by
       have hc := congrArg Prod.snd (congr_fun hA w)
-      simpa [add_assoc, BooleanRing.add_self] using congrArg (C.program.trace I x w + ·) hc
+      simpa only [← add_assoc, BooleanRing.add_self, zero_add] using
+        congrArg (C.program.trace I x w + ·) hc
     refine Prod.ext (funext fun ⟨w, c⟩ => ?_) hperm
     subst hperm
     by_cases hc : c = C.program.trace I x w + perm₁ w
@@ -520,9 +519,7 @@ theorem hybridGame_of_le (C : Circuit σ n m) (I : Interpretation σ Bool)
       exact congr_fun hB w
   · simp only [Fintype.card_prod, Fintype.card_pi, Fintype.card_bool, Finset.prod_const,
       Finset.card_univ, mul_pow]
-    rw [show Fintype.card (Wire n C.size) * 2 =
-      Fintype.card (Wire n C.size) + Fintype.card (Wire n C.size) by omega, pow_add]
-    ring
+    rw [mul_two, pow_add, mul_right_comm]
 
 /-- Against the keyed oracle, reduction `j` plays hybrid `j`. -/
 theorem eval_realExperiment_reduction (C : Circuit σ n m) (I : Interpretation σ Bool)
@@ -532,7 +529,7 @@ theorem eval_realExperiment_reduction (C : Circuit σ n m) (I : Interpretation �
       hybridGame C I F tw x D j := by
   by_cases hj : j < n + C.size
   swap
-  · simp only [PRF.realExperiment, hybridGame, ProbComp.eval_bind, ProbComp.eval_uniform,
+  · simp only [PRF.realExperiment, hybridGame, rhl_inline, ProbComp.eval_uniform,
       eval_run_reduction,
       fun a key perm R => hybridView_eq_of_le C I F tw x (Nat.le_of_not_lt hj) key perm R
         (fun p => F a (tw p)) (realOracle C F tw key),

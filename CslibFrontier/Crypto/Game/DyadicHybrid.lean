@@ -11,6 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Languages.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Game.Hybrid
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Dyadic-index padded hybrid games
@@ -43,16 +44,13 @@ theorem succProbability_bind_sampleDyadicIndex_ite_lt (R : ℕ) (g : ℕ → Gam
           if j < R then g j else PMF.pure false) : ℝ) =
       ∑ j ∈ Finset.range R, (succProbability (g j) : ℝ) := by
   have hDpos : (dyadicSize R : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (dyadicSize_pos R).ne'
-  rw [ProbComp.eval_sampleDyadicIndex, PMF.bind_map, succProbability_uniform]
-  simp only [NNReal.coe_div, NNReal.coe_sum, NNReal.coe_natCast, Fintype.card_fin,
-    Function.comp_def, mul_div_cancel₀ _ hDpos,
-    Fin.sum_univ_eq_sum_range
-      (fun j => (succProbability (if j < R then g j else PMF.pure false) : ℝ)),
+  simp only [ProbComp.eval_sampleDyadicIndex, rhl_inline, succProbability_uniform, NNReal.coe_div,
+    NNReal.coe_sum, NNReal.coe_natCast, Fintype.card_fin, mul_div_cancel₀ _ hDpos,
+    Fin.sum_univ_eq_sum_range (fun j => (succProbability (if j < R then g j else .pure false) : ℝ)),
     ← Finset.sum_range_add_sum_Ico _ (lt_dyadicSize R).le]
-  rw [← add_zero (∑ j ∈ Finset.range R, (succProbability (g j) : ℝ))]
-  congr 1
-  · exact Finset.sum_congr rfl fun i hi => by rw [ite_eq_left (Finset.mem_range.mp hi)]
-  · exact Finset.sum_eq_zero fun i hi => by
-      simp [ite_eq_right (not_lt.mpr (Finset.mem_Ico.mp hi).1), succProbability]
+  rw [Finset.sum_eq_zero (s := Finset.Ico R _) (fun i hi => by
+    simp only [ite_eq_right (not_lt.mpr (Finset.mem_Ico.mp hi).1), succProbability,
+      PMF.pure_apply, reduceCtorEq, ↓reduceIte, ENNReal.toNNReal_zero, NNReal.coe_zero]), add_zero]
+  exact Finset.sum_congr rfl fun i hi => by rw [ite_eq_left (Finset.mem_range.mp hi)]
 
 end Cslib.Crypto.Game
