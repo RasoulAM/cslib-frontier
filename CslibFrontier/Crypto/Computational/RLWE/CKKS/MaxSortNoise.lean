@@ -139,12 +139,14 @@ private theorem toOuterMeasure_ckksWindow_or_zero_bind_le {m : ℕ} (P : Leveled
       secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
     (hrlk : ∀ j, (rlkErrLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
       δ_rlk j)
+    (hcong : ∀ s_key rlk₁ rlk₂,
+      (∀ j, ℓ + 1 ≤ j → j ≤ ℓ + numRlk → rlk₁ j = rlk₂ j) →
+      cont s_key rlk₁ = cont s_key rlk₂)
     (hgood : ∀ s_key rlk, (numRlk ≠ 0 → P.ValidRelinKeys s_key rlk) →
       (cont s_key rlk).toOuterMeasure ev ≤ err) :
     (secretLaw.bind fun s_key =>
       (if h0 : numRlk = 0 then
-          PMF.pure fun n =>
-            kskEncrypt P.b (castPoly (q := P.q n) s_key) ((castPoly (q := P.q n) s_key) ^ 2) 0 0
+          PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
         else
           ckksWindowRelinKeyLaw P ℓ (numRlk - 1) s_key
             fun j => rlkErrLaw (j.cast (by omega))).bind fun rlk =>
@@ -165,6 +167,7 @@ private theorem toOuterMeasure_ckksWindow_or_zero_bind_le {m : ℕ} (P : Leveled
       Finset.sum_equiv (finCongr hidx) (by simp) (by simp)
     exact (toOuterMeasure_relinWindow_bind_le P secretLaw (fun j => rlkErrLaw (j.cast hidx)) ev
       cont δ_s err (fun j => δ_rlk (j.cast hidx)) (hs h0) (fun j => hrlk (j.cast hidx))
+      (fun s_key rlk₁ rlk₂ h => hcong s_key rlk₁ rlk₂ fun j hlo hhi => h j hlo (by omega))
       fun s_key rlk hkeys => hgood s_key rlk (fun _ => hkeys)).trans_eq (by rw [hsum])
 
 private theorem toOuterMeasure_piFin_bad_bind_le {α : Type*} {k : ℕ}
@@ -247,6 +250,9 @@ private theorem toOuterMeasure_multiIn_window_le {m ℓ r numRlk : ℕ} (P : Lev
       {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in} ≤ δ_in p)
     (hrlk : ∀ j, (rlkErrLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
       δ_rlk j)
+    (hcong : ∀ s_key rlk₁ rlk₂ masks es,
+      (∀ j, ℓ + 1 ≤ j → j ≤ ℓ + numRlk → rlk₁ j = rlk₂ j) →
+      body s_key rlk₁ masks es = body s_key rlk₂ masks es)
     (hgood : ∀ s_key rlk, (numRlk ≠ 0 → P.ValidRelinKeys s_key rlk) →
       ∀ masks (es : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m)),
         (∀ p, es p ∉ {e | ¬ ∀ j : Fin (2 ^ m / 2),
@@ -254,8 +260,7 @@ private theorem toOuterMeasure_multiIn_window_le {m ℓ r numRlk : ℕ} (P : Lev
         (body s_key rlk masks es).toOuterMeasure ev ≤ 0) :
     (secretLaw.bind fun s_key =>
       (if h0 : numRlk = 0 then
-          PMF.pure fun n =>
-            kskEncrypt P.b (castPoly (q := P.q n) s_key) ((castPoly (q := P.q n) s_key) ^ 2) 0 0
+          PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
         else
           ckksWindowRelinKeyLaw P ℓ (numRlk - 1) s_key
             fun j => rlkErrLaw (j.cast (by omega))).bind fun rlk =>
@@ -269,7 +274,10 @@ private theorem toOuterMeasure_multiIn_window_le {m ℓ r numRlk : ℕ} (P : Lev
       (Probability.PMF.piFin fun _ : Fin (BitonicSort.arity r) =>
         PMF.uniformOfFintype (Negacyclic (ZMod (P.q (ℓ + numRlk))) (2 ^ m))).bind fun masks =>
       (Probability.PMF.piFin inErrLaws).bind fun es => body s_key rlk masks es)
-    δ_s (∑ p, δ_in p) δ_rlk hs hrlk fun s_key rlk hkeys => ?_
+    δ_s (∑ p, δ_in p) δ_rlk hs hrlk
+    (fun s_key rlk₁ rlk₂ h => by
+      simp only [fun masks es => hcong s_key rlk₁ rlk₂ masks es h])
+    fun s_key rlk hkeys => ?_
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun masks => ?_
   exact (toOuterMeasure_piFin_bad_bind_le inErrLaws
     (fun _ => {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in})
@@ -289,6 +297,9 @@ private theorem toOuterMeasure_multiIn_window_shift_le {m ℓ r numRlk : ℕ} (P
     (hin : ∀ p, (inErrLaws p).toOuterMeasure
       {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in} ≤ 0)
     (hrlk : ∀ j, (rlkErrLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤ 0)
+    (hcong : ∀ s_key rlk₁ rlk₂ masks es,
+      (∀ j, ℓ + 1 ≤ j → j ≤ ℓ + numRlk → rlk₁ j = rlk₂ j) →
+      body s_key rlk₁ masks es = body s_key rlk₂ masks es)
     (hgood : ∀ s_key rlk, (numRlk ≠ 0 → P.ValidRelinKeys s_key rlk) →
       ∀ masks (es : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m)),
         (∀ p, es p ∉ {e | ¬ ∀ j : Fin (2 ^ m / 2),
@@ -297,8 +308,7 @@ private theorem toOuterMeasure_multiIn_window_shift_le {m ℓ r numRlk : ℕ} (P
           {false} ≤ 0) :
     (secretLaw.bind fun s_key =>
       (if h0 : numRlk = 0 then
-          PMF.pure fun n =>
-            kskEncrypt P.b (castPoly (q := P.q n) s_key) ((castPoly (q := P.q n) s_key) ^ 2) 0 0
+          PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
         else
           ckksWindowRelinKeyLaw P ℓ (numRlk - 1) s_key
             fun j => rlkErrLaw (j.cast (by omega))).bind fun rlk =>
@@ -314,7 +324,10 @@ private theorem toOuterMeasure_multiIn_window_shift_le {m ℓ r numRlk : ℕ} (P
       (Probability.PMF.piFin
         (Function.update inErrLaws p₀ ((inErrLaws p₀).map (· + shift • 1)))).bind fun es =>
         body s_key rlk masks es)
-    0 0 (fun _ => 0) hs hrlk fun s_key rlk hkeys => ?_).trans_eq (by simp)
+    0 0 (fun _ => 0) hs hrlk
+    (fun s_key rlk₁ rlk₂ h => by
+      simp only [fun masks es => hcong s_key rlk₁ rlk₂ masks es h])
+    fun s_key rlk hkeys => ?_).trans_eq (by simp)
   simp only [piFin_update_shift_eq, PMF.bind_map, Function.comp_def]
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun masks => ?_
   exact (toOuterMeasure_piFin_bad_bind_le inErrLaws
@@ -338,6 +351,9 @@ private theorem multiIn_le {m ℓ r numRlk : ℕ} (hm : 1 ≤ m) (P : LeveledPar
       {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in} ≤ δ_in p)
     (hrlk : numRlk ≠ 0 → ∀ j,
       (rlkErrLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤ δ_rlk j)
+    (hcong : ∀ s_key rlk₁ rlk₂ cts,
+      (∀ j, ℓ + 1 ≤ j → j ≤ ℓ + numRlk → rlk₁ j = rlk₂ j) →
+      (bad s_key rlk₁ cts ↔ bad s_key rlk₂ cts))
     (hnbad : ∀ s_key rlk, (numRlk ≠ 0 → P.ValidRelinKeys s_key rlk) →
       ∀ (masks : Fin (BitonicSort.arity r) → Negacyclic (ZMod (P.q (ℓ + numRlk))) (2 ^ m))
         (es : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m)),
@@ -348,9 +364,7 @@ private theorem multiIn_le {m ℓ r numRlk : ℕ} (hm : 1 ≤ m) (P : LeveledPar
     Game.succProbability
       (secretLaw.bind fun s_key =>
         (if h0 : numRlk = 0 then
-            PMF.pure fun n =>
-              kskEncrypt P.b (castPoly (q := P.q n) s_key)
-                ((castPoly (q := P.q n) s_key) ^ 2) 0 0
+            PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
           else
             ckksWindowRelinKeyLaw P ℓ (numRlk - 1) s_key
               fun j => rlkErrLaw (j.cast (by omega))).bind fun rlk =>
@@ -368,6 +382,7 @@ private theorem multiIn_le {m ℓ r numRlk : ℕ} (hm : 1 ≤ m) (P : LeveledPar
       encrypt (castPoly (q := P.q (ℓ + numRlk)) s_key) (masks p)
         (encode hm (P.Δ (ℓ + numRlk)) (fun t => (x p t : ℂ))) (es p)))))
     δ_s δ_in δ_rlk hs hin (fun j => hrlk (fun h0 => Fin.elim0 (h0 ▸ j)) j)
+    (fun s_key rlk₁ rlk₂ _ _ h => congrArg pure (decide_eq_decide.mpr (hcong s_key rlk₁ rlk₂ _ h)))
     fun s_key rlk hkeys masks es hes =>
       norm_pure_true_le_zero (hnbad s_key rlk hkeys masks es fun p => not_not.mp (hes p)))
     |>.trans_eq (by
@@ -388,6 +403,9 @@ private theorem multiIn_shift_eq_one {m ℓ r numRlk : ℕ} (hm : 1 ≤ m) (P : 
     (hin : ∀ p, (inErrLaws p).toOuterMeasure
       {e | ¬ ∀ j : Fin (2 ^ m / 2), ‖embedInt (pow_ne_zero m two_ne_zero) e j‖ ≤ E_in} ≤ 0)
     (hrlk : ∀ j, (rlkErrLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤ 0)
+    (hcong : ∀ s_key rlk₁ rlk₂ cts,
+      (∀ j, ℓ + 1 ≤ j → j ≤ ℓ + numRlk → rlk₁ j = rlk₂ j) →
+      (bad s_key rlk₁ cts ↔ bad s_key rlk₂ cts))
     (hbad : ∀ s_key rlk, (numRlk ≠ 0 → P.ValidRelinKeys s_key rlk) →
       ∀ (masks : Fin (BitonicSort.arity r) → Negacyclic (ZMod (P.q (ℓ + numRlk))) (2 ^ m))
         (es : Fin (BitonicSort.arity r) → Negacyclic ℤ (2 ^ m)),
@@ -405,9 +423,7 @@ private theorem multiIn_shift_eq_one {m ℓ r numRlk : ℕ} (hm : 1 ≤ m) (P : 
     Game.succProbability
       (secretLaw.bind fun s_key =>
         (if h0 : numRlk = 0 then
-            PMF.pure fun n =>
-              kskEncrypt P.b (castPoly (q := P.q n) s_key)
-                ((castPoly (q := P.q n) s_key) ^ 2) 0 0
+            PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
           else
             ckksWindowRelinKeyLaw P ℓ (numRlk - 1) s_key
               fun j => rlkErrLaw (j.cast (by omega))).bind fun rlk =>
@@ -423,7 +439,9 @@ private theorem multiIn_shift_eq_one {m ℓ r numRlk : ℕ} (hm : 1 ≤ m) (P : 
     (fun s_key rlk masks es => pure (decide (bad s_key rlk (Vector.ofFn fun p =>
       encrypt (castPoly (q := P.q (ℓ + numRlk)) s_key) (masks p)
         (encode hm (P.Δ (ℓ + numRlk)) (fun t => (x p t : ℂ))) (es p)))))
-    hs hin hrlk fun s_key rlk hkeys masks es hes => ?_
+    hs hin hrlk
+    (fun s_key rlk₁ rlk₂ _ _ h => congrArg pure (decide_eq_decide.mpr (hcong s_key rlk₁ rlk₂ _ h)))
+    fun s_key rlk hkeys masks es hes => ?_
   exact norm_pure_false_le_zero
     (hbad s_key rlk hkeys masks es (embedInt_encode_if_shift_le hm P x es p₀ shift hes))
 
@@ -492,6 +510,9 @@ theorem succProbability_ckksAbsDecodeErrorGame_le {m k₁ k₂ ℓ : ℕ} (P : L
   simp only [hm0, ↓reduceDIte, ↓reduceIte]
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw (fun j => rlkErrLaw (j.cast hidx))
     {true} _ δ_s δ_in (fun j => δ_rlk (j.cast hidx)) (hs hm0) (fun j => hrlk hm0 (j.cast hidx))
+    (fun _ _ _ h => by
+      simp only [fun ct => ckksAbs_congr_rlk P (k₁ + k₂) ℓ ct fun j hlo hhi =>
+        h j hlo (by omega)])
     fun s_key rlk hkeys => ?_).trans_eq (by rw [hsum])
   simp only [pmf_norm]
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a => ?_
@@ -595,7 +616,11 @@ theorem succProbability_ckksAbsDecodeErrorGame_shift_eq_one {m k₁ k₂ ℓ : �
   unfold ckksAbsDecodeErrorGame
   simp only [hm0, ↓reduceDIte]
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw (fun j => rlkErrLaw (j.cast hidx))
-    {false} _ 0 0 (fun _ => 0) hs (fun j => hrlk (j.cast hidx)) fun s_key rlk hkeys => ?_).trans_eq
+    {false} _ 0 0 (fun _ => 0) hs (fun j => hrlk (j.cast hidx))
+    (fun _ _ _ h => by
+      simp only [fun ct => ckksAbs_congr_rlk P (k₁ + k₂) ℓ ct fun j hlo hhi =>
+        h j hlo (by omega)])
+    fun s_key rlk hkeys => ?_).trans_eq
     (by simp)
   simp only [pmf_norm]
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
@@ -692,7 +717,11 @@ theorem succProbability_ckksCompareSwapDecodeErrorGame_le {m k₁ k₂ ℓ : ℕ
   simp only [hm0, ↓reduceDIte, ↓reduceIte]
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw (fun j => rlkErrLaw (j.cast hidx))
     {true} _ δ_s (δ_a + δ_b) (fun j => δ_rlk (j.cast hidx)) (hs hm0)
-    (fun j => hrlk hm0 (j.cast hidx)) fun s_key rlk hkeys => ?_).trans_eq
+    (fun j => hrlk hm0 (j.cast hidx))
+    (fun _ _ _ h => by
+      simp only [fun ct_a ct_b => ckksCompareSwap_congr_rlk P (k₁ + k₂) ℓ ct_a ct_b fun j hlo hhi =>
+        h j hlo (by omega)])
+    fun s_key rlk hkeys => ?_).trans_eq
     (by
       rw [hsum]
       push_cast
@@ -823,7 +852,11 @@ theorem succProbability_ckksCompareSwapDecodeErrorGame_shift_eq_one {m k₁ k₂
   unfold ckksCompareSwapDecodeErrorGame
   simp only [hm0, ↓reduceDIte]
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw (fun j => rlkErrLaw (j.cast hidx))
-    {false} _ 0 0 (fun _ => 0) hs (fun j => hrlk (j.cast hidx)) fun s_key rlk hkeys => ?_).trans_eq
+    {false} _ 0 0 (fun _ => 0) hs (fun j => hrlk (j.cast hidx))
+    (fun _ _ _ h => by
+      simp only [fun ct_a ct_b => ckksCompareSwap_congr_rlk P (k₁ + k₂) ℓ ct_a ct_b fun j hlo hhi =>
+        h j hlo (by omega)])
+    fun s_key rlk hkeys => ?_).trans_eq
     (by simp)
   simp only [pmf_norm]
   refine Probability.PMF.toOuterMeasure_bind_le _ _ _ fun mA =>
@@ -879,8 +912,7 @@ open Classical in
     let _ : NeZero (P.q lvl) := ⟨(P.q_pos lvl).ne'⟩
     secretLaw.bind fun s_key =>
       (if hr : r * (1 + 3 * (k + 1)) = 0 then
-          PMF.pure fun n =>
-            kskEncrypt P.b (castPoly (q := P.q n) s_key) ((castPoly (q := P.q n) s_key) ^ 2) 0 0
+          PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
         else
           ckksWindowRelinKeyLaw P ℓ (r * (1 + 3 * (k + 1)) - 1) s_key fun j =>
             rlkErrLaw (j.cast (by omega))).bind fun rlk =>
@@ -942,6 +974,7 @@ theorem succProbability_ckksTournamentMaxDecodeErrorGame_le {m k₁ k₂ ℓ r :
         ((Finset.univ.sup' neR (fun p => x p j) : ℝ) : ℂ)‖)
     δ_s δ_in δ_rlk (fun h => hs hm0 (hne.mp h)) (hin hm0)
     (fun h => hrlk hm0 (hne.mp h))
+    (fun _ _ _ cts h => by simp only [ckksTournamentMax_congr_rlk P (k₁ + k₂) ℓ r cts h])
     fun s_key rlk hkeys masks es hes => ?_).trans_eq (by by_cases hr : r = 0 <;> simp [hr])
   rintro ⟨j, hj⟩
   have hdec := decrypt_ckksTournamentMax_error_le P s_key rlk k₁ k₂ ℓ r
@@ -1055,7 +1088,9 @@ theorem succProbability_ckksTournamentMaxDecodeErrorGame_shift_eq_one {m k₁ k�
       ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
         (ckksTournamentMax P rlk (k₁ + k₂) ℓ r cts) j -
         ((Finset.univ.sup' neR (fun p => x p j) : ℝ) : ℂ)‖)
-    (fun h => hs (hne.mp h)) hin hrlk fun s_key rlk hkeys masks es hes => ?_
+    (fun h => hs (hne.mp h)) hin hrlk
+    (fun _ _ _ cts h => by simp only [ckksTournamentMax_congr_rlk P (k₁ + k₂) ℓ r cts h])
+    fun s_key rlk hkeys masks es hes => ?_
   let x' : Fin (BitonicSort.arity r) → Fin (2 ^ m / 2) → ℝ := fun p j =>
     if p = p₀ then x p j + (shift : ℝ) / P.Δ (ℓ + r * (1 + 3 * (k₁ + k₂ + 1))) else x p j
   have hdec := decrypt_ckksTournamentMax_error_le P s_key rlk k₁ k₂ ℓ r
@@ -1090,8 +1125,7 @@ open Classical in
     let _ : NeZero (P.q lvl) := ⟨(P.q_pos lvl).ne'⟩
     secretLaw.bind fun s_key =>
       (if hr : numRlk = 0 then
-          PMF.pure fun n =>
-            kskEncrypt P.b (castPoly (q := P.q n) s_key) ((castPoly (q := P.q n) s_key) ^ 2) 0 0
+          PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
         else
           ckksWindowRelinKeyLaw P ℓ (numRlk - 1) s_key fun j => rlkErrLaw (j.cast (by omega))).bind
       fun rlk =>
@@ -1167,6 +1201,7 @@ theorem succProbability_ckksBitonicSortDecodeErrorGame_le {m k₁ k₂ ℓ r : �
         ((BitonicSort.sort id r ascending (fun p => x p j) i : ℝ) : ℂ)‖)
     δ_s δ_in δ_rlk (fun h => hs hm0 (hne.mp h)) (hin hm0)
     (fun h => hrlk hm0 (hne.mp h))
+    (fun _ _ _ cts h => by simp only [ckksBitonicSort_congr_rlk P (k₁ + k₂) ℓ r ascending cts h])
     fun s_key rlk hkeys masks es hes => ?_).trans_eq ?_
   · rintro ⟨i, j, hj⟩
     have hdec := decrypt_ckksBitonicSort_error_le P s_key rlk k₁ k₂ ℓ r
@@ -1297,7 +1332,9 @@ theorem succProbability_ckksBitonicSortDecodeErrorGame_shift_eq_one {m k₁ k₂
       ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) (castPoly (q := P.q ℓ) s_key)
         ((ckksBitonicSort P rlk (k₁ + k₂) ℓ r ascending cts).get i) j -
         ((BitonicSort.sort id r ascending (fun p => x p j) i : ℝ) : ℂ)‖)
-    (fun h => hs (hne.mp h)) hin hrlk fun s_key rlk hkeys masks es hes => ?_
+    (fun h => hs (hne.mp h)) hin hrlk
+    (fun _ _ _ cts h => by simp only [ckksBitonicSort_congr_rlk P (k₁ + k₂) ℓ r ascending cts h])
+    fun s_key rlk hkeys masks es hes => ?_
   let numRlk := BitonicSort.numBitonicLayers r * (1 + 3 * (k₁ + k₂ + 1))
   let x' : Fin (BitonicSort.arity r) → Fin (2 ^ m / 2) → ℝ := fun p j =>
     if p = p₀ then x p j + (shift : ℝ) / P.Δ (ℓ + numRlk) else x p j
@@ -1335,5 +1372,77 @@ private example (P : LeveledParams 0) (k ℓ r : ℕ) (asc : Bool)
   simp only [ckksAbsDecodeErrorGame, ckksCompareSwapDecodeErrorGame,
     ckksTournamentMaxDecodeErrorGame, ckksBitonicSortDecodeErrorGame, ↓reduceDIte,
     Game.succProbability_pure_false, and_self]
+
+-- Relinearization-key isolation witness for `ckksTournamentMaxDecodeErrorGame` and
+-- `ckksBitonicSortDecodeErrorGame`: zero-step `numRlk = 0` emits the constant zero-secret dummy
+-- family, `numRlk = 4` emits zero-secret dummy marginals outside `[1, 4]` and active `IsKSK` keys
+-- at `1`, and both multi-input games are definitionally coupled to this relinearization-key law.
+open Classical in
+private example {m : ℕ} (hm0 : m ≠ 0) (P : LeveledParams m) (k ℓ r : ℕ) (asc : Bool)
+    (s_key : Negacyclic ℤ (2 ^ m)) (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (inErrLaws : Fin (BitonicSort.arity r) → PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkT : Fin (r * (1 + 3 * (k + 1))) → PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkB : Fin (BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))) → PMF (Negacyclic ℤ (2 ^ m)))
+    (rlk0 : Fin 0 → PMF (Negacyclic ℤ (2 ^ m))) (rlk4 : Fin 4 → PMF (Negacyclic ℤ (2 ^ m)))
+    (x : Fin (BitonicSort.arity r) → Fin (2 ^ m / 2) → ℝ) (ε_target : ℝ) :
+    let sortLaw (ℓ' numRlk : ℕ) (sk : Negacyclic ℤ (2 ^ m))
+        (err : Fin numRlk → PMF (Negacyclic ℤ (2 ^ m))) :=
+      if h0 : numRlk = 0 then
+        PMF.pure fun _ => ⟨fun _ => ⟨0, 0⟩⟩
+      else
+        ckksWindowRelinKeyLaw P ℓ' (numRlk - 1) sk fun j => err (j.cast (by omega))
+    sortLaw ℓ 0 s_key rlk0 = PMF.pure (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ n ∈ ({0, 5} : Set ℕ),
+      (sortLaw 0 4 s_key rlk4).map (fun rlk => rlk n) = PMF.pure ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ rlk ∈ (sortLaw 0 4 s_key rlk4).support,
+      let _ : NeZero (P.q 1) := ⟨(P.q_pos 1).ne'⟩
+      ∃ e, IsKSK P.b (castPoly s_key) ((castPoly s_key) ^ 2) (rlk 1) e ∧
+        ∀ j, e j ∈ (rlk4 ⟨0, by decide⟩).support) ∧
+    (let hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr hm0
+     let lvl := ℓ + r * (1 + 3 * (k + 1))
+     let _ : NeZero (P.q lvl) := ⟨(P.q_pos lvl).ne'⟩
+     ckksTournamentMaxDecodeErrorGame P k ℓ r secretLaw inErrLaws rlkT x ε_target =
+       secretLaw.bind fun s_key =>
+         (sortLaw ℓ (r * (1 + 3 * (k + 1))) s_key rlkT).bind fun rlk =>
+         (Probability.PMF.piFin fun _ : Fin (BitonicSort.arity r) =>
+           PMF.uniformOfFintype (Negacyclic (ZMod (P.q lvl)) (2 ^ m))).bind fun masks =>
+         (Probability.PMF.piFin inErrLaws).bind fun es =>
+         let cts := Vector.ofFn fun p =>
+           encrypt (castPoly (q := P.q lvl) s_key) (masks p)
+             (encode hm (P.Δ lvl) (fun j => (x p j : ℂ))) (es p)
+         let ct_out := ckksTournamentMax P rlk k ℓ r cts
+         pure (decide (∃ j : Fin (2 ^ m / 2),
+           ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
+             (castPoly (q := P.q ℓ) s_key) ct_out j -
+             ((Finset.univ.sup'
+               (Finset.univ_nonempty_iff.mpr
+                 ⟨⟨0, BitonicSort.arity_eq_two_pow r ▸ Nat.two_pow_pos r⟩⟩)
+               (fun p => x p j) : ℝ) : ℂ)‖))) ∧
+    (let hm : 1 ≤ m := Nat.one_le_iff_ne_zero.mpr hm0
+     let numRlk := BitonicSort.numBitonicLayers r * (1 + 3 * (k + 1))
+     let lvl := ℓ + numRlk
+     let _ : NeZero (P.q lvl) := ⟨(P.q_pos lvl).ne'⟩
+     ckksBitonicSortDecodeErrorGame P k ℓ r asc secretLaw inErrLaws rlkB x ε_target =
+       secretLaw.bind fun s_key =>
+         (sortLaw ℓ numRlk s_key rlkB).bind fun rlk =>
+         (Probability.PMF.piFin fun _ : Fin (BitonicSort.arity r) =>
+           PMF.uniformOfFintype (Negacyclic (ZMod (P.q lvl)) (2 ^ m))).bind fun masks =>
+         (Probability.PMF.piFin inErrLaws).bind fun es =>
+         let cts := Vector.ofFn fun p =>
+           encrypt (castPoly (q := P.q lvl) s_key) (masks p)
+             (encode hm (P.Δ lvl) (fun j => (x p j : ℂ))) (es p)
+         let out := ckksBitonicSort P rlk k ℓ r asc cts
+         pure (decide (∃ i : Fin (BitonicSort.arity r), ∃ j : Fin (2 ^ m / 2),
+           ε_target < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ)
+             (castPoly (q := P.q ℓ) s_key) (out.get i) j -
+             ((BitonicSort.sort id r asc (fun p => x p j) i : ℝ) : ℂ)‖))) := by
+  intro sortLaw
+  refine ⟨by simp [sortLaw], ?_, fun rlk hmem => ?_, ?_, ?_⟩
+  · rintro n (rfl | rfl) <;>
+      exact ckksWindowRelinKeyLaw_map_inactive P s_key _ _ (by omega)
+  · simp only [sortLaw, show (4 : ℕ) ≠ 0 by decide, ↓reduceDIte] at hmem
+    exact exists_isKSK_of_mem_support_ckksWindowRelinKeyLaw P s_key _ hmem ⟨0, by decide⟩
+  · simp only [ckksTournamentMaxDecodeErrorGame, hm0, ↓reduceDIte, sortLaw]
+  · simp only [ckksBitonicSortDecodeErrorGame, hm0, ↓reduceDIte, sortLaw]
 
 end Cslib.Crypto.RLWE.CKKS

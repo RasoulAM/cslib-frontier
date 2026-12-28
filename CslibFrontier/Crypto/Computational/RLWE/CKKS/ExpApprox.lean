@@ -167,6 +167,18 @@ def ckksRepeatSquare {m : ℕ} (P : LeveledParams m)
   | r + 1, ℓ, ct =>
       ckksRepeatSquare P rlk r ℓ (materializeCiphertext (mulRescale P rlk (ℓ + r) ct ct))
 
+/-- `ckksRepeatSquare` depends on `rlk` only at active levels `[ℓ + 1, ℓ + r]`. -/
+theorem ckksRepeatSquare_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r ℓ : ℕ) (ct : Ciphertext (2 ^ m) (P.q (ℓ + r)))
+    (h : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + r → rlk₁ k = rlk₂ k) :
+    ckksRepeatSquare P rlk₁ r ℓ ct = ckksRepeatSquare P rlk₂ r ℓ ct := by
+  induction r with
+  | zero => rfl
+  | succ r ih =>
+    simp only [ckksRepeatSquare, mulRescale, h (ℓ + r + 1) (by omega) le_rfl]
+    exact ih _ fun k hlo hhi => h k hlo (by omega)
+
 /-- Canonical-embedding error bound tracked along `ckksRepeatSquare` from a slot magnitude bound
 `M` and an input error bound `E`. -/
 @[expose] noncomputable def repeatSquareErr {m : ℕ} (P : LeveledParams m) :
@@ -222,6 +234,14 @@ noncomputable def ckksExp {m : ℕ} (P : LeveledParams m)
     (rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) (r ℓ : ℕ)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ + r + 1))) : Ciphertext (2 ^ m) (P.q ℓ) :=
   ckksRepeatSquare P rlk r ℓ (ckksExpBase P r ℓ ct)
+
+/-- `ckksExp` depends on `rlk` only at active levels `[ℓ + 1, ℓ + r]`. -/
+theorem ckksExp_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r ℓ : ℕ) (ct : Ciphertext (2 ^ m) (P.q (ℓ + r + 1)))
+    (h : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + r → rlk₁ k = rlk₂ k) :
+    ckksExp P rlk₁ r ℓ ct = ckksExp P rlk₂ r ℓ ct :=
+  ckksRepeatSquare_congr_rlk P r ℓ (ckksExpBase P r ℓ ct) h
 
 /-- Canonical-embedding error bound for the encryption of `1 + x / 2 ^ r` at level `ℓ + r`
 produced from an input with slot bound `B` and error bound `E`. -/

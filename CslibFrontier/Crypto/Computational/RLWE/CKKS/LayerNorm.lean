@@ -257,6 +257,28 @@ noncomputable def ckksRmsNorm {m : ℕ} (P : LeveledParams m)
   let ct_xs := RLWE.materializeCiphertext (ckksLinCombRescale P (ℓ + 1) ![Real.sqrt s] ![ct_xd])
   RLWE.materializeCiphertext (mulRescale P rlk ℓ ct_xs ct_inv)
 
+/-- `ckksRmsNorm` depends on `rlk` only at `{ℓ + 1}` when `r = 0`, and only at
+`{ℓ + 1, ℓ + 2} ∪ [ℓ + 4, ℓ + 2 * r + 1] ∪ {ℓ + 2 * r + 3}` when `r ≠ 0` (never reading gap
+levels `ℓ + 3` or `ℓ + 2 * r + 2`). -/
+theorem ckksRmsNorm_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (r ℓ : ℕ)
+    (rotKeys : Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q (ℓ + 2 * r + 2)) (P.ksLen (ℓ + 2 * r + 2)))
+    (s ε : ℝ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 2 * r + 3)))
+    (h : ∀ k, k = ℓ + 1 ∨
+        (r ≠ 0 ∧ (k = ℓ + 2 ∨ (ℓ + 4 ≤ k ∧ k ≤ ℓ + 2 * r + 1) ∨ k = ℓ + 2 * r + 3)) →
+      rlk₁ k = rlk₂ k) :
+    ckksRmsNorm P rlk₁ r ℓ rotKeys s ε ct_x = ckksRmsNorm P rlk₂ r ℓ rotKeys s ε ct_x := by
+  cases r with
+  | zero =>
+    simp only [ckksRmsNorm, ckksInvSqrt_zero, mulRescale, h (ℓ + 1) (Or.inl rfl)]
+  | succ t =>
+    simp only [ckksRmsNorm, mulRescale, h (ℓ + 1) (Or.inl rfl),
+      h (ℓ + 2 * (t + 1) + 2 + 1) (Or.inr ⟨t.succ_ne_zero, Or.inr (Or.inr rfl)⟩)]
+    congr 2
+    exact ckksInvSqrt_congr_rlk P (t + 1) (ℓ + 1) _ fun _ k hk =>
+      h k (Or.inr ⟨t.succ_ne_zero, hk.imp (fun h1 => by omega) fun ⟨hlo, hhi⟩ =>
+        Or.inl ⟨by omega, by omega⟩⟩)
+
 /-- Upper bound on `|invSqrtApprox r u|` in terms of a positive lower bound `c_lo ≤ u ≤ 4`. -/
 theorem abs_invSqrt_scaled_le {r : ℕ} {u c_lo : ℝ}
     (hc_lo : r ≠ 0 → 0 < c_lo) (hlo : r ≠ 0 → c_lo ≤ u) (hu4 : r ≠ 0 → u ≤ 4) :
@@ -442,6 +464,22 @@ noncomputable def ckksLayerNorm {m : ℕ} (P : LeveledParams m)
     (ckksLinCombRescale P ℓ_m ![(1 : ℝ) / (n : ℝ)] ![ct_sum])
   let ct_xd := RLWE.materializeCiphertext (ckksDropLevel P ℓ_m ct_x)
   ckksRmsNorm P rlk r ℓ rotKeysRms s ε (RLWE.materializeCiphertext (ct_xd - ct_mean))
+
+/-- `ckksLayerNorm` depends on `rlk` only at the same active levels as `ckksRmsNorm` (never reading
+gap levels `ℓ + 3` or `ℓ + 2 * r + 2`). -/
+theorem ckksLayerNorm_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (r ℓ : ℕ)
+    (rotKeysMean : Fin (m - 1) →
+      KeySwitchKey (2 ^ m) (P.q (ℓ + 2 * r + 4)) (P.ksLen (ℓ + 2 * r + 4)))
+    (rotKeysRms : Fin (m - 1) →
+      KeySwitchKey (2 ^ m) (P.q (ℓ + 2 * r + 2)) (P.ksLen (ℓ + 2 * r + 2)))
+    (s ε : ℝ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 2 * r + 4)))
+    (h : ∀ k, k = ℓ + 1 ∨
+        (r ≠ 0 ∧ (k = ℓ + 2 ∨ (ℓ + 4 ≤ k ∧ k ≤ ℓ + 2 * r + 1) ∨ k = ℓ + 2 * r + 3)) →
+      rlk₁ k = rlk₂ k) :
+    ckksLayerNorm P rlk₁ r ℓ rotKeysMean rotKeysRms s ε ct_x =
+      ckksLayerNorm P rlk₂ r ℓ rotKeysMean rotKeysRms s ε ct_x :=
+  ckksRmsNorm_congr_rlk P r ℓ rotKeysRms s ε _ h
 
 private theorem ckksCenterReal {m ℓ : ℕ} (P : LeveledParams m) {s_key : Negacyclic ℤ (2 ^ m)}
     (hs : ∀ i, |s_key.coeffs i| ≤ P.secretBound)

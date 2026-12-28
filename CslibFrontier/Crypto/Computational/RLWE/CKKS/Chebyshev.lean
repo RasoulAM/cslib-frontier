@@ -107,7 +107,8 @@ rescale are out of scope. No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.CKKS.ckksDropLevels_phase_and_error_le`: phase identity and canonical-embedding
   error bounds for `ckksScalar`, `ckksLinCombRescale`, `ckksDropLevel`, and `ckksDropLevels`.
 * `Cslib.Crypto.RLWE.CKKS.ckksChebBSGS_congr_rlk`: key-locality lemma showing `ckksChebBSGS`
-  depends only on relinearization keys at levels `k ≤ ℓ + b + s + 1`.
+  depends only on relinearization keys at active levels `ℓ + 1 ≤ k ≤ ℓ + b + s + 1` with
+  `k ≠ ℓ + s + 1`.
 
 ## References
 
@@ -221,15 +222,15 @@ noncomputable def ckksChebBSGS {m : ℕ} (P : LeveledParams m)
 
 private theorem ckksBabyTable_congr_rlk {m : ℕ} (P : LeveledParams m)
     {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} :
-    ∀ (r ℓ : ℕ) (_ : ∀ k, k ≤ ℓ + r → rlk₁ k = rlk₂ k)
+    ∀ (r ℓ : ℕ) (_ : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + r → rlk₁ k = rlk₂ k)
       (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + r))) (n : ℕ) (hn : n ≤ 2 ^ r),
       ckksBabyTable P rlk₁ r ℓ ct_x n hn = ckksBabyTable P rlk₂ r ℓ ct_x n hn
   | 0, _, _, _, _, _ => rfl
   | r + 1, ℓ, h, ct_x, n, hn => by
       have hprev := fun j hj => ckksBabyTable_congr_rlk P r (ℓ + 1)
-        (fun k hk => h k (by omega))
+        (fun k hlo hhi => h k (by omega) (by omega))
         (congrArg P.q (Nat.add_right_comm ℓ r 1) ▸ ct_x) j hj
-      have hℓ1 : rlk₁ (ℓ + 1) = rlk₂ (ℓ + 1) := h (ℓ + 1) (by omega)
+      have hℓ1 : rlk₁ (ℓ + 1) = rlk₂ (ℓ + 1) := h (ℓ + 1) le_rfl (by omega)
       simp only [ckksBabyTable]
       split_ifs with h0 hle hev
       · rfl
@@ -240,46 +241,50 @@ private theorem ckksBabyTable_congr_rlk {m : ℕ} (P : LeveledParams m)
 
 private theorem buildGiantChain_congr_rlk {m : ℕ} (P : LeveledParams m)
     {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} :
-    ∀ (s ℓ : ℕ) (_ : ∀ k, k ≤ ℓ + s → rlk₁ k = rlk₂ k)
+    ∀ (s ℓ : ℕ) (_ : ∀ k, ℓ + 2 ≤ k → k ≤ ℓ + s → rlk₁ k = rlk₂ k)
       (g : Ciphertext (2 ^ m) (P.q (ℓ + s))),
       buildGiantChain P rlk₁ s ℓ g = buildGiantChain P rlk₂ s ℓ g
   | 0, _, _, _ => rfl
   | 1, _, _, _ => rfl
   | s + 2, ℓ, h, g => by
       have htl := buildGiantChain_congr_rlk P (s + 1) (ℓ + 1)
-        (fun k hk => h k (by omega))
+        (fun k hlo hhi => h k (by omega) (by omega))
         (congrArg P.q (Nat.add_right_comm ℓ (s + 1) 1) ▸ g)
-      have hℓ2 : rlk₁ (ℓ + 1 + 1) = rlk₂ (ℓ + 1 + 1) := h (ℓ + 1 + 1) (by omega)
+      have hℓ2 : rlk₁ (ℓ + 1 + 1) = rlk₂ (ℓ + 1 + 1) := h (ℓ + 1 + 1) le_rfl (by omega)
       simp only [buildGiantChain, htl, mulRescale, hℓ2]
 
 private theorem ckksChebBSGSRec_congr_rlk {m : ℕ} (P : LeveledParams m)
     {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (b : ℕ) :
-    ∀ {s ℓ : ℕ} (_ : ∀ k, k ≤ ℓ + s → rlk₁ k = rlk₂ k) (gc : GiantChain P ℓ s)
+    ∀ {s ℓ : ℕ} (_ : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + s → rlk₁ k = rlk₂ k) (gc : GiantChain P ℓ s)
       (baby : Fin (2 ^ b) → Ciphertext (2 ^ m) (P.q (ℓ + s + 1)))
       (c : Fin (2 ^ (b + s)) → ℝ),
       ckksChebBSGSRec P rlk₁ b gc baby c = ckksChebBSGSRec P rlk₂ b gc baby c
   | 0, _, _, .nil _, _, _ => rfl
   | s + 1, ℓ, h, .cons hd tl, baby, c => by
-      have h' : ∀ k, k ≤ (ℓ + 1) + s → rlk₁ k = rlk₂ k := fun k hk => h k (by omega)
+      have h' : ∀ k, (ℓ + 1) + 1 ≤ k → k ≤ (ℓ + 1) + s → rlk₁ k = rlk₂ k :=
+        fun k hlo hhi => h k (by omega) (by omega)
       simp only [ckksChebBSGSRec, ckksChebBSGSRec_congr_rlk P b h' tl _ _,
-        mulRescale, h (ℓ + 1) (by omega)]
+        mulRescale, h (ℓ + 1) le_rfl (by omega)]
 
-/-- `ckksChebBSGS` depends only on relinearization keys at levels `k ≤ ℓ + b + s + 1`. -/
+/-- `ckksChebBSGS` depends on `rlk` only at active levels `ℓ + 1 ≤ k ≤ ℓ + b + s + 1` with
+`k ≠ ℓ + s + 1`. -/
 theorem ckksChebBSGS_congr_rlk {m : ℕ} (P : LeveledParams m)
     {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
-    (b s ℓ : ℕ) (h : ∀ k, k ≤ ℓ + b + s + 1 → rlk₁ k = rlk₂ k)
-    (c : Fin (2 ^ (b + s)) → ℝ)
-    (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + b + s + 1))) :
+    (b s ℓ : ℕ) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + b + s + 1)))
+    (h : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + b + s + 1 → k ≠ ℓ + s + 1 → rlk₁ k = rlk₂ k) :
     ckksChebBSGS P rlk₁ b s ℓ c ct_x = ckksChebBSGS P rlk₂ b s ℓ c ct_x := by
   have htbl : ∀ n (hn : n ≤ 2 ^ b),
       ckksBabyTable P rlk₁ b (ℓ + s + 1)
         (congrArg P.q (show ℓ + b + s + 1 = (ℓ + s + 1) + b by omega) ▸ ct_x) n hn =
       ckksBabyTable P rlk₂ b (ℓ + s + 1)
         (congrArg P.q (show ℓ + b + s + 1 = (ℓ + s + 1) + b by omega) ▸ ct_x) n hn :=
-    fun n hn => ckksBabyTable_congr_rlk P b (ℓ + s + 1) (fun k hk => h k (by omega)) _ n hn
+    fun n hn => ckksBabyTable_congr_rlk P b (ℓ + s + 1)
+      (fun k hlo hhi => h k (by omega) (by omega) (by omega)) _ n hn
   simp only [ckksChebBSGS, htbl,
-    buildGiantChain_congr_rlk P s ℓ (fun k hk => h k (by omega))]
-  exact ckksChebBSGSRec_congr_rlk P b (fun k hk => h k (by omega)) _ _ _
+    buildGiantChain_congr_rlk P s ℓ (fun k hlo hhi => h k (by omega) (by omega) (by omega))]
+  exact ckksChebBSGSRec_congr_rlk P b
+    (fun k hlo hhi => h k (by omega) (by omega) (by omega)) _ _ _
 
 /-- Canonical-embedding error bound for a real-scalar linear combination and rescale from level
 `ℓ + 1` to level `ℓ`. -/

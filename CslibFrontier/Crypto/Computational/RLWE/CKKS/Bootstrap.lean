@@ -341,7 +341,7 @@ theorem ckksEvalMod_congr_rlk {m : ℕ} (P : LeveledParams m)
     (ct : Ciphertext (2 ^ m) (P.q (ℓ_out + r + b + s + 1))) :
     ckksEvalMod P rlk₁ b s r ℓ_out c ct = ckksEvalMod P rlk₂ b s r ℓ_out c ct := by
   simp only [ckksEvalMod,
-    ckksChebBSGS_congr_rlk P b s (ℓ_out + r) (fun k hk => h k (by omega)),
+    ckksChebBSGS_congr_rlk P b s (ℓ_out + r) c ct (fun k _ hhi _ => h k (by omega)),
     ckksDoubleAngle_congr_rlk P r ℓ_out (fun k hk => h k (by omega))]
 
 /-- Exact integer phase and slotwise error bound for `ckksEvalMod`: given an encoding of

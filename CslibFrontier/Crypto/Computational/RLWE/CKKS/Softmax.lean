@@ -203,6 +203,19 @@ noncomputable def ckksSoftmax {m : ℕ} (P : LeveledParams m)
   let ct_s := totalSumsCt P.b (P.ksLen ℓ_sum) rotKeys ct_e
   ckksDiv P rlk r_inv ℓ (ckksDropLevels P r_inv (ℓ + 1) ct_e) ct_s
 
+/-- `ckksSoftmax` depends on `rlk` only at active levels `[ℓ + 1, ℓ + 1 + r_inv + r_exp]`. -/
+theorem ckksSoftmax_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (r_exp r_inv ℓ : ℕ)
+    (rotKeys : Fin (m - 1) → KeySwitchKey (2 ^ m) (P.q (ℓ + 1 + r_inv)) (P.ksLen (ℓ + 1 + r_inv)))
+    (c : ℝ) (ct_x : Ciphertext (2 ^ m) (P.q (ℓ + 1 + r_inv + r_exp + 1)))
+    (h : ∀ k, ℓ + 1 ≤ k → k ≤ ℓ + 1 + r_inv + r_exp → rlk₁ k = rlk₂ k) :
+    ckksSoftmax P rlk₁ r_exp r_inv ℓ rotKeys c ct_x =
+      ckksSoftmax P rlk₂ r_exp r_inv ℓ rotKeys c ct_x := by
+  simp only [ckksSoftmax,
+    ckksExp_congr_rlk P r_exp (ℓ + 1 + r_inv) _ fun k hlo hhi => h k (by omega) (by omega),
+    ckksDiv_congr_rlk P r_inv ℓ _ _ fun k hlo hhi => h k hlo (by omega)]
+
 /-- Phase identity and canonical-embedding error bound for the shift-and-exponentiate stage
 `ckksExp P rlk r_exp ℓ_out (ct_x - ckksScalar P (ℓ_out + r_exp + 1) c)`. -/
 theorem ckksSoftmax_exp_phase_and_error_le {m r_exp ℓ_out : ℕ} (P : LeveledParams m)

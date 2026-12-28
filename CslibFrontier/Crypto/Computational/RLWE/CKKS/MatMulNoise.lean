@@ -233,6 +233,8 @@ private theorem toOuterMeasure_ckksMatMulKeys_bind_le {m r ℓ : ℕ} (P : Level
       δ_top δ)
     (hmid : ∀ δ, (rotMidErrLaw δ).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
       δ_mid δ)
+    (hcong : ∀ s_key rlk₁ rlk₂ rotTop rotMid, rlk₁ (ℓ + 1) = rlk₂ (ℓ + 1) →
+      cont s_key rlk₁ rotTop rotMid = cont s_key rlk₂ rotTop rotMid)
     (hgood : ∀ s_key rlkFn rotTop rotMid,
       ValidMatMulKeys P ℓ hr s_key ⟨rotTop, rotMid, rlkFn (ℓ + 1)⟩ →
       (cont s_key rlkFn rotTop rotMid).toOuterMeasure ev ≤ errRest) :
@@ -248,6 +250,9 @@ private theorem toOuterMeasure_ckksMatMulKeys_bind_le {m r ℓ : ℕ} (P : Level
   let S_mid : ℝ≥0 := ∑ δ, (P.ksLen (ℓ + 2) : ℝ≥0) * δ_mid δ
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw (fun _ => rlkErrLaw) ev _
     δ_s (S_top + (S_mid + errRest)) (fun _ => δ_rlk) hs (fun _ => hrlk)
+    (fun s_key rlk₁ rlk₂ h => by
+      simp only [fun rotTop rotMid =>
+        hcong s_key rlk₁ rlk₂ rotTop rotMid (h (ℓ + 1) le_rfl (by omega))])
     fun s_key rlkFn hrel => ?_).trans_eq (by
       rw [Fin.sum_univ_succ, Fin.sum_univ_zero, Fin.val_zero, add_zero, add_zero]
       dsimp only [S_top, S_mid]
@@ -317,6 +322,12 @@ theorem succProbability_ckksMatMulErrorGame_le {m r ℓ : ℕ} (P : LeveledParam
     refine (toOuterMeasure_ckksMatMulKeys_bind_le P hr secretLaw rlkErrLaw rotTopErrLaw
       rotMidErrLaw dummyTop dummyMid {true} _ δ_s δ_rlk (δ_A + δ_B) δ_top δ_mid
       (hs hr_pos) (hrlk hr_pos) (htop hr_pos) (hmid hr_pos)
+      (fun _ rlk₁ rlk₂ _ _ h => by
+        revert h
+        generalize rlk₁ (ℓ + 1) = k₁
+        generalize rlk₂ (ℓ + 1) = k₂
+        rintro rfl
+        rfl)
       fun s_key rlkFn rotTop rotMid hkeys => ?_).trans_eq
       (by
         push_cast
@@ -498,6 +509,12 @@ theorem succProbability_ckksMatMulErrorGame_shift_eq_one {m r ℓ : ℕ} (P : Le
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hrlk)
     (fun δ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (htop δ))
     (fun δ => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hmid δ))
+    (fun _ rlk₁ rlk₂ _ _ h => by
+      revert h
+      generalize rlk₁ (ℓ + 1) = k₁
+      generalize rlk₂ (ℓ + 1) = k₂
+      rintro rfl
+      rfl)
     fun s_key rlkFn rotTop rotMid hkeys => ?_).trans_eq (by simp)
   let keys : MatMulKeys P ℓ := ⟨rotTop, rotMid, rlkFn (ℓ + 1)⟩
   let A' : Matrix (Fin r) (Fin r) ℂ := Matrix.of fun i j => A i j +

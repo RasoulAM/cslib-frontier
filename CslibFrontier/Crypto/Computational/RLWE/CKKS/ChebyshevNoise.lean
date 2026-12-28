@@ -36,7 +36,7 @@ Chebyshev polynomial evaluation (`ckksChebBSGS`) over real slot inputs in `[-1, 
 1. **Relinearization-key law and decoding-error game** (`ckksChebRelinKeyLaw`,
    `ckksChebBSGSErrorGame`): samples an integer RLWE secret `s_key`, the `b + s + 1` active
    relinearization keys at levels `ℓ + 1, ..., ℓ + b + s + 1` via `Probability.PMF.pi` and
-   `kskLaw` (with deterministic noiseless `kskEncrypt` extension on inactive levels), a uniform
+   `kskLaw` (filling inactive levels with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`), a uniform
    mask `a` modulo `P.q (ℓ + b + s + 1)`, and an integer input error `e_in`; encrypts
    `encode hm (P.Δ (ℓ + b + s + 1)) (fun r => (x r : ℂ))`, evaluates `ckksChebBSGS`, decrypts at
    level `ℓ`, and checks whether any slot `r : Fin (2 ^ m / 2)` exceeds `ε_target` from `target r`.
@@ -64,8 +64,8 @@ Chebyshev polynomial evaluation (`ckksChebBSGS`) over real slot inputs in `[-1, 
   at relinearization levels `k ∈ [ℓ + 1, ℓ + b + s + 1]` (and calls no `mulRescale` at all when
   `b = 0` and `s = 0`). `ckksChebRelinKeyLaw` samples the finite active window `Fin (b + s + 1)`
   via `Probability.PMF.pi` and `kskLaw` and fills inactive levels `k < ℓ + 1` or
-  `k > ℓ + b + s + 1` deterministically with noiseless `kskEncrypt` so `P.ValidRelinKeys` holds
-  across all `k : ℕ` without wasting tail mass on unaccessed levels.
+  `k > ℓ + b + s + 1` deterministically with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`
+  without wasting tail mass on unaccessed levels or exposing secret-dependent keys.
 * **Worst-case error propagation with probabilistic tails:** randomness across the input mask,
   input error, and active relinearization keys is independent conditional on `s_key`. All bounds
   feed entrywise `ℓ_∞` tail events into the deterministic `decrypt_ckksChebBSGS_error_le`
@@ -88,7 +88,7 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.CKKS.ckksChebRelinKeyLaw`: active-level relinearization-key sampling law for
-  `ckksChebBSGS`, extending inactive levels deterministically with noiseless `kskEncrypt`.
+  `ckksChebBSGS`, filling inactive levels with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`.
 * `Cslib.Crypto.RLWE.CKKS.ckksChebBSGSErrorGame`: probabilistic approximate decoding-error game
   for leveled baby-step / giant-step CKKS Chebyshev polynomial evaluation.
 
@@ -177,6 +177,9 @@ private theorem toOuterMeasure_ckksChebGame_bind_le {m : ℕ} (P : LeveledParams
     (hin : inErrLaw.toOuterMeasure badIn ≤ δ_in)
     (hrlk : ∀ k, (rlkErrLaw k).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
       δ_rlk k)
+    (hcong : ∀ s_key rlk₁ rlk₂ a e_in,
+      (∀ k, ℓ + 1 ≤ k → k ≤ ℓ + (b + s) + 1 → rlk₁ k = rlk₂ k) →
+      cont s_key rlk₁ a e_in = cont s_key rlk₂ a e_in)
     (hgood : ∀ s_key rlk a e_in, P.ValidRelinKeys s_key rlk → e_in ∉ badIn →
       (cont s_key rlk a e_in).toOuterMeasure ev ≤ 0) :
     let _ : NeZero (P.q (ℓ + b + s + 1)) := ⟨(P.q_pos _).ne'⟩
@@ -189,9 +192,16 @@ private theorem toOuterMeasure_ckksChebGame_bind_le {m : ℕ} (P : LeveledParams
       ((δ_s + δ_in + ∑ k : Fin (b + s + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k : ℝ≥0) :
         ℝ≥0∞) := by
   let _ : NeZero (P.q (ℓ + b + s + 1)) := ⟨(P.q_pos _).ne'⟩
-  refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw ev _ δ_s δ_in δ_rlk hs hrlk
-    fun s_key rlk hkeys =>
-      Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
+  refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw ev
+    (fun s_key rlk => do
+      let a ← PMF.uniformOfFintype (Negacyclic (ZMod (P.q (ℓ + b + s + 1))) (2 ^ m))
+      let e_in ← inErrLaw
+      cont s_key rlk a e_in)
+    δ_s δ_in δ_rlk hs hrlk
+    (fun s_key rlk₁ rlk₂ h => by simp only [fun a e_in => hcong s_key rlk₁ rlk₂ a e_in h])
+    fun s_key rlk hkeys => by
+      simp only [pmf_norm]
+      exact Probability.PMF.toOuterMeasure_bind_le _ _ _ fun a =>
         (Probability.PMF.toOuterMeasure_bind_le_add inErrLaw _ badIn ev 0
           fun e_in _ he_ok => hgood s_key rlk a e_in hkeys he_ok).trans
           (by simpa only [add_zero] using hin)).trans_eq (by
@@ -227,7 +237,10 @@ theorem succProbability_ckksChebBSGSErrorGame_le {m b s ℓ : ℕ} (hm : 1 ≤ m
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   unfold ckksChebBSGSErrorGame
   refine toOuterMeasure_ckksChebGame_bind_le P b s ℓ secretLaw inErrLaw rlkErrLaw _ {true} _
-    δ_s δ_in δ_rlk hs hin hrlk fun s_key rlk a e_in hkeys he_ok => ?_
+    δ_s δ_in δ_rlk hs hin hrlk
+    (fun _ _ _ _ _ h => by
+      simp only [ckksChebBSGS_congr_rlk P b s ℓ c _ fun k hlo hhi _ => h k hlo (by omega)])
+    fun s_key rlk a e_in hkeys he_ok => ?_
   have hE := embedInt_encode_shift_sub_le hm (P.Δ_pos (ℓ + b + s + 1)).ne'
     (fun j => (x j : ℂ)) e_in 0 (not_not.mp he_ok)
   simp only [add_zero, map_zero, Pi.zero_apply, mul_zero] at hE
@@ -336,7 +349,10 @@ theorem succProbability_ckksChebBSGSErrorGame_noiseShift_eq_one {m b s ℓ : ℕ
     exact (MeasureTheory.OuterMeasure.mono _ hsub).trans hin
   refine (toOuterMeasure_ckksChebGame_bind_le P b s ℓ secretLaw
     (inErrLaw.map (· + k • (1 : Negacyclic ℤ (2 ^ m)))) rlkErrLaw badIn {false} _
-    0 0 (fun _ => 0) hs hin' hrlk fun s_key rlk a e_in hkeys he_ok => ?_).trans_eq (by simp)
+    0 0 (fun _ => 0) hs hin' hrlk
+    (fun _ _ _ _ _ h => by
+      simp only [ckksChebBSGS_congr_rlk P b s ℓ c _ fun j hlo hhi _ => h j hlo (by omega)])
+    fun s_key rlk a e_in hkeys he_ok => ?_).trans_eq (by simp)
   obtain ⟨e₀, he₀, rfl⟩ := not_not.mp he_ok
   have hE (r : Fin (2 ^ m / 2)) :
       ‖embedInt (pow_ne_zero m two_ne_zero)

@@ -29,12 +29,13 @@ evaluations (`CKKS.ChebyshevNoise`, `CKKS.InverseApproxNoise`, and sibling level
 modules), avoiding dependencies on polynomial-approximation leaves such as `CKKS.Chebyshev`
 (background: [CheonKimKimSong2017], [Hoeffding1963], [Vershynin2018]):
 
-1. **Windowed relinearization-key law and bind reductions** (`ckksWindowRelinKeyLaw`,
-   `toOuterMeasure_relinWindow_bind_le`, `toOuterMeasure_sparseRelin_bind_le`): samples a
-   contiguous window of `w + 1` active relinearization keys at levels `ℓ + 1, ..., ℓ + w + 1` via
-   `Probability.PMF.pi` and `kskLaw`, fills inactive levels deterministically with noiseless
-   `kskEncrypt`, and peels the secret and key-switching tail bounds (dropping unread `PMF.pure 0`
-   gap levels outside the range of `toWin : Fin n → Fin (w + 1)`) to expose `P.ValidRelinKeys`.
+1. **Windowed and sparse relinearization-key laws and bind reductions** (`ckksWindowRelinKeyLaw`,
+   `ckksSparseRelinKeyLaw`, `toOuterMeasure_relinWindow_bind_le`,
+   `toOuterMeasure_sparseRelin_bind_le`): samples active relinearization keys independently via
+   `Probability.PMF.pi` and `kskLaw` on either a contiguous window `ℓ + 1, ..., ℓ + w + 1` or an
+   explicit finite schedule `level : Fin n → ℕ`, fills every inactive and gap level with the
+   zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`, and peels the secret and key-switching tail bounds
+   to expose `P.ValidRelinKeys` for any continuation invariant off the active levels.
 2. **Shifted encoding error and sub-Gaussian polynomial tails** (`embedInt_encode_shift_sub_le`,
    `embedInt_encode_add_real_le`, `real_shift_slot_eq`, `toOuterMeasure_polyOfCoeffLaw_mul_le`,
    `toOuterMeasure_embed_poly_le`, `toOuterMeasure_shift_embed_bind_le`,
@@ -59,15 +60,26 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main definitions
 
 * `Cslib.Crypto.RLWE.CKKS.ckksWindowRelinKeyLaw`: contiguous active-window relinearization-key
-  sampling law on levels `[ℓ + 1, ℓ + w + 1]`, extended deterministically with noiseless
-  `kskEncrypt`.
+  sampling law on levels `[ℓ + 1, ℓ + w + 1]`, filling inactive levels with the zero-secret dummy
+  key `⟨fun _ => ⟨0, 0⟩⟩`.
+* `Cslib.Crypto.RLWE.CKKS.ckksSparseRelinKeyLaw`: sparse active-schedule relinearization-key
+  sampling law on `level : Fin n → ℕ`, filling all inactive and gap levels with the zero-secret
+  dummy key `⟨fun _ => ⟨0, 0⟩⟩`.
 
 ## Main results
 
+* `Cslib.Crypto.RLWE.CKKS.ckksWindowRelinKeyLaw_map_inactive`,
+  `Cslib.Crypto.RLWE.CKKS.ckksSparseRelinKeyLaw_map_off_schedule`: constant zero-secret dummy
+  marginals outside the active window or schedule.
+* `Cslib.Crypto.RLWE.CKKS.exists_isKSK_of_mem_support_ckksWindowRelinKeyLaw`,
+  `Cslib.Crypto.RLWE.CKKS.exists_isKSK_of_mem_support_ckksSparseRelinKeyLaw`: active-level `IsKSK`
+  support witnesses for `ckksWindowRelinKeyLaw` and `ckksSparseRelinKeyLaw`.
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_relinWindow_bind_le`: tail union bound peeling the secret
-  and contiguous relinearization-key window to expose `P.ValidRelinKeys`.
-* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_sparseRelin_bind_le`: sparse-window specialization
-  dropping unread `PMF.pure 0` gap levels outside the range of a map `toWin : Fin n → Fin (w + 1)`.
+  and contiguous relinearization-key window to expose `P.ValidRelinKeys` under active-window
+  congruence.
+* `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_sparseRelin_bind_le`: tail union bound peeling the secret
+  and sparse relinearization-key schedule `level : Fin n → ℕ` to expose `P.ValidRelinKeys` under
+  active-schedule congruence.
 * `Cslib.Crypto.RLWE.CKKS.toOuterMeasure_powFiveRot_bind_le`: peels conditional power-of-5
   rotation keys on `Fin (m - 1)` at level `lvl` when `active = true` (or the all-zero key family
   when `active = false`).
@@ -112,7 +124,8 @@ open scoped NNReal ENNReal
 /-- Sampling distribution of per-level relinearization keys on the contiguous active window
 `ℓ + 1, ..., ℓ + w + 1`: draws `Fin (w + 1)` active keys independently via `Probability.PMF.pi`
 and `kskLaw` with uniform masks and integer errors reduced modulo each level modulus, and fills
-inactive levels `k < ℓ + 1` or `k > ℓ + w + 1` deterministically with noiseless `kskEncrypt`. -/
+inactive levels `k < ℓ + 1` or `k > ℓ + w + 1` deterministically with the zero-secret dummy key
+`⟨fun _ => ⟨0, 0⟩⟩`. -/
 @[expose] noncomputable def ckksWindowRelinKeyLaw {m : ℕ} (P : LeveledParams m) (ℓ w : ℕ)
     (s_key : Negacyclic ℤ (2 ^ m))
     (rlkErrLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m))) :
@@ -126,7 +139,112 @@ inactive levels `k < ℓ + 1` or `k > ℓ + w + 1` deterministically with noisel
       if hk : ℓ + 1 ≤ k ∧ k ≤ ℓ + w + 1 then
         (show ℓ + 1 + (k - (ℓ + 1)) = k by omega) ▸ rlkFin ⟨k - (ℓ + 1), by omega⟩
       else
-        kskEncrypt P.b (castPoly (q := P.q k) s_key) ((castPoly (q := P.q k) s_key) ^ 2) 0 0
+        ⟨fun _ => ⟨0, 0⟩⟩
+
+/-- Sampling distribution of per-level relinearization keys on an explicit finite active schedule
+`level : Fin n → ℕ`: draws `Fin n` active keys independently via `Probability.PMF.pi` and `kskLaw`
+at each `level i`, and fills every inactive and gap level outside `Set.range level`
+deterministically with the zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`. -/
+@[expose] noncomputable def ckksSparseRelinKeyLaw {m n : ℕ} (P : LeveledParams m)
+    (level : Fin n → ℕ) (s_key : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : Fin n → PMF (Negacyclic ℤ (2 ^ m))) :
+    PMF ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) :=
+  let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
+  (Probability.PMF.pi fun i : Fin n =>
+    let sk : Negacyclic (ZMod (P.q (level i))) (2 ^ m) := castPoly s_key
+    kskLaw (P.ksLen (level i)) P.b
+      ((rlkErrLaw i).map (castPoly (q := P.q (level i)))) sk (sk ^ 2)).map
+    fun rlkFin k =>
+      (Fin.findSome? fun i : Fin n =>
+        if h : level i = k then some (h ▸ rlkFin i) else none).getD ⟨fun _ => ⟨0, 0⟩⟩
+
+private theorem ckksWindowRelinKeyLaw_eq_sparse {m ℓ w : ℕ} (P : LeveledParams m)
+    (s_key : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m))) :
+    ckksWindowRelinKeyLaw P ℓ w s_key rlkErrLaw =
+      ckksSparseRelinKeyLaw P (fun j : Fin (w + 1) => ℓ + 1 + j.val) s_key rlkErrLaw := by
+  simp only [ckksWindowRelinKeyLaw, ckksSparseRelinKeyLaw]
+  congr 1
+  funext rlkFin k
+  by_cases hk : ℓ + 1 ≤ k ∧ k ≤ ℓ + w + 1
+  · have hfind : (Fin.findSome? fun j : Fin (w + 1) =>
+        if h : ℓ + 1 + j.val = k then some (h ▸ rlkFin j) else none) =
+        some ((show ℓ + 1 + (k - (ℓ + 1)) = k by omega) ▸ rlkFin ⟨k - (ℓ + 1), by omega⟩) :=
+      Fin.findSome?_eq_some_iff.mpr ⟨⟨k - (ℓ + 1), by omega⟩, by
+        simp only [show ℓ + 1 + (k - (ℓ + 1)) = k by omega, ↓reduceDIte], fun j hj => by
+        have hj' : j.val < k - (ℓ + 1) := hj
+        exact dite_eq_right (by omega)⟩
+    rw [dite_eq_left hk, hfind, Option.getD_some]
+  · have hfind : (Fin.findSome? fun j : Fin (w + 1) =>
+        if h : ℓ + 1 + j.val = k then some (h ▸ rlkFin j) else none) = none :=
+      Fin.findSome?_eq_none_iff.mpr fun j => dite_eq_right (by omega)
+    rw [dite_eq_right hk, hfind, Option.getD_none]
+
+/-- At any level `k` outside `Set.range level`, the marginal of `ckksSparseRelinKeyLaw` is the
+constant zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`. -/
+theorem ckksSparseRelinKeyLaw_map_off_schedule {m n : ℕ} (P : LeveledParams m)
+    (level : Fin n → ℕ) (s_key : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : Fin n → PMF (Negacyclic ℤ (2 ^ m)))
+    (k : ℕ) (hk : ∀ i : Fin n, level i ≠ k) :
+    (ckksSparseRelinKeyLaw P level s_key rlkErrLaw).map (fun rlk => rlk k) =
+      PMF.pure ⟨fun _ => ⟨0, 0⟩⟩ := by
+  have hfind (rlkFin : (i : Fin n) → KeySwitchKey (2 ^ m) (P.q (level i)) (P.ksLen (level i))) :
+      (Fin.findSome? fun i : Fin n =>
+        if h : level i = k then some (h ▸ rlkFin i) else none).getD ⟨fun _ => ⟨0, 0⟩⟩ =
+        ⟨fun _ => ⟨0, 0⟩⟩ := by
+    rw [Fin.findSome?_eq_none_iff.mpr fun i => dite_eq_right (hk i), Option.getD_none]
+  rw [ckksSparseRelinKeyLaw, PMF.map_comp]
+  exact (congrArg (fun f => PMF.map f _) (funext hfind)).trans (PMF.map_const _ _)
+
+/-- At any inactive level `k` outside `[ℓ + 1, ℓ + w + 1]`, the marginal of
+`ckksWindowRelinKeyLaw` is the constant zero-secret dummy key `⟨fun _ => ⟨0, 0⟩⟩`. -/
+theorem ckksWindowRelinKeyLaw_map_inactive {m ℓ w : ℕ} (P : LeveledParams m)
+    (s_key : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    (k : ℕ) (hk : k < ℓ + 1 ∨ ℓ + w + 1 < k) :
+    (ckksWindowRelinKeyLaw P ℓ w s_key rlkErrLaw).map (fun rlk => rlk k) =
+      PMF.pure ⟨fun _ => ⟨0, 0⟩⟩ := by
+  rw [ckksWindowRelinKeyLaw_eq_sparse]
+  exact ckksSparseRelinKeyLaw_map_off_schedule P _ s_key rlkErrLaw k fun j => by omega
+
+/-- At any active level `level i` of an injective schedule `level`, every key family in the
+support of `ckksSparseRelinKeyLaw` carries a valid `IsKSK` relinearization key with error in
+`(rlkErrLaw i).support`. -/
+theorem exists_isKSK_of_mem_support_ckksSparseRelinKeyLaw {m n : ℕ} (P : LeveledParams m)
+    {level : Fin n → ℕ} (hinj : Function.Injective level)
+    (s_key : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : Fin n → PMF (Negacyclic ℤ (2 ^ m)))
+    {rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (hmem : rlk ∈ (ckksSparseRelinKeyLaw P level s_key rlkErrLaw).support) (i : Fin n) :
+    let _ : NeZero (P.q (level i)) := ⟨(P.q_pos _).ne'⟩
+    ∃ e, IsKSK P.b (castPoly s_key) ((castPoly s_key) ^ 2) (rlk (level i)) e ∧
+      ∀ j, e j ∈ (rlkErrLaw i).support := by
+  let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
+  rw [ckksSparseRelinKeyLaw, PMF.mem_support_map_iff] at hmem
+  obtain ⟨rlkFin, hpi, rfl⟩ := hmem
+  have hi := (Probability.PMF.mem_support_pi_iff _ rlkFin).mp hpi i
+  have hfind : (Fin.findSome? fun j : Fin n =>
+      if h : level j = level i then some (h ▸ rlkFin j) else none) = some (rlkFin i) :=
+    Fin.findSome?_eq_some_iff.mpr ⟨i, by simp, fun j hj =>
+      dite_eq_right fun h => hj.ne (hinj h)⟩
+  dsimp only
+  rw [hfind, Option.getD_some]
+  exact exists_isKSK_of_mem_support_kskLaw hi
+
+/-- At any active level `ℓ + 1 + j.val` in the window `[ℓ + 1, ℓ + w + 1]`, every key family in
+the support of `ckksWindowRelinKeyLaw` carries a valid `IsKSK` relinearization key with error in
+`(rlkErrLaw j).support`. -/
+theorem exists_isKSK_of_mem_support_ckksWindowRelinKeyLaw {m ℓ w : ℕ} (P : LeveledParams m)
+    (s_key : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m)))
+    {rlk : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)}
+    (hmem : rlk ∈ (ckksWindowRelinKeyLaw P ℓ w s_key rlkErrLaw).support) (j : Fin (w + 1)) :
+    let _ : NeZero (P.q (ℓ + 1 + j.val)) := ⟨(P.q_pos _).ne'⟩
+    ∃ e, IsKSK P.b (castPoly s_key) ((castPoly s_key) ^ 2) (rlk (ℓ + 1 + j.val)) e ∧
+      ∀ d, e d ∈ (rlkErrLaw j).support := by
+  rw [ckksWindowRelinKeyLaw_eq_sparse] at hmem
+  exact exists_isKSK_of_mem_support_ckksSparseRelinKeyLaw P
+    (fun _ _ h => Fin.ext (by omega)) s_key rlkErrLaw hmem j
 
 private theorem validRelin_cast {m : ℕ} (P : LeveledParams m) (s_key : Negacyclic ℤ (2 ^ m))
     {k₁ k₂ : ℕ} (h : k₁ = k₂) (ksk : KeySwitchKey (2 ^ m) (P.q k₁) (P.ksLen k₁))
@@ -138,8 +256,68 @@ private theorem validRelin_cast {m : ℕ} (P : LeveledParams m) (s_key : Negacyc
   subst h
   exact hvalid
 
+/-- Outer-measure union bound peeling `secretLaw` and `ckksSparseRelinKeyLaw P level` to expose
+`P.ValidRelinKeys s_key rlk` for any continuation `cont` that depends on `rlk` only at active
+levels `level i`. -/
+theorem toOuterMeasure_sparseRelin_bind_le {m n : ℕ} (P : LeveledParams m)
+    (level : Fin n → ℕ)
+    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (rlkErrLaw : Fin n → PMF (Negacyclic ℤ (2 ^ m)))
+    (ev : Set Bool)
+    (cont : Negacyclic ℤ (2 ^ m) → ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) →
+      PMF Bool)
+    (δ_s err : ℝ≥0) (δ_rlk : Fin n → ℝ≥0)
+    (hs : secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
+    (hrlk : ∀ i, (rlkErrLaw i).toOuterMeasure {e | ¬ ∀ j, |e.coeffs j| ≤ (P.kskBound : ℤ)} ≤
+      δ_rlk i)
+    (hcong : ∀ s_key rlk₁ rlk₂, (∀ i : Fin n, rlk₁ (level i) = rlk₂ (level i)) →
+      cont s_key rlk₁ = cont s_key rlk₂)
+    (hgood : ∀ s_key rlk, P.ValidRelinKeys s_key rlk →
+      (cont s_key rlk).toOuterMeasure ev ≤ err) :
+    (secretLaw.bind fun s_key => (ckksSparseRelinKeyLaw P level s_key rlkErrLaw).bind fun rlk =>
+      cont s_key rlk).toOuterMeasure ev ≤
+      (δ_s + err + ∑ i : Fin n, (P.ksLen (level i) : ℝ≥0) * δ_rlk i : ℝ≥0) := by
+  let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
+  simp only [ckksSparseRelinKeyLaw, pmf_norm, PMF.bind_map, ENNReal.coe_add]
+  set S_rlk : ℝ≥0 := ∑ i : Fin n, (P.ksLen (level i) : ℝ≥0) * δ_rlk i
+  refine (Probability.PMF.toOuterMeasure_bind_le_add secretLaw _ _ ev
+    ((S_rlk + err : ℝ≥0) : ℝ≥0∞) fun s_key _ hs_ok => ?_).trans
+    ((add_le_add hs le_rfl).trans_eq (by
+      push_cast
+      ac_rfl))
+  refine toOuterMeasure_pi_kskLaw_bind_le P.b P.kskBound rlkErrLaw _ _ δ_rlk hrlk ev _
+    fun rlkFin hrlk_ok => ?_
+  let rlkGhost : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k) := fun k =>
+    (Fin.findSome? fun i : Fin n =>
+      if h : level i = k then some (h ▸ rlkFin i) else none).getD
+      (kskEncrypt P.b (castPoly (q := P.q k) s_key) ((castPoly (q := P.q k) s_key) ^ 2) 0 0)
+  rw [hcong s_key _ rlkGhost fun i => ?_]
+  · refine hgood s_key rlkGhost ⟨not_not.mp hs_ok, fun k => ?_⟩
+    dsimp only [rlkGhost]
+    cases h : Fin.findSome? (fun i : Fin n =>
+        if h : level i = k then some (h ▸ rlkFin i) else none) with
+    | none =>
+      exact ⟨0, isKSK_kskEncrypt P.b (castPoly (q := P.q k) s_key)
+        ((castPoly (q := P.q k) s_key) ^ 2) 0 0, fun _ _ => by simp⟩
+    | some ksk =>
+      obtain ⟨j, hj, _⟩ := Fin.findSome?_eq_some_iff.mp h
+      by_cases hlj : level j = k
+      · rw [dite_eq_left hlj, Option.some.injEq] at hj
+        simpa only [Option.getD_some, ← hj] using validRelin_cast P s_key hlj (rlkFin j) (hrlk_ok j)
+      · rw [dite_eq_right hlj] at hj
+        exact nomatch hj
+  · dsimp only [rlkGhost]
+    cases h : Fin.findSome? (fun j : Fin n =>
+        if h : level j = level i then some (h ▸ rlkFin j) else none) with
+    | some _ => rfl
+    | none =>
+      have hi := Fin.findSome?_eq_none_iff.mp h i
+      rw [dite_eq_left rfl] at hi
+      exact nomatch hi
+
 /-- Outer-measure union bound peeling `secretLaw` and `ckksWindowRelinKeyLaw P ℓ w` to expose
-`P.ValidRelinKeys s_key rlk` for the continuation `cont`. -/
+`P.ValidRelinKeys s_key rlk` for any continuation `cont` that depends on `rlk` only on the
+active window `[ℓ + 1, ℓ + w + 1]`. -/
 theorem toOuterMeasure_relinWindow_bind_le {m ℓ w : ℕ} (P : LeveledParams m)
     (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rlkErrLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -150,80 +328,20 @@ theorem toOuterMeasure_relinWindow_bind_le {m ℓ w : ℕ} (P : LeveledParams m)
     (hs : secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
     (hrlk : ∀ k, (rlkErrLaw k).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
       δ_rlk k)
+    (hcong : ∀ s_key rlk₁ rlk₂, (∀ k, ℓ + 1 ≤ k → k ≤ ℓ + w + 1 → rlk₁ k = rlk₂ k) →
+      cont s_key rlk₁ = cont s_key rlk₂)
     (hgood : ∀ s_key rlk, P.ValidRelinKeys s_key rlk →
       (cont s_key rlk).toOuterMeasure ev ≤ err) :
     (secretLaw.bind fun s_key => (ckksWindowRelinKeyLaw P ℓ w s_key rlkErrLaw).bind fun rlk =>
       cont s_key rlk).toOuterMeasure ev ≤
       (δ_s + err + ∑ k : Fin (w + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
-  let _ : ∀ k : ℕ, NeZero (P.q k) := fun k => ⟨(P.q_pos k).ne'⟩
-  simp only [ckksWindowRelinKeyLaw, pmf_norm, PMF.bind_map, ENNReal.coe_add]
-  set S_rlk : ℝ≥0 := ∑ k : Fin (w + 1), (P.ksLen (ℓ + 1 + k.val) : ℝ≥0) * δ_rlk k
-  refine (Probability.PMF.toOuterMeasure_bind_le_add secretLaw _ _ ev
-    ((S_rlk + err : ℝ≥0) : ℝ≥0∞) fun s_key _ hs_ok => ?_).trans
-    ((add_le_add hs le_rfl).trans_eq (by
-      push_cast
-      ac_rfl))
-  refine toOuterMeasure_pi_kskLaw_bind_le P.b P.kskBound rlkErrLaw _ _ δ_rlk hrlk ev _
-    fun rlkFin hrlk_ok => hgood s_key _ ⟨not_not.mp hs_ok, fun k => ?_⟩
-  by_cases hk : ℓ + 1 ≤ k ∧ k ≤ ℓ + w + 1
-  · rw [dite_eq_left hk]
-    exact validRelin_cast P s_key (show ℓ + 1 + (k - (ℓ + 1)) = k by omega)
-      (rlkFin ⟨k - (ℓ + 1), by omega⟩) (hrlk_ok ⟨k - (ℓ + 1), by omega⟩)
-  · rw [dite_eq_right hk]
-    exact ⟨0, isKSK_kskEncrypt P.b (castPoly (q := P.q k) s_key)
-      ((castPoly (q := P.q k) s_key) ^ 2) 0 0, fun _ _ => by simp⟩
-
-/-- Outer-measure union bound peeling `secretLaw` and a sparse `ckksWindowRelinKeyLaw P ℓ w`
-whose unread gap levels outside the range of a general map `toWin : Fin n → Fin (w + 1)`
-sample deterministic zero error `PMF.pure 0`, charging only the active levels `toWin k`. -/
-theorem toOuterMeasure_sparseRelin_bind_le {m ℓ w n : ℕ} (P : LeveledParams m)
-    (secretLaw : PMF (Negacyclic ℤ (2 ^ m)))
-    (rlkErrLaw : Fin n → PMF (Negacyclic ℤ (2 ^ m)))
-    (winLaw : Fin (w + 1) → PMF (Negacyclic ℤ (2 ^ m)))
-    (toWin : Fin n → Fin (w + 1))
-    (hwin_gap : ∀ j, j ∉ Set.range toWin → winLaw j = PMF.pure 0)
-    (hwin_eq : ∀ k, winLaw (toWin k) = rlkErrLaw k)
-    (ev : Set Bool)
-    (cont : Negacyclic ℤ (2 ^ m) → ((k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)) →
-      PMF Bool)
-    (δ_s err : ℝ≥0) (δ_rlk : Fin n → ℝ≥0)
-    (hs : secretLaw.toOuterMeasure {s_key | ¬ ∀ i, |s_key.coeffs i| ≤ (P.secretBound : ℤ)} ≤ δ_s)
-    (hrlk : ∀ k, (rlkErrLaw k).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
-      δ_rlk k)
-    (hgood : ∀ s_key rlk, P.ValidRelinKeys s_key rlk →
-      (cont s_key rlk).toOuterMeasure ev ≤ err) :
-    (secretLaw.bind fun s_key =>
-      (ckksWindowRelinKeyLaw P ℓ w s_key winLaw).bind fun rlk =>
-      cont s_key rlk).toOuterMeasure ev ≤
-      (δ_s + err + ∑ k : Fin n, (P.ksLen (ℓ + 1 + (toWin k).val) : ℝ≥0) * δ_rlk k : ℝ≥0) := by
-  let δ_win : Fin (w + 1) → ℝ≥0 := fun j =>
-    ∑ k ∈ Finset.univ.filter (fun k => toWin k = j), δ_rlk k
-  have hwin : ∀ j : Fin (w + 1),
-      (winLaw j).toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (P.kskBound : ℤ)} ≤
-        (δ_win j : ℝ≥0∞) := fun j => by
-    by_cases h : ∃ k, toWin k = j
-    · obtain ⟨k, rfl⟩ := h
-      rw [hwin_eq k]
-      exact (hrlk k).trans (ENNReal.coe_le_coe.mpr
-        (Finset.single_le_sum (f := δ_rlk) (fun _ _ => zero_le)
-          (Finset.mem_filter.mpr ⟨Finset.mem_univ k, rfl⟩)))
-    · rw [hwin_gap j (by simpa only [Set.mem_range] using h)]
-      exact (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun e he i => by
-        rw [(PMF.mem_support_pure_iff (0 : Negacyclic ℤ (2 ^ m)) e).mp he]
-        simp).trans (zero_le)
-  refine (toOuterMeasure_relinWindow_bind_le P secretLaw winLaw ev cont δ_s err δ_win hs hwin
-    hgood).trans_eq ?_
-  congr 2
-  calc ∑ j : Fin (w + 1), (P.ksLen (ℓ + 1 + j.val) : ℝ≥0) * δ_win j
-      = ∑ j : Fin (w + 1),
-          ∑ k ∈ Finset.univ.filter (fun k => toWin k = j),
-            (P.ksLen (ℓ + 1 + (toWin k).val) : ℝ≥0) * δ_rlk k :=
-        Finset.sum_congr rfl fun j _ => by
-          rw [Finset.mul_sum]
-          exact Finset.sum_congr rfl fun k hk => by
-            rw [(Finset.mem_filter.mp hk).2]
-    _ = ∑ k : Fin n, (P.ksLen (ℓ + 1 + (toWin k).val) : ℝ≥0) * δ_rlk k :=
-        Finset.sum_fiberwise Finset.univ toWin _
+  simp only [ckksWindowRelinKeyLaw_eq_sparse]
+  exact toOuterMeasure_sparseRelin_bind_le P (fun j : Fin (w + 1) => ℓ + 1 + j.val)
+    secretLaw rlkErrLaw ev cont δ_s err δ_rlk hs hrlk
+    (fun s_key rlk₁ rlk₂ h => hcong s_key rlk₁ rlk₂ fun k hlo hhi => by
+      obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hlo
+      exact h ⟨d, by omega⟩)
+    hgood
 
 /-- Canonical-embedding error bound for `encode hm Δ z + (e + shift)` around the shifted slot
 vector `z j + Δ⁻¹ * embedInt shift j`, reusing `norm_embedInt_encode_sub_le`. -/

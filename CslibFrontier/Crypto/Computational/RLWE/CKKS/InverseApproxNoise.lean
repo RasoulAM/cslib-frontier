@@ -132,7 +132,7 @@ and an integer input error `e_in`, and returns `true` iff some slot exceeds `ε_
   | 0 =>
       pure (decide (∃ j : Fin (2 ^ m / 2),
         ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) 0
-          (ckksInv P (fun _ => kskEncrypt P.b 0 0 0 0) 0 ℓ 0) j - (z j)⁻¹‖))
+          (ckksInv P (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) 0 ℓ 0) j - (z j)⁻¹‖))
   | s + 1 =>
       let _ : NeZero (P.q (ℓ + (s + 1))) := ⟨(P.q_pos _).ne'⟩
       do
@@ -210,10 +210,10 @@ theorem succProbability_ckksInvErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : 
       Set.mem_singleton_iff, decide_eq_true_eq]
     have hno : ¬ ∃ j : Fin (2 ^ m / 2),
         ε_out < ‖decrypt (pow_ne_zero m two_ne_zero) (P.Δ ℓ) 0
-          (ckksInv P (fun _ => kskEncrypt P.b 0 0 0 0) 0 ℓ 0) j - (z j)⁻¹‖ := by
+          (ckksInv P (fun _ => ⟨fun _ => ⟨0, 0⟩⟩) 0 ℓ 0) j - (z j)⁻¹‖ := by
       rintro ⟨j, hj⟩
       have hdec := decrypt_ckksInv_error_le P (s := 0)
-        (rlk := fun _ => kskEncrypt P.b 0 0 0 0) (fun h => absurd rfl h) 0 0 z
+        (rlk := fun _ => ⟨fun _ => ⟨0, 0⟩⟩) (fun h => absurd rfl h) 0 0 z
         (M_y := M_y) (E_in := ((2 ^ m : ℕ) : ℝ) / 2 + E_in)
         (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h) hnowrap j (hz j)
       rw [map_zero] at hdec
@@ -224,7 +224,11 @@ theorem succProbability_ckksInvErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : 
     rw [ite_eq_right hr]
     unfold ckksInvErrorGame
     refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {true} _ δ_s δ_in δ_rlk
-      (hs hr) (hrlk hr) fun s_key rlk hkeys => ?_).trans_eq (by
+      (hs hr) (hrlk hr)
+      (fun _ _ _ h => by
+        simp only [fun ct => ckksInv_congr_rlk P (s + 1) ℓ ct fun k hlo hhi =>
+          h k hlo (by omega)])
+      fun s_key rlk hkeys => ?_).trans_eq (by
         push_cast
         ac_rfl)
     refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
@@ -328,6 +332,9 @@ theorem succProbability_ckksInvErrorGame_shift_eq_one {m r ℓ : ℕ} (hr : r �
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
     (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k))
+    (fun _ _ _ h => by
+      simp only [fun ct => ckksInv_congr_rlk P (s + 1) ℓ ct fun k hlo hhi =>
+        h k hlo (by omega)])
     fun s_key rlk hkeys => ?_).trans_eq (by simp)
   refine PMF.toOuterMeasure_bind_le _ _ _ fun a =>
     toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + (s + 1))).ne' inErrLaw shift z hin _
@@ -376,7 +383,12 @@ theorem succProbability_ckksDivErrorGame_le {m r ℓ : ℕ} (hm : 1 ≤ m) (P : 
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   unfold ckksDivErrorGame
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {true} _
-    δ_s (δ_a + if r = 0 then 0 else δ_b) δ_rlk hs hrlk fun s_key rlk hkeys => ?_).trans_eq (by
+    δ_s (δ_a + if r = 0 then 0 else δ_b) δ_rlk hs hrlk
+    (fun _ _ _ h => by
+      have hdiv := fun ct_a ct_b => ckksDiv_congr_rlk P r ℓ ct_a ct_b fun k hlo hhi =>
+        h k hlo (by omega)
+      cases r <;> simp only [hdiv])
+    fun s_key rlk hkeys => ?_).trans_eq (by
       push_cast
       ac_rfl)
   refine PMF.toOuterMeasure_bind_le _ _ _ fun a_a => ?_
@@ -522,6 +534,10 @@ theorem succProbability_ckksDivErrorGame_shift_eq_one {m r ℓ : ℕ}
   refine (toOuterMeasure_relinWindow_bind_le P secretLaw rlkErrLaw {false} _ 0 0 (fun _ => 0)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs)
     (fun k => ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp (hrlk k))
+    (fun _ _ _ h => by
+      have hdiv := fun ct_a ct_b => ckksDiv_congr_rlk P r ℓ ct_a ct_b fun k hlo hhi =>
+        h k hlo (by omega)
+      cases r <;> simp only [hdiv])
     fun s_key rlk hkeys => ?_).trans_eq (by simp)
   refine PMF.toOuterMeasure_bind_le _ _ _ fun a_a =>
     toOuterMeasure_shift_embed_bind_le hm (P.Δ_pos (ℓ + 1)).ne' aErrLaw shift a ha_supp _

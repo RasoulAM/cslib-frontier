@@ -10,17 +10,13 @@ module
 import CslibFrontier.Algorithms.Lean.Sort.Bitonic.Correctness
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Argmax
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Chebyshev -- shake: keep
+import CslibFrontier.Crypto.Computational.RLWE.CKKS.ChebyshevNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.Concrete
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.InverseApprox -- shake: keep
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNorm
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LayerNormNoise
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.LogisticRegression
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSort
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.MaxSortNoise
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.SigmoidApprox
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.Softmax
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.SoftmaxNoise
-import CslibFrontier.Crypto.Computational.RLWE.CKKS.SqrtApprox
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.TransformerBlock
 import CslibFrontier.Crypto.Computational.RLWE.CKKSAndTFHE.LiMicciancio
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.MatMul
@@ -5610,5 +5606,118 @@ private example (i j : Fin 2) :
         linarith) i j
 
 end TransformerBlockWitnesses
+
+/-! ### Windowed and Sparse Relinearization-Key Zero-Secret Dummy Witnesses -/
+
+section RelinKeyZeroSecretDummyWitnesses
+
+private theorem relinKey_ne_dummy_of_isKSK_zero_err {s_key : Negacyclic ℤ (2 ^ 1)}
+    (hs1 : (s_key ^ 2).coeffs 1 = -2)
+    {k : ℕ}
+    (ksk : KeySwitchKey (2 ^ 1) ((snParams 1).q k) ((snParams 1).ksLen k))
+    (e : Fin ((snParams 1).ksLen k) → Negacyclic ℤ (2 ^ 1))
+    (hisksk : IsKSK (snParams 1).b (castPoly s_key) ((castPoly s_key) ^ 2) ksk e)
+    (he0 : e ⟨0, by simp [snParams]⟩ = 0) :
+    ksk ≠ ⟨fun _ => ⟨0, 0⟩⟩ := by
+  intro hdummy
+  have hph := hisksk ⟨0, by simp [snParams]⟩
+  rw [hdummy, he0, map_zero, add_zero, ← map_pow] at hph
+  simp only [Ciphertext.phase, zero_mul, sub_zero, pow_zero, one_smul] at hph
+  have hc := congrArg (fun p => p.coeffs 1) hph
+  change (0 : ZMod ((snParams 1).q k)) = ((s_key ^ 2).coeffs 1 : ZMod ((snParams 1).q k)) at hc
+  rw [hs1] at hc
+  have hdvd : (((snParams 1).q k : ℕ) : ℤ) ∣ (-2 : ℤ) :=
+    (ZMod.intCast_zmod_eq_zero_iff_dvd (-2) ((snParams 1).q k)).mp hc.symm
+  have hq : (2 : ℤ) < ((snParams 1).q k : ℕ) := by
+    have hpow : 2 < 2 ^ (44 + 34 * k) :=
+      lt_of_lt_of_le (by decide : 2 < 2 ^ 2) (Nat.pow_le_pow_right (by decide) (by omega))
+    exact_mod_cast hpow
+  have hle := Int.le_of_dvd (by decide : (0 : ℤ) < 2) (dvd_neg.mp hdvd)
+  omega
+
+-- Regression witness 1 (`ckksWindowRelinKeyLaw` and `ckksChebRelinKeyLaw`): distinct ternary
+-- secrets `sPos = ![1, -1]`, `sNeg = ![-1, 1]`, and `0` produce the identical constant dummy key
+-- `⟨fun _ => ⟨0, 0⟩⟩` at inactive levels `k = 0` and `k = 3`, while active level `k = 1` produces
+-- a genuine non-dummy `IsKSK` key encrypting `sPos ^ 2`.
+private example :
+    let P := snParams 1
+    let sPos : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![1, -1]
+    let sNeg : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![-1, 1]
+    sPos ≠ sNeg ∧
+      sPos ^ 2 ≠ 0 ∧
+      (∀ i, |sPos.coeffs i| ≤ (P.secretBound : ℤ)) ∧
+      (∀ s_key ∈ ({sPos, sNeg, 0} : Set (Negacyclic ℤ (2 ^ 1))),
+        (∀ k ∈ ({0, 3} : Set ℕ),
+          (ckksWindowRelinKeyLaw P 0 1 s_key (fun _ => PMF.pure 0)).map (fun rlk => rlk k) =
+            PMF.pure ⟨fun _ => ⟨0, 0⟩⟩ ∧
+          (ckksChebRelinKeyLaw P 1 0 0 s_key (fun _ => PMF.pure 0)).map (fun rlk => rlk k) =
+            PMF.pure ⟨fun _ => ⟨0, 0⟩⟩)) ∧
+      (∀ rlk ∈ (ckksWindowRelinKeyLaw P 0 1 sPos (fun _ => PMF.pure 0)).support,
+        (∃ e, IsKSK P.b (castPoly sPos) ((castPoly sPos) ^ 2) (rlk 1) e ∧
+          ∀ j, e j = 0) ∧ rlk 1 ≠ ⟨fun _ => ⟨0, 0⟩⟩) ∧
+      (∀ rlk ∈ (ckksChebRelinKeyLaw P 1 0 0 sPos (fun _ => PMF.pure 0)).support,
+        (∃ e, IsKSK P.b (castPoly sPos) ((castPoly sPos) ^ 2) (rlk 1) e ∧
+          ∀ j, e j = 0) ∧ rlk 1 ≠ ⟨fun _ => ⟨0, 0⟩⟩) := by
+  intro P sPos sNeg
+  have hsq1 : (sPos ^ 2).coeffs 1 = -2 := by decide
+  have hne : sPos ≠ sNeg := fun h => by
+    have h0 := congrArg (fun p => p.coeffs 0) h
+    simp [sPos, sNeg] at h0
+  have hsq_ne : sPos ^ 2 ≠ 0 := fun h => by
+    have h1 := congrArg (fun p => p.coeffs 1) h
+    simp [hsq1] at h1
+  refine ⟨hne, hsq_ne, fun i => by fin_cases i <;> decide, ?_, ?_, ?_⟩
+  · intro s_key _ k hk
+    rcases hk with rfl | rfl <;>
+      exact ⟨ckksWindowRelinKeyLaw_map_inactive P s_key _ _ (by omega),
+        ckksWindowRelinKeyLaw_map_inactive P s_key _ _ (by omega)⟩
+  · intro rlk hmem
+    obtain ⟨e, hisksk, he_supp⟩ :=
+      exists_isKSK_of_mem_support_ckksWindowRelinKeyLaw P sPos _ hmem ⟨0, by decide⟩
+    have he0 : ∀ j, e j = 0 := fun j => (PMF.mem_support_pure_iff 0 (e j)).mp (he_supp j)
+    exact ⟨⟨e, hisksk, he0⟩, relinKey_ne_dummy_of_isKSK_zero_err hsq1 _ e hisksk (he0 _)⟩
+  · intro rlk hmem
+    obtain ⟨e, hisksk, he_supp⟩ :=
+      exists_isKSK_of_mem_support_ckksWindowRelinKeyLaw P sPos _ hmem ⟨0, by decide⟩
+    have he0 : ∀ j, e j = 0 := fun j => (PMF.mem_support_pure_iff 0 (e j)).mp (he_supp j)
+    exact ⟨⟨e, hisksk, he0⟩, relinKey_ne_dummy_of_isKSK_zero_err hsq1 _ e hisksk (he0 _)⟩
+
+-- Regression witness 2 (`ckksSparseRelinKeyLaw`): proves both outer inactive and internal gap
+-- levels emit `PMF.pure ⟨fun _ => ⟨0, 0⟩⟩` independent of `s_key` for an explicit non-contiguous
+-- sparse schedule `![1, 4, 6]`, alongside positive non-dummy `IsKSK` witnesses at active levels
+-- `1` and `4`.
+private example :
+    let P := snParams 1
+    let sPos : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![1, -1]
+    let sNeg : Negacyclic ℤ (2 ^ 1) := Negacyclic.ofCoeffs ![-1, 1]
+    let sched : Fin 3 → ℕ := ![1, 4, 6]
+    (∀ s_key ∈ ({sPos, sNeg, 0} : Set (Negacyclic ℤ (2 ^ 1))),
+      ∀ k ∈ ({0, 2, 3, 5, 7} : Set ℕ),
+        (ckksSparseRelinKeyLaw P sched s_key (fun _ => PMF.pure 0)).map (fun rlk => rlk k) =
+          PMF.pure ⟨fun _ => ⟨0, 0⟩⟩) ∧
+    (∀ rlk ∈ (ckksSparseRelinKeyLaw P sched sPos (fun _ => PMF.pure 0)).support,
+      ((∃ e, IsKSK P.b (castPoly sPos) ((castPoly sPos) ^ 2) (rlk 1) e ∧
+          ∀ j, e j = 0) ∧ rlk 1 ≠ ⟨fun _ => ⟨0, 0⟩⟩) ∧
+      ((∃ e, IsKSK P.b (castPoly sPos) ((castPoly sPos) ^ 2) (rlk 4) e ∧
+          ∀ j, e j = 0) ∧ rlk 4 ≠ ⟨fun _ => ⟨0, 0⟩⟩)) := by
+  intro P sPos sNeg sched
+  have hsq1 : (sPos ^ 2).coeffs 1 = -2 := by decide
+  have hinj : Function.Injective sched := by
+    intro a b h
+    fin_cases a <;> fin_cases b <;> simp [sched] at h ⊢
+  refine ⟨fun s_key _ k hk => ?_, fun rlk hmem => ⟨?_, ?_⟩⟩
+  · rcases hk with rfl | rfl | rfl | rfl | rfl <;>
+      exact ckksSparseRelinKeyLaw_map_off_schedule P sched s_key _ _ fun i => by
+        fin_cases i <;> decide
+  · obtain ⟨e, hisksk, he_supp⟩ :=
+      exists_isKSK_of_mem_support_ckksSparseRelinKeyLaw P hinj sPos _ hmem ⟨0, by decide⟩
+    have he0 : ∀ j, e j = 0 := fun j => (PMF.mem_support_pure_iff 0 (e j)).mp (he_supp j)
+    exact ⟨⟨e, hisksk, he0⟩, relinKey_ne_dummy_of_isKSK_zero_err hsq1 _ e hisksk (he0 _)⟩
+  · obtain ⟨e, hisksk, he_supp⟩ :=
+      exists_isKSK_of_mem_support_ckksSparseRelinKeyLaw P hinj sPos _ hmem ⟨1, by decide⟩
+    have he0 : ∀ j, e j = 0 := fun j => (PMF.mem_support_pure_iff 0 (e j)).mp (he_supp j)
+    exact ⟨⟨e, hisksk, he0⟩, relinKey_ne_dummy_of_isKSK_zero_err hsq1 _ e hisksk (he0 _)⟩
+
+end RelinKeyZeroSecretDummyWitnesses
 
 end CslibFrontierTests.Crypto.CKKS
