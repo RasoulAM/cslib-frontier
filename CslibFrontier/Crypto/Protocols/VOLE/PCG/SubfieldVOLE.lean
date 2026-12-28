@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Protocols.VOLE.PCG
 import CslibFrontier.Crypto.Computational.Hybrid.Sequence
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -758,8 +758,8 @@ theorem subfieldVOLEPCG_realView_false_advantage_le {generator : List Bool → L
   have hmid : svoleRun C (fun n _ => svoleIdealBlock C n) (svoleFalseRealProc generator C) n =
       svoleRun C (fun n _ => svoleIdealBlock C n) (svoleFalseIdealProc generator C) n := by
     simp only [svoleRun, svoleFalseRealProc, svoleFalseIdealProc, BitString.eval_sampleList,
-      pmf_norm, PMF.bind_const]
-    rw [PMF.bind_comm]
+      rhl_inline, PMF.bind_const]
+    rhl_swap left xs to_front
   have hL : svoleRun C (svoleSingleBlock generator C false) (svoleFalseRealProc generator C) n =
       (subfieldVOLEPCG hgen hC hblockLen).realView false n := by
     rw [PCG.realView, PMF.map]
@@ -927,22 +927,6 @@ theorem subfieldVOLEPCG_realView_true_advantage_le {generator : List Bool → Li
           (fun w => svoleTrueLPNPost generator C n w >>= D n))
         (distinguishingGame (BitString.uniformList (C.length n))
           (fun w => svoleTrueLPNPost generator C n w >>= D n)) := by
-  have hmid1 : svoleRun C (fun n _ => svoleIdealBlock C n) (svoleTrueRealProc generator C) n =
-      (ProbComp.eval (C.syndromeSample n)).bind fun u =>
-        ProbComp.eval (svoleTrueLPNPost generator C n u) := by
-    simp only [svoleRun, svoleTrueRealProc, svoleTrueLPNPost, RegularCode.syndromeSample,
-      BitString.eval_sampleList, pmf_norm]
-    simp_rw [fun d => eval_replicate_svoleIdealBlock_bind C n (f := fun keys pts =>
-      PMF.pure (svoleTrueView generator C n d (C.syndrome n pts) keys))]
-    pmf_swap
-  have hmid2 : svoleRun C (fun n _ => svoleIdealBlock C n) (svoleTrueIdealProc generator C) n =
-      (BitString.uniformList (C.length n)).bind fun u =>
-        ProbComp.eval (svoleTrueLPNPost generator C n u) := by
-    simp only [svoleRun, svoleTrueIdealProc, svoleTrueLPNPost, BitString.eval_sampleList, pmf_norm]
-    simp_rw [fun d => eval_replicate_svoleIdealBlock_bind C n (f := fun keys _ =>
-      (BitString.uniformList (C.length n)).bind fun u =>
-        PMF.pure (svoleTrueView generator C n d u keys)), PMF.bind_const]
-    pmf_swap
   have hL : svoleRun C (svoleSingleBlock generator C true) (svoleTrueRealProc generator C) n =
       (subfieldVOLEPCG hgen hC hblockLen).realView true n := by
     rw [PCG.realView, PMF.map]
@@ -964,7 +948,15 @@ theorem subfieldVOLEPCG_realView_true_advantage_le {generator : List Bool → Li
   refine (svoleRun_twoHop_advantage_le hlen C true (svoleTrueRealProc generator C)
     (svoleTrueIdealProc generator C) D n).trans_eq ?_
   congr 1
-  simp only [hmid1, hmid2, distinguishingGame_eq_bind, pmf_norm]
+  simp only [distinguishingGame_eq_bind, svoleRun, svoleTrueRealProc, svoleTrueIdealProc,
+    svoleTrueLPNPost, RegularCode.syndromeSample, BitString.eval_sampleList, rhl_inline]
+  simp_rw [fun d => eval_replicate_svoleIdealBlock_bind C n (f := fun keys pts =>
+      ProbComp.eval (D n (svoleTrueView generator C n d (C.syndrome n pts) keys))),
+    fun d => eval_replicate_svoleIdealBlock_bind C n (f := fun keys _ =>
+      (BitString.uniformList (C.length n)).bind fun u =>
+        ProbComp.eval (D n (svoleTrueView generator C n d u keys))), PMF.bind_const]
+  rhl_swap left pts to_front
+  rhl_swap right u to_front
 
 /-- Corrupted-receiver (`σ = true`) step toward [BoyleCouteauGilboaIshaiKohlScholl2019],
 Theorem 24 (Security half only, not the full cited result; `#13167`, `#5293`). Under a

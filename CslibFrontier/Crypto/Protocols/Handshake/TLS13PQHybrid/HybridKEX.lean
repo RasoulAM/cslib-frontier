@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Languages.Probabilistic.Oracle.Norm
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -935,21 +936,14 @@ private theorem matchedUnits_to_uniformHs_trad_adv_le [Fact q.Prime]
       (ProbComp.eval (PRF.realExperiment (Function.swap (S.extractHybrid S.derivedEarly))
         (hybridToDualPRFRight S sampleExp M cont))) ≤ 2 * δ + 2 / (q : ℝ≥0) :=
       Game.closeTo_iff_advantage_le.mp <| by
-    rw [show ProbComp.eval (ddhRandomExperiment q S.g (hybridToDDH S M cont)) =
-        (PMF.uniformOfFintype (ZMod q)).bind fun x => (PMF.uniformOfFintype (ZMod q)).bind fun y =>
-          (PMF.uniformOfFintype G).bind fun z =>
-            ProbComp.eval (hybridToDDH S M cont (x • S.g) (y • S.g) z) by
-      simp only [ddhRandomExperiment, ProbComp.eval_uniform, pmf_norm]
-      peel_binds x y
-      exact uniformOfFintype_bind_smul hg fun z =>
-        ProbComp.eval (hybridToDDH S M cont (x • S.g) (y • S.g) z),
-      show ProbComp.eval (PRF.realExperiment (Function.swap (S.extractHybrid S.derivedEarly))
-          (hybridToDualPRFRight S sampleExp M cont)) =
-        (ProbComp.eval sampleExp).bind fun x => (ProbComp.eval sampleExp).bind fun y =>
-          (PMF.uniformOfFintype G).bind fun z =>
-            ProbComp.eval (hybridToDDH S M cont (x • S.g) (y • S.g) z) by
-      simp only [PRF.realExperiment, hybridToDualPRFRight, hybridToDDH, Function.swap,
-        ProbComp.eval_uniform, runWith_norm, pmf_norm]; pmf_swap]
+    simp only [ddhRandomExperiment, PRF.realExperiment, hybridToDualPRFRight, Function.swap,
+      ProbComp.eval_uniform, rhl_inline]
+    simp_rw [fun x y : ZMod q => uniformOfFintype_bind_smul hg fun z =>
+      ProbComp.eval (hybridToDDH S M cont (x • S.g) (y • S.g) z)]
+    simp only [hybridToDDH, ProbComp.eval_uniform, rhl_inline]
+    rhl_swap right y to_front
+    rhl_swap right x to_front
+    rhl_swap right enc after rS
     have hComb : CloseTo (PMF.uniformOfFintype (ZMod q)) (ProbComp.eval sampleExp)
         (((δ + 1 / (q : ℝ≥0) : ℝ≥0) : ℝ≥0∞)) := by
       simpa only [add_comm, ENNReal.coe_add] using hUnit.trans hExp
@@ -1269,8 +1263,8 @@ private theorem hybridFS_masterStage_adv_le (sampleExp : ProbComp (ZMod q))
     (add_le_add (le_of_eq (congrArg (Game.advantage · _) ?_))
       (le_of_eq (congrArg₂ Game.advantage ?_ ?_)))
   · simp only [hybridUniformHsStage, KeyDerivation.realOutput, hybridFSToMsExtractKDF,
-      ProbComp.eval_uniform, pmf_norm]
-    pmf_hoist (occ := 2) (PMF.uniformOfFintype K)
+      ProbComp.eval_uniform, rhl_inline]
+    rhl_swap left dHS to_front
     peel_binds dHS _ _ _ _ _ _ _ _
     exact eval_hybridRunMatchedStage_congr S _ _ _ _ _ _ _ _ _ _ _ _ dHS _ fun _ _ _ _ _ _ => rfl
   · simp only [KeyDerivation.idealOutput, PMF.bind_const, hybridFSToMsExtractKDF,
@@ -1677,8 +1671,8 @@ private theorem eval_hybridUniformHsStage_bind_eq_fkReal (sampleExp : ProbComp (
       KeyDerivation.realOutput (PMF.uniformOfFintype K) (fun _ => ()) S.deriveFinishedKey
         (fun _ fk => ProbComp.eval (hybridBindToFkKDF S sampleExp M fk)) := by
   rw [eval_hybridUniformHsStage_drop_dHS S sampleExp M _ fun _ _ _ _ _ _ _ => rfl]
-  simp only [KeyDerivation.realOutput, hybridBindToFkKDF, ProbComp.eval_uniform, pmf_norm]
-  pmf_swap
+  simp only [KeyDerivation.realOutput, hybridBindToFkKDF, ProbComp.eval_uniform, rhl_inline]
+  rhl_swap left sHTS to_front
 
 omit [Fintype PQSS] [Nonempty PQSS] [Fintype G] [Fintype D] in
 private theorem hybridBind_reduce_to_matched {δ_pq : ℝ≥0} (hPQ : S.pqKEM.DeltaCorrect δ_pq)

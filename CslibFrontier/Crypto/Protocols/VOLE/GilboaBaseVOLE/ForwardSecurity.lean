@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Protocols.VOLE.GilboaBaseVOLE
 import CslibFrontier.Crypto.Game.Mixture
 import CslibFrontier.Crypto.Primitives.PRG.Game
 import CslibFrontier.Tactic.GameHop
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 import Mathlib.Data.ZMod.Basic -- shake: keep
 
@@ -303,13 +303,8 @@ theorem gilboaBaseVole_eval_recv_otSim_eq {F Seed TrR : Type} [CommRing F] [Char
         let trR ← simOTR δ kAct
         let opp ← OracleComp.pi fun _ : Fin d => G <$> ProbComp.uniform Seed
         D (gilboaHybOut pow2 G δ u kAct trR opp)) := by
-  simp only [ProbComp.eval_bind, ProbComp.eval_uniform, ProbComp.eval_pi_map,
-    ProbComp.eval_pi_uniform, PMF.bind_map, Function.comp_def]
-  refine (?_ : _ = (PMF.uniformOfFintype (Fin d → Seed)).bind fun kAct =>
-    (PMF.uniformOfFintype (Fin d → Seed)).bind fun kOpp =>
-      (ProbComp.eval (simOTR δ kAct)).bind fun trR =>
-        ProbComp.eval (D (gilboaHybOut pow2 G δ u kAct trR fun i => G (kOpp i)))).trans
-    (by pmf_swap)
+  simp only [ProbComp.eval_uniform, ProbComp.eval_pi_map, ProbComp.eval_pi_uniform, rhl_inline]
+  rhl_swap right x before trR
   relabel_uniform (otPairEquiv δ Seed) with k
   refine congrArg _ (funext fun trR => congrArg (fun x => ProbComp.eval (D x)) ?_)
   have hcw : (fun i j => G (k i (δ i)) j + G (k i (!δ i)) j + pow2 i * u j) =
@@ -339,8 +334,10 @@ theorem gilboaHyb_ideal_eq_sim {F Seed TrR : Type} [CommRing F] [CharP F 2]
         D (⟨u, fun j => w j + u j * Δ, Δ, w⟩, viewR)) := by
   obtain ⟨iStar, hFind⟩ := Option.isSome_iff_exists.mp <|
     List.find?_isSome.mpr (hδ.imp fun i hi => ⟨List.mem_finRange i, hi⟩)
-  simp only [gilboaReceiverSim, ProbComp.eval_pi_uniform, pmf_norm, ProbComp.eval_uniform]
-  pmf_swap with kAct trR
+  simp only [gilboaReceiverSim, ProbComp.eval_pi_uniform, ProbComp.eval_uniform, rhl_inline,
+    -Cslib.Tactic.PRHL.bindAssocNamed]
+  rhl_swap right w after trR
+  refine congrArg _ (funext fun kAct => congrArg _ (funext fun trR => ?_))
   let e := Equiv.piCongrRight fun i => Equiv.piCongrRight fun j =>
     (Equiv.addLeft (G (kAct i) j)).trans (Equiv.addRight (pow2 i * u j))
   let f : (Fin t → F) × (Fin d → Fin t → F) → (Fin d → Fin t → F) × (Fin t → F) :=
@@ -389,12 +386,12 @@ theorem gilboaBaseVole_corruptReceiverAdvantage_le_of_exists_true {F Seed TrS Tr
   have hSwap (f) : ProbComp.eval (ProbComp.uniform (Fin d → Seed) >>= fun kAct =>
       simOTR δ kAct >>= fun trR => OracleComp.pi f >>= fun opp =>
         D (gilboaHybOut pow2 G δ u kAct trR opp)) = ProbComp.eval (OracleComp.pi f >>= D') := by
-    simp only [D', pmf_norm]
-    pmf_swap
+    simp only [D', rhl_inline]
+    rhl_swap left opp to_front
   have hPrg (j v) : ProbComp.eval (Game.piSlotDistinguisher realF idealF D' j v) =
       ProbComp.eval (gilboaToPRGDist pow2 G δ u simOTR D j v) := by
-    simp only [realF, idealF, D', gilboaToPRGDist, Game.piSlotDistinguisher, pmf_norm]
-    pmf_swap
+    simp only [realF, idealF, D', gilboaToPRGDist, Game.piSlotDistinguisher, rhl_inline]
+    rhl_swap left xs after trR
   rw [← gilboaHyb_ideal_eq_sim pow2 G δ u simOTR hδ D, hSwap idealF]
   refine Game.coe_advantage_triangle_add _ (ProbComp.eval (OracleComp.pi realF >>= D')) _ ?_ ?_
   · rw [← hSwap realF, gilboaBaseVole_eval_recv_real_eq, ← gilboaBaseVole_eval_recv_otSim_eq]

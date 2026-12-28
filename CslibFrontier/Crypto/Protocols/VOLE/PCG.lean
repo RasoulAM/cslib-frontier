@@ -14,7 +14,7 @@ public import CslibFrontier.Crypto.Protocols.MPC.DPF
 public import CslibFrontier.Crypto.Protocols.VOLE.Basic
 public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Probability.PMF.Bind
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -250,16 +250,13 @@ theorem eval_replicate_append_split (S₁ S₂ : ProbComp (List Bool)) (L : ℕ)
   | 0 => by simp
   | t + 1 => by
     have ih := eval_replicate_append_split S₁ S₂ L hL t
-    simp only [OracleComp.replicate_succ, pmf_norm, List.map_cons]
-    pmf_hoist (ProbComp.eval S₂)
+    simp only [OracleComp.replicate_succ, PMF.map, rhl_inline, List.map_cons]
+    rhl_swap left k to_front
     refine Probability.PMF.bind_congr_on_support _ _ _ fun k hk => ?_
     simp only [List.take_left' (hL k hk), List.drop_left' (hL k hk)]
-    trans (ProbComp.eval S₁).bind fun r =>
-      ((ProbComp.eval (OracleComp.replicate t (do let r ← S₁; let k ← S₂; return k ++ r))).map
-        fun bs => (bs.map (·.take L), bs.map (·.drop L))).map fun p => (k :: p.1, r :: p.2)
-    · simp only [← PMF.bind_pure_comp, pmf_norm]
-    · rw [ih]
-      pmf_swap
+    rhl_swap right first to_front
+    refine congrArg (PMF.bind _) (funext fun r => ?_)
+    simpa only [PMF.map, rhl_inline] using congrArg (PMF.map fun p => (k :: p.1, r :: p.2)) ih
 
 end Words
 
@@ -364,28 +361,22 @@ theorem silentROT_idealVOLE_sender_indistinguishable {hash : List Bool → Bool}
     (hCR : CorrelationRobust hash) {m : ℕ → ℕ} (hm : PolynomiallyBounded m) :
     ComputationallyIndistinguishable (silentROTOfIdealVOLEView hash m) (silentROTIdealView m) := by
   intro D hD
-  have hreal (k : ℕ) : distinguishingGame (silentROTOfIdealVOLEView hash m k) (D k) =
-      CorrelationRobust.realGame (CorrelationRobust.atLevel hash k (m k))
-        (silentROTCRReduction m D k) := by
-    have hun (u : BitString (m k)) (v : Fin (m k) → BitString k) (delta : BitString k) :
-        silentROTUnchosen (CorrelationRobust.atLevel hash k (m k))
-          (voleSample (fun j _ => u j) v delta) =
-          fun j => CorrelationRobust.atLevel hash k (m k) j (v j + delta) := funext fun j =>
-      silentROTUnchosen_eq _ (valid_voleSample _ _ _)
-        (fun i => (Bool.eq_false_or_eq_true (u i)).symm.imp (fun h => funext fun _ => h)
-          (fun h => funext fun _ => h)) j
-    simp only [silentROTOfIdealVOLEView, distinguishingGame_eq_bind, CorrelationRobust.realGame,
-      silentROTCRReduction, ProbComp.eval_uniform, BitString.eval_sampleList, BitString.uniformList,
-      pmf_norm, hun]
-    pmf_swap
-  have hideal (k : ℕ) : distinguishingGame (silentROTIdealView m k) (D k) =
-      CorrelationRobust.idealGame (silentROTCRReduction m D k) := by
-    simp only [silentROTIdealView, distinguishingGame_eq_bind, CorrelationRobust.idealGame,
-      silentROTCRReduction, ProbComp.eval_uniform, BitString.eval_sampleList, BitString.uniformList,
-      pmf_norm]
-    pmf_swap
-  simpa only [hreal, hideal] using
-    hCR.secure m hm (silentROTCRReduction m D) (isPPT_silentROTCRReduction hD)
+  refine (congrArg Negligible (funext fun k => ?_)).mpr
+    (hCR.secure m hm (silentROTCRReduction m D) (isPPT_silentROTCRReduction hD))
+  have hun (u : BitString (m k)) (v : Fin (m k) → BitString k) (delta : BitString k) :
+      silentROTUnchosen (CorrelationRobust.atLevel hash k (m k))
+        (voleSample (fun j _ => u j) v delta) =
+        fun j => CorrelationRobust.atLevel hash k (m k) j (v j + delta) := funext fun j =>
+    silentROTUnchosen_eq _ (valid_voleSample _ _ _)
+      (fun i => (Bool.eq_false_or_eq_true (u i)).symm.imp (fun h => funext fun _ => h)
+        (fun h => funext fun _ => h)) j
+  simp only [silentROTOfIdealVOLEView, silentROTIdealView, distinguishingGame_eq_bind,
+    CorrelationRobust.realGame, CorrelationRobust.idealGame, silentROTCRReduction,
+    ProbComp.eval_uniform, BitString.eval_sampleList, BitString.uniformList, PMF.map, rhl_inline,
+    hun]
+  rhl_swap left word to_front
+  rhl_swap left u after v
+  rhl_swap right u after word
 
 end SilentROT
 

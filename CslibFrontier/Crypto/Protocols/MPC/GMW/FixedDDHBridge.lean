@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Game.DyadicHybrid
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Uniform.DyadicSum
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -353,16 +354,10 @@ private theorem bind_sampleDDHOTSender_lift {γ : Type} (F : PrimeOrderGroupFami
       (ProbComp.eval (F.sampleExpBits n d)).bind fun bBits =>
         f raw₀ (raw₀.toSenderCoins (F.order d))
           (BitString.binaryValue bBits : ZMod (F.order d)) := by
-  conv_lhs =>
-    enter [2, c₀]
-    rw [ProbComp.eval_map, PMF.bind_map]
-    dsimp only [Function.comp_def]
-  pmf_hoist (ProbComp.eval (F.sampleExp n d))
-  conv_lhs =>
-    enter [2, b]
-    rw [bind_sampleExp_liftDDHOTSenderCoins]
-  pmf_hoist (ProbComp.eval (F.sampleDDHOTSenderBitCoins n d))
-  pmf_swap with raw₀
+  rhl_swap left b to_front
+  simp_rw [bind_sampleExp_liftDDHOTSenderCoins]
+  rhl_swap left bs to_front
+  refine congrArg (PMF.bind _) (funext fun raw₀ => ?_)
   exact bind_sampleExp_nat_val F n d (f raw₀ (raw₀.toSenderCoins (F.order d)))
 
 private theorem bind_sampleDDHOTJoint_univ_lift (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
@@ -384,20 +379,14 @@ private theorem bind_sampleDDHOTJoint_univ_lift (F : PrimeOrderGroupFamily) (n :
           ddhOTViewsWith (F.generator d) (DDHOTSenderBitCoins.toSenderCoins (F.order d))
             (fun bs => (BitString.binaryValue bs : ZMod (F.order d))) q raw₀ bBits s.val,
           otOutputs q) := by
-  conv_lhs =>
-    enter [2, c₀]
-    rw [ProbComp.eval_map, PMF.bind_map]
-    dsimp only [Function.comp_def]
-  pmf_hoist (ProbComp.eval (F.sampleExp n d))
+  rhl_swap left b to_front
   conv_lhs =>
     enter [2, b]
     rw [bind_sampleExp_liftDDHOTSenderCoins]
-  pmf_hoist (ProbComp.eval (F.sampleDDHOTSenderBitCoins n d))
-  pmf_swap with raw₀
-  conv_rhs =>
-    rw [bind_sampleExpBits_eq_bind_cond, ProbComp.eval_map, PMF.bind_map]
-    dsimp only [Function.comp_def]
-  pmf_swap with b
+  rhl_swap left bs to_front
+  refine congrArg (PMF.bind _) (funext fun raw₀ => ?_)
+  rw [bind_sampleExpBits_eq_bind_cond, ProbComp.eval_map, PMF.bind_map]
+  refine congrArg (PMF.bind _) (funext fun b => ?_)
   refine Cslib.Probability.PMF.bind_congr_on_support _ _ _ fun bBits hb => congrArg PMF.pure ?_
   refine Prod.ext (funext fun ⟨s, hs⟩ => ?_) rfl
   rw [← F.mem_support_condSampleExpBits n d _ hb]
@@ -474,24 +463,11 @@ private theorem eval_liftDDHOTJoint_ideal (F : PrimeOrderGroupFamily) (n : ℕ) 
     exact bind_sampleDDHOTSender_lift F n d _
   · simp only [ddhOTSimAllWith_receiver, PrimeOrderGroupFamily.ddhOTProbSimAll_receiver,
       PrimeOrderGroupFamily.ddhOTReceiverSimProb, otWorld, otFunctionality,
-      Functionality.ofDeterministic, pmf_norm, eval_liftDDHOTJoint_receiver_sim]
-    have hexp : ProbComp.eval expS = (ProbComp.eval (F.sampleExpBits n d)).map
-        (fun bs : List Bool => (BitString.binaryValue bs : ZMod (F.order d))) :=
-      eval_expSample_eq F n d
-    conv_lhs =>
-      arg 1
-      rw [hexp]
-    rw [PMF.bind_map]
-    dsimp only [Function.comp_def]
-    conv_lhs =>
-      enter [2, aBits, 2, b]
-      simp only [hexp, PMF.bind_map, Function.comp_def]
-    conv_rhs =>
-      enter [2, aBits]
-      rw [bind_sampleExpBits_eq_bind_cond]
+      Functionality.ofDeterministic, PMF.map, rhl_inline, eval_liftDDHOTJoint_receiver_sim]
+    rhl_swap left bBits after b
     dsimp only [expS]
-    pmf_swap with aBits b bBits rBits sBits kBits cBits
-    rfl
+    simp only [← bind_sampleExpBits_eq_bind_cond]
+    simp only [eval_expSample_eq, PMF.map, rhl_inline]
   · simp only [ddhOTSimAllWith_univ, PrimeOrderGroupFamily.ddhOTProbSimAll_univ,
       PrimeOrderGroupFamily.ddhOTFullSimProb, otWorld, otFunctionality,
       Functionality.ofDeterministic, pmf_norm, eval_liftDDHOTJoint_univ, Finset.restrict,
