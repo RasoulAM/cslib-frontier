@@ -35,9 +35,11 @@ negacyclic ring embeddings.
 * `Cslib.Negacyclic.mapPoly_negacyclicMonomial`,
   `Cslib.Negacyclic.eq_sum_coeffs_smul_negacyclicMonomial`,
   `Cslib.Negacyclic.abs_negacyclicMonomial_mul_le`,
+  `Cslib.Negacyclic.coeffs_negacyclicMonomial_mul`,
   `Cslib.Negacyclic.coeffs_negacyclicMonomial_two_mul_sub_mul`: coefficient-map commutation,
-  monomial basis expansion, `ℓ_∞` bound preservation over `ℤ`, and down-shift coefficient formula
-  for multiplication by `X^{2d - s}`.
+  monomial basis expansion, `ℓ_∞` bound preservation over `ℤ`, general signed-permutation
+  coefficient formula for `X^e * p`, and down-shift coefficient formula for multiplication by
+  `X^{2d - s}`.
 -/
 
 public section
@@ -233,6 +235,31 @@ theorem abs_negacyclicMonomial_mul_le {d : ℕ} (e : ℕ)
   · intro j _ hj
     have hne : e % d ≠ j.val := fun h => hj (Fin.ext h.symm)
     rw [coeffs_negacyclicMonomial, ite_eq_right hne, mul_zero]
+  · intro hj
+    exact absurd (Finset.mem_univ j₀) hj
+
+/-- Signed-permutation coefficient formula for left multiplication by `negacyclicMonomial e`
+over any commutative ring `R`. -/
+theorem coeffs_negacyclicMonomial_mul {R : Type*} [CommRing R] {d : ℕ} (e : ℕ)
+    (p : Negacyclic R d) (i : Fin d) :
+    (negacyclicMonomial e * p).coeffs i =
+      (-1 : R) ^ (e / d + if e % d ≤ i.val then 0 else 1) *
+        p.coeffs ⟨if e % d ≤ i.val then i.val - e % d else d + i.val - e % d, by
+          have hd : 0 < d := Nat.zero_lt_of_lt i.isLt
+          have hmod := Nat.mod_lt e hd
+          split_ifs <;> omega⟩ := by
+  have hd : 0 < d := Nat.zero_lt_of_lt i.isLt
+  rw [mul_comm, Negacyclic.coeffs_mul, negacyclicMul, Matrix.mulVec, dotProduct]
+  let j₀ : Fin d := ⟨e % d, Nat.mod_lt e hd⟩
+  rw [Finset.sum_eq_single j₀]
+  · simp only [coeffs_negacyclicMonomial, j₀, ↓reduceIte, rotMatrix, Matrix.of_apply]
+    by_cases hle : e % d ≤ i.val
+    · simp only [dite_eq_left hle, ite_eq_left hle, add_zero]
+      ring
+    · simp only [dite_eq_right hle, ite_eq_right hle, pow_add, pow_one]
+      ring
+  · intro j _ hj
+    rw [coeffs_negacyclicMonomial, ite_eq_right fun h => hj (Fin.ext h.symm), mul_zero]
   · intro hj
     exact absurd (Finset.mem_univ j₀) hj
 
