@@ -1,0 +1,41 @@
+/-
+Copyright (c) 2026 Christian Reitwiessner. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Christian Reitwiessner
+-/
+
+module
+-- upstream: local-only (result registry collection)
+import CslibFrontierResults.Registry
+import CslibFrontier.Computability.Languages.Code.RegularLeftDecodable
+
+/-!
+# Collected results: deciding left decodable codes for regular languages
+-/
+
+register_result "regular-left-decodable-decidability" where
+  title := "Decidability of left decodable codes for regular languages"
+  topic := "formal languages"
+  sources := [
+    { paper := JurgensenKonstantinidis1997,
+      theorem := "Table 9.1 (row L_rdecodable, L_ldecodable: L_ldecodable for L regular)",
+      locator := "Vol. 1, Ch. 8, §9, p. 576; Definition 4.4 on p. 538, left decodability by \
+        duality on p. 539" }
+  ]
+  theorems := [
+    Cslib.Language.accepts_reverseDFA
+  ]
+  review := .recorded
+  scope := "For any Mathlib DFA M over a finite alphabet with finitely many states, decidable \
+    state equality and decidable acceptance, the computable definition \
+    Cslib.Language.decidableLeftDecodableAccepts decides whether M.accepts is a code whose \
+    reversal has some finite deciphering delay (IsUniquelyDecodable M.accepts ∧ ∃ d, \
+    HasDecipheringDelay M.accepts.reverse d; left decodability, dual of Definition 4.4 for \
+    the noiseless channel and η = *, p. 539), i.e. membership in L_ldecodable. The procedure \
+    is original (the table cites [20] and gives no procedure): the subset construction on the \
+    reversed transitions gives a DFA for the reversed language (accepts_reverseDFA), codes are \
+    invariant under reversal, and the bounded-delay procedure \
+    Cslib.Language.decidableRightDecodableAccepts (entry \
+    regular-deciphering-delay-decidability) runs on that DFA. Not formalized: the ω-code entry \
+    K^ω, L_unif-synch for infinite regular languages and L_precirc. The source assumes an \
+    alphabet with |X| > 1 (p. 522); the results here hold for every finite alphabet."

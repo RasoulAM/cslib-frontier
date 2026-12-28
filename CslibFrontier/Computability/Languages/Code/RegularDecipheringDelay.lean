@@ -42,8 +42,9 @@ in its product with a two-state automaton recording whether a mark has been read
 
 The source assumes an alphabet with `|X| > 1` [JurgensenKonstantinidis1997, p. 522]; the results
 here hold for every finite alphabet. The table cites [20] and gives no procedure; the procedure
-here is original. The `L_ldecodable` entry (deciphering delay of the reversal, which needs an
-automaton for the reversed language) is not formalized here.
+here is original. The `L_ldecodable` entry (deciphering delay of the reversal) is decided in
+`CslibFrontier.Computability.Languages.Code.RegularLeftDecodable` by running this procedure on an
+automaton for the reversed language.
 
 ## Main definitions
 

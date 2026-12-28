@@ -41,7 +41,7 @@ register_result "regular-deciphering-delay-decidability" where
     from unique decodability); a pumping argument \
     (exists_hasDecipheringDelay_accepts_iff) shows that a finite delay exists iff no \
     reachable, co-accessible state of delayDFA M lies on a cycle reading a first-track mark. \
-    Not formalized: L_ldecodable (finite delay of the reversal, which needs an automaton for \
-    the reversed language), the ω-code entry K^ω, L_unif-synch for infinite regular \
-    languages and L_precirc. The source assumes an alphabet with |X| > 1 (p. 522); the results \
-    here hold for every finite alphabet."
+    L_ldecodable (finite delay of the reversal) is the entry \
+    regular-left-decodable-decidability. Not formalized: the ω-code entry K^ω, L_unif-synch \
+    for infinite regular languages and L_precirc. The source assumes an alphabet with \
+    |X| > 1 (p. 522); the results here hold for every finite alphabet."
