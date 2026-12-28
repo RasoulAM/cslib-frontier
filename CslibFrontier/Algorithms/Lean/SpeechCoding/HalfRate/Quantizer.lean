@@ -218,7 +218,7 @@ theorem abs_decode_le (c : Code) (i : Fin 4) (j : Fin (J i)) : |c.decode i j| �
           rw [abs_div, abs_two, e] <;> rw [e'] at hs <;> linarith
 
 /-- The largest level of the differential gain. -/
-private theorem abs_gainLevel_le (b : Fin 32) : |gainLevel b| ≤ 6.874496 := by
+theorem abs_gainLevel_le (b : Fin 32) : |gainLevel b| ≤ 6.874496 := by
   have h : ∀ b : Fin 32, |gainTable.getD b 0| ≤ 6874496 := by decide +kernel
   have h' : |((gainTable.getD b 0 : ℤ) : ℝ)| ≤ 6874496 := by exact_mod_cast h b
   rw [gainLevel, abs_div, abs_of_pos (by positivity : (0 : ℝ) < 10 ^ 6)]

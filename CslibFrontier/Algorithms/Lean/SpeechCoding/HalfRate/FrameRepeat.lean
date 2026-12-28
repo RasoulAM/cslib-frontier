@@ -53,6 +53,8 @@ then the decoder finds four errors in the first word, which makes the frame inva
   only four consecutive invalid frames mute the decoder in the first 20 frames.
 * `Cslib.HalfRate.DecoderState.errorRate_run_le_of_le_four`: up to four errors in each frame do not
   bring the estimate above `0.096` if it starts at most there.
+* `Cslib.HalfRate.DecoderState.params_run_of_le_four`: the decoder then uses all these frames, if
+  they are valid.
 * `Cslib.HalfRate.DecoderState.not_isMuted_run_of_clean`: nine valid frames without errors end the
   muting, from an estimate of at most `0.14896`.
 
@@ -170,7 +172,7 @@ theorem four_le_errors₀_or_decode_of_burst (u : FrameVectors 12 12) (r : List 
   exact ⟨this.1, this.2 h1⟩
 
 /-- After a burst of two symbols, the decoder finds at most two errors in each word. -/
-private theorem errors_le_two_of_burst (u : FrameVectors 12 12) (r : List Bool) (s : ℕ)
+theorem errors_le_two_of_burst (u : FrameVectors 12 12) (r : List Bool) (s : ℕ)
     (hr : ∀ p < 72, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
       s ≤ p / 2 ∧ p / 2 < s + 2) :
     errors₀ (deinterleave r) ≤ 2 ∧ errors₁ (deinterleave r) ≤ 2 := by
@@ -178,13 +180,11 @@ private theorem errors_le_two_of_burst (u : FrameVectors 12 12) (r : List Bool) 
   exact ⟨(errors₀_eq (h0.trans (by decide))).trans_le h0,
     (errors₁_le_weight (decode_of_burst u r s hr).1).trans h1⟩
 
-/-- **A burst of two symbols does not make a voice frame invalid.** The value `b 0` of a voice frame
-is below 120, Table 4. Its three low bits have no protection, but changing them does not bring it to
-120. -/
-theorem not_isInvalid_of_burst {b : ℕ → ℕ} (hb : b 0 < 120) {r : List Bool} {s : ℕ}
+/-- After a burst of two symbols, a voice frame is still a voice frame. Its value `b 0` is below
+120, Table 4. The three low bits have no protection, but changing them does not bring it to 120. -/
+theorem decodeFrame_zero_lt_of_burst {b : ℕ → ℕ} (hb : b 0 < 120) {r : List Bool} {s : ℕ}
     (hr : ∀ p < 72, r.getD p false ≠ (encodeFrame b).getD p false → s ≤ p / 2 ∧ p / 2 < s + 2) :
-    ¬ IsInvalid (deinterleave r) := by
-  obtain ⟨h0, h1⟩ := errors_le_two_of_burst (pack b) r s hr
+    decodeFrame r 0 < 120 := by
   have hlt : decodeFrame r 0 < 2 ^ 7 := BitVec.isLt _
   have hdiv : decodeFrame r 0 / 2 ^ 3 = b 0 / 2 ^ 3 := by
     refine Nat.eq_of_testBit_eq fun j => ?_
@@ -193,6 +193,14 @@ theorem not_isInvalid_of_burst {b : ℕ → ℕ} (hb : b 0 < 120) {r : List Bool
     · exact testBit_decodeFrame_of_burst hr (by interval_cases j <;> decide)
     · have h7 : 2 ^ 7 ≤ 2 ^ (j + 3) := Nat.pow_le_pow_right Nat.two_pos (by omega)
       rw [Nat.testBit_lt_two_pow (hlt.trans_le h7), Nat.testBit_lt_two_pow (by omega)]
+  omega
+
+/-- **A burst of two symbols does not make a voice frame invalid.** -/
+theorem not_isInvalid_of_burst {b : ℕ → ℕ} (hb : b 0 < 120) {r : List Bool} {s : ℕ}
+    (hr : ∀ p < 72, r.getD p false ≠ (encodeFrame b).getD p false → s ≤ p / 2 ∧ p / 2 < s + 2) :
+    ¬ IsInvalid (deinterleave r) := by
+  obtain ⟨h0, h1⟩ := errors_le_two_of_burst (pack b) r s hr
+  have hlt := decodeFrame_zero_lt_of_burst hb hr
   rintro ((⟨-, h, -⟩ | ⟨h, -⟩) | h | h)
   · change 120 ≤ decodeFrame r 0 at h
     omega
@@ -324,6 +332,23 @@ theorem errorRate_run_le_of_le_four (s : DecoderState P) (h0 : s.errorRate ≤ 0
   have hp : (0 : ℝ) < (19 / 20) ^ rs.length := by positivity
   have hp1 : (19 / 20 : ℝ) ^ rs.length ≤ 1 := pow_le_one₀ (by norm_num) (by norm_num)
   nlinarith
+
+/-- If the estimate is at most `0.096` and the decoder finds at most four errors in each of the
+valid frames `rs`, it takes the parameters of each of them. -/
+theorem params_run_of_le_four (s : DecoderState P) (hs : s.errorRate ≤ 0.096)
+    {rs : List (List Bool)} (h : ∀ r ∈ rs, ¬ IsInvalid (deinterleave r) ∧
+      errors₀ (deinterleave r) + errors₁ (deinterleave r) ≤ 4) :
+    (s.run decode rs).params = rs.foldl decode s.params := by
+  induction rs generalizing s with
+  | nil => rfl
+  | cons r rs ih =>
+    have hr := h r (by simp)
+    have hx : (s.next decode r).errorRate ≤ 0.096 :=
+      errorRate_run_le_of_le_four decode s hs [r] (by simpa using hr.2)
+    refine (ih _ hx fun r' h' => h r' (by simp [h'])).trans ?_
+    rw [List.foldl_cons]
+    congr 1
+    exact ite_eq_right (not_or.2 ⟨hr.1, not_lt.2 hx⟩)
 
 /-- **Nine valid frames without errors end the muting**, from an estimate of at most `0.14896`. By
 `errorRate_run_lt` the decoder reaches no larger one from zero. -/
