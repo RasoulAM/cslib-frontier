@@ -25,6 +25,16 @@ register_result "shalev-shwartz-ben-david-no-free-lunch" where
   theorems := [
     Cslib.MachineLearning.PACLearning.no_free_lunch
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Section 5.1, Theorem 5.1, p. 61): no_free_lunch matches the \
+    No-Free-Lunch theorem for arbitrary deterministic binary learners on nonempty domains with \
+    measurable singletons and 2 * m <= ENat.card alpha, constructing realizable (f, D) with \
+    D^m{error >= 1/8} >= 1/7. Pinned source: Shalev-Shwartz & Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/understanding-machine-learning-\
+    theory-algorithms.pdf \
+    (449 pp., SHA-256 5ad0c69c922e47e4)."
   scope := "Arbitrary nonempty domain α (finite or infinite) with measurable singletons, sample \
     size m : ℕ satisfying (2 * m : ℕ∞) ≤ ENat.card α, and any deterministic binary learning \
     rule A : LabeledSample α Bool m → α → Bool (with no measurability requirement on A or f). \
@@ -44,6 +54,16 @@ register_result "shalev-shwartz-ben-david-shattered-no-free-lunch" where
     Cslib.MachineLearning.PACLearning.exists_realizable_prob_error_ge_eighth_ge_seventh,
     Cslib.MachineLearning.PACLearning.exists_realizable_uniformOfFinset_prob_error_ge
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ShalevShwartzBenDavid2014 (Section 6.2, Corollary 6.4, p. 69): matches Corollary 6.4 on any \
+    shattered nonempty finite set W with 2 * m <= W.card, proving both the exact (1/8, 1/7) bound \
+    and the sharpened (1/4, 1/2) bound under the explicit uniform graph distribution on W. Pinned \
+    source: Shalev-Shwartz & Ben-David (2014), author PDF \
+    https://www.cs.huji.ac.il/~shais/UnderstandingMachineLearning/understanding-machine-learning-\
+    theory-algorithms.pdf \
+    (449 pp., SHA-256 5ad0c69c922e47e4)."
   scope := "Arbitrary domain α with measurable singletons, binary concept class C shattering a \
     nonempty finite set W : Finset α with 2 * m ≤ W.card, and any deterministic learner \
     A : LabeledSample α Bool m → α → Bool. Selects c ∈ C whose uniform graph distribution \
@@ -63,6 +83,11 @@ register_result "anthony-bartlett-pseudo-dimension-subgraph" where
     Cslib.MachineLearning.PACLearning.pseudoDim_eq_evcDim_subgraphClass,
     Cslib.MachineLearning.PACLearning.exists_pseudoShatters_iff_strict
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    AnthonyBartlett1999 (Cambridge University Press 1999, Section 11.2, pp. 152-153) is paywalled \
+    and could not be retrieved for direct verification; Lean statements in PseudoDimension.lean \
+    were inspected and show no internal defects."
   scope := "Arbitrary domain α and real-valued hypothesis class H : Set (α → ℝ), with both \
     pseudoDim H and evcDim (subgraphClass H) valued in ℕ∞ and subgraphClass H using weak \
     threshold indicators (a, t) ↦ decide (t ≤ h a) (indicator of the region below or on the \

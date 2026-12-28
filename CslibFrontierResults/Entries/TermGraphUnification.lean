@@ -47,13 +47,20 @@ register_result "term-dag-finite-unification" where
     A function symbol includes its arity. Both languages reject malformed words, out-of-range \
     indices and invalid DAGs. The simple case also checks that only leaves are shared."
   review := .recorded
-  reviewNote := "The reverse translation (§2.1, p. 38) recovers the exact equation bits in \
-    logspace on a valid simple DAG when both selected terms use the fixed signature. \
-    Each term has at most (rows + argument slots + 1) symbols. \
-    We do not prove a linear time bound. \
-    DKM use RAM conventions and ask for a most general unifier graph on success. \
-    Our proof on multitape machines reduces the rows to one explicit equation and transfers \
-    hardness by translating fixed-signature prefix terms to a simple DAG."
+  reviewNote := "Kept .recorded after the #23185 pass (commit f8f729208858; not human review): the \
+    cited published JLP 1(1):35-50 (1984) printed/PDF page locators (pp. 37-40, 42, 45) in sources \
+    could not be directly verified because Elsevier ScienceDirect returned HTTP 403. Lean \
+    statements and definitions were inspected with zero internal defects and match the authors' \
+    open technical report MIT/LCS/TM-257 (March 1984 DTIC scan \
+    https://archive.org/download/DTIC_ADA139939/DTIC_ADA139939.pdf, SHA-256 ce17f4200fc412cc: \
+    Sections 2.1-2.3 pp. 3-6, Theorem 1 p. 8, Theorem 2 p. 9; see also the Nov 1983 CSAIL copy \
+    pinned in explicit-unrestricted-unification-logspace-p-complete). Model/conventions notes: the \
+    reverse translation (§2.1, p. 38) recovers the exact equation bits in logspace on a valid \
+    simple DAG when both selected terms use the fixed signature, with each term having at most \
+    (rows + argument slots + 1) symbols. We do not prove a linear time bound; DKM use RAM \
+    conventions and ask for a most general unifier graph on success, while our proof on multitape \
+    machines reduces the rows to one explicit equation and transfers hardness by translating \
+    fixed-signature prefix terms to a simple DAG."
 
 register_result "term-dag-unrestricted-unification" where
   title := "Unrestricted unifiability on general and simple term DAGs is P-complete"
@@ -84,10 +91,17 @@ register_result "term-dag-unrestricted-unification" where
     by the least correspondence equivalence may have cycles. Only a clash of ranked function \
     symbols prevents a solution."
   review := .recorded
-  reviewNote := "Deterministic logspace many-one reductions on multitape machines. We decide \
-    existence without returning a most general unifier. The same simple DAG construction \
-    proves both lower bounds because a true circuit forces distinct constants to agree \
-    even for infinite images."
+  reviewNote := "Kept .recorded after the #23185 pass (commit f8f729208858; not human review): the \
+    cited published JLP 1(1):35-50 (1984) printed/PDF page locators (pp. 37-40, 42, 45-46) in \
+    sources could not be directly verified because Elsevier ScienceDirect returned HTTP 403. Lean \
+    statements and definitions were inspected with zero internal defects and match the authors' \
+    open technical report MIT/LCS/TM-257 (March 1984 DTIC scan \
+    https://archive.org/download/DTIC_ADA139939/DTIC_ADA139939.pdf, SHA-256 ce17f4200fc412cc: \
+    Proposition 1 p. 5, Theorem 1 p. 8, Theorem 2 p. 9; see also the Nov 1983 CSAIL copy pinned in \
+    explicit-unrestricted-unification-logspace-p-complete). Model/conventions notes: deterministic \
+    logspace many-one reductions on multitape machines; we decide existence without returning a \
+    most general unifier, and the same simple DAG construction proves both lower bounds because a \
+    true circuit forces distinct constants to agree even for infinite images."
 
 register_result "explicit-unrestricted-unification-logspace-p-complete" where
   title := "Unrestricted unifiability of explicit first-order terms is P-complete"
@@ -96,8 +110,8 @@ register_result "explicit-unrestricted-unification-logspace-p-complete" where
     { paper := DworkKanellakisMitchell1984,
       theorem := "Unrestricted unification on strings via the simple DAG translation and \
         Theorem 2 (decision part)",
-      locator := "Abstract and §§1, 2.1–2.3 and 4, printed pp. 35–40 and 45–46 \
-        (PDF pp. 1–6 and 11–12)" }
+      locator := "MIT-LCS-TM-257 (Nov 1983), Abstract (p. 1), Sections 1 (pp. 1-2), 2.1-2.3 \
+        (pp. 3-6), and 4 Theorem 2 (pp. 9-10)" }
   ]
   theorems := [Cslib.Complexity.Unification.unrestrictedUnifiable_logSpaceComplete]
   corollaries := [
@@ -109,10 +123,20 @@ register_result "explicit-unrestricted-unification-logspace-p-complete" where
   scope := "Deterministic logspace many-one P-completeness for two well-formed finite terms \
     over one binary constructor, two constants and natural-number variables. Each prefix \
     symbol is a framed binary number. One substitution may assign possibly infinite trees."
-  review := .recorded
-  reviewNote := "We decide existence on encoded instances using multitape machines. DKM use \
-    RAM conventions and also discuss producing a most general unifier graph. Translating \
-    to simple DAGs preserves solvability even with extra symbols in the target signature. \
-    The two outcomes in the proof of Theorem 2 (p. 45) give P-hardness for every language \
-    between finite and unrestricted unifiability. See Unification.mcvToUnification_mem_iff \
-    and Unification.logSpaceHard_of_subset in explicit-finite-unification-logspace-p-complete."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    DworkKanellakisMitchell1984 MIT-LCS-TM-257 (Nov 1983, SHA-256 eb5d5b3e): verified Abstract (p. \
+    1), Sec. 1 (pp. 1-2), Sec. 2.1-2.3 simple DAG translation and Proposition 1 (pp. 3-6), and \
+    Sec. 4 Theorem 2 (pp. 9-10); typeset JLP 1(1) 1984 pagination (pp. 35-40, 45-46) was not \
+    separately verified. unrestrictedUnifiable_logSpaceComplete and its 4 corollaries match with \
+    documented multitape/decision-predicate conventions. Pinned source: Dwork-Kanellakis-Mitchell \
+    MIT-LCS-TM-257 pre-publication technical report \
+    (https://groups.csail.mit.edu/tds/papers/Dwork/TM-257.pdf, Nov 1983, 20 pp., SHA-256 \
+    eb5d5b3e64d763a9). Model/conventions notes: we decide existence on encoded instances using \
+    multitape machines; DKM use RAM conventions and also discuss producing a most general unifier \
+    graph. Translating to simple DAGs preserves solvability even with extra symbols in the target \
+    signature. The two outcomes in the proof of Theorem 2 (p. 45) give P-hardness for every \
+    language between finite and unrestricted unifiability (see \
+    Unification.mcvToUnification_mem_iff and Unification.logSpaceHard_of_subset in \
+    explicit-finite-unification-logspace-p-complete)."

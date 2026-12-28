@@ -52,8 +52,10 @@ register_result "bounded-depth-frege-count-two" where
     separation on Count₂"
   topic := "proof complexity"
   sources := [
-    { paper := Ajtai1990, theorem := unverified, locator := unverified },
-    { paper := BeameEtAl1996, theorem := unverified, locator := unverified }
+    { paper := BeameEtAl1996, theorem := "Definition 1.1, Definition 3.2, Lemma 3.3, Theorem 3.5 \
+        (with R = empty), Definition 3.6, Lemma 3.7, and Lemma 3.8 (q = 2)",
+      locator := "PLMS s3-73(1) 1996 author preprint nsatz.ps, Section 1 p. 7 and Section 3 pp. \
+        13-16" }
   ]
   theorems := [
     Cslib.Logic.PL.CountTwo.exists_extension_canonTree_height_lt,
@@ -62,14 +64,22 @@ register_result "bounded-depth-frege-count-two" where
     Cslib.Logic.PL.Frege.exists_isProof_symbolSize_countTwo,
     Cslib.Logic.PL.Frege.not_exists_polynomiallyBounded_bdFrege_simulates_countTwo
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BeameEtAl1996 \
+    (author preprint nsatz.ps for PLMS 1996, SHA-256 757e2434, Section 1 Def. 1.1 p. 7 and Section \
+    3 Def. 3.2, Lem. 3.3, Thm 3.5, Def. 3.6, Lemmas 3.7-3.8 pp. 13-16). Opened CNF.countTwo, \
+    DMFrege.IsProof, Frege.IsProof, Formula.altDepth, PartialMatching, and all 5 theorems; all 6 \
+    checks pass. Paywalled source Ajtai1990 was not inspected; the polynomial ordinary Frege upper \
+    bound and separation combine the verified lower bound with the library's masked-XOR \
+    construction. Uninspected historical credit (Ajtai1990) kept out of sources."
   scope := "Odd-set mod-2 counting principle Count₂(2n + 1) (CNF.countTwo): proves the \
     graph-matching switching lemma (exists_extension_canonTree_height_lt), stretched-exponential \
     lower bounds 2^(⌊n^(1 / (2 * 4^d))⌋ / 256) on both unbounded-fan-in DMFrege and \
     bounded-alternation-depth Hilbert Frege proof size (Formula.altDepth ≤ d), polynomial-size \
     ordinary Frege refutations via balanced masked XOR trees, and that no \
-    polynomially bounded function translates them into depth-d ones. Paywalled/print-only \
-    sources remain unverified."
+    polynomially bounded function translates them into depth-d ones. Historical credit Ajtai1990 \
+    remains paywalled/uninspected (kept out of sources)."
 
 register_result "bounded-depth-frege-grid-tseitin" where
   title := "Ben-Sasson stretched-exponential AC⁰-Frege lower bounds and superpolynomial Frege \
@@ -91,6 +101,10 @@ register_result "bounded-depth-frege-grid-tseitin" where
     Cslib.Logic.PL.Frege.not_exists_polynomiallyBounded_bdFrege_simulates_grid3Tseitin
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and definitions in BoundedDepthTseitin.lean and Grid.lean have no visible internal \
+    defects, but primary sources BenSasson2002 (Springer paywalled; ECCC TR01-017 anti-bot gated) \
+    and Tseitin1983 (Springer paywalled) could not be retrieved for direct verification."
   scope := "Bounded-width Tseitin CNFs on the odd (2n + 1) × (2n + 1) 2D grid (4-CNF, \
     gridTseitinCNF) and its degree-3 vertex-split grid (3-CNF, grid3TseitinCNF): depth-1 \
     diagonal L-routing reduction from Count₂(2n + 1) yields stretched-exponential lower bounds \

@@ -20,15 +20,22 @@ register_result "alternation-atime-dspace" where
   sources := [
     { paper := ChandraKozenStockmeyer1981,
       theorem := "Theorem 3.2",
-      locator := "Section 3, printed pp. 122-123 (PDF pp. 9-10)" },
-    { paper := Sipser2013,
-      theorem := unverified,
-      locator := "Section 10.3" }
+      locator := "Section 3, printed pp. 122-123 (PDF pp. 9-10)" }
   ]
   theorems := [
     Cslib.Complexity.ATIME_subset_DSPACE,
     Cslib.Complexity.ATIME_subset_DSPACE_of_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChandraKozenStockmeyer1981 (JACM 28(1), Section 3 Theorem 3.2 printed pp. 122-123 / PDF pp. \
+    9-10 and remark pp. 123-124 / PDF pp. 10-11): faithful match for ATIME_subset_DSPACE and \
+    ATIME_subset_DSPACE_of_le with all model differences accurately disclosed in scope. Secondary \
+    textbook Sipser2013 was not retrieved. Pinned source: \
+    https://people.cs.umass.edu/~immerman/cs601/alternation.pdf (Chandra-Kozen-Stockmeyer, JACM \
+    28(1):114-133, January 1981, 20 pp., SHA-256 c3d33bbd4a6ba75c). Uninspected historical credit \
+    (Sipser2013) kept out of sources."
   scope := "One finite-state binary-alphabet alternating multi-tape machine per problem \
     (Turing.MultiTapeATM, two transition choices per live step, no negating states) with \
     least-fixed-point acceptance and every computation path halting within c_1 * t(n) + c_2 \

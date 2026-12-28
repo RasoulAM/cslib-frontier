@@ -27,6 +27,12 @@ register_result "odonnell-alternating-layers" where
     Cslib.Circuits.Boolean.Unbounded.Alternating.size_ofNormalForm,
     Cslib.Circuits.Boolean.Unbounded.Alternating.width_ofNormalForm
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b33577351, Section 4.5, Definitions 4.26 and 4.27, printed pp. \
+    103-104). Verified Layers, size_ofNormalForm, width_ofNormalForm, \
+    eval_ofNormalForm_true/false, and exists_circuit: all 6 points match."
   scope := "Depth d ≥ 2, one output, alternating AND/OR layers reading only the preceding \
     layer, and two literals per variable. Size counts interior gates and width is the maximum \
     first-layer fan-in. Each DNF or CNF with distinct variables per term or clause embeds at \

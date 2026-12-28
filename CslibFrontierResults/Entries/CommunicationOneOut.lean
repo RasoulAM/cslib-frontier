@@ -57,9 +57,16 @@ register_result "one-out-boolean-every-arity" where
   topic := "communication complexity"
   sources := [
     { paper := ChukhinKulikovMihajlinSmal2026, theorem := "Corollary 1.4 (communication)",
-      locator := "STOC submission 865, §§1.1 and 5, printed pp. 2 and 12 (PDF pp. 3 and 13)" }
+      locator := "arXiv:2611.36230v1, Sections 1.1 and 5, printed pp. 3 and 13 (PDF pp. 4 and \
+        14)" }
   ]
   theorems := [Cslib.Communication.OneOut.ecomplexityFun_le_mul_oneOut]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2611.36230v1 (SHA-256 e6fe2b11; original STOC 865 GitHub URL returned 404): \
+    ecomplexityFun_le_mul_oneOut faithfully proves the communication part of Corollary 1.4 (arXiv \
+    §§1.1 and 5, printed pp. 3 and 13 / PDF pp. 4 and 14) with explicit constants 19 and 10."
   scope := "Deterministic communication for Boolean functions on two finite types of size at \
     most 2^n, for n ≥ 1 and positive k fitting both types. The original cost is at most 19 times \
     the one-out cost plus 10 floor(log₂ n). At n = 1 there is no additive loss."

@@ -72,14 +72,15 @@ register_result "kunze-and-grammatical-categories-vs-sestier-closure" where
     Cslib.Language.Dominates.trans
   ]
   review := .recorded
-  reviewNote := "Reset to .recorded after updating Cslib.Language.grammaticalCategory from \
-    existential to universal set domination (∀ x ∈ X, Dominates L x y), adding nonemptiness \
-    guards to grammaticalCategory_subset_sestierClosure and grammaticalCategory_sestierClosure, \
-    and strengthening exists_grammaticalCategory_not_closed; prior external agent check by \
-    codex-edemaine at commit eeda74e609 (carried forward to 07c96ca066 in \
-    https://github.com/cslib-community/cslib-frontier/pull/18920#issuecomment-7878698881) \
-    verified Marcus1997 (first edition, softcover reprint, Vol. 2, Ch. 5, printed pp. 219–222; \
-    scan SHA-256 cf68ad2a…0242bd) prior to this change; agent review, not human review."
+  reviewNote := "AI primary-source check blocked (published Springer text closed-access; kept \
+    .recorded): Marcus1997 (DOI 10.1007/978-3-662-07675-0_5, Springer Handbook of Formal Languages \
+    Vol. 2, pp. 215-235) is closed-access and could not be retrieved directly for post-edit \
+    verification. Internal Lean inspection of SestierClosure.lean found no vacuity or soundness \
+    defects. Prior external agent check at eeda74e609 (carried forward to 07c96ca066 in \
+    https://github.com/cslib-community/cslib-frontier/pull/18920#issuecomment-7878698881) verified \
+    Marcus1997 (first edition softcover reprint, Vol. 2, Ch. 5, pp. 219-222; scan SHA-256 \
+    cf68ad2a...0242bd) prior to updating grammaticalCategory to universal domination, adding \
+    nonemptiness guards, and strengthening exists_grammaticalCategory_not_closed."
   scope := "Formalizes Dobrushin's domination (every context accepting x accepts y), \
     distributional classes, Marcus's grammatical category G(X) (X together with all strings \
     dominated by every string of X) and Kunze's category K(X). Proves K(X) = φ(X), \

@@ -32,9 +32,14 @@ register_result "locality-bounded-degree-bndp" where
     Cslib.Logic.FO.Locality.IsGaifmanLocal.hasBNDP,
     Cslib.Logic.FO.Locality.Formula.hasBNDP
   ]
-  review := .recorded
-  reviewNote := "Not yet checked against fmt.pdf directly by a non-author. Locators match \
-    results/libkin-2004.md and manual/sources.md (firsthand audit of fmt.pdf on 2026-11-29 UTC)."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Libkin2004 \
+    (fmt.pdf Feb 7, 2012, SHA-256 dac2cdd4, Chapter 4 Sections 4.1, 4.3-4.4, Defs 4.6-4.7, Thm \
+    4.11, Defs 4.14-4.16, Lem 4.15, Thm 4.17, Claim 4.18, Cor 4.19, printed pp. 47-49, 51-52, \
+    55-57 / PDF pp. 59-61, 63-64, 67-69). Opened all locality/degree/BNDP definitions and all 9 \
+    theorems; all 6 checks pass. Pinned source: https://homepages.inf.ed.ac.uk/libkin/fmt/fmt.pdf \
+    (Feb 7, 2012, 326 PDF pp., printed = PDF - 12, SHA-256 dac2cdd4073f0232)."
   scope := "Finite structures (and finite nonempty structures for IsHanfLocalAt to avoid nullary \
     empty-carrier counterexamples, matching Locality.Hanf) for locality ranks, Claim 4.18, and \
     BNDP; degree definitions (relDeg, degreeSet, structDegreeSet, HasBoundedRelDegree, \

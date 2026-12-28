@@ -66,6 +66,15 @@ register_result "convex-hull-margin-bound" where
   theorems := [
     Cslib.MachineLearning.Boosting.convexHull_margin_bound
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MohriRostamizadehTalwalkar2018 Corollary 7.5 (Section 7.3.3, p. 158, eq. (7.13)): \
+    convexHull_margin_bound matches eq. (7.13) verbatim on uniformly bounded classes over finite \
+    domains with standard convexHull (sum mu_k = 1). Pinned source: Mohri, Rostamizadeh & \
+    Talwalkar, Foundations of Machine Learning 2nd ed. (MIT Press 2018), author link on \
+    https://cs.nyu.edu/~mohri/mlbook/ -> https://www.dropbox.com/s/38p0j6ds5q9c8oe/10290.pdf?dl=1 \
+    (SHA-256 1a986e0040287866)."
   scope := "Fixed-ρ margin generalization bound for convexHull ℝ H over a uniformly bounded base \
     class H on a finite domain α with discrete labeled distribution D : PMF (α × Bool), \
     independent of the number of combined hypotheses."

@@ -49,7 +49,13 @@ register_result "egp-prefix-separation-oracle" where
       locator := "arXiv:2612.11447v1, §3, p. 24" }
   ]
   theorems := [Cslib.Complexity.EgidyGlasserPleyer.exists_oracle_prefix_separation]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    EgidyGlasserPleyer2026 (arXiv:2612.11447v1, Section 3, p. 24, Corollary 83; Definition 19; \
+    SHA-256 fa12dfbb7f4b587a): verified all six clauses of exists_oracle_prefix_separation, the \
+    prefix length l(n) = min(n, ceil(log2 n)^2), and the relativized Proposition Q / Q' and honest \
+    one-way permutation definitions. Scope accurately notes fixed-length prefix truncation."
   scope := "All six clauses hold on the oracle of the formalization of Theorem 58. A fixed-length \
     prefix is the whole solution when it is shorter than the requested length. The hard witness \
     is S′^O from Claims 59, 61 and 62, with prefix length l(n) = min(n, ⌈log₂ n⌉²) from \

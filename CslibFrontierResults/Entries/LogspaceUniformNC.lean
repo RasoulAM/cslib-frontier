@@ -20,6 +20,14 @@ register_result "nl-in-logspace-uniform-nc" where
       locator := "Printed p. 114 (PDF p. 130); Definitions 6.5 and 6.21, pp. 104 and 109" }
   ]
   theorems := [Cslib.Complexity.NL_subset_logspaceUniformNC_two]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Arora and \
+    Barak web draft 2007-01-08 (Ch. 6 Exercise 9(c) p. 114 / PDF p. 130, Definitions 6.5 and 6.21 \
+    pp. 104 and 109, Remark 6.6 p. 104): NL_subset_logspaceUniformNC_two faithfully formalizes NL \
+    subseteq logspace-uniform NC^2 (strengthening the exercise's NC conclusion to level 2). Pinned \
+    source: https://theory.cs.princeton.edu/complexity/book.pdf (Web draft 2007-01-08 21:59, 489 \
+    pp., SHA-256 da0881782a35bde6)."
   scope := "Every bit language in NL has a polynomial-size, log-squared-depth family of \
     fan-in-two De Morgan circuits. A single logspace transducer generates the native topological \
     gate list and binary wire addresses on input the length in unary. Remark 6.6 permits list \

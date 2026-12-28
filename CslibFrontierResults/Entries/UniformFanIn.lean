@@ -20,6 +20,12 @@ register_result "logspace-uniform-ac-within-next-nc" where
       locator := "Sections 6.2.1 and 6.7.1, printed pp. 112 and 117–118" }
   ]
   theorems := [Cslib.Circuits.Boolean.logspaceUniformAC_subset_NC_succ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): sole \
+    cited source AroraBarak09 (CUP 2009, Sections 6.2.1 and 6.7.1, printed pp. 112 and 117-118, \
+    Definitions 6.14 and 6.25) is paywalled and differs in Chapter 6 numbering from the open 2007 \
+    web draft. Lean theorem logspaceUniformAC_subset_NC_succ and its uniformity definitions were \
+    inspected and show no internal defects."
   scope := "Every natural exponent and every total Boolean language. Both generators receive \
     the input length in unary and stream the native gate list in topological order, with binary \
     wire numbers. Lean's native gate lists allow repeated wire references and nullary AND and OR \

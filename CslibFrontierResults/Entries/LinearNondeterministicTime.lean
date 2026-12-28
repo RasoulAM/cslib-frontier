@@ -36,6 +36,11 @@ register_result "linear-nondeterministic-time-hierarchy" where
     Cslib.Complexity.NTIME_id_ssubset_NTIME_mul_logStar
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and definitions in Hierarchy/LinearNondeterministicTime.lean were inspected and \
+    show no internal defects, but none of the four cited primary papers (Cook1973, \
+    SeiferasFischerMeyer1978, Zak1983, PaulPippengerSzemerediTrotter1983) could be retrieved \
+    directly due to publisher paywalls and anti-bot gates."
   scope := "Native multi-tape nondeterministic time (NTIME encBits, constant factors absorbed) \
     over binary words. NTIME_id_ssubset_NTIME_of_unbounded separates NTIME encBits id from \
     NTIME encBits (fun n => n * g n) for every monotone, unbounded g : ℕ → ℕ satisfying \

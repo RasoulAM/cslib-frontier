@@ -39,9 +39,10 @@ register_result "chakaravarthy-roy-o2p-collapse" where
     Turing machine verifiers (ComputableInPolyTime) with oblivious witness pairs (y_n, z_n) \
     depending only on n = |enc a|; PPolyOn uses nonuniform De Morgan Boolean circuits."
   review := .recorded
-  reviewNote := "Primary PDF of ChakaravarthyRoy2006 (paywalled STACS 2006 LNCS 3884) was not \
-    inspected locally; exact internal theorem numbers remain to be verified before raising review \
-    status (see https://github.com/cslib-community/cslib-frontier/pull/13370)."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    source ChakaravarthyRoy2006 (STACS 2006 LNCS 3884) is paywalled and could not be retrieved \
+    directly; Lean definitions and O2P collapse theorems show no internal defect. Prior PR #13370 \
+    record: https://github.com/cslib-community/cslib-frontier/pull/13370."
 
 register_result "gajulapalli-li-volkovich-o2e-eq-s2e" where
   title := "Gajulapalli–Li–Volkovich: linear-exponential oblivious symmetric alternation equals \

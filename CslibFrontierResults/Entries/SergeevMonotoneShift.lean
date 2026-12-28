@@ -30,6 +30,12 @@ register_result "sergeev-monotone-shift-upper-bound" where
     Cslib.Circuits.Monotone.computesMonotoneShift_dualRailShiftCircuit,
     Cslib.Circuits.Monotone.cost_dualRailShiftCircuit
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Sergeev2020MonotoneShift (arXiv:1905.10747v2, SHA-256 3a32a086aa2b, Upper complexity bounds, \
+    Theorem 1 and A_0/A_1 corollaries, English pp. 2-4). Verified all 6 theorems and \
+    barrel-shifter circuit definitions in Shift.lean: all 6 points match."
   scope := "Over Cslib.Circuits.Monotone.signature weighted by Monotone.binaryCost (charging 1 \
     per binary AND/OR gate and 0 for constants, matching Sergeev's basis {∨, ∧} on nonempty \
     domains and handling q = 0 by zero-output wiring). For any injective antichain code \

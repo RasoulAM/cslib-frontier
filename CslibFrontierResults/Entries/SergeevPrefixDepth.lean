@@ -57,6 +57,12 @@ register_result "sergeev-optimal-fanout-prefix-depth" where
     Cslib.Circuits.Prefix.alphaRoot_strictMonoOn,
     Cslib.Circuits.Prefix.tendsto_alphaRoot_atTop
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2512.23657v1 (SHA-256 c9734f8d): all three main theorems and six \
+    characteristic-polynomial corollaries match Sergeev (2025) Main Theorem (p. 2) and \
+    root-dominance proof (pp. 2-5)."
   scope := "Covers arbitrary universal prefix circuits over the signature {mul, id} computing all \
     prefix products in every semigroup (S, *), characterized equivalently via FreeSemigroup \
     (Fin N). Complexity counts binary mul gates, depth counts both mul and id gates along the \

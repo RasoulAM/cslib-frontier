@@ -34,7 +34,12 @@ register_result "williams-unavoidable-constructivity" where
     Cslib.Circuits.Boolean.not_isLarge_of_useful_PWithAdvice_log_of_generator,
     Cslib.Circuits.Boolean.exists_useful_constructive_not_isLarge_of_not_NEXP_subset_PPolyOn
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Williams2016 \
+    arXiv:1212.1891v3 PDF (July 21, 2015, SHA-256 952fe4348cde5f15): verified Theorem 1.1 (pp. 2, \
+    11, 16), Footnote 2 (p. 2), and Footnote 10 (p. 9); all four main theorems and three \
+    corollaries match faithfully."
   scope := "Instantiates Williams (2016) Theorem 1.1 for nonuniform De Morgan P/poly on encBits \
     with native MultiTapeTM P/O(log N) constructivity (exact advice length c * (Nat.log 2 N + 1) \
     in truth-table length N = 2^n, plus P/1 when EXP ⊄ P/poly). Uses NaturalProof.IsUseful \
@@ -69,7 +74,12 @@ register_result "williams-low-depth-constructivity" where
     Cslib.Circuits.Boolean.exists_useful_ACC0_PWithAdvice_log_unconditional,
     Cslib.Circuits.Boolean.exists_useful_PPoly_PWithAdvice_linear_unconditional
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Williams2016 \
+    arXiv:1212.1891v3 PDF (July 21, 2015, SHA-256 952fe4348cde5f15): verified Theorem 1.1 (pp. 2, \
+    11, 16) and Footnote 10 (p. 9); all four low-depth equivalences (TC0, NC k, iUnion NC, ACC0) \
+    and both unconditional corollaries match faithfully."
   scope := "Extends the Williams (2016) Theorem 1.1 equivalence to TC⁰, NCᵏ (all k : ℕ), \
     ⋃ k, NC k, and ACC⁰ via a generic PPoly-collapsing CircuitClassExhaustion bridge, using \
     NaturalProof.IsUseful (a.e.-exclusion) and native MultiTapeTM P/O(log N) constructivity. \
@@ -82,16 +92,27 @@ register_result "depth-preserving-bfnw-capp" where
   title := "Depth-preserving zero-advice BFNW hardness-to-CAPP transfers for P/poly, TC⁰, and NCᵏ"
   topic := "pseudorandomness and derandomization"
   sources := [
-    { paper := BabaiFortnowNisanWigderson1993,
-      theorem := unverified,
-      locator := unverified }
+    { paper := BabaiFortnowNisanWigderson1993, theorem := "Lemma 4.1(1) (underlying Theorem \
+        1.1(1), extended in Lean to CAPP and low-depth TC^0/NC^k)",
+      locator := "Author PDF bppexp.pdf (Comput. Complexity 3, 1993, pp. 307-318), Section 4, p. \
+        7; Section 1, p. 2; Section 2, pp. 3-4" }
   ]
   theorems := [
     Cslib.Complexity.hasIOSubexpDetCAPP_PPoly_of_not_EXP_subset_PPoly,
     Cslib.Complexity.hasIOSubexpDetCAPP_TC0_of_not_EXP_subset_TC0,
     Cslib.Complexity.hasIOSubexpDetCAPP_NC_of_not_EXP_subset_NC
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BabaiFortnowNisanWigderson1993 author PDF bppexp.pdf (Comput. Complexity 3, 1993, pp. 307-318, \
+    archived via Wayback 2025id_, SHA-256 26146699b3f4283b): verified Section 4 Lemma 4.1(1) (p. \
+    7) and Section 2 definitions (pp. 3-4); the zero-advice i.o.-subexponential CAPP transfer for \
+    P/poly faithfully strengthens Lemma 4.1(1) and the TC0 and NC k extensions are cleanly scoped. \
+    Pinned source: BabaiFortnowNisanWigderson1993: Computational Complexity 3 (1993), 307-318; \
+    author PDF bppexp.pdf retrieved via Wayback \
+    https://web.archive.org/web/2025id_/https://lance.fortnow.com/papers/files/bppexp.pdf (12 pp., \
+    SHA-256 26146699b3f4283b)."
   scope := "Formalizes the Babai–Fortnow–Nisan–Wigderson (1993) P/poly hardness-to-CAPP transfer \
     and extends it in a depth-preserving manner to De Morgan NCᵏ (k ≥ 1) and polynomial-fan-in \
     TC⁰ (constant depth, polynomial gate count, and polynomial per-gate fan-in over \

@@ -19,6 +19,13 @@ register_result "saks-zhou-halting-bpl-dspace" where
       locator := "Section 1, pp. 377–378, JCSS 58 (1999)" }
   ]
   theorems := [Cslib.Complexity.BPL_subset_DSPACE_log2_mul_sqrt]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    SaksZhou1999 (DOI 10.1006/jcss.1998.1616) is paywalled and could not be retrieved for direct \
+    verification of Theorem 1.1 / Section 1 pp. 377-378 (note that manual/sources.md:12416 also \
+    records that the publisher copy was not consulted). Lean statement \
+    BPL_subset_DSPACE_log2_mul_sqrt (DecisionSpace.lean:165) and BPL (Randomized.lean:303) were \
+    inspected and found internally sound."
   scope := "A fair-coin multitape machine with a read-only input, bounded two-sided error \
     and halting on every branch is simulated deterministically on the same encoded language. \
     The workspace bound is the product of the binary logarithm and its integer square root, \

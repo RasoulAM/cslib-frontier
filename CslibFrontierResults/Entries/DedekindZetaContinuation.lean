@@ -33,20 +33,20 @@ register_result "dedekind-zeta-continuation" where
     sum_partialDedekindZeta,
     classThetaPair_lambda_eq_of_mk0
   ]
-  review := .recorded
-  reviewNote := "Primary source Hecke1917Zeta (GDZ scan PPN252457811_1917/LOG_0010.pdf, \
-    SHA-256 7b66c08d545ef02194e0843355baba2f6c012a6c8419461e8a37cf7f82c28f7e, printed \
-    pp. 77–89 = PDF pp. 2–14) inspected page-by-page across p. 77 and §§1–4, pp. 80–88 \
-    (PDF pp. 2, 5–13): p. 77 states (s - 1) ζ_k(s) is entire; §3 pp. 84–88 decomposes zeta \
-    into ideal-class sums, derives radial-angular Mellin unfolding eqs. (4)–(5) and cubic \
-    Schlußformel (6) away from s = 0, 1; §4 p. 88 states arbitrary-degree n = r₁ + 2r₂ \
-    completion Z(s) = s(1-s) A^s Γ(s)^{r₂} Γ(s/2)^{r₁} ζ_k(s) is entire and nonzero at \
-    s = 0, 1, giving ζ_k(s) an (r₁ + r₂ - 1)-fold zero at s = 0. Outside-authoring-fleet \
-    agent primary-source check (not human review) by hecke-source-18907-fallback (under \
-    @edemaine) passed at fdf0514deead4ea2e62e55ab1336ef118008757d on 2026-12-20 \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Hecke1917Zeta \
+    (GDZ scan PPN252457811_1917/LOG_0010.pdf, SHA-256 7b66c08d545ef021), p. 77 (PDF p. 2) and \
+    §§3-4 pp. 84-88 (PDF pp. 9-13): zetaContinuation and its three ideal-class/Mellin corollaries \
+    match the meromorphic continuation and entirety of (s - 1) zeta_K(s) for arbitrary number \
+    fields, with the functional equation, order bound, and factorization explicitly out of scope. \
+    Pinned source: https://gdz.sub.uni-goettingen.de/download/pdf/PPN252457811_1917/LOG_0010.pdf \
+    (Nachr. Ges. Wiss. Goettingen 1917, pp. 77-89, 14 pp. GDZ scan, SHA-256 7b66c08d545ef021). \
+    Prior outside-authoring-fleet agent primary-source check passed at \
+    fdf0514deead4ea2e62e55ab1336ef118008757d \
     (https://github.com/cslib-community/cslib-frontier/pull/18907#pullrequestreview-6429041499) \
-    and was verified carried forward to 92ae49a0d630542ea6f5f04f92f97986d41561b8 in \
-    https://github.com/cslib-community/cslib-frontier/pull/18907#issuecomment-7883839032."
+    and carried forward to 92ae49a0d630542ea6f5f04f92f97986d41561b8 \
+    (https://github.com/cslib-community/cslib-frontier/pull/18907#issuecomment-7883839032)."
   scope := "For any number field K, zetaContinuation establishes existence of f : ℂ → ℂ \
     holomorphic on ({1}ᶜ : Set ℂ), meromorphic at s = 1 (MeromorphicAt f 1), with an entire \
     function g : ℂ → ℂ satisfying (s - 1) * f s = g s for all s ≠ 1 (matching Hecke1917Zeta \

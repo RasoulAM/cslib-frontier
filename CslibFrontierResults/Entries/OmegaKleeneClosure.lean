@@ -39,6 +39,9 @@ register_result "staiger-omega-kleene-closure-afl" where
     `Cslib.ωLanguage.homImage h p` (`h(p) ∩ β^ω`, dropping ω-words erased to finite words). \
     Reuses CSLib's `ωLanguage`, `omegaPow`, `HMul`, `Language.Hom`, and \
     `IsRegular.eq_fin_iSup_hmul_omegaPow`."
-  reviewNote := "Staiger1997 (Section 4.1, Theorem 4.1, p. 369) is paywalled on Springer; \
-    public Springer/DBLP chapter metadata for Section 4.1 was verified, while verbatim p. 369 \
-    wording was not read directly."
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    Staiger1997 (Handbook of Formal Languages Vol. 3 Ch. 6, Section 4.1 Theorem 4.1 p. 369, DOI \
+    10.1007/978-3-642-59126-6_6) is paywalled on Springer and no open-access copy was found. \
+    Line-by-line inspection of all 6 Lean theorems and helper definitions in \
+    OmegaKleeneClosure.lean found no internal Lean defects, vacuity, or boundary issues."

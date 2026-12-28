@@ -33,6 +33,12 @@ register_result "giammarresi-restivo-picture-rec-emso" where
     Cslib.Picture.IsRecognizable.emsoDefinable
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): neither \
+    GiammarresiRestivo1997 (Springer DOI 10.1007/978-3-642-59126-6_4, closed access) nor \
+    GiammarresiRestivoSeibertThomas1996 (Information and Computation 125(1):32-45, ScienceDirect \
+    HTTP 403) could be retrieved to verify Theorem 8.2 and the exact empty-picture convention \
+    directly. Internal inspection of Picture/Basic.lean, Picture/Logic.lean, and Picture/EMSO.lean \
+    found no Lean defects or vacuity."
   scope := "Finite rectangular pictures over a finite alphabet α (Picture α, enforcing \
     empty_iff : rows = 0 ↔ cols = 0 so Σ^{**} = Σ^{++} ∪ {Λ} has positive rectangles plus the \
     unique 0 × 0 empty picture Picture.empty α), with bordered 2 × 2 local tiles over Option Γ \

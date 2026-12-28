@@ -31,6 +31,16 @@ register_result "determinant-formula-simulation" where
     Cslib.Circuits.Formula.determinantalComplexity_eval_le,
     Cslib.Circuits.Formula.determinantalComplexity_toCircuit_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Valiant1979Algebra (STOC '79, SHA-256 95ba81c4721bf317, §1-§2 pp. 249-251 Thm. 1), \
+    OrzelSrinivasanTavenasYehudayoff2025 (LIPIcs FSTTCS 2025, SHA-256 2c8b04e0e38c423a, §1.2 pp. \
+    47:3-47:4 Def. 1 & Lem. 4, §2 pp. 47:5-47:6), and Saptharishi2026Survey (chap_vpvnp.tex rev. \
+    af95c539, SHA-256 40f7dedc152243e4, thm:vp & sec:formula-to-dets). Verified all 4 theorems and \
+    IsProjection / genericMatrix / determinantalComplexity / Formula.size definitions across all 6 \
+    points. Formula.size vs binary-op count and arbitrary commutative ring generalization are \
+    accurately disclosed."
   scope := "Over every commutative ring K, the formal polynomial computed by any arithmetic \
     formula F : Formula (arithSignature K) n (with Formula.size counting addition, \
     multiplication and constant nodes and input leaves free, whereas Valiant §1–§2 states \
@@ -62,6 +72,15 @@ register_result "valiant-determinant-projection-universality" where
   theorems := [
     Cslib.Circuits.Arithmetic.exists_isProjection_det
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Valiant1979Algebra (STOC '79, SHA-256 95ba81c4721bf317, §1-§2 pp. 249-251 Thm. 1), \
+    OrzelSrinivasanTavenasYehudayoff2025 (LIPIcs FSTTCS 2025, SHA-256 2c8b04e0e38c423a, §1.2 p. \
+    47:4 Lem. 4 and §2 p. 47:6), and Saptharishi2026Survey (chap_vpvnp.tex rev. af95c539, SHA-256 \
+    40f7dedc152243e4, thm:vp). Verified exists_isProjection_det and IsProjection/genericMatrix \
+    definitions across all 6 points. Arbitrary commutative ring and variable index type \
+    generalizations are accurately stated in scope."
   scope := "Over every commutative ring K and arbitrary variable index type σ (without \
     finiteness or decidable-equality hypotheses on σ and without nontriviality on K, whereas \
     Valiant §1–§2 works over a field in F[x_1, …, x_i]), every f : MvPolynomial σ K is a plain \
@@ -88,6 +107,21 @@ register_result "valiant-determinantal-universality" where
     Cslib.Circuits.Arithmetic.determinantalComplexity_lt_top,
     Cslib.Circuits.Arithmetic.exists_hasDeterminantalRepresentation_eq_determinantalComplexity
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Saptharishi \
+    lowerbounds-survey rev af95c539 (chap_dc.tex, chap_vpvnp.tex), Orzel et al. FSTTCS 2025 \
+    (LIPIcs 360:47, pp. 47:4, 47:6), and Valiant STOC 1979 (pp. 249-251): all three theorems in \
+    DeterminantalComplexity.lean match the affine-linear determinantal universality statements \
+    over arbitrary CommRing K and variable index type sigma. Pinned source: Saptharishi \
+    lowerbounds-survey rev af95c539791b6ec0c3f86a135a98a3e0aca34613 (chap_dc.tex SHA-256 \
+    ea74d48ce6508c9a; chap_vpvnp.tex SHA-256 40f7dedc152243e4); \
+    Orzel-Srinivasan-Tavenas-Yehudayoff FSTTCS 2025 LIPIcs 360:47 \
+    (https://drops.dagstuhl.de/storage/00lipics/lipics-vol360-fsttcs2025/LIPIcs.FSTTCS.2025.47/\
+    LIPIcs.FSTTCS.2025.47.pdf, \
+    SHA-256 2c8b04e0e38c423a); Valiant STOC 1979 \
+    (https://sites.math.washington.edu/~billey/colombia/references/valiant.completeness.1979.pdf, \
+    SHA-256 95ba81c4721bf317)."
   scope := "Over every commutative ring K and arbitrary variable index type σ (without \
     finiteness or decidable-equality hypotheses on σ and without nontriviality on K), every \
     f : MvPolynomial σ K admits a finite determinantal representation, has \

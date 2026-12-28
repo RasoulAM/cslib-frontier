@@ -33,6 +33,11 @@ register_result "krishnamurthy-symres-pigeonhole" where
     Cslib.Logic.PL.CNF.RefutableInSize.symRefutableInSize
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): inspected \
+    all Lean definitions and theorems in SymRes.lean and Pigeonhole.lean and found no internal \
+    Lean defects, but the cited primary source Urquhart 1999 (Discrete Applied Mathematics \
+    96-97:177-193, DOI 10.1016/S0166-218X(99)00039-6) is paywalled on ScienceDirect (HTTP 403) \
+    with no retrievable open-access copy; AI review is not human review."
   scope := "Formalizes global variable-permutation symmetry-rule Resolution (SymRes) by extending \
     CNF.resolutionRules with the unary global-symmetry rule CNF.symmetryRules on LineProof \
     (CNF.IsSymProof / CNF.SymRefutableInSize). Proves embedding of ordinary Resolution \

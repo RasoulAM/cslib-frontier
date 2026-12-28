@@ -47,7 +47,11 @@ register_result "book-polylog-space-separations" where
     Cslib.Complexity.EXP_eq_PSPACE_of_P_subset_PolyL
   ]
   review := .recorded
-  reviewNote := "Not yet checked against the primary source by a non-author."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): none of \
+    Book1976 (DOI 10.1016/0304-3975(76)90057-8), Ladner1975 (DOI 10.1145/990518.990519), or \
+    AroraBarak09 could be retrieved for direct verification. All 12 Lean theorems/corollaries and \
+    definitions in PolyLogSeparation.lean, PolyLog.lean, and UniformNC.lean were inspected and \
+    found internally sound."
   scope := "Unconditional on bit strings (encBits) for multi-tape deterministic and \
     nondeterministic Turing machines, logspace many-one reductions (LogSpaceReducible), and \
     logspace-uniform fan-in-two De Morgan circuits (LogspaceUniformNCAll). Proves that every \

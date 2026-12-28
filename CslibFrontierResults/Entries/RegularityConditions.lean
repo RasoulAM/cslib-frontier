@@ -68,6 +68,12 @@ register_result "ehrenfeucht-haussler-rozenberg-monotone-wqo" where
     Cslib.Language.isMonotoneWQO_myhillCongruence,
     Cslib.Language.exists_rightMonotoneWQO_not_isRegular
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary sources EhrenfeuchtHausslerRozenberg1983 (doi:10.1016/0304-3975(82)90124-4, \
+    ScienceDirect HTTP 403) and DeLucaVarricchio1997 (Springer doi:10.1007/978-3-642-59136-5_11, \
+    paywalled) could not be retrieved; Lean statements and helper definitions were inspected \
+    directly and show no internal defects; not human review."
   scope := "Over an arbitrary (possibly infinite) alphabet `α : Type u`, proves that `L : Language \
     α` is regular iff `L` is upward-closed (equivalently, downward-closed) under a two-sided \
     monotone well-quasi-order on `List α` (`IsMonotoneWQO`). Connects the forward witness on \
@@ -89,6 +95,12 @@ register_result "haines-subword-closed-regular" where
     Cslib.Language.IsRegular.of_sublist_downward
   ]
   corollaries := [Cslib.Language.isMonotoneWQO_sublist]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary sources Haines1969 (doi:10.1016/S0021-9800(69)80111-0, ScienceDirect HTTP 403) and \
+    DeLucaVarricchio1997 (Springer doi:10.1007/978-3-642-59136-5_11, paywalled) could not be \
+    retrieved; Lean statements and helper definitions were inspected directly and show no internal \
+    defects; not human review."
   scope := "Over any finite alphabet `[Finite α]`, derives regularity of every language upward- or \
     downward-closed under scattered subwords (`List.Sublist`) by combining the \
     Ehrenfeucht–Haussler–Rozenberg theorem with Frontier's Higman subword lemma \

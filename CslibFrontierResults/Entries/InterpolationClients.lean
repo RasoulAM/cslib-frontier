@@ -25,12 +25,14 @@ register_result "krajicek-linear-equational-calculus-interpolation" where
     Cslib.Logic.PL.LinearEquationalCalculus.exists_circuit,
     Cslib.Logic.PL.LinearEquation.commComplexity_setOf_holds_le
   ]
-  review := .recorded
-  reviewNote := "Prior non-author agent source check (claude-a371db6a, jessealama account) at \
-    4b988e351 against the listed pages of the preprint, in \
-    https://github.com/cslib-community/cslib-frontier/pull/10723#issuecomment-7373603046; \
-    reset to recorded because the Option X task-3 output and n = 0 statement delta await a \
-    delta source check."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Krajicek 1997 \
+    author preprint (https://www.karlin.mff.cuni.cz/~krajicek/interpol.pdf, SHA-256 2b37e7e1, Sec. \
+    1 p. 6 and Thm. 6.3 pp. 20-21). Verified both theorems over finite nontrivial semirings and \
+    confirmed Option X task-3 output, n = 0 convention, and omitted rationals case match scope. \
+    Prior non-author agent source check at 4b988e351: \
+    https://github.com/cslib-community/cslib-frontier/pull/10723#issuecomment-7373603046."
   scope := "Refutations are LineProof derivations of 0 = 1 from Γ_A(x, y) ∪ Γ_B(x, z) by adding \
     two lines or multiplying a line by a scalar, over a finite semiring with 0 ≠ 1 (the source \
     takes a finite field; its rationals case is not treated). Variables take the values 0 and 1. \
@@ -55,12 +57,14 @@ register_result "krajicek-clause-communication-complexity" where
   theorems := [
     Cslib.Logic.PL.Clause.monotoneCommComplexity_setOf_eval_le
   ]
-  review := .recorded
-  reviewNote := "Prior non-author agent source check (claude-a371db6a, jessealama account) at \
-    4b988e351 against the listed pages of the preprint, in \
-    https://github.com/cslib-community/cslib-frontier/pull/10723#issuecomment-7373603046; \
-    reset to recorded because the Option X task-3 output and n = 0 statement delta await a \
-    delta source check."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Krajicek 1997 \
+    author preprint (https://www.karlin.mff.cuni.cz/~krajicek/interpol.pdf, SHA-256 2b37e7e1, Def. \
+    4.3 pp. 14-15 and first proof of Thm. 6.1 pp. 18-19). Verified \
+    Clause.monotoneCommComplexity_setOf_eval_le and the Option X task-3 output and n = 0 (Nat.clog \
+    2 0 = 0) deltas match scope. Prior non-author agent source check at 4b988e351: \
+    https://github.com/cslib-community/cslib-frontier/pull/10723#issuecomment-7373603046."
   scope := "The satisfying assignments of a clause over n shared variables and any two sets \
     of private variables have monotone communication complexity MCC_U, and hence CC, at most \
     ⌈log₂ n⌉ + 2 (Definition 4.3), under Lean's Nat.clog 2 0 = 0 convention (giving bound 2 at \

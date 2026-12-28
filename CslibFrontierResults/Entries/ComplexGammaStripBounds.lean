@@ -28,14 +28,16 @@ register_result "complex-gamma-strip-bounds" where
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_sq_le_norm_sq_Gamma_re,
     Cslib.ForMathlib.Analysis.SpecialFunctions.Gamma.norm_le_strip
   ]
-  review := .recorded
-  reviewNote := "Narrowed from the PR #18147 outside-authoring-fleet agent source check \
-    (reviewer-codex-edemaine-18147-source at 97099a6f5149 against DLMF Chapter 5 v1.2.9 in \
-    https://github.com/cslib-community/cslib-frontier/pull/18147#pullrequestreview-6412336624; \
-    explicit constants tightened in f5678814e49e; not human review) to claim only DLMF \
-    Eq. 5.6.6 on 0 < Re z, moving proof input Eq. 5.2.1 into scope and splitting the elementary \
-    right-half-plane growth bounds into complex-gamma-right-half-plane-growth (original := \
-    true); awaits fresh non-author review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against NIST DLMF \
+    Version 1.2.9 (https://dlmf.nist.gov/5.6, SHA-256 617bf83ffdad4ab0), Chapter 5 §5.6(ii) Eq. \
+    5.6.6: norm_le_Gamma_re matches Eq. 5.6.6 on 0 < Re z (with z = -1/2 boundary witness showing \
+    0 < z.re is sharp without absolute value on the RHS), and scope clearly distinguishes the \
+    companion convexity and derived strip/squared bounds from Eq. 5.6.6. Prior \
+    outside-authoring-fleet agent source check on PR #18147 (97099a6f5149; constants tightened in \
+    f5678814e49e; narrowed to DLMF Eq. 5.6.6): \
+    https://github.com/cslib-community/cslib-frontier/pull/18147#pullrequestreview-6412336624."
   scope := "Pointwise real-axis comparison and vertical-strip upper bounds for Real.Gamma and \
     Complex.Gamma in the open right half-plane. \
     le_one_of_mem_Icc bounds Real.Gamma x ≤ 1 for x ∈ Set.Icc 1 2 by convexity. \

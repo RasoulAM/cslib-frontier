@@ -26,9 +26,13 @@ register_result "const-depth-local-goldreich-levin-and-nw-reconstructor" where
     Cslib.Circuits.Boolean.exists_constDepth_nw_gl_reconstructor
   ]
   review := .recorded
-  reviewNote := "GoldreichLevin1989 and NisanWigderson1994 primary-source theorem/locator \
-    verification pending; ShaltielViola2010 removed from sources because it is cited only as \
-    background motivation for using majority gates rather than as a formalized theorem."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    NisanWigderson1994 (JCSS 49(2):149-167) is paywalled and unavailable (only FOCS 1988 extended \
+    abstract NW88.pdf, SHA-256 22415c9d, was retrieved). Retrieved GoldreichLevin1989 (gl.pdf, \
+    STOC 1989 section 3 Theorem 1 and Lemma 1, p. 28 / PDF p. 4) gives a uniform probabilistic and \
+    log-depth parallel algorithm rather than the constant-depth majority-gate subset-sum circuit \
+    construction here (cf. Viola 2005 / Trevisan 2009 noted in module docstrings). All 3 Lean \
+    theorems and definitions were inspected with no internal defects; not human review."
   scope := "Nonuniform Boolean circuits over any signature σ extending Unbounded.extSignature \
     with an interpretation preserving odd-arity Cslib.majority gates. Depth is the unweighted \
     Cslib.Circuits.Circuit.depth counting every gate including constants and negations. \

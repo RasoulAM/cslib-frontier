@@ -35,6 +35,11 @@ register_result "gurevich-harrington-lar-parity" where
     Cslib.Automata.DA.Streett.toMuller_language_eq
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary sources GurevichHarrington1982 (doi:10.1145/800070.802177; UMich Opera/40 HTTP 404), \
+    Thomas1990 (Elsevier paywalled), and the published Springer chapter Thomas1997 \
+    (doi:10.1007/978-3-642-59126-6_7) could not be retrieved; Lean statements and helper \
+    definitions were inspected directly and show no internal defects; not human review."
   scope := "Over any alphabet Type*, compiles any finite-state deterministic Muller automaton to \
     an equivalent deterministic max-parity automaton on the structured Latest Appearance Record \
     state space DA.LARState State (DA.Muller.toParity), and proves language-exact complementation \

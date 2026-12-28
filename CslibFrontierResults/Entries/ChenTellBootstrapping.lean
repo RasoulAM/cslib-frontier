@@ -33,7 +33,14 @@ register_result "chen-tell-bootstrapping" where
   corollaries := [
     Cslib.Circuits.Boolean.Threshold.exists_parity_depth_wire_tradeoff
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ChenTell2019 \
+    (ECCC TR18-199 dated 2018-11-24, SHA-256 98c6b40e94c0dc8c, section 1.1.1 Theorem 2 and \
+    Corollary 3, printed p. 3 / PDF p. 5; section 2.1, printed pp. 7-8 / PDF pp. 9-10): verified \
+    all 4 theorems, the parity corollary, and opened definitions (Threshold.signature, \
+    Threshold.interpretation, TC0Wires, s5WordLanguage, groupWordLanguage); all 6 points match \
+    within the transparently scoped unweighted-threshold and 1-bit finite-group specialization."
   scope := "Unconditional, nonuniform formalization in the library's unweighted-threshold \
     (Threshold.signature / TC0Wires, with totalFanIn measuring wire count and depth counting all \
     gates including negations) and 1-bit finite-group word language model (matching \

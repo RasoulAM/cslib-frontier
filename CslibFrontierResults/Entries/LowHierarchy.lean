@@ -68,10 +68,15 @@ register_result "ko-schoening-sparse-ppoly-low" where
     Cslib.Complexity.NP_inter_PPolyOn_subset_LowP_three
   ]
   review := .recorded
-  reviewNote := "Citation metadata recorded from LowHierarchy.lean; primary KoSchoening1985 SICOMP \
-    14(1) theorem numbers and page locators remain unverified pending full-text inspection \
-    (unavailable image-only PDF noted in \
-    https://github.com/cslib-community/cslib-frontier/pull/22207#pullrequestreview-6504851422)."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified) on \
+    KoSchoening1985 (SIAM Journal on Computing 14(1):41-51, 1985, DOI 10.1137/0214003): no \
+    open-access full-text PDF is available (closed across SIAM, OpenAlex, Unpaywall, Semantic \
+    Scholar). Lean statements NP_inter_SPARSE_subset_LowP_two and \
+    NP_inter_PPolyOn_subset_LowP_three and definitions LowP, SPARSE, and PPolyOn were inspected \
+    directly with zero internal defects (kept .recorded until primary full text is inspected). \
+    Prior PR #22207 review noting unavailable image-only PDF: \
+    https://github.com/cslib-community/cslib-frontier/pull/22207#pullrequestreview-6504851422. \
+    Agent review, not human review."
   scope := "Proves NP encBits ∩ SPARSE encBits ⊆ LowP 2 (guessing a complete census-bounded \
     certified listing of all short members and checking completeness universally) and NP encBits \
     ∩ PPolyOn encBits ⊆ LowP 3 (guessing per-length polynomial circuit advice certified in Π₂ \

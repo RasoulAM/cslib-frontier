@@ -21,22 +21,29 @@ register_result "expander-walk-fools-low-degree-f2-poly" where
   title := "Balanced-label spectral expander walks fool low-degree F₂-polynomials"
   topic := "pseudorandomness and derandomization"
   sources := [
-    { paper := Cohen2026PolyPRG,
-      theorem := unverified,
-      locator := unverified },
-    { paper := CohenPeriTaShma2021,
-      theorem := unverified,
-      locator := unverified }
+    { paper := Cohen2026PolyPRG, theorem := "Theorem 5.1 (and informal Theorem 1.3)",
+      locator := "ECCC TR26-243 (Oct 9, 2026), Section 5, printed p. 13 (PDF p. 14); informal \
+        Theorem 1.3, Section 1.1, printed p. 4 (PDF p. 5)" },
+    { paper := CohenPeriTaShma2021, theorem := "Section 1.1 expander random walk fooling framework \
+        (RW_{G,val} and E_{G,val})",
+      locator := "STOC 2021, Section 1.1, printed pp. 1644-1645 (PDF pp. 2-3)" }
   ]
   theorems := [
     Cslib.Probability.CohenPolyPRG.expanderWalk_fools_lowDegree_polySign,
     Cslib.Probability.CohenPolyPRG.expanderWalk_fools_lowDegree_bitVal,
     Cslib.Probability.CohenPolyPRG.shearTranslationWalk_fools_lowDegree
   ]
-  review := .recorded
-  scope := "Clean-room formalization after the public ECCC TR26-243 abstract (Cohen2026PolyPRG) \
-    and CohenPeriTaShma2021; primary PDFs were not locally inspected and no PDF theorem/page \
-    locators are claimed. Every D-regular rotation map with spectral expansion ≤ λ and balanced \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Cohen2026PolyPRG ECCC TR26-243 PDF (Oct 9, 2026, SHA-256 9e52e82cf6207053, Section 5 Theorem \
+    5.1 printed p. 13 / PDF p. 14) and CohenPeriTaShma2021 STOC 2021 PDF (SHA-256 \
+    22a18294cf344e50, Section 1.1 pp. 1644-1645): verified all three theorems match and strictly \
+    sharpen Theorem 5.1's 64*e^2*d^2*lambda / 32*e^2*d^2*lambda bounds to 256*d*lambda / \
+    128*d*lambda for all lambda >= 0."
+  scope := "Clean-room formalization of the expander-walk fooling theorem of Cohen2026PolyPRG \
+    (ECCC TR26-243) in the framework of CohenPeriTaShma2021. Every D-regular rotation map with \
+    spectral expansion ≤ λ and balanced \
     Boolean vertex labeling fools all degree-≤ d ZMod 2 polynomials within 256 * d * λ \
     (128 * d * λ for {0, 1}-valued acceptance), independent of walk length n. Any 1-bit-per-step \
     walk with |D| ≥ 2 uses ≥ n seed bits, so this is a pseudorandom-walk fooling step rather \
@@ -62,6 +69,12 @@ register_result "f2-low-degree-hsg-almost-optimal-density" where
     Cslib.BitString.f2LowDegreeHSGWord_polyTime
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): all 7 \
+    Lean declarations in F2HSG.lean and LowDegreeHSG.lean were inspected and found internally \
+    sound and non-vacuous, but the cited primary source Yankovitz2026 (ECCC TR26-267, Oct 2026) \
+    PDF is unavailable (eccc.weizmann.ac.il maintenance outage, Wayback 404 on /download, no \
+    mirror on talyankovitz.github.io or arXiv); kept .recorded until the TR26-267 PDF is \
+    retrievable."
   scope := "Clean-room construction inspired by the public ECCC TR26-267 abstract (Yankovitz2026; \
     primary report PDF not locally inspected, no PDF theorem/page locators claimed). Proves the \
     Reed–Muller 2^(-d) density optimality barrier, constructs the concrete computable \

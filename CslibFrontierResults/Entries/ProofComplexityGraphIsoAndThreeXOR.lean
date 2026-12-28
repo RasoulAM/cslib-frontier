@@ -31,10 +31,20 @@ register_result "cai-furer-immerman-linear-width" where
   corollaries := [
     SimpleGraph.exists_expander_haven
   ]
-  review := .recorded
-  reviewNote := "Checked against CaiFurerImmerman1992 authors' copy opt.pdf (SHA-256 8ec3a622, \
-    Combinatorica 12(4):389–410, 1992; Section 6 Lemma 6.2, Definition 6.3, Theorem 6.4, and \
-    Corollary 6.5, pp. 17–18). Awaits independent PR review; not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    CaiFurerImmerman1992 authors' copy opt.pdf (https://people.cs.umass.edu/~immerman/pub/opt.pdf, \
+    SHA-256 8ec3a622, Section 6 Lemma 6.2, Definition 6.3, Theorem 6.4, and Corollary 6.5, pp. \
+    17-18). Verified exists_nonisomorphic_linear_width, exists_nonisomorphic_torus, and \
+    SimpleGraph.exists_expander_haven in \
+    CslibFrontier/Logics/FirstOrder/FiniteVariable/CFI/LinearWidth.lean along with \
+    havenOfMinBalancedCut, CFI/Separator.lean, SimpleGraph/Sum.lean, and \
+    Expander/MultigraphExistence.lean. All concrete constants in scope (K = 2^119 + 360, N_0 = \
+    30000000 * K, Delta = 2^120 + 2, c = 1 / (12000000 * K), 14 * n^2 torus vertices) match the \
+    proofs exactly, floor(c * N) >= 2 for all N >= N_0, and all deviations from Corollary 6.5 \
+    (degree bound 2^120 + 2 vs 3, uncolored vs color class size 4, isolated-vertex padding, \
+    omission of linear-time canonical labeling) are explicitly documented in scope."
   scope := "Uncolored finite simple graphs on Fin N (exists_nonisomorphic_linear_width), proving \
     ∃ c > 0, N₀, Δ (witnessed via 120-regular expander multigraphs of \
     Cslib.Multigraph.exists_expander converted to Seymour–Thomas havens via \

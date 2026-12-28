@@ -25,6 +25,17 @@ register_result "bennett-gill-random-oracle-separations" where
     Cslib.Complexity.ae_NPWithOracle_ne_coNPWithOracle]
   corollaries := [Cslib.Complexity.ae_bennettGillLanguage_notMem_PWithOracle,
     Cslib.Complexity.ae_bennettGillLanguage_notMem_coNPWithOracle]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BennettGill1981 SIAM J. Comput. 10(1) scan (SHA-256 484bf893) and AroraBarak07 (SHA-256 \
+    da088178): verified BennettGill1981 Theorem 1 (printed p. 99, proof pp. 99-101) and \
+    AroraBarak07 Ch. 3 Ex. 7 (printed p. 74, PDF p. 90). Both almost-everywhere separations match \
+    Theorem 1 under product uniform oracle measure. Pinned source: Bennett-Gill 1981 SIAM J. \
+    Comput. 10(1) pp. 96-113 scan \
+    (https://www.cs.cornell.edu/courses/cs682/2006sp/Handouts/BennettGill.pdf, 18 pp., SHA-256 \
+    484bf8932e9dd6fb); Arora-Barak 2007-01-08 web draft \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, 489 pp., SHA-256 da0881782a35bde6)."
   scope := "The oracle puts each binary word in independently with probability 1/2, and both \
     statements hold for almost every oracle, for languages of bit strings (`encBits`). P and NP \
     relative to an oracle are the polynomial-time oracle deciders and the verifiers with \

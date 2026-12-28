@@ -16,9 +16,6 @@ register_result "fredman-restricted-sorting-query-bound" where
     queries"
   topic := "query complexity"
   sources := [
-    { paper := Fredman1976Sort,
-      theorem := unverified,
-      locator := unverified },
     { paper := GronlundPettie2018,
       theorem := "Lemma 2.1",
       locator := "arXiv:1404.0799v3, Section 2, p. 6" }
@@ -27,10 +24,15 @@ register_result "fredman-restricted-sorting-query-bound" where
     Cslib.Query.ThreeSum.eval_fredmanSort,
     Cslib.Query.ThreeSum.countQueries_fredmanSort_le
   ]
-  review := .recorded
-  reviewNote := "Checked GronlundPettie2018 arXiv:1404.0799v3 (SHA-256 ff52ba97, June 2, 2014, \
-    Section 2 Lemma 2.1 p. 6); primary Fredman1976Sort TCS 1(4) PDF was not inspected on disk \
-    (left unverified). Awaits independent PR review; not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    GronlundPettie2018 arXiv:1404.0799v3 (SHA-256 ff52ba97124b, Section 2 Lemma 2.1, p. 6) and \
+    Lean declarations eval_fredmanSort and countQueries_fredmanSort_le. All 6 points match and \
+    sharpen Lemma 2.1 (Nat.log 2 |Gamma| + 2*(m - 1) <= 2m + log_2 |Gamma|). Historical primary \
+    source Fredman1976Sort (TCS 1(4):355-361, DOI 10.1016/0304-3975(76)90078-5) returned \
+    ScienceDirect 403 and was not read; uninspected historical credit (Fredman1976Sort) kept out \
+    of sources."
   scope := "Pure-ℕ dyadic-midpoint insertion sorting fredmanSort in FreeM (LinearSignQuery n \
     (r + r)) over any ordered abelian group G ([AddCommGroup G] [LinearOrder G] \
     [IsOrderedAddMonoid G]). Given m linear forms f : Fin m → LinearQuery n r and a finite \
@@ -59,10 +61,11 @@ register_result "zaslavsky-ternary-hyperplane-sign-patterns" where
     Cslib.Query.ThreeSum.countQueries_fredmanSort_realizable_le
   ]
   review := .recorded
-  reviewNote := "Checked GronlundPettie2018 arXiv:1404.0799v3 (SHA-256 ff52ba97, June 2, 2014, \
-    Section 2 Lemmas 2.2–2.3 pp. 6–7); primary Zaslavsky1975 Mem. AMS 1(154) and Buck1943 full \
-    texts were not inspected on disk (left unverified). Awaits independent PR review; not human \
-    review."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    primary source Zaslavsky1975 (Mem. AMS 1(154), 1975, DOI 10.1090/memo/0154) for the headline \
+    ternary sign-pattern bound is paywalled and could not be retrieved directly. Co-cited \
+    GronlundPettie2018 arXiv:1404.0799v3 (Section 2, Lemmas 2.2-2.3, pp. 6-7, SHA-256 ff52ba97) \
+    was verified directly; no internal Lean defects found."
   scope := "Deletion–contraction bound over any strictly ordered field K without general-position \
     assumptions: m homogeneous linear forms in d variables realize at most zaslavskyCount m d = \
     ∑ j ≤ d, 2^j * Nat.choose m j ≤ (2 * m + 1)^d ternary sign patterns \
@@ -145,7 +148,7 @@ register_result "gronlund-pettie-linear-decision-tree-ksum" where
   sources := [
     { paper := GronlundPettie2018,
       theorem := "Theorem 1.2 (k-SUM case)",
-      locator := "arXiv:1404.0799v3, §1.2 p. 3, §1 p. 5, §6 p. 15" }
+      locator := "arXiv:1404.0799v3, §1.2 p. 3, §1.3 p. 5, §6 p. 15" }
   ]
   theorems := [
     Cslib.Query.ThreeSum.eval_realEvenKSum,
@@ -153,11 +156,14 @@ register_result "gronlund-pettie-linear-decision-tree-ksum" where
     Cslib.Query.ThreeSum.eval_realOddKSum,
     Cslib.Query.ThreeSum.countQueries_realOddKSum_le
   ]
-  review := .recorded
-  reviewNote := "Checked GronlundPettie2018 arXiv:1404.0799v3 (SHA-256 ff52ba97, June 2, 2014: \
-    §1.2 p. 3 for even k ≥ 4, Theorem 1.2 p. 5 and §6 p. 15 for odd (2k - 2)-linear k-SUM); \
-    published JACM 65(4) Art. 22 pagination uninspected on disk. Awaits independent PR review; \
-    not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    GronlundPettie2018 arXiv:1404.0799v3 (SHA-256 ff52ba97124b, Section 1.2 p. 3, Section 1.3 \
+    Theorem 1.2 p. 5, Section 6 p. 15) and Lean declarations eval_realEvenKSum, \
+    countQueries_realEvenKSum_le, eval_realOddKSum, and countQueries_realOddKSum_le. All 6 points \
+    match for the disclosed unit-coefficient k-SUM specialization; published JACM 65(4) pagination \
+    not inspected."
   scope := "Deterministic ternary linear sign decision trees in FreeM (LinearSignQuery _ s) with \
     certified L1 integer weight norm ≤ s: (1) (2k - 2)-linear odd k-SUM (k = 2r + 1 ≥ 3, r ≥ 1; \
     unit-coefficient k-SUM rather than arbitrary real-coefficient k-LDT of Theorem 1.2) in \

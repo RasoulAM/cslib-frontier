@@ -40,5 +40,15 @@ register_result "sat-time-space-lower-bound" where
     T·S = Ω(n²/polylog n) for SAT on multitape machines, by Santhanam's reduction, not proved \
     here); the \
     2 cos(π/7) exponent; co-nondeterministic or nondeterministic variants."
-  reviewNote := "Not yet checked against the source by a non-author. The authoring agents read \
-    the listed pages of the web draft, not the printed book."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against AroraBarak07 \
+    web draft 2007-01-08 (Section 5.4, Theorem 5.13 and Remark 5.14, printed pp. 96-97, PDF pp. \
+    112-113): faithful. SAT_notMem_TISP proves SAT not in TISP(O(n^(p/q)), O(n^(r/q))) for all q > \
+    0 with p + 2r < 2q and p(p + 2r) < 2q^2, subsuming (1.1, 0.1) at p=11, r=1, q=10. All model \
+    differences (visited work cells vs Definition 4.1 ever-nonblank cells, sequential read-only \
+    input tape vs Remark 5.14 random-access tapes, and unproved RAM/golden-ratio extensions) are \
+    explicitly disclosed in scope. Pinned source: Arora & Barak, 'Computational Complexity: A \
+    Modern Approach', web draft dated 2007-01-08 \
+    (https://theory.cs.princeton.edu/complexity/book.pdf, SHA-256: \
+    da0881782a35bde6a0779a2eb1a8d480f39fbddf70bbb92824d1dc5550a033b2)."

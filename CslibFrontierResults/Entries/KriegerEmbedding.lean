@@ -18,14 +18,14 @@ register_result "krieger-embedding" where
   topic := "automata theory"
   sources := [
     { paper := Krieger1982,
-      theorem := "Theorem 3",
-      locator := "pp. 195–202" },
-    { paper := LindMarcus1995,
-      theorem := "Theorem 10.1.1",
-      locator := "Chapter 10, §10.1" },
+      theorem := "Lemma 2 and Theorem 3",
+      locator := "Ergod. Th. & Dynam. Sys. 2 (1982), pp. 195-202, Lemma 2 and Theorem 3 on \
+        p. 199 (PDF p. 5)" },
     { paper := BealPerrin1997,
-      theorem := "Theorem 12.2 (with mixing target hypothesis restored)",
-      locator := "Volume II, Chapter 10, §12, p. 503" }
+      theorem := "Section 12, Theorem 14 (author updated copy, with mixing target hypothesis \
+        restored)",
+      locator := "author updated chapter copy miseAJourHandbook.pdf (Dec 17, 1999), Section 12, \
+        p. 48 (confirms mixing hypothesis omitted verbatim)" }
   ]
   theorems := [
     Cslib.SymbolicDynamics.Subshift.properlyEmbeds_iff_of_isMixing_isSFT,
@@ -36,18 +36,30 @@ register_result "krieger-embedding" where
     Cslib.SymbolicDynamics.Subshift.properlyEmbeds_imp_of_isMixing_isSFT,
     Cslib.SymbolicDynamics.exists_markerSet
   ]
-  review := .recorded
-  reviewNote := "Awaiting independent non-author PR review against Krieger (1982), Theorem 3, \
-    Lind and Marcus (1995), Theorem 10.1.1, and Béal and Perrin (1997), Volume II, Chapter 10, \
-    §12, Theorem 12.2, p. 503; not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Krieger1982 \
+    (Ergod. Th. & Dynam. Sys. 2, pp. 195-202, SHA-256 b443bacc, Lemma 2 and Theorem 3 on p. 199) \
+    and BealPerrin1997 (author updated chapter copy miseAJourHandbook.pdf, SHA-256 aaee2486, \
+    Section 12, Theorem 14 on p. 48, confirming omitted mixing hypothesis): faithful across main \
+    iff theorem, reducible boundary witness, and corollaries; Springer printed p. 503 not directly \
+    inspected. Uninspected paywalled textbook reference (LindMarcus1995, Chapter 10, §10.1, \
+    Theorem 10.1.1) kept out of sources. Pinned source: \
+    https://www.cambridge.org/core/services/aop-cambridge-core/content/view/\
+    1A63D60F432986459082642274B03DB3/S0143385700001516a.pdf/div-class-title-on-the-subsystems-of-\
+    topological-markov-chains-div.pdf \
+    (Ergod. Th. & Dynam. Sys. 2 (1982), pp. 195-202, Cambridge Core OA, SHA-256 b443baccc964c056); \
+    http://igm.univ-mlv.fr/~beal/Recherche/Publications/miseAJourHandbook.pdf (author updated \
+    chapter copy dated Dec 17, 1999, 55 pp., SHA-256 aaee2486f570a934)."
   scope := "For any two-sided subshift X over a finite alphabet A and any mixing shift of finite \
     type Y over a finite alphabet B, proves that X embeds properly into Y (via an injective, \
     non-surjective sliding block code) if and only if X.topEntropy < Y.topEntropy (in WithBot ℝ, \
-    with ⊥ for the empty subshift) and X.leastPeriodCount p ≤ Y.leastPeriodCount p for every \
-    least period p ≥ 1. Also proves the reducible boundary example \
+    with ⊥ for the empty subshift) and X.leastPeriodCount p ≤ Y.leastPeriodCount p for every least \
+    period p ≥ 1. Also proves the reducible boundary example \
     fullTwoShift_properlyEmbeds_reducible_equal_entropy: the full two-shift embeds properly into \
     its disjoint union with an isolated fixed point (a non-mixing SFT) with equal topological \
-    entropy log 2, showing that the mixing hypothesis omitted in Béal–Perrin (1997, Theorem 12.2, \
-    p. 503) is necessary for the strict entropy inequality. Uses finite-alphabet subshifts on ℤ \
-    with the standard sliding-block-code / higher-block-recoding / Krieger marker-lemma API; \
-    the irreducible non-mixing (periodic) refinement of Krieger's theorem is not formalized."
+    entropy log 2, showing that the mixing hypothesis omitted in Béal-Perrin (1997, author updated \
+    copy miseAJourHandbook.pdf, Section 12, Theorem 14, p. 48) is necessary for the strict entropy \
+    inequality. Uses finite-alphabet subshifts on ℤ with the standard sliding-block-code / \
+    higher-block-recoding / Krieger marker-lemma API; the irreducible non-mixing (periodic) \
+    refinement of Krieger's theorem is not formalized."

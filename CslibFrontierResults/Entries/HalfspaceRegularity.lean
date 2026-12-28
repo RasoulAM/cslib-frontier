@@ -27,10 +27,15 @@ register_result "halfspace-critical-index-regularity" where
     Cslib.Circuits.Boolean.WeightedThreshold.Regularity.ltf_regularity_param,
     Cslib.Circuits.Boolean.WeightedThreshold.Regularity.ltf_regularity
   ]
-  review := .recorded
-  reviewNote := "Awaiting an independent non-author source check. The numbering in the published \
-    SIAM J. Comput. version of DiakonikolasGopalanJaiswalServedioViola2010 was not compared with \
-    arXiv:0902.3757v1; not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    DiakonikolasGopalanJaiswalServedioViola2010 (arXiv:0902.3757v1, SHA-256 82a6ed9b441239d9, \
+    section 5 Definition 5.1, Theorems 5.3-5.4 case split, Lemmas 5.5 and 5.8, printed pp. 18-22 / \
+    PDF pp. 19-23) and Servedio2007 (CC-228.pdf, SHA-256 ad63694aa9eef57f, section 4 Case IIa/IIb \
+    and Lemma 4.5, pp. 9-13): verified ltf_regularity_param, ltf_regularity, and opened \
+    definitions (critIdx, tail, ltfEval); all 6 points match with all formal-setting deviations \
+    transparently disclosed in scope (SIAM J. Comput. published pagination not compared)."
   scope := "For weights non-increasing in absolute value, split into a head of K and a tail of \
     n - K coordinates, 0 < τ² ≤ 1 and t > 0: either the τ-critical index k* is below K and every \
     weight from k* on satisfies w_j² ≤ τ² σ_{k*}², or outside a set of heads of density at most \

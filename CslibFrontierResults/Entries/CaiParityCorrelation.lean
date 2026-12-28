@@ -20,6 +20,12 @@ register_result "cai-parity-correlation" where
     { paper := Cai1989, theorem := "Theorem 2.1", locator := "Section 2, pp. 69–72" }
   ]
   theorems := [Cslib.Circuits.Boolean.Hastad.cai_parity_altFormula_error_lower_bound]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Cai1989 \
+    (JCSS 38(1):68-85) is paywalled and unavailable, so claimed Theorem 2.1 (section 2, pp. 69-72) \
+    could not be verified. Lean statement cai_parity_altFormula_error_lower_bound and opened \
+    definitions in ParityCorrelation.lean were inspected with no internal defects found; not human \
+    review."
   scope := "For every k ≥ 2, there exists α : ℕ → ℝ tending to 1/2 such that for every input \
     width n : ℕ, depth d ≤ k, root operation op : AltOp, and alternating formula \
     f : AltFormula n d whose literal-occurrence count (AltFormula.toFormula op f).leafSize \

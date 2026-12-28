@@ -26,6 +26,12 @@ register_result "sergeev-unique-disjointness-partition-rank" where
     Nondeterministic.exists_partitionCoverNumber_uniqueDisjointnessRel_le_rpow,
     Nondeterministic.eventually_partitionCoverNumber_uniqueDisjointnessRel_lt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2607.27014v1 (SHA-256 a3af31ae): all three theorems faithfully formalize Sergeev Theorem \
+    1 (§2 pp. 3-4) and exact equivalence of partitionCoverNumber with (Nat, +, *)-semiring rank \
+    rk_+ (§1 p. 2)."
   scope := "Unconditional over any finite decidable ground type alpha (with asymptotic 1.89^n \
     specialization on Fin n), where partitionCoverNumber true (uniqueDisjointnessRel alpha) \
     Set.univ Set.univ equals the minimum (Nat, +, *)-semiring rank (Matrix.nonnegRank over Nat) \
@@ -54,6 +60,13 @@ register_result "sergeev-unique-disjointness-covering-rank" where
     Nondeterministic.two_pow_mul_coverNumber_uniqueDisjointnessRel_le,
     Nondeterministic.exists_poly_coverNumber_uniqueDisjointnessRel
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2607.27014v1 (SHA-256 a3af31ae) and arXiv:1307.3543v6 (SHA-256 9a2a1c17): all three \
+    theorems faithfully prove Sergeev Theorem 2 (§3 pp. 4-6) with explicit finite constants \
+    resolving footnote 5 rounding and combine it with Kaibel and Weltge's (3/2)^n lower bound (§3 \
+    p. 3 via §2 p. 3)."
   scope := "Unconditional over any finite decidable ground type alpha (and all n >= 1 on Fin n \
     with explicit constants C = 1024, k = 7), proving coverNumber true (uniqueDisjointnessRel \
     alpha) Set.univ Set.univ <= 8 * (|alpha| + 1)^7 * (3 / 2)^|alpha| via the \

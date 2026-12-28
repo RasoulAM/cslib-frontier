@@ -34,6 +34,14 @@ register_result "odonnell-low-degree-time" where
     Cslib.MachineLearning.UniformLearning.length_encDegreeSample,
     Cslib.MachineLearning.UniformLearning.card_lowDegreeMasks_le_two_add_sq_pow
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, Section 3.4, Low-Degree Algorithm and Corollaries 3.32-3.35, printed pp. \
+    81-82): native polytime TM lowDegreeVotes matches the Low-Degree Algorithm and all four \
+    corollaries (bounded total influence, monotone functions, bounded noise sensitivity, and \
+    decision trees) in time poly(n^t, 1/eps). Pinned source: arXiv:2105.10386v1 (May 2021), \
+    https://arxiv.org/pdf/2105.10386v1.pdf (419 pp., SHA-256 624b33577351086b)."
   scope := "For 0 < ε ≤ 1/2 and weight at most ε/2 above degree t ≥ 1, use the unary \
     cutoff min(t,n) and a uniform batch of ⌈80 (2 + (n^t)^2)^2 / ε⌉ examples. The machine \
     generates all masks and outputs signed parity instructions for a majority circuit. \

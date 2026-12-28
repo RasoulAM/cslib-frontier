@@ -33,6 +33,13 @@ register_result "odonnell-linear-examples" where
     Cslib.MachineLearning.UniformLearning.eval_parityCircuit,
     Cslib.MachineLearning.UniformLearning.size_parityCircuit_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b33577351086b), Section 3.6, Exercise 3.43(a)-(c), printed p. \
+    90 (PDF p. 102): pairwise agreement 1/2, ambiguity bound 2^n / 2^m, multitape polytime \
+    elimination, circuit decoding of size at most 4n + 1, and exact learning for m >= n + 4 all \
+    match, with the matrix-multiplication remark explicitly out of scope."
   scope := "Distinct parities agree on half the cube. For every target mask the probability \
     of ambiguity after m uniform examples is at most 2^n / 2^m. With m = n + 4, a native \
     multitape polynomial-time algorithm on the batch (unary width and framed dense rows) \

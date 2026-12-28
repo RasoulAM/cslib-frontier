@@ -26,8 +26,12 @@ register_result "babai-nisan-szegedy-oblivious-bp-timespace" where
     Cslib.BranchingPrograms.bns_randomizedObliviousBP_timeSpace_tradeoff
   ]
   review := .recorded
-  reviewNote := "Citation metadata recorded from TimeSpaceBNS.lean module documentation; \
-    primary BabaiNisanSzegedy1992 and Jukna2012 theorem/locator checks not yet performed."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    BabaiNisanSzegedy1992 (JCSS 45(2):204-232) is paywalled and unavailable, and retrieved \
+    Jukna2012 (bool-V7.pdf, SHA-256 c8eef126) does not contain the BNS oblivious BP time-space \
+    tradeoff (only NOF GIP in section 5.6 and Alon-Maass in section 15.5). Lean statements and \
+    definitions in TimeSpaceBNS.lean were inspected with no internal defects found; not human \
+    review."
   scope := "Unconditional Babai–Nisan–Szegedy time–space tradeoffs on the explicit \
     pointer-indexed generalized inner product slice labeledGIPSlice n : BitString n → Bool \
     (splitting n bits into n / 2 data bits and n - n / 2 control bits with field width \

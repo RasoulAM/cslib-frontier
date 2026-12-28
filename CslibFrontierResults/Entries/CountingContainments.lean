@@ -28,6 +28,15 @@ register_result "qma-subset-a0pp" where
       locator := "ECCC TR03-021, Definition 3 and the trace argument, pp. 5–7" }
   ]
   theorems := [Cslib.Complexity.QMA_subset_A0PP]
+  review := .recorded
+  reviewNote := "Kept .recorded after the #23185 pass (commit f8f729208858; not human review): \
+    primary-source verification of qma-subset-a0pp against Vyalyi2003 (ECCC TR03-021) did not \
+    complete during the Weizmann live-server outage; an archived copy of Vyalyi2003 is pinned in \
+    a0pp-subset-pp (Wayback archive of https://eccc.weizmann.ac.il/report/2003/021/download/, \
+    SHA-256 d4daccdf5635c732) and remains to be checked against Theorem 1 and the Definition 2 vs \
+    Definition 3 citation in Entries/CountingContainments.lean and A0PP.lean. Lean statement \
+    QMA_subset_A0PP and class definitions (QMA, UniformVerifierFamily, A0PP) showed no internal \
+    defect."
   scope := "For every input encoding, a polynomial-time length-uniform real-gate verifier with \
     a pure quantum witness, completeness at least 2/3 and soundness at most 1/3 yields a GapP \
     function with a signed binary FP threshold. The source uses strict error inequalities."
@@ -40,6 +49,13 @@ register_result "a0pp-subset-pp" where
       locator := "ECCC TR03-021, p. 3" }
   ]
   theorems := [Cslib.Complexity.A0PP_subset_PP]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vyalyi2003 \
+    (ECCC TR03-021, Section 1, Definition 2 and following observation, p. 3): verified A0PP, PP, \
+    and A0PP_subset_PP; all 6 points match. Pinned source: Vyalyi2003 ECCC TR03-021 (3 Apr 2003; \
+    Wayback archive of https://eccc.weizmann.ac.il/report/2003/021/download/, SHA-256 \
+    d4daccdf5635c732)."
   scope := "The GapP value exceeds the polynomial-time threshold on members and lies in \
     [0, T(x)/2) on nonmembers. Subtracting the threshold gives the sign test for PP."
 
@@ -51,6 +67,13 @@ register_result "nqp-eq-coceqp" where
       locator := "arXiv:quant-ph/9812056v1, p. 2, with Theorem 3.2 and §4 on amplitudes" }
   ]
   theorems := [Cslib.Complexity.NQP_eq_coCeqP]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    FennerGreenHomerPruim1999 arXiv:quant-ph/9812056v1 (SHA-256 c55a2175, Theorem 1.1 p. 2, \
+    Theorem 3.2 p. 8, Definition 3.4 p. 10, and §4 pp. 11-13). Verified NQP_eq_coCeqP and class \
+    definitions (NQP, coCeqP, GapP); all 6 points match and the uniform real-gate circuit vs QTM \
+    model deviation is clearly stated in scope."
   scope := "For every input encoding, the positive-acceptance languages of polynomial-time \
     uniform Hadamard, NOT, CNOT and Toffoli circuits are precisely the nonzero sets of GapP \
     functions. The paper states the theorem for quantum Turing machines."
@@ -82,6 +105,12 @@ register_result "bpppath-subset-bpp-with-sat-oracle" where
     Cslib.Complexity.BPOp_PWithOracle,
     Cslib.Complexity.mem_BPPpath_of_machine
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and opened definitions in BPPpath/ApproximateCounting.lean, BPPpath.lean, \
+    Operators.lean, SharpP.lean, and Counting.lean have no internal defects, but the cited primary \
+    source HanHemaspaandraThierauf1997 (SICOMP 26(1):59-78, September 1995 revision, DOI \
+    10.1137/S0097539792240467) is paywalled and could not be retrieved directly. Not human review."
   scope := "The verifier-count model uses two #P counts with positive sum, with accepting \
     fraction at least 3/4 on members and at most 1/4 on nonmembers. Independent Stockmeyer \
     estimates yield a bounded-error decision procedure in BP·P^{SAT}, bridged via \
@@ -102,6 +131,18 @@ register_result "etr-and-exists-real-in-counting-level-26" where
     Cslib.Complexity.etr_mem_CountingLevel,
     Cslib.Complexity.existsReal_subset_CountingLevel
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OpenAI2026CountingHierarchy (4 Oct 2026 revision adc7f1241b, Appendix A, Theorem A.1, p. 30): \
+    verified ETR, ExistsReal, CountingLevel 26, etr_mem_CountingLevel, and \
+    existsReal_subset_CountingLevel; all 6 points match with the disclosed flat-formula vs circuit \
+    encoding difference. Pinned source: OpenAI2026CountingHierarchy revision \
+    adc7f1241b42e322a6451854ab7e4b4c146bf78a (4 Oct 2026; \
+    https://raw.githubusercontent.com/openai/math/adc7f1241b42e322a6451854ab7e4b4c146bf78a/\
+    preprints/Existential-universal-real-sentences-in-the-counting-hierarchy-October-4-2026/etr-\
+    counting-hierarchy.pdf, \
+    SHA-256 151fe6144a42154d)."
   scope := "The preprint uses an arithmetic-circuit encoding. The Lean result uses flat \
     constructor words for integer terms and Boolean formulas, rejecting malformed bit words. \
     The class result applies to languages polynomial-time many-one reducible to this encoded \
