@@ -13,10 +13,10 @@ Following the project's statement fidelity rules ([policy/statements.md](../poli
 | Kind | Total | Not reusable | Not reusable % | Formalizable | Covered | Source corrected | Partial | Source issue | Not located | Covered / Formalizable % | Covered / Total % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Definition | 150 | 14 | 9.3% | 136 | 93 | 0 | 23 | 0 | 20 | **68.4%** | 62.0% |
-| Theorem | 309 | 9 | 2.9% | 300 | 163 | 5 | 52 | 0 | 80 | **56.0%** | 54.4% |
+| Theorem | 309 | 9 | 2.9% | 300 | 164 | 5 | 52 | 0 | 79 | **56.3%** | 54.7% |
 | Lemma | 142 | 76 | 53.5% | 66 | 40 | 0 | 10 | 0 | 16 | **60.6%** | 28.2% |
-| Exercise | 440 | 115 | 26.1% | 325 | 120 | 4 | 26 | 0 | 175 | **38.2%** | 28.2% |
-| **All** | **1041** | **214** | **20.6%** | **827** | **416** | **9** | **111** | **0** | **291** | **51.4%** | **40.8%** |
+| Exercise | 440 | 115 | 26.1% | 325 | 122 | 4 | 26 | 0 | 173 | **38.8%** | 28.6% |
+| **All** | **1041** | **214** | **20.6%** | **827** | **419** | **9** | **111** | **0** | **288** | **51.8%** | **41.1%** |
 
 ### Rationale for non-reusable items
 
@@ -35,7 +35,7 @@ Of the **1041** audited items across O'Donnell's 11 chapters, **214 (20.6%)** ar
 | Chapter 2 | Basic concepts and social choice | 122 | 16 (13.1%) | 106 | 83 | 0 | 13 | 10 | **78.3%** |
 | Chapter 3 | Spectral structure and learning | 88 | 13 (14.8%) | 75 | 72 | 3 | 0 | 0 | **100.0%** |
 | Chapter 4 | DNF formulas and small-depth circuits | 57 | 11 (19.3%) | 46 | 44 | 2 | 0 | 0 | **100.0%** |
-| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 31 | 1 | 2 | 33 | **47.8%** |
+| Chapter 5 | Majority and threshold functions | 90 | 23 (25.6%) | 67 | 34 | 1 | 2 | 30 | **52.2%** |
 | Chapter 6 | Pseudorandomness and F2-polynomials | 87 | 10 (11.5%) | 77 | 21 | 1 | 9 | 46 | **28.6%** |
 | Chapter 7 | Property testing, PCPPs, and CSPs | 84 | 20 (23.8%) | 64 | 19 | 1 | 15 | 29 | **31.2%** |
 | Chapter 8 | Generalized domains | 121 | 31 (25.6%) | 90 | 12 | 0 | 30 | 48 | **13.3%** |
@@ -404,7 +404,7 @@ Audited 57 items (46 formalizable, 11 not reusable): **46 covered** (100.0% of f
 
 ## Chapter 5: Majority and threshold functions
 
-Audited 90 items (67 formalizable, 23 not reusable): **32 covered** (47.8% of formalizable; 31 direct, 1 source corrected), 2 partial, 33 not located.
+Audited 90 items (67 formalizable, 23 not reusable): **35 covered** (52.2% of formalizable; 34 direct, 1 source corrected), 2 partial, 30 not located.
 
 | Item | Kind | Page | Disposition & Lean Mapping |
 |---|---|---|---|
@@ -445,7 +445,7 @@ Audited 90 items (67 formalizable, 23 not reusable): **32 covered** (47.8% of fo
 | 5.30, Remark 5.30 (Connection between 2/π Theorem and MIST as ρ → 0+) | Lemma | 127 | **Not reusable.** Expository heuristic remark relating the `ρ → 0+` limit of Majority Is Stablest to the `2/π` Theorem. |
 | 5.31, Lemma 5.31 (Tail-weighted expectation of normalized linear forms) | Lemma | 128 | **Not located.** Exact tail lemma `E[1_{abs(ℓ) > s} abs(ℓ)] ≤ (2s + 2) exp(-s^2/2)` is not stated separately ([LevelOneInequality.lean](../CslibFrontier/Foundations/BooleanAnalysis/LevelOneInequality.lean) uses Cauchy-Schwarz and Hoeffding instead). |
 | 5.32, Corollary 5.32 (Degree-1 weight of nearly constant Boolean functions) | Theorem | 129 | **Not located.** Explicit `4 δ^2 log(2/δ)` corollary for `abs(E[f]) ≥ 1 - δ` is not stated separately. |
-| 5.33, Theorem 5.33 (Improved FKN closeness bound δ/4 + O(δ^2 log(1/δ))) | Theorem | 129 | **Not located.** Bootstrap sharpening of the FKN constant to `δ/4 + η` is not located. |
+| 5.33, Theorem 5.33 (Improved FKN closeness bound δ/4 + O(δ^2 log(1/δ))) | Theorem | 129 | **Covered.** `Cslib.BitString.hammingDist_xor_div_le_of_le_levelWeight_one_of_close` in [ImprovedFriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/ImprovedFriedgutKalaiNaor.lean) improves the same literal's distance to at most `δ/4 + 4(Cδ)² max(log₂(1/(Cδ)), 1)` and gives an unconditional corollary with `C = 1601` in positive dimension (registered `odonnell-improved-fkn`). |
 | 5 §5.5 (Peres), Peres's Theorem | Theorem | 130 | **Covered.** `Cslib.BitString.IsPTF.noiseSensitivity_le_inv_sqrt_floor`, `Cslib.BitString.IsPTF.noiseSensitivity_le_sqrt_three_div_two_mul`, and `Cslib.BitString.isUniformlyNoiseStable_isPTF_one` in [Peres.lean](../CslibFrontier/Foundations/BooleanAnalysis/Peres.lean) (registered `odonnell-peres-theorem`). |
 | 5.34, Definition 5.34 (Uniformly noise-stable class of Boolean functions) | Definition | 130 | **Covered.** `Cslib.BitString.IsUniformlyNoiseStable` in [Peres.lean](../CslibFrontier/Foundations/BooleanAnalysis/Peres.lean) (registered `odonnell-peres-theorem`). |
 | 5.35, Theorem 5.35 (Noise sensitivity from total influence for closed classes) | Theorem | 131 | **Covered (source corrected).** `Cslib.BitString.noiseSensitivity_le_div_of_comp_add_comp_mem` and `Cslib.BitString.noiseSensitivity_le_div_of_totalInfluence_le` in [NoiseSensitivityInfluence.lean](../CslibFrontier/Foundations/BooleanAnalysis/NoiseSensitivityInfluence.lean) (registered `odonnell-noise-sensitivity-from-total-influence`). Source correction: the printed hypothesis (closure under negation and variable identification) is false as stated (counterexample `{±χ_1}` on 1 bit with `A(1)=1`, `A(m)=0` for `m ≥ 2`); closure under adding dummy variables, used implicitly in the book's proof, is added. |
@@ -487,8 +487,8 @@ Audited 90 items (67 formalizable, 23 not reusable): **32 covered** (47.8% of fo
 | Ex. 5.32, Limiting noise stability Λ_ρ(μ) of Hamming balls | Exercise | 138 | **Not located.** Gaussian quadrant limit `Stab_ρ[f_n] → Λ_ρ(μ)` for biased Hamming balls is not located. |
 | Ex. 5.33, Multidimensional Berry–Esseen Theorem (Bentkus, Theorem 5.38) and Theorem 5.17 | Exercise | 138 | **Not located.** Multidimensional convex-set Berry–Esseen theorem (Theorem 5.38) and deduction of Theorem 5.17 are not located. |
 | Ex. 5.34, Finite-input-length classes are vacuously uniformly noise-stable | Exercise | 138 | **Not reusable.** Trivial sanity-check exercise (`NS_δ[f] ≤ n δ` from Exercise 2.42) illustrating why Definition 5.34 is only interesting for infinite classes. |
-| Ex. 5.35, Robust edge-isoperimetric / weak FKN bound for I[f] ≤ 1 + δ | Exercise | 138 | **Not located.** Elementary `O(δ)`-closeness to `±χ_i` from `I[f] ≤ 1 + δ` is not located. |
-| Ex. 5.36, Optimality of Theorem 5.33's δ^2 log(1/δ) error term | Exercise | 138 | **Not located.** Sharpness construction for improved FKN is not located. |
+| Ex. 5.35, Robust edge-isoperimetric / weak FKN bound for I[f] ≤ 1 + δ | Exercise | 138 | **Covered.** `Cslib.BitString.exists_hammingDist_xor_div_le_of_totalInfluence_le` in [ImprovedFriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/ImprovedFriedgutKalaiNaor.lean) gives distance at most `δ` to a literal for balanced functions (registered `odonnell-robust-edge-isoperimetry`). |
+| Ex. 5.36, Optimality of Theorem 5.33's δ^2 log(1/δ) error term | Exercise | 138 | **Covered.** `Cslib.BitString.exists_tendsto_zero_levelWeight_one_ge_log` in [ImprovedFriedgutKalaiNaor.lean](../CslibFrontier/Foundations/BooleanAnalysis/ImprovedFriedgutKalaiNaor.lean) changes a dictator at one input for a sequence `δ → 0⁺`, obtaining the logarithmic term with factor `1/4` (registered `odonnell-improved-fkn-sharpness`). |
 | Ex. 5.37, Prove Corollary 5.32 | Exercise | 138 | **Not reusable.** Proof-completion exercise duplicating Corollary 5.32 with no separate reusable statement. |
 | Ex. 5.38, Fill in details of Theorem 5.33 proof | Exercise | 138 | **Not reusable.** Proof-completion exercise duplicating Theorem 5.33 with no separate reusable statement. |
 | Ex. 5.39, Derivative bound d/dδ NS_δ[f] ≤ O(1/√δ) for LTFs | Exercise | 139 | **Not located.** Derivative bound on LTF noise sensitivity is not located. |
