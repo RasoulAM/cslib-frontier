@@ -33,8 +33,9 @@ additionally carry `program_certificate`; `binary_mod'` stays explicit alongside
 ## Main results
 
 * `Turing.MultiTapeTM.ComputableInPolyTime.bool_and'`,
-  `Turing.MultiTapeTM.ComputableInPolyTime.bool_or'`: captured Boolean conjunction and disjunction
-  registered for `fun_prop` and `polytime`.
+  `Turing.MultiTapeTM.ComputableInPolyTime.bool_or'`,
+  `Turing.MultiTapeTM.ComputableInPolyTime.bool_xor'`: captured Boolean conjunction, disjunction,
+  and exclusive disjunction registered for `fun_prop` and `polytime`.
 * `Turing.MultiTapeTM.ComputableInPolyTime.cond'`: Boolean `_root_.cond` case distinction.
 * `Turing.MultiTapeTM.ComputableInPolyTime.bitsHeadDWithInput`: head of a computed bit string with a
   computed Boolean fallback, fixing `encBits` and `encBool` without `ListEncoding` synthesis.
@@ -61,6 +62,14 @@ public section
 namespace Turing.MultiTapeTM.ComputableInPolyTime
 
 attribute [fun_prop] bool_and' bool_or'
+
+/-- Exclusive disjunction of two computed Booleans. -/
+@[fun_prop]
+public theorem bool_xor' {γ : Type*} {input : γ ↪ List Bool} {left right : γ → Bool}
+    (hleft : ComputableInPolyTime left input encBool)
+    (hright : ComputableInPolyTime right input encBool) :
+    ComputableInPolyTime (fun a => left a ^^ right a) input encBool :=
+  bool_xor.comp (hleft.prod hright)
 
 /-- Case distinction on a computed Boolean guard in any encoding of `Bool`, for `_root_.cond`. -/
 @[fun_prop]
