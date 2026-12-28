@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.Basic
 public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Collective
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CollectiveAutKeyNoise
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Init
 public import CslibFrontier.Probability.Product
@@ -193,12 +194,9 @@ decrypting `RLWE.automorphKeySwitch b ℓ k hk autk ct` disagrees with `galoisAu
     (m : Negacyclic (ZMod t) d) : Game :=
   if Nat.Coprime t q then do
     let s ← sLaw
-    let a_ksk ← PMF.uniformOfFintype (Fin ℓ → Negacyclic (ZMod q) d)
-    let e_ksk ← kskErrLaw
+    let autk ← collectiveAutKeyLaw t b k hk s kskErrLaw
     let a_in ← PMF.uniformOfFintype (Negacyclic (ZMod q) d)
     let v_in ← vLaw
-    let autk := collectiveAutKey a_ksk fun i =>
-      collectiveAutKeyShare t b k hk a_ksk (s i) fun j => castPoly (e_ksk i j)
     let ct := BGV.encrypt t (∑ i, s i) a_in v_in m
     pure (decide (BGV.decrypt t (∑ i, s i) (automorphKeySwitch b ℓ k hk autk ct) ≠
       galoisAutomorph k hk m))
@@ -235,35 +233,20 @@ private theorem toOuterMeasure_collectiveAutGame_le {d t q ℓ n B_e B_v : ℕ} 
         galoisAutomorph k hk m) ∉ ev) :
     (collectiveAutBgvDecodeErrorGame b k hk sLaw kskErrLaw vLaw m).toOuterMeasure ev ≤
       (((if n = 0 ∨ ℓ = 0 then 0 else δ_e) + δ_v : ℝ≥0) : ℝ≥0∞) := by
-  have hstep (s : Fin n → Negacyclic (ZMod q) d) (a_ksk : Fin ℓ → Negacyclic (ZMod q) d)
-      (e_ksk : Fin n → Fin ℓ → Negacyclic ℤ d)
-      (he : ∀ i j r, |(e_ksk i j).coeffs r| ≤ (B_e : ℤ)) :
-      ((PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a_in =>
-        vLaw.bind fun v_in =>
-          (pure (decide (BGV.decrypt t (∑ i, s i) (automorphKeySwitch b ℓ k hk
-            (collectiveAutKey a_ksk fun i =>
-              collectiveAutKeyShare t b k hk a_ksk (s i) fun j => castPoly (e_ksk i j))
-            (BGV.encrypt t (∑ i, s i) a_in v_in m)) ≠ galoisAutomorph k hk m)) :
-            PMF Bool)).toOuterMeasure ev ≤ (δ_v : ℝ≥0∞) := by
-    refine PMF.toOuterMeasure_bind_le _ _ _ fun a_in =>
-      (toOuterMeasure_bind_tail_le vLaw _ (fun e => ∀ r, |(e - shift).coeffs r| ≤ (B_v : ℤ))
-        ev hv fun v_in hv_in => ?_).trans_eq (by rw [add_zero])
-    change (PMF.pure _).toOuterMeasure ev ≤ 0
-    rw [PMF.toOuterMeasure_pure_apply, ite_eq_right (hgood s a_ksk e_ksk a_in v_in he hv_in)]
   simp only [collectiveAutBgvDecodeErrorGame, ite_eq_left hcop_tq]
   refine PMF.toOuterMeasure_bind_le sLaw _ _ fun s =>
-    PMF.toOuterMeasure_bind_le _ _ _ fun a_ksk => ?_
-  by_cases h0 : n = 0 ∨ ℓ = 0
-  · rw [ite_eq_left h0, zero_add]
-    refine PMF.toOuterMeasure_bind_le kskErrLaw _ _ fun e_ksk =>
-      hstep s a_ksk e_ksk fun i j => ?_
-    rcases h0 with rfl | rfl
-    · exact i.elim0
-    · exact j.elim0
-  · rw [ite_eq_right h0]
-    exact toOuterMeasure_bind_tail_le kskErrLaw _
-      (fun e => ∀ i j r, |(e i j).coeffs r| ≤ (B_e : ℤ)) ev (he_ksk (not_or.mp h0))
-      fun e_ksk he => hstep s a_ksk e_ksk he
+    toOuterMeasure_bind_tail_le _ _ (IsCollectiveAutKey t b k hk B_e s) ev
+      ((toOuterMeasure_collectiveAutKeyLaw_bad_le t b k hk s kskErrLaw
+          fun ⟨hn, hℓ, _⟩ => he_ksk ⟨hn, hℓ⟩).trans
+        (by by_cases hd0 : d = 0 <;> simp [hd0]))
+      fun autk ⟨a_ksk, e_ksk, hautk, he⟩ =>
+        PMF.toOuterMeasure_bind_le _ _ _ fun a_in =>
+          (toOuterMeasure_bind_tail_le vLaw _ (fun e => ∀ r, |(e - shift).coeffs r| ≤ (B_v : ℤ))
+            ev hv fun v_in hv_in => by
+              subst hautk
+              change (PMF.pure _).toOuterMeasure ev ≤ 0
+              rw [PMF.toOuterMeasure_pure_apply,
+                ite_eq_right (hgood s a_ksk e_ksk a_in v_in he hv_in)]).trans_eq (by rw [add_zero])
 
 private theorem decrypt_collectiveAut_eq {d t q ℓ n B_e B : ℕ} [NeZero q]
     (b k : ℕ) (hk : Odd k) (hcop : Nat.Coprime k d) (hq : n ≠ 0 → q ≤ 2 ^ (ℓ * b))
