@@ -23,6 +23,8 @@ test of that output and the original input can turn the algorithm into a promise
 
 ## Main results
 
+* `Cslib.Complexity.SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing`:
+  compose a search algorithm with a polynomial-time input map with linear parameter growth.
 * `Cslib.Complexity.SearchesWithErrorInPowerExpTime.solvesWithError`: decide a promise when
   successful search outputs pass the test on yes-instances and all outputs fail on no-instances.
 -/
@@ -49,6 +51,52 @@ input length. The time bound holds even outside `D`. -/
     (∀ a w, w.length = ℓ a → ((enc a).length + Tℓ a + Tv (a, w) : ℝ) ≤
       c * ((2 : ℝ) ^ (C * (μ a + 1 : ℝ) ^ p) * ((enc a).length + 1) ^ e) + c) ∧
     ∀ a ∈ D, (acceptCount (fun x => decide (¬R x.1 (V x))) a (ℓ a) : ℝ) ≤ ε * 2 ^ ℓ a
+
+private theorem SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing_nonneg {γ : Type}
+    {encB : γ ↪ List Bool} {μB : γ → ℕ} {r : α → γ} {D : Set γ} {R : γ → β → Prop}
+    {ε : ℝ} (hr : ComputableInPolyTime r enc encB) {K : ℕ}
+    (hμ : ∀ a, μB (r a) ≤ K * μ a + K)
+    (hp : 0 ≤ p) (h : SearchesWithErrorInPowerExpTime D R encB encOut ε μB p) :
+    SearchesWithErrorInPowerExpTime (r ⁻¹' D) (fun a b => R (r a) b) enc encOut ε μ p := by
+  have hpoly : ComputableInPowerExpTime r enc encB μ 0 :=
+    ComputableInPowerExpTime.of_computableInPolyTime hr
+  obtain ⟨C, d, ℓ, V, Tℓ, Sℓ, Tv, Sv, k, hℓ, hV, ht, herr⟩ := h
+  obtain ⟨P, X, C', e', hr', hP, hX, hY, hbound⟩ :=
+    exists_powerReductionEnvelope (D := C) (e := d) hpoly
+      (fun a => add_one_le_mul_rpow_one_of_le_mul_add (hμ a)) hp
+  obtain ⟨Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ht'⟩ :=
+    exists_reducedSeedClock hr' hP hX hY hℓ hV ht
+  refine ⟨C', e', ℓ ∘ r, _, Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ?_, fun a ha => herr (r a) ha⟩
+  intro a w hw
+  have ha := add_le_add_left (mul_le_mul_of_nonneg_left (hbound a) (Nat.cast_nonneg c)) (c : ℝ)
+  exact (ht' a w hw).trans (by simpa only [one_mul, max_eq_right hp] using ha)
+
+/-- Polynomial-time preprocessing with a linear parameter bound preserves the exponent power
+and the seed error. The output is tested against the search relation of the reduced input. -/
+theorem SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing {γ : Type}
+    {encB : γ ↪ List Bool} {μB : γ → ℕ} {r : α → γ} {D : Set γ} {R : γ → β → Prop}
+    {ε : ℝ} (hr : ComputableInPolyTime r enc encB) {K : ℕ}
+    (hμ : ∀ a, μB (r a) ≤ K * μ a + K)
+    (h : SearchesWithErrorInPowerExpTime D R encB encOut ε μB p) :
+    SearchesWithErrorInPowerExpTime (r ⁻¹' D) (fun a b => R (r a) b) enc encOut ε μ p := by
+  by_cases hp : 0 ≤ p
+  · exact h.of_polyTime_linear_preprocessing_nonneg hr hμ hp
+  have hzero : SearchesWithErrorInPowerExpTime D R encB encOut ε μB 0 := by
+    obtain ⟨C, e, ℓ, V, Tℓ, Sℓ, Tv, Sv, c, hℓ, hV, ht, herr⟩ := h
+    refine ⟨C, e, ℓ, V, Tℓ, Sℓ, Tv, Sv, c, hℓ, hV, fun a w hw => (ht a w hw).trans ?_, herr⟩
+    have hbase : (1 : ℝ) ≤ μB a + 1 := le_add_of_nonneg_left (Nat.cast_nonneg _)
+    have hpow := Real.rpow_le_rpow_of_exponent_le hbase (le_of_not_ge hp)
+    gcongr
+    norm_num
+  obtain ⟨C, e, ℓ, V, Tℓ, Sℓ, Tv, Sv, c, hℓ, hV, ht, herr⟩ :=
+    hzero.of_polyTime_linear_preprocessing_nonneg (μ := μ) hr hμ le_rfl
+  refine ⟨0, e, ℓ, V, Tℓ, Sℓ, Tv, Sv, c * 2 ^ C, hℓ, hV,
+    fun a w hw => (ht a w hw).trans ?_, herr⟩
+  simp only [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_zero, Real.rpow_zero,
+    Real.rpow_natCast, mul_one, zero_mul, one_mul]
+  rw [← mul_assoc]
+  gcongr
+  exact le_mul_of_one_le_right (Nat.cast_nonneg c) (one_le_pow₀ (by norm_num))
 
 -- Copying a variable-length input solves the equality relation with an empty seed.
 private example : SearchesWithErrorInPowerExpTime Set.univ

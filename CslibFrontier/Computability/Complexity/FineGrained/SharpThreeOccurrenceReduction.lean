@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
 public import CslibFrontier.Computability.Complexity.FineGrained.ThreeOccurrenceReduction
+import CslibFrontier.Computability.Complexity.FineGrained.Bounds
 
 /-!
 # Bounded-occurrence counting lower bounds under deterministic and randomized #SH
@@ -44,16 +45,9 @@ private theorem sharpThreeSATThree_lower_bounds {p : ℝ}
     rw [SharpKSAT_three]
     exact funext sharpThreeSATThree_toThreeSATThree
   have hbound (φ : CNF ℕ) : (μ (toThreeSATThree φ) + 1 : ℝ) ≤
-      (K + 1 : ℝ) * ((φ.numVars + φ.length : ℕ) + 1 : ℝ) ^ (1 : ℝ) := by
-    rw [Real.rpow_one]
-    have hn : μ (toThreeSATThree φ) + 1 ≤ (K + 1) * (φ.numVars + φ.length + 1) := by
-      calc
-        _ ≤ K * (φ.length + 1) + 1 := by
-          simpa only [Nat.mul_add, Nat.mul_one] using Nat.add_le_add_right (hsize φ) 1
-        _ ≤ K * (φ.numVars + φ.length + 1) + (φ.numVars + φ.length + 1) :=
-          Nat.add_le_add (Nat.mul_le_mul_left K (by omega)) (by omega)
-        _ = _ := by rw [Nat.add_mul, Nat.one_mul]
-    exact_mod_cast hn
+      (K + 1 : ℝ) * ((φ.numVars + φ.length : ℕ) + 1 : ℝ) ^ (1 : ℝ) :=
+    add_one_le_mul_rpow_one_of_le_mul_add <|
+      (hsize φ).trans (Nat.add_le_add_right (Nat.mul_le_mul_left K (Nat.le_add_left ..)) K)
   constructor
   · intro h hsolver
     apply (SharpSH_iff_SharpKSAT (k := 3) le_rfl).mp h p hp hp1
