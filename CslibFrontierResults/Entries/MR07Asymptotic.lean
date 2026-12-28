@@ -31,8 +31,12 @@ register_result "micciancio-regev-sivp-sis-ajtai" where
     Cslib.Crypto.SIS.MR07.collisionResistantForOn_ajtaiWordHash_mr07AjtaiParams
   ]
   review := .recorded
-  reviewNote := "Recorded from MR07Asymptotic citations; primary-PDF theorem/locator \
-    verification and independent statement-to-source check pending."
+  reviewNote := "Source partially unavailable: MicciancioRegev2007 \
+    (https://cseweb.ucsd.edu/~daniele/papers/Gaussian.pdf, Dec. 27, 2005 copy, SHA-256 \
+    b35028d3c45f, Theorem 5.16 SIVP branch p. 25) was checked, but second cited source \
+    GoldreichGoldwasserHalevi1996 (ECCC TR96-042 Theorem 2) could not be retrieved (tried ECCC \
+    anti-bot gate, ePrint 1996/009 HTTP 403, and paywalled Springer LNCS 6650). Not yet fully \
+    verified."
   scope := "Asymptotic worst-case-to-average-case reduction from SIVP_γ to ℓ₂-SIS and collision \
     resistance of Ajtai's hash family. (1) Adversary class: uniform classical strict PPT Turing \
     machines (SISParams.Solver.IsPPT, CollisionFinderFor via IsPPTOn, and worst-case lattice \

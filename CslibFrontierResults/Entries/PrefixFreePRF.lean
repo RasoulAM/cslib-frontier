@@ -32,6 +32,14 @@ register_result "cascade-prefix-free-prf" where
     Cslib.Crypto.isQueryBounded_cascadeDistinguisher,
     Cslib.Crypto.advantage_cascade_eq_dyadic
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.4.2 Theorem 6.4 and eq. (6.15) p. 229, Definition 4.5 \
+    p. 152): verified asymptotic prefixFree_cascade via certified uniform strict oracle-PPT \
+    wrapper cascadeDistinguisher, dyadic factor <= 4*hops*count, and disclosed non-uniform \
+    fixed-n corollary."
   scope := "The base PRF maps whole blocks to n-bit keys under a uniform n-bit key. \
     Admitted queries are aligned bit words in a polynomial-time decidable domain whose block \
     width and cap are polynomial-time computable in unary. The block width is eventually \
@@ -63,6 +71,13 @@ register_result "cascade-single-pair-universality" where
       locator := "v0.6, Section 7.2.2, printed p. 260, via Theorem 7.3, printed pp. 258–259" }
   ]
   theorems := [Cslib.Crypto.PseudorandomFunctionOver.isComputationalUHF_cascade]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 7.2.2, Corollary 7.5 p. 260 via Theorem 7.3 pp. 258-259): \
+    verified small-alphabet (eventually positive block width) single-pair computational UHF \
+    security of cascadeFamily."
   scope := "The hash uses a uniform n-bit key and n-bit digests. A uniform strict PPT adversary \
     submits a pair of messages, and success requires distinct valid messages with equal digests. \
     The domain is a polynomial-time recognizable set of aligned bit words within a unary \
@@ -85,6 +100,13 @@ register_result "cascade-multi-query-universality" where
     Cslib.Crypto.UHF.isOraclePPT_cascadeMultiQueryReduction,
     Cslib.Crypto.UHF.isQueryBounded_cascadeMultiQueryReduction
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 7.2.2, Theorem 7.4 and Corollary 7.5 eq. (7.11), printed \
+    pp. 259-260): verified multi-query UHF security of cascadeFamily, certified Q-query \
+    oracle-PPT reduction, and fair-coin dyadic sampling factor."
   scope := "A uniform strict PPT adversary submits a batch of aligned bit words before seeing \
     replies. The hash uses a uniform n-bit key and n-bit digests. Width and block cap are \
     polynomial-time computable in unary in the asymptotic theorem. The reduction appends \
@@ -114,6 +136,13 @@ register_result "cbc-mac-computational-universality" where
     Cslib.Crypto.UHF.succProbability_collisionGame_cbcMac_le,
     Cslib.Crypto.UHF.isOraclePPT_cbcMacMultiQueryReduction
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 7.2.2, Corollary 7.5 and eq. (7.10), printed p. 260): \
+    verified multi-query and Q = 2 single-pair computational UHF security of cbcMacFamily with \
+    certified oracle-PPT reduction and sharp collision bound."
   scope := "The CBC-MAC case of Corollary 7.5 in the word model, with a base PRF on n-bit keys, \
     blocks and replies. The hash domain consists of zero to ℓ(n) whole blocks with a unary \
     polynomial-time cap ℓ. Uniform strict PPT adversaries submit lists of messages or pairs. \
@@ -137,6 +166,14 @@ register_result "extendable-prefix-free-prf-computational-universality" where
     Cslib.Crypto.UHF.succProbability_collisionGame_le_prefixFreeCollisionReduction,
     Cslib.Crypto.UHF.isQueryBounded_prefixFreeCollisionReduction
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 7.2.2, Theorem 7.3, eqs. (7.6)-(7.8), printed pp. \
+    258-259): verified isComputationalUHF_of_extendable_prefixFreePRF, \
+    succProbability_collisionGame_le_prefixFreeCollisionReduction, and \
+    isQueryBounded_prefixFreeCollisionReduction match Theorem 7.3."
   scope := "Uniform strict PPT collision adversaries and a strict oracle-PPT wrapper with \
     a private uniform n-bit key and public unary security parameter. Messages are raw bit \
     lists of whole positive-width blocks. Width and hash-domain recognition are polynomial-time \
@@ -164,6 +201,15 @@ register_result "extendable-prefix-free-prf-multi-query-universality" where
     Cslib.Crypto.UHF.succProbability_multiQueryGame_le_prefixFreeBatchReduction,
     Cslib.Crypto.UHF.isQueryBounded_prefixFreeBatchReduction
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 7.2.2, Theorem 7.4, eq. (7.9), printed pp. 259-260): \
+    verified isMultiQueryUHF_of_extendable_prefixFreePRF, \
+    succProbability_multiQueryGame_le_prefixFreeBatchReduction, and \
+    isQueryBounded_prefixFreeBatchReduction match Theorem 7.4 (with sharper choose(Q, 2) bound \
+    and |X| >= Q threshold)."
   scope := "Uniform strict PPT adversaries, a uniform n-bit key, and public unary security \
     parameter. Valid hash inputs are block-aligned raw bit lists. \
     The block width and hash-domain recognition are polynomial-time computable. \
@@ -186,6 +232,13 @@ register_result "nested-mac-word-prf" where
     Cslib.Crypto.PseudorandomFunctionOver.nmac_indistinguishable,
     Cslib.Crypto.PRF.advantage_nmac_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.5.1.2, Theorem 6.7 and eq. (6.20) p. 234, Figure 6.5b \
+    p. 233): verified nmac_indistinguishable and PRF.advantage_nmac_le faithfully formalize NMAC \
+    PRF security with zero-padded embedding and explicit strict oracle-PPT reductions."
   scope := "Uniform strict oracle-PPT word tests. The base PRF has n-bit keys and outputs and \
     a block width at least n. The real game uses two independent uniform keys, with zeros \
     appended to the cascade digest before outer evaluation. The ideal game uses a lazy random \

@@ -27,9 +27,11 @@ register_result "mceliece-niederreiter-owcpa-equivalence" where
     Cslib.Crypto.Protocols.McEliece.wordMcElieceOWCPA_of_wordNiederreiterOWCPA
   ]
   review := .recorded
-  reviewNote := "Bibliographic metadata verified (IEEE Trans. Inf. Theory 40(1), pp. 271–273, \
-    1994, doi:10.1109/18.272496); paywalled primary PDF not inspected locally, so internal \
-    section/theorem locators are marked unverified pending independent source check."
+  reviewNote := "Bibliographic metadata verified (IEEE Trans. Inf. Theory 40(1), pp. 271-273, \
+    1994, doi:10.1109/18.272496), but primary PDF unavailable in the 2026-12-27 automated check \
+    (#23185): LiDengWang1994 is paywalled on IEEE Xplore and the SMU institutional page \
+    (https://ink.library.smu.edu.sg/sis_research/1959/) returned no accessible PDF. Internal \
+    section/theorem locators remain unverified."
   scope := "Word-level asymptotic OW-CPA equivalence between McEliece and Niederreiter PKE over \
     binary linear codes. (1) Adversary class: uniform strict-PPT Turing machines \
     (IsPPTOn (encKeyedInput encBits) encBits); both reductions mcElieceToNiederreiterWord and \

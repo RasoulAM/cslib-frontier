@@ -325,6 +325,12 @@ register_result "mutual-index-of-coincidence" where
     Cslib.Crypto.Protocols.PerfectSecrecy.sum_iid_mul_mutualIndex,
     Cslib.Crypto.Protocols.PerfectSecrecy.sum_iid_mul_mutualIndex_le,
     Cslib.Crypto.Protocols.PerfectSecrecy.sum_iid_mul_mutualIndex_eq_iff]
+  review := .recorded
+  reviewNote := "Not verified in the 2026-12-27 automated primary-source check (#23185): \
+    StinsonPaterson2019 (4th ed., CRC Press, 2019, Section 2.2.3 p. 47 and Exercise 2.22 p. 55) \
+    is a commercial textbook with no open PDF retrievable by the automated checker (sibling \
+    entries in this file were checked in an earlier local-copy session). Remains recorded pending \
+    primary-source verification."
   scope := "For a finite additive commutative group G, a PMF μ on G and a column of n > 0 \
     letters drawn independently from μ and shifted by k, M_g = ∑ₐ μ(a) f_{a+g} / n has expected \
     value ∑ₐ μ(a) μ(a + g − k), at most the collision probability ∑ₐ μ(a)², with equality \

@@ -42,6 +42,13 @@ register_result "aby-2pc-ot-conversions" where
     Cslib.Crypto.Protocols.MPC.ABY.b2a_correct,
     Cslib.Crypto.Protocols.MPC.ABY.y2aViaB2A_correct
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    DemmlerSchneiderZohner2015 (https://www.encrypto.de/papers/DSZ15.pdf, NDSS 2015, 15 pp., \
+    SHA-256 59962676cbd6): verified all 9 theorems and 5 corollaries in ABY/OTConversions.lean \
+    against Section III (pp. 5-6) and Sections IV-A, IV-B, IV-E, IV-F (pp. 7-8), including the \
+    B2A offer-index fix."
   scope := "Formalizes two-party ABY Arithmetic (AShare over ZMod (2 ^ k)), Boolean (BShare over \
     BitString k), and point-and-permute Yao (YShare with independent per-wire keys and colour \
     bits) sharings together with zero-communication Y2B (bridged to PointPermute.decodeWord), \

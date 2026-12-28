@@ -251,6 +251,10 @@ register_result "qrom-fiat-shamir-rbr-multi-round-soundness" where
     than `CMS2019` Lemma 4.9's square-root sum; and `PublicCoinIP` carries only `decide` (no \
     separate honest prover / completeness theorem)."
   review := .recorded
+  reviewNote := "Source unavailable: CMS2019 could not be retrieved (tried ePrint 2019/834 and \
+    IACR archive, which returned HTTP 403 automated challenge; TCC 2019 LNCS 11892 \
+    doi:10.1007/978-3-030-36033-7_1 is paywalled; not hosted on EPFL Infoscience). Not yet \
+    verified."
 
 register_result "qrom-bcs-transform-soundness" where
   title := "Adaptive two-channel QROM soundness of the BCS transform from RBR soundness"
@@ -295,6 +299,10 @@ register_result "qrom-bcs-transform-soundness" where
     state-restoration QROM knowledge soundness of BCS remain open in #6042 and #5293, so \
     `bcs_qrom_deterministic_rbr_knowledge_soundness[_expanded]` are excluded here)."
   review := .recorded
+  reviewNote := "Source unavailable: CMS2019 could not be retrieved (tried ePrint 2019/834 and \
+    IACR archive, which returned HTTP 403 automated challenge; TCC 2019 LNCS 11892 \
+    doi:10.1007/978-3-030-36033-7_1 is paywalled; not hosted on EPFL Infoscience). Not yet \
+    verified."
 
 register_result "qrom-adaptive-two-stage-and-multi-proof-reprogramming" where
   title := "q₂-independent online non-query-adaptive two-stage and proof-reply-adaptive \

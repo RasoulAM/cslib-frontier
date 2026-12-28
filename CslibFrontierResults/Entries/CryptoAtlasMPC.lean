@@ -148,6 +148,10 @@ register_result "fkn-private-simultaneous-messages-and-barrington-nc1" where
     theorem. General deterministic BranchingProgram DAGs from Ishai–Kushilevitz (1997) are not \
     formalized here (only MonoidProgram / S₅ via Barrington)."
   review := .recorded
+  reviewNote := "Source unavailable: primary PDFs for FeigeKilianNaor1994 (Weizmann host timed \
+    out; ACM DL doi:10.1145/195058.195408 paywalled), Barrington1989 (Elsevier JCSS \
+    doi:10.1016/0022-0000(89)90037-8 paywalled), and IshaiKushilevitz1997 (IEEE ISTCS \
+    doi:10.1109/ISTCS.1997.595170 paywalled) could not be retrieved. Not yet verified."
 
 register_result "iknp-oblivious-transfer-extension-semi-honest" where
   title := "Semi-honest IKNP oblivious-transfer extension from correlation robustness"
@@ -171,7 +175,14 @@ register_result "iknp-oblivious-transfer-extension-semi-honest" where
     (perfect sender simulation; exact game equality to CorrelationRobust against receiver). \
     Static single-party semi-honest corruption only; malicious security (Theorems 2–3) and \
     OT-hybrid composition remain open."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    IshaiKilianNissimPetrank2003 (https://mit6875.github.io/PAPERS/extendingOT.pdf, CRYPTO 2003, \
+    LNCS 2729, pp. 145-161, SHA-256 b1336e811da8, Fig. 1 p. 152, Section 3.1 pp. 153-154, Section \
+    5 Def. 1 p. 157): verified all 4 theorems and opened definitions \
+    (ProtocolFamily.SemiHonestSecure, CorrelationRobust, iknpProtocol) with l = 1, ideal \
+    OT-hybrid model, and semi-honest static corruption clearly scoped."
 
 end
 
@@ -369,7 +380,12 @@ register_result "fnp-psi-word-level-client-privacy-from-paillier" where
   title := "Certified word-level client-message privacy for FNP PSI under Paillier IND-CPA/DCR"
   topic := "cryptography"
   sources := [
-    { paper := FreedmanNissimPinkas2004, theorem := unverified, locator := unverified }
+    { paper := FreedmanNissimPinkas2004,
+      theorem := "Protocol PM-Semi-Honest Step 1 (client encrypted root-polynomial coefficients) \
+        and Lemma 2 (client privacy)",
+      locator := "EUROCRYPT 2004 author PDF (FNP04.pdf, 18 pp.), Section 3.2-3.3 (PDF p. 4), \
+        Section 4.1 Protocol PM-Semi-Honest Step 1 (PDF pp. 5-6), and Section 4.3 Lemma 2 (PDF p. \
+        8)" }
   ]
   theorems := [
     Cslib.Crypto.Protocols.FNPPSI.isPPTOn_fnpWordClientMsg,
@@ -385,7 +401,14 @@ register_result "fnp-psi-word-level-client-privacy-from-paillier" where
     polytime client set-size schedule nX; server privacy, malicious security, and full \
     two-party protocol security remain open) under Paillier IND-CPA and DCR (with \
     DCR.fnpWordClientPrivate inheriting the prime-size hypothesis hsize on gen)."
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    FreedmanNissimPinkas2004 (https://www.pinkas.net/PAPERS/FNP04.pdf, EUROCRYPT 2004 author PDF, \
+    18 pp., SHA-256 f65d0290c61e): verified all 5 theorems in FNPPSI/Security.lean against \
+    Sections 3.2-3.3 (PDF p. 4), Section 4.1 Protocol PM-Semi-Honest Step 1 (PDF pp. 5-6), and \
+    Section 4.3 Lemma 2 (PDF p. 8), with scope cleanly restricted to semi-honest client-message \
+    privacy."
 
 register_result "circuit-psi-semi-honest-opprf-eq-hybrid" where
   title := "Concrete semi-honest Circuit-PSI correctness and simulation bounds in the \

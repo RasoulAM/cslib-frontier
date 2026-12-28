@@ -36,6 +36,9 @@ register_result "parallel-pprf" where
     Cslib.Crypto.ProgrammablePRF.parallel_keySizeBounded,
     Cslib.Crypto.ProgrammablePRF.parallel_pseudorandom]
   review := .recorded
+  reviewNote := "Source unavailable: GhoshalZhouShiPeng2025 could not be retrieved (tried ePrint \
+    2025/300, which returned HTTP 403 Cloudflare challenge, and paywalled EUROCRYPT 2025 LNCS \
+    15607). Not yet verified."
   scope := "Figure 7, as in the paper, for any programmable PRF P with one output bit: ℓout = \
     outLen(λ) independent copies of P whose bits are XORed with a uniform ℓout-bit pad. The \
     hypotheses on P are the paper's, programming correctness and δ-XOR functional programming \

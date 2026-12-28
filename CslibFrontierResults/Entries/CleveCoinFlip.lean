@@ -36,6 +36,12 @@ register_result "cleve-two-party-coin-flip-lower-bound" where
     Cslib.Crypto.Protocols.MPC.CleveLowerBound.cleve_zero_round_bound,
     Cslib.Crypto.Protocols.MPC.CleveLowerBound.not_exists_perfectly_fair_twoParty_coinFlip
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Cleve1986 \
+    (https://courses.grainger.illinois.edu/cs598dk/fa2019/Files/cleve1986.pdf, STOC '86, pp. \
+    364-369, SHA-256 a315426d7886): verified all 4 theorems and 2 corollaries in \
+    CleveLowerBound.lean against Sections 2.1-2.2 (pp. 364-367)."
   scope := "Information-theoretic finite-round two-party fail-stop coin-flipping lower bound \
     over TwoPartyCoinFlip r (with approximate honest agreement disagreeProb ≤ δ): proves an \
     explicit (1/2 - disagreeProb)/(2r + 1) bias against 1/2 (cleve_exists_half_biasing_abort) \
@@ -63,6 +69,12 @@ register_result "cleve-multiparty-coin-flip-lower-bound" where
     Cslib.Crypto.Protocols.MPC.CleveLowerBound.mpc_cleve_partition_bias,
     Cslib.Crypto.Protocols.MPC.CleveLowerBound.mpc_cleve_partition_half_bias
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Cleve1986 \
+    (https://courses.grainger.illinois.edu/cs598dk/fa2019/Files/cleve1986.pdf, STOC '86, pp. \
+    364-369, SHA-256 a315426d7886): verified both theorems and both corollaries in \
+    CleveMultiparty.lean against Sections 3.1-3.2 (pp. 367-368)."
   scope := "Information-theoretic multiparty coalition-partitioning reduction over \
     Cslib.Crypto.Protocols.MPC.Protocol m noOracleSpec with QuitMsgs: partitions m ≥ 2 parties \
     into two balanced coalitions of size at most ⌈m/2⌉ (and specializes to n = 2t with t \
@@ -88,6 +100,13 @@ register_result "cleve-computational-coin-flip-impossibility" where
     Cslib.Crypto.Protocols.MPC.CleveLowerBound.cleve_multiparty_half_impossibility,
     Cslib.Crypto.Protocols.MPC.CleveLowerBound.cleve_multiparty_two_t_impossibility
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Cleve1986 \
+    (https://courses.grainger.illinois.edu/cs598dk/fa2019/Files/cleve1986.pdf, STOC '86, pp. \
+    364-369, SHA-256 a315426d7886): verified all 6 theorems and PPT party/adversary definitions \
+    in CleveComputational.lean and CleveComputational/Basic.lean against Sections 2.1-2.2 (pp. \
+    364-367) and Sections 3.1-3.2 (pp. 367-368)."
   scope := "Formalizes Cleve's computational interactive coin-flipping model (BitSelectionScheme \
     in CleveComputational/Basic.lean and MultiBitSelectionScheme m in CleveComputational.lean), \
     explicit uniform strict PPT aborting strategies cleveFaultyA and cleveFaultyB certified \

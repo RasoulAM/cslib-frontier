@@ -40,6 +40,10 @@ register_result "ahu2019-o2h" where
     o2h_salted_ro_output_hiding
   ]
   review := .recorded
+  reviewNote := "Source unavailable: AHU2019 (CRYPTO 2019 LNCS 11693 / ePrint 2018/904) could not \
+    be retrieved (tried paywalled Springer doi:10.1007/978-3-030-26951-7_10, Cloudflare-gated \
+    ePrint 2018/904, HTTP 404 on shiftleft.org/docs/semiclassical/semiclassical.pdf, and author \
+    homepage). Not yet verified."
   scope := "Proves standard O2H (2 * q * sqrt(P_guess)) and semi-classical O2H \
     (2 * sqrt(q * P_find)) bounds in both linear and outer-square-root forms over arbitrary \
     finite joint distributions mu : PMF Omega with (A (z omega)).queries <= q and G omega = H \

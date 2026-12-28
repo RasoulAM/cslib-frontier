@@ -36,9 +36,17 @@ register_result "c2sp-tlog-inclusion-forgery-crhf" where
     Cslib.Crypto.Protocols.TLog.verifyInclusion_inclusionProof,
     Cslib.Crypto.Protocols.TLog.extractInclusionCollision_spec
   ]
-  review := .recorded
-  reviewNote := "Recorded from TLog.Security and TLog.MerkleLog docstrings; independent \
-    statement-to-source review pending."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against RFC 6962 \
+    (https://www.rfc-editor.org/rfc/rfc6962.txt, June 2013, SHA-256 08fdf31c10b9, Sections 2.1 \
+    and 2.1.1), RFC 9162 (https://www.rfc-editor.org/rfc/rfc9162.txt, Dec. 2021, SHA-256 \
+    a0e432ce7580, Section 2.1.3.2), C2SPTLogProof \
+    (https://raw.githubusercontent.com/C2SP/C2SP/036496465e60816d209d67dbf550e5f3d7c79d81/tlog-proof.md, \
+    SHA-256 2b46a3a156dd), and BonehShoup2023 v0.6 \
+    (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755, \
+    Sections 8.1-8.1.1, pp. 290-291): verified zero-loss strict-PPT reduction from \
+    inclusion-proof forgery to collision resistance."
   scope := "Zero-loss probabilistic reduction from RFC 6962 / RFC 9162 / c2sp.org/tlog-proof \
     inclusion-proof forgery (tlogInclusionForgeryGame, TLogInclusionUnforgeable) to \
     setup-parameterized collision resistance (CollisionResistantForOn). (1) Adversary class: \
@@ -82,9 +90,15 @@ register_result "c2sp-tlog-consistency-equivocation-crhf" where
     Cslib.Crypto.Protocols.TLog.verifyConsistency_consistencyProof,
     Cslib.Crypto.Protocols.TLog.extractConsistencyCollision_spec
   ]
-  review := .recorded
-  reviewNote := "Recorded from TLog.Security and TLog.MerkleLog docstrings; independent \
-    statement-to-source review pending."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against RFC 6962 \
+    (https://www.rfc-editor.org/rfc/rfc6962.txt, June 2013, SHA-256 08fdf31c10b9, Sections 2.1 \
+    and 2.1.2), RFC 9162 (https://www.rfc-editor.org/rfc/rfc9162.txt, Dec. 2021, SHA-256 \
+    a0e432ce7580, Section 2.1.4.2), and BonehShoup2023 v0.6 \
+    (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755, \
+    Sections 8.1-8.1.1, Attack Game 8.1 and Defs. 8.1-8.2, pp. 290-291): verified zero-loss \
+    strict-PPT reduction from consistency equivocation to collision resistance."
   scope := "Zero-loss probabilistic reduction from RFC 6962 / RFC 9162 append-only consistency \
     equivocation (tlogConsistencyEquivocationGame, TLogConsistencySound) to \
     CollisionResistantForOn. (1) Adversary class: uniform strict-PPT ConsistencyEquivocator \
@@ -126,9 +140,15 @@ register_result "c2sp-tlog-tiles-root-collision-crhf" where
     Cslib.Crypto.Protocols.TLog.tiledMth_eq_mth,
     Cslib.Crypto.Protocols.TLog.extractMthCollision_spec
   ]
-  review := .recorded
-  reviewNote := "Recorded from TLog.Security and TLog.MerkleLog.Tree docstrings; independent \
-    statement-to-source review pending."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against C2SPTLogTiles \
+    (https://raw.githubusercontent.com/C2SP/C2SP/036496465e60816d209d67dbf550e5f3d7c79d81/tlog-tiles.md, \
+    SHA-256 951b7c96d57b), RFC 6962 (https://www.rfc-editor.org/rfc/rfc6962.txt, June 2013, \
+    SHA-256 08fdf31c10b9, Section 2.1 pp. 4-5), and BonehShoup2023 v0.6 \
+    (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, SHA-256 67bc4507f755, \
+    Sections 8.1-8.1.1, Attack Game 8.1 and Defs. 8.1-8.2, pp. 290-291): verified all theorems, \
+    corollaries, domain separation, partial-tile semantics, and strict-PPT reduction certificates."
   scope := "Zero-loss probabilistic reduction from c2sp.org/tlog-tiles multi-level \
     height-tileHeight tiled-log root collisions (tlogTiledCollisionGame, \
     TLogTiledRootCollisionResistant, for any 1 ≤ tileHeight, including partial rightmost tiles \
