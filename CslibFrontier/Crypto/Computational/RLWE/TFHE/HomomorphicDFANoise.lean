@@ -65,8 +65,9 @@ evaluation (`rgswDFAEval`) and forward bootstrapped unbounded-length LWE DFA eva
   `succProbability_rgswDFAFailureGame_le` and `succProbability_rgswDFAFailureGame_eq_one_of_ne`
   guard `hq_decomp` on `L ≠ 0 → k ≠ 0 →` and `hstream` on `k ≠ 0 →` (before `∀ t : Fin L`),
   collapsing the RHS to `0` at `L = 0 ∨ k = 0` (keeping `hdec` unguarded since `2 * (q % 2) < q`
-  `succProbability_rgswDFAFailureGame_le_of_subgaussian` omits the redundant `k ≠ 0 →` on `hsub`
-  (since `lvl : Fin k` is empty at `k = 0`). `succProbability_lweDFAFailureGame_le` guards `hq_g`,
+  is needed even at `L = 0`). `succProbability_rgswDFAFailureGame_le_of_subgaussian` omits the
+  redundant `k ≠ 0 →` on `hsub` (since `lvl : Fin k` is empty at `k = 0`).
+  `succProbability_lweDFAFailureGame_le` guards `hq_g`,
   `hq_ks`, `hmargin`, and `hksk` on `L ≠ 0 →`, `hbk` on `L ≠ 0 → n ≠ 0 →` (charging
   `if n ≠ 0 then δ_bk else 0`), and `hs_in` on `L ≠ 0 → W < n →` (since
   `BitString.weight s_in ≤ n`; `hin` is quantified directly over `∀ t : Fin L`), collapsing the RHS
@@ -74,9 +75,10 @@ evaluation (`rgswDFAEval`) and forward bootstrapped unbounded-length LWE DFA eva
 * **Exact `= 1` failure mechanisms:** `succProbability_lweDFAFailureGame_shift_eq_one` injects a
   secret-independent additive error shift into one input LWE ciphertext, reaching exact failure
   probability `1` against the true target `dfaRun step q₀ w`. For `rgswDFAFailureGame`, row `0` of
-  `rgswEncrypt` multiplies the encrypted bit by `-S`, blocking `S`-independent bit flips, whereas
-  an `S`-independent body error `e₁` on the trivial `initLayer` (`mask = 0`, `body = out st`)
-  triggers exact `= 1` noise-overflow failure against the true target (witnessed in `W1c`);
+  `rgswEncrypt` multiplies the encrypted bit by `-S`, so no `S`-independent shift turns
+  `rgswEncrypt S μ` into `rgswEncrypt S μ'`, whereas an `S`-independent body error `e₁` on the
+  trivial initial layer (`mask = 0`, `body = out st`) triggers exact `= 1` noise-overflow failure
+  against the true target (witnessed in `W1c`);
   `rgswDFAFailureGame` additionally accepts `expected : Bool`, and
   `succProbability_rgswDFAFailureGame_eq_one_of_ne` proves exact `= 1` target-mismatch failure
   whenever `accept (dfaRun step q₀ w) ≠ expected` under zero-tail errors and `hdec`.
