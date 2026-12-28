@@ -45,6 +45,8 @@ likelihood-ratio form used for mechanisms with a countable range
 * `Cslib.Privacy.DifferentiallyPrivate.iff_apply_le`: pure privacy is a pointwise ratio bound.
 * `Cslib.Privacy.DifferentiallyPrivate.bind`, `Cslib.Privacy.DifferentiallyPrivate.map`:
   post-processing by an arbitrary randomized or deterministic map [DworkRoth2014, Prop. 2.1].
+* `Cslib.Privacy.DifferentiallyPrivate.of_closeTo`: total-variation slack transfer across
+  pointwise statistical closeness.
 * `Cslib.Privacy.DifferentiallyPrivate.trans`: privacy along a composite of two adjacency
   relations, the inductive step of group privacy.
 * `Cslib.Privacy.DifferentiallyPrivate.dist_le`,
@@ -152,6 +154,27 @@ ones preserves differential privacy. -/
 theorem comp {D' : Type*} {Adj' : D' → D' → Prop} (h : DifferentiallyPrivate Adj M ε δ)
     (f : D' → D) (hf : ∀ ⦃x y⦄, Adj' x y → Adj (f x) (f y)) :
     DifferentiallyPrivate Adj' (M ∘ f) ε δ := fun _ _ hxy => h (hf hxy)
+
+/-- Transferring `(ε, δ)`-differential privacy across pointwise statistical closeness: if `M` is
+`(ε, δ)`-private and `CloseTo (M' x) (M x) η` for every `x`, then `M'` is
+`(ε, δ + (1 + exp ε) · η)`-private. -/
+theorem of_closeTo {M' : D → PMF R} {η : ℝ≥0∞}
+    (h : DifferentiallyPrivate Adj M ε δ)
+    (hclose : ∀ x, Probability.CloseTo (M' x) (M x) η) :
+    DifferentiallyPrivate Adj M' ε (δ + (1 + ENNReal.ofReal (Real.exp ε)) * η) := by
+  intro x y hxy S
+  calc (M' x).toOuterMeasure S
+      ≤ (M x).toOuterMeasure S + η := hclose x S
+    _ ≤ (ENNReal.ofReal (Real.exp ε) * (M y).toOuterMeasure S + δ) + η := by
+        gcongr
+        exact h hxy S
+    _ ≤ (ENNReal.ofReal (Real.exp ε) * ((M' y).toOuterMeasure S + η) + δ) + η := by
+        gcongr
+        exact (hclose y).symm S
+    _ = ENNReal.ofReal (Real.exp ε) * (M' y).toOuterMeasure S +
+          (δ + (1 + ENNReal.ofReal (Real.exp ε)) * η) := by
+        rw [mul_add, add_mul, one_mul]
+        ac_rfl
 
 /-- Privacy along the composite of two adjacency relations: if `M` is `(ε₁, δ₁)`-private for
 `Adj₁` and `(ε₂, δ₂)`-private for `Adj₂`, it is `(ε₁ + ε₂, δ₁ + exp ε₁ · δ₂)`-private for
