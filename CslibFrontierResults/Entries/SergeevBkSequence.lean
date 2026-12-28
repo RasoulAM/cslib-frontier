@@ -32,6 +32,13 @@ register_result "sergeev-explicit-bk-sequence" where
     Cslib.two_pow_sergeevModulusExp_sub_two_lt,
     Cslib.mem_sergeevBkSequence_lt
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Sergeev2023BkSequence arXiv:2304.03988v1 (Abstract and Introduction p. 1, Construction pp. \
+    2-3, SHA-256 d2cfa6dd): verified IsBkSet, IsBkSequence, sergeevBkSequence, and all eight \
+    registered theorems match all 6 points (polynomial-time constructibility is covered separately \
+    in sibling entry sergeev-explicit-bk-sequence-polytime)."
   scope := "Unconditional for all n : ℕ and 1 ≤ k (with length_sergeevBkSequence n k = n for all \
     n, k). Constructs H[n, k] (sergeevBkSequence n k) as the base-5 discrete logarithms modulo \
     2^r (dlogFiveModTwoPow r, r = sergeevModulusExp n k = max 3 (1 + Nat.clog 2 (p_n^k))) of the \
@@ -55,6 +62,14 @@ register_result "sergeev-explicit-bk-sequence-polytime" where
     Cslib.Complexity.computableInPolyTime_dlogFiveModTwoPow,
     Cslib.Complexity.computableInPolyTime_sergeevBkSequence
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Sergeev2023BkSequence (arXiv:2304.03988v1, Abstract and footnote 1 p. 1, Construction pp. 2-3; \
+    SHA-256 d2cfa6dd1ba989da): verified computableInPolyTime_dlogFiveModTwoPow and \
+    computableInPolyTime_sergeevBkSequence match the exact H[n, k] construction and (n + k)^O(1) \
+    polynomial-time claim, with bit-time vs O(r^2) arithmetic-operation count accurately disclosed \
+    in scope."
   scope := "Unconditional plain multi-tape Turing machine polynomial bit-time certificate \
     ComputableInPolyTime (fun p : ℕ × ℕ => sergeevBkSequence p.1 p.2) (encProd encUnary encUnary) \
     (encList encNat) (together with computableInPolyTime_dlogFiveModTwoPow on \

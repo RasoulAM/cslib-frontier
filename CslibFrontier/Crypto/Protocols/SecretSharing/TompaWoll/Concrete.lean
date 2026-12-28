@@ -12,7 +12,7 @@ public import CslibFrontier.Crypto.Protocols.SecretSharing.TompaWoll
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.Product
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Concrete cheating detection for algebraic-MAC Shamir sharing
@@ -185,21 +185,13 @@ theorem forgeGame_succWithin (params : ∀ κ, Shamir.Params (F κ) (Party κ)) 
     Game.SuccWithin
       (fun A κ => forgeGame (params κ) (m κ) (T κ) (S κ) (secret κ) (A κ)) Within
       (fun κ _ => ((Fintype.card (F κ) : ℝ≥0) ^ m κ)⁻¹) := fun κ _ A _ => by
-  let K : (T κ → AuthShare (F κ) (m κ)) → PMF (T κ → AuthShare (F κ) (m κ)) :=
-    fun σ => (A κ σ).eval
-  have hmix : forgeGame (params κ) (m κ) (T κ) (S κ) (secret κ) (A κ) =
-      (PMF.pi K).bind fun f => (authGen (params κ) (m κ)).map fun r =>
-        forgeWins (params κ) (m κ) (T κ) (S κ) (secret κ) r
-          (f fun i => authShare (params κ) (m κ) r (secret κ) i.val) := by
-    unfold forgeGame
-    pmf_swap with r
-    rw [← PMF.pi_map_eval (fun σ => (A κ σ).eval)]
-    simp only [pmf_norm, PMF.map, K]
-  have hle : (forgeGame (params κ) (m κ) (T κ) (S κ) (secret κ) (A κ)) true ≤
-      ((Fintype.card (F κ) : ℝ≥0∞) ^ m κ)⁻¹ := by
-    rw [hmix]
-    exact PMF.bind_apply_le_on_support _ fun f _ =>
-      authReconstruct_forge_le (params κ) (m κ) (T κ) (S κ) (hT κ) (hS κ) (secret κ) f
-  exact (ENNReal.toNNReal_mono (by simp) hle).trans_eq (by simp)
+  refine (ENNReal.toNNReal_mono (b := ((Fintype.card (F κ) : ℝ≥0∞) ^ m κ)⁻¹) (by simp) ?_).trans_eq
+    (by simp)
+  let K σ := (A κ σ).eval
+  have hpi σ : (A κ σ).eval = (PMF.pi K).map (· σ) := (PMF.pi_map_eval K σ).symm
+  simp only [forgeGame, hpi, rhl_inline]
+  rhl_swap left x to_front
+  exact PMF.bind_apply_le_on_support _ fun f _ =>
+    authReconstruct_forge_le (params κ) (m κ) (T κ) (S κ) (hT κ) (hS κ) (secret κ) f
 
 end Cslib.Crypto.Protocols.SecretSharing

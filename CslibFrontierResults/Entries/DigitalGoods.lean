@@ -24,6 +24,14 @@ register_result "hartline-karlin-2007-profit-extract-correct" where
     Cslib.GameTheory.SingleParameter.DigitalGoods.sum_payment_profitExtractOn,
     Cslib.GameTheory.SingleParameter.DigitalGoods.sum_payment_profitExtract_of_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (AGT 2007, Chapter 13, Section 13.4.4, p. 347, Definitions 13.39-13.40, and \
+    Exercises p. 361, Exercise 13.10): faithful on all six criteria across all five registered \
+    theorems. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Single-parameter zero-cost digital goods auctions over a finite bidder type ι \
     ([Fintype ι] [DecidableEq ι]) with nonnegative real bids (0 ≤ b : ι → ℝ). The target profit \
     R : ℝ is unrestricted for incentive compatibility (for R < 0, profitExtractOn allocates 0 \
@@ -51,6 +59,14 @@ register_result "hartline-karlin-2007-rspe-competitive-ratio" where
     Cslib.GameTheory.SingleParameter.DigitalGoods.exists_rspe_tight,
     Cslib.GameTheory.SingleParameter.DigitalGoods.isLeast_rspe_competitiveRatio
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (AGT 2007, Chapter 13, Section 13.4.5, p. 348, Definition 13.41 and Theorem \
+    13.42; tight instance Section 13.4.2, pp. 345-346): faithful on all six criteria across all \
+    six registered theorems, with the two printed inaccuracies on p. 348 accurately repaired. \
+    Pinned source: https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf \
+    (SHA-256 83084d9996024ca9)."
   scope := "Finite bidder types ι ([Fintype ι] [DecidableEq ι]) with nonnegative real bid profiles \
     0 ≤ b : ι → ℝ. Randomized partitioning by independent fair coin flips is modeled as a family \
     of deterministic `SingleParameter.Mechanism ι` indexed by the subset `s : Finset ι` of bidders \

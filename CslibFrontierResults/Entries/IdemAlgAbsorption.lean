@@ -32,7 +32,12 @@ register_result "idem-alg-absorption-closure" where
     Cslib.Logic.Polymorphism.IdemAlg.IsAbsorbingInBy.star_trans,
     Cslib.Logic.Polymorphism.IdemAlg.IsAbsorbingInBy.star_inter
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BartoKozik2012 \
+    arXiv:1201.0557v3 (SHA-256 f367c162): verified Section 2.1 Definition 2.1 (p. 7) and Section \
+    2.2 Proposition 2.4 (p. 8). isAbsorbingIn_trans, isAbsorbingIn_inter, and their \
+    star-composition witnesses match Proposition 2.4 for idempotent algebras."
   scope := "For arbitrary (not necessarily finite) idempotent algebras IdemAlg sig α over \
     arbitrary positive-arity signatures AlgSig (wrapping FirstOrder.Language.{w, 0} with \
     isAlgebraic and noNullary; generalizing finite signatures in BartoKozik2012 Section 1.2, \
@@ -59,7 +64,13 @@ register_result "barto-kozik-absorption-theorem" where
   corollaries := [
     Cslib.Logic.Polymorphism.IdemAlg.left_center_isAbsorbing
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BartoKozik2012 \
+    arXiv:1201.0557v3 (SHA-256 f367c162): verified Section 2.1 Definitions 2.1-2.2 and Theorem 2.3 \
+    (pp. 7-8) and Section 2.2 Theorem 2.11 (pp. 11-12). \
+    exists_proper_absorbing_of_subdirect_linked and subdirect_linked_eq_univ match Theorem 2.11 \
+    (forward direction of Theorem 2.3) accurately."
   scope := "For finite idempotent algebras IdemAlg sig α and IdemAlg sig β ([Finite α], \
     [Finite β]) over a common positive-arity signature AlgSig (wrapping \
     FirstOrder.Language.{w, 0} with isAlgebraic and noNullary). IsTaylorTerm omits an explicit \
@@ -98,7 +109,13 @@ register_result "idem-alg-taylor-proj-quotient" where
     Cslib.Logic.Polymorphism.IdemAlg.not_hasTaylorTerm_of_projQuotient,
     Cslib.Logic.Polymorphism.IdemAlg.exists_projQuotient_of_not_hasTaylorTerm
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against BartoKozik2012 \
+    arXiv:1201.0557v3 (SHA-256 f367c162) and Bodirsky2026 arXiv:2602.14243v3 HTML (SHA-256 \
+    1f8f6c05): verified BartoKozik2012 Sec. 1.3 Def. 1.1 and Thm. 1.2 (p. 5) and Bodirsky2026 Sec. \
+    42.3 Cor. 42.16 and Sec. 49.5 Def. 49.14, Thm. 49.16, Rem. 49.17. \
+    not_hasTaylorTerm_iff_exists_projQuotient matches the finite-subpower characterization."
   scope := "For a finite idempotent algebra IdemAlg sig α ([Finite α]) over an arbitrary \
     positive-arity signature AlgSig (wrapping FirstOrder.Language.{w, 0} with isAlgebraic and \
     noNullary); the obstruction direction not_hasTaylorTerm_of_projQuotient holds without \

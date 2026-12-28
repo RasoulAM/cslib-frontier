@@ -290,6 +290,10 @@ namespace Flow
 
 variable {N}
 
+/-- An arc of zero capacity carries no flow. -/
+theorem eq_zero_of_cap_eq_zero (f : N.Flow) {u v : V} (h : N.cap u v = 0) : f u v = 0 :=
+  Nat.eq_zero_of_le_zero (h ▸ f.le_cap u v)
+
 /-- The identically zero feasible flow on `N`. -/
 @[expose] def zero (N : Network V) : N.Flow where
   toFun _ _ := 0

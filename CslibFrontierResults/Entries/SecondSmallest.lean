@@ -24,6 +24,14 @@ register_result "second-smallest-knockout-tournament" where
         as selecting weights." }
   ]
   theorems := [findSecondMin_correct, findSecondMin_upperBound]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Schreier \
+    (1932) Mathesis Polska 7(9-10) pp. 154-160 (MBC PDF 15767.pdf, SHA-256 f5983e18, verified via \
+    rendered page images), Preliminary remark 2 equation (1) on p. 156 (PDF p. 16) and Remark 3 on \
+    p. 157 (PDF p. 17). Verified findSecondMin_correct and findSecondMin_upperBound match the n + \
+    ceil(log_2 n) - 2 tournament upper bound under order duality and generalize cleanly to total \
+    preorders with ties."
   scope := "Order-dual of the tournament for second place on distinct keys. The Lean algorithm \
     counts multiplicities and selects rank one for every decidable total preorder and n ≥ 2. \
     The comparison cap holds for every oracle."
@@ -36,6 +44,13 @@ register_result "second-smallest-exact-comparison-bound" where
       locator := "End of §2, p. 562. The comparison model and order reversal are in §1, p. 557." }
   ]
   theorems := [IsSecondMinAlg.exists_le_countQueries, exists_countQueries_findSecondMin_eq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Kislitsyn \
+    (1964) Sibirskii Mat. Zhurnal 5(3) pp. 557-564 (Math-Net.Ru PDF, SHA-256 5632752a, verified \
+    via rendered page images), Section 1 p. 557 and unnumbered Corollary at end of Section 2 p. \
+    562. Verified both theorems match V_2(n) = n - 1 + floor(log_2(n - 1)) = n + ceil(log_2 n) - 2 \
+    for n >= 2 under order duality and attainment by findSecondMin."
   scope := "For every fixed list of n ≥ 2 distinct keys and every correct deterministic comparison \
     program, some linear order on the alphabet forces the lower bound. The bound is attained by \
     the knockout tournament. Programs may ask self-comparisons and query keys outside their input."

@@ -19,6 +19,7 @@ public import Mathlib.Data.Nat.Choose.Basic
 public import Mathlib.Order.Interval.Finset.Nat
 
 import CslibFrontier.Foundations.Combinatorics.SetFamily.HiltonMilnerGreeneKleitmanAndBaranyai.ErdosKoRado
+import CslibFrontier.Foundations.Data.Nat.Choose.Vandermonde
 import CslibFrontier.Tactic.FinsetCard
 import Mathlib.Combinatorics.Enumerative.DoubleCounting
 import Mathlib.Data.Finset.Image
@@ -151,27 +152,6 @@ private lemma choose_katona_ratio_mono {k t ℓ : ℕ} (ht : 1 ≤ t) (htk : t +
       _ = N * (N - 1) * (N.choose k * (N - 2).choose (ℓ - 1)) := by ring
   exact Nat.le_of_mul_le_mul_left hmul (Nat.mul_pos (by omega) (by omega))
 
-private lemma choose_le_choose_succ_of_two_mul_le {N r : ℕ} (hr : 2 * r + 1 ≤ N) :
-    N.choose r ≤ N.choose (r + 1) := by
-  set d := N - (r + 1)
-  have hN : N = r + d + 1 := by omega
-  have hrd : r ≤ d := by omega
-  rw [hN]
-  have h1 := Nat.add_one_mul_choose_eq (r + d) r
-  have h2 := Nat.add_one_mul_choose_eq (r + d) d
-  have hs1 : (r + d).choose d = (r + d).choose r := Nat.choose_symm_add.symm
-  have hs2 : (r + d + 1).choose (d + 1) = (r + d + 1).choose r := by
-    have hcomm : r + d + 1 = r + (d + 1) := by omega
-    rw [hcomm]
-    exact Nat.choose_symm_add.symm
-  rw [hs1, hs2] at h2
-  have heq : (r + d + 1).choose (r + 1) * (r + 1) = (r + d + 1).choose r * (d + 1) :=
-    h1.symm.trans h2
-  have hle : (r + d + 1).choose r * (r + 1) ≤ (r + d + 1).choose (r + 1) * (r + 1) := by
-    rw [heq]
-    exact Nat.mul_le_mul_left _ (by omega)
-  exact Nat.le_of_mul_le_mul_right hle (Nat.succ_pos r)
-
 private lemma choose_le_choose_of_symm_Icc {N a b : ℕ} (hab : a ≤ b) (hb : a + b ≤ N) :
     N.choose a ≤ N.choose b := by
   have hhalf : ∀ c : ℕ, a ≤ c → 2 * c ≤ N → N.choose a ≤ N.choose c := by
@@ -181,7 +161,7 @@ private lemma choose_le_choose_of_symm_Icc {N a b : ℕ} (hab : a ≤ b) (hb : a
     | zero => simp
     | succ d ih =>
       exact (ih (by omega) (by omega)).trans
-        (choose_le_choose_succ_of_two_mul_le (by omega))
+        (Cslib.ForMathlib.Nat.choose_le_choose_succ (by omega))
   by_cases h2b : 2 * b ≤ N
   · exact hhalf b hab h2b
   · rw [← Nat.choose_symm (by omega : b ≤ N)]

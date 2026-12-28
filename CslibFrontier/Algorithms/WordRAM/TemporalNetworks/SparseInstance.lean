@@ -13,6 +13,7 @@ public import CslibFrontier.Computability.WordRAM.Signed.Encoding
 import CslibFrontier.Computability.WordRAM.InputArray
 import CslibFrontier.Foundations.Data.List.RowMajor
 import Mathlib.Data.List.GetD
+import Mathlib.Data.List.MinMax
 import Mathlib.Tactic.Ring
 
 /-!
@@ -32,38 +33,28 @@ open Cslib.WordRAM Cslib.Algorithms.TemporalNetworks
 @[expose] def leastReq {n : ℕ} (reqs : List (Fin n × Fin n × ℤ)) (p q : Fin n) : WithTop ℤ :=
   reqs.foldr (fun (a, b, c) x => if a = p ∧ b = q then min (c : WithTop ℤ) x else x) ⊤
 
+private theorem leastReq_eq_minimum {n : ℕ} (reqs : List (Fin n × Fin n × ℤ)) (p q : Fin n) :
+    leastReq reqs p q =
+      ((reqs.filter fun (a, b, _) => a = p ∧ b = q).map fun (_, _, c) => c).minimum := by
+  induction reqs with
+  | nil => rfl
+  | cons r reqs ih =>
+    obtain ⟨a, b, c⟩ := r
+    simp only [leastReq, List.foldr_cons] at ih ⊢
+    by_cases h : a = p ∧ b = q <;> simp [h, ih, List.minimum_cons]
+
 theorem leastReq_le {n : ℕ} {reqs : List (Fin n × Fin n × ℤ)} {p q : Fin n} {c : ℤ}
     (h : (p, q, c) ∈ reqs) : leastReq reqs p q ≤ c := by
-  induction reqs with
-  | nil => simp at h
-  | cons r reqs ih =>
-    obtain ⟨a, b, d⟩ := r
-    simp only [leastReq, List.foldr_cons] at ih ⊢
-    rcases List.mem_cons.mp h with h | h
-    · simp only [Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl, rfl⟩ := h
-      simp
-    · split_ifs
-      · exact (min_le_right _ _).trans (ih h)
-      · exact ih h
+  rw [leastReq_eq_minimum]
+  exact List.minimum_le_of_mem' (List.mem_map_of_mem (List.mem_filter.mpr ⟨h, by simp⟩))
 
 theorem mem_of_leastReq_eq {n : ℕ} {reqs : List (Fin n × Fin n × ℤ)} {p q : Fin n} {c : ℤ}
     (h : leastReq reqs p q = c) : (p, q, c) ∈ reqs := by
-  induction reqs with
-  | nil => simp [leastReq] at h
-  | cons r reqs ih =>
-    obtain ⟨a, b, d⟩ := r
-    simp only [leastReq, List.foldr_cons] at ih h
-    split_ifs at h with hab
-    · obtain ⟨rfl, rfl⟩ := hab
-      rcases min_choice (d : WithTop ℤ) (reqs.foldr
-        (fun (a', b', c) x => if a' = a ∧ b' = b then min (c : WithTop ℤ) x else x) ⊤) with e | e
-      · rw [e] at h
-        rw [WithTop.coe_injective h]
-        exact List.mem_cons_self
-      · rw [e] at h
-        exact List.mem_cons_of_mem _ (ih h)
-    · exact List.mem_cons_of_mem _ (ih h)
+  rw [leastReq_eq_minimum] at h
+  obtain ⟨⟨a, b, d⟩, hr, rfl⟩ := List.mem_map.mp (List.minimum_mem h)
+  simp only [List.mem_filter, decide_eq_true_eq] at hr
+  obtain ⟨hr, rfl, rfl⟩ := hr
+  exact hr
 
 /-- A simple temporal network with uncertain durations, with a list of requirements. A requirement
 `(p, q, c)` says that `q` comes at most `c` after `p`. -/

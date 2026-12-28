@@ -10,7 +10,6 @@ module
 public import CslibFrontier.Computability.Circuit.Boolean.NonlinearCost
 public import CslibFrontier.Foundations.BooleanAnalysis.InnerProduct
 import CslibFrontier.Computability.Circuit.Simulation
-import Mathlib.Tactic.Ring
 
 /-!
 # Optimal inner-product approximation with a nonlinear gate budget
@@ -60,32 +59,6 @@ theorem Circuit.abs_correlation_innerProduct_le {σ : Signature.{u}} {n : ℕ}
 
 namespace Boolean
 
-private theorem isAffine_add_pair : IsAffine (fun x : Fin 2 → Bool => x 0 + x 1) := by
-  intro x y z
-  simp only [Pi.add_apply]; ring
-
-private theorem not_isAffine_mul_pair : ¬ IsAffine (fun x : Fin 2 → Bool => x 0 * x 1) := by
-  intro h
-  have h' := h ![false, false] ![true, false] ![false, true]
-  norm_num [Pi.add_apply, Bool.add_eq_xor, Bool.mul_eq_and] at h'
-
-private theorem nonlinearCost_full_add :
-    nonlinearCost (fullInterpretation (k := 2) (Carrier := Bool))
-      (.fn fun x => x 0 + x 1) = 0 := by
-  change (if IsAffine (fun x : Fin 2 → Bool => x 0 + x 1) then 0 else 1) = 0
-  simp only [isAffine_add_pair, ite_true]
-
-private theorem nonlinearCost_full_mul :
-    nonlinearCost (fullInterpretation (k := 2) (Carrier := Bool))
-      (.fn fun x => x 0 * x 1) = 1 := by
-  change (if IsAffine (fun x : Fin 2 → Bool => x 0 * x 1) then 0 else 1) = 1
-  simp only [not_isAffine_mul_pair, ite_false]
-
-private theorem nonlinearCost_full_con (b : Bool) :
-    nonlinearCost (fullInterpretation (k := 2) (Carrier := Bool)) (.con b) = 0 := by
-  change (if IsAffine (fun _ : Fin 0 → Bool => b) then 0 else 1) = 0
-  rw [ite_eq_left (isAffine_const (BooleanRing.add_self b))]
-
 private theorem exists_circuit_innerProduct_sum {n : ℕ} (S : Finset (Fin n)) :
     ∃ c : Circuit (fullSignature 2 Bool) (n + n) 1,
       c.program.cost (nonlinearCost fullInterpretation) = S.card ∧
@@ -105,9 +78,9 @@ private theorem exists_circuit_innerProduct_sum {n : ℕ} (S : Finset (Fin n)) :
       Circuit.oneGate (.fn fun x => x 0 + x 1) id
     refine ⟨add.comp (pair.append c), ?_, fun x => ?_⟩
     · have hpair : pair.program.cost (nonlinearCost fullInterpretation) = 1 :=
-        (Circuit.cost_program_oneGate _ _ _).trans nonlinearCost_full_mul
+        (Circuit.cost_program_oneGate _ _ _).trans nonlinearCost_fullBinaryAnd
       have hadd : add.program.cost (nonlinearCost fullInterpretation) = 0 :=
-        (Circuit.cost_program_oneGate _ _ _).trans nonlinearCost_full_add
+        (Circuit.cost_program_oneGate _ _ _).trans nonlinearCost_fullBinaryXor
       rw [Circuit.cost_program_comp, Circuit.cost_program_append, hpair, hadd, hcost,
         card_insert_of_notMem hi]
       omega

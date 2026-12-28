@@ -34,6 +34,10 @@ Concrete, non-vacuous checks for `CslibFrontier.GameTheory.Security.SystemReliab
      `unitCost = ![1, 3]`, `zOpt = 2`), and the **`Fin 1` model-boundary witness** showing `![0]` is
      not a pure Nash equilibrium when `|ι| = 1` (`[Nontrivial ι]` in
      `isPureNash_weakestLinkGame_iff` is essential).
+   * Fact 4 strict probability separation (`2 / 3 < 8 / 9`) and Fact 9 mutual strict-liability
+     inadequacy (`val = ![32, 49]`, `unitCost = ![1, 8]`, `zOpt = 2`, `xOpt = 8`), paired with a
+     non-identical balanced-ratio boundary witness (`val = ![18, 9]`, `unitCost = ![1, 2]`,
+     `v_0 * c_0 = 18 = v_1 * c_1`) confirming sharpness of `v_1 * c_1 ≠ v_2 * c_2`.
    * Best-shot coexistence of the champion equilibrium `![0, 3]` and Varian's §3.3 **slacker
      equilibrium** `![2, 0]` (`val = ![9, 16]`, `unitCost = ![1, 1]`, where higher-ratio player `1`
      free-rides because `16 / 3 < 7`).
@@ -380,6 +384,100 @@ theorem wrongAgentSpec_fact5_checked :
       (wrongAgentSpec.prob_weakestLink_le_of_subset_of_isPureNash hST
         strictConcaveOn_reliabilityCurve monotoneOn_reliabilityCurve hVal hCost wrongAgentSpec_opt
         hxT).2⟩
+
+/-- Asymmetric two-agent witness (`val = ![32, 49]`, `unitCost = ![1, 8]`,
+`prob = reliabilityCurve`, `zOpt = 2`, `xOpt = 8`): verifies Fact 4 strict probability separation
+(`2 / 3 < 8 / 9`), Fact 9 strict-liability inadequacy (social optimum `fun _ => 2` is not Nash and
+every strict-liability pure Nash equilibrium strictly underprovides effort and has strictly higher
+social cost, without requiring valuation positivity, standalone strict-liability optima, or
+explicit FOCs), and Fact 9 negligence sufficiency at `zOpt = 2`. -/
+theorem fact4_and_strictLiability_asymmetric_checked :
+    let R : SystemReliabilitySpec (Fin 2) :=
+      { val := ![32, 49], unitCost := ![1, 8], prob := reliabilityCurve }
+    R.prob (2 : ℝ≥0) < R.prob (8 : ℝ≥0) ∧
+    ¬ R.weakestLinkStrictLiabilityGame.IsPureNash (fun _ => 2) ∧
+    (∀ x, R.weakestLinkStrictLiabilityGame.IsPureNash x →
+      weakestLink x < 2 ∧
+        R.weakestLinkGame.socialCost (fun _ => 2) < R.weakestLinkGame.socialCost x) ∧
+    (R.weakestLinkNegligenceGame 2).IsPureNash (fun _ => 2) := by
+  intro R
+  have hVal : ∀ i, 0 < R.val i := Fin.forall_fin_two.mpr ⟨by norm_num [R], by norm_num [R]⟩
+  have hVsum : 0 < ∑ i, R.val i := by norm_num [Fin.sum_univ_two, R]
+  have hCost : ∀ i, 0 < R.unitCost i := Fin.forall_fin_two.mpr ⟨by norm_num [R], by norm_num [R]⟩
+  have hWeak : IsStandaloneOpt R.prob (∑ i, R.val i) (∑ i, R.unitCost i) 2 :=
+    isStandaloneOpt_of_hasDerivAt (fun _ ht => hasDerivAt_reliabilityCurve ht)
+      antitoneOn_reliabilityDeriv (by norm_num [Fin.sum_univ_two, R])
+      (Or.inr (by norm_num [Fin.sum_univ_two, R, reliabilityDeriv]))
+  have hTot : IsStandaloneOpt R.prob (∑ i, R.val i) (R.unitCost 0) 8 :=
+    isStandaloneOpt_of_hasDerivAt (fun _ ht => hasDerivAt_reliabilityCurve ht)
+      antitoneOn_reliabilityDeriv (by norm_num [Fin.sum_univ_two, R])
+      (Or.inr (by norm_num [Fin.sum_univ_two, R, reliabilityDeriv]))
+  have hAsym : ∃ i j, R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i ≠
+      R.weakestLinkStrictLiabilitySpec.val j / R.unitCost j :=
+    ⟨0, 1, (R.weakestLinkStrictLiabilitySpec_ratio_ne_iff_of_card_eq_two
+      (Fintype.card_fin 2) (by decide) (fun k => (hCost k).ne')).mpr (by norm_num [R])⟩
+  have hFOC_w : (∑ i, R.val i) * reliabilityDeriv (2 : ℝ≥0) = ∑ i, R.unitCost i := by
+    norm_num [Fin.sum_univ_two, R, reliabilityDeriv]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact R.prob_weakestLink_socialOpt_lt_prob_totalEffort_socialOpt
+      hVsum hCost hWeak hTot (by norm_num)
+      (hasDerivAt_reliabilityCurve (by norm_num)).differentiableAt
+  · exact R.not_isPureNash_weakestLinkStrictLiabilityGame_socialOpt
+      hCost hAsym (by norm_num) (hasDerivAt_reliabilityCurve (by norm_num)) hFOC_w
+  · intro x hx
+    exact R.weakestLink_lt_socialOpt_of_isPureNash_strictLiability
+      strictConcaveOn_reliabilityCurve hCost hWeak hAsym (by norm_num)
+      (hasDerivAt_reliabilityCurve (by norm_num)).differentiableAt hx
+  · exact R.isPureNash_weakestLinkNegligenceGame_const
+      (fun i => (hVal i).le) (fun i => (hCost i).le) (reliabilityCurve_le_one 2) hWeak
+
+/-- Boundary witness confirming sharpness of Varian's asymmetry condition `v_1 * c_1 ≠ v_2 * c_2`:
+for non-identical agents `val = ![18, 9]`, `unitCost = ![1, 2]` with `v_0 * c_0 = 18 = v_1 * c_1`,
+mutual strict liability achieves the socially optimal profile `fun _ => 2` as its maximal pure
+Nash equilibrium, and `cost_weakestLinkStrictLiabilityGame_of_card_eq_two` matches
+eqs. (7)-(11). -/
+theorem strictLiability_balanced_boundary_checked :
+    let R : SystemReliabilitySpec (Fin 2) :=
+      { val := ![18, 9], unitCost := ![1, 2], prob := reliabilityCurve }
+    R.val 0 ≠ R.val 1 ∧ R.unitCost 0 ≠ R.unitCost 1 ∧
+    R.weakestLinkStrictLiabilityGame.IsPureNash (fun _ => 2) ∧
+    (∀ x, R.weakestLinkStrictLiabilityGame.IsPureNash x ↔ ∃ z ≤ (2 : ℝ≥0), x = fun _ => z) ∧
+    (∀ x, R.weakestLinkStrictLiabilityGame.cost 0 x =
+      R.val 0 - (R.val 0 * R.prob (weakestLink x) -
+        (1 - R.prob (weakestLink x)) * R.val 1 +
+        (1 - R.prob (weakestLink x)) * R.val 0 - R.unitCost 0 * (x 0 : ℝ))) := by
+  intro R
+  have hCost : ∀ i, 0 < R.unitCost i := Fin.forall_fin_two.mpr ⟨by norm_num [R], by norm_num [R]⟩
+  have hSL0 : R.weakestLinkStrictLiabilitySpec.val 0 = 9 :=
+    R.weakestLinkStrictLiabilitySpec_val_of_card_eq_two (Fintype.card_fin 2) (j := 1) (by decide)
+  have hSL1 : R.weakestLinkStrictLiabilitySpec.val 1 = 18 :=
+    R.weakestLinkStrictLiabilitySpec_val_of_card_eq_two (Fintype.card_fin 2) (j := 0) (by decide)
+  have hSoc : IsStandaloneOpt R.prob (∑ i, R.val i) (∑ i, R.unitCost i) 2 :=
+    isStandaloneOpt_of_hasDerivAt (fun _ ht => hasDerivAt_reliabilityCurve ht)
+      antitoneOn_reliabilityDeriv (by norm_num [Fin.sum_univ_two, R])
+      (Or.inr (by norm_num [Fin.sum_univ_two, R, reliabilityDeriv]))
+  have hOpt : ∀ i, IsStandaloneOpt R.prob
+      (R.weakestLinkStrictLiabilitySpec.val i) (R.unitCost i) 2 :=
+    Fin.forall_fin_two.mpr
+      ⟨isStandaloneOpt_of_hasDerivAt (fun _ ht => hasDerivAt_reliabilityCurve ht)
+        antitoneOn_reliabilityDeriv (by norm_num [hSL0])
+        (Or.inr (by norm_num [hSL0, R, reliabilityDeriv])),
+       isStandaloneOpt_of_hasDerivAt (fun _ ht => hasDerivAt_reliabilityCurve ht)
+        antitoneOn_reliabilityDeriv (by norm_num [hSL1])
+        (Or.inr (by norm_num [hSL1, R, reliabilityDeriv]))⟩
+  have hBal : ∀ i j, R.weakestLinkStrictLiabilitySpec.val i / R.unitCost i =
+      R.weakestLinkStrictLiabilitySpec.val j / R.unitCost j :=
+    Fin.forall_fin_two.mpr
+      ⟨Fin.forall_fin_two.mpr ⟨rfl, by norm_num [hSL0, hSL1, R]⟩,
+       Fin.forall_fin_two.mpr ⟨by norm_num [hSL0, hSL1, R], rfl⟩⟩
+  refine ⟨by norm_num [R], by norm_num [R],
+    R.isPureNash_weakestLinkStrictLiabilityGame_of_ratio_eq hCost hBal hSoc,
+    fun x => ?_,
+    fun x => R.cost_weakestLinkStrictLiabilityGame_of_card_eq_two (Fintype.card_fin 2)
+      (by decide) x⟩
+  simpa only [inf'_const] using
+    R.isPureNash_weakestLinkStrictLiabilityGame_iff
+      strictConcaveOn_reliabilityCurve hCost hOpt x
 
 /-! ### 4. Kunreuther–Heal (2003) Table 2: pure, mixed, correlated, and taxed equilibria -/
 

@@ -29,6 +29,13 @@ register_result "logcfl-in-ac1-and-logspace-uniform-nc2" where
     Cslib.Circuits.Boolean.LogCFL_ssubset_PSPACE
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified) on \
+    Venkateswaran1991 (JCSS 43(2):380-404, ScienceDirect HTTP 403), Ruzzo1980 (JCSS 21(2):218-235, \
+    ScienceDirect HTTP 403), and Sudborough1978 (JACM 25(3):405-414, ACM DL HTTP 403 Cloudflare): \
+    none of the cited primary PDFs could be retrieved without bypassing access controls. All six \
+    Lean theorems in LogCFL/Inclusions.lean and all underlying class definitions (LogCFL, AC, \
+    LogspaceUniformNC, PolyL, DSPACE, PSPACE) were inspected directly with zero internal defects. \
+    Agent review, not human review."
   scope := "LogCFL encBits is defined via Sudborough's AuxPDA(O(log n), poly) machine \
     characterization; equivalence with logspace reducibility to context-free grammars is outside \
     the scope of this formalization. Balanced tree contraction compiles every language in \
@@ -52,6 +59,10 @@ register_result "venkateswaran-logcfl-eq-logspace-uniform-sac1" where
     Cslib.Circuits.Boolean.LogspaceUniformSAC_subset_LogspaceUniformAC
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    definitions (AuxPDA LogCFL, IsSemiUnboundedNNF, IsLogspaceUniform) and theorems in \
+    VenkateswaranSAC1.lean have no visible internal defects, but Venkateswaran1991, \
+    Sudborough1978, and Vollmer1999 are paywalled and unretrieved. Not human review."
   scope := "Exact circuit characterization LogCFL encBits = LogspaceUniformSAC 1, together with \
     NL encBits ⊆ LogspaceUniformSAC 1 and LogspaceUniformSAC i ⊆ LogspaceUniformAC i for every \
     i. LogCFL encBits uses the library's AuxPDA(O(log n), poly) definition and \

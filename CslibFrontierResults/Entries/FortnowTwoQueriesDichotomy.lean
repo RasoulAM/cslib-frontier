@@ -52,9 +52,15 @@ register_result "fortnow-two-queries-dichotomy" where
     Cslib.Complexity.TwoQueries.npComplete_image_SAT,
     Cslib.Complexity.TwoQueries.NP_eq_coNP_of_compl_image_SAT_mem_NP
   ]
-  review := .recorded
-  reviewNote := "Not yet checked against the source by a non-author. The source is an \
-    unrefereed preprint of December 2026 (AI-assisted by its own account)."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Fortnow2026 \
+    (rev 0325a7f45061, SHA-256 bc78b0631e265b66), Sections 7.1-7.2, pp. 9-11 (definitions and \
+    Theorem 15 p. 9, Corollary 16 p. 10, Theorems 17-18 p. 11): all five main theorems and twelve \
+    corollaries match the consequences of a Theorem 15(b) Dichotomy pair, including strict \
+    two-value P/1 totality via WithAdvice P, with Theorem 15 (a) => (b), decision-form search, and \
+    CNF-SAT vs Circuit-SAT clearly disclosed in title and scope. Note: the source is an unrefereed \
+    preprint of December 2026 (AI-assisted by its own account)."
   scope := "The pair (D, P) of condition (b) of the paper's Theorem 15 is a hypothesis here, the \
     structure Dichotomy, and Corollary 16 and Theorems 17 and 18 are proved for every such pair; \
     nothing else is assumed. The implication (a) ⇒ (b) of Theorem 15, which gives such a pair \

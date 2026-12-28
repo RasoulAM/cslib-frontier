@@ -128,30 +128,22 @@ theorem xorB2Cost_fn_eq_one {f : (Fin 2 → Bool) → Bool}
   simp only [Bool.not_false] at h₁ h₂ h₃
   have hb : binaryB2Cost (.fn f) = 1 := ite_eq_right fun h => by
     rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> simp_all
-  have ha : Boolean.nonlinearCost fullInterpretation (.fn f) = 0 :=
-    (Boolean.nonlinearCost_eq_zero_iff _ _).2 <| Cslib.BitString.isAffine_of_fin2_xor (f := f) <| by
-      revert h₁ h₂ h₃
-      cases f ![false, false] <;> cases f ![false, true] <;> cases f ![true, false] <;>
-        cases f ![true, true] <;> decide
-  simp [xorB2Cost, hb, ha]
+  unfold xorB2Cost
+  rw [hb, nonlinearCost_fullBinary, Bool.eq_not_of_ne h₃, Bool.eq_not_of_ne h₁,
+    Bool.eq_not_of_ne h₂]
+  cases f ![false, false] <;> rfl
 
 /-- Every `fullSignature 2 Bool` gate has `nonlinearCost ≤ binaryB2Cost`. -/
 theorem nonlinearCost_le_binaryB2Cost (op : (fullSignature 2 Bool).Op) :
     Boolean.nonlinearCost fullInterpretation op ≤ binaryB2Cost op := by
   cases op with
-  | con b =>
-    have haff : Cslib.BitString.IsAffine (fullInterpretation (k := 2) (.con b)) :=
-      Cslib.BitString.isAffine_const (BooleanRing.add_self b)
-    simp [Boolean.nonlinearCost, haff]
+  | con b => exact (nonlinearCost_full_con b).le
   | fn f =>
     by_cases hb : binaryB2Cost (.fn f) = 0
-    · have haff : Cslib.BitString.IsAffine (fullInterpretation (k := 2) (.fn f)) :=
-        isAffine_of_binaryB2Cost_eq_zero hb
-      simp [Boolean.nonlinearCost, haff]
-    · have hb1 : binaryB2Cost (.fn f) = 1 := by have hle := binaryB2Cost_le_one (.fn f); omega
-      rw [hb1]
-      dsimp only [Boolean.nonlinearCost]
-      split_ifs <;> omega
+    · rw [hb]
+      exact ((nonlinearCost_eq_zero_iff _ _).mpr (isAffine_of_binaryB2Cost_eq_zero hb)).le
+    · rw [nonlinearCost_fullBinary]
+      exact (Bool.toNat_le _).trans (Nat.one_le_iff_ne_zero.mpr hb)
 
 /-- Splitting `binaryB2Cost` into `nonlinearCost` (nonaffine gates) and
 `xorB2Cost` (`XOR`/`XNOR`). -/

@@ -109,8 +109,10 @@ register_result "gentry-leveled-homomorphic-bootstrapping" where
   topic := "cryptography"
   sources := [
     { paper := Gentry2009,
-      theorem := "Theorem 3",
-      locator := "Sections 1.1 and 2" }
+      theorem := "Definition 3, Definitions 4-5, and Theorems 3, 4, and 5",
+      locator := "STOC '09 PDF (pp. 169-178), Section 1.1 Definition 3 (p. 170, PDF p. 2) and \
+        Section 2 Definitions 4-5, Theorems 3-4 (p. 171, PDF p. 3), and Theorem 5 (p. 172, PDF \
+        p. 4)" }
   ]
   theorems := [
     Cslib.Crypto.Homomorphic.Leveled.exists_uniform_decrypt_circuits,
@@ -118,14 +120,27 @@ register_result "gentry-leveled-homomorphic-bootstrapping" where
     Cslib.Crypto.Homomorphic.Leveled.exists_scheme_of_polynomiallyBounded,
     Cslib.Crypto.Homomorphic.Leveled.schemeFamily_spec
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Gentry2009 \
+    (https://www.cs.cmu.edu/~odonnell/hits09/gentry-homomorphic-encryption.pdf, STOC '09, pp. \
+    169-178, 10 pp., SHA-256 \
+    ac2bf30d3c26c34fbae072080dd17db5f8c931d364703ad8a27a02b54b3b78a8; Section 1.1 Definition 3 \
+    p. 170 / PDF p. 2, Section 2 Definitions 4-5 and Theorems 3-4 p. 171 / PDF p. 3, and Theorem \
+    5 p. 172 / PDF p. 4): verified all 4 theorems and opened definitions in \
+    Homomorphic/Leveled/Bootstrapping.lean and Leveled/Basic.lean; updated sources to cite \
+    Definition 3, Definitions 4-5, and Theorems 3-5 with STOC '09 page locators and noted the \
+    1-bit fresh-vs-evaluated tag widths and 2 * budget n key-chain length in scope."
   scope := "Given any correct, fixed-width, bootstrappable, IND-CPA homomorphic scheme E with \
-    polynomial-time-generated decryption circuits D, proves budget-independent uniformly generated \
-    polynomial-size decryption circuits (exists_uniform_decrypt_circuits, when secretWidth is \
-    unary poly-time computable), correctness and budget-independent polynomial widths with IND-CPA \
-    security via acyclic key chains (correct_fixedWidth_indCPA), coverage of every polynomially \
-    bounded depth family (exists_scheme_of_polynomiallyBounded), and joint (n, d) uniform \
-    polynomial efficiency across depths (schemeFamily_spec)."
+    polynomial-time-generated decryption circuits D, constructs the acyclic leveled scheme using \
+    a 2 * budget n key chain (from De Morgan-to-NAND compilation and padding) and a 1-bit \
+    fresh-vs-evaluated ciphertext tag (yielding budget-independent secret width 3 * secretWidth n \
+    + 1 and ciphertext width ciphertextWidth n + 1): proves budget-independent uniformly \
+    generated polynomial-size decryption circuits (exists_uniform_decrypt_circuits, when \
+    secretWidth is unary poly-time computable), correctness and budget-independent polynomial \
+    widths with IND-CPA security via acyclic key chains (correct_fixedWidth_indCPA), coverage of \
+    every polynomially bounded depth family (exists_scheme_of_polynomiallyBounded), and joint \
+    (n, d) uniform polynomial efficiency across depths (schemeFamily_spec)."
 
 register_result "gentry-fixed-key-circular-fhe-bootstrapping" where
   title := "Fixed-key fully homomorphic encryption from a circular-secure bootstrappable scheme"
@@ -206,21 +221,45 @@ register_result "dual-regev-pke-ind-cpa-from-lwe" where
   topic := "cryptography"
   sources := [
     { paper := GentryPeikertVaikuntanathan2008,
-      theorem := unverified,
-      locator := "Section 7.1" },
+      theorem := "Theorem 7.1 (IND-CPA direction; binary-secret, power-of-two modulus 2^w, \
+        centered-binomial noise specialization; anonymity omitted)",
+      locator := "Full version (trap_lattice.pdf / ePrint 2007/432), Section 7.1, printed p. 26 \
+        (PDF p. 26)" },
     { paper := Peikert2016,
-      theorem := unverified,
-      locator := "Section 5.2.2" }
+      theorem := "Section 5.2.2 Security statement (unnumbered; power-of-two modulus 2^w and \
+        centered-binomial noise specialization)",
+      locator := "Feb. 17, 2016 author PDF (lattice-survey.pdf), Section 5.2.2, printed pp. \
+        38-39 (PDF pp. 40-41)" }
   ]
   theorems := [
     Cslib.Crypto.DualRegev.advantage_game_le,
     Cslib.Crypto.DualRegev.indCPA_of_decisionLWE
   ]
-  review := .recorded
-  scope := "Serializes Dual-Regev public keys (A, u) and ciphertexts (b, c₀) modulo 2^w and \
-    reduces single-challenge IND-CPA security against uniform strict-PPT adversaries to (m + 1)-\
-    sample DecisionLWE with centered-binomial noise (margin w * n + 2 * λ ≤ m), losing at most \
-    √(2^(w*n) / 2^m) from key regularity plus twice the DecisionLWE advantage."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    GentryPeikertVaikuntanathan2008 \
+    (https://web.eecs.umich.edu/~cpeikert/pubs/trap_lattice.pdf, full version / ePrint 2007/432, \
+    41 pp., SHA-256 7e747881cddd16b7, Section 7.1 Theorem 7.1 printed p. 26 / PDF p. 26) and \
+    Peikert2016 (https://web.eecs.umich.edu/~cpeikert/pubs/lattice-survey.pdf, Feb. 17, 2016 \
+    author PDF, 90 pp., SHA-256 \
+    1a9802b66031a2b863fd498a5de4a71cdb1bd46ac1d47dc1f4a67ae341357488, Section 5.2.2 printed pp. \
+    38-39 / PDF pp. 40-41): verified advantage_game_le and indCPA_of_decisionLWE along with \
+    keyGenSerialized_encryptSerialized_correct and isPPT_lweDistinguisher; populated verified \
+    source theorems/locators and disclosed in scope the binary secret (vs. GPV 2008 discrete \
+    Gaussian), power-of-two modulus 2^w, centered-binomial noise, and omitted anonymity claim."
+  scope := "Serializes Dual-Regev public keys (A, u) and ciphertexts (b, c₀) modulo 2^w for the \
+    fair-coin strict-PPT algorithms keyGenSerialized and encryptSerialized (proved zero-error \
+    decrypt-correct in keyGenSerialized_encryptSerialized_correct under 0 < w and 4 * (m * η + \
+    η) < 2^w) and reduces single-challenge IND-CPA security against uniform strict-PPT \
+    adversaries via the certified reduction isPPT_lweDistinguisher to (m + 1)-sample DecisionLWE \
+    with centered-binomial error LWE.noiseLaw w η (eventual entropy margin w * n + 2 * λ ≤ m), \
+    losing at most √(2^(w*n) / 2^m) from key regularity plus twice the DecisionLWE advantage. \
+    Uses a binary secret e ∈ {0, 1}^m (matching Peikert 2016 Section 5.2.2, rather than \
+    Gentry-Peikert-Vaikuntanathan 2008 Theorem 7.1's discrete Gaussian secret D_{Z^m, r}), \
+    power-of-two modulus 2^w, and centered-binomial error (rather than rounded Gaussian Ψ̄_α), \
+    and proves IND-CPA without the anonymity claim of Gentry-Peikert-Vaikuntanathan 2008 \
+    Theorem 7.1."
 
 register_result "prime-lwe-normal-form-reduction-step" where
   title := "Prime-modulus fixed-batch normal-form LWE reduction step"
@@ -344,20 +383,11 @@ register_result "micciancio-peikert-trapdoor-lhl-regularity" where
     uniform. Does not formalize spectral-norm s₁(R) trapdoor quality bounds."
 
 register_result "micciancio-peikert-gaussian-free-cca2-step" where
-  title := "Word-level Gaussian-free Micciancio–Peikert trapdoor PKE selective-tag CCA and \
+  title := "Word-level Gaussian-free Micciancio-Peikert trapdoor PKE selective-tag CCA and \
     IND-CCA2 step"
   topic := "cryptography"
-  sources := [
-    { paper := MicciancioPeikert2012,
-      theorem := "Theorem 6.3 (Gaussian-free Dual-Regev single-bit step)",
-      locator := "IACR ePrint 2011/501, Section 6.3, pp. 34–37" },
-    { paper := Kiltz2006,
-      theorem := "Theorem 1 (Gaussian-free single-bit tag-PKE step)",
-      locator := "Section 3.2, pp. 586–588, and Section 4.1, p. 591" },
-    { paper := CanettiHaleviKatz2004,
-      theorem := "Theorem 1 (word-level CHK transform step)",
-      locator := "IACR ePrint 2003/182, Section 3" }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.Crypto.Protocols.MP12.wordTagPKE_correct_valid,
     Cslib.Crypto.Protocols.MP12.word_cca2_correct_valid,
@@ -365,9 +395,30 @@ register_result "micciancio-peikert-gaussian-free-cca2-step" where
     Cslib.Crypto.Protocols.MP12.selTagCCA_of_decisionLWE,
     Cslib.Crypto.Protocols.MP12.indcca2_of_decisionLWE
   ]
-  review := .recorded
-  scope := "Asymptotic word-level intermediate step for a Dual-Regev, Gaussian-free, single-bit \
-    (Bool) variant of Micciancio–Peikert trapdoor encryption over q = 2^w using uniform {0, 1} \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    MicciancioPeikert2012 (https://web.eecs.umich.edu/~cpeikert/pubs/efftrap.pdf, Sept. 14, 2011 \
+    full version matching ePrint 2011/501 pagination, 41 pp., SHA-256 \
+    bf1160f088825ed28c343b299f5bc2acdca41cc50293310a03a4506d2fdbdb84, Section 6.3 Lemma 6.2 p. 35 \
+    and Theorem 6.3 p. 36), Kiltz2006 \
+    (https://homepage.ruhr-uni-bochum.de/Eike.Kiltz/papers/tbe.pdf, TCC 2006 full version, 25 \
+    pp., SHA-256 13356332d25729430898dbd0554f9b53e2f6f98e509e820bc2ff80066ba5b5ea, Section 3.2 \
+    pp. 5-7 and Section 4.1 Theorem 4.1 p. 9, numbered Theorem 1 in TCC 2006 LNCS 3876), and \
+    CanettiHaleviKatz2004 (https://www.cs.umd.edu/~jkatz/papers/id-cca.pdf, EUROCRYPT 2004 full \
+    version, 16 pp., SHA-256 1267a620d88db0e97ee37567151c14a4aa6b21ecc6546555b46c3b9b13325986, \
+    Section 3 Theorem 1 p. 10): verified all 5 theorems in MicciancioPeikertCCA/Word.lean and \
+    reclassified this Gaussian-free single-bit intermediate step to original := true with \
+    sources := [] per policy/statements.md Rule 2 (removing the unfaithful MicciancioPeikert2012 \
+    Theorem 6.3 polynomial-modulus claim and misattributed CanettiHaleviKatz2004 Theorem 1 \
+    IBE-to-CCA citation, while retaining MicciancioPeikert2012 Section 6.3 and Kiltz2006 Section \
+    3.2 / Theorem 4.1 as background credit in scope; full Gaussian polynomial-modulus MP12 \
+    Theorem 6.3 remains tracked under #5293 and #13172)."
+  scope := "Library-original asymptotic word-level intermediate step (motivated by \
+    Micciancio-Peikert 2012 Section 6.3, Lemma 6.2 p. 35 and Theorem 6.3 p. 36, and Kiltz 2006 \
+    full-version Section 3.2 pp. 5-7 and Section 4.1 Theorem 4.1 p. 9 as background references; \
+    claiming no external source-endpoint coverage) for a Dual-Regev, Gaussian-free, single-bit \
+    (Bool) variant of Micciancio-Peikert trapdoor encryption over q = 2^w using uniform {0, 1} \
     trapdoors, centered-binomial LWE noise, dyadic-box interval smudging (Negligible (fun κ => \
     1 / 2^b1 κ)), inversion margin 4 * (2^b1 + mbar * η) < 2^w (and 4 * η < 2^w for correctness), \
     leftover-hash margin w * n + 2 * κ ≤ mbar, and Galois-ring FRD matrices from caller-supplied \
@@ -375,17 +426,18 @@ register_result "micciancio-peikert-gaussian-free-cca2-step" where
     (wordTagPKE_correct_valid, word_cca2_correct_valid, the latter requiring encodeVK to map \
     supported OTS verification keys into valid nonzero n-bit tags, forcing |supp(vk)| < 2^n under \
     injective encodeVK and hence n = ω(log κ) for OneTimeSUFCMA), uniform strict-PPT honest-party \
-    efficiency of wordTagPKE (isEfficient_wordTagPKE, with generic CHK efficiency in \
+    efficiency of wordTagPKE (isEfficient_wordTagPKE, with generic tag-based CCA efficiency in \
     TagCHK.Word), WordTagPKE.SelTagCCA under the library's DecisionLWE predicate in the \
     superpolynomial/subexponential modulus-to-noise regime (selTagCCA_of_decisionLWE), and \
-    Encryption.INDCCA2 via the CHK/Kiltz transform from DecisionLWE plus \
-    WordSignatureScheme.OneTimeSUFCMA and poly-time injective encodeVK (indcca2_of_decisionLWE). \
-    Interval smudging, hmargin, and unary poly-time η force superpolynomial q / η = 2^w / η \
-    (at least quasipolynomial for b1 = Θ((log κ)^2), and exponential 2^Ω(κ) with q ≥ 2^(κ+3) \
-    under κ ≤ b1, requiring n = ω(κ) such as n = Θ(κ^2) for subexponential-in-n LWE because \
-    n = O(κ) is vulnerable to poly-time lattice reduction), strictly stronger than \
-    Micciancio–Peikert 2012 Theorem 6.3's polynomial-modulus LWE. Does not formalize coset \
-    encoding or discrete-Gaussian MP12 encryption (#5293, #13172)."
+    Encryption.INDCCA2 via Kiltz's TBE-to-CCA transform TagPKE.word_indcca2 (Kiltz 2006 full-\
+    version Theorem 4.1 p. 9 / TCC 2006 Theorem 1, not Canetti-Halevi-Katz 2004 Theorem 1 \
+    IBE-to-CCA) from DecisionLWE plus WordSignatureScheme.OneTimeSUFCMA and poly-time injective \
+    encodeVK (indcca2_of_decisionLWE). Interval smudging, hmargin, and unary poly-time η force \
+    superpolynomial q / η = 2^w / η (at least quasipolynomial for b1 = Θ((log κ)^2), and \
+    exponential 2^Ω(κ) with q ≥ 2^(κ+3) under κ ≤ b1, requiring n = ω(κ) such as n = Θ(κ^2) for \
+    subexponential-in-n LWE because n = O(κ) is vulnerable to poly-time lattice reduction), \
+    strictly stronger than Micciancio-Peikert 2012 Theorem 6.3's polynomial-modulus LWE. Does not \
+    formalize coset encoding or discrete-Gaussian MP12 encryption (#5293, #13172)."
 
 register_result "bfv-rlwe-mul-and-one-time-indistinguishability" where
   title := "BFV Ring-LWE multiplication correctness and one-time fixed-message symmetric \

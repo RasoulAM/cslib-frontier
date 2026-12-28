@@ -13,7 +13,6 @@ public import Mathlib.Analysis.Normed.Group.Constructions
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import CslibFrontier.Foundations.BooleanAnalysis.HadamardRectangles
 import CslibFrontier.Probability.Concentration
-import CslibFrontier.Probability.PMF.Union
 import CslibFrontier.Tactic.SumRing
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Tactic.FieldSimp
@@ -119,29 +118,8 @@ theorem approx_caratheodory_linf_uniform {ι : Type*} [Fintype ι]
       _ = x i := congrFun hcm i
   have hval (i : ι) (v : t) : |v.val i| ≤ 1 := by
     simpa only [Real.norm_eq_abs] using (norm_le_pi_norm v.val i).trans (hS v.val (htS v.property))
-  let P : PMF (Fin k → t) := Cslib.Probability.PMF.pi fun _ : Fin k => p
-  let bad (i : ι) : Set (Fin k → t) :=
-    {ω | δ ≤ |(∑ j : Fin k, (ω j).val i) / (k : ℝ) - x i|}
-  have hbad (i : ι) : (P.toOuterMeasure (bad i)).toReal ≤ 2 * Real.exp (-(k * δ ^ 2) / 2) := by
-    have hhoeff := Cslib.Probability.PMF.pi_abs_sum_div_sub_sum_mul_ge_le
-      (m := k) hk p (fun v : t => v.val i) (hval i) hδ.le
-    simp only [hmean i] at hhoeff
-    exact ENNReal.toReal_le_of_le_ofReal (by positivity) hhoeff
-  have hunion : (P.toOuterMeasure (⋃ i ∈ (Finset.univ : Finset ι), bad i)).toReal < 1 :=
-    calc (P.toOuterMeasure (⋃ i ∈ (Finset.univ : Finset ι), bad i)).toReal
-        ≤ ∑ i ∈ (Finset.univ : Finset ι), (P.toOuterMeasure (bad i)).toReal :=
-          Cslib.Probability.PMF.toOuterMeasure_toReal_biUnion_finset_le P Finset.univ bad
-      _ ≤ ∑ _i ∈ (Finset.univ : Finset ι), (2 * Real.exp (-(k * δ ^ 2) / 2)) :=
-          Finset.sum_le_sum fun i _ => hbad i
-      _ = 2 * (Fintype.card ι : ℝ) * Real.exp (-(k * δ ^ 2) / 2) := by
-          rw [Finset.sum_const, Finset.card_univ, nsmul_eq_mul]; ring
-      _ < 1 := hbound
-  obtain ⟨ω, _, hgood⟩ : ∃ ω ∈ P.support, ω ∉ ⋃ i ∈ (Finset.univ : Finset ι), bad i := by
-    by_contra! h
-    have hone : P.toOuterMeasure (⋃ i ∈ (Finset.univ : Finset ι), bad i) = 1 :=
-      (P.toOuterMeasure_apply_eq_one_iff _).mpr h
-    rw [hone, ENNReal.toReal_one] at hunion
-    exact lt_irrefl _ hunion
+  obtain ⟨ω, hgood⟩ := Cslib.Probability.PMF.exists_samples_close hk p
+    (fun i v => v.val i) hval hδ.le hbound
   have : Nonempty (Fin k) := ⟨⟨0, hk⟩⟩
   refine ⟨fun j => (ω j).val, fun j => htS (ω j).property, ?_, ?_⟩
   · simpa only [Fintype.card_fin] using
@@ -149,7 +127,7 @@ theorem approx_caratheodory_linf_uniform {ι : Type*} [Fintype ι]
   · rw [pi_norm_le_iff_of_nonneg hδ.le]
     intro i
     have hlt : |(∑ j : Fin k, (ω j).val i) / (k : ℝ) - x i| < δ :=
-      not_le.mp fun h => hgood (Set.mem_biUnion (Finset.mem_univ i) h)
+      by simpa only [hmean] using hgood i
     have hcoord : (x - (k : ℝ)⁻¹ • ∑ j : Fin k, (ω j).val) i =
         -((∑ j : Fin k, (ω j).val i) / (k : ℝ) - x i) := by
       simp only [Pi.sub_apply, Pi.smul_apply, Finset.sum_apply, smul_eq_mul]

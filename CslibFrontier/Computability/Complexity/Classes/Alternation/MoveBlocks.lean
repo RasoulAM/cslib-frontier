@@ -17,17 +17,22 @@ import CslibFrontier.Tactic.PolyTime
 In a game of single-bit moves the players alternate after every bit. A move of `B` bits of one
 player is a block of `2 * B` single-bit moves, in which only the bits of that player are read
 (`Cslib.Complexity.moverBits`): those at even positions for the first player, and at odd positions
-for the second.
+for the second. A move choosing one of `B` options names its index by the position of the first
+`true` bit (`Cslib.Complexity.choice`), and every option is named by some `B` bits
+(`Cslib.Complexity.choice_choiceBits`).
 
 ## Main definitions
 
 * `Cslib.Complexity.moverBits`: the bits of a player in the first block.
 * `Cslib.Complexity.blocks`: the first blocks.
+* `Cslib.Complexity.choice`, `Cslib.Complexity.choiceBits`: the option named by bits, and the bits
+  naming an option.
 
 ## Main results
 
 * `Cslib.Complexity.alternation_moverBits_true`, `Cslib.Complexity.alternation_moverBits_false`: a
   block is one move of `B` bits, since the other player's bits do not matter.
+* `Cslib.Complexity.choice_choiceBits`: every option is named by some bits.
 * `Cslib.Complexity.computableInPolyTime_moverBits`: the bits are read in polynomial time.
 -/
 
@@ -140,6 +145,22 @@ theorem blocks_take (B R : ℕ) (z : List Bool) :
     rw [← Nat.mul_succ]
     exact Nat.mul_le_mul_left _ hr
   omega
+
+/-- The index of the option named by the bits of a move: the position of their first `true` bit. -/
+def choice (bits : List Bool) : ℕ := bits.idxOf true
+
+/-- The bits naming the option of index `i` among `B`. -/
+def choiceBits (B i : ℕ) : List Bool :=
+  List.replicate i false ++ true :: List.replicate (B - i - 1) false
+
+theorem length_choiceBits {B i : ℕ} (h : i < B) : (choiceBits B i).length = B := by
+  simp only [choiceBits, List.length_append, List.length_replicate, List.length_cons]
+  omega
+
+/-- Every option is named by some bits. -/
+theorem choice_choiceBits (B i : ℕ) : choice (choiceBits B i) = i := by
+  rw [choice, choiceBits, List.idxOf_append_of_notMem (by simp), List.idxOf_cons_self]
+  simp
 
 section PolyTime
 

@@ -11,7 +11,7 @@ public import CslibFrontier.Crypto.Computational.TwoStage
 public import CslibFrontier.Crypto.Game.HiddenBit
 public import CslibFrontier.Crypto.Primitives.HQC.PKE
 import CslibFrontier.Probability.PMF.Pointwise
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -265,10 +265,10 @@ private theorem mixedTwoUniform_bind_coins_eq_mixedThreeReal
           (weightLayer_nonempty P.omegaR_le_n) := by
     simp only [hweight]
   simp only [mixedTwoUniformLaw, uniformSyndromeLaw, mixedThreeRealLaw,
-    realTruncatedSyndromeLaw, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure,
-    PMF.bind_bind, PMF.pure_bind, PMF.map, eval_pkeSampleCoins_bind, heLaw,
-    truncateEncryptionSample, Function.comp_apply, truncate]
-  pmf_swap
+    realTruncatedSyndromeLaw, rhl_inline, PMF.map, eval_pkeSampleCoins_bind, heLaw,
+    truncateEncryptionSample, truncate]
+  rhl_swap left r1 before r2
+  rhl_swap left r2 after e
 
 /-- The ideal-core IND-CPA experiment (modeled after HQC v5.1 Game1) equals the real 2-DQCSD-P
 reduction game. -/
@@ -278,15 +278,12 @@ theorem eval_indCpaGame_eq_twoRealGame {State : Type}
       (PKECiphertext P) Bool State) :
     ProbComp.eval (indCpaGame P encode adversary) = twoRealGame P encode adversary := by
   simp only [indCpaGame, twoRealGame, mixedTwoRealLaw, realSyndromeLaw,
-    ProbComp.eval_bind, ProbComp.eval_pure, ProbComp.eval_uniform, PMF.bind_bind]
-  rw [eval_pkeKeyGen_bind]
-  unfold twoDQCSDDistinguisher SyndromeSample.toPKEPublicKey
-  simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_bind,
-    PMF.pure_bind, eval_pkeSampleCoins_bind]
-  conv_rhs =>
-    rw [← PMF.bind_bind, bind_uniformParity_eq_uniform]
+    twoDQCSDDistinguisher, SyndromeSample.toPKEPublicKey, ProbComp.eval_uniform, rhl_inline,
+    eval_pkeKeyGen_bind, eval_pkeSampleCoins_bind]
+  conv_rhs => rw [← PMF.bind_bind, bind_uniformParity_eq_uniform]
   simp only [expandedPublicKey]
-  pmf_swap
+  rhl_swap left h to_front
+  rhl_swap left x before y
 
 /-- The ideal-core Game2 equals the real 3-DQCSD-PT reduction game. The equality of the two
 encryption weights is explicit because the source 3-DQCSD-PT sample uses one weight for all three
@@ -302,9 +299,8 @@ theorem twoUniformGame_eq_threeRealGame {State : Type}
   unfold twoDQCSDDistinguisher threeDQCSDDistinguisher
     SyndromeSample.toPKEPublicKey TruncatedSyndromeSample.toPKEPublicKey
     TruncatedSyndromeSample.toPKECiphertext
-  simp only [PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure, PMF.bind_map, Function.comp_def,
-    truncateEncryptionSample, pkeEncrypt, syndrome, truncate, add_comm]
-  pmf_swap
+  simp only [rhl_inline, truncateEncryptionSample, pkeEncrypt, syndrome, truncate, add_comm]
+  rhl_swap left coins to_front
 
 omit [NeZero P.n] in
 private theorem uniformMaskGame_eq_uniform {State : Type}
@@ -317,10 +313,8 @@ private theorem uniformMaskGame_eq_uniform {State : Type}
       (ProbComp.eval (adversary.guess choice.2
         ⟨u, encode (choice.1.select bit) + mask⟩)).bind fun guess =>
       PMF.pure (guess == bit)) = PMF.uniformOfFintype Bool := by
-  rw [PMF.bind_comm (PMF.uniformOfFintype (Codeword P))
-    (ProbComp.eval (adversary.choose pk))]
+  rhl_swap left mask after bit
   drop_uniform with choice
-  rw [PMF.bind_comm (PMF.uniformOfFintype (Codeword P)) (PMF.uniformOfFintype Bool)]
   have hmask (bit : Bool) :
       (PMF.uniformOfFintype (Codeword P)).bind (fun mask =>
         (ProbComp.eval (adversary.guess choice.2

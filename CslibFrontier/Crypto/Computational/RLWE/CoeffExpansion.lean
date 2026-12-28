@@ -21,6 +21,7 @@ import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Oblivious RLWE Coefficient Expansion over `Negacyclic (ZMod Q) (2 ^ m')`
@@ -768,38 +769,17 @@ theorem keys_advantage_le {m m' Q ℓ : ℕ} (hm : m ≤ m') [NeZero Q] (b : ℕ
       D (shiftCt m_scaled (pairToCtEquiv (2 ^ m') Q (A, b_vec)), ExpandKey.ofRaw raw)
     Game.advantage realG unifG ≤
       Game.advantage realG unifKeyG + ModuleLWE.advantage secretLaw errorLaw D_lwe := by
-  dsimp only
-  let evalD (p : PMF (Ciphertext (2 ^ m') Q × ExpandKey m m' Q ℓ)) : Game :=
-    p.bind fun x => ProbComp.eval (D x)
-  let D_lwe : Matrix (Fin 1) (Fin 1) (Fin (2 ^ m') → ZMod Q) →
-      (Fin 1 → Fin (2 ^ m') → ZMod Q) → ProbComp Bool := fun A b_vec => do
-    let raw ← ProbComp.uniform (RawExpandKey m m' Q ℓ)
-    D (shiftCt m_scaled (pairToCtEquiv (2 ^ m') Q (A, b_vec)), ExpandKey.ofRaw raw)
-  have hmid : evalD (withUniformKeyLaw m m' Q ℓ
-        (polyLaw secretLaw) (polyLaw errorLaw) m_scaled) =
-      ModuleLWE.realGame secretLaw errorLaw D_lwe := by
-    simp only [evalD, withUniformKeyLaw_eq_moduleLWE_bind, uniformExpandKey, ModuleLWE.realGame,
-      ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw, D_lwe, ProbComp.eval_uniform, pmf_norm]
-    rw [PMF.bind_comm]
-    refine congrArg secretLaw.bind (funext fun s => ?_)
-    conv_lhs =>
-      arg 2
-      ext raw
-      rw [PMF.bind_comm]
-    rw [PMF.bind_comm]
-    exact congrArg errorLaw.bind (funext fun _ => PMF.bind_comm _ _ _)
-  have hrand : evalD (uniformLaw m m' Q ℓ) = ModuleLWE.randomGame D_lwe := by
-    rw [ModuleLWE.randomGame_eq]
-    simp only [evalD, uniformLaw, uniformExpandKey, ← uniform_map_shiftCt m_scaled, D_lwe,
-      ProbComp.eval_uniform, pmf_norm]
-  have hadv : Game.advantage
-      (evalD (withUniformKeyLaw m m' Q ℓ (polyLaw secretLaw) (polyLaw errorLaw) m_scaled))
-      (evalD (uniformLaw m m' Q ℓ)) = ModuleLWE.advantage secretLaw errorLaw D_lwe := by
-    rw [hmid, hrand]
-    rfl
-  exact (Game.advantage_triangle _
-    (evalD (withUniformKeyLaw m m' Q ℓ (polyLaw secretLaw) (polyLaw errorLaw) m_scaled)) _).trans
-    (add_le_add le_rfl hadv.le)
+  intro evalD realG unifKeyG unifG D_lwe
+  refine (Game.advantage_triangle realG unifKeyG unifG).trans (add_le_add le_rfl (le_of_eq ?_))
+  refine congrArg₂ Game.advantage ?_ ?_
+  · simp only [unifKeyG, evalD, withUniformKeyLaw_eq_moduleLWE_bind, uniformExpandKey,
+      ModuleLWE.realGame, ModuleLWE.eval_realExperiment, ModuleLWE.sampleLaw, D_lwe,
+      ProbComp.eval_uniform, rhl_inline]
+    rhl_swap right raw to_front
+    rhl_swap right A before e
+  · rw [ModuleLWE.randomGame_eq]
+    simp only [unifG, evalD, uniformLaw, uniformExpandKey, ← uniform_map_shiftCt m_scaled, D_lwe,
+      ProbComp.eval_uniform, rhl_inline]
 
 /-- Concrete two-message advantage bound for `(ct_s, ksks)`: distinguishes two fixed compressed
 plaintexts `m₀, m₁` with advantage bounded by the circular-security gaps plus two rank-1
@@ -1164,46 +1144,34 @@ theorem withUniformKeyEnsemble_indistinguishable_of_moduleLWEWith
       (ComputableInPolyTime.snd (encProd encUnary encBits) encBits)).encoding_comp
     exact (hsampleKey_ppt.preprocess (ComputableInPolyTime.fst encUnary encBits)).map_with
       (hpair.of_enc_eq fun _ => congrArg (encProd encBits encBits) rfl)
-  have hproc_bind (κ : ℕ) (E : PMF (List Bool)) :
-      (E.bind fun w => ProbComp.eval (procPair κ w)) =
-        (ProbComp.eval (sampleKey κ)).bind fun kskWord =>
-          E.map fun w => encProd encBits encBits
-            (shiftWord (Q κ) (coeffResidues (m_scaled κ)) w, kskWord) := by
-    simp only [procPair, ProbComp.eval_map, PMF.map]
-    exact PMF.bind_comm _ _ _
+  let pairWith (κ : ℕ) (E : PMF (List Bool)) (kskWord : List Bool) : PMF (List Bool) :=
+    E.map fun w => encProd encBits encBits
+      (shiftWord (Q κ) (coeffResidues (m_scaled κ)) w, kskWord)
   have hclose_mid (κ : ℕ) : CloseTo (withUniformKeyEnsemble m m' Q ℓ secret error m_scaled κ)
       ((ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q secret error κ).bind
         fun w => ProbComp.eval (procPair κ w)) ((1 / 2 : ℝ≥0) ^ κ : ℝ≥0∞) := by
-    rw [hproc_bind]
-    have hL : withUniformKeyEnsemble m m' Q ℓ secret error m_scaled κ =
-        ((uniformExpandKey (m κ) (m' κ) (Q κ) (ℓ κ)).map encodeExpandKey).bind fun kskWord =>
-          (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q
-            secret error κ).map fun w => encProd encBits encBits
-              (shiftWord (Q κ) (coeffResidues (m_scaled κ)) w, kskWord) := by
-      unfold withUniformKeyEnsemble ModuleLWE.realEnsemble
-      rw [withUniformKeyLaw_eq_moduleLWE_bind, PMF.map_bind, PMF.bind_map]
-      refine congrArg (PMF.bind _) (funext fun ksks => ?_)
-      simp only [Function.comp_def, PMF.map_comp, encodeExpandPair, encodeExpandAndSample,
-        shiftWord_encodeSample]
-      rfl
-    rw [hL]
-    exact (hsampleKey_close κ).bind_left _
+    simp only [withUniformKeyEnsemble, withUniformKeyLaw_eq_moduleLWE_bind, ModuleLWE.realEnsemble,
+      procPair, encodeExpandPair, encodeExpandAndSample, shiftWord_encodeSample, rhl_inline]
+    rhl_swap right kskWord to_front
+    simpa only [pairWith, ModuleLWE.realEnsemble, shiftWord_encodeSample, encodeCiphertext,
+      shiftSample, PMF.map, rhl_inline] using
+      (hsampleKey_close κ).bind_left
+        (pairWith κ (ModuleLWE.realEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q
+          secret error κ))
   have hclose_unif (κ : ℕ) : CloseTo
       ((ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q κ).bind
         fun w => ProbComp.eval (procPair κ w))
       (uniformEnsemble m m' Q ℓ κ) ((1 / 2 : ℝ≥0) ^ κ : ℝ≥0∞) := by
-    rw [hproc_bind]
-    have hR : uniformEnsemble m m' Q ℓ κ =
-        ((uniformExpandKey (m κ) (m' κ) (Q κ) (ℓ κ)).map encodeExpandKey).bind fun kskWord =>
-          (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q κ).map
-            fun w => encProd encBits encBits
-              (shiftWord (Q κ) (coeffResidues (m_scaled κ)) w, kskWord) := by
-      unfold uniformEnsemble uniformLaw ModuleLWE.uniformEnsemble
-      rw [← uniform_map_shiftCt (m_scaled κ)]
-      simp only [pmf_norm, encodeExpandPair, encodeExpandAndSample, shiftWord_encodeSample]
-      exact PMF.bind_comm _ _ _
-    rw [hR]
-    exact (hsampleKey_close κ).symm.bind_left _
+    dsimp only [uniformEnsemble, uniformLaw, PMF.map]
+    simp only [← uniform_map_shiftCt (m_scaled κ), ModuleLWE.uniformEnsemble, procPair,
+      encodeExpandPair, encodeExpandAndSample, shiftWord_encodeSample, rhl_inline]
+    rhl_swap left kskWord to_front
+    rhl_swap right ksks to_front
+    simpa only [pairWith, ModuleLWE.uniformEnsemble, shiftWord_encodeSample, encodeCiphertext,
+      shiftSample, PMF.map, rhl_inline] using
+      (hsampleKey_close κ).symm.bind_left
+        (pairWith κ (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) (fun κ => 2 ^ m' κ) Q
+          κ))
   exact (StatisticallyIndistinguishable.computationallyIndistinguishable
       ⟨fun κ => (1 / 2 : ℝ≥0) ^ κ, negligible_geometric (by norm_num), hclose_mid⟩).trans
     (((DecisionModuleLWEWith.encoded hlwe).bind hprocPair_ppt).trans

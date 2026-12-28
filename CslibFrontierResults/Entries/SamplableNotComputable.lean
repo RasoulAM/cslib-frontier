@@ -27,6 +27,13 @@ register_result "samplable-not-computable-unless-sharp-p-easy" where
     Cslib.Complexity.Ensemble.exists_pSamp_not_pComp_of_not_SharpP_subset,
     Cslib.Complexity.Ensemble.exists_pSamp_not_pComp_of_P_ne_PWithSharpPOracle
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): secondary \
+    source AroraBarak07 Ch. 15 Exercise 4 (p. 279 / PDF p. 295) was retrieved and matches \
+    exists_pSamp_not_pComp_of_P_ne_PWithSharpPOracle with the scope-disclosed ensemble adaptation, \
+    but primary source Goldreich2007DraftR5 (r5.pdf, Exercise 10.26) is gated behind an anti-bot \
+    challenge on wisdom.weizmann.ac.il and could not be verified. No internal Lean defects found \
+    in SharpP.lean."
   scope := "Ensembles are Bogdanov–Trevisan ensembles: the n-th distribution is on words of \
     length exactly n, cumulative distributions order words of a length by binary value \
     (lexicographically). Polynomial-time computable (Ensemble.PComp): the cumulative \

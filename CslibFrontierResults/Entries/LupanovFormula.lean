@@ -28,6 +28,14 @@ register_result "lupanov-unrestricted-formula-upper-bound" where
   theorems := [
     Cslib.Circuits.Boolean.LupanovFormula.eventually_exists_computes_leafSize_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Lupanov1961Formulas English translation \
+    (https://web.vu.lt/mif/s.jukna/boolean/Russians/Lupanov_RealizationFormulas.pdf, 15 pp., \
+    SHA-256 54ce0f447051, Section 1 pp. 1-4 and Section 4 p. 8). Verified \
+    eventually_exists_computes_leafSize_le, IsConstantFree, IsNNF, and leafSize: all 6 points \
+    match the unrestricted-depth upper corollary."
   scope := "For every real ε > 0, eventually in the natural input dimension n, every total \
     Boolean function BitString n → Bool has a native Formula Boolean.signature n computing it \
     with at most (1 + ε) 2^n / Real.logb 2 n input-leaf occurrences. The witness satisfies \
@@ -53,6 +61,13 @@ register_result "lupanov-power-of-two-open-sphere-partition" where
   theorems := [
     Cslib.BitString.exists_openSpherePartition
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Lupanov1961Formulas English translation \
+    (https://web.vu.lt/mif/s.jukna/boolean/Russians/Lupanov_RealizationFormulas.pdf, 15 pp., \
+    SHA-256 54ce0f447051, Section 4, Lemma 3, printed/PDF p. 8, open-sphere definition p. 7). \
+    Verified exists_openSpherePartition: all 6 points match."
   scope := "For every r : Nat, dimension d = 2^r has a finite set C of binary centers with \
     C.card * d = 2^d and a bijection from pairs (center in C, coordinate in Fin d) to the \
     Boolean cube by flipping that coordinate. This supplies disjoint open radius-one spheres \

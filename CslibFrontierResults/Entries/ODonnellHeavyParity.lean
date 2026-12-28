@@ -24,6 +24,13 @@ register_result "odonnell-heavy-parity" where
     Cslib.MachineLearning.UniformLearning.isOraclePPTOn_heavyParity,
     Cslib.MachineLearning.UniformLearning.heavyParity_failure_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b33577351086b), Section 3.6, Exercise 3.44, printed p. 90 (PDF \
+    p. 102): heavyParity is proved uniform oracle PPT in unary (n, d) and recovers S with failure \
+    probability at most 1/10 whenever |f_hat(S)| >= 1/2 + eps and d * eps >= 1; uniqueness is \
+    cross-referenced in scope."
   scope := "Uniqueness is odonnell-unique-large-fourier-coeff. If a mask \
     has magnitude at least 1/2 + ε for ε > 0, the uniform oracle machine outputs its \
     characteristic word except with probability at most 1/10. Its polynomial clock uses \

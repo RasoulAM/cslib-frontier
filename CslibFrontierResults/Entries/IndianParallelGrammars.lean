@@ -38,6 +38,11 @@ register_result "indian-parallel-languages-not-contained-in-context-free" where
     ContextFreeGrammar.indianParallelLanguage_eq_language_of_isLinear
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    DassowPaunSalomaa1997 (DOI 10.1007/978-3-662-07675-0_3) is Springer paywalled and could not be \
+    retrieved for direct verification of Definition 2.9, Example 2.11, Theorem 2.9 ii, and Theorem \
+    2.16 iv (pp. 125-126, 138). Lean statements and definitions in Parallel.lean were inspected \
+    with no internal defect found."
   scope := "Formalizes Indian parallel derivation (Definition 2.9: one rule A → w rewrites every \
     occurrence of A at once) for Mathlib context-free grammars. Proves that S → SS, S → a \
     generates {a^(2^n)} in Indian parallel mode (but all of a⁺ sequentially), so some Indian \
@@ -64,6 +69,11 @@ register_result "indian-parallel-languages-are-edt0l" where
     Cslib.Language.indianParallelET0L_deterministic
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    DassowPaunSalomaa1997 (DOI 10.1007/978-3-662-07675-0_3) is Springer paywalled and could not be \
+    retrieved for direct verification of Theorem 2.9 iii, Section 2.3, pp. 125-126. Lean \
+    construction and theorems in IndianParallelET0L.lean were inspected with no internal defect \
+    found."
   scope := "Follows the Handbook construction: for each production p = A → w, the table h_p \
     maps A to w and copies every other symbol. The working alphabet is the start symbol plus \
     the symbols of the productions, and one identity table keeps the table count positive. \

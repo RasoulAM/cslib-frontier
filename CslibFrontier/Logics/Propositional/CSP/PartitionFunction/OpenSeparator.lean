@@ -56,6 +56,8 @@ This module provides the open-variable analogue of
 * `Cslib.Logic.PL.CSP.openSatisfiable_separator`: relational open-variable separator factorization.
 * `Cslib.Logic.PL.CSP.openPartitionFunctionOn_ne_zero_iff_openSatisfiable`: `0`/`1`-weight bridge.
 * `Cslib.Logic.PL.CSP.rank_openPartitionFunctionOn_le`: matrix rank bound across a CSP separator.
+* `Cslib.Logic.PL.CSP.openPartitionFunctionOn_nonneg`: nonnegativity of open-variable partition
+  functions under nonnegative constraint weights.
 * `Cslib.Logic.PL.CSP.hasNonnegFactorization_openPartitionFunctionOn`: nonnegative factorization
   across a CSP separator.
 * `Cslib.Logic.PL.CSP.coverNumberFun_openSatisfiable_le`: rectangle cover bound across a CSP
@@ -408,6 +410,20 @@ theorem rank_openPartitionFunctionOn_le [CommSemiring R] [StrongRankCondition R]
   exact Cslib.ForMathlib.Matrix.rank_le_card_of_eq_sum_mul _ _ fun x y =>
     openPartitionFunctionOn_separator wt hXY hB hpart hdisj h₁ h₂ x y
 
+/-- Nonnegativity of `openPartitionFunctionOn` when every constraint weight is nonnegative. -/
+theorem openPartitionFunctionOn_nonneg [Semiring R] [PartialOrder R] [IsOrderedRing R]
+    [DecidableEq V] [Fintype D] [Inhabited D] (wt : Rel → List D → R) (hwt : ∀ r w, 0 ≤ wt r w)
+    (F : CSP Rel V) (declared openVars : Finset V) (α : openVars → D) :
+    0 ≤ F.openPartitionFunctionOn wt declared openVars α := by
+  have hwt_nonneg : ∀ (G : CSP Rel V) (g : V → D), 0 ≤ G.weight wt g := fun G g => by
+    induction G with
+    | nil => simp [weight]
+    | cons c cs ih =>
+      rw [weight, List.map_cons, List.prod_cons]
+      exact mul_nonneg (hwt _ _) ih
+  rw [openPartitionFunctionOn_eq_sum]
+  exact Finset.sum_nonneg fun _ _ => hwt_nonneg F _
+
 /-- **Nonnegative factorization for an open-variable CSP table with nonnegative weights.** -/
 theorem hasNonnegFactorization_openPartitionFunctionOn [Semiring R] [PartialOrder R]
     [IsOrderedRing R] [DecidableEq V] [Fintype D] [Inhabited D] (wt : Rel → List D → R)
@@ -422,21 +438,12 @@ theorem hasNonnegFactorization_openPartitionFunctionOn [Semiring R] [PartialOrde
     (Finset.disjoint_sdiff.mono_right hB).mono_left Finset.subset_union_left
   have hYB : Disjoint Y B :=
     (Finset.disjoint_sdiff.mono_right hB).mono_left Finset.subset_union_right
-  have hwt_nonneg : ∀ (F : CSP Rel V) (g : V → D), 0 ≤ F.weight wt g := fun F g => by
-    induction F with
-    | nil => simp [weight]
-    | cons c cs ih =>
-      rw [weight, List.map_cons, List.prod_cons]
-      exact mul_nonneg (hwt _ _) ih
-  have hnonneg : ∀ (F : CSP Rel V) (dec ov : Finset V) (α : ov → D),
-      0 ≤ F.openPartitionFunctionOn wt dec ov α := fun F dec ov α => by
-    rw [openPartitionFunctionOn_eq_sum]
-    exact Finset.sum_nonneg fun τ _ => hwt_nonneg F _
   refine ⟨Matrix.of fun x s => openPartitionFunctionOn wt F₁ (X ∪ B ∪ d₁) (X ∪ B)
       (Equiv.piFinsetUnion (fun _ => D) hXB (x, s)),
     Matrix.of fun s y => openPartitionFunctionOn wt F₂ (Y ∪ B ∪ d₂) (Y ∪ B)
       (Equiv.piFinsetUnion (fun _ => D) hYB (y, s)),
-    fun x s => hnonneg _ _ _ _, fun s y => hnonneg _ _ _ _, Matrix.ext fun x y => by
+    fun x s => openPartitionFunctionOn_nonneg wt hwt _ _ _ _,
+    fun s y => openPartitionFunctionOn_nonneg wt hwt _ _ _ _, Matrix.ext fun x y => by
       simpa only [Matrix.mul_apply, Matrix.of_apply] using
         (openPartitionFunctionOn_separator wt hXY hB hpart hdisj h₁ h₂ x y).symm⟩
 

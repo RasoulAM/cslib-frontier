@@ -8,9 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Ports
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.BinaryDiv
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Sum
-import CslibFrontier.Computability.Probabilistic.PPT.Capture
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -122,12 +119,8 @@ attribute [local fun_prop] ComputableInPolyTime.binary_mod'
     IsPPTOn enc encPVWSendMsg (fun a => pvwSampleEncPairSampled F (desc a) (κ a) (crs a) (pk a)
       (msgs a)) := by
   unfold pvwSampleEncPairSampled
-  refine IsPPTOn.bind_with (F.isPPTOn_sampleExp (by fun_prop) (by fun_prop))
-    (IsPPTOn.bind_with (F.isPPTOn_sampleExp (by fun_prop) (by fun_prop))
-      (IsPPTOn.bind_with (F.isPPTOn_sampleExp (by fun_prop) (by fun_prop))
-        (IsPPTOn.bind_with (F.isPPTOn_sampleExp (by fun_prop) (by fun_prop))
-          (ComputableInPolyTime.isPPTOn ?_))))
-  fun_prop
+  repeat' refine (F.isPPTOn_sampleNonzeroExp (by realize_ppt) (by realize_ppt)).bind_with ?_
+  realize_ppt
 
 @[local fun_prop] private theorem computableInPolyTime_chooseQuery {α : Type} {enc : α ↪ List Bool}
     {b : α → Bool} (hb : ComputableInPolyTime b enc encBool) :
@@ -313,6 +306,8 @@ private theorem lowBranch_deliverCT (F : DecodablePrimeOrderGroupFamily) (C : Fi
         simPK_sanitize_fixSt_true, simPK_sanitize_fixSt_false, pure_bind, h0, ↓reduceIte] <;>
       refine fotBoolIdealNetPort.lowerWith_cond (by fun_prop)
         (fotBoolIdealNetPort.lowerWith_pure (by fun_prop)) ?_ <;>
+      refine fotBoolIdealNetPort.lowerWith_cond (by fun_prop) ?_
+        (fotBoolIdealNetPort.lowerWith_pure (by fun_prop)) <;>
       refine fotBoolIdealNetPort.lowerWith_queryBind (by fun_prop) (by fun_prop) fun r => ?_ <;>
       rcases r with _ | (_ | ⟨_ | _, _ | _⟩) <;>
       simp only [lowerWith_bind, lowerWith_sample, lowerWith_pure, lowerWith_ite] <;> realize_ppt

@@ -58,18 +58,6 @@ private theorem caps_of_recv {port j power Wmax WordMax bound : ℕ} (hpow : 0 <
     ((Nat.mul_le_mul h2 (le_max_left ..)).trans h), ?_⟩
   exact (Nat.mul_pos (by omega) hm).trans_le h
 
-/-- A scalar bank of a contraction transported to an equal output network gives a bank of the
-contraction. -/
-private theorem nonempty_scalarBank_of_heq {V E W F K : Type} [Finite V] [CommSemiring K]
-    {src dst : E → V} {src' dst' : F → W} {N : WidthNetwork src dst K}
-    {M M'' : WidthNetwork src' dst' K} {place : V → W} {A : W → Type} (hM : M = M'')
-    {eval₀ : PreparedContraction N M place A} {eval'' : PreparedContraction N M'' place A}
-    (he : HEq eval₀ eval'') {v : W} {m : ℕ} {scalar : Fin m → K}
-    (b : eval''.ScalarBank v scalar) : Nonempty (eval₀.ScalarBank v scalar) := by
-  subst hM
-  cases he
-  exact ⟨b⟩
-
 /-! ### Refresh leaves -/
 
 section Refresh
@@ -274,7 +262,7 @@ private theorem compileBlockLeaf_sound
   · obtain ⟨y, -, hleaf⟩ := Recipe.Bundle.owner_of_leafAt_append hleaf
     obtain rfl : y = ⟨_, Equiv.apply_symm_apply _ u⟩ :=
       Subtype.ext ((Equiv.eq_symm_apply _).mpr y.property)
-    obtain ⟨bk₀⟩ := nonempty_scalarBank_of_heq (eq_of_heq choice₀.output).symm
+    obtain ⟨bk₀⟩ := ScalarBank.nonempty_of_heq (eq_of_heq choice₀.output).symm
       (BlockSelection.prepared_heq choice₀ shrinking₀ old) bank₀
     have hk (q') (h : q' ∈ shrinking.keysAt orders scalar old ord _ q) :
         shrinkQuantity B q' ∈ blockKeys e orders scalar shrinking old ord u ((j + 1) :: q) :=

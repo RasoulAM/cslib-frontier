@@ -13,6 +13,7 @@ public import CslibFrontier.Foundations.Data.Polynomial.CoeffNorm1
 public import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 public import Mathlib.LinearAlgebra.Matrix.Determinant.Bird.Defs
 import CslibFrontier.Computability.Circuit.Bird
+import CslibFrontier.Foundations.Data.List.Blocks
 import Batteries.Data.Vector.Lemmas
 import Mathlib.Algebra.Polynomial.BigOperators
 
@@ -155,6 +156,16 @@ def det [Ring R] (ρ : Fin n ≃ U) (d : ℕ) (A : Matrix U U (List R)) : List R
     let F := stage d (initial d (A.submatrix ρ ρ)) k
     let x := (F.get 0).get 0
     if k % 2 = 0 then x else x.map Neg.neg
+
+/-- Truncating or padding entries to the initial width leaves the entire output list
+unchanged, even if the input has terms of degree greater than `d`. -/
+theorem det_truncJet [Ring R] (ρ : Fin n ≃ U) (d : ℕ) (A : Matrix U U (List R)) :
+    det ρ d (A.map (truncJet (d + 1))) = det ρ d A := by
+  have h (l : List R) : truncJet (d + 1) (truncJet (d + 1) l) = truncJet (d + 1) l := by
+    have ht := List.map_getD_range (truncJet (d + 1) l) 0
+    rw [length_truncJet] at ht
+    exact ht
+  cases n <;> simp [det, initial, h]
 
 /-- Keep all positions up to the degree bound, including any trailing zeros. -/
 theorem length_det [Ring R] (ρ : Fin n ≃ U) (d : ℕ) (A : Matrix U U (List R)) :

@@ -27,6 +27,12 @@ register_result "bsm-computable-re-core" where
     bsmComputable_of_re,
     bsmComputable_of_coRE
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2310.00334v4 (SHA-256 00c6740d): bsmComputable_of_re and bsmComputable_of_coRE \
+    faithfully match Proposition 5.1 and its complement remark (§5 p. 14), with the Partrec \
+    referee formalization clearly stated in scope."
   scope := "Two-party Bounded Simultaneous Messages (BSM) model where arbitrary (not required to \
     be computable) senders Alice and Bob send messages of lengths m(|x|) and m(|y|) without \
     knowing each other's input length, and the referee Carol is modeled by a Mathlib Partrec \
@@ -45,6 +51,12 @@ register_result "bsm-poly-degree-upper-bound" where
   theorems := [
     maxPolyBSMDeg_le_twelve_mul_div_logb
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2310.00334v4 (SHA-256 00c6740d): maxPolyBSMDeg_le_twelve_mul_div_logb faithfully \
+    formalizes and generalizes Proposition 4.1 (§4 pp. 12-13) with explicit constant 12 over any \
+    commutative ring."
   scope := "Holds over any commutative ring R (generalizing the paper's ℝ statement) for all \
     n < m < 2^n, with explicit constant 12. PolyBSMProtocol uses fixed m-bit messages per \
     sender (equivalent to at most m bits since Carol's polynomial may ignore unused bits). \
@@ -63,6 +75,11 @@ register_result "bsm-poly-degree-equality-lower-bound" where
     two_pow_le_of_polyBSMProtocol_equality,
     div_logb_le_polyBSMDeg_equality
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2310.00334v4 (SHA-256 00c6740d): both theorems faithfully prove and generalize \
+    Proposition 4.2 (§4 pp. 13-14) to arbitrary fields F and all 1 <= m."
   scope := "Holds over any field F (generalizing the paper's 𝔽₂ proof) for all 1 ≤ m, using \
     Cslib.Communication.equality on Fin n → Bool, Cslib.BitString.bitVal, and ℕ∞-valued \
     polyBSMDeg (taking value ⊤ when no m-bit protocol exists). Also proves the underlying \
@@ -79,6 +96,11 @@ register_result "bsm-poly-degree-polynomial-message-theta" where
   theorems := [
     maxPolyBSMDeg_poly_isTheta
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    arXiv:2310.00334v4 (SHA-256 00c6740d): maxPolyBSMDeg_poly_isTheta faithfully formalizes \
+    Corollary 4.3 (§4 p. 14) over any field F."
   scope := "Holds over any field F for every real constant C > 1, with integer message length \
     ⌊n^C⌋₊. maxPolyBSMDeg is ℕ∞-valued and coerced via ENat.toNat; since ENat.toNat ⊤ = 0, \
     the =Ω lower bound against n / log₂ n also implies eventual finiteness."

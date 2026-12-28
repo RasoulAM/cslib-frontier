@@ -24,6 +24,13 @@ register_result "branch-and-bound-rank-le-hardness" where
   theorems := [
     Cslib.Algorithms.BranchAndBound.BBrank_le_BBhardness
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Dey, Dubey, \
+    and Molinaro arXiv:2103.09807v2 (SHA-256 12964b7ec923eda9), Section 2, Definitions 1-3 (pp. \
+    6-7) and Lemma 1 (p. 7). Verified BBrank_le_BBhardness and all underlying tree/pruning \
+    definitions match Definition 1 and Lemma 1 while cleanly generalizing from polytopes to \
+    bounded sets P in R^n; scope accurately excludes Sections 4.1-7."
   scope := "Generalizes Dey–Dubey–Molinaro Lemma 1 from polytopes to arbitrary bounded sets \
     P ⊆ ℝⁿ in the abstract integral split-disjunction certificate-tree model (BBTree.size counts \
     all tree nodes; BBTree.Solves matches Definition 1's three-clause pruning condition on \
@@ -48,6 +55,13 @@ register_result "branch-and-bound-affine-reduction" where
     Cslib.Algorithms.BranchAndBound.BBdepth_affine_le,
     Cslib.Algorithms.BranchAndBound.BBrank_affine_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    DeyDubeyMolinaro2023 (arXiv:2103.09807v2, 19 Jan 2022, SHA-256 12964b7ec923eda9, §2 \
+    Definitions 1-3 pp. 6-7 and §3 Lemmas 4-6 & Corollaries 2-4 pp. 8-10). Verified all six \
+    theorems and opened BBTree/IntegralAffineMap/ENat complexity definitions match the source \
+    lemmas and exact page locators, generalizing cleanly from polytopes to arbitrary sets."
   scope := "Generalizes §3 of Dey–Dubey–Molinaro from polytopes to arbitrary sets P ⊆ ℝⁿ, T ⊆ ℝᵐ \
     under integral affine maps f(x) = C x + d, using ℕ∞-valued BBdepth, BBrank, and BBhardness \
     (so infeasible or unbounded instances yield ⊤ and boundedness hypotheses are no longer needed \
@@ -69,6 +83,13 @@ register_result "branch-and-bound-generalized-dadush-tiwari" where
   theorems := [
     Cslib.Algorithms.BranchAndBound.helly_infeas_leaf_lower_bound
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    DeyDubeyMolinaro2023 (arXiv:2103.09807v2, 19 Jan 2022, SHA-256 12964b7ec923eda9, §4 Lemma 7 \
+    Generalized Dadush-Tiwari Lemma, p. 11). Verified helly_infeas_leaf_lower_bound proves 0 < n, \
+    D.card <= n * t.numLeaves, and 2 * (D.card : R) / (n : R) - 1 <= (t.size : R) over finite \
+    intersections of convex sets, faithfully generalizing Lemma 7."
   scope := "Generalizes Lemma 7 of Dey–Dubey–Molinaro (itself generalizing the Helly-based \
     branching lower bound of Dadush and Tiwari, CCC 2020) from polytopes to finite intersections \
     ⋂₀ C_P of arbitrary convex sets in ℝⁿ. Proves 0 < n, D.card ≤ n * t.numLeaves, and \

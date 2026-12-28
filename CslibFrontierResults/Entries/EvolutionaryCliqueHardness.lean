@@ -23,12 +23,20 @@ register_result "suri-ess-clique-bound" where
     Cslib.GameTheory.BimatrixGame.payoff₁_self_cliqueESSGame_le,
     Cslib.GameTheory.BimatrixGame.payoff₁_self_cliqueESSGame_eq_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Suri (NRTV \
+    2007, Ch. 29, Section 29.2, Lemma 29.3, p. 721): both theorems match Lemma 29.3 verbatim on \
+    Nisan's symmetric clique game cliqueESSGame G k. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite simple graphs G : SimpleGraph V and parameters k : ℕ in Nisan's symmetric game \
-    BimatrixGame.cliqueESSGame G k on Option V (none = strategy 0, some v = vertex v). Proves \
-    that every mixed strategy s with s none = 0 satisfies F(s|s) ≤ 1 - 1 / (2 * G.cliqueNum), \
-    with equality iff s is the uniform distribution on a G.cliqueNum-clique. Also proves \
-    Lemmas 29.4–29.7 (including Exercise 29.5) and the combined characterization that \
-    cliqueESSGame G k has an ESS iff G.cliqueNum ≠ k (for 0 < k)."
+    BimatrixGame.cliqueESSGame G k on Option V (none = strategy 0, some v = vertex v). The \
+    registered theorems prove Lemma 29.3: every mixed strategy s with s none = 0 satisfies \
+    F(s|s) ≤ 1 - 1 / (2 * G.cliqueNum), with equality iff s is the uniform distribution on a \
+    G.cliqueNum-clique. Sibling theorems in CliqueHardness.lean (not registered in this entry's \
+    theorems list) prove Lemmas 29.4-29.7 (including Exercise 29.5) and the combined \
+    characterization that cliqueESSGame G k has an ESS iff G.cliqueNum ≠ k (for 0 < k)."
 
 register_result "suri-ess-existence-hardness" where
   title := "Deciding existence of an evolutionarily stable strategy is NP-hard and coNP-hard"
@@ -40,6 +48,13 @@ register_result "suri-ess-existence-hardness" where
     Cslib.GameTheory.BimatrixCode.SymGameHasESS_npHard,
     Cslib.GameTheory.BimatrixCode.SymGameHasESS_coNPHard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Suri (2007) \
+    Theorem 29.8, Section 29.2, p. 723: verified SymGameHasESS, encBimatrix, and native multi-tape \
+    TM polytime reductions SymGameHasESS_npHard and SymGameHasESS_coNPHard. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Explicitly presented symmetric two-player rational bimatrix games encoded on \
     BimatrixCode under encBimatrix (SymGameHasESS: well-formed square games with B = Aᵀ admitting \
     an ESS). Proves native multi-tape Turing-machine polynomial-time many-one reductions \
@@ -56,6 +71,13 @@ register_result "suri-ess-recognition-hardness" where
   theorems := [
     Cslib.GameTheory.BimatrixCode.SymGameIsESS_coNPHard
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Suri (2007) \
+    Theorem 29.9, Section 29.2, p. 723: verified SymGameIsESS, encSymGameStrategyInstance, and \
+    native multi-tape TM reduction SymGameIsESS_coNPHard. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Explicitly presented symmetric two-player rational bimatrix games paired with a \
     rational candidate strategy vector on SymGameStrategyInstance under \
     encSymGameStrategyInstance (SymGameIsESS: well-formed square games with B = Aᵀ and a strategy \

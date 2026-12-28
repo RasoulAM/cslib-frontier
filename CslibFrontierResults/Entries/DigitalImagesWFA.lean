@@ -34,6 +34,11 @@ register_result "culik-kari-wft-closure-and-composition" where
     Cslib.Automata.Weighted.RatLe.applySeries,
     Cslib.Automata.Weighted.Rep.IsAveragePreserving.applyRep
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary source CulikKari1997 (Springer doi:10.1007/978-3-642-59126-6_10) is paywalled and no \
+    open-access copy was retrieved; Lean statements and helper definitions were inspected directly \
+    and show no internal defects; not human review."
   scope := "Length-preserving weighted finite transducers are modeled directly as linear \
     representations `Rep F (Σ × Γ) P` over a commutative ring `F`, acting on series by summing \
     `T(u, v) * f(u)` over equal-length input words `u`. Proves product-automaton closure \
@@ -69,6 +74,11 @@ register_result "culik-kari-multiresolution-digital-image-wfa" where
     Cslib.Automata.Weighted.DigitalImage.render_shiftHalfX,
     Cslib.Automata.Weighted.DigitalImage.render_sierpinskiDA
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary source CulikKari1997 (Springer doi:10.1007/978-3-642-59126-6_10) is paywalled and no \
+    open-access copy was retrieved; Lean statements and helper definitions were inspected directly \
+    and show no internal defects; not human review."
   scope := "Quadtree addressing over `Quadrant` (`sw, nw, se, ne`) bijects length-`k` words with \
     southwest-indexed `2 ^ k × 2 ^ k` pixel grids `Fin (2 ^ k) → Fin (2 ^ k) → F`. Over any \
     commutative ring `F`, average-preserving series preserve `2 ^ d × 2 ^ d` subsquare sums and \
@@ -106,6 +116,11 @@ register_result "culik-kari-polynomial-digital-image-wfa" where
     Cslib.Automata.Weighted.DigitalImage.render_monomialRep_ySq,
     Cslib.Automata.Weighted.DigitalImage.hankelRank_polyRep_le
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary source CulikKari1997 (Springer doi:10.1007/978-3-642-59126-6_10) is paywalled and no \
+    open-access copy was retrieved; Lean statements and helper definitions were inspected directly \
+    and show no internal defects; not human review."
   scope := "Over any field `K` of characteristic zero (`[Field K] [CharZero K]`) and any total \
     degree `d : ℕ`, constructs the explicit average-preserving WFA `polyRep d c` on the \
     `(d + 1) * (d + 2) / 2`-state space `PolyState d` (equivalent to `{(i, j) | i + j ≤ d}`) \
@@ -136,6 +151,11 @@ register_result "fliess-minimal-linear-representation" where
     Cslib.Automata.Weighted.Rep.hankelRank_le,
     Cslib.Automata.Weighted.Series.hankelRank_eq_finrank_of_finiteDimensional
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): neither \
+    cited source could be retrieved (Fliess1974 JMPA 53 is paywalled; FijalkowLagardeOhlmann2018 \
+    ECCC TR18-038 at eccc.weizmann.ac.il is temporarily unavailable); Lean statements and helper \
+    definitions were inspected directly and show no internal defects; not human review."
   scope := "Completes Fliess's theorem (Fliess1974) over any field `K` and arbitrary alphabet `Ω` \
     (extending `Rep.cRank_hankel_le`): a series `f : List Ω → K` has finite Hankel rank `n` (in \
     `ℕ∞`, via `Matrix.eRank`) if and only if it is realized by a finite-state linear \
@@ -171,6 +191,11 @@ register_result "culik-kari-minimal-hankel-digital-image-wfa" where
     Cslib.Automata.Weighted.DigitalImage.render_pictureRep_flipV,
     Cslib.Automata.Weighted.DigitalImage.pictureRep_series_eq_sum_indicator
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    primary source CulikKari1997 (Springer doi:10.1007/978-3-642-59126-6_10) is paywalled and no \
+    open-access copy was retrieved; Lean statements and helper definitions were inspected directly \
+    and show no internal defects; not human review."
   scope := "Applies Fliess's minimal linear representation theorem to average-preserving digital \
     images over a field `K`: shows that minimal Hankel-rank representations of average-preserving \
     series are automatically average-preserving (`exists_minimal_averagePreserving_rep`), \

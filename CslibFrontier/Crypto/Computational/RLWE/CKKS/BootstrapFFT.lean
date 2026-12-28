@@ -12,10 +12,6 @@ public import CslibFrontier.Foundations.Data.Nat.Radix.Reversal
 public import CslibFrontier.Init
 
 import Mathlib.RingTheory.ZMod.UnitsCyclic
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
-import Mathlib.Tactic.Ring
 
 /-!
 # Radix-2 Butterfly Factorization for CKKS `CoeffToSlot` / `SlotToCoeff`
@@ -43,7 +39,9 @@ evaluation (`slotToCoeffFFT`, `coeffToSlotHalfFFT`) and exact canonical-embeddin
 4. **Homomorphic FFT evaluation:** `fftStageEval`, `slotToCoeffFFT`, and `coeffToSlotHalfFFT` are
    computable ciphertext transforms chaining `m - 1` materialized calls to `sparseDiagLinear`
    over `fftStageDiags m s` (at most `3` rotations per stage; no asymptotic runtime claim is
-   proved), with explicit recursive error bounds `fftStageErr` driven by
+   proved) and applying the exact imaginary-unit monomial `±negacyclicMonomial (2 ^ m / 2)`
+   (`±X ^ (2 ^ m / 2)`, evaluating to `±iRoot m hm` on every slot for all `1 ≤ m` with zero
+   additional noise or scaling loss), with explicit recursive error bounds `fftStageErr` driven by
    `CKKS.sparseDiagLinear_phase_and_error_le` via a private two-scale helper.
 
 ## Scope
@@ -59,12 +57,13 @@ evaluation (`slotToCoeffFFT`, `coeffToSlotHalfFFT`) and exact canonical-embeddin
 * Bit-reversal (`Cslib.Radix.bitRev (m - 1)`) acts on the coefficient index `k` of `halfCoeffs`
   and `slotToCoeffMat` (`0` homomorphic rotations when input/output plaintexts are encoded in
   bit-reversed order).
-* `slotToCoeffFFT_phase_and_error_le` assumes `2 ≤ m` (so stage `0` exists to carry the
-  `iRoot m hm` factor for `U₁`), and `coeffToSlotHalfFFT_phase_and_error_le` assumes
-  `hi = true → 2 ≤ m` (so stage `m - 2` exists to carry `-iRoot m hm` when `hi = true`).
+* `slotToCoeffFFT` and `coeffToSlotHalfFFT` handle all `1 ≤ m` uniformly (including the `0`-stage
+  `m = 1` case over `ℤ[X]/(X^2 + 1)`) by multiplying the upper-half branch by the exact monomial
+  `negacyclicMonomial (2 ^ m / 2)` (respectively `-negacyclicMonomial (2 ^ m / 2)` when
+  `hi = true`), so both halves share the same `U₀` / `U₀ᴴ` butterfly diagonals `diagPt`.
   All three homomorphic FFT theorems require rotation keys only on the active offsets
   `k ∈ fftStageDiags m st`, drop derivable `0 ≤` norm/error premises, and guard empty-stage
-  scale/input bounds (`stages ≠ [] →` or `1 < m →`).
+  scale/input/modulus bounds (`stages ≠ [] →` or `1 < m →`).
 * Post-stage rescaling, BSGS hoisting, polynomial `EvalMod`, probabilistic noise sampling, and
   security or runtime certificates are out of scope.
 
@@ -922,46 +921,11 @@ theorem fftStageEval_phase_and_error_le {m q : ℕ} (ks : KeySwitchSpec)
     rw [← hscale, ← hprod_mv]
     exact (hbd_out j).trans_eq (fftStageErr_succ_shift ..)
 
-private theorem foldl_smul_head {n r : ℕ} (hr : 0 < r) (c : ℂ)
-    (f : Fin r → Matrix (Fin n) (Fin n) ℂ) :
-    (List.finRange r).foldl (fun acc st => acc * if st.val = 0 then c • f st else f st) 1 =
-      c • (List.finRange r).foldl (fun acc st => acc * f st) 1 := by
-  obtain ⟨r', rfl⟩ : ∃ r', r = r' + 1 := ⟨r - 1, by omega⟩
-  have htail : ∀ (l : List (Fin r')) (acc : Matrix (Fin n) (Fin n) ℂ),
-      l.foldl (fun a st => a * if st.succ.val = 0 then c • f st.succ else f st.succ) (c • acc) =
-      c • l.foldl (fun a st => a * f st.succ) acc := by
-    intro l acc
-    induction l generalizing acc with
-    | nil => rfl
-    | cons st ls ihl =>
-      rw [List.foldl_cons, List.foldl_cons, Fin.val_succ, ite_eq_right (Nat.succ_ne_zero st.val),
-        smul_mul_assoc]
-      exact ihl (acc * f st.succ)
-  rw [List.finRange_succ, List.foldl_cons, List.foldl_cons]
-  simp only [Fin.val_zero, ↓reduceIte, one_mul, List.foldl_map]
-  exact htail (List.finRange r') (f 0)
-
-private theorem foldl_smul_last {n r : ℕ} (hr : 0 < r) (c : ℂ)
-    (f : Fin r → Matrix (Fin n) (Fin n) ℂ) :
-    (List.finRange r).reverse.foldl
-      (fun acc st => acc * if st.val = r - 1 then c • f st else f st) 1 =
-    c • (List.finRange r).reverse.foldl (fun acc st => acc * f st) 1 := by
-  obtain ⟨r', rfl⟩ : ∃ r', r = r' + 1 := ⟨r - 1, by omega⟩
-  have htail : ∀ (l : List (Fin r')) (acc : Matrix (Fin n) (Fin n) ℂ),
-      l.foldl (fun a st => a * if st.castSucc.val = r' then c • f st.castSucc
-        else f st.castSucc) (c • acc) =
-      c • l.foldl (fun a st => a * f st.castSucc) acc := by
-    intro l acc
-    induction l generalizing acc with
-    | nil => rfl
-    | cons st ls ihl =>
-      rw [List.foldl_cons, List.foldl_cons, Fin.val_castSucc, ite_eq_right (Nat.ne_of_lt st.isLt),
-        smul_mul_assoc]
-      exact ihl (acc * f st.castSucc)
-  rw [List.finRange_succ_last, List.reverse_append, List.reverse_singleton,
-    List.singleton_append, List.foldl_cons, List.foldl_cons, ← List.map_reverse]
-  simp only [Fin.val_last, Nat.add_sub_cancel, ↓reduceIte, one_mul, List.foldl_map]
-  exact htail (List.finRange r').reverse (f (Fin.last r'))
+private theorem embedInt_negacyclicMonomial_halfDim {m : ℕ} (j : Fin (2 ^ m / 2)) :
+    embedInt (pow_ne_zero m two_ne_zero) (negacyclicMonomial (2 ^ m / 2)) j =
+      iRoot m (one_le_of_fin_half j) := by
+  rw [embedInt_apply, mapPoly_negacyclicMonomial, canonicalEmbed_negacyclicMonomial,
+    root_pow_halfDim_eq_iRoot]
 
 private theorem mulVec_bitRev_eq {m : ℕ} (hm : 1 ≤ m)
     (P : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) (z : Fin (2 ^ m / 2) → ℂ)
@@ -985,52 +949,51 @@ private theorem mulVec_bitRev_eq {m : ℕ} (hm : 1 ≤ m)
   exact (Fintype.sum_equiv e (fun k => P j (e k) * z (e k)) (fun i => P j i * z i)
     fun _ => rfl).symm
 
-/-- Computable homomorphic `SlotToCoeff` FFT: applies stages `F_{m - 2}, ..., F_0` via
-`fftStageEval` to `ctLo` and `ctHi`, sums the results, and materializes the output. -/
+/-- Computable homomorphic `SlotToCoeff` FFT: applies stages `F_{m - 2}, ..., F_0` of `U₀` via
+`fftStageEval` to `ctLo` and `ctHi`, multiplies the upper branch by the exact imaginary-unit
+monomial `negacyclicMonomial (2 ^ m / 2)` (`X` at `m = 1`), sums the results, and materializes
+the output. -/
 @[expose] def slotToCoeffFFT {m q ℓ : ℕ} (b : ℕ)
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ)
-    (diagLo diagHi : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (diagPt : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ctLo ctHi : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
+  let stages := (List.finRange (m - 1)).reverse
   materializeCiphertext
-    (fftStageEval b rotPow (List.finRange (m - 1)).reverse diagLo ctLo +
-      fftStageEval b rotPow (List.finRange (m - 1)).reverse diagHi ctHi)
+    (fftStageEval b rotPow stages diagPt ctLo +
+      (fftStageEval b rotPow stages diagPt ctHi).mulConst (negacyclicMonomial (2 ^ m / 2)))
 
-/-- Phase and canonical-embedding error bound for `slotToCoeffFFT` (`2 ≤ m`, so stage `0` exists
-to carry `iRoot m hm` for `U₁`): requires rotation keys only on `k ∈ fftStageDiags m st` and
-approximates `Δ_in * Δ_d ^ (m - 1) * (U₀ *ᵥ zLo' + U₁ *ᵥ zHi')` on the bit-reversed inputs. -/
-theorem slotToCoeffFFT_phase_and_error_le {m q : ℕ} (hm : 2 ≤ m) [NeZero q] (ks : KeySwitchSpec)
+/-- Phase and canonical-embedding error bound for `slotToCoeffFFT` (all `m`, including `m = 1`
+where `negacyclicMonomial 1 = negacyclicX` supplies `iRoot` with zero stages): requires rotation
+keys only on `k ∈ fftStageDiags m st`, guards nonempty-stage bounds on `1 < m →`, and approximates
+`Δ_in * Δ_d ^ (m - 1) * (U₀ *ᵥ zLo' + U₁ *ᵥ zHi')` on the bit-reversed inputs. -/
+theorem slotToCoeffFFT_phase_and_error_le {m q : ℕ} (ks : KeySwitchSpec)
     (s : Negacyclic (ZMod q) (2 ^ m))
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ks.ℓ)
-    (hq : q ≤ 2 ^ (ks.ℓ * ks.b))
+    (hq_pos : 1 < m → 0 < q) (hq : 1 < m → q ≤ 2 ^ (ks.ℓ * ks.b))
     (hrk : ∀ st : Fin (m - 1), ∀ k ∈ fftStageDiags m st,
       ∃ e_rot : Fin ks.ℓ → Negacyclic ℤ (2 ^ m),
         IsKSK ks.b s (galoisAutomorph (5 ^ k.val) (Odd.pow odd_five) s) (rotPow k) e_rot ∧
         ∀ j i, |(e_rot j).coeffs i| ≤ ks.noiseBound)
-    (diagLo diagHi : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
+    (diagPt : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     {Δ_in Δ_d B_lo B_hi E_lo E_hi ε_diag : ℝ}
-    (hΔ_in : 0 ≤ Δ_in) (hΔ_d : 0 ≤ Δ_d)
-    (happroxLo : ∀ st : Fin (m - 1), ∀ k ∈ fftStageDiags m st, ∀ j,
-      ‖embedInt (pow_ne_zero m two_ne_zero) (diagLo st k) j -
+    (hΔ_in : 1 < m → 0 ≤ Δ_in) (hΔ_d : 1 < m → 0 ≤ Δ_d)
+    (happrox : ∀ st : Fin (m - 1), ∀ k ∈ fftStageDiags m st, ∀ j,
+      ‖embedInt (pow_ne_zero m two_ne_zero) (diagPt st k) j -
         (Δ_d : ℂ) * fftStageMat m st j (j + k)‖ ≤ ε_diag)
-    (happroxHi : ∀ st : Fin (m - 1), ∀ k ∈ fftStageDiags m st, ∀ j,
-      ‖embedInt (pow_ne_zero m two_ne_zero) (diagHi st k) j -
-        (Δ_d : ℂ) *
-          (if st.val = 0 then iRoot m (by omega) • fftStageMat m st else fftStageMat m st)
-          j (j + k)‖ ≤ ε_diag)
     (ctLo ctHi : Ciphertext (2 ^ m) q) (vLo vHi : Negacyclic ℤ (2 ^ m))
     (zLo zHi : Fin (2 ^ m / 2) → ℂ)
     (hphLo : ctLo.phase s = castPoly vLo) (hphHi : ctHi.phase s = castPoly vHi)
-    (hzLo : ∀ j, ‖zLo j‖ ≤ B_lo) (hzHi : ∀ j, ‖zHi j‖ ≤ B_hi)
+    (hzLo : 1 < m → ∀ j, ‖zLo j‖ ≤ B_lo) (hzHi : 1 < m → ∀ j, ‖zHi j‖ ≤ B_hi)
     (hEinLo : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) vLo j - (Δ_in : ℂ) * zLo j‖ ≤ E_lo)
     (hEinHi : ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) vHi j - (Δ_in : ℂ) * zHi j‖ ≤ E_hi) :
     let hd := pow_ne_zero m two_ne_zero
     let br (z : Fin (2 ^ m / 2) → ℂ) (k : Fin (2 ^ m / 2)) : ℂ :=
       z ⟨Cslib.Radix.bitRev (m - 1) k.val,
         lt_of_lt_of_eq (Cslib.Radix.bitRev_lt _ _)
-          (match m, hm with
-          | r + 2, _ => by simp [pow_succ'] : 2 ^ m / 2 = 2 ^ (m - 1)).symm⟩
+          (pow_one 2 ▸ Nat.pow_div (one_le_of_fin_half k) two_pos :
+            2 ^ m / 2 = 2 ^ (m - 1)).symm⟩
     ∃ v_out : Negacyclic ℤ (2 ^ m),
-      (slotToCoeffFFT ks.b rotPow diagLo diagHi ctLo ctHi).phase s = castPoly v_out ∧
+      (slotToCoeffFFT ks.b rotPow diagPt ctLo ctHi).phase s = castPoly v_out ∧
       ∀ j : Fin (2 ^ m / 2),
         ‖embedInt hd v_out j -
             ((Δ_in * Δ_d ^ (m - 1) : ℝ) : ℂ) *
@@ -1039,68 +1002,73 @@ theorem slotToCoeffFFT_phase_and_error_le {m q : ℕ} (hm : 2 ≤ m) [NeZero q] 
           fftStageErr m ks.b ks.ℓ ks.noiseBound Δ_in Δ_d B_lo E_lo ε_diag (m - 1) +
             fftStageErr m ks.b ks.ℓ ks.noiseBound Δ_in Δ_d B_hi E_hi ε_diag (m - 1) := by
   intro hd br
-  have hm1 : 1 ≤ m := by omega
-  have hh : 2 ^ m / 2 = 2 ^ (m - 1) := pow_one 2 ▸ Nat.pow_div hm1 two_pos
   let stages := (List.finRange (m - 1)).reverse
-  let MHi st := if st.val = 0 then iRoot m hm1 • fftStageMat m st else fftStageMat m st
+  have hgt : stages ≠ [] → 1 < m := fun h => by
+    by_contra hle
+    exact h (by simp [stages, show m - 1 = 0 by omega])
   obtain ⟨oLo, hoLo, hbLo⟩ := fftStageEval_phase_and_error_le ks s rotPow stages
-    (fun _ => NeZero.pos q) (fun _ => hq) (fun st _ => hrk st) diagLo (fftStageMat m)
-    (fun _ => hΔ_in) (fun _ => hΔ_d) (fun st _ => fftStageMat_eq_zero_of_notMem_diags m st)
-    (fun st _ j => (fftStageMat_row_l1_eq_two m st j).le) (fun st _ => happroxLo st)
-    ctLo vLo zLo hphLo (fun _ => hzLo) hEinLo
+    (fun h => hq_pos (hgt h)) (fun h => hq (hgt h)) (fun st _ => hrk st) diagPt (fftStageMat m)
+    (fun h => hΔ_in (hgt h)) (fun h => hΔ_d (hgt h))
+    (fun st _ => fftStageMat_eq_zero_of_notMem_diags m st)
+    (fun st _ j => (fftStageMat_row_l1_eq_two m st j).le) (fun st _ => happrox st)
+    ctLo vLo zLo hphLo (fun h => hzLo (hgt h)) hEinLo
   obtain ⟨oHi, hoHi, hbHi⟩ := fftStageEval_phase_and_error_le ks s rotPow stages
-    (fun _ => NeZero.pos q) (fun _ => hq) (fun st _ => hrk st) diagHi MHi
-    (fun _ => hΔ_in) (fun _ => hΔ_d)
-    (fun st _ j k hk => by
-      dsimp only [MHi]
-      split_ifs <;> simp [fftStageMat_eq_zero_of_notMem_diags m st j k hk])
-    (fun st _ j => by
-      dsimp only [MHi]
-      split_ifs <;> simp [Matrix.smul_apply, norm_iRoot hm1, fftStageMat_row_l1_eq_two])
-    (fun st _ => happroxHi st) ctHi vHi zHi hphHi (fun _ => hzHi) hEinHi
-  have hU0 (z : Fin (2 ^ m / 2) → ℂ) :
-      (slotToCoeffMat m false).mulVec (br z) = (fftStageProd m).mulVec z := by
-    funext j
-    rw [mulVec_bitRev_eq hm1]
-    simp only [Matrix.mulVec, dotProduct, Matrix.of_apply, br]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    have hinv := Cslib.Radix.bitRev_involutive (lt_of_lt_of_eq k.isLt hh)
-    rw [slotToCoeffMat_false_eq_fftStageProd hm1 j
-      ⟨Cslib.Radix.bitRev (m - 1) k.val, lt_of_lt_of_eq (Cslib.Radix.bitRev_lt _ _) hh.symm⟩]
-    simp only [hinv]
-  have hU1 : (slotToCoeffMat m true).mulVec (br zHi) =
-      (iRoot m hm1 • fftStageProd m).mulVec zHi := by
-    rw [slotToCoeffMat_true_eq_iRoot_smul hm1, Matrix.smul_mulVec, hU0, Matrix.smul_mulVec]
-  have hprod_hi : stages.reverse.foldl (fun acc st => acc * MHi st) 1 =
-      iRoot m hm1 • fftStageProd m := by
-    simp only [stages, List.reverse_reverse, fftStageProd]
-    exact foldl_smul_head (by omega) (iRoot m hm1) (fftStageMat m)
-  refine ⟨oLo + oHi, ?_, fun j => ?_⟩
-  · rw [slotToCoeffFFT, materializeCiphertext_eq, Ciphertext.phase_add, hoLo, hoHi, ← map_add]
-  · have h1 := hbLo j
+    (fun h => hq_pos (hgt h)) (fun h => hq (hgt h)) (fun st _ => hrk st) diagPt (fftStageMat m)
+    (fun h => hΔ_in (hgt h)) (fun h => hΔ_d (hgt h))
+    (fun st _ => fftStageMat_eq_zero_of_notMem_diags m st)
+    (fun st _ j => (fftStageMat_row_l1_eq_two m st j).le) (fun st _ => happrox st)
+    ctHi vHi zHi hphHi (fun h => hzHi (hgt h)) hEinHi
+  refine ⟨oLo + negacyclicMonomial (2 ^ m / 2) * oHi, ?_, fun j => ?_⟩
+  · rw [slotToCoeffFFT, materializeCiphertext_eq, Ciphertext.phase_add, Ciphertext.phase_mulConst,
+      hoLo, hoHi, ← mapPoly_negacyclicMonomial (Int.castRingHom (ZMod q)), ← castPoly, ← map_mul,
+      ← map_add]
+  · have hm1 : 1 ≤ m := one_le_of_fin_half j
+    have hh : 2 ^ m / 2 = 2 ^ (m - 1) := pow_one 2 ▸ Nat.pow_div hm1 two_pos
+    have hU0 (z : Fin (2 ^ m / 2) → ℂ) :
+        (slotToCoeffMat m false).mulVec (br z) j = (fftStageProd m).mulVec z j := by
+      rw [mulVec_bitRev_eq hm1]
+      simp only [Matrix.mulVec, dotProduct, Matrix.of_apply, br]
+      refine Finset.sum_congr rfl fun k _ => ?_
+      have hinv := Cslib.Radix.bitRev_involutive (lt_of_lt_of_eq k.isLt hh)
+      rw [slotToCoeffMat_false_eq_fftStageProd hm1 j
+        ⟨Cslib.Radix.bitRev (m - 1) k.val, lt_of_lt_of_eq (Cslib.Radix.bitRev_lt _ _) hh.symm⟩]
+      simp only [hinv]
+    have h1 := hbLo j
     have h2 := hbHi j
-    rw [show stages.length = m - 1 by simp [stages],
+    rw [show stages.length = m - 1 by simp only [stages, List.length_reverse, List.length_finRange],
       show stages.reverse.foldl (fun acc st => acc * fftStageMat m st) 1 = fftStageProd m by
-        simp [stages, fftStageProd], ← hU0] at h1
-    rw [show stages.length = m - 1 by simp [stages], hprod_hi, ← hU1] at h2
-    simp only [map_add, Pi.add_apply]
-    have hsplit : embedInt hd oLo j + embedInt hd oHi j -
+        simp only [stages, List.reverse_reverse, fftStageProd], ← hU0] at h1 h2
+    have hU1 : (slotToCoeffMat m true).mulVec (br zHi) j =
+        iRoot m hm1 * (slotToCoeffMat m false).mulVec (br zHi) j := by
+      rw [slotToCoeffMat_true_eq_iRoot_smul hm1, Matrix.smul_mulVec, Pi.smul_apply, smul_eq_mul]
+    simp only [map_add, map_mul, Pi.add_apply, Pi.mul_apply, embedInt_negacyclicMonomial_halfDim,
+      hU1]
+    have hsplit : embedInt hd oLo j + iRoot m hm1 * embedInt hd oHi j -
         ((Δ_in * Δ_d ^ (m - 1) : ℝ) : ℂ) *
-          ((slotToCoeffMat m false).mulVec (br zLo) j + (slotToCoeffMat m true).mulVec (br zHi) j) =
+          ((slotToCoeffMat m false).mulVec (br zLo) j +
+            iRoot m hm1 * (slotToCoeffMat m false).mulVec (br zHi) j) =
         (embedInt hd oLo j - ((Δ_in * Δ_d ^ (m - 1) : ℝ) : ℂ) *
           (slotToCoeffMat m false).mulVec (br zLo) j) +
-        (embedInt hd oHi j - ((Δ_in * Δ_d ^ (m - 1) : ℝ) : ℂ) *
-          (slotToCoeffMat m true).mulVec (br zHi) j) := by ring
-    exact hsplit ▸ (norm_add_le _ _).trans (add_le_add h1 h2)
+        iRoot m hm1 * (embedInt hd oHi j - ((Δ_in * Δ_d ^ (m - 1) : ℝ) : ℂ) *
+          (slotToCoeffMat m false).mulVec (br zHi) j) := by ring
+    rw [hsplit]
+    have h2' : ‖iRoot m hm1 * (embedInt hd oHi j - ((Δ_in * Δ_d ^ (m - 1) : ℝ) : ℂ) *
+        (slotToCoeffMat m false).mulVec (br zHi) j)‖ ≤
+        fftStageErr m ks.b ks.ℓ ks.noiseBound Δ_in Δ_d B_hi E_hi ε_diag (m - 1) := by
+      rw [norm_mul, norm_iRoot hm1, one_mul]
+      exact h2
+    exact (norm_add_le _ _).trans (add_le_add h1 h2')
 
 /-- Computable homomorphic `CoeffToSlot` FFT (one half): applies stages `F_0ᴴ, ..., F_{m - 2}ᴴ`
-via `fftStageEval`, adds the slotwise complex conjugate via `conjugate`, and materializes the
+of `U₀ᴴ` via `fftStageEval`, multiplies by `-negacyclicMonomial (2 ^ m / 2)` (`-X` at `m = 1`)
+when `hi = true`, adds the slotwise complex conjugate via `conjugate`, and materializes the
 output. -/
-@[expose] def coeffToSlotHalfFFT {m q ℓ : ℕ} (b : ℕ)
+@[expose] def coeffToSlotHalfFFT {m q ℓ : ℕ} (hi : Bool) (b : ℕ)
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ℓ) (ck : KeySwitchKey (2 ^ m) q ℓ)
     (diagPt : Fin (m - 1) → Fin (2 ^ m / 2) → Negacyclic ℤ (2 ^ m))
     (ct : Ciphertext (2 ^ m) q) : Ciphertext (2 ^ m) q :=
-  let u := fftStageEval b rotPow (List.finRange (m - 1)) diagPt ct
+  let u0 := fftStageEval b rotPow (List.finRange (m - 1)) diagPt ct
+  let u := if hi then materializeCiphertext (u0.mulConst (-negacyclicMonomial (2 ^ m / 2))) else u0
   materializeCiphertext (u + conjugate (pow_ne_zero m two_ne_zero) b ℓ ck u)
 
 private theorem norm_add_star_sub_real_mul_le (u e z : ℂ) {Δ E B : ℝ}
@@ -1115,12 +1083,12 @@ private theorem norm_add_star_sub_real_mul_le (u e z : ℂ) {Δ E B : ℝ}
   linarith [norm_add_le ((u - (Δ : ℂ) * z) + star (u - (Δ : ℂ) * z)) e,
     norm_add_le (u - (Δ : ℂ) * z) (star (u - (Δ : ℂ) * z)), norm_star (u - (Δ : ℂ) * z)]
 
-/-- Phase and canonical-embedding error bound for `coeffToSlotHalfFFT`: requires rotation keys only
-on `k ∈ fftStageDiags m st`, guards scale/message bounds on `1 < m →`, and approximates
-`Δ_in * Δ_d ^ (m - 1) * (2 ^ m) * (halfCoeffs hi msg ∘ bitRev (m - 1))` (`hi = true` requires
-`2 ≤ m` so stage `m - 2` exists to carry `-iRoot m hm`). -/
-theorem coeffToSlotHalfFFT_phase_and_error_le {m q : ℕ} (hm : 1 ≤ m) [NeZero q] (hi : Bool)
-    (hhi : hi = true → 2 ≤ m) (ks : KeySwitchSpec) (s : Negacyclic (ZMod q) (2 ^ m))
+/-- Phase and canonical-embedding error bound for `coeffToSlotHalfFFT` (all `m` and both halves
+`hi : Bool`, including `m = 1, hi = true` via `-negacyclicX`): requires rotation keys only on
+`k ∈ fftStageDiags m st`, guards scale/message bounds on `1 < m →`, and approximates
+`Δ_in * Δ_d ^ (m - 1) * (2 ^ m) * (halfCoeffs hi msg ∘ bitRev (m - 1))`. -/
+theorem coeffToSlotHalfFFT_phase_and_error_le {m q : ℕ} [NeZero q] (hi : Bool)
+    (ks : KeySwitchSpec) (s : Negacyclic (ZMod q) (2 ^ m))
     (rotPow : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) q ks.ℓ)
     (ck : KeySwitchKey (2 ^ m) q ks.ℓ)
     (hrk : ∀ st : Fin (m - 1), ∀ k ∈ fftStageDiags m st,
@@ -1133,8 +1101,7 @@ theorem coeffToSlotHalfFFT_phase_and_error_le {m q : ℕ} (hm : 1 ≤ m) [NeZero
     (hΔ_in : 1 < m → 0 ≤ Δ_in) (hΔ_d : 1 < m → 0 ≤ Δ_d)
     (happrox : ∀ st : Fin (m - 1), ∀ k ∈ fftStageDiags m st, ∀ j,
       ‖embedInt (pow_ne_zero m two_ne_zero) (diagPt st k) j -
-        (Δ_d : ℂ) * (if hi ∧ st.val = m - 2 then (-iRoot m hm) • (fftStageMat m st).conjTranspose
-          else (fftStageMat m st).conjTranspose) j (j + k)‖ ≤ ε_diag)
+        (Δ_d : ℂ) * (fftStageMat m st).conjTranspose j (j + k)‖ ≤ ε_diag)
     (ct : Ciphertext (2 ^ m) q) (v : Negacyclic ℤ (2 ^ m)) (msg : Negacyclic ℤ (2 ^ m))
     (hph : ct.phase s = castPoly v)
     (hmsg : 1 < m → ∀ j, ‖embedInt (pow_ne_zero m two_ne_zero) msg j‖ ≤ B_msg)
@@ -1145,63 +1112,63 @@ theorem coeffToSlotHalfFFT_phase_and_error_le {m q : ℕ} (hm : 1 ≤ m) [NeZero
     let B_ks : ℝ := dR * (ks.ℓ : ℝ) * dR * ((2 ^ ks.b - 1 : ℕ) : ℝ) * (ks.noiseBound : ℝ)
     let E_fft := fftStageErr m ks.b ks.ℓ ks.noiseBound Δ_in Δ_d B_msg E_in ε_diag (m - 1)
     ∃ v_out : Negacyclic ℤ (2 ^ m),
-      (coeffToSlotHalfFFT ks.b rotPow ck diagPt ct).phase s = castPoly v_out ∧
+      (coeffToSlotHalfFFT hi ks.b rotPow ck diagPt ct).phase s = castPoly v_out ∧
       ∀ k : Fin (2 ^ m / 2),
         ‖embedInt hd v_out k -
             ((Δ_in * Δ_d ^ (m - 1) : ℝ) : ℂ) * ((2 ^ m : ℕ) : ℂ) *
               halfCoeffs hi (mapPoly (Int.castRingHom ℝ) msg)
                 ⟨Cslib.Radix.bitRev (m - 1) k.val,
                   lt_of_lt_of_eq (Cslib.Radix.bitRev_lt _ _)
-                    (match m, hm with
-                    | r + 1, _ => by simp [pow_succ'] : 2 ^ m / 2 = 2 ^ (m - 1)).symm⟩‖ ≤
+                    (pow_one 2 ▸ Nat.pow_div (one_le_of_fin_half k) two_pos :
+                      2 ^ m / 2 = 2 ^ (m - 1)).symm⟩‖ ≤
           2 * E_fft + B_ks := by
   intro hd dR B_ks E_fft
-  have hh : 2 ^ m / 2 = 2 ^ (m - 1) := pow_one 2 ▸ Nat.pow_div hm two_pos
   let stages := List.finRange (m - 1)
   have hgt : stages ≠ [] → 1 < m := fun h => by
     by_contra hle
-    simp [stages, show m - 1 = 0 by omega] at h
-  let MC st := if hi ∧ st.val = m - 2 then (-iRoot m hm) • (fftStageMat m st).conjTranspose
-    else (fftStageMat m st).conjTranspose
-  obtain ⟨v_u, hph_u, hb_u⟩ := fftStageEval_phase_and_error_le ks s rotPow stages
-    (fun _ => NeZero.pos q) (fun _ => hck.1) (fun st _ => hrk st) diagPt MC
-    (fun h => hΔ_in (hgt h)) (fun h => hΔ_d (hgt h))
-    (fun st _ j k hk => by
-      dsimp only [MC]
-      split_ifs
-      · dsimp only [Matrix.smul_apply]
-        rw [fftStageMat_conjTranspose_eq_zero_of_notMem_diags m st j k hk, smul_zero]
-      · exact fftStageMat_conjTranspose_eq_zero_of_notMem_diags m st j k hk)
-    (fun st _ j => by
-      dsimp only [MC]
-      split_ifs
-      · simpa only [Matrix.smul_apply, norm_smul, norm_neg, norm_iRoot hm, one_mul] using
-          (fftStageMat_conjTranspose_row_l1_eq_two m st j).le
-      · exact (fftStageMat_conjTranspose_row_l1_eq_two m st j).le)
+    exact h (by simp [stages, show m - 1 = 0 by omega])
+  obtain ⟨v0, hph0, hb0⟩ := fftStageEval_phase_and_error_le ks s rotPow stages
+    (fun _ => NeZero.pos q) (fun _ => hck.1) (fun st _ => hrk st) diagPt
+    (fun st => (fftStageMat m st).conjTranspose) (fun h => hΔ_in (hgt h)) (fun h => hΔ_d (hgt h))
+    (fun st _ => fftStageMat_conjTranspose_eq_zero_of_notMem_diags m st)
+    (fun st _ j => (fftStageMat_conjTranspose_row_l1_eq_two m st j).le)
     (fun st _ => happrox st) ct v (embedInt hd msg) hph (fun h => hmsg (hgt h)) hEin
-  obtain ⟨e_c, hph_c, herr_c⟩ := conjugate_phase_and_error_le hd ks s ck hck
-    (fftStageEval ks.b rotPow stages diagPt ct) v_u 0 (B := 0)
-    (by simpa only [add_zero] using hph_u) (fun _ => by simp)
-  have hprod_c : stages.reverse.foldl (fun acc st => acc * MC st) 1 =
-      (if hi then -iRoot m hm else 1) • fftStageConjProd m := by
+  let u0 := fftStageEval ks.b rotPow stages diagPt ct
+  let u := if hi then materializeCiphertext (u0.mulConst (-negacyclicMonomial (2 ^ m / 2))) else u0
+  let v_u : Negacyclic ℤ (2 ^ m) := if hi then -negacyclicMonomial (2 ^ m / 2) * v0 else v0
+  have hph_u : u.phase s = castPoly v_u := by
     cases hi
-    · simp only [Bool.false_eq_true, false_and, ↓reduceIte, one_smul, MC, stages, fftStageConjProd]
-    · have h2 := hhi rfl
-      simp only [↓reduceIte, stages, fftStageConjProd]
-      simpa [MC, show m - 1 - 1 = m - 2 by omega] using
-        foldl_smul_last (by omega) (-iRoot m hm) (fun st => (fftStageMat m st).conjTranspose)
+    · simpa only [u, v_u, Bool.false_eq_true, ↓reduceIte] using hph0
+    · dsimp only [u, v_u, u0]
+      rw [ite_eq_left rfl, ite_eq_left rfl, materializeCiphertext_eq, Ciphertext.phase_mulConst,
+        hph0, ← mapPoly_negacyclicMonomial (Int.castRingHom (ZMod q)), ← castPoly, ← map_neg,
+        ← map_mul]
+  obtain ⟨e_c, hph_c, herr_c⟩ := conjugate_phase_and_error_le hd ks s ck hck u v_u 0 (B := 0)
+    (by simpa only [add_zero] using hph_u)
+    (fun _ => by simp only [map_zero, Pi.zero_apply, norm_zero, le_refl])
   refine ⟨v_u + (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_sub_one hd) v_u + e_c),
     by rw [coeffToSlotHalfFFT, materializeCiphertext_eq, Ciphertext.phase_add, hph_u, hph_c,
       ← map_add], fun k => ?_⟩
+  have hm : 1 ≤ m := one_le_of_fin_half k
+  have hh : 2 ^ m / 2 = 2 ^ (m - 1) := pow_one 2 ▸ Nat.pow_div hm two_pos
   let br : Fin (2 ^ m / 2) :=
     ⟨Cslib.Radix.bitRev (m - 1) k.val, lt_of_lt_of_eq (Cslib.Radix.bitRev_lt _ _) hh.symm⟩
-  have hbu := hb_u k
-  rw [show stages.length = m - 1 by simp [stages], hprod_c, Matrix.smul_mulVec, Pi.smul_apply,
-    smul_eq_mul] at hbu
-  have hbc := herr_c k
-  rw [zero_add] at hbc
   set Δ := Δ_in * Δ_d ^ (m - 1)
   set z := (if hi then -iRoot m hm else 1) * (fftStageConjProd m).mulVec (embedInt hd msg) k
+  have hbu : ‖embedInt hd v_u k - (Δ : ℂ) * z‖ ≤ E_fft := by
+    have h0 := hb0 k
+    rw [show stages.length = m - 1 by simp only [stages, List.length_finRange]] at h0
+    cases hi
+    · simpa only [v_u, z, Bool.false_eq_true, ↓reduceIte, one_mul, Δ, stages,
+        fftStageConjProd] using h0
+    · simp only [v_u, z, ↓reduceIte, map_mul, map_neg, Pi.mul_apply, Pi.neg_apply,
+        embedInt_negacyclicMonomial_halfDim]
+      rw [show -iRoot m hm * embedInt hd v0 k -
+            (Δ : ℂ) * (-iRoot m hm * (fftStageConjProd m).mulVec (embedInt hd msg) k) =
+          -iRoot m hm *
+            (embedInt hd v0 k - (Δ : ℂ) * (fftStageConjProd m).mulVec (embedInt hd msg) k)
+        by ring, norm_mul, norm_neg, norm_iRoot hm, one_mul]
+      exact h0
   have htgt : z + star z =
       ((2 ^ m : ℕ) : ℂ) * halfCoeffs hi (mapPoly (Int.castRingHom ℝ) msg) br := by
     have hinv := coeffToSlot_canonicalEmbedReal_fft hm hi (mapPoly (Int.castRingHom ℝ) msg) br
@@ -1213,7 +1180,7 @@ theorem coeffToSlotHalfFFT_phase_and_error_le {m q : ℕ} (hm : 1 ≤ m) [NeZero
     (Δ : ℂ) * ((2 ^ m : ℕ) : ℂ) * halfCoeffs hi (mapPoly (Int.castRingHom ℝ) msg) br‖ ≤ _
   simp only [map_add, Pi.add_apply, embedInt_automorph_neg_one]
   rw [mul_assoc, ← htgt]
-  exact norm_add_star_sub_real_mul_le _ _ _ hbu hbc
+  exact norm_add_star_sub_real_mul_le _ _ _ hbu (by simpa only [zero_add] using herr_c k)
 
 /-! ### 5. Non-Degenerate (`m = 3`) and Ciphertext/Boundary (`m = 1, 2`) Witnesses -/
 
@@ -1250,59 +1217,67 @@ private example :
   refine ⟨slotToCoeffMat_false_eq_fftStageProd (m := 3) (by decide), by simp [fftStageDiags],
     by simp [fftStageDiags], ?_, ?_, ?_⟩ <;> norm_num [fftStageErr]
 
--- W2a: Concrete `m = 2` (`d = 4, h = 2, q = 2 ^ 50, ks = ⟨1, 50, 1⟩`) ciphertext witness invoking
--- `slotToCoeffFFT_phase_and_error_le` with `CKKS.encode` diagonals, nonzero `B_ksk = 1`, sparse
--- rotation keys, and `2 * (Δ_out + err) < q`.
-private example :
+-- W2a: Concrete `m = 2` (`d = 4, h = 2, q = 2 ^ 50, ks = ⟨1, 50, 1⟩`) and `m = 1` (`d = 2, h = 1`,
+-- arbitrary `rotPow₁` and negative `Δ_in = Δ_d = -1`, exercising `1 < m →`) ciphertext witnesses
+-- invoking `slotToCoeffFFT_phase_and_error_le`.
+private example (rotPow₁ : Fin (2 ^ 1 / 2) → KeySwitchKey 2 257 50) :
     let ks : KeySwitchSpec := ⟨1, 50, 1⟩
     let Δ : ℝ := 100000
     let hd := pow_ne_zero 2 two_ne_zero
     let s : Negacyclic (ZMod (2 ^ 50)) 4 := 0
     let rotPow : Fin 2 → KeySwitchKey 4 (2 ^ 50) 50 := fun _ => ⟨fun _ => ⟨0, castPoly 1⟩⟩
-    let diagLo (st : Fin 1) (k : Fin 2) :=
+    let diagPt (st : Fin 1) (k : Fin 2) :=
       encode (m := 2) (by decide) Δ fun j => fftStageMat 2 st j (j + k)
-    let diagHi (st : Fin 1) (k : Fin 2) :=
-      encode (m := 2) (by decide) Δ fun j =>
-        (if st.val = 0 then iRoot 2 (by decide) • fftStageMat 2 st else fftStageMat 2 st) j (j + k)
     let z : Fin 2 → ℂ := fun _ => 1
     let v := encode (m := 2) (by decide) Δ z
     let ct : Ciphertext 4 (2 ^ 50) := ⟨0, castPoly v⟩
     let E := fftStageErr 2 ks.b ks.ℓ ks.noiseBound Δ Δ 1 2 2 1
     2 * (Δ * Δ + (E + E)) < (2 ^ 50 : ℝ) ∧ E + E < Δ * Δ ∧
-      ∃ v_out : Negacyclic ℤ 4,
-        (slotToCoeffFFT (m := 2) ks.b rotPow diagLo diagHi ct ct).phase s = castPoly v_out ∧
+      (∃ v_out : Negacyclic ℤ 4,
+        (slotToCoeffFFT (m := 2) ks.b rotPow diagPt ct ct).phase s = castPoly v_out ∧
         ∀ j : Fin 2,
           ‖embedInt hd v_out j - ((Δ * Δ : ℝ) : ℂ) *
               ((slotToCoeffMat 2 false).mulVec (fun k => z ⟨Cslib.Radix.bitRev 1 k.val,
                   lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 1 k.val) (by decide)⟩) +
                 (slotToCoeffMat 2 true).mulVec (fun k => z ⟨Cslib.Radix.bitRev 1 k.val,
-                  lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 1 k.val) (by decide)⟩)) j‖ ≤ E + E := by
-  intro ks Δ hd s rotPow diagLo diagHi z v ct E
-  have hbound := slotToCoeffFFT_phase_and_error_le (le_refl 2) ks s rotPow (by norm_num)
+                  lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 1 k.val) (by decide)⟩)) j‖ ≤ E + E) ∧
+      (∃ v₁ : Negacyclic ℤ 2,
+        (slotToCoeffFFT (m := 1) ks.b rotPow₁ Fin.elim0
+          (⟨0, castPoly 1⟩ : Ciphertext 2 257) ⟨0, castPoly 1⟩).phase 0 = castPoly v₁ ∧
+        ∀ j : Fin (2 ^ 1 / 2),
+          ‖embedInt (pow_ne_zero 1 two_ne_zero) v₁ j - ((-1 : ℝ) : ℂ) *
+              ((slotToCoeffMat 1 false).mulVec (fun _ => 1) +
+                (slotToCoeffMat 1 true).mulVec (fun _ => 1)) j‖ ≤ 4) := by
+  intro ks Δ hd s rotPow diagPt z v ct E
+  have hbound := slotToCoeffFFT_phase_and_error_le (m := 2) (q := 2 ^ 50) ks s rotPow
+    (fun _ => by positivity) (fun _ => by norm_num)
     (fun _ _ _ => ⟨fun _ => 1, witKeyOne_isKSK 2 _ (Odd.pow odd_five), witOne_coeffs_le 2⟩)
-    diagLo diagHi (Δ_in := Δ) (Δ_d := Δ) (B_lo := 1) (B_hi := 1) (E_lo := 2) (E_hi := 2)
-    (ε_diag := 2) (by norm_num [Δ]) (by norm_num [Δ])
+    diagPt (Δ_in := Δ) (Δ_d := Δ) (B_lo := 1) (B_hi := 1) (E_lo := 2) (E_hi := 2)
+    (ε_diag := 2) (fun _ => by norm_num [Δ]) (fun _ => by norm_num [Δ])
     (fun st k _ j => by
-      simpa [diagLo] using (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ
+      simpa [diagPt] using (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ
         (fun j => fftStageMat 2 st j (j + k)) j).trans_eq (by norm_num))
-    (fun st k _ j => by
-      simpa [diagHi] using (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ
-        (fun j => (if st.val = 0 then iRoot 2 (by decide) • fftStageMat 2 st
-          else fftStageMat 2 st) j (j + k)) j).trans_eq (by norm_num))
     ct ct v v z z (by simp [ct, s, Ciphertext.phase]) (by simp [ct, s, Ciphertext.phase])
-    (fun _ => by simp [z]) (fun _ => by simp [z])
+    (fun _ _ => by simp [z]) (fun _ _ => by simp [z])
     (fun j => by
       simpa [v] using (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ z j).trans_eq
         (by norm_num))
     (fun j => by
       simpa [v] using (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ z j).trans_eq
         (by norm_num))
-  refine ⟨by norm_num [E, ks, Δ, fftStageErr], by norm_num [E, ks, Δ, fftStageErr], ?_⟩
-  simpa [E, Δ] using hbound
+  have h1 := slotToCoeffFFT_phase_and_error_le (m := 1) (q := 257) ks
+    (0 : Negacyclic (ZMod 257) 2) rotPow₁ (by decide) (by decide) (fun st => st.elim0)
+    Fin.elim0 (Δ_in := -1) (Δ_d := -1) (B_lo := 0) (B_hi := 0) (E_lo := 2) (E_hi := 2)
+    (ε_diag := 0) (by decide) (by decide) (fun st => st.elim0)
+    ⟨0, castPoly 1⟩ ⟨0, castPoly 1⟩ 1 1 (fun _ => 1) (fun _ => 1)
+    (by simp [Ciphertext.phase]) (by simp [Ciphertext.phase]) (by decide) (by decide)
+    (fun _ => by norm_num) (fun _ => by norm_num)
+  refine ⟨by norm_num [E, ks, Δ, fftStageErr], by norm_num [E, ks, Δ, fftStageErr],
+    by simpa [E, Δ] using hbound, by simpa [fftStageErr, show (2 : ℝ) + 2 = 4 by norm_num] using h1⟩
 
 -- W2b: Concrete `coeffToSlotHalfFFT_phase_and_error_le` witnesses at `m = 2, hi = true` (with
--- `CKKS.encode` diagonals, nonzero `B_ksk = 1`, `2 * (4 * Δ_out + err) < 2 ^ 50`) and at `m = 1,
--- hi = false` (arbitrary `rotPow` and negative `Δ_in = Δ_d = -1`, exercising `1 < m →`).
+-- `CKKS.encode` diagonals, nonzero `B_ksk = 1`, `2 * (4 * Δ_out + err) < 2 ^ 50`) and at `m = 1`
+-- for both `hi = false` and `hi = true` (arbitrary `rotPow₁` and `Δ_in = Δ_d = -1`).
 private example (rotPow₁ : Fin (2 ^ 1 / 2) → KeySwitchKey 2 (2 ^ 50) 50) :
     let ks : KeySwitchSpec := ⟨1, 50, 1⟩
     let Δ : ℝ := 100000
@@ -1311,16 +1286,14 @@ private example (rotPow₁ : Fin (2 ^ 1 / 2) → KeySwitchKey 2 (2 ^ 50) 50) :
     let rk₁ : KeySwitchKey 2 (2 ^ 50) 50 := ⟨fun _ => ⟨0, castPoly 1⟩⟩
     let rotPow : Fin 2 → KeySwitchKey 4 (2 ^ 50) 50 := fun _ => rk
     let diagPt (st : Fin 1) (k : Fin 2) :=
-      encode (m := 2) (by decide) Δ fun j =>
-        (if true ∧ st.val = 0 then (-iRoot 2 (by decide)) • (fftStageMat 2 st).conjTranspose
-          else (fftStageMat 2 st).conjTranspose) j (j + k)
+      encode (m := 2) (by decide) Δ fun j => (fftStageMat 2 st).conjTranspose j (j + k)
     let msg : Negacyclic ℤ 4 := 1
     let v := encode (m := 2) (by decide) Δ (embedInt (pow_ne_zero 2 two_ne_zero) msg)
     let ct : Ciphertext 4 (2 ^ 50) := ⟨0, castPoly v⟩
     let E := 2 * fftStageErr 2 ks.b ks.ℓ ks.noiseBound Δ Δ 1 2 2 1 + (4 : ℝ) * 50 * 4 * 1 * 1
     2 * (4 * Δ * Δ + E) < (2 ^ 50 : ℝ) ∧ E < 4 * Δ * Δ ∧
       (∃ v_out : Negacyclic ℤ 4,
-        (coeffToSlotHalfFFT (m := 2) ks.b rotPow rk diagPt ct).phase s =
+        (coeffToSlotHalfFFT (m := 2) true ks.b rotPow rk diagPt ct).phase s =
           castPoly v_out ∧
         ∀ k : Fin 2,
           ‖embedInt (pow_ne_zero 2 two_ne_zero) v_out k -
@@ -1329,19 +1302,19 @@ private example (rotPow₁ : Fin (2 ^ 1 / 2) → KeySwitchKey 2 (2 ^ 50) 50) :
                   ⟨Cslib.Radix.bitRev 1 k.val,
                     lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 1 k.val)
                       (show 2 ^ 1 = 2 ^ 2 / 2 by decide)⟩‖ ≤ E) ∧
-      (∃ v₁ : Negacyclic ℤ 2,
-        (coeffToSlotHalfFFT (m := 1) ks.b rotPow₁ rk₁ Fin.elim0
+      ∀ hi : Bool, ∃ v₁ : Negacyclic ℤ 2,
+        (coeffToSlotHalfFFT (m := 1) hi ks.b rotPow₁ rk₁ Fin.elim0
           (⟨0, castPoly 1⟩ : Ciphertext 2 (2 ^ 50))).phase 0 = castPoly v₁ ∧
         ∀ k : Fin (2 ^ 1 / 2),
           ‖embedInt (pow_ne_zero 1 two_ne_zero) v₁ k -
               ((-1 : ℝ) : ℂ) * (2 : ℂ) *
-                halfCoeffs false (mapPoly (Int.castRingHom ℝ) (1 : Negacyclic ℤ 2))
+                halfCoeffs hi (mapPoly (Int.castRingHom ℝ) (1 : Negacyclic ℤ 2))
                   ⟨Cslib.Radix.bitRev 0 k.val,
                     lt_of_lt_of_eq (Cslib.Radix.bitRev_lt 0 k.val)
                       (show 2 ^ 0 = 2 ^ 1 / 2 by decide)⟩‖ ≤
-            2 * 2 + (2 : ℝ) * 50 * 2 * 1 * 1) := by
+            2 * 2 + (2 : ℝ) * 50 * 2 * 1 * 1 := by
   intro ks Δ s rk rk₁ rotPow diagPt msg v ct E
-  have h2 := coeffToSlotHalfFFT_phase_and_error_le (m := 2) (by decide) true (fun _ => le_refl 2)
+  have h2 := coeffToSlotHalfFFT_phase_and_error_le (m := 2) true
     ks s rotPow rk
     (fun _ _ _ => ⟨fun _ => 1, witKeyOne_isKSK 2 _ (Odd.pow odd_five), witOne_coeffs_le 2⟩)
     ⟨by norm_num, fun _ => 1, witKeyOne_isKSK 2 _ (odd_two_mul_sub_one (pow_ne_zero 2 two_ne_zero)),
@@ -1350,22 +1323,20 @@ private example (rotPow₁ : Fin (2 ^ 1 / 2) → KeySwitchKey 2 (2 ^ 50) 50) :
     (fun _ => by norm_num [Δ]) (fun _ => by norm_num [Δ])
     (fun st k _ j => by
       simpa [diagPt] using (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ
-        (fun j => (if true ∧ st.val = 0 then
-            (-iRoot 2 (by decide)) • (fftStageMat 2 st).conjTranspose
-          else (fftStageMat 2 st).conjTranspose) j (j + k)) j).trans_eq (by norm_num))
+        (fun j => (fftStageMat 2 st).conjTranspose j (j + k)) j).trans_eq (by norm_num))
     ct v msg (by simp [ct, s, Ciphertext.phase]) (fun _ _ => by simp [msg])
     (fun j => by
       simpa [v] using (norm_embedInt_encode_sub_le (m := 2) (by decide) Δ
         (embedInt (pow_ne_zero 2 two_ne_zero) msg) j).trans_eq (by norm_num))
-  have h1 := coeffToSlotHalfFFT_phase_and_error_le (m := 1) (le_refl 1) false (by decide)
+  have h1 (hi : Bool) := coeffToSlotHalfFFT_phase_and_error_le (m := 1) hi
     ks (0 : Negacyclic (ZMod (2 ^ 50)) 2) rotPow₁ rk₁ (fun st => st.elim0)
     ⟨by norm_num, fun _ => 1, witKeyOne_isKSK 1 _ (odd_two_mul_sub_one (pow_ne_zero 1 two_ne_zero)),
       witOne_coeffs_le 1⟩
     Fin.elim0 (Δ_in := -1) (Δ_d := -1) (B_msg := 0) (E_in := 2) (ε_diag := 0)
     (by decide) (by decide) (fun st => st.elim0)
     ⟨0, castPoly 1⟩ 1 1 (by simp [Ciphertext.phase]) (by decide)
-    (fun j => by norm_num)
+    (fun _ => by norm_num)
   exact ⟨by norm_num [E, ks, Δ, fftStageErr], by norm_num [E, ks, Δ, fftStageErr],
-    by simpa [E, Δ, ks] using h2, by simpa [ks, fftStageErr] using h1⟩
+    by simpa [E, Δ, ks] using h2, fun hi => by simpa [ks, fftStageErr] using h1 hi⟩
 
 end Cslib.Crypto.RLWE.CKKS

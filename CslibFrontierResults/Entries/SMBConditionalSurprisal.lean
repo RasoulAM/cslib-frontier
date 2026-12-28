@@ -28,6 +28,12 @@ register_result "smb-conditional-surprisal" where
     Cslib.Probability.setLIntegral_eq_lintegral_condExp_mul
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source CoverThomas2006 (Elements of Information Theory, 2nd ed., Wiley \
+    2006, DOI 10.1002/047174882X) is a paywalled textbook and could not be retrieved directly. \
+    Internal Lean inspection of integral_neg_logb_condProbObs and corollaries found no defects. \
+    Not yet verified."
   scope := "The step (16.196) of the proof of Lemma 16.8.2, and the same identification for Hₖ \
     used in (16.194): Cover and Thomas define H∞ as E[−log p(X₀ | X₋₁, X₋₂, …)] (16.178) \
     and, in (16.195)–(16.196), equate it with E[∑ₓ −p(x | X₋₁, …) log p(x | X₋₁, …)], the \

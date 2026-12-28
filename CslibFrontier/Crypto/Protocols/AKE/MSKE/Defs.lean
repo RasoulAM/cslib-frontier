@@ -9,7 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Protocols.AKE.Session
-public import CslibFrontier.Crypto.Computational.DiffieHellman
+public import CslibFrontier.Crypto.Computational.DiffieHellman.SampleNonzeroExp
+public import CslibFrontier.Crypto.Computational.DiscreteLog.CanonicalMembership
 public import CslibFrontier.Crypto.Computational.WordSignature
 public import CslibFrontier.Crypto.Game
 public import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
@@ -45,9 +46,15 @@ of Google's QUIC Protocol*, ACM CCS 2014; compare [BonehShoup2023], §21.9, pp. 
   neither party's stage-`i` key was revealed; post-acceptance corruption of both parties and reveals
   of stage `1 - i` are both permitted.
 * **Concrete instantiation (`twoStageSignedDH`)**: two sequential signed ephemeral DH stages over
-  `F : PrimeOrderGroupFamily` and `S : WordSignatureScheme`, where Alice's stage-`1` signature binds
-  her stage-`0` share `X₀` and Bob's stage-`1` signature binds his stage-`0` share `Y₀`, with raw
-  group-element stage keys (without a key-derivation function or random oracle).
+  `F : DecodablePrimeOrderGroupFamily` and `S : WordSignatureScheme`, sampling nonzero ephemeral
+  exponents via `PrimeOrderGroupFamily.sampleNonzeroExp`, validating incoming peer shares for
+  canonical group membership and non-identity (`mskeValidShare`), validating canonical nonzero
+  in-range initiator ephemeral states (`mskeValidEph`), and binding Alice's stage-`0` share `X₀`
+  into `stage1Init` and Bob's stage-`0` share `Y₀` into `stage1Respond`, with raw group-element
+  stage keys (without a key-derivation function or random oracle).
+* **Canonical challenger framing (`mskeChallenger`)**: `.revealStage`, `.corrupt`, and `.testStage`
+  verify canonical `encMSKEStageQuery` / `encRole` encodings before decoding so malformed queries
+  cannot alias valid operations.
 
 ## References
 
@@ -412,18 +419,21 @@ returns the real stage key on `testStage`; `ideal = true` returns an independent
     | .revealStage =>
       let q := decMSKEStageQuery.decode req
       let ss := s.stageState q.stage
-      if ss.finOf q.role then
+      if encMSKEStageQuery q == req && ss.finOf q.role then
         PMF.pure (ss.keyOf q.role, s.setStageState q.stage (ss.markRevealed q.role))
       else PMF.pure ([], s)
     | .corrupt =>
-      if decRole.decode req == .left then PMF.pure (skA, { s with corruptA := true })
-      else PMF.pure (skB, { s with corruptB := true })
+      let r := decRole.decode req
+      if encRole r == req then
+        if r == .left then PMF.pure (skA, { s with corruptA := true })
+        else PMF.pure (skB, { s with corruptB := true })
+      else PMF.pure ([], s)
     | .testStage =>
       if s.tested then PMF.pure ([], s)
       else
         let q := decMSKEStageQuery.decode req
         let ss := s.stageState q.stage
-        if ss.finOf q.role then
+        if encMSKEStageQuery q == req && ss.finOf q.role then
           let s' := { s with tested := true, testRole := q.role, testStage := q.stage }
           if ideal then (P.idealKey d).map fun k => (encSilentOption encBits (some k), s')
           else PMF.pure (encSilentOption encBits (some (ss.keyOf q.role)), s')
@@ -499,15 +509,49 @@ enc_structure encMSKEAuthPayload : MSKEAuthPayload where
   tag : (encFinEnum MSKEAuthTag), pkA : encBits, pkB : encBits, bindShare : encBits,
   shareA : encBits, shareB : encBits
 
-/-- **Two-stage signed ephemeral Diffie–Hellman (`twoStageSignedDH`)**: Stage 0 establishes an
-authenticated forward-secret key `k₀ = (x₀ * y₀) • g`; Stage 1 binds Alice's Stage 0 share `X₀`
-into `stage1Init` and Bob's Stage 0 share `Y₀` into `stage1Respond` to establish an independent
-forward-secret key `k₁ = (x₁ * y₁) • g`. -/
-@[expose] noncomputable def twoStageSignedDH (F : PrimeOrderGroupFamily)
-    (S : WordSignatureScheme) : MSKEProtocol F where
+/-- Check that `share` is a canonically encoded non-identity group element in `F` for parameters
+`d`. -/
+@[expose] def mskeValidShare (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    (share : List Bool) : Bool :=
+  F.isElem (d, share) && (share != F.encode d 0)
+
+/-- Any nonzero scalar multiple of `F.generator d` passes `mskeValidShare`. -/
+theorem mskeValidShare_enc_smul_generator (F : DecodablePrimeOrderGroupFamily) (d : F.Desc)
+    {e : ℕ} (he : (e : ZMod (F.order d)) ≠ 0) :
+    mskeValidShare F d (F.smul (d, e, F.encode d (F.generator d))) = true := by
+  have hne : (e : ZMod (F.order d)) • F.generator d ≠ 0 := by
+    intro h
+    exact he (F.smul_generator_injective d (by simpa [zero_smul] using h))
+  simp only [mskeValidShare, F.smul_encode, F.isElem_encode,
+    F.toPrimeOrderGroupFamily.bne_encode_zero, decide_eq_true hne, Bool.and_self]
+
+/-- Check that `eph` is the canonical `encNat` encoding of a nonzero exponent in
+`{1, ..., F.order d - 1}`. -/
+@[expose] def mskeValidEph (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (eph : List Bool) : Bool :=
+  F.isScalarWord d eph && (eph != [])
+
+/-- A canonically encoded exponent `encNat x` passes `mskeValidEph` iff `0 < x` and
+`x < F.order d`. -/
+theorem mskeValidEph_encNat (F : PrimeOrderGroupFamily) (d : F.Desc) (x : ℕ) :
+    mskeValidEph F d (encNat x) = (decide (0 < x) && decide (x < F.order d)) := by
+  have hof : ofBits x.bits = x := Decoder.nat.decode_enc x
+  rw [Bool.eq_iff_iff]
+  simp only [mskeValidEph, Bool.and_eq_true, F.isScalarWord_eq_true_iff_ofBits, encNat_apply, hof,
+    and_true, bne_iff_ne, ne_eq, Nat.bits_eq_nil, decide_eq_true_eq]
+  omega
+
+/-- **Two-stage signed ephemeral Diffie-Hellman (`twoStageSignedDH`)**: Stage 0 draws nonzero
+ephemeral exponents via `sampleNonzeroExp`, validates incoming peer shares with `mskeValidShare`
+and canonical initiator ephemeral state with `mskeValidEph`, and establishes an authenticated
+forward-secret key `k₀ = (x₀ * y₀) • g`; Stage 1 binds Alice's Stage 0 share `X₀` into `stage1Init`
+and Bob's Stage 0 share `Y₀` into `stage1Respond` with the same nonzero-sampling and validation
+checks to establish an independent forward-secret key `k₁ = (x₁ * y₁) • g`. -/
+@[expose] noncomputable def twoStageSignedDH (F : DecodablePrimeOrderGroupFamily)
+    (S : WordSignatureScheme) : MSKEProtocol F.toPrimeOrderGroupFamily where
   longTermKeyGen n := S.keyGen n
   stage0Init n d pkA pkB skA := do
-    let x ← F.sampleExp n d
+    let x ← F.toPrimeOrderGroupFamily.sampleNonzeroExp n d
     let shX := F.smul (d, x, F.encode d (F.generator d))
     let payload := encMSKEAuthPayload ⟨.stage0Init, pkA, pkB, [], shX, []⟩
     let sig ← S.sign skA payload
@@ -515,8 +559,9 @@ forward-secret key `k₁ = (x₁ * y₁) • g`. -/
   stage0Respond n d pkA pkB skB msg1 := do
     let w := decSignedShareMsg.decode msg1
     let payloadA := encMSKEAuthPayload ⟨.stage0Init, pkA, pkB, [], w.share, []⟩
-    if encSignedShareMsg w == msg1 && S.verify pkA payloadA w.sig then
-      let y ← F.sampleExp n d
+    if encSignedShareMsg w == msg1 && mskeValidShare F d w.share &&
+        S.verify pkA payloadA w.sig then
+      let y ← F.toPrimeOrderGroupFamily.sampleNonzeroExp n d
       let shY := F.smul (d, y, F.encode d (F.generator d))
       let payloadB := encMSKEAuthPayload ⟨.stage0Respond, pkA, pkB, [], w.share, shY⟩
       let sig ← S.sign skB payloadB
@@ -526,12 +571,13 @@ forward-secret key `k₁ = (x₁ * y₁) • g`. -/
     let w1 := decSignedShareMsg.decode msg1
     let w2 := decSignedShareMsg.decode msg2
     let payloadB := encMSKEAuthPayload ⟨.stage0Respond, pkA, pkB, [], w1.share, w2.share⟩
-    if encSignedShareMsg w2 == msg2 && S.verify pkB payloadB w2.sig then
+    if mskeValidEph F.toPrimeOrderGroupFamily d ephA0 && encSignedShareMsg w2 == msg2 &&
+        mskeValidShare F d w2.share && S.verify pkB payloadB w2.sig then
       pure (F.smul (d, ofBits ephA0, w2.share), true)
     else pure ([], false)
   stage1Init n d pkA pkB skA a0Sent _ := do
     let w0A := decSignedShareMsg.decode a0Sent
-    let x ← F.sampleExp n d
+    let x ← F.toPrimeOrderGroupFamily.sampleNonzeroExp n d
     let shX := F.smul (d, x, F.encode d (F.generator d))
     let payload := encMSKEAuthPayload ⟨.stage1Init, pkA, pkB, w0A.share, shX, []⟩
     let sig ← S.sign skA payload
@@ -541,8 +587,9 @@ forward-secret key `k₁ = (x₁ * y₁) • g`. -/
     let w0B := decSignedShareMsg.decode b0Sent
     let w1 := decSignedShareMsg.decode msg1
     let payloadA := encMSKEAuthPayload ⟨.stage1Init, pkA, pkB, w0A.share, w1.share, []⟩
-    if encSignedShareMsg w1 == msg1 && S.verify pkA payloadA w1.sig then
-      let y ← F.sampleExp n d
+    if encSignedShareMsg w1 == msg1 && mskeValidShare F d w1.share &&
+        S.verify pkA payloadA w1.sig then
+      let y ← F.toPrimeOrderGroupFamily.sampleNonzeroExp n d
       let shY := F.smul (d, y, F.encode d (F.generator d))
       let payloadB := encMSKEAuthPayload ⟨.stage1Respond, pkA, pkB, w0B.share, w1.share, shY⟩
       let sig ← S.sign skB payloadB
@@ -553,7 +600,8 @@ forward-secret key `k₁ = (x₁ * y₁) • g`. -/
     let w1 := decSignedShareMsg.decode msg1
     let w2 := decSignedShareMsg.decode msg2
     let payloadB := encMSKEAuthPayload ⟨.stage1Respond, pkA, pkB, w0B.share, w1.share, w2.share⟩
-    if encSignedShareMsg w2 == msg2 && S.verify pkB payloadB w2.sig then
+    if mskeValidEph F.toPrimeOrderGroupFamily d ephA1 && encSignedShareMsg w2 == msg2 &&
+        mskeValidShare F d w2.share && S.verify pkB payloadB w2.sig then
       pure (F.smul (d, ofBits ephA1, w2.share), true)
     else pure ([], false)
   idealKey d := (PMF.uniformOfFintype (ZMod (F.order d))).map fun γ =>
@@ -561,7 +609,7 @@ forward-secret key `k₁ = (x₁ * y₁) • g`. -/
 
 /-- **Two-stage correctness of `twoStageSignedDH`**: an honest 2-stage run accepts in both stages
 and produces matching stage-0 and stage-1 keys `keyA0 = keyB0` and `keyA1 = keyB1`. -/
-theorem twoStageSignedDH_correct (F : PrimeOrderGroupFamily) (S : WordSignatureScheme)
+theorem twoStageSignedDH_correct (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
     (n : ℕ) (d : F.Desc) {pkA skA pkB skB ephA0 msgA0 msgB0 keyB0 keyA0 ephA1 msgA1 msgB1 keyB1
       keyA1 : List Bool} {okB0 okA0 okB1 okA1 : Bool}
     (hKA : (pkA, skA) ∈ (ProbComp.eval ((twoStageSignedDH F S).longTermKeyGen n)).support)
@@ -584,28 +632,39 @@ theorem twoStageSignedDH_correct (F : PrimeOrderGroupFamily) (S : WordSignatureS
           ephA1 msgA1 msgB1)).support) :
     okB0 = true ∧ okA0 = true ∧ keyA0 = keyB0 ∧ okB1 = true ∧ okA1 = true ∧ keyA1 = keyB1 := by
   dsimp only [twoStageSignedDH] at hI0 hR0 hF0 hI1 hR1 hF1
-  supp_cases hI0 with ⟨x0, _, sigA0, hsigA0, rfl, rfl⟩
+  have hvSh {e : ℕ}
+      (he : e ∈ (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)).support) :
+      mskeValidShare F d (F.smul (d, e, F.encode d (F.generator d))) = true :=
+    mskeValidShare_enc_smul_generator F d
+      (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d he)
+  have hvEph {e : ℕ}
+      (he : e ∈ (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)).support) :
+      mskeValidEph F.toPrimeOrderGroupFamily d (encNat e) = true := by
+    have ⟨h1, hlt⟩ := F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp n d he
+    have h0 : 0 < e := h1
+    simp only [mskeValidEph_encNat, h0, hlt, decide_true, Bool.and_self]
+  supp_cases hI0 with ⟨x0, hx0, sigA0, hsigA0, rfl, rfl⟩
   have hVerA0 := S.verify_sign n pkA skA hKA _ sigA0 hsigA0
-  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, Bool.true_and, hVerA0,
+  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, hvSh hx0, hVerA0, Bool.and_self,
     ↓reduceIte] at hR0
-  supp_cases hR0 with ⟨y0, _, sigB0, hsigB0, rfl, rfl, rfl⟩
+  supp_cases hR0 with ⟨y0, hy0, sigB0, hsigB0, rfl, rfl, rfl⟩
   have hVerB0 := S.verify_sign n pkB skB hKB _ sigB0 hsigB0
-  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, Bool.true_and, hVerB0,
-    ↓reduceIte] at hF0
+  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, hvEph hx0, hvSh hy0, hVerB0,
+    Bool.and_self, ↓reduceIte] at hF0
   supp_cases hF0 with ⟨rfl, rfl⟩
   simp only [decSignedShareMsg.decode_enc] at hI1
-  supp_cases hI1 with ⟨x1, _, sigA1, hsigA1, rfl, rfl⟩
+  supp_cases hI1 with ⟨x1, hx1, sigA1, hsigA1, rfl, rfl⟩
   have hVerA1 := S.verify_sign n pkA skA hKA _ sigA1 hsigA1
-  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, Bool.true_and, hVerA1,
+  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, hvSh hx1, hVerA1, Bool.and_self,
     ↓reduceIte] at hR1
-  supp_cases hR1 with ⟨y1, _, sigB1, hsigB1, rfl, rfl, rfl⟩
+  supp_cases hR1 with ⟨y1, hy1, sigB1, hsigB1, rfl, rfl, rfl⟩
   have hVerB1 := S.verify_sign n pkB skB hKB _ sigB1 hsigB1
-  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, Bool.true_and, hVerB1,
-    ↓reduceIte] at hF1
+  simp only [decSignedShareMsg.decode_enc, beq_self_eq_true, hvEph hx1, hvSh hy1, hVerB1,
+    Bool.and_self, ↓reduceIte] at hF1
   supp_cases hF1 with ⟨rfl, rfl⟩
-  have hx0 : ofBits (encNat x0) = x0 := Decoder.nat.decode_enc x0
-  have hx1 : ofBits (encNat x1) = x1 := Decoder.nat.decode_enc x1
-  rw [hx0, hx1]
+  have hof0 : ofBits (encNat x0) = x0 := Decoder.nat.decode_enc x0
+  have hof1 : ofBits (encNat x1) = x1 := Decoder.nat.decode_enc x1
+  rw [hof0, hof1]
   refine ⟨rfl, rfl, ?_, rfl, rfl, ?_⟩ <;> simp only [F.smul_encode, smul_smul, mul_comm]
 
 end Cslib.Crypto.Protocols.AKE

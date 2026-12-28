@@ -284,14 +284,16 @@ register_result "greedy-bst-deque-linear" where
     exists_greedy_dequeCost_fromTree_linear
   ]
   review := .recorded
-  reviewNote := "Prior checks by reviewer-t1-1c-shard1 (2026-12-11, 6234d7e3c21) and \
-    rev-ext-15725-d2f246 (2026-12-12, 9c2c36dc0c) covered the earlier Greedy.row definition \
-    (Deque/Greedy.lean) against Zhou2026DynamicallySuboptimal DynamicallySuboptimal/Abstract.lean \
-    at commit cec89367d5137bf8334b522171bdb377db2ac8cf (lines 160–190, 261–351, 454–459). \
-    Outside-authoring-fleet source delta check by reviewer-codex-edemaine-17868 (2026-12-17, \
-    53a8fe3f274e, not human review) compared the live-key eager-deletion Greedy.row delta against \
-    Abstract.lean lines 160–190, 261–351, and 454–459; this follow-up applies its two requested \
-    scope wording fixes (RectangleEmpty and cost comparison)."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because cited \
+    primary source Zhou2026DynamicallySuboptimal (github.com/orbitingflea/dynamically-suboptimal, \
+    commit cec89367d5137bf8334b522171bdb377db2ac8cf, DynamicallySuboptimal/Abstract.lean) now \
+    returns HTTP 404 with no Wayback Machine snapshot. Prior pre-404 checks (2026-12-11 at \
+    6234d7e3c21, 2026-12-12 at 9c2c36dc0c, and 2026-12-17 delta check at 53a8fe3f274e) covered \
+    Greedy.row against Abstract.lean lines 160-190, 261-351, and 454-459 at commit cec89367. Lean \
+    definitions and theorems in Deque/Greedy.lean show no internal vacuity, though scope itself \
+    notes a semantic deviation from Abstract.dequeGreedyRow where Greedy.dequeCost values can \
+    differ. Not yet verified."
   scope := "There exists a uniform constant C : ℕ such that for all n : ℕ, any initial key \
     set s : Finset (Fin n), any starting tree t : BinaryTree (Fin s.card), and any \
     Physical.Legal s ops : List (KeyedOp (Fin n)), Greedy.dequeCost s (treeHistory s t) ops ≤ \

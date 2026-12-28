@@ -70,14 +70,16 @@ register_result "double-greedy-randomized-unconstrained-submodular" where
     Cslib.Algorithms.Lean.Submodular.doubleGreedyRand_apply_toReal,
     Cslib.Query.eval_doubleGreedyRandQuery_combine
   ]
-  review := .recorded
-  reviewNote := "Prior independent agent reviewer-9795-source-b373d02a checked the author-hosted \
-    published SICOMP 2015 PDF (pp. 1384–1386, 1389–1392; SHA-256 93eb8edc5f919db4919f59348effe1f4\
-    39a7bb58514394d1cbce4c2296fda0cb) against all statements and opened definitions at commit \
-    7db9bc2e2a in \
-    https://github.com/cslib-community/cslib-frontier/pull/9795#issuecomment-7305163086; reset \
-    to .recorded awaiting fresh non-author source review after element-indexing CoinQuery α and \
-    adding doubleGreedyRand_apply_toReal and eval_doubleGreedyRandQuery_combine."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BuchbinderFeldmanNaorSchwartz2015 (SIAM J. Comput. 44(5), 2015, SHA-256 93eb8edc5f919db4, §1.1 \
+    pp. 1385-1386 and §3 Algorithm 2, footnote *, Lemma 3.1, and proof of Theorem 1.2 on pp. \
+    1389-1392; continuing prior check at commit 7db9bc2e2a in \
+    https://github.com/cslib-community/cslib-frontier/pull/9795#issuecomment-7305163086). Verified \
+    all six theorems and two corollaries (including element-indexed CoinQuery and the added \
+    corollaries) with opened IsSubmodular and PMF.coin definitions; exact 2n value-oracle / n coin \
+    counts, boundary nonnegativity, and query-only scope match cleanly."
   scope := "Over any finite ground list xs : List α (α : Type) and real-valued submodular \
     f : Finset α → ℝ, doubleGreedyRand samples each step with exact real-valued \
     Cslib.Probability.PMF.coin (with a' = b' = 0 ⇒ p = 1, matching Algorithm 2 footnote * on \

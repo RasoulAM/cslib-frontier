@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Game.HiddenBit
 import CslibFrontier.Tactic.GameHop.HybridStep
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
@@ -172,13 +173,11 @@ theorem eval_gameOn_blumGoldwasser (k : ℕ) (gen : ℕ → ProbComp BlumDesc)
           else
             PMF.pure false := by
   rw [eval_gameOn]
-  simp only [keyGen, ProbComp.eval_bind, ProbComp.eval_pure, PMF.monad_bind_eq_bind,
-    PMF.monad_pure_eq_pure, PMF.map_bind, PMF.pure_map, PMF.bind_bind, PMF.pure_bind]
+  simp only [keyGen, rhl_inline]
   peel_binds d choice
   by_cases hval : validMessages k n (encNat d.modulus) choice.msg₀
       choice.msg₁ = true
-  · simp only [hval, ↓reduceIte, encrypt, ProbComp.eval_bind, ProbComp.eval_pure,
-      BitString.eval_sampleList, PMF.bind_bind, PMF.pure_bind, ofBits_encNat]
+  · simp only [hval, ↓reduceIte, encrypt, BitString.eval_sampleList, ofBits_encNat, rhl_inline]
     simp only [encNat_apply]
   · simp only [hval, Bool.false_eq_true, ↓reduceIte]
 
@@ -255,17 +254,9 @@ private theorem bind_choose_comm_qr_mask {α : Type*} (μ : PMF α) (d : BlumDes
       else PMF.pure false) =
       (uniformQR d).bind fun s => (BitString.uniformList d.modulus.bits.length).bind fun mask =>
         μ.bind fun a => if cond a then K a s mask else PMF.pure false := by
-  have hsplit : ∀ a,
-      (if cond a then
-        (uniformQR d).bind fun s => (BitString.uniformList d.modulus.bits.length).bind fun mask =>
-          K a s mask
-      else PMF.pure false) =
-      (uniformQR d).bind fun s => (BitString.uniformList d.modulus.bits.length).bind fun mask =>
-        if cond a then K a s mask else PMF.pure false := fun a => by
-    cases cond a <;> simp [PMF.bind_const]
-  simp_rw [hsplit]
-  peel_binds s mask
-  rfl
+  rhl_swap right a to_front
+  refine congrArg (PMF.bind μ) (funext fun a => ?_)
+  cases cond a <;> simp only [Bool.false_eq_true, ↓reduceIte, PMF.bind_const]
 
 /-- `hybridGame k i` coincides with `stepMaskGame k i ... false` whenever `i < k`. -/
 private theorem hybridGame_eq_stepMaskGame_false {k i : ℕ} (hi : i < k)
@@ -313,16 +304,15 @@ private theorem hybridGame_succ_eq_uniform_stepMaskGame (k i : ℕ)
   by_cases hval : validMessages k n (encNat d.modulus) choice.msg₀
       choice.msg₁ = true
   · simp only [hval, ↓reduceIte]
-    rw [BitString.uniformList_snoc, PMF.bind_bind]
-    simp_rw [PMF.bind_map]
-    rw [PMF.bind_comm (BitString.uniformList i)]
+    simp only [BitString.uniformList_snoc, rhl_inline]
+    rhl_swap left x to_front
     let m := if bit then choice.msg₁ else choice.msg₀
     let p := listDot mask (s : ZMod d.modulus).val.bits
     symm
     relabel_uniform (fun flipped => m.getD i false ^^ (if flipped then !p else p)) with flipped
     · intro x y h
       cases x <;> cases y <;> cases m.getD i false <;> cases p <;> simp_all
-    · simp only [Function.comp_def, List.append_assoc, List.singleton_append]
+    · simp only [List.append_assoc, List.singleton_append]
       rfl
   · simp only [hval, Bool.false_eq_true, ↓reduceIte, PMF.bind_const]
 
@@ -339,8 +329,7 @@ private theorem rabinParityGame_bgStepPredictor_eq (k i : ℕ)
   relabel_uniform ← (fun eq => if !eq then !p else p) with eq
   by_cases hval : validMessages k n (encNat d.modulus) choice.msg₀
       choice.msg₁ = true
-  · simp only [hval, ↓reduceIte, ProbComp.eval_bind, ProbComp.eval_pure, BitString.eval_sampleList,
-      PMF.map_bind, PMF.pure_map]
+  · simp only [hval, ↓reduceIte, BitString.eval_sampleList, rhl_inline]
     peel_binds prefixBits guess
     change PMF.pure ((if guess = true then if (!eq) = true then !p else p else
         !(if (!eq) = true then !p else p)) == p) = PMF.pure (guess == eq)

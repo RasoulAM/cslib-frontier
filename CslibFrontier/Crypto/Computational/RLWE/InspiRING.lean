@@ -19,7 +19,7 @@ import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -365,48 +365,19 @@ theorem keyBundle_and_queries_advantage_le {m Q q ℓ : ℕ} [NeZero q] (b : ℕ
       ModuleLWE.advantage secretLaw queryErrorLaw (fun A b_vec => do
         let kb ← ProbComp.uniform (KeyBundle (2 ^ m) q ℓ)
         D (kb, extractLWEQueries hd msg (A, b_vec))) := by
-  dsimp only
-  have hd : (2 ^ m : ℕ) ≠ 0 := (Nat.two_pow_pos m).ne'
-  have hreal :
-      (clientViewLaw b ℓ secretLaw kskErrorLaw queryErrorLaw msg).bind
-          (fun v => ProbComp.eval (D v)) =
-        (realBaseLaw b ℓ secretLaw kskErrorLaw queryErrorLaw).bind fun x =>
-          ProbComp.eval (D (x.1, extractLWEQueries hd msg x.2)) := by
-    rw [clientViewLaw_eq_map, PMF.bind_map]
-    rfl
-  have hhyb :
-      (hybridBaseLaw ℓ secretLaw queryErrorLaw).bind
-          (fun x => ProbComp.eval (D (x.1, extractLWEQueries hd msg x.2))) =
-        ModuleLWE.realGame secretLaw queryErrorLaw (fun A b_vec => do
-          let kb ← ProbComp.uniform (KeyBundle (2 ^ m) q ℓ)
-          D (kb, extractLWEQueries hd msg (A, b_vec))) := by
-    unfold hybridBaseLaw ModuleLWE.sampleLaw ModuleLWE.realGame
-    simp only [ModuleLWE.eval_realExperiment, pmf_norm, ProbComp.eval_uniform]
-    pmf_swap
-  have hunif :
-      (uniformViewLaw m Q q ℓ).bind (fun v => ProbComp.eval (D v)) =
-        ModuleLWE.randomGame (fun A b_vec => do
-          let kb ← ProbComp.uniform (KeyBundle (2 ^ m) q ℓ)
-          D (kb, extractLWEQueries hd msg (A, b_vec))) := by
-    rw [ModuleLWE.randomGame_eq, uniformViewLaw, ← PMF.uniformOfFintype_prod,
+  intro hd
+  rw [clientViewLaw_eq_map, PMF.bind_map]
+  refine (Game.advantage_triangle _ ((hybridBaseLaw ℓ secretLaw queryErrorLaw).bind fun x =>
+    ProbComp.eval (D (x.1, extractLWEQueries hd msg x.2))) _).trans
+    (add_le_add le_rfl (le_of_eq (congrArg₂ Game.advantage ?_ ?_)))
+  · simp only [hybridBaseLaw, ModuleLWE.sampleLaw, ModuleLWE.realGame,
+      ModuleLWE.eval_realExperiment, ProbComp.eval_uniform, rhl_inline]
+    rhl_swap right kb to_front
+    rhl_swap left error before A
+  · rw [ModuleLWE.randomGame_eq, uniformViewLaw, ← PMF.uniformOfFintype_prod,
       ← extractLWEQueries_uniform_eq (Q := Q) (q := q) hd msg]
-    simp only [pmf_norm, ProbComp.eval_uniform]
-    pmf_swap
-  rw [hreal, hunif]
-  have hmid :
-      Game.advantage
-          ((hybridBaseLaw ℓ secretLaw queryErrorLaw).bind fun x =>
-            ProbComp.eval (D (x.1, extractLWEQueries hd msg x.2)))
-          (ModuleLWE.randomGame fun A b_vec => do
-            let kb ← ProbComp.uniform (KeyBundle (2 ^ m) q ℓ)
-            D (kb, extractLWEQueries hd msg (A, b_vec))) ≤
-        ModuleLWE.advantage secretLaw queryErrorLaw (fun A b_vec => do
-          let kb ← ProbComp.uniform (KeyBundle (2 ^ m) q ℓ)
-          D (kb, extractLWEQueries hd msg (A, b_vec))) := by
-    rw [hhyb]
-    rfl
-  game_trans ((hybridBaseLaw ℓ secretLaw queryErrorLaw).bind fun x =>
-    ProbComp.eval (D (x.1, extractLWEQueries hd msg x.2))) using [le_rfl, hmid]
+    simp only [ProbComp.eval_uniform, rhl_inline]
+    rhl_swap right kb to_front
 
 /-! ### Asymptotic PPT Encodings and Explicit Key-Decoupling Assumption -/
 
@@ -908,25 +879,16 @@ private theorem seededClientView_indistinguishable_hybrid
       (seed, extractClientViewWord (Q κ) (2 ^ m κ) (q κ) (msgCoeffs (msg κ seed)) baseW)
   have hproc : IsPPT encBits proc := by
     realize_ppt [proc]
-  have hbind := hcirc.bind hproc
-  have hL : (fun κ => (circularRealEnsemble m Q q b ℓ secret kskError queryError κ).bind
-        fun baseW => ProbComp.eval (proc κ baseW)) =
-      seededClientViewEnsemble m Q q b ℓ secret kskError queryError src msg := by
-    funext κ
-    simp only [proc, circularRealEnsemble, seededClientViewEnsemble, clientViewLaw_eq_map,
-      pmf_norm, PMF.map, Prod.map, id_eq]
-    pmf_swap
-    rename_i seed x
+  convert hcirc.bind hproc using 1 <;> funext κ
+  · simp only [proc, circularRealEnsemble, seededClientViewEnsemble, clientViewLaw_eq_map,
+      rhl_inline, PMF.map, Prod.map, id_eq]
+    rhl_swap right seed to_front
+    peel_binds seed x
     rw [← extractClientViewWord_encodeBase _ x.1 x.2]
-  have hR : (fun κ => (circularHybridEnsemble m Q q ℓ secret queryError κ).bind
-        fun baseW => ProbComp.eval (proc κ baseW)) =
-      seededHybridViewEnsemble m Q q ℓ secret queryError src msg := by
-    funext κ
-    simp only [proc, circularHybridEnsemble, seededHybridViewEnsemble, pmf_norm, PMF.map]
-    pmf_swap
-    rename_i seed x
+  · simp only [proc, circularHybridEnsemble, seededHybridViewEnsemble, rhl_inline, PMF.map]
+    rhl_swap right seed to_front
+    peel_binds seed x
     rw [← extractClientViewWord_encodeBase _ x.1 x.2]
-  rwa [hL, hR] at hbind
 
 /-- Module-LWE hop for seeded views: the reduction draws the seed and an approximately uniform
 key bundle itself (statistical closeness `4 * ℓ * d / 2 ^ κ`) and extracts the LWE queries of the
@@ -960,17 +922,17 @@ private theorem seededHybridView_indistinguishable_uniform
   have hG1 : seededHybridViewEnsemble m Q q ℓ secret queryError src msg = mkView exactKB realS :=
     funext fun κ => by
       simp only [seededHybridViewEnsemble, hybridBaseLaw, mkView, exactKB, realS,
-        ModuleLWE.realEnsemble, encodeClientView, pmf_norm, PMF.map,
+        ModuleLWE.realEnsemble, encodeClientView, rhl_inline, PMF.map,
         extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
-      pmf_swap
+      rhl_swap right x to_front
   have hG2 : seededUniformViewEnsemble m Q q ℓ src = mkView exactKB unifS :=
     funext fun κ => by
       rw [seededUniformViewEnsemble]
       simp only [mkView, exactKB, unifS, ModuleLWE.uniformEnsemble, uniformViewLaw,
-        ← PMF.uniformOfFintype_prod, encodeClientView, pmf_norm, PMF.map,
+        ← PMF.uniformOfFintype_prod, encodeClientView, rhl_inline, PMF.map,
         extractLWEQueriesWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
-      pmf_swap
-      rename_i kb seed
+      rhl_swap right x to_front
+      peel_binds seed kb
       have hqs := congrArg (PMF.map fun qs => encProd encBits encBits
         (seed, encProd encBits encBits (encodeKeyBundle kb, encodeLWEQueries qs)))
         (extractLWEQueries_uniform_eq (Q := Q κ) (q := q κ) (Nat.two_pow_pos (m κ)).ne'
@@ -991,8 +953,8 @@ private theorem seededHybridView_indistinguishable_uniform
   have hmap_eq (S : ℕ → PMF (List Bool)) :
       (fun κ => (S κ).bind fun sw => ProbComp.eval (proc κ sw)) = mkView approxKB S :=
     funext fun κ => by
-      simp only [proc, mkView, approxKB, pmf_norm, PMF.map]
-      pmf_swap
+      simp only [proc, mkView, approxKB, rhl_inline, PMF.map]
+      rhl_swap left kbW to_front
   have hHop := hlwe.encoded.bind hproc
   rw [hmap_eq realS, hmap_eq unifS] at hHop
   rw [hG1, hG2]

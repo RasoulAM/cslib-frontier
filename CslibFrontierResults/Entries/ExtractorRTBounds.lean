@@ -49,17 +49,19 @@ register_result "radhakrishnan-tashma-extractor-lower-bounds" where
     strongExtractor_entropy_loss_lower_bound,
     strongExtractor_entropy_loss_log_lower_bound
   ]
-  review := .recorded
-  reviewNote := "Prior #13685 theorems were source-checked by pr-rev-s1 \
-    (5be64c9ada3ecb6a319758c372babaa0c9de8f53, \
-    https://github.com/cslib-community/cslib-frontier/pull/13685#issuecomment-7594399806) and \
-    schoppmp-rev-13685-r2 (29492a59ef4a86c365be019d15e5e9b97d3e21ae, \
-    https://github.com/cslib-community/cslib-frontier/pull/13685#pullrequestreview-6295510760) \
-    against RT.siam00.pdf \
-    (SHA-256 14ebb0eb038656e4e7599d48253f6dcf9ce01d87efc6a72ee3632291100179dc). The #13959 \
-    additions (disperser_seed_lower_bound_high_error for Theorem 1.5(a) ε ≥ 1 / 2, \
-    disperser_entropy_loss_lower_bound for Theorem 1.5(b), and lifting 131072 ≤ K to 1 ≤ K and \
-    0 ≤ k in Theorem 1.9(b)) await independent non-author PR delta source check; not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    RadhakrishnanTaShma2000 SIAM PDF RT.siam00.pdf (SHA-256 14ebb0eb038656e4): verified all 12 \
+    theorems and corollaries including the #13959 additions against Defs. 1.2-1.3, 1.6-1.7, Props. \
+    1.4 and 1.8, and Theorems 1.5(a)-(b) and 1.9(a)-(b) (printed pp. 3-10, 15-16); all statements, \
+    locators, and non-strict threshold notes match faithfully. Pinned source: \
+    RadhakrishnanTaShma2000: SIAM J. Discrete Math. 13(1):2-24 (2000), author PDF \
+    https://www.cs.tau.ac.il/~amnon/Papers/RT.siam00.pdf (23 pp., SHA-256 14ebb0eb038656e4). Prior \
+    PR #13685 source checks against RT.siam00.pdf at 5be64c9ada3ecb6a319758c372babaa0c9de8f53 \
+    (https://github.com/cslib-community/cslib-frontier/pull/13685#issuecomment-7594399806) and \
+    29492a59ef4a86c365be019d15e5e9b97d3e21ae \
+    (https://github.com/cslib-community/cslib-frontier/pull/13685#pullrequestreview-6295510760)."
   scope := "Non-asymptotic finite-type disperser and seeded weak/strong extractor lower bounds \
     over explicit finite types Input (size N), Seed (size D), Output (size M). Uses non-strict \
     thresholds (≤) in IsDisperser and IsExtractor rather than RT's strict (<) thresholds, and \

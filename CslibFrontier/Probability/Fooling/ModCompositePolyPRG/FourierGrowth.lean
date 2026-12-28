@@ -14,20 +14,20 @@ public import CslibFrontier.Probability.Fooling.ModCompositePolyPRG.FourierGrowt
 /-!
 # Fourier growth bounds for low-degree modular polynomials
 
-Clean-room formalization of the Fourier growth bounds for low-degree modular polynomials
-following the public ECCC TR26-251 abstract of Lee, Lovett, Nareddy, and Viola
-[LeeLovettNareddyViola2026] (internal paper theorem/lemma numbering is not verified against the
-primary PDF): for every modulus `m ≥ 2` (prime or composite), alphabet size `2 ≤ r ≤ m.minFac`,
-degree `d : ℕ`, level `k : ℕ`, and degree-`≤ d` polynomial `P : (ι → ZMod r) → ZMod m`, the
-complex phase function `x ↦ ZMod.stdAddChar (P x)` satisfies the `L_{1,k}` Fourier growth bound
+Formalization of the Fourier growth bounds for low-degree modular polynomials from Lee, Lovett,
+Nareddy, and Viola [LeeLovettNareddyViola2026] (ECCC TR26-251, Section 1 Theorem 1.2 pp. 2-3 &
+Section 3 Lemmas 3.2-3.4 pp. 10-15): for every nonzero modulus `m` (prime or composite), nonzero
+alphabet size `r` (in particular all `2 ≤ r ≤ m`), degree `d : ℕ`, level `k : ℕ`, and degree-`≤ d`
+polynomial `P : (ι → ZMod r) → ZMod m`, the complex phase function `x ↦ ZMod.stdAddChar (P x)`
+satisfies the `L_{1,k}` Fourier growth bound
 
 ```
   ∑ α with #(freqSupp α) = k, ‖fourierCoeff (fun x => ZMod.stdAddChar (P x)) (zmodPiChar α)‖
-    ≤ (2 ^ (2 * m ^ 2 * d)) ^ k.
+    ≤ (((r - 1) / m) * 2 ^ (m ^ 2 * d)) ^ k.
 ```
 
-In particular, on the Boolean cube (`r = 2`), every `P ∈ lowDegree (ZMod m) (Fin n) d` has
-level-`k` Fourier `L_1` norm at most `(2 ^ (2 * m ^ 2 * d)) ^ k`, independent of `n`.
+In particular, on the Boolean cube (`r = 2`), every `P ∈ lowDegree (ZMod m) ι d` has level-`k`
+Fourier `L_1` norm at most `(2 ^ (m ^ 2 * d) / m) ^ k`, independent of `|ι|`.
 
 ## Proof architecture
 
@@ -41,10 +41,11 @@ The development is split across three submodules re-exported here:
 * `FourierGrowth.DerivativeStep`: general polynomial-free one-step derivative-graded Fourier `L₁`
   growth bound (`levelOneNorm_step_le`) via averaged multiplicative derivatives and
   support-intersection slicing.
-* `FourierGrowth.Bounds`: Fourier modulus reduction (`levelOneNorm_modulus_reduction`), truncated
-  coordinate embedding and domain reduction (`truncMod`, `sum_stdAddChar_truncMod`,
-  `levelOneNorm_domain_reduction`), strong induction on `m ≥ 2` (`levelOneNorm_modLowDegree_le`),
-  and Boolean-cube specialization (`zmodChi_two_eq_chi`, `levelOneNorm_bool_lowDegree_le`).
+* `FourierGrowth.Bounds`: Fourier modulus reduction (`levelOneNorm_modulus_reduction`), two-point
+  coordinate map and domain reduction (`twoPointMap`, `levelOneNorm_twoPointMap_le`,
+  `levelOneNorm_domain_reduction`), truncated coordinate embedding (`truncMod`,
+  `sum_stdAddChar_truncMod`), strong induction on `m` (`levelOneNorm_modLowDegree_le`), and
+  Boolean-cube specialization (`zmodChi_two_eq_chi`, `levelOneNorm_bool_lowDegree_le`).
 
 ## Implementation notes
 
@@ -61,6 +62,8 @@ this module or an individual submodule directly.
   with values on its complement `{i // i ∉ I}`.
 * `Cslib.Probability.ModCompositePolyPRG.truncMod`: truncated coordinate embedding
   `ZMod p → ZMod r`.
+* `Cslib.Probability.ModCompositePolyPRG.twoPointMap`: two-point coordinate map `ZMod p → ZMod r`
+  sending `0` to `a` and every nonzero input to `b`.
 
 ## Main results
 
@@ -74,10 +77,12 @@ this module or an individual submodule directly.
   Fourier growth bound.
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modulus_reduction`: Fourier modulus
   reduction from `m = p * m'` to `m'`.
+* `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_twoPointMap_le`: two-point domain reduction
+  for arbitrary functions on `ι → ZMod r`.
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_domain_reduction`: Fourier domain reduction
-  from alphabet `r < m.minFac` to `m.minFac`.
+  from any alphabet `r ≥ 1` to `2 ≤ p ≤ m.minFac`.
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modLowDegree_le`: general `L_{1,k}`
-  Fourier growth bound.
+  Fourier growth bound across all `m ≥ 1` and `r ≥ 1` (in particular `2 ≤ r ≤ m`).
 * `Cslib.Probability.ModCompositePolyPRG.levelOneNorm_bool_lowDegree_le`: Boolean-cube
   specialization for `lowDegree (ZMod m) ι d`.
 

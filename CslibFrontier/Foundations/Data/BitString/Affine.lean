@@ -38,6 +38,7 @@ An affine map from `BitString d` is determined by its values at `0` and at the u
 * `Cslib.BitString.IsAffine.comp`: affine maps compose.
 * `Cslib.BitString.isAffine_of_add`, `Cslib.BitString.IsAffine.add`,
   `Cslib.BitString.IsAffine.not`: additive maps, sums and complements of affine maps are affine.
+* `Cslib.BitString.eq_fin2_anf`: expand a binary gate into its affine and product terms.
 * `Cslib.BitString.isAffine_zeroExtend`: extension by zeros is affine.
 * `Cslib.BitString.IsAffine.ext_single`: an affine map from `BitString d` is determined by its
   values at `0` and at the unit vectors.
@@ -96,21 +97,35 @@ theorem isAffine_zeroExtend {d d' : ℕ} : IsAffine (zeroExtend (d := d) (d' := 
   simp only [zeroExtend, Pi.add_apply]
   split_ifs <;> rfl
 
+/-- The algebraic normal form of a binary Boolean function. The four-corner XOR is the
+coefficient of the product. -/
+theorem eq_fin2_anf (f : (Fin 2 → Bool) → Bool) :
+    let a := f ![false, false]
+    let b := f ![false, true]
+    let c := f ![true, false]
+    let d := f ![true, true]
+    f = fun x => a ^^ ((a ^^ c) && x 0) ^^ ((a ^^ b) && x 1) ^^
+      ((a ^^ b ^^ c ^^ d) && (x 0 && x 1)) := by
+  funext x
+  rw [show x = ![x 0, x 1] from funext (Fin.forall_fin_two.mpr ⟨rfl, rfl⟩)]
+  cases x 0 <;> cases x 1 <;> simp [Bool.xor_left_comm, Bool.xor_comm]
+
+/-- An affine binary gate has zero product coefficient. -/
+theorem IsAffine.fin2_xor {f : (Fin 2 → Bool) → Bool} (h : IsAffine f) :
+    (f ![false, false] ^^ f ![false, true] ^^ f ![true, false] ^^ f ![true, true]) = false := by
+  have hsum : ![false, false] + ![false, true] + ![true, false] = ![true, true] :=
+    funext (Fin.forall_fin_two.mpr ⟨rfl, rfl⟩)
+  rw [← hsum, h, Bool.add_eq_xor, Bool.add_eq_xor, Bool.xor_self]
+
 /-- A two-variable Boolean function whose four-corner XOR vanishes is affine. -/
 theorem isAffine_of_fin2_xor {f : (Fin 2 → Bool) → Bool}
     (hxor : (f ![false, false] ^^ f ![false, true] ^^ f ![true, false] ^^ f ![true, true]) =
       false) : IsAffine f := by
-  intro x y z
-  have hvec (w : Fin 2 → Bool) : w = ![w 0, w 1] :=
-    funext fun i => Fin.cases rfl (fun j => (Fin.eq_zero j).symm ▸ rfl) i
-  conv_lhs => rw [hvec (x + y + z)]
-  rw [hvec x, hvec y, hvec z]
-  clear hvec
-  cases hx0 : x 0 <;> cases hx1 : x 1 <;> cases hy0 : y 0 <;> cases hy1 : y 1 <;>
-    cases hz0 : z 0 <;> cases hz1 : z 1 <;>
-    cases h00 : f ![false, false] <;> cases h01 : f ![false, true] <;>
-    cases h10 : f ![true, false] <;> cases h11 : f ![true, true] <;>
-    simp_all [Pi.add_apply, Bool.add_eq_xor]
+  have linear (b : Bool) (i : Fin 2) : IsAffine (fun x : Fin 2 → Bool => b && x i) :=
+    isAffine_of_add fun _ _ => by cases b <;> rfl
+  rw [eq_fin2_anf f]
+  simp only [hxor, Bool.false_and, Bool.xor_false]
+  exact ((isAffine_const (BooleanRing.add_self _)).add (linear _ 0)).add (linear _ 1)
 
 /-! ### Counting affine maps -/
 

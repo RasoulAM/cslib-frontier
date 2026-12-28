@@ -197,7 +197,9 @@ private theorem len_of_mem_low_sampleBits {lim k : ℕ} {bs : List Bool}
   obtain ⟨f, -, rfl⟩ := hs
   exact List.length_ofFn
 
-private theorem len_toAnd_opt_le (o : Option HComOutput) :
+/-- Lifting an optional `HComOutput` through `HComOutput.toAnd` adds at most `2` bits to its
+`WordPort.reply` encoding length. -/
+theorem len_toAnd_opt_le (o : Option HComOutput) :
     (hcomAndPartyPort.reply (o.map HComOutput.toAnd)).length ≤
       (hcomPartyPort.reply o).length + 2 := by
   have hu : (encUnit ()).length = 0 := rfl

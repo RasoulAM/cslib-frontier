@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Counter
 public import Mathlib.Logic.Embedding.Basic
 import Mathlib.Data.List.Basic
+import Mathlib.Data.List.FinRange
 
 /-!
 # Recovering witnesses by SAT decisions
@@ -28,6 +29,8 @@ set to true given the choices so far. The trace records the actual formulas test
   lies in the promised domain.
 * `Cslib.Complexity.OCT.SatSearch.search_congr` permits replacing the procedure by another
   that agrees just on the recorded queries.
+* `Cslib.Complexity.OCT.SatSearch.recover_eq` implements this trace check with a left fold
+  on natural-number labels.
 
 ## References
 
@@ -242,5 +245,71 @@ theorem search_congr (dec' : SAT) (F : Formula n)
       rw [← agree F (by simp [search, h])]
       exact h
     simp [search, h, h']
+
+/-- Try to recover one bit per declared index. The outer option detects timeout, the
+inner option distinguishes a negative answer from a witness, including the empty one.
+The accumulator retains only the current formula and the bits already fixed. -/
+@[expose] def recover (probe : PL.CNF ℕ → Option Bool) (n : ℕ) (F : PL.CNF ℕ) :
+    Option (Option (List Bool)) :=
+  (probe F).bind fun yes =>
+    if yes then ((List.range n).foldl (step probe) (some (F, []))).map (some ∘ Prod.snd)
+    else some none
+where
+  /-- Test the positive unit first. Append the literal actually chosen, or propagate timeout. -/
+  step (ask : PL.CNF ℕ → Option Bool) (state : Option (PL.CNF ℕ × List Bool)) (i : ℕ) :=
+    state.bind fun p =>
+      (ask (p.1 ++ [[(i, true)]])).map fun b => (p.1 ++ [[(i, b)]], p.2 ++ [b])
+
+private theorem fold_walk (probe : PL.CNF ℕ → Option Bool) (xs : List (Fin n))
+    (hd : xs.Nodup) (F : Formula n) (bs : List Bool) :
+    let r := walk (fun _ Q => (probe (Q.relabel Fin.val)).getD false) xs F
+    ((xs.map Fin.val).foldl (recover.step probe)
+        (some (F.relabel Fin.val, bs))).map Prod.snd =
+      if r.queries.all (fun Q => (probe (Q.relabel Fin.val)).isSome)
+      then some (bs ++ xs.map r.answer) else none := by
+  induction xs generalizing F bs with
+  | nil => simp [walk]
+  | cons x xs ih =>
+    let Q := fixBit F x true
+    let b := (probe (Q.relabel Fin.val)).getD false
+    let r := walk (fun _ G => (probe (G.relabel Fin.val)).getD false) xs (fixBit F x b)
+    have tail : xs.map (fun y => if y = x then b else r.answer y) = xs.map r.answer :=
+      List.map_congr_left fun y hy => ite_eq_right (fun e : y = x =>
+        hd.notMem (e ▸ hy))
+    have unit (v : Bool) :
+        (fixBit F x v).relabel Fin.val = F.relabel Fin.val ++ [[(x.val, v)]] := by
+      simp only [fixBit, PL.CNF.relabel, List.map_append, List.map_cons, List.map_nil]
+      rfl
+    simp only [walk, List.map_cons, List.foldl_cons, List.all_cons, ite_true]
+    rw [tail]
+    rw [show recover.step probe (some (F.relabel Fin.val, bs)) x.val =
+      (probe (Q.relabel Fin.val)).map (fun v => ((fixBit F x v).relabel Fin.val, bs ++ [v]))
+      from by simp only [recover.step, Option.bind_some, Q, unit]]
+    cases h : probe (Q.relabel Fin.val) with
+    | none =>
+      rw [Option.map_none, List.foldl_fixed' (f := recover.step probe) (fun _ => rfl)]
+      simp
+    | some v =>
+      have h' : probe ((fixBit F x true).relabel Fin.val) = some v := h
+      simpa only [r, b, Q, h', Option.map_some, Option.isSome_some, Bool.true_and, Option.getD_some,
+        List.append_assoc, List.singleton_append] using
+        ih (List.nodup_cons.mp hd).2 (fixBit F x v) (bs ++ [v])
+
+/-- Recovery agrees exactly with checking every query on the provisional search trace.
+The equality includes the assignment in index order, even for an incorrect backend. -/
+theorem recover_eq (probe : PL.CNF ℕ → Option Bool) (F : Formula n) :
+    let r := search (fun _ Q => (probe (Q.relabel Fin.val)).getD false) F
+    recover probe n (F.relabel Fin.val) =
+      if r.queries.all (fun Q => (probe (Q.relabel Fin.val)).isSome)
+      then some (r.answer.map List.ofFn) else none := by
+  cases h : probe (F.relabel Fin.val) with
+  | none => simp [recover, search, h]
+  | some v =>
+    cases v
+    · simp [recover, search, h]
+    have hw := congrArg (Option.map some)
+      (fold_walk probe (List.finRange n) (List.nodup_finRange n) F [])
+    simpa [recover, search, h, List.map_coe_finRange_eq_range, List.ofFn_eq_map,
+      apply_ite (Option.map some)] using hw
 
 end Cslib.Complexity.OCT.SatSearch

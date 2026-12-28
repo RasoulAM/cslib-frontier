@@ -7,7 +7,7 @@ Authors: Brandon Weeks
 module
 -- upstream: candidate
 
-public import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseInitial
+public import CslibFrontier.Algorithms.ShortestPaths.InPlace
 public import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.ReducedArcs
 import CslibFrontier.Computability.WordRAM.Realization.ForRange
 import CslibFrontier.Computability.WordRAM.Realization.ForRangeFold
@@ -18,8 +18,8 @@ import CslibFrontier.Tactic.Realize
 /-!
 # Passes over the arcs in memory
 
-`potentialProg` runs `n` passes of the Bellman–Ford algorithm (`STNU.relaxPass`) over two lists of
-arcs in memory, and then tests whether the values are a potential.
+`potentialProg` runs `n` passes of the Bellman–Ford algorithm (`InPlace.relaxPass`) over two lists
+of arcs in memory, and then tests whether the values are a potential.
 
 ## Main results
 
@@ -34,7 +34,7 @@ namespace Cslib.Algorithms.WordRAM.TemporalNetworks
 
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization
 open Cslib.WordRAM.Realization.Signed
-open Cslib.Algorithms.TemporalNetworks
+open Cslib.Algorithms.ShortestPaths
 
 variable {n : ℕ}
 
@@ -112,35 +112,35 @@ private theorem arc_facts {w recs pot k V W : ℕ} {A : List (Fin n × Fin n × 
   rw [h₀, h₂, hpot]
   exact hw.of_le (by omega)
 
-/-- **A pass.** The values become those of `STNU.relaxPass`. -/
+/-- **A pass.** The values become those of `InPlace.relaxPass`. -/
 private theorem relaxProg_spec {w recs pot V W : ℕ} {A : List (Fin n × Fin n × ℤ)} {h : Fin n → ℤ}
     {s : Memory.State} (hrecs : HoldsRecords 3 recs (A.map arcWords) s.mem)
     (hpot : ∀ p : Fin n, s.mem (pot + p) = Signed.encode (h p))
     (hrecsf : recs + 3 * A.length ≤ s.frontier) (hpotf : pot + n ≤ s.frontier)
     (hdisj : recs + 3 * A.length ≤ pot ∨ pot + n ≤ recs)
-    (hV : ∀ k p, (STNU.relaxPass (A.take k) h p).natAbs ≤ V)
+    (hV : ∀ k p, (InPlace.relaxPass (A.take k) h p).natAbs ≤ V)
     (hW : ∀ {p q c}, (p, q, c) ∈ A → c.natAbs ≤ W)
     (hw : Fits w (2 * V + 2 * W + 4)) :
     relaxSafe w ((recs, pot), A.length) s ∧
       Memory.FramedTriple w s (relaxProg ((recs, pot), A.length)) (6 * A.length)
         (Set.Ico pot (pot + n)) fun _ t => t.frontier = s.frontier ∧
-          ∀ p : Fin n, t.mem (pot + p) = Signed.encode (STNU.relaxPass A h p) := by
+          ∀ p : Fin n, t.mem (pot + p) = Signed.encode (InPlace.relaxPass A h p) := by
   refine forRangeProg_framed (fun k t => t.frontier = s.frontier ∧
-      ∀ p : Fin n, t.mem (pot + p) = Signed.encode (STNU.relaxPass (A.take k) h p))
-    ⟨rfl, by simpa [STNU.relaxPass] using hpot⟩ (fun k hk t ⟨hf, hp⟩ hmod => ?_)
+      ∀ p : Fin n, t.mem (pot + p) = Signed.encode (InPlace.relaxPass (A.take k) h p))
+    ⟨rfl, by simpa [InPlace.relaxPass] using hpot⟩ (fun k hk t ⟨hf, hp⟩ hmod => ?_)
     fun t ⟨hf, hp⟩ _ => ⟨hf, by simpa using hp⟩
   have hrecs' : HoldsRecords 3 recs (A.map arcWords) t.mem := hrecs.congr fun x hx hx' => by
     rw [List.length_map] at hx'
     exact hmod.2 x (by omega) (by rw [Set.mem_Ico]; omega)
   obtain ⟨h₀, h₁, h₂, hsafe⟩ := arc_facts hrecs' hk hp (by omega) (by omega) (hV k) hW hw
   refine ⟨hsafe, ?_⟩
-  have hnext : STNU.relaxPass (A.take (k + 1)) h =
-      STNU.relaxArc (STNU.relaxPass (A.take k) h) A[k] := by
+  have hnext : InPlace.relaxPass (A.take (k + 1)) h =
+      InPlace.relaxArc (InPlace.relaxPass (A.take k) h) A[k] := by
     rw [List.take_succ_eq_append_getElem hk]
-    simp only [STNU.relaxPass, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    simp only [InPlace.relaxPass, List.foldl_append, List.foldl_cons, List.foldl_nil]
   rw [hnext]
   have hV' := hV k
-  generalize STNU.relaxPass (A.take k) h = g at hp hV' ⊢
+  generalize InPlace.relaxPass (A.take k) h = g at hp hV' ⊢
   have hWk : A[k].2.2.natAbs ≤ W := hW (List.getElem_mem hk)
   generalize A[k] = a at h₀ h₁ h₂ hWk ⊢
   obtain ⟨p, q, c⟩ := a
@@ -164,7 +164,7 @@ private theorem relaxProg_spec {w recs pot V W : ℕ} {A : List (Fin n × Fin n 
   by_cases hlt : g p + c < g q
   · rw [ite_eq_left ((signedLtWord_iff _ _).mpr hlt)]
     refine .write (by omega) (hw.of_le (by omega)) (by rw [Set.mem_Ico]; omega) ⟨hf, fun x => ?_⟩
-    dsimp only [STNU.relaxArc]
+    dsimp only [InPlace.relaxArc]
     by_cases hx : x = q
     · subst hx
       rw [Function.update_self, Function.update_self, min_eq_right hlt.le]
@@ -172,7 +172,7 @@ private theorem relaxProg_spec {w recs pot V W : ℕ} {A : List (Fin n × Fin n 
       rw [Function.update_of_ne (by omega), Function.update_of_ne hx, hp]
   · rw [ite_eq_right ((signedLtWord_iff _ _).not.mpr hlt)]
     refine .pure ⟨hf, fun x => ?_⟩
-    dsimp only [STNU.relaxArc]
+    dsimp only [InPlace.relaxArc]
     rw [min_eq_left (not_lt.mp hlt), Function.update_eq_self, hp]
 
 /-! ### The test -/
@@ -225,19 +225,19 @@ private theorem isPotentialProg_spec {w recs pot V W acc : ℕ} {A : List (Fin n
     (hw : Fits w (2 * V + 2 * W + 4)) :
     isPotentialSafe w (((recs, pot), A.length), acc) s ∧
       Memory.FramedTriple w s (isPotentialProg (((recs, pot), A.length), acc)) (5 * A.length) ∅
-        fun r t => r = (if STNU.IsPotential A h then acc else 0) ∧ t = s := by
+        fun r t => r = (if InPlace.IsPotential A h then acc else 0) ∧ t = s := by
   refine forRangeFoldProg_framed (fun k r t => t = s ∧
-      r = if STNU.IsPotential (A.take k) h then acc else 0)
-    ⟨rfl, by simp [STNU.IsPotential, ShortestPaths.ArcGraph.IsFeasiblePotential]⟩
+      r = if InPlace.IsPotential (A.take k) h then acc else 0)
+    ⟨rfl, by simp [InPlace.IsPotential, ShortestPaths.ArcGraph.IsFeasiblePotential]⟩
     (fun k hk r t ⟨ht, hr⟩ _ => ?_)
     fun r t ⟨ht, hr⟩ _ => ⟨by simpa using hr, ht⟩
   subst ht hr
   obtain ⟨h₀, h₁, h₂, hsafe⟩ := arc_facts hrecs hk hpot hrecsf hpotf hV hW hw
   refine ⟨hsafe, ?_⟩
-  have hnext : STNU.IsPotential (A.take (k + 1)) h ↔
-      STNU.IsPotential (A.take k) h ∧ h A[k].2.1 ≤ h A[k].1 + A[k].2.2 := by
+  have hnext : InPlace.IsPotential (A.take (k + 1)) h ↔
+      InPlace.IsPotential (A.take k) h ∧ h A[k].2.1 ≤ h A[k].1 + A[k].2.2 := by
     rw [List.take_succ_eq_append_getElem hk]
-    exact STNU.isPotential_append.trans (and_congr_right fun _ => STNU.isPotential_singleton)
+    exact InPlace.isPotential_append.trans (and_congr_right fun _ => InPlace.isPotential_singleton)
   have hpl := A[k].1.isLt
   have hql := A[k].2.1.isLt
   have hadd := Memory.FramedTriple.of_readOnly (validHistory_signedAddProg w t _)
@@ -332,7 +332,7 @@ theorem realizes_potentialProg :
 
 open Classical in
 /-- **All passes.** Starting from `0`, the values become those after `n` passes of
-`STNU.relaxPass`, and the answer tells whether they are a potential. -/
+`InPlace.relaxPass`, and the answer tells whether they are a potential. -/
 theorem potentialProg_spec {w recs lowers pot W : ℕ} {A₁ A₂ : List (Fin n × Fin n × ℤ)}
     {s : Memory.State} (hrecs : HoldsRecords 3 recs (A₁.map arcWords) s.mem)
     (hlowers : HoldsRecords 3 lowers (A₂.map arcWords) s.mem)
@@ -342,12 +342,12 @@ theorem potentialProg_spec {w recs lowers pot W : ℕ} {A₁ A₂ : List (Fin n 
     (hW : ∀ {p q c}, (p, q, c) ∈ A₁ ++ A₂ → c.natAbs ≤ W)
     (hw : Fits w (2 * (n * (A₁.length + A₂.length) * W) + 2 * W + 4)) :
     let y : PotentialArgs × ℕ := (⟨recs, A₁.length, lowers, A₂.length, pot⟩, n)
-    let h := (STNU.relaxPass (A₁ ++ A₂))^[n] 0
+    let h := (InPlace.relaxPass (A₁ ++ A₂))^[n] 0
     potentialSafe w y s ∧
       Memory.FramedTriple w s (potentialProg y)
         ((1 + 6 * A₁.length + 6 * A₂.length) * n + (5 * A₁.length + 5 * A₂.length))
         (Set.Ico pot (pot + n)) fun b t =>
-          b = (if STNU.IsPotential (A₁ ++ A₂) h then 1 else 0) ∧ t.frontier = s.frontier ∧
+          b = (if InPlace.IsPotential (A₁ ++ A₂) h then 1 else 0) ∧ t.frontier = s.frontier ∧
             ∀ p : Fin n, t.mem (pot + p) = Signed.encode (h p) := by
   intro y h
   set L := A₁.length + A₂.length with hL
@@ -359,10 +359,10 @@ theorem potentialProg_spec {w recs lowers pot W : ℕ} {A₁ A₂ : List (Fin n 
   -- The values stay between `-(n * L * W)` and `0`, also in the middle of a pass.
   have hV (j : ℕ) (hj : j < n) (B : List (Fin n × Fin n × ℤ)) (hB : B.length ≤ L)
       (hBW : ∀ {p q c}, (p, q, c) ∈ B → c.natAbs ≤ W) (p : Fin n) :
-      (STNU.relaxPass B ((STNU.relaxPass (A₁ ++ A₂))^[j] 0) p).natAbs ≤ n * L * W := by
-    have h₁ := STNU.sub_le_relaxPass (hlow B hBW)
-      (STNU.neg_le_relaxPass_iterate (hlow _ hW) j) p
-    have h₂ := (STNU.relaxPass_le B _ p).trans (STNU.relaxPass_iterate_nonpos (A₁ ++ A₂) j p)
+      (InPlace.relaxPass B ((InPlace.relaxPass (A₁ ++ A₂))^[j] 0) p).natAbs ≤ n * L * W := by
+    have h₁ := InPlace.sub_le_relaxPass (hlow B hBW)
+      (InPlace.neg_le_relaxPass_iterate (hlow _ hW) j) p
+    have h₂ := (InPlace.relaxPass_le B _ p).trans (InPlace.relaxPass_iterate_nonpos (A₁ ++ A₂) j p)
     have h₃ : j * L * W + B.length * W ≤ n * L * W := by
       calc j * L * W + B.length * W ≤ j * L * W + L * W := by gcongr
         _ = (j + 1) * L * W := by ring
@@ -379,25 +379,25 @@ theorem potentialProg_spec {w recs lowers pot W : ℕ} {A₁ A₂ : List (Fin n 
     · rw [List.length_map] at hx
       exact hmod.2 x (by omega) (by rw [Set.mem_Ico]; omega)
   have hstep (k : ℕ) (hk : k < n) (t : Memory.State) (hinv : t.frontier = s.frontier ∧
-      ∀ p : Fin n, t.mem (pot + p) = Signed.encode ((STNU.relaxPass (A₁ ++ A₂))^[k] 0 p))
+      ∀ p : Fin n, t.mem (pot + p) = Signed.encode ((InPlace.relaxPass (A₁ ++ A₂))^[k] 0 p))
       (hmod : Memory.Modifies (Set.Ico pot (pot + n)) s t) :
       passSafe w (⟨recs, A₁.length, lowers, A₂.length, pot⟩, k) t ∧
         Memory.FramedTriple w t (passBody (⟨recs, A₁.length, lowers, A₂.length, pot⟩, k))
           (1 + 6 * A₁.length + 6 * A₂.length) (Set.Ico pot (pot + n)) fun _ t' =>
             t'.frontier = s.frontier ∧ ∀ p : Fin n,
-              t'.mem (pot + p) = Signed.encode ((STNU.relaxPass (A₁ ++ A₂))^[k + 1] 0 p) := by
+              t'.mem (pot + p) = Signed.encode ((InPlace.relaxPass (A₁ ++ A₂))^[k + 1] 0 p) := by
     obtain ⟨hf, hp⟩ := hinv
     obtain ⟨hr, -⟩ := hkeep hmod
     have hV₁ (i : ℕ) := hV k hk (A₁.take i) (by rw [List.length_take]; omega)
       fun ha => hW₁ (List.mem_of_mem_take ha)
-    have hV₂ (i : ℕ) (p : Fin n) : (STNU.relaxPass (A₂.take i)
-        (STNU.relaxPass A₁ ((STNU.relaxPass (A₁ ++ A₂))^[k] 0)) p).natAbs ≤ n * L * W := by
+    have hV₂ (i : ℕ) (p : Fin n) : (InPlace.relaxPass (A₂.take i)
+        (InPlace.relaxPass A₁ ((InPlace.relaxPass (A₁ ++ A₂))^[k] 0)) p).natAbs ≤ n * L * W := by
       have := hV k hk (A₁ ++ A₂.take i) (by rw [List.length_append, List.length_take]; omega)
         (fun ha => (List.mem_append.mp ha).elim hW₁ fun ha =>
           hW₂ (List.mem_of_mem_take ha)) p
-      rwa [STNU.relaxPass, List.foldl_append] at this
-    have hnext : (STNU.relaxPass (A₁ ++ A₂))^[k + 1] 0 =
-        STNU.relaxPass A₂ (STNU.relaxPass A₁ ((STNU.relaxPass (A₁ ++ A₂))^[k] 0)) := by
+      rwa [InPlace.relaxPass, List.foldl_append] at this
+    have hnext : (InPlace.relaxPass (A₁ ++ A₂))^[k + 1] 0 =
+        InPlace.relaxPass A₂ (InPlace.relaxPass A₁ ((InPlace.relaxPass (A₁ ++ A₂))^[k] 0)) := by
       rw [Function.iterate_succ_apply']
       exact List.foldl_append
     obtain ⟨hs₁, h₁⟩ := relaxProg_spec hr hp (by omega) (by omega) (.inl hrecsf) hV₁ hW₁ hw
@@ -416,7 +416,7 @@ theorem potentialProg_spec {w recs lowers pot W : ℕ} {A₁ A₂ : List (Fin n 
   obtain ⟨hsafe, hloop⟩ := forRangeProg_framed (Q := fun t => t.frontier = s.frontier ∧
       ∀ p : Fin n, t.mem (pot + p) = Signed.encode (h p))
     (fun k t => t.frontier = s.frontier ∧
-      ∀ p : Fin n, t.mem (pot + p) = Signed.encode ((STNU.relaxPass (A₁ ++ A₂))^[k] 0 p))
+      ∀ p : Fin n, t.mem (pot + p) = Signed.encode ((InPlace.relaxPass (A₁ ++ A₂))^[k] 0 p))
     ⟨rfl, fun p => (hpot p).trans (Signed.encode_natCast_eq_add_self 0).symm⟩ hstep fun t ht _ => ht
   obtain ⟨_, u, -, hu, hloop', hm, hf, hp⟩ := hloop.exists_eq
   unfold potentialSafe potentialProg
@@ -424,14 +424,14 @@ theorem potentialProg_spec {w recs lowers pot W : ℕ} {A₁ A₂ : List (Fin n 
   rw [hu]
   obtain ⟨hr, hl⟩ := hkeep hm
   have hh (p : Fin n) : (h p).natAbs ≤ n * L * W := by
-    have h₁ := STNU.neg_le_relaxPass_iterate (hlow _ hW) n p
-    have h₂ := STNU.relaxPass_iterate_nonpos (A₁ ++ A₂) n p
+    have h₁ := InPlace.neg_le_relaxPass_iterate (hlow _ hW) n p
+    have h₂ := InPlace.relaxPass_iterate_nonpos (A₁ ++ A₂) n p
     rw [List.length_append, ← hL] at h₁
-    change (((STNU.relaxPass (A₁ ++ A₂))^[n] 0) p).natAbs ≤ _
+    change (((InPlace.relaxPass (A₁ ++ A₂))^[n] 0) p).natAbs ≤ _
     omega
   obtain ⟨hs₁, h₁⟩ := isPotentialProg_spec (acc := 1) hr hp (by omega) (by omega) hh hW₁ hw
   obtain ⟨-, -, -, hr₁, ht₁⟩ := framedTriple_iff_realization.mp h₁
-  obtain ⟨hs₂, h₂⟩ := isPotentialProg_spec (acc := if STNU.IsPotential A₁ h then 1 else 0) hl hp
+  obtain ⟨hs₂, h₂⟩ := isPotentialProg_spec (acc := if InPlace.IsPotential A₁ h then 1 else 0) hl hp
     (by omega) (by omega) hh hW₂ hw
   rw [hr₁, ht₁]
   refine ⟨⟨hsafe, hw.of_le (by omega), hs₁, hs₂⟩, ?_⟩
@@ -442,7 +442,7 @@ theorem potentialProg_spec {w recs lowers pot W : ℕ} {A₁ A₂ : List (Fin n 
   refine (h₂.frame_mono (Set.empty_subset _)).mono le_rfl fun b v ⟨hb, hv⟩ => ?_
   subst hb hv
   refine ⟨?_, hf, hp⟩
-  by_cases h₁ : STNU.IsPotential A₁ h <;> by_cases h₂ : STNU.IsPotential A₂ h <;>
-    simp [STNU.isPotential_append, h₁, h₂]
+  by_cases h₁ : InPlace.IsPotential A₁ h <;> by_cases h₂ : InPlace.IsPotential A₂ h <;>
+    simp [InPlace.isPotential_append, h₁, h₂]
 
 end Cslib.Algorithms.WordRAM.TemporalNetworks

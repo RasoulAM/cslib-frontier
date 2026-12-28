@@ -25,6 +25,12 @@ register_result "smb-markov-approximation" where
     Cslib.Probability.StationarySource.ae_tendsto_neg_logb_markovApprox
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source CoverThomas2006 (Elements of Information Theory, 2nd ed., Wiley \
+    2006, DOI 10.1002/047174882X) is a paywalled textbook and could not be retrieved directly. \
+    Internal Lean inspection of ae_tendsto_neg_logb_markovApprox found no defects. Not yet \
+    verified."
   scope := "First half only, (16.187). The second half, (16.188), which conditions on the \
     infinite past, is smb-infinite-past, and shannon-mcmillan-breiman applies both to the \
     two-sided process. The process is the source's (p. 644): a probability space with an \

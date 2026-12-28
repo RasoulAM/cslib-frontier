@@ -21,6 +21,11 @@ register_result "odonnell-polynomial-threshold-chow-uniqueness" where
       locator := "arXiv:2105.10386v1, Section 5.1, printed p. 116; Theorem 5.1 proof p. 114" }
   ]
   theorems := [Cslib.BitString.IsPTF.eq_of_fourierCoeff_eq]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §5.1, Theorem 5.8, printed p. 116, and Theorem 5.1 \
+    proof p. 114): faithful. IsPTF.eq_of_fourierCoeff_eq matches Chow uniqueness for degree-k PTFs."
   scope := "For every finite coordinate type and every natural k, a degree-k polynomial \
     threshold function is determined among all Boolean functions by its Fourier coefficients \
     on sets of cardinality at most k. Bool is read as signs using signVal, and Fourier \

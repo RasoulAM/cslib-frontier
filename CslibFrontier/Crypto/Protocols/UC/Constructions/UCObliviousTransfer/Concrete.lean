@@ -16,14 +16,15 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer
 # Concrete Corrupt-Sender Security for CRS-Hybrid 1-out-of-2 Oblivious Transfer
 
 Original library infrastructure (no cited theorem) packaging the unconditional concrete UC
-real-vs-ideal bound for the fair-coin (`sampleExp`) protocol `pvwOTProtocol F d` realizing
-`(fot Bool).toProtocol` (`CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer`)
+real-vs-ideal bound for the fair-coin (`sampleNonzeroExp` / `sampleExp`) protocol
+`pvwOTProtocol F d` realizing `(fot Bool).toProtocol`
+(`CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer`)
 in the single-session local $\mathcal{F}_{\mathrm{crs}}$-hybrid pull-based word-port UC model
 (`#11047`, `#5293`, `#8377`):
 
 * `pvwOT_corruptSender_indistinguishableWithin`: unconditional `Game.IndistinguishableWithin` bound
   over an arbitrary tester admissibility predicate `Within` whenever sender `0 ∈ C` (`0` for
-  `C = {0, 1}` and statistical `(6 : ℝ≥0) / 2 ^ κ` for `C = {0}`).
+  `C = {0, 1}` and statistical `(F.order (d κ) : ℝ≥0)⁻¹ + (6 : ℝ≥0) / 2 ^ κ` for `C = {0}`).
 
 ## Main results
 
@@ -47,11 +48,12 @@ open scoped NNReal
 /-! ### Unconditional corrupt-sender UC bound -/
 
 /-- Original library theorem in `cslib-frontier`'s pull-based UC model (`#11047`, `#5293`, `#8377`):
-unconditional concrete `Game.IndistinguishableWithin` bound for the fair-coin (`sampleExp`)
-sanitized protocol `pvwOTProtocol F d` against `(fot Bool).toProtocol` with simulator
-`compSim (pvwOTSim F d) A` whenever sender `0 ∈ C` (`C = {0}` or `{0, 1}`), holding for arbitrary
-`(Resource, Within)` with no DDH assumption: exact `0` when `C = {0, 1}` and statistical
-`(6 : ℝ≥0) / 2 ^ κ` when `C = {0}`. -/
+unconditional concrete `Game.IndistinguishableWithin` bound for the fair-coin
+(`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol F d` against
+`(fot Bool).toProtocol` with simulator `compSim (pvwOTSim F d) A` whenever sender `0 ∈ C`
+(`C = {0}` or `{0, 1}`), holding for arbitrary `(Resource, Within)` with no DDH assumption: exact
+`0` when `C = {0, 1}` and statistical `(F.order (d κ) : ℝ≥0)⁻¹ + (6 : ℝ≥0) / 2 ^ κ` when `C = {0}`.
+-/
 theorem pvwOT_corruptSender_indistinguishableWithin (F : DecodablePrimeOrderGroupFamily)
     (d : ℕ → F.Desc) {C : Finset (Fin 2)} (h0 : (0 : Fin 2) ∈ C) {Q R : Type}
     (A : ExecAdversary 2 (OTInput Bool) (OTOutput Bool) PVWFullNetQ PVWFullNetR Q R)
@@ -63,7 +65,8 @@ theorem pvwOT_corruptSender_indistinguishableWithin (F : DecodablePrimeOrderGrou
       (fun tester κ =>
         Computational.sampled
           (exec (fot Bool).toProtocol (compSim (pvwOTSim F d) A) C tester.1) tester.2 κ)
-      Within (fun κ _ => if (1 : Fin 2) ∈ C then 0 else (6 : ℝ≥0) / 2 ^ κ) := by
+      Within
+      (fun κ _ => if (1 : Fin 2) ∈ C then 0 else (F.order (d κ) : ℝ≥0)⁻¹ + (6 : ℝ≥0) / 2 ^ κ) := by
   intro κ _ tester _
   dsimp only
   have hreal : Computational.sampled (exec (pvwOTProtocol F d) A C tester.1) tester.2 κ =

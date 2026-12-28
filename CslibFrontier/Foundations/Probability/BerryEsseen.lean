@@ -16,12 +16,9 @@ public import Mathlib.Probability.Distributions.Gaussian.Real
 public import Mathlib.Probability.Independence.Basic
 import CslibFrontier.Foundations.MeasureTheory.Integral.CauchySchwarz
 import CslibFrontier.Foundations.Probability.Gaussian.CDF
-import CslibFrontier.Foundations.Probability.Gaussian.Moments
+import CslibFrontier.Foundations.Probability.Gaussian.MillsRatio
 import CslibFrontier.Foundations.Probability.Gaussian.Quantile
 import CslibFrontier.Foundations.Probability.Gaussian.Real
-import CslibFrontier.Foundations.Probability.Gaussian.Stein
-import Mathlib.Analysis.Real.Pi.Bounds
-import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 import Mathlib.MeasureTheory.Constructions.Pi
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.FundThmCalculus
 import Mathlib.MeasureTheory.Integral.Prod
@@ -101,130 +98,12 @@ The proof uses Stein's method [Stein1972, Ross2011] without truncating the summa
 public section
 
 open Filter MeasureTheory ProbabilityTheory Real Set Topology
+open Cslib.ForMathlib.ProbabilityTheory
 open scoped BigOperators ENNReal NNReal
 
 namespace Cslib.ForMathlib.Probability
 
-/-! ### Standard Gaussian Mills's ratio and Stein solution -/
-
-/-- Standard Gaussian Mills's ratio `R(t) = (1 - Φ(t)) / φ(t)`. -/
-private noncomputable def millsRatio (t : ℝ) : ℝ :=
-  (1 - cdf (gaussianReal 0 1) t) / gaussianPDFReal 0 1 t
-
-private theorem hasDerivAt_stdPDF (x : ℝ) :
-    HasDerivAt (gaussianPDFReal 0 1) (-x * gaussianPDFReal 0 1 x) x := by
-  simpa only [sub_zero, NNReal.coe_one, div_one] using hasDerivAt_gaussianPDFReal 0 1 x
-
-private theorem stdPDF_neg (t : ℝ) : gaussianPDFReal 0 1 (-t) = gaussianPDFReal 0 1 t := by
-  simp only [gaussianPDFReal_def, sub_zero, neg_sq]
-
-/-- For every `t : ℝ`, `t * R(t) ≤ 1`, from `0 ≤ E[(Z - t)₊] = φ(t) - t (1 - Φ(t))`. -/
-private theorem mul_millsRatio_le_one (t : ℝ) : t * millsRatio t ≤ 1 := by
-  have hnn : 0 ≤ ∫ z, max (z - t) 0 ∂gaussianReal 0 1 := integral_nonneg fun z => le_max_right _ _
-  rw [integral_max_sub_gaussianReal, ← compl_Iic,
-    probReal_compl_eq_one_sub measurableSet_Iic, ← cdf_eq_real] at hnn
-  rw [millsRatio, mul_div_assoc', div_le_one (gaussianPDFReal_pos 0 1 t one_ne_zero)]
-  linarith
-
-/-- For `t ≥ 0`, Mills's ratio satisfies `R(t) ≤ 2`. -/
-private theorem millsRatio_le_two {t : ℝ} (ht : 0 ≤ t) : millsRatio t ≤ 2 := by
-  rcases le_or_gt (1 / 2 : ℝ) t with h | h
-  · rcases le_or_gt (millsRatio t) 0 with hR | hR
-    · linarith
-    · nlinarith [mul_millsRatio_le_one t]
-  rw [millsRatio, div_le_iff₀ (gaussianPDFReal_pos 0 1 t one_ne_zero), gaussianPDFReal_def]
-  simp only [sub_zero, NNReal.coe_one, mul_one]
-  have hcdf : (2 : ℝ)⁻¹ ≤ cdf (gaussianReal 0 1) t := by
-    simpa only [cdf_gaussianReal_zero_zero one_ne_zero] using monotone_cdf (gaussianReal 0 1) ht
-  have hexp : (7 / 8 : ℝ) ≤ exp (-t ^ 2 / 2) := by
-    nlinarith [add_one_le_exp (-t ^ 2 / 2)]
-  have hsq : √(2 * π) ≤ 3 :=
-    (Real.sqrt_le_left (by norm_num)).2 (by linarith [Real.pi_lt_four])
-  have hφ : (7 / 24 : ℝ) ≤ (√(2 * π))⁻¹ * exp (-t ^ 2 / 2) := by
-    rw [← div_eq_inv_mul, le_div_iff₀ (Real.sqrt_pos.2 (by positivity))]
-    linarith
-  linarith
-
-private theorem tendsto_add_inv_mul_stdPDF :
-    Tendsto (fun x : ℝ => (x + 1 / x) * gaussianPDFReal 0 1 x) atTop (𝓝 0) := by
-  have hexp : Tendsto (fun x : ℝ => 8 * exp (-(1 / 4 : ℝ) * x ^ 2)) atTop (𝓝 0) := by
-    simpa only [Function.comp_apply, mul_zero] using (tendsto_exp_atBot.comp
-      ((tendsto_pow_atTop two_ne_zero).const_mul_atTop_of_neg (by norm_num))).const_mul 8
-  refine squeeze_zero' ?_ ?_ hexp
-  · filter_upwards [eventually_ge_atTop (1 : ℝ)] with x hx
-    exact mul_nonneg (by positivity) (gaussianPDFReal_nonneg 0 1 x)
-  · filter_upwards [eventually_ge_atTop (1 : ℝ)] with x hx
-    have h1 : (√(2 * π))⁻¹ ≤ 1 := inv_le_one_of_one_le₀ <|
-      (Real.le_sqrt (by norm_num) (by positivity)).2 (by linarith [Real.pi_gt_three])
-    have h2 : x + 1 / x ≤ 8 * exp (x ^ 2 / 4) := by
-      have hdiv : 1 / x ≤ 1 := (div_le_one (by linarith)).2 hx
-      nlinarith [Real.add_one_le_exp (x ^ 2 / 4), sq_nonneg (x - 1)]
-    have h3 : exp (x ^ 2 / 4) * exp (-x ^ 2 / 2) = exp (-(1 / 4 : ℝ) * x ^ 2) := by
-      rw [← Real.exp_add]
-      congr 1
-      ring
-    rw [gaussianPDFReal_def]
-    simp only [NNReal.coe_one, mul_one, sub_zero]
-    have h4 : (x + 1 / x) * exp (-x ^ 2 / 2) ≤ 8 * exp (-(1 / 4 : ℝ) * x ^ 2) := by
-      rw [← h3, ← mul_assoc]
-      exact mul_le_mul_of_nonneg_right h2 (exp_pos _).le
-    nlinarith [mul_nonneg (show 0 ≤ x + 1 / x by positivity) (exp_pos (-x ^ 2 / 2)).le]
-
-/-- For `t ≥ 0`, `0 ≤ (1 + t ^ 2) * R(t) - t ≤ 4`. -/
-private theorem millsRatio_aux_bounds {t : ℝ} (ht : 0 ≤ t) :
-    0 ≤ (1 + t ^ 2) * millsRatio t - t ∧ (1 + t ^ 2) * millsRatio t - t ≤ 4 := by
-  constructor
-  · let h : ℝ → ℝ := fun x =>
-      (1 + x ^ 2) * (1 - cdf (gaussianReal 0 1) x) - x * gaussianPDFReal 0 1 x
-    have hderiv (x : ℝ) :
-        HasDerivAt h (2 * (x * (1 - cdf (gaussianReal 0 1) x) - gaussianPDFReal 0 1 x)) x := by
-      have hp : HasDerivAt (fun u : ℝ => 1 + u ^ 2) (2 * x) x :=
-        ((hasDerivAt_pow 2 x).const_add (1 : ℝ)).congr_deriv (by norm_num)
-      refine ((hp.mul ((hasDerivAt_cdf_gaussianReal 0 one_ne_zero x).const_sub 1)).sub
-        ((hasDerivAt_id' x).mul (hasDerivAt_stdPDF x))).congr_deriv ?_
-      ring
-    have hle_φ (x : ℝ) : x * (1 - cdf (gaussianReal 0 1) x) ≤ gaussianPDFReal 0 1 x := by
-      have := mul_millsRatio_le_one x
-      rwa [millsRatio, mul_div_assoc', div_le_one (gaussianPDFReal_pos 0 1 x one_ne_zero)] at this
-    have hanti : Antitone h :=
-      antitone_of_deriv_nonpos (fun x => (hderiv x).differentiableAt) fun x => by
-        rw [(hderiv x).deriv]
-        linarith [hle_φ x]
-    have hlim : Tendsto h atTop (𝓝 0) := by
-      refine squeeze_zero_norm' ?_ tendsto_add_inv_mul_stdPDF
-      filter_upwards [eventually_ge_atTop (1 : ℝ)] with x hx
-      rw [Real.norm_eq_abs, abs_le]
-      have hx0 : 0 < x := by linarith
-      have hφ0 : 0 ≤ gaussianPDFReal 0 1 x := gaussianPDFReal_nonneg 0 1 x
-      have hbd : (1 + x ^ 2) * (1 - cdf (gaussianReal 0 1) x) ≤
-          (x + 1 / x) * gaussianPDFReal 0 1 x := by
-        rw [show (1 + x ^ 2) * (1 - cdf (gaussianReal 0 1) x) =
-            (x + 1 / x) * (x * (1 - cdf (gaussianReal 0 1) x)) by
-          field_simp [hx0.ne']
-          ring]
-        exact mul_le_mul_of_nonneg_left (hle_φ x) (by positivity)
-      have hterm0 : 0 ≤ (1 + x ^ 2) * (1 - cdf (gaussianReal 0 1) x) :=
-        mul_nonneg (by positivity) (sub_nonneg.2 (cdf_le_one _ _))
-      dsimp only [h]
-      constructor
-      · nlinarith [show (0 : ℝ) ≤ 1 / x by positivity]
-      · nlinarith
-    have h0 : 0 ≤ h t := le_of_tendsto hlim ((eventually_ge_atTop t).mono fun _ hs => hanti hs)
-    have hφ : 0 < gaussianPDFReal 0 1 t := gaussianPDFReal_pos 0 1 t one_ne_zero
-    rw [millsRatio, ← mul_div_assoc, sub_nonneg, le_div_iff₀ hφ]
-    dsimp only [h] at h0
-    linarith
-  · rcases le_or_gt 1 t with ht1 | ht1
-    · have hinv : millsRatio t ≤ t⁻¹ := by
-        rw [← one_div, le_div_iff₀' (by linarith)]
-        exact mul_millsRatio_le_one t
-      have h1 : (1 + t ^ 2) * millsRatio t ≤ (1 + t ^ 2) * t⁻¹ :=
-        mul_le_mul_of_nonneg_left hinv (by positivity)
-      have h2 : (1 + t ^ 2) * t⁻¹ - t = t⁻¹ := by
-        field_simp [(by linarith : t ≠ 0)]
-        ring
-      linarith [inv_le_one_of_one_le₀ ht1]
-    · nlinarith [millsRatio_le_two ht]
+/-! ### Standard Gaussian Stein solution -/
 
 /-- Continuous Stein solution `f_z(u) = Φ(min u z) (1 - Φ(max u z)) / φ(u)` for `1_{u ≤ z}`. -/
 private noncomputable def steinSol (z u : ℝ) : ℝ :=
@@ -258,7 +137,8 @@ private theorem steinSol_bounds {z : ℝ} (hz : 0 ≤ z) (u : ℝ) :
     · have huz : u ≤ z := hu.trans hz
       have hsol : steinSol z u = (1 - cdf (gaussianReal 0 1) z) * millsRatio (-u) := by
         rw [steinSol, min_eq_left huz, max_eq_right huz, mul_comm, mul_div_assoc, millsRatio,
-          show u = -(-u) by ring, cdf_gaussianReal_neg one_ne_zero (-u), stdPDF_neg (-u), neg_neg]
+          show u = -(-u) by ring, cdf_gaussianReal_neg one_ne_zero (-u),
+          gaussianPDFReal_neg (-u), neg_neg]
       have hR0 : 0 ≤ millsRatio (-u) :=
         div_nonneg (sub_nonneg.2 (hΦ1 _)) (gaussianPDFReal_nonneg _ _ _)
       have hR2 : millsRatio (-u) ≤ 2 := millsRatio_le_two (by linarith)
@@ -290,7 +170,7 @@ private theorem hasDerivAt_steinLeft (z u : ℝ) :
         1 - cdf (gaussianReal 0 1) z) u := by
   have hφ : gaussianPDFReal 0 1 u ≠ 0 := (gaussianPDFReal_pos 0 1 u one_ne_zero).ne'
   refine (((hasDerivAt_cdf_gaussianReal 0 one_ne_zero u).mul_const _).div
-    (hasDerivAt_stdPDF u) hφ).congr_deriv ?_
+    (hasDerivAt_gaussianPDFReal_std u) hφ).congr_deriv ?_
   field_simp [hφ]
   ring
 
@@ -301,7 +181,7 @@ private theorem hasDerivAt_steinRight (z u : ℝ) :
         cdf (gaussianReal 0 1) z) u := by
   have hφ : gaussianPDFReal 0 1 u ≠ 0 := (gaussianPDFReal_pos 0 1 u one_ne_zero).ne'
   refine ((((hasDerivAt_cdf_gaussianReal 0 one_ne_zero u).const_sub 1).const_mul _).div
-    (hasDerivAt_stdPDF u) hφ).congr_deriv ?_
+    (hasDerivAt_gaussianPDFReal_std u) hφ).congr_deriv ?_
   field_simp [hφ]
   ring
 
@@ -383,14 +263,14 @@ private theorem steinGLeftDeriv_bound {z u : ℝ} (huz : u ≤ z) :
   rcases lt_or_ge u 0 with hu0 | hu0
   · have hΦu : cdf (gaussianReal 0 1) u = 1 - cdf (gaussianReal 0 1) (-u) := by
       simpa only [neg_neg] using cdf_gaussianReal_neg one_ne_zero (-u)
-    have hmb := millsRatio_aux_bounds (show 0 ≤ -u by linarith)
+    have hmb := millsRatio_curvature_bounds (show 0 ≤ -u by linarith)
     rw [show u + (1 + u ^ 2) * cdf (gaussianReal 0 1) u / gaussianPDFReal 0 1 u =
         (1 + (-u) ^ 2) * millsRatio (-u) - (-u) by
-      rw [hΦu, ← stdPDF_neg u, millsRatio]
+      rw [hΦu, ← gaussianPDFReal_neg u, millsRatio]
       ring]
     exact ⟨mul_nonneg hΦz0 hmb.1, by nlinarith [abs_nonneg u]⟩
   · have hφ : 0 < gaussianPDFReal 0 1 u := gaussianPDFReal_pos 0 1 u one_ne_zero
-    have hmb := millsRatio_aux_bounds hu0
+    have hmb := millsRatio_curvature_bounds hu0
     have htail : 1 - cdf (gaussianReal 0 1) z ≤ 1 - cdf (gaussianReal 0 1) u :=
       sub_le_sub_left (monotone_cdf _ huz) 1
     refine ⟨mul_nonneg hΦz0 (add_nonneg hu0 (div_nonneg
@@ -455,7 +335,7 @@ private theorem abs_mul_steinSol_sub_branch {z : ℝ} (hz : 0 ≤ z) {a b : ℝ}
         simp only [id, millsRatio]
         field_simp [hne]
         ring) fun u hu => by
-      have hmb := millsRatio_aux_bounds (hz.trans (hza.trans hu.1.le))
+      have hmb := millsRatio_curvature_bounds (hz.trans (hza.trans hu.1.le))
       exact ⟨mul_nonneg (cdf_nonneg _ _) hmb.1, by
         nlinarith [cdf_nonneg (gaussianReal 0 1) z, cdf_le_one (gaussianReal 0 1) z, abs_nonneg u]⟩
 

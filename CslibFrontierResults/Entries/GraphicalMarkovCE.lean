@@ -31,6 +31,17 @@ register_result "kearns-graphical-games-local-markov-network" where
     exists_isLocalMarkovNetwork_of_isTree,
     exists_not_localNeighborhoodEquiv_isLocalMarkovNetwork_cycle4
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Kearns2007 \
+    (CUP 2007, Ch. 7, Section 7.4.2, Definition 7.11 and Lemma 7.12, pp. 172-174): faithful with \
+    well-documented boundary correction. The four theorems exhibit the C_4 zero-support \
+    counterexample to the literal unguarded textbook statement and establish exact \
+    positive-support, general epsilon-approximate, and unconditional tree representations. Pinned \
+    sources: \
+    https://raw.githubusercontent.com/ImaginationZ/CGT-MD2013/master/Noam%20Nisan%2C%20Tim%20Roughgarden%2C%20Eva%20Tardos%2C%20Vijay%20V.%20Vazirani%20Algorithmic%20game%20theory%20%202007.pdf \
+    (SHA-256 676e027e8455e608); https://jmvidal.cse.sc.edu/library/kearns07a.pdf (SHA-256 \
+    8eb3e1cfdcd9927e)."
   scope := "Over arbitrary finite player types ι and finite action families S : ι → Type*, \
     IsLocalMarkovNetwork G σ formalizes Kearns Definition 7.11 (nonnegative potentials ψ_i ≥ 0 \
     and normalizing factor Z > 0). The literal unguarded textbook statement of Lemma 7.12 is \
@@ -62,6 +73,16 @@ register_result "kearns-graphical-games-markov-ce" where
     GraphicalGame.exists_isLocalMarkovNetwork_ce_of_isTree,
     exists_ce_not_expectedPayoffEquiv_isLocalMarkovNetwork_cycle4
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Kearns2007 \
+    (CUP 2007, Ch. 7, Section 7.4.2, Theorem 7.13, p. 174): faithful with well-documented boundary \
+    correction. The four theorems exhibit the C_4 zero-support counterexample to the literal \
+    unguarded statement and prove exact positive-support, general epsilon-CE, and unconditional \
+    tree representations. Pinned sources: \
+    https://raw.githubusercontent.com/ImaginationZ/CGT-MD2013/master/Noam%20Nisan%2C%20Tim%20Roughgarden%2C%20Eva%20Tardos%2C%20Vijay%20V.%20Vazirani%20Algorithmic%20game%20theory%20%202007.pdf \
+    (SHA-256 676e027e8455e608); https://jmvidal.cse.sc.edu/library/kearns07a.pdf (SHA-256 \
+    8eb3e1cfdcd9927e)."
   scope := "For any finite graphical game M : GraphicalGame ι S and correlated equilibrium σ of \
     M.toCostGame: (1) exists_ce_not_expectedPayoffEquiv_isLocalMarkovNetwork_cycle4 exhibits a \
     binary {0, 1}-payoff graphical game on C₄ and a correlated equilibrium σ whose \
@@ -89,6 +110,16 @@ register_result "kearns-graphical-games-tree-ce-lp" where
     GraphicalGame.isLocalCorrelatedEquilibrium_iff_exists_isCorrelatedEquilibrium,
     GraphicalGame.treeLocalCE_size_bounds
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Kearns2007 \
+    (CUP 2007, Ch. 7, Section 7.4.3, Theorem 7.14, pp. 174-175): all three theorems faithfully \
+    formalize the tree local-CE linear program constraints (i)-(iii), exact lifting to a global \
+    local-Markov-network correlated equilibrium, and polynomial variable/constraint size bounds \
+    (LP solver runtime explicitly out of scope). Pinned sources: \
+    https://raw.githubusercontent.com/ImaginationZ/CGT-MD2013/master/Noam%20Nisan%2C%20Tim%20Roughgarden%2C%20Eva%20Tardos%2C%20Vijay%20V.%20Vazirani%20Algorithmic%20game%20theory%20%202007.pdf \
+    (SHA-256 676e027e8455e608); https://jmvidal.cse.sc.edu/library/kearns07a.pdf (SHA-256 \
+    8eb3e1cfdcd9927e)."
   scope := "For any finite tree graphical game M : GraphicalGame ι S (M.graph.IsTree) over \
     arbitrary finite action families S (no positivity hypothesis; zero marginals allowed), \
     M.IsLocalCorrelatedEquilibrium formalizes Kearns's local linear program constraints (i)–(iii) \

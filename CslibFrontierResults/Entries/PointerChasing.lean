@@ -32,6 +32,13 @@ register_result "viola-pointer-chasing-fixed-set-round-elimination" where
     div_eight_lt_ecomplexityFun_pointerChasing,
     div_eight_lt_ecomplexityFun_pointerChasing_firstBit
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Viola2025 \
+    (arXiv:2507.08919v2, 10 Sep 2025, Theorem 1, pp. 1-2): verified AlternatingProtocol, \
+    NonEmptyRounds, IsFixedOn, unfixedDensity, IsAlive, IsBalanced/firstBit, and unrestricted \
+    Protocol.ecomplexityFun bridge at k = n / 8; all 6 points match. Pinned source: \
+    arXiv:2507.08919v2 (10 Sep 2025; https://arxiv.org/pdf/2507.08919v2, SHA-256 0e83ecaff12be63d)."
   scope := "Deterministic two-party k-pointer chasing on [n] = Fin n (n ≥ 2), with Alice holding \
     b and speaking first (P.run b a), Bob holding a, and starting pointer a[0] (or a[p₀] in \
     no_alternatingProtocol_pointerChasingFrom). Covers Theorem 1 with both unfixed-density \

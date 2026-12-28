@@ -19,6 +19,7 @@ public import Mathlib.Data.Nat.Size
 public import Mathlib.Order.Prod.Lex.Basic
 
 import CslibFrontier.Foundations.Data.Nat.BinarySize
+import CslibFrontier.Foundations.Data.Rat.ClearDenom
 import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -851,20 +852,10 @@ theorem OnGrid.abs {D : ℕ} {x : ℚ} (hx : OnGrid D x) : OnGrid D |x| := by
   · simpa [abs_of_nonneg h] using hx
   · simpa [abs_of_nonpos h] using hx.neg
 
-/-- For positive `D`, lying on the `(1 / D)` grid is equivalent to `x.den ∣ D`. -/
-theorem grid_iff_den_dvd {D : ℕ} (hD : 0 < D) (x : ℚ) :
-    OnGrid D x ↔ x.den ∣ D := by
-  constructor
-  · rintro ⟨z, hz⟩
-    have heq : x = Rat.divInt z (D : ℤ) := by
-      rw [Rat.divInt_eq_div, Int.cast_natCast, eq_div_iff (by exact_mod_cast hD.ne'), mul_comm]
-      exact hz
-    exact_mod_cast heq ▸ Rat.den_dvd z (D : ℤ)
-  · rintro ⟨k, hk⟩
-    have he := (div_eq_iff (by exact_mod_cast x.den_ne_zero)).mp x.num_div_den
-    exact ⟨x.num * (k : ℤ), by
-      simp only [hk, Nat.cast_mul, Int.cast_mul, Int.cast_natCast, he]
-      ring⟩
+/-- Lying on the `(1 / D)` grid is equivalent to `x.den ∣ D`. -/
+theorem grid_iff_den_dvd (D : ℕ) (x : ℚ) : OnGrid D x ↔ x.den ∣ D :=
+  ⟨fun ⟨_, hz⟩ => Cslib.ForMathlib.Rat.den_dvd_of_mul_eq_intCast hz,
+    fun h => ⟨_, Rat.clearDenom_entry h⟩⟩
 
 /-- A magnitude bound `|x| ≤ B` implies `|x.num| ≤ B * x.den`. -/
 theorem numerator_le_of_abs_le {x : ℚ} {B : ℕ} (hb : |x| ≤ B) :
@@ -878,7 +869,7 @@ theorem numerator_le_of_abs_le {x : ℚ} {B : ℕ} (hb : |x| ≤ B) :
 /-- Reduced numerator and denominator encoding length on a fixed grid. -/
 theorem ratBits_grid {D B : ℕ} {x : ℚ} (hD : 0 < D) (hx : OnGrid D x) (hb : |x| ≤ B) :
     RAM.ratBits x ≤ 3 + B.size + 2 * D.size := by
-  have hd := Nat.le_of_dvd hD ((grid_iff_den_dvd hD x).mp hx)
+  have hd := Nat.le_of_dvd hD ((grid_iff_den_dvd D x).mp hx)
   have h1 := (Nat.log2_le_size x.num.natAbs).trans
     ((Nat.size_le_size ((numerator_le_of_abs_le hb).trans (Nat.mul_le_mul_left B hd))).trans
       (Nat.size_mul_le B D))
@@ -1186,7 +1177,7 @@ known. -/
 theorem rational_bits {q : ℚ} {D M : ℕ} (hD : 0 < D) (hgrid : ∃ z : ℤ, (D : ℚ) * q = z)
     (hmag : |q| ≤ (M : ℚ)) :
     q.den.size ≤ D.size ∧ q.num.natAbs.size ≤ M.size + D.size := by
-  have hden := Nat.le_of_dvd hD ((NumberBounds.grid_iff_den_dvd hD q).mp hgrid)
+  have hden := Nat.le_of_dvd hD ((NumberBounds.grid_iff_den_dvd _ q).mp hgrid)
   have hnum := (NumberBounds.numerator_le_of_abs_le hmag).trans (Nat.mul_le_mul_left M hden)
   exact ⟨Nat.size_le_size hden,
     (Nat.size_le_size hnum).trans (Nat.size_mul_le M D)⟩

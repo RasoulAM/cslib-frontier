@@ -18,6 +18,8 @@ Concrete runs of `CslibFrontier.Algorithms.Lean.LubyMIS`:
 * on the triangle, every ranking finishes in one phase with exactly one chosen vertex;
 * on the path `0 - 1 - 2 - 3`, the identity ranking keeps one of the three edges live, so a phase
   need not remove every edge; over all `24` rankings, exactly `2` live edges remain in total;
+* the refined edge bound is exact on the triangle and gives a strict improvement on a triangle
+  with a two-edge tail, where the identity ranking leaves the last edge alive;
 * the support of the algorithm is nonempty and its outputs are maximal (nonvacuity of the Las
   Vegas statement), and an instance of the high-probability bound.
 -/
@@ -79,6 +81,15 @@ example : ∀ σ : Ranking (Fin 3), (step (⊤ : SimpleGraph (Fin 3)) init σ).l
 /-- The triangle has three edges. -/
 example : (⊤ : SimpleGraph (Fin 3)).edgeFinset.card = 3 := by decide
 
+/-- On the triangle, the two corrections exhaust the edge budget. The bound alone proves
+that the sum of the surviving edge counts across all six rankings is zero. -/
+example : ∑ σ : Ranking (Fin 3),
+    liveEdges (⊤ : SimpleGraph (Fin 3)) (step ⊤ init σ) = 0 := by
+  have h := four_mul_sum_liveEdges_step_add_le (⊤ : SimpleGraph (Fin 3)) init
+  change 4 * ∑ σ : Ranking (Fin 3), liveEdges (⊤ : SimpleGraph (Fin 3)) (step ⊤ init σ) +
+    24 + 12 ≤ 36 at h
+  omega
+
 /-- On the path `0 - 1 - 2 - 3`, which has three edges, the identity ranking keeps the edge
 `{2, 3}` live: a phase need not finish. -/
 example : liveEdges (pathGraph 4) init = 3 ∧
@@ -96,6 +107,34 @@ example : Fintype.card (Ranking (Fin 4)) = 24 ∧
 example : 2 * ∑ σ : Ranking (Fin 4), liveEdges (pathGraph 4) (step (pathGraph 4) init σ) ≤
     Fintype.card (Ranking (Fin 4)) * liveEdges (pathGraph 4) init :=
   two_mul_sum_liveEdges_step_le (pathGraph 4) init
+
+/-! ### A triangle with a two-edge tail -/
+
+private abbrev triangleTail : SimpleGraph (Fin 5) :=
+  SimpleGraph.fromRel (fun u v => (u.val < 3 ∧ v.val < 3) ∨ v.val = u.val + 1)
+
+/-- The half bound is strict even though the identity ranking leaves the edge `{3, 4}` alive. -/
+example :
+    liveEdges triangleTail (step triangleTail init (idRanking 5)) = 1 ∧
+    2 * ∑' t, ProbComp.eval (phase triangleTail init) t * (liveEdges triangleTail t : ℝ≥0∞) <
+      liveEdges triangleTail init :=
+  ⟨by decide, two_mul_expect_liveEdges_phase_lt triangleTail init (by decide)⟩
+
+/-- The vertex degrees are `2, 2, 3, 2, 1` and the three triangle edges have overlap ratios
+`1/3`, `1/4`, and `1/4`. Across the 120 rankings the resulting bound on the sum of the surviving
+edge counts improves from 300 to 55. -/
+example : ∑ σ : Ranking (Fin 5), liveEdges triangleTail (step triangleTail init σ) ≤ 55 := by
+  let H := liveGraph triangleTail init.live
+  have h := four_mul_sum_liveEdges_step_add_le triangleTail init
+  dsimp only at h
+  have hcard : Fintype.card (Ranking (Fin 5)) = 120 := by decide
+  have he : liveEdges triangleTail init = 5 := by decide
+  have hself : ∑ v, 120 / (H.degree v + 1) * H.degree v = 390 := by decide
+  have hsum : ∑ v, ∑ u ∈ H.neighborFinset v,
+      120 / (H.neighborFinset u ∪ H.neighborFinset v).card *
+        (H.neighborFinset u ∩ H.neighborFinset v).card = 200 := by decide
+  rw [hcard, he, hself, hsum] at h
+  exact (show ∀ k : ℕ, 4 * k + 2 * 390 + 200 ≤ 2 * (120 * 5) → k ≤ 55 by omega) _ h
 
 /-! ### The algorithm -/
 

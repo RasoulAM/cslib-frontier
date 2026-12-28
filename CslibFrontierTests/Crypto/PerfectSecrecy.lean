@@ -16,6 +16,7 @@ import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Leakage
 import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Pure
 import CslibFrontier.Crypto.Protocols.PerfectSecrecy.ShannonCiphers
 import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Vigenere
+import CslibFrontier.Foundations.GroupTheory.Perm.Counting
 import CslibFrontier.Probability.MutualInformation
 import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.Uniform
@@ -541,7 +542,8 @@ example : _root_.PMF.pure (0 : ZMod 2) ≠ uniformOfFintype (ZMod 2) := by
 /-- Of the `2! · 2! = 4` keys of two alphabets on two letters, the two that send `0` in the
 first column and `0` in the second to the same letter. -/
 example : (Finset.univ.filter fun k : Fin 2 → Equiv.Perm (Fin 2) => k 0 0 = k 1 0).card = 2 := by
-  have h := card_mul_card_apply_eq_apply (p := 2) (c := 0) (c' := 1) (by decide) (0 : Fin 2) 0
+  have h := Cslib.ForMathlib.Equiv.Perm.card_filter_pi_apply_eq_apply_mul (ι := Fin 2) (i := 0)
+    (j := 1) (by decide) (0 : Fin 2) 0
   simp only [Fintype.card_fin, Fintype.card_pi, Fintype.card_perm, Finset.prod_const,
     Finset.card_univ, Nat.factorial_two] at h
   omega

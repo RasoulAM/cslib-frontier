@@ -1494,20 +1494,20 @@ theorem dleqVRFToDDH_queryDistinguisher_ppt_and_negligible
       Turing.MultiTapeTM.ComputableInPolyTime.id' _ isOraclePPT_dleqWordQueryDistinguisher⟩
 
 /-- Negative boundary checks for `dleqVRFVerify`: an out-of-range response `response = F.order d`
-is rejected, and tampering a valid Chaum–Pedersen response `z` to `(z + 1) % F.order d` under a
+is rejected, and tampering a valid Chaum-Pedersen response `z` to `(z + 1) % F.order d` under a
 programmed challenge `cWord` (`cWord.length ≤ chalLen n`) fails because `F.generator d ≠ 0`. -/
 theorem dleqVRFVerify_rejects_outOfRange_and_tampered_response
-    (F : PrimeOrderGroupFamily) (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc)
+    (F : DecodablePrimeOrderGroupFamily) (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc)
     (pk u γ : F.Carrier d) (cWord : List Bool) (hc : cWord.length ≤ chalLen n) (z : ℕ)
     (cache : List (List Bool × List Bool)) :
     let q := F.order d
-    let c : ZMod q := Turing.MultiTapeTM.ofBits cWord
+    let c : ZMod q := dleqChallenge F.toPrimeOrderGroupFamily d cWord
     let pkWord := F.encode d pk
     let inputWord := F.encode d u
     let outputWord := F.encode d γ
     let commitBase := F.encode d ((z : ZMod q) • F.generator d - c • pk)
     let commitInput := F.encode d ((z : ZMod q) • u - c • γ)
-    let query := encDLEQHashQuery F
+    let query := encDLEQHashQuery F.toPrimeOrderGroupFamily
       { groupParameters := d, input := inputWord, publicKey := pkWord, output := outputWord,
         commitBase, commitInput }
     (ProbComp.eval (Prod.fst <$>
@@ -1520,23 +1520,21 @@ theorem dleqVRFVerify_rejects_outOfRange_and_tampered_response
         (dleqWordRO (chalLen n))).run ((query, cWord) :: cache)) = PMF.pure false) := by
   have hrun : ∀ resp : ℕ,
       let q := F.order d
-      let c : ZMod q := Turing.MultiTapeTM.ofBits cWord
+      let c : ZMod q := dleqChallenge F.toPrimeOrderGroupFamily d cWord
       let pkWord := F.encode d pk
       let inputWord := F.encode d u
       let outputWord := F.encode d γ
       let commitBase := F.encode d ((z : ZMod q) • F.generator d - c • pk)
       let commitInput := F.encode d ((z : ZMod q) • u - c • γ)
-      let query := encDLEQHashQuery F
+      let query := encDLEQHashQuery F.toPrimeOrderGroupFamily
         { groupParameters := d, input := inputWord, publicKey := pkWord, output := outputWord,
           commitBase, commitInput }
       ProbComp.eval (Prod.fst <$>
         ((dleqVRFVerify F chalLen n d pkWord inputWord outputWord
           { commitBase, commitInput, response := resp }).runState
           (dleqWordRO (chalLen n))).run ((query, cWord) :: cache)) =
-        PMF.pure (decide (resp < q) &&
-          decide (F.encode d ((resp : ZMod q) • F.generator d) =
-            F.encode d ((z : ZMod q) • F.generator d)) &&
-          decide (F.encode d ((resp : ZMod q) • u) = F.encode d ((z : ZMod q) • u))) := by
+        PMF.pure (dleqVRFVerifyWithChallenge F d pkWord inputWord outputWord
+          { commitBase, commitInput, response := resp } cWord) := by
     intro resp
     have hro : ∀ q, (dleqWordRO (chalLen n) ((), q)).run ((q, cWord) :: cache) =
         pure (cWord, (q, cWord) :: cache) := fun q => by
@@ -1545,19 +1543,25 @@ theorem dleqVRFVerify_rejects_outOfRange_and_tampered_response
     simp only [dleqVRFVerify, ProbOracleComp.runState_bind, ProbOracleComp.runState_map,
       ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
       StateT.run_map, StateT.run_pure, hro, map_pure, pure_bind, List.take_of_length_le hc,
-      F.smul_encode, F.add_encode, sub_add_cancel, ProbComp.eval_pure]
+      ProbComp.eval_pure]
   constructor
   · rw [hrun]
-    simp only [lt_self_iff_false, decide_false, Bool.false_and]
+    refine congrArg PMF.pure (Bool.eq_false_iff.mpr fun h => ?_)
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hlt, _, _⟩ :=
+      (dleqVRFVerifyWithChallenge_eq_true_iff F d _ _ _ _ _).mp h
+    exact lt_irrefl _ hlt
   · rw [hrun]
-    have hne : F.encode d (((z : ZMod (F.order d)) + 1) • F.generator d) ≠
-        F.encode d ((z : ZMod (F.order d)) • F.generator d) := by
-      intro heq
-      have hg := F.encode_injective d heq
-      rw [add_smul, one_smul] at hg
-      exact F.generator_ne_zero d (add_eq_left.mp hg)
-    simp only [ZMod.natCast_mod, Nat.cast_add, Nat.cast_one, hne, decide_false,
-      Bool.and_false, Bool.false_and]
+    refine congrArg PMF.pure (Bool.eq_false_iff.mpr fun h => ?_)
+    obtain ⟨pk', _, _, t₁, _, hpk, _, _, _, _, _, ht₁, _, _, _, _, heqBase, _⟩ :=
+      (dleqVRFVerifyWithChallenge_eq_true_iff F d _ _ _ _ _).mp h
+    have hpkEq : pk' = pk := F.encode_injective d hpk.symm
+    have ht₁Eq : t₁ = (z : ZMod (F.order d)) • F.generator d -
+        (dleqChallenge F.toPrimeOrderGroupFamily d cWord : ZMod (F.order d)) • pk :=
+      F.encode_injective d ht₁.symm
+    rw [hpkEq, ht₁Eq, ZMod.natCast_mod, Nat.cast_add, Nat.cast_one, add_smul, one_smul] at heqBase
+    have h1 := eq_add_of_sub_eq heqBase.symm
+    rw [sub_add_cancel] at h1
+    exact F.generator_ne_zero d (add_eq_left.mp h1)
 
 example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
     {εDDH : ℕ → Cslib.Probability.ControlTime.ControlProfile → ℝ≥0}
@@ -1569,7 +1573,7 @@ example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
       Cslib.PolynomiallyBounded B.profile ∧ ∀ n : ℕ,
         Game.advantage (dleqVRFRealWordGame F setup id dleqWordQueryDistinguisher n)
           (dleqVRFRandomWordGame F setup id dleqWordQueryDistinguisher n) ≤
-          εDDH n B + 7 / (2 : ℝ≥0) ^ n) ∧
+          εDDH n B + 7 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal + 7 / (2 : ℝ≥0) ^ n) ∧
       Game.Indistinguishable (dleqVRFRealWordGame F setup id)
         (dleqVRFRandomWordGame F setup id) (IsOraclePPT Turing.MultiTapeTM.encBool) :=
   ⟨exists_dleqVRFRealWordGame_concrete_le_ddh F setup hDDH
@@ -1616,26 +1620,242 @@ example :
   push_cast
   norm_num
 
+/-- Concrete valid odd-order Schnorr group parameters `(p, q, g) = (23, 11, 2)` for DLEQ-VRF
+positive and negative boundary witnesses. -/
+private def dleqSchnorr23 : schnorrDecodableGroups.Desc where
+  modulus := 23
+  order := 11
+  generatorResidue := 2
+  prime_modulus := by decide
+  prime_order := by decide
+  one_lt_generator := by decide
+  generator_lt := by decide
+  generator_pow := by decide
+
+private lemma dleqSchnorr23_smul_ne_zero (k : ZMod (schnorrDecodableGroups.order dleqSchnorr23))
+    (hk : k ≠ 0) :
+    k • schnorrDecodableGroups.generator dleqSchnorr23 ≠ 0 := by
+  rw [← zero_smul (ZMod (schnorrDecodableGroups.order dleqSchnorr23))
+    (schnorrDecodableGroups.generator dleqSchnorr23)]
+  exact (schnorrDecodableGroups.smul_generator_injective dleqSchnorr23).ne hk
+
 example :
-    let F := CslibFrontierTests.Crypto.PrimeFieldGroups.primeFields
-    let d : F.Desc := ⟨7, by decide⟩
-    let pk : ZMod 7 := 3
-    let u : ZMod 7 := 4
-    let γ : ZMod 7 := 2
+    let F := schnorrDecodableGroups
+    let d := dleqSchnorr23
+    let pk := (3 : ZMod (F.order d)) • F.generator d
+    let u := (4 : ZMod (F.order d)) • F.generator d
+    let γ := (2 : ZMod (F.order d)) • F.generator d
     ((1 / 8 : ℝ≥0) ≤
       Game.succProbability (ProbComp.eval (Prod.fst <$>
         ((dleqVRFVerify F id 3 d (F.encode d pk) (F.encode d u) (F.encode d γ)
-          { commitBase := F.encode d 0, commitInput := F.encode d 0, response := 0 }).runState
-          (dleqWordRO 3)).run []))) ∧
+          { commitBase := F.encode d (-pk), commitInput := F.encode d (-γ),
+            response := 0 }).runState (dleqWordRO 3)).run []))) ∧
       (ProbComp.eval (Prod.fst <$>
         ((dleqVRFVerify F id 0 d (F.encode d pk) (F.encode d u) (F.encode d γ)
-          { commitBase := F.encode d 0, commitInput := F.encode d 0, response := 0 }).runState
-          (dleqWordRO 0)).run []) = PMF.pure true) := by
-  let F := CslibFrontierTests.Crypto.PrimeFieldGroups.primeFields
-  let d : F.Desc := ⟨7, by decide⟩
-  refine ⟨?_, dleqVRFVerify_wrongOutput_chalLen_zero F id 0 rfl d (3 : ZMod 7) 4 2⟩
+          { commitBase := F.encode d (-pk), commitInput := F.encode d (-γ),
+            response := 0 }).runState (dleqWordRO 0)).run []) = PMF.pure true) := by
+  let F := schnorrDecodableGroups
+  let d := dleqSchnorr23
+  have hpk := dleqSchnorr23_smul_ne_zero 3 (by decide)
+  have hu := dleqSchnorr23_smul_ne_zero 4 (by decide)
+  have hγ := dleqSchnorr23_smul_ne_zero 2 (by decide)
+  refine ⟨?_, dleqVRFVerify_wrongOutput_chalLen_zero F id 0 rfl d hpk hu hγ⟩
   rw [← show ((2 : ℝ≥0) ^ 3)⁻¹ = (1 / 8 : ℝ≥0) by norm_num]
-  exact inv_two_pow_le_dleqVRFVerify_wrongOutput F id 3 d (3 : ZMod 7) 4 2
+  exact inv_two_pow_le_dleqVRFVerify_wrongOutput F id 3 d hpk hu hγ
+
+/-- Positive boundary witness on `schnorrDecodableGroups` (`p = 23, q = 11, g = 2`): honest
+evaluation and simulation both verify with probability `1`, and every keypair in the support of
+`dleqVRFKeyGen` has nonzero secret key and non-identity public key. -/
+theorem dleqVRF_schnorr23_honest_complete_and_nonzero_keygen :
+    let F := schnorrDecodableGroups
+    let d := dleqSchnorr23
+    let pk := (5 : ZMod (F.order d)) • F.generator d
+    let u := (2 : ZMod (F.order d)) • F.generator d
+    let γ := (3 : ZMod (F.order d)) • F.generator d
+    (ProbComp.eval (do
+      let pkWord := F.encode d (((5 : ℕ) : ZMod (F.order d)) • F.generator d)
+      let inputWord := F.encode d u
+      let (evalOut, cache) ←
+        ((dleqVRFEval F.toPrimeOrderGroupFamily id 4 d 5 inputWord).runState
+          (dleqWordRO (id 4))).run []
+      match evalOut with
+      | none => return false
+      | some evalOut =>
+        let (ok, _) ←
+          ((dleqVRFVerify F id 4 d pkWord inputWord evalOut.output evalOut.proof).runState
+            (dleqWordRO (id 4))).run cache
+        return ok) = PMF.pure true) ∧
+    (ProbComp.eval (do
+      let pkWord := F.encode d pk
+      let inputWord := F.encode d u
+      let outputWord := F.encode d γ
+      let cWord := [true, false, true, false]
+      let proof ← dleqVRFSimProof F.toPrimeOrderGroupFamily 4 d
+        pkWord inputWord outputWord cWord
+      let query := encDLEQHashQuery F.toPrimeOrderGroupFamily
+        { groupParameters := d, input := inputWord, publicKey := pkWord, output := outputWord,
+          commitBase := proof.commitBase, commitInput := proof.commitInput }
+      let (ok, _) ←
+        ((dleqVRFVerify F id 4 d pkWord inputWord outputWord proof).runState
+          (dleqWordRO (id 4))).run ((query, cWord) :: [])
+      return ok) = PMF.pure true) ∧
+    (∀ kp ∈ (ProbComp.eval (dleqVRFKeyGen F.toPrimeOrderGroupFamily 4 d)).support,
+      1 ≤ kp.secretKey ∧ kp.secretKey < 11 ∧ kp.publicKey ≠ F.encode d 0) := by
+  intro F d pk u γ
+  have hpk := dleqSchnorr23_smul_ne_zero 5 (by decide)
+  have hu := dleqSchnorr23_smul_ne_zero 2 (by decide)
+  have hγ := dleqSchnorr23_smul_ne_zero 3 (by decide)
+  have hsk5 : 5 % F.order d ≠ 0 := by decide
+  refine ⟨dleqVRFVerify_of_eval F id 4 d hsk5 hu [],
+    dleqVRFVerify_of_simProof F id 4 d hpk hu hγ [true, false, true, false] (by decide) [],
+    fun kp hkp => ?_⟩
+  obtain ⟨⟨h1, hlt⟩, _, hne⟩ := of_mem_support_dleqVRFKeyGen F.toPrimeOrderGroupFamily 4 d hkp
+  exact ⟨h1, hlt, hne⟩
+
+/-- Negative boundary witness on `schnorrDecodableGroups` (`p = 23, q = 11, g = 2`):
+`dleqVRFVerify` unconditionally returns `PMF.pure false` on non-canonical padded outputs
+(`γ ++ [false]`), unreduced outputs (`(ofBits γ + 23).bits`), canonical `< 23` order-`2` twist
+outputs (`(23 - ofBits γ).bits`), zero-residue inputs (`[]`), canonical `< 23` order-`2` twist
+public keys (`(22 : ℕ).bits`), and malformed or identity commitments (`[]`, `[true]`). -/
+theorem dleqVRFVerify_schnorr23_rejects_noncanonical_and_twist_words
+    (chalLen : ℕ → ℕ) (n : ℕ) (proof : DLEQVRFProof) (cache : List (List Bool × List Bool)) :
+    let F := schnorrDecodableGroups
+    let d := dleqSchnorr23
+    let pk := F.encode d ((5 : ZMod (F.order d)) • F.generator d)
+    let u := F.encode d ((2 : ZMod (F.order d)) • F.generator d)
+    let γ := F.encode d ((10 : ZMod (F.order d)) • F.generator d)
+    let runV (pkW uW γW : List Bool) (p : DLEQVRFProof) :=
+      ProbComp.eval (Prod.fst <$>
+        ((dleqVRFVerify F chalLen n d pkW uW γW p).runState (dleqWordRO (chalLen n))).run cache)
+    runV pk u (γ ++ [false]) proof = PMF.pure false ∧
+    runV pk u (Turing.MultiTapeTM.ofBits γ + 23).bits proof = PMF.pure false ∧
+    runV pk u (23 - Turing.MultiTapeTM.ofBits γ).bits proof = PMF.pure false ∧
+    runV pk [] γ proof = PMF.pure false ∧
+    runV (22 : ℕ).bits u γ proof = PMF.pure false ∧
+    runV pk u γ { proof with commitBase := [] } = PMF.pure false ∧
+    runV pk u γ { proof with commitBase := [true] } = PMF.pure false := by
+  intro F d pk u γ runV
+  have hγElem := SchnorrGroup.isElem_encode d ((10 : ZMod (F.order d)) • F.generator d)
+  have hγBits : (Turing.MultiTapeTM.ofBits γ).bits = γ := by
+    simp only [SchnorrGroup.isElem, Bool.and_eq_true, beq_iff_eq] at hγElem
+    exact hγElem.1
+  have hγBounds : 0 < Turing.MultiTapeTM.ofBits γ ∧ Turing.MultiTapeTM.ofBits γ < 23 ∧
+      Turing.MultiTapeTM.ofBits γ ^ 11 % 23 = 1 := by
+    simp only [SchnorrGroup.isElem, Bool.and_eq_true, decide_eq_true_eq] at hγElem
+    exact hγElem.2
+  have hpad : F.isElem (d, γ ++ [false]) = false := by
+    have hof : ∀ w : List Bool,
+        Turing.MultiTapeTM.ofBits (w ++ [false]) = Turing.MultiTapeTM.ofBits w := by
+      intro w
+      induction w with
+      | nil => rfl
+      | cons b bs ih =>
+        change Nat.bit b (Turing.MultiTapeTM.ofBits (bs ++ [false])) =
+          Nat.bit b (Turing.MultiTapeTM.ofBits bs)
+        rw [ih]
+    have hne : γ ≠ γ ++ [false] := fun h => by
+      have := congrArg List.length h
+      simp at this
+    simp [F, SchnorrGroup.isElem, hof, Turing.MultiTapeTM.encNat_apply, hγBits, hne]
+  have hunred : F.isElem (d, (Turing.MultiTapeTM.ofBits γ + 23).bits) = false := by
+    simp [F, d, dleqSchnorr23, SchnorrGroup.isElem, Turing.MultiTapeTM.ofBits_bits]
+  have htwist : F.isElem (d, (23 - Turing.MultiTapeTM.ofBits γ).bits) = false := by
+    simp only [F, schnorrDecodableGroups_isElem, SchnorrGroup.isElem,
+      Turing.MultiTapeTM.ofBits_bits, Bool.and_eq_false_iff, decide_eq_false_iff_not]
+    refine Or.inr fun ⟨_, _, hpow⟩ => ?_
+    change (23 - Turing.MultiTapeTM.ofBits γ) ^ 11 % 23 = 1 at hpow
+    have hneg : (((23 - Turing.MultiTapeTM.ofBits γ) ^ 11 % 23 : ℕ) : ZMod 23) = -1 := by
+      rw [ZMod.natCast_mod, Nat.cast_pow, Nat.cast_sub hγBounds.2.1.le, ZMod.natCast_self,
+        zero_sub, Odd.neg_pow (by decide : Odd 11), ← Nat.cast_pow, ← ZMod.natCast_mod,
+        hγBounds.2.2, Nat.cast_one]
+    rw [hpow, Nat.cast_one] at hneg
+    exact absurd hneg (by decide)
+  have hnil : F.isElem (d, []) = false := by
+    rw [schnorrDecodableGroups_isElem]
+    decide
+  have hpk22 : F.isElem (d, (22 : ℕ).bits) = false :=
+    schnorrDecodableGroups_isElem_modulus_sub_one_false d (by decide)
+  have hzeroEnc : F.encode d 0 = [true] := by
+    have : Fact (1 < d.modulus) := ⟨d.prime_modulus.one_lt⟩
+    change ((((1 : (ZMod d.modulus)ˣ) : ZMod d.modulus).val).bits) = [true]
+    rw [Units.val_one, ZMod.val_one]
+    rfl
+  refine ⟨dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge, hpad],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge, hunred],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge, htwist],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge, hnil],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge, hpk22],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge, hnil],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge, hzeroEnc]⟩
+
+/-- Universal negative boundary witness across every `DecodablePrimeOrderGroupFamily`:
+zero secret keys are excluded from `dleqVRFKeyGen`, `dleqVRFEval` rejects `sk = 0` and identity
+inputs and never emits an identity commitment `commitBase = F.encode d 0`, `dleqVRFVerify` rejects
+identity `pk`, `input`, and `commitBase`, and fixed-proof word-level output uniqueness holds even
+under the all-`false` challenge word `List.replicate (chalLen n) false`. -/
+theorem dleqVRF_rejects_degenerate_inputs_and_enforces_zero_challenge_uniqueness
+    (F : DecodablePrimeOrderGroupFamily) (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc)
+    (sk : ℕ) (pk input output₁ output₂ : List Bool) (proof : DLEQVRFProof)
+    (cBits : List Bool) (cache : List (List Bool × List Bool)) :
+    let zeroC := List.replicate (chalLen n) false
+    (({ secretKey := 0, publicKey := F.encode d 0 } : DLEQVRFKeyPair) ∉
+      (ProbComp.eval (dleqVRFKeyGen F.toPrimeOrderGroupFamily n d)).support) ∧
+    (dleqVRFEval F.toPrimeOrderGroupFamily chalLen n d 0 input = pure none) ∧
+    (dleqVRFEval F.toPrimeOrderGroupFamily chalLen n d sk (F.encode d 0) = pure none) ∧
+    (∀ out : DLEQVRFEvalOutput,
+      (some out, ()) ∈ (ProbOracleComp.runWith
+        (fun (_ : Unit × List Bool) (_ : Unit) => PMF.pure (cBits, ()))
+        (dleqVRFEval F.toPrimeOrderGroupFamily chalLen n d sk input) ()).support →
+      out.proof.commitBase ≠ F.encode d 0) ∧
+    (ProbComp.eval (Prod.fst <$>
+      ((dleqVRFVerify F chalLen n d (F.encode d 0) input output₁ proof).runState
+        (dleqWordRO (chalLen n))).run cache) = PMF.pure false) ∧
+    (ProbComp.eval (Prod.fst <$>
+      ((dleqVRFVerify F chalLen n d pk (F.encode d 0) output₁ proof).runState
+        (dleqWordRO (chalLen n))).run cache) = PMF.pure false) ∧
+    (ProbComp.eval (Prod.fst <$>
+      ((dleqVRFVerify F chalLen n d pk input output₁
+        ⟨F.encode d 0, F.encode d 0, 0⟩).runState (dleqWordRO (chalLen n))).run cache) =
+      PMF.pure false) ∧
+    (dleqVRFVerifyWithChallenge F d pk input output₁ proof zeroC = true →
+      dleqVRFVerifyWithChallenge F d pk input output₂ proof zeroC = true →
+      output₁ = output₂) := by
+  refine ⟨fun h0 => by
+      obtain ⟨⟨h1, _⟩, _, _⟩ := of_mem_support_dleqVRFKeyGen F.toPrimeOrderGroupFamily n d h0
+      exact Nat.not_succ_le_zero 0 h1,
+    dleqVRFEval_zero_sk F.toPrimeOrderGroupFamily chalLen n d input,
+    dleqVRFEval_encode_zero F.toPrimeOrderGroupFamily chalLen n d sk,
+    fun out hout => ?_,
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge],
+    dleqVRFVerify_eq_pure_false_of_forall_false F chalLen n d _ _ _ _ cache fun _ => by
+      simp [dleqVRFVerifyWithChallenge],
+    fun h1 h2 => dleqVRFVerifyWithChallenge_output_eq_of_eq F d pk input output₁ output₂ proof
+      (List.replicate (chalLen n) false) h1 h2⟩
+  by_cases hbad : ((sk % F.toPrimeOrderGroupFamily.order d == 0) ||
+      (input == F.toPrimeOrderGroupFamily.encode d 0)) = true
+  · simp [dleqVRFEval, hbad] at hout
+  · simp only [dleqVRFEval, hbad, Bool.false_eq_true, ↓reduceIte, ProbOracleComp.runWith_bind,
+      ProbOracleComp.runWith_sample, ProbOracleComp.runWith_map, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, PMF.mem_support_bind_iff, PMF.mem_support_pure_iff,
+      Prod.mk.injEq, Option.some.injEq] at hout
+    rcases hout with ⟨r, hr, _, _, hEq, _⟩
+    rw [PMF.mem_support_map_iff] at hr
+    rcases hr with ⟨r', hr', rfl⟩
+    subst hEq
+    rw [F.smul_encode]
+    refine (F.encode_injective d).ne ?_
+    rw [← zero_smul (ZMod (F.order d)) (F.generator d), (F.smul_generator_injective d).ne_iff]
+    exact F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr'
 
 example :
     nizkAdaptiveSoundnessError 1 1 7 (7 : ℝ≥0)⁻¹ < 1 ∧

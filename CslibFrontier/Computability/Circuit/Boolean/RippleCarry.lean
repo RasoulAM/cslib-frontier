@@ -30,21 +30,6 @@ namespace Cslib.Circuits.Boolean
 
 open Cslib.BitString
 
-private theorem nonlinearCost_con_false :
-    Boolean.nonlinearCost (fullInterpretation (k := 2)) (.con false) = 0 :=
-  (Boolean.nonlinearCost_eq_zero_iff _ _).mpr (BitString.isAffine_const rfl)
-
-/-- A binary XOR gate in the full Boolean signature has zero nonlinear cost. -/
-theorem nonlinearCost_fullBinaryXor :
-    Boolean.nonlinearCost (fullInterpretation (k := 2)) (.fn fun v => xor (v 0) (v 1)) = 0 :=
-  (Boolean.nonlinearCost_eq_zero_iff _ _).mpr (BitString.isAffine_of_fin2_xor rfl)
-
-private theorem nonlinearCost_and :
-    Boolean.nonlinearCost (fullInterpretation (k := 2)) (.fn fun v => v 0 && v 1) = 1 := by
-  simp only [Boolean.nonlinearCost, ite_eq_right_iff]
-  intro h
-  exact absurd (h ![true, false] ![false, true] ![false, false]) (by decide)
-
 private def fullAdderStageProg : Program (fullSignature 2 Bool) 3 5 :=
   let xorOp : (fullSignature 2 Bool).Op := .fn fun v => xor (v 0) (v 1)
   let andOp : (fullSignature 2 Bool).Op := .fn fun v => v 0 && v 1
@@ -82,7 +67,7 @@ private theorem fullAdderStageProg_lines_ne_sum (g : Fin 5)
 private theorem nonlinearCost_fullAdderStageProg :
     fullAdderStageProg.cost (Boolean.nonlinearCost (fullInterpretation (k := 2))) = 1 := by
   simp only [fullAdderStageProg, Program.cost_gate, Program.cost_empty, nonlinearCost_fullBinaryXor,
-    nonlinearCost_and]
+    nonlinearCost_fullBinaryAnd]
 
 private def rippleStagesProg (k : ℕ) :
     (m : ℕ) → m ≤ k → Program (fullSignature 2 Bool) (k + k) (5 * m + 1) :=
@@ -243,7 +228,7 @@ private theorem nonlinearCost_rippleStagesProg (k : ℕ) :
     change (Program.empty (σ := fullSignature 2 Bool) (inputCount := k + k) |>.gate
         ⟨.con false, Fin.elim0⟩).cost
       (Boolean.nonlinearCost (fullInterpretation (k := 2))) = 0
-    rw [Program.cost_gate, Program.cost_empty, nonlinearCost_con_false]
+    rw [Program.cost_gate, Program.cost_empty, nonlinearCost_full_con]
   | m + 1, hm => by
     rw [rippleStagesProg_succ, Program.cost_append,
       nonlinearCost_rippleStagesProg k m (Nat.le_of_succ_le hm), nonlinearCost_fullAdderStageProg]

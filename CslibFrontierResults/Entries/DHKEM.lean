@@ -26,6 +26,10 @@ register_result "katz-lindell-dhkem-rom-cca-theorem-12-22" where
     Cslib.Crypto.DecodablePrimeOrderGroupFamily.GapCDH.dhKEMROMINDCCA,
     Cslib.Crypto.DecodablePrimeOrderGroupFamily.advantage_dhKEMCCAWordGame_le
   ]
+  review := .recorded
+  reviewNote := "Source unavailable: KatzLindell2020 (Introduction to Modern Cryptography, 3rd \
+    ed., CRC Press) is a paywalled commercial textbook with no open PDF (checked \
+    https://www.cs.umd.edu/~jkatz/imc.html). Not yet verified."
   scope := "Over a decodable prime-order group family F with group parameters drawn from an \
     arbitrary setup : ℕ → PMF F.Desc (in place of an efficient generator G(1^n)) and a key length \
     keyLen computable in polynomial time in unary (keyLen = id gives the n-bit keys of \

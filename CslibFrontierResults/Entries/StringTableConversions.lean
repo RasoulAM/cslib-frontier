@@ -22,6 +22,13 @@ register_result "z-table-to-kmp-prefix-table" where
       locator := "IWOCA 2013, published abstract, p. 41" }
   ]
   theorems := [Cslib.Algorithms.WordRAM.ZFunction.toPrefixProgram_executes_zArray]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary source BlandKucherovSmyth2013 (IWOCA 2013, LNCS 8288, pp. 41-53, DOI \
+    10.1007/978-3-642-45278-9_5) is paywalled and HAL hal-00824756 hosts metadata only. Lean \
+    theorem toPrefixProgram_executes_zArray and referenced Z/KMP definitions were inspected and \
+    show no internal defects. Not yet verified."
   scope := "For a word of length n over any alphabet with decidable equality, the standard \
     Word-RAM reads only its zero-based Z-table and writes its KMP table. The library's \
     implementation takes at most 20n + 9 instructions including halt, with 2n + 1 fitting a word."
@@ -34,6 +41,13 @@ register_result "kmp-prefix-table-to-z-table" where
       locator := "IWOCA 2013, published abstract, p. 41" }
   ]
   theorems := [Cslib.Algorithms.WordRAM.ZFunction.fromPrefixProgram_executes_computePrefix]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because \
+    primary source BlandKucherovSmyth2013 (IWOCA 2013, LNCS 8288, pp. 41-53, DOI \
+    10.1007/978-3-642-45278-9_5) is paywalled and HAL hal-00824756 hosts metadata only. Lean \
+    theorem fromPrefixProgram_executes_computePrefix and referenced Z/KMP definitions were \
+    inspected and show no internal defects. Not yet verified."
   scope := "For a word of length n over any alphabet with decidable equality, the standard \
     Word-RAM reads only its KMP table and writes its zero-based Z-table. The library's \
     implementation takes at most 50n + 19 instructions including halt, with 2n + 1 fitting a word."

@@ -930,21 +930,6 @@ private theorem leafSlotPos_disj_of_ne {u₁ b₁ u₂ b₂ : ℕ}
     (fun h1 => (Nat.add_assoc _ _ _).le.trans (Nat.add_le_add_left (mul_add_le_of_lt h1) _))
     (fun h1 => (Nat.add_assoc _ _ _).le.trans (Nat.add_le_add_left (mul_add_le_of_lt h1) _))
 
-private theorem decodeSlotOff_leaf_eq {w base ℓ₀ rootU1 u₀ rel sl : ℕ} (mem : ℕ → ℕ)
-    (hrel : rel < 2 ^ ((canonicalSchedule h).idBits ℓ₀ / 4))
-    (hsl : sl < 2 ^ ((canonicalSchedule h).idBits ℓ₀ / 4)) :
-    let P := canonicalSchedule h
-    decodeSlotOff (mkCanonicalSlotDecodeCfg h w base ℓ₀ rootU1 u₀) mem
-        (packSlotCode (P.idBits ℓ₀ / 4) P.depth rel sl) =
-      leafSlotPos h (subtreeBase P ℓ₀ u₀ P.depth + rel) sl := by
-  intro P
-  obtain ⟨hs, hr, hℓ⟩ := slotCode_packSlotCode (ℓ := P.depth) hrel hsl
-  have hd2 : 2 ≤ P.depth := P.two_le_depth
-  dsimp only [decodeSlotOff, mkCanonicalSlotDecodeCfg]
-  rw [hℓ, hr, hs, ite_eq_right (by omega : ¬ P.depth ≤ 1), ite_eq_right (Nat.lt_irrefl P.depth),
-    ite_eq_left rfl, Nat.shiftLeft_eq]
-  rfl
-
 private abbrev lRangeF (h : ValidRegime U V n R p_min q_min p_max q_max)
     (w base ℓ₀ u₀ sv cnt e₀ e₁ : ℕ) (m₀ m : ℕ → ℕ) : Prop :=
   let P := canonicalSchedule h

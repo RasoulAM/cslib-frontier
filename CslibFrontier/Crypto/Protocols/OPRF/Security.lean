@@ -31,6 +31,7 @@ import CslibFrontier.Languages.Probabilistic.UniformNat.LowerBound
 import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
+import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
@@ -50,19 +51,29 @@ deviating-sender wrong-output randomness bound for `OPRF2` (p. 456).
   `includePK = true` for `OPRF2`, and `pk = []` when `includePK = false` for `OPRF1`) and oracle
   access `OPRFOp` to `.hashIn` (`H`), `.hashOut` (`H'`), and `.eval` (`F'(k, ·)` in real vs. an
   independent random function `R(·)` in ideal).
-* **Certified CDH reduction (`oprfToCDHWord`, `isPPTOn_oprfToCDHWord`, `CDH.oprfWordPRF`):** using
+* **Concrete single-parameter CDH reduction (`oprfPRFConcreteError`,
+  `oprfPRFConcreteError_mono`, `oprfPRFConcreteError_lt_one`, `advantage_oprfPRFWord_le`):** using
   eager-versus-lazy random-oracle presampling (`RandomOracle.eval_link_roEagerPkg_eq_roLazyPkg`)
-  for `H`-queries, `CloseTo`
-  uniform-exponent hops, `ProbOracleComp.closeTo_runWith_of_untilBad_inv`, and
-  `CDH.negligible_expected_inv_order`, standard `F.toPrimeOrderGroupFamily.CDH setup` (zero novel
-  hardness assumptions!) implies both `OPRF2` (`includePK = true`) and `OPRF1`
-  (`includePK = false`) word-level ROM PRF security whenever `setup` has polynomially bounded
-  description and group-element encodings.
+  for `H`-queries, `CloseTo` uniform-exponent hops, and
+  `ProbOracleComp.closeTo_runWith_of_untilBad_inv`, every `Q`-query distinguisher admits an
+  explicit quantitative advantage bound over EVERY setup, including fixed single-curve suites such
+  as P-256, P-384, Ristretto255, and BLS12-381 G1 with constant RFC 9497 output lengths.
+  Fixed-curve callers should combine `advantage_oprfPRFWord_le` with
+  `DecodablePrimeOrderGroupFamily.succProbability_cdhWordGame_le_cdhGame` and
+  `oprfPRFConcreteError_lt_one`.
+* **Asymptotic recovery and fixed-curve sharpness (`WordCDH.oprfWordPRF`, `CDH.oprfWordPRF`,
+  `oprfIdentityHashDistinguisher`, `expected_inv_order_le_two_mul_advantage_oprfPRFWord`,
+  `not_oprfWordPRF_of_order_le`):** on growing-order families where expected inverse group order
+  and CDH advantage are negligible, asymptotic `OPRFWordPRF` follows with zero novel hardness
+  assumptions; conversely, the 2-query strict oracle-PPT distinguisher
+  `oprfIdentityHashDistinguisher` achieves advantage at least `(2 * q)⁻¹` whenever `H([])` hits the
+  identity, refuting asymptotic `OPRFWordPRF` on every bounded-order or single-curve family and
+  confirming sharpness of the inverse-order floor in `oprfPRFConcreteError`.
 * **Deviating-sender `OPRF2` security (`oprf2_deviating_sender_hit_le`,
-  `closeTo_oprf2_deviating_sender_rom_eval`):** when a deviating `OPRF2` sender adds `dev v ≠ 0` to
-  `k • v`, the fair-coin receiver's unblinded output hits any fixed set of `Q` sender queries to
-  `H'` with probability at most `Q / (F.order d - 1) + 2 / 2 ^ n`, leaving `H'(x, unblinded)` close
-  to uniform.
+  `closeTo_oprf2_deviating_sender_rom_eval`):** over a `DecodablePrimeOrderGroupFamily`, when a
+  deviating `OPRF2` sender adds `dev v ≠ 0` to `k • v`, the fair-coin receiver's validated
+  unblinded output hits any fixed set of `Q` sender queries to `H'` with probability at most
+  `Q / (F.order d - 1) + 2 / 2 ^ n`, leaving `H'(x, unblinded)` close to uniform.
 
 ## Main definitions
 
@@ -76,18 +87,31 @@ deviating-sender wrong-output randomness bound for `OPRF2` (p. 456).
   `Cslib.Crypto.Protocols.OPRF.OPRFWordPRF`: fair-coin word-level ROM PRF games and security notion.
 * `Cslib.Crypto.Protocols.OPRF.oprfToCDHWord`: certified strict-PPT reduction from `OPRFWordPRF` to
   word-level `WordCDH`.
+* `Cslib.Crypto.Protocols.OPRF.oprfPRFConcreteError`: concrete single-parameter OPRF ROM advantage
+  error surface.
+* `Cslib.Crypto.Protocols.OPRF.oprfIdentityHashDistinguisher`: 2-query uniform strict oracle-PPT
+  distinguisher matching `H'([], encode d 0)` against `eval([])`.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.OPRF.isPPTOn_oprfToCDHWord`: uniform strict-PPT certificate for
   `oprfToCDHWord`.
+* `Cslib.Crypto.Protocols.OPRF.oprfPRFConcreteError_mono`,
+  `Cslib.Crypto.Protocols.OPRF.oprfPRFConcreteError_lt_one`,
+  `Cslib.Crypto.Protocols.OPRF.advantage_oprfPRFWord_le`: concrete single-parameter bounds and
+  `< 1` regime threshold applying to every setup including fixed concrete curves (combine with
+  `DecodablePrimeOrderGroupFamily.succProbability_cdhWordGame_le_cdhGame` for typed CDH).
 * `Cslib.Crypto.Protocols.OPRF.WordCDH.oprfWordPRF`,
-  `Cslib.Crypto.Protocols.OPRF.CDH.oprfWordPRF`: `F.WordCDH setup` (and
-  `F.toPrimeOrderGroupFamily.CDH setup` when decodable) implies
-  `OPRFWordPRF F setup includePK outLen` for both `OPRF2` (`true`) and `OPRF1` (`false`).
+  `Cslib.Crypto.Protocols.OPRF.CDH.oprfWordPRF`: asymptotic `OPRFWordPRF` on growing-order
+  families from `WordCDH` and typed `CDH`.
+* `Cslib.Crypto.Protocols.OPRF.isOraclePPTOn_oprfIdentityHashDistinguisher`,
+  `Cslib.Crypto.Protocols.OPRF.expected_inv_order_le_two_mul_advantage_oprfPRFWord`,
+  `Cslib.Crypto.Protocols.OPRF.inv_two_mul_order_le_advantage_oprfPRFWord`,
+  `Cslib.Crypto.Protocols.OPRF.not_oprfWordPRF_of_order_le`: 2-query inverse-order sharpness lower
+  bound and bounded-order / fixed-curve asymptotic impossibility of `OPRFWordPRF`.
 * `Cslib.Crypto.Protocols.OPRF.oprf2_deviating_sender_hit_le`,
   `Cslib.Crypto.Protocols.OPRF.closeTo_oprf2_deviating_sender_rom_eval`: `OPRF2` deviating-sender
-  output randomness bounds.
+  output randomness bounds over `DecodablePrimeOrderGroupFamily`.
 
 ## References
 
@@ -1255,11 +1279,14 @@ private theorem oprf_pk_eq (includePK : Bool) (kExp : ℕ) :
       oprfPK F d includePK (kExp : ZMod (F.order d)) := by
   cases includePK <;> simp [oprfPK, F.smul_encode]
 
-private theorem closeTo_unifExp_sampleExp (n : ℕ) :
-    CloseTo (unifExp F d) ((ProbComp.eval (F.sampleExp n d)).map (Nat.cast : ℕ → ZMod (F.order d)))
-      (1 / 2 ^ n : ℝ≥0∞) := by
-  simpa only [ENNReal.coe_div (pow_ne_zero n two_ne_zero), ENNReal.coe_one, ENNReal.coe_pow,
-    ENNReal.coe_ofNat] using F.closeTo_uniform_sampleExp n d
+private theorem closeTo_unifExp_sampleNonzeroExp (n : ℕ) :
+    CloseTo (unifExp F d)
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).map (Nat.cast : ℕ → ZMod (F.order d)))
+      ((F.order d : ℝ≥0∞)⁻¹ + (1 / 2 ^ n : ℝ≥0∞)) := by
+  have hq0 : (F.order d : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order d).ne_zero
+  simpa only [ENNReal.coe_add, ENNReal.coe_inv hq0, ENNReal.coe_natCast,
+    ENNReal.coe_div (pow_ne_zero n two_ne_zero), ENNReal.coe_one, ENNReal.coe_pow,
+    ENNReal.coe_ofNat] using F.closeTo_sampleNonzeroExp_uniform n d
 
 section Reduction
 
@@ -1353,21 +1380,22 @@ private theorem oprfCDHState_win_bound {k b : ZMod (F.order d)} (hb : b ≠ 0) {
 private theorem closeTo_oprfPRF_real_unif {Q : ℕ}
     (hQ : ∀ pk, IsValidPK F d pk → (adversary (n, d, pk)).IsQueryBounded Q) :
     CloseTo
-      ((ProbComp.eval (F.sampleExp n d)).bind fun kExp =>
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).bind fun kExp =>
         let pk := if includePK then F.smul (d, kExp, F.encode d (F.generator d)) else []
         (ProbComp.eval (((adversary (n, d, pk)).runState fun q =>
           oprfPRFRealHandler F n d (outLen n) kExp q).run ([], []))).map Prod.fst)
       ((unifExp F d).bind fun k =>
         (ProbOracleComp.runWith (oprfRealElemHandler F d k (outLen n) (oprfElemUnifDist F d))
           (adversary (n, d, oprfPK F d includePK k)) (emptyC, emptyC)).map Prod.fst)
-      (((Q + 1 : ℕ) : ℝ≥0∞) / 2 ^ n) := by
+      ((F.order d : ℝ≥0∞)⁻¹ + ((Q + 1 : ℕ) : ℝ≥0∞) / 2 ^ n) := by
   simp_rw [oprf_pk_eq, runWith_realList_eq_realElem]
-  have h1 := CloseTo.bind (closeTo_unifExp_sampleExp F d n).symm fun k _ =>
+  have h1 := CloseTo.bind (closeTo_unifExp_sampleNonzeroExp F d n).symm fun k _ =>
     closeTo_oprfRealElem_runWith (k := k) (outLen n) (closeTo_oprfElemUnif_samp F d n).symm
       (hQ _ (isValidPK_oprfPK F d includePK k))
   simp only [PMF.bind_map, Function.comp_def] at h1
   exact h1.mono (le_of_eq (by
-    simp only [Nat.cast_add, Nat.cast_one, div_eq_mul_inv, add_mul, one_mul, add_comm]))
+    simp only [Nat.cast_add, Nat.cast_one, div_eq_mul_inv]
+    ring))
 
 private theorem closeTo_oprfPRF_unif_ideal {Q : ℕ}
     (hQ : ∀ pk, IsValidPK F d pk → (adversary (n, d, pk)).IsQueryBounded Q) :
@@ -1375,18 +1403,19 @@ private theorem closeTo_oprfPRF_unif_ideal {Q : ℕ}
       ((unifExp F d).bind fun k =>
         (ProbOracleComp.runWith (oprfIdealElemHandler F d (outLen n) (oprfElemUnifDist F d))
           (adversary (n, d, oprfPK F d includePK k)) (emptyC, emptyC, emptyC)).map Prod.fst)
-      ((ProbComp.eval (F.sampleExp n d)).bind fun kExp =>
+      ((ProbComp.eval (F.sampleNonzeroExp n d)).bind fun kExp =>
         let pk := if includePK then F.smul (d, kExp, F.encode d (F.generator d)) else []
         (ProbComp.eval (((adversary (n, d, pk)).runState fun q =>
           oprfPRFIdealHandler F n d (outLen n) q).run ([], [], []))).map Prod.fst)
-      (((Q + 1 : ℕ) : ℝ≥0∞) / 2 ^ n) := by
+      ((F.order d : ℝ≥0∞)⁻¹ + ((Q + 1 : ℕ) : ℝ≥0∞) / 2 ^ n) := by
   simp_rw [oprf_pk_eq, runWith_idealList_eq_idealElem]
-  have h1 := CloseTo.bind (closeTo_unifExp_sampleExp F d n) fun k _ =>
+  have h1 := CloseTo.bind (closeTo_unifExp_sampleNonzeroExp F d n) fun k _ =>
     (closeTo_oprfIdealElem_runWith (outLen n) (closeTo_oprfElemUnif_samp F d n)
       (hQ _ (isValidPK_oprfPK F d includePK k))).map Prod.fst
   simp only [PMF.bind_map, Function.comp_def] at h1
   exact h1.mono (le_of_eq (by
-    simp only [Nat.cast_add, Nat.cast_one, div_eq_mul_inv, add_mul, one_mul, add_comm]))
+    simp only [Nat.cast_add, Nat.cast_one, div_eq_mul_inv]
+    ring))
 
 private theorem oprfElemWin_prob_le_cdh (k : ZMod (F.order d)) {Q : ℕ}
     (hQ : ∀ pk, IsValidPK F d pk → (adversary (n, d, pk)).IsQueryBounded Q) :
@@ -1472,21 +1501,21 @@ private theorem closeTo_oprfPRF_unif_mid {Q : ℕ}
 
 end Reduction
 
-private theorem oprfWordPRF_query_bound {F : PrimeOrderGroupFamily} {setup : ℕ → PMF F.Desc}
+private theorem oprfWordPRF_query_bound {F : PrimeOrderGroupFamily} {Bdesc : ℕ → ℕ}
+    (hBdesc : PolynomiallyBounded Bdesc)
     {adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp Bool}
-    (hdesc : ∃ c k : ℕ, ∀ n, ∀ d ∈ (setup n).support,
-      (F.encDesc d).length ≤ c * (n + 1) ^ k)
     (hA : IsOraclePPTOn (encOPRFPRFInput F) encBool adversary) :
-    ∃ Q : ℕ → ℕ, PolynomiallyBounded Q ∧ ∀ n, ∀ d ∈ (setup n).support, ∀ pk,
-      IsValidPK F d pk → (adversary (n, d, pk)).IsQueryBounded (Q n) := by
-  obtain ⟨cd, kd, hdesc_le⟩ := hdesc
+    ∃ Q : ℕ → ℕ, PolynomiallyBounded Q ∧ ∀ (n : ℕ) (d : F.Desc),
+      (F.encDesc d).length ≤ Bdesc n → ∀ pk,
+        IsValidPK F d pk → (adversary (n, d, pk)).IsQueryBounded (Q n) := by
+  obtain ⟨cd, kd, hdesc_le⟩ := polynomiallyBounded_iff_le.mp hBdesc
   obtain ⟨ce, ke, henc_le⟩ := F.exists_length_encode_le
   obtain ⟨ca, da, hQ_raw⟩ := hA.query_bounds
   let Ld (n : ℕ) : ℕ := cd * (n + 1) ^ kd
   let B (n : ℕ) : ℕ := ce * (Ld n + 1) ^ ke
   let Q (n : ℕ) : ℕ := ca * (2 * n + 4 * Ld n + 4 * B n + 8) ^ da
   refine ⟨Q, by dsimp only [Q, B, Ld]; fun_prop, fun n d hd pk hpk => ?_⟩
-  have hdesc_n : (F.encDesc d).length ≤ Ld n := hdesc_le n d hd
+  have hdesc_n : (F.encDesc d).length ≤ Ld n := hd.trans (hdesc_le n)
   have hpk_le : pk.length ≤ B n := by
     rcases hpk with rfl | ⟨x, rfl⟩
     · simp
@@ -1497,11 +1526,104 @@ private theorem oprfWordPRF_query_bound {F : PrimeOrderGroupFamily} {setup : ℕ
 
 end Hybrid
 
+/-! ### Concrete single-parameter bounds and asymptotic recovery -/
+
+/-- Concrete single-parameter OPRF ROM pseudorandomness error surface:
+`(4 * Q + 2) / 2 ^ n + (Q + 3) * invOrder + Q * cdhProb`. -/
+@[expose] noncomputable def oprfPRFConcreteError (Q n : ℕ) (invOrder cdhProb : ℝ≥0) : ℝ≥0 :=
+  ((4 * Q + 2 : ℕ) : ℝ≥0) / 2 ^ n + ((Q + 3 : ℕ) : ℝ≥0) * invOrder + (Q : ℝ≥0) * cdhProb
+
+/-- Monotonicity of `oprfPRFConcreteError` in the query budget, inverse group order, and CDH
+success probability. -/
+theorem oprfPRFConcreteError_mono {Q₁ Q₂ n : ℕ} {inv₁ inv₂ cdh₁ cdh₂ : ℝ≥0}
+    (hQ : Q₁ ≤ Q₂) (hinv : inv₁ ≤ inv₂) (hcdh : cdh₁ ≤ cdh₂) :
+    oprfPRFConcreteError Q₁ n inv₁ cdh₁ ≤ oprfPRFConcreteError Q₂ n inv₂ cdh₂ := by
+  dsimp only [oprfPRFConcreteError]
+  gcongr
+
+/-- Concrete `< 1` parameter-regime certificate for `oprfPRFConcreteError`: whenever
+`4 * (4 * Q + 2) ≤ 2 ^ n`, `4 * (Q + 3) * invOrder ≤ 1`, and `2 * Q * cdhProb < 1`, the concrete
+OPRF advantage bound is strictly below `1`. -/
+theorem oprfPRFConcreteError_lt_one {Q n : ℕ} {invOrder cdhProb : ℝ≥0}
+    (hn : 4 * (4 * Q + 2) ≤ 2 ^ n)
+    (hord : 4 * ((Q + 3 : ℕ) : ℝ≥0) * invOrder ≤ 1)
+    (hcdh : 2 * (Q : ℝ≥0) * cdhProb < 1) :
+    oprfPRFConcreteError Q n invOrder cdhProb < 1 := by
+  rw [← NNReal.coe_lt_coe]
+  dsimp only [oprfPRFConcreteError]
+  have h1 : ((4 * Q + 2 : ℕ) : ℝ) / (2 : ℝ) ^ n ≤ 1 / 4 := by
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    exact_mod_cast (by omega : (4 * Q + 2) * 4 ≤ 1 * 2 ^ n)
+  have h2 : ((Q + 3 : ℕ) : ℝ) * (invOrder : ℝ) ≤ 1 / 4 := by
+    cast_linarith [hord]
+  have h3 : (Q : ℝ) * (cdhProb : ℝ) < 1 / 2 := by
+    cast_linarith [hcdh]
+  simp only [NNReal.coe_add, NNReal.coe_div, NNReal.coe_mul, NNReal.coe_natCast, NNReal.coe_pow,
+    NNReal.coe_ofNat, NNReal.coe_one]
+  linarith
+
+/-- **Concrete single-parameter CDH-to-OPRF advantage bound** ([BonehShoup2023], §11.6.3,
+eq. (11.21) and Exercise 11.3, p. 458): applies to EVERY `PrimeOrderGroupFamily`, EVERY `setup`
+(including fixed single-curve suites such as P-256, P-384, Ristretto255, and BLS12-381 G1), EVERY
+`includePK` (`OPRF1` or `OPRF2`), and EVERY `outLen` (including constant RFC 9497 output lengths).
+For any distinguisher making at most `Q` queries on valid inputs `(n, d, pk)` for
+`d ∈ (setup n).support`, its advantage is bounded by `oprfPRFConcreteError`. -/
+theorem advantage_oprfPRFWord_le (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
+    (includePK : Bool) (outLen : ℕ → ℕ)
+    (adversary : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp Bool) (n Q : ℕ)
+    (hQ : ∀ d ∈ (setup n).support, ∀ pk,
+      (pk = [] ∨ ∃ x : F.Carrier d, pk = F.encode d x) →
+        (adversary (n, d, pk)).IsQueryBounded Q) :
+    Game.advantage (oprfPRFWordRealGame F setup includePK outLen adversary n)
+        (oprfPRFWordIdealGame F setup includePK outLen adversary n) ≤
+      oprfPRFConcreteError Q n (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal
+        (Game.succProbability (F.cdhWordGame setup
+          (oprfToCDHWord F includePK outLen adversary) n)) := by
+  rw [← ENNReal.coe_le_coe, ← Game.closeTo_iff_coe_advantage_le]
+  have hcdh_true : (Game.succProbability (F.cdhWordGame setup
+      (oprfToCDHWord F includePK outLen adversary) n) : ℝ≥0∞) =
+      ∑' d : F.Desc, setup n d * oprfExpCDHWin F d includePK outLen adversary n := by
+    rw [Game.coe_succProbability_ennreal]
+    simp [PrimeOrderGroupFamily.cdhWordGame, Game.withSetup, ProbComp.eval_bind,
+      ProbComp.eval_uniform, PMF.bind_apply, PMF.map_apply, oprfExpCDHWin, oprfCDHWinProb,
+      unifExp]
+  have hinv_eq : ((∑' d : F.Desc, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal : ℝ≥0∞) =
+      ∑' d : F.Desc, setup n d * (F.order d : ℝ≥0∞)⁻¹ :=
+    ENNReal.coe_toNNReal (F.expected_inv_order_ne_top (setup n))
+  simp only [oprfPRFWordRealGame, oprfPRFWordIdealGame, oprfKeyGenWord, Game.withSetup, pmf_norm]
+  refine (CloseTo.bind_right_tsum (setup n)
+    (err := fun d => ((4 * Q + 2 : ℕ) : ℝ≥0∞) / 2 ^ n +
+      ((Q + 3 : ℕ) : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ +
+      (Q : ℝ≥0∞) * oprfExpCDHWin F d includePK outLen adversary n) fun d hd => ?_).mono
+    (le_of_eq ?_)
+  · game_trans using
+      [closeTo_oprfPRF_real_unif F d includePK outLen adversary n (hQ d hd),
+       closeTo_oprfPRF_unif_mid F d includePK outLen adversary n (hQ d hd),
+       closeTo_oprfPRF_unif_ideal F d includePK outLen adversary n (hQ d hd)]
+    refine le_of_eq ?_
+    simp only [div_eq_mul_inv]
+    push_cast
+    ring
+  · simp_rw [mul_add]
+    rw [tsum_add, tsum_add, ENNReal.tsum_mul_right, (setup n).tsum_coe, one_mul]
+    simp_rw [mul_left_comm ((setup n) _)]
+    rw [ENNReal.tsum_mul_left, ENNReal.tsum_mul_left, ← hcdh_true, ← hinv_eq]
+    dsimp only [oprfPRFConcreteError]
+    push_cast [ENNReal.coe_div (pow_ne_zero n two_ne_zero)]
+    rfl
+
 /-- **Word-level CDH implies Diffie–Hellman OPRF pseudorandomness** ([BonehShoup2023], §11.6.3,
 eq. (11.21) and Exercise 11.3, p. 458): every uniform strict oracle-PPT distinguisher against
 `OPRF2` (`includePK = true`) or `OPRF1` (`includePK = false`) has negligible advantage under
 `WordCDH`, whenever `outLen` is polynomial-time computable in unary and `setup` outputs group
-descriptions of polynomially bounded length. -/
+descriptions of polynomially bounded length.
+
+**Asymptotic scope:** Both `F.WordCDH setup` and `OPRFWordPRF F setup includePK outLen` require
+negligible expected inverse group order (and are provably `False` on fixed single-curve families
+such as P-256, P-384, Ristretto255, and BLS12-381 G1; see `not_oprfWordPRF_of_order_le`). On fixed
+concrete curves, use the explicit concrete bound `advantage_oprfPRFWord_le` together with
+`oprfPRFConcreteError_lt_one` (and
+`DecodablePrimeOrderGroupFamily.succProbability_cdhWordGame_le_cdhGame` for typed CDH). -/
 theorem WordCDH.oprfWordPRF {F : PrimeOrderGroupFamily} {setup : ℕ → PMF F.Desc}
     {includePK : Bool} {outLen : ℕ → ℕ}
     (hCDH : F.WordCDH setup)
@@ -1510,55 +1632,29 @@ theorem WordCDH.oprfWordPRF {F : PrimeOrderGroupFamily} {setup : ℕ → PMF F.D
       (F.encDesc d).length ≤ c * (n + 1) ^ k) :
     OPRFWordPRF F setup includePK outLen := by
   intro adversary hA
-  obtain ⟨Q, hQ_poly, hQ_bound⟩ := oprfWordPRF_query_bound hdesc hA
+  obtain ⟨c, k, hdesc_le⟩ := hdesc
+  obtain ⟨Q, hQ_poly, hQ_bound⟩ := oprfWordPRF_query_bound
+    (PolynomiallyBounded.of_forall_le c k fun _ => le_rfl) hA
   have hcdh_red := hCDH (oprfToCDHWord F includePK outLen adversary)
     (isPPTOn_oprfToCDHWord hout hA)
   have hinv_neg := hCDH.cdh.negligible_expected_inv_order
   have hle : ∀ n, Game.advantage (oprfPRFWordRealGame F setup includePK outLen adversary n)
       (oprfPRFWordIdealGame F setup includePK outLen adversary n) ≤
       (((4 * Q n + 2 : ℕ) : ℝ≥0) / 2 ^ n) +
-        ((Q n + 1 : ℕ) : ℝ≥0) * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal +
+        ((Q n + 3 : ℕ) : ℝ≥0) * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal +
         (Q n : ℝ≥0) * Game.succProbability (F.cdhWordGame setup
-          (oprfToCDHWord F includePK outLen adversary) n) := fun n => by
-    rw [← ENNReal.coe_le_coe, ← Game.closeTo_iff_coe_advantage_le]
-    have hcdh_true : (Game.succProbability (F.cdhWordGame setup
-        (oprfToCDHWord F includePK outLen adversary) n) : ℝ≥0∞) =
-        ∑' d : F.Desc, setup n d * oprfExpCDHWin F d includePK outLen adversary n := by
-      rw [Game.coe_succProbability_ennreal]
-      simp [PrimeOrderGroupFamily.cdhWordGame, Game.withSetup, ProbComp.eval_bind,
-        ProbComp.eval_uniform, PMF.bind_apply, PMF.map_apply, oprfExpCDHWin, oprfCDHWinProb,
-        unifExp]
-    have hinv_eq : ((∑' d : F.Desc, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal : ℝ≥0∞) =
-        ∑' d : F.Desc, setup n d * (F.order d : ℝ≥0∞)⁻¹ :=
-      ENNReal.coe_toNNReal (ne_top_of_le_ne_top ENNReal.one_ne_top <|
-        (tsum_le_tsum fun d => mul_le_of_le_one_right zero_le
-          (ENNReal.inv_le_one.mpr (by exact_mod_cast (F.prime_order d).pos))).trans_eq
-          (setup n).tsum_coe)
-    simp only [oprfPRFWordRealGame, oprfPRFWordIdealGame, oprfKeyGenWord, Game.withSetup, pmf_norm]
-    refine (CloseTo.bind_right_tsum (setup n)
-      (err := fun d => ((4 * Q n + 2 : ℕ) : ℝ≥0∞) / 2 ^ n +
-        ((Q n + 1 : ℕ) : ℝ≥0∞) * (F.order d : ℝ≥0∞)⁻¹ +
-        (Q n : ℝ≥0∞) * oprfExpCDHWin F d includePK outLen adversary n) fun d hd => ?_).mono
-      (le_of_eq ?_)
-    · game_trans using
-        [closeTo_oprfPRF_real_unif F d includePK outLen adversary n (hQ_bound n d hd),
-         closeTo_oprfPRF_unif_mid F d includePK outLen adversary n (hQ_bound n d hd),
-         closeTo_oprfPRF_unif_ideal F d includePK outLen adversary n (hQ_bound n d hd)]
-      refine le_of_eq ?_
-      simp only [div_eq_mul_inv]
-      push_cast
-      ring
-    · simp_rw [mul_add]
-      rw [tsum_add, tsum_add, ENNReal.tsum_mul_right, (setup n).tsum_coe, one_mul]
-      simp_rw [mul_left_comm ((setup n) _)]
-      rw [ENNReal.tsum_mul_left, ENNReal.tsum_mul_left, ← hcdh_true, ← hinv_eq]
-      push_cast [ENNReal.coe_div (pow_ne_zero n two_ne_zero)]
-      rfl
+          (oprfToCDHWord F includePK outLen adversary) n) := fun n =>
+    advantage_oprfPRFWord_le F setup includePK outLen adversary n (Q n)
+      (fun d hd pk hpk => hQ_bound n d (hdesc_le n d hd) pk hpk)
   negligible using hle
 
 /-- **Typed CDH implies Diffie–Hellman OPRF pseudorandomness** for every
 `DecodablePrimeOrderGroupFamily` ([BonehShoup2023], §11.6.3, eq. (11.21) and Exercise 11.3,
-p. 458): derived directly from `WordCDH.oprfWordPRF` via `cdh_iff_encoded`. -/
+p. 458): derived directly from `WordCDH.oprfWordPRF` via `cdh_iff_encoded`.
+
+**Asymptotic scope:** Applies to growing-order families satisfying `F.toPrimeOrderGroupFamily.CDH
+setup`; on fixed concrete curves, use the explicit concrete bound `advantage_oprfPRFWord_le`
+together with `F.succProbability_cdhWordGame_le_cdhGame` and `oprfPRFConcreteError_lt_one`. -/
 theorem CDH.oprfWordPRF {F : DecodablePrimeOrderGroupFamily} {setup : ℕ → PMF F.Desc}
     {includePK : Bool} {outLen : ℕ → ℕ}
     (hCDH : F.toPrimeOrderGroupFamily.CDH setup)
@@ -1568,41 +1664,269 @@ theorem CDH.oprfWordPRF {F : DecodablePrimeOrderGroupFamily} {setup : ℕ → PM
     OPRFWordPRF F.toPrimeOrderGroupFamily setup includePK outLen :=
   WordCDH.oprfWordPRF ((F.cdh_iff_encoded setup).mp hCDH) hout hdesc
 
+/-! ### Inverse-order sharpness and fixed-curve asymptotic impossibility -/
+
+/-- Two-query uniform strict oracle-PPT distinguisher against `OPRFWordPRF`: queries
+`t ← take (outLen n) <$> H'([], F.encode d 0)` and `y ← take (outLen n) <$> eval([])`, and outputs
+`y == t`. Whenever `H([])` hits the identity `0` (occurring with probability `≈ (F.order d)⁻¹`),
+`k • H([]) = 0` for every key `k` (even nonzero keys), causing `y = t` with probability `1`. -/
+@[expose] noncomputable def oprfIdentityHashDistinguisher (F : PrimeOrderGroupFamily)
+    (outLen : ℕ → ℕ) : ℕ × F.Desc × List Bool → FunctionOracleComp OPRFOp Bool
+  | (n, d, pk) => do
+    let (p, t) ← (fun t => ((n, d, pk), t)) <$> (List.take (outLen n) <$>
+      ProbOracleComp.query (OPRFOp.hashOut, encProd encBits encBits ([], F.encode d 0)))
+    let (t, y) ← (fun y => (t, y)) <$> (List.take (outLen p.1) <$>
+      ProbOracleComp.query (OPRFOp.eval, []))
+    pure (y == t)
+
+/-- `oprfIdentityHashDistinguisher F outLen` is uniform strict oracle-PPT whenever `outLen` is
+computable in unary polynomial time. -/
+theorem isOraclePPTOn_oprfIdentityHashDistinguisher (F : PrimeOrderGroupFamily) {outLen : ℕ → ℕ}
+    (hout : ComputableInPolyTime outLen encUnary encUnary) :
+    IsOraclePPTOn (encOPRFPRFInput F) encBool (oprfIdentityHashDistinguisher F outLen) := by
+  have hzero : ComputableInPolyTime (fun p : ℕ × F.Desc × List Bool => F.encode p.2.1 0)
+      (encOPRFPRFInput F) encBits :=
+    PrimeOrderGroupFamily.computableInPolyTime_encode_zero (by realize_ppt)
+  have hreq₁ : ComputableInPolyTime
+      (fun p : ℕ × F.Desc × List Bool => encProd encBits encBits ([], F.encode p.2.1 0))
+      (encOPRFPRFInput F) encBits := by realize_ppt
+  have hq₁ : IsOraclePPTOn (encOPRFPRFInput F) encBits
+      (fun p : ℕ × F.Desc × List Bool => List.take (outLen p.1) <$>
+        ProbOracleComp.query (OPRFOp.hashOut, encProd encBits encBits ([], F.encode p.2.1 0))) :=
+    IsOraclePPTOn.query_take OPRFOp.hashOut hreq₁ (hout.comp (by realize_ppt))
+  have hq₂ : IsOraclePPTOn (encProd (encOPRFPRFInput F) encBits) encBits
+      (fun q : (ℕ × F.Desc × List Bool) × List Bool => List.take (outLen q.1.1) <$>
+        ProbOracleComp.query (OPRFOp.eval, [])) :=
+    IsOraclePPTOn.query_take OPRFOp.eval (by realize_ppt) (hout.comp (by realize_ppt))
+  have hret : IsOraclePPTOn (encProd encBits encBits) encBool
+      (fun p : List Bool × List Bool => (pure (p.2 == p.1) : FunctionOracleComp OPRFOp Bool)) :=
+    (by realize_ppt : ComputableInPolyTime (fun p : List Bool × List Bool => p.2 == p.1)
+      (encProd encBits encBits) encBool).isOraclePPTOn
+  exact hq₁.keep_input.bind ((hq₂.pair' (by realize_ppt)).bind hret)
+
+section Sharpness
+
+private theorem uniformList_beq_prob (m : ℕ) (t : List Bool) (ht : t.length = m) :
+    ((BitString.uniformList m).bind fun y => PMF.pure (y == t)) true = ((2 : ℝ≥0∞) ^ m)⁻¹ := by
+  rw [PMF.bind_apply, tsum_eq_single t]
+  · simp [BitString.uniformList_apply, ht]
+  · intro y hy
+    simp [beq_false_of_ne hy]
+
+private theorem eval_ideal_identityHashDistinguisher (F : PrimeOrderGroupFamily) (n : ℕ)
+    (d : F.Desc) (outLen : ℕ → ℕ) (pk : List Bool) :
+    (ProbComp.eval (Prod.fst <$> ((oprfIdentityHashDistinguisher F outLen (n, d, pk)).runState
+      fun q => oprfPRFIdealHandler F n d (outLen n) q).run ([], [], []))) true =
+      ((2 : ℝ≥0∞) ^ (outLen n))⁻¹ := by
+  simp only [oprfIdentityHashDistinguisher, ProbOracleComp.runState_bind,
+    ProbOracleComp.runState_map, ProbOracleComp.runState_query, ProbOracleComp.runState_pure,
+    StateT.run_bind, StateT.run_map, StateT.run_pure]
+  simp only [StateT.run, oprfPRFIdealHandler, memoize, List.lookup, BitString.eval_sampleList,
+    pmf_norm, PMF.bind_apply]
+  refine (tsum_congr fun t => ?_).trans (by
+    rw [ENNReal.tsum_mul_right, (BitString.uniformList (outLen n)).tsum_coe, one_mul])
+  by_cases ht : t.length = outLen n
+  · rw [← uniformList_beq_prob (outLen n) t ht, PMF.bind_apply]
+    refine congrArg _ (tsum_congr fun y => ?_)
+    by_cases hy : y.length = outLen n
+    · rw [List.take_of_length_le ht.le, List.take_of_length_le hy.le]
+    · simp [BitString.uniformList_apply, hy]
+  · simp [BitString.uniformList_apply, ht]
+
+private theorem eval_real_identityHashDistinguisher_eq (F : PrimeOrderGroupFamily) (n : ℕ)
+    (d : F.Desc) (outLen : ℕ → ℕ) (k : ℕ) (pk : List Bool) :
+    ProbComp.eval (Prod.fst <$> ((oprfIdentityHashDistinguisher F outLen (n, d, pk)).runState
+      fun q => oprfPRFRealHandler F n d (outLen n) k q).run ([], [])) =
+    (BitString.uniformList (outLen n)).bind fun t =>
+      (ProbComp.eval (F.sampleExp n d)).bind fun e =>
+        if F.smul (d, k, F.smul (d, e, F.encode d (F.generator d))) = F.encode d 0 then
+          PMF.pure true
+        else (BitString.uniformList (outLen n)).bind fun y => PMF.pure (y == t) := by
+  simp only [oprfIdentityHashDistinguisher, ProbOracleComp.runState_bind,
+    ProbOracleComp.runState_map, ProbOracleComp.runState_query, ProbOracleComp.runState_pure,
+    StateT.run_bind, StateT.run_map, StateT.run_pure]
+  simp only [StateT.run, oprfPRFRealHandler, oprfSampleGroupWord, memoize, List.lookup,
+    BitString.eval_sampleList, pmf_norm]
+  refine Probability.PMF.bind_congr_on_support _ _ _ fun t ht =>
+    Probability.PMF.bind_congr_on_support _ _ _ fun e _ => ?_
+  by_cases hsm : F.smul (d, k, F.smul (d, e, F.encode d (F.generator d))) = F.encode d 0
+  · simp [hsm]
+  · have hne : encProd encBits encBits ([],
+        F.smul (d, k, F.smul (d, e, F.encode d (F.generator d)))) ≠
+        encProd encBits encBits ([], F.encode d 0) :=
+      mt (fun h => congrArg Prod.snd ((encProd encBits encBits).injective h)) hsm
+    simp only [hsm, ↓reduceIte, beq_false_of_ne hne, BitString.eval_sampleList, pmf_norm]
+    exact Probability.PMF.bind_congr_on_support _ _ _ fun y hy => by
+      rw [List.take_of_length_le (BitString.mem_support_uniformList_iff.mp ht).le,
+        List.take_of_length_le (BitString.mem_support_uniformList_iff.mp hy).le]
+
+private theorem eval_real_identityHashDistinguisher_ge (F : PrimeOrderGroupFamily) (n : ℕ)
+    (d : F.Desc) (outLen : ℕ → ℕ) (k : ℕ) (pk : List Bool) (hout1 : 1 ≤ outLen n) :
+    2 * ((2 : ℝ≥0∞) ^ (outLen n))⁻¹ + (F.order d : ℝ≥0∞)⁻¹ ≤
+      2 * (ProbComp.eval (Prod.fst <$> ((oprfIdentityHashDistinguisher F outLen (n, d, pk)).runState
+        fun q => oprfPRFRealHandler F n d (outLen n) k q).run ([], []))) true := by
+  let r : ℝ≥0∞ := ((2 : ℝ≥0∞) ^ (outLen n))⁻¹
+  let μ := ProbComp.eval (F.sampleExp n d)
+  have h2r : 2 * r ≤ 1 := (mul_le_mul_right (ENNReal.inv_le_inv.mpr (by
+    simpa only [pow_one] using pow_le_pow_right₀ (by norm_num : (1 : ℝ≥0∞) ≤ 2) hout1)) 2).trans
+    (ENNReal.mul_inv_le_one 2)
+  rw [eval_real_identityHashDistinguisher_eq, PMF.bind_apply, ← ENNReal.tsum_mul_left]
+  calc 2 * r + (F.order d : ℝ≥0∞)⁻¹
+      ≤ ∑' t, BitString.uniformList (outLen n) t * (2 * r + μ 0) := by
+          rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+          exact add_le_add le_rfl (F.inv_order_le_sampleExp_zero n d)
+    _ ≤ _ := tsum_le_tsum fun t => by
+          by_cases ht : t.length = outLen n
+          · rw [mul_left_comm (2 : ℝ≥0∞)]
+            gcongr
+            rw [PMF.bind_apply, ← ENNReal.tsum_mul_left]
+            calc 2 * r + μ 0 = ∑' e, (μ e * (2 * r) + if e = 0 then μ 0 else 0) := by
+                    rw [tsum_add, ENNReal.tsum_mul_right, μ.tsum_coe, one_mul, tsum_ite_eq]
+              _ ≤ _ := tsum_le_tsum fun e => by
+                    rcases eq_or_ne e 0 with rfl | he
+                    · simp only [↓reduceIte, F.smul_encode, Nat.cast_zero, zero_smul, smul_zero,
+                        PMF.pure_apply_self, mul_one, ← mul_add_one]
+                      exact (mul_le_mul_of_nonneg_left (add_le_add h2r le_rfl) zero_le).trans_eq
+                        (by ring)
+                    · simp only [he, ↓reduceIte, add_zero, mul_left_comm (2 : ℝ≥0∞)]
+                      gcongr
+                      split_ifs
+                      · simpa only [PMF.pure_apply_self] using ENNReal.inv_le_one.mpr
+                          (by exact_mod_cast Nat.one_le_pow (outLen n) 2 (by decide))
+                      · exact (uniformList_beq_prob (outLen n) t ht).ge
+          · simp [BitString.uniformList_apply, ht]
+
+end Sharpness
+
+/-- **Inverse-order sharpness of `OPRFWordPRF`**: whenever `1 ≤ outLen n`, the 2-query strict
+oracle-PPT distinguisher `oprfIdentityHashDistinguisher F outLen` achieves advantage at least half
+the expected inverse group order. -/
+theorem expected_inv_order_le_two_mul_advantage_oprfPRFWord (F : PrimeOrderGroupFamily)
+    (setup : ℕ → PMF F.Desc) (includePK : Bool) (outLen : ℕ → ℕ) (n : ℕ)
+    (hout1 : 1 ≤ outLen n) :
+    (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal ≤
+      2 * Game.advantage
+        (oprfPRFWordRealGame F setup includePK outLen
+          (oprfIdentityHashDistinguisher F outLen) n)
+        (oprfPRFWordIdealGame F setup includePK outLen
+          (oprfIdentityHashDistinguisher F outLen) n) := by
+  refine F.expected_inv_order_le_mul_advantage_bind (setup n) _ _ 2 fun d _ => ?_
+  simp only [ENNReal.coe_ofNat, ProbComp.eval_bind, PMF.bind_apply,
+    eval_ideal_identityHashDistinguisher, ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul,
+    ← ENNReal.tsum_mul_left]
+  calc 2 * ((2 : ℝ≥0∞) ^ (outLen n))⁻¹ + (F.order d : ℝ≥0∞)⁻¹
+      = ∑' kp, (ProbComp.eval (oprfKeyGenWord F n d)) kp *
+          (2 * ((2 : ℝ≥0∞) ^ (outLen n))⁻¹ + (F.order d : ℝ≥0∞)⁻¹) := by
+        rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+    _ ≤ _ := tsum_le_tsum fun kp => by
+        rw [mul_left_comm (2 : ℝ≥0∞)]
+        exact mul_le_mul_of_nonneg_left
+          (eval_real_identityHashDistinguisher_ge F n d outLen kp.secretKey _ hout1) zero_le
+
+/-- Whenever every supported group in `(setup n).support` has order at most `M` and
+`1 ≤ outLen n`, `oprfIdentityHashDistinguisher F outLen` achieves advantage at least `(2 * M)⁻¹`. -/
+theorem inv_two_mul_order_le_advantage_oprfPRFWord (F : PrimeOrderGroupFamily)
+    (setup : ℕ → PMF F.Desc) (includePK : Bool) (outLen : ℕ → ℕ) {n M : ℕ}
+    (hM : ∀ d ∈ (setup n).support, F.order d ≤ M) (hout1 : 1 ≤ outLen n) :
+    ((2 * M : ℕ) : ℝ≥0)⁻¹ ≤
+      Game.advantage
+        (oprfPRFWordRealGame F setup includePK outLen
+          (oprfIdentityHashDistinguisher F outLen) n)
+        (oprfPRFWordIdealGame F setup includePK outLen
+          (oprfIdentityHashDistinguisher F outLen) n) := by
+  have hMpos : 0 < M := by
+    obtain ⟨d, hd⟩ := (setup n).support_nonempty
+    exact (F.prime_order d).pos.trans_le (hM d hd)
+  have h2 := expected_inv_order_le_two_mul_advantage_oprfPRFWord F setup includePK outLen n hout1
+  have hinv_enn : (M : ℝ≥0∞)⁻¹ ≤ ∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹ := by
+    calc (M : ℝ≥0∞)⁻¹ = ∑' d, setup n d * (M : ℝ≥0∞)⁻¹ := by
+          rw [ENNReal.tsum_mul_right, (setup n).tsum_coe, one_mul]
+      _ ≤ _ := tsum_le_tsum fun d => by
+          by_cases hd : d ∈ (setup n).support
+          · exact mul_le_mul_of_nonneg_left
+              (ENNReal.inv_le_inv.mpr (Nat.cast_le.mpr (hM d hd))) zero_le
+          · simp [(PMF.apply_eq_zero_iff _ _).mpr hd]
+  have hinv_nn : (M : ℝ≥0)⁻¹ ≤ (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal := by
+    rw [← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (F.expected_inv_order_ne_top (setup n)),
+      ENNReal.coe_inv (Nat.cast_ne_zero.mpr hMpos.ne'), ENNReal.coe_natCast]
+    exact hinv_enn
+  have hmul : (2 : ℝ≥0) * ((2 * M : ℕ) : ℝ≥0)⁻¹ = (M : ℝ≥0)⁻¹ := by
+    have hMne : (M : ℝ≥0) ≠ 0 := Nat.cast_ne_zero.mpr hMpos.ne'
+    push_cast
+    field_simp
+  exact le_of_mul_le_mul_left (hmul.le.trans (hinv_nn.trans h2)) (by positivity)
+
+/-- **Bounded-order and fixed-curve asymptotic impossibility of `OPRFWordPRF`**: on any group
+family and setup whose supported group orders are uniformly bounded by `M` (in particular, every
+single-curve family such as P-256, P-384, Ristretto255, and BLS12-381 G1), `OPRFWordPRF` is
+provably `False` for every `includePK` and every unary polytime `outLen` eventually `≥ 1`
+(including constant RFC 9497 output lengths). -/
+theorem not_oprfWordPRF_of_order_le (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
+    (includePK : Bool) {outLen : ℕ → ℕ}
+    (hout : ComputableInPolyTime outLen encUnary encUnary)
+    (hge1 : ∀ᶠ n in Filter.atTop, 1 ≤ outLen n)
+    {M : ℕ} (hM : ∀ n, ∀ d ∈ (setup n).support, F.order d ≤ M) :
+    ¬ OPRFWordPRF F setup includePK outLen := by
+  intro hPRF
+  have hMpos : 0 < M := by
+    obtain ⟨d, hd⟩ := (setup 0).support_nonempty
+    exact (F.prime_order d).pos.trans_le (hM 0 d hd)
+  have hneg := hPRF (oprfIdentityHashDistinguisher F outLen)
+    (isOraclePPTOn_oprfIdentityHashDistinguisher F hout)
+  have hpos : (0 : ℝ≥0) < ((2 * M : ℕ) : ℝ≥0)⁻¹ :=
+    inv_pos.mpr (by exact_mod_cast Nat.mul_pos (by decide) hMpos)
+  have hlt : ∀ᶠ n in Filter.atTop,
+      Game.advantage
+        (oprfPRFWordRealGame F setup includePK outLen
+          (oprfIdentityHashDistinguisher F outLen) n)
+        (oprfPRFWordIdealGame F setup includePK outLen
+          (oprfIdentityHashDistinguisher F outLen) n) < ((2 * M : ℕ) : ℝ≥0)⁻¹ := by
+    simpa only [pow_zero, one_mul] using (tendsto_order.mp (hneg 0)).2 _ hpos
+  obtain ⟨n, h1, h2⟩ := (hlt.and (hge1.mono fun n h1 =>
+    inv_two_mul_order_le_advantage_oprfPRFWord F setup includePK outLen (hM n) h1)).exists
+  exact not_lt_of_ge h2 h1
+
 /-! ### Deviating-sender `OPRF2` security in the random-oracle model -/
 
-/-- **Deviating-sender `OPRF2` oracle-hit bound** ([BonehShoup2023], §11.6.3, p. 456): when a
-deviating sender adds `dev v ≠ 0` to `k • v`, the fair-coin receiver's `H'` query word
-`encProd encBits encBits (xWord, oprfUnblind2Word ...)` hits any fixed list `queries` of `H'`
-queries with probability at most `queries.length / (F.order d - 1) + 2 / 2 ^ n`. -/
-theorem oprf2_deviating_sender_hit_le (F : PrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
+/-- **Deviating-sender `OPRF2` oracle-hit bound** ([BonehShoup2023], §11.6.3, p. 456): over any
+`DecodablePrimeOrderGroupFamily`, when a deviating sender adds `dev v ≠ 0` to `k • v`, the
+fair-coin receiver's validated `H'` query word
+`some (encProd encBits encBits (xWord, uWord))` (where `uWord` comes from `oprfUnblind2Word`) hits
+any fixed list `queries` of `H'` queries with probability at most
+`queries.length / (F.order d - 1) + 2 / 2 ^ n`. -/
+theorem oprf2_deviating_sender_hit_le (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
     (k : ZMod (F.order d)) (h : F.Carrier d) (dev : F.Carrier d → F.Carrier d)
     (hdev : ∀ v, dev v ≠ 0) (xWord : List Bool) (queries : List (List Bool)) :
-    ((ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).map fun st =>
+    ((ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).map fun opt => do
+      let st ← opt
       let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
         (st.maskExp : ZMod (F.order d)) h
-      encProd encBits encBits (xWord,
-        oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
-          (F.encode d (k • v + dev v)))).toOuterMeasure
-      {q | q ∈ queries} ≤
+      let uWord ← oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
+        (F.encode d (k • v + dev v))
+      some (encProd encBits encBits (xWord, uWord))).toOuterMeasure
+      {q | ∃ qWord ∈ queries, q = some qWord} ≤
       ((queries.length : ℝ≥0∞) / (F.order d - 1 : ℕ)) + ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞) := by
   have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
   let q := F.order d
   let f : F.Carrier d → List Bool := fun u => encProd encBits encBits (xWord, F.encode d u)
-  rw [Cslib.Probability.PMF.map_congr_on_support _ _ (fun st =>
+  rw [Cslib.Probability.PMF.map_congr_on_support _ _ (Option.map fun st =>
       let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
         (st.maskExp : ZMod (F.order d)) h
       f (maskedUnblind (k • F.generator d) (expToUnit (F.order d) st.blindExp)
-        (st.maskExp : ZMod (F.order d)) (k • v + dev v))) fun st hst => by
-    supp_cases hst [oprfBlind2Word] with ⟨ρ, hρsup, _, _, rfl⟩
-    dsimp only [f]
-    rw [oprfUnblind2Word_encode (F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hρsup)]]
-  have hj := (oprf2_deviating_sender_joint F n d k h dev hdev).map (fun p => f p.2)
-  simp only [pmf_norm, PMF.bind_const] at hj
+        (st.maskExp : ZMod (F.order d)) (k • v + dev v))) fun opt hopt => by
+    supp_cases hopt [oprfBlind2Word, F.isElem_encode] with ⟨ρ, hρsup, _, _, rfl⟩
+    dsimp only [Option.bind_eq_bind, Option.bind_some, Option.map_some, f]
+    rw [oprfUnblind2Word_encode
+      (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hρsup)]
+    rfl]
+  have hj := (oprf2_deviating_sender_joint F n d k h dev hdev).map (Option.map fun p => f p.2)
+  simp only [pmf_norm, PMF.bind_const, Option.map_map, Function.comp_def, Option.map_some] at hj
   let g : (ZMod q)ˣ → List Bool := fun ρ => f (k • h + (ρ : ZMod q) • F.generator d)
   have hginj : Function.Injective g := fun ρ₁ ρ₂ hρ =>
     Units.ext (F.smul_generator_injective d (add_left_cancel (F.encode_injective d
       (by simpa [g, f] using congrArg dropDelimited hρ))))
-  have hunif : ((PMF.uniformOfFintype (ZMod q)ˣ).map g).toOuterMeasure {w | w ∈ queries} ≤
+  have hunif : ((PMF.uniformOfFintype (ZMod q)ˣ).map fun ρ => some (g ρ)).toOuterMeasure
+      {w | ∃ qWord ∈ queries, w = some qWord} ≤
       (queries.length : ℝ≥0∞) / (q - 1 : ℕ) := by
     have hfilt : (Finset.univ.filter fun ρ : (ZMod q)ˣ => g ρ ∈ queries).card ≤ queries.length :=
       ((Finset.card_image_of_injective _ hginj).symm.trans_le (Finset.card_le_card fun w hw => by
@@ -1610,7 +1934,8 @@ theorem oprf2_deviating_sender_hit_le (F : PrimeOrderGroupFamily) (n : ℕ) (d :
         exact List.mem_toFinset.mpr (Finset.mem_filter.mp hmem).2)).trans
         (List.toFinset_card_le queries)
     rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply, tsum_fintype]
-    have hsum : ∑ ρ : (ZMod q)ˣ, (g ⁻¹' {w | w ∈ queries}).indicator
+    have hsum : ∑ ρ : (ZMod q)ˣ,
+          ((fun ρ => some (g ρ)) ⁻¹' {w | ∃ qWord ∈ queries, w = some qWord}).indicator
           (PMF.uniformOfFintype (ZMod q)ˣ) ρ =
         ∑ ρ : (ZMod q)ˣ, if g ρ ∈ queries then ((q - 1 : ℕ) : ℝ≥0∞)⁻¹ else 0 :=
       Finset.sum_congr rfl fun ρ _ => by
@@ -1620,55 +1945,82 @@ theorem oprf2_deviating_sender_hit_le (F : PrimeOrderGroupFamily) (n : ℕ) (d :
     rw [hsum, Finset.sum_ite, Finset.sum_const_zero, add_zero, Finset.sum_const, nsmul_eq_mul,
       div_eq_mul_inv]
     gcongr
-  exact (hj {w | w ∈ queries}).trans (add_le_add hunif le_rfl)
+  exact (hj {w | ∃ qWord ∈ queries, w = some qWord}).trans (add_le_add hunif le_rfl)
 
 /-- **Deviating-sender `OPRF2` output randomness in the ROM** ([BonehShoup2023], §11.6.3, p. 456):
-against any fixed cache of `cache.length` prior queries to `H'`, a deviating sender adding
-`dev v ≠ 0` to `k • v` leaves the fair-coin receiver's word-level unblinded ROM evaluation
-`H'(x, oprfUnblind2Word ...)` within statistical distance
-`cache.length / (F.order d - 1) + 2 / 2 ^ n` of uniform `BitString.uniformList outLen`. -/
-theorem closeTo_oprf2_deviating_sender_rom_eval (F : PrimeOrderGroupFamily) (n outLen : ℕ)
-    (d : F.Desc) (k : ZMod (F.order d)) (h : F.Carrier d) (dev : F.Carrier d → F.Carrier d)
-    (hdev : ∀ v, dev v ≠ 0) (xWord : List Bool) (cache : List (List Bool × List Bool)) :
+over any `DecodablePrimeOrderGroupFamily`, against any fixed cache of `cache.length` prior queries
+to `H'`, a deviating sender adding `dev v ≠ 0` to `k • v` leaves the fair-coin receiver's
+validated word-level unblinded ROM evaluation `some <$> H'(x, uWord)` within statistical distance
+`cache.length / (F.order d - 1) + 2 / 2 ^ n` of `(BitString.uniformList outLen).map some`. -/
+theorem closeTo_oprf2_deviating_sender_rom_eval (F : DecodablePrimeOrderGroupFamily)
+    (n outLen : ℕ) (d : F.Desc) (k : ZMod (F.order d)) (h : F.Carrier d)
+    (dev : F.Carrier d → F.Carrier d) (hdev : ∀ v, dev v ≠ 0) (xWord : List Bool)
+    (cache : List (List Bool × List Bool)) :
     CloseTo
-      ((ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).bind fun st =>
-        let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
-          (st.maskExp : ZMod (F.order d)) h
-        let uWord := oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
-          (F.encode d (k • v + dev v))
-        (RandomOracle.answer (fun _ => BitString.uniformList outLen)
-          (encProd encBits encBits (xWord, uWord)) (RandomOracle.ofList cache)).map
-          Prod.fst)
-      (BitString.uniformList outLen)
+      ((ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).bind fun opt =>
+        match opt with
+        | none => PMF.pure none
+        | some st =>
+          let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
+            (st.maskExp : ZMod (F.order d)) h
+          match oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
+              (F.encode d (k • v + dev v)) with
+          | none => PMF.pure none
+          | some uWord =>
+            (RandomOracle.answer (fun _ => BitString.uniformList outLen)
+              (encProd encBits encBits (xWord, uWord)) (RandomOracle.ofList cache)).map
+              (fun p => some p.1))
+      ((BitString.uniformList outLen).map some)
       (((cache.length : ℝ≥0∞) / (F.order d - 1 : ℕ)) + ((2 / 2 ^ n : ℝ≥0) : ℝ≥0∞)) := by
-  let qDist := (ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).map fun st =>
-    let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
-      (st.maskExp : ZMod (F.order d)) h
-    encProd encBits encBits (xWord,
-      oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
-        (F.encode d (k • v + dev v)))
+  let qDist : PMF (Option (List Bool)) :=
+    (ProbComp.eval (oprfBlind2Word F n d (F.encode d h))).map fun opt => do
+      let st ← opt
+      let v := maskedBlind (F.generator d) (expToUnit (F.order d) st.blindExp)
+        (st.maskExp : ZMod (F.order d)) h
+      let uWord ← oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp
+        (F.encode d (k • v + dev v))
+      some (encProd encBits encBits (xWord, uWord))
   let queries := cache.map Prod.fst
-  have hclose : CloseTo
-      (qDist.bind fun qWord => (RandomOracle.answer (fun _ => BitString.uniformList outLen) qWord
-        (RandomOracle.ofList cache)).map Prod.fst)
-      (BitString.uniformList outLen)
-      (qDist.toOuterMeasure {q | q ∈ queries}) := by
-    conv => arg 2; rw [← PMF.bind_const qDist (BitString.uniformList outLen)]
-    refine (CloseTo.bind_right_tsum qDist
-      (err := fun qWord => if qWord ∈ queries then (1 : ℝ≥0∞) else 0) fun qWord _ => ?_).mono
-      (le_of_eq ?_)
-    · by_cases hmem : qWord ∈ queries
-      · simp only [hmem, ↓reduceIte]
-        exact fun S => (PMF.toOuterMeasure_le_one _ S).trans le_add_self
-      · have hnone : (RandomOracle.ofList cache) qWord = none :=
-          List.lookup_eq_none_iff.mpr fun p hp =>
-            bne_iff_ne.mpr fun heq => hmem (List.mem_map.mpr ⟨p, hp, heq.symm⟩)
-        simp only [hmem, ↓reduceIte, RandomOracle.answer_of_none _ _ _ hnone, pmf_norm,
-          Probability.PMF.map_id', CloseTo.refl]
+  let evalOpt : Option (List Bool) → PMF (Option (List Bool))
+    | none => PMF.pure none
+    | some qWord => (RandomOracle.answer (fun _ => BitString.uniformList outLen) qWord
+        (RandomOracle.ofList cache)).map (fun p => some p.1)
+  have hnone0 : none ∉ qDist.support := by
+    intro hmem
+    simp only [qDist, PMF.mem_support_map_iff] at hmem
+    obtain ⟨opt, hopt, hopt_none⟩ := hmem
+    supp_cases hopt [oprfBlind2Word, F.isElem_encode] with ⟨ρ, hρsup, _, _, rfl⟩
+    simp [oprfUnblind2Word_encode
+      (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hρsup)] at hopt_none
+  have hclose : CloseTo (qDist.bind evalOpt) ((BitString.uniformList outLen).map some)
+      (qDist.toOuterMeasure {q | ∃ qWord ∈ queries, q = some qWord}) := by
+    refine (PMF.bind_const qDist ((BitString.uniformList outLen).map some)) ▸
+      (CloseTo.bind_right_tsum qDist (f := evalOpt)
+        (g := fun _ => (BitString.uniformList outLen).map some)
+        (err := fun qOpt => if ∃ qWord ∈ queries, qOpt = some qWord then (1 : ℝ≥0∞) else 0)
+        fun qOpt hqOpt => ?_).mono (le_of_eq ?_)
+    · cases qOpt with
+      | none => exact absurd hqOpt hnone0
+      | some qWord =>
+        by_cases hmem : qWord ∈ queries
+        · simp only [Option.some.injEq, exists_eq_right', hmem, ↓reduceIte]
+          exact fun S => (PMF.toOuterMeasure_le_one _ S).trans le_add_self
+        · have hnone : (RandomOracle.ofList cache) qWord = none :=
+            List.lookup_eq_none_iff.mpr fun p hp =>
+              bne_iff_ne.mpr fun heq => hmem (List.mem_map.mpr ⟨p, hp, heq.symm⟩)
+          simp only [evalOpt, Option.some.injEq, exists_eq_right', hmem, ↓reduceIte,
+            RandomOracle.answer_of_none _ _ _ hnone, pmf_norm, CloseTo.refl]
     · rw [PMF.toOuterMeasure_apply]
-      exact tsum_congr fun qWord => by
-        by_cases hmem : qWord ∈ queries <;> simp [Set.indicator, hmem]
-  simpa only [qDist, queries, List.length_map, pmf_norm] using
-    hclose.mono (oprf2_deviating_sender_hit_le F n d k h dev hdev xWord queries)
+      exact tsum_congr fun qOpt => by
+        by_cases hmem : ∃ qWord ∈ queries, qOpt = some qWord <;> simp [Set.indicator, hmem]
+  have hbound := hclose.mono (oprf2_deviating_sender_hit_le F n d k h dev hdev xWord queries)
+  simp only [qDist, queries, List.length_map, PMF.bind_map, Function.comp_def] at hbound
+  refine Eq.subst (motive := fun μ => CloseTo μ _ _) ?_ hbound
+  refine congrArg (PMF.bind _) (funext fun opt => ?_)
+  cases opt with
+  | none => rfl
+  | some st =>
+    dsimp only [Option.bind_eq_bind, Option.bind_some]
+    cases oprfUnblind2Word F d (F.encode d (k • F.generator d)) st.blindExp st.maskExp _ <;> rfl
 
 end Cslib.Crypto.Protocols.OPRF

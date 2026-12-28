@@ -11,7 +11,6 @@ public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Counter
 public import CslibFrontier.Computability.Complexity.Parameterized.OCT.Compression
 public import CslibFrontier.Logics.Propositional.CNF.ExactOne
 public import Mathlib.Data.List.ProdSigma
-import Mathlib.Logic.Relation
 
 /-!
 # Width-three CNF for one deletion region
@@ -24,6 +23,8 @@ including repeated occurrences.
 
 ## Main definitions
 
+* `Cslib.Complexity.OCT.CNF.promote` computes the lists and edge relations on fixed types.
+  The dependent region instance restricts these relations to vertices of the appropriate type.
 * `Cslib.Complexity.OCT.CNF.Restricted` asks for an assignment whose interior deletions
   lie in the chosen region.
 * `Cslib.Complexity.OCT.CNF.budgeted` combines the color constraints with the deletion budget.
@@ -313,6 +314,33 @@ variable (G : Instance T H) (J : Finset H) [DecidableEq H]
 /-- Boundary labels after promoting the chosen interior vertices. -/
 abbrev Region (T : Type*) (J : Finset H) := T ⊕ ↥J
 
+/-- Keep the original vertex types while promoting the listed members of the region
+to the boundary. Preserve repeated occurrences. A new crossing edge may come
+from either orientation of an interior edge. -/
+@[expose] def promote : Instance (T ⊕ H) H where
+  w := G.w.map Sum.inl ++ (G.h.filter (· ∈ J)).map Sum.inr
+  h := G.h.filter (· ∉ J)
+  inside := Sum.elim (fun u => Sum.elim (G.inside u) (G.cross u))
+    (fun v => Sum.elim (fun w => G.cross w v) (G.outside v))
+  outside := G.outside
+  cross := Sum.elim G.cross (fun z v => G.outside z v ∨ G.outside v z)
+  base := G.base
+  bipartite := G.bipartite
+
+instance [DecidableRel G.inside] [DecidableRel G.cross] [DecidableRel G.outside] :
+    DecidableRel (promote G J).inside
+  | .inl u, .inl w => inferInstanceAs (Decidable (G.inside u w))
+  | .inl u, .inr v => inferInstanceAs (Decidable (G.cross u v))
+  | .inr v, .inl u => inferInstanceAs (Decidable (G.cross u v))
+  | .inr v, .inr z => inferInstanceAs (Decidable (G.outside v z))
+
+instance [DecidableRel G.outside] : DecidableRel (promote G J).outside :=
+  inferInstanceAs (DecidableRel G.outside)
+
+instance [DecidableRel G.cross] [DecidableRel G.outside] : DecidableRel (promote G J).cross
+  | .inl u, v => inferInstanceAs (Decidable (G.cross u v))
+  | .inr z, v => inferInstanceAs (Decidable (G.outside z v ∨ G.outside v z))
+
 /-- Promote a region into the boundary, preserving the order and multiplicity of both lists.
 For an edge split by the promotion, either orientation creates a crossing edge. -/
 @[expose] def region : Instance (Region T J) {v // v ∉ J} where
@@ -320,32 +348,23 @@ For an edge split by the promotion, either orientation creates a crossing edge. 
     (fun _ h => of_decide_eq_true (List.mem_filter.mp h).2)).map Sum.inr
   h := (G.h.filter (· ∉ J)).attachWith (· ∉ J)
     (fun _ h => of_decide_eq_true (List.mem_filter.mp h).2)
-  inside
-    | .inl u, .inl w => G.inside u w
-    | .inl u, .inr v => G.cross u v
-    | .inr v, .inl u => G.cross u v
-    | .inr v, .inr z => G.outside v z
-  outside v z := G.outside v z
-  cross
-    | .inl u, v => G.cross u v
-    | .inr z, v => G.outside z v ∨ G.outside v z
-  base v := G.base v
-  bipartite v z e := G.bipartite v z e
+  inside x y := (promote G J).inside (x.map id Subtype.val) (y.map id Subtype.val)
+  outside x y := (promote G J).outside x.val y.val
+  cross x y := (promote G J).cross (x.map id Subtype.val) y.val
+  base v := (promote G J).base v.val
+  bipartite v z := (promote G J).bipartite v.val z.val
 
 instance [DecidableRel G.inside] [DecidableRel G.cross] [DecidableRel G.outside] :
-    DecidableRel (region G J).inside
-  | .inl u, .inl w => inferInstanceAs (Decidable (G.inside u w))
-  | .inl u, .inr v => inferInstanceAs (Decidable (G.cross u v))
-  | .inr v, .inl u => inferInstanceAs (Decidable (G.cross u v))
-  | .inr v, .inr z => inferInstanceAs (Decidable (G.outside v z))
+    DecidableRel (region G J).inside :=
+  fun x y => inferInstanceAs
+    (Decidable ((promote G J).inside (x.map id Subtype.val) (y.map id Subtype.val)))
 
 instance [DecidableRel G.outside] : DecidableRel (region G J).outside :=
   fun v z => inferInstanceAs (Decidable (G.outside v z))
 
 instance [DecidableRel G.cross] [DecidableRel G.outside] :
-    DecidableRel (region G J).cross
-  | .inl u, v => inferInstanceAs (Decidable (G.cross u v))
-  | .inr z, v => inferInstanceAs (Decidable (G.outside z v ∨ G.outside v z))
+    DecidableRel (region G J).cross :=
+  fun x y => inferInstanceAs (Decidable ((promote G J).cross (x.map id Subtype.val) y.val))
 
 /-- Promotion preserves completeness of the two lists, even with repetitions. -/
 theorem region_all (allT : ∀ u, u ∈ G.w) (allH : ∀ v, v ∈ G.h) :

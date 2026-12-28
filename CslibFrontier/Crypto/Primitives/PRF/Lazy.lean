@@ -12,9 +12,9 @@ public import CslibFrontier.Foundations.Control.Monad.Memoize
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Languages.Probabilistic.Oracle.Run
 public import CslibFrontier.Languages.Probabilistic.Oracle.RunState
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.QueryCount.Congr
 import CslibFrontier.Probability.PMF.UniformPoint
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Lazy-cache pseudorandom functions over arbitrary domains
@@ -69,12 +69,9 @@ theorem prfAdvantage_eq_zero_of_isQueryBounded_zero {D : ProbOracleComp (fun _ :
       cases q with
       | inl _ => rfl
       | inr _ => exact hq.elim
-  rw [prfAdvantage, Experiment.advantage,
-    show (prfExperiment keyGen eval D false).eval = (D.run dummy).eval by
-      simp only [prfExperiment, Bool.false_eq_true, ↓reduceIte, ProbComp.eval_bind,
-        hD.eval_run_eq_of_zero _ dummy, PMF.bind_const]]
-  simp only [prfExperiment, ↓reduceIte, hideal, ProbOracleComp.runState_lift, pmf_norm,
-    Function.comp_def, show (fun x : Bool => x) = id from rfl, PMF.map_id, Game.advantage_self]
+  simp only [prfAdvantage, Experiment.advantage, prfExperiment, Bool.false_eq_true, ↓reduceIte,
+    hideal, ProbOracleComp.runState_lift, rhl_inline, hD.eval_run_eq_of_zero _ dummy,
+    PMF.bind_const, show (fun x : Bool => x) = id from rfl, PMF.map_id, Game.advantage_self]
 
 private example :
     let DRep : ProbOracleComp (fun _ : ℕ => Bool) Bool := do
@@ -92,24 +89,18 @@ private example :
     NNReal.eq ?_, NNReal.eq ?_⟩
   · have hrep : (prfExperiment (pure ()) (fun _ (_ : ℕ) => false) DRep true).eval =
         PMF.pure true := by
-      simp only [prfExperiment, ↓reduceIte, DRep, ProbOracleComp.runState_bind,
-        ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
-        StateT.run_pure]
+      simp only [prfExperiment, ↓reduceIte, DRep, rhl_inline]
       simp only [StateT.run, memoize, List.lookup_nil, List.lookup_cons, beq_self_eq_true,
-        decide_true, pmf_norm, PMF.bind_const]
+        decide_true, rhl_inline, PMF.bind_const]
     simp only [Experiment.succProbability, Game.succProbability, hrep, PMF.pure_apply_self,
       ENNReal.toNNReal_one, NNReal.coe_one]
   · have hreal : (prfExperiment (pure ()) (fun _ (_ : ℕ) => false) DOne false).eval =
         PMF.pure true := by
-      simp only [prfExperiment, Bool.false_eq_true, ↓reduceIte, DOne, ProbOracleComp.run_bind,
-        ProbOracleComp.run_query, ProbOracleComp.run_pure, Bool.not_false, pmf_norm]
+      simp only [prfExperiment, Bool.false_eq_true, ↓reduceIte, DOne, Bool.not_false, rhl_inline]
     have hideal : (prfExperiment (pure ()) (fun _ (_ : ℕ) => false) DOne true).eval =
         (PMF.uniformOfFintype Bool).map fun y => !y := by
-      simp only [prfExperiment, ↓reduceIte, DOne, ProbOracleComp.runState_bind,
-        ProbOracleComp.runState_query, ProbOracleComp.runState_pure, StateT.run_bind,
-        StateT.run_pure]
-      simp only [StateT.run, memoize, List.lookup_nil, pmf_norm, ProbComp.eval_uniform]
-      rfl
+      simp only [prfExperiment, ↓reduceIte, DOne, rhl_inline]
+      simp only [StateT.run, memoize, List.lookup_nil, rhl_inline, ProbComp.eval_uniform, PMF.map]
     have hmap : ((PMF.uniformOfFintype Bool).map fun y => !y) true = 1 / 2 := by
       rw [show (fun y : Bool => !y) = fun y => decide (y = false) from funext fun y => by
         cases y <;> rfl, Probability.PMF.map_decide_eq_apply_true, PMF.uniformOfFintype_apply,

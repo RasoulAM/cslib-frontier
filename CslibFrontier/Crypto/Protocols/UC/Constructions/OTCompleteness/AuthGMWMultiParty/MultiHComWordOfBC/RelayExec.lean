@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.Relay
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.RelayStep
+import CslibFrontier.Crypto.Protocols.UC.HetMultiSession.Execution
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwine
 
 /-!
@@ -41,12 +42,6 @@ open Cslib.Probability MultiHComProtocolWord MultiHComBroadcast
 variable {n : ℕ} {cap : ℕ → ℕ} {κ : ℕ} {C : Finset (Fin n)} {s : MultiHComBCRelayState n}
   {pub : MultiHComPubWordState n} {hm : PairBanks n}
 
-private theorem map_map_eq {α β γ ε : Type} {P : PMF α} {Q : PMF ε} {k : ε → α} {g : α → β}
-    {f : β → γ} {h : ε → γ} (hP : P = Q.map k) (hf : ∀ y, f (g (k y)) = h y) :
-    (P.map g).map f = Q.map h := by
-  rw [hP, PMF.map_comp, PMF.map_comp]
-  exact congrArg (PMF.map · Q) (funext hf)
-
 private theorem map_eq_of_eq_map {α γ ε : Type} {P : PMF α} {Q : PMF ε} {k : ε → α} {f : α → γ}
     {h : ε → γ} (hP : P = Q.map k) (hf : ∀ y, f (k y) = h y) : P.map f = Q.map h := by
   rw [hP, PMF.map_comp]
@@ -57,60 +52,6 @@ private theorem map_eq_pure {α β : Type} {P : PMF α} {a : α} {f : α → β}
   rw [hP, PMF.pure_map, hf]
 
 /-! ### One activation of the two executions -/
-
-private theorem closeEval_new_outer (q : MultiHComBCNetQ n) (st : MultiHComBCWordState n)
-    (sl : SlotStates cap κ C) :
-    Machine.closeEval (((corruptRouter C (multiHComWordProtocolOfBC n cap κ C)).handle
-        (.inr (.inr (.outer q)))).run (st, sl)) =
-      (runSlots cap κ C (multiHComBCNetHandle κ (cap κ) C q st) sl).map
-        fun y => (.inr (.inl y.1.1), (y.1.2, y.2)) := by
-  let R := hetSessionRouter C fun j => multiHComBCSubFamily n cap j κ C
-  refine (closeEval_corruptRouter_inr_inr C (multiHComWordProtocolOfBC n cap κ C) (.outer q)
-    (st, sl)).trans ?_
-  have hrun : Machine.closeEval (R.runFrom (liftHetMultiParty
-      (((Sum.inl : MultiHComNetR → MultiHComBCCompNetR n) <$>
-        (multiHComHybridWordOfBC n cap κ C).handle (.inr q)).run st)) sl) =
-        (runSlots cap κ C (multiHComBCNetHandle κ (cap κ) C q st) sl).map
-          fun y => (((Sum.inl y.1.1 : MultiHComBCCompNetR n), y.1.2), y.2) := by
-    refine (congrArg (fun P => Machine.closeEval (R.runFrom (liftHetMultiParty P) sl))
-      (StateT.run_map _ _ _)).trans ?_
-    refine (congrArg (fun P => Machine.closeEval (R.runFrom P sl))
-      (liftHetMultiParty_map _ _)).trans ?_
-    refine (congrArg Machine.closeEval (Machine.runFrom_map R _ _ sl)).trans ?_
-    exact Machine.closeEval_map _ _
-  refine (congrArg (PMF.map _) (Machine.closeEval_map (Equiv.prodAssoc _ _ _) _)).trans ?_
-  exact map_map_eq hrun (by exact fun _ => rfl)
-
-private theorem closeEval_new_sub (j : Fin (pairCount n + 1))
-    (q : RoutedNetQ n (MultiHComBCSubIn n j) (MultiHComBCSubBackQ n j))
-    (st : MultiHComBCWordState n) (sl : SlotStates cap κ C) :
-    Machine.closeEval (((corruptRouter C (multiHComWordProtocolOfBC n cap κ C)).handle
-        (.inr (.inr (.sub j q)))).run (st, sl)) =
-      (Machine.closeEval (((corruptRouter C (multiHComBCSubFamily n cap j κ C)).handle
-        (.inr q)).run (sl j))).map
-          fun y => (.inr (.inr ⟨j, y.1⟩), (st, Function.update sl j y.2)) := by
-  let R := hetSessionRouter C fun j => multiHComBCSubFamily n cap j κ C
-  refine (closeEval_corruptRouter_inr_inr C (multiHComWordProtocolOfBC n cap κ C) (.sub j q)
-    (st, sl)).trans ?_
-  have hrun : Machine.closeEval (R.runFrom ((StateT.lift ((fun r : RoutedNetR
-      (MultiHComBCSubOut n j) (MultiHComBCSubBackR n j) => (Sum.inr ⟨j, r⟩ :
-        MultiHComBCCompNetR n)) <$>
-          ProbOracleComp.query (spec := hetSessionSpec n (MultiHComBCSubIn n) (MultiHComBCSubOut n)
-            (fun j => RoutedNetQ n (MultiHComBCSubIn n j) (MultiHComBCSubBackQ n j))
-            fun j => RoutedNetR (MultiHComBCSubOut n j) (MultiHComBCSubBackR n j))
-            ⟨j, .inr q⟩)).run st) sl) =
-        (Machine.closeEval (((corruptRouter C (multiHComBCSubFamily n cap j κ C)).handle
-          (.inr q)).run (sl j))).map
-            fun y => (((Sum.inr ⟨j, y.1⟩ : MultiHComBCCompNetR n), st),
-              Function.update sl j y.2) := by
-    rw [StateT.run_lift, bind_pure_comp, Functor.map_map]
-    refine (congrArg Machine.closeEval (Machine.runFrom_map R _ _ sl)).trans ?_
-    refine (Machine.closeEval_map _ _).trans ?_
-    refine (congrArg (PMF.map _) ((congrArg Machine.closeEval
-      (Machine.runFrom_query R ⟨j, .inr q⟩ sl)).trans (Machine.closeEval_map _ _))).trans ?_
-    exact PMF.map_comp _ _ _
-  refine (congrArg (PMF.map _) (Machine.closeEval_map (Equiv.prodAssoc _ _ _) _)).trans ?_
-  exact map_map_eq hrun (by exact fun _ => rfl)
 
 private theorem closeEval_relay (q : MultiHComBCRealQ n) (s : MultiHComBCRelayState n)
     (st : MultiHComHybridWordState n × PairBanks n) :
@@ -228,7 +169,8 @@ private theorem activation_outer {st : MultiHComHybridWordState n}
     refine (congrArg (PMF.map _) (runRelay_map cap κ C _ _ _)).trans ?_
     exact PMF.map_comp _ _ _
   refine ⟨?_, fun y hy => ?_⟩
-  · refine (closeEval_new_outer q _ _).trans ((congrArg (PMF.map _) heq).trans ?_)
+  · refine (closeEval_corruptRouter_composeHetFamily_outer (multiHComHybridWordOfBC n cap)
+      (multiHComBCSubFamily n cap) κ C q _ _).trans ((congrArg (PMF.map _) heq).trans ?_)
     exact (PMF.map_comp _ _ _).trans (map_eq_of_eq_map hrel (by exact fun _ => rfl)).symm
   · obtain ⟨z, hz, rfl⟩ := (PMF.mem_support_map_iff _ _ _).mp
       ((congrArg (y ∈ PMF.support ·) hrel).mp hy)
@@ -239,7 +181,8 @@ private theorem activation_broadcast {st : MultiHComHybridWordState n}
     ActivationAgrees cap κ C (s, (st, hm)) (.inr (.inr (.sub 0 q))) := by
   refine activation_of_pure (s' := ((relayBroadcast C q s).2, (st, hm)))
     (r := .inr (.inr ⟨0, (relayBroadcast C q s).1⟩)) (h.broadcast q) ?_ ?_
-  · refine (closeEval_new_sub 0 q _ _).trans ?_
+  · refine (closeEval_corruptRouter_composeHetFamily_sub (multiHComHybridWordOfBC n cap)
+      (multiHComBCSubFamily n cap) κ C 0 q _ _).trans ?_
     have hstep : Machine.closeEval (((corruptRouter C
         (multiHComBCSubFamily n cap 0 κ C)).handle (.inr q)).run s.bc) =
           PMF.pure (routedPure C MultiBCState.onInput MultiBCState.onBackdoor q s.bc) := by
@@ -296,7 +239,8 @@ private theorem activation_pair {st : MultiHComHybridWordState n}
   obtain ⟨s', hbc, hview, hrun, hinv⟩ := runRelay_pair h e q
   refine activation_of_pure (s' := (s', (st, Function.update hm e (pairStep C e q (hm e)).2)))
     (r := .inr (.inr ⟨e.succ, (pairStep C e q (hm e)).1⟩)) hinv ?_ ?_
-  · refine (closeEval_new_sub e.succ q _ _).trans ?_
+  · refine (closeEval_corruptRouter_composeHetFamily_sub (multiHComHybridWordOfBC n cap)
+      (multiHComBCSubFamily n cap) κ C e.succ q _ _).trans ?_
     refine (congrArg (PMF.map _) (closeEval_pairStep cap κ C e q (hm e))).trans
       ((PMF.pure_map _ _).trans ?_)
     dsimp only [replay]

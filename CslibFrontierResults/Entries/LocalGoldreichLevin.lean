@@ -26,9 +26,13 @@ register_result "const-depth-local-goldreich-levin-and-nw-reconstructor" where
     Cslib.Circuits.Boolean.exists_constDepth_nw_gl_reconstructor
   ]
   review := .recorded
-  reviewNote := "GoldreichLevin1989 and NisanWigderson1994 primary-source theorem/locator \
-    verification pending; ShaltielViola2010 removed from sources because it is cited only as \
-    background motivation for using majority gates rather than as a formalized theorem."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): cited \
+    NisanWigderson1994 (JCSS 49(2):149-167) is paywalled and unavailable (only FOCS 1988 extended \
+    abstract NW88.pdf, SHA-256 22415c9d, was retrieved). Retrieved GoldreichLevin1989 (gl.pdf, \
+    STOC 1989 section 3 Theorem 1 and Lemma 1, p. 28 / PDF p. 4) gives a uniform probabilistic and \
+    log-depth parallel algorithm rather than the constant-depth majority-gate subset-sum circuit \
+    construction here (cf. Viola 2005 / Trevisan 2009 noted in module docstrings). All 3 Lean \
+    theorems and definitions were inspected with no internal defects; not human review."
   scope := "Nonuniform Boolean circuits over any signature σ extending Unbounded.extSignature \
     with an interpretation preserving odd-arity Cslib.majority gates. Depth is the unweighted \
     Cslib.Circuits.Circuit.depth counting every gate including constants and negations. \
@@ -47,9 +51,10 @@ register_result "hadamard-list-decoding-tight-bounds" where
   topic := "coding theory"
   sources := [
     { paper := ODonnell2014,
-      theorem := "Parseval's Theorem, Goldreich–Levin Theorem, Theorem 5.19",
-      locator := "arXiv:2105.10386, Chapter 1 (p. 26), Section 3.5 (p. 83), and Section 5.3 \
-        Theorem 5.19 (pp. 122–123)" }
+      theorem := "Parseval's Theorem, Proposition 1.9, parenthetical Parseval list-size remark \
+        under Goldreich-Levin Theorem, and Theorem 5.19",
+      locator := "arXiv:2105.10386v1, Section 1.4 printed/PDF pp. 25-26, Section 3.5 \
+        printed/PDF p. 83, and Section 5.3 printed/PDF pp. 122-123" }
   ]
   theorems := [
     Cslib.Circuits.Boolean.card_filter_two_mul_agreement_sub_one_le,
@@ -65,9 +70,14 @@ register_result "hadamard-list-decoding-tight-bounds" where
     Cslib.Circuits.Boolean.exists_majority_agreement_list_lb
   ]
   review := .agentReviewed
-  reviewNote := "Independent agent primary-source check by up-srccheck-batch-b against \
-    ODonnell2014 arXiv:2105.10386 (SHA-256 624b3357); historical credits (GoldreichLevin1989, \
-    KushilevitzMansour1993, Trevisan2001) are kept in scope only; not human review."
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    arXiv:2105.10386v1 (https://arxiv.org/pdf/2105.10386v1.pdf, SHA-256 624b33577351086b): fixed \
+    Parseval's Theorem page typo from p. 26 to p. 25 (with Proposition 1.9 on p. 26) and \
+    clarified Section 3.5 p. 83 as the parenthetical Parseval list-size remark rather than the \
+    algorithmic Goldreich-Levin Theorem; verified Theorem 5.19 pp. 122-123 and all 6 theorems \
+    and 3 corollaries. Preserves prior check by up-srccheck-batch-b and historical-credits note \
+    (GoldreichLevin1989, KushilevitzMansour1993, Trevisan2001 kept in scope only)."
   scope := "Exact finite-domain bounds over BitString n (uniform agreement under \
     PMF.uniformOfFintype) for the binary Hadamard code BitString.hadamardCode. For ε > 0, at most \
     1 / (4 ε²) strings achieve two-sided correlation ≥ 2 ε (attained sharply by ipBent m at \
@@ -76,6 +86,6 @@ register_result "hadamard-list-decoding-tight-bounds" where
     Code.IsListDecodable and ListCode.ListDecodes at radius 1/2 - ε with list size \
     ⌈1 / (4 ε²)⌉ - 1. Conversely, for 0 < ε ≤ 1/4 and n ≥ ⌊1 / (8 ε²) + 1/2⌋, odd-arity \
     Cslib.majority forces every ListCode list-decoding BitString.hadamardCode at radius 1/2 - ε \
-    to have list size at least max 1 (⌊1 / (8 ε²)⌋ - 1). Historical credits to Goldreich–Levin \
-    (1989), Kushilevitz–Mansour (1993), and Trevisan (2001) are omitted from sources because their \
+    to have list size at least max 1 (⌊1 / (8 ε²)⌋ - 1). Historical credits to Goldreich-Levin \
+    (1989), Kushilevitz-Mansour (1993), and Trevisan (2001) are omitted from sources because their \
     primary texts were not directly audited here."

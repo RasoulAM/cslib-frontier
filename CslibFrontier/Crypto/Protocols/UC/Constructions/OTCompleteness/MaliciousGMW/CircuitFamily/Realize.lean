@@ -145,6 +145,9 @@ modules `HybridPPT.lean` and `SimPPT.lean`) yields:
 * `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyRuntimeSource`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyRuntimeTarget`: `Computational.RuntimeBudget`
   concrete profiles (`Computational.ConcreteProfile.ofRuntime`, reply-cap floor `0`).
+* `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyCallTarget`,
+  `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyExecCutCallTarget`: the uncapped and
+  execution-capped targets with a trivial call index, for call-indexed concrete emulation.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyExecCutSource`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWCircuitFamilyExecCutTarget`: matched
   `Computational.Profile.execCut` profiles for `maliciousGMWCircuitFamilyProtocol` and
@@ -323,6 +326,15 @@ for `fsfeCircuitFamily` over `sfeFamilyIdealNetPort n` (`[NeZero n]`), carrying 
   Computational.ConcreteProfile.ofRuntime (sfeFamilyPartyPort n) ctl
     (maliciousGMWCircuitFamilyTarget n AdvQ AdvR) (fun _ => 0)
 
+/-- Library definition (no cited definition): `maliciousGMWCircuitFamilyTarget n AdvQ AdvR` over
+control port `ctl`, with a trivial call index `ℕ` and no `Computational.ExecCap` bound (#10521). -/
+@[expose] def maliciousGMWCircuitFamilyCallTarget (n : ℕ) [NeZero n] {AdvQ AdvR : Type}
+    (ctl : WordPort AdvQ AdvR) :
+    Computational.ConcreteProfile n (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR ℕ where
+  adversary := (maliciousGMWCircuitFamilyTarget n AdvQ AdvR).Eligible ctl
+  tester _ _ _ _ _ _ := True
+
 /-- Intermediate step toward #1212 (over ideal `fAuthGMWWord`; fixed `n ≥ 1`, #5285; uncapped
 target without `Computational.ExecCap`, #10521; `RuntimeBudget` bounds only `(Z, draw)`, #11047;
 static-corruption, single-session, pull-based word-port model, not ITM UC [Canetti2020]):
@@ -493,6 +505,18 @@ target profile for `fsfeCircuitFamily n wIn wOut C` over control port `ctl` (#10
       (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR :=
   Computational.Profile.execCut (sfeFamilyPartyPort n) (sfeBackPort n) ctl
     (fsfeCircuitFamily n wIn wOut C).toProtocol
+
+/-- Library definition (no cited definition): `maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C`
+over control port `ctl`, with a trivial call index `ℕ`. Every admitted test is strict PPT and
+carries `Computational.ExecCap` on the untruncated ideal execution (#10521). -/
+@[expose] def maliciousGMWCircuitFamilyExecCutCallTarget (n : ℕ) [NeZero n] (wIn wOut : ℕ → ℕ)
+    (C : (κ : ℕ) → Circuit Boolean.signature (n * wIn κ) (n * wOut κ))
+    {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+    Computational.ConcreteProfile n (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR ℕ where
+  adversary := (maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C ctl).Eligible ctl
+  tester _ _ S Cset Z _ := (maliciousGMWCircuitFamilyExecCutTarget n wIn wOut C ctl).Tests
+    (sfeFamilyPartyPort n) ctl S Cset Z
 
 /-- Whenever `wOut` is `PolynomiallyBounded` (with no computability or bound on `wIn` or `C`),
 real-side `Computational.ExecCap` for `maliciousGMWCircuitFamilyProtocol` reduces to

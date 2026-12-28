@@ -355,43 +355,6 @@ with `B ⊆ Q`, and evaluating `t` on any tuple from `Q` with at most one entry 
 @[expose] def IsMinAbs {sig : AlgSig} {α : Type*} (A : IdemAlg sig α) (B : Set α) : Prop :=
   B.Nonempty ∧ A.IsAbsorbing B ∧ ∀ C : Set α, C.Nonempty → C ⊆ B → A.IsAbsorbing C → C = B
 
-/-- The direct product of two absorption-free idempotent algebras is absorption-free. -/
-theorem IsAbsFree.prod {sig : AlgSig} {α : Type u} {β : Type v}
-    {A : IdemAlg sig α} {B : IdemAlg sig β} (hA : A.IsAbsFree) (hB : B.IsAbsFree) :
-    (A.prod B).IsAbsFree := by
-  classical
-  rintro S ⟨⟨a₀, b₀⟩, hab₀⟩ hSneU ⟨k, t, hSsub, _, _, hSabs⟩
-  have h1 : Prod.fst '' S = Set.univ := by
-    by_contra hne
-    refine hA (Prod.fst '' S) ⟨a₀, (a₀, b₀), hab₀, rfl⟩ hne
-      ⟨k, t, ?_, isSubalg_univ A, Set.subset_univ _, fun x j _ hx => ?_⟩
-    · intro n f x hx
-      choose y hy using hx
-      have hfst : Prod.fst ∘ y = x := funext fun i => (hy i).2
-      exact ⟨(A.prod B).op f y, hSsub n f y (fun i => (hy i).1), by
-        simp only [prod_op, hfst]⟩
-    · let y : Fin k → α × β := fun i =>
-        if h : i ≠ j then (hx i h).choose else (x j, b₀)
-      have hmem : (A.prod B).eval t y ∈ S := hSabs y j (fun _ => trivial) fun i hi => by
-        dsimp only [y]; rw [dite_eq_left_of_eq_true (eq_true hi)]; exact (hx i hi).choose_spec.1
-      refine ⟨(A.prod B).eval t y, hmem, ?_⟩
-      rw [eval_prod]
-      exact congrArg (A.eval t) (funext fun i => by
-        by_cases h : i = j
-        · subst h; simp only [Function.comp_apply, y, ne_eq, not_true_eq_false, ↓reduceDIte]
-        · dsimp only [Function.comp_apply, y]; rw [dite_eq_left_of_eq_true (eq_true h)]
-          exact (hx i h).choose_spec.2)
-  have h2 : ∀ a : α, {b : β | (a, b) ∈ S} = Set.univ := fun a => by
-    obtain ⟨⟨a', b'⟩, hab', rfl⟩ : a ∈ Prod.fst '' S := h1.symm ▸ trivial
-    by_contra hne
-    refine hB _ ⟨b', hab'⟩ hne ⟨k, t, ?_, isSubalg_univ B, Set.subset_univ _, fun y j _ hy => ?_⟩
-    · intro n f y hy
-      simpa only [Set.mem_ofPred_eq, prod_op, Function.comp_def, A.op_idem] using
-        hSsub n f (fun i => (a', y i)) hy
-    · simpa only [Set.mem_ofPred_eq, eval_prod, Function.comp_def, A.eval_const] using
-        hSabs (fun i => (a', y i)) j (fun _ => trivial) hy
-  exact hSneU (Set.eq_univ_of_forall fun p => Set.eq_univ_iff_forall.mp (h2 p.1) p.2)
-
 /-- Pulling back a `t`-absorbing subalgebra along an algebra homomorphism `f : A → B`. -/
 theorem IsAbsorbingInBy.preimage {sig : AlgSig} {α β : Type*}
     {A : IdemAlg sig α} {B : IdemAlg sig β} (f : α → β)
@@ -410,6 +373,16 @@ theorem IsAbsorbingInBy.preimage {sig : AlgSig} {α β : Type*}
   exact ⟨fun n g z hz => by simpa only [Set.mem_preimage, hf] using hT.1 n g (f ∘ z) hz,
     isSubalg_univ _, Set.subset_univ _, fun z j _ hz => by
       simpa only [Set.mem_preimage, heval] using hT.2.2.2 (f ∘ z) j (fun _ => trivial) hz⟩
+
+/-- The direct product of two absorption-free idempotent algebras is absorption-free. -/
+theorem IsAbsFree.prod {sig : AlgSig} {α : Type u} {β : Type v}
+    {A : IdemAlg sig α} {B : IdemAlg sig β} (hA : A.IsAbsFree) (hB : B.IsAbsFree) :
+    (A.prod B).IsAbsFree :=
+  prod_free_of_preimage hA hB
+    (fun b₀ ⟨k, t, hS⟩ => ⟨k, t, hS.preimage (fun a => (a, b₀))
+      fun _ _ => Prod.ext rfl (B.op_idem _ b₀).symm⟩)
+    (fun a₀ ⟨k, t, hS⟩ => ⟨k, t, hS.preimage (fun b => (a₀, b))
+      fun _ _ => Prod.ext (A.op_idem _ a₀).symm rfl⟩)
 
 /-- Pulling back a `t`-absorbing subalgebra of `A` along a subalgebra inclusion `S ⊆ α`. -/
 theorem IsAbsorbingInBy.preimage_subtype {sig : AlgSig} {α : Type*} {A : IdemAlg sig α}
@@ -440,21 +413,9 @@ theorem IsAbsorbing.image_subtype {sig : AlgSig} {α : Type*} {A : IdemAlg sig �
 absorption-free. -/
 theorem IsAbsFree.pi {sig : AlgSig} {r : ℕ} {β : Fin r → Type u}
     {B : ∀ i, IdemAlg sig (β i)} (hB : ∀ i, (B i).IsAbsFree) :
-    (IdemAlg.pi B).IsAbsFree := by
-  induction r with
-  | zero =>
-    rintro S ⟨x₀, hx₀⟩ hSneU _
-    exact hSneU (Set.eq_univ_of_forall fun x => (funext fun i => Fin.elim0 i : x = x₀) ▸ hx₀)
-  | succ r ih =>
-    rintro S ⟨x₀, hx₀⟩ hSneU ⟨k, t, hS⟩
-    let φ : β 0 × (∀ i : Fin r, β i.succ) → (∀ i : Fin (r + 1), β i) :=
-      fun p => Fin.cons p.1 p.2
-    exact ((hB 0).prod (ih (fun i => hB i.succ))) (φ ⁻¹' S)
-      ⟨(x₀ 0, Fin.tail x₀), by simpa only [Set.mem_preimage, φ, Fin.cons_self_tail] using hx₀⟩
-      (fun hU => hSneU (Set.eq_univ_of_forall fun x => by
-        simpa only [Set.mem_preimage, φ, Fin.cons_self_tail] using
-          Set.eq_univ_iff_forall.mp hU (x 0, Fin.tail x)))
-      ⟨k, t, hS.preimage φ (fun _ _ => funext fun i => Fin.cases rfl (fun _ => rfl) i)⟩
+    (IdemAlg.pi B).IsAbsFree :=
+  pi_free_of_hom_preimage (fun C S => C.IsAbsorbing S)
+    (fun f hf ⟨k, t, hT⟩ => ⟨k, t, hT.preimage f hf⟩) hB
 
 /-- Every finite direct power `A.pow m` of an absorption-free idempotent algebra is
 absorption-free. -/
@@ -732,37 +693,46 @@ theorem left_center_isAbsorbing {sig : AlgSig} {α β : Type*} [Finite α]
     simpa only [Set.ncard_univ] using Set.ncard_le_ncard (Set.subset_univ _) (Set.toFinite _)
   omega
 
-/-- Inductive arity extension of common right neighbors when `A` is finite, Taylor, and
-absorption-free: if every `k`-tuple (`k ≥ 2`) in `α` shares a right `R`-neighbor, then so does
-every `(k + 1)`-tuple. -/
-private theorem exists_common_neighbor_succ {sig : AlgSig} {α β : Type*} [Finite α]
+/-- Every `2`-linked subdirect subalgebra relation `R ⊆ α × β` equals `Set.univ` whenever every
+nonempty left center of a left-total subalgebra relation into `A` (from `A` or `B`) equals
+`Set.univ`. -/
+private theorem eq_univ_of_two_linked_leftCenter {sig : AlgSig}
+    {α β : Type*} [Finite α]
     {A : IdemAlg sig α} {B : IdemAlg sig β}
-    (htA : A.HasTaylorTerm) (hA : A.IsAbsFree)
-    {R : Set (α × β)} (hR : (A.prod B).IsSubalg R) {k : ℕ} (hk : 2 ≤ k)
-    (ih : ∀ s : Fin k → α, ∃ b : β, ∀ i, (s i, b) ∈ R)
-    (s : Fin (k + 1) → α) : ∃ b : β, ∀ i, (s i, b) ∈ R := by
-  refine exists_common_neighbor_succ_of_center hk ih s fun hrefl hne =>
-    by_contra fun hneU => hA _ hne hneU
-      (left_center_isAbsorbing htA hA ?_ fun a => ⟨a, hrefl a⟩)
-  intro _ f x hx
-  choose b hbs hb1 hb2 using hx
-  refine ⟨B.op f b, fun i => ?_,
-    hR.op_mem f (fun j => ((x j).1, b j)) hb1, hR.op_mem f (fun j => ((x j).2, b j)) hb2⟩
-  have hm := hR.op_mem f (fun j => (s ⟨i.val, by omega⟩, b j)) fun j => hbs j i
-  simpa only [prod_op, Function.comp_def, A.op_idem] using hm
-
-/-- Every `2`-linked (`R.comp R.inv = Set.univ`) subdirect subalgebra relation between finite
-absorption-free Taylor algebras is `Set.univ`. -/
-private theorem full_of_two_linked {sig : AlgSig} {α β : Type*} [Finite α] [Finite β]
-    {A : IdemAlg sig α} {B : IdemAlg sig β}
-    (htA : A.HasTaylorTerm) (htB : B.HasTaylorTerm)
-    (hA : A.IsAbsFree) (hB : B.IsAbsFree)
+    (hLCA : ∀ {Q : Set (α × α)}, (A.prod A).IsSubalg Q → (∀ a, ∃ a', (a, a') ∈ Q) →
+      {a | ∀ a', (a, a') ∈ Q}.Nonempty → {a | ∀ a', (a, a') ∈ Q} = Set.univ)
+    (hLCB : ∀ {Q : Set (β × α)}, (B.prod A).IsSubalg Q → (∀ b, ∃ a, (b, a) ∈ Q) →
+      {b | ∀ a, (b, a) ∈ Q}.Nonempty → {b | ∀ a, (b, a) ∈ Q} = Set.univ)
     {R : Set (α × β)} (hR : (A.prod B).IsSubalg R) (hsub : IsSubdirect R)
     (h2 : SetRel.comp R (SetRel.inv R) = Set.univ) :
     R = Set.univ :=
-  eq_univ_of_two_linked h2 (fun hk ih => exists_common_neighbor_succ htA hA hR hk ih)
-    fun hCne => by_contra fun hCneU =>
-      hB _ hCne hCneU (left_center_isAbsorbing htB hA (isSubalg_inv hR) hsub.2)
+  eq_univ_of_two_linked h2
+    (fun hk ih s => exists_common_neighbor_succ_of_center hk ih s fun hrefl hne =>
+      hLCA (fun _ f x hx => by
+        choose b hbs hb1 hb2 using hx
+        refine ⟨B.op f b, fun i => ?_,
+          hR.op_mem f (fun j => ((x j).1, b j)) hb1, hR.op_mem f (fun j => ((x j).2, b j)) hb2⟩
+        have hm := hR.op_mem f (fun j => (s ⟨i.val, by omega⟩, b j)) fun j => hbs j i
+        simpa only [prod_op, Function.comp_def, A.op_idem] using hm)
+        (fun a => ⟨a, hrefl a⟩) hne)
+    (hLCB (isSubalg_inv hR) hsub.2)
+
+/-- Abstract linked-subdirect collapse: if every nonempty left center of a left-total subalgebra
+relation into `A` (from `A` or `B`) equals `Set.univ`, then every linked subdirect subalgebra
+relation `R ⊆ α × β` equals `Set.univ`. -/
+theorem subdirect_linked_eq_univ_of_leftCenter {sig : AlgSig}
+    {α β : Type*} [Finite α]
+    {A : IdemAlg sig α} {B : IdemAlg sig β}
+    (hLCA : ∀ {Q : Set (α × α)}, (A.prod A).IsSubalg Q → (∀ a, ∃ a', (a, a') ∈ Q) →
+      {a | ∀ a', (a, a') ∈ Q}.Nonempty → {a | ∀ a', (a, a') ∈ Q} = Set.univ)
+    (hLCB : ∀ {Q : Set (β × α)}, (B.prod A).IsSubalg Q → (∀ b, ∃ a, (b, a) ∈ Q) →
+      {b | ∀ a, (b, a) ∈ Q}.Nonempty → {b | ∀ a, (b, a) ∈ Q} = Set.univ)
+    {R : Set (α × β)} (hR : (A.prod B).IsSubalg R)
+    (hsub : IsSubdirect R) (hlink : IsLinked R) :
+    R = Set.univ :=
+  eq_univ_of_isLinked hlink (eq_univ_of_two_linked_leftCenter hLCA hLCB hR hsub)
+    fun n => eq_univ_of_two_linked_leftCenter hLCA hLCA
+      (isSubalg_relPow (isSubalg_comp hR (isSubalg_inv hR)) n)
 
 /-- Contrapositive form of the Barto–Kozik Absorption Theorem: every linked subdirect subalgebra
 relation between finite absorption-free Taylor algebras equals `Set.univ`
@@ -775,9 +745,10 @@ theorem subdirect_linked_eq_univ {sig : AlgSig} {α β : Type*} [Finite α] [Fin
     {R : Set (α × β)} (hR : (A.prod B).IsSubalg R)
     (hsub : IsSubdirect R) (hlink : IsLinked R) :
     R = Set.univ :=
-  eq_univ_of_isLinked hlink (full_of_two_linked htA htB hA hB hR hsub)
-    fun n => full_of_two_linked htA htA hA hA
-      (isSubalg_relPow (isSubalg_comp hR (isSubalg_inv hR)) n)
+  subdirect_linked_eq_univ_of_leftCenter
+    (fun hQ hQ1 hne => by_contra fun hneU => hA _ hne hneU (left_center_isAbsorbing htA hA hQ hQ1))
+    (fun hQ hQ1 hne => by_contra fun hneU => hB _ hne hneU (left_center_isAbsorbing htB hA hQ hQ1))
+    hR hsub hlink
 
 /-- **Barto–Kozik Absorption Theorem** ([Barto and Kozik][BartoKozik2012], Section 2.2 Theorem 2.11
 (forward direction of Section 2.1 Theorem 2.3; the converse is not formalized)): if `A` and `B` are

@@ -18,6 +18,7 @@ import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Probability.PMF.UniformPoint
 import CslibFrontier.Probability.Product.Resample
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Finite-control concrete bounds and parameter separations for prime-modulus LWE
@@ -325,19 +326,14 @@ theorem succProbability_searchGame_m_zero_le (n q : ℕ) [Fact (Nat.Prime q)]
   classical
   let M₀ : Matrix (Fin 0) (Fin (n + 1)) (ZMod q) := fun i => i.elim0
   let word₀ : List Bool := encMatrix 0 (n + 1) q M₀
-  have hgame : searchGame n 0 q noise solver =
-      (ProbComp.eval (solver word₀)).bind fun guess =>
-        (PMF.uniformOfFintype (Fin n → ZMod q)).bind fun s =>
-          PMF.pure (decide (guess = encZModVec n q s)) := by
-    simp only [searchGame, PMF.monad_bind_eq_bind, PMF.monad_pure_eq_pure]
-    have hconst (A : Matrix (Fin 0) (Fin n) (ZMod q)) (s : Fin n → ZMod q)
-        (e : Fin 0 → ZMod q) : encMatrix 0 (n + 1) q (publicMatrix A s e) = word₀ :=
-      congrArg (encMatrix 0 (n + 1) q) (Matrix.ext fun i => i.elim0)
-    simp_rw [hconst, PMF.bind_const]
-    exact PMF.bind_comm _ _ _
+  have hconst (A : Matrix (Fin 0) (Fin n) (ZMod q)) (s : Fin n → ZMod q)
+      (e : Fin 0 → ZMod q) : encMatrix 0 (n + 1) q (publicMatrix A s e) = word₀ :=
+    congrArg (encMatrix 0 (n + 1) q) (Matrix.ext fun i => i.elim0)
   have hqn_ne : (q : ℝ≥0) ^ n ≠ 0 := pow_ne_zero _ (by exact_mod_cast (Nat.Prime.ne_zero Fact.out))
   refine (ENNReal.toNNReal_mono ENNReal.coe_ne_top ?_).trans_eq (ENNReal.toNNReal_coe _)
-  rw [hgame, PMF.bind_apply, ENNReal.coe_inv hqn_ne]
+  simp only [searchGame, rhl_inline, hconst, PMF.bind_const]
+  rhl_swap left guessWord to_front
+  rw [PMF.bind_apply, ENNReal.coe_inv hqn_ne]
   refine (tsum_le_tsum fun guess => mul_le_mul_of_nonneg_left ?_ zero_le).trans_eq
     (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
   have hsub : {s : Fin n → ZMod q | decide (guess = encZModVec n q s) = true}.Subsingleton :=
@@ -382,8 +378,7 @@ theorem succProbability_searchGame_primeZeroSecretSolver (n m q : ℕ → ℕ)
     pow_ne_zero _ (by exact_mod_cast (Nat.Prime.ne_zero (Fact.out : Nat.Prime (q κ))))
   have hgame : searchGame (n κ) (m κ) (q κ) (noise κ) (primeZeroSecretSolver n κ) true =
       ((((q κ : ℝ≥0) ^ (n κ))⁻¹ : ℝ≥0) : ℝ≥0∞) := by
-    simp only [searchGame, primeZeroSecretSolver, ProbComp.eval_pure, PMF.monad_bind_eq_bind,
-      PMF.monad_pure_eq_pure, PMF.bind_const, PMF.pure_bind]
+    simp only [searchGame, primeZeroSecretSolver, rhl_inline, PMF.bind_const]
     simp_rw [encList_replicate_zero_eq_encZModVec (n κ) (q κ),
       (encZModVec (n κ) (q κ)).injective.eq_iff]
     rw [PMF.uniformOfFintype_bind_decide_eq_apply_true, hcard, ENNReal.coe_inv hqn_ne]
@@ -455,8 +450,7 @@ theorem one_sub_le_advantage_primeZeroNoiseRangeDist (n m q : ℕ → ℕ)
     rw [show distinguishingGame (realEnsemble n m q (fun _ => PMF.pure 0) κ)
         (primeZeroNoiseRangeDist n m q κ) = PMF.pure true from by
       simp only [distinguishingGame_eq_bind, realEnsemble, publicMatrixLaw, hpi,
-        PMF.monad_bind_eq_bind, PMF.bind_map, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-        Function.comp_def, primeZeroNoiseRangeDist, ProbComp.eval_pure]
+        primeZeroNoiseRangeDist, rhl_inline]
       exact PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
         PMF.bind_eq_pure_of_forall_mem_support fun A _ =>
           congrArg PMF.pure (by
@@ -561,9 +555,7 @@ theorem advantage_primeZeroNoiseFixedDist_eq (κ : ℕ) :
     rw [show distinguishingGame
         (realEnsemble (fun _ => 1) (fun _ => 2) (fun _ => 2) (fun _ => PMF.pure 0) κ)
         (primeZeroNoiseFixedDist κ) = PMF.pure true from by
-      simp only [distinguishingGame_eq_bind, realEnsemble, publicMatrixLaw, hpi,
-        PMF.monad_bind_eq_bind, PMF.bind_map, PMF.monad_pure_eq_pure, PMF.bind_bind, PMF.pure_bind,
-        Function.comp_def]
+      simp only [distinguishingGame_eq_bind, realEnsemble, publicMatrixLaw, hpi, rhl_inline]
       exact PMF.bind_eq_pure_of_forall_mem_support fun s _ =>
         PMF.bind_eq_pure_of_forall_mem_support fun A _ => by
           rw [primeZeroNoiseFixedDist_encMatrix κ (publicMatrix A s 0), ProbComp.eval_pure]

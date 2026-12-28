@@ -8,11 +8,11 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.Protocol
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.StateCodec
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.Traverse
-import CslibFrontier.Crypto.Protocols.UC.Constructions.SyncSig.StateCodec
 import CslibFrontier.Crypto.Protocols.UC.PPT.LowerPi
 import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Tactic.EncLen
@@ -43,8 +43,17 @@ party count `n ≥ 1`, `sender : Fin n`, and round count `rounds : ℕ` (`#1212`
   on payloads, keys, or signatures; no equivalence with interactive Turing machine UC [Canetti2020]
   is claimed.
 
+## Main definitions
+
+* `Cslib.Crypto.Protocols.UC.encSyncSigSimCtx`: framed encoding of a `PPTParam` and unpadded
+  `SyncSigSimState` activation context.
+
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.isOraclePPTOn_syncSigProtocolStep_party`,
+  `Cslib.Crypto.Protocols.UC.isOraclePPTOn_syncSigProtocolStep_net`,
+  `Cslib.Crypto.Protocols.UC.isOraclePPTOn_syncSigSim_handle`: unpadded single-activation strict
+  oracle-PPT certificates reused by the multi-session certificates.
 * `Cslib.Crypto.Protocols.UC.syncSigProtocol_isPPT`: uniform strict-PPT certificate for
   `syncSigProtocol`.
 * `Cslib.Crypto.Protocols.UC.syncSigSim_isPPT`: uniform strict-PPT certificate for `syncSigSim`.
@@ -80,6 +89,12 @@ private structure SimViewCtx (m : ℕ) where
   views : Fin (m + 1) → SyncSigPartyView (m + 1)
 
 noncomputable section
+
+/-- Framed binary encoding of a `PPTParam (m + 1)` paired with an unpadded
+`SyncSigSimState (m + 1)` activation context. -/
+abbrev encSyncSigSimCtx (m : ℕ) :
+    PPTParam (m + 1) × SyncSigSimState (m + 1) ↪ List Bool :=
+  encProd (encPPTParam (m + 1)) (encSyncSigSimRaw m)
 
 private enc_structure encSimCtx (m : ℕ) : SimCtx m where
   param : (encPPTParam (m + 1)), st : (encSyncSigSimRaw m)
@@ -266,6 +281,34 @@ private theorem oppt_proto_net {m : ℕ} (S : WordSignatureScheme) (sender : Fin
         have _ := hres.snd'
         dsimp only [syncSigProtoSimEquiv, Equiv.coe_fn_mk]
         realize_ppt)).isOraclePPTOn.of_eq fun _ => rfl
+
+/-- Single party-port activation of `syncSigProtocolStep` is uniform strict oracle PPT over the
+unpadded `encSyncSigSimRaw` state encoding (with no oracle calls). -/
+theorem isOraclePPTOn_syncSigProtocolStep_party {m : ℕ} (S : WordSignatureScheme)
+    (sender : Fin (m + 1)) (rounds : ℕ) :
+    IsOraclePPTOn (Operation := Empty)
+      (encProd (encSyncSigSimCtx m) (syncSigPartyPort (m + 1)).query)
+      (encProd (syncSigPartyPort (m + 1)).reply (encSyncSigSimRaw m)) fun x =>
+        ProbOracleComp.sample (Prod.map id (syncSigProtoSimEquiv (m + 1)) <$>
+          syncSigProtocolStep S sender rounds x.1.1.corrupted (.inl x.2)
+            (x.1.2.keys, x.1.2.net)) :=
+  (oppt_proto_party S sender rounds).preprocess
+    (prepare := fun x : (PPTParam (m + 1) × SyncSigSimState (m + 1)) × _ =>
+      (⟨x.1.1, x.1.2⟩, x.2)) (by realize_ppt)
+
+/-- Single network-port activation of `syncSigProtocolStep` is uniform strict oracle PPT over the
+unpadded `encSyncSigSimRaw` state encoding (with no oracle calls). -/
+theorem isOraclePPTOn_syncSigProtocolStep_net {m : ℕ} (S : WordSignatureScheme)
+    (sender : Fin (m + 1)) (rounds : ℕ) :
+    IsOraclePPTOn (Operation := Empty)
+      (encProd (encSyncSigSimCtx m) (syncSigFullNetPort (m + 1)).query)
+      (encProd (syncSigFullNetPort (m + 1)).reply (encSyncSigSimRaw m)) fun x =>
+        ProbOracleComp.sample (Prod.map id (syncSigProtoSimEquiv (m + 1)) <$>
+          syncSigProtocolStep S sender rounds x.1.1.corrupted (.inr x.2)
+            (x.1.2.keys, x.1.2.net)) :=
+  (oppt_proto_net S sender rounds).preprocess
+    (prepare := fun x : (PPTParam (m + 1) × SyncSigSimState (m + 1)) × _ =>
+      (⟨x.1.1, x.1.2⟩, x.2)) (by realize_ppt)
 
 private theorem proto_word_branch {m rounds cS dS : ℕ} {Q R ch : Type} [Finite ch]
     (port : WordPort Q R)
@@ -650,6 +693,44 @@ private theorem oppt_sim_back {m : ℕ} (S : WordSignatureScheme) (sender : Fin 
         (IsOraclePPTOn.of_sum_snd (oppt_sim_inspectParty S sender rounds)
           (oppt_sim_inject S sender rounds))))
 
+private theorem oppt_sim_handle {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1))
+    (rounds : ℕ) :
+    IsOraclePPTOn (encProd (encSimCtx m) (syncSigRealNetPort (m + 1)).query) (encSimOut m) fun x =>
+      ProbOracleComp.lowerWith (idealIface (m + 1)) x.1.param.replyBound
+        (((syncSigSim S (m + 1) sender rounds x.1.param.secParam x.1.param.corrupted).handle
+          x.2).run x.1.st) := by
+  let port := syncSigIdealNetPort (m + 1)
+  have hpub : IsOraclePPTOn (encProd (encSimCtx m) (syncSigProtoNetPort (m + 1)).query)
+      (encSimOut m) fun x =>
+        ProbOracleComp.lowerWith (idealIface (m + 1)) x.1.param.replyBound
+          (((syncSigSim S (m + 1) sender rounds x.1.param.secParam x.1.param.corrupted).handle
+            (.inr (.inl x.2))).run x.1.st) :=
+    (port.lowerWith_pure (lim := fun x => x.1.param.replyBound)
+      ((ComputableInPolyTime.const
+        (Sum.inr (Sum.inl SyncSigNetR.ack) : SyncSigRealR (m + 1))).prod
+        (cpt_publishKey_state m))).of_eq
+      fun ⟨_, ⟨_⟩⟩ => by
+        dsimp only [syncSigSim, StateT.run, syncSigNetQEquiv, Equiv.coe_fn_mk]
+        split_ifs <;> rfl
+  exact IsOraclePPTOn.of_sum_snd
+    (port.lowerWith_pure ((ComputableInPolyTime.const (Sum.inl none)).prod (by realize_ppt)))
+    (IsOraclePPTOn.of_sum_snd hpub
+      (IsOraclePPTOn.of_sum_snd (oppt_sim_netParty S sender rounds)
+        (oppt_sim_back S sender rounds)))
+
+/-- Single lowered activation of `syncSigSim` is uniform strict oracle PPT over the unpadded
+`encSyncSigSimRaw` state encoding. -/
+theorem isOraclePPTOn_syncSigSim_handle {m : ℕ} (S : WordSignatureScheme) (sender : Fin (m + 1))
+    (rounds : ℕ) :
+    IsOraclePPTOn (encProd (encSyncSigSimCtx m) (syncSigRealNetPort (m + 1)).query)
+      (encProd (syncSigRealNetPort (m + 1)).reply (encSyncSigSimRaw m)) fun x =>
+        ProbOracleComp.lowerWith (WordInterface.net (syncSigIdealNetPort (m + 1))) x.1.1.replyBound
+          (((syncSigSim S (m + 1) sender rounds x.1.1.secParam x.1.1.corrupted).handle
+            x.2).run x.1.2) :=
+  (oppt_sim_handle S sender rounds).preprocess
+    (prepare := fun x : (PPTParam (m + 1) × SyncSigSimState (m + 1)) × _ =>
+      (⟨x.1.1, x.1.2⟩, x.2)) (by realize_ppt)
+
 /-- For every fixed `n ≥ 1`, `sender : Fin n`, and `rounds : ℕ`, `syncSigSim S n sender rounds` is
 uniform strict PPT over `(syncSigIdealNetPort n, syncSigRealNetPort n)`. The implicit
 potential-padding growth factor is exponential in `n * rounds`. -/
@@ -665,27 +746,7 @@ theorem syncSigSim_isPPT (S : WordSignatureScheme) (n : ℕ) [NeZero n]
     let dSim := simPaddedDec hpad
     let port := syncSigIdealNetPort (m + 1)
     let realP := syncSigRealNetPort (m + 1)
-    have hpub : IsOraclePPTOn (encProd (encSimCtx m) (syncSigProtoNetPort (m + 1)).query)
-        (encSimOut m) fun x =>
-          ProbOracleComp.lowerWith (idealIface (m + 1)) x.1.param.replyBound
-            (((syncSigSim S (m + 1) sender rounds x.1.param.secParam x.1.param.corrupted).handle
-              (.inr (.inl x.2))).run x.1.st) :=
-      (port.lowerWith_pure (lim := fun x => x.1.param.replyBound)
-        ((ComputableInPolyTime.const
-          (Sum.inr (Sum.inl SyncSigNetR.ack) : SyncSigRealR (m + 1))).prod
-          (cpt_publishKey_state m))).of_eq
-        fun ⟨_, ⟨_⟩⟩ => by
-          dsimp only [syncSigSim, StateT.run, syncSigNetQEquiv, Equiv.coe_fn_mk]
-          split_ifs <;> rfl
-    have hraw : IsOraclePPTOn (encProd (encSimCtx m) realP.query) (encSimOut m) fun x =>
-        ProbOracleComp.lowerWith (idealIface (m + 1)) x.1.param.replyBound
-          (((syncSigSim S (m + 1) sender rounds x.1.param.secParam x.1.param.corrupted).handle
-            x.2).run x.1.st) :=
-      IsOraclePPTOn.of_sum_snd
-        (port.lowerWith_pure ((ComputableInPolyTime.const (Sum.inl none)).prod (by realize_ppt)))
-        (IsOraclePPTOn.of_sum_snd hpub
-          (IsOraclePPTOn.of_sum_snd (oppt_sim_netParty S sender rounds)
-            (oppt_sim_back S sender rounds)))
+    have hraw := oppt_sim_handle S sender rounds
     have hqP := polyBounded_decodeQuery (n := m + 1) realP
     have hbP : PolyBounded
         (fun pair : PPTParam (m + 1) × List Bool =>

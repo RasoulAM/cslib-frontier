@@ -19,6 +19,7 @@ public import Mathlib.Algebra.Field.ZMod
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Data.Finset.Card
 public import Mathlib.Logic.Function.DependsOn
+import CslibFrontier.Foundations.BooleanAnalysis.LowDegree.Coordinate
 import CslibFrontier.Foundations.BooleanAnalysis.LowDegree.Dimension
 import CslibFrontier.Foundations.BooleanAnalysis.LowDegreeGranularity
 import CslibFrontier.Foundations.Data.Nat.Choose.Sum
@@ -170,15 +171,6 @@ private theorem eq_sum_subsetMobius_smul_monomial_of_dependsOn {R : Type*} [Comm
   rw [eq_sum_subsetMobius_of_local (I := S) (fun _ _ h => hdep h) x]
   simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, monomial_apply]
   exact Finset.sum_congr rfl fun _ _ => by split_ifs <;> rfl
-
-/-- Every function on `BitString n` depending only on `S` (`S.card ≤ t`) lies in
-`BitString.lowDegree R (Fin n) t`. -/
-private theorem mem_lowDegree_of_dependsOn {R : Type*} [CommRing R] {n t : ℕ} {g : BitString n → R}
-    {S : Finset (Fin n)} (hdep : DependsOn g (S : Set (Fin n))) (hSt : S.card ≤ t) :
-    g ∈ lowDegree R (Fin n) t := by
-  rw [eq_sum_subsetMobius_smul_monomial_of_dependsOn hdep]
-  exact Submodule.sum_mem _ fun U hU => Submodule.smul_mem _ _
-    (monomial_mem_lowDegree ((Finset.card_le_card (Finset.mem_powerset.mp hU)).trans hSt))
 
 /-- Locality vanishing of the subset Möbius transform: if `DependsOn g S`, then
 `subsetMobius (fun T => g fun i => decide (i ∈ T)) M = 0` whenever `¬ M ⊆ S`. -/

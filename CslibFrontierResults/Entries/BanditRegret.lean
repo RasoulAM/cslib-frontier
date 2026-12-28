@@ -28,6 +28,15 @@ register_result "blum-mansour-bandit-block-reduction" where
     Cslib.MachineLearning.OnlineLearning.Bandits.mabBlockPolicy_pseudoRegret_le,
     Cslib.MachineLearning.OnlineLearning.Bandits.mabMWPolicy_pseudoRegret_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorem 4.17 (Chapter 4, Section 4.6, pp. 94-96): all four theorems \
+    faithfully formalize the block-exploration bandit reduction with genuine single-arm causal \
+    bandit policies and explicit O(T^{2/3} N^{1/3} ln N) constants. Pinned source: \
+    Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite nonempty action space of size N, horizon T ≥ N, and [0, 1]-valued oblivious \
     loss sequences (without requiring block count K to divide T; leftover tail rounds play \
     uniformly). Partitioning into K = ⌊(T / N)^{2/3}⌋ blocks of length m = ⌊T / K⌋ under the \

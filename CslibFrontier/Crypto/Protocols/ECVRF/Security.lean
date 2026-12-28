@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Crypto.Primitives.Curves.Ed25519
 public import CslibFrontier.Crypto.Protocols.DLEQVRF.Security
+import CslibFrontier.Crypto.Computational.DiffieHellman.Order
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Extension
 import CslibFrontier.Crypto.Protocols.EdDSABUFF.Taxonomy
 import CslibFrontier.Foundations.Data.List.SortedAssoc
@@ -53,7 +54,8 @@ order `q = ell25519`), connecting directly to `Cslib.Crypto.Protocols.DLEQVRF` a
    with cofactor `h`, where `ecvrfRandomWordGame` draws the ideal pre-output `outputExp • g`
    directly without multiplying by `h`. Under `∀ d ∈ (setup n).support, Nat.Coprime h (F.order d)`,
    `ecvrfToDLEQVRF` and `ecvrfToDDH` (`isPPT_ecvrfToDDH`) give concrete bound
-   `≤ ddhAdvantage + 9 / 2 ^ n` (`advantage_ecvrfRealWordGame_randomWordGame_le`) and asymptotic
+   `≤ ddhAdvantage + 7 * expected_inv_order + 9 / 2 ^ n`
+   (`advantage_ecvrfRealWordGame_randomWordGame_le`) and asymptotic
    pseudorandomness under `PrimeOrderGroupFamily.DDH`
    (`ecvrfWord_singleChallenge_pseudorandom_of_ddh`), plus uniformity of the cofactor-cleared
    random output (`cofactor_smul_uniform_eq`).
@@ -671,19 +673,22 @@ word-level ECVRF over `F` with cofactor `h`. -/
     (setup : ℕ → PMF F.Desc) (chalLen : ℕ → ℕ) (A : OracleDistinguisher) (n : ℕ) : Game :=
   Game.withSetup (setup n) fun d => do
     let keyPair ← dleqVRFKeyGen F n d
-    let inputExp ← F.sampleExp n d
+    let inputExp ← F.sampleNonzeroExp n d
     let input := F.encode d ((inputExp : ZMod (F.order d)) • F.generator d)
     let (evalOut, cache) ←
       ((dleqVRFEval F chalLen n d keyPair.secretKey input).runState
         (dleqWordRO (chalLen n))).run []
-    let challenge : ECVRFChallenge F :=
-      { groupParameters := d, publicKey := keyPair.publicKey, input,
-        gamma := evalOut.output,
-        cofactorOutput := F.smul (d, h, evalOut.output),
-        proof := evalOut.proof }
-    let (guess, _) ←
-      ((A n (encECVRFChallenge F challenge)).runState (dleqWordRO (chalLen n))).run cache
-    return guess
+    match evalOut with
+    | none => return false
+    | some evalOut =>
+      let challenge : ECVRFChallenge F :=
+        { groupParameters := d, publicKey := keyPair.publicKey, input,
+          gamma := evalOut.output,
+          cofactorOutput := F.smul (d, h, evalOut.output),
+          proof := evalOut.proof }
+      let (guess, _) ←
+        ((A n (encECVRFChallenge F challenge)).runState (dleqWordRO (chalLen n))).run cache
+      return guess
 
 /-- Single-challenge, random-input, non-adaptive programmable-ROM ideal-random game for
 cofactor-cleared word-level ECVRF over `F` with cofactor `h`: draws an independent random
@@ -695,7 +700,7 @@ point `gamma = (h⁻¹ * outputExp) • g` (satisfying `h • gamma = cofactorOu
     (setup : ℕ → PMF F.Desc) (chalLen : ℕ → ℕ) (A : OracleDistinguisher) (n : ℕ) : Game :=
   Game.withSetup (setup n) fun d => do
     let keyPair ← dleqVRFKeyGen F n d
-    let inputExp ← F.sampleExp n d
+    let inputExp ← F.sampleNonzeroExp n d
     let outputExp ← F.sampleExp n d
     let input := F.encode d ((inputExp : ZMod (F.order d)) • F.generator d)
     let cofactorOutput := F.encode d ((outputExp : ZMod (F.order d)) • F.generator d)
@@ -751,6 +756,7 @@ theorem ecvrfRealWordGame_eq_dleqVRFRealWordGame (F : PrimeOrderGroupFamily) (h 
       dleqVRFRealWordGame F setup chalLen (ecvrfToDLEQVRF F h A) n := by
   simp only [ecvrfRealWordGame, dleqVRFRealWordGame, ecvrfToDLEQVRF,
     dleqToECVRFChallengeWord_enc, dleqToECVRFChallenge]
+  rfl
 
 private noncomputable def ecvrfSimBranch (F : PrimeOrderGroupFamily) (h : ℕ) (chalLen : ℕ → ℕ)
     (A : OracleDistinguisher) (n : ℕ) (d : F.Desc) (pk input : List Bool)
@@ -817,31 +823,28 @@ private theorem advantage_ecvrfRandomWordGame_dleqVRFRandomWordGame_le
 /-- **Concrete single-challenge, random-input, non-adaptive programmable-ROM ECVRF pseudorandomness
 bound under DDH**: whenever `Nat.Coprime h (F.order d)` holds on `(setup n).support`, for every
 `OracleDistinguisher` `A`, its advantage between `ecvrfRealWordGame` and `ecvrfRandomWordGame` is
-at most the DDH advantage of the certified reduction `ecvrfToDDH F h chalLen A` plus `9 / 2 ^ n`. -/
+at most the DDH advantage of the certified reduction `ecvrfToDDH F h chalLen A` plus
+`7 * expected_inv_order + 9 / 2 ^ n`. -/
 theorem advantage_ecvrfRealWordGame_randomWordGame_le (F : PrimeOrderGroupFamily) (h : ℕ)
     {setup : ℕ → PMF F.Desc} (chalLen : ℕ → ℕ) (A : OracleDistinguisher) (n : ℕ)
     (hcop : ∀ d ∈ (setup n).support, Nat.Coprime h (F.order d)) :
     Game.advantage (ecvrfRealWordGame F h setup chalLen A n)
       (ecvrfRandomWordGame F h setup chalLen A n) ≤
     Game.advantage (F.ddhRealGame setup (ecvrfToDDH F h chalLen A) n)
-      (F.ddhRandomGame setup (ecvrfToDDH F h chalLen A) n) + 9 / 2 ^ n := by
+      (F.ddhRandomGame setup (ecvrfToDDH F h chalLen A) n) +
+      7 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal + 9 / 2 ^ n := by
   have hreal : Game.advantage (ecvrfRealWordGame F h setup chalLen A n)
       (dleqVRFRandomWordGame F setup chalLen (ecvrfToDLEQVRF F h A) n) ≤
       Game.advantage (F.ddhRealGame setup (ecvrfToDDH F h chalLen A) n)
-        (F.ddhRandomGame setup (ecvrfToDDH F h chalLen A) n) + 7 / 2 ^ n := by
+        (F.ddhRandomGame setup (ecvrfToDDH F h chalLen A) n) +
+        7 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal + 7 / 2 ^ n := by
     rw [ecvrfRealWordGame_eq_dleqVRFRealWordGame]
     exact advantage_dleqVRFRealWordGame_randomWordGame_le F setup chalLen (ecvrfToDLEQVRF F h A) n
   have hrand := advantage_ecvrfRandomWordGame_dleqVRFRandomWordGame_le F h chalLen A n hcop
   rw [Game.advantage_comm] at hrand
   refine (Game.advantage_triangle _
     (dleqVRFRandomWordGame F setup chalLen (ecvrfToDLEQVRF F h A) n) _).trans ?_
-  calc _ ≤ (Game.advantage (F.ddhRealGame setup (ecvrfToDDH F h chalLen A) n)
-          (F.ddhRandomGame setup (ecvrfToDDH F h chalLen A) n) + 7 / 2 ^ n) + 2 / 2 ^ n :=
-        add_le_add hreal hrand
-    _ = Game.advantage (F.ddhRealGame setup (ecvrfToDDH F h chalLen A) n)
-          (F.ddhRandomGame setup (ecvrfToDDH F h chalLen A) n) + 9 / 2 ^ n := by
-        rw [add_assoc, ← add_div]
-        norm_num
+  exact (add_le_add hreal hrand).trans_eq (by ring)
 
 /-- **Uniformity of the Cofactor-Cleared Random Pre-Output**: whenever `Nat.Coprime h (F.order d)`,
 cofactor clearing `h • ·` is a bijection on `ZMod (F.order d)`, so `h • (r • g)` for uniform
@@ -879,6 +882,7 @@ theorem ecvrfWord_singleChallenge_pseudorandom_of_ddh {F : PrimeOrderGroupFamily
       (ecvrfRandomWordGame F h setup chalLen) (IsOraclePPT encBool) := by
   intro A hA
   have hddh := hDDH _ (isPPT_ecvrfToDDH h hchal hA)
+  have hord := hDDH.negligible_expected_inv_order
   negligible using fun n =>
     advantage_ecvrfRealWordGame_randomWordGame_le F h chalLen A n (hcop n)
 

@@ -241,7 +241,7 @@ private theorem job_emit {w pc : ℕ} {p : List (Instruction .exact 9)}
 /-- The record loop issues one job for every stored record and keeps memory. -/
 theorem emit_jobs {w pc : ℕ} {p : List (Instruction .exact 9)}
     (placed : Cslib.Program.Contains p pc (code pc)) (jobs : List Segments)
-    {mem : ℕ → ℕ} {stride cell : ℕ} (pos : 0 < stride) (x : Data 9)
+    {mem : ℕ → ℕ} {stride cell : ℕ} (pos : jobs ≠ [] → 0 < stride) (x : Data 9)
     (inv : Inv mem stride (cell + 12 * jobs.length) x cell)
     (fit : Fits w (cell + 12 * jobs.length))
     (stored : ∀ i : Fin jobs.length, Stored w mem stride (cell + 12 * i.val) jobs[i.val]) :
@@ -264,10 +264,12 @@ theorem emit_jobs {w pc : ℕ} {p : List (Instruction .exact 9)}
     have room : cell + 12 + 12 * ss.length = cell + 12 * (s :: ss).length := by
       simp only [List.length_cons]
       omega
+    have pos := pos (List.cons_ne_nil s ss)
     obtain ⟨a, job, ia⟩ := job_emit placed pos x inv (fit.of_le (by omega)) s
       (by simpa using stored ⟨0, by simp⟩)
-    obtain ⟨y, tail, hm⟩ := ih (cell := cell + 12) a (room ▸ ia) (room ▸ fit) fun i => by
-      simpa [Nat.mul_add, Nat.add_assoc, Nat.add_comm 12] using stored ⟨i.val + 1, by simp⟩
+    obtain ⟨y, tail, hm⟩ := ih (cell := cell + 12) (fun _ => pos) a (room ▸ ia) (room ▸ fit)
+      fun i => by
+        simpa [Nat.mul_add, Nat.add_assoc, Nat.add_comm 12] using stored ⟨i.val + 1, by simp⟩
     refine ⟨y, ?_, hm⟩
     rw [show (((s :: ss).map fun s => s.ticks + 1).sum + 2) =
       1 + (s.ticks + ((ss.map fun s => s.ticks + 1).sum + 2)) by
@@ -278,7 +280,8 @@ theorem emit_jobs {w pc : ℕ} {p : List (Instruction .exact 9)}
 /-- The record loop in any injected register bank of a larger program. -/
 theorem emit_jobs_at {w pc r : ℕ} (bank : Fin 9 ↪ Fin r) {q : List (Instruction .exact r)}
     (placed : Cslib.Program.Contains q pc ((code pc).map (Instruction.rename bank)))
-    (jobs : List Segments) {mem : ℕ → ℕ} {stride cell : ℕ} (pos : 0 < stride) (x : Data r)
+    (jobs : List Segments) {mem : ℕ → ℕ} {stride cell : ℕ} (pos : jobs ≠ [] → 0 < stride)
+    (x : Data r)
     (inv : Inv mem stride (cell + 12 * jobs.length) (x.comap bank) cell)
     (fit : Fits w (cell + 12 * jobs.length))
     (stored : ∀ i : Fin jobs.length, Stored w mem stride (cell + 12 * i.val) jobs[i.val]) :

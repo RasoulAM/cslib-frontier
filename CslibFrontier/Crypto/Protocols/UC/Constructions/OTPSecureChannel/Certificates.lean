@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.Computational
+public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel.Handlers
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel.Ports
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel.Security
 import CslibFrontier.Crypto.Protocols.UC.KernelIntertwine
@@ -29,8 +30,8 @@ and derives uniform strict-PPT `Computational.EmulatesOn` (`pad_emulatesOn_exact
 (`Fin 2`), static corruption, pull-based backdoors, fixed per-`κ` word domains, and uniform
 strict-PPT per-activation certificates. Generic `P` relies on the information-theoretic pad law
 (`PadScheme.secrecy`), not a computational hardness assumption; `pad_emulatesOn_exact` does not
-certify `P.keyGen` or the honest protocol. Original statements; no equivalence to the interactive
-Turing machine formulation of [Canetti2020] is claimed.
+certify `PadScheme.keyGen` or the honest protocol. Original statements; no equivalence to the
+interactive Turing machine formulation of [Canetti2020] is claimed.
 
 In `CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel`, `padSimWith` omits
 activation-entry sanitization, so universal `Machine.IsReplyBounded` fails on off-invariant states
@@ -54,6 +55,10 @@ which applies `PadSimState.clean` at each activation.
   restrictions beyond the framework's PPT conditions.
 * `Cslib.Crypto.Protocols.UC.pad_emulatesOn_exact`, `Cslib.Crypto.Protocols.UC.xorPad_efficient`,
   `Cslib.Crypto.Protocols.UC.xorPad_emulatesOn`: uniform strict-PPT `Computational.EmulatesOn`.
+* `Cslib.Crypto.Protocols.UC.encKeState`, `Cslib.Crypto.Protocols.UC.keStateDecoder`,
+  `Cslib.Crypto.Protocols.UC.length_encKeState`, `Cslib.Crypto.Protocols.UC.computable_keRouted`:
+  binary codec for `KeState`, its exact encoded length, and polytime routed `fke` transitions,
+  shared with `CslibFrontier.Crypto.Protocols.UC.Constructions.OTPSecureChannel.ExecCut`.
 
 ## References
 
@@ -113,14 +118,24 @@ abbrev padSimClean (P : PadScheme) : Adversary 2 PadRealQ PadRealR
     (RoutedNetQ 2 SmtInput SmtBackdoor) (RoutedNetR (List Bool) SmtStatus) :=
   padSimCleanWith P P.ctGen
 
+/-! ### Shared binary codec for `KeState` -/
+
+/-- Binary encoding and total decoder for `KeState` in declaration field order
+`(secParam, external, key, req0, req1, out0, out1)`. -/
+dec_structure encKeState keStateDecoder : KeState where
+  secParam : Decoder.unary, external : Decoder.bool, key : (Decoder.option Decoder.bits),
+  req0 : Decoder.bool, req1 : Decoder.bool, out0 : Decoder.bool, out1 : Decoder.bool
+
+/-- Exact encoded length of `KeState` under `encKeState`. -/
+theorem length_encKeState (s : KeState) :
+    (encKeState s).length = 2 * s.secParam + 2 * (encSilentOption encBits s.key).length + 15 := by
+  enc_len [encKeState_apply, encKeStateFields]
+
 /-! ### Private state encoding, combinators, and step proofs -/
 
 section Helpers
-private dec_structure encKeState decKeState : KeState where
-  secParam : Decoder.unary, external : Decoder.bool, key : (Decoder.option Decoder.bits),
-  req0 : Decoder.bool, req1 : Decoder.bool, out0 : Decoder.bool, out1 : Decoder.bool
 private dec_structure encPadSimState decPadSimState : PadSimState where
-  auth : authStateDecoder, ke : decKeState
+  auth : authStateDecoder, ke : keStateDecoder
 private abbrev padSimWordCodec : WordCodec PadSimState := WordCodec.ofDecoder decPadSimState
 private abbrev PTime {α β : Type} (f : α → β) (ea : α ↪ List Bool) (eb : β ↪ List Bool) :=
   ComputableInPolyTime f ea eb
@@ -257,9 +272,8 @@ private theorem length_encOption_bits (o : Option (List Bool)) :
 private theorem length_encPadSimState (s : PadSimState) :
     (encPadSimState s).length = 4 * s.auth.secParam + 4 * optWordLen s.auth.slot.msg +
       2 * s.ke.secParam + 2 * optWordLen s.ke.key + 22 := by
-  rcases s with ⟨⟨_, ⟨_, _⟩⟩, ⟨_, _, _, _, _, _, _⟩⟩
-  enc_len [encPadSimState_apply, encPadSimStateFields, encAuthState_apply, encAuthStateFields,
-    encAuthSlot_apply, encAuthSlotFields, encKeState_apply, encKeStateFields, length_encOption_bits]
+  enc_len [encPadSimState_apply, encPadSimStateFields, length_encAuthState, length_encKeState,
+    length_encOption_bits]
 private theorem poly_equiv {α β : Type} (e : α ≃ β) (enc : β ↪ List Bool) :
     PTime e (e.toEmbedding.trans enc) enc := ComputableInPolyTime.of_eq fun _ => rfl
 private theorem poly_clean (P : PadScheme) {gen : ℕ → ProbComp (List Bool)} (h : P.Efficient gen) :
@@ -283,9 +297,9 @@ private theorem poly_clean (P : PadScheme) {gen : ℕ → ProbComp (List Bool)} 
     | some k =>
       cases hk : P.keyDom x.1.secParam k <;>
         simp only [Option.elim_some, Option.filter_some, hk, ↓reduceIte, Bool.false_eq_true]
-private theorem poly_keRouted (P : PadScheme) {gen : ℕ → ProbComp (List Bool)}
-    (h : P.Efficient gen) :
-    PTime (fun x : KeRoutedIn => keRouted P.keyDom x.corrupted x.query x.state)
+private theorem poly_keRouted {dom : ℕ → List Bool → Bool}
+    (hdom : PTime (fun x : ℕ × List Bool => dom x.1 x.2) (encProd encUnary encBits) encBool) :
+    PTime (fun x : KeRoutedIn => keRouted dom x.corrupted x.query x.state)
       encKeRoutedIn (encProd keNet.reply encKeState) := by
   have _ := poly_equiv KeBackdoor.equivOptionSum (encSilentOption (encSum encBool encBits))
   refine (by realize_ppt [keNet, WordPort.sum, keParty, WordPort.party, keIn, keBack] :
@@ -303,7 +317,7 @@ private theorem poly_keRouted (P : PadScheme) {gen : ℕ → ProbComp (List Bool
                 (fun i => if x.state.key.isSome then
                   if i then { x.state with out1 := true } else { x.state with out0 := true }
                   else x.state)
-                (fun k => if x.state.external && x.state.key.isNone && P.keyDom x.state.secParam k
+                (fun k => if x.state.external && x.state.key.isNone && dom x.state.secParam k
                   then { x.state with key := some k } else x.state))
             (Sum.inr (st.req0, st.req1), st)))
         encKeRoutedIn (encProd keNet.reply encKeState)).of_enc_eq fun x => by
@@ -313,20 +327,24 @@ private theorem poly_keRouted (P : PadScheme) {gen : ℕ → ProbComp (List Bool
     · fin_cases i <;> rfl
     · rfl
 
+/-- Every statically routed `fke _ dom` transition `keRouted` is computable in polynomial time under
+`encKeState` and `keNet`. -/
+theorem computable_keRouted {dom : ℕ → List Bool → Bool}
+    (hdom : ComputableInPolyTime (fun x : ℕ × List Bool => dom x.1 x.2)
+      (encProd encUnary encBits) encBool) :
+    ComputableInPolyTime
+      (fun x : (Finset (Fin 2) × KeState) × RoutedNetQ 2 Unit KeBackdoor =>
+        keRouted dom x.1.1 x.2 x.1.2)
+      (encProd (encProd (encFinite (Finset (Fin 2))) encKeState) keNet.query)
+      (encProd keNet.reply encKeState) :=
+  (poly_keRouted hdom).comp
+    (encKeRoutedIn_mk_polyTime (by realize_ppt) (by realize_ppt) (by realize_ppt))
+
 private theorem poly_stepP (P : PadScheme) {gen : ℕ → ProbComp (List Bool)} (h : P.Efficient gen) :
     PTime (fun x : StepSubIn => stepSubPSum P x.corrupted x.state x.query)
       encStepSubIn (encProd padSubPort.reply encPadSimState) := by
-  have hke : ∀ {γ : Type} {enc : γ ↪ List Bool} {C : γ → F2} {st : γ → KeState} {q : γ → KeQ},
-      PTime C enc encF2 → PTime st enc encKeState → PTime q enc keNet.query →
-      PTime (fun a => keRouted P.keyDom (C a) (q a) (st a)) enc
-        (encProd keNet.reply encKeState) := fun hC hst hq =>
-    (poly_keRouted P h).comp (encKeRoutedIn_mk_polyTime hC hst hq)
-  have hauth : ∀ {γ : Type} {enc : γ ↪ List Bool} {C : γ → F2} {st : γ → AuthState}
-      {q : γ → PadNetQ},
-      PTime C enc encF2 → PTime st enc encAuthState → PTime q enc authIdealNetPort.query →
-      PTime (fun a => authRouted P.ctDom (C a) (q a) (st a)) enc
-        (encProd authIdealNetPort.reply encAuthState) := fun hC hst hq =>
-    (computable_authRouted h.ctDom_poly).comp ((hC.prod hst).prod hq)
+  have _ := computable_keRouted h.keyDom_poly
+  have _ := computable_authRouted h.ctDom_poly
   refine (by realize_ppt [padSubPort, WordPort.sum] :
       PTime (fun x : StepSubIn =>
         x.query.elim

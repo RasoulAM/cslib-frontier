@@ -29,14 +29,20 @@ register_result "bode-fano-integral" where
     Cslib.Electrical.Immittance.PositiveReal.parallelRC_band_le,
     Cslib.Electrical.Immittance.PositiveReal.seriesRL_band_le
   ]
-  review := .recorded
-  reviewNote := "The locator is the one recorded in #11354, where it was checked against a \
-    public scan of Bode (1945); it was not rechecked for this entry, and the flat-band \
-    corollaries are recorded as immediate consequences of the integral bound without an \
-    independently rechecked flat-band equation number. Not yet reviewed against the primary \
-    source by a non-author. Pozar (2012, §5.9, Eqs. (5.79)–(5.80)) states the integral and \
-    angular-bandwidth bounds for the reflection coefficient at the source of a lossless matching \
-    network, which needs the link |ρ| = |Γ| (#11354 milestone 1) and is not cited as a source \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Bode (1945, \
+    Ch. 16, §16.3, printed pp. 363-367, DLI/Internet Archive scan): visually verified Eqs. (16-7), \
+    (16-12)-(16-13), and flat-band Eqs. (16-15)-(16-16). Opened PositiveRealPair, \
+    Immittance.PositiveReal, returnLoss, and all six registered theorems in BodeFano.lean; \
+    statements match Bode's inequality and flat-band bounds with scope accurately noting the \
+    omitted equality slack (without claiming the Eq. (16-8) two-port reflection-coefficient link \
+    |rho| = |Gamma|). Pinned source: \
+    https://ia600708.us.archive.org/8/items/dli.ernet.15701/15701-\
+    Network%20Analysis%20And%20%20Feedback%20Amplifier%20Design.pdf \
+    (Bode 1945, D. Van Nostrand, PDF SHA-256 cde1c78319108b80; OCR text SHA-256 e16d90c6ddfec663). \
+    Locators were originally recorded in #11354; Pozar (2012, §5.9, Eqs. (5.79)-(5.80)) states the \
+    matching-network reflection-coefficient form via |rho| = |Gamma| and is not cited as a source \
     here."
   scope := "For a > 0 and a rational function G = n/d with real coefficients that is positive real \
     in this representation (d(s) ≠ 0 and Re G(s) ≥ 0 for Re s > 0), ρ = (W - 1)/(W + 1) with W(s) \

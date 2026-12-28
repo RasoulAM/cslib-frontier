@@ -73,6 +73,10 @@ register_result "sardinas-patterson-residual-characterization" where
     Cslib.Language.isResidual_nil_iff_exists_mem
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    SardinasPatterson1953 (Convention Record of the I.R.E., 1953, Part 8, pp. 104-108) could not \
+    be retrieved from open-access sources. Internal Lean inspection of SardinasPatterson.lean \
+    found no vacuity or soundness defects; source_theorem remains unverified."
   scope := "Proves the Sardinas–Patterson characterization for arbitrary languages \
     `S : Set (List α)` over an arbitrary alphabet `α`: `S` is uniquely decodable in the sense \
     of Mathlib's `InformationTheory.IsUniquelyDecodable` (injectivity of `List.flatten` on \

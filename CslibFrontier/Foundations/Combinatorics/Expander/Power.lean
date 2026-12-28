@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Foundations.Combinatorics.Expander.Basic
+import CslibFrontier.Foundations.Algebra.LogConvex
 import CslibFrontier.Foundations.Data.Finset.Expect
 import Mathlib.Algebra.Order.BigOperators.Expect
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -25,7 +26,7 @@ operator of `G ^ t` is the `t`-th power of that of `G`, and `λ(G ^ t) = λ(G) ^
 The bound `λ(G ^ t) ≤ λ(G) ^ t` holds as for any operator norm. For the reverse inequality, which
 spectral theory would give at once, the second moments `a s = 𝔼 v, (G.walk ^ s) f v ^ 2` along the
 walk from a function `f` are log-convex, as the walk operator is self-adjoint, so that
-`a 0 * a 1 ^ t ≤ a 0 ^ t * a t`.
+`a 1 ^ t ≤ a 0 ^ (t - 1) * a t` for positive `t`.
 
 ## Main definitions
 
@@ -171,33 +172,6 @@ theorem spectralExpansion_pow_le (t : ℕ) :
   rw [walk_pow, ← pow_mul, mul_comm t]
   exact G.expect_walk_pow_sq_le_spectralExpansion_pow_mul hf t
 
-/-- A nonnegative log-convex sequence grows at least geometrically with the ratio of its first two
-terms: `a 0 * a 1 ^ t ≤ a 0 ^ t * a t`. -/
-private theorem mul_pow_le_pow_mul_of_sq_le_mul {a : ℕ → ℝ} (ha : ∀ s, 0 ≤ a s)
-    (h : ∀ s, a (s + 1) ^ 2 ≤ a s * a (s + 2)) (t : ℕ) : a 0 * a 1 ^ t ≤ a 0 ^ t * a t := by
-  have hmono (s : ℕ) : a 1 * a s ≤ a 0 * a (s + 1) := by
-    induction s with
-    | zero => rw [mul_comm]
-    | succ s ih =>
-      rcases (ha (s + 1)).eq_or_lt with h0 | hpos
-      · rw [← h0, mul_zero]
-        exact mul_nonneg (ha 0) (ha _)
-      · refine le_of_mul_le_mul_left ?_ hpos
-        calc a (s + 1) * (a 1 * a (s + 1)) = a 1 * a (s + 1) ^ 2 := by ring
-          _ ≤ a 1 * (a s * a (s + 2)) := mul_le_mul_of_nonneg_left (h s) (ha 1)
-          _ = a 1 * a s * a (s + 2) := by ring
-          _ ≤ a 0 * a (s + 1) * a (s + 2) := mul_le_mul_of_nonneg_right ih (ha _)
-          _ = a (s + 1) * (a 0 * a (s + 1 + 1)) := by ring
-  induction t with
-  | zero => simp
-  | succ t ih =>
-    calc a 0 * a 1 ^ (t + 1) = a 1 * (a 0 * a 1 ^ t) := by ring
-      _ ≤ a 1 * (a 0 ^ t * a t) := mul_le_mul_of_nonneg_left ih (ha 1)
-      _ = a 0 ^ t * (a 1 * a t) := by ring
-      _ ≤ a 0 ^ t * (a 0 * a (t + 1)) :=
-        mul_le_mul_of_nonneg_left (hmono t) (pow_nonneg (ha 0) t)
-      _ = a 0 ^ (t + 1) * a (t + 1) := by ring
-
 /-- The second moments along the walk from a function are log-convex. -/
 private theorem sq_expect_walk_pow_succ_sq_le (f : V → ℝ) (s : ℕ) :
     (𝔼 v, (G.walk ^ (s + 1)) f v ^ 2) ^ 2 ≤
@@ -221,23 +195,20 @@ theorem spectralExpansion_pow {t : ℕ} (ht : t ≠ 0) :
           gcongr
       _ = _ := Real.rpow_inv_natCast_pow hc ht
   refine spectralExpansion_le (by positivity) fun f hf ↦ ?_
-  -- the second moments along the walk from `f` grow at least geometrically
-  have key := mul_pow_le_pow_mul_of_sq_le_mul (a := fun s ↦ 𝔼 v, (G.walk ^ s) f v ^ 2)
-    (fun s ↦ expect_nonneg fun v _ ↦ sq_nonneg _) (G.sq_expect_walk_pow_succ_sq_le f) t
+  have ht' : 1 ≤ t := Nat.one_le_iff_ne_zero.mpr ht
+  have key := Cslib.ForMathlib.pow_le_pow_mul_pow_of_sq_le_mul
+    (a := fun s ↦ 𝔼 v, (G.walk ^ s) f v ^ 2) (Nat.zero_le 1) ht'
+    (fun _ _ _ ↦ expect_nonneg fun _ _ ↦ sq_nonneg _)
+    (fun s _ _ ↦ G.sq_expect_walk_pow_succ_sq_le f s)
   have hat := (G.pow t).expect_walk_sq_le_spectralExpansion_sq_mul hf
-  simp only [pow_zero, pow_one, one_apply_eq_self] at key
+  simp only [Nat.sub_zero, pow_zero, pow_one, one_apply_eq_self] at key
   rw [walk_pow] at hat
   have h₀ : 0 ≤ 𝔼 v, f v ^ 2 := expect_nonneg fun v _ ↦ sq_nonneg (f v)
-  rcases h₀.eq_or_lt with h0 | hpos
-  · rw [← h0, mul_zero]
-    exact h0 ▸ G.expect_walk_sq_le f
   refine (pow_le_pow_iff_left₀ (expect_nonneg fun v _ ↦ sq_nonneg _) (by positivity) ht).1 ?_
   rw [mul_pow, ← pow_mul, mul_comm 2 t, pow_mul, Real.rpow_inv_natCast_pow hc ht]
-  refine le_of_mul_le_mul_left ?_ hpos
   calc
-    _ ≤ (𝔼 v, f v ^ 2) ^ t * ((G.pow t).spectralExpansion ^ 2 * 𝔼 v, f v ^ 2) :=
-      key.trans (mul_le_mul_of_nonneg_left hat (pow_nonneg h₀ t))
-    _ = _ := by ring
-
+    _ ≤ (𝔼 v, f v ^ 2) ^ (t - 1) * ((G.pow t).spectralExpansion ^ 2 * 𝔼 v, f v ^ 2) :=
+      key.trans (mul_le_mul_of_nonneg_left hat (pow_nonneg h₀ _))
+    _ = _ := by rw [mul_left_comm, ← pow_succ, Nat.sub_add_cancel ht']
 
 end Cslib.RotationMap

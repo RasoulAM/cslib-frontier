@@ -40,19 +40,27 @@ read bounds directly from `U ≤ 2 ^ w` and `V ≤ 2 ^ w` (with `V ≤ 2 ^ w` su
 
 * `leaf_header_div_eq_subset`: identifies the quotient of a leaf node's packed minimap header by
   `leafSpillRadix P ^ leafN P` with the `subsetEquiv` rank of `ln.dom`.
-* `clmulRep_core_iff`, `innerTableRep_core_iff`, `waitRep_core_iff`, `splitLeafRep_core_iff`,
-  `sharedRootPoolRep_core_iff`, `extractBTreeSlice_core_eq`, `rootNodeRep_core_iff`,
-  `rootStorageRep_core_iff`: component equivalences and root B+-tree slice extraction identity
-  between flat canonical predicates and projected `coreLayout` views.
+* `seed_span_core_eq`, `clmulRep_core_iff`, `innerTableRep_core_iff`, `waitRep_core_iff`,
+  `splitLeafRep_core_iff`, `sharedRootPoolRep_core_iff`, `extractBTreeSlice_core_eq`,
+  `rootNodeRep_core_iff`, `rootStorageRep_core_iff`, `sub3_node_core_eq`: component equivalences,
+  primary-seed and level-3 mirrored-node extraction identities, and root B+-tree slice extraction
+  identity between flat canonical predicates and projected `coreLayout` views.
 * `rootForestPot_congr`: `rootForestPot` invariance under equal `toBits` views of the `rootMeta`
   and `rootPoolDir` ports (requiring only `U ≤ 2 ^ w`).
 * `treeMemRep_iff_treeStoreRep`: full equivalence between `Layout.TreeMemRep` and `TreeStoreRep`
   on `(coreLayout h w base).get (ofMemStore w fr mem)`.
+* `readBitsAt_eq_of_coreView`: recovers equality of a `k ≤ w` `readBitsAt` slice inside one
+  `CoreRegion` from `ModifiesStore` on `coreView`.
 * `treeMemRep_of_node_slots`: preserves `TreeMemRep` and `rootForestPot` across memory
   mutations confined to the workspace `[workTmpHdrOffOf P, forestBitOffOf P)` and selected
   `NodeSlot`s of one node `(ℓ, u)` (`2 ≤ ℓ ≤ depth`), checked via single-bit agreement outside.
 * `congrTreeMemRep_nonwork`, `congrTreeMemRep_stream`: non-workspace and whole-bitstream
   preservation of both `TreeMemRep` and `rootForestPot` under `U ≤ 2 ^ w`.
+
+## Implementation notes
+
+* Also exposes `basic_widths_of_hU` (`0 < w`, `Nat.log 2 n < w`, and `ptrBitsOf P ≤ w` from
+  `U ≤ 2 ^ w` alone) for downstream framing and word-fit proofs.
 
 ## References
 
@@ -162,7 +170,8 @@ private theorem readBits_core_span {w fr base off k : ℕ}
     Nat.add_assoc (coreStreamCut h p.port.toFin.val)]
   rfl
 
-private theorem basic_widths_of_hU {w : ℕ}
+/-- Basic word-width bounds derived solely from `U ≤ 2 ^ w` (without bounding `V`). -/
+theorem basic_widths_of_hU {w : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w) :
     0 < w ∧ Nat.log 2 n < w ∧ ptrBitsOf (canonicalSchedule h) ≤ w := by
   have hn2 := h.two_le_n
@@ -172,7 +181,9 @@ private theorem basic_widths_of_hU {w : ℕ}
   rw [canonicalSchedule_cap h]
   omega
 
-private theorem seed_span_core_eq {w fr base ℓ u : ℕ}
+/-- Extracting node `(ℓ, u)`'s hash seed from its projected primary `.seeds` span matches flat
+`extractNodeSeed` at `seedBaseOffOf P ℓ + u * P.nodeHashSeedBits ℓ` under `U ≤ 2 ^ w`. -/
+theorem seed_span_core_eq {w fr base ℓ u : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max) (hU : U ≤ 2 ^ w)
     (hfr : base + totalSpaceWords h w ≤ fr)
     (hℓ : ℓ ≤ (canonicalSchedule h).depth) (hu : u < (canonicalSchedule h).numNodes ℓ)
@@ -968,7 +979,9 @@ private theorem staticTabsRep_core_iff {w fr base : ℕ}
     exact ⟨b1, b2, b3, b4, fun ℓ hℓ => (hdsc ℓ hℓ).symm.trans (a5 ℓ hℓ),
       dfsTabRep_congr_base (fun h3 M hM id3 => (hdfs h3 M hM id3).symm) a6⟩
 
-private theorem sub3_node_core_eq {w fr base j : ℕ}
+/-- Alignment between projected `.sub3Seed` and `.nodeMeta` spans of a level-`3+` node `(j, u)` and
+flat `sub3NodeOff` extraction when `sub3TotalBits P (leafSubBitsOf P) ≤ w`. -/
+theorem sub3_node_core_eq {w fr base j : ℕ}
     (h : ValidRegime U V n R p_min q_min p_max q_max)
     (hfr : base + totalSpaceWords h w ≤ fr)
     (hlen : sub3TotalBits (canonicalSchedule h) (leafSubBitsOf (canonicalSchedule h)) ≤ w)
@@ -1253,6 +1266,21 @@ theorem treeMemRep_iff_treeStoreRep {w fr base padCard : ℕ}
 abbrev coreView (h : ValidRegime U V n R p_min q_min p_max q_max) (w base : ℕ) (mem : ℕ → ℕ) :
     AddressSpaceStore CoreRegion :=
   (coreLayout h w base).get (ofMemStore w (base + totalSpaceWords h w) mem)
+
+/-- Recover equality of a `k ≤ w` `readBitsAt` slice inside a single `CoreRegion` `r` from
+`ModifiesStore` on `coreView` (without requiring `Memory.WellFormed`). -/
+theorem readBitsAt_eq_of_coreView {w base off k : ℕ}
+    (h : ValidRegime U V n R p_min q_min p_max q_max)
+    {F : StoreFootprint CoreRegion} {mem mem' : ℕ → ℕ} (r : CoreRegion)
+    (hmod : ModifiesStore F (coreView h w base mem) (coreView h w base mem'))
+    (hkw : k ≤ w) (hlo : coreStreamCut h r.toFin.val ≤ off)
+    (hhi : off + k ≤ coreStreamCut h (r.toFin.val + 1))
+    (hout : ∀ j < k, off + j - coreStreamCut h r.toFin.val ∉ F.bits r) :
+    readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w mem' =
+      readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w mem :=
+  readBitsAt_eq_of_coreModifies (tot := layoutTotalBits h) h r hmod hkw hlo hhi
+    (hhi.trans (coreStreamCut_le_layoutTotalBits h _))
+    (canonical_streamBase_add_eq (w := w) (base := base) h).le hout
 
 private abbrev nodeWriteFp (h : ValidRegime U V n R p_min q_min p_max q_max)
     (ℓ u : ℕ) (S : Set NodeSlot) : StoreFootprint CoreRegion :=

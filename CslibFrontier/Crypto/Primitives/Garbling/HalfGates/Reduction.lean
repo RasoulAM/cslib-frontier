@@ -15,6 +15,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.CodecSimulate
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -334,14 +335,13 @@ private theorem eval_run_prvSimReduction (hash : List Bool → List Bool → Lis
             (BitString.ofList query.fn.circuit.n query.input)
             (fun V => (B k).guess state (some (viewWord k _ V)))).run fun q => pure (O q))
         else ProbComp.eval ((B k).guess state none) := by
-  simp only [prvSimReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample,
-    ProbOracleComp.run_bind, ProbOracleComp.run_sample, ProbComp.eval_bind]
+  simp only [prvSimReduction, OracleCodec.adapt_bind, OracleCodec.adapt_sample, rhl_inline]
   refine congrArg _ (funext fun ⟨query, state⟩ => ?_)
   dsimp only
   split_ifs
   · rw [OracleCodec.adapt_simulate_id (CCR.codec k) (fun _ => labelOfWord k)
       (fun _ => labelOfWord_labelBits)]
-  · simp only [OracleCodec.adapt_sample, ProbOracleComp.run_sample]
+  · simp only [OracleCodec.adapt_sample, rhl_inline]
 
 end Run
 
@@ -394,10 +394,9 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary XorA
       (fun V => (B k).guess state (some (viewWord k _ V))))
     (eval_run_prvSimReduction hash B k)
     (fun query state hx _ => by
-      rw [realGame_reduction _ _ _ _ BitString.add_self,
+      simp only [realGame_reduction _ _ _ _ BitString.add_self,
         show (gadget hash).scheme XorAndCircuit.circuit = scheme hash from rfl,
-        eval_prvView hash k query hx, PMF.bind_map]
-      simp [realGame, ProbComp.eval_bind, Function.comp_def])
+        eval_prvView hash k query hx, realGame, rhl_inline])
     (fun query state hx hcap => by
       have hy : BitString.ofList query.fn.circuit.m (query.fn.circuit.evalCirc query.input) =
           (toCircuit query.fn).eval interpretation
@@ -405,10 +404,9 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary XorA
         have h := eval_toCircuit query.fn (BitString.ofList query.fn.circuit.n query.input)
         rw [BitString.ofFn_ofList hx] at h
         rw [← h, BitString.ofList_ofFn]
-      rw [simGame_reduction _ _ _ _ (slotTweak_injective k query.fn hcap),
+      simp only [simGame_reduction _ _ _ _ (slotTweak_injective k query.fn hcap),
         show (SideInfo.circ (scheme hash)).phi query.fn = query.fn from rfl,
-        eval_simWord, hy, PMF.bind_map]
-      simp [simGame, ProbComp.eval_bind, Function.comp_def])
+        eval_simWord, hy, simGame, rhl_inline])
     hq
 
 end Exact

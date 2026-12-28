@@ -38,6 +38,8 @@ their strict-PPT certification.
 * `Cslib.Crypto.Game.advantage_pi_le_sum`: concrete `m`-slot parallel hybrid inequality bounding
   `Game.advantage` between `OracleComp.pi real >>= D` and `OracleComp.pi ideal >>= D` by the sum
   of single-slot advantages against `piSlotDistinguisher`.
+* `Cslib.Crypto.Game.advantage_twoSlot_hybrid_le`: concrete 2-slot independent product hybrid
+  inequality for heterogeneous `ProbComp` pairs `(A₀, A₁)` and `(B₀, B₁)`.
 * `Cslib.Crypto.Game.isPPTOn_piSlotDistinguisher`: strict-PPT efficiency certificate for
   `piSlotDistinguisher` on fixed-length `Fin m → β` tuples under `encFinFn`.
 * `Cslib.Crypto.Game.eval_mapM_range_eq_pi_map`,
@@ -108,6 +110,40 @@ theorem advantage_pi_le_sum {m : ℕ} {α : Fin m → Type}
   hybrid_step
   intro j
   rw [eval_piSlotDistinguisher_real, eval_piSlotDistinguisher_ideal]
+
+/-- Generic 2-slot independent product hybrid inequality: replacing two independent probabilistic
+components `(A₀, A₁)` by `(B₀, B₁)` under any combining function `combine` and distinguisher `D`
+incurs at most the sum of the two single-slot distinguishing advantages. -/
+theorem advantage_twoSlot_hybrid_le {α β γ : Type}
+    (A₀ B₀ : ProbComp α) (A₁ B₁ : ProbComp β)
+    (combine : α → β → γ) (D : γ → ProbComp Bool) :
+    Game.advantage
+      (ProbComp.eval ((do let a ← A₀; let b ← A₁; return combine a b) >>= D))
+      (ProbComp.eval ((do let a ← B₀; let b ← B₁; return combine a b) >>= D)) ≤
+    Game.advantage
+      (ProbComp.eval (A₀ >>= fun a => do let b ← A₁; D (combine a b)))
+      (ProbComp.eval (B₀ >>= fun a => do let b ← A₁; D (combine a b))) +
+    Game.advantage
+      (ProbComp.eval (A₁ >>= fun b => do let a ← B₀; D (combine a b)))
+      (ProbComp.eval (B₁ >>= fun b => do let a ← B₀; D (combine a b))) := by
+  have h1 :
+      ProbComp.eval ((do let a ← A₀; let b ← A₁; return combine a b) >>= D) =
+        ProbComp.eval (A₀ >>= fun a => do let b ← A₁; D (combine a b)) := by
+    simp only [pmf_norm]
+  have hmid :
+      ProbComp.eval (B₀ >>= fun a => do let b ← A₁; D (combine a b)) =
+        ProbComp.eval (A₁ >>= fun b => do let a ← B₀; D (combine a b)) := by
+    simp only [pmf_norm]
+    exact PMF.bind_comm _ _ _
+  have h2 :
+      ProbComp.eval ((do let a ← B₀; let b ← B₁; return combine a b) >>= D) =
+        ProbComp.eval (B₁ >>= fun b => do let a ← B₀; D (combine a b)) := by
+    simp only [pmf_norm]
+    exact PMF.bind_comm _ _ _
+  rw [h1, h2]
+  refine (Game.advantage_triangle _
+    (ProbComp.eval (B₀ >>= fun a => do let b ← A₁; D (combine a b))) _).trans ?_
+  rw [hmid]
 
 /-- Strict-PPT efficiency certificate for `piSlotDistinguisher` on fixed-length `Fin m → β`
 tuples under `encFinFn m encB`. -/

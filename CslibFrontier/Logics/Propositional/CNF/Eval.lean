@@ -18,7 +18,8 @@ Basic facts about `Cslib.Logic.PL.Clause.eval`, complementing
 false exactly when every literal is read against its polarity, and its value depends only on the
 values of its variables. They live in this leaf module rather than in
 `CslibFrontier.Logics.Propositional.CNF`, which is widely imported.
-The module also characterizes membership of a signed literal after relabelling.
+The module also gives the composition law for relabelling and characterizes membership of a
+signed literal after relabelling.
 
 ## Main results
 
@@ -28,6 +29,8 @@ The module also characterizes membership of a signed literal after relabelling.
 * `Cslib.Logic.PL.Clause.eval_append`: appending two clauses evaluates to the disjunction of their
   evaluations.
 * `Cslib.Logic.PL.Clause.eval_congr`: a clause depends only on the values of its variables.
+* `Cslib.Logic.PL.Clause.relabel_comp` and `Cslib.Logic.PL.CNF.relabel_comp` combine two
+  successive variable maps.
 * `Cslib.Logic.PL.CNF.ne_nil_of_not_satisfiable`: an unsatisfiable CNF is nonempty.
 -/
 
@@ -79,6 +82,16 @@ theorem CNF.countP_eval_congr {V : Type*} {σ τ : V → Bool} {φ : CNF V}
 theorem CNF.ne_nil_of_not_satisfiable {V : Type*} {φ : CNF V} (hunsat : ¬ φ.Satisfiable) :
     φ ≠ [] :=
   fun h => hunsat ⟨fun _ => false, by subst h; rfl⟩
+
+/-- Relabelling a clause twice is relabelling by the composite map. -/
+theorem Clause.relabel_comp {V W X : Type*} (c : Clause V) (f : V → W) (g : W → X) :
+    (c.relabel f).relabel g = c.relabel (g ∘ f) := by
+  simp only [Clause.relabel, List.map_map, Prod.map_comp_map, Function.comp_id]
+
+/-- Relabelling a CNF twice is relabelling by the composite map. -/
+theorem CNF.relabel_comp {V W X : Type*} (φ : CNF V) (f : V → W) (g : W → X) :
+    (φ.relabel f).relabel g = φ.relabel (g ∘ f) := by
+  simp only [CNF.relabel, List.map_map, Function.comp_def, Clause.relabel_comp]
 
 /-- A literal belongs to a relabelled clause exactly when it has a preimage with the same sign. -/
 theorem Clause.mem_relabel_iff {V W : Type*} {f : V → W} {c : Clause V} {w : W} {b : Bool} :

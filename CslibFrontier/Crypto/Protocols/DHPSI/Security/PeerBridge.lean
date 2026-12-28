@@ -17,8 +17,8 @@ import CslibFrontier.Languages.Probabilistic.RandomOracle.Invariant
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 
 /-!
 # Protocol-specific hybrid bridges for 2-message and 3-message `DH-PSI` security
@@ -209,8 +209,9 @@ private theorem dhpsiRound2_eq_prefixGameD {V : Type} (Z : DHPSIEnvironment F.De
                   (Z.guess (mkIn p.1 q.1 r.1 α β)) r.2).map Prod.fst) =
       dhpsiPrefixGameD F Z mkIn n d := by
   unfold dhpsiPrefixGameD dhpsiPrefixComp
-  simp only [↓reduceIte, runWith_norm, pmf_norm]
-  pmf_swap
+  simp only [↓reduceIte, runWith_norm, rhl_inline]
+  rhl_swap left α after r
+  rhl_swap left β after α
 
 private theorem dhpsiPrefixGameD_advantage_noCol_le {V : Type}
     (Z : DHPSIEnvironment F.Desc V) {q_pre : ℕ} (n : ℕ) (d : F.Desc)
@@ -673,12 +674,8 @@ private theorem dhpsiClient2Real_negligible (setup : ℕ → PMF F.Desc)
     (fun n d _ => advantage_choose_bind_unitExp_uniform_le_of_eq F _ _ n d Z.choose _ rfl (by
       rw [← dhpsiRound2_eq_prefixGameD]
       dsimp only [mkNoCol, dhpsiSimResp, dhpsiClient2Role, Bind.bind]
-      refine congrArg (PMF.bind _) (funext fun ⟨ch, st₀⟩ => ?_)
-      rw [PMF.bind_comm]
-      refine congrArg (PMF.bind _) (funext fun β => ?_)
-      rw [PMF.bind_comm]
-      exact congrArg (PMF.bind _) (funext fun ⟨hA, st₁⟩ =>
-        congrArg (PMF.bind _) (funext fun α => by simp))))
+      rhl_swap left α after q
+      simp only [ZMod.val_natCast, dhpsiSimBlindWords_mod, dhpsiSimDoubleBlindWords_mod]))
 
 private noncomputable def dhpsiClient2To3Env (Z : DHPSIEnvironment F.Desc DHPSIClientView3) :
     DHPSIEnvironment F.Desc DHPSIClientView2 where
@@ -849,12 +846,8 @@ private theorem dhpsiServer3Real_top_le (Z : DHPSIEnvironment F.Desc DHPSIServer
   refine advantage_choose_bind_unitExp_uniform_le_of_eq F _ _ n d Z.choose _ rfl ?_
   rw [← dhpsiRound2_eq_prefixGameD]
   dsimp only [Bind.bind]
-  refine congrArg (PMF.bind _) (funext fun ⟨ch, st₀⟩ => congrArg (PMF.bind _) (funext fun α => ?_))
-  rw [PMF.bind_comm]
-  refine congrArg (PMF.bind _) (funext fun ⟨hA, st₁⟩ => ?_)
-  rw [PMF.bind_comm]
-  exact congrArg (PMF.bind _) (funext fun ⟨hB, st₂⟩ =>
-    congrArg (PMF.bind _) (funext fun β => by simp))
+  rhl_swap left β after r
+  simp only [ZMod.val_natCast, dhpsiSimBlindWords_mod, dhpsiSimDoubleBlindWords_mod]
 
 end ServerSecurity
 

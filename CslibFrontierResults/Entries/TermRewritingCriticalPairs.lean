@@ -29,8 +29,11 @@ register_result "jantzen-term-rewriting-critical-pairs" where
     Cslib.TermRewriting.confluent_of_terminating_of_criticalPairs_joinable
   ]
   review := .recorded
-  reviewNote := "Recorded from Handbook of Formal Languages Vol. 3 Ch. 5 §3 (Jantzen 1997, \
-    Definition 3.2 and Theorem 3.1, p. 280); independent source check pending."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    Jantzen1997 (DOI 10.1007/978-3-642-59126-6_5, Springer Handbook of Formal Languages Vol. 3, \
+    Ch. 5, p. 280) is closed-access and could not be retrieved directly. Internal Lean inspection \
+    of CriticalPair.lean, Unification.lean, and Position.lean found no vacuity or soundness \
+    defects."
   scope := "First-order terms over an arbitrary signature L (Mathlib's FirstOrder.Language.Term). \
     The local-confluence theorems assume every rewrite rule r ∈ R satisfies \
     termVars r.rhs ⊆ termVars r.lhs (non-variable LHS is not required because variable overlaps \

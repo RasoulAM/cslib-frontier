@@ -13,7 +13,7 @@ public import CslibFrontier.Crypto.Protocols.PIR.Computational.Partitioned
 import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -236,26 +236,14 @@ private theorem advantage_twoHop_prod_le (P₁ : SingleServerCPIR ι₁ β₁)
         Game.advantage
           (ProbComp.eval (P₂.serverQuery n i₂ >>= twoHopHop2Dist P₁ i₁' D n))
           (ProbComp.eval (P₂.serverQuery n i₂' >>= twoHopHop2Dist P₁ i₁' D n)) := by
-  let mid : Game := ProbComp.eval (P₁.serverQuery n i₁' >>= twoHopHop1Dist P₂ i₂ D n)
-  have hL :
-      (((ProbComp.eval (P₁.serverQuery n i₁)).bind fun q₁ =>
-          (ProbComp.eval (P₂.serverQuery n i₂)).map (q₁, ·)).bind fun p => ProbComp.eval (D p)) =
-        ProbComp.eval (P₁.serverQuery n i₁ >>= twoHopHop1Dist P₂ i₂ D n) := by
-    simp only [twoHopHop1Dist, pmf_norm, PMF.bind_map]
-  have hM : mid = ProbComp.eval (P₂.serverQuery n i₂ >>= twoHopHop2Dist P₁ i₁' D n) := by
-    simp only [mid, twoHopHop1Dist, twoHopHop2Dist, pmf_norm]
-    pmf_swap
-  have hR :
-      (((ProbComp.eval (P₁.serverQuery n i₁')).bind fun q₁ =>
-          (ProbComp.eval (P₂.serverQuery n i₂')).map (q₁, ·)).bind fun p => ProbComp.eval (D p)) =
-        ProbComp.eval (P₂.serverQuery n i₂' >>= twoHopHop2Dist P₁ i₁' D n) := by
-    simp only [twoHopHop2Dist, pmf_norm, PMF.bind_map]
-    pmf_swap
-  rw [hL, hR]
-  simpa only [← hM] using Game.advantage_triangle
-    (ProbComp.eval (P₁.serverQuery n i₁ >>= twoHopHop1Dist P₂ i₂ D n))
-    mid
-    (ProbComp.eval (P₂.serverQuery n i₂' >>= twoHopHop2Dist P₁ i₁' D n))
+  simp only [twoHopHop1Dist, twoHopHop2Dist, rhl_inline]
+  rhl_swap right x to_front
+  game_trans [(P₁.serverQuery n i₁').eval.bind fun q₁ =>
+      (P₂.serverQuery n i₂).eval.bind fun q₂ => ProbComp.eval (D (q₁, q₂))] using [
+    le_rfl,
+    by
+      rhl_swap left q₂ to_front
+      exact le_rfl]
 
 /-- **Concrete two-hop adaptive advantage bound (per-database)**: when `P₁` is correct on `D₁`,
 the adaptive two-hop distinguishing advantage is at most

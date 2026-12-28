@@ -24,6 +24,8 @@ over all scheduled indices. Small budgets still use the pointwise envelope.
 
 ## Main results
 
+* `Cslib.Complexity.OCT.InterpolationRate.isLittleO_octRate` proves sublinearity in the
+  deletion budget.
 * `Cslib.Complexity.OCT.InterpolationRate.joint` transfers the interpolation counting scale
   to the base-two exponent of the schedule.
 * `Cslib.Complexity.OCT.InterpolationRate.log_le` bounds the extra logarithmic term for
@@ -45,6 +47,18 @@ open Asymptotics Filter Real SubexponentialSAT
 /-- Asymptotic scale in the deletion budget for vertex or edge deletion. -/
 @[expose] noncomputable def octRate (k : ℕ) : ℝ :=
   k * log (log k) ^ (3 / 2 : ℝ) / log k ^ (1 / 4 : ℝ)
+
+/-- The base-two exponent scale is sublinear in the deletion budget. -/
+theorem isLittleO_octRate : octRate =o[atTop] fun k : ℕ => (k : ℝ) := by
+  have ht : Tendsto (fun k : ℕ => log k) atTop atTop :=
+    tendsto_log_atTop.comp tendsto_natCast_atTop_atTop
+  have h : (fun k : ℕ => log (log k) ^ (3 / 2 : ℝ) / log k ^ (1 / 4 : ℝ))
+      =o[atTop] fun _ => (1 : ℝ) :=
+    (isLittleO_one_iff ℝ).mpr ((isLittleO_log_rpow_rpow_atTop
+      (s := (1 / 4 : ℝ)) (3 / 2) (by norm_num)).tendsto_div_nhds_zero.comp ht)
+  unfold octRate
+  simpa only [mul_one, mul_div_assoc] using
+    (isBigO_refl (fun k : ℕ => (k : ℝ)) atTop).mul_isLittleO h
 
 private noncomputable def ratio (k : ℕ) : ℝ := sqrt (sqrt (log k)) / sqrt (log (log k))
 

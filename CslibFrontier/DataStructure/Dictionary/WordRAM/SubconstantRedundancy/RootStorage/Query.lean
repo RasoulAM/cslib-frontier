@@ -43,7 +43,7 @@ Extends `CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ro
 * `RootStorage.rootHdr_read_congr`, `RootStorage.rootArr_read_congr`,
   `RootStorage.rootPool_mem_congr`, `RootStorage.rootMapPrefix_congr`,
   `RootStorage.of_rootMapPrefix_eq_some`, `RootStorage.rootMapPrefix_eq_some_iff`,
-  `RootStorage.rootCountsOf_congr`,
+  `RootStorage.rootCountsOf_apply_congr`, `RootStorage.rootCountsOf_congr`,
   `RootStorage.rootForestPot_eq_of_hdr_dir`, `RootStorage.RootStorageRep.count_eq_card_dom`,
   `RootStorage.RootStorageRep.congr`: header/array/pool/count/potential/representation congruence,
   root-array lookup characterization, and active-count vs. `StorageTable` domain-cardinality
@@ -63,7 +63,8 @@ Extends `CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ro
 
 ## Implementation notes
 
-* Exports `RootStorage.rootCount_le_tc`, `RootStorage.rootOff_le`, `RootStorage.RootLocalSlotPre`,
+* Exports `RootStorage.rootCount_le_tc`, `RootStorage.rootOff_le`,
+  `RootStorage.mem_dom_iff_isSome_of_query_map`, `RootStorage.RootLocalSlotPre`,
   `RootStorage.rootForestEnvValid_arith`, `RootStorage.rootForest_subterms_lt_pow`,
   `RootStorage.mkRootSliceEnvGenProg`, and `RootStorage.mkRootPoolEnvGenProg` (with
   `MkRootSliceEnvPre`, `MkRootPoolEnvPre`, and equation/`clientState`/`clientResult` lemmas) for
@@ -163,6 +164,15 @@ theorem rootPool_mem_congr {V : ℕ} {fe : RootForestEnv} {counts : ℕ → ℕ}
   hpool.congr (fun _ _ => heq _ _ (Nat.le_add_right _ _))
     (fun _ _ => heq _ _ ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)))
 
+/-- Pointwise congruence of `rootCountsOf` at bucket `u` from matching `readRootCount` when
+`u < fe.numRoots`. -/
+theorem rootCountsOf_apply_congr {fe : RootForestEnv} {m₁ m₂ : ℕ → ℕ} {u : ℕ}
+    (hc : u < fe.numRoots → readRootCount fe m₁ u = readRootCount fe m₂ u) :
+    rootCountsOf fe m₁ u = rootCountsOf fe m₂ u := by
+  by_cases hlt : u < fe.numRoots
+  · rw [rootCountsOf, rootCountsOf, ite_eq_left hlt, ite_eq_left hlt, hc hlt]
+  · rw [rootCountsOf, rootCountsOf, ite_eq_right hlt, ite_eq_right hlt]
+
 /-- `rootCountsOf` depends only on `fe.ptrBits`-wide `readBitsAt` values inside
 `[fe.forestBitOff, rootSlicesOff fe)`. -/
 theorem rootCountsOf_congr {fe : RootForestEnv} {mem mem' : ℕ → ℕ}
@@ -170,9 +180,8 @@ theorem rootCountsOf_congr {fe : RootForestEnv} {mem mem' : ℕ → ℕ}
       readBitsAt fe.streamBase off fe.ptrBits fe.w mem' =
         readBitsAt fe.streamBase off fe.ptrBits fe.w mem) :
     rootCountsOf fe mem' = rootCountsOf fe mem :=
-  funext fun u => by
-    by_cases hu : u < fe.numRoots <;> simp only [rootCountsOf, hu, ↓reduceIte]
-    exact rootHdr_read_congr (Nat.mul_lt_mul_of_pos_left hu Nat.two_pos) hhdr
+  funext fun _ => rootCountsOf_apply_congr fun hu =>
+    rootHdr_read_congr (Nat.mul_lt_mul_of_pos_left hu Nat.two_pos) hhdr
 
 /-- `rootForestPot` depends only on `fe.ptrBits`-wide `readBitsAt` values in
 `[fe.forestBitOff, rootSlicesOff fe)` and `[rootPoolOff fe, rootPoolValOff fe)`. -/
@@ -219,17 +228,12 @@ theorem rootMapPrefix_eq_some_iff {fe : RootForestEnv} {mem : ℕ → ℕ} {u₁
   · obtain ⟨hj, hkj⟩ := of_rootMapPrefix_eq_some hf
     exact congrArg some (hinj j hj idx hidx (hkj.trans hk.symm))
 
-private theorem mem_dom_iff_isSome_rootMapOf {U V n R p_min q_min p_max q_max : ℕ}
-    {h : ValidRegime U V n R p_min q_min p_max q_max} {fe : RootForestEnv} {vals : ℕ → ℕ → ℕ}
-    {mem : ℕ → ℕ}
-    {tbl :
-      StorageTable ((canonicalSchedule h).idBits 1) ((canonicalSchedule h).tableCap 1)
-        ((canonicalSchedule h).quotUniv 1) (canonicalSchedule h).valBound}
-    {u₁ : Fin ((canonicalSchedule h).numNodes 1)} {k : Fin (2 ^ (canonicalSchedule h).idBits 1)}
-    (hq : (tbl.query k).map (fun qv => (qv.1.val, qv.2.val)) =
-      (rootMapOf fe mem u₁.val k.val).map fun idx =>
-        (readRootQuot fe mem u₁.val idx, vals u₁.val idx)) :
-    k ∈ tbl.tableMeta.dom ↔ (rootMapOf fe mem u₁.val k.val).isSome := by
+/-- Domain membership of `k` in a `StorageTable` whose mapped query equals `o.map f` reduces to
+`o.isSome`. -/
+theorem mem_dom_iff_isSome_of_query_map {I cap Q V' : ℕ} {tbl : StorageTable I cap Q V'}
+    {k : Fin (2 ^ I)} {o : Option ℕ} {f : ℕ → ℕ × ℕ}
+    (hq : (tbl.query k).map (fun qv => (qv.1.val, qv.2.val)) = o.map f) :
+    k ∈ tbl.tableMeta.dom ↔ o.isSome := by
   rw [← tbl.isSome_query_iff k, ← Option.isSome_map (f := fun qv => (qv.1.val, qv.2.val)), hq,
     Option.isSome_map]
 
@@ -251,13 +255,13 @@ theorem RootStorageRep.count_eq_card_dom {U V n R p_min q_min p_max q_max : ℕ}
     (fun idx _ => ⟨readRootKey fe mem u₁.val idx,
       Nat.lt_of_lt_of_eq (readBitsAt_lt _ _ _ _ _)
         (congrArg (2 ^ ·) (congrArg RootForestEnv.fpBits hcore.fe_eq))⟩)
-    (fun idx hi => (mem_dom_iff_isSome_rootMapOf (hq_eq u₁ _)).mpr <|
+    (fun idx hi => (mem_dom_iff_isSome_of_query_map (hq_eq u₁ _)).mpr <|
       (show rootMapOf fe mem u₁.val _ = some idx from
         (rootMapPrefix_eq_some_iff (hcore.key_inj _ hu)).mpr ⟨mem_range.mp hi, rfl⟩) ▸ rfl)
     (fun _ hi _ hj he => hcore.key_inj _ hu _ (mem_range.mp hi) _ (mem_range.mp hj)
       (congrArg Fin.val he)) fun k hk => ?_
   obtain ⟨idx, hs⟩ := Option.isSome_iff_exists.mp
-    ((mem_dom_iff_isSome_rootMapOf (hq_eq u₁ k)).mp hk)
+    ((mem_dom_iff_isSome_of_query_map (hq_eq u₁ k)).mp hk)
   obtain ⟨hi, he⟩ := (rootMapPrefix_eq_some_iff (hcore.key_inj _ hu)).mp hs
   exact ⟨idx, mem_range.mpr hi, Fin.ext he⟩
 
@@ -923,12 +927,12 @@ theorem rootOverwriteGenProg_framedTriple {U V n R p_min q_min p_max q_max w tot
     fun _ t ⟨ht, hlk⟩ => ?_).bind (c₁ := 262) (c₂ := 12)).frame_mono (Set.empty_union _).subset
   rw [ht, hlk]
   rcases hmap : rootMapOf fe s.mem u₁.val k.val with _ | idx
-  · rw [dite_eq_right ((mem_dom_iff_isSome_rootMapOf (hq_tbl u₁ k)).not.mpr
+  · rw [dite_eq_right ((mem_dom_iff_isSome_of_query_map (hq_tbl u₁ k)).not.mpr
       (hmap ▸ Bool.false_ne_true)), Function.update_eq_self]
     exact ((Memory.FramedTriple.pure ⟨hwf, rfl, rfl, ⟨vals, hcore, hq_tbl⟩,
       fun _ _ _ => rfl⟩).mono (Nat.zero_le 12) fun _ _ h => h).frame_mono (Set.empty_subset _)
   · have hk_in : k ∈ (rootsTbl u₁).tableMeta.dom :=
-      (mem_dom_iff_isSome_rootMapOf (hq_tbl u₁ k)).mpr (hmap ▸ rfl)
+      (mem_dom_iff_isSome_of_query_map (hq_tbl u₁ k)).mpr (hmap ▸ rfl)
     obtain ⟨hidx_cnt, _⟩ := (rootMapPrefix_eq_some_iff (hcore.key_inj u₁.val hu)).mp hmap
     have hidx_tc := hidx_cnt.trans_le (rootCount_le_tc hcore hu)
     simp only [↓reduceIte]

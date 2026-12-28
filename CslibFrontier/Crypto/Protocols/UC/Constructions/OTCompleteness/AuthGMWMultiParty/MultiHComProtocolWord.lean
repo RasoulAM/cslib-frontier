@@ -12,6 +12,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Aut
 public import CslibFrontier.Crypto.Protocols.UC.PPT.HetMultiSession
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComProtocolWord.SubPPT
+import CslibFrontier.Crypto.Protocols.UC.HetMultiSession.Execution
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -46,8 +47,11 @@ publicly imported from `MultiHComSimWord.Ports`, reusing `multiHComPartyPort` fr
 * `Cslib.Crypto.Protocols.UC.multiHComHybridWord_exists_steady_cert`: steady strict-PPT certificate
   and polynomial-time per-activation request-cost budget for `multiHComHybridWord n cap`, enabling
   composition with alternative pairwise subroutine protocols.
-* `Cslib.Crypto.Protocols.UC.multiHComWordProtocol_reply_le`: linear encoded reply-length bound
-  for `corruptRouter C (multiHComWordProtocol ...)`.
+* `Cslib.Crypto.Protocols.UC.multiHComPairSubsWord_reply_le`,
+  `Cslib.Crypto.Protocols.UC.multiHComWordProtocol_party_reply_le`,
+  `Cslib.Crypto.Protocols.UC.multiHComWordProtocol_reply_le`: linear encoded reply-length bounds for
+  each routed pairwise `multiHComPairSubsWord` slot, each `MultiHComPartyWordState.stepInput` party
+  reply, and `corruptRouter C (multiHComWordProtocol ...)`.
 * `Cslib.Crypto.Protocols.UC.multiHComWordProtocol_isPPT`: uniform strict-PPT certificate
   (`Protocol.IsPPT`) for `multiHComWordProtocol n cap` over
   `(multiHComPartyPort n, multiHComCompNetPort n)`.
@@ -566,7 +570,10 @@ private theorem multiHComCompNet_inr (n : ℕ) [NeZero n]
     (r : RoutedNetR HComOutput (Option HComOutput)) :
     (multiHComCompNetPort n).reply (.inr r) = true :: (multiHComSubNetPort n).reply r := rfl
 
-private theorem multiHComPairSubsWord_reply_le {n : ℕ} [NeZero n] (cap' : ℕ → ℕ) (κ : ℕ)
+/-- Linear encoded reply-length bound for a statically routed network activation of an embedded
+pairwise `fHCom2Word` subroutine `multiHComPairSubsWord n cap' e κ C` over
+`multiHComSubNetPort n`. -/
+theorem multiHComPairSubsWord_reply_le {n : ℕ} [NeZero n] (cap' : ℕ → ℕ) (κ : ℕ)
     (C : Finset (Fin n)) (lim : ℕ) (e : Fin (pairCount n))
     (subQ : RoutedNetQ n HComInput HCom2Backdoor)
     (s : (multiHComPairSubsWord n cap' e κ C).State)
@@ -594,10 +601,12 @@ private theorem multiHComPairSubsWord_reply_le {n : ℕ} [NeZero n] (cap' : ℕ 
   · obtain ⟨rfl, _⟩ := Prod.mk.inj (OracleComp.eq_of_mem_supportWith_pure h0)
     exact (length_encHCom2WordState_reply_stepBackdoor_le bq s).trans (Nat.le_add_left _ _)
 
-private theorem multiHComWordProtocol_party_reply_le {n : ℕ} [NeZero n] (cap' : ℕ → ℕ) (κ : ℕ)
-    (i : Fin n) (x : MultiHComInput n) (s : MultiHComHybridWordState n)
+/-- Linear encoded reply-length bound for a silent (`none`) or `MultiHComPartyWordState.stepInput`
+party-port reply over `multiHComPartyPort n`. -/
+theorem multiHComWordProtocol_party_reply_le {n : ℕ} [NeZero n] (c : ℕ)
+    (i : Fin n) (x : MultiHComInput n) (ps : MultiHComPartyWordState n)
     {r0 : Option (MultiHComOutput n)}
-    (hr : r0 = none ∨ r0 = ((s.party i).stepInput (cap' κ) i x).1) :
+    (hr : r0 = none ∨ r0 = (ps.stepInput c i x).1) :
     ((multiHComPartyPort n).reply r0).length ≤
       2 * ((multiHComPartyPort n).query (i, x)).length + 4 := by
   have hu : (encUnit ()).length = 0 := rfl
@@ -621,7 +630,7 @@ private theorem multiHComWordProtocol_party_reply_le {n : ℕ} [NeZero n] (cap' 
       change (encSilentOption (encMultiHComOutput n) _).length ≤
         2 * (encProd (encFinEnum (Fin n)) (encMultiHComInput n)
           (i, .queryOpen sender ids)).length + 4
-      cases (s.party i).opened.lookup (sender, ids) <;> split_ifs <;>
+      cases ps.opened.lookup (sender, ids) <;> split_ifs <;>
         enc_len [encMultiHComInput_apply, multiHComInputEquiv, encMultiHComOutput_apply,
           multiHComOutputEquiv, Equiv.coe_fn_mk]
 
@@ -658,36 +667,26 @@ theorem multiHComWordProtocol_reply_le {n : ℕ} [NeZero n] (cap' : ℕ → ℕ)
       multiHComHybridWord, liftHetMultiParty, Machine.comp, StateT.run] at hr
     by_cases hi : i ∈ C <;> simp only [hi, ↓reduceIte] at hr <;>
       obtain ⟨rfl, _⟩ := Prod.mk.inj (OracleComp.eq_of_mem_supportWith_pure hr)
-    · exact (multiHComWordProtocol_party_reply_le cap' κ i x s.1 (.inl rfl)).trans (by omega)
-    · exact (multiHComWordProtocol_party_reply_le cap' κ i x s.1 (.inr rfl)).trans (by omega)
+    · exact (multiHComWordProtocol_party_reply_le (cap' κ) i x (s.1.party i) (.inl rfl)).trans
+        (by omega)
+    · exact (multiHComWordProtocol_party_reply_le (cap' κ) i x (s.1.party i) (.inr rfl)).trans
+        (by omega)
   · rcases s with ⟨s1, s2⟩
     rcases bq with nq | ⟨e, subQ⟩
-    · let s1' : (multiHComHybridWord n cap' κ C).State := s1
-      obtain ⟨⟨⟨r0, _⟩, _⟩, _, hreq⟩ := reply_fst_of_support_lowerWith_eq (by
-        change (fun x => (x.1.1, x.1.2, x.2)) <$> ((hetSessionRouter C fun j =>
-          multiHComPairSubsWord n cap' j κ C).runFrom (liftHetMultiParty ((Sum.inl <$>
-            (multiHComHybridWord n cap' κ C).handle (.inr nq)).run s1')) s2) = _
-        rw [StateT.run_map _ _ s1', liftHetMultiParty_map, Machine.runFrom_map, Functor.map_map]
-        rfl) hr
+    · obtain ⟨⟨⟨r0, _⟩, _⟩, _, hreq⟩ := reply_fst_of_support_lowerWith_eq
+        (pkgComposeHetFamily_handle_outer_run
+          (multiReplyPkg (pairCount n) HComOutput (Option HComOutput))
+          (multiHComHybridWord n cap') (multiHComPairSubsWord n cap') κ C nq s1 s2) hr
       change (.inl r0 : MultiHComCompNetR) = r at hreq
       subst hreq
       have hrl : ((multiHComCompNetPort n).reply (.inl r0)).length ≤ 6 := by
         change (false :: encMultiHComNetR r0).length ≤ 6
         rcases r0 with _ | (_ | (_ | _)) <;> decide
       omega
-    · let s2' : (SSP.parFinDep fun j =>
-          UC.corruptRouter C (multiHComPairSubsWord n cap' j κ C)).State := s2
-      obtain ⟨⟨r1, _⟩, hr1, hreq⟩ := reply_fst_of_support_lowerWith_eq (by
-        change (fun x => (x.1.1, x.1.2, x.2)) <$> ((SSP.parFinDep fun j =>
-          UC.corruptRouter C (multiHComPairSubsWord n cap' j κ C)).runFrom
-            (StateT.lift ((fun r => Sum.inr ((multiReplyPkg (pairCount n) HComOutput
-              (Option HComOutput)).inj e r)) <$>
-              ProbOracleComp.query (spec := hetSessionSpec n _ _ _ _) ⟨e, Sum.inr subQ⟩) s1)
-            s2') = _
-        conv_lhs => dsimp only [StateT.lift, liftM, monadLift, MonadLift.monadLift]
-        rw [bind_map_left, Machine.runFrom_bind, Machine.runFrom_query, SSP.parFinDep_handle]
-        simp only [bind_pure_comp, Machine.runFrom_pure, Functor.map_map]
-        rfl) hr
+    · obtain ⟨⟨r1, _⟩, hr1, hreq⟩ := reply_fst_of_support_lowerWith_eq
+        (pkgComposeHetFamily_handle_sub_run
+          (multiReplyPkg (pairCount n) HComOutput (Option HComOutput))
+          (multiHComHybridWord n cap') (multiHComPairSubsWord n cap') κ C e subQ s1 s2) hr
       change (.inr r1 : MultiHComCompNetR) = r at hreq
       subst hreq
       have hrep := multiHComPairSubsWord_reply_le cap' κ C lim e subQ (s2 e) hr1

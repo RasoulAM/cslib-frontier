@@ -31,6 +31,13 @@ register_result "odonnell-coordinate-density" where
     Cslib.BitString.fourierCoeff_div_projectionAverage
   ]
   corollaries := [Cslib.BitString.expect_coordinateMarginal]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §3.6 Exercise 3.29, p. 88): coordinateMarginal and the \
+    normalized conditional density on free coordinates match parts (a) and (b), verified against \
+    arbitrary real test functions together with nonnegativity, mean-one normalization, and Fourier \
+    formulas."
   scope := "The density on selected coordinates averages over all completions. On a \
     positive-mass pattern the conditional density on free coordinates divides the \
     restricted density by this average. Both formulas are verified on arbitrary real \
@@ -44,6 +51,12 @@ register_result "odonnell-randomized-threshold" where
       locator := "arXiv:2105.10386v1, §3.6, printed p. 89" }
   ]
   theorems := [Cslib.BitString.integral_hammingDist_signRound_div_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §3.6, Exercise 3.34, printed p. 89): faithful. \
+    integral_hammingDist_signRound_div_le proves integrability and E[dist(f, h)] <= ||f - g||_1 / \
+    2 for uniform threshold rounding on any finite domain."
   scope := "For Boolean targets read as signs and real scores on any finite domain, \
     average relative Hamming distance over one shared uniform threshold is at most \
     half the mean absolute error. The integral over (-1,1] divided by two represents \

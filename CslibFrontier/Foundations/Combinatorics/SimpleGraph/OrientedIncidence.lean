@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Foundations.LinearAlgebra.Matrix.Laplacian
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.SignedIncidence
 public import Mathlib.Combinatorics.SimpleGraph.LapMatrix
 
 /-!
@@ -87,21 +88,22 @@ variable [DecidableEq V]
 
 /-- The **oriented incidence matrix** of `G`: the column of an edge `e` is `1` at the endpoint
 `(Quot.out e).1`, `-1` at the endpoint `(Quot.out e).2`, and `0` elsewhere. -/
-noncomputable def orientedIncMatrix : Matrix V G.edgeSet ℤ := Matrix.of fun v e =>
-  (if v = (e : Sym2 V).out.1 then 1 else 0) - (if v = (e : Sym2 V).out.2 then 1 else 0)
+noncomputable def orientedIncMatrix : Matrix V G.edgeSet ℤ :=
+  Cslib.ForMathlib.Matrix.signedIncidence ℤ (fun e => (e : Sym2 V).out.1)
+    (fun e => (e : Sym2 V).out.2)
 
 variable {G}
 
 /-- The entries of the oriented incidence matrix. -/
 theorem orientedIncMatrix_apply (v : V) (e : G.edgeSet) : orientedIncMatrix G v e =
     (if v = (e : Sym2 V).out.1 then 1 else 0) - (if v = (e : Sym2 V).out.2 then 1 else 0) := by
-  rw [orientedIncMatrix, Matrix.of_apply]
+  rfl
 
 /-- Pairing a vertex function with a column of the oriented incidence matrix gives the difference
 of its values at the two endpoints. In particular every column sums to zero. -/
 theorem sum_mul_orientedIncMatrix [Fintype V] (f : V → ℤ) (e : G.edgeSet) :
     ∑ v, f v * orientedIncMatrix G v e = f (e : Sym2 V).out.1 - f (e : Sym2 V).out.2 := by
-  simp [orientedIncMatrix_apply, mul_sub, Finset.sum_sub_distrib]
+  exact Cslib.ForMathlib.Matrix.sum_mul_signedIncidence _ _ f e
 
 /-- The square of an entry of the oriented incidence matrix is `1` at the endpoints of the edge
 and `0` elsewhere. -/

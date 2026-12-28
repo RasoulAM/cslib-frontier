@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.Circuit.Linear.AffineComplexity
 public import Mathlib.Data.ZMod.Basic
+import CslibFrontier.Computability.Circuit.Arithmetic.AffineCoeff
 import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Computability.Circuit.WireNumber
 import CslibFrontier.Foundations.Data.ZMod.Two
@@ -235,48 +236,29 @@ private theorem nonzeroRowCount_reindex {O I O' I' : Type*} [Fintype O] [Fintype
       simpa only [Matrix.reindex_apply, Matrix.submatrix_apply, Equiv.symm_apply_apply,
         Pi.zero_apply] using congrFun h0 (eI j))
 
-private def affineWireVec {n g : ℕ} (p : Program (affineSignature (ZMod 2)) n g)
-    (w : Wire n g) : Fin n → ZMod 2 :=
-  fun j => p.trace (affineInterpretation (ZMod 2)) (Pi.single j 1) w -
-    p.trace (affineInterpretation (ZMod 2)) 0 w
-private theorem affineWireVec_input {n g : ℕ} (p : Program (affineSignature (ZMod 2)) n g)
-    (i : Fin n) : affineWireVec p (.input i) = Pi.single i 1 := funext fun _ => by
-  simp only [affineWireVec, Program.trace_input, Pi.zero_apply, sub_zero, Pi.single_apply, eq_comm]
-private theorem affineWireVec_gate_castSucc {n g : ℕ} (p : Program (affineSignature (ZMod 2)) n g)
-    (line : Line (affineSignature (ZMod 2)) n g) (w : Wire n g) :
-    affineWireVec (p.gate line) w.castSucc = affineWireVec p w :=
-  funext fun _ => by simp only [affineWireVec, Program.trace_gate_castSucc]
-private theorem affineWireVec_gate_last {n g : ℕ} (p : Program (affineSignature (ZMod 2)) n g)
-    (line : Line (affineSignature (ZMod 2)) n g) :
-    affineWireVec (p.gate line) (.gate (Fin.last g)) =
-      ∑ a, line.op.coeffs a • affineWireVec p (line.wires a) := funext fun _ => by
-  sum_ring [affineWireVec, Program.trace_gate_last, affineInterpretation, Finset.sum_apply,
-    Pi.smul_apply, smul_eq_mul]
-
 private theorem affine_gate_eq_xor_of_not_repr {n g : ℕ}
     (p : Program (affineSignature (ZMod 2)) n g)
     (line : Line (affineSignature (ZMod 2)) n g)
     (hline_fan : (affineSignature (ZMod 2)).Arity line.op ≤ 2)
-    (hv0 : affineWireVec (p.gate line) (.gate (Fin.last g)) ≠ 0)
+    (hv0 : (p.gate line).affineCoeff (.gate (Fin.last g)) ≠ 0)
     (hnot_smul : ∀ (c : ZMod 2) (u : Wire n g),
-      affineWireVec (p.gate line) (.gate (Fin.last g)) ≠ c • affineWireVec p u) :
+      (p.gate line).affineCoeff (.gate (Fin.last g)) ≠ c • p.affineCoeff u) :
     2 ≤ (affineSignature (ZMod 2)).Arity line.op ∧
       ∃ w₀ w₁ : Wire n g,
-        affineWireVec (p.gate line) (.gate (Fin.last g)) =
-          affineWireVec p w₀ + affineWireVec p w₁ := by
+        (p.gate line).affineCoeff (.gate (Fin.last g)) =
+          p.affineCoeff w₀ + p.affineCoeff w₁ := by
   rcases line with ⟨⟨k, a, b⟩, ws⟩
   dsimp only [affineSignature] at hline_fan
   have hk2 : k = 2 := by
     rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl
-    · exact absurd (by simp only [affineWireVec_gate_last, Finset.univ_eq_empty, Finset.sum_empty])
-        hv0
-    · exact absurd (by simp only [affineWireVec_gate_last, Fin.sum_univ_one])
+    · exact absurd (by simp [Program.affineCoeff_gate_last]) hv0
+    · exact absurd (by simp only [Program.affineCoeff_gate_last, Fin.sum_univ_one])
         (hnot_smul (a 0) (ws 0))
     · rfl
   subst hk2
-  have hv2 : affineWireVec (p.gate ⟨⟨2, a, b⟩, ws⟩) (.gate (Fin.last g)) =
-      a 0 • affineWireVec p (ws 0) + a 1 • affineWireVec p (ws 1) := by
-    simp only [affineWireVec_gate_last, Fin.sum_univ_two]
+  have hv2 : (p.gate ⟨⟨2, a, b⟩, ws⟩).affineCoeff (.gate (Fin.last g)) =
+      a 0 • p.affineCoeff (ws 0) + a 1 • p.affineCoeff (ws 1) := by
+    simp only [Program.affineCoeff_gate_last, Fin.sum_univ_two]
   have ha0 : a 0 = 1 := (ZMod.eq_zero_or_one (a 0)).resolve_left fun h0 =>
     hnot_smul (a 1) (ws 1) (by rwa [h0, zero_smul, zero_add] at hv2)
   have ha1 : a 1 = 1 := (ZMod.eq_zero_or_one (a 1)).resolve_left fun h0 =>
@@ -292,9 +274,9 @@ private structure AffineXorReduction {n g : ℕ}
   rep : Wire n g → Option (Wire n gates)
   gates_le_multiary : gates ≤ p.multiaryGates.card
   gates_add_zero_le :
-    gates + (if ∃ k : Fin g, affineWireVec p (.gate k) = 0 then 1 else 0) ≤ g
-  rep_eq_none : ∀ w, rep w = none ↔ affineWireVec p w = 0
-  wireVec_of_rep : ∀ w u, rep w = some u → chain.wireVec u = affineWireVec p w
+    gates + (if ∃ k : Fin g, p.affineCoeff (.gate k) = 0 then 1 else 0) ≤ g
+  rep_eq_none : ∀ w, rep w = none ↔ p.affineCoeff w = 0
+  wireVec_of_rep : ∀ w u, rep w = some u → chain.wireVec u = p.affineCoeff w
 
 open scoped Classical in
 private theorem exists_xorChain_of_affineProgram {n g : ℕ}
@@ -306,16 +288,17 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
       by simp only [IsEmpty.exists_iff, ↓reduceIte, add_zero, le_rfl],
       fun
         | .input i => iff_of_false (by simp) fun h =>
-            one_ne_zero (α := ZMod 2) (by simpa [affineWireVec_input] using congrFun h i)
+            one_ne_zero (α := ZMod 2) (by simpa [Program.affineCoeff_input] using congrFun h i)
         | .gate k => k.elim0,
       fun
         | .input i, _, hu =>
-            Option.some.inj hu ▸ (XorChain.wireVec_input _ _).trans (affineWireVec_input _ _).symm
+            Option.some.inj hu ▸
+              (XorChain.wireVec_input _ _).trans (Program.affineCoeff_input _ _).symm
         | .gate k, _, _ => k.elim0⟩⟩
   | @gate g p line ih =>
     rcases hfan with ⟨hp_fan, hline_fan⟩
     obtain ⟨r⟩ := ih hp_fan
-    let v := affineWireVec (p.gate line) (.gate (Fin.last g))
+    let v := (p.gate line).affineCoeff (.gate (Fin.last g))
     have hmult_le : p.multiaryGates.card ≤ (p.gate line).multiaryGates.card := by
       by_cases h2 : 2 ≤ (affineSignature (ZMod 2)).Arity line.op
       · rw [Program.card_multiaryGates_gate_of_le p line h2]
@@ -324,14 +307,14 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
     have hgate_le : p.multiaryGates.card ≤ g :=
       (Finset.card_le_univ _).trans_eq (Fintype.card_fin g)
     have hzero_iff (hv0 : v ≠ 0) :
-        (∃ k : Fin (g + 1), affineWireVec (p.gate line) (.gate k) = 0) ↔
-        (∃ k : Fin g, affineWireVec p (.gate k) = 0) :=
+        (∃ k : Fin (g + 1), (p.gate line).affineCoeff (.gate k) = 0) ↔
+        (∃ k : Fin g, p.affineCoeff (.gate k) = 0) :=
       ⟨fun ⟨k, hk⟩ => Fin.lastCases (fun h => absurd h hv0) (fun j hj => ⟨j, by
           rwa [show Wire.gate j.castSucc = (Wire.gate j : Wire n g).castSucc from rfl,
-            affineWireVec_gate_castSucc] at hj⟩) k hk,
+            Program.affineCoeff_castSucc] at hj⟩) k hk,
        fun ⟨k, hk⟩ => ⟨k.castSucc, by
           rw [show Wire.gate k.castSucc = (Wire.gate k : Wire n g).castSucc from rfl,
-            affineWireVec_gate_castSucc]
+            Program.affineCoeff_castSucc]
           exact hk⟩⟩
     by_cases hreuse : ∃ opt : Option (Wire n r.gates),
         (opt = none ↔ v = 0) ∧ ∀ u, opt = some u → r.chain.wireVec u = v
@@ -339,12 +322,12 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
       refine ⟨⟨r.gates, r.chain, Wire.lastCases opt r.rep, r.gates_le_multiary.trans hmult_le, ?_,
         fun w => Wire.lastCases (by simpa only [wire_lastCases_last] using ho1)
           (fun w' => by
-            simpa only [wire_lastCases_castSucc, affineWireVec_gate_castSucc] using
+            simpa only [wire_lastCases_castSucc, Program.affineCoeff_castSucc] using
               r.rep_eq_none w')
           w,
         fun w u hu => Wire.lastCases (fun h => ho2 u (by simpa only [wire_lastCases_last] using h))
           (fun w' h => by
-            rw [affineWireVec_gate_castSucc]
+            rw [Program.affineCoeff_castSucc]
             exact r.wireVec_of_rep w' u (by simpa only [wire_lastCases_castSucc] using h)) w hu⟩⟩
       have := r.gates_le_multiary
       have := r.gates_add_zero_le
@@ -356,7 +339,7 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
       have hex (u : Wire n r.gates) : r.chain.wireVec u ≠ v := fun hu => hreuse ⟨some u,
         iff_of_false (by simp only [reduceCtorEq, not_false_eq_true]) hv0,
         fun _ h => Option.some.inj h ▸ hu⟩
-      have hnot_smul (c : ZMod 2) (u : Wire n g) (h : v = c • affineWireVec p u) : False := by
+      have hnot_smul (c : ZMod 2) (u : Wire n g) (h : v = c • p.affineCoeff u) : False := by
         rcases ZMod.eq_zero_or_one c with rfl | rfl
         · exact hv0 (by rwa [zero_smul] at h)
         · rw [one_smul] at h
@@ -377,7 +360,8 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
               (fun w' => (r.rep w').map Wire.castSucc), ?_, ?_,
             fun w => Wire.lastCases (by simpa [wire_lastCases_last] using hv0)
               (fun w' => by
-                simpa [wire_lastCases_castSucc, affineWireVec_gate_castSucc] using r.rep_eq_none w')
+                simpa [wire_lastCases_castSucc, Program.affineCoeff_castSucc] using
+                  r.rep_eq_none w')
               w,
             fun w u hu => Wire.lastCases
               (fun h => by
@@ -387,7 +371,7 @@ private theorem exists_xorChain_of_affineProgram {n g : ℕ}
               (fun w' h => by
                 obtain ⟨u', hu', rfl⟩ :=
                   Option.map_eq_some_iff.mp (by simpa [wire_lastCases_castSucc] using h)
-                rw [XorChain.wireVec_xor_castSucc, affineWireVec_gate_castSucc]
+                rw [XorChain.wireVec_xor_castSucc, Program.affineCoeff_castSucc]
                 exact r.wireVec_of_rep w' u' hu') w hu⟩⟩
           · rw [Program.card_multiaryGates_gate_of_le p _ h2]
             exact Nat.add_le_add_right r.gates_le_multiary 1
@@ -439,22 +423,12 @@ private theorem exists_foldAdd_program {m g : ℕ} (p : Program (affineSignature
       simp only [List.length_cons]
       omega
 
-private theorem affineWireVec_outputs_eq {m n : ℕ} {M : Matrix (Fin m) (Fin n) (ZMod 2)}
-    {c : Circuit (affineSignature (ZMod 2)) n m}
-    (hcomp : c.Computes (affineInterpretation (ZMod 2)) fun x => M *ᵥ x) (i : Fin m) :
-    affineWireVec c.program (c.outputs i) = M i := funext fun j => by
-  have h1 := congrFun (hcomp (Pi.single j 1)) i
-  have h0 := congrFun (hcomp 0) i
-  simp only [Circuit.eval, Function.comp_apply, Matrix.mulVec_single_one, Matrix.mulVec_zero,
-    Pi.zero_apply, Matrix.col_apply] at h1 h0
-  simp only [affineWireVec, h1, h0, sub_zero]
-
 private theorem AffineXorReduction.computesRows {m n : ℕ}
     {M : Matrix (Fin m) (Fin n) (ZMod 2)} {c : Circuit (affineSignature (ZMod 2)) n m}
     (r : AffineXorReduction c.program)
     (hcomp : c.Computes (affineInterpretation (ZMod 2)) fun x => M *ᵥ x) :
     r.chain.ComputesRows M := fun i hi => by
-  have hrow := affineWireVec_outputs_eq hcomp i
+  have hrow := hcomp.affineCoeff_outputs i
   cases hrep : r.rep (c.outputs i) with
   | none => exact absurd (hrow.symm.trans ((r.rep_eq_none (c.outputs i)).mp hrep)) hi
   | some u => exact ⟨u, (r.wireVec_of_rep (c.outputs i) u hrep).trans hrow⟩
@@ -527,12 +501,12 @@ theorem linearComplexity_add_zeroRowPenalty_le_size {m n : ℕ}
   by_cases hz : ∃ i : Fin m, M i = 0
   · obtain ⟨i, hi⟩ := hz
     have hpen := zeroRowPenalty_eq_one ⟨i, hi⟩
-    have hgate : ∃ k : Fin c.size, affineWireVec c.program (.gate k) = 0 := by
-      have hrow := affineWireVec_outputs_eq hcomp i
+    have hgate : ∃ k : Fin c.size, c.program.affineCoeff (.gate k) = 0 := by
+      have hrow := hcomp.affineCoeff_outputs i
       cases hout : c.outputs i with
       | input j =>
         have h := congrFun ((hout ▸ hrow).trans hi) j
-        simp only [affineWireVec_input, Pi.single_eq_same, Pi.zero_apply, one_ne_zero] at h
+        simp only [Program.affineCoeff_input, Pi.single_eq_same, Pi.zero_apply, one_ne_zero] at h
       | gate k => exact ⟨k, (hout ▸ hrow).trans hi⟩
     simp only [hgate, ↓reduceIte] at hsize
     omega

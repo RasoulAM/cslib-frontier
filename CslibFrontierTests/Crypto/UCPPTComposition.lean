@@ -17,6 +17,7 @@ import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UC.Computational
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2WordOfHCom2ExecCut
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2WordOfHComAnd
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWCircuitFamilyOfBitOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWCircuitFamilyOfHCom2
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MaliciousGMWCircuitFamilyOfHCom2OT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.HybridPPT
@@ -2190,13 +2191,18 @@ private abbrev otPollEnv : Environment 3 (SFEInput (List Bool)) (SFEOutput (List
     (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfHCom2OTRealR 3)) :=
   pollEnv otHCom2Query otBitOTQuery
 
-private theorem otPollEnv_isQueryBounded (κ : ℕ) (z : List Bool) :
-    OracleComp.IsQueryBounded (otPollEnv κ z) 5 :=
+private theorem pollEnv_isQueryBounded {NQ NR : Type}
+    (q₁ q₂ : RoutedNetQ 3 (SFEInput (List Bool)) (Unit ⊕ NQ)) (κ : ℕ) (z : List Bool) :
+    OracleComp.IsQueryBounded (pollEnv (NR := NR) q₁ q₂ κ z) 5 :=
   (OracleComp.IsCostBounded.query _).bind fun _ =>
     (OracleComp.IsCostBounded.query _).bind fun _ =>
       (OracleComp.IsCostBounded.query _).bind fun _ =>
         (OracleComp.IsCostBounded.query _).bind fun _ =>
           (OracleComp.IsCostBounded.query _).bind fun _ => OracleComp.IsCostBounded.pure _ 0
+
+private theorem otPollEnv_isQueryBounded (κ : ℕ) (z : List Bool) :
+    OracleComp.IsQueryBounded (otPollEnv κ z) 5 :=
+  pollEnv_isQueryBounded otHCom2Query otBitOTQuery κ z
 
 private theorem otPollEnv_tests (Cset : Finset (Fin 3)) :
     (maliciousGMWCircuitFamilyOfHCom2OTExecCutSource 3
@@ -2376,8 +2382,8 @@ private example {AdvQ AdvR : Type}
 /-! #### A protocol that does not emulate `fsfeCircuitFamily` -/
 
 /-- Outputs an empty word to every polling party, before any input. -/
-private def eagerProtocol : Protocol 2 (SFEInput (List Bool)) (SFEOutput (List Bool))
-    (Unit ⊕ AuthGMWOfHCom2OTRealQ 2) (Unit ⊕ AuthGMWOfHCom2OTRealR 2) := fun _ _ =>
+private def eagerProtocol {NQ NR : Type} : Protocol 2 (SFEInput (List Bool)) (SFEOutput (List Bool))
+    (Unit ⊕ NQ) (Unit ⊕ NR) := fun _ _ =>
   { State := PUnit
     init := pure PUnit.unit
     handle := fun
@@ -2435,23 +2441,26 @@ private theorem eval_exec_fsfe_pollOnce {AdvQ AdvR : Type} {w : ℕ → ℕ}
   refine congrArg PMF.pure ?_
   simp [res, SFEFamilyState.input, SFEState.partyOutput]
 
-private theorem not_close_eager {w : ℕ → ℕ}
+private theorem eval_exec_eager_pollOnce {NQ NR : Type} (κ : ℕ) (z : List Bool) :
+    (exec (eagerProtocol (NQ := NQ) (NR := NR)) (dummyAdversary 2 _ _) ∅ pollOnceEnv κ z).eval =
+      PMF.pure true := by
+  rw [exec_dummyAdversary]
+  simp [Machine.run, pollOnceEnv, corruptRouter, routeNet, eagerProtocol, StateT.run,
+    Machine.runFrom_query, Machine.link]
+
+private theorem not_close_eager {NQ NR : Type} {w : ℕ → ℕ}
     (C : (κ : ℕ) → Circuit Boolean.signature (2 * w κ) (2 * w κ))
     (S : ExecAdversary 2 (SFEInput (List Bool)) (SFEOutput (List Bool))
       (SFEBackdoor 2) (SFEBackdoorReply 2)
-      (RoutedNetQ 2 (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfHCom2OTRealQ 2))
-      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfHCom2OTRealR 2))) :
-    ¬ Computational.Close (exec eagerProtocol (dummyAdversary 2 _ _) ∅ pollOnceEnv)
+      (RoutedNetQ 2 (SFEInput (List Bool)) (Unit ⊕ NQ))
+      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ NR))) :
+    ¬ Computational.Close
+      (exec (eagerProtocol (NQ := NQ) (NR := NR)) (dummyAdversary 2 _ _) ∅ pollOnceEnv)
       (exec (fsfeCircuitFamily 2 w w C).toProtocol S ∅ pollOnceEnv) := fun h => by
-  have hreal (κ : ℕ) (z : List Bool) :
-      (exec eagerProtocol (dummyAdversary 2 _ _) ∅ pollOnceEnv κ z).eval = PMF.pure true := by
-    rw [exec_dummyAdversary]
-    simp [Machine.run, pollOnceEnv, corruptRouter, routeNet, eagerProtocol, StateT.run,
-      Machine.runFrom_query, Machine.link]
   refine not_negligible_const one_ne_zero
     (negligible_of_le (h unaryDraw isPPTOn_unaryDraw) fun κ => ?_)
-  simp [-exec_dummyAdversary, Computational.sampled, unaryDraw, hreal, eval_exec_fsfe_pollOnce,
-    Game.advantage_pure_false, Game.succProbability]
+  simp [-exec_dummyAdversary, Computational.sampled, unaryDraw, eval_exec_eager_pollOnce,
+    eval_exec_fsfe_pollOnce, Game.advantage_pure_false, Game.succProbability]
 
 /-- `eagerProtocol` satisfies neither the uncapped nor the `Profile.execCut` emulation statement
 proved for `maliciousGMWCircuitFamilyProtocolOfHCom2OT` at `n = 2`. -/
@@ -2690,6 +2699,585 @@ private example :
       (cfEchoAdv_isPPT _) (cfEchoAdv_costBounded _) {1} cfBitsPollEnv_hasPolyCost,
     isPPT_real_exec_maliciousGMWCircuitFamilyOfHCom2OT 2 _ computable_succ_unary hC
       (cfEchoAdv_isPPT _) (cfEchoAdv_costBounded _) {1} cfBitsPollEnv_isPPT
+      cfBitsPollEnv_hasPolyCost⟩
+
+/-! ### Uniform circuit families directly over `fot Bool` alone
+
+Client tests for `MaliciousGMWCircuitFamilyOfBitOT` (`#1212`, `#5285`, `#10521`) on
+`growingAndFamily n` (and a zero-output-width asymmetric family `wIn κ = κ + 1`, `wOut κ = 0`):
+1. Strict-PPT certificates and concrete, asymptotic, and `Profile.execCut` emulation at
+   `n = 1, 2, 3` over an arbitrary control port, plus `n = 0` boundary checks (exact zero error,
+   exponential `wOut`, and emptiness of total party word ports).
+2. `0 < err < 1` at `(n = 3, κ = 120, q = 5)` and `(n = 2, κ = 120, q = 0)`, exercised by the
+   5-call interactive environment `bitOTPollEnv` (sending leaf `fot Bool` queries into both session
+   `0` and the first pairwise multiplication session) across every static corruption set at `n = 3`,
+   plus `q = 0` acceptance on downward-closed sets and rejection on `{1}`, `{2}`, `{0, 2}`, and
+   `{1, 2}`.
+3. Refutation of `ConcreteEmulates`, uncapped `EmulatesOn`, and `Profile.execCut` `EmulatesOn` for
+   `eagerProtocol`.
+4. Separation of the uncapped and `Profile.execCut` targets by `doublingAdv` and
+   `iteratedFeedbackEnv` across every `Cset : Finset (Fin 2)` (including `{1}`), plus
+   incomparability at `Cset = {1}` via `auxPollEnv` (accepted by `ExecCutSource`, rejected by the
+   `z`-uniform call-bounded `Source`).
+5. Minimal-hypothesis checks for the non-steady `cfEchoAdv` across every `Cset : Finset (Fin 2)`,
+   covering the real-side `ExecCap` and both the ideal and real closed strict-PPT output laws. -/
+
+/-- Receiver choice forwarded to a party-swapped `fot Bool` leaf inside session `0`
+(`multiHComWordProtocolOfBitOT` → `hCom2BitOTWordProtocol` session `1` → `hComBitOTWordProtocol` →
+`stringOTWordProtocol` → `fot Bool`). -/
+private def bitOTComQuery :
+    RoutedNetQ 3 (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ 3) :=
+  .inr (.inr (.inr (.sub 0 (.inr (.sub ⟨0, by decide⟩ (.inr (.sub 1 (.inr (.sub 0
+    (.inr (.sub 0 (.inl (1, .choose true)))))))))))))
+
+/-- Receiver choice forwarded to a `fot Bool` leaf inside the first pairwise multiplication
+session's dynamic string-OT slot (`hComMulWordProtocolOfBitOT` session `1`). -/
+private def bitOTMulQuery :
+    RoutedNetQ 3 (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ 3) :=
+  .inr (.inr (.inr (.sub (⟨0, by decide⟩ : Fin (pairCount 3)).succ
+    (.inr (.sub 1 (.inr (.sub ⟨⟨0, 1, 2, 3⟩, 0, 0⟩ (.inr (.sub 0 (.inl (1, .choose true)))))))))))
+
+/-- Receiver choice forwarded to a `fot Bool` leaf inside the first pairwise multiplication
+session's committed-AND slot (`hComMulWordProtocolOfBitOT` session `0` → `comAndBitOTWordProtocol`
+→ `hCom2BitOTWordProtocol` session `0`). -/
+private example : RoutedNetQ 3 (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ 3) :=
+  .inr (.inr (.inr (.sub (⟨0, by decide⟩ : Fin (pairCount 3)).succ
+    (.inr (.sub 0 (.inr (.inr (.inr (.sub 0 (.inr (.sub 0
+      (.inr (.sub 0 (.inl (1, .choose false)))))))))))))))
+
+/-- Interactive 5-call `pollEnv` over `fot Bool` alone, reading both `κ` and `z`. -/
+private abbrev bitOTPollEnv : Environment 3 (SFEInput (List Bool)) (SFEOutput (List Bool))
+    (RoutedNetQ 3 (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ 3))
+    (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealR 3)) :=
+  pollEnv bitOTComQuery bitOTMulQuery
+
+private theorem bitOT_certificates (n : ℕ) [NeZero n] {AdvQ AdvR : Type}
+    (ctl : WordPort AdvQ AdvR) :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily n
+    let port := maliciousGMWCircuitFamilyOfBitOTRealNetPort n
+    let P := maliciousGMWCircuitFamilyProtocolOfBitOT n w w C
+    let F := (fsfeCircuitFamily n w w C).toProtocol
+    let Sim := maliciousGMWCircuitFamilySimOfBitOT n w w C
+    P.IsPPT (sfeFamilyPartyPort n)
+        (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
+          (authGMWOfBitOTRealNetPort n)) ∧
+      Sim.IsPPT (sfeFamilyIdealNetPort n) port ∧
+      (compSim Sim (dummyAdversary n _ _)).IsPPT (sfeFamilyIdealNetPort n) port ∧
+      Computational.ConcreteEmulates (maliciousGMWCircuitFamilyOfBitOTCallSource n ctl)
+        (maliciousGMWCircuitFamilyCallTarget n ctl) P F (fun _ q => q)
+        (maliciousGMWCircuitFamilyOfBitOTErr n w w C) ∧
+      Computational.EmulatesOn (sfeFamilyPartyPort n) ctl
+        (maliciousGMWCircuitFamilyOfBitOTSource n ctl)
+        (maliciousGMWCircuitFamilyTarget n AdvQ AdvR) P F ∧
+      Computational.EmulatesOn (sfeFamilyPartyPort n) ctl
+        (maliciousGMWCircuitFamilyOfBitOTExecCutSource n ctl)
+        (maliciousGMWCircuitFamilyExecCutTarget n w w C ctl) P F ∧
+      Negligible fun κ => maliciousGMWCircuitFamilyOfBitOTErr n w w C κ (κ + 1) := by
+  intro w C port P F Sim
+  have hC := computable_growingAndFamily_code n
+  exact ⟨maliciousGMWCircuitFamilyProtocolOfBitOT_isPPT n C computable_succ_unary hC,
+    maliciousGMWCircuitFamilySimOfBitOT_isPPT n C computable_succ_unary hC,
+    isPPT_compSim_maliciousGMWCircuitFamilySimOfBitOT n C computable_succ_unary hC
+      (maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy n).2,
+    maliciousGMWCircuitFamilyOfBitOT_concreteEmulates_of_syncBarrier n C computable_succ_unary hC
+      ctl,
+    maliciousGMWCircuitFamilyOfBitOT_emulatesOn_admissible_of_syncBarrier n C
+      computable_succ_unary hC ctl,
+    maliciousGMWCircuitFamilyOfBitOT_emulatesOn_execCut_admissible_of_syncBarrier n C
+      computable_succ_unary hC ctl,
+    negligible_maliciousGMWCircuitFamilyOfBitOTErr n C
+      (polynomiallyBounded_gmwCircuitFamilyCap n computable_succ_unary hC) (by fun_prop)⟩
+
+private example {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :=
+  And.intro (bitOT_certificates 1 ctl)
+    (And.intro (bitOT_certificates 2 ctl) (bitOT_certificates 3 ctl))
+
+/-- Asymmetric zero-output-width uniform family (`wIn κ = κ + 1`, `wOut κ = 0`) at `n = 2`. -/
+private example {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+    let wIn : ℕ → ℕ := fun k => k + 1
+    let wOut : ℕ → ℕ := fun _ => 0
+    let C : (κ : ℕ) → Circuit Boolean.signature (2 * wIn κ) (2 * wOut κ) :=
+      fun _ => ⟨.empty, fun u => absurd u.isLt (by simp [wOut])⟩
+    Computational.EmulatesOn (sfeFamilyPartyPort 2) ctl
+      (maliciousGMWCircuitFamilyOfBitOTExecCutSource 2 ctl)
+      (maliciousGMWCircuitFamilyExecCutTarget 2 wIn wOut C ctl)
+      (maliciousGMWCircuitFamilyProtocolOfBitOT 2 wIn wOut C)
+      (fsfeCircuitFamily 2 wIn wOut C).toProtocol := by
+  intro wIn wOut C
+  have hC : ComputableInPolyTime (fun κ => (C κ).code) encUnary Boolean.encCode :=
+    (ComputableInPolyTime.const (([], []) : Cslib.Complexity.CircuitCode)).of_enc_eq fun _ => rfl
+  exact maliciousGMWCircuitFamilyOfBitOT_emulatesOn_execCut_admissible_of_syncBarrier 2 C
+    computable_succ_unary hC ctl
+
+/-- `n = 0` boundary: both error functions vanish identically, pointwise advantage is `0` for
+arbitrary (possibly unbounded) adversaries and environments,
+`negligible_maliciousGMWCircuitFamilyOfBitOTErr` accepts an exponential output width
+`wOut κ = 2 ^ κ` without a separate `PolynomiallyBounded wOut` premise, and no total party
+`WordPort` exists at `n = 0` (so `[NeZero n]` is necessary for the word-port theorems). -/
+private example {AdvQ AdvR : Type}
+    (A : ExecAdversary 0 (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (Unit ⊕ AuthGMWOfBitOTRealQ 0) (Unit ⊕ AuthGMWOfBitOTRealR 0) AdvQ AdvR)
+    (Z : Environment 0 (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR)
+    (ZD : Environment 0 (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (RoutedNetQ 0 (SFEInput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealQ 0))
+      (RoutedNetR (SFEOutput (List Bool)) (Unit ⊕ AuthGMWOfBitOTRealR 0)))
+    (Cset : Finset (Fin 0)) (κ q : ℕ) (z : List Bool) :
+    let wIn : ℕ → ℕ := fun _ => 0
+    let wOut : ℕ → ℕ := fun k => 2 ^ k
+    let C : (k : ℕ) → Circuit Boolean.signature (0 * wIn k) (0 * wOut k) :=
+      fun _ => ⟨.empty, fun u => absurd u.isLt (by simp)⟩
+    let P := maliciousGMWCircuitFamilyProtocolOfBitOT 0 wIn wOut C
+    let F := (fsfeCircuitFamily 0 wIn wOut C).toProtocol
+    let Sim := maliciousGMWCircuitFamilySimOfBitOT 0 wIn wOut C
+    maliciousGMWCircuitFamilyOfBitOTErr 0 wIn wOut C κ q = 0 ∧
+      UC.advantage P F (dummyAdversary 0 _ _) Sim Cset ZD κ z = 0 ∧
+      UC.advantage P F A (compSim Sim A) Cset Z κ z = 0 ∧
+      Negligible (fun k => maliciousGMWCircuitFamilyOfBitOTErr 0 wIn wOut C k (k + 1)) ∧
+      IsEmpty (WordPort (Fin 0 × SFEInput (List Bool)) (Option (SFEOutput (List Bool)))) := by
+  intro wIn wOut C P F Sim
+  have hpc0 : pairCount 0 = 0 := by decide
+  have hbase : authGMWOfBitOTBaseErr 0 (gmwCircuitFamilyCap 0 wIn wOut C) κ = 0 := by
+    simp [authGMWOfBitOTBaseErr, authGMWBitOTComErr, authGMWOfHCom2OTBaseErr, authGMWWordErr, hpc0]
+  have hdown : ∀ i j : Fin 0, i < j → j ∈ Cset → i ∈ Cset := fun i => i.elim0
+  refine ⟨by
+      simp [maliciousGMWCircuitFamilyOfBitOTErr, authGMWOfBitOTErr, authGMWBitOTComErr,
+        authGMWOfHCom2OTErr, authGMWOfHCom2OTBaseErr, authGMWWordErr, hpc0],
+    le_antisymm ((advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le_of_exact 0 wIn wOut C hdown ZD
+      κ z).trans_eq hbase) zero_le,
+    le_antisymm ((advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le_of_exact 0 wIn wOut C A
+      hdown Z κ z).trans_eq hbase) zero_le,
+    negligible_maliciousGMWCircuitFamilyOfBitOTErr 0 C
+      ((PolynomiallyBounded.const 2).mono_of_le fun _ => by
+        simp [gmwCircuitFamilyCap, gmwCapVal_eq, gmwOutBase_eq, C]) (by fun_prop),
+    ⟨fun p => (p.queryDecoder.decode []).1.elim0⟩⟩
+
+private theorem bitOTErr_growingAnd3_120 :
+    0 < maliciousGMWCircuitFamilyOfBitOTErr 3 (fun k => k + 1) (fun k => k + 1)
+        (growingAndFamily 3) 120 5 ∧
+      maliciousGMWCircuitFamilyOfBitOTErr 3 (fun k => k + 1) (fun k => k + 1)
+        (growingAndFamily 3) 120 5 < 1 := by
+  have hpc : pairCount 3 = 3 := by decide
+  have hnum (cap : ℕ → ℕ) (hcap : cap 120 = 18 * 120 + 20) :
+      0 < authGMWOfBitOTErr 3 cap 120 (ucAbsorbBound 5 (cap 120 + 3 * (120 + 1 + 1))) ∧
+        authGMWOfBitOTErr 3 cap 120 (ucAbsorbBound 5 (cap 120 + 3 * (120 + 1 + 1))) < 1 := by
+    norm_num [authGMWOfBitOTErr, authGMWBitOTComErr, authGMWBitOTSlotSimBudget,
+      authGMWOfHCom2OTErr, authGMWOfHCom2OTBaseErr, authGMWOfHCom2OTCalls, hpc, hcap,
+      hComMulOfHCom2Err, hComMulOTErr, hComMulOTCalls, authGMWWordErr, authGMWPairCap,
+      authGMWMultiCap, mpGMWPairStride, mpGMWMultiStride, authGMWHybridBudget, ucAbsorbBound,
+      mulExtCap, mulSlotStride, mulCheckReps, mulOTLen]
+  exact hnum _ (gmwCircuitFamilyCap_growingAnd3 120)
+
+private theorem bitOTErr_growingAnd2_120_lt_one :
+    maliciousGMWCircuitFamilyOfBitOTErr 2 (fun k => k + 1) (fun k => k + 1)
+      (growingAndFamily 2) 120 0 < 1 := by
+  have hpc : pairCount 2 = 1 := by decide
+  have hcap2 : gmwCircuitFamilyCap 2 (fun k => k + 1) (fun k => k + 1) (growingAndFamily 2) 120 =
+      12 * 120 + 14 := by
+    rw [gmwCircuitFamilyCap_eq_code, gmwCodeCap, gmwCodeOutBase, gmwGateBase,
+      Circuit.length_code_fst]
+    simp only [Circuit.code, List.length_ofFn, growingAndFamily]
+  have hnum (cap : ℕ → ℕ) (hcap : cap 120 = 12 * 120 + 14) :
+      authGMWOfBitOTErr 2 cap 120 (ucAbsorbBound 0 (cap 120 + 2 * (120 + 1 + 1))) < 1 := by
+    norm_num [authGMWOfBitOTErr, authGMWBitOTComErr, authGMWBitOTSlotSimBudget,
+      authGMWOfHCom2OTErr, authGMWOfHCom2OTBaseErr, authGMWOfHCom2OTCalls, hpc, hcap,
+      hComMulOfHCom2Err, hComMulOTErr, hComMulOTCalls, authGMWWordErr, authGMWPairCap,
+      authGMWMultiCap, mpGMWPairStride, mpGMWMultiStride, authGMWHybridBudget, ucAbsorbBound,
+      mulExtCap, mulSlotStride, mulCheckReps, mulOTLen]
+  exact hnum _ hcap2
+
+/-- For every static corruption set at `n = 3` (including `{1}`, `{2}`, `{0, 2}`, and the corrupted
+majority `{1, 2}`, none of which is downward closed), the sampled advantage on `bitOTPollEnv` with
+`unaryDraw` is bounded by the 5-call error (strictly between `0` and `1` at `κ = 120`) and is
+negligible under both the uncapped and `Profile.execCut` witnesses. -/
+private example (Cset : Finset (Fin 3)) :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily 3
+    let advD : ℕ → ℝ≥0 := fun κ => Game.advantage
+      (Computational.sampled (exec (maliciousGMWCircuitFamilyProtocolOfBitOT 3 w w C)
+        (dummyAdversary 3 _ _) Cset bitOTPollEnv) unaryDraw κ)
+      (Computational.sampled (exec (fsfeCircuitFamily 3 w w C).toProtocol
+        (maliciousGMWCircuitFamilySimOfBitOT 3 w w C) Cset bitOTPollEnv) unaryDraw κ)
+    let advC : ℕ → ℝ≥0 := fun κ => Game.advantage
+      (Computational.sampled (exec (maliciousGMWCircuitFamilyProtocolOfBitOT 3 w w C)
+        (dummyAdversary 3 _ _) Cset bitOTPollEnv) unaryDraw κ)
+      (Computational.sampled (exec (fsfeCircuitFamily 3 w w C).toProtocol
+        (compSim (maliciousGMWCircuitFamilySimOfBitOT 3 w w C) (dummyAdversary 3 _ _))
+        Cset bitOTPollEnv) unaryDraw κ)
+    0 < maliciousGMWCircuitFamilyOfBitOTErr 3 w w C 120 5 ∧
+      (∀ κ, advD κ ≤ maliciousGMWCircuitFamilyOfBitOTErr 3 w w C κ 5) ∧
+      (∀ κ, advC κ ≤ maliciousGMWCircuitFamilyOfBitOTErr 3 w w C κ 5) ∧
+      advD 120 < 1 ∧ Negligible advD ∧ Negligible advC ∧
+      (maliciousGMWCircuitFamilyTarget 3 _ _).Tests (sfeFamilyPartyPort 3)
+        (maliciousGMWCircuitFamilyOfBitOTRealNetPort 3)
+        (maliciousGMWCircuitFamilySimOfBitOT 3 w w C) Cset bitOTPollEnv := by
+  intro w C advD advC
+  have hw : ComputableInPolyTime w encUnary encUnary := computable_succ_unary
+  have hC := computable_growingAndFamily_code 3
+  have hD := maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy 3
+  let port := maliciousGMWCircuitFamilyOfBitOTRealNetPort 3
+  have hq (κ : ℕ) (z : List Bool) :
+      OracleComp.IsQueryBounded (absorbAdversary Cset (dummyAdversary 3 _ _) bitOTPollEnv κ z) 5 :=
+    by
+      rw [absorbAdversary_dummy]
+      exact pollEnv_isQueryBounded bitOTComQuery bitOTMulQuery κ z
+  have wD := maliciousGMWCircuitFamilyOfBitOT_dummy_concreteWitness_of_syncBarrier
+    (wIn := w) (wOut := w) 3 C hw hC
+  have wC := maliciousGMWCircuitFamilyOfBitOT_concreteWitness_of_syncBarrier
+    (wIn := w) (wOut := w) 3 C hw hC port hD
+  have hZppt := pollEnv_isPPT (authGMWOfBitOTRealNetPort 3) bitOTComQuery bitOTMulQuery
+  have hZcost := pollEnv_hasPolyCost (authGMWOfBitOTRealNetPort 3) bitOTComQuery bitOTMulQuery
+  have hZsrc : (maliciousGMWCircuitFamilyOfBitOTSource 3 port).Tests (sfeFamilyPartyPort 3) port
+      (dummyAdversary 3 _ _) Cset bitOTPollEnv :=
+    ⟨hZppt, .inr ⟨Polynomial.C 5, fun κ z => by
+      rw [Polynomial.eval_C]
+      exact hq κ z⟩⟩
+  have hboundD (κ : ℕ) : advD κ ≤ maliciousGMWCircuitFamilyOfBitOTErr 3 w w C κ 5 :=
+    wD.bound κ 5 Cset bitOTPollEnv unaryDraw (.inr fun z _ => hq κ z)
+  have hboundC (κ : ℕ) : advC κ ≤ maliciousGMWCircuitFamilyOfBitOTErr 3 w w C κ 5 :=
+    wC.bound κ 5 Cset bitOTPollEnv unaryDraw (.inr fun z _ => hq κ z)
+  exact ⟨bitOTErr_growingAnd3_120.1, hboundD, hboundC,
+    (hboundD 120).trans_lt bitOTErr_growingAnd3_120.2,
+    (maliciousGMWCircuitFamilyOfBitOT_execCut_dummy_witness_of_syncBarrier
+      (wIn := w) (wOut := w) 3 C hw hC).close Cset bitOTPollEnv ⟨hZppt, hZcost⟩ unaryDraw
+      isPPTOn_unaryDraw,
+    (maliciousGMWCircuitFamilyOfBitOT_witness_of_syncBarrier
+      (wIn := w) (wOut := w) 3 C hw hC port hD).close Cset bitOTPollEnv hZsrc unaryDraw
+      isPPTOn_unaryDraw,
+    (maliciousGMWCircuitFamilyOfBitOT_dummy_witness_of_syncBarrier
+      (wIn := w) (wOut := w) 3 C hw hC).carry Cset bitOTPollEnv hZsrc⟩
+
+/-- For every static corruption set at `n = 3`, `maliciousGMWCircuitFamilyExecCutTarget` accepts
+`bitOTPollEnv` with both simulators, and both untruncated executions are strict PPT. -/
+private example (Cset : Finset (Fin 3)) :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily 3
+    let port := maliciousGMWCircuitFamilyOfBitOTRealNetPort 3
+    let F := (fsfeCircuitFamily 3 w w C).toProtocol
+    let Sim := maliciousGMWCircuitFamilySimOfBitOT 3 w w C
+    let T := maliciousGMWCircuitFamilyExecCutTarget 3 w w C port
+    T.Tests (sfeFamilyPartyPort 3) port Sim Cset bitOTPollEnv ∧
+      T.Tests (sfeFamilyPartyPort 3) port (compSim Sim (dummyAdversary 3 _ _)) Cset bitOTPollEnv ∧
+      IsPPT encBool (fun κ z =>
+        exec F (compSim Sim (dummyAdversary 3 _ _)) Cset bitOTPollEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec (maliciousGMWCircuitFamilyProtocolOfBitOT 3 w w C)
+        (dummyAdversary 3 _ _) Cset bitOTPollEnv κ z) := by
+  intro w C port F Sim T
+  have hw : ComputableInPolyTime w encUnary encUnary := computable_succ_unary
+  have hC := computable_growingAndFamily_code 3
+  have hD := maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy 3
+  have hZppt := pollEnv_isPPT (authGMWOfBitOTRealNetPort 3) bitOTComQuery bitOTMulQuery
+  have hZcost := pollEnv_hasPolyCost (authGMWOfBitOTRealNetPort 3) bitOTComQuery bitOTMulQuery
+  exact ⟨(maliciousGMWCircuitFamilyOfBitOT_execCut_dummy_witness_of_syncBarrier
+      (wIn := w) (wOut := w) 3 C hw hC).carry Cset bitOTPollEnv ⟨hZppt, hZcost⟩,
+    (maliciousGMWCircuitFamilyOfBitOT_execCut_admissible_witness_of_syncBarrier
+      (wIn := w) (wOut := w) 3 C hw hC port hD).carry Cset bitOTPollEnv ⟨hZppt, hZcost⟩,
+    isPPT_ideal_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost (wIn := w) (wOut := w) 3 C hw hC
+      hD.1 hD.2.requestCostBounded Cset hZppt hZcost,
+    isPPT_real_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost (wIn := w) (wOut := w) 3 C hw hC
+      hD.1 hD.2.requestCostBounded Cset hZppt hZcost⟩
+
+/-- Pointwise bounds across all eight corruption sets at `n = 3`: the four downward-closed sets need
+no call bound and pass the call-indexed tester at `q = 0`, while the four remaining sets obey the
+call-indexed bound and reject `bitOTPollEnv` at `q = 0`. -/
+private example {AdvQ AdvR : Type}
+    (A : ExecAdversary 3 (SFEInput (List Bool)) (SFEOutput (List Bool))
+      (Unit ⊕ AuthGMWOfBitOTRealQ 3) (Unit ⊕ AuthGMWOfBitOTRealR 3) AdvQ AdvR)
+    (Z : Environment 3 (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR)
+    (κ q : ℕ) (z : List Bool) (draw : Computational.Sampler) :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily 3
+    let P := maliciousGMWCircuitFamilyProtocolOfBitOT 3 w w C
+    let F := (fsfeCircuitFamily 3 w w C).toProtocol
+    let Sim := maliciousGMWCircuitFamilySimOfBitOT 3 w w C
+    let port := maliciousGMWCircuitFamilyOfBitOTRealNetPort 3
+    (∀ Cset ∈ ([∅, {0}, {0, 1}, Finset.univ] : List (Finset (Fin 3))),
+      UC.advantage P F A (compSim Sim A) Cset Z κ z ≤
+          authGMWOfBitOTBaseErr 3 (gmwCircuitFamilyCap 3 w w C) κ ∧
+        (maliciousGMWCircuitFamilyOfBitOTCallSource 3 port).tester κ 0
+          (dummyAdversary 3 _ _) Cset bitOTPollEnv draw) ∧
+    (∀ Cset ∈ ([{1}, {2}, {0, 2}, {1, 2}] : List (Finset (Fin 3))),
+      (OracleComp.IsQueryBounded (absorbAdversary Cset A Z κ z) q →
+        UC.advantage P F A (compSim Sim A) Cset Z κ z ≤
+          maliciousGMWCircuitFamilyOfBitOTErr 3 w w C κ q) ∧
+      UC.advantage P F (dummyAdversary 3 _ _) Sim Cset bitOTPollEnv κ z ≤
+        maliciousGMWCircuitFamilyOfBitOTErr 3 w w C κ 5 ∧
+      ¬ (maliciousGMWCircuitFamilyOfBitOTCallSource 3 port).tester κ 0
+        (dummyAdversary 3 _ _) Cset bitOTPollEnv draw) := by
+  intro w C P F Sim port
+  refine ⟨fun Cset hCset => ?_, fun Cset hCset => ?_⟩
+  · have hdown : ∀ i j : Fin 3, i < j → j ∈ Cset → i ∈ Cset := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hCset
+      rcases hCset with rfl | rfl | rfl | rfl
+      · decide
+      · decide
+      · decide
+      · decide
+    exact ⟨advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le_of_exact 3 w w C A hdown Z κ z,
+      .inl hdown⟩
+  · refine ⟨advantage_maliciousGMWCircuitFamilyOfBitOT_compSim_le 3 w w C A Cset Z κ q z,
+      advantage_maliciousGMWCircuitFamilyOfBitOT_dummy_le 3 w w C Cset bitOTPollEnv κ 5 z
+        (pollEnv_isQueryBounded bitOTComQuery bitOTMulQuery κ z), ?_⟩
+    rintro (hdown | hq)
+    · have hnot : ¬ ∀ i j : Fin 3, i < j → j ∈ Cset → i ∈ Cset := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hCset
+        rcases hCset with rfl | rfl | rfl | rfl
+        · decide
+        · decide
+        · decide
+        · decide
+      exact hnot hdown
+    · obtain ⟨z', hz'⟩ := (draw κ).eval.support_nonempty
+      have h0 := hq z' hz'
+      rw [absorbAdversary_dummy] at h0
+      exact absurd (OracleComp.IsCostBounded.liftBind_iff.mp h0).1 (by decide)
+
+/-- `eagerProtocol` satisfies none of the call-indexed concrete, uncapped asymptotic, or
+`Profile.execCut` emulation statements proved for `maliciousGMWCircuitFamilyProtocolOfBitOT` at
+`n = 2`. -/
+private example :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily 2
+    let port := maliciousGMWCircuitFamilyOfBitOTRealNetPort 2
+    let F := (fsfeCircuitFamily 2 w w C).toProtocol
+    ¬ Computational.ConcreteEmulates
+        (maliciousGMWCircuitFamilyOfBitOTCallSource 2 port)
+        (maliciousGMWCircuitFamilyCallTarget 2 port) eagerProtocol F (fun _ q => q)
+        (maliciousGMWCircuitFamilyOfBitOTErr 2 w w C) ∧
+      ¬ Computational.EmulatesOn (sfeFamilyPartyPort 2) port
+        (maliciousGMWCircuitFamilyOfBitOTSource 2 port) (maliciousGMWCircuitFamilyTarget 2 _ _)
+        eagerProtocol F ∧
+      ¬ Computational.EmulatesOn (sfeFamilyPartyPort 2) port
+        (maliciousGMWCircuitFamilyOfBitOTExecCutSource 2 port)
+        (maliciousGMWCircuitFamilyExecCutTarget 2 w w C port) eagerProtocol F := by
+  intro w C port F
+  have hD := maliciousGMWCircuitFamilyOfBitOTSource_eligible_dummy 2
+  have hdown : ∀ i j : Fin 2, i < j → j ∈ (∅ : Finset (Fin 2)) → i ∈ (∅ : Finset (Fin 2)) := by
+    decide
+  have hcost : HasPolyRequestCost (sfeFamilyPartyPort 2) port pollOnceEnv :=
+    ⟨fun _ => ((sfeFamilyPartyPort 2).query ((0 : Fin 2), .query)).length + 1, .const _, fun _ _ =>
+      (OracleComp.IsCostBounded.query _).bind fun _ => OracleComp.IsCostBounded.pure _ 0⟩
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
+  · obtain ⟨S, hS⟩ := h _ hD
+    have hle := hS.bound 120 0 ∅ pollOnceEnv unaryDraw (.inl hdown)
+    have hone : (1 : ℝ≥0) ≤ maliciousGMWCircuitFamilyOfBitOTErr 2 w w C 120 0 := by
+      have hadv : ∀ κ, Game.advantage
+          (Computational.sampled (exec (eagerProtocol (NQ := AuthGMWOfBitOTRealQ 2)
+            (NR := AuthGMWOfBitOTRealR 2)) (dummyAdversary 2 _ _) ∅ pollOnceEnv) unaryDraw κ)
+          (Computational.sampled (exec (fsfeCircuitFamily 2 w w C).toProtocol S ∅ pollOnceEnv)
+            unaryDraw κ) = 1 := fun κ => by
+        simp [-exec_dummyAdversary, Computational.sampled, unaryDraw, eval_exec_eager_pollOnce,
+          eval_exec_fsfe_pollOnce, Game.advantage_pure_false, Game.succProbability]
+      exact (hadv 120).symm.le.trans hle
+    exact not_lt_of_ge hone bitOTErr_growingAnd2_120_lt_one
+  · obtain ⟨S, hS⟩ := h _ hD
+    exact not_close_eager C S (hS.close ∅ pollOnceEnv ⟨pollOnceEnv_isPPT port, .inl hdown⟩)
+  · obtain ⟨S, hS⟩ := h _ hD
+    exact not_close_eager C S (hS.close ∅ pollOnceEnv ⟨pollOnceEnv_isPPT port, hcost⟩)
+
+private theorem feedbackRounds_isQueryBounded (k : ℕ) (w : List Bool) :
+    OracleComp.IsQueryBounded (feedbackRounds k w) k := by
+  induction k generalizing w with
+  | zero => exact OracleComp.IsCostBounded.pure _ 0
+  | succ k ih =>
+    rw [feedbackRounds, Nat.add_comm k 1]
+    exact (OracleComp.IsCostBounded.query _).bind fun u => ih u
+
+/-- Separation (`#10521`) at `n = 2` for every static corruption set `Cset` (including `{0}` and the
+non-downward-closed `{1}`): the uncapped theorem gives a witness for `doublingAdv`, and both
+uncapped profiles accept `iteratedFeedbackEnv`, while `maliciousGMWCircuitFamilyExecCutTarget`
+rejects the same simulator with `iteratedFeedbackEnv` (so the hardened source rejects it too).
+Meanwhile both hardened profiles accept `doublingAdv` with `cfBitsPollEnv`, with negligible sampled
+advantage. -/
+private example (Cset : Finset (Fin 2)) :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily 2
+    let P := maliciousGMWCircuitFamilyProtocolOfBitOT 2 w w C
+    let F := (fsfeCircuitFamily 2 w w C).toProtocol
+    let S := compSim (maliciousGMWCircuitFamilySimOfBitOT 2 w w C) doublingAdv
+    Computational.Witness (sfeFamilyPartyPort 2) cfBitsPort
+        (maliciousGMWCircuitFamilyOfBitOTSource 2 cfBitsPort)
+        (maliciousGMWCircuitFamilyTarget 2 _ _) P F doublingAdv S ∧
+      (maliciousGMWCircuitFamilyOfBitOTSource 2 cfBitsPort).Tests (sfeFamilyPartyPort 2)
+        cfBitsPort doublingAdv Cset iteratedFeedbackEnv ∧
+      (maliciousGMWCircuitFamilyTarget 2 _ _).Tests (sfeFamilyPartyPort 2) cfBitsPort S Cset
+        iteratedFeedbackEnv ∧
+      ¬ (maliciousGMWCircuitFamilyExecCutTarget 2 w w C cfBitsPort).Tests (sfeFamilyPartyPort 2)
+        cfBitsPort S Cset iteratedFeedbackEnv ∧
+      ¬ (maliciousGMWCircuitFamilyOfBitOTExecCutSource 2 cfBitsPort).Tests (sfeFamilyPartyPort 2)
+        cfBitsPort doublingAdv Cset iteratedFeedbackEnv ∧
+      (maliciousGMWCircuitFamilyOfBitOTExecCutSource 2 cfBitsPort).Tests (sfeFamilyPartyPort 2)
+        cfBitsPort doublingAdv Cset cfBitsPollEnv ∧
+      (maliciousGMWCircuitFamilyExecCutTarget 2 w w C cfBitsPort).Tests (sfeFamilyPartyPort 2)
+        cfBitsPort S Cset cfBitsPollEnv ∧
+      Negligible fun κ => Game.advantage
+        (Computational.sampled (exec (maliciousGMWCircuitFamilyProtocolOfBitOT 2 w w C)
+          doublingAdv Cset cfBitsPollEnv) unaryDraw κ)
+        (Computational.sampled (exec (fsfeCircuitFamily 2 w w C).toProtocol
+          (compSim (maliciousGMWCircuitFamilySimOfBitOT 2 w w C) doublingAdv)
+          Cset cfBitsPollEnv) unaryDraw κ) := by
+  intro w C P F S
+  have hw : ComputableInPolyTime w encUnary encUnary := computable_succ_unary
+  have hC := computable_growingAndFamily_code 2
+  have hA : (maliciousGMWCircuitFamilyOfBitOTSource 2 cfBitsPort).Eligible cfBitsPort
+      doublingAdv := ⟨doublingAdv_isPPT _, doublingAdv_steady _⟩
+  have hpoly : (absorbAdversary Cset
+      (doublingAdv (NQ := AuthGMWOfBitOTRealQ 2) (NR := AuthGMWOfBitOTRealR 2))
+      iteratedFeedbackEnv).PolyBounded (2 * Polynomial.X + 3) := fun κ _ => by
+    have hAb : (doublingAdv (NQ := AuthGMWOfBitOTRealQ 2) (NR := AuthGMWOfBitOTRealR 2)
+        κ Cset).IsBounded 0 := ⟨.pure _ 0, fun _ _ => .pure _ 0⟩
+    refine (Machine.isQueryBounded_link (Machine.isBounded_liftRight _ hAb)
+      (feedbackRounds_isQueryBounded (κ + 1) [true])).mono ?_
+    simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_X, Polynomial.eval_ofNat]
+    omega
+  have wC := maliciousGMWCircuitFamilyOfBitOT_execCut_admissible_witness_of_syncBarrier
+    (wIn := w) (wOut := w) 2 C hw hC cfBitsPort hA
+  have hrej : ¬ (maliciousGMWCircuitFamilyExecCutTarget 2 w w C cfBitsPort).Tests
+      (sfeFamilyPartyPort 2) cfBitsPort S Cset iteratedFeedbackEnv := fun h =>
+    not_adversaryCap_iteratedFeedbackEnv Cset (fun _ _ s => ⟨s, by
+      simp only [S, compSim, Machine.comp, doublingAdv, StateT.run, Machine.runFrom_pure, map_pure]
+      rfl⟩) h.2.1
+  have hpoll : (maliciousGMWCircuitFamilyOfBitOTExecCutSource 2 cfBitsPort).Tests
+      (sfeFamilyPartyPort 2) cfBitsPort doublingAdv Cset cfBitsPollEnv :=
+    ⟨cfBitsPollEnv_isPPT, cfBitsPollEnv_hasPolyCost⟩
+  exact ⟨maliciousGMWCircuitFamilyOfBitOT_witness_of_syncBarrier (wIn := w) (wOut := w) 2 C hw hC
+      cfBitsPort hA,
+    ⟨iteratedFeedbackEnv_isPPT, .inr ⟨_, hpoly⟩⟩, ⟨iteratedFeedbackEnv_isPPT, trivial⟩, hrej,
+    fun h => hrej (wC.carry Cset iteratedFeedbackEnv h), hpoll, wC.carry Cset cfBitsPollEnv hpoll,
+    wC.close Cset cfBitsPollEnv hpoll unaryDraw isPPTOn_unaryDraw⟩
+
+/-- Polls party `0` `k` times and returns `true`. -/
+private def pollRounds {AdvQ AdvR : Type} :
+    ℕ → ProbOracleComp (execSpec 2 (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR) Bool
+  | 0 => pure true
+  | k + 1 =>
+    ProbOracleComp.query (spec := execSpec 2 _ _ AdvQ AdvR) (.inl ((0 : Fin 2), .query)) >>=
+      fun _ => pollRounds k
+
+/-- Polls party `0` `z.length` times: strict PPT and `HasPolyRequestCost` in `(1^κ, z)`, but not
+`z`-uniformly `Environment.PolyBounded`. -/
+private def auxPollEnv {AdvQ AdvR : Type} :
+    Environment 2 (SFEInput (List Bool)) (SFEOutput (List Bool)) AdvQ AdvR :=
+  fun _ z => pollRounds z.length
+
+private theorem lowerWith_pollRounds {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) (b k : ℕ) :
+    ProbOracleComp.lowerWith (WordInterface.exec (sfeFamilyPartyPort 2) ctl) b
+        (pollRounds (AdvQ := AdvQ) (AdvR := AdvR) k) =
+      (fun _ => true) <$> OracleComp.iterate k (fun _ : List Bool =>
+        (fun _ => ([] : List Bool)) <$> (List.take b <$> ProbOracleComp.query
+          (spec := fun _ : (Unit ⊕ Unit) × List Bool => List Bool)
+          (.inl (), (sfeFamilyPartyPort 2).query ((0 : Fin 2), .query)))) [] := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [pollRounds, ProbOracleComp.lowerWith_bind, map_eq_bind_pure_comp,
+      OracleComp.iterate_succ_bind]
+    simp only [ih, map_eq_bind_pure_comp, bind_assoc, pure_bind, Function.comp_def]
+    rfl
+
+private theorem auxPollEnv_isPPT {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+    (auxPollEnv (AdvQ := AdvQ) (AdvR := AdvR)).IsPPT (sfeFamilyPartyPort 2) ctl := by
+  let q0 := (sfeFamilyPartyPort 2).query ((0 : Fin 2), .query)
+  let step (e : EnvParam) (_ : List Bool) : FunctionOracleComp (Unit ⊕ Unit) (List Bool) :=
+    (fun _ => ([] : List Bool)) <$> (List.take e.replyBound <$> ProbOracleComp.query
+      (spec := fun _ : (Unit ⊕ Unit) × List Bool => List Bool) (.inl (), q0))
+  have hstep : IsOraclePPTOn (encProd encEnvParam encBits) encBits (fun p => step p.1 p.2) :=
+    (IsOraclePPTOn.query_take (Sum.inl ()) (.const q0) (by fun_prop)).map (.const [])
+  have hcnt : ComputableInPolyTime (fun e : EnvParam => e.aux.length) encEnvParam encUnary := by
+    realize_ppt
+  have hloop := IsOraclePPTOn.iterateWith_of_bounded_growth hcnt (.const []) hstep
+    (PolyBounded.const 0) fun _ _ next hnext => by
+      obtain ⟨_, _, rfl⟩ := OracleComp.mem_supportWith_map_iff.mp hnext
+      exact Nat.zero_le _
+  exact (hloop.map (ComputableInPolyTime.const true)).congr fun e _ o t =>
+    congrArg (fun prog => ProbOracleComp.runWith o prog t)
+      (lowerWith_pollRounds ctl e.replyBound e.aux.length).symm
+
+private theorem auxPollEnv_hasPolyCost {AdvQ AdvR : Type} (ctl : WordPort AdvQ AdvR) :
+    HasPolyRequestCost (sfeFamilyPartyPort 2) ctl auxPollEnv := by
+  let c0 := ((sfeFamilyPartyPort 2).query ((0 : Fin 2), .query)).length + 1
+  have hbd : ∀ k, OracleComp.IsCostBounded
+      (WordInterface.exec (sfeFamilyPartyPort 2) ctl).requestCost
+      (pollRounds (AdvQ := AdvQ) (AdvR := AdvR) k) (k * c0) := by
+    intro k
+    induction k with
+    | zero => exact OracleComp.IsCostBounded.pure _ 0
+    | succ k ih =>
+      refine ((OracleComp.IsCostBounded.query _).bind fun _ => ih).mono ?_
+      change c0 + k * c0 ≤ (k + 1) * c0
+      rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+  exact ⟨fun p => p.2.length * c0, by realize_ppt, fun _ z => hbd z.length⟩
+
+private theorem le_of_pollRounds_isQueryBounded {AdvQ AdvR : Type} :
+    ∀ {k q : ℕ}, OracleComp.IsQueryBounded (pollRounds (AdvQ := AdvQ) (AdvR := AdvR) k) q →
+      k ≤ q
+  | 0, _, _ => Nat.zero_le _
+  | k + 1, q, h => by
+    obtain ⟨h1, hcont⟩ := OracleComp.IsCostBounded.liftBind_iff.mp h
+    have ih := le_of_pollRounds_isQueryBounded (hcont none)
+    omega
+
+/-- Call-bound-removal separation at `n = 2`, `Cset = {1}`: `auxPollEnv` is accepted by
+`maliciousGMWCircuitFamilyOfBitOTExecCutSource` (carried into `ExecCutTarget` with negligible
+sampled advantage on `unaryDraw`), yet rejected by `maliciousGMWCircuitFamilyOfBitOTSource`. -/
+private example :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily 2
+    let port := maliciousGMWCircuitFamilyOfBitOTRealNetPort 2
+    ¬ (maliciousGMWCircuitFamilyOfBitOTSource 2 port).Tests (sfeFamilyPartyPort 2) port
+        (dummyAdversary 2 _ _) {1} auxPollEnv ∧
+      (maliciousGMWCircuitFamilyOfBitOTExecCutSource 2 port).Tests (sfeFamilyPartyPort 2) port
+        (dummyAdversary 2 _ _) {1} auxPollEnv ∧
+      (maliciousGMWCircuitFamilyExecCutTarget 2 w w C port).Tests (sfeFamilyPartyPort 2) port
+        (maliciousGMWCircuitFamilySimOfBitOT 2 w w C) {1} auxPollEnv ∧
+      Negligible fun κ => Game.advantage
+        (Computational.sampled (exec (maliciousGMWCircuitFamilyProtocolOfBitOT 2 w w C)
+          (dummyAdversary 2 _ _) {1} auxPollEnv) unaryDraw κ)
+        (Computational.sampled (exec (fsfeCircuitFamily 2 w w C).toProtocol
+          (maliciousGMWCircuitFamilySimOfBitOT 2 w w C) {1} auxPollEnv) unaryDraw κ) := by
+  intro w C port
+  have hw : ComputableInPolyTime w encUnary encUnary := computable_succ_unary
+  have wD := maliciousGMWCircuitFamilyOfBitOT_execCut_dummy_witness_of_syncBarrier
+    (wIn := w) (wOut := w) 2 C hw (computable_growingAndFamily_code 2)
+  have hZ : (maliciousGMWCircuitFamilyOfBitOTExecCutSource 2 port).Tests (sfeFamilyPartyPort 2) port
+      (dummyAdversary 2 _ _) {1} auxPollEnv :=
+    ⟨auxPollEnv_isPPT port, auxPollEnv_hasPolyCost port⟩
+  refine ⟨?_, hZ, wD.carry {1} auxPollEnv hZ,
+    wD.close {1} auxPollEnv hZ unaryDraw isPPTOn_unaryDraw⟩
+  rintro ⟨_, hdown | ⟨pZ, hpZ⟩⟩
+  · exact absurd (hdown 0 1 (by decide) (by decide)) (by decide)
+  · have hq := hpZ 0 (List.replicate (pZ.eval 0 + 1) true)
+    rw [absorbAdversary_dummy] at hq
+    have hle := le_of_pollRounds_isQueryBounded hq
+    simp only [List.length_replicate] at hle
+    omega
+
+/-- `cfEchoAdv` is strict PPT and `AdversaryRequestCostBounded` but not `SteadyAdversaryAdmissible`,
+and still satisfies the real-side `ExecCap` and both the ideal and real closed strict-PPT output
+laws for every static corruption set at `n = 2` (including `{1}`). -/
+private example (Cset : Finset (Fin 2)) :
+    let w : ℕ → ℕ := fun k => k + 1
+    let C := growingAndFamily 2
+    let echo := cfEchoAdv (authGMWOfBitOTRealNetPort 2)
+    let P := maliciousGMWCircuitFamilyProtocolOfBitOT 2 w w C
+    let F := (fsfeCircuitFamily 2 w w C).toProtocol
+    let Sim := maliciousGMWCircuitFamilySimOfBitOT 2 w w C
+    ¬ SteadyAdversaryAdmissible (maliciousGMWCircuitFamilyOfBitOTRealNetPort 2) cfBitsPort echo ∧
+      Computational.ExecCap (sfeFamilyPartyPort 2)
+        (WordPort.sum (WordPort.ofDecoder Decoder.unit Decoder.unit)
+          (authGMWOfBitOTRealNetPort 2)) cfBitsPort P echo Cset cfBitsPollEnv ∧
+      IsPPT encBool (fun κ z => exec F (compSim Sim echo) Cset cfBitsPollEnv κ z) ∧
+      IsPPT encBool (fun κ z => exec P echo Cset cfBitsPollEnv κ z) := by
+  intro w C echo P F Sim
+  have hC := computable_growingAndFamily_code 2
+  exact ⟨not_steady_cfEchoAdv _,
+    execCap_maliciousGMWCircuitFamilyProtocolOfBitOT_of_cost 2 C computable_succ_unary hC
+      (cfEchoAdv_isPPT _) (cfEchoAdv_costBounded _) Cset cfBitsPollEnv_hasPolyCost,
+    isPPT_ideal_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost 2 C computable_succ_unary hC
+      (cfEchoAdv_isPPT _) (cfEchoAdv_costBounded _) Cset cfBitsPollEnv_isPPT
+      cfBitsPollEnv_hasPolyCost,
+    isPPT_real_exec_maliciousGMWCircuitFamilyOfBitOT_of_cost 2 C computable_succ_unary hC
+      (cfEchoAdv_isPPT _) (cfEchoAdv_costBounded _) Cset cfBitsPollEnv_isPPT
       cfBitsPollEnv_hasPolyCost⟩
 
 end CslibFrontierTests.Crypto.UCMaliciousGMWCircuitFamilyOfHCom2

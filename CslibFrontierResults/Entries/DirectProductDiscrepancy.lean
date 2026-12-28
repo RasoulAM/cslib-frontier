@@ -35,8 +35,11 @@ register_result "lee-shraibman-spalek-direct-product-discrepancy" where
     Cslib.Communication.PublicCoin.Solves.successProb_tuplePow_le_discrepancy
   ]
   review := .recorded
-  reviewNote := "Awaiting independent non-author PR review and primary-PDF locator verification \
-    for Lee–Shraibman–Špalek 2008 (IEEE CCC 2008 proceedings PDF paywalled); not human review."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): all \
+    definitions (gamma2Norm, gamma2Dual, weightedSign, pmfPow, tuplePow, xorPow) and ten \
+    registered theorems/corollaries have no visible internal Lean defects, but \
+    LeeShraibmanSpalek2008 (IEEE CCC 2008 pp. 71-80) is paywalled and could not be retrieved. Not \
+    human review."
   scope := "Proves exact Kronecker-product and k-fold tensor-power multiplicativity for the \
     factorization norm γ₂ and its dual γ₂* via strong conic duality (Hahn–Banach separation on \
     the PSD cone) and real contraction Kronecker stability, the multiplicative direct product \

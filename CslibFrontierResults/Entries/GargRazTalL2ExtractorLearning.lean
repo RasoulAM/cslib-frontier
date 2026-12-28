@@ -23,9 +23,15 @@ register_result "garg-raz-tal-l2-extractor-learning-lower-bound" where
   theorems := [
     Cslib.BranchingPrograms.Learning.learningSuccProb_le_of_isL2Extractor
   ]
-  review := .recorded
-  reviewNote := "Awaiting independent non-author PR review against arXiv:1708.02639v1 (published \
-    STOC 2018 pagination unverified); not human review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against GargRazTal2018 \
+    (arXiv:1708.02639v1, Definition 2.1, Definition 2.3, and Theorem 1, Section 2 p. 6 and Section \
+    4 pp. 8-19): learningSuccProb_le_of_isL2Extractor faithfully formalizes the three-parameter \
+    L2-extractor lower bound with explicit constant 4 and clearly documents the fixed-length \
+    no-early-leaves ReadOnceProgram model scope (published STOC 2018 pagination not verified). \
+    Pinned source: Garg, Raz & Tal (arXiv:1708.02639v1), https://arxiv.org/pdf/1708.02639v1.pdf \
+    (SHA-256 bbc1848f4da57c7d)."
   scope := "Proves the full three-parameter (k', ℓ', r')-L₂-extractor time-space lower bound of \
     Garg–Raz–Tal Theorem 1 on fixed-length sample-level read-once branching programs \
     P : ReadOnceProgram m S (A × Bool) with final-state decoder guess : S → X over nonempty \

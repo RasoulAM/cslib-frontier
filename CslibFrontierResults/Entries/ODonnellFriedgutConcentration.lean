@@ -27,6 +27,12 @@ register_result "odonnell-concentration-on-influential-coordinates" where
     Cslib.BitString.sum_filter_not_subset_or_lt_card_fourierCoeff_sq_le,
     Cslib.BitString.exists_dependsOn_hammingDist_div_le_of_sum_lt_card_fourierCoeff_sq_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §9.6 Theorem 9.28, pp. 268-269): the cardinality bound, \
+    eps/3 concentration outside F, 2*eps concentration outside F', and eps-close DependsOn J junta \
+    match Theorem 9.28 cleanly, generalizing I[f] to K >= I[F] and relaxing eps <= 1."
   scope := "For f : (ι → Bool) → Bool over a finite coordinate type ι, read as signs F through \
     signVal (false ↦ 1), any bound K ≥ I[F] in place of the book's I[f], k : ℕ and the threshold \
     τ = ε² / (K² 9ᵏ). The count is stated for every τ > 0: at most K / τ coordinates have \

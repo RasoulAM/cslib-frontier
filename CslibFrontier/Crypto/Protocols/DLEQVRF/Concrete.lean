@@ -14,7 +14,6 @@ public import CslibFrontier.Crypto.Protocols.DLEQVRF.Security
 public import CslibFrontier.Crypto.Protocols.SigmaProtocol.FiatShamir.Concrete
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Extension
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.OfBits
-import CslibFrontier.Crypto.Computational.DiffieHellman.SampleExp
 import CslibFrontier.Crypto.Game.Linear
 import CslibFrontier.Crypto.Negligible.InversePolynomial
 import CslibFrontier.Crypto.Protocols.DLEQVRF
@@ -35,7 +34,8 @@ bounds, and boundary lower bounds/refutations as original, library-level complem
 1. **Existential per-adversary `ControlProfile` word-level DDH bounds (`DLEQVRF.Security`):**
    * `exists_dleqVRFRealWordGame_concrete_le_ddh` and
      `dleqVRFWord_singleChallenge_pseudorandom_of_ddhControlWithin`: single-challenge,
-     random-input, non-adaptive programmable-ROM concrete bound `εDDH n B + 7 / 2 ^ n` under
+     random-input, non-adaptive programmable-ROM concrete bound
+     `εDDH n B + 7 * expected_inv_order + 7 / 2 ^ n` under
      `PrimeOrderGroupFamily.WithinDDHControl` (for existential `B : ControlProfile` extracted
      after `A` and `chalLen` via `isPPT_dleqVRFToDDH` and `exists_withinControlProfile_of_isPPTOn`,
      not a `(t, q, ε)` resource map, because `IsOraclePPT` / `OracleDistinguisher` does not yet
@@ -52,9 +52,10 @@ bounds, and boundary lower bounds/refutations as original, library-level complem
      single-challenge word pseudorandomness along any group schedule whose order frequently lies at
      most `M` (`not_dleqVRFWord_pseudorandom_of_order_le`).
    * `inv_two_pow_le_dleqVRFVerify_wrongOutput` and `dleqVRFVerify_wrongOutput_chalLen_zero`:
-     shows the trivial zero proof `(encode d 0, encode d 0, 0)` convinces `dleqVRFVerify` on
-     arbitrary wrong outputs `γ` with probability at least `((2 : ℝ≥0) ^ chalLen n)⁻¹` (and `= 1`
-     when `chalLen n = 0`), contrasting pseudorandomness which holds even at `chalLen = 0`.
+     over any `DecodablePrimeOrderGroupFamily`, shows the non-identity simulated proof
+     `(encode d (-pk), encode d (-γ), 0)` targeting `c = 1` convinces `dleqVRFVerify` on arbitrary
+     non-identity wrong outputs `γ` with probability at least `((2 : ℝ≥0) ^ chalLen n)⁻¹` (and
+     `= 1` when `chalLen n = 0`), contrasting pseudorandomness which holds even at `chalLen = 0`.
 3. **Fixed-group ROM query bounds and Qro-query wrong-output lower bounds (`DLEQVRF`):**
    * `dleqVRF_zk_withinCalls`, `dleqVRF_honestKey_wrongOutput_soundness_withinQueries`, and
      `dleqVRF_adaptive_honestKey_wrongOutput_soundness_withinCalls`: `n`-indexed query-bounded
@@ -114,7 +115,7 @@ section WordConcrete
 uniform strict oracle-PPT distinguisher `A` and unary-polytime `chalLen`, there exists a
 polynomially bounded `ControlProfile` `B` (extracted after `A` and `chalLen`, `#5285`) such that
 the single-challenge, random-input, non-adaptive programmable-ROM advantage is at most
-`εDDH n B + 7 / 2 ^ n` at every `n`. -/
+`εDDH n B + 7 * expected_inv_order + 7 / 2 ^ n` at every `n`. -/
 theorem exists_dleqVRFRealWordGame_concrete_le_ddh (F : PrimeOrderGroupFamily)
     (setup : ℕ → PMF F.Desc) {chalLen : ℕ → ℕ} {εDDH : ℕ → ControlProfile → ℝ≥0}
     (hDDH : Game.IndistinguishableWithin (F.ddhRealGame setup) (F.ddhRandomGame setup)
@@ -123,12 +124,13 @@ theorem exists_dleqVRFRealWordGame_concrete_le_ddh (F : PrimeOrderGroupFamily)
     {A : OracleDistinguisher} (hA : IsOraclePPT encBool A) :
     ∃ B : ControlProfile, PolynomiallyBounded B.profile ∧ ∀ n : ℕ,
       Game.advantage (dleqVRFRealWordGame F setup chalLen A n)
-        (dleqVRFRandomWordGame F setup chalLen A n) ≤ εDDH n B + 7 / (2 : ℝ≥0) ^ n := by
+        (dleqVRFRandomWordGame F setup chalLen A n) ≤
+        εDDH n B + 7 * (∑' d, setup n d * (F.order d : ℝ≥0∞)⁻¹).toNNReal + 7 / (2 : ℝ≥0) ^ n := by
   obtain ⟨B, hBpoly, hBwithin⟩ :=
     exists_withinControlProfile_of_isPPTOn (isPPT_dleqVRFToDDH (F := F) hchal hA)
   refine ⟨B, hBpoly, fun n => ?_⟩
   exact (advantage_dleqVRFRealWordGame_randomWordGame_le F setup chalLen A n).trans
-    (add_le_add (hDDH n B (dleqVRFToDDH F chalLen A) (hBwithin n)) le_rfl)
+    (add_le_add (add_le_add (hDDH n B (dleqVRFToDDH F chalLen A) (hBwithin n)) le_rfl) le_rfl)
 
 /-- **Asymptotic single-challenge, random-input, non-adaptive programmable-ROM DLEQ-VRF
 pseudorandomness from finite-control `WithinDDHControl`**: recovers
@@ -194,26 +196,38 @@ private lemma dleqVRFRealWordGame_zeroOutput_eq (F : PrimeOrderGroupFamily) (d :
     (chalLen : ℕ → ℕ) (n : ℕ) (A : OracleDistinguisher)
     (hA : ∀ c : DLEQVRFChallenge F, c.groupParameters = d n →
       A n (encDLEQVRFChallenge F c) = pure (decide (c.output = F.encode (d n) 0))) :
-    dleqVRFRealWordGame F (fun m => PMF.pure (d m)) chalLen A n =
-      (ProbComp.eval (F.sampleExp n (d n))).bind fun sk =>
-        (ProbComp.eval (F.sampleExp n (d n))).bind fun b =>
-          PMF.pure (decide ((sk : ZMod (F.order (d n))) = 0 ∨
-            (b : ZMod (F.order (d n))) = 0)) := by
+    dleqVRFRealWordGame F (fun m => PMF.pure (d m)) chalLen A n = PMF.pure false := by
+  have : Fact (F.order (d n)).Prime := ⟨F.prime_order (d n)⟩
   have hAd (pk input output prf) :
       A n (encDLEQVRFChallenge F ⟨d n, pk, input, output, prf⟩) =
         pure (decide (output = F.encode (d n) 0)) := hA _ rfl
-  have hzero (sk b : ZMod (F.order (d n))) :
-      decide (F.encode (d n) ((sk * b) • F.generator (d n)) = F.encode (d n) 0) =
-        decide (sk = 0 ∨ b = 0) := by
-    have : Fact (F.order (d n)).Prime := ⟨F.prime_order (d n)⟩
-    rw [decide_eq_decide, (F.encode_injective (d n)).eq_iff,
-      ← zero_smul (ZMod (F.order (d n))) (F.generator (d n)),
-      (F.smul_generator_injective (d n)).eq_iff, mul_eq_zero]
-  simp only [dleqVRFRealWordGame, Game.withSetup, dleqVRFKeyGen, dleqVRFEval, hAd,
-    ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runState_bind,
-    ProbOracleComp.runState_sample, ProbOracleComp.runState_map, ProbOracleComp.runState_query,
-    ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_lift, StateT.run_map,
-    StateT.run_pure, F.smul_encode, smul_smul, pmf_norm, PMF.bind_const, hzero]
+  simp only [dleqVRFRealWordGame, Game.withSetup, dleqVRFKeyGen, ProbComp.eval_bind,
+    ProbComp.eval_pure, pmf_norm]
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun sk hsk => ?_).trans
+    (PMF.bind_const _ _)
+  refine (PMF.bind_congr_on_support _ _ (fun _ => PMF.pure false) fun b hb => ?_).trans
+    (PMF.bind_const _ _)
+  obtain ⟨hsk1, hsklt⟩ := F.mem_support_sampleNonzeroExp n (d n) hsk
+  have hskZ := F.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) hsk
+  have hbZ := F.natCast_ne_zero_of_mem_sampleNonzeroExp n (d n) hb
+  have hb0 : (b : ZMod (F.order (d n))) • F.generator (d n) ≠ 0 := by
+    rw [← zero_smul (ZMod (F.order (d n))) (F.generator (d n)),
+      (F.smul_generator_injective (d n)).ne_iff]
+    exact hbZ
+  have hprod0 : ((sk : ZMod (F.order (d n))) * (b : ZMod (F.order (d n)))) • F.generator (d n) ≠
+      0 := by
+    rw [← zero_smul (ZMod (F.order (d n))) (F.generator (d n)),
+      (F.smul_generator_injective (d n)).ne_iff]
+    exact mul_ne_zero hskZ hbZ
+  have hguard : ((sk % F.order (d n) == 0) ||
+      (F.encode (d n) ((b : ZMod (F.order (d n))) • F.generator (d n)) == F.encode (d n) 0)) =
+      false := by
+    simp [Nat.mod_eq_of_lt hsklt, show sk ≠ 0 by omega, (F.encode_injective (d n)).ne hb0]
+  simp only [dleqVRFEval, hguard, Bool.false_eq_true, ↓reduceIte, hAd, ProbComp.eval_bind,
+    ProbComp.eval_pure, ProbOracleComp.runState_bind, ProbOracleComp.runState_sample,
+    ProbOracleComp.runState_map, ProbOracleComp.runState_query, ProbOracleComp.runState_pure,
+    StateT.run_bind, StateT.run_lift, StateT.run_map, StateT.run_pure, F.smul_encode, smul_smul,
+    (F.encode_injective (d n)).ne hprod0, decide_false, pmf_norm, PMF.bind_const]
 
 private lemma dleqVRFRandomWordGame_zeroOutput_eq (F : PrimeOrderGroupFamily) (d : ℕ → F.Desc)
     (chalLen : ℕ → ℕ) (n : ℕ) (A : OracleDistinguisher)
@@ -244,49 +258,35 @@ private lemma advantage_zeroOutputTest_ge (F : PrimeOrderGroupFamily)
         (dleqVRFRandomWordGame F (fun m => PMF.pure (d m)) chalLen A n) := by
   let gReal := dleqVRFRealWordGame F (fun m => PMF.pure (d m)) chalLen A n
   let gRand := dleqVRFRandomWordGame F (fun m => PMF.pure (d m)) chalLen A n
-  let U := PMF.uniformOfFintype (ZMod (F.order (d n)))
-  let g₁ : Game := U.bind fun sk => U.bind fun b => PMF.pure (decide (sk = 0 ∨ b = 0))
-  let g₂ : Game := U.bind fun rγ => PMF.pure (decide (rγ = 0))
-  have hrealLoss : Game.advantage gReal g₁ ≤ 2 / (2 : ℝ≥0) ^ n := by
-    rw [show gReal = dleqVRFRealWordGame F (fun m => PMF.pure (d m)) chalLen A n from rfl,
-      dleqVRFRealWordGame_zeroOutput_eq F d chalLen n A hA]
-    exact F.advantage_bind_sampleExp_pair_le n (d n) fun sk b => PMF.pure (decide (sk = 0 ∨ b = 0))
+  let g₂ : Game := (PMF.uniformOfFintype (ZMod (F.order (d n)))).bind fun rγ =>
+    PMF.pure (decide (rγ = 0))
+  have hreal : gReal = PMF.pure false := dleqVRFRealWordGame_zeroOutput_eq F d chalLen n A hA
   have hrandLoss : Game.advantage g₂ gRand ≤ 1 / (2 : ℝ≥0) ^ n := by
     rw [show gRand = dleqVRFRandomWordGame F (fun m => PMF.pure (d m)) chalLen A n from rfl,
       dleqVRFRandomWordGame_zeroOutput_eq F d chalLen n A hA, Game.advantage_comm]
     exact F.advantage_bind_sampleExp_le n (d n) fun rγ => PMF.pure (decide (rγ = 0))
-  have hideal : ((F.order (d n) - 1 : ℕ) : ℝ≥0) / (F.order (d n) : ℝ≥0) ^ 2 ≤
-      Game.advantage g₁ g₂ := by
-    have : Fact (F.order (d n)).Prime := ⟨F.prime_order (d n)⟩
-    have h1 : g₁.succProbability =
-        (2 * (F.order (d n) : ℝ≥0) - 1) / (F.order (d n) : ℝ≥0) ^ 2 := by
-      simpa only [g₁, U, Game.succProbability, ZMod.card] using
-        Probability.PMF.uniformOfFintype_bind_decide_or_eq_apply_true_toNNReal
-          (0 : ZMod (F.order (d n))) 0
-    have h2 : g₂.succProbability = (F.order (d n) : ℝ≥0)⁻¹ := by
-      rw [Game.succProbability, Probability.PMF.bind_pure_decide_eq_apply_true']
-      simp [U, PMF.uniformOfFintype_apply, ZMod.card]
+  have h2 : g₂.succProbability = (F.order (d n) : ℝ≥0)⁻¹ := by
+    rw [Game.succProbability, Probability.PMF.bind_pure_decide_eq_apply_true']
+    simp [PMF.uniformOfFintype_apply, ZMod.card]
+  have hinv : (F.order (d n) : ℝ≥0)⁻¹ ≤ Game.advantage gReal gRand + 1 / (2 : ℝ≥0) ^ n := by
+    have h1 : Game.advantage gReal g₂ = (F.order (d n) : ℝ≥0)⁻¹ := by
+      rw [hreal, Game.advantage_pure_false_left, h2]
+    rw [← h1]
+    game_trans using [le_rfl, hrandLoss]
+  have hqle : ((F.order (d n) - 1 : ℕ) : ℝ≥0) / (F.order (d n) : ℝ≥0) ^ 2 ≤
+      (F.order (d n) : ℝ≥0)⁻¹ := by
     have hq0 : (F.order (d n) : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr (F.prime_order (d n)).ne_zero
     have hq1 : 1 ≤ F.order (d n) := (F.prime_order (d n)).one_le
     rw [← NNReal.coe_le_coe]
-    have hsub2 : (1 : ℝ≥0) ≤ 2 * (F.order (d n) : ℝ≥0) := by
-      exact_mod_cast (by omega : 1 ≤ 2 * F.order (d n))
-    have hsub : (((F.order (d n) - 1 : ℕ) : ℝ≥0) / (F.order (d n) : ℝ≥0) ^ 2 : ℝ) =
-        (g₁.succProbability : ℝ) - (g₂.succProbability : ℝ) := by
-      rw [h1, h2]
-      simp only [NNReal.coe_div, NNReal.coe_pow, NNReal.coe_inv, NNReal.coe_sub hsub2,
-        NNReal.coe_mul, NNReal.coe_ofNat, NNReal.coe_one, NNReal.coe_natCast,
-        Nat.cast_sub hq1, Nat.cast_one]
-      field_simp [hq0]
-      ring
-    exact le_trans (le_of_eq hsub) (Game.sub_le_coe_advantage_of_le le_rfl le_rfl)
-  have hmain : Game.advantage g₁ g₂ ≤ 2 / (2 : ℝ≥0) ^ n + Game.advantage gReal gRand +
-      1 / (2 : ℝ≥0) ^ n := by
-    game_trans [gReal, gRand] using [hrealLoss, le_rfl, hrandLoss]
-  refine tsub_le_iff_right.mpr (hideal.trans (hmain.trans_eq ?_))
-  rw [add_right_comm, ← add_div]
-  norm_num
-  rw [add_comm]
+    simp only [NNReal.coe_div, NNReal.coe_pow, NNReal.coe_inv, NNReal.coe_natCast,
+      Nat.cast_sub hq1, Nat.cast_one]
+    rw [div_le_iff₀ (by positivity), inv_mul_eq_div]
+    have hmul : ((F.order (d n) : ℝ) - 1) ≤ (F.order (d n) : ℝ) := by linarith
+    calc (F.order (d n) : ℝ) - 1 ≤ (F.order (d n) : ℝ) := hmul
+      _ = (F.order (d n) : ℝ) ^ 2 / (F.order (d n) : ℝ) := by field_simp [hq0]
+  have hpow : (1 : ℝ≥0) / (2 : ℝ≥0) ^ n ≤ 3 / (2 : ℝ≥0) ^ n :=
+    div_le_div_of_nonneg_right (by norm_num) (by positivity)
+  exact (tsub_le_tsub hqle hpow).trans (tsub_le_iff_right.mpr hinv)
 
 /-- **Concrete `0`-query DLEQ-VRF lower bound**: with `q = F.order (d n)`,
 `dleqZeroOutputWordDistinguisher F d` distinguishes `dleqVRFRealWordGame` from
@@ -384,26 +384,16 @@ theorem not_dleqVRFWord_pseudorandom_of_order_le (F : PrimeOrderGroupFamily)
       dsimp only [A]
       rw [hg_eq, hc]
 
-private lemma run_dleqVRFVerify_zeroProof (F : PrimeOrderGroupFamily) (chalLen : ℕ → ℕ)
+private lemma run_dleqVRFVerify_simOneProof (F : DecodablePrimeOrderGroupFamily) (chalLen : ℕ → ℕ)
     (n : ℕ) (d : F.Desc) (pk u γ : F.Carrier d) :
     ProbComp.eval (Prod.fst <$>
       ((dleqVRFVerify F chalLen n d (F.encode d pk) (F.encode d u) (F.encode d γ)
-        { commitBase := F.encode d 0, commitInput := F.encode d 0, response := 0 }).runState
+        { commitBase := F.encode d (-pk), commitInput := F.encode d (-γ), response := 0 }).runState
         (dleqWordRO (chalLen n))).run []) =
       (BitString.uniformList (chalLen n)).map fun w =>
-        decide ((ofBits (List.take (chalLen n) w) : ZMod (F.order d)) • pk = 0 ∧
-          (ofBits (List.take (chalLen n) w) : ZMod (F.order d)) • γ = 0) := by
-  have hcond (w : List Bool) :
-      (decide (0 < F.order d) &&
-          decide (F.smul (d, 0, F.encode d (F.generator d)) =
-            F.add (d, F.encode d 0, F.smul (d, ofBits (List.take (chalLen n) w), F.encode d pk))) &&
-          decide (F.smul (d, 0, F.encode d u) =
-            F.add (d, F.encode d 0, F.smul (d, ofBits (List.take (chalLen n) w), F.encode d γ)))) =
-        decide ((ofBits (List.take (chalLen n) w) : ZMod (F.order d)) • pk = 0 ∧
-          (ofBits (List.take (chalLen n) w) : ZMod (F.order d)) • γ = 0) := by
-    rw [← Bool.decide_and, ← Bool.decide_and, decide_eq_decide]
-    simp only [(F.prime_order d).pos, true_and, F.smul_encode, Nat.cast_zero, zero_smul,
-      F.add_encode, zero_add, (F.encode_injective d).eq_iff, @eq_comm _ (0 : F.Carrier d)]
+        dleqVRFVerifyWithChallenge F d (F.encode d pk) (F.encode d u) (F.encode d γ)
+          { commitBase := F.encode d (-pk), commitInput := F.encode d (-γ), response := 0 }
+          (List.take (chalLen n) w) := by
   have hro : ∀ q,
       ProbComp.eval ((dleqWordRO (chalLen n) ((), q)).run []) =
         (BitString.uniformList (chalLen n)).map fun w => (w, [(q, w)]) := fun q => by
@@ -414,47 +404,58 @@ private lemma run_dleqVRFVerify_zeroProof (F : PrimeOrderGroupFamily) (chalLen :
   simp only [dleqVRFVerify, ProbComp.eval_map, ProbOracleComp.runState_bind,
     ProbOracleComp.runState_map, ProbOracleComp.runState_query, ProbOracleComp.runState_pure,
     StateT.run_bind, StateT.run_map, StateT.run_pure, ProbComp.eval_bind, ProbComp.eval_pure,
-    hro, PMF.map_bind, PMF.bind_map, _root_.PMF.pure_map, Function.comp_def, hcond]
+    hro, PMF.map_bind, PMF.bind_map, _root_.PMF.pure_map, Function.comp_def]
   rfl
 
-/-- **Word-level `dleqVRFVerify` wrong-output soundness-error floor**: starting from the empty
-random-oracle cache, the trivial zero proof `(encode d 0, encode d 0, 0)` is accepted for every
-`(pk, u, γ)`—including any wrong output `γ ≠ sk • u`—with probability at least
+private lemma verifyWithChallenge_simOne_of_ofBits_zero (F : DecodablePrimeOrderGroupFamily)
+    (d : F.Desc) {pk u γ : F.Carrier d} (hpk : pk ≠ 0) (hu : u ≠ 0) (hγ : γ ≠ 0)
+    (w : List Bool) (hw : ofBits w = 0) :
+    dleqVRFVerifyWithChallenge F d (F.encode d pk) (F.encode d u) (F.encode d γ)
+      { commitBase := F.encode d (-pk), commitInput := F.encode d (-γ), response := 0 } w =
+      true := by
+  rw [dleqVRFVerifyWithChallenge_eq_true_iff]
+  refine ⟨pk, u, γ, -pk, -γ, rfl, hpk, rfl, hu, rfl, hγ, rfl, neg_ne_zero.mpr hpk,
+    rfl, neg_ne_zero.mpr hγ, (F.prime_order d).pos, ?_, ?_⟩ <;>
+  · simp [dleqChallenge, hw]
+
+/-- **Word-level `dleqVRFVerify` wrong-output soundness-error floor**: over any
+`DecodablePrimeOrderGroupFamily`, starting from the empty random-oracle cache, the non-identity
+simulated proof `(encode d (-pk), encode d (-γ), 0)` targeting challenge `c = 1` is accepted for
+every non-identity `(pk, u, γ)` (including any wrong output `γ ≠ sk • u`) with probability at least
 `((2 : ℝ≥0) ^ chalLen n)⁻¹`, demonstrating that `chalLen n` must grow superlogarithmically for
 computational wrong-output soundness (contrasting single-challenge pseudorandomness, which holds
 even at `chalLen = 0`). -/
-theorem inv_two_pow_le_dleqVRFVerify_wrongOutput (F : PrimeOrderGroupFamily) (chalLen : ℕ → ℕ)
-    (n : ℕ) (d : F.Desc) (pk u γ : F.Carrier d) :
+theorem inv_two_pow_le_dleqVRFVerify_wrongOutput (F : DecodablePrimeOrderGroupFamily)
+    (chalLen : ℕ → ℕ) (n : ℕ) (d : F.Desc) {pk u γ : F.Carrier d}
+    (hpk : pk ≠ 0) (hu : u ≠ 0) (hγ : γ ≠ 0) :
     ((2 : ℝ≥0) ^ chalLen n)⁻¹ ≤
       Game.succProbability (ProbComp.eval (Prod.fst <$>
         ((dleqVRFVerify F chalLen n d (F.encode d pk) (F.encode d u) (F.encode d γ)
-          { commitBase := F.encode d 0, commitInput := F.encode d 0, response := 0 }).runState
-          (dleqWordRO (chalLen n))).run [])) := by
+          { commitBase := F.encode d (-pk), commitInput := F.encode d (-γ),
+            response := 0 }).runState (dleqWordRO (chalLen n))).run [])) := by
   refine Game.le_succProbability_iff_le_apply_true.mpr ?_
-  rw [run_dleqVRFVerify_zeroProof, PMF.map_apply]
-  have hz :
-      decide ((ofBits (List.take (chalLen n) (List.replicate (chalLen n) false)) :
-          ZMod (F.order d)) • pk = 0 ∧
-        (ofBits (List.take (chalLen n) (List.replicate (chalLen n) false)) :
-          ZMod (F.order d)) • γ = 0) = true := by
-    simp [List.take_replicate, ofBits_replicate_false]
+  rw [run_dleqVRFVerify_simOneProof, PMF.map_apply]
+  have hz := verifyWithChallenge_simOne_of_ofBits_zero F d hpk hu hγ
+    (List.take (chalLen n) (List.replicate (chalLen n) false))
+    (by simp [List.take_replicate, ofBits_replicate_false])
   refine le_trans ?_ (le_tsum _ (List.replicate (chalLen n) false))
   simp only [hz, ↓reduceIte, BitString.uniformList_apply, List.length_replicate,
     ENNReal.coe_inv (pow_ne_zero (chalLen n) two_ne_zero), ENNReal.coe_pow, ENNReal.coe_ofNat,
     le_rfl]
 
 /-- **Total collapse of `dleqVRFVerify` at `chalLen n = 0`**: when the challenge length is zero,
-the trivial zero proof `(encode d 0, encode d 0, 0)` convinces `dleqVRFVerify` on any
-`(pk, u, γ)` with probability `1`. -/
-theorem dleqVRFVerify_wrongOutput_chalLen_zero (F : PrimeOrderGroupFamily) (chalLen : ℕ → ℕ)
-    (n : ℕ) (h0 : chalLen n = 0) (d : F.Desc) (pk u γ : F.Carrier d) :
+the non-identity simulated proof `(encode d (-pk), encode d (-γ), 0)` convinces `dleqVRFVerify` on
+any non-identity `(pk, u, γ)` with probability `1`. -/
+theorem dleqVRFVerify_wrongOutput_chalLen_zero (F : DecodablePrimeOrderGroupFamily)
+    (chalLen : ℕ → ℕ) (n : ℕ) (h0 : chalLen n = 0) (d : F.Desc) {pk u γ : F.Carrier d}
+    (hpk : pk ≠ 0) (hu : u ≠ 0) (hγ : γ ≠ 0) :
     ProbComp.eval (Prod.fst <$>
       ((dleqVRFVerify F chalLen n d (F.encode d pk) (F.encode d u) (F.encode d γ)
-        { commitBase := F.encode d 0, commitInput := F.encode d 0, response := 0 }).runState
+        { commitBase := F.encode d (-pk), commitInput := F.encode d (-γ), response := 0 }).runState
         (dleqWordRO (chalLen n))).run []) = PMF.pure true := by
   have hnil : ofBits ([] : List Bool) = 0 := by simpa using ofBits_replicate_false 0
-  rw [run_dleqVRFVerify_zeroProof, h0, BitString.uniformList_zero, _root_.PMF.pure_map]
-  simp [hnil]
+  rw [run_dleqVRFVerify_simOneProof, h0, BitString.uniformList_zero, _root_.PMF.pure_map]
+  simp [verifyWithChallenge_simOne_of_ofBits_zero F d hpk hu hγ [] hnil]
 
 end WordSharpness
 

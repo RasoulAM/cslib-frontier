@@ -317,10 +317,13 @@ private theorem hasSRNLoop_of_slacken (hN : N.WeaklyWellFormed) (h : N.slacken.H
       | upper k =>
         simp only [edgeGraph, slacken, rankedDuration, (hN.upper_pos k).ne', ↓reduceIte]
         exact le_rfl
-  refine ⟨u, es.map forget, isWalk_map_iff.mpr (hw.mono fun e he =>
-      hmap ▸ hasEdge_map (f := (OrderAddMonoidHom.fstₗ G ℤ : G ×ₗ ℤ →+ G)) (hw.mem e he)),
+  refine ⟨u, es.map forget,
+    (ArcGraph.isWalk_map_iff (edgeGraph V K (G ×ₗ ℤ)) (edgeGraph V K G)
+      forget (fun _ => rfl) (fun _ => rfl)).mpr (hw.mono fun e he =>
+        hmap ▸ hasEdge_map (f := (OrderAddMonoidHom.fstₗ G ℤ : G ×ₗ ℤ →+ G)) (hw.mem e he)),
     ⟨es'.map forget, key.2, by simpa [forget, mapEdge] using hl⟩, ?_⟩
-  rw [walkWeight_map]
+  rw [ArcGraph.walkWeight_map (edgeGraph V K (G ×ₗ ℤ)) (edgeGraph V K G)
+    forget (OrderAddMonoidHom.fstₗ G ℤ : G ×ₗ ℤ →+ G) (fun _ => rfl)]
   exact (Prod.Lex.lt_iff.mp hneg).resolve_right fun ⟨_, h⟩ => h.not_ge (hpos hw.mem)
 
 /-! ### The theorems -/

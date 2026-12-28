@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Complexity.FineGrained.GapETH
-public import CslibFrontier.Computability.Complexity.Problems.MaxCut.Simple
+public import CslibFrontier.Computability.Complexity.Problems.MaxCut.SimpleGap
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
 import CslibFrontier.Computability.PCP.Approximation.MaxTwoSAT
 import CslibFrontier.Foundations.Data.List.Counting
@@ -19,9 +19,9 @@ import CslibFrontier.Tactic.PolyTime
 /-!
 # Unweighted MAX CUT is NP-hard to approximate beyond `775 / 776`
 
-`GapSimpleMaxCut c s` asks to distinguish graphs with a cut of at least the proportion `c` of the
-edges from graphs all of whose cuts have at most the proportion `s`. Graphs are the encoded graphs
-of `Cslib.Complexity.SimpleMaxCut`, read as simple graphs on their declared vertices.
+`GapSimpleMaxCut c s` uses the number `m` of edges in the simple graph on the declared vertices.
+The yes threshold is a cut of size at least `c * m`. On the no side the maximum cut is at most
+`s * m`, with the strict guard `s * m < c * m`. Edgeless graphs lie on the yes side.
 
 ## The reduction from MAX 2-SAT
 
@@ -51,19 +51,21 @@ by the reduction and is not optimal.
 
 ## Main definitions
 
-* `Cslib.Complexity.SimpleMaxCut.maxCut`: the largest number of edges in a cut of a graph.
-* `Cslib.Complexity.GapSimpleMaxCut`: the gap problem of unweighted MAX CUT.
 * `Cslib.Complexity.SimpleMaxCut.twoSATGraph`: the graph of a formula.
 
 ## Main results
 
 * `Cslib.Complexity.SimpleMaxCut.maxCut_twoSATGraph`: the exact maximum cut of the graph.
+* `Cslib.Complexity.SimpleMaxCut.mapsTo_twoSATGraph_gap`: the graph compiler maps both
+  promised sides to the corresponding sides of the cut gap.
 * `Cslib.Complexity.polyTimeReducible_GapKSAT_GapSimpleMaxCut`: the gap-preserving reduction from
   MAX 2-SAT to unweighted MAX CUT.
 * `Cslib.Complexity.GapSimpleMaxCut_npHard`: for `c ≤ 97 / 105` and `155 / 168 < s < c`, the gap
   problem is NP-hard.
 * `Cslib.Complexity.GapSimpleMaxCut_mem_PromiseP_of_approx`: an approximation algorithm decides the
   gap problem.
+* `Cslib.Complexity.GapSimpleMaxCut.exists_polyTime_scoreTest`: a certified rational threshold for
+  a computed cut score.
 * `Cslib.Complexity.P_eq_NP_of_simpleMaxCut_approx`: a polynomial-time `ρ`-approximation algorithm
   for unweighted MAX CUT with `ρ > 775 / 776` gives `P = NP`.
 
@@ -80,34 +82,7 @@ namespace Cslib.Complexity
 
 open Cslib.Logic.PL Turing.MultiTapeTM ComputableInPolyTime
 
-namespace SimpleMaxCut
-
-/-! ### The maximum cut -/
-
-/-- The largest number of edges between a set of declared vertices of `G` and its complement. -/
-@[expose] def maxCut (G : Graph) : ℕ :=
-  Finset.univ.sup fun S : Finset {v // v ∈ G.vertices} => (G.induced.interedges S Sᶜ).card
-
-/-- The maximum cut has at least `K` edges exactly when `(G, K)` is a yes-instance of
-`SimpleMaxCut`. -/
-theorem le_maxCut_iff {G : Graph} {K : ℕ} :
-    K ≤ maxCut G ↔ (⟨G, K⟩ : SimpleMaxCutInstance) ∈ SimpleMaxCut := by
-  refine ⟨fun h => ?_, fun ⟨S, hS⟩ => hS.trans (Finset.le_sup (f := fun S =>
-    (G.induced.interedges S Sᶜ).card) (Finset.mem_univ S))⟩
-  obtain ⟨S, -, hS⟩ := Finset.exists_mem_eq_sup Finset.univ ⟨∅, Finset.mem_univ _⟩
-    fun S : Finset {v // v ∈ G.vertices} => (G.induced.interedges S Sᶜ).card
-  exact ⟨S, h.trans_eq hS⟩
-
-end SimpleMaxCut
-
 open SimpleMaxCut
-
-/-- The gap problem of **unweighted MAX CUT** with completeness `c` and soundness `s`: the
-yes-instances are the graphs with a cut of at least the proportion `c` of their edges, and the
-no-instances those all of whose cuts have at most the proportion `s` of the edges. -/
-@[expose] noncomputable def GapSimpleMaxCut (c s : ℝ) : PromiseProblem Graph :=
-  .gapMax (fun G => (maxCut G : ℝ)) (fun G => c * G.induced.edgeFinset.card)
-    fun G => s * G.induced.edgeFinset.card
 
 namespace SimpleMaxCut
 
@@ -290,13 +265,14 @@ end SimpleMaxCut
 
 /-! ### Hardness of approximation -/
 
-/-- **MAX 2-SAT reduces to unweighted MAX CUT, preserving the gap**: a value `v` of the formula
-becomes the proportion `(18 + 2 * v) / 21` of the edges of its graph. -/
-theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} (hw : P.width ≤ 2)
+/-- The graph compiler preserves the gap: a value `v` of the formula becomes the proportion
+`(18 + 2 * v) / 21` of the edges of its graph. -/
+theorem SimpleMaxCut.mapsTo_twoSATGraph_gap {P : GapKSATSpec} {c s : ℝ} (hw : P.width ≤ 2)
     (hc : c ≤ (18 + 2 * P.completeness) / 21) (hs : (18 + 2 * P.soundness) / 21 ≤ s)
     (hsc : s < c) :
-    PromiseProblem.PolyTimeReducible encCNF encGraph (GapKSAT P) (GapSimpleMaxCut c s) := by
-  refine ⟨twoSATGraph, computableInPolyTime_twoSATGraph, fun φ hφ => ?_, fun φ hφ => ?_⟩
+    Set.MapsTo twoSATGraph (GapKSAT P).yes (GapSimpleMaxCut c s).yes ∧
+      Set.MapsTo twoSATGraph (GapKSAT P).no (GapSimpleMaxCut c s).no := by
+  refine ⟨fun φ hφ => ?_, fun φ hφ => ?_⟩
   · obtain ⟨h2, hval⟩ := mem_yes_GapKSAT.1 hφ
     rw [GapSimpleMaxCut, PromiseProblem.mem_yes_gapMax,
       maxCut_twoSATGraph fun d hd => (h2 d hd).trans hw, card_edgeFinset_twoSATGraph]
@@ -313,6 +289,14 @@ theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} 
     rw [← mul_assoc]
     exact mul_le_mul_of_nonneg_right (by linarith) hpos.le
 
+/-- **MAX 2-SAT reduces to unweighted MAX CUT, preserving the gap**: a value `v` of the formula
+becomes the proportion `(18 + 2 * v) / 21` of the edges of its graph. -/
+theorem polyTimeReducible_GapKSAT_GapSimpleMaxCut {P : GapKSATSpec} {c s : ℝ} (hw : P.width ≤ 2)
+    (hc : c ≤ (18 + 2 * P.completeness) / 21) (hs : (18 + 2 * P.soundness) / 21 ≤ s)
+    (hsc : s < c) :
+    PromiseProblem.PolyTimeReducible encCNF encGraph (GapKSAT P) (GapSimpleMaxCut c s) := by
+  exact ⟨twoSATGraph, computableInPolyTime_twoSATGraph, mapsTo_twoSATGraph_gap hw hc hs hsc⟩
+
 /-- **Unweighted MAX CUT is NP-hard to approximate**: for `c ≤ 97 / 105` and `155 / 168 < s < c`, it
 is NP-hard to distinguish simple graphs with a cut of at least the proportion `c` of the edges from
 those all of whose cuts have at most the proportion `s`. The ratio of the two thresholds comes
@@ -325,48 +309,59 @@ theorem GapSimpleMaxCut_npHard {c s : ℝ} (hc : c ≤ 97 / 105) (hs : 155 / 168
     (polyTimeReducible_GapKSAT_GapSimpleMaxCut (P := P) le_rfl (by dsimp only [P]; linarith)
       (by dsimp only [P]; linarith) hsc)
 
-/-- **An approximation algorithm for MAX CUT separates the gap problem.** If a polynomial-time
-function `cut` satisfies `ρ * maxCut G ≤ cut G ≤ maxCut G` on every graph, then
-`GapSimpleMaxCut c s` is decided in polynomial time for all thresholds with `s < ρ * c`: when
-`0 ≤ s` and `0 ≤ ρ`, accept when `cut G` is at least the proportion `q` of the edges for a
-rational `q` between `s` and `ρ * c`; otherwise no graph is a no-instance and the constant `true`
-decides the problem. -/
-theorem GapSimpleMaxCut_mem_PromiseP_of_approx {cut : Graph → ℕ} {ρ c s : ℝ} (hsρ : s < ρ * c)
-    (hcut : ComputableInPolyTime cut encGraph encNat) (hle : ∀ G, cut G ≤ maxCut G)
-    (happrox : ∀ G, ρ * maxCut G ≤ cut G) : GapSimpleMaxCut c s ∈ PromiseP encGraph := by
+/-- When `s < ρ * c`, a polynomial-time test of a computed score accepts each sufficiently
+good score on a yes-instance and rejects any attainable score on a no-instance. The score may
+depend on extra input such as a list of vertices returned by a search algorithm. -/
+theorem GapSimpleMaxCut.exists_polyTime_scoreTest {α : Type} {enc : α ↪ List Bool}
+    {graph : α → Graph} {cut : α → ℕ} {ρ c s : ℝ} (hsρ : s < ρ * c)
+    (hgraph : ComputableInPolyTime graph enc encGraph)
+    (hcut : ComputableInPolyTime cut enc encNat) (hle : ∀ x, cut x ≤ maxCut (graph x)) :
+    ∃ test : α → Bool, ComputableInPolyTime test enc encBool ∧
+      (∀ x, graph x ∈ (GapSimpleMaxCut c s).yes → ρ * maxCut (graph x) ≤ cut x → test x = true) ∧
+      (∀ x, graph x ∈ (GapSimpleMaxCut c s).no → test x = false) := by
   by_cases hnonneg : 0 ≤ s ∧ 0 ≤ ρ
   · obtain ⟨hs, hρ⟩ := hnonneg
     obtain ⟨a, b, hb, hsq, hqρ⟩ := exists_nat_div_nat_btwn (hs.trans_lt hsρ) hsρ
     have hbR : (0 : ℝ) < b := Nat.cast_pos.2 hb
-    have hedges := computableInPolyTime_two_mul_card_edgeFinset
+    have hedges := computableInPolyTime_two_mul_card_edgeFinset.comp hgraph
     have hdecider : ComputableInPolyTime
-        (fun G => decide (a * (2 * G.induced.edgeFinset.card) ≤ 2 * b * cut G)) encGraph
+        (fun x => decide (a * (2 * (graph x).induced.edgeFinset.card) ≤ 2 * b * cut x)) enc
         encBool := by
       fun_prop
-    have hiff (G : Graph) : a * (2 * G.induced.edgeFinset.card) ≤ 2 * b * cut G ↔
-        (a : ℝ) / b * G.induced.edgeFinset.card ≤ cut G := by
+    have hiff (x : α) : a * (2 * (graph x).induced.edgeFinset.card) ≤ 2 * b * cut x ↔
+        (a : ℝ) / b * (graph x).induced.edgeFinset.card ≤ cut x := by
       rw [div_mul_eq_mul_div, div_le_iff₀ hbR, ← Nat.cast_le (α := ℝ)]
       push_cast
       constructor <;> intro h <;> linarith
-    refine mem_PromiseP_iff.2 ⟨_, hdecider, fun G hG => ?_, fun G ⟨hval, hlt⟩ => ?_⟩
-    · refine decide_eq_true ((hiff G).2 (le_trans ?_ (happrox G)))
+    refine ⟨_, hdecider, fun x hx happrox => ?_, fun x ⟨hval, hlt⟩ => ?_⟩
+    · refine decide_eq_true ((hiff x).2 (le_trans ?_ happrox))
       have h1 := mul_le_mul_of_nonneg_right hqρ.le
-        (Nat.cast_nonneg (α := ℝ) G.induced.edgeFinset.card)
-      have h2 := mul_le_mul_of_nonneg_left (PromiseProblem.mem_yes_gapMax.1 hG) hρ
+        (Nat.cast_nonneg (α := ℝ) (graph x).induced.edgeFinset.card)
+      have h2 := mul_le_mul_of_nonneg_left (PromiseProblem.mem_yes_gapMax.1 hx) hρ
       linarith
     · refine decide_eq_false fun h => ?_
-      have hpos : (0 : ℝ) < G.induced.edgeFinset.card :=
+      have hpos : (0 : ℝ) < (graph x).induced.edgeFinset.card :=
         (Nat.cast_nonneg _).lt_of_ne fun h0 => by simp [← h0] at hlt
-      cast_linarith [(hiff G).1 h, hle G, mul_lt_mul_of_pos_right hsq hpos]
-  · refine mem_PromiseP_iff.2 ⟨fun _ => true, ComputableInPolyTime.const true,
-      fun _ _ => rfl, fun G ⟨hval, hlt⟩ => False.elim ?_⟩
-    have hpos : (0 : ℝ) < G.induced.edgeFinset.card :=
+      cast_linarith [(hiff x).1 h, hle x, mul_lt_mul_of_pos_right hsq hpos]
+  · refine ⟨fun _ => true, ComputableInPolyTime.const true,
+      fun _ _ _ => rfl, fun x ⟨hval, hlt⟩ => False.elim ?_⟩
+    have hpos : (0 : ℝ) < (graph x).induced.edgeFinset.card :=
       (Nat.cast_nonneg _).lt_of_ne fun h0 => by simp [← h0] at hlt
     by_cases hs : s < 0
-    · nlinarith [Nat.cast_nonneg (α := ℝ) (maxCut G)]
+    · nlinarith [Nat.cast_nonneg (α := ℝ) (maxCut (graph x))]
     · have hρ : ρ ≤ 0 := not_lt.1 fun h => hnonneg ⟨not_lt.1 hs, h.le⟩
       have hc : 0 < c := lt_of_le_of_lt (not_lt.1 hs) (lt_of_mul_lt_mul_right hlt hpos.le)
       nlinarith [not_lt.1 hs]
+
+/-- **An approximation algorithm for MAX CUT separates the gap problem.** If a polynomial-time
+function `cut` satisfies `ρ * maxCut G ≤ cut G ≤ maxCut G` on every graph, then
+`GapSimpleMaxCut c s` is decided in polynomial time for all thresholds with `s < ρ * c`. -/
+theorem GapSimpleMaxCut_mem_PromiseP_of_approx {cut : Graph → ℕ} {ρ c s : ℝ} (hsρ : s < ρ * c)
+    (hcut : ComputableInPolyTime cut encGraph encNat) (hle : ∀ G, cut G ≤ maxCut G)
+    (happrox : ∀ G, ρ * maxCut G ≤ cut G) : GapSimpleMaxCut c s ∈ PromiseP encGraph := by
+  obtain ⟨test, ht, hy, hn⟩ :=
+    GapSimpleMaxCut.exists_polyTime_scoreTest hsρ ComputableInPolyTime.id' hcut hle
+  exact mem_PromiseP_iff.2 ⟨test, ht, fun G hG => hy G hG (happrox G), hn⟩
 
 /-- **Unweighted MAX CUT has no polynomial-time approximation algorithm of ratio above `775 / 776`
 unless `P = NP`.** If a polynomial-time algorithm `A` outputs, on every graph `G`, a list of

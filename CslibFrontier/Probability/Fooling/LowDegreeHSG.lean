@@ -28,20 +28,20 @@ generators (formalization after [Yankovitz2026]; exact locator not verified offl
   `Cslib.Circuits.Arithmetic.largeFieldLowDegreeHSG_density_ge`), hitting every nonzero
   `P : MvPolynomial (Fin n) F` of total degree `≤ d` with density
   `(1 - 2 ^ (-t)) * (1 - d / |F|)` (approaching the Schwartz–Zippel barrier `1 - d / |F|` as
-  `t → ∞`, with seed length scaling as `Θ(((d + t) / (1 - d / |F|)) * log_{|F|} n)`), bridging
-  directly to `Cslib.Circuits.Arithmetic.IsHittingSet`
+  `t → ∞`, using at most `6 * (d + t) * (2 * max 1 ⌈log_{|F|}(2n)⌉ + 1)` field elements),
+  bridging directly to `Cslib.Circuits.Arithmetic.IsHittingSet`
   (`Cslib.Circuits.Arithmetic.largeFieldLowDegreeHittingSet`,
   `Cslib.Circuits.Arithmetic.card_largeFieldLowDegreeHittingSet_le`,
   `Cslib.Circuits.Arithmetic.isHittingSet_largeFieldLowDegreeHittingSet`) with polynomial-in-`n`
-  cardinality strictly beating both `(d + 1) ^ n` and `|F| ^ n`
+  cardinality eventually below `|F| ^ n` and, when `d ≥ 1`, below `(d + 1) ^ n`
   (`Cslib.Circuits.Arithmetic.exists_n_largeField_beats_pow`), together with the
   `1 - d / |F|` optimality barrier (`Cslib.Circuits.Arithmetic.exists_largeField_density_le`).
 
 ## Source → Lean mapping and scope
 
 Formalization after [Yankovitz2026]; exact locator not verified offline (only the public
-ECCC TR26-267 abstract was consulted; primary PDF text was not inspected, so `register_result`
-registration is deferred):
+ECCC TR26-267 abstract was consulted). The registry records the large-field construction as
+original in `CslibFrontierResults.Entries.PolynomialFoolingHSG`.
 
 * `𝔽₂` low-degree HSG with density `(1 - 2 ^ (-t)) * 2 ^ (-d)` and seed `O((d + t) log n)` →
   `Cslib.BitString.linearCombGen`, `Cslib.BitString.linearCombGen_density_ge`,

@@ -21,8 +21,10 @@ import Mathlib.Tactic.Ring
 Nonvacuous instantiations and counterexamples for:
 1. `Cslib.GameTheory.FacilityLocation` on intervals (`MoulinScheme`), including concrete `[0, 1]`
    evaluation and a constant mechanism failing surjectivity.
-2. `Cslib.GameTheory.FacilityLocation` on trees (`TreeEMVS`), exhibiting a concrete
-   majority-based non-dictatorial group-strategyproof surjective rule on a 3-star `star3`.
+2. `Cslib.GameTheory.FacilityLocation` on trees (`TreeEMVS` and `TreePathEMVS`), exhibiting a
+   concrete majority-based non-dictatorial group-strategyproof surjective rule on a 3-star `star3`,
+   its explicit path-based `TreePathEMVS` equivalence and round-trip witnesses, a negative
+   `PathConsistent` separation, and a single-vertex empty-agent boundary witness.
 3. `Cslib.GameTheory.FacilityLocation` on cycles: global dictatorship on `cycleGraph 3`, and a
    `Triangle + Tail` (`Fin 4`) group-strategyproof onto mechanism that acts as dictator `0` on
    the shortest cycle `0-1-2` without being a global dictatorship.
@@ -293,14 +295,287 @@ example :
   fin_cases i₀ <;> simp [vertex_inj] at h
 
 /-- Every strategyproof surjective rule on `star3` is automatically group strategyproof and
-represented by a `TreeEMVS`. -/
+represented by both a `TreeEMVS` and a `TreePathEMVS`. -/
 example {f : (Fin 3 → MetricGraph star3) → MetricGraph star3}
     (hf_sp : (Mechanism.deterministic f).IsStrategyProof)
     (hf_onto : Function.Surjective f) :
     (Mechanism.deterministic f).IsGroupStrategyProof ∧
-    ∃ E : TreeEMVS star3 (Fin 3), f = E.eval star3_isTree :=
+    (∃ E : TreeEMVS star3 (Fin 3), f = E.eval star3_isTree) ∧
+    (∃ F : TreePathEMVS star3 (Fin 3), f = F.eval star3_isTree) :=
   ⟨isGroupStrategyProof_of_isStrategyProof_of_surjective_tree star3_isTree hf_sp hf_onto,
-    (isStrategyProof_and_surjective_iff_exists_treeEMVS star3_isTree f).mp ⟨hf_sp, hf_onto⟩⟩
+    (isStrategyProof_and_surjective_iff_exists_treeEMVS star3_isTree f).mp ⟨hf_sp, hf_onto⟩,
+    (isStrategyProof_and_surjective_iff_exists_treePathEMVS star3_isTree f).mp ⟨hf_sp, hf_onto⟩⟩
+
+private theorem star3_isTreeLeaf {v : Fin 4} (hv : v ≠ 0) :
+    IsTreeLeaf star3 (vertex v) :=
+  ⟨v, rfl, 0, Or.inr ⟨rfl, hv⟩, fun u hu => by
+    rcases hu with ⟨rfl, _⟩ | ⟨rfl, _⟩
+    · exact absurd rfl hv
+    · rfl⟩
+
+/-- Leaf characterization on `star3`: vertices `1`, `2`, `3` are leaves while center `0` is not. -/
+example :
+    IsTreeLeaf star3 (vertex 1) ∧
+    IsTreeLeaf star3 (vertex 2) ∧
+    IsTreeLeaf star3 (vertex 3) ∧
+    ¬ IsTreeLeaf star3 (vertex 0) := by
+  refine ⟨star3_isTreeLeaf (by decide), star3_isTreeLeaf (by decide),
+    star3_isTreeLeaf (by decide), ?_⟩
+  rintro ⟨v, hv, u, _, hu_uniq⟩
+  obtain rfl : (0 : Fin 4) = v := vertex_injective hv
+  have h1 : (1 : Fin 4) = u := hu_uniq 1 (Or.inl ⟨rfl, by decide⟩)
+  have h2 : (2 : Fin 4) = u := hu_uniq 2 (Or.inl ⟨rfl, by decide⟩)
+  exact absurd (h1.trans h2.symm) (by decide)
+
+private noncomputable def majorityPathScheme (x y : MetricGraph star3) :
+    MoulinScheme (Fin 3) 0 (dist x y) where
+  alpha S := if 2 ≤ S.card then 0 else dist x y
+  mem_Icc S := by
+    split_ifs
+    · exact ⟨le_rfl, dist_nonneg⟩
+    · exact ⟨dist_nonneg, le_rfl⟩
+  antitone S T hST := by
+    by_cases hT : 2 ≤ T.card
+    · simp only [hT, ↓reduceIte]
+      split_ifs
+      · exact le_rfl
+      · exact dist_nonneg
+    · have hS : ¬ 2 ≤ S.card := fun h => hT (h.trans (Finset.card_le_card hST))
+      simp only [hT, hS, ↓reduceIte, le_rfl]
+  boundary_empty := by simp
+  boundary_univ := by simp
+
+private theorem majorityPathScheme_eq_pathScheme (x y : MetricGraph star3) :
+    majorityPathScheme x y = majorityStar3.pathScheme star3_isTree x y := by
+  have hα (S : Finset (Fin 3)) :
+      (majorityPathScheme x y).alpha S = (majorityStar3.pathScheme star3_isTree x y).alpha S := by
+    rw [← compl_compl S,
+      ← MoulinScheme.dist_left_pathParam (majorityStar3.pathScheme star3_isTree x y),
+      majorityStar3.pathScheme_pathParam]
+    change (if 2 ≤ Sᶜᶜ.card then 0 else dist x y) =
+      dist x (majorityStar3.eval star3_isTree fun i => if i ∈ Sᶜ then y else x)
+    rw [compl_compl]
+    have hcard_c : Sᶜ.card = 3 - S.card := by
+      rw [Finset.card_compl, Fintype.card_fin]
+    have hSle : S.card ≤ 3 := by
+      simpa only [Fintype.card_fin] using Finset.card_le_univ S
+    split_ifs with hS
+    · have hev : majorityStar3.eval star3_isTree (fun i => if i ∈ Sᶜ then y else x) = x :=
+        (majorityStar3.eval_eq_iff star3_isTree _ x).mpr fun q _ T hT hw => by
+          have hTsub : T ⊆ Sᶜ := fun i hi => by
+            have hmem := (hT i).mp hi
+            by_cases hc : i ∈ Sᶜ
+            · exact hc
+            · simp only [hc, ↓reduceIte] at hmem
+              exact absurd hmem (notMem_branch_self x q)
+          have hle := Finset.card_le_card hTsub
+          have hcard2 : 2 ≤ T.card := hw
+          omega
+      rw [hev, _root_.dist_self]
+    · have hev : majorityStar3.eval star3_isTree (fun i => if i ∈ Sᶜ then y else x) = y :=
+        (majorityStar3.eval_eq_iff star3_isTree _ y).mpr fun q _ T hT hw => by
+          have hTsub : T ⊆ S := fun i hi => by
+            have hmem := (hT i).mp hi
+            by_cases hc : i ∈ Sᶜ
+            · simp only [hc, ↓reduceIte] at hmem
+              exact absurd hmem (notMem_branch_self y q)
+            · exact Classical.not_not.mp (Finset.mem_compl.not.mp hc)
+          have hle := Finset.card_le_card hTsub
+          have hcard2 : 2 ≤ T.card := hw
+          omega
+      rw [hev]
+  cases h₁ : majorityPathScheme x y with
+  | mk a₁ _ _ _ _ =>
+    cases h₂ : majorityStar3.pathScheme star3_isTree x y with
+    | mk a₂ _ _ _ _ =>
+      congr
+      funext S
+      have hS := hα S
+      simpa only [h₁, h₂] using hS
+
+private theorem star3_center_mem_interval_leaves {u v : Fin 4}
+    (hu : u ≠ 0) (hv : v ≠ 0) (huv : u ≠ v) :
+    (vertex 0 : MetricGraph star3) ∈ interval (vertex u) (vertex v) := by
+  rw [mem_interval_iff, _root_.dist_comm (vertex u) (vertex 0),
+    star3_leaf_dist_center hu, star3_leaf_dist_center hv, star3_leaf_dist_leaf hu hv huv]
+  norm_num
+
+private noncomputable def majorityStar3Path : TreePathEMVS star3 (Fin 3) where
+  scheme {_ _} _ _ := majorityPathScheme _ _
+  pathParam_symm {_ _} hx hy S := by
+    rw [majorityPathScheme_eq_pathScheme, majorityPathScheme_eq_pathScheme,
+      ← majorityStar3.toTreePathEMVS_scheme star3_isTree hx hy,
+      ← majorityStar3.toTreePathEMVS_scheme star3_isTree hy hx]
+    exact (majorityStar3.toTreePathEMVS star3_isTree).pathParam_symm hx hy S
+  consistent {_ _ _ _} hx hy hw hz := by
+    rw [majorityPathScheme_eq_pathScheme, majorityPathScheme_eq_pathScheme,
+      ← majorityStar3.toTreePathEMVS_scheme star3_isTree hx hy,
+      ← majorityStar3.toTreePathEMVS_scheme star3_isTree hw hz]
+    exact (majorityStar3.toTreePathEMVS star3_isTree).consistent hx hy hw hz
+
+/-- Equivalence, critical-point evaluation, orientation invariance, and round-trip witnesses for
+the concrete 2-of-3 majority `TreePathEMVS` on `star3`. -/
+example :
+    majorityStar3Path = majorityStar3.toTreePathEMVS star3_isTree ∧
+    majorityStar3Path.eval star3_isTree = majorityStar3.eval star3_isTree ∧
+    majorityStar3Path.IsCriticalPoint star3_isTree ![vertex 1, vertex 2, vertex 3] (vertex 0) ∧
+    (majorityStar3Path.toTreeEMVS star3_isTree).toTreePathEMVS star3_isTree = majorityStar3Path ∧
+    (((majorityStar3.toTreePathEMVS star3_isTree).toTreeEMVS star3_isTree).win
+        (vertex 0) (vertex 1) {0, 1} ↔
+      majorityStar3.win (vertex 0) (vertex 1) {0, 1}) ∧
+    (majorityPathScheme (vertex 1) (vertex 2)).pathEval star3_isTree
+        ![vertex 1, vertex 2, vertex 3] =
+      (majorityPathScheme (vertex 2) (vertex 1)).pathEval star3_isTree
+        ![vertex 1, vertex 2, vertex 3] ∧
+    (majorityStar3.pathScheme star3_isTree (vertex 1) (vertex 2)).pathEval star3_isTree
+        ![vertex 1, vertex 2, vertex 3] =
+      majorityStar3.eval star3_isTree
+        (fun i => treeMedian star3_isTree (vertex 1) (vertex 2)
+          (![vertex 1, vertex 2, vertex 3] i)) := by
+  have heq : majorityStar3Path = majorityStar3.toTreePathEMVS star3_isTree := by
+    ext x y hx hy S
+    rw [majorityStar3.toTreePathEMVS_scheme star3_isTree hx hy]
+    exact congrArg (fun M => M.alpha S) (majorityPathScheme_eq_pathScheme x y)
+  have heval : majorityStar3Path.eval star3_isTree = majorityStar3.eval star3_isTree :=
+    heq ▸ majorityStar3.toTreePathEMVS_eval star3_isTree
+  have hcrit : majorityStar3Path.IsCriticalPoint star3_isTree
+      ![vertex 1, vertex 2, vertex 3] (vertex 0) := by
+    rw [← majorityStar3Path.eval_eq_iff star3_isTree, heval, TreeEMVS.eval_eq_iff star3_isTree]
+    intro q _ S hS hw
+    have hcard2 : 2 ≤ S.card := hw
+    obtain ⟨i, hiS, j, hjS, hij⟩ := Finset.one_lt_card.mp (by omega : 1 < S.card)
+    let x : Fin 3 → MetricGraph star3 := ![vertex 1, vertex 2, vertex 3]
+    have hmem : ∀ a b : Fin 3, a ≠ b → (vertex 0 : MetricGraph star3) ∈ interval (x a) (x b) := by
+      intro a b hab
+      fin_cases a <;> fin_cases b <;> try exact absurd rfl hab
+      all_goals exact star3_center_mem_interval_leaves (by decide) (by decide) (by decide)
+    have hdisj := branch_disjoint_of_mem_interval star3_isTree (hmem i j hij)
+    have hne_i : x i ≠ vertex 0 := by fin_cases i <;> simp [x, vertex_inj]
+    exact Set.disjoint_left.mp hdisj (mem_branch_self hne_i)
+      ((branch_eq_of_mem star3_isTree ((hS j).mp hjS)) ▸
+        (branch_eq_of_mem star3_isTree ((hS i).mp hiS)) ▸ mem_branch_self hne_i)
+  have h1 := star3_isTreeLeaf (v := 1) (by decide)
+  have h2 := star3_isTreeLeaf (v := 2) (by decide)
+  exact ⟨heq, heval, hcrit, majorityStar3Path.toTreeEMVS_toTreePathEMVS star3_isTree,
+    majorityStar3.toTreePathEMVS_toTreeEMVS_win_iff star3_isTree
+      (vertex_inj.ne.mpr (by decide)) {0, 1},
+    MoulinScheme.pathEval_symm star3_isTree (majorityPathScheme (vertex 1) (vertex 2))
+      (majorityPathScheme (vertex 2) (vertex 1))
+      (majorityStar3Path.pathParam_symm h1 h2) ![vertex 1, vertex 2, vertex 3],
+    majorityStar3.pathScheme_pathEval star3_isTree (vertex 1) (vertex 2)
+      ![vertex 1, vertex 2, vertex 3]⟩
+
+/-- Non-vacuity of `MoulinScheme.PathConsistent` (Schummer-Vohra Figure 1(c), p. 12): on `star3`,
+two overlapping leaf-to-leaf path schemes on `[vertex 1, vertex 2]` and `[vertex 1, vertex 3]`
+whose `{0}` parameters are `vertex 1` and `vertex 0` violate `PathConsistent`. -/
+example :
+    ∃ (M₁ : MoulinScheme (Fin 3) 0 (dist (vertex 1 : MetricGraph star3) (vertex 2)))
+      (M₂ : MoulinScheme (Fin 3) 0 (dist (vertex 1 : MetricGraph star3) (vertex 3))),
+      ¬ M₁.PathConsistent M₂ := by
+  have hd13 : dist (vertex 1 : MetricGraph star3) (vertex 3) = 2 :=
+    star3_leaf_dist_leaf (by decide) (by decide) (by decide)
+  let M₂ : MoulinScheme (Fin 3) 0 (dist (vertex 1 : MetricGraph star3) (vertex 3)) :=
+    { alpha := fun S => if S = Finset.univ then 0 else if S = ∅ then 2 else 1
+      mem_Icc := fun S => by
+        rw [hd13]
+        split_ifs <;> constructor <;> norm_num
+      antitone := fun S T hST => by
+        by_cases hT : T = Finset.univ
+        · subst hT
+          simp only [↓reduceIte]
+          split_ifs <;> norm_num
+        · by_cases hS : S = ∅
+          · subst hS
+            have hne : (∅ : Finset (Fin 3)) ≠ Finset.univ := by decide
+            simp only [hne, ↓reduceIte]
+            split_ifs <;> norm_num
+          · have hSn : S ≠ Finset.univ := fun h => hT (Finset.eq_univ_iff_forall.mpr fun x =>
+              hST (h ▸ Finset.mem_univ x))
+            have hTn : T ≠ ∅ := fun h => hS (Finset.subset_empty.mp (h ▸ hST))
+            simp only [hT, hS, hSn, hTn, ↓reduceIte, le_rfl]
+      boundary_empty := by
+        have hne : (∅ : Finset (Fin 3)) ≠ Finset.univ := by decide
+        simp only [hne, ↓reduceIte, hd13]
+      boundary_univ := by simp only [↓reduceIte] }
+  refine ⟨majorityPathScheme (vertex 1) (vertex 2), M₂, fun hcons => ?_⟩
+  have hoverlap :
+      (interval (vertex 1 : MetricGraph star3) (vertex 2) ∩ interval (vertex 1) (vertex 3) ∩
+        interval (vertex 1) (vertex 1)).Subsingleton := fun _ ha _ hb =>
+    (Set.mem_singleton_iff.mp
+      (interval_eq_singleton_self (vertex 1 : MetricGraph star3) ▸ ha.2)).trans
+      (Set.mem_singleton_iff.mp
+        (interval_eq_singleton_self (vertex 1 : MetricGraph star3) ▸ hb.2)).symm
+  have hp1 : (majorityPathScheme (vertex 1) (vertex 2)).pathParam {0} = vertex 1 := by
+    have h0 : dist (vertex 1 : MetricGraph star3)
+        ((majorityPathScheme (vertex 1) (vertex 2)).pathParam {0}) = 0 := by
+      rw [MoulinScheme.dist_left_pathParam]
+      have hcard : ({0} : Finset (Fin 3))ᶜ.card = 2 := by decide
+      simp only [majorityPathScheme, hcard, le_refl, ↓reduceIte]
+    exact (dist_eq_zero.mp h0).symm
+  have hv0_12 : (vertex 0 : MetricGraph star3) ∈ interval (vertex 1) (vertex 2) :=
+    star3_center_mem_interval_leaves (by decide) (by decide) (by decide)
+  have hv0_13 : (vertex 0 : MetricGraph star3) ∈ interval (vertex 1) (vertex 3) :=
+    star3_center_mem_interval_leaves (by decide) (by decide) (by decide)
+  have hp2 : M₂.pathParam {0} = vertex 0 := by
+    refine eq_of_mem_interval_dist_eq star3_isTree (M₂.pathParam_mem_interval {0}) hv0_13 ?_
+    rw [M₂.dist_left_pathParam, _root_.dist_comm (vertex 1) (vertex 0),
+      star3_leaf_dist_center (by decide)]
+    have h1 : ({0} : Finset (Fin 3))ᶜ ≠ Finset.univ := by decide
+    have h2 : ({0} : Finset (Fin 3))ᶜ ≠ ∅ := by decide
+    simp only [M₂, h1, h2, ↓reduceIte]
+  have hsub := hcons hoverlap {0}
+  rw [hp1, hp2] at hsub
+  have heq := hsub ⟨⟨left_mem_interval _ _, left_mem_interval _ _⟩, left_mem_interval _ _⟩
+    ⟨⟨hv0_12, hv0_13⟩, right_mem_interval _ _⟩
+  exact absurd (vertex_injective heq) (by decide)
+
+private def unitTreeGraph : SimpleGraph (Fin 1) where
+  Adj _ _ := False
+  symm := ⟨fun _ _ h => h⟩
+  loopless := ⟨fun _ h => h⟩
+
+private theorem unitTreeGraph_connected : unitTreeGraph.Connected := by
+  rw [SimpleGraph.connected_iff_exists_forall_reachable]
+  exact ⟨0, fun v => Subsingleton.elim (0 : Fin 1) v ▸ Reachable.refl 0⟩
+
+private noncomputable def unitTree : WeightedGraph (Fin 1) :=
+  equalLength unitTreeGraph unitTreeGraph_connected 1 one_pos
+
+private theorem unitTree_isTree : unitTree.graph.IsTree :=
+  ⟨unitTreeGraph_connected, fun _ c hc => by
+    cases c with
+    | nil =>
+      have hlen := hc.three_le_length
+      simp at hlen
+    | cons hadj _ => exact hadj⟩
+
+/-- Boundary witness for the `[Nonempty ι]`-free Theorem 1 characterization: on a 1-vertex tree
+there are no leaves and the constant empty-agent rule is represented by a unique `TreePathEMVS`,
+while on the 3-star `star3` no empty-agent `TreePathEMVS` exists. -/
+example :
+    ¬ IsTreeLeaf unitTree (vertex 0) ∧
+    (∃ F : TreePathEMVS unitTree (Fin 0),
+      (fun _ : Fin 0 → MetricGraph unitTree => (vertex 0 : MetricGraph unitTree)) =
+        F.eval unitTree_isTree) ∧
+    IsEmpty (TreePathEMVS star3 (Fin 0)) := by
+  refine ⟨fun ⟨_, _, _, hadj, _⟩ => hadj, ?_, ⟨fun F => ?_⟩⟩
+  · refine (isStrategyProof_and_surjective_iff_exists_treePathEMVS unitTree_isTree
+      (fun _ : Fin 0 → MetricGraph unitTree => (vertex 0 : MetricGraph unitTree))).mp ⟨?_, ?_⟩
+    · rw [Mechanism.isStrategyProof_deterministic_iff]
+      intro _ i
+      exact i.elim0
+    · intro y
+      refine ⟨Fin.elim0, ?_⟩
+      induction y using MetricGraph.ind_simple with
+      | vertex v => exact congrArg vertex (Subsingleton.elim 0 v)
+      | edgePoint d _ => exact False.elim d.adj
+  · have h1 := star3_isTreeLeaf (v := 1) (by decide)
+    have h2 := star3_isTreeLeaf (v := 2) (by decide)
+    have h0 : dist (vertex 1 : MetricGraph star3) (vertex 2) = 0 := by
+      have hu : (Finset.univ : Finset (Fin 0)) = ∅ := rfl
+      rw [← (F.scheme h1 h2).boundary_empty, ← hu, (F.scheme h1 h2).boundary_univ]
+    rw [star3_leaf_dist_leaf (by decide) (by decide) (by decide)] at h0
+    norm_num at h0
 
 end TreeClients
 

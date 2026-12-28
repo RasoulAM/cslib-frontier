@@ -31,9 +31,9 @@ plugs directly into `UC.composeDyn` and `UC.composeHetFamily`.
 |          receiverChoice := none, delivered := false, aborted := false).         |
 +---------------------------------------------------------------------------------+
 | Party 0 -- OTInput.send msgs / choose _ / query:                                |
-|   send msgs: if ot.senderMsgs = none, set ot.senderMsgs :=                      |
-|              some (fitOTMessages msgLen msgs) (truncating/false-padding each    |
-|              string to msgLen bits); else no-op.  All party-0 inputs -> none.   |
+|   send msgs: if ot.senderMsgs = none and m0.length = msgLen and               |
+|              m1.length = msgLen, set ot.senderMsgs := some msgs; else no-op.  |
+|              All party-0 inputs -> none.                                      |
 | Party 1 -- OTInput.choose b / query / send _:                                   |
 |   choose b:  if ot.receiverChoice = none, set ot.receiverChoice := some b.      |
 |   query:     return ot.receiverOutput (non-consuming poll).                     |
@@ -100,19 +100,20 @@ underlying `OTState (List Bool)`. -/
 structure FixedLenOTState : Type where
   /-- Fixed string length `len κ` captured at `init κ C`. -/
   msgLen : ℕ := 0
-  /-- Underlying `fot (List Bool)` state storing width-normalized sender messages. -/
+  /-- Underlying `fot (List Bool)` state storing exact-width sender messages. -/
   ot : OTState (List Bool) := {}
   deriving DecidableEq, Repr
 
-/-- Pure party-port transition of `fotFixedLen`: normalizes sender `0`'s write-once message pair to
-`s.msgLen` bits, records receiver `1`'s write-once choice bit, and answers receiver `1`'s polls. -/
+/-- Pure party-port transition of `fotFixedLen`: accepts sender `0`'s write-once message pair only
+when both strings have exact length `s.msgLen` (rejecting off-length sends as no-ops), records
+receiver `1`'s write-once choice bit, and answers receiver `1`'s polls. -/
 @[expose] def fotFixedLenInput (i : Fin 2) (x : OTInput (List Bool)) (s : FixedLenOTState) :
     Option (OTOutput (List Bool)) × FixedLenOTState :=
   if i = 0 then
     match x with
     | .send msgs =>
-      if s.ot.senderMsgs.isNone then
-        (none, { s with ot := { s.ot with senderMsgs := some (fitOTMessages s.msgLen msgs) } })
+      if s.ot.senderMsgs.isNone && msgs.m₀.length == s.msgLen && msgs.m₁.length == s.msgLen then
+        (none, { s with ot := { s.ot with senderMsgs := some msgs } })
       else (none, s)
     | _ => (none, s)
   else
@@ -138,9 +139,9 @@ structure FixedLenOTState : Type where
     else (.ack, s)
 
 /-- Ideal two-party fixed-length string 1-out-of-2 oblivious transfer functionality for length
-schedule `len : ℕ → ℕ`. Submitted `List Bool` messages are truncated or `false`-padded to `len κ`
-bits, keeping party input/output types `κ`-independent for `UC.composeDyn` and
-`UC.composeHetFamily`. -/
+schedule `len : ℕ → ℕ`. Submitted `OTInput.send ⟨m₀, m₁⟩` messages are accepted only when
+`m₀.length = len κ ∧ m₁.length = len κ` (off-length sends are ignored as no-ops), keeping party
+input/output types `κ`-independent for `UC.composeDyn` and `UC.composeHetFamily`. -/
 @[expose] def fotFixedLen (len : ℕ → ℕ) :
     IdealFunctionality 2 (OTInput (List Bool)) (OTOutput (List Bool)) OTBackdoor OTBackdoorReply
   where
@@ -161,21 +162,25 @@ theorem fotFixedLen_polyBounded (len : ℕ → ℕ) : (fotFixedLen len).toProtoc
     rw [Polynomial.eval_zero]
     exact fotFixedLen_isBounded len κ C
 
-/-! ### Checked boundary witnesses (truncation, padding, duplicate send, abort) -/
+/-! ### Checked boundary witnesses (off-length rejection, exact delivery, duplicate send, abort) -/
 
 private example :
     let s0 : FixedLenOTState := { msgLen := 3 }
-    let s1 := (fotFixedLenInput 0 (.send ⟨[true, false, true, true], [true]⟩) s0).2
-    -- Duplicate send is ignored (write-once).
-    let s2 := (fotFixedLenInput 0 (.send ⟨[false], [false]⟩) s1).2
+    -- Off-length sends (overlong or short) are rejected without poisoning the write-once slot.
+    let sLong := (fotFixedLenInput 0 (.send ⟨[true, false, true, true], [true, false, true]⟩) s0).2
+    let sShort := (fotFixedLenInput 0 (.send ⟨[], []⟩) sLong).2
+    let s1 := (fotFixedLenInput 0 (.send ⟨[true, false, true], [true, false, false]⟩) sShort).2
+    -- Duplicate valid-length send is ignored (write-once).
+    let s2 := (fotFixedLenInput 0 (.send ⟨[false, false, false], [false, false, false]⟩) s1).2
     let s3 := (fotFixedLenInput 1 (.choose false) s2).2
     let s4 := (fotFixedLenBackdoor .deliver s3).2
     let s3b := (fotFixedLenInput 1 (.choose true) s2).2
     let s4b := (fotFixedLenBackdoor .deliver s3b).2
     let sAb := (fotFixedLenBackdoor .abort s3).2
+    sLong.ot.senderMsgs = none ∧ sShort.ot.senderMsgs = none ∧
     (fotFixedLenInput 1 .query s4).1 = some (.delivered [true, false, true]) ∧
     (fotFixedLenInput 1 .query s4b).1 = some (.delivered [true, false, false]) ∧
     (fotFixedLenInput 1 .query sAb).1 = some .aborted := by
-  exact ⟨rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 end Cslib.Crypto.Protocols.UC

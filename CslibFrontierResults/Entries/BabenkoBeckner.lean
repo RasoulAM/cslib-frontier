@@ -29,6 +29,12 @@ register_result "babenko-beckner-sharp-hausdorff-young" where
     Cslib.ForMathlib.Analysis.Fourier.eLpNorm_fourier_euclidean_le_beckner
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): blocked because the \
+    sole cited primary source Beckner1975 (PNAS 72(2):638-641, 1975, DOI 10.1073/pnas.72.2.638) \
+    could not be retrieved directly due to Cloudflare/reCAPTCHA/403 gates on PNAS, PMC, and \
+    EuropePMC. Internal Lean inspection of becknerConst, becknerFourierNDCLM, and all four \
+    theorems found no defects. Not yet verified."
   scope := "Covers all real exponents 1 < p ≤ 2 with Hölder conjugate q (p⁻¹ + q⁻¹ = 1) over \
     any finite-dimensional real inner product space V (via eLpNorm_fourier_le_beckner on \
     integrable functions and the Lp-bounded continuous linear extension becknerFourierNDCLM, \

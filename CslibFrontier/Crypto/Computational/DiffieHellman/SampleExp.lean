@@ -57,6 +57,8 @@ nested binds, the shape their clients use.
 * `Cslib.Crypto.PrimeOrderGroupFamily.lt_order_of_mem_support_sampleExp`,
   `Cslib.Crypto.PrimeOrderGroupFamily.mem_support_sampleExp_of_lt`: the support of
   `sampleExp n d` is exactly the canonical residues `< F.order d`.
+* `Cslib.Crypto.PrimeOrderGroupFamily.inv_order_le_sampleExp_zero`: the zero residue occurs with
+  probability at least `(F.order d)⁻¹` under `sampleExp n d`.
 -/
 
 public section
@@ -247,6 +249,36 @@ theorem mem_support_sampleExp_of_lt (n : ℕ) (d : F.Desc) {r : ℕ} (hr : r < F
   exact ⟨r, (ProbComp.mem_support_sampleBinaryNat_iff _ r).mpr
     ((hr.trans hord).trans_le (Nat.pow_le_pow_right (by omega) (Nat.le_add_left _ _))),
     Nat.mod_eq_of_lt hr⟩
+
+/-- The zero residue occurs with probability at least `(F.order d)⁻¹` under `F.sampleExp n d`. -/
+theorem inv_order_le_sampleExp_zero (n : ℕ) (d : F.Desc) :
+    (F.order d : ℝ≥0∞)⁻¹ ≤ (ProbComp.eval (F.sampleExp n d)) 0 := by
+  set q := F.order d
+  set N := 2 ^ (n + (Turing.MultiTapeTM.encNat q).length)
+  have : NeZero q := ⟨(F.prime_order d).ne_zero⟩
+  have : NeZero N := ⟨pow_ne_zero _ two_ne_zero⟩
+  have heq : (ProbComp.eval (F.sampleExp n d)) 0 =
+      ((PMF.uniformOfFintype (Fin N)).map fun x => (x.val : ZMod q)) 0 := by
+    simp only [sampleExp, ProbComp.eval_sampleModNat, PMF.map_apply]
+    exact tsum_congr fun x => by
+      simp only [eq_comm (a := (0 : ℕ)), eq_comm (a := (0 : ZMod q)), ZMod.natCast_eq_zero_iff,
+        Nat.dvd_iff_mod_eq_zero]
+      rfl
+  have hqR : (0 : ℝ) < q := Nat.cast_pos.mpr (F.prime_order d).pos
+  have hreal : (q : ℝ)⁻¹ ≤ ((ProbComp.eval (F.sampleExp n d)) 0).toReal := by
+    rw [heq, Probability.PMF.toReal_map_natCast_apply N q 0, ZMod.val_zero,
+      le_div_iff₀ (Nat.cast_pos.mpr (NeZero.pos N)), inv_mul_le_iff₀ hqR]
+    have hdiv := Nat.div_add_mod N q
+    have hmod : N % q < q := Nat.mod_lt N (F.prime_order d).pos
+    exact_mod_cast (show N ≤ q * (N / q + if 0 < N % q then 1 else 0) by
+      split_ifs with h
+      · rw [mul_add, mul_one]
+        omega
+      · rw [add_zero]
+        omega)
+  rw [← ENNReal.ofReal_toReal (PMF.apply_ne_top _ _), ← ENNReal.ofReal_natCast q,
+    ← ENNReal.ofReal_inv_of_pos hqR]
+  exact ENNReal.ofReal_le_ofReal hreal
 
 /-- Uniform fair-coin approximate exponent sampler in `ZMod (F.order d)` obtained by casting
 `F.sampleExp n d` modulo `F.order d`. -/

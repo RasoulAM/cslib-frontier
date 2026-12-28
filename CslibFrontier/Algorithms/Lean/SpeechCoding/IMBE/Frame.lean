@@ -10,8 +10,6 @@ public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.BitOrder
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.ErrorCorrection
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Pitch
 
-import CslibFrontier.Foundations.Data.List.IdxOf
-
 /-!
 # The transmitted frame of the IMBE vocoder
 
@@ -87,7 +85,7 @@ private theorem toList_ofList_packBits {L : ℕ} (h9 : 9 ≤ L) (h56 : L ≤ 56)
     (FrameVectors.ofList payloadOrder (packBits L b) : Payload).toList payloadOrder =
       packBits L b :=
   FrameVectors.toList_ofList .rfl (by
-    rw [packBits, List.length_map, length_bitOrder h9 h56]
+    rw [packBits, packValues, List.length_map, length_bitOrder h9 h56]
     decide +kernel)
 
 /-- The bits 6 to 11 of `u 0` are the places 5 down to 0 of the uncoded payload. -/
@@ -105,7 +103,7 @@ theorem toNat_ofList_packBits {L : ℕ} {b : ℕ → ℕ} (hb : b 0 < 256) :
     have h := FrameVectors.bit_ofList (l := payloadOrder) (r := packBits L b) hm
     rw [idxOf_payloadOrder_zero hj] at h
     have h' : (packBits L b).getD (5 - j) false = (b 0).testBit (2 + j) := by
-      interval_cases j <;> simp [packBits, bitOrder]
+      interval_cases j <;> simp [packBits, packValues, bitOrder]
     rw [h'] at h
     simpa [FrameVectors.bit, BitVec.getLsbD, add_comm] using h
   · rw [Nat.testBit_lt_two_pow, Nat.testBit_lt_two_pow]
@@ -156,7 +154,7 @@ theorem testBit_decodeFrame_of_burst {L : ℕ} {b : ℕ → ℕ} (hb0 : b 0 ≤ 
     simpa [FrameVectors.toList, List.getD_eq_getElem?_getD, hp'] using
       FrameVectors.bit_congr hg hh h7
   rw [decodeFrame, receivedCount_of_burst (by omega) hr, ← hL, unpackBits,
-    Nat.testBit_ofBits_lt _ _ ((mem_bitOrder h9 h56).1 hm), key _ hp]
-  exact ForMathlib.List.getD_map_idxOf _ hm _
+    testBit_unpackValue ((mem_bitOrder h9 h56).1 hm), key _ hp]
+  exact getD_packValues hm
 
 end Cslib.IMBE

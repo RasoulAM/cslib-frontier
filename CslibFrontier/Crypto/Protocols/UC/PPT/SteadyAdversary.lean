@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Crypto.Protocols.UC.PPT.StepBounds
+import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -24,6 +25,9 @@ simulator can be placed beneath a further simulator, for example through
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.exists_pow_bound_of_encProd_unary`: converts a `PolyBounded` bound
+  over `encProd encUnary eK` into the explicit `c * (κ + m + 1) ^ e` form expected by
+  `SteadyAdversaryAdmissible.of_decoder`, allowing a fixed additive slack `d` on `(eK k).length`.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.of_decoder`: steady adversaries from typed
   handlers.
 
@@ -36,6 +40,20 @@ public section
 namespace Cslib.Crypto.Protocols.UC
 
 open Cslib.Probability Turing.MultiTapeTM
+
+/-- Convert a `PolyBounded` bound on `(κ, k)` (measured by `encProd encUnary eK`) into an explicit
+`c * (κ + m + 1) ^ e` bound valid whenever `(eK k).length ≤ m + d`, matching the growth and
+request-cost shape of `SteadyAdversaryAdmissible.of_decoder`. -/
+theorem exists_pow_bound_of_encProd_unary {K : Type*} {eK : K ↪ List Bool} {F : ℕ × K → ℕ}
+    (hF : PolyBounded (fun x => (encProd encUnary eK x).length) F) (d : ℕ) :
+    ∃ c e, ∀ κ k m, (eK k).length ≤ m + d → F (κ, k) ≤ c * (κ + m + 1) ^ e := by
+  obtain ⟨c, e, h⟩ := hF.exists_le
+  refine ⟨c * (d + 2) ^ e, e, fun κ k m hk => (h (κ, k)).trans ?_⟩
+  rw [Nat.mul_assoc, ← Nat.mul_pow]
+  refine Nat.mul_le_mul_left c (Nat.pow_le_pow_left ?_ e)
+  have h2 : 2 * (κ + m) ≤ (d + 2) * (κ + m) := Nat.mul_le_mul_right _ (Nat.le_add_left 2 d)
+  rw [Nat.mul_add, Nat.mul_one]
+  enc_len
 
 namespace SteadyAdversaryAdmissible
 

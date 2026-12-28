@@ -44,8 +44,9 @@ two's-complement signed `k`-limb radix-`B` arithmetic for even bases `2 ≤ B` o
    `tfheSignedLt_correct`,
    `tfheSignedLt_decode_correct`, `tfheSignedExtend`, `tfheSignedExtend_correct`)**: compares by
    shifting only the MSB limb by `B / 2 (mod B)` and delegating to `tfheRadixLt` (with input noise
-   `max B_in B_fd`), and sign-extends `k → k'` by appending a single refreshed `0` / `B - 1` fill
-   limb computed from the MSB (requiring PBS hypotheses only when `k ≠ 0` and `k < k'`).
+   `max B_in B_fd`), and sign-extends `k → k'` (requiring `k ≤ k'`) by appending a single refreshed
+   `0` / `B - 1` fill limb computed from the MSB (requiring PBS hypotheses only when `k ≠ 0` and
+   `k < k'`).
 
 ## Scope
 
@@ -76,7 +77,7 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.TFHE.tfheSignedAdd`, `Cslib.Crypto.RLWE.TFHE.tfheSignedSub`: homomorphic
   signed addition and subtraction returning limbs paired with an exact overflow indicator.
 * `Cslib.Crypto.RLWE.TFHE.tfheSignedLt`, `Cslib.Crypto.RLWE.TFHE.tfheSignedExtend`: homomorphic
-  signed `<` comparison and sign extension `k → k'`.
+  signed `<` comparison and sign extension `k → k'` (for `k ≤ k'`).
 
 ## Main results
 
@@ -844,21 +845,23 @@ theorem tfheSignedLt_decode_correct {n d q ℓ_br ℓ_ks ℓ_pf k : ℕ} [NeZero
     exact encryptsLimb_decode (by simpa only [hne, ↓reduceIte] using henc)
       (budget_of_flat_margin (by omega) (hflat_margin hne))
 
-/-- Homomorphic sign extension from width `k` to `k'`: at `k = 0`, fills with noiseless `0`; when
+/-- Homomorphic sign extension from width `k` to `k'` (requiring `k ≤ k'` so upper limbs including
+the two's-complement sign limb are never dropped): at `k = 0`, fills with noiseless `0`; when
 `k = m + 1` and `k < k'`, computes a single fill limb `if B / 2 ≤ msb then B - 1 else 0` via
-`fullDomainPBS` and reuses it for every index `i ≥ k` (performing no PBS when `k' ≤ k`). -/
+`fullDomainPBS` and reuses it for every index `i ≥ k` (returning `A` without PBS when `k' = k`). -/
 @[expose] def tfheSignedExtend {n d q ℓ_br ℓ_ks ℓ_pf : ℕ} [NeZero d]
     (B b_br b_ks b_pf b_out ℓ_out : ℕ) (cbk : CircuitBootKey n d q ℓ_br ℓ_pf)
     (ksk : LWEKeySwitchKey d n q ℓ_ks) :
-    ∀ {k k' : ℕ}, (Fin k → LWECiphertext n q) → Vector (LWECiphertext n q) k'
-  | 0, _, _ => Vector.ofFn fun _ => lweConst (2 * B) q 0
-  | m + 1, k', A =>
-    if m + 1 < k' then
+    ∀ {k k' : ℕ}, k ≤ k' → (Fin k → LWECiphertext n q) → Vector (LWECiphertext n q) k'
+  | 0, _, _, _ => Vector.ofFn fun _ => lweConst (2 * B) q 0
+  | m + 1, k', hk, A =>
+    if hlt : m + 1 < k' then
       let fill := materializeLWECt (fullDomainPBS b_br b_ks b_pf b_out ℓ_out cbk ksk
         (radixLUT (2 * B) d q fun u => if B / 2 ≤ u then B - 1 else 0) (A (Fin.last m)))
       Vector.ofFn fun i => if hi : i.val < m + 1 then A ⟨i.val, hi⟩ else fill
     else
-      Vector.ofFn fun i => if hi : i.val < m + 1 then A ⟨i.val, hi⟩ else lweConst (2 * B) q 0
+      Vector.ofFn fun i =>
+        A ⟨i.val, lt_of_lt_of_le i.isLt (le_of_eq (Nat.le_antisymm (not_lt.mp hlt) hk))⟩
 
 /-- Correctness of `tfheSignedExtend` for `k ≤ k'`: preserves `signedOfDigits` exactly, keeps low
 limbs at noise `≤ B_in`, and puts extended limbs at noise `≤ if k = 0 then 0 else B_fd`, guarding
@@ -878,7 +881,7 @@ theorem tfheSignedExtend_correct {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ} [NeZero
     (ha_lt : ∀ i, a i < B) (hA : ∀ i, EncryptsLimb (2 * B) s_in B_in (A i) (a i)) :
     let B_fd := fullDomainPBSNoiseBound n d b_br ℓ_br B_br B_S b_ks ℓ_ks B_ks b_pf ℓ_pf B_pf
       b_out ℓ_out
-    let res := tfheSignedExtend (k' := k') B b_br b_ks b_pf b_out ℓ_out cbk ksk A
+    let res := tfheSignedExtend B b_br b_ks b_pf b_out ℓ_out cbk ksk hk A
     ∃ ext : Fin k' → ℕ, (∀ i, ext i < B) ∧
       (∀ i : Fin k', if i.val < k then EncryptsLimb (2 * B) s_in B_in (res.get i) (ext i)
         else EncryptsLimb (2 * B) s_in (if k = 0 then 0 else B_fd) (res.get i) (ext i)) ∧
@@ -933,16 +936,16 @@ theorem tfheSignedExtend_correct {n d q ℓ_br ℓ_ks ℓ_pf k k' : ℕ} [NeZero
             exact congrArg (signedOfDigits B) (funext fun i => by
               simp only [mkExt, i.isLt, ↓reduceDIte, Fin.eta])
       refine ⟨mkExt k', hmk_lt k', fun i => ?_, hval k' hk⟩
-      simp only [tfheSignedExtend, hlt, ↓reduceIte, mkExt, hne]
+      simp only [tfheSignedExtend, hlt, ↓reduceDIte, ↓reduceIte, mkExt, hne]
       split_ifs with hi
       · exact encryptsLimb_ofFn_get (i := i) (by simpa only [hi, ↓reduceDIte] using hA ⟨i.val, hi⟩)
       · exact encryptsLimb_ofFn_get (i := i) (by
           simpa only [hi, ↓reduceDIte] using encryptsLimb_matFDPBS (hBd hne hlt) (hkeys hne hlt)
             le_rfl (hflat_margin hne hlt) (hA (Fin.last m)) (by split_ifs <;> omega))
-    · obtain rfl : k' = m + 1 := by omega
+    · obtain rfl : k' = m + 1 := Nat.le_antisymm (not_lt.mp hlt) hk
       exact ⟨a, ha_lt, fun i => by
-        simpa only [tfheSignedExtend, hlt, i.isLt, ↓reduceIte] using encryptsLimb_ofFn_get (i := i)
-          (by simpa only [i.isLt, ↓reduceDIte, Fin.eta] using hA i), rfl⟩
+        simpa only [tfheSignedExtend, hlt, i.isLt, ↓reduceDIte, ↓reduceIte] using
+          encryptsLimb_ofFn_get (i := i) (by simpa only [Fin.eta] using hA i), rfl⟩
 
 /-! ### 5. Concrete Non-Degenerate Witnesses (`B = 4`, `k = 2`, `d = 16`, `q = 2 ^ 28 - 1`) -/
 
@@ -1087,12 +1090,13 @@ private example :
     (∃ ext : Fin 3 → ℕ, (∀ i, ext i < 4) ∧ signedOfDigits 4 ext = -5 ∧
       ∀ i, if i.val < 2 then
           EncryptsLimb 8 ![true] 2
-            ((tfheSignedExtend (k' := 3) 4 1 1 1 1 28 witCBK witKSK (mkA ![3, 2])).get i) (ext i)
+            ((tfheSignedExtend (k' := 3) 4 1 1 1 1 28 witCBK witKSK (by decide) (mkA ![3, 2])).get
+              i) (ext i)
         else
           EncryptsLimb 8 ![true]
             (fullDomainPBSNoiseBound 1 16 1 28 1 1 1 28 1 1 28 1 1 28)
-            ((tfheSignedExtend (k' := 3) 4 1 1 1 1 28 witCBK witKSK (mkA ![3, 2])).get i)
-            (ext i)) ∧
+            ((tfheSignedExtend (k' := 3) 4 1 1 1 1 28 witCBK witKSK (by decide) (mkA ![3, 2])).get
+              i) (ext i)) ∧
     (∀ (cbk : CircuitBootKey 1 3 4 1 1) (ksk : LWEKeySwitchKey 3 1 4 1),
       ZMod.modulusSwitch 0
         ((tfheSignedLt 0 1 1 1 1 1 cbk ksk Fin.elim0 Fin.elim0).phase
@@ -1103,7 +1107,7 @@ private example :
       EncryptsLimb 2 ![false] 0 (tfheSignedSignBit 1 1 1 1 1 1 cbk ksk Fin.elim0) 0 ∧
       ∃ ext : Fin 1 → ℕ, signedOfDigits 3 ext = 1 ∧
         ∀ i, EncryptsLimb 6 ![false] 0
-          ((tfheSignedExtend (k := 1) (k' := 1) 3 1 1 1 1 1 cbk ksk
+          ((tfheSignedExtend (k := 1) (k' := 1) 3 1 1 1 1 1 cbk ksk le_rfl
             (fun _ => lweConst 6 4 1)).get i)
           (ext i)) := by
   have hlt := tfheSignedLt_decode_correct (k := 2) 4 2 1 1 1 1 28 1 1 1 1 (fun _ => by decide)
@@ -1143,5 +1147,35 @@ private example :
     by simpa [signedOfDigits] using hsb1,
     ext3, hext3_val.trans (by decide),
     fun i => by simpa only [i.isLt, ↓reduceIte] using hext3_enc i⟩
+
+-- Sign-extension boundary witness at `B = 4`: widening `2 → 3` preserves `+2` (`![2, 0]`; negative
+-- widening `-5` is checked above), whereas narrowing `2 → 1` flips `+2` (`![2]`) to `-2` and `-3`
+-- (`![1]`) to `+1` and admits no valid 1-limb base-4 representation of `+2` or `-3`.
+private example :
+    let mkA (v : Fin 2 → ℕ) : Fin 2 → LWECiphertext 1 268435455 := fun i => witCt ![1] 1 (v i)
+    (∃ ext : Fin 3 → ℕ, signedOfDigits 4 ext = 2 ∧
+      ∀ i, EncryptsLimb 8 ![true] (fullDomainPBSNoiseBound 1 16 1 28 1 1 1 28 1 1 28 1 1 28)
+        ((tfheSignedExtend (k' := 3) 4 1 1 1 1 28 witCBK witKSK (by decide) (mkA ![2, 0])).get i)
+        (ext i)) ∧
+    signedOfDigits 4 (![2, 0] : Fin 2 → ℕ) = 2 ∧
+    signedOfDigits 4 (![2] : Fin 1 → ℕ) = -2 ∧
+    signedOfDigits 4 (![1, 3] : Fin 2 → ℕ) = -3 ∧
+    signedOfDigits 4 (![1] : Fin 1 → ℕ) = 1 ∧
+    (∀ out : Fin 1 → ℕ, (∀ i, out i < 4) →
+      signedOfDigits 4 out ≠ 2 ∧ signedOfDigits 4 out ≠ -3) := by
+  intro mkA
+  obtain ⟨ext, _, hext_enc, hext_val⟩ :=
+    tfheSignedExtend_correct (k := 2) (k' := 3) 4 2 1 1 1 1 28 1 1 1 1 (fun h _ => by simp at h)
+      (fun _ _ => by decide) (by decide) (fun _ _ => by decide) ![true] witCBK witKSK
+      (fun _ _ => witValidKeys) (fun _ _ => by decide) (mkA ![2, 0]) ![2, 0] (by decide)
+      (fun i => witEnc ![1] 1 (by decide) _ (by fin_cases i <;> decide))
+  refine ⟨⟨ext, hext_val.trans (by decide), fun i => ?_⟩,
+    by decide, by decide, by decide, by decide, fun out hout => ?_⟩
+  · have hi := hext_enc i
+    by_cases h : i.val < 2
+    · exact encryptsLimb_mono (by decide : 2 ≤ _) (by simpa only [h, ↓reduceIte] using hi)
+    · simpa only [h, OfNat.ofNat_ne_zero, ↓reduceIte] using hi
+  · have hb := signedOfDigits_bounds (by decide : 1 ≤ 1) (by decide : 2 ∣ 4) out hout
+    omega
 
 end Cslib.Crypto.RLWE.TFHE

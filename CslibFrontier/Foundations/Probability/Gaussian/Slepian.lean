@@ -9,6 +9,7 @@ module
 -- `Slepian.lean`)
 
 public import CslibFrontier.Foundations.Probability.Gaussian.CDF
+public import CslibFrontier.Foundations.Probability.Gaussian.MillsRatio
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Probability.Distributions.Gaussian.Multivariate
 import CslibFrontier.Foundations.Data.Finset.ApplyUpdate
@@ -44,9 +45,9 @@ For `k = 3`, a non-zero triple straddles `0` if and only if `4` of its `6` order
 sign, so Sheppard's formula [Sheppard1899] gives `equicorrStraddle 3 ρ = (3 / (2π)) arccos ρ`
 (`equicorrStraddle_three`), which in turn evaluates the quadratic centered-cdf moment
 `∫_{z > 0} φ(z) (Φ(γ z) - 1/2) ^ 2` in closed form (`two_mul_integral_Ioi_cdf_sub_half_sq`).
-Together with alternating Taylor bounds for `exp (-u)` and Gordon's rational Mill's-ratio tail
-lower bound `(B / (B² + 1)) φ(B) ≤ 1 - Φ(B)` (`div_sq_add_one_mul_gaussianPDFReal_le`, proved
-self-contained here; cf. [Vershynin2018, Proposition 2.1.2], which records the weaker
+Together with alternating Taylor bounds for `exp (-u)` and Gordon's rational Mills-ratio tail
+lower bound `(B / (B² + 1)) φ(B) ≤ 1 - Φ(B)` (`div_sq_add_one_mul_gaussianPDFReal_le`, from
+`Gaussian.MillsRatio`; cf. [Vershynin2018, Proposition 2.1.2], which records the weaker
 `(1 / B - 1 / B³) φ(B)` bound for `B > 1`), this yields rational upper bounds on
 `equicorrStraddle k ρ` for `k ∈ {4, 5, 6, 7}` (`equicorrStraddle_le_of_poly`).
 
@@ -120,9 +121,6 @@ private theorem abs_gaussianPDFReal_le_one (x : ℝ) : |φ x| ≤ 1 := by
   refine (gaussianPDFReal_le 0 1 x).trans ?_
   simpa only [NNReal.coe_one, mul_one] using
     inv_le_one_of_one_le₀ (one_le_sqrt.2 (by linarith [two_le_pi]))
-
-private theorem gaussianPDFReal_zero_neg (x : ℝ) : φ (-x) = φ x := by
-  simp [gaussianPDFReal_def]
 
 private theorem abs_cdf_le_one (x : ℝ) : |Φ x| ≤ 1 :=
   (abs_of_nonneg (cdf_nonneg _ x)).trans_le (cdf_le_one _ x)
@@ -660,7 +658,7 @@ private theorem equicorr_orthants_eq {α : Type*} [Fintype α] [DecidableEq α] 
       hlower (-t), ← integral_neg_eq_self]
     refine integral_congr_ae (ae_of_all _ fun z => ?_)
     dsimp only
-    rw [gaussianPDFReal_zero_neg, show (-t - √ρ * -z) / s = -((t - √ρ * z) / s) by ring,
+    rw [gaussianPDFReal_neg, show (-t - √ρ * -z) / s = -((t - √ρ * z) / s) by ring,
       cdf_gaussianReal_neg one_ne_zero]
   rw [hlower t, hupper, equicorrNonStraddle, ← integral_add]
   · exact integral_congr_ae (ae_of_all _ fun _ => by simp only [s, mul_add])
@@ -721,7 +719,7 @@ private theorem equicorrNonStraddle_zero_le {k : ℕ} {ρ : ℝ} (hρ0 : 0 ≤ �
     rw [equicorrNonStraddle, equicorrNonStraddle, ← integral_neg_eq_self]
     refine integral_congr_ae (ae_of_all _ fun z => ?_)
     dsimp only
-    rw [gaussianPDFReal_zero_neg,
+    rw [gaussianPDFReal_neg,
       show (-u - √ρ * -z) / √(1 - ρ) = -((u - √ρ * z) / √(1 - ρ)) by ring,
       cdf_gaussianReal_neg one_ne_zero]
     ring
@@ -770,7 +768,7 @@ private theorem equicorrNonStraddle_zero_le {k : ℕ} {ρ : ℝ} (hρ0 : 0 ≤ �
     have h1 := hm (c * y)
     have h2 := hm (-c * y)
     have hφy := gaussianPDFReal_nonneg 0 1 y
-    simp only [H, gaussianPDFReal_zero_neg, mul_neg, neg_mul, sub_neg_eq_add,
+    simp only [H, gaussianPDFReal_neg, mul_neg, neg_mul, sub_neg_eq_add,
       ← sub_eq_add_neg, Pi.zero_apply] at h1 h2 ⊢
     nlinarith
   have hHint : 0 ≤ ∫ y, H y := by linarith
@@ -922,7 +920,7 @@ private theorem integral_gaussianPDFReal_mul_cdf_sub_half_pow_even (γ : ℝ) {d
     ∫ z, φ z * (Φ (γ * z) - 1 / 2) ^ d =
       2 * ∫ z in Ioi (0 : ℝ), φ z * (Φ (γ * z) - 1 / 2) ^ d := by
   have hψ (z : ℝ) : φ (-z) * (Φ (γ * -z) - 1 / 2) ^ d = φ z * (Φ (γ * z) - 1 / 2) ^ d := by
-    rw [gaussianPDFReal_zero_neg, mul_neg, cdf_gaussianReal_neg one_ne_zero,
+    rw [gaussianPDFReal_neg, mul_neg, cdf_gaussianReal_neg one_ne_zero,
       show 1 - Φ (γ * z) - 1 / 2 = -(Φ (γ * z) - 1 / 2) by ring, hd.neg_pow]
   have h := integral_comp_neg_Ioi 0 fun z => φ z * (Φ (γ * z) - 1 / 2) ^ d
   simp only [hψ, neg_zero] at h
@@ -997,44 +995,6 @@ theorem sum_odd_taylor_le_exp_neg (m : ℕ) {u : ℝ} (hu : 0 ≤ u) :
   have h := exp_neg_taylor_nonneg (2 * m + 1) hu
   rw [Odd.neg_one_pow ⟨m, rfl⟩] at h
   linarith
-
-/-- Gordon's rational Mill's-ratio lower bound for the standard Gaussian tail: for every `B : ℝ`,
-`(B / (B² + 1)) φ(B) ≤ 1 - Φ(B)` (proved self-contained by monotonicity; cf.
-[Vershynin2018, Proposition 2.1.2], which records the weaker `(1 / B - 1 / B³) φ(B)` lower bound
-for `B > 1`). -/
-theorem div_sq_add_one_mul_gaussianPDFReal_le (B : ℝ) :
-    B / (B ^ 2 + 1) * φ B ≤ 1 - Φ B := by
-  let g : ℝ → ℝ := fun x => (1 - Φ x) - x / (x ^ 2 + 1) * φ x
-  have hg_deriv (x : ℝ) : HasDerivAt g (-(2 / (x ^ 2 + 1) ^ 2 * φ x)) x := by
-    have hden : x ^ 2 + 1 ≠ 0 := by positivity
-    refine (((hasDerivAt_cdf_gaussianReal 0 one_ne_zero x).const_sub (1 : ℝ)).sub
-      (((hasDerivAt_id' x).div ((hasDerivAt_pow 2 x).add_const 1) hden).mul
-        (by simpa [sub_zero, NNReal.coe_one, div_one] using
-          hasDerivAt_gaussianPDFReal 0 1 x))).congr_deriv ?_
-    simp only [Nat.cast_ofNat, Pi.div_apply]
-    field_simp [hden]
-    ring
-  have hanti : AntitoneOn g (Ici B) :=
-    antitoneOn_of_hasDerivWithinAt_nonpos (convex_Ici B)
-      (fun x _ => (hg_deriv x).continuousAt.continuousWithinAt)
-      (fun x _ => (hg_deriv x).hasDerivWithinAt)
-      (fun x _ => neg_nonpos.2 <| mul_nonneg (by positivity) (gaussianPDFReal_nonneg 0 1 x))
-  have hlim : Tendsto g atTop (nhds 0) := by
-    have h2 : Tendsto (fun x => x / (x ^ 2 + 1) * φ x) atTop (nhds 0) := by
-      refine squeeze_zero_norm' (a := φ) ?_ ?_
-      · filter_upwards [eventually_ge_atTop (0 : ℝ)] with x hx
-        have hφx := gaussianPDFReal_nonneg 0 1 x
-        rw [Real.norm_eq_abs, abs_mul, abs_of_nonneg (by positivity), abs_of_nonneg hφx]
-        exact mul_le_of_le_one_left hφx
-          ((div_le_one (by positivity)).mpr (by nlinarith [sq_nonneg (x - 1)]))
-      · simp only [gaussianPDFReal_def, sub_zero, NNReal.coe_one, mul_one]
-        simpa using tendsto_const_nhds.mul
-          (tendsto_exp_atBot.comp ((tendsto_neg_atTop_atBot.comp
-            (tendsto_pow_atTop (by norm_num : 2 ≠ 0))).atBot_div_const two_pos))
-    simpa [g] using ((tendsto_const_nhds (x := (1 : ℝ))).sub
-      (tendsto_cdf_atTop (gaussianReal 0 1))).sub h2
-  exact sub_nonneg.1 (le_of_tendsto hlim
-    ((eventually_ge_atTop B).mono fun x hx => hanti (mem_Ici.mpr le_rfl) (mem_Ici.mpr hx) hx))
 
 /-! ### Rational polynomial arithmetic for certifying `equicorrStraddle` -/
 

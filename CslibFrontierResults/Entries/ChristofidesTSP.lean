@@ -32,6 +32,14 @@ register_result "christofides-metric-tsp" where
     Cslib.Algorithms.Lean.TSP.christofides_perm,
     Cslib.Algorithms.Lean.TSP.two_mul_cycleCost_christofides_le_three_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Williamson and \
+    Shmoys (2011) authors' electronic web edition book.pdf (SHA-256 f890311c), Section 2.4, \
+    Theorem 2.13 (printed/PDF p. 46, proof pp. 46-47). Verified all four theorems and two \
+    corollaries certify feasibility, the 3/2 approximation ratio, and native multi-tape \
+    ComputableInPolyTime using Kruskal MST, Edmonds blossom matching, Euler circuit, and \
+    shortcutting; scope accurately notes natural binary weights."
   scope := "Metric TSP on natural-valued distance matrices encoded by encDistMatrix (binary \
     entries) with binary tour output encList encNat; cities are 0, …, D.length - 1, missing or \
     ragged entries read 0, and diagonal entries need not be zero. Combines Kruskal's MST, \

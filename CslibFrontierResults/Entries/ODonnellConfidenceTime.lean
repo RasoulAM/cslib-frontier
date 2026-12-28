@@ -31,6 +31,14 @@ register_result "odonnell-validation-time" where
     Cslib.MachineLearning.UniformLearning.Validation.computableInPolyTime_runCode,
     Cslib.MachineLearning.UniformLearning.Validation.runCode_evalPrefix
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, Section 3.6, Exercise 3.40(a), printed p. 89, with Section 3.4, pp. \
+    78-79): native multitape machines Validation.plan and Validation.check match hypothesis \
+    testing for circuits of size <= T (accept <= eps/2, reject > eps with probability >= 1 - \
+    delta) in time poly(n, T, 1/eps) * log(1/delta). Pinned source: arXiv:2105.10386v1 (May 2021), \
+    https://arxiv.org/pdf/2105.10386v1.pdf (419 pp., SHA-256 624b33577351086b)."
   scope := "For 0 < ε ≤ 1/2 and 0 < δ ≤ 1/2, the first machine computes the batch size and \
     cutoff from unary ⌈8/ε⌉ and binary ⌈log(2/δ)⌉. On fresh uniform examples the test accepts \
     error at most ε/2 and rejects error above ε except with probability at most δ. With a \
@@ -58,6 +66,14 @@ register_result "odonnell-confidence-time" where
     Cslib.MachineLearning.UniformLearning.Validation.computableInPolyTime_winner,
     Cslib.MachineLearning.UniformLearning.Validation.winner_eq_selectBest
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, Section 3.6, Exercise 3.40(b), printed pp. 89-90, with Section 3.4, pp. \
+    78-79): native multitape TM Validation.boost matches confidence amplification from 9/10 at \
+    error eps/2 to 1 - delta at error eps in time poly(n, T, 1/eps) * log(1/delta), explicitly \
+    noting and correcting O'Donnell's printed eps typo. Pinned source: arXiv:2105.10386v1 (May \
+    2021), https://arxiv.org/pdf/2105.10386v1.pdf (419 pp., SHA-256 624b33577351086b)."
   scope := "For 0 < ε, δ ≤ 1/2, suppose a polynomial-time trainer on T-padded inputs \
     achieves error ε/2 with probability at least 9/10. The amplifier achieves error ε \
     with probability at least 1 − δ. It selects a circuit per prefix by local validation \

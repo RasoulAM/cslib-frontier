@@ -6,6 +6,7 @@ Authors: Olivia Daniels
 module
 -- upstream: candidate
 public import CslibFrontier.Logics.Propositional.Algebraic.Hitting.Unary
+import CslibFrontier.Foundations.Data.Nat.SizeList
 import CslibFrontier.Tactic.LinarithCast
 
 /-!
@@ -60,69 +61,6 @@ namespace Cslib.Logic.PL.Hitting
 
 open MvPolynomial
 
-section NzCount
-
-variable {R : Type*} [Zero R]
-
-open scoped Classical in
-/-- Cost `1` for a nonzero coefficient and `0` for zero: the cost of a family of multipliers is its
-number of monomials. -/
-private noncomputable def nzCount (a : R) : ℕ := if a = 0 then 0 else 1
-
-private theorem nzCount_zero : nzCount (0 : R) = 0 := by simp [nzCount]
-
-private theorem nzCount_le_one (a : R) : nzCount a ≤ 1 := by
-  unfold nzCount
-  split_ifs <;> omega
-
-private theorem nzCount_eq_one {a : R} (h : a ≠ 0) : nzCount a = 1 := by simp [nzCount, h]
-
-variable {V : Type*}
-
-private theorem sum_nzCount_le (L : List (WeightedClause R V)) :
-    (L.map fun t => nzCount t.weight).sum ≤ L.length := by
-  induction L with
-  | nil => simp
-  | cons t L ih =>
-    simp only [List.map_cons, List.sum_cons, List.length_cons]
-    have := nzCount_le_one t.weight
-    omega
-
-private theorem sum_nzCount_eq {L : List (WeightedClause R V)} (h : ∀ t ∈ L, t.weight ≠ 0) :
-    (L.map fun t => nzCount t.weight).sum = L.length := by
-  induction L with
-  | nil => simp
-  | cons t L ih =>
-    have ih' := ih fun t' ht' => h t' (List.mem_cons_of_mem _ ht')
-    simp only [List.map_cons, List.sum_cons, List.length_cons, ih']
-    rw [nzCount_eq_one (h t List.mem_cons_self)]
-    omega
-
-end NzCount
-
-section NzCountAdd
-
-variable {R : Type*} [AddZeroClass R]
-
-private theorem nzCount_add_le (a b : R) : nzCount (a + b) ≤ nzCount a + nzCount b := by
-  unfold nzCount
-  split_ifs <;> first | omega | (exfalso; simp_all)
-
-end NzCountAdd
-
-section CostPoly
-
-variable {R : Type*} [CommSemiring R]
-
-private theorem coeffCost_nzCount {ι σ : Type*} [Fintype ι] (P : ι → MvPolynomial σ R) :
-    coeffCost nzCount P = ∑ i, (P i).support.card := by
-  unfold coeffCost polyCost
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [Finset.card_eq_sum_ones]
-  exact Finset.sum_congr rfl fun m hm => nzCount_eq_one (mem_support_iff.1 hm)
-
-end CostPoly
-
 section General
 
 variable {V : Type*} [Fintype V] [DecidableEq V] {R : Type*} [CommRing R] [Nontrivial R]
@@ -140,14 +78,8 @@ theorem exists_nsr_monomials_of_isWeightedRefutation {φ : CNF V}
       NS.IsProof (φ.toPCRPolys R) P 1 ∧ 2 * NS.degree (φ.toPCRPolys R) P ≤ 3 * W + 2 ∧
       (∀ i, (∃ K ∈ φ, (φ.toPCRPolys R).get i = K.toPCRPoly R) → ∀ m, (P i).coeff m ∈ A) ∧
       ∑ i, (P i).support.card ≤ L.length + (L.length + 1) ^ 2 := by
-  obtain ⟨P, h1, -, h3, h4, -, h6⟩ := exists_nsr_cost_of_isWeightedRefutation hL hW A hA
-    (0 : AddGroupSeminorm R) nzCount nzCount_zero nzCount_add_le (M := 1)
-    fun x _ => nzCount_le_one x
-  refine ⟨P, h1, h3, h4, ?_⟩
-  rw [← coeffCost_nzCount]
-  have h7 := sum_nzCount_le L
-  rw [one_mul] at h6
-  omega
+  obtain ⟨P, h1, h3, h4, -, h6⟩ := exists_nsr_card_support_of_isWeightedRefutation hL hW A hA
+  exact ⟨P, h1, h3, h4, h6⟩
 
 /-- **Theorem 3.4**, item 1, of [Braulov, Filmus, Smal][BraulovFilmusSmal2026], from
 Nullstellensatz to hitting refutations, over every nontrivial commutative ring (in particular
@@ -331,7 +263,7 @@ theorem exists_nsr_binary_of_isWeightedRefutation {φ : CNF V} {L : List (Weight
       have := natAbs_le_of_norm_le hx
       omega
     have h2 := bitCost_le_of_natAbs_le h1
-    have h3 := size_one_add_sum_le L fun t => t.weight.natAbs
+    have h3 := Cslib.ForMathlib.Nat.size_one_add_sum_le L fun t => t.weight.natAbs
     have h4 : (L.map fun t => Nat.size t.weight.natAbs).sum ≤ binarySize L :=
       List.sum_le_sum fun t _ => size_le_bitCost t.weight
     have h5 : Nat.size (1 + unarySize L) ≤ binarySize L + 1 := by

@@ -63,10 +63,11 @@ programmable bootstrapping (`treeSelectLWE` and `treePBS`, background:
   `treePBS_correct`, and `treePBS_decode_correct` under independent sampling of masks, digit
   errors, and key errors conditional on `(s_in, S)`. No variance-based blind-rotation or PFKS
   noise bound is proved here.
-* **Arbitrary positive modulus and radix**: unlike `wopPBS` and
+* **Arbitrary positive modulus and divisor radix**: unlike `wopPBS` and
   `CslibFrontier/Crypto/Computational/RLWE/TFHE/LargePrecisionNoise.lean`, every theorem here
   works for arbitrary `q > 0` (including even / power-of-two moduli, with no `Odd q` requirement)
-  and arbitrary radix `B` (no `B ∣ d` requirement). The main `_le`, `_le_of_subgaussian`,
+  and every radix `B` satisfying `B ∣ d` (ruling out over-radix collapse and positive-half dead
+  zones). The main `_le`, `_le_of_subgaussian`,
   `_eq_one`, and `_halfStep_eq_one` theorems drop `[NeZero q]` by deriving it from `hbudget` (or
   `hp` and `hB_lt`, without requiring `0 < E`), and guard `s_in`, `bk`, `ksk`, and `pfks`
   hypotheses and tail charges on `W < n`, `k ≠ 0`, `n ≠ 0`, `n ≠ 0 ∨ 2 ≤ k`, and `2 ≤ k`.
@@ -201,47 +202,49 @@ private theorem sum_toNNReal_pfks_tail (n d ℓ_pf B B_pfks : ℕ) (σ_pf : ℝ�
   ring
 
 /-- Evaluation-key bundle for `treeSelectLWE` and `treePBS`, grouping the RGSW bootstrapping key
-`bk`, the LWE key-switching key `ksk`, and the `B` private functional key-switching keys `pfks`
-targeting `treeBlockPoly B d q j`. -/
+`bk`, the LWE key-switching key `ksk`, and the `B ∣ d`-validated private functional key-switching
+bundle `pfks : TreePFKSKey n d q ℓ_pf B`. -/
 structure TreePBSEvalKey (n d q ℓ_br ℓ_ks ℓ_pf B : ℕ) where
   /-- RGSW bootstrapping key encrypting `s_in` under `S`. -/
   bk : Fin n → RGSWCiphertext d q ℓ_br
   /-- LWE key-switching key mapping `S.coeffs` back to `s_in`. -/
   ksk : LWEKeySwitchKey d n q ℓ_ks
-  /-- `B` private functional key-switching keys targeting `treeBlockPoly B d q j`. -/
-  pfks : Fin B → PrivFuncKSKey n d q ℓ_pf
+  /-- `B ∣ d`-validated private functional key-switching keys targeting
+  `treeBlockPoly B d q dvd j`. -/
+  pfks : TreePFKSKey n d q ℓ_pf B
 
-/-- Independent sampling distribution of `B` private functional key-switching keys targeting the
-disjoint block indicator polynomials `treeBlockPoly B d q j`, reusing `pfksKeyLaw`. -/
-@[expose] noncomputable def treePFKSLaw {n d q ℓ_pf B : ℕ} [NeZero q] (b_pf : ℕ)
+/-- Independent sampling distribution of a `TreePFKSKey` targeting the disjoint block indicator
+polynomials `treeBlockPoly B d q hBd j`, reusing `pfksKeyLaw`. -/
+@[expose] noncomputable def treePFKSLaw {n d q ℓ_pf B : ℕ} [NeZero q] (hBd : B ∣ d) (b_pf : ℕ)
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → ZMod q)
     (pfksErrLaws : Fin B →
       PMF ((Fin n → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d))) :
-    PMF (Fin B → PrivFuncKSKey n d q ℓ_pf) :=
-  PMF.piFin fun j => pfksKeyLaw b_pf S s_in (treeBlockPoly B d q j) (pfksErrLaws j)
+    PMF (TreePFKSKey n d q ℓ_pf B) :=
+  (PMF.piFin fun j => pfksKeyLaw b_pf S s_in (treeBlockPoly B d q hBd j) (pfksErrLaws j)).map
+    (TreePFKSKey.mk hBd)
 
 /-- Joint sampling distribution of `TreePBSEvalKey` for `treeSelectLWE` and `treePBS`, drawing
-`bk` via `bkLaw`, `pfks` via `treePFKSLaw`, and `ksk` via `lweKskLaw` independently conditional on
-`(s_in, S)`. -/
+`bk` via `bkLaw`, `pfks` via `treePFKSLaw hBd`, and `ksk` via `lweKskLaw` independently conditional
+on `(s_in, S)`. -/
 @[expose] noncomputable def treePBSEvalKeyLaw {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero q]
-    (b_g b_ks b_pf : ℕ) (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
+    (hBd : B ∣ d) (b_g b_ks b_pf : ℕ) (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
     (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
     (kskErrLaw : PMF (Fin d → Fin ℓ_ks → ℤ))
     (pfksErrLaws : Fin B →
       PMF ((Fin n → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d))) :
     PMF (TreePBSEvalKey n d q ℓ_br ℓ_ks ℓ_pf B) := do
   let bk ← bkLaw b_g S s_in bkErrLaw
-  let pfks ← treePFKSLaw b_pf S (binarySecret q s_in) pfksErrLaws
+  let pfks ← treePFKSLaw hBd b_pf S (binarySecret q s_in) pfksErrLaws
   let ksk ← lweKskLaw b_ks (binarySecret q s_in) S.coeffs kskErrLaw
   pure ⟨bk, ksk, pfks⟩
 
-/-- `B`-tail union bound for continuations sampling `pfks` from `treePFKSLaw`. -/
-theorem toOuterMeasure_treePFKSLaw_bind_le {n d q ℓ_pf B : ℕ} [NeZero q]
+/-- `B`-tail union bound for continuations sampling `pfks` from `treePFKSLaw hBd`. -/
+theorem toOuterMeasure_treePFKSLaw_bind_le {n d q ℓ_pf B : ℕ} [NeZero q] (hBd : B ∣ d)
     (b_pf B_pfks : ℕ) (S : Negacyclic (ZMod q) d) (s_in : Fin n → ZMod q)
     (pfksErrLaws : Fin B →
       PMF ((Fin n → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (δ_pf : Fin B → ℝ≥0) (δ_rest : ℝ≥0) (ev : Set Bool)
-    (cont : (Fin B → PrivFuncKSKey n d q ℓ_pf) → PMF Bool)
+    (cont : TreePFKSKey n d q ℓ_pf B → PMF Bool)
     (hpf : ∀ j : Fin B, (pfksErrLaws j).toOuterMeasure
       {err | ¬ ((∀ i r c, |(err.1 i r).coeffs c| ≤ B_pfks) ∧
         ∀ r c, |(err.2 r).coeffs c| ≤ B_pfks)} ≤ δ_pf j)
@@ -249,28 +252,29 @@ theorem toOuterMeasure_treePFKSLaw_bind_le {n d q ℓ_pf B : ℕ} [NeZero q]
       (∃ (e_m : Fin B → Fin n → Fin ℓ_pf → Negacyclic ℤ d)
         (e_b : Fin B → Fin ℓ_pf → Negacyclic ℤ d),
         (∀ j : Fin B,
-          IsPrivFuncKSK b_pf S s_in (treeBlockPoly B d q j) (pfks j) (e_m j) (e_b j)) ∧
+          IsPrivFuncKSK b_pf S s_in (treeBlockPoly B d q pfks.dvd j) (pfks.keys j)
+            (e_m j) (e_b j)) ∧
         (∀ j i r c, |(e_m j i r).coeffs c| ≤ B_pfks) ∧
         (∀ j r c, |(e_b j r).coeffs c| ≤ B_pfks)) →
       (cont pfks).toOuterMeasure ev ≤ δ_rest) :
-    ((treePFKSLaw b_pf S s_in pfksErrLaws).bind cont).toOuterMeasure ev ≤
+    ((treePFKSLaw hBd b_pf S s_in pfksErrLaws).bind cont).toOuterMeasure ev ≤
       ↑((∑ j : Fin B, δ_pf j) + δ_rest) := by
   classical
   let good (j : Fin B) (k : PrivFuncKSKey n d q ℓ_pf) : Prop :=
-    ∃ e_m e_b, IsPrivFuncKSK b_pf S s_in (treeBlockPoly B d q j) k e_m e_b ∧
+    ∃ e_m e_b, IsPrivFuncKSK b_pf S s_in (treeBlockPoly B d q hBd j) k e_m e_b ∧
       (∀ i r c, |(e_m i r).coeffs c| ≤ B_pfks) ∧ ∀ r c, |(e_b r).coeffs c| ≤ B_pfks
   have hbad_j (j : Fin B) :
-      (pfksKeyLaw b_pf S s_in (treeBlockPoly B d q j) (pfksErrLaws j)).toOuterMeasure
+      (pfksKeyLaw b_pf S s_in (treeBlockPoly B d q hBd j) (pfksErrLaws j)).toOuterMeasure
         {k | ¬ good j k} ≤ δ_pf j := by
     have hmap :
-        (pfksKeyLaw b_pf S s_in (treeBlockPoly B d q j) (pfksErrLaws j)).toOuterMeasure
+        (pfksKeyLaw b_pf S s_in (treeBlockPoly B d q hBd j) (pfksErrLaws j)).toOuterMeasure
           {k | ¬ good j k} =
-        ((pfksKeyLaw b_pf S s_in (treeBlockPoly B d q j) (pfksErrLaws j)).bind fun k =>
+        ((pfksKeyLaw b_pf S s_in (treeBlockPoly B d q hBd j) (pfksErrLaws j)).bind fun k =>
           PMF.pure (decide (¬ good j k))).toOuterMeasure {true} := by
       have h1 :
-          (pfksKeyLaw b_pf S s_in (treeBlockPoly B d q j) (pfksErrLaws j)).toOuterMeasure
+          (pfksKeyLaw b_pf S s_in (treeBlockPoly B d q hBd j) (pfksErrLaws j)).toOuterMeasure
             {k | ¬ good j k} =
-          ((pfksKeyLaw b_pf S s_in (treeBlockPoly B d q j) (pfksErrLaws j)).map fun k =>
+          ((pfksKeyLaw b_pf S s_in (treeBlockPoly B d q hBd j) (pfksErrLaws j)).map fun k =>
             decide (¬ good j k)).toOuterMeasure {true} := by
         rw [PMF.toOuterMeasure_map_apply]
         congr 1
@@ -280,7 +284,7 @@ theorem toOuterMeasure_treePFKSLaw_bind_le {n d q ℓ_pf B : ℕ} [NeZero q]
       rfl
     rw [hmap]
     simpa only [add_zero] using
-      toOuterMeasure_pfksKeyLaw_bind_le b_pf B_pfks S s_in (treeBlockPoly B d q j)
+      toOuterMeasure_pfksKeyLaw_bind_le b_pf B_pfks S s_in (treeBlockPoly B d q hBd j)
         (pfksErrLaws j) (δ_pf j) 0 {true} (fun k => PMF.pure (decide (¬ good j k))) (hpf j)
         fun k hk => by
           have hg : good j k := hk
@@ -288,17 +292,19 @@ theorem toOuterMeasure_treePFKSLaw_bind_le {n d q ℓ_pf B : ℕ} [NeZero q]
             hg, not_true_eq_false, ↓reduceIte]
           exact zero_le
   have htail := toOuterMeasure_piFin_not_forall_le
-    (fun j => pfksKeyLaw b_pf S s_in (treeBlockPoly B d q j) (pfksErrLaws j)) good δ_pf hbad_j
-  refine ThresholdFHE.toOuterMeasure_bind_tail_le _ cont (fun pfks => ∀ j, good j (pfks j)) ev
-    htail fun pfks hok => ?_
+    (fun j => pfksKeyLaw b_pf S s_in (treeBlockPoly B d q hBd j) (pfksErrLaws j)) good δ_pf hbad_j
+  unfold treePFKSLaw
+  rw [PMF.bind_map]
+  refine ThresholdFHE.toOuterMeasure_bind_tail_le _ (fun keys => cont ⟨hBd, keys⟩)
+    (fun keys => ∀ j, good j (keys j)) ev htail fun keys hok => ?_
   choose e_m e_b hksk hem heb using hok
-  exact hgood pfks ⟨e_m, e_b, hksk, hem, heb⟩
+  exact hgood ⟨hBd, keys⟩ ⟨e_m, e_b, hksk, hem, heb⟩
 
 /-- Guarded three-family union bound for continuations sampling `(bk, ksk, pfks)` from
-`treePBSEvalKeyLaw`, dropping the `bk`, `pfks`, or `ksk` tail charge whenever its corresponding
+`treePBSEvalKeyLaw hBd`, dropping the `bk`, `pfks`, or `ksk` tail charge whenever its corresponding
 guard (`actBk`, `actPf`, `actKs`) is false. -/
 theorem toOuterMeasure_treePBSEvalKeyLaw_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ} [NeZero q]
-    (b_g b_ks b_pf B_rgsw B_lweks B_pfks : ℕ)
+    (hBd : B ∣ d) (b_g b_ks b_pf B_rgsw B_lweks B_pfks : ℕ)
     (actBk actKs actPf : Prop) [Decidable actBk] [Decidable actKs] [Decidable actPf]
     (S : Negacyclic (ZMod q) d) (s_in : Fin n → Bool)
     (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
@@ -307,7 +313,7 @@ theorem toOuterMeasure_treePBSEvalKeyLaw_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B :
       PMF ((Fin n → Fin ℓ_pf → Negacyclic ℤ d) × (Fin ℓ_pf → Negacyclic ℤ d)))
     (δ_bk δ_ks : ℝ≥0) (δ_pf : Fin B → ℝ≥0) (ev : Set Bool)
     (cont : (Fin n → RGSWCiphertext d q ℓ_br) → LWEKeySwitchKey d n q ℓ_ks →
-      (Fin B → PrivFuncKSKey n d q ℓ_pf) → PMF Bool)
+      TreePFKSKey n d q ℓ_pf B → PMF Bool)
     (hbk : actBk → bkErrLaw.toOuterMeasure
       {err | ¬ ∀ i j r,
         |(err.1 i j).coeffs r| ≤ B_rgsw ∧ |(err.2 i j).coeffs r| ≤ B_rgsw} ≤ δ_bk)
@@ -326,12 +332,12 @@ theorem toOuterMeasure_treePBSEvalKeyLaw_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B :
       (actPf → ∃ (e_m : Fin B → Fin n → Fin ℓ_pf → Negacyclic ℤ d)
         (e_b : Fin B → Fin ℓ_pf → Negacyclic ℤ d),
         (∀ j : Fin B,
-          IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q j) (pfks j)
-            (e_m j) (e_b j)) ∧
+          IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q pfks.dvd j)
+            (pfks.keys j) (e_m j) (e_b j)) ∧
         (∀ j i r c, |(e_m j i r).coeffs c| ≤ B_pfks) ∧
         (∀ j r c, |(e_b j r).coeffs c| ≤ B_pfks)) →
       (cont bk ksk pfks).toOuterMeasure ev ≤ 0) :
-    ((treePBSEvalKeyLaw b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws).bind
+    ((treePBSEvalKeyLaw hBd b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws).bind
       fun ek => cont ek.bk ek.ksk ek.pfks).toOuterMeasure ev ≤
       ↑((if actBk then δ_bk else 0) + (if actKs then δ_ks else 0) +
         (if actPf then ∑ j : Fin B, δ_pf j else 0)) := by
@@ -341,8 +347,8 @@ theorem toOuterMeasure_treePBSEvalKeyLaw_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B :
         (∀ i j r, |(e₀ i j).coeffs r| ≤ B_rgsw) ∧ ∀ i j r, |(e₁ i j).coeffs r| ≤ B_rgsw)
       (hpf' : actPf → ∃ (e_m : Fin B → Fin n → Fin ℓ_pf → Negacyclic ℤ d)
         (e_b : Fin B → Fin ℓ_pf → Negacyclic ℤ d),
-        (∀ j, IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q j) (pfks j)
-          (e_m j) (e_b j)) ∧
+        (∀ j, IsPrivFuncKSK b_pf S (binarySecret q s_in) (treeBlockPoly B d q pfks.dvd j)
+          (pfks.keys j) (e_m j) (e_b j)) ∧
         (∀ j i r c, |(e_m j i r).coeffs c| ≤ B_pfks) ∧ ∀ j r c, |(e_b j r).coeffs c| ≤ B_pfks) :
       ((lweKskLaw b_ks (binarySecret q s_in) S.coeffs kskErrLaw).bind
         fun ksk => cont bk ksk pfks).toOuterMeasure ev ≤ ↑(if actKs then δ_ks else 0) := by
@@ -358,22 +364,22 @@ theorem toOuterMeasure_treePBSEvalKeyLaw_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B :
       (hbk' : actBk → ∃ e₀ e₁ : Fin n → Fin ℓ_br → Negacyclic ℤ d,
         IsBootstrappingKey b_g S s_in bk e₀ e₁ ∧
         (∀ i j r, |(e₀ i j).coeffs r| ≤ B_rgsw) ∧ ∀ i j r, |(e₁ i j).coeffs r| ≤ B_rgsw) :
-      ((treePFKSLaw b_pf S (binarySecret q s_in) pfksErrLaws).bind fun pfks =>
+      ((treePFKSLaw hBd b_pf S (binarySecret q s_in) pfksErrLaws).bind fun pfks =>
         (lweKskLaw b_ks (binarySecret q s_in) S.coeffs kskErrLaw).bind fun ksk =>
           cont bk ksk pfks).toOuterMeasure ev ≤
         ↑((if actPf then ∑ j : Fin B, δ_pf j else 0) + (if actKs then δ_ks else 0)) := by
     by_cases hP : actPf
     · simpa only [hP, ↓reduceIte] using
-        toOuterMeasure_treePFKSLaw_bind_le b_pf B_pfks S (binarySecret q s_in) pfksErrLaws
+        toOuterMeasure_treePFKSLaw_bind_le hBd b_pf B_pfks S (binarySecret q s_in) pfksErrLaws
           δ_pf (if actKs then δ_ks else 0) ev _ (hpf hP)
           fun pfks hpf' => step_ks bk pfks hbk' (fun _ => hpf')
     · simpa only [hP, ↓reduceIte, zero_add] using
         PMF.toOuterMeasure_bind_le _ _ ev fun pfks => step_ks bk pfks hbk' (fun h => (hP h).elim)
   have hassoc :
-      ((treePBSEvalKeyLaw b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws).bind
+      ((treePBSEvalKeyLaw hBd b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws).bind
         fun ek => cont ek.bk ek.ksk ek.pfks) =
       (bkLaw b_g S s_in bkErrLaw).bind fun bk =>
-        (treePFKSLaw b_pf S (binarySecret q s_in) pfksErrLaws).bind fun pfks =>
+        (treePFKSLaw hBd b_pf S (binarySecret q s_in) pfksErrLaws).bind fun pfks =>
           (lweKskLaw b_ks (binarySecret q s_in) S.coeffs kskErrLaw).bind fun ksk =>
             cont bk ksk pfks := by
     simp only [treePBSEvalKeyLaw, Bind.bind, Pure.pure, PMF.bind_bind, PMF.pure_bind]
@@ -395,10 +401,10 @@ theorem toOuterMeasure_treePBSEvalKeyLaw_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B :
 
 /-- Probabilistic decoding-failure game for `treeSelectLWE`: samples binary LWE secret `s_in`,
 RLWE secret `S`, fresh uniform-mask encryptions of `vals : Fin B → ZMod q` and selector
-`(μ_q + e_sel : ℤ)`, and evaluation keys from `treePBSEvalKeyLaw`, runs `treeSelectLWE`, and
+`(μ_q + e_sel : ℤ)`, and evaluation keys from `treePBSEvalKeyLaw hBd`, runs `treeSelectLWE`, and
 reports `true` iff `ZMod.modulusSwitch p` disagrees with `outMsg`. -/
 @[expose] noncomputable def treeSelectFailureGame {n d ℓ_br ℓ_ks ℓ_pf B p : ℕ} [NeZero d]
-    (q : ℕ) [NeZero q] (b_g b_ks b_pf : ℕ)
+    (hBd : B ∣ d) (q : ℕ) [NeZero q] (b_g b_ks b_pf : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (inErrLaws : Fin B → PMF ℤ) (selErrLaw : PMF ℤ)
     (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
@@ -412,7 +418,7 @@ reports `true` iff `ZMod.modulusSwitch p` disagrees with `outMsg`. -/
   let e_cts ← PMF.piFin inErrLaws
   let a_sel ← PMF.uniformOfFintype (Fin n → ZMod q)
   let e_sel ← selErrLaw
-  let ek ← treePBSEvalKeyLaw b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
+  let ek ← treePBSEvalKeyLaw hBd b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
   let cts (j : Fin B) := lweEncrypt (binarySecret q s_in) (a_cts j) (vals j + (e_cts j : ZMod q))
   let ct_sel := lweEncrypt (binarySecret q s_in) a_sel ((μ_q + e_sel : ℤ) : ZMod q)
   let ct_out := treeSelectLWE b_g b_ks b_pf ek.bk ek.ksk ek.pfks cts ct_sel
@@ -430,7 +436,7 @@ private theorem selector_tol_add_err {d q : ℕ} (μ_q e_sel : ℤ) (B_sel : ℕ
   exact mul_le_mul_of_nonneg_left (by exact_mod_cast he) hcoef
 
 private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B : ℕ}
-    [NeZero d] [NeZero q]
+    [NeZero d] [NeZero q] (hBd : B ∣ d)
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel W : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (inErrLaws : Fin B → PMF ℤ) (selErrLaw : PMF ℤ)
@@ -469,7 +475,7 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
       let e_cts ← PMF.piFin inErrLaws
       let a_sel ← PMF.uniformOfFintype (Fin n → ZMod q)
       let e_sel ← selErrLaw
-      let ek ← treePBSEvalKeyLaw b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
+      let ek ← treePBSEvalKeyLaw hBd b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
       let cts (j : Fin B) :=
         lweEncrypt (binarySecret q s_in) (a_cts j) (vals j + (e_cts j : ZMod q))
       let ct_sel := lweEncrypt (binarySecret q s_in) a_sel ((μ_q + e_sel : ℤ) : ZMod q)
@@ -491,7 +497,7 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
     PMF.toOuterMeasure_bind_le _ _ ev fun a_sel =>
     ThresholdFHE.toOuterMeasure_bind_tail_le selErrLaw _ _ ev hsel
       (err := δ_ek) fun e_sel he_sel => ?_).trans_eq ?_
-  · refine (toOuterMeasure_treePBSEvalKeyLaw_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks
+  · refine (toOuterMeasure_treePBSEvalKeyLaw_bind_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks
       (n ≠ 0) True True S s_in bkErrLaw kskErrLaw pfksErrLaws δ_bk δ_ks δ_pf ev
       (fun bk ksk pfks => PMF.pure (pred ((treeSelectLWE b_g b_ks b_pf bk ksk pfks
         (fun j => lweEncrypt (binarySecret q s_in) (a_cts j) (vals j + (e_cts j : ZMod q)))
@@ -537,7 +543,7 @@ private theorem toOuterMeasure_treeSelect_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B 
 `NeZero q` from `hbudget`, guards `hsIn` and `δ_sIn` on `W < n`, and guards `hq_g`, `hbk`, and
 `δ_bk` on `n ≠ 0`. -/
 theorem succProbability_treeSelectFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B p : ℕ}
-    [NeZero d] [NeZero p]
+    [NeZero d] [NeZero p] (hBd : B ∣ d)
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel W : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (inErrLaws : Fin B → PMF ℤ) (selErrLaw : PMF ℤ)
@@ -570,14 +576,14 @@ theorem succProbability_treeSelectFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B p
       {err | ¬ ((∀ i r c, |(err.1 i r).coeffs c| ≤ B_pfks) ∧
         ∀ r c, |(err.2 r).coeffs c| ≤ B_pfks)} ≤ δ_pf j) :
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
-    (treeSelectFailureGame q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw
+    (treeSelectFailureGame hBd q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw
       kskErrLaw pfksErrLaws vals μ_q outMsg).succProbability ≤
       (if W < n then δ_sIn else 0) + δ_in + δ_sel +
         (if n ≠ 0 then δ_bk else 0) + δ_ks + ∑ j : Fin B, δ_pf j := by
   let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   unfold treeSelectFailureGame
-  exact toOuterMeasure_treeSelect_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel W
+  exact toOuterMeasure_treeSelect_bind_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel W
     sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw kskErrLaw pfksErrLaws hq_g hq_ks hq_pf vals idx
     m 0 μ_q tol (by simpa only [Int.cast_zero, add_zero] using htol) hflat δ_sIn δ_sel δ_bk δ_ks
     δ_in δ_pf {true} (fun ph => decide (ZMod.modulusSwitch p ph ≠ outMsg)) hsIn hin
@@ -592,7 +598,7 @@ when the selected input error `inErrLaws idx'` and all selector and key laws are
 their bounds and selector errors shifted by `shift : ℤ` select an alternate entry `idx'` encoding
 `outMsg' ≠ outMsg`, the decoding-failure probability is `1`. -/
 theorem succProbability_treeSelectFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf B p : ℕ}
-    [NeZero d] [NeZero p]
+    [NeZero d] [NeZero p] (hBd : B ∣ d)
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel' W : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (inErrLaws : Fin B → PMF ℤ) (selErrLaw : PMF ℤ)
@@ -622,12 +628,12 @@ theorem succProbability_treeSelectFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf
     (hpf_supp : ∀ j : Fin B, ∀ err ∈ (pfksErrLaws j).support,
       (∀ i r c, |(err.1 i r).coeffs c| ≤ B_pfks) ∧ ∀ r c, |(err.2 r).coeffs c| ≤ B_pfks) :
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
-    (treeSelectFailureGame q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw
+    (treeSelectFailureGame hBd q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw
       kskErrLaw pfksErrLaws vals μ_q outMsg).succProbability = 1 := by
   let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   unfold treeSelectFailureGame
-  refine (toOuterMeasure_treeSelect_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel' W
+  refine (toOuterMeasure_treeSelect_bind_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel' W
     sInLaw sRLWELaw inErrLaws selErrLaw bkErrLaw kskErrLaw pfksErrLaws hq_g hq_ks hq_pf vals idx'
     m' shift μ_q tol' htol' hflat' 0 0 0 0 0 (fun _ => 0) {false}
     (fun ph => decide (ZMod.modulusSwitch p ph ≠ outMsg))
@@ -648,7 +654,7 @@ constraining only `inErrLaws idx` and reusing `bkErrLawOfCoeff_tail_subgaussian_
 `kskErrLaw_tail_subgaussian_le`, and `pfksErrLaw_tail_subgaussian_le` (with no positivity assumption
 on `σ_bk`, `σ_ks`, or `σ_pf`). -/
 theorem succProbability_treeSelectFailureGame_le_of_subgaussian
-    {n d q ℓ_br ℓ_ks ℓ_pf B p : ℕ} [NeZero d] [NeZero p]
+    {n d q ℓ_br ℓ_ks ℓ_pf B p : ℕ} [NeZero d] [NeZero p] (hBd : B ∣ d)
     {Ω_bk Ω_ks Ω_pf : Type*}
     [Fintype Ω_bk] [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
     [Finite Ω_ks] [MeasurableSpace Ω_ks] [MeasurableSingletonClass Ω_ks]
@@ -682,7 +688,7 @@ theorem succProbability_treeSelectFailureGame_le_of_subgaussian
     (hin : (inErrLaws idx).toOuterMeasure {e | ¬ |e| ≤ (B_in : ℤ)} ≤ δ_in)
     (hsel : selErrLaw.toOuterMeasure {e | ¬ |e| ≤ (B_sel : ℤ)} ≤ δ_sel) :
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
-    (treeSelectFailureGame q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw
+    (treeSelectFailureGame hBd q b_g b_ks b_pf sInLaw sRLWELaw inErrLaws selErrLaw
       (bkErrLawOfCoeff val_bk μ_bk)
       ((PMF.pi μ_ks).map fun ω j r => val_ks (ω (j, r)))
       (fun j => pfksErrLawOfCoeff val_pf (μ_pf j)) vals μ_q outMsg).succProbability ≤
@@ -693,9 +699,9 @@ theorem succProbability_treeSelectFailureGame_le_of_subgaussian
           (2 * Real.exp (-((B_lweks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) +
         Real.toNNReal ((B * ((n + 1) * ℓ_pf * d) : ℝ) *
           (2 * Real.exp (-((B_pfks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pf : ℝ) ^ 2)))) := by
-  have h := succProbability_treeSelectFailureGame_le b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in B_sel
-    W sInLaw sRLWELaw inErrLaws selErrLaw _ _ _ hq_g hq_ks hq_pf vals idx m μ_q tol outMsg htol
-    hflat hval hbudget δ_sIn δ_in δ_sel _ _
+  have h := succProbability_treeSelectFailureGame_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks B_in
+    B_sel W sInLaw sRLWELaw inErrLaws selErrLaw _ _ _ hq_g hq_ks hq_pf vals idx m μ_q tol outMsg
+    htol hflat hval hbudget δ_sIn δ_in δ_sel _ _
     (fun _ => Real.toNNReal (((n + 1) * ℓ_pf * d : ℝ) *
       (2 * Real.exp (-((B_pfks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pf : ℝ) ^ 2)))))
     hsIn hin hsel
@@ -712,7 +718,7 @@ evaluation keys from `treePBSEvalKeyLaw`, runs `treePBS` on `table`, and reports
 `ZMod.modulusSwitch p` disagrees with `outMsg`. No short-circuiting is performed at `k = 0`,
 `k = 1`, or `n = 0`. -/
 @[expose] noncomputable def treePBSFailureGame {n d ℓ_br ℓ_ks ℓ_pf B k p : ℕ} [NeZero d]
-    (q : ℕ) [NeZero q] (b_g b_ks b_pf : ℕ)
+    (hBd : B ∣ d) (q : ℕ) [NeZero q] (b_g b_ks b_pf : ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (digErrLaws : Fin k → PMF ℤ)
     (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
@@ -724,14 +730,14 @@ evaluation keys from `treePBSEvalKeyLaw`, runs `treePBS` on `table`, and reports
   let S ← sRLWELaw
   let a_dig ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
   let e_dig ← PMF.piFin digErrLaws
-  let ek ← treePBSEvalKeyLaw b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
+  let ek ← treePBSEvalKeyLaw hBd b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
   let digits (i : Fin k) :=
     lweEncrypt (binarySecret q s_in) (a_dig i) ((μ_q i + e_dig i : ℤ) : ZMod q)
   let ct_out := treePBS b_g b_ks b_pf ek.bk ek.ksk ek.pfks digits table
   pure (decide (ZMod.modulusSwitch p (ct_out.phase (binarySecret q s_in)) ≠ outMsg))
 
 private theorem toOuterMeasure_treePBS_step_le {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d] [NeZero q]
-    (b_g b_ks b_pf B_rgsw B_lweks B_pfks W : ℕ) (B_dig : Fin k → ℕ)
+    (hBd : B ∣ d) (b_g b_ks b_pf B_rgsw B_lweks B_pfks W : ℕ) (B_dig : Fin k → ℕ)
     (s_in : Fin n → Bool) (hs_in : k ≠ 0 → BitString.weight s_in ≤ W)
     (S : Negacyclic (ZMod q) d) (a_dig : Fin k → Fin n → ZMod q) (e_dig : Fin k → ℤ)
     (shift μ_q : Fin k → ℤ) (he_dig : ∀ i, |e_dig i - shift i| ≤ (B_dig i : ℤ))
@@ -763,14 +769,14 @@ private theorem toOuterMeasure_treePBS_step_le {n d q ℓ_br ℓ_ks ℓ_pf B k :
       |e_out| ≤ (treePBSNoiseBound n d B b_pf ℓ_pf B_pfks b_g ℓ_br B_rgsw b_ks ℓ_ks B_lweks k :
         ℕ) →
       pred ph ∉ ev) :
-    ((treePBSEvalKeyLaw b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws).bind fun ek =>
+    ((treePBSEvalKeyLaw hBd b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws).bind fun ek =>
       PMF.pure (pred ((treePBS b_g b_ks b_pf ek.bk ek.ksk ek.pfks
         (fun i => lweEncrypt (binarySecret q s_in) (a_dig i) ((μ_q i + e_dig i : ℤ) : ZMod q))
         table).phase (binarySecret q s_in)))).toOuterMeasure ev ≤
       ↑((if k ≠ 0 ∧ n ≠ 0 then δ_bk else 0) +
         (if k ≠ 0 ∧ (n ≠ 0 ∨ 2 ≤ k) then δ_ks else 0) +
         (if 2 ≤ k then ∑ j : Fin B, δ_pf j else 0)) := by
-  refine toOuterMeasure_treePBSEvalKeyLaw_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks
+  refine toOuterMeasure_treePBSEvalKeyLaw_bind_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks
     (k ≠ 0 ∧ n ≠ 0) (k ≠ 0 ∧ (n ≠ 0 ∨ 2 ≤ k)) (2 ≤ k) S s_in bkErrLaw kskErrLaw pfksErrLaws
     δ_bk δ_ks δ_pf ev
     (fun bk ksk pfks => PMF.pure (pred ((treePBS b_g b_ks b_pf bk ksk pfks
@@ -829,7 +835,7 @@ private theorem toOuterMeasure_treePBS_step_le {n d q ℓ_br ℓ_ks ℓ_pf B k :
       simpa only [Int.cast_add] using hclean _ e_out hph hbd)]
 
 private theorem toOuterMeasure_treePBS_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B k : ℕ} [NeZero d] [NeZero q]
-    (b_g b_ks b_pf B_rgsw B_lweks B_pfks W : ℕ) (B_dig : Fin k → ℕ)
+    (hBd : B ∣ d) (b_g b_ks b_pf B_rgsw B_lweks B_pfks W : ℕ) (B_dig : Fin k → ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (digErrLaws : Fin k → PMF ℤ)
     (bkErrLaw : PMF ((Fin n → Fin ℓ_br → Negacyclic ℤ d) × (Fin n → Fin ℓ_br → Negacyclic ℤ d)))
@@ -869,7 +875,7 @@ private theorem toOuterMeasure_treePBS_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B k :
       let S ← sRLWELaw
       let a_dig ← PMF.uniformOfFintype (Fin k → Fin n → ZMod q)
       let e_dig ← PMF.piFin digErrLaws
-      let ek ← treePBSEvalKeyLaw b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
+      let ek ← treePBSEvalKeyLaw hBd b_g b_ks b_pf S s_in bkErrLaw kskErrLaw pfksErrLaws
       let digits (i : Fin k) :=
         lweEncrypt (binarySecret q s_in) (a_dig i) ((μ_q i + e_dig i : ℤ) : ZMod q)
       let ct_out := treePBS b_g b_ks b_pf ek.bk ek.ksk ek.pfks digits table
@@ -889,7 +895,7 @@ private theorem toOuterMeasure_treePBS_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B k :
     PMF.toOuterMeasure_bind_le sRLWELaw _ ev fun S =>
     PMF.toOuterMeasure_bind_le _ _ ev fun a_dig =>
     ThresholdFHE.toOuterMeasure_bind_tail_le _ _ _ ev hdig_all (err := δ_ek) fun e_dig he_dig =>
-      toOuterMeasure_treePBS_step_le b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig s_in
+      toOuterMeasure_treePBS_step_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig s_in
         (fun hk => if hW : W < n then hs_in (not_not.mpr ⟨hk, hW⟩)
           else (BitString.weight_le_length s_in).trans (not_lt.mp hW)) S
         a_dig e_dig shift μ_q he_dig bkErrLaw kskErrLaw pfksErrLaws hq_g hq_ks hq_pf table idx m
@@ -903,11 +909,11 @@ private theorem toOuterMeasure_treePBS_bind_le {n d q ℓ_br ℓ_ks ℓ_pf B k :
   ring
 
 /-- Union bound on `treePBSFailureGame`: works for arbitrary `q > 0` (including even /
-power-of-two moduli, with no `Odd q` requirement) and arbitrary radix `B` (no `B ∣ d` requirement),
+power-of-two moduli, with no `Odd q` requirement) and every divisor radix `hBd : B ∣ d`,
 derives `NeZero q` from `hbudget`, and guards `s_in`, `bk`, `ksk`, and `pfks` hypotheses and tail
 charges on `k ≠ 0`, `W < n`, `n ≠ 0`, `n ≠ 0 ∨ 2 ≤ k`, and `2 ≤ k`. -/
 theorem succProbability_treePBSFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B k p : ℕ}
-    [NeZero d] [NeZero p]
+    [NeZero d] [NeZero p] (hBd : B ∣ d)
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks W : ℕ) (B_dig : Fin k → ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (digErrLaws : Fin k → PMF ℤ)
@@ -941,8 +947,8 @@ theorem succProbability_treePBSFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B k p 
       {err | ¬ ((∀ i r c, |(err.1 i r).coeffs c| ≤ B_pfks) ∧
         ∀ r c, |(err.2 r).coeffs c| ≤ B_pfks)} ≤ δ_pf j) :
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
-    (treePBSFailureGame q b_g b_ks b_pf sInLaw sRLWELaw digErrLaws bkErrLaw kskErrLaw pfksErrLaws
-      μ_q table outMsg).succProbability ≤
+    (treePBSFailureGame hBd q b_g b_ks b_pf sInLaw sRLWELaw digErrLaws bkErrLaw kskErrLaw
+      pfksErrLaws μ_q table outMsg).succProbability ≤
       (if k ≠ 0 ∧ W < n then δ_sIn else 0) + (∑ i : Fin k, δ_dig i) +
         (if k ≠ 0 ∧ n ≠ 0 then δ_bk else 0) +
         (if k ≠ 0 ∧ (n ≠ 0 ∨ 2 ≤ k) then δ_ks else 0) +
@@ -950,7 +956,7 @@ theorem succProbability_treePBSFailureGame_le {n d q ℓ_br ℓ_ks ℓ_pf B k p 
   let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   unfold treePBSFailureGame
-  exact toOuterMeasure_treePBS_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig sInLaw
+  exact toOuterMeasure_treePBS_bind_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig sInLaw
     sRLWELaw digErrLaws bkErrLaw kskErrLaw pfksErrLaws hq_g hq_ks hq_pf (fun _ => 0) μ_q table
     idx m tol (fun i => by simpa only [Int.cast_zero, add_zero] using htol i) hflat
     δ_sIn δ_dig δ_bk δ_ks δ_pf {true}
@@ -966,7 +972,7 @@ reusing `bkErrLawOfCoeff_tail_subgaussian_le`, `kskErrLaw_tail_subgaussian_le`, 
 `pfksErrLaw_tail_subgaussian_le` guarded on `k ≠ 0`, `W < n`, `n ≠ 0`, `n ≠ 0 ∨ 2 ≤ k`, and `2 ≤ k`
 (and no positivity assumption on `σ_bk`, `σ_ks`, or `σ_pf`). -/
 theorem succProbability_treePBSFailureGame_le_of_subgaussian
-    {n d q ℓ_br ℓ_ks ℓ_pf B k p : ℕ} [NeZero d] [NeZero p]
+    {n d q ℓ_br ℓ_ks ℓ_pf B k p : ℕ} [NeZero d] [NeZero p] (hBd : B ∣ d)
     {Ω_bk Ω_ks Ω_pf : Type*}
     [Fintype Ω_bk] [MeasurableSpace Ω_bk] [MeasurableSingletonClass Ω_bk]
     [Finite Ω_ks] [MeasurableSpace Ω_ks] [MeasurableSingletonClass Ω_ks]
@@ -1001,7 +1007,7 @@ theorem succProbability_treePBSFailureGame_le_of_subgaussian
     (hsIn : k ≠ 0 → W < n → sInLaw.toOuterMeasure {s | ¬ BitString.weight s ≤ W} ≤ δ_sIn)
     (hdig : ∀ i : Fin k, (digErrLaws i).toOuterMeasure {e | ¬ |e| ≤ (B_dig i : ℤ)} ≤ δ_dig i) :
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
-    (treePBSFailureGame q b_g b_ks b_pf sInLaw sRLWELaw digErrLaws
+    (treePBSFailureGame hBd q b_g b_ks b_pf sInLaw sRLWELaw digErrLaws
       (bkErrLawOfCoeff val_bk μ_bk)
       ((PMF.pi μ_ks).map fun ω j r => val_ks (ω (j, r)))
       (fun j => pfksErrLawOfCoeff val_pf (μ_pf j)) μ_q table outMsg).succProbability ≤
@@ -1012,7 +1018,7 @@ theorem succProbability_treePBSFailureGame_le_of_subgaussian
           (2 * Real.exp (-((B_lweks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ks : ℝ) ^ 2)))) else 0) +
         (if 2 ≤ k then Real.toNNReal ((B * ((n + 1) * ℓ_pf * d) : ℝ) *
           (2 * Real.exp (-((B_pfks + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_pf : ℝ) ^ 2)))) else 0) := by
-  have h := succProbability_treePBSFailureGame_le b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig
+  have h := succProbability_treePBSFailureGame_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig
     sInLaw sRLWELaw digErrLaws _ _ _ hq_g hq_ks hq_pf μ_q table idx m tol outMsg htol hflat
     htable hbudget δ_sIn δ_dig _ _
     (fun _ => Real.toNNReal (((n + 1) * ℓ_pf * d : ℝ) *
@@ -1028,7 +1034,7 @@ all laws are supported on their bounds and digit errors shifted by `shift : Fin 
 `treePBS` to an entry `idx'` encoding `outMsg' ≠ outMsg`, the decoding-failure probability is
 exact `1`. -/
 theorem succProbability_treePBSFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf B k p : ℕ}
-    [NeZero d] [NeZero p]
+    [NeZero d] [NeZero p] (hBd : B ∣ d)
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks W : ℕ) (B_dig' : Fin k → ℕ)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod q) d))
     (digErrLaws : Fin k → PMF ℤ)
@@ -1060,12 +1066,12 @@ theorem succProbability_treePBSFailureGame_eq_one {n d q ℓ_br ℓ_ks ℓ_pf B 
     (hpf_supp : 2 ≤ k → ∀ j : Fin B, ∀ err ∈ (pfksErrLaws j).support,
       (∀ i r c, |(err.1 i r).coeffs c| ≤ B_pfks) ∧ ∀ r c, |(err.2 r).coeffs c| ≤ B_pfks) :
     let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
-    (treePBSFailureGame q b_g b_ks b_pf sInLaw sRLWELaw digErrLaws bkErrLaw kskErrLaw pfksErrLaws
-      μ_q table outMsg).succProbability = 1 := by
+    (treePBSFailureGame hBd q b_g b_ks b_pf sInLaw sRLWELaw digErrLaws bkErrLaw kskErrLaw
+      pfksErrLaws μ_q table outMsg).succProbability = 1 := by
   let _ : NeZero q := ⟨(Nat.zero_lt_of_lt hbudget).ne'⟩
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   unfold treePBSFailureGame
-  refine (toOuterMeasure_treePBS_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig' sInLaw
+  refine (toOuterMeasure_treePBS_bind_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig' sInLaw
     sRLWELaw digErrLaws bkErrLaw kskErrLaw pfksErrLaws hq_g hq_ks hq_pf shift μ_q table idx' m'
     tol' htol' hflat' 0 (fun _ => 0) 0 0 (fun _ => 0) {false}
     (fun ph => decide (ZMod.modulusSwitch p ph ≠ outMsg))
@@ -1107,7 +1113,7 @@ when `B_out = treePBSNoiseBound ... k < E` and `table idx = ((E + B_out : ℕ) :
 every execution outputs a residue rounding to `1 : ZMod p ≠ 0`, forcing failure probability `1`
 against target `outMsg = 0` (using `ZMod.modulusSwitch_halfStep_ne_zero` when `B_out = 0`). -/
 theorem succProbability_treePBSFailureGame_halfStep_eq_one
-    {n d ℓ_br ℓ_ks ℓ_pf B k p E : ℕ} [NeZero d]
+    {n d ℓ_br ℓ_ks ℓ_pf B k p E : ℕ} [NeZero d] (hBd : B ∣ d)
     (b_g b_ks b_pf B_rgsw B_lweks B_pfks W : ℕ) (B_dig : Fin k → ℕ)
     (hp : 1 < p)
     (sInLaw : PMF (Fin n → Bool)) (sRLWELaw : PMF (Negacyclic (ZMod (2 * p * E)) d))
@@ -1140,13 +1146,13 @@ theorem succProbability_treePBSFailureGame_halfStep_eq_one
       (∀ i r c, |(err.1 i r).coeffs c| ≤ B_pfks) ∧ ∀ r c, |(err.2 r).coeffs c| ≤ B_pfks) :
     let _ : NeZero (2 * p * E) :=
       ⟨(Nat.mul_pos (Nat.mul_pos two_pos (by omega)) (Nat.zero_lt_of_lt hB_lt)).ne'⟩
-    (treePBSFailureGame (2 * p * E) b_g b_ks b_pf sInLaw sRLWELaw digErrLaws bkErrLaw kskErrLaw
+    (treePBSFailureGame hBd (2 * p * E) b_g b_ks b_pf sInLaw sRLWELaw digErrLaws bkErrLaw kskErrLaw
       pfksErrLaws μ_q table (0 : ZMod p)).succProbability = 1 := by
   have hE : 0 < E := Nat.zero_lt_of_lt hB_lt
   let _ : NeZero (2 * p * E) := ⟨(Nat.mul_pos (Nat.mul_pos two_pos (by omega)) hE).ne'⟩
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   unfold treePBSFailureGame
-  refine (toOuterMeasure_treePBS_bind_le b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig sInLaw
+  refine (toOuterMeasure_treePBS_bind_le hBd b_g b_ks b_pf B_rgsw B_lweks B_pfks W B_dig sInLaw
     sRLWELaw digErrLaws bkErrLaw kskErrLaw pfksErrLaws hq_g hq_ks hq_pf (fun _ => 0) μ_q table
     idx m tol (fun i => by simpa only [Int.cast_zero, add_zero] using htol i) hflat
     0 (fun _ => 0) 0 0 (fun _ => 0) {false}
@@ -1275,7 +1281,8 @@ private theorem tpbsTail_lt_one :
 -- `Real.exp_le_half_pow`.
 private example :
     ¬ Odd tpbsQ ∧
-    (treePBSFailureGame (p := 4) tpbsQ 2 2 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    (treePBSFailureGame (p := 4) (by decide) tpbsQ 2 2 2 tpbsSInLaw
+      (PMF.pure Negacyclic.negacyclicX)
       (fun _ => tpbsCoin) (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
       (fun _ => (6 * (tpbsQ / 16 : ℕ) : ℤ)) tpbsTable (3 : ZMod 4)).succProbability < 1 := by
   have hodd : ¬ Odd tpbsQ := fun ⟨t, ht⟩ => by
@@ -1283,7 +1290,8 @@ private example :
     omega
   have hle := succProbability_treePBSFailureGame_le_of_subgaussian
     (n := 2) (d := 8) (q := tpbsQ) (ℓ_br := 10) (ℓ_ks := 10) (ℓ_pf := 10) (B := 2) (k := 2) (p := 4)
-    2 2 2 15 15 15 2 (fun _ => 1) tpbsSInLaw (PMF.pure Negacyclic.negacyclicX) (fun _ => tpbsCoin)
+    (by decide) 2 2 2 15 15 15 2 (fun _ => 1) tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    (fun _ => tpbsCoin)
     tpbsStep (fun _ _ => PMF.uniformOfFintype Bool) 1
     tpbsStep (fun _ => PMF.uniformOfFintype Bool) 1
     tpbsStep (fun _ _ => PMF.uniformOfFintype Bool) 1
@@ -1319,13 +1327,14 @@ private example :
 -- `q = 2 ^ 20, k = 2, B = 2, d = 8, n = 2, p = 4`: shifting digit `0` by `-(4 * (q / 16))` moves
 -- `idx = ![1, 1]` (`outMsg = 3`) to `idx' = ![0, 1]` (`outMsg' = 2 ≠ 3`).
 private example :
-    (treePBSFailureGame (p := 4) tpbsQ 2 2 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    (treePBSFailureGame (p := 4) (by decide) tpbsQ 2 2 2 tpbsSInLaw
+      (PMF.pure Negacyclic.negacyclicX)
       ![tpbsCoin.map (· - (4 * (tpbsQ / 16 : ℕ) : ℤ)), tpbsCoin]
       (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
       (fun _ => (6 * (tpbsQ / 16 : ℕ) : ℤ)) tpbsTable (3 : ZMod 4)).succProbability = 1 :=
   succProbability_treePBSFailureGame_eq_one
     (n := 2) (d := 8) (q := tpbsQ) (ℓ_br := 10) (ℓ_ks := 10) (ℓ_pf := 10) (B := 2) (k := 2) (p := 4)
-    2 2 2 1 1 1 2 (fun _ => 1) tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    (by decide) 2 2 2 1 1 1 2 (fun _ => 1) tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
     ![tpbsCoin.map (· - (4 * (tpbsQ / 16 : ℕ) : ℤ)), tpbsCoin]
     (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
     (fun _ _ => by norm_num [tpbsQ]) (fun _ _ => by norm_num [tpbsQ]) (fun _ => by norm_num [tpbsQ])
@@ -1368,13 +1377,13 @@ private example :
 private example :
     let tbl : (Fin 2 → Fin 2) → ZMod (2 * 4 * 131072) := fun _ =>
       (((131072 + 2580 : ℕ) : ℤ) : ZMod (2 * 4 * 131072))
-    (treePBSFailureGame (p := 4) (2 * 4 * 131072) 2 2 2 tpbsSInLaw
+    (treePBSFailureGame (p := 4) (by decide) (2 * 4 * 131072) 2 2 2 tpbsSInLaw
       (PMF.pure Negacyclic.negacyclicX) (fun _ => tpbsCoin)
       (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
       (fun _ => (6 * ((2 * 4 * 131072) / 16 : ℕ) : ℤ)) tbl (0 : ZMod 4)).succProbability = 1 :=
   succProbability_treePBSFailureGame_halfStep_eq_one
     (n := 2) (d := 8) (ℓ_br := 10) (ℓ_ks := 10) (ℓ_pf := 10) (B := 2) (k := 2) (p := 4)
-    (E := 131072) 2 2 2 1 1 1 2 (fun _ => 1) (by decide)
+    (E := 131072) (by decide) 2 2 2 1 1 1 2 (fun _ => 1) (by decide)
     tpbsSInLaw (PMF.pure Negacyclic.negacyclicX) (fun _ => tpbsCoin)
     (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
     (fun _ _ => by norm_num) (fun _ _ => by norm_num) (fun _ => by norm_num)
@@ -1403,14 +1412,15 @@ private example :
 -- `treeSelectFailureGame` at EVEN `q = 2 ^ 20, B = 2, d = 8, n = 2, p = 4`: shifting `ct_sel` by
 -- `-(4 * (q / 16))` selects `vals 0 = 2 * (q / 4)` instead of `vals 1 = 3 * (q / 4)`.
 private example :
-    (treeSelectFailureGame (p := 4) tpbsQ 2 2 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    (treeSelectFailureGame (p := 4) (by decide) tpbsQ 2 2 2 tpbsSInLaw
+      (PMF.pure Negacyclic.negacyclicX)
       (fun _ => tpbsCoin) (tpbsCoin.map (· - (4 * (tpbsQ / 16 : ℕ) : ℤ)))
       (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
       ![((2 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ), ((3 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ)]
       (6 * (tpbsQ / 16 : ℕ) : ℤ) (3 : ZMod 4)).succProbability = 1 :=
   succProbability_treeSelectFailureGame_eq_one
     (n := 2) (d := 8) (q := tpbsQ) (ℓ_br := 10) (ℓ_ks := 10) (ℓ_pf := 10) (B := 2) (p := 4)
-    2 2 2 1 1 1 1 1 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX) (fun _ => tpbsCoin)
+    (by decide) 2 2 2 1 1 1 1 1 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX) (fun _ => tpbsCoin)
     (tpbsCoin.map (· - (4 * (tpbsQ / 16 : ℕ) : ℤ)))
     (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
     (fun _ => by norm_num [tpbsQ]) (by norm_num [tpbsQ]) (by norm_num [tpbsQ])
@@ -1440,14 +1450,15 @@ private example :
 -- unselected input-error law `PMF.pure 1000000` (far above `B_in = 1`).
 private example :
     (¬ |(1000000 : ℤ)| ≤ (1 : ℤ)) ∧
-    (treeSelectFailureGame (p := 4) tpbsQ 2 2 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    (treeSelectFailureGame (p := 4) (by decide) tpbsQ 2 2 2 tpbsSInLaw
+      (PMF.pure Negacyclic.negacyclicX)
       ![PMF.pure 1000000, tpbsCoin] tpbsCoin
       (tpbsBkLaw 10) (tpbsKskLaw 10) (fun _ => tpbsPfksLaw 10)
       ![((2 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ), ((3 * (tpbsQ / 4) : ℕ) : ZMod tpbsQ)]
       (6 * (tpbsQ / 16 : ℕ) : ℤ) (3 : ZMod 4)).succProbability < 1 := by
   have hle := succProbability_treeSelectFailureGame_le_of_subgaussian
     (n := 2) (d := 8) (q := tpbsQ) (ℓ_br := 10) (ℓ_ks := 10) (ℓ_pf := 10) (B := 2) (p := 4)
-    2 2 2 15 15 15 1 1 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
+    (by decide) 2 2 2 15 15 15 1 1 2 tpbsSInLaw (PMF.pure Negacyclic.negacyclicX)
     ![PMF.pure 1000000, tpbsCoin] tpbsCoin
     tpbsStep (fun _ _ => PMF.uniformOfFintype Bool) 1
     tpbsStep (fun _ => PMF.uniformOfFintype Bool) 1
@@ -1478,18 +1489,19 @@ private example :
     ↓reduceIte, zero_add] at hle
   exact ⟨by norm_num, hle.trans_lt (by simpa only [Nat.cast_ofNat] using tpbsTail_lt_one)⟩
 
--- W2: Boundary witnesses for `k = 0` (`B = 0, n = 0, b = ℓ = 0, q = 16`) and `k = 1, n = 0`
+-- W2: Boundary witnesses for `k = 0` (`B = 1, n = 0, b = ℓ = 0, q = 16`) and `k = 1, n = 0`
 -- (`b = ℓ = 0, q = 2 ^ 16`, `σ = 0`, `δ_sIn = 1` testing the `W < n` guard). The `σ = 0`
 -- instantiation tests hypothesis dischargeability only (under the total-division convention
 -- `-t ^ 2 / 0 = 0`), not tail-bound strength.
 private example :
     (¬ (2 ^ 16 ≤ 2 ^ (0 * 0))) ∧
-    (treePBSFailureGame (n := 0) (d := 8) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 0) (k := 0)
-      (p := 4) 16 0 0 0 (PMF.pure Fin.elim0) (PMF.pure 0) Fin.elim0
-      (PMF.pure (Fin.elim0, Fin.elim0)) (PMF.pure fun _ => Fin.elim0) Fin.elim0 Fin.elim0
+    (treePBSFailureGame (n := 0) (d := 8) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 1) (k := 0)
+      (p := 4) (by decide) 16 0 0 0 (PMF.pure Fin.elim0) (PMF.pure 0) Fin.elim0
+      (PMF.pure (Fin.elim0, Fin.elim0)) (PMF.pure fun _ => Fin.elim0)
+      (fun _ => PMF.pure (Fin.elim0, Fin.elim0)) Fin.elim0
       (fun _ => ((2 * (16 / 4) : ℕ) : ZMod 16)) (2 : ZMod 4)).succProbability ≤ 0 ∧
     (treePBSFailureGame (n := 0) (d := 8) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 2) (k := 1)
-      (p := 4) (2 ^ 16) 0 0 0 (PMF.pure Fin.elim0) (PMF.pure 1) (fun _ => PMF.pure 0)
+      (p := 4) (by decide) (2 ^ 16) 0 0 0 (PMF.pure Fin.elim0) (PMF.pure 1) (fun _ => PMF.pure 0)
       (bkErrLawOfCoeff (fun _ : Bool => (0 : ℤ)) fun _ _ => PMF.pure false)
       ((PMF.pi fun _ : Fin 8 × Fin 0 => PMF.pure false).map fun _ _ _ => (0 : ℤ))
       (fun _ => pfksErrLawOfCoeff (fun _ : Bool => (0 : ℤ)) fun _ => PMF.pure false)
@@ -1498,17 +1510,18 @@ private example :
         else ((3 * (2 ^ 16 / 4) : ℕ) : ZMod (2 ^ 16)))
       (3 : ZMod 4)).succProbability ≤ 0 := by
   have h0 := succProbability_treePBSFailureGame_le
-    (n := 0) (d := 8) (q := 16) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 0) (k := 0) (p := 4)
-    0 0 0 0 0 0 0 Fin.elim0 (PMF.pure Fin.elim0) (PMF.pure 0) Fin.elim0
-    (PMF.pure (Fin.elim0, Fin.elim0)) (PMF.pure fun _ => Fin.elim0) Fin.elim0
+    (n := 0) (d := 8) (q := 16) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 1) (k := 0) (p := 4)
+    (by decide) 0 0 0 0 0 0 0 Fin.elim0 (PMF.pure Fin.elim0) (PMF.pure 0) Fin.elim0
+    (PMF.pure (Fin.elim0, Fin.elim0)) (PMF.pure fun _ => Fin.elim0)
+    (fun _ => PMF.pure (Fin.elim0, Fin.elim0))
     (fun h => (h rfl).elim) (fun h _ => (h rfl).elim) (by omega) Fin.elim0
     (fun _ => ((2 * (16 / 4) : ℕ) : ZMod 16)) Fin.elim0 Fin.elim0 Fin.elim0 (2 : ZMod 4)
     (fun i => i.elim0) (fun i => i.elim0) (by decide) (by simp [treePBSNoiseBound])
-    0 Fin.elim0 0 0 Fin.elim0 (fun h _ => (h rfl).elim) (fun i => i.elim0)
+    0 Fin.elim0 0 0 (fun _ => 0) (fun h _ => (h rfl).elim) (fun i => i.elim0)
     (fun h _ => (h rfl).elim) (fun h _ => (h rfl).elim) (by omega)
   have h1 := succProbability_treePBSFailureGame_le_of_subgaussian
     (n := 0) (d := 8) (q := 2 ^ 16) (ℓ_br := 0) (ℓ_ks := 0) (ℓ_pf := 0) (B := 2) (k := 1) (p := 4)
-    0 0 0 0 0 0 0 (fun _ => 0) (PMF.pure Fin.elim0) (PMF.pure 1) (fun _ => PMF.pure 0)
+    (by decide) 0 0 0 0 0 0 0 (fun _ => 0) (PMF.pure Fin.elim0) (PMF.pure 1) (fun _ => PMF.pure 0)
     (fun _ : Bool => (0 : ℤ)) (fun _ _ => PMF.pure false) 0
     (fun _ : Bool => (0 : ℤ)) (fun _ => PMF.pure false) 0
     (fun _ : Bool => (0 : ℤ)) (fun _ _ => PMF.pure false) 0

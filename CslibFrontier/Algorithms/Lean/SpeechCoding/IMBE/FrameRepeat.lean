@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Algorithms.Lean.SpeechCoding.IMBE.Frame
 
+import CslibFrontier.Algorithms.Lean.SpeechCoding.ErrorRate
 import Mathlib.Data.LawfulXor.Basic
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Linarith
@@ -48,6 +49,8 @@ never causes a frame repeat.
 * `Cslib.IMBE.not_isMuted_run_of_length_le`: no muting in the first 31 frames from the initial
   estimate.
 * `Cslib.IMBE.isMuted_run_replicate`: some frame, received 32 times, makes the decoder mute.
+* `Cslib.IMBE.params_run_of_le_eleven`: from an estimate of at most `0.0875`, the decoder uses all
+  frames with few errors.
 * `Cslib.IMBE.not_isMuted_run_of_clean`: five frames without corrected errors end the muting.
 * `Cslib.IMBE.not_isRepeat_of_burst`: a burst of three symbols causes no frame repeat.
 * `Cslib.IMBE.params_next_of_burst`: after such a burst the decoder uses the decoded parameters,
@@ -149,7 +152,7 @@ end DecoderState
 
 /-- The decoder corrects at most three errors in each Golay vector: the Golay code is perfect. -/
 theorem golayErrors_le (c : CodeVectors) (j : Fin 4) : golayErrors c j ≤ 3 :=
-  nearestErrors_le_of_card golayEncode_xor (fun _ => seven_le_weight_golayEncode) (by decide) _
+  nearestErrors_golayEncode_le _
 
 /-- The decoder corrects at most one error in each Hamming vector: the Hamming code is perfect. -/
 theorem hammingErrors_le (c : CodeVectors) (j : Fin 3) : hammingErrors c j ≤ 1 :=
@@ -176,11 +179,11 @@ private theorem errors_of_weight_le {u : Payload} {c : CodeVectors}
     simpa [decodeVectors, modulation] using (decodeVectors_of_weight_le h0).1 0 h0
   refine ⟨fun j h => ?_, fun j h => ?_⟩
   · have := nearestErrors_encode_xor golayEncode_xor (t := 3)
-      (fun _ => seven_le_weight_golayEncode) (u.golay j) h
+      (fun _ h => Nat.le_of_succ_le (seven_le_weight_golayEncode h)) (u.golay j) h
     rw [encodeVectors, xor_xor_xor_cancel_left] at this
     rwa [golayErrors, hu]
   · have := nearestErrors_encode_xor hammingEncode_xor (t := 1)
-      (fun _ => three_le_weight_hammingEncode) (u.hamming j) h
+      (fun _ h => Nat.le_of_succ_le (three_le_weight_hammingEncode h)) (u.hamming j) h
     rw [encodeVectors, xor_xor_xor_cancel_left] at this
     rwa [hammingErrors, hu]
 
@@ -193,7 +196,7 @@ theorem totalErrors_deinterleave_interleave (u : Payload) :
 
 /-- **A burst of three symbols.** If all the wrong bits among the 144 places of the received frame
 are in three consecutive symbols, the decoder corrects at most one error in each vector. -/
-private theorem errors_le_one_of_burst (u : Payload) (r : List Bool) (s : ℕ)
+theorem errors_le_one_of_burst (u : Payload) (r : List Bool) (s : ℕ)
     (hr : ∀ p < 144, r.getD p false ≠ (interleave (encodeVectors u)).getD p false →
       s ≤ p / 2 ∧ p / 2 < s + 3) :
     (∀ j, golayErrors (deinterleave r) j ≤ 1) ∧ ∀ j, hammingErrors (deinterleave r) j ≤ 1 := by
@@ -245,11 +248,39 @@ variable {P : Type*} (decode : P → List Bool → P)
     s.run decode (r :: rs) = (s.next decode r).run decode rs :=
   rfl
 
+theorem run_append (s : DecoderState P) (rs rs' : List (List Bool)) :
+    s.run decode (rs ++ rs') = (s.run decode rs).run decode rs' :=
+  List.foldl_append
+
 end DecoderState
 
 open DecoderState
 
 variable {P : Type*} (decode : P → List Bool → P)
+
+/-- If the estimate is at most `0.0875`, the decoder uses all the frames `rs`. Each of them has a
+valid pitch code, at most one error in the first vector and at most 11 errors in all. -/
+theorem params_run_of_le_eleven (s : DecoderState P) (hs : s.errorRate ≤ 0.0875)
+    {rs : List (List Bool)} (h : ∀ r ∈ rs, decodeFrame r 0 ≤ 207 ∧
+      golayErrors (deinterleave r) 0 ≤ 1 ∧ totalErrors (deinterleave r) ≤ 11) :
+    (s.run decode rs).params = rs.foldl decode s.params := by
+  induction rs generalizing s with
+  | nil => rfl
+  | cons r rs ih =>
+    obtain ⟨h0, h1, h2⟩ := h r (by simp)
+    have hx : (s.next decode r).errorRate ≤ 0.0875 := by
+      have : (totalErrors (deinterleave r) : ℝ) ≤ 11 := by exact_mod_cast h2
+      rw [errorRate_next, nextErrorRate]
+      norm_num at hs ⊢
+      linarith
+    refine (ih _ hx fun r' h' => h r' (by simp [h'])).trans ?_
+    rw [List.foldl_cons]
+    congr 1
+    refine ite_eq_right ?_
+    rintro ((h' | ⟨h', -⟩) | h')
+    · omega
+    · omega
+    · exact absurd h' (not_lt.2 hx)
 
 /-- **The estimate stays below `0.1095`** if it starts between `0` and `0.1095`. -/
 theorem errorRate_run_lt (s : DecoderState P) (h0 : 0 ≤ s.errorRate) (h : s.errorRate < 0.1095)
@@ -261,18 +292,21 @@ theorem errorRate_run_lt (s : DecoderState P) (h0 : 0 ≤ s.errorRate) (h : s.er
     obtain ⟨h0', h'⟩ := nextErrorRate_lt h0 h (totalErrors_le (deinterleave r))
     exact ih _ h0' h'
 
+/-- The estimate after a list of frames is a recursion on the numbers of corrected errors. -/
+private theorem errorRate_run (s : DecoderState P) (rs : List (List Bool)) :
+    (s.run decode rs).errorRate = rs.foldl
+      (fun x r => 0.95 * x + 0.000365 * (totalErrors (deinterleave r) : ℝ)) s.errorRate := by
+  induction rs generalizing s with
+  | nil => rfl
+  | cons r rs ih => exact ih _
+
 /-- After `n` frames the estimate is at most `0.1095 + 0.95 ^ n (ε_R - 0.1095)`. -/
 private theorem errorRate_run_le (s : DecoderState P) (rs : List (List Bool)) :
     (s.run decode rs).errorRate ≤ 0.1095 + 0.95 ^ rs.length * (s.errorRate - 0.1095) := by
-  induction rs generalizing s with
-  | nil => simp
-  | cons r rs ih =>
-    have hT : (totalErrors (deinterleave r) : ℝ) ≤ 15 := by
-      exact_mod_cast totalErrors_le (deinterleave r)
-    have hp : (0 : ℝ) ≤ 0.95 ^ rs.length := by positivity
-    refine (ih _).trans ?_
-    simp only [errorRate_next, nextErrorRate, List.length_cons, pow_succ]
-    nlinarith
+  rw [errorRate_run]
+  refine foldl_affine_le (by norm_num) rs (fun r _ => ?_) _
+  have : (totalErrors (deinterleave r) : ℝ) ≤ 15 := by exact_mod_cast totalErrors_le _
+  linarith
 
 /-- **No muting in the first 31 frames.** From the estimate `0`, the decoder does not mute in any of
 the first 31 frames, whatever it receives. -/
@@ -291,12 +325,9 @@ theorem not_isMuted_run_of_length_le (s : DecoderState P) (h0 : s.errorRate = 0)
 private theorem errorRate_run_replicate (s : DecoderState P) {r : List Bool}
     (hr : totalErrors (deinterleave r) = 15) (n : ℕ) :
     (s.run decode (List.replicate n r)).errorRate = 0.1095 + 0.95 ^ n * (s.errorRate - 0.1095) := by
-  induction n generalizing s with
-  | zero => simp
-  | succ n ih =>
-    rw [List.replicate_succ, run_cons, ih, errorRate_next, nextErrorRate, hr, pow_succ]
-    push_cast
-    ring
+  rw [errorRate_run, foldl_affine_eq (L := 0.1095) _ (fun r' h => ?_), List.length_replicate]
+  rw [List.eq_of_mem_replicate h, hr]
+  norm_num
 
 /-- **The bound of 31 frames is sharp.** From any estimate of at least `0`, a frame with 15
 corrected errors, received 32 times, makes the decoder mute. Such a frame exists by
@@ -313,13 +344,8 @@ theorem isMuted_run_replicate (s : DecoderState P) (h0 : 0 ≤ s.errorRate) {r :
 private theorem errorRate_run_of_clean (s : DecoderState P) (rs : List (List Bool))
     (hrs : ∀ r ∈ rs, totalErrors (deinterleave r) = 0) :
     (s.run decode rs).errorRate = 0.95 ^ rs.length * s.errorRate := by
-  induction rs generalizing s with
-  | nil => simp
-  | cons r rs ih =>
-    rw [run_cons, ih _ fun r' h => hrs r' (List.mem_cons_of_mem r h), errorRate_next,
-      nextErrorRate, hrs r List.mem_cons_self, List.length_cons, pow_succ]
-    push_cast
-    ring
+  rw [errorRate_run, foldl_affine_eq (L := 0) _ fun r h => by simp [hrs r h]]
+  ring
 
 /-- **Five clean frames end the muting.** From an estimate of at most `0.1095`, which every estimate
 that the decoder reaches is by `errorRate_run_lt`, five or more frames in which the decoder corrects
@@ -347,7 +373,7 @@ private theorem idxOf_bitOrder_zero (L : ℕ) {j : ℕ} (hj : j < 6) :
 
 /-- The six most significant bits of the decoded pitch code are those of the decoded `u 0`, whatever
 the number of harmonics that the decoder finds. -/
-private theorem decodeFrame_zero_div_four (r : List Bool) :
+theorem decodeFrame_zero_div_four (r : List Bool) :
     decodeFrame r 0 / 4 = ((decodeVectors (deinterleave r)).golay 0).toNat / 64 := by
   have h8 : valueBits (receivedCount r) 0 = 8 := rfl
   refine Nat.eq_of_testBit_eq fun j => ?_
@@ -357,7 +383,7 @@ private theorem decodeFrame_zero_div_four (r : List Bool) :
   · have hm : (0, 6 + j) ∈ payloadOrder := FrameVectors.mem_bitList.2 (by omega)
     have h := FrameVectors.getD_toList (c := decodeVectors (deinterleave r)) hm
     rw [idxOf_payloadOrder_zero hj] at h
-    rw [decodeFrame, unpackBits, Nat.testBit_ofBits_lt _ _ (by omega), idxOf_bitOrder_zero _ hj, h]
+    rw [decodeFrame, unpackBits, testBit_unpackValue (by omega), idxOf_bitOrder_zero _ hj, h]
     simp [FrameVectors.bit, BitVec.getLsbD, add_comm]
   · have hlt := unpackBits_lt (receivedCount r)
       ((decodeVectors (deinterleave r)).toList payloadOrder) 0

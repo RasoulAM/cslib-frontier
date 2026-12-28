@@ -9,15 +9,17 @@ module
 
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Layout.Bounds
+import CslibFrontier.Foundations.Data.Nat.Power
 import CslibFrontier.Tactic.StrideOmega.Facts
 
 /-!
-# Canonical Region Bounds, Width Bounds, and Depth-4 Regime Witness
+# Canonical Region Bounds, Width Bounds, and Closed Regime Witnesses
 
 Original formalization infrastructure toward `#5349` ([LiLiangYuZhou2024], `arXiv:2310.20536v1`,
 Section 5). Provides the shared canonical region-ordering chain, tight bitstream slice bounds,
 canonical seed, level-3 DFS, and leaf spillover-header word-width bounds under `U ≤ 2 ^ w`, and
-the closed depth-`≥ 4` `ValidRegime` existence witness `exists_validRegime_four_le_depth`.
+the closed `ValidRegime` existence witnesses `exists_validRegime_four_le_depth` (depth `≥ 4`) and
+`exists_validRegime_depth_two_overflow` (depth `2`, `U = 2 ^ w - 1`).
 Flat `TreeMemRep` and `rootForestPot` framing lives in `SubtreeSpace`.
 
 ## Main definitions
@@ -61,6 +63,9 @@ Flat `TreeMemRep` and `rootForestPot` framing lives in `SubtreeSpace`.
   modifying only `Set.Ico lo hi` with `hi ≤ sb`.
 * `Ops.exists_validRegime_four_le_depth`:
   closed `ValidRegime` existence witness with `1 ≤ L` and `4 ≤ depth`.
+* `Ops.exists_validRegime_depth_two_overflow`:
+  closed `depth = 2` overflow-boundary `ValidRegime` existence witness (`U = 2 ^ w - 1`,
+  `Fits w U`, `¬Fits w (U + n)`) for any `1 ≤ V`.
 
 ## References
 
@@ -483,7 +488,7 @@ theorem canonical_leafSpillHdrBits_le_w {U V n R p_min q_min p_max q_max w : ℕ
     max_le_max le_rfl (Nat.clog_mono_right _ (Nat.le_mul_of_pos_left _ hcu_pos))
   exact hsp_le.trans hv.hdrBits_le_w
 
-/-! ## Section 2: Closed Depth-4 Regime Witness -/
+/-! ## Section 2: Closed Regime Witnesses -/
 
 private theorem witnessBase_23 : 23 ≤ thresholdLogN 1 1 :=
   (by decide : 23 ≤ 2 ^ 5).trans ((Nat.pow_le_pow_right Nat.two_pos (by decide : 5 ≤ 250)).trans
@@ -574,6 +579,60 @@ theorem exists_validRegime_four_le_depth :
     ∃ (L : ℕ) (h : ValidRegime (2 ^ (2 * L)) 2 (2 ^ L) (2 ^ L) 1 1 1 1),
       1 ≤ L ∧ 4 ≤ (canonicalSchedule h).depth :=
   ⟨witnessLogN, witnessRegime, Nat.one_le_two_pow, witnessRegime_depth⟩
+
+/-- Closed existence witness of a `depth = 2` overflow-boundary `ValidRegime` with
+`U = 2 ^ w - 1`, `Fits w U`, and `¬Fits w (U + n)` for any `1 ≤ V`, without unfolding
+`thresholdLogN`, for non-vacuity checks over the sentinel range `[U, U + n)`. -/
+theorem exists_validRegime_depth_two_overflow {V : ℕ} (hV1 : 1 ≤ V) :
+    let s := thresholdLogN 1 2
+    let L := 2 ^ (10 * s)
+    let w := 2 * L + 1
+    ∃ h : ValidRegime (2 ^ w - 1) V (2 ^ L) (2 ^ (L - s)) 1 1 2 1,
+      (canonicalSchedule h).depth = 2 ∧ Fits w (2 ^ w - 1) ∧ ¬Fits w ((2 ^ w - 1) + 2 ^ L) := by
+  intro s L w
+  have hs4 : 4 ≤ s := ValidRegime.four_le_thresholdLogN 1 2
+  have hsL : s ≤ L := Nat.lt_two_pow_self.le.trans (Nat.pow_le_pow_right Nat.two_pos (by omega))
+  have hlog : Nat.log 2 (2 ^ L) = 2 ^ (10 * s) := Nat.log_pow Nat.one_lt_two L
+  have h : ValidRegime (2 ^ w - 1) V (2 ^ L) (2 ^ (L - s)) 1 1 2 1 :=
+    ⟨le_rfl, le_rfl, le_rfl, hV1, Nat.pow_le_pow_right Nat.two_pos hsL, by
+      rw [pow_one, ← Nat.pow_mul, show L * (1 + 1) = 2 * L by omega]
+      have hp : 2 ^ w = 2 ^ (2 * L) * 2 := Nat.pow_succ 2 (2 * L)
+      have hpos := Nat.two_pow_pos (2 * L)
+      omega,
+     by
+      rw [pow_one, ← Nat.pow_mul]
+      exact (Nat.sub_le _ _).trans (Nat.pow_le_pow_right Nat.two_pos (by omega)),
+     Nat.two_pow_pos _, Nat.pow_le_pow_right Nat.two_pos (Nat.sub_le _ _), by
+      rw [hlog, ← Nat.pow_mul, ← Nat.pow_mul, ← Nat.pow_add]
+      exact Nat.pow_le_pow_right Nat.two_pos (by omega)⟩
+  have hR_pos : 0 < 2 ^ (L - s) := Nat.two_pow_pos _
+  have hn_eq : 2 ^ L = 2 ^ (L - s) * 2 ^ s := by rw [← Nat.pow_add, Nat.sub_add_cancel hsL]
+  have hr_ge : 2 ^ s ≤ redundancyRatio (2 ^ L) (2 ^ (L - s)) :=
+    ((Nat.mul_div_cancel_left (2 ^ s) hR_pos).symm.trans
+      (congrArg (· / 2 ^ (L - s)) hn_eq.symm)).le.trans
+      (Nat.div_le_div_left (max_le (min_le_left _ _) hR_pos)
+        (Nat.lt_of_lt_of_le Nat.zero_lt_one (le_max_right _ _)))
+  have hl1 : Nat.log 2 (2 ^ w - 1) ≤ w :=
+    (Nat.log_mono_right (Nat.sub_le _ _)).trans_eq (Nat.log_pow Nat.one_lt_two w)
+  have hw_le : w ≤ 2 ^ (10 * s + 2) := by
+    have hp : 2 ^ (10 * s + 2) = L * 2 ^ 2 := Nat.pow_add 2 (10 * s) 2
+    omega
+  have hl2 : Nat.iterLog 2 (2 ^ w - 1) ≤ 10 * s + 2 :=
+    (Nat.log_mono_right (hl1.trans hw_le)).trans_eq (Nat.log_pow Nat.one_lt_two _)
+  have h4r : 10 * s + 2 ≤ 4 * redundancyRatio (2 ^ L) (2 ^ (L - s)) :=
+    (show 10 * s + 2 ≤ 4 * s ^ 2 by
+      have hss : 4 * (4 * s) ≤ 4 * (s * s) :=
+        Nat.mul_le_mul_left 4 (Nat.mul_le_mul_right s hs4)
+      rw [Nat.pow_two]
+      omega).trans
+      (Nat.mul_le_mul_left 4 ((Nat.sq_le_two_pow hs4).trans hr_ge))
+  have hd_le : (canonicalSchedule h).depth ≤ 2 := Nat.le_of_not_lt fun hlt =>
+    Nat.not_lt_of_ge (hl2.trans h4r)
+      (lt_iterLog_of_lt_treeDepth le_rfl (hlt.trans_eq (canonicalSchedule_depth h)))
+  have hw_pos := Nat.two_pow_pos w
+  have hn2 := h.two_le_n
+  exact ⟨h, le_antisymm hd_le (canonicalSchedule h).two_le_depth,
+    Nat.sub_lt hw_pos Nat.one_pos, show ¬((2 ^ w - 1) + 2 ^ L < 2 ^ w) by omega⟩
 
 end Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops
 

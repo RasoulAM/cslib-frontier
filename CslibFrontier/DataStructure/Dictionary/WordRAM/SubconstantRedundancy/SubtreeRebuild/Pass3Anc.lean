@@ -80,7 +80,7 @@ open BitPackedArray Bitstream ClmulTabProg DfsCoordSpec DfsLevelDesc InnerStorag
 open InnerStorageWait Layout Ops RootBTree RootPool RootStorage SubtreeHarvest SubtreeSample
 open SubtreeSpace
 open Cslib.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.ValPerm
-open Cslib.ForMathlib.Finset (orderedRank_lt_card)
+open Cslib.ForMathlib.Finset (exists_orderedRank_eq orderedRank_lt_card)
 
 /-! ## Section 1: Costs, Finalization, Top-Level Program, and Realization -/
 
@@ -345,12 +345,6 @@ structure Pass3AncPost {U V n R p_min q_min p_max q_max : ℕ}
 
 section Assembly
 
-private theorem p3a_rank_surj {len extLen : ℕ} {Uext : Finset (Fin len)}
-    (hcard : Uext.card = extLen) {r : ℕ} (hr : r < extLen) :
-    ∃ i ∈ Uext, Uext.orderedRank i = r := by
-  have hm : r ∈ Finset.range extLen := Finset.mem_range.mpr hr
-  rwa [← hcard, ← Finset.image_orderedRank Uext, Finset.mem_image] at hm
-
 private theorem p3a_cleared_eq_some_iff (dec : SlotDecodeCfg) (mem : ℕ → ℕ)
     (mp : ℕ → Option ℕ) (k key s : ℕ) :
     clearedRootMap dec mem mp k key = some s ↔ mp key = some s ∧ ∀ r < k,
@@ -434,13 +428,6 @@ private theorem p3a_card_dom_eq {I m : ℕ} (tm : StorageTableMeta I m) :
       tm.inj_slots s₁ s₂ k hk (heq.symm.trans hk)
   exact h1.symm.trans ((congrArg Finset.card himg).trans h2)
 
-private theorem p3a_rootCountsOf_congr {fe : RootForestEnv} {m₁ m₂ : ℕ → ℕ} {u : ℕ}
-    (hc : u < fe.numRoots → readRootCount fe m₁ u = readRootCount fe m₂ u) :
-    rootCountsOf fe m₁ u = rootCountsOf fe m₂ u := by
-  by_cases hlt : u < fe.numRoots
-  · rw [rootCountsOf, rootCountsOf, ite_eq_left hlt, ite_eq_left hlt, hc hlt]
-  · rw [rootCountsOf, rootCountsOf, ite_eq_right hlt, ite_eq_right hlt]
-
 variable {U V n R p_min q_min p_max q_max w base ℓ₀ u₁ len extLen opMode : ℕ}
 variable {h : ValidRegime U V n R p_min q_min p_max q_max}
 variable {h2₀ : 2 ≤ ℓ₀} {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth}
@@ -482,7 +469,7 @@ private theorem p3a_root_slot_cases
   by_cases hex : ∃ r < extLen, (p3af_ext h w base u₁ s₀ r).jExt = 1 ∧
       (p3af_ext h w base u₁ s₀ r).sExt = sl
   · obtain ⟨r, hr, hj, hs⟩ := hex
-    obtain ⟨i, hi, rfl⟩ := p3a_rank_surj ctx.uext_card hr
+    obtain ⟨i, hi, rfl⟩ := exists_orderedRank_eq (hr.trans_eq ctx.uext_card.symm)
     exact .inl ⟨i, hi, hj, hs⟩
   · refine .inr ⟨?_, fun r hr hj hs => hex ⟨r, hr, hj, hs⟩⟩
     have hcu := ctx.cnt_u
@@ -601,7 +588,7 @@ private theorem p3a_no_ext_of_not_occ {j sv : ℕ} (hcard : Uext.card = extLen)
       (p3af_ext h w base u₁ s₀ (Uext.orderedRank i)).sExt = sv)
     (r : ℕ) (hr : r < extLen) (hj : (p3af_ext h w base u₁ s₀ r).jExt = j) :
     (p3af_ext h w base u₁ s₀ r).sExt ≠ sv := fun hs =>
-  let ⟨i, hi, hri⟩ := p3a_rank_surj hcard hr
+  let ⟨i, hi, hri⟩ := exists_orderedRank_eq (hr.trans_eq hcard.symm)
   ho ⟨i, hi, by rwa [hri], by rwa [hri]⟩
 
 private theorem p3a_mk_inner_tbl
@@ -918,7 +905,7 @@ private theorem p3a_finTail_inc {c1Ext : ℕ} {vs : ℕ → ℕ → ℕ} {s : Me
       rw [hins_t, wh.slice_eq, rootMapPrefix_congr fun i _ => (wh.kq_eq i).1]
       exact hsl
     · have hrc_eq : rootCountsOf fe t.mem = rootCountsOf fe s.mem :=
-        funext fun u => p3a_rootCountsOf_congr fun hlt => hoth (2 * u) (by omega) (by omega)
+        funext fun u => rootCountsOf_apply_congr fun hlt => hoth (2 * u) (by omega) (by omega)
       have hsi := sum_insCount_update hu' fun u hu₀ hne => (hho u hu₀ hne).2
       rw [hins_t] at hsi
       rw [memoryCost_bind', hrr, hrs, hri, hs₁e, memoryCost_writeRootHdrGenProg,
@@ -1159,7 +1146,7 @@ private theorem p3a_loopAndFin_spec
     obtain ⟨ek, eq'⟩ := hp.kq s hsc
     exact ⟨ek.trans fk, eq'.trans fq, fv⟩
   · have ha := ham fun u hu₂ hne => (hc0 u hu₂ hne).trans
-      (p3a_rootCountsOf_congr fun hlt => (hlp.hdr_eq u hlt).1.symm)
+      (rootCountsOf_apply_congr fun hlt => (hlp.hdr_eq u hlt).1.symm)
     have hsum : ∑ u ∈ Finset.range fe.numRoots, readRootInsCount fe s₂.mem u =
         ∑ u ∈ Finset.range fe.numRoots, readRootInsCount fe s₀.mem u :=
       Finset.sum_congr rfl fun u hu => (hlp.hdr_eq u (Finset.mem_range.mp hu)).2

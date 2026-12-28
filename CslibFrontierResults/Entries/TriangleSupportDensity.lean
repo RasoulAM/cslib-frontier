@@ -20,10 +20,17 @@ register_result "triangle-support-dense-span" where
   theorems := [
     Cslib.TriangleSupport.dense_span_continuousSupport
   ]
-  review := .recorded
-  reviewNote := "Independent Codex reviewer net8 compared the statement and definitions at \
-    source digest 052b0eab2434 with the 24 November 2026 preprint at openai/math \
-    3344da5. Pending upstream review."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OpenAI2026EuclideanSpectrum (openai/math commit 3344da5, build/ew.tex#L251-L255 and paper.pdf \
+    p. 26): verified Lemma 5.4 verbatim and opened onSphere, continuousSupport, and \
+    dense_span_continuousSupport in TriangleSupport.lean and TriangleSupportDensity.lean; \
+    statement matches uniform density on C(U, R) cleanly. Pinned source: \
+    https://raw.githubusercontent.com/openai/math/3344da59991ed94f9ba711217b29c1d760badfa6/\
+    preprints/Euclidean-geometry-in-the-asymptotic-spectrum-of-tensors-November-24-2026/build/\
+    ew.tex \
+    (commit 3344da5; tex SHA-256 c32803ed338b4a1a; paper.pdf SHA-256 7800f8d812fefb03)."
   scope := "On the sphere of any finite-dimensional real inner product space, the linear \
     span of support functions of triangles is uniformly dense in the continuous \
     real functions. Ordered triples of vertices include segments and points."

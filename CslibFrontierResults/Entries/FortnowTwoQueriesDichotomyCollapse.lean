@@ -27,8 +27,13 @@ register_result "fortnow-two-queries-dichotomy-collapse" where
     Cslib.Complexity.TwoQueries.Dichotomy.PWithOracle_subset_PWithOracleQueries_one,
     Cslib.Complexity.TwoQueries.Dichotomy.twoQueryHypothesis
   ]
-  review := .recorded
-  reviewNote := "Not yet checked against the source by a non-author. The source is an \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Fortnow2026 \
+    (rev 0325a7f45061, SHA-256 bc78b0631e265b66), Section 7.1, Theorem 15 (statement p. 9, proof \
+    of (b) => (a) p. 10): PWithOracle_subset_PWithOracleQueries_one and twoQueryHypothesis \
+    faithfully formalize (b) => (a) from a Dichotomy pair, with decision-form search, CNF-SAT vs \
+    Circuit-SAT, and omission of (a) => (b) clearly stated in scope. Note: the source is an \
     unrefereed preprint of December 2026 (AI-assisted by its own account)."
   scope := "The pair (D, P) of the paper's condition (b) is a hypothesis, the structure \
     Dichotomy: a polynomial-time search algorithm search (n, z) in decision form (it answers \

@@ -28,6 +28,12 @@ register_result "hall-subgroups-solvable-groups" where
     Cslib.GroupTheory.HallAndPSL2.alternatingGroup_fin5_hall_failure_and_witness
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    inspected IsPiNat, IsHallSubgroup, all 3 Hall theorems, and the A5 counterexample corollary in \
+    HallSubgroupsAndPSL2Dichotomy.lean with no internal Lean defects found, but sole cited source \
+    Hall1928 (DOI 10.1112/jlms/s1-3.2.98) is paywalled and could not be retrieved for direct \
+    verification. Not yet verified."
   scope := "For any finite solvable group G and any prime indicator π : ℕ → Bool, proves existence \
     (exists_isHallSubgroup), conjugacy (isHallSubgroup_conjugate), and domination of \
     π-subgroups (exists_conj_le_isHallSubgroup) by Hall π-subgroups, together with the \

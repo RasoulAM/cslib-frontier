@@ -24,6 +24,12 @@ register_result "odonnell-noise-stability-derivative-endpoints" where
     Cslib.BitString.hasDerivAt_noiseStability_zero,
     Cslib.BitString.hasDerivAt_noiseStability_one
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.4, printed p. 56, Proposition 2.51): \
+    hasDerivAt_noiseStability_zero and hasDerivAt_noiseStability_one match both identities of \
+    Proposition 2.51 as two-sided derivatives for every real function on a finite cube."
   scope := "For a real function f on the uniform cube over any finite coordinate type, the \
     function ρ ↦ Stab_ρ[f] has derivative W¹[f] (levelWeight 1 f) at ρ = 0 and I[f] \
     (totalInfluence f) at ρ = 1, stated as two-sided HasDerivAt. The source's restatement for \
@@ -42,6 +48,12 @@ register_result "odonnell-stable-influence-derivative" where
     Cslib.BitString.hasDerivAt_noiseStability,
     Cslib.BitString.totalStableInfluence_eq_sum
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (2014), arXiv:2105.10386v1, SHA-256 624b3357, §2.4, printed p. 57, Fact 2.53 (with Definition \
+    2.52 on p. 57 and Exercise 2.40 on p. 64): verified both HasDerivAt for noiseStability and the \
+    Fourier expansion of totalStableInfluence at all real rho."
   scope := "For a real function f on the uniform cube over any finite coordinate type, the \
     function ρ ↦ Stab_ρ[f] has the two-sided derivative I^(ρ)[f] (totalStableInfluence ρ f) at \
     every real ρ, while Definition 2.52 takes ρ ∈ [0, 1]; and \

@@ -25,6 +25,12 @@ register_result "odonnell-khintchine-kahane" where
     Cslib.BitString.expect_norm_sum_sq_le_two_mul_sq,
     Cslib.BitString.two_le_of_forall_expect_norm_sum_sq_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed p. 66, Exercise 2.55(b)-(c)): verified \
+    squared Khintchine-Kahane inequality over seminormed real spaces and optimality of constant 2 \
+    for V = Real."
   scope := "For vectors w : ι → V over a finite coordinate type ι, in any seminormed real space \
     V (the book asks for a normed vector space), with uniform random signs signVal (x i): \
     𝔼 ‖∑ᵢ xᵢ wᵢ‖² ≤ 2 (𝔼 ‖∑ᵢ xᵢ wᵢ‖)², the squared form of the book's \
@@ -41,6 +47,12 @@ register_result "odonnell-ltf-level-one-weight" where
       locator := "arXiv:2105.10386v1, §5.1, printed pp. 114–115" }
   ]
   theorems := [Cslib.BitString.one_half_le_sum_fourierCoeff_sq_of_nonneg_mul]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §5.1, printed pp. 114-115, Theorem 5.2): verified \
+    W^{<=1}[f] >= 1/2 for every Boolean function agreeing in sign with a nonzero degree-1 real \
+    function."
   scope := "For every f : (ι → Bool) → Bool over a finite coordinate type ι, read as signs \
     through signVal (false ↦ 1), and every nonzero real function ℓ of Fourier degree at most \
     one with 0 ≤ signVal (f x) * ℓ x for all x: 1/2 ≤ ∑_{|S| ≤ 1} f̂(S)², the book's \

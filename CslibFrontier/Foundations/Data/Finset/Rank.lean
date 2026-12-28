@@ -1,7 +1,7 @@
 /-
 Copyright (c) 2026 Anthropic, PBC, Erik Demaine, Renfei Zhou. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Anthropic, PBC, Erik Demaine, Renfei Zhou
+Authors: Anthropic, PBC, Erik Demaine, Renfei Zhou, Samuel Schlesinger
 -/
 
 module
@@ -14,6 +14,7 @@ public import Mathlib.Order.Interval.Set.Basic
 import CslibFrontier.Foundations.Data.Nat.BigOperators
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Data.Finset.Max
 import Mathlib.Order.Interval.Finset.Nat
 
 /-!
@@ -40,8 +41,12 @@ and contiguous `k`-element chunking (`Finset.orderedChunkIndex`, `Finset.ordered
 * `Finset.image_orderedRank`: the image of `s` under `orderedRank s` is `Finset.range s.card`.
 * `Cslib.ForMathlib.Finset.orderedRank_lt_card`: every member `x ∈ s` has
   `Finset.orderedRank s x < s.card`.
+* `Cslib.ForMathlib.Finset.exists_orderedRank_eq`: every rank `r < s.card` is attained by
+  `Finset.orderedRank s` on some `x ∈ s`.
 * `Cslib.ForMathlib.Finset.card_filter_orderedRank`: filtering `s` by a decidable predicate on
   `Finset.orderedRank s` has the same cardinality as filtering `Finset.range s.card`.
+* `Cslib.ForMathlib.Finset.sum_rank_le_sum_range_of_antitoneOn`: an antitone function of descending
+  rank sums to at most its sum over all positions, even with ties.
 * `Finset.mem_orderedChunk`, `Finset.mem_orderedChunk_self`,
   `Finset.mem_orderedChunk_of_between`, `Finset.orderedChunk_lt_of_index_lt`,
   `Finset.card_orderedChunk_le`: contiguous ordered-chunk properties and size bound.
@@ -84,6 +89,32 @@ theorem orderedRank_lt_card {α : Type*} [LinearOrder α] {s : Finset α} {x : �
     s.orderedRank x < s.card :=
   _root_.Finset.card_lt_card ⟨_root_.Finset.filter_subset _ _,
     fun hsub => lt_irrefl x (_root_.Finset.mem_filter.mp (hsub hx)).2⟩
+
+open _root_.Finset in
+/-- Give each element the last zero-based position of its tie in descending order of `f`.
+The sum of any antitone function of these ranks is at most its sum over all positions.
+In a two-element set with equal scores, both ranks are `1`, so the comparison is
+`g 1 + g 1 ≤ g 0 + g 1`. -/
+theorem sum_rank_le_sum_range_of_antitoneOn {ι α β : Type*} [LinearOrder α] [AddCommMonoid β]
+    [Preorder β] [AddLeftMono β] (s : Finset ι) (f : ι → α) {g : ℕ → β}
+    (hg : AntitoneOn g (Set.Iio #s)) :
+    ∑ i ∈ s, g (#{j ∈ s | f i ≤ f j} - 1) ≤ ∑ k ∈ range #s, g k := by
+  classical
+  induction s using _root_.Finset.induction_on_min_value f with
+  | empty => simp
+  | insert i s hi hmin ih =>
+    have h : ∀ j ∈ insert i s, f i ≤ f j := by simpa using hmin
+    rw [sum_insert hi, filter_true_of_mem h, card_insert_of_notMem hi, Nat.add_sub_cancel,
+      sum_range_succ, add_comm]
+    rw [card_insert_of_notMem hi] at hg
+    refine add_le_add_left ((sum_le_sum fun j _ => ?_).trans
+      (ih fun _ hk _ hl => hg (Nat.lt_succ_of_lt hk) (Nat.lt_succ_of_lt hl))) _
+    -- Inserting a minimum can increase the ranks of elements tied with it.
+    have hsub := Nat.sub_le_sub_right
+      (card_le_card (filter_subset_filter (fun k => f j ≤ f k) (subset_insert i s))) 1
+    have hb := Nat.sub_le_sub_right (card_filter_le (insert i s) (fun k => f j ≤ f k)) 1
+    rw [card_insert_of_notMem hi, Nat.add_sub_cancel] at hb
+    exact hg (Nat.lt_succ_of_le (hsub.trans hb)) (Nat.lt_succ_of_le hb) hsub
 
 end Cslib.ForMathlib.Finset
 
@@ -210,6 +241,13 @@ theorem sum_card_image_orderedChunkIndex_le {ι : Type*}
 end Finset
 
 namespace Cslib.ForMathlib.Finset
+
+/-- Every rank `r < s.card` is attained by `Finset.orderedRank s` on some `x ∈ s`. -/
+theorem exists_orderedRank_eq {α : Type*} [LinearOrder α] {s : Finset α} {r : ℕ}
+    (hr : r < s.card) :
+    ∃ x ∈ s, s.orderedRank x = r := by
+  have hm : r ∈ _root_.Finset.range s.card := _root_.Finset.mem_range.mpr hr
+  rwa [← _root_.Finset.image_orderedRank s, _root_.Finset.mem_image] at hm
 
 /-- Filtering `s` by a decidable predicate on `Finset.orderedRank s` has the same cardinality as
 filtering `Finset.range s.card` by that predicate. -/

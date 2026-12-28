@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Algebra.Group.Hom.Defs
 public import Mathlib.Algebra.Order.Monoid.Defs
 public import Mathlib.Data.Fintype.Card
+import Mathlib.Algebra.BigOperators.Group.List.Basic
 
 /-!
 # Arc Graphs, Feasible Potentials, and Certifying Bellman–Ford
@@ -107,10 +109,27 @@ variable {V E W : Type*}
     G.walkWeight (as ++ bs) = G.walkWeight as + G.walkWeight bs := by
   simp [walkWeight]
 
+/-- An arc map that transports each weight by an additive homomorphism transports total weights. -/
+theorem walkWeight_map {U F T : Type*} [AddCommMonoid W] [AddCommMonoid T]
+    (G : ArcGraph V E W) (H : ArcGraph U F T) (g : E → F) (f : W →+ T)
+    (hw : ∀ e, H.weight (g e) = f (G.weight e)) (es : List E) :
+    H.walkWeight (es.map g) = f (G.walkWeight es) := by
+  simp only [walkWeight, map_list_sum, List.map_map, Function.comp_def, hw]
+
 /-- A walk from `u` to `v` in `G` whose arcs satisfy `p`. -/
 @[expose] def IsWalk (G : ArcGraph V E W) (p : E → Prop) : V → V → List E → Prop
   | u, v, [] => u = v
   | u, v, a :: rest => G.src a = u ∧ p a ∧ G.IsWalk p (G.dst a) v rest
+
+/-- Mapping the arcs of a walk preserves its endpoints when the arc map preserves sources and
+destinations. The predicate on the mapped arcs pulls back along the same map. -/
+theorem isWalk_map_iff {F T : Type*} (G : ArcGraph V E W) (H : ArcGraph V F T) (g : E → F)
+    (hs : ∀ e, H.src (g e) = G.src e) (hd : ∀ e, H.dst (g e) = G.dst e)
+    {p : F → Prop} {u v : V} {es : List E} :
+    H.IsWalk p u v (es.map g) ↔ G.IsWalk (fun e => p (g e)) u v es := by
+  induction es generalizing u with
+  | nil => rfl
+  | cons e es ih => simp only [List.map_cons, IsWalk, hs, hd, ih]
 
 /-- A nonempty simple directed cycle in `G` whose arcs satisfy `p` (distinct start vertices,
 allowing self-loops `[a]` and 2-cycles `[a, b]`). -/
@@ -199,7 +218,7 @@ variable {V E W : Type*}
   ∀ e, p e → π (G.dst e) ≤ π (G.src e) + G.weight e
 
 /-- A feasible potential grows along a walk by at most the weight of the walk. -/
-theorem IsFeasiblePotential.le_add_walkWeight [AddCommMonoid W] [PartialOrder W]
+theorem IsFeasiblePotential.le_add_walkWeight [AddCommMonoid W] [Preorder W]
     [IsOrderedAddMonoid W] {G : ArcGraph V E W} {p : E → Prop} {π : V → W}
     (hπ : G.IsFeasiblePotential p π) :
     ∀ {u v : V} {arcs : List E}, G.IsWalk p u v arcs → π v ≤ π u + G.walkWeight arcs
@@ -506,32 +525,39 @@ private theorem dpStep_foldl_le_of_mem [AddCommMonoid W] [LinearOrder W] (G : Ar
       · exact not_lt.mp fun hc => h ⟨ha_dst, hc⟩
     · exact dpStep_foldl_le_of_mem G prev ha_dst bs _ ha'
 
+omit [DecidableEq V] in
+/-- Labels that are nonpositive and relax every arc at each round bound the weights of
+walks with at most as many arcs. This applies to both synchronous and in-place passes. -/
+theorem IsWalk.labels_le_walkWeight [AddCommMonoid W] [Preorder W] [IsOrderedAddMonoid W]
+    {G : ArcGraph V E W} {p : E → Prop} {u v : V} {l : List E} (hw : G.IsWalk p u v l)
+    (d : ℕ → V → W) (h₀ : ∀ k x, d k x ≤ 0)
+    (hstep : ∀ k a, p a → d (k + 1) (G.dst a) ≤ d k (G.src a) + G.weight a)
+    {k : ℕ} (hlen : l.length ≤ k) : d k v ≤ G.walkWeight l := by
+  induction l using List.reverseRecOn generalizing v k with
+  | nil => exact h₀ k v
+  | append_singleton l a ih =>
+    obtain ⟨hl, ha, rfl⟩ := isWalk_split_append.mp hw
+    cases k with
+    | zero => simp at hlen
+    | succ k =>
+      rw [walkWeight_append, walkWeight_cons, walkWeight_nil, add_zero]
+      exact (hstep k a ha).trans (add_le_add (ih hl (by simpa using hlen)) le_rfl)
+
 private theorem dpRelax_le_walkWeight [AddCommMonoid W] [LinearOrder W] [IsOrderedAddMonoid W]
     {G : ArcGraph V E W} {p : E → Prop} {arcs : List E}
-    (hall : ∀ a, p a → a ∈ arcs) :
-    ∀ (k : ℕ) {u v : V} (l : List E),
-      G.IsWalk p u v l → l.length ≤ k → (G.dpRelax arcs k v).1 ≤ G.walkWeight l
-  | 0, _, _, l, _, hlen => by
-    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero hlen)
-    rfl
-  | k + 1, u, v, l, hw, hlen => by
-    rcases List.eq_nil_or_concat l with rfl | ⟨l₀, a, rfl⟩
-    · have hk : ∀ m, (G.dpRelax arcs m v).1 ≤ 0 := fun m => by
-        induction m with
-        | zero => rfl
-        | succ m ihm =>
-          rw [dpRelax, Function.iterate_succ_apply']
-          exact (dpStep_foldl_le_init G (G.dpRelax arcs m) v arcs (G.dpRelax arcs m v)).trans ihm
-      exact hk (k + 1)
-    · rw [List.concat_eq_append] at hw hlen ⊢
-      obtain ⟨hw₀, ha_pos, ha_dst⟩ := isWalk_split_append.mp hw
-      have hl₀ : l₀.length ≤ k := by simpa using hlen
-      have ih := dpRelax_le_walkWeight hall k l₀ hw₀ hl₀
-      have hstep : (G.dpRelax arcs (k + 1) v).1 ≤ (G.dpRelax arcs k (G.src a)).1 + G.weight a := by
-        rw [dpRelax, Function.iterate_succ_apply']
-        exact dpStep_foldl_le_of_mem G (G.dpRelax arcs k) ha_dst arcs _ (hall a ha_pos)
-      rw [walkWeight_append, walkWeight_cons, walkWeight_nil, add_zero]
-      exact hstep.trans (add_le_add ih le_rfl)
+    (hall : ∀ a, p a → a ∈ arcs) (k : ℕ) {u v : V} (l : List E)
+    (hw : G.IsWalk p u v l) (hlen : l.length ≤ k) :
+    (G.dpRelax arcs k v).1 ≤ G.walkWeight l := by
+  refine hw.labels_le_walkWeight (fun m x => (G.dpRelax arcs m x).1) ?_ ?_ hlen
+  · intro m x
+    induction m with
+    | zero => rfl
+    | succ m ih =>
+      rw [dpRelax, Function.iterate_succ_apply']
+      exact (dpStep_foldl_le_init G (G.dpRelax arcs m) x arcs (G.dpRelax arcs m x)).trans ih
+  · intro m a ha
+    rw [dpRelax, Function.iterate_succ_apply']
+    exact dpStep_foldl_le_of_mem G (G.dpRelax arcs m) rfl arcs _ (hall a ha)
 
 /-- Run `|vs| - 1` synchronous Bellman–Ford relaxation rounds from `(0, [])` at every vertex and
 return either an explicit negative-weight simple directed cycle (`Sum.inl cyc`) or a feasible

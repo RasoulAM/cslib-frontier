@@ -25,6 +25,13 @@ register_result "odonnell-decision-tree-truncation-and-concentration" where
     Cslib.DecisionTree.dens_eval_truncate_floor_logb_ne_le,
     Cslib.DecisionTree.sum_fourierCoeff_sq_logb_lt_card_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §3.2 Proposition 3.17 p. 74, §3.6 Exercise 3.22 p. 87, \
+    List of Notation p. xvi): truncation closeness at floor(log_2(s/eps)) under \
+    QueriesDistinctFrom and eps-concentration up to log_2(s/eps) match the source, relaxing eps in \
+    (0, 1] to eps > 0 and +-1 to [-1, 1]."
   scope := "Decision trees t : DecisionTree ι β over a finite coordinate type ι, on the uniform \
     cube ι → Bool; log is log₂ (Real.logb 2), as in the book (List of Notation, printed p. xvi). \
     Exercise 3.22 (closeness claim): for t with t.QueriesDistinctFrom A for some A (A = ∅ is \

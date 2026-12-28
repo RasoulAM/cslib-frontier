@@ -50,7 +50,7 @@ rerouting and trigger-key contracts, the prefix-balance checker `checkPrefBalPro
   exact uniform `BridgeSeed` sampling law, canonical `TrinomialParamsValid` over
   `forestBitOffOf P`, and degree / scratch-window containment for bridge-router calls.
 * `treeMemRep_of_coreModifies`, `coreModifies_of_region_slice`, `coreModifies_of_scratch`,
-  `readBitsAt_eq_of_coreView`, `altSeedBaseOffOf_zero`, `altSeedBaseOffOf_zero_end_le`,
+  `altSeedBaseOffOf_zero`, `altSeedBaseOffOf_zero_end_le`,
   `extractAltTop_eq_of_coreModifies`, `extractBridgeSeed_eq_of_coreModifies`,
   `canonical_cntRegion_valid`: `coreView` framing, alternate level-`0` seed-slot bounds, and
   counter-region validity.
@@ -421,21 +421,6 @@ theorem coreModifies_of_scratch {w base : ℕ}
   simp only [Nat.min_eq_left (by omega : 1 ≤ w - o % w), Nat.sub_self, Nat.pow_zero,
     Nat.and_zero, Nat.zero_shiftLeft, Nat.xor_zero, hweq]
 
-/-- Recover equality of a `k ≤ w` `readBitsAt` slice inside a single `CoreRegion` `r` from
-`ModifiesStore` on `coreView`. -/
-theorem readBitsAt_eq_of_coreView {w base off k : ℕ}
-    (h : ValidRegime U V n R p_min q_min p_max q_max)
-    {F : StoreFootprint CoreRegion} {mem mem' : ℕ → ℕ} (r : CoreRegion)
-    (hmod : ModifiesStore F (coreView h w base mem) (coreView h w base mem'))
-    (hkw : k ≤ w) (hlo : coreStreamCut h r.toFin.val ≤ off)
-    (hhi : off + k ≤ coreStreamCut h (r.toFin.val + 1))
-    (hout : ∀ j < k, off + j - coreStreamCut h r.toFin.val ∉ F.bits r) :
-    readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w mem' =
-      readBitsAt (canonicalTreeLayout h w base).mm.streamBase off k w mem :=
-  readBitsAt_eq_of_coreModifies (tot := layoutTotalBits h) h r hmod hkw hlo hhi
-    (hhi.trans ((coreStreamCut_mono h r.toFin.isLt).trans (Nat.sub_le _ 1)))
-    (canonical_streamBase_add_eq (w := w) (base := base) h).le hout
-
 /-- The alternate level-`0` seed starts at `altSeedRegionOffOf P`. -/
 theorem altSeedBaseOffOf_zero (P : TreeSchedule) :
     altSeedBaseOffOf P 0 = altSeedRegionOffOf P := by
@@ -771,11 +756,6 @@ private theorem grMergeRecs {h : ValidRegime U V n R p_min q_min p_max q_max}
       exact ⟨ho.val_eq, ho.mono_active hc2 0, ⟨h1.trans ho.lvl_range.1, ho.lvl_range.2⟩,
         False.elim⟩
 
-private theorem grRecsLenEq {P : TreeSchedule} {r : List (EmittedRec P)}
-    {tgt : Finset (Fin P.paddedUniv)} (hnd : (r.map (·.key)).Nodup)
-    (htf : (r.map (·.key)).toFinset = tgt) : r.length = tgt.card := by
-  rw [← htf, List.toFinset_card_of_nodup hnd, List.length_map]
-
 variable {h : ValidRegime U V n R p_min q_min p_max q_max} {w base tc : ℕ}
   {scheme : DynamicMatching.Scheme (2 ^ (canonicalSchedule h).idBits (canonicalSchedule h).depth)
     ((canonicalSchedule h).nLow (canonicalSchedule h).depth)}
@@ -827,7 +807,7 @@ private theorem grHarvestLeafStep {s₂ : Memory.State}
   have hib := canonical_harvestItemBounds h w base
   have ro := canonical_region_order h
   have hpf := canonical_preForest_ctx h ctx.u_le
-  have hl12 : r12.length = (grBand A sl 1 P.depth).card := grRecsLenEq hnk12 htf12
+  have hl12 : r12.length = (grBand A sl 1 P.depth).card := prePass_len_eq_card_of_nodup hnk12 htf12
   have hcap13 : (grBand A sl 1 P.depth).card + (grBand A sl P.depth (P.depth + 1)).card ≤
       workMaxSubtreeItems P := grBand_cap (sl := sl) h1d (Nat.le_succ P.depth) ctx.emit_cap
   have hlo0 : workTmpHdrOffOf P ≤ itemSlotBitOff (canonicalItemBuf h w base) 0 :=
@@ -899,7 +879,7 @@ private theorem grHarvestTail {s₁ : Memory.State} {e₁ : ℕ}
   obtain ⟨r1, he1, hnk1, hnc1, htf1, hpx1, hok1⟩ := hp1.emitted
   simp only [List.length_nil, Nat.zero_add, List.nil_append] at he1 hpx1
   subst he1
-  have hl1 : r1.length = (grBand A sl 1 2).card := grRecsLenEq hnk1 htf1
+  have hl1 : r1.length = (grBand A sl 1 2).card := prePass_len_eq_card_of_nodup hnk1 htf1
   have hcap12 : (grBand A sl 1 2).card + (grBand A sl 2 P.depth).card ≤ workMaxSubtreeItems P :=
     grBand_cap (sl := sl) (by decide : 1 ≤ 2) P.two_le_depth ctx.emit_cap
   have hlo0 : workTmpHdrOffOf P ≤ itemSlotBitOff (canonicalItemBuf h w base) 0 :=

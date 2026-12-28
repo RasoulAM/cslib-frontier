@@ -16,7 +16,6 @@ import CslibFrontier.Crypto.Computational.RLWE.CoeffExpansionNoise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
 import CslibFrontier.Crypto.Game.Eval
-import CslibFrontier.Foundations.Analysis.SpecialFunctions.ExpBounds
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.BindFailure
 import CslibFrontier.Probability.PMF.Event
@@ -26,7 +25,6 @@ import CslibFrontier.Probability.Product.SubGaussian
 import CslibFrontier.Tactic.PMFSwap
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 /-!
@@ -1019,7 +1017,7 @@ theorem succProbability_bfvEvalLUTFailureGame_le_of_subgaussian
 -- n₂ = 2`), `t = 17`, `ζ = 3` (`3^8 ≡ -1 mod 17`), odd `q = 17 * (2 ^ 56 + 1)`, `b = 11, ℓ = 6`,
 -- `n = 1` (`s_in = ![true]`), uniform RLWE secret, fair `±1` coin errors (`σ = 1, B = 5`),
 -- 4 distinct slots `{1, 2, 5, 6}`, and a negacyclic threshold LUT, proving
--- `bfvEvalLUTFailureGame.succProbability < 1` via `ExpBounds.exp_le_half_pow`.
+-- `bfvEvalLUTFailureGame.succProbability < 1` via `TFHE.toNNReal_mul_two_exp_le_of_le`.
 private def lutQ : ℕ := 17 * (2 ^ 56 + 1)
 private def lutSlots : Fin 2 → Fin 4 → ZMod 17 := ![![1, 5, 2, 6], ![6, 2, 5, 1]]
 private def lutTargets : Fin 2 → Fin 4 → ZMod 17 := ![![0, 1, 0, 1], ![1, 0, 1, 0]]
@@ -1064,17 +1062,6 @@ private theorem lut_hflat (r : Fin 2) (c : Fin 4) (δ : ℤ) (hbd : |(δ : ℝ)|
       · simp
       · revert r c
         decide)
-
-private theorem lut_scaledTail_le (c : ℝ) (hc : 0 ≤ c) :
-    (Real.toNNReal (c * (2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)))) : ℝ) ≤
-      c / 131072 := by
-  have hexp : Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ (1 / 2 : ℝ) ^ 18 :=
-    Real.exp_le_half_pow 18 (by norm_num)
-  refine (Real.coe_toNNReal _ (by positivity)).trans_le ?_
-  have h2 : 2 * Real.exp (-((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) ≤ 1 / 131072 := by
-    norm_num at hexp ⊢
-    linarith
-  nlinarith
 
 private example :
     letI : Fact (Nat.Prime 17) := ⟨by decide⟩
@@ -1133,9 +1120,12 @@ private example :
     (by decide)
   refine lt_of_le_of_lt hle ?_
   rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-  have h1 := lut_scaledTail_le 8 (by norm_num)
-  have h2 := lut_scaledTail_le 96 (by norm_num)
-  have h3 := lut_scaledTail_le 48 (by norm_num)
+  have h1 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 8) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
+  have h2 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 96) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
+  have h3 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 48) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
   norm_num at h1 h2 h3 ⊢
   linarith [max_le h1 (by norm_num : (0 : ℝ) ≤ 1 / 16384),
     max_le h2 (by norm_num : (0 : ℝ) ≤ 3 / 4096),
@@ -1180,7 +1170,8 @@ private example :
     lutSlots le_rfl
   refine ⟨by decide, lt_of_le_of_lt hle ?_⟩
   rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-  have h1 := lut_scaledTail_le 8 (by norm_num)
+  have h1 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 8) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
   norm_num at h1 ⊢
   linarith [max_le h1 (by norm_num : (0 : ℝ) ≤ 1 / 16384)]
 
@@ -1226,8 +1217,10 @@ private example :
     w (by decide)
   refine lt_of_le_of_lt hle ?_
   rw [← NNReal.coe_lt_coe, NNReal.coe_one]
-  have h1 := lut_scaledTail_le 8 (by norm_num)
-  have h2 := lut_scaledTail_le 1 (by norm_num)
+  have h1 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 8) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
+  have h2 := TFHE.toNNReal_mul_two_exp_le_of_le (c := 1) (by norm_num) 18
+    (x := -((5 + 1 : ℕ) : ℝ) ^ 2 / (2 * (1 : ℝ) ^ 2)) (by norm_num)
   norm_num at h1 h2 ⊢
   linarith [max_le h1 (by norm_num : (0 : ℝ) ≤ 1 / 16384),
     max_le h2 (by norm_num : (0 : ℝ) ≤ 1 / 131072)]

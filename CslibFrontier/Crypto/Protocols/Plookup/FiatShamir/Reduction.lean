@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Probabilistic.Oracle.Parameter
 public import CslibFrontier.Crypto.Protocols.Plookup.FiatShamir.Completeness
+public import CslibFrontier.Foundations.Data.Polynomial.CoeffList.Arith
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Lookup
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Commands
 import CslibFrontier.Crypto.Computational.DiffieHellman.EncodingBounds
@@ -60,8 +61,11 @@ Key model boundaries of this module:
 * `Cslib.Crypto.Protocols.Plookup.IsPlookupFSCheat`,
   `Cslib.Crypto.Protocols.Plookup.plookupFSSoundGame`: lazy-ROM + AGM soundness game via
   `Cslib.memoize`.
-* `Cslib.Crypto.Protocols.Plookup.isValidKZGAlgRepWord`, `isValidAlgQueryWord`, `fsSoundStep`:
-  word-level algebraic representation checks and lazy-ROM soundness oracle handler.
+* `Cslib.Crypto.Protocols.Plookup.canonNatCoeffs`,
+  `Cslib.Crypto.Protocols.Plookup.PlookupFSAlgProof.canonicalize`,
+  `Cslib.Crypto.Protocols.Plookup.isValidKZGAlgRepWord`, `isValidAlgQueryWord`, `fsSoundStep`:
+  canonical trimmed scalar normalization, word-level algebraic representation checks, and lazy-ROM
+  soundness oracle handler.
 * `Cslib.Crypto.Protocols.Plookup.FSCacheWord`, `fsCacheStep`, `fsSampleExpStep`:
   word-level random-oracle cache and `sampleExp`-backed step handler.
 * `Cslib.Crypto.Protocols.Plookup.evalModWord`, `pairConflictPoint`, `findDisagreeingRep`,
@@ -242,11 +246,83 @@ structure PlookupFSAlgebraicProver (P : PairingGroupFamily) where
     .zeta pubBytes alg.proof.commF alg.proof.commH₁ alg.proof.commH₂ alg.proof.commZ
       alg.proof.commQ alg.coeffsF alg.coeffsH₁ alg.coeffsH₂ alg.coeffsZ alg.coeffsQ )
 
-/-- Boolean check that `(comm, coeffs)` is a valid degree-`≤ tSrs` KZG algebraic
-representation relative to `powers`. -/
+/-- Canonicalize a natural-number coefficient list modulo `q` by reducing each entry modulo `q`
+and stripping trailing zeros. -/
+@[expose] def canonNatCoeffs (q : ℕ) (cs : List ℕ) : List ℕ :=
+  Polynomial.CoeffList.trim (cs.map (· % q))
+
+/-- Replace all five coefficient vectors of `alg` with their modulo-`q` trimmed canonical forms,
+leaving `alg.proof` unchanged. -/
+@[expose] def PlookupFSAlgProof.canonicalize (q : ℕ) (alg : PlookupFSAlgProof) :
+    PlookupFSAlgProof where
+  proof := alg.proof
+  coeffsF := canonNatCoeffs q alg.coeffsF
+  coeffsH₁ := canonNatCoeffs q alg.coeffsH₁
+  coeffsH₂ := canonNatCoeffs q alg.coeffsH₂
+  coeffsZ := canonNatCoeffs q alg.coeffsZ
+  coeffsQ := canonNatCoeffs q alg.coeffsQ
+
+/-- Canonicalizing modulo `q` never increases coefficient-list length. -/
+theorem length_canonNatCoeffs_le (q : ℕ) (cs : List ℕ) :
+    (canonNatCoeffs q cs).length ≤ cs.length :=
+  (Polynomial.CoeffList.length_trim_le _).trans (by simp)
+
+/-- For `0 < q`, every scalar in `canonNatCoeffs q cs` is strictly less than `q`. -/
+theorem all_lt_canonNatCoeffs {q : ℕ} (hq : 0 < q) (cs : List ℕ) :
+    (canonNatCoeffs q cs).all (· < q) = true :=
+  List.all_eq_true.mpr fun _ hx => decide_eq_true <| by
+    obtain ⟨c, _, rfl⟩ := List.mem_map.mp ((Polynomial.CoeffList.trim_sublist _).subset hx)
+    exact Nat.mod_lt c hq
+
+/-- `canonNatCoeffs q cs` has no trailing zero. -/
+theorem getLast?_canonNatCoeffs_bne_zero (q : ℕ) (cs : List ℕ) :
+    ((canonNatCoeffs q cs).getLast? != some 0) = true := by
+  rcases eq_or_ne (canonNatCoeffs q cs) [] with hnil | hne
+  · simp [hnil]
+  · obtain ⟨l, a, ha, heq⟩ :=
+      (Polynomial.CoeffList.isTrimmed_trim (cs.map (· % q))).exists_append_singleton hne
+    simp [canonNatCoeffs, heq, ha]
+
+/-- Canonicalizing natural-number coefficients modulo `q` preserves `Polynomial.ofNatCoeffList q`.
+-/
+theorem ofNatCoeffList_canonNatCoeffs (q : ℕ) (cs : List ℕ) :
+    Polynomial.ofNatCoeffList q (canonNatCoeffs q cs) = Polynomial.ofNatCoeffList q cs := by
+  have hmap (l : List ℕ) :
+      Polynomial.ofNatCoeffList q l =
+        (Polynomial.ofCoeffList l).map (Nat.castRingHom (ZMod q)) := by
+    ext i
+    simp only [Polynomial.ofNatCoeffList, Polynomial.coeff_map, Polynomial.coeff_ofCoeffList,
+      List.getD_eq_getElem?_getD, List.getElem?_map, eq_natCast]
+    cases l[i]? <;> simp
+  rw [canonNatCoeffs, hmap, Polynomial.CoeffList.ofCoeffList_trim, ← hmap]
+  simp [Polynomial.ofNatCoeffList, List.map_map, Function.comp_def, ZMod.natCast_mod]
+
+/-- `canonNatCoeffs q` is idempotent. -/
+theorem canonNatCoeffs_idem (q : ℕ) (cs : List ℕ) :
+    canonNatCoeffs q (canonNatCoeffs q cs) = canonNatCoeffs q cs := by
+  have hmod : (Polynomial.CoeffList.trim (cs.map (· % q))).map (· % q) =
+      Polynomial.CoeffList.trim (cs.map (· % q)) :=
+    List.ext_getElem (by simp) fun i _ _ => by
+      simp only [List.getElem_map]
+      obtain ⟨c, _, hc⟩ := List.mem_map.mp
+        ((Polynomial.CoeffList.trim_sublist (cs.map (· % q))).subset (List.getElem_mem _))
+      rw [← hc, Nat.mod_mod]
+  simp only [canonNatCoeffs, hmod, Polynomial.CoeffList.trim_trim]
+
+/-- `PlookupFSAlgProof.canonicalize q` is idempotent. -/
+theorem PlookupFSAlgProof.canonicalize_idem (q : ℕ) (alg : PlookupFSAlgProof) :
+    (alg.canonicalize q).canonicalize q = alg.canonicalize q := by
+  ext <;> simp [PlookupFSAlgProof.canonicalize, canonNatCoeffs_idem]
+
+/-- Boolean check that `(comm, coeffs)` is a canonical degree-`≤ tSrs` KZG algebraic
+representation relative to `powers`: `powers` has length `tSrs + 1`, `coeffs` has length at most
+`powers.length`, all scalars are `< P.G₀.order desc` with no trailing zero, and `comm` matches
+the multi-scalar multiplication over `powers`. -/
 @[expose] def isValidKZGAlgRepWord (P : PairingGroupFamily) (desc : P.G₀.Desc) (tSrs : ℕ)
     (powers : List (List Bool)) (comm : List Bool) (coeffs : List ℕ) : Bool :=
-  decide (coeffs.length ≤ tSrs + 1) && (comm == P.G₀.groupMsmWord desc coeffs powers)
+  (powers.length == tSrs + 1) && decide (coeffs.length ≤ powers.length) &&
+    coeffs.all (· < P.G₀.order desc) && (coeffs.getLast? != some 0) &&
+    (comm == P.G₀.groupMsmWord desc coeffs powers)
 
 /-- Boolean check that every commitment pair inside an algebraic query is a valid KZG
 algebraic representation. -/
@@ -348,6 +424,65 @@ private theorem evalPowers_eq_groupMsmWord (F : PrimeOrderGroupFamily) (d : F.De
   refine evalPowers_foldl_eq F d (scalars.zip elems) (fun p hp => ?_) 0
   exact he p.2 (List.of_mem_zip hp).2
 
+private theorem foldl_zip_mod (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (cs : List ℕ) (elems : List (List Bool))
+    (he : ∀ e ∈ elems, e ∈ Set.range (F.encode d)) (init : F.Carrier d) :
+    (((cs.map (· % F.order d)).zip elems).foldl
+        (fun acc p => F.add (d, acc, F.smul (d, p.1, p.2))) (F.encode d init)) =
+      (cs.zip elems).foldl
+        (fun acc p => F.add (d, acc, F.smul (d, p.1, p.2))) (F.encode d init) := by
+  induction cs generalizing elems init with
+  | nil => rfl
+  | cons a tl ih =>
+      cases elems with
+      | nil => simp
+      | cons e es =>
+          rcases he e List.mem_cons_self with ⟨x, rfl⟩
+          have hsm : F.smul (d, a % F.order d, F.encode d x) = F.smul (d, a, F.encode d x) := by
+            rw [F.smul_encode, F.smul_encode, ZMod.natCast_mod]
+          simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons, hsm,
+            F.smul_encode, F.add_encode]
+          exact ih es (fun y hy => he y (List.mem_cons_of_mem _ hy)) _
+
+private theorem foldl_zip_trim (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (l : List ℕ) (elems : List (List Bool))
+    (he : ∀ e ∈ elems, e ∈ Set.range (F.encode d)) (init : F.Carrier d) :
+    (((Polynomial.CoeffList.trim l).zip elems).foldl
+        (fun acc p => F.add (d, acc, F.smul (d, p.1, p.2))) (F.encode d init)) =
+      (l.zip elems).foldl
+        (fun acc p => F.add (d, acc, F.smul (d, p.1, p.2))) (F.encode d init) := by
+  induction l generalizing elems init with
+  | nil => rfl
+  | cons a tl ih =>
+      cases elems with
+      | nil => simp
+      | cons e es =>
+          rcases he e List.mem_cons_self with ⟨x, rfl⟩
+          have hes : ∀ y ∈ es, y ∈ Set.range (F.encode d) :=
+            fun y hy => he y (List.mem_cons_of_mem _ hy)
+          rw [Polynomial.CoeffList.trim_cons]
+          split_ifs with h
+          · have hnil : Polynomial.CoeffList.trim tl = [] := List.isEmpty_iff.mp h.2
+            have hstep : F.add (d, F.encode d init, F.smul (d, 0, F.encode d x)) =
+                F.encode d init := by
+              rw [F.smul_encode, F.add_encode, Nat.cast_zero, zero_smul, add_zero]
+            have hz : ([] : List ℕ).zip es = [] := by cases es <;> rfl
+            have hz2 : ([] : List ℕ).zip (F.encode d x :: es) = [] := rfl
+            have hih := ih es hes init
+            rw [hnil, hz] at hih
+            simpa only [h.1, List.zip_cons_cons, List.foldl_cons, hstep, hnil, hz2] using hih
+          · simp only [List.zip_cons_cons, List.foldl_cons, F.smul_encode, F.add_encode]
+            exact ih es hes _
+
+/-- Multi-scalar multiplication against encoded group elements is invariant under
+`canonNatCoeffs (F.order d)`. -/
+theorem groupMsmWord_canonNatCoeffs (F : PrimeOrderGroupFamily) (d : F.Desc)
+    (cs : List ℕ) (elems : List (List Bool))
+    (he : ∀ e ∈ elems, e ∈ Set.range (F.encode d)) :
+    F.groupMsmWord d (canonNatCoeffs (F.order d) cs) elems = F.groupMsmWord d cs elems := by
+  rw [PrimeOrderGroupFamily.groupMsmWord, PrimeOrderGroupFamily.groupMsmWord, canonNatCoeffs,
+    foldl_zip_trim F d _ elems he 0, foldl_zip_mod F d cs elems he 0]
+
 @[local fun_prop]
 private theorem computableInPolyTime_algQueryToFSQuery :
     ComputableInPolyTime PlookupFSAlgQuery.toFSQuery encPlookupFSAlgQuery encPlookupFSQuery := by
@@ -412,9 +547,19 @@ private theorem computableInPolyTime_algQueryCommitPairs :
   rw [heq]
   exact hf.comp h1
 
+private theorem reverse_headD_one_bne_zero (cs : List ℕ) :
+    (cs.reverse.headD 1 != 0) = (cs.getLast? != some 0) := by
+  induction cs using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton xs x _ =>
+      simp only [List.reverse_append, List.reverse_cons, List.reverse_nil, List.nil_append,
+        List.singleton_append, List.headD_cons, List.getLast?_concat]
+      cases x <;> rfl
+
 private noncomputable def isValidKZGAlgRepBounded (P : PairingGroupFamily) (desc : P.G₀.Desc)
     (powers : List (List Bool)) (comm : List Bool) (coeffs : List ℕ) : Bool :=
   decide (coeffs.length ≤ powers.length) &&
+    coeffs.all (· < P.G₀.order desc) && (coeffs.reverse.headD 1 != 0) &&
     (comm == P.G₀.evalPowers (P.G₀.elemLenBound desc) desc coeffs powers)
 
 private noncomputable def isValidAlgQueryBounded (P : PairingGroupFamily) (desc : P.G₀.Desc)
@@ -426,7 +571,8 @@ private theorem isValidAlgQueryBounded_eq (P : PairingGroupFamily) (desc : P.G�
     (hp : ∀ e ∈ powers, e ∈ Set.range (P.G₀.encode desc)) (q : PlookupFSAlgQuery) :
     isValidAlgQueryBounded P desc powers q = isValidAlgQueryWord P desc tSrs powers q := by
   simp only [isValidAlgQueryBounded, isValidAlgQueryWord, isValidKZGAlgRepBounded,
-    isValidKZGAlgRepWord, hlen, evalPowers_eq_groupMsmWord _ _ _ _ hp]
+    isValidKZGAlgRepWord, hlen, beq_self_eq_true, Bool.true_and, reverse_headD_one_bne_zero,
+    evalPowers_eq_groupMsmWord _ _ _ _ hp]
 
 @[local fun_prop]
 private theorem computableInPolyTime_isValidKZGAlgRepBounded (P : PairingGroupFamily) {γ : Type}
@@ -438,9 +584,74 @@ private theorem computableInPolyTime_isValidKZGAlgRepBounded (P : PairingGroupFa
     (hcs : ComputableInPolyTime cs encIn (encList encNat)) :
     ComputableInPolyTime
       (fun x => isValidKZGAlgRepBounded P (d x) (powers x) (comm x) (cs x)) encIn encBool := by
+  have hq := P.G₀.computableInPolyTime_order.comp hd
   have hcap := PrimeOrderGroupFamily.computableInPolyTime_elemLenBound P.G₀ hd
   have heval := P.G₀.computableInPolyTime_evalPowers hcap hd hcs hp
   unfold isValidKZGAlgRepBounded
+  realize_ppt
+
+private def trimStepNat (acc : List ℕ) (a : ℕ) : List ℕ :=
+  if (a == 0) && acc.isEmpty then [] else a :: acc
+
+private theorem foldl_trimStepNat_reverse (p : List ℕ) :
+    p.reverse.foldl trimStepNat [] = Polynomial.CoeffList.trim p := by
+  rw [List.foldl_reverse]
+  induction p with
+  | nil => rfl
+  | cons a p ih =>
+      rw [List.foldr_cons, ih]
+      simp only [trimStepNat, Polynomial.CoeffList.trim_cons, Bool.and_eq_true, beq_iff_eq]
+
+private theorem foldl_trimStepNat_sublist (l acc : List ℕ) :
+    (l.foldl trimStepNat acc).Sublist (l.reverse ++ acc) := by
+  induction l generalizing acc with
+  | nil => simp only [List.foldl_nil, List.reverse_nil, List.nil_append, List.Sublist.refl]
+  | cons a ls ih =>
+      rw [List.foldl_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
+      refine (ih (trimStepNat acc a)).trans (List.Sublist.append_left ?_ ls.reverse)
+      simp only [trimStepNat]
+      split_ifs
+      · exact List.nil_sublist _
+      · exact List.Sublist.refl _
+
+@[local fun_prop]
+private theorem computableInPolyTime_trimNat :
+    ComputableInPolyTime (Polynomial.CoeffList.trim (R := ℕ))
+      (encList encNat) (encList encNat) := by
+  have hstep : ComputableInPolyTime (fun p : List ℕ × ℕ => trimStepNat p.1 p.2)
+      (encProd (encList encNat) encNat) (encList encNat) := by
+    unfold trimStepNat
+    realize_ppt
+  have hfold := ComputableInPolyTime.foldl' (encA := encNat) (encB := encList encNat)
+    (encL := encList encNat) (list := fun p : List ℕ => p.reverse) (init := fun _ => [])
+    (step := trimStepNat) (ComputableInPolyTime.listReverse encNat)
+    (ComputableInPolyTime.const []) hstep (B := fun p => (encList encNat p).length)
+    PolyBounded.self fun p i _ => by
+      have hsub1 : ((p.reverse.take i).foldl trimStepNat []).Sublist
+          ((p.reverse.take i).reverse) := by
+        simpa only [List.append_nil] using foldl_trimStepNat_sublist (p.reverse.take i) []
+      have hsub2 : ((p.reverse.take i).reverse).Sublist p := by
+        simpa only [List.reverse_reverse] using (List.take_sublist i p.reverse).reverse
+      exact length_encList_sublist encNat (hsub1.trans hsub2)
+  exact hfold.of_enc_eq fun p => congrArg (encList encNat) (foldl_trimStepNat_reverse p).symm
+
+@[local fun_prop]
+private theorem computableInPolyTime_canonNatCoeffs {γ : Type} {encIn : γ ↪ List Bool}
+    {q : γ → ℕ} {cs : γ → List ℕ}
+    (hq : ComputableInPolyTime q encIn encNat)
+    (hcs : ComputableInPolyTime cs encIn (encList encNat)) :
+    ComputableInPolyTime (fun x => canonNatCoeffs (q x) (cs x)) encIn (encList encNat) := by
+  have hmap : ComputableInPolyTime (fun x => (cs x).map (· % q x)) encIn (encList encNat) := by
+    realize_ppt
+  exact computableInPolyTime_trimNat.comp hmap
+
+@[local fun_prop]
+private theorem computableInPolyTime_canonicalizeAlgProof {γ : Type} {encIn : γ ↪ List Bool}
+    {q : γ → ℕ} {alg : γ → PlookupFSAlgProof}
+    (hq : ComputableInPolyTime q encIn encNat)
+    (halg : ComputableInPolyTime alg encIn encPlookupFSAlgProof) :
+    ComputableInPolyTime (fun x => (alg x).canonicalize (q x)) encIn encPlookupFSAlgProof := by
+  unfold PlookupFSAlgProof.canonicalize
   realize_ppt
 
 @[local fun_prop]
@@ -575,13 +786,14 @@ noncomputable def fsRunProver (P : PairingGroupFamily) (spec : PlookupKZGSpec P)
     let q := P.G₀.order desc
     let pubBytes := (encPlookupKZGPublicInput P) (fsPubInput P spec n inp)
     let (algPrf, cache₀) ← fsRunProver P spec prover n inp
-    let (qs1, qs2, qs3, qs4) := algPrf.toChallengeAlgQueries pubBytes
+    let canonPrf := algPrf.canonicalize q
+    let (qs1, qs2, qs3, qs4) := canonPrf.toChallengeAlgQueries pubBytes
     let (_, c₁) ← fsSampleExpStep P n desc inp.powers (encPlookupFSAlgQuery qs1) cache₀
     let (_, c₂) ← fsSampleExpStep P n desc inp.powers (encPlookupFSAlgQuery qs2) c₁
     let (_, c₃) ← fsSampleExpStep P n desc inp.powers (encPlookupFSAlgQuery qs3) c₂
     let (_, c₄) ← fsSampleExpStep P n desc inp.powers (encPlookupFSAlgQuery qs4) c₃
-    pure (match findDisagreeingRep q inp.powers.length algPrf c₄ with
-      | none => buildHonestBreak P spec n inp algPrf c₄
+    pure (match findDisagreeingRep q inp.powers.length canonPrf c₄ with
+      | none => buildHonestBreak P spec n inp canonPrf c₄
       | some (p₁, p₂) =>
           let x := (pairConflictPoint q inp.powers.length p₁ p₂).getD 0
           buildConflictBreak P desc inp.powers p₁.1 p₁.2 p₂.2 x)
@@ -899,6 +1111,10 @@ theorem isPPT_plookupFSToTranscriptBind (P : PairingGroupFamily) (spec : Plookup
     (plookupFSToTranscriptBind P spec prover).IsPPT := by
   rw [PlookupKZGTranscriptBindAdversary.IsPPT]
   have hrun := isPPTOn_fsRunProver P spec prover hprover
+  have hord : ComputableInPolyTime
+      (fun p : ℕ × BonehBoyenSig.QSDHInput P => P.G₀.order p.2.desc)
+      (encProd encUnary (BonehBoyenSig.encQSDHInput P)) encNat :=
+    P.G₀.computableInPolyTime_order.comp (by realize_ppt)
   realize_ppt [plookupFSToTranscriptBind, PlookupFSAlgProof.toChallengeAlgQueries]
 
 end

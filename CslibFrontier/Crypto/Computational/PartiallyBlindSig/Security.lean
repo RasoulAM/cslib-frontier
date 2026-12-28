@@ -24,7 +24,7 @@ blind Schnorr-OR signature construction over a `PrimeOrderGroupFamily`:
 2. **Adaptive interactive concurrent two-session partial blindness and shared-tag necessity**
    (`CslibFrontier.Crypto.Computational.PartiallyBlindSig.Security.PartialBlindness`):
    `pbsTwoSessionWordIdealView_false_eq_true` (`0` advantage), `closeTo_pbsTwoSessionWordView`,
-   `advantage_pbsTwoSessionWordGame_le` (`≤ 16 / 2 ^ n`), `negligible_pbsTwoSessionWordGame`
+   `advantage_pbsTwoSessionWordGame_le` (`≤ 24 / 2 ^ n`), `negligible_pbsTwoSessionWordGame`
    against arbitrarily interleaved (concurrent or sequential) signers, and the distinct-tag
    boundary refutation `not_partialBlindness_diffTag`.
 3. **Unblinded static-info ROM EUF-CMA step under `DiscreteLog` and constant-group necessity**

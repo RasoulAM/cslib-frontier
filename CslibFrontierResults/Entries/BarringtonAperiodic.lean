@@ -38,9 +38,12 @@ register_result "barrington-therien-ac0-aperiodic-monoids" where
     Cslib.Circuits.Boolean.exists_mem_P_notMem_polyLength_of_isAperiodic
   ]
   review := .recorded
-  reviewNote := "Awaiting independent non-author PR review and primary-PDF locator verification \
-    for Barrington–Thérien 1988, Furst–Saxe–Sipser 1984, and Håstad 1986 (all paywalled/403 in \
-    this pass); not human review."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): primary \
+    sources BarringtonTherien1988 (JACM 35(4):941-952) and FurstSaxeSipser1984 (Math. Systems \
+    Theory 17:13-27) are paywalled and unavailable. Retrieved Hastad1986 (largesmalldepth.pdf, \
+    SHA-256 49bf8033, section 4 Theorems 1 and 3, pp. 10-11) covers only the parity and majority \
+    AC^0 lower bounds. All 9 Lean theorems and opened definitions in BarringtonAperiodic.lean were \
+    inspected with no internal defects found; not human review."
   scope := "Proves the exact nonuniform Barrington–Thérien characterization AC0 = ⋃_{M aperiodic} \
     PolyLength Bool M over finite aperiodic monoids M (via ideal-stratified prefix contraction \
     for the forward inclusion PolyLength Bool M ⊆ AC0 without Krohn–Rhodes decomposition, and \

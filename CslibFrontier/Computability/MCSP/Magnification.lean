@@ -14,7 +14,7 @@ public import CslibFrontier.Computability.MCSP.Basic
 public import CslibFrontier.Computability.MCSP.NP
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Structure
 public import CslibFrontier.Foundations.Data.BitString.WordCount
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
+import CslibFrontier.Computability.Circuit.Simps
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Tactic.PolyTime
 import Mathlib.Data.List.GetD
@@ -36,24 +36,31 @@ size-`≤ s` circuit certificate `w` of length `certLength n s` (rather than a m
 that agrees with `w₀` on `p ++ [false]` and with `w₁` on `p ++ [true]`, together with a validity
 bit. Following the `C = P/poly` case of the proof of Theorem 1.4 (Section 5) combined with Lemma
 3.1's merge-tree idea, composing this merge circuit across the `2 ^ n` nodes of the full binary
-tree of subcubes of `{0, 1} ^ n` (rather than a `d`-ary tree with `ℓ = s³`) produces a circuit of
-size `2 ^ n · poly(n, s(n))` deciding the `2 ^ n`-bit slice of `GapMCSP.yesSet s`
-(`Cslib.MCSP.exists_complexity_yesSet_le_of_NP_subset_PPoly`).
+tree of subcubes of `{0, 1} ^ n` (rather than a `d`-ary tree with `ℓ = s³`) produces a De Morgan
+circuit of simultaneous size `2 ^ n · poly(n, s(n))` and depth `poly(n, s(n))` computing the full
+root state `subcubeState`. Wiring out bit `0` yields circuits of simultaneous size
+`2 ^ n · poly(n, s(n))` and depth `poly(n, s(n))` deciding the `2 ^ n`-bit slice of
+`GapMCSP.yesSet s` (`Cslib.MCSP.exists_circuit_yesSet_le_of_NP_subset_PPoly`), and wiring out the
+remaining `certLength n (s n)` bits yields circuits of the same size and depth solving
+`search-MCSP[s]` (`Cslib.MCSP.SolvesSearchMCSP`,
+`Cslib.MCSP.exists_circuit_searchMCSP_le_of_NP_subset_PPoly`). When `n ≤ s`, the search bound
+simplifies to `2 ^ n · poly(s)` size and `poly(s)` depth
+(`Cslib.MCSP.exists_circuit_searchMCSP_of_le_of_NP_subset_PPoly`).
 
-Taking the contrapositive magnifies `2 ^ n · poly(n, s(n))` circuit lower bounds for
-`GapMCSP.yesSet s` to `NP ⊄ P/poly` (`Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_hard`) and, via
-`P ⊆ P/poly`, to `P ≠ NP` (`Cslib.MCSP.P_ne_NP_of_yesSet_hard`). Relative to
-[McKayMurrayWilliams2019, Theorem 1.4, third bullet], the `NP ⊄ P/poly` magnification statements
-incorporate four specializations:
-1. decision `GapMCSP.yesSet s` (`MCSP[s]`) instead of `search-MCSP^A[s]`;
-2. no oracle (`A = ∅`);
-3. fan-in-2 De Morgan circuits counting all gates (`Cslib.Circuits.Circuit.size`);
-4. a size-only lower bound, whereas the paper assumes no circuits of simultaneous size
-   `N · poly(s)` and depth `poly(s)`.
-Specializations (1) and (4) strengthen the lower-bound hypothesis (a decision lower bound implies a
-search lower bound, and a size-only lower bound implies a combined size-and-depth lower bound),
-while (2) and (3) fix parameters allowed by the source (`A ∈ PH`), making the Lean theorem a
-special case.
+Taking the contrapositive magnifies simultaneous size-and-depth circuit lower bounds for
+`search-MCSP[s]` (`Cslib.MCSP.not_NP_subset_PPoly_of_searchMCSP_hard`,
+`Cslib.MCSP.not_NP_subset_PPoly_of_searchMCSP_hard_of_le`) and decision `GapMCSP.yesSet s`
+(`Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_size_depth_hard`) to `NP ⊄ P/poly` and, via
+`P ⊆ P/poly`, to `P ≠ NP` (`Cslib.MCSP.P_ne_NP_of_searchMCSP_hard_of_le`). Relative to
+[McKayMurrayWilliams2019, Theorem 1.4, third bullet] (STOC 2019 Section 1 p. 3 and Section 5 p. 9),
+the search simultaneous size-and-depth statements incorporate two parameter choices allowed by the
+source:
+1. no oracle (`A = ∅`, a valid instance of `A ∈ PH`);
+2. fan-in-2 De Morgan circuits counting all gates (`Cslib.Circuits.Circuit.size` and
+   `Cslib.Circuits.Circuit.depth`).
+The decision and unrestricted-depth statements (`Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_hard`,
+`Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_pow_hard`) are preserved as corollaries requiring
+stronger lower-bound hypotheses.
 
 ## Main definitions
 
@@ -68,6 +75,8 @@ special case.
   subcube merging of fixed-threshold certificates.
 * `Cslib.MCSP.subcubeState`: the validity bit and least certificate of a subcube.
 * `Cslib.MCSP.mergeVec`: the multi-output merge step read from slices of a language.
+* `Cslib.MCSP.SolvesSearchMCSP`: predicate that a circuit on `2 ^ n`-bit truth tables outputs a
+  valid size-`≤ s` circuit certificate whenever one exists.
 
 ## Main results
 
@@ -75,18 +84,29 @@ special case.
   the state of their parent.
 * `Cslib.MCSP.circuitMinMergeLanguage_mem_PPolyOn`: under `NP ⊆ P/poly`,
   `CircuitMinMergeLanguage ∈ PPolyOn encMerge`.
-* `Cslib.MCSP.exists_complexity_yesSet_le_of_NP_subset_PPoly`: under `NP ⊆ P/poly`,
-  `GapMCSP.yesSet s` has circuits of size `2 ^ n · c · (n + s n + 1) ^ c` on `2 ^ n`-bit truth
-  tables (`[McKayMurrayWilliams2019, Lemma 3.1 and Section 5 (proof of Theorem 1.4, C = P/poly
-  case)]`).
-* `Cslib.MCSP.exists_complexity_yesSet_pow_le_of_NP_subset_PPoly`: specialization to polynomial
-  schedules `s(n) = n ^ k`.
-* `Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_hard`,
-  `Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_pow_hard`: circuit lower bounds for `GapMCSP.yesSet`
-  imply `NP ⊄ P/poly` (`[McKayMurrayWilliams2019, Theorem 1.4, third bullet]`, specialized to
-  decision `MCSP[s]` without oracle and size-only De Morgan circuit lower bounds).
-* `Cslib.MCSP.P_ne_NP_of_yesSet_hard`, `Cslib.MCSP.P_ne_NP_of_yesSet_pow_hard`: immediate
-  corollaries concluding `P ≠ NP` via `P ⊆ P/poly`.
+* `Cslib.MCSP.SolvesSearchMCSP.exists_circuit`: soundness of `SolvesSearchMCSP`, decoding the
+  output certificate on every yes-instance via `readCertificate` and `Circuit.ofCode` to a
+  size-`≤ s` De Morgan circuit.
+* `Cslib.MCSP.exists_circuit_yesSet_le_of_NP_subset_PPoly`: under `NP ⊆ P/poly`, decision
+  `GapMCSP.yesSet s` has circuits of simultaneous size `2 ^ n · poly(n, s(n))` and depth
+  `poly(n, s(n))`.
+* `Cslib.MCSP.exists_circuit_searchMCSP_le_of_NP_subset_PPoly`,
+  `Cslib.MCSP.exists_circuit_searchMCSP_of_le_of_NP_subset_PPoly`: under `NP ⊆ P/poly`,
+  `search-MCSP[s]` has circuits of simultaneous size `2 ^ n · poly(n, s)` and depth `poly(n, s)`,
+  simplifying to `2 ^ n · poly(s)` size and `poly(s)` depth when `n ≤ s`.
+* `Cslib.MCSP.not_NP_subset_PPoly_of_searchMCSP_hard`,
+  `Cslib.MCSP.not_NP_subset_PPoly_of_searchMCSP_hard_of_le`,
+  `Cslib.MCSP.P_ne_NP_of_searchMCSP_hard_of_le`: simultaneous size-and-depth hardness magnification
+  for `search-MCSP[s]` to `NP ⊄ P/poly` and `P ≠ NP` (`[McKayMurrayWilliams2019, Theorem 1.4,
+  third bullet]`, oracle-free `A = ∅` De Morgan circuits).
+* `Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_size_depth_hard`: simultaneous size-and-depth hardness
+  magnification for decision `GapMCSP.yesSet s` to `NP ⊄ P/poly`.
+* `Cslib.MCSP.exists_complexity_yesSet_le_of_NP_subset_PPoly`,
+  `Cslib.MCSP.exists_complexity_yesSet_pow_le_of_NP_subset_PPoly`,
+  `Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_hard`,
+  `Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_pow_hard`,
+  `Cslib.MCSP.P_ne_NP_of_yesSet_hard`, `Cslib.MCSP.P_ne_NP_of_yesSet_pow_hard`: size-only decision
+  corollaries.
 
 ## References
 
@@ -500,27 +520,49 @@ theorem mergeVec_eq_subcubeState {L : Language Bool}
           hmin.1.2.2 x ((isPrefixOf_append_singleton (by simpa using hp)).1 hx).1⟩
       absurd ⟨⟨w, hsub false⟩, ⟨w, hsub true⟩⟩ h01⟩
 
-private theorem complexity_mergeVec_le (L : Language Bool) (n s : ℕ) (p : List Bool) {M : ℕ}
+private theorem exists_circuit_mergeVec_le (L : Language Bool) (n s : ℕ) (p : List Bool) {M : ℕ}
     (hM : ∀ j : Fin (stateWidth n s),
       complexity interpretation
         (single (L.slice ((delimit (encHeader ⟨n, s, p, (j : ℕ)⟩)).length +
           (stateWidth n s + stateWidth n s)))) ≤ M) :
-    complexity interpretation (mergeVec L n s p) ≤ stateWidth n s * (M + 2) :=
-  (complexity_pi_le _).trans <| by
-    simpa only [mergeVec, Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul] using
-      Finset.sum_le_sum fun j (_ : j ∈ Finset.univ) =>
-        (complexity_substitute_le _ _).trans (Nat.add_le_add_right (hM j) 2)
+    ∃ C : Circuit signature (stateWidth n s + stateWidth n s) (stateWidth n s),
+      C.Computes interpretation (mergeVec L n s p) ∧
+      C.size ≤ stateWidth n s * (M + 2) ∧
+      C.depth ≤ M + 1 := by
+  choose cs hcs hsz using fun j : Fin (stateWidth n s) => complexity_le_iff.1 (hM j)
+  let bitC (j : Fin (stateWidth n s)) :
+      Circuit signature (stateWidth n s + stateWidth n s) 1 :=
+    let f := delimit (encHeader ⟨n, s, p, (j : ℕ)⟩)
+    (cs j).comp (substituteCircuit (prependInputs (BitString.ofList f.length f)))
+  refine ⟨Circuit.pi bitC, fun y => funext fun j => ?_, ?_, ?_⟩
+  · simpa only [Circuit.eval_pi, bitC, Circuit.eval_comp, eval_substituteCircuit, mergeVec] using
+      Circuit.computes_single_iff.1 (hcs j) _
+  · rw [Circuit.size_pi]
+    simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul] using
+      Finset.sum_le_sum fun j (_ : j ∈ Finset.univ) => show (bitC j).size ≤ M + 2 by
+        simpa only [bitC, Circuit.size_comp, size_substituteCircuit, Nat.add_comm 2] using
+          Nat.add_le_add_right (hsz j) 2
+  · have hcd (j : Fin (stateWidth n s)) : (cs j).depth ≤ M := (cs j).depth_le_size.trans (hsz j)
+    circuit_bound [bitC]
 
-private theorem complexity_single_comp_proj_le {m : ℕ} (g : Bool → Bool) (i₀ : Fin m) :
-    complexity interpretation (single fun x : BitString m => g (x i₀)) ≤ 1 := by
+private theorem exists_circuit_single_comp_proj_le {m : ℕ} (g : Bool → Bool) (i₀ : Fin m) :
+    ∃ C : Circuit signature m 1,
+      C.Computes interpretation (single fun x : BitString m => g (x i₀)) ∧
+      C.size ≤ 1 ∧ C.depth ≤ 1 := by
+  let mk (C : Circuit signature m 1) (hc : ∀ x, C.eval interpretation x 0 = g (x i₀))
+      (hs : C.size ≤ 1) (hd : C.depth ≤ 1) :
+      ∃ C : Circuit signature m 1,
+        C.Computes interpretation (single fun x : BitString m => g (x i₀)) ∧
+        C.size ≤ 1 ∧ C.depth ≤ 1 := ⟨C, Circuit.computes_single_iff.2 hc, hs, hd⟩
   cases h0 : g false <;> cases h1 : g true
-  · exact (Synthesis.of_forall_eq_const (s := inputs m) false fun x => by
-      cases x i₀ <;> assumption).complexity_le
-  · simp [show g = id from funext fun b => by cases b <;> assumption, complexity_single_proj]
-  · simpa [show g = not from funext fun b => by cases b <;> simp [h0, h1], complexity_single_proj]
-      using complexity_not_le (fun x : BitString m => x i₀)
-  · exact (Synthesis.of_forall_eq_const (s := inputs m) true fun x => by
-      cases x i₀ <;> assumption).complexity_le
+  · exact mk (Circuit.oneGate (.const false) Fin.elim0)
+      (fun x => by cases x i₀ <;> simp [h0, h1, interpretation]) le_rfl le_rfl
+  · exact mk (Circuit.wiring signature fun _ => i₀)
+      (fun x => by cases hx : x i₀ <;> simp [h0, h1, hx]) (Nat.zero_le 1) (Nat.zero_le 1)
+  · exact mk (Circuit.oneGate .not fun _ => i₀)
+      (fun x => by cases hx : x i₀ <;> simp [h0, h1, hx, interpretation]) le_rfl le_rfl
+  · exact mk (Circuit.oneGate (.const true) Fin.elim0)
+      (fun x => by cases x i₀ <;> simp [h0, h1, interpretation]) le_rfl le_rfl
 
 /-- The state of a full-length prefix `p`, a single point of `{0, 1} ^ n`, depends only on the
 value of `f` at that point. -/
@@ -539,7 +581,7 @@ theorem subcubeState_congr_of_length_eq {n s : ℕ} {f₁ f₂ : BooleanFunction
   exact exists_congr fun w => and_congr_left fun _ =>
     and_congr (hsub w) (forall_congr' fun w' => imp_congr_right fun _ => imp_congr_left (hsub w'))
 
-private theorem complexity_subcubeState_tree_le {L : Language Bool}
+private theorem exists_circuit_subcubeState_tree_le {L : Language Bool}
     (hL : ∀ a : MergeInput, a ∈ CircuitMinMergeLanguage ↔ encMerge a ∈ L)
     {n s M : ℕ}
     (hM : ∀ p : List Bool, p.length ≤ n → ∀ j : Fin (stateWidth n s),
@@ -547,37 +589,39 @@ private theorem complexity_subcubeState_tree_le {L : Language Bool}
         (single (L.slice ((delimit (encHeader ⟨n, s, p, (j : ℕ)⟩)).length +
           (stateWidth n s + stateWidth n s)))) ≤ M) :
     ∀ (k : ℕ) (p : List Bool), p.length + k = n →
-      complexity interpretation
-        (fun T : BitString (2 ^ n) => subcubeState n s ((truthTable n).symm T) p) ≤
-        2 ^ k * stateWidth n s + (2 ^ k - 1) * (stateWidth n s * (M + 2))
+      ∃ C : Circuit signature (2 ^ n) (stateWidth n s),
+        C.Computes interpretation
+          (fun T : BitString (2 ^ n) => subcubeState n s ((truthTable n).symm T) p) ∧
+        C.size ≤ 2 ^ k * stateWidth n s + (2 ^ k - 1) * (stateWidth n s * (M + 2)) ∧
+        C.depth ≤ 1 + k * (M + 1)
   | 0, p, hp => by
     let i₀ : Fin (2 ^ n) := BitString.equivFin n (BitString.ofList n p)
-    rw [show (fun T : BitString (2 ^ n) => subcubeState n s ((truthTable n).symm T) p) =
-        fun T j => subcubeState n s (fun _ => T i₀) p j from funext fun T =>
-      subcubeState_congr_of_length_eq (f₁ := (truthTable n).symm T) (f₂ := fun _ => T i₀)
+    choose cs hcs hsz hd using fun j : Fin (stateWidth n s) =>
+      exists_circuit_single_comp_proj_le (fun b => subcubeState n s (fun _ => b) p j) i₀
+    refine ⟨Circuit.pi cs, fun T => ?_, ?_, ?_⟩
+    · dsimp only
+      rw [subcubeState_congr_of_length_eq (f₁ := (truthTable n).symm T) (f₂ := fun _ => T i₀)
         (by omega) rfl]
-    refine (complexity_pi_le _).trans ?_
-    simpa using Finset.sum_le_sum fun j (_ : j ∈ Finset.univ) =>
-      complexity_single_comp_proj_le (fun b => subcubeState n s (fun _ => b) p j) i₀
+      funext j
+      simpa [Circuit.eval_pi] using Circuit.computes_single_iff.1 (hcs j) T
+    · rw [Circuit.size_pi]
+      simpa using Finset.sum_le_sum fun j (_ : j ∈ Finset.univ) => hsz j
+    · simpa using Circuit.depth_pi_le cs hd
   | k + 1, p, hp => by
     have hlt : p.length < n := by omega
-    have ih0 := complexity_subcubeState_tree_le hL hM k (p ++ [false])
+    obtain ⟨c₀, hc₀, hsz₀, hd₀⟩ := exists_circuit_subcubeState_tree_le hL hM k (p ++ [false])
       (by simpa [Nat.add_assoc, Nat.add_comm 1] using hp)
-    have ih1 := complexity_subcubeState_tree_le hL hM k (p ++ [true])
+    obtain ⟨c₁, hc₁, hsz₁, hd₁⟩ := exists_circuit_subcubeState_tree_le hL hM k (p ++ [true])
       (by simpa [Nat.add_assoc, Nat.add_comm 1] using hp)
-    rw [show (fun T : BitString (2 ^ n) => subcubeState n s ((truthTable n).symm T) p) =
-        mergeVec L n s p ∘ fun T =>
-          Fin.append (subcubeState n s ((truthTable n).symm T) (p ++ [false]))
-            (subcubeState n s ((truthTable n).symm T) (p ++ [true])) from
-      funext fun T => (mergeVec_eq_subcubeState hL ((truthTable n).symm T) hlt).symm]
-    calc _ ≤ _ + complexity interpretation (mergeVec L n s p) :=
-          complexity_comp_le (I := interpretation) _ _
-      _ ≤ _ + stateWidth n s * (M + 2) :=
-          Nat.add_le_add ((complexity_append_le _ _).trans (Nat.add_le_add ih0 ih1))
-            (complexity_mergeVec_le L n s p (hM p hlt.le))
-      _ = _ := by
-          zify [Nat.one_le_two_pow]
-          ring
+    obtain ⟨cm, hcm, hszm, hdm⟩ := exists_circuit_mergeVec_le L n s p (hM p hlt.le)
+    refine ⟨cm.comp (c₀.append c₁), fun T => ?_, ?_, ?_⟩
+    · rw [Circuit.eval_comp, Circuit.eval_append, hc₀ T, hc₁ T, hcm,
+        mergeVec_eq_subcubeState hL ((truthTable n).symm T) hlt]
+    · rw [Circuit.size_comp, Circuit.size_append]
+      refine (Nat.add_le_add (Nat.add_le_add hsz₀ hsz₁) hszm).trans_eq ?_
+      zify [Nat.one_le_two_pow]
+      ring
+    · circuit_bound
 
 /-- Bit `0` of the state of the root subcube (the empty prefix) of the function with truth
 table `T` is the answer of `MCSP[s]` (`GapMCSP.yesSet s`) on `T`. -/
@@ -596,39 +640,82 @@ theorem subcubeState_nil_zero_eq_slice_yesSet (s : ℕ → ℕ) (n : ℕ) (T : B
     obtain ⟨w, hlen, hvalid, heval⟩ := exists_validCertificate_of_circuit C hcS
     exact ⟨w, hlen, hvalid, fun x _ => (heval x).trans (Circuit.computes_single_iff.1 hC x)⟩
 
-/-! ### Main theorems: MMW19 circuit upper bound and hardness magnification -/
+/-- A De Morgan circuit `C` on `2 ^ n`-bit truth tables solves `search-MCSP[s]` if, for every truth
+table `T` with `⟨n, T, s⟩ ∈ MCSP`, the circuit `C` outputs a valid `certLength n s`-bit circuit
+certificate (`validCertificate n s`) whose evaluation (`evalCertificate n s`) computes the Boolean
+function `Instance.function ⟨n, T, s⟩`. -/
+def SolvesSearchMCSP (n s : ℕ) (C : Circuit signature (2 ^ n) (certLength n s)) : Prop :=
+  ∀ T : BitString (2 ^ n),
+    (⟨n, T, s⟩ : Instance) ∈ MCSP →
+    validCertificate n s (List.ofFn (C.eval interpretation T)) = true ∧
+      ∀ x : BitString n,
+        evalCertificate n s (List.ofFn (C.eval interpretation T)) (List.ofFn x) =
+          Instance.function ⟨n, T, s⟩ x
 
-/-- **McKay–Murray–Williams circuit upper bound for `MCSP[s]` under `NP ⊆ P/poly`**
-[McKayMurrayWilliams2019, Lemma 3.1 and Section 5 (proof of Theorem 1.4, `C = P/poly` case)]: if
-`NP ⊆ P/poly`, then there is a constant `c > 0` such that for every size schedule `s : ℕ → ℕ` and
-every `n`, the `2 ^ n`-bit slice of `GapMCSP.yesSet s` has circuit complexity at most
-`2 ^ n * c * (n + s n + 1) ^ c`. The proof composes the `P/poly` circuit for
-`CircuitMinMergeLanguage` across a binary merge tree over the `2 ^ n` subcubes of `{0, 1} ^ n`
-(rather than a `d`-ary tree with `ℓ = s³`). -/
-theorem exists_complexity_yesSet_le_of_NP_subset_PPoly
+/-- Soundness of `SolvesSearchMCSP`: for every Boolean function `f` of complexity at most `s`, the
+output certificate on `truthTable n f` decodes via `readCertificate` and `Circuit.ofCode` to a De
+Morgan circuit of size at most `s` computing `f`. -/
+theorem SolvesSearchMCSP.exists_circuit {n s : ℕ}
+    {C : Circuit signature (2 ^ n) (certLength n s)}
+    (hC : SolvesSearchMCSP n s C) {f : BooleanFunction n}
+    (hf : complexity interpretation (single f) ≤ s) :
+    let r := readCertificate n s (List.ofFn (C.eval interpretation (truthTable n f)))
+    ∃ D : Circuit signature n 1,
+      Circuit.ofCode n 1 (r.1, [r.2]) = some D ∧
+      D.size ≤ s ∧
+      D.Computes interpretation (single f) := by
+  intro r
+  obtain ⟨hvalid, heval⟩ := hC (truthTable n f) (mk_truthTable_mem_iff.2 hf)
+  obtain ⟨hcode, hout⟩ : Program.IsCodeFrom signature n 0 r.1 ∧ r.2 < n + r.1.length := by
+    simpa [r, validCertificate, Bool.and_eq_true, decide_eq_true_eq, codeCheck_eq_true_iff] using
+      hvalid
+  obtain ⟨D, hof⟩ := Option.isSome_iff_exists.1
+    ((Circuit.isSome_ofCode_iff (σ := signature) (n := n) (m := 1) (code := (r.1, [r.2]))).2
+      ⟨hcode, rfl, by simpa using hout⟩)
+  have hcodeD : D.code = (r.1, [r.2]) := Circuit.code_of_ofCode_eq_some hof
+  have houtD : (D.outputs 0).toNat = r.2 := by
+    simpa [Circuit.code] using congrArg (fun p => p.2.headD 0) hcodeD
+  refine ⟨D, hof, ?_, Circuit.computes_single_iff.2 fun x => ?_⟩
+  · rw [← Circuit.length_code_fst, hcodeD]
+    exact length_readCertificate_le n s _
+  · rw [Circuit.eval_eq_evalOutput, houtD, show D.code.1 = r.1 from congrArg Prod.fst hcodeD]
+    simpa [evalCertificate, Instance.function, r] using heval x
+
+/-! ### Main theorems: MMW19 size-and-depth upper bounds and hardness magnification -/
+
+/-- **McKay-Murray-Williams simultaneous size-and-depth circuit upper bound for the root
+`subcubeState` under `NP ⊆ P/poly`** [McKayMurrayWilliams2019, Lemma 3.1 and Section 5 (proof of
+Theorem 1.4, `C = P/poly` case)]: if `NP ⊆ P/poly`, then there is a constant `c > 0` such that for
+every arity `n` and threshold `s`, the root subcube state (validity bit together with the
+lexicographically least size-`≤ s` circuit certificate) is computed by a De Morgan circuit of
+simultaneous size at most `2 ^ n * c * (n + s + 1) ^ c` and depth at most `c * (n + s + 1) ^ c`.
+-/
+private theorem exists_subcubeState_circuit_le_of_NP_subset_PPoly
     (hNP : NP encBits ⊆ PPolyOn encBits) :
-    ∃ c > 0, ∀ (s : ℕ → ℕ) (n : ℕ),
-      complexity interpretation (single ((GapMCSP.yesSet s).slice (2 ^ n))) ≤
-        2 ^ n * c * (n + s n + 1) ^ c := by
+    ∃ c > 0, ∀ (n s : ℕ),
+      ∃ C : Circuit signature (2 ^ n) (stateWidth n s),
+        C.Computes interpretation (fun T => subcubeState n s ((truthTable n).symm T) []) ∧
+        C.size ≤ 2 ^ n * c * (n + s + 1) ^ c ∧
+        C.depth ≤ c * (n + s + 1) ^ c := by
   obtain ⟨L, hL_PPoly, hL⟩ := circuitMinMergeLanguage_mem_PPolyOn hNP
   obtain ⟨c₀, hc₀⟩ := mem_PPoly_iff_exists_mem_SIZE.1 hL_PPoly
   let c : ℕ := max (6 * (c₀ * 49 ^ c₀ + 3) + 1) (2 * c₀ + 2)
-  refine ⟨c, by omega, fun s n => ?_⟩
-  let N : ℕ := n + s n + 1
+  refine ⟨c, by omega, fun n s => ?_⟩
+  let N : ℕ := n + s + 1
   let M : ℕ := c₀ * (48 * N ^ 2 + 1) ^ c₀
-  have hM (p : List Bool) (hp : p.length ≤ n) (j : Fin (stateWidth n (s n))) :
+  have hM (p : List Bool) (hp : p.length ≤ n) (j : Fin (stateWidth n s)) :
       complexity interpretation
-        (single (L.slice ((delimit (encHeader ⟨n, s n, p, (j : ℕ)⟩)).length +
-          (stateWidth n (s n) + stateWidth n (s n))))) ≤ M := by
+        (single (L.slice ((delimit (encHeader ⟨n, s, p, (j : ℕ)⟩)).length +
+          (stateWidth n s + stateWidth n s)))) ≤ M := by
     refine (hc₀ _).trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (Nat.add_le_add_right ?_ 1) _))
     have hj := j.isLt
-    have hsw := certLength_le_three_mul_sq n (s n)
+    have hsw := certLength_le_three_mul_sq n s
     simp only [encHeader_apply, encHeaderFields, length_delimit, length_encProd, encUnary_apply,
       List.length_replicate, encBits_apply, stateWidth, N] at hj ⊢
     nlinarith only [hp, hj, hsw]
   have h1N : 1 ≤ N ^ 2 := Nat.one_le_pow 2 N (Nat.succ_pos _)
-  have hsw : stateWidth n (s n) ≤ 6 * N ^ 2 := by
-    have := certLength_le_three_mul_sq n (s n)
+  have hsw : stateWidth n s ≤ 6 * N ^ 2 := by
+    have := certLength_le_three_mul_sq n s
     dsimp only [stateWidth, N] at h1N ⊢
     omega
   have hM_le : M + 3 ≤ (c₀ * 49 ^ c₀ + 3) * (N ^ 2) ^ c₀ := by
@@ -636,42 +723,216 @@ theorem exists_complexity_yesSet_le_of_NP_subset_PPoly
       simpa only [M, Nat.mul_pow, Nat.mul_assoc] using
         Nat.mul_le_mul_left c₀ (Nat.pow_le_pow_left (show 48 * N ^ 2 + 1 ≤ 49 * N ^ 2 by omega) c₀)
     nlinarith only [h1, Nat.one_le_pow c₀ (N ^ 2) h1N]
-  calc _ ≤ 2 ^ n * (stateWidth n (s n) * (M + 3)) := by
-        rw [show single ((GapMCSP.yesSet s).slice (2 ^ n)) =
-            (single fun v : BitString (stateWidth n (s n)) => v ⟨0, Nat.succ_pos _⟩) ∘
-              fun T => subcubeState n (s n) ((truthTable n).symm T) [] from
-          funext fun T => funext fun i =>
-            Subsingleton.elim i 0 ▸ (subcubeState_nil_zero_eq_slice_yesSet s n T).symm]
-        refine (complexity_comp_le (I := interpretation) _ _).trans ?_
-        rw [complexity_single_proj, add_zero]
-        refine (complexity_subcubeState_tree_le hL hM n [] (by simp)).trans ?_
-        nlinarith only [Nat.mul_le_mul_right (stateWidth n (s n) * (M + 2)) (Nat.sub_le (2 ^ n) 1)]
-    _ ≤ 2 ^ n * ((6 * N ^ 2) * ((c₀ * 49 ^ c₀ + 3) * (N ^ 2) ^ c₀)) := by gcongr
-    _ = 2 ^ n * (6 * (c₀ * 49 ^ c₀ + 3) * N ^ (2 * c₀ + 2)) := by
-        rw [← Nat.pow_mul, mul_comm 2 c₀]
-        ring
-    _ ≤ 2 ^ n * (c * N ^ c) := by gcongr <;> omega
-    _ = 2 ^ n * c * (n + s n + 1) ^ c := by rw [Nat.mul_assoc]
+  have hpoly : 6 * N ^ 2 * (M + 3) ≤ c * N ^ c :=
+    calc 6 * N ^ 2 * (M + 3)
+        ≤ 6 * N ^ 2 * ((c₀ * 49 ^ c₀ + 3) * (N ^ 2) ^ c₀) := by gcongr
+      _ = 6 * (c₀ * 49 ^ c₀ + 3) * N ^ (2 * c₀ + 2) := by
+          rw [← Nat.pow_mul, mul_comm 2 c₀]
+          ring
+      _ ≤ c * N ^ c := by gcongr <;> omega
+  obtain ⟨C, hC, hsz, hd⟩ := exists_circuit_subcubeState_tree_le hL hM n [] (by simp)
+  refine ⟨C, hC, ?_, ?_⟩
+  · calc C.size ≤ 2 ^ n * (stateWidth n s * (M + 3)) := by
+          have hsub := Nat.mul_le_mul_right (stateWidth n s * (M + 2)) (Nat.sub_le (2 ^ n) 1)
+          nlinarith only [hsz, hsub]
+      _ ≤ 2 ^ n * (6 * N ^ 2 * (M + 3)) := by gcongr
+      _ ≤ 2 ^ n * (c * N ^ c) := by gcongr
+      _ = 2 ^ n * c * (n + s + 1) ^ c := by rw [Nat.mul_assoc]
+  · calc C.depth ≤ 1 + n * (M + 1) := hd
+      _ ≤ 6 * N ^ 2 * (M + 3) := by
+          have hN : n < N := by dsimp only [N]; omega
+          have hN2 : N ≤ N ^ 2 := Nat.le_self_pow two_ne_zero N
+          nlinarith only [hN, hN2]
+      _ ≤ c * (n + s + 1) ^ c := hpoly
 
-/-- **McKay–Murray–Williams circuit upper bound for `MCSP[n ^ k]` under `NP ⊆ P/poly`**
+/-- **McKay-Murray-Williams simultaneous size-and-depth circuit upper bound for decision `MCSP[s]`
+under `NP ⊆ P/poly`** [McKayMurrayWilliams2019, Lemma 3.1 and Section 5]: if `NP ⊆ P/poly`, then
+there is `c > 0` such that for every schedule `s` and arity `n`, the `2 ^ n`-bit slice of
+`GapMCSP.yesSet s` is computed by a De Morgan circuit of simultaneous size at most
+`2 ^ n * c * (n + s n + 1) ^ c` and depth at most `c * (n + s n + 1) ^ c`. -/
+theorem exists_circuit_yesSet_le_of_NP_subset_PPoly
+    (hNP : NP encBits ⊆ PPolyOn encBits) :
+    ∃ c > 0, ∀ (s : ℕ → ℕ) (n : ℕ),
+      ∃ C : Circuit signature (2 ^ n) 1,
+        C.Computes interpretation (single ((GapMCSP.yesSet s).slice (2 ^ n))) ∧
+        C.size ≤ 2 ^ n * c * (n + s n + 1) ^ c ∧
+        C.depth ≤ c * (n + s n + 1) ^ c := by
+  obtain ⟨c, hc, hub⟩ := exists_subcubeState_circuit_le_of_NP_subset_PPoly hNP
+  refine ⟨c, hc, fun s n => ?_⟩
+  obtain ⟨C, hC, hsz, hd⟩ := hub n (s n)
+  let sel : Fin 1 → Fin (stateWidth n (s n)) := fun _ => ⟨0, Nat.succ_pos _⟩
+  refine ⟨(Circuit.wiring signature sel).comp C, Circuit.computes_single_iff.2 fun T => ?_,
+    by simpa using hsz, (Circuit.depth_comp_le _ _).trans (by simpa using hd)⟩
+  rw [Circuit.eval_comp, Circuit.eval_wiring, Function.comp_apply, hC T]
+  exact subcubeState_nil_zero_eq_slice_yesSet s n T
+
+/-- **McKay-Murray-Williams simultaneous size-and-depth circuit upper bound for `search-MCSP[s]`
+under `NP ⊆ P/poly`** [McKayMurrayWilliams2019, Lemma 3.1 and Section 5 (proof of Theorem 1.4,
+`C = P/poly` case)]: if `NP ⊆ P/poly`, then there is `c > 0` such that for every arity `n` and
+threshold `s`, there is a De Morgan circuit solving `search-MCSP[s]` (`SolvesSearchMCSP n s`) of
+simultaneous size at most `2 ^ n * c * (n + s + 1) ^ c` and depth at most `c * (n + s + 1) ^ c`.
+-/
+theorem exists_circuit_searchMCSP_le_of_NP_subset_PPoly
+    (hNP : NP encBits ⊆ PPolyOn encBits) :
+    ∃ c > 0, ∀ (n s : ℕ),
+      ∃ C : Circuit signature (2 ^ n) (certLength n s),
+        SolvesSearchMCSP n s C ∧
+        C.size ≤ 2 ^ n * c * (n + s + 1) ^ c ∧
+        C.depth ≤ c * (n + s + 1) ^ c := by
+  obtain ⟨c, hc, hub⟩ := exists_subcubeState_circuit_le_of_NP_subset_PPoly hNP
+  refine ⟨c, hc, fun n s => ?_⟩
+  obtain ⟨C, hC, hsz, hd⟩ := hub n s
+  let sel : Fin (certLength n s) → Fin (stateWidth n s) :=
+    fun j => ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+  refine ⟨(Circuit.wiring signature sel).comp C, fun T hT => ?_, by simpa using hsz,
+    (Circuit.depth_comp_le _ _).trans (by simpa using hd)⟩
+  obtain ⟨D, hD, hDs⟩ := complexity_le_iff.1 hT
+  obtain ⟨w₀, hlen₀, hvalid₀, heval₀⟩ := exists_validCertificate_of_circuit D hDs
+  obtain ⟨w, hw⟩ := exists_isMinSubcubeCert_iff (p := []).2
+    ⟨w₀, hlen₀, hvalid₀, fun x _ => (heval₀ x).trans (Circuit.computes_single_iff.1 hD x)⟩
+  have hout :
+      List.ofFn (((Circuit.wiring signature sel).comp C).eval interpretation T) = w := by
+    rw [← drop_one_ofFn_subcubeState_eq hw, Circuit.eval_comp, Circuit.eval_wiring, hC T]
+    refine List.ext_getElem (by rw [List.length_ofFn, List.length_drop, List.length_ofFn,
+      stateWidth, Nat.add_sub_cancel]) fun i h₁ h₂ => ?_
+    simp only [List.getElem_ofFn, List.getElem_drop, Function.comp_apply, sel]
+    exact congrArg (subcubeState n s ((truthTable n).symm T) []) (Fin.ext (Nat.add_comm i 1))
+  rw [hout]
+  exact ⟨hw.1.2.1, fun x => hw.1.2.2 x (by simp)⟩
+
+/-- **McKay-Murray-Williams simultaneous `N * poly(s)` size and `poly(s)` depth upper bound for
+`search-MCSP[s]` when `s ≥ n`** [McKayMurrayWilliams2019, Section 5]: if `NP ⊆ P/poly`, then there
+is `c > 0` such that whenever `n ≤ s`, there is a De Morgan circuit solving `search-MCSP[s]` of
+simultaneous size at most `2 ^ n * c * (s + 1) ^ c` and depth at most `c * (s + 1) ^ c`. -/
+theorem exists_circuit_searchMCSP_of_le_of_NP_subset_PPoly
+    (hNP : NP encBits ⊆ PPolyOn encBits) :
+    ∃ c > 0, ∀ (n s : ℕ), n ≤ s →
+      ∃ C : Circuit signature (2 ^ n) (certLength n s),
+        SolvesSearchMCSP n s C ∧
+        C.size ≤ 2 ^ n * c * (s + 1) ^ c ∧
+        C.depth ≤ c * (s + 1) ^ c := by
+  obtain ⟨c₀, hc₀, hub⟩ := exists_circuit_searchMCSP_le_of_NP_subset_PPoly hNP
+  refine ⟨c₀ * 2 ^ c₀, by positivity, fun n s hns => ?_⟩
+  obtain ⟨C, hC, hsz, hd⟩ := hub n s
+  have hpoly : c₀ * (n + s + 1) ^ c₀ ≤ c₀ * 2 ^ c₀ * (s + 1) ^ (c₀ * 2 ^ c₀) :=
+    calc c₀ * (n + s + 1) ^ c₀
+        ≤ c₀ * (2 * (s + 1)) ^ c₀ := by
+          gcongr
+          omega
+      _ = c₀ * 2 ^ c₀ * (s + 1) ^ c₀ := by
+          rw [Nat.mul_pow]
+          ring
+      _ ≤ c₀ * 2 ^ c₀ * (s + 1) ^ (c₀ * 2 ^ c₀) :=
+          Nat.mul_le_mul_left _
+            (Nat.pow_le_pow_right (Nat.succ_pos s) (Nat.le_mul_of_pos_right _ Nat.one_le_two_pow))
+  exact ⟨C, hC,
+    hsz.trans (by
+      rw [Nat.mul_assoc, Nat.mul_assoc]
+      exact Nat.mul_le_mul_left _ hpoly),
+    hd.trans hpoly⟩
+
+/-- **Hardness magnification for `search-MCSP[s]` with simultaneous size-and-depth bounds**
+[McKayMurrayWilliams2019, Theorem 1.4, third bullet]: if for every `c > 0` there exist arity `n`
+and threshold `s` such that no De Morgan circuit of simultaneous size at most
+`2 ^ n * c * (n + s + 1) ^ c` and depth at most `c * (n + s + 1) ^ c` solves `search-MCSP[s]`,
+then `NP ⊄ P/poly`.
+
+Relative to the paper's statement, this fixes the oracle `A = ∅` (allowed by `A ∈ PH`) and uses
+fan-in-2 De Morgan circuits counting all gates (`Circuit.size` and `Circuit.depth`). -/
+theorem not_NP_subset_PPoly_of_searchMCSP_hard
+    (h : ∀ c > 0, ∃ n s : ℕ,
+      ∀ C : Circuit signature (2 ^ n) (certLength n s),
+        SolvesSearchMCSP n s C →
+        2 ^ n * c * (n + s + 1) ^ c < C.size ∨ c * (n + s + 1) ^ c < C.depth) :
+    ¬ (NP encBits ⊆ PPolyOn encBits) := fun hNP =>
+  let ⟨c, hc_pos, hub⟩ := exists_circuit_searchMCSP_le_of_NP_subset_PPoly hNP
+  let ⟨n, s, hlb⟩ := h c hc_pos
+  let ⟨C, hC, hsz, hd⟩ := hub n s
+  (hlb C hC).elim hsz.not_gt hd.not_gt
+
+/-- **Hardness magnification for `search-MCSP[s]` (`s ≥ n`) with simultaneous `N * poly(s)` size
+and `poly(s)` depth bounds** [McKayMurrayWilliams2019, Theorem 1.4, third bullet]: if for every
+`c > 0` there exist `n ≤ s` such that no De Morgan circuit of simultaneous size at most
+`2 ^ n * c * (s + 1) ^ c` and depth at most `c * (s + 1) ^ c` solves `search-MCSP[s]`, then
+`NP ⊄ P/poly`.
+
+Relative to the paper's statement, this fixes the oracle `A = ∅` (allowed by `A ∈ PH`) and uses
+fan-in-2 De Morgan circuits counting all gates (`Circuit.size` and `Circuit.depth`). -/
+theorem not_NP_subset_PPoly_of_searchMCSP_hard_of_le
+    (h : ∀ c > 0, ∃ n s : ℕ, n ≤ s ∧
+      ∀ C : Circuit signature (2 ^ n) (certLength n s),
+        SolvesSearchMCSP n s C →
+        2 ^ n * c * (s + 1) ^ c < C.size ∨ c * (s + 1) ^ c < C.depth) :
+    ¬ (NP encBits ⊆ PPolyOn encBits) := fun hNP =>
+  let ⟨c, hc_pos, hub⟩ := exists_circuit_searchMCSP_of_le_of_NP_subset_PPoly hNP
+  let ⟨n, s, hns, hlb⟩ := h c hc_pos
+  let ⟨C, hC, hsz, hd⟩ := hub n s hns
+  (hlb C hC).elim hsz.not_gt hd.not_gt
+
+/-- **Hardness magnification for `search-MCSP[s]` (`s ≥ n`) with simultaneous `N * poly(s)` size
+and `poly(s)` depth bounds to `P ≠ NP`**: immediate corollary of
+`not_NP_subset_PPoly_of_searchMCSP_hard_of_le` via `P ⊆ P/poly`. -/
+theorem P_ne_NP_of_searchMCSP_hard_of_le
+    (h : ∀ c > 0, ∃ n s : ℕ, n ≤ s ∧
+      ∀ C : Circuit signature (2 ^ n) (certLength n s),
+        SolvesSearchMCSP n s C →
+        2 ^ n * c * (s + 1) ^ c < C.size ∨ c * (s + 1) ^ c < C.depth) :
+    P encBits ≠ NP encBits :=
+  fun hEq => not_NP_subset_PPoly_of_searchMCSP_hard_of_le h (hEq ▸ P_subset_PPolyOn)
+
+/-- **Hardness magnification for decision `MCSP[s]` with simultaneous size-and-depth bounds**
+[McKayMurrayWilliams2019, Theorem 1.4, third bullet]: if for every `c > 0` there exist a schedule
+`s` and arity `n` such that no De Morgan circuit of simultaneous size at most
+`2 ^ n * c * (n + s n + 1) ^ c` and depth at most `c * (n + s n + 1) ^ c` decides the `2 ^ n`-bit
+slice of `GapMCSP.yesSet s`, then `NP ⊄ P/poly`. -/
+theorem not_NP_subset_PPoly_of_yesSet_size_depth_hard
+    (h : ∀ c > 0, ∃ (s : ℕ → ℕ) (n : ℕ),
+      ∀ C : Circuit signature (2 ^ n) 1,
+        C.Computes interpretation (single ((GapMCSP.yesSet s).slice (2 ^ n))) →
+        2 ^ n * c * (n + s n + 1) ^ c < C.size ∨ c * (n + s n + 1) ^ c < C.depth) :
+    ¬ (NP encBits ⊆ PPolyOn encBits) := fun hNP =>
+  let ⟨c, hc_pos, hub⟩ := exists_circuit_yesSet_le_of_NP_subset_PPoly hNP
+  let ⟨s, n, hlb⟩ := h c hc_pos
+  let ⟨C, hC, hsz, hd⟩ := hub s n
+  (hlb C hC).elim hsz.not_gt hd.not_gt
+
+/-- **McKay-Murray-Williams circuit upper bound for `MCSP[s]` under `NP ⊆ P/poly`**
+[McKayMurrayWilliams2019, Lemma 3.1 and Section 5 (proof of Theorem 1.4, `C = P/poly` case)]: if
+`NP ⊆ P/poly`, then there is a constant `c > 0` such that for every size schedule `s : ℕ → ℕ` and
+every `n`, the `2 ^ n`-bit slice of `GapMCSP.yesSet s` has circuit complexity at most
+`2 ^ n * c * (n + s n + 1) ^ c`. Size-only corollary of
+`exists_circuit_yesSet_le_of_NP_subset_PPoly`. -/
+theorem exists_complexity_yesSet_le_of_NP_subset_PPoly
+    (hNP : NP encBits ⊆ PPolyOn encBits) :
+    ∃ c > 0, ∀ (s : ℕ → ℕ) (n : ℕ),
+      complexity interpretation (single ((GapMCSP.yesSet s).slice (2 ^ n))) ≤
+        2 ^ n * c * (n + s n + 1) ^ c := by
+  obtain ⟨c, hc, hub⟩ := exists_circuit_yesSet_le_of_NP_subset_PPoly hNP
+  exact ⟨c, hc, fun s n =>
+    let ⟨C, hC, hsz, _⟩ := hub s n
+    (complexity_le_of_computes C hC).trans hsz⟩
+
+/-- **McKay-Murray-Williams circuit upper bound for `MCSP[n ^ k]` under `NP ⊆ P/poly`**
 [McKayMurrayWilliams2019, Lemma 3.1 and Section 5 (proof of Theorem 1.4, `C = P/poly` case)]: if
 `NP ⊆ P/poly`, then for every degree `k`, there is `c > 0` such that the `2 ^ n`-bit slice of
-`GapMCSP.yesSet (fun m => m ^ k)` has circuit complexity at most `2 ^ n * c * (n + 1) ^ c`. -/
+`GapMCSP.yesSet (fun m => m ^ k)` has circuit complexity at most `2 ^ n * c * (n + 1) ^ c`.
+Size-only corollary of `exists_circuit_yesSet_le_of_NP_subset_PPoly`. -/
 theorem exists_complexity_yesSet_pow_le_of_NP_subset_PPoly
     (hNP : NP encBits ⊆ PPolyOn encBits) (k : ℕ) :
     ∃ c > 0, ∀ n : ℕ,
       complexity interpretation (single ((GapMCSP.yesSet fun m => m ^ k).slice (2 ^ n))) ≤
         2 ^ n * c * (n + 1) ^ c := by
-  obtain ⟨c₀, _, hc₀⟩ := exists_complexity_yesSet_le_of_NP_subset_PPoly hNP
+  obtain ⟨c₀, _, hub⟩ := exists_circuit_yesSet_le_of_NP_subset_PPoly hNP
   let c : ℕ := max (c₀ * 2 ^ c₀) (max ((k + 1) * c₀) 1)
   refine ⟨c, by positivity, fun n => ?_⟩
+  obtain ⟨C, hC, hsz, _⟩ := hub (fun m => m ^ k) n
   have hbase : n + n ^ k + 1 ≤ 2 * (n + 1) ^ (k + 1) := by
     have := Nat.le_self_pow (Nat.add_one_ne_zero k) (n + 1)
     have : n ^ k ≤ (n + 1) ^ (k + 1) :=
       (Nat.pow_le_pow_left (Nat.le_add_right n 1) k).trans
         (Nat.pow_le_pow_right (Nat.succ_pos n) (Nat.le_add_right k 1))
     omega
-  calc _ ≤ 2 ^ n * c₀ * (n + n ^ k + 1) ^ c₀ := hc₀ (fun m => m ^ k) n
+  calc _ ≤ 2 ^ n * c₀ * (n + n ^ k + 1) ^ c₀ := (complexity_le_of_computes C hC).trans hsz
     _ ≤ 2 ^ n * c₀ * (2 * (n + 1) ^ (k + 1)) ^ c₀ := by gcongr
     _ = 2 ^ n * (c₀ * 2 ^ c₀ * (n + 1) ^ ((k + 1) * c₀)) := by
         rw [Nat.mul_pow, ← Nat.pow_mul]

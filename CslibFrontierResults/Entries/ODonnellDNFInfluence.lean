@@ -24,6 +24,12 @@ register_result "odonnell-dnf-influence-width" where
     Cslib.BitString.totalInfluence_le_two_mul_minWidth,
     Cslib.BitString.sum_fourierCoeff_sq_le_of_minWidth
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §4.1 Corollary 4.8 and Proposition 4.7, p. 95): \
+    totalInfluence_le_two_mul_minWidth and sum_fourierCoeff_sq_le_of_minWidth establish I[f] <= \
+    2*minWidth and eps-concentration up to 2*w/eps exactly."
   scope := "By Proposition 4.7 the total influence of any n-bit Boolean function is at most twice \
     its minimum DNF width. For every width bound w and ε > 0, the Fourier weight on sets \
     of cardinality strictly above the floor of 2w/ε is at most ε."
@@ -36,6 +42,12 @@ register_result "odonnell-dnf-influence-size" where
       locator := "arXiv:2105.10386v1, §4.3, printed pp. 99–100" }
   ]
   theorems := [Cslib.BitString.totalInfluence_le_two_mul_logb_minSize]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §4.3 Theorem 4.20, pp. 99-100): \
+    totalInfluence_le_two_mul_logb_minSize proves I[f] <= 2 * log_2(DNF.minSize f + 1), \
+    establishing the O(log s) bound with explicit constant and including s = 0 and s = 1."
   scope := "For every n-bit Boolean function read as signs with minimum DNF size s, total \
     influence is at most 2 log₂(s + 1). This gives the stated O(log s) bound and includes \
     s = 0 and s = 1. The proof bounds an exponential moment of directed pivotal counts."

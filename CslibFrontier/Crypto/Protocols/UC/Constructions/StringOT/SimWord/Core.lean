@@ -377,7 +377,7 @@ namespace StringOTSimWord.Internal
     else pure (.inr (.inl .ack), s)
   | .inr (.outer .abort) => fun s =>
     let N := stringOTCount len κ
-    if (1 : Fin 2) ∈ C || s.outerAborted then pure (.inr (.inl .ack), s)
+    if (0 : Fin 2) ∉ C || (1 : Fin 2) ∈ C || s.outerAborted then pure (.inr (.inl .ack), s)
     else if s.allDelivered N && s.effectiveRecvCipher.isSome then pure (.inr (.inl .ack), s)
     else
       let s1 := { s with outerAborted := true }

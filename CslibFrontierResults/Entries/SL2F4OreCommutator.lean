@@ -31,9 +31,10 @@ register_result "sl2f4-ore-commutator-and-barrington-compilation" where
     Cslib.Circuits.Boolean.SL2F4.exists_sl2GF4_program_of_formulaDepth_of_orderOf_three_or_five
   ]
   review := .recorded
-  reviewNote := "Primary journal copies of Ore1951 (Proc. Amer. Math. Soc. 2(2):307–314, AMS \
-    backfile returned HTTP 403 locally) and Barrington1989 (JCSS 38(1):150–164, paywalled) were \
-    not inspected locally and remain unverified; awaits independent non-author source check."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and definitions in SL2F4OreCommutator.lean show no internal defect, but primary \
+    journal copies of Ore1951 (AMS HTTP 403) and Barrington1989 (JCSS paywalled) could not be \
+    retrieved locally for direct statement and locator verification."
   scope := "Establishes the element-order spectrum {1, 2, 3, 5} and Ore's commutator theorem \
     (every element is a single commutator) for SL₂(𝔽₄) ≅ A₅, yields length-4 positive-literal \
     AND₂ programs for all targets, and extends length-≤ 4 ^ formulaDepth Barrington compilation \

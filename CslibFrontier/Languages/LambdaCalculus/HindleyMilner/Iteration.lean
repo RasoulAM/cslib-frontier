@@ -114,24 +114,55 @@ the final job has no readers. -/
   ∀ j : Fin rs.length, Demanded rs j → (answers j).trim.size ≤ b + 1
 
 /-- Compact each answer once. Every consumer of a given definition reads
-the same stored slot, with fresh addresses supplied by its own block. -/
+the same stored slot, with fresh addresses supplied by its own block.
+Any entry whose compacted signature exceeds capacity `b + 1` fails closed
+to `Slot.reject b` (admitting no monotype). -/
 def savedTable (b : ℕ) {m : ℕ} (answers : Fin m → Signature) : Vector (Slot b) m :=
   -- A slot wraps just a function. Build the signatures first so compaction
   -- cannot be delayed until each descriptor lookup.
-  let compact := Vector.ofFn fun j => (answers j).trim
-  compact.map fun s => if fits : s.size ≤ b + 1 then Slot.save s fits else Slot.blank b
+  Vector.ofFn fun j =>
+    let s := (answers j).trim
+    if fits : s.size ≤ b + 1 then Slot.save s fits (answers j).trim_live else Slot.reject b
 
-/-- Interpret a finite table on declaration numbers. With ordered jobs and
-`Fits`, neither a missing entry nor a capacity fallback can be read. -/
+/-- Interpret a finite table on declaration numbers. Out-of-bounds indices
+fail closed to `Slot.reject b` (admitting no monotype). -/
 def slotAt {m : ℕ} (slots : Vector (Slot b) m) (i : ℕ) : Slot b :=
-  if h : i < m then slots[i] else Slot.blank b
+  if h : i < m then slots[i] else Slot.reject b
 
-/-- An entry is either blank or the compacted result at the requested index.
-The blank case includes missing indices and undemanded results that did not fit. -/
+/-- Out-of-bounds table reads fail closed to `Slot.reject b`. -/
+@[simp] theorem slotAt_of_le {m : ℕ} (slots : Vector (Slot b) m) {i : ℕ} (hi : m ≤ i) :
+    slotAt slots i = Slot.reject b := by
+  simp [slotAt, Nat.not_lt.mpr hi]
+
+/-- Out-of-bounds table reads admit no monotype. -/
+theorem slotAt_not_admits_of_le {m : ℕ} (slots : Vector (Slot b) m) {i : ℕ}
+    (hi : m ≤ i) (a : Mono Base X) :
+    ¬ (slotAt slots i).signature.Admits a := by
+  rw [slotAt_of_le slots hi]
+  exact Slot.reject_not_admits b a
+
+/-- An overflowing compacted signature fails closed to `Slot.reject b`. -/
+theorem savedTable_of_overflow {m : ℕ} (b : ℕ) (answers : Fin m → Signature)
+    {i : ℕ} (hi : i < m) (overflow : b + 1 < (answers ⟨i, hi⟩).trim.size) :
+    slotAt (savedTable b answers) i = Slot.reject b := by
+  simp [slotAt, savedTable, hi, Nat.not_le.mpr overflow]
+
+/-- An overflowing compacted signature admits no monotype. -/
+theorem savedTable_not_admits_of_overflow {m : ℕ} (b : ℕ) (answers : Fin m → Signature)
+    {i : ℕ} (hi : i < m) (overflow : b + 1 < (answers ⟨i, hi⟩).trim.size)
+    (a : Mono Base X) :
+    ¬ (slotAt (savedTable b answers) i).signature.Admits a := by
+  rw [savedTable_of_overflow b answers hi overflow]
+  exact Slot.reject_not_admits b a
+
+/-- An entry is either a fail-closed rejection slot or the compacted result at
+the requested index. The rejection case covers missing indices and results
+that exceeded capacity `b + 1`. -/
 theorem savedTable_cases {m : ℕ} (b : ℕ) (answers : Fin m → Signature) (i : ℕ) :
-    slotAt (savedTable b answers) i = Slot.blank b ∨
+    slotAt (savedTable b answers) i = Slot.reject b ∨
       ∃ h : i < m, ∃ fit : (answers ⟨i, h⟩).trim.size ≤ b + 1,
-        slotAt (savedTable b answers) i = Slot.save (answers ⟨i, h⟩).trim fit := by
+        slotAt (savedTable b answers) i =
+          Slot.save (answers ⟨i, h⟩).trim fit (answers ⟨i, h⟩).trim_live := by
   by_cases h : i < m
   · by_cases fit : (answers ⟨i, h⟩).trim.size ≤ b + 1
     · exact .inr ⟨h, fit, by simp [slotAt, savedTable, h, fit]⟩
@@ -142,7 +173,8 @@ variable {answers : Fin rs.length → Signature}
 
 theorem savedTable_get (fits : Fits rs b answers) (j : Fin rs.length)
     (use : Demanded rs j) :
-    slotAt (savedTable b answers) j = Slot.save (answers j).trim (fits j use) := by
+    slotAt (savedTable b answers) j =
+      Slot.save (answers j).trim (fits j use) (answers j).trim_live := by
   simp [slotAt, savedTable, j.isLt, fits j use]
 
 /-- Tables reached from blank slots by successful solves and copies.
@@ -166,9 +198,8 @@ theorem Valid.saved_iff (v : Valid rs table rows)
     (read : ∀ j, output layout mem (v.result j) = some (answers j))
     (fits : Fits rs b answers) (j : Fin rs.length) (use : Demanded rs j) (a : Mono Base X) :
     (slotAt (savedTable b answers) j).signature.Admits a ↔ Possible table (rs.get j) a := by
-  obtain ⟨_, gen⟩ := output_generic res (read j)
   have accept := (output_isSome_iff _).mp (Option.isSome_of_eq_some (read j))
-  rw [savedTable_get fits j use, Slot.save_iff, Signature.trim_admits_iff gen,
+  rw [savedTable_get fits j use, Slot.save_iff, Signature.trim_admits_iff,
     ← v.at_job res accept, read]
   simp
 

@@ -19,11 +19,10 @@ register_result "nechiporuk-rectifier-k-free-lower-bound" where
   sources := [
     { paper := JuknaSergeev2013,
       theorem := "Theorem 3.9",
-      locator := "§3.3, pp. 32–33" },
+      locator := "§3.3, printed pp. 32-33 (author PDF linear.pdf, PDF pp. 35-36)" },
     { paper := Sergeev2014ORComplement,
       theorem := "2-free consequence and quoted K² rectifier bound",
-      locator := "p. 1 (paragraph above Theorem 1) and p. 3, proof of Lemma 3" },
-    { paper := Nechiporuk1970, theorem := unverified, locator := unverified }
+      locator := "arXiv:1407.4626v1, p. 1 (paragraph above Theorem 1) and p. 3 (proof of Lemma 3)" }
   ]
   theorems := [
     Cslib.Circuits.RectifierCircuit.Computes.boolMatrixWeight_le_sq_pred_mul_size,
@@ -31,14 +30,25 @@ register_result "nechiporuk-rectifier-k-free-lower-bound" where
     Cslib.Circuits.orComplexity_eq_boolMatrixWeight_of_isRectangleFree_two,
     Cslib.Circuits.orDepthComplexity_eq_boolMatrixWeight_of_isRectangleFree_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    JuknaSergeev2013 (https://igorssergeev.github.io/papers/linear.pdf, SHA-256 57d43bce79dc0a5a, \
+    §3.3 Theorem 3.9, printed pp. 32-33 / PDF pp. 35-36) and Sergeev2014ORComplement \
+    (https://arxiv.org/pdf/1407.4626v1.pdf, arXiv:1407.4626v1, SHA-256 5035a4006e533072, p. 1 \
+    paragraph above Theorem 1 and p. 3 proof of Lemma 3): verified all 4 theorems and opened \
+    definitions (RectifierCircuit, Computes, HasDepthLE, orComplexity, orDepthComplexity, \
+    IsRectangleFreeMatrix, boolMatrixWeight) match verbatim across all 6 points. Moved \
+    uninspected offline historical reference Nechiporuk1970 (Problemy Kibernetiki 21:5-102, 1970) \
+    out of sources into scope."
   scope := "Unconditional over arbitrary finite row/column types [Fintype α] [Fintype β] and all \
     K : ℕ in the general directed-graph rectifier model with disjoint injective input and output \
     poles (requiring neither acyclicity nor source/sink degree restrictions for the lower bound). \
-    Instantiates both rectangle parameters k, l in Jukna–Sergeev Theorem 3.9 as K - 1 via \
+    Instantiates both rectangle parameters k, l in Jukna-Sergeev Theorem 3.9 as K - 1 via \
     Pippenger's threshold-edge cut argument to obtain |A| ≤ (K - 1)² · OR(A) and the K = 2 \
     consequence OR(A) = OR_d(A) = |A| (for all 1 ≤ d). Sergeev2014ORComplement quotes the weaker \
-    denominator K² on p. 3 and records the 2-free consequence on p. 1; Nechiporuk1970 was not \
-    inspected directly."
+    denominator K² on p. 3 and records the 2-free consequence on p. 1. Historical credit: \
+    Nechiporuk1970 (Problemy Kibernetiki 21:5-102, 1970; not directly inspected)."
 
 register_result "sergeev-two-rectangle-count-and-lift" where
   title := "Dense m × m Boolean matrices contain Ω((|A| / m)⁴) 2-rectangles, and the C(m, 2) × \
@@ -53,6 +63,13 @@ register_result "sergeev-two-rectangle-count-and-lift" where
     Cslib.pow_four_boolMatrixWeight_le_mul_boolMatrixWeight_twoRectMatrix,
     Cslib.IsRectangleFreeMatrix.twoRectMatrix
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Sergeev2014ORComplement arXiv:1407.4626v1 (p. 2, Lemma 1 and Lemma 2, SHA-256 5035a400): \
+    verified boolMatrixWeight, IsRectangleFreeMatrix, twoRectMatrix, and both theorems match all 6 \
+    points, including the exact constant 32 from Lemma 1's proof and correction of the p. 2 \
+    misprint 'in B' to 'in A'."
   scope := "Unconditional over arbitrary finite index types: Lemma 1 states |A| ≥ 2 m^{3/2} \
     without truncation as 4 * |α|^3 ≤ |A|^2 and proves the exact integer lower bound \
     |A|^4 ≤ 32 * |α|^4 * |twoRectMatrix A|; Lemma 2 holds over arbitrary rectangular index types \
@@ -76,6 +93,13 @@ register_result "brown-k33-free-unit-sphere-matrix" where
     Cslib.boolMatrixWeight_brownMatrix,
     Cslib.isRectangleFreeMatrix_brownMatrix
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Brown1966 \
+    (Brown.pdf, SHA-256 ff5a85c1, §2 pp. 282-283 eq. (2.1) and Lemma (2.3)) and \
+    Sergeev2014ORComplement (arXiv:1407.4626v1, SHA-256 5035a400, p. 3 proof of Theorem 1(ii)). \
+    Verified all 3 theorems in BrownMatrix.lean and definitions in RectangleFreeMatrix.lean; all 6 \
+    points match and the p = 3 (mod 4), alpha = 1 specialization is accurately disclosed in scope."
   scope := "Unconditional for every prime p with p % 4 = 3 ([Fact p.Prime]), over V = Fin 3 → \
     ZMod p of cardinality m = p³. Specializes Brown's equation (2.1) at the allowed nonzero \
     quadratic-residue radius parameter α = 1: each row of the p³ × p³ adjacency matrix has \
@@ -107,6 +131,13 @@ register_result "sergeev-or-complexity-complement-separation" where
     Cslib.Circuits.choose_pow_four_le_mul_orComplexity_compl_sergeevComplementMatrix_pow_three,
     Cslib.Circuits.exists_gt_sergeev_or_complement_separation
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Sergeev2014ORComplement (arXiv:1407.4626v1, SHA-256 5035a4006e53, Lemma 3 and Theorem 1(ii) \
+    pp. 1-3) and Brown1966 (Canad. Math. Bull. 9(3):281-285, SHA-256 ff5a85c14c64, Section 2 eq. \
+    (2.1) and Lemma (2.3) pp. 282-283). Verified RectifierCircuit, twoRectMatrix, brownMatrix, and \
+    all 9 theorems in ComplementSeparation.lean: all 6 points match."
   scope := "Lemma 3 proves OR₃(B̄) ≤ 4 C(m, 2) + |Ā| ≤ 7 C(m, 2) (for 3 ≤ m) via the explicit \
     4-layer circuit complTwoRectCircuit and proves |A|⁴ ≤ 8 (k m)⁴ OR(B) when A is k-free and \
     4 m³ ≤ |A|² (correcting the printed variable slip (|A| / (k n))⁴ on pp. 2–3 to \

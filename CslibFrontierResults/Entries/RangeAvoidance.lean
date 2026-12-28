@@ -20,7 +20,7 @@ register_result "korten-range-avoidance-tfsigma2p" where
     { paper := Korten2021,
       theorem := "Section 2, Definition 1 (TFΣ₂^P), Definition 3 (Empty), and Observation 1 \
         (Empty ∈ TFΣ₂^P)",
-      locator := "FOCS 2021, pp. 433–444; arXiv:2106.00875v3, Section 2, printed pp. 7–8 \
+      locator := "arXiv:2106.00875v3, Section 2, printed pp. 7-8 \
         (https://arxiv.org/pdf/2106.00875v3#page=7)" }
   ]
   theorems := [
@@ -28,6 +28,13 @@ register_result "korten-range-avoidance-tfsigma2p" where
     Cslib.Complexity.isTotalSearch_RangeAvoidance,
     Cslib.Complexity.RangeAvoidance_iff_toCircuit
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Korten2021 \
+    (arXiv:2106.00875v3, Section 2, Definitions 1 and 3 and Observation 1, printed pp. 7-8; \
+    SHA-256 d4bc0e7016cafd63): verified RangeAvoidance_mem_TFSigma2P, \
+    isTotalSearch_RangeAvoidance, RangeAvoidance_iff_toCircuit, and TFSigma2P definitions cleanly \
+    match the source. Note that FOCS 2021 printed pagination was not separately opened."
   scope := "Direct formalization of Korten (arXiv:2106.00875v3, Section 2, printed pp. 7–8): \
     TFSigma2P is defined as total, polynomially balanced (PolyBalanced) search relations whose \
     graph lies in coNP (consistent with FNP/TFNP, with TFNP ⊆ TFSigma2P and quantifier-free \

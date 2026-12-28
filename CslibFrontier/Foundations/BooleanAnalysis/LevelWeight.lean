@@ -174,16 +174,17 @@ theorem levelWeight_zero (f : (ι → Bool) → ℝ) : levelWeight 0 f = (𝔼 x
     simp
   rw [levelWeight, h, sum_singleton, fourierCoeff_empty]
 
+/-- The degree-one part is the linear form with the singleton Fourier coefficients. -/
+theorem levelPart_one (f : (ι → Bool) → ℝ) (x : ι → Bool) :
+    levelPart 1 f x = ∑ i, signVal (x i) * fourierCoeff f {i} := by
+  rw [levelPart, univ_filter_card_eq, powersetCard_one, sum_map]
+  simp only [Function.Embedding.coeFn_mk, chi_singleton, mul_comm]
+
 /-- The Fourier weight at degree one is the sum of the squared degree-one coefficients,
 `W^1[f] = ∑ᵢ f̂({i}) ^ 2`. -/
 theorem levelWeight_one (f : (ι → Bool) → ℝ) :
     levelWeight 1 f = ∑ i, fourierCoeff f {i} ^ 2 := by
-  have h : (univ.filter fun S : Finset ι => #S = 1) =
-      univ.map ⟨fun i => {i}, singleton_injective⟩ := by
-    ext S
-    simp only [mem_filter, mem_univ, true_and, mem_map, Function.Embedding.coeFn_mk, card_eq_one]
-    exact ⟨fun ⟨i, hi⟩ => ⟨i, hi.symm⟩, fun ⟨i, hi⟩ => ⟨i, hi.symm⟩⟩
-  rw [levelWeight, h, sum_map]
+  rw [levelWeight, univ_filter_card_eq, powersetCard_one, sum_map]
   rfl
 
 /-- **The degree-one coefficients and the vote count**: the degree-one Fourier coefficients of `f`

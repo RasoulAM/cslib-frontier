@@ -22,7 +22,6 @@ needing more space than the selected slot size.
 
 ## Main results
 
-* `RoundTable.Snapshot.live` rules out unused constructors in the input slots.
 * `RoundTable.Concludes.iff` identifies each conclusive result with the
   original HM judgment.
 -/
@@ -55,18 +54,8 @@ inductive Verdict
 
 namespace RoundTable
 
-variable {Base : Type u} {X : Type v} {rs : List Region} {b t : ℕ}
+variable {Base : Type u} {X : Type v} {rs : List Region} {b : ℕ}
   {table : ℕ → Slot b}
-
-theorem Snapshot.live (snap : Snapshot rs Base t table) (i : ℕ) :
-    (table i).signature.Live := by
-  cases snap with
-  | initial => exact Slot.blank_live _
-  | update =>
-    rename_i answers _ _ _ _ _
-    rcases savedTable_cases b answers i with blank | ⟨_, _, saved⟩
-    · rw [blank]; exact Slot.blank_live _
-    · rw [saved]; exact Slot.save_live _
 
 /-- An exact representation of the output of one job in the next pass. -/
 structure Represents (Base : Type u) (X : Type v) (table : ℕ → Slot b) (r : Region)

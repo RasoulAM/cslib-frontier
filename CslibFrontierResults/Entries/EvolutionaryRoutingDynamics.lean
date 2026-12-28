@@ -28,6 +28,13 @@ register_result "suri-imitative-routing-feasibility" where
     IsReplicatorTrajectory.isFeasible,
     IsReplicatorTrajectory.isFeasible_relative
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Suri (2007) \
+    Equations 29.1-29.2 (pp. 724-725) and Exercise 29.6 (p. 736): verified drift equivalence, mass \
+    conservation, and all-time feasibility theorems. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Single-commodity unit-rate nonatomic congestion games \
     G : NonatomicCongestionGame Unit P E with G.rate () = 1. Proves that for any flow summing to \
     1 the pairwise imitative drift (Equation 29.1) equals the replicator drift (Equation 29.2) \
@@ -49,6 +56,13 @@ register_result "suri-imitative-routing-convergence" where
     exists_relativeReplicatorTrajectory_isApproxEquilibrium,
     IsReplicatorTrajectory.exists_mem_Icc_isApproxEquilibrium
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Suri (2007) \
+    Definition 29.11, Equation 29.3, and Theorem 29.12, Section 29.3.3, pp. 726-728: verified ODE \
+    existence/uniqueness and hitting-time convergence bound with constant 2. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Single-commodity unit-rate nonatomic congestion games \
     G : NonatomicCongestionGame Unit P E (G.rate () = 1) with nonnegative, nondecreasing, \
     Lipschitz latency functions on [0, 1], positive minimum feasible average latency lStar > 0, \

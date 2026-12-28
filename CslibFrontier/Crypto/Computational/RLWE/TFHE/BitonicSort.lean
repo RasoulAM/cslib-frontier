@@ -37,13 +37,16 @@ with output noise bounded independently of `depth` and composing directly with `
 2. **Depth-independent homomorphic compare-and-swap** (`tfheCompareSwap`,
    `tfheCompareSwap_phase_and_noise_le`): computes `(min a b, max a b)` via three programmable
    bootstrappings (`ct_pos := ReLU(ct_a - ct_b)`, `ct_min := ReLU(ct_a - ct_pos)`,
-   `ct_max := ReLU(ct_b + ct_pos)`), materializing `ct_pos` once and refreshing both outputs to
-   noise at most `pbsNoiseBound` without requiring `2 * d ∣ q`.
-3. **Homomorphic bitonic sorting network** (`tfheBitonicSort`,
+   `ct_max := ReLU(ct_b + ct_pos)`), materializing `ct_pos` and both refreshed outputs via
+   `materializeLWECt` to noise at most `pbsNoiseBound` without requiring `2 * d ∣ q`.
+3. **Homomorphic bitonic sorting network** (`tfheBitonicSort`, `tfheBitonicSortGates`,
+   `tfheBitonicSortImpl`, `tfheBitonicSort_eq_tfheBitonicSortImpl`,
    `tfheBitonicSort_phase_and_noise_le`): mirrors
    `Cslib.BitonicSort.sort` on `Fin (Cslib.BitonicSort.arity depth) →
-   LWECiphertext n q` while storing each intermediate layer in `Vector.ofFn`, preserving the
-   slot encoding with output noise at most `if depth = 0 then B_in else pbsNoiseBound`.
+   LWECiphertext n q` while storing each intermediate layer in `Vector.ofFn` and memoizing the
+   sorted `Vector` via a shared `Thunk` in `tfheBitonicSortImpl` (`@[csimp]`, `@[macro_inline]`),
+   preserving the slot encoding with output noise at most
+   `if depth = 0 then B_in else pbsNoiseBound`.
 4. **Decoding and ordering** (`tfheBitonicDecode`, `tfheBitonicSort_decrypt_eq_sort`,
    `tfheBitonicSort_decrypt_monotone`, `tfheBitonicSort_decrypt_antitone`,
    `tfheBitonicSort_decrypt_perm`): recovers `Cslib.BitonicSort.sort id depth ascending ms`
@@ -79,8 +82,10 @@ No `CslibFrontierResults/` entry is claimed.
   stride `S`, message bound `B`, and flatness radius `r`.
 * `Cslib.Crypto.RLWE.TFHE.tfheCompareSwap`: three-PBS homomorphic compare-and-swap gate returning
   `(ct_min, ct_max)` with refreshed noise.
-* `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort`: oblivious homomorphic bitonic sorting network on
-  `Fin (Cslib.BitonicSort.arity depth) → LWECiphertext n q`.
+* `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort`, `Cslib.Crypto.RLWE.TFHE.tfheBitonicSortGates`,
+  `Cslib.Crypto.RLWE.TFHE.tfheBitonicSortImpl`: oblivious homomorphic bitonic sorting network on
+  `Fin (Cslib.BitonicSort.arity depth) → LWECiphertext n q` and its materialized `Thunk`-memoized
+  compiler implementation.
 * `Cslib.Crypto.RLWE.TFHE.tfheBitonicDecode`: nearest-integer modulus-switch decoder for
   stride-`S`, `⌊q / (2 * d)⌋`-scaled LWE ciphertexts.
 
@@ -92,8 +97,10 @@ No `CslibFrontierResults/` entry is claimed.
   flat-window evaluation lemmas for `tfheReluLUT`.
 * `Cslib.Crypto.RLWE.TFHE.tfheCompareSwap_phase_and_noise_le`: phase identity and refreshed
   `pbsNoiseBound` noise bound for `tfheCompareSwap`.
-* `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort_phase_and_noise_le`: depth-independent phase and noise
-  invariant for `tfheBitonicSort` matching `Cslib.BitonicSort.sort id depth ascending ms`.
+* `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort_eq_tfheBitonicSortImpl`,
+  `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort_phase_and_noise_le`: `@[csimp]` compiler equivalence and
+  depth-independent phase and noise invariant for `tfheBitonicSort` matching
+  `Cslib.BitonicSort.sort id depth ascending ms`.
 * `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort_decrypt_eq_sort`,
   `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort_decrypt_monotone`,
   `Cslib.Crypto.RLWE.TFHE.tfheBitonicSort_decrypt_antitone`,
@@ -246,13 +253,15 @@ theorem tfheReluLUT_sub_add_eq_zero {d q S B r a b : ℕ} (hab : a ≤ b) (hb : 
 /-! ### 2. Depth-Independent Homomorphic Compare-and-Swap -/
 
 /-- Three-PBS homomorphic compare-and-swap gate returning `(ct_min, ct_max)` with refreshed noise,
-materializing the intermediate ReLU ciphertext `ct_pos` once. -/
+materializing the intermediate ReLU ciphertext `ct_pos` and both outputs via `materializeLWECt` so
+downstream comparator layers do not accumulate unmaterialized key-switch mask closures. -/
 def tfheCompareSwap {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
     (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
     (ct_a ct_b : LWECiphertext n q) : LWECiphertext n q × LWECiphertext n q :=
   let lut := tfheReluLUT d q S B r
   let ct_pos := materializeLWECt (pbs b_g b_ks bk ksk lut (ct_a - ct_b))
-  (pbs b_g b_ks bk ksk lut (ct_a - ct_pos), pbs b_g b_ks bk ksk lut (ct_b + ct_pos))
+  (materializeLWECt (pbs b_g b_ks bk ksk lut (ct_a - ct_pos)),
+   materializeLWECt (pbs b_g b_ks bk ksk lut (ct_b + ct_pos)))
 
 private theorem abs_scaled_signed_sub_le {d q S B B_e : ℕ} [NeZero d] [NeZero q]
     {z e : ℤ} (hz_bd : |z| ≤ (S * (B - 1) : ℕ)) (he_bd : |e| ≤ B_e) :
@@ -391,11 +400,12 @@ theorem tfheCompareSwap_phase_and_noise_le {d q ℓ ℓ_ks n : ℕ} [NeZero d] [
   have hep := abs_le.mp he_pos
   have refresh (ct : LWECiphertext n q) (u : ℕ) (hu : u < B) (e : ℤ) (he : |e| ≤ B_tot)
       (hph : ct.phase (binarySecret q s_in) = ((((S * u : ℕ) : ℤ) * (Δ : ℕ) + e : ℤ) : ZMod q)) :
-      ∃ e_out : ℤ, (pbs b_g b_ks bk ksk (tfheReluLUT d q S B r) ct).phase (binarySecret q s_in) =
-        ((((S * u : ℕ) : ℤ) * (Δ : ℕ) + e_out : ℤ) : ZMod q) ∧
+      ∃ e_out : ℤ,
+        (materializeLWECt (pbs b_g b_ks bk ksk (tfheReluLUT d q S B r) ct)).phase
+          (binarySecret q s_in) = ((((S * u : ℕ) : ℤ) * (Δ : ℕ) + e_out : ℤ) : ZMod q) ∧
         |e_out| ≤ (pbsNoiseBound n d b_g ℓ B_rgsw b_ks ℓ_ks B_lweks : ℕ) := by
-    simpa only [Int.cast_add, Int.cast_mul, Int.cast_natCast, Nat.cast_mul] using
-      step ct ((S * u : ℕ) : ℤ) e
+    simpa only [materializeLWECt_eq, Int.cast_add, Int.cast_mul, Int.cast_natCast, Nat.cast_mul]
+      using step ct ((S * u : ℕ) : ℤ) e
         (by simpa only [abs_of_nonneg (Int.natCast_nonneg _)] using Int.ofNat_le.mpr (hS_bd hu))
         he hph (((S * u : ℕ) * (Δ : ℕ) : ℕ) : ZMod q)
         (fun δ hδ => by simpa only [Int.cast_natCast] using tfheReluLUT_add_eq hu hS (by omega) hδ)
@@ -462,6 +472,38 @@ def tfheBitonicSort {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
   | 0 => cts
   | depth + 1 =>
     (tfheBitonicSortVec b_g b_ks S B r bk ksk (depth + 1) ascending (Vector.ofFn cts)).get
+
+/-- Materialized `Vector`-backed homomorphic Batcher bitonic sorter on `2 ^ depth` ciphertexts,
+returning `Vector.ofFn cts` at `depth = 0` and evaluating each comparator layer once in `Vector`
+for `depth ≥ 1`. -/
+def tfheBitonicSortGates {d q ℓ ℓ_ks n : ℕ} [NeZero d] (b_g b_ks S B r : ℕ)
+    (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
+    (depth : ℕ) (ascending : Bool) (cts : Fin (arity depth) → LWECiphertext n q) :
+    Vector (LWECiphertext n q) (arity depth) :=
+  match depth, cts with
+  | 0, cts => Vector.ofFn cts
+  | depth + 1, cts =>
+    tfheBitonicSortVec b_g b_ks S B r bk ksk (depth + 1) ascending (Vector.ofFn cts)
+
+/-- Materialized `Vector`-backed compiler implementation of `tfheBitonicSort`, memoizing
+`tfheBitonicSortGates` in a shared `Thunk` so repeated slot lookups on a bound sorter reuse the
+sorted ciphertext table in `O(1)` time instead of re-running the sorting network per slot. -/
+@[expose, macro_inline] def tfheBitonicSortImpl {d q ℓ ℓ_ks n : ℕ} [NeZero d]
+    (b_g b_ks S B r : ℕ) (bk : Fin n → RGSWCiphertext d q ℓ) (ksk : LWEKeySwitchKey d n q ℓ_ks)
+    (depth : ℕ) (ascending : Bool) (cts : Fin (arity depth) → LWECiphertext n q) :
+    Fin (arity depth) → LWECiphertext n q :=
+  let vec := Thunk.mk fun _ => tfheBitonicSortGates b_g b_ks S B r bk ksk depth ascending cts
+  fun i => vec.get[i.val]
+
+/-- Compiled code replaces `tfheBitonicSort` with `tfheBitonicSortImpl`, preventing per-slot
+recomputation of the homomorphic sorting network under arity lifting. -/
+@[csimp] theorem tfheBitonicSort_eq_tfheBitonicSortImpl :
+    @tfheBitonicSort = @tfheBitonicSortImpl := by
+  funext d q ℓ ℓ_ks n _ b_g b_ks S B r bk ksk depth ascending cts i
+  cases depth with
+  | zero => simp [tfheBitonicSort, tfheBitonicSortImpl, tfheBitonicSortGates, Thunk.get]
+  | succ depth =>
+    simp [tfheBitonicSort, tfheBitonicSortImpl, tfheBitonicSortGates, Thunk.get, Vector.get]
 
 private def EncSlot (d q n S B B_e : ℕ) (s_in : Fin n → Bool)
     (ct : LWECiphertext n q) (a : ℕ) : Prop :=
@@ -1043,5 +1085,47 @@ private example
         fin_cases i
         exact ⟨1, phase_witEnc _ 0 1, by norm_num⟩)
       ⟨0, by decide⟩
+
+-- Witness 4: `depth = 3` (`8` ciphertexts) positive check on `tfheBitonicSortImpl` via
+-- `tfheBitonicSort_eq_tfheBitonicSortImpl`, paired with a negative excessive-noise witness where
+-- shifting slot `0` by a full stride step `5 * ⌊q / (2 * 32)⌋` breaks decoding to the unshifted
+-- sorted output.
+private example :
+    let q := 2 ^ 24 - 1
+    let ms : Fin (arity 3) → ℕ := ![2, 0, 1, 2, 1, 0, 2, 0]
+    let cts : Fin (arity 3) → LWECiphertext 2 q := fun i => witEnc ![3, 5] (ms i) 1
+    let shift : ℤ := ((5 : ℕ) : ℤ) * (q / (2 * 32) : ℕ)
+    let ctsBad : Fin (arity 1) → LWECiphertext 2 q :=
+      ![witEnc ![5, 7] 0 (1 + shift), witEnc ![11, 13] 2 1]
+    (fun i => tfheBitonicDecode 32 q 2 5 witSIn
+      (tfheBitonicSortImpl 4 4 5 3 2 witBK witKSK 3 true cts i)) = ![0, 0, 0, 1, 1, 2, 2, 2] ∧
+    tfheBitonicDecode 32 q 2 5 witSIn
+      (tfheBitonicSortImpl 4 4 5 3 2 witBK witKSK 1 true ctsBad ⟨0, by decide⟩) ≠ 0 := by
+  intro q ms cts shift ctsBad
+  rw [← tfheBitonicSort_eq_tfheBitonicSortImpl]
+  have h8 : ∀ i, tfheBitonicDecode 32 q 2 5 witSIn
+      (tfheBitonicSort 4 4 5 3 2 witBK witKSK 3 true cts i) = sort id 3 true ms i :=
+    tfheBitonicSort_decrypt_eq_sort 4 4 1 1 5 3 2 3 3 (fun h _ => absurd h (by decide)) (by omega)
+      (by norm_num) (by norm_num) (by omega) (by omega) witSIn witSRlwe witBK _ _ (fun _ => wit_hbk)
+      (fun _ => wit_he 1 (by norm_num)) (fun _ => wit_he (-1) (by norm_num)) witKSK _
+      (fun _ => wit_hksk) (fun _ => wit_heksk) (fun _ => wit_margin) wit_dec true cts ms
+      (fun i => by fin_cases i <;> decide) (fun i => ⟨1, phase_witEnc _ (ms i) 1, by norm_num⟩)
+  have hsort : sort id 3 true ms = ![0, 0, 0, 1, 1, 2, 2, 2] :=
+    funext fun i => by fin_cases i <;> decide
+  have hbad : tfheBitonicDecode 32 q 2 5 witSIn
+      (tfheBitonicSort 4 4 5 3 2 witBK witKSK 1 true ctsBad ⟨0, by decide⟩) = 1 :=
+    (tfheBitonicSort_decrypt_eq_sort 4 4 1 1 5 3 2 3 1 (fun h _ => absurd h (by decide)) (by omega)
+      (by norm_num) (by norm_num) (by omega) (by omega) witSIn witSRlwe witBK _ _ (fun _ => wit_hbk)
+      (fun _ => wit_he 1 (by norm_num)) (fun _ => wit_he (-1) (by norm_num)) witKSK _
+      (fun _ => wit_hksk) (fun _ => wit_heksk) (fun _ => wit_margin) wit_dec true ctsBad ![1, 2]
+      (fun i => by fin_cases i <;> decide)
+      (fun i => by
+        fin_cases i
+        · refine ⟨1, ?_, by norm_num⟩
+          change (witEnc ![5, 7] 0 (1 + shift)).phase (binarySecret q witSIn) =
+            ((((5 * 1 : ℕ) : ℤ) * (q / (2 * 32) : ℕ) + 1 : ℤ) : ZMod q)
+          rw [phase_witEnc]; push_cast [shift]; ring_nf
+        · exact ⟨1, phase_witEnc _ 2 1, by norm_num⟩) ⟨0, by decide⟩).trans (by decide)
+  exact ⟨funext fun i => (h8 i).trans (congrFun hsort i), by rw [hbad]; decide⟩
 
 end Cslib.Crypto.RLWE.TFHE

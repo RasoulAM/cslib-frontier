@@ -18,7 +18,7 @@ import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.PolyTime
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
@@ -279,48 +279,27 @@ theorem hintlessPIR_query_advantage_le {c n d Q : ℕ} [NeZero Q] (w B η : ℕ)
         (PMF.pi fun _ : Fin c => LWE.noiseLaw w η) (fun A_l b_l => do
           let p ← ProbComp.uniform ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))
           D (shiftCol0Matrix B j.val (LWE.augmentedMatrix A_l b_l), rlweCtVecOfCoeffs p)) := by
-  have hReal :
-      (hintlessQueryLaw w B η rlweSecretLaw rlweErrorLaw j).bind (fun v => ProbComp.eval (D v)) =
-        ModuleLWE.realGame rlweSecretLaw rlweErrorLaw (fun A_r b_r => do
-          let keys ← LWE.samplePair n c w η
-          D (shiftCol0Matrix B j.val keys.1, moduleLWEPairToRLWECtVec keys.2 (A_r, b_r))) := by
-    unfold hintlessQueryLaw ModuleLWE.realGame ModuleLWE.sampleLaw
-    simp only [ModuleLWE.eval_realExperiment, pmf_norm]
-    pmf_swap
-  have hHyb1 :
-      (hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind (fun v => ProbComp.eval (D v)) =
-        ModuleLWE.randomGame (fun A_r b_r => do
-          let keys ← LWE.samplePair n c w η
-          D (shiftCol0Matrix B j.val keys.1, moduleLWEPairToRLWECtVec keys.2 (A_r, b_r))) := by
-    rw [ModuleLWE.randomGame_eq]
-    simp only [hintlessHybridQueryLaw, pmf_norm, ← LWE.eval_samplePair_publicMatrix n c w η,
-      PMF.bind_map, Function.comp_def]
-    conv_rhs => rw [PMF.bind_comm]
+  game_trans [(hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind fun v => ProbComp.eval (D v)]
+    using [le_rfl, le_rfl]
+  refine add_le_add (le_of_eq (congrArg₂ Game.advantage ?_ ?_))
+    (le_of_eq (congrArg₂ Game.advantage ?_ ?_))
+  · simp only [hintlessQueryLaw, ModuleLWE.realGame, ModuleLWE.sampleLaw,
+      ModuleLWE.eval_realExperiment, rhl_inline]
+    rhl_swap right keys to_front
+    rhl_swap right A before e
+  · rw [ModuleLWE.randomGame_eq]
+    simp only [hintlessHybridQueryLaw, ← LWE.eval_samplePair_publicMatrix n c w η, rhl_inline]
+    rhl_swap right keys to_front
     refine congrArg (PMF.bind _) (funext fun keys => ?_)
     rw [← moduleLWEPairToRLWECtVecOf_uniform_eq w (fun k => ((keys.2 k).val : ℤ)), PMF.bind_map]
     rfl
-  have hHyb2 :
-      (hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind (fun v => ProbComp.eval (D v)) =
-        LWE.realGame (PMF.uniformOfFintype (Fin n → ZMod (2 ^ w)))
-          (PMF.pi fun _ : Fin c => LWE.noiseLaw w η) (fun A_l b_l => do
-            let p ← ProbComp.uniform ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))
-            D (shiftCol0Matrix B j.val (LWE.augmentedMatrix A_l b_l), rlweCtVecOfCoeffs p)) := by
-    unfold hintlessHybridQueryLaw uniformRLWECtVecLaw LWE.realGame LWE.publicMatrixLaw
-    simp only [LWE.eval_realExperiment, pmf_norm, ProbComp.eval_uniform,
-      LWE.publicMatrix_eq_augmentedMatrix]
-    pmf_swap
-  have hUnif :
-      (hintlessUniformQueryLaw c n w d Q).bind (fun v => ProbComp.eval (D v)) =
-        LWE.randomGame (fun A_l b_l => do
-          let p ← ProbComp.uniform ((Fin n → Fin d → ZMod Q) × (Fin n → Fin d → ZMod Q))
-          D (shiftCol0Matrix B j.val (LWE.augmentedMatrix A_l b_l), rlweCtVecOfCoeffs p)) := by
-    unfold hintlessUniformQueryLaw uniformRLWECtVecLaw LWE.randomGame
+  · simp only [hintlessHybridQueryLaw, uniformRLWECtVecLaw, LWE.realGame, LWE.publicMatrixLaw,
+      LWE.eval_realExperiment, ProbComp.eval_uniform, LWE.publicMatrix_eq_augmentedMatrix,
+      rhl_inline]
+    rhl_swap right A before e
+  · unfold hintlessUniformQueryLaw uniformRLWECtVecLaw LWE.randomGame
     rw [← map_shiftCol0Matrix_uniform c n w B j.val, ← LWE.uniformOfFintype_augmentedMatrix]
-    simp only [LWE.eval_randomExperiment, pmf_norm, ProbComp.eval_uniform]
-  rw [hReal, hUnif]
-  game_trans [(hintlessHybridQueryLaw (d := d) (Q := Q) w B η j).bind fun v => ProbComp.eval (D v)]
-    using [by rw [hHyb1], by rw [hHyb2]]
-  exact le_rfl
+    simp only [LWE.eval_randomExperiment, rhl_inline, ProbComp.eval_uniform]
 
 /-! ### 2. Asymptotic Uniform Strict-PPT Query Privacy -/
 
@@ -606,10 +585,10 @@ theorem hintlessQuery_indistinguishable_hybrid (c n w η B m Q : ℕ → ℕ) [�
       hintlessQueryEnsemble c n w η B m Q rlweSecret rlweError j := by
     funext κ
     simp only [procRLWE, hintlessQueryEnsemble, hintlessQueryLaw, ModuleLWE.realEnsemble,
-      LWE.eval_samplePairSerialized, LWE.serializePublicMatrix, encodeHintlessQueryWord, pmf_norm,
-      addScaleToCol0_toBinary,
+      LWE.eval_samplePairSerialized, LWE.serializePublicMatrix, encodeHintlessQueryWord, rhl_inline,
+      PMF.map, addScaleToCol0_toBinary,
       extractShiftedRLWECtVecWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
-    pmf_swap
+    rhl_swap left keys to_front
   have hR : (fun κ =>
       (ModuleLWE.uniformEnsemble n (fun _ => 1) (fun k => 2 ^ m k) Q κ).bind
         (fun sw => ProbComp.eval (procRLWE κ sw))) =
@@ -617,11 +596,11 @@ theorem hintlessQuery_indistinguishable_hybrid (c n w η B m Q : ℕ → ℕ) [�
     funext κ
     simp only [procRLWE, hintlessHybridQueryEnsemble, hintlessHybridQueryLaw,
       ModuleLWE.uniformEnsemble, LWE.eval_samplePairSerialized, LWE.serializePublicMatrix,
-      ← LWE.eval_samplePair_publicMatrix, encodeHintlessQueryWord, pmf_norm, PMF.map,
+      ← LWE.eval_samplePair_publicMatrix, encodeHintlessQueryWord, rhl_inline, PMF.map,
       addScaleToCol0_toBinary,
       extractShiftedRLWECtVecWord_encodeSample (Nat.two_pow_pos (m κ)).ne']
-    pmf_swap
-    rename_i keys
+    rhl_swap left keys to_front
+    refine congrArg (PMF.bind _) (funext fun keys => ?_)
     have hct := congrArg (PMF.map fun ct => encProd encBits encBits
       (Cslib.Matrix.toBinary (shiftCol0Matrix (B κ) (j κ).val keys.1), encodeRLWECtVec ct))
       (moduleLWEPairToRLWECtVecOf_uniform_eq (w κ) (d := 2 ^ m κ) (Q := Q κ)
@@ -665,8 +644,8 @@ theorem simplePIRQueryWithSide_indistinguishable_uniform (c n w η B : ℕ → �
   have hmap_eq (qL : ℕ → PMF (List Bool)) :
       (fun κ => (qL κ).bind fun matW => ProbComp.eval (procLWE κ matW)) = mkView qL approx :=
     funext fun κ => by
-      simp only [procLWE, mkView, approx, pmf_norm, PMF.map]
-      pmf_swap
+      simp only [procLWE, mkView, approx, rhl_inline, PMF.map]
+      rhl_swap left sW to_front
   have hHop := hLWE.encoded.bind hproc
   rw [hmap_eq, hmap_eq] at hHop
   exact ((hside.bind _).computationallyIndistinguishable.trans hHop).trans
@@ -699,14 +678,14 @@ theorem hintlessHybrid_indistinguishable_uniform (c n w η B m Q : ℕ → ℕ) 
   have hHyb : hintlessHybridQueryEnsemble c n w η B m Q j = mkView realQ exactCT :=
     funext fun κ => by
       simp only [hintlessHybridQueryEnsemble, hintlessHybridQueryLaw, mkView, realQ, exactCT,
-        LWE.realEnsemble, encodeHintlessQueryWord, pmf_norm, PMF.map, addScaleToCol0_toBinary]
-      pmf_swap
+        LWE.realEnsemble, encodeHintlessQueryWord, rhl_inline, PMF.map, addScaleToCol0_toBinary]
+      rhl_swap left ctS to_front
   have hUnif : hintlessUniformQueryEnsemble c n w m Q = mkView unifQ exactCT :=
     funext fun κ => by
       simp only [mkView, unifQ, hintlessUniformQueryEnsemble, hintlessUniformQueryLaw, exactCT,
-        encodeHintlessQueryWord, pmf_norm, PMF.map]
-      pmf_swap
-      rename_i ct
+        encodeHintlessQueryWord, rhl_inline, PMF.map]
+      rhl_swap left ctS to_front
+      refine congrArg (PMF.bind _) (funext fun ct => ?_)
       have hsh := congrArg (PMF.map fun qW => encProd encBits encBits (qW, encodeRLWECtVec ct))
         (map_addScaleToCol0_uniformEnsemble n c w B κ (j κ).val)
       simpa only [LWE.uniformEnsemble, pmf_norm, PMF.map] using hsh.symm

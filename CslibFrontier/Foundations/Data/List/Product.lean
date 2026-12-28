@@ -12,7 +12,7 @@ public import Mathlib.Data.List.ProdSigma
 import Mathlib.Data.Multiset.Bind
 
 /-!
-# Filtering and swapping list products
+# Mapping, filtering and swapping list products
 
 The list product `l₁ ×ˢ l₂` enumerates pairs with the left element outermost. Filtering it by a
 predicate of one component is the product with that list filtered, as for `Finset`
@@ -22,6 +22,8 @@ when lists represent bags of rows in a fixed order.
 
 ## Main results
 
+* `Cslib.ForMathlib.List.product_map_map` maps both lists before forming their product
+  or maps both components of each pair afterwards.
 * `Cslib.ForMathlib.List.filter_product_left`, `Cslib.ForMathlib.List.filter_product_right`:
   filtering a product by one component.
 * `Cslib.ForMathlib.List.perm_map_swap_product`: swapping the pairs of a product permutes it into
@@ -35,6 +37,12 @@ open List (product_cons filter_append filter_map)
 namespace Cslib.ForMathlib.List
 
 variable {α β : Type*}
+
+/-- Mapping the two lists before taking their product preserves the order and multiplicity
+of the pairs obtained by mapping the product. -/
+theorem product_map_map {γ δ : Type*} (l₁ : List α) (l₂ : List β) (f : α → γ) (g : β → δ) :
+    (l₁.map f ×ˢ l₂.map g) = (l₁ ×ˢ l₂).map (Prod.map f g) := by
+  simp [SProd.sprod, List.product, List.flatMap_map, List.map_flatMap, Function.comp_def]
 
 /-- Filtering a product by a predicate of the left component filters the left list. -/
 theorem filter_product_left (p : α → Bool) (l₁ : List α) (l₂ : List β) :

@@ -30,6 +30,11 @@ register_result "ore-moore-determinant-and-linearized-vanishing" where
     Cslib.FieldTheory.OreStickelberger.card_image_eval_subspaceVanishingPoly
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    inspected all 5 declarations and definitions in MooreAndLinearized.lean with no internal Lean \
+    defects found, but neither cited source (Ore1933 gated by AMS anti-bot check / JSTOR paywall; \
+    LidlNiederreiter1997 paywalled) could be retrieved for direct verification. Not yet verified."
   scope := "Proves the Moore determinant factorization over finite-field extensions L / K \
     (det_oreMooreMatrix), the K-linear independence criterion via nonvanishing Moore \
     determinant (linearIndependent_iff_det_oreMooreMatrix_ne_zero), and the q-linearized \
@@ -52,6 +57,11 @@ register_result "hensel-ore-normal-basis-count" where
     Cslib.FieldTheory.OreStickelberger.polyEulerTotient_irred_pow
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    inspected all 4 declarations and definitions in NormalBasis.lean with no internal Lean defects \
+    found, but neither cited source (Ore1933 gated by AMS anti-bot check / JSTOR paywall; \
+    LidlNiederreiter1997 paywalled) could be retrieved for direct verification. Not yet verified."
   scope := "For a finite-field extension L / K of degree n, proves that the number of normal \
     basis elements equals Φ_q(X^n - 1) (card_normalBasisElems_eq_polyEulerTotient), with the \
     closed form q^(n-1)(q - 1) when n = p^k (card_normalBasisElems_char_pow). Historical \
@@ -72,6 +82,14 @@ register_result "gauss-moebius-and-rabin-irreducibility" where
     Cslib.FieldTheory.OreStickelberger.X_pow_card_pow_sub_X_eq_prod
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    inspected GaussRabin.lean with zero internal Lean defects. Retrieved Rabin preprint \
+    MIT/LCS/TR-213 (Jan 1979, SHA-256 6f2bd82a), whose §1 Lemma 1 (printed pp. 7-8 / PDF pp. \
+    11-12) verifies rabin_irreducible_iff (generalized from Z_p to finite field F), but TR-213 \
+    does not contain the Gauss-Moebius inversion identity mul_card_monicIrredOfDeg_eq_sum_moebius \
+    or X_pow_card_pow_sub_X_eq_prod, and LidlNiederreiter1997 / published SIAM Rabin1980b are \
+    paywalled. Not yet verified."
   scope := "Proves the Gauss–Möbius inversion identity n · I_q(n) = ∑_{d | n} μ(n/d) q^d for \
     monic irreducibles over a finite field F and Rabin's algebraic irreducibility criterion \
     f ∣ (X^(q^n) - X) and ∀ p prime ∣ n, IsCoprime f (X^(q^(n/p)) - X) (rabin_irreducible_iff, \

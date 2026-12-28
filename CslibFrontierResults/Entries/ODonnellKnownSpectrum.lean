@@ -30,6 +30,14 @@ register_result "odonnell-known-spectrum" where
     Cslib.MachineLearning.UniformLearning.size_spectrumCircuit_le,
     Cslib.MachineLearning.UniformLearning.eval_spectrumCircuit
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, Section 3.4, Theorem 3.29, printed pp. 79-81): native polytime TM \
+    spectrumVotes matches learning any N-mask eps/2-concentrated Boolean function to error <= eps \
+    with probability >= 9/10 from m >= 80 N^2 / eps uniform examples, emitting a bounded-size \
+    circuit. Pinned source: arXiv:2105.10386v1 (May 2021), https://arxiv.org/pdf/2105.10386v1.pdf \
+    (419 pp., SHA-256 624b33577351086b)."
   scope := "Given N distinct n-bit masks in any order with squared Fourier weight outside \
     them at most ε/2, take a fresh uniform batch of m examples with m ≥ 80 N² / ε, 0 < ε ≤ 1/2. \
     A native multi-tape polynomial-time machine on the framed masks and labeled batch emits \

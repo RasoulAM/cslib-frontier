@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Computational
 public import CslibFrontier.Crypto.Protocols.UC.ConcreteCalls
+public import CslibFrontier.Crypto.Protocols.UC.ConcreteSecurity
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.Certificates
 public import CslibFrontier.Crypto.Protocols.UC.Functionality.AuthGMW.WordState
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
@@ -57,6 +58,8 @@ itself remains an ideal hybrid functionality (its OT-hybrid realization is track
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuthTarget`: unrestricted baseline strict-PPT profiles
   (`Computational.Profile.all`) over `gmwAuthRealNetPort n wIn wOut` and
   `gmwAuthIdealNetPort n wIn wOut`.
+* `Cslib.Crypto.Protocols.UC.maliciousGMWWordCallTarget`: `maliciousGMWAuthTarget` with a trivial
+  call index `ℕ` and no `Computational.ExecCap` bound, for call-indexed concrete emulation.
 * `Cslib.Crypto.Protocols.UC.maliciousGMWAuthExecCutSource`,
   `Cslib.Crypto.Protocols.UC.maliciousGMWAuthExecCutTarget`: globally reply-bounded adversary
   source and `ExecCap`-capped target profiles.
@@ -228,6 +231,15 @@ theorem isQueryBounded_absorbHybrid_maliciousGMWAuthHybrid (n wIn wOut : ℕ)
     Computational.Profile n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut))
       (SFEBackdoor n) (SFEBackdoorReply n) AdvQ AdvR :=
   Computational.Profile.all (gmwAuthIdealNetPort n wIn wOut)
+
+/-- `maliciousGMWAuthTarget n wIn wOut Q R` over control port `control`, with a trivial call index
+and no `Computational.ExecCap` bound (`#10521`). -/
+@[expose] def maliciousGMWWordCallTarget (n wIn wOut : ℕ) [NeZero n] {Q R : Type}
+    (control : WordPort Q R) :
+    Computational.ConcreteProfile n (SFEInput (BitString wIn)) (SFEOutput (BitString wOut))
+      (SFEBackdoor n) (SFEBackdoorReply n) Q R ℕ where
+  adversary := (maliciousGMWAuthTarget n wIn wOut Q R).Eligible control
+  tester _ _ _ _ _ _ := True
 
 /-- Intermediate step toward `#1212` (not uniform across growing circuit families, `#5285`):
 uniform strict-PPT `Computational.Witness` for the `fAuthGMW`-hybrid protocol

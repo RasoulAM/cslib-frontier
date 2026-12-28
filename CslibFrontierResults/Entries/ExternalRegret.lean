@@ -26,6 +26,14 @@ register_result "blum-mansour-dynamic-regret-lower-bound" where
   theorems := [
     Cslib.MachineLearning.OnlineLearning.Experts.exists_dynamic_regret_ge
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorem 4.1 (Chapter 4, Section 4.3, pp. 82-83): exists_dynamic_regret_ge \
+    faithfully formalizes the dynamic-regret T / N lower bound. Pinned source: \
+    Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For every causal online algorithm on [0, 1] loss histories (IsOnlineAlgorithm H) over \
     N ≥ 1 experts and every horizon T, there exist a {0, 1} loss sequence ℓ and an action sequence \
     g : ℕ → ι whose cumulative loss is 0 while H incurs expected loss at least T * (1 - 1 / N)."
@@ -42,6 +50,14 @@ register_result "blum-mansour-greedy-loss-bound" where
     Cslib.MachineLearning.OnlineLearning.Experts.greedy_loss_le,
     Cslib.MachineLearning.OnlineLearning.Experts.greedyPlay_loss_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorem 4.2 (Chapter 4, Section 4.3.1, p. 83): greedy_loss_le and \
+    greedyPlay_loss_le faithfully formalize the greedy loss bound N * L_min^T + (N - 1) on [0, 1] \
+    losses. Pinned source: Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Any sequence picking a minimum cumulative-loss leader x t ∈ leaders ℓ t (in \
     particular greedyPlay breaking ties by a linear order) on any [0, 1]-valued loss sequence \
     over a finite nonempty action space of size N satisfies ∑ t < T, ℓ t (x t) ≤ \
@@ -58,6 +74,15 @@ register_result "blum-mansour-deterministic-lower-bound" where
   theorems := [
     Cslib.MachineLearning.OnlineLearning.Experts.exists_deterministic_loss_eq_and_minCumLoss_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorem 4.3 (Chapter 4, Section 4.3.1, pp. 83-84): \
+    exists_deterministic_loss_eq_and_minCumLoss_eq matches the exact deterministic lower bound \
+    L_D^T = T and L_min^T = floor(T / N). Pinned source: Nisan-Roughgarden-Tardos-Vazirani, \
+    Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For every causal deterministic online learner on [0, 1] loss histories over N ≥ 1 \
     experts and every horizon T, there exists a {0, 1} loss sequence on which the learner suffers \
     total loss T while the best fixed expert suffers exact cumulative loss ⌊T / N⌋."
@@ -73,6 +98,14 @@ register_result "blum-mansour-rand-greedy-loss-bound" where
   theorems := [
     Cslib.MachineLearning.OnlineLearning.Experts.randGreedy_loss_le_log
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorem 4.4 (Chapter 4, Section 4.3.1, p. 84): randGreedy_loss_le_log \
+    matches the randomized greedy expected-loss bound verbatim on {0, 1} losses. Pinned source: \
+    Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Binary {0, 1} loss sequences on a finite nonempty action space of size N. Playing \
     uniformly over current minimum-loss leaders (randGreedyProb) satisfies \
     L_RG^T ≤ ln N + (1 + ln N) * minCumLoss ℓ T."
@@ -94,6 +127,15 @@ register_result "blum-mansour-rwm-loss-bound" where
     Cslib.MachineLearning.OnlineLearning.Experts.mw_regret_le,
     Cslib.MachineLearning.OnlineLearning.Experts.mw_regret_le_sqrt_of_mem_Icc
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorems 4.5-4.6 (pp. 85-87) and AroraHazanKale2012 Theorem 2.1 (Section 2, \
+    p. 126): all three theorems faithfully formalize the Multiplicative/Polynomial Weights loss \
+    and regret bounds. Pinned source: Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory \
+    (CUP 2007), https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9); Arora, Hazan & Kale (Theory of Computing 8:121-164, 2012), \
+    https://theoryofcomputing.org/articles/v008a006/v008a006.pdf (SHA-256 40170aa3d6111655)."
   scope := "Multiplicative weights prob (mwFactor η) with mwFactor η x = 1 - η * x is Blum and \
     Mansour's Polynomial Weights algorithm (§4.3.3, p. 86) and Arora–Hazan–Kale's Multiplicative \
     Weights (§2), coinciding with Randomized Weighted Majority (1 - η) ^ ℓ (§4.3.2, p. 85) on \
@@ -117,6 +159,15 @@ register_result "blum-mansour-short-horizon-lower-bound" where
   theorems := [
     Cslib.MachineLearning.OnlineLearning.Experts.exists_stochastic_loss_eq_half_minCumLoss_zero
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorem 4.7 (Chapter 4, Section 4.3.4, pp. 87-88): \
+    exists_stochastic_loss_eq_half_minCumLoss_zero faithfully formalizes the short-horizon \
+    oblivious lower bound with the correct quantifier order. Pinned source: \
+    Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Whenever 2 ^ T ≤ N (in particular for all T < log₂ N), there exists a uniform \
     distribution over Fin T → Bool of {0, 1} loss sequences such that minCumLoss (ℓ w) T = 0 \
     holds on every realization while every causal online algorithm (IsOnlineAlgorithm H) incurs \
@@ -133,6 +184,15 @@ register_result "blum-mansour-two-experts-lower-bound" where
   theorems := [
     Cslib.MachineLearning.OnlineLearning.Experts.exists_two_experts_stochastic_regret_ge
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Theorem 4.8 (Chapter 4, Section 4.3.4, p. 88): \
+    exists_two_experts_stochastic_regret_ge faithfully formalizes the oblivious Omega(sqrt(T)) \
+    lower bound with explicit constant 1 / (2 e). Pinned source: \
+    Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For N ≥ 2 experts (in particular N = 2) and any horizon T : ℕ, under uniform \
     Fin T → Bool fair-coin {0, 1} losses, every causal online algorithm (IsOnlineAlgorithm H) \
     incurs expected loss T / 2 and expected external regret at least (1 / (2 e)) √T."
@@ -148,6 +208,15 @@ register_result "blum-mansour-sqrt-log-lower-bound" where
   theorems := [
     Cslib.MachineLearning.OnlineLearning.Experts.exists_stochastic_regret_ge_sqrt_mul_log
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BlumMansour2007AGT Exercise 4.5 (Chapter 4, Exercises, p. 101): \
+    exists_stochastic_regret_ge_sqrt_mul_log faithfully formalizes the oblivious Omega(sqrt(T ln \
+    N)) lower bound with explicit constant 1 / (4 e). Pinned source: \
+    Nisan-Roughgarden-Tardos-Vazirani, Algorithmic Game Theory (CUP 2007), \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For N ≥ 2 experts and T ≥ ⌊log₂ N⌋ (in particular for all T ≥ N), there exists a \
     uniform distribution over Fin T → Bool of {0, 1} loss sequences under which every online \
     algorithm (IsOnlineAlgorithm H) incurs expected external regret at least \

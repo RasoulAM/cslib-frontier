@@ -34,8 +34,10 @@ register_result "hosseini-gap-hamming-completion-lower-bounds" where
     Cslib.Communication.sqrt_div_ten_le_gamma2Approx_three_of_gapHammingRel
   ]
   review := .recorded
-  reviewNote := "Clean-room formalization inspired by the public ECCC TR26-344 abstract; \
-    primary-PDF theorem/locator verification and independent statement-to-source check pending."
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): all \
+    definitions (IsGapHammingCompletion, GapHammingRel, gamma2Norm, gamma2Approx) and nine \
+    registered theorems/corollaries have no visible internal Lean defects, but ECCC TR26-344 \
+    (Hosseini2026GapHamming) could not be retrieved during the Weizmann outage. Not human review."
   scope := "Unconditional. Clean-room complex-analytic proof via Jensen's formula and Taylor \
     remainder at `w = -1`, hypercube symmetrization, and Walsh–Hadamard trace-norm duality. \
     Covers arbitrary real completions of `IsGapHammingCompletion t₁ t₂ a b` (`a ≠ b`), total \

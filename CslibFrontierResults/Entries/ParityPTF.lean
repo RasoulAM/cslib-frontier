@@ -17,9 +17,9 @@ register_result "minsky-papert-parity-ptf-degree" where
   title := "The n-bit parity function has polynomial threshold degree n"
   topic := "analysis of Boolean functions"
   sources := [
-    { paper := MinskyPapert1969, theorem := "Theorem 3.1.1",
-      locator := "1988 expanded edition, Ch. 3, §3.1, printed pp. 56–57 \
-        (original 1969; locator in the 1969 printing not verified)" },
+    { paper := MinskyPapert1969,
+      theorem := "Theorem 3.1.1",
+      locator := "1988 expanded edition, Ch. 3, Section 3.1, printed pp. 56-57 [PDF pp. 71-72]" },
     { paper := ODonnell2014, theorem := "Exercise 5.10(a)",
       locator := "arXiv:2105.10386v1, §5.6, printed p. 135" }
   ]
@@ -27,6 +27,15 @@ register_result "minsky-papert-parity-ptf-degree" where
     Cslib.BitString.isPTF_parity_iff,
     Cslib.BitString.le_of_nonneg_mul_parity
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Minsky and \
+    Papert Perceptrons 1988 expanded edition Ch. 3 Section 3.1 Theorem 3.1.1 printed pp. 56-57 \
+    [PDF pp. 71-72] (SHA-256 a847556f0efb1b29; Prologue p. vii confirms original 1969 text with \
+    1972 corrections preserved verbatim) and ODonnell2014 arXiv:2105.10386v1 Section 5.6 Exercise \
+    5.10(a) printed p. 135 (SHA-256 624b33577351086b): all 6 criteria pass. isPTF_parity_iff and \
+    le_of_nonneg_mul_parity cover both nowhere-vanishing and zeros-allowed representations \
+    cleanly, including n = 0 and the necessary p != 0 hypothesis."
   scope := "The parity of n bits parity n : BitString n → Bool, read as signs through signVal \
     (false ↦ 1, true ↦ −1), is a polynomial threshold function of degree at most k (IsPTF k) \
     if and only if n ≤ k, including the constant case n = 0. The lower bound also holds for \

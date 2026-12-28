@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Probability.Entropy.InfinitePast
+import CslibFrontier.Foundations.MeasureTheory.Function.ConditionalExpectation
 
 /-!
 # The entropy rate is the entropy given the infinite past
@@ -26,14 +27,13 @@ and `Hₖ → H∞` is the first half of the no-gap lemma
 (`Cslib.Probability.antitone_tendsto_condEntropy_past`), so `H = H∞`.
 
 The first step uses two general facts: given a random variable `Y` with finitely many values,
-the conditional expectation of `f` is the average of `f` over the observed fiber `{Y = Y ω}`,
+the conditional expectation of `f` is the average of `f` over the observed fiber `{Y = Y ω}`
+(`Cslib.Probability.condExp_comap_ae_eq`, for countably many values),
 and the conditional entropy of `X` given `Y` is the conditional entropy of the joint law of
 `(Y, X)`, `H(Y, X) − H(Y)`.
 
 ## Main results
 
-* `Cslib.Probability.condExp_comap_ae_eq`: conditioning on a finite-valued `Y` averages over
-  the fibers of `Y`.
 * `Cslib.Probability.condEntropy_comap_eq`: the conditional entropy given a finite-valued `Y` is
   `PMF.conditionalEntropy` of the joint law of `(Y, X)`.
 * `Cslib.Probability.StationarySource.nextLetterEntropy_eq_condEntropy`: the StationarySource's
@@ -77,47 +77,6 @@ section FiniteObservation
 variable {Ω β : Type*} {mΩ : MeasurableSpace Ω} {μ : Measure Ω} [IsFiniteMeasure μ]
   [MeasurableSpace β] [MeasurableSingletonClass β] {Y : Ω → β}
 
-/-- **Conditioning on a finite observation.** Given a measurable `Y` with finitely many values,
-the conditional expectation of an integrable `f` given `Y` is, almost everywhere, the average of
-`f` over the fiber `{Y = Y ω}`. On a null fiber the average is `0`. -/
-theorem condExp_comap_ae_eq [Finite β] (hY : Measurable Y) {f : Ω → ℝ} (hf : Integrable f μ) :
-    μ[f | MeasurableSpace.comap Y ‹_›] =ᵐ[μ] fun ω =>
-      (μ.real (Y ⁻¹' {Y ω}))⁻¹ * ∫ x in Y ⁻¹' {Y ω}, f x ∂μ := by
-  have := Fintype.ofFinite β
-  set c : β → ℝ := fun b => (μ.real (Y ⁻¹' {b}))⁻¹ * ∫ x in Y ⁻¹' {b}, f x ∂μ
-  change _ =ᵐ[μ] c ∘ Y
-  have hm : MeasurableSpace.comap Y ‹_› ≤ mΩ := hY.comap_le
-  have hcY : StronglyMeasurable[MeasurableSpace.comap Y ‹_›] (c ∘ Y) :=
-    (Measurable.of_discrete.comp (comap_measurable Y)).stronglyMeasurable
-  have hcYi : Integrable (c ∘ Y) μ := by
-    refine Integrable.of_bound (C := ∑ b, |c b|) (hcY.mono hm).aestronglyMeasurable
-      (Eventually.of_forall fun ω => ?_)
-    rw [Real.norm_eq_abs]
-    exact Finset.single_le_sum (f := fun b => |c b|) (fun b _ => abs_nonneg _)
-      (Finset.mem_univ (Y ω))
-  have hfib (b : β) : ∫ x in Y ⁻¹' {b}, (c ∘ Y) x ∂μ = ∫ x in Y ⁻¹' {b}, f x ∂μ := by
-    rw [setIntegral_congr_fun (hY (measurableSet_singleton b))
-      (fun x hx => show (c ∘ Y) x = c b from congrArg c hx), setIntegral_const, smul_eq_mul]
-    by_cases h : μ.real (Y ⁻¹' {b}) = 0
-    · rw [h, zero_mul, Measure.restrict_eq_zero.2 ((measureReal_eq_zero_iff).1 h),
-        integral_zero_measure]
-    · simp only [c]
-      field_simp
-  have hdisj : ∀ (s : Finset β), Set.PairwiseDisjoint ↑s fun b => Y ⁻¹' {b} :=
-    fun s a _ b _ hab => Disjoint.preimage _ (Set.disjoint_singleton.2 hab)
-  refine (ae_eq_condExp_of_forall_setIntegral_eq hm hf (fun s _ _ => hcYi.integrableOn)
-    (fun s hs _ => ?_) hcY.aestronglyMeasurable).symm
-  obtain ⟨t, -, rfl⟩ := hs
-  classical
-  have hU : Y ⁻¹' t = ⋃ b ∈ Finset.univ.filter (· ∈ t), Y ⁻¹' {b} := by
-    ext
-    simp
-  rw [hU, integral_biUnion_finset _ (fun b _ => hY (measurableSet_singleton b)) (hdisj _)
-      (fun b _ => hcYi.integrableOn),
-    integral_biUnion_finset _ (fun b _ => hY (measurableSet_singleton b)) (hdisj _)
-      (fun b _ => hf.integrableOn)]
-  exact Finset.sum_congr rfl fun b _ => hfib b
-
 variable [Fintype β]
 
 /-- The conditional entropy given a finite-valued `Y`, written with the measures of the events
@@ -132,10 +91,11 @@ private lemma condEntropy_comap_eq_sum {α : Type*} [Fintype α] [MeasurableSpac
   have hae : (fun ω => (∑ a, Real.negMulLog
       (μ[(X ⁻¹' {a}).indicator fun _ => (1 : ℝ) | MeasurableSpace.comap Y ‹_›] ω)) /
         Real.log 2) =ᵐ[μ] G ∘ Y := by
-    filter_upwards [ae_all_iff.2 fun a => condExp_comap_ae_eq hY
-      ((integrable_const (1 : ℝ)).indicator (hX (measurableSet_singleton a)))] with ω hω
-    simp only [Function.comp_apply, G, hω, setIntegral_indicator (hX (measurableSet_singleton _)),
-      setIntegral_const, smul_eq_mul, mul_one]
+    filter_upwards [ae_all_iff.2 fun a => condExp_comap_ae_eq
+      ((integrable_const (1 : ℝ)).indicator (hX (measurableSet_singleton a))) hY] with ω hω
+    simp only [Function.comp_apply, G, hω, setAverage_eq,
+      setIntegral_indicator (hX (measurableSet_singleton _)), setIntegral_const, smul_eq_mul,
+      mul_one]
   have hG : G ∘ Y = fun ω => ∑ b, (Y ⁻¹' {b}).indicator (fun _ => G b) ω := by
     funext ω
     exact ((Fintype.sum_eq_single (f := fun b => (Y ⁻¹' {b}).indicator (fun _ => G b) ω) (Y ω)

@@ -248,16 +248,50 @@ private theorem reqBound_triple {σ : St n m} (h : Holds w ws σ s) (hw : Room w
     rw [bd_coe]
     omega
 
+/-- The network has no such entry. -/
+def Absent (N : ExtendedSTNU (Fin n) (Fin m) ℤ) : Entry (Fin n) (Fin m) → Prop
+  | .inl (i, j) => N.req i j = ⊤
+  | .inr (x, k) => N.wait x k = ⊤
+
+instance (N : ExtendedSTNU (Fin n) (Fin m) ℤ) : DecidablePred (Absent N)
+  | .inl (i, j) => inferInstanceAs (Decidable (N.req i j = ⊤))
+  | .inr (x, k) => inferInstanceAs (Decidable (N.wait x k = ⊤))
+
+/-- Removing entries adds none. -/
+private theorem Absent.without {e : Entry (Fin n) (Fin m)} (h : Absent N e)
+    (e' : Entry (Fin n) (Fin m)) : Absent (N.without e') e := by
+  rcases e with ⟨i, j⟩ | ⟨x, k⟩ <;> unfold Absent at * <;> simp only [ExtendedSTNU.without] <;>
+    split_ifs <;> first | rfl | exact h
+
+theorem Absent.step {e : Entry (Fin n) (Fin m)} (h : Absent N e) (e' : Entry (Fin n) (Fin m)) :
+    Absent (step r o T Q N e') e := by
+  unfold EntryRemoval.step; split_ifs; exacts [h.without e', h]
+
+/-- The test of an entry that is not there changes nothing. -/
+private theorem Absent.step_self {e : Entry (Fin n) (Fin m)} (h : Absent N e) :
+    EntryRemoval.step r o T Q N e = N := by
+  have : N.without e = N := by
+    rcases e with ⟨i, j⟩ | ⟨x, k⟩
+    · rw [← without_inl, ← show N.req i j = ⊤ from h, set2_eq_self]
+    · rw [← without_inr, ← show N.wait x k = ⊤ from h, set2_eq_self]
+  unfold EntryRemoval.step; rw [this, ite_self]
+
 theorem testReq_triple (h : Has w ws N r o T Q s) (hw : Room w b) (hF : Fine N o T Q M b)
     (i j : Fin n) :
-    HT w s (testReq ((⟨n, m, ws⟩, i), j)) (13 * n + 33 * m + 5) fun _ t =>
-      Has w ws (step r o T Q N (.inl (i, j))) r o T Q t := by
+    HT w s (testReq ((⟨n, m, ws⟩, i), j))
+      (1 + if Absent N (.inl (i, j)) then 0 else 13 * n + 33 * m + 4) fun _ t =>
+        Has w ws (step r o T Q N (.inl (i, j))) r o T Q t := by
   obtain ⟨σ, rfl, rfl, rfl, rfl, rfl, h⟩ := h
   have hF' := hF.without (.inl (i, j))
   have hb : M ≤ b := by have := hF.le; omega
   have hd := hw.code ((hF.bd.req i j).mono hb)
   unfold testReq
   refine rd (h.lt_req i j) (h.req i j) ?_
+  simp only [Signed.encodeDist_eq_one_iff]
+  by_cases h₀ : σ.net.req i j = ⊤
+  · have hA : Absent σ.net (.inl (i, j)) := h₀
+    rw [ite_eq_left h₀, hA.step_self]; exact .pure h.has
+  rw [ite_eq_right h₀, ite_eq_right (show ¬ Absent σ.net (.inl (i, j)) from h₀)]
   refine cl (h.wr_req i j (v := ⊤) (fit_top (hw.fits.of_le (by omega)))) fun _ _ h₁ => ?_
   rw [without_inl] at h₁
   refine cl (rowProg_triple h₁ (hw.mono hb) hF'.bd i) fun _ _ h₂ => ?_
@@ -278,8 +312,9 @@ theorem testReq_triple (h : Has w ws N r o T Q s) (hw : Room w b) (hF : Fine N o
 
 theorem testWait_triple (h : Has w ws N r o T Q s) (hw : Room w b) (hF : Fine N o T Q M b)
     (x : Fin n) (k : Fin m) :
-    HT w s (testWait ((⟨n, m, ws⟩, x), k)) (11 * n + 21 * m + 10) fun _ t =>
-      Has w ws (step r o T Q N (.inr (x, k))) r o T Q t := by
+    HT w s (testWait ((⟨n, m, ws⟩, x), k))
+      (1 + if Absent N (.inr (x, k)) then 0 else 11 * n + 21 * m + 9) fun _ t =>
+        Has w ws (step r o T Q N (.inr (x, k))) r o T Q t := by
   obtain ⟨σ, rfl, rfl, rfl, rfl, rfl, h⟩ := h
   have hF' := hF.without (.inr (x, k))
   have hb : M ≤ b := by have := hF.le; omega
@@ -289,6 +324,11 @@ theorem testWait_triple (h : Has w ws N r o T Q s) (hw : Room w b) (hF : Fine N 
     ((bd_neg (hF.bd.upper k)).sup (hF.bd.wait x k)))
   unfold testWait
   refine rd (h.lt_wait x k) (h.wait x k) ?_
+  simp only [Signed.encodeDist_eq_one_iff]
+  by_cases h₀ : σ.net.wait x k = ⊤
+  · have hA : Absent σ.net (.inr (x, k)) := h₀
+    rw [ite_eq_left h₀, hA.step_self]; exact .pure h.has
+  rw [ite_eq_right h₀, ite_eq_right (show ¬ Absent σ.net (.inr (x, k)) from h₀)]
   refine cl (h.wr_wait x k (v := ⊤) (fit_top (hw.fits.of_le (by omega)))) fun _ _ h₁ => ?_
   rw [without_inr] at h₁
   refine rd (h₁.lt_act k) (h₁.act k) <| rd (h₁.lt_tgt k) (h₁.tgt k) <|
@@ -310,24 +350,23 @@ theorem testWait_triple (h : Has w ws N r o T Q s) (hw : Room w b) (hF : Fine N 
   obtain ⟨rfl, h₃⟩ := h₃
   refine cl (leT h₃) fun e _ ⟨he, h₅⟩ => ?_
   have key : σ.net.quickRemove σ.root σ.off σ.T σ.Q (.inr (x, k)) = true ↔
-      σ.net.wait x k = ⊤ ∨ σ.net.tgt k = x ∨ e = 1 := by
-    rw [he]; exact quickRemove_inr _ _ _ _ _ x k
-  simp only [Signed.encodeDist_eq_one_iff]
-  by_cases hq : σ.net.wait x k = ⊤ ∨ σ.net.tgt k = x ∨ e = 1
-  · have hs : step σ.root σ.off σ.T σ.Q σ.net (.inr (x, k)) = σ.net.without (.inr (x, k)) :=
-      ite_eq_left (key.mpr hq)
-    rw [hs]
+      σ.net.tgt k = x ∨ e = 1 := by
+    rw [he, quickRemove_inr, or_iff_right h₀]; rfl
+  have ht : ((σ.net.without (.inr (x, k))).tgt k : ℕ) = x ↔ σ.net.tgt k = x := Fin.val_inj
+  simp only [ht]
+  by_cases hq : σ.net.tgt k = x ∨ e = 1
+  · rw [show step σ.root σ.off σ.T σ.Q σ.net (.inr (x, k)) = σ.net.without (.inr (x, k)) from
+      ite_eq_left (key.mpr hq)]
     have := Memory.FramedTriple.pure (w := w) (S := Set.univ) (c := 1) (a := ())
       (Q := fun _ t => Has w ws (σ.net.without (.inr (x, k))) σ.root σ.off σ.T σ.Q t) h₅.has
-    split_ifs with h₁ h₂ h₃
+    split_ifs with h₁ h₂
     · exact this.mono (by omega) fun _ _ h => h
     · exact this.mono (by omega) fun _ _ h => h
-    · exact this.mono (by omega) fun _ _ h => h
-    · exact absurd hq (by simp only [h₁, h₃, or_false, false_or]; exact fun h => h₂ (congrArg _ h))
-  · have hs : step σ.root σ.off σ.T σ.Q σ.net (.inr (x, k)) = σ.net := ite_eq_right (mt key.mp hq)
+    · exact absurd hq (by simp [h₁, h₂])
+  · rw [show step σ.root σ.off σ.T σ.Q σ.net (.inr (x, k)) = σ.net from
+      ite_eq_right (mt key.mp hq)]
     push Not at hq
-    have ht : ¬ ((σ.net.without (.inr (x, k))).tgt k : ℕ) = x := fun h => hq.2.1 (Fin.ext h)
-    rw [hs, ite_eq_right hq.1, ite_eq_right ht, ite_eq_right hq.2.2]
+    rw [ite_eq_right hq.1, ite_eq_right hq.2]
     exact (h₅.wr_wait x k hd).mono (by omega) fun _ _ h₆ =>
       (congrArg (Has w ws · σ.root σ.off σ.T σ.Q _) (restore_inr σ.net x k)).mp h₆.has
 end Cslib.Algorithms.WordRAM.EntryRemoval

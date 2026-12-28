@@ -38,14 +38,17 @@ model (`CslibFrontier/Crypto/Protocols/UC/Computational.lean` and
 made. Specifically:
 * `pvwOTProtocol` implements a shifted-key variant of [PeikertVaikuntanathanWaters2008]
   (Sections 3–5; locator not verified) in the two-party, single-session `fcrs`-hybrid model with
-  approximate exponent sampling (`PrimeOrderGroupFamily.sampleExp`).
+  approximate nonzero party exponent sampling (`PrimeOrderGroupFamily.sampleNonzeroExp`) and
+  fair-coin CRS sampling (`PrimeOrderGroupFamily.sampleExp`).
 * Setup is deterministic (`fun n => PMF.pure (d n)`): the emulation theorems assume only that
   `d κ` is computable in polynomial time from unary `κ` and that `PrimeOrderGroupFamily.DDH` holds
   for `fun n => PMF.pure (d n)`.
-* `pvwOTProtocol` validates receiver keys from a corrupt receiver (`1 ∈ C`) via `F.isElem`, uses
-  total decryption (`pvwDecrypt`) and explicit abort (`OTOutput.aborted`), and no `Protocol.IsPPT`
-  certificate is proved for `pvwOTProtocol` (`pvwOTSource` imposes no real-protocol runtime check;
-  strict-PPT certificates are proved for `pvwOTSim`, `compSim`, and `pvwDDHDistinguisherSampled`).
+* `pvwOTProtocol` validates receiver keys from a corrupt receiver (`1 ∈ C`) via `pvwValidRecvMsg`
+  (`F.isElem`) and ciphertexts from a corrupt sender (`0 ∈ C`) via `pvwValidSendMsg` (`F.isElem`
+  and non-identity `c != encode 0`), and uses `pvwDecrypt` and explicit abort (`OTOutput.aborted`).
+  `pvwOTSource` imposes no runtime check on the real protocol. Strict PPT of `pvwOTProtocol` and
+  emulation into an execution-capped target are proved in
+  `CslibFrontier/Crypto/Protocols/UC/Constructions/UCObliviousTransfer/ExecCut.lean`.
 
 ## Main definitions
 
@@ -108,7 +111,8 @@ private def otNetParty : RoutedNetQ 2 (OTInput Bool) PVWFullNetQ → Fin 2 :=
     ComputableInPolyTime (fun a => otNetParty (nq a)) enc (encFinite (Fin 2)) :=
   (computableInPolyTime_pvwOTNetQElim (0 : Fin 2) 0 0 0 id 0 (.const 0) (.const 0)).comp hnq
 
-/-- Four exponents drawn independently from `F.sampleExp` and reduced modulo `F.order desc`. -/
+/-- Four exponents drawn independently from `F.sampleNonzeroExp` and reduced modulo
+`F.order desc`. -/
 private structure ExpQuad : Type where
   s₀ : ℕ
   t₀ : ℕ
@@ -118,11 +122,13 @@ private structure ExpQuad : Type where
 private enc_structure encExpQuad : ExpQuad where
   s₀ : encNat, t₀ : encNat, s₁ : encNat, t₁ : encNat
 
-/-- Sample four independent `F.sampleExp` exponents reduced modulo `F.order desc`. -/
+/-- Sample four independent `F.sampleNonzeroExp` exponents reduced modulo `F.order desc`. -/
 private noncomputable def sampleExpQuad (F : PrimeOrderGroupFamily) (κ : ℕ) (desc : F.Desc) :
     ProbComp ExpQuad := do
-  let s₀ ← F.sampleExp κ desc; let t₀ ← F.sampleExp κ desc
-  let s₁ ← F.sampleExp κ desc; let t₁ ← F.sampleExp κ desc
+  let s₀ ← F.sampleNonzeroExp κ desc
+  let t₀ ← F.sampleNonzeroExp κ desc
+  let s₁ ← F.sampleNonzeroExp κ desc
+  let t₁ ← F.sampleNonzeroExp κ desc
   let q := F.order desc
   return ⟨s₀ % q, t₀ % q, s₁ % q, t₁ % q⟩
 
@@ -133,7 +139,7 @@ private theorem isPPTOn_sampleExpQuad (F : PrimeOrderGroupFamily) {α : Type} {e
     (hd : ComputableInPolyTime desc enc F.encDesc) :
     IsPPTOn enc encExpQuad (fun a => sampleExpQuad F (κ a) (desc a)) := by
   unfold sampleExpQuad
-  repeat' refine (F.isPPTOn_sampleExp (by realize_ppt) (by realize_ppt)).bind_with ?_
+  repeat' refine (F.isPPTOn_sampleNonzeroExp (by realize_ppt) (by realize_ppt)).bind_with ?_
   realize_ppt
 
 private theorem runWith_flatStep_lowerQuery (F : PrimeOrderGroupFamily) (κ : ℕ) (desc : F.Desc)
@@ -326,7 +332,7 @@ private noncomputable def crNetReplyOf (F : PrimeOrderGroupFamily) (desc : F.Des
 private def crDeliverPKNow (F : DecodablePrimeOrderGroupFamily) (desc : F.Desc)
     (C : Finset (Fin 2)) (k : Fin 8) (g : CRFlat) (pk : PVWRecvMsg) : Bool :=
   decide (k = 2) && decide ((0 : Fin 2) ∉ C) && g.hasMsgs && !g.hasCT &&
-    F.isElem (desc, pk.a) && F.isElem (desc, pk.b)
+    pvwValidRecvMsg F desc pk
 
 private noncomputable def crNetStep (F : DecodablePrimeOrderGroupFamily) (desc : F.Desc)
     (crs : CRSTriple) (C : Finset (Fin 2)) (nq : RoutedNetQ 2 (OTInput Bool) PVWFullNetQ)
@@ -340,7 +346,7 @@ private noncomputable def crNetStep (F : DecodablePrimeOrderGroupFamily) (desc :
       m₁ := g.m₁
       hasCT := g.hasCT || fire
       ct := if fire then
-          pvwClampSendMsg B (pvwEncryptPair F.toPrimeOrderGroupFamily desc (clampCRS B crs)
+          pvwClampSendMsg B (pvwEncryptPairNonzero F.toPrimeOrderGroupFamily desc (clampCRS B crs)
             (pvwOTNetQPK nq) e.s₀ e.t₀ e.s₁ e.t₁ ⟨g.m₀, g.m₁⟩)
         else g.ct })
 
@@ -365,8 +371,8 @@ private theorem map_const_sampleExpQuad {α : Type} (F : PrimeOrderGroupFamily) 
 section CRStepMap
 
 attribute [local simp] pvwFixedCRSMachineSampled pvwStep sanitizePVWState crFlatStep crPartyStep
-  crSendNow crSendMsgs crNetStep crNetReplyOf crDeliverPKNow otNetKind pvwOTNetQPK otNetParty
-  pvwOTNetQElim Sum.elim_inl Sum.elim_inr CRFlat.ofState pvwExecWire WordInterface.exec
+  crSendNow crSendMsgs crNetStep crNetReplyOf crDeliverPKNow pvwValidRecvMsg otNetKind pvwOTNetQPK
+  otNetParty pvwOTNetQElim Sum.elim_inl Sum.elim_inr CRFlat.ofState pvwExecWire WordInterface.exec
   WordInterface.sum WordInterface.net StateT.run Machine.closeEval_sample Machine.closeEval_pure
   ProbComp.eval_map ProbComp.eval_pure PMF.pure_map PMF.map_comp map_const_sampleExpQuad
   Function.comp_def pvwClampSendMsg_idem
@@ -392,16 +398,18 @@ private theorem map_pvwFixedStep_cr_deliverPK (F : DecodablePrimeOrderGroupFamil
       obtain ⟨B_el, _, hB_el⟩ := F.exists_decode_eq_some_of_isElem hb
       have hpkEq : pk = { a := F.encode desc A, b := F.encode desc B_el } := by rw [hA, hB_el]
       uc_norm [pvwFixedCRSMachineSampled, sanitizePVWState, pvwStep, pvwSampleEncPairSampled,
-        h1, h0, ↓reduceIte, pvwExecWire, WordInterface.exec, WordInterface.sum, WordInterface.net,
-        CRFlat.ofState, StateT.run, hpkEq, DecodablePrimeOrderGroupFamily.isElem_encode,
-        Bool.and_self, clampCRS_encode, pvwClampRecvMsg_encode, Option.map_none, Option.map_some,
-        Option.map_map, crFlatStep, crNetStep, crNetReplyOf, otNetKind, pvwOTNetQElim,
-        Sum.elim_inl, Sum.elim_inr, crDeliverPKNow, pvwOTNetQPK, Option.isSome_some,
-        Option.isSome_none, Option.getD_none, decide_true, not_false_eq_true, Bool.not_false,
-        Bool.or_true, sampleExpQuad, Nat.mod_mod_of_dvd _ (dvd_refl _)]
+        pvwValidRecvMsg, h1, h0, ↓reduceIte, pvwExecWire, WordInterface.exec, WordInterface.sum,
+        WordInterface.net, CRFlat.ofState, StateT.run, hpkEq,
+        DecodablePrimeOrderGroupFamily.isElem_encode, Bool.and_self, clampCRS_encode,
+        pvwClampRecvMsg_encode, Option.map_none, Option.map_some, Option.map_map, crFlatStep,
+        crNetStep, crNetReplyOf, otNetKind, pvwOTNetQElim, Sum.elim_inl, Sum.elim_inr,
+        crDeliverPKNow, pvwOTNetQPK, Option.isSome_some, Option.isSome_none, Option.getD_none,
+        decide_true, not_false_eq_true, Bool.not_false, Bool.or_true, sampleExpQuad,
+        Nat.mod_mod_of_dvd _ (dvd_refl _)]
       peel_binds s₀ t₀ s₁ t₁
-      rw [pvwEncryptPair_mod F.toPrimeOrderGroupFamily desc H U V A B_el]
-      simp only [ZMod.val_natCast, Option.getD_some, pvwClampSendMsg_idem]
+      simp only [pvwEncryptPairNonzero,
+        pvwEncryptBranchNonzero_mod F.toPrimeOrderGroupFamily desc H U V A B_el,
+        Option.getD_some, pvwClampSendMsg_idem]
     all_goals simp [h0, h1, ha, hb]
   all_goals simp [h0]
 
@@ -519,7 +527,7 @@ private theorem length_crFlatStep_le (F : DecodablePrimeOrderGroupFamily) (desc 
     simp only [crFlatStep, crNetStep, length_encCRFlat]
     split_ifs
     · obtain ⟨h1, h2, h3, h4⟩ := length_pvwClampSendMsg_le B
-        (pvwEncryptPair F.toPrimeOrderGroupFamily desc (clampCRS B crs) (pvwOTNetQPK nq)
+        (pvwEncryptPairNonzero F.toPrimeOrderGroupFamily desc (clampCRS B crs) (pvwOTNetQPK nq)
           e.s₀ e.t₀ e.s₁ e.t₁ ⟨g.m₀, g.m₁⟩)
       dsimp only [B] at h1 h2 h3 h4
       rw [length_encPVWSendMsg]
@@ -686,7 +694,7 @@ private noncomputable def bhNetStep (F : PrimeOrderGroupFamily) (desc : F.Desc) 
       hasCT := g.hasCT || dpk
       ct := if dpk then
           pvwClampSendMsg B
-            (pvwEncryptPair F desc (clampCRS B crs) (pvwClampRecvMsg B pk₀)
+            (pvwEncryptPairNonzero F desc (clampCRS B crs) (pvwClampRecvMsg B pk₀)
               e.s₀ e.t₀ e.s₁ e.t₁ ⟨g.m₀, g.m₁⟩)
         else g.ct })
 
@@ -730,8 +738,7 @@ private theorem map_pvwBothHonestStep_deliverPK (F : PrimeOrderGroupFamily) (des
         bhDeliverCTNow, bhAbortNow, bhDeliverPKNow, pvwOTNetQCT, pvwOTNetQPK, Fin.reduceEq,
         decide_false, decide_true, sampleExpQuad]
       peel_binds s₀ t₀ s₁ t₁
-      rw [pvwEncryptPair_mod F desc H U V A B_el]
-      simp only [ZMod.val_natCast]
+      simp only [pvwEncryptPairNonzero, pvwEncryptBranchNonzero_mod F desc H U V A B_el]
     · simp [pvwClampRecvMsg_encode, hpk]
   all_goals simp
 
@@ -837,7 +844,7 @@ private theorem length_bhFlatStep_le (F : PrimeOrderGroupFamily) (desc : F.Desc)
     simp only [bhFlatStep, bhNetStep, length_encBHFlat]
     split_ifs
     · obtain ⟨h1, h2, h3, h4⟩ := length_pvwClampSendMsg_le B
-        (pvwEncryptPair F desc (clampCRS B crs) (pvwClampRecvMsg B pk₀)
+        (pvwEncryptPairNonzero F desc (clampCRS B crs) (pvwClampRecvMsg B pk₀)
           e.s₀ e.t₀ e.s₁ e.t₁ ⟨g.m₀, g.m₁⟩)
       dsimp only [B] at h1 h2 h3 h4
       rw [length_encPVWSendMsg]
@@ -989,10 +996,11 @@ private theorem pvwOT_close_dummy (F : DecodablePrimeOrderGroupFamily) (d : ℕ 
     · simp only [h0, h1, ↓reduceIte] at hle
       exact negligible_of_le negligible_zero hle
     · simp only [h0, h1, ↓reduceIte] at hle
-      exact negligible_of_le (negligible_const_div_two_pow 6) hle
+      exact negligible_of_le
+        (hddh.negligible_inv_order.add (negligible_const_div_two_pow 6)) hle
   · simp only [h0, ↓reduceIte] at hle
     exact negligible_of_le
-      (((hddh _ (hD draw hdraw)).add hddh.negligible_inv_order).add
+      (((hddh _ (hD draw hdraw)).add (hddh.negligible_inv_order.const_mul 6)).add
         (negligible_const_div_two_pow 25)) hle
 
 /-- **Designated computational UC witness for the dummy adversary** (original to this library,
@@ -1050,19 +1058,21 @@ auxiliary input. The admitted testers are the strict-PPT environments over `fotB
 
 *Model.* Static corruption, two parties, one session, in the `fcrs`-hybrid model with an
 authenticated channel between sender `0` and receiver `1`, shifted-key dual-mode DDH encryption,
-`F.isElem` validation on corrupt receiver keys, total decryption (`pvwDecrypt`), explicit abort
-(`OTOutput.aborted`), and approximate exponent sampling (`PrimeOrderGroupFamily.sampleExp`), in
-this library's pull-based uniform strict-PPT word model. No equivalence with ITM UC [Canetti2020]
-is claimed, and no `Protocol.IsPPT` certificate is proved for `pvwOTProtocol`.
+`pvwValidRecvMsg` (`F.isElem`) validation on corrupt receiver keys, `pvwValidSendMsg` (`F.isElem`
+and non-identity `c != encode 0`) validation on corrupt sender ciphertexts, `pvwDecrypt`, explicit
+abort (`OTOutput.aborted`), and approximate nonzero party exponent sampling
+(`PrimeOrderGroupFamily.sampleNonzeroExp`) with fair-coin CRS sampling (`sampleExp`), in this
+library's pull-based uniform strict-PPT word model. No equivalence with ITM UC [Canetti2020] is
+claimed.
 
 *Hypotheses.* `hd`: the setup `d` is computable in polynomial time from the unary security
 parameter, because the simulator hard-wires it. `hddh`: DDH for the deterministic setup
 `fun n => PMF.pure (d n)`; it bounds the honest-sender branch (`0 ∉ C`, via the explicit DDH
 distinguisher `pvwDDHDistinguisherSampled F C (absorbAdversary C A Z) draw`, certified strict PPT
-by `isPPT_pvwDDHDistinguisherSampled`, together with `(F.order (d κ))⁻¹` negligible by
-`PrimeOrderGroupFamily.DDH.negligible_inv_order`). When the sender is corrupt (`0 ∈ C`),
-`advantage_pvwOT_dummy_sampled_le` gives statistical closeness `0` (`C = {0, 1}`) or `6 / 2 ^ κ`
-(`C = {0}`) without DDH. No hypothesis concerns the simulator or the distinguisher. -/
+by `isPPT_pvwDDHDistinguisherSampled`, together with `6 * (F.order (d κ))⁻¹` negligible by
+`PrimeOrderGroupFamily.DDH.negligible_inv_order`) and the `(F.order (d κ))⁻¹` receiver-randomness
+term on `C = {0}` (`0` on `C = {0, 1}`). No hypothesis concerns the simulator or the
+distinguisher. -/
 theorem pvwOT_emulatesOn_admissible_of_ddh (F : DecodablePrimeOrderGroupFamily) {d : ℕ → F.Desc}
     (hd : ComputableInPolyTime d encUnary F.encDesc)
     {AdvQ AdvR : Type} (control : WordPort AdvQ AdvR)

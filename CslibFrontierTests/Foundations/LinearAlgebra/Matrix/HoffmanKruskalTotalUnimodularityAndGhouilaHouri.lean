@@ -42,7 +42,13 @@ private def intervalAsym : Matrix (Fin 3) (Fin 4) ℤ :=
   !![1, 1, 1, 0; 0, 1, 1, 1; 1, 1, 0, 0]
 
 private theorem signedC3_tu : IsTotallyUnimodular signedC3 :=
-  canonical_tu_families_poincare_bipartite_interval_and_c3.left ![(0, 2), (1, 0), (2, 1)]
+  digraphIncMatrix_tu ![(0, 2), (1, 0), (2, 1)]
+
+-- A loop cancels, parallel columns add, and a reverse arc contributes the opposite sign.
+example :
+    let B : Matrix (Fin 2) (Fin 4) ℤ := digraphIncMatrix ![(0, 0), (0, 1), (0, 1), (1, 0)]
+    (B.mulVec ![11, 3, 5, 2]) 0 = 6 ∧ (B.mulVec ![11, 3, 5, 2]) 1 = -6 := by
+  decide
 
 private theorem hadamard2_not_tu : ¬ IsTotallyUnimodular hadamard2 := by
   intro htu

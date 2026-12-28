@@ -64,6 +64,8 @@ pre-forest `Memory.Prog ℕ` (`sortAndPass1AssignProg`) returning the new level-
 
 ## Main results
 
+* `SubtreeRebuild.unplaced_split_first`: three-way classification of an item index across the
+  bottom-up `canonUnplacedDown` layers up to `t + 1 ≤ P.depth`.
 * `SubtreeRebuild.realizesBounded_sortAndPass1Assign`: uniform parameter-free
   `RealizesBounded .exact` certificate (`work = 0`) for `sortAndPass1AssignProg`.
 * `SubtreeRebuild.sortAndPass1Assign_spec`: end-to-end pre-forest `Memory.FramedTriple` and
@@ -336,7 +338,10 @@ structure Pass1Post {U V n R p_min q_min p_max q_max len : ℕ}
       ((coreLayout h w base).get (ofMemStore w fr s₀.mem))
       ((coreLayout h w base).get (ofMemStore w fr s'.mem))
 
-private theorem unplaced_split_first {P : TreeSchedule} (g : P.SeedAssignment) {len : ℕ}
+/-- Classify index `k : Fin len` across the first `t + 1` bottom-up `canonUnplacedDown` layers:
+placed at the leaf level, placed at some inner level `P.depth - t ≤ j < P.depth`, or still unplaced
+in `canonUnplacedDown P g xk (t + 1) ht`. -/
+theorem unplaced_split_first {P : TreeSchedule} (g : P.SeedAssignment) {len : ℕ}
     (xk : Fin len → Fin P.paddedUniv) (k : Fin len) (t : ℕ) (ht : t + 1 ≤ P.depth) :
     k ∉ canonUnplacedDown P g xk 1 (Nat.one_le_of_lt P.two_le_depth) ∨
     (∃ (j : ℕ) (_ : P.depth - t ≤ j) (_ : j < P.depth) (h1 : 1 ≤ j),

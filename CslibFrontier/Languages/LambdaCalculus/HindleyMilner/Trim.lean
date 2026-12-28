@@ -21,7 +21,7 @@ child indices. The characterization of instances uses only local equations.
 ## Main results
 
 * `visible_iff` identifies precisely the addresses retained.
-* `trim_admits_iff` preserves the root instances of a generically valued table.
+* `trim_admits_iff` preserves the root instances of any signature.
 * `origin_edges` and `reachable_iff` identify the compact rows and their edges.
 * `trim_size_le` bounds the compact table by the size of the original.
 -/
@@ -37,14 +37,6 @@ namespace Signature
 universe u v
 
 variable (s : Signature)
-
-/-- Start at the requested root. Both children become reachable together. -/
-inductive Reachable : Fin s.size → Prop
-  /-- The queried root. -/
-  | root : Reachable s.root
-  /-- Both children of a reachable arrow must be retained. -/
-  | child {i j k c} : Reachable i → s.edges i = some (j, k) →
-      c = j ∨ c = k → Reachable c
 
 private def children (i : Fin s.size) : List (Fin s.size) :=
   match s.edges i with
@@ -140,32 +132,55 @@ theorem trim_size_le : s.trim.size ≤ s.size := by
   simpa only [List.length_finRange] using! s.visible_nodup.length_le_of_subset
     (l₂ := List.finRange s.size) (fun _ _ => List.mem_finRange _)
 
+/-- Every descriptor in the trimmed signature is reachable from its root. -/
+theorem trim_reachable (i : Fin s.trim.size) : s.trim.Reachable i := by
+  have reachable := (s.reachable_iff _).mpr ⟨i, rfl⟩
+  generalize eq : s.origin i = v at reachable
+  induction reachable generalizing i with
+  | root =>
+    rw [s.origin.injective (eq.trans s.origin_root.symm)]
+    exact .root
+  | @child j _ _ _ hj edge choice ih =>
+    obtain ⟨k, rfl⟩ := (s.reachable_iff _).mp hj
+    rw [← s.origin_edges] at edge
+    obtain ⟨⟨x, y⟩, e, pair⟩ := Option.map_eq_some_iff.mp edge
+    cases pair
+    rw [← eq] at choice
+    exact .child (ih k rfl) e (choice.imp (fun h => s.origin.injective h)
+      (fun h => s.origin.injective h))
+
+/-- The trimmed signature has no unreachable arrow descriptors. -/
+theorem trim_live : s.trim.Live :=
+  fun i _ => s.trim_reachable i
+
 variable {s} {Base : Type u} {X : Type v}
 
-/-- Restrict the generic valuation to the compact graph and rename its
-leaves. Factoring a compact solution through it extends the solution at the
-root to the whole table, including any unreachable descriptors. -/
-theorem trim_admits_iff {τ : Fin s.size → Mono Base (Fin s.size)}
-    (h : s.edges.Generic τ) {a : Mono Base X} : s.trim.Admits a ↔ s.Admits a := by
+/-- Trimming discards only unreachable descriptors and therefore preserves
+the exact root instances of every signature, without requiring a global
+generic valuation or acyclicity of unreachable rows. -/
+theorem trim_admits_iff {a : Mono Base X} : s.trim.Admits a ↔ s.Admits a := by
   constructor
   · rintro ⟨σ, valid, eq⟩
-    let rename (i : Fin s.size) : Mono Base (Fin s.trim.size) := unknown (s.renumber i)
-    have compact : s.trim.edges.Generic (fun i => (τ (s.origin i)).subst rename) := by
-      constructor
-      · intro i j k edge
-        exact h.1.subst rename _ _ _ (by rw [← s.origin_edges, edge]; rfl)
-      · intro i leaf
-        have back : s.renumber (s.origin i) = i :=
-          s.origin.injective (s.back _ ((s.reachable_iff _).mpr ⟨i, rfl⟩))
-        have src := h.2 (s.origin i) (by rw [← s.origin_edges, leaf]; rfl)
-        exact (congrArg (Ty.subst rename) src).trans (congrArg unknown back)
-    have fact := compact.factor valid s.trim.root
-    rw [s.origin_root, Ty.subst_subst] at fact
-    exact (admits_iff h).mpr ⟨_, fact.trans eq⟩
+    refine ⟨fun i => σ (s.renumber i), ?_, ?_⟩
+    · intro i hi j k edge
+      have backI := s.back i hi
+      have backJ := s.back j (.child hi edge (.inl rfl))
+      have backK := s.back k (.child hi edge (.inr rfl))
+      have mapped := s.origin_edges (s.renumber i)
+      rw [show s.origin (s.renumber i) = i from backI, edge] at mapped
+      obtain ⟨⟨a', c'⟩, htrim, hmap⟩ := Option.map_eq_some_iff.mp mapped
+      obtain ⟨ha, hc⟩ := Prod.mk.inj hmap
+      have hj : a' = s.renumber j := s.origin.injective (ha.trans backJ.symm)
+      have hk : c' = s.renumber k := s.origin.injective (hc.trans backK.symm)
+      subst hj hk
+      exact valid _ (s.trim_reachable _) _ _ htrim
+    · have hroot : s.renumber s.root = s.trim.root :=
+        s.origin.injective ((s.back _ .root).trans s.origin_root.symm)
+      exact (congrArg σ hroot).trans eq
   · rintro ⟨σ, valid, rfl⟩
     refine ⟨σ ∘ s.origin, ?_, congrArg σ s.origin_root⟩
-    intro i j k eq
-    exact valid _ _ _ (by rw [← s.origin_edges, eq]; rfl)
+    intro i _ j k eq
+    exact valid _ ((s.reachable_iff _).mpr ⟨i, rfl⟩) _ _ (by rw [← s.origin_edges, eq]; rfl)
 
 end Signature
 

@@ -29,6 +29,13 @@ register_result "boneh-shoup-mac-verification-queries" where
     Cslib.Crypto.MACScheme.succProbability_sufCmaVqGame_le_mul_add,
     Cslib.Crypto.MACScheme.succProbability_sufCmaVqGame_le_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.2, Attack Game 6.2 and Theorem 6.1, pp. 220-223): \
+    verified SUFCMAVq <-> SUFCMA equivalence, certified oracle-PPT reductions, and concrete \
+    bounds accounting for fair-coin index sampling."
   scope := "For every uniform MACScheme M on M.msgLen n-bit messages against uniform strict \
     oracle-PPT adversaries (VqForger in sufCmaVqGame and Forger in sufCmaGame), strong \
     unforgeability with interleaved signing and verification queries (M.SUFCMAVq, Attack Game \
@@ -61,6 +68,12 @@ register_result "boneh-shoup-prf-mac-verification-queries" where
     Cslib.Crypto.PseudorandomFunction.sufCmaVq_prfMAC,
     Cslib.Crypto.succProbability_sufCmaVqGame_prfMAC_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BonehShoup2023 v0.6 (https://crypto.stanford.edu/~dabo/cryptobook/BonehShoup_0_6.pdf, Jan. \
+    2023, SHA-256 67bc4507f755, Section 6.14, Exercise 6.2, printed p. 246): verified direct (Q_s \
+    + Q_v)-query oracle-PPT reduction vqMacToPrfDistinguisher and exact PRFadv + Q_v / 2^n bound."
   scope := "For every length-preserving polynomial-time keyed function family (keyLen = msgLen = \
     outLen = n) and every uniform strict oracle-PPT VqForger making at most Q_v verification \
     queries at security parameter n, the Attack Game 6.2 winning probability against \

@@ -23,6 +23,8 @@ fixed widths has, in each window of bits, the bits of the corresponding field.
 * `Nat.testBit_add_one_eq_xor`, `Nat.testBit_sub_one_eq_xor`: the bits of `c + 1` and `c - 1`.
 * `Nat.testBit_add_one_eq_ite_forall`, `Nat.testBit_add_one_of_lowest`: lower-bit prefix and
   lowest-zero forms of `Nat.testBit_add_one_eq_xor`.
+* `Cslib.ForMathlib.Nat.xor_sub_one_of_lowest_one`: decrementing flips bits up to the lowest set
+  bit.
 * `Nat.testBit_sub_two_pow`, `Nat.eq_two_pow_of_testBit`: removing a set bit, and the numbers
   with a single set bit.
 * `Nat.testBit_add_four_mul`: the bits of a two-bit tag followed by a payload.
@@ -188,3 +190,26 @@ theorem xor_succ_of_lowest_zero {N j : ℕ} (hj : N.testBit j = false)
   by_cases hl : l ≤ j <;> cases h : N.testBit l <;> simp [hl, show (l < j + 1) ↔ l ≤ j by omega]
 
 end Nat
+
+namespace Cslib.ForMathlib.Nat
+
+/-- At the lowest set bit `k`, decrementing flips the suffix up to and including that bit:
+`n ^^^ (n - 1) = 2 ^ (k + 1) - 1`. -/
+theorem xor_sub_one_of_lowest_one {n k : ℕ} (hk : n.testBit k = true)
+    (hlow : ∀ l < k, n.testBit l = false) : n ^^^ (n - 1) = 2 ^ (k + 1) - 1 := by
+  have hn : 1 ≤ n := Nat.pos_of_ne_zero fun h => by simp [h] at hk
+  have hmod : ∀ l ≤ k, n % 2 ^ l = 0 := fun l hl => Nat.eq_of_testBit_eq fun i => by
+    rw [Nat.testBit_mod_two_pow, Nat.zero_testBit]
+    by_cases hi : i < l
+    · simp [hi, hlow i (hi.trans_le hl)]
+    · simp [hi]
+  have hk' : (n - 1).testBit k = false := by
+    rw [Nat.testBit_sub_one_eq_xor hn, hk, hmod k le_rfl]
+    rfl
+  have hlow' : ∀ l < k, (n - 1).testBit l = true := fun l hl => by
+    rw [Nat.testBit_sub_one_eq_xor hn, hlow l hl, hmod l hl.le]
+    rfl
+  rw [Nat.xor_comm]
+  simpa only [Nat.sub_add_cancel hn] using Nat.xor_succ_of_lowest_zero hk' hlow'
+
+end Cslib.ForMathlib.Nat

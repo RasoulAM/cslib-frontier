@@ -148,4 +148,12 @@ private def schedule (e : Expr) : Option (List ℕ) :=
 #guard ((plan 0 (tower 12)).map Plan.nodes) == some 110
 #guard expandedSize 0 (tower 12) == some 1860042
 
+-- `let two = λs z. s (s z) in two (λa b. a)` fails the occurs check (`α → α = γ → δ → γ`).
+private def churchTwoK : Expr :=
+  .letE (.lam (.lam (.app (.var 1) (.app (.var 1) (.var 0)))))
+    (.app (.var 0) (.lam (.lam (.var 1))))
+
+#guard !accepted churchTwoK
+#guard (run Empty 0 churchTwoK).isNone
+
 end CslibFrontierTests.HindleyMilner

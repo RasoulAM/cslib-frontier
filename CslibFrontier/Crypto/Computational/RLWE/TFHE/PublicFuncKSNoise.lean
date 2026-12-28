@@ -242,7 +242,7 @@ and checks whether any packed coefficient `k : Fin p` fails to recover `msgs k` 
   let e_in ← Probability.PMF.piFin fun _ : Fin p => inErrLaw
   let cts (k : Fin p) :=
     lweEncrypt s_in (a k) ((((q / p_msg : ℕ) : ℤ) * ((msgs k).val : ℤ) + e_in k : ℤ) : ZMod q)
-  let ct_out := lwePackPubFuncKS b pksk cts
+  let ct_out := lwePackPubFuncKS hp b pksk cts
   let ph := ct_out.phase S
   pure (decide (∃ k : Fin p,
     ZMod.modulusSwitch p_msg (ph.coeffs ⟨k.val, k.isLt.trans_le hp⟩) ≠ msgs k))
@@ -274,7 +274,7 @@ private theorem toOuterMeasure_lwePackPubFuncKS_bind_le {n d q ℓ p p_msg B_ks 
       let e_in ← Probability.PMF.piFin fun _ : Fin p => inErrLaw
       let cts (k : Fin p) :=
         lweEncrypt s_in (a k) ((((q / p_msg : ℕ) : ℤ) * ((msgs k).val : ℤ) + e_in k : ℤ) : ZMod q)
-      pure (pred ((lwePackPubFuncKS b pksk cts).phase S))).toOuterMeasure ev) ≤
+      pure (pred ((lwePackPubFuncKS hp b pksk cts).phase S))).toOuterMeasure ev) ≤
       ↑((p : ℝ≥0) * δ_in + ((n * ℓ : ℕ) : ℝ≥0) * δ_ks) := by
   have hd0 : d ≠ 0 := by omega
   have hin_all := toOuterMeasure_piFin_abs_le (k := p) inErrLaw B_in shift δ_in hin
@@ -483,7 +483,7 @@ checks whether any slot differs from `u`. -/
     lweEncrypt s_in (a row col)
       ((((BFV.delta q t : ℤ) * ((u row col).val : ℤ) +
         e_in (slotIndexEquiv hm (row, col)) : ℤ) : ZMod q))
-  let ct_out := lwePackSlotsPubFuncKS hm ζ b pksk cts
+  let ct_out := lwePackSlotsPubFuncKS hm ζ hprim b pksk cts
   pure (decide (batchEquiv hm ζ hprim (BFV.decrypt t S ct_out) ≠ u))
 
 private theorem toOuterMeasure_lwePackSlotsPubFuncKS_bind_le {m n t q ℓ B_ks B_in : ℕ}
@@ -512,7 +512,7 @@ private theorem toOuterMeasure_lwePackSlotsPubFuncKS_bind_le {m n t q ℓ B_ks B
           ((((BFV.delta q t : ℤ) * ((u row col).val : ℤ) +
             e_in (slotIndexEquiv hm (row, col)) : ℤ) : ZMod q))
       pure (pred (batchEquiv hm ζ hprim
-        (BFV.decrypt t S (lwePackSlotsPubFuncKS hm ζ b pksk cts))))).toOuterMeasure ev) ≤
+        (BFV.decrypt t S (lwePackSlotsPubFuncKS hm ζ hprim b pksk cts))))).toOuterMeasure ev) ≤
       ↑((2 ^ m : ℝ≥0) * δ_in + ((n * ℓ : ℕ) : ℝ≥0) * δ_ks) := by
   have hin_all := toOuterMeasure_piFin_abs_le (k := 2 ^ m) inErrLaw B_in shift δ_in hin
   refine Cslib.Probability.PMF.toOuterMeasure_bind_le secretInLaw _ ev fun s_in =>

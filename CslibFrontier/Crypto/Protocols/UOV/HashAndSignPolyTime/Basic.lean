@@ -180,20 +180,102 @@ theorem parseSaltedQuery?_eq_some_iff (sLen : ℕ) (w : List Bool)
   rw [encBitString_apply, BitString.ofFn_ofList hv.2]
   exact hv.1.symm
 
-/-- Parse a word-level `(y, xOpt)` oracle answer as `(BitString tLen × Option (List Bool))`
-without rejecting malformed option encodings except as `none`. -/
+/-- Decode a word-level `(y, xOpt)` oracle reply `w : List Bool` as raw target bits of exact width
+`tLen` and an optional preimage `(yBits, xOpt)`, rejecting malformed framings, target lengths, or
+option tags as `(List.replicate tLen false, none)`. -/
+@[expose] def decodeWordPSReplyList (tLen : ℕ) (w : List Bool) : List Bool × Option (List Bool) :=
+  let tail := dropDelimited w
+  if isValidWordPair w && decide ((undelimit w).length = tLen) &&
+      (tail.isEmpty || tail.headD false) then
+    (undelimit w, decodePreimageWord tail)
+  else
+    (List.replicate tLen false, none)
+
+/-- The target bitstring returned by `decodeWordPSReplyList tLen` always has length `tLen`. -/
+@[simp, scoped grind =]
+theorem decodeWordPSReplyList_length (tLen : ℕ) (w : List Bool) :
+    (decodeWordPSReplyList tLen w).1.length = tLen := by
+  dsimp only [decodeWordPSReplyList]
+  split_ifs with h
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact h.1.2
+  · simp
+
+/-- The silent-option encoding of the preimage decoded by `decodeWordPSReplyList` is no longer than
+the raw reply word `w`. -/
+theorem length_encSilentOption_decodeWordPSReplyList_snd_le (tLen : ℕ) (w : List Bool) :
+    (encSilentOption encBits (decodeWordPSReplyList tLen w).2).length ≤ w.length := by
+  dsimp only [decodeWordPSReplyList]
+  split_ifs
+  · have hdrop := length_dropDelimited_le w
+    rcases h : dropDelimited w with _ | ⟨_ | _, tl⟩
+    · exact Nat.zero_le _
+    · exact Nat.zero_le _
+    · rw [h] at hdrop
+      simpa only [decodePreimageWord, encSilentOption_some, encBits_apply, List.headD_cons,
+        ↓reduceIte, List.tail_cons] using hdrop
+  · exact Nat.zero_le _
+
+/-- `decodeWordPSReplyList` is computable in polynomial time (`encProd encUnary encBits →
+encWordOptPair`). -/
+@[fun_prop] theorem computableInPolyTime_decodeWordPSReplyList :
+    ComputableInPolyTime (fun p : ℕ × List Bool => decodeWordPSReplyList p.1 p.2)
+      (encProd encUnary encBits) encWordOptPair := by
+  unfold decodeWordPSReplyList
+  fun_prop
+
+/-- Round-trip decoding of an encoded `(yBits, xOpt)` pair of exact target length `tLen` under
+`decodeWordPSReplyList`. -/
+theorem decodeWordPSReplyList_encProd {tLen : ℕ} (p : List Bool × Option (List Bool))
+    (hp : p.1.length = tLen) :
+    decodeWordPSReplyList tLen (encWordOptPair p) = p := by
+  have hv : isValidWordPair (delimit p.1 ++ encSilentOption encBits p.2) = true :=
+    isValidWordPair_encProd p.1 (encSilentOption encBits p.2)
+  have ht : ((encSilentOption encBits p.2).isEmpty ||
+      (encSilentOption encBits p.2).headD false) = true := by
+    cases p.2 <;> rfl
+  simp only [decodeWordPSReplyList, encWordOptPair, encProd_apply, encBits_apply, hv,
+    undelimit_delimit_append, hp, decide_true, dropDelimited_delimit_append, ht,
+    Bool.and_self, ↓reduceIte, decodePreimageWord_encOption]
+
+/-- Parse a word-level `(y, xOpt)` oracle answer into `BitString tLen × Option (List Bool)`,
+rejecting malformed framings, target lengths, or option tags as `(fun _ => false, none)`. -/
 @[expose] def decodeWordPSReply (tLen : ℕ) (w : List Bool) :
     BitString tLen × Option (List Bool) :=
-  (BitString.ofList tLen (undelimit w), decodePreimageWord (dropDelimited w))
+  let p := decodeWordPSReplyList tLen w
+  (BitString.ofList tLen p.1, p.2)
 
+/-- Re-encoding the target component decoded by `decodeWordPSReply` recovers the raw `tLen`-bit
+target word from `decodeWordPSReplyList`. -/
+theorem encBitString_decodeWordPSReply_fst (tLen : ℕ) (w : List Bool) :
+    encBitString tLen (decodeWordPSReply tLen w).1 = (decodeWordPSReplyList tLen w).1 := by
+  simp only [decodeWordPSReply, encBitString_apply,
+    BitString.ofFn_ofList (decodeWordPSReplyList_length tLen w)]
+
+/-- Round-trip decoding of an encoded `(encBitString tLen y, xOpt)` reply under
+`decodeWordPSReply`. -/
 theorem decodeWordPSReply_encProd (tLen : ℕ) (y : BitString tLen) (xOpt : Option (List Bool)) :
     decodeWordPSReply tLen (encWordOptPair (encBitString tLen y, xOpt)) =
       (y, xOpt) := by
-  have heq : encWordOptPair (encBitString tLen y, xOpt) =
-      encProd encBits encBits (List.ofFn y, encSilentOption encBits xOpt) := rfl
-  rw [heq]
-  simp [decodeWordPSReply, undelimit_delimit_append, dropDelimited_delimit_append,
-    decodePreimageWord_encOption]
+  have hp : (encBitString tLen y).length = tLen := by simp [encBitString_apply]
+  rw [decodeWordPSReply, decodeWordPSReplyList_encProd (hp := hp)]
+  simp only [encBitString_apply, BitString.ofList_ofFn]
+
+/-- Malformed framings, wrong-width targets, or non-canonical option tags are rejected by
+`decodeWordPSReply` as `((fun _ => false), none)`. -/
+theorem decodeWordPSReply_of_invalid (tLen : ℕ) {w : List Bool}
+    (hw : isValidWordPair w = false ∨ (undelimit w).length ≠ tLen ∨
+      (dropDelimited w).head? = some false) :
+    decodeWordPSReply tLen w = (fun _ => false, none) := by
+  have hcond :
+      (isValidWordPair w && decide ((undelimit w).length = tLen) &&
+        ((dropDelimited w).isEmpty || (dropDelimited w).headD false)) = false := by
+    rcases hw with h | h | h
+    · simp [h]
+    · simp [h]
+    · rcases hd : dropDelimited w with _ | ⟨_ | _, tl⟩ <;> simp_all
+  simp only [decodeWordPSReply, decodeWordPSReplyList, hcond, Bool.false_eq_true, ↓reduceIte]
+  exact Prod.ext (funext fun _ => by simp [BitString.ofList]) rfl
 
 /-! ### Word-level trapdoor preimage systems, `INV`, and `PS` -/
 
@@ -512,26 +594,6 @@ theorem computableInPolyTime_wordCheck_comp (sys : WordTrapdoorPreimageSystem)
     (hx : ComputableInPolyTime xOpt encIn (encSilentOption encBits)) :
     ComputableInPolyTime (fun a => sys.wordCheck (n a) (pk a) (y a) (xOpt a)) encIn encBool :=
   sys.computableInPolyTime_wordCheck.comp ((hn.prod (hpk.prod hy)).prod hx)
-
-/-- Decode a word-level `(y, xOpt)` oracle reply preserving raw target bits bounded by `tLen`. -/
-@[expose] def decodeWordPSReplyList (tLen : ℕ) (w : List Bool) : List Bool × Option (List Bool) :=
-  ((undelimit w).take tLen, decodePreimageWord (dropDelimited w))
-
-@[fun_prop] theorem computableInPolyTime_decodeWordPSReplyList :
-    ComputableInPolyTime (fun p : ℕ × List Bool => decodeWordPSReplyList p.1 p.2)
-      (encProd encUnary encBits) encWordOptPair := by
-  unfold decodeWordPSReplyList
-  fun_prop
-
-theorem decodeWordPSReplyList_encProd {tLen : ℕ} (p : List Bool × Option (List Bool))
-    (hp : p.1.length = tLen) :
-    decodeWordPSReplyList tLen (encWordOptPair p) = p := by
-  dsimp only [decodeWordPSReplyList]
-  have heq : encWordOptPair p =
-      encProd encBits encBits (p.1, encSilentOption encBits p.2) := rfl
-  rw [heq, encProd_apply, encBits_apply, encBits_apply, undelimit_delimit_append,
-    dropDelimited_delimit_append, decodePreimageWord_encOption]
-  exact Prod.ext (List.take_of_length_le hp.le) rfl
 
 /-- Boolean validity check matching `parseSaltedQuery? sLen w |>.isSome`. -/
 @[expose] def isValidSaltedQuery (sLen : ℕ) (w : List Bool) : Bool :=

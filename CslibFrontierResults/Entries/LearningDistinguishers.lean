@@ -24,6 +24,15 @@ register_result "learning-complexity-distinguisher" where
   theorems := [
     Cslib.MachineLearning.UniformLearning.HasNontrivialLearner.exists_isComplexityDistinguisher
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OliveiraSanthanam2017 (arXiv:1611.01190v1, Definition 1, p. 16; Definition 9, p. 19; Theorem 8 \
+    (1) => (5), pp. 22-23): faithful. All definitions (non-trivial learners, 2^O(n)-time \
+    complexity distinguishers, uniform error, membership oracle model) and printed page locators \
+    match exactly, and the generalization to arbitrary families C and threshold fix (1/2 + 1/n^k \
+    vs 2/3 in the printed proof) are accurately documented in scope. Pinned source: \
+    https://arxiv.org/pdf/1611.01190v1.pdf (arXiv:1611.01190v1, 51 pp., SHA-256 f429d1ffb3b60d9c)."
   scope := "Stated for every family C of Boolean functions on n bits, since the proof uses nothing \
     about the class; the source states C[poly(n)] for typical circuit classes C. Learners are \
     finite multi-tape fair-coin oracle machines on the input n in unary, whose membership oracle \

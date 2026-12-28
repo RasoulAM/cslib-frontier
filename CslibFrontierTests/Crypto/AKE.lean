@@ -48,10 +48,14 @@ Includes:
   `ECKState.peerMatched_iff_arePartners_of_finished`, `eckValidSharePair`,
   `eckValidSharePair_enc_smul_generator`, `splitDH_correct`, `splitDHToDDH`, `isPPT_splitDHToDDH`,
   `advantage_eckRealGame_splitDH_le`, and `singleSessionECKNoRevealSecure_splitDH`;
-* concrete 2-stage correctness witness, zero-query `< 1` non-vacuity, active post-acceptance
-  dual-corruption plus complementary-stage reveal falsifiability witness (`constKeyMSKE`, exact
-  advantage `10 / 11 ≥ 1 / 2`, `¬ TwoStageMSKESecure`), and a concrete instantiation of
-  `mskeToEUFCMAA`, `mskeToEUFCMAB`, `mskeToDDH`, and `mskeAdvantage_twoStageSignedDH_le` on `d23`.
+* concrete 2-stage correctness witness, nonzero-ephemeral support regression, universal and `d23`
+  negative validation regressions for `twoStageSignedDH` (peer-share group membership/non-identity
+  and canonical in-range `ephA0`/`ephA1`), canonical-framing negative regressions for
+  `mskeChallenger`, zero-query `< 1` non-vacuity, active post-acceptance dual-corruption plus
+  complementary-stage reveal falsifiability witness (`constKeyMSKE`, exact advantage
+  `10 / 11 ≥ 1 / 2`, `¬ TwoStageMSKESecure`), and a concrete instantiation of `mskeToEUFCMAA`,
+  `mskeToEUFCMAB`, `mskeToDDH`, `mskeAdvantage_twoStageSignedDH_le`, and
+  `twoStageMSKESecure_twoStageSignedDH` on `d23`.
 -/
 
 -- This regression module checks ordinary imports and exports no test fixtures.
@@ -61,7 +65,7 @@ namespace CslibFrontierTests.Crypto.AKE
 
 open Cslib Cslib.Crypto Cslib.Crypto.AKE Cslib.Crypto.Protocols.AKE Cslib.Probability
 open Turing.MultiTapeTM
-open scoped NNReal
+open scoped ENNReal NNReal
 
 /-! ### Concrete group and signature fixtures -/
 
@@ -924,35 +928,38 @@ example (n : ℕ) :
     ∃ pkA skA pkB skB ephA0 msgA0 msgB0 keyB0 keyA0 ephA1 msgA1 msgB1 keyB1 keyA1 : List Bool,
     ∃ okB0 okA0 okB1 okA1 : Bool,
       (pkA, skA) ∈
-        (ProbComp.eval ((twoStageSignedDH schnorrF trivialWordSig).longTermKeyGen n)).support ∧
+        (ProbComp.eval
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).longTermKeyGen n)).support ∧
       (pkB, skB) ∈
-        (ProbComp.eval ((twoStageSignedDH schnorrF trivialWordSig).longTermKeyGen n)).support ∧
+        (ProbComp.eval
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).longTermKeyGen n)).support ∧
       (ephA0, msgA0) ∈
         (ProbComp.eval
-          ((twoStageSignedDH schnorrF trivialWordSig).stage0Init n d23 pkA pkB skA)).support ∧
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage0Init
+            n d23 pkA pkB skA)).support ∧
       (msgB0, keyB0, okB0) ∈
         (ProbComp.eval
-          ((twoStageSignedDH schnorrF trivialWordSig).stage0Respond n d23 pkA pkB skB
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage0Respond n d23 pkA pkB skB
             msgA0)).support ∧
       (keyA0, okA0) ∈
         (ProbComp.eval
-          ((twoStageSignedDH schnorrF trivialWordSig).stage0Finish n d23 pkA pkB skA
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage0Finish n d23 pkA pkB skA
             ephA0 msgA0 msgB0)).support ∧
       (ephA1, msgA1) ∈
         (ProbComp.eval
-          ((twoStageSignedDH schnorrF trivialWordSig).stage1Init n d23 pkA pkB skA
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage1Init n d23 pkA pkB skA
             msgA0 msgB0)).support ∧
       (msgB1, keyB1, okB1) ∈
         (ProbComp.eval
-          ((twoStageSignedDH schnorrF trivialWordSig).stage1Respond n d23 pkA pkB skB
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage1Respond n d23 pkA pkB skB
             msgA0 msgB0 msgA1)).support ∧
       (keyA1, okA1) ∈
         (ProbComp.eval
-          ((twoStageSignedDH schnorrF trivialWordSig).stage1Finish n d23 pkA pkB skA
+          ((twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage1Finish n d23 pkA pkB skA
             msgA0 msgB0 ephA1 msgA1 msgB1)).support ∧
       okB0 = true ∧ okA0 = true ∧ keyA0 = keyB0 ∧
       okB1 = true ∧ okA1 = true ∧ keyA1 = keyB1 := by
-  let P := twoStageSignedDH schnorrF trivialWordSig
+  let P := twoStageSignedDH schnorrDecodableGroups trivialWordSig
   obtain ⟨⟨pkA, skA⟩, hKA⟩ := PMF.support_nonempty (ProbComp.eval (P.longTermKeyGen n))
   obtain ⟨⟨pkB, skB⟩, hKB⟩ := PMF.support_nonempty (ProbComp.eval (P.longTermKeyGen n))
   obtain ⟨⟨ephA0, msgA0⟩, hI0⟩ :=
@@ -970,17 +977,22 @@ example (n : ℕ) :
       (ProbComp.eval (P.stage1Finish n d23 pkA pkB skA msgA0 msgB0 ephA1 msgA1 msgB1))
   exact ⟨pkA, skA, pkB, skB, ephA0, msgA0, msgB0, keyB0, keyA0, ephA1, msgA1, msgB1, keyB1, keyA1,
     okB0, okA0, okB1, okA1, hKA, hKB, hI0, hR0, hF0, hI1, hR1, hF1,
-    twoStageSignedDH_correct schnorrF trivialWordSig n d23 hKA hKB hI0 hR0 hF0 hI1 hR1 hF1⟩
+    twoStageSignedDH_correct schnorrDecodableGroups trivialWordSig n d23
+      hKA hKB hI0 hR0 hF0 hI1 hR1 hF1⟩
 
 /-- Zero-query MSKE adversary outputting `false`, witnessing non-vacuity (`advantage = 0 < 1`). -/
 private def zeroMSKEAdv : MSKEAdversary := fun _ _ => pure false
 
 example (n : ℕ) :
     Game.advantage
-      (mskeRealGame (twoStageSignedDH schnorrF trivialWordSig) setup23 zeroMSKEAdv n)
-      (mskeIdealGame (twoStageSignedDH schnorrF trivialWordSig) setup23 zeroMSKEAdv n) < 1 := by
-  have hEq : mskeRealGame (twoStageSignedDH schnorrF trivialWordSig) setup23 zeroMSKEAdv n =
-      mskeIdealGame (twoStageSignedDH schnorrF trivialWordSig) setup23 zeroMSKEAdv n := by
+      (mskeRealGame (twoStageSignedDH schnorrDecodableGroups trivialWordSig) setup23
+        zeroMSKEAdv n)
+      (mskeIdealGame (twoStageSignedDH schnorrDecodableGroups trivialWordSig) setup23
+        zeroMSKEAdv n) < 1 := by
+  have hEq :
+      mskeRealGame (twoStageSignedDH schnorrDecodableGroups trivialWordSig) setup23 zeroMSKEAdv n =
+      mskeIdealGame (twoStageSignedDH schnorrDecodableGroups trivialWordSig) setup23
+        zeroMSKEAdv n := by
     simp [mskeRealGame, mskeIdealGame, mskeGame, zeroMSKEAdv]
   rw [hEq, Game.advantage_self]
   exact zero_lt_one
@@ -1076,35 +1088,40 @@ example (n : ℕ) :
 -- the public signatures of `mskeToEUFCMAA`, `mskeToEUFCMAB`, `mskeToDDH`, their PPT certificates,
 -- and `mskeAdvantage_twoStageSignedDH_le` without `import all`.
 example (n : ℕ) :
-    let setupComp : ℕ → ProbComp schnorrF.Desc := fun _ => pure d23
+    let setupComp : ℕ → ProbComp schnorrDecodableGroups.Desc := fun _ => pure d23
     let sigBound : ℕ → ℕ → ℕ := fun _ m => m
     IsOraclePPT (encProd encBits encBits)
-      (mskeToEUFCMAA schnorrF trivialWordSig setupComp sigBound false zeroMSKEAdv) ∧
+      (mskeToEUFCMAA schnorrDecodableGroups trivialWordSig setupComp sigBound false zeroMSKEAdv) ∧
     IsOraclePPT (encProd encBits encBits)
-      (mskeToEUFCMAB schnorrF trivialWordSig setupComp sigBound false zeroMSKEAdv) ∧
-    (mskeToDDH schnorrF trivialWordSig 0 zeroMSKEAdv).IsPPT ∧
-    (mskeToDDH schnorrF trivialWordSig 1 zeroMSKEAdv).IsPPT ∧
+      (mskeToEUFCMAB schnorrDecodableGroups trivialWordSig setupComp sigBound false zeroMSKEAdv) ∧
+    (mskeToDDH schnorrDecodableGroups trivialWordSig 0 zeroMSKEAdv).IsPPT ∧
+    (mskeToDDH schnorrDecodableGroups trivialWordSig 1 zeroMSKEAdv).IsPPT ∧
     Game.advantage
-      (mskeRealGame (twoStageSignedDH schnorrF trivialWordSig)
+      (mskeRealGame (twoStageSignedDH schnorrDecodableGroups trivialWordSig)
         (fun m => ProbComp.eval (setupComp m)) zeroMSKEAdv n)
-      (mskeIdealGame (twoStageSignedDH schnorrF trivialWordSig)
+      (mskeIdealGame (twoStageSignedDH schnorrDecodableGroups trivialWordSig)
         (fun m => ProbComp.eval (setupComp m)) zeroMSKEAdv n) ≤
       Game.succProbability (ProbComp.eval (trivialWordSig.eufCmaGame
-        (mskeToEUFCMAA schnorrF trivialWordSig setupComp sigBound false zeroMSKEAdv) n)) +
+        (mskeToEUFCMAA schnorrDecodableGroups trivialWordSig setupComp sigBound false
+          zeroMSKEAdv) n)) +
       Game.succProbability (ProbComp.eval (trivialWordSig.eufCmaGame
-        (mskeToEUFCMAB schnorrF trivialWordSig setupComp sigBound false zeroMSKEAdv) n)) +
+        (mskeToEUFCMAB schnorrDecodableGroups trivialWordSig setupComp sigBound false
+          zeroMSKEAdv) n)) +
       Game.succProbability (ProbComp.eval (trivialWordSig.eufCmaGame
-        (mskeToEUFCMAA schnorrF trivialWordSig setupComp sigBound true zeroMSKEAdv) n)) +
+        (mskeToEUFCMAA schnorrDecodableGroups trivialWordSig setupComp sigBound true
+          zeroMSKEAdv) n)) +
       Game.succProbability (ProbComp.eval (trivialWordSig.eufCmaGame
-        (mskeToEUFCMAB schnorrF trivialWordSig setupComp sigBound true zeroMSKEAdv) n)) +
+        (mskeToEUFCMAB schnorrDecodableGroups trivialWordSig setupComp sigBound true
+          zeroMSKEAdv) n)) +
       ∑ stage : Fin 2,
         Game.advantage
           (schnorrF.ddhRealGame (fun m => ProbComp.eval (setupComp m))
-            (mskeToDDH schnorrF trivialWordSig stage zeroMSKEAdv) n)
+            (mskeToDDH schnorrDecodableGroups trivialWordSig stage zeroMSKEAdv) n)
           (schnorrF.ddhRandomGame (fun m => ProbComp.eval (setupComp m))
-            (mskeToDDH schnorrF trivialWordSig stage zeroMSKEAdv) n) +
-      10 / (2 : ℝ≥0) ^ n := by
-  have hsetup : IsPPTOn encUnary schnorrF.encDesc (fun _ : ℕ => pure d23) := by ppt
+            (mskeToDDH schnorrDecodableGroups trivialWordSig stage zeroMSKEAdv) n) +
+      10 / (2 : ℝ≥0) ^ n +
+      8 * (∑' d, ProbComp.eval (setupComp n) d * (schnorrF.order d : ℝ≥0∞)⁻¹).toNNReal := by
+  have hsetup : IsPPTOn encUnary schnorrDecodableGroups.encDesc (fun _ : ℕ => pure d23) := by ppt
   have hsigPoly : ComputableInPolyTime (fun p : ℕ × ℕ => p.2)
       (encProd encUnary encUnary) encUnary :=
     ComputableInPolyTime.snd encUnary encUnary
@@ -1114,12 +1131,192 @@ example (n : ℕ) :
     intro keys _ msg sig hsig
     simp only [trivialWordSig, ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff] at hsig
     simp [hsig]
-  exact ⟨isOraclePPT_mskeToEUFCMAA schnorrF trivialWordSig _ _ false zeroMSKEAdv
+  exact ⟨isOraclePPT_mskeToEUFCMAA schnorrDecodableGroups trivialWordSig _ _ false zeroMSKEAdv
       hsetup hsigPoly hadv,
-    isOraclePPT_mskeToEUFCMAB schnorrF trivialWordSig _ _ false zeroMSKEAdv
+    isOraclePPT_mskeToEUFCMAB schnorrDecodableGroups trivialWordSig _ _ false zeroMSKEAdv
       hsetup hsigPoly hadv,
-    isPPT_mskeToDDH schnorrF trivialWordSig 0 zeroMSKEAdv hadv,
-    isPPT_mskeToDDH schnorrF trivialWordSig 1 zeroMSKEAdv hadv,
-    mskeAdvantage_twoStageSignedDH_le schnorrF trivialWordSig _ _ zeroMSKEAdv n hsigBound⟩
+    isPPT_mskeToDDH schnorrDecodableGroups trivialWordSig 0 zeroMSKEAdv hadv,
+    isPPT_mskeToDDH schnorrDecodableGroups trivialWordSig 1 zeroMSKEAdv hadv,
+    mskeAdvantage_twoStageSignedDH_le schnorrDecodableGroups trivialWordSig _ _ zeroMSKEAdv n
+      hsigBound⟩
+
+-- External-module usability check for `twoStageMSKESecure_twoStageSignedDH`.
+example (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
+    (setupComp : ℕ → ProbComp F.Desc) (hsetup : IsPPTOn encUnary F.encDesc setupComp)
+    (hddh : F.toPrimeOrderGroupFamily.DDH fun m => ProbComp.eval (setupComp m))
+    (heuf : S.EUFCMA) :
+    TwoStageMSKESecure (twoStageSignedDH F S) fun m => ProbComp.eval (setupComp m) :=
+  twoStageMSKESecure_twoStageSignedDH F S setupComp hsetup hddh heuf
+
+-- Positive support regression for `twoStageSignedDH`: both initiator stages sample strictly
+-- nonzero canonical exponents in `{1, ..., F.order d - 1}` and non-identity valid shares, and both
+-- accepting responder stages emit non-identity valid shares.
+example (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme) (n : ℕ) (d : F.Desc)
+    {pkA pkB skA skB a0Sent a0Recv b0Recv b0Sent msgA0 msgA1 ephA0 ephA1 msg0 msg1 msgB0 msgB1
+      keyB0 keyB1 : List Bool}
+    (hI0 : (ephA0, msg0) ∈
+      (ProbComp.eval ((twoStageSignedDH F S).stage0Init n d pkA pkB skA)).support)
+    (hI1 : (ephA1, msg1) ∈
+      (ProbComp.eval ((twoStageSignedDH F S).stage1Init n d pkA pkB skA a0Sent a0Recv)).support)
+    (hR0 : (msgB0, keyB0, true) ∈
+      (ProbComp.eval ((twoStageSignedDH F S).stage0Respond n d pkA pkB skB msgA0)).support)
+    (hR1 : (msgB1, keyB1, true) ∈
+      (ProbComp.eval
+        ((twoStageSignedDH F S).stage1Respond n d pkA pkB skB b0Recv b0Sent msgA1)).support) :
+    mskeValidEph F.toPrimeOrderGroupFamily d ephA0 = true ∧
+      ephA0 ≠ encNat 0 ∧
+      mskeValidShare F d (decSignedShareMsg.decode msg0).share = true ∧
+      mskeValidEph F.toPrimeOrderGroupFamily d ephA1 = true ∧
+      ephA1 ≠ encNat 0 ∧
+      mskeValidShare F d (decSignedShareMsg.decode msg1).share = true ∧
+      mskeValidShare F d (decSignedShareMsg.decode msgB0).share = true ∧
+      mskeValidShare F d (decSignedShareMsg.decode msgB1).share = true := by
+  have hvEph {e : ℕ}
+      (he : e ∈ (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)).support) :
+      mskeValidEph F.toPrimeOrderGroupFamily d (encNat e) = true ∧ encNat e ≠ encNat 0 := by
+    have ⟨h1, hlt⟩ := F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp n d he
+    have h0 : 0 < e := h1
+    exact ⟨by simp only [mskeValidEph_encNat, h0, hlt, decide_true, Bool.and_self],
+      fun h => by have := encNat.injective h; omega⟩
+  have hvSh {e : ℕ}
+      (he : e ∈ (ProbComp.eval (F.toPrimeOrderGroupFamily.sampleNonzeroExp n d)).support) :
+      mskeValidShare F d (F.smul (d, e, F.encode d (F.generator d))) = true :=
+    mskeValidShare_enc_smul_generator F d
+      (F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d he)
+  dsimp only [twoStageSignedDH] at hI0 hI1 hR0 hR1
+  supp_cases hI0 with ⟨x0, hx0, _, _, rfl, rfl⟩
+  supp_cases hI1 with ⟨x1, hx1, _, _, rfl, rfl⟩
+  split_ifs at hR0 <;> supp_cases hR0 with ⟨y0, hy0, _, _, rfl, rfl⟩
+  split_ifs at hR1 <;> supp_cases hR1 with ⟨y1, hy1, _, _, rfl, rfl⟩
+  simp only [decSignedShareMsg.decode_enc]
+  exact ⟨(hvEph hx0).1, (hvEph hx0).2, hvSh hx0, (hvEph hx1).1, (hvEph hx1).2, hvSh hx1,
+    hvSh hy0, hvSh hy1⟩
+
+-- Universal negative peer-share regression for `twoStageSignedDH`: malformed framing, non-subgroup
+-- elements, and signed identity shares `F.encode d 0` are rejected in all four receiving flows.
+example (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme) (n : ℕ) (d : F.Desc)
+    (pkA pkB skA skB a0Sent a0Recv b0Recv b0Sent ephA msg1 sig nonElem malformed : List Bool)
+    (hNonElem : F.isElem (d, nonElem) = false)
+    (hMalformed : encSignedShareMsg (decSignedShareMsg.decode malformed) ≠ malformed) :
+    let bads : List (List Bool) :=
+      [malformed, encSignedShareMsg ⟨nonElem, sig⟩, encSignedShareMsg ⟨F.encode d 0, sig⟩]
+    ∀ bad ∈ bads,
+      (twoStageSignedDH F S).stage0Respond n d pkA pkB skB bad = pure ([], [], false) ∧
+      (twoStageSignedDH F S).stage0Finish n d pkA pkB skA ephA msg1 bad = pure ([], false) ∧
+      (twoStageSignedDH F S).stage1Respond n d pkA pkB skB b0Recv b0Sent bad =
+        pure ([], [], false) ∧
+      (twoStageSignedDH F S).stage1Finish n d pkA pkB skA a0Sent a0Recv ephA msg1 bad =
+        pure ([], false) := by
+  intro bads bad hmem
+  have hBad : (encSignedShareMsg (decSignedShareMsg.decode bad) == bad &&
+      mskeValidShare F d (decSignedShareMsg.decode bad).share) = false := by
+    simp only [bads, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl
+    · simp only [beq_eq_false_iff_ne.mpr hMalformed, Bool.false_and]
+    · simp only [decSignedShareMsg.decode_enc, mskeValidShare, hNonElem, Bool.false_and,
+        Bool.and_false]
+    · simp only [decSignedShareMsg.decode_enc, mskeValidShare, bne_self_eq_false, Bool.and_false]
+  have hRej : ∀ p q : Bool, (p && (encSignedShareMsg (decSignedShareMsg.decode bad) == bad) &&
+      mskeValidShare F d (decSignedShareMsg.decode bad).share && q) = false := fun p q => by
+    rw [Bool.and_assoc p, hBad, Bool.and_false, Bool.false_and]
+  have hRejR : ∀ q : Bool, ((encSignedShareMsg (decSignedShareMsg.decode bad) == bad) &&
+      mskeValidShare F d (decSignedShareMsg.decode bad).share && q) = false := fun q => by
+    rw [hBad, Bool.false_and]
+  simp only [twoStageSignedDH, hRej, hRejR, Bool.false_eq_true, ↓reduceIte, and_self]
+
+-- Concrete `d23` negative peer-share regression under `trivialWordSig` (`verify = true`), plus
+-- universal negative and positive `ephA` canonicality/range regression in `stage0Finish` and
+-- `stage1Finish` (rejecting trailing-zero `eph ++ [false]`, zero `encNat 0`, and `encNat (order)`).
+example (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme) (n : ℕ) (d : F.Desc)
+    (pkA pkB skA skB a0Sent a0Recv b0Recv b0Sent eph msg1 msg2 : List Bool) :
+    let twist := (22 : ℕ).bits
+    let g23 := schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23)
+    let id23 := encSignedShareMsg ⟨schnorrDecodableGroups.encode d23 0, []⟩
+    let twistMsg := encSignedShareMsg ⟨twist, []⟩
+    schnorrDecodableGroups.isElem (d23, twist) = false ∧
+    (twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage0Respond n d23 pkA pkB skB id23 =
+      pure ([], [], false) ∧
+    (twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage1Respond n d23 pkA pkB skB
+      b0Recv b0Sent twistMsg = pure ([], [], false) ∧
+    (twoStageSignedDH schnorrDecodableGroups trivialWordSig).stage0Finish n d23 pkA pkB skA
+      (encNat 1) msg1 (encSignedShareMsg ⟨g23, []⟩) = pure (g23, true) ∧
+    eph ++ [false] ≠ eph ∧
+    mskeValidEph F.toPrimeOrderGroupFamily d (encNat 1) = true ∧
+    ∀ badEph ∈ [eph ++ [false], encNat 0, encNat (F.order d)],
+      mskeValidEph F.toPrimeOrderGroupFamily d badEph = false ∧
+      (twoStageSignedDH F S).stage0Finish n d pkA pkB skA badEph msg1 msg2 = pure ([], false) ∧
+      (twoStageSignedDH F S).stage1Finish n d pkA pkB skA a0Sent a0Recv badEph msg1 msg2 =
+        pure ([], false) := by
+  have hTwist : schnorrDecodableGroups.isElem (d23, (22 : ℕ).bits) = false := by
+    rw [schnorrDecodableGroups_isElem]
+    decide
+  have h1lt : 1 < F.order d := (F.prime_order d).one_lt
+  have hValid1 : mskeValidEph F.toPrimeOrderGroupFamily d (encNat 1) = true := by
+    simp only [mskeValidEph_encNat, Nat.zero_lt_one, h1lt, decide_true, Bool.and_self]
+  have h1d23 : mskeValidEph schnorrF d23 (encNat 1) = true := by
+    simp only [mskeValidEph_encNat]
+    decide
+  have hG23 : mskeValidShare schnorrDecodableGroups d23
+      (schnorrDecodableGroups.encode d23 (schnorrDecodableGroups.generator d23)) = true := by
+    have h1 : ((1 : ℕ) : ZMod (schnorrDecodableGroups.order d23)) ≠ 0 := by decide
+    simpa [schnorrDecodableGroups.smul_encode] using
+      mskeValidShare_enc_smul_generator schnorrDecodableGroups d23 h1
+  refine ⟨hTwist, ?_, ?_, ?_, fun h => by have := congrArg List.length h; simp at this, hValid1,
+    fun badEph hmem => ?_⟩
+  · simp [-encSignedShareMsg_apply, decSignedShareMsg.decode_enc, twoStageSignedDH,
+      mskeValidShare]
+  · simp only [twoStageSignedDH, decSignedShareMsg.decode_enc, mskeValidShare, hTwist,
+      Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  · simp only [twoStageSignedDH, h1d23, decSignedShareMsg.decode_enc, beq_self_eq_true, hG23,
+      trivialWordSig, Bool.and_self, ↓reduceIte, show ofBits (encNat 1) = 1 from
+        Decoder.nat.decode_enc 1, schnorrDecodableGroups.smul_encode, Nat.cast_one, one_smul]
+  · have hBad : mskeValidEph F.toPrimeOrderGroupFamily d badEph = false := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl | rfl
+      · simp only [mskeValidEph, F.toPrimeOrderGroupFamily.isScalarWord_append_false,
+          Bool.false_and]
+      · simp only [mskeValidEph_encNat, Nat.lt_irrefl, decide_false, Bool.false_and]
+      · simp only [mskeValidEph_encNat, Nat.lt_irrefl, decide_false, Bool.and_false]
+    simp only [hBad, twoStageSignedDH, Bool.false_and, Bool.false_eq_true, ↓reduceIte, and_self]
+
+-- Negative and positive canonical-framing regression for `mskeChallenger`: malformed `[]` leaves
+-- the state unchanged and returns `[]` across `.revealStage`, `.corrupt`, and `.testStage`,
+-- strictly differing from canonical `encMSKEStageQuery ⟨.left, 0⟩` and `encRole .left`.
+example {F : PrimeOrderGroupFamily} (P : MSKEProtocol F) (n : ℕ) (d : F.Desc)
+    (pkA skA pkB skB : List Bool) (ideal : Bool) (s : MSKEState) :
+    let sFin : MSKEState := { stage0 := { aFin := true, aKey := [true] } }
+    mskeChallenger P n d pkA skA pkB skB ideal (.revealStage, []) s = PMF.pure ([], s) ∧
+    mskeChallenger P n d pkA skA pkB skB ideal (.corrupt, []) s = PMF.pure ([], s) ∧
+    mskeChallenger P n d pkA skA pkB skB ideal (.testStage, []) s = PMF.pure ([], s) ∧
+    mskeChallenger P n d pkA skA pkB skB ideal (.revealStage, []) sFin ≠
+      mskeChallenger P n d pkA skA pkB skB ideal
+        (.revealStage, encMSKEStageQuery ⟨.left, 0⟩) sFin ∧
+    mskeChallenger P n d pkA skA pkB skB ideal (.corrupt, []) sFin ≠
+      mskeChallenger P n d pkA skA pkB skB ideal (.corrupt, encRole .left) sFin ∧
+    mskeChallenger P n d pkA skA pkB skB ideal (.testStage, []) sFin ≠
+      mskeChallenger P n d pkA skA pkB skB ideal
+        (.testStage, encMSKEStageQuery ⟨.left, 0⟩) sFin := by
+  have hQ : (encMSKEStageQuery (decMSKEStageQuery.decode []) == []) = false := by decide
+  have hR : (encRole (decRole.decode []) == []) = false := by decide
+  refine ⟨by simp [-encMSKEStageQuery_apply, mskeChallenger, hQ],
+    by simp [mskeChallenger, hR],
+    by cases h : s.tested <;> simp [-encMSKEStageQuery_apply, mskeChallenger, h, hQ],
+    ?_, ?_, ?_⟩
+  · intro heq
+    have hval := congrArg (fun μ => μ ([], { stage0 := { aFin := true, aKey := [true] } })) heq
+    simp [-encMSKEStageQuery_apply, decMSKEStageQuery.decode_enc, mskeChallenger, hQ,
+      MSKEState.stageState, MSKEStageState.finOf, MSKEStageState.keyOf,
+      MSKEStageState.markRevealed] at hval
+  · intro heq
+    have hval := congrArg (fun μ => μ ([], { stage0 := { aFin := true, aKey := [true] } })) heq
+    simp [mskeChallenger, hR] at hval
+  · intro heq
+    have hval := congrArg (fun μ => μ ([], { stage0 := { aFin := true, aKey := [true] } })) heq
+    cases ideal
+    · simp [-encMSKEStageQuery_apply, decMSKEStageQuery.decode_enc, mskeChallenger, hQ,
+        MSKEState.stageState, MSKEStageState.finOf, MSKEStageState.keyOf,
+        encSilentOption_some] at hval
+    · simp [-encMSKEStageQuery_apply, decMSKEStageQuery.decode_enc, mskeChallenger, hQ,
+        MSKEState.stageState, MSKEStageState.finOf, PMF.map_apply] at hval
 
 end CslibFrontierTests.Crypto.AKE

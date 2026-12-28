@@ -54,18 +54,27 @@ register_result "polynomial-calculus-restriction-multilinearization" where
   topic := "proof complexity"
   sources := [
     { paper := ImpagliazzoPudlakSgall1999,
-      theorem := "Lemma 3.1 and Lemma 5.1",
-      locator := "ECCC TR97-042 (preprint numbering), p. 7 and p. 9" },
-    { paper := CleggEdmondsImpagliazzo1996, theorem := unverified, locator := unverified }
+      theorem := "Lemma 4.1 (multilinearization / degree reduction) and Lemma 6.1 (combining \
+        restrictions, journal numbering in pcalc.ps)",
+      locator := "Comput. Complex. 8(2) 1999 author manuscript pcalc.ps, Section 4 pp. 9-10 and \
+        Section 6 pp. 12-13" },
+    { paper := CleggEdmondsImpagliazzo1996, theorem := "Lemma 9 (claim 6)",
+      locator := "STOC 1996 author copy mgroebner.ps, Section 6, pp. 6-7" }
   ]
   theorems := [
     Cslib.Logic.PL.PC.RefutableInDegree.of_aeval_update,
     Cslib.Logic.PL.PC.IsProof.exists_degree_le_of_card_support_lt
   ]
-  review := .recorded
-  reviewNote := "Not yet checked against the source by a non-author. The authoring agent read \
-    the listed pages of the preprint; it did not read Clegg–Edmonds–Impagliazzo, which the \
-    preprint credits for Lemma 5.1."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ImpagliazzoPudlakSgall1999 (author journal manuscript pcalc.ps for Comput. Complex. 8(2) 1999, \
+    SHA-256 81e5fb37, Section 4 Lemma 4.1 pp. 9-10 and Section 6 Lemma 6.1 pp. 12-13) and \
+    CleggEdmondsImpagliazzo1996 (STOC 1996 author copy mgroebner.ps, SHA-256 5e6bdb10, Section 6 \
+    Lemma 9 claim 6 pp. 6-7). Opened PC.IsProof, PC.degree, PC.RefutableInDegree, boolAxiom, and \
+    both theorems; all 6 checks pass. ECCC TR97-042 preprint pagination (previously cited as Lemma \
+    3.1 and Lemma 5.1, pp. 7 and 9) was anti-bot gated on eccc.weizmann.ac.il and not re-fetched; \
+    registry locators updated to verified author copies pcalc.ps and mgroebner.ps."
   scope := "Over a commutative ring. Lemma 5.1: with the Boolean axiom of x among the inputs and \
     inputs of degree at most d, refutations of the restrictions x := 0 in degree d and x := 1 in \
     degree d + 1 give a refutation in degree d + 1. Lemma 3.1 is stated with b + 1 for the \

@@ -26,6 +26,13 @@ register_result "topological-sort-wordram" where
     Cslib.Algorithms.WordRAM.DFS.topoCode_spec,
     Cslib.Algorithms.WordRAM.DFS.computesListInTime_topoProgram
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements and opened DFS/TopologicalSort definitions in Programs.lean and \
+    TopologicalSort.lean were inspected directly and show no internal defects, but the cited \
+    primary source CLRS2009 (MIT Press 3rd ed., §22.4 Theorem 22.12, pp. 613-614) is a paywalled \
+    textbook that could not be retrieved and read directly. Not yet verified."
   scope := "Standard-basis Word-RAM (Cslib.WordRAM.Basis.standard) iterative explicit-stack \
     depth-first search on a directed multigraph G : Graph on Fin n (parallel arcs counted with \
     multiplicity) given in the CSR input encoding Graph.encodeCSR ([n, m, offsets, arcs]). At \
@@ -51,6 +58,13 @@ register_result "kosaraju-scc-wordram" where
     Cslib.Algorithms.WordRAM.DFS.sccCode_spec,
     Cslib.Algorithms.WordRAM.DFS.computesListInTime_sccProgram
   ]
+  review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements and opened DFS/SCC definitions in Programs.lean and SCC.lean were inspected \
+    directly and show no internal defects, but the cited primary source CLRS2009 (MIT Press 3rd \
+    ed., §22.5 Theorem 22.16, pp. 617-620) is a paywalled textbook that could not be retrieved and \
+    read directly. Not yet verified."
   scope := "Standard-basis Word-RAM (Cslib.WordRAM.Basis.standard) two-pass Kosaraju algorithm \
     (forward explicit-stack DFS, CSR transpose, and peeling in reverse finishing order) on a \
     directed multigraph G : Graph on Fin n (parallel arcs counted with multiplicity) in the CSR \

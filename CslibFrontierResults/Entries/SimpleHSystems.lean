@@ -46,6 +46,11 @@ register_result "simple-h-systems-unary-and-word-power-characterizations" where
     Cslib.Language.SimpleHSystem.language_le_axiomLanguage
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    HeadPaunPixton1997 (DOI 10.1007/978-3-662-07675-0_7) is Springer paywalled and could not be \
+    retrieved for direct verification of Lemma 4.1, Lemma 4.3, Corollary 4.1, Lemma 4.4, and \
+    Theorem 4.1 (Section 4.1, pp. 326-327). All 11 theorems and 7 corollaries in SimpleH.lean were \
+    inspected with no internal defect found."
   scope := "A simple H system has finitely many axioms and finitely many markers, each marker \
     a giving the rule a#$a# (Pixton rule ([a],[a];[a])); L(γ) is the iterated splicing \
     closure. Proves Lemma 4.1 as IsLeast, Lemma 4.3 (L ⊆ a* is in SH iff L is finite, a⁺ or \

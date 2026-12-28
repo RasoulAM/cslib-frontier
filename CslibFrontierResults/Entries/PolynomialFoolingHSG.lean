@@ -21,22 +21,29 @@ register_result "expander-walk-fools-low-degree-f2-poly" where
   title := "Balanced-label spectral expander walks fool low-degree F₂-polynomials"
   topic := "pseudorandomness and derandomization"
   sources := [
-    { paper := Cohen2026PolyPRG,
-      theorem := unverified,
-      locator := unverified },
-    { paper := CohenPeriTaShma2021,
-      theorem := unverified,
-      locator := unverified }
+    { paper := Cohen2026PolyPRG, theorem := "Theorem 5.1 (and informal Theorem 1.3)",
+      locator := "ECCC TR26-243 (Oct 9, 2026), Section 5, printed p. 13 (PDF p. 14); informal \
+        Theorem 1.3, Section 1.1, printed p. 4 (PDF p. 5)" },
+    { paper := CohenPeriTaShma2021, theorem := "Section 1.1 expander random walk fooling framework \
+        (RW_{G,val} and E_{G,val})",
+      locator := "STOC 2021, Section 1.1, printed pp. 1644-1645 (PDF pp. 2-3)" }
   ]
   theorems := [
     Cslib.Probability.CohenPolyPRG.expanderWalk_fools_lowDegree_polySign,
     Cslib.Probability.CohenPolyPRG.expanderWalk_fools_lowDegree_bitVal,
     Cslib.Probability.CohenPolyPRG.shearTranslationWalk_fools_lowDegree
   ]
-  review := .recorded
-  scope := "Clean-room formalization after the public ECCC TR26-243 abstract (Cohen2026PolyPRG) \
-    and CohenPeriTaShma2021; primary PDFs were not locally inspected and no PDF theorem/page \
-    locators are claimed. Every D-regular rotation map with spectral expansion ≤ λ and balanced \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    Cohen2026PolyPRG ECCC TR26-243 PDF (Oct 9, 2026, SHA-256 9e52e82cf6207053, Section 5 Theorem \
+    5.1 printed p. 13 / PDF p. 14) and CohenPeriTaShma2021 STOC 2021 PDF (SHA-256 \
+    22a18294cf344e50, Section 1.1 pp. 1644-1645): verified all three theorems match and strictly \
+    sharpen Theorem 5.1's 64*e^2*d^2*lambda / 32*e^2*d^2*lambda bounds to 256*d*lambda / \
+    128*d*lambda for all lambda >= 0."
+  scope := "Clean-room formalization of the expander-walk fooling theorem of Cohen2026PolyPRG \
+    (ECCC TR26-243) in the framework of CohenPeriTaShma2021. Every D-regular rotation map with \
+    spectral expansion ≤ λ and balanced \
     Boolean vertex labeling fools all degree-≤ d ZMod 2 polynomials within 256 * d * λ \
     (128 * d * λ for {0, 1}-valued acceptance), independent of walk length n. Any 1-bit-per-step \
     walk with |D| ≥ 2 uses ≥ n seed bits, so this is a pseudorandom-walk fooling step rather \
@@ -62,6 +69,12 @@ register_result "f2-low-degree-hsg-almost-optimal-density" where
     Cslib.BitString.f2LowDegreeHSGWord_polyTime
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): all 7 \
+    Lean declarations in F2HSG.lean and LowDegreeHSG.lean were inspected and found internally \
+    sound and non-vacuous, but the cited primary source Yankovitz2026 (ECCC TR26-267, Oct 2026) \
+    PDF is unavailable (eccc.weizmann.ac.il maintenance outage, Wayback 404 on /download, no \
+    mirror on talyankovitz.github.io or arXiv); kept .recorded until the TR26-267 PDF is \
+    retrievable."
   scope := "Clean-room construction inspired by the public ECCC TR26-267 abstract (Yankovitz2026; \
     primary report PDF not locally inspected, no PDF theorem/page locators claimed). Proves the \
     Reed–Muller 2^(-d) density optimality barrier, constructs the concrete computable \
@@ -98,31 +111,42 @@ register_result "large-field-low-degree-hsg-almost-optimal-density" where
     Fintype.equivOfCardEq (not a computable explicit generator on raw F-seeds). Achieves exact \
     density ≥ (1 - 2^(-t)) * (1 - d/|F|), which is trivial (= 0) at t = 0 and nontrivial only for \
     t ≥ 1 (approaching 1 - d/|F| as t → ∞, instantiated at t = 1 for the hitting sets), with seed \
-    length largeFieldSeedExp q n d t = (4 * q / (q - d) + 1) * (d + t) * \
-    (2 * max 1 ⌈log_q(2n)⌉ + 1) field elements (carrying an explicit (d + t) / (1 - d/q) factor \
-    in q, d, t while remaining O_{q,d,t}(log_q n) in n and beating B^n for every B ≥ 2 and \
-    sufficiently large n). Machine-level polynomial-time evaluation complexity is not certified."
+    length largeFieldSeedExp q n d t = b * (d + t) * (2 * max 1 ⌈log_q(2n)⌉ + 1) field elements, \
+    where b = 4 if 3 * d ≤ q and b = 6 otherwise. The resulting hitting-set cardinality is \
+    polynomial in n for fixed q, d, t and strictly below B^n for every B ≥ 2 and \
+    sufficiently large n. Machine-level polynomial-time evaluation complexity is not certified."
 
 register_result "mod-composite-low-degree-fourier-growth" where
   title := "Level-k Fourier L₁ growth bounds for low-degree modular polynomials"
   topic := "analysis of Boolean functions"
   sources := [
     { paper := LeeLovettNareddyViola2026,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Theorem 1.2, Lemma 3.2 (via Lemma 3.4), and Lemma 3.3",
+      locator := "ECCC TR26-251 (2026-10-14), Section 1 pp. 2-3 and Section 3 pp. 10-15" }
   ]
   theorems := [
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modulus_reduction,
+    Cslib.Probability.ModCompositePolyPRG.levelOneNorm_twoPointMap_le,
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_domain_reduction,
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_modLowDegree_le,
     Cslib.Probability.ModCompositePolyPRG.levelOneNorm_bool_lowDegree_le
   ]
   review := .recorded
-  scope := "Clean-room formalization after the public ECCC TR26-251 abstract \
-    (LeeLovettNareddyViola2026; primary report PDF not locally inspected, no PDF theorem/page \
-    locators claimed). Proves via short-interval Lagrange interpolation, iterated discrete \
-    derivatives, modulus reduction, and domain reduction that for every modulus m ≥ 2 (prime or \
-    composite), alphabet 2 ≤ r ≤ m.minFac, degree d, and level k, every P ∈ modLowDegree r m ι d \
-    satisfies Cslib.Fourier.levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ (2 ^ (2 * m ^ 2 * d)) ^ k \
-    independently of |ι|, with specialization to lowDegree (ZMod m) ι d on the Boolean cube. \
-    Downstream PRG constructions are not included."
+  reviewNote := "Upgraded Lean statements in ModCompositePolyPRG/FourierGrowth/Bounds.lean to \
+    match LeeLovettNareddyViola2026 ECCC TR26-251 (2026-10-14, Section 1 pp. 2-3 and Section 3 \
+    pp. 10-15) Theorem 1.2 and Lemmas 3.2-3.4 across all 2 ≤ r ≤ m (with tightened modulus \
+    reduction); awaits a separate-context delta primary-source check before promotion to \
+    agentReviewed."
+  scope := "Formalizes Theorem 1.2 and Lemmas 3.2-3.4 of Lee, Lovett, Nareddy, and Viola \
+    (LeeLovettNareddyViola2026, ECCC TR26-251, Section 1 pp. 2-3 and Section 3 pp. 10-15) via \
+    short-interval Lagrange interpolation, iterated discrete derivatives, modulus reduction, and \
+    the two-point coordinate map twoPointMap. Proves levelOneNorm_twoPointMap_le (Lemma 3.4) and \
+    levelOneNorm_domain_reduction (Lemma 3.2) with factor (p * (r - 1) / (p - 1)) ^ k for all \
+    2 ≤ p ≤ m.minFac and nonzero r, levelOneNorm_modulus_reduction with base \
+    2 ^ d * B₀ + (2 ^ d - 1) * (p - 1) sharpening Lemma 3.3 for all 2 ≤ p and 1 ≤ B₀, and \
+    levelOneNorm_modLowDegree_le (Theorem 1.2) proving \
+    Cslib.Fourier.levelL1 (fun x => ZMod.stdAddChar (P x)) k ≤ \
+    (((r - 1) / m) * 2 ^ (m ^ 2 * d)) ^ k for all nonzero m and r (covering all 2 ≤ r ≤ m, prime \
+    or composite, independently of |ι|), with specialization levelOneNorm_bool_lowDegree_le to \
+    (2 ^ (m ^ 2 * d) / m) ^ k for lowDegree (ZMod m) ι d on the Boolean cube. Downstream PRG \
+    constructions are not included."

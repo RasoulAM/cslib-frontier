@@ -31,6 +31,13 @@ register_result "hastad-max-e3lin-2-inapproximability" where
     Cslib.Complexity.GapLin_npHard_of_lt,
     Cslib.Complexity.P_eq_NP_of_maxExactThreeLin_approx
   ]
+  review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): \
+    Hastad2001 Theorem 5.4 (author PDF Feb 18, 2002, pp. 27-29) verified directly and matches \
+    GapExactThreeLin_npHard and P_eq_NP_of_maxExactThreeLin_approx, but second cited source \
+    Goldreich2007DraftR5 Theorem 10.9 (and claimed missing upper bound on ε in Goldreich's \
+    statement) could not be checked because r5.pdf is behind an anti-bot gate on \
+    wisdom.weizmann.ac.il."
   scope := "For every 0 < δ, 0 < ε with 1/2 + ε < 1 − δ, GapExactThreeLin (1 − δ) (1/2 + ε) \
     (systems of parity equations on three distinct variables, e.scope.length = 3 ∧ e.scope.Nodup, \
     encoded by encCSP encBool encNat) and GapLin (1 − δ) (1/2 + ε) (XORSAT.System under \
@@ -54,12 +61,20 @@ register_result "hastad-max-e3sat-imperfect-completeness-inapproximability" wher
   sources := [
     { paper := Hastad2001,
       theorem := "Theorem 6.1",
-      locator := "Section 6, author PDF p. 38 / JACM 48(4) p. 831" }
+      locator := "Section 6, author PDF (Feb 18, 2002), p. 38 (proof pp. 38-39)" }
   ]
   theorems := [
     Cslib.Complexity.GapMaxExactThreeSAT_npHard,
     Cslib.Complexity.P_eq_NP_of_maxExactThreeSAT_approx
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Johan Hastad's \
+    Feb 18, 2002 author PDF (https://www.csc.kth.se/~johanh/optimalinap.pdf, §6, Theorem 6.1, p. \
+    38, proof pp. 38-39; Definitions 2.3-2.4 and 2.11-2.16, pp. 7-9): gap NP-hardness and search \
+    approximation lower bound match; paywalled JACM 48(4) p. 831 pagination was not inspected. \
+    Pinned source: Johan Hastad author PDF (Feb 18, 2002; \
+    https://www.csc.kth.se/~johanh/optimalinap.pdf; SHA-256 864df36f2bc692e4)."
   scope := "For every 0 < δ, 0 < ε with 7/8 + ε < 1 − δ, GapMaxExactThreeSAT (1 − δ) (7/8 + ε) \
     (CNF ℕ formulas with three distinct variables per clause, CNF.IsExactThreeDistinct, encoded \
     by encCNF) is NP-hard under native multi-tape polynomial-time many-one promise reductions. \

@@ -26,6 +26,14 @@ register_result "hartline-karlin-2007-symmetric-deterministic-impossibility" whe
     Cslib.GameTheory.SingleParameter.DigitalGoods.not_exists_const_competitive_symmetric,
     Cslib.GameTheory.SingleParameter.DigitalGoods.isLeast_symmetricSecondPrice_competitiveRatio
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (AGT 2007, Chapter 13, Section 13.3.1, pp. 340-341, Footnote 1 and Theorem \
+    13.24, and Section 13.4.2, p. 345, Corollary 13.35): faithful on all six criteria across all \
+    four registered theorems. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Single-parameter zero-cost digital goods auctions over finite bidder types with \
     nonnegative real bids, binary deterministic allocations (`IsBinary`), DSIC (`IsDSIC`), \
     individual rationality (`IsIR`), and permutation invariance (`IsSymmetric`, Footnote 1, \
@@ -52,6 +60,14 @@ register_result "hartline-karlin-2007-digital-goods-lower-bounds" where
     Cslib.GameTheory.SingleParameter.DigitalGoods.thirteen_div_six_le_of_isCompetitive_three,
     Cslib.GameTheory.SingleParameter.DigitalGoods.exists_strictly_higher_profit_two
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (AGT 2007, Chapter 13, Section 13.4.3, pp. 346-347, Lemma 13.38 and n = 3 \
+    bound 13/6, and Exercises p. 361, Exercise 13.8): faithful on all six criteria; scope \
+    accurately notes Theorem 13.37 (2.42 general-n bound) is not included. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Truthful-in-expectation digital goods auctions (Definition 13.5, p. 334), represented \
     directly as `SingleParameter.Mechanism ι` satisfying `IsDSIC`, `IsIR`, and `IsUnitAlloc` \
     (allocations in `[0, 1]` on nonnegative bids), which subsumes all deterministic and \
@@ -81,6 +97,14 @@ register_result "hartline-karlin-2007-limited-supply-reduction" where
     Cslib.GameTheory.SingleParameter.DigitalGoods.limitedSupplyAlloc_mem_multiUnitFeasible,
     Cslib.GameTheory.SingleParameter.DigitalGoods.limitedSupplyMechanism_isCompetitive
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (AGT 2007, Chapter 13, Exercises, p. 361, Exercise 13.9): faithful on all \
+    six criteria across all six theorems establishing DSIC, IR, normalization, k-unit feasibility, \
+    and exact beta-competitiveness against F^(2,k). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite linearly ordered bidder types `[Fintype ι] [LinearOrder ι]` with `k : ℕ` \
     identical units and benchmark `ℱ⁽²˒ᵏ⁾(v) = max_{2 ≤ m ≤ min k |ι|} m · v_(m)` \
     (`optimalProfitTwoLimited`, `0` when `min k |ι| < 2`). Given any DSIC, normalized, \
@@ -114,6 +138,14 @@ register_result "hartline-karlin-2007-cepe" where
     Cslib.GameTheory.SingleParameter.DigitalGoods.cepeDigitalGoods_isCompetitive,
     Cslib.GameTheory.SingleParameter.DigitalGoods.cepeDigitalGoods_truthful_of_winners
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    HartlineKarlin2007 (AGT 2007, Chapter 13, Section 13.4.6, pp. 349-350, Definitions \
+    13.43-13.46, Lemmas 13.47-13.48, Theorem 13.49, Footnote 2, and Exercises p. 361, Exercise \
+    13.11): faithful on all six criteria across all twelve registered theorems. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Randomization over `U ~ Uniform[0, 1]` is modeled via Lebesgue outer measure \
     `volume.real` and interval integrals on `[0, 1]`. Following Definition 13.43 verbatim, \
     `IsTruthfulWithHighProbAt` and `IsRhoConsensus` upper-bound the outer measure of the failure \

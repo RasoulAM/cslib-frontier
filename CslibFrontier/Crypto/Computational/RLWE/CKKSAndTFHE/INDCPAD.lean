@@ -100,6 +100,8 @@ paired approximate-correctness bounds on `Cslib.Crypto.RLWE.CKKS` via
   `Cslib.Crypto.RLWE.CKKSAndTFHE.toPassiveAdversary`: passive IND-CPA game and reduction compiler.
 * `Cslib.Crypto.RLWE.CKKSAndTFHE.ckksFloodedDecComp`,
   `Cslib.Crypto.RLWE.CKKSAndTFHE.ckksFloodedFreshScheme`: noise-flooded CKKS decryption and scheme.
+* `Cslib.Crypto.RLWE.CKKSAndTFHE.optionEncDistinguisher`: scheme-agnostic `0`-query distinguisher
+  for `Option`-wrapped `IND-CPA^D` games.
 
 ## Main results
 
@@ -118,6 +120,9 @@ paired approximate-correctness bounds on `Cslib.Crypto.RLWE.CKKS` via
   `Cslib.Crypto.RLWE.CKKSAndTFHE.ckksFloodedDecComp_decode_error_le`,
   `Cslib.Crypto.RLWE.CKKSAndTFHE.ckksFloodedFreshScheme_dec_error_le`: paired approximate
   correctness bounds for noise-flooded CKKS decryption.
+* `Cslib.Crypto.RLWE.CKKSAndTFHE.decQueryBounded_optionEncDistinguisher`,
+  `Cslib.Crypto.RLWE.CKKSAndTFHE.indCPADAdvantage_optionEncDistinguisher_eq_one`: `0`-query bound
+  and exact advantage `1` for `optionEncDistinguisher`.
 * `Cslib.Crypto.RLWE.CKKSAndTFHE.indCPADAdvantage_ckksFloodedFreshScheme_le`: concrete CKKS
   noise-flooding statistical-simulation lemma on fresh symmetric-key encryptions.
 
@@ -1090,5 +1095,59 @@ theorem indCPADAdvantage_ckksFloodedFreshScheme_le {d q M_max B_e B_sm : ℕ} [N
     (ckksFloodedFreshScheme B_sm secretLaw errorIntLaw)
     (fun _ m => ProbComp.eval (ckksIdealDecComp B_sm m)) Inv
     ((d * B_e : ℝ≥0) / (2 * B_sm + 1 : ℝ≥0)) hcontract A hq
+
+/-- Scheme-agnostic `0`-decryption-query distinguisher for `Option`-wrapped `IND-CPA^D` games:
+queries `Enc(some x₀, some x₁)`, applies `predict pk c` to a `some c` reply, and checks equality
+with `target`. -/
+@[expose] def optionEncDistinguisher {Msg Ct PK Op Out M : Type} [DecidableEq M]
+    (predict : PK → Ct → M) (x₀ x₁ : Msg) (target : M) :
+    INDCPADAdversary (Option Msg) (Option Ct) PK Op Out :=
+  fun pk => do
+    let ct ← ProbOracleComp.query (INDCPADQuery.enc (some x₀) (some x₁))
+    return match ct with
+      | some c => decide (predict pk c = target)
+      | none => false
+
+/-- `optionEncDistinguisher` makes no decryption queries. -/
+theorem decQueryBounded_optionEncDistinguisher {Msg Ct PK Op Out M : Type} [DecidableEq M]
+    (predict : PK → Ct → M) (x₀ x₁ : Msg) (target : M) :
+    DecQueryBounded (optionEncDistinguisher predict x₀ x₁ target :
+      INDCPADAdversary (Option Msg) (Option Ct) PK Op Out) 0 := fun _ => by
+  unfold optionEncDistinguisher
+  simpa only [decQueryCost_enc, add_zero] using
+    (ProbOracleComp.isCostBounded_query decQueryCost (INDCPADQuery.enc _ _)).bind fun _ =>
+      OracleComp.IsCostBounded.pure _ 0
+
+/-- Exact advantage `1` for `optionEncDistinguisher`: whenever every supported encryption of
+`x ∈ {x₀, x₁}` predicts `getMsg x` under `predict kp.pk` and `getMsg x₀ ≠ getMsg x₁`, the
+distinguisher wins `IND-CPA^D` with exact advantage `1` in `0` decryption queries. -/
+theorem indCPADAdvantage_optionEncDistinguisher_eq_one {Msg Ct PK SK Op Out M : Type}
+    [DecidableEq Msg] [DecidableEq M]
+    (scheme : ApproxHEScheme (Option Msg) (Option Ct) PK SK Op Out)
+    (predict : PK → Ct → M) (getMsg : Msg → M)
+    (x₀ x₁ : Msg) (hne : getMsg x₀ ≠ getMsg x₁)
+    (henc : ∀ kp ∈ scheme.keyGen.support, ∀ x, (x = x₀ ∨ x = x₁) →
+      ∀ ct ∈ (scheme.enc kp.pk kp.sk (some x)).support, ∃ c, ct = some c ∧
+        predict kp.pk c = getMsg x) :
+    indCPADAdvantage scheme (optionEncDistinguisher predict x₀ x₁ (getMsg x₁)) = 1 := by
+  have hreal (b : Bool) :
+      indCPADRealGame scheme b (optionEncDistinguisher predict x₀ x₁ (getMsg x₁)) =
+        PMF.pure b := by
+    let x := if b then x₁ else x₀
+    have hsome : (if b then some x₁ else some x₀) = some x := by cases b <;> rfl
+    have hxmem : x = x₀ ∨ x = x₁ := by cases b <;> simp [x]
+    unfold indCPADRealGame optionEncDistinguisher
+    simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+      ProbOracleComp.runWith_pure, indCPADOracle, hsome, PMF.map, PMF.bind_bind,
+      PMF.pure_bind, Function.comp_def]
+    refine (Probability.PMF.bind_congr_on_support _ _ _ fun kp hkp => ?_).trans (PMF.bind_const _ _)
+    refine (Probability.PMF.bind_congr_on_support _ _ _ fun ct hct => ?_).trans (PMF.bind_const _ _)
+    obtain ⟨c, rfl, hpred⟩ := henc kp hkp x hxmem ct hct
+    refine congrArg PMF.pure ?_
+    dsimp only
+    rw [hpred]
+    cases b <;> simp [x, hne]
+  rw [indCPADAdvantage, hreal false, hreal true]
+  simp [Game.advantage, Game.succProbability]
 
 end Cslib.Crypto.RLWE.CKKSAndTFHE

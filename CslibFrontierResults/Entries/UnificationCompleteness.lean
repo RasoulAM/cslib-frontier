@@ -20,8 +20,8 @@ register_result "explicit-finite-unification-logspace-p-complete" where
     { paper := DworkKanellakisMitchell1984,
       theorem := "Unification on strings, Proposition 1, naive-unification and Theorem 2 \
         (finite decision adaptation)",
-      locator := "Abstract and §§1, 2.2, 3 and 4, printed pp. 35–36, 39, 42 and 45–46 \
-        (PDF pp. 1–2, 5, 8 and 11–12)" }
+      locator := "MIT-LCS-TM-257 (Nov 1983), Abstract (p. 1), Sections 1 (pp. 1-2), 2.2 \
+        Proposition 1 (pp. 4-6), 3 naive-unification (p. 7), and 4 Theorem 2 (pp. 9-10)" }
   ]
   theorems := [Cslib.Complexity.Unification.logSpaceComplete]
   corollaries := [
@@ -42,11 +42,20 @@ register_result "explicit-finite-unification-logspace-p-complete" where
     finite terms over one binary constructor and two constants. Each prefix symbol is a \
     framed binary number. The multitape upper bound uses Horn forward chaining and extends \
     to any signature with polynomial-time access to the variable tag and function arity."
-  review := .recorded
-  reviewNote := "DKM use RAM conventions and ask for a most general unifier graph on success \
-    (p. 40). We use the string representation (p. 38) and the decision predicate (p. 39). \
-    DKM cite earlier work for membership in P. We implement §3 by Horn saturation. \
-    The same circuit reduction gives the lower bound for possibly infinite solutions \
-    on explicit inputs in explicit-unrestricted-unification-logspace-p-complete. \
-    The term-dag-finite-unification and term-dag-unrestricted-unification entries cover \
-    the two forms of unifiability on shared inputs."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    DworkKanellakisMitchell1984 MIT-LCS-TM-257 (Nov 1983, SHA-256 eb5d5b3e): verified Abstract (p. \
+    1), Sec. 1 (pp. 1-2), Sec. 2.2 Proposition 1 (p. 5), Sec. 3 naive-unification (p. 7), and Sec. \
+    4 Theorem 2 (pp. 9-10); typeset JLP 1(1) 1984 pagination (pp. 35-46) was not separately \
+    verified. Unification.logSpaceComplete and its 12 corollaries match with documented \
+    multitape/decision-predicate conventions. Pinned source: Dwork-Kanellakis-Mitchell \
+    MIT-LCS-TM-257 pre-publication technical report \
+    (https://groups.csail.mit.edu/tds/papers/Dwork/TM-257.pdf, Nov 1983, 20 pp., SHA-256 \
+    eb5d5b3e64d763a9). Model/conventions notes: DKM use RAM conventions and ask for a most general \
+    unifier graph on success (p. 40); we use the string representation (p. 38) and the decision \
+    predicate (p. 39). DKM cite earlier work for membership in P; we implement §3 by Horn \
+    saturation. The same circuit reduction gives the lower bound for possibly infinite solutions \
+    on explicit inputs in explicit-unrestricted-unification-logspace-p-complete; \
+    term-dag-finite-unification and term-dag-unrestricted-unification cover the two forms of \
+    unifiability on shared inputs."

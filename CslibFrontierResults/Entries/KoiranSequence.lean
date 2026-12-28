@@ -25,6 +25,14 @@ register_result "koiran-zero-avoiding-sequence" where
     Cslib.Circuits.Arithmetic.eval_koiranSeqCircuit,
     Cslib.Circuits.Arithmetic.size_koiranSeqCircuit_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    BurgisserCucker2006 (arXiv:cs/0312007v1, SHA-256 7e1730ce0b8374d6, §4.2 Lemma 4.5 and p. 17 \
+    SLP bound, pp. 16-17). Verified eval_koiranSeq_ne_zero, eval_koiranSeqCircuit, \
+    size_koiranSeqCircuit_le, and koiranSeq/koiranSeqCircuit definitions across all 6 points. \
+    0-indexing, natural-number boundary cases, and omission of Proposition 4.4 quantifier \
+    elimination / TM uniformity are accurately stated in scope."
   scope := "Uses 0-indexed coordinates (koiranSeq L D j corresponds to α_{j+1} in Lemma 4.5, \
     which Bürgisser and Cucker attribute to Koiran 1997). Zero-avoidance (eval_koiranSeq_ne_zero) \
     holds for all k, L, D : ℕ (extending the source's positive-integer parameters; for L = 0 the \

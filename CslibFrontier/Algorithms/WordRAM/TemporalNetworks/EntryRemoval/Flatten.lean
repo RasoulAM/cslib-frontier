@@ -145,34 +145,6 @@ private theorem fill_loop {p c : ℕ} {row : Lay × ℕ → Memory.Prog Unit}
     · have : a.val ≠ i.val := fun h => ha (Fin.ext h)
       simp only [ha, false_and, ite_false]; congr 1; exact propext (by omega)
 
-private theorem even_iff (a : WithTop ℤ) : encodeDist a % 2 = 0 ↔ 0 ≤ a ∧ a ≠ ⊤ := by
-  rw [← Nat.mod_two_ne_one, Ne, odd_iff, not_or, not_lt]
-
-private theorem flatStep_loop (h : Holds w ws σ s) (hw : Room w b) (i j : Fin n) (B : WithTop ℤ)
-    (ho : ∀ y, Bd b (σ.off y)) (hr : ∀ y, Bd b (σ.net.req y j)) :
-    HT w s (forRangeFoldProg flatStep (⟨n, m, ws⟩, i, j) n (encodeDist B)) (4 * n) fun r t =>
-      r = encodeDist (B ⊓ Finset.univ.inf fun y => if σ.root y = i ∧ 0 ≤ σ.net.req y j then
-        (σ.off y : WithTop ℤ) + σ.net.req y j else ⊤) ∧ Holds w ws σ t := by
-  rw [← pre_all]
-  refine foldLoop (fun k r t => r = encodeDist (B ⊓ pre (fun y =>
-      if σ.root y = i ∧ 0 ≤ σ.net.req y j then (σ.off y : WithTop ℤ) + σ.net.req y j else ⊤) k) ∧
-      Holds w ws σ t) ⟨by simp, h⟩ (fun y r t ⟨e, ht⟩ => ?_) fun _ _ h => h
-  subst e
-  unfold flatStep
-  refine rd (ht.lt_root y) (ht.root y) <| rd (ht.lt_off y) (ht.off y) <|
-    rd (ht.lt_req y j) (ht.req y j) ?_
-  refine cl (ht.addT (hw.add (ho y) (hr y))) fun _ _ ⟨e, h₁⟩ => ?_
-  subst e
-  refine cl (minT h₁) fun _ _ ⟨e, h₁⟩ => ?_
-  subst e
-  simp only [Fin.val_inj, even_iff]
-  split_ifs with h₂ h₃ <;> refine Memory.FramedTriple.pure ⟨?_, h₁⟩ <;> rw [pre_succ _ y.isLt]
-  · simp [h₂, h₃.1, inf_assoc]
-  · by_cases h₄ : 0 ≤ σ.net.req y j
-    · simp [show σ.net.req y j = ⊤ by simpa [h₄] using h₃]
-    · simp [h₄]
-  · simp [h₂]
-
 /-- What is known about the times since the first time-points. -/
 private abbrev OffBd (M : ℕ) (o : Fin n → ℤ) : Prop := ∀ x, 0 ≤ o x ∧ o x + M ≤ (n * M : ℕ)
 
@@ -210,26 +182,103 @@ private theorem NetBd.flatten {N : ExtendedSTNU (Fin n) (Fin m) ℤ} (h : NetBd 
   lower k := (h.lower k).mono (le_mul_of_fin (N.act k))
   upper k := (h.upper k).mono (le_mul_of_fin (N.act k))
 
-private theorem flatCell_triple (h : Holds w ws σ s) (hw : Room w (n * M)) (hbd : NetBd σ.net M)
-    (ho : OffBd M σ.off) (i j : Fin n) :
-    HT w s (flatCell ((⟨n, m, ws⟩, i), j)) (4 * n + 4) fun _ t =>
-      Holds w ws { σ with P := set2 σ.P i j ((σ.net.flatten σ.root σ.off).req i j) } t := by
-  unfold flatCell
+/-- What is left of a requirement at its place. -/
+private def negPlace (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (r : Fin n → Fin n) (i j : Fin n) :
+    WithTop ℤ :=
+  if r i = r j then ⊤ else if N.req i j < 0 then N.req i j else ⊤
+
+/-- What the requirement from `y` to `j` contributes to the entry from `i` to `j`. -/
+private def moved (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (r : Fin n → Fin n) (o : Fin n → ℤ)
+    (i j y : Fin n) : WithTop ℤ :=
+  if r y = i then if r i = r j then ⊤ else if 0 ≤ N.req y j then o y + N.req y j else ⊤ else ⊤
+
+private theorem flatten_req (N : ExtendedSTNU (Fin n) (Fin m) ℤ) (r : Fin n → Fin n)
+    (o : Fin n → ℤ) (i j : Fin n) :
+    (N.flatten r o).req i j = negPlace N r i j ⊓ pre (moved N r o i j) n := by
+  rw [pre_all]
+  unfold ExtendedSTNU.flatten negPlace moved
+  dsimp only
+  by_cases h : r i = r j
+  · simp [h]
+  · simp only [h, ite_false, ite_and]
+
+private theorem flatNeg_triple (h : Holds w ws σ s) (h1 : Fits w 1) (i j : Fin n) :
+    HT w s (flatNeg ((⟨n, m, ws⟩, i), j)) 4 fun _ t =>
+      Holds w ws { σ with P := set2 σ.P i j (negPlace σ.net σ.root i j) } t := by
+  unfold flatNeg
   refine rd (h.lt_root i) (h.root i) <| rd (h.lt_root j) (h.root j) <|
     rd (h.lt_req i j) (h.req i j) ?_
-  rw [codd_eq]
-  refine cl (flatStep_loop h hw i j _ ho.bd fun y =>
-    (hbd.req y j).mono (le_mul_of_fin y)) fun _ t ⟨e, h₁⟩ => ?_
-  subst e
-  unfold putP
-  have hv : (if (σ.root i : ℕ) = σ.root j then 1 else encodeDist ((if σ.net.req i j < 0 then
-      σ.net.req i j else ⊤) ⊓ Finset.univ.inf fun y => if σ.root y = i ∧ 0 ≤ σ.net.req y j then
-        (σ.off y : WithTop ℤ) + σ.net.req y j else ⊤)) =
-      encodeDist ((σ.net.flatten σ.root σ.off).req i j) := by
-    simp only [ExtendedSTNU.flatten, Fin.val_inj]
+  have hv : (if (σ.root i : ℕ) = σ.root j then 1 else
+      if encodeDist (σ.net.req i j) % 2 = 1 then encodeDist (σ.net.req i j) else 1) =
+        encodeDist (negPlace σ.net σ.root i j) := by
+    rw [codd_eq, negPlace]
+    simp only [Fin.val_inj]
     split_ifs <;> simp
   rw [hv]
-  exact (h₁.wr_P i j (hw.code ((hbd.flatten ho).req i j))).mono (by omega) fun _ _ h => h
+  refine h.wr_P i j ?_
+  unfold negPlace
+  split_ifs
+  exacts [fit_top h1, h.req i j ▸ h.fit _, fit_top h1]
+
+private theorem flatMove_triple (h : Holds w ws σ s) (hw : Room w (n * M)) (hbd : NetBd σ.net M)
+    (ho : OffBd M σ.off) (y j : Fin n) :
+    HT w s (flatMove ((⟨n, m, ws⟩, y), j)) 8 fun _ t =>
+      Holds w ws { σ with
+        P := set2 σ.P (σ.root y) j
+          (σ.P (σ.root y) j ⊓ moved σ.net σ.root σ.off (σ.root y) j y) } t := by
+  have hadd := hw.add (ho.bd y) ((hbd.req y j).mono (le_mul_of_fin y))
+  unfold flatMove
+  refine rd (h.lt_root y) (h.root y) <| rd (h.lt_root _) (h.root _) <|
+    rd (h.lt_root j) (h.root j) <| rd (h.lt_off y) (h.off y) <| rd (h.lt_req y j) (h.req y j) ?_
+  refine cl (h.addT hadd) fun _ _ ⟨e, h₁⟩ => ?_
+  subst e
+  have hv : (if (σ.root (σ.root y) : ℕ) = σ.root j then 1 else
+      if encodeDist (σ.net.req y j) % 2 = 0 then encodeDist ((σ.off y : WithTop ℤ) + σ.net.req y j)
+      else 1) = encodeDist (moved σ.net σ.root σ.off (σ.root y) j y) := by
+    have he : encodeDist (σ.net.req y j) % 2 = 0 ↔ 0 ≤ σ.net.req y j ∧ σ.net.req y j ≠ ⊤ := by
+      rw [← Nat.mod_two_ne_one, Ne, odd_iff, not_or, not_lt]
+    simp only [moved, Fin.val_inj, he, ite_true]
+    by_cases ht : σ.net.req y j = ⊤
+    · simp [ht]
+    · simp only [ht, ne_eq, not_false_eq_true, and_true]
+      split_ifs <;> simp
+  rw [hv]
+  refine (h₁.min_P (σ.root y) j ?_).mono (by omega) fun _ _ h => h
+  unfold moved
+  rw [ite_eq_left rfl]
+  split_ifs
+  exacts [fit_top (hw.fits.of_le (by omega)), fit_add hadd, fit_top (hw.fits.of_le (by omega))]
+
+/-- The nonnegative requirements move one after the other. -/
+private theorem flatMove_loop (h : Holds w ws σ s) (hw : Room w (n * M)) (hbd : NetBd σ.net M)
+    (ho : OffBd M σ.off) (hP : σ.P = negPlace σ.net σ.root) :
+    HT w s (forRangeProg flatMoveRow ⟨n, m, ws⟩ n) ((8 * n + 1) * n) fun _ t =>
+      Holds w ws { σ with P := (σ.net.flatten σ.root σ.off).req } t := by
+  set g := moved σ.net σ.root σ.off with hg
+  refine loop (fun y t => Holds w ws { σ with P := fun i j => σ.P i j ⊓ pre (g i j) y } t)
+    (by simpa using h) (fun y t ht => ?_) fun t ht => ht.cast (by
+      congr 1; funext i j; rw [flatten_req, hP])
+  unfold flatMoveRow
+  refine rd ht.pos rfl ?_
+  refine (loop (c := 8) (fun j t => Holds w ws { σ with
+    P := fun i k => σ.P i k ⊓ pre (g i k) (if k.val < j then y + 1 else y) } t)
+    (by simpa using ht) (fun j t ht => ?_) fun t ht => ht.cast (by simp)).mono
+      (show 8 * n ≤ _ by omega) fun _ _ h => h
+  refine (flatMove_triple ht hw hbd ho y j).mono le_rfl fun _ _ h₁ => h₁.cast ?_
+  congr 1
+  funext i k
+  unfold set2
+  by_cases hk : k = j
+  · subst hk
+    by_cases hi : i = σ.root y
+    · subst hi
+      simp [pre_succ _ y.isLt, inf_assoc, hg]
+    · have : g i k y = ⊤ := by simp [hg, moved, Ne.symm hi]
+      simp [hi, pre_succ _ y.isLt, this]
+  · have : k.val ≠ j.val := fun h => hk (Fin.ext h)
+    simp only [hk, and_false, ite_false]
+    congr 2
+    exact if_congr (by omega) rfl rfl
 
 private theorem copyReq_triple (h : Holds w ws σ s) (i j : Fin n) :
     HT w s (copyReq ((⟨n, m, ws⟩, i), j)) 2 fun _ t =>
@@ -251,7 +300,7 @@ private theorem flatWait_triple (h : Holds w ws σ s) (h1 : Fits w 1) (x : Fin n
 
 /-- A bound for the memory operations of `flattenProg`. -/
 def flattenCost (n m : ℕ) : ℕ :=
-  1 + n + (9 * m + 1) * n + ((4 * n + 4) * n + 1) * n + (2 * n + 1) * n + (4 * m + 1) * n
+  1 + n + (9 * m + 1) * n + (4 * n + 1) * n + (8 * n + 1) * n + (2 * n + 1) * n + (4 * m + 1) * n
 
 /-- The first time-points of the groups and the times since then. -/
 abbrev groupRoots (N : ExtendedSTNU (Fin n) (Fin m) ℤ) : (Fin n → Fin n) × (Fin n → ℤ) :=
@@ -293,10 +342,11 @@ theorem flattenProg_triple (h : Holds w ws σ s) (hw : Room w (n * M)) (hn : Fit
   refine rd h.pos rfl ?_
   refine cl (initRoot_loop h hn) fun _ _ h₁ => ?_
   refine cl (rootRounds_loop h₁ hw hbd hN hρ (by simpa using hρn) rfl ho) fun _ _ h₂ => ?_
-  refine cl (fill_loop (c := 4 * n + 4) (row := flatRow) (cell := flatCell)
+  refine cl (fill_loop (c := 4) (row := flatNegRow) (cell := flatNeg)
     (τ := fun A => { σ with P := A, root := (groupRoots σ.net).1, off := (groupRoots σ.net).2 })
-    (F := (flat σ.net).req) (fun _ => rfl)
-    (fun h i j _ => flatCell_triple h hw hbd hb i j) h₂) fun _ _ h₃ => ?_
+    (F := negPlace σ.net (groupRoots σ.net).1) (fun _ => rfl)
+    (fun h i j _ => flatNeg_triple h (hw.fits.of_le (by omega)) i j) h₂) fun _ _ h₃ => ?_
+  refine cl (flatMove_loop h₃ hw hbd hb rfl) fun _ _ h₃ => ?_
   refine cl (fill_loop (c := 2) (row := copyReqRow) (cell := copyReq)
     (τ := fun A => { σ with
       net := { σ.net with req := A }

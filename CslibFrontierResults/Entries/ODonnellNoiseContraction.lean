@@ -21,6 +21,12 @@ register_result "odonnell-noise-op-lp-contraction" where
       locator := "arXiv:2105.10386v1, §2.6, printed p. 63" }
   ]
   theorems := [Cslib.BitString.lpNorm_noiseOp_le]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed p. 63, Exercise 2.33; Def 2.46 p. 55; \
+    §1.3 L^p norm): lpNorm_noiseOp_le matches Exercise 2.33 exactly for all p >= 1, rho in [-1, \
+    1], and real functions on any finite cube."
   scope := "For every real function f on a finite cube, ρ ∈ [−1, 1], and p ≥ 1, \
     ‖T_ρ f‖_p ≤ ‖f‖_p. Derived as the constant-vector specialization of the multi-parameter \
     contraction bound (Exercise 2.35(d))."
@@ -36,6 +42,13 @@ register_result "odonnell-noise-op-abs-bound" where
     Cslib.BitString.abs_noiseOp_le,
     Cslib.BitString.abs_noiseOp_eq_iff
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6, printed p. 63, Exercise 2.34; Def 2.46 p. 55): \
+    abs_noiseOp_le and abs_noiseOp_eq_iff match both the pointwise inequality (for rho in [-1, 1]) \
+    and the constant-sign equality characterization (for -1 < rho < 1) over any finite coordinate \
+    type."
   scope := "For every real function f on a finite cube and ρ ∈ [−1, 1], |T_ρ f(x)| ≤ T_ρ |f|(x) \
     pointwise (requiring |ρ| ≤ 1 so the noise weights are nonnegative). When −1 < ρ < 1, equality \
     at any point x holds if and only if f is everywhere nonnegative or everywhere nonpositive."
@@ -57,6 +70,12 @@ register_result "odonnell-coord-noise-op" where
     Cslib.BitString.lpNorm_coordNoiseOp_le,
     Cslib.BitString.lpNorm_multiNoiseOp_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against O'Donnell \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §2.6 Exercise 2.35, pp. 63-64): coordNoiseOp and \
+    multiNoiseOp match the definitions, and all eight registered theorems faithfully cover the \
+    Laplacian identity and parts (a)-(d) including L^p contraction for p >= 1 and rho_i in [-1, 1]."
   scope := "Defines T_ρ^i f = ρ f + (1 − ρ) E_i f = E_i f + ρ L_i f and proves: (a) the algebraic \
     flip-average formula (1+ρ)/2 · f(x) + (1−ρ)/2 · f(x^{⊕i}), which for ρ ∈ [−1, 1] is the \
     expectation over a ρ-correlated replacement of coordinate i; (b) semigroup law \

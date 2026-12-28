@@ -12,6 +12,7 @@ public import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.SparseInstance
 public import CslibFrontier.Computability.WordRAM.Time
 public import Mathlib.Basic.Real.Basic
 import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.InstantaneousReaction
+import CslibFrontier.Algorithms.TemporalNetworks.Uncertainty.UpperCaseInitial
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.CheckerRounds
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.InitialPotential
 import CslibFrontier.Algorithms.WordRAM.TemporalNetworks.Layout
@@ -65,6 +66,7 @@ namespace Cslib.Algorithms.WordRAM.TemporalNetworks
 open Cslib.DataStructure Cslib.WordRAM Cslib.WordRAM.Realization
 open Cslib.DataStructure.PriorityQueue
 open Cslib.Algorithms.Lean.Dijkstra.Native Cslib.Algorithms.Lean.Dijkstra.Native.Fibonacci
+open Cslib.Algorithms.ShortestPaths
 open Cslib.Algorithms.TemporalNetworks
 
 /-- The number of cells that the program allocates. -/
@@ -318,11 +320,11 @@ private theorem firstProg_spec (I : SparseInstance) {w : ℕ} (hw : Fits w I.wor
     {s : Memory.State} (hf : s.frontier = I.base + cells I.n I.m I.reqs.length)
     (hs : HoldsRound I.places I.net I.tables (I.start (Vector.replicate I.n 0)) s.mem) :
     let A := I.reqs ++ I.net.lowerArcs
-    let h := (STNU.relaxPass A)^[I.n] 0
+    let h := (InPlace.relaxPass A)^[I.n] 0
     firstSafe w I.args s ∧ Memory.FramedTriple w s (firstProg I.args)
       ((1 + 6 * I.reqs.length + 6 * I.m) * I.n + (5 * I.reqs.length + 5 * I.m))
       (Set.Ico I.places.pot (I.places.pot + I.n)) fun b t =>
-        b = (open Classical in if STNU.IsPotential A h then 1 else 0) ∧ t.frontier = s.frontier ∧
+        b = (open Classical in if InPlace.IsPotential A h then 1 else 0) ∧ t.frontier = s.frontier ∧
           ∀ p : Fin I.n, t.mem (I.places.pot + p) = Signed.encode (h p) := by
   intro A h
   obtain ⟨z₁, z₂, z₃, z₄⟩ := I.sizes
@@ -456,20 +458,20 @@ private theorem checkProg_spec (I : SparseInstance) {w : ℕ} (hw : Fits w I.wor
   -- The first potential.
   obtain ⟨safe₂, T₂⟩ := firstProg_spec I hw (f₁.trans f₀) h₁
   set A := I.reqs ++ I.net.lowerArcs
-  set h := (STNU.relaxPass A)^[I.n] 0
+  set h := (InPlace.relaxPass A)^[I.n] 0
   obtain ⟨b, s₂, r₂, e₂, T₂, m₂, ⟨hb, f₂, h₂⟩, wf₂⟩ := (T₂.wellFormed wf₁).exists_eq
   have k₂ (a : ℕ) (ha : a < s₁.frontier) (h : a < I.places.pot ∨ I.places.single ≤ a) :
       s₂.mem a = s₁.mem a := m₂.2 a ha (by rw [Set.mem_Ico]; omega)
   obtain ⟨hE₂, hE₂'⟩ := hE₁.congr (fun a ha => k₂ a (by have := hfoot ha; omega)
     (.inl (by have := hfoot ha; omega))) f₂.ge wf₂.frontier_fits
-  have hpot : STNU.IsPotential A h ↔ I.net.IsLowerPotential I.net.req h :=
+  have hpot : InPlace.IsPotential A h ↔ I.net.IsLowerPotential I.net.req h :=
     STNU.isPotential_iff leastReq_le mem_of_leastReq_eq
   -- The rounds.
-  have hrun (hA : STNU.IsPotential A h) := runProg_spec I hw wf₂ (f₂.trans (f₁.trans f₀))
+  have hrun (hA : InPlace.IsPotential A h) := runProg_spec I hw wf₂ (f₂.trans (f₁.trans f₀))
     (I.holdsRound_start h₁ (fun a ha => k₂ a (by change a < I.places.out at ha; omega)) h₂)
     (hpot.mp hA) (STNU.relaxPass_iterate_spec I.within leastReq_le mem_of_leastReq_eq
       (hpot.mp hA)).2 hE₂ (hE₂'.trans (hE₁'.trans hE₀'))
-  have hno (hA : ¬ STNU.IsPotential A h) :
+  have hno (hA : ¬ InPlace.IsPotential A h) :
       ¬ I.net.IsDynamicallyControllable .instantaneous := by
     intro hdc
     obtain ⟨t, ht⟩ := hdc.exists_isLowerPotential I.wellFormed .requirement
@@ -500,7 +502,7 @@ private theorem checkProg_spec (I : SparseInstance) {w : ℕ} (hw : Fits w I.wor
   rw [ht]
   refine .bind_same ((T₂.frame_mono (Set.subset_univ _)).mono le_rfl fun b' t ⟨hb', ht⟩ => ?_)
   rw [hb', ht, hb]
-  by_cases hA : STNU.IsPotential A h
+  by_cases hA : InPlace.IsPotential A h
   · rw [ite_eq_left hA, ite_eq_right one_ne_zero]
     exact (hrun hA).2
   · rw [ite_eq_right hA, ite_eq_left rfl]

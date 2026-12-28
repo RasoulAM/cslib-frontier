@@ -23,6 +23,11 @@ register_result "entropic-region-non-closure" where
     entropicRegion_ssubset_almostEntropic
   ]
   review := .recorded
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): source unavailable; \
+    Lean statements in EntropicConeNonClosure.lean:156 and :255 are internally clean and \
+    non-vacuous, but ZhangYeung1997 (IEEE TIT, doi:10.1109/18.641561) is paywalled and could not \
+    be inspected directly. Not yet verified."
   scope := "Finite-alphabet random variables modeled as PMF (∀ i : Fin n, α i) over \
     Cslib.Probability.PMF. Proves that any entropic vector whose restriction to three coordinates \
     matches the pairwise-independent XOR profile (h{i} = h{j} = h{k} = c and all pairs/triple \

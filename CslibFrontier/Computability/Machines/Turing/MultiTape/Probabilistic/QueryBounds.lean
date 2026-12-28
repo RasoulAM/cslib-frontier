@@ -11,6 +11,7 @@ public import CslibFrontier.Computability.Machines.Turing.MultiTape.Machine.Fini
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.Oracle
 public import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount
 public import CslibFrontier.Languages.Probabilistic.Oracle.Substitution
+import CslibFrontier.Languages.Probabilistic.QueryCount.Support
 
 /-!
 # External query bounds from the machine clock
@@ -35,6 +36,8 @@ reply-prefix invariance of the native run with the existing finite-storage simul
   exact typed program.
 * `Turing.MultiTapePTM.runOracle_eq_simulate_take`: simulating `machine.runOracle` with
   clock-truncated external replies preserves the exact `ProbOracleComp` program.
+* `Turing.MultiTapePTM.isQueryBounded_ptm_runFrom`: total call count (`≤ 2 * fuel`) for
+  `runFrom` with fair-coin samples and external word queries.
 
 ## References
 
@@ -277,5 +280,34 @@ theorem runOracle_eq_simulate_take (machine : MultiTapePTM k Symbol Control Oper
       exact ProbOracleComp.simulate_query _ (oracle, word)
   simp only [hsample, hquery]
   exact htake
+
+/-- A `fuel`-step `MultiTapePTM.runFrom` computation with fair-coin samples and external word
+queries makes at most `2 * fuel` total calls (samples plus external queries). -/
+theorem isQueryBounded_ptm_runFrom {k : ℕ} {Control Op : Type} [DecidableEq Op]
+    (M : MultiTapePTM k Bool Control Op) {inp : List Bool} (fuel : ℕ)
+    (cfg : MultiTapeMachine.Config k Bool Control Op inp) :
+    OracleComp.IsQueryBounded (M.runFrom (ProbOracleComp.sample (ProbComp.uniform Bool))
+      (fun op w => ProbOracleComp.query (spec := fun _ : Op × List Bool => List Bool) (op, w))
+      fuel cfg) (2 * fuel) := by
+  induction fuel generalizing cfg with
+  | zero =>
+    rw [runFrom_zero]
+    exact OracleComp.IsCostBounded.pure _ 0
+  | succ f ih =>
+    rw [runFrom_succ]
+    cases cfg.tapes.state with
+    | none => exact OracleComp.IsCostBounded.pure _ _
+    | some ctrl =>
+      have hsamp : OracleComp.IsQueryBounded
+          (ProbOracleComp.sample (spec := fun _ : Op × List Bool => List Bool)
+            (ProbComp.uniform Bool)) 1 := by
+        rw [ProbOracleComp.sample, OracleComp.substitute_eq_interpret]
+        exact (ProbComp.isQueryBounded_uniform Bool).interpret fun _ =>
+          OracleComp.IsCostBounded.query _
+      refine (hsamp.bind (m := 1 + 2 * f) fun coin => ?_).mono (by omega)
+      cases M.tr ctrl cfg.tapes.inputSymbol cfg.tapes.workTapeSymbols cfg.answerSymbols coin with
+      | step _ _ _ => exact (ih _).mono (by omega)
+      | query _ _ => exact ((OracleComp.IsCostBounded.query (cost := fun _ => 1) _).bind
+          fun _ => ih _).mono (by omega)
 
 end Turing.MultiTapePTM

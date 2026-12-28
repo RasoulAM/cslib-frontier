@@ -1493,21 +1493,17 @@ theorem wordProtocolBlind_receiver_blindness
       (PMF.map (Option.map OPRF1BlindState.requestWord)
         (wordProtocolBlind F n d cfg H input₁).eval)
       (2 / 2 ^ n : ℝ≥0) := by
-  have h1 := oprf1_receiver_blindness F.toPrimeOrderGroupFamily n d hh₀ hh₁
+  have h1 := oprf1_receiver_blindness F n d hh₀ hh₁
   have hmap (inp : List Byte) (h : F.Carrier d) (hh : h ≠ 0)
       (hG : H.hashToGroup cfg.hashToGroupDST inp = F.encode d h) :
       PMF.map (Option.map OPRF1BlindState.requestWord)
           (wordProtocolBlind F n d cfg H inp).eval =
-        PMF.map some
-          (PMF.map OPRF1BlindState.requestWord
-            (oprfBlind1Word F.toPrimeOrderGroupFamily n d (F.encode d h)).eval) := by
+        PMF.map (Option.map OPRF1BlindState.requestWord)
+          (oprfBlind1Word F n d (F.encode d h)).eval := by
     simp only [wordProtocolBlind, hG, WordPPT.wordBlind, WordPPT.wordCheckNonzero_encode,
-      decide_eq_true hh, ↓reduceIte, ProbComp.eval_map]
-    rw [PMF.map_comp]
-    change PMF.map (some ∘ OPRF1BlindState.requestWord) _ = _
-    exact (PMF.map_comp _ _ _).symm
+      decide_eq_true hh, ↓reduceIte]
   rw [hmap input₀ h₀ hh₀ hG₀, hmap input₁ h₁ hh₁ hG₁]
-  exact h1.map some
+  exact h1
 
 /-! ### Batch soundness (`1 / q`) and Fiat–Shamir ROM security -/
 

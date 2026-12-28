@@ -18,12 +18,21 @@ register_result "gap-mktp-local-xor-formulas" where
   sources := [
     { paper := ChenHiraharaOliveiraPichRajgopalSanthanam2020,
       theorem := "Proposition 63, [OPS19] Gap-MKtP bullet",
-      locator := "ECCC TR19-168, Appendix A.2, p. 52; Section 2.5, Definition 11, p. 13" }
+      locator := "arXiv:1911.08297v1 (52 pp. full version matching TR19-168), Appendix A.2, \
+        p. 52; Section 2.5, Definition 11, p. 13" }
   ]
   theorems := [
     Cslib.Kolmogorov.localXorFormulaClass_gapMKtP_linear,
     Cslib.Kolmogorov.localXorFormulaClass_gapMKtP
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against CHOPRS2020 \
+    (arXiv:1911.08297v1, Appendix A.2, Proposition 63 [OPS19] Gap-MKtP bullet, p. 52; Section 2.5, \
+    Definition 11, p. 13): faithful. All Definition 11 parameters ([N, poly(s), 1] and Formula-XOR \
+    size N*poly(s)) match the source, with the stronger threshold range and lack of EXP oracle \
+    claim clearly documented in scope. Pinned source: https://arxiv.org/pdf/1911.08297.pdf \
+    (arXiv:1911.08297v1, 52 pp. full version matching TR19-168, SHA-256 e3851494208edda6)."
   scope := "Unconditional, nonuniform. For all thresholds s₁ ≤ s₂ (functions of the input length \
     N, no gap needed), one fixed oracle and, at each length N, an oracle formula over parities of \
     the input with at most N oracle gates and adaptivity 1 separates Kt ≤ s₁ from Kt > s₂. Each \

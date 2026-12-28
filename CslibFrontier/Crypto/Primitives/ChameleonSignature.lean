@@ -15,12 +15,10 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.Words
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Computability.Probabilistic.Oracle.StatefulSubstitution
 import CslibFrontier.Crypto.Game.Linear
-import CslibFrontier.Languages.Probabilistic.Norm
 import CslibFrontier.Languages.Probabilistic.Oracle.Simulation
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
-import CslibFrontier.Languages.Probabilistic.UniformNat.Support
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.EncLen
+import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizeOraclePPT
@@ -57,19 +55,26 @@ both generically over any typed `ChameleonHash` and `Signature.Scheme` and compu
    `dlChameleonSigVerify`, `dlChameleonSigAdapt`, `dlChameleonSigEufCmaGame`):**
    Instantiates hash-then-sign over `PrimeOrderGroupFamily.dlChameleonHash` for any
    `DecodablePrimeOrderGroupFamily` `F` using fair-coin valid key generation
-   (`dlChameleonWordKeyGenProb`), fair-coin randomness (`sampleExp`), polynomial-time word forging
-   (`dlChameleonForgeNat`), and an arbitrary `WordSignatureScheme` `S`:
-   - **Correctness, subgroup/key/framing validation, and statistical non-transferability
-     (`dlChameleonSigVerify_eq_false_of_isElem_false`, `dlChameleonSigVerify_encode_zero`,
-     `dlChameleonSigVerify_eq_false_of_ne_encProd`, `dlChameleonSigVerify_sign`,
-     `dlChameleonSigVerify_sign_keyGen`, `dlChameleonSigVerify_adapt`,
-     `advantage_dlChameleonSigAdapt_sign_le`):** verification enforces canonical prime-order
-     subgroup membership `F.isElem (d, encPk)`, rejects the identity chameleon public key
-     `F.encode d 0` and non-canonical signature pair framings, honest fair-coin key generation
-     always emits a canonical non-identity subgroup element, honest and adapted signatures verify
-     on canonical `ZMod (F.order d)` message words (`ValidPedersenMessage`), and online-offline
-     adapted signatures lie within `2 / 2 ^ n` statistical distance of fresh signatures for any
-     valid key-trapdoor pair.
+   (`dlChameleonWordKeyGenProb`), strictly nonzero fair-coin randomness (`sampleNonzeroExp`),
+   fail-closed input validation, polynomial-time word forging (`dlChameleonForgeNat`), and an
+   arbitrary `WordSignatureScheme` `S`:
+   - **Correctness, subgroup/key/framing/nonzero-randomness validation, and statistical
+     non-transferability (`dlChameleonSigVerify_eq_false_of_isElem_false`,
+     `dlChameleonSigVerify_encode_zero`, `dlChameleonSigVerify_eq_false_of_ne_encProd`,
+     `dlChameleonSigVerify_zero_rand`, `encodePedersenCommit_ne_of_dlChameleonSigVerify`,
+     `dlChameleonSigSign_eq_pure_none_of_isElem_false`, `dlChameleonSigSign_encode_zero`,
+     `dlChameleonSigSign_eq_pure_none_of_invalid_msg`,
+     `zero_rand_notMem_support_dlChameleonSigSign`, `none_notMem_support_dlChameleonSigSign`,
+     `dlChameleonSigVerify_sign`, `dlChameleonSigVerify_sign_keyGen`,
+     `dlChameleonSigVerify_adapt`, `advantage_dlChameleonSigAdapt_sign_le`):** signing,
+     verification, and adaptation fail closed on invalid or identity chameleon public keys,
+     non-canonical message/trapdoor/randomness words, non-canonical pair framings, and zero
+     randomness or zero trapdoors; honest fair-coin key generation always emits a canonical
+     non-identity subgroup element; every verifying signature binds its commitment digest uniquely
+     to the recipient public key; honest and adapted signatures verify on canonical
+     `ZMod (F.order d)` message words (`ValidPedersenMessage`); and online-offline adapted
+     signatures lie within `2 * (F.order d)⁻¹ + 2 / 2 ^ n` statistical distance of fresh signatures
+     for any valid key-trapdoor pair.
    - **Certified PPT EUF-CMA reduction (`dlChameleonSigToBaseForger`,
      `dlChameleonSigToCollisionFinder`, `succProbability_dlChameleonSigEufCmaGame_le`,
      `succProbability_dlChameleonSigEufCmaGame_le_discreteLog`, `eufCMA_dlChameleonSig`):** any
@@ -109,12 +114,23 @@ both generically over any typed `ChameleonHash` and `Signature.Scheme` and compu
   `Cslib.Crypto.ChameleonSignature.dlChameleonSigVerify_eq_false_of_isElem_false`,
   `Cslib.Crypto.ChameleonSignature.dlChameleonSigVerify_encode_zero`,
   `Cslib.Crypto.ChameleonSignature.dlChameleonSigVerify_eq_false_of_ne_encProd`,
+  `Cslib.Crypto.ChameleonSignature.dlChameleonSigVerify_zero_rand`,
+  `Cslib.Crypto.ChameleonSignature.encodePedersenCommit_ne_of_dlChameleonSigVerify`,
+  `Cslib.Crypto.ChameleonSignature.dlChameleonSigSign_eq_pure_none_of_isElem_false`,
+  `Cslib.Crypto.ChameleonSignature.dlChameleonSigSign_encode_zero`,
+  `Cslib.Crypto.ChameleonSignature.dlChameleonSigSign_eq_pure_none_of_invalid_msg`,
+  `Cslib.Crypto.ChameleonSignature.zero_rand_notMem_support_dlChameleonSigSign`,
+  `Cslib.Crypto.ChameleonSignature.none_notMem_support_dlChameleonSigSign`,
+  `Cslib.Crypto.ChameleonSignature.dlChameleonSigAdapt_eq_none_of_ne_encProd`,
+  `Cslib.Crypto.ChameleonSignature.dlChameleonSigAdapt_zero_td`,
+  `Cslib.Crypto.ChameleonSignature.dlChameleonSigAdapt_zero_rand`,
   `Cslib.Crypto.ChameleonSignature.dlChameleonSigVerify_sign`,
   `Cslib.Crypto.ChameleonSignature.dlChameleonSigVerify_sign_keyGen`,
   `Cslib.Crypto.ChameleonSignature.dlChameleonSigVerify_adapt`,
   `Cslib.Crypto.ChameleonSignature.advantage_dlChameleonSigAdapt_sign_le`: efficiency, canonical
-  subgroup/non-identity key and signature-framing validation, correctness (including honest
-  keygen), and `2 / 2 ^ n` fair-coin non-transferability for DL chameleon signatures.
+  subgroup/non-identity key, signature-framing, and nonzero-randomness/trapdoor validation,
+  recipient-binding, correctness (including honest keygen), and
+  `2 * (F.order d)⁻¹ + 2 / 2 ^ n` fair-coin non-transferability for DL chameleon signatures.
 * `Cslib.Crypto.ChameleonSignature.isOraclePPT_dlChameleonSigToBaseForger`,
   `Cslib.Crypto.ChameleonSignature.isPPTOn_dlChameleonSigToCollisionFinder`,
   `Cslib.Crypto.ChameleonSignature.succProbability_dlChameleonSigEufCmaGame_le`,
@@ -241,9 +257,8 @@ theorem succProbability_eufCmaExperiment_trapdoorForger_eq_one
       ProbComp.eval ((scheme ch (pure (hk, td)) base).eufCmaExperiment
         (trapdoorForger ch td m₀ m₁)) = PMF.pure true := by
     simp only [Signature.Scheme.eufCmaExperiment, forgeExperiment, trapdoorForger, scheme,
-      ProbOracleComp.runLogWith, ProbOracleComp.runState_bind, ProbOracleComp.runState_query,
-      ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure, ProbOracleComp.logOracle_run,
-      Signer.ofSign_apply, ProbComp.eval_uniform, pmf_norm]
+      ProbOracleComp.runLogWith, ProbOracleComp.logOracle_run, Signer.ofSign_apply,
+      ProbComp.eval_uniform, rhl_inline]
     refine (PMF.bind_congr_on_support _ _ _ fun bkeys hbkeys => ?_).trans (PMF.bind_const _ _)
     refine (PMF.bind_congr_on_support _ _ _ fun r₀ _ => ?_).trans (PMF.bind_const _ _)
     refine (PMF.bind_congr_on_support _ _ _ fun σ₀ hσ₀ => ?_).trans (PMF.bind_const _ _)
@@ -259,44 +274,83 @@ section DiscreteLogWord
 
 variable (F : DecodablePrimeOrderGroupFamily) (S : WordSignatureScheme)
 
-/-- Fair-coin word-level signing for the DL chameleon signature scheme: draws `r ← F.sampleExp n d`,
-hashes `(ofBits m, r)` via `F.encodePedersenCommit`, signs the digest under `S.sign ssk`, and
-returns `encProd encBits encBits (r.bits, σ)`. -/
+/-- Fair-coin word-level signing for the DL chameleon signature scheme: validates canonical
+prime-order subgroup membership `F.isElem (d, encPk)`, non-identity `encPk != F.encode d 0`, and
+canonical message `F.validPedersenMessageBool d m` (failing closed with `none` otherwise), draws
+strictly nonzero randomness `r ← F.sampleNonzeroExp n d`, hashes `(ofBits m, r)` via
+`F.encodePedersenCommit`, signs the digest under `S.sign ssk`, and returns
+`some (encProd encBits encBits (r.bits, σ))`. -/
 @[expose] noncomputable def dlChameleonSigSign (n : ℕ) (d : F.Desc)
-    (encPk ssk m : List Bool) : ProbComp (List Bool) := do
-  let r ← F.sampleExp n d
-  let digest := F.encodePedersenCommit (d, encPk, ofBits m, r)
-  let σ ← S.sign ssk digest
-  return encProd encBits encBits (r.bits, σ)
+    (encPk ssk m : List Bool) : ProbComp (Option (List Bool)) :=
+  if F.isElem (d, encPk) && (encPk != F.encode d 0) && F.validPedersenMessageBool d m then do
+    let r ← F.sampleNonzeroExp n d
+    let digest := F.encodePedersenCommit (d, encPk, ofBits m, r)
+    let σ ← S.sign ssk digest
+    return some (encProd encBits encBits (r.bits, σ))
+  else
+    return none
 
 /-- Deterministic word-level verification for the DL chameleon signature scheme: checks canonical
 prime-order subgroup membership `F.isElem (d, encPk)`, rejects the identity chameleon public key
 `F.encode d 0`, decodes `(rWord, σ)` from `sig` checking canonical `encProd encBits encBits` pair
-framing, checks that `m` and `rWord` are canonical modulo `F.order d`, and verifies `σ` on
-`F.encodePedersenCommit (d, encPk, ofBits m, ofBits rWord)` under `S.verify spk`. -/
+framing, checks that `m` is canonical and `rWord` is canonical and nonzero (`pair.1 != []`) modulo
+`F.order d`, and verifies `σ` on `F.encodePedersenCommit (d, encPk, ofBits m, ofBits rWord)` under
+`S.verify spk`. -/
 @[expose] def dlChameleonSigVerify (d : F.Desc) (encPk spk m sig : List Bool) : Bool :=
   let pair := (Decoder.bits.pair Decoder.bits).decode sig
   F.isElem (d, encPk) && (encPk != F.encode d 0) &&
     (encProd encBits encBits pair == sig) &&
     F.validPedersenMessageBool d m && F.validPedersenMessageBool d pair.1 &&
+    (pair.1 != []) &&
     S.verify spk (F.encodePedersenCommit (d, encPk, ofBits m, ofBits pair.1)) pair.2
 
-/-- Polynomial-time online / trapdoor adaptation on words: decodes `(r₀Word, σ₀)` from `sig` and
-computes `r' = dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀) (ofBits r₀Word) (ofBits m)`,
-returning `encProd encBits encBits (r'.bits, σ₀)` with zero calls to `S.sign`. -/
-@[expose] def dlChameleonSigAdapt (d : F.Desc) (td m₀ m sig : List Bool) : List Bool :=
+/-- Polynomial-time online/trapdoor adaptation on words: validates canonical nonzero trapdoor `td`,
+canonical messages `m₀` and `m`, canonical `encProd encBits encBits` signature framing, and
+canonical nonzero randomness `r₀Word`, then computes
+`r' = dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀) (ofBits r₀Word) (ofBits m)` and
+returns `some (encProd encBits encBits (r'.bits, σ₀))` when `r' ≠ 0`, failing closed with `none` on
+invalid inputs or zero forged randomness. -/
+@[expose] def dlChameleonSigAdapt (d : F.Desc) (td m₀ m sig : List Bool) : Option (List Bool) :=
   let pair := (Decoder.bits.pair Decoder.bits).decode sig
-  let r' := dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀) (ofBits pair.1) (ofBits m)
-  encProd encBits encBits (r'.bits, pair.2)
+  if F.validPedersenMessageBool d td && (td != []) &&
+      F.validPedersenMessageBool d m₀ && F.validPedersenMessageBool d m &&
+      (encProd encBits encBits pair == sig) &&
+      F.validPedersenMessageBool d pair.1 && (pair.1 != []) then
+    let r' := dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀) (ofBits pair.1) (ofBits m)
+    if r' == 0 then none
+    else some (encProd encBits encBits (r'.bits, pair.2))
+  else
+    none
+
+private theorem encode_ne_zero_of_validKey (d : F.Desc) {pk : F.Carrier d}
+    {sk : ZMod (F.order d)} (hvalid : (F.dlChameleonHash d).ValidKey pk sk) :
+    F.encode d pk ≠ F.encode d 0 := by
+  intro heq
+  have hpk0 : pk = 0 := F.encode_injective d heq
+  have hsmul : sk • F.generator d = (0 : ZMod (F.order d)) • F.generator d := by
+    rw [hvalid.2, hpk0, zero_smul]
+  exact hvalid.1 (F.smul_generator_injective d hsmul)
+
+private theorem bits_ne_nil_of_ne_zero {r : ℕ} (hr : r ≠ 0) : r.bits ≠ [] := by
+  intro h
+  have h0 := congrArg ofBits h
+  rw [ofBits_bits] at h0
+  exact hr h0
+
+private theorem validNonzero_bits (d : F.Desc) {r : ℕ} (hr0 : r ≠ 0) (hrlt : r < F.order d) :
+    F.validPedersenMessageBool d r.bits = true ∧ r.bits ≠ [] :=
+  ⟨(F.validPedersenMessageBool_eq_true_iff _ _).mpr
+    ⟨by simpa only [ofBits_bits] using hrlt, by simp only [ofBits_bits]⟩,
+  bits_ne_nil_of_ne_zero hr0⟩
 
 /-- Verification on an `encProd encBits encBits`-encoded `(rWord, σ)` signature enforces canonical
 subgroup membership `F.isElem (d, encPk)`, rejects the identity chameleon public key
-`F.encode d 0`, checks canonicality of `m` and `rWord`, and verifies `σ` on
-`F.encodePedersenCommit (d, encPk, ofBits m, ofBits rWord)`. -/
+`F.encode d 0`, checks canonicality of `m` and canonical nonzeroness of `rWord`, and verifies `σ`
+on `F.encodePedersenCommit (d, encPk, ofBits m, ofBits rWord)`. -/
 theorem dlChameleonSigVerify_encProd (d : F.Desc) (encPk spk m rWord σ : List Bool) :
     dlChameleonSigVerify F S d encPk spk m (encProd encBits encBits (rWord, σ)) =
       (F.isElem (d, encPk) && (encPk != F.encode d 0) && F.validPedersenMessageBool d m &&
-        F.validPedersenMessageBool d rWord &&
+        F.validPedersenMessageBool d rWord && (rWord != []) &&
         S.verify spk (F.encodePedersenCommit (d, encPk, ofBits m, ofBits rWord)) σ) := by
   unfold dlChameleonSigVerify
   rw [(Decoder.bits.pair Decoder.bits).decode_enc]
@@ -321,15 +375,143 @@ theorem dlChameleonSigVerify_eq_false_of_ne_encProd (d : F.Desc) (encPk spk m si
     dlChameleonSigVerify F S d encPk spk m sig = false := by
   simp only [dlChameleonSigVerify, beq_eq_false_iff_ne.mpr hne, Bool.and_false, Bool.false_and]
 
-/-- Adaptation on an `encProd encBits encBits`-encoded `(r₀Word, σ₀)` signature replaces `r₀Word` by
-the canonical bits of `dlChameleonForgeNat` while keeping `σ₀` unchanged. -/
+/-- `dlChameleonSigVerify` always rejects zero randomness (`rWord = []`), preventing
+key-independent digests. -/
+theorem dlChameleonSigVerify_zero_rand (d : F.Desc) (encPk spk m σ : List Bool) :
+    dlChameleonSigVerify F S d encPk spk m (encProd encBits encBits ([], σ)) = false := by
+  rw [dlChameleonSigVerify_encProd]
+  simp only [bne_self_eq_false, Bool.and_false, Bool.false_and]
+
+/-- **Recipient-binding of verifying signatures**: because `dlChameleonSigVerify` enforces
+canonical nonzero randomness modulo prime `F.order d`, no verifying signature under `pk₁` shares
+its commitment digest with any distinct recipient key `pk₂ ≠ pk₁`. -/
+theorem encodePedersenCommit_ne_of_dlChameleonSigVerify
+    {d : F.Desc} {pk₁ pk₂ : F.Carrier d} {spk m sig : List Bool}
+    (hne : pk₁ ≠ pk₂)
+    (hver : dlChameleonSigVerify F S d (F.encode d pk₁) spk m sig = true) :
+    let rWord := ((Decoder.bits.pair Decoder.bits).decode sig).1
+    F.encodePedersenCommit (d, F.encode d pk₁, ofBits m, ofBits rWord) ≠
+      F.encodePedersenCommit (d, F.encode d pk₂, ofBits m, ofBits rWord) := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  unfold dlChameleonSigVerify at hver
+  simp only [Bool.and_eq_true, bne_iff_ne, validPedersenMessageBool_eq_true_iff] at hver
+  obtain ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, ⟨hrlt, hrbits⟩⟩, hrnil⟩, _⟩ := hver
+  set rWord := ((Decoder.bits.pair Decoder.bits).decode sig).1
+  have hrpos : ofBits rWord ≠ 0 := fun h0 => hrnil (by rw [← hrbits, h0]; rfl)
+  have hrz : (ofBits rWord : ZMod (F.order d)) ≠ 0 := by
+    intro h0
+    have hdvd : F.order d ∣ ofBits rWord := (ZMod.natCast_eq_zero_iff _ _).mp h0
+    exact absurd (Nat.le_of_dvd (Nat.pos_of_ne_zero hrpos) hdvd) (by omega)
+  dsimp only
+  intro hcom
+  rw [encodePedersenCommit_encode, encodePedersenCommit_encode] at hcom
+  have hped := F.encode_injective d hcom
+  simp only [pedersenCommit] at hped
+  have hsmul : (ofBits rWord : ZMod (F.order d)) • pk₁ =
+      (ofBits rWord : ZMod (F.order d)) • pk₂ := add_left_cancel hped
+  have hpk : pk₁ = pk₂ := by
+    calc pk₁ = ((ofBits rWord : ZMod (F.order d))⁻¹ * (ofBits rWord : ZMod (F.order d))) • pk₁ := by
+          rw [inv_mul_cancel₀ hrz, one_smul]
+      _ = (ofBits rWord : ZMod (F.order d))⁻¹ • ((ofBits rWord : ZMod (F.order d)) • pk₁) :=
+          mul_smul _ _ _
+      _ = (ofBits rWord : ZMod (F.order d))⁻¹ • ((ofBits rWord : ZMod (F.order d)) • pk₂) := by
+          rw [hsmul]
+      _ = ((ofBits rWord : ZMod (F.order d))⁻¹ * (ofBits rWord : ZMod (F.order d))) • pk₂ :=
+          (mul_smul _ _ _).symm
+      _ = pk₂ := by rw [inv_mul_cancel₀ hrz, one_smul]
+  exact hne hpk
+
+/-- `dlChameleonSigSign` fails closed with `pure none` on any chameleon public key failing
+`F.isElem (d, encPk)`. -/
+theorem dlChameleonSigSign_eq_pure_none_of_isElem_false (n : ℕ) (d : F.Desc)
+    (encPk ssk m : List Bool) (hnot : F.isElem (d, encPk) = false) :
+    dlChameleonSigSign F S n d encPk ssk m = pure none := by
+  simp only [dlChameleonSigSign, hnot, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- `dlChameleonSigSign` fails closed with `pure none` on the identity chameleon public key
+`F.encode d 0`. -/
+theorem dlChameleonSigSign_encode_zero (n : ℕ) (d : F.Desc) (ssk m : List Bool) :
+    dlChameleonSigSign F S n d (F.encode d 0) ssk m = pure none := by
+  simp only [dlChameleonSigSign, bne_self_eq_false, Bool.and_false, Bool.false_and,
+    Bool.false_eq_true, ↓reduceIte]
+
+/-- `dlChameleonSigSign` fails closed with `pure none` on any non-canonical message word `m`. -/
+theorem dlChameleonSigSign_eq_pure_none_of_invalid_msg (n : ℕ) (d : F.Desc)
+    (encPk ssk m : List Bool) (hnot : F.validPedersenMessageBool d m = false) :
+    dlChameleonSigSign F S n d encPk ssk m = pure none := by
+  simp only [dlChameleonSigSign, hnot, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- Honest signing `dlChameleonSigSign` never emits zero randomness (`rWord = []`) in its
+support. -/
+theorem zero_rand_notMem_support_dlChameleonSigSign (n : ℕ) (d : F.Desc)
+    (encPk ssk m σ : List Bool) :
+    some (encProd encBits encBits ([], σ)) ∉
+      (ProbComp.eval (dlChameleonSigSign F S n d encPk ssk m)).support := by
+  intro hmem
+  unfold dlChameleonSigSign at hmem
+  split_ifs at hmem
+  · supp_cases hmem with ⟨r, hr, σ', _, heq⟩
+    have hr1 := (F.mem_support_sampleNonzeroExp n d hr).1
+    have hpair := Prod.mk.inj ((encProd encBits encBits).injective (Option.some.inj heq))
+    exact bits_ne_nil_of_ne_zero (by omega) hpair.1.symm
+  · simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff, reduceCtorEq] at hmem
+
+/-- On valid canonical non-identity public keys and canonical messages, `dlChameleonSigSign` never
+fails (`none` lies outside its support). -/
+theorem none_notMem_support_dlChameleonSigSign {n : ℕ} {d : F.Desc}
+    {encPk ssk m : List Bool}
+    (hisElem : F.isElem (d, encPk) = true)
+    (hpk : encPk ≠ F.encode d 0)
+    (hm : F.ValidPedersenMessage d m) :
+    none ∉ (ProbComp.eval (dlChameleonSigSign F S n d encPk ssk m)).support := by
+  intro hmem
+  have hcond : (F.isElem (d, encPk) && (encPk != F.encode d 0) &&
+      F.validPedersenMessageBool d m) = true := by
+    simp only [Bool.and_eq_true, bne_iff_ne, validPedersenMessageBool_eq_true_iff]
+    exact ⟨⟨hisElem, hpk⟩, hm⟩
+  unfold dlChameleonSigSign at hmem
+  simp only [hcond, ↓reduceIte] at hmem
+  supp_cases hmem with ⟨r, _, σ, _, heq⟩
+  cases heq
+
+/-- Adaptation on an `encProd encBits encBits`-encoded `(r₀Word, σ₀)` signature checks canonical
+nonzero trapdoor `td`, canonical messages `m₀` and `m`, canonical nonzero `r₀Word`, and nonzero
+forged randomness `r'`, replacing `r₀Word` by `r'.bits` while keeping `σ₀` unchanged. -/
 theorem dlChameleonSigAdapt_encProd (d : F.Desc) (td m₀ m r₀Word σ₀ : List Bool) :
     dlChameleonSigAdapt F d td m₀ m (encProd encBits encBits (r₀Word, σ₀)) =
-      encProd encBits encBits
-        ((dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀) (ofBits r₀Word)
-          (ofBits m)).bits, σ₀) := by
+      if F.validPedersenMessageBool d td && (td != []) &&
+          F.validPedersenMessageBool d m₀ && F.validPedersenMessageBool d m &&
+          F.validPedersenMessageBool d r₀Word && (r₀Word != []) then
+        let r' := dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀) (ofBits r₀Word)
+          (ofBits m)
+        if r' == 0 then none
+        else some (encProd encBits encBits (r'.bits, σ₀))
+      else
+        none := by
   unfold dlChameleonSigAdapt
   rw [(Decoder.bits.pair Decoder.bits).decode_enc]
+  simp only [beq_self_eq_true, Bool.and_true]
+
+/-- `dlChameleonSigAdapt` fails closed with `none` on any signature word not canonically framed by
+`encProd encBits encBits`. -/
+theorem dlChameleonSigAdapt_eq_none_of_ne_encProd (d : F.Desc) (td m₀ m sig : List Bool)
+    (hne : encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode sig) ≠ sig) :
+    dlChameleonSigAdapt F d td m₀ m sig = none := by
+  simp only [dlChameleonSigAdapt, beq_eq_false_iff_ne.mpr hne, Bool.and_false, Bool.false_and,
+    Bool.false_eq_true, ↓reduceIte]
+
+/-- `dlChameleonSigAdapt` fails closed with `none` on the zero trapdoor word `[]`. -/
+theorem dlChameleonSigAdapt_zero_td (d : F.Desc) (m₀ m sig : List Bool) :
+    dlChameleonSigAdapt F d [] m₀ m sig = none := by
+  simp only [dlChameleonSigAdapt, bne_self_eq_false, Bool.and_false, Bool.false_and,
+    Bool.false_eq_true, ↓reduceIte]
+
+/-- `dlChameleonSigAdapt` fails closed with `none` on any zero-randomness signature
+`encProd encBits encBits ([], σ₀)`. -/
+theorem dlChameleonSigAdapt_zero_rand (d : F.Desc) (td m₀ m σ₀ : List Bool) :
+    dlChameleonSigAdapt F d td m₀ m (encProd encBits encBits ([], σ₀)) = none := by
+  rw [dlChameleonSigAdapt_encProd]
+  simp only [bne_self_eq_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
 /-- `dlChameleonSigSign` is uniformly strict PPT on computed inputs. -/
 @[program_certificate, fun_prop]
@@ -340,8 +522,12 @@ theorem isPPTOn_dlChameleonSigSign {α : Type} {enc : α ↪ List Bool}
     (hpk : ComputableInPolyTime encPk enc encBits)
     (hssk : ComputableInPolyTime ssk enc encBits)
     (hm : ComputableInPolyTime m enc encBits) :
-    IsPPTOn enc encBits (fun a => dlChameleonSigSign F S (n a) (d a) (encPk a) (ssk a) (m a)) := by
+    IsPPTOn enc (encOption encBits)
+      (fun a => dlChameleonSigSign F S (n a) (d a) (encPk a) (ssk a) (m a)) := by
   have _ := F.computableInPolyTime_encodePedersenCommit
+  have _ := F.computableInPolyTime_validPedersenMessageBool
+  have _ := F.computableInPolyTime_encode_zero hd
+  have _ := F.isPPTOn_sampleNonzeroExp hn hd
   unfold dlChameleonSigSign
   realize_ppt
 
@@ -376,45 +562,52 @@ theorem computableInPolyTime_dlChameleonSigAdapt {α : Type} {enc : α ↪ List 
     (hm : ComputableInPolyTime m enc encBits)
     (hsig : ComputableInPolyTime sig enc encBits) :
     ComputableInPolyTime
-      (fun a => dlChameleonSigAdapt F (d a) (td a) (m₀ a) (m a) (sig a)) enc encBits := by
+      (fun a => dlChameleonSigAdapt F (d a) (td a) (m₀ a) (m a) (sig a))
+      enc (encOption encBits) := by
+  have _ := F.computableInPolyTime_validPedersenMessageBool
+  have _ : ComputableInPolyTime
+      (fun a => encProd encBits encBits ((Decoder.bits.pair Decoder.bits).decode (sig a)))
+      enc encBits :=
+    ((Decoder.bits.pair Decoder.bits).computableInPolyTime.comp hsig).encoding_comp
   unfold dlChameleonSigAdapt
   realize_ppt
 
-/-- Honest DL chameleon signing verifies on every canonical message `F.ValidPedersenMessage d m`
-under any canonical non-identity subgroup public key (`F.isElem (d, encPk) = true` and
-`encPk ≠ F.encode d 0`) and supported `S`-key pair. -/
+/-- Every signature emitted by `dlChameleonSigSign` verifies under `dlChameleonSigVerify` for any
+supported `S`-key pair. -/
 theorem dlChameleonSigVerify_sign {n : ℕ} {d : F.Desc} {encPk spk ssk m sig : List Bool}
-    (hisElem : F.isElem (d, encPk) = true)
-    (hpk : encPk ≠ F.encode d 0)
     (hkeys : (spk, ssk) ∈ (ProbComp.eval (S.keyGen n)).support)
-    (hm : F.ValidPedersenMessage d m)
-    (hsig : sig ∈ (ProbComp.eval (dlChameleonSigSign F S n d encPk ssk m)).support) :
+    (hsig : some sig ∈ (ProbComp.eval (dlChameleonSigSign F S n d encPk ssk m)).support) :
     dlChameleonSigVerify F S d encPk spk m sig = true := by
-  supp_cases hsig [dlChameleonSigSign] with ⟨r, hr, σ, hσ, rfl⟩
-  have hrlt := ProbComp.lt_of_mem_support_sampleModNat (F.prime_order d).pos hr
-  have hv := S.verify_sign n spk ssk hkeys _ σ hσ
-  have hrm : F.ValidPedersenMessage d r.bits :=
-    ⟨by simpa only [ofBits_bits] using hrlt, by simp only [ofBits_bits]⟩
-  rw [dlChameleonSigVerify_encProd]
-  simp only [Bool.and_eq_true, bne_iff_ne, validPedersenMessageBool_eq_true_iff, ofBits_bits]
-  exact ⟨⟨⟨⟨hisElem, hpk⟩, hm⟩, hrm⟩, hv⟩
+  unfold dlChameleonSigSign at hsig
+  split_ifs at hsig with hcond
+  · supp_cases hsig with ⟨r, hr, σ, hσ, heq⟩
+    cases heq
+    obtain ⟨hr1, hrlt⟩ := F.mem_support_sampleNonzeroExp n d hr
+    obtain ⟨hrm, hrne⟩ := validNonzero_bits F d (by omega) hrlt
+    have hv := S.verify_sign n spk ssk hkeys _ σ hσ
+    simp only [Bool.and_eq_true, bne_iff_ne] at hcond
+    rw [dlChameleonSigVerify_encProd]
+    simp only [Bool.and_eq_true, bne_iff_ne, ofBits_bits]
+    exact ⟨⟨⟨⟨⟨hcond.1.1, hcond.1.2⟩, hcond.2⟩, hrm⟩, hrne⟩, hv⟩
+  · simp only [ProbComp.eval_pure, PMF.support_pure, Set.mem_singleton_iff, reduceCtorEq] at hsig
 
 /-- Honest fair-coin key generation `F.dlChameleonWordKeyGenProb` always emits a canonical
-non-identity subgroup public key (`F.isElem` and `≠ F.encode d 0`), so honest signing under any
-supported chameleon and base key pair verifies on every canonical message
-`F.ValidPedersenMessage d m`. -/
+non-identity subgroup public key (`F.isElem` and `≠ F.encode d 0`), so every supported output of
+`dlChameleonSigSign` on a canonical message `F.ValidPedersenMessage d m` succeeds (`some sig`) and
+verifies under `dlChameleonSigVerify`. -/
 theorem dlChameleonSigVerify_sign_keyGen {n : ℕ} {d : F.Desc}
-    {chPk td spk ssk m sig : List Bool}
+    {chPk td spk ssk m : List Bool} {out : Option (List Bool)}
     (hch : (chPk, td) ∈ (ProbComp.eval (F.dlChameleonWordKeyGenProb n d)).support)
     (hkeys : (spk, ssk) ∈ (ProbComp.eval (S.keyGen n)).support)
     (hm : F.ValidPedersenMessage d m)
-    (hsig : sig ∈ (ProbComp.eval
+    (hout : out ∈ (ProbComp.eval
       (dlChameleonSigSign F S n d (dropDelimited chPk) ssk m)).support) :
-    dlChameleonSigVerify F S d (dropDelimited chPk) spk m sig = true := by
+    ∃ sig, out = some sig ∧
+      dlChameleonSigVerify F S d (dropDelimited chPk) spk m sig = true := by
   rw [F.eval_dlChameleonWordKeyGenProb n d, PMF.mem_support_map_iff] at hch
   obtain ⟨⟨pk, sk⟩, hkv, hpair⟩ := hch
   obtain ⟨rfl, _⟩ := Prod.mk.inj hpair
-  obtain ⟨hsk0, hpkEq⟩ := F.validKey_of_mem_support_dlChameleonKeyGenProb n d hkv
+  have hvalid := F.validKey_of_mem_support_dlChameleonKeyGenProb n d hkv
   have hdrop : dropDelimited (encProd F.encDesc encBits (d, F.encode d pk)) = F.encode d pk := by
     simp only [encProd_apply, encBits_apply, dropDelimited_delimit_append]
   have hisElem : F.isElem (d, dropDelimited (encProd F.encDesc encBits (d, F.encode d pk))) =
@@ -423,79 +616,110 @@ theorem dlChameleonSigVerify_sign_keyGen {n : ℕ} {d : F.Desc}
     exact F.isElem_encode d pk
   have hne : dropDelimited (encProd F.encDesc encBits (d, F.encode d pk)) ≠ F.encode d 0 := by
     rw [hdrop]
-    intro heq
-    have hpk0 : pk = 0 := F.encode_injective d heq
-    have hsmul : sk • F.generator d = (0 : ZMod (F.order d)) • F.generator d := by
-      rw [hpkEq, hpk0, zero_smul]
-    exact hsk0 (F.smul_generator_injective d hsmul)
-  exact dlChameleonSigVerify_sign F S hisElem hne hkeys hm hsig
+    exact encode_ne_zero_of_validKey F d hvalid
+  cases out with
+  | none => exact absurd hout (none_notMem_support_dlChameleonSigSign F S hisElem hne hm)
+  | some sig => exact ⟨sig, rfl, dlChameleonSigVerify_sign F S hkeys hout⟩
 
-/-- Word-level trapdoor / online-offline adaptation preserves verification on canonical messages
-under any valid key-trapdoor pair. -/
-theorem dlChameleonSigVerify_adapt {d : F.Desc} {pk : F.Carrier d} {td spk m₀ m sig : List Bool}
+/-- Word-level trapdoor / online-offline adaptation preserves verification whenever
+`dlChameleonSigAdapt` succeeds under a valid key-trapdoor pair. -/
+theorem dlChameleonSigVerify_adapt {d : F.Desc} {pk : F.Carrier d}
+    {td spk m₀ m sig sig' : List Bool}
     (hvalid : (F.dlChameleonHash d).ValidKey pk (ofBits td))
-    (hm : F.ValidPedersenMessage d m)
-    (hver : dlChameleonSigVerify F S d (F.encode d pk) spk m₀ sig = true) :
-    dlChameleonSigVerify F S d (F.encode d pk) spk m
-      (dlChameleonSigAdapt F d td m₀ m sig) = true := by
+    (hver : dlChameleonSigVerify F S d (F.encode d pk) spk m₀ sig = true)
+    (hadapt : dlChameleonSigAdapt F d td m₀ m sig = some sig') :
+    dlChameleonSigVerify F S d (F.encode d pk) spk m sig' = true := by
   unfold dlChameleonSigVerify at hver
   simp only [Bool.and_eq_true] at hver
-  obtain ⟨⟨⟨⟨⟨hpkElem, hpkNe⟩, _⟩, _⟩, _⟩, hSver⟩ := hver
-  unfold dlChameleonSigAdapt
-  rw [dlChameleonSigVerify_encProd]
+  obtain ⟨⟨⟨⟨⟨⟨hpkElem, hpkNe⟩, _⟩, _⟩, _⟩, _⟩, hSver⟩ := hver
+  unfold dlChameleonSigAdapt at hadapt
+  dsimp only at hadapt
+  split_ifs at hadapt with hcond hr0
+  have hsig' := Option.some.inj hadapt
+  subst hsig'
+  simp only [Bool.and_eq_true] at hcond
+  have hr'ne0 : dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀)
+      (ofBits ((Decoder.bits.pair Decoder.bits).decode sig).1) (ofBits m) ≠ 0 := by
+    simpa only [beq_iff_eq] using hr0
   set r' := dlChameleonForgeNat (F.order d) (ofBits td) (ofBits m₀)
     (ofBits ((Decoder.bits.pair Decoder.bits).decode sig).1) (ofBits m)
-  have hr'lt : r' < F.order d := Nat.mod_lt _ (F.prime_order d).pos
-  have hr'm : F.ValidPedersenMessage d r'.bits :=
-    ⟨by simpa only [ofBits_bits] using hr'lt, by simp only [ofBits_bits]⟩
+  obtain ⟨hr'm, hr'nil⟩ := validNonzero_bits F d hr'ne0 (Nat.mod_lt _ (F.prime_order d).pos)
   have hhash : F.encodePedersenCommit (d, F.encode d pk, ofBits m, ofBits r'.bits) =
       F.encodePedersenCommit
         (d, F.encode d pk, ofBits m₀, ofBits ((Decoder.bits.pair Decoder.bits).decode sig).1) := by
     simp only [encodePedersenCommit_encode, ofBits_bits, r', dlChameleonForgeNat_cast]
     exact congrArg (F.encode d) ((F.dlChameleonHash d).hash_forge hvalid (ofBits m₀)
       (ofBits ((Decoder.bits.pair Decoder.bits).decode sig).1) (ofBits m))
-  rw [hhash]
+  rw [dlChameleonSigVerify_encProd, hhash]
   simp only [Bool.and_eq_true]
-  exact ⟨⟨⟨⟨hpkElem, hpkNe⟩, (F.validPedersenMessageBool_eq_true_iff _ _).mpr hm⟩,
-    (F.validPedersenMessageBool_eq_true_iff _ _).mpr hr'm⟩, hSver⟩
+  exact ⟨⟨⟨⟨⟨hpkElem, hpkNe⟩, hcond.1.1.1.2⟩, hr'm⟩, bne_iff_ne.mpr hr'nil⟩, hSver⟩
 
-/-- **Fair-coin statistical online–offline equivalence / non-transferability (`≤ 2 / 2 ^ n`)**: for
-any valid key-trapdoor pair `(pk, sk)`, precomputing a word-level DL chameleon signature on dummy
-`m₀` and adapting it with `dlChameleonSigAdapt` is within `2 / 2 ^ n` distinguishing advantage of
+/-- **Fair-coin statistical online-offline equivalence / non-transferability
+(`≤ 2 * (F.order d)⁻¹ + 2 / 2 ^ n`)**: for any valid key-trapdoor pair `(pk, sk)` and canonical
+dummy message `m₀`, precomputing a word-level DL chameleon signature on `m₀` and adapting it with
+`dlChameleonSigAdapt` is within `2 * (F.order d)⁻¹ + 2 / 2 ^ n` distinguishing advantage of
 freshly signing `m`. -/
 theorem advantage_dlChameleonSigAdapt_sign_le (n : ℕ) (d : F.Desc)
     {pk : F.Carrier d} {sk : ZMod (F.order d)} (hvalid : (F.dlChameleonHash d).ValidKey pk sk)
-    (ssk m₀ m : List Bool) (D : List Bool → Game) :
+    (ssk : List Bool) {m₀ : List Bool} (hm₀ : F.ValidPedersenMessage d m₀)
+    (m : List Bool) (D : Option (List Bool) → Game) :
     Game.advantage
-      ((ProbComp.eval (dlChameleonSigAdapt F d sk.val.bits m₀ m <$>
+      ((ProbComp.eval ((·.bind (dlChameleonSigAdapt F d sk.val.bits m₀ m)) <$>
         dlChameleonSigSign F S n d (F.encode d pk) ssk m₀)).bind D)
       ((ProbComp.eval (dlChameleonSigSign F S n d (F.encode d pk) ssk m)).bind D) ≤
-      2 / 2 ^ n := by
-  let cont : F.Carrier d × ZMod (F.order d) → Game := fun p =>
-    (ProbComp.eval (S.sign ssk (F.encode d p.1))).bind fun σ =>
-      D (encProd encBits encBits (p.2.val.bits, σ))
-  have hL :
-      (ProbComp.eval (dlChameleonSigAdapt F d sk.val.bits m₀ m <$>
-        dlChameleonSigSign F S n d (F.encode d pk) ssk m₀)).bind D =
-      (ProbComp.eval (F.sampleExp n d)).bind fun r =>
-        cont ((F.dlChameleonHash d).hash pk (ofBits m₀) r,
-          (F.dlChameleonHash d).forge sk (ofBits m₀) r (ofBits m)) := by
-    simp only [dlChameleonSigSign, dlChameleonSigAdapt, cont, pmf_norm]
-    refine PMF.bind_congr_on_support _ _ _ fun r _ => ?_
-    simp only [encodePedersenCommit_encode, dlChameleonHash]
-    refine PMF.bind_congr_on_support _ _ _ fun σ _ => ?_
-    rw [(Decoder.bits.pair Decoder.bits).decode_enc]
-    simp only [ofBits_bits, dlChameleonForgeNat_eq_val, ZMod.natCast_zmod_val]
-  have hR :
-      (ProbComp.eval (dlChameleonSigSign F S n d (F.encode d pk) ssk m)).bind D =
-      (ProbComp.eval (F.sampleExp n d)).bind fun r' =>
-        cont ((F.dlChameleonHash d).hash pk (ofBits m) r', r') := by
-    simp only [dlChameleonSigSign, cont, pmf_norm]
-    refine PMF.bind_congr_on_support _ _ _ fun r' hr' => ?_
-    have hlt := ProbComp.lt_of_mem_support_sampleModNat (F.prime_order d).pos hr'
-    simp only [encodePedersenCommit_encode, dlChameleonHash, ZMod.val_natCast_of_lt hlt]
-  rw [hL, hR]
-  exact F.advantage_dlChameleon_sampleExp_forge_le n d hvalid (ofBits m₀) (ofBits m) cont
+      2 * (F.order d : ℝ≥0)⁻¹ + 2 / 2 ^ n := by
+  have : Fact (F.order d).Prime := ⟨F.prime_order d⟩
+  cases hm : F.validPedersenMessageBool d m
+  · have hA (sig : List Bool) : dlChameleonSigAdapt F d sk.val.bits m₀ m sig = none := by
+      simp only [dlChameleonSigAdapt, hm, Bool.and_false, Bool.false_and, Bool.false_eq_true,
+        ↓reduceIte]
+    have hL : (ProbComp.eval ((·.bind (dlChameleonSigAdapt F d sk.val.bits m₀ m)) <$>
+        dlChameleonSigSign F S n d (F.encode d pk) ssk m₀)).bind D = D none := by
+      simp only [ProbComp.eval_map, PMF.bind_map, Function.comp_def]
+      refine (PMF.bind_congr_on_support _ _ _ fun o _ => ?_).trans (PMF.bind_const _ _)
+      cases o <;> simp only [Option.bind_none, Option.bind_some, hA]
+    rw [hL, dlChameleonSigSign_eq_pure_none_of_invalid_msg F S n d _ ssk m hm]
+    simp only [ProbComp.eval_pure, PMF.pure_bind, Game.advantage_self, zero_le]
+  · have hpkNe := bne_iff_ne.mpr (encode_ne_zero_of_validKey F d hvalid)
+    have hm₀B := (F.validPedersenMessageBool_eq_true_iff _ _).mpr hm₀
+    obtain ⟨hskB, hskNe⟩ := validNonzero_bits F d (mt (ZMod.val_eq_zero sk).mp hvalid.1) sk.val_lt
+    let cont : F.Carrier d × ZMod (F.order d) → Game := fun p =>
+      if p.2 = 0 then D none
+      else (ProbComp.eval (S.sign ssk (F.encode d p.1))).bind fun σ =>
+        D (some (encProd encBits encBits (p.2.val.bits, σ)))
+    have hL : (ProbComp.eval ((·.bind (dlChameleonSigAdapt F d sk.val.bits m₀ m)) <$>
+          dlChameleonSigSign F S n d (F.encode d pk) ssk m₀)).bind D =
+        (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun r =>
+          cont ((F.dlChameleonHash d).hash pk (ofBits m₀) r,
+            (F.dlChameleonHash d).forge sk (ofBits m₀) r (ofBits m)) := by
+      simp only [dlChameleonSigSign, F.isElem_encode, hpkNe, hm₀B, Bool.and_self, ↓reduceIte,
+        rhl_inline, encodePedersenCommit_encode, dlChameleonHash, Option.bind_some, cont]
+      refine PMF.bind_congr_on_support _ _ _ fun r hr => ?_
+      obtain ⟨hr1, hrlt⟩ := F.mem_support_sampleNonzeroExp n d hr
+      obtain ⟨hrB, hrNe⟩ := validNonzero_bits F d (by omega) hrlt
+      simp only [dlChameleonSigAdapt_encProd, hskB, bne_iff_ne.mpr hskNe, hm₀B, hm, hrB,
+        bne_iff_ne.mpr hrNe, Bool.and_self, ↓reduceIte, ofBits_bits, dlChameleonForgeNat_eq_val,
+        ZMod.natCast_zmod_val, beq_iff_eq, ZMod.val_eq_zero]
+      by_cases hf0 : dlChameleonForge (F.order d) sk (ofBits m₀) r (ofBits m) = 0 <;>
+        simp only [hf0, ↓reduceIte, PMF.bind_const]
+    have hR : (ProbComp.eval (dlChameleonSigSign F S n d (F.encode d pk) ssk m)).bind D =
+        (ProbComp.eval (F.sampleNonzeroExp n d)).bind fun r' =>
+          cont ((F.dlChameleonHash d).hash pk (ofBits m) r', r') := by
+      simp only [dlChameleonSigSign, F.isElem_encode, hpkNe, hm, Bool.and_self, ↓reduceIte,
+        rhl_inline, encodePedersenCommit_encode, dlChameleonHash, cont]
+      refine PMF.bind_congr_on_support _ _ _ fun r' hr' => ?_
+      simp only [F.natCast_ne_zero_of_mem_sampleNonzeroExp n d hr', ↓reduceIte,
+        ZMod.val_natCast_of_lt (F.mem_support_sampleNonzeroExp n d hr').2]
+    rw [hL, hR]
+    let fR := fun r : ZMod (F.order d) => cont ((F.dlChameleonHash d).hash pk (ofBits m₀) r,
+      (F.dlChameleonHash d).forge sk (ofBits m₀) r (ofBits m))
+    let fI := fun r' : ZMod (F.order d) => cont ((F.dlChameleonHash d).hash pk (ofBits m) r', r')
+    have hmid : (PMF.uniformOfFintype (ZMod (F.order d))).bind fR =
+        (PMF.uniformOfFintype (ZMod (F.order d))).bind fI := by
+      simpa only [fR, fI, pmf_norm] using congrArg (·.bind cont)
+        ((F.dlChameleonHash d).eval_forge_pair_eq hvalid (ofBits m₀) (ofBits m))
+    game_trans using [F.advantage_bind_sampleNonzeroExp_le n d fR, hmid,
+      F.advantage_bind_sampleNonzeroExp_le n d fI]
 
 /-! ### 3. Adaptive EUF-CMA game and certified PPT reductions -/
 
@@ -512,7 +736,7 @@ canonical queries via `SignatureScheme.signingOracleOn`, and accepts fresh verif
   let pk := encProd encBits encBits (sigKeys.1, chKeys.1)
   let out ← ((adversary n pk).runState
     (SignatureScheme.signingOracleOn (F.validPedersenMessageBool d)
-      (fun ssk m => dlChameleonSigSign F S n d encPk ssk m) sigKeys.2)).run []
+      (fun ssk m => (·.getD []) <$> dlChameleonSigSign F S n d encPk ssk m) sigKeys.2)).run []
   let ((mStar, sigStar), queried) := out
   return !queried.contains mStar && dlChameleonSigVerify F S d encPk sigKeys.1 mStar sigStar
 
@@ -521,7 +745,7 @@ private noncomputable def dlChameleonPairOracle (n : ℕ) (d : F.Desc) (encPk ss
     StateT (List (List Bool × List Bool)) ProbComp (List Bool) :=
   fun log =>
     if F.validPedersenMessageBool d request.2 then do
-      let r ← F.sampleExp n d
+      let r ← F.sampleNonzeroExp n d
       let σ ← S.sign ssk (F.encodePedersenCommit (d, encPk, ofBits request.2, r))
       return (encProd encBits encBits (r.bits, σ), (request.2, r.bits) :: log)
     else
@@ -552,7 +776,7 @@ private noncomputable def dlChameleonBaseHandler (bound : ℕ → ℕ → ℕ)
     (n : ℕ) (d : F.Desc) (encPk : List Bool) (request : Unit × List Bool) :
     FunctionOracleComp Unit (List Bool) :=
   if F.validPedersenMessageBool d request.2 then do
-    let r ← ProbOracleComp.sample (F.sampleExp n d)
+    let r ← ProbOracleComp.sample (F.sampleNonzeroExp n d)
     let digest := F.encodePedersenCommit (d, encPk, ofBits request.2, r)
     let σ ← List.take (bound n digest.length) <$> ProbOracleComp.query ((), digest)
     return encProd encBits encBits (r.bits, σ)
@@ -612,7 +836,7 @@ theorem isPPTOn_dlChameleonSigToCollisionFinder {adversary : Forger}
       unfold dlChameleonPairOracle at hres
       split_ifs at hres with hval
       · supp_cases hres with ⟨r, hr, σ, _, rfl⟩
-        have hrlt := ProbComp.lt_of_mem_support_sampleModNat (F.prime_order d).pos hr
+        have hrlt := (F.mem_support_sampleNonzeroExp n d hr).2
         have hrlen : r.bits.length ≤ (encNat (F.order d)).length := by
           simpa only [encNat_apply, ← Nat.size_eq_bits_len] using Nat.size_le_size hrlt.le
         refine Or.inr ⟨(req.2, r.bits), rfl, ?_⟩
@@ -644,10 +868,11 @@ theorem isOraclePPT_dlChameleonSigToBaseForger {gen : ℕ → ProbComp F.Desc}
 /-! #### Log couplings and two-branch EUF-CMA reduction -/
 
 private theorem eval_run_signingOracleOn_eq_map_pairOracle (n : ℕ) (d : F.Desc)
-    (encPk ssk : List Bool) {α : Type} (program : FunctionOracleComp Unit α) :
+    (encPk ssk : List Bool) (hisElem : F.isElem (d, encPk) = true) (hpk : encPk ≠ F.encode d 0)
+    {α : Type} (program : FunctionOracleComp Unit α) :
     ProbComp.eval ((program.runState
       (SignatureScheme.signingOracleOn (F.validPedersenMessageBool d)
-        (fun ssk' m => dlChameleonSigSign F S n d encPk ssk' m) ssk)).run []) =
+        (fun ssk' m => (·.getD []) <$> dlChameleonSigSign F S n d encPk ssk' m) ssk)).run []) =
     (ProbComp.eval ((program.runState
       (dlChameleonPairOracle F S n d encPk ssk)).run [])).map fun r => (r.1, r.2.map Prod.fst) := by
   rw [ProbOracleComp.eval_runState, ProbOracleComp.eval_runState]
@@ -655,12 +880,15 @@ private theorem eval_run_signingOracleOn_eq_map_pairOracle (n : ℕ) (d : F.Desc
     (oracle := fun q log => ProbComp.eval (dlChameleonPairOracle F S n d encPk ssk q log))
     (oracle' := fun q queried => ProbComp.eval
       (SignatureScheme.signingOracleOn (F.validPedersenMessageBool d)
-        (fun ssk' m => dlChameleonSigSign F S n d encPk ssk' m) ssk q queried))
+        (fun ssk' m => (·.getD []) <$> dlChameleonSigSign F S n d encPk ssk' m) ssk q queried))
     (represent := fun log => log.map Prod.fst)
     (step := by
       rintro ⟨⟨⟩, msg⟩ log
       dsimp only [dlChameleonPairOracle, SignatureScheme.signingOracleOn, dlChameleonSigSign]
-      split_ifs <;> simp [pmf_norm])
+      cases hval : F.validPedersenMessageBool d msg
+      · simp only [Bool.false_eq_true, ↓reduceIte, rhl_inline]
+      · simp only [hisElem, bne_iff_ne.mpr hpk, Bool.and_self, ↓reduceIte, rhl_inline,
+          Option.getD_some, List.map_cons])
     program []
   simpa using hsim.symm
 
@@ -690,11 +918,11 @@ private theorem eval_run_dlChameleonBaseHandler (n : ℕ) (d : F.Desc) (encPk ss
       · simp only [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_sample,
           ProbOracleComp.runWith_map, ProbOracleComp.runWith_query, ProbOracleComp.runWith_pure,
           WordSignatureScheme.signingOracle, SignatureScheme.signingOracleOf,
-          SignatureScheme.signingOracleOn, ↓reduceIte, pmf_norm]
+          SignatureScheme.signingOracleOn, ↓reduceIte, rhl_inline]
         refine PMF.bind_congr_on_support _ _ _ fun r _ => ?_
         refine PMF.bind_congr_on_support _ _ _ fun σ hσ => ?_
         simp [ofBits_bits, List.take_of_length_le (hbound _ σ hσ)]
-      · simp only [ProbOracleComp.runWith_pure, pmf_norm])
+      · simp only [ProbOracleComp.runWith_pure, rhl_inline])
     program []
   simpa using hsim.symm
 
@@ -714,7 +942,7 @@ private theorem valid_mem_log_of_run_dlChameleonPairOracle (n : ℕ) (d : F.Desc
   · supp_cases hstep with ⟨r, hr, σ, _, _, rfl⟩
     intro p hp
     rcases List.mem_cons.mp hp with rfl | hp'
-    · have hrlt := ProbComp.lt_of_mem_support_sampleModNat (F.prime_order d).pos hr
+    · have hrlt := (F.mem_support_sampleNonzeroExp n d hr).2
       exact ⟨hval, (F.validPedersenMessageBool_eq_true_iff d r.bits).mpr
         ⟨by simpa [ofBits_bits] using hrlt, by simp [ofBits_bits]⟩⟩
     · exact hs p hp'
@@ -769,18 +997,22 @@ theorem succProbability_dlChameleonSigEufCmaGame_le (gen : ℕ → ProbComp F.De
     dlChameleonSigToBaseForger, ← ProbOracleComp.runState.eq_def, collisionGameFor, Game.withSetup,
     collisionExperiment, F.eval_dlChameleonWordKeyGenProb, F.eval_dlChameleonPublicKeyGenProb,
     dlChameleonPublicKeyDistProb, dlChameleonSigToCollisionFinder, encProd_apply, encBits_apply,
-    dropDelimited_delimit_append, eval_run_signingOracleOn_eq_map_pairOracle]
+    dropDelimited_delimit_append]
   conv_rhs =>
     arg 1
     tactic =>
       rhl_swap left keys after x
       rfl
   refine Game.succProbability_bind_le_add_on_support _ fun d _ =>
-    Game.succProbability_bind_le_add_on_support _ fun kv _ =>
+    Game.succProbability_bind_le_add_on_support _ fun kv hkv =>
       Game.succProbability_bind_le_add_on_support _ fun keys hkeys => ?_
-  rw [ProbOracleComp.eval_runState (ProbOracleComp.simulate _ _),
+  have hpk := encode_ne_zero_of_validKey F d
+    (F.validKey_of_mem_support_dlChameleonKeyGenProb n d hkv)
+  rw [eval_run_signingOracleOn_eq_map_pairOracle F S n d (F.encode d kv.1) keys.2
+      (F.isElem_encode d kv.1) hpk,
+    ProbOracleComp.eval_runState (ProbOracleComp.simulate _ _),
     eval_run_dlChameleonBaseHandler F S n d (F.encode d kv.1) keys.2 (hbound n keys hkeys),
-    PMF.bind_map]
+    PMF.bind_map, PMF.bind_map]
   refine Game.succProbability_bind_le_add_on_support _ fun ⟨⟨mStar, sigStar⟩, log⟩ hout => ?_
   have hlog := valid_mem_log_of_run_dlChameleonPairOracle F S n d (F.encode d kv.1) keys.2 _ hout
   dsimp only [Function.comp_apply]
@@ -788,7 +1020,7 @@ theorem succProbability_dlChameleonSigEufCmaGame_le (gen : ℕ → ProbComp F.De
       dlChameleonSigVerify F S d (F.encode d kv.1) keys.1 mStar sigStar)
   · simp [Game.succProbability]
   · simp only [dlChameleonSigVerify, Bool.and_eq_true] at hwin
-    obtain ⟨hfresh, ⟨⟨⟨⟨⟨_, _⟩, _⟩, hmStar⟩, hrStar⟩, hSver⟩⟩ := hwin
+    obtain ⟨hfresh, ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, hmStar⟩, hrStar⟩, _⟩, hSver⟩⟩ := hwin
     set digestStar := F.encodePedersenCommit
       (d, F.encode d kv.1, ofBits mStar, ofBits ((Decoder.bits.pair Decoder.bits).decode sigStar).1)
     cases hfind : (log.find? fun p =>

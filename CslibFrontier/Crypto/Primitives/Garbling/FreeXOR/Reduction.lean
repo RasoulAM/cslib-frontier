@@ -14,6 +14,7 @@ import CslibFrontier.Languages.Probabilistic.Oracle.CodecSimulate
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Languages.Probabilistic.Oracle.Substitution.RunWith
 import CslibFrontier.Probability.PMF.Bind
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -481,9 +482,8 @@ theorem eval_run_prvSimReduction {σ : Type} (B : ℕ → PrvSimAdversary ValidC
   dsimp only
   split_ifs
   · simp only [OracleCodec.adapt_simulate_embed (CCR.codec k) (CCR.keyOnlyEmbed _ _)
-        (fun _ => labelOfWord k) (fun _ => labelOfWord_labelBits),
-      ProbOracleComp.run_simulate, ProbOracleComp.run_query]
-  · simp only [OracleCodec.adapt_sample, ProbOracleComp.run_sample]
+        (fun _ => labelOfWord k) (fun _ => labelOfWord_labelBits), rhl_inline]
+  · simp only [OracleCodec.adapt_sample, rhl_inline]
 
 end Run
 
@@ -544,10 +544,9 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary Vali
       (fun V => (B k).guess state (some (viewWord k _ (freeCircuit query.fn) V))))
     (eval_run_prvSimReduction hash B k)
     (fun query state hx _ => by
-      rw [FreeXOR.realGame_reduction _ _ _ _ _ _ (hfree_toCircuit query.fn) BitString.add_self,
-        show (gadget hash).scheme Subtype.val = scheme hash from rfl,
-        eval_prvView hash k query hx, PMF.bind_map]
-      simp [FreeXOR.realGame, ProbComp.eval_bind, Function.comp_def])
+      simp only [FreeXOR.realGame_reduction _ _ _ _ _ _ (hfree_toCircuit query.fn)
+        BitString.add_self, show (gadget hash).scheme Subtype.val = scheme hash from rfl,
+        eval_prvView hash k query hx, FreeXOR.realGame, rhl_inline])
     (fun query state hx hcap => by
       have hy : BitString.ofList query.fn.val.m (query.fn.val.evalCirc query.input) =
           (toCircuit query.fn).eval fullInterpretation
@@ -555,9 +554,8 @@ theorem prvSimAdvantage_simWord_eq {σ : Type} (B : ℕ → PrvSimAdversary Vali
         have h := eval_toCircuit query.fn (BitString.ofList query.fn.val.n query.input)
         rw [BitString.ofFn_ofList hx] at h
         rw [← h, BitString.ofList_ofFn]
-      rw [FreeXOR.idealGame_reduction _ _ _ _ _ _ (slotTweak_injective k query.fn hcap),
-        eval_simWord, hy, PMF.bind_map]
-      simp [FreeXOR.simGame, ProbComp.eval_bind, Function.comp_def])
+      simp only [FreeXOR.idealGame_reduction _ _ _ _ _ _ (slotTweak_injective k query.fn hcap),
+        eval_simWord, hy, FreeXOR.simGame, rhl_inline])
     hq
 
 end Exact

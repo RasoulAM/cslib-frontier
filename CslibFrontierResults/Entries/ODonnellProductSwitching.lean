@@ -24,6 +24,13 @@ register_result "odonnell-product-switching" where
     Cslib.Logic.PL.DNF.rpProb_complexity_ge_le,
     Cslib.Logic.PL.CNF.rpProb_complexity_ge_le
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against ODonnell2014 \
+    (arXiv:2105.10386v1, SHA-256 624b3357, §4.4, Håstad's Switching Lemma and Baby Switching \
+    Lemma, printed p. 100): faithful. DNF.rpProb_complexity_ge_le and CNF.rpProb_complexity_ge_le \
+    match Pr[DT(f_{J|z}) >= k] <= (5pw)^k for all p in [0, 1] and k in N, recovering the Baby \
+    Switching Lemma at k = 1."
   scope := "For any n-bit DNF or CNF with at most w literals per term or clause and every \
     p in [0,1], leave each coordinate free independently with probability p and otherwise \
     fix it to an independent fair bit. For every natural k, the probability that the \

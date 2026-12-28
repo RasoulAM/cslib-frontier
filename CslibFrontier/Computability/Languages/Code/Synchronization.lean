@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Languages.Code.OmegaCodes
+import CslibFrontier.Foundations.Data.List.Append
 import Mathlib.Data.Set.Card
 import Mathlib.Tactic.IntervalCases
 
@@ -50,6 +51,7 @@ This file proves, for the noiseless channel:
 namespace Cslib.Language
 
 open InformationTheory
+open Cslib.ForMathlib.List (exists_cut_of_prefix)
 open scoped Computability
 
 variable {α : Type*}
@@ -321,30 +323,6 @@ theorem IsCircularCode.isUniquelyDecodable {K : Language α} (hnil : [] ∉ K)
 private theorem flatten_take_of_le (Ms : List (List α)) {a b : ℕ} (h : a ≤ b) :
     (Ms.take b).flatten = (Ms.take a).flatten ++ ((Ms.drop a).take (b - a)).flatten := by
   rw [← List.flatten_append, ← List.take_add, Nat.add_sub_cancel' h]
-
-/-- A prefix of a factorized word either ends at a cut of the factorization or strictly inside
-one of its factors. -/
-private theorem exists_cut_of_prefix {Ms : List (List α)} {p : List α} (hp : p <+: Ms.flatten) :
-    ∃ j, (Ms.take j).flatten = p ∨ ∃ z t, Ms[j]? = some z ∧ 0 < t ∧ t < z.length ∧
-      p = (Ms.take j).flatten ++ z.take t := by
-  induction Ms generalizing p with
-  | nil => exact ⟨0, Or.inl (List.eq_nil_of_prefix_nil hp).symm⟩
-  | cons z Ms ih =>
-    rw [List.flatten_cons] at hp
-    rcases lt_or_ge p.length z.length with hlt | hle
-    · have hpz : p <+: z := List.prefix_of_prefix_length_le hp (List.prefix_append _ _) hlt.le
-      rcases Nat.eq_zero_or_pos p.length with h0 | h0
-      · exact ⟨0, Or.inl (by simpa using (List.length_eq_zero_iff.mp h0).symm)⟩
-      · exact ⟨0, Or.inr ⟨z, p.length, rfl, h0, hlt, by
-          simpa using List.prefix_iff_eq_take.mp hpz⟩⟩
-    · obtain ⟨p', rfl⟩ : z <+: p :=
-        List.prefix_of_prefix_length_le (List.prefix_append _ _) hp hle
-      obtain ⟨j, hj⟩ := ih ((List.prefix_append_right_inj z).mp hp)
-      refine ⟨j + 1, ?_⟩
-      simp only [List.take_succ_cons, List.flatten_cons, List.getElem?_cons_succ]
-      rcases hj with hj | ⟨y, t, hy, ht, hty, hj⟩
-      · exact Or.inl (by rw [hj])
-      · exact Or.inr ⟨y, t, hy, ht, hty, by rw [hj, List.append_assoc]⟩
 
 /-- Two positions of a factorization `L` inside a message factorized as `Ms` that fall at the same
 offset of the same codeword of `Ms` give a circular dependence. -/

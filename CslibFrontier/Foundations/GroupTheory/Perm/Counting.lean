@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Init
 public import Mathlib.Data.Fintype.Perm
+public import Mathlib.Data.Fintype.Pi
 import CslibFrontier.Foundations.GroupTheory.Perm.Fixing
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Data.Fintype.Prod
@@ -27,6 +28,8 @@ Exact fiber counts and existence lemmas for permutations of a finite type `α`:
   `t` when `#s = #t`, and `0` otherwise.
 * `Equiv.Perm.card_filter_symm_lt_symm_eq`: `(#S)! * (n - 1 - #S)!` permutations of `Fin n` place
   exactly the subset `S` (with `i ∉ S`) before `i`.
+* `Cslib.ForMathlib.Equiv.Perm.card_filter_pi_apply_eq_apply_mul`: for `i ≠ j`, one family
+  `E : ι → Perm α` in `#α` has `E i a = E j b`.
 * `Equiv.Perm.exists_map_disjoint_eq`: any two pairs of disjoint finite sets of matching
   cardinalities are simultaneously related by a permutation.
 * `Equiv.Perm.exists_comp_eq_of_range_subset`: an injective function from a finite type whose
@@ -218,3 +221,53 @@ theorem exists_comp_eq_of_range_subset {α β : Type*} [Finite α] {f g : α →
 end Existence
 
 end Equiv.Perm
+
+/-! ### Families of independent permutations -/
+
+namespace Cslib.ForMathlib.Equiv.Perm
+
+open _root_.Equiv _root_.Equiv.Perm
+
+variable {α : Type*} [Fintype α] [DecidableEq α]
+
+/-- **Two independent random permutations agree with probability `1 / #α`**: among all families
+`E : ι → Perm α`, for indices `i ≠ j` exactly one in `#α` has `E i a = E j b`. Composing `E i` with
+a transposition, conjugated by `E j`, moves any one value of `(E j)⁻¹ (E i a)` to any other, so the
+`#α` values are equally common. -/
+theorem card_filter_pi_apply_eq_apply_mul {ι : Type*} [Fintype ι] [DecidableEq ι] {i j : ι}
+    (hij : i ≠ j) (a b : α) :
+    #{E : ι → Perm α | E i a = E j b} * Fintype.card α = Fintype.card (ι → Perm α) := by
+  set Ψ : (ι → Perm α) → α := fun E => (E j).symm (E i a) with hΨdef
+  have hfib (x y : α) : #{E | Ψ E = x} = #{E | Ψ E = y} := by
+    let φ : (ι → Perm α) → (ι → Perm α) := fun E =>
+      Function.update E i (E j * swap x y * (E j)⁻¹ * E i)
+    have hφj (E : ι → Perm α) : φ E j = E j := Function.update_of_ne hij.symm _ _
+    have hφi (E : ι → Perm α) : φ E i = E j * swap x y * (E j)⁻¹ * E i :=
+      Function.update_self _ _ _
+    have hΨ (E : ι → Perm α) : Ψ (φ E) = swap x y (Ψ E) := by
+      simp only [hΨdef, hφj, hφi, mul_apply, inv_def, symm_apply_apply]
+    have hinv : Function.Involutive φ := by
+      intro E
+      funext k
+      by_cases hk : k = i
+      · subst hk
+        rw [hφi, hφj, hφi]
+        simp only [mul_assoc, inv_mul_cancel_left, swap_mul_self_mul, mul_inv_cancel_left]
+      · exact (Function.update_of_ne hk _ _).trans (Function.update_of_ne hk _ _)
+    refine card_bij (fun E _ => φ E) (fun E hE => ?_) (fun E _ E' _ h => hinv.injective h)
+      fun E hE => ⟨φ E, ?_, hinv E⟩
+    · rw [mem_filter] at hE ⊢
+      exact ⟨mem_univ _, by rw [hΨ, hE.2, swap_apply_left]⟩
+    · rw [mem_filter] at hE ⊢
+      exact ⟨mem_univ _, by rw [hΨ, hE.2, swap_apply_right]⟩
+  have hset : #{E : ι → Perm α | E i a = E j b} = #{E | Ψ E = b} := by
+    congr 1
+    ext E
+    simp only [mem_filter, mem_univ, true_and, hΨdef, symm_apply_eq]
+  have htot : Fintype.card (ι → Perm α) = ∑ x : α, #{E | Ψ E = x} := by
+    rw [← card_univ]
+    exact card_eq_sum_card_fiberwise fun _ _ => mem_univ _
+  rw [hset, htot, sum_const_nat fun x _ => hfib x b, card_univ, mul_comm]
+
+
+end Cslib.ForMathlib.Equiv.Perm

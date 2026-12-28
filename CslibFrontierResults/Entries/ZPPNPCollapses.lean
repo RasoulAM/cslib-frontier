@@ -30,6 +30,11 @@ register_result "zachos-heller-bpp-subset-zpp-np" where
     Cslib.Complexity.ZPPWithOracle_subset_SigmaP_two_inter_PiP_two
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements in Oracle/ZPPNP.lean and opened BPP/RPWithOracle/ZPPWithOracle/SigmaP/PiP \
+    definitions have no internal defects, but both cited primary sources ZachosHeller1986 \
+    (ScienceDirect 403) and Lautemann1983 (Elsevier paywall) could not be retrieved directly. Not \
+    human review."
   scope := "For every instance encoding enc, BPP enc ⊆ RPWithOracle (encCNF '' SAT) enc and \
     coRPWithOracle (encCNF '' SAT) enc, hence BPP enc ⊆ ZPPWithOracle (encCNF '' SAT) enc ⊆ \
     SigmaP 2 enc ∩ PiP 2 enc in the seeded multi-tape oracle Turing machine model."
@@ -52,6 +57,10 @@ register_result "zpp-oracle-lowness" where
     Cslib.Complexity.PWithOracle_subset_ZPP_iff
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and opened oracle class definitions in Oracle/ZPPNP.lean, Oracle.lean, and \
+    ValiantVazirani.lean have no internal defects, but both cited sources Gill1977 (SIAM paywall) \
+    and Zachos1988 (ScienceDirect 403) could not be retrieved directly. Not human review."
   scope := "For every bit-string oracle O ∈ ZPP encBits and every instance encoding enc, \
     RPWithOracle O enc = RP enc, coRPWithOracle O enc = coRP enc, ZPPWithOracle O enc = ZPP enc, \
     and PWithOracle O enc ⊆ ZPP enc (closure of ZPP under polynomial-time Turing reductions, not \
@@ -80,6 +89,12 @@ register_result "sat-corp-self-reduction-collapse" where
     Cslib.Complexity.PromiseProblem.coNP_eq_ZPP_of_rpReducible_SAT_of_mem_PromiseCoRP
   ]
   review := .recorded
+  reviewNote := "AI primary-source check blocked (source unavailable; not yet verified): Lean \
+    statements and opened definitions in Promise/SelfReduction.lean have no internal defects, and \
+    AroraBarak07 ingredient locators (Thm 2.19, Defs 7.6-7.7, Thm 7.8, Thm 7.12) match, but \
+    AroraBarak07 does not state SAT in coRP => NP = ZPP and the actual primary source Ko1982 (IPL \
+    14(1):39-43, DOI 10.1016/0020-0190(82)90139-9) is paywalled and could not be retrieved \
+    directly. Not human review."
   scope := "Uniform zero-error downward self-reduction of SAT under a one-sided promise oracle \
     (SAT_mem_ZPPWithPromiseOracle_of_mem_coRPWithPromiseOracle) and its unrelativized collapse \
     consequences: SAT ∈ coRP encCNF (or a randomized one-sided reduction from SAT to a \
@@ -92,7 +107,9 @@ register_result "cai-s2p-subset-zpp-np" where
   title := "Cai's theorem: S₂P is contained in ZPP^NP"
   topic := "structural complexity"
   sources := [
-    { paper := Cai2007, theorem := unverified, locator := unverified }
+    { paper := Cai2007, theorem := "Section 1 Theorem 1 (with Section 1-2 SAT-oracle equivalence, \
+        MA/BPP corollaries, and Sigma^p_2 cap Pi^p_2 upper bound context)",
+      locator := "Author-hosted JCSS manuscript PDF S2-j.pdf, Sections 1-3, pp. 1-7" }
   ]
   theorems := [
     Cslib.Complexity.S2P_subset_ZPPNP,
@@ -101,7 +118,16 @@ register_result "cai-s2p-subset-zpp-np" where
     Cslib.Complexity.BPP_subset_ZPPNP,
     Cslib.Complexity.ZPPNP_subset_SigmaP_two_inter_PiP_two
   ]
-  review := .recorded
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Cai2007 \
+    author-hosted JCSS manuscript S2-j.pdf (SHA-256 daa0dfaf; JCSS 73(1) 2007 pp. 25-35 metadata \
+    via Crossref, typeset pagination not separately checked): verified Section 1 Theorem 1 (p. 2, \
+    proof Sec. 3 pp. 4-7), SAT-oracle equivalence (Sec. 2 p. 4), and MA/BPP/Sigma2-Pi2 context \
+    (Sec. 1 pp. 1-3). All five listed Lean inclusions match cleanly. Pinned source: Cai 2007 \
+    author-hosted JCSS manuscript PDF (https://pages.cs.wisc.edu/~jyc/papers/S2-j.pdf, 2003-12-26, \
+    15 pp., SHA-256 daa0dfaf106742ba; JCSS 73(1) 2007 pp. 25-35 metadata via Crossref \
+    10.1016/j.jcss.2003.07.015)."
   scope := "For every instance encoding enc, S2P enc ⊆ ZPPNP enc = ZPPWithOracle (encCNF '' SAT) \
     enc ⊆ SigmaP 2 enc ∩ PiP 2 enc, proved via pairwise-independent hashing, prefix witness \
     extraction, and Cai's halving-round zero-error NP-oracle algorithm."

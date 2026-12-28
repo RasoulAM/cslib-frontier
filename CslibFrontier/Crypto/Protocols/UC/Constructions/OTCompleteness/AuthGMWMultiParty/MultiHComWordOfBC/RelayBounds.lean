@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.RelayPPT
 import CslibFrontier.Computability.Machines.Turing.MultiTape.ResourceBounds.Polynomial.Automation
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWMultiParty.MultiHComWordOfBC.HandlerBounds
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyAdversary
 import CslibFrontier.Languages.Probabilistic.Oracle.QueryCount.Combinators
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
@@ -427,15 +428,6 @@ end Activation
 
 /-! ### Polynomial bounds -/
 
-private theorem exists_pow_bound {K : Type} {eK : K ↪ List Bool} {F : ℕ × K → ℕ}
-    (hF : PolyBounded (fun x => (encProd encUnary eK x).length) F) :
-    ∃ c e, ∀ κ k m, (eK k).length ≤ m + 4 → F (κ, k) ≤ c * (κ + m + 1) ^ e := by
-  obtain ⟨c, e, h⟩ := hF.exists_le
-  refine ⟨c * 6 ^ e, e, fun κ k m hk => (h (κ, k)).trans ?_⟩
-  rw [Nat.mul_assoc, ← Nat.mul_pow]
-  refine Nat.mul_le_mul_left c (Nat.pow_le_pow_left ?_ e)
-  enc_len
-
 private theorem polyBounded_call {g : List Bool → ℕ} (hg : PolyBounded List.length g) {K : Type}
     {eK : K ↪ List Bool} {i : ℕ × K → Fin n} {key : ℕ × K → MultiHComBCKey n}
     {x : ℕ × K → Option (List Bool)}
@@ -524,8 +516,8 @@ theorem exists_relay_bounds (cap : ℕ → ℕ) {g : List Bool → ℕ} (hg : Po
       OracleComp.IsCostBounded (WordInterface.net (multiHComRealNetPort n)).requestCost
         (((multiHComBCRelay n cap κ C).handle q).run s)
         (c * (κ + ((multiHComBCRealNetPort n).query q).length + 1) ^ e) := by
-  obtain ⟨c₁, e₁, h₁⟩ := exists_pow_bound (polyBounded_stepBound (n := n) hg)
-  obtain ⟨c₂, e₂, h₂⟩ := exists_pow_bound (polyBounded_recvBound (n := n) hg)
+  obtain ⟨c₁, e₁, h₁⟩ := exists_pow_bound_of_encProd_unary (polyBounded_stepBound (n := n) hg) 4
+  obtain ⟨c₂, e₂, h₂⟩ := exists_pow_bound_of_encProd_unary (polyBounded_recvBound (n := n) hg) 0
   obtain ⟨c₃, e₃, h₃⟩ := hg.exists_le
   let K := 12 * n + 4 * pairCount n + 40
   refine ⟨c₁ + c₂ + 2 * c₃ + K, e₁ + e₂ + e₃ + 1, fun κ C q s => ?_⟩

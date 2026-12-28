@@ -25,6 +25,14 @@ register_result "chen-et-al-majority-low-degree-f2" where
   theorems := [
     Cslib.BitString.two_pow_le_four_mul_card_ne_majority
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    ChenHiraharaOliveiraPichRajgopalSanthanam2020 ITCS 2020 Section 5.1.1 Lemma 40 p. 70:27 \
+    (LIPIcs.ITCS.2020.70.pdf, SHA-256 84b1d6b36082fa40): all 6 criteria pass. \
+    two_pow_le_four_mul_card_ne_majority matches Lemma 40 exactly via 16 * d^2 <= n and cleared \
+    denominators, with the necessary n != 0 guard and tie-breaking convention clearly documented \
+    in scope."
   scope := "Unconditional. For every n ≥ 1 and every function Q from n bits to ZMod 2 of degree \
     at most d with 16d² ≤ n, that is d ≤ √n/4: Q differs from the majority of the n bits on at \
     least a quarter of the 2^n inputs. Majority is true on ties; the source fixes no convention \

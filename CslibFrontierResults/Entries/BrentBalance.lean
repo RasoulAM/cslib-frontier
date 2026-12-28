@@ -41,11 +41,19 @@ register_result "brent-division-free-formula-balancing" where
     Cslib.Circuits.Formula.varSupport_brentBalance_subset,
     Cslib.Circuits.Formula.IsSyntacticallyMultilinear.brentBalance
   ]
-  review := .recorded
-  reviewNote := "Primary sources Brent1974 (rpb022.pdf, SHA-256 17548bc4, §5 Theorem 2, p. 205) \
-    and OpenAI2026ValiantHierarchy (build/path.tex at 3344da59, proof of Theorem \
-    thm:full-flat-graph, lines 235–245) inspected for locator recording; awaits independent \
-    non-author six-point source check."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Brent1974 \
+    (author PDF rpb022.pdf, SHA-256 17548bc480968bc0, §5 Thm. 2 p. 205) and \
+    OpenAI2026ValiantHierarchy (openai/math 3344da5999, build/path.tex L235-245, SHA-256 \
+    7587cd1255f39e05). Verified all 5 registered theorems, 3 corollaries, and \
+    Formula/IsSyntacticallyMultilinear definitions across all 6 points. Tree-vs-DAG quadratic size \
+    deviation and original corollaries are accurately disclosed. Pinned source: \
+    https://maths-people.anu.edu.au/~brent/pd/rpb022.pdf (JACM 21(2):201-206, SHA-256 \
+    17548bc480968bc0); \
+    https://raw.githubusercontent.com/openai/math/3344da59991ed94f9ba711217b29c1d760badfa6/\
+    preprints/Paths-trees-and-grids-separate-Valiants-hierarchy-November-24-2026/build/path.tex \
+    (SHA-256 7587cd1255f39e05)."
   scope := "Tree-structured division-free centroid balancing Formula.brentBalance on arbitrary \
     binary arithmetic formulas Formula (arithSignature C) n over any commutative semiring R with \
     a zero-preserving constant map (constant 0 = 0). Preserves exact evaluation \

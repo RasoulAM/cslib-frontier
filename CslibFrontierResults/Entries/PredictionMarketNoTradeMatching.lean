@@ -16,38 +16,74 @@ import CslibFrontier.GameTheory.PredictionMarket.IndivisibleMatching
 # Collected results: prediction market no-trade, order matching, and conditional LMSR
 -/
 
-register_result "nrtv-prediction-market-no-trade-agreement" where
-  title := "Aumann agreement, fully revealing REE, and risk-neutral zero-sum Milgrom–Stokey \
-    no-trade"
+register_result "aumann-agreement-finite-partitions" where
+  title := "Aumann's agreement theorem on finite information partitions"
   topic := "game theory"
-  sources := [
-    { paper := PennockSami2007,
-      theorem := "Section 26.2.2.3 (Rational expectations, fully revealing REE, and no-trade)",
-      locator := "Chapter 26, §26.2.1–§26.2.2.3, Defs. 26.1–26.2, pp. 653–657; §26.7, p. 671" }
-  ]
+  original := true
+  sources := []
   theorems := [
     Cslib.GameTheory.PredictionMarket.aumann_agreement,
-    Cslib.GameTheory.PredictionMarket.aumann_agreement_at,
+    Cslib.GameTheory.PredictionMarket.aumann_agreement_at
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified both \
+    finite-partition agreement theorems in CslibFrontier/GameTheory/PredictionMarket/NoTrade.lean \
+    (lines 324 and 339) are mathematically sound and confirmed Pennock and Sami (NRTV 2007, Ch. \
+    26, Section 26.7, p. 671; \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf, SHA-256 \
+    83084d9996024ca9) mentions Aumann (1976) only in passing prose without stating a formal \
+    theorem. Split from nrtv-prediction-market-no-trade-agreement as an independent formulation \
+    (original := true, sources := []) because Aumann (1976, Ann. Statist. 4(6):1236-1239) is not \
+    yet in references.bib."
+  scope := "Finite state space Ω with information partitions modeled as Setoid Ω and a \
+    nonnegative common prior P together with stated positive-probability common-knowledge events \
+    or states: if it is common knowledge on a positive-probability event E (aumann_agreement) or \
+    at a positive-probability state ω (aumann_agreement_at) that agents i and j hold constant \
+    posterior expectations q_i and q_j of f : Ω → ℝ, then q_i = q_j (and equals condExp P E f). \
+    Classical literature credit: Aumann (1976, Ann. Statist. 4(6):1236-1239, not yet in \
+    references.bib) and bibliographic reference in Pennock and Sami (2007, Section 26.7, p. 671)."
+
+register_result "prediction-market-abstract-ree-and-risk-neutral-no-trade" where
+  title := "Abstract-operator fully revealing REE and risk-neutral zero-sum no-trade"
+  topic := "game theory"
+  original := true
+  sources := []
+  theorems := [
     Cslib.GameTheory.PredictionMarket.IsREE.price_eq_of_condExp_eq,
     Cslib.GameTheory.PredictionMarket.condExp_infoWithPrice_eq_omniscient_of_isFullyRevealing,
     Cslib.GameTheory.PredictionMarket.isREE_commonValue_iff_omniscient_of_isFullyRevealing,
     Cslib.GameTheory.PredictionMarket.milgrom_stokey_no_trade
   ]
-  scope := "Finite state space Ω with information partitions modeled as Setoid Ω. Aumann's \
-    agreement and risk-neutral no-trade use a nonnegative common prior together with their stated \
-    positive-probability events or states. The fully revealing conditioning lemma leaves P \
-    unconstrained. IsREE and isREE_commonValue_iff_omniscient_of_isFullyRevealing additionally \
-    require [Nonempty ι] (excluding empty trader sets where unanimity is inconsistent), \
-    IsMixedStrategy P, full state-space support ∀ ω, 0 < P ω, and a state-blind pointwise clearing \
-    operator clearPrice : (ι → ℝ) → ℝ depending only on the state-ω posterior valuation vector \
-    (yielding statewise measurability IsREE.price_eq_of_condExp_eq and ruling out state-peeking \
-    sunspot prices on disagreement) that clears every unanimous valuation profile at its agreed \
-    price. Pennock–Sami (2007) describe quantity-dependent supply and demand, whereas the Lean iff \
-    starts with an already fully revealing price in a common-value model and an abstract \
-    state-blind clearing operator satisfying unanimity. The finite-agent no-trade theorem \
-    milgrom_stokey_no_trade formalizes the risk-neutral zero-sum special case (linear expected \
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified all four \
+    abstract-operator REE and risk-neutral zero-sum no-trade theorems in \
+    CslibFrontier/GameTheory/PredictionMarket/NoTrade.lean (lines 429, 441, 453, and 491) are \
+    mathematically sound and confirmed Pennock and Sami (NRTV 2007, Ch. 26, Sections \
+    26.2.1-26.2.2.3 Defs. 26.1-26.2 pp. 653-657 and Section 26.7 p. 671; \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf, SHA-256 \
+    83084d9996024ca9) defines REE via quantity-dependent demand/supply rather than an abstract \
+    unanimous clearPrice operator and discusses no-trade only informally without a formal \
+    Milgrom-Stokey statement. Split from nrtv-prediction-market-no-trade-agreement and \
+    reclassified as an independent formulation (original := true, sources := [])."
+  scope := "Finite state space Ω with information partitions modeled as Setoid Ω. The fully \
+    revealing conditioning lemma leaves P unconstrained. IsREE and \
+    isREE_commonValue_iff_omniscient_of_isFullyRevealing require [Nonempty ι] (excluding empty \
+    trader sets where unanimity is inconsistent), IsMixedStrategy P, full state-space support \
+    ∀ ω, 0 < P ω, and a state-blind pointwise clearing operator clearPrice : (ι → ℝ) → ℝ \
+    depending only on the state-ω posterior valuation vector (yielding statewise measurability \
+    IsREE.price_eq_of_condExp_eq and ruling out state-peeking sunspot prices on disagreement) \
+    that clears every unanimous valuation profile at its agreed price. Literature background: \
+    Pennock and Sami (2007, Definition 26.2, p. 656, and Section 26.2.2.3, p. 657) describe \
+    quantity-dependent supply and demand, whereas the Lean iff starts with an already fully \
+    revealing price in a common-value model and an abstract state-blind clearing operator \
+    satisfying unanimity. The finite-agent no-trade theorem milgrom_stokey_no_trade formalizes \
+    the risk-neutral zero-sum special case under a nonnegative common prior (linear expected \
     monetary payoff E[t_i | π_i] with ∑ i, t i ω = 0 on a common-knowledge event), not general \
-    strictly-concave risk-averse utility over ex-ante Pareto-optimal endowments."
+    strictly-concave risk-averse utility over ex-ante Pareto-optimal endowments (Milgrom and \
+    Stokey 1982, cited informally in Pennock and Sami Section 26.2.2.3 p. 657 and Section 26.7 \
+    p. 671)."
 
 register_result "nrtv-divisible-order-matching-conp-complete" where
   title := "Divisible compound order matching with unlimited base events is coNP-complete"
@@ -158,6 +194,13 @@ register_result "nrtv-lmsr-conditional-securities" where
     Cslib.GameTheory.PredictionMarket.lmsrTraderPayoff_lmsrCondUpdate,
     Cslib.GameTheory.PredictionMarket.lmsrPrice_lmsrCondUpdate_of_notMem
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Pennock and \
+    Sami, Algorithmic Game Theory (Cambridge, 2007), Ch. 26, Exercise 26.3(a)-(b) (pp. 674-675). \
+    All five theorems match Exercise 26.3(a)-(b) verbatim. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Any finite outcome space Ω with DecidableEq Ω, liquidity parameter b > 0, event \
     φ : Finset Ω, and nonempty conditioning event ψ : Finset Ω. Proves both Exercise 26.3(a) \
     (integrating the Bayes-rule instantaneous price of S_{φ|ψ} from 0 to δ equals \

@@ -6,10 +6,6 @@ Authors: Samuel Schlesinger, Karn Seth
 
 module
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.BitString
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
-import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Crypto.Protocols.UOV.HashAndSignPolyTime
 import CslibFrontier.Probability.PMF.Bind
@@ -92,6 +88,50 @@ example (x : List Bool) :
         (encProd encBits (encSilentOption encBits) ([true, false], some x)) =
       ([true, false], some x) :=
   decodeWordPSReplyList_encProd (p := ([true, false], some x)) rfl
+
+-- Undersized delimited target (`0 ≠ 16`) is rejected cleanly to `(0^16, none)` rather than
+-- zero-padding `y` while retaining `some [true, false]`.
+example :
+    decodeWordPSReply 16 (delimit [] ++ [true, true, false]) = (fun _ => false, none) :=
+  decodeWordPSReply_of_invalid 16 (.inr (.inl (by decide)))
+
+example :
+    decodeWordPSReplyList 16 (delimit [] ++ [true, true, false]) =
+      (List.replicate 16 false, none) :=
+  rfl
+
+-- Oversized delimited target (`24 ≠ 16`) is rejected cleanly to `(0^16, none)` rather than
+-- silently truncating 8 target bits while retaining `some [false]`.
+example :
+    decodeWordPSReply 16 (delimit (List.replicate 24 true) ++ [true, false]) =
+      (fun _ => false, none) :=
+  decodeWordPSReply_of_invalid 16 (.inr (.inl (by decide)))
+
+example :
+    decodeWordPSReplyList 16 (delimit (List.replicate 24 true) ++ [true, false]) =
+      (List.replicate 16 false, none) :=
+  rfl
+
+-- Unframed reply failing `isValidWordPair` is rejected cleanly to `(0^1, none)`.
+example :
+    decodeWordPSReply 1 [true, true, true, false] = (fun _ => false, none) :=
+  decodeWordPSReply_of_invalid 1 (.inl rfl)
+
+example :
+    decodeWordPSReplyList 1 [true, true, true, false] = ([false], none) :=
+  rfl
+
+-- Non-canonical `false`-headed option tail (`[false, true]`) with a valid framed `2`-bit target
+-- is rejected cleanly to `(0^2, none)` rather than preserving `![true, true]`.
+example :
+    decodeWordPSReply 2 (encProd encBits encBits ([true, true], [false, true])) =
+      (fun _ => false, none) :=
+  decodeWordPSReply_of_invalid 2 (.inr (.inr (by decide)))
+
+example :
+    decodeWordPSReplyList 2 (encProd encBits encBits ([true, true], [false, true])) =
+      ([false, false], none) :=
+  rfl
 
 example (c : List Bool) (t : ℕ) :
     parseWordTag? (wordTag c t) = some (c, t) :=

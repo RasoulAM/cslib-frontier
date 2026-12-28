@@ -11,17 +11,17 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfe
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.UCObliviousTransfer.Sampling.Simulator
 
 /-!
-# Sampling Bridge between Fair-Coin (`sampleExp`) and Ideal-Sampling PVW08 OT Protocol
+# Sampling Bridge between Fair-Coin (`sampleNonzeroExp` / `sampleExp`) and Ideal-Sampling PVW08 OT
 
 Re-exports the protocol and simulator sampling bridges connecting the fair-coin
-(`PrimeOrderGroupFamily.sampleExp`), state-sanitized protocol `pvwOTProtocol`, simulator
-`pvwOTSim`, and fixed-CRS machine `pvwFixedCRSMachineSampled` — for a shifted-key variant of
-[PeikertVaikuntanathanWaters2008] (Sections 3–5; locator not verified) — to their exact-sampling
-counterparts `pvwOTProtocolIdeal`, `pvwOTSimIdeal`, and `pvwFixedCRSMachine` (`pvwUnifExp`) in the
-static-corruption, pull-based, single-session local $\mathcal{F}_{\mathrm{crs}}$-hybrid UC port
-model (#8377 / #5293). The sanitized `sampleExp` protocol is built so that strict-PPT (`IsPPT`)
-certificates can be proved; no `IsPPT` statement or computational emulation theorem is proved in
-this module.
+(`PrimeOrderGroupFamily.sampleNonzeroExp` / `PrimeOrderGroupFamily.sampleExp`), state-sanitized
+protocol `pvwOTProtocol`, simulator `pvwOTSim`, and fixed-CRS machine `pvwFixedCRSMachineSampled`
+for a shifted-key variant of [PeikertVaikuntanathanWaters2008] (Sections 3-5; locator not verified)
+to their exact-sampling counterparts `pvwOTProtocolIdeal`, `pvwOTSimIdeal`, and `pvwFixedCRSMachine`
+(`pvwUnifNonzeroExp` / `pvwUnifExp`) in the static-corruption, pull-based, single-session local
+$\mathcal{F}_{\mathrm{crs}}$-hybrid UC port model (#8377 / #5293). The sanitized fair-coin protocol
+is built so that strict-PPT (`IsPPT`) certificates can be proved; no `IsPPT` statement or
+computational emulation theorem is proved in this module.
 
 * `Sampling.Protocol`: fixed-CRS reduction (`eval_exec_pvwOTProtocol_eq_fixedCRS`), four-draw
   ciphertext sampler bridge (`closeTo_pvwSampleEncPairSampled`), and one-pass protocol closeness
@@ -30,13 +30,14 @@ this module.
 * `Sampling.Simulator`: corrupt-both exact execution identity (`eval_exec_pvwOT_corruptBoth`) and
   one-pass simulator closeness (`closeTo_eval_exec_pvwOTSim_ideal`).
 
-Internal `sampleExp`-to-uniform bind combinators shared across the two submodules live in
-`Sampling.Internal`, which is imported privately and never re-exported here.
+Internal `sampleExp` / `sampleNonzeroExp`-to-uniform bind combinators shared across the two
+submodules live in `Sampling.Internal`, which is imported privately and never re-exported here.
 
 ## Main results
 
 * `Cslib.Crypto.Protocols.UC.eval_exec_pvwOTProtocol_eq_fixedCRS`: fixed-CRS reduction for the
-  fair-coin (`sampleExp`) sanitized protocol `pvwOTProtocol` over any client program type `α`.
+  fair-coin (`sampleNonzeroExp` / `sampleExp`) sanitized protocol `pvwOTProtocol` over any client
+  program type `α`.
 * `Cslib.Crypto.Protocols.UC.closeTo_eval_run_pvwFixedCRSMachineSampled`: arbitrary-type
   `CloseTo` distance bound between `pvwFixedCRSMachineSampled` and `pvwFixedCRSMachine`.
 * `Cslib.Crypto.Protocols.UC.closeTo_eval_exec_pvwOTProtocol_ideal`: arbitrary-type `CloseTo`
@@ -46,7 +47,7 @@ Internal `sampleExp`-to-uniform bind combinators shared across the two submodule
 * `Cslib.Crypto.Protocols.UC.eval_exec_pvwOT_corruptBoth`: exact execution identity between
   `pvwOTProtocol` (`dummyAdversary`) and `fot Bool` (`pvwOTSim`) when `0 ∈ C ∧ 1 ∈ C`.
 * `Cslib.Crypto.Protocols.UC.closeTo_pvwSampleEncPairSampled`: `4 / 2 ^ κ` closeness bridge
-  between `pvwSampleEncPairSampled` and `pvwSampleEncPair`.
+  between `pvwSampleEncPairSampled` and `pvwSampleEncPairNonzero`.
 * `Cslib.Crypto.Protocols.UC.closeTo_eval_exec_pvwOTSim_ideal`: `CloseTo` distance bound between
   `pvwOTSim` and `pvwOTSimIdeal` against `fot Bool`.
 

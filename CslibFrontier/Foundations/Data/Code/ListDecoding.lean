@@ -33,6 +33,14 @@ relative radius `ρ` contains at most `L` codewords of `C : Set (ι → α)`. Fo
 of a finite nonempty message type, this is equivalent to the existence of a `Cslib.ListCode` that
 list decodes up to radius `ρ` (`Cslib.Code.isListDecodable_range_iff_exists_listCode`).
 
+Generalizing single received symbols to per-coordinate candidate lists `S : ι → Finset α` of size
+at most `ℓ` gives *list recovery* (`Cslib.Code.IsListRecoverable C ρ ℓ L`,
+[GuruswamiRudraSudan2019, Definition 12.3.3]): at most `L` codewords disagree with `S` on at most a
+`ρ` fraction of coordinates. Setting `ℓ = 1` recovers `IsListDecodable`
+(`Cslib.Code.isListRecoverable_one_iff_isListDecodable`). For algebraic Reed–Solomon list recovery
+via weighted Guruswami–Sudan interpolation, see
+`CslibFrontier.Foundations.Data.Code.ListDecoding.ListRecovery`.
+
 ## Main definitions
 
 * `Cslib.ListCode`: an encoder of messages as words over an alphabet with a list decoder.
@@ -41,6 +49,8 @@ list decodes up to radius `ρ` (`Cslib.Code.isListDecodable_range_iff_exists_lis
 * `Cslib.ListCode.decodeBits`: the candidate named by a binary index.
 * `Cslib.Code.IsListDecodable`: combinatorial `(ρ, L)`-list-decodability of a code
   `C : Set (ι → α)`.
+* `Cslib.Code.IsListRecoverable`: combinatorial `(ρ, ℓ, L)`-list-recoverability of a code
+  `C : Set (ι → α)` ([GuruswamiRudraSudan2019, Definition 12.3.3]).
 
 ## Main results
 
@@ -57,10 +67,15 @@ list decodes up to radius `ρ` (`Cslib.Code.isListDecodable_range_iff_exists_lis
 * `Cslib.Code.IsListDecodable.mono`: monotonicity in code, radius, and list size.
 * `Cslib.Code.isListDecodable_range_iff_exists_listCode`: equivalence between combinatorial
   `(ρ, L)`-list-decodability and `Cslib.ListCode.ListDecodes`.
+* `Cslib.Code.isListRecoverable_finset_iff`, `Cslib.Code.isListRecoverable_iff_forall_finset`,
+  `Cslib.Code.IsListRecoverable.mono`, `Cslib.Code.isListRecoverable_one_iff_isListDecodable`:
+  characterizations, monotonicity, and equivalence with `IsListDecodable` at `ℓ = 1`.
 
 ## References
 
 * [S. Arora, B. Barak, *Computational Complexity: A Modern Approach*][AroraBarak09], Chapter 19
+* [V. Guruswami, A. Rudra, M. Sudan, *Essential Coding Theory*, §12.3, Definition 12.3.3]
+  [GuruswamiRudraSudan2019]
 -/
 
 @[expose] public section
@@ -231,6 +246,97 @@ theorem isListDecodable_range_iff_exists_listCode {M : Type*} [Finite M] [Nonemp
     exact (Set.encard_le_encard hsub).trans <| by
       rw [Set.encard_coe_eq_coe_finsetCard, Nat.cast_le]
       exact card_image_le.trans_eq (card_fin L)
+
+/-! ### List recovery -/
+
+/-- A code `C : Set (ι → α)` is *(ρ, ℓ, L)-list-recoverable*
+([GuruswamiRudraSudan2019, Definition 12.3.3]) if for every family of input lists
+`S : ι → Finset α` with `#(S i) ≤ ℓ` at each coordinate `i`, at most `L` codewords `c ∈ C`
+disagree with `S` (satisfy `c i ∉ S i`) on at most a `ρ` fraction of the coordinates. -/
+def IsListRecoverable (C : Set (ι → α)) (ρ : ℝ) (ℓ L : ℕ) : Prop :=
+  ∀ S : ι → Finset α, (∀ i, #(S i) ≤ ℓ) →
+    {c ∈ C | (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι}.encard ≤ L
+
+/-- A finite code `C : Finset (ι → α)` is `(ρ, ℓ, L)`-list-recoverable iff every bounded-size
+input list family `S` captures at most `L` codewords of `C` within error fraction `ρ`. -/
+theorem isListRecoverable_finset_iff {C : Finset (ι → α)} {ρ : ℝ} {ℓ L : ℕ} :
+    IsListRecoverable (C : Set (ι → α)) ρ ℓ L ↔
+      ∀ S : ι → Finset α, (∀ i, #(S i) ≤ ℓ) →
+        #{c ∈ C | (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι} ≤ L := by
+  refine forall_congr' fun S => forall_congr' fun _ => ?_
+  have hset : ({c ∈ (C : Set (ι → α)) |
+        (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι} : Set _) =
+      ((C.filter fun c => (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι : Finset (ι → α)) :
+        Set (ι → α)) := by
+    ext
+    simp
+  rw [hset, Set.encard_coe_eq_coe_finsetCard, Nat.cast_le]
+
+/-- A code `C : Set (ι → α)` is `(ρ, ℓ, L)`-list-recoverable iff every finite subset of `C`
+captured by a bounded-size input list family `S` within error fraction `ρ` has cardinality at most
+`L`. -/
+theorem isListRecoverable_iff_forall_finset {C : Set (ι → α)} {ρ : ℝ} {ℓ L : ℕ} :
+    IsListRecoverable C ρ ℓ L ↔
+      ∀ S : ι → Finset α, (∀ i, #(S i) ≤ ℓ) → ∀ B : Finset (ι → α),
+        (B : Set (ι → α)) ⊆ {c ∈ C | (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι} →
+        #B ≤ L :=
+  forall_congr' fun _ => forall_congr' fun _ => Set.encard_le_coe_iff_forall_finset
+
+/-- List recoverability is downward closed in the code, error fraction, and input list size `ℓ`,
+and upward closed in the output list size `L`. -/
+theorem IsListRecoverable.mono {C C' : Set (ι → α)} {ρ ρ' : ℝ} {ℓ ℓ' L L' : ℕ}
+    (h : IsListRecoverable C ρ ℓ L) (hC : C' ⊆ C) (hρ : ρ' ≤ ρ) (hℓ : ℓ' ≤ ℓ) (hL : L ≤ L') :
+    IsListRecoverable C' ρ' ℓ' L' := fun S hS => by
+  refine (Set.encard_le_encard ?_).trans
+    ((h S fun i => (hS i).trans hℓ).trans (Nat.cast_le.2 hL))
+  exact fun _ hc => ⟨hC hc.1, hc.2.trans (mul_le_mul_of_nonneg_right hρ (Nat.cast_nonneg _))⟩
+
+/-- List recovery with input list size `ℓ = 1` is equivalent to list decoding. -/
+theorem isListRecoverable_one_iff_isListDecodable {C : Set (ι → α)} {ρ : ℝ} {L : ℕ} :
+    IsListRecoverable C ρ 1 L ↔ IsListDecodable C ρ L := by
+  constructor
+  · intro h w
+    have hS : ∀ i : ι, #({w i} : Finset α) ≤ 1 := fun _ => by simp
+    have hset : {c ∈ C | (hammingDist c w : ℝ) ≤ ρ * Fintype.card ι} =
+        {c ∈ C | (#{i : ι | c i ∉ ({w i} : Finset α)} : ℝ) ≤ ρ * Fintype.card ι} := by
+      ext c
+      simp [hammingDist]
+    rw [hset]
+    exact h (fun i => {w i}) hS
+  · intro h S hS
+    by_cases hα : Nonempty α
+    · classical
+      let w : ι → α := fun i =>
+        if hne : (S i).Nonempty then hne.choose else Classical.arbitrary α
+      have hsub : ∀ i, S i ⊆ {w i} := fun i x hx => by
+        have hne : (S i).Nonempty := ⟨x, hx⟩
+        have hcard1 : #(S i) = 1 := le_antisymm (hS i) (Finset.card_pos.2 hne)
+        obtain ⟨y, hy⟩ := Finset.card_eq_one.1 hcard1
+        have hch : hne.choose = y := by simpa [hy] using hne.choose_spec
+        have hxy : x = y := by simpa [hy] using hx
+        rw [mem_singleton, hxy]
+        simp [w, hne, hch]
+      have hset : {c ∈ C | (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι} ⊆
+          {c ∈ C | (hammingDist c w : ℝ) ≤ ρ * Fintype.card ι} := fun c ⟨hcC, hce⟩ => by
+        refine ⟨hcC, le_trans (Nat.cast_le.2 ?_) hce⟩
+        refine card_le_card fun i hi => ?_
+        simp only [mem_filter, mem_univ, true_and] at hi ⊢
+        exact fun hmem => hi (mem_singleton.1 (hsub i hmem))
+      exact (Set.encard_le_encard hset).trans (h w)
+    · have hEmpty : IsEmpty α := not_nonempty_iff.1 hα
+      by_cases hι : Nonempty ι
+      · have hC : {c ∈ C | (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι} = ∅ :=
+          Set.eq_empty_iff_forall_notMem.2 fun c _ => hEmpty.false (c hι.some)
+        rw [hC, Set.encard_empty]
+        exact zero_le
+      · have : IsEmpty ι := not_nonempty_iff.1 hι
+        have hw : ι → α := fun i => (IsEmpty.false i).elim
+        have hset : {c ∈ C | (#{i : ι | c i ∉ S i} : ℝ) ≤ ρ * Fintype.card ι} =
+            {c ∈ C | (hammingDist c hw : ℝ) ≤ ρ * Fintype.card ι} := by
+          ext c
+          simp [hammingDist, Finset.eq_empty_of_isEmpty]
+        rw [hset]
+        exact h hw
 
 end Code
 

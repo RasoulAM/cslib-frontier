@@ -26,11 +26,11 @@ under `s_out`, and simultaneous slotwise Hensel digit extraction with both Beige
 Chen–Han lifting polynomials (background: [BrakerskiGentryVaikuntanathan2014], [ChenHan2018],
 [GentryHaleviSmart2012], [HaleviShoup2014], [HaleviShoup2018], [SmartVercauteren2014]):
 
-1. **Prime-power BSGS linear transforms** (`primePowerDiagPoly`, `bgvPrimePowerLinearNoise`,
+1. **Prime-power BSGS linear transforms** (`bgvPrimePowerLinearNoise`,
    `bgvPrimePowerLinear_phase_and_noise_le`,
    `bgvPrimePowerLinear_coeffToSlot_phase_and_noise_le`,
-   `bgvPrimePowerLinear_slotToCoeff_phase_and_noise_le`): generalizes `SlotBatching.diagPoly`
-   from prime `t` to `ZMod (p ^ k)` (odd `p`, any `k`), directly reusing `SlotBatching.fullLinear`,
+   `bgvPrimePowerLinear_slotToCoeff_phase_and_noise_le`): directly reuses `primePowerDiagPoly`
+   from `CslibFrontier/Crypto/Computational/RLWE/PrimePowerCRT.lean`, `SlotBatching.fullLinear`,
    `SlotBatching.slotBlockMat`, `SlotBatching.slotBlockMat_mulVec`, and
    `SlotBatching.equiv_fullLinear_poly`, and proves phase/noise bounds for arbitrary `T_max`-scaled
    rotation keys (`p ^ k ∣ T_max`), including `CoeffToSlot` (`negacyclicInvEvalMat`) and
@@ -84,8 +84,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.primePowerDiagPoly`: pre-rotated BSGS diagonal over `ZMod (p ^ k)` via
-  `primePowerBatchEquiv`.
 * `Cslib.Crypto.RLWE.BGV.bgvPrimePowerLinearNoise`: computable `ℓ_∞` noise bound for
   `SlotBatching.fullLinear` with `T_max`-scaled rotation keys over `ZMod (p ^ k)`.
 * `Cslib.Crypto.RLWE.BGV.bgvPackedHomPhase`: packed homomorphic evaluation of `b_poly - a * s_in`
@@ -147,16 +145,6 @@ namespace Cslib.Crypto.RLWE.BGV
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial Cslib.Negacyclic
 
 /-! ### 1. Prime-Power BSGS Linear Transforms (`CoeffToSlot` and `SlotToCoeff`) -/
-
-/-- Pre-rotated `(i, j)` plaintext diagonal over `ZMod (p ^ k)` for a per-row matrix pair `M`,
-generalizing `SlotBatching.diagPoly` to prime-power moduli via `primePowerBatchEquiv`. -/
-@[expose] def primePowerDiagPoly {m p k : ℕ} (hm : 1 ≤ m) (hp : Odd p)
-    (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (n₁ i j : ℕ)
-    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod (p ^ k))) :
-    Negacyclic (ZMod (p ^ k)) (2 ^ m) :=
-  (primePowerBatchEquiv hm hp ζ₀ hζ₀).symm fun row col =>
-    M row (SlotBatching.rotCol (2 ^ m / 2 - (i * n₁) % (2 ^ m / 2)) col)
-      (SlotBatching.rotCol j col)
 
 /-- Computable `ℓ_∞` noise bound for `SlotBatching.fullLinear` with plaintext modulus `T`,
 centered diagonals (`B_d = T / 2`), and rotation keys scaled by `T_max` (`T ∣ T_max`). -/
@@ -375,23 +363,6 @@ theorem bgvPrimePowerLinear_slotToCoeff_phase_and_noise_le
 
 /-! ### 2. Packed Slotwise Digit Extraction -/
 
-private theorem mul_p_eq_of_castHom_eq {p k : ℕ} (hp : 0 < p) {x y : ZMod (p ^ (k + 1))}
-    (h : ZMod.castHom (pow_dvd_pow p (Nat.le_succ k)) (ZMod (p ^ k)) x =
-      ZMod.castHom (pow_dvd_pow p (Nat.le_succ k)) (ZMod (p ^ k)) y) :
-    (p : ZMod (p ^ (k + 1))) * x = (p : ZMod (p ^ (k + 1))) * y := by
-  have : NeZero (p ^ (k + 1)) := ⟨pow_ne_zero _ hp.ne'⟩
-  have hcast (z : ZMod (p ^ (k + 1))) : ((z.val : ℤ) : ZMod (p ^ k)) =
-      ZMod.castHom (pow_dvd_pow p (Nat.le_succ k)) (ZMod (p ^ k)) z := by
-    rw [ZMod.castHom_apply, ZMod.cast_eq_val, Int.cast_natCast]
-  obtain ⟨c, hc⟩ := (ZMod.intCast_eq_intCast_iff_dvd_sub (y.val : ℤ) (x.val : ℤ) (p ^ k)).mp
-    (by rw [hcast x, hcast y, h])
-  have hpk : ((p ^ (k + 1) : ℕ) : ℤ) = (p : ℤ) * ((p ^ k : ℕ) : ℤ) := by
-    rw [pow_succ', Nat.cast_mul]
-  have heq := (ZMod.intCast_eq_intCast_iff_dvd_sub ((p : ℤ) * (y.val : ℤ))
-    ((p : ℤ) * (x.val : ℤ)) (p ^ (k + 1))).mpr
-    ⟨c, by rw [hpk, ← mul_sub, hc]; ring⟩
-  simpa only [Int.cast_mul, Int.cast_natCast, ZMod.natCast_zmod_val] using heq.symm
-
 private theorem slot_sub_digit_modEq {m p k : ℕ} (hm : 1 ≤ m) (hpo : Odd p)
     (ζ₀ : ZMod p) (hζ₀ : ζ₀ ^ (2 ^ m) = -1) (u : Fin 2 → Fin (2 ^ m / 2) → ℕ)
     (v w_d m' : Negacyclic ℤ (2 ^ m))
@@ -419,7 +390,7 @@ private theorem slot_sub_digit_modEq {m p k : ℕ} (hm : 1 ≤ m) (hpo : Odd p)
         rw [show (p : ℤ) • m' = p • m' from natCast_zsmul m' p, map_nsmul, nsmul_eq_mul],
     map_mul, map_natCast, Pi.mul_apply, Pi.mul_apply,
     show (p : Fin 2 → Fin (2 ^ m / 2) → ZMod (p ^ (k + 1))) r0 c0 = (p : ZMod (p ^ (k + 1)))
-      from rfl, mul_p_eq_of_castHom_eq hpo.pos hred, ← Nat.cast_mul,
+      from rfl, mul_p_eq_of_castHom_eq hred, ← Nat.cast_mul,
     ← Nat.cast_sub (Nat.mod_le _ p),
     show u r0 c0 - u r0 c0 % p = p * (u r0 c0 / p) by have := Nat.div_add_mod (u r0 c0) p; omega]
 

@@ -31,6 +31,7 @@ import CslibFrontier.Foundations.Data.List.GetD
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Probability.StatisticalDistance.BindBad
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 
 /-!
@@ -771,31 +772,21 @@ private theorem eval_sampleCenteredBinomial_zero_le_half {η : ℕ} (hη : 1 ≤
   obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le' hη
   let f : List Bool → ℤ := fun bits =>
     ((bits.take (k + 1)).count true : ℤ) - ((bits.drop (k + 1)).count true : ℤ)
-  have heq : ProbComp.eval (ProbComp.sampleCenteredBinomial (k + 1)) =
-      (BitString.uniformList (2 * k + 1)).bind fun bs =>
-        (PMF.uniformOfFintype Bool).map fun b => f (b :: bs) := by
-    rw [ProbComp.eval_sampleCenteredBinomial_eq_map, show 2 * (k + 1) = (2 * k + 1) + 1 by omega,
-      BitString.uniformList_succ, PMF.map_bind]
-    simp_rw [PMF.map_comp, ← PMF.bind_pure_comp]
-    rw [PMF.bind_comm]
-    simp_rw [PMF.bind_pure_comp, Function.comp_def]
-    rfl
-  have hpoint (bs : List Bool) :
-      ((PMF.uniformOfFintype Bool).map fun b => f (b :: bs)) 0 ≤ (2 : ℝ≥0∞)⁻¹ := by
-    have hne : f (true :: bs) ≠ f (false :: bs) := by
-      simp only [f, List.take_succ_cons, List.drop_succ_cons, List.count_cons_self,
-        List.count_cons_of_ne Bool.false_ne_true]
-      omega
-    rw [PMF.map_apply, tsum_bool]
-    simp only [PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat]
-    split_ifs <;> first | exact absurd (by omega) hne | simp
-  rw [heq, PMF.bind_apply]
-  calc
-    ∑' bs, (BitString.uniformList (2 * k + 1)) bs *
-        ((PMF.uniformOfFintype Bool).map fun b => f (b :: bs)) 0
-      ≤ ∑' bs, (BitString.uniformList (2 * k + 1)) bs * (2 : ℝ≥0∞)⁻¹ :=
-        tsum_le_tsum fun bs => mul_le_mul_right (hpoint bs) _
-    _ = (2 : ℝ≥0∞)⁻¹ := by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul]
+  rw [ProbComp.eval_sampleCenteredBinomial_eq_map, show 2 * (k + 1) = (2 * k + 1) + 1 by omega,
+    BitString.uniformList_succ]
+  simp only [rhl_inline]
+  rhl_swap left x to_front
+  rw [PMF.bind_apply]
+  refine (tsum_le_tsum fun bs => mul_le_mul_right ?_ _).trans_eq
+    (by rw [ENNReal.tsum_mul_right, PMF.tsum_coe, one_mul])
+  have hne : f (true :: bs) ≠ f (false :: bs) := by
+    simp only [f, List.take_succ_cons, List.drop_succ_cons, List.count_cons_self,
+      List.count_cons_of_ne Bool.false_ne_true]
+    omega
+  change ((PMF.uniformOfFintype Bool).map fun b => f (b :: bs)) 0 ≤ (2 : ℝ≥0∞)⁻¹
+  rw [PMF.map_apply, tsum_bool]
+  simp only [PMF.uniformOfFintype_apply, Fintype.card_bool, Nat.cast_ofNat]
+  split_ifs <;> first | exact absurd (by omega) hne | simp
 
 private theorem eval_replicate_replicate_eq {α : Type} (p : ProbComp α) (a : α) (k : ℕ) :
     (ProbComp.eval (OracleComp.replicate k p)) (List.replicate k a) =

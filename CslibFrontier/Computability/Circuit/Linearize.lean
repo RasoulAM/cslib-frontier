@@ -13,6 +13,7 @@ public import Mathlib.Algebra.DualNumber
 public import Mathlib.Algebra.MvPolynomial.PDeriv
 public import Mathlib.Data.Matrix.Mul
 public import Mathlib.LinearAlgebra.Pi
+import CslibFrontier.Computability.Circuit.Arithmetic.AffineCoeff
 import CslibFrontier.Computability.Circuit.Program
 import CslibFrontier.Foundations.Data.MvPolynomial.DualNumber
 import Cslib.Computability.Circuit.Depth
@@ -77,20 +78,9 @@ every wire is a linear map of the input plus a constant. -/
 theorem Program.exists_affine_trace [CommRing F] (p : Program (affineSignature F) n s)
     (w : Wire n s) :
     ∃ (L : (Fin n → F) →ₗ[F] F) (b : F), ∀ x, p.trace (affineInterpretation F) x w = L x + b := by
-  induction p with
-  | empty =>
-    cases w with
-    | input i => exact ⟨LinearMap.proj i, 0, fun x => by simp⟩
-    | gate g => exact g.elim0
-  | gate p line ih =>
-    refine Wire.lastCases ?_ (fun w => ?_) w
-    · obtain ⟨⟨k, c, d⟩, wires⟩ := line
-      choose L b h using fun a => ih (wires a)
-      refine ⟨∑ a, c a • L a, ∑ a, c a * b a + d, fun x => ?_⟩
-      rw [Program.trace_gate_last]
-      simp [h, mul_add, Finset.sum_add_distrib, add_assoc]
-    · obtain ⟨L, b, h⟩ := ih w
-      exact ⟨L, b, fun x => by rw [Program.trace_gate_castSucc, h]⟩
+  refine ⟨∑ j, p.affineCoeff w j • LinearMap.proj j,
+    p.trace (affineInterpretation F) 0 w, fun x => ?_⟩
+  simpa using p.trace_eq_affine x w
 
 /-! ### Polynomial interpretations over algebras -/
 
