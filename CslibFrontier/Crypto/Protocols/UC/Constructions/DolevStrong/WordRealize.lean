@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.Realiz
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.DolevStrong.WordState
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 public import CslibFrontier.Crypto.Protocols.UC.RuntimeConcrete
+import CslibFrontier.Crypto.Protocols.UC.Functionality.SyncSig.WordRel
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.RealizePPT
 
@@ -40,9 +41,10 @@ unrestricted dishonest majority (`t = n - 1`, all `C : Finset (Fin n)`).
   `WordCodec` (`isEmpty_wordCodec_dsSimState`), and `dsSim` admits no `Adversary.IsPPT` certificate
   over any pair of word ports (`not_dsSim_isPPT`).
 * `dsWordSim n sender t` mirrors `dsSim` verbatim while storing `SyncSigWordState n` in
-  `DSWordSimState n`. A relational bisimulation over `SyncSigWordState` and `SyncSigState` lifts
-  through `liftAdversary` to exact program-level UC execution equality `exec_dsWordSim_eq` (and
-  PMF-level `eval_exec_dsWordSim_eq`) with no query bound. Composing with
+  `DSWordSimState n`. The state correspondence `SyncSigWordRel`
+  (`CslibFrontier/Crypto/Protocols/UC/Functionality/SyncSig/WordRel.lean`) lifts through
+  `liftAdversary` to exact program-level UC execution equality `exec_dsWordSim_eq` (and PMF-level
+  `eval_exec_dsWordSim_eq`) with no query bound. Composing with
   `eval_exec_dsWordProtocol_eq` and `eval_exec_dolevStrong_eq_ideal` yields unconditional `0`-error
   simulation for `dummyAdversary` (`eval_exec_dsWordProtocol_eq_ideal`) and, via `compSim`, for
   every adversary `A` (`eval_exec_dsWordProtocol_eq_ideal_adv`), without re-proving `DSInv`.
@@ -280,82 +282,25 @@ theorem dsWordSim_polyBounded (n : ℕ) (sender : Fin n) (t : ℕ) :
 
 /-! ### Exact execution equivalence with `dsSim` and `0`-error simulation -/
 
-private structure SyncSigWordRel {n : ℕ}
-    (w : SyncSigWordState n) (s : SyncSigState n (List Bool)) : Prop where
-  corrupt : w.corrupt = s.corrupt
-  currentRound : w.currentRound = s.currentRound
-  signed : w.signed = s.signed
-  ready : w.ready = s.ready
-  outbox : w.outbox = s.outbox
-  injected : w.injected = s.injected
-  prevInbox : s.currentRound ≠ 0 → ∀ i, w.prevInbox i = s.delivered (s.currentRound - 1) i
-
-private theorem SyncSigWordRel.onInput {n : ℕ} {w : SyncSigWordState n}
-    {s : SyncSigState n (List Bool)} (h : SyncSigWordRel w s) (sender i : Fin n) (rounds : ℕ)
-    (x : SyncSigIn n (List Bool)) :
-    (w.onInput sender rounds i x).1 = (s.onInput sender rounds i x).1 ∧
-      SyncSigWordRel (w.onInput sender rounds i x).2 (s.onInput sender rounds i x).2 := by
-  cases x with
-  | readInbox =>
-    refine ⟨?_, h⟩
-    dsimp only [SyncSigWordState.onInput, SyncSigState.onInput]
-    rw [h.currentRound]
-    by_cases hr : s.currentRound = 0 <;> simp [hr, h.prevInbox]
-  | sendRound r chains =>
-    have hcan : ∀ ch, w.canSendChain sender i ch = s.canSendChain sender i ch := fun ch => by
-      dsimp only [SyncSigWordState.canSendChain, SyncSigState.canSendChain]
-      rw [h.currentRound]
-      by_cases hr : s.currentRound = 0 <;> simp [hr, h.prevInbox]
-    dsimp only [SyncSigWordState.onInput, SyncSigState.onInput]
-    simp only [h.corrupt, h.currentRound, h.ready, hcan]
-    split_ifs
-    · exact ⟨rfl, ⟨rfl, rfl, by simp [h.signed], rfl,
-        by simp [h.outbox], h.injected, h.prevInbox⟩⟩
-    · exact ⟨rfl, h⟩
-
-private theorem SyncSigWordRel.onBackdoor {n : ℕ} {w : SyncSigWordState n}
-    {s : SyncSigState n (List Bool)} (h : SyncSigWordRel w s) (sender : Fin n) (rounds : ℕ)
-    (bq : SyncSigBackQ n (List Bool)) :
-    (w.onBackdoor sender rounds bq).1 = (s.onBackdoor sender rounds bq).1 ∧
-      SyncSigWordRel (w.onBackdoor sender rounds bq).2 (s.onBackdoor sender rounds bq).2 := by
-  cases bq with
-  | inspectParty i =>
-    exact ⟨by simp [SyncSigWordState.onBackdoor, SyncSigState.onBackdoor, h.currentRound, h.ready,
-      h.outbox], h⟩
-  | inject recipient ch =>
-    dsimp only [SyncSigWordState.onBackdoor, SyncSigState.onBackdoor]
-    simp only [h.corrupt, h.currentRound, h.signed]
-    split_ifs
-    · exact ⟨rfl, ⟨rfl, rfl, rfl, h.ready, h.outbox,
-        by simp [h.injected], h.prevInbox⟩⟩
-    · exact ⟨rfl, h⟩
-  | advanceRound =>
-    dsimp only [SyncSigWordState.onBackdoor, SyncSigState.onBackdoor]
-    simp only [h.corrupt, h.currentRound, h.ready]
-    split_ifs
-    · refine ⟨rfl, ⟨rfl, rfl, h.signed, rfl, rfl, rfl, fun _ j => ?_⟩⟩
-      simp [SyncSigWordState.prevInbox, h.outbox, h.injected]
-    · exact ⟨rfl, h⟩
-
-private theorem SyncSigWordRel.stepHonestParty {n : ℕ} {w : SyncSigWordState n}
+private theorem stepHonestPartyWord_rel {n : ℕ} {w : SyncSigWordState n}
     {s : SyncSigState n (List Bool)} (h : SyncSigWordRel w s) (sender i : Fin n) (t : ℕ)
     (stH : DSHybridState n (List Bool)) :
     (stepHonestPartyWord sender t i stH w).1 =
-        (DolevStrong.stepHonestParty sender t i stH s).1 ∧
+        (stepHonestParty sender t i stH s).1 ∧
       SyncSigWordRel (stepHonestPartyWord sender t i stH w).2
-        (DolevStrong.stepHonestParty sender t i stH s).2 := by
+        (stepHonestParty sender t i stH s).2 := by
   have hinb : (if w.currentRound = 0 then ∅ else w.prevInbox i) =
       if s.currentRound = 0 then ∅ else s.delivered (s.currentRound - 1) i := by
     rw [h.currentRound]
     by_cases hr : s.currentRound = 0 <;> simp [hr, h.prevInbox]
-  dsimp only [stepHonestPartyWord, DolevStrong.stepHonestParty]
+  dsimp only [stepHonestPartyWord, stepHonestParty]
   rw [hinb, h.currentRound]
   cases (dsRoundCompute sender t i s.currentRound
       (if s.currentRound = 0 then ∅ else s.delivered (s.currentRound - 1) i) stH).2 with
   | none => exact ⟨rfl, h⟩
   | some chains => exact ⟨rfl, (h.onInput sender i (t + 1) (.sendRound s.currentRound chains)).2⟩
 
-private theorem SyncSigWordRel.stepRouted {n : ℕ} {w : SyncSigWordState n}
+private theorem dsSyncSigStepRouted_rel {n : ℕ} {w : SyncSigWordState n}
     {s : SyncSigState n (List Bool)} (h : SyncSigWordRel w s) (sender : Fin n) (rounds : ℕ)
     (C : Finset (Fin n))
     (subQ : RoutedNetQ n (SyncSigIn n (List Bool)) (SyncSigBackQ n (List Bool))) :
@@ -422,19 +367,20 @@ private theorem dsWordSim_runFrom_eq {n : ℕ} {α : Type} (sender : Fin n) (t �
           refine bind_congr fun rPoll => ?_
           match rPoll with
           | .inr (.status (some m) _ _) =>
-            obtain ⟨hH, hS⟩ := h.stepHonestParty sender i t { stH with senderInput := some m }
+            obtain ⟨hH, hS⟩ :=
+              stepHonestPartyWord_rel h sender i t { stH with senderInput := some m }
             simp only [Machine.liftRightProgram_bind, Machine.liftRightProgram_pure, bind_assoc,
               pure_bind, hH]
             exact bind_congr fun _ => ih _ _ hS
           | .inl _ | .inr (.status none _ _) | .inr .ack =>
             simpa only [Machine.liftRightProgram_pure, pure_bind] using ih _ stH h
-        · obtain ⟨hH, hS⟩ := h.stepHonestParty sender i t stH
+        · obtain ⟨hH, hS⟩ := stepHonestPartyWord_rel h sender i t stH
           simp only [Machine.liftRightProgram_bind, Machine.liftRightProgram_pure, bind_assoc,
             pure_bind, hH]
           exact bind_congr fun _ => bind_congr fun _ => ih _ _ hS
-        · obtain ⟨hH, hS⟩ := h.stepHonestParty sender i t stH
+        · obtain ⟨hH, hS⟩ := stepHonestPartyWord_rel h sender i t stH
           simpa only [Machine.liftRightProgram_pure, pure_bind, hH] using ih _ _ hS
-      · obtain ⟨hr, hS⟩ := h.stepRouted sender (t + 1) C subQ
+      · obtain ⟨hr, hS⟩ := dsSyncSigStepRouted_rel h sender (t + 1) C subQ
         dsimp only [dsWordSim, dsSim, StateT.run]
         simpa only [Machine.liftRightProgram_pure, pure_bind, hr] using ih _ stH hS
 
@@ -454,8 +400,7 @@ theorem exec_dsWordSim_eq {n : ℕ} (sender : Fin n) (t : ℕ) (C : Finset (Fin 
   refine congrArg _ ?_
   dsimp only [absorbAdversary, Machine.link, liftAdversary, Machine.liftRight, dsWordSim, dsSim]
   simp only [ProbOracleComp.sample_pure, pure_bind]
-  exact dsWordSim_runFrom_eq sender t κ C (Z κ z) {}
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun h0 => absurd rfl h0⟩
+  exact dsWordSim_runFrom_eq sender t κ C (Z κ z) {} (.init C)
 
 /-- Exact PMF-level UC execution equivalence between `dsWordSim n sender t` and
 `dsSim n sender t (List Bool)` against `(fbc n sender (List Bool)).toProtocol`. -/
