@@ -44,9 +44,11 @@ divergence* `hockeyStick c p q = ∑' a, (p a - c * q a)` is the total truncated
 * `Cslib.Probability.PMF.hockeyStick_bind_pair_le`: adaptive two-stage composition.
 * `Cslib.Probability.PMF.hockeyStick_le_of_one_sub_mul_le`: mixture / conditioning transfer
   under pointwise `(1 - δ) * p₀ ≤ p` and `(1 - δ) * q₀ ≤ q`.
-* `Cslib.Probability.PMF.exists_subprob_of_hockeyStick_le`: decomposition of a pair with symmetric
-  hockey-stick bound `δ` at `c ≥ 1` into `c`-close sub-probability weights with equal total mass
-  retaining `1 - δ` mass.
+* `Cslib.Probability.exists_weight_between_tsum_eq`,
+  `Cslib.Probability.PMF.exists_subprob_of_hockeyStick_le`,
+  `Cslib.Probability.PMF.exists_subprob_of_hockeyStick_le_eq`: mass-matching interpolation between
+  ordered weights and equal-mass / exact-mass sub-probability decomposition of a pair with symmetric
+  hockey-stick bound `δ` at `c ≥ 1` into `c`-close weights retaining `1 - δ` mass.
 * `Cslib.Probability.tsum_tsub_le_mul_rpow_tsum`,
   `Cslib.Probability.PMF.hockeyStick_le_mul_rpow_tsum`,
   `Cslib.Probability.PMF.hockeyStick_le_sharp_mul_rpow_tsum`: Markov and weighted-AM-GM
@@ -153,6 +155,64 @@ theorem tsum_tsub_le_mul_rpow_tsum {t : ℝ} (ht : 0 ≤ t) (ε' : ℝ) (p q : �
       ENNReal.ofReal (Real.exp (-(t * ε'))) * ∑' a, p a * (p a / q a) ^ t := by
   rw [← ENNReal.tsum_mul_left]
   exact tsum_le_tsum fun a => tsub_mul_exp_le_mul_rpow ht ε' (p a) (q a)
+
+/-- **Mass-matching interpolation between ordered weights**: if `u ≤ v` pointwise and
+`∑' u ≤ m ≤ ∑' v`, there exists a weight function `w` with `u ≤ w ≤ v` pointwise and
+`∑' w = m`. -/
+theorem exists_weight_between_tsum_eq {u v : α → ℝ≥0∞} {m : ℝ≥0∞}
+    (huv : ∀ a, u a ≤ v a) (hu : ∑' a, u a ≤ m) (hm : m ≤ ∑' a, v a) :
+    ∃ w : α → ℝ≥0∞, (∀ a, u a ≤ w a) ∧ (∀ a, w a ≤ v a) ∧ ∑' a, w a = m := by
+  classical
+  rcases eq_or_ne m ⊤ with rfl | hm_top
+  · exact ⟨v, huv, fun _ => le_rfl, top_le_iff.mp hm⟩
+  rcases eq_or_lt_of_le hu with hum | hum
+  · exact ⟨u, fun _ => le_rfl, huv, hum⟩
+  have hu_top : ∑' a, u a ≠ ⊤ := ne_top_of_le_ne_top hm_top hu
+  by_cases hpoint : ∃ a₀, v a₀ = ⊤
+  · rcases hpoint with ⟨a₀, hv₀⟩
+    refine ⟨fun a => u a + if a = a₀ then m - ∑' b, u b else 0, fun _ => le_self_add,
+      fun a => by by_cases ha : a = a₀ <;> simp [ha, hv₀, huv a],
+      by rw [tsum_add, tsum_ite_eq, add_tsub_cancel_of_le hu]⟩
+  obtain ⟨v', huv', hv'v, hm', hv'_top⟩ : ∃ v' : α → ℝ≥0∞,
+      (∀ a, u a ≤ v' a) ∧ (∀ a, v' a ≤ v a) ∧ m ≤ ∑' a, v' a ∧ ∑' a, v' a ≠ ⊤ := by
+    by_cases hv_top : ∑' a, v a ≠ ⊤
+    · exact ⟨v, huv, fun _ => le_rfl, hm, hv_top⟩
+    obtain ⟨s, hs⟩ := lt_iSup_iff.mp <|
+      (tsum_eq_iSup_sum.symm.trans (not_not.mp hv_top)).symm ▸ lt_top_iff_ne_top.mpr hm_top
+    refine ⟨fun a => if a ∈ s then v a else u a, fun a => by by_cases h : a ∈ s <;> simp [h, huv a],
+      fun a => by by_cases h : a ∈ s <;> simp [h, huv a],
+      hs.le.trans ((Finset.sum_congr rfl fun _ ha => by simp [ha]).trans_le (sum_le_tsum s)), ?_⟩
+    have hs_top : ∑ a ∈ s, v a ≠ ⊤ := ENNReal.sum_ne_top.mpr fun a _ ha => hpoint ⟨a, ha⟩
+    refine ne_top_of_le_ne_top (ENNReal.add_ne_top.mpr ⟨hs_top, hu_top⟩) ?_
+    calc ∑' a, (if a ∈ s then v a else u a)
+        ≤ ∑' a, ((if a ∈ s then v a else 0) + u a) :=
+          tsum_le_tsum fun a => by split_ifs <;> simp
+      _ = (∑ a ∈ s, v a) + ∑' a, u a := by
+          rw [tsum_add, tsum_eq_sum (s := s) (fun _ ha => by simp [ha])]
+          simp only [Finset.sum_ite_mem, Finset.inter_self]
+  set mu := ∑' a, u a with hmu
+  set mv := ∑' a, v' a with hmv
+  have hmu_lt : mu.toReal < m.toReal := (ENNReal.toReal_lt_toReal hu_top hm_top).mpr hum
+  have hmv_ge : m.toReal ≤ mv.toReal := (ENNReal.toReal_le_toReal hm_top hv'_top).mpr hm'
+  have hden : 0 < mv.toReal - mu.toReal := by linarith
+  set t := (m.toReal - mu.toReal) / (mv.toReal - mu.toReal)
+  have ht0 : 0 ≤ t := div_nonneg (by linarith) hden.le
+  have ht1 : t ≤ 1 := (div_le_one hden).mpr (by linarith)
+  have hθ : ENNReal.ofReal (1 - t) + ENNReal.ofReal t = 1 := by
+    rw [← ENNReal.ofReal_add (by linarith) ht0, sub_add_cancel, ENNReal.ofReal_one]
+  refine ⟨fun a => ENNReal.ofReal (1 - t) * u a + ENNReal.ofReal t * v' a,
+    fun a => (by rw [← add_mul, hθ, one_mul] :
+      u a = ENNReal.ofReal (1 - t) * u a + ENNReal.ofReal t * u a).trans_le
+      (add_le_add_right (mul_le_mul_right (huv' a) _) _),
+    fun a => ((add_le_add_left (mul_le_mul_right (huv' a) _) _).trans_eq
+      (by rw [← add_mul, hθ, one_mul])).trans (hv'v a), ?_⟩
+  rw [tsum_add, ENNReal.tsum_mul_left, ENNReal.tsum_mul_left, ← hmu, ← hmv,
+    ← ENNReal.ofReal_toReal hu_top, ← ENNReal.ofReal_toReal hv'_top,
+    ← ENNReal.ofReal_toReal hm_top, ← ENNReal.ofReal_mul (by linarith), ← ENNReal.ofReal_mul ht0,
+    ← ENNReal.ofReal_add (mul_nonneg (by linarith) ENNReal.toReal_nonneg)
+      (mul_nonneg ht0 ENNReal.toReal_nonneg)]
+  congr 1
+  linear_combination div_mul_cancel₀ (m.toReal - mu.toReal) hden.ne'
 
 end MomentBound
 
@@ -405,52 +465,18 @@ private theorem min_le_mul_min {c : ℝ≥0∞} (hc : 1 ≤ c) (x y : ℝ≥0∞
 
 private theorem exists_mix {P : α → ℝ≥0∞} {c : ℝ≥0∞} (hc : 1 ≤ c) (p₀ q₀ : α → ℝ≥0∞)
     (hp₀ : ∀ a, p₀ a ≤ P a) (hpq : ∀ a, p₀ a ≤ c * q₀ a) (hqp : ∀ a, q₀ a ≤ c * p₀ a)
-    (hfin : ∑' a, p₀ a ≠ ⊤) (hlt : ∑' a, q₀ a < ∑' a, p₀ a) :
+    (hlt : ∑' a, q₀ a < ∑' a, p₀ a) :
     ∃ p : α → ℝ≥0∞, (∀ a, p a ≤ P a) ∧ (∀ a, p a ≤ c * q₀ a) ∧ (∀ a, q₀ a ≤ c * p a) ∧
       ∑' a, p a = ∑' a, q₀ a := by
   set u : α → ℝ≥0∞ := fun a => min (p₀ a) (q₀ a)
-  have hup : ∀ a, u a ≤ p₀ a := fun a => min_le_left _ _
-  have huq : ∀ a, u a ≤ q₀ a := fun a => min_le_right _ _
-  have hfq : ∑' a, q₀ a ≠ ⊤ := ne_top_of_lt hlt
-  have hfu : ∑' a, u a ≠ ⊤ := ne_top_of_le_ne_top hfin (tsum_le_tsum hup)
-  set mp := ∑' a, p₀ a with hmp
-  set mq := ∑' a, q₀ a
-  set mu := ∑' a, u a with hmu
-  have hmuq : mu.toReal ≤ mq.toReal := (ENNReal.toReal_le_toReal hfu hfq).mpr (tsum_le_tsum huq)
-  have hmqp : mq.toReal < mp.toReal := (ENNReal.toReal_lt_toReal hfq hfin).mpr hlt
-  have hden : 0 < mp.toReal - mu.toReal := by linarith
-  set s := (mp.toReal - mq.toReal) / (mp.toReal - mu.toReal)
-  have hs0 : 0 ≤ s := div_nonneg (by linarith) hden.le
-  have hs1 : s ≤ 1 := (div_le_one hden).mpr (by linarith)
-  have hsden : s * (mp.toReal - mu.toReal) = mp.toReal - mq.toReal := div_mul_cancel₀ _ hden.ne'
-  have hθ : ENNReal.ofReal (1 - s) + ENNReal.ofReal s = 1 := by
-    rw [← ENNReal.ofReal_add (by linarith) hs0, sub_add_cancel, ENNReal.ofReal_one]
+  obtain ⟨p, hup, hpp₀, hsum⟩ := exists_weight_between_tsum_eq
+    (fun a => min_le_left (p₀ a) (q₀ a)) (tsum_le_tsum fun a => min_le_right _ _) hlt.le
   have hcu (a : α) : q₀ a ≤ c * u a := by
     rcases le_total (p₀ a) (q₀ a) with h | h
     · simpa only [u, min_eq_left h] using hqp a
     · simpa only [u, min_eq_right h] using le_mul_of_one_le_left' hc
-  refine ⟨fun a => ENNReal.ofReal (1 - s) * p₀ a + ENNReal.ofReal s * u a, fun a => ?_,
-    fun a => ?_, fun a => ?_, ?_⟩
-  · calc ENNReal.ofReal (1 - s) * p₀ a + ENNReal.ofReal s * u a
-        ≤ ENNReal.ofReal (1 - s) * P a + ENNReal.ofReal s * P a := by
-          gcongr; exacts [hp₀ a, (hup a).trans (hp₀ a)]
-      _ = P a := by rw [← add_mul, hθ, one_mul]
-  · calc ENNReal.ofReal (1 - s) * p₀ a + ENNReal.ofReal s * u a
-        ≤ ENNReal.ofReal (1 - s) * (c * q₀ a) + ENNReal.ofReal s * (c * q₀ a) := by
-          gcongr; exacts [hpq a, (huq a).trans (le_mul_of_one_le_left' hc)]
-      _ = c * q₀ a := by rw [← add_mul, hθ, one_mul]
-  · calc q₀ a = ENNReal.ofReal (1 - s) * q₀ a + ENNReal.ofReal s * q₀ a := by
-          rw [← add_mul, hθ, one_mul]
-      _ ≤ ENNReal.ofReal (1 - s) * (c * p₀ a) + ENNReal.ofReal s * (c * u a) := by
-          gcongr; exacts [hqp a, hcu a]
-      _ = c * (ENNReal.ofReal (1 - s) * p₀ a + ENNReal.ofReal s * u a) := by ring
-  · rw [tsum_add, ENNReal.tsum_mul_left, ENNReal.tsum_mul_left, ← hmp, ← hmu,
-      ← ENNReal.ofReal_toReal hfin, ← ENNReal.ofReal_toReal hfu, ← ENNReal.ofReal_toReal hfq,
-      ← ENNReal.ofReal_mul (by linarith), ← ENNReal.ofReal_mul hs0,
-      ← ENNReal.ofReal_add (mul_nonneg (by linarith) ENNReal.toReal_nonneg)
-        (mul_nonneg hs0 ENNReal.toReal_nonneg)]
-    congr 1
-    linear_combination -hsden
+  exact ⟨p, fun a => (hpp₀ a).trans (hp₀ a), fun a => (hpp₀ a).trans (hpq a),
+    fun a => (hcu a).trans (mul_le_mul_right (hup a) c), hsum⟩
 
 /-- **Sub-probability decomposition**: if both hockey-stick divergences of `P` and `Q` at factor
 `c ≥ 1` are at most `δ`, there exist sub-probability weights `p ≤ P` and `q ≤ Q` whose likelihood
@@ -469,16 +495,38 @@ theorem exists_subprob_of_hockeyStick_le (P Q : PMF α) {c : ℝ≥0∞} (hc : 1
   have hpq : ∀ a, min (P a) (c * Q a) ≤ c * min (Q a) (c * P a) := fun a => min_le_mul_min hc _ _
   have hqp : ∀ a, min (Q a) (c * P a) ≤ c * min (P a) (c * Q a) := fun a => min_le_mul_min hc _ _
   rcases lt_trichotomy (∑' a, min (P a) (c * Q a)) (∑' a, min (Q a) (c * P a)) with hlt | heq | hgt
-  · obtain ⟨q, hqQ, hqp', hpq', hsum⟩ := exists_mix hc _ _ (fun a => min_le_left _ _) hqp hpq
-      (ne_top_of_le_ne_top ENNReal.one_ne_top
-        ((tsum_le_tsum fun a => min_le_left _ _).trans Q.tsum_coe.le)) hlt
+  · obtain ⟨q, hqQ, hqp', hpq', hsum⟩ := exists_mix hc _ _ (fun a => min_le_left _ _) hqp hpq hlt
     exact ⟨_, q, fun a => min_le_left _ _, hqQ, hpq', hqp', hsum.symm, hmass P Q hPQ⟩
   · exact ⟨_, _, fun a => min_le_left _ _, fun a => min_le_left _ _, hpq, hqp, heq,
       hmass P Q hPQ⟩
-  · obtain ⟨p, hpP, hpq', hqp', hsum⟩ := exists_mix hc _ _ (fun a => min_le_left _ _) hpq hqp
-      (ne_top_of_le_ne_top ENNReal.one_ne_top
-        ((tsum_le_tsum fun a => min_le_left _ _).trans P.tsum_coe.le)) hgt
+  · obtain ⟨p, hpP, hpq', hqp', hsum⟩ := exists_mix hc _ _ (fun a => min_le_left _ _) hpq hqp hgt
     exact ⟨p, _, hpP, fun a => min_le_left _ _, hpq', hqp', hsum, hsum ▸ hmass Q P hQP⟩
+
+/-- **Exact-mass sub-probability decomposition**: if both hockey-stick divergences of `P` and `Q`
+at factor `c ≥ 1` are at most `δ`, there exist sub-probability weights `p ≤ P` and `q ≤ Q` whose
+likelihood ratio lies in `[c⁻¹, c]`, both with total mass `1 - δ`. -/
+theorem exists_subprob_of_hockeyStick_le_eq (P Q : PMF α) {c : ℝ≥0∞} (hc : 1 ≤ c) {δ : ℝ≥0∞}
+    (hPQ : hockeyStick c P Q ≤ δ) (hQP : hockeyStick c Q P ≤ δ) :
+    ∃ p q : α → ℝ≥0∞, (∀ a, p a ≤ P a) ∧ (∀ a, q a ≤ Q a) ∧ (∀ a, p a ≤ c * q a) ∧
+      (∀ a, q a ≤ c * p a) ∧ ∑' a, p a = 1 - δ ∧ ∑' a, q a = 1 - δ := by
+  obtain ⟨p, q, hpP, hqQ, hpq, hqp, hsum, hmass⟩ :=
+    exists_subprob_of_hockeyStick_le P Q hc hPQ hQP
+  have hp_ge : 1 - δ ≤ ∑' a, p a := tsub_le_iff_right.mpr hmass
+  rcases eq_or_ne (∑' a, p a) 0 with h0 | h0
+  · have h1δ : 1 - δ = 0 := le_antisymm (hp_ge.trans h0.le) bot_le
+    exact ⟨fun _ => 0, fun _ => 0, fun _ => bot_le, fun _ => bot_le, fun _ => bot_le,
+      fun _ => bot_le, by rw [tsum_zero, h1δ], by rw [tsum_zero, h1δ]⟩
+  have hp_ne_top : ∑' a, p a ≠ ⊤ :=
+    ne_top_of_le_ne_top ENNReal.one_ne_top ((tsum_le_tsum hpP).trans P.tsum_coe.le)
+  have hs_le : (1 - δ) / ∑' a, p a ≤ 1 :=
+    (ENNReal.div_le_iff_le_mul (Or.inl h0) (Or.inl hp_ne_top)).mpr (by simpa only [one_mul])
+  exact ⟨fun a => (1 - δ) / (∑' a, p a) * p a, fun a => (1 - δ) / (∑' a, p a) * q a,
+    fun a => (mul_le_mul' hs_le (hpP a)).trans_eq (one_mul _),
+    fun a => (mul_le_mul' hs_le (hqQ a)).trans_eq (one_mul _),
+    fun a => (mul_le_mul' le_rfl (hpq a)).trans_eq (mul_left_comm _ _ _),
+    fun a => (mul_le_mul' le_rfl (hqp a)).trans_eq (mul_left_comm _ _ _),
+    by rw [ENNReal.tsum_mul_left, ENNReal.div_mul_cancel h0 hp_ne_top],
+    by rw [ENNReal.tsum_mul_left, ← hsum, ENNReal.div_mul_cancel h0 hp_ne_top]⟩
 
 end Subprob
 

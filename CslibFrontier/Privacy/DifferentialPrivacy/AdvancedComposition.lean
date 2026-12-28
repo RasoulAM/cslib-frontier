@@ -333,32 +333,6 @@ theorem tsum_tsub_transcriptWeight_le {K L : List R → R → ℝ≥0∞} {ε : 
     tsum_tsub_transcriptWeight_le_prod (m := fun _ => 1) hε hKL hLK hsum hL1 k hk
       (fun h _ => (hsum h).trans (hL1 h)) ha
 
-/-- Scale a sub-probability decomposition from `exists_subprob_of_hockeyStick_le` so that the first
-weight has total mass exactly `1 - δ`. -/
-private theorem exists_subprob_of_hockeyStick_le_eq (P Q : PMF R) {c : ℝ≥0∞} (hc : 1 ≤ c)
-    {δ : ℝ≥0∞} (hPQ : Probability.PMF.hockeyStick c P Q ≤ δ)
-    (hQP : Probability.PMF.hockeyStick c Q P ≤ δ) :
-    ∃ p q : R → ℝ≥0∞, (∀ r, p r ≤ P r) ∧ (∀ r, q r ≤ Q r) ∧ (∀ r, p r ≤ c * q r) ∧
-      (∀ r, q r ≤ c * p r) ∧ ∑' r, p r ≤ ∑' r, q r ∧ ∑' r, p r = 1 - δ := by
-  obtain ⟨p, q, hpP, hqQ, hpq, hqp, hsum, hmass⟩ :=
-    Probability.PMF.exists_subprob_of_hockeyStick_le P Q hc hPQ hQP
-  have hp_ge : 1 - δ ≤ ∑' r, p r := tsub_le_iff_right.mpr hmass
-  rcases eq_or_ne (∑' r, p r) 0 with h0 | h0
-  · exact ⟨fun _ => 0, fun _ => 0, fun _ => bot_le, fun _ => bot_le, fun _ => bot_le,
-      fun _ => bot_le, le_rfl, by rw [tsum_zero, le_antisymm (hp_ge.trans h0.le) bot_le]⟩
-  have hp_ne_top : ∑' r, p r ≠ ⊤ :=
-    ne_top_of_le_ne_top ENNReal.one_ne_top ((tsum_le_tsum hpP).trans P.tsum_coe.le)
-  have hs_le : (1 - δ) / ∑' r, p r ≤ 1 :=
-    (ENNReal.div_le_iff_le_mul (Or.inl h0) (Or.inl hp_ne_top)).mpr (by simpa only [one_mul])
-  refine ⟨fun r => (1 - δ) / (∑' r, p r) * p r, fun r => (1 - δ) / (∑' r, p r) * q r,
-    fun r => (mul_le_mul' hs_le (hpP r)).trans_eq (one_mul _),
-    fun r => (mul_le_mul' hs_le (hqQ r)).trans_eq (one_mul _),
-    fun r => (mul_le_mul' le_rfl (hpq r)).trans_eq (mul_left_comm _ _ _),
-    fun r => (mul_le_mul' le_rfl (hqp r)).trans_eq (mul_left_comm _ _ _), ?_,
-    by rw [ENNReal.tsum_mul_left, ENNReal.div_mul_cancel h0 hp_ne_top]⟩
-  rw [ENNReal.tsum_mul_left, ENNReal.tsum_mul_left]
-  exact mul_le_mul' le_rfl hsum.le
-
 /-- Union-bound weakening of a survival-product failure probability in `ℝ≥0∞`. -/
 private theorem one_sub_prod_mul_le (δ : ℕ → ℝ≥0∞) (q : ℝ≥0∞) (k : ℕ) :
     1 - (∏ i ∈ Finset.range k, (1 - δ i)) * (1 - q) ≤
@@ -408,8 +382,9 @@ theorem hockeyStick_adaptiveComposition_le_prod {M : List R → D → PMF R} {x 
         ∑' r, p r ≤ ∑' r, q r ∧ (h.length < k → ∑' r, p r = 1 - δ h.length) from by
       by_cases hl : h.length < k
       · obtain ⟨p, q, h1, h2, h3, h4, h5, h6⟩ :=
-          exists_subprob_of_hockeyStick_le_eq (M h x) (M h y) hc (hxy h hl) (hyx h hl)
-        exact ⟨p, q, h1, h2, h3, h4, h5, fun _ => h6⟩
+          Probability.PMF.exists_subprob_of_hockeyStick_le_eq (M h x) (M h y) hc (hxy h hl)
+            (hyx h hl)
+        exact ⟨p, q, h1, h2, h3, h4, (h5.trans h6.symm).le, fun _ => h5⟩
       · exact ⟨0, 0, fun _ => bot_le, fun _ => bot_le, fun _ => bot_le,
           fun _ => bot_le, le_rfl, fun h' => (hl h').elim⟩)
   have hL1 : ∀ h, ∑' r, L h r ≤ 1 := fun h =>

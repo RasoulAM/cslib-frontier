@@ -11,6 +11,7 @@ public import CslibFrontier.Privacy.DifferentialPrivacy.ZeroConcentrated
 public import CslibFrontier.Probability.PMF.Filter
 import CslibFrontier.Foundations.Analysis.SpecialFunctions.Hyperbolic
 import CslibFrontier.Privacy.DifferentialPrivacy.PrivacyLoss
+import CslibFrontier.Privacy.DifferentialPrivacy.SmoothedDP
 import CslibFrontier.Probability.PMF.DensityBounds
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -572,42 +573,16 @@ private theorem approxZeroConcentratedDP_of_nonneg
   rcases le_or_gt 1 δ with hδ1 | hδ1
   · exact ApproxZeroConcentratedDP.of_one_le (by positivity) hδ1
   refine ⟨by positivity, fun x y hxy => ?_⟩
-  have hc : (1 : ℝ≥0∞) ≤ ENNReal.ofReal (Real.exp ε) :=
-    ENNReal.one_le_ofReal.mpr (Real.one_le_exp hε)
-  obtain ⟨p, q, hpM, hqM, hpq, hqp, hsum, hmass⟩ :=
-    Probability.PMF.exists_subprob_of_hockeyStick_le (M x) (M y) hc
-      (DifferentiallyPrivate.iff_hockeyStick_le.mp h hxy)
-      (DifferentiallyPrivate.iff_hockeyStick_le.mp h (hAdj hxy))
-  set m : ℝ≥0∞ := ∑' r, p r
-  have h1δ_le : 1 - δ ≤ m := tsub_le_iff_right.mpr hmass
-  have hm0 : m ≠ 0 := (lt_of_lt_of_le (tsub_pos_of_lt hδ1) h1δ_le).ne'
-  have hmtop : m ≠ ⊤ :=
-    ne_top_of_le_ne_top ENNReal.one_ne_top ((tsum_le_tsum hpM).trans (M x).tsum_coe.le)
-  let p₀ : PMF R := PMF.normalize p hm0 hmtop
-  let q₀ : PMF R := PMF.normalize q (hsum ▸ hm0) (hsum ▸ hmtop)
-  have hpm (r : R) : (1 - δ) * p₀ r ≤ M x r := by
-    rw [PMF.normalize_apply, ← div_eq_mul_inv]
-    calc (1 - δ) * (p r / m) ≤ m * (p r / m) := mul_le_mul' h1δ_le le_rfl
-      _ = p r := ENNReal.mul_div_cancel hm0 hmtop
-      _ ≤ M x r := hpM r
-  have hqm (r : R) : (1 - δ) * q₀ r ≤ M y r := by
-    rw [PMF.normalize_apply, ← hsum, ← div_eq_mul_inv]
-    calc (1 - δ) * (q r / m) ≤ m * (q r / m) := mul_le_mul' h1δ_le le_rfl
-      _ = q r := ENNReal.mul_div_cancel hm0 hmtop
-      _ ≤ M y r := hqM r
-  have hp₀q₀ (r : R) : p₀ r ≤ ENNReal.ofReal (Real.exp ε) * q₀ r := by
-    rw [PMF.normalize_apply, PMF.normalize_apply, ← hsum, ← mul_assoc]
-    exact mul_le_mul' (hpq r) le_rfl
-  have hq₀p₀ (r : R) : q₀ r ≤ ENNReal.ofReal (Real.exp ε) * p₀ r := by
-    rw [PMF.normalize_apply, PMF.normalize_apply, ← hsum, ← mul_assoc]
-    exact mul_le_mul' (hqp r) le_rfl
+  obtain ⟨p₀, q₀, p₁, q₁, hMx, hMy, hp₀q₀, hq₀p₀⟩ :=
+    (DifferentiallyPrivate.iff_exists_mixture hAdj hε hδ1.le).mp h hxy
   have hbound (α : ℝ) (hα : 1 < α) :
       ε * Real.tanh (ε / 2) + (α - 1) * ε ^ 2 / 2 ≤ ε ^ 2 / 2 * α := by
     have := mul_le_mul_of_nonneg_left (ForMathlib.Real.tanh_le_self (by linarith : 0 ≤ ε / 2)) hε
     linarith
-  exact ⟨p₀, q₀, hpm, hqm, fun α hα =>
-    ⟨(renyiDiv_le_of_le_mul hε hα hp₀q₀ hq₀p₀).trans (ENNReal.ofReal_le_ofReal (hbound α hα)),
-     (renyiDiv_le_of_le_mul hε hα hq₀p₀ hp₀q₀).trans (ENNReal.ofReal_le_ofReal (hbound α hα))⟩⟩
+  exact ⟨p₀, q₀, fun r => (hMx r).symm ▸ le_self_add, fun r => (hMy r).symm ▸ le_self_add,
+    fun α hα =>
+      ⟨(renyiDiv_le_of_le_mul hε hα hp₀q₀ hq₀p₀).trans (ENNReal.ofReal_le_ofReal (hbound α hα)),
+       (renyiDiv_le_of_le_mul hε hα hq₀p₀ hp₀q₀).trans (ENNReal.ofReal_le_ofReal (hbound α hα))⟩⟩
 
 /-- **Approximate-DP to approximate-zCDP conversion** [BunSteinke2016, Proposition 1.13 and
 Corollary 8.7]: any `(ε, δ)`-differentially private mechanism for a symmetric adjacency relation
