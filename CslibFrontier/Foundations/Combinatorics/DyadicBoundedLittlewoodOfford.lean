@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Foundations.Combinatorics.LacunaryLittlewoodOfford
 import CslibFrontier.Foundations.Data.Finset.CardFilter
+import CslibFrontier.Foundations.Data.Finset.Rank
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
@@ -219,20 +220,12 @@ theorem sum_inv_two_pow_div_range_le {r : ℕ} (hr : 1 ≤ r) (N : ℕ) :
 `∑ i ∈ S, 1 / 2 ^ ((#{j ∈ S | |a i| ≤ |a j|} - 1) / r) ≤ 2 * r`. -/
 theorem sum_inv_two_pow_rank_div_le {ι : Type*} {r : ℕ} (hr : 1 ≤ r) (S : Finset ι) (a : ι → ℝ) :
     (∑ i ∈ S, (1 : ℝ) / (2 : ℝ) ^ ((#{j ∈ S | |a i| ≤ |a j|} - 1) / r)) ≤ 2 * (r : ℝ) := by
-  classical
-  refine le_trans ?_ (sum_inv_two_pow_div_range_le hr #S)
-  induction hn : #S generalizing S with
-  | zero => simp [card_eq_zero.mp hn]
-  | succ m ih =>
-    obtain ⟨i₀, hi₀, hmin⟩ := S.exists_min_image (|a ·|) (card_pos.mp (by omega))
-    rw [← add_sum_erase _ _ hi₀, filter_true_of_mem hmin, hn, Nat.add_sub_cancel,
-      sum_range_succ, add_comm]
-    gcongr
-    refine (sum_le_sum fun i _ => ?_).trans
-      (ih (S.erase i₀) (by simp [card_erase_of_mem hi₀, hn]))
-    gcongr
-    · norm_num
-    · exact erase_subset i₀ S
+  refine (Cslib.ForMathlib.Finset.sum_rank_le_sum_range_of_antitoneOn S (|a ·|)
+    (g := fun k => (1 : ℝ) / 2 ^ (k / r)) ?_).trans (sum_inv_two_pow_div_range_le hr #S)
+  intro i _ j _ hij
+  dsimp only
+  gcongr
+  norm_num
 
 /-- Every `q`-lacunary set (`q > 1`, `2 ≤ q ^ r`) is `r`-dyadic-bounded. -/
 theorem isDyadicBoundedOn_of_qLacunary {ι : Type*} {q : ℝ} (hq : 1 < q) {r : ℕ}

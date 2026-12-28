@@ -12,6 +12,7 @@ public import CslibFrontier.Foundations.Data.BitString.Sign
 public import Mathlib.Analysis.SpecialFunctions.Sqrt
 public import Mathlib.Combinatorics.SetFamily.LYM
 import CslibFrontier.Foundations.Combinatorics.CentralBinomial
+import CslibFrontier.Foundations.Data.Finset.Rank
 import CslibFrontier.Foundations.Data.Fintype.AgreeOn
 import CslibFrontier.Tactic.LinarithCast
 
@@ -231,19 +232,18 @@ theorem one_div_sqrt_add_two_mul_sqrt_sub_one_le {n : ℕ} (hn : 1 ≤ n) :
 `a : ι → ℝ`, summing `1 / √(#{j ∈ S | |a i| ≤ |a j|})` over `i ∈ S` is at most `2 * √(#S)`. -/
 theorem sum_one_div_sqrt_card_ge_le {ι : Type*} (S : Finset ι) (a : ι → ℝ) :
     (∑ i ∈ S, (1 : ℝ) / Real.sqrt (#{j ∈ S | |a i| ≤ |a j|})) ≤ 2 * Real.sqrt #S := by
-  classical
-  induction hn : #S generalizing S with
-  | zero => simp [card_eq_zero.mp hn]
-  | succ m ih =>
-    obtain ⟨i₀, hi₀S, hmin⟩ := S.exists_min_image (|a ·|) (card_pos.mp (by omega))
-    rw [← add_sum_erase _ _ hi₀S, filter_true_of_mem hmin, hn]
-    have hstep : 1 / Real.sqrt (m + 1 : ℕ) + 2 * Real.sqrt (m : ℕ) ≤ 2 * Real.sqrt (m + 1 : ℕ) := by
-      simpa using one_div_sqrt_add_two_mul_sqrt_sub_one_le (Nat.succ_pos m)
-    refine le_trans (add_le_add le_rfl ((sum_le_sum fun i hi => ?_).trans
-      (ih (S.erase i₀) (by simp [card_erase_of_mem hi₀S, hn])))) hstep
-    have : 0 < #{j ∈ S.erase i₀ | |a i| ≤ |a j|} := card_pos.mpr ⟨i, mem_filter.mpr ⟨hi, le_rfl⟩⟩
+  let g (k : ℕ) := 1 / Real.sqrt (k + 1 : ℕ)
+  have hg : Antitone g := by
+    intro i j hij
+    dsimp [g]
     gcongr
-    exact erase_subset i₀ S
+  have hr := Cslib.ForMathlib.Finset.sum_rank_le_sum_range_of_antitoneOn S (|a ·|) (hg.antitoneOn _)
+  refine (sum_congr rfl fun i hi => ?_).trans_le (hr.trans ?_)
+  · have h : 1 ≤ #{j ∈ S | |a i| ≤ |a j|} := card_pos.mpr ⟨i, mem_filter.mpr ⟨hi, le_rfl⟩⟩
+    simp only [g, Nat.sub_add_cancel h]
+  · refine (sum_le_sum fun i _ => le_sub_iff_add_le.mpr
+      (one_div_sqrt_add_two_mul_sqrt_sub_one_le (Nat.succ_pos i))).trans ?_
+    simpa using (sum_range_sub (fun i => 2 * Real.sqrt (i : ℕ)) #S).le
 
 /-! ### Block-partition live sets and marginal frequencies -/
 
