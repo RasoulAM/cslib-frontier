@@ -26,6 +26,8 @@ bound relative to the callee state is required.
 
 * `Cslib.Crypto.Protocols.UC.PPTCertificate.isPPT_comp_of_steady_cost`: a steady, cost-bounded
   caller composed with any certified callee is a strict-PPT family.
+* `Cslib.Crypto.Protocols.UC.isCostBounded_liftSubNet`: lifting a subroutine-simulator program to
+  the composed routed network at most triples its request cost.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.isPPT_compSim`: composing any
   strict-PPT simulator with any `SteadyAdversaryAdmissible` adversary is strict PPT.
 * `Cslib.Crypto.Protocols.UC.SteadyAdversaryAdmissible.compSim`: `SteadyAdversaryAdmissible` is
@@ -92,6 +94,26 @@ theorem PPTCertificate.isPPT_comp_of_steady_cost {ιI ιJ ιE : Type} {I : ιI �
   let ⟨d⟩ := hD
   let ⟨c, e, hreply⟩ := d.exists_reply_poly
   a.isPPT_comp_of_steady_of_reply_poly d steady budget hbudget sends c e hreply
+
+/-- Lifting a program of a subroutine simulator to the composed routed network at most triples its
+request cost, since every call gains two tag bits. -/
+theorem isCostBounded_liftSubNet {In Out NetQ NetR SubIn SubOut NQ NR α : Type}
+    (party : WordPort (Fin n × In) (Option Out)) (raw : WordPort NetQ NetR)
+    (sub : WordPort (RoutedNetQ n SubIn NQ) (RoutedNetR SubOut NR))
+    {prog : ProbOracleComp (netSpec (RoutedNetQ n SubIn NQ) (RoutedNetR SubOut NR)) α} {B : ℕ}
+    (h : OracleComp.IsCostBounded (WordInterface.net sub).requestCost prog B) :
+    OracleComp.IsCostBounded
+      (WordInterface.net (WordPort.sum party (WordPort.sum raw sub))).requestCost
+      (liftSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) prog) (B * 3) := by
+  refine (h.mul_of_le (cost' := Sum.elim (fun _ => 0) fun q => (sub.query q).length + 3)
+    ?_).interpret ?_
+  · rintro (_ | q)
+    · exact Nat.zero_le _
+    · change (sub.query q).length + 3 ≤ ((sub.query q).length + 1) * 3
+      omega
+  · rintro (k | q)
+    · exact .query _
+    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (.query _)
 
 namespace SteadyAdversaryAdmissible
 
@@ -165,26 +187,6 @@ theorem compSim {NetQ NetR BackQ BackR AdvQ AdvR : Type} {net : WordPort NetQ Ne
       · exact Nat.zero_le _
       · exact (growth_le_of_request_le hSb (p₀ p) hq).trans
           (Nat.le_mul_of_pos_left _ (Nat.succ_pos _))
-
-/-- Lifting a program of a subroutine simulator to the composed routed network at most triples its
-request cost, since every call gains two tag bits. -/
-private theorem isCostBounded_liftSubNet {In Out NetQ NetR SubIn SubOut NQ NR α : Type}
-    (party : WordPort (Fin n × In) (Option Out)) (raw : WordPort NetQ NetR)
-    (sub : WordPort (RoutedNetQ n SubIn NQ) (RoutedNetR SubOut NR))
-    {prog : ProbOracleComp (netSpec (RoutedNetQ n SubIn NQ) (RoutedNetR SubOut NR)) α} {B : ℕ}
-    (h : OracleComp.IsCostBounded (WordInterface.net sub).requestCost prog B) :
-    OracleComp.IsCostBounded
-      (WordInterface.net (WordPort.sum party (WordPort.sum raw sub))).requestCost
-      (liftSubNet (In := In) (Out := Out) (NetQ := NetQ) (NetR := NetR) prog) (B * 3) := by
-  refine (h.mul_of_le (cost' := Sum.elim (fun _ => 0) fun q => (sub.query q).length + 3)
-    ?_).interpret ?_
-  · rintro (_ | q)
-    · exact Nat.zero_le _
-    · change (sub.query q).length + 3 ≤ ((sub.query q).length + 1) * 3
-      omega
-  · rintro (k | q)
-    · exact .query _
-    · exact (OracleComp.isCostBounded_map_iff _ _ _).mpr (.query _)
 
 /-- `SteadyAdversaryAdmissible` is preserved when a subroutine simulator `S` is lifted through
 `UC.hybridSim` to the composed routed network port, whatever the outer party and network ports. -/

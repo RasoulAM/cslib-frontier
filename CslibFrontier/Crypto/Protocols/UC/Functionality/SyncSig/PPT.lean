@@ -89,6 +89,9 @@ protocol and simulator over `syncSigPartyPort` / `syncSigBackPort` is unresolved
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.length_syncSigIdeal_inspectParty_le`,
+  `Cslib.Crypto.Protocols.UC.length_syncSigIdeal_inject_le`: encoded query-length bounds for
+  `.inspectParty` and `.inject` on `syncSigIdealNetPort`.
 * `Cslib.Crypto.Protocols.UC.isEmpty_wordCodec_syncSigState`,
   `Cslib.Crypto.Protocols.UC.not_fsyncSig_isPPT`: `SyncSigState n (List Bool)` is uncountable and
   cannot directly carry a `WordCodec` or `IdealFunctionality.IsPPT` certificate.
@@ -217,6 +220,30 @@ structure SyncSigWordState (n : ℕ) : Type where
   init _ C := pure { corrupt := C }
   onInput i x s := pure (s.onInput sender rounds i x)
   onBackdoor q s := pure (s.onBackdoor sender rounds q)
+
+/-! ### Ideal routed network query-length bounds -/
+
+/-- Encoded query length of `.inr (.inspectParty i)` on `syncSigIdealNetPort n`. -/
+theorem length_syncSigIdeal_inspectParty_le {n : ℕ} [NeZero n] (i : Fin n) :
+    ((syncSigIdealNetPort n).query (.inr (.inspectParty i))).length ≤ n + 3 := by
+  have hi := i.isLt
+  change (encSum (syncSigPartyPort n).query
+    (encSilentOption (encSum (encFinEnum (Fin n))
+      (encProd (encFinEnum (Fin n)) (encSyncSigChain n))))
+    (.inr (some (.inl i)))).length ≤ n + 3
+  enc_len [encFinEnum_fin_apply]
+
+/-- Encoded query length of `.inr (.inject j ch)` on `syncSigIdealNetPort n`. -/
+theorem length_syncSigIdeal_inject_le {n : ℕ} [NeZero n] (j : Fin n)
+    (ch : SyncSigChain n (List Bool)) :
+    ((syncSigIdealNetPort n).query (.inr (.inject j ch))).length ≤
+      (encSyncSigChain n ch).length + 2 * n + 4 := by
+  have hj := j.isLt
+  change (encSum (syncSigPartyPort n).query
+    (encSilentOption (encSum (encFinEnum (Fin n))
+      (encProd (encFinEnum (Fin n)) (encSyncSigChain n))))
+    (.inr (some (.inr (j, ch))))).length ≤ _
+  enc_len [encFinEnum_fin_apply]
 
 /-! ### Uncountability of `SyncSigState` -/
 

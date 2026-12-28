@@ -1226,12 +1226,6 @@ private theorem cpt_forgeLatchPost {m rounds cS dS : ℕ} (target : Fin (m + 1))
     (.const (encOut := encProd encBits encBits) ([], [])) (by realize_ppt)).of_enc_eq
     fun ⟨_, s⟩ => by cases hl : s.latch <;> simp [hl]
 
-private theorem polyBounded_forgePort {m : ℕ} {Q R : Type} (port : WordPort Q R) :
-    PolyBounded (fun p : ForgeCaller m × List Bool => (encProd (encForgeCaller m) encBits p).length)
-      (fun p => (port.query (port.queryDecoder.decode p.2)).length) :=
-  port.queryDecoder.computableInPolyTime.polyBounded_length.comp
-    (ComputableInPolyTime.snd (encForgeCaller m) encBits).polyBounded_length
-
 private def forgeWordGrowth (m rounds cS dS cB dB : ℕ) (c : ForgeCaller m) (w : List Bool) : ℕ :=
   let qB := ((syncSigPartyPort (m + 1)).query
       ((syncSigPartyPort (m + 1)).queryDecoder.decode w)).length +
@@ -1259,8 +1253,8 @@ private theorem forgeWordHandler_growth_ok {m rounds cS dS cB dB : ℕ} {S : Wor
 private theorem polyBounded_forgeWordGrowth (m rounds cS dS cB dB : ℕ) :
     PolyBounded (fun p : ForgeCaller m × List Bool => (encProd (encForgeCaller m) encBits p).length)
       (fun p => forgeWordGrowth m rounds cS dS cB dB p.1 p.2) := by
-  have hqP := (polyBounded_forgePort (m := m) (syncSigPartyPort (m + 1))).add
-    (polyBounded_forgePort (syncSigRealNetPort (m + 1)))
+  have hqP := ((syncSigPartyPort (m + 1)).polyBounded_decodeQuery (encForgeCaller m)).add
+    ((syncSigRealNetPort (m + 1)).polyBounded_decodeQuery (encForgeCaller m))
   have hκP : PolyBounded (fun p : ForgeCaller m × List Bool =>
       (encProd (encForgeCaller m) encBits p).length) (fun p => p.1.secParam) := by
     simpa only [encUnary_apply, List.length_replicate] using

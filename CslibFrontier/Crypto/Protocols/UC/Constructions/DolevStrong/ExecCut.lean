@@ -122,6 +122,10 @@ zero computational hardness assumptions. No equivalence with interactive Turing 
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.DolevStrong.protocolCap_fbc_dsWordSim_of_cost`: unconditional
+  ideal-side `Computational.ProtocolCap` for `(fbc n sender (List Bool)).toProtocol` paired with
+  `dsWordSim` against any environment with a uniform polynomial-time computable
+  `WordInterface.requestCost` bound (for every `t` and `C`, without requiring `Environment.IsPPT`).
 * `Cslib.Crypto.Protocols.UC.DolevStrong.dsWord_execCut_dummy_witness_of_card_le`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.dsWord_execCut_admissible_witness_of_card_le`,
   `Cslib.Crypto.Protocols.UC.DolevStrong.dsWord_emulatesOn_execCut_admissible_of_card_le`:
@@ -254,12 +258,21 @@ private theorem protocolCap_fbc_dsWordSim_of_mem (n : ℕ) [NeZero n] (sender : 
           length_dsWordSim_step_of_mem sender t κ hsender q s⟩)
         (hZ κ z)⟩
 
-private theorem protocolCap_fbc_dsWordSim_of_cost (n : ℕ) [NeZero n] (sender : Fin n) (t : ℕ)
+/-- Ideal-side `Computational.ProtocolCap` for `(fbc n sender (List Bool)).toProtocol` paired with
+`dsWordSim n sender t` against any environment `Z` with a uniform polynomial-time computable total
+`WordInterface.requestCost` bound, for every threshold `t` and static corruption set `C` (without
+requiring `Environment.IsPPT`; `#1212`, `#10521`). The bound is written inline (matching
+`dsWordExecCutSource`) so the `PPT.Concrete` import stays private. -/
+theorem protocolCap_fbc_dsWordSim_of_cost (n : ℕ) [NeZero n] (sender : Fin n) (t : ℕ)
     (C : Finset (Fin n))
     (Z : Environment n (BroadcastInput (List Bool)) (BroadcastOutput (List Bool))
       (RoutedNetQ n (BroadcastInput (List Bool)) (DSFullNetQ n (List Bool)))
       (RoutedNetR (BroadcastOutput (List Bool)) (DSFullNetR n (List Bool))))
-    (hCost : HasPolyRequestCost (broadcastPartyPort n .bits) (dsRoutedNetPort n) Z) :
+    (hCost : ∃ B : ℕ × List Bool → ℕ,
+      ComputableInPolyTime B (encProd encUnary encBits) encUnary ∧
+      ∀ κ z, OracleComp.IsCostBounded
+        (WordInterface.exec (broadcastPartyPort n .bits) (dsRoutedNetPort n)).requestCost
+        (Z κ z) (B (κ, z))) :
     Computational.ProtocolCap (broadcastPartyPort n .bits) (broadcastBackPort n .bits)
       (fbc n sender (List Bool)).toProtocol (dsWordSim n sender t) C Z := by
   by_cases hs : sender ∈ C

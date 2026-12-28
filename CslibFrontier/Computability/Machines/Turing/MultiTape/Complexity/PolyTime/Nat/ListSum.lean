@@ -8,13 +8,15 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.Lists
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.List
+import Mathlib.Algebra.BigOperators.Fin
 
 /-!
 # Summing a list of unary natural numbers
 
 Unary addition increases the accumulator length by the value of the summand, which is bounded
-by the length of the framed input list. This gives a polynomial bound for every prefix of the fold.
+by the length of the framed input list. This gives a polynomial bound for every prefix of the fold,
+and lifts to fixed-arity `Fin n` sums via `List.finRange`.
 -/
 
 public section
@@ -33,5 +35,15 @@ theorem unary_sum : ComputableInPolyTime List.sum (encList encUnary) encUnary :=
       simp only [encUnary_apply, List.length_replicate] at hlen ⊢
       omega)
   simpa only [← List.sum_eq_foldl_nat] using h
+
+/-- Sum a fixed-arity `Fin n`-indexed family of unary natural numbers in polynomial time. -/
+theorem unary_finSum {n : ℕ} {γ : Type} {eg : γ ↪ List Bool} {f : γ → Fin n → ℕ}
+    (hf : ∀ i, ComputableInPolyTime (fun x => f x i) eg encUnary) :
+    ComputableInPolyTime (fun x => ∑ i : Fin n, f x i) eg encUnary :=
+  (unary_sum.comp
+    (mapConst (List.finRange n) (f := f) fun i _ => hf i)).of_enc_eq
+    fun _ => congrArg encUnary (by
+      rw [← List.sum_ofFn, List.ofFn_eq_map]
+      rfl)
 
 end Turing.MultiTapeTM.ComputableInPolyTime

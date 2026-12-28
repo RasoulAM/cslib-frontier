@@ -46,6 +46,8 @@ model; no equivalence with interactive Turing machine UC [Canetti2020] is claime
 
 ## Main results
 
+* `Cslib.Crypto.Protocols.UC.WordPort.polyBounded_decodeQuery`: decoding and re-encoding a paired
+  query word on a `WordPort` has polynomially bounded bit length.
 * `Cslib.Crypto.Protocols.UC.computable_cert_pure_branch`: recovers a deterministic polynomial-time
   word-level step from a pure channel of a closed `PPTCertificate`.
 * `Cslib.Crypto.Protocols.UC.PPTCertificate.ofDecoder_branch`: lifts an oracle-PPT handler branch
@@ -88,6 +90,15 @@ private theorem mem_wordHandle_enc_iff {n : ℕ} {ιI ιE : Type} {I : ιI → T
           (codec p.secParam p.corrupted).enc y.2) = res := by
   dsimp only [wordHandle]
   rw [(codec p.secParam p.corrupted).decode_enc, OracleComp.mem_supportWith_map_iff]
+
+/-- Decoding a query word paired with a framed context of encoding `eA` and re-encoding it on
+`port` has polynomially bounded bit length in the paired encoding length. -/
+theorem WordPort.polyBounded_decodeQuery {α Q R : Type} (port : WordPort Q R)
+    (eA : α ↪ List Bool) :
+    PolyBounded (fun pair : α × List Bool => (encProd eA encBits pair).length)
+      (fun pair => (port.query (port.queryDecoder.decode pair.2)).length) :=
+  port.queryDecoder.computableInPolyTime.polyBounded_length.comp (g := Prod.snd)
+    (ComputableInPolyTime.snd eA encBits).polyBounded_length
 
 /-- Recover a deterministic polynomial-time word-level step from one channel of a closed
 `PPTCertificate` whose `wordHandle` evaluates to `pure` on every encoded query and raw state

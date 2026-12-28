@@ -8,6 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
+public import CslibFrontier.Languages.Probabilistic.Vector
 import CslibFrontier.Crypto.Protocols.UC.PortCodec
 
 /-!
@@ -37,7 +38,8 @@ polynomial-time or security claim.
 * `Cslib.Crypto.Protocols.UC.RepliesFitPost.pure`, `Cslib.Crypto.Protocols.UC.RepliesFitPost.query`,
   `Cslib.Crypto.Protocols.UC.RepliesFitPost.bind`,
   `Cslib.Crypto.Protocols.UC.RepliesFitPost.sample_bind`,
-  `Cslib.Crypto.Protocols.UC.RepliesFitPost.mono`, `Cslib.Crypto.Protocols.UC.RepliesFitPost.map`:
+  `Cslib.Crypto.Protocols.UC.RepliesFitPost.mono`, `Cslib.Crypto.Protocols.UC.RepliesFitPost.map`,
+  `Cslib.Crypto.Protocols.UC.RepliesFitPost.pi_const`:
   rules for the Hoare triple.
 * `Cslib.Crypto.Protocols.UC.ActivationBounds.query_fits`: one call to a machine with
   `ActivationBounds`.
@@ -224,6 +226,20 @@ theorem map {prog : ProbOracleComp E α} {f : α → β} {s₀ : m.State}
     RepliesFitPost m iI iE b L (f <$> prog) s₀ post := by
   rw [← bind_pure_comp]
   exact h.bind fun _ _ => .pure
+
+/-- Running a finite family of state-preserving programs with `OracleComp.pi` fits and preserves
+the state whenever each component does. -/
+theorem pi_const {s₀ : m.State} :
+    ∀ {k : ℕ} {α : Fin k → Type} {progs : ∀ i, ProbOracleComp E (α i)} {val : ∀ i, α i},
+      (∀ i, RepliesFitPost m iI iE b L (progs i) s₀ fun a s => a = val i ∧ s = s₀) →
+      RepliesFitPost m iI iE b L (OracleComp.pi progs) s₀ fun f s => f = val ∧ s = s₀
+  | 0, _, _, _, _ => .pure ⟨funext fun i => i.elim0, rfl⟩
+  | _ + 1, _, _, _, h =>
+    (h 0).bind fun _ s₁ ⟨ha, hs⟩ => by
+      subst hs
+      exact RepliesFitPost.map <|
+        (pi_const fun i => h i.succ).mono fun _ _ ⟨hf, hs'⟩ =>
+          ⟨funext fun i => Fin.cases ha (fun j => congrFun hf j) i, hs'⟩
 
 end RepliesFitPost
 
