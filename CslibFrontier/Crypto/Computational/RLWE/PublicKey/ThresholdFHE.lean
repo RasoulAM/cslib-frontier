@@ -72,7 +72,10 @@ scheme satisfies unrestricted `Encryption.INDCPAOf` (and `Encryption.INDCPAOn` v
 `Encryption.INDCPAOf.indcpaOn`). `collectivePKWord` and `passiveCollectiveKeyGen` are non-exposed;
 ordinary `module` importers connect them to `ThresholdFHE.collectivePK` and `PublicKey.encryptDet`
 through `collectivePKWord_eq`, `eval_passiveCollectiveKeyGen`,
-`PublicKey.encryptWithAuxKey_encProd`, and `PublicKey.Family.eval_encrypt`.
+`PublicKey.encryptWithAuxKey_encProd`, and `PublicKey.Family.eval_encrypt`, and reuse the shared
+corrupt-share helpers via `corruptBodySum`, `combinePKWord`, `combinePKWord_encodeCiphertext`,
+`computableInPolyTime_combinePKWord`, `sampleCorruptShares`, `eval_sampleCorruptShares`, and
+`isPPTOn_sampleCorruptShares`.
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -80,6 +83,11 @@ No `CslibFrontierResults/` entry is claimed.
 
 * `Cslib.Crypto.RLWE.PublicKey.collectivePKWord`: fail-closed word-level collective public-key
   aggregation returning `none` on an empty share list.
+* `Cslib.Crypto.RLWE.PublicKey.corruptBodySum`,
+  `Cslib.Crypto.RLWE.PublicKey.combinePKWord`,
+  `Cslib.Crypto.RLWE.PublicKey.sampleCorruptShares`: shared corrupt-share public-key body sum,
+  word-level body aggregator, and static-passive corrupt-share sampler reused across collective
+  evaluation-key modules.
 * `Cslib.Crypto.RLWE.PublicKey.encCorruptShares`,
   `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveKeyGen`: corrupt-share encoding and static-passive
   corrupt-view collective key generation (paired with `PublicKey.encryptWithAuxKey` and returning
@@ -90,6 +98,12 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.PublicKey.collectivePKWord_eq`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_collectivePKWord`: correctness on non-empty
   share vectors and uniform polynomial-time realizability of `collectivePKWord`.
+* `Cslib.Crypto.RLWE.PublicKey.corruptBodySum_eq`,
+  `Cslib.Crypto.RLWE.PublicKey.combinePKWord_encodeCiphertext`,
+  `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_combinePKWord`,
+  `Cslib.Crypto.RLWE.PublicKey.eval_sampleCorruptShares`,
+  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_sampleCorruptShares`: interface lemmas and uniform
+  polynomial-time / PPT certificates for the shared corrupt-share helpers.
 * `Cslib.Crypto.RLWE.PublicKey.eval_passiveCollectiveKeyGen`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveCollectiveKeyGen`: joint `(pkView, sk_agg)`
   semantics and uniform strict PPT realizability of `passiveCollectiveKeyGen`.
@@ -179,39 +193,90 @@ abbrev encCorruptShares : List (List ℕ × List ℕ) ↪ List Bool :=
 
 /-- Sum of corrupt parties' public-key body contributions `a * s_i + η • e_i` in
 `Negacyclic (ZMod q) d`. -/
-private def corruptBodySum (d q η : ℕ) (a : Negacyclic (ZMod q) d)
+@[expose] def corruptBodySum (d q η : ℕ) (a : Negacyclic (ZMod q) d)
     (corr : List (List ℕ × List ℕ)) : Negacyclic (ZMod q) d :=
   (corr.map fun p =>
     a * decodePolyResidues d q p.1 + (η : ZMod q) • decodePolyResidues d q p.2).sum
 
-private def combinePKWord (d q η : ℕ) (pk : List Bool)
+/-- `corruptBodySum` factors into the mask times the summed corrupt secrets plus `η` times the
+summed corrupt public-key errors. -/
+theorem corruptBodySum_eq {d q : ℕ} (η : ℕ) (a : Negacyclic (ZMod q) d)
+    (corr : List (List ℕ × List ℕ)) :
+    corruptBodySum d q η a corr =
+      a * (corr.map fun p => decodePolyResidues d q p.1).sum +
+        (η : ZMod q) • (corr.map fun p => decodePolyResidues d q p.2).sum := by
+  unfold corruptBodySum
+  induction corr with
+  | nil => simp
+  | cons p ps ih =>
+    simp only [List.map_cons, List.sum_cons, ih, mul_add, smul_add]
+    abel
+
+/-- Word-level public-key body aggregator: adds the RLWE body contributions
+`a * s_i + η • e_i mod q` of each corrupt `(s_i, e_i)` share pair onto `pk`. -/
+@[expose] def combinePKWord (d q η : ℕ) (pk : List Bool)
     (corr : List (List ℕ × List ℕ)) : List Bool :=
   let key := decodeRLWEBatchResidues 1 d pk
   let a := padResidues d q (key.1.headD [])
   ctWord d q a (sumResidues d q (key.2.headD [] :: corr.map fun p => mulAddRes d q η a p.1 p.2))
 
-private theorem combinePKWord_encodeCiphertext {d q : ℕ} [NeZero q] (η : ℕ)
+/-- `combinePKWord` adds `corruptBodySum` onto `pk.body` while preserving `pk.mask`. -/
+theorem combinePKWord_encodeCiphertext {d q : ℕ} (hq : d ≠ 0 → q ≠ 0) (η : ℕ)
     (pk : Ciphertext d q) (corr : List (List ℕ × List ℕ)) :
     combinePKWord d q η (encodeCiphertext pk) corr =
       encodeCiphertext ⟨pk.mask, pk.body + corruptBodySum d q η pk.mask corr⟩ := by
-  rw [combinePKWord, decode_encodeCiphertext]
-  dsimp only
-  rw [List.headD_cons, List.headD_cons]
-  simp only [padResidues_eq_polyResidues, decodePolyResidues_polyResidues, sumResidues_eq]
-  have hbody : ((polyResidues pk.body.coeffs ::
-      corr.map fun p => mulAddRes d q η (polyResidues pk.mask.coeffs) p.1 p.2).map
-      (decodePolyResidues d q)).sum = pk.body + corruptBodySum d q η pk.mask corr := by
-    simp only [List.map_cons, List.sum_cons, decodePolyResidues_polyResidues, corruptBodySum,
-      List.map_map, Function.comp_def, mulAddRes_eq]
-  rw [hbody]
-  exact ctWord_eq ⟨pk.mask, pk.body + corruptBodySum d q η pk.mask corr⟩
+  cases d with
+  | zero =>
+    rw [combinePKWord, decode_encodeCiphertext]
+    simp only [padResidues, ctWord, sumResidues, List.range_zero, List.map_nil]
+    have henc (ct : Ciphertext 0 q) :
+        encodeCiphertext ct = encodeRLWEBatchResidues 0 q [[]] [[]] := by
+      simp [encodeCiphertext, encodeRLWEBatchResidues, ModuleLWE.encodeSample,
+        ModuleSIS.encodeMatrix, SIS.encodeMatrix, rotMatrixResidues]
+    rw [henc]
+  | succ d =>
+    have : NeZero q := ⟨hq (Nat.succ_ne_zero d)⟩
+    rw [combinePKWord, decode_encodeCiphertext]
+    dsimp only
+    rw [List.headD_cons, List.headD_cons]
+    simp only [padResidues_eq_polyResidues, decodePolyResidues_polyResidues, sumResidues_eq]
+    have hbody : ((polyResidues pk.body.coeffs ::
+        corr.map fun p => mulAddRes (d + 1) q η (polyResidues pk.mask.coeffs) p.1 p.2).map
+        (decodePolyResidues (d + 1) q)).sum =
+        pk.body + corruptBodySum (d + 1) q η pk.mask corr := by
+      simp only [List.map_cons, List.sum_cons, decodePolyResidues_polyResidues, corruptBodySum,
+        List.map_map, Function.comp_def, mulAddRes_eq]
+    rw [hbody]
+    exact ctWord_eq ⟨pk.mask, pk.body + corruptBodySum (d + 1) q η pk.mask corr⟩
 
-private noncomputable def sampleCorruptShares (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
+/-- `combinePKWord` is computable in uniform polynomial time for unary `d` and binary `q, η`. -/
+@[fun_prop]
+theorem computableInPolyTime_combinePKWord {α : Type} {enc : α ↪ List Bool}
+    {d q η : α → ℕ} {pk : α → List Bool} {corr : α → List (List ℕ × List ℕ)}
+    (hd : ComputableInPolyTime d enc encUnary) (hq : ComputableInPolyTime q enc encNat)
+    (hη : ComputableInPolyTime η enc encNat) (hpk : ComputableInPolyTime pk enc encBits)
+    (hc : ComputableInPolyTime corr enc encCorruptShares) :
+    ComputableInPolyTime (fun x => combinePKWord (d x) (q x) (η x) (pk x) (corr x))
+      enc encBits := by
+  realize_ppt [combinePKWord, sumResidues, ctWord, mulAddRes]
+
+/-- Sample `m κ` honestly generated static-passive corrupt `(s_i, e_i)` share pairs from `F`. -/
+noncomputable def sampleCorruptShares (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
     ProbComp (List (List ℕ × List ℕ)) :=
   OracleComp.replicate (m κ) do
     let s ← F.sampleS κ
     let e ← F.sampleEPk κ
     return (s, e)
+
+/-- Evaluation semantics of `sampleCorruptShares`. -/
+theorem eval_sampleCorruptShares (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
+    ProbComp.eval (sampleCorruptShares F m κ) =
+      ProbComp.eval (OracleComp.replicate (m κ) do
+        let s ← F.sampleS κ
+        let e ← F.sampleEPk κ
+        return (s, e)) := by
+  unfold sampleCorruptShares
+  rfl
 
 /-- Static-passive collective key generation exposing all `m κ` honestly sampled corrupt parties'
 `(s_i, e_i)` pairs in the auxiliary slot alongside the aggregated public key `pk_agg` (matching
@@ -268,7 +333,7 @@ theorem eval_passiveCollectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
       Prod.mk s <$> F.sampleEPk κ)).support
   · have hlen : corr.length = m κ := ((ProbComp.mem_support_replicate_iff _ _ _).mp hcorr).1
     refine congrArg _ (congrFun (congrArg DFunLike.coe ?_) y)
-    rw [combinePKWord_encodeCiphertext, sumResidues_eq]
+    rw [combinePKWord_encodeCiphertext (fun _ => NeZero.ne (F.q κ)), sumResidues_eq]
     refine congrArg PMF.pure (Prod.ext (congrArg (fun x =>
       encProd encBits encBits (encCorruptShares corr, encodeCiphertext x)) ?_)
       (congrArg (fun x : Negacyclic (ZMod (F.q κ)) (F.d κ) =>
@@ -292,7 +357,8 @@ theorem eval_passiveCollectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
       simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
   · simp [not_not.mp ((PMF.mem_support_iff _ _).not.mp hcorr)]
 
-private theorem isPPTOn_sampleCorruptShares {F : Family} {m : ℕ → ℕ}
+/-- `sampleCorruptShares` is uniform strict PPT for unary `m` and PPT `sampleS, sampleEPk`. -/
+theorem isPPTOn_sampleCorruptShares {F : Family} {m : ℕ → ℕ}
     (hm : ComputableInPolyTime m encUnary encUnary)
     (hS : IsPPTOn encUnary (encList encNat) F.sampleS)
     (hEPk : IsPPTOn encUnary (encList encNat) F.sampleEPk) :
@@ -333,7 +399,7 @@ private theorem idealPKView_eq_lift (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
     fun a => Equiv.addRight (corruptBodySum (F.d κ) (F.q κ) (F.η κ) a corr))
   refine congrArg PMF.pure
     (congrArg (fun x => encProd encBits encBits (encCorruptShares corr, x)) ?_)
-  rw [combinePKWord_encodeCiphertext]
+  rw [combinePKWord_encodeCiphertext (fun _ => NeZero.ne (F.q κ))]
   simp
 
 /-- **Static-passive chosen-message security of additive `n`-of-`n` collective public-key
