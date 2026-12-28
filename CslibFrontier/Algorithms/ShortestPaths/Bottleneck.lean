@@ -10,6 +10,8 @@ module
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public import CslibFrontier.Algorithms.ShortestPaths.Semiring
 public import Mathlib.Order.BoundedOrder.Basic
+public import Mathlib.Order.OrderDual
+public import Mathlib.Algebra.Order.Monoid.Canonical.Defs
 import Mathlib.Data.Finset.Lattice.Fold
 
 /-!
@@ -25,10 +27,16 @@ bottleneck (minimax) path values. Mathlib's `Tropical` is the analogous synonym 
 
 * `Cslib.Algorithms.ShortestPaths.Bottleneck`: the semiring `(α, min, max, ⊤, ⊥)`, with the
   identity maps `Bottleneck.of` and `Bottleneck.down`.
+* `Cslib.Algorithms.ShortestPaths.toBottleneck`: a matrix read in the bottleneck semiring.
+* The instances `LinearOrder (Bottleneck α)`, the order dual of `α` (`Bottleneck.le_def`), and
+  `CanonicallyOrderedAdd (Bottleneck α)`: this order is the canonical one.
 
 ## Main results
 
 * `Cslib.Algorithms.ShortestPaths.Bottleneck.down_sum`: a finite sum is the infimum of the values.
+* `Cslib.Algorithms.ShortestPaths.Bottleneck.add_eq_or_eq` and
+  `Cslib.Algorithms.ShortestPaths.Bottleneck.le_one`: `Bottleneck α` is selective and `1` is its
+  largest element.
 
 ## References
 
@@ -104,6 +112,40 @@ theorem down_sum {ι : Type*} (s : Finset ι) (f : ι → Bottleneck α) :
   | insert a s ha ih =>
     rw [sum_insert ha, inf_insert, down_add, ih]
 
+/-! ### The canonical order -/
+
+omit [BoundedOrder α] in
+/-- The canonical order of the bottleneck semiring: the order dual of `α`. -/
+instance : LinearOrder (Bottleneck α) := inferInstanceAs (LinearOrder αᵒᵈ)
+
+omit [BoundedOrder α] in
+/-- In `Bottleneck α`, `a ≤ b` exactly when `b ≤ a` in `α`. -/
+theorem le_def {a b : Bottleneck α} : a ≤ b ↔ down b ≤ down a := Iff.rfl
+
+/-- `Bottleneck α` is canonically ordered: `a ≤ b` iff `b = a + c` for some `c` (take `c = b`). -/
+instance : CanonicallyOrderedAdd (Bottleneck α) where
+  exists_add_of_le := fun {a b} h =>
+    ⟨b, ext (by rw [down_add, min_eq_right (le_def.1 h)])⟩
+  le_self_add a b := le_def.2 (by rw [down_add]; exact min_le_left _ _)
+  le_add_self a b := le_def.2 (by rw [down_add]; exact min_le_right _ _)
+
+omit [BoundedOrder α] in
+/-- The bottleneck semiring is selective: `a + b` is `a` or `b`. -/
+theorem add_eq_or_eq (a b : Bottleneck α) : a + b = a ∨ a + b = b := by
+  rcases le_total (down a) (down b) with h | h
+  · exact Or.inl (ext (by rw [down_add]; exact min_eq_left h))
+  · exact Or.inr (ext (by rw [down_add]; exact min_eq_right h))
+
+/-- `1 = ⊥` is the largest element of the canonical order. -/
+theorem le_one (a : Bottleneck α) : a ≤ 1 := le_def.2 (by rw [down_one]; exact bot_le)
+
 end Bottleneck
+
+/-- `D` read in the bottleneck semiring. -/
+@[expose] def toBottleneck {V α : Type*} (D : Matrix V V α) : Matrix V V (Bottleneck α) :=
+  D.map Bottleneck.of
+
+@[simp] theorem toBottleneck_apply {V α : Type*} (D : Matrix V V α) (i j : V) :
+    toBottleneck D i j = Bottleneck.of (D i j) := rfl
 
 end Cslib.Algorithms.ShortestPaths

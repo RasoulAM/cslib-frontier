@@ -42,7 +42,6 @@ formalized here.
 
 ## Main definitions
 
-* `Cslib.Algorithms.ShortestPaths.toBottleneck`: a matrix read in the bottleneck semiring.
 * `Cslib.Algorithms.ShortestPaths.IsUltrametricMatrix`: `⊥` diagonal and the ultrametric
   triangle inequality.
 * `Cslib.Algorithms.ShortestPaths.subdominant`: `(I ⊕ D)ⁿ⁻¹` computed in the bottleneck semiring.
@@ -77,13 +76,6 @@ namespace Cslib.Algorithms.ShortestPaths
 open Bottleneck
 
 variable {V α : Type*} [Fintype V] [DecidableEq V] [LinearOrder α] [BoundedOrder α]
-
-/-- `D` read in the bottleneck semiring. -/
-@[expose] def toBottleneck (D : Matrix V V α) : Matrix V V (Bottleneck α) := D.map of
-
-omit [Fintype V] [DecidableEq V] [LinearOrder α] [BoundedOrder α] in
-@[simp] theorem toBottleneck_apply (D : Matrix V V α) (i j : V) :
-    toBottleneck D i j = of (D i j) := rfl
 
 /-- A matrix is *ultrametric* if its diagonal is `⊥` and `D i j ≤ max (D i k) (D k j)`
 ([GondranMinoux2008], Chapter 4, §6.14). Symmetry and `D i j = ⊥ → i = j`, which the book also
