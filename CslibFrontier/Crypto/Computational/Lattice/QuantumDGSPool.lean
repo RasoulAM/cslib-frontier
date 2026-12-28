@@ -21,7 +21,6 @@ import CslibFrontier.Probability.PMF.RealExpect
 import CslibFrontier.Probability.StatisticalDistance.Product
 import CslibFrontier.Tactic.LinarithCast
 import CslibFrontier.Tactic.PolyTime
-import Mathlib.Data.List.GetD
 import Mathlib.Tactic.Ring
 
 /-!
@@ -85,6 +84,9 @@ certificate for the initial pool. Note that `closeTo_regevDGSInitPool` requires 
   `Cslib.Crypto.QuantumDGSInput.poolSize`, `Cslib.Crypto.QuantumDGSInput.stepError`: induced
   two-stage schedule, uniform dual squared-radius cap, uniform pool size, and per-step `CloseTo`
   error bound.
+* `Cslib.Crypto.roundStepInput`, `Cslib.Crypto.roundDecodeInst`, `Cslib.Crypto.QuantumDGSRound`,
+  `Cslib.Crypto.QuantumDGSRound.enc`: shared per-round schedule step input, scaled-dual decoding
+  instance, and structured `(ctx, round, pool)` round-context record with framed encoding.
 * `Cslib.Crypto.regevDGSStepSample`, `Cslib.Crypto.regevDGSNextPool`: single fresh-coin compiled
   `GateCode` quantum step and `poolSize`-fold pool-reuse Markov kernel.
 * `Cslib.Crypto.regevDGSInitPool`: initial `sampleDComp`-backed i.i.d. basis-coordinate pool at
@@ -94,8 +96,10 @@ certificate for the initial pool. Note that `closeTo_regevDGSInitPool` requires 
 
 * `Cslib.Crypto.QuantumDGSInput.computableInPolyTime_schedule`,
   `Cslib.Crypto.QuantumDGSInput.computableInPolyTime_maxDualDistSq`,
-  `Cslib.Crypto.QuantumDGSInput.computableInPolyTime_poolSize`: polynomial-time certificates for
-  `schedule`, `maxDualDistSq`, and unary `poolSize`.
+  `Cslib.Crypto.QuantumDGSInput.computableInPolyTime_poolSize`,
+  `Cslib.Crypto.computableInPolyTime_roundStepInput`,
+  `Cslib.Crypto.computableInPolyTime_roundDecodeInst`: polynomial-time certificates for
+  `schedule`, `maxDualDistSq`, unary `poolSize`, `roundStepInput`, and `roundDecodeInst`.
 * `Cslib.Crypto.QuantumDGSInput.dualLiftRounds_maxDualDistSq_le_of_smoothing`: width- and
   modulus-independent upper bound `maxDualDistSq ≤ alphaSq` and
   `dualLiftRounds basisB maxDualDistSq ≤ dualLiftRounds basisB alphaSq` for `0 < ε ≤ 1 / 2`.
@@ -127,7 +131,7 @@ namespace Cslib.Crypto
 open Cslib Cslib.Crypto.SIS.MR07 Cslib.LinearAlgebra Cslib.Probability Cslib.Quantum
 open Module Turing.MultiTapeTM Turing.MultiTapeTM.ComputableInPolyTime ZLattice
 open scoped BigOperators ENNReal IntTable Real _root_.Matrix
-open scoped RegevScheduleInput SampleDInput
+open scoped RegevScheduleInput RegevStepInput RegevStepParams SampleDInput
 
 /-! ### 1. Structured input and uniform pool sizing -/
 
@@ -196,6 +200,36 @@ Gaussian state preparation, `QFT` truncation and dual sampling (`1 / max 1 invSt
 end QuantumDGSInput
 
 open scoped QuantumDGSInput
+
+/-- Round-`k` `RegevStepInput` derived from a `QuantumDGSInput`. -/
+@[expose] def roundStepInput (inp : QuantumDGSInput) (k : ℕ) : RegevStepInput :=
+  inp.schedule.stepInput k inp.invStepEps
+
+/-- Round-`k` scaled-dual decoding `AffineShiftInstance` derived from a `QuantumDGSInput`. -/
+@[expose] def roundDecodeInst (inp : QuantumDGSInput) (k : ℕ) : AffineShiftInstance :=
+  let p := regevStepParams (roundStepInput inp k)
+  ⟨p.bitWidth, (p.gridScale : ℤ), scaledDualIntTable inp.basisB⟩
+
+/-- Context record for round `round` of iterative quantum `DGS` carrying ambient context `ctx`,
+zero-based schedule round index `round`, and pre-sampled basis-coordinate pool `pool`. -/
+structure QuantumDGSRound (α : Type) where
+  /-- Ambient caller context. -/
+  ctx : α
+  /-- Zero-based schedule round index. -/
+  round : ℕ
+  /-- Current pre-sampled basis-coordinate pool. -/
+  pool : List (List ℤ)
+  deriving DecidableEq, Repr
+
+namespace QuantumDGSRound
+
+/-- Length-framed encoding of `QuantumDGSRound α` for an ambient context encoding `encCtx`. -/
+enc_structure enc (α : Type) (encCtx : α ↪ List Bool) : QuantumDGSRound α where
+  ctx : encCtx,
+  round : encUnary,
+  pool : encDGSPool
+
+end QuantumDGSRound
 
 private theorem dualLiftRounds_mono (T : IntTable) {d₁ d₂ : ℚ} (hd₁ : 0 ≤ d₁) (hle : d₁ ≤ d₂) :
     dualLiftRounds T d₁ ≤ dualLiftRounds T d₂ := by
@@ -271,7 +305,8 @@ theorem QuantumDGSInput.dualLiftRounds_maxDualDistSq_le_of_smoothing {n : ℕ}
 section InputPolyTime
 
 attribute [local irreducible] encRat encIntBin encNat encUnary IntTable.enc
-  RegevScheduleInput.enc QuantumDGSInput.enc
+  encAffineShiftInstance RegevScheduleInput.enc RegevStepInput.enc RegevStepParams.enc
+  QuantumDGSInput.enc
 
 /-- `QuantumDGSInput.schedule` is computable in polynomial time (converting unary `precBits` to
 binary `encNat`). -/
@@ -305,6 +340,22 @@ theorem QuantumDGSInput.computableInPolyTime_poolSize :
     (QuantumDGSInput.enc_sampleCount_polyTime hid)
     (QuantumDGSInput.enc_basisB_polyTime hid)
     QuantumDGSInput.computableInPolyTime_maxDualDistSq
+
+/-- `roundStepInput` is computable in polynomial time. -/
+@[fun_prop]
+theorem computableInPolyTime_roundStepInput :
+    ComputableInPolyTime (fun p : QuantumDGSInput × ℕ => roundStepInput p.1 p.2)
+      (encProd QuantumDGSInput.enc encUnary) RegevStepInput.enc := by
+  polytime [roundStepInput]
+
+/-- `roundDecodeInst` is computable in polynomial time. -/
+@[fun_prop]
+theorem computableInPolyTime_roundDecodeInst :
+    ComputableInPolyTime (fun p : QuantumDGSInput × ℕ => roundDecodeInst p.1 p.2)
+      (encProd QuantumDGSInput.enc encUnary) encAffineShiftInstance := by
+  have _ := computableInPolyTime_roundStepInput
+  have _ := computableInPolyTime_scaledDualIntTable
+  polytime [roundDecodeInst]
 
 end InputPolyTime
 
