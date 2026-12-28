@@ -31,11 +31,14 @@ function of time: one may choose a smooth curve of states and read off the curre
 There is therefore no simulation error to bound, and no condition on the circuit such as stability.
 The kernel checks (`SupplyFailureCert.check`)
 
+* that both `c` and `c.withClamp p q` are well formed (`Netlist.check`), so no source of `c` refers
+  to the new clamp port, and that the load limits are well formed (`SupplyLoad.check`);
 * the circuit equations of each piece, as identities of coefficient lists;
-* the limits of the load on each piece, `minCurrent ≤ w` and `(w - maxCurrent) v ≤ maxPower`, as
-  polynomials that are nonnegative on an interval (`Cslib.RealRoot.nonnegOn`);
-* that the charges and fluxes agree where two pieces meet, and with those of a rest state at the
-  start;
+* that the voltage is nonnegative on each piece (and positive on its interior) and the load stays
+  within its limits, `minCurrent ≤ w` and `(w - maxCurrent) v ≤ maxPower`, as polynomials that are
+  nonnegative on an interval (`Cslib.RealRoot.nonnegOn`);
+* that the charges and fluxes agree where two pieces meet, and with those of a rest state at a
+  positive voltage at the start;
 * that the voltage is at or below the floor at a stated time within the last piece.
 
 ## What a failure means
@@ -193,9 +196,11 @@ input. -/
       CoeffList.smul P.duration (CoeffList.add (combine (c'.fSparse.getD r []) P.unknowns)
         (CoeffList.add [src.getD r 0] (CoeffList.smul (c'.gEntry r c.inputs) (P.load c))))
 
-/-- Whether the piece solves the circuit equations with a load within its limits. -/
+/-- Whether the piece solves the circuit equations with a nonnegative voltage (positive on the
+interior of the piece) and a load within its limits. -/
 @[expose] def check : Bool :=
   0 < P.duration && P.unknowns.length ≤ (c.withClamp p q).size && P.solves c p q u &&
+    nonnegOn (P.voltage c p q) 0 (some 1) &&
     nonnegOn (CoeffList.sub (P.load c) [L.minCurrent]) 0 (some 1) &&
     nonnegOn (CoeffList.sub [L.maxPower] (CoeffList.mul (CoeffList.sub (P.load c) [L.maxCurrent])
       (P.voltage c p q))) 0 (some 1)
@@ -227,12 +232,15 @@ namespace SupplyFailureCert
 @[expose] def piece (cert : SupplyFailureCert) (k : ℕ) : SupplyPiece := cert.pieces.getD k default
 
 /-- Whether `cert` is accepted for the circuit `c` with constant input values `u` and the load `L`
-from node `p` to node `q`. -/
+from node `p` to node `q`. Both `c` and `c.withClamp p q` must be well formed (so no source of `c`
+refers to the new clamp port), `L` must be well formed (`SupplyLoad.check`), and the rest state must
+start at a positive voltage (`0 < c.nodeVoltage cert.rest p q`). -/
 @[expose] def check (cert : SupplyFailureCert) (c : Netlist) (p q : ℕ) (L : SupplyLoad)
     (u : List ℚ) : Bool :=
   let n := cert.pieces.length - 1
-  (c.withClamp p q).check && 0 < L.floor && L.minCurrent ≤ cert.current && cert.current ≤ L.peak &&
-    0 ≤ cert.time && cert.time < 1 && evalAt ((cert.piece n).voltage c p q) cert.time ≤ L.floor &&
+  c.check && (c.withClamp p q).check && L.check && 0 < c.nodeVoltage cert.rest p q &&
+    L.minCurrent ≤ cert.current && cert.current ≤ L.peak && 0 ≤ cert.time && cert.time < 1 &&
+    evalAt ((cert.piece n).voltage c p q) cert.time ≤ L.floor &&
     c.isSteadyAt p q u cert.current cert.rest && cert.restPiece.joins c p q (cert.piece 0) &&
     (List.range n).all (fun k => (cert.piece k).joins c p q (cert.piece (k + 1))) &&
     !cert.pieces.isEmpty && cert.pieces.all (·.check c p q L u)
@@ -317,7 +325,7 @@ private theorem isLoadedTrajectoryOn (hc : (c.withClamp p q).check = true)
       (Icc a (a + P.duration)) := by
   simp only [check, solves, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     List.mem_range] at h
-  obtain ⟨⟨⟨⟨hh, hl⟩, hs⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨hh, hl⟩, hs⟩, -⟩, -⟩, -⟩ := h
   have hh' : (0 : ℝ) < P.duration := Rat.cast_pos.2 hh
   refine Netlist.isTrajectoryOn_of_isSolutionOn (c := c.withClamp p q)
     (z := fun t => P.values _ ((t - a) / P.duration)) hc (uniqueDiffOn_Icc (by linarith))
@@ -394,7 +402,8 @@ private theorem piece_facts (h : cert.check c p q L u = true) {k : ℕ}
       (cert.piece k).unknowns.length ≤ (c.withClamp p q).size := by
   have := check_piece h hk
   simp only [SupplyPiece.check, Bool.and_eq_true, decide_eq_true_eq] at this
-  exact ⟨Rat.cast_pos.2 this.1.1.1.1, this.1.1.1.2⟩
+  obtain ⟨⟨⟨⟨⟨hh, hl⟩, -⟩, -⟩, -⟩, -⟩ := this
+  exact ⟨Rat.cast_pos.2 hh, hl⟩
 
 /-- The start is that of the rest state. -/
 private theorem isRestStart (h : cert.check c p q L u = true) :
@@ -403,7 +412,7 @@ private theorem isRestStart (h : cert.check c p q L u = true) :
       (fun b => (cert.piece 0).values (c.withClamp p q).size 0 (Fin.natAdd _ b)) := by
   have hl := (piece_facts h (Nat.zero_le _)).2
   simp only [check, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hc, -⟩, h₁⟩, h₂⟩, -⟩, -⟩, -⟩, hz⟩, hj⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hc⟩, -⟩, -⟩, h₁⟩, h₂⟩, -⟩, -⟩, -⟩, hz⟩, hj⟩, -⟩, -⟩, -⟩ := h
   refine ⟨cert.current, ⟨Rat.cast_le.2 h₁, Rat.cast_le.2 h₂⟩, _, _,
     ClampCert.isClampedTrajectoryOn_of_isSolutionOn (g := fun _ _ => cert.current)
       (w := fun _ => cert.current) hc (Netlist.isSolutionOn_of_isSteadyAt hz) fun _ _ => rfl,
@@ -427,8 +436,9 @@ theorem exists_isDrop_of_check (h : cert.check c p q L u = true) :
   have hm {k} (hk) := piece_mem (k := k) h hk
   have hP {k} (hk) := check_piece (k := k) h hk
   have hf {k} (hk) := piece_facts (k := k) h hk
-  simp only [check, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hc, hL⟩, -⟩, -⟩, ht₀⟩, ht₁⟩, hv⟩, -⟩, -⟩, hj⟩, -⟩, -⟩ := h
+  simp only [check, SupplyLoad.check, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    List.mem_range] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hc⟩, ⟨⟨hL, -⟩, -⟩⟩, -⟩, -⟩, -⟩, ht₀⟩, ht₁⟩, hv⟩, -⟩, -⟩, hj⟩, -⟩, -⟩ := h
   set n := cert.pieces.length - 1
   let τ (k : ℕ) : ℝ := ∑ j ∈ Finset.range k, ((cert.piece j).duration : ℝ)
   have hτ (k : ℕ) : τ (k + 1) = τ k + (cert.piece k).duration := Finset.sum_range_succ _ k

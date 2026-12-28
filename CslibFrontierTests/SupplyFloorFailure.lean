@@ -19,7 +19,8 @@ output of an untrusted generator, is checked by the kernel (`decide +kernel`).
 * **An underdamped input filter** (`filterText`): 12 V behind 50 mΩ and 10 µH, with 22 µF at the
   bus. A load of at most 20 W that steps at the wrong times brings the bus down to 9 V.
 * **A rest state below the floor**: the failure is a single constant piece.
-* **Rejections**: a smaller power, a lower floor, and altered certificates.
+* **Rejections**: a smaller power, a lower floor, altered certificates, malformed netlists with a
+  dangling clamp port, ill-formed loads, zero-volt rest starts, and negative-voltage pieces.
 -/
 
 set_option linter.privateModule false
@@ -137,5 +138,82 @@ example : { filterCert with current := 1 / 2 }.check filter 3 0 ⟨9, 0, 0, 20�
       ⟨9, 0, 0, 20⟩ [] = false ∧
     { filterCert with pieces := [] }.check filter 3 0 ⟨9, 0, 0, 20⟩ [] = false ∧
     { filterCert with time := 1 }.check filter 3 0 ⟨9, 0, 0, 20⟩ [] = false := by decide +kernel
+
+/-- Well-formed 5 V / 1 Ω resistive supply. -/
+def divider : Netlist where
+  nodes := 2
+  inputs := 0
+  branches := [⟨1, 0, .voltageSource 5 none⟩, ⟨1, 2, .resistor 1⟩]
+
+/-- Malformed variant of `divider` whose dangling current source references port `0` (`inputs = 0`),
+which would otherwise read the clamp load current after `Netlist.withClamp`. -/
+def danglingSupply : Netlist where
+  nodes := 2
+  inputs := 0
+  branches := [⟨1, 0, .voltageSource 5 none⟩, ⟨1, 2, .resistor 1⟩,
+    ⟨2, 0, .currentSource 0 (some 0)⟩]
+
+/-- Ramp certificate on `divider` bringing node 2 from 5 V down to 31/8 V under a 3/2 A ramp. -/
+def dividerCert : SupplyFailureCert where
+  current := 0
+  rest := [5, 5, 0, 0, 0]
+  pieces := [⟨1, [[5], [5, -3 / 2], [0, -3 / 2], [0, 3 / 2], [0, 3 / 2]]⟩]
+  time := 3 / 4
+
+/-- Positive witness: `divider` fails under `⟨4, 0, 3 / 2, 0⟩` from a 5 V rest start. -/
+theorem divider_check : dividerCert.check divider 2 0 ⟨4, 0, 3 / 2, 0⟩ [] = true := by
+  decide +kernel
+
+example : divider.DropsToFloor 2 0 ⟨4, 0, 3 / 2, 0⟩ fun j => ([].getD j 0 : ℚ) :=
+  SupplyFailureCert.dropsToFloor_of_check divider_check
+
+/-- Negative witness: a malformed netlist whose dangling port hijacks the clamp current is rejected
+even though `(danglingSupply.withClamp 2 0).check = true` and the rest state starts above the floor.
+-/
+example : danglingSupply.check = false ∧ (danglingSupply.withClamp 2 0).check = true ∧
+    ({ current := 0
+       rest := [5, 5, 0, 0, 0, 0]
+       pieces := [⟨1, [[5], [5, -3 / 2], [0, -3 / 2], [0, 3 / 2], [0, 3 / 4], [0, 3 / 4]]⟩]
+       time := 3 / 4 } : SupplyFailureCert).check danglingSupply 2 0 ⟨4, 0, 3 / 4, 0⟩ [] =
+      false := by decide +kernel
+
+/-- Negative witnesses: ill-formed loads with negative `maxPower` or `minCurrent > maxCurrent` are
+rejected on a well-formed netlist starting at positive voltage. -/
+example : (⟨4, 0, 2, -1⟩ : SupplyLoad).check = false ∧
+    dividerCert.check divider 2 0 ⟨4, 0, 2, -1⟩ [] = false ∧
+    (⟨4, 3, 2, 10⟩ : SupplyLoad).check = false ∧
+    ({ current := 4
+       rest := [5, 1, -4, 4, 4]
+       pieces := [⟨1, [[5], [1], [-4], [4], [4]]⟩]
+       time := 0 } : SupplyFailureCert).check divider 2 0 ⟨4, 3, 2, 10⟩ [] = false := by
+  decide +kernel
+
+/-- Well-formed 1-node switched-off 0 V voltage source. -/
+def zeroSupply : Netlist where
+  nodes := 1
+  inputs := 1
+  branches := [⟨1, 0, .voltageSource 0 (some 0)⟩]
+
+/-- Negative witnesses: a 0 V rest start (under arbitrary overload, unloaded, and on `divider`
+with a positive-voltage piece isolating the positive rest-voltage guard) and a negative-voltage
+piece flipping the sign of `(w - maxCurrent) * v ≤ maxPower` are rejected. -/
+example : zeroSupply.check = true ∧ zeroSupply.nodeVoltage [0, 0, 0] 1 0 = 0 ∧
+    ({ current := 0
+       rest := [0, 0, 0]
+       pieces := [⟨1, [[0], [-1000000], [1000000]]⟩]
+       time := 0 } : SupplyFailureCert).check zeroSupply 1 0 ⟨2, 0, 1, 1⟩ [0] = false ∧
+    ({ current := 0
+       rest := [0, 0, 0]
+       pieces := [⟨1, [[0], [0], [0]]⟩]
+       time := 0 } : SupplyFailureCert).check zeroSupply 1 0 ⟨2, -1, 1, 1⟩ [0] = false ∧
+    ({ current := 5
+       rest := [5, 0, -5, 5, 5]
+       pieces := [⟨1, [[5], [2], [-3], [3], [3]]⟩]
+       time := 0 } : SupplyFailureCert).check divider 2 0 ⟨4, 0, 6, 0⟩ [] = false ∧
+    ({ current := 0
+       rest := [5, 5, 0, 0, 0]
+       pieces := [⟨1, [[5], [-1], [-6], [6], [6]]⟩]
+       time := 0 } : SupplyFailureCert).check divider 2 0 ⟨4, 0, 1, 1⟩ [] = false := by
+  decide +kernel
 
 end CslibFrontierTests.SupplyFloorFailure
