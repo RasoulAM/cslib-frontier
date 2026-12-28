@@ -40,6 +40,8 @@ a hub such as `CslibFrontier.Foundations.Data.Nat.PolynomialBound.Closure`.
 * `Nat.eventually_poly_two_pow_nthRoot_le_two_pow`: for `d_p < r`, stretched-exponential
   domination `K * (2 ^ Nat.nthRoot r (C_p * (n + 1) ^ d_p) + 1) ^ d_o ≤ 2 ^ n`.
 * `Nat.nthRoot_add_one_pow_le`: `(Nat.nthRoot a m + 1) ^ a ≤ 2 ^ a * m` for `0 < m`.
+* `Cslib.ForMathlib.Nat.eventually_mul_add_pow_le`: affine exponent-shift bound
+  `(c * m + a) ^ d ≤ κ` whenever `m ^ (d + 1) ≤ κ` for sufficiently large `κ`.
 -/
 
 public section
@@ -197,3 +199,24 @@ theorem Nat.nthRoot_add_one_pow_le {a m : ℕ} (hm : 0 < m) :
       ≤ (2 * Nat.nthRoot a m) ^ a := Nat.pow_le_pow_left (by omega) a
     _ = 2 ^ a * (Nat.nthRoot a m) ^ a := mul_pow _ _ _
     _ ≤ 2 ^ a * m := Nat.mul_le_mul_left _ (Nat.pow_nthRoot_le (.inl ha))
+
+/-- For any reciprocal exponent `d`, multiplicative factor `c`, and additive shift `a`, eventually
+every `m` with `m ^ (d + 1) ≤ κ` satisfies `(c * m + a) ^ d ≤ κ`. -/
+theorem Cslib.ForMathlib.Nat.eventually_mul_add_pow_le (d c a : ℕ) :
+    ∀ᶠ κ in atTop, ∀ m : ℕ, m ^ (d + 1) ≤ κ → (c * m + a) ^ d ≤ κ := by
+  let B := (c + a) ^ d
+  let K := (c * B + a) ^ d
+  refine eventually_atTop.mpr ⟨K, fun κ hκ m hm => ?_⟩
+  rcases lt_or_ge m B with hsmall | hbig
+  · exact (Nat.pow_le_pow_left
+      (Nat.add_le_add_right (Nat.mul_le_mul_left c hsmall.le) a) d).trans hκ
+  · rcases Nat.eq_zero_or_pos m with rfl | hmpos
+    · exact (Nat.pow_le_pow_left (by omega : c * 0 + a ≤ c * B + a) d).trans hκ
+    · have hstep : c * m + a ≤ (c + a) * m := by
+        rw [Nat.add_mul]
+        exact Nat.add_le_add_left (Nat.le_mul_of_pos_right a hmpos) (c * m)
+      calc (c * m + a) ^ d ≤ ((c + a) * m) ^ d := Nat.pow_le_pow_left hstep d
+        _ = B * m ^ d := Nat.mul_pow (c + a) m d
+        _ ≤ m * m ^ d := Nat.mul_le_mul_right (m ^ d) hbig
+        _ = m ^ (d + 1) := by rw [pow_succ']
+        _ ≤ κ := hm
