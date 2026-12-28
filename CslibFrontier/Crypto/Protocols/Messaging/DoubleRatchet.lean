@@ -14,6 +14,7 @@ import CslibFrontier.Crypto.Game.UniformListGuess
 import CslibFrontier.Crypto.Protocols.Messaging.Common
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 
@@ -881,11 +882,10 @@ private theorem negligible_expandAndChain_real_vs_ideal {expandKDF chainKDF}
     exact h01.trans h12
   have hmid : Game.Indistinguishable (E2 false) (E2 true) (fun _ => True) := fun _ _ =>
     negligible_zero.congr fun n => by
-      have hEq : E2 false () n = E2 true () n := by
-        simp only [E2, Bool.cond_false, Bool.cond_true, pmf_norm, BitString.eval_sampleList,
-          PMF.bind_const]
-        pmf_swap
-      rw [hEq, Game.advantage_self]
+      symm
+      simp only [E2, Bool.cond_false, Bool.cond_true, rhl_inline, PMF.bind_const]
+      rhl_swap left mkey after rkNext
+      exact Game.advantage_self _
   refine (((hstep false).trans hmid).trans (hstep true).symm () trivial).congr fun n => ?_
   simp only [E0, Bool.cond_false, Bool.cond_true, pmf_norm]
 
@@ -943,18 +943,9 @@ theorem wordDoubleRatchet_passiveOneEpochFS_step {keyGen encaps rootExtract expa
         let p ← wordFSSampleQ keyGen encaps n
         A n ⟨p.1.pk0, p.1.ct0, p.1.pk1, p.1.sk1, kc.1, kc.2, chal⟩)
       (by realize_ppt)).congr fun n => ?_
-    have hR : ProbComp.eval (do
-          let prk ← BitString.sampleList n
-          let (ckNext, _) := wordChainKDF chainKDF (expandKDF prk [false, true])
-          let mkIdeal ← BitString.sampleList n
-          let p ← wordFSSampleQ keyGen encaps n
-          A n ⟨p.1.pk0, p.1.ct0, p.1.pk1, p.1.sk1, expandKDF prk [false, false], ckNext,
-            mkIdeal⟩) = G1 true A n := by
-      simp only [G1, wordFSPost, ↓reduceIte, pmf_norm, BitString.eval_sampleList]
-      pmf_swap
-    dsimp only
-    rw [hR]
-    rfl
+    refine congrArg (Game.advantage _) ?_
+    simp only [G1, wordFSPost, ↓reduceIte, rhl_inline]
+    rhl_swap left mkIdeal after p
   exact ((hstep false).trans hmid).trans (hstep true).symm
 
 /-- Explicit KEM IND-CPA reduction for word-level passive 2-step (one round-trip) PCS healing. -/
@@ -1180,18 +1171,9 @@ theorem wordDoubleRatchet_passiveOneEpochPCS_step {keyGen encaps rootExtract exp
         A n ⟨p.1.pk0, p.1.sk0, p.1.rk0, p.1.ck0, p.1.ct0, p.1.pk1, p.1.ct1, p.1.pk2, kc.1, kc.2,
           chal⟩)
       (by realize_ppt)).congr fun n => ?_
-    have hR : ProbComp.eval (do
-          let prk1 ← BitString.sampleList n
-          let (ckNext, _) := wordChainKDF chainKDF (expandKDF prk1 [false, true])
-          let mkIdeal ← BitString.sampleList n
-          let p ← wordPCSSampleQ keyGen encaps rootExtract expandKDF n
-          A n ⟨p.1.pk0, p.1.sk0, p.1.rk0, p.1.ck0, p.1.ct0, p.1.pk1, p.1.ct1, p.1.pk2,
-            expandKDF prk1 [false, false], ckNext, mkIdeal⟩) = G2 true A n := by
-      simp only [G2, wordPCSExtractPost, ↓reduceIte, pmf_norm, BitString.eval_sampleList]
-      pmf_swap
-    dsimp only
-    rw [hR]
-    rfl
+    refine congrArg (Game.advantage _) ?_
+    simp only [G2, wordPCSExtractPost, ↓reduceIte, rhl_inline]
+    rhl_swap left mkIdeal after p
   exact ((hstep false).trans hmid).trans (hstep true).symm
 
 end WordLevel

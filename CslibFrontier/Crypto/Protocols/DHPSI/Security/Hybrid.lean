@@ -21,8 +21,8 @@ import CslibFrontier.Languages.Probabilistic.Traverse
 import CslibFrontier.Tactic.EncLen
 import CslibFrontier.Tactic.GameHop
 import CslibFrontier.Tactic.Negligible
-import CslibFrontier.Tactic.PMFSwap
 import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.SuppCases
 
 /-!
@@ -250,7 +250,7 @@ private theorem dhpsiSpecUnifiedGame_eq_dhpsiSpecIdxExact (F : DecodablePrimeOrd
   simp_rw [hinner a]
   cases isReal
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    pmf_swap
+    rhl_swap left b to_front
   · simp only [↓reduceIte, PMF.bind_const, PMF.pure_bind]
 
 /-! ### Hybrid telescoping between `dhpsiSpecUnifiedGame` and `dhpsiHybridGame` -/
@@ -515,7 +515,7 @@ private theorem dhpsiSpecUnifiedGame_diff_eq_hybrid (F : DecodablePrimeOrderGrou
                 (dhpsiBuildKeepEntries F d (F.encode d (a • F.generator d)) localExp
                   (spec.keepQueries choice) st₁) n d choice localExp st₁ := by
     dsimp only [dhpsiSpecUnifiedGame, dhpsiSpecChronGame, Bind.bind, Pure.pure]
-    pmf_swap
+    rhl_swap left cRand after localExp
   rw [hcRand true, hcRand false, dhpsiHybridGame_eq_unified F spec (idx + 1) idx n d,
     dhpsiHybridGame_eq_unified F spec idx idx n d]
   dsimp only [Bind.bind, Pure.pure]
@@ -1014,25 +1014,15 @@ private theorem advantage_ddhGame_dhpsiSpecToDDH_le (F : DecodablePrimeOrderGrou
       ((setup n).bind fun d => (PMF.uniformOfFintype (Fin (Q n))).bind fun i =>
         dhpsiSpecIdxExact F spec isReal i.val n d) ≤
       (1 + q1 n + q_c n + q_c n + q_g n : ℝ≥0) / 2 ^ n := by
-  have hcomm : ∀ d, ((PMF.uniformOfFintype (Fin (Q n))).bind fun i =>
-        dhpsiSpecIdxExact F spec isReal i.val n d) =
-      (PMF.uniformOfFintype (ZMod (F.order d))).bind fun a =>
-        (PMF.uniformOfFintype (ZMod (F.order d))).bind fun b =>
-          (if isReal then PMF.pure (a * b) else PMF.uniformOfFintype (ZMod (F.order d))).bind
-            fun c => (PMF.uniformOfFintype (Fin (Q n))).bind fun i =>
-              dhpsiSpecIdxTripleGame F spec n d (a • F.generator d) (b • F.generator d)
-                (c • F.generator d) i.val := fun d => by
-    cases isReal <;> simp only [dhpsiSpecIdxExact, Bool.false_eq_true, ↓reduceIte, Bind.bind] <;>
-      pmf_swap
   cases isReal <;>
     simp only [Bool.false_eq_true, ↓reduceIte, PrimeOrderGroupFamily.ddhRandomGame_eq,
       PrimeOrderGroupFamily.ddhRealGame_eq, Game.withSetup, ddhRandomExperiment, ddhRealExperiment,
-      ProbComp.eval_bind, ProbComp.eval_uniform] <;>
-    (peel_binds d; rw [hcomm d])
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+      dhpsiSpecIdxExact, rhl_inline, ProbComp.eval_uniform] <;>
+    peel_binds d
+  · rhl_swap right i after c
     peel_binds a b c
     exact dhpsiSpecToDDH_triple_advantage_le F spec Q n d _ _ _ (hb d d_mem)
-  · simp only [↓reduceIte, PMF.pure_bind]
+  · rhl_swap right i after b
     peel_binds a b
     exact dhpsiSpecToDDH_triple_advantage_le F spec Q n d _ _ _ (hb d d_mem)
 

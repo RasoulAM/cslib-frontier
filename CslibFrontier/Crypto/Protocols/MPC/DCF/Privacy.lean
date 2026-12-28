@@ -20,7 +20,7 @@ import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Tactic.GameHop.HybridStep
 import CslibFrontier.Probability.BitString
 import CslibFrontier.Probability.BitString.ZModPow2
-import CslibFrontier.Tactic.PMFSwap
+import CslibFrontier.Tactic.PRHL
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
@@ -505,11 +505,12 @@ private theorem map_eval_dcfGenAuxZMod (G : List Bool → List Bool) (lam m d : 
     funext s₁
     simpa [encodeDCFKey] using
       (dcfTailWordB_eq_genCWs G lam m false β_lt β_eq d α ⟨s₀, false⟩ s₁ 0).symm
-  · simp only [encodeDCFKey]
+  · simp only [encodeDCFKey, ↓reduceIte]
     have htail (s₁ s₀ : BitString lam) :=
       dcfTailWordB_eq_genCWs G lam m true β_lt β_eq d α ⟨s₁, true⟩ s₀ 0
     simp_rw [htail]
-    pmf_swap
+    rhl_swap left x to_front
+    rfl
 
 private noncomputable def dcfHybTail (G : List Bool → List Bool) (lam m : ℕ) (b : Bool)
     (β_lt β_eq : ZMod (2 ^ m)) :
@@ -615,15 +616,8 @@ private theorem dcfHybTail_diag (G : List Bool → List Bool) (lam m : ℕ) (b :
       simp only [hpt]
       rw [← uniform_zmod_affine_lowBits t₁ true k, PMF.map_comp]
       rfl
-    have hswap : ((PMF.uniformOfFintype (ZMod (2 ^ m))).bind fun vAcc' =>
-        ((uniformList lam).map fun so =>
-          dcfTailWordB G lam m b β_lt β_eq 0 (Fin.tail α) (s', ctrl') so vAcc').map (c ++ ·)) =
-        (uniformList lam).bind fun so =>
-          (PMF.uniformOfFintype (ZMod (2 ^ m))).bind fun vAcc' =>
-            PMF.pure
-              (c ++ dcfTailWordB G lam m b β_lt β_eq 0 (Fin.tail α) (s', ctrl') so vAcc') := by
-      pmf_swap
-    rw [hswap]
+    simp only [rhl_inline]
+    rhl_swap left x to_front
     simp only [hconst, PMF.bind_const]
   | d + 2, α, (s, ctrl), _, _ => by
     rw [show (d + 2) * (lam + m + 2) + m = (lam + m + 2) + ((d + 1) * (lam + m + 2) + m) by ring,
@@ -672,21 +666,10 @@ private theorem bind_dcfHopTail_succ (G : List Bool → List Bool) (lam m : ℕ)
           (p.bind fun w => ProbComp.eval (dcfHopTail G lam m b β_lt β_eq j d (Fin.tail α)
             (dcfStepWord lam m (G s) ctrl (dcfCWWordDecode lam m c) (α 0)) vAcc' w)).map (c ++ ·) :=
   by
-  have heval (w : List Bool) :
-      ProbComp.eval (dcfHopTail G lam m b β_lt β_eq (j + 1) (d + 1) α (s, ctrl) vAcc w) =
-        (uniformList (lam + m + 2)).bind fun c =>
-          (PMF.uniformOfFintype (ZMod (2 ^ m))).bind fun vAcc' =>
-            (ProbComp.eval (dcfHopTail G lam m b β_lt β_eq j d (Fin.tail α)
-              (dcfStepWord lam m (G s) ctrl (dcfCWWordDecode lam m c) (α 0)) vAcc' w)).map
-              (c ++ ·) := by
-    simp only [dcfHopTail, pmf_norm, BitString.eval_sampleList]
-    congr 1
-    funext c
-    rw [← uniformList_map_wordToZModPow2 (le_refl m), PMF.bind_map]
-    rfl
-  simp only [heval]
-  pmf_swap with c vAcc'
-  simp only [PMF.map_bind]
+  simp only [dcfHopTail, BitString.eval_sampleList, ← uniformList_map_wordToZModPow2 (le_refl m),
+    rhl_inline]
+  rhl_swap left w after vBits
+  rfl
 
 private theorem bind_generator_dcfHopTail (G : List Bool → List Bool) (lam m : ℕ) (b : Bool)
     (β_lt β_eq : ZMod (2 ^ m)) :
