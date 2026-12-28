@@ -10,8 +10,9 @@ module
 public import CslibFrontier.MachineLearning.PACLearning.UniformConvergence
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
 public import Mathlib.Analysis.SpecialFunctions.Sqrt
+public import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 
-import Mathlib.Analysis.SpecificLimits.Basic
+import Mathlib.NumberTheory.ZetaValues
 
 /-! # Structural risk minimization
 
@@ -37,19 +38,32 @@ Learners are semantic maps: no running time is claimed.
 
 ## Main definitions
 
-- `Weighting ι`: positive weights on `ι` with sum at most `1`.
+- `Weighting ι`: positive weights on `ι` with sum at most `1`, including `Weighting.geometric` and
+  the Basel weighting `Weighting.basel` (`n ↦ 6 / (π · (n + 1))²`).
 - `HasUniformConvergenceRate H 𝒟 ε`: `H` has uniform convergence rate `ε` over `𝒟`.
+- `ucSampleComplexity H 𝒟 ε δ`: the `ℕ∞`-valued uniform convergence sample complexity
+  `m^{UC}_H(ε, δ)` [ShalevShwartzBenDavid2014, Definition 4.3] (`⊤` when no finite threshold
+  exists).
+- `ucRate H 𝒟 m δ`: the pointwise minimal uniform-convergence accuracy at fixed `(m, δ)`, bounded
+  above by [ShalevShwartzBenDavid2014, Equation (7.1)]'s `inf {ε : m^{UC}_H(ε, δ) ≤ m}`.
 - `IsSRM A H pen`: on every sample, `A` outputs a minimizer of `L_S(h) + pen i` over `h ∈ H i`.
 
 ## Main results
 
+- `Weighting.tsum_basel`: the Basel weights sum to `1`.
 - `Weighting.measure_pi_exists_not_isRepresentative_le`: the SRM uniform bound (Theorem 7.4) in
   representativeness form.
 - `Weighting.measure_pi_exists_lt_error_le`: its one-sided form `L_D(h) ≤ L_S(h) + ε i m (w i · δ)`.
+- `isRepresentative_one`, `ucSampleComplexity_pos`, `hasUniformConvergenceRate_ucRate`,
+  `ucRate_mono`, `ucRate_le_of_ucSampleComplexity_le`: every sample is `1`-representative,
+  `ucSampleComplexity` is positive, and `ucRate` is an attained uniform convergence rate that is
+  monotone in the class, antitone in `δ`, and bounded by `ε` whenever
+  `ucSampleComplexity H 𝒟 ε δ ≤ m`.
 - `hasUniformConvergenceRate_finset`, `hasUniformConvergenceRate_singleton`: Hoeffding rates
   `√(log (2 |H| / δ) / (2 m))` for finite classes and `√(log (2 / δ) / (2 m))` for one hypothesis.
 - `IsSRM.measure_pi_exists_lt_error_le`: the excess-risk guarantee of the SRM rule.
-- `exists_isSRM`: an SRM learner exists when the penalties tend to infinity along the indices.
+- `exists_isSRM`, `exists_isSRM_of_monotone`: an SRM learner exists when the penalties tend to
+  infinity along the cofinite filter, or on `ℕ` whenever the penalties are monotone.
 
 ## References
 
@@ -98,6 +112,34 @@ noncomputable def geometric : Weighting ℕ where
 @[simp] theorem geometric_apply (n : ℕ) : geometric n = (1 / 2 : ℝ) ^ (n + 1) := by
   unfold geometric
   rfl
+
+/-- Euler's Basel identity in normalized form: `∑' n : ℕ, 6 / (π · (n + 1))² = 1`. -/
+private theorem hasSum_basel : HasSum (fun n : ℕ => 6 / (Real.pi * (n + 1)) ^ 2) 1 := by
+  have h1 : HasSum (fun n : ℕ => (1 : ℝ) / ((n + 1 : ℕ) : ℝ) ^ 2) (Real.pi ^ 2 / 6) := by
+    simpa using (hasSum_nat_add_iff' 1).2 hasSum_zeta_two
+  have hpi : Real.pi ^ 2 ≠ 0 := pow_ne_zero 2 Real.pi_ne_zero
+  have hconst : 6 / Real.pi ^ 2 * (Real.pi ^ 2 / 6) = 1 := by field_simp [hpi]
+  rw [← hconst]
+  refine (h1.mul_left (6 / Real.pi ^ 2)).congr_fun fun n => ?_
+  push_cast
+  field_simp [hpi]
+
+/-- The Basel weighting `n ↦ 6 / (π · (n + 1))²` of `ℕ`, the 0-indexed version of
+`w(n) = 6 / (π² n²)` (`n ≥ 1`), whose weights sum to `1`
+[ShalevShwartzBenDavid2014, Theorem 7.5, pp. 87-88]. -/
+noncomputable def basel : Weighting ℕ where
+  toFun n := 6 / (Real.pi * (n + 1)) ^ 2
+  pos n := by positivity
+  summable := hasSum_basel.summable
+  tsum_le_one := hasSum_basel.tsum_eq.le
+
+@[simp] theorem basel_apply (n : ℕ) : basel n = 6 / (Real.pi * (n + 1)) ^ 2 := by
+  unfold basel
+  rfl
+
+/-- The Basel weights sum to `1`. -/
+theorem tsum_basel : ∑' n : ℕ, basel n = 1 :=
+  hasSum_basel.tsum_eq
 
 /-- Pull a weighting back along an injection. -/
 noncomputable def comap (w : Weighting κ) {e : ι → κ} (he : e.Injective) :
@@ -148,6 +190,119 @@ theorem HasUniformConvergenceRate.mono {H : ConceptClass α β} {𝒟 : Set (Mea
   intro D _ hD m hm δ hδ
   exact (measure_mono fun _ hS => mt (fun hrep => hrep.mono (hε m δ)) hS).trans
     (hH D hD m hm δ hδ)
+
+/-- Every labeled sample is `1`-representative for the 0-1 loss. -/
+theorem isRepresentative_one (D : Measure (α × β)) [IsProbabilityMeasure D]
+    (H : ConceptClass α β) {m : ℕ} (S : LabeledSample α β m) :
+    IsRepresentative D H 1 S := fun h _ => by
+  have h1 : (empiricalMiscount h S : ℝ) / m ≤ 1 :=
+    div_le_one_of_le₀
+      (by exact_mod_cast (Finset.card_filter_le _ _).trans_eq (Finset.card_fin m))
+      (Nat.cast_nonneg m)
+  have h2 : (error D h).toReal ≤ 1 := by
+    simpa only [error, ENNReal.toReal_one] using
+      ENNReal.toReal_mono ENNReal.one_ne_top (prob_le_one (μ := D) (s := {p | h p.1 ≠ p.2}))
+  exact abs_sub_le_iff.mpr
+    ⟨by linarith [ENNReal.toReal_nonneg (a := error D h)],
+     by linarith [show (0 : ℝ) ≤ (empiricalMiscount h S : ℝ) / m by positivity]⟩
+
+private theorem measure_pi_not_isRepresentative_one (D : Measure (α × β)) [IsProbabilityMeasure D]
+    (H : ConceptClass α β) (m : ℕ) :
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H 1 S} = 0 := by
+  have hemp : {S : LabeledSample α β m | ¬ IsRepresentative D H 1 S} = ∅ :=
+    Set.eq_empty_of_forall_notMem fun S hS => hS (isRepresentative_one D H S)
+  simp only [hemp, measure_empty]
+
+/-- The *uniform convergence sample complexity* `m^{UC}_H(ε, δ)` of `H` over `𝒟`
+[ShalevShwartzBenDavid2014, Definition 4.3, p. 54]: the least positive sample size `m₀` (in `ℕ∞`,
+equal to `⊤` when no finite threshold exists) such that for every `m ≥ m₀` and every `D ∈ 𝒟`,
+`m` i.i.d. examples fail to be `ε`-representative for `H` with probability at most `δ`. -/
+@[expose] noncomputable def ucSampleComplexity (H : ConceptClass α β)
+    (𝒟 : Set (Measure (α × β))) (ε δ : ℝ) : ℕ∞ :=
+  ⨅ (m₀ : ℕ) (_ : 0 < m₀ ∧ ∀ m ≥ m₀,
+    ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
+      Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H ε S} ≤ ENNReal.ofReal δ),
+    (m₀ : ℕ∞)
+
+/-- `ucSampleComplexity` is always positive (either a positive natural number or `⊤`). -/
+theorem ucSampleComplexity_pos (H : ConceptClass α β) (𝒟 : Set (Measure (α × β))) (ε δ : ℝ) :
+    (0 : ℕ∞) < ucSampleComplexity H 𝒟 ε δ :=
+  lt_of_lt_of_le (by decide : (0 : ℕ∞) < 1) <|
+    le_iInf fun _ => le_iInf fun h => by exact_mod_cast h.1
+
+/-- The *minimal uniform-convergence accuracy* `ε_H(m, δ)` at sample size `m` and confidence `δ`:
+the pointwise infimum of all nonnegative accuracies `ε` such that `m` i.i.d. examples fail to be
+`ε`-representative for `H` with probability at most `δ` under every `D ∈ 𝒟`. This is bounded
+above by [ShalevShwartzBenDavid2014, Equation (7.1), p. 86]'s `inf {ε : m^{UC}_H(ε, δ) ≤ m}`
+(`ucRate_le_of_ucSampleComplexity_le`) and avoids degenerate collapse at `m = 0` or `δ ≤ 0`. -/
+@[expose] noncomputable def ucRate (H : ConceptClass α β) (𝒟 : Set (Measure (α × β)))
+    (m : ℕ) (δ : ℝ) : ℝ :=
+  sInf {ε : ℝ | 0 ≤ ε ∧ ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
+    Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H ε S} ≤ ENNReal.ofReal δ}
+
+/-- `ucRate H 𝒟` attains its defining infimum by continuity of measure from below, so it is itself
+a valid uniform convergence rate for `H` over `𝒟`
+[ShalevShwartzBenDavid2014, Equation (7.1), p. 86]. -/
+theorem hasUniformConvergenceRate_ucRate (H : ConceptClass α β) (𝒟 : Set (Measure (α × β))) :
+    HasUniformConvergenceRate H 𝒟 (ucRate H 𝒟) := by
+  intro D _ hD m _ δ _
+  let s : ℕ → Set (LabeledSample α β m) :=
+    fun k => {S | ¬ IsRepresentative D H (ucRate H 𝒟 m δ + 1 / (k + 1 : ℝ)) S}
+  have hs_mono : Monotone s := fun j k hjk S hS hrep => hS <| hrep.mono <| by
+    have hle : (1 : ℝ) / (k + 1 : ℝ) ≤ 1 / (j + 1 : ℝ) :=
+      one_div_le_one_div_of_le (by positivity) (by exact_mod_cast Nat.add_le_add_right hjk 1)
+    linarith
+  have hs_union : ⋃ k, s k = {S | ¬ IsRepresentative D H (ucRate H 𝒟 m δ) S} := by
+    ext S
+    simp only [Set.mem_iUnion, s, Set.mem_ofPred_eq, IsRepresentative, not_forall, not_le]
+    refine ⟨fun ⟨k, h, hh, hlt⟩ => ?_, fun ⟨h, hh, hlt⟩ => ?_⟩
+    · have hk : (0 : ℝ) < 1 / (k + 1 : ℝ) := by positivity
+      exact ⟨h, hh, by linarith⟩
+    · obtain ⟨k, hk⟩ := exists_nat_one_div_lt (sub_pos.2 hlt)
+      exact ⟨k, h, hh, by linarith⟩
+  rw [← hs_union, hs_mono.measure_iUnion]
+  refine iSup_le fun k => ?_
+  have h1 : (1 : ℝ) ∈ {ε : ℝ | 0 ≤ ε ∧ ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
+      Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H ε S} ≤ ENNReal.ofReal δ} :=
+    ⟨zero_le_one, fun D _ _ => by rw [measure_pi_not_isRepresentative_one]; exact zero_le⟩
+  obtain ⟨ε', ⟨_, hε'⟩, hε'lt⟩ := exists_lt_of_csInf_lt ⟨1, h1⟩
+    (lt_add_of_pos_right (ucRate H 𝒟 m δ) (by positivity : (0 : ℝ) < 1 / (k + 1 : ℝ)))
+  exact (measure_mono (s := s k) (t := {S | ¬ IsRepresentative D H ε' S})
+    fun _ hS hrep => hS (hrep.mono hε'lt.le)).trans (hε' D hD)
+
+/-- `ucRate` is monotone in the concept class and antitone in confidence `δ`. -/
+theorem ucRate_mono {H H' : ConceptClass α β} {𝒟 : Set (Measure (α × β))} {m : ℕ}
+    {δ δ' : ℝ} (hHH' : H ⊆ H') (hδ : δ' ≤ δ) :
+    ucRate H 𝒟 m δ ≤ ucRate H' 𝒟 m δ' := by
+  have h1 : (1 : ℝ) ∈ {ε : ℝ | 0 ≤ ε ∧ ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
+      Measure.pi (fun _ : Fin m => D) {S | ¬ IsRepresentative D H' ε S} ≤ ENNReal.ofReal δ'} :=
+    ⟨zero_le_one, fun D _ _ => by rw [measure_pi_not_isRepresentative_one]; exact zero_le⟩
+  refine csInf_le_csInf ⟨0, fun _ h => h.1⟩ ⟨1, h1⟩ fun ε ⟨hε0, hε⟩ =>
+    ⟨hε0, fun D _ hD => ?_⟩
+  refine (measure_mono (s := {S | ¬ IsRepresentative D H ε S})
+    (t := {S | ¬ IsRepresentative D H' ε S})
+    fun _ hS hrep => hS fun h hh => hrep h (hHH' hh)).trans ?_
+  exact (hε D hD).trans (ENNReal.ofReal_le_ofReal hδ)
+
+/-- **Equation (7.1) monotonicity bridge** [ShalevShwartzBenDavid2014, Equation (7.1), p. 86]: if
+`0 ≤ ε` and `ucSampleComplexity H 𝒟 ε δ ≤ m`, then `ucRate H 𝒟 m δ ≤ ε`. No prior
+`HasUniformConvergence` hypothesis is needed because `ucSampleComplexity` returns `⊤` when no
+finite threshold exists. -/
+theorem ucRate_le_of_ucSampleComplexity_le {H : ConceptClass α β}
+    {𝒟 : Set (Measure (α × β))} {ε δ : ℝ} (hε0 : 0 ≤ ε) {m : ℕ}
+    (hm : ucSampleComplexity H 𝒟 ε δ ≤ (m : ℕ∞)) :
+    ucRate H 𝒟 m δ ≤ ε := by
+  have hex : ∃ m₀ ≤ m, 0 < m₀ ∧ ∀ m' ≥ m₀,
+      ∀ (D : Measure (α × β)) [IsProbabilityMeasure D], D ∈ 𝒟 →
+        Measure.pi (fun _ : Fin m' => D) {S | ¬ IsRepresentative D H ε S} ≤
+          ENNReal.ofReal δ := by
+    by_contra hno
+    have hle : ((m + 1 : ℕ) : ℕ∞) ≤ ucSampleComplexity H 𝒟 ε δ :=
+      le_iInf fun m₀ => le_iInf fun hm₀ => by
+        exact_mod_cast Nat.succ_le_of_lt (lt_of_not_ge fun h => hno ⟨m₀, h, hm₀⟩)
+    exact absurd (Nat.cast_le.mp (hle.trans hm)) (by omega)
+  obtain ⟨m₀, hm₀m, _, hrep⟩ := hex
+  exact csInf_le ⟨0, fun _ h => h.1⟩ ⟨hε0, fun D _ hD => hrep m hm₀m D hD⟩
 
 /-- **Uniform convergence for a finite class**, rate form [ShalevShwartzBenDavid2014, Corollary
 4.6]: a finite class `H` has uniform convergence rate `√(log (2 |H| / δ) / (2 m))` over all
@@ -225,6 +380,38 @@ theorem exists_isSRM {m : ℕ} {H : ι → ConceptClass α β} (hne : ∃ i, (H 
     · calc (empiricalMiscount g S : ℝ) / m + pen i ≤ c := hle _ hP₀
         _ ≤ (empiricalMiscount h S : ℝ) / m + pen j := by
           linarith [not_le.1 hj, show (0 : ℝ) ≤ (empiricalMiscount h S : ℝ) / m by positivity]
+  choose I g hg hmin using key
+  exact ⟨g, fun S => ⟨I S, hg S, hmin S⟩⟩
+
+/-- **Existence of an SRM learner for monotone penalties.** On a `ℕ`-indexed hierarchy with at
+least one nonempty class, if the penalties are nondecreasing (`Monotone pen`), then an exact SRM
+minimizer exists on every sample without requiring `pen` to diverge: for each attainable empirical
+miscount `k ∈ {0, ..., m}`, the least index attaining `k` minimizes `pen`. -/
+theorem exists_isSRM_of_monotone {m : ℕ} {H : ℕ → ConceptClass α β}
+    (hne : ∃ n, (H n).Nonempty) {pen : ℕ → ℝ} (hpen : Monotone pen) :
+    ∃ A : Learner α β m, IsSRM A H pen := by
+  classical
+  obtain ⟨n₀, h₀, hh₀⟩ := hne
+  have key (S : LabeledSample α β m) : ∃ i, ∃ g ∈ H i, ∀ j, ∀ h ∈ H j,
+      (empiricalMiscount g S : ℝ) / m + pen i ≤ (empiricalMiscount h S : ℝ) / m + pen j := by
+    let idx (k : ℕ) : ℕ := sInf {n : ℕ | ∃ h ∈ H n, empiricalMiscount h S = k}
+    let K : Finset ℕ :=
+      (Finset.range (m + 1)).filter fun k => ∃ n, ∃ h ∈ H n, empiricalMiscount h S = k
+    have hmis (h : α → β) : empiricalMiscount h S < m + 1 :=
+      Nat.lt_succ_of_le ((Finset.card_filter_le _ _).trans_eq (Finset.card_fin m))
+    have hKne : K.Nonempty :=
+      ⟨empiricalMiscount h₀ S, Finset.mem_filter.2 ⟨Finset.mem_range.2 (hmis h₀), n₀, h₀, hh₀, rfl⟩⟩
+    obtain ⟨k₀, hk₀K, hk₀min⟩ := K.exists_min_image (fun k => (k : ℝ) / m + pen (idx k)) hKne
+    obtain ⟨g, hg, hgk₀⟩ := Nat.sInf_mem (s := {n : ℕ | ∃ h ∈ H n, empiricalMiscount h S = k₀})
+      (Finset.mem_filter.1 hk₀K).2
+    refine ⟨idx k₀, g, hg, fun j h hh => ?_⟩
+    have hkK : empiricalMiscount h S ∈ K :=
+      Finset.mem_filter.2 ⟨Finset.mem_range.2 (hmis h), j, h, hh, rfl⟩
+    have hidx : idx (empiricalMiscount h S) ≤ j := Nat.sInf_le ⟨h, hh, rfl⟩
+    calc (empiricalMiscount g S : ℝ) / m + pen (idx k₀)
+        = (k₀ : ℝ) / m + pen (idx k₀) := by rw [hgk₀]
+      _ ≤ (empiricalMiscount h S : ℝ) / m + pen (idx (empiricalMiscount h S)) := hk₀min _ hkK
+      _ ≤ (empiricalMiscount h S : ℝ) / m + pen j := add_le_add le_rfl (hpen hidx)
   choose I g hg hmin using key
   exact ⟨g, fun S => ⟨I S, hg S, hmin S⟩⟩
 
