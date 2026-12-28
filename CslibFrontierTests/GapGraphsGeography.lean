@@ -9,6 +9,7 @@ module
 import CslibFrontier.Computability.Complexity.Classes.Space.GeneralizedGeography
 import CslibFrontier.Computability.Complexity.Problems.Hamiltonian.AnyEndpoints
 import CslibFrontier.Computability.Complexity.Problems.SetCover.IncidenceDual
+import CslibFrontier.Computability.Complexity.Problems.XORSAT.Assignment
 import CslibFrontier.Computability.PCP.Approximation.GapLin
 import CslibFrontier.Computability.PCP.Approximation.IndependentSet
 
@@ -299,6 +300,13 @@ end CslibFrontierTests.GapGraphsGeography
 namespace CslibFrontierTests.GapLin
 
 open Cslib.Complexity Cslib.Logic.PL
+
+/-- The two occurrences of the large label cancel in the first equation. A short assignment
+defaults the second coordinate to false. -/
+example :
+    let F : XORSAT.System := [⟨[2 ^ 128, 2 ^ 128, 7], true⟩, ⟨[2 ^ 128], true⟩]
+    F.countSat (XORSAT.assignment F [true, true]) = 2 ∧
+      F.countSat (XORSAT.assignment F [true]) = 1 := by decide
 
 /-- The clause `x₀ ∨ ¬x₀ ∨ x₁` is satisfied by every assignment, so four of its seven equations
 hold, even though a variable repeats. -/

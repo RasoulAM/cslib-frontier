@@ -8,9 +8,14 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSearchPowerTime
 public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
+public import CslibFrontier.Computability.Complexity.Problems.XORSAT.Assignment
 public import CslibFrontier.Computability.PCP.Approximation.GapLin
 import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Length
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat.Binary
+import CslibFrontier.Foundations.Data.Rat.Approximation
 
 /-!
 # Equation-count lower bounds for GapLin
@@ -19,15 +24,25 @@ Padding to width three and applying the seven-equation gadget transfers the nati
 gap to systems of Boolean linear equations. The equation count grows linearly on every input,
 including the empty formula and formulas with empty clauses.
 
+Scoring a returned assignment against a rational cutoff also transfers the bound to search.
+
+## Main definitions
+
+* `Cslib.Complexity.ApproximatesMaxLinInPowerExpTime`: the bound for returning an approximate
+  assignment using the compressed label order.
+
 ## Main results
 
 * `Cslib.Complexity.gapLin_power_lower_bounds`: deterministic and bounded-error lower bounds
   in the equation count under SH and randomized SH, respectively.
+* `Cslib.Complexity.maxLin_approximation_power_lower_bounds`: the corresponding search bounds.
 -/
 
 public section
 
 namespace Cslib.Complexity
+
+open Turing.MultiTapeTM
 
 /-- For completeness `4 / 7` and soundness `4 / 7 * (1 - 1 / (6 * 2 ^ 77))`, SH excludes
 deterministic GapLin solvers and randomized SH excludes bounded-error solvers at every positive
@@ -49,5 +64,72 @@ theorem gapLin_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
   rw [Function.comp_apply, GapLin.length_reduce]
   have h := hlen φ
   omega
+
+/-- Return an assignment satisfying at least fraction `ρ` of the maximum equation count.
+Output bits follow the compressed variable labels. The clock measures equations, includes seed
+preparation and allows polynomial overhead in the encoded input length. -/
+@[expose] def ApproximatesMaxLinInPowerExpTime (ρ ε p : ℝ) : Prop :=
+  SearchesWithErrorInPowerExpTime Set.univ
+    (fun F w => ∀ a : ℕ → Bool, ρ * F.countSat a ≤ F.countSat (XORSAT.assignment F w))
+    XORSAT.encoding encBits ε List.length p
+
+private theorem ApproximatesMaxLinInPowerExpTime.solves_gap {L s ρ p : ℝ} {E : ErrorModel}
+    (hL : 0 < L) (hs : 0 ≤ s) (hgap : s < ρ * L)
+    (h : ApproximatesMaxLinInPowerExpTime ρ E.yesErr p) :
+    SolvesWithErrorInPowerExpTime (GapLin L s) XORSAT.encoding E List.length p := by
+  obtain ⟨num, den, hden, hlow, hhigh⟩ := exists_nat_div_nat_btwn (hs.trans_lt hgap) hgap
+  have hρ : 0 ≤ ρ := by
+    by_contra! hρ
+    exact (mul_nonpos_of_nonpos_of_nonneg hρ.le hL.le).not_gt (hs.trans_lt hgap)
+  let test (x : XORSAT.System × List Bool) :=
+    decide (num * x.1.length < den * x.1.countSat (XORSAT.assignment x.1 x.2))
+  have htest : ComputableInPolyTime test (encProd XORSAT.encoding encBits) encBool := by
+    have := XORSAT.computableInPolyTime_countSat_assignment
+    have hlen := ComputableInPolyTime.length_list_binary'
+      (enc := encAffineEquation encNat) (ComputableInPolyTime.fst XORSAT.encoding encBits)
+    unfold test
+    fun_prop
+  have hscore (F : XORSAT.System) (w : List Bool) :
+      num * F.length < den * F.countSat (XORSAT.assignment F w) ↔
+        (num : ℝ) / den * F.length < F.countSat (XORSAT.assignment F w) := by
+    rw [div_mul_eq_mul_div, div_lt_iff₀ (Nat.cast_pos.mpr hden), ← Nat.cast_lt (α := ℝ)]
+    push_cast
+    rw [mul_comm (den : ℝ)]
+  refine SearchesWithErrorInPowerExpTime.solvesWithError h (fun _ _ => Set.mem_univ _) htest ?_ ?_
+  · intro F hF w hw
+    obtain ⟨a, ha⟩ := mem_yes_GapLin.1 hF
+    have hlen : 0 < (F.length : ℝ) := by
+      apply (Nat.cast_nonneg _).lt_of_ne
+      intro hz
+      exact hL.not_ge (by simpa only [← hz, div_zero] using ha)
+    exact decide_eq_true ((hscore F w).2 (calc
+      (num : ℝ) / den * F.length < ρ * L * F.length := mul_lt_mul_of_pos_right hhigh hlen
+      _ ≤ ρ * F.countSat a := by
+        rw [mul_assoc]
+        exact mul_le_mul_of_nonneg_left ((le_div_iff₀ hlen).1 ha) hρ
+      _ ≤ F.countSat (XORSAT.assignment F w) := hw a))
+  · intro F hF w
+    by_cases hzero : F.length = 0
+    · obtain rfl := List.eq_nil_of_length_eq_zero hzero
+      simp [test, Cslib.Logic.PL.AffineSystem.countSat]
+    have hlen : 0 < (F.length : ℝ) := Nat.cast_pos.mpr (Nat.pos_of_ne_zero hzero)
+    have hno := (mem_no_GapLin.1 hF).2 (XORSAT.assignment F w)
+    exact decide_eq_false fun ht => (not_lt_of_ge
+      (((div_lt_iff₀ hlen).1 hno).le.trans (mul_le_mul_of_nonneg_right hlow.le hlen.le)))
+      ((hscore F w).1 ht)
+
+/-- For a retained fraction above the ratio of the GapLin soundness and completeness thresholds,
+SH excludes zero-error assignment search and randomized SH excludes search with error at most
+one third, at each fixed positive exponent power below one in the equation count. -/
+theorem maxLin_approximation_power_lower_bounds {ρ p : ℝ}
+    (hρ : 1 - 1 / (6 * 2 ^ 77) < ρ) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesMaxLinInPowerExpTime ρ 0 p) ∧
+    (rSH → ¬ApproximatesMaxLinInPowerExpTime ρ (1 / 3) p) := by
+  have hgap : 4 / 7 * (1 - 1 / (6 * 2 ^ 77)) < ρ * (4 / 7) := by
+    rw [mul_comm ρ]
+    exact mul_lt_mul_of_pos_left hρ (by norm_num)
+  obtain ⟨hdet, hrand⟩ := gapLin_power_lower_bounds hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (by norm_num) (by norm_num) hgap),
+    fun hSH h => hrand hSH (h.solves_gap (by norm_num) (by norm_num) hgap)⟩
 
 end Cslib.Complexity
