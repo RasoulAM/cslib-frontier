@@ -453,6 +453,27 @@ register_result "sh-gap-max-two-sat" where
     solvers cannot run in time 2^O((m + 1)^p) times a polynomial in the binary encoding length \
     for 0 < p < 1, where m counts clauses with multiplicity. The clock holds on every seed."
 
+register_result "sh-max-two-sat-search-approximation" where
+  title := "Max-2SAT search approximation lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := GareyJohnsonStockmeyer1976,
+      theorem := "Theorem 1.1 (ten-clause gadget)",
+      locator := "p. 240" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (Max-3SAT search background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.maxTwoSAT_approximation_power_lower_bounds]
+  scope := "For factors r < (7/10)/(7/10 − 1/(30 · 2^77)) and powers \
+    0 < p < 1, the bounds exclude an assignment-valued r-approximation running in time \
+    2^O((m + 1)^p) times a polynomial in binary input length, where m counts clauses with \
+    multiplicity. The inputs are CNF formulas of width at most two. Under SH the search has \
+    zero error, and under randomized SH it has error at most one third. The clock charges seed \
+    preparation and bounds the time on every seed. Output uses first-occurrence assignment bits. \
+    A unit clause rules out factors below one even without a time bound."
+
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where
   title := "The counting Satisfiability Hypothesis gives a bounded-degree #2SAT lower bound"
   topic := "fine-grained complexity"

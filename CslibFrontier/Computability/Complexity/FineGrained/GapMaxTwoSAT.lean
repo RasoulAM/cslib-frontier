@@ -8,8 +8,9 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Computability.Complexity.FineGrained.GapETH
-public import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
+public import CslibFrontier.Computability.Complexity.FineGrained.MaxSATApproximation
+public import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
+import CslibFrontier.Computability.Complexity.FineGrained.GapSatisfiabilityHypothesis
 import CslibFrontier.Computability.PCP.Approximation.MaxTwoSAT
 
 /-!
@@ -24,6 +25,8 @@ threshold is one tenth of the original Max-3SAT gap.
 
 * `Cslib.Complexity.gapMaxTwoSAT_power_lower_bounds`: deterministic and bounded-error
   lower bounds for the resulting promise problem under the respective satisfiability hypotheses.
+* `Cslib.Complexity.maxTwoSAT_approximation_power_lower_bounds`: the bounds for algorithms
+  returning approximate assignments.
 -/
 
 public section
@@ -66,6 +69,30 @@ theorem gapMaxTwoSAT_power_lower_bounds {P : GapKSATSpec} (hw : 2 ≤ P.width)
       (hgy.comp hfy) (hgn.comp hfn) hsize zero_le_one hp.le
   obtain ⟨hdet, hrand⟩ := gapThreeSAT_power_lower_bounds hp hp'
   exact ⟨fun h hsolver => hdet h (pullback hsolver), fun h hsolver => hrand h (pullback hsolver)⟩
+
+/-- For factor `r` strictly below the ratio of the completeness and soundness thresholds,
+SH rules out deterministic Max-2SAT approximation at every positive exponent power below one
+in the clause count. Randomized SH gives the same bound for success probability two thirds. -/
+theorem maxTwoSAT_approximation_power_lower_bounds {r p : ℝ}
+    (hr' : r < (7 / 10) / (7 / 10 - 1 / (30 * 2 ^ 77))) (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬ApproximatesMaxSATInPowerExpTime 2 r 0 p) ∧
+    (rSH → ¬ApproximatesMaxSATInPowerExpTime 2 r (1 / 3) p) := by
+  by_cases hr : r < 1
+  · exact ⟨fun _ h => hr.not_ge (h.one_le_factor (by decide) zero_lt_one),
+      fun _ h => hr.not_ge (h.one_le_factor (by decide) (by norm_num))⟩
+  let P : GapKSATSpec := ⟨2, 7 / 10, 7 / 10 - 1 / (30 * 2 ^ 77),
+    by norm_num, by norm_num, by norm_num⟩
+  have hs : 0 < P.soundness := by norm_num [P]
+  have hgap : P.soundness < P.completeness / r := by
+    apply (lt_div_iff₀ (zero_lt_one.trans_le (le_of_not_gt hr))).mpr
+    rw [mul_comm]
+    exact (lt_div_iff₀ hs).mp hr'
+  obtain ⟨hdet, hrand⟩ := gapMaxTwoSAT_power_lower_bounds (P := P) le_rfl le_rfl le_rfl hp hp'
+  exact ⟨fun hSH h => hdet hSH (h.solves_gap (E := ErrorModel.deterministic) hgap),
+    fun hSH h => hrand hSH (h.solves_gap (E := ErrorModel.bounded) hgap)⟩
+
+private example (h : rSH) : ¬ApproximatesMaxSATInPowerExpTime 2 1 (1 / 3) (1 / 2) :=
+  (maxTwoSAT_approximation_power_lower_bounds (by norm_num) (by norm_num) (by norm_num)).2 h
 
 private example (h : rSH) :
     let P : GapKSATSpec := ⟨2, 7 / 10, 7 / 10 - 1 / (30 * 2 ^ 77),
