@@ -7,7 +7,10 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.BSGSLinearNoise
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.BSGSLinear
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CollectiveAutKeyNoise
+public import CslibFrontier.Init
+public import Mathlib.Probability.Moments.SubGaussian
 
 import CslibFrontier.Crypto.Computational.RLWE.CKKS.RelinWindowNoise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
@@ -28,11 +31,13 @@ import Mathlib.Tactic.Ring
 # Probabilistic Decoding-Error Games for Shamir Threshold Packed BSGS Linear Transforms
 
 Shamir `(k + 1)`-of-`n` companion to
-`CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.BSGSLinearNoise`, reusing its
-shift-`0`-skipping `CollectiveBsgsKeys` / `collectiveBsgsKeysLaw`, outer-measure peeler, and
-input-shift helpers to formalize decoding-error games, tail union bounds, independent sub-Gaussian
-specializations, and exact `= 1` true-target additive input-noise-shift failure theorems for 1-round
-Shamir threshold RLWE baby-step / giant-step diagonal linear transforms across BFV, BGV, and CKKS.
+`CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.BSGSLinearNoise`, reusing the shared
+shift-`0`-skipping `CollectiveBsgsKeys` / `collectiveBsgsKeysLaw` and outer-measure peeler from
+`ThresholdFHE.CollectiveAutKeyNoise`, `bsgs_bgv_shift_ne` from `SlotBatching.Linear`, and
+`bsgs_ckks_{msg_shift_bd,mulVec_shift}` from `CKKS.BSGSLinear` to formalize decoding-error games,
+tail union bounds, independent sub-Gaussian specializations, and exact `= 1` true-target additive
+input-noise-shift failure theorems for 1-round Shamir threshold RLWE baby-step / giant-step diagonal
+linear transforms across BFV, BGV, and CKKS.
 Background: [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], [BrakerskiGentryVaikuntanathan2014],
 [CheonKimKimSong2017], [FanVercauteren2012], [GentryHaleviSmart2012], [Hoeffding1963], [Shamir1979],
@@ -840,10 +845,10 @@ theorem succProbability_shamirBsgsDiagCkksDecodeErrorGame_shift_eq_one
                 (fun idx => by exact_mod_cast he' idx) j
           have hbd := shamir_bsgsDiag_ckksDecrypt_error_le hn hkn hnq hΔ S hS r b ℓ B_e B_sm hq s
             aB bSh eB hBsh heB aG gSh eG hGsh heG preDiag M_target happrox _
-            (msg + (shift : ℤ) • 1) e0 e_sm hph (bsgs_ckks_msg_shift_bd msg hmsg) hBerr hsm'
+            (msg + (shift : ℤ) • 1) e0 e_sm hph (CKKS.bsgs_ckks_msg_shift_bd msg hmsg) hBerr hsm'
             hnowrap r₀
           have hgt := CKKS.norm_sub_triangle_of_lt hbd (by
-            rwa [bsgs_ckks_mulVec_shift hΔ M_target msg r₀])
+            rwa [CKKS.bsgs_ckks_mulVec_shift hΔ M_target msg r₀])
           simp only [Set.mem_singleton_iff]
           intro hf
           exact (decide_eq_false_iff_not.mp hf) ⟨r₀, hgt⟩).trans (by simp)).trans (by simp)

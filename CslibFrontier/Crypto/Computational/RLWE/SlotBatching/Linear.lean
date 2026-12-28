@@ -113,8 +113,9 @@ reductions are out of scope. No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.SlotBatching.bgv_batchEquiv_decrypt_fullLinear`: slotwise BFV and BGV
   decryption correctness for `bsgsDiag` and `fullLinear`.
 * `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_bfv_shift_phase_eq`,
-  `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_bgv_shift_mu`: plaintext-shift rewrite helpers under
-  `batchEquiv` for BFV and BGV.
+  `Cslib.Crypto.RLWE.SlotBatching.batchEquiv_bgv_shift_mu`,
+  `Cslib.Crypto.RLWE.SlotBatching.bsgs_bgv_shift_ne`: plaintext-shift rewrite and non-equality
+  helpers under `batchEquiv` for BFV and BGV.
 
 ## References
 
@@ -1337,5 +1338,24 @@ theorem batchEquiv_bgv_shift_mu {m t q : ℕ} [Fact t.Prime] (hm : 1 ≤ m)
     change (batchEquiv hm ζ hprim).symm (q : Fin 2 → Fin (2 ^ m / 2) → ZMod t) = _
     rw [map_natCast, Nat.cast_smul_eq_nsmul (ZMod t) q, nsmul_eq_mul, mul_one]
   simpa only [map_one, map_sub, hq] using hmod
+
+/-- Under `Nat.Coprime t q`, subtracting `q` across all slots shifts the matrix image. -/
+theorem bsgs_bgv_shift_ne {m t q : ℕ} (hcop_tq : Nat.Coprime t q)
+    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
+    (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
+    (hM : ∃ row col, (M row).mulVec (fun _ => (1 : ZMod t)) col ≠ 0) : (fun row => (M row).mulVec
+        (((u - fun _ _ => (q : ZMod t)) : Fin 2 → Fin (2 ^ m / 2) → ZMod t) row)) ≠
+      (fun row => (M row).mulVec (u row)) := by
+  obtain ⟨row, col, hne⟩ := hM
+  have hunit : IsUnit (q : ZMod t) := by
+    simpa only [ZMod.coe_unitOfCoprime] using (ZMod.unitOfCoprime q hcop_tq.symm).isUnit
+  intro heq
+  have h := congrFun (congrFun heq row) col
+  have hsc : (fun _ : Fin (2 ^ m / 2) => (q : ZMod t)) = (q : ZMod t) • (fun _ => (1 : ZMod t)) :=
+    funext fun _ => by simp
+  change ((M row).mulVec (u row - fun _ => (q : ZMod t))) col = ((M row).mulVec (u row)) col at h
+  rw [Matrix.mulVec_sub, Pi.sub_apply, hsc, Matrix.mulVec_smul, Pi.smul_apply, smul_eq_mul,
+    sub_eq_self] at h
+  exact hne (hunit.mul_right_eq_zero.mp h)
 
 end Cslib.Crypto.RLWE.SlotBatching

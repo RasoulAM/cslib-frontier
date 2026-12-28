@@ -72,8 +72,8 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `ThresholdFHE.CollectiveTotalSumKeys`, `ThresholdFHE.collectiveAutKeyLaw`,
-  `ThresholdFHE.collectiveTotalSumsRotKeysLaw`, `ThresholdFHE.collectiveTotalSumKeysLaw`
+* `ThresholdFHE.CollectiveTotalSumKeys`, `ThresholdFHE.collectiveTotalSumsRotKeysLaw`,
+  `ThresholdFHE.collectiveTotalSumKeysLaw`
 * `ThresholdFHE.totalSumBfvDecodeErrorGame`, `ThresholdFHE.totalSumBgvDecodeErrorGame`,
   `ThresholdFHE.totalSumsCkksDecodeErrorGame`
 * `ThresholdFHE.shamirTotalSumBfvDecodeErrorGame`,

@@ -29,12 +29,14 @@ import Mathlib.Tactic.Ring
 /-!
 # Probabilistic Decoding-Error Games for Additive Threshold Packed BSGS Linear Transforms
 
-Companion to `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.BSGSLinear`, formalizing bundled
-shift-`0`-skipping collective BSGS key laws, reusable outer-measure peeling and input-shift helper
-lemmas, probabilistic decoding-error games, tail union bounds, independent sub-Gaussian
-specializations, and exact `= 1` true-target additive input-noise-shift failure theorems for
-1-round additive `n`-of-`n` threshold RLWE baby-step / giant-step diagonal linear transforms across
-BFV, BGV, and CKKS (Shamir `(k + 1)`-of-`n` companions live in
+Companion to `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.BSGSLinear`, formalizing
+probabilistic decoding-error games, tail union bounds, independent sub-Gaussian specializations,
+and exact `= 1` true-target additive input-noise-shift failure theorems for 1-round additive
+`n`-of-`n` threshold RLWE baby-step / giant-step diagonal linear transforms across BFV, BGV, and
+CKKS, reusing `CollectiveBsgsKeys` / `collectiveBsgsKeysLaw` /
+`toOuterMeasure_collectiveBsgsKeys_enc_le` from `ThresholdFHE.CollectiveAutKeyNoise`,
+`bsgs_bgv_shift_ne` from `SlotBatching.Linear`, and `bsgs_ckks_{msg_shift_bd,mulVec_shift}` from
+`CKKS.BSGSLinear` (Shamir `(k + 1)`-of-`n` companions live in
 `CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.ShamirBSGSLinearNoise`). Background:
 [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], [BrakerskiGentryVaikuntanathan2014],
@@ -60,7 +62,8 @@ BFV, BGV, and CKKS (Shamir `(k + 1)`-of-`n` companions live in
   input/smudging tails are likewise guarded on `0 < n₁ ∧ 0 < n₂`, as are `hΔ` in CKKS `_le` and
   `_le_of_subgaussian`). Smudging tails in `*_le` are guarded on `n ≠ 0 →`.
 * **Modulus and total-division convention**: additive BFV/BGV main theorems derive `NeZero q` from
-  `hdec` (when active); the games, BGV `_of_not_coprime` / `_shift_eq_one`, and CKKS theorems take
+  `hdec` (when active), and CKKS `_shift_eq_one` derives `NeZero q` from `hmis` and `hnowrap`; the
+  games, BGV `_of_not_coprime` / `_shift_eq_one`, and CKKS `_le` / `_le_of_subgaussian` take
   `[NeZero q]` (allowing `m = 0` / `n₁ = 0` on CKKS). No positivity guard is placed on `σ_* : ℝ≥0`:
   `2 * Real.exp (-(B + 1)² / 0) = 2 * 1 = 2`, a valid trivial bound. Secret shares `sLaw` carry no
   norm bound.
@@ -69,18 +72,12 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.CollectiveBsgsKeys`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.collectiveBsgsKeysLaw`
 * `Cslib.Crypto.RLWE.ThresholdFHE.bsgsDiagBfvDecodeErrorGame`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bsgsDiagBgvDecodeErrorGame`,
   `Cslib.Crypto.RLWE.ThresholdFHE.bsgsDiagCkksDecodeErrorGame`
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_collectiveBsgsKeys_enc_le`
-* `Cslib.Crypto.RLWE.ThresholdFHE.bsgs_bgv_shift_ne`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.bsgs_ckks_msg_shift_bd`,
-  `Cslib.Crypto.RLWE.ThresholdFHE.bsgs_ckks_mulVec_shift`
 * `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_bsgsDiagBfvDecodeErrorGame_le`,
   `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_bsgsDiagBfvDecodeErrorGame_le_of_subgaussian`,
   `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_bsgsDiagBfvDecodeErrorGame_shift_eq_one`
@@ -123,148 +120,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Crypto.RLWE.SlotBatching Cslib.P
 open ProbabilityTheory
 open scoped ENNReal NNReal
 
-/-! ### 1. Shift-`0`-Skipping Collective BSGS Key Bundle and Helpers -/
-
-/-- Bundled collective rotation keys for `SlotBatching.bsgsDiag`: `n₁` baby-step keys and `n₂`
-giant-step keys over `Negacyclic (ZMod q) (2 ^ m)` (slot `0` unused by `rotStep`). -/
-structure CollectiveBsgsKeys (m q ℓ n₁ n₂ : ℕ) where
-  /-- Baby-step Galois rotation keys (`5 ^ j` for `1 ≤ j < n₁`; slot `0` unused). -/
-  babyKeys : Fin n₁ → KeySwitchKey (2 ^ m) q ℓ
-  /-- Giant-step Galois rotation keys (`5 ^ (i * n₁)` for `1 ≤ i < n₂`; slot `0` unused). -/
-  giantKeys : Fin n₂ → KeySwitchKey (2 ^ m) q ℓ
-
-/-- Shift-`0`-skipping sampling law for `CollectiveBsgsKeys`: independently samples active baby
-keys (`Fin (n₁ - 1)` at `5 ^ (j.val + 1)`) and active giant keys (`Fin (n₂ - 1)` at
-`5 ^ ((i.val + 1) * n₁)`) via `collectiveAutKeyLaw`, filling index `0` with `⟨fun _ => ⟨0, 0⟩⟩`. -/
-@[expose] noncomputable def collectiveBsgsKeysLaw {m q ℓ n n₁ n₂ : ℕ} [NeZero q]
-    (η b : ℕ) (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
-    (babyErrLaw : Fin (n₁ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
-    (giantErrLaw : Fin (n₂ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m))) :
-    PMF (CollectiveBsgsKeys m q ℓ n₁ n₂) := do
-  let babyAct ← Probability.PMF.pi fun j : Fin (n₁ - 1) =>
-    collectiveAutKeyLaw η b (5 ^ (j.val + 1)) (Odd.pow odd_five) s (babyErrLaw j)
-  let giantAct ← Probability.PMF.pi fun i : Fin (n₂ - 1) =>
-    collectiveAutKeyLaw η b (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) s (giantErrLaw i)
-  pure ⟨fun j => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else babyAct ⟨j.val - 1, by omega⟩,
-    fun i => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else giantAct ⟨i.val - 1, by omega⟩⟩
-
-private theorem bsgsKey_unpack {d q ℓ n K B_e : ℕ} (η b : ℕ) (step : ℕ → ℕ)
-    (s : Fin n → Negacyclic (ZMod q) d) (act : Fin (K - 1) → KeySwitchKey d q ℓ)
-    (hact : ∀ r : Fin (K - 1),
-      IsCollectiveAutKey η b (5 ^ step (r.val + 1)) (Odd.pow odd_five) B_e s (act r)) :
-    ∃ (a : Fin K → Fin ℓ → Negacyclic (ZMod q) d) (shares : Fin K → Fin n → KeySwitchKey d q ℓ)
-      (e : Fin n → Fin K → Fin ℓ → Negacyclic ℤ d),
-      (fun j : Fin K => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else act ⟨j.val - 1, by omega⟩) =
-        (fun j => collectiveAutKey (a j) (shares j)) ∧ (∀ j : Fin K, j.val ≠ 0 → ∀ i : Fin n,
-        shares j i = collectiveAutKeyShare η b (5 ^ step j.val) (Odd.pow odd_five)
-          (a j) (s i) (fun l => castPoly (e i j l))) ∧
-      ∀ i j, j.val ≠ 0 → ∀ l idx, |(e i j l).coeffs idx| ≤ (B_e : ℤ) := by
-  choose aA eA hEq heA using hact
-  let a : Fin K → Fin ℓ → Negacyclic (ZMod q) d :=
-    fun j => if h : j.val = 0 then 0 else aA ⟨j.val - 1, by omega⟩
-  let e : Fin n → Fin K → Fin ℓ → Negacyclic ℤ d :=
-    fun i j => if h : j.val = 0 then 0 else eA ⟨j.val - 1, by omega⟩ i
-  let shares : Fin K → Fin n → KeySwitchKey d q ℓ :=
-    fun j i => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩
-      else collectiveAutKeyShare η b (5 ^ step j.val) (Odd.pow odd_five)
-        (a j) (s i) (fun l => castPoly (e i j l))
-  refine ⟨a, shares, e, funext fun j => ?_, fun j hj i => by simp [shares, hj],
-    fun i j hj l idx => ?_⟩
-  · by_cases h : j.val = 0
-    · simp only [h, ↓reduceDIte, shares, collectiveAutKey]
-      exact congrArg KeySwitchKey.mk (funext fun l => by simp [a, h])
-    · simp only [h, ↓reduceDIte, shares, a, e]
-      have hsub : (⟨j.val - 1, by omega⟩ : Fin (K - 1)).val + 1 = j.val := by
-        dsimp only
-        omega
-      simpa only [hsub] using hEq ⟨j.val - 1, by omega⟩
-  · simpa only [e, hj, ↓reduceDIte] using heA ⟨j.val - 1, by omega⟩ i l idx
-
-/-- Peels a `collectiveBsgsKeysLaw` sample, uniform mask, input noise, and smudging noise,
-charging `0` for any inactive rotation family (`nᵢ ≤ 1 ∨ n = 0 ∨ ℓ = 0`). -/
-theorem toOuterMeasure_collectiveBsgsKeys_enc_le {m q ℓ n n₁ n₂ B_e : ℕ} [NeZero q]
-    (η b : ℕ) (s : Fin n → Negacyclic (ZMod q) (2 ^ m))
-    (babyErrLaw : Fin (n₁ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
-    (giantErrLaw : Fin (n₂ - 1) → PMF (Fin n → Fin ℓ → Negacyclic ℤ (2 ^ m)))
-    (vLaw : PMF (Negacyclic ℤ (2 ^ m))) (smudgLaw : PMF (Fin n → Negacyclic ℤ (2 ^ m)))
-    (goodV : Negacyclic ℤ (2 ^ m) → Prop) (goodSm : (Fin n → Negacyclic ℤ (2 ^ m)) → Prop)
-    (ev : Set Bool) (out : CollectiveBsgsKeys m q ℓ n₁ n₂ → Negacyclic (ZMod q) (2 ^ m) →
-      Negacyclic ℤ (2 ^ m) → (Fin n → Negacyclic ℤ (2 ^ m)) → Bool)
-    {δ_baby δ_giant δ_v δ_sm : ℝ≥0}
-    (hbaby : n ≠ 0 ∧ ℓ ≠ 0 → ∀ j,
-      (babyErrLaw j).toOuterMeasure {e | ¬ ∀ i l idx, |(e i l).coeffs idx| ≤ (B_e : ℤ)} ≤ δ_baby)
-    (hgiant : n ≠ 0 ∧ ℓ ≠ 0 → ∀ j,
-      (giantErrLaw j).toOuterMeasure {e | ¬ ∀ i l idx, |(e i l).coeffs idx| ≤ (B_e : ℤ)} ≤ δ_giant)
-    (hv : vLaw.toOuterMeasure {v | ¬ goodV v} ≤ δ_v)
-    (hsm : smudgLaw.toOuterMeasure {e | ¬ goodSm e} ≤ δ_sm)
-    (hclean : ∀ (aB : Fin n₁ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
-      (bSh : Fin n₁ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
-      (eB : Fin n → Fin n₁ → Fin ℓ → Negacyclic ℤ (2 ^ m))
-      (aG : Fin n₂ → Fin ℓ → Negacyclic (ZMod q) (2 ^ m))
-      (gSh : Fin n₂ → Fin n → KeySwitchKey (2 ^ m) q ℓ)
-      (eG : Fin n → Fin n₂ → Fin ℓ → Negacyclic ℤ (2 ^ m)) a_in v_in e_sm,
-      (∀ j : Fin n₁, j.val ≠ 0 → ∀ i : Fin n,
-        bSh j i = collectiveAutKeyShare η b (5 ^ j.val) (Odd.pow odd_five)
-          (aB j) (s i) (fun l => castPoly (eB i j l))) →
-      (∀ i j, j.val ≠ 0 → ∀ l idx, |(eB i j l).coeffs idx| ≤ (B_e : ℤ)) →
-      (∀ j : Fin n₂, j.val ≠ 0 → ∀ i : Fin n,
-        gSh j i = collectiveAutKeyShare η b (5 ^ (j.val * n₁)) (Odd.pow odd_five)
-          (aG j) (s i) (fun l => castPoly (eG i j l))) →
-      (∀ i j, j.val ≠ 0 → ∀ l idx, |(eG i j l).coeffs idx| ≤ (B_e : ℤ)) → goodV v_in → goodSm e_sm →
-      out ⟨fun j => collectiveAutKey (aB j) (bSh j),
-           fun j => collectiveAutKey (aG j) (gSh j)⟩ a_in v_in e_sm ∉ ev) :
-    ((collectiveBsgsKeysLaw η b s babyErrLaw giantErrLaw).bind fun keys =>
-      (PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))).bind fun a =>
-        vLaw.bind fun v => smudgLaw.map fun e_sm => out keys a v e_sm).toOuterMeasure ev ≤
-      ((if n₁ ≤ 1 ∨ n = 0 ∨ ℓ = 0 then 0 else ((n₁ - 1 : ℕ) : ℝ≥0) * δ_baby) +
-        (if n₂ ≤ 1 ∨ n = 0 ∨ ℓ = 0 then 0 else ((n₂ - 1 : ℕ) : ℝ≥0) * δ_giant) +
-        (δ_v + δ_sm) : ℝ≥0) := by
-  dsimp only [collectiveBsgsKeysLaw]
-  let cont := fun keys : CollectiveBsgsKeys m q ℓ n₁ n₂ =>
-    (PMF.uniformOfFintype (Negacyclic (ZMod q) (2 ^ m))).bind fun a =>
-      vLaw.bind fun v => smudgLaw.map fun e_sm => out keys a v e_sm
-  have hrew : ((Probability.PMF.pi fun j : Fin (n₁ - 1) =>
-        collectiveAutKeyLaw η b (5 ^ (j.val + 1)) (Odd.pow odd_five) s (babyErrLaw j)).bind
-      fun bAct => (Probability.PMF.pi fun i : Fin (n₂ - 1) =>
-        collectiveAutKeyLaw η b (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) s (giantErrLaw i)).bind
-        fun gAct => PMF.pure ⟨fun j => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩
-            else bAct ⟨j.val - 1, by omega⟩, fun i => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩
-            else gAct ⟨i.val - 1, by omega⟩⟩).bind cont =
-      (Probability.PMF.pi fun j : Fin (n₁ - 1) =>
-        collectiveAutKeyLaw η b (5 ^ (j.val + 1)) (Odd.pow odd_five) s (babyErrLaw j)).bind
-      fun bAct => (Probability.PMF.pi fun i : Fin (n₂ - 1) =>
-        collectiveAutKeyLaw η b (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) s (giantErrLaw i)).bind
-        fun gAct => cont ⟨fun j => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩
-            else bAct ⟨j.val - 1, by omega⟩, fun i => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩
-            else gAct ⟨i.val - 1, by omega⟩⟩ := by simp only [PMF.bind_bind, PMF.pure_bind]
-  refine (congrArg (fun p => p.toOuterMeasure ev) hrew).trans_le ?_
-  refine (toOuterMeasure_pi_collectiveAutKeyLaw_bind_le η b
-    (fun j : Fin (n₁ - 1) => 5 ^ (j.val + 1)) (fun _ => Odd.pow odd_five) s babyErrLaw ev _
-    (δ := fun _ => δ_baby) (fun ⟨hn, hℓ, _⟩ j => hbaby ⟨hn, hℓ⟩ j)
-    fun bAct hbAct => toOuterMeasure_pi_collectiveAutKeyLaw_bind_le η b
-      (fun i : Fin (n₂ - 1) => 5 ^ ((i.val + 1) * n₁)) (fun _ => Odd.pow odd_five) s giantErrLaw
-      ev _ (δ := fun _ => δ_giant) (fun ⟨hn, hℓ, _⟩ i => hgiant ⟨hn, hℓ⟩ i)
-      fun gAct hgAct => by
-        obtain ⟨aB, bSh, eB, hBeq, hBsh, heB⟩ := bsgsKey_unpack η b id s bAct hbAct
-        obtain ⟨aG, gSh, eG, hGeq, hGsh, heG⟩ := bsgsKey_unpack η b (· * n₁) s gAct hgAct
-        refine PMF.toOuterMeasure_bind_le _ _ _ (error := ((δ_v + δ_sm : ℝ≥0) : ℝ≥0∞)) fun a_in =>
-          toOuterMeasure_bind_tail_le vLaw _ goodV ev hv fun v_in hv' =>
-            (toOuterMeasure_bind_tail_le smudgLaw (fun e_sm => PMF.pure (out _ a_in v_in e_sm))
-              goodSm ev (err := 0) hsm fun e_sm hsm' => by
-                rw [PMF.toOuterMeasure_pure_apply, ite_eq_right (by
-                  simpa only [hBeq, hGeq] using
-                    hclean aB bSh eB aG gSh eG a_in v_in e_sm hBsh heB hGsh heG hv' hsm')]
-                exact le_rfl
-              ).trans_eq (by rw [add_zero])).trans_eq ?_
-  have hS (K : ℕ) (δ : ℝ≥0) :
-      (if n = 0 ∨ ℓ = 0 ∨ 2 ^ m = 0 then (0 : ℝ≥0) else ∑ _ : Fin (K - 1), δ) =
-        if K ≤ 1 ∨ n = 0 ∨ ℓ = 0 then 0 else ((K - 1 : ℕ) : ℝ≥0) * δ := by
-    by_cases hK : K ≤ 1
-    · simp [hK, show K - 1 = 0 by omega]
-    · by_cases h0 : n = 0 ∨ ℓ = 0 <;> simp [hK, h0]
-  rw [hS n₁ δ_baby, hS n₂ δ_giant]
-  push_cast
-  ring
+/-! ### 1. Private Guard Helper -/
 
 private theorem bsgs_sm_tail_guard {d n B_sm : ℕ} (smudgLaw : PMF (Fin n → Negacyclic ℤ d))
     {δ_sm : ℝ≥0}
@@ -277,50 +133,6 @@ private theorem bsgs_sm_tail_guard {d n B_sm : ℕ} (smudgLaw : PMF (Fin n → N
     simpa only [↓reduceIte] using
       toOuterMeasure_bad_le_zero_of_supp (p := smudgLaw) fun _ _ i => i.elim0
   · simpa only [hn0, ↓reduceIte] using hsm hn0
-
-/-- Under `Nat.Coprime t q`, subtracting `q` across all slots shifts the matrix image. -/
-theorem bsgs_bgv_shift_ne {m t q : ℕ} (hcop_tq : Nat.Coprime t q)
-    (M : Fin 2 → Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) (ZMod t))
-    (u : Fin 2 → Fin (2 ^ m / 2) → ZMod t)
-    (hM : ∃ row col, (M row).mulVec (fun _ => (1 : ZMod t)) col ≠ 0) : (fun row => (M row).mulVec
-        (((u - fun _ _ => (q : ZMod t)) : Fin 2 → Fin (2 ^ m / 2) → ZMod t) row)) ≠
-      (fun row => (M row).mulVec (u row)) := by
-  obtain ⟨row, col, hne⟩ := hM
-  have hunit : IsUnit (q : ZMod t) := by
-    simpa only [ZMod.coe_unitOfCoprime] using (ZMod.unitOfCoprime q hcop_tq.symm).isUnit
-  intro heq
-  have h := congrFun (congrFun heq row) col
-  have hsc : (fun _ : Fin (2 ^ m / 2) => (q : ZMod t)) = (q : ZMod t) • (fun _ => (1 : ZMod t)) :=
-    funext fun _ => by simp
-  change ((M row).mulVec (u row - fun _ => (q : ZMod t))) col = ((M row).mulVec (u row)) col at h
-  rw [Matrix.mulVec_sub, Pi.sub_apply, hsc, Matrix.mulVec_smul, Pi.smul_apply, smul_eq_mul,
-    sub_eq_self] at h
-  exact hne (hunit.mul_right_eq_zero.mp h)
-
-/-- Triangle bound on the canonical embedding norm of `msg + (shift : ℤ) • 1`. -/
-theorem bsgs_ckks_msg_shift_bd {m shift : ℕ} {B_msg : ℝ} (msg : Negacyclic ℤ (2 ^ m))
-    (hmsg : ∀ j : Fin (2 ^ m / 2), ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) msg j‖ ≤ B_msg)
-    (j : Fin (2 ^ m / 2)) : ‖CKKS.embedInt (pow_ne_zero m two_ne_zero) (msg + (shift : ℤ) • 1) j‖ ≤
-      B_msg + (shift : ℝ) := by
-  rw [zsmul_eq_mul, mul_one, Int.cast_natCast, map_add, Pi.add_apply, map_natCast, Pi.natCast_apply]
-  exact (norm_add_le _ _).trans (add_le_add (hmsg j) (by simp))
-
-/-- Norm of the CKKS matrix-image shift induced by adding `(shift : ℤ) • 1` to `msg`. -/
-theorem bsgs_ckks_mulVec_shift {m shift : ℕ} {Δ : ℝ} (hΔ : 0 < Δ)
-    (M : Matrix (Fin (2 ^ m / 2)) (Fin (2 ^ m / 2)) ℂ) (msg : Negacyclic ℤ (2 ^ m))
-    (r : Fin (2 ^ m / 2)) :
-    ‖M.mulVec (fun j => CKKS.embedInt (pow_ne_zero m two_ne_zero) (msg + (shift : ℤ) • 1) j /
-        (Δ : ℂ)) r -
-      M.mulVec (fun j => CKKS.embedInt (pow_ne_zero m two_ne_zero) msg j / (Δ : ℂ)) r‖ =
-      (shift : ℝ) / Δ * ‖M.mulVec (fun _ => (1 : ℂ)) r‖ := by
-  have hfun : (fun j => CKKS.embedInt (pow_ne_zero m two_ne_zero) (msg + (shift : ℤ) • 1) j /
-      (Δ : ℂ)) = (fun j => CKKS.embedInt (pow_ne_zero m two_ne_zero) msg j / (Δ : ℂ)) +
-      ((shift : ℂ) / (Δ : ℂ)) • (fun _ => (1 : ℂ)) := funext fun j => by
-    rw [zsmul_eq_mul, mul_one, Int.cast_natCast, map_add, Pi.add_apply, map_natCast,
-      Pi.natCast_apply, add_div]
-    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, mul_one]
-  rw [hfun, Matrix.mulVec_add, Pi.add_apply, add_sub_cancel_left, Matrix.mulVec_smul, Pi.smul_apply,
-    smul_eq_mul, norm_mul, norm_div, Complex.norm_natCast, Complex.norm_of_nonneg hΔ.le]
 
 /-! ### 2. Additive `n`-of-`n` Threshold BSGS Decoding-Error Games -/
 
@@ -899,7 +711,7 @@ theorem succProbability_bsgsDiagCkksDecodeErrorGame_le_of_subgaussian
 /-- Exact `= 1` true-target failure for `bsgsDiagCkksDecodeErrorGame` under the additive input
 error shift `(shift : ℤ) • 1`. -/
 theorem succProbability_bsgsDiagCkksDecodeErrorGame_shift_eq_one
-    {m q ℓ n n₁ n₂ b B_e B_v B_sm shift : ℕ} [NeZero q]
+    {m q ℓ n n₁ n₂ b B_e B_v B_sm shift : ℕ}
     (hn : n₂ * n₁ = 2 ^ m / 2) {Δ ε_diag B_msg ε : ℝ} (hΔ : 0 < Δ)
     (hq : n ≠ 0 → (1 < n₁ ∨ 1 < n₂) → q ≤ 2 ^ (ℓ * b))
     (sLaw : PMF (Fin n → Negacyclic (ZMod q) (2 ^ m)))
@@ -928,9 +740,27 @@ theorem succProbability_bsgsDiagCkksDecodeErrorGame_shift_eq_one
       ε + (CKKS.bsgsDiagApproxErrBound hn b ℓ (n * B_e) M_target ε_diag (B_msg + (shift : ℝ))
         ((2 ^ m : ℝ) * (B_v : ℝ)) r₀ + ((2 ^ m : ℕ) : ℝ) * ((n : ℝ) * (B_sm : ℝ))) / Δ <
         (shift : ℝ) / Δ * ‖M_target.mulVec (fun _ => (1 : ℂ)) r₀‖) :
+    let _ : NeZero q := ⟨fun hq0 => by
+      obtain ⟨r₀, _⟩ := hmis
+      have hpos : 0 < n₂ * n₁ := hn ▸ Nat.zero_lt_of_lt r₀.isLt
+      have hε0 : 0 ≤ ε_diag := (norm_nonneg _).trans
+        (happrox ⟨0, Nat.pos_of_mul_pos_right hpos⟩ ⟨0, Nat.pos_of_mul_pos_left hpos⟩ r₀)
+      have hB0 : 0 ≤ B_msg + (shift : ℝ) :=
+        add_nonneg ((norm_nonneg _).trans (hmsg r₀)) (Nat.cast_nonneg _)
+      have hE0 := CKKS.bsgsDiagApproxErrBound_nonneg hn b ℓ (n * B_e) M_target hε0
+        (fun _ => hB0) (B_err := (2 ^ m : ℝ) * (B_v : ℝ))
+        (fun _ => mul_nonneg (pow_nonneg zero_le_two m) (Nat.cast_nonneg B_v))
+        (r := r₀)
+      have hnw := hnowrap r₀
+      rw [hq0, Nat.cast_zero, zero_div] at hnw
+      have hsum0 : 0 ≤ (∑ c : Fin (2 ^ m / 2), ‖M_target r₀ c‖) * (B_msg + (shift : ℝ)) :=
+        mul_nonneg (Finset.sum_nonneg fun c _ => norm_nonneg (M_target r₀ c)) hB0
+      have hsm0 : 0 ≤ (n : ℝ) * (B_sm : ℝ) := mul_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+      linarith⟩
     (bsgsDiagCkksDecodeErrorGame b Δ ε sLaw babyErrLaw giantErrLaw
       (errLaw.map fun e => e + (shift : ℤ) • 1) smudgLaw preDiag M_target msg).succProbability =
       1 := by
+  intro _
   classical
   obtain ⟨r₀, hmis₀⟩ := hmis
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
@@ -960,9 +790,9 @@ theorem succProbability_bsgsDiagCkksDecodeErrorGame_shift_eq_one
               (fun idx => by exact_mod_cast he' idx) j
         have hbd := threshold_bsgsDiag_ckksDecrypt_error_le hn hΔ b ℓ B_e B_sm hq s aB bSh eB
           hBsh heB aG gSh eG hGsh heG preDiag M_target happrox _ (msg + (shift : ℤ) • 1) e0 e_sm
-          hph (bsgs_ckks_msg_shift_bd msg hmsg) hBerr hsm' hnowrap r₀
+          hph (CKKS.bsgs_ckks_msg_shift_bd msg hmsg) hBerr hsm' hnowrap r₀
         have hgt := CKKS.norm_sub_triangle_of_lt hbd (by
-          rwa [bsgs_ckks_mulVec_shift hΔ M_target msg r₀])
+          rwa [CKKS.bsgs_ckks_mulVec_shift hΔ M_target msg r₀])
         simp only [Set.mem_singleton_iff, decide_eq_false_iff_not, not_not]
         exact ⟨r₀, hgt⟩).trans (by simp)).trans (by simp)
 
