@@ -27,8 +27,9 @@ coordinate-dependent events.
 ## Main results
 
 * `Cslib.Probability.PMF.iid_map_eval`, `Cslib.Probability.PMF.iid_map_castLE`,
-  `Cslib.Probability.PMF.toOuterMeasure_iid_eval`: each coordinate is distributed as `μ`, and
-  prefix projections recover `iid μ k`.
+  `Cslib.Probability.PMF.toOuterMeasure_piFin_eval`,
+  `Cslib.Probability.PMF.toOuterMeasure_iid_eval`: each coordinate is distributed as its
+  marginal law, and prefix projections recover `iid μ k`.
 * `Cslib.Probability.PMF.toOuterMeasure_piFin_forall`,
   `Cslib.Probability.PMF.toOuterMeasure_iid_forall`: every draw lands in its event.
 * `Cslib.Probability.PMF.toOuterMeasure_piFin_exists_le`,
@@ -99,12 +100,18 @@ theorem toOuterMeasure_toReal_piFin_exists_le {k : ℕ} (p : Fin k → PMF α) (
       ∑ i, ((p i).toOuterMeasure (E i)).toReal := by
   ennreal_to_real using toOuterMeasure_piFin_exists_le p E
 
+/-- The `j`-th of `k` independent draws from a family `p` lands in `E` with probability
+`(p j).toOuterMeasure E`. -/
+theorem toOuterMeasure_piFin_eval {k : ℕ} (p : Fin k → PMF α) (j : Fin k) (E : Set α) :
+    (piFin p).toOuterMeasure {v | v j ∈ E} = (p j).toOuterMeasure E := by
+  have h := PMF.toOuterMeasure_map_apply (fun v : Fin k → α => v j) (piFin p) E
+  rw [piFin_map_eval] at h
+  exact h.symm
+
 /-- The `j`-th of `k` independent draws from `μ` lands in `E` with probability `μ(E)`. -/
 theorem toOuterMeasure_iid_eval (μ : PMF α) {k : ℕ} (j : Fin k) (E : Set α) :
     (iid μ k).toOuterMeasure {v | v j ∈ E} = μ.toOuterMeasure E := by
-  have h := PMF.toOuterMeasure_map_apply (fun v : Fin k → α => v j) (iid μ k) E
-  rw [iid_map_eval] at h
-  exact h.symm
+  rw [← piFin_const, toOuterMeasure_piFin_eval]
 
 /-- At least one of `k` independent draws from `μ` lands in `E` with probability
 `1 - (1 - μ(E)) ^ k`. -/
