@@ -1872,27 +1872,44 @@ register_result "middle-slice-mod-two" where
     middle-slice-lower-bound-mod-two."
 
 register_result "rank-property-natural-ac0-2" where
-  title := "Razborov's rank property is a P/poly-natural property useful against AC⁰[2]"
+  title := "Razborov's rank property is an NC²-natural property useful against AC⁰[2]"
   topic := "circuit complexity"
   sources := [
-    { paper := RazborovRudich1997, theorem := unverified, locator := "Section 3.2, p. 27" },
-    { paper := CarmosinoImpagliazzoKabanetsKolokolova2016, theorem := "Theorem 5.3",
-      locator := "p. 10:19; p = 2 property p. 10:20" }
+    { paper := RazborovRudich1997,
+      theorem := "Section 3.2 abstract rank-property naturalization of Razborov's AC^0[2] lower \
+        bound (unnumbered)",
+      locator := "JCSS 55(1), 1997, Section 3.2, pp. 27-28" },
+    { paper := CarmosinoImpagliazzoKabanetsKolokolova2016,
+      theorem := "Theorem 5.3 (p = 2 case)",
+      locator := "CCC 2016 (LIPIcs 50), Section 5.2, Theorem 5.3 p. 10:19; p = 2 property p. \
+        10:20" }
   ]
   theorems := [
+    Cslib.Circuits.Boolean.Razborov.isNatural_NC_two_and_isUseful_AC0Mod_two_rankProperty,
     Cslib.Circuits.Boolean.Razborov.isNatural_PPoly_and_isUseful_AC0Mod_two_rankProperty,
     Cslib.Circuits.Boolean.Razborov.isUseful_AC0Mod_two_rankProperty,
     Cslib.Circuits.Boolean.Razborov.notMem_rankProperty_rankLength_of_computes,
     Cslib.Circuits.Boolean.Razborov.rankLength_add_one_le
   ]
-  scope := "Along the level ⌈n/2⌉ - ⌊√(n + 1)/10⌋, the GF(2) rank property (a variant: one square \
-    matrix, threshold C(n, a)/2) is large, its truth tables are decided by De Morgan circuits of \
-    173·8^n gates (P/poly; size only, depth not certified, not the sources' NC²), and it is useful \
-    against AC⁰[2] (NOT, unbounded fan-in AND/OR and MOD_2 gates; nonuniform). Explicitly, at \
-    the input length m = rankLength d x, which satisfies m + 1 ≤ 401·2^(2d(2d+7))·x^(2d) for \
-    x ≥ 1, no circuit of depth at most d with at most 2^x gates computes a function with the \
-    property. p = 2 only; the constants are this library's. \
-    The query-count and hypothesis-size step toward Corollary 5.4 for p = 2 is in \
+  corollaries := [
+    Cslib.Circuits.Boolean.Razborov.truthTableLanguage_rankProperty_mem_NC_two,
+    Cslib.Circuits.Boolean.Razborov.isNatural_NC_two_rankProperty
+  ]
+  review := .recorded
+  scope := "Along the level sliceLevel n = ⌈n/2⌉ - ⌊√(n + 1)/10⌋, the GF(2) rank property (a \
+    variant: one square C(n, a) x C(n, a) symmetric zero-sum matrix over ZMod 2, threshold \
+    C(n, a)/2) has explicit density at least 1/2 for every n (2^(2^n) ≤ 2 * \
+    (rankProperty sliceLevel n).ncard), is NC²-constructive on N = 2^n-bit truth tables via \
+    fan-in-2 De Morgan circuits of depth ≤ 280·(n + 1)² = O(log² N) and size ≤ 14000000·N^16 \
+    (using balanced XOR trees feeding mulmuleyRankCircuit over Berkowitz's determinant circuit; \
+    truthTableLanguage_rankProperty_mem_NC_two and isNatural_NC_two_rankProperty hold along any \
+    level function a), and is useful against AC⁰[2] (NOT, unbounded fan-in AND/OR and MOD_2 \
+    gates; nonuniform). Sequential P/poly circuits of size 173·8^n are also preserved \
+    (isNatural_PPoly_and_isUseful_AC0Mod_two_rankProperty). Explicitly, at input length \
+    m = rankLength d x, which satisfies m + 1 ≤ 401·2^(2d(2d+7))·x^(2d) for x ≥ 1, no circuit of \
+    depth at most d with at most 2^x gates computes a function with the property. Covers p = 2 \
+    only (odd primes p stay separate); the constants are this library's. The query-count and \
+    hypothesis-size step toward Corollary 5.4 for p = 2 is in \
     MachineLearning/UniformLearning/CIKK/AC0Mod.lean (not registered; running time is not \
     certified)."
 
@@ -3442,26 +3459,49 @@ register_result "multi-mcsp-np-hard" where
     source."
 
 register_result "magnification" where
-  title := "McKay–Murray–Williams: barely superlinear circuit lower bounds for MCSP separate P \
-    from NP"
+  title := "McKay-Murray-Williams: barely superlinear size-and-depth circuit lower bounds for \
+    search-MCSP separate P from NP"
   topic := "meta-complexity"
   sources := [
-    { paper := McKayMurrayWilliams2019, theorem := unverified, locator := unverified }
+    { paper := McKayMurrayWilliams2019,
+      theorem := "Theorem 1.4 (third bullet) and Lemma 3.1 (oracle-free A = empty case)",
+      locator := "STOC 2019 author copy (MCSP-MKTP-stoc19.pdf), Section 1 Theorem 1.4 p. 3, \
+        Section 2.1, Lemma 3.1, and Section 5 p. 9" }
   ]
   theorems := [
+    Cslib.MCSP.SolvesSearchMCSP.exists_circuit,
+    Cslib.MCSP.exists_circuit_searchMCSP_le_of_NP_subset_PPoly,
+    Cslib.MCSP.exists_circuit_searchMCSP_of_le_of_NP_subset_PPoly,
+    Cslib.MCSP.not_NP_subset_PPoly_of_searchMCSP_hard,
+    Cslib.MCSP.not_NP_subset_PPoly_of_searchMCSP_hard_of_le,
+    Cslib.MCSP.P_ne_NP_of_searchMCSP_hard_of_le,
+    Cslib.MCSP.exists_circuit_yesSet_le_of_NP_subset_PPoly,
+    Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_size_depth_hard,
+    Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_hard,
+    Cslib.MCSP.P_ne_NP_of_yesSet_hard,
     Cslib.MCSP.not_NP_subset_PPoly_of_yesSet_pow_hard,
     Cslib.MCSP.P_ne_NP_of_yesSet_pow_hard,
     Cslib.MCSP.exists_complexity_yesSet_le_of_NP_subset_PPoly,
     Cslib.MCSP.exists_complexity_yesSet_pow_le_of_NP_subset_PPoly
   ]
-  scope := "If NP ⊆ P/poly (bit-string languages, native multi-tape NP), decision MCSP[s] on \
-    2^n-bit truth tables in standard binary order has De Morgan circuits of size \
-    2^n·c·(n + s(n) + 1)^c, counting all operation gates. Hence if for some k and every c > 0 \
-    some 2^n-bit slice of MCSP[n^k] needs more than 2^n·c·(n + 1)^c gates, then NP ⊄ P/poly \
-    and P ≠ NP. Relative to McKay–Murray–Williams Theorem 1.4 (third bullet), this assumes a \
-    stronger lower-bound hypothesis: decision MCSP[s] (with no oracle, A = ∅) rather than \
-    search-MCSP^A[s], and a size-only lower bound rather than a simultaneous size-and-depth \
-    lower bound."
+  review := .recorded
+  scope := "If NP ⊆ P/poly (bit-string languages, native multi-tape NP), both search-MCSP[s] \
+    (SolvesSearchMCSP n s, whose soundness bridge SolvesSearchMCSP.exists_circuit decodes the \
+    output certificate on every yes-instance via readCertificate and Circuit.ofCode to a De \
+    Morgan circuit of size at most s computing f) and decision MCSP[s] (GapMCSP.yesSet s) on \
+    2^n-bit truth tables in standard binary order have fan-in-2 De Morgan circuits of \
+    simultaneous size at most 2^n·c·(n + s + 1)^c and depth at most c·(n + s + 1)^c (counting \
+    all operation gates via Circuit.size and Circuit.depth), simplifying to simultaneous size at \
+    most 2^n·c·(s + 1)^c and depth at most c·(s + 1)^c whenever n ≤ s. Taking the contrapositive \
+    magnifies simultaneous size-and-depth lower bounds for search-MCSP[s] \
+    (not_NP_subset_PPoly_of_searchMCSP_hard, not_NP_subset_PPoly_of_searchMCSP_hard_of_le, \
+    P_ne_NP_of_searchMCSP_hard_of_le) and decision MCSP[s] \
+    (not_NP_subset_PPoly_of_yesSet_size_depth_hard) to NP ⊄ P/poly and P ≠ NP; size-only \
+    decision corollaries for general s and s(n) = n^k are also preserved. Relative to \
+    McKay-Murray-Williams Theorem 1.4 (third bullet), the search simultaneous size-and-depth \
+    theorems fix two source-allowed parameter choices: no oracle (A = ∅, a valid instance of \
+    A ∈ PH, rather than arbitrary A ∈ PH) and fan-in-2 De Morgan circuits counting all gates; \
+    the decision and size-only corollaries assume stronger lower-bound hypotheses."
 
 register_result "gap-mcsp-magnification" where
   title := "Oliveira–Pich–Santhanam: N^(1+ε) lower bounds for Gap-MCSP imply NP ⊄ P/poly"
@@ -5033,24 +5073,47 @@ register_result "facility-location-moulin-interval" where
     MoulinScheme.eval. Moulin 1980 primary paper uninspected here."
 
 register_result "facility-location-schummer-vohra-trees" where
-  title := "Schummer–Vohra characterization of strategyproof location rules on trees"
+  title := "Schummer-Vohra characterization of strategyproof location rules on trees"
   topic := "game theory"
   sources := [
-    { paper := SchummerVohra2002, theorem := "Theorem 1",
-      locator := "Section 3, p. 15 of the January 2001 author preprint" }
+    { paper := SchummerVohra2002,
+      theorem := "Proposition 3 and Theorem 1",
+      locator := "Section 3.1, pp. 12-15 (eqs. (2)-(3) p. 12, Proposition 3 pp. 13-15, \
+        Theorem 1 p. 15) of the January 23, 2001 author preprint" }
   ]
   theorems := [
+    Cslib.GameTheory.FacilityLocation.isStrategyProof_and_surjective_iff_exists_treePathEMVS,
+    Cslib.GameTheory.FacilityLocation.TreePathEMVS.existsUnique_criticalPoint,
+    Cslib.GameTheory.FacilityLocation.TreePathEMVS.eval_isGroupStrategyProof,
+    Cslib.GameTheory.FacilityLocation.TreePathEMVS.eval_injective,
+    Cslib.GameTheory.FacilityLocation.TreeEMVS.toTreePathEMVS_eval,
+    Cslib.GameTheory.FacilityLocation.TreePathEMVS.eval_eq_toTreeEMVS_eval,
+    Cslib.GameTheory.FacilityLocation.TreePathEMVS.toTreeEMVS_toTreePathEMVS,
+    Cslib.GameTheory.FacilityLocation.TreeEMVS.toTreePathEMVS_toTreeEMVS_win_iff,
     Cslib.GameTheory.FacilityLocation.TreeEMVS.eval_isGroupStrategyProof,
     Cslib.GameTheory.FacilityLocation.isStrategyProof_and_surjective_iff_exists_treeEMVS,
     Cslib.GameTheory.FacilityLocation.isGroupStrategyProof_of_isStrategyProof_of_surjective_tree
   ]
-  scope := "Any finite nonempty agent set ι and finite connected positive-weighted tree metric \
-    graph (W.graph.IsTree, MetricGraph W) with Borel measurable space. Deterministic onto \
-    strategyproof rules coincide with extended median voter schemes TreeEMVS and are strongly \
-    group strategyproof; majority-of-3 on star3 in CslibFrontierTests.SchummerVohra shows \
-    non-dictatorial rules exist. TreeEMVS represents the source's extended median voter schemes \
-    by branch-winning coalitions instead of consistent path schemes. Strong group \
-    strategyproofness is proved here and is not part of the source's Theorem 1."
+  review := .recorded
+  scope := "Any finite agent set ι and finite connected positive-weighted tree metric graph \
+    (W.graph.IsTree, MetricGraph W) with Borel measurable space ([MeasurableSpace (MetricGraph \
+    W)], [OpensMeasurableSpace (MetricGraph W)]). Formalizes both Schummer-Vohra's path-based \
+    definition TreePathEMVS (consistent leaf-to-leaf families of MoulinScheme path GMVSs \
+    satisfying orientation reversal and pairwise consistency eqs. (2)-(3), evaluated at the \
+    unique critical point via Proposition 3, TreePathEMVS.existsUnique_criticalPoint) and the \
+    branch-winning-coalition representation TreeEMVS, and proves exact bidirectional equivalence \
+    between them for [Nonempty V] [Nonempty ι] (TreeEMVS.toTreePathEMVS_eval, \
+    TreePathEMVS.eval_eq_toTreeEMVS_eval, TreePathEMVS.toTreeEMVS_toTreePathEMVS, \
+    TreeEMVS.toTreePathEMVS_toTreeEMVS_win_iff) as well as injectivity of TreePathEMVS.eval. \
+    Deterministic onto strategyproof rules coincide with TreePathEMVS.eval without requiring \
+    [Nonempty ι] or [Nonempty V] beyond W.graph.IsTree \
+    (isStrategyProof_and_surjective_iff_exists_treePathEMVS) and, for nonempty finite ι and V, \
+    with TreeEMVS.eval (isStrategyProof_and_surjective_iff_exists_treeEMVS); majority-of-3 on \
+    star3 and a Figure 1(c) non-consistent witness in CslibFrontierTests.SchummerVohra show \
+    non-dictatorial rules and consistency separation. Strong group strategyproofness \
+    (TreePathEMVS.eval_isGroupStrategyProof, TreeEMVS.eval_isGroupStrategyProof, \
+    isGroupStrategyProof_of_isStrategyProof_of_surjective_tree) is proved here and is not part \
+    of the source's Theorem 1."
 
 /-!
 ## Descriptive complexity and finite model theory
