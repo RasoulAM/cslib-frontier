@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.Restriction
 public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import CslibFrontier.Foundations.Data.Finset.FrequentMember
 import CslibFrontier.Foundations.Data.MvPolynomial.Degrees
 import CslibFrontier.Foundations.Data.MvPolynomial.Support
 import CslibFrontier.Foundations.Data.MvPolynomial.SubstituteOne
@@ -97,20 +98,6 @@ open Cslib.ForMathlib.Nat (mul_pow_lt_pow_of_mul_le mul_sub_pow_lt_pow_of_mul_lo
 
 variable {σ R : Type*} [CommRing R]
 
-/-- Some variable occurs in a large fraction of a set of monomials with many variables. -/
-private theorem exists_mul_card_le_mul_card_filter [DecidableEq σ] {A : Finset σ}
-    {M : Finset (σ →₀ ℕ)} {b : ℕ} (hM : M.Nonempty)
-    (h : ∀ m ∈ M, b ≤ #m.support ∧ m.support ⊆ A) (hb : b ≠ 0) :
-    ∃ x ∈ A, b * #M ≤ #A * #{m ∈ M | x ∈ m.support} := by
-  obtain ⟨m₀, hm₀⟩ := hM
-  refine exists_le_of_sum_le
-    ((card_pos.1 ((Nat.pos_of_ne_zero hb).trans_le (h m₀ hm₀).1)).mono (h m₀ hm₀).2) ?_
-  simp only [sum_const, smul_eq_mul, ← mul_sum, card_filter, Nat.mul_comm b]
-  rw [sum_comm]
-  exact Nat.mul_le_mul_left _ <| smul_eq_mul (a := #M) (b := b) ▸
-    Finset.card_nsmul_le_sum M _ b fun m hm => by
-      simpa only [← card_filter, filter_mem_eq_inter, inter_eq_right.2 (h m hm).2] using (h m hm).1
-
 open scoped Classical in
 /-- The data of the induction pass to the restriction of a variable to a constant. -/
 private theorem restrict_aeval_update [DecidableEq σ] {F ls : List (MvPolynomial σ R)}
@@ -167,7 +154,8 @@ private theorem refutableInDegree_of_vars_subset {N b d₀ : ℕ} (A : Finset σ
     obtain ⟨hb, hk⟩ := ne_zero_of_mul_sub_pow_lt_pow hne.card_pos hLlt
     obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hk
     obtain ⟨x, hx, hcount⟩ :=
-      exists_mul_card_le_mul_card_filter hne (fun _ hm => (mem_filter.1 hm).2) hb
+      ForMathlib.Finset.exists_mul_card_le_mul_card_filter_mem (f := Finsupp.support) hne
+        (fun _ hm => (mem_filter.1 hm).2) hb
     let Lc (c : R) := (L.filter fun m : σ →₀ ℕ => c ^ m x ≠ 0).image (Finsupp.erase x)
     have step c j (hj : #(Lc c) * (N - b) ^ j < N ^ j) :=
       let ⟨hp, h1', hv, hbl, hdg, hcov⟩ := restrict_aeval_update x c h h1 hvars hbool hF hL

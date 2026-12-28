@@ -1013,6 +1013,15 @@ Kenneth J. Arrow and Gerard Debreu.
 *Econometrica* 22(3), 265–290, 1954. https://doi.org/10.2307/1907353 . Bibliographic metadata only (library key `ArrowDebreu1954`); the journal PDF was not directly inspected, so internal theorem and page locators remain `unverified` in the results registry.
 Cited for the Arrow–Debreu competitive equilibrium and Pareto optimality (First Welfare Theorem) foundations in [Basic.lean](../CslibFrontier/GameTheory/Market/Basic.lean).
 
+<a id="artsemyeu2026coupledflow"></a>
+## artsemyeu2026coupledflow
+
+Uladzislau Artsemyeu.
+*Low-Rank Cutting Planes versus Local Exclusion Sharing on Regular Exact Cover*.
+[Hexagon 2612.02891v1](https://hexagonmath.org/2612.02891v1) (bibliography key `Artsemyeu2026CoupledFlow`).
+Theorem 1.1 and §2 give the original family and exclusion-sharing rules used in [Exchange.lean](../CslibFrontier/Logics/Propositional/Algebraic/CoupledFlow/Exchange.lean).
+The bound on the number of rounds concerns semantic closure.
+
 <a id="asharovjainlopezalttromervaikuntanathanwichs2012"></a>
 ## asharovjainlopezalttromervaikuntanathanwichs2012
 
@@ -8906,6 +8915,15 @@ Zeyong Li.
 *Symmetric Exponential Time Requires Near-Maximum Circuit Size: Simplified, Truly Uniform*.
 Proceedings of the 56th Annual ACM Symposium on Theory of Computing (STOC 2024), 2000–2007, 2024; preprint arXiv:2310.17762 (bibliography key `Li2024`). https://doi.org/10.1145/3618260.3649615 . Bibliographic metadata only (`references.bib`); the full text was not inspected locally in this pass and no theorem locators are attributed here.
 Cited in [Histree.lean](../CslibFrontier/Computability/Complexity/Classes/S2P/Histree.lean), [RangeAvoidance.lean](../CslibFrontier/Computability/Complexity/Classes/S2P/RangeAvoidance.lean), and [HistreeOrder.lean](../CslibFrontier/Computability/Complexity/Classes/L2P/HistreeOrder.lean) for the succinct GGM `Histree` description, deterministic symmetric selector, and single-valued `FS₂P` range avoidance.
+
+<a id="li2026synchronized"></a>
+## li2026synchronized
+
+Yangcheng Li.
+*Synchronized Algebraic Width, Case Rank, and the Power of Clause Exchange*.
+[Hexagon 2612.09224v1](https://hexagonmath.org/2612.09224v1) (bibliography key `Li2026Synchronized`).
+Definition 2.1 and §5 (Lemma 5.1, Theorem 5.2 and Corollary 5.3) motivate [Exchange.lean](../CslibFrontier/Logics/Propositional/Algebraic/CoupledFlow/Exchange.lean).
+The new argument uses surviving probes for exact cover and counts path supports directly, without invoking the full width characterization.
 
 <a id="libkin2004"></a>
 ## libkin2004

@@ -25,6 +25,8 @@ Work directly in the monomial span, including over rings of characteristic two.
 
 * `Cslib.BitString.subst_mem_lowDegree` allows constants and identified coordinates.
 * `Cslib.BitString.exists_finset_dependsOn_lowDegree` supplies common finite coordinates.
+* `Cslib.BitString.mem_lowDegree_of_dependsOn` bounds the degree by the number of coordinates
+  a function depends on.
 * `Cslib.BitString.coordDiff_mem_lowDegree` drops the degree by one.
 * `Cslib.BitString.length_le_of_unique_support` bounds the dimension of a face on which
   the function is nonzero at exactly one input.
@@ -108,6 +110,18 @@ theorem exists_finset_dependsOn_lowDegree {I : Type*} {A : Finset I}
     rcases mem_insert.mp hj with rfl | hA
     · exact du fun i hi => hxy i (mem_union_right _ hi)
     · exact ds j hA fun i hi => hxy i (mem_union_left _ hi)
+
+/-- A function that depends only on the coordinates in `S` has degree at most `#S`. -/
+theorem mem_lowDegree_of_dependsOn {S : Finset ι} (hdep : DependsOn f (S : Set ι))
+    (hS : #S ≤ d) : f ∈ lowDegree R ι d := by
+  classical
+  let g (z : S → Bool) := f fun i => if h : i ∈ S then z ⟨i, h⟩ else false
+  have h : (fun x => g fun i : S => x i) = f :=
+    funext fun x => hdep fun i hi => by simp [Finset.mem_coe.mp hi]
+  rw [← h]
+  exact lowDegree_mono (by simpa using hS)
+    (comp_mem_lowDegree (φ := fun (x : ι → Bool) (i : S) => x i)
+      (fun i => bitVal_mem_lowDegree i.val) (mem_lowDegree_self g))
 
 variable [DecidableEq ι]
 

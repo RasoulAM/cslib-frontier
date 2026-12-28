@@ -11,6 +11,7 @@ public import CslibFrontier.Logics.Propositional.Algebraic.Pigeonhole
 public import CslibFrontier.Logics.Propositional.Algebraic.PolynomialCalculus.Proof
 public import Mathlib.Analysis.Asymptotics.Defs
 public import Mathlib.Analysis.SpecialFunctions.Log.Basic
+import CslibFrontier.Foundations.Data.Finset.FrequentMember
 import CslibFrontier.Foundations.Data.MvPolynomial.SubstituteOne
 import CslibFrontier.Foundations.Data.MvPolynomial.Substitution
 import CslibFrontier.Foundations.Data.Nat.SubPow
@@ -161,27 +162,6 @@ private theorem GridRefutation.restrict {A : Finset (Fin m × Fin n)}
       hprod _ (notMem_erase x t)]
   · rw [erase_eq_of_notMem hxt, hprod t hxt]
 
-/-- Some hole occurs in a share `b / n` of a set of monomials with variables in at least `b`
-distinct holes. -/
-private theorem exists_mul_card_le_mul_card_filter_hole {L : Finset (Fin m × Fin n →₀ ℕ)} {b : ℕ}
-    (hL : L.Nonempty) (hb : b ≠ 0) (h : ∀ s ∈ L, b ≤ #(s.support.image Prod.snd)) :
-    ∃ j : Fin n, b * #L ≤ n * #{s ∈ L | j ∈ s.support.image Prod.snd} := by
-  classical
-  obtain ⟨s, hs⟩ := hL
-  obtain ⟨j₀, -⟩ := card_pos.1 ((Nat.pos_of_ne_zero hb).trans_le (h s hs))
-  have hsum : b * #L ≤ ∑ j : Fin n, #{s ∈ L | j ∈ s.support.image Prod.snd} := by
-    calc b * #L = ∑ _s ∈ L, b := by simp [Nat.mul_comm]
-      _ ≤ ∑ s ∈ L, #(s.support.image Prod.snd) := sum_le_sum h
-      _ = ∑ j : Fin n, #{s ∈ L | j ∈ s.support.image Prod.snd} := by
-        simp_rw [card_filter]
-        rw [sum_comm]
-        exact sum_congr rfl fun s _ => by simp only [← card_filter, filter_univ_mem]
-  obtain ⟨j, -, hj⟩ := exists_le_of_sum_le (s := (univ : Finset (Fin n))) ⟨j₀, mem_univ _⟩
-    (f := fun _ => b * #L) (g := fun j => n * #{s ∈ L | j ∈ s.support.image Prod.snd}) <| by
-      rw [sum_const, card_univ, Fintype.card_fin, smul_eq_mul, ← mul_sum]
-      exact Nat.mul_le_mul_left n hsum
-  exact ⟨j, hj⟩
-
 /-- To count the live large monomials of a restricted refutation it suffices to find the
 monomials of the original refutation that they come from. -/
 private theorem GridRefutation.card_liveLarge_restrict_le {A : Finset (Fin m × Fin n)}
@@ -208,8 +188,10 @@ private theorem GridRefutation.exists_restrict_loses_share {A : Finset (Fin m ×
       (2 * n - b) * #(liveLarge F ls b) := by
   classical
   set L := liveLarge F ls b
-  obtain ⟨j, hj⟩ := exists_mul_card_le_mul_card_filter_hole hne hb
-    fun s hs => (mem_liveLarge.1 hs).2.1
+  obtain ⟨j, -, hj⟩ := ForMathlib.Finset.exists_mul_card_le_mul_card_filter_mem (A := univ)
+    (f := fun s => s.support.image Prod.snd) hne
+    (fun s hs => ⟨(mem_liveLarge.1 hs).2.1, subset_univ _⟩) hb
+  rw [card_univ, Fintype.card_fin] at hj
   obtain ⟨s₀, hs₀⟩ := card_pos.1 (show 0 < #{s ∈ L | j ∈ s.support.image Prod.snd} by
     nlinarith [Nat.pos_of_ne_zero hb, hne.card_pos])
   obtain ⟨x, hxs, rfl⟩ := mem_image.1 (mem_filter.1 hs₀).2
