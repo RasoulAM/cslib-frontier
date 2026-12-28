@@ -15,6 +15,7 @@ public import CslibFrontier.Init
 import CslibFrontier.Crypto.Computational.RLWE.CoeffExpansionNoise
 import CslibFrontier.Crypto.Computational.RLWE.SubGaussian
 import CslibFrontier.Crypto.Computational.RLWE.TFHE.SubGaussian
+import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Noise
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Probability.IID.Event
 import CslibFrontier.Probability.PMF.BindFailure
@@ -1243,13 +1244,14 @@ private example :
         (fun row col => w (slotIndex 1 row col))).succProbability = 1 := by
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   have hodd : Odd (2 ^ 25 + 1) := ⟨2 ^ 24, by decide⟩
-  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
+  have hpoly := (PMF.toOuterMeasure_map_apply
+    (fun ω : Fin 2 → Bool => Negacyclic.ofCoeffs fun r => if ω r then (1 : ℤ) else -1)
     (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
-    (fun ω => Negacyclic.ofCoeffs fun r => if ω r then (1 : ℤ) else -1)
-    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
-    fun ω _ i => by cases h : ω i <;> simp [h]
-  have hsc := TFHE.toOuterMeasure_map_not_le_zero (PMF.uniformOfFintype Bool)
-    (fun x => if x then (1 : ℤ) else -1) (fun e => |e| ≤ (1 : ℤ)) fun b _ => by cases b <;> decide
+    {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)}).trans_le
+    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun ω _ i => by cases h : ω i <;> simp [h])
+  have hsc := (PMF.toOuterMeasure_map_apply (fun x : Bool => if x then (1 : ℤ) else -1)
+    (PMF.uniformOfFintype Bool) {e | ¬ |e| ≤ (1 : ℤ)}).trans_le
+    (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun b _ => by cases b <;> decide)
   exact ⟨by decide, succProbability_lweToBFVSlotsFailureGame_shift_eq_one
     (m := 1) (t := 5) (q := 2 ^ 25 + 1) (by decide) hodd 2
     (negacyclicCRT_isPrimitiveRoot_of_pow_eq_neg_one (by decide) (by decide))
@@ -1394,15 +1396,14 @@ private example :
         (fun x : Bool => if x then (1 : ℤ) else -1)
         (fun (_ : Fin 1) (_ : RGSWCoeffIdx 2 4) => PMF.uniformOfFintype Bool) 1 0
         fun _ _ => by simp
-  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
-    (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
-    (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
-    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
-    fun ω _ i => by cases h : ω i <;> simp [coin, h]
-  have hksk := TFHE.toOuterMeasure_map_not_le_zero
-    (Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool)
-    (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
-    fun ω _ j r => by cases h : ω (j, r) <;> simp [coin, h]
+  have hpoly : polyLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
+    (PMF.toOuterMeasure_map_apply _ _ _).trans_le
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun ω _ i => by
+        cases h : ω i <;> simp [coin, h])
+  have hksk : kskLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
+    (PMF.toOuterMeasure_map_apply _ _ _).trans_le
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun ω _ j r => by
+        cases h : ω (j, r) <;> simp [coin, h])
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   simpa only [mul_zero, Finset.sum_const_zero, add_zero, ENNReal.coe_zero, ne_eq,
       not_false_eq_true, one_ne_zero, ↓reduceIte] using
@@ -1454,15 +1455,14 @@ private example :
   intro q hprim coin polyLaw bkLaw kskLaw s2cS s2cC c2sS c2sC
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
   have hodd : Odd q := ⟨2 ^ 24, by decide⟩
-  have hpoly := TFHE.toOuterMeasure_map_not_le_zero
-    (Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool)
-    (fun ω => Negacyclic.ofCoeffs fun r => coin (ω r))
-    (fun e => ∀ i, |e.coeffs i| ≤ (1 : ℤ))
-    fun ω _ i => by cases h : ω i <;> simp [coin, h]
-  have hksk := TFHE.toOuterMeasure_map_not_le_zero
-    (Probability.PMF.pi fun _ : Fin 2 × Fin 4 => PMF.uniformOfFintype Bool)
-    (fun ω j r => coin (ω (j, r))) (fun err => ∀ j r, |err j r| ≤ (1 : ℤ))
-    fun ω _ j r => by cases h : ω (j, r) <;> simp [coin, h]
+  have hpoly : polyLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
+    (PMF.toOuterMeasure_map_apply _ _ _).trans_le
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun ω _ i => by
+        cases h : ω i <;> simp [coin, h])
+  have hksk : kskLaw.toOuterMeasure {err | ¬ ∀ j r, |err j r| ≤ (1 : ℤ)} ≤ (0 : ℝ≥0) :=
+    (PMF.toOuterMeasure_map_apply _ _ _).trans_le
+      (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp fun ω _ j r => by
+        cases h : ω (j, r) <;> simp [coin, h])
   simpa only [mul_zero, Finset.sum_const_zero, add_zero, ne_eq, not_true_eq_false, ↓reduceIte] using
     succProbability_bfvEvalLUTFailureGame_le (m := 1) (t := 5) (q := q) (n := 0)
       (b := 10) (ℓ := 4) (n₁ := 1) (n₂ := 1) (b_g := 0) (ℓ_g := 0) (b_ks := 10) (ℓ_ks := 4)
