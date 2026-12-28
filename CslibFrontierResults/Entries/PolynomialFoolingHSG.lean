@@ -98,10 +98,10 @@ register_result "large-field-low-degree-hsg-almost-optimal-density" where
     Fintype.equivOfCardEq (not a computable explicit generator on raw F-seeds). Achieves exact \
     density ≥ (1 - 2^(-t)) * (1 - d/|F|), which is trivial (= 0) at t = 0 and nontrivial only for \
     t ≥ 1 (approaching 1 - d/|F| as t → ∞, instantiated at t = 1 for the hitting sets), with seed \
-    length largeFieldSeedExp q n d t = (4 * q / (q - d) + 1) * (d + t) * \
-    (2 * max 1 ⌈log_q(2n)⌉ + 1) field elements (carrying an explicit (d + t) / (1 - d/q) factor \
-    in q, d, t while remaining O_{q,d,t}(log_q n) in n and beating B^n for every B ≥ 2 and \
-    sufficiently large n). Machine-level polynomial-time evaluation complexity is not certified."
+    length largeFieldSeedExp q n d t = b * (d + t) * (2 * max 1 ⌈log_q(2n)⌉ + 1) field elements, \
+    where b = 4 if 3 * d ≤ q and b = 6 otherwise. The resulting hitting-set cardinality is \
+    polynomial in n for fixed q, d, t and strictly below B^n for every B ≥ 2 and \
+    sufficiently large n. Machine-level polynomial-time evaluation complexity is not certified."
 
 register_result "mod-composite-low-degree-fourier-growth" where
   title := "Level-k Fourier L₁ growth bounds for low-degree modular polynomials"

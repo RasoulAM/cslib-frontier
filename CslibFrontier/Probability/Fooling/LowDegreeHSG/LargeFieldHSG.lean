@@ -39,13 +39,13 @@ This module gives a self-contained elementary clean-room formalization inspired 
 `d < Fintype.card F` for `n`-variate polynomials `P : MvPolynomial (Fin n) F` of total degree at
 most `d`, achieving density `(1 - 2 ^ (-t)) * (1 - d / |F|)` (approaching the Schwartz–Zippel
 density barrier `1 - d / |F|` as `t → ∞`, losing the multiplicative factor `1 - 2 ^ (-t)` at finite
-`t`) with seed length `largeFieldSeedExp |F| n d t = (4 * q / (q - d) + 1) * (d + t) * (2 * e + 1)`
-field elements (`q = |F|`, `e = max 1 ⌈log_q (2n)⌉`) — carrying an explicit
-`Θ((d + t) / (1 - d / q))` factor in `q, d, t` while remaining `O_{q, d, t}(log_q n)` in `n`, so
-the resulting hitting-set cardinality is polynomial in `n` and strictly beats both `|F| ^ n` and
-the trivial interpolation grid `(d + 1) ^ n` for sufficiently large `n`. Only the public ECCC
-TR26-267 abstract was consulted; no primary-source theorem or section locators are claimed, and all
-definitions, proofs, and constants below are self-contained constructions.
+`t`) with seed length `largeFieldSeedExp q n d t = b * (d + t) * (2 * e + 1)` field elements.
+Here `q = |F|`, `e = max 1 ⌈log_q (2n)⌉`, and `b` is four if `3 * d ≤ q` and six otherwise.
+For fixed `q, d, t` the seed length is `O(log_q n)`. The resulting hitting-set size is polynomial
+in `n` and, for sufficiently large `n`, strictly below `|F| ^ n` and (when `d ≥ 1`) below the size
+`(d + 1) ^ n` of the interpolation grid. Only the public ECCC TR26-267 abstract was consulted.
+No primary-source theorem or section locators are claimed. All definitions, proofs, and
+constants below are self-contained constructions.
 
 ## Source → Lean mapping and scope
 
@@ -84,8 +84,8 @@ theorem or section locators are claimed):
   proved density `(1 - 2 ^ (-t)) * (1 - d / |F|)` is trivial (`= 0`) at `t = 0` and nontrivial
   (strictly positive) only for `t ≥ 1` (approaching the Schwartz–Zippel bound `1 - d / |F|` as
   `t → ∞`, instantiated at `t = 1` in `isHittingSet_image_largeFieldLinearGen` and
-  `largeFieldLowDegreeHittingSet`), and the seed length `largeFieldSeedExp q n d t` carries the
-  explicit `(4 * q / (q - d) + 1) * (d + t)` factor (scaling as `(d + t) / (1 - d / q)`).
+  `largeFieldLowDegreeHittingSet`). The number of directions is at most `6 * (d + t)` even
+  when `d = |F| - 1`.
 
 ## Mathematical overview
 
@@ -100,7 +100,8 @@ theorem or section locators are claimed):
    degree `r ≤ d < |F|`, extracting the largest power `p ^ t` of `char F` dividing all top-degree
    exponents produces a univariate coefficient polynomial of exact degree `p ^ t ≤ d < |F|`
    vanishing at `0`, whose leading coefficient is a `p ^ t`-th power of a nonzero `F`-linear form.
-   Scaling `v` by `Fˣ` gives `Pr_{(u, v)}[mvDiffDir (w u v) P ≠ 0] ≥ (1 - d / |F|) / 2`.
+   Since `|F|` is itself a power of `p`, we have `p ^ t ≤ D = min d ⌊|F| / 2⌋`. Scaling `v` by `Fˣ`
+   gives `Pr_{(u, v)}[mvDiffDir (w u v) P ≠ 0] ≥ (1 - D / |F|) / 2 ≥ 1 / 4`.
 3. **Iterative linear-subspace HSG and `IsHittingSet` bridge** (`largeFieldLinearGen`,
    `largeFieldLinearGen_density_ge`, `isHittingSet_image_largeFieldLinearGen`,
    `largeFieldLowDegreeHSG`, `largeFieldLowDegreeHSG_density_ge`,
@@ -115,8 +116,8 @@ theorem or section locators are claimed):
 ## Main definitions
 
 * `Cslib.Circuits.Arithmetic.largeFieldExtDeg`: extension degree `max 1 (Nat.clog q (2 * n))`.
-* `Cslib.Circuits.Arithmetic.largeFieldStepBlock`: block length `4 * q / (q - d) + 1` in the
-  large-field regime `d < q`.
+* `Cslib.Circuits.Arithmetic.largeFieldStepBlock`: block length four if `3 * d ≤ q`
+  and six otherwise.
 * `Cslib.Circuits.Arithmetic.largeFieldNumDirs`: number of trace-powering directions
   `largeFieldStepBlock q d * (d + t)`.
 * `Cslib.Circuits.Arithmetic.largeFieldSeedExp`: total seed length in field elements
@@ -144,8 +145,8 @@ theorem or section locators are claimed):
 * `Cslib.Circuits.Arithmetic.card_largeFieldLowDegreeHittingSet_le` and
   `Cslib.Circuits.Arithmetic.isHittingSet_largeFieldLowDegreeHittingSet`: cardinality bound and
   direct bridge to `Cslib.Circuits.Arithmetic.IsHittingSet` on `largeFieldLowDegreeHittingSet`.
-* `Cslib.Circuits.Arithmetic.exists_n_largeField_beats_pow`: for every `q ≥ 2`, `d < q`, and base
-  `B ≥ 2` (in particular `B = d + 1` and `B = q`), the hitting-set cardinality
+* `Cslib.Circuits.Arithmetic.exists_n_largeField_beats_pow`: for fixed `q ≥ 2`, `d, t : ℕ` and base
+  `B ≥ 2` (in particular `B = q` and, when `d ≥ 1`, `B = d + 1`), the seed-space cardinality
   `q ^ largeFieldSeedExp q n d t` strictly beats `B ^ n` for all sufficiently large `n`.
 
 ## References
@@ -166,11 +167,11 @@ open Finset MvPolynomial
 @[expose] def largeFieldExtDeg (q n : ℕ) : ℕ :=
   max 1 (Nat.clog q (2 * n))
 
-/-- Number of independent steps per halving of the supermartingale failure probability,
-`4 * q / (q - d) + 1` in the intended large-field regime `d < q` (when `q ≤ d`, truncated `ℕ`
-subtraction yields `q - d = 0` and this block formula is outside its regime). -/
+/-- Steps per halving of the failure bound. A degree drop has probability at least `1 / 4`,
+improving to `1 / 3` when `3 * d ≤ q`. The corresponding potential factors are at most `7 / 8`
+and `5 / 6`, respectively. -/
 @[expose] def largeFieldStepBlock (q d : ℕ) : ℕ :=
-  4 * q / (q - d) + 1
+  if 3 * d ≤ q then 4 else 6
 
 /-- Total number of trace-powering directions `k = largeFieldStepBlock q d * (d + t)`. -/
 @[expose] def largeFieldNumDirs (q d t : ℕ) : ℕ :=
@@ -621,11 +622,11 @@ private theorem card_filter_eval_eq_zero_units_le {F : Type*} [Field F] [Fintype
 characteristic `p` (`Fact p.Prime`), an exponent `t` with `p ^ t ∣ α i` for all top-degree
 monomials `α` of `P`, a target monomial `mstar` of weight `P.totalDegree - p ^ t` with
 `p ^ t ∣ mstar i`, and `p ^ t`-th roots `b'` of the shifted top coefficients, any direction `w`
-with `∑ j, b' j * w j ≠ 0` yields at least `|F| - d` nonzero scalars `u ∈ Fˣ` with
+with `∑ j, b' j * w j ≠ 0` yields at least `|F| - p ^ t` nonzero scalars `u ∈ Fˣ` with
 `mvDiffDir (u • w) P ≠ 0`. -/
 private theorem card_units_mvDiffDir_ne_zero_of_pPow_dvd {F : Type*} [Field F] [Fintype F]
-    [DecidableEq F] {n d p t : ℕ} [CharP F p] [Fact p.Prime] {P : MvPolynomial (Fin n) F}
-    (hd : P.totalDegree ≤ d) (hdq : d < Fintype.card F) (hpt_le_r : p ^ t ≤ P.totalDegree)
+    [DecidableEq F] {n p t : ℕ} [CharP F p] [Fact p.Prime] {P : MvPolynomial (Fin n) F}
+    (hpt_le_r : p ^ t ≤ P.totalDegree)
     (ht_dvd : ∀ α ∈ P.support, (α.sum fun _ e => e) = P.totalDegree → ∀ i : Fin n, p ^ t ∣ α i)
     {mstar : Fin n →₀ ℕ} (hmstar_dvd : ∀ i : Fin n, p ^ t ∣ mstar i)
     (hmstar_sum : ∑ i : Fin n, mstar i = P.totalDegree - p ^ t)
@@ -633,7 +634,7 @@ private theorem card_units_mvDiffDir_ne_zero_of_pPow_dvd {F : Type*} [Field F] [
     (hb' : ∀ j : Fin n, b' j ^ (p ^ t) =
       P.coeff (mstar + Finsupp.single j (p ^ t)) * (((mstar j + p ^ t).choose (mstar j) : ℕ) : F))
     {w : Fin n → F} (hw : (∑ j : Fin n, b' j * w j) ≠ 0) :
-    Fintype.card F - d ≤ #{u : Fˣ | mvDiffDir (fun i => (u : F) * w i) P ≠ 0} := by
+    Fintype.card F - p ^ t ≤ #{u : Fˣ | mvDiffDir (fun i => (u : F) * w i) P ≠ 0} := by
   classical
   have hpt_pos : 0 < p ^ t := pow_pos (Fact.out : p.Prime).pos t
   let H : Polynomial F :=
@@ -731,17 +732,28 @@ private theorem card_units_mvDiffDir_ne_zero_of_pPow_dvd {F : Type*} [Field F] [
   simp only [← ne_eq, card_univ, Fintype.card_units] at hpart
   omega
 
+/-- A power of the characteristic strictly below the field size is at most half that size. -/
+private theorem charPow_le_half_card {F : Type*} [Field F] [Fintype F] {p t : ℕ}
+    [CharP F p] (h : p ^ t < Fintype.card F) : p ^ t ≤ Fintype.card F / 2 := by
+  obtain ⟨e, hp, hq⟩ := FiniteField.card F p
+  rw [hq] at h ⊢
+  have hlt : t < (e : ℕ) := lt_of_not_ge fun he => h.not_ge (Nat.pow_le_pow_right hp.pos he)
+  apply (Nat.le_div_iff_mul_le (by decide : 0 < 2)).2
+  exact (Nat.mul_le_mul_left _ hp.two_le).trans
+    (by rw [← pow_succ]; exact Nat.pow_le_pow_right hp.pos hlt)
+
 /-- **Frobenius-root linear-form extraction**: for any nonconstant `P : MvPolynomial (Fin n) F` of
 total degree `r ≤ d < |F|` over a finite field `F` of characteristic `p`, there exist an exponent
 `t` with `1 ≤ p ^ t ≤ r`, a target monomial `m*`, and a nonzero coefficient vector `b' : Fin n → F`
 such that for every direction `w : Fin n → F` satisfying `∑ j, b' j * w j ≠ 0`, at least
-`|F| - d` nonzero scalars `λ ∈ Fˣ` satisfy `mvDiffDir (λ • w) P ≠ 0`. -/
+`|F| - min d ⌊|F| / 2⌋` nonzero scalars `λ ∈ Fˣ` satisfy `mvDiffDir (λ • w) P ≠ 0`. -/
 private theorem exists_linearForm_for_mvDiffDir {F : Type*} [Field F] [Fintype F] [DecidableEq F]
     {n d : ℕ} {P : MvPolynomial (Fin n) F} (hpos : 0 < P.totalDegree) (hd : P.totalDegree ≤ d)
     (hdq : d < Fintype.card F) :
     ∃ (b' : Fin n → F), (∃ i₀ : Fin n, b' i₀ ≠ 0) ∧
       ∀ w : Fin n → F, (∑ j : Fin n, b' j * w j) ≠ 0 →
-        Fintype.card F - d ≤ #{u : Fˣ | mvDiffDir (fun i => (u : F) * w i) P ≠ 0} := by
+        Fintype.card F - min d (Fintype.card F / 2) ≤
+          #{u : Fˣ | mvDiffDir (fun i => (u : F) * w i) P ≠ 0} := by
   classical
   obtain ⟨p, hp⟩ := CharP.exists F
   have : CharP F p := hp
@@ -823,29 +835,32 @@ private theorem exists_linearForm_for_mvDiffDir {F : Type*} [Field F] [Fintype F
       rw [sub_pow_char_pow, hxy, sub_self]
   choose b' hb' using fun j : Fin n => hfrob_surj (b j)
   dsimp only at hb'
-  exact ⟨b', ⟨i₀, fun h0 => hbi₀_ne (by rw [← hb' i₀, h0, zero_pow hpt_pos.ne'])⟩, fun w hw =>
-    card_units_mvDiffDir_ne_zero_of_pPow_dvd hd hdq hpt_le_r
-      (fun α hα hdeg => ht_dvd α (mem_filter.2 ⟨hα, hdeg⟩)) hmstar_dvd hmstar_sum hb' hw⟩
+  have hpt_le_d := hpt_le_r.trans hd
+  have hpt_le := le_min hpt_le_d (charPow_le_half_card (hpt_le_d.trans_lt hdq))
+  refine ⟨b', ⟨i₀, fun h0 => hbi₀_ne (by rw [← hb' i₀, h0, zero_pow hpt_pos.ne'])⟩,
+    fun w hw => (Nat.sub_le_sub_left hpt_le _).trans ?_⟩
+  exact card_units_mvDiffDir_ne_zero_of_pPow_dvd hpt_le_r
+    (fun α hα hdeg => ht_dvd α (mem_filter.2 ⟨hα, hdeg⟩)) hmstar_dvd hmstar_sum hb' hw
 
 /-- **Single-step trace-powering derivative drop**: for any finite extension `K / F` with
 `2 * n ≤ |K|`, any nonzero `F`-linear functional `τ : K →ₗ[F] F`, and any nonconstant
-`P : MvPolynomial (Fin n) F` with `P.totalDegree ≤ d < |F|`, a uniform pair `(u, v) : K × K`
+`P : MvPolynomial (Fin n) F` with `P.totalDegree ≤ D < |F|`, a uniform pair `(u, v) : K × K`
 yields a nonzero directional derivative `mvDiffDir (w u v) P` with probability at least
-`(1 - d / |F|) / 2`. -/
+`(1 - min D ⌊|F| / 2⌋ / |F|) / 2`. -/
 private theorem tracePowering_prob_mvDiffDir_ne_zero {F K : Type*} [Field F] [Fintype F]
     [DecidableEq F] [Field K] [Fintype K] [Algebra F K]
-    {τ : K →ₗ[F] F} (hτ : τ ≠ 0) {n d : ℕ} (hK_ge : 2 * n ≤ Fintype.card K)
-    {P : MvPolynomial (Fin n) F} (hpos : 0 < P.totalDegree) (hd : P.totalDegree ≤ d)
-    (hdq : d < Fintype.card F) :
-    (1 - (d : ℝ) / Fintype.card F) / 2 ≤
+    {τ : K →ₗ[F] F} (hτ : τ ≠ 0) {n D : ℕ} (hK_ge : 2 * n ≤ Fintype.card K)
+    {P : MvPolynomial (Fin n) F} (hpos : 0 < P.totalDegree) (hd : P.totalDegree ≤ D)
+    (hDq : D < Fintype.card F) :
+    (1 - (min D (Fintype.card F / 2) : ℕ) / (Fintype.card F : ℝ)) / 2 ≤
       (#{uv : K × K | mvDiffDir (fun i : Fin n => τ (uv.2 * uv.1 ^ i.val)) P ≠ 0} : ℝ) /
         Fintype.card (K × K) := by
   classical
   set q := Fintype.card F
-  have hq1_pos : 0 < q - 1 := by
-    have := Fintype.one_lt_card (α := F)
-    omega
-  obtain ⟨b', ⟨i₀, hb'i₀⟩, hscale⟩ := exists_linearForm_for_mvDiffDir hpos hd hdq
+  have hq1_pos : 0 < q - 1 := Nat.sub_pos_of_lt Fintype.one_lt_card
+  obtain ⟨b', ⟨i₀, hb'i₀⟩, hscale⟩ := exists_linearForm_for_mvDiffDir hpos hd hDq
+  set d := min D (q / 2)
+  have hdq : d < q := (min_le_left _ _).trans_lt hDq
   let evalSum (u : K) : K := ∑ j : Fin n, algebraMap F K (b' j) * u ^ (j : ℕ)
   have hgood_u : Fintype.card K ≤ 2 * #{u : K | evalSum u ≠ 0} := by
     have hα_ne : (fun j : Fin n => algebraMap F K (b' j)) ≠ 0 := fun h0 =>
@@ -863,9 +878,7 @@ private theorem tracePowering_prob_mvDiffDir_ne_zero {F K : Type*} [Field F] [Fi
     have hlin (v : K) : (∑ j : Fin n, b' j * τ (v * u ^ j.val)) = τ (v * evalSum u) := by
       simp only [evalSum, Finset.mul_sum, map_sum]
       refine sum_congr rfl fun j _ => ?_
-      rw [← smul_eq_mul, ← map_smul, Algebra.smul_def]
-      congr 1
-      ring
+      rw [← smul_eq_mul, ← map_smul, Algebra.smul_def, mul_left_comm]
     have hconst (c : Fˣ) :
         #{v : K | mvDiffDir (fun i : Fin n => (c : F) * τ (v * u ^ i.val)) P ≠ 0} =
           #{v : K | mvDiffDir (fun i : Fin n => τ (v * u ^ i.val)) P ≠ 0} := by
@@ -898,17 +911,9 @@ private theorem tracePowering_prob_mvDiffDir_ne_zero {F K : Type*} [Field F] [Fi
               #{c : Fˣ | mvDiffDir (fun i : Fin n => (c : F) * τ (v * u ^ i.val)) P ≠ 0} :=
             sum_le_sum fun v hv => hscale _ (hlin v ▸ (mem_filter.1 hv).2)
         _ ≤ _ := Finset.sum_le_univ_sum_of_nonneg fun _ => Nat.zero_le _
-    have hlin_card := card_filter_linearForm_mul_ne_zero hτ hu
-    exact Nat.le_of_mul_le_mul_left (calc
-      (q - 1) * ((q - d) * Fintype.card K)
-          = (q - d) * ((q - 1) * Fintype.card K) := by ring
-      _ = (q - d) * (q * #{v : K | τ (v * evalSum u) ≠ 0}) := by
-            rw [← hlin_card, mul_comm _ (Fintype.card F)]
-      _ = q * (#{v : K | τ (v * evalSum u) ≠ 0} * (q - d)) := by ring
-      _ ≤ q * ((q - 1) * #{v : K | mvDiffDir (fun i : Fin n => τ (v * u ^ i.val)) P ≠ 0}) :=
-            Nat.mul_le_mul_left q hsum_ge
-      _ = (q - 1) * (q * #{v : K | mvDiffDir (fun i : Fin n => τ (v * u ^ i.val)) P ≠ 0}) := by
-            ring) hq1_pos
+    refine Nat.le_of_mul_le_mul_left ?_ hq1_pos
+    rw [mul_left_comm (q - 1) (q - d), ← card_filter_linearForm_mul_ne_zero hτ hu]
+    simpa only [q, mul_assoc, mul_left_comm, mul_comm] using Nat.mul_le_mul_left q hsum_ge
   have hpair_card : #{uv : K × K | mvDiffDir (fun i : Fin n => τ (uv.2 * uv.1 ^ i.val)) P ≠ 0} =
       ∑ u : K, #{v : K | mvDiffDir (fun i : Fin n => τ (v * u ^ i.val)) P ≠ 0} := by
     rw [Finset.card_filter, Fintype.sum_prod_type]
@@ -923,16 +928,8 @@ private theorem tracePowering_prob_mvDiffDir_ne_zero {F K : Type*} [Field F] [Fi
             q * #{v : K | mvDiffDir (fun i : Fin n => τ (v * u ^ i.val)) P ≠ 0} :=
           sum_le_sum fun u hu => hgood_v u (mem_filter.1 hu).2
       _ ≤ _ := Finset.sum_le_univ_sum_of_nonneg fun _ => Nat.zero_le _
-  have htotal_nat : (q - d) * (Fintype.card K * Fintype.card K) ≤
-      2 * q * #{uv : K × K | mvDiffDir (fun i : Fin n => τ (uv.2 * uv.1 ^ i.val)) P ≠ 0} :=
-    calc (q - d) * (Fintype.card K * Fintype.card K)
-        = Fintype.card K * ((q - d) * Fintype.card K) := by ring
-      _ ≤ (2 * #{u : K | evalSum u ≠ 0}) * ((q - d) * Fintype.card K) :=
-          Nat.mul_le_mul_right _ hgood_u
-      _ = 2 * (#{u : K | evalSum u ≠ 0} * ((q - d) * Fintype.card K)) := by ring
-      _ ≤ 2 * (q * #{uv : K × K | mvDiffDir (fun i : Fin n => τ (uv.2 * uv.1 ^ i.val)) P ≠ 0}) :=
-          Nat.mul_le_mul_left 2 hsum_u
-      _ = _ := by ring
+  have htotal_nat := (Nat.mul_le_mul_right ((q - d) * Fintype.card K) hgood_u).trans
+    ((mul_assoc 2 _ _).le.trans (Nat.mul_le_mul_left 2 hsum_u))
   have hq_rpos : (0 : ℝ) < q := Nat.cast_pos.2 Fintype.card_pos
   rw [Fintype.card_prod, Nat.cast_mul, div_le_div_iff₀ (by positivity) (by positivity)]
   have h1 : (1 - (d : ℝ) / q) * ((Fintype.card K : ℝ) * Fintype.card K) =
@@ -993,58 +990,33 @@ private theorem iterState_mvStep_eval_zero_of_subspace_zero {n k : ℕ} {F : Typ
     · rw [eval_mvDiffDir, hev1, hev0, sub_self]
     · exact hev0
 
-private theorem bernoulli_inv_le_half {x : ℝ} (hx0 : 0 ≤ x) (hx1 : x ≤ 1)
-    {b : ℕ} (hbx : 1 ≤ (b : ℝ) * x) :
-    (1 - x) ^ b ≤ 1 / 2 := by
-  have h2_le : (2 : ℝ) ≤ (1 + x) ^ b := by
-    linarith [one_add_mul_le_pow (by linarith : (-2 : ℝ) ≤ x) b]
-  have hprod : (1 - x) ^ b * (1 + x) ^ b ≤ 1 := by
-    rw [← mul_pow]
-    have hmul : (1 - x) * (1 + x) = 1 - x ^ 2 := by ring
-    rw [hmul]
-    have hx2 : x ^ 2 ≤ 1 := by simpa [sq] using mul_le_mul hx1 hx1 hx0 zero_le_one
-    exact pow_le_one₀ (sub_nonneg.mpr hx2) (sub_le_self 1 (sq_nonneg x))
-  have hpos : (0 : ℝ) < (1 + x) ^ b := by linarith
-  have hle1 : (1 - x) ^ b ≤ 1 / (1 + x) ^ b := (le_div_iff₀ hpos).2 hprod
-  have hle2 : 1 / (1 + x) ^ b ≤ 1 / 2 := by
-    rw [one_div, one_div]
-    exact inv_anti₀ (by norm_num) h2_le
-  exact hle1.trans hle2
-
-/-- Block-size calibration for `largeFieldNumDirs`: with per-step drop probability
-`p_step = (1 - d / q) / 2`, `largeFieldNumDirs q d t` steps reduce the supermartingale factor
-`(1 - p_step / 2) ^ k * 2 ^ d` below `(1 / 2) ^ t`. -/
-private theorem largeFieldNumDirs_potential_le {q d t : ℕ} (hdq : d < q) :
-    (1 - ((1 - (d : ℝ) / q) / 2) * (1 - 1 / (2 : ℝ))) ^ largeFieldNumDirs q d t * (2 : ℝ) ^ d ≤
-      (1 / 2 : ℝ) ^ t := by
-  set b := largeFieldStepBlock q d
-  set x : ℝ := ((q : ℝ) - d) / (4 * q)
-  have hq_rpos : (0 : ℝ) < q := Nat.cast_pos.2 (by omega)
-  have hbx : 1 ≤ (b : ℝ) * x := by
-    have hnat : 4 * q ≤ b * (q - d) := by
-      have hlt := Nat.lt_div_mul_add (a := 4 * q) (Nat.sub_pos_of_lt hdq)
-      have heq : b * (q - d) = 4 * q / (q - d) * (q - d) + (q - d) := by
-        dsimp only [b, largeFieldStepBlock]
-        ring
-      omega
-    rw [show (b : ℝ) * x = ((b : ℝ) * ((q : ℝ) - d)) / (4 * q) by dsimp only [x]; ring,
-      one_le_div (by positivity), ← Nat.cast_sub hdq.le]
-    cast_linarith only [hnat]
-  have hx1 : x ≤ 1 := (div_le_one (by positivity)).2 (by linarith [Nat.cast_nonneg (α := ℝ) d])
-  have hbern : (1 - x) ^ b ≤ 1 / 2 :=
-    bernoulli_inv_le_half (div_nonneg (sub_nonneg.2 (Nat.cast_le.2 hdq.le)) (by positivity)) hx1 hbx
-  rw [show 1 - ((1 - (d : ℝ) / q) / 2) * (1 - 1 / (2 : ℝ)) = 1 - x by
-    dsimp only [x]; field_simp; ring]
-  calc (1 - x) ^ largeFieldNumDirs q d t * (2 : ℝ) ^ d
-      = ((1 - x) ^ b) ^ d * ((1 - x) ^ b) ^ t * (2 : ℝ) ^ d := by
-        change (1 - x) ^ (b * (d + t)) * _ = _
-        rw [pow_mul, pow_add]
-    _ ≤ (1 / 2 : ℝ) ^ d * (1 / 2 : ℝ) ^ t * (2 : ℝ) ^ d := by
-        refine mul_le_mul_of_nonneg_right
-          (mul_le_mul (pow_le_pow_left₀ (pow_nonneg (by linarith) b) hbern d)
-            (pow_le_pow_left₀ (pow_nonneg (by linarith) b) hbern t) (by positivity) (by positivity))
-          (by positivity)
-    _ = (1 / 2 : ℝ) ^ t := by rw [mul_right_comm, ← mul_pow]; norm_num
+/-- Each block halves the failure bound. The first `d` blocks cancel the initial factor `2 ^ d`,
+leaving a failure probability at most `(1 / 2) ^ t` after `t` more blocks. -/
+private theorem largeFieldNumDirs_potential_le {q d t : ℕ} (hq : 0 < q) :
+    (1 - ((1 - (min d (q / 2) : ℕ) / (q : ℝ)) / 2) * (1 - 1 / (2 : ℝ))) ^
+      largeFieldNumDirs q d t * (2 : ℝ) ^ d ≤ (1 / 2 : ℝ) ^ t := by
+  set D := min d (q / 2)
+  set x : ℝ := 1 - ((1 - (D : ℝ) / q) / 2) * (1 - 1 / (2 : ℝ))
+  have hq' : (0 : ℝ) < q := Nat.cast_pos.2 hq
+  have hx : 0 ≤ x := by
+    dsimp only [x]
+    linarith only [show (0 : ℝ) ≤ (D : ℝ) / q by positivity]
+  have hblock : x ^ largeFieldStepBlock q d ≤ 1 / 2 := by
+    unfold largeFieldStepBlock
+    split
+    · have hD : 3 * D ≤ q := by omega
+      have hratio : (D : ℝ) / q ≤ 1 / 3 := (div_le_iff₀ hq').2 (by cast_linarith only [hD])
+      have hx' : x ≤ 5 / 6 := by dsimp only [x]; linarith only [hratio]
+      exact (pow_le_pow_left₀ hx hx' 4).trans (by norm_num)
+    · have hD : 2 * D ≤ q := by omega
+      have hratio : (D : ℝ) / q ≤ 1 / 2 := (div_le_iff₀ hq').2 (by cast_linarith only [hD])
+      have hx' : x ≤ 7 / 8 := by dsimp only [x]; linarith only [hratio]
+      exact (pow_le_pow_left₀ hx hx' 6).trans (by norm_num)
+  rw [largeFieldNumDirs, pow_mul]
+  refine (mul_le_mul_of_nonneg_right
+    (pow_le_pow_left₀ (pow_nonneg hx _) hblock _) (by positivity)).trans_eq ?_
+  rw [pow_add, mul_right_comm, ← mul_pow]
+  norm_num
 
 /-- If iterating `mvStep` along directions `aseq` reduces a nonzero degree-`≤ d` polynomial `P`
 to degree `0`, then restricting `P` to the linear subspace spanned by `aseq` yields a nonzero
@@ -1133,7 +1105,7 @@ theorem largeFieldLinearGen_density_ge {F K : Type*} [Field F] [Fintype F] [Deci
     split_ifs
     · exact (totalDegree_mvDiffDir_le _ Q).trans (Nat.sub_le _ 1)
     · exact le_rfl
-  let p_step : ℝ := (1 - (d : ℝ) / q) / 2
+  let p_step : ℝ := (1 - (min d (q / 2) : ℕ) / (q : ℝ)) / 2
   have hq_rpos : (0 : ℝ) < q := Nat.cast_pos.2 Fintype.card_pos
   have hd_le_one : (d : ℝ) / q ≤ 1 := (div_le_one hq_rpos).2 (Nat.cast_le.2 hdq.le)
   have hstep_drop (Q : MvPolynomial (Fin n) F) (hQpos : 0 < Q.totalDegree)
@@ -1153,7 +1125,7 @@ theorem largeFieldLinearGen_density_ge {F K : Type*} [Field F] [Fintype F] [Deci
     ⟨step Q.val uv, (hstep_mono Q.val uv).trans Q.property⟩
   have hp1 : p_step ≤ 1 := by
     dsimp only [p_step]
-    linarith [div_nonneg (Nat.cast_nonneg (α := ℝ) d) hq_rpos.le]
+    linarith only [div_nonneg (Nat.cast_nonneg (α := ℝ) (min d (q / 2))) hq_rpos.le]
   have hfail_sub := Cslib.BitString.prob_pos_iterState_le (Ω := K × K) degSub stepSub
     (p := p_step) (C := 2) hp1 (by norm_num)
     (fun Q uv => hstep_mono Q.val uv) (fun Q hpos => hstep_drop Q.val hpos Q.property) k ⟨P, hP⟩
@@ -1178,7 +1150,7 @@ theorem largeFieldLinearGen_density_ge {F K : Type*} [Field F] [Fintype F] [Deci
     rw [hcard_eq]
     have hpot : (1 - p_step * (1 - 1 / (2 : ℝ))) ^ k * (2 : ℝ) ^ P.totalDegree ≤ (1 / 2 : ℝ) ^ t :=
       (mul_le_mul_of_nonneg_left (pow_le_pow_right₀ (by norm_num) hP)
-        (pow_nonneg (by linarith) k)).trans (largeFieldNumDirs_potential_le hdq)
+        (pow_nonneg (by linarith) k)).trans (largeFieldNumDirs_potential_le Fintype.card_pos)
     exact hfail_sub.trans hpot
   set goodS : Finset (Fin k → K × K) :=
     univ.filter fun s => (Cslib.BitString.iterState mvStep P (fun j => w (s j))).totalDegree = 0
@@ -1301,8 +1273,7 @@ noncomputable def largeFieldLowDegreeHSG (F : Type*) [Field F] [Fintype F] (n d 
 total degree at most `d` evaluates to a nonzero value on at least a
 `(1 - (1 / 2) ^ t) * (1 - d / |F|)` fraction of seeds of `largeFieldLowDegreeHSG F n d t`
 (approaching the Schwartz–Zippel barrier `1 - d / |F|` as `t → ∞` with finite-`t` loss factor
-`1 - 2 ^ (-t)`, using seed length `largeFieldSeedExp |F| n d t` scaling as
-`Θ(((d + t) / (1 - d / |F|)) * log_{|F|} n)`). -/
+`1 - 2 ^ (-t)`, using at most `6 * (d + t) * (2 * largeFieldExtDeg |F| n + 1)` field elements). -/
 theorem largeFieldLowDegreeHSG_density_ge (F : Type*) [Field F] [Fintype F] [DecidableEq F]
     (n d t : ℕ) (hdq : d < Fintype.card F)
     {P : MvPolynomial (Fin n) F} (hP : P.totalDegree ≤ d) (hP0 : P ≠ 0) :
@@ -1387,14 +1358,12 @@ theorem isHittingSet_largeFieldLowDegreeHittingSet (F : Type*) [Field F] [Fintyp
   exact ⟨largeFieldLowDegreeHSG F n d 1 s,
     mem_image_of_mem (largeFieldLowDegreeHSG F n d 1) (mem_univ s), (mem_filter.1 hs).2⟩
 
-/-- Elementary non-triviality of `largeFieldSeedExp`: for every `q ≥ 2`, `d < q`, `t : ℕ`, and
-base `B ≥ 2` (in particular both `B = d + 1` for `d ≥ 1` and `B = q`), the hitting-set cardinality
-`q ^ largeFieldSeedExp q n d t` strictly beats `B ^ n` (and `largeFieldSeedExp q n d t < n`) for
-all sufficiently large `n`. -/
-theorem exists_n_largeField_beats_pow {q d t B : ℕ} (hq : 2 ≤ q) (hdq : d < q) (hB : 2 ≤ B) :
+/-- For fixed `q ≥ 2`, `d, t : ℕ` and base `B ≥ 2`, the seed length is eventually less than `n`
+and the seed-space cardinality is eventually less than `B ^ n`. This numerical bound holds for
+all degrees. The hitting-set guarantee still requires `d < q`. -/
+theorem exists_n_largeField_beats_pow {q d t B : ℕ} (hq : 2 ≤ q) (hB : 2 ≤ B) :
     ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
       largeFieldSeedExp q n d t < n ∧ q ^ largeFieldSeedExp q n d t < B ^ n := by
-  have _ := hdq
   set k := largeFieldNumDirs q d t
   set c := Nat.clog 2 q
   have hq_le_2c : q ≤ 2 ^ c := Nat.le_pow_clog one_lt_two q
