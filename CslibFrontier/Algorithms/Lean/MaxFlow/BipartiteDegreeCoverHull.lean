@@ -9,29 +9,34 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteMatchingHull
+import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteDegrees
 import CslibFrontier.Algorithms.Lean.MaxFlow.BipartiteEdges
 import CslibFrontier.Algorithms.Lean.MaxFlow.PerfectMatchingHull
-import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Data.Matrix.Basic
 
 /-!
 # The unit-box bipartite degree-cover polytope
 
 This independent formulation describes the convex hull of bipartite degree-cover indicators
-by support constraints, bounds in `[0, 1]`, and natural lower bounds on row and column sums.
+by support constraints, bounds in `[0, 1]`, and natural lower and upper bounds on row and
+column sums.
 The proof gives each possible edge a pair of auxiliary vertices. The complement of the
 internal matching entry represents the degree-cover entry, with projection restricted to
-graph edges. The construction uses one covered slot per unit of demand and applies the
-unit-capacity matching constraint to each auxiliary vertex.
+graph edges. Each vertex gets one slot per unit of its upper bound. Coverage is required
+at both ports of each edge and at the slots for the lower demands.
 
 ## Main definitions
 
 * `IsDegreeCover` says that a finite set of graph edges meets the lower degree demands.
+* `degreeIntervalPolytope` is the fractional region with both degree bounds.
 * `degreeCoverPolytope` is the fractional degree-cover region inside the unit box.
 
 ## Main results
 
 * `matchingIndicator_mem_degreeCoverPolytope_iff` characterizes feasible indicators.
+* `matchingIndicator_mem_degreeIntervalPolytope_iff` adds both upper degree counts to that
+  characterization.
+* `degreeIntervalPolytope_eq_convexHull` gives the hull for simultaneous degree bounds.
 * `degreeCoverPolytope_eq_convexHull` gives the hull for arbitrary natural lower degree demands.
 
 ## References
@@ -64,30 +69,12 @@ lower bounds on the row and column sums. -/
   {x | (∀ i j, 0 ≤ x i j ∧ x i j ≤ 1) ∧ (∀ i j, G (i, j) = false → x i j = 0) ∧
     (∀ i, (dL i : ℝ) ≤ ∑ j, x i j) ∧ ∀ j, (dR j : ℝ) ≤ ∑ i, x i j}
 
-private theorem card_filter_incident {T E : Type*} [Fintype T] [DecidableEq E]
-    (M : Finset E) (edge : T ↪ E) (p : E → Prop) [DecidablePred p]
-    (h : ∀ e, e ∈ Set.range edge ↔ p e) :
-    #(univ.filter fun t => edge t ∈ M) = #(M.filter p) := by
-  classical
-  have hpre : (univ.filter fun t => edge t ∈ M) = M.preimage edge edge.injective.injOn := by
-    ext t
-    simp only [mem_filter, mem_univ, true_and, mem_preimage]
-  rw [hpre, Finset.card_preimage]
-  exact congrArg Finset.card (filter_congr fun e _ => h e)
-
-private theorem card_filter_left [Fintype R] [DecidableEq L] [DecidableEq R]
-    (M : Finset (L × R)) (i : L) :
-    #(univ.filter fun j => (i, j) ∈ M) = #(M.filter fun e => e.1 = i) := by
-  apply card_filter_incident M ⟨Prod.mk i, Prod.mk_right_injective i⟩ (fun e => e.1 = i)
-  rintro ⟨i', j⟩
-  simp [eq_comm]
-
-private theorem card_filter_right [Fintype L] [DecidableEq L] [DecidableEq R]
-    (M : Finset (L × R)) (j : R) :
-    #(univ.filter fun i => (i, j) ∈ M) = #(M.filter fun e => e.2 = j) := by
-  apply card_filter_incident M ⟨fun i => (i, j), Prod.mk_left_injective j⟩ (fun e => e.2 = j)
-  rintro ⟨i, j'⟩
-  simp [eq_comm]
+/-- The unit-box degree-cover region with natural lower and upper bounds at both endpoints. -/
+@[expose] def degreeIntervalPolytope [Fintype L] [Fintype R]
+    (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ) :
+    Set (Matrix L R ℝ) :=
+  {x | x ∈ degreeCoverPolytope G dL dR ∧
+    (∀ i, ∑ j, x i j ≤ (uL i : ℝ)) ∧ ∀ j, ∑ i, x i j ≤ (uR j : ℝ)}
 
 variable [Fintype L] [Fintype R] [DecidableEq L] [DecidableEq R]
 
@@ -98,233 +85,414 @@ theorem matchingIndicator_mem_degreeCoverPolytope_iff
     matchingIndicator M ∈ degreeCoverPolytope G dL dR ↔ IsDegreeCover G dL dR M := by
   have hb (i : L) (j : R) : 0 ≤ matchingIndicator M i j ∧ matchingIndicator M i j ≤ 1 := by
     by_cases he : (i, j) ∈ M <;> simp [matchingIndicator, he, zero_le_one]
+  obtain ⟨hrow, hcol⟩ := sum_degree_indicators (A := ℝ) M
   simp only [degreeCoverPolytope, Set.mem_ofPred_eq, IsDegreeCover, hb, implies_true, true_and,
     matchingIndicator_support_iff]
-  simp only [matchingIndicator, of_apply, sum_boole, Nat.cast_le, card_filter_left,
-    card_filter_right]
+  simp only [matchingIndicator, of_apply, hrow, hcol, Nat.cast_le]
+
+/-- An indicator lies in the degree interval polytope exactly when its edge set is a degree
+cover whose incident-edge counts respect the upper bounds on both sides. -/
+theorem matchingIndicator_mem_degreeIntervalPolytope_iff
+    (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ)
+    (M : Finset (L × R)) :
+    matchingIndicator M ∈ degreeIntervalPolytope G dL dR uL uR ↔
+      IsDegreeCover G dL dR M ∧
+        (∀ i, #(M.filter fun e => e.1 = i) ≤ uL i) ∧
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ uR j := by
+  obtain ⟨hrow, hcol⟩ := sum_degree_indicators (A := ℝ) M
+  simp only [degreeIntervalPolytope, Set.mem_ofPred_eq,
+    matchingIndicator_mem_degreeCoverPolytope_iff]
+  simp only [matchingIndicator, of_apply, hrow, hcol, Nat.cast_le]
 
 omit [DecidableEq L] [DecidableEq R] in
-private theorem convex_degreeCoverPolytope (G : L × R → Bool)
-    (dL : L → ℕ) (dR : R → ℕ) : Convex ℝ (degreeCoverPolytope G dL dR) := by
+private theorem convex_degreeIntervalPolytope (G : L × R → Bool)
+    (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ) :
+    Convex ℝ (degreeIntervalPolytope G dL dR uL uR) := by
   let entry (i : L) (j : R) := entryLinearMap ℝ ℝ i j
-  have entry_apply (i : L) (j : R) (x : Matrix L R ℝ) : entry i j x = x i j := rfl
-  have row (i : L) : Convex ℝ {x : Matrix L R ℝ | (dL i : ℝ) ≤ ∑ j, x i j} := by
-    simpa only [LinearMap.sum_apply, entry_apply] using
-      convex_halfSpace_ge (∑ j, entry i j).isLinear (dL i)
-  have col (j : R) : Convex ℝ {x : Matrix L R ℝ | (dR j : ℝ) ≤ ∑ i, x i j} := by
-    simpa only [LinearMap.sum_apply, entry_apply] using
-      convex_halfSpace_ge (∑ i, entry i j).isLinear (dR j)
-  intro x ⟨hx, hzx, hrx, hcx⟩ y ⟨hy, hzy, hry, hcy⟩ a b ha hb hab
-  exact ⟨fun i j =>
-      ⟨(convex_halfSpace_ge (entry i j).isLinear 0) (hx i j).1 (hy i j).1 ha hb hab,
-       (convex_halfSpace_le (entry i j).isLinear 1) (hx i j).2 (hy i j).2 ha hb hab⟩,
-    fun i j h => (convex_hyperplane (entry i j).isLinear 0) (hzx i j h) (hzy i j h) ha hb hab,
-    fun i => row i (hrx i) (hry i) ha hb hab, fun j => col j (hcx j) (hcy j) ha hb hab⟩
+  let row (i : L) := ∑ j : R, entry i j
+  let col (j : R) := ∑ i : L, entry i j
+  have row_apply (i : L) (x : Matrix L R ℝ) : row i x = ∑ j, x i j :=
+    LinearMap.sum_apply _ _ _
+  have col_apply (j : R) (x : Matrix L R ℝ) : col j x = ∑ i, x i j :=
+    LinearMap.sum_apply _ _ _
+  have lowerRow (i : L) : Convex ℝ {x : Matrix L R ℝ | (dL i : ℝ) ≤ ∑ j, x i j} := by
+    simpa only [row_apply] using convex_halfSpace_ge (row i).isLinear (dL i : ℝ)
+  have lowerCol (j : R) : Convex ℝ {x : Matrix L R ℝ | (dR j : ℝ) ≤ ∑ i, x i j} := by
+    simpa only [col_apply] using convex_halfSpace_ge (col j).isLinear (dR j : ℝ)
+  have upperRow (i : L) : Convex ℝ {x : Matrix L R ℝ | (∑ j, x i j) ≤ (uL i : ℝ)} := by
+    simpa only [row_apply] using convex_halfSpace_le (row i).isLinear (uL i : ℝ)
+  have upperCol (j : R) : Convex ℝ {x : Matrix L R ℝ | (∑ i, x i j) ≤ (uR j : ℝ)} := by
+    simpa only [col_apply] using convex_halfSpace_le (col j).isLinear (uR j : ℝ)
+  intro x ⟨⟨hx, hzx, hrx, hcx⟩, hux, hvx⟩ y ⟨⟨hy, hzy, hry, hcy⟩, huy, hvy⟩ a b ha hb hab
+  exact ⟨⟨fun i j =>
+      ⟨convex_halfSpace_ge (entry i j).isLinear 0 (hx i j).1 (hy i j).1 ha hb hab,
+       convex_halfSpace_le (entry i j).isLinear 1 (hx i j).2 (hy i j).2 ha hb hab⟩,
+    fun i j h => convex_hyperplane (entry i j).isLinear 0 (hzx i j h) (hzy i j h) ha hb hab,
+    fun i => lowerRow i (hrx i) (hry i) ha hb hab,
+    fun j => lowerCol j (hcx j) (hcy j) ha hb hab⟩,
+    fun i => upperRow i (hux i) (huy i) ha hb hab,
+    fun j => upperCol j (hvx j) (hvy j) ha hb hab⟩
 
-/-- One slot for each unit of demand at a vertex. -/
-private abbrev CoverSlot {V : Type*} (d : V → ℕ) := Σ v, Fin (d v)
+/-- The mandatory and optional slots at each vertex. For a feasible interval the total
+number of slots is its upper bound. -/
+private abbrev CoverSlot {V : Type*} (d u : V → ℕ) := Σ v, Fin (d v) ⊕ Fin (u v - d v)
 
 -- Each pair has an internal edge. Only graph edges have external connections.
-private def coverGadget (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
-    (CoverSlot dL ⊕ (L × R)) × (CoverSlot dR ⊕ (L × R)) → Bool
+private def coverGadget (G : L × R → Bool)
+    (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ) :
+    (CoverSlot dL uL ⊕ (L × R)) × (CoverSlot dR uR ⊕ (L × R)) → Bool
   | (.inl _, .inl _) => false
   | (.inl i, .inr e) => G e && decide (e.1 = i.1)
   | (.inr e, .inl j) => G e && decide (e.2 = j.1)
   | (.inr e, .inr f) => decide (e = f)
 
--- Normalize the external entry by the mass at its incident vertex.
+private def coveredSlots {V E : Type*} [Fintype V] [Fintype E]
+    (d u : V → ℕ) : Finset (CoverSlot d u ⊕ E) :=
+  univ.filter fun v => (match v with
+    | .inl ⟨_, .inl _⟩ => true
+    | .inl ⟨_, .inr _⟩ => false
+    | .inr _ => true) = true
+
+-- All slots of a given kind get the same fraction of each incident edge.
+private noncomputable def slotFraction {d u : ℕ} (mass : ℝ) :
+    Fin d ⊕ Fin (u - d) → ℝ
+  | .inl _ => 1 / mass
+  | .inr _ => ((mass - d) / (u - d : ℕ)) / mass
+
+private theorem slotFraction_nonneg {d u : ℕ} {mass : ℝ} (hd : (d : ℝ) ≤ mass)
+    (k : Fin d ⊕ Fin (u - d)) : 0 ≤ slotFraction mass k := by
+  have hm := (Nat.cast_nonneg _).trans hd
+  cases k with
+  | inl k => exact div_nonneg zero_le_one hm
+  | inr k => exact div_nonneg (div_nonneg (sub_nonneg.mpr hd) (Nat.cast_nonneg _)) hm
+
+private theorem slotFraction_mandatory {d u : ℕ} {mass : ℝ}
+    (hd : (d : ℝ) ≤ mass) (k : Fin d) :
+    mass * slotFraction mass (Sum.inl k : Fin d ⊕ Fin (u - d)) = 1 := by
+  have hpos : (0 : ℝ) < d := by exact_mod_cast (Nat.zero_lt_of_lt k.isLt)
+  simp [slotFraction, (hpos.trans_le hd).ne']
+
+private theorem slotFraction_mass {d u : ℕ} {mass : ℝ}
+    (hd : (d : ℝ) ≤ mass) (hu : mass ≤ u) (k : Fin d ⊕ Fin (u - d)) :
+    mass * slotFraction mass k ≤ 1 := by
+  cases k with
+  | inl k => exact (slotFraction_mandatory hd k).le
+  | inr k =>
+    have hpos : (0 : ℝ) < (u - d : ℕ) := by exact_mod_cast (Nat.zero_lt_of_lt k.isLt)
+    have hdu : d ≤ u := by exact_mod_cast hd.trans hu
+    have hle : mass - d ≤ ((u - d : ℕ) : ℝ) := by rwa [Nat.cast_sub hdu, sub_le_sub_iff_right]
+    by_cases hz : mass = 0
+    · simp [hz]
+    · rw [slotFraction, ← mul_div_assoc, mul_div_cancel_left₀ _ hz]
+      exact (div_le_one hpos).mpr hle
+
+private theorem sum_slotFraction {d u : ℕ} {mass : ℝ}
+    (hd : (d : ℝ) ≤ mass) (hu : mass ≤ u) (hm : mass ≠ 0) :
+    ∑ k : Fin d ⊕ Fin (u - d), slotFraction mass k = 1 := by
+  simp only [Fintype.sum_sum_type, slotFraction, sum_const, card_univ, Fintype.card_fin,
+    nsmul_eq_mul, ← mul_div_assoc, mul_one, ← add_div]
+  by_cases hdu : d = u
+  · subst u
+    have heq := le_antisymm hd hu
+    simp [heq, hm]
+  · have hle : d ≤ u := by exact_mod_cast hd.trans hu
+    have hn : ((u - d : ℕ) : ℝ) ≠ 0 := by
+      exact_mod_cast (Nat.sub_pos_of_lt (lt_of_le_of_ne hle hdu)).ne'
+    rw [mul_div_cancel_left₀ _ hn, add_sub_cancel, div_self hm]
+
 private noncomputable def coverSpoke {V E : Type*} [DecidableEq V]
-    (endpoint : E → V) (weight : E → ℝ) (mass : V → ℝ) (v : V) (e : E) : ℝ :=
-  if endpoint e = v then weight e / mass v else 0
+    {d u : V → ℕ} (endpoint : E → V) (weight : E → ℝ) (mass : V → ℝ)
+    (s : CoverSlot d u) (e : E) : ℝ :=
+  if endpoint e = s.1 then weight e * slotFraction (mass s.1) s.2 else 0
 
 private theorem coverSpoke_nonneg {V E : Type*} [DecidableEq V]
-    (endpoint : E → V) {weight : E → ℝ} {mass : V → ℝ} {v : V} {e : E}
-    (hw : 0 ≤ weight e) (hm : 0 ≤ mass v) :
-    0 ≤ coverSpoke endpoint weight mass v e := by
+    {d u : V → ℕ} (endpoint : E → V) {weight : E → ℝ} {mass : V → ℝ}
+    {s : CoverSlot d u} {e : E} (hw : 0 ≤ weight e) (hm : (d s.1 : ℝ) ≤ mass s.1) :
+    0 ≤ coverSpoke endpoint weight mass s e := by
   unfold coverSpoke
   split
-  · exact div_nonneg hw hm
+  · exact mul_nonneg hw (slotFraction_nonneg hm s.2)
   · exact le_rfl
 
 private theorem coverSpoke_zero {V E : Type*} [DecidableEq V]
-    (endpoint : E → V) {G : E → Bool} {weight : E → ℝ} {mass : V → ℝ} {v : V} {e : E}
-    (hz : G e = false → weight e = 0) (h : (G e && decide (endpoint e = v)) = false) :
-    coverSpoke endpoint weight mass v e = 0 := by
-  by_cases he : endpoint e = v
+    {d u : V → ℕ} (endpoint : E → V) {G : E → Bool} {weight : E → ℝ} {mass : V → ℝ}
+    {s : CoverSlot d u} {e : E}
+    (hz : G e = false → weight e = 0) (h : (G e && decide (endpoint e = s.1)) = false) :
+    coverSpoke endpoint weight mass s e = 0 := by
+  by_cases he : endpoint e = s.1
   · have hg : G e = false := by simpa [he] using h
     simp [coverSpoke, he, hz hg]
   · simp [coverSpoke, he]
 
-private theorem coverSpoke_capacity {V E : Type*} [Fintype V] [DecidableEq V]
-    (endpoint : E → V) (d : V → ℕ) {weight : E → ℝ} {mass : V → ℝ} {e : E}
-    (hw : 0 ≤ weight e) (hm : (d (endpoint e) : ℝ) ≤ mass (endpoint e)) :
-    (∑ v : CoverSlot d, coverSpoke endpoint weight mass v.1 e) + (1 - weight e) ≤ 1 := by
-  simp only [Fintype.sum_sigma, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul,
-    coverSpoke, mul_ite, mul_zero, sum_ite_eq, mem_univ, ite_true]
-  have h := mul_le_mul_of_nonneg_right hm (div_nonneg hw ((Nat.cast_nonneg _).trans hm))
-  have hmass : mass (endpoint e) * (weight e / mass (endpoint e)) ≤ weight e := by
-    by_cases hz : mass (endpoint e) = 0
-    · simpa [hz] using hw
-    · rw [← mul_div_assoc, mul_div_cancel_left₀ _ hz]
-  exact (add_le_add_left (h.trans hmass) _).trans_eq (add_sub_cancel _ _)
+private theorem sum_coverSpoke_slots {V E : Type*} [Fintype V] [DecidableEq V]
+    {d u : V → ℕ} (endpoint : E → V) {weight : E → ℝ} {mass : V → ℝ} (e : E)
+    (hd : (d (endpoint e) : ℝ) ≤ mass (endpoint e)) (hu : mass (endpoint e) ≤ u (endpoint e))
+    (hzero : mass (endpoint e) = 0 → weight e = 0) :
+    ∑ s : CoverSlot d u, coverSpoke endpoint weight mass s e = weight e := by
+  simp only [Fintype.sum_sigma, coverSpoke,
+    sum_ite_irrel, sum_const_zero, sum_ite_eq, mem_univ, ite_true]
+  by_cases hm : mass (endpoint e) = 0
+  · simp [hzero hm]
+  · rw [← mul_sum, sum_slotFraction hd hu hm, mul_one]
 
-private noncomputable def coverLift (dL : L → ℕ) (dR : R → ℕ) (x : Matrix L R ℝ) :
-    Matrix (CoverSlot dL ⊕ (L × R)) (CoverSlot dR ⊕ (L × R)) ℝ :=
+private noncomputable def coverLift (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ)
+    (x : Matrix L R ℝ) : Matrix (CoverSlot dL uL ⊕ (L × R)) (CoverSlot dR uR ⊕ (L × R)) ℝ :=
   of fun
     | .inl _, .inl _ => 0
-    | .inl i, .inr e => coverSpoke Prod.fst (fun f => x f.1 f.2) (fun k => ∑ j, x k j) i.1 e
-    | .inr e, .inl j => coverSpoke Prod.snd (fun f => x f.1 f.2) (fun k => ∑ i, x i k) j.1 e
+    | .inl i, .inr e => coverSpoke Prod.fst (fun f => x f.1 f.2) (fun k => ∑ j, x k j) i e
+    | .inr e, .inl j => coverSpoke Prod.snd (fun f => x f.1 f.2) (fun k => ∑ i, x i k) j e
     | .inr e, .inr f => diagonal (fun e => 1 - x e.1 e.2) e f
 
-private theorem coverLift_mem {G : L × R → Bool} {dL : L → ℕ} {dR : R → ℕ}
-    {x : Matrix L R ℝ} (hx : x ∈ degreeCoverPolytope G dL dR) :
-    coverLift dL dR x ∈ matchingPolytopeWithCoverage (coverGadget G dL dR)
-      (univ.map ⟨Sum.inl, Sum.inl_injective⟩) (univ.map ⟨Sum.inl, Sum.inl_injective⟩) := by
-  obtain ⟨hb, hz, hr, hc⟩ := hx
-  let weight (e : L × R) := x e.1 e.2
-  let rowMass (i : L) := ∑ j, x i j
-  let colMass (j : R) := ∑ i, x i j
-  have row (i : CoverSlot dL) : ∑ v, coverLift dL dR x (.inl i) v = 1 := by
-    have hpos : (0 : ℝ) < dL i.1 := by exact_mod_cast (Nat.zero_lt_of_lt i.2.isLt)
-    simp [coverLift, coverSpoke, Fintype.sum_sum_type, Fintype.sum_prod_type_right, ← sum_div,
-      (hpos.trans_le (hr i.1)).ne']
-  have col (j : CoverSlot dR) : ∑ u, coverLift dL dR x u (.inl j) = 1 := by
-    have hpos : (0 : ℝ) < dR j.1 := by exact_mod_cast (Nat.zero_lt_of_lt j.2.isLt)
-    simp [coverLift, coverSpoke, Fintype.sum_sum_type, Fintype.sum_prod_type, ← sum_div,
-      (hpos.trans_le (hc j.1)).ne']
+private theorem coverLift_mem {G : L × R → Bool} {dL uL : L → ℕ} {dR uR : R → ℕ}
+    {x : Matrix L R ℝ} (hx : x ∈ degreeIntervalPolytope G dL dR uL uR) :
+    coverLift dL dR uL uR x ∈ matchingPolytopeWithCoverage (coverGadget G dL dR uL uR)
+      (coveredSlots dL uL) (coveredSlots dR uR) := by
+  obtain ⟨⟨hb, hz, hr, hc⟩, hu, hv⟩ := hx
+  let A := coverLift dL dR uL uR x
+  have row (i : CoverSlot dL uL) :
+      ∑ v, A (.inl i) v = (∑ j, x i.1 j) * slotFraction (∑ j, x i.1 j) i.2 := by
+    simp [A, coverLift, coverSpoke, Fintype.sum_sum_type, Fintype.sum_prod_type_right, sum_mul]
+  have col (j : CoverSlot dR uR) :
+      ∑ u, A u (.inl j) = (∑ i, x i j.1) * slotFraction (∑ i, x i j.1) j.2 := by
+    simp [A, coverLift, coverSpoke, Fintype.sum_sum_type, Fintype.sum_prod_type, sum_mul]
+  have portRow (e : L × R) : ∑ v, A (.inr e) v = 1 := by
+    have he := sum_coverSpoke_slots (d := dR) (u := uR) Prod.snd
+      (weight := fun f => x f.1 f.2) (mass := fun j => ∑ i, x i j) e (hc e.2) (hv e.2)
+      (fun h => (sum_eq_zero_iff_of_nonneg (fun i _ => (hb i e.2).1)).mp h e.1 (mem_univ _))
+    simp [A, coverLift, Fintype.sum_sum_type, diagonal_apply, he]
+  have portCol (e : L × R) : ∑ u, A u (.inr e) = 1 := by
+    have he := sum_coverSpoke_slots (d := dL) (u := uL) Prod.fst
+      (weight := fun f => x f.1 f.2) (mass := fun i => ∑ j, x i j) e (hr e.1) (hu e.1)
+      (fun h => (sum_eq_zero_iff_of_nonneg (fun j _ => (hb e.1 j).1)).mp h e.2 (mem_univ _))
+    simp [A, coverLift, Fintype.sum_sum_type, diagonal_apply, he]
   refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_⟩
   · rintro (i | e) (j | f)
     · exact le_rfl
-    · exact coverSpoke_nonneg Prod.fst (weight := weight) (mass := rowMass) (hb f.1 f.2).1
-        ((Nat.cast_nonneg _).trans (hr i.1))
-    · exact coverSpoke_nonneg Prod.snd (weight := weight) (mass := colMass) (hb e.1 e.2).1
-        ((Nat.cast_nonneg _).trans (hc j.1))
-    · by_cases he : e = f <;> simp [coverLift, he, (hb f.1 f.2).2]
+    · exact coverSpoke_nonneg Prod.fst (s := i) (e := f)
+        (weight := fun e => x e.1 e.2) (mass := fun k => ∑ j, x k j) (hb f.1 f.2).1 (hr i.1)
+    · exact coverSpoke_nonneg Prod.snd (s := j) (e := e)
+        (weight := fun f => x f.1 f.2) (mass := fun k => ∑ i, x i k) (hb e.1 e.2).1 (hc j.1)
+    · by_cases he : e = f <;> simp [coverLift, he, sub_nonneg.mpr (hb f.1 f.2).2]
   · rintro (i | e) (j | f) h
     · rfl
-    · exact coverSpoke_zero Prod.fst (weight := weight) (mass := rowMass) (hz f.1 f.2) h
-    · exact coverSpoke_zero Prod.snd (weight := weight) (mass := colMass) (hz e.1 e.2) h
+    · exact coverSpoke_zero Prod.fst (s := i) (e := f)
+        (weight := fun e => x e.1 e.2) (mass := fun k => ∑ j, x k j) (hz f.1 f.2) h
+    · exact coverSpoke_zero Prod.snd (s := j) (e := e)
+        (weight := fun f => x f.1 f.2) (mass := fun k => ∑ i, x i k) (hz e.1 e.2) h
     · have hne : e ≠ f := by simpa [coverGadget] using h
       simp [coverLift, hne]
   · rintro (i | e)
-    · exact (row i).le
-    · simpa only [coverLift, Fintype.sum_sum_type, of_apply, diagonal_apply, sum_ite_eq,
-        mem_univ, ite_true, weight, colMass] using
-        coverSpoke_capacity Prod.snd dR (weight := weight) (mass := colMass) (hb e.1 e.2).1 (hc e.2)
+    · rw [row]
+      exact slotFraction_mass (hr i.1) (hu i.1) i.2
+    · exact (portRow e).le
   · rintro (j | e)
-    · exact (col j).le
-    · simpa only [coverLift, Fintype.sum_sum_type, of_apply, diagonal_apply, sum_ite_eq',
-        mem_univ, ite_true, weight, rowMass] using
-        coverSpoke_capacity Prod.fst dL (weight := weight) (mass := rowMass) (hb e.1 e.2).1 (hr e.1)
-  · exact forall_mem_map.mpr fun i _ => row i
-  · exact forall_mem_map.mpr fun j _ => col j
+    · rw [col]
+      exact slotFraction_mass (hc j.1) (hv j.1) j.2
+    · exact (portCol e).le
+  · rintro (⟨i, k | k⟩ | e) h
+    · rw [row]
+      exact slotFraction_mandatory (hr i) k
+    · simp [coveredSlots] at h
+    · exact portRow e
+  · rintro (⟨j, k | k⟩ | e) h
+    · rw [col]
+      exact slotFraction_mandatory (hc j) k
+    · simp [coveredSlots] at h
+    · exact portCol e
 
 omit [Fintype L] [Fintype R] [DecidableEq L] [DecidableEq R] in
-private noncomputable def coverProjection (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
-    Matrix (CoverSlot dL ⊕ (L × R)) (CoverSlot dR ⊕ (L × R)) ℝ →ᵃ[ℝ] Matrix L R ℝ :=
-  let internal : Matrix (CoverSlot dL ⊕ (L × R)) (CoverSlot dR ⊕ (L × R)) ℝ →ₗ[ℝ] Matrix L R ℝ :=
+private noncomputable def coverProjection (G : L × R → Bool)
+    (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ) :
+    Matrix (CoverSlot dL uL ⊕ (L × R)) (CoverSlot dR uR ⊕ (L × R)) ℝ →ᵃ[ℝ] Matrix L R ℝ :=
+  let internal :
+      Matrix (CoverSlot dL uL ⊕ (L × R)) (CoverSlot dR uR ⊕ (L × R)) ℝ →ₗ[ℝ] Matrix L R ℝ :=
     LinearMap.pi fun i => LinearMap.pi fun j =>
       if G (i, j) = true then entryLinearMap ℝ ℝ (.inr (i, j)) (.inr (i, j)) else 0
   AffineMap.const ℝ _ (of fun i j => if G (i, j) = true then 1 else 0) - internal.toAffineMap
 
 omit [Fintype L] [Fintype R] [DecidableEq L] [DecidableEq R] in
-private theorem coverProjection_apply (G : L × R → Bool) {dL : L → ℕ} {dR : R → ℕ}
-    (A : Matrix (CoverSlot dL ⊕ (L × R)) (CoverSlot dR ⊕ (L × R)) ℝ) (i : L) (j : R) :
-    coverProjection G dL dR A i j =
+private theorem coverProjection_apply (G : L × R → Bool) {dL uL : L → ℕ} {dR uR : R → ℕ}
+    (A : Matrix (CoverSlot dL uL ⊕ (L × R)) (CoverSlot dR uR ⊕ (L × R)) ℝ) (i : L) (j : R) :
+    coverProjection G dL dR uL uR A i j =
       if G (i, j) = true then 1 - A (.inr (i, j)) (.inr (i, j)) else 0 := by
   change (if G (i, j) = true then 1 else 0) -
     (if G (i, j) = true then entryLinearMap ℝ ℝ (.inr (i, j)) (.inr (i, j)) else 0) A = _
   split <;> simp_all
 
--- The auxiliary IDs matched to slots at a fixed vertex give distinct projected neighbors.
-private theorem demand_le_projected_degree {V W E T : Type*} {d : V → ℕ} {v : V}
-    {P : (CoverSlot d ⊕ E) → (W ⊕ E) → Prop}
-    {edge : T → E} {valid : T → Prop} {neighbors : Finset T}
-    (hcovered : ∀ k : Fin (d v), ∃ u, P (.inl ⟨v, k⟩) u)
-    (hedge : ∀ k u, P (.inl ⟨v, k⟩) u → ∃ t, u = .inr (edge t) ∧ valid t)
-    (hmem : ∀ t, valid t → ¬ P (.inr (edge t)) (.inr (edge t)) → t ∈ neighbors)
-    (huniq : ∀ a b u, P a u → P b u → a = b) :
-    d v ≤ #neighbors := by
-  have h : ∀ k : Fin (d v), ∃ t : neighbors, P (.inl ⟨v, k⟩) (.inr (edge t)) := by
-    intro k
-    obtain ⟨u, hu⟩ := hcovered k
-    obtain ⟨t, rfl, ht⟩ := hedge k u hu
-    exact ⟨⟨t, hmem t ht fun hi => Sum.inl_ne_inr (huniq _ _ _ hu hi)⟩, hu⟩
-  choose mate hmate using h
-  have hinj : Function.Injective mate := by
-    intro k k' hk
-    have heq := huniq _ _ _ (hmate k) (hk ▸ hmate k')
-    exact eq_of_heq (Sigma.mk.inj_iff.mp (Sum.inl_injective heq)).2
-  simpa only [Fintype.card_fin, Fintype.card_coe] using Fintype.card_le_of_injective mate hinj
-
-omit [Fintype L] [Fintype R] in
-private theorem coverProjection_matchingIndicator [Finite L] [Finite R]
-    {G : L × R → Bool} {dL : L → ℕ} {dR : R → ℕ}
-    {M : Finset ((CoverSlot dL ⊕ (L × R)) × (CoverSlot dR ⊕ (L × R)))}
-    (hM : IsMatching (coverGadget G dL dR) M)
-    (hl : ∀ i : CoverSlot dL, Sum.inl i ∈ matchedLeft M)
-    (hr : ∀ j : CoverSlot dR, Sum.inl j ∈ matchedRight M) :
-    coverProjection G dL dR (matchingIndicator M) ∈
-      matchingIndicator '' {N | IsDegreeCover G dL dR N} := by
+-- Saturation at a port writes its projected weight as the sum over external connections.
+private theorem projected_port {V E : Type*} [Fintype V] [Fintype E]
+    {d u : V → ℕ} {G : E → Bool} (A : (CoverSlot d u ⊕ E) → E → ℝ) (e : E)
+    (hport : ∑ a, A a e = 1)
+    (hoff : ∀ f, f ≠ e → A (.inr f) e = 0)
+    (hz : G e = false → ∀ s, A (.inl s) e = 0) :
+    (if G e = true then 1 - A (.inr e) e else 0) = ∑ s, A (.inl s) e := by
   classical
-  let _ := Fintype.ofFinite L
-  let _ := Fintype.ofFinite R
-  let N : Finset (L × R) :=
-    (bipartiteEdges G).filter fun e => (Sum.inr e, Sum.inr e) ∉ M
+  cases hg : G e
+  · simp [hz hg]
+  · have hinternal : ∑ f, A (.inr f) e = A (.inr e) e :=
+      sum_eq_single_of_mem e (mem_univ e) fun f _ h => hoff f h
+    rw [Fintype.sum_sum_type, hinternal] at hport
+    simp only [ite_true]
+    rw [← hport, add_sub_cancel_right]
+
+-- By incidence, summing projected weights at a vertex counts exactly its slot sums.
+private theorem projected_degree_bounds {V E : Type*} [Fintype V] [Fintype E] [DecidableEq V]
+    {d u : V → ℕ} (endpoint : E → V) (A : CoverSlot d u → E → ℝ) (p : E → ℝ) (v : V)
+    (hdu : d v ≤ u v) (hp : ∀ e, p e = ∑ s, A s e)
+    (hz : ∀ s e, endpoint e ≠ s.1 → A s e = 0)
+    (hn : ∀ s e, 0 ≤ A s e) (hu : ∀ s, ∑ e, A s e ≤ 1)
+    (hd : ∀ k : Fin (d v), ∑ e, A ⟨v, .inl k⟩ e = 1) :
+    (d v : ℝ) ≤ ∑ e, (if endpoint e = v then p e else 0) ∧
+      (∑ e, (if endpoint e = v then p e else 0)) ≤ (u v : ℝ) := by
+  have hsum : (∑ e, (if endpoint e = v then p e else 0)) =
+      ∑ k : Fin (d v) ⊕ Fin (u v - d v), ∑ e, A ⟨v, k⟩ e := by
+    rw [sum_comm]
+    apply sum_congr rfl
+    intro e _
+    rw [hp, Fintype.sum_sigma]
+    by_cases hv : endpoint e = v
+    · subst v
+      rw [ite_eq_left rfl, sum_eq_single_of_mem (endpoint e) (mem_univ _)]
+      intro w _ hw
+      have hzero (k : Fin (d w) ⊕ Fin (u w - d w)) : A ⟨w, k⟩ e = 0 := hz ⟨w, k⟩ e hw.symm
+      simp only [hzero, sum_const_zero]
+    · have hzero (k : Fin (d v) ⊕ Fin (u v - d v)) : A ⟨v, k⟩ e = 0 := hz ⟨v, k⟩ e hv
+      simp only [hv, ite_false, hzero, sum_const_zero]
+  rw [hsum, Fintype.sum_sum_type]
+  simp only [hd, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+  have hle := sum_le_sum (g := fun _ => (1 : ℝ)) (s := univ)
+    (fun (k : Fin (u v - d v)) _ => hu ⟨v, .inr k⟩)
+  simp only [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one, Nat.cast_sub hdu] at hle
+  refine ⟨le_add_of_nonneg_right (sum_nonneg fun _ _ => sum_nonneg fun _ _ => hn _ _), ?_⟩
+  simpa only [add_comm] using (le_sub_iff_add_le.mp hle)
+
+private theorem coverProjection_mem {G : L × R → Bool} {dL uL : L → ℕ} {dR uR : R → ℕ}
+    (hL : ∀ i, dL i ≤ uL i) (hR : ∀ j, dR j ≤ uR j)
+    {A : Matrix (CoverSlot dL uL ⊕ (L × R)) (CoverSlot dR uR ⊕ (L × R)) ℝ}
+    (hA : A ∈ matchingPolytopeWithCoverage (coverGadget G dL dR uL uR)
+      (coveredSlots dL uL) (coveredSlots dR uR)) :
+    coverProjection G dL dR uL uR A ∈ degreeIntervalPolytope G dL dR uL uR := by
+  obtain ⟨⟨hn, hz, hrow, hcol⟩, hl, hr⟩ := hA
+  let p (e : L × R) := coverProjection G dL dR uL uR A e.1 e.2
+  have left (e : L × R) : p e = ∑ s : CoverSlot dL uL, A (.inl s) (.inr e) := by
+    dsimp only [p]
+    rw [coverProjection_apply]
+    exact projected_port (fun a f => A a (.inr f)) e (hr _ (by simp [coveredSlots]))
+      (fun f hf => hz _ _ (by simp [coverGadget, hf]))
+      (fun hg s => hz _ _ (by simp [coverGadget, hg]))
+  have right (e : L × R) : p e = ∑ s : CoverSlot dR uR, A (.inr e) (.inl s) := by
+    dsimp only [p]
+    rw [coverProjection_apply]
+    exact projected_port (fun a f => A (.inr f) a) e (hl _ (by simp [coveredSlots]))
+      (fun f hf => hz _ _ (by simp [coverGadget, Ne.symm hf]))
+      (fun hg s => hz _ _ (by simp [coverGadget, hg]))
+  have hslot (s : CoverSlot dL uL) (t : CoverSlot dR uR) : A (.inl s) (.inl t) = 0 :=
+    hz _ _ rfl
+  have row (i : L) : (dL i : ℝ) ≤ ∑ j, p (i, j) ∧ ∑ j, p (i, j) ≤ (uL i : ℝ) := by
+    simpa [Fintype.sum_prod_type_right] using
+      projected_degree_bounds Prod.fst (fun s e => A (.inl s) (.inr e)) p i (hL i) left
+        (fun s e he => hz _ _ (by simp [coverGadget, he])) (fun s e => hn _ _)
+        (fun s => by
+          simpa only [Fintype.sum_sum_type, hslot, sum_const_zero, zero_add] using hrow (.inl s))
+        (fun k => by simpa only [Fintype.sum_sum_type, hslot, sum_const_zero, zero_add] using
+          (hl (.inl ⟨i, .inl k⟩) (by simp [coveredSlots])))
+  have col (j : R) : (dR j : ℝ) ≤ ∑ i, p (i, j) ∧ ∑ i, p (i, j) ≤ (uR j : ℝ) := by
+    simpa [Fintype.sum_prod_type] using
+      projected_degree_bounds Prod.snd (fun s e => A (.inr e) (.inl s)) p j (hR j) right
+        (fun s e he => hz _ _ (by simp [coverGadget, he])) (fun s e => hn _ _)
+        (fun s => by
+          simpa only [Fintype.sum_sum_type, hslot, sum_const_zero, zero_add] using hcol (.inl s))
+        (fun k => by simpa only [Fintype.sum_sum_type, hslot, sum_const_zero, zero_add] using
+          (hr (.inl ⟨j, .inl k⟩) (by simp [coveredSlots])))
+  refine ⟨⟨?_, ?_, fun i => (row i).1, fun j => (col j).1⟩, fun i => (row i).2, fun j => (col j).2⟩
+  · intro i j
+    constructor
+    · change 0 ≤ p (i, j)
+      rw [left]
+      exact sum_nonneg fun _ _ => hn _ _
+    · rw [coverProjection_apply]
+      split
+      · exact sub_le_self _ (hn _ _)
+      · exact zero_le_one
+  · intro i j h
+    simp [coverProjection_apply, h]
+
+private theorem coverProjection_indicator {G : L × R → Bool} {dL uL : L → ℕ} {dR uR : R → ℕ}
+    (hL : ∀ i, dL i ≤ uL i) (hR : ∀ j, dR j ≤ uR j)
+    {M : Finset ((CoverSlot dL uL ⊕ (L × R)) × (CoverSlot dR uR ⊕ (L × R)))}
+    (hM : matchingIndicator M ∈ matchingPolytopeWithCoverage (coverGadget G dL dR uL uR)
+      (coveredSlots dL uL) (coveredSlots dR uR)) :
+    coverProjection G dL dR uL uR (matchingIndicator M) ∈
+      matchingIndicator '' {N | IsDegreeCover G dL dR N ∧
+        (∀ i, #(N.filter fun e => e.1 = i) ≤ uL i) ∧
+        ∀ j, #(N.filter fun e => e.2 = j) ≤ uR j} := by
+  classical
+  let N : Finset (L × R) := (bipartiteEdges G).filter fun e => (Sum.inr e, Sum.inr e) ∉ M
   have mem_N e : e ∈ N ↔ G e = true ∧ (Sum.inr e, Sum.inr e) ∉ M := by
     rw [mem_filter, mem_bipartiteEdges]
-  refine ⟨N, ⟨fun e he => ((mem_N e).mp he).1, ?_, ?_⟩, ?_⟩
-  · intro i
-    rw [← card_filter_left]
-    refine demand_le_projected_degree (edge := Prod.mk i) (valid := fun j => G (i, j) = true)
-      (fun k => mem_matchedLeft.mp (hl ⟨i, k⟩)) ?_ ?_ hM.2.2
-    · rintro k (j | ⟨i', j⟩) he
-      · cases hM.1 _ he
-      · have ⟨hg, hi⟩ : G (i', j) = true ∧ i' = i := by
-          simpa [coverGadget] using hM.1 _ he
-        exact ⟨j, by rw [hi], hi ▸ hg⟩
-    · exact fun j hg hn => mem_filter.mpr ⟨mem_univ _, (mem_N _).mpr ⟨hg, hn⟩⟩
-  · intro j
-    rw [← card_filter_right]
-    refine demand_le_projected_degree (P := fun t u => (u, t) ∈ M)
-      (edge := fun i => (i, j)) (valid := fun i => G (i, j) = true)
-      (fun k => mem_matchedRight.mp (hr ⟨j, k⟩)) ?_ ?_ (fun a b u => hM.2.1 u a b)
-    · rintro k (i | ⟨i, j'⟩) he
-      · cases hM.1 _ he
-      · have ⟨hg, hj⟩ : G (i, j') = true ∧ j' = j := by
-          simpa [coverGadget] using hM.1 _ he
-        exact ⟨i, by rw [hj], hj ▸ hg⟩
-    · exact fun i hg hn => mem_filter.mpr ⟨mem_univ _, (mem_N _).mpr ⟨hg, hn⟩⟩
-  · ext i j
+  have heq : matchingIndicator N = coverProjection G dL dR uL uR (matchingIndicator M) := by
+    ext i j
     rw [coverProjection_apply]
     by_cases hg : G (i, j) = true <;>
       by_cases hm : (Sum.inr (i, j), Sum.inr (i, j)) ∈ M <;>
       simp [matchingIndicator, mem_N, hg, hm]
+  have hN : matchingIndicator N ∈ degreeIntervalPolytope G dL dR uL uR := by
+    rw [heq]
+    exact coverProjection_mem hL hR hM
+  exact ⟨N, (matchingIndicator_mem_degreeIntervalPolytope_iff _ _ _ _ _ _).mp hN, heq⟩
+
+/-- The unit-box region with natural lower and upper degree bounds on both sides is the convex
+hull of indicators of graph edge sets satisfying those bounds. Infeasible intervals are allowed. -/
+theorem degreeIntervalPolytope_eq_convexHull (G : L × R → Bool)
+    (dL : L → ℕ) (dR : R → ℕ) (uL : L → ℕ) (uR : R → ℕ) :
+    degreeIntervalPolytope G dL dR uL uR =
+      convexHull ℝ (matchingIndicator '' {M | IsDegreeCover G dL dR M ∧
+        (∀ i, #(M.filter fun e => e.1 = i) ≤ uL i) ∧
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ uR j}) := by
+  classical
+  refine Set.Subset.antisymm ?_ (convexHull_min ?_ (convex_degreeIntervalPolytope G dL dR uL uR))
+  · intro x hx
+    have hL i : dL i ≤ uL i := by exact_mod_cast (hx.1.2.2.1 i).trans (hx.2.1 i)
+    have hR j : dR j ≤ uR j := by exact_mod_cast (hx.1.2.2.2 j).trans (hx.2.2 j)
+    have hy := coverLift_mem hx
+    rw [matchingPolytopeWithCoverage_eq_convexHull] at hy
+    have hp := Set.mem_image_of_mem (coverProjection G dL dR uL uR) hy
+    rw [(coverProjection G dL dR uL uR).image_convexHull] at hp
+    have hproj : coverProjection G dL dR uL uR (coverLift dL dR uL uR x) = x := by
+      ext i j
+      rw [coverProjection_apply]
+      cases h : G (i, j)
+      · simpa only [h, Bool.false_eq_true, ite_false] using (hx.1.2.1 i j h).symm
+      · simp [coverLift]
+    refine hproj ▸ convexHull_mono ?_ hp
+    rintro _ ⟨_, ⟨M, hM, rfl⟩, rfl⟩
+    exact coverProjection_indicator hL hR
+      ((matchingIndicator_mem_matchingPolytopeWithCoverage_iff _ _ _ _).mpr hM)
+  · rintro _ ⟨M, hM, rfl⟩
+    exact (matchingIndicator_mem_degreeIntervalPolytope_iff _ _ _ _ _ _).mpr hM
 
 /-- The unit-box region with natural lower degree demands is the convex hull of indicators of
 edge sets that meet those demands. This equality includes infeasible demands. -/
 theorem degreeCoverPolytope_eq_convexHull (G : L × R → Bool) (dL : L → ℕ) (dR : R → ℕ) :
     degreeCoverPolytope G dL dR =
       convexHull ℝ (matchingIndicator '' {M | IsDegreeCover G dL dR M}) := by
-  refine Set.Subset.antisymm ?_ (convexHull_min ?_ (convex_degreeCoverPolytope G dL dR))
-  · intro x hx
-    have hy := coverLift_mem hx
-    rw [matchingPolytopeWithCoverage_eq_convexHull] at hy
-    have hp := Set.mem_image_of_mem (coverProjection G dL dR) hy
-    rw [(coverProjection G dL dR).image_convexHull] at hp
-    have hproj : coverProjection G dL dR (coverLift dL dR x) = x := by
-      ext i j
-      rw [coverProjection_apply]
-      cases h : G (i, j)
-      · simpa only [h, Bool.false_eq_true, ite_false] using (hx.2.1 i j h).symm
-      · simp [coverLift]
-    refine hproj ▸ convexHull_mono ?_ hp
-    rintro _ ⟨_, ⟨M, ⟨hM, hl, hr⟩, rfl⟩, rfl⟩
-    exact coverProjection_matchingIndicator hM
-      (fun i => hl (mem_map.mpr ⟨i, mem_univ _, rfl⟩))
-      (fun j => hr (mem_map.mpr ⟨j, mem_univ _, rfl⟩))
-  · rintro _ ⟨M, hM, rfl⟩
-    exact (matchingIndicator_mem_degreeCoverPolytope_iff G dL dR M).mpr hM
+  have hpoly : degreeIntervalPolytope G dL dR (fun _ => Fintype.card R) (fun _ => Fintype.card L) =
+      degreeCoverPolytope G dL dR := by
+    ext x
+    refine ⟨fun h => h.1, fun h => ⟨h, fun i => ?_, fun j => ?_⟩⟩
+    · simpa using sum_le_sum (s := univ) (g := fun _ => (1 : ℝ)) (fun j _ => (h.1 i j).2)
+    · simpa using sum_le_sum (s := univ) (g := fun _ => (1 : ℝ)) (fun i _ => (h.1 i j).2)
+  have hsets :
+      {M | IsDegreeCover G dL dR M ∧
+        (∀ i : L, #(M.filter fun e => e.1 = i) ≤ Fintype.card R) ∧
+        ∀ j : R, #(M.filter fun e => e.2 = j) ≤ Fintype.card L} =
+      {M | IsDegreeCover G dL dR M} := by
+    ext M
+    simp only [Set.mem_ofPred_eq]
+    rw [← matchingIndicator_mem_degreeIntervalPolytope_iff G dL dR
+      (fun _ => Fintype.card R) (fun _ => Fintype.card L) M, hpoly,
+      matchingIndicator_mem_degreeCoverPolytope_iff]
+  rw [← hpoly, degreeIntervalPolytope_eq_convexHull, hsets]
 
 -- A finite edge set can meet demands on infinite vertex types.
 private example :
@@ -355,5 +523,62 @@ private example :
   have h := hx.2.2.2 ()
   simp only [Fintype.sum_unique, Nat.cast_ofNat] at h
   exact (by norm_num : ¬ (2 : ℝ) ≤ 1) (h.trans (hx.1 () ()).2)
+
+-- On a disconnected graph, one tight interval requires its edge and the other forbids its edge.
+private example :
+    let G : Bool × Bool → Bool := fun e => e.1 == e.2
+    let d : Bool → ℕ := fun v => if v then 0 else 1
+    matchingIndicator {(false, false)} ∈
+      convexHull ℝ (matchingIndicator '' {M | IsDegreeCover G d d M ∧
+        (∀ i, #(M.filter fun e => e.1 = i) ≤ d i) ∧
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ d j}) := by
+  intro G d
+  rw [← degreeIntervalPolytope_eq_convexHull, matchingIndicator_mem_degreeIntervalPolytope_iff]
+  unfold IsDegreeCover
+  decide
+
+-- Each row and column has mass 3/2, strictly between the lower and upper bounds.
+private example :
+    (of fun (_ _ : Bool) => (3 / 4 : ℝ)) ∈
+      convexHull ℝ (matchingIndicator '' {M |
+        IsDegreeCover (fun _ : Bool × Bool => true) (fun _ => 1) (fun _ => 1) M ∧
+        (∀ i, #(M.filter fun e => e.1 = i) ≤ 2) ∧
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ 2}) := by
+  rw [← degreeIntervalPolytope_eq_convexHull]
+  norm_num [degreeIntervalPolytope, degreeCoverPolytope, Fintype.sum_bool, Matrix.of_apply]
+
+-- A positive lower bound and a zero upper bound at the same endpoint give an empty hull.
+private example :
+    convexHull ℝ (matchingIndicator '' {M |
+      IsDegreeCover (fun _ : Unit × Unit => true) (fun _ => 1) (fun _ => 0) M ∧
+      (∀ i, #(M.filter fun e => e.1 = i) ≤ 0) ∧
+      ∀ j, #(M.filter fun e => e.2 = j) ≤ 1}) = ∅ := by
+  rw [← degreeIntervalPolytope_eq_convexHull]
+  apply Set.not_nonempty_iff_eq_empty.mp
+  rintro ⟨x, hx⟩
+  have h := (hx.1.2.2.1 ()).trans (hx.2.1 ())
+  norm_num at h
+
+-- With an empty opposite side, an optional slot can remain unmatched at a zero-mass vertex.
+private example :
+    matchingIndicator (∅ : Finset (Unit × Fin 0)) ∈
+      convexHull ℝ (matchingIndicator '' {M |
+        IsDegreeCover (fun _ : Unit × Fin 0 => true) (fun _ => 0) (fun _ => 0) M ∧
+        (∀ i, #(M.filter fun e => e.1 = i) ≤ 1) ∧
+        ∀ j, #(M.filter fun e => e.2 = j) ≤ 0}) := by
+  rw [← degreeIntervalPolytope_eq_convexHull, matchingIndicator_mem_degreeIntervalPolytope_iff]
+  unfold IsDegreeCover
+  decide
+
+-- On one supported edge, the zero lift has a port and an optional slot on each side.
+-- The zero row and column masses exercise both port saturation calls at mass zero.
+private example :
+    coverLift (fun _ => 0) (fun _ => 0) (fun _ => 1) (fun _ => 1) (0 : Matrix Unit Unit ℝ) ∈
+      matchingPolytopeWithCoverage
+        (coverGadget (fun _ : Unit × Unit => true) (fun _ => 0) (fun _ => 0)
+          (fun _ => 1) (fun _ => 1))
+        (coveredSlots (fun _ => 0) (fun _ => 1)) (coveredSlots (fun _ => 0) (fun _ => 1)) := by
+  apply coverLift_mem
+  norm_num [degreeIntervalPolytope, degreeCoverPolytope]
 
 end Cslib.Algorithms.Lean.MaxFlow
