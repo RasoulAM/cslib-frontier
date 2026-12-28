@@ -5,7 +5,7 @@
 """Run sharded `leanexport` + `lake check --from-export` verification across the library.
 
 Partitions every Lean module under `CslibFrontier/` and `CslibFrontierResults/` into
-20 disjoint domain shards ending in a catch-all `core-other` shard so newly added
+22 disjoint domain shards ending in a catch-all `core-other` shard so newly added
 top-level directories are covered automatically and never dropped silently.
 
 Each shard stays safely within a 16 GiB RAM runner (`ubuntu-24.04`) by:
@@ -81,7 +81,7 @@ class ShardSpec:
         )
 
 
-# Ordered 20-shard layout: first matching rule owns the module. The final rule is the
+# Ordered 22-shard layout: first matching rule owns the module. The final rule is the
 # catch-all `core-other` shard so any newly added top-level directory is covered
 # automatically. `max_batch_modules` bounds each `leanexport` invocation to <= 11.5 GiB
 # peak process-tree RSS on standard 16 GiB `ubuntu-24.04` runners, while
@@ -110,8 +110,8 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="computability-complexity-classes",
         prefixes=("CslibFrontier.Computability.Complexity.Classes",),
         description="Complexity classes, hierarchies, and separations",
-        max_batch_modules=400,
-        paranoid_max_batch_modules=380,
+        max_batch_modules=250,
+        paranoid_max_batch_modules=220,
     ),
     ShardSpec(
         name="computability-complexity-other",
@@ -129,6 +129,13 @@ SHARDS: tuple[ShardSpec, ...] = (
         max_batch_modules=1700,
     ),
     ShardSpec(
+        name="computability-pcp-games",
+        prefixes=("CslibFrontier.Computability.PCP.TwoProverGame",),
+        description="Two-prover games, quantum strategies, and PCP game rigidity",
+        max_batch_modules=300,
+        paranoid_max_batch_modules=250,
+    ),
+    ShardSpec(
         name="computability-comm-pcp",
         prefixes=(
             "CslibFrontier.Computability.Communication",
@@ -138,8 +145,11 @@ SHARDS: tuple[ShardSpec, ...] = (
             "CslibFrontier.Computability.Automata",
             "CslibFrontier.Computability.Languages",
         ),
-        description="Communication, PCP, distributed, automata, and formal languages",
-        max_batch_modules=700,
+        description=(
+            "Communication, PCP (excluding TwoProverGame), distributed, "
+            "automata, and formal languages"
+        ),
+        max_batch_modules=400,
     ),
     ShardSpec(
         name="computability-other",
@@ -170,9 +180,18 @@ SHARDS: tuple[ShardSpec, ...] = (
         max_batch_modules=1000,
     ),
     ShardSpec(
+        name="foundations-quantum",
+        prefixes=("CslibFrontier.Foundations.Quantum",),
+        description="Foundations quantum information, POVMs, and operator algebra",
+        max_batch_modules=350,
+        paranoid_max_batch_modules=250,
+    ),
+    ShardSpec(
         name="foundations-other",
         prefixes=("CslibFrontier.Foundations",),
-        description="Remaining Foundations submodules (Analysis, BooleanAnalysis, Quantum, etc.)",
+        description=(
+            "Remaining Foundations submodules (Analysis, BooleanAnalysis, Geometry, etc.)"
+        ),
         max_batch_modules=1350,
     ),
     ShardSpec(
@@ -186,8 +205,8 @@ SHARDS: tuple[ShardSpec, ...] = (
         name="crypto-protocols-other",
         prefixes=("CslibFrontier.Crypto.Protocols",),
         description="Remaining cryptographic protocols (MPC, PIR, VOLE, KEM, etc.)",
-        max_batch_modules=600,
-        paranoid_max_batch_modules=400,
+        max_batch_modules=320,
+        paranoid_max_batch_modules=240,
     ),
     ShardSpec(
         name="crypto-other",
