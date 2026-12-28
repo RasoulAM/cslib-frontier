@@ -7,7 +7,7 @@ Authors: Rasoul Akhavan Mahdavi
 module
 -- upstream: candidate
 
-public import CslibFrontier.Crypto.Computational.RLWE.PublicKey.Decrypt
+public import CslibFrontier.Crypto.Computational.RLWE.PublicKey
 public import CslibFrontier.Crypto.Computational.RLWE.TFHE.Encoding
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
@@ -978,7 +978,9 @@ private theorem ind_evalKey_real_to_uniform
     W κ (encProd encBits encBits (aux, pk))
   have hsample_ppt := isPPTOn_sampleApproxEvalKeyWord hq
     (ComputableInPolyTime.id' (encIn := encUnary)) hd hn hℓ hℓks
-  refine negligible_of_le (hpkLWE W' (by have _ := hW.on; realize_ppt [W'])) fun κ => le_of_eq ?_
+  refine negligible_of_le (hpkLWE W' (by
+    have _ := hW.on
+    realize_ppt [W'])) fun κ => le_of_eq ?_
   have heq (μ : PMF (List Bool)) : Game.withSetup ((ProbComp.eval
       (sampleApproxEvalKeyWord (F.q κ) κ (F.d κ) (n κ) (ℓ κ) (ℓ_ks κ))).bind fun aux =>
         μ.map fun pk => encProd encBits encBits (aux, pk)) (W κ) = Game.withSetup μ (W' κ) := by
@@ -987,7 +989,8 @@ private theorem ind_evalKey_real_to_uniform
   simp only [distinguishingGame, heq]
 
 /-- Conditional step deriving public-key TFHE `IND-CPA` security with public evaluation keys
-`(bk, ksk)`: follows from `TFHE.RlweCircularSecure`, `F.η κ = 1`, rank-`1` one-sample
+`(bk, ksk)` (where encryption is the pre-extraction RLWE ciphertext `encryptWithAuxKey F` paired
+with public `(bk, ksk)`): follows from `TFHE.RlweCircularSecure`, `F.η κ = 1`, rank-`1` one-sample
 `DecisionModuleLWEWith` on the public key, and rank-`1` two-sample `DecisionModuleLWEWith` on
 encryption. -/
 theorem tfhePK_indCPAOf_withEvalKeys_of_rlweCircularSecure
