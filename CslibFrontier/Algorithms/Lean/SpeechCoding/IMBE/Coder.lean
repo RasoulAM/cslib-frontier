@@ -428,10 +428,10 @@ private theorem getD_nonneg {l : List ℚ} (h : ∀ q ∈ l, 0 ≤ q) (n : ℕ) 
   · simp
   · simpa using h q (List.mem_of_getElem? hn)
 
-private theorem gainStep_nonneg (L : ℕ) (m : Fin 6) : 0 ≤ gainStep L m :=
+theorem gainStep_nonneg (L : ℕ) (m : Fin 6) : 0 ≤ gainStep L m :=
   mul_nonneg (getD_nonneg (by decide +kernel) _) (getD_nonneg (by decide +kernel) _)
 
-private theorem higherStep_nonneg (L : ℕ) (i : Fin 6) (k : Fin (blockLength L i)) :
+theorem higherStep_nonneg (L : ℕ) (i : Fin 6) (k : Fin (blockLength L i)) :
     0 ≤ higherStep L i k :=
   mul_nonneg (getD_nonneg (by decide +kernel) _) (getD_nonneg (by decide +kernel) _)
 
