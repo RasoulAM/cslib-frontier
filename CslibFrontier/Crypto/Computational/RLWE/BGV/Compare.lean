@@ -57,6 +57,8 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BGV.bgvSelectNoise`, `Cslib.Crypto.RLWE.BGV.bgvOddSumNoise`,
   `Cslib.Crypto.RLWE.BGV.bgvSignNoise`, `Cslib.Crypto.RLWE.BGV.bgvLtNoise`: matching secret-bound-
   free `ℕ`-valued worst-case `ℓ_∞` noise bounds.
+* `Cslib.Crypto.RLWE.BGV.signZMod`: semantic centered sign on `ZMod t` (`0` at `0`, `1` on
+  `[1, (t - 1) / 2]`, `-1` on `((t - 1) / 2, t)`).
 
 ## Main results
 
@@ -75,6 +77,19 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BGV.batchEquiv_decrypt_bgvSelect`,
   `Cslib.Crypto.RLWE.BGV.batchEquiv_decrypt_bgvSign`,
   `Cslib.Crypto.RLWE.BGV.batchEquiv_decrypt_bgvLt`: exact SIMD slotwise decryption correctness.
+* `Cslib.Crypto.RLWE.BGV.abs_zsmul_one_coeffs_le`,
+  `Cslib.Crypto.RLWE.BGV.algebraMap_sub_shift_eq`,
+  `Cslib.Crypto.RLWE.BGV.algebraMap_injective`,
+  `Cslib.Crypto.RLWE.BGV.ite_one_zero_ne_of_decide_ne`,
+  `Cslib.Crypto.RLWE.BGV.aeval_eqPoly_algebraMap`,
+  `Cslib.Crypto.RLWE.BGV.aeval_signPoly_algebraMap`,
+  `Cslib.Crypto.RLWE.BGV.aeval_ltPoly_algebraMap`,
+  `Cslib.Crypto.RLWE.BGV.bgvLt_two_phase_eq_zero`: reusable scalar-shift, injectivity,
+  polynomial-evaluation, and `t = 2` zero-phase helpers.
+* `Cslib.Crypto.RLWE.BGV.bgvEq_phase_zero_rlk`,
+  `Cslib.Crypto.RLWE.BGV.bgvSign_phase_zero_rlk`,
+  `Cslib.Crypto.RLWE.BGV.bgvLt_phase_zero_rlk`: zero-secret, zero-RLK phase and noise bounds
+  requiring no `q ≤ 2 ^ (ℓ * b)` decomposition hypothesis.
 
 ## References
 
@@ -185,6 +200,94 @@ coefficients and using centered scalar magnitudes `(c k).valMinAbs.natAbs ≤ t 
   let B_d := B_b + B_a
   ((2 : ZMod t)⁻¹).valMinAbs.natAbs *
     (bgvSignNoise d t b ℓ B_ksk B_d + bgvPowNoise d t b ℓ B_ksk B_d (t - 1))
+
+/-- Semantic centered sign on `ZMod t`: `0` at `0`, `1` on positive half-range
+`1 ≤ x.val ≤ (t - 1) / 2`, and `-1` on negative half-range `(t - 1) / 2 < x.val`. -/
+@[expose] def signZMod {t : ℕ} (x : ZMod t) : ZMod t :=
+  if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1
+
+/-- Coefficientwise `ℓ_∞` bound `|(c • 1).coeffs i| ≤ |c|` on scalar integer polynomials. -/
+theorem abs_zsmul_one_coeffs_le {d : ℕ} (c : ℤ) (i : Fin d) :
+    |(c • (1 : Negacyclic ℤ d)).coeffs i| ≤ |c| := by
+  rw [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul]
+  have h1 : |(1 : Negacyclic ℤ d).coeffs i| ≤ 1 := by
+    simpa only [Int.cast_one] using Negacyclic.abs_one_coeffs_le i
+  simpa only [mul_one] using mul_le_mul_of_nonneg_left h1 (abs_nonneg c)
+
+/-- Subtracting `r • castPoly (c • 1)` from a scalar plaintext shifts it to
+`x - (c : ZMod t) * r`. -/
+theorem algebraMap_sub_shift_eq {d t : ℕ} (x r : ZMod t) (c : ℤ) :
+    algebraMap (ZMod t) (Negacyclic (ZMod t) d) x -
+      r • castPoly (q := t) (c • (1 : Negacyclic ℤ d)) =
+    algebraMap (ZMod t) (Negacyclic (ZMod t) d) (x - (c : ZMod t) * r) := by
+  have hcast : castPoly (q := t) (c • (1 : Negacyclic ℤ d)) =
+      algebraMap (ZMod t) (Negacyclic (ZMod t) d) (c : ZMod t) := by
+    rw [show castPoly (q := t) (c • (1 : Negacyclic ℤ d)) =
+        (c : ZMod t) • castPoly (q := t) (1 : Negacyclic ℤ d) by
+      simpa only [Int.coe_castRingHom] using mapPoly_smul (Int.castRingHom (ZMod t)) c 1,
+      map_one, Algebra.algebraMap_eq_smul_one]
+  rw [hcast, Algebra.smul_def, ← map_mul, mul_comm r, ← map_sub]
+
+/-- Injectivity of `algebraMap R (Negacyclic R d)` when `d ≠ 0`. -/
+theorem algebraMap_injective {R : Type*} [CommRing R] {d : ℕ} (hd : d ≠ 0) :
+    Function.Injective (algebraMap R (Negacyclic R d)) := fun _ _ heq => by
+  let i₀ : Fin d := ⟨0, Nat.pos_of_ne_zero hd⟩
+  have hc := congrArg (fun p : Negacyclic R d => p.coeffs i₀) heq
+  simpa only [Algebra.algebraMap_eq_smul_one, Negacyclic.coeffs_smul, Pi.smul_apply,
+    Negacyclic.coeffs_one, i₀, ↓reduceIte, smul_eq_mul, mul_one] using hc
+
+/-- Distinct Boolean decisions map to distinct `0`/`1` elements in `Negacyclic R d` for any
+nontrivial ring `R` and `d ≠ 0`. -/
+theorem ite_one_zero_ne_of_decide_ne {R : Type*} [Ring R] [Nontrivial R] {d : ℕ} (hd : d ≠ 0)
+    {P Q : Prop} [Decidable P] [Decidable Q] (hne : decide P ≠ decide Q) :
+    (if P then (1 : Negacyclic R d) else 0) ≠ if Q then 1 else 0 := fun heq => by
+  let i₀ : Fin d := ⟨0, Nat.pos_of_ne_zero hd⟩
+  have hc := congrArg (fun p : Negacyclic R d => p.coeffs i₀) heq
+  by_cases hP : P <;> by_cases hQ : Q
+  · exact hne (by simp [hP, hQ])
+  · simp [hP, hQ, i₀, Negacyclic.coeffs_one] at hc
+  · simp [hP, hQ, i₀, Negacyclic.coeffs_one] at hc
+  · exact hne (by simp [hP, hQ])
+
+/-- Evaluating `eqPoly t` on the difference of two scalar plaintexts gives `if x_a = x_b then 1
+else 0` over prime `ZMod t`. -/
+theorem aeval_eqPoly_algebraMap {d t : ℕ} [Fact t.Prime] (x_a x_b : ZMod t) :
+    Polynomial.aeval (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a -
+        algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b) (eqPoly t) =
+      if x_a = x_b then 1 else 0 := by
+  rw [← map_sub, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval, eval_eqPoly_sub,
+    apply_ite (algebraMap (ZMod t) (Negacyclic (ZMod t) d)), map_one, map_zero]
+
+/-- Evaluating `signPoly t` on a scalar plaintext gives `algebraMap (ZMod t) _ (signZMod x)`
+over odd prime `ZMod t`. -/
+theorem aeval_signPoly_algebraMap {d t : ℕ} [Fact t.Prime] (ht : Odd t) (x : ZMod t) :
+    Polynomial.aeval (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x) (signPoly t) =
+      algebraMap (ZMod t) (Negacyclic (ZMod t) d) (signZMod x) := by
+  have ht2 : t ≠ 2 := fun h => by
+    subst h
+    exact absurd ht (by decide)
+  rw [Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval, eval_signPoly_eq_ite ht2,
+    signZMod]
+
+/-- Evaluating `ltPoly t` on the difference of two half-range scalar plaintexts gives
+`if x_a.val < x_b.val then 1 else 0` over prime `ZMod t`. -/
+theorem aeval_ltPoly_algebraMap {d t : ℕ} [Fact t.Prime] {x_a x_b : ZMod t}
+    (ha : x_a.val ≤ (t - 1) / 2) (hb : x_b.val ≤ (t - 1) / 2) :
+    Polynomial.aeval (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b -
+        algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a) (ltPoly t) =
+      if x_a.val < x_b.val then 1 else 0 := by
+  rw [← map_sub, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval,
+    eval_ltPoly_sub_eq_ite ha hb,
+    apply_ite (algebraMap (ZMod t) (Negacyclic (ZMod t) d)), map_one, map_zero]
+
+/-- For `t = 2`, `((2 : ZMod 2)⁻¹).valMinAbs = 0`, so `bgvLt 2` has identically zero phase. -/
+theorem bgvLt_two_phase_eq_zero {d q ℓ : ℕ} (b : ℕ) (s : Negacyclic (ZMod q) d)
+    (rlk : KeySwitchKey d q ℓ) (ct_a ct_b : Ciphertext d q) :
+    (bgvLt 2 b ℓ rlk ct_a ct_b).phase s = 0 := by
+  have hz : ((2 : ZMod 2)⁻¹).valMinAbs = 0 := by
+    rw [show (2 : ZMod 2) = 0 from ZMod.natCast_self 2, ZMod.inv_zero, ZMod.valMinAbs_zero]
+  rw [bgvLt, hz, bgvScalarMul, materializeCiphertext_eq, Ciphertext.phase_smul, Int.cast_zero,
+    zero_smul]
 
 /-! ### 2. Phase and Noise Invariants -/
 
@@ -426,6 +529,157 @@ theorem bgvLt_phase_and_noise_le {d t q : ℕ} (ht : Odd t) (b ℓ B_ksk B_a B_b
     refine ⟨_, ?_, ?_, hf_b⟩
     · simpa [bgvLt, diff, materializeCiphertext_eq] using hf_ph
     · simpa only [ltPoly, map_mul, aeval_C, map_add, map_pow, aeval_X, Algebra.smul_def] using hf_m
+  · have ht1 : t = 1 := by
+      obtain ⟨k, rfl⟩ := ht
+      omega
+    subst ht1
+    refine ⟨0, ?_, Negacyclic.ext (funext fun _ => Subsingleton.elim _ _), fun _ => by simp⟩
+    have hz : ((2 : ZMod 1)⁻¹).valMinAbs = 0 := by
+      rw [Subsingleton.elim (2 : ZMod 1)⁻¹ 0, ZMod.valMinAbs_zero]
+    simp [bgvLt, bgvScalarMul, hz, materializeCiphertext_eq, Ciphertext.phase]
+
+private theorem mulRelin_phase_zero_rlk {d q ℓ : ℕ} (b : ℕ) (ct₁ ct₂ : Ciphertext d q) :
+    (mulRelin b ℓ ⟨fun _ => ⟨0, 0⟩⟩ ct₁ ct₂).phase 0 = ct₁.phase 0 * ct₂.phase 0 := by
+  simp [mulRelin, relin, keySwitch, keySwitchWith, tensorMul, Ciphertext.phase]
+
+private theorem bgvPow_phase_zero_rlk {d t q : ℕ} (b ℓ B : ℕ)
+    (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d) :
+    ∀ k : ℕ,
+      (k ≠ 0 → ∃ v : Negacyclic ℤ d,
+        ct.phase 0 = castPoly v ∧ castPoly (q := t) v = m ∧ ∀ i : Fin d, |v.coeffs i| ≤ B) →
+      ∃ v' : Negacyclic ℤ d,
+        (bgvPow b ℓ ⟨fun _ => ⟨0, 0⟩⟩ ct k).phase 0 = castPoly v' ∧
+        castPoly (q := t) v' = m ^ k ∧
+        ∀ i : Fin d, |v'.coeffs i| ≤ bgvPowNoise d t b ℓ 0 B k
+  | 0, _ => ⟨1, by simp [bgvPow, Ciphertext.phase], by simp,
+      fun i => by simpa [bgvPowNoise] using Negacyclic.abs_one_coeffs_le i⟩
+  | 1, hph => by
+    obtain ⟨v, hp, hm, hb⟩ := hph (by omega)
+    exact ⟨v, by simpa [bgvPow] using hp, by simpa using hm, by simpa [bgvPowNoise] using hb⟩
+  | k + 2, hph => by
+    obtain ⟨v, hp, hm, hb⟩ := hph (by omega)
+    obtain ⟨vh, hp_h, hm_h, hb_h⟩ :=
+      bgvPow_phase_zero_rlk b ℓ B ct m ((k + 2) / 2) fun _ => ⟨v, hp, hm, hb⟩
+    rw [bgvPow, bgvPowNoise]
+    dsimp only
+    simp only [materializeCiphertext_eq, mul_zero, add_zero]
+    split_ifs with heven
+    · exact ⟨vh * vh, by rw [mulRelin_phase_zero_rlk, hp_h, map_mul],
+        by rw [map_mul, hm_h, ← pow_add]
+           congr 1
+           omega,
+        fun i => by simpa only [Nat.cast_mul] using Negacyclic.abs_mul_coeffs_le hb_h hb_h i⟩
+    · exact ⟨vh * vh * v,
+        by rw [mulRelin_phase_zero_rlk, mulRelin_phase_zero_rlk, hp_h, hp, map_mul, map_mul],
+        by rw [map_mul, map_mul, hm_h, hm, ← pow_add, ← pow_succ]
+           congr 1
+           omega,
+        fun i => by simpa only [Nat.cast_mul] using
+          Negacyclic.abs_mul_coeffs_le (Negacyclic.abs_mul_coeffs_le hb_h hb_h) hb i⟩
+
+private theorem bgvOddSum_phase_zero_rlk {d t q : ℕ} (b ℓ B : ℕ)
+    (c : ℕ → ZMod t) (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d) :
+    ∀ k : ℕ,
+      ((∃ j, j < k ∧ c j ≠ 0) → ∃ v : Negacyclic ℤ d,
+        ct.phase 0 = castPoly v ∧ castPoly (q := t) v = m ∧ ∀ i : Fin d, |v.coeffs i| ≤ B) →
+      ∃ v' : Negacyclic ℤ d,
+        (bgvOddSum t b ℓ ⟨fun _ => ⟨0, 0⟩⟩ c ct k).phase 0 = castPoly v' ∧
+        castPoly (q := t) v' = ∑ j ∈ Finset.range k, c j • m ^ (2 * j + 1) ∧
+        ∀ i : Fin d, |v'.coeffs i| ≤ bgvOddSumNoise d t b ℓ 0 B c k
+  | 0, _ => ⟨0, by simp [bgvOddSum, Ciphertext.phase], by simp, fun _ => by simp⟩
+  | k + 1, hph => by
+    obtain ⟨va, ha_p, ha_m, ha_b⟩ := bgvOddSum_phase_zero_rlk b ℓ B c ct m k
+      fun ⟨j, hj, hc⟩ => hph ⟨j, by omega, hc⟩
+    rw [bgvOddSum, bgvOddSumNoise]
+    dsimp only
+    by_cases hc : c k = 0
+    · rw [ite_eq_left hc, ite_eq_left hc]
+      exact ⟨va, ha_p, by simpa only [Finset.sum_range_succ, hc, zero_smul, add_zero] using ha_m,
+        ha_b⟩
+    · rw [ite_eq_right hc, ite_eq_right hc, materializeCiphertext_eq]
+      obtain ⟨vp, hp_p, hp_m, hp_b⟩ :=
+        bgvPow_phase_zero_rlk b ℓ B ct m (2 * k + 1) fun _ => hph ⟨k, Nat.lt_succ_self k, hc⟩
+      obtain ⟨hs_ph, hs_m, hs_b⟩ := bgvScalarMul_phase_and_noise_le (0 : Negacyclic (ZMod q) d)
+        (c k).valMinAbs _ vp _ hp_p hp_m hp_b
+      rw [ZMod.coe_valMinAbs] at hs_m
+      obtain ⟨hadd_ph, hadd_m, hadd_b⟩ := add_phase_and_noise_le 0 _ _ va _ _ _
+        ha_p hs_ph ha_m hs_m ha_b hs_b
+      exact ⟨_, hadd_ph, by simpa only [Finset.sum_range_succ] using hadd_m, hadd_b⟩
+
+/-- Zero-secret, zero-RLK phase and noise bound for `bgvEq` requiring no `q ≤ 2 ^ (ℓ * b)`
+decomposition hypothesis; input phases are required only when `2 ≤ t`. -/
+theorem bgvEq_phase_zero_rlk {d t q B_a B_b : ℕ} (b ℓ : ℕ)
+    (ct_a ct_b : Ciphertext d q) (m_a m_b : Negacyclic (ZMod t) d)
+    (ha : 2 ≤ t → ∃ v : Negacyclic ℤ d, ct_a.phase 0 = castPoly v ∧ castPoly (q := t) v = m_a ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ B_a)
+    (hb : 2 ≤ t → ∃ v : Negacyclic ℤ d, ct_b.phase 0 = castPoly v ∧ castPoly (q := t) v = m_b ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ B_b) :
+    ∃ v : Negacyclic ℤ d,
+      (bgvEq t b ℓ ⟨fun _ => ⟨0, 0⟩⟩ ct_a ct_b).phase 0 = castPoly v ∧
+      castPoly (q := t) v = aeval (m_a - m_b) (eqPoly t) ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ bgvEqNoise d t b ℓ 0 B_a B_b := by
+  by_cases ht2 : 2 ≤ t
+  · obtain ⟨v_a, ha_p, ha_m, ha_b⟩ := ha ht2
+    obtain ⟨v_b, hb_p, hb_m, hb_b⟩ := hb ht2
+    obtain ⟨hd_p, hd_m, hd_b⟩ := sub_phase_and_noise_le 0 ct_a ct_b v_a v_b m_a m_b
+      ha_p hb_p ha_m hb_m ha_b hb_b
+    obtain ⟨vp, hp_p, hp_m, hp_b⟩ := bgvPow_phase_zero_rlk b ℓ (B_a + B_b)
+      (materializeCiphertext (ct_a - ct_b)) (m_a - m_b) (t - 1) fun _ =>
+        ⟨v_a - v_b, by simpa only [materializeCiphertext_eq] using hd_p, hd_m, hd_b⟩
+    obtain ⟨ho_p, ho_m, ho_b⟩ := sub_phase_and_noise_le (B₁ := 1) 0 ⟨0, 1⟩ _ 1 vp 1 _
+      (by simp [Ciphertext.phase]) hp_p (by simp) hp_m Negacyclic.abs_one_coeffs_le hp_b
+    exact ⟨1 - vp, by simpa [bgvEq, materializeCiphertext_eq] using ho_p,
+      by simpa [eqPoly, map_sub, map_one, map_pow, aeval_X] using ho_m, ho_b⟩
+  · have ht0 : t - 1 = 0 := by omega
+    refine ⟨0, ?_, ?_, fun _ => by simp⟩
+    · simp [bgvEq, ht0, bgvPow, materializeCiphertext_eq, Ciphertext.phase]
+    · simp [eqPoly, ht0]
+
+/-- Zero-secret, zero-RLK phase and noise bound for `bgvSign` for odd `t`, requiring no
+`q ≤ 2 ^ (ℓ * b)` decomposition hypothesis; input phase is required only when `3 ≤ t`. -/
+theorem bgvSign_phase_zero_rlk {d t q B : ℕ} (ht : Odd t) (b ℓ : ℕ)
+    (ct : Ciphertext d q) (m : Negacyclic (ZMod t) d)
+    (hph : 3 ≤ t → ∃ v : Negacyclic ℤ d, ct.phase 0 = castPoly v ∧ castPoly (q := t) v = m ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ B) :
+    ∃ v : Negacyclic ℤ d,
+      (bgvSign t b ℓ ⟨fun _ => ⟨0, 0⟩⟩ ct).phase 0 = castPoly v ∧
+      castPoly (q := t) v = aeval m (signPoly t) ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ bgvSignNoise d t b ℓ 0 B := by
+  rw [aeval_signPoly_eq_sum ht m]
+  exact bgvOddSum_phase_zero_rlk b ℓ B (signPolyCoeff t) ct m ((t - 1) / 2)
+    fun ⟨_, hkn, _⟩ => hph (by omega)
+
+/-- Zero-secret, zero-RLK phase and noise bound for `bgvLt` for odd `t`, requiring no
+`q ≤ 2 ^ (ℓ * b)` decomposition hypothesis; input phases are required only when `3 ≤ t`. -/
+theorem bgvLt_phase_zero_rlk {d t q B_a B_b : ℕ} (ht : Odd t) (b ℓ : ℕ)
+    (ct_a ct_b : Ciphertext d q) (m_a m_b : Negacyclic (ZMod t) d)
+    (ha : 3 ≤ t → ∃ v : Negacyclic ℤ d, ct_a.phase 0 = castPoly v ∧ castPoly (q := t) v = m_a ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ B_a)
+    (hb : 3 ≤ t → ∃ v : Negacyclic ℤ d, ct_b.phase 0 = castPoly v ∧ castPoly (q := t) v = m_b ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ B_b) :
+    ∃ v : Negacyclic ℤ d,
+      (bgvLt t b ℓ ⟨fun _ => ⟨0, 0⟩⟩ ct_a ct_b).phase 0 = castPoly v ∧
+      castPoly (q := t) v = aeval (m_b - m_a) (ltPoly t) ∧
+      ∀ i : Fin d, |v.coeffs i| ≤ bgvLtNoise d t b ℓ 0 B_a B_b := by
+  by_cases ht3 : 3 ≤ t
+  · obtain ⟨v_a, ha_p, ha_m, ha_b⟩ := ha ht3
+    obtain ⟨v_b, hb_p, hb_m, hb_b⟩ := hb ht3
+    obtain ⟨hd_p, hd_m, hd_b⟩ := sub_phase_and_noise_le 0 ct_b ct_a v_b v_a m_b m_a
+      hb_p ha_p hb_m ha_m hb_b ha_b
+    let diff := materializeCiphertext (ct_b - ct_a)
+    have hd : ∃ vd, diff.phase 0 = castPoly vd ∧ castPoly (q := t) vd = m_b - m_a ∧
+        ∀ i : Fin d, |vd.coeffs i| ≤ B_b + B_a :=
+      ⟨v_b - v_a, by simpa only [diff, materializeCiphertext_eq] using hd_p, hd_m, hd_b⟩
+    obtain ⟨vs, hs_p, hs_m, hs_b⟩ := bgvSign_phase_zero_rlk ht b ℓ diff (m_b - m_a) (fun _ => hd)
+    obtain ⟨vp, hp_p, hp_m, hp_b⟩ := bgvPow_phase_zero_rlk b ℓ (B_b + B_a) diff (m_b - m_a) (t - 1)
+      fun _ => hd
+    obtain ⟨ha_p', ha_m', ha_b'⟩ := add_phase_and_noise_le 0 _ _ vs vp _ _
+      hs_p hp_p hs_m hp_m hs_b hp_b
+    obtain ⟨hf_p, hf_m, hf_b⟩ := bgvScalarMul_phase_and_noise_le 0 ((2 : ZMod t)⁻¹).valMinAbs _ _
+      _ ha_p' ha_m' ha_b'
+    rw [ZMod.coe_valMinAbs] at hf_m
+    refine ⟨_, by simpa [bgvLt, diff, materializeCiphertext_eq] using hf_p, ?_, hf_b⟩
+    simpa only [ltPoly, map_mul, aeval_C, map_add, map_pow, aeval_X, Algebra.smul_def] using hf_m
   · have ht1 : t = 1 := by
       obtain ⟨k, rfl⟩ := ht
       omega

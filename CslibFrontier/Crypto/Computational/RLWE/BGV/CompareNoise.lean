@@ -80,8 +80,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.BGV.signZMod`: semantic centered sign on `ZMod t` (`0` at `0`, `1` on
-  `[1, (t - 1) / 2]`, `-1` on `((t - 1) / 2, t)`).
 * `Cslib.Crypto.RLWE.BGV.bgvEqDecodeErrorGame`: semantic decoding-error game for `bgvEq`.
 * `Cslib.Crypto.RLWE.BGV.bgvSignDecodeErrorGame`: semantic decoding-error game for `bgvSign`.
 * `Cslib.Crypto.RLWE.BGV.bgvLtDecodeErrorGame`: semantic decoding-error game for `bgvLt`.
@@ -124,57 +122,7 @@ open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.Probability ProbabilityTheory
 open Cslib.ForMathlib.Polynomial.FiniteFieldCompare
 open scoped NNReal ENNReal
 
-/-! ### 1. Semantic Sign and Private Conditional-RLK / Scalar-Shift Helpers -/
-
-/-- Semantic centered sign on `ZMod t`: `0` at `0`, `1` on positive half-range
-`1 ≤ x.val ≤ (t - 1) / 2`, and `-1` on negative half-range `(t - 1) / 2 < x.val`. -/
-@[expose] def signZMod {t : ℕ} (x : ZMod t) : ZMod t :=
-  if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1
-
-private theorem aeval_algebraMap_eq {d t : ℕ} (x : ZMod t) (p : Polynomial (ZMod t)) :
-    Polynomial.aeval (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x) p =
-      algebraMap (ZMod t) (Negacyclic (ZMod t) d) (p.eval x) :=
-  Polynomial.aeval_algebraMap_apply (Negacyclic (ZMod t) d) x p
-
-private theorem abs_zsmul_one_coeffs_le {d : ℕ} {c : ℤ} (hc : |c| ≤ 1) (i : Fin d) :
-    |(c • (1 : Negacyclic ℤ d)).coeffs i| ≤ 1 := by
-  rw [Negacyclic.coeffs_smul, Pi.smul_apply, smul_eq_mul, abs_mul]
-  simpa only [one_mul] using
-    mul_le_mul hc (by simpa only [Int.cast_one] using Negacyclic.abs_one_coeffs_le i)
-      (abs_nonneg _) zero_le_one
-
-private theorem algebraMap_sub_shift_eq {d t q : ℕ} (x : ZMod t) (c : ℤ) :
-    algebraMap (ZMod t) (Negacyclic (ZMod t) d) x -
-      (q : ZMod t) • castPoly (q := t) (c • (1 : Negacyclic ℤ d)) =
-    algebraMap (ZMod t) (Negacyclic (ZMod t) d) (x - (c : ZMod t) * (q : ZMod t)) := by
-  have hcast : castPoly (q := t) (c • (1 : Negacyclic ℤ d)) =
-      algebraMap (ZMod t) (Negacyclic (ZMod t) d) (c : ZMod t) := by
-    rw [show castPoly (q := t) (c • (1 : Negacyclic ℤ d)) =
-        (c : ZMod t) • castPoly (q := t) (1 : Negacyclic ℤ d) by
-      simpa only [Int.coe_castRingHom] using mapPoly_smul (Int.castRingHom (ZMod t)) c 1,
-      map_one, Algebra.algebraMap_eq_smul_one]
-  rw [hcast, Algebra.smul_def, ← map_mul, mul_comm (q : ZMod t), ← map_sub]
-
-private theorem algebraMap_ne_of_ne {d t : ℕ} (hd : d ≠ 0) {x y : ZMod t} (h : x ≠ y) :
-    algebraMap (ZMod t) (Negacyclic (ZMod t) d) x ≠
-      algebraMap (ZMod t) (Negacyclic (ZMod t) d) y := fun heq => by
-  let i₀ : Fin d := ⟨0, Nat.pos_of_ne_zero hd⟩
-  have hc := congrArg (fun p : Negacyclic (ZMod t) d => p.coeffs i₀) heq
-  simp only [Algebra.algebraMap_eq_smul_one, Negacyclic.coeffs_smul, Pi.smul_apply,
-    Negacyclic.coeffs_one, i₀, ↓reduceIte, smul_eq_mul, mul_one] at hc
-  exact h hc
-
-private theorem ite_one_zero_ne_of_decide_ne {d t : ℕ} [Fact t.Prime] (hd : d ≠ 0)
-    {P Q : Prop} [Decidable P] [Decidable Q] (hne : decide P ≠ decide Q) :
-    (if P then (1 : Negacyclic (ZMod t) d) else 0) ≠ if Q then 1 else 0 := by
-  have hscalar : (if P then (1 : ZMod t) else 0) ≠ if Q then 1 else 0 := by
-    by_cases hP : P <;> by_cases hQ : Q
-    · exact absurd (by simp [hP, hQ]) hne
-    · simp [hP, hQ]
-    · simp [hP, hQ]
-    · exact absurd (by simp [hP, hQ]) hne
-  simpa only [apply_ite (algebraMap (ZMod t) (Negacyclic (ZMod t) d)), map_one, map_zero] using
-    algebraMap_ne_of_ne hd hscalar
+/-! ### 1. Private Conditional-RLK Helper -/
 
 private theorem toOuterMeasure_scaledRlkCond_bind_le {β : Type*} {d t q ℓ b B_ksk : ℕ} [NeZero q]
     (needRlk : Prop) [Decidable needRlk]
@@ -287,13 +235,6 @@ samples an arbitrary secret `s ← secretLaw`, a `t`-scaled relinearization key 
               decide (decrypt t s
                 (bgvEq t b ℓ rlk (encrypt t s a_a e_a m_a)
                   (encrypt t s a_b e_b m_b)) ≠ out)
-
-private theorem aeval_eqPoly_algebraMap {d t : ℕ} [Fact t.Prime] (x_a x_b : ZMod t) :
-    Polynomial.aeval (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a -
-        algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b) (eqPoly t) =
-      if x_a = x_b then 1 else 0 := by
-  rw [← map_sub, aeval_algebraMap_eq, eval_eqPoly_sub,
-    apply_ite (algebraMap (ZMod t) (Negacyclic (ZMod t) d)), map_one, map_zero]
 
 /-- Secret-bound-free tail-union bound for `bgvEqDecodeErrorGame` over prime `ZMod t`: returns `0`
 at `d = 0`, and drops `ℓ * δ_ksk` when `t < 3` (i.e. `t = 2`). -/
@@ -415,7 +356,7 @@ theorem succProbability_bgvEqDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact t.
   intro e_shift
   let m_a := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a
   let m_b := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b
-  have hout_ne := ite_one_zero_ne_of_decide_ne (t := t) hd hne
+  have hout_ne := ite_one_zero_ne_of_decide_ne (R := ZMod t) hd hne
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   simpa only [bgvEqDecodeErrorGame, show (fun x : Negacyclic ℤ d => x) = id from rfl,
     PMF.map_id, add_zero, mul_zero, ite_self, ENNReal.coe_zero, id_eq] using
@@ -430,7 +371,8 @@ theorem succProbability_bgvEqDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact t.
         if x_a = x_b then 1 else 0))
       fun s rlk e_rlk a_a e_a a_b e_b hk hbd he_a he_b => by
         obtain ⟨hph_a, hm_a, hv_a⟩ :=
-          phase_encrypt_add_shift s a_a e_a (c • 1) he_a (abs_zsmul_one_coeffs_le hc) m_a
+          phase_encrypt_add_shift s a_a e_a (c • 1) he_a
+            (fun i => (abs_zsmul_one_coeffs_le c i).trans hc) m_a
         rw [algebraMap_sub_shift_eq] at hm_a
         have hok := bgvEq_decrypt_correct b ℓ B_ksk (t / 2 + t * B_a + q % t) (t / 2 + t * B_b)
           s rlk e_rlk (encrypt t s a_a (e_a + e_shift) m_a) (encrypt t s a_b e_b m_b)
@@ -464,14 +406,6 @@ samples an arbitrary secret `s ← secretLaw`, a `t`-scaled relinearization key 
       (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
         inErrLaw.map fun e_in =>
           decide (decrypt t s (bgvSign t b ℓ rlk (encrypt t s a e_in m)) ≠ out)
-
-private theorem aeval_signPoly_algebraMap {d t : ℕ} [Fact t.Prime] (ht : Odd t) (x : ZMod t) :
-    Polynomial.aeval (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x) (signPoly t) =
-      algebraMap (ZMod t) (Negacyclic (ZMod t) d) (signZMod x) := by
-  have ht2 : t ≠ 2 := fun h => by
-    subst h
-    exact absurd ht (by decide)
-  rw [aeval_algebraMap_eq, eval_signPoly_eq_ite ht2, signZMod]
 
 private theorem toOuterMeasure_bgvSign_le {d t q : ℕ} [Fact t.Prime] [NeZero q] (ht : Odd t)
     (b ℓ B_ksk B_in : ℕ)
@@ -603,14 +537,15 @@ theorem succProbability_bgvSignDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact 
     (bgvSignDecodeErrorGame q b ℓ secretLaw (inErrLaw.map (· + e_shift)) rlkErrLaw
       x).succProbability = 1 := by
   intro e_shift
-  have hout_ne := algebraMap_ne_of_ne hd hne
+  have hout_ne := (algebraMap_injective hd).ne hne
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   simpa only [mul_zero, ite_self, add_zero, ENNReal.coe_zero] using
     toOuterMeasure_bgvSign_le ht b ℓ B_ksk B_in secretLaw inErrLaw rlkErrLaw x
       (x - (c : ZMod t) * (q : ZMod t)) e_shift (t / 2 + t * B_in + q % t)
       (fun s a e_in he_in => by
         obtain ⟨hph, hm, hv⟩ :=
-          phase_encrypt_add_shift s a e_in (c • 1) he_in (abs_zsmul_one_coeffs_le hc)
+          phase_encrypt_add_shift s a e_in (c • 1) he_in
+            (fun i => (abs_zsmul_one_coeffs_le c i).trans hc)
             (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x)
         rw [algebraMap_sub_shift_eq] at hm
         exact ⟨_, hph, hm, hv⟩)
@@ -648,23 +583,10 @@ samples an arbitrary secret `s ← secretLaw`, a `t`-scaled relinearization key 
 private theorem decrypt_bgvLt_two {d q ℓ : ℕ} (b : ℕ) (s : Negacyclic (ZMod q) d)
     (rlk : KeySwitchKey d q ℓ) (ct_a ct_b : Ciphertext d q) :
     decrypt 2 s (bgvLt 2 b ℓ rlk ct_a ct_b) = 0 := by
-  have hz : ((2 : ZMod 2)⁻¹).valMinAbs = 0 := by
-    rw [show (2 : ZMod 2) = 0 from ZMod.natCast_self 2, ZMod.inv_zero, ZMod.valMinAbs_zero]
-  have hph : (bgvLt 2 b ℓ rlk ct_a ct_b).phase s = 0 := by
-    rw [bgvLt, hz, bgvScalarMul, materializeCiphertext_eq, Ciphertext.phase_smul, Int.cast_zero,
-      zero_smul]
   have hc : centerLiftPoly (0 : Negacyclic (ZMod q) d) = 0 := by
     ext i
     simp [centerLiftPoly]
-  rw [decrypt, hph, hc, map_zero]
-
-private theorem aeval_ltPoly_algebraMap {d t : ℕ} [Fact t.Prime] {x_a x_b : ZMod t}
-    (ha : x_a.val ≤ (t - 1) / 2) (hb : x_b.val ≤ (t - 1) / 2) :
-    Polynomial.aeval (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b -
-        algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a) (ltPoly t) =
-      if x_a.val < x_b.val then 1 else 0 := by
-  rw [← map_sub, aeval_algebraMap_eq, eval_ltPoly_sub_eq_ite ha hb,
-    apply_ite (algebraMap (ZMod t) (Negacyclic (ZMod t) d)), map_one, map_zero]
+  rw [decrypt, bgvLt_two_phase_eq_zero, hc, map_zero]
 
 /-- Secret-bound-free tail-union bound for `bgvLtDecodeErrorGame` over prime `ZMod t`: for
 half-range scalars `x_a.val, x_b.val ≤ (t - 1) / 2`, returns `0` when `d = 0 ∨ t = 2` and
@@ -807,7 +729,7 @@ theorem succProbability_bgvLtDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact t.
   intro e_shift
   let m_a := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a
   let m_b := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b
-  have hout_ne := ite_one_zero_ne_of_decide_ne (t := t) hd hne
+  have hout_ne := ite_one_zero_ne_of_decide_ne (R := ZMod t) hd hne
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   by_cases ht2 : t = 2
   · subst ht2
@@ -835,7 +757,8 @@ theorem succProbability_bgvLtDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact t.
         if x_a.val < x_b.val then 1 else 0))
       fun s rlk e_rlk a_a e_a a_b e_b hk hbd he_a he_b => by
         obtain ⟨hph_b, hm_b, hv_b⟩ :=
-          phase_encrypt_add_shift s a_b e_b (c • 1) he_b (abs_zsmul_one_coeffs_le hc) m_b
+          phase_encrypt_add_shift s a_b e_b (c • 1) he_b
+            (fun i => (abs_zsmul_one_coeffs_le c i).trans hc) m_b
         rw [algebraMap_sub_shift_eq] at hm_b
         have hok := bgvLt_decrypt_correct ht b ℓ B_ksk (t / 2 + t * B_a)
           (t / 2 + t * B_b + q % t) s rlk e_rlk (encrypt t s a_a e_a m_a)
@@ -1123,7 +1046,7 @@ private example :
           (fun _ _ => by decide) (fun _ => hk) (fun _ => hbd)
           (fun _ _ => hdec9)
         have haev : Polynomial.aeval (m0 - m3) (eqPoly 9) = 1 := by
-          rw [← map_sub, aeval_algebraMap_eq,
+          rw [← map_sub, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval,
             show (eqPoly 9).eval ((0 : ZMod 9) - 3) = 1 by
               simp only [eqPoly, Polynomial.eval_sub, Polynomial.eval_one, Polynomial.eval_pow,
                 Polynomial.eval_X]
@@ -1182,7 +1105,7 @@ private example :
           (fun _ _ => hdec5)
         have haev : Polynomial.aeval (m4 - m0) (ltPoly 5) = 0 := by
           have : Fact (Nat.Prime 5) := ⟨by decide⟩
-          rw [← map_sub, aeval_algebraMap_eq,
+          rw [← map_sub, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval,
             show (ltPoly 5).eval ((4 : ZMod 5) - 0) = 0 by
               simp only [ltPoly, sub_zero, Polynomial.eval_mul, Polynomial.eval_C,
                 Polynomial.eval_add, Polynomial.eval_pow, Polynomial.eval_X,

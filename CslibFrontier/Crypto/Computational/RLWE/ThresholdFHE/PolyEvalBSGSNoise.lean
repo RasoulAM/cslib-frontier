@@ -9,7 +9,7 @@ module
 
 public import CslibFrontier.Crypto.Computational.RLWE.BFV.PolyEvalBSGS
 public import CslibFrontier.Crypto.Computational.RLWE.BGV.PolyEvalBSGS
-public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Collective
+public import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.CollectiveRkgKeyNoise
 public import CslibFrontier.Init
 public import Mathlib.Probability.Moments.SubGaussian
 
@@ -40,14 +40,9 @@ decryption (`ThresholdFHE.bgvDecrypt` and `ThresholdFHE.bfvDecrypt`). Background
 [BrakerskiGentryVaikuntanathan2014], [FanVercauteren2012], [PatersonStockmeyer1973],
 [Hoeffding1963], [Vershynin2018].
 
-1. **Bundled collective-RKG laws and peeling bridge (`CollectiveRkgNoiseLaws`,
-   `collectiveRkgKeyLaw`, `toOuterMeasure_collectiveRkgKeyLaw_bind_le`)**: packages the seven
-   collective public-key and 2-round RKG randomness/error laws into a named structure, samples the
-   real `collectivePK` + `rkgRound1Share` + `rkgRound2Share` key parameterized by noise scale `η`
-   (`η = t` for BGV, `η = 1` for BFV), and proves a reusable `PMF.bind` outer-measure tail peel
-   handling `n = 0 ∨ ℓ = 0 ∨ d = 0` and `B_s = 0` via `ThresholdFHE.toOuterMeasure_bind_tail_le` and
-   `ThresholdFHE.toOuterMeasure_guard_bind_le`.
-2. **BGV collective-RKG BSGS game (`thresholdRkgBgvPolyEvalBSGSDecodeErrorGame`)**: fails closed
+1. **BGV collective-RKG BSGS game (`thresholdRkgBgvPolyEvalBSGSDecodeErrorGame`)**: reuses
+   `CollectiveRkgNoiseLaws`, `collectiveRkgKeyLaw`, and `toOuterMeasure_rkgCond_bind_le` from
+   `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/CollectiveRkgKeyNoise.lean`; fails closed
    (`PMF.pure true`) when `t ≤ 1 ∨ ¬ Nat.Coprime t q`; otherwise samples `s ← sLaw`, samples `rlk`
    from `collectiveRkgKeyLaw t b s rkgLaws` only when `2 < k ∨ (0 < k ∧ 0 < r)`, samples uniform
    mask `a`, input error `e_in ← inErrLaw`, and partial-decryption smudging errors
@@ -55,7 +50,7 @@ decryption (`ThresholdFHE.bgvDecrypt` and `ThresholdFHE.bfvDecrypt`). Background
    evaluates `BGV.bgvPolyEvalBSGS` on `BGV.encrypt t (castPoly (∑ i, s i)) a e_in m`, and checks
    whether `bgvDecrypt` disagrees with `f.eval₂ (Int.castRingHom (Negacyclic (ZMod t) d)) m`.
    Provides `_of_not_coprime_or_le_one`, `_le`, `_le_of_subgaussian`, and `_shift_eq_one`.
-3. **BFV collective-RKG BSGS game (`thresholdRkgBfvPolyEvalBSGSDecodeErrorGame`)**: under
+2. **BFV collective-RKG BSGS game (`thresholdRkgBfvPolyEvalBSGSDecodeErrorGame`)**: under
    `[NeZero q]`, samples `rlk` from `collectiveRkgKeyLaw 1 b s rkgLaws` only when
    `2 < k ∨ (0 < k ∧ 0 < r)`, evaluates `BFV.bfvPolyEvalBSGS` on
    `BFV.encrypt t (castPoly (∑ i, s i)) a e_in m`, and checks whether `bfvDecrypt` disagrees with
@@ -107,10 +102,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.CollectiveRkgNoiseLaws`: named bundle of the seven collective
-  public-key and 2-round RKG randomness/error `PMF` laws.
-* `Cslib.Crypto.RLWE.ThresholdFHE.collectiveRkgKeyLaw`: `PMF` sampling a collective relinearization
-  key from 1-round `collectivePK` and 2-round `rkgRound1Share` / `rkgRound2Share`.
 * `Cslib.Crypto.RLWE.ThresholdFHE.thresholdRkgBgvPolyEvalBSGSDecodeErrorGame`: probabilistic
   decoding-error game for collective-RKG BGV BSGS evaluation.
 * `Cslib.Crypto.RLWE.ThresholdFHE.thresholdRkgBfvPolyEvalBSGSDecodeErrorGame`: probabilistic
@@ -118,8 +109,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.ThresholdFHE.toOuterMeasure_collectiveRkgKeyLaw_bind_le`:
-  reusable outer-measure tail-peel bridge for `collectiveRkgKeyLaw`.
 * `succProbability_thresholdRkgBgvPolyEvalBSGSDecodeErrorGame_of_not_coprime_or_le_one`:
   exact `= 1` rejection for invalid BGV moduli (`t ≤ 1 ∨ ¬ Nat.Coprime t q`).
 * `Cslib.Crypto.RLWE.ThresholdFHE.succProbability_thresholdRkgBgvPolyEvalBSGSDecodeErrorGame_le`:
@@ -172,133 +161,7 @@ open MeasureTheory ProbabilityTheory
 open Cslib Cslib.Crypto Cslib.Crypto.RLWE Cslib.ForMathlib.Polynomial.BSGS Cslib.Probability
 open scoped NNReal ENNReal
 
-/-! ### 1. Bundled Collective-RKG Laws and Peeling Bridge -/
-
-/-- Named bundle of the seven randomness and error `PMF` laws used by 1-round collective
-public-key generation (`ePkLaw`) and 2-round collective relinearization-key generation (`uLaw`,
-`e₀Law`, `e₁Law`, `rLaw`, `e₂Law`, `e₃Law`). -/
-structure CollectiveRkgNoiseLaws (d ℓ n : ℕ) where
-  /-- Per-party public-key error vector law. -/
-  ePkLaw : PMF (Fin n → Negacyclic ℤ d)
-  /-- Round-1 ephemeral secret matrix law. -/
-  uLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)
-  /-- Round-1 first error matrix law. -/
-  e₀Law : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)
-  /-- Round-1 second error matrix law. -/
-  e₁Law : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)
-  /-- Round-2 ephemeral secret matrix law. -/
-  rLaw : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)
-  /-- Round-2 first error matrix law. -/
-  e₂Law : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)
-  /-- Round-2 second error matrix law. -/
-  e₃Law : PMF (Fin n → Fin ℓ → Negacyclic ℤ d)
-
-/-- Samples a collective relinearization key from 1-round `collectivePK` and 2-round
-`rkgRound1Share` / `rkgRound2Share` at noise scale `η` (`η = t` for BGV, `η = 1` for BFV) under
-fixed integer secret shares `s`. -/
-@[expose] noncomputable def collectiveRkgKeyLaw {d q ℓ n : ℕ} [NeZero q]
-    (η b : ℕ) (s : Fin n → Negacyclic ℤ d)
-    (rkgLaws : CollectiveRkgNoiseLaws d ℓ n) : PMF (KeySwitchKey d q ℓ) :=
-  (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a_pk =>
-  rkgLaws.ePkLaw.bind fun e_pk =>
-  rkgLaws.uLaw.bind fun u =>
-  rkgLaws.e₀Law.bind fun e₀ =>
-  rkgLaws.e₁Law.bind fun e₁ =>
-  rkgLaws.rLaw.bind fun r =>
-  rkgLaws.e₂Law.bind fun e₂ =>
-  rkgLaws.e₃Law.bind fun e₃ =>
-  let pk := collectivePK a_pk fun i =>
-    PublicKey.keyGenDet η (castPoly (s i)) a_pk (castPoly (e_pk i))
-  let h0 := sumKeySwitchKeys fun i =>
-    rkgRound1Share η b pk (castPoly (s i))
-      (fun j => castPoly (u i j)) (fun j => castPoly (e₀ i j)) (fun j => castPoly (e₁ i j))
-  PMF.pure (sumKeySwitchKeys fun i =>
-    rkgRound2Share η pk h0 (castPoly (s i))
-      (fun j => castPoly (r i j)) (fun j => castPoly (e₂ i j)) (fun j => castPoly (e₃ i j)))
-
-/-- Reusable outer-measure tail-peel bridge for `collectiveRkgKeyLaw`: handles
-`n = 0 ∨ ℓ = 0 ∨ d = 0` (charging zero key tails) and `B_s = 0` (dropping
-`δ_u, δ_e₀, δ_e₁, δ_e₂`), delivering an `IsKSK` witness bounded by `rkgNoiseBound`. -/
-theorem toOuterMeasure_collectiveRkgKeyLaw_bind_le
-    {d q ℓ n B_s B_pk B_u B_e1 B_r B_e2 : ℕ} [NeZero q] {β : Type*}
-    (η b : ℕ) (s : Fin n → Negacyclic ℤ d) (rkgLaws : CollectiveRkgNoiseLaws d ℓ n)
-    (cont : KeySwitchKey d q ℓ → PMF β) (ev : Set β)
-    (δ_pk δ_u δ_e₀ δ_e₁ δ_r δ_e₂ δ_e₃ err_tail : ℝ≥0)
-    (hs : ℓ ≠ 0 → ∀ i idx, |(s i).coeffs idx| ≤ (B_s : ℤ))
-    (hepk : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 →
-      rkgLaws.ePkLaw.toOuterMeasure {e | ¬ ∀ i idx, |(e i).coeffs idx| ≤ (B_pk : ℤ)} ≤ δ_pk)
-    (hu : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.uLaw.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_u : ℤ)} ≤ δ_u)
-    (he₀ : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.e₀Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e1 : ℤ)} ≤ δ_e₀)
-    (he₁ : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.e₁Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e1 : ℤ)} ≤ δ_e₁)
-    (hr : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 →
-      rkgLaws.rLaw.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_r : ℤ)} ≤ δ_r)
-    (he₂ : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.e₂Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e2 : ℤ)} ≤ δ_e₂)
-    (he₃ : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 →
-      rkgLaws.e₃Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e2 : ℤ)} ≤ δ_e₃)
-    (hcont : ∀ rlk,
-      (∃ err : Fin ℓ → Negacyclic ℤ d,
-        IsKSK b (castPoly (∑ i, s i)) (castPoly (∑ i, s i) ^ 2) rlk (fun j => (η : ℤ) • err j) ∧
-        ∀ j idx, |(err j).coeffs idx| ≤
-          (rkgNoiseBound n d B_s (n * B_pk) B_u B_e1 B_r B_e2 : ℤ)) →
-      (cont rlk).toOuterMeasure ev ≤ err_tail) :
-    ((collectiveRkgKeyLaw η b s rkgLaws).bind cont).toOuterMeasure ev ≤
-      ((if n = 0 ∨ ℓ = 0 ∨ d = 0 then 0 else δ_pk + δ_r + δ_e₃) +
-        (if n = 0 ∨ ℓ = 0 ∨ d = 0 ∨ B_s = 0 then 0 else δ_u + δ_e₀ + δ_e₁ + δ_e₂) +
-        err_tail : ℝ≥0) := by
-  simp only [collectiveRkgKeyLaw, PMF.bind_bind, PMF.pure_bind]
-  by_cases h0 : n = 0 ∨ ℓ = 0 ∨ d = 0
-  · rw [ite_eq_left h0, ite_eq_left (by rcases h0 with rfl | rfl | rfl <;> simp),
-      zero_add, zero_add]
-    refine PMF.toOuterMeasure_bind_le _ _ _ fun _ => PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun _ => PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun _ => PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
-      PMF.toOuterMeasure_bind_le _ _ _ fun _ => PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
-      hcont _ ?_
-    rcases h0 with rfl | rfl | rfl
-    · exact ⟨0, fun j => by simp [sumKeySwitchKeys, Ciphertext.phase], fun _ _ => by simp⟩
-    · exact ⟨Fin.elim0, fun j => j.elim0, fun j => j.elim0⟩
-    · exact ⟨0, fun _ => Negacyclic.ext (funext fun idx => idx.elim0), fun _ idx => idx.elim0⟩
-  · have ⟨hn, hℓ, hd⟩ : n ≠ 0 ∧ ℓ ≠ 0 ∧ d ≠ 0 :=
-      ⟨fun h => h0 (.inl h), fun h => h0 (.inr (.inl h)), fun h => h0 (.inr (.inr h))⟩
-    refine (PMF.toOuterMeasure_bind_le _ _ _ fun a_pk =>
-      toOuterMeasure_bind_tail_le rkgLaws.ePkLaw _ _ ev (hepk ⟨hn, hℓ, hd⟩) fun e_pk hepk' =>
-      toOuterMeasure_guard_bind_le rkgLaws.uLaw _ (B_s = 0) _ δ_u _ ev
-        (fun hb => hu ⟨hn, hℓ, hd, hb⟩) fun u hu' =>
-      toOuterMeasure_guard_bind_le rkgLaws.e₀Law _ (B_s = 0) _ δ_e₀ _ ev
-        (fun hb => he₀ ⟨hn, hℓ, hd, hb⟩) fun e₀ he₀' =>
-      toOuterMeasure_guard_bind_le rkgLaws.e₁Law _ (B_s = 0) _ δ_e₁ _ ev
-        (fun hb => he₁ ⟨hn, hℓ, hd, hb⟩) fun e₁ he₁' =>
-      toOuterMeasure_bind_tail_le rkgLaws.rLaw _ _ ev (hr ⟨hn, hℓ, hd⟩) fun r hr' =>
-      toOuterMeasure_guard_bind_le rkgLaws.e₂Law _ (B_s = 0) _ δ_e₂ _ ev
-        (fun hb => he₂ ⟨hn, hℓ, hd, hb⟩) fun e₂ he₂' =>
-      toOuterMeasure_bind_tail_le rkgLaws.e₃Law _ _ ev (he₃ ⟨hn, hℓ, hd⟩) fun e₃ he₃' =>
-        hcont _ (by
-          have hpkEq : (collectivePK a_pk fun i =>
-              PublicKey.keyGenDet η (castPoly (s i)) a_pk (castPoly (e_pk i))) =
-              PublicKey.keyGenDet η (castPoly (∑ i, s i)) a_pk (castPoly (∑ i, e_pk i)) := by
-            simpa only [map_sum] using collectivePK_eq_keyGenDet η a_pk
-              (fun i => castPoly (s i)) (fun i => castPoly (e_pk i)) _ (fun _ => rfl)
-          have hepkSum : ∀ idx, |(∑ i, e_pk i).coeffs idx| ≤ ((n * B_pk : ℕ) : ℤ) := fun idx =>
-            (Negacyclic.abs_sum_coeffs_le Finset.univ e_pk idx
-              (fun i _ => hepk' i idx)).trans_eq (by simp)
-          rcases eq_or_ne B_s 0 with rfl | hb
-          · have hS : ∑ i : Fin n, s i = 0 := Finset.sum_eq_zero fun i _ =>
-              Negacyclic.ext (funext fun idx => by
-                simpa [Negacyclic.coeffs_zero] using hs hℓ i idx)
-            simpa only [rkgNoiseBound, mul_zero, zero_mul, zero_add] using
-              isKSK_rkg_of_zero_secret η b _ a_pk s (∑ i, e_pk i) u e₀ e₁ r e₂ e₃ hpkEq
-                hS hepkSum hr' he₃'
-          · exact isKSK_rkg η b _ a_pk s (∑ i, e_pk i) u e₀ e₁ r e₂ e₃ hpkEq (hs hℓ) hepkSum
-              (hu' hb) (he₀' hb) (he₁' hb) hr' (he₂' hb) he₃')).trans_eq ?_
-    congr 1
-    by_cases hb : B_s = 0 <;>
-      simp only [hn, hℓ, hd, hb, or_self, or_true, ↓reduceIte, add_zero, zero_add] <;> ac_rfl
-
-/-! ### 2. Shared Inner Peeling Helpers -/
+/-! ### 1. Shared Inner Peeling Helpers -/
 
 private theorem toOuterMeasure_bsgs_inner_le {d q n B_in B_sm : ℕ} [NeZero q]
     (inErrLaw : PMF (Negacyclic ℤ d)) (smErrLaw : PMF (Fin n → Negacyclic ℤ d))
@@ -330,83 +193,7 @@ private theorem toOuterMeasure_bsgs_inner_le {d q n B_in B_sm : ℕ} [NeZero q]
         ite_eq_right (hclean a e_in e_sm he_in he_sm)]
       exact le_rfl).trans_eq (congrArg ((↑· : ℝ≥0 → ℝ≥0∞)) (add_zero _))
 
-private theorem toOuterMeasure_rkgCond_bind_le {d q ℓ n B_s B_pk B_u B_e1 B_r B_e2 : ℕ} [NeZero q]
-    (hd : d ≠ 0) (η b k r : ℕ) (sLaw : PMF (Fin n → Negacyclic ℤ d))
-    (rkgLaws : CollectiveRkgNoiseLaws d ℓ n)
-    (cont : (Fin n → Negacyclic ℤ d) → KeySwitchKey d q ℓ → PMF Bool) (ev : Set Bool)
-    (δ_s δ_pk δ_u δ_e₀ δ_e₁ δ_r δ_e₂ δ_e₃ err_tail : ℝ≥0)
-    (hs : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 →
-      sLaw.toOuterMeasure {s | ¬ ∀ i idx, |(s i).coeffs idx| ≤ (B_s : ℤ)} ≤ δ_s)
-    (hepk : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 →
-      rkgLaws.ePkLaw.toOuterMeasure {e | ¬ ∀ i idx, |(e i).coeffs idx| ≤ (B_pk : ℤ)} ≤ δ_pk)
-    (hu : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.uLaw.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_u : ℤ)} ≤ δ_u)
-    (he₀ : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.e₀Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e1 : ℤ)} ≤ δ_e₀)
-    (he₁ : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.e₁Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e1 : ℤ)} ≤ δ_e₁)
-    (hr : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 →
-      rkgLaws.rLaw.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_r : ℤ)} ≤ δ_r)
-    (he₂ : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 ∧ B_s ≠ 0 →
-      rkgLaws.e₂Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e2 : ℤ)} ≤ δ_e₂)
-    (he₃ : (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 →
-      rkgLaws.e₃Law.toOuterMeasure {e | ¬ ∀ i j idx, |(e i j).coeffs idx| ≤ (B_e2 : ℤ)} ≤ δ_e₃)
-    (hcont : ∀ s rlk,
-      (2 < k ∨ (0 < k ∧ 0 < r) → ∃ err : Fin ℓ → Negacyclic ℤ d,
-        IsKSK b (castPoly (∑ i, s i)) (castPoly (∑ i, s i) ^ 2) rlk (fun j => (η : ℤ) • err j) ∧
-        ∀ j idx, |(err j).coeffs idx| ≤
-          (rkgNoiseBound n d B_s (n * B_pk) B_u B_e1 B_r B_e2 : ℤ)) →
-      (2 < k ∨ (0 < k ∧ 0 < r) → n ≠ 0 ∧ ℓ ≠ 0 → ∀ i idx, |(s i).coeffs idx| ≤ (B_s : ℤ)) →
-      (cont s rlk).toOuterMeasure ev ≤ err_tail) :
-    (sLaw.bind fun s =>
-      (if 2 < k ∨ (0 < k ∧ 0 < r) then collectiveRkgKeyLaw η b s rkgLaws
-       else PMF.pure ⟨fun _ => ⟨0, 0⟩⟩).bind (cont s)).toOuterMeasure ev ≤
-      (((if (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 then δ_s + δ_pk + δ_r + δ_e₃ else 0) +
-        (if (2 < k ∨ (0 < k ∧ 0 < r)) ∧ n ≠ 0 ∧ ℓ ≠ 0 ∧ B_s ≠ 0 then
-          δ_u + δ_e₀ + δ_e₁ + δ_e₂ else 0) + err_tail : ℝ≥0) : ℝ≥0∞) := by
-  by_cases hmul : 2 < k ∨ (0 < k ∧ 0 < r)
-  · by_cases h0 : n = 0 ∨ ℓ = 0
-    · simp only [hmul, ↓reduceIte, true_and,
-        show ¬ (n ≠ 0 ∧ ℓ ≠ 0) by rcases h0 with rfl | rfl <;> simp,
-        show ¬ (n ≠ 0 ∧ ℓ ≠ 0 ∧ B_s ≠ 0) by rcases h0 with rfl | rfl <;> simp, zero_add]
-      exact PMF.toOuterMeasure_bind_le sLaw _ _ fun s =>
-        (toOuterMeasure_collectiveRkgKeyLaw_bind_le η b s rkgLaws (cont s) ev
-          δ_pk δ_u δ_e₀ δ_e₁ δ_r δ_e₂ δ_e₃ err_tail
-          (fun h => by
-            rcases h0 with rfl | rfl
-            · exact fun i => i.elim0
-            · exact absurd rfl h)
-          (fun h => absurd h (by rcases h0 with rfl | rfl <;> simp))
-          (fun h => absurd h (by rcases h0 with rfl | rfl <;> simp))
-          (fun h => absurd h (by rcases h0 with rfl | rfl <;> simp))
-          (fun h => absurd h (by rcases h0 with rfl | rfl <;> simp))
-          (fun h => absurd h (by rcases h0 with rfl | rfl <;> simp))
-          (fun h => absurd h (by rcases h0 with rfl | rfl <;> simp))
-          (fun h => absurd h (by rcases h0 with rfl | rfl <;> simp))
-          fun rlk hex => hcont s rlk (fun _ => hex)
-            (fun _ h => absurd h (by rcases h0 with rfl | rfl <;> simp))).trans_eq
-          (by
-            rcases h0 with rfl | rfl <;> simp)
-    · have hne := not_or.mp h0
-      refine (toOuterMeasure_bind_tail_le sLaw _ _ ev (hs ⟨hmul, hne⟩) fun s hs' => by
-        simp only [hmul, ↓reduceIte]
-        exact toOuterMeasure_collectiveRkgKeyLaw_bind_le η b s rkgLaws (cont s) ev
-          δ_pk δ_u δ_e₀ δ_e₁ δ_r δ_e₂ δ_e₃ err_tail (fun _ => hs')
-          (fun _ => hepk ⟨hmul, hne⟩) (fun ⟨_, _, _, hb⟩ => hu ⟨hmul, hne.1, hne.2, hb⟩)
-          (fun ⟨_, _, _, hb⟩ => he₀ ⟨hmul, hne.1, hne.2, hb⟩)
-          (fun ⟨_, _, _, hb⟩ => he₁ ⟨hmul, hne.1, hne.2, hb⟩)
-          (fun _ => hr ⟨hmul, hne⟩) (fun ⟨_, _, _, hb⟩ => he₂ ⟨hmul, hne.1, hne.2, hb⟩)
-          (fun _ => he₃ ⟨hmul, hne⟩)
-          fun rlk hex => hcont s rlk (fun _ => hex) (fun _ _ => hs')).trans_eq ?_
-      congr 1
-      by_cases hb : B_s = 0 <;>
-        simp only [hmul, hne.1, hne.2, hd, hb, ne_eq, not_true_eq_false, not_false_eq_true,
-          or_self, or_true, true_and, and_false, ↓reduceIte, add_zero] <;> ac_rfl
-  · simp only [hmul, false_and, ↓reduceIte, zero_add, PMF.pure_bind]
-    exact PMF.toOuterMeasure_bind_le sLaw _ _ fun s =>
-      hcont s _ (fun h => absurd h hmul) (fun h => absurd h hmul)
-
-/-! ### 3. BGV Collective-RKG BSGS Game and Theorems -/
+/-! ### 2. BGV Collective-RKG BSGS Game and Theorems -/
 
 /-- Probabilistic decoding-error game for 1-round `collectivePK` + 2-round collective `RKG` +
 `BGV.bgvPolyEvalBSGS` + 1-round additive `n`-of-`n` `bgvDecrypt`: fails closed (`PMF.pure true`)
@@ -508,11 +295,15 @@ private theorem toOuterMeasure_thresholdRkgBgv_le
   have : NeZero t := ⟨by omega⟩
   have hguard : ¬ (t ≤ 1 ∨ ¬ Nat.Coprime t q) := fun h => h.elim (by omega) fun hc => hc hcop
   rw [thresholdRkgBgvPolyEvalBSGSDecodeErrorGame, ite_eq_right hguard]
-  refine (toOuterMeasure_rkgCond_bind_le hd t b k r sLaw rkgLaws _ ev
+  refine (toOuterMeasure_rkgCond_bind_le (2 < k ∨ (0 < k ∧ 0 < r)) t b sLaw rkgLaws _ ev
     δ_s δ_pk δ_u δ_e₀ δ_e₁ δ_r δ_e₂ δ_e₃
     ((if 1 < k * 2 ^ r then δ_in else 0) + (if n = 0 then 0 else δ_sm))
-    hs hepk hu he₀ he₁ hr he₂ he₃ fun s rlk hrlk _ => ?_).trans_eq
-    (congrArg ((↑· : ℝ≥0 → ℝ≥0∞)) (by simp only [add_assoc]))
+    (fun h => hs ⟨h.1, h.2.1, h.2.2.1⟩) (fun h => hepk ⟨h.1, h.2.1, h.2.2.1⟩)
+    (fun h => hu ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩) (fun h => he₀ ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩)
+    (fun h => he₁ ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩) (fun h => hr ⟨h.1, h.2.1, h.2.2.1⟩)
+    (fun h => he₂ ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩) (fun h => he₃ ⟨h.1, h.2.1, h.2.2.1⟩)
+    fun s rlk _ hrlk _ => ?_).trans_eq
+    (congrArg ((↑· : ℝ≥0 → ℝ≥0∞)) (by simp [hd, add_assoc]))
   refine (toOuterMeasure_bsgs_inner_le (q := q) inErrLaw smErrLaw (¬ 1 < k * 2 ^ r) δ_e δ_in δ_sm
     ev _ (fun h => hin (not_not.mp h)) hsm (fun a e_in e_sm he_in he_sm => ?_)).trans_eq
     (congrArg ((↑· : ℝ≥0 → ℝ≥0∞)) (by by_cases h1 : 1 < k * 2 ^ r <;> simp [h1]))
@@ -893,11 +684,16 @@ private theorem toOuterMeasure_thresholdRkgBfv_le
           δ_u + δ_e₀ + δ_e₁ + δ_e₂ else 0) +
         (if 1 < k * 2 ^ r then δ_in else 0) + (if n = 0 then 0 else δ_sm) : ℝ≥0) : ℝ≥0∞) := by
   rw [thresholdRkgBfvPolyEvalBSGSDecodeErrorGame]
-  refine (toOuterMeasure_rkgCond_bind_le (fun hd => hdeg (Or.inl hd)) 1 b k r sLaw rkgLaws _ ev
+  refine (toOuterMeasure_rkgCond_bind_le (2 < k ∨ (0 < k ∧ 0 < r))
+    1 b sLaw rkgLaws _ ev
     δ_s δ_pk δ_u δ_e₀ δ_e₁ δ_r δ_e₂ δ_e₃
     ((if 1 < k * 2 ^ r then δ_in else 0) + (if n = 0 then 0 else δ_sm))
-    hs hepk hu he₀ he₁ hr he₂ he₃ fun s rlk hrlk hs' => ?_).trans_eq
-    (congrArg ((↑· : ℝ≥0 → ℝ≥0∞)) (by simp only [add_assoc]))
+    (fun h => hs ⟨h.1, h.2.1, h.2.2.1⟩) (fun h => hepk ⟨h.1, h.2.1, h.2.2.1⟩)
+    (fun h => hu ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩) (fun h => he₀ ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩)
+    (fun h => he₁ ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩) (fun h => hr ⟨h.1, h.2.1, h.2.2.1⟩)
+    (fun h => he₂ ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2⟩) (fun h => he₃ ⟨h.1, h.2.1, h.2.2.1⟩)
+    fun s rlk _ hrlk hs' => ?_).trans_eq
+    (congrArg ((↑· : ℝ≥0 → ℝ≥0∞)) (by simp [show d ≠ 0 from fun hd => hdeg (Or.inl hd), add_assoc]))
   refine (toOuterMeasure_bsgs_inner_le (q := q) inErrLaw smErrLaw (¬ 1 < k * 2 ^ r) shift δ_in δ_sm
     ev _ (fun h => hin (not_not.mp h)) hsm (fun a e_in e_sm he_in he_sm => ?_)).trans_eq
     (congrArg ((↑· : ℝ≥0 → ℝ≥0∞)) (by by_cases h1 : 1 < k * 2 ^ r <;> simp [h1]))
