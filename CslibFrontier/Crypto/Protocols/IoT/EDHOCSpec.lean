@@ -71,8 +71,10 @@ This module defines the single canonical specifications for:
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.IoT.edhocKDFInfo_injective`: exact domain separation of `EDHOC_KDF`
-  CBOR sequence inputs across `(label, context, length)`.
+* `Cslib.Crypto.Protocols.IoT.edhocKDFInfo_injective`,
+  `Cslib.Crypto.Protocols.IoT.edhocKDF_isSome_iff`: exact domain separation of `EDHOC_KDF` CBOR
+  sequence inputs across `(label, context, length)` and exact fail-closed validity conditions for
+  `edhocKDF`.
 * `Cslib.Crypto.Protocols.IoT.EDHOCSigmaScheme.edhocSigma_honest_agreement`: honest initiator and
   responder in `EDHOCSigmaScheme` agree on peer identity, EADs, transcript hashes, `PRK_out`,
   `PRK_exporter`, and exported OSCORE master secret and salt.
@@ -166,15 +168,11 @@ def edhocKDFInfo (label : ℕ) (context : List Byte) (length : ℕ) : Option (Li
   let len ← cborUInt length
   pure (lb ++ ctx ++ len)
 
-/-- Total byte wrapper for `edhocKDFInfo`, returning `[]` when an argument exceeds `256 ^ 4`. -/
-def edhocKDFInfoBytes (label : ℕ) (context : List Byte) (length : ℕ) : List Byte :=
-  (edhocKDFInfo label context length).getD []
-
-/-- `edhocKDFInfo` succeeds iff `label`, `context.length`, and `length` are `< 256 ^ 4`. -/
+/-- `edhocKDFInfo` succeeds iff `label`, `context.length`, and `length` are `< 256 ^ 8`. -/
 @[simp, scoped grind =] theorem edhocKDFInfo_isSome_iff {label : ℕ} {context : List Byte}
     {length : ℕ} :
     (edhocKDFInfo label context length).isSome ↔
-      label < 256 ^ 4 ∧ context.length < 256 ^ 4 ∧ length < 256 ^ 4 := by
+      label < 256 ^ 8 ∧ context.length < 256 ^ 8 ∧ length < 256 ^ 8 := by
   unfold edhocKDFInfo
   simp only [Option.bind_eq_bind, Option.pure_def, Option.isSome_iff_exists,
     Option.bind_eq_some_iff, Option.some.injEq]
@@ -220,98 +218,159 @@ structure EDHOCHashKDF extends KDF.ByteKDF where
 attribute [simp, scoped grind =] EDHOCHashKDF.hash_length
 
 /-- RFC 9528 Section 4.1.2 single-expansion `EDHOC_KDF(PRK, label, context, length)` for SHA-2/HKDF
-suites, returning `none` when `length > suite.maxExpandLen` (`255 * suite.digestLen` for HKDF; the
-optional Appendix G long-plaintext path is out of scope). -/
+suites, returning `none` if any CBOR `info` argument reaches `256 ^ 8` or if
+`length > suite.maxExpandLen` (`255 * suite.digestLen` for HKDF; the optional Appendix G
+long-plaintext path is out of scope). -/
 def edhocKDF (suite : EDHOCHashKDF) (prk : List Byte) (label : ℕ) (context : List Byte)
-    (length : ℕ) : Option (List Byte) :=
-  suite.expand prk (edhocKDFInfoBytes label context length) length
+    (length : ℕ) : Option (List Byte) := do
+  let info ← edhocKDFInfo label context length
+  suite.expand prk info length
 
-/-- `edhocKDF` returns `some` of length `length` when `length ≤ suite.maxExpandLen`, and `none`
-otherwise. -/
+/-- `edhocKDF` returns `some` of length `length` iff all CBOR `info` arguments are `< 256 ^ 8` and
+`length ≤ suite.maxExpandLen`, and `none` otherwise. -/
 @[simp, scoped grind =] theorem length_edhocKDF (suite : EDHOCHashKDF) (prk : List Byte)
     (label : ℕ) (context : List Byte) (length : ℕ) :
     (edhocKDF suite prk label context length).map List.length =
-      if length ≤ suite.maxExpandLen then some length else none :=
-  suite.expand_length _ _ _
+      if label < 256 ^ 8 ∧ context.length < 256 ^ 8 ∧
+          length < 256 ^ 8 ∧ length ≤ suite.maxExpandLen then
+        some length
+      else none := by
+  unfold edhocKDF
+  cases hinfo : edhocKDFInfo label context length with
+  | none =>
+    have hnot : ¬ (label < 256 ^ 8 ∧ context.length < 256 ^ 8 ∧ length < 256 ^ 8) := by
+      rw [← edhocKDFInfo_isSome_iff, hinfo]
+      decide
+    split_ifs with hc
+    · exact absurd ⟨hc.1, hc.2.1, hc.2.2.1⟩ hnot
+    · rfl
+  | some info =>
+    have hok : label < 256 ^ 8 ∧ context.length < 256 ^ 8 ∧ length < 256 ^ 8 := by
+      rw [← edhocKDFInfo_isSome_iff, hinfo]
+      rfl
+    simp only [Option.bind_eq_bind, Option.bind_some, suite.expand_length, hok, true_and]
+
+/-- `edhocKDF` succeeds iff all CBOR `info` arguments are `< 256 ^ 8` and
+`length ≤ suite.maxExpandLen`. -/
+@[simp, scoped grind =] theorem edhocKDF_isSome_iff (suite : EDHOCHashKDF) (prk : List Byte)
+    (label : ℕ) (context : List Byte) (length : ℕ) :
+    (edhocKDF suite prk label context length).isSome ↔
+      label < 256 ^ 8 ∧ context.length < 256 ^ 8 ∧
+        length < 256 ^ 8 ∧ length ≤ suite.maxExpandLen := by
+  rw [← Option.isSome_map (f := List.length), length_edhocKDF]
+  split_ifs with hc
+  · simp only [Option.isSome_some, true_iff]
+    exact hc
+  · simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+    exact hc
 
 /-- RFC 9528 Section 4.2 `EDHOC_Exporter(exporter_label, context, length)` expanding from
-`PRK_exporter`, returning `none` when `length > suite.maxExpandLen`. -/
+`PRK_exporter`, returning `none` if any CBOR `info` argument reaches `256 ^ 8` or if
+`length > suite.maxExpandLen`. -/
 def edhocExporter (suite : EDHOCHashKDF) (prkExporter : List Byte) (exporterLabel : ℕ)
     (context : List Byte) (length : ℕ) : Option (List Byte) :=
   edhocKDF suite prkExporter exporterLabel context length
 
-/-- `edhocExporter` returns `some` of length `length` when `length ≤ suite.maxExpandLen`, and
-`none` otherwise. -/
+/-- `edhocExporter` returns `some` of length `length` iff all CBOR `info` arguments are `< 256 ^ 8`
+and `length ≤ suite.maxExpandLen`, and `none` otherwise. -/
 @[simp, scoped grind =] theorem length_edhocExporter (suite : EDHOCHashKDF)
     (prkExporter : List Byte) (exporterLabel : ℕ) (context : List Byte) (length : ℕ) :
     (edhocExporter suite prkExporter exporterLabel context length).map List.length =
-      if length ≤ suite.maxExpandLen then some length else none :=
+      if exporterLabel < 256 ^ 8 ∧ context.length < 256 ^ 8 ∧
+          length < 256 ^ 8 ∧ length ≤ suite.maxExpandLen then
+        some length
+      else none :=
   length_edhocKDF suite prkExporter exporterLabel context length
 
-/-- RFC 9528 Appendix A.1 (locator not verified) OSCORE Master Secret export
-`EDHOC_Exporter(0, h'', keyLen)`. -/
+/-- RFC 9528 Appendix A.1 OSCORE Master Secret export `EDHOC_Exporter(0, h'', keyLen)`. -/
 def edhocExportOSCOREMasterSecret (suite : EDHOCHashKDF) (prkExporter : List Byte)
     (keyLen : ℕ := 16) : Option (List Byte) :=
   edhocExporter suite prkExporter 0 [] keyLen
 
-/-- RFC 9528 Appendix A.1 (locator not verified) OSCORE Master Salt export
-`EDHOC_Exporter(1, h'', saltLen)`. -/
+/-- RFC 9528 Appendix A.1 OSCORE Master Salt export `EDHOC_Exporter(1, h'', saltLen)`. -/
 def edhocExportOSCOREMasterSalt (suite : EDHOCHashKDF) (prkExporter : List Byte)
     (saltLen : ℕ := 8) : Option (List Byte) :=
   edhocExporter suite prkExporter 1 [] saltLen
 
 /-- `edhocExportOSCOREMasterSecret` returns `some` of length `keyLen` when
-`keyLen ≤ suite.maxExpandLen`, and `none` otherwise. -/
+`keyLen < 256 ^ 8` and `keyLen ≤ suite.maxExpandLen`, and `none` otherwise. -/
 @[simp, scoped grind =] theorem length_edhocExportOSCOREMasterSecret (suite : EDHOCHashKDF)
     (prkExporter : List Byte) (keyLen : ℕ) :
     (edhocExportOSCOREMasterSecret suite prkExporter keyLen).map List.length =
-      if keyLen ≤ suite.maxExpandLen then some keyLen else none :=
-  length_edhocExporter suite prkExporter 0 [] keyLen
+      if keyLen < 256 ^ 8 ∧ keyLen ≤ suite.maxExpandLen then some keyLen else none := by
+  rw [edhocExportOSCOREMasterSecret, length_edhocExporter]
+  simp only [List.length_nil, show (0 : ℕ) < 256 ^ 8 by decide, true_and]
 
 /-- `edhocExportOSCOREMasterSalt` returns `some` of length `saltLen` when
-`saltLen ≤ suite.maxExpandLen`, and `none` otherwise. -/
+`saltLen < 256 ^ 8` and `saltLen ≤ suite.maxExpandLen`, and `none` otherwise. -/
 @[simp, scoped grind =] theorem length_edhocExportOSCOREMasterSalt (suite : EDHOCHashKDF)
     (prkExporter : List Byte) (saltLen : ℕ) :
     (edhocExportOSCOREMasterSalt suite prkExporter saltLen).map List.length =
-      if saltLen ≤ suite.maxExpandLen then some saltLen else none :=
-  length_edhocExporter suite prkExporter 1 [] saltLen
+      if saltLen < 256 ^ 8 ∧ saltLen ≤ suite.maxExpandLen then some saltLen else none := by
+  rw [edhocExportOSCOREMasterSalt, length_edhocExporter]
+  simp only [List.length_nil, show (1 : ℕ) < 256 ^ 8 by decide, show (0 : ℕ) < 256 ^ 8 by decide,
+    true_and]
 
-/-- RFC 9528 Section 5.3.2 (locator not verified) transcript hash `TH_2 = H(G_Y, H(message_1))`
-using CBOR byte-string framing. -/
-def edhocTH2 (suite : EDHOCHashKDF) (gY msg1 : List Byte) : List Byte :=
-  suite.hash (cborBstrBytes gY ++ cborBstrBytes (suite.hash msg1))
+/-- RFC 9528 Section 5.3.2 transcript hash `TH_2 = H(G_Y, H(message_1))` using deterministic CBOR
+byte-string framing, returning `none` if either framed byte string reaches `256 ^ 8` bytes. -/
+def edhocTH2 (suite : EDHOCHashKDF) (gY msg1 : List Byte) : Option (List Byte) := do
+  let gYB ← cborBstr gY
+  let h1B ← cborBstr (suite.hash msg1)
+  pure (suite.hash (gYB ++ h1B))
 
-private example (suite : EDHOCHashKDF) (gY msg1 : List Byte) :
-    (edhocTH2 suite gY msg1).length = suite.digestLen := by
-  grind [edhocTH2]
+private example (suite : EDHOCHashKDF) (gY msg1 th2 : List Byte)
+    (h : edhocTH2 suite gY msg1 = some th2) :
+    th2.length = suite.digestLen := by
+  simp only [edhocTH2, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq] at h
+  obtain ⟨_, _, _, _, rfl⟩ := h
+  grind
 
-/-- RFC 9528 Section 5.3.2 (locator not verified) `context_2` sequence
-`C_R || ID_CRED_R || TH_2 || CRED_R [|| EAD_2]` with CBOR framing. -/
-def edhocContext2 (cR idCredR th2 credR : List Byte) (ead2 : Option (List Byte)) : List Byte :=
-  cborBstrBytes cR ++ cborBstrBytes idCredR ++ cborBstrBytes th2 ++ cborBstrBytes credR ++
-    match ead2 with
-    | none => []
-    | some e => cborBstrBytes e
+/-- RFC 9528 Section 5.3.2 `context_2` sequence `C_R || ID_CRED_R || TH_2 || CRED_R [|| EAD_2]`
+with deterministic CBOR byte-string framing, returning `none` if any field reaches `256 ^ 8`
+bytes. -/
+def edhocContext2 (cR idCredR th2 credR : List Byte) (ead2 : Option (List Byte)) :
+    Option (List Byte) := do
+  let cRB ← cborBstr cR
+  let idRB ← cborBstr idCredR
+  let th2B ← cborBstr th2
+  let credRB ← cborBstr credR
+  let ead2B ← match ead2 with
+    | none => some []
+    | some e => cborBstr e
+  pure (cRB ++ idRB ++ th2B ++ credRB ++ ead2B)
 
-/-- Modeled transcript hash `TH_3 = H(TH_2, PLAINTEXT_2, CRED_R)` following RFC 9528 Section
-5.3.2 / 5.4.2 (locator not verified) using abstract CBOR byte-string framing around each field
-(in the wire format, `PLAINTEXT_2` is an unboxed CBOR sequence rather than a single `bstr`). -/
-def edhocTH3 (suite : EDHOCHashKDF) (th2 plaintext2 credR : List Byte) : List Byte :=
-  suite.hash (cborBstrBytes th2 ++ cborBstrBytes plaintext2 ++ cborBstrBytes credR)
+/-- Modeled transcript hash `TH_3 = H(TH_2, PLAINTEXT_2, CRED_R)` following RFC 9528 Sections
+5.3.2 and 5.4.2 using abstract CBOR byte-string framing around each field (in the wire format,
+`PLAINTEXT_2` is an unboxed CBOR sequence rather than a single `bstr`), returning `none` if any
+field reaches `256 ^ 8` bytes. -/
+def edhocTH3 (suite : EDHOCHashKDF) (th2 plaintext2 credR : List Byte) : Option (List Byte) := do
+  let th2B ← cborBstr th2
+  let pt2B ← cborBstr plaintext2
+  let credRB ← cborBstr credR
+  pure (suite.hash (th2B ++ pt2B ++ credRB))
 
-/-- RFC 9528 Section 5.4.2 (locator not verified) `context_3` sequence
-`ID_CRED_I || TH_3 || CRED_I [|| EAD_3]` with CBOR framing. -/
-def edhocContext3 (idCredI th3 credI : List Byte) (ead3 : Option (List Byte)) : List Byte :=
-  cborBstrBytes idCredI ++ cborBstrBytes th3 ++ cborBstrBytes credI ++
-    match ead3 with
-    | none => []
-    | some e => cborBstrBytes e
+/-- RFC 9528 Section 5.4.2 `context_3` sequence `ID_CRED_I || TH_3 || CRED_I [|| EAD_3]` with
+deterministic CBOR byte-string framing, returning `none` if any field reaches `256 ^ 8` bytes. -/
+def edhocContext3 (idCredI th3 credI : List Byte) (ead3 : Option (List Byte)) :
+    Option (List Byte) := do
+  let idIB ← cborBstr idCredI
+  let th3B ← cborBstr th3
+  let credIB ← cborBstr credI
+  let ead3B ← match ead3 with
+    | none => some []
+    | some e => cborBstr e
+  pure (idIB ++ th3B ++ credIB ++ ead3B)
 
 /-- Modeled transcript hash `TH_4 = H(TH_3, PLAINTEXT_3, CRED_I)` following RFC 9528 Section 5.4.2
-(locator not verified) using abstract CBOR byte-string framing around each field (in the wire
-format, `PLAINTEXT_3` is an unboxed CBOR sequence rather than a single `bstr`). -/
-def edhocTH4 (suite : EDHOCHashKDF) (th3 plaintext3 credI : List Byte) : List Byte :=
-  suite.hash (cborBstrBytes th3 ++ cborBstrBytes plaintext3 ++ cborBstrBytes credI)
+using abstract CBOR byte-string framing around each field (in the wire format, `PLAINTEXT_3` is an
+unboxed CBOR sequence rather than a single `bstr`), returning `none` if any field reaches `256 ^ 8`
+bytes. -/
+def edhocTH4 (suite : EDHOCHashKDF) (th3 plaintext3 credI : List Byte) : Option (List Byte) := do
+  let th3B ← cborBstr th3
+  let pt3B ← cborBstr plaintext3
+  let credIB ← cborBstr credI
+  pure (suite.hash (th3B ++ pt3B ++ credIB))
 
 /-- Input record for the byte-level RFC 9528 Section 4.1.2 SHA-2/HKDF EDHOC key schedule
 (single-expansion path; SHAKE/KMAC suites and optional Appendix G long-plaintext chunking are out
@@ -401,31 +460,32 @@ structure EDHOCByteSchedule where
   deriving DecidableEq, Repr
 
 /-- Derive the byte-level RFC 9528 Section 4.1.2 SHA-2/HKDF EDHOC key schedule (single-expansion
-path) and OSCORE exports from `inp`, returning `none` if any requested KDF output length exceeds
-`suite.maxExpandLen` (`255 * suite.digestLen` for HKDF suites). RFC 9528 SHAKE/KMAC suites and the
-optional Appendix G long-plaintext path are out of scope. -/
+path) and OSCORE exports from `inp`, returning `none` if any CBOR-framed input reaches `256 ^ 8`
+or if any requested KDF output length exceeds `suite.maxExpandLen` (`255 * suite.digestLen` for
+HKDF suites). RFC 9528 SHAKE/KMAC suites and the optional Appendix G long-plaintext path are out
+of scope. -/
 def deriveEDHOCByteSchedule (suite : EDHOCHashKDF) (inp : EDHOCByteInputs) :
     Option EDHOCByteSchedule := do
-  let th2 := edhocTH2 suite inp.gY inp.msg1
+  let th2 ← edhocTH2 suite inp.gY inp.msg1
   let prk2e := suite.extract th2 inp.gXY
   let keystream2 ← edhocKDF suite prk2e EDHOCLabel.keystream2.toNat th2 inp.plaintext2.length
   let salt3e2m ← edhocKDF suite prk2e EDHOCLabel.salt3e2m.toNat th2 suite.digestLen
   let prk3e2m := match inp.ikm3e2m with
     | none => prk2e
     | some ss => suite.extract salt3e2m ss
-  let ctx2 := edhocContext2 inp.cR inp.idCredR th2 inp.credR inp.ead2
+  let ctx2 ← edhocContext2 inp.cR inp.idCredR th2 inp.credR inp.ead2
   let mac2 ← edhocKDF suite prk3e2m EDHOCLabel.mac2.toNat ctx2 inp.macLen
   let ciphertext2 := xorBytes inp.plaintext2 keystream2
-  let th3 := edhocTH3 suite th2 inp.plaintext2 inp.credR
+  let th3 ← edhocTH3 suite th2 inp.plaintext2 inp.credR
   let k3 ← edhocKDF suite prk3e2m EDHOCLabel.k3.toNat th3 inp.aeadKeyLen
   let iv3 ← edhocKDF suite prk3e2m EDHOCLabel.iv3.toNat th3 inp.aeadIVLen
   let salt4e3m ← edhocKDF suite prk3e2m EDHOCLabel.salt4e3m.toNat th3 suite.digestLen
   let prk4e3m := match inp.ikm4e3m with
     | none => prk3e2m
     | some ss => suite.extract salt4e3m ss
-  let ctx3 := edhocContext3 inp.idCredI th3 inp.credI inp.ead3
+  let ctx3 ← edhocContext3 inp.idCredI th3 inp.credI inp.ead3
   let mac3 ← edhocKDF suite prk4e3m EDHOCLabel.mac3.toNat ctx3 inp.macLen
-  let th4 := edhocTH4 suite th3 inp.plaintext3 inp.credI
+  let th4 ← edhocTH4 suite th3 inp.plaintext3 inp.credI
   let prkOut ← edhocKDF suite prk4e3m EDHOCLabel.prkOut.toNat th4 suite.digestLen
   let prkExporter ← edhocKDF suite prkOut EDHOCLabel.prkExporter.toNat [] suite.digestLen
   let masterSecret ← edhocExportOSCOREMasterSecret suite prkExporter inp.oscoreKeyLen
@@ -438,10 +498,16 @@ derived `EDHOCByteSchedule`. -/
 theorem edhocByteSchedule_unmask_ciphertext2 {suite : EDHOCHashKDF} {inp : EDHOCByteInputs}
     {sc : EDHOCByteSchedule} (h : deriveEDHOCByteSchedule suite inp = some sc) :
     xorBytes sc.ciphertext2 sc.keystream2 = inp.plaintext2 := by
-  simp only [deriveEDHOCByteSchedule, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
-    Option.some.injEq] at h
-  obtain ⟨ks2, hks2, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := h
-  exact xorBytes_cancel_right (KDF.ByteKDF.length_of_expand_eq_some hks2).symm.le
+  unfold deriveEDHOCByteSchedule at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨ks2, hks2, h⟩ := Option.bind_eq_some_iff.mp h
+  have hlen : ks2.length = inp.plaintext2.length := by
+    obtain ⟨_, _, hexp⟩ := Option.bind_eq_some_iff.mp hks2
+    exact KDF.ByteKDF.length_of_expand_eq_some hexp
+  iterate 14
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  cases Option.some.inj h
+  exact xorBytes_cancel_right hlen.symm.le
 
 end ByteLevel
 

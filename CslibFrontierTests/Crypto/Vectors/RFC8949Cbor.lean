@@ -22,9 +22,9 @@ This suite complements `CslibFrontierTests.Crypto.EDHOCGroupOSCORE` with zero ov
 derivations, and RFC 9528 EDHOC key schedules rather than standalone RFC 8949 Appendix A CBOR test
 vectors.
 
-* **Official published RFC 8949 Appendix A vectors (locator not verified):**
+* **Official published RFC 8949 Appendix A vectors:**
   - Unsigned integers (major type 0, `cborUInt`): `0`, `1`, `10`, `23`, `24`, `25`, `100`, `1000`,
-    and `1000000`.
+    `1000000`, `1000000000000`, and `18446744073709551615` (`2 ^ 64 - 1`).
   - Simple value `null` (`cborNull` / `cborHead 7 22`): `0xf6`.
   - Byte strings (major type 2, `cborBstr` / `cborBstrBytes`): `h''` (`0x40`) and `h'01020304'`
     (`0x4401020304`).
@@ -33,12 +33,13 @@ vectors.
   - Definite-length arrays (major type 4, `cborArray`): `[]`, `[1, 2, 3]`, nested
     `[1, [2, 3], [4, 5]]`, and the 25-element array `[1, 2, ..., 25]`.
 * **Spec-derived deterministic CBOR boundary, overflow, and prefix-free witnesses (RFC 8949
-  Sections 3 and 4.2, locator not verified):**
-  - Exact 1/2/4-byte argument width boundaries (`255`, `256`, `65535`, `65536`, `0xffffffff`) and
-    32-bit overflow rejection (`256 ^ 4`, `256 ^ 4 + 1`) across all eight major types `Fin 8`.
+  Sections 3 and 4.2.1):**
+  - Exact 1/2/4/8-byte argument width boundaries (`255`, `256`, `65535`, `65536`, `0xffffffff`,
+    `256 ^ 4`, `256 ^ 4 + 1`, `256 ^ 8 - 1`) and 64-bit overflow rejection (`256 ^ 8`,
+    `256 ^ 8 + 1`) across all eight major types `Fin 8`.
   - Nullable byte-string separation (`cborOptBstr none` vs. `cborOptBstr (some [])`), 23/24-byte
     and 255/256-byte byte-string and text-string width transitions, mixed-type and 23/24-element
-    arrays, the full `8 × 7` major-type width-transition matrix for `cborHead`, non-canonical
+    arrays, the full `8 × 8` major-type width-transition matrix for `cborHead`, non-canonical
     overlong-encoding separation, and concrete prefix-free concatenation collision-resistance
     witnesses.
 -/
@@ -50,10 +51,11 @@ namespace CslibFrontierTests.Crypto.Vectors.RFC8949Cbor
 
 open Cslib.Crypto Cslib.Crypto.Protocols.IoT
 
-/-! ### 1. Official RFC 8949 Appendix A unsigned integers & 32-bit overflow boundaries -/
+/-! ### 1. Official RFC 8949 Appendix A unsigned integers & 64-bit overflow boundaries -/
 
-/-- Official RFC 8949 Appendix A (locator not verified) deterministic CBOR unsigned integer
-vectors (`0`, `1`, `10`, `23`, `24`, `25`, `100`, `1000`, `1000000`) verified against `cborUInt`. -/
+/-- Official RFC 8949 Appendix A deterministic CBOR unsigned integer vectors (`0`, `1`, `10`, `23`,
+`24`, `25`, `100`, `1000`, `1000000`, `1000000000000`, `18446744073709551615`) verified against
+`cborUInt`. -/
 theorem rfc8949_appA_uint_vectors :
     cborUInt 0 = some [0x00] ∧
     cborUInt 1 = some [0x01] ∧
@@ -63,27 +65,34 @@ theorem rfc8949_appA_uint_vectors :
     cborUInt 25 = some [0x18, 0x19] ∧
     cborUInt 100 = some [0x18, 0x64] ∧
     cborUInt 1000 = some [0x19, 0x03, 0xe8] ∧
-    cborUInt 1000000 = some [0x1a, 0x00, 0x0f, 0x42, 0x40] := by
+    cborUInt 1000000 = some [0x1a, 0x00, 0x0f, 0x42, 0x40] ∧
+    cborUInt 1000000000000 = some [0x1b, 0x00, 0x00, 0x00, 0xe8, 0xd4, 0xa5, 0x10, 0x00] ∧
+    cborUInt 18446744073709551615 =
+      some [0x1b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] := by
   decide +kernel
 
-/-- Spec-derived unsigned integer width boundaries (`255`, `256`, `65535`, `65536`, `0xffffffff`)
-and exact 32-bit overflow rejection (`256 ^ 4`, `256 ^ 4 + 1`) across all eight major types. -/
+/-- Spec-derived unsigned integer width boundaries (`255`, `256`, `65535`, `65536`, `0xffffffff`,
+`256 ^ 4`, `256 ^ 4 + 1`, `256 ^ 8 - 1`) and exact 64-bit overflow rejection (`256 ^ 8`,
+`256 ^ 8 + 1`) across all eight major types. -/
 theorem rfc8949_uint_boundaries_and_overflow :
     cborUInt 255 = some [0x18, 0xff] ∧
     cborUInt 256 = some [0x19, 0x01, 0x00] ∧
     cborUInt 65535 = some [0x19, 0xff, 0xff] ∧
     cborUInt 65536 = some [0x1a, 0x00, 0x01, 0x00, 0x00] ∧
     cborUInt 0xffffffff = some [0x1a, 0xff, 0xff, 0xff, 0xff] ∧
-    cborUInt (256 ^ 4) = none ∧
-    cborUInt (256 ^ 4 + 1) = none ∧
-    cborHead 0 (256 ^ 4) = none ∧
-    cborHead 1 (256 ^ 4) = none ∧
-    cborHead 2 (256 ^ 4) = none ∧
-    cborHead 3 (256 ^ 4) = none ∧
-    cborHead 4 (256 ^ 4) = none ∧
-    cborHead 5 (256 ^ 4) = none ∧
-    cborHead 6 (256 ^ 4) = none ∧
-    cborHead 7 (256 ^ 4) = none := by
+    cborUInt (256 ^ 4) = some [0x1b, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00] ∧
+    cborUInt (256 ^ 4 + 1) = some [0x1b, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01] ∧
+    cborUInt (256 ^ 8 - 1) = some [0x1b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] ∧
+    cborUInt (256 ^ 8) = none ∧
+    cborUInt (256 ^ 8 + 1) = none ∧
+    cborHead 0 (256 ^ 8) = none ∧
+    cborHead 1 (256 ^ 8) = none ∧
+    cborHead 2 (256 ^ 8) = none ∧
+    cborHead 3 (256 ^ 8) = none ∧
+    cborHead 4 (256 ^ 8) = none ∧
+    cborHead 5 (256 ^ 8) = none ∧
+    cborHead 6 (256 ^ 8) = none ∧
+    cborHead 7 (256 ^ 8) = none := by
   decide +kernel
 
 /-! ### 2. Simple value `null` and nullable byte strings (`cborNull`, `cborOptBstr`) -/
@@ -184,7 +193,7 @@ theorem rfc8949_appA_array_vectors :
     cborArray (List.replicate 24 [0x00]) = some (0x98 :: 0x18 :: List.replicate 24 0x00) := by
   decide +kernel
 
-/-! ### 6. Full major-type (`0..7`) × width-boundary (`0..65536`) transition matrix -/
+/-! ### 6. Full major-type (`0..7`) × width-boundary (`0..256 ^ 4`) transition matrix -/
 
 private def headRowOk (m : Fin 8) : Bool :=
   let base := m.val * 32
@@ -194,11 +203,13 @@ private def headRowOk (m : Fin 8) : Bool :=
   (cborHead m 255 == some [⟨base + 24, by omega⟩, 0xff]) &&
   (cborHead m 256 == some [⟨base + 25, by omega⟩, 0x01, 0x00]) &&
   (cborHead m 65535 == some [⟨base + 25, by omega⟩, 0xff, 0xff]) &&
-  (cborHead m 65536 == some [⟨base + 26, by omega⟩, 0x00, 0x01, 0x00, 0x00])
+  (cborHead m 65536 == some [⟨base + 26, by omega⟩, 0x00, 0x01, 0x00, 0x00]) &&
+  (cborHead m (256 ^ 4) ==
+    some [⟨base + 27, by omega⟩, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00])
 
-/-- Spec-derived `8 × 7` deterministic CBOR header matrix verifying `cborHead` across all eight
-major types `0..7` at every inline / 1-byte / 2-byte / 4-byte boundary (`0`, `23`, `24`, `255`,
-`256`, `65535`, `65536`). -/
+/-- Spec-derived `8 × 8` deterministic CBOR header matrix verifying `cborHead` across all eight
+major types `0..7` at every inline / 1-byte / 2-byte / 4-byte / 8-byte boundary (`0`, `23`, `24`,
+`255`, `256`, `65535`, `65536`, `256 ^ 4`). -/
 theorem rfc8949_major_type_width_matrix :
     headRowOk 0 = true ∧
     headRowOk 1 = true ∧
@@ -232,6 +243,7 @@ theorem rfc8949_prefix_free_and_canonical_separation :
     cborUInt 24 ≠ some [0x19, 0x00, 0x18] ∧
     cborUInt 255 ≠ some [0x19, 0x00, 0xff] ∧
     cborUInt 65535 ≠ some [0x1a, 0x00, 0x00, 0xff, 0xff] ∧
+    cborUInt 0xffffffff ≠ some [0x1b, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff] ∧
     -- Cross-major-type separation on identical argument values
     cborUInt 0 ≠ cborBstr [] ∧
     cborBstr [] ≠ cborTstrBytes [] ∧
