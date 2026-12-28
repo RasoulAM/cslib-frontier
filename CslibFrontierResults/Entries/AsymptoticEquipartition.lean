@@ -15,23 +15,27 @@ import CslibFrontier.Probability.Entropy.AEP
 
 register_result "asymptotic-equipartition" where
   title := "The asymptotic equipartition property: the sample entropy tends to the entropy rate \
-    in probability, and the typical set has probability near 1 and about 2^(nH) words"
+    in probability, the typical set has probability near 1 and about 2^(nH) words, and for \
+    independent letters no set of high probability is much smaller"
   topic := "probability"
   sources := [
-    { paper := CoverThomas2006, theorem := "Theorems 3.1.1 and 3.1.2",
+    { paper := CoverThomas2006, theorem := "Theorems 3.1.1, 3.1.2 and 3.3.1",
       locator := "§3.1, p. 58, (3.2); typical set (3.6) and Theorem 3.1.2 with proof \
-        (3.7)–(3.16), pp. 59–60" },
+        (3.7)–(3.16), pp. 59–60; §3.3, (3.24) and Theorem 3.3.1, (3.25), pp. 62–63, \
+        proof outlined in Problem 3.11, (3.34)–(3.38), p. 67" },
     { paper := Gray1990, theorem := "§3.5, the AEP",
       locator := "§3.5, pp. 67–68" }
   ]
   theorems := [
     Cslib.Probability.PMF.tendsto_iid_neg_logb,
-    Cslib.Probability.StationarySource.tendsto_neg_logb_block
+    Cslib.Probability.StationarySource.tendsto_neg_logb_block,
+    Cslib.Probability.StationarySource.eventually_lt_iid_logb_card
   ]
   corollaries := [
     Cslib.Probability.StationarySource.mem_typicalSet_iff,
     Cslib.Probability.StationarySource.card_typicalSet_le,
     Cslib.Probability.StationarySource.toReal_toOuterMeasure_typicalSet_mul_le_card,
+    Cslib.Probability.StationarySource.toReal_toOuterMeasure_inter_typicalSet_mul_le_card,
     Cslib.Probability.StationarySource.eventually_lt_iid_typicalSet,
     Cslib.Probability.StationarySource.eventually_le_card_iid_typicalSet,
     Cslib.Probability.StationarySource.eventually_lt_typicalSet
@@ -61,4 +65,11 @@ register_result "asymptotic-equipartition" where
     words, Theorem 3.1.2 (4), for ergodic sources. Real.logb gives 0 at 0, so a word of \
     probability 0 has sample entropy 0 in these formulas; such words carry no probability, \
     so the statements in probability are unaffected, and mem_typicalSet_iff requires \
-    positive probability."
+    positive probability. Theorem 3.3.1 is stated for every set B of words with P(B) ≥ 1 − \
+    δ, uniformly for large n, so it covers the book's smallest such set B_δ^(n) (3.24); \
+    the book's hypotheses δ < 1/2 and P(B) > 1 − δ are relaxed to δ < 1 and P(B) ≥ 1 − δ, \
+    and log means log₂. Its proof follows Problem 3.11: P(A_ε^(n) ∩ B) > 1 − ε − δ (part \
+    (a)) and P(B ∩ A_ε^(n)) 2^(n(H − ε)) ≤ |B| ((3.35)–(3.38), \
+    toReal_toOuterMeasure_inter_typicalSet_mul_le_card, for any stationary source), with ε \
+    chosen in terms of δ and δ′ for part (c). Theorem 3.3.1 is not stated for ergodic \
+    sources, and the restatement (3.27) in the notation of (3.26) is not stated."
