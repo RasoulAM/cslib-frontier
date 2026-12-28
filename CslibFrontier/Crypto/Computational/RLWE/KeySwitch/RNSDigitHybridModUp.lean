@@ -77,8 +77,11 @@ reconstruction modulo `B.Q * B_aux.Q` in the runtime `ModUp` path (background:
   `B.Q * B_aux.Q`) to match `modDownPoly t B_aux.Q B.Q` identically. Iterated
   limb-by-limb `ModDown` across `B_aux`, probabilistic noise bounds, and computational security
   reductions are out of scope.
-* Setting `t = 1` specializes all phase/noise theorems to unscaled BFV/CKKS keys via
-  `Nat.coprime_one_left B_aux.Q`. For `rnsBlockHybridModUpFastAutomorphKeySwitch`, `Odd g` suffices
+* Every `t`-scaled pure-RNS `ModUp` key-switching driver and phase/noise theorem requires
+  `Nat.Coprime t B.Q` alongside `Nat.Coprime t B_aux.Q` (failing closed to `0` when
+  `¬ Nat.Coprime t B.Q`, matching `rnsBlockHybridKeySwitch`); setting `t = 1` specializes all
+  phase/noise theorems to unscaled BFV/CKKS keys via `Nat.coprime_one_left B_aux.Q` and
+  `Nat.coprime_one_left B.Q`. For `rnsBlockHybridModUpFastAutomorphKeySwitch`, `Odd g` suffices
   for the substitution endomorphism `X ↦ X ^ g`; an automorphism / slot rotation additionally
   requires `Nat.Coprime g d` (automatic for power-of-two `d`).
 
@@ -386,8 +389,9 @@ theorem rnsBlockModUpExact_eq {k k_aux dnum d : ℕ} (π : RNSBlockPartition k d
       hext (B_aux.q r)
 
 /-- Shared `dnum`-entry hybrid key-switching driver parameterized by a digit base-extension map
-`ext`: accumulates `-∑ j, ext j * ksk_j` limbwise in `B` and `B_aux`, lowers via
-`rnsModDownFromAux` (which CRT-reconstructs mod `B_aux.Q`), and adds `ct_B.body`. -/
+`ext`: when `Nat.Coprime t B.Q`, accumulates `-∑ j, ext j * ksk_j` limbwise in `B` and `B_aux`,
+lowers via `rnsModDownFromAux` (which CRT-reconstructs mod `B_aux.Q`), and adds `ct_B.body`; fails
+closed to `0` otherwise. -/
 @[expose] def rnsBlockHybridModUpKeySwitchWith {k k_aux dnum d : ℕ}
     (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (ext : Fin dnum → (∀ i : Fin k, Negacyclic (ZMod (B.q i)) d) ×
@@ -395,20 +399,24 @@ theorem rnsBlockModUpExact_eq {k k_aux dnum d : ℕ} (π : RNSBlockPartition k d
     (ksk_B : Fin dnum → ∀ i : Fin k, Ciphertext d (B.q i))
     (ksk_aux : Fin dnum → ∀ r : Fin k_aux, Ciphertext d (B_aux.q r))
     (ct_B : ∀ i : Fin k, Ciphertext d (B.q i)) : ∀ i : Fin k, Ciphertext d (B.q i) :=
-  let m_B := rnsModDownFromAux B B_aux t
-    (fun i => materializePoly (-∑ j : Fin dnum, (ext j).1 i * (ksk_B j i).mask))
-    (fun r => materializePoly (-∑ j : Fin dnum, (ext j).2 r * (ksk_aux j r).mask))
-  let b_B := rnsModDownFromAux B B_aux t
-    (fun i => materializePoly (-∑ j : Fin dnum, (ext j).1 i * (ksk_B j i).body))
-    (fun r => materializePoly (-∑ j : Fin dnum, (ext j).2 r * (ksk_aux j r).body))
-  fun i => materializeCiphertext ⟨m_B i, (ct_B i).body + b_B i⟩
+  if Nat.Coprime t B.Q then
+    let m_B := rnsModDownFromAux B B_aux t
+      (fun i => materializePoly (-∑ j : Fin dnum, (ext j).1 i * (ksk_B j i).mask))
+      (fun r => materializePoly (-∑ j : Fin dnum, (ext j).2 r * (ksk_aux j r).mask))
+    let b_B := rnsModDownFromAux B B_aux t
+      (fun i => materializePoly (-∑ j : Fin dnum, (ext j).1 i * (ksk_B j i).body))
+      (fun r => materializePoly (-∑ j : Fin dnum, (ext j).2 r * (ksk_aux j r).body))
+    fun i => materializeCiphertext ⟨m_B i, (ct_B i).body + b_B i⟩
+  else fun _ => 0
 
 /-- Exact limbwise equality between `rnsBlockHybridModUpKeySwitchWith` and
 `hybridKeySwitchWith t B_aux.Q u ksk ct` whenever `Nat.Coprime B.Q B_aux.Q`,
-`Nat.Coprime t B_aux.Q`, and `ext j` represents `castPoly (u j)` over `B` and `B_aux`. -/
+`Nat.Coprime t B_aux.Q`, `Nat.Coprime t B.Q`, and `ext j` represents `castPoly (u j)` over `B`
+and `B_aux`. -/
 theorem rnsBlockHybridModUpKeySwitchWith_eq {k k_aux dnum d : ℕ}
     (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
+    (hcop_tQ : Nat.Coprime t B.Q)
     (u : Fin dnum → Negacyclic ℤ d)
     (ext : Fin dnum → (∀ i : Fin k, Negacyclic (ZMod (B.q i)) d) ×
       (∀ r : Fin k_aux, Negacyclic (ZMod (B_aux.q r)) d))
@@ -466,7 +474,7 @@ theorem rnsBlockHybridModUpKeySwitchWith_eq {k k_aux dnum d : ℕ}
   have hb := hcomp Ciphertext.body (by simp [acc, keySwitchWith])
   funext i
   dsimp only [rnsBlockHybridModUpKeySwitchWith, hybridKeySwitchWith]
-  simp only [materializePoly_eq, materializeCiphertext_eq]
+  simp only [ite_eq_left hcop_tQ, materializePoly_eq, materializeCiphertext_eq]
   refine Ciphertext.ext (congrFun hm i) ?_
   rw [congrFun hb i]
   exact (congrFun (map_add (rnsPolyEquiv B d) ct.body
@@ -507,10 +515,16 @@ theorem rnsBlockHybridModUpExactKeySwitch_eq {k k_aux dnum d : ℕ}
       (fun i => ⟨rnsPolyEquiv B d ct.mask i, rnsPolyEquiv B d ct.body i⟩) u_sk =
       fun i => ⟨rnsPolyEquiv B d (rnsBlockHybridKeySwitch π B t B_aux.Q ksk ct).mask i,
         rnsPolyEquiv B d (rnsBlockHybridKeySwitch π B t B_aux.Q ksk ct).body i⟩ := by
-  rw [rnsBlockHybridKeySwitch_eq_castHom]
-  exact rnsBlockHybridModUpKeySwitchWith_eq B B_aux t hcop_BP hcop_tP (blockDigitInt π B ct.mask)
-    _ (fun j => rnsBlockModUpExact_eq π B B_aux m_sk ct.mask u_sk j (hcop_sk j) (hms j) (hsk j))
-    ksk ct
+  by_cases hcop_tQ : Nat.Coprime t B.Q
+  · rw [rnsBlockHybridKeySwitch_eq_castHom π B t B_aux.Q hcop_tQ]
+    exact rnsBlockHybridModUpKeySwitchWith_eq B B_aux t hcop_BP hcop_tP hcop_tQ
+      (blockDigitInt π B ct.mask) _
+      (fun j => rnsBlockModUpExact_eq π B B_aux m_sk ct.mask u_sk j (hcop_sk j) (hms j) (hsk j))
+      ksk ct
+  · funext i
+    simp [rnsBlockHybridModUpExactKeySwitch, rnsBlockHybridModUpKeySwitchWith,
+      rnsBlockHybridKeySwitch, ite_eq_right hcop_tQ]
+    rfl
 
 private theorem rnsPolyEquiv_sub_smul_cast {k d : ℕ} (B : RNSBasis k) (t : ℕ)
     (p : Negacyclic (ZMod B.Q) d) (q_err : Negacyclic ℤ d) (i : Fin k) :
@@ -522,12 +536,13 @@ private theorem rnsPolyEquiv_sub_smul_cast {k d : ℕ} (B : RNSBasis k) (t : ℕ
     Int.coe_castRingHom, map_sub, map_mul, map_natCast, map_intCast]
 
 /-- Phase identity and `rnsHybridKSNoiseBound (π.toBlockBasis B)` bound for
-`rnsBlockHybridModUpExactKeySwitch`, given caller-supplied redundant digit residues `u_sk` matching
-each centered digit modulo `m_sk` (`t = 1` specializes to unscaled BFV/CKKS via
-`Nat.coprime_one_left B_aux.Q`). -/
+`rnsBlockHybridModUpExactKeySwitch`, given `Nat.Coprime t B.Q` and caller-supplied redundant digit
+residues `u_sk` matching each centered digit modulo `m_sk` (`t = 1` specializes to unscaled
+BFV/CKKS via `Nat.coprime_one_left B_aux.Q` and `Nat.coprime_one_left B.Q`). -/
 theorem phase_rnsBlockHybridModUpExactKeySwitch_noise_le {k k_aux dnum d B_ksk : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (m_sk t : ℕ)
     (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
+    (hcop_tQ : Nat.Coprime t B.Q)
     (hcop_sk : ∀ j : Fin dnum, Nat.Coprime (π.blockMod B j) m_sk)
     (hms : ∀ j : Fin dnum, (π.blockList j).length ≤ m_sk)
     (ksk : KeySwitchKey d (B.Q * B_aux.Q) dnum) (ct : Ciphertext d B.Q)
@@ -555,7 +570,7 @@ theorem phase_rnsBlockHybridModUpExactKeySwitch_noise_le {k k_aux dnum d B_ksk :
         (rnsHybridKSNoiseBound (π.toBlockBasis B) d B_aux.Q B_ksk
           (∑ l : Fin d, (s₂.coeffs l).natAbs) : ℕ) := by
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridKeySwitch_noise_le π B t B_aux.Q B_aux.Q_pos
-    hcop_tP ksk ct s₁ s₂ e_ksk hksk he_bd
+    hcop_tP hcop_tQ ksk ct s₁ s₂ e_ksk hksk he_bd
   refine ⟨q_err, fun i => ?_, hbd⟩
   have heq := congrFun (rnsBlockHybridModUpExactKeySwitch_eq π B B_aux m_sk t hcop_BP hcop_tP
     hcop_sk hms ksk ct u_sk hsk) i
@@ -689,11 +704,12 @@ modulus, no redundant digit residue `u_sk`) and limbwise accumulation lowered vi
     (rnsBlockModUpFast π B B_aux (fun i => (ct_B i).mask)) ksk_B ksk_aux ct_B
 
 /-- At `π = RNSBlockPartition.fine k`, `rnsBlockHybridModUpFastKeySwitch` has zero `fastBconv`
-overflow and equals `rnsHybridKeySwitch B t B_aux.Q` identically on every limb of `B`. -/
+overflow and equals `rnsHybridKeySwitch B t B_aux.Q` identically on every limb of `B` under
+`Nat.Coprime t B.Q`. -/
 theorem rnsBlockHybridModUpFastKeySwitch_fine {k k_aux d : ℕ} (B : RNSBasis k)
     (B_aux : RNSBasis k_aux) (t : ℕ) (hcop_BP : Nat.Coprime B.Q B_aux.Q)
-    (hcop_tP : Nat.Coprime t B_aux.Q) (ksk : KeySwitchKey d (B.Q * B_aux.Q) k)
-    (ct : Ciphertext d B.Q) :
+    (hcop_tP : Nat.Coprime t B_aux.Q) (hcop_tQ : Nat.Coprime t B.Q)
+    (ksk : KeySwitchKey d (B.Q * B_aux.Q) k) (ct : Ciphertext d B.Q) :
     rnsBlockHybridModUpFastKeySwitch (RNSBlockPartition.fine k) B B_aux t
       (fun j i =>
         let p := mapPoly (ZMod.castHom (dvd_mul_right B.Q B_aux.Q) (ZMod B.Q))
@@ -705,8 +721,9 @@ theorem rnsBlockHybridModUpFastKeySwitch_fine {k k_aux d : ℕ} (B : RNSBasis k)
       (fun i => ⟨rnsPolyEquiv B d ct.mask i, rnsPolyEquiv B d ct.body i⟩) =
       fun i => ⟨rnsPolyEquiv B d (rnsHybridKeySwitch B t B_aux.Q ksk ct).mask i,
         rnsPolyEquiv B d (rnsHybridKeySwitch B t B_aux.Q ksk ct).body i⟩ := by
-  rw [← rnsBlockHybridKeySwitch_fine B t B_aux.Q ksk ct, rnsBlockHybridKeySwitch_eq_castHom]
-  refine rnsBlockHybridModUpKeySwitchWith_eq B B_aux t hcop_BP hcop_tP
+  rw [← rnsBlockHybridKeySwitch_fine B t B_aux.Q hcop_tQ ksk ct,
+    rnsBlockHybridKeySwitch_eq_castHom _ B t B_aux.Q hcop_tQ]
+  refine rnsBlockHybridModUpKeySwitchWith_eq B B_aux t hcop_BP hcop_tP hcop_tQ
     (blockDigitInt (RNSBlockPartition.fine k) B ct.mask) _ (fun j => ?_) ksk ct
   obtain ⟨α_j, hα, hfast⟩ := rnsBlockModUpFast_overflow (RNSBlockPartition.fine k) B B_aux ct.mask j
   have h0 : α_j = 0 := Negacyclic.ext (funext fun r =>
@@ -775,12 +792,14 @@ private theorem rnsBlockModUpFast_dot_le {k dnum d B_ksk : ℕ}
   linarith
 
 /-- Exact limbwise phase identity and `rnsBlockFastModUpKSNoiseBound` noise bound for
-`rnsBlockHybridModUpFastKeySwitch`: the `α_j * Q_j * (B.Q / Q_j) * B_aux.Q • s₁` overflow term
-vanishes identically modulo `B.Q * B_aux.Q`, leaving only the `α_j * Q_j * e_ksk j` error term
-(`t = 1` specializes to unscaled BFV/CKKS via `Nat.coprime_one_left B_aux.Q`). -/
+`rnsBlockHybridModUpFastKeySwitch` under `Nat.Coprime t B.Q`: the
+`α_j * Q_j * (B.Q / Q_j) * B_aux.Q • s₁` overflow term vanishes identically modulo
+`B.Q * B_aux.Q`, leaving only the `α_j * Q_j * e_ksk j` error term (`t = 1` specializes to unscaled
+BFV/CKKS via `Nat.coprime_one_left B_aux.Q` and `Nat.coprime_one_left B.Q`). -/
 theorem phase_rnsBlockHybridModUpFastKeySwitch_noise_le {k k_aux dnum d B_ksk : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
+    (hcop_tQ : Nat.Coprime t B.Q)
     (ksk : KeySwitchKey d (B.Q * B_aux.Q) dnum) (ct : Ciphertext d B.Q)
     (s₁ s₂ : Negacyclic ℤ d) (e_ksk : Fin dnum → Negacyclic ℤ d)
     (hksk : IsRNSBlockHybridKSK π B t B_aux.Q s₁ s₂ ksk e_ksk)
@@ -822,7 +841,8 @@ theorem phase_rnsBlockHybridModUpFastKeySwitch_noise_le {k k_aux dnum d B_ksk : 
     t B_aux.Q B_aux.Q_pos hcop_tP û ksk ct s₁ s₂ B'.cofactorNat e_ksk
     (rnsBlockModUpFast_recompose π B ct.mask α) hkey
     (rnsBlockModUpFast_dot_le π B ct.mask α e_ksk (fun j r => (hα_bd j r).2) he_bd)
-  have hfast_eq := rnsBlockHybridModUpKeySwitchWith_eq B B_aux t hcop_BP hcop_tP û _ hα_eq ksk ct
+  have hfast_eq := rnsBlockHybridModUpKeySwitchWith_eq B B_aux t hcop_BP hcop_tP hcop_tQ û _ hα_eq
+    ksk ct
   refine ⟨q_err, fun i => ?_, fun r => ?_⟩
   · dsimp only [rnsBlockHybridModUpFastKeySwitch]
     rw [congrFun hfast_eq i, ← rnsPolyEquiv_castPoly B s₂ i, ← rnsPolyEquiv_phase, hph,
@@ -839,21 +859,24 @@ theorem phase_rnsBlockHybridModUpFastKeySwitch_noise_le {k k_aux dnum d B_ksk : 
 
 /-- Fast centered `dnum`-entry hybrid relinearization of a limbwise `QuadCiphertext`, using
 pure-RNS `ModUp` and limbwise accumulation lowered via `rnsModDownFromAux` (reconstructing mod
-`B_aux.Q`). -/
+`B_aux.Q`); fails closed to `0` unless `Nat.Coprime t B.Q`. -/
 @[expose] def rnsBlockHybridModUpFastRelin {k k_aux dnum d : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (rlk_B : Fin dnum → ∀ i : Fin k, Ciphertext d (B.q i))
     (rlk_aux : Fin dnum → ∀ r : Fin k_aux, Ciphertext d (B_aux.q r))
     (qct_B : ∀ i : Fin k, QuadCiphertext (ZMod (B.q i)) d) : ∀ i : Fin k, Ciphertext d (B.q i) :=
-  let sw := rnsBlockHybridModUpFastKeySwitch π B B_aux t rlk_B rlk_aux
-    fun i => materializeCiphertext ⟨-(qct_B i).c2, (qct_B i).c0⟩
-  fun i => materializeCiphertext (⟨-(qct_B i).c1, 0⟩ + sw i)
+  if Nat.Coprime t B.Q then
+    let sw := rnsBlockHybridModUpFastKeySwitch π B B_aux t rlk_B rlk_aux
+      fun i => materializeCiphertext ⟨-(qct_B i).c2, (qct_B i).c0⟩
+    fun i => materializeCiphertext (⟨-(qct_B i).c1, 0⟩ + sw i)
+  else fun _ => 0
 
 /-- Exact limbwise phase identity and `rnsBlockFastModUpKSNoiseBound` bound for
-`rnsBlockHybridModUpFastRelin`. -/
+`rnsBlockHybridModUpFastRelin` under `Nat.Coprime t B.Q`. -/
 theorem phase_rnsBlockHybridModUpFastRelin_noise_le {k k_aux dnum d B_ksk : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t : ℕ)
     (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
+    (hcop_tQ : Nat.Coprime t B.Q)
     (rlk : KeySwitchKey d (B.Q * B_aux.Q) dnum) (qct : QuadCiphertext (ZMod B.Q) d)
     (s : Negacyclic ℤ d) (e_rlk : Fin dnum → Negacyclic ℤ d)
     (hrlk : IsRNSBlockHybridKSK π B t B_aux.Q (s ^ 2) s rlk e_rlk)
@@ -876,7 +899,7 @@ theorem phase_rnsBlockHybridModUpFastRelin_noise_le {k k_aux dnum d B_ksk : ℕ}
         (rnsBlockFastModUpKSNoiseBound π B d B_aux.Q B_ksk
           (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ) := by
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridModUpFastKeySwitch_noise_le π B B_aux t hcop_BP
-    hcop_tP rlk ⟨-qct.c2, qct.c0⟩ (s ^ 2) s e_rlk hrlk he_bd
+    hcop_tP hcop_tQ rlk ⟨-qct.c2, qct.c0⟩ (s ^ 2) s e_rlk hrlk he_bd
   refine ⟨q_err, fun i => ?_, hbd⟩
   have hpi := hph i
   have hneg : (fun l => (⟨-(rnsPolyEquiv B d qct.c2 l),
@@ -884,7 +907,7 @@ theorem phase_rnsBlockHybridModUpFastRelin_noise_le {k k_aux dnum d B_ksk : ℕ}
       fun l => ⟨rnsPolyEquiv B d (-qct.c2) l, rnsPolyEquiv B d qct.c0 l⟩ :=
     funext fun l => by simp [map_neg]
   dsimp only [rnsBlockHybridModUpFastRelin]
-  simp only [materializeCiphertext_eq]
+  simp only [ite_eq_left hcop_tQ, materializeCiphertext_eq]
   rw [Ciphertext.phase_add, hneg, hpi]
   rw [show castPoly (q := B.Q) (s ^ 2) = castPoly s ^ 2 from map_pow _ _ _]
   simp only [Ciphertext.phase, QuadCiphertext.phase, rnsPolyEquiv_apply, map_add, map_sub, map_neg,
@@ -905,10 +928,11 @@ limbwise accumulation lowered via `rnsModDownFromAux` (reconstructing mod `B_aux
     fun i => materializeCiphertext ((ct_B i).mapAut g hg)
 
 /-- Exact limbwise phase identity and `rnsBlockFastModUpKSNoiseBound` bound for
-`rnsBlockHybridModUpFastAutomorphKeySwitch`. -/
+`rnsBlockHybridModUpFastAutomorphKeySwitch` under `Nat.Coprime t B.Q`. -/
 theorem phase_rnsBlockHybridModUpFastAutomorphKeySwitch_noise_le {k k_aux dnum d B_ksk : ℕ}
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t g : ℕ)
-    (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q) (hg : Odd g)
+    (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
+    (hcop_tQ : Nat.Coprime t B.Q) (hg : Odd g)
     (autk : KeySwitchKey d (B.Q * B_aux.Q) dnum) (ct : Ciphertext d B.Q)
     (s : Negacyclic ℤ d) (e_autk : Fin dnum → Negacyclic ℤ d)
     (hautk : IsRNSBlockHybridKSK π B t B_aux.Q (galoisAutomorph g hg s) s autk e_autk)
@@ -932,7 +956,7 @@ theorem phase_rnsBlockHybridModUpFastAutomorphKeySwitch_noise_le {k k_aux dnum d
         (rnsBlockFastModUpKSNoiseBound π B d B_aux.Q B_ksk
           (∑ l : Fin d, (s.coeffs l).natAbs) : ℕ) := by
   obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridModUpFastKeySwitch_noise_le π B B_aux t hcop_BP
-    hcop_tP autk (ct.mapAut g hg) (galoisAutomorph g hg s) s e_autk hautk he_bd
+    hcop_tP hcop_tQ autk (ct.mapAut g hg) (galoisAutomorph g hg s) s e_autk hautk he_bd
   refine ⟨q_err, fun i => ?_, hbd⟩
   have hpi := hph i
   have hmap : (fun l => ((⟨rnsPolyEquiv B d ct.mask l, rnsPolyEquiv B d ct.body l⟩ :
@@ -1120,12 +1144,13 @@ private example :
   have hP : B_aux.Q = 143 := by decide
   have hBP : Nat.Coprime B.Q B_aux.Q := by decide
   have htP : Nat.Coprime 2 B_aux.Q := by decide
+  have htQ : Nat.Coprime 2 B.Q := by decide
   have hsk_cop : ∀ j : Fin 2, Nat.Coprime (π.blockMod B j) 2 := fun j => by fin_cases j <;> decide
   have hms : ∀ j : Fin 2, (π.blockList j).length ≤ 2 := fun j => by fin_cases j <;> decide
   have hsn : (∑ l : Fin 2, (s₂.coeffs l).natAbs) = 2 := by decide
   have he : ∀ j i, |(e j).coeffs i| ≤ (3 : ℤ) := fun _ i => by fin_cases i <;> decide
-  have hksk (t : ℕ) (s_in : Negacyclic ℤ 2) :=
-    isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q s_in s₂ ak e
+  have hksk (t : ℕ) (htB : Nat.Coprime t B.Q) (s_in : Negacyclic ℤ 2) :=
+    isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q htB s_in s₂ ak e
   have hbd_ex : rnsHybridKSNoiseBound B' 2 B_aux.Q 3 2 = 1 := by
     have : (∑ j : Fin 2, B'.q j / 2) = 10 := by decide
     simp only [rnsHybridKSNoiseBound, this, hP]
@@ -1142,26 +1167,27 @@ private example :
     rnsBlockHybridModUpExactKeySwitch_eq π B B_aux 2 2 hBP htP hsk_cop hms _ ct₁ u_sk
       (fun _ => rfl), ?_, ?_, ?_, ?_, hne, ?_⟩
   · obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridModUpExactKeySwitch_noise_le π B B_aux 2 2
-      hBP htP hsk_cop hms (mkKSK 2 s₁) ct₁ s₁ s₂ e u_sk (fun _ => rfl) (hksk 2 s₁) he
+      hBP htP htQ hsk_cop hms (mkKSK 2 s₁) ct₁ s₁ s₂ e u_sk (fun _ => rfl) (hksk 2 htQ s₁) he
     exact ⟨q_err, fun i => by simpa only [Nat.cast_ofNat] using hph i, fun r => by
       have hr := hbd r
       rw [hsn, hbd_ex] at hr
       exact hr⟩
   · obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridModUpFastKeySwitch_noise_le π B B_aux 2
-      hBP htP (mkKSK 2 s₁) ct₁ s₁ s₂ e (hksk 2 s₁) he
+      hBP htP htQ (mkKSK 2 s₁) ct₁ s₁ s₂ e (hksk 2 htQ s₁) he
     exact ⟨q_err, fun i => by simpa only [Nat.cast_ofNat] using hph i,
       fun r => by simpa only [hsn, hbd_fa, Nat.cast_ofNat] using hbd r⟩
   · obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridModUpFastKeySwitch_noise_le π B B_aux 1
-      hBP (Nat.coprime_one_left B_aux.Q) (mkKSK 1 s₁) ct₁ s₁ s₂ e (hksk 1 s₁) he
+      hBP (Nat.coprime_one_left B_aux.Q) (Nat.coprime_one_left B.Q) (mkKSK 1 s₁) ct₁ s₁ s₂ e
+      (hksk 1 (Nat.coprime_one_left B.Q) s₁) he
     exact ⟨q_err, fun i => by simpa only [Nat.cast_one, one_smul] using hph i,
       fun r => by simpa only [hsn, hbd_fa, Nat.cast_ofNat] using hbd r⟩
   · obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridModUpFastRelin_noise_le π B B_aux 2
-      hBP htP (mkKSK 2 (s₂ ^ 2)) (tensorMul ct₁ ct₂) s₂ e (hksk 2 (s₂ ^ 2)) he
+      hBP htP htQ (mkKSK 2 (s₂ ^ 2)) (tensorMul ct₁ ct₂) s₂ e (hksk 2 htQ (s₂ ^ 2)) he
     exact ⟨q_err, fun i => by simpa only [Nat.cast_ofNat] using hph i,
       fun r => by simpa only [hsn, hbd_fa, Nat.cast_ofNat] using hbd r⟩
   · obtain ⟨q_err, hph, hbd⟩ := phase_rnsBlockHybridModUpFastAutomorphKeySwitch_noise_le π B B_aux
-      2 3 hBP htP hg (mkKSK 2 (galoisAutomorph 3 hg s₂)) ct₁ s₂ e
-      (hksk 2 (galoisAutomorph 3 hg s₂)) he
+      2 3 hBP htP htQ hg (mkKSK 2 (galoisAutomorph 3 hg s₂)) ct₁ s₂ e
+      (hksk 2 htQ (galoisAutomorph 3 hg s₂)) he
     exact ⟨q_err, fun i => by simpa only [Nat.cast_ofNat] using hph i,
       fun r => by simpa only [hsn, hbd_fa, Nat.cast_ofNat] using hbd r⟩
 
@@ -1195,6 +1221,101 @@ private example (B₀ : RNSBasis 0) (B_aux0 : RNSBasis 0) :
       rw [rnsBlockFastModUpKSNoiseBound_fine, rnsHybridKSNoiseBound_one]
       decide,
     fun ksk ct => rnsBlockHybridModUpFastKeySwitch_fine B₁ B_aux0 1
-      (by simp [hQ0]) (by simp [hQ0]) ksk ct⟩
+      (by simp [hQ0]) (by simp [hQ0]) (Nat.coprime_one_left B₁.Q) ksk ct⟩
+
+-- Non-droppability of `hcop_tQ : Nat.Coprime t B.Q` on `ModUp` key-switching theorems at
+-- `B = [3, 5, 7]` (`Q = 105`), `B_aux = [11, 13]` (`P = 143`), `t = 5 ∣ B.Q`, `d = 2` (with
+-- `qct1 = ⟨0, 1, 0⟩`, `c1 ≠ 0`, and `s = 1` so dropping the outer guard on
+-- `rnsBlockHybridModUpFastRelin` flips the phase proposition semantically).
+private example :
+    let B := witModUpB
+    let B_aux := witModUpAux
+    let π := RNSBlockPartition.fine 3
+    let hg : Odd 3 := by decide
+    let ksk0 : KeySwitchKey 2 (B.Q * B_aux.Q) 3 := ⟨fun _ => 0⟩
+    let toB (k : KeySwitchKey 2 (B.Q * B_aux.Q) 3) j i : Ciphertext 2 (B.q i) :=
+      let p := mapPoly (ZMod.castHom (dvd_mul_right B.Q B_aux.Q) (ZMod B.Q))
+      ⟨rnsPolyEquiv B 2 (p (k.entries j).mask) i, rnsPolyEquiv B 2 (p (k.entries j).body) i⟩
+    let toA (k : KeySwitchKey 2 (B.Q * B_aux.Q) 3) j r : Ciphertext 2 (B_aux.q r) :=
+      let p := mapPoly (ZMod.castHom (dvd_mul_left B_aux.Q B.Q) (ZMod B_aux.Q))
+      ⟨rnsPolyEquiv B_aux 2 (p (k.entries j).mask) r, rnsPolyEquiv B_aux 2 (p (k.entries j).body) r⟩
+    let ct1 : Ciphertext 2 B.Q := ⟨0, 1⟩
+    let qct1 : QuadCiphertext (ZMod B.Q) 2 := ⟨0, 1, 0⟩
+    let ctB i : Ciphertext 2 (B.q i) := ⟨rnsPolyEquiv B 2 ct1.mask i, rnsPolyEquiv B 2 ct1.body i⟩
+    let qctB i : QuadCiphertext (ZMod (B.q i)) 2 :=
+      ⟨rnsPolyEquiv B 2 qct1.c0 i, rnsPolyEquiv B 2 qct1.c1 i, rnsPolyEquiv B 2 qct1.c2 i⟩
+    Nat.Coprime B.Q B_aux.Q ∧ Nat.Coprime 5 B_aux.Q ∧ 5 ∣ B.Q ∧ ¬ Nat.Coprime 5 B.Q ∧
+      IsRNSBlockHybridKSK π B 5 B_aux.Q 0 0 ksk0 0 ∧
+      (¬ ∃ q_err : Negacyclic ℤ 2,
+        ∀ i : Fin 3,
+          (rnsBlockHybridModUpFastKeySwitch π B B_aux 5 (fun _ _ => 0) (fun _ _ => 0) ctB i).phase
+            (castPoly 0) =
+            rnsPolyEquiv B 2 (ct1.phase (castPoly 0)) i - (5 : ZMod (B.q i)) • castPoly q_err) ∧
+      (∃ rlk1 : KeySwitchKey 2 (B.Q * B_aux.Q) 3,
+        IsRNSBlockHybridKSK π B 5 B_aux.Q (1 ^ 2) 1 rlk1 0 ∧
+        ¬ ∃ q_err : Negacyclic ℤ 2,
+          ∀ i : Fin 3,
+            (rnsBlockHybridModUpFastRelin π B B_aux 5 (toB rlk1) (toA rlk1) qctB i).phase
+              (castPoly 1) =
+              rnsPolyEquiv B 2 (qct1.phase (castPoly 1)) i -
+                (5 : ZMod (B.q i)) • castPoly (q := B.q i) q_err) ∧
+      (¬ ∃ q_err : Negacyclic ℤ 2,
+        ∀ i : Fin 3,
+          (rnsBlockHybridModUpFastAutomorphKeySwitch π B B_aux 5 3 hg (fun _ _ => 0)
+            (fun _ _ => 0) ctB i).phase (castPoly 0) =
+            galoisAutomorph 3 hg (rnsPolyEquiv B 2 (ct1.phase (castPoly 0)) i) -
+              (5 : ZMod (B.q i)) • castPoly q_err) := by
+  intro B B_aux π hg ksk0 toB toA ct1 qct1 ctB qctB
+  have hnc : ¬ Nat.Coprime 5 B.Q := by decide
+  have hksk0 : ∀ (π' : RNSBlockPartition 3 3) (B' : RNSBasis 3) (t P : ℕ),
+      IsRNSBlockHybridKSK π' B' t P 0 0 ⟨fun _ => 0⟩ 0 := fun π' B' t P =>
+    (π'.toBlockBasis_Q B').rec
+      (motive := fun q h =>
+        IsRNSHybridKSK (π'.toBlockBasis B') t P 0 0
+          (congrArg (· * P) h.symm ▸ (⟨fun _ => 0⟩ : KeySwitchKey 2 (q * P) 3)) 0)
+      fun _ => by
+        simp only [Ciphertext.phase, Ciphertext.body_zero, Ciphertext.mask_zero, zero_mul,
+          sub_zero, Pi.zero_apply, map_zero, smul_zero, add_zero]
+  have hrlk1_ex : ∀ (π' : RNSBlockPartition 3 3) (B' : RNSBasis 3) (t P : ℕ)
+      (s₁ s₂ : Negacyclic ℤ 2) (e : Fin 3 → Negacyclic ℤ 2),
+      ∃ rlk1 : KeySwitchKey 2 (B'.Q * P) 3,
+        IsRNSBlockHybridKSK π' B' t P s₁ s₂ rlk1 e := fun π' B' t P s₁ s₂ e =>
+    ⟨congrArg (· * P) (π'.toBlockBasis_Q B') ▸
+        rnsHybridKSKEncrypt (π'.toBlockBasis B') t P s₁ s₂ 0 e,
+      (π'.toBlockBasis_Q B').rec
+        (motive := fun q h =>
+          IsRNSHybridKSK (π'.toBlockBasis B') t P s₁ s₂
+            (congrArg (· * P) h.symm ▸
+              (congrArg (· * P) h ▸
+                rnsHybridKSKEncrypt (π'.toBlockBasis B') t P s₁ s₂ 0 e :
+                KeySwitchKey 2 (q * P) 3)) e)
+        (isRNSHybridKSK_rnsHybridKSKEncrypt (π'.toBlockBasis B') t P s₁ s₂ 0 e)⟩
+  have hno : ¬ ∃ q_err : Negacyclic ℤ 2,
+      (0 : Negacyclic (ZMod (B.q 1)) 2) = 1 - (5 : ZMod (B.q 1)) • castPoly q_err := by
+    rintro ⟨q_err, h⟩
+    have h0 := congrArg (fun p => p.coeffs 0) h
+    have h5 : (5 : ZMod (B.q 1)) = 0 := ZMod.natCast_self 5
+    have : Fact (1 < B.q 1) := ⟨B.hq 1⟩
+    simp only [Negacyclic.coeffs_zero, Pi.zero_apply, Negacyclic.coeffs_sub, Pi.sub_apply,
+      Negacyclic.coeffs_one, Fin.val_zero, ↓reduceIte, Negacyclic.coeffs_smul, Pi.smul_apply,
+      smul_eq_mul, h5, zero_mul, sub_zero] at h0
+    exact zero_ne_one h0
+  refine ⟨by decide, by decide, by decide, hnc, hksk0 π B 5 B_aux.Q, ?_, ?_, ?_⟩
+  · rintro ⟨q_err, h⟩
+    exact hno ⟨q_err, by
+      simpa [rnsBlockHybridModUpFastKeySwitch, rnsBlockHybridModUpKeySwitchWith, ite_eq_right hnc,
+        ct1, Ciphertext.phase, castPoly] using h 1⟩
+  · obtain ⟨rlk1, hrlk1⟩ := hrlk1_ex π B 5 B_aux.Q (1 ^ 2) 1 0
+    refine ⟨rlk1, hrlk1, ?_⟩
+    rintro ⟨q_err, h⟩
+    have h1 := h 1
+    rw [rnsBlockHybridModUpFastRelin, ite_eq_right hnc] at h1
+    exact hno ⟨q_err, by
+      simpa [qct1, Ciphertext.phase, QuadCiphertext.phase, castPoly] using h1⟩
+  · rintro ⟨q_err, h⟩
+    exact hno ⟨q_err, by
+      simpa [rnsBlockHybridModUpFastAutomorphKeySwitch, rnsBlockHybridModUpFastKeySwitch,
+        rnsBlockHybridModUpKeySwitchWith, ite_eq_right hnc, ct1, Ciphertext.phase, castPoly] using
+        h 1⟩
 
 end Cslib.Crypto.RLWE

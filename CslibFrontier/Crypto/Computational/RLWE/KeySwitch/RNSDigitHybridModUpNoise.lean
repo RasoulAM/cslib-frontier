@@ -41,14 +41,14 @@ specializations, and exact `= 1` noise-overflow sharpness for the three fast cen
 
 1. **BGV `t`-scaled fast-`ModUp` key-switching (`rnsBlockFastModUpKsBgvDecodeErrorGame`):** tail
    union bound, sub-Gaussian specialization, and exact `= 1` modular wrap-around sharpness under
-   `e ↦ e + (B.Q / t) • 1` when `¬ t ∣ B.Q`.
+   `Nat.Coprime t B.Q` and `e ↦ e + (B.Q / t) • 1` when `¬ t ∣ B.Q`.
 2. **BFV multiplication with unscaled (`t = 1`) fast-`ModUp` relinearization
    (`rnsBlockFastModUpRelinBfvDecodeErrorGame`):** four-tail union bound, sub-Gaussian
    specialization, and exact `= 1` MSB-shift sharpness under
    `v₁ ↦ v₁ + BFV.delta B.Q t • BFV.plainLift 1` whenever `m₂ ≠ 0`.
 3. **BGV `t`-scaled fast-`ModUp` Galois substitution/rotation
    (`rnsBlockFastModUpAutBgvDecodeErrorGame`):** tail union bound, sub-Gaussian specialization, and
-   exact `= 1` modular wrap-around sharpness under `Nat.Coprime g d`.
+   exact `= 1` modular wrap-around sharpness under `Nat.Coprime t B.Q` and `Nat.Coprime g d`.
 
 Exact `ModUp` decoding-error games are not duplicated here because
 `rnsBlockHybridModUpExactKeySwitch_eq` identifies them limbwise with the games in
@@ -70,9 +70,12 @@ Exact `ModUp` decoding-error games are not duplicated here because
   `NeZero B_aux.Q`, and `NeZero (B.Q * B_aux.Q)` internally from `B.Q_ne_zero` and
   `B_aux.Q_ne_zero`. On all six upper-bound theorems (`_le` and `_le_of_subgaussian`), the
   degenerate `Subsingleton` plaintext regime `d = 0 ∨ t = 1` yields failure probability `0`
-  unconditionally, so `hcop_BP`, `hcop_tP`, `hcop_g`, `hbudget`, and tail/sub-Gaussian premises are
+  unconditionally, so `hcop_BP`, `hcop_tP`, `hcop_tQ` (`Nat.Coprime t B.Q` on the four BGV
+  upper-bound theorems; unscaled `t = 1` BFV relinearization discharges coprimality internally via
+  `Nat.coprime_one_left B.Q`), `hcop_g`, `hbudget`, and tail/sub-Gaussian premises are
   guarded by `d ≠ 0 → t ≠ 1 →`; the two BGV secret tails are further guarded by `B_aux.Q ≠ 1 →`
   (since `B_aux.Q / 2 = 0` removes `sNorm` from `rnsBlockFastModUpKSNoiseBound` at `B_aux.Q = 1`).
+  Both BGV `_shift_eq_one` theorems require `Nat.Coprime t B.Q` alongside `¬ t ∣ B.Q`.
   Because `π.assign : Fin k → Fin dnum` maps into `Fin 0` when `dnum = 0`, `dnum = 0` forces
   `k = 0` and hence `B.Q = 1`. The six ordinary upper-bound theorems require `[NeZero t]` (at
   `B.Q = 1` and `t = 0`, their BGV and BFV budgets reduce to `0 < 1`); only the shifted BGV budgets
@@ -340,6 +343,7 @@ theorem succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le {k k_aux dnum d
     (B_s B_e B_ksk : ℕ)
     (hcop_BP : d ≠ 0 → t ≠ 1 → Nat.Coprime B.Q B_aux.Q)
     (hcop_tP : d ≠ 0 → t ≠ 1 → Nat.Coprime t B_aux.Q)
+    (hcop_tQ : d ≠ 0 → t ≠ 1 → Nat.Coprime t B.Q)
     (sInLaw sOutLaw eLaw : PMF (Negacyclic ℤ d))
     (kskErrLaw : PMF (Fin dnum → Negacyclic ℤ d)) (m : Negacyclic (ZMod t) d)
     (hbudget : d ≠ 0 → t ≠ 1 →
@@ -374,10 +378,11 @@ theorem succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le {k k_aux dnum d
         δ_s δ_e δ_ksk {true} (hs htriv.1 htriv.2) (he htriv.1 htriv.2) (hksk htriv.1 htriv.2) _
         fun s₂ a_in e a_ksk e_ksk hs' he' hksk' => ?_
     obtain ⟨q_err, hph, hq⟩ := phase_rnsBlockHybridModUpFastKeySwitch_noise_le π B B_aux t
-      (hcop_BP htriv.1 htriv.2) (hcop_tP htriv.1 htriv.2)
+      (hcop_BP htriv.1 htriv.2) (hcop_tP htriv.1 htriv.2) (hcop_tQ htriv.1 htriv.2)
       (rnsBlockHybridKSKEncrypt π B t B_aux.Q s₁ s₂ a_ksk e_ksk)
       (BGV.encrypt t (castPoly s₁) a_in e m) s₁ s₂ e_ksk
-      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q s₁ s₂ a_ksk e_ksk) hksk'
+      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q (hcop_tQ htriv.1 htriv.2)
+        s₁ s₂ a_ksk e_ksk) hksk'
     have hph' := phase_reassemble_of_limbs B t _ s₂ _ q_err hph
     rw [BGV.phase_encrypt] at hph'
     have hdec := bgv_decrypt_fastModUp_of_phase π B t B_aux.Q B_s (t / 2 + t * B_e) B_ksk s₂ _ _
@@ -399,7 +404,8 @@ theorem succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le_of_subgaussian 
     [Finite Ω_ksk] [MeasurableSpace Ω_ksk] [MeasurableSingletonClass Ω_ksk]
     (B_s B_e B_ksk : ℕ)
     (hcop_BP : d ≠ 0 → t ≠ 1 → Nat.Coprime B.Q B_aux.Q)
-    (hcop_tP : d ≠ 0 → t ≠ 1 → Nat.Coprime t B_aux.Q) (sInLaw : PMF (Negacyclic ℤ d))
+    (hcop_tP : d ≠ 0 → t ≠ 1 → Nat.Coprime t B_aux.Q)
+    (hcop_tQ : d ≠ 0 → t ≠ 1 → Nat.Coprime t B.Q) (sInLaw : PMF (Negacyclic ℤ d))
     (val_s : Ω_s → ℤ) (μ_s : Fin d → PMF Ω_s) (σ_s : ℝ≥0)
     (val_e : Ω_e → ℤ) (μ_e : Fin d → PMF Ω_e) (σ_e : ℝ≥0)
     (val_ksk : Ω_ksk → ℤ) (μ_ksk : Fin dnum × Fin d → PMF Ω_ksk) (σ_ksk : ℝ≥0)
@@ -426,7 +432,7 @@ theorem succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le_of_subgaussian 
         Real.toNNReal (((dnum * d : ℕ) : ℝ) *
           (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ksk : ℝ) ^ 2)))) :=
   succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le π B B_aux t B_s B_e B_ksk hcop_BP
-    hcop_tP sInLaw _ _ _ m hbudget _ _ _
+    hcop_tP hcop_tQ sInLaw _ _ _ m hbudget _ _ _
     (fun hd ht hP => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd ht hP))
     (fun hd ht => toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hd ht))
     (fun hd ht => by
@@ -434,12 +440,13 @@ theorem succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le_of_subgaussian 
         toOuterMeasure_polyFamilyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hd ht))
 
 /-- Exact `= 1` modular wrap-around sharpness for `rnsBlockFastModUpKsBgvDecodeErrorGame`: shifting
-`eLaw` by `((B.Q / t : ℕ) : ℤ) • 1` when `¬ t ∣ B.Q` forces decryption to disagree with `m` on
-every supported draw (`NeZero t` is derived internally from `hbudget`). -/
+`eLaw` by `((B.Q / t : ℕ) : ℤ) • 1` under `Nat.Coprime t B.Q` and `¬ t ∣ B.Q` forces decryption to
+disagree with `m` on every supported draw (`NeZero t` is derived internally from `hbudget`). -/
 theorem succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_shift_eq_one
     {k k_aux dnum d : ℕ} [NeZero d] (π : RNSBlockPartition k dnum) (B : RNSBasis k)
     (B_aux : RNSBasis k_aux) (t B_s B_e B_ksk : ℕ)
-    (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q) (hdvd : ¬ t ∣ B.Q)
+    (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
+    (hcop_tQ : Nat.Coprime t B.Q) (hdvd : ¬ t ∣ B.Q)
     (sInLaw sOutLaw eLaw : PMF (Negacyclic ℤ d))
     (kskErrLaw : PMF (Fin dnum → Negacyclic ℤ d)) (m : Negacyclic (ZMod t) d)
     (hbudget : 2 * (t / 2 + t * (B_e + rnsBlockFastModUpKSNoiseBound π B d B_aux.Q B_ksk
@@ -467,9 +474,9 @@ theorem succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_shift_eq_one
       he' Negacyclic.abs_one_coeffs_le m
     rw [map_one] at hm'
     obtain ⟨q_err, hph, hq⟩ := phase_rnsBlockHybridModUpFastKeySwitch_noise_le π B B_aux t
-      hcop_BP hcop_tP (rnsBlockHybridKSKEncrypt π B t B_aux.Q s₁ s₂ a_ksk e_ksk)
+      hcop_BP hcop_tP hcop_tQ (rnsBlockHybridKSKEncrypt π B t B_aux.Q s₁ s₂ a_ksk e_ksk)
       (BGV.encrypt t (castPoly s₁) a_in (e + ((B.Q / t : ℕ) : ℤ) • 1) m) s₁ s₂ e_ksk
-      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q s₁ s₂ a_ksk e_ksk) hksk'
+      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q hcop_tQ s₁ s₂ a_ksk e_ksk) hksk'
     have hph' := phase_reassemble_of_limbs B t _ s₂ _ q_err hph
     rw [hph_in] at hph'
     have hdec := bgv_decrypt_fastModUp_of_phase π B t B_aux.Q B_s (t / 2 + t * B_e + B.Q % t)
@@ -561,10 +568,11 @@ private theorem bfv_decrypt_fastModUpRelin_of_phase {k k_aux dnum d : ℕ}
     hph₁ hph₂ hv₁ hv₂ (by exact_mod_cast show (2 : ℚ) * (B₁ : ℚ) < (B.Q : ℚ) by linarith)
     (by exact_mod_cast show (2 : ℚ) * (B₂ : ℚ) < (B.Q : ℚ) by linarith)
   obtain ⟨q_err, hrel_ph, hq_err⟩ := phase_rnsBlockHybridModUpFastRelin_noise_le π B B_aux 1
-    hcop_BP (Nat.coprime_one_left B_aux.Q)
+    hcop_BP (Nat.coprime_one_left B_aux.Q) (Nat.coprime_one_left B.Q)
     (rnsBlockHybridKSKEncrypt π B 1 B_aux.Q (s ^ 2) s a_rlk e_rlk)
     (BFV.tensorMul t ct₁ ct₂) s e_rlk
-    (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B 1 B_aux.Q (s ^ 2) s a_rlk e_rlk) hrlk
+    (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B 1 B_aux.Q (Nat.coprime_one_left B.Q)
+      (s ^ 2) s a_rlk e_rlk) hrlk
   have hph' := phase_reassemble_of_limbs B 1 _ s _ q_err hrel_ph
   refine BFV.decrypt_correct_of_rat_bound (castPoly s) _ (m₁ * m₂) (v_t - q_err) ?_ (fun i => ?_)
     hbudget
@@ -762,7 +770,8 @@ theorem succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le {k k_aux dnum 
     (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t g : ℕ) [NeZero t]
     (B_s B_e B_ksk : ℕ)
     (hcop_BP : d ≠ 0 → t ≠ 1 → Nat.Coprime B.Q B_aux.Q)
-    (hcop_tP : d ≠ 0 → t ≠ 1 → Nat.Coprime t B_aux.Q) (hg : Odd g)
+    (hcop_tP : d ≠ 0 → t ≠ 1 → Nat.Coprime t B_aux.Q)
+    (hcop_tQ : d ≠ 0 → t ≠ 1 → Nat.Coprime t B.Q) (hg : Odd g)
     (hcop_g : d ≠ 0 → t ≠ 1 → Nat.Coprime g d) (sLaw eLaw : PMF (Negacyclic ℤ d))
     (autkErrLaw : PMF (Fin dnum → Negacyclic ℤ d)) (m : Negacyclic (ZMod t) d)
     (hbudget : d ≠ 0 → t ≠ 1 →
@@ -795,10 +804,11 @@ theorem succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le {k k_aux dnum 
       δ_s δ_e δ_autk {true} (hs htriv.1 htriv.2) (he htriv.1 htriv.2) (hautk htriv.1 htriv.2) _
       fun s a_in e a_autk e_autk hs' he' hautk' => ?_
     obtain ⟨q_err, hph, hq⟩ := phase_rnsBlockHybridModUpFastAutomorphKeySwitch_noise_le π B B_aux
-      t g (hcop_BP htriv.1 htriv.2) (hcop_tP htriv.1 htriv.2) hg
+      t g (hcop_BP htriv.1 htriv.2) (hcop_tP htriv.1 htriv.2) (hcop_tQ htriv.1 htriv.2) hg
       (rnsBlockHybridKSKEncrypt π B t B_aux.Q (galoisAutomorph g hg s) s a_autk e_autk)
       (BGV.encrypt t (castPoly s) a_in e m) s e_autk
-      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q _ s a_autk e_autk) hautk'
+      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q (hcop_tQ htriv.1 htriv.2)
+        _ s a_autk e_autk) hautk'
     have hph' := phase_reassemble_of_limbs B t _ s
       (galoisAutomorph g hg ((BGV.encrypt t (castPoly s) a_in e m).phase (castPoly s))) q_err
       fun i => (hph i).trans (by
@@ -832,7 +842,8 @@ theorem succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le_of_subgaussian
     [Finite Ω_autk] [MeasurableSpace Ω_autk] [MeasurableSingletonClass Ω_autk]
     (B_s B_e B_ksk : ℕ)
     (hcop_BP : d ≠ 0 → t ≠ 1 → Nat.Coprime B.Q B_aux.Q)
-    (hcop_tP : d ≠ 0 → t ≠ 1 → Nat.Coprime t B_aux.Q) (hg : Odd g)
+    (hcop_tP : d ≠ 0 → t ≠ 1 → Nat.Coprime t B_aux.Q)
+    (hcop_tQ : d ≠ 0 → t ≠ 1 → Nat.Coprime t B.Q) (hg : Odd g)
     (hcop_g : d ≠ 0 → t ≠ 1 → Nat.Coprime g d)
     (val_s : Ω_s → ℤ) (μ_s : Fin d → PMF Ω_s) (σ_s : ℝ≥0)
     (val_e : Ω_e → ℤ) (μ_e : Fin d → PMF Ω_e) (σ_e : ℝ≥0)
@@ -861,7 +872,7 @@ theorem succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le_of_subgaussian
         Real.toNNReal (((dnum * d : ℕ) : ℝ) *
           (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_autk : ℝ) ^ 2)))) :=
   succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le π B B_aux t g B_s B_e B_ksk hcop_BP
-    hcop_tP hg hcop_g _ _ _ m hbudget _ _ _
+    hcop_tP hcop_tQ hg hcop_g _ _ _ m hbudget _ _ _
     (fun hd ht hP => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd ht hP))
     (fun hd ht => toOuterMeasure_polyOfCoeffLaw_le μ_e val_e σ_e B_e (hsub_e hd ht))
     (fun hd ht => by
@@ -869,13 +880,14 @@ theorem succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le_of_subgaussian
         toOuterMeasure_polyFamilyOfCoeffLaw_le μ_autk val_autk σ_autk B_ksk (hsub_autk hd ht))
 
 /-- Exact `= 1` modular wrap-around sharpness for `rnsBlockFastModUpAutBgvDecodeErrorGame`:
-shifting `eLaw` by `((B.Q / t : ℕ) : ℤ) • 1` when `¬ t ∣ B.Q` forces decryption to disagree with
-`galoisAutomorph g hg m` on every supported draw (`NeZero t` is derived internally from
-`hbudget`). -/
+shifting `eLaw` by `((B.Q / t : ℕ) : ℤ) • 1` under `Nat.Coprime t B.Q` and `¬ t ∣ B.Q` forces
+decryption to disagree with `galoisAutomorph g hg m` on every supported draw (`NeZero t` is
+derived internally from `hbudget`). -/
 theorem succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_shift_eq_one
     {k k_aux dnum d : ℕ} [NeZero d] (π : RNSBlockPartition k dnum) (B : RNSBasis k)
     (B_aux : RNSBasis k_aux) (t g B_s B_e B_ksk : ℕ)
-    (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q) (hg : Odd g)
+    (hcop_BP : Nat.Coprime B.Q B_aux.Q) (hcop_tP : Nat.Coprime t B_aux.Q)
+    (hcop_tQ : Nat.Coprime t B.Q) (hg : Odd g)
     (hcop_g : Nat.Coprime g d) (hdvd : ¬ t ∣ B.Q) (sLaw eLaw : PMF (Negacyclic ℤ d))
     (autkErrLaw : PMF (Fin dnum → Negacyclic ℤ d)) (m : Negacyclic (ZMod t) d)
     (hbudget : 2 * (t / 2 + t * (B_e + rnsBlockFastModUpKSNoiseBound π B d B_aux.Q B_ksk
@@ -902,10 +914,10 @@ theorem succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_shift_eq_one
       he' Negacyclic.abs_one_coeffs_le m
     rw [map_one] at hm'
     obtain ⟨q_err, hph, hq⟩ := phase_rnsBlockHybridModUpFastAutomorphKeySwitch_noise_le π B B_aux
-      t g hcop_BP hcop_tP hg
+      t g hcop_BP hcop_tP hcop_tQ hg
       (rnsBlockHybridKSKEncrypt π B t B_aux.Q (galoisAutomorph g hg s) s a_autk e_autk)
       (BGV.encrypt t (castPoly s) a_in (e + ((B.Q / t : ℕ) : ℤ) • 1) m) s e_autk
-      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q _ s a_autk e_autk) hautk'
+      (isRNSBlockHybridKSK_rnsBlockHybridKSKEncrypt π B t B_aux.Q hcop_tQ _ s a_autk e_autk) hautk'
     have hph' := phase_reassemble_of_limbs B t _ s
       (galoisAutomorph g hg
         ((BGV.encrypt t (castPoly s) a_in (e + ((B.Q / t : ℕ) : ℤ) • 1) m).phase (castPoly s)))
@@ -1003,6 +1015,10 @@ private theorem witFm_ndvd : ¬ 3 ∣ witFmB.Q := by
   rw [witFm_Q]
   decide
 
+private theorem witFm_cop3 : Nat.Coprime 3 witFmB.Q := by
+  rw [witFm_Q]
+  decide
+
 private theorem witFm_sum_exp_lt_one (a b c d : ℕ) (hsum : a + b + c + d ≤ 10) :
     Real.toNNReal ((a : ℝ) *
         (2 * Real.exp (-((3 + 1 : ℕ) : ℝ) ^ 2 / (2 * ((1 : ℝ≥0) : ℝ) ^ 2)))) +
@@ -1038,6 +1054,7 @@ private example :
   intro m
   have hle := succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le_of_subgaussian
     witFmPart witFmB witFmAux 3 3 3 3 (fun _ _ => by decide) (fun _ _ => by decide)
+    (fun _ _ => witFm_cop3)
     witFmPolyLaw witFmCoin _ 1 witFmCoin _ 1 witFmCoin _ 1
     (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
@@ -1048,7 +1065,7 @@ private example :
       simpa [witFmPolyLaw, witFmKskLaw, witFm_P] using
         witFm_sum_exp_lt_one 2 2 (2 * 2) 0 (by decide)),
     succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_shift_eq_one witFmPart witFmB witFmAux
-      3 3 3 3 (by decide) (by decide) witFm_ndvd witFmPolyLaw witFmPolyLaw
+      3 3 3 3 (by decide) (by decide) witFm_cop3 witFm_ndvd witFmPolyLaw witFmPolyLaw
       witFmPolyLaw witFmKskLaw m witFm_bgv_sh_bd
       (fun _ _ hp => witFm_supp_poly hp) (fun _ hp => witFm_supp_poly hp)
       (fun _ he => witFm_supp_ksk he)⟩
@@ -1103,7 +1120,8 @@ private example :
     rw [hv, hm1] at h1
     exact absurd h1 (by decide)
   have hle := succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le_of_subgaussian
-    witFmPart witFmB witFmAux 3 3 3 3 3 (fun _ _ => by decide) (fun _ _ => by decide) hg
+    witFmPart witFmB witFmAux 3 3 3 3 3 (fun _ _ => by decide) (fun _ _ => by decide)
+    (fun _ _ => witFm_cop3) hg
     (fun _ _ => by decide) witFmCoin _ 1 witFmCoin _ 1 witFmCoin _ 1
     (fun _ _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ _ => Probability.PMF.hasSubgaussianMGF_fairBoolCoin)
@@ -1114,7 +1132,7 @@ private example :
       simpa [witFmPolyLaw, witFmKskLaw, witFm_P] using
         witFm_sum_exp_lt_one 2 2 (2 * 2) 0 (by decide)),
     succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_shift_eq_one witFmPart witFmB witFmAux
-      3 3 3 3 3 (by decide) (by decide) hg (by decide) witFm_ndvd
+      3 3 3 3 3 (by decide) (by decide) witFm_cop3 hg (by decide) witFm_ndvd
       witFmPolyLaw witFmPolyLaw witFmKskLaw m witFm_bgv_sh_bd
       (fun _ _ hp => witFm_supp_poly hp) (fun _ hp => witFm_supp_poly hp)
       (fun _ he => witFm_supp_ksk he)⟩
@@ -1160,7 +1178,8 @@ private example (sInLaw sOutLaw : PMF (Negacyclic ℤ 2)) :
     simp only [rnsBlockFastModUpKSNoiseBound, hsum, hQ0]
     decide
   have hsg0 := succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le_of_subgaussian
-    witFmPart witFmB witFmAux 3 3 3 3 (fun _ _ => by decide) (fun _ _ => by decide) witFmPolyLaw
+    witFmPart witFmB witFmAux 3 3 3 3 (fun _ _ => by decide) (fun _ _ => by decide)
+    (fun _ _ => witFm_cop3) witFmPolyLaw
     (fun _ : Unit => (0 : ℤ)) (fun _ => PMF.pure ()) 0
     (fun _ : Unit => (0 : ℤ)) (fun _ => PMF.pure ()) 0
     (fun _ : Unit => (0 : ℤ)) (fun _ => PMF.pure ()) 0
@@ -1173,10 +1192,12 @@ private example (sInLaw sOutLaw : PMF (Negacyclic ℤ 2)) :
     (fun _ _ => witFm_bgv_bd)
   have h0 := succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le
     (RNSBlockPartition.fine 0) B₀ B₀ 3 0 0 0 (fun hd => absurd rfl hd) (fun hd => absurd rfl hd)
+    (fun hd => absurd rfl hd)
     e₀ e₀ e₀ k₀ m₀ (fun hd => absurd rfl hd) 0 0 0 (fun hd => absurd rfl hd)
     (fun hd => absurd rfl hd) (fun hd => absurd rfl hd)
   have hks1 := succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le
     witFmPart witFmB B₀ 1 0 0 0 (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht)
+    (fun _ ht => absurd rfl ht)
     sInLaw sOutLaw witFmPolyLaw witFmKskLaw m₁ (fun _ ht => absurd rfl ht) 0 0 0
     (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht)
   have hrl1 := succProbability_rnsBlockFastModUpRelinBfvDecodeErrorGame_le
@@ -1186,11 +1207,13 @@ private example (sInLaw sOutLaw : PMF (Negacyclic ℤ 2)) :
     (fun _ ht => absurd rfl ht)
   have haut1 := succProbability_rnsBlockFastModUpAutBgvDecodeErrorGame_le
     witFmPart witFmB B₀ 1 3 0 0 0 (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht)
+    (fun _ ht => absurd rfl ht)
     (by decide) (fun _ ht => absurd rfl ht) sInLaw witFmPolyLaw witFmKskLaw m₁
     (fun _ ht => absurd rfl ht) 0 0 0 (fun _ ht => absurd rfl ht) (fun _ ht => absurd rfl ht)
     (fun _ ht => absurd rfl ht)
   have hP1 := succProbability_rnsBlockFastModUpKsBgvDecodeErrorGame_le
     witFmPart witFmB B₀ 3 0 1 1 (fun _ _ => by simp [hQ0]) (fun _ _ => by simp [hQ0])
+    (fun _ _ => witFm_cop3)
     sInLaw sOutLaw (PMF.pure 0) (PMF.pure fun _ => 0) m (fun _ _ => hP1_bd) 0 0 0
     (fun _ _ hP => absurd hQ0 hP) (fun _ _ => by simp [PMF.toOuterMeasure_pure_apply])
     (fun _ _ => by simp [PMF.toOuterMeasure_pure_apply])
@@ -1198,5 +1221,138 @@ private example (sInLaw sOutLaw : PMF (Negacyclic ℤ 2)) :
   exact ⟨hQ0, le_antisymm (by simpa using h0) zero_le, le_antisymm (by simpa using hks1) zero_le,
     le_antisymm (by simpa using hrl1) zero_le, le_antisymm (by simpa using haut1) zero_le,
     le_antisymm (by simpa using hP1) zero_le, by simpa [witFm_P, h0eq] using hsg0⟩
+
+private def witFmBadB : RNSBasis 3 where
+  q := ![5, 17, 23]
+  hq i := by fin_cases i <;> decide
+  hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
+
+private def witFmShareB : RNSBasis 2 where
+  q := ![5, 13]
+  hq i := by fin_cases i <;> decide
+  hcop i j hij := by fin_cases i <;> fin_cases j <;> first | exact absurd rfl hij | decide
+
+private theorem bgv_decrypt_reassemble_zero {k d : ℕ} (B : RNSBasis k) (t : ℕ)
+    (s : Negacyclic ℤ d) :
+    BGV.decrypt t (castPoly (q := B.Q) s)
+      ⟨(rnsPolyEquiv B d).symm fun _ => 0, (rnsPolyEquiv B d).symm fun _ => 0⟩ = 0 := by
+  have h0 : (rnsPolyEquiv B d).symm (fun _ => 0) = 0 := map_zero (rnsPolyEquiv B d).symm
+  ext i
+  simp [BGV.decrypt, Ciphertext.phase, h0, centerLiftPoly]
+
+private theorem succProbability_fastModUpBgv_not_coprime {k k_aux dnum d : ℕ} [NeZero d]
+    (π : RNSBlockPartition k dnum) (B : RNSBasis k) (B_aux : RNSBasis k_aux) (t g : ℕ)
+    (hnc : ¬ Nat.Coprime t B.Q) (hg : Odd g) (sInLaw sOutLaw eLaw : PMF (Negacyclic ℤ d))
+    (kskErrLaw : PMF (Fin dnum → Negacyclic ℤ d)) :
+    ((1 < t →
+      (rnsBlockFastModUpKsBgvDecodeErrorGame π B B_aux t sInLaw sOutLaw eLaw kskErrLaw
+        1).succProbability = 1 ∧
+      (rnsBlockFastModUpAutBgvDecodeErrorGame π B B_aux t g hg sOutLaw eLaw kskErrLaw
+        1).succProbability = 1) ∧
+    (rnsBlockFastModUpKsBgvDecodeErrorGame π B B_aux t sInLaw sOutLaw eLaw kskErrLaw
+      0).succProbability = 0 ∧
+    (rnsBlockFastModUpAutBgvDecodeErrorGame π B B_aux t g hg sOutLaw eLaw kskErrLaw
+      0).succProbability = 0) := by
+  have hneq1 (ht : 1 < t) : (0 : Negacyclic (ZMod t) d) ≠ 1 := fun h => by
+    have : Fact (1 < t) := ⟨ht⟩
+    have h0 := congrArg (fun p => p.coeffs 0) h
+    simp only [Negacyclic.coeffs_zero, Pi.zero_apply, Negacyclic.coeffs_one, Fin.val_zero,
+      ↓reduceIte] at h0
+    exact zero_ne_one h0
+  refine ⟨fun ht => ⟨Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_,
+      Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_⟩,
+    le_antisymm (Game.succProbability_le_of_toOuterMeasure_true_le ?_) zero_le,
+    le_antisymm (Game.succProbability_le_of_toOuterMeasure_true_le ?_) zero_le⟩
+  · simp only [rnsBlockFastModUpKsBgvDecodeErrorGame, rnsBlockHybridModUpFastKeySwitch,
+      rnsBlockHybridModUpKeySwitchWith, ite_eq_right hnc]
+    exact PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun s₂ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ => by
+        simp [bgv_decrypt_reassemble_zero, hneq1 ht]
+  · simp only [rnsBlockFastModUpAutBgvDecodeErrorGame, rnsBlockHybridModUpFastAutomorphKeySwitch,
+      rnsBlockHybridModUpFastKeySwitch, rnsBlockHybridModUpKeySwitchWith, ite_eq_right hnc, map_one]
+    exact PMF.toOuterMeasure_bind_le _ _ _ fun s =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ => by
+        simp [bgv_decrypt_reassemble_zero, hneq1 ht]
+  · simp only [rnsBlockFastModUpKsBgvDecodeErrorGame, rnsBlockHybridModUpFastKeySwitch,
+      rnsBlockHybridModUpKeySwitchWith, ite_eq_right hnc, ENNReal.coe_zero]
+    exact PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun s₂ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ => by
+        simp [bgv_decrypt_reassemble_zero]
+  · simp only [rnsBlockFastModUpAutBgvDecodeErrorGame, rnsBlockHybridModUpFastAutomorphKeySwitch,
+      rnsBlockHybridModUpFastKeySwitch, rnsBlockHybridModUpKeySwitchWith, ite_eq_right hnc,
+      map_zero, ENNReal.coe_zero]
+    exact PMF.toOuterMeasure_bind_le _ _ _ fun s =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun _ => by
+        simp [bgv_decrypt_reassemble_zero]
+
+-- W3: Non-droppability of `hcop_tQ : Nat.Coprime t B.Q` on all six BGV fast-`ModUp` theorems:
+-- (a) at `B = ![5, 17, 23]` (`Q = 1955`), `B_aux = ![11, 19]` (`P = 209`), `π = witFmPart`,
+--     `t = 5 ∣ B.Q`, `d = 2`, `m = 1`, coprimality to `B_aux.Q` and the fast-`ModUp` noise budget
+--     `104 < 1955` hold with `±1` Rademacher laws, yet `succProbability = 1` for both `KsBgv` and
+--     `AutBgv`;
+-- (b) at `B = ![5, 13]` (`Q = 65`), `B_aux = ![11, 19]` (`P = 209`), `π = fine 2`, `t = 15`,
+--     `d = 2`, `m = 0`, `Nat.Coprime 65 209`, `Nat.Coprime 15 209`, `¬ 15 ∣ 65`, and the shifted
+--     budget `24 < 65` all hold, yet `gcd(15, 65) = 5 ≠ 1` gives `succProbability = 0 ≠ 1` for
+--     both `_shift_eq_one` theorems.
+private example :
+    let B5 := witFmBadB
+    let B65 := witFmShareB
+    let π := RNSBlockPartition.fine 2
+    let hg : Odd 3 := by decide
+    Nat.Coprime B5.Q witFmAux.Q ∧ Nat.Coprime 5 witFmAux.Q ∧ 5 ∣ B5.Q ∧ ¬ Nat.Coprime 5 B5.Q ∧
+      ¬ (∀ i : Fin 3, Nat.Coprime 5 (B5.q i)) ∧
+      2 * (5 / 2 + 5 * (3 + rnsBlockFastModUpKSNoiseBound witFmPart B5 2 witFmAux.Q 3 (2 * 3))) <
+        B5.Q ∧
+      (rnsBlockFastModUpKsBgvDecodeErrorGame witFmPart B5 witFmAux 5
+        witFmPolyLaw witFmPolyLaw witFmPolyLaw witFmKskLaw 1).succProbability = 1 ∧
+      (rnsBlockFastModUpAutBgvDecodeErrorGame witFmPart B5 witFmAux 5 3 hg
+        witFmPolyLaw witFmPolyLaw witFmKskLaw 1).succProbability = 1 ∧
+      Nat.Coprime B65.Q witFmAux.Q ∧ Nat.Coprime 15 witFmAux.Q ∧ ¬ 15 ∣ B65.Q ∧
+      ¬ Nat.Coprime 15 B65.Q ∧
+      2 * (15 / 2 + 15 * (0 + rnsBlockFastModUpKSNoiseBound π B65 2 witFmAux.Q 0 (2 * 0)) +
+        B65.Q % 15) < B65.Q ∧
+      (rnsBlockFastModUpKsBgvDecodeErrorGame π B65 witFmAux 15 (PMF.pure 0) (PMF.pure 0)
+        ((PMF.pure 0).map fun e => e + ((B65.Q / 15 : ℕ) : ℤ) • (1 : Negacyclic ℤ 2))
+        (PMF.pure fun _ => 0) 0).succProbability = 0 ∧
+      (rnsBlockFastModUpAutBgvDecodeErrorGame π B65 witFmAux 15 3 hg (PMF.pure 0)
+        ((PMF.pure 0).map fun e => e + ((B65.Q / 15 : ℕ) : ℤ) • (1 : Negacyclic ℤ 2))
+        (PMF.pure fun _ => 0) 0).succProbability = 0 := by
+  intro B5 B65 π hg
+  have hQ5 : B5.Q = 1955 := by decide
+  have hQ65 : B65.Q = 65 := by decide
+  have hnc5 : ¬ Nat.Coprime 5 B5.Q := hQ5.symm ▸ (by decide : ¬ Nat.Coprime 5 1955)
+  have hnc65 : ¬ Nat.Coprime 15 B65.Q := hQ65.symm ▸ (by decide : ¬ Nat.Coprime 15 65)
+  have hbd5 : 2 * (5 / 2 + 5 * (3 + rnsBlockFastModUpKSNoiseBound witFmPart B5 2 witFmAux.Q 3
+      (2 * 3))) < B5.Q := by
+    have hsum : (∑ j : Fin 2, (witFmPart.blockMod B5 j / 2 +
+        (witFmPart.blockList j).length / 2 * witFmPart.blockMod B5 j)) = 138 := by decide
+    rw [hQ5]
+    simp only [rnsBlockFastModUpKSNoiseBound, hsum, witFm_P]
+    decide
+  have hbd65 : 2 * (15 / 2 + 15 * (0 + rnsBlockFastModUpKSNoiseBound π B65 2 witFmAux.Q 0 (2 * 0)) +
+      B65.Q % 15) < B65.Q := by
+    rw [rnsBlockFastModUpKSNoiseBound_fine, hQ65, witFm_P]
+    simp only [rnsHybridKSNoiseBound]
+    decide
+  have h1 := (succProbability_fastModUpBgv_not_coprime witFmPart B5 witFmAux 5 3 hnc5 hg
+    witFmPolyLaw witFmPolyLaw witFmPolyLaw witFmKskLaw).1 (by decide)
+  have h0 := (succProbability_fastModUpBgv_not_coprime π B65 witFmAux 15 3 hnc65 hg
+    (PMF.pure 0) (PMF.pure 0)
+    ((PMF.pure 0).map fun e => e + ((B65.Q / 15 : ℕ) : ℤ) • (1 : Negacyclic ℤ 2))
+    (PMF.pure fun _ => 0)).2
+  exact ⟨by rw [hQ5, witFm_P]; decide, by rw [witFm_P]; decide, hQ5.symm ▸ (by decide : 5 ∣ 1955),
+    hnc5, fun h => hnc5 (Nat.coprime_prod_right_iff.mpr fun i _ => h i), hbd5, h1.1, h1.2,
+    by rw [hQ65, witFm_P]; decide, by rw [witFm_P]; decide, hQ65.symm ▸ (by decide : ¬ 15 ∣ 65),
+    hnc65, hbd65, h0.1, h0.2⟩
 
 end Cslib.Crypto.RLWE
