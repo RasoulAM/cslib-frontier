@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Computational.PseudorandomFunction.HMAC
 import CslibFrontier.Crypto.Negligible.Dyadic
 import CslibFrontier.Crypto.Protocols.ECVRF
 import CslibFrontier.Crypto.Protocols.EdDSABUFF
+import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontierTests.Crypto.Pairing
 import Mathlib.NumberTheory.Bertrand
@@ -754,7 +755,18 @@ example :
       congr 1
       simp only [smul_eq_mul, mul_one, ZMod.natCast_zmod_val]
     simp only [gReal, ecvrfRealWordGame, Game.withSetup, DLEQVRF.dleqVRFKeyGen,
-      DLEQVRF.dleqVRFEval, ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runState_bind,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+    refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun sk hsk => ?_
+    refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun inputExp hb => ?_
+    obtain ⟨hsk1, hsklt⟩ := primeFields.mem_support_sampleNonzeroExp 1 d3 hsk
+    obtain ⟨hb1, hblt⟩ := primeFields.mem_support_sampleNonzeroExp 1 d3 hb
+    have hguard : ((sk % primeFields.order d3 == 0) ||
+        ((((inputExp : ZMod d3.val) • (1 : ZMod d3.val)).val).bits ==
+          primeFields.encode d3 0)) = false := by
+      simp [Nat.mod_eq_of_lt hsklt, show sk ≠ 0 by omega,
+        Nat.mod_eq_of_lt hblt, show inputExp ≠ 0 by omega]
+    simp only [DLEQVRF.dleqVRFEval, hguard, Bool.false_eq_true, ↓reduceIte,
+      ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runState_bind,
       ProbOracleComp.runState_sample, ProbOracleComp.runState_map, ProbOracleComp.runState_query,
       ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure, PMF.bind_bind,
       PMF.pure_bind, breakECVRFDDH_enc, hstep, PMF.bind_const]
@@ -765,17 +777,19 @@ example :
       refine ⟨⟨k, hk⟩, ?_, rfl⟩
       rw [PMF.mem_support_iff, PMF.uniformOfFintype_apply]
       exact ENNReal.inv_ne_zero.mpr (ENNReal.natCast_ne_top _)
-    have hne : ((((1 : ZMod d3.val) • (1 : ZMod d3.val)).val).bits ==
+    have hne : ((((0 : ZMod d3.val) • (1 : ZMod d3.val)).val).bits ==
         primeSMul (d3, 8, primeSMul (d3,
-          ofBits (primeSMul (d3, 0, ((1 : ZMod d3.val).val).bits)),
-          (((0 : ZMod d3.val) • (1 : ZMod d3.val)).val).bits))) = false := by
-      rw [hsmul 0 (1 : ZMod d3.val), ofBits_bits, hsmul, hsmul]
+          ofBits (primeSMul (d3, 1, ((1 : ZMod d3.val).val).bits)),
+          (((1 : ZMod d3.val) • (1 : ZMod d3.val)).val).bits))) = false := by
+      rw [hsmul 1 (1 : ZMod d3.val), ofBits_bits, hsmul, hsmul]
       decide
+    have h1nz : 1 ∈ (ProbComp.eval (primeFields.sampleNonzeroExp 1 d3)).support :=
+      (primeFields.mem_support_sampleNonzeroExp_iff 1 d3).mpr (by decide)
     simp only [gRand, ecvrfRandomWordGame, Game.withSetup, DLEQVRF.dleqVRFKeyGen,
       ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runState_pure, StateT.run_pure,
       PMF.bind_bind, PMF.pure_bind, breakECVRFDDH_enc, PMF.mem_support_bind_iff,
       PMF.mem_support_pure_iff]
-    refine ⟨0, hmem 0 (by decide), 0, hmem 0 (by decide), 1, hmem 1 (by decide), [false],
+    refine ⟨1, h1nz, 1, h1nz, 0, hmem 0 (by decide), [false],
       (BitString.eval_sampleList 1).symm ▸ BitString.mem_support_uniformList_iff.mpr rfl, ?_⟩
     obtain ⟨proof, hproof⟩ := PMF.support_nonempty _
     exact ⟨proof, hproof, by simpa only [Nat.cast_zero, Nat.cast_one] using hne.symm⟩
@@ -832,7 +846,18 @@ private theorem advantage_zeroCofactorECVRFDist_ge {s : ℕ → PMF primeFields.
       rw [hsmul, hsmul, Nat.cast_zero, zero_smul, ZMod.val_zero]
       rfl
     simp only [gReal, hs, ecvrfRealWordGame, Game.withSetup, DLEQVRF.dleqVRFKeyGen,
-      DLEQVRF.dleqVRFEval, ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runState_bind,
+      ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_bind, PMF.pure_bind]
+    refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun sk hsk => ?_
+    refine Cslib.Probability.PMF.bind_eq_pure_of_forall_mem_support fun inputExp hb => ?_
+    obtain ⟨hsk1, hsklt⟩ := primeFields.mem_support_sampleNonzeroExp n d hsk
+    obtain ⟨hb1, hblt⟩ := primeFields.mem_support_sampleNonzeroExp n d hb
+    have hguard : ((sk % primeFields.order d == 0) ||
+        ((((inputExp : ZMod d.val) • (1 : ZMod d.val)).val).bits ==
+          primeFields.encode d 0)) = false := by
+      simp [Nat.mod_eq_of_lt hsklt, show sk ≠ 0 by omega,
+        Nat.mod_eq_of_lt hblt, show inputExp ≠ 0 by omega]
+    simp only [DLEQVRF.dleqVRFEval, hguard, Bool.false_eq_true, ↓reduceIte,
+      ProbComp.eval_bind, ProbComp.eval_pure, ProbOracleComp.runState_bind,
       ProbOracleComp.runState_sample, ProbOracleComp.runState_map, ProbOracleComp.runState_query,
       ProbOracleComp.runState_pure, StateT.run_bind, StateT.run_pure, PMF.bind_bind,
       PMF.pure_bind, zeroCofactorECVRFDist_enc, h0, PMF.bind_const]
