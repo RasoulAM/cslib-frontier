@@ -8,7 +8,7 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
-public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Gadget
+public import CslibFrontier.Crypto.Computational.LWE.Trapdoor.Basic
 public import Mathlib.Analysis.InnerProductSpace.GramSchmidtOrtho
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 
@@ -35,6 +35,9 @@ covering both prime moduli `q = p` and power-of-two moduli `q = 2 ^ w`:
 * `linearIndependent_scalarBasisModCols` and `norm_gramSchmidt_scalarBasisMod_le`: real linear
   independence (for `1 <= q <= 2 ^ w`) and the unconditional uniform Gram-Schmidt norm bound
   `‖b*_j‖ <= √5` for all `q, w`.
+* `taggedRightBlockMod`, `taggedMatrixMod`, `IsHTagTrapdoorMod`, `flattenTrapdoor`, and
+  `mpToModMatrix`: general-modulus Micciancio-Peikert tagged matrices `[Abar | H G - Abar R]`,
+  `H`-tag `G`-trapdoor relation, and flat-index matrix adapters.
 
 ## Main definitions
 
@@ -44,6 +47,9 @@ covering both prime moduli `q = p` and power-of-two moduli `q = 2 ^ w`:
   `Cslib.Crypto.LWE.Trapdoor.gadgetDecompMatrixMod`: binary `{0, 1}` decomposition right inverses.
 * `Cslib.Crypto.LWE.Trapdoor.scalarBasisMod`, `Cslib.Crypto.LWE.Trapdoor.scalarBasisModCols`:
   short kernel basis for `Λ_q^⊥(gᵀ)` and its Euclidean column family.
+* `Cslib.Crypto.LWE.Trapdoor.taggedRightBlockMod`, `Cslib.Crypto.LWE.Trapdoor.taggedMatrixMod`,
+  `Cslib.Crypto.LWE.Trapdoor.IsHTagTrapdoorMod`, `Cslib.Crypto.LWE.Trapdoor.flattenTrapdoor`,
+  `Cslib.Crypto.LWE.Trapdoor.mpToModMatrix`: general-modulus tagged matrices and trapdoor relation.
 
 ## Main results
 
@@ -54,13 +60,17 @@ covering both prime moduli `q = p` and power-of-two moduli `q = 2 ^ w`:
 * `Cslib.Crypto.LWE.Trapdoor.linearIndependent_scalarBasisModCols`,
   `Cslib.Crypto.LWE.Trapdoor.norm_gramSchmidt_scalarBasisMod_le`: linear independence and uniform
   `<= √5` Gram-Schmidt norm bound.
+* `Cslib.Crypto.LWE.Trapdoor.taggedMatrixMod_mul_trapdoorTransform`,
+  `Cslib.Crypto.LWE.Trapdoor.isHTagTrapdoorMod_taggedMatrixMod`,
+  `Cslib.Crypto.LWE.Trapdoor.taggedMatrixMod_two_pow`: trapdoor identity and `q = 2 ^ w` bridge.
 
 ## References
 
 * [D. Micciancio and C. Peikert, *Trapdoors for Lattices: Simpler, Tighter, Faster,
-  Smaller*][MicciancioPeikert2012] (customarily Section 4.2, Theorem 4.1, EUROCRYPT 2012 / IACR
-  ePrint 2011/501).
-* Builds natively on `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Gadget.lean` and
+  Smaller*][MicciancioPeikert2012] (customarily Section 4.2, Theorem 4.1, and Definition 5.2,
+  EUROCRYPT 2012 / IACR ePrint 2011/501).
+* Builds natively on `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Basic.lean`,
+  `CslibFrontier/Crypto/Computational/LWE/Trapdoor/Gadget.lean`, and
   `CslibFrontier/Foundations/Data/Nat/Radix/Digit.lean` (authored by Karn Seth).
 -/
 
@@ -551,5 +561,75 @@ theorem norm_gramSchmidt_scalarBasisMod_le (q w : ℕ) (j : Fin w) :
         have h4 : (4 : ℝ) ≤ (4 : ℝ) ^ w :=
           (pow_one (4 : ℝ)).symm.le.trans (pow_le_pow_right₀ (by norm_num) hw)
         nlinarith
+
+/-! ### 3. General-modulus tagged trapdoor matrices and flat-index adapters -/
+
+/-- Right block `H * G - Abar * R` modulo `q` for general modulus `q`. -/
+@[expose] def taggedRightBlockMod {n mbar : ℕ} (q w : ℕ)
+    (Abar : _root_.Matrix (Fin n) (Fin mbar) (ZMod q))
+    (R : _root_.Matrix (Fin mbar) (Fin n × Fin w) ℤ)
+    (H : _root_.Matrix (Fin n) (Fin n) (ZMod q)) :
+    _root_.Matrix (Fin n) (Fin n × Fin w) (ZMod q) :=
+  H * gadgetMatrixMod q w - Abar * R.map (Int.cast : ℤ → ZMod q)
+
+/-- Tagged Micciancio-Peikert matrix `[Abar | H * G - Abar * R]` modulo `q`. -/
+@[expose] def taggedMatrixMod {n mbar : ℕ} (q w : ℕ)
+    (Abar : _root_.Matrix (Fin n) (Fin mbar) (ZMod q))
+    (R : _root_.Matrix (Fin mbar) (Fin n × Fin w) ℤ)
+    (H : _root_.Matrix (Fin n) (Fin n) (ZMod q)) :
+    _root_.Matrix (Fin n) (Fin mbar ⊕ (Fin n × Fin w)) (ZMod q) :=
+  _root_.Matrix.fromCols Abar (taggedRightBlockMod q w Abar R H)
+
+/-- General-modulus `H`-tag `G`-trapdoor relation ([MicciancioPeikert2012], customarily
+Definition 5.2): `A * [R; I] = H * G` over `ZMod q` with invertible tag `IsUnit H`. -/
+@[expose] def IsHTagTrapdoorMod {n mbar : ℕ} (q w : ℕ)
+    (A : _root_.Matrix (Fin n) (Fin mbar ⊕ (Fin n × Fin w)) (ZMod q))
+    (R : _root_.Matrix (Fin mbar) (Fin n × Fin w) ℤ)
+    (H : _root_.Matrix (Fin n) (Fin n) (ZMod q)) : Prop :=
+  A * _root_.Matrix.fromRows (R.map (Int.cast : ℤ → ZMod q))
+      (1 : _root_.Matrix _ _ (ZMod q)) = H * gadgetMatrixMod q w ∧ IsUnit H
+
+/-- Unrestricted general-modulus tag equation `[Abar | H * G - Abar * R] * [R; I] = H * G`. -/
+@[simp] theorem taggedMatrixMod_mul_trapdoorTransform {n mbar : ℕ} (q w : ℕ)
+    (Abar : _root_.Matrix (Fin n) (Fin mbar) (ZMod q))
+    (R : _root_.Matrix (Fin mbar) (Fin n × Fin w) ℤ)
+    (H : _root_.Matrix (Fin n) (Fin n) (ZMod q)) :
+    taggedMatrixMod q w Abar R H *
+        _root_.Matrix.fromRows (R.map (Int.cast : ℤ → ZMod q))
+          (1 : _root_.Matrix _ _ (ZMod q)) = H * gadgetMatrixMod q w := by
+  simp [taggedMatrixMod, taggedRightBlockMod, _root_.Matrix.fromCols_mul_fromRows]
+
+/-- When `H` is invertible (`IsUnit H`), `taggedMatrixMod q w Abar R H` admits `R` as an
+`H`-tag `G`-trapdoor over `ZMod q`. -/
+theorem isHTagTrapdoorMod_taggedMatrixMod {n mbar : ℕ} (q w : ℕ)
+    (Abar : _root_.Matrix (Fin n) (Fin mbar) (ZMod q))
+    (R : _root_.Matrix (Fin mbar) (Fin n × Fin w) ℤ)
+    {H : _root_.Matrix (Fin n) (Fin n) (ZMod q)} (hH : IsUnit H) :
+    IsHTagTrapdoorMod q w (taggedMatrixMod q w Abar R H) R H :=
+  ⟨taggedMatrixMod_mul_trapdoorTransform q w Abar R H, hH⟩
+
+/-- Exact equality between `taggedMatrixMod (2 ^ w) w` and `Basic.taggedMatrix w`. -/
+@[simp, scoped grind =]
+theorem taggedMatrixMod_two_pow {n mbar w : ℕ}
+    (Abar : _root_.Matrix (Fin n) (Fin mbar) (ZMod (2 ^ w)))
+    (R : _root_.Matrix (Fin mbar) (Fin n × Fin w) ℤ)
+    (H : _root_.Matrix (Fin n) (Fin n) (ZMod (2 ^ w))) :
+    taggedMatrixMod (2 ^ w) w Abar R H = taggedMatrix w Abar R H := by
+  simp only [taggedMatrixMod, taggedMatrix, taggedRightBlockMod, taggedRightBlock,
+    gadgetMatrixMod_two_pow]
+
+/-- Flatten the `(Fin n × Fin w)` columns of a trapdoor matrix `R` into `Fin (n * w)`. -/
+@[expose] def flattenTrapdoor {mbar n w : ℕ}
+    (R : _root_.Matrix (Fin mbar) (Fin n × Fin w) ℤ) :
+    _root_.Matrix (Fin mbar) (Fin (n * w)) ℤ :=
+  fun j k => R j (finProdFinEquiv.symm k)
+
+/-- Convert a block-indexed `n × (mbar + n * w)` matrix into flat column indexing
+`Matrix (Fin n) (Fin (mbar + n * w)) (ZMod q)`. -/
+@[expose] def mpToModMatrix {n mbar w q : ℕ}
+    (A : _root_.Matrix (Fin n) (Fin mbar ⊕ (Fin n × Fin w)) (ZMod q)) :
+    _root_.Matrix (Fin n) (Fin (mbar + n * w)) (ZMod q) :=
+  fun i c =>
+    A i ((finSumFinEquiv.symm.trans (Equiv.sumCongr (Equiv.refl _) finProdFinEquiv.symm)) c)
 
 end Cslib.Crypto.LWE.Trapdoor
