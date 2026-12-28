@@ -12,7 +12,6 @@ public import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Native
 public import CslibFrontier.Crypto.Computational.RLWE.PublicKey.ThresholdFHE
 public import CslibFrontier.Init
 
-import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.EvalKeys
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Probability.PMF.Bind
@@ -1440,80 +1439,7 @@ private example :
     hz (decodePolyResidues 0 17 []), hz (keyGenDet 1 0 0 0).body]
   rfl
 
--- W3b: Non-degenerate growing-family protocol witness (`d κ = 2 ^ Nat.size (κ + 1) ≥ 2`,
--- `q κ = 288 * (d κ) ^ 3 + 1`, `η = 3`, `m κ = κ + 1 ≥ 1`, `ℓ = 1`, `b = 1`), instantiating
--- `isPPTOn_passiveCollectiveKeyGenWithRKG`, `idealRKGView`, and the conditional step
--- `passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable` (`hkey_ind` and `henc` remain
--- assumed open hypotheses, not discharged here).
-private example :
-    let F : Family :=
-      { d := fun κ => 2 ^ Nat.size (κ + 1)
-        q := fun κ => 288 * (2 ^ Nat.size (κ + 1)) ^ 3 + 1
-        η := fun _ => 3
-        sampleS := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
-        sampleEPk := fun κ =>
-          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
-        sampleU := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
-        sampleE0 := fun κ =>
-          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
-        sampleE1 := fun κ =>
-          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2) }
-    (∀ κ, 2 ≤ F.d κ ∧ 1 ≤ κ + 1) ∧
-      IsPPTOn encUnary (encProd encBits encBits)
-        (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)) ∧
-      (∀ κ, (ProbComp.eval
-        (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1) κ)).support
-        |>.Nonempty) ∧
-      (∀ κ, (idealRKGView F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1) κ).support.Nonempty) ∧
-      (ComputationallyIndistinguishable
-          (fun κ => (ProbComp.eval
-            (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1) κ)).map
-            Prod.fst)
-          (idealRKGView F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)) →
-        DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
-        Encryption.INDCPAOf encBits
-          (passiveCollectiveKeyGenWithRKG F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1))
-          (encryptWithAuxKey F)) := by
-  intro F
-  have hdeg (κ : ℕ) : 2 ≤ F.d κ ∧ F.d κ ≤ 2 * (κ + 1) := by
-    have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
-    have hhalf := Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
-    exact ⟨Nat.le_self_pow (Nat.ne_of_gt hpos) 2, by
-      dsimp only [F]
-      rw [show 2 ^ Nat.size (κ + 1) = 2 * 2 ^ (Nat.size (κ + 1) - 1) by
-        rw [← pow_succ', Nat.sub_add_cancel hpos]]
-      exact Nat.mul_le_mul_left 2 hhalf⟩
-  have hd_bin : ComputableInPolyTime F.d encUnary encNat :=
-    ComputableInPolyTime.binary_two_pow.comp
-      (ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
-        (by realize_ppt)))
-  have hd : ComputableInPolyTime F.d encUnary encUnary :=
-    (ComputableInPolyTime.binary_min_unary'
-      (by realize_ppt : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary)
-      hd_bin).of_enc_eq fun κ => congrArg encUnary (Nat.min_eq_right (hdeg κ).2).symm
-  have hq : ComputableInPolyTime F.q encUnary encNat :=
-    ComputableInPolyTime.binary_add'
-      (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288)
-        ((ComputableInPolyTime.binary_mul' hd_bin
-          (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
-          fun κ => congrArg encNat (by ring)))
-      (ComputableInPolyTime.const 1)
-  have hm : ComputableInPolyTime (fun κ => κ + 1) encUnary encUnary := by realize_ppt
-  have _ : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
-    isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
-  have _ : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
-  have hS : IsPPTOn encUnary (encList encNat) F.sampleS := by realize_ppt [F]
-  have hcop3 : ∀ κ, Nat.Coprime (F.η κ) (F.q κ) := fun κ =>
-    Nat.prime_three.coprime_iff_not_dvd.mpr fun hdvd => by
-      have : 3 ∣ 1 := (Nat.dvd_add_right (dvd_mul_of_dvd_left (by decide) _)).mp hdvd
-      omega
-  exact ⟨fun κ => ⟨(hdeg κ).1, Nat.succ_pos κ⟩,
-    isPPTOn_passiveCollectiveKeyGenWithRKG hd hq (ComputableInPolyTime.const 3) hm
-      (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 1) hS hS hS hS hS,
-    fun κ => PMF.support_nonempty _,
-    fun κ => PMF.support_nonempty _,
-    fun hkey henc => passiveCollectiveWithRKG_indCPAOf_of_keyIndistinguishable
-      hd hq (ComputableInPolyTime.const 3) hm (ComputableInPolyTime.const 1)
-      hS hS hS hS hS hcop3 hkey henc⟩
+-- Non-degenerate growing-family and concrete support witnesses live in
+-- `CslibFrontierTests/Crypto/RLWEAutomorphismKeySwitch.lean`.
 
 end Cslib.Crypto.RLWE.PublicKey
