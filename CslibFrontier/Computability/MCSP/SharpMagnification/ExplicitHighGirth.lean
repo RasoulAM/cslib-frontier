@@ -62,10 +62,293 @@ section GreedyDefs
       edges.any fun e =>
         (e.1 == v && cur.getD e.2 false) || (e.2 == v && cur.getD e.1 false)
 
-/-- Indicator bit-list of length `m` for the closed ball of radius `r` around `u` in `edges`. -/
+/-- Indicator bit-list of length `m` for the closed ball of radius `r` around `u` in `edges`.
+Compiled execution uses the `O(m + |E|)` adjacency-list breadth-first search `edgeListBallImpl`
+via `edgeListBall_eq_edgeListBallImpl`. -/
 @[expose] def edgeListBall (m : ℕ) (edges : List (ℕ × ℕ)) (u r : ℕ) : List Bool :=
   (List.range r).foldl (fun cur _ => edgeListBallStep m edges cur)
     ((List.range m).map fun v => v == u)
+
+/-- Tail-recursive adjacency-list builder accumulating undirected in-range edges (`a, b < adj.size`)
+into `adj`. -/
+private def buildEdgeAdjLoop (adj : Array (List ℕ)) : List (ℕ × ℕ) → Array (List ℕ)
+  | [] => adj
+  | (a, b) :: rest =>
+    if ha : a < adj.size then
+      if hb : b < adj.size then
+        let adj₁ := adj.set a (b :: adj[a]) ha
+        let adj₂ := adj₁.set b (a :: adj₁[b]'(by simpa [adj₁] using hb)) (by simpa [adj₁] using hb)
+        buildEdgeAdjLoop adj₂ rest
+      else buildEdgeAdjLoop adj rest
+    else buildEdgeAdjLoop adj rest
+
+/-- Tail-recursive neighbor scan marking newly reached vertices in `vis` and pushing them onto
+`next`. -/
+private def bfsVisitNbrs (vis : Array Bool) (next : List ℕ) : List ℕ → Array Bool × List ℕ
+  | [] => (vis, next)
+  | w :: ws =>
+    if hw : w < vis.size then
+      if vis[w] then bfsVisitNbrs vis next ws
+      else bfsVisitNbrs (vis.set w true hw) (w :: next) ws
+    else bfsVisitNbrs vis next ws
+
+/-- Tail-recursive frontier expansion visiting all neighbors of vertices in `frontier`. -/
+private def bfsExpandFrontier (adj : Array (List ℕ)) (vis : Array Bool) (next : List ℕ) :
+    List ℕ → Array Bool × List ℕ
+  | [] => (vis, next)
+  | v :: vs =>
+    if hv : v < adj.size then
+      let res := bfsVisitNbrs vis next adj[v]
+      bfsExpandFrontier adj res.1 res.2 vs
+    else bfsExpandFrontier adj vis next vs
+
+/-- Tail-recursive depth-bounded BFS loop running up to `k` rounds and stopping early once the
+frontier is empty. -/
+private def bfsLayers (adj : Array (List ℕ)) : ℕ → Array Bool → List ℕ → Array Bool
+  | 0, vis, _ => vis
+  | k + 1, vis, frontier =>
+    if frontier.isEmpty then vis
+    else
+      let res := bfsExpandFrontier adj vis [] frontier
+      bfsLayers adj k res.1 res.2
+
+/-- `O(m + |E|)` adjacency-list breadth-first search compiler implementation of `edgeListBall`. -/
+def edgeListBallImpl (m : ℕ) (edges : List (ℕ × ℕ)) (u r : ℕ) : List Bool :=
+  if hu : u < m then
+    let vis0 := (Array.replicate m false).set u true (by simpa using hu)
+    match r with
+    | 0 => vis0.toList
+    | _ =>
+      let adj := buildEdgeAdjLoop (Array.replicate m []) edges
+      (bfsLayers adj r vis0 [u]).toList
+  else
+    List.replicate m false
+
+private theorem size_buildEdgeAdjLoop (adj : Array (List ℕ)) (edges : List (ℕ × ℕ)) :
+    (buildEdgeAdjLoop adj edges).size = adj.size := by
+  induction edges generalizing adj with
+  | nil => rfl
+  | cons e rest ih =>
+    rcases e with ⟨a, b⟩
+    simp only [buildEdgeAdjLoop]
+    split_ifs <;> simp [ih]
+
+private theorem mem_buildEdgeAdjLoop (adj : Array (List ℕ)) (edges : List (ℕ × ℕ))
+    {v : ℕ} (hv : v < adj.size) (w : ℕ) :
+    w ∈ (buildEdgeAdjLoop adj edges)[v]'(size_buildEdgeAdjLoop adj edges ▸ hv) ↔
+      w ∈ adj[v] ∨ (w < adj.size ∧ ∃ e ∈ edges, (e.1 = v ∧ e.2 = w) ∨ (e.2 = v ∧ e.1 = w)) := by
+  induction edges generalizing adj with
+  | nil => simp [buildEdgeAdjLoop]
+  | cons e rest ih =>
+    simp only [buildEdgeAdjLoop, List.mem_cons, exists_eq_or_imp]
+    split_ifs with ha hb
+    · rw [ih _ (by simpa using hv)]
+      simp only [Array.size_set, Array.getElem_set]
+      grind
+    all_goals
+      rw [ih adj hv]
+      grind
+
+private theorem bfsVisitNbrs_spec (vis : Array Bool) (next ws : List ℕ) :
+    let res := bfsVisitNbrs vis next ws
+    res.1.size = vis.size ∧
+      (∀ x, res.1[x]? = some true ↔ vis[x]? = some true ∨ (x < vis.size ∧ x ∈ ws)) ∧
+      (∀ x, res.1[x]? = some false ↔ vis[x]? = some false ∧ x ∉ ws) ∧
+      (∀ x, x ∈ res.2 ↔ x ∈ next ∨ (vis[x]? = some false ∧ x ∈ ws)) := by
+  induction ws generalizing vis next with
+  | nil => simp [bfsVisitNbrs]
+  | cons w ws ih =>
+    simp only [bfsVisitNbrs]
+    split_ifs with hw hvw
+    · obtain ⟨hsz, ht, hf, hnext⟩ := ih vis next
+      refine ⟨hsz, fun x => ?_, fun x => ?_, fun x => ?_⟩ <;> grind
+    · obtain ⟨hsz, ht, hf, hnext⟩ := ih (vis.set w true hw) (w :: next)
+      refine ⟨by simpa using hsz, fun x => ?_, fun x => ?_, fun x => ?_⟩ <;>
+        simp only [ht, hf, hnext, Array.size_set, Array.getElem?_set, List.mem_cons] <;> grind
+    · obtain ⟨hsz, ht, hf, hnext⟩ := ih vis next
+      refine ⟨hsz, fun x => ?_, fun x => ?_, fun x => ?_⟩ <;> grind
+
+private theorem bfsExpandFrontier_spec (adj : Array (List ℕ)) (vis : Array Bool)
+    (next vs : List ℕ) :
+    let res := bfsExpandFrontier adj vis next vs
+    res.1.size = vis.size ∧
+      (∀ x, res.1[x]? = some true ↔
+        vis[x]? = some true ∨ (x < vis.size ∧ ∃ v ∈ vs, ∃ hv : v < adj.size, x ∈ adj[v])) ∧
+      (∀ x, x ∈ res.2 ↔
+        x ∈ next ∨ (vis[x]? = some false ∧ ∃ v ∈ vs, ∃ hv : v < adj.size, x ∈ adj[v])) := by
+  induction vs generalizing vis next with
+  | nil => simp [bfsExpandFrontier]
+  | cons v vs ih =>
+    simp only [bfsExpandFrontier]
+    split_ifs with hv
+    · obtain ⟨hsz1, ht1, hf1, hnext1⟩ := bfsVisitNbrs_spec vis next adj[v]
+      obtain ⟨hsz2, ht2, hnext2⟩ := ih (bfsVisitNbrs vis next adj[v]).1
+        (bfsVisitNbrs vis next adj[v]).2
+      refine ⟨hsz2.trans hsz1, fun x => ?_, fun x => ?_⟩ <;>
+        simp only [ht2, hnext2, hsz1, ht1, hf1, hnext1, List.mem_cons] <;> grind
+    · obtain ⟨hsz, ht, hnext⟩ := ih vis next
+      refine ⟨hsz, fun x => ?_, fun x => ?_⟩ <;> simp only [ht, hnext, List.mem_cons] <;> grind
+
+private def FrontierInv (adj : Array (List ℕ)) (vis : Array Bool) (frontier : List ℕ) : Prop :=
+  (∀ v ∈ frontier, vis[v]? = some true) ∧
+  (∀ v (hv : v < adj.size), vis[v]? = some true → v ∉ frontier →
+    ∀ w ∈ adj[v], vis[w]? = some true)
+
+private theorem bfsExpandFrontier_step {m : ℕ} {edges : List (ℕ × ℕ)} {vis : Array Bool}
+    {frontier : List ℕ} (hvis : vis.size = m)
+    (hinv : FrontierInv (buildEdgeAdjLoop (Array.replicate m []) edges) vis frontier) :
+    let adj := buildEdgeAdjLoop (Array.replicate m []) edges
+    let res := bfsExpandFrontier adj vis [] frontier
+    res.1.size = m ∧
+      res.1.toList = edgeListBallStep m edges vis.toList ∧
+      FrontierInv adj res.1 res.2 := by
+  intro adj res
+  have hadj_sz : adj.size = m := by simp [adj, size_buildEdgeAdjLoop]
+  have hadj_mem : ∀ v (hv : v < adj.size) w, w ∈ adj[v] ↔
+      w < m ∧ ∃ e ∈ edges, (e.1 = v ∧ e.2 = w) ∨ (e.2 = v ∧ e.1 = w) := fun v hv w => by
+    have hv' : v < (Array.replicate m ([] : List ℕ)).size := by simpa [hadj_sz] using hv
+    simpa [adj] using mem_buildEdgeAdjLoop (Array.replicate m []) edges hv' w
+  obtain ⟨hsz, hvis', hnext⟩ := bfsExpandFrontier_spec adj vis [] frontier
+  have hres_sz : res.1.size = m := hsz.trans hvis
+  refine ⟨hres_sz, ?_, ?_, ?_⟩
+  · refine List.ext_getElem (by simp [edgeListBallStep, hres_sz]) fun x hx1 hx2 => ?_
+    have hxm : x < m := by simpa [hres_sz] using hx1
+    have hstep_x : (edgeListBallStep m edges vis.toList)[x]'hx2 = true ↔
+        vis[x]? = some true ∨ ∃ v, ∃ hv : v < adj.size, vis[v]? = some true ∧ x ∈ adj[v] := by
+      simp only [edgeListBallStep, List.getElem_map, List.getElem_range, Bool.or_eq_true,
+        List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.getD_eq_getElem?_getD,
+        Array.getElem?_toList, Option.getD_eq_iff, Bool.false_eq_true, and_false, or_false]
+      constructor
+      · rintro (h | ⟨e, he, ⟨rfl, h2⟩ | ⟨rfl, h1⟩⟩)
+        · exact Or.inl h
+        · have he2 : e.2 < adj.size :=
+            hadj_sz.symm ▸ hvis ▸ (Array.getElem?_eq_some_iff.mp h2).1
+          exact Or.inr ⟨e.2, he2, h2, (hadj_mem e.2 he2 e.1).mpr ⟨hxm, e, he, Or.inr ⟨rfl, rfl⟩⟩⟩
+        · have he1 : e.1 < adj.size :=
+            hadj_sz.symm ▸ hvis ▸ (Array.getElem?_eq_some_iff.mp h1).1
+          exact Or.inr ⟨e.1, he1, h1, (hadj_mem e.1 he1 e.2).mpr ⟨hxm, e, he, Or.inl ⟨rfl, rfl⟩⟩⟩
+      · rintro (h | ⟨v, hv, hvv, hmem⟩)
+        · exact Or.inl h
+        · obtain ⟨_, e, he, ⟨h1, h2⟩ | ⟨h1, h2⟩⟩ := (hadj_mem v hv x).mp hmem
+          · exact Or.inr ⟨e, he, Or.inr ⟨h2, h1.symm ▸ hvv⟩⟩
+          · exact Or.inr ⟨e, he, Or.inl ⟨h2, h1.symm ▸ hvv⟩⟩
+    rw [Bool.eq_iff_iff, hstep_x,
+      show (res.1.toList[x]'hx1 = true ↔ res.1[x]? = some true) by
+        simp [Array.getElem?_eq_getElem (by simpa using hx1 : x < res.1.size)],
+      hvis' x]
+    exact ⟨fun | Or.inl h => Or.inl h
+               | Or.inr ⟨_, v, hvf, hv, hm⟩ => Or.inr ⟨v, hv, hinv.1 v hvf, hm⟩,
+      fun | Or.inl h => Or.inl h
+          | Or.inr ⟨v, hv, hvv, hm⟩ =>
+            if hvf : v ∈ frontier then Or.inr ⟨hvis ▸ hxm, v, hvf, hv, hm⟩
+            else Or.inl (hinv.2 v hv hvv hvf x hm)⟩
+  · intro x hx
+    obtain ⟨hfalse, v, hvf, hv, hmem⟩ := (hnext x).mp hx |>.resolve_left List.not_mem_nil
+    exact (hvis' x).mpr (Or.inr ⟨(Array.getElem?_eq_some_iff.mp hfalse).1, v, hvf, hv, hmem⟩)
+  · intro v hv hvv' hnot w hw
+    have hvv : vis[v]? = some true := by
+      by_contra hne
+      rcases (hvis' v).mp hvv' with h | ⟨hvsz, u, huf, hu, hmem⟩
+      · exact hne h
+      · have hvf : vis[v]? = some false := by
+          rw [Array.getElem?_eq_getElem hvsz] at hne ⊢
+          cases hvb : vis[v] <;> simp_all
+        exact hnot ((hnext v).mpr (Or.inr ⟨hvf, u, huf, hu, hmem⟩))
+    by_cases hvf : v ∈ frontier
+    · exact (hvis' w).mpr (Or.inr ⟨hvis ▸ ((hadj_mem v hv w).mp hw).1, v, hvf, hv, hw⟩)
+    · exact (hvis' w).mpr (Or.inl (hinv.2 v hv hvv hvf w hw))
+
+private theorem bfsLayers_eq_iterate {m : ℕ} {edges : List (ℕ × ℕ)} (k : ℕ)
+    {vis : Array Bool} {frontier : List ℕ} (hvis : vis.size = m)
+    (hinv : FrontierInv (buildEdgeAdjLoop (Array.replicate m []) edges) vis frontier) :
+    (bfsLayers (buildEdgeAdjLoop (Array.replicate m []) edges) k vis frontier).toList =
+      (edgeListBallStep m edges)^[k] vis.toList := by
+  induction k generalizing vis frontier with
+  | zero => rfl
+  | succ k ih =>
+    simp only [bfsLayers, Function.iterate_succ_apply]
+    split_ifs with hempty
+    · have hnil : frontier = [] := List.isEmpty_iff.mp hempty
+      subst hnil
+      have hfix : edgeListBallStep m edges vis.toList = vis.toList :=
+        (bfsExpandFrontier_step hvis hinv).2.1.symm
+      rw [hfix, Function.iterate_fixed hfix]
+    · obtain ⟨hsz', hstep', hinv'⟩ := bfsExpandFrontier_step hvis hinv
+      rw [ih hsz' hinv', hstep']
+
+/-- Proved compiler replacement of `edgeListBall` by `edgeListBallImpl`. -/
+@[csimp] theorem edgeListBall_eq_edgeListBallImpl : @edgeListBall = @edgeListBallImpl := by
+  funext m edges u r
+  rw [edgeListBall, List.foldl_const, List.length_range, edgeListBallImpl]
+  split_ifs with hu
+  · have hvis0 : ((Array.replicate m false).set u true (by simpa using hu)).toList =
+        (List.range m).map (fun v => v == u) := by
+      refine List.ext_getElem (by simp) fun i hi1 hi2 => ?_
+      simp only [Array.toList_set, List.getElem_set, Array.toList_replicate,
+        List.getElem_replicate, List.getElem_map, List.getElem_range]
+      grind
+    cases r with
+    | zero => exact hvis0.symm
+    | succ r' =>
+      have hinv0 : FrontierInv (buildEdgeAdjLoop (Array.replicate m []) edges)
+          ((Array.replicate m false).set u true (by simpa using hu)) [u] := by
+        refine ⟨fun v hv => ?_, fun v hv hvv hnot => ?_⟩
+        · simp only [List.mem_singleton] at hv
+          subst hv
+          simp [hu]
+        · simp only [List.mem_singleton] at hnot
+          simp [Ne.symm hnot, Array.getElem?_replicate] at hvv
+      dsimp only
+      rw [bfsLayers_eq_iterate (r' + 1) (by simp) hinv0, hvis0]
+      rfl
+  · have hinit : (List.range m).map (fun v => v == u) = List.replicate m false := by
+      refine List.ext_getElem (by simp) fun i hi1 hi2 => ?_
+      simp only [List.length_map, List.length_range] at hi1
+      simp only [List.getElem_map, List.getElem_range, List.getElem_replicate, beq_eq_false_iff_ne]
+      omega
+    have hfix : edgeListBallStep m edges (List.replicate m false) = List.replicate m false := by
+      refine List.ext_getElem (by simp [edgeListBallStep]) fun i hi1 hi2 => ?_
+      simp only [edgeListBallStep, List.getElem_map, List.getElem_range, List.getElem_replicate,
+        Bool.or_eq_false_iff, List.any_eq_false, List.getD_eq_getElem?_getD,
+        List.getElem?_replicate]
+      grind
+    rw [hinit, Function.iterate_fixed hfix r]
+
+private example :
+    edgeListBallImpl 0 [(0, 0)] 0 3 = [] ∧
+      edgeListBall 0 [(0, 0)] 0 3 = [] := by decide +kernel
+
+private example :
+    edgeListBallImpl 4 [(0, 1), (1, 2), (2, 3)] 1 0 = [false, true, false, false] ∧
+      edgeListBall 4 [(0, 1), (1, 2), (2, 3)] 1 0 = [false, true, false, false] := by decide +kernel
+
+private example :
+    edgeListBallImpl 4 [(4, 0), (0, 1)] 4 3 = [false, false, false, false] ∧
+      edgeListBall 4 [(4, 0), (0, 1)] 4 3 = [false, false, false, false] := by decide +kernel
+
+private example :
+    edgeListBallImpl 4 [(0, 5), (5, 1), (2, 3)] 0 3 = [true, false, false, false] ∧
+      edgeListBall 4 [(0, 5), (5, 1), (2, 3)] 0 3 = [true, false, false, false] := by decide +kernel
+
+private example :
+    edgeListBallImpl 4 [(0, 0), (0, 0), (0, 1), (0, 1), (1, 0), (1, 1), (1, 2)] 0 1 =
+        [true, true, false, false] ∧
+      edgeListBallImpl 4 [(0, 0), (0, 0), (0, 1), (0, 1), (1, 0), (1, 1), (1, 2)] 0 2 =
+        [true, true, true, false] ∧
+      edgeListBall 4 [(0, 0), (0, 0), (0, 1), (0, 1), (1, 0), (1, 1), (1, 2)] 0 2 =
+        [true, true, true, false] := by decide +kernel
+
+private example :
+    edgeListBallImpl 4 [(0, 1), (2, 3)] 0 10 = [true, true, false, false] ∧
+      edgeListBall 4 [(0, 1), (2, 3)] 0 10 = [true, true, false, false] := by decide +kernel
+
+private example :
+    edgeListBallImpl 6 [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)] 0 1 =
+        [true, true, false, false, false, true] ∧
+      edgeListBallImpl 6 [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)] 0 2 =
+        [true, true, true, false, true, true] ∧
+      edgeListBall 6 [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)] 0 2 =
+        [true, true, true, false, true, true] := by decide +kernel
 
 /-- One greedy high-girth edge-addition step on `m` vertices with degree cap `2 * d` and target
 girth `g`. -/
