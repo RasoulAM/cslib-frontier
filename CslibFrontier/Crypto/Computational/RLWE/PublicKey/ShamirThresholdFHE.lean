@@ -17,16 +17,13 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.Decrypt
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
-import CslibFrontier.Crypto.Protocols.SecretSharing.Shamir.Product
 import CslibFrontier.Foundations.Algebra.LargeChar
 import CslibFrontier.Foundations.Data.ZMod.Basic
 import CslibFrontier.Languages.Probabilistic.UniformNat.Residue
 import CslibFrontier.Probability.PMF.Support
-import CslibFrontier.Probability.Uniform
 import CslibFrontier.Tactic.Negligible
 import CslibFrontier.Tactic.RealizePPT
 import CslibFrontier.Tactic.UniformRelabel
-import Mathlib.LinearAlgebra.Lagrange
 import Mathlib.Tactic.NormNum.Prime
 
 /-!
@@ -51,14 +48,13 @@ Shamir threshold RLWE public-key encryption scheme on top of
    runs `F.keyGen`, samples `k κ * d κ` masking residues via `ProbComp.sampleModNat`, and exposes
    the corrupt parties' shares in the auxiliary slot of `(encShamirCorruptShares corr, pk)` paired
    with the secret key `sk`.
-2. **Exact `≤ k`-share uniformity and unrestricted `IND-CPA` from `DecisionModuleLWEWith`**
-   (`uniformOfFintype_map_shamirShare_restrict`, `closeTo_shamirCorruptView_uniform`,
-   `passiveShamir_indCPAOf_of_decisionModuleLWEWith`): lifts
-   `Shamir.uniformOfFintype_map_restrict_share_pi` to `Negacyclic (ZMod q) d` for prime `q > n`
-   and `C.card ≤ k`, proves word-level corrupt-share statistical closeness within `1 / 2 ^ κ` of
-   uniform for any prime `q`, duplicate-free `C` of length `≤ k`, and `i + 1 < q` (without
-   requiring `k + 1 < q`, covering one-time-pad cases such as `q = 2, k = 1, C = [0]`), and
-   composes `PublicKey.Family.pk_indistinguishable` with
+2. **Corrupt-share uniformity and unrestricted `IND-CPA` from `DecisionModuleLWEWith`**
+   (`closeTo_shamirCorruptView_uniform`, `passiveShamir_indCPAOf_of_decisionModuleLWEWith`): proves
+   word-level corrupt-share statistical closeness within `1 / 2 ^ κ` of uniform for any prime
+   `F.q κ`, duplicate-free `C κ` of length `≤ k κ`, and `∀ i ∈ C κ, i + 1 < F.q κ` (without
+   requiring `k κ + 1 < F.q κ`, covering one-time-pad cases such as `q = 2, k = 1, C = [0]`, and
+   guarding `hprime`/`hC_lt` on non-trivial `F.d κ ≠ 0`/`C κ ≠ []`), and composes
+   `PublicKey.Family.pk_indistinguishable` with
    `PublicKey.indCPAOf_withAuxKey_of_keyIndistinguishable` to obtain unrestricted
    `Encryption.INDCPAOf` with no new hardness assumption.
 3. **Fresh Shamir threshold decryption for BFV, BGV, and CKKS** (`shamir_bfv_decrypt_encryptDet`,
@@ -78,8 +74,10 @@ Shamir threshold RLWE public-key encryption scheme on top of
 ## Scope
 
 * Static-passive `(k + 1)`-of-`n` Shamir sharing of the secret key `s` of a `PublicKey.Family`
-  over prime `q κ > n κ > k κ`, with a static duplicate-free corrupt party list `C κ` of indices
-  `< n κ`.
+  over prime `F.q κ`, with a static duplicate-free corrupt party list `C κ` satisfying
+  `∀ i ∈ C κ, i + 1 < F.q κ` (no `n` or `k + 1 < q` assumption in the security and corruption
+  theorems; algebraic `ThresholdFHE.shamirShare`, decryption, and reconstruction lemmas use
+  `k < n < q`).
 * Contrast with related library modules:
   - `CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean` treats additive
     `n`-of-`n` collective key generation (`m κ + 1` parties, `m κ` passive corruptions).
@@ -130,11 +128,10 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveShamirKeyGen`,
   `Cslib.Crypto.RLWE.PublicKey.eval_passiveShamirKeyGen`: uniform strict PPT realizability and
   joint `(pkView, sk)` semantics of `passiveShamirKeyGen`.
-* `Cslib.Crypto.RLWE.PublicKey.uniformOfFintype_map_shamirShare_restrict`,
-  `Cslib.Crypto.RLWE.PublicKey.closeTo_shamirCorruptView_uniform`,
-  `Cslib.Crypto.RLWE.PublicKey.passiveShamir_indCPAOf_of_decisionModuleLWEWith`: exact uniformity
-  of any `≤ k` distinct Shamir shares, statistical closeness of the approximate corrupt-share view
-  to uniform, and unrestricted `Encryption.INDCPAOf` from `DecisionModuleLWEWith`.
+* `Cslib.Crypto.RLWE.PublicKey.closeTo_shamirCorruptView_uniform`,
+  `Cslib.Crypto.RLWE.PublicKey.passiveShamir_indCPAOf_of_decisionModuleLWEWith`: statistical
+  closeness of the approximate corrupt-share view to uniform and unrestricted `Encryption.INDCPAOf`
+  from `DecisionModuleLWEWith`.
 * `Cslib.Crypto.RLWE.PublicKey.shamir_bfv_decrypt_encryptDet`,
   `Cslib.Crypto.RLWE.PublicKey.shamir_bgv_decrypt_encryptDet`,
   `Cslib.Crypto.RLWE.PublicKey.shamir_ckks_decrypt_encryptDet_error_le`: fresh BFV, BGV, and CKKS
@@ -206,8 +203,7 @@ private theorem shamirShareWord_eq_polyResidues {d q k : ℕ} [NeZero q]
           ((i + 1 : ℕ) : ZMod q) *
             ∑ t : Fin k, ((rsFlat.getD (t.val * d + j.val) 0 : ℕ) : ZMod q) *
               ((i + 1 : ℕ) : ZMod q) ^ t.val := by
-  apply List.ext_getElem (by simp [shamirShareWord, polyResidues]) fun j hj _ => ?_
-  have hjd : j < d := by simpa [shamirShareWord] using hj
+  apply List.ext_getElem (by simp [shamirShareWord, polyResidues]) fun j _ _ => ?_
   simp only [shamirShareWord, polyResidues, List.getElem_map, List.getElem_range,
     List.getElem_ofFn]
   rw [← ZMod.val_natCast_of_lt (Polynomial.evalCoeffListMod_lt_modulus _ _)]
@@ -330,38 +326,7 @@ theorem isPPTOn_passiveShamirKeyGen {F : Family} {k : ℕ → ℕ} {C : ℕ → 
     isPPTOn_sampleModNat (by realize_ppt) hq
   realize_ppt [passiveShamirKeyGen]
 
-/-! ### 2. Exact `≤ k`-Share Uniformity and Unrestricted `IND-CPA` -/
-
-/-- Exact unauthorized-coalition uniformity for `ThresholdFHE.shamirShare`: over prime `q > n`, for
-every secret `s : Negacyclic (ZMod q) d` and every coalition `C` with `C.card ≤ k`, restricting
-uniformly random Shamir shares to `C` yields the exact uniform distribution on
-`C → Negacyclic (ZMod q) d`, independent of `s`. -/
-theorem uniformOfFintype_map_shamirShare_restrict {d q k n : ℕ} [Fact q.Prime]
-    (hkn : k < n) (hnq : n < q) (C : Finset (Fin n)) (hC : d ≠ 0 → C.card ≤ k)
-    (s : Negacyclic (ZMod q) d) :
-    (PMF.uniformOfFintype (Fin d → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))).map
-        (fun r (i : C) => ThresholdFHE.shamirShare hkn hnq r s i.val) =
-      PMF.uniformOfFintype (C → Negacyclic (ZMod q) d) := by
-  by_cases hd : d = 0
-  · subst hd
-    have hsub : Subsingleton (C → Negacyclic (ZMod q) 0) :=
-      ⟨fun _ _ => funext fun _ => Negacyclic.ext (funext fun i => i.elim0)⟩
-    exact PMF.ext fun x => by
-      have hc : Fintype.card (C → Negacyclic (ZMod q) 0) = 1 :=
-        Fintype.card_eq_one_iff.mpr ⟨x, fun y => hsub.elim y x⟩
-      have heq : ∀ r, (fun r (i : C) => ThresholdFHE.shamirShare hkn hnq r s i.val) r = x :=
-        fun r => hsub.elim _ x
-      rw [PMF.map_apply]
-      simp only [heq, ↓reduceIte]
-      rw [PMF.tsum_coe, PMF.uniformOfFintype_apply, hc, Nat.cast_one, inv_one]
-  let e : (C → Fin d → ZMod q) ≃ (C → Negacyclic (ZMod q) d) :=
-    Equiv.piCongrRight fun _ => Negacyclic.coeffsEquiv.symm
-  have hpi := Shamir.uniformOfFintype_map_restrict_share_pi
-    (Shamir.zmodShamirParams hkn hnq) C (by simpa using hC hd) (fun j : Fin d => s.coeffs j)
-  have hmap := congrArg (PMF.map e) hpi
-  rw [PMF.map_comp, PMF.uniformOfFintype_map_equiv e] at hmap
-  convert hmap using 1
-  rfl
+/-! ### 2. Corrupt-Share Uniformity and Unrestricted `IND-CPA` -/
 
 /-- Independent ideal corrupt-share sampler drawing `|C κ| * F.d κ` residues via
 `ProbComp.sampleModNat`. -/
@@ -446,16 +411,15 @@ private theorem uniformOfFintype_map_shamirCorruptTable {d q k : ℕ} [Fact q.Pr
   exact (PMF.map_comp _ _ _).symm.trans ((congrArg _ h1).trans h2)
 
 /-- **Statistical uniformity of the approximate corrupt-share view**: for any secret residue list
-`s` and duplicate-free corrupt list `C κ` of length `≤ k κ` with `i + 1 < F.q κ` (prime `F.q κ`,
-with no `k κ + 1 < F.q κ` requirement), sampling `k κ * F.d κ` masking residues via
-`ProbComp.sampleModNat` yields corrupt `shamirShareWord` shares within statistical distance
-`1 / 2 ^ κ` of uniform `Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ)` encoded via
-`encShamirCorruptShares`. -/
+`s` and duplicate-free corrupt list `C κ` of length `≤ k κ` with `i + 1 < F.q κ` (prime `F.q κ`
+when `F.d κ ≠ 0` and `C κ ≠ []`, with no `k κ + 1 < F.q κ` requirement), sampling `k κ * F.d κ`
+masking residues via `ProbComp.sampleModNat` yields corrupt `shamirShareWord` shares within
+statistical distance `1 / 2 ^ κ` of uniform `Fin (C κ).length → Fin (F.d κ) → ZMod (F.q κ)`
+encoded via `encShamirCorruptShares`. -/
 theorem closeTo_shamirCorruptView_uniform (F : Family) (k : ℕ → ℕ) (C : ℕ → List ℕ) (κ : ℕ)
-    (hprime : Nat.Prime (F.q κ))
-    (hC_lt : ∀ i ∈ C κ, i + 1 < F.q κ) (hC_nd : F.d κ ≠ 0 → (C κ).Nodup)
+    (hprime : F.d κ ≠ 0 → C κ ≠ [] → Nat.Prime (F.q κ))
+    (hC_lt : F.d κ ≠ 0 → ∀ i ∈ C κ, i + 1 < F.q κ) (hC_nd : F.d κ ≠ 0 → (C κ).Nodup)
     (hC_le : F.d κ ≠ 0 → (C κ).length ≤ k κ) (s : List ℕ) :
-    let : Fact (F.q κ).Prime := ⟨hprime⟩
     CloseTo
       ((ProbComp.eval (OracleComp.replicate (k κ * F.d κ)
           (ProbComp.sampleModNat (κ + k κ * F.d κ + (F.q κ).size) (F.q κ)))).map fun rsFlat =>
@@ -465,7 +429,6 @@ theorem closeTo_shamirCorruptView_uniform (F : Family) (k : ℕ → ℕ) (C : �
         encShamirCorruptShares (List.ofFn fun idx : Fin (C κ).length =>
           ((C κ)[idx.val], polyResidues (v idx))))
       (1 / 2 ^ κ) := by
-  let : Fact (F.q κ).Prime := ⟨hprime⟩
   by_cases hd : F.d κ = 0
   · have hL : (fun rsFlat => encShamirCorruptShares ((C κ).map fun i =>
         (i, shamirShareWord (F.d κ) (F.q κ) (k κ) s rsFlat i))) =
@@ -479,6 +442,11 @@ theorem closeTo_shamirCorruptView_uniform (F : Family) (k : ℕ → ℕ) (C : �
         simp [polyResidues, hd])
     simp only [hL, hR, PMF.map, Function.comp_def, PMF.bind_const]
     exact fun _ => le_add_of_nonneg_right zero_le
+  by_cases hC0 : C κ = []
+  · simp only [hC0, List.map_nil, List.length_nil, List.ofFn_zero, PMF.map, Function.comp_def,
+      PMF.bind_const]
+    exact fun _ => le_add_of_nonneg_right zero_le
+  let : Fact (F.q κ).Prime := ⟨hprime hd hC0⟩
   let g (m : Fin (k κ) → Fin (F.d κ) → ℕ) : List Bool :=
     encCorruptTable (C κ) fun idx j =>
       ((s.getD j.val 0 : ℕ) : ZMod (F.q κ)) +
@@ -501,7 +469,7 @@ theorem closeTo_shamirCorruptView_uniform (F : Family) (k : ℕ → ℕ) (C : �
     simpa only [PMF.map_comp, g, Function.comp_def, ZMod.natCast_zmod_val] using
       congrArg (PMF.map (encCorruptTable (C κ)))
         (uniformOfFintype_map_shamirCorruptTable (d := F.d κ) (q := F.q κ) (k := k κ)
-          (C κ) hC_lt (hC_nd hd) (hC_le hd) s)
+          (C κ) (hC_lt hd) (hC_nd hd) (hC_le hd) s)
   rw [← heq_g, hunif] at hclose
   exact hclose
 
@@ -612,8 +580,8 @@ theorem passiveShamir_indCPAOf_of_decisionModuleLWEWith {F : Family} {k : ℕ �
         CloseTo.bind_right (ε := 2 / 2 ^ κ) _ fun eL _ => ?_).mono (by simp)
       let pk := encodeCiphertext (keyGenDet (F.η κ) (decodePolyResidues (F.d κ) (F.q κ) sL)
         (decodePolyResidues (F.d κ) (F.q κ) aL) (decodePolyResidues (F.d κ) (F.q κ) eL))
-      have h1 := closeTo_shamirCorruptView_uniform F k C κ (hprime κ htriv.1 htriv.2)
-        (hC_lt κ htriv.1 htriv.2) (fun _ => hC_nd κ htriv.1 htriv.2)
+      have h1 := closeTo_shamirCorruptView_uniform F k C κ (hprime κ)
+        (fun hd => hC_lt κ hd htriv.2) (fun _ => hC_nd κ htriv.1 htriv.2)
         (fun _ => hC_le κ htriv.1 htriv.2) sL
       have h12 := (h1.trans (closeTo_idealShamirAux_uniform F C κ).symm).map
         (fun aux => encProd encBits encBits (aux, pk))
@@ -1204,8 +1172,7 @@ theorem not_indCPAOf_passiveShamir_of_corrupt_gt_threshold {F : Family} {k : ℕ
 /-! ### 5. Closed Non-Vacuity Witnesses -/
 
 -- W1: Concrete 2-of-3 Shamir witness (`k = 1, n = 3, d = 2, q = 17`): verifies
--- `shamirShareWord_eq`, `reconstructShamirWord_eq` on corrupt pair `{0, 2}`, and exact uniformity
--- on singleton `{1}` (`card = 1 ≤ k`).
+-- `shamirShareWord_eq` and `reconstructShamirWord_eq` on corrupt pair `{0, 2}`.
 private example :
     ∃ hq : Fact (Nat.Prime 17),
       let _ := hq
@@ -1218,21 +1185,15 @@ private example :
       shamirShareWord 2 17 1 [7, 11] [4, 9] 0 = polyResidues (sh 0).coeffs ∧
       reconstructShamirWord 2 17
         [(0, polyResidues (sh 0).coeffs), (2, polyResidues (sh 2).coeffs)] =
-          polyResidues s.coeffs ∧
-      (PMF.uniformOfFintype (Fin 2 → Shamir.Randomness (Shamir.zmodShamirParams hkn hnq))).map
-          (fun r' (i : ({1} : Finset (Fin 3))) =>
-            ThresholdFHE.shamirShare hkn hnq r' s i.val) =
-        PMF.uniformOfFintype (({1} : Finset (Fin 3)) → Negacyclic (ZMod 17) 2) := by
+          polyResidues s.coeffs := by
   have hq : Fact (Nat.Prime 17) := ⟨by norm_num⟩
   let : Fact (Nat.Prime 17) := hq
-  refine ⟨hq, ?_, ?_, ?_⟩
+  refine ⟨hq, ?_, ?_⟩
   · exact shamirShareWord_eq (k := 1) (n := 3) (by decide) (by decide) [7, 11] [4, 9] 0
   · exact reconstructShamirWord_eq (k := 1) (n := 3) (by decide) (by decide) _ _ _
       (fun _ => by simp) (fun _ => by simp) (fun _ => by simp) fun _ p hp => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
         rcases hp with rfl | rfl <;> rfl
-  · exact uniformOfFintype_map_shamirShare_restrict (k := 1) (n := 3) (by decide) (by decide) {1}
-      (fun _ => by decide) _
 
 -- W2: Concrete 2-of-3 fresh Shamir BFV, BGV, and CKKS threshold decryption witness under
 -- `PublicKey.encryptDet` at `d = 2, k = 1, n = 3, t = 5, q = 131071` (prime `2^17 - 1`,
@@ -1383,37 +1344,43 @@ private example :
       (fun _ _ => hbin) (fun _ _ => hzero) (fun _ _ => hbin) (fun _ _ => hzero) (fun _ _ => hzero)
       (fun _ _ => by norm_num [pkNoiseBound])⟩
 
--- W4: Boundary witness (`k = 0, n = 1, q = 17, C = []`): `shamirShareWord` returns `s % q`,
--- `uniformOfFintype_map_shamirShare_restrict` holds on `∅`, `k = 1, n = 3, q = 17` shows
--- `s₀ ≠ s₁` colliding at party `0`, and `t = q = 3, d = 1` exercises
+-- W4: Boundary witness (`k = 0, q = 17, C = []`): `shamirShareWord` returns `s % q`,
+-- `closeTo_shamirCorruptView_uniform` holds at `d = 0, C = [], q = 4` (composite `q`),
+-- `k = 1, q = 17` shows `s₀ ≠ s₁` colliding at party `0`, and `t = q = 3, d = 1` exercises
 -- `shamir_bgv_decrypt_encryptDet` with unbounded errors `5` when `(t : ZMod q) = 0`.
 private example :
-    ∃ hq : Fact (Nat.Prime 17),
-      let _ := hq
-      shamirShareWord 2 17 0 [7, 20] [] 0 = [7, 3] ∧
-      (PMF.uniformOfFintype (Fin 2 →
-          Shamir.Randomness (Shamir.zmodShamirParams (by decide : 0 < 1) (by decide : 1 < 17)))).map
-        (fun r (i : (∅ : Finset (Fin 1))) =>
-          ThresholdFHE.shamirShare (by decide : 0 < 1) (by decide : 1 < 17) r
-            (ofCoeffs ![7, 3]) i.val) =
-        PMF.uniformOfFintype ((∅ : Finset (Fin 1)) → Negacyclic (ZMod 17) 2) ∧
-      shamirShareWord 2 17 1 [0, 0] [5, 0] 0 = shamirShareWord 2 17 1 [5, 0] [0, 0] 0 ∧
-      ∃ hq3 : Fact (Nat.Prime 3),
-        let _ := hq3
-        let ct := encryptDet 3 (keyGenDet 3 (castPoly (ofCoeffs ![5] : Negacyclic ℤ 1)) 0
-          (castPoly (ofCoeffs ![5]))) (castPoly (ofCoeffs ![5])) (castPoly (ofCoeffs ![5]))
-          (castPoly (ofCoeffs ![5]))
-          (castPoly (centerLiftPoly (ofCoeffs ![2] : Negacyclic (ZMod 3) 1)))
-        ThresholdFHE.shamirBgvDecrypt 3 (by decide : Nat.Coprime (Nat.factorial 1) 3) {0} ct
-          (fun i => ThresholdFHE.shamirPartial 1 3 ct
-            (ThresholdFHE.shamirShare (by decide : 0 < 1) (by decide : 1 < 3) (fun _ => ![])
-              (castPoly (ofCoeffs ![5])) i) (ofCoeffs ![5])) = ofCoeffs ![2] := by
-  have hq : Fact (Nat.Prime 17) := ⟨by norm_num⟩
+    let F0 : Family :=
+      { d := fun _ => 0, q := fun _ => 4, η := fun _ => 1
+        sampleS := fun _ => pure [], sampleEPk := fun _ => pure []
+        sampleU := fun _ => pure [], sampleE0 := fun _ => pure []
+        sampleE1 := fun _ => pure [] }
+    shamirShareWord 2 17 0 [7, 20] [] 0 = [7, 3] ∧
+    CloseTo
+      ((ProbComp.eval (OracleComp.replicate (1 * F0.d 0)
+          (ProbComp.sampleModNat (0 + 1 * F0.d 0 + (F0.q 0).size) (F0.q 0)))).map fun rsFlat =>
+        encShamirCorruptShares (([] : List ℕ).map fun i =>
+          (i, shamirShareWord (F0.d 0) (F0.q 0) 1 [] rsFlat i)))
+      ((PMF.uniformOfFintype (Fin ([] : List ℕ).length → Fin (F0.d 0) → ZMod (F0.q 0))).map
+        fun v => encShamirCorruptShares (List.ofFn fun idx : Fin ([] : List ℕ).length =>
+          (([] : List ℕ)[idx.val], polyResidues (v idx))))
+      (1 / 2 ^ 0) ∧
+    shamirShareWord 2 17 1 [0, 0] [5, 0] 0 = shamirShareWord 2 17 1 [5, 0] [0, 0] 0 ∧
+    ∃ hq3 : Fact (Nat.Prime 3),
+      let _ := hq3
+      let ct := encryptDet 3 (keyGenDet 3 (castPoly (ofCoeffs ![5] : Negacyclic ℤ 1)) 0
+        (castPoly (ofCoeffs ![5]))) (castPoly (ofCoeffs ![5])) (castPoly (ofCoeffs ![5]))
+        (castPoly (ofCoeffs ![5]))
+        (castPoly (centerLiftPoly (ofCoeffs ![2] : Negacyclic (ZMod 3) 1)))
+      ThresholdFHE.shamirBgvDecrypt 3 (by decide : Nat.Coprime (Nat.factorial 1) 3) {0} ct
+        (fun i => ThresholdFHE.shamirPartial 1 3 ct
+          (ThresholdFHE.shamirShare (by decide : 0 < 1) (by decide : 1 < 3) (fun _ => ![])
+            (castPoly (ofCoeffs ![5])) i) (ofCoeffs ![5])) = ofCoeffs ![2] := by
+  intro F0
   have hq3 : Fact (Nat.Prime 3) := ⟨by norm_num⟩
-  let : Fact (Nat.Prime 17) := hq
-  refine ⟨hq, by decide,
-    uniformOfFintype_map_shamirShare_restrict (k := 0) (n := 1) (by decide) (by decide) ∅
-      (fun _ => by decide) _,
+  refine ⟨by decide,
+    closeTo_shamirCorruptView_uniform F0 (fun _ => 1) (fun _ => []) 0
+      (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+      (fun h => absurd rfl h) [],
     by decide, hq3, ?_⟩
   let : Fact (Nat.Prime 3) := hq3
   exact shamir_bgv_decrypt_encryptDet (d := 1) (t := 3) (q := 3) (k := 0) (n := 1)
