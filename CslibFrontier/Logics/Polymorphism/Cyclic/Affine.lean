@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Init
 public import CslibFrontier.Logics.Polymorphism.Absorption
 public import CslibFrontier.Logics.Polymorphism.Cyclic.Basic
+public import Mathlib.Algebra.Group.Defs
 public import Mathlib.Basic.Finite.Defs
 public import Mathlib.Data.Nat.Prime.Defs
 public import Mathlib.Data.Set.Card
@@ -51,8 +52,23 @@ contains a constant tuple.
    simplicity of `A`) yields `1 ∈ T`, giving the Maltsev term `x + y - z`, which folds via
    `c * p ≡ 1 [MOD Nat.card α]` into the `p`-ary cyclic term `c • ∑ i, x i`.
 
+## Main definitions
+
+* `Cslib.Logic.Polymorphism.UnitalLoop`: two-sided unital quasigroup (loop) on `α`.
+* `Cslib.Logic.Polymorphism.IdemAlg.CommutesWithLoop`,
+  `Cslib.Logic.Polymorphism.IdemAlg.AffineGroup`,
+  `Cslib.Logic.Polymorphism.IdemAlg.IsPowHom`: loop commutation, affine `AddCommGroup` structure,
+  and power-homomorphism predicates shared with `CslibFrontier.Logics.Polymorphism.FourTypes`.
+
 ## Main results
 
+* `Cslib.Logic.Polymorphism.IdemAlg.coordInsensitive_eq_empty_or_univ_of_leftCenter`: dichotomy
+  (`∅` or `Set.univ`) for the coordinate-insensitivity locus of a power homomorphism under
+  triviality of nonempty left centers.
+* `Cslib.Logic.Polymorphism.IdemAlg.exists_commuting_unitalLoop`: a multi-essential-coordinate
+  power homomorphism on a finite simple algebra induces a commuting `UnitalLoop`.
+* `Cslib.Logic.Polymorphism.IdemAlg.exists_addCommGroup_of_unitalLoop`: a commuting `UnitalLoop`
+  on a finite Taylor algebra upgrades to an `AffineGroup`.
 * `Cslib.Logic.Polymorphism.IdemAlg.exists_const_of_cyclic_subalg_absFree`: cross-module helper
   consumed by `CslibFrontier.Logics.Polymorphism.Cyclic` for the simple absorption-free branch.
 
@@ -69,7 +85,7 @@ open FirstOrder.Language
 universe u
 
 /-- A two-sided unital quasigroup (loop) on `α` with named structure fields. -/
-structure UnitalLoop (α : Type u) where
+public structure UnitalLoop (α : Type u) where
   /-- Binary loop operation. -/
   add : α → α → α
   /-- Two-sided identity element. -/
@@ -86,7 +102,8 @@ structure UnitalLoop (α : Type u) where
 namespace IdemAlg
 
 /-- Every basic operation of `A` commutes with the binary loop operation `L.add`. -/
-def CommutesWithLoop {sig : AlgSig} {α : Type u} (A : IdemAlg sig α) (L : UnitalLoop α) : Prop :=
+@[expose] public def CommutesWithLoop {sig : AlgSig} {α : Type u} (A : IdemAlg sig α)
+    (L : UnitalLoop α) : Prop :=
   ∀ {n : ℕ} (f : sig.toLanguage.Functions n) (x y : Fin n → α),
     A.op f (fun i => L.add (x i) (y i)) = L.add (A.op f x) (A.op f y)
 
@@ -114,6 +131,8 @@ private theorem eval_subst_vec3 {sig : AlgSig} {α : Type u} (A : IdemAlg sig α
   exact (Term.realize_subst ..).trans <|
     congrArg (A.eval t) (funext (Fin.cases rfl (Fin.cases rfl (Fin.cases rfl (·.elim0)))))
 
+public section
+
 /-- An `AddCommGroup` structure on `α` with which every basic operation of `A` commutes. -/
 structure AffineGroup {sig : AlgSig} {α : Type u} (A : IdemAlg sig α) where
   /-- Underlying additive commutative group on `α`. -/
@@ -121,6 +140,8 @@ structure AffineGroup {sig : AlgSig} {α : Type u} (A : IdemAlg sig α) where
   /-- Every basic operation of `A` is additive. -/
   op_add : ∀ {n : ℕ} (f : sig.toLanguage.Functions n) (x y : Fin n → α),
     A.op f (fun i => grp.add (x i) (y i)) = grp.add (A.op f x) (A.op f y)
+
+end
 
 /-- An additive endomorphism `r : α →+ α` is binary-realizable in `A` if some binary term
 evaluates to `r x + (y - r y)`. -/
@@ -136,10 +157,15 @@ def IsDiffEndo {sig : AlgSig} {α : Type u} (A : IdemAlg sig α) [AddCommGroup �
   ∃ s : sig.toLanguage.Term (Fin 3), ∀ x y z : α,
     A.eval s ![x, y, z] = x + e (y - z)
 
-/-- Local homomorphism predicate `g : A.pow m → A`. -/
-def IsPowHom {sig : AlgSig} {α : Type u} (A : IdemAlg sig α) {m : ℕ} (g : (Fin m → α) → α) : Prop :=
+public section
+
+/-- Homomorphism predicate `g : A.pow m → A`. -/
+@[expose] def IsPowHom {sig : AlgSig} {α : Type u} (A : IdemAlg sig α) {m : ℕ}
+    (g : (Fin m → α) → α) : Prop :=
   ∀ {n : ℕ} (f : sig.toLanguage.Functions n) (mat : Fin n → Fin m → α),
     g (fun i => A.op f (fun j => mat j i)) = A.op f (fun j => g (mat j))
+
+end
 
 /-- A proper nonempty cyclic subdirect subalgebra `R ⊆ Fin p → α` of a finite simple
 absorption-free Taylor algebra induces a surjective homomorphism `g : A.pow m → A` (`1 ≤ m < p`)
@@ -222,11 +248,16 @@ theorem exists_surjHom_of_proper_cyclic_absFree {sig : AlgSig} {α : Type u} [Fi
       fun j => (hSsub.2 (mat j)).choose_spec)).symm,
     fun x hxR => huniq ⟨x, hxR, rfl, fun _ => rfl⟩⟩
 
-/-- For a homomorphism `g : A.pow m → A` on a finite absorption-free Taylor algebra, the locus
-where `g` ignores coordinate `j` is either `∅` or `Set.univ`. -/
-theorem coordInsensitive_eq_empty_or_univ {sig : AlgSig} {α : Type u} [Finite α]
-    {A : IdemAlg sig α} (ht : A.HasTaylorTerm) (hAF : A.IsAbsFree)
-    {m : ℕ} (g : (Fin m → α) → α) (hg : A.IsPowHom g) (j : Fin m) :
+public section
+
+/-- If every nonempty left center of a left-total subalgebra of `(A.pow m).prod (A.prod A)` equals
+`Set.univ`, then for any homomorphism `g : A.pow m → A` the locus where `g` ignores coordinate `j`
+is either `∅` or `Set.univ`. -/
+theorem coordInsensitive_eq_empty_or_univ_of_leftCenter {sig : AlgSig} {α : Type u}
+    {A : IdemAlg sig α} {m : ℕ} (g : (Fin m → α) → α) (hg : A.IsPowHom g) (j : Fin m)
+    (hLC : ∀ {R : Set ((Fin m → α) × (α × α))}, ((A.pow m).prod (A.prod A)).IsSubalg R →
+      (∀ y, ∃ p, (y, p) ∈ R) →
+      {y | ∀ p, (y, p) ∈ R}.Nonempty → {y | ∀ p, (y, p) ∈ R} = Set.univ) :
     {y : Fin m → α | ∀ u v : α, g (Function.update y j u) = g (Function.update y j v)} = ∅ ∨
     {y : Fin m → α | ∀ u v : α, g (Function.update y j u) = g (Function.update y j v)} =
       Set.univ := by
@@ -249,14 +280,27 @@ theorem coordInsensitive_eq_empty_or_univ {sig : AlgSig} {α : Type u} [Finite �
         (A.op f (fun k => (x k).2.2)))
     rw [hupd, hupd, hg, hg]
     exact congrArg (A.op f) (funext fun k => hx k)
-  have habs : (A.pow m).IsAbsorbing
+  have hEq : {y : Fin m → α | ∀ p : α × α, (y, p) ∈ R} =
       {y : Fin m → α | ∀ u v : α, g (Function.update y j u) = g (Function.update y j v)} := by
-    have h := left_center_isAbsorbing (ht.pow m) (hAF.prod hAF) hR fun y => ⟨(a₀, a₀), rfl⟩
-    simpa only [R, Set.mem_ofPred_eq, Prod.forall] using h
+    ext y; simp only [R, Set.mem_ofPred_eq, Prod.forall]
   by_cases hne :
       {y : Fin m → α | ∀ u v : α, g (Function.update y j u) = g (Function.update y j v)}.Nonempty
-  · exact Or.inr (by_contra fun hneU => hAF.pow m _ hne hneU habs)
+  · exact Or.inr (hEq ▸ hLC hR (fun y => ⟨(a₀, a₀), rfl⟩) (hEq.symm ▸ hne))
   · exact Or.inl (Set.not_nonempty_iff_eq_empty.mp hne)
+
+end
+
+/-- For a homomorphism `g : A.pow m → A` on a finite absorption-free Taylor algebra, the locus
+where `g` ignores coordinate `j` is either `∅` or `Set.univ`. -/
+theorem coordInsensitive_eq_empty_or_univ {sig : AlgSig} {α : Type u} [Finite α]
+    {A : IdemAlg sig α} (ht : A.HasTaylorTerm) (hAF : A.IsAbsFree)
+    {m : ℕ} (g : (Fin m → α) → α) (hg : A.IsPowHom g) (j : Fin m) :
+    {y : Fin m → α | ∀ u v : α, g (Function.update y j u) = g (Function.update y j v)} = ∅ ∨
+    {y : Fin m → α | ∀ u v : α, g (Function.update y j u) = g (Function.update y j v)} =
+      Set.univ :=
+  coordInsensitive_eq_empty_or_univ_of_leftCenter g hg j fun hR hR1 hne =>
+    by_contra fun hneU =>
+      hAF.pow m _ hne hneU (left_center_isAbsorbing (ht.pow m) (hAF.prod hAF) hR hR1)
 
 /-- Single-essential-coordinate case: if `x 0 = h (x d)` for a bijection `h : α → α` and every
 `x ∈ R` with `1 ≤ d < p`, `p` prime, and `Nat.card α < p`, then `R` contains a constant tuple. -/
@@ -304,6 +348,8 @@ theorem exists_const_of_unique_essential {α : Type u} [Finite α]
   funext i
   obtain ⟨m, rfl⟩ := hφ_surj i
   exact (hbij.injective.iterate m.val ((hiter m.val).symm.trans (hfix.iterate m.val).symm)).symm
+
+public section
 
 /-- Multi-essential-coordinate case: a homomorphism `g : A.pow m → A` on a finite simple nonempty
 algebra with two everywhere-sensitive coordinates induces a commuting `UnitalLoop α`. -/
@@ -384,6 +430,8 @@ theorem exists_commuting_unitalLoop {sig : AlgSig} {α : Type u} [Finite α] [No
   dsimp only
   rw [hsymm_hom re (hright_hom e), hsymm_hom le (hleft_hom e), g₀_op]
 
+end
+
 /-- Entropic law for disjoint coordinate slices of a term `t` relative to a commuting `UnitalLoop`.
 -/
 theorem entropic_disjoint_slices {sig : AlgSig} {α : Type u} {A : IdemAlg sig α}
@@ -452,6 +500,8 @@ theorem compl_slice_eq_univ_of_taylor {sig : AlgSig} {α : Type u} [Finite α]
   have hy_eq : L.add (A.eval t f₀) (A.eval t g₀) = y := by
     rw [← hL.eval_add, hfg, A.eval_const]
   exact hy_eq ▸ hS_add hslice_mem ⟨g₀, by simp only [g₀, Function.update_self], rfl⟩
+
+public section
 
 /-- A commuting `UnitalLoop` on a finite idempotent Taylor algebra upgrades to an `AffineGroup`. -/
 theorem exists_addCommGroup_of_unitalLoop {sig : AlgSig} {α : Type u} [Finite α]
@@ -533,6 +583,8 @@ theorem exists_addCommGroup_of_unitalLoop {sig : AlgSig} {α : Type u} [Finite �
     add_comm := fun a b => (hall_central a).1 b
     nsmul := nsmulRec
     zsmul := zsmulRec }, hL⟩⟩
+
+end
 
 /-- If `A` has no nonzero difference-realizable endomorphism, then every binary-realizable
 endomorphism `r : α →+ α` is idempotent. -/

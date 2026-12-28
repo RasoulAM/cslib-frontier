@@ -172,6 +172,15 @@ theorem eval_const {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α) {ι : T
   | var _ => rfl
   | func f _ ih => simp only [Term.realize_func, funMap_toStructure, ih, A.op_idem]
 
+/-- Every formal term `t : sig.toLanguage.Term (Fin k)` over an `AlgSig` has positive arity. -/
+theorem term_arity_pos {sig : AlgSig} {k : ℕ} (t : sig.toLanguage.Term (Fin k)) : 0 < k := by
+  induction t with
+  | var i => exact Nat.zero_lt_of_lt i.isLt
+  | @func l f _ ih =>
+    cases l with
+    | zero => exact sig.noNullary.elim f
+    | succ _ => exact ih ⟨0, Nat.zero_lt_succ _⟩
+
 theorem eval_prod {sig : AlgSig.{w}} {α : Type u} {β : Type v}
     (A : IdemAlg sig α) (B : IdemAlg sig β) {ι : Type*} (t : sig.toLanguage.Term ι)
     (x : ι → α × β) :
@@ -236,6 +245,18 @@ theorem eval_starFold_cons {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α)
   | 0 => 1
   | n + 1 => k * starPowArity k n
 
+/-- For `2 ≤ k` and `1 ≤ n`, the star-power arity `starPowArity k n` is at least `2`. -/
+theorem two_le_starPowArity {k n : ℕ} (hk : 2 ≤ k) (hn : 1 ≤ n) :
+    2 ≤ starPowArity k n := by
+  induction n with
+  | zero => exact absurd hn (Nat.not_succ_le_zero 0)
+  | succ m ih =>
+    cases m with
+    | zero => exact hk.trans_eq (Nat.mul_one k).symm
+    | succ m =>
+      exact (ih (Nat.succ_pos m)).trans
+        (Nat.le_mul_of_pos_left _ (Nat.lt_of_lt_of_le Nat.zero_lt_two hk))
+
 /-- `n`-fold star-power of a `k`-ary term `t`. -/
 @[expose] def starPow {sig : AlgSig.{w}} {k : ℕ} (t : sig.toLanguage.Term (Fin k)) :
     (n : ℕ) → sig.toLanguage.Term (Fin (starPowArity k n))
@@ -248,6 +269,57 @@ theorem eval_starPow_succ {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α) 
     A.eval (starPow t (n + 1)) x =
       A.eval t (fun a => A.eval (starPow t n) (fun b => x (finProdFinEquiv (a, b)))) :=
   eval_star A t (starPow t n) x
+
+/-- If a subset property on `α × β` pulls back along slice maps `a ↦ (a, b₀)` and `b ↦ (a₀, b)`
+into properties admitting no proper nonempty witness on `α` or `β`, then it admits no proper
+nonempty witness on `α × β`. -/
+theorem prod_free_of_preimage {α : Type u} {β : Type v}
+    {PA : Set α → Prop} {PB : Set β → Prop} {PAB : Set (α × β) → Prop}
+    (hA : ∀ S : Set α, S.Nonempty → S ≠ Set.univ → ¬ PA S)
+    (hB : ∀ S : Set β, S.Nonempty → S ≠ Set.univ → ¬ PB S)
+    (hpreL : ∀ {S : Set (α × β)} (b₀ : β), PAB S → PA ((fun a => (a, b₀)) ⁻¹' S))
+    (hpreR : ∀ {S : Set (α × β)} (a₀ : α), PAB S → PB ((fun b => (a₀, b)) ⁻¹' S)) :
+    ∀ S : Set (α × β), S.Nonempty → S ≠ Set.univ → ¬ PAB S := by
+  rintro S ⟨⟨a₀, b₀⟩, hab₀⟩ hSneU hS
+  have hrow : ∀ a : α, (a, b₀) ∈ S := Set.eq_univ_iff_forall.mp <|
+    by_contra fun hne => hA _ ⟨a₀, hab₀⟩ hne (hpreL b₀ hS)
+  exact hSneU <| Set.eq_univ_of_forall fun ⟨a, b⟩ =>
+    Set.eq_univ_iff_forall.mp
+      (by_contra fun hne => hB _ ⟨b₀, hrow a⟩ hne (hpreR a hS)) b
+
+/-- If a subset property `P` on `IdemAlg sig` pulls back along every algebra homomorphism, then
+having no proper nonempty `P`-witness is preserved under finite indexed direct products
+`IdemAlg.pi B`. -/
+theorem pi_free_of_hom_preimage {sig : AlgSig.{w}}
+    (P : ∀ {γ : Type u}, IdemAlg sig γ → Set γ → Prop)
+    (hpre : ∀ {γ δ : Type u} {C : IdemAlg sig γ} {D : IdemAlg sig δ} {T : Set δ} (f : γ → δ),
+      (∀ {n : ℕ} (g : sig.toLanguage.Functions n) (x : Fin n → γ),
+        f (C.op g x) = D.op g (f ∘ x)) →
+      P D T → P C (f ⁻¹' T))
+    {r : ℕ} {β : Fin r → Type u} {B : ∀ i, IdemAlg sig (β i)}
+    (hB : ∀ i, ∀ S : Set (β i), S.Nonempty → S ≠ Set.univ → ¬ P (B i) S) :
+    ∀ S : Set (∀ i, β i), S.Nonempty → S ≠ Set.univ → ¬ P (IdemAlg.pi B) S := by
+  induction r with
+  | zero =>
+    rintro S ⟨x₀, hx₀⟩ hSneU _
+    exact hSneU (Set.eq_univ_of_forall fun x => (funext fun i => Fin.elim0 i : x = x₀) ▸ hx₀)
+  | succ r ih =>
+    rintro S ⟨x₀, hx₀⟩ hSneU hS
+    let B' : IdemAlg sig (∀ i : Fin r, β i.succ) := IdemAlg.pi fun i => B i.succ
+    let φ : β 0 × (∀ i : Fin r, β i.succ) → (∀ i : Fin (r + 1), β i) :=
+      fun p => Fin.cons p.1 p.2
+    exact prod_free_of_preimage (PAB := P ((B 0).prod B')) (hB 0) (ih fun i => hB i.succ)
+      (fun b₀ hT => hpre (C := B 0) (D := (B 0).prod B') (fun a => (a, b₀))
+        (fun _ _ => Prod.ext rfl (B'.op_idem _ b₀).symm) hT)
+      (fun a₀ hT => hpre (C := B') (D := (B 0).prod B') (fun b => (a₀, b))
+        (fun _ _ => Prod.ext ((B 0).op_idem _ a₀).symm rfl) hT)
+      (φ ⁻¹' S)
+      ⟨(x₀ 0, Fin.tail x₀), by simpa only [Set.mem_preimage, φ, Fin.cons_self_tail] using hx₀⟩
+      (fun hU => hSneU (Set.eq_univ_of_forall fun x => by
+        simpa only [Set.mem_preimage, φ, Fin.cons_self_tail] using
+          Set.eq_univ_iff_forall.mp hU (x 0, Fin.tail x)))
+      (hpre (C := (B 0).prod B') (D := IdemAlg.pi B) φ
+        (fun _ _ => funext fun i => Fin.cases rfl (fun _ => rfl) i) hS)
 
 /-! ### Subalgebras and generated subalgebras -/
 
