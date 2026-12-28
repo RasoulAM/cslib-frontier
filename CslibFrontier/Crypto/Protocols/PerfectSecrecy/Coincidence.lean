@@ -11,6 +11,7 @@ public import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Vigenere
 public import CslibFrontier.Probability.IID.CollisionCount
 public import CslibFrontier.Probability.IID.CrossCollisionCount
 public import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Leakage
+import CslibFrontier.Foundations.GroupTheory.Perm.Counting
 import Mathlib.Data.Int.CardIntervalMod
 
 /-!
@@ -90,7 +91,7 @@ he states without proof ("can be shown to be").
 * `sum_iid_mul_mutualIndex`, `sum_iid_mul_mutualIndex_le`, `sum_iid_mul_mutualIndex_eq_iff`.
 * `sum_cyclicCoincidencesAt`, `sum_cyclicCoincidencesAt_self`,
   `cyclicCoincidencesAt_vigenereWord_of_dvd`, `sum_cyclicCoincidencesAt_dvd`,
-  `card_mul_card_apply_eq_apply`, `expected_ioc_independentAlphabets`.
+  `expected_ioc_independentAlphabets`.
 
 ## References
 
@@ -504,56 +505,7 @@ end Cyclic
 
 section IndependentAlphabets
 
-variable {α : Type*} [DecidableEq α] [Fintype α] {p : ℕ}
-
-private theorem card_fiber_eq {c c' : Fin p} (hc : c ≠ c') (a b y y' z : α) :
-    #{k : Fin p → Equiv.Perm α | k c a = y ∧ k c' b = z} =
-      #{k : Fin p → Equiv.Perm α | k c a = y' ∧ k c' b = z} := by
-  let Φ : (Fin p → Equiv.Perm α) → Fin p → Equiv.Perm α :=
-    fun k => Function.update k c (Equiv.swap y y' * k c)
-  have hΦ : ∀ k, Φ (Φ k) = k := fun k => by
-    funext d
-    by_cases hd : d = c
-    · subst hd; ext x; simp [Φ]
-    · simp [Φ, Function.update_of_ne hd]
-  refine card_bij' (fun k _ => Φ k) (fun k _ => Φ k) ?_ ?_ (fun k _ => hΦ k) (fun k _ => hΦ k) <;>
-  · intro k hk
-    simp only [mem_filter, mem_univ, true_and] at hk ⊢
-    simp [Φ, Function.update_of_ne hc.symm, hk.1, hk.2]
-
-/-- **Letters in different columns match with probability `1/|α|`** under independent uniformly
-random alphabets: of the keys, exactly one in `|α|` sends `a` in column `c` and `b` in column `c'`
-to the same letter. -/
-theorem card_mul_card_apply_eq_apply {c c' : Fin p} (hc : c ≠ c') (a b : α) :
-    Fintype.card α * #{k : Fin p → Equiv.Perm α | k c a = k c' b} =
-      Fintype.card (Fin p → Equiv.Perm α) := by
-  set N := #{k : Fin p → Equiv.Perm α | k c a = a ∧ k c' b = a}
-  have hF : ∀ y z, #{k : Fin p → Equiv.Perm α | k c a = y ∧ k c' b = z} = N := by
-    intro y z
-    rw [card_fiber_eq hc a b y a z]
-    have := card_fiber_eq hc.symm b a z a a
-    simp only [and_comm] at this
-    exact this
-  have hdiag : #{k : Fin p → Equiv.Perm α | k c a = k c' b} =
-      ∑ y : α, #{k : Fin p → Equiv.Perm α | k c a = y ∧ k c' b = y} := by
-    rw [card_eq_sum_card_fiberwise (f := fun k => k c' b) (t := univ) fun _ _ => mem_univ _]
-    refine sum_congr rfl fun y _ => ?_
-    congr 1; ext k; simp only [mem_filter, mem_univ, true_and]
-    constructor
-    · rintro ⟨h1, h2⟩; exact ⟨h1.trans h2, h2⟩
-    · rintro ⟨h1, h2⟩; exact ⟨h1.trans h2.symm, h2⟩
-  have hall : Fintype.card (Fin p → Equiv.Perm α) =
-      ∑ y : α, ∑ z : α, #{k : Fin p → Equiv.Perm α | k c a = y ∧ k c' b = z} := by
-    rw [← card_univ, card_eq_sum_card_fiberwise (f := fun k => k c a) (t := univ)
-      fun _ _ => mem_univ _]
-    refine sum_congr rfl fun y _ => ?_
-    rw [card_eq_sum_card_fiberwise (f := fun k => k c' b) (t := univ) fun _ _ => mem_univ _]
-    refine sum_congr rfl fun z _ => ?_
-    congr 1; ext k; simp
-  rw [hdiag, hall]
-  simp only [hF, sum_const, card_univ, smul_eq_mul]
-
-variable {L : ℕ} [NeZero p]
+variable {α : Type*} [DecidableEq α] [Fintype α] {p : ℕ} {L : ℕ} [NeZero p]
 
 omit [DecidableEq α] [Fintype α] in
 /-- Written in `p` columns with `p ∣ L`, each column has `L/p` positions. -/
@@ -601,7 +553,8 @@ private theorem card_mul_expected_pair (q : α → ℝ) (hq : ∑ a, q a = 1) (i
           (∏ t, q (m t)) * Fintype.card (Fin p → Equiv.Perm α) := fun m => by
       rw [← mul_sum, mul_left_comm]
       congr 1
-      have h := congrArg (Nat.cast : ℕ → ℝ) (card_mul_card_apply_eq_apply (p := p) hc (m i) (m j))
+      have h := congrArg (Nat.cast : ℕ → ℝ) ((mul_comm _ _).trans
+        (Cslib.ForMathlib.Equiv.Perm.card_filter_pi_apply_eq_apply_mul hc (m i) (m j)))
       rw [card_filter] at h
       push_cast at h
       simpa only [ne_eq, hij, not_false_eq_true, true_and] using h

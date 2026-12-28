@@ -13,6 +13,7 @@ import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Coincidence
 import CslibFrontier.Crypto.Protocols.PerfectSecrecy.Hill
 import CslibFrontier.Crypto.Primitives.PRG.LFSR
 import CslibFrontier.Foundations.Algebra.Polynomial.LinearRecurringRegister
+import CslibFrontier.Foundations.GroupTheory.Perm.Counting
 import CslibFrontier.Foundations.GroupTheory.Perm.Involution
 import CslibFrontier.Probability.Collision
 
@@ -592,8 +593,9 @@ register_result "sinkov-expected-ioc-independent-alphabets" where
       locator := "Fifth printing, p. 69" }
   ]
   theorems := [
-    Cslib.Crypto.Protocols.PerfectSecrecy.card_mul_card_apply_eq_apply,
     Cslib.Crypto.Protocols.PerfectSecrecy.expected_ioc_independentAlphabets]
+  corollaries := [
+    Cslib.ForMathlib.Equiv.Perm.card_filter_pi_apply_eq_apply_mul]
   review := .agentReviewed
   reviewNote := "Agent source check (0 human reviews) by a separate-context Claude Opus 5.5 \
     agent started from the author's session, on 2026-12-23 UTC, against Sinkov, fifth printing, \
