@@ -9,7 +9,6 @@ module
 
 public import CslibFrontier.Crypto.Protocols.UC.Constructions.StringOT.LinearMask
 import CslibFrontier.Foundations.Data.BitString.Basic
-import CslibFrontier.Foundations.Data.BitString.List.ZipWith
 import CslibFrontier.Foundations.Data.List.Lookup
 import CslibFrontier.Probability.PMF.UniformFibers
 
@@ -123,17 +122,48 @@ structure RrefState : Type where
   consistent : Bool := true
   deriving DecidableEq, Repr
 
-/-- Subtract pivot equation `p` from `(row, rhs)` when column `p.col` is set. -/
+/-- Zero-extending bitwise XOR of two bit lists, treating missing trailing entries as `false`. -/
+@[expose] def zipWithXorPad : List Bool → List Bool → List Bool
+  | [], ys => ys
+  | xs, [] => xs
+  | x :: xs, y :: ys => (x ^^ y) :: zipWithXorPad xs ys
+
+/-- Length of `zipWithXorPad xs ys` is `max xs.length ys.length`. -/
+@[simp] theorem length_zipWithXorPad :
+    ∀ xs ys : List Bool, (zipWithXorPad xs ys).length = max xs.length ys.length
+  | [], ys => by simp [zipWithXorPad]
+  | _ :: _, [] => by simp [zipWithXorPad]
+  | _ :: xs, _ :: ys => by simp [zipWithXorPad, length_zipWithXorPad xs ys, Nat.succ_max_succ]
+
+/-- Zero-padded indexing into `zipWithXorPad xs ys` equals the bitwise XOR of the entries. -/
+theorem getD_zipWithXorPad :
+    ∀ (xs ys : List Bool) (i : ℕ),
+      (zipWithXorPad xs ys).getD i false = (xs.getD i false ^^ ys.getD i false)
+  | [], ys, _ => by simp [zipWithXorPad]
+  | _ :: _, [], _ => by simp [zipWithXorPad]
+  | _ :: _, _ :: _, 0 => rfl
+  | _ :: xs, _ :: ys, i + 1 => by
+      simpa [zipWithXorPad] using getD_zipWithXorPad xs ys i
+
+private theorem ofList_zipWithXorPad {N : ℕ} (xs ys : List Bool) :
+    ofList N (zipWithXorPad xs ys) = ofList N xs + ofList N ys :=
+  funext fun i => by
+    simp only [ofList, Pi.add_apply, Bool.add_eq_xor]
+    exact getD_zipWithXorPad xs ys i.val
+
+/-- Subtract pivot equation `p` from `(row, rhs)` when column `p.col` is set, zero-extending
+shorter rows so ragged equations preserve high-index columns. -/
 @[expose] def reduceStep (acc : List Bool × Bool) (p : PivotEq) : List Bool × Bool :=
-  if acc.1.getD p.col false then (acc.1.zipWith Bool.xor p.row, acc.2 ^^ p.rhs) else acc
+  if acc.1.getD p.col false then (zipWithXorPad acc.1 p.row, acc.2 ^^ p.rhs) else acc
 
 /-- Reduce `(row, rhs)` against `pivots` by clearing every existing pivot column. -/
 @[expose] def reduceEq (pivots : List PivotEq) (row : List Bool) (rhs : Bool) : List Bool × Bool :=
   pivots.foldl reduceStep (row, rhs)
 
-/-- Clear column `c` from an existing pivot equation `p` using `(row, rhs)`. -/
+/-- Clear column `c` from an existing pivot equation `p` using `(row, rhs)`, zero-extending
+shorter rows so ragged equations preserve high-index columns. -/
 @[expose] def elimCol (c : ℕ) (row : List Bool) (rhs : Bool) (p : PivotEq) : PivotEq :=
-  if p.row.getD c false then { p with row := p.row.zipWith Bool.xor row, rhs := p.rhs ^^ rhs }
+  if p.row.getD c false then { p with row := zipWithXorPad p.row row, rhs := p.rhs ^^ rhs }
   else p
 
 /-- Index of the first `true` bit in `row`, or `none` if all entries are `false`. -/
@@ -277,7 +307,7 @@ private theorem reduceEq_vanish {ps : List PivotEq} {N i : ℕ}
     split_ifs
     · exact ih (fun q hq => hlen q (List.mem_cons_of_mem _ hq))
         (fun q hq => hvan q (List.mem_cons_of_mem _ hq)) (by simp [hrow, hpl])
-        (by rw [getD_zipWith_xor (hrow.trans hpl.symm), hrv, hpv]; rfl) _
+        (by rw [getD_zipWithXorPad, hrv, hpv]; rfl) _
     · exact ih (fun q hq => hlen q (List.mem_cons_of_mem _ hq))
         (fun q hq => hvan q (List.mem_cons_of_mem _ hq)) hrow hrv rhs
 
@@ -296,7 +326,7 @@ private theorem reduceEq_spec {N : ℕ} {ps : List PivotEq} (hp : IsRref N ps)
     have hsp : step.1.getD p.col false = false := by
       dsimp only [step, reduceStep]
       split_ifs with h
-      · rw [getD_zipWith_xor (hrow.trans hpl.symm), h, hp.diag_true p List.mem_cons_self]; rfl
+      · rw [getD_zipWithXorPad, h, hp.diag_true p List.mem_cons_self]; rfl
       · exact Bool.eq_false_iff.mpr h
     obtain ⟨hlen, hall⟩ := ih htl hslen step.2
     refine ⟨hlen, fun q hq => ?_⟩
@@ -322,7 +352,7 @@ private theorem reduceEq_preserves_dot {N : ℕ} {ps : List PivotEq}
     · change (ofList N (reduceEq tl _ _).1 ⬝ᵥ x ^^ (reduceEq tl _ _).2) = _
       rw [ih (fun q hq => hlen q (List.mem_cons_of_mem _ hq))
           (fun q hq => hx q (List.mem_cons_of_mem _ hq)) (by simp [hrow, hpl]) (rhs ^^ p.rhs),
-        ofList_zipWith_xor (hrow.trans hpl.symm), add_dotProduct, hpx, Bool.add_eq_xor]
+        ofList_zipWithXorPad, add_dotProduct, hpx, Bool.add_eq_xor]
       cases (ofList N row ⬝ᵥ x) <;> cases p.rhs <;> cases rhs <;> rfl
     · exact ih (fun q hq => hlen q (List.mem_cons_of_mem _ hq))
         (fun q hq => hx q (List.mem_cons_of_mem _ hq)) hrow rhs
@@ -346,7 +376,7 @@ private theorem isRref_insertEq {N : ℕ} {st : RrefState} (hst : IsRref N st.pi
           else p.row.getD j false := by
       dsimp only [elimCol]
       split_ifs
-      · exact getD_zipWith_xor ((hst.row_len p hp).trans hrlen.symm)
+      · exact getD_zipWithXorPad _ _ _
       · rfl
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
     · intro q hq
@@ -402,7 +432,7 @@ private theorem insertEq_vanish {N i : ℕ} {st : RrefState} (hst : IsRref N st.
     · exact hrv
     · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
       dsimp only [elimCol]; split_ifs
-      · rw [getD_zipWith_xor ((hst.row_len p hp).trans hrlen.symm), hvan p hp, hrv]; rfl
+      · rw [getD_zipWithXorPad, hvan p hp, hrv]; rfl
       · exact hvan p hp
 
 private def RrefState.SolSet (N : ℕ) (st : RrefState) (x : BitString N) : Prop :=
@@ -438,7 +468,7 @@ private theorem solSet_insertEq {N : ℕ} {st : RrefState} (hst : IsRref N st.pi
         intro p hp
         have hu := hall _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hp))
         dsimp only [elimCol] at hu; split_ifs at hu
-        · rw [ofList_zipWith_xor ((hst.row_len p hp).trans hrlen.symm), add_dotProduct, hnew,
+        · rw [ofList_zipWithXorPad, add_dotProduct, hnew,
             Bool.add_eq_xor] at hu
           exact Bool.xor_left_inj.mp hu
         · exact hu
@@ -450,7 +480,7 @@ private theorem solSet_insertEq {N : ℕ} {st : RrefState} (hst : IsRref N st.pi
       · exact hnew
       · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hq
         dsimp only [elimCol]; split_ifs
-        · rw [ofList_zipWith_xor ((hst.row_len p hp).trans hrlen.symm), add_dotProduct,
+        · rw [ofList_zipWithXorPad, add_dotProduct,
             hx p hp, hnew, Bool.add_eq_xor]
         · exact hx p hp
 
@@ -984,6 +1014,20 @@ theorem eval_completeFib_map_ofList (b : Bool) (l M : ℕ) (seed ct msg : List B
   refine and_congr_right fun hrev => ?_
   rw [← branchEqs_mem_iff b l M seed ct msg rev r hrev, ← hsol, RrefState.SolSet, hc, eq_self,
     true_and]
+
+/-! ### Checked uniform and ragged-row boundary witnesses -/
+
+-- Ragged-row `rref` witnesses: shorter leading pivot rows zero-extend rather than truncating
+-- higher-index columns, so `{x₀ = 1, x₀ + x₁ = 0}` and `{x₀ = 1, x₀ + x₁ = 1}` both have rank `2`
+-- and `consistent = true`, while contradicting the derived `x₁ = 1` yields `consistent = false`.
+private example :
+    let st1 := rref [([true], true), ([true, true], false)]
+    let st2 := rref [([true], true), ([true, true], true)]
+    let stBad := rref [([true], true), ([true, true], false), ([false, true], false)]
+    st1.consistent = true ∧ st1.pivots.length = 2 ∧
+      st2.consistent = true ∧ st2.pivots.length = 2 ∧
+      stBad.consistent = false := by
+  decide
 
 end Cslib.Crypto.Protocols.UC.StringOTSimWord.Internal
 

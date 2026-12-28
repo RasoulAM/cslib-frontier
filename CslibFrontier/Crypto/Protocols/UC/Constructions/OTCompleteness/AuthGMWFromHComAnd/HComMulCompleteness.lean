@@ -847,9 +847,7 @@ private theorem runs_setup_ot_steps {cap : ℕ → ℕ} {κ j : ℕ} {β : Type}
     have hfresh := hI.fresh_otSub j le_rfl
     have h10 : (1 : Fin 2) ≠ 0 := by decide
     simp [ot3, ot2, ot1, multiOTStepBack, multiOTStepIn, fotFixedLenBackdoor, fotFixedLenInput,
-      hfresh, zsU, fitOTMessages_eq (msgs := ⟨zsU, zsU⟩)
-        List.length_replicate List.length_replicate,
-      OTState.receiverOutput, OTMessages.select, h10]
+      hfresh, zsU, List.length_replicate, OTState.receiverOutput, OTMessages.select, h10]
   exact hmul_step_out_eq (sS' := hmulSetupOTState (cap κ) κ j sS) (sF' := sF) (r := .ack) rfl
     (by simp only [hComMulSimNetP1, Finset.notMem_empty, ↓reduceIte, hc0, hj, decide_true, sS2,
       sS1, p1a, hI.fresh_rv1 j le_rfl, Option.isNone_none, hI.p1_ab, Bool.not_false,

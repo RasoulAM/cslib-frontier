@@ -228,9 +228,9 @@ private theorem growth_stepInput (L sid : ℕ) (i : Fin 2) (x : OTInput (List Bo
         omega
   by_cases hi : i = 0 <;> simp only [SimOTTables.stepInput, hi, ↓reduceIte] <;> cases x <;>
     dsimp only
-  · split_ifs
-    · have hm0 := length_listRow L 0 ‹OTMessages (List Bool)›.m₀
-      have hm1 := length_listRow L 0 ‹OTMessages (List Bool)›.m₁
+  · split_ifs with hcond
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+      obtain ⟨⟨_, hm0⟩, hm1⟩ := hcond
       refine ⟨h0, ?_⟩
       dsimp only
       enc_len [length_encSimOTTables, encList_cons, hm0, hm1]

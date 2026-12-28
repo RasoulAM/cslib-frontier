@@ -185,17 +185,9 @@ private theorem step_bothHonest_deliverCipher (h0 : (0 : Fin 2) ∉ C) (h1 : (1 
         (by simp_all [idealStep_inr, stringOTSim, simDeliverCipher, stringot_simps])
         (fun _ => by simp_all [realStep_outer_deliverCipher_eq, coupledRealState]) hI
 
-private theorem step_bothHonest_abort (h0 : (0 : Fin 2) ∉ C) (h1 : (1 : Fin 2) ∉ C)
+private theorem step_bothHonest_abort (h0 : (0 : Fin 2) ∉ C)
     (hI : InvBH len κ sS sF) : StepBH len κ C (.inr (.inr (.outer .abort))) sS sF :=
-  step_coupled_honestRecv_outer_abort len κ h1 hI.base
-    (fun _ ht => (bh_supp ht).imp fun _ h => h.1)
-    (fun _ ht hdel i hi => let ⟨_, hEq, hom, _⟩ := bh_supp ht
-      hEq ▸ by simp [coupledRealState, hi, h0,
-        hom.trans (hI.sub_del_sm ⟨i, hi⟩ ((allDelivered_eq_true_iff sS).mp hdel ⟨i, hi⟩))])
-    (by dsimp only [kernelBH, senderMaskKernel]
-        cases h : sF.ot.senderMsgs <;>
-          simp [h, maskLawBH, coupledRealState, h1, PMF.map_comp, Function.comp_def])
-    hI fun hnd => { hI with base := hI.base.outer_abort hnd }
+  step_outer_abort_noop (Or.inl h0) hI
 
 private theorem invBothHonest_sub_update {l M : ℕ}
     {sS : StringOTSimState (2 * l + M)} {sF sF' : FixedLenOTState}
@@ -259,11 +251,10 @@ theorem eval_exec_bothHonest (len : ℕ → ℕ) {C : Finset (Fin 2)}
       (exec (fotFixedLen len).toProtocol (stringOTSim len) C Z κ z).eval :=
   let hstep q sS sF (hs : InvBH len κ sS sF) : StepBH len κ C q sS sF := match q with
     | .inl (⟨0, _⟩, x) => step_honestSender_party0 len κ h0 x hs.base.msgLen_eq
-        (fun _ hsm => by cases hc : sS.sentCipher <;>
+        (fun _ hsm _ _ => by cases hc : sS.sentCipher <;>
           [simp [maskLawBH, hc]; exact absurd (hs.cipher_imp (by simp [hc])) (by simp [hsm])]) hs
-        fun _ _ => ⟨{ hs.base with }, hs.sub_empty, hs.sub_ge_nd, fun _ _ => rfl, fun _ => rfl,
-          hs.recv_imp, fun _ hm => Option.some.inj hm ▸
-            ⟨length_fitOTMessages_m₀ _ _, length_fitOTMessages_m₁ _ _⟩⟩
+        fun _ _ hm₀ hm₁ => ⟨{ hs.base with }, hs.sub_empty, hs.sub_ge_nd, fun _ _ => rfl,
+          fun _ => rfl, hs.recv_imp, fun _ hm => Option.some.inj hm ▸ ⟨hm₀, hm₁⟩⟩
     | .inl (⟨1, _⟩, x) => step_bothHonest_party1 h0 h1 x hs
     | .inr (.inl (i, x)) => step_inr_inl i x hs
     | .inr (.inr (.outer .readCipher)) => match hsc : sS.sentCipher, hsm : sF.ot.senderMsgs with
@@ -272,7 +263,7 @@ theorem eval_exec_bothHonest (len : ℕ → ℕ) {C : Finset (Fin 2)}
         | some _, _ => step_outer_readCipher_noop_senderMask h0 (Or.inl (by simp [hsc])) hs
     | .inr (.inr (.outer .deliverCipher)) => step_bothHonest_deliverCipher h0 h1 hs
     | .inr (.inr (.outer (.corruptCipher c))) => step_outer_corruptCipher_noop h0 c hs
-    | .inr (.inr (.outer .abort)) => step_bothHonest_abort h0 h1 hs
+    | .inr (.inr (.outer .abort)) => step_bothHonest_abort h0 hs
     | .inr (.inr (.sub sid (.inl (i, x)))) =>
         step_sub_in_of_notMem sid (by fin_cases i <;> assumption) x hs
     | .inr (.inr (.sub sid (.inr .query))) => step_sub_query_of_coupled (Or.inl h0) sid

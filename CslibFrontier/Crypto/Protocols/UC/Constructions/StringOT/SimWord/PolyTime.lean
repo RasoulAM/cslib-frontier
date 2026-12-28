@@ -701,7 +701,8 @@ private theorem oppt_branch_outerAbort {len : ℕ → ℕ}
     (hlen : ComputableInPolyTime len encUnary encUnary) :
     IsOraclePPTOn (Operation := Unit) encSimIn encSimOut fun x =>
       let p := x.1.1; let s := x.1.2; let N := stringOTCount len p.secParam
-      low p.replyBound (if (1 : Fin 2) ∈ p.corrupted || s.outerAborted then
+      low p.replyBound (if (0 : Fin 2) ∉ p.corrupted || (1 : Fin 2) ∈ p.corrupted ||
+          s.outerAborted then
           pure (.inr (.inl .ack), s)
         else if s.allDelivered N && s.effectiveRecvCipher.isSome then pure (.inr (.inl .ack), s)
         else

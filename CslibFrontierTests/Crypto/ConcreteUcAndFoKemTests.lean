@@ -596,8 +596,10 @@ private theorem stringOT_honest_completeness_and_sharpness :
     ¬ ucWithinCalls 0 15 (stringOTHonestTest (fun _ => 1) ⟨[true], [false]⟩ true []) := by
   have hCount : stringOTCount (fun _ => 1) 0 = 11 := by
     simp [stringOTCount, stringOTHashInput]
-  refine ⟨succProbability_stringOTHonestTest_real_eq_one (fun _ => 1) ⟨[true], [false]⟩ true [] 0,
-    succProbability_stringOTHonestTest_ideal_eq_one (fun _ => 1) ⟨[true], [false]⟩ true [] 0,
+  refine ⟨succProbability_stringOTHonestTest_real_eq_one (fun _ => 1) ⟨[true], [false]⟩ true [] 0
+      rfl rfl,
+    succProbability_stringOTHonestTest_ideal_eq_one (fun _ => 1) ⟨[true], [false]⟩ true [] 0
+      rfl rfl,
     ?_, ?_⟩
   · simpa [hCount] using
       ucWithinCalls_stringOTHonestTest (fun _ => 1) ⟨[true], [false]⟩ true [] 0

@@ -612,7 +612,8 @@ theorem bh_step_startOT0 {cap : ℕ → ℕ} {κ : ℕ} {C : Finset (Fin 2)} (mI
           (decodeAuxBit0_slotMaskU _ _ _ hj hk _ _ _).symm),
       show List.zipWith (· ^^ ·) uM ((bhEff sS sF ω).r mId :: rM) =
         (bhEff sS sF ω').m1List κ mId j by simp [MulEff.m1List, hUL, hRL, hRe],
-      ← hUL, splitOT_send_honest h0 sS.ot (bhEff sS sF ω') sp mId j (hInv.ot.len _) ⟨zsU, zsU⟩,
+      ← hUL, splitOT_send_honest h0 sS.ot (bhEff sS sF ω') sp mId j (hInv.ot.len _) ⟨zsU, zsU⟩
+        List.length_replicate List.length_replicate,
       hUL, show bhEff sS' sF ω' = bhEff sS sF ω' from rfl]
     refine congrArg (fun p => PMF.pure ((.inr (.inl MulNetR.ack) :
         RoutedNetR HComMulOutput HComMulCompNetR), p)) ?_

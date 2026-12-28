@@ -26,19 +26,19 @@ execution equivalence (`eval_exec_fMulOTWord_eq`), and certifies both `IdealFunc
 (`fMulOTWord_isPPT`) and an explicit linear-in-request certificate behind `corruptRouter`
 (`fMulOTWord_exists_linear_cert`) for downstream heterogeneous composition (#1212).
 
-## Lazy width normalization
+## Exact-width admission and lazy output normalization
 
 `IdealFunctionality.PPTCertificate.preserve_onInput` bounds additive encoded-state growth by a
-function of the request word alone (independent of `κ` and the stored state). Eagerly storing
-`fitOTMessages msgLen msgs` on `OTInput.send ⟨[], []⟩` would grow the state by `2 * msgLen` bits.
-Instead, the private word state pairs `msgLen` in unary (`Decoder.unary`) with the shared
-four-table `MulOTWordState` from `AuthGMWFromHComAnd.MulOTWord` and steps with `eagerNorm := false`,
-recording raw submitted `OTMessages (List Bool)` in `ot.msgs` and truncating / `false`-padding the
-selected message to `msgLen` bits lazily on receiver `OTInput.query` via `MulOTWordState.recvOut`
-and `BitString.listRow`. Because `OTState.status` and `fotFixedLenBackdoor` inspect only
-`senderMsgs.isSome`, this is observationally identical to
-`(fotFixedLen len).multiSession MulOTSID`, while keeping per-step state growth `O(|req|)` and
-receiver reply length bounded by `|enc s| + O(1)`.
+function of the request word alone (independent of `κ` and the stored state). The private word
+state pairs `msgLen` in unary (`Decoder.unary`) with the shared four-table `MulOTWordState` from
+`AuthGMWFromHComAnd.MulOTWord` and steps with `eagerNorm := false`: `MulOTWordState.stepIn`
+accepts sender `OTInput.send msgs` only when both `msgs.m₀` and `msgs.m₁` have exact length
+`msgLen` (rejecting off-width sends as no-ops) and stores accepted pairs verbatim, while
+receiver `OTInput.query` normalizes via `MulOTWordState.recvOut` and `BitString.listRow` (an
+identity on all reachable exact-width states that still bounds arbitrary off-trace decoded states).
+Because `OTState.status` and `fotFixedLenBackdoor` inspect only `senderMsgs.isSome`, this is
+observationally identical to `(fotFixedLen len).multiSession MulOTSID`, while keeping per-step
+state growth `O(|req|)` and receiver reply length bounded by `|enc s| + O(1)`.
 
 ## Main definitions
 
@@ -78,7 +78,7 @@ namespace Cslib.Crypto.Protocols.UC
 
 open Turing.MultiTapeTM Cslib.Probability
 
-/-! ### Lazy width normalization and private fixed-length wrapper state -/
+/-! ### Exact-width admission and private fixed-length wrapper state -/
 
 private structure FixedLenMulOTWordState : Type where
   msgLen : ℕ := 0
@@ -107,7 +107,8 @@ private def FixedLenMulOTWordState.stepBackdoor (s : FixedLenMulOTWordState)
   (res.1, { s with ot := res.2 })
 
 /-- Association-list word-state counterpart of `(fotFixedLen len).multiSession MulOTSID`, storing
-`msgLen := len κ` in unary and normalizing submitted sender messages lazily on receiver `query`. -/
+`msgLen := len κ` in unary, admitting only exact-width `msgLen`-bit sender messages verbatim, and
+normalizing outputs via `MulOTWordState.recvOut` for total off-trace state bounds. -/
 def fMulOTWord (len : ℕ → ℕ) :
     IdealFunctionality 2 (SubSessionInput MulOTSID (OTInput (List Bool))) (OTOutput (List Bool))
       (SubSessionBackdoor MulOTSID OTBackdoor) OTBackdoorReply where
@@ -415,22 +416,24 @@ theorem fMulOTWord_exists_linear_cert {len : ℕ → ℕ}
 
 /-! ### Checked non-vacuity and boundary witnesses -/
 
-/- Concrete lazy-normalization trace: truncation, `false`-padding, write-once send, explicit abort,
-and disjoint-`MulOTSID` session isolation. -/
+/- Concrete fixed-width OT trace: off-width send rejection, exact-width write-once send, explicit
+abort, and disjoint-`MulOTSID` session isolation. -/
 private example :
     let sid0 : MulOTSID := ⟨⟨0, 1, 2, 3⟩, 0, 0⟩
     let sid1 : MulOTSID := ⟨⟨0, 1, 2, 3⟩, 0, 1⟩
     let s0 : FixedLenMulOTWordState := { msgLen := 3 }
-    let s1 := (s0.stepInput 0 ⟨sid0, .send ⟨[true, false, true, true], [true]⟩⟩).2
-    let s2 := (s1.stepInput 0 ⟨sid0, .send ⟨[false], [false]⟩⟩).2
+    let sRej := (s0.stepInput 0 ⟨sid0, .send ⟨[true, false, true, true], [true]⟩⟩).2
+    let s1 := (sRej.stepInput 0 ⟨sid0, .send ⟨[true, false, true], [true, false, false]⟩⟩).2
+    let s2 := (s1.stepInput 0 ⟨sid0, .send ⟨[false, false, false], [false, false, false]⟩⟩).2
     let s3 := (s2.stepInput 1 ⟨sid0, .choose true⟩).2
     let s4 := (s3.stepBackdoor ⟨sid0, .deliver⟩).2
     let s5 := (s4.stepBackdoor ⟨sid1, .abort⟩).2
-    let sTrunc := ((s2.stepInput 1 ⟨sid0, .choose false⟩).2.stepBackdoor ⟨sid0, .deliver⟩).2
-    (s5.stepInput 1 ⟨sid0, .query⟩).1 = some (.delivered [true, false, false]) ∧
-      (sTrunc.stepInput 1 ⟨sid0, .query⟩).1 = some (.delivered [true, false, true]) ∧
+    let sZero := ((s2.stepInput 1 ⟨sid0, .choose false⟩).2.stepBackdoor ⟨sid0, .deliver⟩).2
+    sRej.ot.msgs = [] ∧
+      (s5.stepInput 1 ⟨sid0, .query⟩).1 = some (.delivered [true, false, false]) ∧
+      (sZero.stepInput 1 ⟨sid0, .query⟩).1 = some (.delivered [true, false, true]) ∧
       (s5.stepInput 1 ⟨sid1, .query⟩).1 = some .aborted :=
-  ⟨rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl⟩
 
 end Cslib.Crypto.Protocols.UC
 

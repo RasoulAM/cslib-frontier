@@ -106,8 +106,8 @@ namespace SimOTTables
   if i = 0 then
     match x with
     | .send msgs =>
-      if (t.msgs.lookup sid).isNone then
-        (none, { t with msgs := (sid, listRow L 0 msgs.m₀, listRow L 0 msgs.m₁) :: t.msgs })
+      if (t.msgs.lookup sid).isNone && msgs.m₀.length == L && msgs.m₁.length == L then
+        (none, { t with msgs := (sid, msgs.m₀, msgs.m₁) :: t.msgs })
       else (none, t)
     | .choose _ | .query => (none, t)
   else

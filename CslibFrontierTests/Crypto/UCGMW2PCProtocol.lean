@@ -7,7 +7,6 @@ Authors: Karn Seth, Samuel Schlesinger, Phillipp Schoppmann
 module
 -- upstream: local-only (tests)
 
-import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Nat
 import CslibFrontier.Crypto.Protocols.UC.Constructions.GMW2PC.Concrete
 import CslibFrontier.Crypto.Protocols.UC.Constructions.HelperOT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulCompleteness
@@ -18,9 +17,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.Equiv
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.EquivCore
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulSimWord.PurePolyTime
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordOfHCom2
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordOfHCom2OT
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComAnd.HComMulWordRealize
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.Completeness
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.HComMulSound
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2WordOfBitOT
@@ -29,8 +25,6 @@ import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFro
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimBothHonest
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.SimOneCorrupt
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.Concrete
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily
-import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.CodeLayout
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.DenseAuthState
 import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.MaliciousGMW.CircuitFamily.HybridPPT
 import CslibFrontier.Crypto.Protocols.UC.Constructions.ReceiverAnd
@@ -2803,31 +2797,34 @@ private example (s : HComMulSimWordState) (hr : s.p0.rBit = []) (ha : s.p0.abort
   · refine (OracleComp.isCostBounded_map_iff _ _ _).mpr ?_
     simpa [simNetWord, simInitRWord] using OracleComp.IsCostBounded.pure (cost := cost) _ 0
 
--- Concrete `MulOTWordState` send/choose/deliver/abort transitions update `statusOf` flags,
--- width-normalize sender messages to `mulOTLen 0 = 3` in `recvOut`, and prevent post-delivery
--- `abort`.
+-- Concrete `MulOTWordState` send/choose/deliver/abort transitions reject off-width sender messages
+-- (`mulOTLen 0 = 3`), accept exact-width messages, update `statusOf` flags, and prevent
+-- post-delivery `abort`.
 private example :
     let sp : MulSpec := ⟨0, 0, 1, 1⟩
     let sid : MulOTSID := ⟨sp, 0, 0⟩
-    let msgs : OTMessages (List Bool) := ⟨[true, false], [true]⟩
+    let badMsgs : OTMessages (List Bool) := ⟨[true, false], [true]⟩
+    let msgs : OTMessages (List Bool) := ⟨[true, false, true], [true, false, false]⟩
     let ot0 : MulOTWordState := {}
-    let ot1 := (ot0.stepIn (mulOTLen 0) true 0 ⟨sid, .send msgs⟩).2
+    let otRej := (ot0.stepIn (mulOTLen 0) true 0 ⟨sid, .send badMsgs⟩).2
+    let ot1 := (otRej.stepIn (mulOTLen 0) true 0 ⟨sid, .send msgs⟩).2
     let ot2 := (ot1.stepIn (mulOTLen 0) true 1 ⟨sid, .choose true⟩).2
     let ot3 := (ot2.stepBack ⟨sid, .deliver⟩).2
     let ot4 := (ot3.stepBack ⟨sid, .abort⟩).2
-    (ot1.statusOf sid).senderReady = true ∧
+    (otRej.statusOf sid).senderReady = false ∧
+      (ot1.statusOf sid).senderReady = true ∧
       (ot1.statusOf sid).receiverReady = false ∧
       (ot2.statusOf sid).receiverReady = true ∧
       (ot3.statusOf sid).delivered = true ∧
       (ot3.statusOf sid).aborted = false ∧
       ot3.recvOut (mulOTLen 0) sid = some (.delivered [true, false, false]) ∧
       (ot4.statusOf sid).aborted = false := by
-  intro sp sid msgs ot0 ot1 ot2 ot3 ot4
+  intro sp sid badMsgs msgs ot0 otRej ot1 ot2 ot3 ot4
   have hsel : (fitOTMessages 3 msgs).select true = [true, false, false] := by
     rw [fitOTMessages_select, BitString.ofFn_ofList_eq_take]
     rfl
-  refine ⟨by decide, by decide, by decide, by decide, by decide, ?_, by decide⟩
-  simp [ot0, ot1, ot2, ot3, MulOTWordState.recvOut, MulOTWordState.stepIn,
+  refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, ?_, by decide⟩
+  simp [ot0, otRej, ot1, ot2, ot3, badMsgs, msgs, MulOTWordState.recvOut, MulOTWordState.stepIn,
     MulOTWordState.stepBack, mulOTLen, mulCheckReps, hsel, BitString.listRow]
 
 -- `extractShare0` and `extractShare1` compute the expected Beaver shares from non-empty
@@ -3018,7 +3015,7 @@ private example :
   let p1' := { s0.p1 with req := [(0, sp)], choice := [((0, 0), false)] }
   let s1 := { s0 with p1 := p1', ot := (s0.ot.stepIn (mulOTLen 0) true 1 ⟨sid, .choose false⟩).2 }
   let s2 := { s1 with ot := (s1.ot.stepIn (mulOTLen 0) true 0 ⟨sid, .send msgs⟩).2 }
-  let s3 : HComMulSimWordState := { s2 with ot := (s2.ot.stepBack ⟨sid, .deliver⟩).2 }
+  let s3 := { s2 with ot := (s2.ot.stepBack ⟨sid, .deliver⟩).2 }
   have hp1 : Machine.closeEval ((M.handle (.inl (1, .reqMul 0 sp))).run (mkSt s0 sF0)) =
       PMF.pure (none, mkSt s0 sF1) := by
     refine (closeEval_execMachine_ideal_inl_of_notMem (fHComMul cap) (hComMulSimWord cap)
@@ -3054,20 +3051,20 @@ private example :
     IdealFunctionality.toProtocol, s0, sF0, cap] : M.init.eval = PMF.pure (mkSt s0 sF0)),
     PMF.pure_bind, Machine.closeEval_runFrom]
   dsimp only [Z, queryParty, queryAdv]
-  rw [ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hp1, PMF.pure_bind,
-    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query, hStart, PMF.pure_bind,
-    ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-    hSub1 (.inl (0, ⟨sid, .send msgs⟩)) s1 (.inl none) s2
-      (by simp [simSub1Word, HComMulSimWordState.init, MulOTWordState.stepIn, s2, s1, s0, C]),
-    PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
+  open ProbOracleComp MulOTWordState in
+  rw [runWith_bind, runWith_query, hp1, PMF.pure_bind, runWith_bind, runWith_query, hStart,
+    PMF.pure_bind, runWith_bind, runWith_query,
+    hSub1 (.inl (0, ⟨sid, .send msgs⟩)) s1 (.inl none) s2 (by simp [simSub1Word,
+      HComMulSimWordState.init, stepIn, s2, s1, s0, C, msgs, mulOTLen, mulCheckReps]),
+    PMF.pure_bind, runWith_bind, runWith_query,
     hSub1 (.inr ⟨sid, .deliver⟩) s2 (.inr .ack) s3 (by simp [simSub1Word, simSub1BackWord,
-      sub1LazyGuard, HComMulSimWordState.init, MulOTWordState.stepBack, MulOTWordState.stepIn,
-      s3, s2, s1, s0, C]),
-    PMF.pure_bind, ProbOracleComp.runWith_bind, ProbOracleComp.runWith_query,
-    hSub1 (.inr ⟨sid, .query⟩) s3 (.inr (.status ⟨true, true, true, false⟩)) s3
-      (by simp [simSub1Word, simSub1BackWord, HComMulSimWordState.init, MulOTWordState.stepBack,
-        MulOTWordState.statusOf, MulOTWordState.stepIn, s3, s2, s1, s0]),
-    PMF.pure_bind, ProbOracleComp.runWith_pure, PMF.pure_map]
+      sub1LazyGuard, HComMulSimWordState.init, stepBack, stepIn, s3, s2, s1, s0, C, msgs,
+      mulOTLen, mulCheckReps]),
+    PMF.pure_bind, runWith_bind, runWith_query,
+    hSub1 (.inr ⟨sid, .query⟩) s3 (.inr (.status ⟨true, true, true, false⟩)) s3 (by simp
+      [simSub1Word, simSub1BackWord, HComMulSimWordState.init, stepBack, statusOf, stepIn,
+        s3, s2, s1, s0, msgs, mulOTLen, mulCheckReps]),
+    PMF.pure_bind, runWith_pure, PMF.pure_map]
   rfl
 
 -- Closed multi-step execution witness for corrupt-input suppression and `abortParty` propagation
@@ -3161,13 +3158,17 @@ attribute [local fun_prop]
   cpt_populateP1ChoicesWord cpt_sub1LazyGuard cpt_simStartOT0Pure
 
 -- Concrete discrimination of `extractHComBack`, `checkLoopToPoll`, and `MulOTWordState.stepIn`
--- under `eagerNorm = true` vs `eagerNorm = false` on over-wide messages (`mulOTLen 0 = 3`).
+-- under `eagerNorm = true` vs `eagerNorm = false`: over-wide messages are rejected by both modes,
+-- while exact-width messages (`mulOTLen 0 = 3`) are accepted and delivered identically.
 private example :
     let sp : MulSpec := ⟨0, 1, 2, 0⟩
     let sid : MulOTSID := ⟨sp, 0, 0⟩
     let overWide : OTMessages (List Bool) := ⟨[true, false], [false, true, false, true, true]⟩
-    let otEager := (({} : MulOTWordState).stepIn (mulOTLen 0) true 0 ⟨sid, .send overWide⟩).2
-    let otLazy := (({} : MulOTWordState).stepIn (mulOTLen 0) false 0 ⟨sid, .send overWide⟩).2
+    let exactMsgs : OTMessages (List Bool) := ⟨[true, false, true], [false, true, false]⟩
+    let otRejEager := (({} : MulOTWordState).stepIn (mulOTLen 0) true 0 ⟨sid, .send overWide⟩).2
+    let otRejLazy := (({} : MulOTWordState).stepIn (mulOTLen 0) false 0 ⟨sid, .send overWide⟩).2
+    let otEager := (otRejEager.stepIn (mulOTLen 0) true 0 ⟨sid, .send exactMsgs⟩).2
+    let otLazy := (otRejLazy.stepIn (mulOTLen 0) false 0 ⟨sid, .send exactMsgs⟩).2
     let otEagerReady := ((otEager.stepIn (mulOTLen 0) true 1
       ⟨sid, .choose true⟩).2.stepBack ⟨sid, .deliver⟩).2
     let otLazyReady := ((otLazy.stepIn (mulOTLen 0) false 1
@@ -3178,25 +3179,25 @@ private example :
       checkLoopToPoll .waiting = .waiting ∧
       checkLoopToPoll (.passed [false, true]) = .opened true ∧
       checkLoopToPoll .failed = .aborted ∧
+      otRejEager.msgs.lookup sid = none ∧
+      otRejLazy.msgs.lookup sid = none ∧
       ((otEager.msgs.lookup sid).map (fun m => m.m₁.length)) = some 3 ∧
-      ((otLazy.msgs.lookup sid).map (fun m => m.m₁.length)) = some 5 ∧
+      ((otLazy.msgs.lookup sid).map (fun m => m.m₁.length)) = some 3 ∧
       otEagerReady.recvOut (mulOTLen 0) sid = some (.delivered [false, true, false]) ∧
       otLazyReady.recvOut (mulOTLen 0) sid = some (.delivered [false, true, false]) := by
-  intro sp sid overWide otEager otLazy otEagerReady otLazyReady
-  have hrow1 : BitString.listRow 3 0 [false, true, false] = [false, true, false] := by
+  intro sp sid overWide exactMsgs otRejEager otRejLazy otEager otLazy otEagerReady otLazyReady
+  have hrow : BitString.listRow 3 0 [false, true, false] = [false, true, false] := by
     rw [BitString.listRow]
     decide
-  have hrow2 : BitString.listRow 3 0 [false, true, false, true, true] = [false, true, false] := by
-    rw [BitString.listRow]
-    decide
-  have hsel : (fitOTMessages 3 overWide).select true = [false, true, false] := by
+  have hsel : (fitOTMessages 3 exactMsgs).select true = [false, true, false] := by
     rw [fitOTMessages_select, BitString.ofFn_ofList_eq_take]
     rfl
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, by decide, by decide, ?_, ?_⟩
-  · simp [otEagerReady, otEager, MulOTWordState.stepIn, MulOTWordState.stepBack,
-      MulOTWordState.recvOut, mulOTLen, mulCheckReps, hsel, hrow1]
-  · simp [otLazyReady, otLazy, overWide, MulOTWordState.stepIn, MulOTWordState.stepBack,
-      MulOTWordState.recvOut, mulOTLen, mulCheckReps, OTMessages.select, hrow2]
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, by decide, by decide, by decide, by decide, ?_, ?_⟩
+  · simp [otEagerReady, otEager, otRejEager, overWide, exactMsgs, MulOTWordState.stepIn,
+      MulOTWordState.stepBack, MulOTWordState.recvOut, mulOTLen, mulCheckReps, hsel, hrow]
+  · simp [otLazyReady, otLazy, otRejLazy, overWide, exactMsgs, MulOTWordState.stepIn,
+      MulOTWordState.stepBack, MulOTWordState.recvOut, mulOTLen, mulCheckReps, OTMessages.select,
+      hrow]
 
 -- External `module`-mode composition across `PurePolyTime`'s `@[local fun_prop]` certificates:
 -- pipelines `simStartOT0Pure`, lazy `MulOTWordState.stepIn`/`recvOut`/`stepBack`, `classifyOT`,
