@@ -522,6 +522,13 @@ theorem leaf_ptrs :
   simp [tablePtr, leafPacked, packBlocks_ptrs_length, packBlocks_ptr_eq, leafBlocks, Nat.add_assoc,
     scanBase, scalarBlockStart, pairWords_length]
 
+/-- The table of the guess frame of the Cartier entry follows that of its bit frame. -/
+theorem guessTbl_eq :
+    (packStaticRegion inp).cartierCfg.guessTbl =
+      (packStaticRegion inp).cartierCfg.bitTbl + 2 * inp.pinsBit.length := by
+  simp [packStaticRegion, cartierCfg, tablePtr, leafPacked, packBlocks_ptrs_length,
+    packBlocks_ptr_eq, leafBlocks, Nat.add_assoc, BitFrame.Loop.tableWords_length]
+
 private theorem layoutFns_getElem (lam : Fin inp.numLayouts) :
     inp.layoutFns[lam.val]'(by rw [inp.layoutFns_length]; exact lam.isLt) =
       fun p => (packOneLayout p (inp.baseObjs lam) (inp.seeds lam) (inp.halos lam)
