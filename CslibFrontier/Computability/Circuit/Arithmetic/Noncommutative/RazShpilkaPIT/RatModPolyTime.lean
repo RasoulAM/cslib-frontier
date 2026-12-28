@@ -74,13 +74,7 @@ private theorem cleared_rat_facts {D : ℕ} (hD : 0 < D) {z : ℤ} {q : ℚ}
     · intro h0
       rw [h0, Int.cast_zero] at hq
       exact (mul_eq_zero.mp hq).resolve_left hD0
-  have hqnum : (D : ℤ) * q.num = z * (q.den : ℤ) := by
-    have hq' := hq
-    rw [← Rat.num_div_den q, mul_div_assoc', div_eq_iff (Nat.cast_ne_zero.mpr q.den_nz)] at hq'
-    exact_mod_cast hq'
-  have hnat : D * q.num.natAbs = z.natAbs * q.den := by
-    simpa only [Int.natAbs_mul, Int.natAbs_natCast] using congrArg Int.natAbs hqnum
-  exact ⟨hiff, q.reduced.symm.dvd_of_dvd_mul_right ⟨z.natAbs, by rw [hnat, mul_comm]⟩⟩
+  exact ⟨hiff, Cslib.ForMathlib.Rat.den_dvd_of_mul_eq_intCast hq⟩
 
 private theorem natCast_cleared_eq_mul_ratToZMod {p S : ℕ} [Fact p.Prime] {m : ℤ} {q : ℚ}
     (hpS : ¬ p ∣ S) (hm : (S : ℚ) * q = (m : ℚ)) :
