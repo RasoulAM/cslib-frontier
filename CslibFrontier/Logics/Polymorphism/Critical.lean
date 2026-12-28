@@ -134,16 +134,35 @@ theorem isCong_conAt_of_isRectangularAt {sig : AlgSig.{w}}
     fun _ f x hx => ?_⟩, hiff⟩
   choose t ht using fun k => (hiff (x k).1 (x k).2).mp (hx k)
   have hupd (p : α i × α i → α i) (hp : ∀ k, Function.update (t k) i (p (x k)) ∈ R) :
-      Function.update ((IdemAlg.pi A).op f t) i ((A i).op f (p ∘ x)) ∈ R := by
-    have heq : Function.update ((IdemAlg.pi A).op f t) i ((A i).op f (p ∘ x)) =
-        (IdemAlg.pi A).op f (fun k => Function.update (t k) i (p (x k))) := by
-      funext j
-      rcases eq_or_ne j i with rfl | hj
-      · simp only [Function.update_self, pi_op, Function.comp_def]
-      · simp only [Function.update_of_ne hj, pi_op]
-    exact heq ▸ hR.op_mem f _ hp
+      Function.update ((IdemAlg.pi A).op f t) i ((A i).op f (p ∘ x)) ∈ R :=
+    update_pi_op A f t i (p ∘ x) ▸ hR.op_mem f _ hp
   exact (hiff _ _).mpr ⟨(IdemAlg.pi A).op f t,
     hupd Prod.fst fun k => (ht k).1, hupd Prod.snd fun k => (ht k).2⟩
+
+/-- On a finite index type, tuples agreeing modulo `conAt R i` in every coordinate share membership
+in `R`. -/
+theorem mem_iff_of_forall_conAt {ι : Type u} [Finite ι] [DecidableEq ι] {α : ι → Type v}
+    (R : Set (∀ i, α i)) {t₁ t₂ : ∀ i, α i} (h : ∀ i : ι, (t₁ i, t₂ i) ∈ conAt R i) :
+    t₁ ∈ R ↔ t₂ ∈ R := by
+  classical
+  have : Fintype ι := Fintype.ofFinite ι
+  suffices ∀ (s : Finset ι) (u : ∀ i, α i),
+      (∀ i ∈ s, (u i, t₂ i) ∈ conAt R i) → (∀ i ∉ s, u i = t₂ i) → (u ∈ R ↔ t₂ ∈ R) from
+    this Finset.univ t₁ (fun i _ => h i) fun _ hi => (hi (Finset.mem_univ _)).elim
+  intro s
+  induction s using Finset.induction_on with
+  | empty => exact fun u _ h => (funext fun i => h i (Finset.notMem_empty i)) ▸ Iff.rfl
+  | @insert a s has ih =>
+    intro u hcon hagree
+    have h1 := hcon a (Finset.mem_insert_self a s) u
+    rw [Function.update_eq_self] at h1
+    refine h1.trans <| ih _ (fun i hi => ?_) fun i hi => ?_
+    · simpa only [Function.update_of_ne (ne_of_mem_of_not_mem hi has)] using
+        hcon i (Finset.mem_insert_of_mem hi)
+    · rcases eq_or_ne i a with rfl | hia
+      · simp only [Function.update_self]
+      · simpa only [Function.update_of_ne hia] using
+          hagree i fun h => hi ((Finset.mem_insert.mp h).resolve_left hia)
 
 end
 
@@ -184,24 +203,9 @@ private theorem mem_iff_of_eq_on_essential {ι : Type u} [Finite ι] [DecidableE
     (heq : ∀ i : ι, conAt R i ≠ Set.univ → t₁ i = t₂ i) :
     t₁ ∈ R ↔ t₂ ∈ R := by
   classical
-  have : Fintype ι := Fintype.ofFinite ι
-  suffices ∀ (s : Finset ι) (u : ∀ i, α i),
-      (∀ i ∈ s, conAt R i = Set.univ) → (∀ i ∉ s, u i = t₂ i) → (u ∈ R ↔ t₂ ∈ R) from
-    this (Finset.univ.filter (conAt R · = Set.univ)) t₁
-      (fun _ hi => (Finset.mem_filter.mp hi).2)
-      fun i hi => heq i fun h => hi (Finset.mem_filter.mpr ⟨Finset.mem_univ i, h⟩)
-  intro s
-  induction s using Finset.induction_on with
-  | empty => exact fun u _ h => (funext fun i => h i (Finset.notMem_empty i)) ▸ Iff.rfl
-  | @insert a s _ ih =>
-    intro u huniv hagree
-    have h1 := ((Set.eq_univ_iff_forall.mp (huniv a (Finset.mem_insert_self a s))) (u a, t₂ a)) u
-    rw [Function.update_eq_self] at h1
-    exact h1.trans <| ih _ (fun i hi => huniv i (Finset.mem_insert_of_mem hi)) fun i hi => by
-      rcases eq_or_ne i a with rfl | hia
-      · simp only [Function.update_self]
-      · simpa only [Function.update_of_ne hia] using
-          hagree i fun h => hi ((Finset.mem_insert.mp h).resolve_left hia)
+  exact mem_iff_of_forall_conAt R fun i =>
+    if hi : conAt R i = Set.univ then hi ▸ trivial
+    else heq i hi ▸ fun _ => Iff.rfl
 
 /-- Projecting a finitely indexed subdirect meet-irreducible relation `R` onto its essential
 coordinates `S = {i | conAt R i ≠ Set.univ}` yields a critical relation whose preimage under

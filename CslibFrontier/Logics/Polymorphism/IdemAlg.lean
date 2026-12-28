@@ -156,6 +156,18 @@ theorem pi_op {sig : AlgSig.{w}} {ι : Type u} {β : ι → Type v}
     (x : Fin n → ∀ i, β i) (i : ι) :
     (IdemAlg.pi F).op f x i = (F i).op f (fun j => x j i) := rfl
 
+/-- Updating coordinate `i` of `(IdemAlg.pi F).op f x` with `(F i).op f y` equals applying `f`
+coordinatewise to the updated tuples. -/
+theorem update_pi_op {sig : AlgSig.{w}} {ι : Type u} [DecidableEq ι] {β : ι → Type v}
+    (F : ∀ i, IdemAlg sig (β i)) {n : ℕ} (f : sig.toLanguage.Functions n)
+    (x : Fin n → ∀ i, β i) (i : ι) (y : Fin n → β i) :
+    Function.update ((IdemAlg.pi F).op f x) i ((F i).op f y) =
+      (IdemAlg.pi F).op f (fun k => Function.update (x k) i (y k)) := by
+  funext j
+  rcases eq_or_ne j i with rfl | hj
+  · simp only [Function.update_self, pi_op]
+  · simp only [Function.update_of_ne hj, pi_op]
+
 /-- `n`-th direct power `A^n` on `Fin n → α`. -/
 abbrev pow {sig : AlgSig.{w}} {α : Type u} (A : IdemAlg sig α) (n : ℕ) :
     IdemAlg sig (Fin n → α) :=
