@@ -8,8 +8,10 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Init
+public import Mathlib.Algebra.Group.Hom.Defs
 public import Mathlib.Algebra.Order.Monoid.Defs
 public import Mathlib.Data.Fintype.Card
+import Mathlib.Algebra.BigOperators.Group.List.Basic
 
 /-!
 # Arc Graphs, Feasible Potentials, and Certifying Bellman–Ford
@@ -107,10 +109,27 @@ variable {V E W : Type*}
     G.walkWeight (as ++ bs) = G.walkWeight as + G.walkWeight bs := by
   simp [walkWeight]
 
+/-- An arc map that transports each weight by an additive homomorphism transports total weights. -/
+theorem walkWeight_map {U F T : Type*} [AddCommMonoid W] [AddCommMonoid T]
+    (G : ArcGraph V E W) (H : ArcGraph U F T) (g : E → F) (f : W →+ T)
+    (hw : ∀ e, H.weight (g e) = f (G.weight e)) (es : List E) :
+    H.walkWeight (es.map g) = f (G.walkWeight es) := by
+  simp only [walkWeight, map_list_sum, List.map_map, Function.comp_def, hw]
+
 /-- A walk from `u` to `v` in `G` whose arcs satisfy `p`. -/
 @[expose] def IsWalk (G : ArcGraph V E W) (p : E → Prop) : V → V → List E → Prop
   | u, v, [] => u = v
   | u, v, a :: rest => G.src a = u ∧ p a ∧ G.IsWalk p (G.dst a) v rest
+
+/-- Mapping the arcs of a walk preserves its endpoints when the arc map preserves sources and
+destinations. The predicate on the mapped arcs pulls back along the same map. -/
+theorem isWalk_map_iff {F T : Type*} (G : ArcGraph V E W) (H : ArcGraph V F T) (g : E → F)
+    (hs : ∀ e, H.src (g e) = G.src e) (hd : ∀ e, H.dst (g e) = G.dst e)
+    {p : F → Prop} {u v : V} {es : List E} :
+    H.IsWalk p u v (es.map g) ↔ G.IsWalk (fun e => p (g e)) u v es := by
+  induction es generalizing u with
+  | nil => rfl
+  | cons e es ih => simp only [List.map_cons, IsWalk, hs, hd, ih]
 
 /-- A nonempty simple directed cycle in `G` whose arcs satisfy `p` (distinct start vertices,
 allowing self-loops `[a]` and 2-cycles `[a, b]`). -/
@@ -199,7 +218,7 @@ variable {V E W : Type*}
   ∀ e, p e → π (G.dst e) ≤ π (G.src e) + G.weight e
 
 /-- A feasible potential grows along a walk by at most the weight of the walk. -/
-theorem IsFeasiblePotential.le_add_walkWeight [AddCommMonoid W] [PartialOrder W]
+theorem IsFeasiblePotential.le_add_walkWeight [AddCommMonoid W] [Preorder W]
     [IsOrderedAddMonoid W] {G : ArcGraph V E W} {p : E → Prop} {π : V → W}
     (hπ : G.IsFeasiblePotential p π) :
     ∀ {u v : V} {arcs : List E}, G.IsWalk p u v arcs → π v ≤ π u + G.walkWeight arcs
