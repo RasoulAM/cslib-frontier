@@ -942,10 +942,13 @@ private theorem czRounds_pt {γ : Type} {encIn : γ ↪ List Bool}
   simp only [sq]
   polytime
 
-private theorem unitWeightedPoints_pt {γ : Type} {encIn : γ ↪ List Bool}
-    {pts : γ → List (ℕ × ℕ)} (hpts : ComputableInPolyTime pts encIn (encReceived encNat)) :
+/-- Embedding hard-decision `(point, symbol)` pairs into unit-weight `WeightedPoint` entries runs
+in polynomial time for any encoded alphabet. -/
+@[fun_prop]
+theorem unitWeightedPoints_pt {α γ : Type} {encα : α ↪ List Bool} {encIn : γ ↪ List Bool}
+    {pts : γ → List (α × α)} (hpts : ComputableInPolyTime pts encIn (encReceived encα)) :
     ComputableInPolyTime (fun x => unitWeightedPoints (pts x)) encIn
-      (encWeightedPoints encNat) := by
+      (encWeightedPoints encα) := by
   unfold unitWeightedPoints
   polytime
 
@@ -973,8 +976,7 @@ private theorem filterSupport_zmod_pt {γ : Type} {encIn : γ ↪ List Bool}
       congrArg (encCoeffTable encNat)
         ((zmodBinOps (p x)).filterWeightedScore_support_eq_gsSoftDecodeWith (T x) (pts x))
 
-attribute [local fun_prop] czRounds_pt unitWeightedPoints_pt filterWeightedScore_zmod_pt
-  filterSupport_zmod_pt
+attribute [local fun_prop] czRounds_pt filterWeightedScore_zmod_pt filterSupport_zmod_pt
 
 private theorem isPPTOn_gsSoftDecodeBin {γ : Type} {encIn : γ ↪ List Bool}
     {p k T secParam : γ → ℕ} {pts : γ → List (WeightedPoint ℕ)}
