@@ -87,6 +87,12 @@ No `CslibFrontierResults/` entry is claimed.
   `doubleAngleErr` under a uniform per-step growth factor `α ≥ 1`.
 * `Cslib.Crypto.RLWE.CKKS.ckksEvalMod_phase_and_error_le`: exact integer phase and slotwise error
   bound for `ckksEvalMod`, mapping `(a_i j + q₀ * q_i j) / B_range` to `sin (2 * π * a_i j / q₀)`.
+* `Cslib.Crypto.RLWE.CKKS.ckksDoubleAngle_congr_rlk`,
+  `Cslib.Crypto.RLWE.CKKS.ckksEvalMod_congr_rlk`,
+  `Cslib.Crypto.RLWE.CKKS.ckksBootstrap_congr_rlk`: key-locality lemmas showing `ckksBootstrap`
+  depends only on relinearization keys at levels `k ≤ ℓ_out + r + b + s + 1`.
+* `Cslib.Crypto.RLWE.CKKS.ckksBootstrap_eq_fromRaised`: unfolding identity relating
+  `ckksBootstrap` to `ckksBootstrapFromRaised` after `modRaise`.
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFromRaised_phase_and_error_le`: exact integer phase and
   slotwise error bound (`ckksBootstrapErr`) for `ckksBootstrapFromRaised` relative to
   `Δ_out * embedInt hd v_eff`.
@@ -182,6 +188,19 @@ noncomputable def ckksDoubleAngle {m : ℕ} (P : LeveledParams m)
     (r ℓ : ℕ) → Ciphertext (2 ^ m) (P.q (ℓ + r)) → Ciphertext (2 ^ m) (P.q ℓ)
   | 0, _, ct => ct
   | r + 1, ℓ, ct => ckksDoubleAngle P rlk r ℓ (doubleAngleStepCt P rlk (ℓ + r) ct)
+
+/-- `ckksDoubleAngle` depends only on relinearization keys at levels `k ≤ ℓ + r`. -/
+theorem ckksDoubleAngle_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} :
+    ∀ (r ℓ : ℕ) (_ : ∀ k, k ≤ ℓ + r → rlk₁ k = rlk₂ k)
+      (ct : Ciphertext (2 ^ m) (P.q (ℓ + r))),
+      ckksDoubleAngle P rlk₁ r ℓ ct = ckksDoubleAngle P rlk₂ r ℓ ct
+  | 0, _, _, _ => rfl
+  | r + 1, ℓ, h, ct => by
+      have hd : doubleAngleStepCt P rlk₁ (ℓ + r) ct = doubleAngleStepCt P rlk₂ (ℓ + r) ct := by
+        simp only [doubleAngleStepCt, mulRescale, h (ℓ + r + 1) (by omega)]
+      simpa only [ckksDoubleAngle, hd] using
+        ckksDoubleAngle_congr_rlk P r ℓ (fun k hk => h k (by omega)) _
 
 /-- Worst-case canonical-embedding error recurrence for `ckksDoubleAngle` from level `ℓ + r` down
 to `ℓ` (meaningful for `1 ≤ m`). -/
@@ -314,6 +333,17 @@ noncomputable def ckksEvalMod {m : ℕ} (P : LeveledParams m)
     Ciphertext (2 ^ m) (P.q ℓ_out) :=
   ckksDoubleAngle P rlk r ℓ_out (ckksChebBSGS P rlk b s (ℓ_out + r) c ct)
 
+/-- `ckksEvalMod` depends only on relinearization keys at levels `k ≤ ℓ_out + r + b + s + 1`. -/
+theorem ckksEvalMod_congr_rlk {m : ℕ} (P : LeveledParams m)
+    {rlk₁ rlk₂ : (k : ℕ) → KeySwitchKey (2 ^ m) (P.q k) (P.ksLen k)} (b s r ℓ_out : ℕ)
+    (h : ∀ k, k ≤ ℓ_out + r + b + s + 1 → rlk₁ k = rlk₂ k)
+    (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct : Ciphertext (2 ^ m) (P.q (ℓ_out + r + b + s + 1))) :
+    ckksEvalMod P rlk₁ b s r ℓ_out c ct = ckksEvalMod P rlk₂ b s r ℓ_out c ct := by
+  simp only [ckksEvalMod,
+    ckksChebBSGS_congr_rlk P b s (ℓ_out + r) (fun k hk => h k (by omega)),
+    ckksDoubleAngle_congr_rlk P r ℓ_out (fun k hk => h k (by omega))]
+
 /-- Exact integer phase and slotwise error bound for `ckksEvalMod`: given an encoding of
 `(a_i j + q₀ * q_i j) / B_range ∈ [-1, 1]` and a Chebyshev polynomial `c` approximating
 `y ↦ cos ((2 * π * (B_range * y) / q₀ - π / 2) / 2 ^ r)` within `ε_approx` on `[-1, 1]`,
@@ -401,6 +431,29 @@ noncomputable def ckksBootstrap {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams 
     (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
     (ct_in : Ciphertext (2 ^ m) q₀) : Ciphertext (2 ^ m) (P.q ℓ_out) :=
   ckksBootstrapFromRaised P keys diags c (modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in)
+
+/-- `ckksBootstrap` depends only on relinearization keys at levels `k ≤ ℓ_out + r + b + s + 1`
+(and identical `CoeffToSlot` / `SlotToCoeff` keys). -/
+theorem ckksBootstrap_congr_rlk {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec}
+    {k₁ k₂ : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c}
+    (hrlk : ∀ k, k ≤ ℓ_out + r + b + s + 1 → k₁.rlk k = k₂.rlk k)
+    (hrotC : k₁.rotC2s = k₂.rotC2s) (hckC : k₁.ckC2s = k₂.ckC2s)
+    (hrotS : k₁.rotS2c = k₂.rotS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksBootstrap P k₁ diags c ct_in = ckksBootstrap P k₂ diags c ct_in := by
+  simp only [ckksBootstrap, ckksBootstrapFromRaised, hrotC, hckC, hrotS,
+    ckksEvalMod_congr_rlk P b s r ℓ_out hrlk]
+
+/-- Unfolding identity relating `ckksBootstrap` to `ckksBootstrapFromRaised` after `modRaise`. -/
+theorem ckksBootstrap_eq_fromRaised {m b s r ℓ_out q₀ : ℕ} (P : LeveledParams m)
+    {ksC2s ksS2c : KeySwitchSpec} (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
+    (diags : BootstrapDiags m) (c : Fin (2 ^ (b + s)) → ℝ)
+    (ct_in : Ciphertext (2 ^ m) q₀) :
+    ckksBootstrap P keys diags c ct_in =
+      ckksBootstrapFromRaised P keys diags c (modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in) :=
+  by rw [ckksBootstrap]
 
 /-- Total worst-case canonical-embedding error bound for `ckksBootstrap` relative to
 `Δ_out * embedInt hd v_in` at level `ℓ_out` (meaningful for `1 ≤ m`). -/

@@ -32,21 +32,24 @@ bootstrapping refresh `CKKS.ckksBootstrap` (`0 → ℓOut`) from
 homomorphic operations and bootstrap refreshes within a tracked `ℓ_∞` error budget, and proving an
 unflooded key-recovery separation following [LiMicciancio2021]:
 
-1. **Coefficientwise bootstrap refresh bridge (`ckksBootstrap_phase_coeff_error_le`)**: instantiates
-   `ckksBootstrap_phase_and_error_le` at positive integer output scale `Δ_out = (bootScale : ℝ)`
-   and applies `CKKS.abs_coeffs_int_le_of_embedInt` to convert the canonical-embedding bootstrapping
-   error into a coefficientwise `ℓ_∞` phase error bound `bootScale * E + bootErrBd` on the scaled
-   integer plaintext `(bootScale : ℤ) • m_int`.
+1. **Coefficientwise bootstrap refresh bridge (`ckksBootstrap_phase_coeff_error_le`)**: composes
+   `modRaise_phase_and_quot_linf_le` and `ckksBootstrapFromRaised_phase_and_error_le` at any
+   nonnegative integer output scale `Δ_out = (bootScale : ℝ)` and applies
+   `CKKS.abs_coeffs_int_le_of_embedInt` to convert the canonical-embedding bootstrapping error into
+   a coefficientwise `ℓ_∞` phase error bound `bootScale * E + bootErrBd` on the scaled integer
+   plaintext `(bootScale : ℤ) • m_int`.
 2. **Bootstrapped scheme, metadata tracking, and invariants** (`BootstrapFloodParams`,
+   `BootstrapPublicKeys`, `BootstrapPublicKeys.toBootstrapKeys`, `ValidBootstrapPublicKeys`,
    `BootstrapOp`, `BootstrapMsg`, `freshBootstrapMeta`, `admissibleBootstrapMeta`,
    `rawBootstrapStepMeta`, `bootstrapStepMeta`, `bootstrapStepMeta_some_iff`, `bootstrapEvalPlain`,
    `bootstrapEvalCt`, `ckksBootstrapFloodedScheme`, `ckksBootstrapIdealDec`, `ValidBootstrapPair`):
    reuses `CKKS.LeveledParams`, `CKKS.BootstrapKeys`, `CKKS.ValidBootstrapKeys`,
-   `CKKS.bootstrapKeysLaw`, `CKKS.LeveledCt`, `CKKS.polyNormInf`, `CKKSAndTFHE.TrackedMeta`, and
-   `CKKSAndTFHE.ckksFloodedDecComp`. Supports `add`, `sub`, `neg`, `mulConst`, `mulRelin`,
-   `rescale`, and `bootstrap` (`level = 0 → Fin.last ℓOut`, scaling `msgBd` by `bootScale` and
-   updating `errBd` to `max freshErrBd (bootScale * errBd + bootErrBd)`), enforcing all error and
-   no-wrap checks computably in `bootstrapStepMeta`.
+   `CKKS.bootstrapKeysLaw` (projected to active levels `k ≤ L_top` so unused noiseless `s ^ 2`
+   padding entries at `k > L_top` never appear in `PK`), `CKKS.LeveledCt`, `CKKS.polyNormInf`,
+   `CKKSAndTFHE.TrackedMeta`, and `CKKSAndTFHE.ckksFloodedDecComp`. Supports `add`, `sub`, `neg`,
+   `mulConst`, `mulRelin`, `rescale`, and `bootstrap` (`level = 0 → Fin.last ℓOut`, scaling `msgBd`
+   by `bootScale` and updating `errBd` to `max freshErrBd (bootScale * errBd + bootErrBd)`),
+   enforcing all error and no-wrap checks computably in `bootstrapStepMeta`.
 3. **Invariant preservation, correctness, simulation bound, and unflooded separation**
    (`validBootstrapPair_eval`, `ckksBootstrapFlooded_dec_error_le`,
    `indCPADAdvantage_ckksBootstrapFlooded_le`, `bootstrapUnfloodedAdversary`,
@@ -80,8 +83,11 @@ unflooded key-recovery separation following [LiMicciancio2021]:
   both `Enc` queries share identical metadata `m₀.info`.
 * `evalPlain` and `evalCt` share the computable transition `bootstrapStepMeta`; `bootstrap` accepts
   only level-`0` ciphertexts with `msgBd + errBd ≤ bootInBd` and refreshes to `Fin.last ℓOut` at
-  positive integer output scale `bootScale`. Galois rotation is omitted so `PK` is `BootstrapKeys`
-  sampled directly by `bootstrapKeysLaw`. `ckksBootstrapFloodedScheme.dec` returns un-decoded
+  positive integer output scale `bootScale`. Galois rotation is omitted so `PK` is the active-level
+  slice `BootstrapPublicKeys` (`k ≤ L_top`) projected from `bootstrapKeysLaw` (omitting the unused
+  noiseless `s ^ 2` padding entries at `k > L_top` in `BootstrapKeys`), padded with the
+  secret-independent zero key `⟨fun _ => ⟨0, 0⟩⟩` inside `bootstrapEvalCt` and bridged via
+  `ckksBootstrap_congr_rlk`. `ckksBootstrapFloodedScheme.dec` returns un-decoded
   integer polynomials `Option (Negacyclic ℤ (2 ^ m))` (paired with `CKKS.decode` slot error bounds
   in `ckksBootstrapFlooded_dec_error_le`).
 * Fresh encryption is symmetric-key (`PK` holds only bootstrapping evaluation keys). Because
@@ -95,10 +101,13 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.CKKS.BootstrapFloodParams`, `Cslib.Crypto.RLWE.CKKS.BootstrapOp`,
+* `Cslib.Crypto.RLWE.CKKS.BootstrapFloodParams`, `Cslib.Crypto.RLWE.CKKS.BootstrapPublicKeys`,
+  `Cslib.Crypto.RLWE.CKKS.BootstrapPublicKeys.toBootstrapKeys`,
+  `Cslib.Crypto.RLWE.CKKS.ValidBootstrapPublicKeys`, `Cslib.Crypto.RLWE.CKKS.BootstrapOp`,
   `Cslib.Crypto.RLWE.CKKS.BootstrapMsg`: parameters (reusing `LeveledParams` and `BootstrapDiags`),
-  supported operations (`add`, `sub`, `neg`, `mulConst`, `mulRelin`, `rescale`, `bootstrap`), and
-  bound-certified messages.
+  active-level public key bundle (`k ≤ L_top`) and its zero-padded embedding into `BootstrapKeys`,
+  validity predicate on the active-level slice, supported operations (`add`, `sub`, `neg`,
+  `mulConst`, `mulRelin`, `rescale`, `bootstrap`), and bound-certified messages.
 * `Cslib.Crypto.RLWE.CKKS.freshBootstrapMeta`, `Cslib.Crypto.RLWE.CKKS.admissibleBootstrapMeta`,
   `Cslib.Crypto.RLWE.CKKS.rawBootstrapStepMeta`, `Cslib.Crypto.RLWE.CKKS.bootstrapStepMeta`,
   `Cslib.Crypto.RLWE.CKKS.bootstrapStepMeta_some_iff`, `Cslib.Crypto.RLWE.CKKS.bootstrapEvalPlain`,
@@ -113,7 +122,7 @@ No `CslibFrontierResults/` entry is claimed.
 ## Main results
 
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrap_phase_coeff_error_le`: coefficientwise phase error bound
-  for `ckksBootstrap` at positive integer output scale `bootScale`.
+  for `ckksBootstrap` at nonnegative integer output scale `bootScale`.
 * `Cslib.Crypto.RLWE.CKKS.validBootstrapPair_eval`: preservation of `ValidBootstrapPair` across all
   supported operations including `bootstrap` (`0 → ℓOut`).
 * `Cslib.Crypto.RLWE.CKKS.ckksBootstrapFlooded_dec_error_le`: paired coefficientwise and
@@ -148,13 +157,13 @@ open scoped ENNReal NNReal
 
 /-! ### 1. Coefficientwise Refresh Bridge -/
 
-/-- Coefficientwise phase-error bound for `ckksBootstrap` at positive integer output scale
+/-- Coefficientwise phase-error bound for `ckksBootstrap` at nonnegative integer output scale
 `bootScale`: given `1 ≤ m`, valid `BootstrapKeys` and `BootstrapDiags`, and an input ciphertext at
 modulus `q₀` encrypting `m_int + e_in` with `‖m_int‖_∞ ≤ M`, `‖e_in‖_∞ ≤ E`, and `M + E ≤ B_v`,
 the refreshed ciphertext at level `ℓ_out` encrypts `(bootScale : ℤ) • m_int + e_out` with
 `‖e_out‖_∞ ≤ bootScale * E + bootErrBd`. -/
 theorem ckksBootstrap_phase_coeff_error_le {m b s r ℓ_out q₀ B_v bootScale bootErrBd : ℕ}
-    (hm : 1 ≤ m) (hBv : 2 * B_v < q₀) (hbootScale : 0 < bootScale) (P : LeveledParams m)
+    (hm : 1 ≤ m) (hBv : 2 * B_v < q₀) (P : LeveledParams m)
     {ksC2s ksS2c : KeySwitchSpec} (s_key : Negacyclic ℤ (2 ^ m))
     (keys : BootstrapKeys P (ℓ_out + r + b + s + 1) ℓ_out ksC2s ksS2c)
     (hkeys : ValidBootstrapKeys s_key keys)
@@ -182,9 +191,14 @@ theorem ckksBootstrap_phase_coeff_error_le {m b s r ℓ_out q₀ B_v bootScale b
     rw [Negacyclic.coeffs_add, Pi.add_apply]
     have hME' : (M : ℤ) + (E : ℤ) ≤ (B_v : ℤ) := by exact_mod_cast hME
     exact (abs_add_le _ _).trans (by linarith [hM i, hE i])
-  obtain ⟨v_out, hph_out, hE_out⟩ := ckksBootstrap_phase_and_error_le hBv P s_key keys hkeys diags
-    c hBr (Nat.cast_pos.mpr hbootScale) hK hdiags happrox ct_in (m_int + e_in) hv_in hph_in
-  refine ⟨v_out - (bootScale : ℤ) • m_int, by rwa [add_sub_cancel], fun i => ?_⟩
+  have hq₀ : 0 < q₀ := by omega
+  obtain ⟨I, hph_mr, hI⟩ := modRaise_phase_and_quot_linf_le (Q := P.q (ℓ_out + r + b + s + 1)) hBv
+    s_key (m_int + e_in) ct_in hkeys.1.secret_le hv_in hph_in
+  obtain ⟨v_out, hph_out, hE_out⟩ := ckksBootstrapFromRaised_phase_and_error_le hq₀ P s_key keys
+    hkeys diags c hBr (Nat.cast_nonneg bootScale) hK hdiags happrox
+    (modRaise q₀ (P.q (ℓ_out + r + b + s + 1)) ct_in) (m_int + e_in) I hv_in hI hph_mr
+  refine ⟨v_out - (bootScale : ℤ) • m_int, by
+    rw [ckksBootstrap_eq_fromRaised, hph_out, add_sub_cancel], fun i => ?_⟩
   have hdiff : |(v_out - (bootScale : ℤ) • (m_int + e_in)).coeffs i| ≤ (bootErrBd : ℤ) := by
     have hr := abs_coeffs_int_le_of_embedInt hm (v_out - (bootScale : ℤ) • (m_int + e_in))
       (fun j => by
@@ -445,10 +459,49 @@ or over-range bootstrapping, budget overflow, or modulus wrap-around. -/
         · cases hr
   | _, _ => none
 
-/-- Homomorphic ciphertext evaluation under bootstrapping keys `pk`, applying the exact same
-`bootstrapStepMeta` gate as `bootstrapEvalPlain`. -/
+/-- Public bootstrapping evaluation keys restricted to the active levels `k ≤ L_top`, omitting the
+unused noiseless `s ^ 2` padding entries of `BootstrapKeys` at `k > L_top`. -/
+@[ext]
+structure BootstrapPublicKeys {m : ℕ} (P : LeveledParams m) (L_top ℓ_out : ℕ)
+    (ksC2s ksS2c : KeySwitchSpec) where
+  /-- Active relinearization keys for levels `0, …, L_top`. -/
+  rlk : (k : Fin (L_top + 1)) → KeySwitchKey (2 ^ m) (P.q k.val) (P.ksLen k.val)
+  /-- Power-of-5 rotation keys at `L_top` for `CoeffToSlot`. -/
+  rotC2s : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) (P.q L_top) ksC2s.ℓ
+  /-- Conjugation key at `L_top` for `CoeffToSlot`. -/
+  ckC2s : KeySwitchKey (2 ^ m) (P.q L_top) ksC2s.ℓ
+  /-- Power-of-5 rotation keys at `ℓ_out` for `SlotToCoeff`. -/
+  rotS2c : Fin (2 ^ m / 2) → KeySwitchKey (2 ^ m) (P.q ℓ_out) ksS2c.ℓ
+
+/-- Embed `BootstrapPublicKeys` into `BootstrapKeys` by padding unused levels `k > L_top` with the
+secret-independent zero key-switching key `⟨fun _ => ⟨0, 0⟩⟩`. -/
+@[expose] def BootstrapPublicKeys.toBootstrapKeys {m L_top ℓ_out : ℕ}
+    {P : LeveledParams m} {ksC2s ksS2c : KeySwitchSpec}
+    (pk : BootstrapPublicKeys P L_top ℓ_out ksC2s ksS2c) :
+    BootstrapKeys P L_top ℓ_out ksC2s ksS2c where
+  rlk k := if hk : k ≤ L_top then pk.rlk ⟨k, Nat.lt_succ_of_le hk⟩ else ⟨fun _ => ⟨0, 0⟩⟩
+  rotC2s := pk.rotC2s
+  ckC2s := pk.ckC2s
+  rotS2c := pk.rotS2c
+
+/-- Validity predicate for `BootstrapPublicKeys` under integer secret `s_key` on active levels
+`k ≤ L_top`. -/
+@[expose] def ValidBootstrapPublicKeys {m L_top ℓ_out : ℕ} {P : LeveledParams m}
+    {ksC2s ksS2c : KeySwitchSpec} (s_key : Negacyclic ℤ (2 ^ m))
+    (pk : BootstrapPublicKeys P L_top ℓ_out ksC2s ksS2c) : Prop :=
+  (∀ i : Fin (2 ^ m), |s_key.coeffs i| ≤ (P.secretBound : ℤ)) ∧
+  (∀ k : Fin (L_top + 1), ∃ e : Fin (P.ksLen k.val) → Negacyclic ℤ (2 ^ m),
+    IsKSK P.b (castPoly (q := P.q k.val) s_key) ((castPoly (q := P.q k.val) s_key) ^ 2)
+      (pk.rlk k) e ∧ ∀ j i, |(e j).coeffs i| ≤ (P.kskBound : ℤ)) ∧
+  ksC2s.ValidRotKeys (castPoly (q := P.q L_top) s_key) pk.rotC2s ∧
+  ksC2s.ValidConjKey (pow_ne_zero m two_ne_zero) (castPoly (q := P.q L_top) s_key) pk.ckC2s ∧
+  ksS2c.ValidRotKeys (castPoly (q := P.q ℓ_out) s_key) pk.rotS2c
+
+/-- Homomorphic ciphertext evaluation under active-level bootstrapping keys `pk`, applying the exact
+same `bootstrapStepMeta` gate as `bootstrapEvalPlain` and padding `k > L_top` with zero keys inside
+`.bootstrap`. -/
 @[expose] noncomputable def bootstrapEvalCt {m : ℕ} (B : BootstrapFloodParams m)
-    (pk : BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+    (pk : BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
     (op : BootstrapOp (2 ^ m))
     (inputs : List (Option (LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)))) :
     Option (LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)) :=
@@ -490,7 +543,8 @@ or over-range bootstrapping, budget overflow, or modulus wrap-around. -/
       | some info =>
           if h₁ : c₁.info.level = info.level then
             if h₂ : c₂.info.level = info.level then
-              some ⟨info, mulRelin B.P.b (B.P.ksLen info.level.val) (pk.rlk info.level.val)
+              some ⟨info, mulRelin B.P.b (B.P.ksLen info.level.val)
+                (pk.rlk ⟨info.level.val, Nat.lt_of_lt_of_le info.level.isLt (by omega)⟩)
                 (h₁ ▸ c₁.ct) (h₂ ▸ c₂.ct)⟩
             else none
           else none
@@ -507,7 +561,7 @@ or over-range bootstrapping, budget overflow, or modulus wrap-around. -/
             if h1 : info.level.val = B.ℓOut then
               let ct0 : Ciphertext (2 ^ m) (B.P.q 0) := h0 ▸ c.ct
               let ctOut : Ciphertext (2 ^ m) (B.P.q info.level.val) :=
-                h1.symm ▸ ckksBootstrap B.P pk B.diags B.chebCoeffs ct0
+                h1.symm ▸ ckksBootstrap B.P pk.toBootstrapKeys B.diags B.chebCoeffs ct0
               some ⟨info, ctOut⟩
             else none
           else none
@@ -517,9 +571,10 @@ or over-range bootstrapping, budget overflow, or modulus wrap-around. -/
 /-! ### 3. Scheme Definition and Decryption Simulator -/
 
 /-- Unbounded-depth noise-flooded bootstrapped CKKS `ApproxHEScheme` over `Option (BootstrapMsg B)`.
-Encryption is symmetric-key (`PK` holds only `BootstrapKeys`, sampled via `bootstrapKeysLaw` with
-no encryption public key). Decryption applies `ckksFloodedDecComp B.smudgeBd` and returns `none` on
-rejected `none` ciphertexts. -/
+Encryption is symmetric-key (`PK` holds only the active-level slice `BootstrapPublicKeys` projected
+from `bootstrapKeysLaw`, omitting unused noiseless `s ^ 2` padding entries at `k > L_top`).
+Decryption applies `ckksFloodedDecComp B.smudgeBd` and returns `none` on rejected `none`
+ciphertexts. -/
 @[expose] noncomputable def ckksBootstrapFloodedScheme {m : ℕ} (B : BootstrapFloodParams m)
     (secretLaw freshErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rlkErrLaw : Fin (B.ℓOut + B.r + B.b + B.s + 1 + 1) → PMF (Negacyclic ℤ (2 ^ m)))
@@ -528,12 +583,13 @@ rejected `none` ciphertexts. -/
     (rotS2cErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m))) :
     ApproxHEScheme (Option (BootstrapMsg B))
       (Option (LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)))
-      (BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+      (BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
       (Negacyclic ℤ (2 ^ m)) (BootstrapOp (2 ^ m)) (Option (Negacyclic ℤ (2 ^ m))) where
   keyGen :=
     secretLaw.bind fun s =>
       (bootstrapKeysLaw B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c s
-        rlkErrLaw rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw).map fun pk => ⟨pk, s⟩
+        rlkErrLaw rotC2sErrLaw ckC2sErrLaw rotS2cErrLaw).map fun pk =>
+          ⟨⟨fun k => pk.rlk k.val, pk.rotC2s, pk.ckC2s, pk.rotS2c⟩, s⟩
   enc _ s msg :=
     match msg with
     | none => PMF.pure none
@@ -551,7 +607,7 @@ rejected `none` ciphertexts. -/
 
 /-- Plaintext-only flooded decryption simulator for `ckksBootstrapFloodedScheme`. -/
 @[expose] noncomputable def ckksBootstrapIdealDec {m : ℕ} (B : BootstrapFloodParams m)
-    (_pk : BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+    (_pk : BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
     (msg : Option (BootstrapMsg B)) : PMF (Option (Negacyclic ℤ (2 ^ m))) :=
   match msg with
   | none => PMF.pure none
@@ -585,29 +641,21 @@ private theorem validBootstrapKeys_of_mem_support {m : ℕ} (B : BootstrapFloodP
     (hrotC : ∀ j e, e ∈ (rotC2sErrLaw j).support → ∀ i, |e.coeffs i| ≤ (B.ksC2s.noiseBound : ℤ))
     (hckC : ∀ e ∈ ckC2sErrLaw.support, ∀ i, |e.coeffs i| ≤ (B.ksC2s.noiseBound : ℤ))
     (hrotS : ∀ j e, e ∈ (rotS2cErrLaw j).support → ∀ i, |e.coeffs i| ≤ (B.ksS2c.noiseBound : ℤ))
-    {kp : KeyPair (BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+    {kp : KeyPair (BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
       (Negacyclic ℤ (2 ^ m))}
     (hkp : kp ∈ (ckksBootstrapFloodedScheme B secretLaw freshErrLaw rlkErrLaw rotC2sErrLaw
       ckC2sErrLaw rotS2cErrLaw).keyGen.support) :
-    ValidBootstrapKeys kp.sk kp.pk := by
-  let L_top := B.ℓOut + B.r + B.b + B.s + 1
+    ValidBootstrapPublicKeys kp.sk kp.pk := by
   simp only [ckksBootstrapFloodedScheme, bootstrapKeysLaw, pmf_norm] at hkp
   supp_cases hkp with ⟨s, hs_mem, rlkFin, hrlk_mem, rotC2s, hrotC_mem, ckC2s, hck_mem, rotS2c,
     hrotS_mem, rfl⟩
   let _ : ∀ k : ℕ, NeZero (B.P.q k) := fun k => ⟨(B.P.q_pos k).ne'⟩
   rw [mem_support_pi_iff] at hrlk_mem hrotC_mem hrotS_mem
-  refine ⟨⟨hs s hs_mem, fun k => ?_⟩, ⟨B.hq_c2s, fun j => ?_⟩, ⟨B.hq_c2s, ?_⟩,
+  refine ⟨hs s hs_mem, fun k => ?_, ⟨B.hq_c2s, fun j => ?_⟩, ⟨B.hq_c2s, ?_⟩,
     ⟨B.hq_s2c, fun j => ?_⟩⟩
-  · by_cases hk : k ≤ L_top
-    · obtain ⟨e, hph, hm⟩ := exists_isKSK_of_mem_support_kskLaw (hrlk_mem ⟨k, Nat.lt_succ_of_le hk⟩)
-      refine ⟨e, ?_, fun j i => hrlk _ (e j) (hm j) i⟩
-      dsimp only
-      rwa [dite_eq_left hk]
-    · refine ⟨0, ?_, fun _ _ => by simp⟩
-      dsimp only
-      rw [dite_eq_right hk]
-      exact isKSK_kskEncrypt B.P.b (castPoly (q := B.P.q k) s) ((castPoly (q := B.P.q k) s) ^ 2)
-        0 0
+  · obtain ⟨e, hph, hm⟩ := exists_isKSK_of_mem_support_kskLaw (hrlk_mem k)
+    exact ⟨e, by simpa only [dite_eq_left (Nat.le_of_lt_succ k.isLt)] using hph,
+      fun j i => hrlk k (e j) (hm j) i⟩
   · obtain ⟨e, hph, hm⟩ := exists_isKSK_of_mem_support_kskLaw (hrotC_mem j)
     exact ⟨e, hph, fun l i => hrotC j (e l) (hm l) i⟩
   · obtain ⟨e, hph, hm⟩ := exists_isKSK_of_mem_support_kskLaw hck_mem
@@ -641,7 +689,7 @@ private theorem validBoot_same_bin {m : ℕ} {B : BootstrapFloodParams m}
     (cast_ct_phase (moduli := fun ℓ => B.P.q ℓ.val) h₂ s c₂.ct _ hp₂) he₁ he₂⟩
 
 private theorem validBoot_eval_rescale {m : ℕ} (B : BootstrapFloodParams m)
-    (pk : BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+    (pk : BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
     {s : Negacyclic ℤ (2 ^ m)} (hs_bd : ∀ i : Fin (2 ^ m), |s.coeffs i| ≤ (B.P.secretBound : ℤ))
     {x : BootstrapMsg B} {c : LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)}
     (hv : ValidBootstrapPair B s (some x) (some c)) :
@@ -655,13 +703,13 @@ private theorem validBoot_eval_rescale {m : ℕ} (B : BootstrapFloodParams m)
   next info hs =>
     simp only [hs, ValidBootstrapPair, true_and]
     exact validPair_rescale_step (freshErrBd := B.freshErrBd) (moduli := fun ℓ => B.P.q ℓ.val)
-      (fun ℓ => B.P.q_pos ℓ.val) s x.poly e cct hs_bd hph he
+      (B.P.q_pos _) s x.poly e cct hs_bd hph he
       (Option.dite_none_right_eq_some.mp (bootstrapStepMeta_some_iff.mp hs).1)
   next hs => simp only [hs, ValidBootstrapPair]
 
 private theorem validBoot_eval_bootstrap {m : ℕ} (B : BootstrapFloodParams m)
-    (pk : BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
-    {s : Negacyclic ℤ (2 ^ m)} (hpk : ValidBootstrapKeys s pk)
+    (pk : BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+    {s : Negacyclic ℤ (2 ^ m)} (hpk : ValidBootstrapPublicKeys s pk)
     {x : BootstrapMsg B} {c : LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)}
     (hv : ValidBootstrapPair B s (some x) (some c)) :
     ValidBootstrapPair B s (bootstrapEvalPlain B .bootstrap [some x])
@@ -677,22 +725,34 @@ private theorem validBoot_eval_bootstrap {m : ℕ} (B : BootstrapFloodParams m)
     cases Option.some.inj hinfo
     have h1 : (Fin.last B.ℓOut).val = B.ℓOut := Fin.val_last B.ℓOut
     simp only [hs, h0, h1, ↓reduceDIte, ValidBootstrapPair, true_and]
-    obtain ⟨e_out, hph_out, hbd_out⟩ := ckksBootstrap_phase_coeff_error_le B.hm B.hBv B.hbootScale
-      B.P s pk hpk B.diags B.chebCoeffs B.hBr B.hK B.hdiags B.happrox B.hbootErr (h0 ▸ cct)
+    let pkFull : BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c :=
+      ⟨fun k => if hk : k ≤ B.ℓOut + B.r + B.b + B.s + 1 then pk.rlk ⟨k, Nat.lt_succ_of_le hk⟩
+        else kskEncrypt B.P.b (castPoly s) (castPoly s ^ 2) 0 0, pk.rotC2s, pk.ckC2s, pk.rotS2c⟩
+    have hfull : ValidBootstrapKeys s pkFull := ⟨⟨hpk.1, fun k => by
+      by_cases hk : k ≤ B.ℓOut + B.r + B.b + B.s + 1
+      · simpa [pkFull, hk] using hpk.2.1 ⟨k, Nat.lt_succ_of_le hk⟩
+      · exact ⟨0, by simpa [pkFull, hk] using isKSK_kskEncrypt B.P.b _ _ 0 0, fun _ _ => by simp⟩⟩,
+      hpk.2.2⟩
+    obtain ⟨e_out, hph_out, hbd_out⟩ := ckksBootstrap_phase_coeff_error_le B.hm B.hBv
+      B.P s pkFull hfull B.diags B.chebCoeffs B.hBr B.hK B.hdiags B.happrox B.hbootErr (h0 ▸ cct)
       x.poly e hbd x.bound he (cast_ct_phase (moduli := B.P.q) h0 s cct _ hph)
+    have hcongr := ckksBootstrap_congr_rlk B.P (k₁ := pk.toBootstrapKeys) (k₂ := pkFull)
+      (fun k hk => by simp only [BootstrapPublicKeys.toBootstrapKeys, pkFull, dite_eq_left hk])
+      rfl rfl rfl B.diags B.chebCoeffs (h0 ▸ cct)
+    rw [← hcongr] at hph_out
     exact ⟨e_out, cast_ct_phase (moduli := B.P.q) h1.symm s _ _ hph_out, fun i =>
       (hbd_out i).trans (by exact_mod_cast le_max_right _ _)⟩
   next hnone => simp only [hnone, ValidBootstrapPair]
 
 private theorem validBoot_eval_un {m : ℕ} (B : BootstrapFloodParams m)
-    (pk : BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
-    {s : Negacyclic ℤ (2 ^ m)} (hpk : ValidBootstrapKeys s pk) (op : BootstrapOp (2 ^ m))
+    (pk : BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+    {s : Negacyclic ℤ (2 ^ m)} (hpk : ValidBootstrapPublicKeys s pk) (op : BootstrapOp (2 ^ m))
     {x : BootstrapMsg B} {c : LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)}
     (hv : ValidBootstrapPair B s (some x) (some c)) :
     ValidBootstrapPair B s (bootstrapEvalPlain B op [some x])
       (bootstrapEvalCt B pk op [some c]) := by
   cases op with
-  | rescale => exact validBoot_eval_rescale B pk hpk.1.secret_le hv
+  | rescale => exact validBoot_eval_rescale B pk hpk.1 hv
   | bootstrap => exact validBoot_eval_bootstrap B pk hpk hv
   | neg | mulConst _ =>
     rcases c with ⟨ci, cct⟩
@@ -715,8 +775,8 @@ private theorem validBoot_eval_un {m : ℕ} (B : BootstrapFloodParams m)
 /-- Preservation of `ValidBootstrapPair` across every homomorphic operation `op : BootstrapOp`,
 including `bootstrap` (`0 → ℓOut`). -/
 theorem validBootstrapPair_eval {m : ℕ} (B : BootstrapFloodParams m)
-    {pk : BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c}
-    {s : Negacyclic ℤ (2 ^ m)} (hpk : ValidBootstrapKeys s pk) (op : BootstrapOp (2 ^ m))
+    {pk : BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c}
+    {s : Negacyclic ℤ (2 ^ m)} (hpk : ValidBootstrapPublicKeys s pk) (op : BootstrapOp (2 ^ m))
     (ms : List (Option (BootstrapMsg B)))
     (cts : List (Option (LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val))))
     (h : List.Forall₂ (ValidBootstrapPair B s) ms cts) :
@@ -747,7 +807,8 @@ theorem validBootstrapPair_eval {m : ℕ} (B : BootstrapFloodParams m)
                 fun i => (abs_sub _ _).trans (by exact_mod_cast add_le_add (he₁ i) (he₂ i))⟩
             | refine validBoot_same_bin h1 h2 fun _ _ e₁ e₂ hp₁ hp₂ he₁ he₂ => by
                 let _ : NeZero (B.P.q x₁.info.level.val) := ⟨(B.P.q_pos x₁.info.level.val).ne'⟩
-                obtain ⟨e_r, hrlk, hre⟩ := hpk.1.rlk_valid x₁.info.level.val
+                obtain ⟨e_r, hrlk, hre⟩ := hpk.2.1
+                  ⟨x₁.info.level.val, Nat.lt_of_lt_of_le x₁.info.level.isLt (by omega)⟩
                 obtain ⟨e, hph, hbd⟩ := mulRelin_phase_coeff_error_le (B.P.q_le_gadget _) s
                   (pk.rlk _) e_r hrlk hre hp₁ hp₂ x₁.bound x₂.bound he₁ he₂
                 exact ⟨e, hph, fun i => (hbd i).trans (Int.ofNat_le.mpr (le_max_right _ _))⟩)
@@ -813,7 +874,7 @@ theorem indCPADAdvantage_ckksBootstrapFlooded_le {m : ℕ} (B : BootstrapFloodPa
     (hrotS : ∀ j e, e ∈ (rotS2cErrLaw j).support → ∀ i, |e.coeffs i| ≤ (B.ksS2c.noiseBound : ℤ))
     (A : INDCPADAdversary (Option (BootstrapMsg B))
       (Option (LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)))
-      (BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+      (BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
       (BootstrapOp (2 ^ m)) (Option (Negacyclic ℤ (2 ^ m))))
     {q_D : ℕ} (hq : DecQueryBounded A q_D) :
     indCPADAdvantage (ckksBootstrapFloodedScheme B secretLaw freshErrLaw rlkErrLaw rotC2sErrLaw
@@ -824,7 +885,7 @@ theorem indCPADAdvantage_ckksBootstrapFlooded_le {m : ℕ} (B : BootstrapFloodPa
   let sch := ckksBootstrapFloodedScheme B secretLaw freshErrLaw rlkErrLaw rotC2sErrLaw
     ckC2sErrLaw rotS2cErrLaw
   have h := indCPADAdvantage_option_le sch (ckksBootstrapIdealDec B)
-    (fun pk s => ValidBootstrapKeys s pk) (ValidBootstrapPair B)
+    (fun pk s => ValidBootstrapPublicKeys s pk) (ValidBootstrapPair B)
     (fun x => x.info.errBd) (2 ^ m) B.maxErrBd (2 * B.smudgeBd + 1 : ℝ≥0)
     (fun _ hkp => validBootstrapKeys_of_mem_support B hs hrlk hrotC hckC hrotS hkp)
     (fun _ => trivial) (fun _ _ h => h) (fun _ _ h => h) (fun _ _ => rfl)
@@ -860,7 +921,7 @@ noncomputable def bootstrapUnfloodedAdversary {m : ℕ} {B : BootstrapFloodParam
     (m₀ m₁ : BootstrapMsg B) :
     INDCPADAdversary (Option (BootstrapMsg B))
       (Option (LeveledCt (2 ^ m) B.ℓOut (fun ℓ => B.P.q ℓ.val)))
-      (BootstrapKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
+      (BootstrapPublicKeys B.P (B.ℓOut + B.r + B.b + B.s + 1) B.ℓOut B.ksC2s B.ksS2c)
       (BootstrapOp (2 ^ m)) (Option (Negacyclic ℤ (2 ^ m))) :=
   fun _ => liMicciancioProgram (some (bootZeroMsg m₀)) (some m₀) (some m₁) fun ct₀ yOpt ct₁ =>
     match ct₀, yOpt, ct₁ with
@@ -895,11 +956,12 @@ private theorem ckksFloodedDecComp_zero_eq_pure {d q : ℕ}
   simp only [PMF.map, PMF.pure_bind, Function.comp_def, add_zero]
 
 private theorem boot_unflooded_dec_pair {m : ℕ} {B : BootstrapFloodParams m}
-    (b : Bool) (m₀ m₁ : BootstrapMsg B) (hm_eq : m₀.info = m₁.info)
+    (b : Bool) (m₀ m₁ : BootstrapMsg B) (hm_eq : m₀.info.level = m₁.info.level)
     (hsep : ∃ i : Fin (2 ^ m), 2 * (m₀.info.errBd : ℤ) < |m₁.poly.coeffs i - m₀.poly.coeffs i|)
     (s a₀ : Negacyclic (ZMod (B.P.q m₀.info.level.val)) (2 ^ m)) (e₀ : Negacyclic ℤ (2 ^ m))
     (a₁ : Negacyclic (ZMod (B.P.q m₀.info.level.val)) (2 ^ m)) (e₁ : Negacyclic ℤ (2 ^ m))
     (he₁ : ∀ i : Fin (2 ^ m), |e₁.coeffs i| ≤ (m₀.info.errBd : ℤ))
+    (he₁_m₁ : ∀ i : Fin (2 ^ m), |e₁.coeffs i| ≤ (m₁.info.errBd : ℤ))
     [DecidablePred (IsUnit : Negacyclic (ZMod (B.P.q m₀.info.level.val)) (2 ^ m) → Prop)] :
     let c₀ := CKKS.encrypt s a₀ 0 e₀
     let c₁ := CKKS.encrypt s a₁ (if b then m₁ else m₀).poly e₁
@@ -911,17 +973,17 @@ private theorem boot_unflooded_dec_pair {m : ℕ} {B : BootstrapFloodParams m}
     dsimp only
     rw [tryRecoverSecret_unit_encrypt]
     have hnw₀ := boot_admissible_nowrap_real m₀ rfl he₁
-    have hnw₁ := boot_admissible_nowrap_real m₁ (congrArg TrackedMeta.level hm_eq)
-      fun i => hm_eq ▸ he₁ i
+    have hnw₁ := boot_admissible_nowrap_real m₁ hm_eq he₁_m₁
     cases b <;> simp [matchesTarget_encrypt_false he₁ hnw₀ hsep,
       matchesTarget_encrypt_true he₁ hnw₁, u.isUnit]
   · simp [tryRecoverSecret, CKKS.encrypt_eq, ha]
 
 /-- Exact advantage of `bootstrapUnfloodedAdversary` on `ckksBootstrapFloodedScheme` when
-`B.smudgeBd = 0`: for any two equal-metadata admissible messages `m₀, m₁` separated by more than
-`2 * m₀.info.errBd` in some coordinate, the 2-Enc/1-Dec unbounded adversary achieves advantage
-exactly `unitFraction (Negacyclic (ZMod (B.P.q m₀.info.level.val)) (2 ^ m))` (strictly positive
-for every `q > 0`), showing that nonzero smudging is necessary. -/
+`B.smudgeBd = 0`: for any two same-level admissible messages `m₀, m₁`
+(`m₀.info.level = m₁.info.level`) separated by more than `2 * m₀.info.errBd` in some coordinate,
+the 2-Enc/1-Dec unbounded adversary achieves advantage exactly
+`unitFraction (Negacyclic (ZMod (B.P.q m₀.info.level.val)) (2 ^ m))` (strictly positive for every
+`q > 0`), showing that nonzero smudging is necessary. -/
 theorem indCPADAdvantage_ckksBootstrap_unflooded_eq {m : ℕ} (B : BootstrapFloodParams m)
     (hsm : B.smudgeBd = 0)
     (secretLaw freshErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
@@ -929,7 +991,7 @@ theorem indCPADAdvantage_ckksBootstrap_unflooded_eq {m : ℕ} (B : BootstrapFloo
     (rotC2sErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m)))
     (ckC2sErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
     (rotS2cErrLaw : Fin (2 ^ m / 2) → PMF (Negacyclic ℤ (2 ^ m)))
-    (m₀ m₁ : BootstrapMsg B) (hm_eq : m₀.info = m₁.info)
+    (m₀ m₁ : BootstrapMsg B) (hm_eq : m₀.info.level = m₁.info.level)
     (hfresh : ∀ e ∈ freshErrLaw.support, ∀ i, |e.coeffs i| ≤ (B.freshErrBd : ℤ))
     (hsep : ∃ i : Fin (2 ^ m), 2 * (m₀.info.errBd : ℤ) < |m₁.poly.coeffs i - m₀.poly.coeffs i|) :
     indCPADAdvantage (ckksBootstrapFloodedScheme B secretLaw freshErrLaw rlkErrLaw rotC2sErrLaw
@@ -946,13 +1008,17 @@ theorem indCPADAdvantage_ckksBootstrap_unflooded_eq {m : ℕ} (B : BootstrapFloo
     hsm ▸ ckksFloodedDecComp_zero_eq_pure
   have herr_m : ∀ e ∈ freshErrLaw.support, ∀ i, |e.coeffs i| ≤ (m₀.info.errBd : ℤ) :=
     fun e he i => (hfresh e he i).trans (Int.ofNat_le.mpr (of_decide_eq_true m₀.admissible).1)
+  have herr_m₁ : ∀ e ∈ freshErrLaw.support, ∀ i, |e.coeffs i| ≤ (m₁.info.errBd : ℤ) :=
+    fun e he i => (hfresh e he i).trans (Int.ofNat_le.mpr (of_decide_eq_true m₁.admissible).1)
   have hrun (b : Bool) (kp : KeyPair _ (Negacyclic ℤ (2 ^ m))) :
       (ProbOracleComp.runWith (indCPADOracle sch kp.pk kp.sk b) (A kp.pk) ⟨[]⟩).map Prod.fst =
         (PMF.uniformOfFintype (Negacyclic (ZMod (B.P.q m₀.info.level.val)) (2 ^ m))).map
           fun a₀ => decide (IsUnit a₀) && b := by
     have hstep := fun a₀ e₀ a₁ e₁ (he₁ : e₁ ∈ freshErrLaw.support) =>
-      boot_unflooded_dec_pair b m₀ m₁ hm_eq hsep (castPoly kp.sk) a₀ e₀ a₁ e₁ (herr_m e₁ he₁)
-    rcases m₁ with ⟨i₁, p₁, b₁, a₁'⟩
+      boot_unflooded_dec_pair b m₀ m₁ hm_eq hsep (castPoly kp.sk) a₀ e₀ a₁ e₁
+        (herr_m e₁ he₁) (herr_m₁ e₁ he₁)
+    rcases m₀ with ⟨⟨lv₀, mb₀, eb₀⟩, p₀, b₀, a₀'⟩
+    rcases m₁ with ⟨⟨lv₁, mb₁, eb₁⟩, p₁, b₁, a₁'⟩
     dsimp only at hm_eq
     subst hm_eq
     cases b <;>
@@ -1287,7 +1353,7 @@ private example :
     let law := polyUniformPMF 2 1
     let A : INDCPADAdversary (Option (BootstrapMsg bootIndParams))
         (Option (LeveledCt 2 1 (fun ℓ => bootIndParams.P.q ℓ.val)))
-        (BootstrapKeys bootIndParams.P 24 1 bootIndParams.ksC2s bootIndParams.ksS2c)
+        (BootstrapPublicKeys bootIndParams.P 24 1 bootIndParams.ksC2s bootIndParams.ksS2c)
         (BootstrapOp 2) (Option (Negacyclic ℤ 2)) :=
       fun _ => return false
     indCPADAdvantage

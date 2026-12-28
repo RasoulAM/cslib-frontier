@@ -613,8 +613,8 @@ theorem rescale_roundScalePoly_phase_error_le {d q q' B_s E : ℕ} [NeZero q]
 /-- Preservation of a tracked phase-error invariant across a single gated `CKKS.rescale` step,
 parameterized by the modulus family, secret/fresh error bounds, and transition `hinfo`. -/
 theorem validPair_rescale_step {d L : ℕ} {moduli : Fin (L + 1) → ℕ}
-    (hpos : ∀ ℓ, 0 < moduli ℓ) {secretBd freshErrBd : ℕ}
-    {info₀ info : TrackedMeta L} (s p e : Negacyclic ℤ d)
+    {info₀ info : TrackedMeta L} (hpos : 0 < moduli info₀.level) {secretBd freshErrBd : ℕ}
+    (s p e : Negacyclic ℤ d)
     (ct : Ciphertext d (moduli info₀.level))
     (hs_bd : ∀ i : Fin d, |s.coeffs i| ≤ (secretBd : ℤ))
     (hph : ct.phase (castPoly s) = castPoly (p + e))
@@ -634,7 +634,7 @@ theorem validPair_rescale_step {d L : ℕ} {moduli : Fin (L + 1) → ℕ}
       ∀ i : Fin d, |e'.coeffs i| ≤ (info.errBd : ℤ) := by
   obtain ⟨_, heq⟩ := hinfo
   cases heq
-  let _ : NeZero (moduli info₀.level) := ⟨(hpos info₀.level).ne'⟩
+  let _ : NeZero (moduli info₀.level) := ⟨hpos.ne'⟩
   obtain ⟨e', hph', hbd'⟩ := rescale_roundScalePoly_phase_error_le s p e ct hs_bd hph he
   exact ⟨e', hph', fun i => (hbd' i).trans (Int.ofNat_le.mpr (le_max_right _ _))⟩
 
@@ -650,7 +650,7 @@ private theorem validPair_eval_rescale {m L : ℕ} (P : LeveledFloodParams m L)
   split
   next info hs =>
     simp only [hs, ValidPair, true_and]
-    exact validPair_rescale_step (freshErrBd := P.freshErrBd) P.moduli_pos s x.poly e cct
+    exact validPair_rescale_step (freshErrBd := P.freshErrBd) (P.moduli_pos _) s x.poly e cct
       hs_bd hph he (Option.dite_none_right_eq_some.mp (stepMeta_some_iff.mp hs).1)
   next hs => simp only [hs, ValidPair]
 
