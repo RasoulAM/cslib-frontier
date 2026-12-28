@@ -110,6 +110,10 @@ No `CslibFrontierResults/` entry is claimed.
   exponential sub-Gaussian tail specialization for `bgvBootstrapDecodeErrorGame`.
 * `Cslib.Crypto.RLWE.BGV.succProbability_bgvBootstrapDecodeErrorGame_shift_eq_one`: exact `= 1`
   modular wrap-around sharpness for `bgvBootstrapDecodeErrorGame`.
+* `Cslib.Crypto.RLWE.BGV.pos_q₀_of_hmargin`: derives `0 < q₀` from the worst-case BGV
+  modulus-switching margin when `2 ≤ p` and `0 < e`.
+* `Cslib.Crypto.RLWE.BGV.hmargin_of_linf`: lifts an entrywise `ℓ_∞` bound on `s_in` into the
+  `ℓ₁`-norm form of the worst-case BGV modulus-switching margin.
 
 ## References
 
@@ -202,7 +206,8 @@ returns `true` iff `BGV.decrypt (p ^ e) (castPoly s_out)` disagrees with `m`. -/
 
 /-! ### 2. Shared Private Tail, Margin, and Sub-Gaussian Helpers -/
 
-private theorem pos_q₀_of_hmargin {d q_in q₀ p e r B_s B_v : ℕ} [NeZero q_in]
+/-- Derives `0 < q₀` from the worst-case BGV modulus-switching margin when `2 ≤ p` and `0 < e`. -/
+theorem pos_q₀_of_hmargin {d q_in q₀ p e r B_s B_v : ℕ} [NeZero q_in]
     (hp : 2 ≤ p) (he : 0 < e)
     (hmargin :
       2 * (p ^ r : ℤ) * ((2 * (q₀ : ℤ) * (B_v : ℤ) +
@@ -224,7 +229,9 @@ private theorem pos_q₀_of_hmargin {d q_in q₀ p e r B_s B_v : ℕ} [NeZero q_
   simp only [Nat.cast_zero, mul_zero, zero_mul, zero_add, add_zero] at hmargin
   nlinarith
 
-private theorem hmargin_of_linf {d q_in q₀ p e r B_s B_v : ℕ} {s_in : Negacyclic ℤ d}
+/-- Replaces the `ℓ₁`-norm `∑ l, |s_in.coeffs l|` in the worst-case BGV modulus-switching margin
+by `d * B_s` using an entrywise bound `∀ k, |s_in.coeffs k| ≤ B_s`. -/
+theorem hmargin_of_linf {d q_in q₀ p e r B_s B_v : ℕ} {s_in : Negacyclic ℤ d}
     (hs : ∀ k, |s_in.coeffs k| ≤ (B_s : ℤ))
     (hmargin :
       2 * (p ^ r : ℤ) * ((2 * (q₀ : ℤ) * (B_v : ℤ) +
