@@ -108,6 +108,24 @@ theorem gapThreeSAT_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
     (Nat.mul_le_mul_left C (Nat.add_le_add_right hsize 1))
     (Nat.pow_le_pow_left (Nat.add_le_add_right (Nat.size_le_size hsize) 1) d))
 
+/-- Transfer deterministic and bounded-error lower bounds from the fixed native Max-3SAT gap.
+A polynomial-time reduction with linear growth in the target parameter preserves the power. -/
+theorem gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction
+    {β : Type} {enc : β ↪ List Bool} {Q : PromiseProblem β} {μ : β → ℕ} {f : CNF ℕ → β} {K : ℕ}
+    (hf : ComputableInPolyTime f encCNF enc)
+    (hy : Set.MapsTo f (GapThreeSAT (1 - 1 / (3 * 2 ^ 77))).yes Q.yes)
+    (hn : Set.MapsTo f (GapThreeSAT (1 - 1 / (3 * 2 ^ 77))).no Q.no)
+    (hlen : ∀ φ, μ (f φ) ≤ K * (φ.length + 1)) {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
+    (SH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.deterministic μ p) ∧
+    (rSH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.bounded μ p) := by
+  have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime Q enc E μ p) :
+      SolvesWithErrorInPowerExpTime (GapThreeSAT (1 - 1 / (3 * 2 ^ 77)))
+        encCNF E List.length p := by
+    exact h.of_polyTime_linear_promiseReduction hf hy hn
+      (fun φ => by simpa only [Nat.mul_add, Nat.mul_one] using hlen φ) hp.le
+  obtain ⟨hdet, hrand⟩ := gapThreeSAT_power_lower_bounds hp hp'
+  exact ⟨fun h hsolver => hdet h (pullback hsolver), fun h hsolver => hrand h (pullback hsolver)⟩
+
 private example (h : SH) :
     ¬SolvesWithErrorInPowerExpTime (GapThreeSAT (1 - 1 / (3 * 2 ^ 77)))
       encCNF ErrorModel.deterministic List.length (1 / 2) :=

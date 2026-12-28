@@ -10,6 +10,7 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Complexity.FineGrained.GapIndependentSetClique
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxCut
 import CslibFrontier.Computability.Complexity.FineGrained.GapMaxTwoSAT
+import CslibFrontier.Computability.Complexity.FineGrained.GapVertexCover
 import CslibFrontier.Computability.Complexity.FineGrained.MaxThreeSATApproximation
 import CslibFrontier.Computability.Complexity.FineGrained.PlanarSAT
 import CslibFrontier.Computability.Complexity.FineGrained.RandomizedSatisfiabilityHypothesis
@@ -538,6 +539,26 @@ register_result "sh-gap-independent-set-clique" where
     Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
     solvers cannot run in time 2^O((n + 1)^p) times a polynomial in the graph encoding length \
     for 0 < p < 1, where n counts declared vertex entries. The clock includes seed preparation \
+    and holds on every seed."
+
+register_result "sh-gap-vertex-cover" where
+  title := "Gap Vertex Cover vertex-count lower bounds under SH and randomized SH"
+  topic := "fine-grained complexity"
+  original := true
+  sources := [
+    { paper := Karp1972,
+      theorem := "Satisfiability to Clique and Clique to Node Cover (formula graph background)",
+      locator := "pp. 97–98" },
+    { paper := MITHardnessGroup2026SH,
+      theorem := "Corollary 5.1 and Theorem 7.1(b) (gap transfer background)",
+      locator := "arXiv:2611.02650v2, §5, p. 9 and §7, p. 11" }
+  ]
+  theorems := [Cslib.Complexity.gapVertexCover_power_lower_bounds]
+  scope := "The promise separates optimum at most the input budget from optimum at least \
+    (1 + 1/(3 · 2^78)) times that budget, with strict separation of thresholds on no-inputs. \
+    Under SH and randomized SH respectively, deterministic and bounded-error seeded multitape \
+    solvers cannot run in time 2^O((n + 1)^p) times a polynomial in the encoding length for \
+    0 < p < 1, where n counts declared vertex entries. The clock includes seed preparation \
     and holds on every seed."
 
 register_result "sharp-sh-three-occurrence-sharp-two-sat" where

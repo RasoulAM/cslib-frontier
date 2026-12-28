@@ -66,6 +66,8 @@ first-order interpretations.
   `IndependentSet`.
 * `Cslib.Complexity.SAT.computableInPolyTime_toIndependentSet`: Karp's reduction is
   polynomial-time.
+* `Cslib.Complexity.SAT.exists_widthThree_toIndependentSet`: the guarded reduction has at most
+  three vertex entries per clause on every input.
 * `Cslib.Complexity.IndependentSet.isVerifier`, `Cslib.Complexity.IndependentSet.mem_NP`:
   `IndependentSet ∈ NP encIndependentSetInstance`.
 * `Cslib.Complexity.polyTimeReducible_SAT_IndependentSet`,
@@ -302,6 +304,26 @@ theorem _root_.Cslib.Logic.PL.Occurrence.computableInPolyTime_conflict :
 theorem computableInPolyTime_toIndependentSet :
     ComputableInPolyTime toIndependentSet encCNF encIndependentSetInstance := by
   fun_prop [toIndependentSet]
+
+/-- A polynomial-time formula-graph compiler that agrees with the usual construction at width
+at most three and has at most three vertex entries per clause on every input. -/
+theorem exists_widthThree_toIndependentSet :
+    ∃ f : CNF ℕ → IndependentSetInstance,
+      ComputableInPolyTime f encCNF encIndependentSetInstance ∧
+      (∀ φ, (∀ c ∈ φ, c.length ≤ 3) → f φ = toIndependentSet φ) ∧
+      ∀ φ, (f φ).graph.vertices.length ≤ 3 * φ.length := by
+  let f (φ : CNF ℕ) := if φ.all (fun c => decide (c.length ≤ 3))
+    then toIndependentSet φ else toIndependentSet []
+  refine ⟨f, ComputableInPolyTime.ite' (computableInPolyTime_all_length_le 3)
+    computableInPolyTime_toIndependentSet (ComputableInPolyTime.const _), ?_, ?_⟩
+  · intro φ hw
+    exact ite_eq_left (by simpa using hw)
+  · intro φ
+    dsimp only [f]
+    split_ifs with hw
+    · simpa only [toIndependentSet, List.length_map, length_occurrences] using
+        CNF.length_vars_le_mul_length (by simpa using hw : ∀ c ∈ φ, c.length ≤ 3)
+    · exact Nat.zero_le _
 
 end SAT
 

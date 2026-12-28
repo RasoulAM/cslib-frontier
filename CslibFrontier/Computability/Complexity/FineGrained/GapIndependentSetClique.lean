@@ -46,45 +46,15 @@ private theorem exists_linear_vertex_reduction_to_gapIndependentSet {s : ℝ} (h
       Set.MapsTo f (GapThreeSAT s).yes (GapIndependentSet s).yes ∧
       Set.MapsTo f (GapThreeSAT s).no (GapIndependentSet s).no ∧
       ∀ φ, (f φ).graph.vertices.length ≤ 3 * φ.length := by
-  let f (φ : CNF ℕ) := if φ.all (fun c => decide (c.length ≤ 3))
-    then SAT.toIndependentSet φ else SAT.toIndependentSet []
-  have hwidth (φ : CNF ℕ) (hw : ∀ c ∈ φ, c.length ≤ 3) : f φ = SAT.toIndependentSet φ :=
-    ite_eq_left (by simpa using hw)
+  obtain ⟨f, hf, hwidth, hlen⟩ := SAT.exists_widthThree_toIndependentSet
   obtain ⟨hy, hn⟩ := SAT.mapsTo_toIndependentSet_gap hs
-  refine ⟨f, ComputableInPolyTime.ite' (computableInPolyTime_all_length_le 3)
-    SAT.computableInPolyTime_toIndependentSet (ComputableInPolyTime.const _), ?_, ?_, ?_⟩
+  refine ⟨f, hf, ?_, ?_, hlen⟩
   · intro φ hφ
     rw [hwidth φ (yes_GapThreeSAT (s := s) ▸ hφ).1]
     exact hy hφ
   · intro φ hφ
     rw [hwidth φ ((mem_no_GapThreeSAT hs).mp hφ).1]
     exact hn hφ
-  · intro φ
-    dsimp only [f]
-    split_ifs with hw
-    · simpa only [SAT.toIndependentSet, List.length_map, length_occurrences] using
-        CNF.length_vars_le_mul_length (by simpa using hw : ∀ c ∈ φ, c.length ≤ 3)
-    · exact Nat.zero_le _
-
-private theorem power_lower_bounds_of_linear_clause_reduction
-    {β : Type} {enc : β ↪ List Bool} {Q : PromiseProblem β} {μ : β → ℕ} {f : CNF ℕ → β}
-    (hf : ComputableInPolyTime f encCNF enc)
-    (hy : Set.MapsTo f (GapThreeSAT (1 - 1 / (3 * 2 ^ 77))).yes Q.yes)
-    (hn : Set.MapsTo f (GapThreeSAT (1 - 1 / (3 * 2 ^ 77))).no Q.no)
-    (hlen : ∀ φ, μ (f φ) ≤ 3 * φ.length) {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
-    (SH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.deterministic μ p) ∧
-    (rSH → ¬SolvesWithErrorInPowerExpTime Q enc ErrorModel.bounded μ p) := by
-  have hsize (φ : CNF ℕ) :
-      (μ (f φ) + 1 : ℝ) ≤ (↑(3 : ℕ) + 1 : ℝ) * (φ.length + 1 : ℝ) ^ (1 : ℝ) := by
-    rw [Real.rpow_one]
-    have hlenφ := hlen φ
-    exact_mod_cast (show μ (f φ) + 1 ≤ (3 + 1) * (φ.length + 1) by omega)
-  have pullback {E : ErrorModel} (h : SolvesWithErrorInPowerExpTime Q enc E μ p) :
-      SolvesWithErrorInPowerExpTime (GapThreeSAT (1 - 1 / (3 * 2 ^ 77)))
-        encCNF E List.length p := by
-    simpa only [one_mul] using h.of_polyTime_promiseReduction hf hy hn hsize zero_le_one hp.le
-  obtain ⟨hdet, hrand⟩ := gapThreeSAT_power_lower_bounds hp hp'
-  exact ⟨fun h hsolver => hdet h (pullback hsolver), fun h hsolver => hrand h (pullback hsolver)⟩
 
 /-- Under SH or randomized SH, gap Independent Set at the wrapped de Bruijn soundness has no
 deterministic or bounded-error solver, respectively, at any positive power below one in the
@@ -96,7 +66,8 @@ theorem gapIndependentSet_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1
       encIndependentSetInstance ErrorModel.bounded (fun x => x.graph.vertices.length) p) := by
   obtain ⟨f, hf, hy, hn, hlen⟩ := exists_linear_vertex_reduction_to_gapIndependentSet
     (show (1 - 1 / (3 * 2 ^ 77) : ℝ) < 1 by norm_num)
-  exact power_lower_bounds_of_linear_clause_reduction hf hy hn hlen hp hp'
+  exact gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3) hf hy hn
+    (fun φ => (hlen φ).trans (Nat.mul_le_mul_left 3 (Nat.le_succ _))) hp hp'
 
 /-- The same vertex-count bounds hold for gap Clique, using the complement of the formula graph. -/
 theorem gapClique_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
@@ -107,7 +78,8 @@ theorem gapClique_power_lower_bounds {p : ℝ} (hp : 0 < p) (hp' : p < 1) :
   obtain ⟨f, hf, hy, hn, hlen⟩ := exists_linear_vertex_reduction_to_gapIndependentSet
     (show (1 - 1 / (3 * 2 ^ 77) : ℝ) < 1 by norm_num)
   obtain ⟨hcy, hcn⟩ := mapsTo_independentSetToClique_gap (s := 1 - 1 / (3 * 2 ^ 77))
-  exact power_lower_bounds_of_linear_clause_reduction
-    (computableInPolyTime_independentSetToClique.comp hf) (hcy.comp hy) (hcn.comp hn) hlen hp hp'
+  exact gapThreeSAT_power_lower_bounds_of_polyTime_linear_reduction (K := 3)
+    (computableInPolyTime_independentSetToClique.comp hf) (hcy.comp hy) (hcn.comp hn)
+    (fun φ => (hlen φ).trans (Nat.mul_le_mul_left 3 (Nat.le_succ _))) hp hp'
 
 end Cslib.Complexity

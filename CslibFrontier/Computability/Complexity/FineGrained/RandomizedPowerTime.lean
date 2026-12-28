@@ -50,6 +50,8 @@ encoded-length factors as the deterministic bound.
   apply a polynomial-time function to two exact outputs with the same error and power bounds.
 * `Cslib.Complexity.SolvesWithErrorInPowerExpTime.of_polyTime_linear_reduction`:
   transfer along a polynomial-time many-one reduction with linear parameter blowup.
+* `Cslib.Complexity.SolvesWithErrorInPowerExpTime.of_polyTime_linear_promiseReduction`:
+  the same transfer for promise problems.
 -/
 
 public section
@@ -577,6 +579,22 @@ theorem SolvesWithErrorInPowerExpTime.of_polyTime_promiseReduction
   exact hB.of_promiseReduction ⟨0, e, by simpa only [Nat.cast_zero, zero_mul] using he⟩
     hyes hno hsize hp
 
+/-- Along a polynomial-time promise reduction with linear parameter bound
+`μB (r a) ≤ K * μ a + K`, a target solver at power `p ≥ 0` gives a source solver at the same
+power `p` and error profile `E`. -/
+theorem SolvesWithErrorInPowerExpTime.of_polyTime_linear_promiseReduction
+    {β : Type} {encB : β ↪ List Bool} {A : PromiseProblem α} {B : PromiseProblem β} {E : ErrorModel}
+    {μB : β → ℕ} {r : α → β} (hr : ComputableInPolyTime r enc encB)
+    (hyes : Set.MapsTo r A.yes B.yes) (hno : Set.MapsTo r A.no B.no) {K : ℕ}
+    (hsize : ∀ a, μB (r a) ≤ K * μ a + K) (hp : 0 ≤ p)
+    (hB : SolvesWithErrorInPowerExpTime B encB E μB p) :
+    SolvesWithErrorInPowerExpTime A enc E μ p := by
+  simpa only [one_mul] using hB.of_polyTime_promiseReduction hr hyes hno (K := K) (b := 1)
+    (fun a => by
+      rw [Real.rpow_one]
+      exact_mod_cast (show μB (r a) + 1 ≤ (K + 1) * (μ a + 1) by nlinarith [hsize a]))
+    zero_le_one hp
+
 /-- Along a polynomial-time many-one reduction with linear parameter bound
 `μB (r a) ≤ K * μ a + K`, a target solver at power `p ≥ 0` gives a source solver at the same
 power `p` and error profile `E`. -/
@@ -586,11 +604,8 @@ theorem SolvesWithErrorInPowerExpTime.of_polyTime_linear_reduction
     (hmem : ∀ a, a ∈ A ↔ r a ∈ B) {K : ℕ}
     (hsize : ∀ a, μB (r a) ≤ K * μ a + K) (hp : 0 ≤ p)
     (hB : SolvesWithErrorInPowerExpTime (ofSet B) encB E μB p) :
-    SolvesWithErrorInPowerExpTime (ofSet A) enc E μ p := by
-  simpa only [one_mul] using hB.of_polyTime_promiseReduction (A := ofSet A) hr
-    (fun a ha => (hmem a).mp ha) (fun a ha => mt (hmem a).mpr ha) (K := K) (b := 1) (fun a => by
-      rw [Real.rpow_one]
-      exact_mod_cast (show μB (r a) + 1 ≤ (K + 1) * (μ a + 1) by nlinarith [hsize a]))
-    zero_le_one hp
+    SolvesWithErrorInPowerExpTime (ofSet A) enc E μ p :=
+  hB.of_polyTime_linear_promiseReduction (A := ofSet A) hr
+    (fun a ha => (hmem a).mp ha) (fun a ha => mt (hmem a).mpr ha) hsize hp
 
 end Cslib.Complexity
