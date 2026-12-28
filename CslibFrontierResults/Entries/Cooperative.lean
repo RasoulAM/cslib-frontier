@@ -278,18 +278,27 @@ register_result "shapley-value-permutation-average" where
   sources := [
     { paper := TardosVazirani2007,
       theorem := "Example 1.14",
-      locator := "Section 1.7.2, p. 22" },
+      locator := "Chapter 1, Section 1.7.2, p. 22" },
     { paper := JainMahdian2007,
-      theorem := unverified,
-      locator := "Section 15.6.1, p. 403" }
+      theorem := "Shapley value formula (unnumbered displayed equation)",
+      locator := "Chapter 15, Section 15.6.1, p. 403" }
   ]
   theorems := [
     Cslib.GameTheory.shapleyValue_eq_permShapleyValue
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    TardosVazirani2007 (NRTV 2007 Ch. 1, Sec. 1.7.2, Ex. 1.14, p. 22) and JainMahdian2007 (NRTV \
+    2007 Ch. 15, Sec. 15.6.1, p. 403): shapleyValue_eq_permShapleyValue faithfully equates the \
+    subset-size factorial weight formula and the uniform random-ordering average; populated the \
+    unnumbered displayed equation label on JainMahdian2007. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite agent type [Fintype A] [DecidableEq A]. Equates the subset-size factorial \
-    weight formula for shapleyValue (Jain–Mahdian Section 15.6.1, p. 403, obtained there by \
+    weight formula for shapleyValue (Jain-Mahdian Section 15.6.1, p. 403, obtained there by \
     counting predecessor sets in a random ordering) with permShapleyValue, the uniform average of \
-    marginal costs over all |A|! agent orderings (Tardos–Vazirani Example 1.14, p. 22)."
+    marginal costs over all |A|! agent orderings (Tardos-Vazirani Example 1.14, p. 22)."
 
 register_result "jain-mahdian-shapley-outside-core" where
   title := "Shapley value outside a nonempty facility-location core"

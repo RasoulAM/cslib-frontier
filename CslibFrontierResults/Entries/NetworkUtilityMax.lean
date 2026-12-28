@@ -26,11 +26,12 @@ register_result "nrtv-num-kkt-shadow-price-decentralization" where
   topic := "algorithmic game theory"
   sources := [
     { paper := OzdaglarSrikant2007,
-      theorem := "Eqs. (22.1)–(22.7) (KKT optimality and shadow-price decentralization)",
-      locator := "Chapter 22, §22.1, pp. 572–575" },
+      theorem := "Eqs. (22.1)-(22.7) (KKT optimality and shadow-price decentralization)",
+      locator := "Chapter 22, §22.1, pp. 572-575" },
     { paper := Kelly1997,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Section 2, Theorem 1 (Eqs. (1)-(13))",
+      locator := "Section 2, corrected author PDF pp. 2-5 \
+        (Eur. Trans. Telecomm. 8(1), pp. 33-37)" }
   ]
   theorems := [
     NetworkUtilityModel.sum_routePrice_mul_eq_sum_price_mul_linkLoad,
@@ -41,10 +42,20 @@ register_result "nrtv-num-kkt-shadow-price-decentralization" where
     NetworkUtilityModel.IsSocialOptimum.eq_of_strictConcaveOn,
     NetworkUtilityModel.IsKKT.price_eq_of_injective_routePrice
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OzdaglarSrikant2007 (NRTV 2007 Ch. 22, Sec. 22.1, Eqs. (22.1)-(22.7), pp. 572-575) and \
+    Kelly1997 (author corrected PDF elastic.pdf, Sec. 2, Thm. 1, Eqs. (1)-(13), pp. 2-5): all \
+    seven registered theorems are mathematically faithful (repairing the p. 573 Eq. (22.6) \
+    printed sum-index typo); populated Kelly1997 theorem and locator. Pinned sources: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9); https://www.statslab.cam.ac.uk/~frank/elastic.pdf (SHA-256 \
+    62cc909a0d27c1ed)."
   scope := "Finite multi-link network NetworkUtilityModel R L with route incidence, link \
     capacities, and utilities on [0, ∞). IsKKT requires DifferentiableWithinAt ℝ (M.utility r) \
     (Ici 0) (x r) alongside the general nonnegative KKT conditions U'_r(x_r) ≤ q_r with equality \
-    at 0 < x_r (matching Eq. (22.2) at interior rates) plus Eqs. (22.3)–(22.5). Necessity \
+    at 0 < x_r (matching Eq. (22.2) at interior rates) plus Eqs. (22.3)-(22.5). Necessity \
     (IsSocialOptimum.exists_isKKT) is proved via Farkas' lemma without requiring Slater's \
     condition. Existence (exists_isKKT) assumes nonempty routes, nonnegative capacities, and \
     utilities differentiable on [0, ∞); uniqueness of rates assumes strict concavity on [0, ∞), \
@@ -56,15 +67,16 @@ register_result "nrtv-weighted-proportional-fairness-myopic-alignment" where
   topic := "algorithmic game theory"
   sources := [
     { paper := OzdaglarSrikant2007,
-      theorem := "Eqs. (22.8)–(22.12) and (22.15) (weighted proportional fairness and bid \
+      theorem := "Eqs. (22.8)-(22.12) and (22.15) (weighted proportional fairness and bid \
         alignment)",
       locator := "Chapter 22, §22.1, pp. 574, 576" },
     { paper := Vazirani2007,
       theorem := "Proportional fairness convex program",
       locator := "Chapter 5, §5.13, p. 125" },
     { paper := Kelly1997,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Section 3 Eqs. (14)-(15) and Section 4 Theorem 2 (Eqs. (16)-(23))",
+      locator := "Sections 3-4, corrected author PDF pp. 5-7, 8-10, revised pp. 13-16 \
+        (Eur. Trans. Telecomm. 8(1), pp. 33-37)" }
   ]
   theorems := [
     NetworkUtilityModel.isWeightedPropFair_iff_max_log,
@@ -73,10 +85,22 @@ register_result "nrtv-weighted-proportional-fairness-myopic-alignment" where
     NetworkUtilityModel.IsKKT.isWeightedPropFairKKT_of_myopicBids,
     myopicBid_isMax_iff_derivWithin_eq
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    OzdaglarSrikant2007 (NRTV 2007 Ch. 22, Sec. 22.1, Eqs. (22.8)-(22.12) and (22.15), pp. 574, \
+    576), Vazirani2007 (NRTV 2007 Ch. 5, Sec. 5.13, p. 125), and Kelly1997 (author corrected PDF \
+    elastic.pdf, Secs. 3-4, pp. 5-10 and revised pp. 13-16): all five registered theorems are \
+    mathematically faithful (fixing the p. 574 Eq. (22.9) index typo and disclosing the \
+    single-route specialization relative to Vazirani2007); populated Kelly1997 theorem and \
+    locator. Pinned sources: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9); https://www.statslab.cam.ac.uk/~frank/elastic.pdf (SHA-256 \
+    62cc909a0d27c1ed)."
   scope := "Finite multi-link network NetworkUtilityModel R L with positive bids w > 0. Proves \
     equivalence between the weighted variational inequality ∑_r w_r (y_r - x_r) / x_r ≤ 0, \
     maximization of ∑_r w_r log x_r over strictly positive feasible rates (Eq. (22.8)), and the \
-    KKT system Eqs. (22.9)–(22.12) (correcting the printed sum index typo in Eq. (22.9) from \
+    KKT system Eqs. (22.9)-(22.12) (correcting the printed sum index typo in Eq. (22.9) from \
     r : l ∈ r to l : l ∈ r). Relative to Vazirani2007 §5.13 p. 125, NetworkUtilityModel \
     formalizes the single-route (k_i = 1) specialization of Eq. (5.2) and states the exact \
     weighted variational inequality ∑_r w_r (y_r - x_r) / x_r ≤ 0 (whereas p. 125 displays the \

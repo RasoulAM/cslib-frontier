@@ -136,23 +136,34 @@ register_result "nrtv-monotone-basic-utility-random-best-response" where
     { paper := TardosWexler2007,
       theorem := "Theorem 19.20",
       locator := "Section 19.4.5, p. 506" },
-    { paper := MirrokniVetta2004,
-      theorem := unverified,
-      locator := unverified },
     { paper := GoemansMirrokniVetta2005,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Theorem 4.9",
+      locator := "Section 4.3, FOCS 2005 PDF p. 10" }
   ]
   theorems := [
     UtilityGame.IsBasic.profileValue_le_expected_step_gain,
     UtilityGame.IsBasic.profileValue_sub_two_mul_expectedWalkValue_le,
     UtilityGame.IsBasic.mul_profileValue_le_expectedWalkValue
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos and \
+    Wexler (NRTV 2007, Ch. 19, Section 19.4.5, Theorem 19.20 and footnote 1, p. 506) and \
+    Goemans, Mirrokni, and Vetta (FOCS 2005, Section 4.3, Theorem 4.9, PDF p. 10): all three \
+    theorems match the one-step gain, geometric contraction, and (n/2)*log(1/eps) convergence \
+    bound cleanly; populated GoemansMirrokniVetta2005 locators. Paywalled historical credit \
+    omitted from sources: MirrokniVetta2004 (APPROX 2004, LNCS 3122). Pinned sources: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9); \
+    https://math.mit.edu/~goemans/PAPERS/GoemansMirrokniVetta-2005-SinkEquilibriaAndConvergence.pdf \
+    (SHA-256 b51cff184ab453f5)."
   scope := "In a monotone basic utility game with n = Fintype.card ι ≥ 1 players and \
-    0 ≤ socialValue ∅, under any best-response selector IsBestResponse br (proved to exist on \
-    finite nonempty strategy sets by exists_isBestResponse), t uniformly random player \
-    best-response steps from any starting profile s₀ satisfy (1 / 2 - ε) * profileValue o ≤ \
-    expectedWalkValue br s₀ t for every ε > 0 and profile o whenever (n / 2) * log (1 / ε) ≤ t."
+    0 ≤ socialValue ∅ (matching Goemans, Mirrokni, and Vetta, FOCS 2005, Section 4.2, p. 9; \
+    historical credit: Mirrokni and Vetta 2004), under any best-response selector \
+    IsBestResponse br (proved to exist on finite nonempty strategy sets by \
+    exists_isBestResponse), t uniformly random player best-response steps from any starting \
+    profile s₀ satisfy (1 / 2 - ε) * profileValue o ≤ expectedWalkValue br s₀ t for every \
+    ε > 0 and profile o whenever (n / 2) * log (1 / ε) ≤ t."
 
 register_result "nrtv-neighborhood-location-utility-game-tightness" where
   title := "Closed-neighborhood wealth-sharing location game is a valid utility game with PoA → 2"

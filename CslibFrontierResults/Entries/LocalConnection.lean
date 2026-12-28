@@ -128,22 +128,29 @@ register_result "tardos-wexler-local-connection-diameter-poa" where
   sources := [
     { paper := TardosWexler2007,
       theorem := "Lemma 19.4",
-      locator := "Section 19.2.3, pp. 491-492" },
-    { paper := FabrikantLuthraManevaPapadimitriouShenker2003,
-      theorem := unverified,
-      locator := unverified }
+      locator := "Section 19.2.3, pp. 491-492" }
   ]
   theorems := [
     Cslib.GameTheory.LocalConnection.IsPureNash.socialCost_le_three_mul_diam_mul,
     Cslib.GameTheory.LocalConnection.IsPureNash.socialECost_le_three_mul_diam_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos and \
+    Wexler (NRTV 2007, Ch. 19, Section 19.2.3, Lemma 19.4, pp. 491-492): both theorems faithfully \
+    formalize Lemma 19.4 and make the O(d) proof bound explicit with constant 3d; reworded scope \
+    accordingly. Paywalled historical credit omitted from sources: \
+    FabrikantLuthraManevaPapadimitriouShenker2003 (PODC 2003). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "For any pure Nash equilibrium s (0 <= alpha) on [Fintype V] [DecidableEq V] forming \
     G = formedGraph s of diameter d = G.diam, bridge edges cost at most alpha * (n - 1) via a \
     spanning tree of G and non-bridge edges paid by u cost at most 2 * d * (n - 1) via pairwise \
     disjoint critical shortest-path sets W_v, yielding socialCost alpha s <= 3 * d * \
     socialCost alpha s' for every connected s' and socialECost alpha s <= (3 * d) * \
-    socialECost alpha s' for every profile s' (matching the explicit factor 3d in Tardos and \
-    Wexler's proof of Lemma 19.4, p. 492)."
+    socialECost alpha s' for every profile s' (concretizing the O(d) bound in Tardos and Wexler's \
+    Lemma 19.4, pp. 491-492; historical credit: Fabrikant, Luthra, Maneva, Papadimitriou, and \
+    Shenker 2003)."
 
 register_result "fabrikant-local-connection-sqrt-alpha-poa" where
   title := "O(sqrt(alpha)) equilibrium diameter and price of anarchy in the local connection game"
@@ -151,24 +158,32 @@ register_result "fabrikant-local-connection-sqrt-alpha-poa" where
   sources := [
     { paper := TardosWexler2007,
       theorem := "Theorem 19.5",
-      locator := "Section 19.2.3, pp. 492-493" },
-    { paper := FabrikantLuthraManevaPapadimitriouShenker2003,
-      theorem := unverified,
-      locator := unverified }
+      locator := "Section 19.2.3, pp. 492-493" }
   ]
   theorems := [
     Cslib.GameTheory.LocalConnection.IsPureNash.diam_le_sqrt_four_mul_add_one,
     Cslib.GameTheory.LocalConnection.IsPureNash.diam_le_two_mul_sqrt_add_one,
     Cslib.GameTheory.LocalConnection.IsPureNash.socialECost_le_six_mul_sqrt_add_three_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos and \
+    Wexler (NRTV 2007, Ch. 19, Section 19.2.3, Theorem 19.5, pp. 492-493): verified sharp bound \
+    diam <= sqrt(4*alpha + 1) <= 2*sqrt(alpha) + 1, PoA <= 6*sqrt(alpha) + 3, and checked P_4 \
+    odd-diameter witness at alpha = 2 correcting the omitted +1 parity term in Theorem 19.5. \
+    Paywalled historical credit omitted from sources: \
+    FabrikantLuthraManevaPapadimitriouShenker2003 (PODC 2003). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Every pure Nash equilibrium s for 0 <= alpha on [Fintype V] [DecidableEq V] satisfies \
     ((formedGraph s).diam : R) <= Real.sqrt (4 * alpha + 1) <= 2 * Real.sqrt alpha + 1 and \
     socialECost alpha s <= ENNReal.ofReal (6 * Real.sqrt alpha + 3) * socialECost alpha s' for \
-    every profile s'. Tardos and Wexler (Theorem 19.5, p. 492) state the diameter bound as \
-    2 * sqrt(alpha) by setting dist(u, v) >= 2k and deducing k <= sqrt(alpha); for odd diameter \
-    d = 2k + 1, shortcutting (u, v) saves 0 + 2 + ... + 2k = k(k + 1) = (d^2 - 1) / 4, giving the \
-    sharp bound sqrt(4 * alpha + 1) <= 2 * sqrt(alpha) + 1 (attained with equality on the 4-vertex \
-    path P_4 at alpha = 2, which is a checked pure Nash equilibrium of diameter 3 > 2 * sqrt(2))."
+    every profile s' (historical credit: Fabrikant, Luthra, Maneva, Papadimitriou, and Shenker \
+    2003). Tardos and Wexler (Theorem 19.5, p. 492) state the diameter bound as 2 * sqrt(alpha) \
+    by setting dist(u, v) >= 2k and deducing k <= sqrt(alpha); for odd diameter d = 2k + 1, \
+    shortcutting (u, v) saves 0 + 2 + ... + 2k = k(k + 1) = (d^2 - 1) / 4, giving the sharp bound \
+    sqrt(4 * alpha + 1) <= 2 * sqrt(alpha) + 1 (attained with equality on the 4-vertex path P_4 \
+    at alpha = 2, which is a checked pure Nash equilibrium of diameter 3 > 2 * sqrt(2))."
 
 register_result "albers-local-connection-sublinear-alpha-poa" where
   title := "Diameter <= 4 alpha / sqrt(n) + 9 and O(1 + alpha / sqrt(n)) price of anarchy in the \
@@ -177,18 +192,25 @@ register_result "albers-local-connection-sublinear-alpha-poa" where
   sources := [
     { paper := TardosWexler2007,
       theorem := "Theorem 19.6",
-      locator := "Section 19.2.3, pp. 493-494" },
-    { paper := AlbersEiltsEvenDarMansourRoditty2006,
-      theorem := unverified,
-      locator := unverified }
+      locator := "Section 19.2.3, pp. 493-494" }
   ]
   theorems := [
     IsPureNash.diam_le_four_mul_div_sqrt_card_add_nine,
     IsPureNash.socialECost_le_twelve_mul_div_sqrt_card_add_twenty_seven_mul
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos and \
+    Wexler (NRTV 2007, Ch. 19, Section 19.2.3, Theorem 19.6, pp. 493-494): both theorems match \
+    the diameter bound 4*alpha/sqrt(n) + 9 and PoA bound 12*alpha/sqrt(n) + 27 verbatim. \
+    Paywalled historical credit omitted from sources: AlbersEiltsEvenDarMansourRoditty2006 \
+    (SODA 2006). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Every pure Nash equilibrium s for 0 <= alpha on n = Fintype.card V players \
     ([Fintype V] [DecidableEq V]) satisfies ((formedGraph s).diam : R) <= \
     4 * alpha / Real.sqrt n + 9 (proved for all 0 <= alpha and all n, including empty or singleton \
     V) and socialECost alpha s <= ENNReal.ofReal (12 * alpha / Real.sqrt n + 27) * \
     socialECost alpha s' for every profile s', establishing the O(1 + alpha / sqrt(n)) price of \
-    anarchy bound of Tardos and Wexler Theorem 19.6 (pp. 493-494)."
+    anarchy bound of Tardos and Wexler Theorem 19.6 (pp. 493-494; historical credit: Albers, \
+    Eilts, Even-Dar, Mansour, and Roditty 2006)."

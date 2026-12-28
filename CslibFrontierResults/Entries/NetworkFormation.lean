@@ -50,8 +50,9 @@ register_result "fair-connection-potential" where
   title := "Rosenthal's exact harmonic potential and sandwich bounds for fair connection games"
   topic := "game theory"
   sources := [
-    { paper := TardosWexler2007, theorem := "Lemmas 19.7 and 19.8", locator := "§19.3.1" },
-    { paper := Rosenthal1973, theorem := unverified, locator := unverified }
+    { paper := TardosWexler2007,
+      theorem := "Lemmas 19.7 and 19.8",
+      locator := "Section 19.3.1, p. 496 (undirected remark Section 19.5.2, p. 509)" }
   ]
   theorems := [
     Cslib.GameTheory.FairConnectionGame.isExactPotential_potential,
@@ -59,31 +60,52 @@ register_result "fair-connection-potential" where
     Cslib.GameTheory.FairConnectionGame.potential_le_harmonic_mul_socialCost,
     Cslib.GameTheory.UndirectedFairConnectionGame.isExactPotential_potential
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos and \
+    Wexler (NRTV 2007, Ch. 19, Section 19.3.1 Lemmas 19.7-19.8 p. 496 and Section 19.5.2 p. \
+    509): all four exact harmonic potential and H_k sandwich bound theorems match cleanly; added \
+    page numbers to TardosWexler2007 locator. Paywalled historical credit omitted from sources: \
+    Rosenthal1973 (IJGT 2:65-67). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Directed multigraph fair connection games (FairConnectionGame ι V E with arbitrary \
     parallel arcs and zero-cost arcs) and undirected simple-graph fair connection games \
     (UndirectedFairConnectionGame ι V over Sym2 V edges) with [Fintype ι], [DecidableEq ι], and \
     finite edge/vertex sets: embeds into CongestionGame.fairCostSharing, proving Rosenthal's \
-    potential Φ s = ∑ e, edgeCost e * harmonic (edgeLoad s e) is an exact potential and \
-    satisfies socialCost s ≤ Φ s ≤ H k * socialCost s for nonnegative edge costs \
-    ([TardosWexler2007] §19.3.1, Lemmas 19.7 and 19.8)."
+    potential Φ s = ∑ e, edgeCost e * harmonic (edgeLoad s e) (historical credit: Rosenthal \
+    1973) is an exact potential and satisfies socialCost s ≤ Φ s ≤ H k * socialCost s for \
+    nonnegative edge costs ([TardosWexler2007] §19.3.1, Lemmas 19.7 and 19.8, p. 496; \
+    undirected remark §19.5.2, p. 509)."
 
 register_result "fair-connection-fip-nash-existence" where
   title := "Finite improvement property and pure Nash equilibrium existence in fair connection \
     games"
   topic := "game theory"
   sources := [
-    { paper := TardosWexler2007, theorem := unverified, locator := "§19.3.1" },
-    { paper := Rosenthal1973, theorem := unverified, locator := unverified }
+    { paper := TardosWexler2007,
+      theorem := "Theorem 19.9",
+      locator := "Section 19.3.1, p. 497 (undirected remark Section 19.5.2, p. 509)" }
   ]
   theorems := [
     Cslib.GameTheory.FairConnectionGame.hasFIP,
     Cslib.GameTheory.FairConnectionGame.exists_isPureNash,
     Cslib.GameTheory.UndirectedFairConnectionGame.exists_isPureNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Tardos and \
+    Wexler (NRTV 2007, Ch. 19, Section 19.3.1 Theorem 19.9 p. 497 and Section 19.5.2 p. 509): \
+    all three FIP and directed/undirected pure Nash existence theorems match Theorem 19.9 \
+    cleanly; populated Theorem 19.9 and page locator on TardosWexler2007. Paywalled historical \
+    credit omitted from sources: Rosenthal1973 (IJGT 2:65-67). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Directed and undirected finite fair connection games under G.TerminalsConnected \
     (every player i can reach sink i from source i via a simple path): establishes the finite \
     improvement property HasFIP and existence of a pure Nash equilibrium from finite simple-path \
-    strategy sets and Rosenthal's exact harmonic potential Φ."
+    strategy sets and Rosenthal's exact harmonic potential Φ ([TardosWexler2007] §19.3.1, \
+    Theorem 19.9, p. 497; undirected remark §19.5.2, p. 509; historical credit: Rosenthal 1973)."
 
 register_result "fair-connection-pos-harmonic" where
   title := "Price of stability at most H_k for directed and undirected fair connection games"
@@ -122,9 +144,11 @@ register_result "fair-connection-poa-smoothness" where
   topic := "game theory"
   sources := [
     { paper := Roughgarden2015,
-      theorem := "Definition 2.1, derivation (3)–(5), and Theorem 3.2",
-      locator := "author's version of 14 July 2015" },
-    { paper := TardosWexler2007, theorem := unverified, locator := unverified }
+      theorem := "Definition 2.1 and derivation (3)-(5)",
+      locator := "Section 2.1, pp. 4-5 (author's version of 14 July 2015)" },
+    { paper := TardosWexler2007,
+      theorem := "Section 19.3.1 prose and Exercise 19.9",
+      locator := "Chapter 19, Section 19.3.1, pp. 495-496, and Exercise 19.9, p. 513" }
   ]
   theorems := [
     Cslib.GameTheory.FairConnectionGame.isSmooth,
@@ -132,9 +156,27 @@ register_result "fair-connection-poa-smoothness" where
     Cslib.GameTheory.FairConnectionGame.socialCost_le_card_mul_steinerCost_of_isPureNash,
     Cslib.GameTheory.UndirectedFairConnectionGame.socialCost_le_card_mul_of_isPureNash
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Roughgarden \
+    (July 14, 2015, robust.pdf, Section 2.1 Def. 2.1 p. 4 and derivation (3)-(5) p. 5) and \
+    Tardos-Wexler (NRTV 2007, Ch. 19, Section 19.3.1 pp. 495-496 and Exercise 19.9 p. 513): all \
+    four smoothness and pure Nash PoA <= k theorems are sound. Removed spurious Roughgarden2015 \
+    Theorem 3.2 (CCE extension) from sources, populated TardosWexler2007 locators, and noted in \
+    scope that UndirectedFairConnectionGame has no separate registered isSmooth theorem (while \
+    FairConnection.lean:356 docstring still cites Theorem 3.2). Pinned sources: \
+    https://timroughgarden.org/papers/robust.pdf (SHA-256 a8bc13cd44373dbb); \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Directed multigraph and undirected simple-graph fair connection games with nonnegative \
-    edge costs: proves (k, 0)-smoothness and deduces socialCost s ≤ k * socialCost s' (and \
-    k * steinerCost F) for every pure Nash equilibrium s."
+    edge costs: proves (k, 0)-smoothness on directed FairConnectionGame ([Roughgarden2015] \
+    Definition 2.1, p. 4, applied here to fair cost-sharing where Roughgarden2015 p. 6 treats \
+    nondecreasing-latency congestion games) and deduces pure Nash PoA socialCost s ≤ \
+    k * socialCost s' (and k * steinerCost F) via derivation (3)-(5) (p. 5) for directed \
+    FairConnectionGame and undirected UndirectedFairConnectionGame ([TardosWexler2007] \
+    §19.3.1, pp. 495-496, and Exercise 19.9, p. 513). UndirectedFairConnectionGame has no \
+    separate registered isSmooth theorem, and coarse correlated equilibrium extensions are not \
+    registered in this entry."
 
 register_result "fair-connection-broadcast-pos-tight" where
   title := "Tightness of the H_k price-of-stability bound on directed single-sink networks"

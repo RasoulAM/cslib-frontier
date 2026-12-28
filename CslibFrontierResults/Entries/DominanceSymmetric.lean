@@ -172,10 +172,9 @@ register_result "correlated-equilibrium-convexity" where
   title := "Convexity of correlated equilibria and convex combinations of Nash equilibria"
   topic := "game theory"
   sources := [
-    { paper := TardosVazirani2007, theorem := unverified,
-      locator := "Section 1.3.6, pp. 14–15" },
-    { paper := Papadimitriou2007, theorem := unverified,
-      locator := "Section 2.7, pp. 45–47" }
+    { paper := Papadimitriou2007,
+      theorem := "Linear (CE) polytope and Nash inclusion (prose)",
+      locator := "Section 2.7, pp. 46-47" }
   ]
   theorems := [
     Cslib.GameTheory.CostGame.IsCorrelatedEquilibrium.convexCombPair,
@@ -183,9 +182,22 @@ register_result "correlated-equilibrium-convexity" where
     Cslib.GameTheory.CostGame.isCorrelatedEquilibrium_iConvexComb_mixedNash,
     Cslib.GameTheory.CostGame.convex_correlatedEquilibriumPolytope
   ]
-  scope := "Strategic cost-minimization games: {σ | G.IsCorrelatedEquilibrium σ} is convex in \
-    Convexity.StdSimplex ℝ (∀ i, S i) (and Convex ℝ in probability-vector coordinates on finite \
-    games), so binary and arbitrary finitely supported convex combinations of correlated \
-    equilibria — and of mixed Nash product distributions — are correlated equilibria."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Papadimitriou \
+    (NRTV 2007, Ch. 2, Section 2.7, pp. 46-47): all four convexity and mixed-Nash convex \
+    combination theorems faithfully match the linear (CE) polytope and Nash inclusion under the \
+    library's cost-minimization dual. Moved TardosVazirani2007 (Ch. 1, Section 1.3.6, pp. 14-15, \
+    which defines correlated equilibrium and Example 1.10 without stating general convexity, \
+    deferring to Section 2.7) out of sources into scope as background credit. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
+  scope := "Strategic cost-minimization games (sign dual of utility maximization in Papadimitriou \
+    2007, Section 2.7, pp. 46-47; see TardosVazirani2007 Section 1.3.6, pp. 14-15 for the \
+    correlated equilibrium definition and Example 1.10 background): \
+    {σ | G.IsCorrelatedEquilibrium σ} is convex in Convexity.StdSimplex ℝ (∀ i, S i) (and \
+    Convex ℝ in probability-vector coordinates on finite games), so binary and arbitrary finitely \
+    supported convex combinations of correlated equilibria (and of mixed Nash product \
+    distributions) are correlated equilibria."
 
 end CslibFrontierResults.Entries.DominanceSymmetric

@@ -157,9 +157,10 @@ register_result "fisher-dpsv-main-algorithm" where
   topic := "game theory"
   sources := [
     { paper := Vazirani2007,
-      theorem := "Section 5.8 initialization, Lemmas 5.13–5.21, and Theorem 5.22",
-      locator := "Section 5.8, pp. 115–117; Section 5.10, Lemmas 5.13–5.21 and Theorem 5.22, \
-        pp. 119–121" }
+      theorem := "Section 5.8 initialization, Lemmas 5.13-5.17, Corollary 5.18, \
+        Lemmas 5.19-5.21, and Theorem 5.22",
+      locator := "Section 5.8, pp. 115-117; Section 5.10, pp. 119-121 \
+        (Corollary 5.18 on p. 120)" }
   ]
   theorems := [
     Cslib.GameTheory.Market.LinearFisherMarket.dpsvInitPrice_spec,
@@ -173,15 +174,24 @@ register_result "fisher-dpsv-main-algorithm" where
     Cslib.GameTheory.Market.LinearFisherMarket.dpsvPhaseProgram_spec,
     Cslib.GameTheory.Market.LinearFisherMarket.dpsvProgram_spec
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vazirani (NRTV \
+    2007, Ch. 5, Section 5.8 pp. 115-117 and Section 5.10 pp. 119-121): all ten DPSV \
+    initialization, potential-drop, and polynomial max-flow theorems are mathematically faithful \
+    and transparently fix printed slips in the chapter; corrected item 5.18 label in sources and \
+    scope from Lemma to Corollary 5.18 (p. 120). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite buyer type [Fintype I] (cardinality m) and finite good type [Fintype G] \
     (cardinality n) in LinearFisherMarket. Formalizes the Section 5.8 price initialization \
     dpsvInitPrice (p. 115, lowering goods with no equality edge at 1/n to max_i u_ij/α_i and \
     establishing the Invariant), Lemma 5.13 (tight-set price gap ≥ 1/Δ² for Δ = n U^n; noting \
-    the printed typo r ≤ Δ for s ≤ Δ on p. 119), Lemmas 5.15–5.16 (surplus potential drop via \
-    convexity), Lemmas 5.17–5.20 (per-iteration feasibility, monotone norm decrease, and \
-    minimum-surplus drop), and Lemmas 5.14 and 5.21 (dpsvPhaseProgram executes 1 ≤ iters ≤ n \
-    iterations in ≤ 2 n * iters max-flow queries and drops surplusSqNorm by factor \
-    1 - 1 / (m * n), specializing to 1 - 1 / n² when m ≤ n). Proves Theorem 5.22 \
+    the printed typo r ≤ Δ for s ≤ Δ on p. 119), Lemmas 5.15-5.16 (surplus potential drop via \
+    convexity), Lemma 5.17, Corollary 5.18, and Lemmas 5.19-5.20 (per-iteration feasibility, \
+    monotone norm decrease, and minimum-surplus drop), and Lemmas 5.14 and 5.21 (dpsvPhaseProgram \
+    executes 1 ≤ iters ≤ n iterations in ≤ 2 n * iters max-flow queries and drops surplusSqNorm \
+    by factor 1 - 1 / (m * n), specializing to 1 - 1 / n² when m ≤ n). Proves Theorem 5.22 \
     (dpsvProgram_spec): for every non-degenerate unit-supply linear Fisher market with integer \
     utilities u i g ≤ U and integer budgets e i (M_tot = ∑ i, e i), dpsvProgram in Cslib.FreeM \
     over MaxFlowQuery terminates at an exact market equilibrium in at most \

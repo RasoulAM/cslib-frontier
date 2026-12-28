@@ -17,35 +17,100 @@ import CslibFrontier.GameTheory.Market.Leontief
 # Collected results: Market equilibria, Walras's law, First Welfare Theorem, and convex programs
 -/
 
-register_result "walras-law-and-first-welfare-theorem" where
-  title := "Walras's law, the First Welfare Theorem, and Fisher-to-exchange market reduction"
+register_result "walras-law-and-fisher-exchange-reduction" where
+  title := "Walras's law and Fisher-to-exchange market reduction"
   topic := "game theory"
   sources := [
     { paper := CodenottiVaradarajan2007,
-      theorem := "Section 6.1.1, Section 6.1.7, and Section 6.2",
-      locator := "Section 6.1.1, pp. 136–137; Section 6.1.7, p. 140; Section 6.2, p. 141" },
-    { paper := ArrowDebreu1954,
-      theorem := unverified,
-      locator := unverified }
+      theorem := "Section 6.1.1 (Walras's law) and Sections 6.1.7, 6.2 (Fisher-to-exchange \
+        embedding)",
+      locator := "Chapter 6, Section 6.1.1, pp. 136-137; Section 6.1.7, p. 140; \
+        Section 6.2, p. 141" }
   ]
   theorems := [
     Cslib.GameTheory.Market.ExchangeMarket.walras_law,
-    Cslib.GameTheory.Market.ExchangeMarket.IsCompetitiveEquilibrium.isParetoOptimal,
-    Cslib.GameTheory.Market.LinearExchangeMarket.isCompetitiveEquilibrium_iff_bangPerBuck,
-    Cslib.GameTheory.Market.FisherMarket.IsEquilibrium.isParetoOptimal,
     Cslib.GameTheory.Market.FisherMarket.isEquilibrium_iff_toExchangeMarket,
     Cslib.GameTheory.Market.FisherMarket.isEquilibrium_smul_of_toExchangeMarket
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Codenotti \
+    and Varadarajan (NRTV 2007, Ch. 6, Section 6.1.1 pp. 136-137, Section 6.1.7 p. 140, and \
+    Section 6.2 p. 141): all three Walras's law and Fisher-to-exchange embedding theorems match \
+    Chapter 6 cleanly. Split from walras-law-and-first-welfare-theorem (moving linear exchange \
+    bang-per-buck to linear-exchange-bang-per-buck under Vazirani2007 and First Welfare Theorem \
+    to first-welfare-theorem-exchange-and-fisher, and removing uninspected paywalled \
+    ArrowDebreu1954 from sources). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Finite trader/buyer type [Fintype I] and finite divisible-good type [Fintype G] \
     over ℝ, with nonnegative endowments or supplies/budgets and free-disposal market clearing \
     (excessDemand x g ≤ 0 with p g * excessDemand x g = 0). Under local nonsatiation on \
     nonnegative bundles (IsLocallyNonsatiated), every optimal demand profile satisfies Walras's \
-    law expenditure p (excessDemand x) = 0 (CodenottiVaradarajan2007, §6.1.1, p. 137), and every \
-    competitive equilibrium of an ExchangeMarket or FisherMarket is Pareto optimal (First Welfare \
-    Theorem, without convexity or continuity hypotheses). Positive-budget Fisher markets embed \
-    into ExchangeMarket by budget-proportional endowment shares (toExchangeMarket; \
-    CodenottiVaradarajan2007, §6.1.7, p. 140), preserving equilibria up to positive price \
-    rescaling; machine-level complexity of the reduction is not modeled."
+    law expenditure p (excessDemand x) = 0 (CodenottiVaradarajan2007, §6.1.1, p. 137). \
+    Positive-budget Fisher markets embed into ExchangeMarket by budget-proportional endowment \
+    shares (toExchangeMarket; CodenottiVaradarajan2007, §6.1.7, p. 140, and §6.2, p. 141), \
+    preserving equilibria up to positive price rescaling; machine-level complexity of the \
+    reduction is not modeled."
+
+register_result "linear-exchange-bang-per-buck" where
+  title := "Bang-per-buck equilibrium characterization for linear Arrow-Debreu exchange markets"
+  topic := "game theory"
+  sources := [
+    { paper := Vazirani2007,
+      theorem := "Section 5.3 (bang-per-buck) and Section 5.11 (linear Arrow-Debreu market \
+        equilibrium)",
+      locator := "Chapter 5, Section 5.3, p. 108; Section 5.11, p. 122" }
+  ]
+  theorems := [
+    Cslib.GameTheory.Market.LinearExchangeMarket.isCompetitiveEquilibrium_iff_bangPerBuck
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vazirani \
+    (NRTV 2007, Ch. 5, Section 5.3 p. 108 and Section 5.11 p. 122): \
+    LinearExchangeMarket.isCompetitiveEquilibrium_iff_bangPerBuck matches the linear \
+    Arrow-Debreu maximum bang-per-buck equilibrium characterization cleanly (split from \
+    walras-law-and-first-welfare-theorem because CodenottiVaradarajan2007 Ch. 6 does not cover \
+    it). Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
+  scope := "Finite trader type [Fintype I] and finite divisible-good type [Fintype G] over ℝ in \
+    LinearExchangeMarket. At strictly positive prices p > 0, when every trader desires at least \
+    one good (∀ i, ∃ g, 0 < E.utility i g), (x, p) is a competitive equilibrium iff x is \
+    nonnegative, clears every good's total supply, exhausts every trader's endowment income, and \
+    allocates each trader only goods maximizing marginal utility per unit price \
+    E.utility i g / p g (Vazirani2007, §5.3 p. 108 and §5.11 p. 122)."
+
+register_result "first-welfare-theorem-exchange-and-fisher" where
+  title := "First Welfare Theorem for exchange and Fisher markets under local nonsatiation"
+  topic := "game theory"
+  original := true
+  sources := []
+  theorems := [
+    Cslib.GameTheory.Market.ExchangeMarket.IsCompetitiveEquilibrium.isParetoOptimal,
+    Cslib.GameTheory.Market.FisherMarket.IsEquilibrium.isParetoOptimal
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified both First \
+    Welfare Theorem declarations in CslibFrontier/GameTheory/Market/Basic.lean (lines 643 and \
+    828) are mathematically sound under local nonsatiation, and confirmed Codenotti and \
+    Varadarajan (NRTV 2007, Ch. 6, pp. 135-158; \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf, SHA-256 \
+    83084d9996024ca9) has zero occurrences of Pareto optimality or the First Welfare Theorem \
+    (while ArrowDebreu1954 is paywalled/uninspected equilibrium existence). Split from \
+    walras-law-and-first-welfare-theorem as an independent formulation (original := true, \
+    sources := [])."
+  scope := "Finite trader/buyer type [Fintype I] and finite divisible-good type [Fintype G] \
+    over ℝ, with nonnegative endowments or supplies/budgets and free-disposal market clearing. \
+    Under local nonsatiation on nonnegative bundles (IsLocallyNonsatiated), every competitive \
+    equilibrium allocation of an ExchangeMarket or FisherMarket is Pareto optimal without \
+    convexity or continuity hypotheses. Classical literature background: Arrow (1951), Debreu \
+    (1959), Mas-Colell, Whinston, and Green (1995), and passing prose mention in Vazirani (2007, \
+    Section 5.1, p. 103); registered with original := true and sources := [] because \
+    CodenottiVaradarajan2007 Ch. 6 omits the First Welfare Theorem and the classical primary \
+    references are not directly verified against this free-disposal exchange and Fisher model."
 
 register_result "eisenberg-gale-linear-fisher-equilibria" where
   title := "Eisenberg–Gale convex program, KKT equivalence, and linear Fisher market equilibria"

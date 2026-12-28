@@ -56,24 +56,60 @@ register_result "load-balancing-pure-nash-characterization" where
     optMakespan on identical Fin n / Fin m instances with Cslib.Algorithms.Lean.Scheduling."
 
 register_result "load-balancing-fip-pos-one" where
-  title := "Finite improvement property, pure Nash existence, and price of stability 1 in \
-    selfish load-balancing games"
+  title := "Finite improvement property, pure Nash existence, and price of stability 1 on \
+    uniformly related machines"
   topic := "game theory"
   sources := [
-    { paper := Vocking2007, theorem := unverified, locator := unverified }
+    { paper := Vocking2007,
+      theorem := "Proposition 20.3 and p. 520 makespan/PoS remark",
+      locator := "Chapter 20, Section 20.1.1, pp. 519-520" }
   ]
   theorems := [
-    UnrelatedLoadBalancingGame.hasFIP_of_pos,
-    UnrelatedLoadBalancingGame.exists_isPureNash_makespan_eq_optMakespan_of_pos,
     LoadBalancingGame.hasFIP,
     LoadBalancingGame.exists_isPureNash,
     LoadBalancingGame.exists_isPureNash_makespan_eq_optMakespan
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against Vocking (NRTV \
+    2007, Ch. 20, Section 20.1.1, Proposition 20.3 and p. 520 makespan/PoS remark, pp. 519-520): \
+    all three LoadBalancingGame theorems match Proposition 20.3 and the p. 520 remark cleanly \
+    (extending uniformly related games to allow zero-weight jobs). Unrelated-machine FIP and PoS \
+    = 1 were split out into load-balancing-unrelated-fip-pos-one because Vocking2007 studies \
+    uniformly related machines only. Pinned source: \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf (SHA-256 \
+    83084d9996024ca9)."
   scope := "Establishes CostGame.HasFIP, pure Nash equilibrium existence, and price of stability 1 \
     (existence of a pure Nash equilibrium with makespan equal to optMakespan) for all finite \
     uniformly related load-balancing games including zero-weight jobs (via lexicographic descent \
-    on sorted machine loads with CostGame.socialCost tie-breaking) and for finite unrelated \
-    load-balancing games with strictly positive processing times ([Vocking2007])."
+    on sorted machine loads with CostGame.socialCost tie-breaking; [Vocking2007], Proposition \
+    20.3 and p. 520). Unrelated-machine FIP and PoS = 1 are registered separately in \
+    load-balancing-unrelated-fip-pos-one."
+
+register_result "load-balancing-unrelated-fip-pos-one" where
+  title := "Finite improvement property and price of stability 1 on positive unrelated machines"
+  topic := "game theory"
+  original := true
+  sources := []
+  theorems := [
+    UnrelatedLoadBalancingGame.hasFIP_of_pos,
+    UnrelatedLoadBalancingGame.exists_isPureNash_makespan_eq_optMakespan_of_pos
+  ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified both \
+    UnrelatedLoadBalancingGame theorems in CslibFrontier/GameTheory/LoadBalancing/PureNash.lean \
+    (lines 171 and 184) are mathematically sound via lexicographic descent on sorted machine \
+    loads under strictly positive processing times, and confirmed Vocking (NRTV 2007, Ch. 20, \
+    pp. 517-542; https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf, \
+    SHA-256 83084d9996024ca9) never defines or analyzes unrelated machines; split from \
+    load-balancing-fip-pos-one as an independent formulation (original := true, sources := [])."
+  scope := "For finite unrelated load-balancing games UnrelatedLoadBalancingGame with strictly \
+    positive processing times (∀ i j, 0 < U.procTime i j), proves CostGame.HasFIP via \
+    lexicographic descent on descending sorted machine loads and deduces price of stability 1 \
+    (existence of a pure Nash equilibrium with makespan equal to optMakespan). Registered as an \
+    independent formulation (original := true, sources := []) because Vocking (NRTV 2007, Ch. 20) \
+    studies uniformly related machines only."
 
 register_result "load-balancing-max-weight-best-response-convergence" where
   title := "Linear-step convergence of max-weight best-response dynamics on identical machines"
@@ -240,14 +276,26 @@ register_result "load-balancing-related-pure-poa-log-over-log-log" where
 register_result "load-balancing-unrelated-unbounded-pure-poa" where
   title := "Unbounded pure price of anarchy on two unrelated machines"
   topic := "game theory"
-  sources := [
-    { paper := Vocking2007, theorem := unverified, locator := unverified }
-  ]
+  original := true
+  sources := []
   theorems := [
     UnrelatedLoadBalancingGame.exists_isPureNash_makespan_eq_mul_optMakespan
   ]
-  scope := "For every K ≥ 1, constructs a 2-job, 2-machine UnrelatedLoadBalancingGame with \
-    optMakespan = 1 and a pure Nash equilibrium of makespan K * optMakespan."
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review): verified \
+    UnrelatedLoadBalancingGame.exists_isPureNash_makespan_eq_mul_optMakespan in \
+    CslibFrontier/GameTheory/LoadBalancing/PurePoA.lean (line 667) is mathematically sound and \
+    confirmed Vocking (NRTV 2007, Ch. 20, pp. 517-542; \
+    https://www.cs.cmu.edu/~sandholm/cs15-892F13/algorithmic-game-theory.pdf, SHA-256 \
+    83084d9996024ca9) studies uniformly related machines only; removed Vocking2007 and \
+    reclassified as an independent formulation (original := true, sources := []) of the standard \
+    folklore 2-job, 2-machine construction."
+  scope := "Folklore 2-job, 2-machine unrelated load-balancing lower-bound construction: for \
+    every K ≥ 1, constructs an UnrelatedLoadBalancingGame with diagonal processing time K and \
+    off-diagonal processing time 1 having optMakespan = 1 and a pure Nash equilibrium of \
+    makespan K * optMakespan. Registered as an independent formulation (original := true, \
+    sources := []) because Vocking (NRTV 2007, Ch. 20) studies uniformly related machines only."
 
 register_result "load-balancing-mixed-nash-characterization-and-uniqueness" where
   title := "Mixed Nash deviation-cost characterization and uniqueness of totally mixed Nash \
@@ -293,17 +341,32 @@ register_result "load-balancing-mixed-nash-characterization-and-uniqueness" wher
     ([Vocking2007])."
 
 register_result "load-balancing-kp-two-identical-mixed-poa" where
-  title := "Koutsoupias–Papadimitriou exact 3 / 2 mixed price of anarchy on two identical machines"
+  title := "Koutsoupias-Papadimitriou exact 3 / 2 mixed price of anarchy on two identical machines"
   topic := "game theory"
   sources := [
-    { paper := KoutsoupiasPapadimitriou1999, theorem := unverified, locator := unverified },
-    { paper := Vocking2007, theorem := unverified, locator := unverified }
+    { paper := KoutsoupiasPapadimitriou1999,
+      theorem := "Theorems 1 and 2 (Section 2, two identical links)",
+      locator := "STACS 99 PDF (poa.pdf), Section 2, pp. 5-6 \
+        (LNCS 1563, pp. 404-413; also 2009 CSR §3 Theorems 1-2)" }
   ]
   theorems := [
     LoadBalancingGame.IsIdentical.expectedMakespan_le_three_halves_mul_optMakespan,
     LoadBalancingGame.isMixedNash_kpTwoUnitUniform,
     LoadBalancingGame.expectedMakespan_kpTwoUnitUniform
   ]
+  review := .agentReviewed
+  reviewNote := "Separate-context non-author AI primary-source check (Gemini, 2026-12-27, commit \
+    f8f729208858, #23185 / results/source-check-audit.md; not human review) against \
+    KoutsoupiasPapadimitriou1999 (STACS 99 PDF, Section 2, Theorems 1 and 2, pp. 5-6): all three \
+    theorems faithfully formalize the 3/2 mixed PoA upper bound on two identical machines and the \
+    2-unit-job uniform mixed NE tightness witness. Removed extraneous Vocking2007 from sources \
+    after full-text inspection of NRTV Ch. 20 (pp. 517-542) confirmed it does not state or prove \
+    this bound or witness. Pinned sources: http://www.cs.yale.edu/homes/jf/poa.pdf (SHA-256 \
+    64b8aec2c5b27c0f); \
+    https://www.cs.ox.ac.uk/people/elias.koutsoupias/Personal/Papers/worsteql.pdf (SHA-256 \
+    7fb9baf1d220d05c); \
+    https://raw.githubusercontent.com/ImaginationZ/CGT-MD2013/master/Noam%20Nisan%2C%20Tim%20Roughgarden%2C%20Eva%20Tardos%2C%20Vijay%20V.%20Vazirani%20Algorithmic%20game%20theory%20%202007.pdf \
+    (SHA-256 676e027e8455e608)."
   scope := "For any finite set of jobs with nonnegative weights on 2 identical machines, every \
     mixed Nash equilibrium p satisfies expectedMakespan p ≤ (3 / 2) * optMakespan \
     ([KoutsoupiasPapadimitriou1999]), attained with equality by the uniform mixed equilibrium on \
