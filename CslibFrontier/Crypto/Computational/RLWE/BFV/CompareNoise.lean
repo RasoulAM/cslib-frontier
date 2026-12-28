@@ -33,37 +33,54 @@ specializations, and exact `= 1` plaintext-shift sharpness theorems for homomorp
 (background: [Brakerski2012], [FanVercauteren2012], [SmartVercauteren2014], [Hoeffding1963],
 [Vershynin2018]):
 
-1. **Equality** (`bfvEqDecodeErrorGame`): checks whether `BFV.decrypt t` of `bfvEq` disagrees with
-   `Polynomial.aeval (m_a - m_b) (eqPoly t)`. Short-circuits `d = 0 ∨ t = 1` to `pure false` and
-   skips relinearization-key sampling when `t < 3`.
-2. **Selection** (`bfvSelectDecodeErrorGame`): checks whether `BFV.decrypt t` of `bfvSelect`
-   disagrees with `m_y + m_c * (m_x - m_y)`. Short-circuits `d = 0 ∨ t = 1` to `pure false` and
-   samples a relinearization key and three input ciphertexts whenever `¬ (d = 0 ∨ t = 1)`.
-3. **Sign** (`bfvSignDecodeErrorGame`): checks whether `BFV.decrypt t` of `bfvSign` disagrees with
-   `Polynomial.aeval m (signPoly t)`. Short-circuits `d = 0 ∨ t = 1` to `pure false` and skips
-   relinearization-key sampling when `t < 5`.
-4. **Strict half-range less-than** (`bfvLtDecodeErrorGame`): checks whether `BFV.decrypt t` of
-   `bfvLt` disagrees with `Polynomial.aeval (m_b - m_a) (ltPoly t)`. Short-circuits `d = 0 ∨ t = 1`
-   to `pure false` and samples a relinearization key and two input ciphertexts otherwise (for odd
-   `t`, `¬ (d = 0 ∨ t = 1)` forces `3 ≤ t`, so relinearization is always active).
+1. **Equality** (`bfvEqDecodeErrorGame`): over finite plaintext ring `[NeZero t]` on scalar
+   plaintexts `x_a, x_b : ZMod t` embedded via `algebraMap (ZMod t) (Negacyclic (ZMod t) d)`,
+   checks whether `BFV.decrypt t` of `bfvEq` disagrees with `if x_a = x_b then 1 else 0`.
+   Short-circuits subsingleton plaintext rings (`d = 0 ∨ Fintype.card (ZMod t) = 1`) to `pure false`
+   and skips relinearization-key sampling when `t < 3`.
+2. **Selection** (`bfvSelectDecodeErrorGame`): over finite plaintext ring `[NeZero t]` on arbitrary
+   ring plaintexts `m_c, m_x, m_y : Negacyclic (ZMod t) d`, checks whether `BFV.decrypt t` of
+   `bfvSelect` disagrees with `m_y + m_c * (m_x - m_y)`. Short-circuits
+   `d = 0 ∨ Fintype.card (ZMod t) = 1` to `pure false` and samples a relinearization key and three
+   input ciphertexts otherwise.
+3. **Sign** (`bfvSignDecodeErrorGame`): over finite plaintext ring `[NeZero t]` on scalar plaintext
+   `x : ZMod t` embedded via `algebraMap (ZMod t) (Negacyclic (ZMod t) d)`, checks whether
+   `BFV.decrypt t` of `bfvSign` disagrees with
+   `if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1`. Short-circuits
+   `d = 0 ∨ Fintype.card (ZMod t) = 1` to `pure false` and skips relinearization-key sampling when
+   `t < 5`.
+4. **Strict half-range less-than** (`bfvLtDecodeErrorGame`): over finite plaintext ring `[NeZero t]`
+   on scalar plaintexts `x_a, x_b : ZMod t` embedded via
+   `algebraMap (ZMod t) (Negacyclic (ZMod t) d)`, checks whether `BFV.decrypt t` of `bfvLt`
+   disagrees with `if x_a.val < x_b.val then 1 else 0`. Short-circuits
+   `d = 0 ∨ Fintype.card (ZMod t) = 1` to `pure false` and samples a relinearization key and two
+   input ciphertexts otherwise.
 
 ## Scope
 
 * Complements `CslibFrontier/Crypto/Computational/RLWE/BFV/Compare.lean` (deterministic
-  `bfvEq`, `bfvSelect`, `bfvSign`, `bfvLt` and worst-case `ℓ_∞` noise bounds) and mirrors
-  `CslibFrontier/Crypto/Computational/RLWE/BFV/PolyEvalBSGSNoise.lean`.
+  `bfvEq`, `bfvSelect`, `bfvSign`, `bfvLt`, semantic scalar correctness
+  `bfv{Eq,Select,Sign,Lt}_decrypt_correct`, and worst-case `ℓ_∞` noise bounds) and mirrors
+  `CslibFrontier/Crypto/Computational/RLWE/BFV/PolyEvalBSGSNoise.lean` and
+  `CslibFrontier/Crypto/Computational/RLWE/BGV/CompareNoise.lean`.
+* All four game definitions require `[NeZero t]` (finite plaintext ring `ZMod t`, excluding `t = 0`
+  where `ZMod 0 = ℤ` and `BFV.decrypt 0` collapses identically to `0`).
+* Because `eqPoly t`, `signPoly t`, and `ltPoly t` rely on Fermat's Little Theorem over `ZMod t`,
+  the comparison tail-union, sub-Gaussian, and shift-sharpness theorems require `[Fact t.Prime]`
+  (plus `t ≠ 2` for `bfvSign*` and `bfvLt*`, and half-range bounds
+  `x_a.val, x_b.val ≤ (t - 1) / 2` for `bfvLt*`) and operate on scalar plaintexts `ZMod t`
+  embedded across arbitrary ring degree `d` (covering `t = 2` and unsplit `t = 3, d = 2`).
+  Affine selection `bfvSelect*` holds over arbitrary `Negacyclic (ZMod t) d` with `[NeZero t]`.
 * All bounds hold for arbitrary `q` with `[NeZero q]` without requiring `t ∣ q`; the remainder
   `q % t` is accounted for explicitly through `bfv*Noise` and `phase_encrypt_add_shift`.
 * On `bfvEqDecodeErrorGame_le*`, `hq_decomp`, `hs`/`hsub_s`, and `hksk`/`hsub_ksk` are guarded on
   `d ≠ 0 → 3 ≤ t →` (skipping RLK at `t = 2`); on `bfvSignDecodeErrorGame_le*`, they are guarded
-  on `d ≠ 0 → 5 ≤ t →` (skipping RLK at `t = 3`); on `bfvSelect*` and `bfvLt*`, relinearization
-  is always active whenever `¬ (d = 0 ∨ t = 1)` (with odd `t` excluding `t = 2` for `bfvLt`).
-  On the `_shift_eq_one` theorems for `bfvEq` and `bfvSign`, those hypotheses are guarded on bare
-  `3 ≤ t →` and `5 ≤ t →` (since `hne` already rules out `d = 0`). Theorems for `bfvSign*` and
-  `bfvLt*` derive `NeZero t` from `Odd t`.
-* Every `_shift_eq_one` theorem derives `¬ (d = 0 ∨ t = 1)` from its output-change hypothesis
-  `hne`. Uniform mask sampling requires `[NeZero q]` (separately, `hdec` implies `0 < q`, though
-  the typeclass is not derived from it).
+  on `d ≠ 0 → 5 ≤ t →` (skipping RLK at `t = 3`); on `bfvLtDecodeErrorGame_le*`, `t ≠ 2` with
+  `[Fact t.Prime]` forces `3 ≤ t`, so relinearization is active whenever `d ≠ 0`; on `bfvSelect*`,
+  relinearization is active whenever `¬ (d = 0 ∨ t = 1)`. On the `_shift_eq_one` theorems for
+  `bfvEq` and `bfvSign`, those hypotheses are guarded on `3 ≤ t →` and `5 ≤ t →`.
+* Uniform mask sampling requires `[NeZero q]` (separately, `hdec` implies `0 < q`, though the
+  typeclass is not derived from it).
 * Sub-Gaussian theorems carry no positivity assumption on variance-proxy parameters `σ : ℝ≥0`: at
   `σ = 0`, Lean's division-by-zero convention yields `Real.exp (-((B + 1 : ℕ) : ℝ) ^ 2 / 0) = 1`,
   giving a valid (trivial) upper bound matching `HasSubgaussianMGF`.
@@ -168,16 +185,19 @@ private theorem toOuterMeasure_twoInput_condKey_le {d q ℓ b B_s B_ksk B_a B_b 
 
 /-! ### 2. Homomorphic Equality (`bfvEq`) -/
 
-/-- Probabilistic decoding-error game for `bfvEq`: returns `pure false` on subsingleton plaintext
-rings (`d = 0 ∨ t = 1`), skips relinearization-key sampling when `t < 3`, and otherwise checks
-whether `decrypt t (castPoly s) (bfvEq t b ℓ rlk ct_a ct_b)` disagrees with
-`Polynomial.aeval (m_a - m_b) (eqPoly t)`. -/
-@[expose] noncomputable def bfvEqDecodeErrorGame {d t : ℕ} (q : ℕ) [NeZero q]
+/-- Semantic probabilistic decoding-error game for `bfvEq` on scalar plaintexts `x_a, x_b : ZMod t`
+over a finite plaintext modulus `[NeZero t]`: returns `pure false` on subsingleton plaintext rings
+(`d = 0 ∨ Fintype.card (ZMod t) = 1`), skips relinearization-key sampling when `t < 3`, and
+otherwise checks whether `decrypt t (castPoly s) (bfvEq t b ℓ rlk ct_a ct_b)` disagrees with
+`if x_a = x_b then 1 else 0`. -/
+@[expose] noncomputable def bfvEqDecodeErrorGame {d t : ℕ} [NeZero t] (q : ℕ) [NeZero q]
     (b ℓ : ℕ) (secretLaw errALaw errBLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m_a m_b : Negacyclic (ZMod t) d) : Game :=
-  let out := Polynomial.aeval (m_a - m_b) (eqPoly t)
+    (x_a x_b : ZMod t) : Game :=
+  let m_a := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a
+  let m_b := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b
+  let out : Negacyclic (ZMod t) d := if x_a = x_b then 1 else 0
   let emptyRLK : KeySwitchKey d q ℓ := ⟨fun _ => ⟨0, 0⟩⟩
-  if d = 0 ∨ t = 1 then pure false
+  if d = 0 ∨ Fintype.card (ZMod t) = 1 then pure false
   else if 3 ≤ t then
     secretLaw.bind fun s =>
       (kskLaw ℓ b (rlkErrLaw.map (castPoly (q := q)))
@@ -199,51 +219,53 @@ whether `decrypt t (castPoly s) (bfvEq t b ℓ rlk ct_a ct_b)` disagrees with
                 (bfvEq t b ℓ emptyRLK (encrypt t (castPoly s) a_a e_a m_a)
                   (encrypt t (castPoly s) a_b e_b m_b)) ≠ out)
 
-/-- Sharp tail-union bound for `bfvEqDecodeErrorGame`: returns `0` at `d = 0 ∨ t = 1`, and drops
-`δ_s + ℓ * δ_ksk` when `t < 3`. -/
-theorem succProbability_bfvEqDecodeErrorGame_le {d t q : ℕ} [NeZero t] [NeZero q]
+/-- Sharp tail-union bound for `bfvEqDecodeErrorGame` over prime `ZMod t`: returns `0` at `d = 0`,
+and drops `δ_s + ℓ * δ_ksk` when `t < 3` (i.e. `t = 2`). -/
+theorem succProbability_bfvEqDecodeErrorGame_le {d t q : ℕ} [Fact t.Prime] [NeZero q]
     (b ℓ B_ksk B_s B_a B_b : ℕ)
     (secretLaw errALaw errBLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m_a m_b : Negacyclic (ZMod t) d)
+    (x_a x_b : ZMod t)
     (hq_decomp : d ≠ 0 → 3 ≤ t → q ≤ 2 ^ (ℓ * b))
-    (hdec : ¬ (d = 0 ∨ t = 1) →
+    (hdec : d ≠ 0 →
       2 * (t * bfvEqNoise d t q b ℓ B_ksk B_s B_a B_b + (q % t) * (t - 1)) < q)
     (δ_s δ_a δ_b δ_ksk : ℝ≥0)
     (hs : d ≠ 0 → 3 ≤ t →
       secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (B_s : ℤ)} ≤ δ_s)
-    (ha : ¬ (d = 0 ∨ t = 1) →
+    (ha : d ≠ 0 →
       errALaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_a : ℤ)} ≤ δ_a)
-    (hb : ¬ (d = 0 ∨ t = 1) →
+    (hb : d ≠ 0 →
       errBLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_b : ℤ)} ≤ δ_b)
     (hksk : d ≠ 0 → 3 ≤ t →
       rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ δ_ksk) :
-    (bfvEqDecodeErrorGame q b ℓ secretLaw errALaw errBLaw rlkErrLaw m_a m_b).succProbability ≤
-      if d = 0 ∨ t = 1 then 0
+    (bfvEqDecodeErrorGame q b ℓ secretLaw errALaw errBLaw rlkErrLaw x_a x_b).succProbability ≤
+      if d = 0 then 0
       else δ_a + δ_b + if 3 ≤ t then δ_s + (ℓ : ℝ≥0) * δ_ksk else 0 := by
-  by_cases hdeg : d = 0 ∨ t = 1
-  · simp [bfvEqDecodeErrorGame, hdeg, Game.succProbability]
-  have hd0 : d ≠ 0 := fun h => hdeg (Or.inl h)
-  simp only [hdeg, ↓reduceIte]
+  by_cases hd0 : d = 0
+  · simp [bfvEqDecodeErrorGame, hd0, Game.succProbability]
+  have ht1 : t ≠ 1 := (Fact.out : t.Prime).ne_one
+  simp only [hd0, ↓reduceIte]
   unfold bfvEqDecodeErrorGame
-  simp only [hdeg, ↓reduceIte]
+  simp only [ZMod.card, hd0, ht1, or_self, ↓reduceIte]
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   rw [add_comm]
   exact toOuterMeasure_twoInput_condKey_le (3 ≤ t) secretLaw errALaw errBLaw rlkErrLaw {true}
-    δ_s δ_ksk δ_a δ_b (hs hd0) (hksk hd0) (ha hdeg) (hb hdeg) _
+    δ_s δ_ksk δ_a δ_b (hs hd0) (hksk hd0) (ha hd0) (hb hd0) _
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
-      have hok := bfvEq_decrypt_eq_aeval s rlk (encrypt t (castPoly s) a_a e_a m_a)
-        (encrypt t (castPoly s) a_b e_b m_b) m_a m_b e_a e_b
-        (phase_encrypt t (castPoly s) a_a e_a m_a) (phase_encrypt t (castPoly s) a_b e_b m_b)
+      have hok := bfvEq_decrypt_correct s rlk
+        (encrypt t (castPoly s) a_a e_a (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a))
+        (encrypt t (castPoly s) a_b e_b (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b))
+        x_a x_b e_a e_b
+        (phase_encrypt t (castPoly s) a_a e_a _) (phase_encrypt t (castPoly s) a_b e_b _)
         he_a he_b (fun ht3 => by
           obtain ⟨e_rlk, hk, hbd⟩ := hrlk' ht3
-          exact ⟨hq_decomp hd0 ht3, hs' ht3, e_rlk, hk, hbd⟩) (hdec hdeg)
+          exact ⟨hq_decomp hd0 ht3, hs' ht3, e_rlk, hk, hbd⟩) (hdec hd0)
       simp [hok]
 
 /-- Independent sub-Gaussian tail specialization of
 `succProbability_bfvEqDecodeErrorGame_le` with distinct finite coordinate carriers and unguarded
 variance proxies `σ_s, σ_a, σ_b, σ_ksk : ℝ≥0`. -/
 theorem succProbability_bfvEqDecodeErrorGame_le_of_subgaussian
-    {d t q : ℕ} [NeZero t] [NeZero q] {Ω_s Ω_a Ω_b Ω_ksk : Type*}
+    {d t q : ℕ} [Fact t.Prime] [NeZero q] {Ω_s Ω_a Ω_b Ω_ksk : Type*}
     [Finite Ω_s] [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
     [Finite Ω_a] [MeasurableSpace Ω_a] [MeasurableSingletonClass Ω_a]
     [Finite Ω_b] [MeasurableSpace Ω_b] [MeasurableSingletonClass Ω_b]
@@ -255,23 +277,23 @@ theorem succProbability_bfvEqDecodeErrorGame_le_of_subgaussian
     (val_ksk : Ω_ksk → ℤ) (μ_ksk : Fin d → PMF Ω_ksk) (σ_ksk : ℝ≥0)
     (hsub_s : d ≠ 0 → 3 ≤ t →
       ∀ i, HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s i).toMeasure)
-    (hsub_a : ¬ (d = 0 ∨ t = 1) →
+    (hsub_a : d ≠ 0 →
       ∀ i, HasSubgaussianMGF (fun x => (val_a x : ℝ)) (σ_a ^ 2) (μ_a i).toMeasure)
-    (hsub_b : ¬ (d = 0 ∨ t = 1) →
+    (hsub_b : d ≠ 0 →
       ∀ i, HasSubgaussianMGF (fun x => (val_b x : ℝ)) (σ_b ^ 2) (μ_b i).toMeasure)
     (hsub_ksk : d ≠ 0 → 3 ≤ t →
       ∀ i, HasSubgaussianMGF (fun x => (val_ksk x : ℝ)) (σ_ksk ^ 2) (μ_ksk i).toMeasure)
-    (m_a m_b : Negacyclic (ZMod t) d)
+    (x_a x_b : ZMod t)
     (hq_decomp : d ≠ 0 → 3 ≤ t → q ≤ 2 ^ (ℓ * b))
-    (hdec : ¬ (d = 0 ∨ t = 1) →
+    (hdec : d ≠ 0 →
       2 * (t * bfvEqNoise d t q b ℓ B_ksk B_s B_a B_b + (q % t) * (t - 1)) < q) :
     (bfvEqDecodeErrorGame q b ℓ
       ((Probability.PMF.pi μ_s).map fun ω => Negacyclic.ofCoeffs fun i => val_s (ω i))
       ((Probability.PMF.pi μ_a).map fun ω => Negacyclic.ofCoeffs fun i => val_a (ω i))
       ((Probability.PMF.pi μ_b).map fun ω => Negacyclic.ofCoeffs fun i => val_b (ω i))
       ((Probability.PMF.pi μ_ksk).map fun ω => Negacyclic.ofCoeffs fun i => val_ksk (ω i))
-      m_a m_b).succProbability ≤
-      if d = 0 ∨ t = 1 then 0
+      x_a x_b).succProbability ≤
+      if d = 0 then 0
       else
         Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B_a + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_a : ℝ) ^ 2)))) +
         Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B_b + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_b : ℝ) ^ 2)))) +
@@ -281,34 +303,43 @@ theorem succProbability_bfvEqDecodeErrorGame_le_of_subgaussian
           (ℓ : ℝ≥0) * Real.toNNReal
             ((d : ℝ) * (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ksk : ℝ) ^ 2))))
         else 0 :=
-  succProbability_bfvEqDecodeErrorGame_le b ℓ B_ksk B_s B_a B_b _ _ _ _ m_a m_b
+  succProbability_bfvEqDecodeErrorGame_le b ℓ B_ksk B_s B_a B_b _ _ _ _ x_a x_b
     hq_decomp hdec _ _ _ _
     (fun hd0 ht3 => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd0 ht3))
-    (fun hdeg => toOuterMeasure_polyOfCoeffLaw_le μ_a val_a σ_a B_a (hsub_a hdeg))
-    (fun hdeg => toOuterMeasure_polyOfCoeffLaw_le μ_b val_b σ_b B_b (hsub_b hdeg))
+    (fun hd0 => toOuterMeasure_polyOfCoeffLaw_le μ_a val_a σ_a B_a (hsub_a hd0))
+    (fun hd0 => toOuterMeasure_polyOfCoeffLaw_le μ_b val_b σ_b B_b (hsub_b hd0))
     (fun hd0 ht3 => toOuterMeasure_polyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hd0 ht3))
 
-/-- Exact `= 1` plaintext-shift sharpness for `bfvEqDecodeErrorGame`: shifting `errALaw` by
-`(delta q t : ℤ) • plainLift δm` whenever `aeval (m_a + δm - m_b) (eqPoly t) ≠
-aeval (m_a - m_b) (eqPoly t)` forces decoding error on every supported draw, tracking the exact
-wrap-around noise `B_a + q % t` for all `q`. -/
-theorem succProbability_bfvEqDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZero t] [NeZero q]
-    (b ℓ B_ksk B_s B_a B_b : ℕ)
+/-- Exact `= 1` plaintext-shift sharpness for `bfvEqDecodeErrorGame`: over prime `ZMod t` with
+`d ≠ 0`, shifting `errALaw` by
+`(delta q t : ℤ) • plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)` whenever
+`decide (x_a + δx = x_b) ≠ decide (x_a = x_b)` forces semantic equality decoding failure on every
+supported draw, tracking the exact wrap-around noise `B_a + q % t` for all `q`. -/
+theorem succProbability_bfvEqDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact t.Prime] [NeZero q]
+    (hd : d ≠ 0) (b ℓ B_ksk B_s B_a B_b : ℕ)
     (secretLaw errALaw errBLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m_a m_b δm : Negacyclic (ZMod t) d)
-    (hne : Polynomial.aeval (m_a + δm - m_b) (eqPoly t) ≠
-      Polynomial.aeval (m_a - m_b) (eqPoly t))
+    (x_a x_b δx : ZMod t)
+    (hne : decide (x_a + δx = x_b) ≠ decide (x_a = x_b))
     (hq_decomp : 3 ≤ t → q ≤ 2 ^ (ℓ * b))
     (hdec : 2 * (t * bfvEqNoise d t q b ℓ B_ksk B_s (B_a + q % t) B_b + (q % t) * (t - 1)) < q)
     (hs_supp : 3 ≤ t → ∀ s ∈ secretLaw.support, ∀ i, |s.coeffs i| ≤ (B_s : ℤ))
     (ha_supp : ∀ e ∈ errALaw.support, ∀ i, |e.coeffs i| ≤ (B_a : ℤ))
     (hb_supp : ∀ e ∈ errBLaw.support, ∀ i, |e.coeffs i| ≤ (B_b : ℤ))
     (hksk_supp : 3 ≤ t → ∀ e ∈ rlkErrLaw.support, ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)) :
-    let e_shift : Negacyclic ℤ d := (delta q t : ℤ) • plainLift δm
+    let e_shift : Negacyclic ℤ d :=
+      (delta q t : ℤ) • plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)
     (bfvEqDecodeErrorGame q b ℓ secretLaw (errALaw.map (· + e_shift)) errBLaw rlkErrLaw
-      m_a m_b).succProbability = 1 := by
+      x_a x_b).succProbability = 1 := by
   intro e_shift
-  have hdeg : ¬ (d = 0 ∨ t = 1) := not_deg_of_ne hne
+  have ht1 : t ≠ 1 := (Fact.out : t.Prime).ne_one
+  have hout_ne : (if x_a + δx = x_b then (1 : Negacyclic (ZMod t) d) else 0) ≠
+      if x_a = x_b then 1 else 0 := fun h => by
+    have h0 := congrArg (fun p : Negacyclic (ZMod t) d => p.coeffs ⟨0, Nat.pos_of_ne_zero hd⟩) h
+    by_cases h1 : x_a + δx = x_b <;> by_cases h2 : x_a = x_b
+    · exact hne (by rw [decide_eq_true h1, decide_eq_true h2])
+    · simp [ite_eq_left h1, ite_eq_right h2] at h0
+    · simp [ite_eq_right h1, ite_eq_left h2] at h0
+    · exact hne (by rw [decide_eq_false h1, decide_eq_false h2])
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   have hzero := toOuterMeasure_twoInput_condKey_le (q := q) (ℓ := ℓ) (b := b)
     (B_s := B_s) (B_ksk := B_ksk) (3 ≤ t) secretLaw errALaw errBLaw rlkErrLaw {false} 0 0 0 0
@@ -317,35 +348,43 @@ theorem succProbability_bfvEqDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZero 
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp ha_supp)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hb_supp)
     (fun s rlk a_a e_a a_b e_b => decide (decrypt t (castPoly s)
-      (bfvEq t b ℓ rlk (encrypt t (castPoly s) a_a (e_a + e_shift) m_a)
-        (encrypt t (castPoly s) a_b e_b m_b)) ≠ Polynomial.aeval (m_a - m_b) (eqPoly t)))
+      (bfvEq t b ℓ rlk
+        (encrypt t (castPoly s) a_a (e_a + e_shift)
+          (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a))
+        (encrypt t (castPoly s) a_b e_b
+          (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b))) ≠
+      if x_a = x_b then 1 else 0))
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
-      obtain ⟨hph_a, hv_a⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_a e_a he_a m_a δm
-      have hok := bfvEq_decrypt_eq_aeval s rlk
-        (encrypt t (castPoly s) a_a (e_a + e_shift) m_a)
-        (encrypt t (castPoly s) a_b e_b m_b) (m_a + δm) m_b _ e_b
-        hph_a (phase_encrypt t (castPoly s) a_b e_b m_b) hv_a he_b
+      obtain ⟨hph_a, hv_a⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_a e_a he_a
+        (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a)
+        (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)
+      rw [← map_add] at hph_a
+      have hok := bfvEq_decrypt_correct s rlk
+        (encrypt t (castPoly s) a_a (e_a + e_shift) _)
+        (encrypt t (castPoly s) a_b e_b _) (x_a + δx) x_b _ e_b
+        hph_a (phase_encrypt t (castPoly s) a_b e_b _) hv_a he_b
         (fun ht3 => by
           obtain ⟨e_rlk, hk, hbd⟩ := hrlk' ht3
           exact ⟨hq_decomp ht3, hs' ht3, e_rlk, hk, hbd⟩) hdec
-      simp [hok, hne]
+      simp [hok, hout_ne]
   by_cases ht3 : 3 ≤ t
-  · simpa only [bfvEqDecodeErrorGame, hdeg, ht3, ↓reduceIte, PMF.bind_map, Function.comp_def,
-      mul_zero, add_zero, ENNReal.coe_zero] using hzero
-  · simpa only [bfvEqDecodeErrorGame, hdeg, ht3, ↓reduceIte, PMF.bind_map, Function.comp_def,
-      add_zero, ENNReal.coe_zero] using hzero
+  · simpa only [bfvEqDecodeErrorGame, ZMod.card, hd, ht1, or_self, ht3, ↓reduceIte, PMF.bind_map,
+      Function.comp_def, mul_zero, add_zero, ENNReal.coe_zero] using hzero
+  · simpa only [bfvEqDecodeErrorGame, ZMod.card, hd, ht1, or_self, ht3, ↓reduceIte, PMF.bind_map,
+      Function.comp_def, add_zero, ENNReal.coe_zero] using hzero
 
 /-! ### 3. Homomorphic Selection (`bfvSelect`) -/
 
-/-- Probabilistic decoding-error game for `bfvSelect`: returns `pure false` on subsingleton
-plaintext rings (`d = 0 ∨ t = 1`), and otherwise samples a secret, relinearization key, and three
-input ciphertexts and checks whether `decrypt t (castPoly s) (bfvSelect t b ℓ rlk ct_c ct_x ct_y)`
-disagrees with `m_y + m_c * (m_x - m_y)`. -/
-@[expose] noncomputable def bfvSelectDecodeErrorGame {d t : ℕ} (q : ℕ) [NeZero q]
+/-- Probabilistic decoding-error game for `bfvSelect` over a finite plaintext modulus `[NeZero t]`:
+returns `pure false` on subsingleton plaintext rings (`d = 0 ∨ Fintype.card (ZMod t) = 1`), and
+otherwise samples a secret, relinearization key, and three input ciphertexts and checks whether
+`decrypt t (castPoly s) (bfvSelect t b ℓ rlk ct_c ct_x ct_y)` disagrees with
+`m_y + m_c * (m_x - m_y)`. -/
+@[expose] noncomputable def bfvSelectDecodeErrorGame {d t : ℕ} [NeZero t] (q : ℕ) [NeZero q]
     (b ℓ : ℕ) (secretLaw errCLaw errXLaw errYLaw rlkErrLaw : PMF (Negacyclic ℤ d))
     (m_c m_x m_y : Negacyclic (ZMod t) d) : Game :=
   let out := m_y + m_c * (m_x - m_y)
-  if d = 0 ∨ t = 1 then pure false
+  if d = 0 ∨ Fintype.card (ZMod t) = 1 then pure false
   else
     secretLaw.bind fun s =>
       (kskLaw ℓ b (rlkErrLaw.map (castPoly (q := q)))
@@ -386,10 +425,10 @@ theorem succProbability_bfvSelectDecodeErrorGame_le {d t q : ℕ} [NeZero t] [Ne
       if d = 0 ∨ t = 1 then 0
       else δ_c + δ_x + δ_y + δ_s + (ℓ : ℝ≥0) * δ_ksk := by
   by_cases hdeg : d = 0 ∨ t = 1
-  · simp [bfvSelectDecodeErrorGame, hdeg, Game.succProbability]
+  · simp [bfvSelectDecodeErrorGame, ZMod.card, hdeg, Game.succProbability]
   simp only [hdeg, ↓reduceIte]
   unfold bfvSelectDecodeErrorGame
-  simp only [hdeg, ↓reduceIte]
+  simp only [ZMod.card, hdeg, ↓reduceIte]
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   have hrearr : δ_c + δ_x + δ_y + δ_s + (ℓ : ℝ≥0) * δ_ksk =
       δ_s + ((ℓ : ℝ≥0) * δ_ksk + (δ_c + (δ_x + δ_y))) := by ring
@@ -484,7 +523,7 @@ theorem succProbability_bfvSelectDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZ
   have hdeg : ¬ (d = 0 ∨ t = 1) := not_deg_of_ne hne
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   unfold bfvSelectDecodeErrorGame
-  simp only [hdeg, ↓reduceIte, PMF.bind_map, Function.comp_def]
+  simp only [ZMod.card, hdeg, ↓reduceIte, PMF.bind_map, Function.comp_def]
   refine (ThresholdFHE.toOuterMeasure_bind_tail_le secretLaw _ _ {false} (err := 0)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hs_supp) fun s hs' => ?_).trans_eq
     (by simp only [add_zero, ENNReal.coe_zero])
@@ -509,16 +548,19 @@ theorem succProbability_bfvSelectDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZ
 
 /-! ### 4. Homomorphic Sign (`bfvSign`) -/
 
-/-- Probabilistic decoding-error game for `bfvSign`: returns `pure false` on subsingleton plaintext
-rings (`d = 0 ∨ t = 1`), skips relinearization-key sampling when `t < 5`, and otherwise checks
-whether `decrypt t (castPoly s) (bfvSign t b ℓ rlk ct)` disagrees with
-`Polynomial.aeval m (signPoly t)`. -/
-@[expose] noncomputable def bfvSignDecodeErrorGame {d t : ℕ} (q : ℕ) [NeZero q]
+/-- Semantic probabilistic decoding-error game for `bfvSign` on scalar plaintext `x : ZMod t` over
+a finite plaintext modulus `[NeZero t]`: returns `pure false` on subsingleton plaintext rings
+(`d = 0 ∨ Fintype.card (ZMod t) = 1`), skips relinearization-key sampling when `t < 5`, and
+otherwise checks whether `decrypt t (castPoly s) (bfvSign t b ℓ rlk ct)` disagrees with
+`if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1`. -/
+@[expose] noncomputable def bfvSignDecodeErrorGame {d t : ℕ} [NeZero t] (q : ℕ) [NeZero q]
     (b ℓ : ℕ) (secretLaw inErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m : Negacyclic (ZMod t) d) : Game :=
-  let out := Polynomial.aeval m (signPoly t)
+    (x : ZMod t) : Game :=
+  let m := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x
+  let out : Negacyclic (ZMod t) d :=
+    if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1
   let emptyRLK : KeySwitchKey d q ℓ := ⟨fun _ => ⟨0, 0⟩⟩
-  if d = 0 ∨ t = 1 then pure false
+  if d = 0 ∨ Fintype.card (ZMod t) = 1 then pure false
   else if 5 ≤ t then
     secretLaw.bind fun s =>
       (kskLaw ℓ b (rlkErrLaw.map (castPoly (q := q)))
@@ -534,49 +576,49 @@ whether `decrypt t (castPoly s) (bfvSign t b ℓ rlk ct)` disagrees with
           decide (decrypt t (castPoly s)
             (bfvSign t b ℓ emptyRLK (encrypt t (castPoly s) a e_in m)) ≠ out)
 
-/-- Sharp tail-union bound for `bfvSignDecodeErrorGame`: for odd `t`, returns `0` at `d = 0 ∨ t = 1`
-and drops `δ_s + ℓ * δ_ksk` when `t < 5`. -/
-theorem succProbability_bfvSignDecodeErrorGame_le {d t q : ℕ} [NeZero q] (ht : Odd t)
-    (b ℓ B_ksk B_s B_in : ℕ)
+/-- Sharp tail-union bound for `bfvSignDecodeErrorGame`: for odd prime `t`, returns `0` at `d = 0`
+and drops `δ_s + ℓ * δ_ksk` when `t < 5` (i.e. `t = 3`). -/
+theorem succProbability_bfvSignDecodeErrorGame_le {d t q : ℕ} [Fact t.Prime] [NeZero q]
+    (ht2 : t ≠ 2) (b ℓ B_ksk B_s B_in : ℕ)
     (secretLaw inErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m : Negacyclic (ZMod t) d)
+    (x : ZMod t)
     (hq_decomp : d ≠ 0 → 5 ≤ t → q ≤ 2 ^ (ℓ * b))
-    (hdec : ¬ (d = 0 ∨ t = 1) →
+    (hdec : d ≠ 0 →
       2 * (t * bfvSignNoise d t q b ℓ B_ksk B_s B_in + (q % t) * (t - 1)) < q)
     (δ_s δ_in δ_ksk : ℝ≥0)
     (hs : d ≠ 0 → 5 ≤ t →
       secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (B_s : ℤ)} ≤ δ_s)
-    (hin : ¬ (d = 0 ∨ t = 1) →
+    (hin : d ≠ 0 →
       inErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_in : ℤ)} ≤ δ_in)
     (hksk : d ≠ 0 → 5 ≤ t →
       rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ δ_ksk) :
-    (bfvSignDecodeErrorGame q b ℓ secretLaw inErrLaw rlkErrLaw m).succProbability ≤
-      if d = 0 ∨ t = 1 then 0
+    (bfvSignDecodeErrorGame q b ℓ secretLaw inErrLaw rlkErrLaw x).succProbability ≤
+      if d = 0 then 0
       else δ_in + if 5 ≤ t then δ_s + (ℓ : ℝ≥0) * δ_ksk else 0 := by
-  have : NeZero t := ⟨ht.pos.ne'⟩
-  by_cases hdeg : d = 0 ∨ t = 1
-  · simp [bfvSignDecodeErrorGame, hdeg, Game.succProbability]
-  have hd0 : d ≠ 0 := fun h => hdeg (Or.inl h)
-  simp only [hdeg, ↓reduceIte]
+  by_cases hd0 : d = 0
+  · simp [bfvSignDecodeErrorGame, hd0, Game.succProbability]
+  have ht1 : t ≠ 1 := (Fact.out : t.Prime).ne_one
+  simp only [hd0, ↓reduceIte]
   unfold bfvSignDecodeErrorGame
-  simp only [hdeg, ↓reduceIte]
+  simp only [ZMod.card, hd0, ht1, or_self, ↓reduceIte]
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   rw [add_comm]
   refine toOuterMeasure_rlkCond_bind_le (5 ≤ t) secretLaw rlkErrLaw {true} δ_s δ_ksk δ_in
     (hs hd0) (fun ht5 _ => hksk hd0 ht5) _ fun s rlk hs' hrlk' => ?_
-  refine toOuterMeasure_encMap_le inErrLaw {true} (hin hdeg) _ fun a e_in he_in => ?_
-  have hok := bfvSign_decrypt_eq_aeval ht s rlk (encrypt t (castPoly s) a e_in m) m e_in
-    (phase_encrypt t (castPoly s) a e_in m) he_in
+  refine toOuterMeasure_encMap_le inErrLaw {true} (hin hd0) _ fun a e_in he_in => ?_
+  have hok := bfvSign_decrypt_correct ht2 s rlk
+    (encrypt t (castPoly s) a e_in (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x)) x e_in
+    (phase_encrypt t (castPoly s) a e_in _) he_in
     (fun ht5 => by
       obtain ⟨e_rlk, hk, hbd⟩ := hrlk' ht5
-      exact ⟨hq_decomp hd0 ht5, hs' ht5, e_rlk, hk, hbd⟩) (hdec hdeg)
+      exact ⟨hq_decomp hd0 ht5, hs' ht5, e_rlk, hk, hbd⟩) (hdec hd0)
   simp [hok]
 
 /-- Independent sub-Gaussian tail specialization of
 `succProbability_bfvSignDecodeErrorGame_le` with distinct finite coordinate carriers and unguarded
 variance proxies `σ_s, σ_in, σ_ksk : ℝ≥0`. -/
 theorem succProbability_bfvSignDecodeErrorGame_le_of_subgaussian
-    {d t q : ℕ} [NeZero q] (ht : Odd t) {Ω_s Ω_in Ω_ksk : Type*}
+    {d t q : ℕ} [Fact t.Prime] [NeZero q] (ht2 : t ≠ 2) {Ω_s Ω_in Ω_ksk : Type*}
     [Finite Ω_s] [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
     [Finite Ω_in] [MeasurableSpace Ω_in] [MeasurableSingletonClass Ω_in]
     [Finite Ω_ksk] [MeasurableSpace Ω_ksk] [MeasurableSingletonClass Ω_ksk]
@@ -586,20 +628,20 @@ theorem succProbability_bfvSignDecodeErrorGame_le_of_subgaussian
     (val_ksk : Ω_ksk → ℤ) (μ_ksk : Fin d → PMF Ω_ksk) (σ_ksk : ℝ≥0)
     (hsub_s : d ≠ 0 → 5 ≤ t →
       ∀ i, HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s i).toMeasure)
-    (hsub_in : ¬ (d = 0 ∨ t = 1) →
+    (hsub_in : d ≠ 0 →
       ∀ i, HasSubgaussianMGF (fun x => (val_in x : ℝ)) (σ_in ^ 2) (μ_in i).toMeasure)
     (hsub_ksk : d ≠ 0 → 5 ≤ t →
       ∀ i, HasSubgaussianMGF (fun x => (val_ksk x : ℝ)) (σ_ksk ^ 2) (μ_ksk i).toMeasure)
-    (m : Negacyclic (ZMod t) d)
+    (x : ZMod t)
     (hq_decomp : d ≠ 0 → 5 ≤ t → q ≤ 2 ^ (ℓ * b))
-    (hdec : ¬ (d = 0 ∨ t = 1) →
+    (hdec : d ≠ 0 →
       2 * (t * bfvSignNoise d t q b ℓ B_ksk B_s B_in + (q % t) * (t - 1)) < q) :
     (bfvSignDecodeErrorGame q b ℓ
       ((Probability.PMF.pi μ_s).map fun ω => Negacyclic.ofCoeffs fun i => val_s (ω i))
       ((Probability.PMF.pi μ_in).map fun ω => Negacyclic.ofCoeffs fun i => val_in (ω i))
       ((Probability.PMF.pi μ_ksk).map fun ω => Negacyclic.ofCoeffs fun i => val_ksk (ω i))
-      m).succProbability ≤
-      if d = 0 ∨ t = 1 then 0
+      x).succProbability ≤
+      if d = 0 then 0
       else
         Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B_in + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_in : ℝ) ^ 2))))
         + if 5 ≤ t then
@@ -608,31 +650,41 @@ theorem succProbability_bfvSignDecodeErrorGame_le_of_subgaussian
             (ℓ : ℝ≥0) * Real.toNNReal
               ((d : ℝ) * (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ksk : ℝ) ^ 2))))
           else 0 :=
-  succProbability_bfvSignDecodeErrorGame_le ht b ℓ B_ksk B_s B_in _ _ _ m hq_decomp hdec _ _ _
+  succProbability_bfvSignDecodeErrorGame_le ht2 b ℓ B_ksk B_s B_in _ _ _ x hq_decomp hdec _ _ _
     (fun hd0 ht5 => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd0 ht5))
-    (fun hdeg => toOuterMeasure_polyOfCoeffLaw_le μ_in val_in σ_in B_in (hsub_in hdeg))
+    (fun hd0 => toOuterMeasure_polyOfCoeffLaw_le μ_in val_in σ_in B_in (hsub_in hd0))
     (fun hd0 ht5 => toOuterMeasure_polyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hd0 ht5))
 
-/-- Exact `= 1` plaintext-shift sharpness for `bfvSignDecodeErrorGame`: shifting `inErrLaw` by
-`(delta q t : ℤ) • plainLift δm` whenever `aeval (m + δm) (signPoly t) ≠ aeval m (signPoly t)`
-forces decoding error on every supported draw, tracking wrap-around noise `B_in + q % t` for all
-`q`. -/
-theorem succProbability_bfvSignDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZero q] (ht : Odd t)
-    (b ℓ B_ksk B_s B_in : ℕ)
+/-- Exact `= 1` plaintext-shift sharpness for `bfvSignDecodeErrorGame`: over odd prime `ZMod t`
+with `d ≠ 0`, shifting `inErrLaw` by
+`(delta q t : ℤ) • plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)` whenever the
+semantic centered sign of `x + δx` differs from that of `x` forces decoding error on every
+supported draw, tracking wrap-around noise `B_in + q % t` for all `q`. -/
+theorem succProbability_bfvSignDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact t.Prime] [NeZero q]
+    (ht2 : t ≠ 2) (hd : d ≠ 0) (b ℓ B_ksk B_s B_in : ℕ)
     (secretLaw inErrLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m δm : Negacyclic (ZMod t) d)
-    (hne : Polynomial.aeval (m + δm) (signPoly t) ≠ Polynomial.aeval m (signPoly t))
+    (x δx : ZMod t)
+    (hne : (if x + δx = 0 then (0 : ZMod t) else if (x + δx).val ≤ (t - 1) / 2 then 1 else -1) ≠
+      (if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1))
     (hq_decomp : 5 ≤ t → q ≤ 2 ^ (ℓ * b))
     (hdec : 2 * (t * bfvSignNoise d t q b ℓ B_ksk B_s (B_in + q % t) + (q % t) * (t - 1)) < q)
     (hs_supp : 5 ≤ t → ∀ s ∈ secretLaw.support, ∀ i, |s.coeffs i| ≤ (B_s : ℤ))
     (hin_supp : ∀ e ∈ inErrLaw.support, ∀ i, |e.coeffs i| ≤ (B_in : ℤ))
     (hksk_supp : 5 ≤ t → ∀ e ∈ rlkErrLaw.support, ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)) :
-    let e_shift : Negacyclic ℤ d := (delta q t : ℤ) • plainLift δm
+    let e_shift : Negacyclic ℤ d :=
+      (delta q t : ℤ) • plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)
     (bfvSignDecodeErrorGame q b ℓ secretLaw (inErrLaw.map (· + e_shift)) rlkErrLaw
-      m).succProbability = 1 := by
-  have : NeZero t := ⟨ht.pos.ne'⟩
+      x).succProbability = 1 := by
   intro e_shift
-  have hdeg : ¬ (d = 0 ∨ t = 1) := not_deg_of_ne hne
+  have ht1 : t ≠ 1 := (Fact.out : t.Prime).ne_one
+  have hout_ne :
+      (if x + δx = 0 then (0 : Negacyclic (ZMod t) d) else
+        if (x + δx).val ≤ (t - 1) / 2 then 1 else -1) ≠
+      (if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1) := fun h => by
+    have h0 := congrArg (fun p : Negacyclic (ZMod t) d => p.coeffs ⟨0, Nat.pos_of_ne_zero hd⟩) h
+    apply hne
+    simpa [apply_ite (fun p : Negacyclic (ZMod t) d => p.coeffs ⟨0, Nat.pos_of_ne_zero hd⟩)]
+      using h0
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   have hzero := toOuterMeasure_rlkCond_bind_le (q := q) (ℓ := ℓ) (b := b)
     (B_s := B_s) (B_ksk := B_ksk) (5 ≤ t) secretLaw rlkErrLaw {false} 0 0 0
@@ -641,35 +693,43 @@ theorem succProbability_bfvSignDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZer
     (fun s rlk => (PMF.uniformOfFintype (Negacyclic (ZMod q) d)).bind fun a =>
       inErrLaw.map fun e_in =>
         decide (decrypt t (castPoly s)
-          (bfvSign t b ℓ rlk (encrypt t (castPoly s) a (e_in + e_shift) m)) ≠
-          Polynomial.aeval m (signPoly t)))
+          (bfvSign t b ℓ rlk
+            (encrypt t (castPoly s) a (e_in + e_shift)
+              (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x))) ≠
+          if x = 0 then 0 else if x.val ≤ (t - 1) / 2 then 1 else -1))
     fun s rlk hs' hrlk' => by
       refine toOuterMeasure_encMap_le inErrLaw {false}
         (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hin_supp) _ fun a e_in he_in => ?_
-      obtain ⟨hph, hv⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a e_in he_in m δm
-      have hok := bfvSign_decrypt_eq_aeval ht s rlk
-        (encrypt t (castPoly s) a (e_in + e_shift) m) (m + δm) _ hph hv
+      obtain ⟨hph, hv⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a e_in he_in
+        (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x)
+        (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)
+      rw [← map_add] at hph
+      have hok := bfvSign_decrypt_correct ht2 s rlk
+        (encrypt t (castPoly s) a (e_in + e_shift) _) (x + δx) _ hph hv
         (fun ht5 => by
           obtain ⟨e_rlk, hk, hbd⟩ := hrlk' ht5
           exact ⟨hq_decomp ht5, hs' ht5, e_rlk, hk, hbd⟩) hdec
-      simp [hok, hne]
+      simp [hok, hout_ne]
   by_cases ht5 : 5 ≤ t
-  · simpa only [bfvSignDecodeErrorGame, hdeg, ht5, ↓reduceIte, PMF.map_comp, Function.comp_def,
-      mul_zero, add_zero, ENNReal.coe_zero] using hzero
-  · simpa only [bfvSignDecodeErrorGame, hdeg, ht5, ↓reduceIte, PMF.map_comp, Function.comp_def,
-      add_zero, ENNReal.coe_zero] using hzero
+  · simpa only [bfvSignDecodeErrorGame, ZMod.card, hd, ht1, or_self, ht5, ↓reduceIte, PMF.map_comp,
+      Function.comp_def, mul_zero, add_zero, ENNReal.coe_zero] using hzero
+  · simpa only [bfvSignDecodeErrorGame, ZMod.card, hd, ht1, or_self, ht5, ↓reduceIte, PMF.map_comp,
+      Function.comp_def, add_zero, ENNReal.coe_zero] using hzero
 
 /-! ### 5. Homomorphic Less-Than (`bfvLt`) -/
 
-/-- Probabilistic decoding-error game for `bfvLt`: returns `pure false` on subsingleton plaintext
-rings (`d = 0 ∨ t = 1`), and otherwise samples a secret, relinearization key, and two input
-ciphertexts and checks whether `decrypt t (castPoly s) (bfvLt t b ℓ rlk ct_a ct_b)` disagrees with
-`Polynomial.aeval (m_b - m_a) (ltPoly t)`. -/
-@[expose] noncomputable def bfvLtDecodeErrorGame {d t : ℕ} (q : ℕ) [NeZero q]
+/-- Semantic probabilistic decoding-error game for `bfvLt` on scalar plaintexts `x_a, x_b : ZMod t`
+over a finite plaintext modulus `[NeZero t]`: returns `pure false` on subsingleton plaintext rings
+(`d = 0 ∨ Fintype.card (ZMod t) = 1`), and otherwise samples a secret, relinearization key, and two
+input ciphertexts and checks whether `decrypt t (castPoly s) (bfvLt t b ℓ rlk ct_a ct_b)` disagrees
+with `if x_a.val < x_b.val then 1 else 0`. -/
+@[expose] noncomputable def bfvLtDecodeErrorGame {d t : ℕ} [NeZero t] (q : ℕ) [NeZero q]
     (b ℓ : ℕ) (secretLaw errALaw errBLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m_a m_b : Negacyclic (ZMod t) d) : Game :=
-  let out := Polynomial.aeval (m_b - m_a) (ltPoly t)
-  if d = 0 ∨ t = 1 then pure false
+    (x_a x_b : ZMod t) : Game :=
+  let m_a := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a
+  let m_b := algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b
+  let out : Negacyclic (ZMod t) d := if x_a.val < x_b.val then 1 else 0
+  if d = 0 ∨ Fintype.card (ZMod t) = 1 then pure false
   else
     secretLaw.bind fun s =>
       (kskLaw ℓ b (rlkErrLaw.map (castPoly (q := q)))
@@ -682,54 +742,60 @@ ciphertexts and checks whether `decrypt t (castPoly s) (bfvLt t b ℓ rlk ct_a c
                   (bfvLt t b ℓ rlk (encrypt t (castPoly s) a_a e_a m_a)
                     (encrypt t (castPoly s) a_b e_b m_b)) ≠ out)
 
-/-- Tail-union bound for `bfvLtDecodeErrorGame`: for odd `t`, returns `0` at `d = 0 ∨ t = 1`, and
-otherwise bounds failure by `δ_a + δ_b + δ_s + ℓ * δ_ksk`. -/
-theorem succProbability_bfvLtDecodeErrorGame_le {d t q : ℕ} [NeZero q] (ht : Odd t)
-    (b ℓ B_ksk B_s B_a B_b : ℕ)
+/-- Tail-union bound for `bfvLtDecodeErrorGame`: for odd prime `t` and half-range scalar plaintexts
+`x_a.val, x_b.val ≤ (t - 1) / 2`, returns `0` at `d = 0`, and otherwise bounds failure by
+`δ_a + δ_b + δ_s + ℓ * δ_ksk`. -/
+theorem succProbability_bfvLtDecodeErrorGame_le {d t q : ℕ} [Fact t.Prime] [NeZero q]
+    (ht2 : t ≠ 2) (b ℓ B_ksk B_s B_a B_b : ℕ)
     (secretLaw errALaw errBLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m_a m_b : Negacyclic (ZMod t) d)
-    (hq_decomp : ¬ (d = 0 ∨ t = 1) → q ≤ 2 ^ (ℓ * b))
-    (hdec : ¬ (d = 0 ∨ t = 1) →
+    (x_a x_b : ZMod t)
+    (ha_range : d ≠ 0 → x_a.val ≤ (t - 1) / 2)
+    (hb_range : d ≠ 0 → x_b.val ≤ (t - 1) / 2)
+    (hq_decomp : d ≠ 0 → q ≤ 2 ^ (ℓ * b))
+    (hdec : d ≠ 0 →
       2 * (t * bfvLtNoise d t q b ℓ B_ksk B_s B_a B_b + (q % t) * (t - 1)) < q)
     (δ_s δ_a δ_b δ_ksk : ℝ≥0)
-    (hs : ¬ (d = 0 ∨ t = 1) →
+    (hs : d ≠ 0 →
       secretLaw.toOuterMeasure {s | ¬ ∀ i, |s.coeffs i| ≤ (B_s : ℤ)} ≤ δ_s)
-    (ha : ¬ (d = 0 ∨ t = 1) →
+    (ha : d ≠ 0 →
       errALaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_a : ℤ)} ≤ δ_a)
-    (hb : ¬ (d = 0 ∨ t = 1) →
+    (hb : d ≠ 0 →
       errBLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_b : ℤ)} ≤ δ_b)
-    (hksk : ¬ (d = 0 ∨ t = 1) →
+    (hksk : d ≠ 0 →
       rlkErrLaw.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)} ≤ δ_ksk) :
-    (bfvLtDecodeErrorGame q b ℓ secretLaw errALaw errBLaw rlkErrLaw m_a m_b).succProbability ≤
-      if d = 0 ∨ t = 1 then 0
+    (bfvLtDecodeErrorGame q b ℓ secretLaw errALaw errBLaw rlkErrLaw x_a x_b).succProbability ≤
+      if d = 0 then 0
       else δ_a + δ_b + δ_s + (ℓ : ℝ≥0) * δ_ksk := by
-  have : NeZero t := ⟨ht.pos.ne'⟩
-  by_cases hdeg : d = 0 ∨ t = 1
-  · simp [bfvLtDecodeErrorGame, hdeg, Game.succProbability]
-  simp only [hdeg, ↓reduceIte]
+  by_cases hd0 : d = 0
+  · simp [bfvLtDecodeErrorGame, hd0, Game.succProbability]
+  have ht1 : t ≠ 1 := (Fact.out : t.Prime).ne_one
+  simp only [hd0, ↓reduceIte]
   refine Game.succProbability_le_of_toOuterMeasure_true_le ?_
   have hrearr : δ_a + δ_b + δ_s + (ℓ : ℝ≥0) * δ_ksk =
       δ_s + (ℓ : ℝ≥0) * δ_ksk + (δ_a + δ_b) := by ring
   rw [hrearr]
   have hres := toOuterMeasure_twoInput_condKey_le True secretLaw errALaw errBLaw rlkErrLaw {true}
-    δ_s δ_ksk δ_a δ_b (fun _ => hs hdeg) (fun _ => hksk hdeg) (ha hdeg) (hb hdeg)
+    δ_s δ_ksk δ_a δ_b (fun _ => hs hd0) (fun _ => hksk hd0) (ha hd0) (hb hd0)
     (fun s rlk a_a e_a a_b e_b => decide (decrypt t (castPoly s)
-      (bfvLt t b ℓ rlk (encrypt t (castPoly s) a_a e_a m_a)
-        (encrypt t (castPoly s) a_b e_b m_b)) ≠ Polynomial.aeval (m_b - m_a) (ltPoly t)))
+      (bfvLt t b ℓ rlk
+        (encrypt t (castPoly s) a_a e_a (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a))
+        (encrypt t (castPoly s) a_b e_b (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b))) ≠
+      if x_a.val < x_b.val then 1 else 0))
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
       obtain ⟨e_rlk, hk, hbd⟩ := hrlk' trivial
-      have hok := bfvLt_decrypt_eq_aeval ht s rlk (encrypt t (castPoly s) a_a e_a m_a)
-        (encrypt t (castPoly s) a_b e_b m_b) m_a m_b e_a e_b
-        (phase_encrypt t (castPoly s) a_a e_a m_a) (phase_encrypt t (castPoly s) a_b e_b m_b)
-        he_a he_b (fun _ => ⟨hq_decomp hdeg, hs' trivial, e_rlk, hk, hbd⟩) (hdec hdeg)
+      have hok := bfvLt_decrypt_correct ht2 s rlk
+        (encrypt t (castPoly s) a_a e_a _) (encrypt t (castPoly s) a_b e_b _) x_a x_b e_a e_b
+        (phase_encrypt t (castPoly s) a_a e_a _) (phase_encrypt t (castPoly s) a_b e_b _)
+        he_a he_b (fun _ => ⟨hq_decomp hd0, hs' trivial, e_rlk, hk, hbd⟩) (hdec hd0)
+        (ha_range hd0) (hb_range hd0)
       simp [hok]
-  simpa only [bfvLtDecodeErrorGame, hdeg, ite_true, ite_false] using hres
+  simpa only [bfvLtDecodeErrorGame, ZMod.card, hd0, ht1, or_self, ite_true, ite_false] using hres
 
 /-- Independent sub-Gaussian tail specialization of
 `succProbability_bfvLtDecodeErrorGame_le` with distinct finite coordinate carriers and unguarded
 variance proxies `σ_s, σ_a, σ_b, σ_ksk : ℝ≥0`. -/
 theorem succProbability_bfvLtDecodeErrorGame_le_of_subgaussian
-    {d t q : ℕ} [NeZero q] (ht : Odd t) {Ω_s Ω_a Ω_b Ω_ksk : Type*}
+    {d t q : ℕ} [Fact t.Prime] [NeZero q] (ht2 : t ≠ 2) {Ω_s Ω_a Ω_b Ω_ksk : Type*}
     [Finite Ω_s] [MeasurableSpace Ω_s] [MeasurableSingletonClass Ω_s]
     [Finite Ω_a] [MeasurableSpace Ω_a] [MeasurableSingletonClass Ω_a]
     [Finite Ω_b] [MeasurableSpace Ω_b] [MeasurableSingletonClass Ω_b]
@@ -739,60 +805,70 @@ theorem succProbability_bfvLtDecodeErrorGame_le_of_subgaussian
     (val_a : Ω_a → ℤ) (μ_a : Fin d → PMF Ω_a) (σ_a : ℝ≥0)
     (val_b : Ω_b → ℤ) (μ_b : Fin d → PMF Ω_b) (σ_b : ℝ≥0)
     (val_ksk : Ω_ksk → ℤ) (μ_ksk : Fin d → PMF Ω_ksk) (σ_ksk : ℝ≥0)
-    (hsub_s : ¬ (d = 0 ∨ t = 1) →
+    (hsub_s : d ≠ 0 →
       ∀ i, HasSubgaussianMGF (fun x => (val_s x : ℝ)) (σ_s ^ 2) (μ_s i).toMeasure)
-    (hsub_a : ¬ (d = 0 ∨ t = 1) →
+    (hsub_a : d ≠ 0 →
       ∀ i, HasSubgaussianMGF (fun x => (val_a x : ℝ)) (σ_a ^ 2) (μ_a i).toMeasure)
-    (hsub_b : ¬ (d = 0 ∨ t = 1) →
+    (hsub_b : d ≠ 0 →
       ∀ i, HasSubgaussianMGF (fun x => (val_b x : ℝ)) (σ_b ^ 2) (μ_b i).toMeasure)
-    (hsub_ksk : ¬ (d = 0 ∨ t = 1) →
+    (hsub_ksk : d ≠ 0 →
       ∀ i, HasSubgaussianMGF (fun x => (val_ksk x : ℝ)) (σ_ksk ^ 2) (μ_ksk i).toMeasure)
-    (m_a m_b : Negacyclic (ZMod t) d)
-    (hq_decomp : ¬ (d = 0 ∨ t = 1) → q ≤ 2 ^ (ℓ * b))
-    (hdec : ¬ (d = 0 ∨ t = 1) →
+    (x_a x_b : ZMod t)
+    (ha_range : d ≠ 0 → x_a.val ≤ (t - 1) / 2)
+    (hb_range : d ≠ 0 → x_b.val ≤ (t - 1) / 2)
+    (hq_decomp : d ≠ 0 → q ≤ 2 ^ (ℓ * b))
+    (hdec : d ≠ 0 →
       2 * (t * bfvLtNoise d t q b ℓ B_ksk B_s B_a B_b + (q % t) * (t - 1)) < q) :
     (bfvLtDecodeErrorGame q b ℓ
       ((Probability.PMF.pi μ_s).map fun ω => Negacyclic.ofCoeffs fun i => val_s (ω i))
       ((Probability.PMF.pi μ_a).map fun ω => Negacyclic.ofCoeffs fun i => val_a (ω i))
       ((Probability.PMF.pi μ_b).map fun ω => Negacyclic.ofCoeffs fun i => val_b (ω i))
       ((Probability.PMF.pi μ_ksk).map fun ω => Negacyclic.ofCoeffs fun i => val_ksk (ω i))
-      m_a m_b).succProbability ≤
-      if d = 0 ∨ t = 1 then 0
+      x_a x_b).succProbability ≤
+      if d = 0 then 0
       else
         Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B_a + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_a : ℝ) ^ 2)))) +
         Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B_b + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_b : ℝ) ^ 2)))) +
         Real.toNNReal ((d : ℝ) * (2 * Real.exp (-((B_s + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_s : ℝ) ^ 2)))) +
         (ℓ : ℝ≥0) * Real.toNNReal
           ((d : ℝ) * (2 * Real.exp (-((B_ksk + 1 : ℕ) : ℝ) ^ 2 / (2 * (σ_ksk : ℝ) ^ 2)))) :=
-  succProbability_bfvLtDecodeErrorGame_le ht b ℓ B_ksk B_s B_a B_b _ _ _ _ m_a m_b
-    hq_decomp hdec _ _ _ _
-    (fun hdeg => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hdeg))
-    (fun hdeg => toOuterMeasure_polyOfCoeffLaw_le μ_a val_a σ_a B_a (hsub_a hdeg))
-    (fun hdeg => toOuterMeasure_polyOfCoeffLaw_le μ_b val_b σ_b B_b (hsub_b hdeg))
-    (fun hdeg => toOuterMeasure_polyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hdeg))
+  succProbability_bfvLtDecodeErrorGame_le ht2 b ℓ B_ksk B_s B_a B_b _ _ _ _ x_a x_b
+    ha_range hb_range hq_decomp hdec _ _ _ _
+    (fun hd0 => toOuterMeasure_polyOfCoeffLaw_le μ_s val_s σ_s B_s (hsub_s hd0))
+    (fun hd0 => toOuterMeasure_polyOfCoeffLaw_le μ_a val_a σ_a B_a (hsub_a hd0))
+    (fun hd0 => toOuterMeasure_polyOfCoeffLaw_le μ_b val_b σ_b B_b (hsub_b hd0))
+    (fun hd0 => toOuterMeasure_polyOfCoeffLaw_le μ_ksk val_ksk σ_ksk B_ksk (hsub_ksk hd0))
 
-/-- Exact `= 1` plaintext-shift sharpness for `bfvLtDecodeErrorGame`: shifting `errBLaw` by
-`(delta q t : ℤ) • plainLift δm` whenever `aeval (m_b + δm - m_a) (ltPoly t) ≠
-aeval (m_b - m_a) (ltPoly t)` forces decoding error on every supported draw, tracking the exact
-wrap-around noise `B_b + q % t` for all `q`. -/
-theorem succProbability_bfvLtDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZero q] (ht : Odd t)
-    (b ℓ B_ksk B_s B_a B_b : ℕ)
+/-- Exact `= 1` plaintext-shift sharpness for `bfvLtDecodeErrorGame`: over odd prime `ZMod t` with
+`d ≠ 0`, shifting `errBLaw` by
+`(delta q t : ℤ) • plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)` whenever `x_a` and
+`x_b + δx` lie in the half-range `[0, (t - 1) / 2]` and
+`decide (x_a.val < (x_b + δx).val) ≠ decide (x_a.val < x_b.val)` forces semantic `<` decoding
+failure on every supported draw, tracking the exact wrap-around noise `B_b + q % t` for all `q`. -/
+theorem succProbability_bfvLtDecodeErrorGame_shift_eq_one {d t q : ℕ} [Fact t.Prime] [NeZero q]
+    (ht2 : t ≠ 2) (hd : d ≠ 0) (b ℓ B_ksk B_s B_a B_b : ℕ)
     (secretLaw errALaw errBLaw rlkErrLaw : PMF (Negacyclic ℤ d))
-    (m_a m_b δm : Negacyclic (ZMod t) d)
-    (hne : Polynomial.aeval (m_b + δm - m_a) (ltPoly t) ≠
-      Polynomial.aeval (m_b - m_a) (ltPoly t))
+    (x_a x_b δx : ZMod t)
+    (ha_range : x_a.val ≤ (t - 1) / 2)
+    (hb'_range : (x_b + δx).val ≤ (t - 1) / 2)
+    (hne : decide (x_a.val < (x_b + δx).val) ≠ decide (x_a.val < x_b.val))
     (hq_decomp : q ≤ 2 ^ (ℓ * b))
     (hdec : 2 * (t * bfvLtNoise d t q b ℓ B_ksk B_s B_a (B_b + q % t) + (q % t) * (t - 1)) < q)
     (hs_supp : ∀ s ∈ secretLaw.support, ∀ i, |s.coeffs i| ≤ (B_s : ℤ))
     (ha_supp : ∀ e ∈ errALaw.support, ∀ i, |e.coeffs i| ≤ (B_a : ℤ))
     (hb_supp : ∀ e ∈ errBLaw.support, ∀ i, |e.coeffs i| ≤ (B_b : ℤ))
     (hksk_supp : ∀ e ∈ rlkErrLaw.support, ∀ i, |e.coeffs i| ≤ (B_ksk : ℤ)) :
-    let e_shift : Negacyclic ℤ d := (delta q t : ℤ) • plainLift δm
+    let e_shift : Negacyclic ℤ d :=
+      (delta q t : ℤ) • plainLift (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)
     (bfvLtDecodeErrorGame q b ℓ secretLaw errALaw (errBLaw.map (· + e_shift)) rlkErrLaw
-      m_a m_b).succProbability = 1 := by
-  have : NeZero t := ⟨ht.pos.ne'⟩
+      x_a x_b).succProbability = 1 := by
   intro e_shift
-  have hdeg : ¬ (d = 0 ∨ t = 1) := not_deg_of_ne hne
+  have ht1 : t ≠ 1 := (Fact.out : t.Prime).ne_one
+  have hout_ne : (if x_a.val < (x_b + δx).val then (1 : Negacyclic (ZMod t) d) else 0) ≠
+      if x_a.val < x_b.val then 1 else 0 := fun h => by
+    have h0 := congrArg (fun p : Negacyclic (ZMod t) d => p.coeffs ⟨0, Nat.pos_of_ne_zero hd⟩) h
+    by_cases h1 : x_a.val < (x_b + δx).val <;> by_cases h2 : x_a.val < x_b.val <;>
+      simp [h1, h2] at h0 hne
   refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
   have hzero := toOuterMeasure_twoInput_condKey_le (q := q) (ℓ := ℓ) (b := b)
     (B_s := B_s) (B_ksk := B_ksk) True secretLaw errALaw errBLaw rlkErrLaw {false} 0 0 0 0
@@ -801,20 +877,25 @@ theorem succProbability_bfvLtDecodeErrorGame_shift_eq_one {d t q : ℕ} [NeZero 
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp ha_supp)
     (ThresholdFHE.toOuterMeasure_bad_le_zero_of_supp hb_supp)
     (fun s rlk a_a e_a a_b e_b => decide (decrypt t (castPoly s)
-      (bfvLt t b ℓ rlk (encrypt t (castPoly s) a_a e_a m_a)
-        (encrypt t (castPoly s) a_b (e_b + e_shift) m_b)) ≠
-        Polynomial.aeval (m_b - m_a) (ltPoly t)))
+      (bfvLt t b ℓ rlk
+        (encrypt t (castPoly s) a_a e_a (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_a))
+        (encrypt t (castPoly s) a_b (e_b + e_shift)
+          (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b))) ≠
+      if x_a.val < x_b.val then 1 else 0))
     fun s rlk a_a e_a a_b e_b hs' hrlk' he_a he_b => by
-      obtain ⟨hph_b, hv_b⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_b e_b he_b m_b δm
+      obtain ⟨hph_b, hv_b⟩ := phase_encrypt_add_shift (castPoly (q := q) s) a_b e_b he_b
+        (algebraMap (ZMod t) (Negacyclic (ZMod t) d) x_b)
+        (algebraMap (ZMod t) (Negacyclic (ZMod t) d) δx)
+      rw [← map_add] at hph_b
       obtain ⟨e_rlk, hk, hbd⟩ := hrlk' trivial
-      have hok := bfvLt_decrypt_eq_aeval ht s rlk
-        (encrypt t (castPoly s) a_a e_a m_a)
-        (encrypt t (castPoly s) a_b (e_b + e_shift) m_b) m_a (m_b + δm) e_a _
-        (phase_encrypt t (castPoly s) a_a e_a m_a) hph_b he_a hv_b
-        (fun _ => ⟨hq_decomp, hs' trivial, e_rlk, hk, hbd⟩) hdec
-      simp [hok, hne]
-  simpa only [bfvLtDecodeErrorGame, hdeg, ite_true, ite_false, PMF.map_comp, Function.comp_def,
-    mul_zero, add_zero, ENNReal.coe_zero] using hzero
+      have hok := bfvLt_decrypt_correct ht2 s rlk
+        (encrypt t (castPoly s) a_a e_a _)
+        (encrypt t (castPoly s) a_b (e_b + e_shift) _) x_a (x_b + δx) e_a _
+        (phase_encrypt t (castPoly s) a_a e_a _) hph_b he_a hv_b
+        (fun _ => ⟨hq_decomp, hs' trivial, e_rlk, hk, hbd⟩) hdec ha_range hb'_range
+      simp [hok, hout_ne]
+  simpa only [bfvLtDecodeErrorGame, ZMod.card, hd, ht1, or_self, ite_true, ite_false, PMF.map_comp,
+    Function.comp_def, mul_zero, add_zero, ENNReal.coe_zero] using hzero
 
 /-! ### 6. Non-Degenerate and Boundary Witnesses -/
 
@@ -915,7 +996,7 @@ private theorem wit_lt_hdec {B_b : ℕ} (hb : B_b ≤ 8) :
 
 -- W1: Non-degenerate `bfvEq` and `bfvSelect` at `d = 2, t = 5, q = 2 ^ 35` (`q % 5 = 3 ≠ 0`),
 -- `b = 7, ℓ = 5`, fair `±1` coin laws for secret, inputs, and RLK error: `< 1` sub-Gaussian
--- failure probability and exact `= 1` failure under plaintext shift `δm = 1`.
+-- failure probability and exact `= 1` failure under plaintext shift `δx = 1` / `δm = 1`.
 private example :
     let m_c : Negacyclic (ZMod 5) 2 := 0
     let m_x : Negacyclic (ZMod 5) 2 := Negacyclic.ofCoeffs ![4, 1]
@@ -929,11 +1010,8 @@ private example :
         m_c m_x m_y).succProbability < 1 ∧
       (bfvSelectDecodeErrorGame (2 ^ 35) 7 5 witCoinLaw (witCoinLaw.map (· + e_shift)) witCoinLaw
         witCoinLaw witCoinLaw m_c m_x m_y).succProbability = 1 := by
+  have : Fact (Nat.Prime 5) := ⟨by decide⟩
   intro m_c m_x m_y e_shift
-  have hne_eq : Polynomial.aeval ((0 : Negacyclic (ZMod 5) 2) + 1 - 0) (eqPoly 5) ≠
-      Polynomial.aeval ((0 : Negacyclic (ZMod 5) 2) - 0) (eqPoly 5) := fun h => by
-    have h0 : (0 : ZMod 5) = 1 := by simpa [eqPoly] using congrArg (fun p => p.coeffs 0) h
-    exact absurd h0 (by decide)
   have hne_sel : m_y + (m_c + 1) * (m_x - m_y) ≠ m_y + m_c * (m_x - m_y) := fun h => by
     have h0 : (4 : ZMod 5) = 1 := by simpa [m_c, m_x, m_y] using congrArg (fun p => p.coeffs 0) h
     exact absurd h0 (by decide)
@@ -962,16 +1040,17 @@ private example :
     (fun _ => by decide) (fun _ => hsel_hdec (by omega))
   have hsg := wit_sg_five_le
   refine ⟨heq_lt.trans_lt (by
-      simp only [show ¬ (2 = 0 ∨ 5 = 1) by decide, show 3 ≤ 5 by decide, ↓reduceIte]
+      simp only [show ¬ (2 = 0) by decide, show 3 ≤ 5 by decide, ↓reduceIte]
       calc _ ≤ (1 / 25 : ℝ≥0) + 1 / 25 + (1 / 25 + (5 : ℝ≥0) * (1 / 25)) :=
             add_le_add (add_le_add hsg hsg)
               (add_le_add hsg (mul_le_mul_of_nonneg_left hsg zero_le))
         _ < 1 := by norm_num),
-    succProbability_bfvEqDecodeErrorGame_shift_eq_one 7 5 5 5 5 5
-      witCoinLaw witCoinLaw witCoinLaw witCoinLaw 0 0 1 hne_eq (fun _ => by decide)
-      (wit_eq_hdec (by decide)) (fun _ _ h => witCoinLaw_supp h)
-      (fun _ h => witCoinLaw_supp h) (fun _ h => witCoinLaw_supp h)
-      (fun _ _ h => witCoinLaw_supp h),
+    by simpa only [e_shift, map_one] using
+      succProbability_bfvEqDecodeErrorGame_shift_eq_one (by decide) 7 5 5 5 5 5
+        witCoinLaw witCoinLaw witCoinLaw witCoinLaw (0 : ZMod 5) 0 1 (by decide)
+        (fun _ => by decide) (wit_eq_hdec (by decide)) (fun _ _ h => witCoinLaw_supp h)
+        (fun _ h => witCoinLaw_supp h) (fun _ h => witCoinLaw_supp h)
+        (fun _ _ h => witCoinLaw_supp h),
     hsel_lt.trans_lt (by
       simp only [show ¬ (2 = 0 ∨ 5 = 1) by decide, ↓reduceIte]
       calc _ ≤ (1 / 25 : ℝ≥0) + 1 / 25 + 1 / 25 + 1 / 25 + (5 : ℝ≥0) * (1 / 25) :=
@@ -986,7 +1065,7 @@ private example :
 
 -- W2: Non-degenerate `bfvSign` and `bfvLt` at `d = 2, t = 5, q = 2 ^ 35` (`q % 5 = 3 ≠ 0`),
 -- `b = 7, ℓ = 5`, fair `±1` coin laws: `< 1` sub-Gaussian failure probability and exact `= 1`
--- failure under plaintext shift `δm = 1`.
+-- failure under scalar plaintext shift `δx = 1`.
 private example :
     let e_shift : Negacyclic ℤ 2 := (delta (2 ^ 35) 5 : ℤ) • plainLift (1 : Negacyclic (ZMod 5) 2)
     (bfvSignDecodeErrorGame (t := 5) (2 ^ 35) 7 5 witCoinLaw witCoinLaw witCoinLaw 0
@@ -998,67 +1077,49 @@ private example :
       (bfvLtDecodeErrorGame (t := 5) (2 ^ 35) 7 5 witCoinLaw witCoinLaw
         (witCoinLaw.map (· + e_shift)) witCoinLaw 0 0).succProbability = 1 := by
   have : Fact (Nat.Prime 5) := ⟨by decide⟩
-  have hodd : Odd 5 := ⟨2, by decide⟩
   intro e_shift
-  have hne_sgn : Polynomial.aeval ((0 : Negacyclic (ZMod 5) 2) + 1) (signPoly 5) ≠
-      Polynomial.aeval (0 : Negacyclic (ZMod 5) 2) (signPoly 5) := fun h => by
-    rw [zero_add, ← map_one (algebraMap (ZMod 5) (Negacyclic (ZMod 5) 2)),
-      ← map_zero (algebraMap (ZMod 5) (Negacyclic (ZMod 5) 2)),
-      Polynomial.aeval_algebraMap_apply, Polynomial.aeval_algebraMap_apply] at h
-    have h0 : (signPoly 5).eval 1 = (signPoly 5).eval 0 := by
-      simpa only [Polynomial.aeval_def, Algebra.algebraMap_self, Polynomial.eval₂_id,
-        Negacyclic.coeffs_algebraMap, Fin.val_zero, ↓reduceIte] using
-        congrArg (fun p => p.coeffs 0) h
-    rw [eval_signPoly_zero hodd, eval_signPoly_pos (by decide) (by decide)] at h0
-    exact absurd h0 (by decide)
-  have hne_lt : Polynomial.aeval ((0 : Negacyclic (ZMod 5) 2) + 1 - 0) (ltPoly 5) ≠
-      Polynomial.aeval ((0 : Negacyclic (ZMod 5) 2) - 0) (ltPoly 5) := fun h => by
-    rw [zero_add, sub_zero, sub_self, ← map_one (algebraMap (ZMod 5) (Negacyclic (ZMod 5) 2)),
-      ← map_zero (algebraMap (ZMod 5) (Negacyclic (ZMod 5) 2)),
-      Polynomial.aeval_algebraMap_apply, Polynomial.aeval_algebraMap_apply] at h
-    have h0 : (ltPoly 5).eval 1 = (ltPoly 5).eval 0 := by simpa using congrArg (·.coeffs 0) h
-    simp only [ltPoly, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_add,
-      Polynomial.eval_pow, Polynomial.eval_X, eval_signPoly_zero hodd,
-      eval_signPoly_pos (x := (1 : ZMod 5)) (by decide) (by decide),
-      ZMod.inv_eq_of_mul_eq_one 5 2 3 rfl] at h0
-    exact absurd h0 (by decide)
   have hsgn_lt := succProbability_bfvSignDecodeErrorGame_le_of_subgaussian
-    (d := 2) (q := 2 ^ 35) hodd 7 5 5 5 5 witCoin _ 1 witCoin _ 1 witCoin _ 1
+    (d := 2) (t := 5) (q := 2 ^ 35) (by decide) 7 5 5 5 5 witCoin _ 1 witCoin _ 1 witCoin _ 1
     (fun _ _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ _ => PMF.hasSubgaussianMGF_fairBoolCoin) 0
     (fun _ _ => by decide) (fun _ => wit_sign_hdec (by omega))
   have hlt_lt := succProbability_bfvLtDecodeErrorGame_le_of_subgaussian
-    (d := 2) (q := 2 ^ 35) hodd 7 5 5 5 5 5 witCoin _ 1 witCoin _ 1 witCoin _ 1 witCoin _ 1
+    (d := 2) (t := 5) (q := 2 ^ 35) (by decide) 7 5 5 5 5 5 witCoin _ 1 witCoin _ 1 witCoin _ 1
+    witCoin _ 1
     (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin)
     (fun _ _ => PMF.hasSubgaussianMGF_fairBoolCoin) 0 0
+    (fun _ => by decide) (fun _ => by decide)
     (fun _ => by decide) (fun _ => wit_lt_hdec (by omega))
   have hsg := wit_sg_five_le
   refine ⟨hsgn_lt.trans_lt (by
-      simp only [show ¬ (2 = 0 ∨ 5 = 1) by decide, show 5 ≤ 5 by decide, ↓reduceIte]
+      simp only [show ¬ (2 = 0) by decide, show 5 ≤ 5 by decide, ↓reduceIte]
       calc _ ≤ (1 / 25 : ℝ≥0) + (1 / 25 + (5 : ℝ≥0) * (1 / 25)) :=
             add_le_add hsg (add_le_add hsg (mul_le_mul_of_nonneg_left hsg zero_le))
         _ < 1 := by norm_num),
-    succProbability_bfvSignDecodeErrorGame_shift_eq_one hodd 7 5 5 5 5
-      witCoinLaw witCoinLaw witCoinLaw 0 1 hne_sgn (fun _ => by decide)
-      (wit_sign_hdec (by decide)) (fun _ _ h => witCoinLaw_supp h)
-      (fun _ h => witCoinLaw_supp h) (fun _ _ h => witCoinLaw_supp h),
+    by simpa only [e_shift, map_one] using
+      succProbability_bfvSignDecodeErrorGame_shift_eq_one (by decide) (by decide) 7 5 5 5 5
+        witCoinLaw witCoinLaw witCoinLaw (0 : ZMod 5) 1 (by decide) (fun _ => by decide)
+        (wit_sign_hdec (by decide)) (fun _ _ h => witCoinLaw_supp h)
+        (fun _ h => witCoinLaw_supp h) (fun _ _ h => witCoinLaw_supp h),
     hlt_lt.trans_lt (by
-      simp only [show ¬ (2 = 0 ∨ 5 = 1) by decide, ↓reduceIte]
+      simp only [show ¬ (2 = 0) by decide, ↓reduceIte]
       calc _ ≤ (1 / 25 : ℝ≥0) + 1 / 25 + 1 / 25 + (5 : ℝ≥0) * (1 / 25) :=
             add_le_add (add_le_add (add_le_add hsg hsg) hsg)
               (mul_le_mul_of_nonneg_left hsg zero_le)
         _ < 1 := by norm_num),
-    succProbability_bfvLtDecodeErrorGame_shift_eq_one hodd 7 5 5 5 5 5
-      witCoinLaw witCoinLaw witCoinLaw witCoinLaw 0 0 1 hne_lt (by decide)
-      (wit_lt_hdec (by decide)) (fun _ h => witCoinLaw_supp h)
-      (fun _ h => witCoinLaw_supp h) (fun _ h => witCoinLaw_supp h)
-      (fun _ h => witCoinLaw_supp h)⟩
+    by simpa only [e_shift, map_one] using
+      succProbability_bfvLtDecodeErrorGame_shift_eq_one (by decide) (by decide) 7 5 5 5 5 5
+        witCoinLaw witCoinLaw witCoinLaw witCoinLaw (0 : ZMod 5) 0 1 (by decide) (by decide)
+        (by decide) (by decide) (wit_lt_hdec (by decide)) (fun _ h => witCoinLaw_supp h)
+        (fun _ h => witCoinLaw_supp h) (fun _ h => witCoinLaw_supp h)
+        (fun _ h => witCoinLaw_supp h)⟩
 
--- W3: No-RLK boundaries (`bfvEq` at `t = 2`, `bfvSign` at `t = 3`) universally quantified over
--- arbitrary `secretLaw` and `rlkErrLaw`, exercising the sharp `3 ≤ t` and `5 ≤ t` guards.
+-- W3: No-RLK prime boundaries (`bfvEq` at `t = 2`, `bfvSign` at unsplit `t = 3, d = 2`)
+-- universally quantified over arbitrary `secretLaw` and `rlkErrLaw`, exercising the sharp `3 ≤ t`
+-- and `5 ≤ t` guards.
 private example (secretLaw rlkErrLaw : PMF (Negacyclic ℤ 2)) :
     let e_shift2 : Negacyclic ℤ 2 := (delta 101 2 : ℤ) • plainLift (1 : Negacyclic (ZMod 2) 2)
     let e_shift3 : Negacyclic ℤ 2 := (delta 101 3 : ℤ) • plainLift (1 : Negacyclic (ZMod 3) 2)
@@ -1070,24 +1131,9 @@ private example (secretLaw rlkErrLaw : PMF (Negacyclic ℤ 2)) :
         ).succProbability < 1 ∧
       (bfvSignDecodeErrorGame (t := 3) 101 0 0 secretLaw (witCoinLaw.map (· + e_shift3)) rlkErrLaw
         0).succProbability = 1 := by
+  have : Fact (Nat.Prime 2) := ⟨by decide⟩
   have : Fact (Nat.Prime 3) := ⟨by decide⟩
-  have hodd3 : Odd 3 := ⟨1, by decide⟩
   intro e_shift2 e_shift3
-  have hne2 : Polynomial.aeval ((0 : Negacyclic (ZMod 2) 2) + 1 - 0) (eqPoly 2) ≠
-      Polynomial.aeval ((0 : Negacyclic (ZMod 2) 2) - 0) (eqPoly 2) := fun h => by
-    have h0 := congrArg (fun p => p.coeffs 0) h
-    simp [eqPoly] at h0
-  have hne3 : Polynomial.aeval ((0 : Negacyclic (ZMod 3) 2) + 1) (signPoly 3) ≠
-      Polynomial.aeval (0 : Negacyclic (ZMod 3) 2) (signPoly 3) := fun h => by
-    rw [zero_add, ← map_one (algebraMap (ZMod 3) (Negacyclic (ZMod 3) 2)),
-      ← map_zero (algebraMap (ZMod 3) (Negacyclic (ZMod 3) 2)),
-      Polynomial.aeval_algebraMap_apply, Polynomial.aeval_algebraMap_apply] at h
-    have h0 : (signPoly 3).eval 1 = (signPoly 3).eval 0 := by
-      simpa only [Polynomial.aeval_def, Algebra.algebraMap_self, Polynomial.eval₂_id,
-        Negacyclic.coeffs_algebraMap, Fin.val_zero, ↓reduceIte] using
-        congrArg (fun p => p.coeffs 0) h
-    rw [eval_signPoly_zero hodd3, eval_signPoly_pos (by decide) (by decide)] at h0
-    exact absurd h0 (by decide)
   have hsg_enn : ((Probability.PMF.pi fun _ : Fin 2 => PMF.uniformOfFintype Bool).map
       fun ω => Negacyclic.ofCoeffs fun i => witCoin (ω i)).toOuterMeasure
       {e | ¬ ∀ i, |e.coeffs i| ≤ (5 : ℤ)} ≤ ((1 / 25 : ℝ≥0) : ℝ≥0∞) :=
@@ -1108,48 +1154,48 @@ private example (secretLaw rlkErrLaw : PMF (Negacyclic ℤ 2)) :
     0 0 0 0 5 5 secretLaw witCoinLaw witCoinLaw rlkErrLaw 0 0
     (fun _ h => by omega) (fun _ => heq_hdec (by omega)) 0 (1 / 25) (1 / 25) 0
     (fun _ h => by omega) (fun _ => hsg_enn) (fun _ => hsg_enn) (fun _ h => by omega)
-  have hsgn_lt := succProbability_bfvSignDecodeErrorGame_le (d := 2) (q := 101) hodd3
-    0 0 0 0 5 secretLaw witCoinLaw rlkErrLaw 0
+  have hsgn_lt := succProbability_bfvSignDecodeErrorGame_le (d := 2) (t := 3) (q := 101)
+    (by decide) 0 0 0 0 5 secretLaw witCoinLaw rlkErrLaw 0
     (fun _ h => by omega) (fun _ => hsgn_hdec (by omega)) 0 (1 / 25) 0
     (fun _ h => by omega) (fun _ => hsg_enn) (fun _ h => by omega)
   refine ⟨heq_lt.trans_lt (by norm_num),
-    succProbability_bfvEqDecodeErrorGame_shift_eq_one 0 0 0 0 5 5
-      secretLaw witCoinLaw witCoinLaw rlkErrLaw 0 0 1 hne2 (fun h => by omega) (heq_hdec (by omega))
-      (fun h => by omega) (fun _ h => witCoinLaw_supp h) (fun _ h => witCoinLaw_supp h)
-      (fun h => by omega),
+    by simpa only [e_shift2, map_one] using
+      succProbability_bfvEqDecodeErrorGame_shift_eq_one (by decide) 0 0 0 0 5 5
+        secretLaw witCoinLaw witCoinLaw rlkErrLaw (0 : ZMod 2) 0 1 (by decide) (fun h => by omega)
+        (heq_hdec (by omega)) (fun h => by omega) (fun _ h => witCoinLaw_supp h)
+        (fun _ h => witCoinLaw_supp h) (fun h => by omega),
     hsgn_lt.trans_lt (by norm_num),
-    succProbability_bfvSignDecodeErrorGame_shift_eq_one hodd3 0 0 0 0 5
-      secretLaw witCoinLaw rlkErrLaw 0 1 hne3 (fun h => by omega) (hsgn_hdec (by omega))
-      (fun h => by omega) (fun _ h => witCoinLaw_supp h) (fun h => by omega)⟩
+    by simpa only [e_shift3, map_one] using
+      succProbability_bfvSignDecodeErrorGame_shift_eq_one (by decide) (by decide) 0 0 0 0 5
+        secretLaw witCoinLaw rlkErrLaw (0 : ZMod 3) 1 (by decide) (fun h => by omega)
+        (hsgn_hdec (by omega)) (fun h => by omega) (fun _ h => witCoinLaw_supp h)
+        (fun h => by omega)⟩
 
--- W4: Subsingleton plaintext-ring boundaries (`d = 0` and `t = 1`) universally quantified over
--- arbitrary laws and messages: exact `= 0` failure for all four comparison games.
+-- W4: Subsingleton plaintext-ring boundaries (`d = 0` for all three prime scalar games and `t = 1`
+-- for `bfvSelect`) universally quantified over arbitrary laws and inputs: exact `= 0` failure.
 private example (s0 a0 b0 k0 : PMF (Negacyclic ℤ 0))
     (s1 a1 b1 k1 : PMF (Negacyclic ℤ 2))
-    (m0 : Negacyclic (ZMod 5) 0) (m1 : Negacyclic (ZMod 1) 2) :
-    (bfvEqDecodeErrorGame 7 0 0 s0 a0 b0 k0 m0 m0).succProbability = 0 ∧
+    (x0 y0 : ZMod 5) (m1 : Negacyclic (ZMod 1) 2) :
+    (bfvEqDecodeErrorGame 7 0 0 s0 a0 b0 k0 x0 y0).succProbability = 0 ∧
       (bfvSelectDecodeErrorGame 7 0 0 s1 a1 b1 a1 k1 m1 m1 m1).succProbability = 0 ∧
-      (bfvSignDecodeErrorGame 7 0 0 s0 a0 k0 m0).succProbability = 0 ∧
-      (bfvLtDecodeErrorGame 7 0 0 s1 a1 b1 k1 m1 m1).succProbability = 0 := by
+      (bfvSignDecodeErrorGame 7 0 0 s0 a0 k0 x0).succProbability = 0 ∧
+      (bfvLtDecodeErrorGame 7 0 0 s0 a0 b0 k0 x0 y0).succProbability = 0 := by
+  have : Fact (Nat.Prime 5) := ⟨by decide⟩
   have heq := succProbability_bfvEqDecodeErrorGame_le (d := 0) (t := 5) (q := 7)
-    0 0 0 0 0 0 s0 a0 b0 k0 m0 m0 (fun h => absurd rfl h)
-    (fun h => absurd (Or.inl rfl) h) 0 0 0 0 (fun h => absurd rfl h)
-    (fun h => absurd (Or.inl rfl) h) (fun h => absurd (Or.inl rfl) h)
-    (fun h => absurd rfl h)
+    0 0 0 0 0 0 s0 a0 b0 k0 x0 y0 (fun h => absurd rfl h) (fun h => absurd rfl h) 0 0 0 0
+    (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
   have hsel := succProbability_bfvSelectDecodeErrorGame_le (d := 2) (t := 1) (q := 7)
     0 0 0 0 0 0 0 s1 a1 b1 a1 k1 m1 m1 m1 (fun h => absurd (Or.inr rfl) h)
     (fun h => absurd (Or.inr rfl) h) 0 0 0 0 0 (fun h => absurd (Or.inr rfl) h)
     (fun h => absurd (Or.inr rfl) h) (fun h => absurd (Or.inr rfl) h)
     (fun h => absurd (Or.inr rfl) h) (fun h => absurd (Or.inr rfl) h)
-  have hsgn := succProbability_bfvSignDecodeErrorGame_le (d := 0) (q := 7) ⟨2, by decide⟩
-    0 0 0 0 0 s0 a0 k0 m0 (fun h => absurd rfl h)
-    (fun h => absurd (Or.inl rfl) h) 0 0 0 (fun h => absurd rfl h)
-    (fun h => absurd (Or.inl rfl) h) (fun h => absurd rfl h)
-  have hlt := succProbability_bfvLtDecodeErrorGame_le (d := 2) (q := 7) ⟨0, by decide⟩
-    0 0 0 0 0 0 s1 a1 b1 k1 m1 m1 (fun h => absurd (Or.inr rfl) h)
-    (fun h => absurd (Or.inr rfl) h) 0 0 0 0 (fun h => absurd (Or.inr rfl) h)
-    (fun h => absurd (Or.inr rfl) h) (fun h => absurd (Or.inr rfl) h)
-    (fun h => absurd (Or.inr rfl) h)
+  have hsgn := succProbability_bfvSignDecodeErrorGame_le (d := 0) (t := 5) (q := 7) (by decide)
+    0 0 0 0 0 s0 a0 k0 x0 (fun h => absurd rfl h) (fun h => absurd rfl h) 0 0 0
+    (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
+  have hlt := succProbability_bfvLtDecodeErrorGame_le (d := 0) (t := 5) (q := 7) (by decide)
+    0 0 0 0 0 0 s0 a0 b0 k0 x0 y0 (fun h => absurd rfl h) (fun h => absurd rfl h)
+    (fun h => absurd rfl h) (fun h => absurd rfl h) 0 0 0 0 (fun h => absurd rfl h)
+    (fun h => absurd rfl h) (fun h => absurd rfl h) (fun h => absurd rfl h)
   exact ⟨le_antisymm (by simpa using heq) zero_le, le_antisymm (by simpa using hsel) zero_le,
     le_antisymm (by simpa using hsgn) zero_le, le_antisymm (by simpa using hlt) zero_le⟩
 

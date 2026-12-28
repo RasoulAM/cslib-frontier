@@ -7,12 +7,16 @@ Authors: Abdulrahman Diaa
 module
 -- upstream: local-only (tests)
 
+import CslibFrontier.Crypto.Computational.RLWE.BFV.CompareNoise
 import CslibFrontier.Crypto.Computational.RLWE.BFV.Concrete
+import CslibFrontier.Crypto.Computational.RLWE.KeySwitch.Noise
 import CslibFrontier.Crypto.Computational.RLWE.MultiKey.Basic
 import CslibFrontier.Crypto.Computational.RLWE.SlotBatching.BitonicSort
 import CslibFrontier.Crypto.Computational.RLWE.ThresholdFHE.Concrete
+import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.Basic
 import CslibFrontier.Languages.Probabilistic.Norm
+import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Tactic.ENNRealToNNReal
 import CslibFrontier.Tactic.PPT
 import CslibFrontierTests.Crypto.RLWEZeroSecret
@@ -39,6 +43,10 @@ External-module witnesses for `CslibFrontier.Crypto.Computational.RLWE.BFV`:
 5. **Packed SIMD BFV bitonic sorting** (`section SlotBatchingBitonicSortWitnesses`): closed
    `m = 2, t = 17, ζ = 9, q = 2 ^ 249, b = 1, ℓ = 249` witness (`q % 17 = 2 ≠ 0`) sorting reversed
    pairs `![5, 2]` and `![7, 1]` simultaneously in one ciphertext.
+6. **BFV comparison decoding-error games** (`section BFVCompareNoiseWitnesses`): closed positive
+   scalar witnesses over unsplit prime `t = 3, d = 2` (and composite `t = 9` affine `bfvSelect`),
+   plus fail-closed (`succProbability = 1`) zero-noise boundary witnesses at odd composite `t = 9`
+   (`bfvEq`, `bfvSign`, `bfvLt`) and out-of-half-range prime `t = 5` (`bfvLt`).
 -/
 
 set_option linter.privateModule false
@@ -924,5 +932,381 @@ private example :
      (hsort 1 col).trans (by fin_cases col <;> decide)⟩⟩
 
 end SlotBatchingBitonicSortWitnesses
+
+section BFVCompareNoiseWitnesses
+
+open Cslib.ForMathlib.Polynomial.FiniteFieldCompare
+
+private theorem bfvPowNoise_one_eq (d t q b ℓ B_ksk B_s B : ℕ) :
+    bfvPowNoise d t q b ℓ B_ksk B_s B 1 = B := by
+  rw [bfvPowNoise.eq_1, WellFounded.Nat.fix_eq]
+
+private theorem bfvPowNoise_step_eq (d t q b ℓ B_ksk B_s B n : ℕ) :
+    bfvPowNoise d t q b ℓ B_ksk B_s B (n + 2) =
+      let hB := bfvPowNoise d t q b ℓ B_ksk B_s B ((n + 2) / 2)
+      let sB := mulNoise d t q b ℓ B_ksk B_s hB hB
+      if (n + 2) % 2 = 0 then sB else mulNoise d t q b ℓ B_ksk B_s sB B := by
+  conv_lhs => rw [bfvPowNoise.eq_1, WellFounded.Nat.fix_eq]
+  dsimp only
+  simp only [← bfvPowNoise.eq_1]
+  split_ifs <;> rfl
+
+private theorem pureZero_ksk_bind_false_zero {d q b ℓ : ℕ} [NeZero q]
+    (cont : KeySwitchKey d q ℓ → PMF Bool)
+    (hcont : ∀ rlk, (∃ e_rlk : Fin ℓ → Negacyclic ℤ d,
+      IsKSK b (0 : Negacyclic (ZMod q) d) 0 rlk e_rlk ∧ ∀ j i, |(e_rlk j).coeffs i| ≤ (0 : ℤ)) →
+      (cont rlk).toOuterMeasure {false} ≤ 0) :
+    ((kskLaw ℓ b ((PMF.pure (0 : Negacyclic ℤ d)).map (castPoly (q := q)))
+      (0 : Negacyclic (ZMod q) d) 0).bind cont).toOuterMeasure {false} ≤ 0 := by
+  have htail : (PMF.pure (0 : Negacyclic ℤ d)).toOuterMeasure
+      {e | ¬ ∀ i, |e.coeffs i| ≤ (0 : ℤ)} ≤ ((0 : ℝ≥0) : ENNReal) := by
+    rw [PMF.toOuterMeasure_pure_apply]
+    simp
+  simpa only [mul_zero, add_zero, ENNReal.coe_zero] using
+    toOuterMeasure_kskLaw_bind_le (q := q) (ℓ := ℓ) (b := b) (B := 0) (PMF.pure 0)
+      (0 : Negacyclic (ZMod q) d) 0 htail {false} cont (errRest := 0) hcont
+
+private theorem bfvCmp_mulNoise9_le {B₁ B₂ C₁ C₂ : ℕ} (h1 : B₁ ≤ C₁) (h2 : B₂ ≤ C₂)
+    (hC₁ : C₁ ≤ 1000) (hC₂ : C₂ ≤ 1000) :
+    mulNoise 1 9 150994944 28 1 0 0 B₁ B₂ ≤ 17 * (C₁ + C₂) + 1 := by
+  have hfl : ⌊tensorNoiseBound 1 9 150994944 0 B₁ B₂⌋₊ ≤ 17 * (C₁ + C₂) + 1 := by
+    refine Nat.floor_le_of_le ?_
+    have hb1 : (B₁ : ℚ) ≤ C₁ := by exact_mod_cast h1
+    have hb2 : (B₂ : ℚ) ≤ C₂ := by exact_mod_cast h2
+    have hprod : (B₁ : ℚ) * (B₂ : ℚ) ≤ 1000 * 1000 :=
+      mul_le_mul (hb1.trans (by exact_mod_cast hC₁)) (hb2.trans (by exact_mod_cast hC₂))
+        (Nat.cast_nonneg B₂) (by norm_num)
+    simp only [tensorNoiseBound, scaledProdNoiseBound]
+    norm_num
+    linarith
+  dsimp only [mulNoise]
+  omega
+
+private theorem bfvCmp_hdec_t9 :
+    2 * (9 * bfvEqNoise 1 9 150994944 28 1 0 0 0 0 + (150994944 % 9) * (9 - 1)) < 150994944 ∧
+      2 * (9 * bfvSignNoise 1 9 150994944 28 1 0 0 0 + (150994944 % 9) * (9 - 1)) < 150994944 ∧
+      2 * (9 * bfvLtNoise 1 9 150994944 28 1 0 0 0 0 + (150994944 % 9) * (9 - 1)) < 150994944 := by
+  have hp2 : bfvPowNoise 1 9 150994944 28 1 0 0 0 2 ≤ 1 := by
+    rw [bfvPowNoise_step_eq (n := 0)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte, bfvPowNoise_one_eq]
+    exact (bfvCmp_mulNoise9_le le_rfl le_rfl (by omega) (by omega)).trans (by omega)
+  have hp3 : bfvPowNoise 1 9 150994944 28 1 0 0 0 3 ≤ 20 := by
+    rw [bfvPowNoise_step_eq (n := 1)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, Nat.one_ne_zero, ↓reduceIte,
+      bfvPowNoise_one_eq]
+    exact (bfvCmp_mulNoise9_le
+      ((bfvCmp_mulNoise9_le le_rfl le_rfl (by omega) (by omega)).trans (by omega : _ ≤ 1))
+      le_rfl (by omega) (by omega)).trans (by omega)
+  have hp4 : bfvPowNoise 1 9 150994944 28 1 0 0 0 4 ≤ 35 := by
+    rw [bfvPowNoise_step_eq (n := 2)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte]
+    exact (bfvCmp_mulNoise9_le hp2 hp2 (by omega) (by omega)).trans (by omega)
+  have hp5 : bfvPowNoise 1 9 150994944 28 1 0 0 0 5 ≤ 650 := by
+    rw [bfvPowNoise_step_eq (n := 3)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, Nat.one_ne_zero, ↓reduceIte]
+    exact (bfvCmp_mulNoise9_le
+      ((bfvCmp_mulNoise9_le hp2 hp2 (by omega) (by omega)).trans (by omega : _ ≤ 35))
+      le_rfl (by omega) (by omega)).trans (by omega)
+  have hp7 : bfvPowNoise 1 9 150994944 28 1 0 0 0 7 ≤ 13000 := by
+    rw [bfvPowNoise_step_eq (n := 5)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, Nat.one_ne_zero, ↓reduceIte]
+    exact (bfvCmp_mulNoise9_le
+      ((bfvCmp_mulNoise9_le hp3 hp3 (by omega) (by omega)).trans (by omega : _ ≤ 681))
+      le_rfl (by omega) (by omega)).trans (by omega)
+  have hp8 : bfvPowNoise 1 9 150994944 28 1 0 0 0 8 ≤ 1300 := by
+    rw [bfvPowNoise_step_eq (n := 6)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte]
+    exact (bfvCmp_mulNoise9_le hp4 hp4 (by omega) (by omega)).trans (by omega)
+  have hmod : 150994944 % 9 = 0 := by decide
+  have hsign : bfvSignNoise 1 9 150994944 28 1 0 0 0 ≤ 200000 := by
+    dsimp only [bfvSignNoise]
+    rw [show (9 - 1) / 2 = 4 from rfl]
+    dsimp only [bfvOddSumNoise, bfvScalarMulNoise]
+    simp only [Nat.reduceMul, Nat.reduceAdd, bfvPowNoise_one_eq, Nat.mul_zero, hmod]
+    have hv1 : (signPolyCoeff 9 1).val ≤ 8 := Nat.le_sub_one_of_lt (ZMod.val_lt _)
+    have hv2 : (signPolyCoeff 9 2).val ≤ 8 := Nat.le_sub_one_of_lt (ZMod.val_lt _)
+    have hv3 : (signPolyCoeff 9 3).val ≤ 8 := Nat.le_sub_one_of_lt (ZMod.val_lt _)
+    have hm1 := (Nat.mul_le_mul hv1 hp3).trans (by decide : 8 * 20 ≤ 160)
+    have hm2 := (Nat.mul_le_mul hv2 hp5).trans (by decide : 8 * 650 ≤ 5200)
+    have hm3 := (Nat.mul_le_mul hv3 hp7).trans (by decide : 8 * 13000 ≤ 104000)
+    split_ifs <;> omega
+  have heq : bfvEqNoise 1 9 150994944 28 1 0 0 0 0 ≤ 1300 := by
+    dsimp only [bfvEqNoise]
+    rw [hmod, show 0 + 0 + 0 = 0 from rfl, show 9 - 1 = 8 from rfl]
+    omega
+  have hlt : bfvLtNoise 1 9 150994944 28 1 0 0 0 0 ≤ 2000000 := by
+    dsimp only [bfvLtNoise, bfvScalarMulNoise]
+    have hinv : (2 : ZMod 9)⁻¹.val ≤ 8 := Nat.le_sub_one_of_lt (ZMod.val_lt _)
+    rw [hmod, show 0 + 0 + 0 = 0 from rfl, show 9 - 1 = 8 from rfl]
+    nlinarith
+  omega
+
+private theorem bfvCmp_aeval_sign9 :
+    Polynomial.aeval (algebraMap (ZMod 9) (Negacyclic (ZMod 9) 1) 3) (signPoly 9) =
+      algebraMap (ZMod 9) (Negacyclic (ZMod 9) 1) 3 := by
+  rw [Polynomial.aeval_algebraMap_apply]
+  congr 1
+  simp only [signPoly, map_sum, map_sub, map_pow, map_add, Polynomial.aeval_X, Polynomial.aeval_C,
+    Algebra.algebraMap_self, RingHom.id_apply]
+  decide
+
+/-- Positive scalar sign and less-than witnesses over unsplit prime `t = 3, d = 2` (`X ^ 2 + 1`
+irreducible over `ZMod 3`) at `q = 196608, b = 18, ℓ = 1`, covering negative-range `bfvSign` (no
+RLK), both half-range `bfvLt` outcomes, and shift sharpness on `bfvLt`. -/
+example :
+    let z2 : PMF (Negacyclic ℤ 2) := PMF.pure 0
+    let e_shift : Negacyclic ℤ 2 :=
+      (delta 196608 3 : ℤ) • plainLift (algebraMap (ZMod 3) (Negacyclic (ZMod 3) 2) 1)
+    Nat.Prime 3 ∧ (¬ ∃ ζ : ZMod 3, IsPrimitiveRoot ζ (2 * 2 ^ 1)) ∧
+      (bfvSignDecodeErrorGame (d := 2) (t := 3) 196608 0 0 z2 z2 z2 2).succProbability = 0 ∧
+      (bfvLtDecodeErrorGame (d := 2) (t := 3) 196608 18 1 z2 z2 z2 z2 0 1).succProbability = 0 ∧
+      (bfvLtDecodeErrorGame (d := 2) (t := 3) 196608 18 1 z2 z2 z2 z2 1 0).succProbability = 0 ∧
+      (bfvLtDecodeErrorGame (d := 2) (t := 3) 196608 18 1 z2 z2 (z2.map (· + e_shift)) z2
+        0 0).succProbability = 1 := by
+  let _ : Fact (Nat.Prime 3) := ⟨by decide⟩
+  intro z2 e_shift
+  have hzt : z2.toOuterMeasure {e | ¬ ∀ i, |e.coeffs i| ≤ (0 : ℤ)} ≤ ((0 : ℝ≥0) : ENNReal) := by
+    rw [PMF.toOuterMeasure_pure_apply]
+    simp
+  have hsupp : ∀ e ∈ z2.support, ∀ i, |e.coeffs i| ≤ (0 : ℤ) := fun e he _ => by
+    rw [(PMF.mem_support_pure_iff _ _).mp he]
+    simp
+  have hmod3 : 196608 % 3 = 0 := by decide
+  have hsign3 (b ℓ : ℕ) : bfvSignNoise 2 3 196608 b ℓ 0 0 0 = 0 := by
+    dsimp only [bfvSignNoise]
+    rw [show (3 - 1) / 2 = 1 from rfl]
+    dsimp only [bfvOddSumNoise, bfvScalarMulNoise]
+    simp only [Nat.reduceAdd, hmod3, bfvPowNoise_one_eq, Nat.mul_zero]
+    split_ifs <;> omega
+  have hdec_lt3 :
+      2 * (3 * bfvLtNoise 2 3 196608 18 1 0 0 0 0 + (196608 % 3) * (3 - 1)) < 196608 := by
+    have hp2 : bfvPowNoise 2 3 196608 18 1 0 0 0 2 ≤ 2 := by
+      rw [bfvPowNoise_step_eq (n := 0)]
+      simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte, bfvPowNoise_one_eq]
+      have hfl : ⌊tensorNoiseBound 2 3 196608 0 0 0⌋₊ ≤ 2 := by
+        refine Nat.floor_le_of_le ?_
+        simp only [tensorNoiseBound, scaledProdNoiseBound]
+        norm_num
+      dsimp only [mulNoise]
+      omega
+    dsimp only [bfvLtNoise, bfvScalarMulNoise]
+    have hinv : (2 : ZMod 3)⁻¹.val ≤ 2 := Nat.le_sub_one_of_lt (ZMod.val_lt _)
+    rw [hmod3, show 0 + 0 + 0 = 0 from rfl, show 3 - 1 = 2 from rfl, hsign3]
+    nlinarith
+  refine ⟨by decide, fun ⟨ζ, hζ⟩ => by
+      have h4 := hζ.pow_eq_one
+      have h2 := hζ.pow_ne_one_of_pos_of_lt (by decide : (2 : ℕ) ≠ 0) (by decide : 2 < 2 * 2 ^ 1)
+      fin_cases ζ <;> revert h4 h2 <;> decide,
+    le_antisymm (by simpa using (succProbability_bfvSignDecodeErrorGame_le (d := 2) (t := 3)
+      (q := 196608) (by decide) 0 0 0 0 0 z2 z2 z2 2 (fun _ h => by omega)
+      (fun _ => by rw [hsign3]; decide) 0 0 0 (fun _ h => by omega) (fun _ => hzt)
+      (fun _ h => by omega))) zero_le,
+    le_antisymm (by simpa using (succProbability_bfvLtDecodeErrorGame_le (d := 2) (t := 3)
+      (q := 196608) (by decide) 18 1 0 0 0 0 z2 z2 z2 z2 0 1 (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide) (fun _ => hdec_lt3)
+      0 0 0 0 (fun _ => hzt) (fun _ => hzt) (fun _ => hzt) (fun _ => hzt))) zero_le,
+    le_antisymm (by simpa using (succProbability_bfvLtDecodeErrorGame_le (d := 2) (t := 3)
+      (q := 196608) (by decide) 18 1 0 0 0 0 z2 z2 z2 z2 1 0 (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide) (fun _ => hdec_lt3)
+      0 0 0 0 (fun _ => hzt) (fun _ => hzt) (fun _ => hzt) (fun _ => hzt))) zero_le,
+    succProbability_bfvLtDecodeErrorGame_shift_eq_one (d := 2) (t := 3) (q := 196608) (by decide)
+      (by decide) 18 1 0 0 0 0 z2 z2 z2 z2 0 0 1 (by decide) (by decide) (by decide) (by decide)
+      (by simpa [hmod3] using hdec_lt3) hsupp hsupp hsupp hsupp⟩
+
+/-- Positive scalar `bfvEq` witness over unsplit prime `t = 3, d = 2` (`q = 196608`), composite
+`t = 9` affine `bfvSelect` witness (`q = 150994944`), and non-existence of `NeZero 0`. -/
+example :
+    let z2 : PMF (Negacyclic ℤ 2) := PMF.pure 0
+    let z1 : PMF (Negacyclic ℤ 1) := PMF.pure 0
+    ¬ Nonempty (NeZero 0) ∧
+      (bfvEqDecodeErrorGame (d := 2) (t := 3) 196608 18 1 z2 z2 z2 z2 1 2).succProbability = 0 ∧
+      (bfvSelectDecodeErrorGame (d := 1) (t := 9) 150994944 28 1 z1 z1 z1 z1 z1
+        1 (Negacyclic.ofCoeffs ![3]) 0).succProbability = 0 := by
+  let _ : Fact (Nat.Prime 3) := ⟨by decide⟩
+  intro z2 z1
+  have hzt {k : ℕ} : (PMF.pure (0 : Negacyclic ℤ k)).toOuterMeasure
+      {e | ¬ ∀ i, |e.coeffs i| ≤ (0 : ℤ)} ≤ ((0 : ℝ≥0) : ENNReal) := by
+    rw [PMF.toOuterMeasure_pure_apply]
+    simp
+  have hdec_eq3 :
+      2 * (3 * bfvEqNoise 2 3 196608 18 1 0 0 0 0 + (196608 % 3) * (3 - 1)) < 196608 := by
+    have hp2 : bfvPowNoise 2 3 196608 18 1 0 0 0 2 ≤ 2 := by
+      rw [bfvPowNoise_step_eq (n := 0)]
+      simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte, bfvPowNoise_one_eq]
+      have hfl : ⌊tensorNoiseBound 2 3 196608 0 0 0⌋₊ ≤ 2 := by
+        refine Nat.floor_le_of_le ?_
+        simp only [tensorNoiseBound, scaledProdNoiseBound]
+        norm_num
+      dsimp only [mulNoise]
+      omega
+    dsimp only [bfvEqNoise]
+    rw [show 196608 % 3 = 0 by decide, show 0 + 0 + 0 = 0 from rfl, show 3 - 1 = 2 from rfl]
+    omega
+  have hdec_sel9 :
+      2 * (9 * bfvSelectNoise 1 9 150994944 28 1 0 0 0 0 0 + (150994944 % 9) * (9 - 1)) <
+        150994944 := by
+    have hm9 := bfvCmp_mulNoise9_le (C₁ := 0) (C₂ := 0) le_rfl le_rfl (by omega) (by omega)
+    dsimp only [bfvSelectNoise]
+    rw [show 150994944 % 9 = 0 by decide, show 0 + 0 + 0 = 0 from rfl]
+    omega
+  refine ⟨fun ⟨h0⟩ => h0.out rfl,
+    le_antisymm (by simpa using (succProbability_bfvEqDecodeErrorGame_le (d := 2) (t := 3)
+      (q := 196608) 18 1 0 0 0 0 z2 z2 z2 z2 1 2 (fun _ _ => by decide) (fun _ => hdec_eq3)
+      0 0 0 0 (fun _ _ => hzt) (fun _ => hzt) (fun _ => hzt) (fun _ _ => hzt))) zero_le,
+    le_antisymm (by simpa using (succProbability_bfvSelectDecodeErrorGame_le (d := 1) (t := 9)
+      (q := 150994944) 28 1 0 0 0 0 0 z1 z1 z1 z1 z1 1 (Negacyclic.ofCoeffs ![3]) 0
+      (fun _ => by decide) (fun _ => hdec_sel9) 0 0 0 0 0
+      (fun _ => hzt) (fun _ => hzt) (fun _ => hzt) (fun _ => hzt) (fun _ => hzt))) zero_le⟩
+
+/-- Fail-closed composite-modulus boundary witness for `bfvEq` and `bfvSign`: at odd composite
+`t = 9, d = 1` (`q = 150994944`, zero secret and zero noise) on half-range scalars `3 ≠ 0`, both
+semantic decoding-error games fail with exact `succProbability = 1`, certifying necessity of
+`[Fact t.Prime]`. -/
+example :
+    let z1 : PMF (Negacyclic ℤ 1) := PMF.pure 0
+    Odd 9 ∧ ¬ Nat.Prime 9 ∧
+      (bfvEqDecodeErrorGame (d := 1) (t := 9) 150994944 28 1 z1 z1 z1 z1 3 0).succProbability = 1 ∧
+      (bfvSignDecodeErrorGame (d := 1) (t := 9) 150994944 28 1 z1 z1 z1 3).succProbability = 1 := by
+  intro z1
+  have hodd9 : Odd 9 := ⟨4, by decide⟩
+  obtain ⟨hdec_eq, hdec_sgn, -⟩ := bfvCmp_hdec_t9
+  let m3 : Negacyclic (ZMod 9) 1 := algebraMap (ZMod 9) (Negacyclic (ZMod 9) 1) 3
+  have haev_eq : Polynomial.aeval (m3 - 0) (eqPoly 9) = 1 := by
+    rw [sub_zero, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval]
+    have h1 : Polynomial.eval (3 : ZMod 9) (eqPoly 9) = 1 := by
+      simp only [eqPoly, Polynomial.eval_sub, Polynomial.eval_one, Polynomial.eval_pow,
+        Polynomial.eval_X]
+      decide
+    rw [h1, map_one]
+  refine ⟨hodd9, by decide, ?_, ?_⟩
+  · refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
+    simp only [bfvEqDecodeErrorGame, ZMod.card, show ¬ (1 = 0 ∨ 9 = 1) by decide,
+      show 3 ≤ 9 by decide, ↓reduceIte, z1, PMF.pure_bind, map_zero, zero_pow two_ne_zero]
+    refine pureZero_ksk_bind_false_zero _ fun rlk ⟨e_rlk, hk, hbd⟩ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun a_a => PMF.toOuterMeasure_bind_le _ _ _ fun a_b => ?_
+    have hdec := bfvEq_decrypt_eq_aeval (d := 1) (t := 9) (q := 150994944) (b := 28) (ℓ := 1)
+      (B_ksk := 0) (B_s := 0) (B_a := 0) (B_b := 0) 0 rlk
+      (encrypt 9 (castPoly 0) a_a 0 m3) (encrypt 9 (castPoly 0) a_b 0 0) m3 0 0 0
+      (phase_encrypt ..) (phase_encrypt ..) (fun _ => by simp) (fun _ => by simp)
+      (fun _ => ⟨by decide, fun _ => by simp, e_rlk, by simpa using hk, hbd⟩) hdec_eq
+    rw [map_zero, haev_eq] at hdec
+    rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_pure_apply]
+    simp only [Set.mem_preimage, Set.mem_singleton_iff, m3] at hdec ⊢
+    rw [hdec, ite_eq_right (by decide)]
+  · refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
+    simp only [bfvSignDecodeErrorGame, ZMod.card, show ¬ (1 = 0 ∨ 9 = 1) by decide,
+      show 5 ≤ 9 by decide, ↓reduceIte, z1, PMF.pure_bind, map_zero, zero_pow two_ne_zero]
+    refine pureZero_ksk_bind_false_zero _ fun rlk ⟨e_rlk, hk, hbd⟩ =>
+      PMF.toOuterMeasure_bind_le _ _ _ fun a => ?_
+    have hdec := bfvSign_decrypt_eq_aeval (d := 1) (t := 9) (q := 150994944) (b := 28) (ℓ := 1)
+      (B_ksk := 0) (B_s := 0) (B := 0) hodd9 0 rlk (encrypt 9 (castPoly 0) a 0 m3) m3 0
+      (phase_encrypt ..) (fun _ => by simp)
+      (fun _ => ⟨by decide, fun _ => by simp, e_rlk, by simpa using hk, hbd⟩) hdec_sgn
+    rw [map_zero, bfvCmp_aeval_sign9] at hdec
+    rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_pure_apply]
+    simp only [Set.mem_preimage, Set.mem_singleton_iff, m3] at hdec ⊢
+    rw [hdec, ite_eq_right (by decide)]
+
+/-- Fail-closed composite-modulus boundary witness for `bfvLt`: at odd composite `t = 9, d = 1`
+(`q = 150994944`, zero secret and zero noise) on half-range `0 < 3`, `bfvLt` decrypts to
+`algebraMap 6 ≠ 1` and fails with exact `succProbability = 1`. -/
+example :
+    let z1 : PMF (Negacyclic ℤ 1) := PMF.pure 0
+    (bfvLtDecodeErrorGame (d := 1) (t := 9) 150994944 28 1 z1 z1 z1 z1 0 3).succProbability =
+      1 := by
+  intro z1
+  obtain ⟨-, -, hdec_lt⟩ := bfvCmp_hdec_t9
+  let m3 : Negacyclic (ZMod 9) 1 := algebraMap (ZMod 9) (Negacyclic (ZMod 9) 1) 3
+  have haev_lt : Polynomial.aeval (m3 - 0) (ltPoly 9) =
+      algebraMap (ZMod 9) (Negacyclic (ZMod 9) 1) 6 := by
+    rw [sub_zero, ltPoly, map_mul, map_add, bfvCmp_aeval_sign9, Polynomial.aeval_C,
+      map_pow, Polynomial.aeval_X]
+    simp only [m3, ← map_pow, ← map_add, ← map_mul]
+    congr 1
+    decide +kernel
+  refine Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_
+  simp only [bfvLtDecodeErrorGame, ZMod.card, show ¬ (1 = 0 ∨ 9 = 1) by decide,
+    ↓reduceIte, z1, PMF.pure_bind, map_zero, zero_pow two_ne_zero]
+  refine pureZero_ksk_bind_false_zero _ fun rlk ⟨e_rlk, hk, hbd⟩ =>
+    PMF.toOuterMeasure_bind_le _ _ _ fun a_a => PMF.toOuterMeasure_bind_le _ _ _ fun a_b => ?_
+  have hdec := bfvLt_decrypt_eq_aeval (d := 1) (t := 9) (q := 150994944) (b := 28) (ℓ := 1)
+    (B_ksk := 0) (B_s := 0) (B_a := 0) (B_b := 0) ⟨4, by decide⟩ 0 rlk
+    (encrypt 9 (castPoly 0) a_a 0 0) (encrypt 9 (castPoly 0) a_b 0 m3) 0 m3 0 0
+    (phase_encrypt ..) (phase_encrypt ..) (fun _ => by simp) (fun _ => by simp)
+    (fun _ => ⟨by decide, fun _ => by simp, e_rlk, by simpa using hk, hbd⟩) hdec_lt
+  rw [map_zero, haev_lt] at hdec
+  rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_pure_apply]
+  simp only [Set.mem_preimage, Set.mem_singleton_iff, m3] at hdec ⊢
+  rw [hdec, ite_eq_right (by decide)]
+
+/-- Fail-closed out-of-half-range boundary witness for `bfvLtDecodeErrorGame`: even at odd prime
+`t = 5, d = 1` (`q = 5242880`, zero secret and zero noise), on out-of-half-range `x_a = 0, x_b = 4`
+(`4 > (5 - 1) / 2`), `bfvLt` decrypts to `0 ≠ 1` and fails with exact `succProbability = 1`,
+certifying necessity of the half-range bounds. -/
+example :
+    let z1 : PMF (Negacyclic ℤ 1) := PMF.pure 0
+    Nat.Prime 5 ∧ ¬ ((4 : ZMod 5).val ≤ (5 - 1) / 2) ∧
+      (bfvLtDecodeErrorGame (d := 1) (t := 5) 5242880 23 1 z1 z1 z1 z1 0 4).succProbability =
+        1 := by
+  let _ : Fact (Nat.Prime 5) := ⟨by decide⟩
+  intro z1
+  have hm5 {B₁ B₂ C₁ C₂ : ℕ} (h1 : B₁ ≤ C₁) (h2 : B₂ ≤ C₂) (hC₁ : C₁ ≤ 20) (hC₂ : C₂ ≤ 20) :
+      mulNoise 1 5 5242880 23 1 0 0 B₁ B₂ ≤ 10 * (C₁ + C₂) + 1 := by
+    have hfl : ⌊tensorNoiseBound 1 5 5242880 0 B₁ B₂⌋₊ ≤ 10 * (C₁ + C₂) + 1 := by
+      refine Nat.floor_le_of_le ?_
+      have hprod : (B₁ : ℚ) * (B₂ : ℚ) ≤ 20 * 20 :=
+        mul_le_mul (by exact_mod_cast h1.trans hC₁) (by exact_mod_cast h2.trans hC₂)
+          (Nat.cast_nonneg B₂) (by norm_num)
+      simp only [tensorNoiseBound, scaledProdNoiseBound]
+      norm_num
+      linarith [(show (B₁ : ℚ) ≤ C₁ by exact_mod_cast h1),
+        (show (B₂ : ℚ) ≤ C₂ by exact_mod_cast h2)]
+    dsimp only [mulNoise]
+    omega
+  have hp2 : bfvPowNoise 1 5 5242880 23 1 0 0 0 2 ≤ 1 := by
+    rw [bfvPowNoise_step_eq (n := 0)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte, bfvPowNoise_one_eq]
+    exact (hm5 le_rfl le_rfl (by omega) (by omega)).trans (by omega)
+  have hp3 : bfvPowNoise 1 5 5242880 23 1 0 0 0 3 ≤ 11 := by
+    rw [bfvPowNoise_step_eq (n := 1)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, Nat.one_ne_zero, ↓reduceIte,
+      bfvPowNoise_one_eq]
+    exact (hm5 ((hm5 le_rfl le_rfl (by omega) (by omega)).trans (by omega : _ ≤ 1))
+      le_rfl (by omega) (by omega)).trans (by omega)
+  have hp4 : bfvPowNoise 1 5 5242880 23 1 0 0 0 4 ≤ 21 := by
+    rw [bfvPowNoise_step_eq (n := 2)]
+    simp only [Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMod, ↓reduceIte]
+    exact (hm5 hp2 hp2 (by omega) (by omega)).trans (by omega)
+  have hdec5 :
+      2 * (5 * bfvLtNoise 1 5 5242880 23 1 0 0 0 0 + (5242880 % 5) * (5 - 1)) < 5242880 := by
+    have hmod5 : 5242880 % 5 = 0 := by decide
+    have hinv : (2 : ZMod 5)⁻¹.val ≤ 4 := Nat.le_sub_one_of_lt (ZMod.val_lt _)
+    have hsign : bfvSignNoise 1 5 5242880 23 1 0 0 0 ≤ 100 := by
+      simp only [bfvSignNoise, bfvOddSumNoise, bfvScalarMulNoise, Nat.reduceSub, Nat.reduceDiv,
+        Nat.reduceMul, Nat.reduceAdd, hmod5, bfvPowNoise_one_eq, Nat.mul_zero]
+      have hm1 := (Nat.mul_le_mul (Nat.le_sub_one_of_lt (ZMod.val_lt (signPolyCoeff 5 1)))
+        hp3).trans (by decide : 4 * 11 ≤ 44)
+      split_ifs <;> omega
+    dsimp only [bfvLtNoise, bfvScalarMulNoise]
+    rw [hmod5, show 0 + 0 + 0 = 0 from rfl, show 5 - 1 = 4 from rfl]
+    nlinarith
+  refine ⟨by decide, by decide, Game.succProbability_eq_one_of_toOuterMeasure_false_zero ?_⟩
+  simp only [bfvLtDecodeErrorGame, ZMod.card, show ¬ (1 = 0 ∨ 5 = 1) by decide,
+    ↓reduceIte, z1, PMF.pure_bind, map_zero, zero_pow two_ne_zero]
+  refine pureZero_ksk_bind_false_zero _ fun rlk ⟨e_rlk, hk, hbd⟩ =>
+    PMF.toOuterMeasure_bind_le _ _ _ fun a_a => PMF.toOuterMeasure_bind_le _ _ _ fun a_b => ?_
+  let m4 : Negacyclic (ZMod 5) 1 := algebraMap (ZMod 5) (Negacyclic (ZMod 5) 1) 4
+  have hdec := bfvLt_decrypt_eq_aeval (d := 1) (t := 5) (q := 5242880) (b := 23) (ℓ := 1)
+    (B_ksk := 0) (B_s := 0) (B_a := 0) (B_b := 0) ⟨2, by decide⟩ 0 rlk
+    (encrypt 5 (castPoly 0) a_a 0 0) (encrypt 5 (castPoly 0) a_b 0 m4) 0 m4 0 0
+    (phase_encrypt ..) (phase_encrypt ..) (fun _ => by simp) (fun _ => by simp)
+    (fun _ => ⟨by decide, fun _ => by simp, e_rlk, by simpa using hk, hbd⟩) hdec5
+  rw [map_zero, sub_zero, Polynomial.aeval_algebraMap_apply, Polynomial.coe_aeval_eq_eval,
+    eval_ltPoly_eq_ite (x := (4 : ZMod 5)), ite_eq_right (by decide), map_zero] at hdec
+  rw [PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_pure_apply]
+  simp only [Set.mem_preimage, Set.mem_singleton_iff, m4] at hdec ⊢
+  rw [hdec, ite_eq_right (by decide)]
+
+end BFVCompareNoiseWitnesses
 
 end CslibFrontierTests.Crypto.BFV
