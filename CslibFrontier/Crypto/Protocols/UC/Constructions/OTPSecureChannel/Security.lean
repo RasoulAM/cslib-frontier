@@ -473,7 +473,9 @@ theorem padIdealMachine_init :
     (pure (PadSimState.initial κ C) : ProbComp PadSimState) >>= fun sA => pure (sA, sP)) = _
   simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.pure_bind]
 
-private theorem padRealMachine_init :
+/-- Library infrastructure (no cited result): the protocol machine starts from the empty protocol
+and `fauth` states and the initial state of `fke`. -/
+theorem padRealMachine_init :
     (padRealMachine P κ C).init.eval =
       ((fke P.keyGen P.keyDom).init κ C).eval.map
         fun e => padRealPack P κ C ({}, { secParam := κ }, e) := by
