@@ -739,15 +739,15 @@ def _write_github_output(path: Path | None, values: dict[str, str]) -> None:
             fh.write(f"{key}={clean}\n")
 
 
-def _has_mathlib_package(root: Path) -> bool:
-    if (root / ".lake/packages/mathlib").is_dir():
+def _has_package(root: Path, name: str) -> bool:
+    if (root / ".lake" / "packages" / name).is_dir():
         return True
     manifest = root / "lake-manifest.json"
     if manifest.is_file():
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
             return any(
-                isinstance(pkg, dict) and pkg.get("name") == "mathlib"
+                isinstance(pkg, dict) and pkg.get("name") == name
                 for pkg in data.get("packages", ())
             )
         except (OSError, ValueError):
@@ -756,7 +756,7 @@ def _has_mathlib_package(root: Path) -> bool:
 
 
 def helper_build_targets(root: Path) -> list[str]:
-    """Return CI helper executable targets present in `lakefile.toml` plus `@mathlib/lint-style`."""
+    """Return configured CI helpers and their build prerequisites."""
     targets: list[str] = []
     lakefile = root / "lakefile.toml"
     if lakefile.is_file():
@@ -772,7 +772,11 @@ def helper_build_targets(root: Path) -> list[str]:
         for name in HELPER_EXES:
             if name in exes:
                 targets.append(f"@/{name}")
-    if _has_mathlib_package(root):
+        # checkInitImports loads every restored Frontier module at runtime. Building
+        # only the changed modules can leave upstream imports of unchanged modules missing.
+        if "checkInitImports" in exes and _has_package(root, "cslib"):
+            targets.append("@cslib/Cslib")
+    if _has_package(root, "mathlib"):
         targets.append(HELPER_MATHLIB_TARGET)
     return targets
 

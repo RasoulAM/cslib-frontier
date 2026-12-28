@@ -651,6 +651,42 @@ class RealLeanFastLaneTests(unittest.TestCase):
         ):
             shutil.copy2(ROOT / rel, repo / rel)
 
+    def test_build_restores_upstream_import_used_only_by_unchanged_module(self):
+        # The fixture removes a build output, so keep it separate from Lake's artifact cache.
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.dict(os.environ, {"LAKE_ARTIFACT_CACHE": "false"}),
+        ):
+            repo = Path(td)
+            self._setup_lake_repo(repo)
+            with (repo / "lakefile.toml").open("a", encoding="utf-8") as config:
+                config.write(
+                    '\n[[require]]\nname = "cslib"\npath = "upstream"\n'
+                    '\n[[lean_exe]]\nname = "checkInitImports"\nsrcDir = "scripts"\n'
+                    'root = "CheckInitImports"\n'
+                )
+            shutil.copy2(ROOT / "scripts/CheckInitImports.lean", repo / "scripts")
+            dep = repo / "upstream"
+            (dep / "Cslib").mkdir(parents=True)
+            (dep / "lakefile.toml").write_text(
+                'name = "cslib"\n[[lean_lib]]\nname = "Cslib"\n', encoding="utf-8"
+            )
+            (dep / "Cslib.lean").write_text("module\npublic import Cslib.Extra\n", encoding="utf-8")
+            (dep / "Cslib/Init.lean").write_text("module\n", encoding="utf-8")
+            (dep / "Cslib/Extra.lean").write_text("module\npublic import Cslib.Init\n", encoding="utf-8")
+            modules = repo / "CslibFrontier"
+            modules.mkdir()
+            (modules / "Unchanged.lean").write_text("module\npublic import Cslib.Extra\n", encoding="utf-8")
+            (modules / "Changed.lean").write_text("module\npublic import Cslib.Init\n", encoding="utf-8")
+            mods_file = repo / "mods.txt"
+            mods_file.write_text("CslibFrontier.Changed\n", encoding="utf-8")
+
+            subprocess.run(["lake", "build", "CslibFrontier.Unchanged"], cwd=repo, check=True, timeout=120)
+            upstream_artifact = dep / ".lake/build/lib/lean/Cslib/Extra.olean"
+            upstream_artifact.unlink()
+            self.assertEqual(sf.main(["build", "--root", str(repo), "--modules-file", str(mods_file)]), 0)
+            subprocess.run(["lake", "exe", "checkInitImports"], cwd=repo, check=True, timeout=120)
+
     def test_end_to_end_soundness_classic_clients_letrec_import_all_and_attacks(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
