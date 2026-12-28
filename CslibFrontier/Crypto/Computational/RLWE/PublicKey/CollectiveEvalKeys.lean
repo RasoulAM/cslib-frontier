@@ -13,6 +13,7 @@ public import CslibFrontier.Init
 
 import CslibFrontier.Computability.Probabilistic.UniformNat
 import CslibFrontier.Crypto.Computational.RLWE.PublicKey.Decrypt
+import CslibFrontier.Crypto.Computational.RLWE.PublicKey.EvalKeys
 import CslibFrontier.Crypto.Computational.StatisticalIndistinguishability
 import CslibFrontier.Crypto.Game.Eval
 import CslibFrontier.Crypto.Negligible.InversePolynomial
@@ -26,38 +27,32 @@ import CslibFrontier.Tactic.SuppCases
 import CslibFrontier.Tactic.UniformRelabel
 
 /-!
-# Word-Level Collective Evaluation-Key Helpers, 1-Round `AutKey`, and Security Necessity
+# Word-Level 1-Round Collective `AutKey` and Security Necessity
 
-Provides shared word-level helpers for additive `n`-of-`n` collective key generation, lifts the
-algebraic 1-round collective Galois automorphism key generation (`RTG`) of
+Lifts the algebraic 1-round collective Galois automorphism key generation (`RTG`) of
 `CslibFrontier/Crypto/Computational/RLWE/ThresholdFHE/Collective.lean` to a uniform polynomial-time
 word-level protocol on top of `CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`
 and `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`, and proves exact `Adv = 1`
 necessity breaks (2-round collective relinearization key generation `RKG` lives in
-`CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveRKG.lean`; background:
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey/CollectiveRKG.lean`; shared helpers live in
+`CslibFrontier/Crypto/Computational/RLWE/KeySwitch.lean`,
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey/EvalKeys.lean`, and
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`; background:
 [AsharovJainLopezAltTromerVaikuntanathanWichs2012],
 [BonehGennaroGoldfederJainKimRasmussenSahai2018], [BrakerskiGentryVaikuntanathan2014],
 [FanVercauteren2012], [GentryHaleviSmart2012], [LyubashevskyPeikertRegev2010]):
 
-1. **Shared collective word helpers** (`kskEquivPairs`, `sampleUniformKSKWord`,
-   `pk_eq_collectivePK`, `sum_sShares_eq`, `ct_add_body_uniform_relabel`,
-   `collectivePK_ct_phase_bd`): key-switching key equivalence, approximate uniform key-switching
-   key sampler within statistical distance `1 / 2 ^ κ` of
-   `(uniformKSK d q ℓ).map (encKeySwitchKeyResidues ∘ kskResidues)`, uniform ciphertext body-shift
-   relabeling, and collective public-key phase/noise bounds reused by `CollectiveRKG.lean` (while
-   reusing `corruptBodySum`, `combinePKWord`, and `sampleCorruptShares` from
-   `CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`).
-2. **1-round collective automorphism key generation (`RTG`)** (`collectiveAutKeyWord`,
+1. **1-round collective automorphism key generation (`RTG`)** (`collectiveAutKeyWord`,
    `honestAutAndPK`, `encCorruptAutView`, `passiveCollectiveKeyGenWithAut`,
    `passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable`, `collective_aut_bgv_decrypt_eq`):
    fail-closed word-level combiner matching `ThresholdFHE.collectiveAutKey`, static-passive
    `(m κ + 1)`-party key generator exposing all `m κ` honestly sampled corrupt parties' secrets,
-   public-key errors, and automorphism-key errors alongside `(autk_agg, pk_agg)`, reduction of
-   unrestricted `Encryption.INDCPAOf` to single-party `(autk_h, pk_h)` pseudorandomness (via
-   `Equiv.prodShear` on `pk` and body-shift relabeling on `autk`, independent of `m κ`) plus
-   rank-1 two-sample `DecisionModuleLWEWith`, and collective BGV automorphism with 1-round
-   threshold decryption.
-3. **Full-coalition and rushing rogue-key necessity (`Adv = 1`)** (`fullCoalitionKeyGen`,
+   public-key errors, and automorphism-key errors alongside `(autk_agg, pk_agg)`, conditional
+   composition step deriving unrestricted `Encryption.INDCPAOf` from an open single-party
+   `(autk_h, pk_h)` pseudorandomness hypothesis (via `Equiv.prodShear` on `pk` and body-shift
+   relabeling on `autk`, independent of `m κ`) plus rank-1 two-sample `DecisionModuleLWEWith`, and
+   collective BGV automorphism with 1-round threshold decryption.
+2. **Full-coalition and rushing rogue-key necessity (`Adv = 1`)** (`fullCoalitionKeyGen`,
    `fullCoalitionAdv`, `advantage_fullCoalition_eq_one`, `not_indCPAOf_fullCoalition`,
    `rogueKey_collective_evalKeys`, `rogueKey_advantage_eq_one`): proves that both hypotheses of
    the static-passive model are necessary. When zero honest parties remain, an explicit uniform
@@ -70,35 +65,41 @@ necessity breaks (2-round collective relinearization key generation `RKG` lives 
 
 ## Scope
 
-This module closes the 1-round evaluation-key and security-necessity gap left open in
-`CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean` for additive `n`-of-`n`
+This module complements `CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean` with
+1-round collective automorphism key generation and security-necessity breaks for additive `n`-of-`n`
 sharing (`n = m κ + 1` with `1` honest party and `m κ` static-passive corruptions, covering
 `m κ = 0`). Word-level evaluation keys reuse
 `CslibFrontier/Crypto/Computational/RLWE/KeySwitch/Native.lean`'s
 `encKeySwitchKeyResidues` / `kskResidues` representation so they pass directly into
-`automorphKeySwitchResidues`.
+`automorphKeySwitchResidues`, and reuse shared helpers from `KeySwitch.lean` (`kskEquivPairs`,
+`keySwitch_zero_secret_phase_bd`),
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey/EvalKeys.lean` (`sampleUniformKSKRes`,
+`closeTo_sampleUniformKSKRes`, `isPPTOn_sampleUniformKSKRes`), and
+`CslibFrontier/Crypto/Computational/RLWE/PublicKey/ThresholdFHE.lean`
+(`corruptBodySum`, `combinePKWord`, `sampleCorruptShares`, `pk_eq_collectivePK`, `sum_sShares_eq`,
+`collectivePK_ct_phase_bd`).
 
-`passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable` states an explicit
-key-indistinguishability hypothesis for the single-party pair `(autk_h, pk_h)` from
-`honestAutAndPK` (independent of `m κ` and all corrupt shares) rather than deriving
-automorphism-key pseudorandomness from plain `DecisionModuleLWEWith`. Active malicious
+`passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable` is a conditional composition step,
+not a standalone security proof from plain `DecisionModuleLWEWith`: its hypothesis `hkey_ind`
+assumes single-party `(autk_h, pk_h)` pseudorandomness on `honestAutAndPK` directly (leaving the
+derivation of automorphism-key pseudorandomness from a standard circular/KDM assumption open;
+compare `CslibFrontier/Crypto/Computational/RLWE/PublicKey/EvalKeys.lean`'s
+`bgv_indCPAOf_withEvalKeys_of_circularSecure`). Active malicious
 zero-knowledge proofs, adaptive corruption, `t`-of-`n` Shamir evaluation keys,
 BFV/CKKS collective evaluation-key decryption wrappers, and `IND-CPA^D` partial-decryption oracles
 are outside scope. The BGV decryption theorem weakens `[NeZero t]` to `d ≠ 0 → t ≠ 0`, `hcop` to
-`d ≠ 0 → t ≠ 1 → Nat.Coprime k d`, and the gadget bound `hq` to
-`d ≠ 0 → t ≠ 1 → n * B_s ≠ 0 → q ≤ 2 ^ (ℓ * b)`, and guards `hu` on `n * B_e ≠ 0 →` and `he₀` on
-`n * B_s ≠ 0 →`. The full-coalition and rogue-key breaks guard noise-support bounds on
-`(F.η κ : ZMod (F.q κ)) ≠ 0 →` (and zero-factor guards), restrict `hE1_bd` to coordinate `⟨0, hd⟩`,
-and `not_indCPAOf_fullCoalition` accepts `κ`-indexed bounds occurring frequently (`∃ᶠ κ in
-Filter.atTop`). Word combiner `*_eq` theorems guard `[NeZero q]` as `d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
+`d ≠ 0 → t ≠ 1 → Nat.Coprime k d`, the gadget bound `hq` to
+`d ≠ 0 → t ≠ 1 → n * B_s ≠ 0 → q ≤ 2 ^ (ℓ * b)`, and `hdec` to `d ≠ 0 → t ≠ 1 →`, and guards
+`hu` on `n * B_e ≠ 0 →` and `he₀` on `n * B_s ≠ 0 →`. The full-coalition and rogue-key breaks guard
+noise-support bounds on `(F.η κ : ZMod (F.q κ)) ≠ 0 →` (and zero-factor guards), restrict `hE1_bd`
+to coordinate `⟨0, hd⟩`, and `not_indCPAOf_fullCoalition` accepts `κ`-indexed bounds occurring
+frequently (`∃ᶠ κ in Filter.atTop`). Word combiner `*_eq` theorems guard `[NeZero q]` as
+`d ≠ 0 → ℓ ≠ 0 → q ≠ 0`.
 
 No `CslibFrontierResults/` entry is claimed.
 
 ## Main definitions
 
-* `Cslib.Crypto.RLWE.PublicKey.kskEquivPairs`,
-  `Cslib.Crypto.RLWE.PublicKey.sampleUniformKSKWord`: key-switching key pair-vector equivalence
-  and approximate uniform `kskResidues` word sampler.
 * `Cslib.Crypto.RLWE.PublicKey.collectiveAutKeyWord`,
   `Cslib.Crypto.RLWE.PublicKey.encCorruptAutView`,
   `Cslib.Crypto.RLWE.PublicKey.honestAutAndPK`,
@@ -110,20 +111,6 @@ No `CslibFrontierResults/` entry is claimed.
 
 ## Main results
 
-* `Cslib.Crypto.RLWE.PublicKey.kskEquivPairs_apply`,
-  `Cslib.Crypto.RLWE.PublicKey.kskEquivPairs_symm_apply`,
-  `Cslib.Crypto.RLWE.PublicKey.closeTo_sampleUniformKSKWord`,
-  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_sampleUniformKSKWord`,
-  `Cslib.Crypto.RLWE.PublicKey.pk_eq_collectivePK`,
-  `Cslib.Crypto.RLWE.PublicKey.sum_sShares_eq`,
-  `Cslib.Crypto.RLWE.PublicKey.ct_add_body_uniform_relabel`,
-  `Cslib.Crypto.RLWE.PublicKey.abs_sum_fin_poly_coeffs_le`,
-  `Cslib.Crypto.RLWE.PublicKey.sum_fin_eq_zero_of_zero_bound`,
-  `Cslib.Crypto.RLWE.PublicKey.keySwitch_zero_secret_phase_bd`,
-  `Cslib.Crypto.RLWE.PublicKey.collectivePK_ct_phase_bd`: equivalence interface lemmas, statistical
-  closeness, uniform strict PPT realizability, uniform ciphertext body-shift relabeling,
-  finite-sum coefficient bounds, zero-secret key-switching phase bound, and collective public-key
-  phase/noise bound.
 * `Cslib.Crypto.RLWE.PublicKey.collectiveAutKeyWord_nil`,
   `Cslib.Crypto.RLWE.PublicKey.collectiveAutKeyWord_eq`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_collectiveAutKeyWord`,
@@ -133,7 +120,7 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveCollectiveKeyGenWithAut`,
   `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable`,
   `Cslib.Crypto.RLWE.PublicKey.collective_aut_bgv_decrypt_eq`: correctness, PPT realizability,
-  conditional `IND-CPA`, and 1-round threshold BGV decryption for 1-round `AutKey`.
+  conditional `IND-CPA` composition step, and 1-round threshold BGV decryption for 1-round `AutKey`.
 * `Cslib.Crypto.RLWE.PublicKey.eval_fullCoalitionKeyGen`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_fullCoalitionKeyGen`,
   `Cslib.Crypto.RLWE.PublicKey.isPPT_fullCoalitionAdv`,
@@ -172,40 +159,7 @@ namespace Cslib.Crypto.RLWE.PublicKey
 open Cslib Cslib.Crypto Cslib.Negacyclic Cslib.Probability Turing.MultiTapeTM
 open scoped NNReal
 
-/-- Equivalence between `KeySwitchKey d q ℓ` and functions returning `(mask, body)` pairs. -/
-@[expose] def kskEquivPairs (d q ℓ : ℕ) :
-    KeySwitchKey d q ℓ ≃ (Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) where
-  toFun ksk j := ((ksk.entries j).mask, (ksk.entries j).body)
-  invFun f := ⟨fun j => ⟨(f j).1, (f j).2⟩⟩
-  left_inv _ := rfl
-  right_inv _ := rfl
-
-/-- Applying `kskEquivPairs` extracts `(mask, body)` at each gadget entry. -/
-@[simp] theorem kskEquivPairs_apply {d q ℓ : ℕ} (ksk : KeySwitchKey d q ℓ) (j : Fin ℓ) :
-    kskEquivPairs d q ℓ ksk j = ((ksk.entries j).mask, (ksk.entries j).body) := rfl
-
-/-- Applying `(kskEquivPairs d q ℓ).symm` constructs a `KeySwitchKey` from `(mask, body)` pairs. -/
-@[simp] theorem kskEquivPairs_symm_apply {d q ℓ : ℕ}
-    (f : Fin ℓ → Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) (j : Fin ℓ) :
-    ((kskEquivPairs d q ℓ).symm f).entries j = ⟨(f j).1, (f j).2⟩ := rfl
-
 /-! ### Private Helpers -/
-
-private def flatToKSKEquiv (ℓ d q : ℕ) :
-    (Fin (2 * ℓ * d) → ZMod q) ≃ KeySwitchKey d q ℓ :=
-  let flatPolys : (Fin ((ℓ * 2) * d) → ZMod q) ≃ (Fin (ℓ * 2) → Negacyclic (ZMod q) d) :=
-    (Equiv.arrowCongr finProdFinEquiv.symm (Equiv.refl _)).trans
-      ((Equiv.curry _ _ _).trans (Equiv.arrowCongr (Equiv.refl _) Negacyclic.coeffsEquiv.symm))
-  ((Equiv.arrowCongr (Fin.castOrderIso (by ring)).toEquiv (Equiv.refl _)).trans
-    (flatPolys.trans
-      ((Equiv.arrowCongr finProdFinEquiv.symm (Equiv.refl _)).trans
-        ((Equiv.curry _ _ _).trans
-          (Equiv.arrowCongr (Equiv.refl _) (piFinTwoEquiv fun _ => Negacyclic (ZMod q) d)))))).trans
-    (kskEquivPairs d q ℓ).symm
-
-private def formatUniformKSKRes (d ℓ : ℕ) (raw : List ℕ) : List (List ℕ × List ℕ) :=
-  (List.range ℓ).map fun j =>
-    ((raw.drop (2 * j * d)).take d, (raw.drop ((2 * j + 1) * d)).take d)
 
 private def autKeyShareRes (d q η b ℓ k : ℕ) (aVec : List (List ℕ)) (s : List ℕ)
     (eVec : List (List ℕ)) : List (List ℕ × List ℕ) :=
@@ -269,176 +223,7 @@ private theorem sum_list_poly_coeffs_le {α : Type*} {d m B : ℕ} (l : List α)
     exact (abs_add_le _ _).trans ((add_le_add (hf p List.mem_cons_self r)
       (ih fun x hx => hf x (List.mem_cons_of_mem _ hx))).trans_eq (add_comm _ _))
 
-/-! ### 1. Shared Approximate Uniform Key-Switching Key Sampler -/
-
-/-- Sample an approximate uniform key-switching key word encoded by `encKeySwitchKeyResidues`,
-drawing `2 * ℓ * d` independent `κ + 2 * ℓ * d + q.size`-bit residues modulo `q`. -/
-noncomputable def sampleUniformKSKWord (κ d q ℓ : ℕ) : ProbComp (List Bool) := do
-  let raw ← OracleComp.replicate (2 * ℓ * d) (ProbComp.sampleModNat (κ + 2 * ℓ * d + q.size) q)
-  return encKeySwitchKeyResidues (formatUniformKSKRes d ℓ raw)
-
-/-- `sampleUniformKSKWord` is within statistical distance `1 / 2 ^ κ` of
-`(uniformKSK d q ℓ).map (encKeySwitchKeyResidues ∘ kskResidues)`. -/
-theorem closeTo_sampleUniformKSKWord (κ d q ℓ : ℕ) [NeZero q] :
-    CloseTo (ProbComp.eval (sampleUniformKSKWord κ d q ℓ))
-      ((uniformKSK d q ℓ).map (encKeySwitchKeyResidues ∘ kskResidues)) (1 / 2 ^ κ) := by
-  have h1 := ((ProbComp.closeTo_replicate_sampleModNat_add_size (2 * ℓ * d) κ q).symm).map
-    (encKeySwitchKeyResidues ∘ formatUniformKSKRes d ℓ)
-  convert h1 using 1
-  · simp [sampleUniformKSKWord, pmf_norm, Function.comp_def]
-  · unfold uniformKSK
-    simp only [PMF.map_comp, Function.comp_def]
-    symm
-    relabel_uniform ((flatToKSKEquiv ℓ d q).trans (kskEquivPairs d q ℓ))
-    congr 1
-    refine List.ext_getElem (by simp [formatUniformKSKRes, kskResidues]) fun j hj _ => ?_
-    have hjℓ : j < ℓ := by simpa [formatUniformKSKRes] using hj
-    simp only [formatUniformKSKRes, kskResidues, ctResidues, List.getElem_map, List.getElem_range,
-      List.getElem_ofFn, polyResidues]
-    rw [Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [Nat.succ_le_of_lt hjℓ]),
-      Cslib.ForMathlib.List.drop_take_ofFn _ (by nlinarith [Nat.succ_le_of_lt hjℓ])]
-    congr 1
-    · refine congrArg List.ofFn (funext fun i => congrArg ZMod.val (congrArg _ (Fin.ext ?_)))
-      simp [Nat.add_comm, Nat.mul_comm]
-    · refine congrArg List.ofFn (funext fun i => congrArg ZMod.val (congrArg _ (Fin.ext ?_)))
-      simp only [show (2 * j + 1) * d + i.val = i.val + d * (1 + 2 * j) by ring]
-      simp
-
-/-- `sampleUniformKSKWord` is uniform strict PPT for unary `d, ℓ` and binary `q`. -/
-theorem isPPTOn_sampleUniformKSKWord {d q ℓ : ℕ → ℕ}
-    (hd : ComputableInPolyTime d encUnary encUnary)
-    (hq : ComputableInPolyTime q encUnary encNat)
-    (hℓ : ComputableInPolyTime ℓ encUnary encUnary) :
-    IsPPTOn encUnary encBits (fun κ => sampleUniformKSKWord κ (d κ) (q κ) (ℓ κ)) := by
-  have _ : IsPPTOn encUnary encNat
-      (fun κ => ProbComp.sampleModNat (κ + 2 * ℓ κ * d κ + (q κ).size) (q κ)) :=
-    isPPTOn_sampleModNat (by realize_ppt) hq
-  realize_ppt [sampleUniformKSKWord, formatUniformKSKRes]
-
-/-- Adding the decoded corrupt RLWE body sum onto `keyGenDet η s_h aP e_h` agrees with
-`ThresholdFHE.collectivePK` on `Fin.cons`. -/
-theorem pk_eq_collectivePK {d q m : ℕ} (η : ℕ) (aP s_h e_h : Negacyclic (ZMod q) d)
-    (corr : List (List ℕ × List ℕ)) (hlen : corr.length = m) :
-    (⟨aP, (keyGenDet η s_h aP e_h).body + (corr.map fun p =>
-        aP * decodePolyResidues d q p.1 + (η : ZMod q) • decodePolyResidues d q p.2).sum⟩ :
-        Ciphertext d q) =
-      ThresholdFHE.collectivePK aP (Fin.cons (keyGenDet η s_h aP e_h) fun i : Fin m =>
-        let p := corr.getD i.val ([], [])
-        keyGenDet η (decodePolyResidues d q p.1) aP (decodePolyResidues d q p.2)) := by
-  refine Ciphertext.ext rfl ?_
-  dsimp only [ThresholdFHE.collectivePK]
-  rw [Fin.sum_univ_succ]
-  simp only [Fin.cons_zero, Fin.cons_succ, keyGenDet]
-  refine congrArg _ ?_
-  rw [← List.sum_ofFn]
-  refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
-  have hlt : i < corr.length := by simpa [hlen] using hi
-  simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
-
-/-- `sumResidues` over `s_h :: corrPK.map Prod.fst` matches `polyResidues` of the `Fin (m + 1)`
-aggregate secret key sum. -/
-theorem sum_sShares_eq {d q m : ℕ} (s_h : List ℕ) (corrPK : List (List ℕ × List ℕ))
-    (hlen : corrPK.length = m) :
-    sumResidues d q (s_h :: corrPK.map Prod.fst) =
-      polyResidues (∑ i : Fin (m + 1),
-        Fin.cons (decodePolyResidues d q s_h)
-          (fun j : Fin m => decodePolyResidues d q (corrPK.getD j.val ([], [])).1) i).coeffs := by
-  rw [sumResidues_eq, Fin.sum_univ_succ]
-  simp only [List.map_cons, List.sum_cons, Fin.cons_zero, Fin.cons_succ]
-  refine congrArg (fun p : Negacyclic (ZMod q) d => polyResidues p.coeffs)
-    (congrArg (decodePolyResidues d q s_h + ·) ?_)
-  rw [← List.sum_ofFn]
-  refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
-  have hlt : i < corrPK.length := by simpa [hlen] using hi
-  simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
-
-/-- Adding a mask-dependent body shift preserves the uniform distribution over ciphertext pairs
-`(a, b)`. -/
-theorem ct_add_body_uniform_relabel {d q : ℕ} [NeZero q]
-    (δ : Negacyclic (ZMod q) d → Negacyclic (ZMod q) d) :
-    (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map
-      (fun p => (p.1, p.2 + δ p.1)) =
-      PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) := by
-  relabel_uniform (Equiv.prodShear (Equiv.refl _) fun a => Equiv.addRight (δ a))
-
-/-- Coefficientwise `ℓ_∞` bound on a finite sum of integer negacyclic polynomials. -/
-theorem abs_sum_fin_poly_coeffs_le {d n B : ℕ} (p : Fin n → Negacyclic ℤ d)
-    (hp : ∀ i : Fin n, ∀ r : Fin d, |(p i).coeffs r| ≤ (B : ℤ)) (r : Fin d) :
-    |(∑ i : Fin n, p i).coeffs r| ≤ ((n * B : ℕ) : ℤ) := by
-  rw [coeffs_sum, Finset.sum_apply]
-  exact (Finset.abs_sum_le_sum_abs _ _).trans
-    ((Finset.sum_le_sum fun i _ => hp i r).trans_eq (by simp))
-
-/-- A finite sum of integer negacyclic polynomials with zero `ℓ_∞` bound vanishes identically. -/
-theorem sum_fin_eq_zero_of_zero_bound {d n B : ℕ} (p : Fin n → Negacyclic ℤ d)
-    (hp : ∀ i : Fin n, ∀ r : Fin d, |(p i).coeffs r| ≤ (B : ℤ)) (h0 : n * B = 0) :
-    ∑ i : Fin n, p i = 0 :=
-  Negacyclic.ext (funext fun r =>
-    abs_nonpos_iff.mp (by simpa [h0] using abs_sum_fin_poly_coeffs_le p hp r))
-
-/-- Phase representation and `ℓ_∞` noise bound for an encryption of `centerLiftPoly m` under an
-honest `n`-party `ThresholdFHE.collectivePK` (`η = t`). -/
-theorem collectivePK_ct_phase_bd {d t q n B_s B_e B_u B_e' : ℕ} (ht : d ≠ 0 → t ≠ 0)
-    (a : Negacyclic (ZMod q) d) (s e : Fin n → Negacyclic ℤ d)
-    (u e₀ e₁ : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
-    (pkShares : Fin n → Ciphertext d q)
-    (hpk : ∀ i : Fin n, pkShares i = keyGenDet t (castPoly (s i)) a (castPoly (e i)))
-    (hs : ∀ i : Fin n, ∀ r : Fin d, |(s i).coeffs r| ≤ (B_s : ℤ))
-    (he : ∀ i : Fin n, ∀ r : Fin d, |(e i).coeffs r| ≤ (B_e : ℤ))
-    (hu : n * B_e ≠ 0 → ∀ r : Fin d, |u.coeffs r| ≤ (B_u : ℤ))
-    (he₀ : n * B_s ≠ 0 → ∀ r : Fin d, |e₀.coeffs r| ≤ (B_e' : ℤ))
-    (he₁ : ∀ r : Fin d, |e₁.coeffs r| ≤ (B_e' : ℤ)) :
-    ∃ v : Negacyclic ℤ d,
-      (encryptDet t (ThresholdFHE.collectivePK a pkShares) (castPoly u) (castPoly e₀)
-        (castPoly e₁) (castPoly (centerLiftPoly m))).phase (castPoly (∑ i : Fin n, s i)) =
-        castPoly v ∧
-      castPoly (q := t) v = m ∧
-      ∀ r : Fin d, |v.coeffs r| ≤
-        ((t / 2 + t * pkNoiseBound d (n * B_s) (n * B_e) B_u B_e' : ℕ) : ℤ) := by
-  by_cases hd : d = 0
-  · subst hd
-    exact ⟨0, Negacyclic.ext (funext fun r => r.elim0),
-      Negacyclic.ext (funext fun r => r.elim0), fun r => r.elim0⟩
-  have : NeZero t := ⟨ht hd⟩
-  have hpk_det : ThresholdFHE.collectivePK a pkShares =
-      keyGenDet t (castPoly (∑ i : Fin n, s i)) a (castPoly (∑ i : Fin n, e i)) := by
-    rw [ThresholdFHE.collectivePK_eq_keyGenDet t a (fun i => castPoly (s i))
-      (fun i => castPoly (e i)) pkShares hpk, ← map_sum, ← map_sum]
-  let u' := if n * B_e = 0 then 0 else u
-  let e₀' := if n * B_s = 0 then 0 else e₀
-  have h1 : (∑ i : Fin n, e i) * u = (∑ i : Fin n, e i) * u' := by
-    by_cases h : n * B_e = 0
-    · simp [sum_fin_eq_zero_of_zero_bound e he h, u', h]
-    · simp [u', h]
-  have h2 : e₀ * (∑ i : Fin n, s i) = e₀' * (∑ i : Fin n, s i) := by
-    by_cases h : n * B_s = 0
-    · simp [sum_fin_eq_zero_of_zero_bound s hs h, e₀', h]
-    · simp [e₀', h]
-  refine ⟨centerLiftPoly m + (t : ℤ) • ((∑ i : Fin n, e i) * u' + e₁ - e₀' * (∑ i : Fin n, s i)),
-    by
-      rw [hpk_det, phase_encryptDet_keyGenDet]
-      simp only [← map_mul, ← map_add, ← map_sub, h1, h2]
-      rw [← BGV.castPoly_smul_nat, ← map_add, add_comm],
-    by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero], fun r => ?_⟩
-  have hbd := abs_pkNoise_le (u := u') (e₀ := e₀') (abs_sum_fin_poly_coeffs_le s hs)
-    (abs_sum_fin_poly_coeffs_le e he)
-    (fun r' => if h : n * B_e = 0 then by
-        simp [u', h]
-      else by
-        simpa [u', h] using hu h r')
-    (fun r' => if h : n * B_s = 0 then by
-        simp [e₀', h]
-      else by
-        simpa [e₀', h] using he₀ h r')
-    he₁ r
-  have htri := abs_add_le ((centerLiftPoly m).coeffs r)
-    ((t : ℤ) * ((∑ i : Fin n, e i) * u' + e₁ - e₀' * (∑ i : Fin n, s i)).coeffs r)
-  rw [abs_mul, Int.abs_natCast] at htri
-  simp only [coeffs_add, coeffs_smul, Pi.add_apply, Pi.smul_apply, smul_eq_mul,
-    Nat.cast_add, Nat.cast_mul]
-  linarith [abs_centerLiftPoly_le m r, mul_le_mul_of_nonneg_left hbd (Int.natCast_nonneg t)]
-
-/-! ### 2. 1-Round Collective Automorphism Key Generation (`RTG`) -/
+/-! ### 1. 1-Round Collective Automorphism Key Generation (`RTG`) -/
 
 /-- Fail-closed word-level 1-round collective Galois automorphism key combiner: returns `none` on
 an empty share list, otherwise replaces each gadget entry's mask by `aVec.getD j []` (padded mod
@@ -737,7 +522,7 @@ theorem eval_passiveCollectiveKeyGenWithAut (F : Family) (m b ℓ k : ℕ → �
       simp only [hmask, show (keyGenDet (F.η κ) (decodePolyResidues (F.d κ) (F.q κ) s_h)
         (decodePolyResidues (F.d κ) (F.q κ) aL)
         (decodePolyResidues (F.d κ) (F.q κ) e_h)).mask =
-        decodePolyResidues (F.d κ) (F.q κ) aL from rfl, corruptBodySum, hpk_eq]
+        decodePolyResidues (F.d κ) (F.q κ) aL from rfl, hpk_eq]
     · rw [Decoder.decode_enc, sum_sShares_eq s_h corrPK hlen]
   · simp [not_not.mp ((PMF.mem_support_iff _ _).not.mp hcorr)]
 
@@ -825,10 +610,15 @@ private theorem idealAut_inner_eq {d q ℓ m : ℕ} [NeZero q] (η b k : ℕ) (h
             encodeCiphertext ⟨p.1, p.2⟩)) := by
     conv_rhs => rw [← PMF.uniformOfFintype_map_equiv eShift, PMF.bind_map]
     refine congrArg _ (funext fun autk_u => ?_)
+    have hct : (PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d)).map
+        (fun p => (p.1, p.2 + corruptBodySum d q η p.1 corr.1)) =
+        PMF.uniformOfFintype (Negacyclic (ZMod q) d × Negacyclic (ZMod q) d) := by
+      relabel_uniform (Equiv.prodShear (Equiv.refl _) fun a =>
+        Equiv.addRight (corruptBodySum d q η a corr.1))
     have hinner := congrArg (PMF.map fun p => encProd encBits encBits
       (encProd encBits encBits (encCorruptAutView corr,
         encKeySwitchKeyResidues (kskResidues (eShift autk_u))), encodeCiphertext ⟨p.1, p.2⟩))
-      (ct_add_body_uniform_relabel fun a => corruptBodySum d q η a corr.1)
+      hct
     simp only [PMF.map, PMF.bind_bind, PMF.pure_bind, Function.comp_def] at hinner
     refine (congrArg _ (funext fun p => ?_)).trans hinner
     have hc := combineAutViewWord_enc η b k hk autk_u ⟨p.1, p.2⟩ corr.1 corr.2 hlen
@@ -861,11 +651,12 @@ private theorem idealAutView_eq_lift (F : Family) (m b ℓ k : ℕ → ℕ) (κ 
   exact idealAut_inner_eq (F.η κ) (b κ) (k κ) hk (corrPK, corrAut)
     ((ProbComp.mem_support_replicate_iff _ _ _).mp hpk).1
 
-/-- **Static-passive `IND-CPA` for additive `n`-of-`n` collective public-key encryption with a
-1-round collective Galois automorphism key** (`n = m κ + 1`, one honest party): reduces
-unrestricted `Encryption.INDCPAOf` (even with all `m κ` corrupt secrets, PK errors, and aut-key
-errors exposed alongside `(autk_agg, pk_agg)`) to single-party `(autk_h, pk_h)` pseudorandomness
-(`hkey_ind`, independent of `m κ`) and rank-1 two-sample `DecisionModuleLWEWith`. -/
+/-- Conditional composition step for additive `n`-of-`n` collective public-key encryption with a
+1-round collective Galois automorphism key (`n = m κ + 1`, one honest party): assumes single-party
+`(autk_h, pk_h)` pseudorandomness on `honestAutAndPK` (`hkey_ind`, independent of `m κ` — leaving
+the reduction from a circular/KDM assumption open) and rank-1 two-sample `DecisionModuleLWEWith`
+to obtain unrestricted `Encryption.INDCPAOf` even with all `m κ` corrupt secrets, PK errors, and
+aut-key errors exposed alongside `(autk_agg, pk_agg)`. -/
 theorem passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable {F : Family}
     {m b ℓ k : ℕ → ℕ}
     (hd : ComputableInPolyTime F.d encUnary encUnary)
@@ -889,13 +680,13 @@ theorem passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable {F : Family}
       (encryptWithAuxKey F) := by
   let sampleAux (κ : ℕ) : ProbComp (List Bool) := do
     let corr ← sampleCorruptAutView F m ℓ κ
-    let autk_u ← sampleUniformKSKWord κ (F.d κ) (F.q κ) (ℓ κ)
-    return encProd encBits encBits (encCorruptAutView corr, autk_u)
+    let autkRes ← sampleUniformKSKRes κ (F.d κ) (F.q κ) (ℓ κ)
+    return encProd encBits encBits (encCorruptAutView corr, encKeySwitchKeyResidues autkRes)
   let post (κ : ℕ) (pair : List Bool) : ProbComp (List Bool) := do
     let corr ← sampleCorruptAutView F m ℓ κ
     return combineAutViewWord (F.d κ) (F.q κ) (F.η κ) (b κ) (ℓ κ) (k κ) pair corr
   have _ := isPPTOn_sampleCorruptAutView hm hℓ hS hEPk
-  have _ := isPPTOn_sampleUniformKSKWord hd hq hℓ
+  have _ := isPPTOn_sampleUniformKSKRes hd hq hℓ
   have _ := @computableInPolyTime_combineAutViewWord
   have haux_ppt : IsPPTOn encUnary encBits sampleAux := by realize_ppt [sampleAux]
   have hpost_ppt : IsPPT encBits post := by realize_ppt [post]
@@ -924,45 +715,15 @@ theorem passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable {F : Family}
     ⟨fun κ => 1 / 2 ^ κ, negligible_one_div_two_pow, fun κ => by
       simp only [sampleAux, pmf_norm]
       refine (CloseTo.bind_right (ε := 1 / 2 ^ κ) _ fun corr _ => ?_).mono (by simp)
-      have h1 := (closeTo_sampleUniformKSKWord κ (F.d κ) (F.q κ) (ℓ κ)).bind_left
-        fun autk_u => (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map
-          fun pk_u => encProd encBits encBits
-            (encProd encBits encBits (encCorruptAutView corr, autk_u), pk_u)
-      rwa [PMF.bind_map] at h1⟩
+      have h1 := ((closeTo_sampleUniformKSKRes κ (F.d κ) (F.q κ) (ℓ κ)).map
+        encKeySwitchKeyResidues).bind_left fun autk_u =>
+          (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk_u =>
+            encProd encBits encBits
+              (encProd encBits encBits (encCorruptAutView corr, autk_u), pk_u)
+      simpa only [PMF.bind_map, Function.comp_def, kskResidues, ctResidues] using h1⟩
   exact indCPAOf_withAuxKey_of_keyIndistinguishable (passiveCollectiveKeyGenWithAut F m b ℓ k)
     sampleAux haux_ppt (hbound.trans hstat.computationallyIndistinguishable.symm)
     hd hq hη hU hE0 hE1 hcop henc
-
-/-- Zero-secret key-switching phase representation and `ℓ_∞` noise bound (no `q ≤ 2 ^ (ℓ * b)`
-needed because the recomposition residual multiplies `0`). -/
-theorem keySwitch_zero_secret_phase_bd {d t q ℓ B_err : ℕ}
-    (b : ℕ) (ksk : KeySwitchKey d q ℓ) (err : Fin ℓ → Negacyclic ℤ d)
-    (hksk : IsKSK b 0 0 ksk (fun j => (t : ℤ) • err j))
-    (herr : ∀ j : Fin ℓ, ∀ r : Fin d, |(err j).coeffs r| ≤ (B_err : ℤ))
-    (ct : Ciphertext d q) (v_in : Negacyclic ℤ d) (m_in : Negacyclic (ZMod t) d)
-    (hph : ct.phase 0 = castPoly v_in) (hmod : castPoly (q := t) v_in = m_in)
-    {B_in : ℕ} (hv_in : ∀ r : Fin d, |v_in.coeffs r| ≤ (B_in : ℤ)) :
-    ∃ v_out : Negacyclic ℤ d,
-      (keySwitch b ℓ ksk ct).phase 0 = castPoly v_out ∧
-      castPoly (q := t) v_out = m_in ∧
-      ∀ r : Fin d, |v_out.coeffs r| ≤ ((B_in + t * ℓ * d * (2 ^ b - 1) * B_err : ℕ) : ℤ) := by
-  let v_out := v_in - (t : ℤ) • (polyDecomp b ℓ ct.mask ⬝ᵥ err)
-  have hks := phase_keySwitchWith (fun j : Fin ℓ => (2 ^ (j.val * b) : ZMod q)) 0 0 ksk
-    (polyDecomp b ℓ ct.mask) (fun j => castPoly ((t : ℤ) • err j)) hksk ct
-  have hdot : (∑ j : Fin ℓ, castPoly (q := q) (polyDecomp b ℓ ct.mask j) *
-      castPoly ((t : ℤ) • err j)) = castPoly ((t : ℤ) • (polyDecomp b ℓ ct.mask ⬝ᵥ err)) := by
-    simp only [dotProduct, map_sum, map_mul, Algebra.smul_def, Finset.mul_sum]
-    refine Finset.sum_congr rfl fun j _ => by ring
-  refine ⟨v_out, ?_, by
-    dsimp only [v_out]
-    rw [map_sub, hmod, castPoly_smul_self, sub_zero], fun r => ?_⟩
-  · rw [keySwitch, hks, hph, hdot, mul_zero, add_zero, ← map_sub]
-  · have hbd := abs_dotProduct_le (abs_polyDecomp_le b ℓ ct.mask) herr r
-    have htri := abs_sub (v_in.coeffs r) ((t : ℤ) * (polyDecomp b ℓ ct.mask ⬝ᵥ err).coeffs r)
-    rw [abs_mul, Int.abs_natCast] at htri
-    simp only [v_out, coeffs_sub, coeffs_smul, Pi.sub_apply, Pi.smul_apply, smul_eq_mul,
-      Nat.cast_add, Nat.cast_mul, Nat.cast_sub (Nat.one_le_two_pow : 1 ≤ 2 ^ b)] at hbd ⊢
-    nlinarith [hv_in r, mul_le_mul_of_nonneg_left hbd (Int.natCast_nonneg t)]
 
 /-- **Collective BGV Galois automorphism and 1-round threshold decryption correctness** (`η = t`):
 encrypting `centerLiftPoly m` under an honest `n`-party `collectivePK`, applying
@@ -1026,7 +787,8 @@ theorem collective_aut_bgv_decrypt_eq {d t q ℓ n b k B_s B_e B_u B_e' B_aut B_
         (ThresholdFHE.collectiveAutKey aAut autShares) (fun j => (t : ℤ) • ∑ i : Fin n, eAut i j) :=
       by simpa only [map_sum] using hksk
     by_cases hBs : B_s = 0
-    · have hS0 : ∑ i : Fin n, s i = 0 := sum_fin_eq_zero_of_zero_bound s hs (by simp [hBs])
+    · have hS0 : ∑ i : Fin n, s i = 0 := Finset.sum_eq_zero fun i _ =>
+        Negacyclic.ext (funext fun r => abs_nonpos_iff.mp (by simpa [hBs] using hs i r))
       have hph_a : ((encryptDet t (ThresholdFHE.collectivePK a pkShares)
           (castPoly u) (castPoly e₀) (castPoly e₁)
           (castPoly (centerLiftPoly m))).mapAut k hk).phase 0 =
@@ -1794,5 +1556,82 @@ private example :
       rogueKey_collective_evalKeys 1 4 3 (by decide) a aAut pk_h autk_h r1_h r2_h 0 0
         (fun _ => 0) ⟨fun _ => 0⟩ ⟨fun _ => 0⟩,
     rogueKey_advantage_eq_one 0 (by decide) (fun _ => he1) (by norm_num [F])⟩
+
+-- W4a: Non-degenerate growing-family protocol witness (`d κ = 2 ^ Nat.size (κ + 1) ≥ 2`,
+-- `q κ = 288 * (d κ) ^ 3 + 1`, `η = 3`, `m κ = κ + 1 ≥ 1`, `ℓ = 1`, `b = 1`, `k = 3`),
+-- instantiating `isPPTOn_passiveCollectiveKeyGenWithAut` and the conditional step
+-- `passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable` (`hkey_ind` and `henc` remain
+-- assumed open hypotheses, not discharged here).
+private example :
+    let F : Family :=
+      { d := fun κ => 2 ^ Nat.size (κ + 1)
+        q := fun κ => 288 * (2 ^ Nat.size (κ + 1)) ^ 3 + 1
+        η := fun _ => 3
+        sampleS := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleEPk := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleU := fun κ => OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleE0 := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2)
+        sampleE1 := fun κ =>
+          OracleComp.replicate (2 ^ Nat.size (κ + 1)) (ProbComp.sampleModNat 1 2) }
+    (∀ κ, 2 ≤ F.d κ ∧ 1 ≤ κ + 1) ∧
+      IsPPTOn encUnary (encProd encBits encBits)
+        (passiveCollectiveKeyGenWithAut F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)
+          (fun _ => 3)) ∧
+      (∀ κ, (ProbComp.eval
+        (passiveCollectiveKeyGenWithAut F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)
+          (fun _ => 3) κ)).support.Nonempty) ∧
+      (ComputationallyIndistinguishable
+          (fun κ => (ProbComp.eval
+            (honestAutAndPK F (fun _ => 1) (fun _ => 1) (fun _ => 3) κ)).map Prod.fst)
+          (fun κ => (uniformKSK (F.d κ) (F.q κ) 1).bind fun autk_u =>
+            (ModuleLWE.uniformEnsemble (fun _ => 1) (fun _ => 1) F.d F.q κ).map fun pk_u =>
+              encProd encBits encBits (encKeySwitchKeyResidues (kskResidues autk_u), pk_u)) →
+        DecisionModuleLWEWith (fun _ => 2) (fun _ => 1) F.d F.q F.ephemLaw F.encErrorLaw →
+        Encryption.INDCPAOf encBits
+          (passiveCollectiveKeyGenWithAut F (fun κ => κ + 1) (fun _ => 1) (fun _ => 1)
+            (fun _ => 3))
+          (encryptWithAuxKey F)) := by
+  intro F
+  have hdeg (κ : ℕ) : 2 ≤ F.d κ ∧ F.d κ ≤ 2 * (κ + 1) := by
+    have hpos : 1 ≤ Nat.size (κ + 1) := Nat.size_pos.mpr (Nat.succ_pos κ)
+    have hhalf := Nat.lt_size.mp (Nat.sub_lt hpos Nat.zero_lt_one)
+    exact ⟨by dsimp only [F]; have := Nat.lt_size_self (κ + 1); omega, by
+      dsimp only [F]
+      rw [show 2 ^ Nat.size (κ + 1) = 2 * 2 ^ (Nat.size (κ + 1) - 1) by
+        rw [← pow_succ', Nat.sub_add_cancel hpos]]
+      exact Nat.mul_le_mul_left 2 hhalf⟩
+  have hd_bin : ComputableInPolyTime F.d encUnary encNat :=
+    ComputableInPolyTime.binary_two_pow.comp
+      (ComputableInPolyTime.binary_size.comp (ComputableInPolyTime.unary_to_binary.comp
+        (by realize_ppt)))
+  have hd : ComputableInPolyTime F.d encUnary encUnary :=
+    (ComputableInPolyTime.binary_min_unary'
+      (by realize_ppt : ComputableInPolyTime (fun κ : ℕ => 2 * (κ + 1)) encUnary encUnary)
+      hd_bin).of_enc_eq fun κ => congrArg encUnary (Nat.min_eq_right (hdeg κ).2).symm
+  have hq : ComputableInPolyTime F.q encUnary encNat :=
+    ComputableInPolyTime.binary_add'
+      (ComputableInPolyTime.binary_mul' (ComputableInPolyTime.const 288)
+        ((ComputableInPolyTime.binary_mul' hd_bin
+          (ComputableInPolyTime.binary_mul' hd_bin hd_bin)).of_enc_eq
+          fun κ => congrArg encNat (by ring)))
+      (ComputableInPolyTime.const 1)
+  have hm : ComputableInPolyTime (fun κ => κ + 1) encUnary encUnary := by realize_ppt
+  have _ : IsPPTOn encUnary encNat (fun _ : ℕ => ProbComp.sampleModNat 1 2) :=
+    isPPTOn_sampleModNat (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 2)
+  have _ : ComputableInPolyTime (fun κ : ℕ => 2 ^ Nat.size (κ + 1)) encUnary encUnary := hd
+  have hS : IsPPTOn encUnary (encList encNat) F.sampleS := by realize_ppt [F]
+  have hcop3 : ∀ κ, Nat.Coprime (F.η κ) (F.q κ) := fun κ =>
+    Nat.prime_three.coprime_iff_not_dvd.mpr (by dsimp only [F]; omega)
+  exact ⟨fun κ => ⟨(hdeg κ).1, Nat.succ_pos κ⟩,
+    isPPTOn_passiveCollectiveKeyGenWithAut hd hq (ComputableInPolyTime.const 3) hm
+      (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 1)
+      (ComputableInPolyTime.const 3) hS hS,
+    fun κ => PMF.support_nonempty _,
+    fun hkey henc => passiveCollectiveWithAut_indCPAOf_of_keyIndistinguishable
+      hd hq (ComputableInPolyTime.const 3) hm (ComputableInPolyTime.const 1)
+      (ComputableInPolyTime.const 1) (ComputableInPolyTime.const 3) (fun _ => by decide)
+      hS hS hS hS hS hcop3 hkey henc⟩
 
 end Cslib.Crypto.RLWE.PublicKey

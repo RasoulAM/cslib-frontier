@@ -85,9 +85,9 @@ No `CslibFrontierResults/` entry is claimed.
   aggregation returning `none` on an empty share list.
 * `Cslib.Crypto.RLWE.PublicKey.corruptBodySum`,
   `Cslib.Crypto.RLWE.PublicKey.combinePKWord`,
-  `Cslib.Crypto.RLWE.PublicKey.sampleCorruptShares`: shared corrupt-share public-key body sum,
-  word-level body aggregator, and static-passive corrupt-share sampler reused across collective
-  evaluation-key modules.
+  `Cslib.Crypto.RLWE.PublicKey.sampleCorruptShares` (interface lemma `eval_sampleCorruptShares`):
+  shared corrupt-share public-key body sum, word-level body aggregator, and static-passive
+  corrupt-share sampler reused across collective evaluation-key modules.
 * `Cslib.Crypto.RLWE.PublicKey.encCorruptShares`,
   `Cslib.Crypto.RLWE.PublicKey.passiveCollectiveKeyGen`: corrupt-share encoding and static-passive
   corrupt-view collective key generation (paired with `PublicKey.encryptWithAuxKey` and returning
@@ -101,9 +101,12 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.PublicKey.corruptBodySum_eq`,
   `Cslib.Crypto.RLWE.PublicKey.combinePKWord_encodeCiphertext`,
   `Cslib.Crypto.RLWE.PublicKey.computableInPolyTime_combinePKWord`,
-  `Cslib.Crypto.RLWE.PublicKey.eval_sampleCorruptShares`,
-  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_sampleCorruptShares`: interface lemmas and uniform
-  polynomial-time / PPT certificates for the shared corrupt-share helpers.
+  `Cslib.Crypto.RLWE.PublicKey.isPPTOn_sampleCorruptShares`,
+  `Cslib.Crypto.RLWE.PublicKey.pk_eq_collectivePK`,
+  `Cslib.Crypto.RLWE.PublicKey.sum_sShares_eq`,
+  `Cslib.Crypto.RLWE.PublicKey.collectivePK_ct_phase_bd`: interface lemmas, uniform
+  polynomial-time / PPT certificates, `Fin.cons` aggregation equalities, and collective
+  public-key phase/noise bound for the shared corrupt-share helpers.
 * `Cslib.Crypto.RLWE.PublicKey.eval_passiveCollectiveKeyGen`,
   `Cslib.Crypto.RLWE.PublicKey.isPPTOn_passiveCollectiveKeyGen`: joint `(pkView, sk_agg)`
   semantics and uniform strict PPT realizability of `passiveCollectiveKeyGen`.
@@ -292,6 +295,100 @@ noncomputable def passiveCollectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : �
     (sumResidues (F.d κ) (F.q κ) ((Decoder.list Decoder.nat).decode sk_h :: corr.map Prod.fst))
   return (encProd encBits encBits (encCorruptShares corr, pk_agg), sk_agg)
 
+/-- Adding the decoded corrupt RLWE body sum onto `keyGenDet η s_h aP e_h` agrees with
+`ThresholdFHE.collectivePK` on `Fin.cons`. -/
+theorem pk_eq_collectivePK {d q m : ℕ} (η : ℕ) (aP s_h e_h : Negacyclic (ZMod q) d)
+    (corr : List (List ℕ × List ℕ)) (hlen : corr.length = m) :
+    (⟨aP, (keyGenDet η s_h aP e_h).body + corruptBodySum d q η aP corr⟩ : Ciphertext d q) =
+      ThresholdFHE.collectivePK aP (Fin.cons (keyGenDet η s_h aP e_h) fun i : Fin m =>
+        let p := corr.getD i.val ([], [])
+        keyGenDet η (decodePolyResidues d q p.1) aP (decodePolyResidues d q p.2)) := by
+  refine Ciphertext.ext rfl ?_
+  dsimp only [ThresholdFHE.collectivePK, corruptBodySum]
+  rw [Fin.sum_univ_succ]
+  simp only [Fin.cons_zero, Fin.cons_succ, keyGenDet]
+  refine congrArg _ ?_
+  rw [← List.sum_ofFn]
+  refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
+  have hlt : i < corr.length := by simpa [hlen] using hi
+  simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
+
+/-- `sumResidues` over `s_h :: corrPK.map Prod.fst` matches `polyResidues` of the `Fin (m + 1)`
+aggregate secret key sum. -/
+theorem sum_sShares_eq {d q m : ℕ} (s_h : List ℕ) (corrPK : List (List ℕ × List ℕ))
+    (hlen : corrPK.length = m) :
+    sumResidues d q (s_h :: corrPK.map Prod.fst) =
+      polyResidues (∑ i : Fin (m + 1),
+        Fin.cons (decodePolyResidues d q s_h)
+          (fun j : Fin m => decodePolyResidues d q (corrPK.getD j.val ([], [])).1) i).coeffs := by
+  rw [sumResidues_eq, Fin.sum_univ_succ]
+  simp only [List.map_cons, List.sum_cons, Fin.cons_zero, Fin.cons_succ]
+  refine congrArg (fun p : Negacyclic (ZMod q) d => polyResidues p.coeffs)
+    (congrArg (decodePolyResidues d q s_h + ·) ?_)
+  rw [← List.sum_ofFn]
+  refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
+  have hlt : i < corrPK.length := by simpa [hlen] using hi
+  simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
+
+/-- Phase representation and `ℓ_∞` noise bound for an encryption of `centerLiftPoly m` under an
+honest `n`-party `ThresholdFHE.collectivePK` (`η = t`). -/
+theorem collectivePK_ct_phase_bd {d t q n B_s B_e B_u B_e' : ℕ} (ht : d ≠ 0 → t ≠ 0)
+    (a : Negacyclic (ZMod q) d) (s e : Fin n → Negacyclic ℤ d)
+    (u e₀ e₁ : Negacyclic ℤ d) (m : Negacyclic (ZMod t) d)
+    (pkShares : Fin n → Ciphertext d q)
+    (hpk : ∀ i : Fin n, pkShares i = keyGenDet t (castPoly (s i)) a (castPoly (e i)))
+    (hs : ∀ i : Fin n, ∀ r : Fin d, |(s i).coeffs r| ≤ (B_s : ℤ))
+    (he : ∀ i : Fin n, ∀ r : Fin d, |(e i).coeffs r| ≤ (B_e : ℤ))
+    (hu : n * B_e ≠ 0 → ∀ r : Fin d, |u.coeffs r| ≤ (B_u : ℤ))
+    (he₀ : n * B_s ≠ 0 → ∀ r : Fin d, |e₀.coeffs r| ≤ (B_e' : ℤ))
+    (he₁ : ∀ r : Fin d, |e₁.coeffs r| ≤ (B_e' : ℤ)) :
+    ∃ v : Negacyclic ℤ d,
+      (encryptDet t (ThresholdFHE.collectivePK a pkShares) (castPoly u) (castPoly e₀)
+        (castPoly e₁) (castPoly (centerLiftPoly m))).phase (castPoly (∑ i : Fin n, s i)) =
+        castPoly v ∧
+      castPoly (q := t) v = m ∧
+      ∀ r : Fin d, |v.coeffs r| ≤
+        ((t / 2 + t * pkNoiseBound d (n * B_s) (n * B_e) B_u B_e' : ℕ) : ℤ) := by
+  by_cases hd : d = 0
+  · subst hd
+    exact ⟨0, Negacyclic.ext (funext fun r => r.elim0),
+      Negacyclic.ext (funext fun r => r.elim0), fun r => r.elim0⟩
+  have : NeZero t := ⟨ht hd⟩
+  have hpk_det : ThresholdFHE.collectivePK a pkShares =
+      keyGenDet t (castPoly (∑ i : Fin n, s i)) a (castPoly (∑ i : Fin n, e i)) := by
+    rw [ThresholdFHE.collectivePK_eq_keyGenDet t a (fun i => castPoly (s i))
+      (fun i => castPoly (e i)) pkShares hpk, ← map_sum, ← map_sum]
+  have hsum_bd {B : ℕ} (p : Fin n → Negacyclic ℤ d)
+      (hp : ∀ i r, |(p i).coeffs r| ≤ (B : ℤ)) r :
+      |(∑ i : Fin n, p i).coeffs r| ≤ ((n * B : ℕ) : ℤ) := by
+    simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+      Nat.cast_mul] using Negacyclic.abs_sum_coeffs_le Finset.univ p r fun i _ => hp i r
+  have hzero {B : ℕ} (p : Fin n → Negacyclic ℤ d)
+      (hp : ∀ i r, |(p i).coeffs r| ≤ (B : ℤ)) (h0 : n * B = 0) : ∑ i : Fin n, p i = 0 :=
+    Negacyclic.ext (funext fun r => abs_nonpos_iff.mp (by simpa [h0] using hsum_bd p hp r))
+  let u' := if n * B_e = 0 then 0 else u
+  let e₀' := if n * B_s = 0 then 0 else e₀
+  have h1 : (∑ i : Fin n, e i) * u = (∑ i : Fin n, e i) * u' :=
+    if h : n * B_e = 0 then by simp [hzero e he h, u', h] else by simp [u', h]
+  have h2 : e₀ * (∑ i : Fin n, s i) = e₀' * (∑ i : Fin n, s i) :=
+    if h : n * B_s = 0 then by simp [hzero s hs h, e₀', h] else by simp [e₀', h]
+  refine ⟨centerLiftPoly m + (t : ℤ) • ((∑ i : Fin n, e i) * u' + e₁ - e₀' * (∑ i : Fin n, s i)),
+    by
+      rw [hpk_det, phase_encryptDet_keyGenDet]
+      simp only [← map_mul, ← map_add, ← map_sub, h1, h2]
+      rw [← BGV.castPoly_smul_nat, ← map_add, add_comm],
+    by rw [map_add, castPoly_centerLiftPoly, castPoly_smul_self, add_zero], fun r => ?_⟩
+  have hbd := abs_pkNoise_le (u := u') (e₀ := e₀') (hsum_bd s hs) (hsum_bd e he)
+    (fun r' => if h : n * B_e = 0 then by simp [u', h] else by simpa [u', h] using hu h r')
+    (fun r' => if h : n * B_s = 0 then by simp [e₀', h] else by simpa [e₀', h] using he₀ h r')
+    he₁ r
+  have htri := abs_add_le ((centerLiftPoly m).coeffs r)
+    ((t : ℤ) * ((∑ i : Fin n, e i) * u' + e₁ - e₀' * (∑ i : Fin n, s i)).coeffs r)
+  rw [abs_mul, Int.abs_natCast] at htri
+  simp only [coeffs_add, coeffs_smul, Pi.add_apply, Pi.smul_apply, smul_eq_mul,
+    Nat.cast_add, Nat.cast_mul]
+  linarith [abs_centerLiftPoly_le m r, mul_le_mul_of_nonneg_left hbd (Int.natCast_nonneg t)]
+
 /-- Joint `(pkView, sk_agg)` semantics of `passiveCollectiveKeyGen`: samples the honest share
 `(a_h, s_h, e_h)` and `m κ` static-passive corrupt pairs `(s_i, e_i)`, aggregates all `m κ + 1`
 `keyGenDet` shares under the shared mask `a_h` via `ThresholdFHE.collectivePK`, and returns
@@ -333,28 +430,11 @@ theorem eval_passiveCollectiveKeyGen (F : Family) (m : ℕ → ℕ) (κ : ℕ) :
       Prod.mk s <$> F.sampleEPk κ)).support
   · have hlen : corr.length = m κ := ((ProbComp.mem_support_replicate_iff _ _ _).mp hcorr).1
     refine congrArg _ (congrFun (congrArg DFunLike.coe ?_) y)
-    rw [combinePKWord_encodeCiphertext (fun _ => NeZero.ne (F.q κ)), sumResidues_eq]
+    rw [combinePKWord_encodeCiphertext (fun _ => NeZero.ne (F.q κ))]
     refine congrArg PMF.pure (Prod.ext (congrArg (fun x =>
-      encProd encBits encBits (encCorruptShares corr, encodeCiphertext x)) ?_)
-      (congrArg (fun x : Negacyclic (ZMod (F.q κ)) (F.d κ) =>
-        encList encNat (polyResidues x.coeffs)) ?_))
-    · refine Ciphertext.ext rfl ?_
-      dsimp only [ThresholdFHE.collectivePK]
-      rw [Fin.sum_univ_succ]
-      simp only [Fin.cons_zero, Fin.cons_succ, keyGenDet, corruptBodySum]
-      refine congrArg _ ?_
-      rw [← List.sum_ofFn]
-      refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
-      have hlt : i < corr.length := by simpa [hlen] using hi
-      simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
-    · rw [Fin.sum_univ_succ]
-      simp only [List.map_cons, List.sum_cons, List.map_map, Function.comp_def, Fin.cons_zero,
-        Fin.cons_succ]
-      refine congrArg _ ?_
-      rw [← List.sum_ofFn]
-      refine congrArg List.sum (List.ext_getElem (by simp [hlen]) fun i hi _ => ?_)
-      have hlt : i < corr.length := by simpa [hlen] using hi
-      simp [List.getElem_ofFn, List.getElem_map, List.getElem?_eq_getElem hlt]
+      encProd encBits encBits (encCorruptShares corr, encodeCiphertext x))
+      (pk_eq_collectivePK (F.η κ) _ _ _ corr hlen))
+      (congrArg (encList encNat) (sum_sShares_eq s_h corr hlen)))
   · simp [not_not.mp ((PMF.mem_support_iff _ _).not.mp hcorr)]
 
 /-- `sampleCorruptShares` is uniform strict PPT for unary `m` and PPT `sampleS, sampleEPk`. -/
