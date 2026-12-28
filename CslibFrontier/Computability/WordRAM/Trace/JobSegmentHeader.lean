@@ -82,7 +82,8 @@ All registers outside the bank and the header pointer are preserved. -/
 theorem emit_fromHeader {w pc addr off stride cell : ℕ} (bank : Fin (2 + 9) ↪ Fin r)
     {q : List (Instruction .exact r)}
     (placed : Cslib.Program.Contains q pc (fromHeader bank off pc))
-    (jobs : List Segments) (pos : 0 < stride) (x : Data r) (hp : x.regs (bank 0) = addr)
+    (jobs : List Segments) (pos : jobs ≠ [] → 0 < stride) (x : Data r)
+    (hp : x.regs (bank 0) = addr)
     (header : Block.HoldsList (addr + off) [cell, cell + 12 * jobs.length, stride] x.mem)
     (room : Fits w (addr + off + 2)) (fit : Fits w (cell + 12 * jobs.length))
     (stored : ∀ i : Fin jobs.length, Stored w x.mem stride (cell + 12 * i.val) jobs[i.val]) :
@@ -136,7 +137,8 @@ theorem emit_withPointers {w pc addr off stride cell tally entry : ℕ}
     (bank : Fin 11 ↪ Fin r) (dest : Fin 4 ↪ Fin r) (shared : dest 0 = bank 0)
     {q : List (Instruction .exact r)}
     (placed : Cslib.Program.Contains q pc (withPointers bank dest off pc))
-    (jobs : List Segments) (pos : 0 < stride) (x : Data r) (hp : x.regs (bank 0) = addr)
+    (jobs : List Segments) (pos : jobs ≠ [] → 0 < stride) (x : Data r)
+    (hp : x.regs (bank 0) = addr)
     (header : Block.HoldsList (addr + off)
       [cell, cell + 12 * jobs.length, stride, tally, entry] x.mem)
     (room : Fits w (addr + off + 4)) (fit : Fits w (cell + 12 * jobs.length))
