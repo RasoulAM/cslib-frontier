@@ -55,6 +55,10 @@ Chen–Han lifting polynomials (background: [ChenHan2018], [FanVercauteren2012],
    (`p ^ (e + r) → p ^ e`), and `SlotToCoeff` (`ZMod (p ^ e)`, reusing the same unscaled
    `(babyKeys, giantKeys, swapKey)` tuple), recovering `msg` and its exact `primePowerBatchEquiv`
    slot vector.
+5. **Packed key-sampling law** (`bfvPackedBootstrapKeyLaw`): joint sampling law over
+   `Cslib.Crypto.RLWE.PackedBootstrapKeys` shared by
+   `CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrapNoise.lean` and
+   `CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrapINDCPAD.lean`.
 
 ## Scope
 
@@ -73,7 +77,10 @@ Linear transforms call `SlotBatching.fullLinear` directly; in compiled code,
 `CslibFrontier/Crypto/Computational/RLWE/BSGS.lean` replaces `bsgsDiag` with
 `Vector`-materialized `bsgsDiagImpl` via `@[csimp] theorem bsgsDiag_eq_bsgsDiagImpl` (and
 `rotStep` with `rotStepImpl` via `@[csimp] theorem rotStep_eq_rotStepImpl`). Hoisting, RNS/NTT
-execution, probabilistic noise tails, and circular-security reductions are out of scope.
+execution, probabilistic noise tails, and circular-security reductions are out of scope. (The joint
+key-sampling law `bfvPackedBootstrapKeyLaw` lives here for reuse by
+`CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrapNoise.lean` and
+`CslibFrontier/Crypto/Computational/RLWE/BFV/PackedBootstrapINDCPAD.lean`.)
 
 No `CslibFrontierResults/` entry is claimed.
 
@@ -93,6 +100,9 @@ No `CslibFrontierResults/` entry is claimed.
   `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapChenHan`: generic (unexposed) and `@[expose]`
   Beigel–Tarui and Chen–Han packed SIMD BFV bootstrapping pipelines sharing one unscaled
   rotation-key tuple across `C2S` and `S2C`.
+* `Cslib.Crypto.RLWE.BFV.bfvPackedBootstrapKeyLaw`: joint sampling law over the shared
+  `Cslib.Crypto.RLWE.PackedBootstrapKeys` bundle sampling `rlk`, the active baby/giant rotation
+  keys, `swapKey`, and `bk` (filling unused slot-`0` rotation keys with zero).
 
 ## Main results
 
@@ -1038,6 +1048,37 @@ theorem bfvPackedBootstrapChenHan_decrypt_eq
     hdvd P s_in s_out hs_out rlk e_rlk hrlk he_rlk babyKeys e_baby hbaby he_baby
     giantKeys e_giant hgiant he_giant swapKey e_swap hswap he_swap bk_s e_bk hbk he_bk
     ct_in msg v_in hphase hv_in hmargin hQ
+
+/-- Joint sampling law of packed SIMD BFV bootstrapping keys (`PackedBootstrapKeys`) under
+secrets `(s_in, s_out)` at target modulus `Q`, gadget parameters `P`, and extended plaintext
+modulus `p ^ (e + r)`: samples unscaled `rlk`, the active baby-step (`j + 1` for `j : Fin (n₁ - 1)`)
+and giant-step (`i + 1` for `i : Fin (n₂ - 1)`) rotation keys, and `swapKey` via `RLWE.kskLaw` and
+`Probability.PMF.pi` (filling unused slot-`0` keys deterministically with `⟨fun _ => ⟨0, 0⟩⟩` and
+ignoring `babyErrLaws 0` / `giantErrLaws 0`), and a single packed bootstrapping ciphertext `bk`
+encrypting `castPoly (q := p ^ (e + r)) s_in` under `castPoly s_out` via `BFV.ciphertextLaw`. -/
+@[expose] noncomputable def bfvPackedBootstrapKeyLaw {m : ℕ} (Q : ℕ) [NeZero Q]
+    (p e r n₁ n₂ : ℕ) (P : LeveledParams Q) (s_in s_out : Negacyclic ℤ (2 ^ m))
+    (rlkErrLaw : PMF (Negacyclic ℤ (2 ^ m)))
+    (babyErrLaws : Fin n₁ → PMF (Negacyclic ℤ (2 ^ m)))
+    (giantErrLaws : Fin n₂ → PMF (Negacyclic ℤ (2 ^ m)))
+    (swapErrLaw bkErrLaw : PMF (Negacyclic ℤ (2 ^ m))) :
+    PMF (PackedBootstrapKeys m Q n₁ n₂ P.ksLen) := do
+  let sOut : Negacyclic (ZMod Q) (2 ^ m) := castPoly s_out
+  let rlk ← kskLaw P.ksLen P.b (rlkErrLaw.map (castPoly (q := Q))) sOut (sOut ^ 2)
+  let babyAct ← Probability.PMF.pi fun j : Fin (n₁ - 1) =>
+    kskLaw P.ksLen P.b ((babyErrLaws ⟨j.val + 1, by omega⟩).map (castPoly (q := Q)))
+      sOut (galoisAutomorph (5 ^ (j.val + 1)) (Odd.pow odd_five) sOut)
+  let giantAct ← Probability.PMF.pi fun i : Fin (n₂ - 1) =>
+    kskLaw P.ksLen P.b ((giantErrLaws ⟨i.val + 1, by omega⟩).map (castPoly (q := Q)))
+      sOut (galoisAutomorph (5 ^ ((i.val + 1) * n₁)) (Odd.pow odd_five) sOut)
+  let swapKey ← kskLaw P.ksLen P.b (swapErrLaw.map (castPoly (q := Q))) sOut
+    (galoisAutomorph (2 * 2 ^ m - 1) (odd_two_mul_two_pow_sub_one m) sOut)
+  let bk ← ciphertextLaw (PMF.pure sOut) (bkErrLaw.map (castPoly (q := Q)))
+    (castPoly (q := p ^ (e + r)) s_in)
+  return ⟨rlk,
+    fun j : Fin n₁ => if h : j.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else babyAct ⟨j.val - 1, by omega⟩,
+    fun i : Fin n₂ => if h : i.val = 0 then ⟨fun _ => ⟨0, 0⟩⟩ else giantAct ⟨i.val - 1, by omega⟩,
+    swapKey, bk⟩
 
 /-! ### 5. Concrete Non-Degenerate and Boundary Witnesses -/
 
