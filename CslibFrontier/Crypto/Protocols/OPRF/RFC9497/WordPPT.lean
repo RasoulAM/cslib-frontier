@@ -15,7 +15,6 @@ public import CslibFrontier.Crypto.Protocols.OPRF.Scheme
 import CslibFrontier.Foundations.Data.ZMod.NatCast
 import CslibFrontier.Tactic.PPT
 import CslibFrontier.Tactic.SuppCases
-import Mathlib.Tactic.Module
 
 /-!
 # Uniform strict-PPT word-level operations for RFC 9497 OPRF, VOPRF, and POPRF
@@ -246,7 +245,7 @@ words via `wordCheckNonzero`, and otherwise draw a nonzero blinding scalar via
 @[expose] noncomputable def wordBlind (F : DecodablePrimeOrderGroupFamily) (n : ℕ) (d : F.Desc)
     (hWord : List Bool) : ProbComp (Option OPRF1BlindState) :=
   if wordCheckNonzero F d hWord then
-    some <$> oprfBlind1Word F.toPrimeOrderGroupFamily n d hWord
+    oprfBlind1Word F n d hWord
   else
     pure none
 
@@ -317,19 +316,16 @@ theorem computableInPolyTime_wordBlindEvaluate {F : DecodablePrimeOrderGroupFami
   polytime [wordBlindEvaluate]
 
 /-- Word-level RFC 9497 unblinding (`blind⁻¹ • evaluatedWord`; IRTF RFC 9497, Sections
-3.3.1-3.3.3): reject malformed element words
-(`¬ F.isElem (d, evaluatedWord)`) or zero blinding scalars (`blind % F.order d = 0`) with `none`,
-and otherwise return `some (oprfUnblind1Word F.toPrimeOrderGroupFamily d blind evaluatedWord)`.
+3.3.1-3.3.3): delegates directly to `oprfUnblind1Word F d blind evaluatedWord`, rejecting
+malformed element words (`¬ F.isElem (d, evaluatedWord)`) or zero blinding scalars
+(`blind % F.order d = 0`) with `none`.
 
 Note: `wordUnblind` checks `F.isElem` only and therefore accepts `F.encode d 0` (the group
 identity); callers enforcing RFC 9497's identity rejection on received evaluated elements apply
 `wordCheckNonzero` at deserialization before unblinding. -/
 @[expose] def wordUnblind (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (blind : ℕ)
     (evaluatedWord : List Bool) : Option (List Bool) :=
-  if F.isElem (d, evaluatedWord) && decide (blind % F.order d ≠ 0) then
-    some (oprfUnblind1Word F.toPrimeOrderGroupFamily d blind evaluatedWord)
-  else
-    none
+  oprfUnblind1Word F d blind evaluatedWord
 
 /-- `wordUnblind` aborts with `none` if and only if `evaluatedWord` fails `F.isElem` or
 `blind % F.order d = 0`. -/
@@ -337,9 +333,8 @@ identity); callers enforcing RFC 9497's identity rejection on received evaluated
 theorem wordUnblind_eq_none_iff (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (blind : ℕ)
     (evaluatedWord : List Bool) :
     wordUnblind F d blind evaluatedWord = none ↔
-      F.isElem (d, evaluatedWord) = false ∨ blind % F.order d = 0 := by
-  unfold wordUnblind
-  cases F.isElem (d, evaluatedWord) <;> by_cases hb : blind % F.order d = 0 <;> simp [hb]
+      F.isElem (d, evaluatedWord) = false ∨ blind % F.order d = 0 :=
+  oprfUnblind1Word_eq_none_iff F d blind evaluatedWord
 
 /-- On a canonically encoded element `F.encode d y`, `wordUnblind` returns `none` when
 `(blind : ZMod (F.order d)) = 0` and otherwise encodes `(blind : ZMod (F.order d))⁻¹ • y`. -/
@@ -351,10 +346,8 @@ theorem wordUnblind_encode (F : DecodablePrimeOrderGroupFamily) (d : F.Desc) (bl
       else some (F.encode d ((blind : ZMod (F.order d))⁻¹ • y)) := by
   have hmod := mod_order_eq_zero_iff F.toPrimeOrderGroupFamily d blind
   by_cases hb : (blind : ZMod (F.order d)) = 0
-  · simp [wordUnblind, hmod.mpr hb, hb]
-  · have hmodne : blind % F.order d ≠ 0 := mt hmod.mp hb
-    simp only [wordUnblind, F.isElem_encode, Bool.true_and, hmodne, ne_eq, not_false_eq_true,
-      decide_true, ↓reduceIte, hb, oprfUnblind1Word_encode hb, Units.smul_def,
+  · simp [wordUnblind, oprfUnblind1Word, hmod.mpr hb, hb]
+  · simp only [wordUnblind, hb, ↓reduceIte, oprfUnblind1Word_encode hb, Units.smul_def,
       Units.val_inv_eq_inv_val, coe_expToUnit_of_ne_zero hb]
 
 /-- `wordUnblind` is uniformly computable in polynomial time. -/
@@ -378,12 +371,12 @@ theorem exists_of_mem_support_wordBlind {F : DecodablePrimeOrderGroupFamily} {n 
     ∃ r : ℕ, 1 ≤ r ∧ r < F.order d ∧ (r : ZMod (F.order d)) ≠ 0 ∧
       opt = some ⟨r, F.encode d ((r : ZMod (F.order d)) • h)⟩ := by
   have hnz : wordCheckNonzero F d (F.encode d h) = true := by simp [hh]
-  simp only [wordBlind, hnz, ↓reduceIte, oprfBlind1Word, ProbComp.eval_map,
+  simp only [wordBlind, hnz, ↓reduceIte, oprfBlind1Word_encode, ProbComp.eval_map,
     PMF.mem_support_map_iff] at hopt
-  rcases hopt with ⟨_, ⟨ρ, hρsup, rfl⟩, rfl⟩
+  rcases hopt with ⟨ρ, hρsup, rfl⟩
   obtain ⟨h1, hlt⟩ := F.toPrimeOrderGroupFamily.mem_support_sampleNonzeroExp n d hρsup
   exact ⟨ρ, h1, hlt, F.toPrimeOrderGroupFamily.natCast_ne_zero_of_mem_sampleNonzeroExp n d hρsup,
-    by simp [F.smul_encode]⟩
+    rfl⟩
 
 /-- **End-to-end word-level correctness of RFC 9497 `OPRF`/`VOPRF` blinding, blind evaluation, and
 unblinding**: for any nonzero server key `(sk : ZMod (F.order d)) ≠ 0` and any nonzero hashed
